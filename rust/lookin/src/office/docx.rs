@@ -9,9 +9,7 @@ use crate::glib::{self, cstr, cstring, GHashTable, GMarkupParser, Gboolean};
 use crate::office::docx_styles::{
     docx_numbering_free, docx_numbering_label, docx_numbering_read, docx_para_property, docx_para_props_merge, docx_para_props_to_para, docx_run_property, docx_run_props_clear, docx_run_props_merge, docx_run_props_to_run, docx_styles_free, docx_styles_para, docx_styles_read, docx_styles_run, DocxParaProps, DocxRunProps, PP_LEVEL, PP_NUM,
 };
-use crate::office::doc_writer::{
-    doc_model_free, doc_page_setup_init, doc_writer_cell_end, doc_writer_cell_start, doc_writer_end_paragraph, doc_writer_finish_model, doc_writer_free, doc_writer_image, doc_writer_length, doc_writer_new, doc_writer_page_break, doc_writer_row_end, doc_writer_row_start, doc_writer_table_end, doc_writer_table_start, doc_writer_text, DocModel, DocPageSetup, DocPara, DocRun, DocWriter,
-};
+use crate::office::doc_writer::{DocBuilder, DocModel, DocPageSetup};
 use std::ffi::{c_char, c_int, c_uint, c_void, CString};
 use std::ptr::{null, null_mut};
 use crate::office::doc_pages::doc_pages_or_text;
@@ -172,7 +170,7 @@ struct DocParse {
     rels: *mut GHashTable, // of the part
     styles: *mut c_void,
     num: *mut c_void,
-    w: *mut DocWriter,
+    w: DocBuilder,
     max_text: usize,
     truncated: bool,
     image_bytes: *mut usize,
@@ -220,9 +218,8 @@ struct DocParse {
 }
 
 impl DocParse {
-    unsafe fn new(zip: *mut ZipReader, part: &[u8], styles: *mut c_void, num: *mut c_void, w: *mut DocWriter, max_text: usize, image_bytes: *mut usize) -> DocParse {
-        let mut page: DocPageSetup = zeroed();
-        doc_page_setup_init(&mut page);
+    unsafe fn new(zip: *mut ZipReader, part: &[u8], styles: *mut c_void, num: *mut c_void, w: DocBuilder, max_text: usize, image_bytes: *mut usize) -> DocParse {
+        let page = DocPageSetup::default();
         DocParse {
             zip,
             part_dir: dirname(part),
@@ -285,10 +282,10 @@ unsafe fn start_pending_cell(d: &mut DocParse) {
         return;
     }
     if !d.row_started {
-        doc_writer_row_start(d.w, d.row_header as Gboolean);
+        d.w.row_start(d.row_header);
         d.row_started = true;
     }
-    doc_writer_cell_start(d.w, d.grid_span);
+    d.w.cell_start(d.grid_span);
     d.cell_pending = false;
 }
 
@@ -298,7 +295,7 @@ unsafe fn end_paragraph_properties(d: &mut DocParse) {
     docx_styles_para(d.styles, opt_ptr(&d.p_style), &mut eff);
     docx_para_props_merge(&mut eff, &d.p_direct);
     if eff.page_break_before != 0 {
-        doc_writer_page_break(d.w);
+        d.w.page_break();
     }
 }
 
@@ -312,13 +309,11 @@ unsafe fn end_paragraph(d: &mut DocParse) {
     docx_styles_run(d.styles, opt_ptr(&d.p_style), null(), &mut label_props);
     let label = if num_id > 0 { docx_numbering_label(d.num, num_id, ilvl, &mut eff, &mut label_props) } else { null_mut() };
     docx_para_props_merge(&mut eff, &d.p_direct);
-    let mut para: DocPara = zeroed();
-    docx_para_props_to_para(&eff, &mut para);
-    let mut label_run: DocRun = zeroed();
-    docx_run_props_to_run(&label_props, &mut label_run);
-    label_run.underline = 0;
-    label_run.strike = 0;
-    doc_writer_end_paragraph(d.w, &para, label, &label_run);
+    let para = docx_para_props_to_para(&eff);
+    let mut label_run = docx_run_props_to_run(&label_props);
+    label_run.underline = false;
+    label_run.strike = false;
+    d.w.end_paragraph(Some(&para), cstr(label), Some(&label_run));
     glib::g_free(label.cast());
     docx_run_props_clear(&mut label_props);
     d.p_style = None;
@@ -351,8 +346,8 @@ unsafe fn emit_image(d: &mut DocParse) {
         *d.image_bytes += g_bytes_get_size(bytes);
     }
     start_pending_cell(d);
-    let cname = cstring(&name);
-    doc_writer_image(d.w, bytes, d.img_width, cname.as_ptr());
+    let image = (!bytes.is_null()).then(|| gtk4::glib::translate::from_glib_none::<_, gtk4::glib::Bytes>(bytes.cast::<gtk4::glib::ffi::GBytes>()));
+    d.w.image(image.as_ref(), d.img_width, Some(&name));
     if !bytes.is_null() {
         g_bytes_unref(bytes);
     }
@@ -469,15 +464,17 @@ unsafe fn write_text(d: &mut DocParse, text: *const c_char, len: isize, math: bo
         return;
     }
     start_pending_cell(d);
-    let mut run: DocRun = zeroed();
-    docx_run_props_to_run(p, &mut run);
-    run.link = d.link as Gboolean;
+    let mut run = docx_run_props_to_run(&*p);
+    run.link = d.link;
     if math {
-        run.italic = 1;
+        run.italic = true;
         run.vert = d.math_vert;
     }
-    doc_writer_text(d.w, text, len, &run);
-    if doc_writer_length(d.w) >= d.max_text {
+    if !text.is_null() {
+        let bytes = if len < 0 { cstr(text).unwrap_or_default() } else { std::slice::from_raw_parts(text.cast::<u8>(), len as usize) };
+        d.w.text(bytes, &run);
+    }
+    if d.w.length() >= d.max_text {
         d.truncated = true;
         zip_xml_stop(error);
     }
@@ -576,7 +573,7 @@ unsafe extern "C" fn doc_start(_ctx: *mut c_void, cname: *const c_char, names: N
         write_str(d, "\t", error);
     } else if d.in_p && (name == b"w:br" || name == b"w:cr") {
         match attr(names, values, b"w:type") {
-            Some(b"page") => doc_writer_page_break(d.w),
+            Some(b"page") => d.w.page_break(),
             None | Some(b"textWrapping") => write_str(d, LINE_BREAK, error),
             _ => {}
         }
@@ -596,7 +593,7 @@ unsafe extern "C" fn doc_start(_ctx: *mut c_void, cname: *const c_char, names: N
     } else if name == b"w:tbl" {
         start_pending_cell(d); // a table nested at the start of a cell
         d.tbl_depth += 1;
-        doc_writer_table_start(d.w);
+        d.w.table_start();
     } else if d.tbl_depth == 1 && name == b"w:tr" {
         d.row_started = false;
         d.row_header = false;
@@ -654,14 +651,14 @@ unsafe extern "C" fn doc_end(_ctx: *mut c_void, cname: *const c_char, data: *mut
         b"w:hyperlink" => d.link = false,
         b"w:tc" if d.tbl_depth == 1 => {
             start_pending_cell(d);
-            doc_writer_cell_end(d.w);
+            d.w.cell_end();
         }
         b"w:tr" if d.tbl_depth == 1 => {
-            doc_writer_row_end(d.w);
+            d.w.row_end();
             d.row_started = false;
         }
         b"w:tbl" if d.tbl_depth > 0 => {
-            doc_writer_table_end(d.w);
+            d.w.table_end();
             d.tbl_depth -= 1;
         }
         _ => {}
@@ -689,12 +686,11 @@ unsafe fn parse_story(d: &mut DocParse, part: &[u8], max_size: usize, optional: 
 }
 
 /// The text of a header or footer part
-unsafe fn read_story(zip: *mut ZipReader, part: &[u8], styles: *mut c_void, num: *mut c_void, size: f64, font: *const c_char, image_bytes: *mut usize) -> *mut DocModel {
-    let w = doc_writer_new(font, size);
+unsafe fn read_story(zip: *mut ZipReader, part: &[u8], styles: *mut c_void, num: *mut c_void, size: f64, font: *const c_char, image_bytes: *mut usize) -> DocModel {
+    let w = DocBuilder::new(cstr(font), size);
     let mut d = DocParse::new(zip, part, styles, num, w, MAX_HEADER_TEXT, image_bytes);
     parse_story(&mut d, part, MAX_PART, true, null_mut());
-    drop(d);
-    doc_writer_finish_model(w)
+    d.w.finish_model()
 }
 
 // ---- Document properties (docProps/core.xml) ----
@@ -766,17 +762,16 @@ pub unsafe extern "C" fn docx_to_preview(zip: *mut ZipReader, name: *const c_cha
     let size = if normal.size > 0.0 { normal.size } else { 10.0 };
 
     let mut image_bytes: usize = 0;
-    let mut w = doc_writer_new(normal.font, size);
+    let w = DocBuilder::new(cstr(normal.font), size);
     let image_bytes: *mut usize = &mut image_bytes;
     let mut d = DocParse::new(zip, &main, styles, num, w, max_text, image_bytes);
     let mut doc = null_mut();
     let mut err: *mut c_void = null_mut();
     if parse_story(&mut d, &main, MAX_XML, false, &mut err) {
-        let body = doc_writer_finish_model(w);
-        w = null_mut();
+        let body = d.w.finish_model();
         let story = |rid: &Option<Vec<u8>>| match rel_lookup(d.rels, rid.as_deref()).filter(|r| !r.external) {
-            Some(r) => read_story(zip, &resolve(&dir, &r.target), styles, num, size, normal.font, image_bytes),
-            None => null_mut(),
+            Some(r) => Some(read_story(zip, &resolve(&dir, &r.target), styles, num, size, normal.font, image_bytes)),
+            None => None,
         };
         let header = story(&d.header_rid);
         let footer = story(&d.footer_rid);
@@ -797,15 +792,10 @@ pub unsafe extern "C" fn docx_to_preview(zip: *mut ZipReader, name: *const c_cha
         let title = cstring(title.as_deref().or(cstr(name)).unwrap_or_default());
         let subtitle = cstring(&subtitle);
         let note = d.truncated.then(|| tr("Document truncated: only the beginning is shown."));
-        doc = doc_pages_or_text(pages, title.as_ptr(), subtitle.as_ptr(), &d.page, header, body, footer, opt_ptr(&note), zoom);
-        doc_model_free(body);
-        doc_model_free(header);
-        doc_model_free(footer);
+        let model = |m: &Option<DocModel>| m.as_ref().map_or(null(), |m| m as *const DocModel);
+        doc = doc_pages_or_text(pages, title.as_ptr(), subtitle.as_ptr(), &d.page, model(&header), &body, model(&footer), opt_ptr(&note), zoom);
     } else {
         g_propagate_error(error, err);
-    }
-    if !w.is_null() {
-        doc_writer_free(w);
     }
     drop(d);
     docx_run_props_clear(&mut normal);

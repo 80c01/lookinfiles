@@ -4,13 +4,11 @@
 //! margins, the header and footer on every page, paragraphs split across
 //! pages line by line, table rows kept whole, pictures inline.
 
-use super::doc_writer::{
-    doc_model_has_content, doc_model_preview, doc_page_setup_fix, doc_writer_page, DocCell, DocModel, DocPageSetup, DocParagraph, DocRow, DocRun, DocSeg, DocTable,
-};
+use super::doc_writer::{doc_model_preview, doc_page_setup_fix, doc_writer_page, DocBlock, DocCell, DocModel, DocPageSetup, DocParagraph, DocRow, DocRun, DocSeg, DocTable};
 use crate::gettext::{ntr, tr};
-use crate::glib::{self, Gboolean, GPtrArray};
+use crate::glib::{self, Gboolean};
 use crate::preview::preview_doc::{
-    preview_doc_add_pixels, preview_doc_append, preview_doc_append_len, preview_doc_free, preview_doc_new, preview_doc_note, preview_doc_title, PreviewDoc,
+    preview_doc_add_pixels, preview_doc_append, preview_doc_append_len, preview_doc_new, preview_doc_note, preview_doc_title, PreviewDoc,
 };
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
@@ -33,8 +31,6 @@ const LINK_COLOR: u32 = 0x0563C1; // Word's hyperlink colour
 const MISSING_COLOR: u32 = 0x808080; // name of a picture that cannot be shown
 const COLOR_NONE: u32 = 0xFFFF_FFFF; // DOC_COLOR_NONE
 
-const BLOCK_PARAGRAPH: c_int = 0;
-const BLOCK_TABLE: c_int = 1;
 const ALIGN_CENTER: c_int = 1; // PreviewAlign
 const ALIGN_RIGHT: c_int = 2;
 const ALIGN_JUSTIFY: c_int = 3;
@@ -216,7 +212,7 @@ struct Pager {
     footer_h: f64,
     header: *const DocModel,
     footer: *const DocModel,
-    default_font: *const c_char,
+    default_font: Option<Vec<u8>>,
     default_size: f64,
     max_drawn: c_uint,
     surfaces: Vec<Ptr>, // cairo_surface_t*: the pages drawn
@@ -340,21 +336,14 @@ unsafe fn color_attr(rgb: u32, background: bool) -> *mut Attribute {
     }
 }
 
-fn non_empty(s: *const c_char) -> bool {
-    // SAFETY: NULL or a C string
-    !s.is_null() && unsafe { *s } != 0
+fn non_empty(s: Option<&[u8]>) -> Option<&[u8]> {
+    s.filter(|s| !s.is_empty())
 }
 
-unsafe fn font_of(pg: &Pager, family: *const c_char, size_pt: f64) -> Ptr {
+unsafe fn font_of(pg: &Pager, family: Option<&[u8]>, size_pt: f64) -> Ptr {
     let fd = pango_font_description_new();
-    let f = if non_empty(family) {
-        family
-    } else if non_empty(pg.default_font) {
-        pg.default_font
-    } else {
-        DEFAULT_FAMILY.as_ptr()
-    };
-    pango_font_description_set_family(fd, f);
+    let f = glib::cstring(non_empty(family).or(non_empty(pg.default_font.as_deref())).unwrap_or(DEFAULT_FAMILY.to_bytes()));
+    pango_font_description_set_family(fd, f.as_ptr());
     pango_font_description_set_absolute_size(fd, cmax(size_pt * pg.scale, 1.0) * PANGO_SCALE);
     fd
 }
@@ -373,20 +362,20 @@ unsafe fn add_run(pg: &Pager, text: &mut Vec<u8>, attrs: Ptr, s: &[u8], r: &DocR
         add_attr(attrs, pango_attr_rise_new(rise as c_int), start, end);
         size *= 0.65;
     }
-    let fd = font_of(pg, r.font, size);
-    pango_font_description_set_weight(fd, if r.bold != 0 { WEIGHT_BOLD } else { WEIGHT_NORMAL });
-    pango_font_description_set_style(fd, if r.italic != 0 { STYLE_ITALIC } else { STYLE_NORMAL });
+    let fd = font_of(pg, r.font.as_deref(), size);
+    pango_font_description_set_weight(fd, if r.bold { WEIGHT_BOLD } else { WEIGHT_NORMAL });
+    pango_font_description_set_style(fd, if r.italic { STYLE_ITALIC } else { STYLE_NORMAL });
     add_attr(attrs, pango_attr_font_desc_new(fd), start, end);
     pango_font_description_free(fd);
-    if r.underline != 0 || r.link != 0 {
+    if r.underline || r.link {
         add_attr(attrs, pango_attr_underline_new(UNDERLINE_SINGLE), start, end);
     }
-    if r.strike != 0 {
+    if r.strike {
         add_attr(attrs, pango_attr_strikethrough_new(1), start, end);
     }
     let color = if r.color != COLOR_NONE {
         r.color
-    } else if r.link != 0 {
+    } else if r.link {
         LINK_COLOR
     } else {
         INK
@@ -406,11 +395,16 @@ unsafe extern "C" fn surface_unref(data: *mut c_void) {
 }
 
 unsafe fn add_picture(pg: &Pager, text: &mut Vec<u8>, attrs: Ptr, s: &DocSeg, max_px: f64) {
-    let pic = if s.image.is_null() { null_mut() } else { picture_surface(s.image, s.image_width * pg.scale, max_px, pg.scale) };
+    let pic = match &s.image {
+        None => null_mut(),
+        Some(image) => {
+            let data: *mut gtk4::glib::ffi::GBytes = gtk4::glib::translate::ToGlibPtr::to_glib_none(image).0;
+            picture_surface(data.cast(), s.image_width * pg.scale, max_px, pg.scale)
+        }
+    };
     if pic.is_null() {
-        let name = glib::cstr(s.image_name).unwrap_or(b"");
-        let label = [b"[", name, b"]"].concat();
-        let mut run = s.run;
+        let label = [&b"["[..], &s.image_name, b"]"].concat();
+        let mut run = s.run.clone();
         run.color = MISSING_COLOR;
         add_run(pg, text, attrs, &label, &run);
         return;
@@ -437,15 +431,14 @@ unsafe fn paragraph_layout(pg: &Pager, p: &DocParagraph, width_px: f64, wrap: c_
 
     let mut text = Vec::new();
     let attrs = pango_attr_list_new();
-    for &s in glib::ptr_array_items::<DocSeg>(p.segs) {
-        let s = &*s;
-        match glib::cstr(s.text) {
+    for s in &p.segs {
+        match s.text.as_deref() {
             Some(t) => add_run(pg, &mut text, attrs, t, &s.run),
             None => add_picture(pg, &mut text, attrs, s, avail),
         }
     }
     let layout = pango_layout_new(pg.ctx);
-    let fd = font_of(pg, std::ptr::null(), pg.default_size);
+    let fd = font_of(pg, None, pg.default_size);
     pango_layout_set_font_description(layout, fd);
     pango_font_description_free(fd);
     pango_layout_set_text(layout, text.as_ptr().cast(), text.len() as c_int);
@@ -509,10 +502,10 @@ unsafe fn paragraph_box(pg: &Pager, cr: Ptr, p: &DocParagraph, x: f64, mut y: f6
     y - top
 }
 
-unsafe fn paragraphs_box(pg: &Pager, cr: Ptr, paras: *const GPtrArray, x: f64, mut y: f64, width: f64) -> f64 {
+unsafe fn paragraphs_box(pg: &Pager, cr: Ptr, paras: &[DocParagraph], x: f64, mut y: f64, width: f64) -> f64 {
     let top = y;
-    for (i, &p) in glib::ptr_array_items::<DocParagraph>(paras).iter().enumerate() {
-        y += paragraph_box(pg, cr, &*p, x, y, width, i == 0);
+    for (i, p) in paras.iter().enumerate() {
+        y += paragraph_box(pg, cr, p, x, y, width, i == 0);
     }
     y - top
 }
@@ -524,20 +517,19 @@ struct Grid {
     widths: Vec<f64>, // pixels, cell margins included
 }
 
-unsafe fn cells(r: &DocRow) -> &[*mut DocCell] {
-    glib::ptr_array_items::<DocCell>(r.cells)
+fn cells(r: &DocRow) -> &[DocCell] {
+    &r.cells
 }
 
-unsafe fn row_columns(r: &DocRow) -> c_uint {
-    cells(r).iter().map(|&c| (*c).span.max(1)).sum()
+fn row_columns(r: &DocRow) -> c_uint {
+    cells(r).iter().map(|c| c.span.max(1)).sum()
 }
 
 /// Width of a cell's text laid out without wrapping (natural) and at its
 /// longest word (min)
 unsafe fn cell_widths(pg: &Pager, c: &DocCell) -> (f64, f64) {
     let (mut min_w, mut max_w) = (0.0, 0.0);
-    for &p in glib::ptr_array_items::<DocParagraph>(c.paras) {
-        let p = &*p;
+    for p in &c.paras {
         let indents = (cmax(p.layout.left, 0.0) + cmax(p.layout.right, 0.0)) * pg.scale;
         let mut logical = Rect::default();
         let (natural, _) = paragraph_layout(pg, p, 1e6, WRAP_WORD, true);
@@ -555,8 +547,8 @@ unsafe fn cell_widths(pg: &Pager, c: &DocCell) -> (f64, f64) {
 /// Column widths filling the body column: each column between the width
 /// of its longest word and that of its text unwrapped
 unsafe fn table_grid(pg: &Pager, t: &DocTable, avail: f64) -> Grid {
-    let rows = glib::ptr_array_items::<DocRow>(t.rows);
-    let ncols = rows.iter().map(|&r| row_columns(&*r)).max().unwrap_or(0).min(MAX_COLUMNS);
+    let rows = &t.rows;
+    let ncols = rows.iter().map(row_columns).max().unwrap_or(0).min(MAX_COLUMNS);
     if ncols == 0 {
         return Grid { ncols: 0, widths: Vec::new() };
     }
@@ -564,13 +556,12 @@ unsafe fn table_grid(pg: &Pager, t: &DocTable, avail: f64) -> Grid {
     let pad = 2.0 * CELL_PAD_X_PT * pg.scale;
     let floor_w = MIN_COLUMN_PT * pg.scale;
     let (mut lo, mut hi) = (vec![0.0; n], vec![0.0; n]);
-    for &row in rows {
+    for row in rows {
         let mut col = 0;
-        for &cell in cells(&*row) {
+        for cell in cells(row) {
             if col >= ncols {
                 break;
             }
-            let cell = &*cell;
             let span = cell.span.max(1);
             if span == 1 {
                 let (mn, mx) = cell_widths(pg, cell);
@@ -614,14 +605,13 @@ unsafe fn row_box(pg: &Pager, cr: Ptr, row: &DocRow, g: &Grid, x: f64, y: f64, h
     let pad_y = CELL_PAD_Y_PT * pg.scale;
     let (mut tallest, mut cx) = (0.0, x);
     let mut col = 0;
-    for &cell in cells(row) {
+    for cell in cells(row) {
         if col >= g.ncols {
             break;
         }
-        let cell = &*cell;
         let span = cell.span.max(1).min(g.ncols - col);
         let w: f64 = g.widths[col as usize..(col + span) as usize].iter().sum();
-        let h = paragraphs_box(pg, cr, cell.paras, cx + pad_x, y + pad_y, cmax(w - 2.0 * pad_x, 4.0)) + 2.0 * pad_y;
+        let h = paragraphs_box(pg, cr, &cell.paras, cx + pad_x, y + pad_y, cmax(w - 2.0 * pad_x, 4.0)) + 2.0 * pad_y;
         tallest = cmax(tallest, h);
         if !cr.is_null() {
             cell_rule(pg, cr, cx, y, w, height);
@@ -651,8 +641,8 @@ unsafe fn table_box(pg: &Pager, cr: Ptr, t: &DocTable, x: f64, mut y: f64, width
     let g = table_grid(pg, t, width);
     let top = y;
     if g.ncols > 0 {
-        for &r in glib::ptr_array_items::<DocRow>(t.rows) {
-            y += row_draw(pg, cr, &*r, &g, x, y);
+        for r in &t.rows {
+            y += row_draw(pg, cr, r, &g, x, y);
         }
     }
     y - top
@@ -662,12 +652,11 @@ unsafe fn table_box(pg: &Pager, cr: Ptr, t: &DocTable, x: f64, mut y: f64, width
 unsafe fn story_box(pg: &Pager, cr: Ptr, story: *const DocModel, mut y: f64) -> f64 {
     let top = y;
     if let Some(story) = story.as_ref() {
-        for (i, &b) in glib::ptr_array_items::<super::doc_writer::DocBlock>(story.blocks).iter().enumerate() {
-            let b = &*b;
-            if b.kind == BLOCK_PARAGRAPH {
-                y += paragraph_box(pg, cr, &*b.para, pg.left, y, pg.width, i == 0);
-            } else if b.kind == BLOCK_TABLE {
-                y += table_box(pg, cr, &*b.table, pg.left, y, pg.width);
+        for (i, b) in story.blocks.iter().enumerate() {
+            match b {
+                DocBlock::Paragraph(p) => y += paragraph_box(pg, cr, p, pg.left, y, pg.width, i == 0),
+                DocBlock::Table(t) => y += table_box(pg, cr, t, pg.left, y, pg.width),
+                DocBlock::PageBreak => {}
             }
         }
     }
@@ -740,8 +729,7 @@ impl Pager {
         if g.ncols == 0 {
             return;
         }
-        for &row in glib::ptr_array_items::<DocRow>(t.rows) {
-            let row = &*row;
+        for row in &t.rows {
             let h = row_box(self, null_mut(), row, &g, self.left, self.y, 0.0);
             self.need(h);
             if !self.cr.is_null() {
@@ -780,9 +768,9 @@ impl Pager {
             footer_y: (setup.height - setup.footer) * scale,
             header_h: 0.0,
             footer_h: 0.0,
-            header: if doc_model_has_content(header) != 0 { header } else { std::ptr::null() },
-            footer: if doc_model_has_content(footer) != 0 { footer } else { std::ptr::null() },
-            default_font: body.default_font,
+            header: if header.as_ref().is_some_and(DocModel::has_content) { header } else { std::ptr::null() },
+            footer: if footer.as_ref().is_some_and(DocModel::has_content) { footer } else { std::ptr::null() },
+            default_font: body.default_font.clone(),
             default_size: if body.default_size > 0.0 { body.default_size } else { 11.0 },
             max_drawn: 0,
             surfaces: Vec::new(),
@@ -805,16 +793,21 @@ impl Pager {
 
         pg.new_page();
         let mut placed = false;
-        for &b in glib::ptr_array_items::<super::doc_writer::DocBlock>(body.blocks) {
-            let b = &*b;
-            if b.kind == BLOCK_PARAGRAPH {
-                pg.flow_paragraph(&*b.para);
-                placed = true;
-            } else if b.kind == BLOCK_TABLE {
-                pg.flow_table(&*b.table);
-                placed = true;
-            } else if placed {
-                pg.new_page();
+        for b in &body.blocks {
+            match b {
+                DocBlock::Paragraph(p) => {
+                    pg.flow_paragraph(p);
+                    placed = true;
+                }
+                DocBlock::Table(t) => {
+                    pg.flow_table(t);
+                    placed = true;
+                }
+                DocBlock::PageBreak => {
+                    if placed {
+                        pg.new_page();
+                    }
+                }
             }
         }
         pg.finish_page();
@@ -909,16 +902,8 @@ pub unsafe extern "C" fn doc_pages_or_text(pages: Gboolean, title: *const c_char
     if pages != 0 {
         return doc_pages_preview(title, subtitle, setup, header, body, footer, note, zoom);
     }
-    let h: *mut PreviewDoc = if header.is_null() { null_mut() } else { doc_model_preview(header).cast() };
-    let b: *mut PreviewDoc = doc_model_preview(body).cast();
-    let f: *mut PreviewDoc = if footer.is_null() { null_mut() } else { doc_model_preview(footer).cast() };
-    let doc: *mut PreviewDoc = doc_writer_page(title, subtitle, h.cast(), b.cast(), f.cast(), note).cast();
-    if !h.is_null() {
-        preview_doc_free(h);
-    }
-    preview_doc_free(b);
-    if !f.is_null() {
-        preview_doc_free(f);
-    }
-    doc
+    let h = header.as_ref().map(doc_model_preview);
+    let b = doc_model_preview(&*body);
+    let f = footer.as_ref().map(doc_model_preview);
+    doc_writer_page(glib::cstr(title).unwrap_or_default(), glib::cstr(subtitle), h.as_ref(), Some(&b), f.as_ref(), glib::cstr(note)).into_raw()
 }

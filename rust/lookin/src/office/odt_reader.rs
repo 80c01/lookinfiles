@@ -8,9 +8,7 @@ use crate::formats::zip_reader::{zip_reader_free, zip_reader_get_size, zip_reade
 use crate::formats::zip_xml::zip_xml_resolve;
 use crate::gettext::tr;
 use crate::glib::{self, cstr, cstring, GHashTable, GPtrArray, Gboolean};
-use crate::office::doc_writer::{
-    doc_model_free, doc_page_setup_init, doc_para_init, doc_run_init, doc_writer_cell_end, doc_writer_cell_start, doc_writer_end_paragraph, doc_writer_finish_model, doc_writer_image, doc_writer_length, doc_writer_new, doc_writer_page_break, doc_writer_row_end, doc_writer_row_start, doc_writer_table_end, doc_writer_table_start, doc_writer_text, DocModel, DocPageSetup, DocPara, DocRun, DocWriter,
-};
+use crate::office::doc_writer::{DocBuilder, DocModel, DocPageSetup, DocPara, DocRun};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 use std::ptr::{null, null_mut};
 use crate::office::doc_pages::doc_pages_preview;
@@ -107,22 +105,20 @@ extern "C" {
 }
 
 /// OdtDocument (odt_reader.rs): a text document read
-#[repr(C)]
 pub struct OdtDocument {
-    body: *mut DocModel,
-    header: *mut DocModel, // of the master page, NULL: none
-    footer: *mut DocModel,
-    page: DocPageSetup,
-    title: *mut c_char, // meta.xml, NULL: none
-    author: *mut c_char,
-    truncated: Gboolean, // stopped after max_text characters
+    pub body: DocModel,
+    pub header: Option<DocModel>, // of the master page
+    pub footer: Option<DocModel>,
+    pub page: DocPageSetup,
+    pub title: *mut c_char, // meta.xml, NULL: none
+    pub author: *mut c_char,
+    pub truncated: Gboolean, // stopped after max_text characters
 }
 
-#[derive(Clone, Copy)]
 struct Ctx {
     zip: *mut ZipReader,
     styles: *const OdpStyles,
-    w: *mut DocWriter,
+    w: DocBuilder,
     max_text: usize,
     truncated: bool,
     image_bytes: *mut usize,
@@ -159,18 +155,17 @@ unsafe fn get<'a>(c: &OdpCascade, key: &CStr) -> Option<&'a [u8]> {
 // ---- Runs ----
 
 /// Run properties from a cascade; the family to free with it
-unsafe fn style_run(ctx: &Ctx, c: &OdpCascade, link: bool, r: &mut DocRun) -> *mut c_char {
-    doc_run_init(r);
+unsafe fn style_run(ctx: &Ctx, c: &OdpCascade, link: bool) -> DocRun {
+    let mut r = DocRun::plain();
     let mut is_family: Gboolean = 0;
     let font = odp_cascade_get_either(c, c"style:font-name".as_ptr(), c"fo:font-family".as_ptr(), &mut is_family);
-    let font_out = if is_family != 0 { odp_first_family(font) } else { glib::g_strdup(odp_styles_font(ctx.styles, font)) };
-    r.font = font_out;
+    r.font = if is_family != 0 { glib::take(odp_first_family(font)) } else { cstr(odp_styles_font(ctx.styles, font)).map(<[u8]>::to_vec) };
     r.size = odp_cascade_font_size(c, ctx.default_size);
-    r.bold = get(c, c"fo:font-weight").is_some_and(|w| w == b"bold" || glib::atoi(w) >= 600) as Gboolean;
-    r.italic = get(c, c"fo:font-style").is_some_and(|s| s == b"italic" || s == b"oblique") as Gboolean;
-    r.underline = get(c, c"style:text-underline-style").is_some_and(|u| u != b"none") as Gboolean;
-    r.strike = get(c, c"style:text-line-through-style").is_some_and(|s| s != b"none") as Gboolean;
-    r.caps = (get(c, c"fo:text-transform") == Some(b"uppercase") || get(c, c"fo:font-variant") == Some(b"small-caps")) as Gboolean;
+    r.bold = get(c, c"fo:font-weight").is_some_and(|w| w == b"bold" || glib::atoi(w) >= 600);
+    r.italic = get(c, c"fo:font-style").is_some_and(|s| s == b"italic" || s == b"oblique");
+    r.underline = get(c, c"style:text-underline-style").is_some_and(|u| u != b"none");
+    r.strike = get(c, c"style:text-line-through-style").is_some_and(|s| s != b"none");
+    r.caps = get(c, c"fo:text-transform") == Some(b"uppercase") || get(c, c"fo:font-variant") == Some(b"small-caps");
     if let Some(pos) = get(c, c"style:text-position") {
         let v = glib::ascii_strtod(pos).0;
         if pos.starts_with(b"super") || v > 0.0 {
@@ -188,8 +183,8 @@ unsafe fn style_run(ctx: &Ctx, c: &OdpCascade, link: bool, r: &mut DocRun) -> *m
     if cstr(bg).is_some_and(|b| b != b"transparent") {
         r.highlight = odp_color(bg, COLOR_NONE);
     }
-    r.link = link as Gboolean;
-    font_out
+    r.link = link;
+    r
 }
 
 unsafe fn write_text(ctx: &mut Ctx, c: &OdpCascade, text: &[u8], collapse: bool, link: bool) {
@@ -210,11 +205,9 @@ unsafe fn write_text(ctx: &mut Ctx, c: &OdpCascade, text: &[u8], collapse: bool,
         }
     }
     if !s.is_empty() {
-        let mut run: DocRun = std::mem::zeroed();
-        let font = style_run(ctx, c, link, &mut run);
-        doc_writer_text(ctx.w, s.as_ptr().cast(), s.len() as isize, &run);
-        glib::g_free(font.cast());
-        if doc_writer_length(ctx.w) >= ctx.max_text {
+        let run = style_run(ctx, c, link);
+        ctx.w.text(&s, &run);
+        if ctx.w.length() >= ctx.max_text {
             ctx.truncated = true;
         }
     }
@@ -241,8 +234,9 @@ unsafe fn write_picture(ctx: &mut Ctx, frame: *const OdpNode) {
         }
         glib::g_free(part.cast());
     }
-    let name = cstring(&href[href.iter().rposition(|&c| c == b'/').map_or(0, |s| s + 1)..]);
-    doc_writer_image(ctx.w, bytes, width, name.as_ptr());
+    let name = &href[href.iter().rposition(|&c| c == b'/').map_or(0, |s| s + 1)..];
+    let image = (!bytes.is_null()).then(|| gtk4::glib::translate::from_glib_none::<_, gtk4::glib::Bytes>(bytes.cast::<gtk4::glib::ffi::GBytes>()));
+    ctx.w.image(image.as_ref(), width, Some(name));
     if !bytes.is_null() {
         g_bytes_unref(bytes);
     }
@@ -375,10 +369,9 @@ unsafe fn write_paragraph(ctx: &mut Ctx, node: *const OdpNode, ls: &mut ListStat
     odp_cascade_add_default(&mut pc, ctx.styles, c"paragraph".as_ptr());
     let explicit = |key: &CStr| cstr(odp_cascade_get_explicit(&pc, key.as_ptr()));
     if body && explicit(c"fo:break-before") == Some(b"page") {
-        doc_writer_page_break(ctx.w);
+        ctx.w.page_break();
     }
-    let mut para: DocPara = std::mem::zeroed();
-    doc_para_init(&mut para);
+    let mut para = DocPara::plain();
     para.align = parse_align(get(&pc, c"fo:text-align"));
     let margin = length(&pc, c"fo:margin-left");
     para.left = margin;
@@ -392,16 +385,13 @@ unsafe fn write_paragraph(ctx: &mut Ctx, node: *const OdpNode, ls: &mut ListStat
     let (label, label_font) = list_label(ls, &mut para, margin);
     ctx.last_space = true;
     write_inline(ctx, node, &pc, false);
-    let mut label_run: DocRun = std::mem::zeroed();
-    let font = style_run(ctx, &pc, false, &mut label_run);
+    let mut label_run = style_run(ctx, &pc, false);
     if let Some(f) = &label_font {
-        label_run.font = f.as_ptr();
+        label_run.font = Some(f.to_bytes().to_vec());
     }
-    let label = label.map(|l| cstring(&l));
-    doc_writer_end_paragraph(ctx.w, &para, label.as_ref().map_or(null(), |l| l.as_ptr()), &label_run);
-    glib::g_free(font.cast());
+    ctx.w.end_paragraph(Some(&para), label.as_deref(), Some(&label_run));
     if body && explicit(c"fo:break-after") == Some(b"page") {
-        doc_writer_page_break(ctx.w);
+        ctx.w.page_break();
     }
 }
 
@@ -456,19 +446,19 @@ unsafe fn write_rows(ctx: &mut Ctx, group: *const OdpNode, header: bool) {
         if !is(row, c"table:table-row") {
             continue;
         }
-        doc_writer_row_start(ctx.w, header as Gboolean);
+        ctx.w.row_start(header);
         for &cell in children(row) {
             if !is(cell, c"table:table-cell") {
                 continue; // table:covered-table-cell: part of a spanned cell
             }
             for _ in 0..attr_count(cell, c"table:number-columns-repeated") {
-                doc_writer_cell_start(ctx.w, attr_count(cell, c"table:number-columns-spanned"));
+                ctx.w.cell_start(attr_count(cell, c"table:number-columns-spanned"));
                 let mut none = NO_LIST;
                 write_blocks(ctx, cell, &mut none, false);
-                doc_writer_cell_end(ctx.w);
+                ctx.w.cell_end();
             }
         }
-        doc_writer_row_end(ctx.w);
+        ctx.w.row_end();
     }
 }
 
@@ -494,9 +484,9 @@ unsafe fn write_blocks(ctx: &mut Ctx, container: *const OdpNode, ls: &mut ListSt
             write_list(ctx, n, ls, body);
             first = false;
         } else if is(n, c"table:table") {
-            doc_writer_table_start(ctx.w);
+            ctx.w.table_start();
             write_rows(ctx, n, false);
-            doc_writer_table_end(ctx.w);
+            ctx.w.table_end();
             first = false;
         } else if [
             c"text:section",
@@ -538,18 +528,15 @@ unsafe fn master_name(styles: *const OdpStyles) -> *const c_char {
 }
 
 /// Header or footer of the master page
-unsafe fn read_story(base: &Ctx, master: *const OdpNode, element: &CStr, font: *const c_char) -> *mut DocModel {
+unsafe fn read_story(base: &Ctx, master: *const OdpNode, element: &CStr, font: *const c_char) -> Option<DocModel> {
     let story = if master.is_null() { null_mut() } else { odp_node_child(master, element.as_ptr()) };
     if story.is_null() || node_attr(story, c"style:display") == Some(b"false") {
-        return null_mut();
+        return None;
     }
-    let mut ctx = *base;
-    ctx.w = doc_writer_new(font, base.default_size);
-    ctx.max_text = MAX_STORY_TEXT;
-    ctx.truncated = false;
+    let mut ctx = Ctx { zip: base.zip, styles: base.styles, w: DocBuilder::new(cstr(font), base.default_size), max_text: MAX_STORY_TEXT, truncated: false, image_bytes: base.image_bytes, default_size: base.default_size, last_space: base.last_space };
     let mut none = NO_LIST;
     write_blocks(&mut ctx, story, &mut none, false);
-    doc_writer_finish_model(ctx.w)
+    Some(ctx.w.finish_model())
 }
 
 /// # Safety
@@ -558,13 +545,9 @@ pub unsafe extern "C" fn odt_document_free(doc: *mut OdtDocument) {
     if doc.is_null() {
         return;
     }
-    let d = &*doc;
-    doc_model_free(d.body);
-    doc_model_free(d.header);
-    doc_model_free(d.footer);
+    let d = Box::from_raw(doc);
     glib::g_free(d.title.cast());
     glib::g_free(d.author.cast());
-    glib::g_free(doc.cast());
 }
 
 /// # Safety
@@ -594,12 +577,11 @@ pub unsafe extern "C" fn odt_reader_read(zip: *mut ZipReader, max_text: usize, e
     let face = odp_cascade_get_either(&normal, c"style:font-name".as_ptr(), c"fo:font-family".as_ptr(), &mut is_family);
     let font = if is_family != 0 { odp_first_family(face) } else { glib::g_strdup(odp_styles_font(styles, face)) };
     let mut image_bytes: usize = 0;
-    let mut ctx = Ctx { zip, styles, w: null_mut(), max_text: max_text.max(1), truncated: false, image_bytes: &mut image_bytes, default_size: odp_cascade_font_size(&normal, DEFAULT_SIZE), last_space: true };
+    let mut ctx = Ctx { zip, styles, w: DocBuilder::new(cstr(font), odp_cascade_font_size(&normal, DEFAULT_SIZE)), max_text: max_text.max(1), truncated: false, image_bytes: &mut image_bytes, default_size: odp_cascade_font_size(&normal, DEFAULT_SIZE), last_space: true };
 
-    let doc = glib::g_malloc0(std::mem::size_of::<OdtDocument>()).cast::<OdtDocument>();
+    let doc = Box::into_raw(Box::new(OdtDocument { body: DocBuilder::new(None, 0.0).finish_model(), header: None, footer: None, page: DocPageSetup::default(), title: null_mut(), author: null_mut(), truncated: 0 }));
     let d = &mut *doc;
     let master = master_name(styles);
-    doc_page_setup_init(&mut d.page);
     let mut margins = [0.0f64; 4];
     odp_styles_page_size(styles, master, &mut d.page.width, &mut d.page.height);
     if odp_styles_page_margins(styles, master, margins.as_mut_ptr()) != 0 {
@@ -615,10 +597,9 @@ pub unsafe extern "C" fn odt_reader_read(zip: *mut ZipReader, max_text: usize, e
     d.header = read_story(&ctx, master_node, c"style:header", font);
     d.footer = read_story(&ctx, master_node, c"style:footer", font);
 
-    ctx.w = doc_writer_new(font, ctx.default_size);
     let mut none = NO_LIST;
     write_blocks(&mut ctx, odp_node_find(content, c"office:text".as_ptr()), &mut none, true);
-    d.body = doc_writer_finish_model(ctx.w);
+    d.body = ctx.w.finish_model();
     d.truncated = ctx.truncated as Gboolean;
     d.title = meta_text(meta, c"dc:title");
     d.author = meta_text(meta, c"dc:creator");
@@ -660,7 +641,8 @@ pub unsafe extern "C" fn odt_reader_pages(zip: *mut ZipReader, name: *const c_ch
         c"".as_ptr()
     };
     let note = (o.truncated != 0).then(|| tr("Document truncated: only the beginning is shown."));
-    let doc = doc_pages_preview(title, subtitle.as_ptr(), &o.page, o.header, o.body, o.footer, note.as_ref().map_or(null(), |n| n.as_ptr()), zoom);
+    let model = |m: &Option<DocModel>| m.as_ref().map_or(null(), |m| m as *const DocModel);
+    let doc = doc_pages_preview(title, subtitle.as_ptr(), &o.page, model(&o.header), &o.body, model(&o.footer), note.as_ref().map_or(null(), |n| n.as_ptr()), zoom);
     odt_document_free(odt);
     doc
 }

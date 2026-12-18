@@ -1,13 +1,12 @@
 //! odt_reader: OpenDocument text page by page.
 
-use crate::support::garray::{ptr_item, ptr_len};
 use crate::support::preview_doc::Doc;
 use crate::support::{cstr, Suite};
-use glib::ffi::{g_clear_error, GError, GPtrArray};
+use glib::ffi::{g_clear_error, GError};
 use lookin::formats::zip_reader::{zip_reader_free, zip_reader_open, ZipReader};
-use lookin::office::doc_writer::doc_model_preview;
+use lookin::office::doc_writer::{doc_model_preview, DocBlock, DocModel, DocParagraph, DocSeg};
 use lookin::office::odt_reader::{odt_document_free, odt_file_pages, odt_reader_pages, odt_reader_read, OdtDocument};
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+use std::ffi::{c_char, c_uint, c_void, CStr};
 
 pub const SUITE: Suite = Suite {
     name: "odt_reader",
@@ -17,91 +16,6 @@ pub const SUITE: Suite = Suite {
 };
 
 const FIXTURE: &str = "tests/fixtures/preview/report.odt";
-
-// The document model of office/doc_writer.rs (its Rust fields are
-// crate-private): the parts the cases read
-/// DocBlockKind of doc_writer.rs
-const DOC_BLOCK_PARAGRAPH: c_int = 0;
-const DOC_BLOCK_TABLE: c_int = 1;
-
-#[repr(C)]
-struct DocRun {
-    font: *const c_char,
-    size: f64,
-    bold: i32,
-    italic: i32,
-    underline: i32,
-    strike: i32,
-    caps: i32,
-    link: i32,
-    vert: c_int,
-    color: u32,
-    highlight: u32,
-}
-
-#[repr(C)]
-struct DocPara {
-    align: c_int,
-    left: f64,
-    right: f64,
-    first: f64,
-    before: f64,
-    after: f64,
-    outline: c_int,
-}
-
-#[repr(C)]
-struct DocSeg {
-    text: *mut c_char,
-    run: DocRun,
-    image: *mut c_void,
-    image_width: f64,
-    image_name: *mut c_char,
-}
-
-#[repr(C)]
-struct DocParagraph {
-    segs: *mut GPtrArray, // DocSeg*
-    layout: DocPara,
-}
-
-#[repr(C)]
-struct DocBlock {
-    kind: c_int,
-    para: *mut DocParagraph,
-    table: *mut c_void,
-}
-
-#[repr(C)]
-struct DocModel {
-    blocks: *mut GPtrArray, // DocBlock*
-    default_font: *mut c_char,
-    default_size: f64,
-}
-
-#[repr(C)]
-struct DocPageSetup {
-    width: f64,
-    height: f64,
-    top: f64,
-    bottom: f64,
-    left: f64,
-    right: f64,
-    header: f64,
-    footer: f64,
-}
-
-/// OdtDocument of office/odt_reader.rs
-#[repr(C)]
-struct OdtDoc {
-    body: *mut DocModel,
-    header: *mut DocModel,
-    footer: *mut DocModel,
-    page: DocPageSetup,
-    title: *mut c_char,
-    author: *mut c_char,
-    truncated: i32,
-}
 
 struct Zip(*mut ZipReader);
 
@@ -129,14 +43,13 @@ impl Drop for Odt {
 }
 
 impl Odt {
-    fn get(&self) -> &OdtDoc {
+    fn get(&self) -> &OdtDocument {
         assert!(!self.0.is_null());
-        // SAFETY: a live OdtDocument, laid out as OdtDoc
-        unsafe { &*(self.0 as *const OdtDoc) }
+        // SAFETY: a live OdtDocument
+        unsafe { &*self.0 }
     }
     fn body(&self) -> &DocModel {
-        // SAFETY: the document's body model
-        unsafe { &*self.get().body }
+        &self.get().body
     }
 }
 
@@ -145,26 +58,22 @@ fn str_of<'a>(p: *const c_char) -> Option<&'a str> {
     unsafe { crate::support::borrowed(p) }
 }
 
-fn blocks(m: &DocModel) -> impl Iterator<Item = &DocBlock> {
-    // SAFETY: a live array of DocBlock
-    (0..unsafe { ptr_len(m.blocks) }).map(move |i| unsafe { ptr_item::<DocBlock>(m.blocks, i) })
+fn segs(p: &DocParagraph) -> impl Iterator<Item = &DocSeg> {
+    p.segs.iter()
 }
 
-fn segs(p: &DocParagraph) -> impl Iterator<Item = &DocSeg> {
-    // SAFETY: a live array of DocSeg
-    (0..unsafe { ptr_len(p.segs) }).map(move |i| unsafe { ptr_item::<DocSeg>(p.segs, i) })
+fn text_of(s: &DocSeg) -> Option<&str> {
+    s.text.as_deref().and_then(|t| std::str::from_utf8(t).ok())
 }
 
 /// The first segment of the body whose text contains what, or None
 fn find_seg<'a>(m: &'a DocModel, what: &str) -> Option<(&'a DocSeg, &'a DocParagraph)> {
-    for b in blocks(m) {
-        if b.kind != DOC_BLOCK_PARAGRAPH {
+    for b in &m.blocks {
+        let DocBlock::Paragraph(para) = b else {
             continue;
-        }
-        // SAFETY: a paragraph block has its paragraph
-        let para = unsafe { &*b.para };
+        };
         for s in segs(para) {
-            if str_of(s.text).is_some_and(|t| t.contains(what)) {
+            if text_of(s).is_some_and(|t| t.contains(what)) {
                 return Some((s, para));
             }
         }
@@ -173,13 +82,12 @@ fn find_seg<'a>(m: &'a DocModel, what: &str) -> Option<(&'a DocSeg, &'a DocParag
 }
 
 fn has_picture(m: &DocModel) -> bool {
-    for b in blocks(m) {
-        if b.para.is_null() {
+    for b in &m.blocks {
+        let DocBlock::Paragraph(para) = b else {
             continue;
-        }
-        // SAFETY: the block's paragraph
-        for s in segs(unsafe { &*b.para }) {
-            if s.text.is_null() && !s.image.is_null() {
+        };
+        for s in segs(para) {
+            if s.text.is_none() && s.image.is_some() {
                 return true;
             }
         }
@@ -188,7 +96,7 @@ fn has_picture(m: &DocModel) -> bool {
 }
 
 fn tables(m: &DocModel) -> c_uint {
-    blocks(m).filter(|b| b.kind == DOC_BLOCK_TABLE).count() as c_uint
+    m.blocks.iter().filter(|b| matches!(b, DocBlock::Table(_))).count() as c_uint
 }
 
 fn read_odt(zip: &Zip, max_text: usize, error: Option<&mut *mut GError>) -> Odt {
@@ -219,17 +127,17 @@ fn read() {
     let (_, para) = find_seg(odt.body(), "Summary").expect("Summary");
     assert_eq!(para.layout.outline, 1);
     let (s, _) = find_seg(odt.body(), "steadily").expect("steadily");
-    assert!(s.run.italic != 0);
+    assert!(s.run.italic);
     let (s, _) = find_seg(odt.body(), "new office").expect("new office");
-    assert!(s.run.bold != 0);
-    assert!(s.run.underline != 0);
+    assert!(s.run.bold);
+    assert!(s.run.underline);
     let (s, _) = find_seg(odt.body(), "version 2").expect("version 2");
-    assert!(s.run.link != 0);
+    assert!(s.run.link);
     assert!(find_seg(odt.body(), "hidden footnote").is_none());
     // Numbered list: its label first, a hanging indent
     let (_, para) = find_seg(odt.body(), "Hire two people").expect("Hire two people");
     let label = segs(para).next().unwrap();
-    assert!(str_of(label.text).unwrap().starts_with('1'));
+    assert!(text_of(label).unwrap().starts_with('1'));
     assert!(para.layout.first < 0.0);
     // Line break inside a paragraph
     assert!(find_seg(odt.body(), "Line one\u{2028}line two").is_some());
@@ -237,8 +145,7 @@ fn read() {
     assert!(has_picture(odt.body()));
 
     // The text view of the model has it all
-    // SAFETY: the document's live body
-    let text = Doc::from_raw(unsafe { doc_model_preview(o.body.cast()) });
+    let text = Doc::from_raw(doc_model_preview(&o.body).into_raw());
     assert!(text.text().contains("Quarterly report"));
     assert!(text.text().contains("Quarter"));
 }

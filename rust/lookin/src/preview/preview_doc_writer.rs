@@ -344,7 +344,30 @@ pub fn count_text(n: u64) -> Vec<u8> {
 }
 
 impl DocWriter<'_> {
-    /// Appends another document: its text, spans, fold points and paths
+    /// A style with an argument (a font, a scale...) on start..end
+    pub fn add_arg_span(&mut self, start: c_int, end: c_int, style: c_int, arg: &[u8]) {
+        let arg = glib::cstring(arg);
+        // SAFETY: a document and a C string
+        unsafe { preview_doc_add_arg_span(self.doc, start, end, style, arg.as_ptr()) }
+    }
+
+    /// A style with a colour argument (0xRRGGBB) on start..end
+    pub fn add_color_span(&mut self, start: c_int, end: c_int, style: c_int, rgb: u32) {
+        let color = preview_color_format(rgb);
+        // SAFETY: a document and a C string of ours, freed here
+        unsafe {
+            preview_doc_add_arg_span(self.doc, start, end, style, color);
+            glib::g_free(color.cast());
+        }
+    }
+
+    /// A paragraph layout on start..end
+    pub fn add_paragraph_span(&mut self, start: c_int, end: c_int, layout: &PreviewParagraph) {
+        // SAFETY: a document and a layout
+        unsafe { preview_doc_add_paragraph_span(self.doc, start, end, layout) }
+    }
+
+    /// Appends another document: its text, spans and pictures
     pub fn append_doc(&mut self, other: &OwnedDoc) {
         // SAFETY: two documents
         unsafe { preview_doc_append_doc(self.doc, other.0) }

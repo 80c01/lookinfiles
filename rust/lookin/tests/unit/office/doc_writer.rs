@@ -1,19 +1,13 @@
 //! doc_writer: Word-like documents as preview documents.
 
 use crate::support::preview_doc::Doc;
-use crate::support::{borrowed, cstr, Suite};
-use glib::ffi::{g_bytes_new_static, g_bytes_unref};
-use lookin::office::doc_writer::{
-    doc_para_init, doc_run_init, doc_writer_cell_end, doc_writer_cell_start, doc_writer_end_paragraph, doc_writer_finish, doc_writer_image,
-    doc_writer_length, doc_writer_new, doc_writer_page, doc_writer_page_break, doc_writer_row_end, doc_writer_row_start, doc_writer_table_end,
-    doc_writer_table_start, doc_writer_text, DocWriter,
-};
+use crate::support::{borrowed, Suite};
+use lookin::office::doc_writer::{doc_writer_page, DocBuilder, DocPara, DocRun};
 use lookin::preview::preview_doc::{
     preview_paragraph_parse, PreviewImage, PreviewParagraph, PreviewSpan, STYLE_BOLD, STYLE_DIM, STYLE_ITALIC, STYLE_OUTLINE1,
     STYLE_PARAGRAPH,
 };
-use std::ffi::{c_char, c_int, c_uint, CString};
-use std::ptr::{null, null_mut};
+use std::ffi::{c_int, c_uint};
 
 pub const SUITE: Suite = Suite {
     name: "doc_writer",
@@ -40,73 +34,28 @@ const PREVIEW_ALIGN_RIGHT: c_int = 2;
 /// PREVIEW_DOC_IMAGE_CHAR of preview/preview_doc.rs
 const PREVIEW_DOC_IMAGE_CHAR: &str = "\u{FFFC}";
 
-/// DocRun of office/doc_writer.rs (the Rust keeps its fields private)
-#[repr(C)]
-struct DocRun {
-    font: *const c_char,
-    size: f64,
-    bold: c_int,
-    italic: c_int,
-    underline: c_int,
-    strike: c_int,
-    caps: c_int,
-    link: c_int,
-    vert: c_int,
-    color: u32,
-    highlight: u32,
-}
-
-/// DocPara of office/doc_writer.rs
-#[repr(C)]
-struct DocPara {
-    align: c_int,
-    left: f64,
-    right: f64,
-    first: f64,
-    before: f64,
-    after: f64,
-    outline: c_int,
-}
-
 fn run_init() -> DocRun {
-    // SAFETY: a plain struct, set by doc_run_init()
-    let mut r: DocRun = unsafe { std::mem::zeroed() };
-    // SAFETY: a DocRun of the header's layout
-    unsafe { doc_run_init((&mut r as *mut DocRun).cast()) };
-    r
+    DocRun::plain()
 }
 
 fn para_init() -> DocPara {
-    // SAFETY: a plain struct, set by doc_para_init()
-    let mut p: DocPara = unsafe { std::mem::zeroed() };
-    // SAFETY: a DocPara of the header's layout
-    unsafe { doc_para_init((&mut p as *mut DocPara).cast()) };
-    p
+    DocPara::plain()
 }
 
-fn text(w: *mut DocWriter, t: &str, run: &DocRun) {
-    let t = cstr(t);
-    // SAFETY: a live writer; a C string; a DocRun of the header's layout
-    unsafe { doc_writer_text(w, t.as_ptr(), -1, (run as *const DocRun).cast()) };
+fn text(w: &mut DocBuilder, t: &str, run: &DocRun) {
+    w.text(t.as_bytes(), run);
 }
 
-fn end_paragraph(w: *mut DocWriter, para: Option<&DocPara>, label: Option<&str>) {
-    let l = label.map(cstr);
-    let p = para.map_or(null(), |p| (p as *const DocPara).cast());
-    // SAFETY: a live writer; NULL or a DocPara of the header's layout; NULL
-    // or a C string; NULL label run
-    unsafe { doc_writer_end_paragraph(w, p, l.as_ref().map_or(null(), |l| l.as_ptr()), null()) };
+fn end_paragraph(w: &mut DocBuilder, para: Option<&DocPara>, label: Option<&str>) {
+    w.end_paragraph(para, label.map(str::as_bytes), None);
 }
 
-fn new_writer(font: Option<&str>, size: f64) -> *mut DocWriter {
-    let f = font.map(cstr);
-    // SAFETY: NULL or a C string
-    unsafe { doc_writer_new(f.as_ref().map_or(null(), |f| f.as_ptr()), size) }
+fn new_writer(font: Option<&str>, size: f64) -> DocBuilder {
+    DocBuilder::new(font.map(str::as_bytes), size)
 }
 
-fn finish(w: *mut DocWriter) -> Doc {
-    // SAFETY: a writer of ours, consumed
-    Doc::from_raw(unsafe { doc_writer_finish(w) })
+fn finish(w: &mut DocBuilder) -> Doc {
+    Doc::from_raw(w.finish().into_raw())
 }
 
 /// The first span of a style over the text "what"
@@ -130,10 +79,10 @@ fn parse_paragraph(s: &PreviewSpan) -> (bool, PreviewParagraph) {
 }
 
 fn runs_and_paragraphs() {
-    let w = new_writer(Some("Liberation Serif"), 12.0);
+    let w = &mut new_writer(Some("Liberation Serif"), 12.0);
     let mut run = run_init();
     run.size = 24.0;
-    run.bold = 1;
+    run.bold = true;
     run.color = 0x1F3864;
     text(w, "Big title", &run);
     let mut para = para_init();
@@ -144,19 +93,18 @@ fn runs_and_paragraphs() {
 
     run = run_init();
     text(w, "Plain \x01then ", &run);
-    run.italic = 1;
-    let dejavu: CString = cstr("DejaVu Sans");
-    run.font = dejavu.as_ptr();
+    run.italic = true;
+    run.font = Some(b"DejaVu Sans".to_vec());
     text(w, "italic", &run);
-    run.italic = 0;
-    run.font = null();
+    run.italic = false;
+    run.font = None;
     run.highlight = 0xFFFF00;
     text(w, " marked", &run);
     run = run_init();
     run.vert = 1;
     text(w, "2", &run);
     run = run_init();
-    run.caps = 1;
+    run.caps = true;
     text(w, " loud", &run);
     end_paragraph(w, None, None);
 
@@ -165,8 +113,7 @@ fn runs_and_paragraphs() {
     para.first = -18.0;
     text(w, "First item", &run);
     end_paragraph(w, Some(&para), Some("1."));
-    // SAFETY: a live writer
-    assert_eq!(unsafe { doc_writer_length(w) }, "Big title".len() + "Plain then italic marked2 loud".len() + "FIRST ITEM".len());
+    assert_eq!(w.length(), "Big title".len() + "Plain then italic marked2 loud".len() + "FIRST ITEM".len());
 
     let doc = finish(w);
     assert_eq!(doc.text(), "Big title\nPlain then italic marked2 LOUD\n1.\u{2002}FIRST ITEM\n");
@@ -204,33 +151,27 @@ fn runs_and_paragraphs() {
     assert_eq!(layout.indent, -24);
 }
 
-fn table_start(w: *mut DocWriter) {
-    // SAFETY: a live writer
-    unsafe { doc_writer_table_start(w) };
+fn table_start(w: &mut DocBuilder) {
+    w.table_start();
 }
-fn table_end(w: *mut DocWriter) {
-    // SAFETY: a live writer
-    unsafe { doc_writer_table_end(w) };
+fn table_end(w: &mut DocBuilder) {
+    w.table_end();
 }
-fn row_start(w: *mut DocWriter, header: bool) {
-    // SAFETY: a live writer
-    unsafe { doc_writer_row_start(w, header.into()) };
+fn row_start(w: &mut DocBuilder, header: bool) {
+    w.row_start(header);
 }
-fn row_end(w: *mut DocWriter) {
-    // SAFETY: a live writer
-    unsafe { doc_writer_row_end(w) };
+fn row_end(w: &mut DocBuilder) {
+    w.row_end();
 }
-fn cell_start(w: *mut DocWriter, span: c_uint) {
-    // SAFETY: a live writer
-    unsafe { doc_writer_cell_start(w, span) };
+fn cell_start(w: &mut DocBuilder, span: c_uint) {
+    w.cell_start(span);
 }
-fn cell_end(w: *mut DocWriter) {
-    // SAFETY: a live writer
-    unsafe { doc_writer_cell_end(w) };
+fn cell_end(w: &mut DocBuilder) {
+    w.cell_end();
 }
 
 fn table() {
-    let w = new_writer(None, 0.0);
+    let w = &mut new_writer(None, 0.0);
     let run = run_init();
     let mut right = para_init();
     right.align = PREVIEW_ALIGN_RIGHT;
@@ -291,7 +232,7 @@ fn table() {
 }
 
 fn wrapped_cells() {
-    let w = new_writer(None, 0.0);
+    let w = &mut new_writer(None, 0.0);
     let run = run_init();
     table_start(w);
     row_start(w, false);
@@ -315,22 +256,18 @@ fn wrapped_cells() {
 
 fn page() {
     let run = run_init();
-    let h = new_writer(None, 0.0);
+    let h = &mut new_writer(None, 0.0);
     text(h, "Header text", &run);
-    let header = finish(h);
-    let w = new_writer(None, 0.0);
+    let header = h.finish();
+    let w = &mut new_writer(None, 0.0);
     text(w, "Page one", &run);
-    // SAFETY: a live writer; static bytes, unreffed after (the writer keeps
-    // its own reference); C strings
-    unsafe {
-        doc_writer_page_break(w);
-        text(w, "Page two", &run);
-        let png = g_bytes_new_static(b"x".as_ptr().cast(), 1);
-        doc_writer_image(w, png.cast(), 72.0, c"a.png".as_ptr());
-        g_bytes_unref(png);
-        doc_writer_image(w, null_mut(), 0.0, c"chart.emf".as_ptr());
-    }
-    let body = finish(w);
+    w.page_break();
+    text(w, "Page two", &run);
+    w.image(Some(&glib::Bytes::from_static(b"x")), 72.0, Some(b"a.png"));
+    w.image(None, 0.0, Some(b"chart.emf"));
+    let body = w.finish();
+    let doc = Doc::from_raw(doc_writer_page(b"Report", Some(b"Word document"), Some(&header), Some(&body), None, Some(b"Truncated.")).into_raw());
+    let body = Doc::from_raw(body.into_raw());
     // SAFETY: the GArray of PreviewImage the document keeps
     let images: &[PreviewImage] = unsafe { crate::support::garray::items(body.get().images.cast()) };
     assert_eq!(images.len(), 1);
@@ -338,10 +275,6 @@ fn page() {
     assert!(body.text().contains("Page one\n────"));
     assert!(body.text().contains(&format!("Page two{PREVIEW_DOC_IMAGE_CHAR}[chart.emf]\n")));
 
-    // SAFETY: C strings; live documents, read only
-    let doc = Doc::from_raw(unsafe {
-        doc_writer_page(c"Report".as_ptr(), c"Word document".as_ptr(), header.ptr(), body.ptr(), null(), c"Truncated.".as_ptr())
-    });
     assert!(doc.text().starts_with("Report\nWord document\n\nHeader text\n────"));
     assert!(span_on(&doc, STYLE_DIM, "Header text").is_some());
     assert!(span_on(&doc, STYLE_DIM, "Page one").is_none());

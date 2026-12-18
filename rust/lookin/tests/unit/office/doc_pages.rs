@@ -2,14 +2,10 @@
 
 use crate::support::preview_doc::Doc;
 use crate::support::{cstr, Suite};
-use glib::ffi::{g_bytes_get_data, g_bytes_new_take, g_bytes_unref, GBytes};
+use glib::ffi::{g_bytes_get_data, g_bytes_new_take, GBytes};
 use gtk4::gdk_pixbuf::ffi as px;
 use lookin::office::doc_pages::{doc_pages_count, doc_pages_or_text, doc_pages_preview};
-use lookin::office::doc_writer::{
-    doc_model_free, doc_page_setup_init, doc_run_init, doc_writer_cell_end, doc_writer_cell_start, doc_writer_end_paragraph,
-    doc_writer_finish_model, doc_writer_image, doc_writer_new, doc_writer_page_break, doc_writer_row_end, doc_writer_row_start,
-    doc_writer_table_end, doc_writer_table_start, doc_writer_text, DocModel, DocWriter,
-};
+use lookin::office::doc_writer::{DocBuilder, DocModel, DocPageSetup, DocRun};
 use lookin::preview::preview_doc::PreviewImage;
 use std::ffi::{c_char, c_int, c_uint};
 use std::ptr::{null, null_mut};
@@ -35,102 +31,49 @@ pub const SUITE: Suite = Suite {
 /// DOC_PAGES_MAX_DRAWN of office/doc_pages.rs
 const DOC_PAGES_MAX_DRAWN: usize = 20;
 
-/// DocPageSetup of office/doc_writer.rs (the Rust keeps its fields private)
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct DocPageSetup {
-    width: f64,
-    height: f64,
-    top: f64,
-    bottom: f64,
-    left: f64,
-    right: f64,
-    header: f64,
-    footer: f64,
-}
-
-/// DocRun of office/doc_writer.rs
-#[repr(C)]
-struct DocRun {
-    font: *const c_char,
-    size: f64,
-    bold: c_int,
-    italic: c_int,
-    underline: c_int,
-    strike: c_int,
-    caps: c_int,
-    link: c_int,
-    vert: c_int,
-    color: u32,
-    highlight: u32,
-}
-
 fn run_init() -> DocRun {
-    // SAFETY: a plain struct, set by doc_run_init()
-    let mut r: DocRun = unsafe { std::mem::zeroed() };
-    // SAFETY: a DocRun of the header's layout
-    unsafe { doc_run_init((&mut r as *mut DocRun).cast()) };
-    r
+    DocRun::plain()
 }
 
 fn page_init() -> DocPageSetup {
-    // SAFETY: a plain struct, set by doc_page_setup_init()
-    let mut p: DocPageSetup = unsafe { std::mem::zeroed() };
-    // SAFETY: a DocPageSetup of the header's layout
-    unsafe { doc_page_setup_init((&mut p as *mut DocPageSetup).cast()) };
-    p
+    DocPageSetup::default()
 }
 
-/// A model, freed with it (g_autoptr(DocModel))
-struct Model(*mut DocModel);
-
-impl Drop for Model {
-    fn drop(&mut self) {
-        // SAFETY: a model of ours, freed once
-        unsafe { doc_model_free(self.0) };
-    }
-}
+type Model = DocModel;
 
 fn opt(m: Option<&Model>) -> *const DocModel {
-    m.map_or(null(), |m| m.0)
+    m.map_or(null(), |m| m as *const DocModel)
 }
 
-fn new_writer(font: Option<&str>, size: f64) -> *mut DocWriter {
-    let f = font.map(cstr);
-    // SAFETY: NULL or a C string
-    unsafe { doc_writer_new(f.as_ref().map_or(null(), |f| f.as_ptr()), size) }
+fn new_writer(font: Option<&str>, size: f64) -> DocBuilder {
+    DocBuilder::new(font.map(str::as_bytes), size)
 }
 
-fn text_run(w: *mut DocWriter, text: &str, run: &DocRun) {
-    let t = cstr(text);
-    // SAFETY: a live writer; a C string; a DocRun of the header's layout
-    unsafe { doc_writer_text(w, t.as_ptr(), -1, (run as *const DocRun).cast()) };
+fn text_run(w: &mut DocBuilder, text: &str, run: &DocRun) {
+    w.text(text.as_bytes(), run);
 }
 
-fn end_paragraph(w: *mut DocWriter) {
-    // SAFETY: a live writer; NULL layout, label and label run
-    unsafe { doc_writer_end_paragraph(w, null(), null(), null()) };
+fn end_paragraph(w: &mut DocBuilder) {
+    w.end_paragraph(None, None, None);
 }
 
-fn write_paragraph(w: *mut DocWriter, text: &str) {
+fn write_paragraph(w: &mut DocBuilder, text: &str) {
     let run = run_init();
     text_run(w, text, &run);
     end_paragraph(w);
 }
 
-fn page_break(w: *mut DocWriter) {
-    // SAFETY: a live writer
-    unsafe { doc_writer_page_break(w) };
+fn page_break(w: &mut DocBuilder) {
+    w.page_break();
 }
 
-fn finish_model(w: *mut DocWriter) -> Model {
-    // SAFETY: a writer of ours, consumed
-    Model(unsafe { doc_writer_finish_model(w) })
+fn finish_model(w: &mut DocBuilder) -> Model {
+    w.finish_model()
 }
 
 /// A body of n paragraphs of a few lines each
 fn long_body(n: u32) -> Model {
-    let w = new_writer(Some("DejaVu Serif"), 11.0);
+    let w = &mut new_writer(Some("DejaVu Serif"), 11.0);
     for _ in 0..n {
         write_paragraph(
             w,
@@ -143,14 +86,14 @@ fn long_body(n: u32) -> Model {
 }
 
 fn one_line(text: &str) -> Model {
-    let w = new_writer(None, 11.0);
+    let w = &mut new_writer(None, 11.0);
     write_paragraph(w, text);
     finish_model(w)
 }
 
 fn count(page: &DocPageSetup, header: Option<&Model>, body: &Model, footer: Option<&Model>) -> c_uint {
     // SAFETY: a DocPageSetup of the header's layout; NULL or live models
-    unsafe { doc_pages_count((page as *const DocPageSetup).cast(), opt(header), body.0, opt(footer)) }
+    unsafe { doc_pages_count((page as *const DocPageSetup).cast(), opt(header), body as *const DocModel, opt(footer)) }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -175,7 +118,7 @@ fn preview(
             s.as_ref().map_or(null(), |s| s.as_ptr()),
             (page as *const DocPageSetup).cast(),
             opt(header),
-            body.0,
+            body as *const DocModel,
             opt(footer),
             n.as_ref().map_or(null(), |n| n.as_ptr()),
             zoom,
@@ -252,7 +195,7 @@ fn flow() {
 
 fn page_breaks() {
     let page = page_init();
-    let w = new_writer(None, 11.0);
+    let w = &mut new_writer(None, 11.0);
     page_break(w); // at the start: no empty first page
     write_paragraph(w, "One");
     page_break(w);
@@ -271,7 +214,7 @@ fn header_footer() {
     let body = long_body(120);
     let plain = count(&page, None, &body, None);
     // A tall header pushes the body down: more pages
-    let w = new_writer(None, 11.0);
+    let w = &mut new_writer(None, 11.0);
     for _ in 0..12 {
         write_paragraph(w, "Header line");
     }
@@ -294,26 +237,20 @@ fn header_footer() {
 
 fn tables() {
     let page = page_init();
-    let w = new_writer(None, 11.0);
-    // SAFETY: a live writer, for every call of the loop
-    unsafe { doc_writer_table_start(w) };
+    let w = &mut new_writer(None, 11.0);
+    w.table_start();
     let run = run_init();
     for r in 0..120 {
-        // SAFETY: as above
-        unsafe { doc_writer_row_start(w, (r == 0).into()) };
+        w.row_start(r == 0);
         for c in 0..3 {
-            // SAFETY: as above
-            unsafe { doc_writer_cell_start(w, 1) };
+            w.cell_start(1);
             text_run(w, &format!("Cell {r}.{c}"), &run);
             end_paragraph(w);
-            // SAFETY: as above
-            unsafe { doc_writer_cell_end(w) };
+            w.cell_end();
         }
-        // SAFETY: as above
-        unsafe { doc_writer_row_end(w) };
+        w.row_end();
     }
-    // SAFETY: as above
-    unsafe { doc_writer_table_end(w) };
+    w.table_end();
     let body = finish_model(w);
     let n = count(&page, None, &body, None);
     assert!(n >= 2);
@@ -332,7 +269,7 @@ fn tables() {
 }
 
 /// A PNG of a w x h picture filled with rgba
-fn png(w: c_int, h: c_int, rgba: u32) -> *mut GBytes {
+fn png(w: c_int, h: c_int, rgba: u32) -> glib::Bytes {
     // SAFETY: a new pixbuf, saved then unreffed; the buffer handed to the
     // GBytes
     unsafe {
@@ -345,23 +282,18 @@ fn png(w: c_int, h: c_int, rgba: u32) -> *mut GBytes {
                 != 0
         );
         glib::gobject_ffi::g_object_unref(pix.cast());
-        g_bytes_new_take(data.cast(), len)
+        glib::translate::from_glib_full(g_bytes_new_take(data.cast(), len))
     }
 }
 
 fn picture() {
     let page = page_init();
     let bytes = png(40, 20, 0xFF0000FF);
-    let w = new_writer(None, 11.0);
-    // SAFETY: a live writer; a GBytes of ours (the writer takes its own
-    // reference); C strings
-    unsafe {
-        doc_writer_image(w, bytes.cast(), 144.0, c"red.png".as_ptr()); // 2 inches wide
-        end_paragraph(w);
-        doc_writer_image(w, null_mut(), 0.0, c"chart.emf".as_ptr());
-        end_paragraph(w);
-        g_bytes_unref(bytes);
-    }
+    let w = &mut new_writer(None, 11.0);
+    w.image(Some(&bytes), 144.0, Some(b"red.png")); // 2 inches wide
+    end_paragraph(w);
+    w.image(None, 0.0, Some(b"chart.emf"));
+    end_paragraph(w);
     let body = finish_model(w);
     let doc = preview("T", None, &page, None, &body, None, None, 1.0);
     let img = &images(&doc)[0];
@@ -380,13 +312,9 @@ fn picture() {
 fn thin_picture() {
     let page = page_init();
     let bytes = png(1, 200, 0x0000FFFF);
-    let w = new_writer(None, 11.0);
-    // SAFETY: as in picture
-    unsafe {
-        doc_writer_image(w, bytes.cast(), 120.0, c"line.png".as_ptr());
-        end_paragraph(w);
-        g_bytes_unref(bytes);
-    }
+    let w = &mut new_writer(None, 11.0);
+    w.image(Some(&bytes), 120.0, Some(b"line.png"));
+    end_paragraph(w);
     let body = finish_model(w);
     assert_eq!(count(&page, None, &body, None), 1);
     let doc = preview("T", None, &page, None, &body, None, None, 1.0);
@@ -399,9 +327,9 @@ fn thin_picture() {
 /// A link is underlined in Word's link colour
 fn link() {
     let page = page_init();
-    let w = new_writer(None, 20.0);
+    let w = &mut new_writer(None, 20.0);
     let mut run = run_init();
-    run.link = 1;
+    run.link = true;
     text_run(w, "linked words here", &run);
     end_paragraph(w);
     let body = finish_model(w);
@@ -421,7 +349,7 @@ fn link() {
 
 fn limits() {
     let page = page_init();
-    let w = new_writer(None, 11.0);
+    let w = &mut new_writer(None, 11.0);
     for _ in 0..30 {
         write_paragraph(w, "Page");
         page_break(w);
@@ -446,7 +374,7 @@ fn limits() {
 fn pages_or_text(pages: bool, page: &DocPageSetup, header: &Model, body: &Model) -> Doc {
     // SAFETY: C strings; a DocPageSetup of the header's layout; live models
     Doc::from_raw(unsafe {
-        doc_pages_or_text(pages.into(), c"T".as_ptr(), c"S".as_ptr(), (page as *const DocPageSetup).cast(), header.0, body.0, null(), null(), 1.0)
+        doc_pages_or_text(pages.into(), c"T".as_ptr(), c"S".as_ptr(), (page as *const DocPageSetup).cast(), header as *const DocModel, body as *const DocModel, null(), null(), 1.0)
     })
 }
 

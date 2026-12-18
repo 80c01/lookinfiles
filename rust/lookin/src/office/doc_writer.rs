@@ -1,16 +1,13 @@
 //! Word processing documents written as preview documents
-//! (office/doc_writer.rs). The model (DocModel and what it holds) keeps
-//! the C layout and GLib allocations: doc_pages and the readers read it.
+//! (office/doc_writer.rs). The readers fill a DocModel through a
+//! DocBuilder; doc_pages lays the model out in pages, doc_model_preview()
+//! writes it as a text view.
 
-use crate::preview::preview_doc::{self as pd, PreviewDoc};
-use crate::glib::{self, cstr, GPtrArray, Gboolean};
-use std::ffi::{c_char, c_int, c_uint, c_void};
-use std::ptr::null_mut;
-use crate::preview::preview_doc::{
-    preview_color_format, preview_doc_add_arg_span, preview_doc_add_image, preview_doc_add_paragraph_span,
-    preview_doc_append_doc,
-};
-use crate::preview::preview_doc::PreviewParagraph;
+#![forbid(unsafe_code)]
+
+use crate::glib;
+use crate::preview::preview_doc::{DocWriter, OwnedDoc, PreviewParagraph};
+use std::ffi::{c_int, c_uint};
 
 const PX_PER_PT: f64 = 4.0 / 3.0; // 96 dpi
 const MAX_INDENT_PX: c_int = 400;
@@ -45,282 +42,175 @@ const ALIGN_LEFT: c_int = 0;
 const ALIGN_CENTER: c_int = 1;
 const ALIGN_RIGHT: c_int = 2;
 // DocBlockKind
-const BLOCK_PARAGRAPH: c_int = 0;
-const BLOCK_TABLE: c_int = 1;
-const BLOCK_PAGE_BREAK: c_int = 2;
 
-extern "C" {
-    fn g_ptr_array_insert(array: *mut GPtrArray, index: c_int, data: *mut c_void);
-    fn g_ptr_array_free(array: *mut GPtrArray, free_segment: Gboolean) -> *mut *mut c_void;
-    fn g_bytes_ref(bytes: *mut c_void) -> *mut c_void;
-    fn g_bytes_unref(bytes: *mut c_void);
-    fn g_utf8_strup(s: *const c_char, len: isize) -> *mut c_char;
-    fn g_unichar_iswide(c: u32) -> Gboolean;
-    fn g_unichar_iszerowidth(c: u32) -> Gboolean;
-}
-
-/// DocRun (doc_writer.rs)
-#[repr(C)]
-#[derive(Clone, Copy)]
+/// The character format of a run of text
+#[derive(Clone, Debug, PartialEq)]
 pub struct DocRun {
-    pub(crate) font: *const c_char,
-    pub(crate) size: f64,
-    pub(crate) bold: Gboolean,
-    pub(crate) italic: Gboolean,
-    pub(crate) underline: Gboolean,
-    pub(crate) strike: Gboolean,
-    pub(crate) caps: Gboolean,
-    pub(crate) link: Gboolean,
-    pub(crate) vert: c_int,
-    pub(crate) color: u32,
-    pub(crate) highlight: u32,
+    pub font: Option<Vec<u8>>, // None: the default font
+    pub size: f64,             // points, 0: the default size
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub strike: bool,
+    pub caps: bool,
+    pub link: bool,
+    pub vert: c_int, // > 0 superscript, < 0 subscript
+    pub color: u32,
+    pub highlight: u32,
 }
 
 impl DocRun {
-    pub(crate) fn plain() -> DocRun {
-        DocRun { font: std::ptr::null(), size: 0.0, bold: 0, italic: 0, underline: 0, strike: 0, caps: 0, link: 0, vert: 0, color: COLOR_NONE, highlight: COLOR_NONE }
+    /// No format: default font and size, no colour
+    pub fn plain() -> DocRun {
+        DocRun { font: None, size: 0.0, bold: false, italic: false, underline: false, strike: false, caps: false, link: false, vert: 0, color: COLOR_NONE, highlight: COLOR_NONE }
     }
 }
 
-/// DocPara (doc_writer.rs)
-#[repr(C)]
-#[derive(Clone, Copy)]
+impl Default for DocRun {
+    fn default() -> Self {
+        DocRun::plain()
+    }
+}
+
+/// The layout of a paragraph, in points
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DocPara {
-    pub(crate) align: c_int,
-    pub(crate) left: f64,
-    pub(crate) right: f64,
-    pub(crate) first: f64,
-    pub(crate) before: f64,
-    pub(crate) after: f64,
-    pub(crate) outline: c_int,
+    pub align: c_int,
+    pub left: f64,
+    pub right: f64,
+    pub first: f64,
+    pub before: f64,
+    pub after: f64,
+    pub outline: c_int,
 }
 
 impl DocPara {
-    pub(crate) fn plain() -> DocPara {
+    /// Left aligned, no indent, no space
+    pub fn plain() -> DocPara {
         DocPara { align: ALIGN_LEFT, left: 0.0, right: 0.0, first: 0.0, before: 0.0, after: 0.0, outline: 0 }
     }
 }
 
-/// DocSeg: text (NULL for a picture) in a run
-#[repr(C)]
+impl Default for DocPara {
+    fn default() -> Self {
+        DocPara::plain()
+    }
+}
+
+/// DocSeg: text (None for a picture) in a run
 pub struct DocSeg {
-    pub(crate) text: *mut c_char,
-    pub(crate) run: DocRun, // run.font is owned
-    pub(crate) image: *mut c_void,
-    pub(crate) image_width: f64,
-    pub(crate) image_name: *mut c_char,
+    pub text: Option<Vec<u8>>,
+    pub run: DocRun,
+    pub image: Option<::glib::Bytes>,
+    pub image_width: f64,
+    pub image_name: Vec<u8>,
 }
 
 /// DocParagraph
-#[repr(C)]
 pub struct DocParagraph {
-    pub(crate) segs: *mut GPtrArray, // DocSeg*
-    pub(crate) layout: DocPara,
+    pub segs: Vec<DocSeg>,
+    pub layout: DocPara,
 }
 
 /// DocCell
-#[repr(C)]
 pub struct DocCell {
-    pub(crate) paras: *mut GPtrArray, // DocParagraph*
-    pub(crate) span: c_uint,
+    pub paras: Vec<DocParagraph>,
+    pub span: c_uint,
 }
 
 /// DocRow
-#[repr(C)]
 pub struct DocRow {
-    pub(crate) cells: *mut GPtrArray, // DocCell*
-    pub(crate) header: Gboolean,
+    pub cells: Vec<DocCell>,
+    pub header: bool,
 }
 
 /// DocTable
-#[repr(C)]
+#[derive(Default)]
 pub struct DocTable {
-    pub(crate) rows: *mut GPtrArray, // DocRow*
+    pub rows: Vec<DocRow>,
 }
 
 /// DocBlock
-#[repr(C)]
-pub struct DocBlock {
-    pub(crate) kind: c_int,
-    pub(crate) para: *mut DocParagraph,
-    pub(crate) table: *mut DocTable,
+pub enum DocBlock {
+    Paragraph(DocParagraph),
+    Table(DocTable),
+    PageBreak,
 }
 
 /// DocModel
-#[repr(C)]
 pub struct DocModel {
-    pub(crate) blocks: *mut GPtrArray, // DocBlock*
-    pub(crate) default_font: *mut c_char,
-    pub(crate) default_size: f64,
+    pub blocks: Vec<DocBlock>,
+    pub default_font: Option<Vec<u8>>,
+    pub default_size: f64,
 }
 
 /// DocPageSetup, in points
-#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DocPageSetup {
-    pub(crate) width: f64,
-    pub(crate) height: f64,
-    pub(crate) top: f64,
-    pub(crate) bottom: f64,
-    pub(crate) left: f64,
-    pub(crate) right: f64,
-    pub(crate) header: f64,
-    pub(crate) footer: f64,
+    pub width: f64,
+    pub height: f64,
+    pub top: f64,
+    pub bottom: f64,
+    pub left: f64,
+    pub right: f64,
+    pub header: f64,
+    pub footer: f64,
 }
 
-/// # Safety
-/// `run` is writable.
-pub unsafe extern "C" fn doc_run_init(run: *mut DocRun) {
-    std::ptr::write_bytes(run, 0, 1); // padding too, as memset()
-    *run = DocRun::plain();
-}
-
-/// # Safety
-/// `para` is writable.
-pub unsafe extern "C" fn doc_para_init(para: *mut DocPara) {
-    std::ptr::write_bytes(para, 0, 1);
-    *para = DocPara::plain();
+impl Default for DocPageSetup {
+    /// A4 with 2.5 cm margins
+    fn default() -> Self {
+        DocPageSetup { width: 595.3, height: 841.9, top: 70.9, bottom: 70.9, left: 70.9, right: 70.9, header: 35.4, footer: 35.4 }
+    }
 }
 
 // ---- Model ----
 
-unsafe fn new0<T>() -> *mut T {
-    glib::g_malloc0(std::mem::size_of::<T>()).cast()
-}
-
-unsafe fn items<'a, T>(a: *mut GPtrArray) -> &'a [*mut T] {
-    glib::ptr_array_items::<T>(a)
-}
-
-unsafe extern "C" fn seg_free(data: *mut c_void) {
-    let s = data.cast::<DocSeg>();
-    glib::g_free((*s).text.cast());
-    glib::g_free((*s).run.font as *mut c_void);
-    if !(*s).image.is_null() {
-        g_bytes_unref((*s).image);
+impl DocParagraph {
+    fn new() -> DocParagraph {
+        DocParagraph { segs: Vec::new(), layout: DocPara::plain() }
     }
-    glib::g_free((*s).image_name.cast());
-    glib::g_free(s.cast());
-}
 
-unsafe fn para_new() -> *mut DocParagraph {
-    let p = new0::<DocParagraph>();
-    (*p).segs = glib::g_ptr_array_new_with_free_func(Some(seg_free));
-    (*p).layout = DocPara::plain();
-    p
-}
-
-unsafe extern "C" fn para_free(data: *mut c_void) {
-    let p = data.cast::<DocParagraph>();
-    if !p.is_null() {
-        g_ptr_array_free((*p).segs, 1);
-        glib::g_free(p.cast());
-    }
-}
-
-unsafe fn run_equal(a: &DocRun, b: &DocRun) -> bool {
-    cstr(a.font) == cstr(b.font)
-        && a.size == b.size
-        && a.bold == b.bold
-        && a.italic == b.italic
-        && a.underline == b.underline
-        && a.strike == b.strike
-        && a.caps == b.caps
-        && a.link == b.link
-        && a.vert == b.vert
-        && a.color == b.color
-        && a.highlight == b.highlight
-}
-
-/// A segment of text in run (its font copied)
-unsafe fn seg_new(text: &[u8], run: &DocRun) -> *mut DocSeg {
-    let s = new0::<DocSeg>();
-    (*s).text = glib::strdup(text);
-    (*s).run = *run;
-    (*s).run.font = cstr(run.font).map_or(null_mut(), |f| glib::strdup(f));
-    s
-}
-
-unsafe fn para_add_text(p: *mut DocParagraph, text: &[u8], run: &DocRun) {
-    if let Some(&last) = items::<DocSeg>((*p).segs).last() {
-        if !(*last).text.is_null() && run_equal(&(*last).run, run) {
-            let joined = [cstr((*last).text).unwrap_or_default(), text].concat();
-            glib::g_free((*last).text.cast());
-            (*last).text = glib::strdup(&joined);
-            return;
+    fn add_text(&mut self, text: &[u8], run: &DocRun) {
+        if let Some(last) = self.segs.last_mut() {
+            if last.run == *run {
+                if let Some(t) = &mut last.text {
+                    t.extend_from_slice(text);
+                    return;
+                }
+            }
         }
+        self.segs.push(seg_new(text, run));
     }
-    glib::g_ptr_array_add((*p).segs, seg_new(text, run).cast());
-}
 
-unsafe fn para_is_empty(p: *mut DocParagraph) -> bool {
-    p.is_null() || (*(*p).segs).len == 0
-}
-
-unsafe extern "C" fn cell_free(data: *mut c_void) {
-    let c = data.cast::<DocCell>();
-    g_ptr_array_free((*c).paras, 1);
-    glib::g_free(c.cast());
-}
-
-unsafe extern "C" fn row_free(data: *mut c_void) {
-    let r = data.cast::<DocRow>();
-    g_ptr_array_free((*r).cells, 1);
-    glib::g_free(r.cast());
-}
-
-unsafe fn table_free(t: *mut DocTable) {
-    if !t.is_null() {
-        g_ptr_array_free((*t).rows, 1);
-        glib::g_free(t.cast());
+    fn has_content(&self) -> bool {
+        self.segs.iter().any(|s| match &s.text {
+            None => true,
+            Some(t) => t.iter().any(|&c| !glib::is_space(c)),
+        })
     }
 }
 
-unsafe extern "C" fn block_free(data: *mut c_void) {
-    let b = data.cast::<DocBlock>();
-    para_free((*b).para.cast());
-    table_free((*b).table);
-    glib::g_free(b.cast());
+/// A segment of text in run
+fn seg_new(text: &[u8], run: &DocRun) -> DocSeg {
+    DocSeg { text: Some(text.to_vec()), run: run.clone(), image: None, image_width: 0.0, image_name: Vec::new() }
 }
 
-/// # Safety
-/// `model` is NULL or a model of doc_writer_finish_model().
-pub unsafe extern "C" fn doc_model_free(model: *mut DocModel) {
-    if model.is_null() {
-        return;
+impl DocTable {
+    fn has_content(&self) -> bool {
+        self.rows.iter().any(|row| row.cells.iter().any(|cell| cell.paras.iter().any(|p| p.has_content())))
     }
-    g_ptr_array_free((*model).blocks, 1);
-    glib::g_free((*model).default_font.cast());
-    glib::g_free(model.cast());
 }
 
-unsafe fn para_has_content(p: *mut DocParagraph) -> bool {
-    items::<DocSeg>((*p).segs).iter().any(|&s| match cstr((*s).text) {
-        None => true,
-        Some(t) => t.iter().any(|&c| !glib::is_space(c)),
-    })
-}
-
-unsafe fn table_has_content(t: *mut DocTable) -> bool {
-    items::<DocRow>((*t).rows)
-        .iter()
-        .any(|&row| items::<DocCell>((*row).cells).iter().any(|&cell| items::<DocParagraph>((*cell).paras).iter().any(|&p| para_has_content(p))))
-}
-
-/// # Safety
-/// `model` is NULL or a model.
-pub unsafe extern "C" fn doc_model_has_content(model: *const DocModel) -> Gboolean {
-    if model.is_null() {
-        return 0;
+impl DocModel {
+    /// Whether it has text, a picture or a table with text
+    pub fn has_content(&self) -> bool {
+        self.blocks.iter().any(|b| match b {
+            DocBlock::Paragraph(p) => p.has_content(),
+            DocBlock::Table(t) => t.has_content(),
+            DocBlock::PageBreak => false,
+        })
     }
-    items::<DocBlock>((*model).blocks)
-        .iter()
-        .any(|&b| (!(*b).para.is_null() && para_has_content((*b).para)) || (!(*b).table.is_null() && table_has_content((*b).table))) as Gboolean
-}
-
-/// # Safety
-/// `setup` is writable.
-pub unsafe extern "C" fn doc_page_setup_init(setup: *mut DocPageSetup) {
-    *setup = DocPageSetup { width: 595.3, height: 841.9, top: 70.9, bottom: 70.9, left: 70.9, right: 70.9, header: 35.4, footer: 35.4 };
 }
 
 /// MIN() of two doubles (b when they do not compare)
@@ -332,10 +222,9 @@ fn min(a: f64, b: f64) -> f64 {
     }
 }
 
-/// # Safety
-/// `setup` is a page setup.
-pub unsafe extern "C" fn doc_page_setup_fix(setup: *mut DocPageSetup) {
-    let s = &mut *setup;
+/// A sane page setup: A4 for an unlikely size, default margins for
+/// unlikely ones, margins that leave room for the text
+pub fn doc_page_setup_fix(s: &mut DocPageSetup) {
     if !(s.width >= 72.0 && s.width <= 4000.0) || !(s.height >= 72.0 && s.height <= 4000.0) {
         s.width = 595.3;
         s.height = 841.9;
@@ -359,151 +248,194 @@ pub unsafe extern "C" fn doc_page_setup_fix(setup: *mut DocPageSetup) {
     s.footer = min(s.footer, s.bottom);
 }
 
-// ---- Writer ----
+// ---- Builder ----
 
-/// DocWriter (opaque in C)
-pub struct DocWriter {
-    model: *mut DocModel,
-    cur: *mut DocParagraph, // paragraph being written
-    length: usize,          // characters written
+/// What a reader writes a document with
+pub struct DocBuilder {
+    model: DocModel,
+    cur: DocParagraph, // paragraph being written
+    length: usize,     // characters written
     table_depth: c_int,
-    table: *mut DocTable, // outermost table
-    row: *mut DocRow,
-    cell: *mut DocCell,
+    table: Option<DocTable>, // outermost table
+    row: Option<DocRow>,
+    cell: Option<DocCell>,
 }
 
-/// # Safety
-/// `default_font` is NULL or a C string.
-pub unsafe extern "C" fn doc_writer_new(default_font: *const c_char, default_size: f64) -> *mut DocWriter {
-    let model = new0::<DocModel>();
-    (*model).blocks = glib::g_ptr_array_new_with_free_func(Some(block_free));
-    (*model).default_font = cstr(default_font).map_or(null_mut(), |f| glib::strdup(f));
-    (*model).default_size = if default_size > 0.0 { default_size } else { 11.0 };
-    Box::into_raw(Box::new(DocWriter { model, cur: para_new(), length: 0, table_depth: 0, table: null_mut(), row: null_mut(), cell: null_mut() }))
-}
-
-/// # Safety
-/// `w` is NULL or a writer.
-pub unsafe extern "C" fn doc_writer_free(w: *mut DocWriter) {
-    if w.is_null() {
-        return;
+impl DocBuilder {
+    /// A builder for a document in default_font (None: the view's) at
+    /// default_size points (11 when not positive)
+    pub fn new(default_font: Option<&[u8]>, default_size: f64) -> DocBuilder {
+        let model = DocModel { blocks: Vec::new(), default_font: default_font.map(|f| glib::until_nul(f).to_vec()), default_size: if default_size > 0.0 { default_size } else { 11.0 } };
+        DocBuilder { model, cur: DocParagraph::new(), length: 0, table_depth: 0, table: None, row: None, cell: None }
     }
-    let w = Box::from_raw(w);
-    doc_model_free(w.model);
-    para_free(w.cur.cast());
-    if !w.cell.is_null() {
-        cell_free(w.cell.cast());
-    }
-    if !w.row.is_null() {
-        row_free(w.row.cast());
-    }
-    table_free(w.table);
-}
 
-unsafe fn add_block(w: &mut DocWriter, kind: c_int, para: *mut DocParagraph, table: *mut DocTable) {
-    let b = new0::<DocBlock>();
-    *b = DocBlock { kind, para, table };
-    glib::g_ptr_array_add((*w.model).blocks, b.cast());
-}
-
-/// # Safety
-/// `w` is a writer.
-pub unsafe extern "C" fn doc_writer_length(w: *const DocWriter) -> usize {
-    (*w).length
-}
-
-/// # Safety
-/// `w` is a writer, `text` NULL or len bytes (NUL-terminated if len < 0),
-/// `run` a run.
-pub unsafe extern "C" fn doc_writer_text(w: *mut DocWriter, text: *const c_char, len: isize, run: *const DocRun) {
-    if text.is_null() {
-        return;
+    /// The characters written so far
+    pub fn length(&self) -> usize {
+        self.length
     }
-    let bytes = if len < 0 { cstr(text).unwrap_or_default() } else { std::slice::from_raw_parts(text.cast::<u8>(), len as usize) };
-    let valid = glib::make_valid(bytes);
-    let valid = String::from_utf8_lossy(&valid);
-    let mut clean: String = valid.chars().filter(|&c| c == '\t' || c as u32 >= 0x20).collect();
-    if clean.is_empty() {
-        return;
-    }
-    let r = *run;
-    if r.caps != 0 {
-        clean = String::from_utf8_lossy(&glib::take(g_utf8_strup(clean.as_ptr().cast(), clean.len() as isize)).unwrap_or_default()).into_owned();
-    }
-    let w = &mut *w;
-    para_add_text(w.cur, clean.as_bytes(), &r);
-    w.length += clean.chars().count();
-}
 
-/// # Safety
-/// `w` is a writer, `data` NULL or a GBytes, `name` NULL or a C string.
-pub unsafe extern "C" fn doc_writer_image(w: *mut DocWriter, data: *mut c_void, width_pt: f64, name: *const c_char) {
-    let w = &mut *w;
-    let s = new0::<DocSeg>();
-    (*s).run = DocRun::plain();
-    (*s).image = if data.is_null() { null_mut() } else { g_bytes_ref(data) };
-    (*s).image_width = if width_pt > 0.0 { width_pt } else { 0.0 };
-    (*s).image_name = glib::strdup(cstr(name).unwrap_or(b"picture"));
-    glib::g_ptr_array_add((*w.cur).segs, s.cast());
-    w.length += 1;
-}
-
-/// The paragraph with its label first
-unsafe fn prepend_label(p: *mut DocParagraph, label: *const c_char, label_run: *const DocRun) {
-    let Some(label) = cstr(label).filter(|l| !l.is_empty()) else {
-        return;
-    };
-    let plain = DocRun::plain();
-    let r = if label_run.is_null() { &plain } else { &*label_run };
-    let s = seg_new(&[label, LABEL_GAP].concat(), r);
-    (*s).run.link = 0;
-    g_ptr_array_insert((*p).segs, 0, s.cast());
-}
-
-/// # Safety
-/// `w` is a writer, `para` and `label_run` NULL or valid, `label` NULL or a
-/// C string.
-pub unsafe extern "C" fn doc_writer_end_paragraph(w: *mut DocWriter, para: *const DocPara, label: *const c_char, label_run: *const DocRun) {
-    let w = &mut *w;
-    let p = w.cur;
-    w.cur = para_new();
-    prepend_label(p, label, label_run);
-    if !para.is_null() {
-        (*p).layout = *para;
-    }
-    if w.table_depth > 0 {
-        if !w.cell.is_null() && !para_is_empty(p) {
-            glib::g_ptr_array_add((*w.cell).paras, p.cast());
-        } else {
-            para_free(p.cast());
+    /// Text in a run: made valid UTF-8, control characters but tabs dropped
+    pub fn text(&mut self, text: &[u8], run: &DocRun) {
+        let valid = glib::make_valid(text);
+        let valid = String::from_utf8_lossy(&valid);
+        let mut clean: String = valid.chars().filter(|&c| c == '\t' || c as u32 >= 0x20).collect();
+        if clean.is_empty() {
+            return;
         }
-        return;
+        if run.caps {
+            clean = String::from_utf8_lossy(&glib::utf8_strup(clean.as_bytes())).into_owned();
+        }
+        self.cur.add_text(clean.as_bytes(), run);
+        self.length += clean.chars().count();
     }
-    add_block(w, BLOCK_PARAGRAPH, p, null_mut());
-}
 
-unsafe fn end_plain_paragraph(w: *mut DocWriter) {
-    if !para_is_empty((*w).cur) {
-        doc_writer_end_paragraph(w, std::ptr::null(), std::ptr::null(), std::ptr::null());
+    /// A picture (data None: its name in brackets), width_pt wide (0: its
+    /// own width)
+    pub fn image(&mut self, data: Option<&::glib::Bytes>, width_pt: f64, name: Option<&[u8]>) {
+        let name = name.map_or(&b"picture"[..], glib::until_nul);
+        let seg = DocSeg { text: None, run: DocRun::plain(), image: data.cloned(), image_width: if width_pt > 0.0 { width_pt } else { 0.0 }, image_name: name.to_vec() };
+        self.cur.segs.push(seg);
+        self.length += 1;
     }
-}
 
-/// # Safety
-/// `w` is a writer.
-pub unsafe extern "C" fn doc_writer_page_break(w: *mut DocWriter) {
-    if (*w).table_depth > 0 {
-        return;
+    fn add_block(&mut self, block: DocBlock) {
+        self.model.blocks.push(block);
     }
-    end_plain_paragraph(w);
-    add_block(&mut *w, BLOCK_PAGE_BREAK, null_mut(), null_mut());
+
+    /// Ends the paragraph in a layout (None: plain), its label (a list
+    /// number or bullet, None or empty: none) first in label_run
+    pub fn end_paragraph(&mut self, para: Option<&DocPara>, label: Option<&[u8]>, label_run: Option<&DocRun>) {
+        let mut p = std::mem::replace(&mut self.cur, DocParagraph::new());
+        if let Some(label) = label.map(glib::until_nul).filter(|l| !l.is_empty()) {
+            let plain = DocRun::plain();
+            let mut s = seg_new(&[label, LABEL_GAP].concat(), label_run.unwrap_or(&plain));
+            s.run.link = false;
+            p.segs.insert(0, s);
+        }
+        if let Some(para) = para {
+            p.layout = *para;
+        }
+        if self.table_depth > 0 {
+            if let Some(cell) = self.cell.as_mut().filter(|_| !p.segs.is_empty()) {
+                cell.paras.push(p);
+            }
+            return;
+        }
+        self.add_block(DocBlock::Paragraph(p));
+    }
+
+    fn end_plain_paragraph(&mut self) {
+        if !self.cur.segs.is_empty() {
+            self.end_paragraph(None, None, None);
+        }
+    }
+
+    /// A page break (none inside a table)
+    pub fn page_break(&mut self) {
+        if self.table_depth > 0 {
+            return;
+        }
+        self.end_plain_paragraph();
+        self.add_block(DocBlock::PageBreak);
+    }
+
+    /// A table starts (the tables in it are flattened into its cells)
+    pub fn table_start(&mut self) {
+        self.table_depth += 1;
+        if self.table_depth > 1 {
+            return;
+        }
+        self.end_plain_paragraph();
+        self.table = Some(DocTable::default());
+    }
+
+    /// A row starts (header: a heading row)
+    pub fn row_start(&mut self, header: bool) {
+        if self.table_depth != 1 {
+            return;
+        }
+        self.row_end();
+        self.row = Some(DocRow { cells: Vec::new(), header });
+    }
+
+    /// A cell starts, span columns wide
+    pub fn cell_start(&mut self, span: c_uint) {
+        if self.table_depth != 1 {
+            return;
+        }
+        if self.row.is_none() {
+            self.row_start(false);
+        }
+        self.cell_end();
+        self.cell = Some(DocCell { paras: Vec::new(), span: span.clamp(1, MAX_COLUMNS) });
+    }
+
+    /// The cell ends
+    pub fn cell_end(&mut self) {
+        if self.table_depth != 1 || self.cell.is_none() {
+            return;
+        }
+        self.end_plain_paragraph();
+        let cell = self.cell.take();
+        if let (Some(row), Some(cell)) = (self.row.as_mut(), cell) {
+            row.cells.push(cell);
+        }
+    }
+
+    /// The row ends (kept when it has cells, up to MAX_TABLE_ROWS rows)
+    pub fn row_end(&mut self) {
+        if self.table_depth != 1 || self.row.is_none() {
+            return;
+        }
+        self.cell_end();
+        let row = self.row.take();
+        if let (Some(row), Some(table)) = (row, self.table.as_mut()) {
+            if !row.cells.is_empty() && (table.rows.len() as u32) < MAX_TABLE_ROWS {
+                table.rows.push(row);
+            }
+        }
+    }
+
+    /// The table ends
+    pub fn table_end(&mut self) {
+        if self.table_depth == 0 {
+            return;
+        }
+        if self.table_depth > 1 {
+            self.table_depth -= 1;
+            return;
+        }
+        self.row_end();
+        self.table_depth = 0;
+        self.cur = DocParagraph::new();
+        if let Some(t) = self.table.take() {
+            self.add_block(DocBlock::Table(t));
+        }
+    }
+
+    /// The model written, the tables left open ended (the builder starts
+    /// over)
+    pub fn finish_model(&mut self) -> DocModel {
+        while self.table_depth > 0 {
+            self.table_end();
+        }
+        self.end_plain_paragraph();
+        let fresh = DocBuilder::new(self.model.default_font.as_deref(), self.model.default_size);
+        std::mem::replace(self, fresh).model
+    }
+
+    /// The text view of the document written
+    pub fn finish(&mut self) -> OwnedDoc {
+        doc_model_preview(&self.finish_model())
+    }
 }
 
 // ---- Text view ----
 
 /// What the text view is written with
-struct Emit {
-    doc: *mut PreviewDoc,
-    default_font: *const c_char,
+struct Emit<'a, 'd> {
+    doc: &'a mut DocWriter<'d>,
+    default_font: Option<&'a [u8]>,
     default_size: f64,
 }
 
@@ -527,59 +459,48 @@ fn to_int(x: f64) -> c_int {
     }
 }
 
-unsafe fn arg_span(doc: *mut PreviewDoc, start: c_int, end: c_int, style: c_int, arg: &[u8]) {
-    let a = glib::cstring(arg);
-    preview_doc_add_arg_span(doc, start, end, style, a.as_ptr());
-}
-
-unsafe fn color_span(doc: *mut PreviewDoc, start: c_int, end: c_int, style: c_int, rgb: u32) {
-    let c = preview_color_format(rgb);
-    preview_doc_add_arg_span(doc, start, end, style, c);
-    glib::g_free(c.cast());
-}
-
 /// Spans of a run over [start, end); tables keep the grid font and size
-unsafe fn add_run_spans(e: &Emit, start: c_int, end: c_int, r: &DocRun, in_table: bool) {
-    let doc = e.doc;
+fn add_run_spans(e: &mut Emit, start: c_int, end: c_int, r: &DocRun, in_table: bool) {
     if end <= start {
         return;
     }
-    if r.bold != 0 {
-        pd::preview_doc_add_span(doc, start, end, STYLE_BOLD);
+    let doc = &mut *e.doc;
+    if r.bold {
+        doc.add_span(start, end, STYLE_BOLD);
     }
-    if r.italic != 0 {
-        pd::preview_doc_add_span(doc, start, end, STYLE_ITALIC);
+    if r.italic {
+        doc.add_span(start, end, STYLE_ITALIC);
     }
-    if r.underline != 0 || r.link != 0 {
-        pd::preview_doc_add_span(doc, start, end, STYLE_UNDERLINE);
+    if r.underline || r.link {
+        doc.add_span(start, end, STYLE_UNDERLINE);
     }
-    if r.strike != 0 {
-        pd::preview_doc_add_span(doc, start, end, STYLE_STRIKE);
+    if r.strike {
+        doc.add_span(start, end, STYLE_STRIKE);
     }
     if r.highlight != COLOR_NONE {
-        color_span(doc, start, end, STYLE_HIGHLIGHT, r.highlight);
-    } else if r.link != 0 {
-        pd::preview_doc_add_span(doc, start, end, STYLE_LINK);
+        doc.add_color_span(start, end, STYLE_HIGHLIGHT, r.highlight);
+    } else if r.link {
+        doc.add_span(start, end, STYLE_LINK);
     } else if r.color != COLOR_NONE {
-        color_span(doc, start, end, STYLE_COLOR, r.color);
+        doc.add_color_span(start, end, STYLE_COLOR, r.color);
     }
     if in_table {
         return;
     }
     if r.vert > 0 {
-        pd::preview_doc_add_span(doc, start, end, STYLE_SUPERSCRIPT);
+        doc.add_span(start, end, STYLE_SUPERSCRIPT);
     }
     if r.vert < 0 {
-        pd::preview_doc_add_span(doc, start, end, STYLE_SUBSCRIPT);
+        doc.add_span(start, end, STYLE_SUBSCRIPT);
     }
-    let font = if r.font.is_null() { e.default_font } else { r.font };
-    if let Some(font) = cstr(font).filter(|f| !f.is_empty()) {
-        arg_span(doc, start, end, STYLE_FAMILY, font);
+    let font = r.font.as_deref().or(e.default_font);
+    if let Some(font) = font.filter(|f| !f.is_empty()) {
+        doc.add_arg_span(start, end, STYLE_FAMILY, font);
     }
     let size = if r.size > 0.0 { r.size } else { e.default_size };
     let scale = clamp(size / e.default_size, 0.5, 4.0);
     if r.vert == 0 && (scale < 0.99 || scale > 1.01) {
-        arg_span(doc, start, end, STYLE_SCALE, glib::ascii_formatd(c"%.3f", scale).as_bytes());
+        doc.add_arg_span(start, end, STYLE_SCALE, glib::ascii_formatd(c"%.3f", scale).as_bytes());
     }
 }
 
@@ -587,38 +508,30 @@ fn px(pt: f64, lo: c_int, hi: c_int) -> c_int {
     to_int(clamp(pt * PX_PER_PT + if pt >= 0.0 { 0.5 } else { -0.5 }, lo as f64, hi as f64))
 }
 
-unsafe fn append(doc: *mut PreviewDoc, text: &[u8]) {
-    pd::append(doc, text);
-}
-
-unsafe fn append_style(doc: *mut PreviewDoc, style: c_int, text: &[u8]) {
-    let t = glib::cstring(text);
-    pd::preview_doc_append(doc, style, t.as_ptr());
-}
-
 /// Write the segments of a paragraph (outside tables)
-unsafe fn emit_segments(e: &Emit, p: *mut DocParagraph) {
-    for &s in items::<DocSeg>((*p).segs) {
-        let start = pd::preview_doc_offset(e.doc);
-        if let Some(text) = cstr((*s).text) {
-            append(e.doc, text);
-            add_run_spans(e, start, pd::preview_doc_offset(e.doc), &(*s).run, false);
-        } else if !(*s).image.is_null() {
-            let w = (*s).image_width;
-            preview_doc_add_image(e.doc, (*s).image, if w > 0.0 { to_int(min(w * PX_PER_PT, MAX_IMAGE_PX)) } else { 0 });
+fn emit_segments(e: &mut Emit, p: &DocParagraph) {
+    for s in &p.segs {
+        let start = e.doc.offset();
+        if let Some(text) = &s.text {
+            e.doc.append(text);
+            let end = e.doc.offset();
+            add_run_spans(e, start, end, &s.run, false);
+        } else if let Some(image) = &s.image {
+            let w = s.image_width;
+            e.doc.add_image(image, if w > 0.0 { to_int(min(w * PX_PER_PT, MAX_IMAGE_PX)) } else { 0 });
         } else {
-            append_style(e.doc, STYLE_DIM, b"[");
-            append_style(e.doc, STYLE_DIM, cstr((*s).image_name).unwrap_or_default());
-            append_style(e.doc, STYLE_DIM, b"]");
+            e.doc.append_styled(STYLE_DIM, b"[");
+            e.doc.append_styled(STYLE_DIM, &s.image_name);
+            e.doc.append_styled(STYLE_DIM, b"]");
         }
     }
 }
 
-unsafe fn emit_paragraph(e: &Emit, p: *mut DocParagraph) {
-    let pp = &(*p).layout;
-    let start = pd::preview_doc_offset(e.doc);
+fn emit_paragraph(e: &mut Emit, p: &DocParagraph) {
+    let pp = &p.layout;
+    let start = e.doc.offset();
     emit_segments(e, p);
-    append(e.doc, b"\n");
+    e.doc.append(b"\n");
     let left = px(pp.left, 0, MAX_INDENT_PX);
     let layout = PreviewParagraph {
         align: pp.align,
@@ -629,34 +542,34 @@ unsafe fn emit_paragraph(e: &Emit, p: *mut DocParagraph) {
         below: px(pp.after, 0, MAX_SPACE_PX),
     };
     if layout.align != ALIGN_LEFT || layout.left != 0 || layout.right != 0 || layout.indent != 0 || layout.above != 0 || layout.below != 0 {
-        preview_doc_add_paragraph_span(e.doc, start, pd::preview_doc_offset(e.doc), &layout);
+        let end = e.doc.offset();
+        e.doc.add_paragraph_span(start, end, &layout);
     }
     if pp.outline > 0 {
-        pd::preview_doc_add_span(e.doc, start, pd::preview_doc_offset(e.doc), STYLE_OUTLINE1 + pp.outline.min(6) - 1);
+        let end = e.doc.offset();
+        e.doc.add_span(start, end, STYLE_OUTLINE1 + pp.outline.min(6) - 1);
     }
 }
 
 /// Centred short rule
-unsafe fn emit_rule(doc: *mut PreviewDoc) {
-    let start = pd::preview_doc_offset(doc);
-    append_style(doc, STYLE_GRID, "────────────────────────".as_bytes());
-    append(doc, b"\n");
+fn emit_rule(doc: &mut DocWriter) {
+    let start = doc.offset();
+    doc.append_styled(STYLE_GRID, "────────────────────────".as_bytes());
+    doc.append(b"\n");
     let layout = PreviewParagraph { align: ALIGN_CENTER, left: 0, right: 0, indent: 0, above: 8, below: 8 };
-    preview_doc_add_paragraph_span(doc, start, pd::preview_doc_offset(doc), &layout);
+    let end = doc.offset();
+    doc.add_paragraph_span(start, end, &layout);
 }
 
 // ---- Table layout ----
 
 fn char_width(c: u32) -> c_int {
-    // SAFETY: plain calls
-    unsafe {
-        if g_unichar_iszerowidth(c) != 0 {
-            0
-        } else if g_unichar_iswide(c) != 0 {
-            2
-        } else {
-            1
-        }
+    if glib::unichar_iszerowidth(c) {
+        0
+    } else if glib::unichar_iswide(c) {
+        2
+    } else {
+        1
     }
 }
 
@@ -688,14 +601,14 @@ struct Flat {
     segs: Vec<usize>,
 }
 
-unsafe fn flatten(p: *mut DocParagraph) -> Flat {
+fn flatten(p: &DocParagraph) -> Flat {
     let mut f = Flat { chars: Vec::new(), segs: Vec::new() };
-    for (i, &s) in items::<DocSeg>((*p).segs).iter().enumerate() {
+    for (i, s) in p.segs.iter().enumerate() {
         let image;
-        let text = match cstr((*s).text) {
-            Some(t) => t,
+        let text = match &s.text {
+            Some(t) => &t[..],
             None => {
-                image = [&b"["[..], cstr((*s).image_name).unwrap_or(b"(null)"), b"]"].concat();
+                image = [&b"["[..], &s.image_name, b"]"].concat();
                 &image[..]
             }
         };
@@ -750,12 +663,12 @@ fn wrap(f: &Flat, width: c_int) -> Vec<(usize, usize)> {
     lines
 }
 
-unsafe fn row_columns(r: *mut DocRow) -> c_uint {
-    items::<DocCell>((*r).cells).iter().fold(0, |n: c_uint, &c| n.wrapping_add((*c).span))
+fn row_columns(r: &DocRow) -> c_uint {
+    r.cells.iter().fold(0, |n: c_uint, c| n.wrapping_add(c.span))
 }
 
-unsafe fn cell_natural_width(c: *mut DocCell) -> c_int {
-    items::<DocParagraph>((*c).paras).iter().fold(1, |w, &p| {
+fn cell_natural_width(c: &DocCell) -> c_int {
+    c.paras.iter().fold(1, |w, p| {
         let f = flatten(p);
         w.max(flat_width(&f, 0, f.chars.len()))
     })
@@ -763,16 +676,16 @@ unsafe fn cell_natural_width(c: *mut DocCell) -> c_int {
 
 /// Column widths: the natural width of the cells, capped, then the widest
 /// columns shrunk until the table fits
-unsafe fn column_widths(t: *mut DocTable, ncols: c_uint) -> Vec<c_int> {
+fn column_widths(t: &DocTable, ncols: c_uint) -> Vec<c_int> {
     let mut widths = vec![1; ncols as usize];
     for pass in 0..2 {
-        for &row in items::<DocRow>((*t).rows) {
+        for row in &t.rows {
             let mut col: c_uint = 0;
-            for &cell in items::<DocCell>((*row).cells) {
+            for cell in &row.cells {
                 if col >= ncols {
                     break;
                 }
-                let span = (*cell).span.min(ncols - col);
+                let span = cell.span.min(ncols - col);
                 if (pass == 0) == (span == 1) {
                     let need = cell_natural_width(cell).min(MAX_CELL_WIDTH * span as c_int);
                     let have: c_int = -3 + widths[col as usize..(col + span) as usize].iter().map(|w| w + 3).sum::<c_int>();
@@ -801,37 +714,36 @@ unsafe fn column_widths(t: *mut DocTable, ncols: c_uint) -> Vec<c_int> {
     widths
 }
 
-unsafe fn emit_border(doc: *mut PreviewDoc, widths: &[c_int], left: &str, mid: &str, right: &str) {
+fn emit_border(doc: &mut DocWriter, widths: &[c_int], left: &str, mid: &str, right: &str) {
     let mut line = String::from(left);
     for (c, &w) in widths.iter().enumerate() {
         line.push_str(&"─".repeat((w + 2).max(0) as usize));
         line.push_str(if c + 1 < widths.len() { mid } else { right });
     }
     line.push('\n');
-    append_style(doc, STYLE_GRID, line.as_bytes());
+    doc.append_styled(STYLE_GRID, line.as_bytes());
 }
 
 /// One line of a cell: a range of a wrapped paragraph
 struct CellLine<'a> {
-    para: *mut DocParagraph,
+    para: &'a DocParagraph,
     flat: &'a Flat,
     start: usize,
     end: usize,
 }
 
-unsafe fn emit_cell_line(e: &Emit, cl: Option<&CellLine>, width: c_int, header: bool) {
-    let doc = e.doc;
+fn emit_cell_line(e: &mut Emit, cl: Option<&CellLine>, width: c_int, header: bool) {
     let used = cl.map_or(0, |cl| flat_width(cl.flat, cl.start, cl.end));
     let pad = (width - used).max(0);
-    let align = cl.map(|cl| (*cl.para).layout.align);
+    let align = cl.map(|cl| cl.para.layout.align);
     let before = match align {
         Some(ALIGN_CENTER) => pad / 2,
         Some(ALIGN_RIGHT) => pad,
         _ => 0,
     };
-    append(doc, " ".repeat((before + 1).max(0) as usize).as_bytes());
+    e.doc.append(" ".repeat((before + 1).max(0) as usize).as_bytes());
     if let Some(cl) = cl {
-        let segs = items::<DocSeg>((*cl.para).segs);
+        let segs = &cl.para.segs;
         let mut i = cl.start;
         while i < cl.end {
             let seg = cl.flat.segs[i];
@@ -841,44 +753,45 @@ unsafe fn emit_cell_line(e: &Emit, cl: Option<&CellLine>, width: c_int, header: 
                 text.push(char::from_u32(cl.flat.chars[j]).unwrap_or('\u{FFFD}'));
                 j += 1;
             }
-            let start = pd::preview_doc_offset(doc);
-            append(doc, text.as_bytes());
-            let s = segs[seg];
-            add_run_spans(e, start, pd::preview_doc_offset(doc), &(*s).run, true);
-            if header && (*s).run.bold == 0 {
-                pd::preview_doc_add_span(doc, start, pd::preview_doc_offset(doc), STYLE_BOLD);
+            let start = e.doc.offset();
+            e.doc.append(text.as_bytes());
+            let s = &segs[seg];
+            let end = e.doc.offset();
+            add_run_spans(e, start, end, &s.run, true);
+            if header && !s.run.bold {
+                e.doc.add_span(start, end, STYLE_BOLD);
             }
             i = j;
         }
     }
-    append(doc, " ".repeat((pad - before + 1).max(0) as usize).as_bytes());
-    append_style(doc, STYLE_GRID, "│".as_bytes());
+    e.doc.append(" ".repeat((pad - before + 1).max(0) as usize).as_bytes());
+    e.doc.append_styled(STYLE_GRID, "│".as_bytes());
 }
 
-unsafe fn emit_table(e: &Emit, t: *mut DocTable) {
-    let rows = items::<DocRow>((*t).rows);
-    let ncols = rows.iter().map(|&r| row_columns(r)).max().unwrap_or(0).min(MAX_COLUMNS);
+fn emit_table(e: &mut Emit, t: &DocTable) {
+    let rows = &t.rows;
+    let ncols = rows.iter().map(row_columns).max().unwrap_or(0).min(MAX_COLUMNS);
     if ncols == 0 {
         return;
     }
-    let doc = e.doc;
     let widths = column_widths(t, ncols);
-    let table_start = pd::preview_doc_offset(doc);
-    emit_border(doc, &widths, "┌", "┬", "┐");
-    for (r, &row) in rows.iter().enumerate() {
+    let table_start = e.doc.offset();
+    emit_border(e.doc, &widths, "┌", "┬", "┐");
+    for (r, row) in rows.iter().enumerate() {
         // Cells of the row with their width; missing cells are empty
-        let mut cells: Vec<(Vec<(*mut DocParagraph, Flat, Vec<(usize, usize)>)>, c_int)> = Vec::new();
+        let mut cells: Vec<(Vec<(&DocParagraph, Flat, Vec<(usize, usize)>)>, c_int)> = Vec::new();
         let mut col: c_uint = 0;
         let mut height = 1;
-        for &cell in items::<DocCell>((*row).cells) {
+        for cell in &row.cells {
             if col >= ncols {
                 break;
             }
-            let span = (*cell).span.min(ncols - col);
+            let span = cell.span.min(ncols - col);
             let width: c_int = -3 + widths[col as usize..(col + span) as usize].iter().map(|w| w + 3).sum::<c_int>();
-            let paras: Vec<_> = items::<DocParagraph>((*cell).paras)
+            let paras: Vec<_> = cell
+                .paras
                 .iter()
-                .map(|&p| {
+                .map(|p| {
                     let f = flatten(p);
                     let lines = wrap(&f, width);
                     (p, f, lines)
@@ -895,200 +808,83 @@ unsafe fn emit_table(e: &Emit, t: *mut DocTable) {
         let lines: Vec<(Vec<CellLine>, c_int)> = cells
             .iter()
             .map(|(paras, width)| {
-                let ls = paras.iter().flat_map(|(p, f, lines)| lines.iter().map(move |&(start, end)| CellLine { para: *p, flat: f, start, end })).collect();
+                let ls = paras.iter().flat_map(|(p, f, lines)| lines.iter().map(move |&(start, end)| CellLine { para: p, flat: f, start, end })).collect();
                 (ls, *width)
             })
             .collect();
         for k in 0..height {
-            append_style(doc, STYLE_GRID, "│".as_bytes());
+            e.doc.append_styled(STYLE_GRID, "│".as_bytes());
             for (cl, width) in &lines {
-                emit_cell_line(e, cl.get(k), *width, (*row).header != 0);
+                emit_cell_line(e, cl.get(k), *width, row.header);
             }
-            append(doc, b"\n");
+            e.doc.append(b"\n");
         }
         if r + 1 < rows.len() {
-            emit_border(doc, &widths, "├", "┼", "┤");
+            emit_border(e.doc, &widths, "├", "┼", "┤");
         }
     }
-    emit_border(doc, &widths, "└", "┴", "┘");
-    let end = pd::preview_doc_offset(doc);
-    pd::preview_doc_add_span(doc, table_start, end, STYLE_TABLE);
+    emit_border(e.doc, &widths, "└", "┴", "┘");
+    let end = e.doc.offset();
+    e.doc.add_span(table_start, end, STYLE_TABLE);
     let layout = PreviewParagraph { align: ALIGN_LEFT, left: 0, right: 0, indent: 0, above: 0, below: 0 };
-    preview_doc_add_paragraph_span(doc, table_start, end, &layout);
+    e.doc.add_paragraph_span(table_start, end, &layout);
 }
 
-/// # Safety
-/// `w` is a writer.
-pub unsafe extern "C" fn doc_writer_table_start(w: *mut DocWriter) {
-    (*w).table_depth += 1;
-    if (*w).table_depth > 1 {
-        return;
-    }
-    end_plain_paragraph(w);
-    let t = new0::<DocTable>();
-    (*t).rows = glib::g_ptr_array_new_with_free_func(Some(row_free));
-    (*w).table = t;
-}
-
-/// # Safety
-/// `w` is a writer.
-pub unsafe extern "C" fn doc_writer_row_start(w: *mut DocWriter, header: Gboolean) {
-    if (*w).table_depth != 1 {
-        return;
-    }
-    doc_writer_row_end(w);
-    let r = new0::<DocRow>();
-    (*r).cells = glib::g_ptr_array_new_with_free_func(Some(cell_free));
-    (*r).header = header;
-    (*w).row = r;
-}
-
-/// # Safety
-/// `w` is a writer.
-pub unsafe extern "C" fn doc_writer_cell_start(w: *mut DocWriter, span: c_uint) {
-    if (*w).table_depth != 1 {
-        return;
-    }
-    if (*w).row.is_null() {
-        doc_writer_row_start(w, 0);
-    }
-    doc_writer_cell_end(w);
-    let c = new0::<DocCell>();
-    (*c).paras = glib::g_ptr_array_new_with_free_func(Some(para_free));
-    (*c).span = span.clamp(1, MAX_COLUMNS);
-    (*w).cell = c;
-}
-
-/// # Safety
-/// `w` is a writer.
-pub unsafe extern "C" fn doc_writer_cell_end(w: *mut DocWriter) {
-    if (*w).table_depth != 1 || (*w).cell.is_null() {
-        return;
-    }
-    end_plain_paragraph(w);
-    if !(*w).row.is_null() {
-        glib::g_ptr_array_add((*(*w).row).cells, (*w).cell.cast());
-    } else {
-        cell_free((*w).cell.cast());
-    }
-    (*w).cell = null_mut();
-}
-
-/// # Safety
-/// `w` is a writer.
-pub unsafe extern "C" fn doc_writer_row_end(w: *mut DocWriter) {
-    if (*w).table_depth != 1 || (*w).row.is_null() {
-        return;
-    }
-    doc_writer_cell_end(w);
-    let row = (*w).row;
-    if (*(*row).cells).len > 0 && (*(*(*w).table).rows).len < MAX_TABLE_ROWS {
-        glib::g_ptr_array_add((*(*w).table).rows, row.cast());
-    } else {
-        row_free(row.cast());
-    }
-    (*w).row = null_mut();
-}
-
-/// # Safety
-/// `w` is a writer.
-pub unsafe extern "C" fn doc_writer_table_end(w: *mut DocWriter) {
-    let wr = &mut *w;
-    if wr.table_depth == 0 {
-        return;
-    }
-    if wr.table_depth > 1 {
-        wr.table_depth -= 1;
-        return;
-    }
-    doc_writer_row_end(w);
-    let wr = &mut *w;
-    wr.table_depth = 0;
-    para_free(wr.cur.cast());
-    wr.cur = para_new();
-    let t = wr.table;
-    wr.table = null_mut();
-    add_block(wr, BLOCK_TABLE, null_mut(), t);
-}
-
-/// # Safety
-/// `w` is a writer (freed).
-pub unsafe extern "C" fn doc_writer_finish_model(w: *mut DocWriter) -> *mut DocModel {
-    while (*w).table_depth > 0 {
-        doc_writer_table_end(w);
-    }
-    end_plain_paragraph(w);
-    let model = (*w).model;
-    (*w).model = null_mut();
-    doc_writer_free(w);
-    model
-}
-
-/// # Safety
-/// `model` is a model.
-pub unsafe extern "C" fn doc_model_preview(model: *const DocModel) -> *mut PreviewDoc {
-    let e = Emit { doc: pd::preview_doc_new(), default_font: (*model).default_font, default_size: (*model).default_size };
-    for &b in items::<DocBlock>((*model).blocks) {
-        match (*b).kind {
-            BLOCK_PARAGRAPH => emit_paragraph(&e, (*b).para),
-            BLOCK_TABLE => emit_table(&e, (*b).table),
-            _ => {
-                if pd::preview_doc_offset(e.doc) > 0 {
+/// The text view of a model
+pub fn doc_model_preview(model: &DocModel) -> OwnedDoc {
+    let mut out = OwnedDoc::new();
+    let mut doc = out.writer();
+    let mut e = Emit { doc: &mut doc, default_font: model.default_font.as_deref(), default_size: model.default_size };
+    for b in &model.blocks {
+        match b {
+            DocBlock::Paragraph(p) => emit_paragraph(&mut e, p),
+            DocBlock::Table(t) => emit_table(&mut e, t),
+            DocBlock::PageBreak => {
+                if e.doc.offset() > 0 {
                     emit_rule(e.doc);
                 }
             }
         }
     }
-    e.doc
-}
-
-/// # Safety
-/// `w` is a writer (freed).
-pub unsafe extern "C" fn doc_writer_finish(w: *mut DocWriter) -> *mut PreviewDoc {
-    let model = doc_writer_finish_model(w);
-    let doc = doc_model_preview(model);
-    doc_model_free(model);
-    doc
+    drop(doc);
+    out
 }
 
 /// Header or footer: dimmed
-unsafe fn append_dimmed(doc: *mut PreviewDoc, part: *const PreviewDoc) {
-    let start = pd::preview_doc_offset(doc);
-    preview_doc_append_doc(doc, part);
-    pd::preview_doc_add_span(doc, start, pd::preview_doc_offset(doc), STYLE_DIM);
+fn append_dimmed(doc: &mut DocWriter, part: &OwnedDoc) {
+    let start = doc.offset();
+    doc.append_doc(part);
+    let end = doc.offset();
+    doc.add_span(start, end, STYLE_DIM);
 }
 
-unsafe fn has_text(doc: *const PreviewDoc) -> bool {
-    if doc.is_null() {
-        return false;
-    }
-    let text = pd::text(doc as *mut PreviewDoc);
-    let text = &text[..text.iter().position(|&c| c == 0).unwrap_or(text.len())];
-    text.iter().any(|&c| !glib::is_space(c))
+fn has_text(doc: Option<&OwnedDoc>) -> bool {
+    doc.is_some_and(|d| glib::until_nul(d.text()).iter().any(|&c| !glib::is_space(c)))
 }
 
-/// # Safety
-/// `title`, `subtitle` and `note` are NULL or C strings; `header`, `body`
-/// and `footer` NULL or documents.
-pub unsafe extern "C" fn doc_writer_page(title: *const c_char, subtitle: *const c_char, header: *const PreviewDoc, body: *const PreviewDoc, footer: *const PreviewDoc, note: *const c_char) -> *mut PreviewDoc {
-    let doc = pd::preview_doc_new();
-    pd::preview_doc_title(doc, title, subtitle);
-    if has_text(header) {
-        append_dimmed(doc, header);
-        emit_rule(doc);
+/// A document of title (and subtitle), header, body, footer and a note,
+/// a rule between them
+pub fn doc_writer_page(title: &[u8], subtitle: Option<&[u8]>, header: Option<&OwnedDoc>, body: Option<&OwnedDoc>, footer: Option<&OwnedDoc>, note: Option<&[u8]>) -> OwnedDoc {
+    let mut out = OwnedDoc::new();
+    let mut doc = out.writer();
+    doc.title(title, subtitle);
+    if let Some(h) = header.filter(|h| has_text(Some(h))) {
+        append_dimmed(&mut doc, h);
+        emit_rule(&mut doc);
     }
-    if !body.is_null() {
-        preview_doc_append_doc(doc, body);
+    if let Some(b) = body {
+        doc.append_doc(b);
     }
-    if has_text(footer) {
-        emit_rule(doc);
-        append_dimmed(doc, footer);
+    if let Some(f) = footer.filter(|f| has_text(Some(f))) {
+        emit_rule(&mut doc);
+        append_dimmed(&mut doc, f);
     }
-    if !note.is_null() {
-        emit_rule(doc);
-        pd::preview_doc_note(doc, note);
+    if let Some(note) = note {
+        emit_rule(&mut doc);
+        doc.note(note);
     }
-    doc
+    drop(doc);
+    out
 }
 
 #[cfg(test)]

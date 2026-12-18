@@ -1490,3 +1490,25 @@ pub fn base64_decode(text: &[u8]) -> Vec<u8> {
     }
     out
 }
+
+/// g_utf8_strup() of UTF-8 text (as the locale writes capitals)
+pub fn utf8_strup(text: &[u8]) -> Vec<u8> {
+    // SAFETY: text holds text.len() bytes; the result is a new string
+    unsafe { take(g_utf8_strup(text.as_ptr().cast(), text.len() as isize)) }.unwrap_or_default()
+}
+
+/// g_unichar_iswide(): a character two columns wide
+pub fn unichar_iswide(c: u32) -> bool {
+    // SAFETY: a plain call
+    unsafe { ::glib::ffi::g_unichar_iswide(c) != 0 }
+}
+
+/// g_unichar_iszerowidth(): a character with no width
+pub fn unichar_iszerowidth(c: u32) -> bool {
+    // SAFETY: a plain call
+    unsafe { ::glib::ffi::g_unichar_iszerowidth(c) != 0 }
+}
+
+extern "C" {
+    fn g_utf8_strup(s: *const c_char, len: isize) -> *mut c_char;
+}

@@ -7,9 +7,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 19130 | -1211 |
-| raw_ptr | 38798 | 35986 | -2812 |
-| extern_fn | 6957 | 6609 | -348 |
+| unsafe | 20341 | 19028 | -1313 |
+| raw_ptr | 38798 | 35818 | -2980 |
+| extern_fn | 6957 | 6579 | -378 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
 | transmute | 264 | 262 | -2 |
@@ -30,9 +30,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 | fonts.rs | done |
 | palette.rs | done |
 
-## Step 3: file parsers: 58.3 %
+## Step 3: file parsers: 62.2 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules (5180 at the start, 2158 now). 57 modules are fully safe (no `unsafe`, no raw pointer: `#![forbid(unsafe_code)]`).
+Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules (5180 at the start, 1960 now). 58 modules are fully safe (no `unsafe`, no raw pointer: `#![forbid(unsafe_code)]`).
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -69,18 +69,18 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 | formats/yaml_view.rs | 26 | 0 | 42 | 0 | safe |
 | formats/zip_reader.rs | 17 | 10 | 66 | 24 | in progress |
 | formats/zip_xml.rs | 11 | 10 | 61 | 58 | in progress |
-| office/doc_pages.rs | 42 | 42 | 77 | 77 |  |
-| office/doc_reader.rs | 13 | 14 | 34 | 39 | in progress |
-| office/doc_writer.rs | 59 | 59 | 110 | 110 |  |
-| office/docx.rs | 39 | 39 | 100 | 100 |  |
-| office/docx_styles.rs | 31 | 31 | 71 | 71 |  |
+| office/doc_pages.rs | 42 | 39 | 77 | 69 | in progress |
+| office/doc_reader.rs | 13 | 12 | 34 | 35 | in progress |
+| office/doc_writer.rs | 59 | 0 | 110 | 0 | safe |
+| office/docx.rs | 39 | 39 | 100 | 98 | in progress |
+| office/docx_styles.rs | 31 | 30 | 71 | 67 | in progress |
 | office/epub.rs | 18 | 18 | 94 | 94 |  |
 | office/odf.rs | 12 | 12 | 86 | 86 |  |
 | office/odp_geometry.rs | 9 | 0 | 30 | 0 | safe |
 | office/odp_reader.rs | 37 | 37 | 83 | 80 | in progress |
 | office/odp_styles.rs | 59 | 59 | 155 | 155 |  |
 | office/odp_text.rs | 18 | 18 | 41 | 41 |  |
-| office/odt_reader.rs | 23 | 23 | 79 | 79 |  |
+| office/odt_reader.rs | 23 | 23 | 79 | 74 | in progress |
 | office/office97.rs | 11 | 11 | 33 | 33 |  |
 | office/ole_props.rs | 15 | 0 | 47 | 0 | safe |
 | office/ole_reader.rs | 20 | 0 | 71 | 0 | safe |

@@ -5,7 +5,7 @@
 
 use crate::formats::zip_xml::{zip_xml_attr, zip_xml_local, zip_xml_parse};
 use crate::glib::{self, cstr, GMarkupParser, Gboolean};
-use crate::office::doc_writer::{doc_para_init, doc_run_init, DocPara, DocRun};
+use crate::office::doc_writer::{DocPara, DocRun};
 use crate::preview::preview_doc::{preview_color_parse, preview_symbol_text};
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_uint, c_void};
@@ -227,28 +227,28 @@ pub unsafe extern "C" fn docx_para_props_merge(dst: *mut DocxParaProps, src: *co
     d.set |= s;
 }
 
+/// The run format of properties
+///
 /// # Safety
-/// `p` is a DocxRunProps; `run` a DocRun
-pub unsafe extern "C" fn docx_run_props_to_run(p: *const DocxRunProps, run: *mut DocRun) {
-    doc_run_init(run);
-    let (p, r) = (&*p, &mut *run);
-    r.font = p.font;
+/// `p.font` is NULL or a C string
+pub unsafe fn docx_run_props_to_run(p: &DocxRunProps) -> DocRun {
+    let mut r = DocRun::plain();
+    r.font = cstr(p.font).map(<[u8]>::to_vec);
     r.size = p.size;
-    r.bold = p.bold;
-    r.italic = p.italic;
-    r.underline = p.underline;
-    r.strike = p.strike;
-    r.caps = p.caps;
+    r.bold = p.bold != 0;
+    r.italic = p.italic != 0;
+    r.underline = p.underline != 0;
+    r.strike = p.strike != 0;
+    r.caps = p.caps != 0;
     r.vert = p.vert;
     r.color = p.color;
     r.highlight = p.highlight;
+    r
 }
 
-/// # Safety
-/// `p` is a DocxParaProps; `para` a DocPara
-pub unsafe extern "C" fn docx_para_props_to_para(p: *const DocxParaProps, para: *mut DocPara) {
-    doc_para_init(para);
-    let (p, d) = (&*p, &mut *para);
+/// The paragraph layout of properties
+pub fn docx_para_props_to_para(p: &DocxParaProps) -> DocPara {
+    let mut d = DocPara::plain();
     d.align = p.align;
     d.left = p.left;
     d.right = p.right;
@@ -256,6 +256,7 @@ pub unsafe extern "C" fn docx_para_props_to_para(p: *const DocxParaProps, para: 
     d.before = p.before;
     d.after = p.after;
     d.outline = p.outline;
+    d
 }
 
 /// Highlighter colours of w:highlight

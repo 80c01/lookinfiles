@@ -6,9 +6,7 @@
 use crate::preview::preview_doc::PreviewDoc;
 use crate::gettext::tr;
 use crate::glib::{self, Gboolean};
-use crate::office::doc_writer::{
-    doc_model_free, doc_page_setup_init, doc_para_init, doc_run_init, doc_writer_cell_end, doc_writer_cell_start, doc_writer_end_paragraph, doc_writer_finish_model, doc_writer_length, doc_writer_new, doc_writer_page_break, doc_writer_row_end, doc_writer_row_start, doc_writer_table_end, doc_writer_table_start, doc_writer_text, DocModel, DocPageSetup, DocPara, DocRun, DocWriter,
-};
+use crate::office::doc_writer::{DocBuilder, DocModel, DocPageSetup, DocPara, DocRun};
 use crate::office::ole_reader::OleReader;
 use std::ffi::{c_char, c_int, c_void, CString};
 use std::ptr::{null, null_mut};
@@ -530,7 +528,7 @@ struct Field {
 }
 
 struct Out<'a> {
-    w: *mut DocWriter,
+    w: DocBuilder,
     sheet: &'a Sheet,
     paras: &'a [ParaRun],
     runs: &'a [CharRun],
@@ -549,28 +547,25 @@ struct Out<'a> {
 }
 
 impl<'a> Out<'a> {
-    fn new(doc: &'a Doc, font: *const c_char, size: f64, max_chars: usize) -> Out<'a> {
-        // SAFETY: a new writer, finished by the caller
-        let w = unsafe { doc_writer_new(font, size) };
+    fn new(doc: &'a Doc, font: Option<&[u8]>, size: f64, max_chars: usize) -> Out<'a> {
+        let w = DocBuilder::new(font, size);
         Out { w, sheet: &doc.sheet, paras: &doc.paras, runs: &doc.runs, max_chars, truncated: false, table_open: false, row_open: false, cell_open: false, link: false, pending: Vec::new(), pending_props: CharProps::unset(), has_pending: false, last: None }
     }
 
     fn run_from_props(&self, p: &CharProps) -> DocRun {
         let mut run = DocRun::plain();
-        // SAFETY: a DocRun
-        unsafe { doc_run_init(&mut run) };
-        run.bold = (p.bold == 1) as Gboolean;
-        run.italic = (p.italic == 1) as Gboolean;
-        run.underline = (p.underline == 1) as Gboolean;
-        run.strike = (p.strike == 1) as Gboolean;
-        run.caps = (p.caps == 1) as Gboolean;
+        run.bold = p.bold == 1;
+        run.italic = p.italic == 1;
+        run.underline = p.underline == 1;
+        run.strike = p.strike == 1;
+        run.caps = p.caps == 1;
         run.vert = match p.vert {
             1 => 1,
             2 => -1,
             _ => 0,
         };
         run.size = if p.size > 0 { p.size as f64 / 2.0 } else { 0.0 };
-        run.font = font_name(self.sheet, p.font);
+        run.font = font_name(self.sheet, p.font).map(<[u8]>::to_vec);
         run.color = if p.color >= 0 { p.color as u32 } else { COLOR_NONE };
         run.highlight = if p.highlight >= 0 { p.highlight as u32 } else { COLOR_NONE };
         run
@@ -582,8 +577,8 @@ impl<'a> Out<'a> {
         }
         if !self.pending.is_empty() {
             let mut run = self.run_from_props(&self.pending_props);
-            run.link = self.link as Gboolean;
-            doc_writer_text(self.w, self.pending.as_ptr().cast(), self.pending.len() as isize, &run);
+            run.link = self.link;
+            self.w.text(&self.pending, &run);
         }
         self.pending.clear();
         self.has_pending = false;
@@ -593,7 +588,7 @@ impl<'a> Out<'a> {
     unsafe fn ensure_structure(&mut self, in_table: bool) {
         if !in_table {
             if self.table_open {
-                doc_writer_table_end(self.w);
+                self.w.table_end();
                 self.table_open = false;
                 self.row_open = false;
                 self.cell_open = false;
@@ -601,15 +596,15 @@ impl<'a> Out<'a> {
             return;
         }
         if !self.table_open {
-            doc_writer_table_start(self.w);
+            self.w.table_start();
             self.table_open = true;
         }
         if !self.row_open {
-            doc_writer_row_start(self.w, 0);
+            self.w.row_start(false);
             self.row_open = true;
         }
         if !self.cell_open {
-            doc_writer_cell_start(self.w, 1);
+            self.w.cell_start(1);
             self.cell_open = true;
         }
     }
@@ -642,7 +637,6 @@ impl<'a> Out<'a> {
         self.flush();
         self.ensure_structure(p.in_table);
         let mut para = DocPara::plain();
-        doc_para_init(&mut para);
         para.align = match p.jc {
             1 => ALIGN_CENTER,
             2 => ALIGN_RIGHT,
@@ -664,15 +658,15 @@ impl<'a> Out<'a> {
         } else {
             p.heading
         };
-        let mut label = null();
+        let mut label = None;
         if p.ilfo > 0 {
-            label = c"•".as_ptr();
+            label = Some("•".as_bytes());
             if p.left == UNSET {
                 para.left = 18.0 * (p.ilvl.min(8) + 1) as f64;
                 para.first = -18.0;
             }
         }
-        doc_writer_end_paragraph(self.w, &para, label, null());
+        self.w.end_paragraph(Some(&para), label, None);
     }
 
     unsafe fn render(&mut self, chars: &[DocChar]) {
@@ -717,7 +711,7 @@ impl<'a> Out<'a> {
                 // End of a row
                 self.flush();
                 if self.row_open {
-                    doc_writer_row_end(self.w);
+                    self.w.row_end();
                 }
                 self.row_open = false;
                 self.cell_open = false;
@@ -726,10 +720,10 @@ impl<'a> Out<'a> {
             if c == 0x0D || c == 0x07 {
                 self.end_paragraph(&para);
                 if c == 0x07 && self.cell_open {
-                    doc_writer_cell_end(self.w);
+                    self.w.cell_end();
                     self.cell_open = false;
                 }
-                if doc_writer_length(self.w) >= self.max_chars {
+                if self.w.length() >= self.max_chars {
                     self.truncated = true;
                     break;
                 }
@@ -738,7 +732,7 @@ impl<'a> Out<'a> {
             if c == 0x0C {
                 self.end_paragraph(&para);
                 if !para.in_table {
-                    doc_writer_page_break(self.w);
+                    self.w.page_break();
                 }
                 continue;
             }
@@ -752,7 +746,7 @@ impl<'a> Out<'a> {
                 continue; // pictures, footnote marks, optional hyphens
             }
             if para.page_break == 1 && !self.has_pending && !para.in_table {
-                doc_writer_page_break(self.w);
+                self.w.page_break();
                 para.page_break = 0;
             }
             self.append_char(dc, c, &para);
@@ -762,8 +756,8 @@ impl<'a> Out<'a> {
     }
 }
 
-fn font_name(sheet: &Sheet, font: i32) -> *const c_char {
-    usize::try_from(font).ok().and_then(|i| sheet.fonts.get(i)).map_or(null(), |f| f.as_ptr())
+fn font_name(sheet: &Sheet, font: i32) -> Option<&[u8]> {
+    usize::try_from(font).ok().and_then(|i| sheet.fonts.get(i)).map(|f| f.to_bytes())
 }
 
 /// g_string_append_unichar()
@@ -922,15 +916,15 @@ fn read_page_setup(word: &[u8], table: &[u8], fc: u32, lcb: u32, page: &mut DocP
 }
 
 /// A story (header, footer) written alone; NULL when it is empty
-unsafe fn render_story(doc: &Doc, cp_from: u32, cp_to: u32, font: *const c_char, size: f64) -> *mut DocModel {
+unsafe fn render_story(doc: &Doc, cp_from: u32, cp_to: u32, font: Option<&[u8]>, size: f64) -> Option<DocModel> {
     if cp_to <= cp_from.wrapping_add(1) {
-        return null_mut();
+        return None;
     }
     let mut chars = Vec::new();
     read_pieces(doc.word, doc.clx, cp_from, cp_to, MAX_HEADER_CHARS, &mut chars);
     let mut o = Out::new(doc, font, size, MAX_HEADER_CHARS);
     o.render(&chars);
-    doc_writer_finish_model(o.w)
+    Some(o.w.finish_model())
 }
 
 unsafe fn set_error(error: *mut *mut c_void, code: c_int, message: CString) {
@@ -997,8 +991,7 @@ unsafe fn preview_word(ole: *mut OleReader, wb: *mut c_void, title: *const c_cha
     let mut tb: *mut c_void = null_mut();
     let mut ok = false;
     let mut fib = Fib { ccp_text: 0, ccp_ftn: 0, ccp_hdd: 0, fc_hdd: 0, lcb_hdd: 0 };
-    let mut page = std::mem::zeroed::<DocPageSetup>();
-    doc_page_setup_init(&mut page);
+    let mut page = DocPageSetup::default();
     if nfib < 0xC0 {
         // Word 6 / 95: one 8-bit piece from fcMin to fcMac
         let (fc_min, fc_mac) = (u32_at(word, 0x18), u32_at(word, 0x1C));
@@ -1079,11 +1072,11 @@ unsafe fn render_document(doc: &Doc, chars: &[DocChar], fib: &Fib, page: &DocPag
     let mut o = Out::new(doc, font, size, max_text.max(1));
     o.render(chars);
     let truncated = o.truncated;
-    let body = doc_writer_finish_model(o.w);
+    let body = o.w.finish_model();
     // Header and footer stories: 6 separators, then even / odd header,
     // even / odd footer, first header / footer of the first section
-    let mut header = null_mut();
-    let mut footer = null_mut();
+    let mut header = None;
+    let mut footer = None;
     let n_hdd = if fib.lcb_hdd >= 4 { fib.lcb_hdd / 4 } else { 0 };
     if !doc.clx.is_empty() && fib.ccp_hdd > 0 && n_hdd >= 11 {
         if let Some(plc) = table_slice(doc.table, fib.fc_hdd, fib.lcb_hdd) {
@@ -1091,7 +1084,7 @@ unsafe fn render_document(doc: &Doc, chars: &[DocChar], fib: &Fib, page: &DocPag
             let story = |i: usize| (base.wrapping_add(u32_at(plc, 4 * i).min(fib.ccp_hdd)), base.wrapping_add(u32_at(plc, 4 * (i + 1)).min(fib.ccp_hdd)));
             let (a, b) = story(7);
             header = render_story(doc, a, b, font, size);
-            if header.is_null() && n_hdd >= 12 {
+            if header.is_none() && n_hdd >= 12 {
                 let (a, b) = story(10);
                 header = render_story(doc, a, b, font, size);
             }
@@ -1100,11 +1093,8 @@ unsafe fn render_document(doc: &Doc, chars: &[DocChar], fib: &Fib, page: &DocPag
         }
     }
     let note = truncated.then(|| tr("The document continues; the preview stops here."));
-    let result = doc_pages_or_text(pages, title, subtitle, page, header, body, footer, note.as_ref().map_or(null(), |n| n.as_ptr()), zoom);
-    doc_model_free(body);
-    doc_model_free(header);
-    doc_model_free(footer);
-    result
+    let model = |m: &Option<DocModel>| m.as_ref().map_or(null(), |m| m as *const DocModel);
+    doc_pages_or_text(pages, title, subtitle, page, model(&header), &body, model(&footer), note.as_ref().map_or(null(), |n| n.as_ptr()), zoom)
 }
 
 /// The stream at path as GBytes (a NUL after the data), NULL with error set
