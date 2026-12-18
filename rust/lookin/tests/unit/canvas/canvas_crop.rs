@@ -3,7 +3,7 @@
 //! Cancel, the destroy notify).
 
 use crate::support::display::{no_display, render, window};
-use crate::support::{borrowed, cstr, setenv, Suite};
+use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
 use gtk4::cairo::ffi as cairo;
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
@@ -53,9 +53,10 @@ unsafe extern "C" fn on_destroy(data: *mut c_void) {
     CALLS.with_borrow_mut(|c| c.push_str(&format!("destroy {};", data as isize)));
 }
 
-/// A picture w x h: its left half red, its right half blue
+/// A picture w x h: its left half red, its right half blue, in a folder of
+/// its own (suites run at once by several runners never share it)
 fn picture_new(w: i32, h: i32) -> PathBuf {
-    let path = std::env::temp_dir().join("test-canvas-crop.png");
+    let path = tmp_dir("test-canvas-crop-XXXXXX").join("picture.png");
     let p = cstr(path.to_str().unwrap());
     // SAFETY: a new pixbuf of w x h, its pixels written inside it
     unsafe {
@@ -131,6 +132,7 @@ fn draw() {
         cairo::cairo_surface_destroy(s);
     }
     let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_dir(path.parent().unwrap());
 }
 
 struct Crop {
@@ -312,4 +314,5 @@ fn dialog() {
     // SAFETY: the case's window
     unsafe { g::gtk_window_destroy(c.win.cast()) };
     let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_dir(path.parent().unwrap());
 }
