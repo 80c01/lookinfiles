@@ -16,7 +16,7 @@ use crate::code::code_index::{code_index_find, code_index_project_files, code_in
 use crate::code::code_scan::{code_scan_doc_comment, code_scan_local_definition, code_scan_preferred};
 use crate::code::code_symbol::{code_lang_detect, code_lang_family, code_lang_from_name, code_symbol_kind_name,
                                code_word_at};
-use crate::code::code_tags::{code_tags_index_free, code_tags_index_new, code_tags_program, CodeTagsIndex};
+use crate::code::code_tags::{code_tags_program, CodeTagsIndex};
 use crate::code::jump_list::{JumpList, JumpLocation};
 use crate::code::lsp_protocol::LspLocation;
 use crate::core::app_types::{AppData, EditorTab};
@@ -88,7 +88,7 @@ struct Lookup {
 }
 
 unsafe extern "C" fn tags_index_free(p: *mut c_void) {
-    code_tags_index_free(p.cast());
+    drop(Box::from_raw(p.cast::<CodeTagsIndex>()));
 }
 
 unsafe fn nav_of(app: *mut AppData) -> *mut CodeNav {
@@ -171,7 +171,7 @@ pub unsafe extern "C" fn code_nav_backend_label(tab: *mut EditorTab) -> *const c
     if code_nav_is_code(tab) == FALSE {
         return null();
     }
-    if !code_tags_program().is_null() && code_scan_preferred(tab_lang(tab)) == FALSE {
+    if code_tags_program().is_some() && code_scan_preferred(tab_lang(tab)) == FALSE {
         c"ctags".as_ptr()
     } else {
         tr_static("built-in index")
@@ -226,7 +226,7 @@ unsafe fn jump(app: *mut AppData, from: *mut EditorTab, path: *const c_char, lin
 /// ctags. Called from workers.
 unsafe fn tags_for(nav: *mut CodeNav, root: *const c_char) -> *mut CodeTagsIndex {
     let program = code_tags_program();
-    if program.is_null() || root.is_null() {
+    if program.is_none() || root.is_null() {
         return null_mut();
     }
     let _guard = (*nav).tags_lock.lock().unwrap_or_else(|e| e.into_inner());
@@ -237,7 +237,7 @@ unsafe fn tags_for(nav: *mut CodeNav, root: *const c_char) -> *mut CodeTagsIndex
         let cache_dir = crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_cache_path()));
         let cache = gffi::g_build_filename(cache_dir, c"tags".as_ptr(), name, null::<c_char>());
         gffi::g_free(cache_dir.cast());
-        index = code_tags_index_new(program, cache);
+        index = Box::into_raw(Box::new(CodeTagsIndex::new(program, crate::glib::cstr(cache))));
         gffi::g_hash_table_insert((*nav).tags, gffi::g_strdup(root).cast(), index.cast());
         gffi::g_free(cache.cast());
         gffi::g_free(name.cast());

@@ -1,7 +1,7 @@
 //! Built-in code index (code/code_index.rs)
 
 use crate::code::code_scan::code_scan_text;
-use crate::code::code_tags::{code_tags_index_count, code_tags_index_lookup, code_tags_index_search, code_tags_index_update, CodeSymbol, CodeTagsHit, CodeTagsIndex};
+use crate::code::code_tags::{CodeSymbol, CodeTagsIndex};
 use crate::glib::{self, cstr, hash_table_pairs, GHashTable, GPtrArray, Gboolean};
 use std::cmp::Ordering;
 use std::collections::HashSet;
@@ -71,6 +71,22 @@ pub struct CodeReference {
     pub column: c_int,
     pub length: c_int,
     pub text: *mut c_char,
+}
+
+/// The paths of an array of C strings
+///
+/// # Safety
+/// `files` is an array of C strings, alive while the result is.
+unsafe fn path_list<'a>(files: *mut GPtrArray) -> Vec<&'a [u8]> {
+    glib::ptr_array_items::<c_char>(files).iter().map(|&f| cstr(f).unwrap_or_default()).collect()
+}
+
+/// NULL or a GCancellable, borrowed
+///
+/// # Safety
+/// `cancellable` is NULL or a GCancellable.
+unsafe fn tags_cancel(cancellable: *mut c_void) -> Option<gtk4::gio::Cancellable> {
+    gtk4::glib::translate::from_glib_none(cancellable.cast::<gtk4::gio::ffi::GCancellable>())
 }
 
 fn cancelled(cancellable: *mut c_void) -> bool {
@@ -405,18 +421,16 @@ pub unsafe extern "C" fn code_index_find(query: *const CodeQuery, mut files: *mu
     let origin_dir = (!q.origin_path.is_null()).then(|| dirname(q.origin_path));
     let origin_dir = origin_dir.as_deref();
     let mut budget = MAX_BYTES;
-    if !q.tags.is_null() && !files.is_null() && code_tags_index_update(q.tags, files, cancellable) != 0 {
+    if !q.tags.is_null() && !files.is_null() && (*q.tags).update(&path_list(files), tags_cancel(cancellable).as_ref()) {
         // ctags: indexed files from the index, open buffers and the rest scanned
         let listed: HashSet<&[u8]> = glib::ptr_array_items::<c_char>(files).iter().map(|&f| cstr(f).unwrap_or_default()).collect();
-        let hits = code_tags_index_lookup(q.tags, q.name);
-        for &h in glib::ptr_array_items::<CodeTagsHit>(hits) {
-            let path = (*h).path;
+        for h in (*q.tags).lookup(cstr(q.name).unwrap_or_default()) {
+            let path = h.path.as_ptr();
             if !q.texts.is_null() && g_hash_table_contains(q.texts, path.cast()) != 0 {
                 continue;
             }
-            add_ranked(q, &mut ranked, path, sym_copy((*h).symbol), locality_of(q, path, origin_dir));
+            add_ranked(q, &mut ranked, path, glib::box_into_ptr(h.symbol).cast(), locality_of(q, path, origin_dir));
         }
-        glib::g_ptr_array_unref(hits);
         let origin = cstr(q.origin_path);
         if !q.texts.is_null() {
             for (key, _) in hash_table_pairs(q.texts) {
@@ -670,12 +684,15 @@ pub unsafe extern "C" fn code_index_search_symbols(query: *const c_char, kinds: 
     let mut budget = MAX_BYTES;
 
     let mut used_tags = false;
-    if !tags.is_null() && !files.is_null() && code_tags_index_update(tags, files, cancellable) != 0 {
+    if !tags.is_null() && !files.is_null() && (*tags).update(&path_list(files), tags_cancel(cancellable).as_ref()) {
         // ctags search by prefix (an empty prefix retrieves all up to the
         // cap); the counts cover every match, the hits only the cap
         let mut tag_counts = [0 as c_uint; SYM_N_KINDS];
-        let matching = code_tags_index_count(tags, q_ptr, texts, tag_counts.as_mut_ptr());
-        let hits = code_tags_index_search(tags, q_ptr, kinds, limit.wrapping_mul(4));
+        let prefix = cstr(q_ptr).unwrap_or_default();
+        // SAFETY: NULL or the table of C strings of the caller
+        let skip = |path: &std::ffi::CStr| !texts.is_null() && unsafe { g_hash_table_contains(texts, path.as_ptr().cast()) } != 0;
+        let matching = (*tags).count(prefix, &skip, &mut tag_counts);
+        let hits = (*tags).search(prefix, kinds, limit.wrapping_mul(4));
         if matching > 0 || q_low.is_empty() {
             used_tags = true;
             if !kind_counts.is_null() {
@@ -683,14 +700,13 @@ pub unsafe extern "C" fn code_index_search_symbols(query: *const c_char, kinds: 
                     *kind_counts.add(k) += n;
                 }
             }
-            for &h in glib::ptr_array_items::<CodeTagsHit>(hits) {
-                if !texts.is_null() && g_hash_table_contains(texts, (*h).path.cast()) != 0 {
+            for h in hits {
+                if !texts.is_null() && g_hash_table_contains(texts, h.path.as_ptr().cast()) != 0 {
                     continue;
                 }
-                add_search_hit(&mut ranked, (*h).path, sym_copy((*h).symbol), &q_low, kinds, null_mut());
+                add_search_hit(&mut ranked, h.path.as_ptr(), glib::box_into_ptr(h.symbol).cast(), &q_low, kinds, null_mut());
             }
         }
-        glib::g_ptr_array_unref(hits);
     }
 
     let scan = |path: *const c_char, text: *const c_char, len: usize, ranked: &mut Vec<SearchRanked>| {
@@ -764,14 +780,5 @@ mod tests {
         assert!(!skipped_dir(b".hidden", true));
         assert!(skipped_dir(b"node_modules", false));
         assert!(!skipped_dir(b"src", false));
-    }
-}
-
-/// A copy of sym, for a hit of ours (NULL: NULL)
-unsafe fn sym_copy(sym: *const CodeSymbol) -> *mut CodeSymbol {
-    if sym.is_null() {
-        std::ptr::null_mut()
-    } else {
-        glib::box_into_ptr((*sym).clone()).cast()
     }
 }

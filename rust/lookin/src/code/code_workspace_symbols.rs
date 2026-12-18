@@ -16,7 +16,7 @@ use crate::code::code_kind_drop::{code_kind_drop_hint_new, code_kind_drop_key, c
                                   code_kind_drop_set_counts, code_kind_drop_widget, CodeKindDrop};
 use crate::code::code_scan::code_scan_preferred;
 use crate::code::code_symbol::{code_lang_family, code_lang_from_name, code_symbol_kind_in, code_symbol_kind_name};
-use crate::code::code_tags::{code_tags_index_free, code_tags_index_new, code_tags_program};
+use crate::code::code_tags::{code_tags_program, CodeTagsIndex};
 use crate::code::lsp_protocol::LspSymbol;
 use crate::core::app_types::{AppData, EditorTab};
 use crate::gettext::{ntr, tr_static};
@@ -262,10 +262,10 @@ unsafe extern "C" fn search_worker(task: *mut gio::GTask, _source: *mut gobject:
     } else {
         code_index_all_files(j.root, cancellable.cast(), &mut j.truncated)
     };
-    let mut tags = null_mut();
+    let mut tags: *mut CodeTagsIndex = null_mut();
     let prog = code_tags_program();
-    if !prog.is_null() && code_scan_preferred(j.lang) == FALSE {
-        tags = code_tags_index_new(prog, j.cache_path);
+    if prog.is_some() && code_scan_preferred(j.lang) == FALSE {
+        tags = Box::into_raw(Box::new(CodeTagsIndex::new(prog, crate::glib::cstr(j.cache_path))));
     }
     let mut scan_trunc: Gboolean = FALSE;
     j.matches = code_index_search_symbols(j.query, j.kinds, j.lang, tags, j.texts.cast(), files, MAX_RESULTS,
@@ -276,7 +276,7 @@ unsafe extern "C" fn search_worker(task: *mut gio::GTask, _source: *mut gobject:
     }
     j.source = gffi::g_strdup(if !tags.is_null() { c"ctags".as_ptr() } else { tr_static("built-in index") });
     if !tags.is_null() {
-        code_tags_index_free(tags);
+        drop(Box::from_raw(tags));
     }
     if !files.is_null() {
         gffi::g_ptr_array_unref(files.cast());

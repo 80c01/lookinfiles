@@ -61,10 +61,3 @@ pub struct CodeQuery {
     pub texts: *mut glib::ffi::GHashTable,
     pub tags: *mut CodeTagsIndex,
 }
-
-/// CodeTagsHit (code/code_tags.rs)
-#[repr(C)]
-pub struct CodeTagsHit {
-    pub path: *mut c_char,
-    pub symbol: *mut CodeSymbol,
-}

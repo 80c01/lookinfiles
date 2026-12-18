@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	16638	30378	5591	0	0	262
+# total	16601	30264	5579	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -55,7 +55,7 @@ rust/lookin/src/code/code_edits.rs	12	36	9	0	0	0
 rust/lookin/src/code/code_goto.rs	7	28	4	0	0	0
 rust/lookin/src/code/code_help.rs	48	132	31	0	0	1
 rust/lookin/src/code/code_highlight.rs	26	72	16	0	0	1
-rust/lookin/src/code/code_index.rs	32	126	13	0	0	0
+rust/lookin/src/code/code_index.rs	34	126	13	0	0	0
 rust/lookin/src/code/code_intel.rs	87	313	57	0	0	1
 rust/lookin/src/code/code_kind_drop.rs	12	28	11	0	0	1
 rust/lookin/src/code/code_lint.rs	3	10	3	0	0	0
@@ -70,8 +70,7 @@ rust/lookin/src/code/code_scan.rs	11	36	8	0	0	0
 rust/lookin/src/code/code_scan_c.rs	2	4	1	0	0	0
 rust/lookin/src/code/code_scan_tex.rs	10	9	3	0	0	0
 rust/lookin/src/code/code_symbols.rs	29	92	20	0	0	4
-rust/lookin/src/code/code_tags.rs	32	99	12	0	0	0
-rust/lookin/src/code/code_workspace_symbols.rs	32	119	21	0	0	1
+rust/lookin/src/code/code_workspace_symbols.rs	32	120	21	0	0	1
 rust/lookin/src/code/fold_ranges.rs	8	17	7	0	0	0
 rust/lookin/src/code/lsp_actions.rs	19	43	11	0	0	0
 rust/lookin/src/code/lsp_client.rs	38	204	28	0	0	0
@@ -235,7 +234,7 @@ rust/lookin/src/git/git_utils.rs	29	190	9	0	0	0
 rust/lookin/src/git/git_utils_show.rs	8	74	1	0	0	0
 rust/lookin/src/git/git_worktree.rs	15	92	2	0	0	0
 rust/lookin/src/git/git_worktree_remote.rs	1	2	0	0	0	0
-rust/lookin/src/glib.rs	117	397	12	0	0	0
+rust/lookin/src/glib.rs	122	399	12	0	0	0
 rust/lookin/src/gtk_glue.rs	12	12	1	0	0	0
 rust/lookin/src/jupyter/ipynb_bar.rs	12	33	9	0	0	0
 rust/lookin/src/jupyter/ipynb_complete.rs	32	79	16	0	0	0
@@ -466,7 +465,7 @@ rust/lookin/tests/unit/code/code_rename.rs	14	11	2	0	0	0
 rust/lookin/tests/unit/code/code_scan.rs	9	4	0	0	0	0
 rust/lookin/tests/unit/code/code_scan_tex.rs	5	1	0	0	0	0
 rust/lookin/tests/unit/code/code_symbols.rs	17	16	1	0	0	0
-rust/lookin/tests/unit/code/code_tags.rs	14	24	0	0	0	0
+rust/lookin/tests/unit/code/code_tags.rs	2	8	0	0	0	0
 rust/lookin/tests/unit/code/code_workspace_symbols.rs	16	14	0	0	0	0
 rust/lookin/tests/unit/code/fold_ranges.rs	7	3	0	0	0	0
 rust/lookin/tests/unit/code/lsp_actions.rs	11	13	0	0	0	0
@@ -686,7 +685,7 @@ rust/lookin/tests/unit/search/quick_open.rs	25	11	4	0	0	1
 rust/lookin/tests/unit/search/search.rs	40	6	2	0	0	0
 rust/lookin/tests/unit/support/app.rs	5	6	0	0	0	0
 rust/lookin/tests/unit/support/canvas_page_test.rs	7	10	0	0	0	0
-rust/lookin/tests/unit/support/code_types.rs	0	8	0	0	0	0
+rust/lookin/tests/unit/support/code_types.rs	0	6	0	0	0	0
 rust/lookin/tests/unit/support/dap.rs	2	18	0	0	0	0
 rust/lookin/tests/unit/support/diff_tab_spy.rs	8	13	0	0	0	0
 rust/lookin/tests/unit/support/display.rs	8	7	1	0	0	0

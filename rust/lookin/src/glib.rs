@@ -1672,7 +1672,58 @@ impl StrHashOrder {
         // SAFETY: a table of ours
         unsafe { hash_table_pairs(self.0) }.into_iter().map(|(_, v)| v as usize - 1).collect()
     }
+
+    /// The keys and their numbers in the table's order
+    pub fn entries(&self) -> Vec<(Vec<u8>, usize)> {
+        // SAFETY: a table of ours: its keys are C strings
+        unsafe { hash_table_pairs(self.0).into_iter().map(|(k, v)| (cstr(k.cast()).unwrap_or_default().to_vec(), v as usize - 1)).collect() }
+    }
+
+    /// The number of keys
+    pub fn len(&self) -> usize {
+        // SAFETY: a table of ours
+        unsafe { g_hash_table_size(self.0) as usize }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Removes the keys keep refuses, as g_hash_table_iter_remove() while
+    /// iterating (no resize meanwhile); the numbers removed
+    pub fn retain(&mut self, mut keep: impl FnMut(&[u8], usize) -> bool) -> Vec<usize> {
+        extern "C" {
+            fn g_hash_table_iter_remove(iter: *mut GHashTableIter);
+        }
+        let mut removed = Vec::new();
+        let mut iter = GHashTableIter::new();
+        let (mut k, mut v) = (std::ptr::null_mut(), std::ptr::null_mut());
+        // SAFETY: a table of ours, iterated here only; its keys are C strings
+        unsafe {
+            g_hash_table_iter_init(&mut iter, self.0);
+            while g_hash_table_iter_next(&mut iter, &mut k, &mut v) != 0 {
+                let n = v as usize - 1;
+                if !keep(cstr(k.cast()).unwrap_or_default(), n) {
+                    g_hash_table_iter_remove(&mut iter);
+                    removed.push(n);
+                }
+            }
+        }
+        removed
+    }
+
+    /// Removes every key (g_hash_table_remove_all())
+    pub fn clear(&mut self) {
+        extern "C" {
+            fn g_hash_table_remove_all(table: *mut GHashTable);
+        }
+        // SAFETY: a table of ours
+        unsafe { g_hash_table_remove_all(self.0) }
+    }
 }
+
+// SAFETY: the table is owned by the value alone (no reference handed out)
+unsafe impl Send for StrHashOrder {}
 
 impl Default for StrHashOrder {
     fn default() -> Self {
