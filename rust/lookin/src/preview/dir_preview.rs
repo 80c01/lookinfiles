@@ -31,8 +31,7 @@ use crate::preview::dir_summary::{dir_summary_count_git, dir_summary_equal, dir_
 use crate::preview::preview_cache::{FileStamp, PreviewCache};
 use crate::preview::preview_doc::{preview_doc_free, PreviewDoc};
 use crate::preview::preview_doc_view::preview_doc_show;
-use crate::preview::preview_source::{preview_source_close, preview_source_open, preview_source_read,
-                                     preview_source_stamp};
+use crate::preview::preview_source::{preview_source_stamp, PreviewSource};
 use crate::search::deep_search_tab::deep_search_tab_show;
 use crate::search::search::search_forget_viewer_match;
 use crate::theme::icons::{icon_button_set_content, text_insert_file_icon, text_insert_glyph};
@@ -131,27 +130,17 @@ fn summary_sort(sort_mode: c_int) -> c_int {
 unsafe fn read_readme(job: &mut DirPreviewJob) {
     let readme = (*job.summary).readme;
     job.readme_path = glib::g_build_filename(job.full, readme, null::<c_char>());
-    let f = preview_source_open(job.readme_path, TRUE, null_mut()); // over SFTP when remote
-    if f.is_null() {
+    let path = CStr::from_ptr(job.readme_path).to_bytes();
+    let Some(mut f) = PreviewSource::open(path, true, None) else { // over SFTP when remote
         glib::g_free(job.readme_path.cast());
         job.readme_path = null_mut();
         return;
-    }
-    let buf = glib::g_malloc(PREVIEW_BYTES + 1) as *mut c_char;
-    let mut len = 0usize;
-    while len < PREVIEW_BYTES {
-        let n = preview_source_read(f, buf.add(len).cast(), PREVIEW_BYTES - len);
-        if n == 0 {
-            break;
-        }
-        len += n;
-    }
-    *buf.add(len) = 0;
-    preview_source_close(f);
-    let mut st = FileStamp { size: 0, mtime_ns: 0, inode: 0 };
-    job.readme_size = if preview_source_stamp(job.readme_path, &mut st) != FALSE { st.size } else { len as i64 };
-    job.readme_text = g_utf8_make_valid(buf, len as isize);
-    glib::g_free(buf.cast());
+    };
+    let mut buf = vec![0u8; PREVIEW_BYTES];
+    let len = f.read(&mut buf);
+    drop(f);
+    job.readme_size = preview_source_stamp(path).map_or(len as i64, |st| st.size);
+    job.readme_text = g_utf8_make_valid(buf.as_ptr().cast(), len as isize);
     // Parsed here: the pictures of a remote machine's README are copied off
     // the interface thread
     let truncated = (job.readme_size > PREVIEW_BYTES as i64) as Gboolean;

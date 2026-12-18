@@ -51,7 +51,6 @@ use crate::jupyter::ipynb_tab::ipynb_tab_open;
 use crate::latex::latex_sync::{latex_sync_attach_preview, latex_sync_init};
 use crate::media::audio::audio_preview_init;
 use crate::media::image_preview::{image_preview_attach_menu, image_preview_attach_zoom};
-use crate::media::image_utils::image_file_set_func;
 use crate::media::video::video_preview_init;
 use crate::media::video_tab::video_tab_open_in;
 use crate::notes::notes::{notes_attach_context_menu, notes_init};
@@ -62,7 +61,7 @@ use crate::preview::preview_folding::preview_folding_click;
 use crate::preview::preview_full::preview_full_wrap;
 use crate::preview::preview_menu::preview_menu_attach;
 use crate::preview::preview_show::preview_show_requested;
-use crate::preview::preview_source::preview_source_image_file;
+use crate::preview::preview_source::preview_source_use_for_images;
 use crate::preview::preview_tagbar::preview_tagbar_wrap;
 use crate::preview::text_chunks::text_chunks_attach;
 use crate::preview::viewer::{
@@ -441,7 +440,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     debug_init(app);
     profile::mark("media and git");
     editor_set_open_hook(Some(ipynb_tab_open)); // Jupyter notebooks: a tab of their own
-    image_file_set_func(Some(preview_source_image_file)); // pictures of remote documents: copies
+    preview_source_use_for_images(); // pictures of remote documents: copies
     editor_session_set_page_hook(Some(video_tab_open_in)); // videos: restored as Video tabs
     connect(notebook.cast(), c"switch-page", on_editor_switch_page_changed as *const (), app.cast());
     connect(editor_notebook.cast(), c"switch-page", on_editor_switch_page_changed as *const (), app.cast());

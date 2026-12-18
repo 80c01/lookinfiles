@@ -16,7 +16,7 @@ use crate::gettext::tr;
 use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::markup::html::html_parse;
 use crate::markup::html_tags::ensure_html_tags;
-use gtk4::glib::translate::from_glib_none;
+use gtk4::glib::translate::{from_glib_none, IntoGlibPtr};
 use crate::markup::markdown::ensure_markdown_tags;
 use crate::markup::markdown_parse::markdown_parse;
 use crate::markup::md_out::MdOut;
@@ -37,8 +37,7 @@ use crate::preview::preview_formats::{preview_format_build, preview_format_has_b
 use crate::preview::preview_full::{preview_full_reset, preview_full_update_shown, preview_full_wanted};
 use crate::preview::preview_location::preview_location_shown;
 use crate::preview::preview_media::{preview_media_leave_players, preview_media_show};
-use crate::preview::preview_source::{preview_source_close, preview_source_local, preview_source_open,
-                                     preview_source_read, preview_source_stamp};
+use crate::preview::preview_source::{preview_source_local, preview_source_stamp, PreviewSource};
 use crate::preview::preview_state::{preview_state_encoding, preview_state_page, preview_state_path,
                                     preview_state_raw, preview_state_set_detected, preview_state_set_page,
                                     preview_state_set_slides, preview_state_zoom};
@@ -164,7 +163,12 @@ unsafe extern "C" fn text_preview_thread_func(task: *mut gio::GTask, _source: *m
     }
 
     td.kind = file_kind_from_name(crate::glib::cstr(td.name).unwrap_or_default());
-    td.has_stamp = preview_source_stamp(td.full, &mut td.stamp) != FALSE; // over SFTP for a remote file
+    let full = CStr::from_ptr(td.full).to_bytes();
+    let cancel: Option<gtk4::gio::Cancellable> =
+        (!cancellable.is_null()).then(|| gtk4::glib::translate::from_glib_none(cancellable));
+    let stamp = preview_source_stamp(full); // over SFTP for a remote file
+    td.has_stamp = stamp.is_some();
+    td.stamp = stamp.unwrap_or(td.stamp);
     td.fsize = if td.has_stamp { td.stamp.size } else { -1 };
     if td.has_stamp && td.has_cached && td.stamp == td.cached_stamp {
         td.unchanged = true;
@@ -172,21 +176,22 @@ unsafe extern "C" fn text_preview_thread_func(task: *mut gio::GTask, _source: *m
         return;
     }
     td.preview = td.fsize > PREVIEW_THRESHOLD && !td.whole;
-    let fp = if td.fsize >= 0 {
-        preview_source_open(td.full, td.preview as Gboolean, cancellable.cast())
-    } else {
-        null_mut()
-    };
-    if fp.is_null() {
+    let fp = if td.fsize >= 0 { PreviewSource::open(full, td.preview, cancel.as_ref()) } else { None };
+    let Some(mut fp) = fp else {
         td.error_msg = glib::g_strdup_printf(tr("[ Cannot read: %s ]").as_ptr(), td.name);
         gio::g_task_return_boolean(task, TRUE);
         return;
-    }
+    };
+    // Up to n bytes at the end of contents
+    let read = |fp: &mut PreviewSource, contents: *mut c_char, len: usize, n: usize| {
+        // SAFETY: contents holds at least len + n bytes
+        fp.read(std::slice::from_raw_parts_mut(contents.add(len).cast::<u8>(), n))
+    };
 
     let mut cap = if td.preview { PREVIEW_BYTES } else { td.fsize as usize + 1 };
     cap = cap.max(FILE_SNIFF_BYTES);
     let mut contents = glib::g_malloc(cap + 1) as *mut c_char;
-    let mut len = preview_source_read(fp, contents.cast(), FILE_SNIFF_BYTES);
+    let mut len = read(&mut fp, contents, 0, FILE_SNIFF_BYTES);
     td.kind = file_kind_detect(crate::glib::cstr(td.name).unwrap_or_default(), std::slice::from_raw_parts(contents.cast(), len));
     let structured = preview_format_has_builder(td.kind) != FALSE
         && (!td.render_raw || preview_format_has_raw_builder(td.kind) != FALSE);
@@ -208,16 +213,17 @@ unsafe extern "C" fn text_preview_thread_func(task: *mut gio::GTask, _source: *m
     };
 
     if file_kind_is_media(td.kind) {
-        let mut err: *mut glib::GError = null_mut();
-        let player = (td.kind == FILE_KIND_VIDEO || td.kind == FILE_KIND_AUDIO) as Gboolean;
+        let player = td.kind == FILE_KIND_VIDEO || td.kind == FILE_KIND_AUDIO;
         // remote: a copy to open
-        td.local = preview_source_local(td.full, player, cancellable.cast(), (&mut err as *mut *mut glib::GError).cast());
-        if !err.is_null() {
-            td.error_msg = glib::g_strdup_printf(tr("[ Cannot copy %1$s from the remote machine: %2$s ]").as_ptr(),
-                                                 td.name, (*err).message);
-            glib::g_error_free(err);
+        match preview_source_local(full, player, cancel.as_ref()) {
+            Ok(local) => td.local = local.map_or(null_mut(), |l| crate::glib::strdup(&l)),
+            Err(err) => {
+                let message = crate::glib::cstring(err.message().as_bytes());
+                td.error_msg = glib::g_strdup_printf(tr("[ Cannot copy %1$s from the remote machine: %2$s ]").as_ptr(),
+                                                     td.name, message.as_ptr());
+            }
         }
-        preview_source_close(fp);
+        drop(fp);
         glib::g_free(contents.cast());
         gio::g_task_return_boolean(task, TRUE);
         return;
@@ -231,8 +237,10 @@ unsafe extern "C" fn text_preview_thread_func(task: *mut gio::GTask, _source: *m
         let mut err: *mut glib::GError = null_mut();
         if structured {
             // remote: a copy to open
-            td.local = preview_source_local(td.full, FALSE, cancellable.cast(),
-                                            (&mut err as *mut *mut glib::GError).cast());
+            match preview_source_local(full, false, cancel.as_ref()) {
+                Ok(local) => td.local = local.map_or(null_mut(), |l| crate::glib::strdup(&l)),
+                Err(e) => err = e.into_glib_ptr(),
+            }
             input.path = if !td.local.is_null() { td.local } else { td.full };
             if err.is_null() {
                 td.doc = preview_format_build(&input, cancellable.cast(), (&mut err as *mut *mut glib::GError).cast()).cast();
@@ -243,7 +251,7 @@ unsafe extern "C" fn text_preview_thread_func(task: *mut gio::GTask, _source: *m
                 contents = glib::g_realloc(contents.cast(), PREVIEW_BYTES + 1) as *mut c_char;
             }
             while len < PREVIEW_BYTES && gio::g_cancellable_is_cancelled(cancellable) == FALSE {
-                let n = preview_source_read(fp, contents.add(len).cast(), PREVIEW_BYTES - len);
+                let n = read(&mut fp, contents, len, PREVIEW_BYTES - len);
                 if n == 0 {
                     break;
                 }
@@ -255,7 +263,7 @@ unsafe extern "C" fn text_preview_thread_func(task: *mut gio::GTask, _source: *m
         if !err.is_null() {
             glib::g_error_free(err);
         }
-        preview_source_close(fp);
+        drop(fp);
         glib::g_free(contents.cast());
         task_done(task);
         return;
@@ -270,7 +278,7 @@ unsafe extern "C" fn text_preview_thread_func(task: *mut gio::GTask, _source: *m
             cap *= 2;
             contents = glib::g_realloc(contents.cast(), cap + 1) as *mut c_char;
         }
-        let n = preview_source_read(fp, contents.add(len).cast(), cap - len);
+        let n = read(&mut fp, contents, len, cap - len);
         if n == 0 {
             break;
         }
@@ -278,7 +286,7 @@ unsafe extern "C" fn text_preview_thread_func(task: *mut gio::GTask, _source: *m
     }
     *contents.add(len) = 0;
     td.content_type = gio::g_content_type_guess(td.name, contents.cast(), len.min(FILE_SNIFF_BYTES), null_mut());
-    preview_source_close(fp);
+    drop(fp);
 
     if gio::g_task_return_error_if_cancelled(task) != FALSE {
         glib::g_free(contents.cast());
@@ -310,7 +318,8 @@ unsafe extern "C" fn text_preview_thread_func(task: *mut gio::GTask, _source: *m
         input.text_truncated = td.preview as Gboolean;
         if preview_format_reads_file(&input) != FALSE {
             // remote: a copy to open
-            td.local = preview_source_local(td.full, FALSE, cancellable.cast(), null_mut());
+            td.local = preview_source_local(full, false, cancel.as_ref()).ok().flatten()
+                .map_or(null_mut(), |l| crate::glib::strdup(&l));
             input.path = if !td.local.is_null() { td.local } else { td.full };
         }
         td.doc = preview_format_build(&input, cancellable.cast(), null_mut()).cast();

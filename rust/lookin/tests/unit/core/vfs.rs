@@ -14,8 +14,7 @@ use lookin::core::vfs_cache::{vfs_cache_copy, vfs_cache_dir, vfs_cache_trim};
 use lookin::core::vfs_watch::{vfs_watch_forget, vfs_watch_new, vfs_watch_poll, vfs_watch_stamp};
 use lookin::explorer::dir_scan::{dir_scan_node_free, dir_scan_read, DirScanEntry};
 use lookin::preview::preview_cache::FileStamp;
-use lookin::preview::preview_source::{preview_source_close, preview_source_local, preview_source_open, preview_source_read,
-                                      preview_source_stamp};
+use lookin::preview::preview_source::{preview_source_local, preview_source_stamp, PreviewSource};
 use std::cell::Cell;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::os::unix::fs::PermissionsExt;
@@ -435,29 +434,25 @@ fn preview_source() {
     mount(m, &remote);
 
     let mf = c(&mnt.join("f.txt"));
-    // SAFETY: the sources of the case, a buffer of 64 bytes
-    unsafe {
-        let mut st: FileStamp = std::mem::zeroed();
-        assert!(preview_source_stamp(mf.as_ptr(), &mut st) != 0);
-        assert_eq!(st.size, 11); // the remote file's
-        let src = preview_source_open(mf.as_ptr(), 0, null_mut());
-        assert!(!src.is_null());
-        let mut buf = [0u8; 64];
-        let mut n = preview_source_read(src, buf.as_mut_ptr().cast(), 6);
-        n += preview_source_read(src, buf[n..].as_mut_ptr().cast(), buf.len() - n);
-        assert_eq!(preview_source_read(src, buf.as_mut_ptr().cast(), buf.len()), 0);
-        preview_source_close(src);
-        assert_eq!(&buf[..n], b"remote text");
-        let missing = c(&mnt.join("nope"));
-        assert_eq!(preview_source_stamp(missing.as_ptr(), &mut st), 0);
-        assert!(preview_source_open(missing.as_ptr(), 1, null_mut()).is_null());
+    let mf = mf.to_bytes();
+    let st: FileStamp = preview_source_stamp(mf).expect("a stamp");
+    assert_eq!(st.size, 11); // the remote file's
+    let mut src = PreviewSource::open(mf, false, None).expect("a source");
+    let mut buf = [0u8; 64];
+    let mut n = src.read(&mut buf[..6]);
+    n += src.read(&mut buf[n..]);
+    assert_eq!(src.read(&mut buf), 0);
+    drop(src);
+    assert_eq!(&buf[..n], b"remote text");
+    let missing = c(&mnt.join("nope"));
+    assert!(preview_source_stamp(missing.to_bytes()).is_none());
+    assert!(PreviewSource::open(missing.to_bytes(), true, None).is_none());
 
-        let _ = std::fs::remove_file(&sock); // no session: nothing, never the local file
-        unmount(m);
-        mount(m, &remote);
-        assert_eq!(preview_source_stamp(mf.as_ptr(), &mut st), 0);
-        assert!(preview_source_open(mf.as_ptr(), 1, null_mut()).is_null());
-    }
+    let _ = std::fs::remove_file(&sock); // no session: nothing, never the local file
+    unmount(m);
+    mount(m, &remote);
+    assert!(preview_source_stamp(mf).is_none());
+    assert!(PreviewSource::open(mf, true, None).is_none());
     unmount(m);
 }
 
@@ -601,12 +596,9 @@ fn cache() {
 
     // Preview: a copy for a remote file, nothing for a local one
     let rfc = c(&rf);
-    // SAFETY: valid strings; the paths are g_malloc'd
-    unsafe {
-        let via = owned(preview_source_local(c"/virtual/c/pic.png".as_ptr(), 0, null_mut(), null_mut()));
-        assert_eq!(via.as_deref(), Some(local.as_str()));
-        assert!(preview_source_local(rfc.as_ptr(), 0, null_mut(), null_mut()).is_null());
-    }
+    let via = preview_source_local(b"/virtual/c/pic.png", false, None).ok().flatten();
+    assert_eq!(via.as_deref(), Some(local.as_bytes()));
+    assert!(preview_source_local(rfc.to_bytes(), false, None).ok().flatten().is_none());
 
     // A large file: copied a piece at a time
     let rbig = remote.join("movie.mkv");

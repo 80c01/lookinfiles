@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	17546	32732	5995	0	0	262
+# total	17529	32701	5990	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -289,7 +289,7 @@ rust/lookin/src/org/orgmode.rs	17	41	10	0	0	0
 rust/lookin/src/preview/browser.rs	67	128	43	0	0	0
 rust/lookin/src/preview/diff_tab.rs	70	209	42	0	0	0
 rust/lookin/src/preview/diff_tab_render.rs	18	52	8	0	0	1
-rust/lookin/src/preview/dir_preview.rs	43	89	18	0	0	3
+rust/lookin/src/preview/dir_preview.rs	43	88	18	0	0	3
 rust/lookin/src/preview/dir_summary.rs	16	35	11	0	0	0
 rust/lookin/src/preview/image_prefetch.rs	2	3	1	0	0	0
 rust/lookin/src/preview/pdf.rs	37	69	20	0	0	2
@@ -307,7 +307,7 @@ rust/lookin/src/preview/preview_location.rs	13	43	9	0	0	1
 rust/lookin/src/preview/preview_media.rs	2	4	0	0	0	0
 rust/lookin/src/preview/preview_menu.rs	14	25	10	0	0	3
 rust/lookin/src/preview/preview_show.rs	2	3	2	0	0	0
-rust/lookin/src/preview/preview_source.rs	6	24	6	0	0	0
+rust/lookin/src/preview/preview_source.rs	4	8	1	0	0	0
 rust/lookin/src/preview/preview_state.rs	21	35	19	0	0	0
 rust/lookin/src/preview/preview_summary.rs	42	135	21	0	0	0
 rust/lookin/src/preview/preview_symbols.rs	5	23	5	0	0	0
@@ -317,7 +317,7 @@ rust/lookin/src/preview/ps_convert.rs	5	61	4	0	0	0
 rust/lookin/src/preview/summary_view.rs	9	24	1	0	0	0
 rust/lookin/src/preview/text_chunks.rs	12	35	9	0	0	1
 rust/lookin/src/preview/viewer.rs	19	48	9	0	0	0
-rust/lookin/src/preview/viewer_text.rs	16	51	7	0	0	0
+rust/lookin/src/preview/viewer_text.rs	16	47	7	0	0	0
 rust/lookin/src/preview/web_address.rs	1	1	1	0	0	0
 rust/lookin/src/preview/web_engine.rs	39	63	36	0	0	0
 rust/lookin/src/preview/web_keys.rs	0	0	1	0	0	0
@@ -512,7 +512,7 @@ rust/lookin/tests/unit/core/ssh_trace.rs	7	9	1	0	0	0
 rust/lookin/tests/unit/core/ssh_watch.rs	8	11	1	0	0	0
 rust/lookin/tests/unit/core/sysstat_remote.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/core/ui_probe.rs	1	0	0	0	0	0
-rust/lookin/tests/unit/core/vfs.rs	23	12	0	0	0	0
+rust/lookin/tests/unit/core/vfs.rs	21	12	0	0	0	0
 rust/lookin/tests/unit/core/wsl_distros.rs	9	1	0	0	0	0
 rust/lookin/tests/unit/debug/dap_client.rs	23	38	6	0	0	0
 rust/lookin/tests/unit/debug/dap_protocol.rs	9	16	0	0	0	0
@@ -685,7 +685,7 @@ rust/lookin/tests/unit/preview/preview_location.rs	24	11	1	0	0	0
 rust/lookin/tests/unit/preview/preview_media.rs	15	8	0	0	0	0
 rust/lookin/tests/unit/preview/preview_menu.rs	19	8	0	0	0	0
 rust/lookin/tests/unit/preview/preview_show.rs	28	16	2	0	0	0
-rust/lookin/tests/unit/preview/preview_source.rs	20	10	0	0	0	0
+rust/lookin/tests/unit/preview/preview_source.rs	7	0	0	0	0	0
 rust/lookin/tests/unit/preview/preview_state.rs	20	2	0	0	0	0
 rust/lookin/tests/unit/preview/preview_summary.rs	36	9	0	0	0	0
 rust/lookin/tests/unit/preview/preview_symbols.rs	12	10	0	0	0	0

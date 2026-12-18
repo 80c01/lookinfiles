@@ -2,12 +2,18 @@
 //! read on a worker thread, from the disk or over SFTP for the file of a
 //! remote machine (vfs.rs). No AppData, no widgets.
 
+use crate::core::app_types::PREVIEW_BYTES;
 use crate::core::vfs::{vfs_is_remote, vfs_read, vfs_stat, VfsEntry};
 use crate::core::vfs_cache::{vfs_cache_copy, vfs_cache_trim};
+use crate::glib::{cstr, cstring, path_from_bytes};
+use crate::media::image_utils::image_file_set_func;
 use crate::preview::preview_cache::{stamp_of, FileStamp};
-use crate::glib::{Gboolean, FALSE, TRUE};
-use gtk4::glib::ffi as gffi;
-use std::ffi::{c_char, c_void};
+use gtk4::gio;
+use gtk4::glib;
+use gtk4::glib::translate::from_glib_full;
+use gtk4::prelude::*;
+use std::ffi::{c_char, c_void, CStr};
+use std::io::Read;
 use std::ptr::null_mut;
 
 /// Larger files: the mount
@@ -17,135 +23,152 @@ const PLAYER_COPY_MAX_BYTES: u64 = 512 * 1024 * 1024;
 /// The copies kept, in all
 const CACHE_MAX_BYTES: u64 = 1 << 30;
 const IMAGE_COPY_MAX_BYTES: u64 = 16 * 1024 * 1024;
-use crate::core::app_types::PREVIEW_BYTES;
 
-/// G_FILE_TEST_IS_REGULAR
-use gtk4::glib::ffi::G_FILE_TEST_IS_REGULAR as FILE_TEST_IS_REGULAR;
+// --- The remote files (vfs.rs, still C-shaped) ---
 
-/// The opaque PreviewSource of the header
-pub struct PreviewSource {
-    /// A local file (or the mount)
-    fp: *mut libc::FILE,
-    /// A remote file's bytes
-    mem: *mut gffi::GBytes,
-    pos: usize,
+fn cancel_ptr(cancel: Option<&gio::Cancellable>) -> *mut c_void {
+    cancel.map_or(null_mut(), |c| c.as_ptr().cast())
 }
 
-/// The stamp of path (as file_stamp_read(); a remote file's has no inode)
-pub unsafe extern "C" fn preview_source_stamp(path: *const c_char, stamp: *mut FileStamp) -> Gboolean {
-    if !path.is_null() && vfs_is_remote(crate::glib::cstr(path).unwrap_or_default()) {
+fn is_remote(path: &CStr) -> bool {
+    vfs_is_remote(path.to_bytes())
+}
+
+/// The size and modification time (s) of a remote file
+fn remote_stat(path: &CStr) -> Option<(i64, i64)> {
+    // SAFETY: a C string, an entry to fill (its name is not set by a stat)
+    // and an error location, freed
+    unsafe {
         let mut e: VfsEntry = std::mem::zeroed();
         let mut error: *mut c_void = null_mut();
-        if vfs_stat(path, &mut e, null_mut(), &mut error) != 0 {
-            (*stamp).size = e.size;
-            (*stamp).mtime_ns = e.mtime.wrapping_mul(1_000_000_000);
-            (*stamp).inode = 0;
-            return TRUE;
+        if vfs_stat(path.as_ptr(), &mut e, null_mut(), &mut error) != 0 {
+            return Some((e.size, e.mtime));
         }
-        gffi::g_error_free(error as *mut gffi::GError);
-        return FALSE;
-    }
-    match crate::glib::cstr(path).and_then(stamp_of) {
-        Some(s) => {
-            *stamp = s;
-            TRUE
-        }
-        None => FALSE,
+        drop(from_glib_full::<_, TakeError>(error as *mut glib::ffi::GError));
+        None
     }
 }
 
-/// path opened for reading, NULL when it cannot be read: a remote file is
-/// read at once (its first PREVIEW_BYTES when head, else all of it), a local
-/// one as it is read
-pub unsafe extern "C" fn preview_source_open(path: *const c_char, head: Gboolean, cancel: *mut c_void) -> *mut PreviewSource {
-    if path.is_null() {
-        return null_mut();
-    }
-    if vfs_is_remote(crate::glib::cstr(path).unwrap_or_default()) {
+/// The first max bytes of a remote file
+fn remote_read(path: &CStr, max: u64, cancel: Option<&gio::Cancellable>) -> Option<glib::Bytes> {
+    // SAFETY: a C string, a GCancellable or NULL, an error location; the
+    // result is a new GBytes or NULL (then the error is set, freed)
+    unsafe {
         let mut error: *mut c_void = null_mut();
-        let bytes = vfs_read(path, if head != 0 { PREVIEW_BYTES as u64 } else { u64::MAX }, null_mut(), cancel, &mut error);
-        if !bytes.is_null() {
-            return Box::into_raw(Box::new(PreviewSource { fp: null_mut(), mem: bytes as *mut gffi::GBytes, pos: 0 }));
+        let bytes = vfs_read(path.as_ptr(), max, null_mut(), cancel_ptr(cancel), &mut error);
+        if bytes.is_null() {
+            drop(from_glib_full::<_, TakeError>(error as *mut glib::ffi::GError));
+            return None;
         }
-        gffi::g_error_free(error as *mut gffi::GError);
-        return null_mut();
-    }
-    let fp = libc::fopen(path, c"rb".as_ptr());
-    if fp.is_null() {
-        return null_mut();
-    }
-    Box::into_raw(Box::new(PreviewSource { fp, mem: null_mut(), pos: 0 }))
-}
-
-/// Up to n bytes into buf; 0 at the end
-pub unsafe extern "C" fn preview_source_read(src: *mut PreviewSource, buf: *mut c_void, n: usize) -> usize {
-    let src = &mut *src;
-    if !src.fp.is_null() {
-        return libc::fread(buf, 1, n, src.fp);
-    }
-    let mut len: usize = 0;
-    let data = gffi::g_bytes_get_data(src.mem, &mut len) as *const u8;
-    // As the C: len - pos never goes below 0 (pos never passes len)
-    let k = n.min(len.wrapping_sub(src.pos));
-    if k > 0 {
-        std::ptr::copy_nonoverlapping(data.add(src.pos), buf as *mut u8, k);
-    }
-    src.pos += k;
-    k
-}
-
-pub unsafe extern "C" fn preview_source_close(src: *mut PreviewSource) {
-    if src.is_null() {
-        return;
-    }
-    let src = Box::from_raw(src);
-    if !src.fp.is_null() {
-        libc::fclose(src.fp);
-    }
-    if !src.mem.is_null() {
-        gffi::g_bytes_unref(src.mem);
+        Some(from_glib_full(bytes as *mut glib::ffi::GBytes))
     }
 }
 
-/// For image_file_set_func() (image_utils.rs): the file to decode for a
-/// picture of a document; a remote machine's picture is copied (up to 16 MB)
-/// off the main thread only, and none on it. Caller frees.
-pub unsafe extern "C" fn preview_source_image_file(path: *const c_char) -> *mut c_char {
-    if path.is_null() {
-        return null_mut();
+/// A local copy of a remote file of at most max bytes (vfs_cache.rs)
+fn cache_copy(path: &CStr, max: u64, cancel: Option<&gio::Cancellable>) -> Result<Vec<u8>, glib::Error> {
+    vfs_cache_copy(path.to_bytes(), max, cancel)
+}
+
+/// The error set at a GError location (handed over), if any
+type TakeError = Option<glib::Error>;
+
+// --- API ---
+
+/// The stamp of path (as stamp_of(); a remote file's has no inode)
+pub fn preview_source_stamp(path: &[u8]) -> Option<FileStamp> {
+    let c = cstring(path);
+    if is_remote(&c) {
+        let (size, mtime) = remote_stat(&c)?;
+        return Some(FileStamp { size, mtime_ns: mtime.wrapping_mul(1_000_000_000), inode: 0 });
     }
-    if !vfs_is_remote(crate::glib::cstr(path).unwrap_or_default()) {
-        return if gffi::g_file_test(path, FILE_TEST_IS_REGULAR) != 0 { gffi::g_strdup(path) } else { null_mut() };
-    }
-    if gffi::g_main_context_is_owner(gffi::g_main_context_default()) != 0 {
-        return null_mut();
-    }
-    match vfs_cache_copy(crate::glib::cstr(path).unwrap_or_default(), IMAGE_COPY_MAX_BYTES, None) {
-        Ok(local) => {
-            vfs_cache_trim(CACHE_MAX_BYTES);
-            crate::glib::strdup(&local)
+    stamp_of(path)
+}
+
+enum Source {
+    /// A local file (or the mount)
+    File(std::fs::File),
+    /// A remote file's bytes, and how many were read
+    Mem(glib::Bytes, usize),
+}
+
+/// A file opened for a preview
+pub struct PreviewSource(Source);
+
+impl PreviewSource {
+    /// path opened for reading, None when it cannot be read: a remote file
+    /// is read at once (its first PREVIEW_BYTES when head, else all of it),
+    /// a local one as it is read
+    pub fn open(path: &[u8], head: bool, cancel: Option<&gio::Cancellable>) -> Option<PreviewSource> {
+        let c = cstring(path);
+        if is_remote(&c) {
+            let bytes = remote_read(&c, if head { PREVIEW_BYTES as u64 } else { u64::MAX }, cancel)?;
+            return Some(PreviewSource(Source::Mem(bytes, 0)));
         }
-        Err(_) => null_mut(),
+        std::fs::File::open(path_from_bytes(path)).ok().map(|f| PreviewSource(Source::File(f)))
     }
+
+    /// Up to buf.len() bytes into buf (fewer at the end only); 0 at the end
+    pub fn read(&mut self, buf: &mut [u8]) -> usize {
+        match &mut self.0 {
+            Source::File(f) => {
+                let mut len = 0;
+                while len < buf.len() {
+                    match f.read(&mut buf[len..]) {
+                        Ok(0) => break,
+                        Ok(n) => len += n,
+                        Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                        Err(_) => break,
+                    }
+                }
+                len
+            }
+            Source::Mem(bytes, pos) => {
+                let rest = &bytes[*pos..];
+                let k = buf.len().min(rest.len());
+                buf[..k].copy_from_slice(&rest[..k]);
+                *pos += k;
+                k
+            }
+        }
+    }
+}
+
+/// The file to decode for a picture of a document; a remote machine's
+/// picture is copied (up to 16 MB) off the main thread only, and none on it
+pub fn preview_source_image_file(path: &[u8]) -> Option<Vec<u8>> {
+    let c = cstring(path);
+    if !is_remote(&c) {
+        return std::fs::metadata(path_from_bytes(path)).is_ok_and(|m| m.is_file()).then(|| path.to_vec());
+    }
+    if glib::MainContext::default().is_owner() {
+        return None;
+    }
+    let local = cache_copy(&c, IMAGE_COPY_MAX_BYTES, None).ok()?;
+    vfs_cache_trim(CACHE_MAX_BYTES);
+    Some(local)
+}
+
+/// image_file_set_func()'s function
+unsafe extern "C" fn image_file(path: *const c_char) -> *mut c_char {
+    cstr(path).and_then(preview_source_image_file).map_or(null_mut(), |p| crate::glib::strdup(&p))
+}
+
+/// The pictures of documents through preview_source_image_file() (copies of
+/// a remote machine's pictures)
+pub fn preview_source_use_for_images() {
+    // SAFETY: a function taking a C string and returning a new one or NULL
+    unsafe { image_file_set_func(Some(image_file)) };
 }
 
 /// A local copy of a remote machine's file (up to 64 MB, 512 MB for a
-/// player), NULL when path is not remote or cannot be copied (error says
-/// why, unset when path is not remote). Caller frees.
-pub unsafe extern "C" fn preview_source_local(path: *const c_char, player: Gboolean, cancel: *mut c_void,
-                                              error: *mut *mut c_void) -> *mut c_char {
-    if path.is_null() || !vfs_is_remote(crate::glib::cstr(path).unwrap_or_default()) {
-        return null_mut();
+/// player); None when path is not remote, an error when it cannot be copied
+pub fn preview_source_local(path: &[u8], player: bool, cancel: Option<&gio::Cancellable>)
+                            -> Result<Option<Vec<u8>>, glib::Error> {
+    let c = cstring(path);
+    if !is_remote(&c) {
+        return Ok(None);
     }
-    let cancel: Option<gtk4::gio::Cancellable> = gtk4::glib::translate::from_glib_none(cancel.cast::<gtk4::gio::ffi::GCancellable>());
-    match vfs_cache_copy(crate::glib::cstr(path).unwrap_or_default(), if player != 0 { PLAYER_COPY_MAX_BYTES } else { COPY_MAX_BYTES }, cancel.as_ref()) {
-        Ok(local) => {
-            vfs_cache_trim(CACHE_MAX_BYTES);
-            crate::glib::strdup(&local)
-        }
-        Err(e) => {
-            gffi::g_propagate_error(error.cast(), gtk4::glib::translate::ToGlibPtr::to_glib_full(&e));
-            null_mut()
-        }
-    }
+    let local = cache_copy(&c, if player { PLAYER_COPY_MAX_BYTES } else { COPY_MAX_BYTES }, cancel)?;
+    vfs_cache_trim(CACHE_MAX_BYTES);
+    Ok(Some(local))
 }
