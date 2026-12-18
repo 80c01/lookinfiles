@@ -315,11 +315,11 @@ unsafe extern "C" fn on_remote_right_click(_gesture: *mut gtk::GtkGestureClick, 
         separator(bx);
     }
     if !disk.is_null() {
-        let mounted = !(*disk).path.is_null();
+        let mounted = (*disk).path.is_some();
         item(if mounted { tr_static("Open in Explorer") } else { tr_static("Mount and Open") }, enter, ACT_ACTIVATE);
-        if mounted && (*disk).can_eject != FALSE {
+        if mounted && (*disk).can_eject {
             item(tr_static("Eject"), c, ACT_TOGGLE_CONNECT);
-        } else if mounted && (*disk).can_unmount != FALSE {
+        } else if mounted && (*disk).can_unmount {
             item(tr_static("Unmount"), c, ACT_TOGGLE_CONNECT);
         } else if !mounted {
             item(tr_static("Mount"), c, ACT_TOGGLE_CONNECT);

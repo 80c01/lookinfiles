@@ -294,7 +294,7 @@ fn select_row_of(kind: &std::ffi::CStr, name: Option<&str>) {
 
 fn disk_name(v: *const lookin::core::disk_volumes::DiskVolume) -> Option<String> {
     // SAFETY: NULL or a DiskVolume of local_machine
-    (!v.is_null()).then(|| unsafe { borrowed((*v).name) }.unwrap().to_string())
+    unsafe { v.as_ref() }.map(|v| v.name.to_str().unwrap().to_string())
 }
 
 fn disk(id: Option<&str>) -> Option<String> {
@@ -389,7 +389,7 @@ fn selection() {
         assert!(local_machine_owns_selected(app()) != 0);
         select_row_of(LOCAL_DISK_ROW, Some("Data"));
         assert!(local_machine_owns_selected(app()) != 0);
-        assert_eq!(borrowed((*local_machine_selected_disk(app())).path), Some(data.as_str()));
+        assert_eq!((*local_machine_selected_disk(app())).path.as_deref().and_then(|p| p.to_str().ok()), Some(data.as_str()));
         explorer_tree_unselect_all(tree());
         assert_eq!(local_machine_owns_selected(app()), 0);
         assert_eq!(local_machine_selected(null_mut()), 0);

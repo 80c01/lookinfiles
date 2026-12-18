@@ -520,7 +520,7 @@ fn rows() {
         let d = find(Some("rem_a"), Some(&target));
         assert!(!d.is_null());
         // SAFETY: a disk of the listing
-        assert_eq!(glyph(find_disk("rem_a", &target)), s(disk_volume_glyph(unsafe { (*d).kind })));
+        assert_eq!(glyph(find_disk("rem_a", &target)), s(disk_volume_glyph(unsafe { (*d).kind }).as_ptr()));
     }
     // Found by their whole folder only
     assert!(find(Some("rem_a"), Some(&U(""))).is_null());
@@ -587,7 +587,7 @@ fn rows() {
     // SAFETY: a disk of the listing
     let kind = unsafe { (*d).kind };
     assert_ne!(kind, 0);
-    assert_eq!(glyph(find_disk("rem_a", "/mnt/nas")), s(disk_volume_glyph(kind)));
+    assert_eq!(glyph(find_disk("rem_a", "/mnt/nas")), s(disk_volume_glyph(kind).as_ptr()));
 }
 
 fn disconnected_meanwhile() {

@@ -1,10 +1,11 @@
 //! The disks of this computer for the Machines view
 //! (core/disk_volumes.rs)
 
-use crate::gettext::tr_static;
-use crate::glib::{self, cstr, strdup, Gboolean, GPtrArray};
-use std::ffi::{c_char, c_int, c_void};
-use std::ptr::null_mut;
+use crate::gettext::tr;
+use crate::glib::{self, cstring};
+use gtk4::gio;
+use gtk4::gio::prelude::*;
+use std::ffi::{c_char, c_int, CStr, CString};
 
 // DiskVolumeKind
 pub const SYSTEM: c_int = 0;
@@ -13,78 +14,33 @@ pub const REMOVABLE: c_int = 2;
 pub const OPTICAL: c_int = 3;
 pub const NETWORK: c_int = 4;
 
-const VOLUME_IDENTIFIER_KIND_UNIX_DEVICE: &std::ffi::CStr = c"unix-device";
+const VOLUME_IDENTIFIER_KIND_UNIX_DEVICE: &str = "unix-device";
 
-/// DiskVolume
-#[repr(C)]
+/// A disk: a mount with a local path, or a volume not mounted
+#[derive(Clone, Debug)]
 pub struct DiskVolume {
-    pub id: *mut c_char,
-    pub name: *mut c_char,
-    pub path: *mut c_char,
-    pub device: *mut c_char,
+    pub id: CString,
+    pub name: CString,
+    /// where it is mounted, None when it is not
+    pub path: Option<CString>,
+    pub device: Option<CString>,
     pub kind: c_int,
-    pub can_mount: Gboolean,
-    pub can_unmount: Gboolean,
-    pub can_eject: Gboolean,
-    pub mount: *mut c_void,
-    pub volume: *mut c_void,
+    pub can_mount: bool,
+    pub can_unmount: bool,
+    pub can_eject: bool,
+    pub mount: Option<gio::Mount>,
+    pub volume: Option<gio::Volume>,
 }
 
-/// GList
-#[repr(C)]
-struct GList {
-    data: *mut c_void,
-    next: *mut GList,
-    prev: *mut GList,
+impl DiskVolume {
+    fn new(id: CString, name: CString) -> DiskVolume {
+        DiskVolume { id, name, path: None, device: None, kind: FIXED, can_mount: false, can_unmount: false, can_eject: false,
+                     mount: None, volume: None }
+    }
 }
 
 extern "C" {
-    fn g_object_ref(object: *mut c_void) -> *mut c_void;
-    fn g_object_unref(object: *mut c_void);
-    fn g_list_free_full(list: *mut GList, free_func: unsafe extern "C" fn(*mut c_void));
-    fn g_type_check_instance_is_a(instance: *mut c_void, iface_type: usize) -> Gboolean;
-    fn g_themed_icon_get_type() -> usize;
-    fn g_themed_icon_get_names(icon: *mut c_void) -> *const *const c_char;
-    fn g_file_get_path(file: *mut c_void) -> *mut c_char;
     fn g_utf8_collate_key_for_filename(s: *const c_char, len: isize) -> *mut c_char;
-    fn g_volume_monitor_get_mounts(monitor: *mut c_void) -> *mut GList;
-    fn g_volume_monitor_get_volumes(monitor: *mut c_void) -> *mut GList;
-    fn g_mount_is_shadowed(mount: *mut c_void) -> Gboolean;
-    fn g_mount_get_root(mount: *mut c_void) -> *mut c_void;
-    fn g_mount_get_name(mount: *mut c_void) -> *mut c_char;
-    fn g_mount_get_volume(mount: *mut c_void) -> *mut c_void;
-    fn g_mount_can_unmount(mount: *mut c_void) -> Gboolean;
-    fn g_mount_can_eject(mount: *mut c_void) -> Gboolean;
-    fn g_mount_get_drive(mount: *mut c_void) -> *mut c_void;
-    fn g_mount_get_icon(mount: *mut c_void) -> *mut c_void;
-    fn g_volume_get_identifier(volume: *mut c_void, kind: *const c_char) -> *mut c_char;
-    fn g_volume_get_mount(volume: *mut c_void) -> *mut c_void;
-    fn g_volume_can_mount(volume: *mut c_void) -> Gboolean;
-    fn g_volume_get_uuid(volume: *mut c_void) -> *mut c_char;
-    fn g_volume_get_name(volume: *mut c_void) -> *mut c_char;
-    fn g_volume_can_eject(volume: *mut c_void) -> Gboolean;
-    fn g_volume_get_drive(volume: *mut c_void) -> *mut c_void;
-    fn g_volume_get_icon(volume: *mut c_void) -> *mut c_void;
-    fn g_drive_is_removable(drive: *mut c_void) -> Gboolean;
-    fn g_drive_is_media_removable(drive: *mut c_void) -> Gboolean;
-}
-
-unsafe fn clear_object(p: *mut c_void) {
-    if !p.is_null() {
-        g_object_unref(p);
-    }
-}
-
-/// # Safety
-/// `data` is NULL or a DiskVolume.
-pub unsafe extern "C" fn disk_volume_free(data: *mut c_void) {
-    let Some(v) = (data as *mut DiskVolume).as_ref() else { return };
-    for p in [v.id, v.name, v.path, v.device] {
-        glib::g_free(p.cast());
-    }
-    clear_object(v.mount);
-    clear_object(v.volume);
-    glib::g_free(data);
 }
 
 /// path is the Windows system drive ("C:\" for SystemDrive "C:")
@@ -104,24 +60,15 @@ fn contains(hay: &[u8], needle: &[u8]) -> bool {
     hay.windows(needle.len()).any(|w| w == needle)
 }
 
-/// # Safety
-/// `icon_names` is NULL or a NULL-ended array of C strings; `path` NULL or
-/// a C string.
-pub unsafe extern "C" fn disk_volume_kind_guess(icon_names: *const *const c_char, removable: Gboolean, path: *const c_char) -> c_int {
-    if let Some(p) = cstr(path) {
+/// The kind of a disk from its icon names, its drive being removable and
+/// where it is mounted
+pub fn disk_volume_kind_guess(names: &[&[u8]], removable: bool, path: Option<&[u8]>) -> c_int {
+    if let Some(p) = path {
         if p == b"/" || is_system_drive(p) {
             return SYSTEM;
         }
     }
-    let mut names: Vec<&[u8]> = Vec::new();
-    if !icon_names.is_null() {
-        let mut i = 0;
-        while !(*icon_names.add(i)).is_null() {
-            names.push(cstr(*icon_names.add(i)).unwrap_or_default());
-            i += 1;
-        }
-    }
-    for n in &names {
+    for n in names {
         if contains(n, b"optical") {
             return OPTICAL;
         }
@@ -129,7 +76,7 @@ pub unsafe extern "C" fn disk_volume_kind_guess(icon_names: *const *const c_char
             return NETWORK;
         }
     }
-    if removable != 0 {
+    if removable {
         return REMOVABLE;
     }
     if names.iter().any(|n| contains(n, b"removable") || contains(n, b"usb") || contains(n, b"flash")) {
@@ -151,174 +98,126 @@ pub fn volume_order(a: (c_int, bool, &[u8]), b: (c_int, bool, &[u8])) -> std::cm
     a.0.cmp(&b.0).then(b.1.cmp(&a.1)).then_with(|| name_key(a.2).cmp(&name_key(b.2)))
 }
 
-/// # Safety
-/// `a` and `b` point to DiskVolumes.
-pub unsafe extern "C" fn disk_volume_compare(a: *const DiskVolume, b: *const DiskVolume) -> c_int {
-    let (a, b) = (&*a, &*b);
-    let key = |v: &DiskVolume| (v.kind, !v.path.is_null(), cstr(v.name).unwrap_or_default());
-    match volume_order(key(a), key(b)) {
-        std::cmp::Ordering::Less => -1,
-        std::cmp::Ordering::Equal => 0,
-        std::cmp::Ordering::Greater => 1,
-    }
+/// The order of the list: by kind, the mounted ones first, then by name
+pub fn disk_volume_compare(a: &DiskVolume, b: &DiskVolume) -> std::cmp::Ordering {
+    volume_order((a.kind, a.path.is_some(), a.name.to_bytes()), (b.kind, b.path.is_some(), b.name.to_bytes()))
 }
 
-/// Icon names of a GIcon when it is themed, else NULL
-unsafe fn icon_names(icon: *mut c_void) -> *const *const c_char {
-    if !icon.is_null() && g_type_check_instance_is_a(icon, g_themed_icon_get_type()) != 0 {
-        g_themed_icon_get_names(icon)
-    } else {
-        std::ptr::null()
-    }
+/// Icon names of a GIcon when it is themed
+fn icon_names(icon: &gio::Icon) -> Vec<Vec<u8>> {
+    icon.downcast_ref::<gio::ThemedIcon>().map_or_else(Vec::new, |t| t.names().iter().map(|n| n.as_bytes().to_vec()).collect())
 }
 
-unsafe fn drive_removable(drive: *mut c_void) -> Gboolean {
-    (!drive.is_null() && (g_drive_is_removable(drive) != 0 || g_drive_is_media_removable(drive) != 0)) as Gboolean
+fn drive_removable(drive: Option<gio::Drive>) -> bool {
+    drive.is_some_and(|d| d.is_removable() || d.is_media_removable())
 }
 
-unsafe fn new_volume() -> *mut DiskVolume {
-    glib::g_malloc0(std::mem::size_of::<DiskVolume>()) as *mut DiskVolume
+fn guess(icon: &gio::Icon, drive: Option<gio::Drive>, path: Option<&[u8]>) -> c_int {
+    let names = icon_names(icon);
+    let names: Vec<&[u8]> = names.iter().map(Vec::as_slice).collect();
+    disk_volume_kind_guess(&names, drive_removable(drive), path)
 }
 
-unsafe fn add_mount(out: *mut GPtrArray, mount: *mut c_void) {
-    if g_mount_is_shadowed(mount) != 0 {
+fn gcstring(s: impl AsRef<str>) -> CString {
+    cstring(s.as_ref().as_bytes())
+}
+
+fn add_mount(out: &mut Vec<DiskVolume>, mount: &gio::Mount) {
+    if mount.is_shadowed() {
         return;
     }
-    let root = g_mount_get_root(mount);
-    let path = if root.is_null() { null_mut() } else { g_file_get_path(root) };
-    clear_object(root);
     // Without a local path the explorer cannot browse it; "/" is added apart
-    if path.is_null() || !disk_volumes_find(out, path).is_null() {
-        glib::g_free(path.cast());
+    let Some(path) = mount.root().path() else { return };
+    let path = cstring(&glib::path_bytes(&path));
+    if disk_volumes_find(out, path.to_bytes()).is_some() {
         return;
     }
-    let v = &mut *new_volume();
-    v.id = glib::g_strdup(path);
-    v.path = path;
-    v.name = g_mount_get_name(mount);
-    v.mount = g_object_ref(mount);
-    v.volume = g_mount_get_volume(mount);
-    if !v.volume.is_null() {
-        v.device = g_volume_get_identifier(v.volume, VOLUME_IDENTIFIER_KIND_UNIX_DEVICE.as_ptr());
-    }
-    v.can_unmount = g_mount_can_unmount(mount);
-    v.can_eject = g_mount_can_eject(mount);
-    let drive = g_mount_get_drive(mount);
-    let icon = g_mount_get_icon(mount);
-    v.kind = disk_volume_kind_guess(icon_names(icon), drive_removable(drive), path);
-    clear_object(icon);
-    clear_object(drive);
-    glib::g_ptr_array_add(out, (v as *mut DiskVolume).cast());
+    let mut v = DiskVolume::new(path.clone(), gcstring(mount.name()));
+    v.mount = Some(mount.clone());
+    v.volume = mount.volume();
+    v.device = v.volume.as_ref().and_then(|vol| vol.identifier(VOLUME_IDENTIFIER_KIND_UNIX_DEVICE)).map(gcstring);
+    v.can_unmount = mount.can_unmount();
+    v.can_eject = mount.can_eject();
+    v.kind = guess(&mount.icon(), mount.drive(), Some(path.to_bytes()));
+    v.path = Some(path);
+    out.push(v);
 }
 
-unsafe fn add_unmounted_volume(out: *mut GPtrArray, volume: *mut c_void) {
-    let mount = g_volume_get_mount(volume);
-    if !mount.is_null() {
-        g_object_unref(mount);
+fn add_unmounted_volume(out: &mut Vec<DiskVolume>, volume: &gio::Volume) {
+    if volume.get_mount().is_some() || !volume.can_mount() {
         return;
     }
-    if g_volume_can_mount(volume) == 0 {
+    let uuid = volume.uuid();
+    let device = volume.identifier(VOLUME_IDENTIFIER_KIND_UNIX_DEVICE);
+    let name = volume.name();
+    let key = uuid.as_deref().or(device.as_deref()).unwrap_or(name.as_str());
+    let id = cstring(&[&b"volume:"[..], key.as_bytes()].concat());
+    if disk_volumes_find(out, id.to_bytes()).is_some() {
         return;
     }
-    let uuid = glib::take(g_volume_get_uuid(volume));
-    let device = g_volume_get_identifier(volume, VOLUME_IDENTIFIER_KIND_UNIX_DEVICE.as_ptr());
-    let name = g_volume_get_name(volume);
-    let key = uuid.or_else(|| cstr(if device.is_null() { name } else { device }).map(<[u8]>::to_vec));
-    let id = strdup(&[&b"volume:"[..], key.as_deref().unwrap_or_default()].concat());
-    if !disk_volumes_find(out, id).is_null() {
-        glib::g_free(id.cast());
-        glib::g_free(device.cast());
-        glib::g_free(name.cast());
-        return;
-    }
-    let v = &mut *new_volume();
-    v.id = id;
-    v.name = if !name.is_null() {
-        name
-    } else if !device.is_null() {
-        glib::g_strdup(device)
-    } else {
-        strdup(b"")
-    };
-    v.device = device;
-    v.volume = g_object_ref(volume);
-    v.can_mount = 1;
-    v.can_eject = g_volume_can_eject(volume);
-    let drive = g_volume_get_drive(volume);
-    let icon = g_volume_get_icon(volume);
-    v.kind = disk_volume_kind_guess(icon_names(icon), drive_removable(drive), std::ptr::null());
-    clear_object(icon);
-    clear_object(drive);
-    glib::g_ptr_array_add(out, (v as *mut DiskVolume).cast());
+    let mut v = DiskVolume::new(id, gcstring(&name));
+    v.device = device.map(gcstring);
+    v.volume = Some(volume.clone());
+    v.can_mount = true;
+    v.can_eject = volume.can_eject();
+    v.kind = guess(&volume.icon(), volume.drive(), None);
+    out.push(v);
 }
 
-/// The items of a GList
-unsafe fn list_items(mut l: *mut GList) -> Vec<*mut c_void> {
+/// The disks of this computer: "/" first (not on Windows), the mounts with
+/// a local path, the volumes not mounted; sorted. monitor: None for the
+/// default one
+pub fn disk_volumes_list(monitor: Option<&gio::VolumeMonitor>) -> Vec<DiskVolume> {
     let mut out = Vec::new();
-    while let Some(node) = l.as_ref() {
-        out.push(node.data);
-        l = node.next;
-    }
-    out
-}
-
-/// # Safety
-/// `monitor` is NULL or a GVolumeMonitor.
-pub unsafe extern "C" fn disk_volumes_list(monitor: *mut c_void) -> *mut GPtrArray {
-    let out = glib::g_ptr_array_new_with_free_func(Some(disk_volume_free));
     #[cfg(not(windows))]
     {
-        let root = &mut *new_volume();
-        root.id = strdup(b"/");
-        root.path = strdup(b"/");
-        root.name = glib::g_strdup(tr_static("File System"));
+        let mut root = DiskVolume::new(c"/".into(), tr("File System"));
+        root.path = Some(c"/".into());
         root.kind = SYSTEM;
-        glib::g_ptr_array_add(out, (root as *mut DiskVolume).cast());
+        out.push(root);
     }
-    let own = if monitor.is_null() { crate::test_hooks::g_volume_monitor_get() } else { null_mut() };
-    let monitor = if monitor.is_null() { own } else { monitor };
-    let mounts = g_volume_monitor_get_mounts(monitor);
-    for m in list_items(mounts) {
-        add_mount(out, m);
+    let own;
+    let monitor = match monitor {
+        Some(m) => m,
+        None => {
+            // SAFETY: a new reference to a GVolumeMonitor, taken
+            own = unsafe { gtk4::glib::translate::from_glib_full::<_, gio::VolumeMonitor>(crate::test_hooks::g_volume_monitor_get().cast::<gio::ffi::GVolumeMonitor>()) };
+            &own
+        }
+    };
+    for m in monitor.mounts() {
+        add_mount(&mut out, &m);
     }
-    g_list_free_full(mounts, g_object_unref);
-    let volumes = g_volume_monitor_get_volumes(monitor);
-    for v in list_items(volumes) {
-        add_unmounted_volume(out, v);
+    for v in monitor.volumes() {
+        add_unmounted_volume(&mut out, &v);
     }
-    g_list_free_full(volumes, g_object_unref);
-    clear_object(own);
-    // g_ptr_array_sort() is stable, as sort_by()
-    let a = &*out;
-    if a.len > 0 {
-        let items = std::slice::from_raw_parts_mut(a.pdata as *mut *const DiskVolume, a.len as usize);
-        items.sort_by(|&x, &y| disk_volume_compare(x, y).cmp(&0));
-    }
+    // stable, as g_ptr_array_sort()
+    out.sort_by(disk_volume_compare);
     out
 }
 
-/// # Safety
-/// `volumes` is NULL or an array of DiskVolume*; `id` NULL or a C string.
-pub unsafe extern "C" fn disk_volumes_find(volumes: *mut GPtrArray, id: *const c_char) -> *mut DiskVolume {
-    let Some(id) = cstr(id) else { return null_mut() };
-    glib::ptr_array_items::<DiskVolume>(volumes).iter().copied().find(|&v| cstr((*v).id) == Some(id)).unwrap_or(null_mut())
+/// The volume of volumes whose id is id
+pub fn disk_volumes_find<'a>(volumes: &'a [DiskVolume], id: &[u8]) -> Option<&'a DiskVolume> {
+    volumes.iter().find(|v| v.id.to_bytes() == id)
 }
 
-pub extern "C" fn disk_volume_glyph(kind: c_int) -> *const c_char {
+/// The glyph of a kind of disk
+pub fn disk_volume_glyph(kind: c_int) -> &'static CStr {
     match kind {
-        REMOVABLE => c"drive-removable".as_ptr(),
-        OPTICAL => c"drive-optical".as_ptr(),
-        NETWORK => c"folder-remote".as_ptr(),
-        _ => c"root".as_ptr(),
+        REMOVABLE => c"drive-removable",
+        OPTICAL => c"drive-optical",
+        NETWORK => c"folder-remote",
+        _ => c"root",
     }
 }
 
-pub extern "C" fn disk_volume_kind_name(kind: c_int) -> *const c_char {
+/// The name of a kind of disk, translated
+pub fn disk_volume_kind_name(kind: c_int) -> CString {
     match kind {
-        SYSTEM => tr_static("System disk"),
-        REMOVABLE => tr_static("Removable disk"),
-        OPTICAL => tr_static("Optical disc"),
-        NETWORK => tr_static("Network folder"),
-        _ => tr_static("Disk"),
+        SYSTEM => tr("System disk"),
+        REMOVABLE => tr("Removable disk"),
+        OPTICAL => tr("Optical disc"),
+        NETWORK => tr("Network folder"),
+        _ => tr("Disk"),
     }
 }

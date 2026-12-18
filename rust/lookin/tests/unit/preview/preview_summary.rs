@@ -154,21 +154,26 @@ fn local() {
 }
 
 fn disk() {
-    // SAFETY: plain data, all zero ({0})
-    let mut v: DiskVolume = unsafe { std::mem::zeroed() };
-    v.name = leak("USB KEY");
-    v.path = leak("/media/ann/USB KEY");
-    v.device = leak("/dev/sdb1");
-    v.kind = DISK_VOLUME_REMOVABLE;
-    v.can_eject = 1;
+    let mut v = DiskVolume {
+        id: c"".into(),
+        name: c"USB KEY".into(),
+        path: Some(c"/media/ann/USB KEY".into()),
+        device: Some(c"/dev/sdb1".into()),
+        kind: DISK_VOLUME_REMOVABLE,
+        can_mount: false,
+        can_unmount: false,
+        can_eject: true,
+        mount: None,
+        volume: None,
+    };
     // SAFETY: a volume
     let s = text(unsafe { preview_summary_disk(&v) }).unwrap();
     assert!(s.contains("Disk: USB KEY\n"));
     assert!(s.contains("Removable disk"));
     assert_eq!(column_of(&s, "Device:", "/dev/sdb1"), column_of(&s, "Kind:", "Removable"));
-    v.path = null_mut();
-    v.device = null_mut();
-    v.can_eject = 0;
+    v.path = None;
+    v.device = None;
+    v.can_eject = false;
     // SAFETY: as above
     let s = text(unsafe { preview_summary_disk(&v) }).unwrap();
     assert!(s.contains("Not mounted"));

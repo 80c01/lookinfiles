@@ -198,7 +198,7 @@ unsafe fn append_hint(parent: Row, id: *const c_char, text: *const c_char) {
 unsafe fn append_disk_row(parent: Row, d: &Disk) {
     let (name, target) = (g::cstring(&d.name), g::cstring(&d.target));
     let row = explorer_row_append(parent, MACHINE_DISK_ROW.as_ptr(), name.as_ptr(), name.as_ptr(), target.as_ptr());
-    explorer_row_set_glyph(row, disk_volume_glyph(d.kind));
+    explorer_row_set_glyph(row, disk_volume_glyph(d.kind).as_ptr());
     let badge = if d.size > 0 {
         let avail = gffi::g_format_size(d.avail);
         let text = gffi::g_strdup_printf(tr("%1$s, %2$s free").as_ptr(), target.as_ptr(), avail);

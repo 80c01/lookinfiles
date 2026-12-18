@@ -9,6 +9,7 @@ use crate::terminal::terminal::terminal_open;
 use crate::core::app_events::{app_emit, app_notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
 use crate::core::app_types::AppData;
 use crate::core::disk_volumes::{disk_volume_glyph, disk_volumes_find, disk_volumes_list, DiskVolume};
+use gtk4::glib::object::ObjectType;
 use crate::core::remote_path::remote_path_locate;
 use crate::explorer::explorer_row::{
     explorer_row_append, explorer_row_append_container, explorer_row_child, explorer_row_is, explorer_row_n_children,
@@ -17,14 +18,15 @@ use crate::explorer::explorer_row::{
 use crate::explorer::explorer_tree::{explorer_tree_set_expanded, explorer_tree_toggle_expanded};
 use crate::explorer::tree_nav::{explorer_set_view, tree_nav_selected};
 use crate::gettext::tr;
-use crate::glib::{Gboolean, GPtrArray, FALSE, TRUE};
+use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::theme::palette::{palette_color, PAL_FG_FAINT, PAL_FG_SUBTLE, PAL_SUCCESS};
 use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
+use std::rc::Rc;
 
 type Row = *mut ExplorerRow;
 
@@ -39,7 +41,8 @@ thread_local! {
     /// session: both start expanded)
     static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
     static MONITOR: Cell<*mut gio::GVolumeMonitor> = const { Cell::new(null_mut()) };
-    static DISKS: Cell<*mut GPtrArray> = const { Cell::new(null_mut()) };
+    /// the disks listed last: the rows' (replaced at the next redraw)
+    static DISKS: RefCell<Rc<Vec<DiskVolume>>> = RefCell::new(Rc::new(Vec::new()));
     static MACHINE_COLLAPSED: Cell<bool> = const { Cell::new(false) };
     static DISKS_COLLAPSED: Cell<bool> = const { Cell::new(false) };
     static CHANGED_IDLE: Cell<c_uint> = const { Cell::new(0) };
@@ -78,16 +81,18 @@ unsafe fn ensure_monitor(app: *mut AppData) {
     }
 }
 
-unsafe fn append_disk_row(parent: Row, v: *const DiskVolume) {
-    let row = explorer_row_append(parent, LOCAL_DISK_ROW.as_ptr(), (*v).name, (*v).name, (*v).id);
-    explorer_row_set_glyph(row, disk_volume_glyph((*v).kind));
+unsafe fn append_disk_row(parent: Row, v: &DiskVolume) {
+    let row = explorer_row_append(parent, LOCAL_DISK_ROW.as_ptr(), v.name.as_ptr(), v.name.as_ptr(), v.id.as_ptr());
+    explorer_row_set_glyph(row, disk_volume_glyph(v.kind).as_ptr());
     let mut badge = null_mut();
-    if (*v).path.is_null() {
+    if let Some(path) = &v.path {
+        if *path != v.name {
+            badge = gffi::g_markup_printf_escaped(c"<span foreground=\"%s\">%s</span>".as_ptr(),
+                                                  palette_color(PAL_FG_SUBTLE as c_int), path.as_ptr());
+        }
+    } else {
         badge = gffi::g_markup_printf_escaped(c"<span foreground=\"%s\">%s</span>".as_ptr(),
                                               palette_color(PAL_FG_FAINT as c_int), tr("not mounted").as_ptr());
-    } else if gffi::g_strcmp0((*v).path, (*v).name) != 0 {
-        badge = gffi::g_markup_printf_escaped(c"<span foreground=\"%s\">%s</span>".as_ptr(),
-                                              palette_color(PAL_FG_SUBTLE as c_int), (*v).path);
     }
     if !badge.is_null() {
         explorer_row_set_badge(row, badge);
@@ -104,10 +109,11 @@ pub unsafe extern "C" fn local_machine_append_row(parent: Row, app: *mut AppData
         return null_mut();
     }
     ensure_monitor(app);
-    if !DISKS.get().is_null() {
-        crate::glib::g_ptr_array_unref(DISKS.replace(null_mut()));
-    }
-    DISKS.set(disk_volumes_list(MONITOR.get().cast()));
+    let monitor: gtk4::glib::translate::Borrowed<gtk4::gio::VolumeMonitor> =
+        gtk4::glib::translate::from_glib_borrow(MONITOR.get());
+    let disks = Rc::new(disk_volumes_list(Some(&monitor)));
+    // the old list dropped here, out of the borrow
+    let _old = DISKS.replace(Rc::clone(&disks));
 
     let host = gffi::g_get_host_name();
     let row = explorer_row_append_container(parent, LOCAL_MACHINE_ROW.as_ptr(), host, host, c"".as_ptr());
@@ -126,14 +132,14 @@ pub unsafe extern "C" fn local_machine_append_row(parent: Row, app: *mut AppData
     gffi::g_free(badge.cast());
 
     let label = tr("Disks");
-    let disks = explorer_row_append_container(row, LOCAL_DISKS_ROW.as_ptr(), label.as_ptr(), label.as_ptr(), c"".as_ptr());
-    explorer_row_set_glyph(disks, c"root".as_ptr());
+    let disks_row = explorer_row_append_container(row, LOCAL_DISKS_ROW.as_ptr(), label.as_ptr(), label.as_ptr(), c"".as_ptr());
+    explorer_row_set_glyph(disks_row, c"root".as_ptr());
     let count = gffi::g_strdup_printf(c"<span foreground=\"%s\">%u</span>".as_ptr(), palette_color(PAL_FG_FAINT as c_int),
-                                      (*DISKS.get()).len);
-    explorer_row_set_badge(disks, count);
+                                      disks.len() as c_uint);
+    explorer_row_set_badge(disks_row, count);
     gffi::g_free(count.cast());
-    for &v in crate::glib::ptr_array_items::<DiskVolume>(DISKS.get()) {
-        append_disk_row(disks, v);
+    for v in disks.iter() {
+        append_disk_row(disks_row, v);
     }
     row
 }
@@ -219,7 +225,8 @@ pub unsafe extern "C" fn local_machine_owns_selected(app: *mut AppData) -> Gbool
 /// # Safety
 /// `id` NULL or a C string.
 pub unsafe extern "C" fn local_machine_disk(id: *const c_char) -> *const DiskVolume {
-    disk_volumes_find(DISKS.get(), id)
+    let Some(id) = crate::glib::cstr(id) else { return null() };
+    DISKS.with_borrow(|disks| disk_volumes_find(disks, id).map_or(null(), |v| v as *const DiskVolume))
 }
 
 /// The disk of the selected row, NULL for another row (borrowed, until the
@@ -357,12 +364,10 @@ unsafe extern "C" fn on_volume_mounted(source: *mut gobject::GObject, res: *mut 
 }
 
 unsafe fn mount_disk(v: *const DiskVolume) {
-    if (*v).volume.is_null() || (*v).can_mount == FALSE {
-        return;
-    }
+    let Some(volume) = (*v).volume.as_ref().filter(|_| (*v).can_mount) else { return };
     let op = gio::g_mount_operation_new();
-    gio::g_volume_mount((*v).volume.cast(), gio::G_MOUNT_MOUNT_NONE, op, null_mut(), Some(on_volume_mounted),
-                        gffi::g_strdup((*v).name).cast());
+    gio::g_volume_mount(volume.as_ptr(), gio::G_MOUNT_MOUNT_NONE, op, null_mut(), Some(on_volume_mounted),
+                        gffi::g_strdup((*v).name.as_ptr()).cast());
     gobject::g_object_unref(op.cast());
 }
 
@@ -406,32 +411,32 @@ unsafe fn path_under(path: *const c_char, dir: *const c_char) -> bool {
 }
 
 unsafe fn unmount_disk(app: *mut AppData, v: *const DiskVolume) {
-    if (*v).mount.is_null() || ((*v).can_eject == FALSE && (*v).can_unmount == FALSE) {
-        if !(*v).path.is_null() {
-            let msg = gffi::g_strdup_printf(tr("%s cannot be unmounted").as_ptr(), (*v).name);
+    let Some(mount) = (*v).mount.as_ref().filter(|_| (*v).can_eject || (*v).can_unmount) else {
+        if (*v).path.is_some() {
+            let msg = gffi::g_strdup_printf(tr("%s cannot be unmounted").as_ptr(), (*v).name.as_ptr());
             app_notice(app, msg, FALSE);
             gffi::g_free(msg.cast());
         }
         return;
-    }
+    };
     // The explorer would keep the disk busy: leave it first
-    if path_under((*app).base_dir, (*v).path) {
+    if path_under((*app).base_dir, (*v).path.as_deref().map_or(null(), CStr::as_ptr)) {
         reload_directory(app, gffi::g_get_home_dir());
     }
     let op = gio::g_mount_operation_new();
-    if (*v).can_eject != FALSE {
-        gio::g_mount_eject_with_operation((*v).mount.cast(), gio::G_MOUNT_UNMOUNT_NONE, op, null_mut(), Some(on_ejected),
-                                          gffi::g_strdup((*v).name).cast());
+    if (*v).can_eject {
+        gio::g_mount_eject_with_operation(mount.as_ptr(), gio::G_MOUNT_UNMOUNT_NONE, op, null_mut(), Some(on_ejected),
+                                          gffi::g_strdup((*v).name.as_ptr()).cast());
     } else {
-        gio::g_mount_unmount_with_operation((*v).mount.cast(), gio::G_MOUNT_UNMOUNT_NONE, op, null_mut(),
-                                            Some(on_unmounted), gffi::g_strdup((*v).name).cast());
+        gio::g_mount_unmount_with_operation(mount.as_ptr(), gio::G_MOUNT_UNMOUNT_NONE, op, null_mut(),
+                                            Some(on_unmounted), gffi::g_strdup((*v).name.as_ptr()).cast());
     }
     gobject::g_object_unref(op.cast());
 }
 
 unsafe fn open_disk(app: *mut AppData, v: *const DiskVolume) {
-    if !(*v).path.is_null() {
-        local_machine_open_dir(app, (*v).path);
+    if let Some(path) = &(*v).path {
+        local_machine_open_dir(app, path.as_ptr());
     } else {
         mount_disk(v);
     }
@@ -463,7 +468,7 @@ pub unsafe extern "C" fn local_machine_toggle_selected(app: *mut AppData) {
     let v = local_machine_selected_disk(app);
     if v.is_null() {
         local_machine_activate_selected(app);
-    } else if !(*v).path.is_null() {
+    } else if (*v).path.is_some() {
         unmount_disk(app, v);
     } else {
         mount_disk(v);
@@ -476,8 +481,8 @@ pub unsafe extern "C" fn local_machine_toggle_selected(app: *mut AppData) {
 /// `app` NULL or the application.
 pub unsafe extern "C" fn local_machine_terminal_selected(app: *mut AppData) {
     let v = local_machine_selected_disk(app);
-    if !v.is_null() && !(*v).path.is_null() {
-        open_terminal_in(app, (*v).path);
+    if let Some(path) = v.as_ref().and_then(|v| v.path.as_ref()) {
+        open_terminal_in(app, path.as_ptr());
     } else if v.is_null() {
         local_machine_open_terminal(app);
     }

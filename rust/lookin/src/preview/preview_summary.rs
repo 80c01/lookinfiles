@@ -248,8 +248,8 @@ pub unsafe extern "C" fn preview_summary_remote_disk_lines(machine: *const c_cha
     };
     let keys = [(ctr_static("key", "Enter / c / Double-click"), tr("Browse the disk in Explorer")), (key("t"), tr("Open an SSH terminal in the disk"))];
     let lines = lines_new();
-    add_title(lines, &glib::printf_s(&tr("Disk: %s"), cstring(&d.name).as_bytes()), disk_volume_glyph(d.kind));
-    add_field(lines, &tr("Kind"), disk_volume_kind_name(d.kind));
+    add_title(lines, &glib::printf_s(&tr("Disk: %s"), cstring(&d.name).as_bytes()), disk_volume_glyph(d.kind).as_ptr());
+    add_field(lines, &tr("Kind"), disk_volume_kind_name(d.kind).as_ptr());
     if nonempty(machine) {
         add_field(lines, &tr("Machine"), machine);
     }
@@ -339,16 +339,16 @@ pub unsafe extern "C" fn preview_summary_disk_lines(v: *const DiskVolume) -> *mu
         (key("t"), tr("Open a terminal in the disk")),
     ];
     let lines = lines_new();
-    add_title(lines, &glib::printf_s(&tr("Disk: %s"), cstr(v.name).unwrap_or_default()), disk_volume_glyph(v.kind));
-    add_field(lines, &tr("Kind"), disk_volume_kind_name(v.kind));
-    add_field(lines, &tr("Status"), if v.path.is_null() { tr("Not mounted") } else { tr("Mounted") }.as_ptr());
-    if !v.path.is_null() {
-        add_field(lines, &tr("Mount Folder"), v.path);
+    add_title(lines, &glib::printf_s(&tr("Disk: %s"), v.name.to_bytes()), disk_volume_glyph(v.kind).as_ptr());
+    add_field(lines, &tr("Kind"), disk_volume_kind_name(v.kind).as_ptr());
+    add_field(lines, &tr("Status"), if v.path.is_none() { tr("Not mounted") } else { tr("Mounted") }.as_ptr());
+    if let Some(path) = &v.path {
+        add_field(lines, &tr("Mount Folder"), path.as_ptr());
     }
-    if nonempty(v.device) {
-        add_field(lines, &tr("Device"), v.device);
+    if let Some(device) = v.device.as_ref().filter(|d| !d.is_empty()) {
+        add_field(lines, &tr("Device"), device.as_ptr());
     }
-    if v.can_eject != 0 {
+    if v.can_eject {
         add_field(lines, &tr("Eject"), tr("Yes (c ejects it)").as_ptr());
     }
     add_shortcuts(lines, &keys);
