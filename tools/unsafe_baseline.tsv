@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	17297	32028	5872	0	0	262
+# total	17276	31978	5862	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -211,8 +211,8 @@ rust/lookin/src/games/games.rs	19	45	16	0	0	1
 rust/lookin/src/gdk.rs	2	0	0	0	0	0
 rust/lookin/src/gettext.rs	6	13	0	0	0	0
 rust/lookin/src/git/git_changes.rs	90	192	53	0	0	0
-rust/lookin/src/git/git_code_stats.rs	19	97	13	0	0	0
-rust/lookin/src/git/git_code_view.rs	28	60	15	0	0	0
+rust/lookin/src/git/git_code_stats.rs	8	62	3	0	0	0
+rust/lookin/src/git/git_code_view.rs	28	55	15	0	0	0
 rust/lookin/src/git/git_commit_box.rs	32	63	21	0	0	0
 rust/lookin/src/git/git_diff_text.rs	4	7	2	0	0	0
 rust/lookin/src/git/git_filter.rs	2	6	1	0	0	0
@@ -586,7 +586,7 @@ rust/lookin/tests/unit/games/game_tetris.rs	4	0	0	0	0	0
 rust/lookin/tests/unit/games/game_zork.rs	11	14	0	0	0	0
 rust/lookin/tests/unit/games/games.rs	25	20	1	0	0	0
 rust/lookin/tests/unit/git/git_changes.rs	9	13	4	0	0	0
-rust/lookin/tests/unit/git/git_code_stats.rs	12	44	0	0	0	0
+rust/lookin/tests/unit/git/git_code_stats.rs	2	34	0	0	0	0
 rust/lookin/tests/unit/git/git_code_view.rs	4	5	0	0	0	0
 rust/lookin/tests/unit/git/git_commit_box.rs	8	11	2	0	0	0
 rust/lookin/tests/unit/git/git_diff_text.rs	6	7	0	0	0	0

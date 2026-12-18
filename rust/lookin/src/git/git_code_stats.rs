@@ -1,11 +1,14 @@
 //! What a repository holds: its files at HEAD counted by language
 //! (git/git_code_stats.rs)
 
-use crate::glib::{self, cstr, strdup, Gboolean, GHashTable, GPtrArray};
+use crate::git::git_lib::git_lib_open;
+use crate::glib::{self, cstr};
+use gtk4::gio;
+use gtk4::prelude::CancellableExt;
 use std::cmp::Ordering;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+use std::collections::HashMap;
+use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 use std::ptr::null_mut;
-use crate::git::git_lib::git_lib_open_raw;
 
 /// Files larger than this are left out
 const MAX_BYTES: usize = 8 * 1024 * 1024;
@@ -14,29 +17,34 @@ const CANCEL_STEP: c_uint = 64;
 /// Bytes looked at for a NUL (as git does)
 const BINARY_PROBE: usize = 8000;
 
-/// GitLangStats
-#[repr(C)]
+/// The files of a language
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GitLangStats {
-    pub name: *mut c_char,
+    /// None: the files of no known language
+    pub name: Option<&'static CStr>,
     pub files: c_uint,
     pub lines: u64,
     pub nonblank: u64,
     pub bytes: u64,
 }
 
-/// GitCodeStats
-#[repr(C)]
+/// The files of a tree counted by language
+#[derive(Clone, Debug, Default)]
 pub struct GitCodeStats {
     pub files: c_uint,
     pub lines: u64,
     pub nonblank: u64,
     pub bytes: u64,
+    /// Files left out
     pub binary: c_uint,
     pub generated: c_uint,
     pub large: c_uint,
-    pub languages: *mut GPtrArray,
-    pub by_name: *mut GHashTable,
-    pub tree: *mut c_char,
+    /// Most lines first after git_code_stats_finish(), no language last
+    pub languages: Vec<GitLangStats>,
+    /// Index in languages by name ("" for no language)
+    by_name: HashMap<&'static CStr, usize>,
+    /// The SHA of the tree counted, None without commits
+    pub tree: Option<CString>,
 }
 
 type Table = &'static [(&'static str, &'static CStr)];
@@ -186,18 +194,9 @@ fn language(path: &[u8], head: &[u8]) -> Option<&'static CStr> {
     language
 }
 
-unsafe fn bytes<'a>(data: *const c_char, len: usize) -> &'a [u8] {
-    if data.is_null() || len == 0 {
-        &[]
-    } else {
-        std::slice::from_raw_parts(data.cast(), len)
-    }
-}
-
-/// # Safety
-/// `path` is a C string; `head` NULL or len bytes.
-pub unsafe extern "C" fn git_code_language(path: *const c_char, head: *const c_char, len: usize) -> *const c_char {
-    language(cstr(path).unwrap_or_default(), bytes(head, len)).map_or(std::ptr::null(), CStr::as_ptr)
+/// The language of the file at path starting with head, None if unknown
+pub fn git_code_language(path: &[u8], head: &[u8]) -> Option<&'static CStr> {
+    language(glib::until_nul(path), head)
 }
 
 fn path_generated(path: &[u8]) -> bool {
@@ -208,20 +207,18 @@ fn path_generated(path: &[u8]) -> bool {
         || GENERATED_SUFFIXES.iter().any(|s| name.ends_with(s.as_bytes()))
 }
 
-/// # Safety
-/// `path` is a C string.
-pub unsafe extern "C" fn git_code_path_generated(path: *const c_char) -> Gboolean {
-    path_generated(cstr(path).unwrap_or_default()) as Gboolean
+/// Whether path is of a generated or vendored file (by its name)
+pub fn git_code_path_generated(path: &[u8]) -> bool {
+    path_generated(glib::until_nul(path))
 }
 
 fn is_binary(data: &[u8]) -> bool {
     data[..data.len().min(BINARY_PROBE)].contains(&0)
 }
 
-/// # Safety
-/// `data` is NULL or len bytes.
-pub unsafe extern "C" fn git_code_is_binary(data: *const c_char, len: usize) -> Gboolean {
-    is_binary(bytes(data, len)) as Gboolean
+/// Whether data is binary (a NUL in its first bytes, as git sees it)
+pub fn git_code_is_binary(data: &[u8]) -> bool {
+    is_binary(data)
 }
 
 fn count_lines(data: &[u8]) -> (u64, u64) {
@@ -247,39 +244,17 @@ fn count_lines(data: &[u8]) -> (u64, u64) {
     (all, full)
 }
 
-/// # Safety
-/// `data` is NULL or len bytes; `lines` and `nonblank` are locations.
-pub unsafe extern "C" fn git_code_count_lines(data: *const c_char, len: usize, lines: *mut u64, nonblank: *mut u64) {
-    (*lines, *nonblank) = count_lines(bytes(data, len));
+/// The lines of data and those of them not blank
+pub fn git_code_count_lines(data: &[u8]) -> (u64, u64) {
+    count_lines(data)
 }
 
-unsafe extern "C" fn lang_free(data: *mut c_void) {
-    let l = data as *mut GitLangStats;
-    glib::g_free((*l).name.cast());
-    glib::g_free(data);
+/// New empty statistics
+pub fn git_code_stats_new() -> GitCodeStats {
+    GitCodeStats::default()
 }
 
-pub extern "C" fn git_code_stats_new() -> *mut GitCodeStats {
-    // SAFETY: a zeroed GitCodeStats of g_malloc0, its lists set
-    unsafe {
-        let s = glib::g_malloc0(std::mem::size_of::<GitCodeStats>()) as *mut GitCodeStats;
-        (*s).languages = glib::g_ptr_array_new_with_free_func(Some(lang_free));
-        (*s).by_name = glib::g_hash_table_new_full(glib::g_str_hash, glib::g_str_equal, None, None);
-        s
-    }
-}
-
-/// # Safety
-/// `s` is NULL or a GitCodeStats of git_code_stats_new().
-pub unsafe extern "C" fn git_code_stats_free(s: *mut GitCodeStats) {
-    let Some(st) = s.as_ref() else { return };
-    glib::g_hash_table_destroy(st.by_name);
-    glib::g_ptr_array_unref(st.languages);
-    glib::g_free(st.tree.cast());
-    glib::g_free(s.cast());
-}
-
-unsafe fn add(s: &mut GitCodeStats, path: &[u8], data: &[u8]) {
+fn add(s: &mut GitCodeStats, path: &[u8], data: &[u8]) {
     if path_generated(path) {
         s.generated += 1;
         return;
@@ -294,15 +269,16 @@ unsafe fn add(s: &mut GitCodeStats, path: &[u8], data: &[u8]) {
     }
     let lang = language(path, data);
     // Keys: the static names of the tables ("" for no language)
-    let key = lang.unwrap_or(c"").as_ptr();
-    let mut l = glib::g_hash_table_lookup(s.by_name, key.cast()) as *mut GitLangStats;
-    if l.is_null() {
-        l = glib::g_malloc0(std::mem::size_of::<GitLangStats>()) as *mut GitLangStats;
-        (*l).name = lang.map_or(null_mut(), |n| strdup(n.to_bytes()));
-        glib::g_ptr_array_add(s.languages, l.cast());
-        glib::g_hash_table_insert(s.by_name, key as *mut c_void, l.cast());
-    }
-    let l = &mut *l;
+    let key = lang.unwrap_or(c"");
+    let i = match s.by_name.get(key) {
+        Some(&i) => i,
+        None => {
+            s.languages.push(GitLangStats { name: lang, ..GitLangStats::default() });
+            s.by_name.insert(key, s.languages.len() - 1);
+            s.languages.len() - 1
+        }
+    };
+    let l = &mut s.languages[i];
     let (lines, nonblank) = count_lines(data);
     l.files += 1;
     l.lines += lines;
@@ -314,15 +290,13 @@ unsafe fn add(s: &mut GitCodeStats, path: &[u8], data: &[u8]) {
     s.bytes += data.len() as u64;
 }
 
-/// # Safety
-/// `s` is a GitCodeStats; `path` a C string; `data` NULL or len bytes.
-pub unsafe extern "C" fn git_code_stats_add(s: *mut GitCodeStats, path: *const c_char, data: *const c_char, len: usize) {
-    add(&mut *s, cstr(path).unwrap_or_default(), bytes(data, len));
+/// Count the file at path holding data
+pub fn git_code_stats_add(s: &mut GitCodeStats, path: &[u8], data: &[u8]) {
+    add(s, glib::until_nul(path), data);
 }
 
 fn by_lines(a: &GitLangStats, b: &GitLangStats) -> Ordering {
-    // SAFETY: names are NULL or C strings
-    let (an, bn) = unsafe { (cstr(a.name), cstr(b.name)) };
+    let (an, bn) = (a.name.map(CStr::to_bytes), b.name.map(CStr::to_bytes));
     match (an, bn) {
         (None, Some(_)) => return Ordering::Greater,
         (Some(_), None) => return Ordering::Less,
@@ -331,15 +305,10 @@ fn by_lines(a: &GitLangStats, b: &GitLangStats) -> Ordering {
     b.lines.cmp(&a.lines).then(b.bytes.cmp(&a.bytes)).then(an.cmp(&bn))
 }
 
-/// # Safety
-/// `s` is a GitCodeStats.
-pub unsafe extern "C" fn git_code_stats_finish(s: *mut GitCodeStats) {
-    let a = &mut *(*s).languages;
-    if a.len < 2 {
-        return;
-    }
-    let items = std::slice::from_raw_parts_mut(a.pdata as *mut *mut GitLangStats, a.len as usize);
-    items.sort_by(|x, y| by_lines(&**x, &**y));
+/// The languages sorted: most lines first, no language last
+pub fn git_code_stats_finish(s: &mut GitCodeStats) {
+    s.languages.sort_by(by_lines);
+    s.by_name = s.languages.iter().enumerate().map(|(i, l)| (l.name.unwrap_or(c""), i)).collect();
 }
 
 // libgit2 (git2.h)
@@ -355,7 +324,6 @@ const ATTR_VALUE_TRUE: c_int = 1;
 type TreeWalkCb = unsafe extern "C" fn(root: *const c_char, entry: *const Entry, payload: *mut c_void) -> c_int;
 
 extern "C" {
-    fn git_repository_free(repo: *mut Repo);
     fn git_repository_path(repo: *mut Repo) -> *const c_char;
     fn git_repository_odb(out: *mut *mut c_void, repo: *mut Repo) -> c_int;
     fn git_odb_free(odb: *mut c_void);
@@ -374,15 +342,14 @@ extern "C" {
     fn git_blob_free(blob: *mut c_void);
     fn git_attr_get(out: *mut *const c_char, repo: *mut Repo, flags: u32, path: *const c_char, name: *const c_char) -> c_int;
     fn git_attr_value(attr: *const c_char) -> c_int;
-    fn g_cancellable_is_cancelled(cancellable: *mut c_void) -> Gboolean;
     fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
 }
 
-struct Walk {
+struct Walk<'a> {
     repo: *mut Repo,
     odb: *mut c_void,
-    stats: *mut GitCodeStats,
-    cancellable: *mut c_void,
+    stats: &'a mut GitCodeStats,
+    cancellable: Option<&'a gio::Cancellable>,
     seen: c_uint,
     cancelled: bool,
     /// Some attributes name linguist-: asked for each file
@@ -400,7 +367,8 @@ unsafe fn with_blob<R>(repo: *mut Repo, id: *const c_void, fun: impl FnOnce(&[u8
     if git_blob_lookup(&mut blob, repo, id) != 0 {
         return None;
     }
-    let r = fun(bytes(git_blob_rawcontent(blob).cast(), git_blob_rawsize(blob) as usize));
+    let (data, len) = (git_blob_rawcontent(blob).cast::<u8>(), git_blob_rawsize(blob) as usize);
+    let r = fun(if data.is_null() || len == 0 { &[] } else { std::slice::from_raw_parts(data, len) });
     git_blob_free(blob);
     Some(r)
 }
@@ -451,7 +419,7 @@ unsafe extern "C" fn walk_entry(dir: *const c_char, entry: *const Entry, payload
         return 0;
     }
     w.seen += 1;
-    if w.seen % CANCEL_STEP == 0 && g_cancellable_is_cancelled(w.cancellable) != 0 {
+    if w.seen % CANCEL_STEP == 0 && w.cancellable.is_some_and(|c| c.is_cancelled()) {
         w.cancelled = true;
         return -1;
     }
@@ -470,50 +438,61 @@ unsafe extern "C" fn walk_entry(dir: *const c_char, entry: *const Entry, payload
     0
 }
 
-/// # Safety
-/// `root` is a C string; `unless_tree` NULL or a C string; `unchanged`
-/// NULL or a location; `cancellable` NULL or a GCancellable.
-pub unsafe extern "C" fn git_code_stats_read(root: *const c_char, unless_tree: *const c_char, unchanged: *mut Gboolean, cancellable: *mut c_void) -> *mut GitCodeStats {
-    if !unchanged.is_null() {
-        *unchanged = 0;
-    }
-    let repo = git_lib_open_raw(root);
-    if repo.is_null() {
-        return null_mut();
-    }
+/// What git_code_stats_read() found
+pub enum GitCodeRead<T = GitCodeStats> {
+    /// The files counted
+    Counted(T),
+    /// HEAD's tree is still unless_tree
+    Unchanged,
+    /// No work tree, or cancelled
+    Failed,
+}
+
+/// The files of HEAD's tree in the work tree at root counted, unless that
+/// tree is unless_tree
+pub fn git_code_stats_read(root: &[u8], unless_tree: Option<&[u8]>, cancellable: Option<&gio::Cancellable>) -> GitCodeRead {
+    let Some(repo) = git_lib_open(root) else { return GitCodeRead::Failed };
     let mut s = git_code_stats_new();
+    // SAFETY: the repository opened, kept until the end
+    let read = unsafe { read_tree(repo.as_raw(), unless_tree, &mut s, cancellable) };
+    drop(repo);
+    match read {
+        GitCodeRead::Counted(()) if cancellable.is_some_and(|c| c.is_cancelled()) => GitCodeRead::Failed,
+        GitCodeRead::Counted(()) => {
+            git_code_stats_finish(&mut s);
+            GitCodeRead::Counted(s)
+        }
+        GitCodeRead::Unchanged => GitCodeRead::Unchanged,
+        GitCodeRead::Failed => GitCodeRead::Failed,
+    }
+}
+
+/// Count the files of HEAD's tree of repo in s
+unsafe fn read_tree(repo: *mut Repo, unless_tree: Option<&[u8]>, s: &mut GitCodeStats,
+                    cancellable: Option<&gio::Cancellable>)
+                    -> GitCodeRead<()> {
     let mut tree = null_mut();
     // Fails without commits
-    if git_revparse_single(&mut tree, repo, c"HEAD^{tree}".as_ptr()) == 0 {
-        let id = cstr(git_oid_tostr_s(git_tree_id(tree))).unwrap_or_default();
-        if !unless_tree.is_null() && cstr(unless_tree) == Some(id) {
-            if !unchanged.is_null() {
-                *unchanged = 1;
-            }
-            git_code_stats_free(s);
-            s = null_mut();
-        } else {
-            (*s).tree = strdup(id);
-            let mut w = Walk { repo, odb: null_mut(), stats: s, cancellable, seen: 0, cancelled: false, linguist: false };
-            uses_linguist(&mut w, tree);
-            if git_repository_odb(&mut w.odb, repo) == 0 {
-                git_tree_walk(tree, TREEWALK_PRE, walk_entry, (&mut w as *mut Walk).cast());
-                git_odb_free(w.odb);
-            }
-            if w.cancelled {
-                git_code_stats_free(s);
-                s = null_mut();
-            }
+    if git_revparse_single(&mut tree, repo, c"HEAD^{tree}".as_ptr()) != 0 {
+        return GitCodeRead::Counted(());
+    }
+    let id = cstr(git_oid_tostr_s(git_tree_id(tree))).unwrap_or_default();
+    let read = if unless_tree.map(glib::until_nul) == Some(id) {
+        GitCodeRead::Unchanged
+    } else {
+        s.tree = Some(glib::cstring(id));
+        let mut w = Walk { repo, odb: null_mut(), stats: s, cancellable, seen: 0, cancelled: false, linguist: false };
+        uses_linguist(&mut w, tree);
+        if git_repository_odb(&mut w.odb, repo) == 0 {
+            git_tree_walk(tree, TREEWALK_PRE, walk_entry, (&mut w as *mut Walk).cast());
+            git_odb_free(w.odb);
         }
-        git_object_free(tree);
-    }
-    git_repository_free(repo);
-    if !s.is_null() && g_cancellable_is_cancelled(cancellable) != 0 {
-        git_code_stats_free(s);
-        s = null_mut();
-    }
-    if !s.is_null() {
-        git_code_stats_finish(s);
-    }
-    s
+        if w.cancelled {
+            GitCodeRead::Failed
+        } else {
+            GitCodeRead::Counted(())
+        }
+    };
+    git_object_free(tree);
+    read
 }

@@ -10,8 +10,7 @@
 
 use crate::cmacros::{max, min};
 use crate::gettext::{ntr, tr, tr_static};
-use crate::git::git_code_stats::{git_code_stats_free, git_code_stats_read, GitCodeStats, GitLangStats};
-use crate::glib::ptr_array_items;
+use crate::git::git_code_stats::{git_code_stats_read, GitCodeRead, GitCodeStats, GitLangStats};
 use crate::theme::palette::{palette_rgb, PAL_BG_BLOCK, PAL_ICON_BLUE, PAL_ICON_GREEN, PAL_ICON_GREY_LIGHT,
                             PAL_ICON_ORANGE, PAL_ICON_PINK, PAL_ICON_PURPLE, PAL_ICON_RED, PAL_ICON_YELLOW,
                             PAL_SYN_STRING, PAL_SYN_TYPE, PAL_SYN_VARIABLE};
@@ -72,8 +71,8 @@ pub struct GitCodeView {
     parts: Vec<Part>,
     /// of all the parts
     lines: u64,
-    /// shown, or NULL
-    stats: *mut GitCodeStats,
+    /// shown, or None
+    stats: Option<Box<GitCodeStats>>,
     root: *mut c_char,
     cancellable: *mut gio::GCancellable,
     /// read when the section is shown
@@ -122,22 +121,22 @@ unsafe fn count_text(n: u64) -> *mut c_char {
 
 /// The parts of stats: the first languages, then the others summed, the
 /// files of no known language last
-unsafe fn fill_parts(v: &mut GitCodeView, s: *const GitCodeStats) {
+unsafe fn fill_parts(v: &mut GitCodeView) {
     v.parts.clear();
     v.lines = 0;
-    if s.is_null() {
-        return;
-    }
+    let Some(s) = v.stats.as_deref() else { return };
     let mut rest = Part { name: null_mut(), files: 0, lines: 0, nonblank: 0, bytes: 0, color: OTHER_COLOR };
     let mut rest_langs: c_uint = 0;
-    let mut unknown: *const GitLangStats = null();
-    for &l in ptr_array_items::<GitLangStats>((*s).languages) {
-        let l: &GitLangStats = &*l;
-        if l.name.is_null() {
-            unknown = l;
-        } else if v.parts.len() < LANGS_SHOWN {
-            let k = v.parts.len();
-            v.parts.push(Part { name: glib::g_strdup(l.name), files: l.files, lines: l.lines, nonblank: l.nonblank,
+    let mut unknown: Option<&GitLangStats> = None;
+    let mut parts = Vec::new();
+    for l in &s.languages {
+        let Some(name) = l.name else {
+            unknown = Some(l);
+            continue;
+        };
+        if parts.len() < LANGS_SHOWN {
+            let k = parts.len();
+            parts.push(Part { name: glib::g_strdup(name.as_ptr()), files: l.files, lines: l.lines, nonblank: l.nonblank,
                                 bytes: l.bytes, color: if k < COLORS.len() { COLORS[k] } else { OTHER_COLOR } });
         } else {
             rest_langs += 1;
@@ -150,13 +149,13 @@ unsafe fn fill_parts(v: &mut GitCodeView, s: *const GitCodeStats) {
     if rest_langs > 0 {
         let format = ntr("%u other language", "%u other languages", rest_langs as u64);
         rest.name = glib::g_strdup_printf(format.as_ptr(), rest_langs);
-        v.parts.push(rest);
+        parts.push(rest);
     }
-    if !unknown.is_null() {
-        let u = &*unknown;
-        v.parts.push(Part { name: glib::g_strdup(tr_static("Other files")), files: u.files, lines: u.lines,
+    if let Some(u) = unknown {
+        parts.push(Part { name: glib::g_strdup(tr_static("Other files")), files: u.files, lines: u.lines,
                             nonblank: u.nonblank, bytes: u.bytes, color: OTHER_COLOR });
     }
+    v.parts = parts;
     for p in &v.parts {
         v.lines = v.lines.wrapping_add(p.lines);
     }
@@ -286,12 +285,8 @@ unsafe fn show_table(v: &GitCodeView) {
 }
 
 unsafe fn show_summary(v: &GitCodeView) {
-    let s = v.stats;
-    if s.is_null() {
-        return;
-    }
-    let s = &*s;
-    if s.tree.is_null() {
+    let Some(s) = v.stats.as_deref() else { return };
+    if s.tree.is_none() {
         gtk::gtk_label_set_text(v.summary.cast(), tr_static("No commits in this repository."));
         return;
     }
@@ -321,10 +316,9 @@ unsafe fn show_summary(v: &GitCodeView) {
 }
 
 /// Show stats (taken; NULL: nothing)
-unsafe fn show_stats(v: &mut GitCodeView, stats: *mut GitCodeStats) {
-    git_code_stats_free(v.stats);
+unsafe fn show_stats(v: &mut GitCodeView, stats: Option<Box<GitCodeStats>>) {
     v.stats = stats;
-    fill_parts(v, stats);
+    fill_parts(v);
     show_table(v);
     show_summary(v);
     gtk::gtk_widget_set_visible(v.bar, (v.lines > 0) as Gboolean);
@@ -334,21 +328,21 @@ unsafe fn show_stats(v: &mut GitCodeView, stats: *mut GitCodeStats) {
 struct ReadTask {
     root: *mut c_char,
     unless_tree: *mut c_char,
-    unchanged: Gboolean,
-    stats: *mut GitCodeStats,
+    read: Option<GitCodeRead>,
 }
 
 unsafe extern "C" fn read_task_free(data: *mut c_void) {
     let td = Box::from_raw(data as *mut ReadTask);
     glib::g_free(td.root.cast());
     glib::g_free(td.unless_tree.cast());
-    git_code_stats_free(td.stats);
 }
 
 unsafe extern "C" fn read_thread(task: *mut gio::GTask, _source: *mut gobject::GObject, data: *mut c_void,
                                  cancellable: *mut gio::GCancellable) {
     let td = &mut *(data as *mut ReadTask);
-    td.stats = git_code_stats_read(td.root, td.unless_tree, &mut td.unchanged, cancellable.cast());
+    let cancel: Option<gtk4::gio::Cancellable> = gtk4::glib::translate::from_glib_none(cancellable);
+    td.read = Some(git_code_stats_read(crate::glib::cstr(td.root).unwrap_or_default(), crate::glib::cstr(td.unless_tree),
+                                       cancel.as_ref()));
     if gio::g_task_return_error_if_cancelled(task) != FALSE {
         return;
     }
@@ -364,16 +358,14 @@ unsafe extern "C" fn on_read_ready(_source: *mut gobject::GObject, res: *mut gio
     }
     let v = &mut *(data as *mut GitCodeView);
     let td = &mut *(gio::g_task_get_task_data(task) as *mut ReadTask);
-    if td.unchanged != FALSE {
-        return; // the tree shown
+    match td.read.take() {
+        Some(GitCodeRead::Unchanged) => {} // the tree shown
+        Some(GitCodeRead::Counted(stats)) => show_stats(v, Some(Box::new(stats))),
+        _ => {
+            show_stats(v, None);
+            gtk::gtk_label_set_text(v.summary.cast(), tr_static("The files of this repository cannot be read."));
+        }
     }
-    if td.stats.is_null() {
-        show_stats(v, null_mut());
-        gtk::gtk_label_set_text(v.summary.cast(), tr_static("The files of this repository cannot be read."));
-        return;
-    }
-    let stats = std::mem::replace(&mut td.stats, null_mut());
-    show_stats(v, stats);
 }
 
 unsafe fn start_read(v: &mut GitCodeView) {
@@ -382,11 +374,10 @@ unsafe fn start_read(v: &mut GitCodeView) {
     v.cancellable = gio::g_cancellable_new();
     let td = Box::into_raw(Box::new(ReadTask {
         root: glib::g_strdup(v.root),
-        unless_tree: if v.stats.is_null() { null_mut() } else { glib::g_strdup((*v.stats).tree) },
-        unchanged: FALSE,
-        stats: null_mut(),
+        unless_tree: v.stats.as_ref().and_then(|s| s.tree.as_ref()).map_or(null_mut(), |t| glib::g_strdup(t.as_ptr())),
+        read: None,
     }));
-    if v.stats.is_null() {
+    if v.stats.is_none() {
         gtk::gtk_label_set_text(v.summary.cast(), tr_static("Counting the files…"));
     }
     let task = gio::g_task_new(null_mut(), v.cancellable, Some(on_read_ready), (v as *mut GitCodeView).cast());
@@ -409,7 +400,7 @@ pub unsafe extern "C" fn git_code_view_set_root(v: *mut GitCodeView, root: *cons
         cancel_read(v);
         glib::g_free(v.root.cast());
         v.root = glib::g_strdup(root);
-        show_stats(v, null_mut());
+        show_stats(v, None);
         gtk::gtk_label_set_text(v.summary.cast(), c"".as_ptr());
     } else if reload == FALSE {
         return;
@@ -443,7 +434,7 @@ pub unsafe extern "C" fn git_code_view_cancel(v: *mut GitCodeView) {
 unsafe extern "C" fn git_code_view_free(data: *mut c_void) {
     let mut v = Box::from_raw(data as *mut GitCodeView);
     cancel_read(&mut v);
-    git_code_stats_free(v.stats);
+    v.stats = None;
     v.parts.clear();
     glib::g_free(v.root.cast());
 }
@@ -455,7 +446,7 @@ pub extern "C" fn git_code_view_new() -> *mut GitCodeView {
     unsafe {
         let v = Box::into_raw(Box::new(GitCodeView { widget: null_mut(), summary: null_mut(), bar: null_mut(),
                                                      table: null_mut(), parts: Vec::new(), lines: 0,
-                                                     stats: null_mut(), root: null_mut(),
+                                                     stats: None, root: null_mut(),
                                                      cancellable: null_mut(), stale: false }));
         let vp: *mut c_void = v.cast();
         let v = &mut *v;

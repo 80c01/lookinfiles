@@ -1,9 +1,8 @@
 //! git_code_stats: the languages, the counting of lines, then the reading
 //! of a repository made with libgit2 (no git program needed).
 
-use crate::support::{borrowed, cstr, tmp_dir, Suite};
-use glib::ffi::g_hash_table_lookup;
-use gtk4::gio::ffi as gio;
+use crate::support::{cstr, tmp_dir, Suite};
+use gtk4::prelude::*;
 use lookin::git::git_code_stats::*;
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::path::Path;
@@ -48,13 +47,7 @@ extern "C" {
 }
 
 fn lang(path: &str, head: Option<&str>) -> Option<&'static str> {
-    let p = cstr(path);
-    let (h, len) = match head {
-        Some(h) => (h.as_ptr() as *const c_char, h.len()),
-        None => (null(), 0),
-    };
-    // SAFETY: a C string, NULL or len bytes; the name is static
-    unsafe { borrowed(git_code_language(p.as_ptr(), h, len)) }
+    git_code_language(path.as_bytes(), head.unwrap_or_default().as_bytes()).map(|n| n.to_str().unwrap())
 }
 
 fn language() {
@@ -82,9 +75,7 @@ fn language() {
 }
 
 fn path_generated(path: &str) -> bool {
-    let p = cstr(path);
-    // SAFETY: a C string
-    unsafe { git_code_path_generated(p.as_ptr()) != 0 }
+    git_code_path_generated(path.as_bytes())
 }
 
 fn generated() {
@@ -97,15 +88,11 @@ fn generated() {
 }
 
 fn count(data: &[u8]) -> (u64, u64) {
-    let (mut lines, mut nonblank) = (0u64, 0u64);
-    // SAFETY: data and its length, two out locations
-    unsafe { git_code_count_lines(data.as_ptr().cast(), data.len(), &mut lines, &mut nonblank) };
-    (lines, nonblank)
+    git_code_count_lines(data)
 }
 
 fn binary(data: &[u8]) -> bool {
-    // SAFETY: data and its length
-    unsafe { git_code_is_binary(data.as_ptr().cast(), data.len()) != 0 }
+    git_code_is_binary(data)
 }
 
 fn lines() {
@@ -123,32 +110,28 @@ fn lines() {
     assert!(binary(b"a\0c"));
 }
 
-fn add_file(s: *mut GitCodeStats, path: &str, data: &[u8]) {
-    let p = cstr(path);
-    // SAFETY: live statistics, a C string, data and its length
-    unsafe { git_code_stats_add(s, p.as_ptr(), data.as_ptr().cast(), data.len()) };
+fn add_file(s: &mut GitCodeStats, path: &str, data: &[u8]) {
+    git_code_stats_add(s, path.as_bytes(), data);
 }
 
-fn lang_at(s: *mut GitCodeStats, i: usize) -> &'static GitLangStats {
-    // SAFETY: an index below the length of the languages of live statistics
-    unsafe { &*(*(*(*s).languages).pdata.add(i) as *const GitLangStats) }
+fn lang_at(s: &GitCodeStats, i: usize) -> &GitLangStats {
+    &s.languages[i]
 }
 
-fn name(p: *const c_char) -> Option<&'static str> {
-    // SAFETY: NULL or a C string of live statistics
-    unsafe { borrowed(p) }
+fn name(p: Option<&std::ffi::CStr>) -> Option<&str> {
+    p.map(|p| p.to_str().unwrap())
 }
 
 fn add() {
-    let s = git_code_stats_new();
+    let mut s = git_code_stats_new();
+    let s = &mut s;
     add_file(s, "a.c", &b"int a;\n\nint b;\n"[..15]);
     add_file(s, "b.h", &b"int c;\n"[..7]);
     add_file(s, "x.py", &b"a\nb\nc\nd\ne\n"[..10]);
     add_file(s, "y.unknownext", &b"1\n2\n3\n4\n5\n6\n"[..12]);
     add_file(s, "logo.png", &b"\x89PNG\0\0"[..6]);
     add_file(s, "yarn.lock", &b"x\n"[..2]);
-    // SAFETY (the reads of the case): the statistics of the case
-    unsafe {
+    {
         git_code_stats_finish(s);
 
         let st = &*s;
@@ -160,7 +143,7 @@ fn add() {
         assert_eq!(st.generated, 1);
 
         // Most lines first, the files of no known language last
-        assert_eq!((*st.languages).len, 3);
+        assert_eq!(st.languages.len(), 3);
     }
     let py = lang_at(s, 0);
     assert_eq!(name(py.name), Some("Python"));
@@ -172,10 +155,8 @@ fn add() {
     assert_eq!(c.nonblank, 3);
     assert_eq!(c.bytes, 22);
     let other = lang_at(s, 2);
-    assert!(other.name.is_null());
+    assert!(other.name.is_none());
     assert_eq!(other.lines, 6);
-    // SAFETY: the statistics of the case
-    unsafe { git_code_stats_free(s) };
 }
 
 fn put(top: &Path, rel: &str, data: &[u8]) {
@@ -208,11 +189,18 @@ fn commit_all(repo: *mut c_void, paths: &[&str]) {
     }
 }
 
-fn stats_read(dir: &str, unless: *const c_char, unchanged: *mut glib::ffi::gboolean, cancel: *mut c_void) -> *mut GitCodeStats {
-    let d = cstr(dir);
-    // SAFETY: a C string, NULL or a tree id, NULL or a location, NULL or a
-    // GCancellable
-    unsafe { git_code_stats_read(d.as_ptr(), unless, unchanged, cancel) }
+/// The statistics read, None if none (unchanged set when the tree is unless)
+fn stats_read(dir: &str, unless: Option<&[u8]>, unchanged: &mut bool, cancel: Option<&gtk4::gio::Cancellable>)
+              -> Option<GitCodeStats> {
+    *unchanged = false;
+    match git_code_stats_read(dir.as_bytes(), unless, cancel) {
+        GitCodeRead::Counted(s) => Some(s),
+        GitCodeRead::Unchanged => {
+            *unchanged = true;
+            None
+        }
+        GitCodeRead::Failed => None,
+    }
 }
 
 fn read() {
@@ -227,13 +215,13 @@ fn read() {
         assert_eq!(git_repository_init(&mut repo, dc.as_ptr(), 0), 0);
 
         // Without commits: empty
-        let mut unchanged: glib::ffi::gboolean = 1;
-        let empty = stats_read(d, null(), &mut unchanged, null_mut());
-        assert!(!empty.is_null());
-        assert!(unchanged == 0);
-        assert_eq!((*empty).files, 0);
-        assert!((*empty).tree.is_null());
-        git_code_stats_free(empty);
+        let mut unchanged = true;
+        let empty = stats_read(d, None, &mut unchanged, None);
+        assert!(empty.is_some());
+        assert!(!unchanged);
+        let empty = empty.unwrap();
+        assert_eq!(empty.files, 0);
+        assert!(empty.tree.is_none());
 
         put(&dir, ".gitattributes", &b"gen/*.c linguist-generated\n"[..27]);
         put(&dir, "src/main.c", &b"int main(void) {\n\n    return 0;\n}\n"[..34]);
@@ -242,34 +230,34 @@ fn read() {
         put(&dir, "untracked.c", &b"int u;\n"[..7]);
         commit_all(repo, &[".gitattributes", "src/main.c", "gen/table.c", "img.bin"]);
 
-        let s = stats_read(d, null(), &mut unchanged, null_mut());
-        assert!(!s.is_null());
-        assert!(unchanged == 0);
-        assert!(!(*s).tree.is_null());
+        let s = stats_read(d, None, &mut unchanged, None);
+        assert!(s.is_some());
+        assert!(!unchanged);
+        let s = s.unwrap();
+        assert!(s.tree.is_some());
         // src/main.c and .gitattributes (no known language); not the untracked file
-        assert_eq!((*s).files, 2);
-        assert_eq!((*s).generated, 1);
-        assert_eq!((*s).binary, 1);
-        let c = g_hash_table_lookup((*s).by_name.cast(), c"C".as_ptr().cast()) as *const GitLangStats;
-        assert!(!c.is_null());
-        assert_eq!((*c).files, 1);
-        assert_eq!((*c).lines, 4);
-        assert_eq!((*c).nonblank, 3);
+        assert_eq!(s.files, 2);
+        assert_eq!(s.generated, 1);
+        assert_eq!(s.binary, 1);
+        let c = s.languages.iter().find(|l| l.name == Some(c"C"));
+        assert!(c.is_some());
+        let c = c.unwrap();
+        assert_eq!(c.files, 1);
+        assert_eq!(c.lines, 4);
+        assert_eq!(c.nonblank, 3);
 
         // The same tree again: not read
-        let again = stats_read(d, (*s).tree, &mut unchanged, null_mut());
-        assert!(again.is_null());
-        assert!(unchanged != 0);
-        git_code_stats_free(s);
+        let again = stats_read(d, s.tree.as_ref().map(|t| t.to_bytes()), &mut unchanged, None);
+        assert!(again.is_none());
+        assert!(unchanged);
 
-        // Cancelled: NULL
-        let cancel = gio::g_cancellable_new();
-        gio::g_cancellable_cancel(cancel);
-        assert!(stats_read(d, null(), &mut unchanged, cancel.cast()).is_null());
-        assert!(unchanged == 0);
-        glib::gobject_ffi::g_object_unref(cancel.cast());
+        // Cancelled: None
+        let cancel = gtk4::gio::Cancellable::new();
+        cancel.cancel();
+        assert!(stats_read(d, None, &mut unchanged, Some(&cancel)).is_none());
+        assert!(!unchanged);
 
-        assert!(stats_read("/nonexistent/repository", null(), null_mut(), null_mut()).is_null());
+        assert!(stats_read("/nonexistent/repository", None, &mut unchanged, None).is_none());
 
         git_repository_free(repo);
         std::fs::remove_dir_all(&dir).unwrap();
