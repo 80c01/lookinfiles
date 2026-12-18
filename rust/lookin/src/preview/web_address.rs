@@ -1,6 +1,6 @@
 //! Address bar text to URI (src/preview/web_address.h)
 
-use crate::glib::{self, cstr, cstring, Gboolean};
+use crate::glib::{self, cstr, Gboolean};
 use std::ffi::c_char;
 
 /// WEB_ADDRESS_SEARCH
@@ -59,20 +59,16 @@ fn looks_like_host(host: &[u8]) -> bool {
 }
 
 fn file_uri(path: &[u8]) -> Option<Vec<u8>> {
-    let p = cstring(path);
-    // SAFETY: a C string; GLib returns a new string or NULL
-    unsafe { glib::take(glib::g_filename_to_uri(p.as_ptr(), std::ptr::null(), std::ptr::null_mut())) }
+    ::glib::filename_to_uri(glib::path_from_bytes(glib::until_nul(path)), None).ok().map(|u| u.as_bytes().to_vec())
 }
 
 fn search(t: &[u8]) -> Vec<u8> {
-    let s = cstring(t);
-    // SAFETY: a C string; GLib returns a new string
-    let q = unsafe { glib::take(glib::g_uri_escape_string(s.as_ptr(), std::ptr::null(), 0)) }.unwrap_or_default();
-    [SEARCH, &q].concat()
+    let q = ::glib::Uri::escape_string(&String::from_utf8_lossy(glib::until_nul(t)), None, false);
+    [SEARCH, q.as_bytes()].concat()
 }
 
-/// The URI for text, or None when it is empty
-pub fn to_uri(text: &[u8]) -> Option<Vec<u8>> {
+/// The URI for the text of the address bar, or None when it is empty
+pub fn web_address_to_uri(text: &[u8]) -> Option<Vec<u8>> {
     let start = text.iter().position(|&c| !crate::glib::is_space(c))?;
     let end = text.iter().rposition(|&c| !crate::glib::is_space(c)).map_or(start, |e| e + 1);
     let t = &text[start..end];
@@ -80,7 +76,7 @@ pub fn to_uri(text: &[u8]) -> Option<Vec<u8>> {
         Some(t.to_vec())
     } else if t[0] == b'/' || t.starts_with(b"~/") || t == b"~" {
         let path = if t[0] == b'~' {
-            let home = glib::path_from_bytes(&glib::static_str(unsafe { glib::g_get_home_dir() }));
+            let home = ::glib::home_dir();
             glib::path_bytes(&home.join(glib::path_from_bytes(t[1..].strip_prefix(b"/").unwrap_or(&t[1..])))).into_owned()
         } else {
             t.to_vec()
@@ -101,29 +97,23 @@ pub fn to_uri(text: &[u8]) -> Option<Vec<u8>> {
     Some(uri.unwrap_or_else(|| search(t)))
 }
 
-/// # Safety
-/// `text` is NULL or a C string.
-#[no_mangle]
-pub unsafe extern "C" fn web_address_to_uri(text: *const c_char) -> *mut c_char {
-    cstr(text).and_then(to_uri).map_or(std::ptr::null_mut(), |u| glib::strdup(&u))
+/// Whether the URI is a web page (http or https)
+pub fn web_address_is_web(uri: &[u8]) -> bool {
+    uri.get(..7).is_some_and(|p| p.eq_ignore_ascii_case(b"http://")) || uri.get(..8).is_some_and(|p| p.eq_ignore_ascii_case(b"https://"))
 }
 
-/// # Safety
-/// `uri` is NULL or a C string.
-#[no_mangle]
-pub unsafe extern "C" fn web_address_is_web(uri: *const c_char) -> Gboolean {
-    cstr(uri).is_some_and(|u| {
-        u.get(..7).is_some_and(|p| p.eq_ignore_ascii_case(b"http://")) || u.get(..8).is_some_and(|p| p.eq_ignore_ascii_case(b"https://"))
-    }) as Gboolean
+/// Whether the web view shows the URI itself (a URI without a scheme too)
+/// rather than handing it to another application
+pub fn web_address_shown(uri: &[u8]) -> bool {
+    // The scheme is ASCII: the text up to the first ':' is enough
+    let head = &uri[..uri.iter().position(|&c| c == b':').map_or(uri.len(), |c| c + 1)];
+    let Some(scheme) = std::str::from_utf8(head).ok().and_then(::glib::Uri::peek_scheme) else { return true };
+    ["http", "https", "file", "about", "data", "blob"].contains(&scheme.as_str())
 }
 
-/// # Safety
-/// `uri` is NULL or a C string.
-#[no_mangle]
-pub unsafe extern "C" fn web_address_shown(uri: *const c_char) -> Gboolean {
-    if uri.is_null() {
-        return 1;
-    }
-    let Some(scheme) = cstr(glib::g_uri_peek_scheme(uri)) else { return 1 };
-    [&b"http"[..], b"https", b"file", b"about", b"data", b"blob"].contains(&scheme) as Gboolean
+/// web_address_shown() for the C web engines (NULL is shown)
+#[export_name = "web_address_shown"]
+extern "C" fn web_address_shown_c(uri: *const c_char) -> Gboolean {
+    // SAFETY: the engines give NULL or a C string
+    unsafe { cstr(uri) }.is_none_or(web_address_shown) as Gboolean
 }

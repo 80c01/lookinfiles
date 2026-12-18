@@ -403,12 +403,12 @@ unsafe extern "C" fn bookmark_idle(data: *mut c_void) -> Gboolean {
 }
 
 unsafe fn go_to_address(bt: *mut BrowserTab) {
-    let uri = web_address_to_uri(gtk::gtk_editable_get_text((*bt).entry.cast()));
-    if uri.is_null() {
+    let text = crate::glib::cstr(gtk::gtk_editable_get_text((*bt).entry.cast()));
+    let Some(uri) = text.and_then(web_address_to_uri) else {
         return;
-    }
-    web_engine_load((*bt).view, uri);
-    glib::g_free(uri.cast());
+    };
+    let uri = crate::glib::cstring(&uri);
+    web_engine_load((*bt).view, uri.as_ptr());
     gtk::gtk_widget_grab_focus((*bt).view);
 }
 

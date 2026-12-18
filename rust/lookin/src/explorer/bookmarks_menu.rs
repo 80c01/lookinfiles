@@ -85,7 +85,7 @@ pub unsafe extern "C" fn bookmarks_activate_selected(app: *mut AppData) {
     }
 
     // Web pages in a browser tab when there are browser tabs
-    if browser_available() != FALSE && web_address_is_web(target) != FALSE {
+    if browser_available() != FALSE && crate::glib::cstr(target).is_some_and(web_address_is_web) {
         browser_open(app, target);
         return;
     }
