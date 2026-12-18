@@ -461,41 +461,6 @@ fn strstr_len(text: &[u8], from: usize, end: usize, needle: &[u8]) -> Option<usi
     None
 }
 
-/// g_base64_decode() of text (up to a NUL): characters outside the
-/// alphabet skipped, '=' ends a group
-fn base64_decode(text: &[u8]) -> Vec<u8> {
-    fn rank(c: u8) -> Option<u32> {
-        Some(match c {
-            b'A'..=b'Z' => (c - b'A') as u32,
-            b'a'..=b'z' => (c - b'a') as u32 + 26,
-            b'0'..=b'9' => (c - b'0') as u32 + 52,
-            b'+' => 62,
-            b'/' => 63,
-            b'=' => 0,
-            _ => return None,
-        })
-    }
-    let mut out = Vec::with_capacity(text.len() / 4 * 3 + 3);
-    let (mut v, mut i, mut last) = (0u32, 0, [0u8; 2]);
-    for &c in glib::until_nul(text) {
-        let Some(r) = rank(c) else { continue };
-        last = [c, last[0]];
-        v = (v << 6) | r;
-        i += 1;
-        if i == 4 {
-            out.push((v >> 16) as u8);
-            if last[1] != b'=' {
-                out.push((v >> 8) as u8);
-            }
-            if last[0] != b'=' {
-                out.push(v as u8);
-            }
-            i = 0;
-        }
-    }
-    out
-}
-
 fn pem_blocks(text: &[u8]) -> Vec<PemBlock> {
     let end = text.len();
     let mut blocks = Vec::new();
@@ -516,7 +481,7 @@ fn pem_blocks(text: &[u8]) -> Vec<PemBlock> {
                 b64.extend_from_slice(line);
             }
         }
-        blocks.push(PemBlock { label, der: base64_decode(&b64) });
+        blocks.push(PemBlock { label, der: glib::base64_decode(&b64) });
         p = stop + 1;
     }
     blocks

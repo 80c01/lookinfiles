@@ -97,6 +97,15 @@ impl DocWriter<'_> {
         unsafe { preview_doc_item(self.doc, text.as_ptr()) }
     }
 
+    /// An image (the bytes of a PNG, a JPEG...) shown at most max_width
+    /// pixels wide
+    pub fn add_image(&mut self, data: &gtk4::glib::Bytes, max_width: c_int) {
+        use gtk4::glib::translate::ToGlibPtr;
+        let data: *const gtk4::glib::ffi::GBytes = data.to_glib_none().0;
+        // SAFETY: a document and a GBytes (the document takes a reference)
+        unsafe { preview_doc_add_image(self.doc, data.cast_mut().cast(), max_width) }
+    }
+
     /// A dimmed line
     pub fn note(&mut self, text: &[u8]) {
         let text = glib::cstring(text);

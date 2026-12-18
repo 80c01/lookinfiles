@@ -75,6 +75,12 @@ impl Doc {
         parts.join("|")
     }
 
+    /// How many images it holds
+    pub fn n_images(&self) -> usize {
+        // SAFETY: a live document; its images are a GArray
+        unsafe { (*self.get().images.cast::<glib::ffi::GArray>()).len as usize }
+    }
+
     /// The path of the value at a character offset
     pub fn path_at(&self, offset: std::ffi::c_int) -> Option<&str> {
         // SAFETY: a live document; the path it keeps

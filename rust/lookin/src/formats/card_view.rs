@@ -1,12 +1,13 @@
 //! Calendars, contacts and desktop entries for the preview
 //! (formats/card_view.rs)
 
-use crate::preview::preview_doc::{self as pd, PreviewDoc};
+#![forbid(unsafe_code)]
+
+use crate::preview::preview_doc::{self as pd, DocWriter};
 use crate::gettext::{ntr, tr};
-use crate::glib::{self, cstring, strdup, GArray, GDateTime, Gboolean, KeyFile};
-use std::ffi::{c_char, c_int, c_void, CStr};
-use std::ptr::{null, null_mut};
-use crate::preview::preview_doc::{preview_doc_add_image, preview_doc_field_styled};
+use crate::glib;
+use gtk4::glib::{Bytes, DateTime, KeyFile, KeyFileFlags};
+use std::ffi::{c_int, CStr};
 
 /// Most events, to-dos or contacts shown
 const MAX_ITEMS: usize = 300;
@@ -14,41 +15,20 @@ const STYLE_HEADING2: c_int = 26;
 const STYLE_HEADING3: c_int = 27;
 const STYLE_MONO: c_int = 29;
 
-/// VLine: a content line, NAME;PARAM=x:VALUE
-#[repr(C)]
-pub struct VLine {
-    name: *mut c_char,
-    params: *mut c_char,
-    value: *mut c_char,
-}
-
-extern "C" {
-    fn g_array_set_clear_func(array: *mut GArray, clear: unsafe extern "C" fn(*mut c_void));
-    fn g_array_sort(array: *mut GArray, compare: unsafe extern "C" fn(*const c_void, *const c_void) -> c_int);
-    fn g_array_free(array: *mut GArray, free_segment: Gboolean) -> *mut c_char;
-    fn sscanf(s: *const c_char, format: *const c_char, ...) -> c_int;
-    fn g_date_time_new_utc(year: c_int, month: c_int, day: c_int, hour: c_int, minute: c_int, seconds: f64) -> *mut GDateTime;
-    fn g_date_time_format(datetime: *mut GDateTime, format: *const c_char) -> *mut c_char;
-    fn g_date_time_get_year(dt: *mut GDateTime) -> c_int;
-    fn g_date_time_get_day_of_year(dt: *mut GDateTime) -> c_int;
-    fn g_base64_decode(text: *const c_char, out_len: *mut usize) -> *mut u8;
-    fn g_bytes_unref(bytes: *mut c_void);
-    fn g_key_file_load_from_data(kf: *mut c_void, data: *const c_char, length: usize, flags: c_int, error: *mut *mut c_void) -> Gboolean;
-    fn g_key_file_has_group(kf: *mut c_void, group: *const c_char) -> Gboolean;
-    fn g_key_file_get_locale_string(kf: *mut c_void, group: *const c_char, key: *const c_char, locale: *const c_char, error: *mut *mut c_void) -> *mut c_char;
-    fn g_key_file_get_locale_string_list(kf: *mut c_void, group: *const c_char, key: *const c_char, locale: *const c_char, length: *mut usize, error: *mut *mut c_void) -> *mut *mut c_char;
-    fn g_key_file_get_groups(kf: *mut c_void, length: *mut usize) -> *mut *mut c_char;
-}
-
 // --- Content lines ---
 
-struct Line {
-    name: Vec<u8>,
-    params: Vec<u8>,
-    value: Vec<u8>,
+/// A content line, NAME;PARAM=x:VALUE
+pub struct VLine {
+    /// Upper case, without its group ("item1.")
+    pub name: Vec<u8>,
+    pub params: Vec<u8>,
+    pub value: Vec<u8>,
 }
 
-fn parse(text: &[u8]) -> Vec<Line> {
+type Line = VLine;
+
+/// The content lines of a vCard or iCalendar text, unfolded
+pub fn vformat_parse(text: &[u8]) -> Vec<VLine> {
     // Unfold: a line break followed by a space or tab continues the line
     let mut unfolded = Vec::with_capacity(text.len());
     let mut i = 0;
@@ -92,27 +72,8 @@ fn parse(text: &[u8]) -> Vec<Line> {
     lines
 }
 
-unsafe extern "C" fn vline_clear(data: *mut c_void) {
-    let l = &*(data as *const VLine);
-    glib::g_free(l.name.cast());
-    glib::g_free(l.params.cast());
-    glib::g_free(l.value.cast());
-}
-
-/// # Safety
-/// `text` holds len bytes.
-pub unsafe extern "C" fn vformat_parse(text: *const c_char, len: usize) -> *mut GArray {
-    let bytes = if text.is_null() || len == 0 { &[][..] } else { std::slice::from_raw_parts(text.cast::<u8>(), len) };
-    let lines: Vec<VLine> = parse(bytes).iter().map(|l| VLine { name: strdup(&l.name), params: strdup(&l.params), value: strdup(&l.value) }).collect();
-    let a = glib::g_array_new(0, 1, std::mem::size_of::<VLine>() as u32);
-    g_array_set_clear_func(a, vline_clear);
-    if !lines.is_empty() {
-        glib::g_array_append_vals(a, lines.as_ptr().cast(), lines.len() as u32);
-    }
-    a
-}
-
-fn unescape(value: &[u8]) -> Vec<u8> {
+/// A value with its escapes ("\\n", "\\,") undone
+pub fn vformat_unescape(value: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(value.len());
     let mut i = 0;
     while i < value.len() {
@@ -127,13 +88,8 @@ fn unescape(value: &[u8]) -> Vec<u8> {
     out
 }
 
-/// # Safety
-/// `value` is a C string.
-pub unsafe extern "C" fn vformat_unescape(value: *const c_char) -> *mut c_char {
-    strdup(&unescape(glib::cstr(value).unwrap_or_default()))
-}
-
-fn param(params: &[u8], key: &[u8]) -> Option<Vec<u8>> {
+/// The values of a parameter, joined with ','
+pub fn vformat_param(params: &[u8], key: &[u8]) -> Option<Vec<u8>> {
     let mut out: Option<Vec<u8>> = None;
     if params.is_empty() {
         return None;
@@ -159,67 +115,51 @@ fn param(params: &[u8], key: &[u8]) -> Option<Vec<u8>> {
     out
 }
 
-/// # Safety
-/// `params` and `key` are C strings.
-pub unsafe extern "C" fn vformat_param(params: *const c_char, key: *const c_char) -> *mut c_char {
-    match param(glib::cstr(params).unwrap_or_default(), glib::cstr(key).unwrap_or_default()) {
-        Some(v) => strdup(&v),
-        None => null_mut(),
-    }
-}
-
 /// The time (-1 if invalid), and whether it is a date, known once the
 /// value has the shape of a date or date-time (C set *all_day then, before
 /// checking the date itself)
-fn parse_time_full(value: &[u8]) -> (i64, Option<bool>) {
+pub fn vformat_parse_time(value: &[u8]) -> (i64, Option<bool>) {
+    // C read the value as a C string
+    let value = glib::until_nul(value);
     let n = value.len();
-    let v = cstring(value);
-    let (mut y, mut mo, mut d, mut h, mut mi, mut s): (c_int, c_int, c_int, c_int, c_int, c_int) = (0, 0, 0, 0, 0, 0);
-    // SAFETY: C strings, int destinations
-    unsafe {
-        if n < 8 || sscanf(v.as_ptr(), c"%4d%2d%2d".as_ptr(), &mut y, &mut mo, &mut d) != 3 {
+    let date = glib::scan_ints(value, &[4, 2, 2]);
+    if n < 8 || date.len() != 3 {
+        return (-1, None);
+    }
+    let date_only = n == 8;
+    let mut time = Vec::new();
+    if !date_only {
+        // sscanf(): the seconds stay 0 when missing
+        time = glib::scan_ints(&value[9..], &[2, 2, 2]);
+        if value[8] != b'T' || time.len() < 2 {
             return (-1, None);
         }
-        let date_only = n == 8;
-        if !date_only && (value[8] != b'T' || sscanf(v.as_ptr().add(9), c"%2d%2d%2d".as_ptr(), &mut h, &mut mi, &mut s) < 2) {
-            return (-1, None);
-        }
-        let utc = !date_only && value[n - 1] == b'Z';
-        let dt = if utc { g_date_time_new_utc(y, mo, d, h, mi, s as f64) } else { glib::g_date_time_new_local(y, mo, d, h, mi, s as f64) };
-        if dt.is_null() {
-            return (-1, Some(date_only));
-        }
-        let t = glib::g_date_time_to_unix(dt);
-        glib::g_date_time_unref(dt);
-        (t, Some(date_only))
+    }
+    time.resize(3, 0);
+    let utc = !date_only && value[n - 1] == b'Z';
+    let (y, mo, d, h, mi, s) = (date[0], date[1], date[2], time[0], time[1], time[2] as f64);
+    let dt = if utc { DateTime::from_utc(y, mo, d, h, mi, s) } else { DateTime::from_local(y, mo, d, h, mi, s) };
+    match dt {
+        Ok(dt) => (dt.to_unix(), Some(date_only)),
+        Err(_) => (-1, Some(date_only)),
     }
 }
 
 /// (time, all day), None when invalid
 fn parse_time(value: &[u8]) -> Option<(i64, bool)> {
-    match parse_time_full(value) {
+    match vformat_parse_time(value) {
         (t, Some(a)) if t != -1 => Some((t, a)),
         _ => None,
     }
 }
 
-/// # Safety
-/// `value` is a C string; `all_day` NULL or a gboolean.
-pub unsafe extern "C" fn vformat_parse_time(value: *const c_char, all_day: *mut Gboolean) -> i64 {
-    let (t, a) = parse_time_full(glib::cstr(value).unwrap_or_default());
-    if let (Some(a), false) = (a, all_day.is_null()) {
-        *all_day = a as Gboolean;
-    }
-    t
-}
-
 fn time_or_invalid(value: &[u8]) -> i64 {
-    parse_time_full(value).0
+    vformat_parse_time(value).0
 }
 
 /// Value of the first line with this name, unescaped
 fn first_value(lines: &[Line], name: &[u8]) -> Option<Vec<u8>> {
-    first_line(lines, name).map(|l| unescape(&l.value))
+    first_line(lines, name).map(|l| vformat_unescape(&l.value))
 }
 
 fn first_line<'a>(lines: &'a [Line], name: &[u8]) -> Option<&'a Line> {
@@ -258,61 +198,40 @@ fn shorten(text: Option<Vec<u8>>, max: usize) -> Option<Vec<u8>> {
     }
 }
 
-fn opt_ptr(v: &Option<std::ffi::CString>) -> *const c_char {
-    v.as_ref().map_or(null(), |c| c.as_ptr())
+/// A "label  value" line (nothing for none)
+fn field(doc: &mut DocWriter, label: &CStr, value: Option<&[u8]>) {
+    if let Some(value) = value {
+        doc.field(label.to_bytes(), value);
+    }
 }
 
-unsafe fn field(doc: *mut PreviewDoc, label: &CStr, value: Option<&[u8]>) {
-    let v = value.map(cstring);
-    pd::preview_doc_field(doc, label.as_ptr(), opt_ptr(&v));
-}
-
-unsafe fn field_styled(doc: *mut PreviewDoc, label: &[u8], value: Option<&[u8]>, style: c_int) {
-    let l = cstring(label);
-    let v = value.map(cstring);
-    preview_doc_field_styled(doc, l.as_ptr(), opt_ptr(&v), style);
-}
-
-unsafe fn append_styled(doc: *mut PreviewDoc, style: c_int, text: &[u8]) {
-    let t = cstring(text);
-    pd::preview_doc_append(doc, style, t.as_ptr());
-}
-
-unsafe fn note(doc: *mut PreviewDoc, text: &[u8]) {
-    let t = cstring(text);
-    pd::preview_doc_note(doc, t.as_ptr());
+fn field_styled(doc: &mut DocWriter, label: &[u8], value: Option<&[u8]>, style: c_int) {
+    if let Some(value) = value {
+        doc.field_styled(label, value, style);
+    }
 }
 
 // --- iCalendar ---
 
-#[repr(C)]
 #[derive(Clone, Copy)]
 struct CalItem {
-    from: u32,
-    to: u32,
-    todo: Gboolean,
+    from: usize,
+    to: usize,
+    todo: bool,
     start: i64,
 }
 
-unsafe extern "C" fn compare_items(a: *const c_void, b: *const c_void) -> c_int {
-    let x = &*(a as *const CalItem);
-    let y = &*(b as *const CalItem);
-    if x.todo != y.todo {
-        return if x.todo != 0 { 1 } else { -1 };
-    }
-    (x.start > y.start) as c_int - (x.start < y.start) as c_int
+/// Events by start, then the to-dos by due date
+fn compare_items(x: &CalItem, y: &CalItem) -> std::cmp::Ordering {
+    x.todo.cmp(&y.todo).then(x.start.cmp(&y.start))
 }
 
-/// GDateTime of a time, formatted
+/// A time formatted in the local time zone, with its year and day of the
+/// year (empty and 0 when out of range)
 fn format_time(t: i64, format: &CStr) -> (Vec<u8>, c_int, c_int) {
-    // SAFETY: a new date, freed here; the text is copied then freed
-    unsafe {
-        let dt = glib::g_date_time_new_from_unix_local(t);
-        let text = glib::take(g_date_time_format(dt, format.as_ptr())).unwrap_or_default();
-        let r = (text, g_date_time_get_year(dt), g_date_time_get_day_of_year(dt));
-        glib::g_date_time_unref(dt);
-        r
-    }
+    let Ok(dt) = DateTime::from_unix_local(t) else { return (Vec::new(), 0, 0) };
+    let text = format.to_str().ok().and_then(|f| dt.format(f).ok()).map(|t| t.as_bytes().to_vec()).unwrap_or_default();
+    (text, dt.year(), dt.day_of_year())
 }
 
 fn format_when(start_line: &Line, end_line: Option<&Line>) -> Vec<u8> {
@@ -334,7 +253,7 @@ fn format_when(start_line: &Line, end_line: Option<&Line>) -> Vec<u8> {
             out.extend(end_text);
         }
     }
-    if let Some(tz) = param(&start_line.params, b"TZID").filter(|_| !all_day) {
+    if let Some(tz) = vformat_param(&start_line.params, b"TZID").filter(|_| !all_day) {
         out.extend_from_slice(b" (");
         out.extend(tz);
         out.push(b')');
@@ -400,7 +319,7 @@ fn format_rrule(rule: &[u8]) -> Vec<u8> {
 fn format_person(line: &Line) -> Vec<u8> {
     let v = &line.value;
     let v = if v.len() >= 7 && v[..7].eq_ignore_ascii_case(b"mailto:") { &v[7..] } else { &v[..] };
-    match param(&line.params, b"CN") {
+    match vformat_param(&line.params, b"CN") {
         Some(cn) => [&cn[..], b" <", v, b">"].concat(),
         None => v.to_vec(),
     }
@@ -410,11 +329,9 @@ fn is(value: &[u8], what: &[u8]) -> bool {
     value.eq_ignore_ascii_case(what)
 }
 
-/// # Safety
-/// `doc` is a PreviewDoc; `text` holds len bytes.
-pub unsafe extern "C" fn card_view_append_calendar(doc: *mut PreviewDoc, text: *const c_char, len: usize) -> Gboolean {
-    let bytes = if text.is_null() || len == 0 { &[][..] } else { std::slice::from_raw_parts(text.cast::<u8>(), len) };
-    let lines = parse(bytes);
+/// The events and to-dos of an iCalendar text; false when it has none
+pub fn card_view_append_calendar(doc: &mut DocWriter, text: &[u8]) -> bool {
+    let lines = vformat_parse(text);
     let mut items = Vec::new();
     let mut depth_start: Option<usize> = None;
     let mut todo = false;
@@ -427,24 +344,21 @@ pub unsafe extern "C" fn card_view_append_calendar(doc: *mut PreviewDoc, text: *
             if let Some(from) = depth_start.take() {
                 let start = first_line(&lines[from..i], if todo { b"DUE" } else { b"DTSTART" });
                 let start = start.map_or(i64::MAX, |s| time_or_invalid(&s.value));
-                items.push(CalItem { from: from as u32, to: i as u32, todo: todo as Gboolean, start });
+                items.push(CalItem { from, to: i, todo, start });
             }
         }
     }
     if items.is_empty() {
-        return 0;
+        return false;
     }
-    // g_array_sort() as C did: ties keep the order GLib gives them
-    let a = glib::array_from(&items);
-    g_array_sort(a, compare_items);
-    let items: Vec<CalItem> = glib::array_items::<CalItem>(a).to_vec();
-    g_array_free(a, 1);
+    // Stable, as g_array_sort()
+    items.sort_by(compare_items);
 
-    let events = items.iter().filter(|it| it.todo == 0).count() as u32;
+    let events = items.iter().filter(|it| !it.todo).count() as u32;
     let todos = items.len() as u32 - events;
     if let Some(name) = first_value(&lines, b"X-WR-CALNAME") {
-        append_styled(doc, STYLE_HEADING2, &name);
-        pd::append(doc, b"\n");
+        doc.append_styled(STYLE_HEADING2, &name);
+        doc.append(b"\n");
     }
     let mut counts = Vec::new();
     if events > 0 {
@@ -456,20 +370,20 @@ pub unsafe extern "C" fn card_view_append_calendar(doc: *mut PreviewDoc, text: *
         }
         counts.extend(glib::printf_u(&ntr("%u to-do", "%u to-dos", todos as u64), &[todos]));
     }
-    note(doc, &counts);
+    doc.note(&counts);
 
     for it in items.iter().take(MAX_ITEMS) {
-        let todo = it.todo != 0;
-        let ls = &lines[it.from as usize..it.to as usize];
-        pd::append(doc, b"\n");
+        let todo = it.todo;
+        let ls = &lines[it.from..it.to];
+        doc.append(b"\n");
         match first_value(ls, b"SUMMARY") {
-            Some(s) => append_styled(doc, pd::STYLE_SECTION, &s),
-            None => pd::preview_doc_append(doc, pd::STYLE_SECTION, tr("(no title)").as_ptr()),
+            Some(s) => doc.append_styled(pd::STYLE_SECTION, &s),
+            None => doc.append_styled(pd::STYLE_SECTION, tr("(no title)").as_bytes()),
         }
         if todo {
-            pd::preview_doc_append(doc, pd::STYLE_DIM, tr("  to-do").as_ptr());
+            doc.append_styled(pd::STYLE_DIM, tr("  to-do").as_bytes());
         }
-        pd::append(doc, b"\n");
+        doc.append(b"\n");
         if let Some(start) = first_line(ls, if todo { b"DUE" } else { b"DTSTART" }) {
             let when = format_when(start, first_line(ls, b"DTEND"));
             field(doc, &if todo { tr("Due") } else { tr("When") }, Some(&when));
@@ -502,17 +416,17 @@ pub unsafe extern "C" fn card_view_append_calendar(doc: *mut PreviewDoc, text: *
         field(doc, &tr("Notes"), shorten(first_value(ls, b"DESCRIPTION"), 400).as_deref());
     }
     if items.len() > MAX_ITEMS {
-        pd::preview_doc_note(doc, tr("\n(more items not shown)").as_ptr());
+        doc.note(tr("\n(more items not shown)").as_bytes());
     }
-    1
+    true
 }
 
 // --- vCard ---
 
 /// Embedded photo of a vCard ("PHOTO;ENCODING=b:..." or a data: URI)
-fn card_photo(l: &Line) -> Option<*mut c_void> {
+fn card_photo(l: &Line) -> Option<Bytes> {
     let mut v = &l.value[..];
-    let mut base64 = param(&l.params, b"ENCODING").is_some_and(|e| is(&e, b"b") || is(&e, b"BASE64"));
+    let mut base64 = vformat_param(&l.params, b"ENCODING").is_some_and(|e| is(&e, b"b") || is(&e, b"BASE64"));
     if v.starts_with(b"data:") {
         let comma = v.iter().position(|&c| c == b',');
         base64 = comma.is_some_and(|c| v[..c].windows(7).any(|w| w == b";base64"));
@@ -523,23 +437,14 @@ fn card_photo(l: &Line) -> Option<*mut c_void> {
     if !base64 {
         return None;
     }
-    let text = cstring(v);
-    let mut n = 0usize;
-    // SAFETY: a C string; the data is taken by the GBytes, or freed
-    unsafe {
-        let data = g_base64_decode(text.as_ptr(), &mut n);
-        if n == 0 {
-            glib::g_free(data.cast());
-            return None;
-        }
-        Some(glib::g_bytes_new_take(data.cast(), n))
-    }
+    let data = glib::base64_decode(v);
+    (!data.is_empty()).then(|| Bytes::from_owned(data))
 }
 
 /// Label of a TYPE parameter: "work, voice" -> "work" (first type, lower
 /// case)
 fn type_label(l: &Line) -> Option<Vec<u8>> {
-    let types = param(&l.params, b"TYPE")?;
+    let types = vformat_param(&l.params, b"TYPE")?;
     types
         .split(|&c| c == b',')
         .map(glib::strip)
@@ -554,7 +459,7 @@ fn join_parts(value: &[u8], sep: &[u8]) -> Vec<u8> {
         return out;
     }
     for part in value.split(|&c| c == b';') {
-        let p = unescape(part);
+        let p = vformat_unescape(part);
         let p = glib::strip(&p);
         if !p.is_empty() {
             if !out.is_empty() {
@@ -566,13 +471,13 @@ fn join_parts(value: &[u8], sep: &[u8]) -> Vec<u8> {
     out
 }
 
-unsafe fn append_multi(doc: *mut PreviewDoc, lines: &[Line], name: &[u8], label: &CStr, address: bool) {
+fn append_multi(doc: &mut DocWriter, lines: &[Line], name: &[u8], label: &CStr, address: bool) {
     let mut values = Vec::new();
     for l in lines.iter().filter(|l| l.name == name) {
         if !values.is_empty() {
             values.push(b'\n');
         }
-        values.extend(if address { join_parts(&l.value, b", ") } else { unescape(&l.value) });
+        values.extend(if address { join_parts(&l.value, b", ") } else { vformat_unescape(&l.value) });
         if let Some(t) = type_label(l) {
             values.extend_from_slice(b" (");
             values.extend(t);
@@ -582,11 +487,9 @@ unsafe fn append_multi(doc: *mut PreviewDoc, lines: &[Line], name: &[u8], label:
     field(doc, label, Some(&values));
 }
 
-/// # Safety
-/// `doc` is a PreviewDoc; `text` holds len bytes.
-pub unsafe extern "C" fn card_view_append_contacts(doc: *mut PreviewDoc, text: *const c_char, len: usize) -> Gboolean {
-    let bytes = if text.is_null() || len == 0 { &[][..] } else { std::slice::from_raw_parts(text.cast::<u8>(), len) };
-    let lines = parse(bytes);
+/// The contacts of a vCard text; false when it has none
+pub fn card_view_append_contacts(doc: &mut DocWriter, text: &[u8]) -> bool {
+    let lines = vformat_parse(text);
     let mut shown = 0usize;
     let mut total = 0u32;
     let mut begin: Option<usize> = None;
@@ -606,19 +509,18 @@ pub unsafe extern "C" fn card_view_append_contacts(doc: *mut PreviewDoc, text: *
         }
         shown += 1;
         let name = first_value(ls, b"FN").or_else(|| first_line(ls, b"N").map(|n| join_parts(&n.value, b" ")));
-        if !pd::text(doc).is_empty() {
-            pd::append(doc, b"\n");
+        if !doc.text().is_empty() {
+            doc.append(b"\n");
         }
         if let Some(image) = first_line(ls, b"PHOTO").and_then(card_photo) {
-            preview_doc_add_image(doc, image, 96);
-            pd::append(doc, b"\n");
-            g_bytes_unref(image);
+            doc.add_image(&image, 96);
+            doc.append(b"\n");
         }
         match name {
-            Some(n) => append_styled(doc, STYLE_HEADING3, &n),
-            None => pd::preview_doc_append(doc, STYLE_HEADING3, tr("(no name)").as_ptr()),
+            Some(n) => doc.append_styled(STYLE_HEADING3, &n),
+            None => doc.append_styled(STYLE_HEADING3, tr("(no name)").as_bytes()),
         }
-        pd::append(doc, b"\n");
+        doc.append(b"\n");
         if let Some(org) = first_line(ls, b"ORG") {
             field(doc, &tr("Organization"), Some(&join_parts(&org.value, b", ")));
         }
@@ -631,86 +533,79 @@ pub unsafe extern "C" fn card_view_append_contacts(doc: *mut PreviewDoc, text: *
         field(doc, &tr("Note"), shorten(first_value(ls, b"NOTE"), 300).as_deref());
     }
     if total == 0 {
-        return 0;
+        return false;
     }
     let more = total - shown as u32;
     if more > 0 {
-        note(doc, &glib::printf_u(&ntr("\n%u more contact not shown.", "\n%u more contacts not shown.", more as u64), &[more]));
+        doc.note(&glib::printf_u(&ntr("\n%u more contact not shown.", "\n%u more contacts not shown.", more as u64), &[more]));
     }
-    1
+    true
 }
 
 // --- Desktop entries ---
 
-/// A list of a key file (n strings), freed here; None when missing
-unsafe fn take_list(v: *mut *mut c_char) -> Option<Vec<Vec<u8>>> {
-    if v.is_null() {
-        return None;
-    }
-    let items = glib::strv_items(v);
-    glib::g_strfreev_notify(v.cast());
-    Some(items)
+/// The strings of a list of a key file
+fn list_items(list: Result<gtk4::glib::PtrSlice<gtk4::glib::GStringPtr>, gtk4::glib::Error>) -> Option<Vec<Vec<u8>>> {
+    list.ok().map(|l| l.iter().map(|s| s.as_str().as_bytes().to_vec()).collect())
 }
 
-/// # Safety
-/// `doc` is a PreviewDoc; `text` holds len bytes.
-pub unsafe extern "C" fn card_view_append_desktop(doc: *mut PreviewDoc, text: *const c_char, len: usize) -> Gboolean {
+/// The fields and actions of a desktop entry; false when it is not one
+pub fn card_view_append_desktop(doc: &mut DocWriter, text: &[u8]) -> bool {
     let kf = KeyFile::new();
-    let k = kf.as_ptr();
-    let g = c"Desktop Entry";
-    if g_key_file_load_from_data(k, if text.is_null() { c"".as_ptr() } else { text }, len, 0, null_mut()) == 0 || g_key_file_has_group(k, g.as_ptr()) == 0 {
-        return 0;
+    let g = "Desktop Entry";
+    if kf.load_from_bytes(&Bytes::from(text), KeyFileFlags::NONE).is_err() || !kf.has_group(g) {
+        return false;
     }
-    let locale = |group: *const c_char, key: &CStr| glib::take(g_key_file_get_locale_string(k, group, key.as_ptr(), null(), null_mut()));
-    match locale(g.as_ptr(), c"Name") {
-        Some(name) => append_styled(doc, STYLE_HEADING2, &name),
-        None => pd::preview_doc_append(doc, STYLE_HEADING2, tr("(no name)").as_ptr()),
+    let locale = |group: &str, key: &str| kf.locale_string(group, key, None).ok().map(|s| s.as_bytes().to_vec());
+    let string = |group: &str, key: &str| kf.string(group, key).ok().map(|s| s.as_bytes().to_vec());
+    match locale(g, "Name") {
+        Some(name) => doc.append_styled(STYLE_HEADING2, &name),
+        None => doc.append_styled(STYLE_HEADING2, tr("(no name)").as_bytes()),
     }
-    pd::append(doc, b"\n");
-    let generic = locale(g.as_ptr(), c"GenericName");
-    let comment = locale(g.as_ptr(), c"Comment");
+    doc.append(b"\n");
+    let generic = locale(g, "GenericName");
+    let comment = locale(g, "Comment");
     if generic.is_some() || comment.is_some() {
         let mut line = generic.clone().unwrap_or_default();
         if generic.is_some() && comment.is_some() {
             line.extend_from_slice(" — ".as_bytes());
         }
         line.extend(comment.unwrap_or_default());
-        note(doc, &line);
+        doc.note(&line);
     }
-    pd::append(doc, b"\n");
+    doc.append(b"\n");
 
     // "URL" is not marked for translation: C passed it to _() as is
     let url_label = "URL";
-    let fields: [(&CStr, std::ffi::CString); 11] = [
-        (c"Type", tr("Type")),
-        (c"Exec", tr("Command")),
-        (c"TryExec", tr("Requires")),
-        (c"Path", tr("Directory")),
-        (c"Icon", tr("Icon")),
-        (c"Terminal", tr("Terminal")),
-        (c"StartupWMClass", tr("Window class")),
-        (c"NoDisplay", tr("Hidden")),
-        (c"OnlyShowIn", tr("Only in")),
-        (c"NotShowIn", tr("Not in")),
-        (c"URL", tr(url_label)),
+    let fields: [(&str, std::ffi::CString); 11] = [
+        ("Type", tr("Type")),
+        ("Exec", tr("Command")),
+        ("TryExec", tr("Requires")),
+        ("Path", tr("Directory")),
+        ("Icon", tr("Icon")),
+        ("Terminal", tr("Terminal")),
+        ("StartupWMClass", tr("Window class")),
+        ("NoDisplay", tr("Hidden")),
+        ("OnlyShowIn", tr("Only in")),
+        ("NotShowIn", tr("Not in")),
+        ("URL", tr(url_label)),
     ];
     for (key, label) in &fields {
-        let mut v = kf.string(g, key);
+        let mut v = string(g, key);
         if let Some(v) = v.as_mut().filter(|v| v.ends_with(b";")) {
             v.pop();
         }
-        let style = if key.to_bytes() == b"Exec" { STYLE_MONO } else { pd::STYLE_PLAIN };
+        let style = if *key == "Exec" { STYLE_MONO } else { pd::STYLE_PLAIN };
         field_styled(doc, label.as_bytes(), v.as_deref(), style);
     }
     let joined = |items: &[Vec<u8>]| items.join(&b", "[..]);
-    if let Some(cats) = kf.string_list(g, c"Categories").filter(|c| !c.is_empty()) {
+    if let Some(cats) = list_items(kf.string_list(g, "Categories")).filter(|c| !c.is_empty()) {
         field(doc, &tr("Categories"), Some(&joined(&cats)));
     }
-    let keywords = take_list(g_key_file_get_locale_string_list(k, g.as_ptr(), c"Keywords".as_ptr(), null(), null_mut(), null_mut()));
-    if let Some(keywords) = keywords.filter(|c| !c.is_empty()) {
+    if let Some(keywords) = list_items(kf.locale_string_list(g, "Keywords", None)).filter(|c| !c.is_empty()) {
         field(doc, &tr("Keywords"), Some(&joined(&keywords)));
     }
-    if let Some(mimes) = kf.string_list(g, c"MimeType").filter(|c| !c.is_empty()) {
+    if let Some(mimes) = list_items(kf.string_list(g, "MimeType")).filter(|c| !c.is_empty()) {
         let mut list = mimes.iter().take(8).cloned().collect::<Vec<_>>().join(&b'\n');
         if mimes.len() > 8 {
             list.extend(glib::printf_u(&tr("\n… %u more"), &[(mimes.len() - 8) as u32]));
@@ -718,20 +613,19 @@ pub unsafe extern "C" fn card_view_append_desktop(doc: *mut PreviewDoc, text: *c
         field(doc, &tr("Opens"), Some(&list));
     }
 
-    let groups = take_list(g_key_file_get_groups(k, null_mut())).unwrap_or_default();
     let mut header = false;
-    for group in &groups {
-        let Some(name) = group.strip_prefix(b"Desktop Action ") else { continue };
+    for group in kf.groups().iter() {
+        let group = group.as_str();
+        let Some(name) = group.strip_prefix("Desktop Action ") else { continue };
         if !header {
-            pd::preview_doc_section(doc, tr("Actions").as_ptr());
+            doc.section(tr("Actions").as_bytes());
             header = true;
         }
-        let gc = cstring(group);
-        let action = locale(gc.as_ptr(), c"Name");
-        let exec = kf.string(&gc, c"Exec");
-        field_styled(doc, action.as_deref().unwrap_or(name), exec.as_deref(), STYLE_MONO);
+        let action = locale(group, "Name");
+        let exec = string(group, "Exec");
+        field_styled(doc, action.as_deref().unwrap_or(name.as_bytes()), exec.as_deref(), STYLE_MONO);
     }
-    1
+    true
 }
 
 #[cfg(test)]
@@ -740,14 +634,14 @@ mod tests {
 
     #[test]
     fn content_lines() {
-        let lines = parse(b"BEGIN:VCARD\r\nitem1.email;TYPE=\"a:b\":x\r\n fold\r\n:no\r\n");
+        let lines = vformat_parse(b"BEGIN:VCARD\r\nitem1.email;TYPE=\"a:b\":x\r\n fold\r\n:no\r\n");
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[1].name, b"EMAIL");
         assert_eq!(lines[1].params, b"TYPE=\"a:b\"");
         assert_eq!(lines[1].value, b"xfold");
-        assert_eq!(unescape(b"a\\,b\\nc\\"), b"a,b\nc\\");
-        assert_eq!(param(b"TYPE=work;PREF=1;CELL", b"TYPE").as_deref(), Some(&b"work,CELL"[..]));
-        assert_eq!(param(b"CHARSET=UTF-8", b"TYPE"), None);
+        assert_eq!(vformat_unescape(b"a\\,b\\nc\\"), b"a,b\nc\\");
+        assert_eq!(vformat_param(b"TYPE=work;PREF=1;CELL", b"TYPE").as_deref(), Some(&b"work,CELL"[..]));
+        assert_eq!(vformat_param(b"CHARSET=UTF-8", b"TYPE"), None);
         assert_eq!(join_parts(b"a;;b\\;c", b", "), b"a, b\\, c");
         assert_eq!(shorten(Some("ééé".as_bytes().to_vec()), 2).unwrap(), "éé…".as_bytes());
         assert_eq!(shorten(Some(b" ab ".to_vec()), 4).unwrap(), b"ab");

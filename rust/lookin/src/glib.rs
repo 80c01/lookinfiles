@@ -1213,3 +1213,38 @@ pub fn scan_ints(text: &[u8], widths: &[usize]) -> Vec<i32> {
     }
     values
 }
+
+/// g_base64_decode() of text (up to a NUL): the characters outside the
+/// alphabet skipped, '=' ending a group
+pub fn base64_decode(text: &[u8]) -> Vec<u8> {
+    fn rank(c: u8) -> Option<u32> {
+        Some(match c {
+            b'A'..=b'Z' => (c - b'A') as u32,
+            b'a'..=b'z' => (c - b'a') as u32 + 26,
+            b'0'..=b'9' => (c - b'0') as u32 + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' => 0,
+            _ => return None,
+        })
+    }
+    let mut out = Vec::with_capacity(text.len() / 4 * 3 + 3);
+    let (mut v, mut i, mut last) = (0u32, 0, [0u8; 2]);
+    for &c in until_nul(text) {
+        let Some(r) = rank(c) else { continue };
+        last = [c, last[0]];
+        v = (v << 6) | r;
+        i += 1;
+        if i == 4 {
+            out.push((v >> 16) as u8);
+            if last[1] != b'=' {
+                out.push((v >> 8) as u8);
+            }
+            if last[0] != b'=' {
+                out.push(v as u8);
+            }
+            i = 0;
+        }
+    }
+    out
+}

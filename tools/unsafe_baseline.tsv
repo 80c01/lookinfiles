@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	19873	37569	6833	0	0	264
+# total	19848	37481	6820	0	0	264
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -218,7 +218,6 @@ rust/lookin/src/explorer/tree_nav.rs	24	28	19	0	0	0
 rust/lookin/src/formats/archive_extract.rs	12	65	4	0	0	0
 rust/lookin/src/formats/archive_listing.rs	29	122	7	0	0	0
 rust/lookin/src/formats/archive_listing_libarchive.rs	7	47	0	0	0	0
-rust/lookin/src/formats/card_view.rs	20	79	11	0	0	0
 rust/lookin/src/formats/json_view.rs	33	75	15	0	0	0
 rust/lookin/src/formats/notebook.rs	17	38	6	0	0	0
 rust/lookin/src/formats/parquet_codec.rs	1	2	0	0	0	0
@@ -375,9 +374,9 @@ rust/lookin/src/preview/preview_cache.rs	9	20	9	0	0	0
 rust/lookin/src/preview/preview_doc.rs	48	135	39	0	0	0
 rust/lookin/src/preview/preview_doc_table.rs	17	23	12	0	0	0
 rust/lookin/src/preview/preview_doc_view.rs	15	43	4	0	0	1
-rust/lookin/src/preview/preview_doc_writer.rs	37	11	0	0	0	0
+rust/lookin/src/preview/preview_doc_writer.rs	38	12	0	0	0	0
 rust/lookin/src/preview/preview_folding.rs	20	57	10	0	0	1
-rust/lookin/src/preview/preview_formats.rs	46	151	9	0	0	0
+rust/lookin/src/preview/preview_formats.rs	45	149	8	0	0	0
 rust/lookin/src/preview/preview_formats_docs.rs	29	130	0	0	0	0
 rust/lookin/src/preview/preview_full.rs	11	32	10	0	0	1
 rust/lookin/src/preview/preview_location.rs	13	43	9	0	0	1
@@ -692,7 +691,6 @@ rust/lookin/tests/unit/explorer/trash_restore.rs	9	12	0	0	0	0
 rust/lookin/tests/unit/explorer/tree_nav.rs	30	16	7	0	0	2
 rust/lookin/tests/unit/formats/archive_extract.rs	6	5	0	0	0	0
 rust/lookin/tests/unit/formats/archive_listing.rs	13	15	0	0	0	0
-rust/lookin/tests/unit/formats/card_view.rs	6	8	1	0	0	0
 rust/lookin/tests/unit/formats/json_view.rs	11	18	0	0	0	0
 rust/lookin/tests/unit/formats/notebook.rs	5	8	0	0	0	0
 rust/lookin/tests/unit/formats/zip_reader.rs	29	25	0	0	0	0
@@ -874,7 +872,7 @@ rust/lookin/tests/unit/support/mod.rs	21	11	0	0	0	0
 rust/lookin/tests/unit/support/msg_builder.rs	0	1	0	0	0	0
 rust/lookin/tests/unit/support/ole_builder.rs	6	17	0	0	0	0
 rust/lookin/tests/unit/support/org_test_util.rs	5	7	0	0	0	0
-rust/lookin/tests/unit/support/preview_doc.rs	13	6	0	0	0	0
+rust/lookin/tests/unit/support/preview_doc.rs	14	6	0	0	0	0
 rust/lookin/tests/unit/support/runner.rs	5	5	1	0	0	1
 rust/lookin/tests/unit/support/saved_layout.rs	4	7	0	0	0	0
 rust/lookin/tests/unit/support/sftp_test_server.rs	19	20	0	0	0	0

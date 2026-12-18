@@ -660,13 +660,13 @@ unsafe fn archive_table(doc: *mut PreviewDoc, l: &ArchiveListing, zip: bool) {
 
 // --- Calendars, contacts, desktop entries ---
 
-type CardAppend = unsafe extern "C" fn(*mut PreviewDoc, *const c_char, usize) -> Gboolean;
+type CardAppend = fn(&mut pd::DocWriter, &[u8]) -> bool;
 
 unsafe fn build_cards(input: &PreviewInput, append: CardAppend, error: *mut *mut c_void) -> *mut PreviewDoc {
     let doc = pd::preview_doc_new();
     pd::set_monospace(doc);
     note_truncated_text(doc, input);
-    if append(doc, input.text, input.text_len) == 0 {
+    if !append(&mut pd::DocWriter::from_raw(doc), bytes(input.text, input.text_len)) {
         pd::preview_doc_free(doc);
         set_error(error, IO_ERROR_INVALID_DATA, tr("nothing to show").as_ptr());
         return null_mut();

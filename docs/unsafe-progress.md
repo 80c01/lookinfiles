@@ -7,9 +7,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 19873 | -468 |
-| raw_ptr | 38798 | 37569 | -1229 |
-| extern_fn | 6957 | 6833 | -124 |
+| unsafe | 20341 | 19848 | -493 |
+| raw_ptr | 38798 | 37481 | -1317 |
+| extern_fn | 6957 | 6820 | -137 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
 | transmute | 264 | 264 | +0 |
@@ -30,15 +30,15 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 | fonts.rs | done |
 | palette.rs | done |
 
-## Step 3: file parsers: 22.6 %
+## Step 3: file parsers: 24.5 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules (5180 at the start, 4008 now). 28 modules are fully safe (no `unsafe`, no raw pointer: `#![forbid(unsafe_code)]`).
+Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules (5180 at the start, 3909 now). 29 modules are fully safe (no `unsafe`, no raw pointer: `#![forbid(unsafe_code)]`).
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
 | formats/archive_extract.rs | 12 | 12 | 65 | 65 |  |
 | formats/archive_listing.rs | 29 | 29 | 122 | 122 |  |
-| formats/card_view.rs | 20 | 20 | 79 | 79 |  |
+| formats/card_view.rs | 20 | 0 | 79 | 0 | safe |
 | formats/cert_view.rs | 20 | 0 | 67 | 0 | safe |
 | formats/class_info.rs | 5 | 0 | 26 | 0 | safe |
 | formats/csv.rs | 5 | 0 | 17 | 0 | safe |
