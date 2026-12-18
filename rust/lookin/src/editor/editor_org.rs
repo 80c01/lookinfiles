@@ -484,7 +484,7 @@ unsafe fn org_run(tab: *mut EditorTab, cmd: OrgCmd, args: Option<OrgArgs>, remap
     let mut pos = cursor_pos(tab);
     let mut local = args.unwrap_or_else(OrgArgs::new);
     local.cfg = org_doc::org_todo_config_new(lines);
-    local.now = glib::g_date_time_new_now_local().cast();
+    local.now = crate::test_hooks::g_date_time_new_now_local().cast();
     local.h = org_doc::org_heading_at(lines, pos.line);
 
     let hidden: Vec<bool> = if remap { (0..(*lines).len as c_int).map(|i| line_hidden(tab, i)).collect() } else { Vec::new() };
@@ -714,7 +714,7 @@ unsafe extern "C" fn on_date_answer(tab: *mut EditorTab, text: *const c_char, da
     }
     let mut ts = OrgTimestamp::default();
     ts.active = (*data != b'[' as c_char) as Gboolean;
-    let now = glib::g_date_time_new_now_local();
+    let now: *mut glib::GDateTime = crate::test_hooks::g_date_time_new_now_local().cast();
     let ok = org_time::org_timestamp_read(text, now.cast(), &mut ts) != FALSE;
     if ok && with_time && ts.has_time == FALSE {
         ts.has_time = TRUE;
@@ -850,7 +850,7 @@ unsafe fn goto_line(tab: *mut EditorTab, line: c_int) {
 
 unsafe fn launch_uri(app: *mut AppData, uri: *const c_char) {
     let launcher = gtk::gtk_uri_launcher_new(uri);
-    gtk::gtk_uri_launcher_launch(launcher, (*app).window.cast(), null_mut(), None, null_mut());
+    crate::test_hooks::gtk_uri_launcher_launch(launcher.cast(), (*app).window.cast(), null_mut(), null_mut(), null_mut());
     gobject::g_object_unref(launcher.cast());
 }
 

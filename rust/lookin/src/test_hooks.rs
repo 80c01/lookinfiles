@@ -141,3 +141,42 @@ pub unsafe fn g_task_run_in_thread(task: *mut c_void, func: *mut c_void) {
         },
     }
 }
+
+extern "C" {
+    #[link_name = "gtk_uri_launcher_launch"]
+    fn real_gtk_uri_launcher_launch(launcher: *mut c_void, parent: *mut c_void, cancellable: *mut c_void,
+                                    callback: *mut c_void, data: *mut c_void);
+}
+
+/// A URI launched (callback a GAsyncReadyCallback passed as a pointer):
+/// editor_org's links; the test of editor_org logs them
+pub static URI_LAUNCHER_LAUNCH: Hook<unsafe fn(*mut c_void, *mut c_void, *mut c_void, *mut c_void, *mut c_void)> =
+    Hook::new();
+
+/// # Safety
+/// As gtk_uri_launcher_launch(), callback NULL or a GAsyncReadyCallback
+pub unsafe fn gtk_uri_launcher_launch(launcher: *mut c_void, parent: *mut c_void, cancellable: *mut c_void,
+                                      callback: *mut c_void, data: *mut c_void) {
+    match URI_LAUNCHER_LAUNCH.get() {
+        Some(f) => unsafe { f(launcher, parent, cancellable, callback, data) },
+        None => unsafe { real_gtk_uri_launcher_launch(launcher, parent, cancellable, callback, data) },
+    }
+}
+
+extern "C" {
+    #[link_name = "g_date_time_new_now_local"]
+    fn real_g_date_time_new_now_local() -> *mut crate::glib::GDateTime;
+}
+
+/// The local time now (a new GDateTime): editor_org's dates and clocks;
+/// the test of editor_org gives a fixed time
+pub static DATE_TIME_NEW_NOW_LOCAL: Hook<unsafe fn() -> *mut c_void> = Hook::new();
+
+/// # Safety
+/// As g_date_time_new_now_local()
+pub unsafe fn g_date_time_new_now_local() -> *mut c_void {
+    match DATE_TIME_NEW_NOW_LOCAL.get() {
+        Some(f) => unsafe { f() },
+        None => unsafe { real_g_date_time_new_now_local().cast() },
+    }
+}
