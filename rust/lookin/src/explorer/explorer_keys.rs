@@ -133,7 +133,7 @@ unsafe fn selected_folder(app: *mut AppData) -> *mut c_char {
     } else {
         null_mut()
     };
-    if !path.is_null() && vfs_file_test(path, FILE_TEST_IS_DIR) == FALSE {
+    if !path.is_null() && !vfs_file_test(crate::glib::cstr(path).unwrap_or_default(), FILE_TEST_IS_DIR) {
         gffi::g_free(path.cast());
         path = null_mut();
     }

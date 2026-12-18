@@ -265,9 +265,9 @@ pub unsafe extern "C" fn ipynb_save_as(t: *mut IpynbTab) -> Gboolean {
             problem = gl::g_strdup(tr_static("Type a file name."));
         } else if !open.is_null() && open != t {
             problem = printf_s(tr_static("%s is open in another tab."), shown);
-        } else if vfs_file_test(path, gl::G_FILE_TEST_IS_DIR as c_int) != 0 {
+        } else if vfs_file_test(crate::glib::cstr(path).unwrap_or_default(), gl::G_FILE_TEST_IS_DIR as c_int) {
             problem = printf_s(tr_static("%s is a folder."), shown);
-        } else if vfs_file_test(path, gl::G_FILE_TEST_EXISTS as c_int) == 0 || confirm_replace(t, path) {
+        } else if !vfs_file_test(crate::glib::cstr(path).unwrap_or_default(), gl::G_FILE_TEST_EXISTS as c_int) || confirm_replace(t, path) {
             let json = ipynb_doc_to_json(doc(t));
             match save_json(path, json) {
                 Ok(()) => {

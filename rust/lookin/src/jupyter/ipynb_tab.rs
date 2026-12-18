@@ -493,7 +493,7 @@ unsafe fn tab_new(app: *mut AppData, name: *const c_char, path: *const c_char, d
 unsafe fn load(path: *const c_char) -> *mut IpynbDoc {
     let mut text: *mut c_char = null_mut();
     let mut len: usize = 0;
-    if vfs_is_remote(path) != 0 {
+    if vfs_is_remote(crate::glib::cstr(path).unwrap_or_default()) {
         // Over SFTP (the local folder of a machine stays empty)
         let mut size: u64 = 0;
         let bytes = vfs_read(path, MAX_NOTEBOOK_BYTES + 1, &mut size, null_mut(), null_mut()) as *mut gl::GBytes;
@@ -588,7 +588,7 @@ pub unsafe extern "C" fn ipynb_tab_new_untitled(app: *mut AppData, nb: *mut gtk:
             g_strdup_printf(c"Untitled%u.ipynb".as_ptr(), n)
         };
         let path = gl::g_build_filename(dir, name, null::<c_char>());
-        let mut taken = vfs_file_test(path, FILE_TEST_EXISTS) != 0;
+        let mut taken = vfs_file_test(crate::glib::cstr(path).unwrap_or_default(), FILE_TEST_EXISTS);
         let array = pages(app);
         let mut i = 0;
         while !taken && !array.is_null() && i < (*array).len {

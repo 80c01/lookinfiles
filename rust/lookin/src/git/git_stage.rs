@@ -294,7 +294,7 @@ pub unsafe extern "C" fn git_stage_paths(root: *const c_char, paths: *const *con
     if no_paths(paths) {
         return 1;
     }
-    if vfs_is_remote(root) != 0 {
+    if vfs_is_remote(crate::glib::cstr(root).unwrap_or_default()) {
         return run_remote_paths(root, git_stage_remote_command(paths), error);
     }
     let repo = open_repo(root, error);
@@ -347,7 +347,7 @@ pub unsafe extern "C" fn git_unstage_paths(root: *const c_char, paths: *const *c
     if no_paths(paths) {
         return 1;
     }
-    if vfs_is_remote(root) != 0 {
+    if vfs_is_remote(crate::glib::cstr(root).unwrap_or_default()) {
         return run_remote_paths(root, git_unstage_remote_command(paths), error);
     }
     let repo = open_repo(root, error);
@@ -374,7 +374,7 @@ pub unsafe extern "C" fn git_discard_paths(root: *const c_char, paths: *const *c
     if no_paths(paths) {
         return 1;
     }
-    if vfs_is_remote(root) != 0 {
+    if vfs_is_remote(crate::glib::cstr(root).unwrap_or_default()) {
         return run_remote_paths(root, git_discard_remote_command(paths), error);
     }
     let repo = open_repo(root, error);
@@ -528,7 +528,7 @@ pub unsafe extern "C" fn git_commit_staged(root: *const c_char, message: *const 
         return null_mut();
     }
     let mut result = null_mut();
-    if vfs_is_remote(root) != 0 {
+    if vfs_is_remote(crate::glib::cstr(root).unwrap_or_default()) {
         let command = git_commit_remote_command(amend);
         let out = run_remote(root, command, clean, error);
         glib::g_free(command.cast());
@@ -552,7 +552,7 @@ pub unsafe extern "C" fn git_commit_staged(root: *const c_char, message: *const 
 /// # Safety
 /// `root` is a C string
 pub unsafe extern "C" fn git_head_message(root: *const c_char) -> *mut c_char {
-    if vfs_is_remote(root) != 0 {
+    if vfs_is_remote(crate::glib::cstr(root).unwrap_or_default()) {
         let mut out = run_remote(root, c"git log -1 --format=%B 2>/dev/null".as_ptr(), null(), null_mut());
         if !out.is_null() && *out == 0 {
             glib::g_free(out.cast());

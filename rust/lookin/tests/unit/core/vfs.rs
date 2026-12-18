@@ -93,7 +93,7 @@ fn init() {
 
 fn fini() {
     // SAFETY: no session in use any more
-    unsafe { vfs_shutdown() };
+    vfs_shutdown();
     let _ = std::process::Command::new("rm").arg("-rf").arg(root()).arg(RUNTIME.get().unwrap()).status();
 }
 
@@ -131,19 +131,15 @@ fn mount(local: &str, remote: &Path) {
 fn unmount(local: &str) {
     let l = cstr(local);
     // SAFETY: a valid string
-    unsafe { vfs_unmount(l.as_ptr()) };
+    vfs_unmount(l.to_bytes());
 }
 
 fn is_remote(path: &str) -> bool {
-    let p = cstr(path);
-    // SAFETY: a valid string
-    unsafe { vfs_is_remote(p.as_ptr()) != 0 }
+    vfs_is_remote(path.as_bytes())
 }
 
 fn file_test(path: &str, test: c_int) -> bool {
-    let p = cstr(path);
-    // SAFETY: a valid string
-    unsafe { vfs_file_test(p.as_ptr(), test) != 0 }
+    vfs_file_test(path.as_bytes(), test)
 }
 
 type Err = *mut c_void;
@@ -210,11 +206,9 @@ fn remote_path() {
         (None, "", "."),
     ];
     for &(r, rel, out) in cases {
-        let rc = r.map(cstr);
-        let relc = cstr(rel);
-        // SAFETY: valid strings (root may be NULL)
-        let got = unsafe { owned(vfs_remote_path(rc.as_ref().map_or(null(), |x| x.as_ptr()), relc.as_ptr())) };
-        assert_eq!(got.as_deref(), Some(out), "{r:?} {rel:?}");
+        // None: a NULL root in C
+        let got = vfs_remote_path(r.unwrap_or_default().as_bytes(), rel.as_bytes());
+        assert_eq!(String::from_utf8(got).as_deref(), Ok(out), "{r:?} {rel:?}");
     }
 }
 

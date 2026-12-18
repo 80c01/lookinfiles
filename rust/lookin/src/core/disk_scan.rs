@@ -910,7 +910,7 @@ pub unsafe extern "C" fn disk_scan_run(s: *mut DiskScan, cancel: *mut c_void) {
     let mut st: GStatBuf = std::mem::zeroed();
     let found;
     let mut code = 0;
-    if vfs_is_remote(w.root_path) != 0 {
+    if vfs_is_remote(crate::glib::cstr(w.root_path).unwrap_or_default()) {
         // the whole tree listed there first
         w.listing = list_remote(s, w);
         let root = w.listing.as_ref().and_then(disk_remote::disk_remote_listing_root);

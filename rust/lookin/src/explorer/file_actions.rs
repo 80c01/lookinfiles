@@ -175,7 +175,7 @@ unsafe fn get_target_files_dir(app: *mut AppData) -> *mut c_char {
             gffi::g_strdup(gffi::g_get_home_dir())
         };
     }
-    if explorer_row_is(row, c"dir".as_ptr()) != FALSE && vfs_file_test((*row).path, G_FILE_TEST_IS_DIR) != FALSE {
+    if explorer_row_is(row, c"dir".as_ptr()) != FALSE && vfs_file_test(crate::glib::cstr((*row).path).unwrap_or_default(), G_FILE_TEST_IS_DIR) {
         return gffi::g_strdup((*row).path);
     }
     gffi::g_path_get_dirname((*row).path)
@@ -241,7 +241,7 @@ unsafe extern "C" fn on_create_response(_dlg: *mut c_void, response_id: c_int, u
         }
         if !is_valid_name(&name) {
             mark_invalid(run.name_entry);
-        } else if dir.is_null() || vfs_file_test(dir, G_FILE_TEST_IS_DIR) == FALSE {
+        } else if dir.is_null() || !vfs_file_test(crate::glib::cstr(dir).unwrap_or_default(), G_FILE_TEST_IS_DIR) {
             mark_invalid(run.dir_entry);
         } else {
             run.name = g::strdup(&name);
@@ -345,7 +345,7 @@ pub unsafe extern "C" fn file_action_new_file(app: *mut AppData) -> *mut c_char 
     let full_path = gffi::g_build_filename(target_dir, filename, null::<c_char>());
     if file_moves_exists(full_path) == FALSE {
         let none = gffi::g_bytes_new(null(), 0);
-        if vfs_is_remote(full_path) != FALSE {
+        if vfs_is_remote(crate::glib::cstr(full_path).unwrap_or_default()) {
             vfs_write(full_path, none.cast(), 0o644, null_mut()); // over SFTP
         } else {
             gffi::g_file_set_contents(full_path, c"".as_ptr().cast(), 0, null_mut());
@@ -377,7 +377,7 @@ pub unsafe extern "C" fn file_action_new_folder(app: *mut AppData) -> *mut c_cha
     gffi::g_free(init_dir.cast());
     let Some((folder_name, target_dir)) = made else { return null_mut() };
     let new_path = gffi::g_build_filename(target_dir, folder_name, null::<c_char>());
-    if vfs_is_remote(new_path) != FALSE {
+    if vfs_is_remote(crate::glib::cstr(new_path).unwrap_or_default()) {
         vfs_mkdir_with_parents(new_path, 0o755, null_mut()); // over SFTP
     } else {
         gffi::g_mkdir_with_parents(new_path, 0o755);
@@ -430,7 +430,7 @@ pub unsafe extern "C" fn file_action_rename_selected(app: *mut AppData) -> *mut 
     let old_name = gffi::g_path_get_basename(path);
     let format = tr("Rename “%s” to:");
     let message = gffi::g_strdup_printf(format.as_ptr(), old_name);
-    let is_dir = vfs_file_test(path, G_FILE_TEST_IS_DIR) != FALSE;
+    let is_dir = vfs_file_test(crate::glib::cstr(path).unwrap_or_default(), G_FILE_TEST_IS_DIR);
     let title = if is_dir { tr_static("Rename Folder") } else { tr_static("Rename File") };
     let (response, new_name) = run_dialog((*app).window, title, message, old_name, !is_dir, tr_static("_Rename"));
     gffi::g_free(message.cast());
@@ -480,8 +480,8 @@ pub unsafe extern "C" fn file_action_trash_selected(app: *mut AppData) -> *mut c
     }
     let mut select_path = null_mut();
     let name = gffi::g_path_get_basename(path);
-    let is_dir = vfs_file_test(path, G_FILE_TEST_IS_DIR) != FALSE;
-    let remote = vfs_is_remote(path) != FALSE; // no trash there: deleted for good
+    let is_dir = vfs_file_test(crate::glib::cstr(path).unwrap_or_default(), G_FILE_TEST_IS_DIR);
+    let remote = vfs_is_remote(crate::glib::cstr(path).unwrap_or_default()); // no trash there: deleted for good
     let format = if remote {
         if is_dir {
             tr("Delete the folder “%s” and everything in it for good? A remote machine has no trash: this cannot be undone.")

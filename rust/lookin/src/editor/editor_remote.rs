@@ -99,7 +99,7 @@ unsafe extern "C" fn on_read(_source: *mut gobject::GObject, res: *mut gio::GAsy
 /// `error` NULL or a GError location.
 pub unsafe extern "C" fn editor_remote_get_contents(path: *const c_char, contents: *mut *mut c_char, len: *mut usize,
                                                     error: *mut *mut glib::GError) -> Gboolean {
-    if vfs_is_remote(path) != 0 {
+    if vfs_is_remote(crate::glib::cstr(path).unwrap_or_default()) {
         let mut err: *mut glib::GError = null_mut();
         let bytes = vfs_read(path, u64::MAX, null_mut(), null_mut(), (&mut err as *mut *mut glib::GError).cast())
             as *mut glib::GBytes;

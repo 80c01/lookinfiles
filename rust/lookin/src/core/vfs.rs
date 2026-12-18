@@ -206,9 +206,12 @@ fn under<'a>(path: &'a [u8], prefix: &[u8]) -> Option<&'a [u8]> {
 }
 
 /// The mount path is in (a ref) and what follows it. Lock held.
-unsafe fn find_mount(st: &State, path: *const c_char) -> Option<(*mut Mount, Vec<u8>)> {
+unsafe fn find_mount(st: &State, path: &[u8]) -> Option<(*mut Mount, Vec<u8>)> {
     let mounts = st.mounts.as_ref()?;
-    let key = local_key(cstr(path)?);
+    if path.is_empty() {
+        return None;
+    }
+    let key = local_key(path);
     for &m in mounts {
         if let Some(rest) = under(&key, &(*m).key) {
             return Some((mount_ref(m), strip_slashes(rest)));
@@ -217,7 +220,7 @@ unsafe fn find_mount(st: &State, path: *const c_char) -> Option<(*mut Mount, Vec
     None
 }
 
-unsafe fn find(path: *const c_char) -> Option<(*mut Mount, Vec<u8>)> {
+unsafe fn find(path: &[u8]) -> Option<(*mut Mount, Vec<u8>)> {
     let st = state();
     find_mount(&st, path)
 }
@@ -280,25 +283,29 @@ pub unsafe extern "C" fn vfs_mount(local: *const c_char, target: *const SshTarge
     st.mounts.get_or_insert_with(Vec::new).push(m);
 }
 
-/// # Safety
-/// `local` is NULL or a C string.
-pub unsafe extern "C" fn vfs_unmount(local: *const c_char) {
-    let l = local_key(cstr(local).unwrap_or_default());
+/// Forget the mount of the local folder; its connection closes
+pub fn vfs_unmount(local: &[u8]) {
+    let l = local_key(local);
     let mut st = state();
-    if let Some(i) = st.mounts.as_ref().and_then(|v| v.iter().position(|&m| (*m).key == l)) {
-        drop_mount(&mut st, i);
+    // SAFETY: the mounts of the list, under the lock
+    unsafe {
+        if let Some(i) = st.mounts.as_ref().and_then(|v| v.iter().position(|&m| (*m).key == l)) {
+            drop_mount(&mut st, i);
+        }
     }
 }
 
-/// # Safety
-/// `path` is NULL or a C string.
-pub unsafe extern "C" fn vfs_is_remote(path: *const c_char) -> Gboolean {
-    match find(path) {
-        Some((m, _)) => {
-            mount_unref(m);
-            1
+/// The path is in the folder of a remote machine
+pub fn vfs_is_remote(path: &[u8]) -> bool {
+    // SAFETY: the mount found holds a ref, given back
+    unsafe {
+        match find(path) {
+            Some((m, _)) => {
+                mount_unref(m);
+                true
+            }
+            None => false,
         }
-        None => 0,
     }
 }
 
@@ -307,28 +314,35 @@ unsafe extern "C" fn quit_loop(data: *mut c_void) -> Gboolean {
     0
 }
 
-/// # Safety
-/// Not from the vfs thread.
-pub unsafe extern "C" fn vfs_shutdown() {
+/// Close every mount and stop the thread (not from the vfs thread)
+pub fn vfs_shutdown() {
     let mut st = state();
-    while st.mounts.as_ref().is_some_and(|v| !v.is_empty()) {
-        let last = st.mounts.as_ref().map_or(0, |v| v.len() - 1);
-        drop_mount(&mut st, last);
+    // SAFETY: the mounts, the context and the loop of the state, under the
+    // lock; the loop quits before the thread is joined, then they go
+    unsafe {
+        while st.mounts.as_ref().is_some_and(|v| !v.is_empty()) {
+            let last = st.mounts.as_ref().map_or(0, |v| v.len() - 1);
+            drop_mount(&mut st, last);
+        }
+        st.mounts = None;
+        let Some((handle, _)) = st.thread.take() else { return };
+        let (ctx, lp) = (st.context, st.loop_);
+        drop(st);
+        g_main_context_invoke(ctx, quit_loop, lp); // after the closes
+        let _ = handle.join();
+        let mut st = state();
+        g_main_loop_unref(lp);
+        g_main_context_unref(ctx);
+        st.loop_ = null_mut();
+        st.context = null_mut();
     }
-    st.mounts = None;
-    let Some((handle, _)) = st.thread.take() else { return };
-    let (ctx, lp) = (st.context, st.loop_);
-    drop(st);
-    g_main_context_invoke(ctx, quit_loop, lp); // after the closes
-    let _ = handle.join();
-    let mut st = state();
-    g_main_loop_unref(lp);
-    g_main_context_unref(ctx);
-    st.loop_ = null_mut();
-    st.context = null_mut();
 }
 
 /// The SFTP path of rel in remote_root
+pub fn vfs_remote_path(remote_root: &[u8], rel: &[u8]) -> Vec<u8> {
+    remote_path(remote_root, rel)
+}
+
 fn remote_path(remote_root: &[u8], rel: &[u8]) -> Vec<u8> {
     let root = strip_slashes(remote_root);
     let base: &[u8] = if root == b"~" {
@@ -354,25 +368,13 @@ fn remote_path(remote_root: &[u8], rel: &[u8]) -> Vec<u8> {
     }
 }
 
-/// # Safety
-/// `remote_root` and `rel` are NULL or C strings.
-pub unsafe extern "C" fn vfs_remote_path(remote_root: *const c_char, rel: *const c_char) -> *mut c_char {
-    strdup(&remote_path(cstr(remote_root).unwrap_or_default(), cstr(rel).unwrap_or_default()))
-}
-
-/// # Safety
-/// `entry` is NULL or a VfsEntry.
-pub unsafe extern "C" fn vfs_entry_free(entry: *mut c_void) {
+unsafe extern "C" fn entry_free(entry: *mut c_void) {
     let e = entry.cast::<VfsEntry>();
     if e.is_null() {
         return;
     }
     glib::g_free((*e).name.cast());
     glib::g_free(e.cast());
-}
-
-unsafe extern "C" fn entry_free(entry: *mut c_void) {
-    vfs_entry_free(entry);
 }
 
 // ---------------------------------------------------------------------------
@@ -464,7 +466,7 @@ unsafe fn mount_client(m: *mut Mount, no_login: bool, error: *mut *mut c_void) -
 
 /// The job of path, or NULL (not remote: error set)
 unsafe fn job_new(path: *const c_char, error: *mut *mut c_void) -> *mut Job {
-    let Some((m, rel)) = find(path) else {
+    let Some((m, rel)) = find(cstr(path).unwrap_or_default()) else {
         set_error(error, IO_ERROR_NOT_SUPPORTED, &tr("not a folder of a remote machine"));
         return null_mut();
     };
@@ -652,13 +654,15 @@ pub unsafe extern "C" fn vfs_exec(path: *const c_char, command: *const c_char, i
     ok
 }
 
-/// # Safety
-/// `path` is NULL or a C string.
-pub unsafe extern "C" fn vfs_mount_of(path: *const c_char) -> *mut c_char {
-    let Some((m, _)) = find(path) else { return null_mut() };
-    let local = strdup(&(*m).local);
-    mount_unref(m);
-    local
+/// The local folder of the mount path is in
+pub fn vfs_mount_of(path: &[u8]) -> Option<Vec<u8>> {
+    // SAFETY: the mount found holds a ref, given back
+    unsafe {
+        let (m, _) = find(path)?;
+        let local = (*m).local.clone();
+        mount_unref(m);
+        Some(local)
+    }
 }
 
 /// # Safety
@@ -979,7 +983,7 @@ pub unsafe extern "C" fn vfs_mkdir_with_parents(path: *const c_char, mode: u32, 
     g_clear_error(&mut err);
     let parent = g_path_get_dirname(path);
     let mut ok = 1;
-    if cstr(parent) != cstr(path) && vfs_is_remote(parent) != 0 {
+    if cstr(parent) != cstr(path) && vfs_is_remote(cstr(parent).unwrap_or_default()) {
         ok = vfs_mkdir_with_parents(parent, mode, error);
     }
     glib::g_free(parent.cast());
@@ -1005,7 +1009,7 @@ pub unsafe extern "C" fn vfs_remove(path: *const c_char, error: *mut *mut c_void
 /// `path` is a C string; `error` NULL or a GError location.
 pub unsafe extern "C" fn vfs_delete_tree(path: *const c_char, error: *mut *mut c_void) -> Gboolean {
     let p = glib::cstring(&strip_slashes(cstr(path).unwrap_or_default()));
-    let is_mount = match find(p.as_ptr()) {
+    let is_mount = match find(p.as_bytes()) {
         Some((m, rel)) => {
             mount_unref(m);
             rel.is_empty()
@@ -1055,7 +1059,7 @@ pub unsafe extern "C" fn vfs_rename(from: *const c_char, to: *const c_char, repl
     if j.is_null() {
         return 0;
     }
-    let found = find(to);
+    let found = find(cstr(to).unwrap_or_default());
     let same = matches!(found, Some((m2, _)) if m2 == (*j).m);
     if !same {
         if let Some((m2, _)) = found {
@@ -1074,29 +1078,34 @@ pub unsafe extern "C" fn vfs_rename(from: *const c_char, to: *const c_char, repl
     plain(j, error)
 }
 
-/// # Safety
-/// `path` is NULL or a C string.
-pub unsafe extern "C" fn vfs_file_test(path: *const c_char, test: c_int) -> Gboolean {
-    if path.is_null() {
-        return 0;
+/// g_file_test() of a local path; a stat over SFTP for a remote one
+pub fn vfs_file_test(path: &[u8], test: c_int) -> bool {
+    if path.is_empty() {
+        return false;
     }
-    if vfs_is_remote(path) != 0 {
-        let mut e: VfsEntry = std::mem::zeroed();
-        let mut err = null_mut();
-        if vfs_stat(path, &mut e, null_mut(), &mut err) != 0 {
-            return (test & FILE_TEST_EXISTS != 0 || (test & FILE_TEST_IS_DIR != 0 && e.is_dir != 0) || (test & FILE_TEST_IS_REGULAR != 0 && e.is_dir == 0)) as Gboolean;
+    let c = glib::cstring(path);
+    let remote = vfs_is_remote(path);
+    let mut e = VfsEntry { name: null_mut(), is_dir: 0, is_link: 0, mtime: 0, size: 0 };
+    let mut err = null_mut();
+    // SAFETY: a C string, an entry and an error location of ours; the
+    // error of a failed stat freed
+    unsafe {
+        if !remote {
+            return g_file_test(c.as_ptr(), test) != 0;
         }
-        glib::g_error_free(err);
-        return 0;
+        if vfs_stat(c.as_ptr(), &mut e, null_mut(), &mut err) == 0 {
+            glib::g_error_free(err);
+            return false;
+        }
     }
-    g_file_test(path, test)
+    test & FILE_TEST_EXISTS != 0 || (test & FILE_TEST_IS_DIR != 0 && e.is_dir != 0) || (test & FILE_TEST_IS_REGULAR != 0 && e.is_dir == 0)
 }
 
 /// # Safety
 /// `path` is a C string; `contents` a location; `len` NULL or a location;
 /// `error` NULL or a GError location.
 pub unsafe extern "C" fn vfs_file_get_contents(path: *const c_char, max: u64, contents: *mut *mut c_char, len: *mut usize, error: *mut *mut c_void) -> Gboolean {
-    if vfs_is_remote(path) == 0 {
+    if !vfs_is_remote(cstr(path).unwrap_or_default()) {
         return g_file_get_contents(path, contents, len, error);
     }
     let mut size = 0u64;

@@ -88,7 +88,7 @@ fn init() {
 
 fn fini() {
     // SAFETY: no session in use any more
-    unsafe { vfs_shutdown() };
+    vfs_shutdown();
     let _ = std::process::Command::new("rm").arg("-rf").arg(root()).arg(RUNTIME.get().unwrap()).status();
 }
 

@@ -58,7 +58,7 @@ unsafe fn build(a: *const c_char, b: *const c_char) -> CString {
 /// The .tex files of dir, sorted
 unsafe fn tex_files(dir: *const c_char) -> Vec<CString> {
     let mut names = Vec::new();
-    if vfs_is_remote(dir) != 0 {
+    if vfs_is_remote(crate::glib::cstr(dir).unwrap_or_default()) {
         let entries = vfs_list(dir, null_mut(), null_mut());
         for &e in glib::ptr_array_items::<VfsEntry>(entries) {
             let n = cstr((*e).name).unwrap_or_default();
@@ -126,12 +126,12 @@ pub unsafe extern "C" fn task_latex_root(path: *const c_char) -> *mut c_char {
     if let Some(magic) = latex_root_magic(own.to_bytes()) {
         let magic = cstring(&magic);
         root = g_canonicalize_filename(magic.as_ptr(), dir.as_ptr());
-        if vfs_file_test(root, FILE_TEST_IS_REGULAR) == 0 && !cstr(root).unwrap_or_default().ends_with(b".tex") {
+        if !vfs_file_test(crate::glib::cstr(root).unwrap_or_default(), FILE_TEST_IS_REGULAR) && !cstr(root).unwrap_or_default().ends_with(b".tex") {
             let with_ext = glib::strdup(&[cstr(root).unwrap_or_default(), b".tex"].concat());
             glib::g_free(root.cast());
             root = with_ext;
         }
-        if vfs_file_test(root, FILE_TEST_IS_REGULAR) == 0 {
+        if !vfs_file_test(crate::glib::cstr(root).unwrap_or_default(), FILE_TEST_IS_REGULAR) {
             glib::g_free(root.cast());
             root = null_mut();
         }
@@ -148,7 +148,7 @@ pub unsafe extern "C" fn task_latex_root(path: *const c_char) -> *mut c_char {
         let parent = owned(glib::g_path_get_dirname(dir.as_ptr())).unwrap_or_default();
         let mut c = Candidates::default();
         add_candidates(dir.as_ptr(), b"", path, &base, &mut c);
-        let mount = owned(vfs_mount_of(dir.as_ptr()));
+        let mount = vfs_mount_of(dir.to_bytes()).map(|m| cstring(&m));
         // Not above the folder a remote machine is seen at
         if c.names.is_empty() && parent != dir && mount.as_ref() != Some(&dir) {
             add_candidates(parent.as_ptr(), b"../", path, &stem_up, &mut c);
@@ -203,7 +203,7 @@ unsafe fn latex_tasks(tasks: &mut Vec<TaskDef>, root_c: &CStr) {
     let text = read_text(root);
     let engine = latex_root_engine(text.as_ref().map_or(&b""[..], |t| t.to_bytes()));
     // On a remote machine latexmk is run there (TeX Live has it)
-    let remote = vfs_is_remote(root) != 0;
+    let remote = vfs_is_remote(crate::glib::cstr(root).unwrap_or_default());
     let latexmk = if remote { Some(c"latexmk".to_owned()) } else { owned(g_find_program_in_path(c"latexmk".as_ptr())) };
     let tectonic = if latexmk.is_none() { owned(g_find_program_in_path(c"tectonic".as_ptr())) } else { None };
     let engine_name = latex_root_engine_name(engine);
@@ -215,7 +215,7 @@ unsafe fn latex_tasks(tasks: &mut Vec<TaskDef>, root_c: &CStr) {
         // A latexmkrc of the project chooses the engine itself
         let rc = build(dir.as_ptr(), c"latexmkrc".as_ptr());
         let dot_rc = build(dir.as_ptr(), c".latexmkrc".as_ptr());
-        if vfs_file_test(rc.as_ptr(), FILE_TEST_EXISTS) == 0 && vfs_file_test(dot_rc.as_ptr(), FILE_TEST_EXISTS) == 0 {
+        if !vfs_file_test(rc.to_bytes(), FILE_TEST_EXISTS) && !vfs_file_test(dot_rc.to_bytes(), FILE_TEST_EXISTS) {
             argv.push(match engine {
                 ENGINE_XELATEX => c"-pdfxe",
                 ENGINE_LUALATEX => c"-pdflua",

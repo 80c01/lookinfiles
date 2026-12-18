@@ -378,7 +378,7 @@ unsafe fn refresh(v: *mut View) {
         return;
     }
     let path = (*tab).path;
-    if vfs_is_remote(path) != FALSE {
+    if vfs_is_remote(crate::glib::cstr(path).unwrap_or_default()) {
         show_empty(v, tr_static("Debugging on a remote machine is not supported yet"));
         return;
     }

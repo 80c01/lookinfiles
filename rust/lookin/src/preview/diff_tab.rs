@@ -524,7 +524,7 @@ unsafe extern "C" fn diff_task_data_free(data: *mut c_void) {
 /// (*too_large then)
 unsafe fn load_bytes(path: *const c_char, len: &mut usize, too_large: &mut bool) -> *mut c_char {
     *too_large = false;
-    if vfs_is_remote(path) != 0 {
+    if vfs_is_remote(crate::glib::cstr(path).unwrap_or_default()) {
         let mut size: u64 = 0;
         let bytes: *mut glib::GBytes = vfs_read(path, DIFF_MAX_BYTES + 1, &mut size, null_mut(), null_mut()).cast();
         if bytes.is_null() {
@@ -608,7 +608,7 @@ unsafe extern "C" fn diff_worker(task: *mut gio::GTask, _source: *mut gobject::G
         }
     } else if (*td).src_kind == DIFF_SRC_HEAD {
         // A remote machine's file: from the copy of its repository's .git
-        l_text = if vfs_is_remote((*td).right_path) != 0 {
+        l_text = if vfs_is_remote(crate::glib::cstr((*td).right_path).unwrap_or_default()) {
             git_mirror_head_blob((*td).right_path, &mut l_len, cancellable.cast())
         } else {
             git_read_head_blob((*td).right_path, &mut l_len)

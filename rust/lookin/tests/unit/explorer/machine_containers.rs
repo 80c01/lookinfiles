@@ -108,7 +108,7 @@ fn init() {
 
 fn fini() {
     // SAFETY: no mount used after this
-    unsafe { vfs_shutdown() };
+    vfs_shutdown();
     let runtime = RUNTIME.with_borrow(String::clone);
     let _ = std::process::Command::new("/bin/rm").args(["-rf", &runtime]).status();
 }

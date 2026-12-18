@@ -578,6 +578,6 @@ fn remote() {
     assert!(!there("rmt/olddir"));
     world_free(&w);
     // SAFETY: the mount of this case
-    unsafe { vfs_unmount(local.as_ptr()) };
+    vfs_unmount(local.to_bytes());
     let _ = std::fs::remove_file(&sock);
 }

@@ -74,7 +74,7 @@ pub type GitChangesWrittenFunc = Option<unsafe extern "C" fn(data: *mut c_void)>
 /// The work tree of a remote machine: git run there (git_worktree_remote)
 unsafe fn read_changes(root: *const c_char, max: c_uint, cancel: *mut gio::GCancellable, more: *mut Gboolean)
                        -> *mut gffi::GPtrArray {
-    if vfs_is_remote(root) != FALSE {
+    if vfs_is_remote(crate::glib::cstr(root).unwrap_or_default()) {
         git_remote_read_changes(root, max, cancel.cast(), more).cast()
     } else {
         git_read_changes(root, max, cancel.cast(), more).cast()
@@ -82,7 +82,7 @@ unsafe fn read_changes(root: *const c_char, max: c_uint, cancel: *mut gio::GCanc
 }
 
 unsafe fn count_changes(root: *const c_char, cancel: *mut gio::GCancellable) -> c_int {
-    if vfs_is_remote(root) != FALSE {
+    if vfs_is_remote(crate::glib::cstr(root).unwrap_or_default()) {
         git_remote_count_changes(root, cancel.cast())
     } else {
         git_count_changes(root, cancel.cast())
@@ -90,7 +90,7 @@ unsafe fn count_changes(root: *const c_char, cancel: *mut gio::GCancellable) -> 
 }
 
 unsafe fn change_patch(root: *const c_char, path: *const c_char, group: c_int) -> *mut c_char {
-    if vfs_is_remote(root) != FALSE {
+    if vfs_is_remote(crate::glib::cstr(root).unwrap_or_default()) {
         git_remote_change_patch(root, path, group)
     } else {
         git_change_patch(root, path, group)

@@ -205,7 +205,7 @@ unsafe fn update_root(app: *mut AppData, dir: *const c_char, reload: Gboolean) {
         return;
     }
 
-    if !dir.is_null() && vfs_is_remote(dir) != FALSE {
+    if !dir.is_null() && vfs_is_remote(crate::glib::cstr(dir).unwrap_or_default()) {
         update_remote(g, dir, reload);
         return;
     }

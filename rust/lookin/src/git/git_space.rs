@@ -261,7 +261,7 @@ pub unsafe extern "C" fn git_space_compute(scan: *mut DiskScan, cancel: *mut c_v
     }
     let canon = g_canonicalize_filename(root, null());
     // git run on the machine, the sizes from the scan's listing
-    let remote = vfs_is_remote(canon) != 0;
+    let remote = vfs_is_remote(crate::glib::cstr(canon).unwrap_or_default());
     let top = if remote { git_remote_top(canon, cancel) } else { find_git_root(canon) };
     if top.is_null() {
         glib::g_free(canon.cast());

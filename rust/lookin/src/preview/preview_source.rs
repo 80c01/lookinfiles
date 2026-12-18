@@ -33,7 +33,7 @@ pub struct PreviewSource {
 
 /// The stamp of path (as file_stamp_read(); a remote file's has no inode)
 pub unsafe extern "C" fn preview_source_stamp(path: *const c_char, stamp: *mut FileStamp) -> Gboolean {
-    if !path.is_null() && vfs_is_remote(path) != 0 {
+    if !path.is_null() && vfs_is_remote(crate::glib::cstr(path).unwrap_or_default()) {
         let mut e: VfsEntry = std::mem::zeroed();
         let mut error: *mut c_void = null_mut();
         if vfs_stat(path, &mut e, null_mut(), &mut error) != 0 {
@@ -55,7 +55,7 @@ pub unsafe extern "C" fn preview_source_open(path: *const c_char, head: Gboolean
     if path.is_null() {
         return null_mut();
     }
-    if vfs_is_remote(path) != 0 {
+    if vfs_is_remote(crate::glib::cstr(path).unwrap_or_default()) {
         let mut error: *mut c_void = null_mut();
         let bytes = vfs_read(path, if head != 0 { PREVIEW_BYTES as u64 } else { u64::MAX }, null_mut(), cancel, &mut error);
         if !bytes.is_null() {
@@ -108,7 +108,7 @@ pub unsafe extern "C" fn preview_source_image_file(path: *const c_char) -> *mut 
     if path.is_null() {
         return null_mut();
     }
-    if vfs_is_remote(path) == 0 {
+    if !vfs_is_remote(crate::glib::cstr(path).unwrap_or_default()) {
         return if gffi::g_file_test(path, FILE_TEST_IS_REGULAR) != 0 { gffi::g_strdup(path) } else { null_mut() };
     }
     if gffi::g_main_context_is_owner(gffi::g_main_context_default()) != 0 {
@@ -126,7 +126,7 @@ pub unsafe extern "C" fn preview_source_image_file(path: *const c_char) -> *mut 
 /// why, unset when path is not remote). Caller frees.
 pub unsafe extern "C" fn preview_source_local(path: *const c_char, player: Gboolean, cancel: *mut c_void,
                                               error: *mut *mut c_void) -> *mut c_char {
-    if path.is_null() || vfs_is_remote(path) == 0 {
+    if path.is_null() || !vfs_is_remote(crate::glib::cstr(path).unwrap_or_default()) {
         return null_mut();
     }
     let local = vfs_cache_copy(path, if player != 0 { PLAYER_COPY_MAX_BYTES } else { COPY_MAX_BYTES }, cancel, error);

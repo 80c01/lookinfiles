@@ -616,7 +616,7 @@ pub unsafe extern "C" fn deep_search_run(s: *mut DeepSearch, cancel: *mut c_void
         return;
     }
     (*s).cancel = cancel;
-    if vfs_is_remote((*s).root) != 0 {
+    if vfs_is_remote(crate::glib::cstr((*s).root).unwrap_or_default()) {
         let end = run_remote(&*s);
         finish(&*s, end);
         (*s).cancel = null_mut();

@@ -32,7 +32,7 @@ pub unsafe extern "C" fn preview_show_path(app: *mut AppData, path: *const c_cha
         return;
     }
     let name = glib::g_path_get_basename(path);
-    if vfs_file_test(path, glib::G_FILE_TEST_IS_DIR as c_int) != 0 {
+    if vfs_file_test(crate::glib::cstr(path).unwrap_or_default(), glib::G_FILE_TEST_IS_DIR as c_int) {
         // Leave the player page before stopping it (its controls must not be
         // redrawn unallocated)
         if !(*app).preview_stack.is_null() {

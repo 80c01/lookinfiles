@@ -671,7 +671,7 @@ fn actions() {
     unsafe { vfs_mount(root_c.as_ptr(), &target, c"/srv".as_ptr()) };
     click(Some("data.bin"), "Open With Default App");
     // SAFETY: a C string
-    unsafe { vfs_unmount(root_c.as_ptr()) };
+    vfs_unmount(root_c.to_bytes());
     assert_eq!(calls(), "[notice Opening with another application is not available on a remote machine yet]");
     if browser_available() != 0 {
         let n = n_pages();

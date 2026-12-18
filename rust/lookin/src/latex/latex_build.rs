@@ -95,7 +95,7 @@ unsafe extern "C" fn find_pdf_thread(task: *mut gio::GTask, _source: *mut gobjec
     let root = task_latex_root((*job).saved);
     if !root.is_null() {
         (*job).pdf = task_latex_output(root, c".pdf".as_ptr());
-        if vfs_file_test((*job).pdf, gffi::G_FILE_TEST_IS_REGULAR as c_int) == 0 {
+        if !vfs_file_test(crate::glib::cstr((*job).pdf).unwrap_or_default(), gffi::G_FILE_TEST_IS_REGULAR as c_int) {
             gffi::g_free((*job).pdf.cast());
             (*job).pdf = null_mut();
         }

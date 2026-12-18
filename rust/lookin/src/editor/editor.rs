@@ -468,7 +468,7 @@ pub unsafe extern "C" fn editor_open_text_file(app: *mut AppData, name: *const c
         }
     }
 
-    if vfs_is_remote(full) != FALSE {
+    if vfs_is_remote(crate::glib::cstr(full).unwrap_or_default()) {
         // read over SFTP, off the interface thread
         editor_remote_open(app, name, full);
         return;
@@ -816,7 +816,7 @@ pub unsafe extern "C" fn editor_open_at(app: *mut AppData, path: *const c_char, 
     if !tab.is_null() {
         editor_open_file(app, (*tab).name, (*tab).path);
     } else {
-        if vfs_file_test(path, glib::G_FILE_TEST_IS_REGULAR as c_int) == FALSE {
+        if !vfs_file_test(crate::glib::cstr(path).unwrap_or_default(), glib::G_FILE_TEST_IS_REGULAR as c_int) {
             return null_mut();
         }
         let name = glib::g_path_get_basename(path);

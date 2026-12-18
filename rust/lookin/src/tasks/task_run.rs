@@ -437,7 +437,7 @@ unsafe extern "C" fn log_thread(task: *mut gio::GTask, _source: *mut gobject::GO
     }
     gffi::g_free(log_path.cast());
     job.pdf = task_latex_output(job.root, c".pdf".as_ptr());
-    if vfs_file_test(job.pdf, gffi::G_FILE_TEST_IS_REGULAR as c_int) == 0 {
+    if !vfs_file_test(crate::glib::cstr(job.pdf).unwrap_or_default(), gffi::G_FILE_TEST_IS_REGULAR as c_int) {
         gffi::g_free(job.pdf.cast());
         job.pdf = null_mut();
     }
@@ -863,7 +863,7 @@ unsafe fn start_run(app: *mut AppData, def: &TaskDef, project: *const c_char, qu
     let d = def;
     // A LaTeX document: its PDF in the preview comes first
     let page = task_page_begin(app, d.label.as_ptr(), d.dir.as_ptr(), (!quiet && d.tex_root.is_none()) as Gboolean);
-    let r = if vfs_is_remote(d.dir.as_ptr()) != 0 { start_remote(app, def, page) } else { start_local(app, def, page) };
+    let r = if vfs_is_remote(d.dir.to_bytes()) { start_remote(app, def, page) } else { start_local(app, def, page) };
     if r.is_null() {
         tell_pending(app, TASK_RUN_FAILED);
         return;

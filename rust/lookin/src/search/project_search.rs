@@ -209,7 +209,7 @@ unsafe extern "C" fn search_thread(_task: *mut gio::GTask, _source: *mut gobject
     let mut f = Filter { include: globs(&s.scope.include), exclude: globs(&s.scope.exclude) };
     let fp: *mut Filter = &mut f;
     let xml_name = if s.area.is_null() { std::ptr::null() } else { (*s.area).xml_name };
-    if vfs_is_remote(s.root) != 0 {
+    if vfs_is_remote(crate::glib::cstr(s.root).unwrap_or_default()) {
         // grep on the machine, the matches checked here
         let mut error: *mut gffi::GError = null_mut();
         s.refs = remote_search_files(s.root, s.query, (&s.opts as *const TextSearchOptions).cast(),

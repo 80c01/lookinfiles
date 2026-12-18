@@ -57,7 +57,7 @@ unsafe fn type_is(row: Row, types: &[&CStr]) -> bool {
 }
 
 unsafe fn reload_directory_with_selection(app: *mut AppData, new_dir: *const c_char, select_name: *const c_char) {
-    if vfs_file_test(new_dir, FILE_TEST_IS_DIR) == FALSE {
+    if !vfs_file_test(crate::glib::cstr(new_dir).unwrap_or_default(), FILE_TEST_IS_DIR) {
         return;
     }
     if !(*app).preview_cancellable.is_null() {
@@ -135,7 +135,7 @@ pub unsafe extern "C" fn navigate_to_path(app: *mut AppData, path: *const c_char
     if app.is_null() || path.is_null() {
         return;
     }
-    if vfs_file_test(path, FILE_TEST_IS_DIR) != FALSE {
+    if vfs_file_test(crate::glib::cstr(path).unwrap_or_default(), FILE_TEST_IS_DIR) {
         reload_directory_with_selection(app, path, null());
         return;
     }

@@ -219,7 +219,7 @@ unsafe fn commands_for(ci: *mut CodeIntel, tab: *mut EditorTab) -> *mut *mut c_c
     if lang == LANG_NONE {
         return null_mut();
     }
-    if vfs_is_remote((*tab).path) != 0 {
+    if vfs_is_remote(crate::glib::cstr((*tab).path).unwrap_or_default()) {
         cached((*ci).remote_commands, lang, lsp_config_command_lines)
     } else {
         cached((*ci).commands, lang, lsp_config_command)
@@ -252,7 +252,7 @@ unsafe fn server_key(ci: *mut CodeIntel, tab: *mut EditorTab, argv_out: Option<&
     if argv.is_null() {
         return null_mut();
     }
-    let root = if vfs_is_remote((*tab).path) != 0 { remote_project_root(tab) } else { code_index_project_root((*tab).path) };
+    let root = if vfs_is_remote(crate::glib::cstr((*tab).path).unwrap_or_default()) { remote_project_root(tab) } else { code_index_project_root((*tab).path) };
     if root.is_null() {
         return null_mut();
     }
@@ -276,7 +276,7 @@ unsafe fn server_key(ci: *mut CodeIntel, tab: *mut EditorTab, argv_out: Option<&
 /// PATH: ~/.local/bin...), the paths of the messages mapped between the
 /// machine's folder here and there. NULL when it cannot start.
 unsafe fn start_remote(ci: *mut CodeIntel, lines: *mut *mut c_char, root: *const c_char, app: *mut AppData) -> *mut LspClient {
-    let mount = vfs_mount_of(root);
+    let mount = vfs_mount_of(crate::glib::cstr(root).unwrap_or_default()).map_or(null_mut(), |m| strdup(&m));
     if mount.is_null() {
         remote_trace(|| "lsp: the project is on no mounted machine".into());
         return null_mut();
@@ -339,7 +339,7 @@ unsafe fn server_for(app: *mut AppData, tab: *mut EditorTab, start: bool) -> *mu
     let mut root: *mut c_char = null_mut();
     let key = server_key(ci, tab, Some(&mut argv), Some(&mut root));
     if key.is_null() {
-        if start && !tab.is_null() && vfs_is_remote((*tab).path) != 0 {
+        if start && !tab.is_null() && vfs_is_remote(crate::glib::cstr((*tab).path).unwrap_or_default()) {
             let lang = tab_lang(tab);
             remote_trace(|| format!("lsp: no server for this remote file (language {lang})"));
         }
@@ -360,8 +360,8 @@ unsafe fn server_for(app: *mut AppData, tab: *mut EditorTab, start: bool) -> *mu
         s = null_mut();
     }
     if s.is_null() && start {
-        let remote_root = vfs_is_remote(root) != 0;
-        if vfs_is_remote((*tab).path) != 0 && !remote_root {
+        let remote_root = vfs_is_remote(crate::glib::cstr(root).unwrap_or_default());
+        if vfs_is_remote(crate::glib::cstr((*tab).path).unwrap_or_default()) && !remote_root {
             remote_trace(|| "lsp: the project of a remote file is not on its machine".into());
         }
         let client = if remote_root {

@@ -399,7 +399,7 @@ fn edges() {
         assert!(app_notice_get(app, null_mut(), null_mut()).is_null());
         assert!(remote_path_refuse(app, c"/vfs-rp/a".as_ptr(), c"Not on remote machines".as_ptr()) != 0);
         assert_eq!(borrowed(app_notice_get(app, null_mut(), null_mut())), Some("Not on remote machines"));
-        vfs_unmount(c"/vfs-rp".as_ptr());
+        vfs_unmount(b"/vfs-rp");
     }
 
     // A machine without name nor host holds the path first: written by

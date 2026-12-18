@@ -377,7 +377,7 @@ pub unsafe extern "C" fn remote_path_parse(app: *mut AppData, text: *const c_cha
 /// # Safety
 /// `app` NULL or the application, `path` and `message` NULL or C strings.
 pub unsafe extern "C" fn remote_path_refuse(app: *mut AppData, path: *const c_char, message: *const c_char) -> Gboolean {
-    if path.is_null() || vfs_is_remote(path) == FALSE {
+    if path.is_null() || !vfs_is_remote(crate::glib::cstr(path).unwrap_or_default()) {
         return FALSE;
     }
     app_notice(app, message, FALSE);

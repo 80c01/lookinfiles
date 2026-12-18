@@ -92,7 +92,7 @@ unsafe extern "C" fn chunk_task_free(data: *mut c_void) {
 /// Up to PREVIEW_BYTES bytes of path from offset on (over SFTP for a remote
 /// machine's file); None when it cannot be read
 unsafe fn read_chunk(path: *const c_char, offset: i64, cancel: *mut gio::GCancellable) -> Option<Vec<u8>> {
-    if vfs_is_remote(path) != 0 {
+    if vfs_is_remote(crate::glib::cstr(path).unwrap_or_default()) {
         let bytes = vfs_read_range(path, offset as u64, PREVIEW_BYTES as u64, null_mut(), cancel.cast(), null_mut())
             as *mut glib::GBytes;
         if bytes.is_null() {

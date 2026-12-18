@@ -44,7 +44,7 @@ fn save_remote(path: &CStr, text: &[u8]) -> Option<Result<(), gtk4::glib::Error>
     // SAFETY: a C string, a GBytes of ours unreffed once, an error location
     // whose GError is taken over
     let (ok, error): (bool, Option<gtk4::glib::Error>) = unsafe {
-        if vfs::vfs_is_remote(path.as_ptr()) == 0 {
+        if !vfs::vfs_is_remote(path.to_bytes()) {
             return None;
         }
         let bytes = glib::bytes_new(text);

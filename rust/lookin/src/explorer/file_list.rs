@@ -108,7 +108,7 @@ unsafe extern "C" fn git_scan_thread_func(task: *mut gio::GTask, _source: *mut g
                                           cancellable: *mut gio::GCancellable) {
     let td = &mut *(data as *mut GitScanTaskData);
     let start = profile::start();
-    if vfs_is_remote(td.base_dir) != FALSE {
+    if vfs_is_remote(crate::glib::cstr(td.base_dir).unwrap_or_default()) {
         // git status run on the machine
         td.state = git_remote_scan(td.base_dir, cancellable.cast());
         profile::done(start, || [b"remote git status ", bytes(td.base_dir), b" (worker)"].concat());

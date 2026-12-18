@@ -895,7 +895,7 @@ unsafe fn run_checks(st: *mut DiagTab) {
     let config_ini = gffi::g_build_filename(dir, c"lsp.ini".as_ptr(), null::<c_char>());
     gffi::g_free(dir.cast());
     let base = (*(*st).app).base_dir;
-    let folder = if !base.is_null() && gffi::g_path_is_absolute(base) != 0 && vfs_is_remote(base) == 0 {
+    let folder = if !base.is_null() && gffi::g_path_is_absolute(base) != 0 && !vfs_is_remote(crate::glib::cstr(base).unwrap_or_default()) {
         gffi::g_strdup(base)
     } else {
         null_mut()

@@ -71,7 +71,7 @@ fn init() {
 
 fn fini() {
     // SAFETY: no session in use any more
-    unsafe { vfs_shutdown() };
+    vfs_shutdown();
     let _ = std::process::Command::new("rm").arg("-rf").arg(root()).arg(runtime()).status();
 }
 
@@ -293,11 +293,11 @@ fn remote() {
     std::fs::remove_file(&sock).unwrap();
     // SAFETY: valid strings and target
     unsafe {
-        vfs_unmount(mnt.as_ptr());
+        vfs_unmount(mnt.to_bytes());
         vfs_mount(mnt.as_ptr(), &t, rootc.as_ptr());
     }
     assert!(!stamp(rpath, &mut st));
     assert!(open(rpath, true).is_null());
     // SAFETY: a C string
-    unsafe { vfs_unmount(mnt.as_ptr()) };
+    vfs_unmount(mnt.to_bytes());
 }

@@ -287,7 +287,7 @@ pub unsafe extern "C" fn on_viewer_key_press(_controller: *mut gtk::GtkEventCont
         }
         gdk::GDK_KEY_e | gdk::GDK_KEY_E => {
             if !preview_state_path(app).is_null() && !preview_state_name(app).is_null() {
-                if vfs_file_test(preview_state_path(app), G_FILE_TEST_IS_DIR) != FALSE {
+                if vfs_file_test(crate::glib::cstr(preview_state_path(app)).unwrap_or_default(), G_FILE_TEST_IS_DIR) {
                     return FALSE;
                 }
                 if file_kind_is_media(preview_state_kind(app)) {

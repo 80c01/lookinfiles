@@ -280,7 +280,7 @@ pub unsafe extern "C" fn dir_scan_read(dirname: *const c_char, show_hidden: Gboo
     n.children = g_ptr_array_new();
     let show_hidden = show_hidden != 0;
     let mut read = false;
-    if vfs_is_remote(dirname) != 0 {
+    if vfs_is_remote(crate::glib::cstr(dirname).unwrap_or_default()) {
         read = read_remote(n, show_hidden, cancellable);
     }
     if !read && n.unreadable == 0 && !read_local(n, show_hidden, cancellable) {
@@ -412,7 +412,7 @@ pub unsafe extern "C" fn dir_scan_collect_expand_all(base: *const c_char, show_h
     let mut rows: c_uint = 0;
     while let Some(dirname) = queue.pop_front() {
         let go = rows < max_rows && !cancelled(cancellable);
-        let is_remote = vfs_is_remote(dirname) != 0;
+        let is_remote = vfs_is_remote(crate::glib::cstr(dirname).unwrap_or_default());
         let remote = if go && is_remote { vfs_list(dirname, cancellable, null_mut()) } else { null_mut() };
         let dir = if go && !is_remote { g_dir_open(dirname, 0, null_mut()) } else { null_mut() };
         if !remote.is_null() {

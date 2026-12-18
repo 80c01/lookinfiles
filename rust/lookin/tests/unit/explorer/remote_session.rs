@@ -500,7 +500,7 @@ fn notice_now() -> Option<&'static str> {
 
 fn remote(p: *const c_char) -> bool {
     // SAFETY: a C string
-    unsafe { vfs_is_remote(p) != 0 }
+    unsafe { vfs_is_remote(lookin::glib::cstr(p).unwrap_or_default()) }
 }
 
 fn open_master(rm: *mut RemoteMachine) {

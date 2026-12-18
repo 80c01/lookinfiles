@@ -755,7 +755,7 @@ unsafe fn start(app: *mut AppData, tab: *mut EditorTab, ask: bool) {
         msg_tab(app, tab, tr_static("Open a file of the program to debug, then F5"));
         return;
     }
-    if vfs_is_remote((*tab).path) != FALSE {
+    if vfs_is_remote(crate::glib::cstr((*tab).path).unwrap_or_default()) {
         msg_tab(app, tab, tr_static("Debugging on a remote machine is not supported yet"));
         return;
     }

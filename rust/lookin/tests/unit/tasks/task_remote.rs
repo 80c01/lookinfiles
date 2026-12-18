@@ -72,11 +72,8 @@ fn init() {
 }
 
 fn fini() {
-    // SAFETY: the mount of init
-    unsafe {
-        vfs_unmount(c"/virtual/t".as_ptr());
-        vfs_shutdown();
-    }
+    vfs_unmount(b"/virtual/t"); // the mount of init
+    vfs_shutdown();
     if let Some((tmp, runtime, tools)) = DIRS.with(|d| d.borrow_mut().take()) {
         for d in [tmp, runtime, tools] {
             let _ = std::fs::remove_dir_all(d);

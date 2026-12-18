@@ -369,7 +369,7 @@ pub unsafe extern "C" fn editor_tab_show_context_menu(app: *mut AppData, tab: *m
         }
         // A remote machine's file: in the repository the explorer's git status read there
         if path_copy_has_relative(path) != FALSE
-            || (vfs_is_remote(path) != FALSE && git_state_covers((*app).git_state.cast(), path) != FALSE)
+            || (vfs_is_remote(crate::glib::cstr(path).unwrap_or_default()) && git_state_covers((*app).git_state.cast(), path) != FALSE)
         {
             tab_menu_item(bx, popover, app, tab, tr_static("Compare with HEAD"), null_mut(), TAB_ACTION_COMPARE_HEAD);
         }

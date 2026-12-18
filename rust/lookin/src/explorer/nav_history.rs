@@ -148,7 +148,7 @@ unsafe fn walk(app: *mut AppData, back: bool) -> *mut c_char {
         if loc.is_null() {
             return null_mut();
         }
-        if gffi::g_strcmp0((*loc).path, (*app).base_dir) != 0 && vfs_file_test((*loc).path, G_FILE_TEST_IS_DIR) != FALSE {
+        if gffi::g_strcmp0((*loc).path, (*app).base_dir) != 0 && vfs_file_test(crate::glib::cstr((*loc).path).unwrap_or_default(), G_FILE_TEST_IS_DIR) {
             WALKING.set(true);
             return gffi::g_strdup((*loc).path);
         }
@@ -191,7 +191,7 @@ pub unsafe extern "C" fn nav_history_go(app: *mut AppData, back: Gboolean, steps
     }
     let index = if back != FALSE { cur - steps } else { cur.wrapping_add(steps) };
     let target = jump_list_nth((*h).folders, index);
-    if target.is_null() || vfs_file_test((*target).path, G_FILE_TEST_IS_DIR) == FALSE {
+    if target.is_null() || !vfs_file_test(crate::glib::cstr((*target).path).unwrap_or_default(), G_FILE_TEST_IS_DIR) {
         return null_mut();
     }
     let loc = jump_list_go_to((*h).folders, index, (*app).base_dir, 0, 0);

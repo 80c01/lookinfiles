@@ -265,7 +265,7 @@ unsafe fn take_error(error: &mut *mut c_void) -> Option<CString> {
 unsafe fn remote_thread(t: Arc<TaskRemote>) {
     let mut error: *mut c_void = null_mut();
     let def = &t.def;
-    let mount = vfs_mount_of(def.dir.as_ptr());
+    let mount = vfs_mount_of(def.dir.to_bytes()).map_or(std::ptr::null_mut(), |m| glib::strdup(&m));
     let root = if mount.is_null() { null_mut() } else { vfs_remote_absolute(mount, null_mut(), &mut error) };
     let dir = if root.is_null() { null_mut() } else { vfs_remote_absolute(def.dir.as_ptr(), null_mut(), &mut error) };
     if dir.is_null() {

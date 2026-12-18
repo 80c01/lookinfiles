@@ -170,7 +170,7 @@ unsafe extern "C" fn listing_thread(_task: *mut gio::GTask, _source: *mut gobjec
                                     cancellable: *mut gio::GCancellable) {
     let l = &mut *(data as *mut Listing);
     // A remote machine's files: listed there (git ls-files or find)
-    let mut abs = if vfs_is_remote(l.root) != 0 {
+    let mut abs = if vfs_is_remote(crate::glib::cstr(l.root).unwrap_or_default()) {
         remote_search_all_files(l.root, CODE_INDEX_MAX_FILES, cancellable.cast(), &mut l.truncated, null_mut())
     } else {
         code_index_all_files(l.root, cancellable.cast(), &mut l.truncated)
@@ -324,7 +324,7 @@ unsafe fn choose(pp: *mut Picker, edit: bool) {
     let app = p.app;
     let is_folder = p.folders.as_ref().is_some_and(|f| f.contains(cstr(rel_p).unwrap_or_default()));
     app_dialog_destroy(p.dialog.cast()); // frees p, and rel
-    if vfs_file_test(path, G_FILE_TEST_EXISTS) == 0 {
+    if !vfs_file_test(crate::glib::cstr(path).unwrap_or_default(), G_FILE_TEST_EXISTS) {
         let msg = strdup(&printf_s(CStr::from_ptr(tr_static("“%s” no longer exists")), cstr(path).unwrap_or_default()));
         app_notice(app, msg, FALSE);
         gffi::g_free(msg.cast());

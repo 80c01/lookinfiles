@@ -37,7 +37,7 @@ unsafe extern "C" fn find_job_free(data: *mut c_void) {
 /// The processors of the remote machine of dir, 0 for this computer's (or
 /// when the machine does not say)
 unsafe fn remote_processors(dir: *const c_char) -> c_uint {
-    if vfs_is_remote(dir) == 0 {
+    if !vfs_is_remote(crate::glib::cstr(dir).unwrap_or_default()) {
         return 0;
     }
     let mut status: c_int = 0;

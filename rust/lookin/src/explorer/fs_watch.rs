@@ -370,7 +370,7 @@ unsafe fn add_single_dir_monitor(app: *mut AppData, path: *const c_char) {
     {
         return;
     }
-    if vfs_is_remote(path) != FALSE {
+    if vfs_is_remote(crate::glib::cstr(path).unwrap_or_default()) {
         // no monitor sees a remote change: its date is polled
         // A remote folder's date changed: an entry came, went or was renamed
         // SAFETY: the application outlives its watches
@@ -436,7 +436,7 @@ pub unsafe extern "C" fn fs_watch_forget_dir_changes(app: *mut AppData) {
 }
 
 unsafe fn is_dir_or_remote(p: *const c_char) -> bool {
-    vfs_is_remote(p) != FALSE || gffi::g_file_test(p, gffi::G_FILE_TEST_IS_DIR) != FALSE
+    vfs_is_remote(crate::glib::cstr(p).unwrap_or_default()) || gffi::g_file_test(p, gffi::G_FILE_TEST_IS_DIR) != FALSE
 }
 
 /// Watch base_dir and every expanded directory (app->expanded_paths)
@@ -518,7 +518,7 @@ pub unsafe extern "C" fn monitor_file(app: *mut AppData, path: *const c_char) {
     let w = watch_get(app);
     cancel_monitor(&mut w.file_monitor);
     w.remote_file = None;
-    if !path.is_null() && vfs_is_remote(path) != FALSE {
+    if !path.is_null() && vfs_is_remote(crate::glib::cstr(path).unwrap_or_default()) {
         // SAFETY: the application outlives its watches
         w.remote_file = Some(vfs_watch_new(crate::glib::cstr(path).unwrap_or_default(), Box::new(move || unsafe {
             (*app).file_dirty = TRUE;

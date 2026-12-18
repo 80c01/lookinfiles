@@ -474,7 +474,7 @@ unsafe fn connect_files(rm: *mut RemoteMachine, mount_dir: *const c_char) -> Res
     match p.error.take() {
         None => Ok(()),
         Some(error) => {
-            vfs_unmount(mount_dir);
+            vfs_unmount(crate::glib::cstr(mount_dir).unwrap_or_default());
             Err(error)
         }
     }
@@ -546,7 +546,7 @@ pub unsafe extern "C" fn remote_session_close(rm: *mut RemoteMachine) {
     let mut local: *const c_char = null();
     let mut i = 0;
     while remote_machine_mount_nth(rm, i, &mut local, null_mut()) != FALSE {
-        vfs_unmount(local);
+        vfs_unmount(crate::glib::cstr(local).unwrap_or_default());
         i += 1;
     }
     if !rm.is_null() && !(*rm).id.is_null() {

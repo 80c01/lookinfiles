@@ -201,7 +201,7 @@ unsafe fn rearm_monitor(bw: B, path: *const c_char) {
     if path.is_null() || *path == 0 {
         return;
     }
-    if vfs_is_remote(path) != 0 {
+    if vfs_is_remote(crate::glib::cstr(path).unwrap_or_default()) {
         // no file monitor sees a remote change
         (*bw).remote = Some(vfs_watch_new(
             crate::glib::cstr(path).unwrap_or_default(),

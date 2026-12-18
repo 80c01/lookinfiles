@@ -329,7 +329,7 @@ pub(crate) unsafe fn start_search(dt: &mut DeepSearchTab) {
         show_error(dt, dt.folder, Some(tr("Type the folder to search").to_bytes().to_vec()));
         return;
     }
-    if vfs_file_test(root, FILE_TEST_IS_DIR) == FALSE {
+    if !vfs_file_test(crate::glib::cstr(root).unwrap_or_default(), FILE_TEST_IS_DIR) {
         // over SFTP for a remote machine's folder
         // TRANSLATORS: %s is a folder path
         let shown = crate::glib::take(remote_path_display(dt.app, root)).unwrap_or_default();

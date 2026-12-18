@@ -189,7 +189,7 @@ unsafe extern "C" fn branch_switch_data_free(data: *mut c_void) {
 unsafe extern "C" fn switch_branch_thread(task: *mut gio::GTask, _source: *mut gobject::GObject, task_data: *mut c_void,
                                           _cancellable: *mut gio::GCancellable) {
     let bd = &mut *(task_data as *mut BranchSwitchData);
-    bd.ok = if vfs_is_remote(bd.dir) != FALSE {
+    bd.ok = if vfs_is_remote(crate::glib::cstr(bd.dir).unwrap_or_default()) {
         git_remote_checkout(bd.dir, bd.branch_name, &mut bd.err_msg) != FALSE
     } else {
         git_checkout_branch(bd.dir, bd.branch_name, &mut bd.err_msg) != FALSE
@@ -452,7 +452,7 @@ unsafe fn show_git_branches_popover(app: *mut AppData) {
         gtk::gtk_popover_popdown(shown.cast());
         return;
     }
-    if vfs_is_remote((*app).base_dir) != FALSE {
+    if vfs_is_remote(crate::glib::cstr((*app).base_dir).unwrap_or_default()) {
         let bl = Box::into_raw(Box::new(BranchList { app, dir: glib::g_strdup((*app).base_dir),
                                                      branches: null_mut() }));
         let task = gio::g_task_new(null_mut(), null_mut(), Some(on_branches_listed), null_mut());
@@ -730,7 +730,7 @@ unsafe fn set_tip_bytes(widget: *mut Widget, text: &[u8]) {
 
 /// The branch of the explorer bar (files view only, like the Git tab)
 unsafe fn update_branch(app: *mut AppData, b: &mut StatusBars, files_view: bool) {
-    let remote = files_view && !(*app).base_dir.is_null() && vfs_is_remote((*app).base_dir) != FALSE;
+    let remote = files_view && !(*app).base_dir.is_null() && vfs_is_remote(crate::glib::cstr((*app).base_dir).unwrap_or_default());
     let git = (*app).git_state as *const GitState;
     // A remote machine's branch comes with its scan (git ran there)
     let branch: *mut c_char = if !files_view {
@@ -893,7 +893,7 @@ pub unsafe extern "C" fn update_status_bar(app: *mut AppData) {
         let mut fsize: i64 = 0;
         let mut mtime: i64 = 0;
         let mut known = false;
-        if on_disk && !full.is_null() && vfs_is_remote(full) != FALSE {
+        if on_disk && !full.is_null() && vfs_is_remote(crate::glib::cstr(full).unwrap_or_default()) {
             // as last listed: never a wait for the network
             let mut e = VfsEntry { name: null_mut(), is_dir: 0, is_link: 0, mtime: 0, size: 0 };
             known = vfs_peek(full, &mut e) != FALSE;

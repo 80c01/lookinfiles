@@ -431,7 +431,7 @@ unsafe extern "C" fn on_history_right_clicked(gesture: *mut gtk::GtkGestureClick
         let path = *(*folders).pdata.add(i as usize) as *const c_char;
         let item = history_item_new(app, path);
         // A deleted folder is listed but cannot be picked (no wait per item)
-        let ok = vfs_is_remote(path) != FALSE || glib::g_file_test(path, glib::G_FILE_TEST_IS_DIR) != FALSE;
+        let ok = vfs_is_remote(crate::glib::cstr(path).unwrap_or_default()) || glib::g_file_test(path, glib::G_FILE_TEST_IS_DIR) != FALSE;
         gtk::gtk_widget_set_sensitive(item, ok as Gboolean);
         gobject::g_object_set_data(item.cast(), c"steps".as_ptr(), (i + 1) as usize as glib::gpointer);
         connect(item.cast(), c"clicked", on_history_item_clicked as *const (), popover.cast());

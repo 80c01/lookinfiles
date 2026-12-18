@@ -175,7 +175,7 @@ fn init() {
 
 fn fini() {
     // SAFETY: no mount used after this
-    unsafe { vfs_shutdown() };
+    vfs_shutdown();
     if let Some(d) = DIRS.get() {
         let _ = std::process::Command::new("rm").args(["-rf", &d.runtime]).status();
     }
@@ -782,7 +782,7 @@ fn selection_and_keys() {
     unsafe {
         cancel_listing_scans(app);
         // its private folder mounted (remote_session_files_open())
-        assert!(vfs_is_remote((*app).base_dir) != 0);
+        assert!(vfs_is_remote(lookin::glib::cstr((*app).base_dir).unwrap_or_default()));
         assert!(!s((*app).base_dir).unwrap_or("").starts_with("/virtual/a"));
         assert!((*app).workspaces[0].remote_id.is_null());
         (*app).current_ws = 0;

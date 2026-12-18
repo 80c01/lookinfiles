@@ -175,7 +175,7 @@ unsafe fn finish_listing(job: &mut DirPreviewJob, cancellable: *mut gio::GCancel
     if !(*job.summary).readme.is_null() && gio::g_cancellable_is_cancelled(cancellable) == FALSE {
         read_readme(job);
     }
-    if gio::g_cancellable_is_cancelled(cancellable) == FALSE && vfs_is_remote(job.full) == FALSE {
+    if gio::g_cancellable_is_cancelled(cancellable) == FALSE && !vfs_is_remote(crate::glib::cstr(job.full).unwrap_or_default()) {
         // remote: set with the job
         job.branch = git_read_branch(job.full); // reads .git/HEAD, no subprocess
     }
@@ -184,7 +184,7 @@ unsafe fn finish_listing(job: &mut DirPreviewJob, cancellable: *mut gio::GCancel
 /// A remote machine's folder listed over SFTP (vfs.rs). FALSE when it is not
 /// remote.
 unsafe fn remote_listing(job: &mut DirPreviewJob, cancellable: *mut gio::GCancellable) -> bool {
-    if vfs_is_remote(job.full) == FALSE {
+    if !vfs_is_remote(crate::glib::cstr(job.full).unwrap_or_default()) {
         return false;
     }
     let mut error: *mut c_void = null_mut();
@@ -892,7 +892,7 @@ pub unsafe extern "C" fn dir_preview_show(app: *mut AppData, name: *const c_char
     });
     let git = (*app).git_state.cast();
     let root = git_state_root(git);
-    if !root.is_null() && vfs_is_remote(full) != FALSE {
+    if !root.is_null() && vfs_is_remote(crate::glib::cstr(full).unwrap_or_default()) {
         let r = CStr::from_ptr(root).to_bytes();
         let f = CStr::from_ptr(full).to_bytes();
         if f == r || (f.starts_with(r) && f[r.len()] == b'/') {

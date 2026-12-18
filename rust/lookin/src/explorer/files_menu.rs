@@ -241,7 +241,7 @@ unsafe fn copy_items(bx: *mut gtk::GtkWidget, popover: *mut gtk::GtkWidget, app:
 /// path is in the repository of a remote machine's folder shown (its root
 /// read by the explorer's git status there: no .git to look at here)
 unsafe fn in_remote_repository(app: *mut AppData, path: *const c_char) -> bool {
-    vfs_is_remote(path) != FALSE && git_state_covers((*app).git_state.cast(), path) != FALSE
+    vfs_is_remote(crate::glib::cstr(path).unwrap_or_default()) && git_state_covers((*app).git_state.cast(), path) != FALSE
 }
 
 /// The kind of the file of row: the preview's when it shows it

@@ -85,7 +85,7 @@ unsafe fn retarget_editor_tabs(app: *mut AppData, old_path: *const c_char, new_p
 /// # Safety
 /// `path` a C string.
 pub unsafe extern "C" fn file_moves_exists(path: *const c_char) -> Gboolean {
-    if vfs_is_remote(path) != FALSE {
+    if vfs_is_remote(crate::glib::cstr(path).unwrap_or_default()) {
         let mut err: *mut gffi::GError = null_mut();
         let found = vfs_stat(path, null_mut(), null_mut(), (&mut err as *mut *mut gffi::GError).cast());
         if !err.is_null() {
@@ -104,7 +104,7 @@ unsafe fn move_path(app: *mut AppData, from: *const c_char, to: *const c_char, e
         gffi::g_free(name.cast());
         return false;
     }
-    let remote = vfs_is_remote(from) != FALSE || vfs_is_remote(to) != FALSE;
+    let remote = vfs_is_remote(crate::glib::cstr(from).unwrap_or_default()) || vfs_is_remote(crate::glib::cstr(to).unwrap_or_default());
     if remote && vfs_rename(from, to, FALSE, error.cast()) == FALSE {
         return false; // over SFTP
     }

@@ -1,7 +1,8 @@
 //! Disk version tracking for open editor buffers (editor/editor_stamp.rs)
 
+#![forbid(unsafe_code)]
+
 use crate::core::{vfs, vfs_watch};
-use crate::glib::cstring;
 use crate::preview::preview_cache::{stamp_of, FileStamp};
 
 /// What is known of a file on disk
@@ -19,9 +20,7 @@ fn remote_stamp(path: &[u8]) -> Option<(bool, i64, i64)> {
 }
 
 fn is_remote(path: &[u8]) -> bool {
-    let c = cstring(path);
-    // SAFETY: a C string
-    unsafe { vfs::vfs_is_remote(c.as_ptr()) != 0 }
+    vfs::vfs_is_remote(crate::glib::until_nul(path))
 }
 
 /// The stamp of path now (not valid for an empty path)

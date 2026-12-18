@@ -52,11 +52,8 @@ fn build(dir: &[u8], name: &[u8]) -> Vec<u8> {
 
 /// Files are read through vfs: a remote machine's over SFTP, others here
 fn has_file(dir: &[u8], name: &[u8]) -> bool {
-    // SAFETY: a C string path
-    unsafe {
-        let path = cstring(&build(dir, name));
-        vfs_file_test(path.as_ptr(), FILE_TEST_IS_REGULAR) != 0
-    }
+    let path = cstring(&build(dir, name));
+    vfs_file_test(path.to_bytes(), FILE_TEST_IS_REGULAR)
 }
 
 /// The text of dir/name up to its first NUL, at most MAX_FILE_BYTES
@@ -80,18 +77,13 @@ fn read_path(path: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
-/// A g_malloc'd string, None for NULL
-unsafe fn owned(p: *mut c_char) -> Option<Vec<u8>> {
-    glib::take(p)
-}
-
 /// dir holds a build file; a remote folder is listed once (one request)
 /// rather than asked for each name
 fn has_marker(dir: &[u8]) -> bool {
     let d = cstring(dir);
     // SAFETY: a C string path; the entries are VfsEntry
     unsafe {
-        if vfs_is_remote(d.as_ptr()) == 0 {
+        if !vfs_is_remote(d.to_bytes()) {
             return MARKERS.iter().any(|m| has_file(dir, m));
         }
         let entries = vfs_list(d.as_ptr(), null_mut(), null_mut());
@@ -117,9 +109,7 @@ fn has_marker(dir: &[u8]) -> bool {
 
 /// The folder a remote path is seen at, or None
 fn mount_of(dir: &[u8]) -> Option<Vec<u8>> {
-    let d = cstring(dir);
-    // SAFETY: a C string; vfs returns a new string or NULL
-    unsafe { owned(vfs_mount_of(d.as_ptr())) }
+    vfs_mount_of(crate::glib::until_nul(dir))
 }
 
 fn home_dir() -> Option<Vec<u8>> {
