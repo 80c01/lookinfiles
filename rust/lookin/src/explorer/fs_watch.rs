@@ -8,7 +8,7 @@ use crate::preview::preview_state::preview_state_path;
 use crate::core::app_events::{app_emit, APP_EVENT_FILES_CHANGED};
 use crate::core::app_types::{AppData, EditorTab};
 use crate::core::vfs::vfs_is_remote;
-use crate::core::vfs_watch::{vfs_watch_free, vfs_watch_new, VfsWatch};
+use crate::core::vfs_watch::{vfs_watch_new, VfsWatch};
 use crate::git::git_tab::{git_tab_reload, git_tab_update};
 use crate::git::git_utils::{find_git_root, git_resolve_dir};
 use crate::glib::{Gboolean, FALSE, TRUE};
@@ -25,7 +25,7 @@ struct FsWatch {
     dir_monitors: *mut gffi::GHashTable,     // watched directories: full_path -> GFileMonitor*
     remote_dirs: *mut gffi::GHashTable,      // a remote machine's ones: full_path -> VfsWatch* (polled)
     file_monitor: *mut gio::GFileMonitor,    // file shown in the preview
-    remote_file: *mut VfsWatch,              // the same for a remote file
+    remote_file: Option<VfsWatch>,              // the same for a remote file
     git_monitor: *mut gio::GFileMonitor,     // .git directory of base_dir
     git_ref_monitors: *mut gffi::GPtrArray,  // .git/refs, refs/heads, refs/tags, refs/remotes/<name>
     git_refs_stale: bool,                    // a refs folder appeared: re-arm git_ref_monitors
@@ -40,7 +40,7 @@ unsafe extern "C" fn object_unref(o: *mut c_void) {
 }
 
 unsafe extern "C" fn vfs_watch_free_notify(w: *mut c_void) {
-    vfs_watch_free(w.cast());
+    drop(Box::from_raw(w.cast::<VfsWatch>()));
 }
 
 unsafe fn watch_get<'a>(app: *mut AppData) -> &'a mut FsWatch {
@@ -51,7 +51,7 @@ unsafe fn watch_get<'a>(app: *mut AppData) -> &'a mut FsWatch {
             remote_dirs: gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal),
                                                      Some(gffi::g_free), Some(vfs_watch_free_notify)),
             file_monitor: null_mut(),
-            remote_file: null_mut(),
+            remote_file: None,
             git_monitor: null_mut(),
             git_ref_monitors: null_mut(),
             git_refs_stale: false,
@@ -359,18 +359,6 @@ unsafe fn sync_git_monitor(app: *mut AppData) {
     arm_git_ref_monitors(app, w);
 }
 
-/// A remote folder's date changed: an entry came, went or was renamed
-unsafe extern "C" fn on_remote_dir_changed(data: *mut c_void) {
-    let app = data as *mut AppData;
-    watch_get(app).dir_dirty = true;
-    schedule_refresh(app);
-}
-
-unsafe extern "C" fn on_remote_file_changed(data: *mut c_void) {
-    let app = data as *mut AppData;
-    (*app).file_dirty = TRUE;
-    schedule_refresh(app);
-}
 
 unsafe fn add_single_dir_monitor(app: *mut AppData, path: *const c_char) {
     if app.is_null() || path.is_null() || *path == 0 {
@@ -384,8 +372,13 @@ unsafe fn add_single_dir_monitor(app: *mut AppData, path: *const c_char) {
     }
     if vfs_is_remote(path) != FALSE {
         // no monitor sees a remote change: its date is polled
-        gffi::g_hash_table_insert(w.remote_dirs, gffi::g_strdup(path).cast(),
-                                  vfs_watch_new(path, Some(on_remote_dir_changed), app.cast()).cast());
+        // A remote folder's date changed: an entry came, went or was renamed
+        // SAFETY: the application outlives its watches
+        let watch = vfs_watch_new(crate::glib::cstr(path).unwrap_or_default(), Box::new(move || unsafe {
+            watch_get(app).dir_dirty = true;
+            schedule_refresh(app);
+        }));
+        gffi::g_hash_table_insert(w.remote_dirs, gffi::g_strdup(path).cast(), Box::into_raw(Box::new(watch)).cast());
         return;
     }
     if gffi::g_file_test(path, gffi::G_FILE_TEST_IS_DIR) == FALSE {
@@ -413,9 +406,7 @@ pub unsafe extern "C" fn fs_watch_free(app: *mut AppData) {
     }
     stop_git_monitor(w);
     cancel_monitor(&mut w.file_monitor);
-    if !w.remote_file.is_null() {
-        vfs_watch_free(std::mem::replace(&mut w.remote_file, null_mut()));
-    }
+    w.remote_file = None;
     gffi::g_hash_table_destroy(w.remote_dirs);
     for (_, value) in crate::glib::hash_table_pairs(w.dir_monitors.cast()) {
         if !value.is_null() {
@@ -526,11 +517,13 @@ pub unsafe extern "C" fn monitor_directory(app: *mut AppData) {
 pub unsafe extern "C" fn monitor_file(app: *mut AppData, path: *const c_char) {
     let w = watch_get(app);
     cancel_monitor(&mut w.file_monitor);
-    if !w.remote_file.is_null() {
-        vfs_watch_free(std::mem::replace(&mut w.remote_file, null_mut()));
-    }
+    w.remote_file = None;
     if !path.is_null() && vfs_is_remote(path) != FALSE {
-        w.remote_file = vfs_watch_new(path, Some(on_remote_file_changed), app.cast());
+        // SAFETY: the application outlives its watches
+        w.remote_file = Some(vfs_watch_new(crate::glib::cstr(path).unwrap_or_default(), Box::new(move || unsafe {
+            (*app).file_dirty = TRUE;
+            schedule_refresh(app);
+        })));
     } else if !path.is_null() {
         let f = gio::g_file_new_for_path(path);
         let mut err: *mut gffi::GError = null_mut();

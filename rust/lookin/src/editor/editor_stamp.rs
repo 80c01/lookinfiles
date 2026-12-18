@@ -15,11 +15,7 @@ pub struct EditorStamp {
 /// The last reading of a remote path over SFTP (no wait): exists, size,
 /// mtime in seconds; None when unknown (no SFTP session)
 fn remote_stamp(path: &[u8]) -> Option<(bool, i64, i64)> {
-    let c = cstring(path);
-    let (mut exists, mut size, mut mtime) = (0, 0i64, 0i64);
-    // SAFETY: a C string and three locals
-    let known = unsafe { vfs_watch::vfs_watch_stamp(c.as_ptr(), &mut exists, &mut size, &mut mtime) } != 0;
-    known.then_some((exists != 0, size, mtime))
+    vfs_watch::vfs_watch_stamp(path)
 }
 
 fn is_remote(path: &[u8]) -> bool {

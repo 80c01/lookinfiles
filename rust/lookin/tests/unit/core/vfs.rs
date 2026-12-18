@@ -11,7 +11,7 @@ use glib::ffi as gl;
 use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program, SshTarget};
 use lookin::core::vfs::*;
 use lookin::core::vfs_cache::{vfs_cache_copy, vfs_cache_dir, vfs_cache_trim};
-use lookin::core::vfs_watch::{vfs_watch_forget, vfs_watch_free, vfs_watch_new, vfs_watch_poll, vfs_watch_stamp};
+use lookin::core::vfs_watch::{vfs_watch_forget, vfs_watch_new, vfs_watch_poll, vfs_watch_stamp};
 use lookin::explorer::dir_scan::{dir_scan_node_free, dir_scan_read, DirScanEntry};
 use lookin::preview::preview_cache::FileStamp;
 use lookin::preview::preview_source::{preview_source_close, preview_source_local, preview_source_open, preview_source_read,
@@ -654,8 +654,8 @@ thread_local! {
     static WATCH_CALLS: Cell<u32> = const { Cell::new(0) };
 }
 
-unsafe extern "C" fn on_watch_changed(_data: *mut c_void) {
-    WATCH_CALLS.set(WATCH_CALLS.get() + 1);
+fn on_watch_changed() -> Box<dyn Fn()> {
+    Box::new(|| WATCH_CALLS.set(WATCH_CALLS.get() + 1))
 }
 
 /// Run the main loop until the calls reach n (10 s at most)
@@ -673,10 +673,15 @@ fn spin_iterations(n: usize) {
 }
 
 fn stamp(path: &CStr, exists: &mut c_int, size: Option<&mut i64>, mtime: Option<&mut i64>) -> bool {
-    let sp = size.map_or(null_mut(), |s| s as *mut i64);
-    let mp = mtime.map_or(null_mut(), |m| m as *mut i64);
-    // SAFETY: valid pointers or NULL
-    unsafe { vfs_watch_stamp(path.as_ptr(), exists, sp, mp) != 0 }
+    let Some((e, sz, mt)) = vfs_watch_stamp(path.to_bytes()) else { return false };
+    *exists = e as c_int;
+    if let Some(s) = size {
+        *s = sz;
+    }
+    if let Some(m) = mtime {
+        *m = mt;
+    }
+    true
 }
 
 fn watch() {
@@ -699,49 +704,48 @@ fn watch() {
     assert_eq!(size, 3);
 
     WATCH_CALLS.set(0);
-    // SAFETY: valid strings; the watches of the case
-    unsafe {
-        let w = vfs_watch_new(f.as_ptr(), Some(on_watch_changed), null_mut());
+    {
+        let w = vfs_watch_new(f.to_bytes(), on_watch_changed());
         spin_iterations(50); // the first reading
         std::thread::sleep(Duration::from_millis(300));
         spin_iterations(50);
         assert_eq!(WATCH_CALLS.get(), 0); // unchanged
 
         std::fs::write(&rf, "three").unwrap();
-        vfs_watch_poll(w);
+        vfs_watch_poll(&w);
         wait_calls(1);
         assert_eq!(WATCH_CALLS.get(), 1);
         assert!(stamp(f, &mut exists, Some(&mut size), None)); // the watch's reading
         assert_eq!(size, 5);
 
         std::fs::remove_file(&rf).unwrap(); // removed: a change too
-        vfs_watch_poll(w);
+        vfs_watch_poll(&w);
         wait_calls(2);
         assert_eq!(WATCH_CALLS.get(), 2);
         assert!(stamp(f, &mut exists, None, None));
         assert_eq!(exists, 0);
 
         // Without a watch: the last reading until forgotten
-        vfs_watch_free(w);
+        drop(w);
         std::fs::write(&rf, "back again").unwrap();
         assert!(stamp(f, &mut exists, None, None));
         assert_eq!(exists, 0);
-        vfs_watch_forget(f.as_ptr());
+        vfs_watch_forget(f.to_bytes());
         assert!(stamp(f, &mut exists, Some(&mut size), None));
         assert!(exists != 0);
         assert_eq!(size, 10);
         assert_eq!(WATCH_CALLS.get(), 2); // freed: no call
 
         // A path never read: the first reading is not a change
-        vfs_watch_forget(f.as_ptr());
-        let w = vfs_watch_new(f.as_ptr(), Some(on_watch_changed), null_mut());
+        vfs_watch_forget(f.to_bytes());
+        let w = vfs_watch_new(f.to_bytes(), on_watch_changed());
         spin_iterations(50);
         std::thread::sleep(Duration::from_millis(300));
         spin_iterations(50);
         assert!(stamp(f, &mut exists, Some(&mut size), None)); // read by the watch
         assert_eq!(size, 10);
         assert_eq!(WATCH_CALLS.get(), 2);
-        vfs_watch_free(w);
+        drop(w);
     }
     unmount("/virtual/wa");
 }

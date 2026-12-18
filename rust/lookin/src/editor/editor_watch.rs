@@ -11,7 +11,7 @@ use crate::core::app_types::{AppData, EditorTab};
 use crate::core::file_types::file_content_is_text;
 use crate::core::text_encoding;
 use crate::core::vfs::vfs_is_remote;
-use crate::core::vfs_watch::{vfs_watch_forget, vfs_watch_free, vfs_watch_new, VfsWatch};
+use crate::core::vfs_watch::{vfs_watch_forget, vfs_watch_new, VfsWatch};
 use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use crate::editor::editor_remote::editor_remote_get_contents;
 use crate::editor::editor_stamp::{editor_stamp_changed, editor_stamp_equal, editor_stamp_read, EditorStamp};
@@ -57,7 +57,7 @@ struct BufferWatch {
     notified_stamp: EditorStamp, // last disk metadata already reported to Vim/Emacs
     monitored_path: *mut c_char, // path currently monitored by monitor
     monitor: *mut gio::GFileMonitor,
-    remote: *mut VfsWatch, // a remote machine's file: polled over SFTP instead
+    remote: Option<VfsWatch>, // a remote machine's file: polled over SFTP instead
     conflict: bool,        // disk differs from stamp
     removed: bool,         // file missing on disk
     reloading: bool,       // TRUE during programmatic reload
@@ -99,10 +99,7 @@ unsafe fn watch_state(app: *mut AppData) -> *mut EditorWatch {
 }
 
 unsafe fn cancel_monitor(bw: B) {
-    if !(*bw).remote.is_null() {
-        vfs_watch_free((*bw).remote);
-        (*bw).remote = null_mut();
-    }
+    (*bw).remote = None;
     if !(*bw).monitor.is_null() {
         gio::g_file_monitor_cancel((*bw).monitor);
         gobject::g_object_unref((*bw).monitor.cast());
@@ -146,7 +143,7 @@ unsafe fn buffer_watch_ensure(app: *mut AppData, buffer: *mut GtkTextBuffer) -> 
             notified_stamp: EditorStamp::default(),
             monitored_path: null_mut(),
             monitor: null_mut(),
-            remote: null_mut(),
+            remote: None,
             conflict: false,
             removed: false,
             reloading: false,
@@ -199,13 +196,6 @@ unsafe extern "C" fn on_file_monitor_changed(_monitor: *mut gio::GFileMonitor, _
     }
 }
 
-unsafe extern "C" fn on_remote_changed(data: *mut c_void) {
-    let bw = data as B;
-    if !(*bw).app.is_null() {
-        schedule_check((*bw).app);
-    }
-}
-
 unsafe fn rearm_monitor(bw: B, path: *const c_char) {
     cancel_monitor(bw);
     if path.is_null() || *path == 0 {
@@ -213,7 +203,15 @@ unsafe fn rearm_monitor(bw: B, path: *const c_char) {
     }
     if vfs_is_remote(path) != 0 {
         // no file monitor sees a remote change
-        (*bw).remote = vfs_watch_new(path, Some(on_remote_changed), bw.cast());
+        (*bw).remote = Some(vfs_watch_new(
+            crate::glib::cstr(path).unwrap_or_default(),
+            // SAFETY: the buffer's watch, which owns this one
+            Box::new(move || unsafe {
+                if !(*bw).app.is_null() {
+                    schedule_check((*bw).app);
+                }
+            }),
+        ));
         (*bw).monitored_path = glib::g_strdup(path);
         return;
     }
@@ -483,9 +481,9 @@ pub unsafe extern "C" fn editor_watch_record(tab: *mut EditorTab) {
         return;
     }
     let bw = buffer_watch_ensure((*tab).app, (*tab).buffer);
-    vfs_watch_forget((*tab).path); // a remote file: read now, not the reading before a save
+    vfs_watch_forget(crate::glib::cstr((*tab).path).unwrap_or_default()); // a remote file: read now, not the reading before a save
     let cur = editor_stamp_read(crate::glib::cstr((*tab).path).unwrap_or_default());
-    let need_rearm = ((*bw).monitor.is_null() && (*bw).remote.is_null())
+    let need_rearm = ((*bw).monitor.is_null() && (*bw).remote.is_none())
         || glib::g_strcmp0((*bw).monitored_path, (*tab).path) != 0
         || cur.file.inode != (*bw).stamp.file.inode;
     (*bw).stamp = cur;
