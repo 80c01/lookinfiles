@@ -625,7 +625,7 @@ Layers, from bottom to top
 - `latex_edit` — the environments of a LaTeX text for `editor_latex`: the
   `\begin` / `\end` at an offset, its partner (same name, nesting,
   comments and verbatim skipped), the environment around an offset, the
-  one to close after a new line. Tested in `tests/test_latex_edit.c`.
+  one to close after a new line. Tested in `rust/lookin/tests/unit/latex/latex_edit.rs`.
 - `latex_root` — the main document of a `.tex` file: `% !TEX root` and
   `% !TEX program` magic comments, `\documentclass`, the engine its packages
   need (`latex_root_engine()`), the candidate that `\input`s / `\include`s a
@@ -2176,18 +2176,23 @@ The pointer is typed, never a `gpointer`: name the struct
 
 ### Known coupling (avoid making it worse)
 
-The dependencies between the directories of `src/` are frozen in
-`DIR_DEPS` (`tools/check_layers.sh`): `make check` fails when a file includes
-a header of a directory its own directory does not depend on yet. Prefer an
-event or moving the shared code down a layer; list a new dependency only
-when neither fits, and drop one from the list once it is gone.
+A module depends on another when its Rust code names it
+(`crate::<dir>::<module>`, `super::<module>`; `tools/check_deps.py`, run by
+`make check`). The dependencies between the directories are frozen in
+`DIR_DEPS`: `make check` fails when a module uses a module of a directory
+its own directory does not depend on yet. Prefer an event or moving the
+shared code down a layer; list a new dependency only when neither fits, and
+drop one from the list once it is gone.
 
-`make check` fails on any include cycle (two `.c` files including each other's
-header), except the two accepted ones: `file_list` ↔ `bookmarks` and
-`file_list` ↔ `remote`. The explorer dispatches keys and rows to these sidebar
-views, and the views ask the explorer to navigate (`navigate_to_path()`,
-`reload_directory()`). Breaking a new cycle: emit an event, or move the shared
-code down a layer (as done for `panels`, `fs_watch`, `remote_store`, `editor_org`).
+`make check` fails on any new cycle (two modules using each other), except
+the pairs of `ALLOWED_CYCLES`: the parts of one feature split in several
+files (`vim_engine_*`, `editor_modes` and its modes, `ipynb_tab_*`,
+`pptx` / `pptx_build`...) and the explorer with its sidebar views
+(`file_list` ↔ `bookmarks`, `file_list_nav` ↔ `remote`): the explorer
+dispatches keys and rows to these views, and the views ask the explorer to
+navigate (`navigate_to_path()`, `reload_directory()`). Breaking a new
+cycle: emit an event, or move the shared code down a layer (as done for
+`panels`, `fs_watch`, `remote_store`, `editor_org`).
 
 Shortcut list to keep in sync with `docs/keyboard.md` and `help.c` when you change behavior.
 

@@ -2,17 +2,13 @@
 //! editor tabs and workspace layouts) for the Rust modules of stage 3, while
 //! the C modules share it: the C layout, field by field. The structures of
 //! other modules that AppData points to are opaque here (`c_void`).
-//! tests/test_app_types.c checks every offset and size against the C
-//! (app_types_rust_offset(), app_types_rust_field_size(), app_types_rust_size(),
-//! app_types_rust_fields()).
 
 use crate::core::settings_store::Settings;
 use crate::glib::Gboolean;
 use gtk4::ffi::{GtkTextBuffer, GtkTextMark, GtkWidget, GtkWindow};
 use gtk4::gio::ffi::GCancellable;
 use gtk4::glib::ffi::{GHashTable, GList, GMainLoop, GPtrArray};
-use std::ffi::{c_char, c_int, c_void, CStr};
-use std::mem::{offset_of, size_of};
+use std::ffi::{c_char, c_int, c_void};
 
 /// MAX_VIRTUAL_LAYOUTS
 pub const MAX_VIRTUAL_LAYOUTS: usize = 8;
@@ -226,119 +222,4 @@ pub struct AppData {
     pub editor_tagbar_width: c_int,
     pub preview_tagbar_state: *mut c_void, // struct PreviewTagbar
     pub file_undo: *mut c_void,            // struct FileUndo
-}
-
-// ---- Layout, for tests/test_app_types.c ----
-
-/// The size of what a pointer points to
-fn pointee_size<T>(_: *const T) -> usize {
-    size_of::<T>()
-}
-
-/// (name, offset, size) of fields of a structure
-macro_rules! fields {
-    ($t:ty; $($f:ident),* $(,)?) => {{
-        let value = std::mem::MaybeUninit::<$t>::uninit();
-        let base = value.as_ptr();
-        // SAFETY: addr_of! takes the address of a field without reading it
-        vec![$((stringify!($f), offset_of!($t, $f), pointee_size(unsafe { std::ptr::addr_of!((*base).$f) }))),*]
-    }};
-}
-
-type Field = (&'static str, usize, usize);
-
-/// The fields of a structure (name, offset, size), and its size
-fn layout(structure: &[u8]) -> Option<(Vec<Field>, usize)> {
-    match structure {
-        b"EditorTab" => Some((
-            fields!(EditorTab; path, name, is_buffer, container, scroll, view, window, buffer, tab_label, minimap, tagbar, nb, app, mode,
-                text_mode, status_bar, status_text, mode_state, line_ending, final_break, view_insert, view_bound, view_passive,
-                preview_paused),
-            size_of::<EditorTab>(),
-        )),
-        b"VirtualLayout" => {
-            #[allow(unused_mut)]
-            let mut f = fields!(VirtualLayout; files_vis, preview_vis, term_vis, editor_dedicated, editor_first, right_orient,
-                main_frac, right_frac, editor_frac, base_dir, expanded_paths, selected_path, show_hidden, sidebar_view, sort_mode,
-                notebook_page, editors, editor_panel, render_raw, preview_tagbar, preview_minimap, remote_id, tree_state, git_state,
-                dir_history, layout_history, search_state, help_page, sysmon_page, diagnostics_page, welcome_page, disk_usage_page,
-                refs_page, build_page, problems_page, deep_search_page, debug_page, browser_pages, launcher_pages, canvas_pages,
-                video_pages, ipynb_pages, diff_pages, game_pages, games_unlocked);
-            #[cfg(have_vte)]
-            f.extend(fields!(VirtualLayout; term));
-            Some((f, size_of::<VirtualLayout>()))
-        }
-        b"AppData" => {
-            let mut f = fields!(AppData; buffer, base_dir, start_dir, tree, tree_view, text_view, selection_changed_id, search,
-                topbar, left_vbox, show_hidden, sidebar_view, bm, session_save_ws, session_open_target, deep_search_open_target,
-                deep_search_request, bookmark_add_target, bookmark_add_name, preview_request_path, preview_request_line,
-                edit_request_path, notes_mgr, events, sort_mode, nav_prefix, nav_recenter_step, preview_state, text_chunks,
-                preview_full, preview_busy, expanded_paths, fs_watch, editor_watch, git_state, dir_cancellable,
-                preview_cancellable, file_dirty, term_scroll);
-            #[cfg(have_vte)]
-            f.extend(fields!(AppData; terminal));
-            f.extend(fields!(AppData; notebook, editor_notebook, editor_box, editor_paned, editor_dedicated, editors,
-                last_focused_editor, code_nav, code_intel, code_diag, debug, debug_page, debug_session_page, debug_parked_page,
-                refs_page, search_page, problems_page, latex_build, latex_saved_path, latex_sync, build_page, task_run,
-                canvas_pages, video_pages, ipynb_pages, diff_pages, help_page, sysmon_page, diagnostics_page, welcome_page,
-                disk_usage_page, deep_search_page, preview_stack, video, audio, git, help_window, workspace_hbox, window,
-                main_loop, panels, viewer_minimap, viewer_box, main_paned, right_paned, workspaces, num_workspaces, current_ws,
-                switching_ws, dir_scan_pending, workspace_view, layout_history_state, layouts_btn, sidebar_header, status_bars,
-                game_mode_unlocked, game_mode_just_unlocked, remote_store, current_remote_id, org_fold, preview_folding,
-                preview_location, preview_sync, default_editor_mode, settings, editor_tagbar_width, preview_tagbar_state,
-                file_undo));
-            Some((f, size_of::<AppData>()))
-        }
-        _ => None,
-    }
-}
-
-unsafe fn name<'a>(p: *const c_char) -> &'a [u8] {
-    if p.is_null() {
-        b""
-    } else {
-        CStr::from_ptr(p).to_bytes()
-    }
-}
-
-/// The offset of a field of a structure (AppData, EditorTab, VirtualLayout)
-/// in the Rust mirror, -1 if it has no such field
-///
-/// # Safety
-/// `structure` and `field` are NULL or C strings.
-#[no_mangle]
-pub unsafe extern "C" fn app_types_rust_offset(structure: *const c_char, field: *const c_char) -> isize {
-    let field = name(field);
-    layout(name(structure))
-        .and_then(|(f, _)| f.iter().find(|(n, ..)| n.as_bytes() == field).map(|&(_, o, _)| o as isize))
-        .unwrap_or(-1)
-}
-
-/// The size of a field of a structure in the Rust mirror, 0 if it has no
-/// such field
-///
-/// # Safety
-/// `structure` and `field` are NULL or C strings.
-#[no_mangle]
-pub unsafe extern "C" fn app_types_rust_field_size(structure: *const c_char, field: *const c_char) -> usize {
-    let field = name(field);
-    layout(name(structure)).and_then(|(f, _)| f.iter().find(|(n, ..)| n.as_bytes() == field).map(|&(.., s)| s)).unwrap_or(0)
-}
-
-/// The size of a structure in the Rust mirror, 0 if unknown
-///
-/// # Safety
-/// `structure` is NULL or a C string.
-#[no_mangle]
-pub unsafe extern "C" fn app_types_rust_size(structure: *const c_char) -> usize {
-    layout(name(structure)).map_or(0, |(_, s)| s)
-}
-
-/// The number of fields of a structure in the Rust mirror, 0 if unknown
-///
-/// # Safety
-/// `structure` is NULL or a C string.
-#[no_mangle]
-pub unsafe extern "C" fn app_types_rust_fields(structure: *const c_char) -> usize {
-    layout(name(structure)).map_or(0, |(f, _)| f.len())
 }

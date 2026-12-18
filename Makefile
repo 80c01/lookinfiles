@@ -411,32 +411,14 @@ pot:
 po-update: pot
 	@for po in $(PO_FILES); do echo "== $$po"; $(MSGMERGE) --update --backup=none $$po po/$(GETTEXT_DOMAIN).pot || exit 1; done
 
-# Unit tests (GLib g_test, no display needed): tests/test_<module>.c links
-# against the listed objects only. Modules under test must not create widgets.
-# Tests use the application CFLAGS so that AppData has the same layout as in
-# the objects under test. Register new tests in TESTS and TEST_DEPS_<name>.
-TEST_CFLAGS = $(ALL_CFLAGS)
-# The Rust library comes with the C modules it calls (liblookin_c.a, in a
-# group: a member pulled in may call Rust in turn)
-TEST_LDFLAGS = -Wl,--start-group $(RUST_LIB) $(C_LIB) -Wl,--end-group $(ALL_LDFLAGS) $(LIBS) $(RUST_SYSLIBS)
-TESTS = test_app_types
-ifeq ($(HAVE_LIBSSH),yes)
-TESTS += 
-endif
-TEST_BINS = $(TESTS:%=$(BUILD_DIR)/tests/%)
-TEST_DEPS_test_app_types = $(BUILD_DIR)/app_types.o
-# Modules of the structured previews (preview_formats and the parsers it calls)
-PREVIEW_MODULES = preview_formats preview_doc doc_writer doc_pages odt_reader file_types text_encoding hex_dump elf_info zip_reader docx docx_styles csv json_view data_tree xml_view text_outline toml_view yaml_view diff_view archive_listing cert_view card_view log_view font_info man_view notebook html_grid html_text zip_xml spreadsheet odf odp_reader odp_styles odp_geometry odp_text pptx pptx_shapes pptx_build slide_render png_encode epub rtf sqlite_view gettext_view class_info wasm_info torrent_info pyc_info tfm_info pcap_info parquet_meta parquet_pages parquet_view ole_reader ole_props office97 doc_reader xls_reader ppt_reader mail_message mail_view mail_box mail_dir mail_msg mail_tnef mail_store
-PREVIEW_FORMAT_OBJS = $(PREVIEW_MODULES:%=$(BUILD_DIR)/%.o)
-VIM_OBJS = $(BUILD_DIR)/vim_engine.o $(BUILD_DIR)/vim_engine_motions.o $(BUILD_DIR)/vim_engine_insert.o $(BUILD_DIR)/vim_engine_ops.o $(BUILD_DIR)/vim_engine_normal.o $(BUILD_DIR)/vim_engine_visual.o $(BUILD_DIR)/vim_engine_ex.o $(BUILD_DIR)/vim_parse.o $(BUILD_DIR)/vim_motion.o $(BUILD_DIR)/vim_regex.o $(BUILD_DIR)/vim_ex.o $(BUILD_DIR)/vim_keys.o
-CODE_SCAN_OBJS = $(BUILD_DIR)/code_scan.o $(BUILD_DIR)/code_scan_c.o $(BUILD_DIR)/code_scan_tex.o $(BUILD_DIR)/code_outline_tree.o $(BUILD_DIR)/code_symbol.o
-CODE_TAGS_OBJS = $(BUILD_DIR)/code_tags.o $(BUILD_DIR)/json_view.o $(BUILD_DIR)/data_tree.o $(BUILD_DIR)/preview_doc.o
-# The entry point: the resources the program links (icons, guide, themes, Jupyter)
-LSP_PROTOCOL_OBJS = $(BUILD_DIR)/lsp_protocol.o $(BUILD_DIR)/code_symbol.o $(BUILD_DIR)/json_view.o $(BUILD_DIR)/data_tree.o $(BUILD_DIR)/preview_doc.o
+# The C tools (tools/*.c) link the Rust library and the C modules it calls
+# (liblookin_c.a, in a group: a member pulled in may call Rust in turn)
+TOOL_CFLAGS = $(ALL_CFLAGS)
+TOOL_LDFLAGS = -Wl,--start-group $(RUST_LIB) $(C_LIB) -Wl,--end-group $(ALL_LDFLAGS) $(LIBS) $(RUST_SYSLIBS)
 
 # Preview benchmark and coverage report (tools/preview_tool.c, docs/previews.md)
-$(BUILD_DIR)/preview_tool: tools/preview_tool.c $(filter-out $(RUST_OBJS),$(PREVIEW_FORMAT_OBJS)) $(RUST_LIB) $(C_LIB) $(FLAGS_STAMP) | $(BUILD_DIR)
-	$(CC) $(TEST_CFLAGS) $(DEPFLAGS) -o $@ $< $(filter-out $(RUST_OBJS),$(PREVIEW_FORMAT_OBJS)) $(TEST_LDFLAGS)
+$(BUILD_DIR)/preview_tool: tools/preview_tool.c $(RUST_LIB) $(C_LIB) $(FLAGS_STAMP) | $(BUILD_DIR)
+	$(CC) $(TOOL_CFLAGS) $(DEPFLAGS) -o $@ $< $(TOOL_LDFLAGS)
 
 # Times every structured preview on the fixtures and large generated files
 bench-preview: $(BUILD_DIR)/preview_tool
@@ -444,9 +426,8 @@ bench-preview: $(BUILD_DIR)/preview_tool
 
 # Explorer and application benchmarks (docs/performance.md): make bench runs
 # them all with the preview one; each fails when a result exceeds its budget
-BENCH_TOOL_OBJS = $(BUILD_DIR)/dir_scan.o $(BUILD_DIR)/file_types.o $(BUILD_DIR)/text_encoding.o $(BUILD_DIR)/explorer_row.o $(BUILD_DIR)/profile.o $(BUILD_DIR)/slide_render.o $(BUILD_DIR)/png_encode.o $(BUILD_DIR)/preview_doc.o
-$(BUILD_DIR)/bench_tool: tools/bench_tool.c $(filter-out $(RUST_OBJS),$(BENCH_TOOL_OBJS)) $(RUST_LIB) $(C_LIB) $(FLAGS_STAMP) | $(BUILD_DIR)
-	$(CC) $(TEST_CFLAGS) $(DEPFLAGS) -o $@ $< $(filter-out $(RUST_OBJS),$(BENCH_TOOL_OBJS)) $(TEST_LDFLAGS)
+$(BUILD_DIR)/bench_tool: tools/bench_tool.c $(RUST_LIB) $(C_LIB) $(FLAGS_STAMP) | $(BUILD_DIR)
+	$(CC) $(TOOL_CFLAGS) $(DEPFLAGS) -o $@ $< $(TOOL_LDFLAGS)
 
 # Listing and rows of a folder of 100 000 entries (BENCH_ENTRIES to change it)
 bench-scan: $(BUILD_DIR)/bench_tool
@@ -468,42 +449,23 @@ bench:
 preview-coverage: $(BUILD_DIR)/preview_tool
 	@$(BUILD_DIR)/preview_tool coverage $${DIR:-$$HOME}
 
-# TEST_WRAP_<test>: -Wl,--wrap=<function> flags, the test giving
-# __wrap_<function> in place of a module it does not run for real
-
-.SECONDEXPANSION:
-# test_web_engine opens stand-ins of the WebKit module (tests/web_engine_fake.c):
-# the table, a table of another ABI, none; the tests of browser tabs the table
+# The suites of browser tabs open stand-ins of the WebKit module
+# (tests/web_engine_fake.c): the table, a table of another ABI, none
 ifeq ($(HAVE_WEBKIT),yes)
 WEB_ENGINE_FAKES = $(foreach f,ok abi none,$(BUILD_DIR)/tests/fake-webkit/$(f)/lookinfiles-webkit.so)
 endif
 $(BUILD_DIR)/tests/fake-webkit/%/lookinfiles-webkit.so: tests/web_engine_fake.c src/preview/web_engine_module.h src/preview/web_engine.h $(FLAGS_STAMP)
 	@mkdir -p $(dir $@)
-	$(CC) $(TEST_CFLAGS) -fPIC -shared -DFAKE_$* -o $@ $<
- \
-	$(BUILD_DIR)/tests/test_files_menu: $(WEB_ENGINE_FAKES)
-$(BUILD_DIR)/tests/%: tests/%.c $$(filter-out $$(RUST_OBJS),$$(TEST_DEPS_$$*)) $(RUST_LIB) $(C_LIB) $(FLAGS_STAMP) | $(BUILD_DIR)
-	@mkdir -p $(BUILD_DIR)/tests
-	$(CC) $(TEST_CFLAGS) $(DEPFLAGS) -o $@ $< $(filter-out $(RUST_OBJS),$(TEST_DEPS_$*)) $(TEST_LDFLAGS) $(TEST_WRAP_$*)
+	$(CC) $(ALL_CFLAGS) -fPIC -shared -DFAKE_$* -o $@ $<
 
-# Tests of widget modules: they need a display, under xvfb-run when there
-# is none (skipped when xvfb-run is missing too)
-DISPLAY_TESTS = \
-	
-
-# Only the unit test binary (rust/lookin/tests/unit), no C test; T="suite
-# ..." for some suites
-unit: $(C_LIB)
+# The unit test binary (rust/lookin/tests/unit) only; T="suite ..." for
+# some suites
+unit: $(C_LIB) $(WEB_ENGINE_FAKES)
 	+@$(CARGO_ENV) $(CARGO) test $(CARGO_FLAGS) -p lookin --test unit -q -- $(T)
 
-# make test T="suite ...": only those suites of the unit test binary
-# (rust/lookin/tests/unit), no C test
-test: $(TEST_BINS) $(C_LIB)
-	@[ -n "$(T)" ] || for t in $(TEST_BINS); do echo "== $$t"; run=; \
-	  case " $(DISPLAY_TESTS) " in *" $$t "*) \
-	    [ -z "$$DISPLAY$$WAYLAND_DISPLAY" ] && command -v xvfb-run >/dev/null && run="xvfb-run -a";; esac; \
-	  $$run $$t || exit 1; done
-	@echo "== Rust unit tests (rust/lookin)"
+# Every unit test: the suites and the #[cfg(test)] tests of the library;
+# T="suite ..." for some suites
+test: $(C_LIB) $(WEB_ENGINE_FAKES)
 	+@$(CARGO_ENV) $(CARGO) test $(CARGO_FLAGS) -p lookin -q -- $(T)
 	@echo "All tests passed."
 
@@ -515,7 +477,6 @@ check:
 	rm -f $(BUILD_DIR).log
 	@$(MAKE) --no-print-directory test
 	@sh tools/check_layers.sh
-	@sh tools/check_rust_wraps.sh
 
 # Fast headless UI smoke test (about a second; needs Xvfb, xdotool)
 ui-test: $(TARGET)
@@ -593,6 +554,6 @@ uninstall:
 	rm -f $(DESTDIR)$(MODULEDIR)/lookinfiles-webkit.so
 	rm -f $(LINGUAS:%=$(DESTDIR)$(LOCALEDIR)/%/LC_MESSAGES/$(GETTEXT_DOMAIN).mo)
 
--include $(DEPS) $(BUILD_DIR)/ssh_relay_main.d $(TEST_BINS:=.d) $(BUILD_DIR)/preview_tool.d $(BUILD_DIR)/bench_tool.d
+-include $(DEPS) $(BUILD_DIR)/ssh_relay_main.d $(BUILD_DIR)/preview_tool.d $(BUILD_DIR)/bench_tool.d
 
 .PHONY: all translations pot po-update asan deps clean dist install uninstall test unit check ui-test ui-shots bench bench-scan bench-slides bench-app bench-preview preview-coverage deb appimage windows-zip windows-exe

@@ -401,7 +401,7 @@ the sender and subject), mail client databases (previewed as SQLite).
 - [ ] Parser in a layer 1 module with a unit test suite
       (`rust/lookin/tests/unit/<dir>/<module>.rs`, docs/testing.md),
       including truncated and corrupted fixtures, and an entry in
-      `tools/check_layers.sh`.
+      `RULES` of `tools/check_deps.py`.
 - [ ] One case in `builder_for()` (`preview_formats`).
 - [ ] Bounded read, worker thread, cancellation honoured.
 - [ ] Falls back one level down on parse failure.

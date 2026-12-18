@@ -232,7 +232,7 @@ The link must never repeat this: one channel's full buffer stops reading
 Settled here so that every step is written the same way.
 
 - **Modules and layers.** `SshTarget` is in the header-only
-  `core/ssh_target.h`. Rules in `tools/check_layers.sh` (now):
+  `core/ssh_target.h`. Rules in `tools/check_deps.py` (now):
   `ssh_channel:i18n`, `ssh_link:ssh_target,ssh_channel,ssh_watch,ssh_trace,i18n`,
   `ssh_link_exec:ssh_link,ssh_channel,i18n`,
   `ssh_relay:ssh_target,ssh_link,ssh_channel,ssh_trace,app_paths,i18n`,

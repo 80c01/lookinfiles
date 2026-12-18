@@ -8,7 +8,7 @@ Details behind the test rules of [AGENTS.md](../AGENTS.md).
 make              # incremental build into build/ (gcc -Wall -Wextra, pkg-config gtk4)
 make test         # unit tests (headless, no display needed)
 make test T="a b" # only the unit test suites a and b
-make unit         # only the unit test suites (no C test), T="..." too
+make unit         # only the unit test binary (not the #[cfg(test)] tests), T="..." too
 make check        # zero-warning build + unit tests + module layering rules
 make ui-test      # fast headless UI smoke test, about a second (needs xvfb xdotool)
 make ui-shots     # full UI scenario with screenshots (needs xvfb xdotool imagemagick)
@@ -24,12 +24,12 @@ make clean        # remove binary, build/ and build-asan/
 
 - **Agents run `make` after a change, and `make test` and `make check` before
   every commit**; the other test targets below run when the user asks.
-  `make check` fails on any compiler warning, failing test, or layering violation (`tools/check_layers.sh`).
+  `make check` fails on any compiler warning, failing test, or layering violation (`tools/check_layers.sh`, `tools/check_deps.py`).
 - The build compiles every `src/*/*.c` automatically (no file list to maintain)
   and tracks header dependencies, so editing a header rebuilds its users.
 - **The unit tests** are one binary, `rust/lookin/tests/unit/` (its own
-  runner, `harness = false`; the C tests `tests/test_*.c` are being ported
-  to it and still run first in `make test`). A suite is a file
+  runner, `harness = false`; it replaced the C tests `tests/test_*.c` in
+  December 2026). A suite is a file
   `rust/lookin/tests/unit/<dir>/<module>.rs` (the `<dir>` of its module)
   defining `pub const SUITE: Suite` (name, `display`, cases, optional
   `init` / `fini` run before / after the cases); build.rs finds the files.
@@ -40,7 +40,7 @@ make clean        # remove binary, build/ and build-asan/
   in order on the main thread; the suites run in parallel. A failing
   assertion (a panic) ends the suite's process: `FAILED: <message and
   place>`. What the suites share is in `support/` (C string helpers, the
-  main loop, `display`, the fakes and spies of the old `tests/*.h`).
+  main loop, `display`, the fakes and spies of the C tests' old `tests/*.h`).
 - A library function a test replaces goes through `lookin::test_hooks`
   (a `Hook` the suite sets), never `-Wl,--wrap`: in one binary a wrap would
   change the function for every suite.

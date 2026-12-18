@@ -248,7 +248,7 @@ Notes:
 
 ## Adding a feature: definition of done
 
-- `make check` clean, new modules registered in the Makefile tests and in
-  `tools/check_layers.sh`.
+- `make check` clean, new modules with a unit test suite and, for a layer
+  1–2 module, an entry in `RULES` of `tools/check_deps.py`.
 - A step in `tests/ui/run_ui_test.sh` for each new key, screenshots checked.
 - `help.c` (`KEY_HELP`) and `docs/keyboard.md` updated.

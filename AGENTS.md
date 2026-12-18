@@ -14,7 +14,7 @@ resizable `GtkPaned`s.
 
 More detail, read when the task touches it:
 - [docs/architecture.md](docs/architecture.md): every module by layer, the
-  event bus, accepted include cycles.
+  event bus, accepted cycles.
 - [docs/ui-conventions.md](docs/ui-conventions.md): keys, tooltips, menus,
   dialogs, empty states, icons (and how to add one), colours, fonts.
 - [docs/testing.md](docs/testing.md): UI test scenario, screenshot baselines.
@@ -68,7 +68,7 @@ Modules are `rust/lookin/src/<dir>/<module>.rs` with their header
 grouped by feature (`canvas/`, `editor/`, `preview/`...; list in
 docs/architecture.md). Module names are unique, and headers are included by their
 path from `src/` (`#include "core/i18n.h"`). A module may depend only on its
-own layer or below (`tools/check_layers.sh` enforces it):
+own layer or below (`tools/check_deps.py` enforces it):
 
 1. **Foundation**: pure helpers, no `AppData`, no widgets, unit-tested.
 2. **Shared types and helpers**: `app_types.h`, events, leaf widgets; layer 1 only.
@@ -81,15 +81,14 @@ own layer or below (`tools/check_layers.sh` enforces it):
   `APP_EVENT_PREVIEW_STALE`; to select a row, use `select_row()`.
 - Logic without widgets goes in a layer 1–2 module with a unit test suite
   `rust/lookin/tests/unit/<dir>/<module>.rs` (found by build.rs: nothing to
-  register; see docs/testing.md) and an entry in `tools/check_layers.sh`.
-  The C unit tests (`tests/test_*.c`) are being ported to such suites: add
-  no new one.
+  register; see docs/testing.md) and an entry in `RULES` of
+  `tools/check_deps.py`.
 - A new feature gets its own module; do not grow files over 1200 lines
   (`notes.c`, `html.c`, `orgmode.c`, `viewer.c`).
 - Include the header of every module you call; drop unused includes.
   One-file callbacks are `static`; never declare another module's function
   locally.
-- No new include cycles (`make check` fails on them).
+- No new cycles between modules (`make check` fails on them).
 - Never add a format-specific branch to the viewer: formats go through
   `preview_formats` (see docs/previews.md).
 
