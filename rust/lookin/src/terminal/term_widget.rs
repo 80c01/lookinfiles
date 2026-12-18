@@ -8,11 +8,7 @@
 //! the C was.
 
 use crate::terminal::vt_pty::{vt_pty_free, vt_pty_resize, vt_pty_spawn, vt_pty_write, GPid, VtPty};
-use crate::terminal::vt_screen::{
-    vt_screen_cols, vt_screen_cursor, vt_screen_feed, vt_screen_free, vt_screen_line, vt_screen_modes, vt_screen_new,
-    vt_screen_resize, vt_screen_rows, vt_screen_scrollback, vt_screen_scrolled, vt_screen_take_reply, vt_screen_text,
-    vt_screen_title, VtScreen,
-};
+use crate::terminal::vt_screen::{VtCell as Cell, VtScreen};
 use gtk4::ffi as gtk;
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib::ffi as gffi;
@@ -43,15 +39,6 @@ use crate::terminal::vt_screen::{VT_ATTR_BOLD, VT_ATTR_DIM, VT_ATTR_HIDDEN, VT_A
                                  VT_ATTR_STRIKE, VT_ATTR_UNDERLINE, VT_ATTR_WIDE_TAIL, VT_CHANGE_BELL,
                                  VT_CHANGE_TITLE, VT_MODE_ALT_SCREEN, VT_MODE_APP_CURSOR,
                                  VT_MODE_BRACKETED_PASTE, VT_MODE_CURSOR_HIDDEN, VT_MODE_FOCUS_EVENTS};
-
-/// VtCell (vt_screen.rs), as the screen stores it
-#[repr(C)]
-struct Cell {
-    ch: u32, // 0: blank
-    fg: u32,
-    bg: u32,
-    attrs: u16,
-}
 
 // term_widget.rs
 const VTE_PROPERTY_ID_XTERM_TITLE: c_int = 1;
@@ -86,8 +73,8 @@ pub struct VteTerminal {
     im: *mut gtk::GtkIMContext,
     im_focused: bool, // im told of the focus (once: see im_focus_in())
 
-    // Selection from the anchor to the end, rows as vt_screen_line() rows
-    // plus vt_screen_scrolled() (they stay on their line as output scrolls)
+    // Selection from the anchor to the end, rows as VtScreen::line() rows
+    // plus VtScreen::scrolled() (they stay on their line as output scrolls)
     has_selection: bool,
     sel_row0: i64,
     sel_row1: i64,
@@ -249,18 +236,17 @@ unsafe fn send(t: *mut VteTerminal, data: *const c_char, len: isize) {
 
 unsafe extern "C" fn on_output(data: *const c_char, len: usize, user_data: *mut c_void) {
     let t = user_data as *mut VteTerminal;
-    let before = vt_screen_scrolled((*t).screen);
-    let changes = vt_screen_feed((*t).screen, data, len);
-    let mut reply_len = 0usize;
-    let reply = vt_screen_take_reply((*t).screen, &mut reply_len);
-    if !reply.is_null() {
-        vt_pty_write((*t).pty, reply, reply_len);
-        gffi::g_free(reply.cast());
+    let before = (*(*t).screen).scrolled();
+    let bytes = if len == 0 { &[][..] } else { std::slice::from_raw_parts(data.cast::<u8>(), len) };
+    let changes = (*(*t).screen).feed(bytes);
+    let reply = (*(*t).screen).take_reply();
+    if !reply.is_empty() {
+        vt_pty_write((*t).pty, reply.as_ptr().cast(), reply.len());
     }
     // A view scrolled back stays on the same lines
     if (*t).scroll > 0 {
-        (*t).scroll = ((*t).scroll as i64 + (vt_screen_scrolled((*t).screen) - before))
-            .min(vt_screen_scrollback((*t).screen) as i64) as c_int;
+        (*t).scroll = ((*t).scroll as i64 + ((*(*t).screen).scrolled() - before))
+            .min((*(*t).screen).scrollback() as i64) as c_int;
     }
     if changes & VT_CHANGE_TITLE != 0 {
         gobject::g_signal_emit(t.cast(), SIG_TERMPROP_CHANGED.load(Ordering::Relaxed),
@@ -279,7 +265,7 @@ unsafe fn paste_text(t: *mut VteTerminal, text: *const c_char) {
     if text.is_null() || *text == 0 {
         return;
     }
-    let bracketed = vt_screen_modes((*t).screen) & VT_MODE_BRACKETED_PASTE != 0;
+    let bracketed = (*(*t).screen).modes() & VT_MODE_BRACKETED_PASTE != 0;
     let bytes = CStr::from_ptr(text).to_bytes();
     let mut out: Vec<u8> = Vec::with_capacity(bytes.len() + 12);
     if bracketed {
@@ -327,7 +313,7 @@ unsafe fn special_key(t: *mut VteTerminal, keyval: c_uint, mods: gdk::GdkModifie
     let ctrl = mods & GDK_CONTROL_MASK != 0;
     let alt = mods & GDK_ALT_MASK != 0;
     let m = 1 + shift as c_int + if alt { 2 } else { 0 } + if ctrl { 4 } else { 0 };
-    let app_cursor = vt_screen_modes((*t).screen) & VT_MODE_APP_CURSOR != 0;
+    let app_cursor = (*(*t).screen).modes() & VT_MODE_APP_CURSOR != 0;
     let mut letter = 0u8;
     let mut function = false;
     let mut tilde = 0;
@@ -412,7 +398,7 @@ unsafe fn control_char(keyval: c_uint) -> c_int {
 }
 
 unsafe fn scroll_view(t: *mut VteTerminal, lines: c_int) {
-    let scroll = ((*t).scroll + lines).clamp(0, vt_screen_scrollback((*t).screen).max(0));
+    let scroll = ((*t).scroll + lines).clamp(0, (*(*t).screen).scrollback().max(0));
     if scroll != (*t).scroll {
         (*t).scroll = scroll;
         gtk::gtk_widget_queue_draw(widget(t));
@@ -425,7 +411,7 @@ unsafe extern "C" fn on_key_pressed(ctrl: *mut gtk::GtkEventControllerKey, keyva
     let t = data as *mut VteTerminal;
     let mods = state & (GDK_SHIFT_MASK | GDK_CONTROL_MASK | GDK_ALT_MASK);
     if mods == GDK_SHIFT_MASK && (keyval == GDK_KEY_Page_Up as c_uint || keyval == GDK_KEY_Page_Down as c_uint) {
-        let page = (vt_screen_rows((*t).screen) - 1).max(1);
+        let page = ((*(*t).screen).rows() - 1).max(1);
         scroll_view(t, if keyval == GDK_KEY_Page_Up as c_uint { page } else { -page });
         return TRUE;
     }
@@ -497,7 +483,7 @@ unsafe extern "C" fn on_focus_enter(_ctrl: *mut gtk::GtkEventControllerFocus, da
     let t = data as *mut VteTerminal;
     (*t).focused = true;
     im_focus_in(t);
-    if vt_screen_modes((*t).screen) & VT_MODE_FOCUS_EVENTS != 0 {
+    if (*(*t).screen).modes() & VT_MODE_FOCUS_EVENTS != 0 {
         vt_pty_write((*t).pty, c"\x1b[I".as_ptr(), 3);
     }
     gtk::gtk_widget_queue_draw(widget(t));
@@ -507,7 +493,7 @@ unsafe extern "C" fn on_focus_leave(_ctrl: *mut gtk::GtkEventControllerFocus, da
     let t = data as *mut VteTerminal;
     im_focus_out(t);
     (*t).focused = false;
-    if vt_screen_modes((*t).screen) & VT_MODE_FOCUS_EVENTS != 0 {
+    if (*(*t).screen).modes() & VT_MODE_FOCUS_EVENTS != 0 {
         vt_pty_write((*t).pty, c"\x1b[O".as_ptr(), 3);
     }
     gtk::gtk_widget_queue_draw(widget(t));
@@ -523,9 +509,9 @@ unsafe fn point_to_cell(t: *mut VteTerminal, x: c_double, y: c_double) -> (i64, 
     if y < 0.0 {
         view_row = -1;
     }
-    view_row = view_row.clamp(-1, vt_screen_rows((*t).screen).max(-1));
-    let row = view_row as i64 - (*t).scroll as i64 + vt_screen_scrolled((*t).screen);
-    let col = ((x / (*t).cell_w + 0.5) as c_int).clamp(0, vt_screen_cols((*t).screen).max(0));
+    view_row = view_row.clamp(-1, (*(*t).screen).rows().max(-1));
+    let row = view_row as i64 - (*t).scroll as i64 + (*(*t).screen).scrolled();
+    let col = ((x / (*t).cell_w + 0.5) as c_int).clamp(0, (*(*t).screen).cols().max(0));
     (row, col)
 }
 
@@ -534,8 +520,8 @@ unsafe fn selection_text(t: *mut VteTerminal) -> *mut c_char {
         return null_mut();
     }
     let (r0, c0, r1, c1) = ordered_selection(t);
-    let base = vt_screen_scrolled((*t).screen);
-    vt_screen_text((*t).screen, (r0 - base) as c_int, c0, (r1 - base) as c_int, c1)
+    let base = (*(*t).screen).scrolled();
+    crate::glib::strdup(&(*(*t).screen).text((r0 - base) as c_int, c0, (r1 - base) as c_int, c1))
 }
 
 unsafe fn selection_to_primary(t: *mut VteTerminal) {
@@ -602,14 +588,13 @@ unsafe extern "C" fn on_click(_click: *mut gtk::GtkGestureClick, n_press: c_int,
         }
         return;
     }
-    let view_row = ((y / (*t).cell_h as c_double) as c_int).clamp(0, (vt_screen_rows((*t).screen) - 1).max(0));
+    let view_row = ((y / (*t).cell_h as c_double) as c_int).clamp(0, ((*(*t).screen).rows() - 1).max(0));
     let line = view_row - (*t).scroll;
-    let mut len: c_int = 0;
-    let cells = vt_screen_line((*t).screen, line, &mut len) as *const Cell;
-    if cells.is_null() || len == 0 {
+    let Some(cells) = (*(*t).screen).line(line) else { return };
+    let len = cells.len() as c_int;
+    if cells.is_empty() {
         return;
     }
-    let cells = std::slice::from_raw_parts(cells, len as usize);
     let col = ((x / (*t).cell_w) as c_int).clamp(0, len - 1);
     let (mut from, mut to) = (0, len);
     if n_press == 2 {
@@ -627,7 +612,7 @@ unsafe extern "C" fn on_click(_click: *mut gtk::GtkGestureClick, n_press: c_int,
             to += 1;
         }
     }
-    let row = line as i64 + vt_screen_scrolled((*t).screen);
+    let row = line as i64 + (*(*t).screen).scrolled();
     (*t).sel_row0 = row;
     (*t).sel_row1 = row;
     (*t).sel_col0 = from;
@@ -654,9 +639,9 @@ unsafe extern "C" fn on_scroll(ctrl: *mut gtk::GtkEventControllerScroll, _dx: c_
     if lines == 0 {
         return TRUE;
     }
-    if vt_screen_modes((*t).screen) & VT_MODE_ALT_SCREEN != 0 {
+    if (*(*t).screen).modes() & VT_MODE_ALT_SCREEN != 0 {
         // Full-screen programs (less, vim): the wheel moves their cursor
-        let app = vt_screen_modes((*t).screen) & VT_MODE_APP_CURSOR != 0;
+        let app = (*(*t).screen).modes() & VT_MODE_APP_CURSOR != 0;
         let key: &CStr = if lines < 0 {
             if app { c"\x1bOA" } else { c"\x1b[A" }
         } else if app {
@@ -789,21 +774,19 @@ unsafe fn draw_line_text(t: *mut VteTerminal, snapshot: *mut gtk::GtkSnapshot, l
 }
 
 unsafe fn draw_cursor(t: *mut VteTerminal, snapshot: *mut gtk::GtkSnapshot, layout: *mut pango::PangoLayout) {
-    if vt_screen_modes((*t).screen) & VT_MODE_CURSOR_HIDDEN != 0 {
+    if (*(*t).screen).modes() & VT_MODE_CURSOR_HIDDEN != 0 {
         return;
     }
-    let (mut cy, mut cx): (c_int, c_int) = (0, 0);
-    vt_screen_cursor((*t).screen, &mut cy, &mut cx);
+    let (cy, cx) = (*(*t).screen).cursor();
     let view_row = cy + (*t).scroll;
-    if view_row >= vt_screen_rows((*t).screen) {
+    if view_row >= (*(*t).screen).rows() {
         return;
     }
-    let mut len: c_int = 0;
-    let cells = vt_screen_line((*t).screen, cy, &mut len) as *const Cell;
-    if cells.is_null() || cx >= len {
+    let Some(cells) = (*(*t).screen).line(cy) else { return };
+    let len = cells.len() as c_int;
+    if cx >= len {
         return;
     }
-    let cells = std::slice::from_raw_parts(cells, len as usize);
     let width = if cx + 1 < len && cells[cx as usize + 1].attrs & VT_ATTR_WIDE_TAIL != 0 { 2 } else { 1 };
     let r = rect((cx as c_double * (*t).cell_w) as f32, (view_row * (*t).cell_h) as f32,
                  (width as c_double * (*t).cell_w) as f32, (*t).cell_h as f32);
@@ -841,15 +824,10 @@ unsafe extern "C" fn vte_terminal_snapshot(w: *mut gtk::GtkWidget, snapshot: *mu
     if !(*t).font.is_null() {
         pango::pango_layout_set_font_description(layout, (*t).font);
     }
-    let scrolled = vt_screen_scrolled((*t).screen);
-    for r in 0..vt_screen_rows((*t).screen) {
+    let scrolled = (*(*t).screen).scrolled();
+    for r in 0..(*(*t).screen).rows() {
         let line = r - (*t).scroll;
-        let mut len: c_int = 0;
-        let cells = vt_screen_line((*t).screen, line, &mut len) as *const Cell;
-        if cells.is_null() {
-            continue;
-        }
-        let cells = std::slice::from_raw_parts(cells, len.max(0) as usize);
+        let Some(cells) = (*(*t).screen).line(line) else { continue };
         let y = r as c_double * (*t).cell_h as c_double;
         draw_backgrounds(t, snapshot, cells, line as i64 + scrolled, y);
         draw_line_text(t, snapshot, layout, cells, line as i64 + scrolled, y);
@@ -877,10 +855,10 @@ unsafe extern "C" fn vte_terminal_size_allocate(w: *mut gtk::GtkWidget, width: c
     let t = w as *mut VteTerminal;
     let cols = ((width as c_double / (*t).cell_w) as c_int).max(1);
     let rows = (height / (*t).cell_h).max(1);
-    if cols != vt_screen_cols((*t).screen) || rows != vt_screen_rows((*t).screen) {
-        vt_screen_resize((*t).screen, cols, rows);
+    if cols != (*(*t).screen).cols() || rows != (*(*t).screen).rows() {
+        (*(*t).screen).resize(cols, rows);
         vt_pty_resize((*t).pty, cols, rows);
-        (*t).scroll = (*t).scroll.min(vt_screen_scrollback((*t).screen));
+        (*t).scroll = (*t).scroll.min((*(*t).screen).scrollback());
     }
 }
 
@@ -929,13 +907,13 @@ pub unsafe extern "C" fn vte_terminal_spawn_async(t: *mut VteTerminal, _pty_flag
     } else {
         (*t).pty = vt_pty_spawn(argv, working_directory, envv,
                                 (spawn_flags & gffi::G_SPAWN_SEARCH_PATH != 0) as Gboolean,
-                                vt_screen_cols((*t).screen), vt_screen_rows((*t).screen), Some(on_output), t.cast(),
+                                (*(*t).screen).cols(), (*(*t).screen).rows(), Some(on_output), t.cast(),
                                 &mut pid, (&mut error as *mut *mut gffi::GError).cast());
         spawned = !(*t).pty.is_null();
     }
     if (*t).pty.is_null() && !error.is_null() {
         let msg = gffi::g_strdup_printf(c"[ %s ]\r\n".as_ptr(), (*error).message);
-        vt_screen_feed((*t).screen, msg, libc::strlen(msg));
+        (*(*t).screen).feed(CStr::from_ptr(msg).to_bytes());
         gffi::g_free(msg.cast());
         gtk::gtk_widget_queue_draw(widget(t));
     }
@@ -1040,7 +1018,7 @@ pub unsafe extern "C" fn vte_terminal_feed(t: *mut VteTerminal, data: *const c_c
     if len == 0 {
         return;
     }
-    vt_screen_feed((*t).screen, data, len);
+    (*(*t).screen).feed(std::slice::from_raw_parts(data.cast::<u8>(), len));
     gtk::gtk_widget_queue_draw(widget(t));
 }
 
@@ -1056,7 +1034,7 @@ pub unsafe extern "C" fn vte_terminal_feed_child(t: *mut VteTerminal, text: *con
 #[no_mangle]
 pub unsafe extern "C" fn vte_terminal_get_termprop_string_by_id(t: *mut VteTerminal, prop: c_int,
                                                                 size: *mut usize) -> *const c_char {
-    let title = if prop == VTE_PROPERTY_ID_XTERM_TITLE { vt_screen_title((*t).screen) } else { null() };
+    let title = if prop == VTE_PROPERTY_ID_XTERM_TITLE { (*(*t).screen).title().as_ptr() } else { null() };
     if title.is_null() || *title == 0 {
         if !size.is_null() {
             *size = 0;
@@ -1134,7 +1112,10 @@ unsafe extern "C" fn vte_terminal_dispose(object: *mut gobject::GObject) {
 
 unsafe extern "C" fn vte_terminal_finalize(object: *mut gobject::GObject) {
     let t = object as *mut VteTerminal;
-    vt_screen_free((*t).screen);
+    if !(*t).screen.is_null() {
+        drop(Box::from_raw((*t).screen));
+        (*t).screen = null_mut();
+    }
     if !(*t).font.is_null() {
         pango::pango_font_description_free((*t).font);
         (*t).font = null_mut();
@@ -1192,7 +1173,7 @@ unsafe extern "C" fn instance_init(instance: *mut gobject::GTypeInstance, _klass
             rgba(if i & 1 != 0 { v } else { 0.0 }, if i & 2 != 0 { v } else { 0.0 }, if i & 4 != 0 { v } else { 0.0 })
         };
     }
-    (*t).screen = vt_screen_new(80, 24, TERM_SCROLLBACK);
+    (*t).screen = Box::into_raw(Box::new(VtScreen::new(80, 24, TERM_SCROLLBACK)));
     update_metrics(t);
 
     (*t).im = gtk::gtk_im_multicontext_new(); // client widget set in realize

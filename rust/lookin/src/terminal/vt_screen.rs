@@ -3,10 +3,11 @@
 //! cells, with a scrollback ring, the alternate screen and the replies the
 //! program asks for.
 
-use crate::glib::{self, Gboolean};
+#![forbid(unsafe_code)]
+
+use crate::glib;
 use std::collections::VecDeque;
-use std::ffi::{c_char, c_int, c_uint, CString};
-use std::ptr::null;
+use std::ffi::{c_int, c_uint, CStr, CString};
 
 pub const VT_ATTR_BOLD: u16 = 1 << 0;
 pub const VT_ATTR_DIM: u16 = 1 << 1;
@@ -54,14 +55,13 @@ const MODE_FOCUS_EVENTS: c_uint = 1 << 4;
 const CHANGE_TITLE: c_uint = 1 << 0;
 const CHANGE_BELL: c_uint = 1 << 1;
 
-/// VtCell (vt_screen.rs)
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
+/// A cell of the screen
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct VtCell {
-    ch: u32, // 0: blank
-    fg: u32,
-    bg: u32,
-    attrs: u16,
+    pub ch: u32, // 0: blank
+    pub fg: u32,
+    pub bg: u32,
+    pub attrs: u16,
 }
 
 const BLANK: VtCell = VtCell { ch: 0, fg: COLOR_DEFAULT, bg: COLOR_DEFAULT, attrs: 0 };
@@ -138,28 +138,17 @@ pub struct VtScreen {
     changes: c_uint,
 }
 
-extern "C" {
-    fn g_unichar_iswide(c: u32) -> Gboolean;
-    fn g_unichar_iszerowidth(c: u32) -> Gboolean;
-    fn g_unichar_to_utf8(c: u32, outbuf: *mut c_char) -> c_int;
-}
-
 fn is_wide(c: u32) -> bool {
-    // SAFETY: a GLib table lookup
-    unsafe { g_unichar_iswide(c) != 0 }
+    glib::unichar_iswide(c)
 }
 
 fn is_zero_width(c: u32) -> bool {
-    // SAFETY: a GLib table lookup
-    unsafe { g_unichar_iszerowidth(c) != 0 }
+    glib::unichar_iszerowidth(c)
 }
 
 /// g_string_append_unichar()
 fn push_char(out: &mut Vec<u8>, c: u32) {
-    // SAFETY: GLib writes at most 6 bytes
-    let mut buf = [0u8; 8];
-    let n = unsafe { g_unichar_to_utf8(c, buf.as_mut_ptr().cast()) } as usize;
-    out.extend_from_slice(&buf[..n]);
+    out.extend_from_slice(&glib::unichar_to_utf8(c));
 }
 
 fn line_new(cols: c_int, fill: VtCell) -> Line {
@@ -898,100 +887,89 @@ fn valid_char(c: u32) -> bool {
     c < 0xd800 || (0xe000..0x110000).contains(&c)
 }
 
-/// # Safety
-/// `s` is a VtScreen; `data` holds len bytes.
-pub unsafe extern "C" fn vt_screen_feed(s: *mut VtScreen, data: *const c_char, len: usize) -> c_uint {
-    let s = &mut *s;
-    s.changes = 0;
-    let bytes = if len == 0 { &[][..] } else { std::slice::from_raw_parts(data.cast::<u8>(), len) };
-    for &b in bytes {
-        if s.utf8_need > 0 {
-            if b & 0xc0 == 0x80 {
-                s.utf8_cp = (s.utf8_cp << 6) | u32::from(b & 0x3f);
-                s.utf8_need -= 1;
-                if s.utf8_need == 0 {
-                    let c = s.utf8_cp;
-                    s.process(if valid_char(c) { c } else { 0xfffd });
-                }
-                continue;
-            }
-            s.utf8_need = 0;
-            s.process(0xfffd); // truncated sequence; b is read again below
-        }
-        if b < 0x80 {
-            s.process(u32::from(b));
-        } else if b & 0xe0 == 0xc0 {
-            s.utf8_cp = u32::from(b & 0x1f);
-            s.utf8_need = 1;
-        } else if b & 0xf0 == 0xe0 {
-            s.utf8_cp = u32::from(b & 0x0f);
-            s.utf8_need = 2;
-        } else if b & 0xf8 == 0xf0 {
-            s.utf8_cp = u32::from(b & 0x07);
-            s.utf8_need = 3;
-        } else {
-            s.process(0xfffd);
-        }
-    }
-    s.changes
-}
-
-// ---- Life cycle, size, queries ----
-
-pub extern "C" fn vt_screen_new(cols: c_int, rows: c_int, max_scrollback: c_int) -> *mut VtScreen {
-    let sb_cap = max_scrollback.max(0) as usize;
-    let mut s = VtScreen {
-        cols: cols.max(1),
-        rows: rows.max(1),
-        lines: Vec::new(),
-        other: None,
-        alt: false,
-        sb: VecDeque::new(),
-        sb_cap,
-        scrolled: 0,
-        x: 0,
-        y: 0,
-        wrap_pending: false,
-        pen: BLANK,
-        top: 0,
-        bottom: 0,
-        autowrap: false,
-        insert: false,
-        origin: false,
-        graphics: [false; 2],
-        charset: 0,
-        tabs: Vec::new(),
-        modes: 0,
-        saved: SavedCursor::default(),
-        saved_alt: SavedCursor::default(),
-        last_char: 0,
-        state: State::Ground,
-        params: [0; MAX_PARAMS],
-        nparams: 0,
-        private: 0,
-        inter: 0,
-        charset_slot: None,
-        osc: Vec::new(),
-        utf8_cp: 0,
-        utf8_need: 0,
-        title: CString::default(),
-        reply: Vec::new(),
-        changes: 0,
-    };
-    s.lines = s.new_lines();
-    s.full_reset();
-    Box::into_raw(Box::new(s))
-}
-
-/// # Safety
-/// `s` is NULL or a VtScreen.
-pub unsafe extern "C" fn vt_screen_free(s: *mut VtScreen) {
-    if !s.is_null() {
-        drop(Box::from_raw(s));
-    }
-}
-
 impl VtScreen {
+    /// Interpret output of the program: the VT_CHANGE_* that happened
+    pub fn feed(&mut self, bytes: &[u8]) -> c_uint {
+        let s = self;
+        s.changes = 0;
+        for &b in bytes {
+            if s.utf8_need > 0 {
+                if b & 0xc0 == 0x80 {
+                    s.utf8_cp = (s.utf8_cp << 6) | u32::from(b & 0x3f);
+                    s.utf8_need -= 1;
+                    if s.utf8_need == 0 {
+                        let c = s.utf8_cp;
+                        s.process(if valid_char(c) { c } else { 0xfffd });
+                    }
+                    continue;
+                }
+                s.utf8_need = 0;
+                s.process(0xfffd); // truncated sequence; b is read again below
+            }
+            if b < 0x80 {
+                s.process(u32::from(b));
+            } else if b & 0xe0 == 0xc0 {
+                s.utf8_cp = u32::from(b & 0x1f);
+                s.utf8_need = 1;
+            } else if b & 0xf0 == 0xe0 {
+                s.utf8_cp = u32::from(b & 0x0f);
+                s.utf8_need = 2;
+            } else if b & 0xf8 == 0xf0 {
+                s.utf8_cp = u32::from(b & 0x07);
+                s.utf8_need = 3;
+            } else {
+                s.process(0xfffd);
+            }
+        }
+        s.changes
+    }
+
+    /// A screen of cols x rows keeping max_scrollback lines scrolled out
+    pub fn new(cols: c_int, rows: c_int, max_scrollback: c_int) -> VtScreen {
+        let sb_cap = max_scrollback.max(0) as usize;
+        let mut s = VtScreen {
+            cols: cols.max(1),
+            rows: rows.max(1),
+            lines: Vec::new(),
+            other: None,
+            alt: false,
+            sb: VecDeque::new(),
+            sb_cap,
+            scrolled: 0,
+            x: 0,
+            y: 0,
+            wrap_pending: false,
+            pen: BLANK,
+            top: 0,
+            bottom: 0,
+            autowrap: false,
+            insert: false,
+            origin: false,
+            graphics: [false; 2],
+            charset: 0,
+            tabs: Vec::new(),
+            modes: 0,
+            saved: SavedCursor::default(),
+            saved_alt: SavedCursor::default(),
+            last_char: 0,
+            state: State::Ground,
+            params: [0; MAX_PARAMS],
+            nparams: 0,
+            private: 0,
+            inter: 0,
+            charset_slot: None,
+            osc: Vec::new(),
+            utf8_cp: 0,
+            utf8_need: 0,
+            title: CString::default(),
+            reply: Vec::new(),
+            changes: 0,
+        };
+        s.lines = s.new_lines();
+        s.full_reset();
+        s
+    }
+
     /// Lines of one screen to rows x cols; main: lines move to and from the
     /// scrollback, keeping *cy on its line
     fn resize_lines(&mut self, lines: Option<Vec<Line>>, cols: c_int, rows: c_int, main: bool, cy: &mut c_int) -> Option<Vec<Line>> {
@@ -1021,72 +999,126 @@ impl VtScreen {
         }
         Some(out)
     }
-}
 
-/// # Safety
-/// `s` is a VtScreen.
-pub unsafe extern "C" fn vt_screen_resize(s: *mut VtScreen, cols: c_int, rows: c_int) {
-    let s = &mut *s;
-    let cols = cols.max(1);
-    let rows = rows.max(1);
-    if cols == s.cols && rows == s.rows {
-        return;
+    /// Resize to cols x rows
+    pub fn resize(&mut self, cols: c_int, rows: c_int) {
+        let s = self;
+        let cols = cols.max(1);
+        let rows = rows.max(1);
+        if cols == s.cols && rows == s.rows {
+            return;
+        }
+        let shown = Some(std::mem::take(&mut s.lines));
+        let other = s.other.take();
+        let (main_lines, alt_lines) = if s.alt { (other, shown) } else { (shown, other) };
+        let mut main_y = if s.alt { s.saved_alt.y } else { s.y };
+        let mut alt_y = if s.alt { s.y } else { 0 };
+        let main_lines = s.resize_lines(main_lines, cols, rows, true, &mut main_y);
+        let alt_lines = s.resize_lines(alt_lines, cols, rows, false, &mut alt_y);
+        s.cols = cols;
+        s.rows = rows;
+        if s.alt {
+            s.lines = alt_lines.unwrap_or_default();
+            s.other = main_lines;
+            s.y = alt_y;
+            s.saved_alt.y = main_y.clamp(0, rows - 1);
+        } else {
+            s.lines = main_lines.unwrap_or_default();
+            s.other = alt_lines;
+            s.y = main_y;
+        }
+        s.top = 0;
+        s.bottom = rows - 1;
+        s.wrap_pending = false;
+        s.reset_tabs();
+        s.clamp_cursor();
+        s.saved.x = s.saved.x.clamp(0, cols - 1);
+        s.saved.y = s.saved.y.clamp(0, rows - 1);
+        s.saved_alt.x = s.saved_alt.x.clamp(0, cols - 1);
     }
-    let shown = Some(std::mem::take(&mut s.lines));
-    let other = s.other.take();
-    let (main_lines, alt_lines) = if s.alt { (other, shown) } else { (shown, other) };
-    let mut main_y = if s.alt { s.saved_alt.y } else { s.y };
-    let mut alt_y = if s.alt { s.y } else { 0 };
-    let main_lines = s.resize_lines(main_lines, cols, rows, true, &mut main_y);
-    let alt_lines = s.resize_lines(alt_lines, cols, rows, false, &mut alt_y);
-    s.cols = cols;
-    s.rows = rows;
-    if s.alt {
-        s.lines = alt_lines.unwrap_or_default();
-        s.other = main_lines;
-        s.y = alt_y;
-        s.saved_alt.y = main_y.clamp(0, rows - 1);
-    } else {
-        s.lines = main_lines.unwrap_or_default();
-        s.other = alt_lines;
-        s.y = main_y;
+
+    pub fn cols(&self) -> c_int {
+        self.cols
     }
-    s.top = 0;
-    s.bottom = rows - 1;
-    s.wrap_pending = false;
-    s.reset_tabs();
-    s.clamp_cursor();
-    s.saved.x = s.saved.x.clamp(0, cols - 1);
-    s.saved.y = s.saved.y.clamp(0, rows - 1);
-    s.saved_alt.x = s.saved_alt.x.clamp(0, cols - 1);
-}
 
-/// # Safety
-/// `s` is a VtScreen.
-pub unsafe extern "C" fn vt_screen_cols(s: *const VtScreen) -> c_int {
-    (*s).cols
-}
-
-/// # Safety
-/// `s` is a VtScreen.
-pub unsafe extern "C" fn vt_screen_rows(s: *const VtScreen) -> c_int {
-    (*s).rows
-}
-
-/// # Safety
-/// `s` is a VtScreen.
-pub unsafe extern "C" fn vt_screen_scrollback(s: *const VtScreen) -> c_int {
-    if (*s).alt {
-        0
-    } else {
-        (*s).sb.len() as c_int
+    pub fn rows(&self) -> c_int {
+        self.rows
     }
-}
 
-/// # Safety
-/// `s` is a VtScreen.
-pub unsafe extern "C" fn vt_screen_scrolled(s: *const VtScreen) -> i64 {
-    (*s).scrolled
+    /// Lines in the scrollback (0 on the alternate screen)
+    pub fn scrollback(&self) -> c_int {
+        if self.alt {
+            0
+        } else {
+            self.sb.len() as c_int
+        }
+    }
+
+    /// Lines scrolled out of the screen since the start
+    pub fn scrolled(&self) -> i64 {
+        self.scrolled
+    }
+
+    /// The cells of a row (< 0: a line of the scrollback, -1 the last), None
+    /// out of range
+    pub fn line(&self, row: c_int) -> Option<&[VtCell]> {
+        get_line(self, row).map(|l| l.cells.as_slice())
+    }
+
+    /// Whether the row goes on in the next one (an automatic wrap)
+    pub fn line_wrapped(&self, row: c_int) -> bool {
+        get_line(self, row).is_some_and(|l| l.wrapped)
+    }
+
+    /// The cursor: (row, column)
+    pub fn cursor(&self) -> (c_int, c_int) {
+        (self.y, self.x)
+    }
+
+    /// The VT_MODE_* set
+    pub fn modes(&self) -> c_uint {
+        self.modes
+    }
+
+    /// The title the program set ("" for none)
+    pub fn title(&self) -> &CStr {
+        &self.title
+    }
+
+    /// What the screen answers the program (queries), taken
+    pub fn take_reply(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.reply)
+    }
+
+    /// The text from (row0, col0) to (row1, col1), rows as in line()
+    pub fn text(&self, row0: c_int, col0: c_int, row1: c_int, col1: c_int) -> Vec<u8> {
+        let s = self;
+        let mut out = Vec::new();
+        for row in row0..=row1 {
+            let line = get_line(s, row);
+            let len = line.map_or(0, |l| l.cells.len() as c_int);
+            let from = if row == row0 { col0.max(0) } else { 0 };
+            let to = if row == row1 { col1.min(len) } else { len };
+            let line_start = out.len();
+            if let Some(l) = line {
+                for cell in l.cells.iter().take(to.max(0) as usize).skip(from as usize) {
+                    if cell.attrs & ATTR_WIDE_TAIL == 0 {
+                        push_char(&mut out, if cell.ch != 0 { cell.ch } else { u32::from(b' ') });
+                    }
+                }
+            }
+            let wrapped = line.is_some_and(|l| l.wrapped) && to >= len;
+            if !wrapped {
+                while out.len() > line_start && out.last() == Some(&b' ') {
+                    out.pop();
+                }
+                if row < row1 {
+                    out.push(b'\n');
+                }
+            }
+        }
+        out
+    }
 }
 
 fn get_line(s: &VtScreen, row: c_int) -> Option<&Line> {
@@ -1097,91 +1129,6 @@ fn get_line(s: &VtScreen, row: c_int) -> Option<&Line> {
         return None;
     }
     s.sb.get((s.sb.len() as c_int + row) as usize)
-}
-
-/// # Safety
-/// `s` is a VtScreen; `len` NULL or an int location.
-pub unsafe extern "C" fn vt_screen_line(s: *const VtScreen, row: c_int, len: *mut c_int) -> *const VtCell {
-    let l = get_line(&*s, row);
-    if !len.is_null() {
-        *len = l.map_or(0, |l| l.cells.len() as c_int);
-    }
-    l.map_or(null(), |l| l.cells.as_ptr())
-}
-
-/// # Safety
-/// `s` is a VtScreen.
-pub unsafe extern "C" fn vt_screen_line_wrapped(s: *const VtScreen, row: c_int) -> Gboolean {
-    get_line(&*s, row).is_some_and(|l| l.wrapped) as Gboolean
-}
-
-/// # Safety
-/// `s` is a VtScreen; `row` and `col` NULL or int locations.
-pub unsafe extern "C" fn vt_screen_cursor(s: *const VtScreen, row: *mut c_int, col: *mut c_int) {
-    if !row.is_null() {
-        *row = (*s).y;
-    }
-    if !col.is_null() {
-        *col = (*s).x;
-    }
-}
-
-/// # Safety
-/// `s` is a VtScreen.
-pub unsafe extern "C" fn vt_screen_modes(s: *const VtScreen) -> c_uint {
-    (*s).modes
-}
-
-/// # Safety
-/// `s` is a VtScreen.
-pub unsafe extern "C" fn vt_screen_title(s: *const VtScreen) -> *const c_char {
-    (*s).title.as_ptr()
-}
-
-/// # Safety
-/// `s` is a VtScreen; `len` NULL or a size location.
-pub unsafe extern "C" fn vt_screen_take_reply(s: *mut VtScreen, len: *mut usize) -> *mut c_char {
-    let s = &mut *s;
-    if !len.is_null() {
-        *len = s.reply.len();
-    }
-    if s.reply.is_empty() {
-        return std::ptr::null_mut();
-    }
-    let out = glib::strdup(&s.reply);
-    s.reply.clear();
-    out
-}
-
-/// # Safety
-/// `s` is a VtScreen.
-pub unsafe extern "C" fn vt_screen_text(s: *const VtScreen, row0: c_int, col0: c_int, row1: c_int, col1: c_int) -> *mut c_char {
-    let s = &*s;
-    let mut out = Vec::new();
-    for row in row0..=row1 {
-        let line = get_line(s, row);
-        let len = line.map_or(0, |l| l.cells.len() as c_int);
-        let from = if row == row0 { col0.max(0) } else { 0 };
-        let to = if row == row1 { col1.min(len) } else { len };
-        let line_start = out.len();
-        if let Some(l) = line {
-            for cell in l.cells.iter().take(to.max(0) as usize).skip(from as usize) {
-                if cell.attrs & ATTR_WIDE_TAIL == 0 {
-                    push_char(&mut out, if cell.ch != 0 { cell.ch } else { u32::from(b' ') });
-                }
-            }
-        }
-        let wrapped = line.is_some_and(|l| l.wrapped) && to >= len;
-        if !wrapped {
-            while out.len() > line_start && out.last() == Some(&b' ') {
-                out.pop();
-            }
-            if row < row1 {
-                out.push(b'\n');
-            }
-        }
-    }
-    glib::strdup(&out)
 }
 
 #[cfg(test)]

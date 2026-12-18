@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	17019	31248	5740	0	0	262
+# total	16984	31218	5725	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -346,13 +346,12 @@ rust/lookin/src/tasks/task_remote.rs	22	48	12	0	0	0
 rust/lookin/src/tasks/task_run.rs	45	106	13	0	0	0
 rust/lookin/src/tasks/task_run_find.rs	16	36	10	0	0	0
 rust/lookin/src/terminal/term_layout.rs	31	71	13	0	0	0
-rust/lookin/src/terminal/term_widget.rs	64	164	39	0	0	1
+rust/lookin/src/terminal/term_widget.rs	64	161	39	0	0	1
 rust/lookin/src/terminal/terminal.rs	5	13	4	0	0	0
 rust/lookin/src/terminal/terminal_panes.rs	54	130	35	0	0	0
 rust/lookin/src/terminal/terminal_vte.rs	30	106	7	0	0	2
 rust/lookin/src/terminal/vt_pty.rs	16	72	8	0	0	0
 rust/lookin/src/terminal/vt_pty_windows.rs	16	61	2	0	0	0
-rust/lookin/src/terminal/vt_screen.rs	17	25	15	0	0	0
 rust/lookin/src/test_hooks.rs	60	98	2	0	0	1
 rust/lookin/src/theme/icon_sets.rs	8	28	4	0	0	0
 rust/lookin/src/theme/icons.rs	40	78	15	0	0	0
@@ -735,7 +734,6 @@ rust/lookin/tests/unit/terminal/term_layout.rs	34	29	2	0	0	0
 rust/lookin/tests/unit/terminal/term_widget.rs	49	34	5	0	0	1
 rust/lookin/tests/unit/terminal/terminal.rs	46	37	2	0	0	0
 rust/lookin/tests/unit/terminal/vt_pty.rs	13	25	3	0	0	0
-rust/lookin/tests/unit/terminal/vt_screen.rs	18	2	0	0	0	0
 rust/lookin/tests/unit/theme/icon_sets.rs	7	1	0	0	0	0
 rust/lookin/tests/unit/theme/icons.rs	16	4	0	0	0	0
 rust/lookin/tests/unit/theme/text_style.rs	17	22	0	0	0	0

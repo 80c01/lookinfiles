@@ -1,12 +1,9 @@
 //! vt_screen: terminal screen model.
 
-use crate::support::{borrowed, owned, Suite};
-use lookin::terminal::vt_screen::{
-    vt_screen_cols, vt_screen_cursor, vt_screen_feed, vt_screen_free, vt_screen_line, vt_screen_line_wrapped, vt_screen_modes, vt_screen_new,
-    vt_screen_resize, vt_screen_rows, vt_screen_scrollback, vt_screen_scrolled, vt_screen_take_reply, vt_screen_text, vt_screen_title, VtScreen,
-};
+use crate::support::Suite;
+use lookin::terminal::vt_screen::{VtCell, VtScreen};
+use std::cell::RefCell;
 use std::ffi::{c_int, c_uint};
-use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "vt_screen",
@@ -46,32 +43,15 @@ use lookin::terminal::vt_screen::{VT_ATTR_BOLD, VT_ATTR_INVERSE, VT_ATTR_WIDE_TA
                                   VT_MODE_ALT_SCREEN, VT_MODE_APP_CURSOR, VT_MODE_BRACKETED_PASTE,
                                   VT_MODE_CURSOR_HIDDEN, VT_MODE_FOCUS_EVENTS};
 
-/// VtCell of terminal/vt_screen.rs (the Rust keeps its fields private)
-#[repr(C)]
-struct VtCell {
-    ch: u32, // 0: blank
-    fg: u32,
-    bg: u32,
-    attrs: u16,
-}
-
-/// A screen, freed with it
-struct Screen(*mut VtScreen);
-
-impl Drop for Screen {
-    fn drop(&mut self) {
-        // SAFETY: a screen of vt_screen_new(), freed once
-        unsafe { vt_screen_free(self.0) };
-    }
-}
+/// A screen of a case
+struct Screen(RefCell<VtScreen>);
 
 fn new(cols: c_int, rows: c_int, scrollback: c_int) -> Screen {
-    Screen(vt_screen_new(cols, rows, scrollback))
+    Screen(RefCell::new(VtScreen::new(cols, rows, scrollback)))
 }
 
 fn feed_bytes(s: &Screen, data: &[u8]) -> c_uint {
-    // SAFETY: a live screen; len bytes
-    unsafe { vt_screen_feed(s.0, data.as_ptr().cast(), data.len()) }
+    s.0.borrow_mut().feed(data)
 }
 
 fn feed(s: &Screen, text: &str) {
@@ -79,13 +59,11 @@ fn feed(s: &Screen, text: &str) {
 }
 
 fn text(s: &Screen, row0: c_int, col0: c_int, row1: c_int, col1: c_int) -> String {
-    // SAFETY: a live screen; the text handed over
-    unsafe { owned(vt_screen_text(s.0, row0, col0, row1, col1)) }.unwrap()
+    String::from_utf8(s.0.borrow().text(row0, col0, row1, col1)).unwrap()
 }
 
 fn cols(s: &Screen) -> c_int {
-    // SAFETY: a live screen
-    unsafe { vt_screen_cols(s.0) }
+    s.0.borrow().cols()
 }
 
 /// Row of the screen as text (trailing blanks dropped)
@@ -98,36 +76,30 @@ fn assert_row(s: &Screen, row: c_int, expected: &str) {
 }
 
 fn assert_cursor(s: &Screen, row: c_int, col: c_int) {
-    let (mut r, mut c) = (0, 0);
-    // SAFETY: a live screen; outputs of ours
-    unsafe { vt_screen_cursor(s.0, &mut r, &mut c) };
-    assert_eq!(r, row);
-    assert_eq!(c, col);
+    assert_eq!(s.0.borrow().cursor(), (row, col));
 }
 
 /// The cells of a row (None: no such row)
-fn line(s: &Screen, row: c_int) -> Option<&[VtCell]> {
-    let mut len = 0;
-    // SAFETY: a live screen; the cells it keeps, of the header's layout
-    unsafe {
-        let p = vt_screen_line(s.0, row, &mut len) as *const VtCell;
-        (!p.is_null()).then(|| std::slice::from_raw_parts(p, len as usize))
-    }
+fn line(s: &Screen, row: c_int) -> Option<Vec<VtCell>> {
+    s.0.borrow().line(row).map(<[VtCell]>::to_vec)
 }
 
 fn scrollback(s: &Screen) -> c_int {
-    // SAFETY: a live screen
-    unsafe { vt_screen_scrollback(s.0) }
+    s.0.borrow().scrollback()
 }
 
 fn modes_of(s: &Screen) -> c_uint {
-    // SAFETY: a live screen
-    unsafe { vt_screen_modes(s.0) }
+    s.0.borrow().modes()
 }
 
 fn title_of(s: &Screen) -> Option<String> {
-    // SAFETY: a live screen; its title copied
-    unsafe { borrowed(vt_screen_title(s.0)) }.map(str::to_string)
+    Some(s.0.borrow().title().to_str().unwrap().to_string())
+}
+
+/// The reply taken (None: none)
+fn take_reply(s: &Screen) -> Option<String> {
+    let reply = s.0.borrow_mut().take_reply();
+    (!reply.is_empty()).then(|| String::from_utf8(reply).unwrap())
 }
 
 fn text_and_newlines() {
@@ -145,13 +117,11 @@ fn wrap_and_scrollback() {
     feed(&s, "abcdef");
     assert_row(&s, 0, "abcd");
     assert_row(&s, 1, "ef");
-    // SAFETY: a live screen
-    assert!(unsafe { vt_screen_line_wrapped(s.0, 0) } != 0);
+    assert!(s.0.borrow().line_wrapped(0));
     assert_eq!(text(&s, 0, 0, 1, 4), "abcdef");
     feed(&s, "\r\nxy");
     assert_eq!(scrollback(&s), 1);
-    // SAFETY: a live screen
-    assert_eq!(unsafe { vt_screen_scrolled(s.0) }, 1);
+    assert_eq!(s.0.borrow().scrolled(), 1);
     assert_row(&s, -1, "abcd");
     assert_row(&s, 0, "ef");
     assert_row(&s, 1, "xy");
@@ -274,16 +244,12 @@ fn title() {
 fn replies() {
     let s = new(10, 5, 0);
     feed(&s, "\x1b[3;4H\x1b[6n");
-    let mut len = 0usize;
-    // SAFETY: a live screen; the reply handed over
-    let reply = unsafe { owned(vt_screen_take_reply(s.0, &mut len)) };
+    let reply = take_reply(&s);
     assert_eq!(reply.as_deref(), Some("\x1b[3;4R"));
-    assert_eq!(len, 6);
-    // SAFETY: as above
-    assert!(unsafe { owned(vt_screen_take_reply(s.0, null_mut())) }.is_none());
+    assert_eq!(reply.unwrap().len(), 6);
+    assert!(take_reply(&s).is_none());
     feed(&s, "\x1b[c");
-    // SAFETY: as above
-    let reply = unsafe { owned(vt_screen_take_reply(s.0, null_mut())) };
+    let reply = take_reply(&s);
     assert!(reply.as_ref().unwrap().starts_with("\x1b[?"));
 }
 
@@ -316,16 +282,13 @@ fn tabs_and_backspace() {
 fn resize() {
     let s = new(10, 4, 100);
     feed(&s, "1\r\n2\r\n3\r\n4");
-    // SAFETY: a live screen
-    unsafe { vt_screen_resize(s.0, 5, 2) };
-    // SAFETY: a live screen
-    assert_eq!(unsafe { vt_screen_rows(s.0) }, 2);
+    s.0.borrow_mut().resize(5, 2);
+    assert_eq!(s.0.borrow().rows(), 2);
     assert_row(&s, 0, "3");
     assert_row(&s, 1, "4");
     assert_cursor(&s, 1, 1);
     assert_eq!(scrollback(&s), 2);
-    // SAFETY: a live screen
-    unsafe { vt_screen_resize(s.0, 5, 4) };
+    s.0.borrow_mut().resize(5, 4);
     assert_row(&s, 0, "1");
     assert_row(&s, 3, "4");
     assert_cursor(&s, 3, 1);
@@ -339,8 +302,7 @@ fn scrollback_limit() {
     assert_row(&s, -3, "b");
     assert_row(&s, -1, "d");
     assert_row(&s, 0, "e");
-    // SAFETY: a live screen; NULL len allowed
-    assert!(unsafe { vt_screen_line(s.0, -4, null_mut()) }.is_null());
+    assert!(line(&s, -4).is_none());
     feed(&s, "\x1b[3J");
     assert_eq!(scrollback(&s), 0);
 }
