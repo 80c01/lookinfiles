@@ -15,10 +15,13 @@ case $BUILD_DIR in /*) ;; *) BUILD_DIR=$ROOT/$BUILD_DIR ;; esac
 MSRV=$(sed -n 's/^rust-version *= *"\(.*\)"/\1/p' "$ROOT/rust/Cargo.toml")
 ALL=$(sed -n 's/^    ("\([A-Z0-9_]*\)", .*/\1/p' "$ROOT/rust/lookin/build.rs" | tr '\n' ' ')
 status=0
+# The features of a list of build options (rust/lookin/Cargo.toml)
+feats() { for o in $1; do printf 'lookin/%s ' "$(echo "$o" | tr A-Z a-z)"; done; }
 for v in stable "$MSRV"; do
     for have in "" "$ALL"; do
         # LOOKIN_C_LIB_DIR: build.rs needs one, cargo check links nothing
         out=$(LOOKIN_HAVE="$have" LOOKIN_C_LIB_DIR=/nonexistent cargo +"$v" check --locked --release --workspace --all-targets \
+              --features "$(feats "$have")" \
               --manifest-path "$ROOT/rust/Cargo.toml" --target-dir "$BUILD_DIR/msrv-$v" 2>&1)
         n=$(printf '%s\n' "$out" | grep -cE '^(warning|error)')
         echo "rust $v, options [${have% }]: $n warnings/errors"
@@ -43,7 +46,10 @@ if rustup +stable target list --installed 2>/dev/null | grep -qx "$WIN"; then
                CAIRO_GOBJECT:cairo-gobject GDK_PIXBUF_2_0:gdk_pixbuf-2.0; do
         sys="$sys SYSTEM_DEPS_${dep%%:*}_NO_PKG_CONFIG=1 SYSTEM_DEPS_${dep%%:*}_LIB=${dep#*:}"
     done
+    # The -sys crates of the optional libraries: their folder, no pkg-config
+    sys="$sys SQLITE3_LIB_DIR=/nonexistent"
     out=$(env $sys LOOKIN_HAVE="$ALL" LOOKIN_C_LIB_DIR=/nonexistent cargo +stable check --locked --release --workspace --all-targets \
+          --features "$(feats "$ALL")" \
           --target "$WIN" --manifest-path "$ROOT/rust/Cargo.toml" --target-dir "$BUILD_DIR/msrv-windows" 2>&1)
     n=$(printf '%s\n' "$out" | grep -cE '^(warning|error)')
     echo "rust stable, Windows, options [${ALL% }]: $n warnings/errors"

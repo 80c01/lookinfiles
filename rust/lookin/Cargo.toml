@@ -27,3 +27,23 @@ libc = "0.2"
 # libgit2 built in (no HTTPS or SSH: fetch and push run the git command), so
 # every distribution gets the same version (docs/rust.md)
 git2 = { version = "0.20", default-features = false, features = ["vendored-libgit2"] }
+# The crates of the optional libraries, each taken with its build option
+# (the system's library, never a copy of their own)
+rusqlite = { version = "0.37", optional = true, default-features = false, features = ["hooks"] }
+
+# One feature per build option of rust/lookin/build.rs (OPTIONS): the
+# Makefile turns LOOKIN_HAVE into them, and build.rs checks both agree
+[features]
+vte = []
+builtin_term = []
+gsv = []
+poppler = []
+sqlite = ["dep:rusqlite"]
+zstd = []
+libjpeg = []
+webp = []
+webkit = []
+webview2 = []
+libarchive = []
+gstreamer = []
+libssh = []

@@ -71,7 +71,13 @@ fn build_options() {
     for (name, libs) in OPTIONS {
         let cfg = format!("have_{}", name.to_ascii_lowercase());
         println!("cargo:rustc-check-cfg=cfg({cfg})");
-        if have.split_whitespace().any(|w| w == *name) {
+        let on = have.split_whitespace().any(|w| w == *name);
+        // The feature of the option (Cargo.toml) brings its crates
+        let feature = std::env::var_os(format!("CARGO_FEATURE_{name}")).is_some();
+        if on != feature {
+            panic!("LOOKIN_HAVE and the features disagree on {name}: build with the Makefile, or pass --features lookin/{} with LOOKIN_HAVE", name.to_ascii_lowercase());
+        }
+        if on {
             println!("cargo:rustc-cfg={cfg}");
             for lib in *libs {
                 println!("cargo:rustc-link-lib={lib}");

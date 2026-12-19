@@ -100,6 +100,14 @@ libgit2 is built into the program, so every package gets the same version
 (fetch and push run the git command). Every libgit2 call goes through
 `git2`: write no `extern "C"` block of `git_*` functions.
 
+The crates of an optional library are optional too: each build option of
+`rust/lookin/build.rs` (`OPTIONS`) has a feature of the same name in
+lower case in `rust/lookin/Cargo.toml`, which brings its crates
+(`sqlite` brings `rusqlite`). The Makefile passes the features of the
+options found (`LOOKIN_HAVE`), and `build.rs` stops when the two disagree.
+These crates link the system's library (pkg-config), never a copy of
+their own: `rusqlite` (0.37, without default features, with `hooks`).
+
 They are not in git: `rust/Cargo.lock` pins each version and checksum, the
 build passes `--locked`, and cargo downloads them once into `~/.cargo`. The
 source archive of `make dist` holds them (`rust/vendor`, `cargo vendor`, and

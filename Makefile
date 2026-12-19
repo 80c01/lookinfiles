@@ -182,7 +182,10 @@ BUILD_DIR = build
 # once into ~/.cargo, or taken from rust/vendor in a `make dist` archive.
 CARGO ?= cargo
 CARGO_TARGET_DIR = $(abspath $(BUILD_DIR))/cargo
-CARGO_FLAGS = --locked --release --manifest-path rust/Cargo.toml --target-dir $(CARGO_TARGET_DIR)
+# The features of the build options (LOOKIN_HAVE, lower case): the crates of
+# the optional libraries (rust/lookin/Cargo.toml)
+CARGO_FEATURES = $(addprefix lookin/,$(shell echo '$(LOOKIN_HAVE)' | tr A-Z a-z))
+CARGO_FLAGS = --locked --release --manifest-path rust/Cargo.toml --target-dir $(CARGO_TARGET_DIR) --features '$(CARGO_FEATURES)'
 RUST_LIB = $(CARGO_TARGET_DIR)/release/liblookin.a
 # The environment of every cargo call, the same each time (a value that
 # changed would rebuild the crate): the build options, the paths, the C
