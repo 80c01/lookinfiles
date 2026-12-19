@@ -72,7 +72,7 @@ fn path_of(b: &[u8]) -> std::path::PathBuf {
 }
 
 /// g_mkdir_with_parents(dir, 0755)
-fn mkdir_with_parents(dir: &[u8]) {
+pub(crate) fn mkdir_with_parents(dir: &[u8]) {
     let mut builder = std::fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]
@@ -111,11 +111,11 @@ pub unsafe extern "C" fn notes_get_root_dir() -> *mut c_char {
     crate::glib::strdup(&notes_root_dir())
 }
 
-/// The trash directory of the notes, created if missing. Caller frees.
-pub(crate) unsafe fn notes_get_trash_dir() -> *mut c_char {
+/// The trash directory of the notes, created if missing
+pub(crate) fn notes_trash_dir() -> Vec<u8> {
     let trash = build2(&notes_root_dir(), NOTES_STORE_TRASH.to_bytes());
     mkdir_with_parents(&trash);
-    crate::glib::strdup(&trash)
+    trash
 }
 
 /* ------------------------------------------------------------------------- */
@@ -252,7 +252,7 @@ pub unsafe extern "C" fn notes_append_rows(root: *mut ExplorerRow, app: *mut App
     }
 
     // 2. Trash Bin
-    let trash_dir = crate::glib::take(notes_get_trash_dir()).map(|d| crate::glib::cstring(&d)).unwrap_or_default();
+    let trash_dir = crate::glib::cstring(&notes_trash_dir());
     let n_trash = (*mgr).trash.len() as c_uint;
     let t_label = if n_trash == 0 { tr_static("Trash (empty)") } else { tr_static("Trash") };
     let trash_row = explorer_row_append_container(root, c"trash".as_ptr(), c"Trash".as_ptr(), t_label, trash_dir.as_ptr());
@@ -329,8 +329,8 @@ pub unsafe extern "C" fn notes_handle_row_toggled(app: *mut AppData, row: *mut E
 }
 
 /// Select the row of a note or notebook by path, showing it if needed
-pub(crate) unsafe fn notes_select_path(app: *mut AppData, path: *const c_char) {
-    let row = explorer_row_find_by_path(explorer_tree_get_root((*app).tree), path);
+pub(crate) unsafe fn notes_select_path(app: *mut AppData, path: &CStr) {
+    let row = explorer_row_find_by_path(explorer_tree_get_root((*app).tree), path.as_ptr());
     reveal_row(app, row);
 }
 
@@ -435,11 +435,12 @@ pub(crate) unsafe fn notes_selected_info(app: *mut AppData, out_nb: *mut *mut No
 }
 
 /// Editor tabs of every workspace on old_path follow the note to new_path
-pub(crate) unsafe fn notes_update_open_editors(app: *mut AppData, old_path: *const c_char, new_path: *const c_char,
-                                               new_name: *const c_char) {
-    if app.is_null() || old_path.is_null() || new_path.is_null() {
+pub(crate) unsafe fn notes_update_open_editors(app: *mut AppData, old_path: &CStr, new_path: &CStr, new_name: Option<&CStr>) {
+    if app.is_null() {
         return;
     }
+    let new_name = new_name.map_or(std::ptr::null(), CStr::as_ptr);
+    let (old_path, new_path) = (old_path.as_ptr(), new_path.as_ptr());
     let old_len = libc::strlen(old_path);
     for w in 0..(*app).num_workspaces.max(0) as usize {
         let mut l = (*app).workspaces[w].editors;
