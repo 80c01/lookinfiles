@@ -11,7 +11,9 @@ use crate::core::ssh_process::{
     ssh_process_force_exit, ssh_process_free, ssh_process_get_stdin, ssh_process_get_stdout, ssh_process_wait,
 };
 use crate::core::ssh_session::ssh_session_quote;
-use crate::core::vfs::{vfs_exec, vfs_mount_of, vfs_remote_absolute, vfs_spawn};
+use crate::core::vfs::{vfs_exec_bytes, vfs_mount_of, vfs_remote_absolute, vfs_spawn};
+use gtk4::glib::translate::from_glib_full;
+use gtk4::prelude::*;
 
 const PID_MARK: &[u8] = b"@@lookinfiles-task ";
 /// Output read at a time
@@ -28,22 +30,6 @@ pub struct TaskRemoteFuncs {
     pub ready: Option<unsafe extern "C" fn(*mut c_void, *const c_char)>,
     pub output: Option<unsafe extern "C" fn(*mut c_void, *const c_char, usize)>,
     pub done: Option<unsafe extern "C" fn(*mut c_void, c_int, *const c_char)>,
-}
-
-extern "C" {
-    fn g_output_stream_close(stream: *mut c_void, cancel: *mut c_void, error: *mut *mut c_void) -> Gboolean;
-    fn g_input_stream_read(stream: *mut c_void, buffer: *mut c_void, count: usize, cancel: *mut c_void, error: *mut *mut c_void) -> isize;
-    fn g_bytes_unref(bytes: *mut c_void);
-    fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
-    fn g_main_context_invoke_full(context: *mut c_void, priority: c_int, function: unsafe extern "C" fn(*mut c_void) -> Gboolean, data: *mut c_void, notify: Option<unsafe extern "C" fn(*mut c_void)>);
-}
-
-/// The head of a GError
-#[repr(C)]
-struct GErrorHead {
-    domain: u32,
-    code: c_int,
-    message: *mut c_char,
 }
 
 /// The process and its number on the machine (0: not known yet)
@@ -124,25 +110,27 @@ fn slashes(path: &[u8]) -> Vec<u8> {
     path.iter().map(|&c| if c == b'\\' { b'/' } else { c }).collect()
 }
 
-unsafe fn map_path(remote_root: &[u8], mount: *const c_char, path: &[u8]) -> *mut c_char {
+/// The local path of path of the machine whose folder remote_root is seen
+/// at mount, None when it is not below remote_root; g_malloc'd
+fn map_path(remote_root: &[u8], mount: &[u8], path: &[u8]) -> *mut c_char {
     let p = slashes(path);
     let mut root = slashes(remote_root);
     while root.len() > 1 && root.last() == Some(&b'/') {
         root.pop();
     }
     let n = root.len();
-    let below = |rest: &[u8]| g_build_filename(mount, cstring(rest).as_ptr(), std::ptr::null::<c_char>());
+    let below = |rest: &[u8]| glib::strdup(&glib::build_filename(mount, glib::until_nul(rest)));
     if root == b"/" && p.first() == Some(&b'/') {
         if p.len() > 1 {
             below(&p[1..])
         } else {
-            glib::g_strdup(mount)
+            glib::strdup(mount)
         }
     } else if p.starts_with(&root) && matches!(p.get(n), None | Some(b'/')) {
         if p.get(n) == Some(&b'/') && p.len() > n + 1 {
             below(&p[n + 1..])
         } else {
-            glib::g_strdup(mount)
+            glib::strdup(mount)
         }
     } else {
         null_mut()
@@ -152,8 +140,8 @@ unsafe fn map_path(remote_root: &[u8], mount: *const c_char, path: &[u8]) -> *mu
 /// # Safety
 /// The arguments are NULL or C strings.
 pub unsafe extern "C" fn task_remote_map_path(remote_root: *const c_char, mount: *const c_char, path: *const c_char) -> *mut c_char {
-    match (cstr(remote_root), mount.is_null(), cstr(path)) {
-        (Some(r), false, Some(p)) => map_path(r, mount, p),
+    match (cstr(remote_root), cstr(mount), cstr(path)) {
+        (Some(r), Some(m), Some(p)) => map_path(r, m, p),
         _ => null_mut(),
     }
 }
@@ -164,7 +152,7 @@ pub unsafe extern "C" fn task_remote_local_path(t: *const TaskRemote, path: *con
     let Some(t) = t.as_ref() else { return null_mut() };
     let places = t.places.lock().unwrap_or_else(|e| e.into_inner());
     match (places.as_ref(), cstr(path)) {
-        (Some((mount, root)), Some(p)) => map_path(root.as_bytes(), mount.as_ptr(), p),
+        (Some((mount, root)), Some(p)) => map_path(root.as_bytes(), mount.as_bytes(), p),
         _ => null_mut(),
     }
 }
@@ -184,41 +172,39 @@ struct Event {
     kind: EventKind,
 }
 
-unsafe extern "C" fn on_event(p: *mut c_void) -> Gboolean {
-    let ev = &*(p as *const Event);
+/// An event, on the main thread
+fn on_event(ev: Event) {
     let t = &ev.t;
     if t.cancelled.load(Ordering::SeqCst) {
-        return 0;
+        return;
     }
-    match &ev.kind {
-        EventKind::Ready(dir) => {
-            if let Some(f) = t.funcs.ready {
-                f(t.data, dir.as_ptr());
+    // SAFETY: funcs are called with data on the main thread, as
+    // task_remote_start() was told; the strings live for the call
+    unsafe {
+        match &ev.kind {
+            EventKind::Ready(dir) => {
+                if let Some(f) = t.funcs.ready {
+                    f(t.data, dir.as_ptr());
+                }
             }
-        }
-        EventKind::Output(bytes) => {
-            if let Some(f) = t.funcs.output.filter(|_| !bytes.is_empty()) {
-                f(t.data, bytes.as_ptr().cast(), bytes.len());
+            EventKind::Output(bytes) => {
+                if let Some(f) = t.funcs.output.filter(|_| !bytes.is_empty()) {
+                    f(t.data, bytes.as_ptr().cast(), bytes.len());
+                }
             }
-        }
-        EventKind::Done(status, error) => {
-            if let Some(f) = t.funcs.done {
-                f(t.data, *status, error.as_ref().map_or(std::ptr::null(), |e| e.as_ptr()));
+            EventKind::Done(status, error) => {
+                if let Some(f) = t.funcs.done {
+                    f(t.data, *status, error.as_ref().map_or(std::ptr::null(), |e| e.as_ptr()));
+                }
             }
         }
     }
-    0 // G_SOURCE_REMOVE
-}
-
-unsafe extern "C" fn event_free(p: *mut c_void) {
-    drop(Box::from_raw(p as *mut Event));
 }
 
 /// Hand an event to the main thread (in order: the same priority)
 fn post(t: &Arc<TaskRemote>, kind: EventKind) {
-    let ev = Box::into_raw(Box::new(Event { t: Arc::clone(t), kind }));
-    // SAFETY: on_event and event_free take the boxed event
-    unsafe { g_main_context_invoke_full(null_mut(), 0, on_event, ev.cast(), Some(event_free)) };
+    let ev = Event { t: Arc::clone(t), kind };
+    gtk4::glib::MainContext::default().invoke_with_priority(gtk4::glib::Priority::DEFAULT, move || on_event(ev));
 }
 
 // --- The thread ---
@@ -251,14 +237,12 @@ fn take_output(t: &Arc<TaskRemote>, first: &mut Vec<u8>, first_done: &mut bool, 
 }
 
 /// A GError's message, then the error freed
+///
+/// # Safety
+/// `error` holds NULL or a GError of ours.
 unsafe fn take_error(error: &mut *mut c_void) -> Option<CString> {
-    if error.is_null() {
-        return None;
-    }
-    let msg = cstr((*(*error as *mut GErrorHead)).message).map(cstring);
-    glib::g_error_free(*error);
-    *error = null_mut();
-    msg
+    let e: Option<gtk4::glib::Error> = from_glib_full(std::mem::replace(error, null_mut()).cast::<gtk4::glib::ffi::GError>());
+    e.map(|e| cstring(e.message().as_bytes()))
 }
 
 unsafe fn remote_thread(t: Arc<TaskRemote>) {
@@ -287,17 +271,21 @@ unsafe fn remote_thread(t: Arc<TaskRemote>) {
     t.running.lock().unwrap_or_else(|e| e.into_inner()).proc = proc;
     post(&t, EventKind::Ready(dir));
     // No input: a question asked would wait forever
-    g_output_stream_close(ssh_process_get_stdin(proc.cast()), null_mut(), null_mut());
-    let input = ssh_process_get_stdout(proc.cast());
+    let stdin: Option<gtk4::gio::OutputStream> =
+        gtk4::glib::translate::from_glib_none(ssh_process_get_stdin(proc.cast()).cast::<gtk4::gio::ffi::GOutputStream>());
+    if let Some(stdin) = stdin {
+        let _ = stdin.close(gtk4::gio::Cancellable::NONE);
+    }
+    let input: Option<gtk4::gio::InputStream> =
+        gtk4::glib::translate::from_glib_none(ssh_process_get_stdout(proc.cast()).cast::<gtk4::gio::ffi::GInputStream>());
     let mut buf = vec![0u8; READ_BYTES];
     let mut first = Vec::new();
     let mut first_done = false;
-    loop {
-        let n = g_input_stream_read(input, buf.as_mut_ptr().cast(), READ_BYTES, null_mut(), null_mut());
-        if n <= 0 {
-            break;
+    while let Some(input) = &input {
+        match input.read(&mut buf[..], gtk4::gio::Cancellable::NONE) {
+            Ok(n) if n > 0 => take_output(&t, &mut first, &mut first_done, &buf[..n]),
+            _ => break,
         }
-        take_output(&t, &mut first, &mut first_done, &buf[..n as usize]);
     }
     if !first.is_empty() {
         post(&t, EventKind::Output(first));
@@ -307,11 +295,6 @@ unsafe fn remote_thread(t: Arc<TaskRemote>) {
     ssh_process_free(proc.cast());
     post(&t, EventKind::Done(status, None));
 }
-
-/// The pointers handed to a thread
-struct SendPtr<T>(T);
-// SAFETY: what the pointers lead to is used by one thread at a time
-unsafe impl<T> Send for SendPtr<T> {}
 
 /// # Safety
 /// `funcs` points to TaskRemoteFuncs, called with `data` on the main thread.
@@ -352,20 +335,10 @@ pub unsafe extern "C" fn task_remote_stop(t: *const TaskRemote, kill_now: Gboole
     }
     // The children first: once their parent is gone they cannot be found
     let sig = if kill_now != 0 { "KILL" } else { "TERM" };
-    let dir = SendPtr(glib::g_strdup(t.def.dir.as_ptr()));
-    let command = cstring(format!("pkill -{sig} -P {pid} 2>/dev/null; kill -{sig} {pid} 2>/dev/null; true").as_bytes());
+    let dir = t.def.dir.to_bytes().to_vec();
+    let command = format!("pkill -{sig} -P {pid} 2>/dev/null; kill -{sig} {pid} 2>/dev/null; true");
     let job = move || {
-        let dir = dir;
-        let mut status = 0;
-        let mut out: *mut c_void = null_mut();
-        // SAFETY: C strings; out is ours
-        unsafe {
-            vfs_exec(dir.0, command.as_ptr(), null_mut(), null_mut(), &mut status, &mut out, null_mut());
-            if !out.is_null() {
-                g_bytes_unref(out);
-            }
-            glib::g_free(dir.0.cast());
-        }
+        let _ = vfs_exec_bytes(&dir, command.as_bytes(), None, None);
     };
     let _ = std::thread::Builder::new().name("task-remote-stop".into()).spawn(job);
 }
