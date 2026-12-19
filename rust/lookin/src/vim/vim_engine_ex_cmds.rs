@@ -7,17 +7,15 @@ use super::vim_engine_ops::{align_lines, delete_lines, join_lines, put_lines, sh
 use super::vim_ex::{parse as ex_parse, Cmd};
 use super::vim_keys::{ctrl, to_display};
 use super::vim_motion::{clamp_normal, line_end};
-use super::vim_text::{at_mark, find_prev_char, get_char, next, push_char};
-use crate::glib::{ascii_casecmp, ascii_strtoll, atoi, cstr, cstring, strip, take, until_nul};
+use super::vim_text::{find_prev_char, get_char, next, push_char};
+use crate::glib::{ascii_casecmp, ascii_strtoll, atoi, cstr, strip, until_nul};
 use crate::vim_cat;
-use gtk4::glib::ffi as glib;
 use std::cmp::Ordering;
 use std::ffi::{c_char, c_int};
-use std::ptr::{null, null_mut};
 
 /// # Safety (every function)
 /// `e` is a live engine.
-unsafe fn feed_one(e: E, key: u32) {
+fn feed_one(e: &VimEngine, key: u32) {
     feed_internal(e, &utf8(key));
 }
 
@@ -35,7 +33,7 @@ fn reg_and_count(args: &[u8]) -> (u32, c_int) {
     (reg, parse_count(&args[p..]))
 }
 
-unsafe fn target_line(e: E, args: &[u8]) -> Result<c_int, Vec<u8>> {
+fn target_line(e: &VimEngine, args: &[u8]) -> Result<c_int, Vec<u8>> {
     let t = ex_parse(args)?;
     if t.naddr == 0 {
         return Err(b"E14: Invalid address".to_vec());
@@ -43,7 +41,7 @@ unsafe fn target_line(e: E, args: &[u8]) -> Result<c_int, Vec<u8>> {
     resolve_range(e, &t).map(|(_, l2)| l2)
 }
 
-unsafe fn lines_with_newline(e: E, l1: c_int, l2: c_int) -> Vec<u8> {
+fn lines_with_newline(e: &VimEngine, l1: c_int, l2: c_int) -> Vec<u8> {
     let mut s = Vec::new();
     for l in l1..=l2 {
         s.extend_from_slice(&line_text(e, l));
@@ -69,7 +67,7 @@ fn compare_lines(x: &[u8], y: &[u8], flags: &[u8]) -> Ordering {
     x.cmp(y)
 }
 
-unsafe fn ex_sort(e: E, l1: c_int, l2: c_int, reverse: bool, flags: &[u8]) {
+fn ex_sort(e: &VimEngine, l1: c_int, l2: c_int, reverse: bool, flags: &[u8]) {
     let mut lines: Vec<Vec<u8>> = (l1..=l2).map(|l| line_text(e, l)).collect();
     lines.sort_by(|a, b| compare_lines(a, b, flags));
     let unique = flags.contains(&b'u');
@@ -101,13 +99,13 @@ unsafe fn ex_sort(e: E, l1: c_int, l2: c_int, reverse: bool, flags: &[u8]) {
     set_cursor_line(e, l1, true);
 }
 
-unsafe fn ex_retab(e: E, l1: c_int, l2: c_int, args: &[u8]) {
-    let old_ts = (*e).opt.tabstop;
+fn ex_retab(e: &VimEngine, l1: c_int, l2: c_int, args: &[u8]) {
+    let old_ts = e.opt.get().tabstop;
     let mut new_ts = parse_count(args);
     if new_ts <= 0 {
         new_ts = old_ts;
     }
-    let et = (*e).opt.expandtab != 0;
+    let et = e.opt.get().expandtab != 0;
     for l in l1..=l2 {
         let text = line_text(e, l);
         if !text.contains(&b'\t') && et {
@@ -166,7 +164,7 @@ unsafe fn ex_retab(e: E, l1: c_int, l2: c_int, args: &[u8]) {
             insert_text(e, &mut s, &out);
         }
     }
-    (*e).opt.tabstop = new_ts;
+    e.opt.set(VimOptions { tabstop: new_ts, ..e.opt.get() });
 }
 
 fn display_text(text: &[u8], max: usize) -> Vec<u8> {
@@ -187,7 +185,7 @@ fn display_text(text: &[u8], max: usize) -> Vec<u8> {
     s
 }
 
-unsafe fn ex_registers(e: E, filter: &[u8]) {
+fn ex_registers(e: &VimEngine, filter: &[u8]) {
     let mut out = b"Type Name Content".to_vec();
     for &p in b"\"0123456789abcdefghijklmnopqrstuvwxyz-.:/+*" {
         if !filter.is_empty() && !filter.contains(&p) {
@@ -210,7 +208,7 @@ unsafe fn ex_registers(e: E, filter: &[u8]) {
     message(e, false, &out);
 }
 
-unsafe fn ex_marks(e: E) {
+fn ex_marks(e: &VimEngine) {
     let mut out = b"mark line  col file/text".to_vec();
     for &p in b"'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ\"[]^.<>" {
         let Some(it) = get_mark(e, p as u32) else { continue };
@@ -222,14 +220,15 @@ unsafe fn ex_marks(e: E) {
     message(e, false, &out);
 }
 
-unsafe fn ex_jumps(e: E) {
+fn ex_jumps(e: &VimEngine) {
     let mut out = b" jump line  col text".to_vec();
-    let n = (*e).jumps.len() as c_int;
+    let n = e.jumps.borrow().len() as c_int;
     for i in (n - 20).max(0)..n {
-        let it = at_mark(&(*e).buf, (&(*e).jumps)[i as usize]);
+        let m = e.jumps.borrow()[i as usize].clone();
+        let it = mark_iter(e, &m);
         let line = line_text(e, it.line());
         let shown = display_text(strip(&line), 50);
-        let row = format!("{:4} {:5} {:4} ", ((*e).jump_pos - i).abs(), it.line() + 1, it.line_off());
+        let row = format!("{:4} {:5} {:4} ", (e.jump_pos.get() - i).abs(), it.line() + 1, it.line_off());
         out.extend_from_slice(&vim_cat!(b"\n", row, shown));
     }
     message(e, false, &out);
@@ -286,8 +285,7 @@ const OPTIONS: &[OptDef] = &[
     OptDef { name: b"clipboard", abbr: b"cb", kind: OptKind::Clipboard, field: Field::UnnamedPlus },
 ];
 
-unsafe fn field(e: E, f: Field) -> *mut c_int {
-    let o = &mut (*e).opt;
+fn field(o: &mut VimOptions, f: Field) -> &mut c_int {
     match f {
         Field::IgnoreCase => &mut o.ignorecase,
         Field::SmartCase => &mut o.smartcase,
@@ -310,8 +308,8 @@ fn find_option(name: &[u8]) -> Option<&'static OptDef> {
     OPTIONS.iter().find(|o| o.name == name || o.abbr == name)
 }
 
-unsafe fn option_value(e: E, o: &OptDef) -> Vec<u8> {
-    let v = *field(e, o.field);
+fn option_value(e: &VimEngine, o: &OptDef) -> Vec<u8> {
+    let v = *field(&mut e.opt.get(), o.field);
     match o.kind {
         OptKind::Bool => vim_cat!(if v != 0 { b"".as_slice() } else { b"no" }, o.name),
         OptKind::Int => vim_cat!(o.name, b"=", v.to_string()),
@@ -319,7 +317,7 @@ unsafe fn option_value(e: E, o: &OptDef) -> Vec<u8> {
     }
 }
 
-unsafe fn ex_set(e: E, args: &[u8]) {
+fn ex_set(e: &VimEngine, args: &[u8]) {
     if args.is_empty() || args == b"all" {
         let mut out = Vec::new();
         for o in OPTIONS {
@@ -378,7 +376,8 @@ unsafe fn ex_set(e: E, args: &[u8]) {
             }
             continue;
         };
-        let f = field(e, o.field);
+        let mut opts = e.opt.get();
+        let f = field(&mut opts, o.field);
         if query || (o.kind != OptKind::Bool && value.is_none()) {
             if !shown.is_empty() {
                 shown.extend_from_slice(b"  ");
@@ -406,6 +405,7 @@ unsafe fn ex_set(e: E, args: &[u8]) {
         } else {
             *f = value.as_deref().is_some_and(|v| v.windows(7).any(|x| x == b"unnamed")) as c_int;
         }
+        e.opt.set(opts);
         if !query {
             host_ex(e, b"set", false, w, false);
         }
@@ -413,18 +413,18 @@ unsafe fn ex_set(e: E, args: &[u8]) {
     if !shown.is_empty() {
         message(e, false, &vim_cat!(b"  ", shown));
     }
-    (*e).hl_active = (*e).hl_active && (*e).opt.hlsearch != 0;
+    e.hl_active.set(e.hl_active.get() && e.opt.get().hlsearch != 0);
     highlight_search(e);
 }
 
-unsafe fn ex_normal(e: E, c: &Cmd, l1: c_int, l2: c_int) {
+fn ex_normal(e: &VimEngine, c: &Cmd, l1: c_int, l2: c_int) {
     let keys = c.args.clone();
     if keys.is_empty() {
         return;
     }
     if c.naddr == 0 {
         feed_internal(e, &keys);
-        vim_engine_reset(e);
+        reset(e);
         return;
     }
     let mut marks = Vec::new();
@@ -432,19 +432,19 @@ unsafe fn ex_normal(e: E, c: &Cmd, l1: c_int, l2: c_int) {
         let it = iter_line(e, l);
         marks.push(create_mark(e, &it));
     }
-    for &m in &marks {
-        let mut it = at_mark(&(*e).buf, m);
+    for m in &marks {
+        let mut it = mark_iter(e, m);
         it.set_line_off(0);
         place_cursor(e, &it);
         feed_internal(e, &keys);
-        vim_engine_reset(e);
+        reset(e);
     }
-    for &m in &marks {
+    for m in &marks {
         delete_mark(e, m);
     }
 }
 
-unsafe fn expand_file_wildcards(e: E, cmd: &[u8]) -> Result<Vec<u8>, Vec<u8>> {
+fn expand_file_wildcards(e: &VimEngine, cmd: &[u8]) -> Result<Vec<u8>, Vec<u8>> {
     let fname = host_file_name(e);
     let mut s = Vec::new();
     let mut i = 0;
@@ -466,20 +466,34 @@ unsafe fn expand_file_wildcards(e: E, cmd: &[u8]) -> Result<Vec<u8>, Vec<u8>> {
     Ok(s)
 }
 
+/// A file path of bytes (as GLib takes them)
+fn path_of(p: &[u8]) -> std::path::PathBuf {
+    #[cfg(unix)]
+    return std::path::PathBuf::from(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(until_nul(p)));
+    #[cfg(not(unix))]
+    return std::path::PathBuf::from(String::from_utf8_lossy(until_nul(p)).into_owned());
+}
+
+/// The bytes of a file path
+fn path_bytes(p: &std::path::Path) -> Vec<u8> {
+    #[cfg(unix)]
+    return std::os::unix::ffi::OsStrExt::as_bytes(p.as_os_str()).to_vec();
+    #[cfg(not(unix))]
+    return p.to_string_lossy().as_bytes().to_vec();
+}
+
 fn path_is_absolute(p: &[u8]) -> bool {
-    let c = cstring(p);
-    // SAFETY: c is a C string
-    unsafe { glib::g_path_is_absolute(c.as_ptr()) != 0 }
+    // g_path_is_absolute(): also a leading separator on Windows
+    path_of(p).is_absolute() || p.first().is_some_and(|&c| c == b'/' || (cfg!(windows) && c == b'\\'))
 }
 
 fn dirname(p: &[u8]) -> Vec<u8> {
-    let c = cstring(p);
-    // SAFETY: c is a C string; GLib returns a new one
-    unsafe { take(glib::g_path_get_dirname(c.as_ptr())).unwrap_or_default() }
+    let p = path_of(p);
+    path_bytes(p.parent().unwrap_or(&p))
 }
 
 /// Output of a shell command for :r !cmd (None: an error was shown)
-unsafe fn run_shell(e: E, arg: &[u8]) -> Option<Vec<u8>> {
+fn run_shell(e: &VimEngine, arg: &[u8]) -> Option<Vec<u8>> {
     let cmd = match expand_file_wildcards(e, arg) {
         Ok(c) => c,
         Err(err) => {
@@ -544,7 +558,7 @@ unsafe fn run_shell(e: E, arg: &[u8]) -> Option<Vec<u8>> {
     Some(out.unwrap_or_default())
 }
 
-unsafe fn ex_read(e: E, c: &Cmd, l2: c_int) {
+fn ex_read(e: &VimEngine, c: &Cmd, l2: c_int) {
     let mut is_cmd = c.bang;
     let mut arg: &[u8] = &c.args;
     let skip_blank = |a: &[u8]| -> usize { a.iter().position(|&x| x != b' ' && x != b'\t').unwrap_or(a.len()) };
@@ -578,25 +592,20 @@ unsafe fn ex_read(e: E, c: &Cmd, l2: c_int) {
         }
         if !path_is_absolute(&path) {
             if let Some(f) = host_file_name(e).filter(|f| path_is_absolute(f)) {
-                let (d, p) = (cstring(&dirname(&f)), cstring(&path));
-                let parts = [d.as_ptr(), p.as_ptr(), null()];
-                path = take(glib::g_build_filenamev(parts.as_ptr() as *mut *mut c_char)).unwrap_or_default();
+                let built = path_of(&dirname(&f)).join(path_of(&path));
+                path = path_bytes(&built);
             }
         }
-        let cp = cstring(&path);
-        let mut data: *mut c_char = null_mut();
-        let mut len = 0usize;
-        let mut gerr: *mut glib::GError = null_mut();
-        if glib::g_file_get_contents(cp.as_ptr(), (&mut data as *mut *mut c_char).cast(), &mut len, &mut gerr) == 0 {
-            message(e, true, &vim_cat!(b"E484: Can't open file ", path));
-            if !gerr.is_null() {
-                glib::g_error_free(gerr);
+        match gtk4::glib::file_get_contents(path_of(&path)) {
+            Ok(data) => {
+                raw_len = data.len();
+                content = data.to_vec();
             }
-            return;
+            Err(_) => {
+                message(e, true, &vim_cat!(b"E484: Can't open file ", path));
+                return;
+            }
         }
-        content = if data.is_null() { Vec::new() } else { std::slice::from_raw_parts(data as *const u8, len).to_vec() };
-        glib::g_free(data.cast());
-        raw_len = len;
     }
     if content.first().is_none_or(|&c| c == 0) {
         return;
@@ -608,7 +617,7 @@ unsafe fn ex_read(e: E, c: &Cmd, l2: c_int) {
     set_cursor_line(e, (l2 + 1).max(0), true);
 }
 
-unsafe fn ex_print(e: E, l1: c_int, l2: c_int) {
+fn ex_print(e: &VimEngine, l1: c_int, l2: c_int) {
     let mut out = Vec::new();
     let mut l = l1;
     while l <= l2 && l <= l1 + 20 {
@@ -625,21 +634,22 @@ unsafe fn ex_print(e: E, l1: c_int, l2: c_int) {
 /// # Safety
 /// `e` is an engine; `line` NULL or a C string.
 pub unsafe extern "C" fn vim_engine_ex(e: E, line: *const c_char) {
-    if let Some(l) = cstr(line) {
-        ex_line(e, &l.to_vec());
+    // SAFETY: e is a live engine; line NULL or a C string (caller's contract)
+    if let Some(l) = unsafe { cstr(line) } {
+        ex_line(unsafe { &*e }, &l.to_vec());
     }
 }
 
 /// vim_engine_ex() of bytes
-pub unsafe fn ex_line(e: E, line: &[u8]) {
+pub fn ex_line(e: &VimEngine, line: &[u8]) {
     let line = until_nul(line);
     let start = line.iter().position(|&c| c != b' ' && c != b':').unwrap_or(line.len());
     let trimmed = &line[start..];
     if trimmed.is_empty() {
         return;
     }
-    if (*e).global_depth == 0 {
-        (*e).last_ex = Some(Z::new(trimmed));
+    if e.global_depth.get() == 0 {
+        *e.last_ex.borrow_mut() = Some(Z::new(trimmed));
     }
     let c = match ex_parse(line) {
         Ok(c) => c,
@@ -773,7 +783,7 @@ pub unsafe fn ex_line(e: E, line: &[u8]) {
         b"normal" => ex_normal(e, &c, l1, l2),
         b"sort" => ex_sort(e, l1, l2, c.bang, &c.args),
         b"nohlsearch" => {
-            (*e).hl_active = false;
+            e.hl_active.set(false);
             highlight_search(e);
         }
         b"set" => ex_set(e, &c.args),
@@ -796,7 +806,7 @@ pub unsafe fn ex_line(e: E, line: &[u8]) {
         b"center" | b"right" | b"left" => {
             let mut w = parse_count(&c.args);
             if name[0] != b'l' && w <= 0 {
-                w = if (*e).opt.textwidth > 0 { (*e).opt.textwidth } else { 80 };
+                w = if e.opt.get().textwidth > 0 { e.opt.get().textwidth } else { 80 };
             }
             align_lines(e, l1, l2, name[0], w);
             set_cursor_line(e, l2, true);
@@ -812,7 +822,7 @@ pub unsafe fn ex_line(e: E, line: &[u8]) {
         },
     }
     end_user_action(e);
-    if (*e).mode == MODE_NORMAL {
+    if e.mode.get() == MODE_NORMAL {
         let it = cursor(e);
         let mut c2 = it;
         clamp_normal(&mut c2);

@@ -247,6 +247,18 @@ pub fn unichar_isalnum(c: u32) -> bool {
     unsafe { glib::g_unichar_isalnum(c) != 0 }
 }
 
+/// g_unichar_isspace()
+pub fn unichar_isspace(c: u32) -> bool {
+    // SAFETY: a plain Unicode test
+    unsafe { glib::g_unichar_isspace(c) != 0 }
+}
+
+/// g_unichar_islower()
+pub fn unichar_islower(c: u32) -> bool {
+    // SAFETY: a plain Unicode test
+    unsafe { glib::g_unichar_islower(c) != 0 }
+}
+
 /// g_unichar_toupper()
 pub fn unichar_toupper(c: u32) -> u32 {
     // SAFETY: a plain Unicode conversion
@@ -267,10 +279,8 @@ pub fn at_offset(buf: &gtk4::TextBuffer, off: i32) -> It {
 pub fn at_line(buf: &gtk4::TextBuffer, line: i32) -> It {
     It(buf.iter_at_line(line).unwrap_or_else(|| buf.end_iter()))
 }
-/// # Safety
-/// `mark` is a mark of buf.
-pub unsafe fn at_mark(buf: &gtk4::TextBuffer, mark: *mut gtk::GtkTextMark) -> It {
-    It(buf.iter_at_mark(&*gtk4::glib::translate::from_glib_borrow::<_, gtk4::TextMark>(mark)))
+pub fn at_mark(buf: &gtk4::TextBuffer, mark: &gtk4::TextMark) -> It {
+    It(buf.iter_at_mark(mark))
 }
 pub fn start_of(buf: &gtk4::TextBuffer) -> It {
     It(buf.start_iter())

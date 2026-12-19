@@ -35,7 +35,7 @@ const fn k(c: u8) -> u32 {
     c as u32
 }
 
-unsafe fn motion_lines(e: E, from: &It, delta: c_int, m: &mut Motion) -> bool {
+fn motion_lines(e: &VimEngine, from: &It, delta: c_int, m: &mut Motion) -> bool {
     let mut line = from.line() + delta;
     let last = last_line(e);
     if line < 0 {
@@ -48,17 +48,17 @@ unsafe fn motion_lines(e: E, from: &It, delta: c_int, m: &mut Motion) -> bool {
         return false;
     }
     m.pos = iter_line(e, line);
-    if (*e).want_eol {
+    if e.want_eol.get() {
         line_end(&mut m.pos);
     } else {
-        set_vcol(&mut m.pos, (*e).curswant, (*e).opt.tabstop);
+        set_vcol(&mut m.pos, e.curswant.get(), e.opt.get().tabstop);
     }
     m.linewise = true;
     m.keep_want = true;
     true
 }
 
-unsafe fn motion_line_nonblank(e: E, line: c_int, m: &mut Motion) -> bool {
+fn motion_line_nonblank(e: &VimEngine, line: c_int, m: &mut Motion) -> bool {
     if line < 0 || line > last_line(e) {
         return false;
     }
@@ -87,7 +87,7 @@ fn word_pattern(word: &[u8], whole: bool) -> Vec<u8> {
     s
 }
 
-unsafe fn motion_section(e: E, from: &It, count: c_int, forward: bool, brace: u32, m: &mut Motion) -> bool {
+fn motion_section(e: &VimEngine, from: &It, count: c_int, forward: bool, brace: u32, m: &mut Motion) -> bool {
     let mut line = from.line();
     let last = last_line(e);
     for _ in 0..count {
@@ -111,12 +111,12 @@ unsafe fn motion_section(e: E, from: &It, count: c_int, forward: bool, brace: u3
 }
 
 /// The pattern of the word under the cursor made the last search pattern
-unsafe fn set_word_pattern(e: E, ws: &It, we: &It, whole: bool, forward: bool) -> Vec<u8> {
+fn set_word_pattern(e: &VimEngine, ws: &It, we: &It, whole: bool, forward: bool) -> Vec<u8> {
     let word = ws.slice(we);
     let pat = word_pattern(&word, whole);
-    (*e).last_pat = Some(Z::new(&pat));
-    (*e).last_fwd = forward;
-    (*e).hl_active = true;
+    *e.last_pat.borrow_mut() = Some(Z::new(&pat));
+    e.last_fwd.set(forward);
+    e.hl_active.set(true);
     pat
 }
 
@@ -124,17 +124,17 @@ unsafe fn set_word_pattern(e: E, ws: &It, we: &It, whole: bool, forward: bool) -
 ///
 /// # Safety
 /// `e` is an engine; `from` an iterator of its buffer.
-pub unsafe fn do_motion(e: E, cmd: &VimCmd, for_op: bool, from: &It) -> Option<Motion> {
+pub fn do_motion(e: &VimEngine, cmd: &VimCmd, for_op: bool, from: &It) -> Option<Motion> {
     let mut m = Motion::new(from);
     let ok = motion(e, cmd, for_op, from, &mut m);
     ok.then_some(m)
 }
 
-unsafe fn motion(e: E, cmd: &VimCmd, for_op: bool, from: &It, m: &mut Motion) -> bool {
+fn motion(e: &VimEngine, cmd: &VimCmd, for_op: bool, from: &It, m: &mut Motion) -> bool {
     let n = count1(cmd);
     let (k0, k1) = (cmd.key[0], cmd.key[1]);
     let mut p = *from;
-    let ts = (*e).opt.tabstop;
+    let ts = e.opt.get().tabstop;
 
     if k1 == 0 {
         let Some(c) = char::from_u32(k0) else { return false };
@@ -229,8 +229,8 @@ unsafe fn motion(e: E, cmd: &VimCmd, for_op: bool, from: &It, m: &mut Motion) ->
             'f' | 'F' | 't' | 'T' => {
                 let fwd = c == 'f' || c == 't';
                 let till = c == 't' || c == 'T';
-                (*e).find_char = cmd.arg;
-                (*e).find_kind = k0;
+                e.find_char.set(cmd.arg);
+                e.find_kind.set(k0);
                 if !find_char(&mut p, cmd.arg, n, fwd, till, false) {
                     return false;
                 }
@@ -239,10 +239,10 @@ unsafe fn motion(e: E, cmd: &VimCmd, for_op: bool, from: &It, m: &mut Motion) ->
                 return true;
             }
             ';' | ',' => {
-                if (*e).find_kind == 0 {
+                if e.find_kind.get() == 0 {
                     return false;
                 }
-                let mut kind = (*e).find_kind;
+                let mut kind = e.find_kind.get();
                 if c == ',' {
                     kind = if kind == k(b'f') {
                         k(b'F')
@@ -256,7 +256,7 @@ unsafe fn motion(e: E, cmd: &VimCmd, for_op: bool, from: &It, m: &mut Motion) ->
                 }
                 let fwd = kind == k(b'f') || kind == k(b't');
                 let till = kind == k(b't') || kind == k(b'T');
-                if !find_char(&mut p, (*e).find_char, n, fwd, till, true) {
+                if !find_char(&mut p, e.find_char.get(), n, fwd, till, true) {
                     return false;
                 }
                 m.pos = p;
@@ -272,8 +272,9 @@ unsafe fn motion(e: E, cmd: &VimCmd, for_op: bool, from: &It, m: &mut Motion) ->
                     let lines = last_line(e) + 1;
                     return motion_line_nonblank(e, (cmd.count * lines + 99) / 100 - 1, m);
                 }
-                let host = match (*e).host.match_pair {
-                    Some(f) => f((*e).hd, p.m()) != 0,
+                let host = match e.host.get().match_pair {
+                    // SAFETY: the host's callback with its data and an iterator
+                    Some(f) => (unsafe { f(e.hd.get(), p.m()) }) != 0,
                     None => false,
                 };
                 if !host && !match_pair(&mut p) {
@@ -317,11 +318,11 @@ unsafe fn motion(e: E, cmd: &VimCmd, for_op: bool, from: &It, m: &mut Motion) ->
                 return motion_line_nonblank(e, line, m);
             }
             'n' | 'N' => {
-                let Some(pat) = (*e).last_pat.as_ref().map(|z| z.b().to_vec()) else {
+                let Some(pat) = e.last_pat.borrow().as_ref().map(|z| z.b().to_vec()) else {
                     message(e, true, b"E35: No previous regular expression");
                     return false;
                 };
-                let fwd = if c == 'n' { (*e).last_fwd } else { !(*e).last_fwd };
+                let fwd = if c == 'n' { e.last_fwd.get() } else { !e.last_fwd.get() };
                 let Some(found) = search(e, &pat, fwd, n, from, false) else { return false };
                 m.pos = found;
                 m.jump = true;
@@ -444,7 +445,7 @@ unsafe fn motion(e: E, cmd: &VimCmd, for_op: bool, from: &It, m: &mut Motion) ->
             'd' | 'D' => {
                 let Some((ws, we)) = word_under_cursor(e) else { return false };
                 let pat = set_word_pattern(e, &ws, &we, true, true);
-                let start = start_of(&(*e).buf);
+                let start = start_of(&e.buf);
                 let found = compile(&pat, false, false).and_then(|re| search_at(&gbuf(e), &re, &start));
                 highlight_search(e);
                 let Some((ms, _)) = found else { return false };
@@ -477,21 +478,21 @@ unsafe fn motion(e: E, cmd: &VimCmd, for_op: bool, from: &It, m: &mut Motion) ->
 ///
 /// # Safety
 /// `e` is an engine.
-pub unsafe fn move_cursor(e: E, m: &Motion) {
+pub fn move_cursor(e: &VimEngine, m: &Motion) {
     if m.jump {
         push_jump(e);
     }
     let mut pos = m.pos;
-    if (*e).mode == MODE_NORMAL || (is_visual((*e).mode) && !m.want_eol) {
+    if e.mode.get() == MODE_NORMAL || (is_visual(e.mode.get()) && !m.want_eol) {
         clamp_normal(&mut pos);
     }
     set_cursor(e, &pos);
     if !m.keep_want {
-        (*e).curswant = vcol(&pos, (*e).opt.tabstop);
-        (*e).want_eol = m.want_eol;
+        e.curswant.set(vcol(&pos, e.opt.get().tabstop));
+        e.want_eol.set(m.want_eol);
     }
-    if (*e).mode == MODE_VISUAL_BLOCK {
-        (*e).vis_eol = m.want_eol || (m.keep_want && (*e).want_eol);
+    if e.mode.get() == MODE_VISUAL_BLOCK {
+        e.vis_eol.set(m.want_eol || (m.keep_want && e.want_eol.get()));
         update_visual(e);
     }
 }

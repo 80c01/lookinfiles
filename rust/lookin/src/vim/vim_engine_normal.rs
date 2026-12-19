@@ -1,9 +1,10 @@
 //! Vim engine: put, and the Normal mode commands (vim_engine_normal.c)
 
-use gtk4::glib::object::ObjectType as _;
 use super::vim_engine::*;
+use gtk4::prelude::*;
+use super::vim_text::{unichar_isspace, unichar_tolower};
 use super::vim_engine_ex::{cmdline_open, substitute_repeat, word_under_cursor};
-use super::vim_engine_ex_cmds::vim_engine_ex;
+use super::vim_engine_ex_cmds::ex_line;
 use super::vim_engine_insert::{clamp_int, insert_newline, open_line, start_insert};
 use super::vim_engine_ops::{delete_block, delete_lines, exec_operator, exec_operator_lines, join_lines, put_lines, range_iters, transform_span, yank_range};
 use super::vim_engine_visual::{enter_visual, exit_visual, reselect_visual, update_visual, visual_range};
@@ -11,10 +12,8 @@ use super::vim_keys::{ctrl, KEY_CR, KEY_ESC, KEY_NL, KEY_TAB};
 use super::vim_motion::{clamp_normal, first_nonblank, line_end, set_vcol, vcol, vcol_end};
 use super::vim_parse::VimCmd;
 use super::vim_text::{get_char, next, push_char, start_of, strlen, It};
-use crate::glib::{ascii_strtoll, ascii_strtoull, cstring, Gboolean};
+use crate::glib::{ascii_strtoll, ascii_strtoull, cstring, Gboolean, until_nul};
 use crate::vim_cat;
-use gtk4::ffi as gtk;
-use gtk4::glib::ffi as glib;
 use std::ffi::c_int;
 
 const fn k(c: u8) -> u32 {
@@ -27,7 +26,7 @@ const fn k(c: u8) -> u32 {
 
 /// # Safety (every function)
 /// `e` is a live engine.
-unsafe fn put_register(e: E, reg: u32, mut count: c_int, before: bool, gp: bool) {
+fn put_register(e: &VimEngine, reg: u32, mut count: c_int, before: bool, gp: bool) {
     let Some((text, ty)) = reg_get(e, reg) else {
         let name: Vec<u8> = if reg == 0 { b"\"".to_vec() } else { crate::glib::until_nul(&[reg as u8]).to_vec() };
         message(e, true, &vim_cat!(b"E353: Nothing in register ", name));
@@ -37,7 +36,7 @@ unsafe fn put_register(e: E, reg: u32, mut count: c_int, before: bool, gp: bool)
         count = 1;
     }
     let cur = cursor(e);
-    let ts = (*e).opt.tabstop;
+    let ts = e.opt.get().tabstop;
     if ty == REG_LINE {
         let mut all = Vec::new();
         for _ in 0..count {
@@ -73,7 +72,7 @@ unsafe fn put_register(e: E, reg: u32, mut count: c_int, before: bool, gp: bool)
         for (i, row) in rows.iter().enumerate() {
             let l = line + i as c_int;
             if l > last_line(e) {
-                let mut end = super::vim_text::end_of(&(*e).buf);
+                let mut end = super::vim_text::end_of(&e.buf);
                 insert_text(e, &mut end, b"\n");
             }
             let mut it = iter_line(e, l);
@@ -136,7 +135,7 @@ unsafe fn put_register(e: E, reg: u32, mut count: c_int, before: bool, gp: bool)
 }
 
 /// Visual p / P: replace the selection with a register
-pub unsafe fn put_over_selection(e: E, reg: u32, count: c_int, keep_register: bool) {
+pub fn put_over_selection(e: &VimEngine, reg: u32, count: c_int, keep_register: bool) {
     let Some((text, ty)) = reg_get(e, reg) else {
         exit_visual(e);
         message(e, true, b"E353: Nothing in register");
@@ -159,7 +158,7 @@ pub unsafe fn put_over_selection(e: E, reg: u32, count: c_int, keep_register: bo
             all.extend_from_slice(&lines);
         }
         if char_count(e) == 0 {
-            let mut it = start_of(&(*e).buf);
+            let mut it = start_of(&e.buf);
             all.pop();
             insert_text(e, &mut it, &all);
         } else {
@@ -172,7 +171,7 @@ pub unsafe fn put_over_selection(e: E, reg: u32, count: c_int, keep_register: bo
         }
         delete_block(e, &vr);
         let mut it = iter_line(e, vr.line1);
-        set_vcol(&mut it, vr.vcol1, (*e).opt.tabstop);
+        set_vcol(&mut it, vr.vcol1, e.opt.get().tabstop);
         place_cursor(e, &it);
         // Put through a scratch slot so the unnamed register keeps the deleted block
         reg_store(e, 1, Some(&text), ty);
@@ -205,7 +204,7 @@ pub unsafe fn put_over_selection(e: E, reg: u32, count: c_int, keep_register: bo
 // Normal mode commands
 // ---------------------------------------------------------------------------
 
-unsafe fn replace_chars(e: E, count: c_int, c: u32) -> bool {
+fn replace_chars(e: &VimEngine, count: c_int, c: u32) -> bool {
     let mut s = cursor(e);
     let mut t = s;
     for _ in 0..count {
@@ -243,7 +242,7 @@ fn is_digit(c: u32) -> bool {
 }
 
 /// Ctrl-A / Ctrl-X on the number at or after the cursor, in [from, limit)
-pub unsafe fn increment_at(e: E, from: &mut It, limit_off: c_int, delta: i64) -> bool {
+pub fn increment_at(e: &VimEngine, from: &mut It, limit_off: c_int, delta: i64) -> bool {
     let mut p = *from;
     // Back to the start of a number the cursor is in
     while !p.starts_line() {
@@ -320,7 +319,7 @@ pub unsafe fn increment_at(e: E, from: &mut It, limit_off: c_int, delta: i64) ->
     true
 }
 
-pub unsafe fn scroll_page(e: E, kk: u32, count: c_int) {
+pub fn scroll_page(e: &VimEngine, kk: u32, count: c_int) {
     let (known, first, last) = host_visible_lines(e, 0, last_line(e));
     let page = (last - first + 1).max(1);
     let line = cursor_line(e);
@@ -345,8 +344,9 @@ pub unsafe fn scroll_page(e: E, kk: u32, count: c_int) {
         scroll = -count.max(1);
         target = line.min(last + scroll);
     }
-    if let Some(f) = (*e).host.scroll {
-        f((*e).hd, SCROLL_LINES, scroll);
+    if let Some(f) = e.host.get().scroll {
+        // SAFETY: the host's callback with its data
+        unsafe { f(e.hd.get(), SCROLL_LINES, scroll) };
     }
     if !known && (kk == ctrl(b'e') || kk == ctrl(b'y')) {
         return;
@@ -355,13 +355,13 @@ pub unsafe fn scroll_page(e: E, kk: u32, count: c_int) {
     if target != line {
         let mut it = iter_line(e, target);
         if kk == ctrl(b'e') || kk == ctrl(b'y') {
-            set_vcol(&mut it, (*e).curswant, (*e).opt.tabstop);
+            set_vcol(&mut it, e.curswant.get(), e.opt.get().tabstop);
         } else {
             first_nonblank(&mut it);
         }
         clamp_normal(&mut it);
         place_cursor(e, &it);
-        if is_visual((*e).mode) {
+        if is_visual(e.mode.get()) {
             update_visual(e);
         }
     }
@@ -369,50 +369,53 @@ pub unsafe fn scroll_page(e: E, kk: u32, count: c_int) {
 
 /// Apply one undo step backward (undo) or forward (redo); returns the
 /// offset where the cursor goes (the start of the changed text)
-unsafe fn apply_undo_step(e: E, idx: usize, redo: bool) -> c_int {
+fn apply_undo_step(e: &VimEngine, idx: usize, redo: bool) -> c_int {
     let mut first = c_int::MAX;
-    (*e).undoing = true;
-    (*e).self_edit += 1;
-    let n = (&(*e).undo_steps)[idx].ops.len();
+    e.undoing.set(true);
+    e.self_edit.set(e.self_edit.get() + 1);
+    let n = e.undo_steps.borrow()[idx].ops.len();
     for kk in 0..n {
-        let op = &(&(&(*e).undo_steps)[idx].ops)[if redo { kk } else { n - 1 - kk }];
-        let (op_insert, offset, chars) = (op.insert, op.offset, op.chars);
-        let text = cstring(&op.text);
+        // Copied out: the buffer's handlers run while the step is applied
+        let (op_insert, offset, chars, text) = {
+            let steps = e.undo_steps.borrow();
+            let op = &steps[idx].ops[if redo { kk } else { n - 1 - kk }];
+            (op.insert, op.offset, op.chars, String::from_utf8_lossy(until_nul(&op.text)).into_owned())
+        };
         let insert = if redo { op_insert } else { !op_insert };
         let mut a = iter_at(e, offset);
         if insert {
-            gtk::gtk_text_buffer_insert((*e).buf.as_ptr(), a.m(), text.as_ptr(), -1);
+            e.buf.insert(&mut a.0, &text);
         } else {
             let mut b = iter_at(e, offset + chars);
-            gtk::gtk_text_buffer_delete((*e).buf.as_ptr(), a.m(), b.m());
+            e.buf.delete(&mut a.0, &mut b.0);
         }
         first = first.min(offset);
     }
-    (*e).self_edit -= 1;
-    (*e).undoing = false;
+    e.self_edit.set(e.self_edit.get() - 1);
+    e.undoing.set(false);
     first
 }
 
-unsafe fn undo_redo(e: E, count: c_int, redo: bool) {
+fn undo_redo(e: &VimEngine, count: c_int, redo: bool) {
     end_change(e);
     undo_close_step(e);
     let mut done = 0;
     let mut cur = -1;
     begin_user_action(e);
     for _ in 0..count {
-        if if redo { (*e).undo_pos >= (*e).undo_steps.len() as c_int } else { (*e).undo_pos <= 0 } {
+        if if redo { e.undo_pos.get() >= e.undo_steps.borrow().len() as c_int } else { e.undo_pos.get() <= 0 } {
             break;
         }
-        let idx = if redo { (*e).undo_pos } else { (*e).undo_pos - 1 } as usize;
+        let idx = if redo { e.undo_pos.get() } else { e.undo_pos.get() - 1 } as usize;
         cur = apply_undo_step(e, idx, redo);
-        (*e).undo_pos += if redo { 1 } else { -1 };
+        e.undo_pos.set(e.undo_pos.get() + if redo { 1 } else { -1 });
         done += 1;
     }
     end_user_action(e);
     if done > 0 {
-        (*e).undoing = true;
-        gtk::gtk_text_buffer_set_modified((*e).buf.as_ptr(), ((*e).undo_pos != (*e).saved_pos) as Gboolean);
-        (*e).undoing = false;
+        e.undoing.set(true);
+        e.buf.set_modified(e.undo_pos.get() != e.saved_pos.get());
+        e.undoing.set(false);
         let mut it = iter_at(e, cur);
         clamp_normal(&mut it);
         place_cursor(e, &it);
@@ -425,7 +428,7 @@ unsafe fn undo_redo(e: E, count: c_int, redo: bool) {
             b"; ",
             if redo { b"after".as_slice() } else { b"before" },
             b" #",
-            (*e).undo_pos.to_string()
+            e.undo_pos.get().to_string()
         );
         message(e, false, &msg);
     } else {
@@ -433,7 +436,7 @@ unsafe fn undo_redo(e: E, count: c_int, redo: bool) {
     }
 }
 
-unsafe fn file_info(e: E) {
+fn file_info(e: &VimEngine) {
     let name = host_file_name(e);
     let lines = last_line(e) + 1;
     let line = cursor_line(e) + 1;
@@ -453,7 +456,7 @@ unsafe fn file_info(e: E) {
     message(e, false, &msg);
 }
 
-unsafe fn word_count(e: E) {
+fn word_count(e: &VimEngine) {
     let (s, t) = bounds(e);
     let cur = cursor(e);
     let mut text = s.slice(&t);
@@ -465,7 +468,7 @@ unsafe fn word_count(e: E) {
     let cur_off = cur.off();
     let mut i = 0;
     while text[i] != 0 {
-        let space = glib::g_unichar_isspace(get_char(&text, i)) != 0;
+        let space = unichar_isspace(get_char(&text, i));
         if !space && !inw {
             words += 1;
             if idx <= cur_off {
@@ -499,7 +502,7 @@ unsafe fn word_count(e: E) {
     message(e, false, &msg);
 }
 
-unsafe fn show_char_info(e: E, as_utf8: bool) {
+fn show_char_info(e: &VimEngine, as_utf8: bool) {
     let cur = cursor(e);
     if cur.ends_line() {
         message(e, false, b"NUL");
@@ -522,7 +525,7 @@ unsafe fn show_char_info(e: E, as_utf8: bool) {
     }
 }
 
-pub unsafe fn start_recording_dot(e: E, cmd: &VimCmd, extra: Option<&[u8]>) {
+pub fn start_recording_dot(e: &VimEngine, cmd: &VimCmd, extra: Option<&[u8]>) {
     let mut s = Vec::new();
     let add = |s: &mut Vec<u8>, c: u32| {
         if c != 0 {
@@ -545,62 +548,62 @@ pub unsafe fn start_recording_dot(e: E, cmd: &VimCmd, extra: Option<&[u8]>) {
     if let Some(x) = extra {
         s.extend_from_slice(crate::glib::until_nul(x));
     }
-    if is_insert((*e).mode) {
-        (*e).dot_pending = Some(s);
-        (*e).dot_pending_visual = false;
+    if is_insert(e.mode.get()) {
+        *e.dot_pending.borrow_mut() = Some(s);
+        e.dot_pending_visual.set(false);
     } else {
-        (*e).dot = crate::glib::until_nul(&s).to_vec();
-        (*e).dot_visual = false;
+        *e.dot.borrow_mut() = crate::glib::until_nul(&s).to_vec();
+        e.dot_visual.set(false);
     }
-    (*e).dot_count = cmd.count;
-    (*e).dot_reg = cmd.reg;
+    e.dot_count.set(cmd.count);
+    e.dot_reg.set(cmd.reg);
 }
 
-unsafe fn exec_dot(e: E, count: c_int) {
-    if (*e).dot.is_empty() {
+fn exec_dot(e: &VimEngine, count: c_int) {
+    if e.dot.borrow().is_empty() {
         beep(e);
         return;
     }
-    let keys = (*e).dot.clone();
-    if (*e).dot_visual {
+    let keys = e.dot.borrow().clone();
+    if e.dot_visual.get() {
         // Same size of selection, from the cursor
         let cur = cursor(e);
-        let m = (*e).dot_vis_mode;
+        let m = e.dot_vis_mode.get();
         enter_visual(e, m);
         let mut end = cur;
-        if m == MODE_VISUAL && (*e).dot_vis_lines == 0 {
+        if m == MODE_VISUAL && e.dot_vis_lines.get() == 0 {
             let mut i = 1;
-            while i < (*e).dot_vis_cols && !end.ends_line() {
+            while i < e.dot_vis_cols.get() && !end.ends_line() {
                 end.fwd();
                 i += 1;
             }
         } else {
-            let line = (cur.line() + (*e).dot_vis_lines).min(last_line(e));
+            let line = (cur.line() + e.dot_vis_lines.get()).min(last_line(e));
             end = iter_line(e, line);
             if m == MODE_VISUAL {
                 let mut le = end;
                 line_end(&mut le);
-                end.set_line_off((*e).dot_vis_cols.min(le.line_off()));
+                end.set_line_off(e.dot_vis_cols.get().min(le.line_off()));
             } else if m == MODE_VISUAL_BLOCK {
-                set_vcol(&mut end, vcol(&cur, (*e).opt.tabstop) + (*e).dot_vis_cols - 1, (*e).opt.tabstop);
+                set_vcol(&mut end, vcol(&cur, e.opt.get().tabstop) + e.dot_vis_cols.get() - 1, e.opt.get().tabstop);
             }
         }
         place_cursor(e, &end);
         update_visual(e);
-        let (dv, dm, dl, dc) = ((*e).dot_visual, (*e).dot_vis_mode, (*e).dot_vis_lines, (*e).dot_vis_cols);
+        let (dv, dm, dl, dc) = (e.dot_visual.get(), e.dot_vis_mode.get(), e.dot_vis_lines.get(), e.dot_vis_cols.get());
         feed_internal(e, &keys);
-        (*e).dot = keys;
-        (*e).dot_visual = dv;
-        (*e).dot_vis_mode = dm;
-        (*e).dot_vis_lines = dl;
-        (*e).dot_vis_cols = dc;
+        *e.dot.borrow_mut() = keys;
+        e.dot_visual.set(dv);
+        e.dot_vis_mode.set(dm);
+        e.dot_vis_lines.set(dl);
+        e.dot_vis_cols.set(dc);
     } else {
         let mut s = Vec::new();
-        if (*e).dot_reg != 0 {
+        if e.dot_reg.get() != 0 {
             s.push(b'"');
-            push_char(&mut s, (*e).dot_reg);
+            push_char(&mut s, e.dot_reg.get());
         }
-        let c = if count > 0 { count } else { (*e).dot_count };
+        let c = if count > 0 { count } else { e.dot_count.get() };
         if c > 0 {
             s.extend_from_slice(c.to_string().as_bytes());
         }
@@ -609,22 +612,22 @@ unsafe fn exec_dot(e: E, count: c_int) {
     }
 }
 
-unsafe fn exec_macro(e: E, mut reg: u32, count: c_int) {
+fn exec_macro(e: &VimEngine, mut reg: u32, count: c_int) {
     if reg == k(b'@') {
-        reg = (*e).last_macro;
+        reg = e.last_macro.get();
     }
     if reg == 0 {
         message(e, true, b"E748: No previously used register");
         return;
     }
     if reg == k(b':') {
-        let Some(last) = (*e).last_ex.clone() else {
+        let Some(last) = e.last_ex.borrow().clone() else {
             message(e, true, b"E30: No previous command line");
             return;
         };
-        (*e).last_macro = k(b':');
+        e.last_macro.set(k(b':'));
         for _ in 0..count.max(1) {
-            vim_engine_ex(e, last.ptr());
+            ex_line(e, last.b());
         }
         return;
     }
@@ -632,57 +635,59 @@ unsafe fn exec_macro(e: E, mut reg: u32, count: c_int) {
         beep(e);
         return;
     };
-    if (*e).macro_depth > 50 {
+    if e.macro_depth.get() > 50 {
         message(e, true, b"E169: Command too recursive");
         return;
     }
-    (*e).last_macro = reg;
-    (*e).macro_depth += 1;
-    (*e).beeped = false;
+    e.last_macro.set(reg);
+    e.macro_depth.set(e.macro_depth.get() + 1);
+    e.beeped.set(false);
     let mut i = 0;
-    while i < count.max(1) && !(*e).beeped {
+    while i < count.max(1) && !e.beeped.get() {
         let mut p = 0;
-        (*e).replaying += 1;
-        while p < keys.len() && keys[p] != 0 && !(*e).beeped {
-            vim_engine_feed(e, get_char(&keys, p));
+        e.replaying.set(e.replaying.get() + 1);
+        while p < keys.len() && keys[p] != 0 && !e.beeped.get() {
+            feed(e, get_char(&keys, p));
             p = next(&keys, p);
         }
-        (*e).replaying -= 1;
+        e.replaying.set(e.replaying.get() - 1);
         i += 1;
     }
-    (*e).macro_depth -= 1;
+    e.macro_depth.set(e.macro_depth.get() - 1);
 }
 
-pub unsafe fn open_cmdline_for(e: E, prompt: u32, op: Option<&VimCmd>) {
-    (*e).cl_has_op = op.is_some();
+pub fn open_cmdline_for(e: &VimEngine, prompt: u32, op: Option<&VimCmd>) {
+    e.cl_has_op.set(op.is_some());
     if let Some(op) = op {
-        (*e).cl_op = *op;
+        e.cl_op.set(*op);
     }
     cmdline_open(e, prompt, Some(b""));
 }
 
-unsafe fn host_bool(e: E, f: Option<unsafe extern "C" fn(Gpointer) -> Gboolean>) -> bool {
+fn host_bool(e: &VimEngine, f: Option<unsafe extern "C" fn(Gpointer) -> Gboolean>) -> bool {
     match f {
-        Some(f) => f((*e).hd) != 0,
+        // SAFETY: the host's callback with its data
+        Some(f) => (unsafe { f(e.hd.get()) }) != 0,
         None => false,
     }
 }
 
-unsafe fn host_flag(e: E, f: Option<unsafe extern "C" fn(Gpointer, Gboolean) -> Gboolean>, flag: bool) -> bool {
+fn host_flag(e: &VimEngine, f: Option<unsafe extern "C" fn(Gpointer, Gboolean) -> Gboolean>, flag: bool) -> bool {
     match f {
-        Some(f) => f((*e).hd, flag as Gboolean) != 0,
+        // SAFETY: the host's callback with its data
+        Some(f) => (unsafe { f(e.hd.get(), flag as Gboolean) }) != 0,
         None => false,
     }
 }
 
-pub unsafe fn exec_simple(e: E, cmd: &VimCmd) {
+pub fn exec_simple(e: &VimEngine, cmd: &VimCmd) {
     let (kk, k1) = (cmd.key[0], cmd.key[1]);
     let count = cmd.count;
     let n = count1(cmd);
     let mut cur = cursor(e);
 
     if (kk == k(b']') || kk == k(b'[')) && k1 == k(b'd') {
-        if !host_flag(e, (*e).host.diagnostic_step, kk == k(b']')) {
+        if !host_flag(e, e.host.get().diagnostic_step, kk == k(b']')) {
             beep(e);
         }
         return;
@@ -692,7 +697,7 @@ pub unsafe fn exec_simple(e: E, cmd: &VimCmd) {
         match char::from_u32(k1).unwrap_or('\0') {
             'r' => {
                 // gr: references of the word under the cursor (host)
-                if !host_bool(e, (*e).host.references) {
+                if !host_bool(e, e.host.get().references) {
                     beep(e);
                 }
             }
@@ -708,13 +713,13 @@ pub unsafe fn exec_simple(e: E, cmd: &VimCmd) {
             'v' => reselect_visual(e),
             'y' => {
                 // gy: the type definition (host)
-                if !host_flag(e, (*e).host.goto_implementation, true) {
+                if !host_flag(e, e.host.get().goto_implementation, true) {
                     beep(e);
                 }
             }
             'i' => {
                 // gi: the implementations in a code file (host), else insert where it stopped
-                if host_flag(e, (*e).host.goto_implementation, false) {
+                if host_flag(e, e.host.get().goto_implementation, false) {
                     return;
                 }
                 if let Some(m) = get_mark(e, b'^' as u32) {
@@ -745,8 +750,9 @@ pub unsafe fn exec_simple(e: E, cmd: &VimCmd) {
     }
     // strchr() cuts k1 to a char (0 finds the terminator)
     if kk == k(b'z') && k1 != 0 && (k1 as u8 == 0 || b"acoACOMRjk".contains(&(k1 as u8))) {
-        let folded = match (*e).host.fold {
-            Some(f) => f((*e).hd, k1) != 0,
+        let folded = match e.host.get().fold {
+            // SAFETY: the host's callback with its data
+            Some(f) => (unsafe { f(e.hd.get(), k1) }) != 0,
             None => false,
         };
         if !folded {
@@ -768,8 +774,9 @@ pub unsafe fn exec_simple(e: E, cmd: &VimCmd) {
         if k1 == k(b'.') || k1 == KEY_CR || k1 == k(b'-') {
             set_cursor_line(e, cursor_line(e), true);
         }
-        if let Some(f) = (*e).host.scroll {
-            f((*e).hd, how, 0);
+        if let Some(f) = e.host.get().scroll {
+            // SAFETY: the host's callback with its data
+            unsafe { f(e.hd.get(), how, 0) };
         }
         return;
     }
@@ -784,10 +791,11 @@ pub unsafe fn exec_simple(e: E, cmd: &VimCmd) {
     match kk {
         _ if kk == k(b'K') => {
             let mut shown = false;
-            if let Some(f) = (*e).host.keyword_help {
+            if let Some(f) = e.host.get().keyword_help {
                 if let Some((ws, we)) = word_under_cursor(e) {
                     let word = cstring(&ws.slice(&we));
-                    shown = f((*e).hd, word.as_ptr()) != 0;
+                    // SAFETY: the host's callback with its data and a C string
+                    shown = unsafe { f(e.hd.get(), word.as_ptr()) } != 0;
                 }
             }
             if !shown {
@@ -906,10 +914,10 @@ pub unsafe fn exec_simple(e: E, cmd: &VimCmd) {
         }
         _ if kk == k(b'&') => substitute_repeat(e, cur.line(), cur.line(), false, false),
         _ if kk == k(b'q') => {
-            if (*e).rec_reg != 0 {
-                let r = (*e).rec_reg;
-                (*e).rec_reg = 0;
-                let keys = (*e).rec.clone();
+            if e.rec_reg.get() != 0 {
+                let r = e.rec_reg.get();
+                e.rec_reg.set(0);
+                let keys = e.rec.borrow().clone();
                 if r >= k(b'A') && r <= k(b'Z') {
                     reg_set(e, r, &keys, REG_CHAR, REG_YANK);
                 } else {
@@ -923,14 +931,14 @@ pub unsafe fn exec_simple(e: E, cmd: &VimCmd) {
                 beep(e);
                 return;
             }
-            (*e).rec_reg = a;
-            (*e).rec_started = true;
-            (*e).rec.clear();
+            e.rec_reg.set(a);
+            e.rec_started.set(true);
+            e.rec.borrow_mut().clear();
             if a >= k(b'A') && a <= k(b'Z') {
                 if let Some((t, _)) = reg_get(e, a) {
-                    (*e).rec.extend_from_slice(&t);
+                    e.rec.borrow_mut().extend_from_slice(&t);
                 }
-                (*e).rec_reg = glib::g_unichar_tolower(a);
+                e.rec_reg.set(unichar_tolower(a));
             }
             state_changed(e);
         }

@@ -1,37 +1,35 @@
 //! Vim engine: Insert and Replace modes (typed keys, completion, soft tabs,
 //! block insert) (vim_engine_insert.c)
 
+#![forbid(unsafe_code)]
+
 use super::vim_engine::*;
 use super::vim_engine_ops::shift_lines;
 use super::vim_keys::{ctrl, is_ctrl, is_special, KEY_BS, KEY_CR, KEY_DEL, KEY_DOWN, KEY_END, KEY_ESC, KEY_HOME, KEY_INSERT};
 use super::vim_keys::{KEY_LEFT, KEY_NL, KEY_PAGEDOWN, KEY_PAGEUP, KEY_RIGHT, KEY_TAB, KEY_UP};
 use super::vim_motion::{char_class, first_nonblank, line_end, set_vcol, vcol};
-use super::vim_text::{at_mark, find_prev_char, get_char, offset_to_index, strlen};
+use super::vim_text::{find_prev_char, get_char, offset_to_index, strlen};
 use crate::vim_cat;
 use std::collections::HashSet;
 use std::ffi::c_int;
 
 /// # Safety (every function)
 /// `e` is a live engine.
-pub unsafe fn start_insert(e: E, kind: u32, count: c_int, mode: c_int) {
+pub fn start_insert(e: &VimEngine, kind: u32, count: c_int, mode: c_int) {
     let it = cursor(e);
-    if (*e).ins_start.is_null() {
-        (*e).ins_start = create_mark(e, &it);
-    } else {
-        move_mark(e, (*e).ins_start, &it);
-    }
-    (*e).ins_keys.clear();
-    (*e).replace_stack.clear();
-    (*e).ins_kind = kind;
-    (*e).ins_count = if count > 0 { count } else { 1 };
+    set_field_mark(e, &e.ins_start, &it);
+    e.ins_keys.borrow_mut().clear();
+    e.replace_stack.borrow_mut().clear();
+    e.ins_kind.set(kind);
+    e.ins_count.set(if count > 0 { count } else { 1 });
     begin_change(e);
     set_mode(e, mode);
 }
 
-pub unsafe fn open_line(e: E, below: bool) {
+pub fn open_line(e: &VimEngine, below: bool) {
     let mut it = cursor(e);
     let line = it.line();
-    let ind = if (*e).opt.autoindent != 0 { line_indent_text(e, line) } else { Vec::new() };
+    let ind = if e.opt.get().autoindent != 0 { line_indent_text(e, line) } else { Vec::new() };
     if below {
         line_end(&mut it);
         insert_text(e, &mut it, &vim_cat!(b"\n", ind));
@@ -44,15 +42,15 @@ pub unsafe fn open_line(e: E, below: bool) {
     place_cursor(e, &it);
 }
 
-unsafe fn compl_end(e: E) {
-    (*e).compl_words = None;
-    (*e).compl_prefix = None;
+fn compl_end(e: &VimEngine) {
+    *e.compl_words.borrow_mut() = None;
+    *e.compl_prefix.borrow_mut() = None;
 }
 
 /// Ctrl-N / Ctrl-P: complete the word before the cursor from the buffer
-unsafe fn complete_word(e: E, next: bool) {
+fn complete_word(e: &VimEngine, next: bool) {
     let cur = cursor(e);
-    if (*e).compl_words.is_none() {
+    if e.compl_words.borrow().is_none() {
         let mut ws = cur;
         while !ws.starts_line() {
             let mut prev = ws;
@@ -63,17 +61,17 @@ unsafe fn complete_word(e: E, next: bool) {
             ws = prev;
         }
         let prefix = ws.slice(&cur);
-        (*e).compl_start = ws.off();
+        e.compl_start.set(ws.off());
         let mut words = vec![prefix.clone()];
         let mut seen: HashSet<Vec<u8>> = HashSet::new();
         seen.insert(prefix.clone());
         let (s, t) = bounds(e);
-        let subject = super::vim_text::gstring(&super::vim_text::buf_slice(&(*e).buf, &s, &t));
+        let subject = super::vim_text::gstring(&super::vim_text::buf_slice(&e.buf, &s, &t));
         let text = subject.as_bytes();
         // Words after the cursor first, then from the start (like Vim)
         let mut before: Vec<Vec<u8>> = Vec::new();
         let mut after: Vec<Vec<u8>> = Vec::new();
-        let cur_byte = offset_to_index(&text, (*e).compl_start as usize);
+        let cur_byte = offset_to_index(&text, e.compl_start.get() as usize);
         let re = gtk4::glib::Regex::new("[\\w]+", gtk4::glib::RegexCompileFlags::DEFAULT, gtk4::glib::RegexMatchFlags::DEFAULT).ok().flatten();
         let mi = re.as_ref().and_then(|re| re.match_(subject.as_gstr(), gtk4::glib::RegexMatchFlags::DEFAULT).ok());
         while let Some(mi) = mi.as_ref().filter(|mi| mi.matches()) {
@@ -96,97 +94,97 @@ unsafe fn complete_word(e: E, next: bool) {
             words.extend(before.into_iter().rev());
             words.extend(after.into_iter().rev());
         }
-        (*e).compl_prefix = Some(prefix);
-        (*e).compl_index = 0;
+        *e.compl_prefix.borrow_mut() = Some(prefix);
+        e.compl_index.set(0);
         let single = words.len() == 1;
-        (*e).compl_words = Some(words);
+        *e.compl_words.borrow_mut() = Some(words);
         if single {
             message(e, true, b"Pattern not found");
             compl_end(e);
             return;
         }
     }
-    let n = (*e).compl_words.as_ref().map_or(0, Vec::len) as c_int;
+    let n = e.compl_words.borrow().as_ref().map_or(0, Vec::len) as c_int;
     let mut dir = if next { 1 } else { -1 };
-    if (*e).compl_index == 0 {
+    if e.compl_index.get() == 0 {
         dir = 1;
     }
-    let step = if next || (*e).compl_index == 0 { dir } else { -1 };
-    (*e).compl_index = ((*e).compl_index + step + n) % n;
-    let word = (*e).compl_words.as_ref().map(|w| w[(*e).compl_index as usize].clone()).unwrap_or_default();
-    let mut s = iter_at(e, (*e).compl_start);
+    let step = if next || e.compl_index.get() == 0 { dir } else { -1 };
+    e.compl_index.set((e.compl_index.get() + step + n) % n);
+    let word = e.compl_words.borrow().as_ref().map(|w| w[e.compl_index.get() as usize].clone()).unwrap_or_default();
+    let mut s = iter_at(e, e.compl_start.get());
     let mut c = cur;
     delete(e, &mut s, &mut c);
     insert_text(e, &mut s, &word);
     place_cursor(e, &s);
-    let shown = if (*e).compl_index == 0 { n } else { (*e).compl_index };
+    let shown = if e.compl_index.get() == 0 { n } else { e.compl_index.get() };
     message(e, false, &vim_cat!(b"match ", shown.to_string(), b" of ", (n - 1).to_string()));
 }
 
 /// Copy of the text inserted on the first line, for block insert
-unsafe fn replicate_block_insert(e: E) {
-    (*e).blk_active = false;
-    let s = at_mark(&(*e).buf, (*e).ins_start);
+fn replicate_block_insert(e: &VimEngine) {
+    e.blk_active.set(false);
+    let s = field_mark_iter(e, &e.ins_start);
     let cur = cursor(e);
     if cur.cmp(&s) <= 0 || cur.line() != s.line() {
         return;
     }
     let text = s.slice(&cur);
-    let ts = (*e).opt.tabstop;
-    let mut l = (*e).blk_first + 1;
-    while l <= (*e).blk_last && l <= last_line(e) {
+    let ts = e.opt.get().tabstop;
+    let mut l = e.blk_first.get() + 1;
+    while l <= e.blk_last.get() && l <= last_line(e) {
         let mut it = iter_line(e, l);
-        if (*e).blk_eol {
+        if e.blk_eol.get() {
             line_end(&mut it);
         } else {
-            set_vcol(&mut it, (*e).blk_vcol, ts);
+            set_vcol(&mut it, e.blk_vcol.get(), ts);
             let v = vcol(&it, ts);
-            if v < (*e).blk_vcol && it.ends_line() {
-                if !(*e).blk_append {
+            if v < e.blk_vcol.get() && it.ends_line() {
+                if !e.blk_append.get() {
                     l += 1;
                     continue;
                 }
-                let pad = vec![b' '; ((*e).blk_vcol - v) as usize];
+                let pad = vec![b' '; (e.blk_vcol.get() - v) as usize];
                 insert_text(e, &mut it, &pad);
             }
         }
         insert_text(e, &mut it, &text);
         l += 1;
     }
-    let mut first = iter_line(e, (*e).blk_first);
-    set_vcol(&mut first, (*e).blk_vcol, ts);
+    let mut first = iter_line(e, e.blk_first.get());
+    set_vcol(&mut first, e.blk_vcol.get(), ts);
     place_cursor(e, &first);
 }
 
 /// The repeat keys of the Insert session: the command, the keys, Esc
-unsafe fn close_dot(e: E) {
-    let mut dot = (*e).dot_pending.clone().unwrap_or_default();
-    dot.extend_from_slice(&(*e).ins_keys);
+fn close_dot(e: &VimEngine) {
+    let mut dot = e.dot_pending.borrow().clone().unwrap_or_default();
+    dot.extend_from_slice(&e.ins_keys.borrow());
     super::vim_text::push_char(&mut dot, KEY_ESC);
-    (*e).dot = dot;
+    *e.dot.borrow_mut() = dot;
 }
 
-pub unsafe fn leave_insert(e: E, move_left: bool) {
+pub fn leave_insert(e: &VimEngine, move_left: bool) {
     compl_end(e);
-    (*e).ins_ctrl_r = false;
-    (*e).ins_ctrl_v = false;
-    if (*e).ins_count > 1 && !(*e).ins_repeating && !(*e).blk_active {
-        let keys = (*e).ins_keys.clone();
-        (*e).ins_repeating = true;
+    e.ins_ctrl_r.set(false);
+    e.ins_ctrl_v.set(false);
+    if e.ins_count.get() > 1 && !e.ins_repeating.get() && !e.blk_active.get() {
+        let keys = e.ins_keys.borrow().clone();
+        e.ins_repeating.set(true);
         // The count is read again each time: keys that start a new session change it
         let mut i = 1;
-        while i < (*e).ins_count {
-            if (*e).ins_kind == b'o' as u32 {
+        while i < e.ins_count.get() {
+            if e.ins_kind.get() == b'o' as u32 {
                 open_line(e, true);
-            } else if (*e).ins_kind == b'O' as u32 {
+            } else if e.ins_kind.get() == b'O' as u32 {
                 open_line(e, false);
             }
             feed_internal(e, &keys);
             i += 1;
         }
-        (*e).ins_repeating = false;
+        e.ins_repeating.set(false);
     }
-    let s = at_mark(&(*e).buf, (*e).ins_start);
+    let s = field_mark_iter(e, &e.ins_start);
     let mut cur = cursor(e);
     if cur.cmp(&s) > 0 {
         let text = s.slice(&cur);
@@ -194,18 +192,18 @@ pub unsafe fn leave_insert(e: E, move_left: bool) {
         set_mark(e, b'[' as u32, &s);
         set_mark(e, b']' as u32, &cur);
     }
-    if (*e).blk_active {
+    if e.blk_active.get() {
         replicate_block_insert(e);
     }
     cur = cursor(e);
     set_mark(e, b'^' as u32, &cur);
-    if (*e).buffer_dirty {
+    if e.buffer_dirty.get() {
         set_mark(e, b'.' as u32, &cur);
     }
-    if (*e).dot_pending.is_some() {
+    if e.dot_pending.borrow().is_some() {
         close_dot(e);
-        (*e).dot_visual = (*e).dot_pending_visual;
-        (*e).dot_pending = None;
+        e.dot_visual.set(e.dot_pending_visual.get());
+        *e.dot_pending.borrow_mut() = None;
     }
     if move_left && !cur.starts_line() {
         cur.back();
@@ -220,7 +218,7 @@ pub unsafe fn leave_insert(e: E, move_left: bool) {
     remember_column(e);
 }
 
-unsafe fn delete_before_cursor(e: E, chars: c_int) {
+fn delete_before_cursor(e: &VimEngine, chars: c_int) {
     let mut cur = cursor(e);
     let mut s = cur;
     for _ in 0..chars {
@@ -230,10 +228,10 @@ unsafe fn delete_before_cursor(e: E, chars: c_int) {
 }
 
 /// Columns of a soft tab ('softtabstop', negative: 'shiftwidth'), 0 when off
-unsafe fn soft_tab_width(e: E) -> c_int {
-    let mut sts = (*e).opt.softtabstop;
+fn soft_tab_width(e: &VimEngine) -> c_int {
+    let mut sts = e.opt.get().softtabstop;
     if sts < 0 {
-        sts = if (*e).opt.shiftwidth > 0 { (*e).opt.shiftwidth } else { (*e).opt.tabstop };
+        sts = if e.opt.get().shiftwidth > 0 { e.opt.get().shiftwidth } else { e.opt.get().tabstop };
     }
     sts
 }
@@ -241,10 +239,10 @@ unsafe fn soft_tab_width(e: E) -> c_int {
 /// Tab in Insert mode: blanks up to the next 'softtabstop' column (or
 /// 'tabstop' when off); with 'noexpandtab' the blanks before the cursor are
 /// rebuilt with as many tabs as possible
-unsafe fn insert_soft_tab(e: E) {
-    let ts = if (*e).opt.tabstop > 0 { (*e).opt.tabstop } else { 8 };
+fn insert_soft_tab(e: &VimEngine) {
+    let ts = if e.opt.get().tabstop > 0 { e.opt.get().tabstop } else { 8 };
     let mut width = soft_tab_width(e);
-    if width <= 0 && (*e).opt.expandtab == 0 {
+    if width <= 0 && e.opt.get().expandtab == 0 {
         insert_at_cursor(e, b"\t");
         return;
     }
@@ -254,7 +252,7 @@ unsafe fn insert_soft_tab(e: E) {
     let mut cur = cursor(e);
     let v = vcol(&cur, ts);
     let target = (v / width + 1) * width;
-    if (*e).opt.expandtab != 0 {
+    if e.opt.get().expandtab != 0 {
         insert_at_cursor(e, &vec![b' '; (target - v).max(0) as usize]);
         return;
     }
@@ -286,9 +284,9 @@ unsafe fn insert_soft_tab(e: E) {
 /// Backspace over blanks with 'softtabstop': delete back to the previous
 /// soft tab column (stopping at text), padding with spaces when a tab went
 /// too far. FALSE when it does not apply (plain backspace).
-unsafe fn delete_soft_tab(e: E) -> bool {
+fn delete_soft_tab(e: &VimEngine) -> bool {
     let width = soft_tab_width(e);
-    let ts = if (*e).opt.tabstop > 0 { (*e).opt.tabstop } else { 8 };
+    let ts = if e.opt.get().tabstop > 0 { e.opt.get().tabstop } else { 8 };
     if width <= 0 {
         return false;
     }
@@ -321,19 +319,19 @@ unsafe fn delete_soft_tab(e: E) -> bool {
     true
 }
 
-pub unsafe fn insert_newline(e: E, indent: bool) {
+pub fn insert_newline(e: &VimEngine, indent: bool) {
     let mut cur = cursor(e);
-    let ind = if indent && (*e).opt.autoindent != 0 { line_indent_text(e, cur.line()) } else { Vec::new() };
+    let ind = if indent && e.opt.get().autoindent != 0 { line_indent_text(e, cur.line()) } else { Vec::new() };
     // Leading white space before the cursor does not stay on an emptied line
     insert_text(e, &mut cur, &vim_cat!(b"\n", ind));
     place_cursor(e, &cur);
 }
 
 /// A key typed in Insert or Replace mode; FALSE: the text view handles it
-pub unsafe fn insert_key(e: E, k: u32) -> bool {
-    let replaying = (*e).replaying > 0;
-    if (*e).ins_ctrl_v {
-        (*e).ins_ctrl_v = false;
+pub fn insert_key(e: &VimEngine, k: u32) -> bool {
+    let replaying = e.replaying.get() > 0;
+    if e.ins_ctrl_v.get() {
+        e.ins_ctrl_v.set(false);
         let lit = if k == KEY_TAB {
             b'\t' as u32
         } else if k == KEY_CR {
@@ -350,8 +348,8 @@ pub unsafe fn insert_key(e: E, k: u32) -> bool {
         record_insert_key(e, k);
         return true;
     }
-    if (*e).ins_ctrl_r {
-        (*e).ins_ctrl_r = false;
+    if e.ins_ctrl_r.get() {
+        e.ins_ctrl_r.set(false);
         match reg_get(e, k) {
             Some((text, _)) => {
                 insert_at_cursor(e, &text);
@@ -361,7 +359,7 @@ pub unsafe fn insert_key(e: E, k: u32) -> bool {
         }
         return true;
     }
-    if (*e).compl_words.is_some() && k != ctrl(b'n') && k != ctrl(b'p') {
+    if e.compl_words.borrow().is_some() && k != ctrl(b'n') && k != ctrl(b'p') {
         compl_end(e);
     }
 
@@ -386,7 +384,7 @@ pub unsafe fn insert_key(e: E, k: u32) -> bool {
             return true;
         }
         KEY_TAB => {
-            if (*e).opt.expandtab != 0 || soft_tab_width(e) > 0 || replaying {
+            if e.opt.get().expandtab != 0 || soft_tab_width(e) > 0 || replaying {
                 insert_soft_tab(e);
                 record_insert_key(e, k);
                 return true;
@@ -394,16 +392,16 @@ pub unsafe fn insert_key(e: E, k: u32) -> bool {
             return false;
         }
         KEY_BS => {
-            if (*e).mode == MODE_REPLACE {
-                if (*e).replace_stack.is_empty() {
+            if e.mode.get() == MODE_REPLACE {
+                if e.replace_stack.borrow().is_empty() {
                     let mut prev = cur;
                     if prev.back() {
                         place_cursor(e, &prev);
                     }
                 } else {
-                    let last = find_prev_char(&(*e).replace_stack, (*e).replace_stack.len()).unwrap_or(0);
-                    let orig = get_char(&(*e).replace_stack, last);
-                    (*e).replace_stack.truncate(last);
+                    let last = find_prev_char(&e.replace_stack.borrow(), e.replace_stack.borrow().len()).unwrap_or(0);
+                    let orig = get_char(&e.replace_stack.borrow(), last);
+                    e.replace_stack.borrow_mut().truncate(last);
                     delete_before_cursor(e, 1);
                     if orig != 0x1 {
                         cur = cursor(e);
@@ -503,11 +501,11 @@ pub unsafe fn insert_key(e: E, k: u32) -> bool {
             return true;
         }
         _ if k == ctrl(b'r') => {
-            (*e).ins_ctrl_r = true;
+            e.ins_ctrl_r.set(true);
             return true;
         }
         _ if k == ctrl(b'v') || k == ctrl(b'q') => {
-            (*e).ins_ctrl_v = true;
+            e.ins_ctrl_v.set(true);
             return true;
         }
         _ if k == ctrl(b'a') || k == ctrl(b'@') => {
@@ -527,7 +525,7 @@ pub unsafe fn insert_key(e: E, k: u32) -> bool {
                 return true;
             }
             let mut src = iter_line(e, line);
-            set_vcol(&mut src, vcol(&cur, (*e).opt.tabstop), (*e).opt.tabstop);
+            set_vcol(&mut src, vcol(&cur, e.opt.get().tabstop), e.opt.get().tabstop);
             if src.ends_line() {
                 beep(e);
                 return true;
@@ -538,7 +536,7 @@ pub unsafe fn insert_key(e: E, k: u32) -> bool {
             return true;
         }
         _ if k == ctrl(b'o') => {
-            (*e).ins_ctrl_o = true;
+            e.ins_ctrl_o.set(true);
             leave_insert(e, false);
             state_changed(e);
             return true;
@@ -548,12 +546,12 @@ pub unsafe fn insert_key(e: E, k: u32) -> bool {
             return true;
         }
         KEY_INSERT => {
-            set_mode(e, if (*e).mode == MODE_INSERT { MODE_REPLACE } else { MODE_INSERT });
+            set_mode(e, if e.mode.get() == MODE_INSERT { MODE_REPLACE } else { MODE_INSERT });
             return true;
         }
         KEY_LEFT | KEY_RIGHT | KEY_UP | KEY_DOWN | KEY_HOME | KEY_END | KEY_PAGEUP | KEY_PAGEDOWN => {
             let mut p = cur;
-            let ts = (*e).opt.tabstop;
+            let ts = e.opt.get().tabstop;
             if k == KEY_LEFT {
                 if !p.starts_line() {
                     p.back();
@@ -589,17 +587,17 @@ pub unsafe fn insert_key(e: E, k: u32) -> bool {
             }
             place_cursor(e, &p);
             // Moving starts a new undo step and a new repeatable insert
-            if (*e).dot_pending.is_some() {
+            if e.dot_pending.borrow().is_some() {
                 close_dot(e);
-                (*e).dot_pending = Some(b"i".to_vec());
-                (*e).dot_count = 0;
-                (*e).dot_pending_visual = false;
+                *e.dot_pending.borrow_mut() = Some(b"i".to_vec());
+                e.dot_count.set(0);
+                e.dot_pending_visual.set(false);
             }
             end_change(e);
             begin_change(e);
-            (*e).ins_keys.clear();
-            (*e).ins_count = 1;
-            move_mark(e, (*e).ins_start, &p);
+            e.ins_keys.borrow_mut().clear();
+            e.ins_count.set(1);
+            set_field_mark(e, &e.ins_start, &p);
             return true;
         }
         _ => {}
@@ -607,7 +605,7 @@ pub unsafe fn insert_key(e: E, k: u32) -> bool {
     if is_special(k) {
         return false; // other Ctrl keys: the application's
     }
-    if (*e).mode == MODE_REPLACE {
+    if e.mode.get() == MODE_REPLACE {
         let mut t = cur;
         let orig;
         if !t.ends_line() {
@@ -617,7 +615,7 @@ pub unsafe fn insert_key(e: E, k: u32) -> bool {
         } else {
             orig = vec![0x1]; // appended: BS removes it
         }
-        (*e).replace_stack.extend_from_slice(crate::glib::until_nul(&orig));
+        e.replace_stack.borrow_mut().extend_from_slice(crate::glib::until_nul(&orig));
         insert_at_cursor(e, &utf8(k));
         record_insert_key(e, k);
         return true;
