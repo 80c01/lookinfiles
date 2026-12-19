@@ -4,11 +4,11 @@
 //! (the written callback and the events), nothing to do said, a group gone
 //! and back folded (as the C does), Enter folding a group and asking for a
 //! preview, Left going to the group, a clean work tree, the count alone
-//! while hidden, NULL calls. Needs a display and git.
+//! while hidden. Needs a display and git.
 
 use crate::support::display::{self, no_display};
 use crate::support::git_view as gv;
-use crate::support::{borrowed, cstr, Suite};
+use crate::support::{borrowed, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
@@ -16,9 +16,8 @@ use gtk4::gio::ffi as gio;
 use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::AppData;
 use lookin::git::git_changes::*;
+use glib::prelude::ObjectType;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_uint, c_void};
-use std::ptr::null_mut;
 use std::time::{Duration, Instant};
 use lookin::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_PREVIEW_PATH};
 
@@ -33,13 +32,11 @@ thread_local! {
     static PREVIEW: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
-unsafe extern "C" fn on_counted(n: c_uint, data: *mut c_void) {
-    assert_eq!(data as usize, 9);
+fn on_counted(n: u32) {
     COUNTED.set(n);
 }
 
-unsafe extern "C" fn on_written(data: *mut c_void) {
-    assert_eq!(data as usize, 8);
+fn on_written() {
     WRITTEN.set(WRITTEN.get() + 1);
 }
 
@@ -89,10 +86,8 @@ fn wait_written(n: i32) {
     assert_eq!(WRITTEN.get(), n);
 }
 
-fn set_root(c: *mut GitChanges, root: &std::path::Path) {
-    let r = cstr(root.to_str().unwrap());
-    // SAFETY: c NULL or the view; a C string
-    unsafe { git_changes_set_root(c, r.as_ptr()) };
+fn set_root(c: &GitChanges, root: &std::path::Path) {
+    git_changes_set_root(c, Some(root.to_str().unwrap().as_bytes()));
 }
 
 fn n_items(sel: *mut g::GtkSingleSelection) -> u32 {
@@ -116,15 +111,15 @@ fn view() {
         let app = glib::ffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
         app_events_subscribe(app, APP_EVENT_GIT_STATUS_CHANGED, Some(on_status));
         app_events_subscribe(app, APP_EVENT_PREVIEW_PATH, Some(on_preview));
-        let c = git_changes_new(app, Some(on_counted), 9 as *mut c_void);
-        git_changes_set_written(c, Some(on_written), 8 as *mut c_void);
-        let w: *mut GtkWidget = git_changes_widget(c).cast();
+        let c = git_changes_new(app, on_counted);
+        git_changes_set_written(&c, on_written);
+        let w: *mut GtkWidget = git_changes_widget(&c).as_ptr();
         g::gtk_widget_set_size_request(w, 700, 700);
         let win = display::window(w);
         (*app).window = win.cast();
         let list = gv::nth(w, g::gtk_list_view_get_type(), 0);
         let sel: *mut g::GtkSingleSelection = g::gtk_list_view_get_model(list.cast()).cast();
-        set_root(c, &root);
+        set_root(&c, &root);
         assert!(gv::wait_label(w, "|Changes (1)|"));
         assert!(gv::has_label(w, "|Untracked (1)|"));
         assert!(gv::has_label(w, "|M|a.c|src|+2|−1|"));
@@ -164,12 +159,12 @@ fn view() {
         glib::gobject_ffi::g_signal_emit_by_name(list.cast(), c"activate".as_ptr(), 0u32);
         assert_eq!(n_items(sel), 3);
         assert!(!key(list, gdk::GDK_KEY_x as u32, 0));
-        set_root(c, &clean);
+        set_root(&c, &clean);
         assert!(gv::wait_label(w, "Nothing to commit: the work tree is clean"));
         assert_eq!(COUNTED.get(), 0);
         // Hidden: the count only
         g::gtk_widget_set_visible(w, 0);
-        set_root(c, &root);
+        set_root(&c, &root);
         let end = Instant::now() + Duration::from_secs(5);
         while COUNTED.get() != 2 && Instant::now() < end {
             gv::spin(5);
@@ -177,11 +172,7 @@ fn view() {
         assert_eq!(COUNTED.get(), 2);
         g::gtk_widget_set_visible(w, 1);
         assert!(gv::wait_label(w, "|Changes (1)|"));
-        git_changes_cancel(c);
-        set_root(null_mut(), &root);
-        git_changes_set_written(null_mut(), Some(on_written), null_mut());
-        git_changes_cancel(null_mut());
-        assert!(git_changes_widget(null_mut()).is_null());
+        git_changes_cancel(&c);
         g::gtk_window_destroy(win.cast());
         gv::spin(50);
         app_events_free(app);

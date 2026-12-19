@@ -62,7 +62,7 @@ pub struct GitTab {
     /// linked toggle buttons choosing them
     buttons: [*mut Widget; GIT_VIEW_COUNT],
     /// the views (freed with their widgets)
-    changes: *mut GitChanges,
+    changes: Option<GitChanges>,
     history: Option<GitHistory>,
     stats: Option<GitStatsView>,
     repo: Option<GitRepoView>,
@@ -143,8 +143,8 @@ fn on_remote_synced(app: *mut AppData, serial: c_uint, r: RemoteSync) {
 unsafe fn update_remote(g: &mut GitTab, dir: *const c_char, reload: Gboolean) {
     if reload == FALSE && glib::g_strcmp0(g.remote_dir, dir) == 0 {
         // the same: the history read again on reload only
-        if !g.remote_top.is_null() {
-            git_changes_set_root(g.changes, g.remote_top); // the changes, each time
+        if let (false, Some(changes)) = (g.remote_top.is_null(), &g.changes) {
+            git_changes_set_root(changes, crate::glib::cstr(g.remote_top)); // the changes, each time
         }
         return;
     }
@@ -173,7 +173,9 @@ unsafe fn set_views(g: &mut GitTab, root: *const c_char, reload: Gboolean) {
     } else {
         g.remote_top
     };
-    git_changes_set_root(g.changes, changes_root);
+    if let Some(changes) = &g.changes {
+        git_changes_set_root(changes, crate::glib::cstr(changes_root));
+    }
     if let Some(history) = &g.history {
         git_history_set_root(history, crate::glib::cstr(root), reload != FALSE);
     }
@@ -235,12 +237,12 @@ pub unsafe extern "C" fn git_tab_update(app: *mut AppData, dir: *const c_char) {
 
 /// A commit or a write in the Changes view: the history and the other views
 /// read again (a remote machine has no watch of its .git)
-unsafe extern "C" fn on_changes_written(data: *mut c_void) {
+unsafe fn on_changes_written(data: *mut c_void) {
     git_tab_reload((*(data as *const GitTab)).app);
 }
 
 /// The Changes button says how many files are changed, when known
-unsafe extern "C" fn on_changes_counted(n: c_uint, data: *mut c_void) {
+unsafe fn on_changes_counted(n: c_uint, data: *mut c_void) {
     let g = &*(data as *const GitTab);
     let text = if n > 0 && n != c_uint::MAX {
         let format = tr("Changes (%u)");
@@ -314,15 +316,17 @@ pub unsafe extern "C" fn git_tab_init(app: *mut AppData) {
         return;
     }
     let g = Box::into_raw(Box::new(GitTab {
-        app, page: null_mut(), stack: null_mut(), buttons: [null_mut(); GIT_VIEW_COUNT], changes: null_mut(),
+        app, page: null_mut(), stack: null_mut(), buttons: [null_mut(); GIT_VIEW_COUNT], changes: None,
         history: None, stats: None, repo: None, stash_tags: None, current_root: null_mut(),
         remote_dir: null_mut(), remote_top: null_mut(), remote_serial: 0,
     }));
     (*app).git = g.cast();
     let gp: *mut c_void = g.cast();
     let g = &mut *g;
-    g.changes = git_changes_new(app, Some(on_changes_counted), gp);
-    git_changes_set_written(g.changes, Some(on_changes_written), gp);
+    // SAFETY (the callbacks): the tab outlives its views
+    let changes = git_changes_new(app, move |n| unsafe { on_changes_counted(n, gp) });
+    git_changes_set_written(&changes, move || unsafe { on_changes_written(gp) });
+    g.changes = Some(changes);
     g.history = Some(git_history_new(app));
     g.stats = Some(git_stats_view_new());
     g.repo = Some(git_repo_view_new(app));
@@ -352,7 +356,7 @@ pub unsafe extern "C" fn git_tab_init(app: *mut AppData) {
 
     g.stack = gtk::gtk_stack_new();
     gtk::gtk_widget_set_vexpand(g.stack, TRUE);
-    let views = [git_changes_widget(g.changes), g.history.as_ref().map_or(null_mut(), |h| gtk4::glib::prelude::ObjectType::as_ptr(&git_history_widget(h))), g.stats.as_ref().map_or(null_mut(), |s| gtk4::glib::prelude::ObjectType::as_ptr(&git_stats_view_widget(s))),
+    let views = [g.changes.as_ref().map_or(null_mut(), |c| gtk4::glib::prelude::ObjectType::as_ptr(&git_changes_widget(c))), g.history.as_ref().map_or(null_mut(), |h| gtk4::glib::prelude::ObjectType::as_ptr(&git_history_widget(h))), g.stats.as_ref().map_or(null_mut(), |s| gtk4::glib::prelude::ObjectType::as_ptr(&git_stats_view_widget(s))),
                  g.repo.as_ref().map_or(null_mut(), |r| gtk4::glib::prelude::ObjectType::as_ptr(&git_repo_view_widget(r))), g.stash_tags.as_ref().map_or(null_mut(), |s| gtk4::glib::prelude::ObjectType::as_ptr(&git_stash_view_widget(s)))];
     for (i, w) in views.into_iter().enumerate() {
         gtk::gtk_stack_add_named(g.stack.cast(), w, VIEW_NAMES[i].as_ptr());
@@ -465,7 +469,9 @@ pub unsafe extern "C" fn git_tab_cleanup(app: *mut AppData) {
     let Some(g) = tab_of(app) else { return };
     // The views stay with their widgets until the window goes; their reads
     // stop now
-    git_changes_cancel(g.changes);
+    if let Some(changes) = &g.changes {
+        git_changes_cancel(changes);
+    }
     if let Some(history) = &g.history {
         git_history_cancel(history);
     }

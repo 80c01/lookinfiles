@@ -1531,7 +1531,7 @@ Layers, from bottom to top
   `git_tab` is the Git tab: the notebook page, its visibility (shown in a
   repository), the repository root handed to its views, and the linked
   toggle buttons over the `GtkStack` of the views (`v`: the next one).
-  `git_changes` is its Changes view (`GitChanges`, freed with its widget):
+  `git_changes` is its Changes view (`GitChanges`, an `Rc` handle):
   the files of `git_read_changes()` under a row per group (a
   `GtkTreeListModel` and `GtkTreeExpander`s: a click, `Enter`, `Left` /
   `Right` fold and unfold a group, its state kept across reads), read again
@@ -1543,7 +1543,8 @@ Layers, from bottom to top
   `git_write_async()` (`git_stage`), one at a time, then read the list
   again, emit `APP_EVENT_GIT_STATUS_CHANGED` and tell `git_tab`
   (`git_changes_set_written()`: `git_tab_reload()`, a remote machine has no
-  watch of its `.git`). `git_commit_box` is the commit box below its list
+  watch of its `.git`); `git_changes_rows` builds and fills its rows.
+  `git_commit_box` is the commit box below its list
   (message, Amend, `Ctrl+Enter`). `git_history`
   is its History view (`GitHistory`, freed with its widget; its tasks reach
   it through their callback data and are cancelled first). It reads the

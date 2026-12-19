@@ -208,6 +208,7 @@ pub mod clock {
 
 pub mod git {
     pub mod git_changes;
+    pub mod git_changes_rows;
     pub mod git_code_stats;
     pub mod git_code_view;
     pub mod git_commit_box;
