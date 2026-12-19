@@ -4,7 +4,6 @@
 //! for field. The Rust files of the page call each other directly; the
 //! functions of the files still in C are in capi.rs.
 
-use crate::canvas::canvas_doc::CanvasBlock;
 use crate::core::app_types::AppData;
 use crate::glib::{GArray, GPtrArray, Gboolean};
 use gtk4::ffi::{GtkTextBuffer, GtkWidget};
@@ -164,7 +163,6 @@ pub struct CanvasFormatBarCallbacks {
 }
 
 pub type CanvasTableBarAction = Option<unsafe extern "C" fn(CanvasTableAction, *mut c_void)>;
-pub type CanvasTableChangeNotify = Option<unsafe extern "C" fn(*mut CanvasBlock, *mut c_void)>;
 pub type CanvasItemNotify = Option<unsafe extern "C" fn(*mut CanvasPage)>;
 pub type CanvasNewPictureFunc =
     Option<unsafe extern "C" fn(*mut CanvasPage, *const c_char, c_int, c_int, c_int, c_int)>;
@@ -196,8 +194,6 @@ pub struct CanvasItem {
     pub points: *mut GArray,
     pub active_point: c_int,
     pub label: *mut GtkWidget,
-    // Table
-    pub table_block: *mut CanvasBlock,
     pub x: c_int,
     pub y: c_int,
     pub w: c_int,

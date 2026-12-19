@@ -10,7 +10,7 @@ use gtk4::prelude::*;
 use crate::canvas::canvas_geometry::{canvas_rotated_bounds, CanvasRect};
 use crate::canvas::canvas_page_private::*;
 use crate::canvas::canvas_rough_draw::{canvas_rough_draw_line_handles, canvas_rough_draw_shape, RoughShape};
-use crate::canvas::canvas_table::canvas_table_widget_new;
+use crate::canvas::canvas_table::{canvas_table_block, canvas_table_widget_new};
 use crate::canvas::canvas_text::{canvas_text_apply_styles, canvas_text_click_checkbox, canvas_text_ensure_tags,
                                  canvas_text_styles_at};
 use crate::gettext::tr;
@@ -62,10 +62,6 @@ unsafe extern "C" fn item_free(p: *mut c_void) {
     gl::g_free((*it).stroke_color.cast());
     if !(*it).points.is_null() {
         gl::g_array_unref((*it).points.cast());
-    }
-    let tb = (*it).table_block;
-    if !tb.is_null() {
-        drop(Box::from_raw(tb));
     }
     gl::g_free(it.cast());
 }
@@ -722,22 +718,19 @@ unsafe fn add_shape(p: *mut CanvasPage, surface: *mut Widget, b: &CanvasBlock, o
     it
 }
 
-unsafe extern "C" fn on_tbl_change(_b: *mut CanvasBlock, user_data: *mut c_void) {
-    let it = user_data as *mut CanvasItem;
-    canvas_item_place(it);
-    trigger_notify(it);
-}
-
 unsafe fn add_table(p: *mut CanvasPage, surface: *mut Widget, b: &CanvasBlock, on_change: CanvasItemNotify)
                     -> *mut CanvasItem {
     let it = item_base_new(p, surface, CANVAS_BLOCK_TABLE, null_mut());
     set_notify(it, on_change);
     // The table's own copy of its cells, edited by its widget
-    let tb = Box::into_raw(Box::new(CanvasBlock { kind: CANVAS_BLOCK_TABLE, table_rows: b.table_rows,
-                                                  table_cols: b.table_cols, cells: b.cells.clone(),
-                                                  col_widths: b.col_widths.clone(), ..CanvasBlock::default() }));
-    (*it).table_block = tb;
-    let tbl = canvas_table_widget_new(tb, Some(on_tbl_change), it.cast());
+    let tb = CanvasBlock { kind: CANVAS_BLOCK_TABLE, table_rows: b.table_rows, table_cols: b.table_cols,
+                           cells: b.cells.clone(), col_widths: b.col_widths.clone(), ..CanvasBlock::default() };
+    // (the item lives as long as its frame, the table's parent)
+    let on_change: std::rc::Rc<dyn Fn()> = std::rc::Rc::new(move || {
+        canvas_item_place(it);
+        trigger_notify(it);
+    });
+    let tbl = crate::gtk_glue::to_c(canvas_table_widget_new(&tb, Some(on_change)));
     (*it).content = tbl;
     // Under the resize corner, like the content of the other blocks
     gtk::gtk_overlay_set_child(gtk::gtk_widget_get_last_child((*it).frame).cast(), tbl);
@@ -802,9 +795,12 @@ unsafe fn item_to_block(doc: &mut CanvasDoc, it: *const CanvasItem) -> &mut Canv
         gl::g_free(label.cast());
         return b;
     }
-    let tb = (*it).table_block;
-    if (*it).kind == CANVAS_BLOCK_TABLE && !tb.is_null() {
-        let tb = &*tb;
+    let tb = if (*it).kind == CANVAS_BLOCK_TABLE && !(*it).content.is_null() {
+        canvas_table_block(&*crate::gtk_glue::borrow_c((*it).content))
+    } else {
+        None
+    };
+    if let Some(tb) = tb {
         let b = doc.add_table((*it).x, (*it).y, tb.table_rows, tb.table_cols);
         b.w = (*it).w;
         b.h = (*it).h;

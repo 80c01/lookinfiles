@@ -74,6 +74,12 @@ pub unsafe extern "C" fn theme_add_css(css: *const c_char) {
     }
 }
 
+/// theme_add_css() of a Rust string
+pub fn theme_add_css_str(css: &CStr) {
+    // SAFETY: a C string
+    unsafe { add_sheet(css, gtk::GTK_STYLE_PROVIDER_PRIORITY_APPLICATION as c_uint) }
+}
+
 /// Reload every stylesheet with the palette's current values (after
 /// palette_set())
 pub extern "C" fn theme_reload() {

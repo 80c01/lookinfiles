@@ -233,13 +233,13 @@ unsafe extern "C" fn on_table_action(action: CanvasTableAction, udata: *mut c_vo
     if it.is_null() || (*it).kind != CANVAS_BLOCK_TABLE {
         return;
     }
-    if canvas_table_widget_can((*it).content, action) == 0 {
+    if !canvas_table_widget_can(&*crate::gtk_glue::borrow_c((*it).content), action) {
         return;
     }
     canvas_page_remember(p);
     // What the frame adds around the cells (border, resize corner)
     let extra = (gtk::gtk_widget_get_height((*it).frame) - gtk::gtk_widget_get_height((*it).content)).max(0);
-    canvas_table_widget_apply((*it).content, action);
+    canvas_table_widget_apply(&*crate::gtk_glue::borrow_c((*it).content), action);
     if action == CANVAS_TABLE_ROW_ABOVE || action == CANVAS_TABLE_ROW_BELOW || action == CANVAS_TABLE_ROW_DELETE {
         // The frame height is a minimum: fit it to the rows left, so a
         // deleted row leaves no gap at the bottom

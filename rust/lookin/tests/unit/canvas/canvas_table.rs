@@ -14,8 +14,6 @@ use lookin::canvas::canvas_doc::*;
 use lookin::canvas::canvas_page_private::*;
 use lookin::canvas::canvas_table::*;
 use std::cell::Cell;
-use std::ffi::c_void;
-use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "canvas_table",
@@ -33,8 +31,8 @@ thread_local! {
     static CHANGES: Cell<i32> = const { Cell::new(0) };
 }
 
-unsafe extern "C" fn on_change(_b: *mut CanvasBlock, _data: *mut c_void) {
-    CHANGES.set(CHANGES.get() + 1);
+fn on_change() -> Option<CanvasTableChangeNotify> {
+    Some(std::rc::Rc::new(|| CHANGES.set(CHANGES.get() + 1)))
 }
 
 fn grid_of(table: *mut GtkWidget) -> *mut GtkWidget {
@@ -47,8 +45,9 @@ fn cell(table: *mut GtkWidget, row: i32, col: i32) -> *mut GtkWidget {
     unsafe { g::gtk_grid_get_child_at(grid_of(table).cast(), col, row) }
 }
 
-/// A table block of doc, as long as doc gets no other block
-fn new_table(doc: &mut CanvasDoc, rows: i32, cols: i32) -> *mut CanvasBlock {
+/// A table block
+fn new_table(rows: i32, cols: i32) -> CanvasBlock {
+    let mut doc = CanvasDoc::new();
     let b = doc.add_table(0, 0, rows, cols);
     for r in 0..rows {
         for c in 0..cols {
@@ -57,22 +56,27 @@ fn new_table(doc: &mut CanvasDoc, rows: i32, cols: i32) -> *mut CanvasBlock {
     }
     b.set_col_width(0, 150);
     b.set_col_width(1, 45); // under the entries' minimum
-    b
+    b.clone()
 }
 
-fn get_cell(b: *mut CanvasBlock, r: i32, c: i32) -> Option<String> {
-    // SAFETY: a live table block
-    Some(unsafe { (*b).cell(r, c) }.to_string())
+/// The table widget's block
+fn block(t: *mut GtkWidget) -> CanvasBlock {
+    // SAFETY: a live widget
+    canvas_table_block(&*unsafe { lookin::gtk_glue::borrow_c(t) }).unwrap()
+}
+
+fn get_cell(t: *mut GtkWidget, r: i32, c: i32) -> Option<String> {
+    Some(block(t).cell(r, c).to_string())
 }
 
 fn can(t: *mut GtkWidget, action: i32) -> bool {
     // SAFETY: a live widget
-    unsafe { canvas_table_widget_can(t.cast(), action) != 0 }
+    canvas_table_widget_can(&*unsafe { lookin::gtk_glue::borrow_c(t) }, action)
 }
 
 fn apply(t: *mut GtkWidget, action: i32) {
     // SAFETY: a live table widget
-    unsafe { canvas_table_widget_apply(t.cast(), action) };
+    canvas_table_widget_apply(&*unsafe { lookin::gtk_glue::borrow_c(t) }, action);
 }
 
 fn build() {
@@ -81,9 +85,8 @@ fn build() {
     }
     // SAFETY: GTK started; the objects live until the end of the case
     unsafe {
-        let mut doc = CanvasDoc::new();
-        let b = new_table(&mut doc, 2, 3);
-        let t: *mut GtkWidget = sink(canvas_table_widget_new(b, Some(on_change), null_mut()).cast());
+        let b = new_table(2, 3);
+        let t: *mut GtkWidget = sink(lookin::gtk_glue::to_c(canvas_table_widget_new(&b, on_change())));
         assert!(has_class(t, "canvas-table-box"));
         let grid = grid_of(t);
         assert!(is_type(grid, g::gtk_grid_get_type()));
@@ -98,7 +101,7 @@ fn build() {
                 assert_eq!(has_class(e, "canvas-table-header"), r == 0);
                 let (mut w, mut h) = (0, 0);
                 g::gtk_widget_get_size_request(e, &mut w, &mut h);
-                assert_eq!(w, (*b).col_width(c).max(60));
+                assert_eq!(w, b.col_width(c).max(60));
                 assert_eq!(h, 28);
                 assert_ne!(g::gtk_widget_get_hexpand(e), 0);
             }
@@ -107,7 +110,7 @@ fn build() {
         // the insert)
         CHANGES.set(0);
         g::gtk_editable_set_text(cell(t, 1, 2).cast(), c"new".as_ptr());
-        assert_eq!(get_cell(b, 1, 2).as_deref(), Some("new"));
+        assert_eq!(get_cell(t, 1, 2).as_deref(), Some("new"));
         assert!(CHANGES.get() >= 1);
         unref(t);
     }
@@ -127,9 +130,8 @@ fn actions() {
     }
     // SAFETY: GTK started; the objects live until the end of the case
     unsafe {
-        let mut doc = CanvasDoc::new();
-        let b = new_table(&mut doc, 2, 2);
-        let t: *mut GtkWidget = canvas_table_widget_new(b, Some(on_change), null_mut()).cast();
+        let b = new_table(2, 2);
+        let t: *mut GtkWidget = lookin::gtk_glue::to_c(canvas_table_widget_new(&b, on_change()));
         assert!(can(t, CANVAS_TABLE_ROW_DELETE));
         assert!(can(t, CANVAS_TABLE_COL_DELETE));
         assert!(can(t, CANVAS_TABLE_ROW_ABOVE));
@@ -137,8 +139,8 @@ fn actions() {
         CHANGES.set(0);
         // No cell yet (no window, nothing focused): the last row and column
         apply(t, CANVAS_TABLE_ROW_BELOW);
-        assert_eq!((*b).table_rows, 3);
-        assert_eq!(get_cell(b, 2, 0).as_deref(), Some(""));
+        assert_eq!(block(t).table_rows, 3);
+        assert_eq!(get_cell(t, 2, 0).as_deref(), Some(""));
         assert_eq!(CHANGES.get(), 1);
         assert!(!cell(t, 2, 1).is_null());
         let win = window(t);
@@ -147,34 +149,34 @@ fn actions() {
         spin(50);
         apply(t, CANVAS_TABLE_COL_LEFT);
         spin(50);
-        assert_eq!((*b).table_cols, 3);
-        assert_eq!(get_cell(b, 0, 1).as_deref(), Some("0.0"));
+        assert_eq!(block(t).table_cols, 3);
+        assert_eq!(get_cell(t, 0, 1).as_deref(), Some("0.0"));
         assert!(focus_on(win, cell(t, 0, 0)));
         // Typing in cell (1, 1): a column right of it, the focus on the new one
         g::gtk_widget_grab_focus(cell(t, 1, 1));
         spin(50);
         apply(t, CANVAS_TABLE_COL_RIGHT);
         spin(50);
-        assert_eq!((*b).table_cols, 4);
+        assert_eq!(block(t).table_cols, 4);
         assert!(!g::gtk_root_get_focus(win.cast()).is_null());
         assert!(focus_on(win, cell(t, 1, 2)));
         apply(t, CANVAS_TABLE_ROW_DELETE);
         apply(t, CANVAS_TABLE_ROW_DELETE);
-        assert_eq!((*b).table_rows, 1);
+        assert_eq!(block(t).table_rows, 1);
         assert!(!can(t, CANVAS_TABLE_ROW_DELETE));
         let before = CHANGES.get();
         apply(t, CANVAS_TABLE_ROW_DELETE);
-        assert_eq!((*b).table_rows, 1);
+        assert_eq!(block(t).table_rows, 1);
         assert_eq!(CHANGES.get(), before);
         for _ in 0..3 {
             apply(t, CANVAS_TABLE_COL_DELETE);
         }
-        assert_eq!((*b).table_cols, 1);
+        assert_eq!(block(t).table_cols, 1);
         assert!(!can(t, CANVAS_TABLE_COL_DELETE));
         apply(t, CANVAS_TABLE_COL_RIGHT);
         apply(t, CANVAS_TABLE_ROW_ABOVE);
-        assert_eq!((*b).table_cols, 2);
-        assert_eq!((*b).table_rows, 2);
+        assert_eq!(block(t).table_cols, 2);
+        assert_eq!(block(t).table_rows, 2);
         g::gtk_window_destroy(win.cast());
         spin(30);
     }

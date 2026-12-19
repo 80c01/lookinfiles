@@ -588,8 +588,8 @@ fn others() {
         let t = m(tbl);
         assert_eq!(t.w, 80);
         assert_eq!(t.h, 300);
-        assert!(!t.table_block.is_null());
-        assert_eq!((*t.table_block).cell(1, 2), "cell");
+        let tb = lookin::canvas::canvas_table::canvas_table_block(&*lookin::gtk_glue::borrow_c(t.content)).unwrap();
+        assert_eq!(tb.cell(1, 2), "cell");
         let (mut rw, mut rh) = (0, 0);
         g::gtk_widget_get_size_request(t.frame, &mut rw, &mut rh);
         assert_eq!(rw, 80);

@@ -7,7 +7,7 @@ use crate::support::widget_tree::{emit, has_class, is_type, nth_child, sink, too
 use crate::support::{setenv, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
-use lookin::canvas::canvas_doc::{CanvasBlock, CanvasDoc};
+use lookin::canvas::canvas_doc::CanvasDoc;
 use lookin::canvas::canvas_table::canvas_table_widget_new;
 use lookin::canvas::canvas_table_bar::*;
 use std::cell::RefCell;
@@ -127,8 +127,7 @@ fn show() {
         doc.add_table(0, 0, 1, 3);
         doc.add_table(0, 0, 3, 1);
         doc.add_table(0, 0, 2, 2);
-        let blocks: Vec<*mut CanvasBlock> = doc.blocks.iter_mut().map(|b| b as *mut CanvasBlock).collect();
-        let (one, wide, big) = (blocks[0], blocks[1], blocks[2]);
+        let (one, wide, big) = (&doc.blocks[0], &doc.blocks[1], &doc.blocks[2]);
         let overlay = g::gtk_overlay_new();
         g::gtk_widget_set_size_request(overlay, 700, 500);
         let page = g::gtk_fixed_new();
@@ -136,9 +135,9 @@ fn show() {
         let block = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         g::gtk_widget_set_size_request(block, 200, 100);
         g::gtk_fixed_put(page.cast(), block, 100.0, 200.0);
-        let t1: *mut GtkWidget = sink(canvas_table_widget_new(one, None, null_mut()).cast());
-        let t2: *mut GtkWidget = sink(canvas_table_widget_new(wide, None, null_mut()).cast());
-        let t3: *mut GtkWidget = sink(canvas_table_widget_new(big, None, null_mut()).cast());
+        let t1: *mut GtkWidget = sink(lookin::gtk_glue::to_c(canvas_table_widget_new(one, None)));
+        let t2: *mut GtkWidget = sink(lookin::gtk_glue::to_c(canvas_table_widget_new(wide, None)));
+        let t3: *mut GtkWidget = sink(lookin::gtk_glue::to_c(canvas_table_widget_new(big, None)));
         let bar = canvas_table_bar_new(None, null_mut());
         let w = bar_widget(bar);
         g::gtk_overlay_add_overlay(overlay.cast(), w);

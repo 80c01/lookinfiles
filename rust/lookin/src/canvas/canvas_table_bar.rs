@@ -103,8 +103,9 @@ pub unsafe extern "C" fn canvas_table_bar_show_for(bar: *mut CanvasTableBar, tar
         return;
     }
     if !target.is_null() && !table.is_null() {
-        gtk::gtk_widget_set_sensitive((*bar).del_row, canvas_table_widget_can(table, ROW_DELETE));
-        gtk::gtk_widget_set_sensitive((*bar).del_col, canvas_table_widget_can(table, COL_DELETE));
+        let t = crate::gtk_glue::borrow_c(table);
+        gtk::gtk_widget_set_sensitive((*bar).del_row, canvas_table_widget_can(&*t, ROW_DELETE) as gl::gboolean);
+        gtk::gtk_widget_set_sensitive((*bar).del_col, canvas_table_widget_can(&*t, COL_DELETE) as gl::gboolean);
     }
     canvas_float_show_for((*bar).floating, if table.is_null() { null_mut() } else { target });
 }
