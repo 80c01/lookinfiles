@@ -297,22 +297,6 @@ pub fn app_window(app: *mut AppData) -> Option<gtk4::Window> {
 pub struct DocCell(std::cell::RefCell<Option<Box<crate::jupyter::ipynb_doc::IpynbDoc>>>);
 
 impl DocCell {
-    /// The notebook for the callers still on the C API of ipynb_doc (NULL
-    /// before it is set); not used while borrowed
-    pub fn get(&self) -> *mut c_void {
-        // SAFETY: only a pointer to the boxed notebook is made, no reference
-        unsafe { (*self.0.as_ptr()).as_deref_mut().map_or(null_mut(), |d| std::ptr::from_mut(d).cast()) }
-    }
-
-    /// Set to the notebook d (taken; NULL: none)
-    ///
-    /// # Safety
-    /// `d` is NULL or an IpynbDoc of ipynb_doc_parse() or ipynb_doc_new().
-    pub unsafe fn set(&self, d: *mut c_void) {
-        let doc = if d.is_null() { None } else { Some(Box::from_raw(d.cast())) };
-        drop(self.0.replace(doc));
-    }
-
     pub fn put(&self, d: Box<crate::jupyter::ipynb_doc::IpynbDoc>) {
         drop(self.0.replace(Some(d)));
     }
