@@ -1,10 +1,9 @@
 //! git_stats: the counting, then the reading of a repository made with
 //! libgit2 (no git program needed).
 
-use crate::support::{cstr, tmp_dir, Suite};
+use crate::support::{tmp_dir, Suite};
 use lookin::git::git_stats::*;
-use std::ffi::{c_char, c_int, c_uint, c_void};
-use std::ptr::{null, null_mut};
+use std::ffi::{c_int, c_uint};
 
 pub const SUITE: Suite = Suite {
     name: "git_stats",
@@ -15,37 +14,6 @@ pub const SUITE: Suite = Suite {
 
 /// 2026-11-16 was a Monday
 const MON_2026_11_16_UTC: i64 = 1794787200;
-
-// libgit2 (git2.h); a git_oid in a buffer large enough for any hash
-type Oid = [u8; 64];
-extern "C" {
-    fn git_libgit2_init() -> c_int;
-    fn git_libgit2_shutdown() -> c_int;
-    fn git_repository_init(out: *mut *mut c_void, path: *const c_char, is_bare: c_uint) -> c_int;
-    fn git_repository_free(repo: *mut c_void);
-    fn git_repository_index(out: *mut *mut c_void, repo: *mut c_void) -> c_int;
-    fn git_index_write_tree(out: *mut Oid, index: *mut c_void) -> c_int;
-    fn git_index_free(index: *mut c_void);
-    fn git_tree_lookup(out: *mut *mut c_void, repo: *mut c_void, id: *const Oid) -> c_int;
-    fn git_tree_free(tree: *mut c_void);
-    fn git_signature_new(out: *mut *mut c_void, name: *const c_char, email: *const c_char, time: i64, offset: c_int) -> c_int;
-    fn git_signature_free(sig: *mut c_void);
-    fn git_revparse_single(out: *mut *mut c_void, repo: *mut c_void, spec: *const c_char) -> c_int;
-    fn git_object_free(obj: *mut c_void);
-    #[allow(clippy::too_many_arguments)]
-    fn git_commit_create(
-        id: *mut Oid,
-        repo: *mut c_void,
-        update_ref: *const c_char,
-        author: *const c_void,
-        committer: *const c_void,
-        encoding: *const c_char,
-        message: *const c_char,
-        tree: *const c_void,
-        parent_count: usize,
-        parents: *const *const c_void,
-    ) -> c_int;
-}
 
 fn add_one(s: &mut GitStats, time: i64, offset: c_int, who: &str) {
     git_stats_add(s, time, offset, who.as_bytes());
@@ -119,24 +87,13 @@ fn months_backwards() {
 }
 
 /// Commit the (empty) index on HEAD by name at time
-fn commit(repo: *mut c_void, name: &str, time: i64) {
-    let n = cstr(name);
-    // SAFETY: a repository; every object made is freed
-    unsafe {
-        let (mut index, mut tree, mut sig, mut parent) = (null_mut(), null_mut(), null_mut(), null_mut());
-        let (mut tree_id, mut id): (Oid, Oid) = ([0; 64], [0; 64]);
-        assert_eq!(git_repository_index(&mut index, repo), 0);
-        assert_eq!(git_index_write_tree(&mut tree_id, index), 0);
-        assert_eq!(git_tree_lookup(&mut tree, repo, &tree_id), 0);
-        assert_eq!(git_signature_new(&mut sig, n.as_ptr(), c"x@example.org".as_ptr(), time, 0), 0);
-        let count = if git_revparse_single(&mut parent, repo, c"HEAD".as_ptr()) == 0 { 1 } else { 0 };
-        let parents = [parent as *const c_void];
-        assert_eq!(git_commit_create(&mut id, repo, c"HEAD".as_ptr(), sig, sig, null(), c"c".as_ptr(), tree, count, parents.as_ptr()), 0);
-        git_object_free(parent);
-        git_signature_free(sig);
-        git_tree_free(tree);
-        git_index_free(index);
-    }
+fn commit(repo: &git2::Repository, name: &str, time: i64) {
+    let tree_id = repo.index().unwrap().write_tree().unwrap();
+    let tree = repo.find_tree(tree_id).unwrap();
+    let sig = git2::Signature::new(name, "x@example.org", &git2::Time::new(time, 0)).unwrap();
+    let parent = repo.revparse_single("HEAD").ok().map(|o| o.peel_to_commit().unwrap());
+    let parents: Vec<&git2::Commit> = parent.iter().collect();
+    repo.commit(Some("HEAD"), &sig, &sig, "c", &tree, &parents).unwrap();
 }
 
 fn read_stats(dir: &std::path::Path, cancel: Option<&gtk4::gio::Cancellable>) -> Option<GitStats> {
@@ -144,20 +101,15 @@ fn read_stats(dir: &std::path::Path, cancel: Option<&gtk4::gio::Cancellable>) ->
 }
 
 fn read() {
-    // SAFETY: plain libgit2 call
-    unsafe { git_libgit2_init() };
     let dir = tmp_dir("git_stats_test_XXXXXX");
-    let d = cstr(dir.to_str().unwrap());
-    let mut repo = null_mut();
-    // SAFETY: libgit2 initialized; the statistics and repository are freed
-    unsafe {
-        assert_eq!(git_repository_init(&mut repo, d.as_ptr(), 0), 0);
+    {
+        let repo = git2::Repository::init(&dir).unwrap();
         let empty = read_stats(&dir, None);
         assert!(empty.is_some());
         assert_eq!(empty.unwrap().commits, 0);
-        commit(repo, "Ada", MON_2026_11_16_UTC + 3600);
-        commit(repo, "Bob", MON_2026_11_16_UTC + 7200);
-        commit(repo, "Ada", MON_2026_11_16_UTC + 10800);
+        commit(&repo, "Ada", MON_2026_11_16_UTC + 3600);
+        commit(&repo, "Bob", MON_2026_11_16_UTC + 7200);
+        commit(&repo, "Ada", MON_2026_11_16_UTC + 10800);
         let s = read_stats(&dir, None);
         assert!(s.is_some());
         let s = s.unwrap();
@@ -168,12 +120,9 @@ fn read() {
         let cancel = gtk4::gio::Cancellable::new();
         gtk4::prelude::CancellableExt::cancel(&cancel);
         assert!(read_stats(&dir, Some(&cancel)).is_none());
-        git_repository_free(repo);
     }
     let plain = tmp_dir("git_stats_plain_XXXXXX");
     assert!(read_stats(&plain, None).is_none());
     let _ = std::fs::remove_dir_all(&plain);
     let _ = std::fs::remove_dir_all(&dir);
-    // SAFETY: plain libgit2 call
-    unsafe { git_libgit2_shutdown() };
 }

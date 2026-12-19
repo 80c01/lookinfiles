@@ -1,12 +1,13 @@
 //! Statistics of the commits of a repository (git/git_stats.rs)
 
-use crate::git::git_lib::git_lib_open;
+#![forbid(unsafe_code)]
+
+use crate::git::git_lib::git_lib_repo;
 use crate::glib;
 use gtk4::gio;
 use gtk4::prelude::CancellableExt;
 use std::collections::HashMap;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
-use std::ptr::null_mut;
+use std::ffi::{c_int, c_uint, CStr, CString};
 
 /// Commits looked at between two checks of the cancellable
 const CANCEL_STEP: u32 = 256;
@@ -57,42 +58,6 @@ impl Default for GitStats {
             by_author: HashMap::new(),
         }
     }
-}
-
-// libgit2 (git2.h)
-type Repo = c_void;
-type Revwalk = c_void;
-type Commit = c_void;
-
-#[repr(C)]
-struct Oid {
-    id: [u8; 20],
-}
-
-#[repr(C)]
-struct GitTime {
-    time: i64,
-    offset: c_int,
-    sign: c_char,
-}
-
-#[repr(C)]
-struct Signature {
-    name: *mut c_char,
-    email: *mut c_char,
-    when: GitTime,
-}
-
-extern "C" {
-    fn git_revwalk_new(out: *mut *mut Revwalk, repo: *mut Repo) -> c_int;
-    fn git_revwalk_push_head(walk: *mut Revwalk) -> c_int;
-    fn git_revwalk_next(out: *mut Oid, walk: *mut Revwalk) -> c_int;
-    fn git_revwalk_free(walk: *mut Revwalk);
-    fn git_commit_lookup(out: *mut *mut Commit, repo: *mut Repo, id: *const Oid) -> c_int;
-    fn git_commit_author(commit: *const Commit) -> *const Signature;
-    fn git_commit_free(commit: *mut Commit);
-
-    fn g_utf8_collate(a: *const c_char, b: *const c_char) -> c_int;
 }
 
 /// New empty statistics
@@ -189,8 +154,7 @@ pub fn git_stats_add(s: &mut GitStats, time: i64, offset_minutes: c_int, author:
 
 /// g_utf8_collate() of two names
 fn collate(a: &CStr, b: &CStr) -> std::cmp::Ordering {
-    // SAFETY: C strings
-    unsafe { g_utf8_collate(a.as_ptr(), b.as_ptr()) }.cmp(&0)
+    glib::utf8_collate(a.to_bytes(), b.to_bytes()).cmp(&0)
 }
 
 /// Most commits first, then by name
@@ -207,11 +171,10 @@ pub fn git_stats_finish(s: &mut GitStats) {
 /// The statistics of the commits of HEAD in the work tree at root; None if
 /// root is no work tree or when cancelled
 pub fn git_stats_read(root: &[u8], cancellable: Option<&gio::Cancellable>) -> Option<GitStats> {
-    let repo = git_lib_open(root)?;
+    let repo = git_lib_repo(root)?;
     let cancelled = || cancellable.is_some_and(|c| c.is_cancelled());
     let mut s = git_stats_new();
-    // SAFETY: the repository opened, kept until the end
-    let complete = unsafe { walk(repo.as_raw(), &mut s, &cancelled) };
+    let complete = walk(&repo, &mut s, &cancelled);
     drop(repo);
     if !complete || cancelled() {
         return None;
@@ -221,33 +184,24 @@ pub fn git_stats_read(root: &[u8], cancellable: Option<&gio::Cancellable>) -> Op
 }
 
 /// Count the commits of HEAD in repo; false when cancelled
-unsafe fn walk(repo: *mut Repo, s: &mut GitStats, cancelled: &dyn Fn() -> bool) -> bool {
-    let mut walk: *mut Revwalk = null_mut();
-    if git_revwalk_new(&mut walk, repo) != 0 {
-        return true;
-    }
+fn walk(repo: &git2::Repository, s: &mut GitStats, cancelled: &dyn Fn() -> bool) -> bool {
+    let Ok(mut walk) = repo.revwalk() else { return true };
     let mut complete = true;
-    let mut oid = Oid { id: [0; 20] };
     let mut seen: u32 = 0;
-    if git_revwalk_push_head(walk) == 0 {
+    if walk.push_head().is_ok() {
         // fails without commits
-        while git_revwalk_next(&mut oid, walk) == 0 {
+        for oid in walk.by_ref() {
+            let Ok(oid) = oid else { break };
             seen = seen.wrapping_add(1);
             if seen % CANCEL_STEP == 0 && cancelled() {
                 complete = false;
                 break;
             }
-            let mut c: *mut Commit = null_mut();
-            if git_commit_lookup(&mut c, repo, &oid) != 0 {
-                continue;
-            }
-            if let Some(who) = git_commit_author(c).as_ref() {
-                let name = glib::make_valid(glib::cstr(who.name).unwrap_or_default());
-                git_stats_add(s, who.when.time, who.when.offset, &name);
-            }
-            git_commit_free(c);
+            let Ok(c) = repo.find_commit(oid) else { continue };
+            let who = c.author();
+            let name = glib::make_valid(who.name_bytes());
+            git_stats_add(s, who.when().seconds(), who.when().offset_minutes(), &name);
         }
     }
-    git_revwalk_free(walk);
     complete
 }
