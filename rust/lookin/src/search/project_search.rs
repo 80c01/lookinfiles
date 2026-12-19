@@ -14,21 +14,19 @@ use crate::core::app_types::{AppData, VirtualLayout};
 use crate::core::path_globs::PathGlobs;
 use crate::core::vfs::vfs_is_remote;
 use crate::core::xml_text::text_line;
-use crate::gettext::{ntr, tr, tr_static};
+use crate::gettext::{ntr, tr, tr_static_cstr};
 use crate::glib::{cstr, cstring, printf_s, printf_u};
 use crate::search::remote_search::remote_search_files;
 use crate::search::text_search::{text_search_check, text_search_describe, text_search_files, TextMatch,
                                  TextSearchOptions, TextSearchStats};
 use crate::widgets::dialog::{is_open, window_of, AppDialog};
-use gtk4::ffi as gtk;
-use gtk4::glib::translate::{from_glib_full, from_glib_none};
+use gtk4::glib::translate::{from_glib_full, from_glib_none, IntoGlibPtr, ToGlibPtr};
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib};
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::ptr::null_mut;
 use std::rc::{Rc, Weak};
 
-type Widget = gtk::GtkWidget;
 
 const RESPONSE_SEARCH: c_int = 1;
 // AppResponse of dialog.h
@@ -64,13 +62,12 @@ struct WsSearch {
     opts: TextSearchOptions,
     scope: Scope,
     running: Option<gio::Cancellable>, // the search in progress, if any
-    page: *mut Widget,                 // its Search page while the workspace is hidden (owned ref)
+    page: Option<gtk4::Widget>,        // its Search page while the workspace is hidden
 }
 
 impl Default for WsSearch {
     fn default() -> Self {
-        WsSearch { query: None, opts: TextSearchOptions::default(), scope: Scope::default(), running: None,
-                   page: null_mut() }
+        WsSearch { query: None, opts: TextSearchOptions::default(), scope: Scope::default(), running: None, page: None }
     }
 }
 
@@ -197,8 +194,7 @@ fn add_note(n: &mut Vec<u8>, note: &[u8]) {
 }
 
 fn tr_cstr(msgid: &'static str) -> &'static CStr {
-    // SAFETY: tr_static() gives a C string kept for the program's life
-    unsafe { CStr::from_ptr(tr_static(msgid)) }
+    tr_static_cstr(msgid)
 }
 
 /// Why the search stopped early and what it skipped, or None
@@ -270,9 +266,9 @@ unsafe fn search_done(app: *mut AppData, st: *mut WsSearch, cancel: &gio::Cancel
     let cur = current_ws(app);
     if !cur.is_null() && (*cur).search_state == st.cast() {
         code_refs_show_search(app, query.as_ptr(), &found.refs, c_ptr(&root), how.as_ptr(), c_ptr(&note), area);
-    } else if !st_ref.page.is_null() {
+    } else if let Some(page) = &st_ref.page {
         // seen on return
-        code_refs_set_search(st_ref.page, query.as_ptr(), &found.refs, c_ptr(&root), how.as_ptr(), c_ptr(&note), area);
+        code_refs_set_search(page.to_glib_none().0, query.as_ptr(), &found.refs, c_ptr(&root), how.as_ptr(), c_ptr(&note), area);
     }
 }
 
@@ -615,22 +611,16 @@ pub unsafe extern "C" fn project_search_workspace_hidden(app: *mut AppData, ws: 
     if page.is_null() {
         return;
     }
-    let st = &mut *ws_search(ws);
-    if !st.page.is_null() {
-        drop(from_glib_full::<_, gtk4::Widget>(st.page));
-    }
-    st.page = page;
+    (*ws_search(ws)).page = Some(from_glib_full(page));
 }
 
 /// # Safety
 /// As project_search_workspace_hidden().
 pub unsafe extern "C" fn project_search_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
-    let st = (*ws).search_state as *mut WsSearch;
-    if st.is_null() || (*st).page.is_null() {
-        return;
+    let Some(st) = ((*ws).search_state as *mut WsSearch).as_mut() else { return };
+    if let Some(page) = st.page.take() {
+        code_refs_attach_search(app, page.into_glib_ptr());
     }
-    code_refs_attach_search(app, (*st).page);
-    (*st).page = null_mut();
 }
 
 /// # Safety
@@ -650,8 +640,6 @@ pub unsafe extern "C" fn project_search_workspace_removed(app: *mut AppData, ws:
     if let Some(running) = &st.running {
         running.cancel(); // its end finds it cancelled
     }
-    if !st.page.is_null() {
-        drop(from_glib_full::<_, gtk4::Widget>(st.page));
-    }
+    drop(st); // with its page
     (*ws).search_state = null_mut();
 }
