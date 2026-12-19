@@ -1,6 +1,8 @@
 //! Put back a file moved to the trash: freedesktop.org trash, Windows
 //! Recycle Bin (explorer/trash_restore.rs)
 
+#![forbid(unsafe_code)]
+
 use crate::glib::{self, path_from_bytes, KeyFile};
 use std::ffi::c_int;
 
@@ -170,8 +172,7 @@ fn find_in_trashes(orig_path: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
         return Some(found);
     }
     let top = mount_point_of(&glib::dirname(orig_path))?;
-    // SAFETY: getuid() cannot fail
-    let uid = unsafe { libc::getuid() }.to_string().into_bytes();
+    let uid = nix::unistd::getuid().to_string().into_bytes();
     let trashes = [build(&top, &[b".Trash-", uid.as_slice()].concat()), build(&build(&top, b".Trash"), &uid)];
     trashes.iter().find_map(|t| find_item(t, Some(&top), orig_path))
 }
