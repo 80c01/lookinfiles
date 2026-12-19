@@ -8,10 +8,9 @@
 //! Search page (text search results, Ctrl+Shift+F) works the same way, in
 //! its own tab next to References.
 //!
-//! Written on the C API of GTK, as the C was; the rows are a GObject
-//! subclass of the C type name (CodeRefItem). The lookups (the server's
-//! references, the index in a worker, code_refs_find()) are in
-//! code_refs_find.rs.
+//! The rows are BoxedAnyObjects of Row; a page's state is an Rc in the
+//! data of the page widget. The lookups (the server's references, the
+//! index in a worker, code_refs_find()) are in code_refs_find.rs.
 
 use crate::code::code_nav::{code_nav_remember, CodeNavMessageFunc};
 use crate::git::git_tab::git_tab_page;
@@ -21,7 +20,9 @@ use crate::editor::editor_notebooks::{editor_page_set_layout_key, editor_page_se
 use crate::core::remote_path::remote_path_display_name;
 use crate::code::code_index::CodeReference;
 use crate::core::app_types::{AppData, EditorTab, VirtualLayout};
-use crate::gettext::{ntr, tr_static};
+use crate::gettext::{ntr, tr};
+use crate::glib as g;
+use crate::glib::Arg;
 use crate::search::project_search::SearchArea;
 use crate::theme::icons::{file_type_image_new, file_type_image_set, icon_button_new, icon_label_new};
 use crate::theme::palette::{palette_color, PAL_EDITOR_MATCH, PAL_FG_SUBTLE, PAL_WARNING};
@@ -29,20 +30,18 @@ use crate::theme::theme::theme_add_css;
 use crate::widgets::focus_route::{focus_route_attach_list, focus_route_return, focus_route_return_target};
 use crate::widgets::panels::app_nav_style;
 use gtk4::ffi as gtk;
-use gtk4::gdk::ffi as gdk;
-use gtk4::gio::ffi as gio;
+use gtk4::gdk;
+use gtk4::gio;
 use gtk4::glib;
-use gtk4::glib::ffi as gffi;
-use gtk4::glib::gobject_ffi as gobject;
-use gtk4::glib::subclass::prelude::*;
-use gtk4::glib::translate::{from_glib_borrow, Borrowed, IntoGlib, IntoGlibPtr};
-use gtk4::pango::ffi as pango;
-use std::cell::{Cell, UnsafeCell};
-use std::ffi::{c_char, c_double, c_int, c_uint, c_void, CStr};
-use std::ptr::{null, null_mut};
+use gtk4::glib::translate::{from_glib_full, from_glib_none, ToGlibPtr};
+use gtk4::prelude::*;
+use std::cell::{Cell, Ref, RefCell};
+use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
+use std::ptr::null_mut;
+use std::rc::Rc;
 
 type Widget = gtk::GtkWidget;
-type Gboolean = gffi::gboolean;
+type Gboolean = glib::ffi::gboolean;
 const TRUE: Gboolean = 1;
 const FALSE: Gboolean = 0;
 
@@ -56,106 +55,92 @@ type OpenFunc = unsafe extern "C" fn(*mut AppData, *const c_char, c_int, c_int) 
 // One row: a file header or an occurrence
 // ---------------------------------------------------------------------------
 
-struct RefData {
-    header: bool,           // file row
-    path: *mut c_char,
-    shown: *mut c_char,     // path shown (relative to the project; SearchArea: the detail)
-    title: *mut c_char,     // header: bold name (NULL: the file name)
-    icon_name: *mut c_char, // header: file name of its type icon (NULL: the file's)
-    line: c_int,            // occurrence: line and byte column of the name
+#[derive(Default)]
+struct Row {
+    header: bool,              // file row
+    path: CString,
+    shown: Vec<u8>,            // path shown (relative to the project; SearchArea: the detail)
+    title: Option<Vec<u8>>,    // header: bold name (None: the file name)
+    icon_name: Option<CString>, // header: file name of its type icon (None: the file's)
+    line: c_int,               // occurrence: line and byte column of the name
     column: c_int,
-    length: c_int,          // bytes of the name
-    text: *mut c_char,      // occurrence: the line; header: NULL
-    count: c_uint,          // header: occurrences in the file
+    length: c_int,             // bytes of the name
+    text: Vec<u8>,             // occurrence: the line
+    count: c_uint,             // header: occurrences in the file
 }
 
-impl Default for RefData {
-    fn default() -> Self {
-        RefData { header: false, path: null_mut(), shown: null_mut(), title: null_mut(), icon_name: null_mut(), line: 0,
-                  column: 0, length: 0, text: null_mut(), count: 0 }
-    }
-}
-
-impl Drop for RefData {
-    fn drop(&mut self) {
-        // SAFETY: strings of g_strdup(), owned
-        unsafe {
-            gffi::g_free(self.path.cast());
-            gffi::g_free(self.shown.cast());
-            gffi::g_free(self.title.cast());
-            gffi::g_free(self.icon_name.cast());
-            gffi::g_free(self.text.cast());
-        }
-    }
-}
-
-mod imp {
-    use super::*;
-
-    #[derive(Default)]
-    pub struct CodeRefItem {
-        pub(super) d: UnsafeCell<RefData>,
-    }
-
-    #[glib::object_subclass]
-    impl ObjectSubclass for CodeRefItem {
-        const NAME: &'static str = "CodeRefItem";
-        type Type = super::CodeRefItem;
-        type ParentType = glib::Object;
-    }
-
-    impl ObjectImpl for CodeRefItem {}
-}
-
-glib::wrapper! {
-    pub struct CodeRefItem(ObjectSubclass<imp::CodeRefItem>);
-}
-
-/// The data of a CodeRefItem (alive as long as it)
-unsafe fn item_of<'a>(item: *mut c_void) -> &'a mut RefData {
-    let obj: Borrowed<CodeRefItem> = from_glib_borrow(item as *mut <CodeRefItem as glib::object::ObjectType>::GlibType);
-    &mut *obj.imp().d.get()
-}
-
-fn item_type() -> gffi::GType {
-    use glib::prelude::StaticType;
-    CodeRefItem::static_type().into_glib()
-}
-
-/// A new item (one reference, the caller's)
-unsafe fn item_new(d: RefData) -> *mut gobject::GObject {
-    let obj: CodeRefItem = glib::Object::new();
-    *obj.imp().d.get() = d;
-    let p: *mut <CodeRefItem as glib::object::ObjectType>::GlibType = obj.into_glib_ptr();
-    p.cast()
+fn row_of(obj: &glib::Object) -> Ref<'_, Row> {
+    obj.downcast_ref::<glib::BoxedAnyObject>().expect("a reference row").borrow::<Row>()
 }
 
 // ---------------------------------------------------------------------------
 // The page
 // ---------------------------------------------------------------------------
 
-struct RefsPage {
-    app: *mut AppData,
-    slot: *mut *mut Widget, // &app->refs_page or &app->search_page
-    page: *mut Widget,
-    label: *mut Widget, // tab label (owned ref: kept while the page is detached)
-    header: *mut Widget,
-    list: *mut Widget,
-    store: *mut gio::GListStore,
-    selection: *mut gtk::GtkSingleSelection,
-    area: *const SearchArea, // how its files show and open (NULL: as files)
-    origin: *mut c_char,     // References: where the lookup started (NULL: unknown)
-    origin_line: c_int,
-    origin_column: c_int,
+/// Which page of the application
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Slot {
+    Refs,
+    Search,
 }
 
-const PAGE_KEY: &CStr = c"code-refs-page";
-
-unsafe fn page_state(page: *mut Widget) -> *mut RefsPage {
-    if page.is_null() {
-        return null_mut();
+/// The application's field of a page
+///
+/// # Safety
+/// `app` is the application's data.
+unsafe fn slot_of<'a>(app: *mut AppData, slot: Slot) -> &'a mut *mut Widget {
+    match slot {
+        Slot::Refs => &mut (*app).refs_page,
+        Slot::Search => &mut (*app).search_page,
     }
-    gobject::g_object_get_data(page.cast(), PAGE_KEY.as_ptr()).cast()
+}
+
+struct RefsPage {
+    app: *mut AppData,
+    slot: Slot,
+    page: *mut Widget,
+    label: gtk4::Widget, // tab label (owned ref: kept while the page is detached)
+    header: gtk4::Label,
+    list: gtk4::ListView,
+    store: gio::ListStore,
+    selection: gtk4::SingleSelection,
+    area: Cell<*const SearchArea>, // how its files show and open (NULL: as files)
+    origin: RefCell<Option<CString>>, // References: where the lookup started
+    origin_line: Cell<c_int>,
+    origin_column: Cell<c_int>,
+}
+
+impl Drop for RefsPage {
+    fn drop(&mut self) {
+        // SAFETY: the application outlives its pages
+        unsafe {
+            let slot = slot_of(self.app, self.slot);
+            if *slot == self.page {
+                *slot = null_mut();
+            }
+        }
+    }
+}
+
+const PAGE_KEY: &str = "code-refs-page";
+
+/// The widget of a page
+///
+/// # Safety
+/// `page` is a widget.
+unsafe fn widget(page: *mut Widget) -> gtk4::Widget {
+    from_glib_none(page)
+}
+
+/// The state of a page
+///
+/// # Safety
+/// `page` is NULL or a widget.
+unsafe fn page_state(page: *mut Widget) -> Option<Rc<RefsPage>> {
+    if page.is_null() {
+        return None;
+    }
+    widget(page).data::<Rc<RefsPage>>(PAGE_KEY).map(|p| p.as_ref().clone())
 }
 
 /// The References page, or NULL when it is not open
@@ -185,21 +170,28 @@ pub unsafe extern "C" fn code_refs_search_page(app: *mut AppData) -> *mut Widget
 /// A translated sentence with %s and %u arguments put in Pango markup: the
 /// sentence is escaped, the arguments are markup already (bold names,
 /// count_markup()) or numbers
-macro_rules! markup_sentence {
-    ($translated:expr, $($arg:expr),*) => {{
-        let format = gffi::g_markup_escape_text($translated, -1);
-        let out = gffi::g_strdup_printf(format, $($arg),*);
-        gffi::g_free(format.cast());
-        out
-    }};
+fn markup_sentence(translated: &CStr, args: &[Arg]) -> Vec<u8> {
+    g::printf(&g::cstring(&g::markup_escape(translated.to_bytes())), args)
 }
 
 /// "3 files", translated and escaped for markup
-unsafe fn count_markup(translated: *const c_char, n: c_uint) -> *mut c_char {
-    let text = gffi::g_strdup_printf(translated, n);
-    let out = gffi::g_markup_escape_text(text, -1);
-    gffi::g_free(text.cast());
-    out
+fn count_markup(translated: &CStr, n: c_uint) -> Vec<u8> {
+    g::markup_escape(&g::printf(translated, &[Arg::U(n)]))
+}
+
+/// `<b>text</b>`, text escaped
+fn bold(text: &[u8]) -> Vec<u8> {
+    [&b"<b>"[..], &g::markup_escape(text), b"</b>"].concat()
+}
+
+/// `<span foreground="colour">text</span>`, text escaped
+fn colored(role: usize, text: &[u8]) -> Vec<u8> {
+    let color = palette_color(role as c_int);
+    [&b"<span foreground=\""[..], &g::markup_escape(color.to_bytes()), b"\">", &g::markup_escape(text), b"</span>"].concat()
+}
+
+fn set_markup(label: &gtk4::Label, markup: &[u8]) {
+    label.set_markup(&String::from_utf8_lossy(markup));
 }
 
 thread_local! {
@@ -218,24 +210,14 @@ pub(crate) fn next_refs_serial() -> c_uint {
     })
 }
 
-unsafe fn ensure_css() {
+fn ensure_css() {
     if CSS_DONE.with(|d| d.replace(true)) {
         return;
     }
-    theme_add_css(c".code-refs { background-color: @bg_view; }.code-refs listview { background-color: @bg_view; }.code-refs .refs-header { padding: 6px 10px; color: @fg; }.code-refs .ref-line { font-family: @font_code; padding: 1px 10px 1px 28px; }.code-refs .ref-file { padding: 4px 10px 1px 10px; }".as_ptr());
-}
-
-unsafe extern "C" fn on_setup(_f: *mut gtk::GtkSignalListItemFactory, item: *mut gtk::GtkListItem, _data: *mut c_void) {
-    // File-type icon (file headers only), then the text
-    let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 6);
-    gtk::gtk_box_append(bx.cast(), file_type_image_new());
-    let label = gtk::gtk_label_new(null());
-    gtk::gtk_label_set_xalign(label.cast(), 0.0);
-    gtk::gtk_label_set_ellipsize(label.cast(), pango::PANGO_ELLIPSIZE_END);
-    gtk::gtk_label_set_single_line_mode(label.cast(), TRUE);
-    gtk::gtk_widget_set_hexpand(label, TRUE);
-    gtk::gtk_box_append(bx.cast(), label);
-    gtk::gtk_list_item_set_child(item, bx);
+    // SAFETY: a C string
+    unsafe {
+        theme_add_css(c".code-refs { background-color: @bg_view; }.code-refs listview { background-color: @bg_view; }.code-refs .refs-header { padding: 6px 10px; color: @fg; }.code-refs .ref-line { font-family: @font_code; padding: 1px 10px 1px 28px; }.code-refs .ref-file { padding: 4px 10px 1px 10px; }".as_ptr());
+    }
 }
 
 /// Bytes of a result's line shown around the match
@@ -247,436 +229,448 @@ fn continuation(b: u8) -> bool {
     b & 0xC0 == 0x80
 }
 
-unsafe extern "C" fn on_bind(_f: *mut gtk::GtkSignalListItemFactory, item: *mut gtk::GtkListItem, _data: *mut c_void) {
-    let bx = gtk::gtk_list_item_get_child(item);
-    let icon = gtk::gtk_widget_get_first_child(bx);
-    let label = gtk::gtk_widget_get_last_child(bx);
-    let it = item_of(gtk::gtk_list_item_get_item(item).cast());
-    gtk::gtk_widget_remove_css_class(bx, if it.header { c"ref-line" } else { c"ref-file" }.as_ptr());
-    gtk::gtk_widget_add_css_class(bx, if it.header { c"ref-file" } else { c"ref-line" }.as_ptr());
-    gtk::gtk_widget_set_visible(icon, it.header as Gboolean);
-    let markup = if it.header {
-        let base = gffi::g_path_get_basename(it.path);
-        file_type_image_set(icon, if it.icon_name.is_null() { base } else { it.icon_name }, FALSE);
-        let m = gffi::g_markup_printf_escaped(c"<b>%s</b>  <span foreground=\"%s\">%s · %u</span>".as_ptr(),
-                                              if it.title.is_null() { base } else { it.title },
-                                              palette_color(PAL_FG_SUBTLE as c_int).as_ptr(), it.shown, it.count);
-        gffi::g_free(base.cast());
-        m
-    } else {
-        // Leading spaces dropped, the name in bold on a highlight; a long
-        // line (minified code) cut around it: a label lays out all it holds
-        let t = CStr::from_ptr(it.text).to_bytes();
-        let mut skip = 0usize;
-        while skip < t.len() && t[skip] == b' ' && (skip as c_int) < it.column {
-            skip += 1;
-        }
-        let line = &t[skip..];
-        let line_len = line.len() as c_int;
-        let col = (it.column - skip as c_int).clamp(0, line_len);
-        let len = it.length.clamp(0, line_len - col).min(SHOWN_MATCH_BYTES);
-        let mut from = (col - SHOWN_BEFORE_BYTES).max(0) as usize;
-        while from > 0 && from < line.len() && continuation(line[from]) {
-            from -= 1; // a character's start
-        }
-        let hit = col as usize;
-        let mut hit_end = hit + len as usize;
-        while hit_end < line.len() && continuation(line[hit_end]) {
-            hit_end += 1; // whole characters
-        }
-        let mut to = hit_end + (line_len - hit_end as c_int).min(SHOWN_AFTER_BYTES) as usize;
-        while to < line.len() && continuation(line[to]) {
-            to += 1;
-        }
-        let before = gffi::g_strndup(line[from..].as_ptr().cast(), hit.saturating_sub(from));
-        let name = gffi::g_strndup(line[hit..].as_ptr().cast(), hit_end - hit);
-        let after = gffi::g_strndup(line[hit_end..].as_ptr().cast(), to - hit_end);
-        let m = gffi::g_markup_printf_escaped(
-            c"<span foreground=\"%s\">%5d</span>  %s%s<span background=\"%s\"><b>%s</b></span>%s%s".as_ptr(),
-            palette_color(PAL_FG_SUBTLE as c_int).as_ptr(), it.line + 1, if from > 0 { c"…".as_ptr() } else { c"".as_ptr() },
-            before, palette_color(PAL_EDITOR_MATCH as c_int).as_ptr(), name, after,
-            if to < line.len() { c"…".as_ptr() } else { c"".as_ptr() });
-        gffi::g_free(after.cast());
-        gffi::g_free(name.cast());
-        gffi::g_free(before.cast());
-        m
-    };
-    gtk::gtk_label_set_markup(label.cast(), markup);
-    gffi::g_free(markup.cast());
+/// The markup of a row
+fn row_markup(it: &Row, icon: &gtk4::Widget) -> Vec<u8> {
+    if it.header {
+        let base = g::basename(it.path.as_bytes()).to_vec();
+        let icon_name = it.icon_name.clone().unwrap_or_else(|| g::cstring(&base));
+        // SAFETY: the row's image; a C string
+        unsafe { file_type_image_set(icon.to_glib_none().0, icon_name.as_ptr(), FALSE) };
+        let mut detail = it.shown.clone();
+        detail.extend_from_slice(format!(" · {}", it.count).as_bytes());
+        return [bold(it.title.as_deref().unwrap_or(&base)), b"  ".to_vec(), colored(PAL_FG_SUBTLE, &detail)].concat();
+    }
+    // Leading spaces dropped, the name in bold on a highlight; a long
+    // line (minified code) cut around it: a label lays out all it holds
+    let t = &it.text[..];
+    let mut skip = 0usize;
+    while skip < t.len() && t[skip] == b' ' && (skip as c_int) < it.column {
+        skip += 1;
+    }
+    let line = &t[skip..];
+    let line_len = line.len() as c_int;
+    let col = (it.column - skip as c_int).clamp(0, line_len);
+    let len = it.length.clamp(0, line_len - col).min(SHOWN_MATCH_BYTES);
+    let mut from = (col - SHOWN_BEFORE_BYTES).max(0) as usize;
+    while from > 0 && from < line.len() && continuation(line[from]) {
+        from -= 1; // a character's start
+    }
+    let hit = col as usize;
+    let mut hit_end = hit + len as usize;
+    while hit_end < line.len() && continuation(line[hit_end]) {
+        hit_end += 1; // whole characters
+    }
+    let mut to = hit_end + (line_len - hit_end as c_int).min(SHOWN_AFTER_BYTES) as usize;
+    while to < line.len() && continuation(line[to]) {
+        to += 1;
+    }
+    let before = &line[from.min(hit)..hit];
+    let name = &line[hit..hit_end];
+    let after = &line[hit_end..to];
+    let mut m = colored(PAL_FG_SUBTLE, format!("{:5}", it.line + 1).as_bytes());
+    m.extend_from_slice(b"  ");
+    if from > 0 {
+        m.extend_from_slice("…".as_bytes());
+    }
+    m.extend_from_slice(&g::markup_escape(before));
+    m.extend_from_slice(b"<span background=\"");
+    m.extend_from_slice(&g::markup_escape(palette_color(PAL_EDITOR_MATCH as c_int).to_bytes()));
+    m.extend_from_slice(b"\">");
+    m.extend_from_slice(&bold(name));
+    m.extend_from_slice(b"</span>");
+    m.extend_from_slice(&g::markup_escape(after));
+    if to < line.len() {
+        m.extend_from_slice("…".as_bytes());
+    }
+    m
 }
 
-/// An occurrence: the area's way first, else in an editor tab
-unsafe fn open_at(rp: &RefsPage, path: *const c_char, line: c_int, column: c_int) {
-    if !rp.area.is_null() && !(*rp.area).open.is_null() {
-        let open = std::mem::transmute::<*const c_void, OpenFunc>((*rp.area).open);
-        if open(rp.app, path, line, column) != FALSE {
-            return;
+/// The rows: a file-type icon (file headers only), then the text
+fn factory() -> gtk4::SignalListItemFactory {
+    let factory = gtk4::SignalListItemFactory::new();
+    factory.connect_setup(|_, item| {
+        let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+        // SAFETY: a new image
+        let icon: gtk4::Widget = unsafe { from_glib_none(file_type_image_new()) };
+        bx.append(&icon);
+        let label = gtk4::Label::new(None);
+        label.set_xalign(0.0);
+        label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+        label.set_single_line_mode(true);
+        label.set_hexpand(true);
+        bx.append(&label);
+        item.downcast_ref::<gtk4::ListItem>().expect("a list item").set_child(Some(&bx));
+    });
+    factory.connect_bind(|_, item| {
+        let item = item.downcast_ref::<gtk4::ListItem>().expect("a list item");
+        let (Some(obj), Some(bx)) = (item.item(), item.child()) else { return };
+        let (Some(icon), Some(label)) = (bx.first_child(), bx.last_child().and_downcast::<gtk4::Label>()) else { return };
+        let it = row_of(&obj);
+        bx.remove_css_class(if it.header { "ref-line" } else { "ref-file" });
+        bx.add_css_class(if it.header { "ref-file" } else { "ref-line" });
+        icon.set_visible(it.header);
+        set_markup(&label, &row_markup(&it, &icon));
+    });
+    factory
+}
+
+impl RefsPage {
+    /// An occurrence: the area's way first, else in an editor tab
+    fn open_at(&self, path: &CStr, line: c_int, column: c_int) {
+        let area = self.area.get();
+        // SAFETY: NULL or a static table whose open is NULL or an OpenFunc
+        unsafe {
+            if !area.is_null() && !(*area).open.is_null() {
+                let open = std::mem::transmute::<*const c_void, OpenFunc>((*area).open);
+                if open(self.app, path.as_ptr(), line, column) != FALSE {
+                    return;
+                }
+            }
+            // The jump starts where the lookup did: back (Ctrl-O...) returns there
+            if !editor_open_at(self.app, path.as_ptr(), line, column).is_null() {
+                if let Some(origin) = self.origin.borrow().as_ref() {
+                    code_nav_remember(self.app, origin.as_ptr(), self.origin_line.get(), self.origin_column.get());
+                }
+            }
         }
     }
-    // The jump starts where the lookup did: back (Ctrl-O...) returns there
-    if !editor_open_at(rp.app, path, line, column).is_null() && !rp.origin.is_null() {
-        code_nav_remember(rp.app, rp.origin, rp.origin_line, rp.origin_column);
+
+    /// The row at position: a header opens the file's first occurrence
+    fn open_item(&self, position: c_uint) {
+        let Some(obj) = self.store.item(position) else { return };
+        let target = {
+            let it = row_of(&obj);
+            if it.header {
+                // The file's first occurrence
+                if position + 1 >= self.store.n_items() {
+                    return;
+                }
+                let Some(next) = self.store.item(position + 1) else { return };
+                let nd = row_of(&next);
+                (nd.path.clone(), nd.line, nd.column)
+            } else {
+                (it.path.clone(), it.line, it.column)
+            }
+        };
+        self.open_at(&target.0, target.1, target.2);
     }
 }
 
 /// The back key of the global mode: Vim Ctrl-O, Emacs M-, Notepad Ctrl+Alt+-
-fn is_back_key(style: c_int, keyval: c_uint, state: gdk::GdkModifierType) -> bool {
-    let mods = state & (gdk::GDK_CONTROL_MASK | gdk::GDK_ALT_MASK | gdk::GDK_SHIFT_MASK);
-    let k = keyval as c_int;
+fn is_back_key(style: c_int, keyval: gdk::Key, state: gdk::ModifierType) -> bool {
+    use gdk::ModifierType as M;
+    let mods = state & (M::CONTROL_MASK | M::ALT_MASK | M::SHIFT_MASK);
     match style {
-        NAV_STYLE_VIM => mods == gdk::GDK_CONTROL_MASK && (k == gdk::GDK_KEY_o || k == gdk::GDK_KEY_O),
-        NAV_STYLE_EMACS => mods == gdk::GDK_ALT_MASK && k == gdk::GDK_KEY_comma,
-        _ => mods == (gdk::GDK_CONTROL_MASK | gdk::GDK_ALT_MASK) && (k == gdk::GDK_KEY_minus || k == gdk::GDK_KEY_KP_Subtract),
-    }
-}
-
-/// The back key in the list: to the tab and place of the lookup
-unsafe extern "C" fn on_list_key(_c: *mut gtk::GtkEventControllerKey, keyval: c_uint, _keycode: c_uint,
-                                 state: gdk::GdkModifierType, data: *mut c_void) -> Gboolean {
-    let rp = &*(data as *const RefsPage);
-    if rp.origin.is_null() || !is_back_key(app_nav_style(rp.app), keyval, state) {
-        return FALSE;
-    }
-    (*rp.app).nav_prefix = NAV_PREFIX_NONE;
-    editor_open_at(rp.app, rp.origin, rp.origin_line, rp.origin_column);
-    TRUE
-}
-
-unsafe fn open_item(rp: &RefsPage, item: *mut gobject::GObject) {
-    if item.is_null() {
-        return;
-    }
-    let it = item_of(item.cast());
-    if it.header {
-        // The file's first occurrence
-        let n = gio::g_list_model_get_n_items(rp.store.cast());
-        for i in 0..n {
-            let x = gio::g_list_model_get_item(rp.store.cast(), i);
-            let found = x.cast() == item && i + 1 < n;
-            gobject::g_object_unref(x.cast());
-            if found {
-                let next = gio::g_list_model_get_item(rp.store.cast(), i + 1);
-                let nd = item_of(next.cast());
-                open_at(rp, nd.path, nd.line, nd.column);
-                gobject::g_object_unref(next.cast());
-                return;
-            }
-        }
-        return;
-    }
-    open_at(rp, it.path, it.line, it.column);
-}
-
-unsafe extern "C" fn on_activate(_view: *mut gtk::GtkListView, position: c_uint, data: *mut c_void) {
-    let rp = &*(data as *const RefsPage);
-    let it = gio::g_list_model_get_item(rp.store.cast(), position);
-    open_item(rp, it.cast());
-    if !it.is_null() {
-        gobject::g_object_unref(it.cast());
+        NAV_STYLE_VIM => mods == M::CONTROL_MASK && (keyval == gdk::Key::o || keyval == gdk::Key::O),
+        NAV_STYLE_EMACS => mods == M::ALT_MASK && keyval == gdk::Key::comma,
+        _ => mods == (M::CONTROL_MASK | M::ALT_MASK) && (keyval == gdk::Key::minus || keyval == gdk::Key::KP_Subtract),
     }
 }
 
 /// The notebook holding page (the preview notebook, an editor notebook or
-/// a terminal pane), or NULL when it is out of every notebook
-unsafe fn page_notebook(page: *mut Widget) -> *mut gtk::GtkNotebook {
-    let parent = if page.is_null() { null_mut() } else { gtk::gtk_widget_get_parent(page) };
-    let nb = if parent.is_null() { null_mut() } else { gtk::gtk_widget_get_ancestor(parent, gtk::gtk_notebook_get_type()) };
-    if !nb.is_null() && gtk::gtk_notebook_page_num(nb.cast(), page) >= 0 {
-        nb.cast()
-    } else {
-        null_mut()
-    }
+/// a terminal pane), or None when it is out of every notebook
+fn page_notebook(page: &gtk4::Widget) -> Option<gtk4::Notebook> {
+    let nb = page.parent()?.ancestor(gtk4::Notebook::static_type())?.downcast::<gtk4::Notebook>().ok()?;
+    nb.page_num(page).is_some().then_some(nb)
+}
+
+/// Whether nb is app's preview notebook
+///
+/// # Safety
+/// `app` is the application's data.
+unsafe fn is_preview(app: *mut AppData, nb: &gtk4::Notebook) -> bool {
+    let p: *mut gtk::GtkNotebook = nb.to_glib_none().0;
+    p.cast() == (*app).notebook
 }
 
 /// Take page out of the notebook holding it (an editor notebook left
 /// empty goes)
+///
+/// # Safety
+/// `app` is the application's data; `page` a widget.
 unsafe fn remove_page(app: *mut AppData, page: *mut Widget) {
-    let nb = page_notebook(page);
-    if nb.is_null() {
-        return;
-    }
-    if nb.cast() == (*app).notebook {
-        gtk::gtk_notebook_remove_page(nb, gtk::gtk_notebook_page_num(nb, page));
+    let w = widget(page);
+    let Some(nb) = page_notebook(&w) else { return };
+    if is_preview(app, &nb) {
+        nb.remove_page(nb.page_num(&w));
     } else {
         editor_remove_page(app, page);
     }
 }
 
-unsafe extern "C" fn on_close_clicked(_button: *mut gtk::GtkButton, data: *mut c_void) {
-    let rp = data as *mut RefsPage;
-    let app = (*rp).app;
-    let slot = (*rp).slot;
-    if (*slot).is_null() || (*app).notebook.is_null() {
+/// Close the page of slot
+///
+/// # Safety
+/// `app` is the application's data.
+unsafe fn close_slot(app: *mut AppData, slot: Slot) {
+    let s = slot_of(app, slot);
+    if (*s).is_null() || (*app).notebook.is_null() {
         return;
     }
-    let closed = *slot;
+    let closed = *s;
     let focus_back = focus_route_return_target(app, closed);
-    gobject::g_object_ref(closed.cast());
-    *slot = null_mut();
+    let keep = widget(closed);
+    *s = null_mut();
     remove_page(app, closed);
     focus_route_return(app, focus_back, closed);
-    gobject::g_object_unref(closed.cast()); // frees rp
+    drop(keep); // frees the state
 }
 
-unsafe extern "C" fn on_label_middle_click(gesture: *mut gtk::GtkGestureClick, _n: c_int, _x: c_double, _y: c_double,
-                                           data: *mut c_void) {
-    gtk::gtk_gesture_set_state(gesture.cast(), gtk::GTK_EVENT_SEQUENCE_CLAIMED);
-    on_close_clicked(null_mut(), data);
-}
-
-unsafe extern "C" fn on_menu_close(_child: *mut Widget, data: *mut c_void) {
-    on_close_clicked(null_mut(), data);
-}
-
-/// The tab menu, as for an editor tab: move, close
-unsafe extern "C" fn on_label_right_click(gesture: *mut gtk::GtkGestureClick, _n: c_int, _x: c_double, _y: c_double,
-                                          data: *mut c_void) {
-    gtk::gtk_gesture_set_state(gesture.cast(), gtk::GTK_EVENT_SEQUENCE_CLAIMED);
-    let rp = data as *mut RefsPage;
-    editor_page_show_context_menu((*rp).app, (*rp).page, (*rp).label, Some(on_menu_close), rp.cast());
-}
-
-unsafe extern "C" fn page_free(p: *mut c_void) {
-    let rp = Box::from_raw(p as *mut RefsPage);
-    if !rp.slot.is_null() && *rp.slot == rp.page {
-        *rp.slot = null_mut();
+unsafe extern "C" fn on_menu_close(child: *mut Widget, _data: *mut c_void) {
+    if let Some(rp) = page_state(child) {
+        let (app, slot) = (rp.app, rp.slot);
+        drop(rp);
+        close_slot(app, slot);
     }
-    gobject::g_object_unref(rp.store.cast());
-    if !rp.label.is_null() {
-        gobject::g_object_unref(rp.label.cast());
-    }
-    gffi::g_free(rp.origin.cast());
 }
 
 /// Put the page in the notebook, right after the Git tab and the other
 /// result page (editor tabs follow); it moves from there like an editor tab
+///
+/// # Safety
+/// `app` is the application's data, with a preview notebook.
 unsafe fn insert_page(app: *mut AppData, rp: &RefsPage) {
-    let nb: *mut gtk::GtkNotebook = (*app).notebook.cast();
+    let nb: gtk4::Notebook = from_glib_none((*app).notebook.cast::<gtk::GtkNotebook>());
+    let num = |p: *mut Widget| nb.page_num(&widget(p)).map_or(-1, |n| n as c_int);
     let git_page = git_tab_page(app);
-    let mut after = if git_page.is_null() { 0 } else { gtk::gtk_notebook_page_num(nb, git_page) };
-    let other = if std::ptr::eq(rp.slot, &(*app).refs_page) { (*app).search_page } else { (*app).refs_page };
+    let mut after = if git_page.is_null() { 0 } else { num(git_page) };
+    let other = if rp.slot == Slot::Refs { (*app).search_page } else { (*app).refs_page };
     if !other.is_null() {
-        after = after.max(gtk::gtk_notebook_page_num(nb, other));
+        after = after.max(num(other));
     }
-    gtk::gtk_notebook_insert_page(nb, rp.page, rp.label, after + 1);
-    gtk::gtk_notebook_set_tab_reorderable(nb, rp.page, TRUE);
-    gtk::gtk_notebook_set_tab_detachable(nb, rp.page, TRUE);
-    *rp.slot = rp.page;
+    let page = widget(rp.page);
+    nb.insert_page(&page, Some(&rp.label), Some((after + 1) as u32));
+    nb.set_tab_reorderable(&page, true);
+    nb.set_tab_detachable(&page, true);
+    *slot_of(app, rp.slot) = rp.page;
 }
-
-unsafe fn connect(object: *mut c_void, signal: &CStr, handler: *const (), data: *mut c_void) {
-    let handler = std::mem::transmute::<*const (), unsafe extern "C" fn()>(handler);
-    gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(handler), data, None, 0);
-}
-
-type ClickedHandler = unsafe extern "C" fn(*mut gtk::GtkButton, *mut c_void);
-type FactoryHandler = unsafe extern "C" fn(*mut gtk::GtkSignalListItemFactory, *mut gtk::GtkListItem, *mut c_void);
-type ActivateHandler = unsafe extern "C" fn(*mut gtk::GtkListView, c_uint, *mut c_void);
-type GestureHandler = unsafe extern "C" fn(*mut gtk::GtkGestureClick, c_int, c_double, c_double, *mut c_void);
-type KeyHandler =
-    unsafe extern "C" fn(*mut gtk::GtkEventControllerKey, c_uint, c_uint, gdk::GdkModifierType, *mut c_void) -> Gboolean;
 
 /// The References or Search page (slot), made when missing: right after
 /// the Git tab, or after the other result page
-unsafe fn ensure_page(app: *mut AppData, slot: *mut *mut Widget, title: *const c_char) -> *mut RefsPage {
-    let found = page_state(*slot);
-    if !found.is_null() {
-        return found;
+///
+/// # Safety
+/// `app` is the application's data.
+unsafe fn ensure_page(app: *mut AppData, slot: Slot, title: &CStr) -> Option<Rc<RefsPage>> {
+    if let Some(found) = page_state(*slot_of(app, slot)) {
+        return Some(found);
     }
     if (*app).notebook.is_null() {
-        return null_mut();
+        return None;
     }
     ensure_css();
-    let rpp = Box::into_raw(Box::new(RefsPage {
-        app,
-        slot,
-        page: null_mut(),
-        label: null_mut(),
-        header: null_mut(),
-        list: null_mut(),
-        store: gio::g_list_store_new(item_type()),
-        selection: null_mut(),
-        area: null(),
-        origin: null_mut(),
-        origin_line: 0,
-        origin_column: 0,
+
+    let page = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    page.add_css_class("code-refs");
+    page.set_hexpand(true);
+    page.set_vexpand(true);
+    let page_ptr: *mut Widget = page.upcast_ref::<gtk4::Widget>().to_glib_none().0;
+
+    let bar = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+    bar.add_css_class("refs-header");
+    let header = gtk4::Label::new(None);
+    header.set_xalign(0.0);
+    header.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    header.set_hexpand(true);
+    bar.append(&header);
+    let tip = g::cstring(&g::printf(&tr("Close %s"), &[Arg::S(title.to_bytes())]));
+    let close: gtk4::Button = from_glib_none(icon_button_new(c"window-close".as_ptr(), tip.as_ptr()).cast::<gtk::GtkButton>());
+    // SAFETY: the application outlives its pages
+    close.connect_clicked(move |_| unsafe { close_slot(app, slot) });
+    bar.append(&close);
+    page.append(&bar);
+
+    let store = gio::ListStore::new::<glib::BoxedAnyObject>();
+    let selection = gtk4::SingleSelection::new(Some(store.clone()));
+    let list = gtk4::ListView::new(Some(selection.clone()), Some(factory()));
+    let label: gtk4::Widget = from_glib_none(icon_label_new(c"edit-find".as_ptr(), title.as_ptr()));
+    let rp = Rc::new(RefsPage { app,
+                                slot,
+                                page: page_ptr,
+                                label: label.clone(),
+                                header,
+                                list: list.clone(),
+                                store,
+                                selection: selection.clone(),
+                                area: Cell::new(std::ptr::null()),
+                                origin: RefCell::new(None),
+                                origin_line: Cell::new(0),
+                                origin_column: Cell::new(0) });
+    let weak = Rc::downgrade(&rp);
+    list.connect_activate(glib::clone!(#[strong] weak, move |_, position| {
+        if let Some(rp) = weak.upgrade() {
+            rp.open_item(position);
+        }
     }));
-    let rp = &mut *rpp;
+    let keys = gtk4::EventControllerKey::new();
+    keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
+    keys.connect_key_pressed(glib::clone!(#[strong] weak, move |_, keyval, _, state| {
+        let Some(rp) = weak.upgrade() else { return glib::Propagation::Proceed };
+        let origin = rp.origin.borrow().clone();
+        // SAFETY: the application outlives its pages
+        unsafe {
+            let Some(origin) = origin.filter(|_| is_back_key(app_nav_style(rp.app), keyval, state)) else {
+                return glib::Propagation::Proceed;
+            };
+            (*rp.app).nav_prefix = NAV_PREFIX_NONE;
+            editor_open_at(rp.app, origin.as_ptr(), rp.origin_line.get(), rp.origin_column.get());
+        }
+        glib::Propagation::Stop
+    }));
+    list.add_controller(keys);
+    focus_route_attach_list(app, list.upcast_ref::<gtk4::Widget>().to_glib_none().0, selection.to_glib_none().0);
+    let scroll = gtk4::ScrolledWindow::new();
+    scroll.set_policy(gtk4::PolicyType::Automatic, gtk4::PolicyType::Automatic);
+    scroll.set_vexpand(true);
+    scroll.set_child(Some(&list));
+    page.append(&scroll);
 
-    let page = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
-    gtk::gtk_widget_add_css_class(page, c"code-refs".as_ptr());
-    gtk::gtk_widget_set_hexpand(page, TRUE);
-    gtk::gtk_widget_set_vexpand(page, TRUE);
-
-    let bar = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 6);
-    gtk::gtk_widget_add_css_class(bar, c"refs-header".as_ptr());
-    rp.header = gtk::gtk_label_new(null());
-    gtk::gtk_label_set_xalign(rp.header.cast(), 0.0);
-    gtk::gtk_label_set_ellipsize(rp.header.cast(), pango::PANGO_ELLIPSIZE_END);
-    gtk::gtk_widget_set_hexpand(rp.header, TRUE);
-    gtk::gtk_box_append(bar.cast(), rp.header);
-    let tip = gffi::g_strdup_printf(tr_static("Close %s"), title);
-    let close = icon_button_new(c"window-close".as_ptr(), tip);
-    gffi::g_free(tip.cast());
-    connect(close.cast(), c"clicked", on_close_clicked as ClickedHandler as *const (), rpp.cast());
-    gtk::gtk_box_append(bar.cast(), close);
-    gtk::gtk_box_append(page.cast(), bar);
-
-    let factory = gtk::gtk_signal_list_item_factory_new();
-    connect(factory.cast(), c"setup", on_setup as FactoryHandler as *const (), null_mut());
-    connect(factory.cast(), c"bind", on_bind as FactoryHandler as *const (), null_mut());
-    rp.selection = gtk::gtk_single_selection_new(gobject::g_object_ref(rp.store.cast()).cast());
-    rp.list = gtk::gtk_list_view_new(rp.selection.cast(), factory);
-    connect(rp.list.cast(), c"activate", on_activate as ActivateHandler as *const (), rpp.cast());
-    let keys = gtk::gtk_event_controller_key_new();
-    gtk::gtk_event_controller_set_propagation_phase(keys, gtk::GTK_PHASE_CAPTURE);
-    connect(keys.cast(), c"key-pressed", on_list_key as KeyHandler as *const (), rpp.cast());
-    gtk::gtk_widget_add_controller(rp.list, keys);
-    focus_route_attach_list(app, rp.list, rp.selection);
-    let scroll = gtk::gtk_scrolled_window_new();
-    gtk::gtk_scrolled_window_set_policy(scroll.cast(), gtk::GTK_POLICY_AUTOMATIC, gtk::GTK_POLICY_AUTOMATIC);
-    gtk::gtk_widget_set_vexpand(scroll, TRUE);
-    gtk::gtk_scrolled_window_set_child(scroll.cast(), rp.list);
-    gtk::gtk_box_append(page.cast(), scroll);
-
-    rp.page = page;
-    gobject::g_object_set_data_full(page.cast(), PAGE_KEY.as_ptr(), rpp.cast(), Some(page_free));
-    rp.label = gobject::g_object_ref(icon_label_new(c"edit-find".as_ptr(), title).cast()).cast();
-    let mclick = gtk::gtk_gesture_click_new();
-    gtk::gtk_gesture_single_set_button(mclick.cast(), gdk::GDK_BUTTON_MIDDLE as c_uint);
-    connect(mclick.cast(), c"released", on_label_middle_click as GestureHandler as *const (), rpp.cast());
-    gtk::gtk_widget_add_controller(rp.label, mclick.cast());
-    let rclick = gtk::gtk_gesture_click_new();
-    gtk::gtk_gesture_single_set_button(rclick.cast(), gdk::GDK_BUTTON_SECONDARY as c_uint);
-    connect(rclick.cast(), c"pressed", on_label_right_click as GestureHandler as *const (), rpp.cast());
-    gtk::gtk_widget_add_controller(rp.label, rclick.cast());
-    editor_page_set_movable(page);
-    editor_page_set_layout_key(page,
-                               if std::ptr::eq(slot, &(*app).refs_page) { c"references" } else { c"search" }.as_ptr());
-    insert_page(app, rp);
-    rpp
+    page.set_data(PAGE_KEY, rp.clone());
+    let mclick = gtk4::GestureClick::new();
+    mclick.set_button(gdk::BUTTON_MIDDLE);
+    mclick.connect_released(move |gesture, _, _, _| {
+        gesture.set_state(gtk4::EventSequenceState::Claimed);
+        // SAFETY: the application outlives its pages
+        unsafe { close_slot(app, slot) };
+    });
+    label.add_controller(mclick);
+    let rclick = gtk4::GestureClick::new();
+    rclick.set_button(gdk::BUTTON_SECONDARY);
+    let label_ptr: *mut Widget = label.to_glib_none().0;
+    rclick.connect_pressed(move |gesture, _, _, _| {
+        gesture.set_state(gtk4::EventSequenceState::Claimed);
+        // The tab menu, as for an editor tab: move, close
+        // SAFETY: the page and its label, alive while the label's gesture is
+        unsafe { editor_page_show_context_menu(app, page_ptr, label_ptr, Some(on_menu_close), null_mut()) };
+    });
+    label.add_controller(rclick);
+    editor_page_set_movable(page_ptr);
+    editor_page_set_layout_key(page_ptr, if slot == Slot::Refs { c"references" } else { c"search" }.as_ptr());
+    insert_page(app, &rp);
+    Some(rp)
 }
 
-/// Fill the page: a header row per file then the occurrences
-/// (CodeReference*, grouped by file), their length (else length) bytes
-/// highlighted. Returns the files.
-unsafe fn fill_page(rp: &mut RefsPage, list: &[CodeReference], root: *const c_char, length: usize,
-                    area: *const SearchArea) -> c_uint {
-    gio::g_list_store_remove_all(rp.store);
-    rp.area = area;
+/// Fill the page: a header row per file then the occurrences (grouped by
+/// file), their length (else length) bytes highlighted. Returns the files.
+fn fill_page(rp: &RefsPage, list: &[CodeReference], root: Option<&[u8]>, length: usize, area: *const SearchArea) -> c_uint {
+    rp.store.remove_all();
+    rp.area.set(area);
     let mut files = 0;
     let mut header_path: Option<&CStr> = None;
     for (i, r) in list.iter().enumerate() {
         if header_path != Some(r.path.as_c_str()) {
             // Count first: rows are drawn as soon as they are added
             let count = list[i..].iter().take_while(|x| x.path == r.path).count() as c_uint;
-            let mut d = RefData { header: true, path: gffi::g_strdup(r.path.as_ptr()), count, ..Default::default() };
-            let n = if root.is_null() { 0 } else { libc::strlen(root) };
-            let mut detail: *mut c_char = null_mut();
-            let described = !area.is_null() && !(*area).describe.is_null() && {
-                let describe = std::mem::transmute::<*const c_void, DescribeFunc>((*area).describe);
-                describe(rp.app, r.path.as_ptr(), &mut d.title, &mut detail, &mut d.icon_name) != FALSE
-            };
-            if described {
-                d.shown = if detail.is_null() { gffi::g_strdup(c"".as_ptr()) } else { detail };
-            } else {
+            let mut d = Row { header: true, path: r.path.clone(), count, ..Default::default() };
+            if !describe(rp, area, &r.path, &mut d) {
                 let path = r.path.as_bytes();
-                let root = std::slice::from_raw_parts(root.cast::<u8>(), n);
+                let root = root.unwrap_or_default();
+                let n = root.len();
                 let rel = n > 0 && path.starts_with(root) && path.get(n) == Some(&b'/');
-                d.shown = crate::glib::strdup(if rel { &path[n + 1..] } else { path });
+                d.shown = if rel { &path[n + 1..] } else { path }.to_vec();
             }
-            let header = item_new(d);
-            gio::g_list_store_append(rp.store, header.cast());
-            gobject::g_object_unref(header);
+            rp.store.append(&glib::BoxedAnyObject::new(d));
             header_path = Some(&r.path);
             files += 1;
         }
-        let it = item_new(RefData { path: gffi::g_strdup(r.path.as_ptr()), line: r.line, column: r.column,
-                                    length: if r.length > 0 { r.length } else { length as c_int },
-                                    text: gffi::g_strdup(r.text.as_ptr()), ..Default::default() });
-        gio::g_list_store_append(rp.store, it.cast());
-        gobject::g_object_unref(it.cast());
+        rp.store.append(&glib::BoxedAnyObject::new(Row { path: r.path.clone(), line: r.line, column: r.column,
+                                                          length: if r.length > 0 { r.length } else { length as c_int },
+                                                          text: r.text.as_bytes().to_vec(), ..Default::default() }));
     }
     files
 }
 
+/// The area's title, detail and icon of a file header; false when it has
+/// none for it
+fn describe(rp: &RefsPage, area: *const SearchArea, path: &CStr, d: &mut Row) -> bool {
+    let (mut title, mut detail, mut icon): (*mut c_char, *mut c_char, *mut c_char) = (null_mut(), null_mut(), null_mut());
+    // SAFETY: NULL or a static table whose describe is NULL or a
+    // DescribeFunc; its strings taken back
+    unsafe {
+        if area.is_null() || (*area).describe.is_null() {
+            return false;
+        }
+        let describe = std::mem::transmute::<*const c_void, DescribeFunc>((*area).describe);
+        let described = describe(rp.app, path.as_ptr(), &mut title, &mut detail, &mut icon) != FALSE;
+        let (title, detail, icon) = (g::take(title), g::take(detail), g::take(icon));
+        if described {
+            d.title = title;
+            d.shown = detail.unwrap_or_default();
+            d.icon_name = icon.map(|i| g::cstring(&i));
+        }
+        described
+    }
+}
+
 /// Show the page with its first occurrence selected and the focus in it
+///
+/// # Safety
+/// `app` is the application's data.
 unsafe fn present_page(app: *mut AppData, rp: &RefsPage, any: bool) {
-    let nb = page_notebook(rp.page);
-    if nb.is_null() {
-        return;
-    }
+    let page = widget(rp.page);
+    let Some(nb) = page_notebook(&page) else { return };
     // The preview panel shows when the tab is there and the panel hidden
-    if nb.cast() == (*app).notebook && !(*app).viewer_box.is_null()
-       && gtk::gtk_widget_get_visible((*app).viewer_box) == FALSE
-    {
-        gtk::gtk_widget_set_visible((*app).viewer_box, TRUE);
+    if is_preview(app, &nb) && !(*app).viewer_box.is_null() {
+        let viewer = widget((*app).viewer_box);
+        if !viewer.is_visible() {
+            viewer.set_visible(true);
+        }
     }
-    gtk::gtk_notebook_set_current_page(nb, gtk::gtk_notebook_page_num(nb, rp.page));
+    nb.set_current_page(nb.page_num(&page));
     if any {
-        gtk::gtk_single_selection_set_selected(rp.selection, 1);
+        rp.selection.set_selected(1);
     }
-    gtk::gtk_widget_grab_focus(rp.list);
+    rp.list.grab_focus();
 }
 
+/// Whether tab is still open
+///
+/// # Safety
+/// `app` is the application's data.
 unsafe fn tab_listed(app: *mut AppData, tab: *mut EditorTab) -> bool {
-    !gffi::g_list_find((*app).editors, tab.cast()).is_null()
+    !glib::ffi::g_list_find((*app).editors, tab.cast()).is_null()
 }
 
-/// Show the references (CodeReference*) of name
+/// Show the references of name
+///
+/// # Safety
+/// `app` is the application's data; `tab` NULL or a tab; the strings C
+/// strings (`root` may be NULL).
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn show_references(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc, name: *const c_char,
                           refs: &[CodeReference], root: *const c_char, source: *const c_char, truncated: bool,
                           implementations: bool) {
-    let rpp = ensure_page(app, &mut (*app).refs_page, tr_static("References"));
-    if rpp.is_null() {
-        return;
-    }
-    let rp = &mut *rpp;
-    gffi::g_free(rp.origin.cast());
-    rp.origin = null_mut();
+    let Some(rp) = ensure_page(app, Slot::Refs, &tr("References")) else { return };
+    let name = g::cstr(name).unwrap_or_default();
+    let source = g::cstr(source).unwrap_or_default();
+    rp.origin.replace(None);
     if !tab.is_null() && tab_listed(app, tab) && !(*tab).path.is_null() && !(*tab).buffer.is_null() {
-        let mut it: gtk::GtkTextIter = std::mem::zeroed();
-        gtk::gtk_text_buffer_get_iter_at_mark((*tab).buffer, &mut it, gtk::gtk_text_buffer_get_insert((*tab).buffer));
-        rp.origin = gffi::g_strdup((*tab).path);
-        rp.origin_line = gtk::gtk_text_iter_get_line(&it);
-        rp.origin_column = gtk::gtk_text_iter_get_line_index(&it);
+        let buffer: gtk4::TextBuffer = from_glib_none((*tab).buffer);
+        let it = buffer.iter_at_mark(&buffer.get_insert());
+        rp.origin.replace(g::cstr((*tab).path).map(g::cstring));
+        rp.origin_line.set(it.line());
+        rp.origin_column.set(it.line_index());
     }
-    let files = fill_page(rp, refs, root, libc::strlen(name), null());
+    let files = fill_page(&rp, refs, g::cstr(root), name.len(), std::ptr::null());
     let n = refs.len() as c_uint;
-    let bold = gffi::g_markup_printf_escaped(c"<b>%s</b>".as_ptr(), name);
+    let b = bold(name);
     let (mut sentence, hint);
     if n == 0 {
-        sentence = markup_sentence!(tr_static("No references to %s found"), bold);
-        hint = gffi::g_strdup(source);
+        sentence = markup_sentence(&tr("No references to %s found"), &[Arg::S(&b)]);
+        hint = source.to_vec();
     } else {
-        let in_files = count_markup(ntr("%u file", "%u files", files as u64).as_ptr(), files);
+        let in_files = count_markup(&ntr("%u file", "%u files", files as u64), files);
         // TRANSLATORS: "References to NAME: 12 in 3 files"
-        sentence = if implementations {
-            markup_sentence!(tr_static("Implementations of %1$s: %2$u in %3$s"), bold, n, in_files)
-        } else {
-            markup_sentence!(tr_static("References to %1$s: %2$u in %3$s"), bold, n, in_files)
-        };
-        gffi::g_free(in_files.cast());
+        let format = if implementations { tr("Implementations of %1$s: %2$u in %3$s") } else { tr("References to %1$s: %2$u in %3$s") };
+        sentence = markup_sentence(&format, &[Arg::S(&b), Arg::U(n), Arg::S(&in_files)]);
         if truncated {
-            let cut = gffi::g_markup_escape_text(tr_static(", list cut"), -1);
-            let joined = gffi::g_strconcat(sentence, cut, null::<c_char>());
-            gffi::g_free(sentence.cast());
-            gffi::g_free(cut.cast());
-            sentence = joined;
+            sentence.extend_from_slice(&g::markup_escape(tr(", list cut").to_bytes()));
         }
-        hint = gffi::g_strdup_printf(tr_static("%s; Enter opens"), source);
+        hint = g::printf(&tr("%s; Enter opens"), &[Arg::S(source)]);
     }
-    let tail = gffi::g_markup_printf_escaped(c" <span foreground=\"%s\">(%s)</span>".as_ptr(),
-                                             palette_color(PAL_FG_SUBTLE as c_int).as_ptr(), hint);
-    let markup = gffi::g_strconcat(sentence, tail, null::<c_char>());
-    gffi::g_free(tail.cast());
-    gffi::g_free(sentence.cast());
-    gffi::g_free(hint.cast());
-    gffi::g_free(bold.cast());
-    gtk::gtk_label_set_markup(rp.header.cast(), markup);
-    gffi::g_free(markup.cast());
-    present_page(app, rp, n > 0);
+    sentence.push(b' ');
+    sentence.extend_from_slice(&colored(PAL_FG_SUBTLE, &[&b"("[..], &hint, b")"].concat()));
+    set_markup(&rp.header, &sentence);
+    present_page(app, &rp, n > 0);
     if let Some(message) = message {
         if !tab.is_null() && tab_listed(app, tab) {
             let format = if implementations {
@@ -685,9 +679,8 @@ pub(crate) unsafe fn show_references(app: *mut AppData, tab: *mut EditorTab, mes
             } else {
                 ntr("%1$u reference to %2$s (References tab)", "%1$u references to %2$s (References tab)", n as u64)
             };
-            let msg = gffi::g_strdup_printf(format.as_ptr(), n, name);
-            message(tab, msg);
-            gffi::g_free(msg.cast());
+            let msg = g::cstring(&g::printf(&format, &[Arg::U(n), Arg::S(name)]));
+            message(tab, msg.as_ptr());
         }
     }
 }
@@ -697,63 +690,43 @@ pub(crate) unsafe fn show_references(app: *mut AppData, tab: *mut EditorTab, mes
 /// # Safety
 /// `app` is the application's data; `query` and `root` C strings.
 pub unsafe extern "C" fn code_refs_show_searching(app: *mut AppData, query: *const c_char, root: *const c_char) {
-    let rpp = ensure_page(app, &mut (*app).search_page, tr_static("Search"));
-    if rpp.is_null() {
-        return;
-    }
-    let rp = &*rpp;
-    gio::g_list_store_remove_all(rp.store);
-    let base = remote_path_display_name(app, root); // a machine's name, not its folder's
-    let bold = gffi::g_markup_printf_escaped(c"<b>%s</b>".as_ptr(), query);
-    let where_ = gffi::g_markup_escape_text(base, -1);
-    let markup = markup_sentence!(tr_static("Searching for %1$s in %2$s…"), bold, where_);
-    gffi::g_free(where_.cast());
-    gffi::g_free(bold.cast());
-    gtk::gtk_label_set_markup(rp.header.cast(), markup);
-    gtk::gtk_widget_set_tooltip_text(rp.header, null());
-    gffi::g_free(markup.cast());
-    gffi::g_free(base.cast());
-    present_page(app, rp, false);
+    let Some(rp) = ensure_page(app, Slot::Search, &tr("Search")) else { return };
+    rp.store.remove_all();
+    let base = g::take(remote_path_display_name(app, root)).unwrap_or_default(); // a machine's name, not its folder's
+    let markup = markup_sentence(&tr("Searching for %1$s in %2$s…"),
+                                 &[Arg::S(&bold(g::cstr(query).unwrap_or_default())), Arg::S(&g::markup_escape(&base))]);
+    set_markup(&rp.header, &markup);
+    rp.header.set_tooltip_text(None);
+    present_page(app, &rp, false);
 }
 
 /// Fill the Search page with the results, without showing it
-unsafe fn set_search(rp: &mut RefsPage, query: *const c_char, refs: &[CodeReference], root: *const c_char,
-                     how: *const c_char, note: *const c_char, area: *const SearchArea) {
-    let files = fill_page(rp, refs, root, libc::strlen(query), area);
+fn set_search(rp: &RefsPage, query: &[u8], refs: &[CodeReference], root: Option<&[u8]>, how: &[u8], note: Option<&[u8]>,
+              area: *const SearchArea) {
+    let files = fill_page(rp, refs, root, query.len(), area);
     let n = refs.len() as c_uint;
-    // Why the search stopped early first: the header is ellipsized
-    let warn = if note.is_null() {
-        gffi::g_strdup(c"".as_ptr())
+    let b = bold(query);
+    let mut all = if n == 0 {
+        markup_sentence(&tr("No results for %s"), &[Arg::S(&b)])
     } else {
-        gffi::g_markup_printf_escaped(c" <span foreground=\"%s\">· %s</span>".as_ptr(), palette_color(PAL_WARNING as c_int).as_ptr(),
-                                      note)
-    };
-    let bold = gffi::g_markup_printf_escaped(c"<b>%s</b>".as_ptr(), query);
-    let markup = if n == 0 {
-        markup_sentence!(tr_static("No results for %s"), bold)
-    } else {
-        let in_files = count_markup(ntr("%u file", "%u files", files as u64).as_ptr(), files);
+        let in_files = count_markup(&ntr("%u file", "%u files", files as u64), files);
         // TRANSLATORS: "QUERY: 12 results in 3 files"
         let format = ntr("%1$s: %2$u result in %3$s", "%1$s: %2$u results in %3$s", n as u64);
-        let m = markup_sentence!(format.as_ptr(), bold, n, in_files);
-        gffi::g_free(in_files.cast());
-        m
+        markup_sentence(&format, &[Arg::S(&b), Arg::U(n), Arg::S(&in_files)])
     };
-    gffi::g_free(bold.cast());
-    let hint = if n > 0 { gffi::g_strdup_printf(tr_static("%s; Enter opens"), how) } else { gffi::g_strdup(how) };
-    let tail = gffi::g_markup_printf_escaped(c" <span foreground=\"%s\">(%s)</span>".as_ptr(),
-                                             palette_color(PAL_FG_SUBTLE as c_int).as_ptr(), hint);
-    gffi::g_free(hint.cast());
-    let all = gffi::g_strconcat(markup, warn, tail, null::<c_char>());
-    gtk::gtk_label_set_markup(rp.header.cast(), all);
-    gtk::gtk_widget_set_tooltip_markup(rp.header, all);
-    gffi::g_free(all.cast());
-    gffi::g_free(tail.cast());
-    gffi::g_free(markup.cast());
-    gffi::g_free(warn.cast());
+    // Why the search stopped early first: the header is ellipsized
+    if let Some(note) = note {
+        all.push(b' ');
+        all.extend_from_slice(&colored(PAL_WARNING, &[&"· ".as_bytes()[..], note].concat()));
+    }
+    let hint = if n > 0 { g::printf(&tr("%s; Enter opens"), &[Arg::S(how)]) } else { how.to_vec() };
+    all.push(b' ');
+    all.extend_from_slice(&colored(PAL_FG_SUBTLE, &[&b"("[..], &hint, b")"].concat()));
+    set_markup(&rp.header, &all);
+    rp.header.set_tooltip_markup(Some(&String::from_utf8_lossy(&all)));
 }
 
-/// Show the occurrences of query (CodeReference*, grouped by file)
+/// Show the occurrences of query (grouped by file)
 ///
 /// # Safety
 /// `app` is the application's data; the strings C strings (note may be
@@ -761,12 +734,10 @@ unsafe fn set_search(rp: &mut RefsPage, query: *const c_char, refs: &[CodeRefere
 pub unsafe fn code_refs_show_search(app: *mut AppData, query: *const c_char, refs: &[CodeReference],
                                                root: *const c_char, how: *const c_char, note: *const c_char,
                                                area: *const SearchArea) {
-    let rpp = ensure_page(app, &mut (*app).search_page, tr_static("Search"));
-    if rpp.is_null() {
-        return;
-    }
-    set_search(&mut *rpp, query, refs, root, how, note, area);
-    present_page(app, &*rpp, !refs.is_empty());
+    let Some(rp) = ensure_page(app, Slot::Search, &tr("Search")) else { return };
+    set_search(&rp, g::cstr(query).unwrap_or_default(), refs, g::cstr(root), g::cstr(how).unwrap_or_default(), g::cstr(note),
+               area);
+    present_page(app, &rp, !refs.is_empty());
 }
 
 /// The same results put in a Search page that is not shown
@@ -776,46 +747,52 @@ pub unsafe fn code_refs_show_search(app: *mut AppData, query: *const c_char, ref
 pub unsafe fn code_refs_set_search(page: *mut Widget, query: *const c_char, refs: &[CodeReference],
                                               root: *const c_char, how: *const c_char, note: *const c_char,
                                               area: *const SearchArea) {
-    let rp = page_state(page);
-    if !rp.is_null() {
-        set_search(&mut *rp, query, refs, root, how, note, area);
+    if let Some(rp) = page_state(page) {
+        set_search(&rp, g::cstr(query).unwrap_or_default(), refs, g::cstr(root), g::cstr(how).unwrap_or_default(),
+                   g::cstr(note), area);
     }
 }
 
 /// The page of slot for the workspace left, an owned ref (or NULL): taken
 /// out of the preview notebook with its tab; in the editor panel or a
 /// terminal pane, it already left with them (editor_detach_tabs())
-unsafe fn detach_slot(app: *mut AppData, slot: *mut *mut Widget) -> *mut Widget {
-    let page = *slot;
-    if page_state(page).is_null() || (*app).notebook.is_null() {
+///
+/// # Safety
+/// `app` is the application's data.
+unsafe fn detach_slot(app: *mut AppData, slot: Slot) -> *mut Widget {
+    let s = slot_of(app, slot);
+    let page = *s;
+    if page_state(page).is_none() || (*app).notebook.is_null() {
         return null_mut();
     }
-    let root = gtk::gtk_widget_get_root(page);
-    let focus = if root.is_null() { null_mut() } else { gtk::gtk_root_get_focus(root) };
-    if !focus.is_null() && gtk::gtk_widget_is_ancestor(focus, page) != FALSE {
-        gtk::gtk_root_set_focus(root, null_mut());
+    let w = widget(page);
+    if let Some(root) = w.root() {
+        if root.focus().is_some_and(|f| f.is_ancestor(&w)) {
+            root.set_focus(None::<&gtk4::Widget>);
+        }
     }
-    gobject::g_object_ref(page.cast());
-    *slot = null_mut();
-    let nb = page_notebook(page);
-    if !nb.is_null() && nb.cast() == (*app).notebook {
-        gtk::gtk_notebook_remove_page(nb, gtk::gtk_notebook_page_num(nb, page));
+    *s = null_mut();
+    if let Some(nb) = page_notebook(&w).filter(|nb| is_preview(app, nb)) {
+        nb.remove_page(nb.page_num(&w));
     }
-    page
+    w.to_glib_full()
 }
 
 /// Put back a page taken by detach_slot() (takes the ref)
-unsafe fn attach_slot(app: *mut AppData, slot: *mut *mut Widget, page: *mut Widget) {
-    let rp = page_state(page);
-    if !rp.is_null() && !(*app).notebook.is_null() && (*slot).is_null() {
-        if !page_notebook(page).is_null() {
-            *slot = page; // back with the editor panel or the terminal panes
-        } else {
-            insert_page(app, &*rp);
-        }
+///
+/// # Safety
+/// `app` is the application's data; `page` NULL or a page of detach_slot().
+unsafe fn attach_slot(app: *mut AppData, slot: Slot, page: *mut Widget) {
+    if page.is_null() {
+        return;
     }
-    if !page.is_null() {
-        gobject::g_object_unref(page.cast());
+    let w: gtk4::Widget = from_glib_full(page);
+    if let Some(rp) = page_state(page).filter(|_| !(*app).notebook.is_null() && (*slot_of(app, slot)).is_null()) {
+        if page_notebook(&w).is_some() {
+            *slot_of(app, slot) = page; // back with the editor panel or the terminal panes
+        } else {
+            insert_page(app, &rp);
+        }
     }
 }
 
@@ -828,7 +805,7 @@ pub unsafe extern "C" fn code_refs_detach_search(app: *mut AppData) -> *mut Widg
     if app.is_null() {
         null_mut()
     } else {
-        detach_slot(app, &mut (*app).search_page)
+        detach_slot(app, Slot::Search)
     }
 }
 
@@ -838,9 +815,9 @@ pub unsafe extern "C" fn code_refs_detach_search(app: *mut AppData) -> *mut Widg
 /// `app` is NULL or the application's data; `page` NULL or a Search page.
 pub unsafe extern "C" fn code_refs_attach_search(app: *mut AppData, page: *mut Widget) {
     if !app.is_null() {
-        attach_slot(app, &mut (*app).search_page, page);
+        attach_slot(app, Slot::Search, page);
     } else if !page.is_null() {
-        gobject::g_object_unref(page.cast());
+        drop(from_glib_full::<_, gtk4::Widget>(page));
     }
 }
 
@@ -854,12 +831,12 @@ pub unsafe extern "C" fn code_refs_workspace_hidden(app: *mut AppData, ws: *mut 
         return;
     }
     next_refs_serial(); // a lookup still running is for the workspace left: dropped
-    let page = detach_slot(app, &mut (*app).refs_page);
+    let page = detach_slot(app, Slot::Refs);
     if page.is_null() {
         return;
     }
     if !(*ws).refs_page.is_null() {
-        gobject::g_object_unref((*ws).refs_page.cast());
+        drop(from_glib_full::<_, gtk4::Widget>((*ws).refs_page));
     }
     (*ws).refs_page = page;
 }
@@ -874,7 +851,7 @@ pub unsafe extern "C" fn code_refs_workspace_shown(app: *mut AppData, ws: *mut V
     }
     let page = (*ws).refs_page;
     (*ws).refs_page = null_mut();
-    attach_slot(app, &mut (*app).refs_page, page);
+    attach_slot(app, Slot::Refs, page);
 }
 
 /// The References page of ws dropped with it
@@ -887,31 +864,39 @@ pub unsafe extern "C" fn code_refs_workspace_removed(app: *mut AppData, ws: *mut
     }
     let a = &mut *app;
     if a.current_ws >= 0 && a.current_ws < a.num_workspaces && std::ptr::eq(ws, &a.workspaces[a.current_ws as usize]) {
-        let page = detach_slot(app, &mut a.refs_page);
+        let page = detach_slot(app, Slot::Refs);
         if !page.is_null() {
+            let _owned: gtk4::Widget = from_glib_full(page);
             remove_page(app, page); // still in the editor panel shown
-            gobject::g_object_unref(page.cast());
         }
     }
     if !(*ws).refs_page.is_null() {
-        gobject::g_object_unref((*ws).refs_page.cast());
+        drop(from_glib_full::<_, gtk4::Widget>((*ws).refs_page));
         (*ws).refs_page = null_mut();
     }
 }
 
 /// page has the focus, or is the current page of the preview notebook,
 /// and shows
+///
+/// # Safety
+/// `app` is the application's data; `page` NULL or a widget.
 unsafe fn page_shown(app: *mut AppData, page: *mut Widget) -> bool {
     if page.is_null() || (*app).notebook.is_null() {
         return false;
     }
-    let focus = if (*app).window.is_null() { null_mut() } else { gtk::gtk_window_get_focus((*app).window.cast()) };
-    let focused = !focus.is_null() && (focus == page || gtk::gtk_widget_is_ancestor(focus, page) != FALSE);
-    let nb: *mut gtk::GtkNotebook = (*app).notebook.cast();
-    if !focused && gtk::gtk_notebook_get_current_page(nb) != gtk::gtk_notebook_page_num(nb, page) {
+    let w = widget(page);
+    let focus = if (*app).window.is_null() {
+        None
+    } else {
+        GtkWindowExt::focus(&from_glib_none::<_, gtk4::Window>((*app).window))
+    };
+    let focused = focus.is_some_and(|f| f == w || f.is_ancestor(&w));
+    let nb: gtk4::Notebook = from_glib_none((*app).notebook.cast::<gtk::GtkNotebook>());
+    if !focused && (nb.current_page().is_none() || nb.current_page() != nb.page_num(&w)) {
         return false;
     }
-    gtk::gtk_widget_get_mapped(page) != FALSE
+    w.is_mapped()
 }
 
 /// Close the References or Search tab if it has the focus or is the
@@ -923,10 +908,10 @@ pub unsafe extern "C" fn code_refs_close_shown(app: *mut AppData) -> Gboolean {
     if app.is_null() {
         return FALSE;
     }
-    for page in [(*app).refs_page, (*app).search_page] {
-        let rp = page_state(page);
-        if !rp.is_null() && page_shown(app, page) {
-            on_close_clicked(null_mut(), rp.cast());
+    for slot in [Slot::Refs, Slot::Search] {
+        let page = *slot_of(app, slot);
+        if page_state(page).is_some() && page_shown(app, page) {
+            close_slot(app, slot);
             return TRUE;
         }
     }
@@ -942,24 +927,20 @@ pub unsafe extern "C" fn code_refs_open(app: *mut AppData, search: Gboolean) -> 
     if app.is_null() {
         return null_mut();
     }
-    let slot: *mut *mut Widget = if search != FALSE { &mut (*app).search_page } else { &mut (*app).refs_page };
-    let fresh = (*slot).is_null();
-    let rp = ensure_page(app, slot, if search != FALSE { tr_static("Search") } else { tr_static("References") });
-    if rp.is_null() {
+    let slot = if search != FALSE { Slot::Search } else { Slot::Refs };
+    let fresh = (*slot_of(app, slot)).is_null();
+    let Some(rp) = ensure_page(app, slot, &if search != FALSE { tr("Search") } else { tr("References") }) else {
         return null_mut();
-    }
+    };
     if fresh {
         let empty = if search != FALSE {
-            tr_static("No search yet — press Ctrl+Shift+F to search in files")
+            tr("No search yet — press Ctrl+Shift+F to search in files")
         } else {
-            tr_static("No references yet — press Shift+F12 on a name in an editor tab")
+            tr("No references yet — press Shift+F12 on a name in an editor tab")
         };
-        let markup = gffi::g_markup_printf_escaped(c"<span foreground=\"%s\">%s</span>".as_ptr(),
-                                                   palette_color(PAL_FG_SUBTLE as c_int).as_ptr(), empty);
-        gtk::gtk_label_set_markup((*rp).header.cast(), markup);
-        gffi::g_free(markup.cast());
+        set_markup(&rp.header, &colored(PAL_FG_SUBTLE, empty.to_bytes()));
     }
-    (*rp).page
+    rp.page
 }
 
 /// Close the References or Search page when open
@@ -970,8 +951,8 @@ pub unsafe extern "C" fn code_refs_close(app: *mut AppData, search: Gboolean) {
     if app.is_null() {
         return;
     }
-    let rp = page_state(if search != FALSE { (*app).search_page } else { (*app).refs_page });
-    if !rp.is_null() {
-        on_close_clicked(null_mut(), rp.cast());
+    let slot = if search != FALSE { Slot::Search } else { Slot::Refs };
+    if page_state(*slot_of(app, slot)).is_some() {
+        close_slot(app, slot);
     }
 }
