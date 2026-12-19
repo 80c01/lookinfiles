@@ -33,7 +33,7 @@ use crate::theme::theme::theme_add_css_str;
 use crate::widgets::focus_route::{focus_route_return, focus_route_return_target};
 use crate::widgets::panels::paned_use_thin_handle;
 use gtk4::gio;
-use gtk4::glib::translate::{from_glib_full, from_glib_none, IntoGlibPtr};
+use gtk4::glib::translate::{from_glib_borrow, from_glib_full, from_glib_none, IntoGlibPtr};
 use gtk4::glib::{self, ControlFlow, SourceId};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
@@ -120,7 +120,8 @@ impl Drop for DeepSearchTab {
 /// # Safety
 /// `w` is NULL or a live widget.
 unsafe fn wrap(w: *mut Widget) -> Option<gtk4::Widget> {
-    (!w.is_null()).then(|| from_glib_none(w))
+    // borrowed, then referenced: a floating widget stays floating
+    (!w.is_null()).then(|| from_glib_borrow::<_, gtk4::Widget>(w).clone())
 }
 
 /// The page of the application, or None
