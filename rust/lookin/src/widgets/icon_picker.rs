@@ -1,14 +1,15 @@
 //! The icon picker of dialogs (widgets/icon_picker.rs): a grid of toggle
 //! buttons, one per theme glyph (icons.rs), exactly one active.
 //!
-//! Rust API: `new()` and `icon()`; icon_picker_new() / icon_picker_get_icon()
-//! are thin C-shaped wrappers for the callers holding raw pointers.
+//! Its API: `new()` and `icon()`.
 
-use crate::gtk_glue::{self, GtkWidget};
+#![forbid(unsafe_code)]
+
+use crate::gtk_glue;
 use crate::theme::icons::glyph_image;
 use gtk4::prelude::*;
 use std::cell::Cell;
-use std::ffi::{c_char, c_void, CStr};
+use std::ffi::CStr;
 use std::rc::Rc;
 
 const PER_ROW: i32 = 11;
@@ -68,37 +69,4 @@ pub fn new(icons: &[&'static CStr], selected: Option<&CStr>, on_changed: Option<
 /// picker is not a picker
 pub fn icon(picker: &impl IsA<gtk4::Widget>) -> Option<&'static CStr> {
     gtk_glue::rust_data::<_, PickerState>(picker.upcast_ref::<gtk4::Widget>(), STATE_KEY).and_then(|s| s.icon.get())
-}
-
-/// IconPickerChanged
-type Changed = unsafe extern "C" fn(icon: *const c_char, data: *mut c_void);
-
-/// new() for C-shaped callers: `icons` a NULL-terminated array of static
-/// glyph names; on_changed (may be NULL) gets the chosen name and data
-///
-/// # Safety
-/// `icons` is a NULL-terminated array of static C strings, `selected` NULL
-/// or a C string; data lives as long as the picker.
-pub unsafe extern "C" fn icon_picker_new(icons: *const *const c_char, selected: *const c_char, on_changed: Option<Changed>, data: *mut c_void) -> *mut GtkWidget {
-    let mut names: Vec<&'static CStr> = Vec::new();
-    let mut i = 0;
-    while !(*icons.add(i)).is_null() {
-        names.push(CStr::from_ptr(*icons.add(i)));
-        i += 1;
-    }
-    let selected = if selected.is_null() { None } else { Some(CStr::from_ptr(selected)) };
-    let callback = on_changed.map(|f| -> IconPickerCallback {
-        // SAFETY: the caller's function and data, alive with the picker
-        Box::new(move |icon: &'static CStr| unsafe { f(icon.as_ptr(), data) })
-    });
-    gtk_glue::to_c(new(&names, selected, callback))
-}
-
-/// icon() for C-shaped callers: a string of the icons given, NULL when none
-/// is active
-///
-/// # Safety
-/// `picker` is a widget of icon_picker_new().
-pub unsafe extern "C" fn icon_picker_get_icon(picker: *mut GtkWidget) -> *const c_char {
-    icon(&*gtk_glue::borrow_c(picker)).map_or(std::ptr::null(), CStr::as_ptr)
 }
