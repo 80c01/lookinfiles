@@ -88,7 +88,7 @@ pub unsafe extern "C" fn bookmarks_activate_selected(app: *mut AppData) {
         browser_open(app, target);
         return;
     }
-    if bookmark_target_is_uri(target) != FALSE {
+    if bookmark_target_is_uri(crate::glib::cstr(target).unwrap_or_default()) {
         let mut err: *mut gffi::GError = null_mut();
         let err_out = (&mut err as *mut *mut gffi::GError).cast();
         if crate::test_hooks::g_app_info_launch_default_for_uri(target, null_mut(), err_out) == FALSE {

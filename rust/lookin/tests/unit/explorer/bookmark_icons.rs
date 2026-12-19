@@ -11,14 +11,14 @@ use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_types::AppData;
 use lookin::core::path_kind::{path_kind_check, path_kind_clear, path_kind_lookup};
 use lookin::explorer::bookmark_icons::{bookmark_icon_apply, bookmark_icon_check, bookmark_target_is_uri};
-use lookin::explorer::explorer_row::{explorer_row_append, explorer_row_append_container, explorer_row_new_root, explorer_row_set_label, ExplorerRow};
+use lookin::explorer::explorer_row::{explorer_row_append, explorer_row_append_container, explorer_row_new_root, explorer_row_set_label, ExplorerRow, RowObj};
 use lookin::explorer::explorer_tree::{explorer_tree_get_root, explorer_tree_get_widget, explorer_tree_new, explorer_tree_select, explorer_tree_set_expanded};
 use lookin::search::deep_search_store::deep_search_target_make;
 use lookin::workspace::session_store::session_target_make;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_void, CStr, CString};
 use std::path::PathBuf;
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -85,9 +85,7 @@ fn wait_kind(path: &CStr) {
 }
 
 fn is_uri_of(t: Option<&str>) -> bool {
-    let c = t.map(cstr);
-    // SAFETY: NULL or a C string
-    unsafe { bookmark_target_is_uri(c.as_ref().map_or(null(), |c| c.as_ptr())) != 0 }
+    bookmark_target_is_uri(t.unwrap_or_default().as_bytes())
 }
 
 fn is_uri() {
@@ -109,7 +107,7 @@ fn s(p: *const std::ffi::c_char) -> Option<&'static str> {
 fn assert_icon(row: Row, icon: &str, glyph: &str) {
     // SAFETY: a live row
     unsafe {
-        bookmark_icon_apply(row);
+        bookmark_icon_apply(&RowObj::from_raw(row).unwrap());
         assert_eq!(s((*row).icon_name), Some(icon));
         assert_eq!(s((*row).glyph), Some(glyph));
         assert_eq!(s((*row).label), s((*row).name));
@@ -164,8 +162,7 @@ fn apply() {
 }
 
 fn icon_check(app: *mut AppData, target: &CStr) {
-    // SAFETY: NULL or the case's app, a C string
-    unsafe { bookmark_icon_check(app, target.as_ptr()) };
+    bookmark_icon_check(app, target.to_bytes());
 }
 
 fn set_label(row: Row, label: &str) {

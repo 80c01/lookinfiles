@@ -277,6 +277,13 @@ pub unsafe extern "C" fn tree_nav_unblock_selection_handler(app: *mut AppData) {
     block_selection_handler(app, false);
 }
 
+/// The view of the explorer panel (SIDEBAR_VIEW_...), None without the
+/// application (`app` NULL or the application)
+pub fn explorer_view(app: *mut AppData) -> Option<c_int> {
+    // SAFETY: app NULL or the application (step 6)
+    (!app.is_null()).then(|| unsafe { (*app).sidebar_view })
+}
+
 /// Switch the explorer panel to view (SIDEBAR_VIEW_...); TRUE when it changed
 ///
 /// # Safety

@@ -681,7 +681,7 @@ unsafe fn show_selected_row(app: *mut AppData) {
     // row again once known
     let bookmark = is(type_, c"bookmark");
     let bm_kind = if bookmark { path_kind_lookup(crate::glib::cstr(full).unwrap_or_default()) } else { PATH_KIND_UNKNOWN };
-    if bookmark && bm_kind == PATH_KIND_UNKNOWN && bookmark_target_is_uri(full) == FALSE {
+    if bookmark && bm_kind == PATH_KIND_UNKNOWN && !bookmark_target_is_uri(crate::glib::cstr(full).unwrap_or_default()) {
         glib::g_free(summary.cast());
         summary = glib::g_strdup_printf(tr("%s\n%s\n\n(waiting for the file system…)\n").as_ptr(), name, full);
     }

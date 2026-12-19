@@ -12,6 +12,7 @@ use crate::core::app_types::AppData;
 use crate::explorer::bookmark_dialog::{bookmark_default_name, bookmark_display_location, bookmark_item_dialog,
                                        bookmark_message, BookmarkDialogSpec};
 use crate::explorer::bookmark_icons::{bookmark_icon_apply, bookmark_icon_check};
+use crate::explorer::explorer_row::RowObj;
 use crate::explorer::explorer_row::{explorer_row_append, explorer_row_append_container, explorer_row_child,
                                     explorer_row_find, explorer_row_is, explorer_row_n_children, explorer_row_set_badge,
                                     explorer_row_set_bm_id, explorer_row_set_glyph, ExplorerRow};
@@ -410,12 +411,14 @@ unsafe fn bm_append_children(app: *mut AppData, parent: *mut ExplorerRow, pos: &
                 bm_append_placeholder(row, tr_static("  (empty)"));
             }
         } else {
-            bookmark_icon_check(app, target.as_ptr());
+            bookmark_icon_check(app, target.as_bytes());
             let loc = bookmark_display_location(target.as_ptr());
             let badge = gffi::g_markup_printf_escaped(c"<span foreground=\"%s\" size=\"small\">%s</span>".as_ptr(),
                                                       palette_color(PAL_FG_FAINT as c_int).as_ptr(), loc);
             let row = explorer_row_append(parent, c"bookmark".as_ptr(), name.as_ptr(), name.as_ptr(), target.as_ptr());
-            bookmark_icon_apply(row);
+            if let Some(r) = RowObj::from_raw(row) {
+                bookmark_icon_apply(&r);
+            }
             explorer_row_set_badge(row, badge);
             explorer_row_set_bm_id(row, id);
             gffi::g_free(badge.cast());

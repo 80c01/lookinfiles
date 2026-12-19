@@ -59,7 +59,7 @@ pub unsafe extern "C" fn bookmark_display_location(target: *const c_char) -> *mu
     if crate::glib::cstr(target).and_then(deep_search_target_id).is_some() {
         return gffi::g_strdup(tr_static("Saved search"));
     }
-    if bookmark_target_is_uri(target) != FALSE {
+    if bookmark_target_is_uri(crate::glib::cstr(target).unwrap_or_default()) {
         return gffi::g_strdup(target);
     }
     let home = gffi::g_get_home_dir();
@@ -84,7 +84,7 @@ pub unsafe extern "C" fn bookmark_normalize_target(text: *const c_char, base_dir
         gffi::g_free(t.cast());
         return null_mut();
     }
-    if bookmark_target_is_uri(t) != FALSE {
+    if bookmark_target_is_uri(crate::glib::cstr(t).unwrap_or_default()) {
         if gffi::g_ascii_strcasecmp(gffi::g_uri_peek_scheme(t), c"file".as_ptr()) != 0 {
             return t;
         }
@@ -115,7 +115,7 @@ pub unsafe extern "C" fn bookmark_default_name(target: *const c_char) -> *mut c_
     if target.is_null() || *target == 0 {
         return gffi::g_strdup(c"".as_ptr());
     }
-    if bookmark_target_is_uri(target) != FALSE {
+    if bookmark_target_is_uri(crate::glib::cstr(target).unwrap_or_default()) {
         let uri = gffi::g_uri_parse(target, gffi::G_URI_FLAGS_NONE, null_mut());
         let mut name = null_mut();
         if !uri.is_null() {
