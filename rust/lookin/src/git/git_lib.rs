@@ -216,3 +216,38 @@ pub fn git_lib_signature_date(time: i64, offset: c_int) -> String {
         abs % 60
     )
 }
+
+/// The repository whose work tree starts at root (no search upwards),
+/// None if none (or bare): git_lib_open() for the modules on the git2 crate
+pub fn git_lib_repo(root: &[u8]) -> Option<git2::Repository> {
+    let repo = git2::Repository::open_ext(
+        glib::path_from_bytes(root),
+        git2::RepositoryOpenFlags::NO_SEARCH,
+        std::iter::empty::<&std::ffi::OsStr>(),
+    )
+    .ok()?;
+    (!repo.is_bare()).then_some(repo)
+}
+
+/// A diff printed as git prints its patch (git_lib_patch_text() of each
+/// line), for the modules on the git2 crate
+pub fn git_lib_diff_patch(diff: &git2::Diff) -> Result<Vec<u8>, git2::Error> {
+    let mut out = Vec::new();
+    diff.print(git2::DiffFormat::Patch, |delta, _hunk, line| {
+        let no_content = delta.old_file().size() == 0 && delta.new_file().size() == 0;
+        git_lib_patch_text(&mut out, line.origin() as u8, line.content(), no_content);
+        true
+    })?;
+    Ok(out)
+}
+
+/// Shortest unique abbreviation of an object, like git's %h (git2)
+pub fn git_lib_object_short_id(obj: &git2::Object) -> Vec<u8> {
+    match obj.short_id() {
+        Ok(buf) => buf.split(|&c| c == 0).next().unwrap_or(&[]).to_vec(),
+        Err(_) => {
+            let full = obj.id().to_string();
+            full.as_bytes()[..full.len().min(7)].to_vec()
+        }
+    }
+}
