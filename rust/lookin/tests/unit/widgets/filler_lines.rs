@@ -12,7 +12,7 @@ use std::ptr::null_mut;
 pub const SUITE: Suite = Suite {
     name: "filler_lines",
     display: true,
-    cases: &[("wrap", wrap), ("lines", lines), ("long_text", long_text), ("not_wrapped", not_wrapped)],
+    cases: &[("wrap", wrap), ("lines", lines), ("long_text", long_text), ("not_wrapped", not_wrapped), ("safe_api", safe_api)],
     ..Suite::BASE
 };
 
@@ -131,4 +131,25 @@ fn not_wrapped() {
         set(null_mut(), true);
         glib::gobject_ffi::g_object_unref(view.cast());
     }
+}
+
+/// The Rust API: wrap() and set()
+fn safe_api() {
+    use gtk4::prelude::*;
+    use lookin::widgets::filler_lines as fl;
+    if no_display() {
+        return;
+    }
+    let view = gtk4::TextView::new();
+    let scroll = gtk4::ScrolledWindow::new();
+    scroll.set_child(Some(&view));
+    let overlay = fl::wrap(&scroll, &view);
+    assert!(overlay.child().as_ref() == Some(scroll.upcast_ref()));
+    let area = overlay.last_child().expect("the drawing area");
+    assert!(!area.get_visible());
+    fl::set(&view, true);
+    assert!(area.get_visible());
+    fl::set(&view, false);
+    assert!(!area.get_visible());
+    fl::set(&gtk4::TextView::new(), true);
 }

@@ -2,27 +2,21 @@
 //! (widgets/filler_lines.rs): drawn over the view (a non-targetable
 //! drawing area in an overlay), in the view's font, in its first column,
 //! scrolling with the text; colour @accent_fg (Vim's NonText).
+//!
+//! Rust API: `wrap()` and `set()`; filler_lines_wrap() / filler_lines_set()
+//! are thin wrappers for the callers holding raw pointers.
 
 use crate::gtk_glue::{self, GtkWidget};
 use crate::theme::palette::{self, PAL_ACCENT_FG};
-use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
 use gtk4::{cairo, graphene};
-use std::ffi::c_void;
+use std::rc::Rc;
 
 /// The view's data: its drawing area (not held: it goes with the overlay)
-const KEY: &std::ffi::CStr = c"lookin-filler-lines";
+const KEY: &str = "lookin-filler-lines";
 
 struct FillerLines {
     area: gtk4::glib::WeakRef<gtk4::DrawingArea>,
-}
-
-unsafe extern "C" fn free_lines(p: *mut c_void) {
-    drop(Box::from_raw(p as *mut FillerLines));
-}
-
-extern "C" {
-    fn pango_cairo_show_layout(cr: *mut c_void, layout: *mut c_void);
 }
 
 fn draw(view: &gtk4::TextView, area: &gtk4::DrawingArea, cr: &cairo::Context, height: i32) {
@@ -52,8 +46,7 @@ fn draw(view: &gtk4::TextView, area: &gtk4::DrawingArea, cr: &cairo::Context, he
     while y + step <= max_y {
         if y >= 0.0 {
             cr.move_to(q.x() as f64, y);
-            // SAFETY: a live context and layout
-            unsafe { pango_cairo_show_layout(cr.to_raw_none().cast(), ToGlibPtr::<*mut gtk4::pango::ffi::PangoLayout>::to_glib_none(&layout).0.cast()) };
+            gtk_glue::pango_cairo_show_layout(cr, &layout);
         }
         y += step;
     }
@@ -69,14 +62,9 @@ fn queue_redraw(area: &gtk4::glib::WeakRef<gtk4::DrawingArea>) {
 }
 
 /// The overlay to put in place of child (the widget showing view): child is
-/// its child, the lines are drawn over it. Hidden until filler_lines_set().
-///
-/// # Safety
-/// `child` is a widget, `view` a GtkTextView.
-pub unsafe extern "C" fn filler_lines_wrap(child: *mut GtkWidget, view: *mut GtkWidget) -> *mut GtkWidget {
+/// its child, the lines are drawn over it. Hidden until set().
+pub fn wrap(child: &impl IsA<gtk4::Widget>, view: &gtk4::TextView) -> gtk4::Overlay {
     gtk_glue::adopt();
-    let view = gtk_glue::borrow_c(view).clone().downcast::<gtk4::TextView>().expect("a GtkTextView");
-    let child = gtk_glue::borrow_c(child).clone();
     let area = gtk4::DrawingArea::new();
     area.set_can_target(false);
     area.set_can_focus(false);
@@ -87,13 +75,12 @@ pub unsafe extern "C" fn filler_lines_wrap(child: *mut GtkWidget, view: *mut Gtk
             draw(&view, area, cr, height);
         }
     });
-    let lines = Box::into_raw(Box::new(FillerLines { area: area.downgrade() }));
-    gtk_glue::set_data_full(&view, KEY, lines.cast(), Some(free_lines));
+    gtk_glue::set_rust_data(view, KEY, Rc::new(FillerLines { area: area.downgrade() }));
 
     let overlay = gtk4::Overlay::new();
     overlay.set_hexpand(true);
     overlay.set_vexpand(true);
-    overlay.set_child(Some(&child));
+    overlay.set_child(Some(child));
     overlay.add_overlay(&area);
 
     if let Some(adj) = view.vadjustment() {
@@ -105,20 +92,34 @@ pub unsafe extern "C" fn filler_lines_wrap(child: *mut GtkWidget, view: *mut Gtk
     // A short text does not change the adjustments when lines come and go
     let a = area.downgrade();
     view.buffer().connect_changed(move |_| queue_redraw(&a));
-    gtk_glue::to_c(overlay)
+    overlay
 }
 
 /// Show or hide the lines; ignored for a view not wrapped
+pub fn set(view: &impl IsA<gtk4::Widget>, shown: bool) {
+    gtk_glue::adopt();
+    let lines = gtk_glue::rust_data::<_, FillerLines>(view.upcast_ref::<gtk4::Widget>(), KEY);
+    let Some(area) = lines.and_then(|l| l.area.upgrade()) else { return };
+    area.set_visible(shown);
+    area.queue_draw();
+}
+
+/// wrap() for C-shaped callers (floating overlay)
+///
+/// # Safety
+/// `child` is a widget, `view` a GtkTextView.
+pub unsafe extern "C" fn filler_lines_wrap(child: *mut GtkWidget, view: *mut GtkWidget) -> *mut GtkWidget {
+    gtk_glue::adopt();
+    let view = gtk_glue::borrow_c(view).clone().downcast::<gtk4::TextView>().expect("a GtkTextView");
+    gtk_glue::to_c(wrap(&*gtk_glue::borrow_c(child), &view))
+}
+
+/// set() for C-shaped callers
 ///
 /// # Safety
 /// `view` is NULL or a widget.
 pub unsafe extern "C" fn filler_lines_set(view: *mut GtkWidget, shown: i32) {
-    if view.is_null() {
-        return;
+    if !view.is_null() {
+        set(&*gtk_glue::borrow_c(view), shown != 0);
     }
-    gtk_glue::adopt();
-    let lines = gtk_glue::get_data_ptr(&*gtk_glue::borrow_c(view), KEY) as *const FillerLines;
-    let Some(area) = lines.as_ref().and_then(|l| l.area.upgrade()) else { return };
-    area.set_visible(shown != 0);
-    area.queue_draw();
 }
