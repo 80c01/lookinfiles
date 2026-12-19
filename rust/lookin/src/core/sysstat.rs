@@ -3,10 +3,11 @@
 //! the rates between two of them. The numbers are read as GLib's
 //! g_ascii_strto*() read them, as the C did.
 
+#![forbid(unsafe_code)]
+
 use crate::glib;
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_char, c_double, c_int, c_uint, CStr, CString};
-use std::ptr::null_mut;
+use std::ffi::{c_char, c_double, c_int, c_uint, CString};
 use std::sync::Mutex;
 
 const SECTOR_BYTES: f64 = 512.0;
@@ -386,25 +387,15 @@ pub fn sysstat_parse_mounts(text: &[u8]) -> Vec<SysMount> {
     out
 }
 
-/// statvfs() of the mount point
-#[cfg(unix)]
-fn statvfs(path: &CStr) -> Option<libc::statvfs> {
-    // SAFETY: a C string; st is written by statvfs()
-    unsafe {
-        let mut st: libc::statvfs = std::mem::zeroed();
-        (libc::statvfs(path.as_ptr(), &mut st) == 0).then_some(st)
-    }
-}
-
 /// The sizes of a mount (statvfs()): false when they cannot be read
 pub fn sysstat_mount_fill(mount: &mut SysMount) -> bool {
     #[cfg(unix)]
     {
-        let Some(st) = statvfs(&mount.mount_point) else { return false };
-        let unit = if st.f_frsize != 0 { st.f_frsize as u64 } else { st.f_bsize as u64 };
-        mount.total = (st.f_blocks as u64).wrapping_mul(unit);
-        mount.avail = (st.f_bavail as u64).wrapping_mul(unit);
-        let free_bytes = (st.f_bfree as u64).wrapping_mul(unit);
+        let Ok(st) = nix::sys::statvfs::statvfs(mount.mount_point.as_c_str()) else { return false };
+        let unit = if st.fragment_size() != 0 { st.fragment_size() as u64 } else { st.block_size() as u64 };
+        mount.total = (st.blocks() as u64).wrapping_mul(unit);
+        mount.avail = (st.blocks_available() as u64).wrapping_mul(unit);
+        let free_bytes = (st.blocks_free() as u64).wrapping_mul(unit);
         mount.used = if mount.total > free_bytes { mount.total - free_bytes } else { 0 };
         true
     }
@@ -492,16 +483,10 @@ fn user_name(uid: u32) -> CString {
 /// The account name of uid (getpwuid_r() with the C's 1 KiB buffer)
 #[cfg(unix)]
 fn passwd_name(uid: u32) -> Option<Vec<u8>> {
-    // SAFETY: getpwuid_r() into our buffer
-    unsafe {
-        let mut pw: libc::passwd = std::mem::zeroed();
-        let mut res: *mut libc::passwd = null_mut();
-        let mut buf = [0 as c_char; 1024];
-        if libc::getpwuid_r(uid as libc::uid_t, &mut pw, buf.as_mut_ptr(), buf.len(), &mut res) == 0 && !res.is_null() && !(*res).pw_name.is_null() {
-            return Some(glib::make_valid(CStr::from_ptr((*res).pw_name).to_bytes()));
-        }
+    match nix::unistd::User::from_uid(nix::unistd::Uid::from_raw(uid)) {
+        Ok(Some(user)) => Some(user.name.into_bytes()),
+        _ => None,
     }
-    None
 }
 
 #[cfg(not(unix))]
@@ -729,10 +714,10 @@ pub fn sysstat_sample_rates(cur: &mut SysSample, prev: Option<&SysSample>) {
 pub fn sysstat_page_size() -> u64 {
     #[cfg(unix)]
     {
-        // SAFETY: sysconf() has no precondition
-        let size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
-        if size > 0 {
-            return size as u64;
+        if let Ok(Some(size)) = nix::unistd::sysconf(nix::unistd::SysconfVar::PAGE_SIZE) {
+            if size > 0 {
+                return size as u64;
+            }
         }
     }
     4096

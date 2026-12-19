@@ -40,7 +40,7 @@ gstreamer-video = { version = "0.24", optional = true }
 
 # Unix system calls (terminal pty, signals, poll, termios, users, file systems)
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.30", default-features = false, features = ["fs", "ioctl", "poll", "process", "resource", "signal", "term", "user"] }
+nix = { version = "0.30", default-features = false, features = ["feature", "fs", "ioctl", "poll", "process", "resource", "signal", "term", "user"] }
 
 # One feature per build option of rust/lookin/build.rs (OPTIONS): the
 # Makefile turns LOOKIN_HAVE into them, and build.rs checks both agree
