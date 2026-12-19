@@ -60,8 +60,10 @@ unsafe fn store(app: *mut AppData) -> *mut RemoteStore {
     (*app).remote_store.cast()
 }
 
-unsafe fn new0<T>() -> *mut T {
-    gffi::g_malloc0(std::mem::size_of::<T>()).cast()
+/// Zeroed memory of g_malloc() for a T whose all-zero value is valid
+fn new0<T>() -> *mut T {
+    // SAFETY: g_malloc0() aborts rather than return NULL
+    unsafe { gffi::g_malloc0(std::mem::size_of::<T>()).cast() }
 }
 
 /// The items of a GList
@@ -74,13 +76,6 @@ unsafe fn items<T>(mut l: *mut gffi::GList) -> Vec<*mut T> {
     out
 }
 
-unsafe fn dup(s: &[u8]) -> *mut c_char {
-    g::strdup(s)
-}
-
-unsafe fn eq(a: *const c_char, b: *const c_char) -> bool {
-    gffi::g_strcmp0(a, b) == 0
-}
 
 /// Machines in display order, owned by the store; NULL when empty
 ///
@@ -222,7 +217,7 @@ pub unsafe extern "C" fn remote_machine_disk_local(rm: *mut RemoteMachine, root:
     }
     let d = new0::<RemoteDiskMount>();
     (*d).local = gffi::g_strdup(local);
-    (*d).root = dup(&r);
+    (*d).root = g::strdup(&r);
     gffi::g_ptr_array_add((*rm).disk_mounts.cast(), d.cast());
     local
 }
@@ -273,40 +268,45 @@ unsafe extern "C" fn remote_folder_free_notify(folder: *mut c_void) {
     remote_folder_free(folder.cast());
 }
 
-unsafe fn remote_get_config_path() -> *mut c_char {
-    let app_dir = crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_config_path()));
-    gffi::g_mkdir_with_parents(app_dir, 0o700);
-    let file = gffi::g_build_filename(app_dir, REMOTES_XML_FILE.as_ptr(), null::<c_char>());
-    gffi::g_free(app_dir.cast());
-    file
+/// remotes.xml, its folder made
+fn remote_config_path() -> std::path::PathBuf {
+    let dir = crate::core::app_paths::app_config_path();
+    // Made private (as g_mkdir_with_parents(dir, 0700)): an existing
+    // folder keeps its mode
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    let _ = builder.create(&dir);
+    dir.join(REMOTES_XML_FILE.to_str().unwrap_or_default())
 }
 
 /// # Safety
 /// `app` NULL or the application, `id` NULL or a C string.
 pub unsafe extern "C" fn remote_find_by_id(app: *mut AppData, id: *const c_char) -> *mut RemoteMachine {
-    if app.is_null() || id.is_null() {
-        return null_mut();
+    match cstr(id) {
+        Some(id) if !app.is_null() => find_machine(app, id),
+        _ => null_mut(),
     }
-    for rm in items::<RemoteMachine>((*store(app)).machines) {
-        if !rm.is_null() && eq((*rm).id, id) {
-            return rm;
-        }
-    }
-    null_mut()
+}
+
+/// The machine of this id, NULL if none
+pub fn find_machine(app: *mut AppData, id: &[u8]) -> *mut RemoteMachine {
+    remote_machines(app).into_iter().find(|&rm| machine(rm).is_some_and(|m| m.id_bytes().as_deref() == Some(id))).unwrap_or(null_mut())
+}
+
+/// The folder of this id, NULL if none
+pub fn find_folder(app: *mut AppData, id: &[u8]) -> *mut RemoteFolder {
+    remote_folders(app).into_iter().find(|&f| folder(f).is_some_and(|f| f.id_bytes().as_deref() == Some(id))).unwrap_or(null_mut())
 }
 
 /// # Safety
 /// `app` NULL or the application, `id` NULL or a C string.
 pub unsafe extern "C" fn remote_folder_find(app: *mut AppData, id: *const c_char) -> *mut RemoteFolder {
-    if app.is_null() || id.is_null() {
-        return null_mut();
+    match cstr(id) {
+        Some(id) if !app.is_null() => find_folder(app, id),
+        _ => null_mut(),
     }
-    for folder in items::<RemoteFolder>((*store(app)).folders) {
-        if !folder.is_null() && eq((*folder).id, id) {
-            return folder;
-        }
-    }
-    null_mut()
 }
 
 /// Folder of a machine, NULL at the top level (or when its folder is gone)
@@ -326,7 +326,7 @@ unsafe fn folder_name(name: *const c_char) -> *mut c_char {
     if !name.is_null() && *name != 0 {
         gffi::g_strdup(name)
     } else {
-        dup(b"Folder")
+        g::strdup(b"Folder")
     }
 }
 
@@ -364,7 +364,7 @@ pub unsafe extern "C" fn remote_folder_remove(app: *mut AppData, folder: *mut Re
         return;
     }
     for rm in items::<RemoteMachine>((*store(app)).machines) {
-        if !rm.is_null() && eq((*rm).folder_id, (*folder).id) {
+        if !rm.is_null() && cstr((*rm).folder_id) == cstr((*folder).id) {
             remote_machine_set_folder(rm, null());
         }
     }
@@ -378,13 +378,8 @@ pub unsafe extern "C" fn remote_folder_remove(app: *mut AppData, folder: *mut Re
 /// # Safety
 /// `app` NULL or the application, `folder` NULL or a folder.
 pub unsafe extern "C" fn remote_folder_count(app: *mut AppData, folder: *const RemoteFolder) -> c_uint {
-    if app.is_null() || folder.is_null() {
-        return 0;
-    }
-    items::<RemoteMachine>((*store(app)).machines)
-        .into_iter()
-        .filter(|&rm| !rm.is_null() && eq((*rm).folder_id, (*folder).id))
-        .count() as c_uint
+    let Some(id) = folder.as_ref().and_then(RemoteFolder::id_bytes).filter(|_| !app.is_null()) else { return 0 };
+    remote_machines(app).into_iter().filter_map(machine).filter(|m| m.folder_id_bytes().as_deref() == Some(&id[..])).count() as c_uint
 }
 
 /// Put a machine in a folder (NULL: top level)
@@ -420,125 +415,216 @@ pub unsafe extern "C" fn remote_get_active_machine(app: *mut AppData) -> *mut Re
 
 // --- XML and SSH config persistence ----------------------------------------
 
-/// The attribute values of names
-unsafe fn attributes<const N: usize>(names: *mut *const c_char, values: *mut *const c_char, keys: [&[u8]; N])
-                                     -> [*const c_char; N] {
-    let mut out = [null::<c_char>(); N];
-    let mut i = 0;
-    while !(*names.add(i)).is_null() {
-        let name = CStr::from_ptr(*names.add(i)).to_bytes();
-        if let Some(k) = keys.iter().position(|k| *k == name) {
-            out[k] = *values.add(i);
+/// A field of a machine or folder (an owned C string, NULL for none)
+fn field(p: *const c_char) -> Option<Vec<u8>> {
+    // SAFETY: the fields are NULL or C strings owned by their machine
+    unsafe { cstr(p) }.map(<[u8]>::to_vec)
+}
+
+/// Replace an owned C string field
+fn set_field(f: &mut *mut c_char, v: Option<&[u8]>) {
+    // SAFETY: the field is NULL or a string of g_malloc() it owns
+    unsafe { gffi::g_free((*f).cast()) };
+    *f = v.map_or(null_mut(), g::strdup);
+}
+
+impl RemoteMachine {
+    /// A new machine of g_malloc() (the C frees it with g_free()), every
+    /// field NULL or 0
+    pub fn alloc() -> *mut RemoteMachine {
+        // zeroed memory is a valid machine (NULL strings, 0)
+        new0::<RemoteMachine>()
+    }
+    pub fn id_bytes(&self) -> Option<Vec<u8>> {
+        field(self.id)
+    }
+    pub fn name_bytes(&self) -> Option<Vec<u8>> {
+        field(self.name)
+    }
+    pub fn host_bytes(&self) -> Option<Vec<u8>> {
+        field(self.host)
+    }
+    pub fn user_bytes(&self) -> Option<Vec<u8>> {
+        field(self.user)
+    }
+    pub fn remote_path_bytes(&self) -> Option<Vec<u8>> {
+        field(self.remote_path)
+    }
+    pub fn identity_file_bytes(&self) -> Option<Vec<u8>> {
+        field(self.identity_file)
+    }
+    pub fn mount_point_bytes(&self) -> Option<Vec<u8>> {
+        field(self.mount_point)
+    }
+    pub fn folder_id_bytes(&self) -> Option<Vec<u8>> {
+        field(self.folder_id)
+    }
+    /// Its name, else its host
+    pub fn display_name(&self) -> Vec<u8> {
+        self.name_bytes().or_else(|| self.host_bytes()).unwrap_or_default()
+    }
+    pub fn set_id(&mut self, v: Option<&[u8]>) {
+        set_field(&mut self.id, v)
+    }
+    pub fn set_name(&mut self, v: Option<&[u8]>) {
+        set_field(&mut self.name, v)
+    }
+    pub fn set_host(&mut self, v: Option<&[u8]>) {
+        set_field(&mut self.host, v)
+    }
+    pub fn set_user(&mut self, v: Option<&[u8]>) {
+        set_field(&mut self.user, v)
+    }
+    pub fn set_remote_path(&mut self, v: Option<&[u8]>) {
+        set_field(&mut self.remote_path, v)
+    }
+    pub fn set_identity_file(&mut self, v: Option<&[u8]>) {
+        set_field(&mut self.identity_file, v)
+    }
+    pub fn set_mount_point(&mut self, v: Option<&[u8]>) {
+        set_field(&mut self.mount_point, v)
+    }
+    pub fn set_folder_id(&mut self, v: Option<&[u8]>) {
+        set_field(&mut self.folder_id, v)
+    }
+}
+
+impl RemoteFolder {
+    pub fn id_bytes(&self) -> Option<Vec<u8>> {
+        field(self.id)
+    }
+    pub fn name_bytes(&self) -> Option<Vec<u8>> {
+        field(self.name)
+    }
+    pub fn icon_bytes(&self) -> Option<Vec<u8>> {
+        field(self.icon)
+    }
+    pub fn set_name(&mut self, v: Option<&[u8]>) {
+        set_field(&mut self.name, v)
+    }
+}
+
+/// The machine behind a pointer of the store
+fn machine<'a>(rm: *mut RemoteMachine) -> Option<&'a mut RemoteMachine> {
+    // SAFETY: NULL or a live machine of the store (main thread)
+    unsafe { rm.as_mut() }
+}
+
+fn folder<'a>(f: *mut RemoteFolder) -> Option<&'a mut RemoteFolder> {
+    // SAFETY: NULL or a live folder of the store (main thread)
+    unsafe { f.as_mut() }
+}
+
+/// The machines of the store, in display order
+pub fn remote_machines(app: *mut AppData) -> Vec<*mut RemoteMachine> {
+    // SAFETY: NULL or the application; the store's list
+    unsafe { items::<RemoteMachine>(remote_machine_list(app)) }.into_iter().filter(|rm| !rm.is_null()).collect()
+}
+
+/// The folders of the store, in display order
+pub fn remote_folders(app: *mut AppData) -> Vec<*mut RemoteFolder> {
+    // SAFETY: NULL or the application; the store's list
+    unsafe { items::<RemoteFolder>(remote_folder_list(app)) }.into_iter().filter(|f| !f.is_null()).collect()
+}
+
+fn append_machine(app: *mut AppData, rm: *mut RemoteMachine) {
+    // SAFETY: the application; the store takes the machine
+    unsafe { remote_machine_add(app, rm) };
+}
+
+fn append_folder(app: *mut AppData, f: *mut RemoteFolder) {
+    // SAFETY: the application; the store takes the folder
+    unsafe {
+        let s = store(app);
+        (*s).folders = gffi::g_list_append((*s).folders, f.cast());
+    }
+}
+
+fn folder_known(app: *mut AppData, id: &[u8]) -> bool {
+    remote_folders(app).into_iter().filter_map(folder).any(|f| f.id_bytes().as_deref() == Some(id))
+}
+
+/// The remotes.xml reader: folders and machines appended to the store
+struct RemotesXml {
+    app: *mut AppData,
+}
+
+impl g::MarkupHandler for RemotesXml {
+    fn start(&mut self, name: &[u8], attrs: &[(&[u8], &[u8])]) -> g::MarkupFlow {
+        let attr = |k: &[u8]| attrs.iter().find(|(n, _)| *n == k).map(|&(_, v)| v);
+        if name == b"folder" {
+            // <folder id="" name="" icon="" expanded=""/>
+            let Some(id) = attr(b"id").filter(|i| !i.is_empty() && !folder_known(self.app, i)) else {
+                return g::MarkupFlow::Go;
+            };
+            let name = attr(b"name").filter(|n| !n.is_empty()).unwrap_or(b"Folder");
+            // zeroed memory is a valid folder
+            let f = new0::<RemoteFolder>();
+            if let Some(fo) = folder(f) {
+                fo.id = g::strdup(id);
+                fo.name = g::strdup(name);
+                fo.icon = bookmark_folder_icon_normalize(attr(b"icon")).as_ptr();
+                fo.expanded = (attr(b"expanded") != Some(b"false")) as Gboolean;
+            }
+            append_folder(self.app, f);
+        } else if name == b"machine" {
+            // <machine id="" name="" host="" user="" port="" path="" key="" folder=""/>
+            let Some(host) = attr(b"host").filter(|h| !h.is_empty()) else { return g::MarkupFlow::Go };
+            let rm = RemoteMachine::alloc();
+            if let Some(m) = machine(rm) {
+                let id = attr(b"id").map_or_else(|| format!("rem_{}", glib::random_int()).into_bytes(), <[u8]>::to_vec);
+                m.set_id(Some(&id));
+                m.set_name(Some(attr(b"name").unwrap_or(host)));
+                m.set_host(Some(host));
+                m.set_user(Some(attr(b"user").unwrap_or(b"")));
+                let port = attr(b"port").map_or(0, g::atoi);
+                m.port = if port > 0 { port } else { 22 };
+                m.set_remote_path(Some(attr(b"path").unwrap_or(b"~")));
+                m.set_identity_file(Some(attr(b"key").unwrap_or(b"")));
+                m.from_ssh_config = FALSE;
+                m.is_connected = FALSE;
+                m.set_folder_id(attr(b"folder").filter(|f| !f.is_empty()));
+            }
+            append_machine(self.app, rm);
         }
-        i += 1;
+        g::MarkupFlow::Go
     }
-    out
-}
-
-/// <folder id="" name="" icon="" expanded=""/> in remotes.xml
-unsafe fn parse_folder_element(app: *mut AppData, names: *mut *const c_char, values: *mut *const c_char) {
-    let [id, name, icon, expanded] = attributes(names, values, [b"id", b"name", b"icon", b"expanded"]);
-    if id.is_null() || *id == 0 || !remote_folder_find(app, id).is_null() {
-        return;
-    }
-    let folder = new0::<RemoteFolder>();
-    (*folder).id = gffi::g_strdup(id);
-    (*folder).name = folder_name(name);
-    (*folder).icon = bookmark_folder_icon_normalize(crate::glib::cstr(icon)).as_ptr();
-    (*folder).expanded = (gffi::g_strcmp0(expanded, c"false".as_ptr()) != 0) as Gboolean;
-    let s = store(app);
-    (*s).folders = gffi::g_list_append((*s).folders, folder.cast());
-}
-
-/// <machine id="" name="" host="" user="" port="" path="" key="" folder=""/> in remotes.xml
-unsafe extern "C" fn on_remotes_xml_start(_ctx: *mut gffi::GMarkupParseContext, element: *const c_char,
-                                          names: *mut *const c_char, values: *mut *const c_char, user_data: *mut c_void,
-                                          _error: *mut *mut gffi::GError) {
-    let app = user_data as *mut AppData;
-    if eq(element, c"folder".as_ptr()) {
-        parse_folder_element(app, names, values);
-        return;
-    }
-    if !eq(element, c"machine".as_ptr()) {
-        return;
-    }
-    let [id, name, host, user, port_str, remote_path, key, folder_id] =
-        attributes(names, values, [b"id", b"name", b"host", b"user", b"port", b"path", b"key", b"folder"]);
-    if host.is_null() || *host == 0 {
-        return;
-    }
-    let or = |p: *const c_char, d: *const c_char| if p.is_null() { d } else { p };
-    let rm = new0::<RemoteMachine>();
-    (*rm).id = if id.is_null() {
-        gffi::g_strdup_printf(c"rem_%u".as_ptr(), gffi::g_random_int())
-    } else {
-        gffi::g_strdup(id)
-    };
-    (*rm).name = gffi::g_strdup(or(name, host));
-    (*rm).host = gffi::g_strdup(host);
-    (*rm).user = gffi::g_strdup(or(user, c"".as_ptr()));
-    let port = cstr(port_str).map_or(0, g::atoi);
-    (*rm).port = if !port_str.is_null() && port > 0 { port } else { 22 };
-    (*rm).remote_path = gffi::g_strdup(or(remote_path, c"~".as_ptr()));
-    (*rm).identity_file = gffi::g_strdup(or(key, c"".as_ptr()));
-    (*rm).from_ssh_config = FALSE;
-    (*rm).is_connected = FALSE;
-    (*rm).mount_point = null_mut();
-    (*rm).folder_id = if !folder_id.is_null() && *folder_id != 0 { gffi::g_strdup(folder_id) } else { null_mut() };
-    let s = store(app);
-    (*s).machines = gffi::g_list_append((*s).machines, rm.cast());
 }
 
 /// Append the machines saved in remotes.xml to the machine list (entities decoded)
-unsafe fn parse_remotes_xml(app: *mut AppData, path: *const c_char) {
-    let mut contents: *mut c_char = null_mut();
-    let mut length: usize = 0;
-    if gffi::g_file_get_contents(path, (&mut contents as *mut *mut c_char).cast(), &mut length, null_mut()) == FALSE || contents.is_null() {
-        return;
+fn parse_remotes_xml(app: *mut AppData, path: &std::path::Path) {
+    let Ok(contents) = std::fs::read(path) else { return };
+    if let Err(e) = g::markup_parse(&contents, 0, &mut RemotesXml { app }) {
+        eprintln!("[ remotes.xml: {} ]", e.message());
     }
-    let parser = gffi::GMarkupParser { start_element: Some(on_remotes_xml_start), end_element: None, text: None,
-                                       passthrough: None, error: None };
-    let ctx = gffi::g_markup_parse_context_new(&parser, 0, app.cast(), None);
-    let mut err: *mut gffi::GError = null_mut();
-    if gffi::g_markup_parse_context_parse(ctx, contents, length as isize, &mut err) == FALSE
-        || gffi::g_markup_parse_context_end_parse(ctx, &mut err) == FALSE
-    {
-        let message = if err.is_null() { c"parse error".as_ptr() } else { (*err).message };
-        gffi::g_printerr(c"[ remotes.xml: %s ]\n".as_ptr(), message);
-        if !err.is_null() {
-            gffi::g_error_free(err);
-        }
-    }
-    gffi::g_markup_parse_context_free(ctx);
-    gffi::g_free(contents.cast());
 }
 
 /// Add cur to the machines unless one has its name or host; else free it
-unsafe fn add_unless_known(app: *mut AppData, cur: *mut RemoteMachine) {
-    let exists = items::<RemoteMachine>((*store(app)).machines)
-        .into_iter()
-        .any(|e| !e.is_null() && (eq((*e).name, (*cur).name) || eq((*e).host, (*cur).host)));
-    if !exists {
-        let s = store(app);
-        (*s).machines = gffi::g_list_append((*s).machines, cur.cast());
+fn add_unless_known(app: *mut AppData, cur: *mut RemoteMachine) {
+    let Some(c) = machine(cur) else { return };
+    let (name, host) = (c.name_bytes(), c.host_bytes());
+    let exists = remote_machines(app).into_iter().filter_map(machine).any(|e| e.name_bytes() == name || e.host_bytes() == host);
+    if exists {
+        // SAFETY: a machine of g_malloc() no one else holds
+        unsafe { remote_machine_free(cur) };
     } else {
-        remote_machine_free(cur);
+        append_machine(app, cur);
     }
 }
 
-unsafe fn parse_ssh_config(app: *mut AppData) {
-    let home = gffi::g_get_home_dir();
-    if home.is_null() {
-        return;
+/// The machine read so far kept if it has a host, else freed
+fn end_host(app: *mut AppData, cur: *mut RemoteMachine) {
+    if machine(cur).is_some_and(|c| c.host_bytes().is_some_and(|h| !h.is_empty())) {
+        add_unless_known(app, cur);
+    } else if !cur.is_null() {
+        // SAFETY: a machine of g_malloc() no one else holds
+        unsafe { remote_machine_free(cur) };
     }
-    let cfg_path = gffi::g_build_filename(home, c".ssh".as_ptr(), c"config".as_ptr(), null::<c_char>());
-    let mut contents: *mut c_char = null_mut();
-    if gffi::g_file_get_contents(cfg_path, (&mut contents as *mut *mut c_char).cast(), null_mut(), null_mut()) == FALSE || contents.is_null() {
-        gffi::g_free(cfg_path.cast());
-        return;
-    }
-    gffi::g_free(cfg_path.cast());
-    let text = g::take(contents).unwrap_or_default();
+}
+
+fn parse_ssh_config(app: *mut AppData) {
+    let Some(home) = glib::home_dir().into_os_string().into_string().ok().filter(|h| !h.is_empty()) else { return };
+    let Ok(text) = std::fs::read(std::path::Path::new(&home).join(".ssh").join("config")) else { return };
 
     let mut cur: *mut RemoteMachine = null_mut();
     for raw in text.split(|&c| c == b'\n') {
@@ -554,51 +640,39 @@ unsafe fn parse_ssh_config(app: *mut AppData) {
         let key = clean[0];
         let val = clean[1];
         if g::ascii_casecmp(key, b"Host").is_eq() {
-            if !cur.is_null() && !(*cur).host.is_null() && *(*cur).host != 0 {
-                add_unless_known(app, cur);
-                cur = null_mut();
-            } else if !cur.is_null() {
-                remote_machine_free(cur);
-                cur = null_mut();
-            }
+            end_host(app, std::mem::replace(&mut cur, null_mut()));
             // Ignore wildcard host patterns
             if !val.contains(&b'*') && !val.contains(&b'?') {
-                cur = new0::<RemoteMachine>();
-                let mut id = b"ssh_".to_vec();
-                id.extend_from_slice(val);
-                (*cur).id = dup(&id);
-                (*cur).name = dup(val);
-                (*cur).host = dup(val);
-                (*cur).user = dup(b"");
-                (*cur).port = 22;
-                (*cur).remote_path = dup(b"~");
-                (*cur).identity_file = dup(b"");
-                (*cur).from_ssh_config = TRUE;
+                cur = RemoteMachine::alloc();
+                if let Some(c) = machine(cur) {
+                    let mut id = b"ssh_".to_vec();
+                    id.extend_from_slice(val);
+                    c.set_id(Some(&id));
+                    c.set_name(Some(val));
+                    c.set_host(Some(val));
+                    c.set_user(Some(b""));
+                    c.port = 22;
+                    c.set_remote_path(Some(b"~"));
+                    c.set_identity_file(Some(b""));
+                    c.from_ssh_config = TRUE;
+                }
             }
-        } else if !cur.is_null() {
+        } else if let Some(c) = machine(cur) {
             if g::ascii_casecmp(key, b"HostName").is_eq() {
-                gffi::g_free((*cur).host.cast());
-                (*cur).host = dup(val);
+                c.set_host(Some(val));
             } else if g::ascii_casecmp(key, b"User").is_eq() {
-                gffi::g_free((*cur).user.cast());
-                (*cur).user = dup(val);
+                c.set_user(Some(val));
             } else if g::ascii_casecmp(key, b"Port").is_eq() {
                 let p = g::atoi(val);
                 if p > 0 {
-                    (*cur).port = p;
+                    c.port = p;
                 }
             } else if g::ascii_casecmp(key, b"IdentityFile").is_eq() {
-                gffi::g_free((*cur).identity_file.cast());
-                (*cur).identity_file = dup(val);
+                c.set_identity_file(Some(val));
             }
         }
     }
-
-    if !cur.is_null() && !(*cur).host.is_null() && *(*cur).host != 0 {
-        add_unless_known(app, cur);
-    } else if !cur.is_null() {
-        remote_machine_free(cur);
-    }
+    end_host(app, cur);
 }
 
 /// Drop the ~/.ssh/config machines that are not connected, then parse the file
@@ -633,9 +707,7 @@ pub unsafe extern "C" fn remote_init(app: *mut AppData) {
         return;
     }
     (*app).current_remote_id = null_mut();
-    let cfg = remote_get_config_path();
-    parse_remotes_xml(app, cfg);
-    gffi::g_free(cfg.cast());
+    parse_remotes_xml(app, &remote_config_path());
     parse_ssh_config(app);
 }
 
@@ -664,8 +736,8 @@ pub unsafe extern "C" fn remote_free(app: *mut AppData) {
     (*app).current_remote_id = null_mut();
 }
 
-unsafe fn escape(s: *const c_char) -> *mut c_char {
-    gffi::g_markup_escape_text(if s.is_null() { c"".as_ptr() } else { s }, -1)
+fn escape(s: Option<Vec<u8>>) -> Vec<u8> {
+    g::markup_escape(&s.unwrap_or_default())
 }
 
 /// Write manually managed machines to remotes.xml
@@ -673,46 +745,46 @@ unsafe fn escape(s: *const c_char) -> *mut c_char {
 /// # Safety
 /// `app` NULL or the application.
 pub unsafe extern "C" fn remote_save(app: *mut AppData) {
-    if app.is_null() {
-        return;
+    if !app.is_null() {
+        save(app);
     }
-    let path = remote_get_config_path();
-    let xml = gffi::g_string_new(c"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<remotes>\n".as_ptr());
+}
 
-    for folder in items::<RemoteFolder>((*store(app)).folders) {
-        if folder.is_null() {
-            continue;
-        }
-        let expanded = if (*folder).expanded != FALSE { c"true" } else { c"false" };
-        let line = gffi::g_markup_printf_escaped(
-            c"  <folder id=\"%s\" name=\"%s\" icon=\"%s\" expanded=\"%s\"/>\n".as_ptr(),
-            (*folder).id, (*folder).name, (*folder).icon, expanded.as_ptr());
-        gffi::g_string_append(xml, line);
-        gffi::g_free(line.cast());
+fn save(app: *mut AppData) {
+    let mut xml = b"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<remotes>\n".to_vec();
+    for f in remote_folders(app).into_iter().filter_map(folder) {
+        let expanded: &[u8] = if f.expanded != FALSE { b"true" } else { b"false" };
+        xml.extend_from_slice(b"  <folder id=\"");
+        xml.extend(escape(f.id_bytes()));
+        xml.extend_from_slice(b"\" name=\"");
+        xml.extend(escape(f.name_bytes()));
+        xml.extend_from_slice(b"\" icon=\"");
+        xml.extend(escape(f.icon_bytes()));
+        xml.extend_from_slice(b"\" expanded=\"");
+        xml.extend_from_slice(expanded);
+        xml.extend_from_slice(b"\"/>\n");
     }
-
-    for rm in items::<RemoteMachine>((*store(app)).machines) {
-        if rm.is_null() || (*rm).from_ssh_config != FALSE {
+    for rm in remote_machines(app) {
+        let Some(m) = machine(rm).filter(|m| m.from_ssh_config == FALSE) else {
             continue; // Keep ~/.ssh/config hosts separate from custom saved machines
+        };
+        let folder_id = m.folder_id_bytes().and_then(|id| folder(find_folder(app, &id))).and_then(|f| f.id_bytes());
+        let parts: [(&[u8], Vec<u8>); 8] = [
+            (b"  <machine id=\"", m.id_bytes().unwrap_or_default()),
+            (b"\" name=\"", escape(m.name_bytes())),
+            (b"\" host=\"", escape(m.host_bytes())),
+            (b"\" user=\"", escape(m.user_bytes())),
+            (b"\" port=\"", m.port.to_string().into_bytes()),
+            (b"\" path=\"", escape(m.remote_path_bytes())),
+            (b"\" key=\"", escape(m.identity_file_bytes())),
+            (b"\" folder=\"", escape(folder_id)),
+        ];
+        for (k, v) in parts {
+            xml.extend_from_slice(k);
+            xml.extend(v);
         }
-        let esc_name = escape((*rm).name);
-        let esc_host = escape((*rm).host);
-        let esc_user = escape((*rm).user);
-        let esc_path = escape((*rm).remote_path);
-        let esc_key = escape((*rm).identity_file);
-        let folder = remote_machine_folder(app, rm);
-        let esc_folder = escape(if folder.is_null() { null() } else { (*folder).id });
-        let id = if (*rm).id.is_null() { c"".as_ptr() } else { (*rm).id };
-        let line = gffi::g_strdup_printf(
-            c"  <machine id=\"%s\" name=\"%s\" host=\"%s\" user=\"%s\" port=\"%d\" path=\"%s\" key=\"%s\" folder=\"%s\"/>\n".as_ptr(),
-            id, esc_name, esc_host, esc_user, (*rm).port, esc_path, esc_key, esc_folder);
-        gffi::g_string_append(xml, line);
-        for p in [line, esc_folder, esc_name, esc_host, esc_user, esc_path, esc_key] {
-            gffi::g_free(p.cast());
-        }
+        xml.extend_from_slice(b"\"/>\n");
     }
-    gffi::g_string_append(xml, c"</remotes>\n".as_ptr());
-    gffi::g_file_set_contents(path, (*xml).str.cast(), (*xml).len as isize, null_mut());
-    gffi::g_string_free(xml, TRUE);
-    gffi::g_free(path.cast());
+    xml.extend_from_slice(b"</remotes>\n");
+    let _ = glib::file_set_contents(remote_config_path(), &xml);
 }
