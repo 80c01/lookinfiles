@@ -492,7 +492,7 @@ unsafe fn fill_outputs(t: *mut IpynbTab, index: c_uint, bx: *mut Widget) {
     let n = (*outputs).len;
     for i in 0..n as usize {
         let o = *(*outputs).pdata.add(i) as *const IpynbOutput;
-        gtk::gtk_box_append(bx.cast(), ipynb_output_new(o, (*t).root, (*t).path));
+        gtk::gtk_box_append(bx.cast(), gtk4::glib::object::ObjectType::as_ptr(&ipynb_output_new(o, (*t).root, (*t).path)).cast());
     }
     ipynb_fold_refresh_outputs(t, index, n);
     gl::g_ptr_array_unref(outputs.cast());

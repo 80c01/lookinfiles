@@ -13,6 +13,8 @@ use glib::ffi as gl;
 use glib::gobject_ffi as go;
 use gtk4::gdk::ffi as gd;
 use gtk4::ffi as g;
+use glib::prelude::ObjectType;
+use glib::translate::IntoGlibPtr;
 use lookin::jupyter::ipynb_output::{ipynb_output_new, IpynbOutput};
 use std::ffi::{c_char, c_int, CStr};
 use std::ptr::null_mut;
@@ -79,8 +81,8 @@ unsafe fn make(bx: *mut g::GtkWidget, kind: c_int, text: &str) -> *mut g::GtkWid
         let t = cstr(text);
         let o = output(kind, t.as_ptr().cast_mut(), null_mut());
         let w = ipynb_output_new(&o, bx, std::ptr::null());
-        g::gtk_box_append(bx.cast(), w);
-        w
+        g::gtk_box_append(bx.cast(), w.as_ptr().cast());
+        w.as_ptr().cast() // held by bx
     }
 }
 
@@ -117,7 +119,8 @@ fn text() {
         let bad = b"bad \xff\0";
         let o = output(IPYNB_OUTPUT_ERROR, bad.as_ptr().cast_mut().cast(), null_mut());
         let l = ipynb_output_new(&o, bx, std::ptr::null());
-        g::gtk_box_append(bx.cast(), l);
+        g::gtk_box_append(bx.cast(), l.as_ptr().cast());
+        let l = l.as_ptr().cast(); // held by bx
         assert!(has_class(l, c"ipynb-error"));
         let p = g::gtk_label_get_text(l.cast());
         assert!(gl::g_utf8_validate(p.cast(), -1, null_mut()) != 0);
@@ -150,13 +153,12 @@ unsafe fn image_of(bx: *mut g::GtkWidget, image: *mut gl::GBytes) -> *mut g::Gtk
         let o = output(IPYNB_OUTPUT_IMAGE, null_mut(), image);
         let p = ipynb_output_new(&o, bx, std::ptr::null());
         gl::g_bytes_unref(image);
-        p
+        p.into_glib_ptr() // a full ref
     }
 }
 
 unsafe fn drop_widget(p: *mut g::GtkWidget) {
     unsafe {
-        go::g_object_ref_sink(p.cast());
         go::g_object_unref(p.cast());
     }
 }
