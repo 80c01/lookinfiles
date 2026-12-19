@@ -7,8 +7,8 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 16032 | -4309 |
-| raw_ptr | 38798 | 27871 | -10927 |
+| unsafe | 20341 | 16031 | -4310 |
+| raw_ptr | 38798 | 27870 | -10928 |
 | extern_fn | 6957 | 5377 | -1580 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
@@ -119,13 +119,13 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 
 ## Step 4: layer 1 (foundation): 65.2 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 140 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 2962 now). 85 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
+Progress = the share of `unsafe` + raw pointers gone from the 140 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 2960 now). 86 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
 | canvas/canvas_doc.rs | 52 | 52 | 184 | 184 |  |
 | canvas/canvas_history.rs | 9 | 0 | 17 | 0 | safe |
-| canvas/canvas_text.rs | 19 | 1 | 29 | 1 | in progress |
+| canvas/canvas_text.rs | 19 | 0 | 29 | 0 | safe |
 | chrome/user_guide.rs | 13 | 2 | 43 | 0 | in progress |
 | chrome/user_guide_search.rs | 14 | 3 | 27 | 1 | in progress |
 | code/code_outline_tree.rs | 17 | 17 | 37 | 37 |  |

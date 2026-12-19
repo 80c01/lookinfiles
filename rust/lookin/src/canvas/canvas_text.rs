@@ -1,6 +1,7 @@
 //! The text of a Canvas text box (canvas/canvas_text.rs): the style
 //! tags (CanvasStyle bit order), the indent levels, presets, lists and
 //! checkboxes, and the keys of a text box.
+#![forbid(unsafe_code)]
 
 use crate::markup::html_tags::{tag_make, TagVal};
 use gtk4::prelude::*;
@@ -311,15 +312,16 @@ pub fn canvas_text_toggle_checkbox(buffer: &TextBuffer) -> bool {
 }
 
 /// gtk_text_view_get_iter_at_location(), its iterator also when the place
-/// is not over text (the nearest one: gtk4-rs gives None then)
+/// is not over text (the nearest one: gtk4-rs gives None then): the start
+/// of the line left of the text, its end right of it
 fn iter_at_location(view: &TextView, x: c_int, y: c_int) -> TextIter {
-    use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
-    // SAFETY: view is a live text view; GTK fills the iterator it is given
-    unsafe {
-        let mut iter: gtk4::ffi::GtkTextIter = std::mem::zeroed();
-        gtk4::ffi::gtk_text_view_get_iter_at_location(view.to_glib_none().0, &mut iter, x, y);
-        from_glib_none(&iter as *const gtk4::ffi::GtkTextIter)
-    }
+    view.iter_at_location(x, y).unwrap_or_else(|| {
+        let (mut iter, _) = view.line_at_y(y);
+        if x > 0 && !iter.ends_line() {
+            iter.forward_to_line_end();
+        }
+        iter
+    })
 }
 
 /// Toggle checkbox when user clicks near [ ] or [X] in the text view
