@@ -22,18 +22,20 @@ use crate::core::app_types::EditorTab;
 use crate::editor::editor_info::editor_info_clear_diag_classes;
 use crate::editor::editor_lines::{editor_lines_delete, editor_lines_duplicate, editor_lines_move,
                                   editor_lines_toggle_comment};
-use crate::editor::editor_modes_private::{connect, tag_strings, EditorModeState};
+use crate::editor::editor_modes_private::{connect, EditorModeState};
 use crate::editor::editor_tagbar::editor_tagbar_toggle;
 use crate::gettext::{ntr, tr};
-use crate::glib::{Gboolean, FALSE, TRUE};
+use crate::glib::{cstr, cstring, Gboolean, FALSE, TRUE};
+use crate::gtk_glue::{take_c, to_c};
 use crate::theme::icons::icon_button_new;
+use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4::ffi as gtk;
-use gtk4::ffi::{GtkTextIter, GtkTextTag, GtkWidget};
+use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::null_mut;
+use gtk4::glib::translate::{FromGlibPtrNone, IntoGlib};
+use gtk4::prelude::*;
+use gtk4::{Entry, Label, TextBuffer, TextIter, TextSearchFlags, TextTag, TextView, Widget};
+use std::ffi::{c_int, c_uint, c_void, CStr};
 
 // While the find bar is open, matches are tagged (palette roles
 // editor_match and editor_match_current) rather than selected: the
@@ -42,8 +44,10 @@ use std::ptr::null_mut;
 const NP_MATCH_TAG: &CStr = c"np-search-match";
 const NP_CURRENT_TAG: &CStr = c"np-search-current";
 const NP_MAX_TAGGED: c_int = 10000;
-const NP_FLAGS: gtk::GtkTextSearchFlags = gtk::GTK_TEXT_SEARCH_TEXT_ONLY | gtk::GTK_TEXT_SEARCH_CASE_INSENSITIVE;
-use gtk4::glib::gobject_ffi::G_CONNECT_SWAPPED;
+
+fn flags() -> TextSearchFlags {
+    TextSearchFlags::TEXT_ONLY | TextSearchFlags::CASE_INSENSITIVE
+}
 
 fn key(k: c_int) -> c_uint {
     k as c_uint
@@ -53,668 +57,692 @@ fn message_fn() -> CodeNavMessageFunc {
     Some(editor_mode_message)
 }
 
-unsafe fn iter() -> GtkTextIter {
-    std::mem::zeroed()
+/// A translated string
+fn t(msgid: &str) -> String {
+    tr(msgid).to_string_lossy().into_owned()
 }
 
-unsafe fn np_state(tab: *mut EditorTab) -> *mut EditorModeState {
-    if tab.is_null() {
-        null_mut()
-    } else {
-        (*tab).mode_state.cast()
+/// The Notepad side of a tab: the tab and its mode state (both alive
+/// while the bars built for them are, which hold copies of this)
+#[derive(Clone, Copy)]
+struct Np {
+    tab: *mut EditorTab,
+    st: *mut EditorModeState,
+}
+
+impl Np {
+    /// The Notepad side of tab (None: no tab or no mode state)
+    ///
+    /// # Safety
+    /// `tab` is NULL or an editor tab.
+    unsafe fn of(tab: *mut EditorTab) -> Option<Np> {
+        if tab.is_null() || (*tab).mode_state.is_null() {
+            return None;
+        }
+        Some(Np { tab, st: (*tab).mode_state.cast() })
+    }
+
+    /// A value of the mode state
+    fn get<T>(&self, f: impl FnOnce(&EditorModeState) -> T) -> T {
+        // SAFETY: the state is alive (Np::of()); the reference ends with f
+        unsafe { f(&*self.st) }
+    }
+
+    /// Change the mode state (f calls nothing out of the module)
+    fn set(&self, f: impl FnOnce(&mut EditorModeState)) {
+        // SAFETY: the state is alive (Np::of()); the reference ends with f
+        unsafe { f(&mut *self.st) }
+    }
+
+    /// A widget of the mode state, None while not built
+    fn widget<T: IsA<Widget>>(&self, f: impl FnOnce(&EditorModeState) -> *mut GtkWidget) -> Option<T> {
+        let w = self.get(f);
+        // SAFETY: NULL or a widget of the bars, alive with them
+        (!w.is_null()).then(|| unsafe { Widget::from_glib_none(w) }).and_then(|w| w.downcast().ok())
+    }
+
+    fn buffer(&self) -> TextBuffer {
+        // SAFETY: the tab is alive (Np::of()) and has its buffer
+        unsafe { TextBuffer::from_glib_none((*self.tab).buffer) }
+    }
+
+    fn view(&self) -> Option<TextView> {
+        // SAFETY: the tab is alive (Np::of()); its view NULL or a text view
+        let v = unsafe { (*self.tab).view };
+        (!v.is_null()).then(|| unsafe { Widget::from_glib_none(v) }).and_then(|w| w.downcast().ok())
+    }
+
+    fn find_entry(&self) -> Option<Entry> {
+        self.widget(|s| s.np_find_entry)
+    }
+
+    fn find_open(&self) -> bool {
+        self.widget::<Widget>(|s| s.np_find_bar).is_some_and(|b| b.get_visible())
+    }
+
+    fn query(&self) -> String {
+        self.find_entry().map(|e| e.text().to_string()).unwrap_or_default()
+    }
+
+    fn set_match(&self, ms: c_int, me: c_int) {
+        self.set(|s| {
+            s.np_ms = ms;
+            s.np_me = me;
+        });
+    }
+
+    fn status(&self, msg: &str) {
+        let Some(label) = self.widget::<Label>(|s| s.np_status_label) else { return };
+        self.set(|s| s.diag_shown = FALSE);
+        editor_info_clear_diag_classes(label.upcast_ref());
+        label.set_text(msg);
+    }
+
+    fn not_found(&self) {
+        self.status(&t("Cannot find \"%s\"").replacen("%s", &self.query(), 1));
+    }
+
+    fn grab_view(&self) {
+        if let Some(v) = self.view() {
+            v.grab_focus();
+        }
     }
 }
 
-unsafe fn np_find_open(st: *mut EditorModeState) -> bool {
-    !(*st).np_find_bar.is_null() && gtk::gtk_widget_get_visible((*st).np_find_bar) != FALSE
-}
-
-unsafe fn np_query(st: *mut EditorModeState) -> *const c_char {
-    gtk::gtk_editable_get_text((*st).np_find_entry.cast())
-}
-
-unsafe fn query_empty(st: *mut EditorModeState) -> bool {
-    *np_query(st) == 0
-}
-
-unsafe fn np_status(st: *mut EditorModeState, msg: *const c_char) {
-    if st.is_null() || (*st).np_status_label.is_null() {
-        return;
-    }
-    (*st).diag_shown = FALSE;
-    if !(*st).np_status_label.is_null() {
-        editor_info_clear_diag_classes(&crate::gtk_glue::borrow_c((*st).np_status_label));
-    }
-    gtk::gtk_label_set_text((*st).np_status_label.cast(), if msg.is_null() { c"".as_ptr() } else { msg });
-}
-
-unsafe fn np_not_found(st: *mut EditorModeState) {
-    let fmt = tr("Cannot find \"%s\"");
-    let msg = glib::g_strdup_printf(fmt.as_ptr(), np_query(st));
-    np_status(st, msg);
-    glib::g_free(msg.cast());
-}
-
-unsafe fn np_tag(b: *mut gtk::GtkTextBuffer, name: &CStr, bg: &CStr) -> *mut GtkTextTag {
-    let table = gtk::gtk_text_buffer_get_tag_table(b);
-    let t = tag_strings(b, name, true, &[(c"background", bg)]);
+fn np_tag(b: &TextBuffer, name: &CStr, bg: &CStr) -> TextTag {
+    let t = text_tag_create(b, Some(name), true, &[(c"background", TagVal::S(bg))]);
     // Above the syntax highlighting
-    gtk::gtk_text_tag_set_priority(t, gtk::gtk_text_tag_table_get_size(table) - 1);
+    t.set_priority(b.tag_table().size() - 1);
     t
 }
 
-unsafe fn np_clear_tags(tab: *mut EditorTab) {
-    let table = gtk::gtk_text_buffer_get_tag_table((*tab).buffer);
-    let (mut s, mut e) = (iter(), iter());
-    gtk::gtk_text_buffer_get_bounds((*tab).buffer, &mut s, &mut e);
+fn clear_tags(b: &TextBuffer) {
+    let (s, e) = b.bounds();
     for name in [NP_MATCH_TAG, NP_CURRENT_TAG] {
-        let t = gtk::gtk_text_tag_table_lookup(table, name.as_ptr());
-        if !t.is_null() {
-            gtk::gtk_text_buffer_remove_tag((*tab).buffer, t, &s, &e);
+        if let Some(t) = b.tag_table().lookup(name.to_str().unwrap_or_default()) {
+            b.remove_tag(&t, &s, &e);
         }
     }
 }
 
 /// Tag every match of the query and the current one
-unsafe fn np_highlight(tab: *mut EditorTab, st: *mut EditorModeState) {
-    np_clear_tags(tab);
-    let q = np_query(st);
-    if *q == 0 {
+fn highlight(np: Np) {
+    let b = np.buffer();
+    clear_tags(&b);
+    let q = np.query();
+    if q.is_empty() {
         return;
     }
-    let all = np_tag((*tab).buffer, NP_MATCH_TAG, c"@editor_match");
-    let (mut it, mut s, mut e) = (iter(), iter(), iter());
-    gtk::gtk_text_buffer_get_start_iter((*tab).buffer, &mut it);
+    let all = np_tag(&b, NP_MATCH_TAG, c"@editor_match");
+    let mut it = b.start_iter();
     let mut n = 0;
-    while n < NP_MAX_TAGGED && gtk::gtk_text_iter_forward_search(&it, q, NP_FLAGS, &mut s, &mut e, null_mut()) != FALSE {
-        gtk::gtk_text_buffer_apply_tag((*tab).buffer, all, &s, &e);
+    while n < NP_MAX_TAGGED {
+        let Some((s, e)) = it.forward_search(&q, flags(), None) else { break };
+        b.apply_tag(&all, &s, &e);
         it = e;
         n += 1;
     }
-    if (*st).np_ms >= 0 {
-        gtk::gtk_text_buffer_get_iter_at_offset((*tab).buffer, &mut s, (*st).np_ms);
-        gtk::gtk_text_buffer_get_iter_at_offset((*tab).buffer, &mut e, (*st).np_me);
-        gtk::gtk_text_buffer_apply_tag((*tab).buffer, np_tag((*tab).buffer, NP_CURRENT_TAG, c"@editor_match_current"),
-                                       &s, &e);
+    let (ms, me) = np.get(|s| (s.np_ms, s.np_me));
+    if ms >= 0 {
+        let tag = np_tag(&b, NP_CURRENT_TAG, c"@editor_match_current");
+        b.apply_tag(&tag, &b.iter_at_offset(ms), &b.iter_at_offset(me));
     }
 }
 
 /// Show the match found: tagged while the bar is open (the cursor at its
 /// start), selected otherwise
-unsafe fn np_show_match(tab: *mut EditorTab, st: *mut EditorModeState, s: *mut GtkTextIter, e: *mut GtkTextIter) {
-    if np_find_open(st) {
-        (*st).np_ms = gtk::gtk_text_iter_get_offset(s);
-        (*st).np_me = gtk::gtk_text_iter_get_offset(e);
-        gtk::gtk_text_buffer_place_cursor((*tab).buffer, s);
-        np_highlight(tab, st);
+fn show_match(np: Np, s: &TextIter, e: &TextIter) {
+    let b = np.buffer();
+    if np.find_open() {
+        np.set_match(s.offset(), e.offset());
+        b.place_cursor(s);
+        highlight(np);
     } else {
-        gtk::gtk_text_buffer_select_range((*tab).buffer, e, s);
+        b.select_range(e, s);
     }
-    gtk::gtk_text_view_scroll_to_iter((*tab).view.cast(), s, 0.1, FALSE, 0.0, 0.0);
+    if let Some(v) = np.view() {
+        let mut at = b.iter_at_offset(s.offset());
+        v.scroll_to_iter(&mut at, 0.1, false, 0.0, 0.0);
+    }
 }
 
 /// Search the query from `from` (a match may start there going forward, end
 /// there going backward), around the end of the text
-unsafe fn np_search_from(tab: *mut EditorTab, st: *mut EditorModeState, from: *const GtkTextIter, forward: bool) -> bool {
-    let q = np_query(st);
-    if *q == 0 {
+fn search_from(np: Np, from: &TextIter, forward: bool) -> bool {
+    let q = np.query();
+    if q.is_empty() {
         return false;
     }
-    let (mut s, mut e, mut edge) = (iter(), iter(), iter());
-    let mut found;
-    if forward {
-        found = gtk::gtk_text_iter_forward_search(from, q, NP_FLAGS, &mut s, &mut e, null_mut()) != FALSE;
-        if !found {
-            gtk::gtk_text_buffer_get_start_iter((*tab).buffer, &mut edge);
-            found = gtk::gtk_text_iter_forward_search(&edge, q, NP_FLAGS, &mut s, &mut e, null_mut()) != FALSE;
-        }
+    let b = np.buffer();
+    let found = if forward {
+        from.forward_search(&q, flags(), None).or_else(|| b.start_iter().forward_search(&q, flags(), None))
     } else {
-        found = gtk::gtk_text_iter_backward_search(from, q, NP_FLAGS, &mut s, &mut e, null_mut()) != FALSE;
-        if !found {
-            gtk::gtk_text_buffer_get_end_iter((*tab).buffer, &mut edge);
-            found = gtk::gtk_text_iter_backward_search(&edge, q, NP_FLAGS, &mut s, &mut e, null_mut()) != FALSE;
+        from.backward_search(&q, flags(), None).or_else(|| b.end_iter().backward_search(&q, flags(), None))
+    };
+    let Some((s, e)) = found else {
+        np.set_match(-1, -1);
+        if np.find_open() {
+            highlight(np);
         }
-    }
-    if !found {
-        (*st).np_ms = -1;
-        (*st).np_me = -1;
-        if np_find_open(st) {
-            np_highlight(tab, st);
-        }
-        np_not_found(st);
+        np.not_found();
         return false;
-    }
-    np_show_match(tab, st, &mut s, &mut e);
-    np_status(st, c"".as_ptr());
+    };
+    show_match(np, &s, &e);
+    np.status("");
     true
 }
 
 /// Find Next / Find Previous (F3 / Shift+F3): from the cursor, past the
 /// current match or selection
-unsafe fn np_find_again(tab: *mut EditorTab, st: *mut EditorModeState, forward: bool) -> bool {
-    let (mut s, mut e) = (iter(), iter());
-    let has_sel = gtk::gtk_text_buffer_get_selection_bounds((*tab).buffer, &mut s, &mut e) != FALSE;
+fn find_again(np: Np, forward: bool) -> bool {
+    let b = np.buffer();
+    let (s, e, has_sel) = match b.selection_bounds() {
+        Some((s, e)) => (s, e, true),
+        None => {
+            let c = b.iter_at_mark(&b.get_insert());
+            (c, c, false)
+        }
+    };
     let mut from = if forward { e } else { s };
-    if forward && !has_sel && (*st).np_ms >= 0 && gtk::gtk_text_iter_get_offset(&from) == (*st).np_ms {
-        gtk::gtk_text_iter_forward_char(&mut from);
+    if forward && !has_sel && np.get(|s| s.np_ms) >= 0 && from.offset() == np.get(|s| s.np_ms) {
+        from.forward_char();
     }
-    np_search_from(tab, st, &from, forward)
+    search_from(np, &from, forward)
 }
 
 /// Typing in the find entry: first match from where the search started
-unsafe extern "C" fn on_np_find_changed(_entry: *mut c_void, user_data: *mut c_void) {
-    let tab: *mut EditorTab = user_data.cast();
-    let st = np_state(tab);
-    if st.is_null() || (*st).np_setting != FALSE || !np_find_open(st) {
+fn on_find_changed(np: Np) {
+    if np.get(|s| s.np_setting) != FALSE || !np.find_open() {
         return;
     }
-    let mut origin = iter();
-    gtk::gtk_text_buffer_get_iter_at_offset((*tab).buffer, &mut origin, (*st).np_origin);
-    if query_empty(st) {
-        (*st).np_ms = -1;
-        (*st).np_me = -1;
-        np_clear_tags(tab);
-        gtk::gtk_text_buffer_place_cursor((*tab).buffer, &origin);
-        np_status(st, c"".as_ptr());
+    let b = np.buffer();
+    let origin = b.iter_at_offset(np.get(|s| s.np_origin));
+    if np.query().is_empty() {
+        np.set_match(-1, -1);
+        clear_tags(&b);
+        b.place_cursor(&origin);
+        np.status("");
         return;
     }
-    if !np_search_from(tab, st, &origin, true) {
-        gtk::gtk_text_buffer_place_cursor((*tab).buffer, &origin);
+    if !search_from(np, &origin, true) {
+        b.place_cursor(&origin);
     }
 }
 
 /// The text changed under the bar (typing in the view): tags again
+///
+/// SAFETY: connected with the tab as data (notepad_build_ui()), and
+/// disconnected by data when the tab is released (editor_view_release()):
+/// the tab is alive while the handler is connected.
 unsafe extern "C" fn on_np_buffer_changed(_buffer: *mut c_void, user_data: *mut c_void) {
-    let tab: *mut EditorTab = user_data.cast();
-    let st = np_state(tab);
-    if st.is_null() || (*st).np_replacing != FALSE || !np_find_open(st) {
+    let Some(np) = Np::of(user_data.cast()) else { return };
+    if np.get(|s| s.np_replacing) != FALSE || !np.find_open() {
         return;
     }
-    (*st).np_ms = -1;
-    (*st).np_me = -1;
-    np_highlight(tab, st);
-}
-
-unsafe extern "C" fn on_np_find_next_clicked(_btn: *mut c_void, user_data: *mut c_void) {
-    let tab: *mut EditorTab = user_data.cast();
-    np_find_again(tab, np_state(tab), true);
-}
-
-unsafe extern "C" fn on_np_find_prev_clicked(_btn: *mut c_void, user_data: *mut c_void) {
-    let tab: *mut EditorTab = user_data.cast();
-    np_find_again(tab, np_state(tab), false);
+    np.set_match(-1, -1);
+    highlight(np);
 }
 
 /// The match to replace: the current one, else a selection equal to the query
-unsafe fn np_replace_target(tab: *mut EditorTab, st: *mut EditorModeState, s: *mut GtkTextIter, e: *mut GtkTextIter)
-                            -> bool {
-    if (*st).np_ms >= 0 {
-        gtk::gtk_text_buffer_get_iter_at_offset((*tab).buffer, s, (*st).np_ms);
-        gtk::gtk_text_buffer_get_iter_at_offset((*tab).buffer, e, (*st).np_me);
-    } else if gtk::gtk_text_buffer_get_selection_bounds((*tab).buffer, s, e) == FALSE {
-        return false;
-    }
-    let (mut ms, mut me) = (iter(), iter());
-    gtk::gtk_text_iter_forward_search(s, np_query(st), NP_FLAGS, &mut ms, &mut me, e) != FALSE
-        && gtk::gtk_text_iter_equal(&ms, s) != FALSE
-        && gtk::gtk_text_iter_equal(&me, e) != FALSE
+fn replace_target(np: Np) -> Option<(TextIter, TextIter)> {
+    let b = np.buffer();
+    let (ms, me) = np.get(|s| (s.np_ms, s.np_me));
+    let (s, e) = if ms >= 0 { (b.iter_at_offset(ms), b.iter_at_offset(me)) } else { b.selection_bounds()? };
+    let (fs, fe) = s.forward_search(&np.query(), flags(), Some(&e))?;
+    (fs == s && fe == e).then_some((s, e))
 }
 
-unsafe extern "C" fn on_np_replace_clicked(_btn: *mut c_void, user_data: *mut c_void) {
-    let tab: *mut EditorTab = user_data.cast();
-    let st = np_state(tab);
-    if query_empty(st) {
+fn on_replace(np: Np) {
+    if np.query().is_empty() {
         return;
     }
-    let (mut s, mut e) = (iter(), iter());
-    if !np_replace_target(tab, st, &mut s, &mut e) {
+    let Some((mut s, mut e)) = replace_target(np) else {
         // Nothing to replace yet: find it first, as Notepad does
-        np_find_again(tab, st, true);
+        find_again(np, true);
         return;
-    }
-    let r = gtk::gtk_editable_get_text((*st).np_replace_entry.cast());
-    (*st).np_replacing = TRUE;
-    gtk::gtk_text_buffer_begin_user_action((*tab).buffer);
-    gtk::gtk_text_buffer_delete((*tab).buffer, &mut s, &mut e);
-    gtk::gtk_text_buffer_insert((*tab).buffer, &mut s, r, -1);
-    gtk::gtk_text_buffer_end_user_action((*tab).buffer);
-    (*st).np_replacing = FALSE;
-    (*st).np_ms = -1;
-    (*st).np_me = -1;
-    gtk::gtk_text_buffer_place_cursor((*tab).buffer, &s);
-    if np_search_from(tab, st, &s, true) {
-        np_status(st, tr("Occurrence replaced").as_ptr());
+    };
+    let r = np.widget::<Entry>(|s| s.np_replace_entry).map(|e| e.text()).unwrap_or_default();
+    let b = np.buffer();
+    np.set(|s| s.np_replacing = TRUE);
+    b.begin_user_action();
+    b.delete(&mut s, &mut e);
+    b.insert(&mut s, &r);
+    b.end_user_action();
+    np.set(|s| s.np_replacing = FALSE);
+    np.set_match(-1, -1);
+    b.place_cursor(&s);
+    if search_from(np, &s, true) {
+        np.status(&t("Occurrence replaced"));
     }
 }
 
-unsafe extern "C" fn on_np_replace_all_clicked(_btn: *mut c_void, user_data: *mut c_void) {
-    let tab: *mut EditorTab = user_data.cast();
-    let st = np_state(tab);
-    let q = np_query(st);
-    if *q == 0 {
+fn on_replace_all(np: Np) {
+    let q = np.query();
+    if q.is_empty() {
         return;
     }
-    let r = gtk::gtk_editable_get_text((*st).np_replace_entry.cast());
+    let r = np.widget::<Entry>(|s| s.np_replace_entry).map(|e| e.text()).unwrap_or_default();
+    let b = np.buffer();
     let mut count: c_int = 0;
-    let (mut it, mut s, mut e) = (iter(), iter(), iter());
-    (*st).np_replacing = TRUE;
-    gtk::gtk_text_buffer_begin_user_action((*tab).buffer);
-    gtk::gtk_text_buffer_get_start_iter((*tab).buffer, &mut it);
-    while gtk::gtk_text_iter_forward_search(&it, q, NP_FLAGS, &mut s, &mut e, null_mut()) != FALSE {
-        gtk::gtk_text_buffer_delete((*tab).buffer, &mut s, &mut e);
-        gtk::gtk_text_buffer_insert((*tab).buffer, &mut s, r, -1); // s moves past the new text
+    np.set(|s| s.np_replacing = TRUE);
+    b.begin_user_action();
+    let mut it = b.start_iter();
+    while let Some((mut s, mut e)) = it.forward_search(&q, flags(), None) {
+        b.delete(&mut s, &mut e);
+        b.insert(&mut s, &r); // s moves past the new text
         it = s;
         count += 1;
     }
-    gtk::gtk_text_buffer_end_user_action((*tab).buffer);
-    (*st).np_replacing = FALSE;
-    (*st).np_ms = -1;
-    (*st).np_me = -1;
-    np_highlight(tab, st);
+    b.end_user_action();
+    np.set(|s| s.np_replacing = FALSE);
+    np.set_match(-1, -1);
+    highlight(np);
     if count == 0 {
-        np_not_found(st);
+        np.not_found();
     } else {
         let fmt = ntr("Replaced %d occurrence", "Replaced %d occurrences", count as u64);
-        let msg = glib::g_strdup_printf(fmt.as_ptr(), count);
-        np_status(st, msg);
-        glib::g_free(msg.cast());
+        np.status(&fmt.to_string_lossy().replacen("%d", &count.to_string(), 1));
     }
-}
-
-unsafe extern "C" fn on_np_align_btn_clicked(btn: *mut c_void, user_data: *mut c_void) {
-    let tab: *mut EditorTab = user_data.cast();
-    let tag = gobject::g_object_get_data(btn.cast(), c"align-type".as_ptr()) as *const c_char;
-    let t = if tag.is_null() { &b""[..] } else { CStr::from_ptr(tag).to_bytes() };
-    let just = match t {
-        b"center" => gtk::GTK_JUSTIFY_CENTER,
-        b"right" => gtk::GTK_JUSTIFY_RIGHT,
-        b"fill" => gtk::GTK_JUSTIFY_FILL,
-        _ => gtk::GTK_JUSTIFY_LEFT,
-    };
-    editor_mode_align_text(tab, just, 80);
 }
 
 /// # Safety
 /// `tab` is NULL or an editor tab whose Notepad bars are built.
-pub unsafe extern "C" fn notepad_show_find(tab: *mut EditorTab, is_replace: Gboolean) {
-    let st = np_state(tab);
-    if st.is_null() {
-        return;
+pub unsafe fn notepad_show_find(tab: *mut EditorTab, is_replace: Gboolean) {
+    if let Some(np) = Np::of(tab) {
+        show_find(np, is_replace != FALSE);
     }
-    let (mut s, mut e) = (iter(), iter());
-    let has_sel = gtk::gtk_text_buffer_get_selection_bounds((*tab).buffer, &mut s, &mut e) != FALSE;
-    (*st).np_origin = gtk::gtk_text_iter_get_offset(&s);
-    (*st).np_ms = -1;
-    (*st).np_me = -1;
+}
+
+fn show_find(np: Np, is_replace: bool) {
+    let b = np.buffer();
+    let sel = b.selection_bounds();
+    let (s, e) = sel.unwrap_or_else(|| {
+        let c = b.iter_at_mark(&b.get_insert());
+        (c, c)
+    });
+    np.set(|st| st.np_origin = s.offset());
+    np.set_match(-1, -1);
+    let Some(entry) = np.find_entry() else { return };
     // A selection on one line becomes the text to find
-    if has_sel
-        && gtk::gtk_text_iter_get_line(&s) == gtk::gtk_text_iter_get_line(&e)
-        && gtk::gtk_text_iter_get_offset(&e) - gtk::gtk_text_iter_get_offset(&s) <= 200
-    {
-        let sel = gtk::gtk_text_buffer_get_text((*tab).buffer, &s, &e, FALSE);
-        (*st).np_setting = TRUE;
-        gtk::gtk_editable_set_text((*st).np_find_entry.cast(), sel);
-        (*st).np_setting = FALSE;
-        glib::g_free(sel.cast());
+    if sel.is_some() && s.line() == e.line() && e.offset() - s.offset() <= 200 {
+        let text = b.text(&s, &e, false);
+        np.set(|st| st.np_setting = TRUE);
+        entry.set_text(&text);
+        np.set(|st| st.np_setting = FALSE);
     }
-    gtk::gtk_widget_set_visible((*st).np_goto_bar, FALSE);
-    gtk::gtk_widget_set_visible((*st).np_find_bar, TRUE);
-    gtk::gtk_widget_set_visible((*st).np_replace_box, is_replace);
-    np_highlight(tab, st);
-    np_status(st, c"".as_ptr());
+    for (bar, visible) in [(np.widget::<Widget>(|s| s.np_goto_bar), false),
+                           (np.widget(|s| s.np_find_bar), true),
+                           (np.widget(|s| s.np_replace_box), is_replace)] {
+        if let Some(bar) = bar {
+            bar.set_visible(visible);
+        }
+    }
+    highlight(np);
+    np.status("");
     // The focus goes to the text to find, selected: typing replaces it
-    gtk::gtk_widget_grab_focus((*st).np_find_entry);
-    gtk::gtk_editable_select_region((*st).np_find_entry.cast(), 0, -1);
+    entry.grab_focus();
+    entry.select_region(0, -1);
 }
 
 /// Close the find bar; the current match becomes the selection
-unsafe fn np_close_find(tab: *mut EditorTab, st: *mut EditorModeState) {
-    if !np_find_open(st) {
+fn close_find(np: Np) {
+    if !np.find_open() {
         return;
     }
-    gtk::gtk_widget_set_visible((*st).np_find_bar, FALSE);
-    np_clear_tags(tab);
-    if (*st).np_ms >= 0 {
-        let (mut s, mut e) = (iter(), iter());
-        gtk::gtk_text_buffer_get_iter_at_offset((*tab).buffer, &mut s, (*st).np_ms);
-        gtk::gtk_text_buffer_get_iter_at_offset((*tab).buffer, &mut e, (*st).np_me);
-        gtk::gtk_text_buffer_select_range((*tab).buffer, &e, &s);
+    if let Some(bar) = np.widget::<Widget>(|s| s.np_find_bar) {
+        bar.set_visible(false);
     }
-    (*st).np_ms = -1;
-    (*st).np_me = -1;
+    let b = np.buffer();
+    clear_tags(&b);
+    let (ms, me) = np.get(|s| (s.np_ms, s.np_me));
+    if ms >= 0 {
+        b.select_range(&b.iter_at_offset(me), &b.iter_at_offset(ms));
+    }
+    np.set_match(-1, -1);
 }
 
 /// # Safety
 /// `tab` is NULL or an editor tab.
-pub unsafe extern "C" fn notepad_hide_find(tab: *mut EditorTab) {
-    let st = np_state(tab);
-    if st.is_null() {
-        return;
+pub unsafe fn notepad_hide_find(tab: *mut EditorTab) {
+    if let Some(np) = Np::of(tab) {
+        hide_find(np);
     }
-    np_close_find(tab, st);
-    if !(*tab).view.is_null() {
-        gtk::gtk_widget_grab_focus((*tab).view);
-    }
+}
+
+fn hide_find(np: Np) {
+    close_find(np);
+    np.grab_view();
 }
 
 /// Keys of the find and replace entries: Enter (Shift: previous), F3 /
 /// Shift+F3, Escape
-unsafe extern "C" fn on_np_entry_key(ctrl: *mut gtk::GtkEventControllerKey, keyval: c_uint, _keycode: c_uint,
-                                     state: c_uint, user_data: *mut c_void) -> Gboolean {
-    let tab: *mut EditorTab = user_data.cast();
-    let st = np_state(tab);
-    let entry = gtk::gtk_event_controller_get_widget(ctrl.cast());
-    let shift = state & gdk::GDK_SHIFT_MASK != 0;
-    let mods = state & (gdk::GDK_CONTROL_MASK | gdk::GDK_ALT_MASK) != 0;
+fn on_entry_key(np: Np, entry: &Widget, keyval: c_uint, state: gtk4::gdk::ModifierType) -> bool {
+    use gtk4::gdk::ModifierType as M;
+    let shift = state.contains(M::SHIFT_MASK);
+    let mods = state.intersects(M::CONTROL_MASK | M::ALT_MASK);
     let enter = keyval == key(gdk::GDK_KEY_Return)
         || keyval == key(gdk::GDK_KEY_KP_Enter)
         || keyval == key(gdk::GDK_KEY_ISO_Enter);
     if mods {
-        return FALSE;
+        return false;
     }
     if keyval == key(gdk::GDK_KEY_Escape) {
-        notepad_hide_find(tab);
-        return TRUE;
+        hide_find(np);
+        return true;
     }
-    if keyval == key(gdk::GDK_KEY_F3) || (enter && (shift || entry == (*st).np_find_entry)) {
-        np_find_again(tab, st, !shift);
-        return TRUE;
+    let is_find = np.find_entry().is_some_and(|f| f.upcast_ref::<Widget>() == entry);
+    if keyval == key(gdk::GDK_KEY_F3) || (enter && (shift || is_find)) {
+        find_again(np, !shift);
+        return true;
     }
     if enter {
         // the replace entry
-        on_np_replace_clicked(null_mut(), tab.cast());
-        return TRUE;
+        on_replace(np);
+        return true;
     }
-    FALSE
+    false
 }
 
 // ---------------------------------------------------------------------------
 // Go to line and Save As bars
 // ---------------------------------------------------------------------------
 
-unsafe fn notepad_show_goto(tab: *mut EditorTab) {
-    let st = np_state(tab);
-    if st.is_null() {
-        return;
+fn show_goto(np: Np) {
+    let b = np.buffer();
+    let line = b.iter_at_mark(&b.get_insert()).line() + 1;
+    let Some(entry) = np.widget::<Entry>(|s| s.np_goto_entry) else { return };
+    entry.set_text(&line.to_string());
+    close_find(np);
+    if let Some(bar) = np.widget::<Widget>(|s| s.np_goto_bar) {
+        bar.set_visible(true);
     }
-    let mut it = iter();
-    gtk::gtk_text_buffer_get_iter_at_mark((*tab).buffer, &mut it, gtk::gtk_text_buffer_get_insert((*tab).buffer));
-    let line = std::ffi::CString::new((gtk::gtk_text_iter_get_line(&it) + 1).to_string()).unwrap_or_default();
-    gtk::gtk_editable_set_text((*st).np_goto_entry.cast(), line.as_ptr());
-    np_close_find(tab, st);
-    gtk::gtk_widget_set_visible((*st).np_goto_bar, TRUE);
-    gtk::gtk_widget_grab_focus((*st).np_goto_entry);
-    gtk::gtk_editable_select_region((*st).np_goto_entry.cast(), 0, -1);
+    entry.grab_focus();
+    entry.select_region(0, -1);
 }
 
-unsafe extern "C" fn notepad_hide_goto(tab: *mut EditorTab) {
-    let st = np_state(tab);
-    if st.is_null() {
-        return;
+fn hide_goto(np: Np) {
+    if let Some(bar) = np.widget::<Widget>(|s| s.np_goto_bar) {
+        bar.set_visible(false);
     }
-    gtk::gtk_widget_set_visible((*st).np_goto_bar, FALSE);
-    if !(*tab).view.is_null() {
-        gtk::gtk_widget_grab_focus((*tab).view);
-    }
+    np.grab_view();
 }
 
-unsafe extern "C" fn on_np_goto_confirm(_w: *mut c_void, user_data: *mut c_void) {
-    let tab: *mut EditorTab = user_data.cast();
-    let st = np_state(tab);
-    let text = gtk::gtk_editable_get_text((*st).np_goto_entry.cast());
-    let mut end: *mut c_char = null_mut();
-    let line = glib::g_ascii_strtoll(text, &mut end, 10);
-    while !end.is_null() && crate::glib::is_space(*end as u8) {
-        end = end.add(1);
-    }
-    if end.cast_const() == text || (!end.is_null() && *end != 0) || line < 1 {
-        np_status(st, tr("Type a line number").as_ptr());
+fn on_goto_confirm(np: Np) {
+    let text = np.widget::<Entry>(|s| s.np_goto_entry).map(|e| e.text()).unwrap_or_default();
+    let bytes = text.as_bytes();
+    let (line, used) = crate::glib::ascii_strtoll(bytes);
+    let rest = &bytes[used..];
+    let blank = rest.iter().position(|&c| !crate::glib::is_space(c)).is_none();
+    if used == 0 || !blank || line < 1 {
+        np.status(&t("Type a line number"));
         return;
     }
-    let total = gtk::gtk_text_buffer_get_line_count((*tab).buffer);
+    let total = np.buffer().line_count();
     if line > total as i64 {
         let fmt = ntr("The file has %d line", "The file has %d lines", total as u64);
-        let msg = glib::g_strdup_printf(fmt.as_ptr(), total);
-        np_status(st, msg);
-        glib::g_free(msg.cast());
+        np.status(&fmt.to_string_lossy().replacen("%d", &total.to_string(), 1));
         return;
     }
-    notepad_hide_goto(tab);
-    editor_mode_goto_line(tab, line as c_int);
-    np_status(st, c"".as_ptr());
+    hide_goto(np);
+    // SAFETY: the tab is alive (Np::of())
+    unsafe { editor_mode_goto_line(np.tab, line as c_int) };
+    np.status("");
 }
 
-unsafe extern "C" fn on_np_bar_entry_escape(_ctrl: *mut c_void, keyval: c_uint, _keycode: c_uint, _state: c_uint,
-                                            user_data: *mut c_void) -> Gboolean {
-    let tab: *mut EditorTab = user_data.cast();
-    if keyval != key(gdk::GDK_KEY_Escape) {
-        return FALSE;
+fn on_save_as_confirm(np: Np) {
+    let path = np.widget::<Entry>(|s| s.np_save_entry).map(|e| e.text()).unwrap_or_default();
+    if !path.is_empty() {
+        let path = cstring(path.as_bytes());
+        // SAFETY: the tab is alive (Np::of()); its app is the application
+        unsafe { editor_save_tab_as((*np.tab).app, np.tab, path.as_ptr()) };
     }
-    notepad_hide_goto(tab);
-    notepad_hide_save_as(tab);
-    TRUE
-}
-
-unsafe extern "C" fn on_np_save_as_confirm(_btn: *mut c_void, user_data: *mut c_void) {
-    let tab: *mut EditorTab = user_data.cast();
-    let st = np_state(tab);
-    let path = gtk::gtk_editable_get_text((*st).np_save_entry.cast());
-    if !path.is_null() && *path != 0 {
-        editor_save_tab_as((*tab).app, tab, path);
-    }
-    notepad_hide_save_as(tab);
+    hide_save_as(np);
 }
 
 /// # Safety
 /// `tab` is NULL or an editor tab.
-pub unsafe extern "C" fn notepad_show_save_as(tab: *mut EditorTab) {
-    if tab.is_null() || (*tab).mode_state.is_null() {
-        return;
+pub unsafe fn notepad_show_save_as(tab: *mut EditorTab) {
+    let Some(np) = Np::of(tab) else { return };
+    let name = cstr((*tab).name).map_or("untitled.txt".into(), String::from_utf8_lossy);
+    let Some(entry) = np.widget::<Entry>(|s| s.np_save_entry) else { return };
+    entry.set_text(&name);
+    if let Some(bar) = np.widget::<Widget>(|s| s.np_save_bar) {
+        bar.set_visible(true);
     }
-    let st = np_state(tab);
-    let name = if (*tab).name.is_null() { c"untitled.txt".as_ptr() } else { (*tab).name.cast_const() };
-    gtk::gtk_editable_set_text((*st).np_save_entry.cast(), name);
-    gtk::gtk_widget_set_visible((*st).np_save_bar, TRUE);
-    gtk::gtk_widget_grab_focus((*st).np_save_entry);
+    entry.grab_focus();
 }
 
 /// # Safety
 /// `tab` is NULL or an editor tab.
-pub unsafe extern "C" fn notepad_hide_save_as(tab: *mut EditorTab) {
-    if tab.is_null() || (*tab).mode_state.is_null() {
-        return;
+pub unsafe fn notepad_hide_save_as(tab: *mut EditorTab) {
+    if let Some(np) = Np::of(tab) {
+        hide_save_as(np);
     }
-    let st = np_state(tab);
-    gtk::gtk_widget_set_visible((*st).np_save_bar, FALSE);
-    if !(*tab).view.is_null() {
-        gtk::gtk_widget_grab_focus((*tab).view);
+}
+
+fn hide_save_as(np: Np) {
+    if let Some(bar) = np.widget::<Widget>(|s| s.np_save_bar) {
+        bar.set_visible(false);
     }
+    np.grab_view();
 }
 
 /// # Safety
 /// `tab` is NULL or an editor tab.
-pub unsafe extern "C" fn notepad_reset(tab: *mut EditorTab) {
-    let st = np_state(tab);
-    if st.is_null() || (*st).np_find_bar.is_null() {
+pub unsafe fn notepad_reset(tab: *mut EditorTab) {
+    let Some(np) = Np::of(tab) else { return };
+    if np.get(|s| s.np_find_bar.is_null()) {
         return;
     }
-    np_close_find(tab, st);
-    gtk::gtk_widget_set_visible((*st).np_goto_bar, FALSE);
-    gtk::gtk_widget_set_visible((*st).np_save_bar, FALSE);
+    close_find(np);
+    for bar in [np.widget::<Widget>(|s| s.np_goto_bar), np.widget(|s| s.np_save_bar)].into_iter().flatten() {
+        bar.set_visible(false);
+    }
 }
 
 // ---------------------------------------------------------------------------
 // Bars
 // ---------------------------------------------------------------------------
 
-unsafe fn np_add_entry_keys(entry: *mut GtkWidget, cb: *const (), tab: *mut EditorTab) {
-    let keys = gtk::gtk_event_controller_key_new();
-    gtk::gtk_event_controller_set_propagation_phase(keys, gtk::GTK_PHASE_CAPTURE);
-    connect(keys.cast(), c"key-pressed", cb, tab.cast(), 0);
-    gtk::gtk_widget_add_controller(entry, keys);
+fn add_entry_keys(entry: &Entry, np: Np, on_key: fn(Np, &Widget, c_uint, gtk4::gdk::ModifierType) -> bool) {
+    let keys = gtk4::EventControllerKey::new();
+    keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
+    keys.connect_key_pressed(move |ctrl, keyval, _code, state| {
+        let Some(w) = ctrl.widget() else { return gtk4::glib::Propagation::Proceed };
+        if on_key(np, &w, keyval.into_glib(), state) {
+            gtk4::glib::Propagation::Stop
+        } else {
+            gtk4::glib::Propagation::Proceed
+        }
+    });
+    entry.add_controller(keys);
 }
 
-unsafe fn np_button(label: &CStr, tooltip: &CStr) -> *mut GtkWidget {
-    let btn = gtk::gtk_button_new_with_label(label.as_ptr());
-    gtk::gtk_widget_set_tooltip_text(btn, tooltip.as_ptr());
-    btn
-}
-
-unsafe extern "C" fn on_np_info_clicked(_g: *mut c_void, _n: c_int, _x: f64, _y: f64, data: *mut c_void) {
-    let tab: *mut EditorTab = data.cast();
-    if !tab.is_null() && !(*tab).app.is_null() {
-        code_problems_show((*tab).app, tab);
+/// Escape in the go to line and save as entries
+fn on_bar_entry_escape(np: Np, _entry: &Widget, keyval: c_uint, _state: gtk4::gdk::ModifierType) -> bool {
+    if keyval != key(gdk::GDK_KEY_Escape) {
+        return false;
     }
+    hide_goto(np);
+    hide_save_as(np);
+    true
 }
 
-unsafe fn append(bx: *mut GtkWidget, child: *mut GtkWidget) {
-    gtk::gtk_box_append(bx.cast(), child);
-}
-
-unsafe fn align_button(label: &CStr, tooltip: &CStr, kind: &'static CStr, tab: *mut EditorTab) -> *mut GtkWidget {
-    let btn = np_button(label, tooltip);
-    gobject::g_object_set_data(btn.cast(), c"align-type".as_ptr(), kind.as_ptr() as *mut c_void);
-    connect(btn.cast(), c"clicked", on_np_align_btn_clicked as *const (), tab.cast(), 0);
+fn button(label: &str, tooltip: &str, np: Np, on_click: fn(Np)) -> gtk4::Button {
+    let btn = gtk4::Button::with_label(label);
+    btn.set_tooltip_text(Some(tooltip));
+    btn.connect_clicked(move |_| on_click(np));
     btn
+}
+
+fn close_button(tooltip: &str, np: Np, on_click: fn(Np)) -> Widget {
+    let tooltip = cstring(tooltip.as_bytes());
+    // SAFETY: C strings; a new floating button, taken here
+    let btn = unsafe { take_c(icon_button_new(c"window-close".as_ptr(), tooltip.as_ptr())) };
+    if let Some(b) = btn.downcast_ref::<gtk4::Button>() {
+        b.connect_clicked(move |_| on_click(np));
+    }
+    btn
+}
+
+fn align_button(label: &str, tooltip: &str, just: gtk::GtkJustification, np: Np) -> gtk4::Button {
+    let btn = gtk4::Button::with_label(label);
+    btn.set_tooltip_text(Some(tooltip));
+    // SAFETY: the tab is alive while its bars are
+    btn.connect_clicked(move |_| unsafe { editor_mode_align_text(np.tab, just, 80) });
+    btn
+}
+
+fn hbox(spacing: c_int) -> gtk4::Box {
+    gtk4::Box::new(gtk4::Orientation::Horizontal, spacing)
+}
+
+fn shrinkable(label: &Label, mode: gtk4::pango::ffi::PangoEllipsizeMode, xalign: f32) {
+    // SAFETY: a live label
+    unsafe { editor_bar_label_shrinkable(label.upcast_ref::<Widget>().as_ptr(), mode) };
+    label.set_xalign(xalign);
+}
+
+fn raw<W: IsA<Widget>>(w: &W) -> *mut GtkWidget {
+    w.upcast_ref::<Widget>().as_ptr()
+}
+
+fn bar(css: bool, orientation: gtk4::Orientation, spacing: c_int) -> gtk4::Box {
+    let bar = gtk4::Box::new(orientation, spacing);
+    if css {
+        bar.add_css_class("notepad-bar");
+    }
+    bar.set_visible(false);
+    bar
 }
 
 /// Build the notepad bars (stored in st) below the editor view
 ///
 /// # Safety
 /// `tab` is an editor tab with its buffer, `st` its mode state.
-pub unsafe extern "C" fn notepad_build_ui(tab: *mut EditorTab, st: *mut EditorModeState) {
-    (*st).np_ms = -1;
-    (*st).np_me = -1;
-    let np_box = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
-    let data: *mut c_void = tab.cast();
+pub unsafe fn notepad_build_ui(tab: *mut EditorTab, st: *mut EditorModeState) {
+    crate::gtk_glue::adopt();
+    let np = Np { tab, st };
+    np.set_match(-1, -1);
+    let np_box = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
 
     // Notepad Find & Replace bar
-    let find_bar = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 4);
-    gtk::gtk_widget_add_css_class(find_bar, c"notepad-bar".as_ptr());
-    gtk::gtk_widget_set_visible(find_bar, FALSE);
+    let find_bar = bar(true, gtk4::Orientation::Vertical, 4);
 
     // Row 1: Find
-    let row1 = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 6);
-    let lbl_f = gtk::gtk_label_new(tr("Find:").as_ptr());
-    (*st).np_find_entry = gtk::gtk_entry_new();
-    gtk::gtk_widget_set_hexpand((*st).np_find_entry, TRUE);
-    let btn_fn = np_button(&tr("Find Next"), &tr("Find Next (Enter / F3)"));
-    let btn_fp = np_button(&tr("Find Prev"), &tr("Find Previous (Shift+Enter / Shift+F3)"));
-    let btn_fc = icon_button_new(c"window-close".as_ptr(), tr("Close Find Bar (Esc)").as_ptr());
-
-    connect(btn_fn.cast(), c"clicked", on_np_find_next_clicked as *const (), data, 0);
-    connect(btn_fp.cast(), c"clicked", on_np_find_prev_clicked as *const (), data, 0);
-    connect(btn_fc.cast(), c"clicked", notepad_hide_find as *const (), data, G_CONNECT_SWAPPED);
-    connect((*st).np_find_entry.cast(), c"changed", on_np_find_changed as *const (), data, 0);
-    np_add_entry_keys((*st).np_find_entry, on_np_entry_key as *const (), tab);
-
-    append(row1, lbl_f);
-    append(row1, (*st).np_find_entry);
-    append(row1, btn_fn);
-    append(row1, btn_fp);
-    append(row1, btn_fc);
-    append(find_bar, row1);
+    let row1 = hbox(6);
+    let find_entry = Entry::new();
+    find_entry.set_hexpand(true);
+    find_entry.connect_changed(move |_| on_find_changed(np));
+    add_entry_keys(&find_entry, np, on_entry_key);
+    row1.append(&Label::new(Some(&t("Find:"))));
+    row1.append(&find_entry);
+    row1.append(&button(&t("Find Next"), &t("Find Next (Enter / F3)"), np, |np| {
+        find_again(np, true);
+    }));
+    row1.append(&button(&t("Find Prev"), &t("Find Previous (Shift+Enter / Shift+F3)"), np, |np| {
+        find_again(np, false);
+    }));
+    row1.append(&close_button(&t("Close Find Bar (Esc)"), np, hide_find));
+    find_bar.append(&row1);
 
     // Row 2: Replace
-    let row2 = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 6);
-    let lbl_r = gtk::gtk_label_new(tr("Replace:").as_ptr());
-    (*st).np_replace_entry = gtk::gtk_entry_new();
-    gtk::gtk_widget_set_hexpand((*st).np_replace_entry, TRUE);
-    let btn_rep = np_button(&tr("Replace"), &tr("Replace the match and find the next one (Enter)"));
-    let btn_rep_all = np_button(&tr("Replace All"), &tr("Replace every match"));
-
-    connect(btn_rep.cast(), c"clicked", on_np_replace_clicked as *const (), data, 0);
-    connect(btn_rep_all.cast(), c"clicked", on_np_replace_all_clicked as *const (), data, 0);
-    np_add_entry_keys((*st).np_replace_entry, on_np_entry_key as *const (), tab);
-
-    append(row2, lbl_r);
-    append(row2, (*st).np_replace_entry);
-    append(row2, btn_rep);
-    append(row2, btn_rep_all);
+    let row2 = hbox(6);
+    let replace_entry = Entry::new();
+    replace_entry.set_hexpand(true);
+    add_entry_keys(&replace_entry, np, on_entry_key);
+    row2.append(&Label::new(Some(&t("Replace:"))));
+    row2.append(&replace_entry);
+    row2.append(&button(&t("Replace"), &t("Replace the match and find the next one (Enter)"), np, on_replace));
+    row2.append(&button(&t("Replace All"), &t("Replace every match"), np, on_replace_all));
 
     // Formatting quick buttons in notepad bar
-    let btn_al = align_button(&tr("Left"), &tr("Align left (Ctrl+L)"), c"left", tab);
-    let btn_ac = align_button(&tr("Center"), &tr("Center (Ctrl+E)"), c"center", tab);
-    let btn_ar = align_button(&tr("Right"), &tr("Align right (Ctrl+R)"), c"right", tab);
-    append(row2, btn_al);
-    append(row2, btn_ac);
-    append(row2, btn_ar);
-
-    (*st).np_replace_box = row2;
-    append(find_bar, row2);
-    (*st).np_find_bar = find_bar;
-    connect((*tab).buffer.cast(), c"changed", on_np_buffer_changed as *const (), data, 0);
+    row2.append(&align_button(&t("Left"), &t("Align left (Ctrl+L)"), gtk::GTK_JUSTIFY_LEFT, np));
+    row2.append(&align_button(&t("Center"), &t("Center (Ctrl+E)"), gtk::GTK_JUSTIFY_CENTER, np));
+    row2.append(&align_button(&t("Right"), &t("Align right (Ctrl+R)"), gtk::GTK_JUSTIFY_RIGHT, np));
+    find_bar.append(&row2);
+    np.set(|s| {
+        s.np_find_entry = raw(&find_entry);
+        s.np_replace_entry = raw(&replace_entry);
+        s.np_replace_box = raw(&row2);
+        s.np_find_bar = raw(&find_bar);
+    });
+    // SAFETY: a handler of "changed"'s signature; data the tab, disconnected
+    // by data with the tab (on_np_buffer_changed())
+    connect((*tab).buffer.cast(), c"changed", on_np_buffer_changed as *const (), tab.cast(), 0);
 
     // Go to line bar
-    let goto_bar = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 6);
-    gtk::gtk_widget_add_css_class(goto_bar, c"notepad-bar".as_ptr());
-    gtk::gtk_widget_set_visible(goto_bar, FALSE);
-    let lbl_g = gtk::gtk_label_new(tr("Go to line:").as_ptr());
-    (*st).np_goto_entry = gtk::gtk_entry_new();
-    gtk::gtk_editable_set_width_chars((*st).np_goto_entry.cast(), 8);
-    gtk::gtk_entry_set_input_purpose((*st).np_goto_entry.cast(), gtk::GTK_INPUT_PURPOSE_DIGITS);
-    let btn_go = np_button(&tr("Go To"), &tr("Go to the line (Enter)"));
-    let btn_gc = icon_button_new(c"window-close".as_ptr(), tr("Close (Esc)").as_ptr());
-    connect(btn_go.cast(), c"clicked", on_np_goto_confirm as *const (), data, 0);
-    connect(btn_gc.cast(), c"clicked", notepad_hide_goto as *const (), data, G_CONNECT_SWAPPED);
-    connect((*st).np_goto_entry.cast(), c"activate", on_np_goto_confirm as *const (), data, 0);
-    np_add_entry_keys((*st).np_goto_entry, on_np_bar_entry_escape as *const (), tab);
-    append(goto_bar, lbl_g);
-    append(goto_bar, (*st).np_goto_entry);
-    append(goto_bar, btn_go);
-    append(goto_bar, btn_gc);
-    (*st).np_goto_bar = goto_bar;
+    let goto_bar = bar(true, gtk4::Orientation::Horizontal, 6);
+    let goto_entry = Entry::new();
+    goto_entry.set_width_chars(8);
+    goto_entry.set_input_purpose(gtk4::InputPurpose::Digits);
+    goto_entry.connect_activate(move |_| on_goto_confirm(np));
+    add_entry_keys(&goto_entry, np, on_bar_entry_escape);
+    goto_bar.append(&Label::new(Some(&t("Go to line:"))));
+    goto_bar.append(&goto_entry);
+    goto_bar.append(&button(&t("Go To"), &t("Go to the line (Enter)"), np, on_goto_confirm));
+    goto_bar.append(&close_button(&t("Close (Esc)"), np, hide_goto));
+    np.set(|s| {
+        s.np_goto_entry = raw(&goto_entry);
+        s.np_goto_bar = raw(&goto_bar);
+    });
 
     // Save As Bar
-    let save_bar = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 6);
-    gtk::gtk_widget_add_css_class(save_bar, c"notepad-bar".as_ptr());
-    gtk::gtk_widget_set_visible(save_bar, FALSE);
-    let lbl_sa = gtk::gtk_label_new(tr("Save As:").as_ptr());
-    (*st).np_save_entry = gtk::gtk_entry_new();
-    gtk::gtk_widget_set_hexpand((*st).np_save_entry, TRUE);
-    let btn_sa_save = gtk::gtk_button_new_with_label(tr("Save").as_ptr());
-    let btn_sa_canc = gtk::gtk_button_new_with_label(tr("Cancel").as_ptr());
-
-    connect(btn_sa_save.cast(), c"clicked", on_np_save_as_confirm as *const (), data, 0);
-    connect(btn_sa_canc.cast(), c"clicked", notepad_hide_save_as as *const (), data, G_CONNECT_SWAPPED);
-    connect((*st).np_save_entry.cast(), c"activate", on_np_save_as_confirm as *const (), data, 0);
-    np_add_entry_keys((*st).np_save_entry, on_np_bar_entry_escape as *const (), tab);
-
-    append(save_bar, lbl_sa);
-    append(save_bar, (*st).np_save_entry);
-    append(save_bar, btn_sa_save);
-    append(save_bar, btn_sa_canc);
-    (*st).np_save_bar = save_bar;
+    let save_bar = bar(true, gtk4::Orientation::Horizontal, 6);
+    let save_entry = Entry::new();
+    save_entry.set_hexpand(true);
+    save_entry.connect_activate(move |_| on_save_as_confirm(np));
+    add_entry_keys(&save_entry, np, on_bar_entry_escape);
+    let save = gtk4::Button::with_label(&t("Save"));
+    save.connect_clicked(move |_| on_save_as_confirm(np));
+    let cancel = gtk4::Button::with_label(&t("Cancel"));
+    cancel.connect_clicked(move |_| hide_save_as(np));
+    save_bar.append(&Label::new(Some(&t("Save As:"))));
+    save_bar.append(&save_entry);
+    save_bar.append(&save);
+    save_bar.append(&cancel);
+    np.set(|s| {
+        s.np_save_entry = raw(&save_entry);
+        s.np_save_bar = raw(&save_bar);
+    });
 
     // Notepad Status Bar
-    let np_status_box = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 8);
-    gtk::gtk_widget_add_css_class(np_status_box, c"notepad-statusbar".as_ptr());
-    (*st).np_file_label = gtk::gtk_label_new(c"".as_ptr());
-    editor_bar_label_shrinkable((*st).np_file_label, gtk4::pango::ffi::PANGO_ELLIPSIZE_START);
-    gtk::gtk_label_set_xalign((*st).np_file_label.cast(), 0.0);
-    (*st).np_status_label = gtk::gtk_label_new(tr("Ready").as_ptr());
-    editor_bar_label_shrinkable((*st).np_status_label, gtk4::pango::ffi::PANGO_ELLIPSIZE_END);
-    gtk::gtk_label_set_xalign((*st).np_status_label.cast(), 0.0);
-    gtk::gtk_widget_set_hexpand((*st).np_status_label, TRUE);
+    let status_box = hbox(8);
+    status_box.add_css_class("notepad-statusbar");
+    let file_label = Label::new(Some(""));
+    shrinkable(&file_label, gtk4::pango::ffi::PANGO_ELLIPSIZE_START, 0.0);
+    let status_label = Label::new(Some(&t("Ready")));
+    shrinkable(&status_label, gtk4::pango::ffi::PANGO_ELLIPSIZE_END, 0.0);
+    status_label.set_hexpand(true);
+    let info_label = Label::new(Some("Ln 1, Col 1   |   100%   |   Unix (LF)   |   UTF-8"));
+    shrinkable(&info_label, gtk4::pango::ffi::PANGO_ELLIPSIZE_END, 1.0);
+    info_label.set_cursor_from_name(Some("pointer"));
+    info_label.set_tooltip_text(Some(&t("Click to open Problems panel (Ctrl+Shift+M)")));
+    let info_click = gtk4::GestureClick::new();
+    info_click.connect_released(move |_, _, _, _| {
+        // SAFETY: the tab is alive while its bars are
+        unsafe {
+            if !(*np.tab).app.is_null() {
+                code_problems_show((*np.tab).app, np.tab);
+            }
+        }
+    });
+    info_label.add_controller(info_click);
+    status_box.append(&file_label);
+    status_box.append(&status_label);
+    status_box.append(&info_label);
+    np.set(|s| {
+        s.np_file_label = raw(&file_label);
+        s.np_status_label = raw(&status_label);
+        s.np_info_label = raw(&info_label);
+    });
 
-    (*st).np_info_label = gtk::gtk_label_new(c"Ln 1, Col 1   |   100%   |   Unix (LF)   |   UTF-8".as_ptr());
-    editor_bar_label_shrinkable((*st).np_info_label, gtk4::pango::ffi::PANGO_ELLIPSIZE_END);
-    gtk::gtk_label_set_xalign((*st).np_info_label.cast(), 1.0);
-    gtk::gtk_widget_set_cursor_from_name((*st).np_info_label, c"pointer".as_ptr());
-    gtk::gtk_widget_set_tooltip_text((*st).np_info_label, tr("Click to open Problems panel (Ctrl+Shift+M)").as_ptr());
-    let info_click = gtk::gtk_gesture_click_new();
-    connect(info_click.cast(), c"released", on_np_info_clicked as *const (), data, 0);
-    gtk::gtk_widget_add_controller((*st).np_info_label, info_click.cast());
-
-    append(np_status_box, (*st).np_file_label);
-    append(np_status_box, (*st).np_status_label);
-    append(np_status_box, (*st).np_info_label);
-
-    append(np_box, (*st).np_find_bar);
-    append(np_box, (*st).np_goto_bar);
-    append(np_box, (*st).np_save_bar);
-    append(np_box, np_status_box);
-    (*st).np_box = np_box;
+    np_box.append(&find_bar);
+    np_box.append(&goto_bar);
+    np_box.append(&save_bar);
+    np_box.append(&status_box);
+    // Handed to the caller as a new widget is (floating)
+    np.set(|s| s.np_box = to_c(np_box));
 }
 
 fn is_modifier_keyval(keyval: c_uint) -> bool {
@@ -731,16 +759,17 @@ fn letter(keyval: c_uint, lower: c_int, upper: c_int) -> bool {
 
 /// # Safety
 /// `tab` is an editor tab with its Notepad bars, `st` its mode state.
-pub unsafe extern "C" fn notepad_handle_key(tab: *mut EditorTab, st: *mut EditorModeState, keyval: c_uint,
-                                            state: c_uint) -> Gboolean {
+pub unsafe fn notepad_handle_key(tab: *mut EditorTab, st: *mut EditorModeState, keyval: c_uint, state: c_uint)
+                                 -> Gboolean {
+    let np = Np { tab, st };
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     let shift = state & gdk::GDK_SHIFT_MASK != 0;
     let app = (*tab).app;
 
-    if (*st).np_chord_k != FALSE && !is_modifier_keyval(keyval) {
+    if np.get(|s| s.np_chord_k) != FALSE && !is_modifier_keyval(keyval) {
         // Ctrl+K Ctrl+I: help card; Ctrl+K Ctrl+O: tagbar
-        (*st).np_chord_k = FALSE;
-        np_status(st, c"".as_ptr());
+        np.set(|s| s.np_chord_k = FALSE);
+        np.status("");
         if ctrl && letter(keyval, gdk::GDK_KEY_i, gdk::GDK_KEY_I) {
             code_help_show(app, tab);
         } else if ctrl && letter(keyval, gdk::GDK_KEY_o, gdk::GDK_KEY_O) {
@@ -750,16 +779,16 @@ pub unsafe extern "C" fn notepad_handle_key(tab: *mut EditorTab, st: *mut Editor
         } else if ctrl && letter(keyval, gdk::GDK_KEY_f, gdk::GDK_KEY_F) {
             code_actions_format(app, tab, FALSE, message_fn()); // the selection
         } else {
-            np_status(st, c"Ctrl+K: no command for this key".as_ptr());
+            np.status("Ctrl+K: no command for this key");
         }
         return TRUE;
     }
     if ctrl && !shift && letter(keyval, gdk::GDK_KEY_f, gdk::GDK_KEY_F) {
-        notepad_show_find(tab, FALSE);
+        show_find(np, false);
         return TRUE;
     }
     if ctrl && !shift && letter(keyval, gdk::GDK_KEY_h, gdk::GDK_KEY_H) {
-        notepad_show_find(tab, TRUE);
+        show_find(np, true);
         return TRUE;
     }
     if keyval == key(gdk::GDK_KEY_F6) && !ctrl {
@@ -769,10 +798,10 @@ pub unsafe extern "C" fn notepad_handle_key(tab: *mut EditorTab, st: *mut Editor
     }
     if keyval == key(gdk::GDK_KEY_F3) && !ctrl {
         // F3 / Shift+F3: next / previous match; nothing to find yet opens the bar
-        if query_empty(st) {
-            notepad_show_find(tab, FALSE);
+        if np.query().is_empty() {
+            show_find(np, false);
         } else {
-            np_find_again(tab, st, !shift);
+            find_again(np, !shift);
         }
         return TRUE;
     }
@@ -789,17 +818,17 @@ pub unsafe extern "C" fn notepad_handle_key(tab: *mut EditorTab, st: *mut Editor
         return TRUE;
     }
     if ctrl && !shift && letter(keyval, gdk::GDK_KEY_g, gdk::GDK_KEY_G) {
-        notepad_show_goto(tab);
+        show_goto(np);
         return TRUE;
     }
     if ctrl && !shift && letter(keyval, gdk::GDK_KEY_z, gdk::GDK_KEY_Z) {
-        gtk::gtk_text_buffer_undo((*tab).buffer);
+        np.buffer().undo();
         return TRUE;
     }
     if (ctrl && !shift && letter(keyval, gdk::GDK_KEY_y, gdk::GDK_KEY_Y))
         || (ctrl && shift && letter(keyval, gdk::GDK_KEY_z, gdk::GDK_KEY_Z))
     {
-        gtk::gtk_text_buffer_redo((*tab).buffer);
+        np.buffer().redo();
         return TRUE;
     }
     let aligns = [
@@ -817,8 +846,8 @@ pub unsafe extern "C" fn notepad_handle_key(tab: *mut EditorTab, st: *mut Editor
     // Code navigation (VS Code keys)
     let alt = state & gdk::GDK_ALT_MASK != 0;
     if ctrl && !shift && !alt && letter(keyval, gdk::GDK_KEY_k, gdk::GDK_KEY_K) {
-        (*st).np_chord_k = TRUE;
-        np_status(st, c"Ctrl+K was pressed: waiting for the second key".as_ptr());
+        np.set(|s| s.np_chord_k = TRUE);
+        np.status("Ctrl+K was pressed: waiting for the second key");
         return TRUE;
     }
     if ctrl && shift && !alt && letter(keyval, gdk::GDK_KEY_o, gdk::GDK_KEY_O) {
@@ -905,9 +934,9 @@ pub unsafe extern "C" fn notepad_handle_key(tab: *mut EditorTab, st: *mut Editor
         return TRUE;
     }
     if keyval == key(gdk::GDK_KEY_Escape) {
-        notepad_hide_find(tab);
-        notepad_hide_goto(tab);
-        notepad_hide_save_as(tab);
+        hide_find(np);
+        hide_goto(np);
+        hide_save_as(np);
         return TRUE;
     }
     FALSE
