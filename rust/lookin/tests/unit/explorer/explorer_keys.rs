@@ -905,9 +905,7 @@ fn view_keys() {
     let (from, to) = (at("m1"), at("m2"));
     // (the C ignored the result)
     let _ = std::fs::write(&from, "m");
-    let (from_c, to_c) = (cstr(&from), cstr(&to));
-    // SAFETY: the app; C strings
-    assert!(unsafe { file_moves_rename(app(), from_c.as_ptr(), to_c.as_ptr(), null_mut()) } != 0);
+    assert!(file_moves_rename(app(), from.as_bytes(), to.as_bytes()).is_ok());
     calls_clear();
     assert!(key(gdk::GDK_KEY_u as c_uint, 0));
     assert!(calls().starts_with("[notice Renamed back to “m1”]"), "{}", calls());

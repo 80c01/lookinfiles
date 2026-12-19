@@ -429,9 +429,7 @@ fn notice_case() {
     let from = Path::new(&root()).join("m1.txt");
     let to = Path::new(&root()).join("m2.txt");
     let _ = std::fs::write(&from, "m");
-    let (f, t) = (cstr(from.to_str().unwrap()), cstr(to.to_str().unwrap()));
-    // SAFETY: the AppData, C strings, no error wanted
-    assert!(unsafe { file_moves_rename(app(), f.as_ptr(), t.as_ptr(), null_mut()) } != 0);
+    assert!(file_moves_rename(app(), from.to_str().unwrap().as_bytes(), to.to_str().unwrap().as_bytes()).is_ok());
     app_notice_text(Some("Renamed"), true);
     // SAFETY: the undo button
     unsafe { gobject::g_signal_emit_by_name(undo().cast(), c"clicked".as_ptr()) };

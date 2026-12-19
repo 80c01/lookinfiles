@@ -144,63 +144,51 @@ fn assert_notice(app: *mut AppData, text: Option<&str>, undo: bool) {
     assert_eq!(u, undo as i32);
 }
 
-/// The GError of a call: (domain, code, message); None when unset
-struct Err(*mut gffi::GError);
+/// The error of a call (domain, code, message); None when unset
+struct Err(Option<gtk4::glib::Error>);
 
 impl Err {
     fn new() -> Err {
-        Err(null_mut())
+        Err(None)
     }
-    fn ptr(&mut self) -> *mut *mut gffi::GError {
-        &mut self.0
+    /// Keep the error of result (as a GError location, the first one
+    /// stays); true when it is Ok
+    fn keep(&mut self, result: Result<(), gtk4::glib::Error>) -> bool {
+        let Some(e) = result.err() else { return true };
+        self.0.get_or_insert(e);
+        false
     }
     fn is_set(&self) -> bool {
-        !self.0.is_null()
+        self.0.is_some()
     }
     fn assert_io(&self, code: i32) {
-        assert!(self.is_set());
-        // SAFETY: a set GError
-        unsafe {
-            assert_eq!((*self.0).domain, gtk4::gio::ffi::g_io_error_quark());
-            assert_eq!((*self.0).code, code);
-        }
+        let e = self.0.as_ref().expect("an error");
+        use gtk4::glib::translate::IntoGlib;
+        // kind() is None for another domain
+        assert_eq!(e.kind::<gtk4::gio::IOErrorEnum>().map(|k| k.into_glib()), Some(code));
     }
     fn message(&self) -> &str {
-        // SAFETY: a set GError
-        s(unsafe { (*self.0).message }).unwrap_or("")
+        self.0.as_ref().map_or("", |e| e.message())
     }
     fn clear(&mut self) {
-        // SAFETY: NULL or a GError of ours
-        unsafe { gffi::g_clear_error(&mut self.0) };
+        self.0 = None;
     }
 }
 
-impl Drop for Err {
-    fn drop(&mut self) {
-        self.clear();
-    }
-}
-
-fn rename_p(app: *mut AppData, from: &str, to: &str, err: *mut *mut gffi::GError) -> bool {
-    let (f, t) = (cstr(from), cstr(to));
-    // SAFETY: NULL or a live AppData, C strings
-    unsafe { file_moves_rename(app, f.as_ptr(), t.as_ptr(), err) != 0 }
+fn rename_p(app: *mut AppData, from: &str, to: &str, err: &mut Err) -> bool {
+    err.keep(file_moves_rename(app, from.as_bytes(), to.as_bytes()))
 }
 
 fn exists(p: &str) -> bool {
-    let c = cstr(p);
-    // SAFETY: a C string
-    unsafe { file_moves_exists(c.as_ptr()) != 0 }
+    file_moves_exists(p.as_bytes())
 }
 
 fn undo(app: *mut AppData) -> Option<String> {
-    // SAFETY: NULL or a live AppData; the path is g_malloc'd
-    unsafe { owned(file_moves_undo(app)) }
+    file_moves_undo(app).map(|p| String::from_utf8(p).unwrap())
 }
 
 fn can_undo(app: *mut AppData) -> bool {
-    // SAFETY: NULL or a live AppData
-    unsafe { file_moves_can_undo(app) != 0 }
+    file_moves_can_undo(app)
 }
 
 fn expanded_has(app: *mut AppData, p: &str) -> bool {
@@ -277,7 +265,7 @@ fn rename() {
     assert!(!can_undo(null_mut()));
 
     let mut err = Err::new();
-    assert!(rename_p(app, &dir, &moved, err.ptr()));
+    assert!(rename_p(app, &dir, &moved, &mut err));
     assert!(!err.is_set());
     assert!(!there("dir"));
     assert!(there("moved/sub"));
@@ -304,16 +292,16 @@ fn rename() {
     // A name taken, a missing source: nothing moved, nothing remembered
     touch("taken");
     let taken = at("taken");
-    assert!(!rename_p(app, &moved, &taken, err.ptr()));
+    assert!(!rename_p(app, &moved, &taken, &mut err));
     err.assert_io(G_IO_ERROR_EXISTS);
     assert_eq!(err.message(), "“taken” already exists");
     err.clear();
     let nothing = at("nothing");
     let nothing2 = at("nothing2");
-    assert!(!rename_p(app, &nothing, &nothing2, err.ptr()));
+    assert!(!rename_p(app, &nothing, &nothing2, &mut err));
     err.assert_io(G_IO_ERROR_NOT_FOUND);
     err.clear();
-    assert!(!rename_p(app, &nothing, &nothing2, null_mut()));
+    assert!(!rename_p(app, &nothing, &nothing2, &mut Err::new()));
     assert!(exists(&moved));
     assert!(!exists(&nothing));
     let link = at("link");
@@ -338,13 +326,13 @@ fn rename() {
     let f1 = at("dir/sub/one");
     let f2 = at("dir/sub/two");
     std::fs::write(&f1, "1").unwrap();
-    assert!(rename_p(app, &f1, &f2, null_mut()));
+    assert!(rename_p(app, &f1, &f2, &mut Err::new()));
     assert_eq!(undo(app).as_deref(), Some(f1.as_str()));
     assert!(expanded_has(app, &sub));
     assert_eq!(expanded_size(app), 1);
 
     // A failed undo is forgotten
-    assert!(rename_p(app, &f1, &f2, null_mut()));
+    assert!(rename_p(app, &f1, &f2, &mut Err::new()));
     std::fs::write(&f1, "again").unwrap();
     assert_eq!(undo(app), None);
     assert_notice(app, Some("Cannot undo: “one” already exists"), false);
@@ -380,7 +368,7 @@ fn watch() {
     std::fs::write(&w1, "longer text").unwrap();
     // SAFETY: a live tab
     assert!(unsafe { editor_watch_disk_changed(tab, null_mut()) } != 0);
-    assert!(rename_p(app, &w1, &w2, null_mut()));
+    assert!(rename_p(app, &w1, &w2, &mut Err::new()));
     assert_eq!(path(tab), Some(w2.as_str()));
     // SAFETY: a live tab
     assert!(unsafe { editor_watch_disk_changed(tab, null_mut()) } == 0); // read again at the rename
@@ -412,7 +400,7 @@ fn remote() {
     assert!(!exists(&r("none")));
     // A rename there, over SFTP, and its undo
     let mut err = Err::new();
-    assert!(rename_p(app, &r("a"), &r("c"), err.ptr()));
+    assert!(rename_p(app, &r("a"), &r("c"), &mut err));
     assert!(!err.is_set());
     assert!(!there("rmt/a"));
     assert!(there("rmt/c"));
@@ -421,15 +409,13 @@ fn remote() {
     // From here to there: refused, nothing moved
     touch("here.txt");
     let here = at("here.txt");
-    assert!(!rename_p(app, &here, &r("fresh"), err.ptr()));
+    assert!(!rename_p(app, &here, &r("fresh"), &mut err));
     err.assert_io(G_IO_ERROR_NOT_SUPPORTED);
     err.clear();
     assert!(there("here.txt"));
     assert!(!there("rmt/fresh"));
     // A delete, for good: a notice without undo
-    let b = cstr(&r("b"));
-    // SAFETY: a live AppData, a C string
-    assert!(unsafe { file_moves_delete_remote(app, b.as_ptr(), err.ptr()) } != 0);
+    assert!(err.keep(file_moves_delete_remote(app, r("b").as_bytes())));
     assert!(!err.is_set());
     assert!(!there("rmt/b"));
     assert_notice(app, Some("Deleted “b”"), false);
@@ -449,10 +435,8 @@ fn trash() {
     unsafe { (*app).base_dir = gstr(root().to_str().unwrap()) };
     touch("bin.txt");
     let p = at("bin.txt");
-    let pc = cstr(&p);
     let mut err = Err::new();
-    // SAFETY: a live AppData, a C string
-    assert!(unsafe { file_moves_trash(app, pc.as_ptr(), err.ptr()) } != 0);
+    assert!(err.keep(file_moves_trash(app, p.as_bytes())));
     assert!(!err.is_set());
     assert!(!there("bin.txt"));
     assert_notice(app, Some("Moved “bin.txt” to the trash"), true);
@@ -461,18 +445,14 @@ fn trash() {
     assert!(there("bin.txt"));
     assert_notice(app, Some("Restored “bin.txt” from the trash"), false);
     // A missing file: not trashed, the undo kept as it was (none)
-    let missing = cstr(&at("missing"));
-    // SAFETY: as above
-    assert!(unsafe { file_moves_trash(app, missing.as_ptr(), err.ptr()) } == 0);
+    assert!(!err.keep(file_moves_trash(app, at("missing").as_bytes())));
     assert!(err.is_set());
     err.clear();
     assert!(!can_undo(app));
     // A remote delete of a local path fails, with no notice
-    // SAFETY: as above
-    unsafe {
-        app_notice(app, null(), 0);
-        assert!(file_moves_delete_remote(app, pc.as_ptr(), err.ptr()) == 0);
-    }
+    // SAFETY: a live AppData, NULL text
+    unsafe { app_notice(app, null(), 0) };
+    assert!(!err.keep(file_moves_delete_remote(app, p.as_bytes())));
     assert!(err.is_set());
     err.clear();
     assert_notice_none(app);

@@ -631,13 +631,10 @@ fn menus() {
     let (from, to) = (at("repo/m1"), at("repo/m2"));
     // (the C ignored the result)
     let _ = std::fs::write(&from, "m");
-    let (from_c, to_c) = (cstr(&from), cstr(&to));
-    // SAFETY: the app; C strings
-    assert!(unsafe { file_moves_rename(app(), from_c.as_ptr(), to_c.as_ptr(), null_mut()) } != 0);
+    assert!(file_moves_rename(app(), from.as_bytes(), to.as_bytes()).is_ok());
     assert!(menu_at(None).unwrap().ends_with("|Copy Path|-|Undo (u)"));
     popdown();
-    // SAFETY: the app; the text handed over
-    drop(unsafe { owned(file_moves_undo(app())) });
+    drop(file_moves_undo(app()));
     // The popovers closed go away
     spin(50);
     assert_eq!(n_popovers(), 0);
@@ -761,9 +758,7 @@ fn actions() {
     let (from, to) = (at("repo/m1"), at("repo/m2"));
     // (the C ignored the result)
     let _ = std::fs::write(&from, "m");
-    let (from_c, to_c) = (cstr(&from), cstr(&to));
-    // SAFETY: the app; C strings
-    assert!(unsafe { file_moves_rename(app(), from_c.as_ptr(), to_c.as_ptr(), null_mut()) } != 0);
+    assert!(file_moves_rename(app(), from.as_bytes(), to.as_bytes()).is_ok());
     click(None, "Undo");
     assert_eq!(calls(), "[notice Renamed back to “m1”]");
     assert!(std::path::Path::new(&from).exists());

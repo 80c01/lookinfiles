@@ -240,7 +240,7 @@ fn settle() {
     }
 }
 
-type Action = unsafe extern "C" fn(*mut AppData) -> *mut c_char;
+type Action = fn(*mut AppData) -> Option<Vec<u8>>;
 
 /// Run an action with its dialogs answered; an error dialog shown after it
 /// described and closed. The path returned, relative to root, and what was
@@ -249,13 +249,11 @@ fn act(app: *mut AppData, action: Action, list: &[Answer]) -> (Option<String>, S
     ANSWERS.set(list.to_vec());
     NEXT.set(0);
     SEEN.with_borrow_mut(String::clear);
-    // SAFETY: a callback of a timeout's signature; the app of the case
-    let path = unsafe {
-        let id = gffi::g_timeout_add(10, Some(drive), null_mut());
-        let path = owned(action(app));
-        gffi::g_source_remove(id);
-        path
-    };
+    // SAFETY: a callback of a timeout's signature
+    let id = unsafe { gffi::g_timeout_add(10, Some(drive), null_mut()) };
+    let path = action(app).map(|p| String::from_utf8(p).unwrap());
+    // SAFETY: the timeout added above
+    unsafe { gffi::g_source_remove(id) };
     settle();
     let err = find_dialog(win_child());
     if !err.is_null() {
@@ -429,11 +427,9 @@ fn create() {
     assert!(!there("w/d/sub/never"));
     let (got, _) = act(w.app, file_action_new_file, &[(Some("never"), None, 2)]);
     assert_eq!(got, None);
-    // SAFETY: NULL app: refused
-    unsafe {
-        assert!(file_action_new_file(null_mut()).is_null());
-        assert!(file_action_new_folder(null_mut()).is_null());
-    }
+    // NULL app: refused
+    assert!(file_action_new_file(null_mut()).is_none());
+    assert!(file_action_new_folder(null_mut()).is_none());
     // A base_dir row selected (its path empty): base_dir
     select(&w, row(&w, "dir", "w"));
     let (got, _) = act(w.app, file_action_new_folder, &[(Some("inw"), None, 0)]);
@@ -502,9 +498,9 @@ fn rename() {
     // SAFETY: the world's app; NULL app: refused
     unsafe {
         (*w.app).sidebar_view = SIDEBAR_VIEW_FILES;
-        assert!(file_action_rename_selected(null_mut()).is_null());
-        assert!(file_action_trash_selected(null_mut()).is_null());
     }
+    assert!(file_action_rename_selected(null_mut()).is_none());
+    assert!(file_action_trash_selected(null_mut()).is_none());
     world_free(&w);
 }
 

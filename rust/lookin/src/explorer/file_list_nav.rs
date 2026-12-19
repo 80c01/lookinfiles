@@ -347,8 +347,8 @@ pub unsafe extern "C" fn on_row_activated(_tree: *mut c_void, row: Row, data: *m
 }
 
 /// Run a file action, then refresh the tree selecting what it returned
-unsafe fn run_file_action(app: *mut AppData, action: unsafe extern "C" fn(*mut AppData) -> *mut c_char) {
-    if let Some(select) = g::take(action(app)) {
+unsafe fn run_file_action(app: *mut AppData, action: fn(*mut AppData) -> Option<Vec<u8>>) {
+    if let Some(select) = action(app) {
         let select = g::cstring(&select);
         refresh_listing_with_path(app, select.as_ptr());
     }

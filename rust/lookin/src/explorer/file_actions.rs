@@ -1,147 +1,152 @@
 //! Explorer file actions on the files view (explorer/file_actions.rs):
 //! new file / new folder (a / Shift+A), rename (F2 / r) and move to trash
 //! (d / Delete), with their dialogs. Each runs its dialog and the
-//! filesystem change, then returns the path to select (or NULL).
+//! filesystem change, then returns the path to select (or None).
 //!
-//! Written on the C API of GTK, as the C was.
+//! AppData stays a raw pointer until step 6: the functions taking `app`
+//! want NULL or the application.
 
-use crate::editor::editor::editor_open_file;
-use crate::core::app_types::AppData;
+use crate::core::app_types::{AppData, SIDEBAR_VIEW_FILES};
 use crate::core::remote_path::{remote_path_display, remote_path_parse};
 use crate::core::vfs::{vfs_file_test, vfs_is_remote, vfs_mkdir_with_parents, vfs_write};
-use crate::explorer::explorer_row::explorer_row_is;
-use crate::explorer::explorer_tree::explorer_tree_get_selected;
-use crate::explorer::file_moves::{file_moves_delete_remote, file_moves_exists, file_moves_rename, file_moves_trash};
-use crate::gettext::{tr, tr_static};
-use crate::glib::{self as g, cstr, FALSE, TRUE};
-use crate::widgets::dialog::{app_dialog_add_button, app_dialog_destroy, app_dialog_get_content_area,
-                             app_dialog_get_widget_for_response, app_dialog_new_empty, app_dialog_present,
-                             app_dialog_set_default_response, app_dialog_set_width};
-use gtk4::ffi as gtk;
-use gtk4::glib::ffi as gffi;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, c_void, CStr};
-use std::ptr::{null, null_mut};
+use crate::editor::editor::editor_open_file;
+use crate::explorer::file_moves::{expand_folder, file_moves_delete_remote, file_moves_exists, file_moves_rename,
+                                  file_moves_trash};
+use crate::explorer::tree_nav::{explorer_view, tree_nav_selected_row};
+use crate::gettext::tr;
+use crate::glib::{self as g, basename, build_filename, dirname, path_bytes, path_from_bytes, strip};
+use crate::widgets::dialog::{AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE, APP_RESPONSE_OK};
+use gtk4::glib;
+use gtk4::prelude::*;
+use std::cell::{Cell, RefCell};
+use std::ffi::c_int;
+use std::ptr::null_mut;
+use std::rc::Rc;
 
-type Widget = gtk::GtkWidget;
+const G_FILE_TEST_IS_DIR: c_int = glib::ffi::G_FILE_TEST_IS_DIR as c_int;
 
-use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE, APP_RESPONSE_OK};
-use crate::core::app_types::SIDEBAR_VIEW_FILES;
-const G_FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
-
-/// An extern "C" callback of any signature as the GCallback g_signal_connect_data() takes
-macro_rules! callback {
-    ($f:expr, $t:ty) => {
-        Some(std::mem::transmute::<$t, unsafe extern "C" fn()>($f))
-    };
+/// The text of a translated message
+fn tr_text(msgid: &str) -> String {
+    tr(msgid).to_string_lossy().into_owned()
 }
 
-unsafe fn connect(object: *mut c_void, signal: &CStr, handler: Option<unsafe extern "C" fn()>, data: *mut c_void) {
-    gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), handler, data, None, 0);
+/// Text of bytes (lossy UTF-8)
+fn text(b: &[u8]) -> String {
+    String::from_utf8_lossy(b).into_owned()
 }
 
-type ResponseHandler = unsafe extern "C" fn(*mut c_void, c_int, *mut c_void);
+/// The main window of the application
+fn app_window(app: *mut AppData) -> Option<gtk4::Window> {
+    // SAFETY: the application (step 6); its window NULL or a live window
+    let w: Option<gtk4::Widget> = unsafe { glib::translate::from_glib_none((*app).window.cast::<gtk4::ffi::GtkWidget>()) };
+    w.and_then(|w| w.downcast().ok())
+}
+
+/// The folder files are listed from
+fn base_dir(app: *mut AppData) -> Option<Vec<u8>> {
+    // SAFETY: the application (step 6); base_dir NULL or a C string
+    unsafe { g::cstr((*app).base_dir).map(<[u8]>::to_vec) }
+}
+
+fn home_dir() -> Vec<u8> {
+    path_bytes(&glib::home_dir()).into_owned()
+}
 
 /// The text of an entry, stripped (g_strstrip)
-unsafe fn stripped(entry: *mut Widget) -> Vec<u8> {
-    g::strip(cstr(gtk::gtk_editable_get_text(entry.cast())).unwrap_or_default()).to_vec()
+fn stripped(entry: &gtk4::Entry) -> Vec<u8> {
+    strip(entry.text().as_bytes()).to_vec()
 }
 
-struct DialogRun {
-    looper: *mut gffi::GMainLoop,
-    response: c_int,
-    result: Option<Vec<u8>>,
-    entry: *mut Widget,
-}
-
-unsafe extern "C" fn on_dialog_response(_dlg: *mut c_void, response_id: c_int, user_data: *mut c_void) {
-    let run = &mut *(user_data as *mut DialogRun);
-    run.response = response_id;
-    if response_id == APP_RESPONSE_OK && !run.entry.is_null() {
-        let trimmed = stripped(run.entry);
-        if !trimmed.is_empty() {
-            run.result = Some(trimmed);
-        }
-    }
-    if gffi::g_main_loop_is_running(run.looper) != FALSE {
-        gffi::g_main_loop_quit(run.looper);
-    }
-}
-
-unsafe fn box_with_margins() -> *mut Widget {
-    let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 8);
-    gtk::gtk_widget_set_margin_top(bx, 14);
-    gtk::gtk_widget_set_margin_bottom(bx, 14);
-    gtk::gtk_widget_set_margin_start(bx, 16);
-    gtk::gtk_widget_set_margin_end(bx, 16);
+fn box_with_margins() -> gtk4::Box {
+    let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
+    bx.set_margin_top(14);
+    bx.set_margin_bottom(14);
+    bx.set_margin_start(16);
+    bx.set_margin_end(16);
     bx
 }
 
-/// Modal dialog with a message and, when entry_text is not NULL, a text
-/// entry. Returns the response and the trimmed entry text on OK.
-unsafe fn run_dialog(parent: *mut gtk::GtkWindow, title: *const c_char, message: *const c_char,
-                     entry_text: *const c_char, select_stem: bool, ok_label: *const c_char)
-                     -> (c_int, Option<Vec<u8>>) {
-    let dlg = app_dialog_new_empty(title, parent);
-    app_dialog_add_button(dlg.cast(), tr_static("_Cancel"), APP_RESPONSE_CANCEL);
-    app_dialog_add_button(dlg.cast(), ok_label, APP_RESPONSE_OK);
+/// Present dlg, run focus_in (focus and selection), then wait in a nested
+/// main loop until a response that accept takes (true) is chosen; the
+/// response, the dialog destroyed
+fn run_until(dlg: &AppDialog, focus_in: impl FnOnce(), accept: impl Fn(c_int) -> bool + 'static) -> c_int {
+    let main_loop = glib::MainLoop::new(None, false);
+    let response = Rc::new(Cell::new(APP_RESPONSE_CANCEL));
+    let id = dlg.connect_response(glib::clone!(#[strong] main_loop, #[strong] response, move |_, r| {
+        if !accept(r) {
+            return; // keep the dialog open
+        }
+        response.set(r);
+        if main_loop.is_running() {
+            main_loop.quit();
+        }
+    }));
+    dlg.present();
+    focus_in();
+    main_loop.run();
+    dlg.disconnect(id);
+    dlg.destroy();
+    response.get()
+}
+
+/// Modal dialog with a message and, when entry_text is Some, a text entry.
+/// Returns the response and the trimmed entry text on OK.
+fn run_dialog(parent: Option<&gtk4::Window>, title: &str, message: &str, entry_text: Option<&str>, select_stem: bool,
+              ok_label: &str) -> (c_int, Option<Vec<u8>>) {
+    let dlg = AppDialog::new(Some(title), parent);
+    dlg.add_button(&tr_text("_Cancel"), APP_RESPONSE_CANCEL);
+    dlg.add_button(ok_label, APP_RESPONSE_OK);
     // Confirmations (no entry) default to Cancel, like the other delete dialogs
-    app_dialog_set_default_response(dlg.cast(), if entry_text.is_null() { APP_RESPONSE_CANCEL } else { APP_RESPONSE_OK });
+    dlg.set_default_response(if entry_text.is_none() { APP_RESPONSE_CANCEL } else { APP_RESPONSE_OK });
     let bx = box_with_margins();
 
-    let label = gtk::gtk_label_new(message);
-    gtk::gtk_widget_set_halign(label, gtk::GTK_ALIGN_START);
-    gtk::gtk_label_set_wrap(label.cast(), TRUE);
-    gtk::gtk_box_append(bx.cast(), label);
+    let label = gtk4::Label::new(Some(message));
+    label.set_halign(gtk4::Align::Start);
+    label.set_wrap(true);
+    bx.append(&label);
 
-    let mut entry = null_mut();
-    if !entry_text.is_null() {
-        entry = gtk::gtk_entry_new();
-        gtk::gtk_editable_set_text(entry.cast(), entry_text);
-        gtk::gtk_entry_set_activates_default(entry.cast(), TRUE);
-        gtk::gtk_box_append(bx.cast(), entry);
-    }
-    gtk::gtk_box_append(app_dialog_get_content_area(dlg.cast()).cast(), bx);
+    let entry = entry_text.map(|t| {
+        let entry = gtk4::Entry::new();
+        entry.set_text(t);
+        entry.set_activates_default(true);
+        bx.append(&entry);
+        entry
+    });
+    dlg.content_area().append(&bx);
 
-    let mut run = DialogRun { looper: gffi::g_main_loop_new(null_mut(), FALSE), response: APP_RESPONSE_CANCEL, result: None,
-                              entry };
-    connect(dlg.cast(), c"response", callback!(on_dialog_response, ResponseHandler), (&mut run as *mut DialogRun).cast());
-    app_dialog_present(dlg.cast());
-    if !entry.is_null() {
-        gtk::gtk_widget_grab_focus(entry);
-        // Select the name without its extension, like file managers do
-        let dot = if select_stem { libc::strrchr(entry_text, b'.' as c_int) } else { null_mut() };
-        let end = if !dot.is_null() && dot as *const c_char != entry_text {
-            gffi::g_utf8_pointer_to_offset(entry_text, dot) as c_int
-        } else {
-            -1
-        };
-        gtk::gtk_editable_select_region(entry.cast(), 0, end);
-    } else {
-        gtk::gtk_widget_grab_focus(app_dialog_get_widget_for_response(dlg.cast(), APP_RESPONSE_CANCEL));
-    }
-    gffi::g_main_loop_run(run.looper);
-    gffi::g_main_loop_unref(run.looper);
-    app_dialog_destroy(dlg.cast());
-    (run.response, run.result)
+    let response = run_until(
+        &dlg,
+        || match (&entry, entry_text) {
+            (Some(entry), Some(t)) => {
+                entry.grab_focus();
+                // Select the name without its extension, like file managers do
+                let end = t.rfind('.').filter(|&i| select_stem && i > 0).map_or(-1, |i| t[..i].chars().count() as c_int);
+                entry.select_region(0, end);
+            }
+            _ => {
+                if let Some(cancel) = dlg.widget_for_response(APP_RESPONSE_CANCEL) {
+                    cancel.grab_focus();
+                }
+            }
+        },
+        |_| true,
+    );
+    let result = entry.filter(|_| response == APP_RESPONSE_OK).map(|e| stripped(&e)).filter(|t| !t.is_empty());
+    (response, result)
 }
 
-unsafe extern "C" fn destroy_dialog(dlg: *mut c_void, _response: c_int, _data: *mut c_void) {
-    app_dialog_destroy(dlg);
-}
-
-unsafe fn show_error(parent: *mut gtk::GtkWindow, title: *const c_char, message: *const c_char) {
-    let dlg = app_dialog_new_empty(title, parent);
-    app_dialog_add_button(dlg.cast(), tr_static("_Close"), APP_RESPONSE_CLOSE);
-    let label = gtk::gtk_label_new(message);
-    gtk::gtk_label_set_wrap(label.cast(), TRUE);
-    gtk::gtk_widget_set_margin_top(label, 14);
-    gtk::gtk_widget_set_margin_bottom(label, 14);
-    gtk::gtk_widget_set_margin_start(label, 16);
-    gtk::gtk_widget_set_margin_end(label, 16);
-    gtk::gtk_box_append(app_dialog_get_content_area(dlg.cast()).cast(), label);
-    connect(dlg.cast(), c"response", callback!(destroy_dialog, ResponseHandler), null_mut());
-    app_dialog_present(dlg.cast());
+fn show_error(parent: Option<&gtk4::Window>, title: &str, message: &str) {
+    let dlg = AppDialog::new(Some(title), parent);
+    dlg.add_button(&tr_text("_Close"), APP_RESPONSE_CLOSE);
+    let label = gtk4::Label::new(Some(message));
+    label.set_wrap(true);
+    label.set_margin_top(14);
+    label.set_margin_bottom(14);
+    label.set_margin_start(16);
+    label.set_margin_end(16);
+    dlg.content_area().append(&label);
+    dlg.connect_response(|d, _| d.destroy());
+    dlg.present();
 }
 
 /// A plain name: no path separator, not "." or ".."
@@ -150,338 +155,262 @@ fn is_valid_name(name: &[u8]) -> bool {
 }
 
 /// Selected file or directory row of the files view (not the base
-/// directory); returns its path, or NULL.
-unsafe fn selected_entry_path(app: *mut AppData) -> *mut c_char {
-    if app.is_null() || (*app).tree.is_null() || (*app).sidebar_view != SIDEBAR_VIEW_FILES {
-        return null_mut();
+/// directory); returns its path
+fn selected_entry_path(app: *mut AppData) -> Option<Vec<u8>> {
+    if explorer_view(app) != Some(SIDEBAR_VIEW_FILES) {
+        return None;
     }
-    let row = explorer_tree_get_selected((*app).tree);
-    let ok = (explorer_row_is(row, c"dir".as_ptr()) != FALSE || explorer_row_is(row, c"file".as_ptr()) != FALSE)
-        && *(*row).path != 0
-        && gffi::g_strcmp0((*row).path, (*app).base_dir) != 0;
-    if ok {
-        gffi::g_strdup((*row).path)
-    } else {
-        null_mut()
-    }
+    let row = tree_nav_selected_row(app)?;
+    let path = row.path_bytes();
+    let ok = (row.is("dir") || row.is("file")) && !path.is_empty() && base_dir(app).as_deref() != Some(&path[..]);
+    ok.then_some(path)
 }
 
-unsafe fn get_target_files_dir(app: *mut AppData) -> *mut c_char {
-    let row = if !app.is_null() && !(*app).tree.is_null() { explorer_tree_get_selected((*app).tree) } else { null_mut() };
-    if row.is_null() || *(*row).path == 0 {
-        return if !app.is_null() && !(*app).base_dir.is_null() {
-            gffi::g_strdup((*app).base_dir)
-        } else {
-            gffi::g_strdup(gffi::g_get_home_dir())
-        };
+fn get_target_files_dir(app: *mut AppData) -> Vec<u8> {
+    let Some(row) = tree_nav_selected_row(app).filter(|r| !r.path_bytes().is_empty()) else {
+        return base_dir(app).unwrap_or_else(home_dir);
+    };
+    let path = row.path_bytes();
+    if row.is("dir") && vfs_file_test(&path, G_FILE_TEST_IS_DIR) {
+        return path;
     }
-    if explorer_row_is(row, c"dir".as_ptr()) != FALSE && vfs_file_test(crate::glib::cstr((*row).path).unwrap_or_default(), G_FILE_TEST_IS_DIR) {
-        return gffi::g_strdup((*row).path);
-    }
-    gffi::g_path_get_dirname((*row).path)
+    dirname(&path)
 }
 
 /// "~/..." for paths under the home directory, unchanged otherwise
-unsafe fn display_dir(path: *const c_char) -> *mut c_char {
-    let home = cstr(gffi::g_get_home_dir()).unwrap_or_default();
-    let p = CStr::from_ptr(path).to_bytes();
+fn display_dir(p: &[u8]) -> Vec<u8> {
+    let home = home_dir();
     let n = home.len();
-    if n > 1 && p.starts_with(home) && matches!(p.get(n), None | Some(b'/') | Some(b'\\')) {
-        let mut out = b"~".to_vec();
-        out.extend_from_slice(&p[n..]);
-        return g::strdup(&out);
+    if n > 1 && p.starts_with(&home) && matches!(p.get(n), None | Some(b'/') | Some(b'\\')) {
+        return [b"~", &p[n..]].concat();
     }
-    gffi::g_strdup(path)
+    p.to_vec()
 }
 
 /// Parent folder entry text to an absolute canonical path ("~" expanded,
-/// relative paths against base_dir), or NULL when blank
-unsafe fn parse_dir(text: *const c_char, base_dir: *const c_char) -> *mut c_char {
-    let t = g::strip(cstr(text).unwrap_or_default()).to_vec();
+/// relative paths against base_dir), or None when blank
+fn parse_dir(text: &[u8], base_dir: Option<&[u8]>) -> Option<Vec<u8>> {
+    let t = strip(text);
     if t.is_empty() {
-        return null_mut();
+        return None;
     }
-    let abs = if t[0] == b'~' && (t.len() == 1 || t[1] == b'/') {
-        let rest = g::cstring(&t[1..]);
-        gffi::g_build_filename(gffi::g_get_home_dir(), rest.as_ptr(), null::<c_char>())
-    } else {
-        g::strdup(&t)
-    };
-    let rel = if !base_dir.is_null() && gffi::g_path_is_absolute(base_dir) != FALSE { base_dir } else { null() };
-    let canon = gffi::g_canonicalize_filename(abs, rel);
-    gffi::g_free(abs.cast());
-    canon
+    let abs = if t[0] == b'~' && (t.len() == 1 || t[1] == b'/') { build_filename(&home_dir(), &t[1..]) } else { t.to_vec() };
+    let rel = base_dir.filter(|b| g::path_is_absolute(b));
+    Some(g::canonicalize_filename(&abs, rel))
 }
 
-struct CreateRun {
-    looper: *mut gffi::GMainLoop,
-    response: c_int,
-    name_entry: *mut Widget,
-    dir_entry: *mut Widget,
-    app: *mut AppData,
-    base_dir: *const c_char,
-    name: *mut c_char, // trimmed name on OK
-    dir: *mut c_char,  // canonical parent folder on OK
+/// remote_path_parse() of text: Some(local) for a connected machine's path
+/// (local None outside its mounted folders), None when it names none
+fn parse_remote(app: *mut AppData, text: &[u8]) -> Option<Option<Vec<u8>>> {
+    let t = g::cstring(text);
+    let mut out = null_mut();
+    // SAFETY: the application (step 6), a C string; out gets NULL or a new string
+    unsafe { (remote_path_parse(app, t.as_ptr(), &mut out) != 0).then(|| g::take(out)) }
 }
 
-unsafe fn mark_invalid(entry: *mut Widget) {
-    gtk::gtk_widget_add_css_class(entry, c"error".as_ptr());
-    gtk::gtk_widget_grab_focus(entry);
+/// remote_path_display() of path
+fn remote_display(app: *mut AppData, path: &[u8]) -> Vec<u8> {
+    let p = g::cstring(path);
+    // SAFETY: the application (step 6), a C string; a new string back
+    unsafe { g::take(remote_path_display(app, p.as_ptr())) }.unwrap_or_default()
 }
 
-unsafe extern "C" fn on_create_response(_dlg: *mut c_void, response_id: c_int, user_data: *mut c_void) {
-    let run = &mut *(user_data as *mut CreateRun);
-    if response_id == APP_RESPONSE_OK {
-        let name = stripped(run.name_entry);
-        let dir_text = gtk::gtk_editable_get_text(run.dir_entry.cast());
-        let mut dir: *mut c_char = null_mut();
-        if remote_path_parse(run.app, dir_text, &mut dir) == FALSE {
-            // "server:~/x": the mounted machine's folder
-            dir = parse_dir(dir_text, run.base_dir);
-        }
-        if !is_valid_name(&name) {
-            mark_invalid(run.name_entry);
-        } else if dir.is_null() || !vfs_file_test(crate::glib::cstr(dir).unwrap_or_default(), G_FILE_TEST_IS_DIR) {
-            mark_invalid(run.dir_entry);
-        } else {
-            run.name = g::strdup(&name);
-            run.dir = dir;
-            dir = null_mut();
-        }
-        gffi::g_free(dir.cast());
-        if run.name.is_null() {
-            return; // keep the dialog open
-        }
-    }
-    run.response = response_id;
-    if gffi::g_main_loop_is_running(run.looper) != FALSE {
-        gffi::g_main_loop_quit(run.looper);
-    }
-}
-
-unsafe extern "C" fn on_create_entry_changed(editable: *mut c_void, _data: *mut c_void) {
-    gtk::gtk_widget_remove_css_class(editable.cast(), c"error".as_ptr());
-}
-
-type ChangedHandler = unsafe extern "C" fn(*mut c_void, *mut c_void);
-
-unsafe fn field_label(text: *const c_char) -> *mut Widget {
-    let label = gtk::gtk_label_new(text);
-    gtk::gtk_label_set_xalign(label.cast(), 0.0);
-    gtk::gtk_widget_add_css_class(label, c"dim-label".as_ptr());
+fn field_label(text: &str) -> gtk4::Label {
+    let label = gtk4::Label::new(Some(text));
+    label.set_xalign(0.0);
+    label.add_css_class("dim-label");
     label
 }
 
-unsafe fn field_entry(text: *const c_char, placeholder: *const c_char, run: *mut CreateRun) -> *mut Widget {
-    let entry = gtk::gtk_entry_new();
-    gtk::gtk_entry_set_placeholder_text(entry.cast(), placeholder);
-    gtk::gtk_editable_set_text(entry.cast(), text);
-    gtk::gtk_entry_set_activates_default(entry.cast(), TRUE);
-    connect(entry.cast(), c"changed", callback!(on_create_entry_changed, ChangedHandler), run.cast());
+fn field_entry(text: &str, placeholder: &str) -> gtk4::Entry {
+    let entry = gtk4::Entry::new();
+    entry.set_placeholder_text(Some(placeholder));
+    entry.set_text(text);
+    entry.set_activates_default(true);
+    entry.connect_changed(|e| e.remove_css_class("error"));
     entry
+}
+
+fn mark_invalid(entry: &gtk4::Entry) {
+    entry.add_css_class("error");
+    entry.grab_focus();
 }
 
 /// New file / folder dialog: name and parent folder (both editable, like
 /// the new bookmark folder dialog). Some((name, dir)) on OK.
-unsafe fn run_create_dialog(app: *mut AppData, is_folder: bool, init_dir: *const c_char)
-                            -> Option<(*mut c_char, *mut c_char)> {
-    let title = if is_folder { tr_static("New Folder") } else { tr_static("New File") };
-    let dlg = app_dialog_new_empty(title, (*app).window);
-    app_dialog_add_button(dlg.cast(), tr_static("_Cancel"), APP_RESPONSE_CANCEL);
-    let ok = app_dialog_add_button(dlg.cast(), tr_static("_Create"), APP_RESPONSE_OK);
-    gtk::gtk_widget_add_css_class(ok, c"suggested-action".as_ptr());
-    app_dialog_set_default_response(dlg.cast(), APP_RESPONSE_OK);
-    app_dialog_set_width(dlg.cast(), 480);
+fn run_create_dialog(app: *mut AppData, is_folder: bool, init_dir: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
+    let title = if is_folder { tr_text("New Folder") } else { tr_text("New File") };
+    let dlg = AppDialog::new(Some(&title), app_window(app).as_ref());
+    dlg.add_button(&tr_text("_Cancel"), APP_RESPONSE_CANCEL);
+    let ok = dlg.add_button(&tr_text("_Create"), APP_RESPONSE_OK);
+    ok.add_css_class("suggested-action");
+    dlg.set_default_response(APP_RESPONSE_OK);
+    dlg.set_width(480);
 
     let bx = box_with_margins();
-    gtk::gtk_box_append(app_dialog_get_content_area(dlg.cast()).cast(), bx);
+    dlg.content_area().append(&bx);
 
-    let mut run = CreateRun { looper: gffi::g_main_loop_new(null_mut(), FALSE), response: APP_RESPONSE_CANCEL,
-                              name_entry: null_mut(), dir_entry: null_mut(), app, base_dir: (*app).base_dir,
-                              name: null_mut(), dir: null_mut() };
-    let rp: *mut CreateRun = &mut run;
+    bx.append(&field_label(&tr_text("Name")));
+    let placeholder = if is_folder { tr_text("Folder name") } else { tr_text("File name") };
+    let name_entry = field_entry(if is_folder { "folder" } else { "" }, &placeholder);
+    bx.append(&name_entry);
 
-    gtk::gtk_box_append(bx.cast(), field_label(tr_static("Name")));
-    (*rp).name_entry = field_entry(if is_folder { c"folder".as_ptr() } else { c"".as_ptr() },
-                                   if is_folder { tr_static("Folder name") } else { tr_static("File name") }, rp);
-    gtk::gtk_box_append(bx.cast(), (*rp).name_entry);
+    bx.append(&field_label(&tr_text("Parent folder")));
+    let remote = remote_display(app, init_dir);
+    let shown = if remote != init_dir { remote } else { display_dir(init_dir) };
+    let dir_entry = field_entry(&text(&shown), &tr_text("~/projects or /tmp"));
+    bx.append(&dir_entry);
 
-    gtk::gtk_box_append(bx.cast(), field_label(tr_static("Parent folder")));
-    let remote = remote_path_display(app, init_dir);
-    let shown = if gffi::g_strcmp0(remote, init_dir) != 0 { gffi::g_strdup(remote) } else { display_dir(init_dir) };
-    gffi::g_free(remote.cast());
-    (*rp).dir_entry = field_entry(shown, tr_static("~/projects or /tmp"), rp);
-    gffi::g_free(shown.cast());
-    gtk::gtk_box_append(bx.cast(), (*rp).dir_entry);
-
-    connect(dlg.cast(), c"response", callback!(on_create_response, ResponseHandler), rp.cast());
-    app_dialog_present(dlg.cast());
-    gtk::gtk_widget_grab_focus((*rp).name_entry);
-    gtk::gtk_editable_select_region((*rp).name_entry.cast(), 0, -1);
-    gffi::g_main_loop_run((*rp).looper);
-    gffi::g_main_loop_unref((*rp).looper);
-    app_dialog_destroy(dlg.cast());
-
-    if (*rp).response != APP_RESPONSE_OK {
-        gffi::g_free((*rp).name.cast());
-        gffi::g_free((*rp).dir.cast());
+    let made: Rc<RefCell<Option<(Vec<u8>, Vec<u8>)>>> = Rc::default();
+    let base = base_dir(app);
+    let accept = glib::clone!(#[weak] name_entry, #[weak] dir_entry, #[strong] made, #[upgrade_or] true, move |r: c_int| {
+        if r != APP_RESPONSE_OK {
+            return true;
+        }
+        let name = stripped(&name_entry);
+        let dir_text = dir_entry.text();
+        // "server:~/x": the mounted machine's folder
+        let dir = parse_remote(app, dir_text.as_bytes()).unwrap_or_else(|| parse_dir(dir_text.as_bytes(), base.as_deref()));
+        if !is_valid_name(&name) {
+            mark_invalid(&name_entry);
+            return false;
+        }
+        match dir.filter(|d| vfs_file_test(d, G_FILE_TEST_IS_DIR)) {
+            Some(dir) => {
+                made.replace(Some((name, dir)));
+                true
+            }
+            None => {
+                mark_invalid(&dir_entry);
+                false
+            }
+        }
+    });
+    let response = run_until(
+        &dlg,
+        || {
+            name_entry.grab_focus();
+            name_entry.select_region(0, -1);
+        },
+        accept,
+    );
+    let made = made.take();
+    if response != APP_RESPONSE_OK {
         return None;
     }
-    Some(((*rp).name, (*rp).dir))
+    made
+}
+
+/// editor_open_file() of name at full
+fn open_in_editor(app: *mut AppData, name: &[u8], full: &[u8]) {
+    let (n, f) = (g::cstring(name), g::cstring(full));
+    // SAFETY: the application (step 6), C strings
+    unsafe { editor_open_file(app, n.as_ptr(), f.as_ptr()) };
 }
 
 /// New file (opened in the editor) in the selected directory
-///
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn file_action_new_file(app: *mut AppData) -> *mut c_char {
+/// (`app` NULL or the application)
+pub fn file_action_new_file(app: *mut AppData) -> Option<Vec<u8>> {
     if app.is_null() {
-        return null_mut();
+        return None;
     }
     let init_dir = get_target_files_dir(app);
-    let made = run_create_dialog(app, false, init_dir);
-    gffi::g_free(init_dir.cast());
-    let Some((filename, target_dir)) = made else { return null_mut() };
-    let full_path = gffi::g_build_filename(target_dir, filename, null::<c_char>());
-    if file_moves_exists(full_path) == FALSE {
-        let none = gffi::g_bytes_new(null(), 0);
-        if vfs_is_remote(crate::glib::cstr(full_path).unwrap_or_default()) {
-            vfs_write(full_path, none.cast(), 0o644, null_mut()); // over SFTP
+    let (filename, target_dir) = run_create_dialog(app, false, &init_dir)?;
+    let full_path = build_filename(&target_dir, &filename);
+    if !file_moves_exists(&full_path) {
+        if vfs_is_remote(&full_path) {
+            let p = g::cstring(&full_path);
+            // SAFETY: a C string, NULL contents (empty), no error wanted (over SFTP)
+            unsafe { vfs_write(p.as_ptr(), null_mut(), 0o644, null_mut()) };
         } else {
-            gffi::g_file_set_contents(full_path, c"".as_ptr().cast(), 0, null_mut());
+            let _ = std::fs::write(path_from_bytes(&full_path), b"");
         }
-        gffi::g_bytes_unref(none);
     }
-
-    if !(*app).expanded_paths.is_null() && gffi::g_strcmp0(target_dir, (*app).base_dir) != 0 {
-        gffi::g_hash_table_add((*app).expanded_paths.cast(), gffi::g_strdup(target_dir).cast());
+    if base_dir(app).as_deref() != Some(&target_dir[..]) {
+        expand_folder(app, &target_dir);
     }
-
-    editor_open_file(app, filename, full_path);
-
-    gffi::g_free(filename.cast());
-    gffi::g_free(target_dir.cast());
-    full_path
+    open_in_editor(app, &filename, &full_path);
+    Some(full_path)
 }
 
-/// New folder in the selected directory
-///
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn file_action_new_folder(app: *mut AppData) -> *mut c_char {
+/// mkdir -p of a local path, mode 0755
+fn mkdir_local(path: &[u8]) {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o755);
+    let _ = builder.create(path_from_bytes(path));
+}
+
+/// New folder in the selected directory (`app` NULL or the application)
+pub fn file_action_new_folder(app: *mut AppData) -> Option<Vec<u8>> {
     if app.is_null() {
-        return null_mut();
+        return None;
     }
     let init_dir = get_target_files_dir(app);
-    let made = run_create_dialog(app, true, init_dir);
-    gffi::g_free(init_dir.cast());
-    let Some((folder_name, target_dir)) = made else { return null_mut() };
-    let new_path = gffi::g_build_filename(target_dir, folder_name, null::<c_char>());
-    if vfs_is_remote(crate::glib::cstr(new_path).unwrap_or_default()) {
-        vfs_mkdir_with_parents(new_path, 0o755, null_mut()); // over SFTP
+    let (folder_name, target_dir) = run_create_dialog(app, true, &init_dir)?;
+    let new_path = build_filename(&target_dir, &folder_name);
+    if vfs_is_remote(&new_path) {
+        let p = g::cstring(&new_path);
+        // SAFETY: a C string, no error wanted (over SFTP)
+        unsafe { vfs_mkdir_with_parents(p.as_ptr(), 0o755, null_mut()) };
     } else {
-        gffi::g_mkdir_with_parents(new_path, 0o755);
+        mkdir_local(&new_path);
     }
-
-    if !(*app).expanded_paths.is_null() {
-        if gffi::g_strcmp0(target_dir, (*app).base_dir) != 0 {
-            gffi::g_hash_table_add((*app).expanded_paths.cast(), gffi::g_strdup(target_dir).cast());
-        }
-        gffi::g_hash_table_add((*app).expanded_paths.cast(), gffi::g_strdup(new_path).cast());
+    if base_dir(app).as_deref() != Some(&target_dir[..]) {
+        expand_folder(app, &target_dir);
     }
-
-    gffi::g_free(folder_name.cast());
-    gffi::g_free(target_dir.cast());
-    new_path
-}
-
-unsafe fn error_message(err: *mut gffi::GError) -> CStrOwned {
-    if err.is_null() {
-        CStrOwned::Tr(tr("unknown error"))
-    } else {
-        CStrOwned::Ptr((*err).message)
-    }
-}
-
-enum CStrOwned {
-    Tr(std::ffi::CString),
-    Ptr(*const c_char),
-}
-
-impl CStrOwned {
-    fn as_ptr(&self) -> *const c_char {
-        match self {
-            CStrOwned::Tr(s) => s.as_ptr(),
-            CStrOwned::Ptr(p) => *p,
-        }
-    }
+    expand_folder(app, &new_path);
+    Some(new_path)
 }
 
 /// Rename the selected file or folder (open editor tabs follow)
-///
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn file_action_rename_selected(app: *mut AppData) -> *mut c_char {
-    let path = selected_entry_path(app);
-    if path.is_null() {
-        return null_mut();
+/// (`app` NULL or the application)
+pub fn file_action_rename_selected(app: *mut AppData) -> Option<Vec<u8>> {
+    if app.is_null() {
+        return None;
     }
-    let mut select_path = null_mut();
-    let old_name = gffi::g_path_get_basename(path);
-    let format = tr("Rename “%s” to:");
-    let message = gffi::g_strdup_printf(format.as_ptr(), old_name);
-    let is_dir = vfs_file_test(crate::glib::cstr(path).unwrap_or_default(), G_FILE_TEST_IS_DIR);
-    let title = if is_dir { tr_static("Rename Folder") } else { tr_static("Rename File") };
-    let (response, new_name) = run_dialog((*app).window, title, message, old_name, !is_dir, tr_static("_Rename"));
-    gffi::g_free(message.cast());
-
-    if let Some(new_name) = new_name.filter(|n| response == APP_RESPONSE_OK && &n[..] != CStr::from_ptr(old_name).to_bytes()) {
-        let dir = gffi::g_path_get_dirname(path);
-        let nn = g::cstring(&new_name);
-        let new_path = gffi::g_build_filename(dir, nn.as_ptr(), null::<c_char>());
-        if !is_valid_name(&new_name) {
-            show_error((*app).window, tr_static("Cannot Rename"), tr_static("A name cannot contain “/” or be “.” or “..”."));
-        } else if file_moves_exists(new_path) != FALSE {
-            let format = tr("“%s” already exists in this folder.");
-            let msg = gffi::g_strdup_printf(format.as_ptr(), nn.as_ptr());
-            show_error((*app).window, tr_static("Cannot Rename"), msg);
-            gffi::g_free(msg.cast());
-        } else {
-            let mut err: *mut gffi::GError = null_mut();
-            if file_moves_rename(app, path, new_path, &mut err) != FALSE {
-                select_path = gffi::g_strdup(new_path);
-            } else {
-                let reason = error_message(err);
-                let format = tr("Could not rename “%s”: %s");
-                let msg = gffi::g_strdup_printf(format.as_ptr(), old_name, reason.as_ptr());
-                show_error((*app).window, tr_static("Cannot Rename"), msg);
-                gffi::g_free(msg.cast());
-                if !err.is_null() {
-                    gffi::g_error_free(err);
-                }
-            }
+    let path = selected_entry_path(app)?;
+    let window = app_window(app);
+    let old_name = basename(&path).to_vec();
+    let message = text(&g::printf_strs(&tr("Rename “%s” to:"), &[&old_name]));
+    let is_dir = vfs_file_test(&path, G_FILE_TEST_IS_DIR);
+    let title = if is_dir { tr_text("Rename Folder") } else { tr_text("Rename File") };
+    let (response, new_name) =
+        run_dialog(window.as_ref(), &title, &message, Some(&text(&old_name)), !is_dir, &tr_text("_Rename"));
+    let new_name = new_name.filter(|n| response == APP_RESPONSE_OK && *n != old_name)?;
+    let new_path = build_filename(&dirname(&path), &new_name);
+    let cannot = tr_text("Cannot Rename");
+    if !is_valid_name(&new_name) {
+        show_error(window.as_ref(), &cannot, &tr_text("A name cannot contain “/” or be “.” or “..”."));
+        return None;
+    }
+    if file_moves_exists(&new_path) {
+        let msg = g::printf_strs(&tr("“%s” already exists in this folder."), &[&new_name]);
+        show_error(window.as_ref(), &cannot, &text(&msg));
+        return None;
+    }
+    match file_moves_rename(app, &path, &new_path) {
+        Ok(()) => Some(new_path),
+        Err(e) => {
+            let msg = g::printf_strs(&tr("Could not rename “%s”: %s"), &[&old_name, e.message().as_bytes()]);
+            show_error(window.as_ref(), &cannot, &text(&msg));
+            None
         }
-        gffi::g_free(new_path.cast());
-        gffi::g_free(dir.cast());
     }
-    gffi::g_free(old_name.cast());
-    gffi::g_free(path.cast());
-    select_path
 }
 
 /// Move the selected file or folder to the trash, after confirmation
-///
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn file_action_trash_selected(app: *mut AppData) -> *mut c_char {
-    let path = selected_entry_path(app);
-    if path.is_null() {
-        return null_mut();
+/// (`app` NULL or the application)
+pub fn file_action_trash_selected(app: *mut AppData) -> Option<Vec<u8>> {
+    if app.is_null() {
+        return None;
     }
-    let mut select_path = null_mut();
-    let name = gffi::g_path_get_basename(path);
-    let is_dir = vfs_file_test(crate::glib::cstr(path).unwrap_or_default(), G_FILE_TEST_IS_DIR);
-    let remote = vfs_is_remote(crate::glib::cstr(path).unwrap_or_default()); // no trash there: deleted for good
+    let path = selected_entry_path(app)?;
+    let window = app_window(app);
+    let name = basename(&path).to_vec();
+    let is_dir = vfs_file_test(&path, G_FILE_TEST_IS_DIR);
+    let remote = vfs_is_remote(&path); // no trash there: deleted for good
     let format = if remote {
         if is_dir {
             tr("Delete the folder “%s” and everything in it for good? A remote machine has no trash: this cannot be undone.")
@@ -493,43 +422,24 @@ pub unsafe extern "C" fn file_action_trash_selected(app: *mut AppData) -> *mut c
     } else {
         tr("Move the file “%s” to the trash?")
     };
-    let message = gffi::g_strdup_printf(format.as_ptr(), name);
-    let title = if is_dir { tr_static("Delete Folder") } else { tr_static("Delete File") };
-    let ok_label = if remote { tr_static("_Delete") } else { tr_static("_Move to Trash") };
-    let (response, _) = run_dialog((*app).window, title, message, null(), false, ok_label);
-    gffi::g_free(message.cast());
-
-    if response == APP_RESPONSE_OK && remote {
-        let mut err: *mut gffi::GError = null_mut();
-        if file_moves_delete_remote(app, path, &mut err) == FALSE {
-            let reason = error_message(err);
-            let format = tr("Could not delete “%s”: %s");
-            let msg = gffi::g_strdup_printf(format.as_ptr(), name, reason.as_ptr());
-            show_error((*app).window, tr_static("Cannot Delete"), msg);
-            gffi::g_free(msg.cast());
-            if !err.is_null() {
-                gffi::g_error_free(err);
-            }
-        } else {
-            select_path = gffi::g_path_get_dirname(path);
-        }
-    } else if response == APP_RESPONSE_OK {
-        let mut err: *mut gffi::GError = null_mut();
-        if file_moves_trash(app, path, &mut err) == FALSE {
-            let reason = error_message(err);
-            let format = tr("Could not move “%s” to the trash: %s");
-            let msg = gffi::g_strdup_printf(format.as_ptr(), name, reason.as_ptr());
-            show_error((*app).window, tr_static("Cannot Delete"), msg);
-            gffi::g_free(msg.cast());
-            if !err.is_null() {
-                gffi::g_error_free(err);
-            }
-        } else {
-            select_path = gffi::g_path_get_dirname(path);
+    let message = text(&g::printf_strs(&format, &[&name]));
+    let title = if is_dir { tr_text("Delete Folder") } else { tr_text("Delete File") };
+    let ok_label = if remote { tr_text("_Delete") } else { tr_text("_Move to Trash") };
+    let (response, _) = run_dialog(window.as_ref(), &title, &message, None, false, &ok_label);
+    if response != APP_RESPONSE_OK {
+        return None;
+    }
+    let (result, format) = if remote {
+        (file_moves_delete_remote(app, &path), tr("Could not delete “%s”: %s"))
+    } else {
+        (file_moves_trash(app, &path), tr("Could not move “%s” to the trash: %s"))
+    };
+    match result {
+        Ok(()) => Some(dirname(&path)),
+        Err(e) => {
+            let msg = g::printf_strs(&format, &[&name, e.message().as_bytes()]);
+            show_error(window.as_ref(), &tr_text("Cannot Delete"), &text(&msg));
+            None
         }
     }
-    gffi::g_free(name.cast());
-    gffi::g_free(path.cast());
-    select_path
 }
-

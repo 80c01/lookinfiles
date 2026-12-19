@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	11334	16793	2665	0	0	141
+# total	11298	16701	2645	0	0	140
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -122,10 +122,10 @@ rust/lookin/src/explorer/bookmarks_menu.rs	10	11	0	0	0	0
 rust/lookin/src/explorer/explorer_keys.rs	10	14	1	0	0	0
 rust/lookin/src/explorer/explorer_row.rs	62	59	30	0	0	1
 rust/lookin/src/explorer/explorer_tree.rs	25	8	22	0	0	0
-rust/lookin/src/explorer/file_actions.rs	26	73	12	0	0	1
+rust/lookin/src/explorer/file_actions.rs	7	12	0	0	0	0
 rust/lookin/src/explorer/file_list.rs	27	51	6	0	0	0
-rust/lookin/src/explorer/file_list_nav.rs	29	37	25	0	0	0
-rust/lookin/src/explorer/file_moves.rs	11	40	6	0	0	0
+rust/lookin/src/explorer/file_list_nav.rs	28	36	24	0	0	0
+rust/lookin/src/explorer/file_moves.rs	11	16	0	0	0	0
 rust/lookin/src/explorer/files_menu.rs	13	23	2	0	0	0
 rust/lookin/src/explorer/folder_suggest.rs	0	2	0	0	0	0
 rust/lookin/src/explorer/fs_watch.rs	16	29	7	0	0	0
@@ -314,7 +314,7 @@ rust/lookin/tests/unit/chrome/launcher_tab.rs	22	31	0	0	0	0
 rust/lookin/tests/unit/chrome/new_tab_menu.rs	14	16	0	0	0	0
 rust/lookin/tests/unit/chrome/preferences.rs	20	23	3	0	0	0
 rust/lookin/tests/unit/chrome/sidebar.rs	39	27	4	0	0	1
-rust/lookin/tests/unit/chrome/status_bar.rs	56	37	5	0	0	1
+rust/lookin/tests/unit/chrome/status_bar.rs	55	37	5	0	0	1
 rust/lookin/tests/unit/chrome/themes.rs	47	48	8	0	0	1
 rust/lookin/tests/unit/chrome/topbar.rs	39	35	4	0	0	1
 rust/lookin/tests/unit/chrome/ui.rs	12	11	3	0	0	0
@@ -397,13 +397,13 @@ rust/lookin/tests/unit/explorer/archive_tree.rs	38	10	7	0	0	2
 rust/lookin/tests/unit/explorer/bookmark_dialog.rs	15	6	2	0	0	0
 rust/lookin/tests/unit/explorer/bookmark_icons.rs	26	10	4	0	0	1
 rust/lookin/tests/unit/explorer/bookmarks.rs	46	15	6	0	0	1
-rust/lookin/tests/unit/explorer/explorer_keys.rs	88	22	9	0	0	1
+rust/lookin/tests/unit/explorer/explorer_keys.rs	87	22	9	0	0	1
 rust/lookin/tests/unit/explorer/explorer_row.rs	49	23	11	0	0	2
 rust/lookin/tests/unit/explorer/explorer_tree.rs	24	16	10	0	0	3
-rust/lookin/tests/unit/explorer/file_actions.rs	25	11	3	0	0	0
+rust/lookin/tests/unit/explorer/file_actions.rs	24	10	2	0	0	0
 rust/lookin/tests/unit/explorer/file_list.rs	77	27	9	0	0	1
-rust/lookin/tests/unit/explorer/file_moves.rs	35	20	0	0	0	0
-rust/lookin/tests/unit/explorer/files_menu.rs	53	23	5	0	0	1
+rust/lookin/tests/unit/explorer/file_moves.rs	25	15	0	0	0	0
+rust/lookin/tests/unit/explorer/files_menu.rs	50	23	5	0	0	1
 rust/lookin/tests/unit/explorer/folder_suggest.rs	9	8	0	0	0	0
 rust/lookin/tests/unit/explorer/fs_watch.rs	34	13	3	0	0	0
 rust/lookin/tests/unit/explorer/local_machine.rs	19	12	2	0	0	0

@@ -334,7 +334,7 @@ fn on_right_click(app: *mut AppData, gesture: &gtk4::GestureClick, x: f64, y: f6
         } else {
             fill_folder_menu(&m, &base_dir);
         }
-        if file_moves_can_undo(app) != FALSE {
+        if file_moves_can_undo(app) {
             menu_separator(&m);
             menu_item(&m, &tr_text("Undo"), Some("u"), Action::Undo);
         }
