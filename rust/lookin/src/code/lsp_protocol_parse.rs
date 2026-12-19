@@ -2,7 +2,7 @@
 //! capabilities, locations, hover, signature help, symbols, diagnostics,
 //! completions, rename and workspace edits.
 
-use super::{bytes, dup_member, gstr, lsp_column_to_byte, lsp_uri_to_path};
+use super::{lsp_column_to_byte, member_string};
 use crate::formats::json_view::{self as jv, JsonValue};
 use crate::glib::{self, c_i64_of, c_int_of, cstr, g_ptr_array_add, g_ptr_array_new_with_free_func, Gboolean, GDestroyNotify, GHashTable, GPtrArray};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
@@ -28,6 +28,26 @@ const SYM_MODULE: c_int = 8;
 // LspSeverity
 const SEVERITY_ERROR: c_int = 1;
 const SEVERITY_HINT: c_int = 4;
+
+/// The bytes of s (empty for NULL)
+unsafe fn bytes<'a>(s: *const c_char) -> &'a [u8] {
+    cstr(s).unwrap_or_default()
+}
+
+/// A Rust byte string as a GLib-allocated C string
+fn gstr(v: &[u8]) -> *mut c_char {
+    glib::strdup(v)
+}
+
+/// A member of obj as a new string (NULL for objects, arrays and null)
+fn dup_member(obj: J, key: &CStr) -> *mut c_char {
+    member_string(obj, key.to_bytes()).map_or(null_mut(), |s| gstr(&s))
+}
+
+/// The path of a file: URI (NULL for none or another URI)
+unsafe fn lsp_uri_to_path(uri: *const c_char) -> *mut c_char {
+    cstr(uri).and_then(super::lsp_uri_to_path).map_or(null_mut(), |p| gstr(&p))
+}
 
 /// g_malloc0'd T
 unsafe fn alloc<T>() -> *mut T {
@@ -447,8 +467,8 @@ pub unsafe extern "C" fn lsp_parse_signature_help(result: *const JsonValue) -> *
             let text = (*sig).label;
             if !label.is_null() && kind(label) == jv::ARRAY && len(label) == 2 {
                 // UTF-16 offsets
-                (*sig).param_start = lsp_column_to_byte(text, -1, int_of(item(label, 0)), 0);
-                (*sig).param_end = lsp_column_to_byte(text, -1, int_of(item(label, 1)), 0);
+                (*sig).param_start = lsp_column_to_byte(bytes(text), int_of(item(label, 0)), false);
+                (*sig).param_end = lsp_column_to_byte(bytes(text), int_of(item(label, 1)), false);
             } else if !label.is_null() && kind(label) == jv::STRING {
                 let name = glib::take(dup_string(label)).unwrap_or_default();
                 let l = bytes(text);

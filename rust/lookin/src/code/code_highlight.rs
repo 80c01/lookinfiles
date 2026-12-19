@@ -179,7 +179,8 @@ unsafe extern "C" fn highlight_params(app: *mut AppData, _tab: *mut EditorTab, p
         return null_mut();
     }
     let h = &*h;
-    lsp_params_position(path, h.line, code_intel_server_column(app, path, h.line, h.start, utf8), -1)
+    let column = code_intel_server_column(app, path, h.line, h.start, utf8);
+    crate::glib::strdup(&lsp_params_position(crate::glib::cstr(path).unwrap_or_default(), h.line, column, -1))
 }
 
 unsafe extern "C" fn on_timer(data: *mut c_void) -> Gboolean {

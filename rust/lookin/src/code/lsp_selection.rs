@@ -23,13 +23,11 @@ struct LspSelection {
 /// `path` is a C string.
 pub unsafe extern "C" fn lsp_selection_params(path: *const c_char, line: c_int, column: c_int) -> *mut c_char {
     // {"textDocument":{...}}
-    let doc = lsp_params_document(path);
-    let text = cstr(doc).unwrap_or_default();
+    let text = lsp_params_document(cstr(path).unwrap_or_default());
     if text.last() != Some(&b'}') {
-        return doc;
+        return strdup(&text);
     }
     let out = [&text[..text.len() - 1], format!(",\"positions\":[{{\"line\":{},\"character\":{}}}]}}", line.max(0), column.max(0)).as_bytes()].concat();
-    glib::g_free(doc.cast());
     strdup(&out)
 }
 

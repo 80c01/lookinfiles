@@ -490,7 +490,7 @@ unsafe fn line_text(app: *mut AppData, path: *const c_char, line: c_int) -> *mut
 /// A server column converted to a byte index of line in path
 unsafe fn to_byte(app: *mut AppData, path: *const c_char, line: c_int, column: c_int, utf8: Gboolean) -> c_int {
     let text = line_text(app, path, line);
-    let mut index = lsp_column_to_byte(text, -1, column, utf8);
+    let mut index = lsp_column_to_byte(cstr(text).unwrap_or_default(), column, utf8 != 0);
     // A server counting bytes may give one inside a character: its start
     // (the C kept it; tags or a cursor put there are an assertion of GTK,
     // the program aborted: the diagnostics' tags)
@@ -524,7 +524,7 @@ unsafe extern "C" fn on_answer(client: *mut LspClient, msg: *const LspMessage, d
     }
     let utf8 = utf8_positions(client);
     let answered = !msg.is_null();
-    let result = if answered { (*msg).result } else { null() };
+    let result = if answered { (*msg).result().map_or(null(), |v| v as *const JsonValue) } else { null() };
     match r.func {
         Func::Locations(f) => {
             let locs = if answered { lsp_parse_locations(result) } else { null_mut() };
@@ -735,7 +735,7 @@ unsafe fn send_to(app: *mut AppData, tab: *mut EditorTab, s: *mut Server, method
 /// The server column of a byte index in line of path
 unsafe fn server_column(app: *mut AppData, s: *mut Server, path: *const c_char, line: c_int, index: c_int) -> c_int {
     let text = line_text(app, path, line);
-    let column = lsp_byte_to_column(text, -1, index, utf8_positions((*s).client));
+    let column = lsp_byte_to_column(cstr(text).unwrap_or_default(), index, utf8_positions((*s).client) != 0);
     gffi::g_free(text.cast());
     column
 }
@@ -749,7 +749,8 @@ unsafe fn position_request(app: *mut AppData, tab: *mut EditorTab, when: c_int, 
         return FALSE;
     }
     let path = canonical((*tab).path);
-    let params = lsp_params_position(path, line, server_column(app, s, path, line, index), include_declaration);
+    let column = server_column(app, s, path, line, index);
+    let params = strdup(&lsp_params_position(cstr(path).unwrap_or_default(), line, column, include_declaration));
     gffi::g_free(path.cast());
     (send_to(app, tab, s, method, params, func, data, None) > 0) as Gboolean
 }
@@ -800,7 +801,7 @@ pub unsafe extern "C" fn code_intel_document_symbols(app: *mut AppData, tab: *mu
         return FALSE;
     }
     let path = canonical((*tab).path);
-    let params = lsp_params_document(path);
+    let params = strdup(&lsp_params_document(cstr(path).unwrap_or_default()));
     gffi::g_free(path.cast());
     (send_to(app, tab, s, c"textDocument/documentSymbol", params, Func::Symbols(func), data, None) > 0) as Gboolean
 }
@@ -813,7 +814,7 @@ pub unsafe extern "C" fn code_intel_workspace_symbols(app: *mut AppData, tab: *m
     if s.is_null() {
         return 0;
     }
-    let params = lsp_params_workspace_symbol(if query.is_null() { c"".as_ptr() } else { query });
+    let params = strdup(&lsp_params_workspace_symbol(cstr(query).unwrap_or_default()));
     send_to(app, tab, s, c"workspace/symbol", params, Func::Symbols(func), data, None)
 }
 
@@ -827,7 +828,8 @@ pub unsafe extern "C" fn code_intel_completion(app: *mut AppData, tab: *mut Edit
         return 0;
     }
     let path = canonical((*tab).path);
-    let params = lsp_params_completion(path, line, server_column(app, s, path, line, index), trigger_char);
+    let column = server_column(app, s, path, line, index);
+    let params = strdup(&lsp_params_completion(cstr(path).unwrap_or_default(), line, column, cstr(trigger_char)));
     gffi::g_free(path.cast());
     send_to(app, tab, s, c"textDocument/completion", params, Func::Completion(func), data, None)
 }
@@ -878,7 +880,8 @@ pub unsafe extern "C" fn code_intel_rename(app: *mut AppData, tab: *mut EditorTa
         return FALSE;
     }
     let path = canonical((*tab).path);
-    let params = lsp_params_rename(path, line, server_column(app, s, path, line, index), new_name);
+    let column = server_column(app, s, path, line, index);
+    let params = strdup(&lsp_params_rename(cstr(path).unwrap_or_default(), line, column, cstr(new_name).unwrap_or_default()));
     gffi::g_free(path.cast());
     (send_to(app, tab, s, c"textDocument/rename", params, Func::Rename(func), data, None) > 0) as Gboolean
 }
@@ -932,7 +935,7 @@ pub unsafe extern "C" fn code_intel_request(app: *mut AppData, tab: *mut EditorT
 pub unsafe extern "C" fn code_intel_server_column(app: *mut AppData, path: *const c_char, line: c_int, index: c_int,
                                                   utf8: Gboolean) -> c_int {
     let text = line_text(app, path, line);
-    let column = lsp_byte_to_column(text, -1, index, utf8);
+    let column = lsp_byte_to_column(cstr(text).unwrap_or_default(), index, utf8 != 0);
     gffi::g_free(text.cast());
     column
 }
@@ -1061,10 +1064,10 @@ pub unsafe extern "C" fn code_intel_execute_command(app: *mut AppData, tab: *mut
 /// workspace/applyEdit (after a command): applied to the tabs and files
 unsafe extern "C" fn on_server_request(client: *mut LspClient, msg: *const LspMessage, data: *mut c_void) -> *mut c_char {
     let app: *mut AppData = data.cast();
-    if gffi::g_strcmp0((*msg).method, c"workspace/applyEdit".as_ptr()) != 0 {
+    if (*msg).method.as_deref() != Some(b"workspace/applyEdit") {
         return null_mut();
     }
-    let edit = lsp_parse_apply_edit((*msg).params);
+    let edit = lsp_parse_apply_edit((*msg).params().map_or(null(), |v| v as *const JsonValue));
     if edit.is_null() {
         return strdup(b"{\"applied\":false}");
     }
@@ -1209,11 +1212,11 @@ pub unsafe extern "C" fn code_intel_shutdown(app: *mut AppData) {
 
 unsafe extern "C" fn on_server_notify(client: *mut LspClient, msg: *const LspMessage, data: *mut c_void) {
     let app: *mut AppData = data.cast();
-    if gffi::g_strcmp0((*msg).method, c"textDocument/publishDiagnostics".as_ptr()) != 0 {
+    if (*msg).method.as_deref() != Some(b"textDocument/publishDiagnostics") {
         return;
     }
     let mut path: *mut c_char = null_mut();
-    let diags = lsp_parse_diagnostics((*msg).params, &mut path);
+    let diags = lsp_parse_diagnostics((*msg).params().map_or(null(), |v| v as *const JsonValue), &mut path);
     if diags.is_null() {
         gffi::g_free(path.cast());
         return;

@@ -5,7 +5,7 @@ use crate::formats::json_view::{self as jv, JsonValue};
 use crate::glib::{self, cstr, strdup, Gboolean, GPtrArray};
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::null_mut;
-use crate::code::lsp_protocol::{lsp_json_append_string, lsp_path_to_uri, lsp_text_edit_free, lsp_workspace_edit_free};
+use crate::code::lsp_protocol::{self, lsp_path_to_uri, lsp_text_edit_free, lsp_workspace_edit_free};
 
 /// LspCodeAction
 #[repr(C)]
@@ -42,14 +42,12 @@ struct LspTextEdit {
     new_text: *mut c_char,
 }
 
-/// s as a JSON string (lsp_json_append_string())
+/// s as a JSON string (NULL: "")
 fn json_string(s: *const c_char) -> Vec<u8> {
-    // SAFETY: a new GString, s a C string
-    unsafe {
-        let g = glib::g_string_new(c"".as_ptr());
-        lsp_json_append_string(g, s);
-        glib::take(glib::g_string_free(g, 0)).unwrap_or_default()
-    }
+    let mut v = Vec::new();
+    // SAFETY: s is NULL or a C string (as every caller passes)
+    lsp_protocol::json_string(&mut v, unsafe { glib::cstr(s) }.unwrap_or_default());
+    v
 }
 
 /// # Safety
@@ -69,11 +67,10 @@ pub unsafe extern "C" fn lsp_code_action_free(action: *mut LspCodeAction) {
 // --- Parameters ---
 
 unsafe fn append_document(s: &mut Vec<u8>, path: *const c_char) {
-    let uri = lsp_path_to_uri(path);
+    let uri = lsp_path_to_uri(glib::cstr(path).unwrap_or_default()).unwrap_or_default();
     s.extend_from_slice(b"\"textDocument\":{\"uri\":");
-    s.extend(json_string(if uri.is_null() { c"".as_ptr() } else { uri }));
+    lsp_protocol::json_string(s, &uri);
     s.push(b'}');
-    glib::g_free(uri.cast());
 }
 
 fn append_range(s: &mut Vec<u8>, sl: c_int, sc: c_int, el: c_int, ec: c_int) {

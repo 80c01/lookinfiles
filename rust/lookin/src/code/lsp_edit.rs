@@ -43,7 +43,7 @@ unsafe fn resolve_pos(text: &[u8], starts: &[usize], line: c_int, col: c_int, ut
     if le > ls && text[le - 1] == b'\r' {
         le -= 1;
     }
-    let byte_col = lsp_column_to_byte(text.as_ptr().add(ls).cast(), (le - ls) as isize, col, utf8);
+    let byte_col = lsp_column_to_byte(&text[ls..le], col, utf8 != 0);
     ls + byte_col.max(0) as usize
 }
 

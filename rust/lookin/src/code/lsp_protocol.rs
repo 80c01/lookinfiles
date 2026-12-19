@@ -1,13 +1,10 @@
 //! Language Server Protocol messages (code/lsp_protocol.rs): framing,
 //! JSON writing, parameters, incoming messages and positions; the results
-//! are parsed in lsp_protocol_parse.rs. Structures that C reads are
-//! repr(C) mirrors allocated with g_malloc0 (C callers and other modules
-//! fill and free them too).
+//! are parsed in lsp_protocol_parse.rs.
 
 use crate::formats::json_view::{self as jv, JsonValue};
-use crate::glib::{self, c_i64_of, cstr, strdup, Gboolean, GString};
-use std::ffi::{c_char, c_int, c_void, CStr};
-use std::ptr::{null, null_mut};
+use crate::glib::{self, c_i64_of, path_bytes, path_from_bytes};
+use std::ffi::c_int;
 
 /// LspSeverity
 pub const LSP_SEVERITY_ERROR: c_int = 1;
@@ -19,22 +16,6 @@ mod parse;
 pub use parse::*;
 use crate::code::code_symbol::code_lang_from_name;
 
-extern "C" {
-    fn g_filename_from_uri(uri: *const c_char, hostname: *mut *mut c_char, error: *mut *mut c_void) -> *mut c_char;
-    fn g_path_get_basename(file_name: *const c_char) -> *mut c_char;
-    fn g_utf8_get_char_validated(p: *const c_char, max_len: isize) -> u32;
-}
-
-/// The bytes of s (empty for NULL)
-unsafe fn bytes<'a>(s: *const c_char) -> &'a [u8] {
-    cstr(s).unwrap_or_default()
-}
-
-/// A Rust byte string as a GLib-allocated C string
-fn gstr(v: &[u8]) -> *mut c_char {
-    strdup(v)
-}
-
 // --- Framing ---
 
 /// body with its Content-Length header
@@ -44,40 +25,9 @@ pub fn lsp_frame_bytes(body: &[u8]) -> Vec<u8> {
     msg
 }
 
-/// # Safety
-/// `body` is a C string, `out_len` NULL or writable.
-pub unsafe extern "C" fn lsp_frame(body: *const c_char, out_len: *mut usize) -> *mut c_char {
-    let msg = lsp_frame_bytes(bytes(body));
-    if !out_len.is_null() {
-        *out_len = msg.len();
-    }
-    gstr(&msg)
-}
-
-/// LspReader (opaque to C)
+/// Splits the bytes read from a server into messages
 pub struct LspReader {
     buf: Vec<u8>,
-}
-
-pub extern "C" fn lsp_reader_new() -> *mut LspReader {
-    Box::into_raw(Box::new(LspReader::new()))
-}
-
-/// # Safety
-/// `reader` is NULL or a reader, not used afterwards.
-pub unsafe extern "C" fn lsp_reader_free(reader: *mut LspReader) {
-    if !reader.is_null() {
-        drop(Box::from_raw(reader));
-    }
-}
-
-/// # Safety
-/// `reader` is a reader, `data` len readable bytes.
-pub unsafe extern "C" fn lsp_reader_feed(reader: *mut LspReader, data: *const c_char, len: usize) {
-    let len = len as u32 as usize; // (guint)len
-    if len > 0 {
-        (*reader).buf.extend_from_slice(std::slice::from_raw_parts(data.cast::<u8>(), len));
-    }
 }
 
 /// The bytes of s up to its first NUL (g_strndup's copy)
@@ -152,16 +102,6 @@ fn ascii_strtoll(s: &[u8]) -> i64 {
     v.clamp(i64::MIN as i128, i64::MAX as i128) as i64
 }
 
-/// # Safety
-/// `reader` is a reader, `len` NULL or writable.
-pub unsafe extern "C" fn lsp_reader_next(reader: *mut LspReader, len: *mut usize) -> *mut c_char {
-    let Some((body, body_len)) = (*reader).next_message() else { return null_mut() };
-    if !len.is_null() {
-        *len = body_len;
-    }
-    gstr(&body)
-}
-
 /// g_strsplit(s, "\r\n", -1)
 fn split_crlf(s: &[u8]) -> Vec<&[u8]> {
     let mut out = Vec::new();
@@ -183,7 +123,7 @@ fn split_crlf(s: &[u8]) -> Vec<&[u8]> {
 // --- JSON writing ---
 
 /// s as a JSON string literal (quotes included)
-pub(crate) fn json_string(out: &mut Vec<u8>, s: &[u8]) {
+pub fn json_string(out: &mut Vec<u8>, s: &[u8]) {
     out.push(b'"');
     for &c in s {
         match c {
@@ -201,101 +141,88 @@ pub(crate) fn json_string(out: &mut Vec<u8>, s: &[u8]) {
     out.push(b'"');
 }
 
-/// # Safety
-/// `out` is a GString, `s` NULL or a C string.
-pub unsafe extern "C" fn lsp_json_append_string(out: *mut GString, s: *const c_char) {
-    let mut v = Vec::new();
-    json_string(&mut v, bytes(s));
-    glib::g_string_append_len(out, v.as_ptr().cast(), v.len() as isize);
+/// The file URI of path (up to a NUL), None when it has none
+pub fn lsp_path_to_uri(path: &[u8]) -> Option<Vec<u8>> {
+    gtk4::glib::filename_to_uri(path_from_bytes(glib::until_nul(path)), None).ok().map(|u| u.as_bytes().to_vec())
 }
 
-/// # Safety
-/// `path` is a C string.
-pub unsafe extern "C" fn lsp_path_to_uri(path: *const c_char) -> *mut c_char {
-    glib::g_filename_to_uri(path, null(), null_mut())
-}
-
-/// # Safety
-/// `uri` is NULL or a C string.
-pub unsafe extern "C" fn lsp_uri_to_path(uri: *const c_char) -> *mut c_char {
-    if uri.is_null() || !bytes(uri).starts_with(b"file:") {
-        return null_mut();
+/// The path of a file: URI (up to a NUL), None for another URI
+pub fn lsp_uri_to_path(uri: &[u8]) -> Option<Vec<u8>> {
+    let uri = glib::until_nul(uri);
+    if !uri.starts_with(b"file:") {
+        return None;
     }
-    g_filename_from_uri(uri, null_mut(), null_mut())
+    let uri = std::str::from_utf8(uri).ok()?;
+    gtk4::glib::filename_from_uri(uri).ok().map(|(p, _)| path_bytes(&p).into_owned())
 }
 
 /// The file URI of path as bytes ("" when it has none)
-unsafe fn uri_of(path: *const c_char) -> Vec<u8> {
-    glib::take(lsp_path_to_uri(path)).unwrap_or_default()
+fn uri_of(path: &[u8]) -> Vec<u8> {
+    lsp_path_to_uri(path).unwrap_or_default()
 }
 
-/// # Safety
-/// `path` is NULL or a C string.
-pub unsafe extern "C" fn lsp_language_id(path: *const c_char) -> *const c_char {
-    if let Some(p) = cstr(path) {
-        if let Some(d) = p.iter().rposition(|&c| c == b'.') {
-            let dot = &p[d..];
-            if dot == b".ts" || dot == b".mts" || dot == b".cts" {
-                return c"typescript".as_ptr();
-            }
-            if dot == b".tsx" {
-                return c"typescriptreact".as_ptr();
-            }
-            if dot == b".jsx" {
-                return c"javascriptreact".as_ptr();
-            }
-            if dot.eq_ignore_ascii_case(b".bib") {
-                return c"bibtex".as_ptr();
-            }
+/// The languageId of a file
+pub fn lsp_language_id(path: &[u8]) -> &'static str {
+    let p = glib::until_nul(path);
+    if let Some(d) = p.iter().rposition(|&c| c == b'.') {
+        let dot = &p[d..];
+        if dot == b".ts" || dot == b".mts" || dot == b".cts" {
+            return "typescript";
+        }
+        if dot == b".tsx" {
+            return "typescriptreact";
+        }
+        if dot == b".jsx" {
+            return "javascriptreact";
+        }
+        if dot.eq_ignore_ascii_case(b".bib") {
+            return "bibtex";
         }
     }
-    const IDS: [&CStr; 27] = [
-        c"plaintext", c"c", c"cpp", c"java", c"csharp", c"python", c"shellscript", c"javascript", c"go", c"rust", c"lua",
-        c"ruby", c"makefile", c"objective-c", c"php", c"perl", c"kotlin", c"swift", c"scala", c"dart", c"haskell",
-        c"elixir", c"erlang", c"julia", c"r", c"tcl", c"latex",
+    const IDS: [&str; 27] = [
+        "plaintext", "c", "cpp", "java", "csharp", "python", "shellscript", "javascript", "go", "rust", "lua",
+        "ruby", "makefile", "objective-c", "php", "perl", "kotlin", "swift", "scala", "dart", "haskell",
+        "elixir", "erlang", "julia", "r", "tcl", "latex",
     ];
-    IDS.get(code_lang_from_name(crate::glib::cstr(path).unwrap_or_default()) as usize).unwrap_or(&c"plaintext").as_ptr()
+    IDS.get(code_lang_from_name(p) as usize).unwrap_or(&"plaintext")
 }
 
-/// # Safety
-/// `method` is NULL or a C string, `params_json` NULL or a C string.
-pub unsafe extern "C" fn lsp_request(id: i64, method: *const c_char, params_json: *const c_char) -> *mut c_char {
+/// A request (params None: null)
+pub fn lsp_request(id: i64, method: &str, params_json: Option<&[u8]>) -> Vec<u8> {
     let mut s = format!("{{\"jsonrpc\":\"2.0\",\"id\":{id},\"method\":").into_bytes();
-    json_string(&mut s, bytes(method));
+    json_string(&mut s, method.as_bytes());
     params(&mut s, params_json);
-    gstr(&s)
+    s
 }
 
 /// ,"params":<params or null>}
-unsafe fn params(s: &mut Vec<u8>, params_json: *const c_char) {
+fn params(s: &mut Vec<u8>, params_json: Option<&[u8]>) {
     s.extend_from_slice(b",\"params\":");
-    s.extend_from_slice(cstr(params_json).unwrap_or(b"null"));
+    s.extend_from_slice(params_json.map(glib::until_nul).unwrap_or(b"null"));
     s.push(b'}');
 }
 
-/// # Safety
-/// `method` is NULL or a C string, `params_json` NULL or a C string.
-pub unsafe extern "C" fn lsp_notification(method: *const c_char, params_json: *const c_char) -> *mut c_char {
+/// A notification (params None: null)
+pub fn lsp_notification(method: &str, params_json: Option<&[u8]>) -> Vec<u8> {
     let mut s = b"{\"jsonrpc\":\"2.0\",\"method\":".to_vec();
-    json_string(&mut s, bytes(method));
+    json_string(&mut s, method.as_bytes());
     params(&mut s, params_json);
-    gstr(&s)
+    s
 }
 
-/// # Safety
-/// `id_json` is a C string (NULL prints "(null)" as printf does),
-/// `result_json` NULL or a C string.
-pub unsafe extern "C" fn lsp_reply(id_json: *const c_char, result_json: *const c_char) -> *mut c_char {
+/// The answer to a request of the server (id_json None: "(null)" as printf
+/// gave, result None: null)
+pub fn lsp_reply(id_json: Option<&[u8]>, result_json: Option<&[u8]>) -> Vec<u8> {
     let mut s = b"{\"jsonrpc\":\"2.0\",\"id\":".to_vec();
-    s.extend_from_slice(cstr(id_json).unwrap_or(b"(null)"));
+    s.extend_from_slice(id_json.map(glib::until_nul).unwrap_or(b"(null)"));
     s.extend_from_slice(b",\"result\":");
-    s.extend_from_slice(cstr(result_json).unwrap_or(b"null"));
+    s.extend_from_slice(result_json.map(glib::until_nul).unwrap_or(b"null"));
     s.push(b'}');
-    gstr(&s)
+    s
 }
 
 /// path's URI as a JSON string
-unsafe fn append_uri(s: &mut Vec<u8>, path: *const c_char) {
+fn append_uri(s: &mut Vec<u8>, path: &[u8]) {
     json_string(s, &uri_of(path));
 }
 
@@ -323,26 +250,17 @@ fn replace_prefix(text: &mut Vec<u8>, from: &[u8], to: &[u8]) {
     }
 }
 
-/// # Safety
-/// `text` has len readable bytes, `from` and `to` NULL or C strings,
-/// `out_len` NULL or writable.
-pub unsafe extern "C" fn lsp_map_paths(text: *const c_char, len: usize, from: *const c_char, to: *const c_char, out_len: *mut usize) -> *mut c_char {
-    let mut s = if len == 0 || text.is_null() { Vec::new() } else { std::slice::from_raw_parts(text.cast::<u8>(), len).to_vec() };
-    if !from.is_null() && !to.is_null() {
+/// text with the paths (and URIs) under from as under to
+pub fn lsp_map_paths(text: &[u8], from: Option<&[u8]>, to: Option<&[u8]>) -> Vec<u8> {
+    let mut s = text.to_vec();
+    if let (Some(from), Some(to)) = (from.map(glib::until_nul), to.map(glib::until_nul)) {
         // The URIs first (percent-encoded), then the plain paths ("rootPath")
-        let from_uri = glib::take(lsp_path_to_uri(from));
-        let to_uri = glib::take(lsp_path_to_uri(to));
-        if let (Some(f), Some(t)) = (&from_uri, &to_uri) {
-            replace_prefix(&mut s, f, t);
+        if let (Some(f), Some(t)) = (lsp_path_to_uri(from), lsp_path_to_uri(to)) {
+            replace_prefix(&mut s, &f, &t);
         }
-        replace_prefix(&mut s, bytes(from), bytes(to));
+        replace_prefix(&mut s, from, to);
     }
-    if !out_len.is_null() {
-        *out_len = s.len();
-    }
-    let p = glib::g_malloc0(s.len() + 1).cast::<u8>();
-    std::ptr::copy_nonoverlapping(s.as_ptr(), p, s.len());
-    p.cast()
+    s
 }
 
 const INITIALIZE_CAPABILITIES: &[u8] = b"}],\"capabilities\":{\
@@ -374,91 +292,85 @@ const INITIALIZE_CAPABILITIES: &[u8] = b"}],\"capabilities\":{\
 \"didChangeConfiguration\":{\"dynamicRegistration\":false}},\
 \"window\":{\"workDoneProgress\":false}}}";
 
-/// # Safety
-/// `root_path` is a C string.
-pub unsafe extern "C" fn lsp_params_initialize(pid: c_int, root_path: *const c_char) -> *mut c_char {
+/// The parameters of initialize (pid 0: none)
+pub fn lsp_params_initialize(pid: c_int, root_path: &[u8]) -> Vec<u8> {
+    let root_path = glib::until_nul(root_path);
     // No pid (0): a server on another machine, where it means nothing
     let mut s = if pid > 0 { format!("{{\"processId\":{pid},").into_bytes() } else { b"{\"processId\":null,".to_vec() };
     s.extend_from_slice(b"\"clientInfo\":{\"name\":\"LookinFiles\"},\"rootPath\":");
-    json_string(&mut s, bytes(root_path));
+    json_string(&mut s, root_path);
     s.extend_from_slice(b",\"rootUri\":");
     append_uri(&mut s, root_path);
     s.extend_from_slice(b",\"workspaceFolders\":[{\"uri\":");
     append_uri(&mut s, root_path);
-    let base = glib::take(g_path_get_basename(root_path)).unwrap_or_default();
     s.extend_from_slice(b",\"name\":");
-    json_string(&mut s, &base);
+    json_string(&mut s, glib::basename(root_path));
     s.extend_from_slice(INITIALIZE_CAPABILITIES);
-    gstr(&s)
+    s
 }
 
 /// {"textDocument":{"uri":<uri>
-unsafe fn document(path: *const c_char) -> Vec<u8> {
+fn document(path: &[u8]) -> Vec<u8> {
     let mut s = b"{\"textDocument\":{\"uri\":".to_vec();
     append_uri(&mut s, path);
     s
 }
 
-/// # Safety
-/// `path` is a C string, `language_id` and `text` NULL or C strings.
-pub unsafe extern "C" fn lsp_params_did_open(path: *const c_char, language_id: *const c_char, version: c_int, text: *const c_char) -> *mut c_char {
+/// The parameters of textDocument/didOpen
+pub fn lsp_params_did_open(path: &[u8], language_id: &str, version: c_int, text: &[u8]) -> Vec<u8> {
     let mut s = document(path);
     s.extend_from_slice(b",\"languageId\":");
-    json_string(&mut s, bytes(language_id));
+    json_string(&mut s, language_id.as_bytes());
     s.extend_from_slice(format!(",\"version\":{version},\"text\":").as_bytes());
-    json_string(&mut s, bytes(text));
+    json_string(&mut s, glib::until_nul(text));
     s.extend_from_slice(b"}}");
-    gstr(&s)
+    s
 }
 
-/// # Safety
-/// `path` is a C string, `text` NULL or a C string.
-pub unsafe extern "C" fn lsp_params_did_change(path: *const c_char, version: c_int, text: *const c_char) -> *mut c_char {
+/// The parameters of textDocument/didChange (the whole text)
+pub fn lsp_params_did_change(path: &[u8], version: c_int, text: &[u8]) -> Vec<u8> {
     let mut s = document(path);
     s.extend_from_slice(format!(",\"version\":{version}}},\"contentChanges\":[{{\"text\":").as_bytes());
-    json_string(&mut s, bytes(text));
+    json_string(&mut s, glib::until_nul(text));
     s.extend_from_slice(b"}]}");
-    gstr(&s)
+    s
 }
 
-/// # Safety
-/// `path` is a C string.
-pub unsafe extern "C" fn lsp_params_document(path: *const c_char) -> *mut c_char {
+/// {"textDocument":{"uri":...}}
+pub fn lsp_params_document(path: &[u8]) -> Vec<u8> {
     let mut s = document(path);
     s.extend_from_slice(b"}}");
-    gstr(&s)
+    s
 }
 
-/// # Safety
-/// `path` is a C string.
-pub unsafe extern "C" fn lsp_params_did_close(path: *const c_char) -> *mut c_char {
+/// The parameters of textDocument/didClose
+pub fn lsp_params_did_close(path: &[u8]) -> Vec<u8> {
     lsp_params_document(path)
 }
 
 /// {"textDocument":{"uri":...},"position":{"line":L,"character":C}
-unsafe fn position(path: *const c_char, line: c_int, column: c_int) -> Vec<u8> {
+fn position(path: &[u8], line: c_int, column: c_int) -> Vec<u8> {
     let mut s = document(path);
     s.extend_from_slice(format!("}},\"position\":{{\"line\":{line},\"character\":{column}}}").as_bytes());
     s
 }
 
-/// # Safety
-/// `path` is a C string.
-pub unsafe extern "C" fn lsp_params_position(path: *const c_char, line: c_int, column: c_int, include_declaration: c_int) -> *mut c_char {
+/// A position in a document (include_declaration < 0: no context)
+pub fn lsp_params_position(path: &[u8], line: c_int, column: c_int, include_declaration: c_int) -> Vec<u8> {
     let mut s = position(path, line, column);
     if include_declaration >= 0 {
         let v = if include_declaration != 0 { "true" } else { "false" };
         s.extend_from_slice(format!(",\"context\":{{\"includeDeclaration\":{v}}}").as_bytes());
     }
     s.push(b'}');
-    gstr(&s)
+    s
 }
 
-/// # Safety
-/// `path` is a C string, `trigger_char` NULL or a C string.
-pub unsafe extern "C" fn lsp_params_completion(path: *const c_char, line: c_int, column: c_int, trigger_char: *const c_char) -> *mut c_char {
+/// The parameters of textDocument/completion, typed (trigger_char) or
+/// asked for
+pub fn lsp_params_completion(path: &[u8], line: c_int, column: c_int, trigger_char: Option<&[u8]>) -> Vec<u8> {
     let mut s = position(path, line, column);
-    match cstr(trigger_char).filter(|t| !t.is_empty()) {
+    match trigger_char.map(glib::until_nul).filter(|t| !t.is_empty()) {
         Some(t) => {
             s.extend_from_slice(b",\"context\":{\"triggerKind\":2,\"triggerCharacter\":");
             json_string(&mut s, t);
@@ -467,152 +379,131 @@ pub unsafe extern "C" fn lsp_params_completion(path: *const c_char, line: c_int,
         None => s.extend_from_slice(b",\"context\":{\"triggerKind\":1}"),
     }
     s.push(b'}');
-    gstr(&s)
+    s
 }
 
-/// # Safety
-/// `path` is a C string, `new_name` NULL or a C string.
-pub unsafe extern "C" fn lsp_params_rename(path: *const c_char, line: c_int, column: c_int, new_name: *const c_char) -> *mut c_char {
+/// The parameters of textDocument/rename
+pub fn lsp_params_rename(path: &[u8], line: c_int, column: c_int, new_name: &[u8]) -> Vec<u8> {
     let mut s = position(path, line, column);
     s.extend_from_slice(b",\"newName\":");
-    json_string(&mut s, bytes(new_name));
+    json_string(&mut s, glib::until_nul(new_name));
     s.push(b'}');
-    gstr(&s)
+    s
 }
 
-/// # Safety
-/// `query` is NULL or a C string.
-pub unsafe extern "C" fn lsp_params_workspace_symbol(query: *const c_char) -> *mut c_char {
+/// The parameters of workspace/symbol
+pub fn lsp_params_workspace_symbol(query: &[u8]) -> Vec<u8> {
     let mut s = b"{\"query\":".to_vec();
-    json_string(&mut s, bytes(query));
+    json_string(&mut s, glib::until_nul(query));
     s.push(b'}');
-    gstr(&s)
+    s
 }
 
-pub extern "C" fn lsp_params_cancel(id: i64) -> *mut c_char {
-    gstr(format!("{{\"id\":{id}}}").as_bytes())
+/// The parameters of $/cancelRequest
+pub fn lsp_params_cancel(id: i64) -> Vec<u8> {
+    format!("{{\"id\":{id}}}").into_bytes()
 }
 
 // --- Incoming messages ---
 
-/// LspMessage
-#[repr(C)]
+/// A message of a server: an answer (id >= 0), a request (method and
+/// id_json) or a notification (method)
 pub struct LspMessage {
-    pub body: *mut c_char,
-    pub root: *mut JsonValue,
-    pub method: *mut c_char,
+    root: Box<JsonValue>,
+    pub method: Option<Vec<u8>>,
     pub id: i64,
-    pub id_json: *mut c_char,
-    pub result: *const JsonValue,
-    pub error: *const JsonValue,
-    pub params: *const JsonValue,
+    pub id_json: Option<Vec<u8>>,
 }
 
-/// A member of obj as a string (NULL for objects, arrays and null)
-pub(crate) fn dup_member(obj: Option<&JsonValue>, key: &CStr) -> *mut c_char {
-    let Some(v) = obj.and_then(|o| o.get(key.to_bytes())) else { return null_mut() };
+impl LspMessage {
+    fn member(&self, key: &[u8]) -> Option<&JsonValue> {
+        self.root.get(key)
+    }
+
+    pub fn result(&self) -> Option<&JsonValue> {
+        self.member(b"result")
+    }
+
+    pub fn error(&self) -> Option<&JsonValue> {
+        self.member(b"error")
+    }
+
+    pub fn params(&self) -> Option<&JsonValue> {
+        self.member(b"params")
+    }
+}
+
+/// A member of obj as a string (None for objects, arrays and null), up to
+/// a NUL
+pub(crate) fn member_string(obj: Option<&JsonValue>, key: &[u8]) -> Option<Vec<u8>> {
+    let v = obj.and_then(|o| o.get(key))?;
     let t = v.kind();
     if t == jv::OBJECT || t == jv::ARRAY {
-        return null_mut();
+        return None;
     }
     match v.string() {
-        Some(s) if t == jv::KEYWORD && glib::until_nul(&s) == b"null" => null_mut(),
-        Some(s) => glib::strdup(&s),
-        None => null_mut(),
+        Some(s) if t == jv::KEYWORD && glib::until_nul(&s) == b"null" => None,
+        Some(s) => Some(glib::until_nul(&s).to_vec()),
+        None => None,
     }
 }
 
-/// # Safety
-/// `body` is a GLib-allocated string of len bytes (taken).
-pub unsafe extern "C" fn lsp_message_parse(body: *mut c_char, len: usize) -> *mut LspMessage {
-    let text: &[u8] = if body.is_null() || len == 0 { &[] } else { std::slice::from_raw_parts(body.cast(), len) };
-    let Some(root_box) = JsonValue::parse(text).ok().filter(|r| r.kind() == jv::OBJECT) else {
-        glib::g_free(body.cast());
-        return null_mut();
-    };
-    let m = glib::g_malloc0(std::mem::size_of::<LspMessage>()).cast::<LspMessage>();
-    (*m).body = body;
-    (*m).root = Box::into_raw(root_box);
-    let root = (*m).root.as_ref();
-    (*m).method = dup_member(root, c"method");
-    (*m).id = -1;
-    let id = root.and_then(|r| r.get(b"id"));
-    if let Some(id) = id.filter(|id| id.kind() != jv::KEYWORD) {
-        let raw = id.string().map_or(null_mut(), |s| glib::strdup(&s));
-        if !(*m).method.is_null() {
+/// The message of a body, None when it is no JSON object
+pub fn lsp_message_parse(body: &[u8]) -> Option<LspMessage> {
+    let root = JsonValue::parse(body).ok().filter(|r| r.kind() == jv::OBJECT)?;
+    let method = member_string(Some(&root), b"method");
+    let mut id_num = -1;
+    let mut id_json = None;
+    if let Some(id) = root.get(b"id").filter(|id| id.kind() != jv::KEYWORD) {
+        let raw = id.string().map(|s| glib::until_nul(&s).to_vec());
+        if method.is_some() {
             if id.kind() == jv::STRING {
                 let mut s = Vec::new();
-                json_string(&mut s, bytes(raw));
-                (*m).id_json = gstr(&s);
+                json_string(&mut s, raw.as_deref().unwrap_or_default());
+                id_json = Some(s);
             } else {
-                (*m).id_json = cstr(raw).map_or(null_mut(), gstr); // g_strdup(NULL) for objects and arrays
+                id_json = raw; // none for objects and arrays
             }
         } else if id.kind() == jv::NUMBER {
-            (*m).id = c_i64_of(id.number());
+            id_num = c_i64_of(id.number());
         }
-        glib::g_free(raw.cast());
     }
-    let get = |key: &[u8]| root.and_then(|r| r.get(key)).map_or(std::ptr::null(), |v| v as *const JsonValue);
-    (*m).result = get(b"result");
-    (*m).error = get(b"error");
-    (*m).params = get(b"params");
-    m
-}
-
-/// # Safety
-/// `msg` is NULL or a message, not used afterwards.
-pub unsafe extern "C" fn lsp_message_free(msg: *mut LspMessage) {
-    if msg.is_null() {
-        return;
-    }
-    if !(*msg).root.is_null() {
-        drop(Box::from_raw((*msg).root));
-    }
-    glib::g_free((*msg).body.cast());
-    glib::g_free((*msg).method.cast());
-    glib::g_free((*msg).id_json.cast());
-    glib::g_free(msg.cast());
+    Some(LspMessage { root, method, id: id_num, id_json })
 }
 
 // --- Positions ---
 
-/// The next character of p[..max]: Some((its length, whether it takes two
-/// UTF-16 units)) when valid, None when g_utf8_get_char_validated() gives
-/// -1 or -2
-unsafe fn next_char(p: *const u8, max: usize) -> Option<(usize, bool)> {
-    let c = g_utf8_get_char_validated(p.cast(), max as isize);
-    if c == u32::MAX || c == u32::MAX - 1 {
-        return None;
-    }
-    // g_utf8_next_char(): the length its first byte announces
-    let n = match *p {
-        0..=0x7F => 1,
-        0x80..=0xDF => 2,
+/// The next character of s: Some((its length, whether it takes two UTF-16
+/// units)) when valid, None when g_utf8_get_char_validated() gives -1 or
+/// -2 (invalid, cut short, or a NUL)
+fn next_char(s: &[u8]) -> Option<(usize, bool)> {
+    let n = match *s.first()? {
+        0 => return None,
+        0x01..=0x7F => 1,
+        0xC0..=0xDF => 2,
         0xE0..=0xEF => 3,
-        _ => 4,
+        0xF0..=0xF7 => 4,
+        _ => return None,
     };
-    Some((n, c >= 0x10000))
+    let c = std::str::from_utf8(s.get(..n)?).ok()?;
+    Some((n, c.len() == 4))
 }
 
-/// # Safety
-/// `line` is NULL, or a C string when len < 0, else len readable bytes.
-pub unsafe extern "C" fn lsp_column_to_byte(line: *const c_char, len: isize, column: c_int, utf8: Gboolean) -> c_int {
-    if line.is_null() || column <= 0 {
+/// The byte index of a column (UTF-16 units, or bytes when utf8) of a line
+/// (up to its newline)
+pub fn lsp_column_to_byte(line: &[u8], column: c_int, utf8: bool) -> c_int {
+    if column <= 0 {
         return 0;
     }
-    let mut len = if len < 0 { CStr::from_ptr(line).to_bytes().len() } else { len as usize };
     // The line ends at its newline
-    if let Some(nl) = std::slice::from_raw_parts(line.cast::<u8>(), len).iter().position(|&c| c == b'\n') {
-        len = nl;
-    }
-    if utf8 != 0 {
+    let len = line.iter().position(|&c| c == b'\n').unwrap_or(line.len());
+    if utf8 {
         return column.min(len as c_int);
     }
-    let base = line.cast::<u8>();
     let mut p = 0usize;
     let mut units = 0;
     while p < len && units < column {
-        match next_char(base.add(p), len - p) {
+        match next_char(&line[p..len]) {
             None => {
                 p += 1;
                 units += 1;
@@ -626,23 +517,20 @@ pub unsafe extern "C" fn lsp_column_to_byte(line: *const c_char, len: isize, col
     p.min(len) as c_int
 }
 
-/// # Safety
-/// `line` is NULL, or a C string when len < 0, else len readable bytes.
-pub unsafe extern "C" fn lsp_byte_to_column(line: *const c_char, len: isize, byte: c_int, utf8: Gboolean) -> c_int {
-    if line.is_null() || byte <= 0 {
+/// The column (UTF-16 units, or bytes when utf8) of a byte index of a line
+pub fn lsp_byte_to_column(line: &[u8], byte: c_int, utf8: bool) -> c_int {
+    if byte <= 0 {
         return 0;
     }
-    let len = if len < 0 { CStr::from_ptr(line).to_bytes().len() as isize } else { len };
-    let byte = if byte as isize > len { len as c_int } else { byte };
-    if utf8 != 0 {
+    let byte = byte.min(line.len().min(c_int::MAX as usize) as c_int);
+    if utf8 {
         return byte;
     }
-    let base = line.cast::<u8>();
-    let end = byte.max(0) as usize;
+    let end = byte as usize;
     let mut p = 0usize;
     let mut units = 0;
     while p < end {
-        match next_char(base.add(p), end - p) {
+        match next_char(&line[p..end]) {
             None => {
                 p += 1;
                 units += 1;

@@ -56,7 +56,8 @@ unsafe fn say(g: &Goto, tab: *mut EditorTab, text: *const c_char) {
 unsafe extern "C" fn goto_params(app: *mut AppData, _tab: *mut EditorTab, path: *const c_char, utf8: Gboolean,
                                  data: *mut c_void) -> *mut c_char {
     let g = &*(data as *const Goto);
-    lsp_params_position(path, g.line, code_intel_server_column(app, path, g.line, g.start, utf8), -1)
+    let column = code_intel_server_column(app, path, g.line, g.start, utf8);
+    crate::glib::strdup(&lsp_params_position(crate::glib::cstr(path).unwrap_or_default(), g.line, column, -1))
 }
 
 /// path for messages: relative to the project root when inside it

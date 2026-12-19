@@ -2,7 +2,7 @@
 //! the Language Server Protocol.
 
 use crate::support::code_types::{CODE_SYM_FIELD, CODE_SYM_FUNCTION, CODE_SYM_METHOD, CODE_SYM_VARIABLE};
-use crate::support::{borrowed, cstr, owned, Suite};
+use crate::support::{borrowed, owned, Suite};
 use lookin::code::lsp_protocol::*;
 use lookin::glib::{ptr_array_items, GPtrArray};
 use std::ptr::{null, null_mut};
@@ -30,15 +30,30 @@ pub const SUITE: Suite = Suite {
 // LspSeverity (code/lsp_protocol.rs)
 use lookin::code::lsp_protocol::{LSP_SEVERITY_ERROR, LSP_SEVERITY_WARNING};
 
-fn parse(json: &str) -> *mut LspMessage {
-    let j = cstr(json);
-    // SAFETY: the body given away is g_malloc'd, len bytes
-    unsafe { lsp_message_parse(glib::ffi::g_strdup(j.as_ptr()), json.len()) }
+fn try_parse(json: &str) -> Option<LspMessage> {
+    lsp_message_parse(json.as_bytes())
 }
 
-fn free(m: *mut LspMessage) {
-    // SAFETY: a message of parse()
-    unsafe { lsp_message_free(m) };
+fn parse(json: &str) -> LspMessage {
+    try_parse(json).expect("a message")
+}
+
+fn free(m: LspMessage) {
+    drop(m);
+}
+
+/// The result of a message, as the parsers take it
+fn res(m: &LspMessage) -> *const lookin::formats::json_view::JsonValue {
+    m.result().map_or(null(), |v| v as *const _)
+}
+
+/// The params of a message, as the parsers take it
+fn prm(m: &LspMessage) -> *const lookin::formats::json_view::JsonValue {
+    m.params().map_or(null(), |v| v as *const _)
+}
+
+fn st(v: Vec<u8>) -> String {
+    String::from_utf8(v).unwrap()
 }
 
 /// URIs become local file names: native separators ("\\p\\a.c" on Windows)
@@ -64,107 +79,79 @@ fn s(p: *mut std::ffi::c_char) -> Option<String> {
 }
 
 fn framing() {
-    // SAFETY: C strings and lengths; every result freed once
-    unsafe {
-        let mut len = 0usize;
-        let msg = lsp_frame(c"{\"a\":1}".as_ptr(), &mut len);
-        assert_eq!(borrowed(msg), Some("Content-Length: 7\r\n\r\n{\"a\":1}"));
-        assert_eq!(len, borrowed(msg).unwrap().len());
-        let r = lsp_reader_new();
-        // Two messages, fed in pieces
-        let two = format!("{}Content-Type: x\r\ncontent-length: 2\r\n\r\n[]", borrowed(msg).unwrap());
-        let n = two.len();
-        let tp = two.as_ptr().cast();
-        let mut body_len = 0usize;
-        lsp_reader_feed(r, tp, 10);
-        assert!(lsp_reader_next(r, &mut body_len).is_null());
-        lsp_reader_feed(r, tp.add(10), n - 10 - 1);
-        let b = lsp_reader_next(r, &mut body_len);
-        assert_eq!(s(b).as_deref(), Some("{\"a\":1}"));
-        assert_eq!(body_len, 7);
-        assert!(lsp_reader_next(r, &mut body_len).is_null());
-        lsp_reader_feed(r, tp.add(n - 1), 1);
-        assert_eq!(s(lsp_reader_next(r, &mut body_len)).as_deref(), Some("[]"));
-        // UTF-8 bodies: the length counts bytes
-        let utf = lsp_frame(c"\"é\"".as_ptr(), null_mut());
-        assert!(borrowed(utf).unwrap().starts_with("Content-Length: 4\r\n"));
-        lsp_reader_feed(r, utf, borrowed(utf).unwrap().len());
-        assert_eq!(s(lsp_reader_next(r, &mut body_len)).as_deref(), Some("\"é\""));
-        glib::ffi::g_free(utf.cast());
-        lsp_reader_free(r);
-        glib::ffi::g_free(msg.cast());
-    }
+    let msg = lsp_frame_bytes(b"{\"a\":1}");
+    assert_eq!(msg, b"Content-Length: 7\r\n\r\n{\"a\":1}");
+    let mut r = LspReader::new();
+    // Two messages, fed in pieces
+    let mut two = msg.clone();
+    two.extend_from_slice(b"Content-Type: x\r\ncontent-length: 2\r\n\r\n[]");
+    let n = two.len();
+    r.feed(&two[..10]);
+    assert!(r.next_message().is_none());
+    r.feed(&two[10..n - 1]);
+    let (b, body_len) = r.next_message().unwrap();
+    assert_eq!(b, b"{\"a\":1}");
+    assert_eq!(body_len, 7);
+    assert!(r.next_message().is_none());
+    r.feed(&two[n - 1..]);
+    assert_eq!(r.next_message().unwrap().0, b"[]");
+    // UTF-8 bodies: the length counts bytes
+    let utf = lsp_frame_bytes("\"é\"".as_bytes());
+    assert!(utf.starts_with(b"Content-Length: 4\r\n"));
+    r.feed(&utf);
+    assert_eq!(r.next_message().unwrap().0, "\"é\"".as_bytes());
 }
 
 fn requests() {
-    // SAFETY: C strings; every result freed once
-    unsafe {
-        let p = lsp_params_position(c"/tmp/a b.c".as_ptr(), 3, 7, -1);
-        assert_eq!(
-            borrowed(p),
-            Some("{\"textDocument\":{\"uri\":\"file:///tmp/a%20b.c\"},\"position\":{\"line\":3,\"character\":7}}")
-        );
-        let r = s(lsp_request(5, c"textDocument/definition".as_ptr(), p)).unwrap();
-        assert!(r.starts_with("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"textDocument/definition\",\"params\":{"));
-        glib::ffi::g_free(p.cast());
-        let p = s(lsp_params_position(c"/a.c".as_ptr(), 0, 0, 1)).unwrap();
-        assert!(p.contains("\"context\":{\"includeDeclaration\":true}"));
-        let p = s(lsp_params_did_change(c"/a.c".as_ptr(), 2, c"line \"1\"\n\ttab".as_ptr())).unwrap();
-        assert_eq!(
-            p,
-            "{\"textDocument\":{\"uri\":\"file:///a.c\",\"version\":2},\"contentChanges\":[{\"text\":\"line \\\"1\\\"\\n\\ttab\"}]}"
-        );
-        let p = s(lsp_params_did_open(c"/a.py".as_ptr(), c"python".as_ptr(), 1, c"x".as_ptr())).unwrap();
-        assert!(p.contains("\"languageId\":\"python\",\"version\":1,\"text\":\"x\""));
-        let p = s(lsp_params_initialize(42, c"/w/proj".as_ptr())).unwrap();
-        let m = parse(&p); // valid JSON (not a message: no id / method)
-        assert!(!m.is_null());
-        free(m);
-        assert!(p.contains("\"rootUri\":\"file:///w/proj\""));
-        assert!(p.contains("\"configuration\":true"));
-        assert_eq!(
-            s(lsp_reply(c"\"abc\"".as_ptr(), null())).as_deref(),
-            Some("{\"jsonrpc\":\"2.0\",\"id\":\"abc\",\"result\":null}")
-        );
-        let id = |p: &str| {
-            let c = cstr(p);
-            borrowed(lsp_language_id(c.as_ptr())).map(str::to_string)
-        };
-        assert_eq!(id("x.tsx").as_deref(), Some("typescriptreact"));
-        assert_eq!(id("x.hpp").as_deref(), Some("cpp"));
-        assert_eq!(id("Makefile").as_deref(), Some("makefile"));
-        assert_eq!(id("thesis/main.tex").as_deref(), Some("latex"));
-        assert_eq!(id("refs.bib").as_deref(), Some("bibtex"));
-        let path = lsp_uri_to_path(c"file:///tmp/a%20b.c".as_ptr());
-        assert_path(path, "/tmp/a b.c");
-        glib::ffi::g_free(path.cast());
-        assert!(lsp_uri_to_path(c"untitled:1".as_ptr()).is_null());
-    }
+    let p = lsp_params_position(b"/tmp/a b.c", 3, 7, -1);
+    assert_eq!(
+        st(p.clone()),
+        "{\"textDocument\":{\"uri\":\"file:///tmp/a%20b.c\"},\"position\":{\"line\":3,\"character\":7}}"
+    );
+    let r = st(lsp_request(5, "textDocument/definition", Some(&p)));
+    assert!(r.starts_with("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"textDocument/definition\",\"params\":{"));
+    let p = st(lsp_params_position(b"/a.c", 0, 0, 1));
+    assert!(p.contains("\"context\":{\"includeDeclaration\":true}"));
+    let p = st(lsp_params_did_change(b"/a.c", 2, b"line \"1\"\n\ttab"));
+    assert_eq!(
+        p,
+        "{\"textDocument\":{\"uri\":\"file:///a.c\",\"version\":2},\"contentChanges\":[{\"text\":\"line \\\"1\\\"\\n\\ttab\"}]}"
+    );
+    let p = st(lsp_params_did_open(b"/a.py", "python", 1, b"x"));
+    assert!(p.contains("\"languageId\":\"python\",\"version\":1,\"text\":\"x\""));
+    let p = st(lsp_params_initialize(42, b"/w/proj"));
+    let m = try_parse(&p); // valid JSON (not a message: no id / method)
+    assert!(m.is_some());
+    assert!(p.contains("\"rootUri\":\"file:///w/proj\""));
+    assert!(p.contains("\"configuration\":true"));
+    assert_eq!(st(lsp_reply(Some(b"\"abc\""), None)), "{\"jsonrpc\":\"2.0\",\"id\":\"abc\",\"result\":null}");
+    let id = |p: &str| lsp_language_id(p.as_bytes());
+    assert_eq!(id("x.tsx"), "typescriptreact");
+    assert_eq!(id("x.hpp"), "cpp");
+    assert_eq!(id("Makefile"), "makefile");
+    assert_eq!(id("thesis/main.tex"), "latex");
+    assert_eq!(id("refs.bib"), "bibtex");
+    let path = lsp_uri_to_path(b"file:///tmp/a%20b.c").map(st);
+    assert_eq!(path.as_deref(), Some("/tmp/a b.c".replace('/', std::path::MAIN_SEPARATOR_STR).as_str()));
+    assert!(lsp_uri_to_path(b"untitled:1").is_none());
 }
 
 fn messages() {
-    // SAFETY: the messages parsed, freed once
-    unsafe {
-        let m = parse("{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":null}");
-        assert!((*m).method.is_null());
-        assert_eq!((*m).id, 7);
-        assert!(!(*m).result.is_null());
-        free(m);
-        let m = parse("{\"jsonrpc\":\"2.0\",\"id\":\"s1\",\"method\":\"window/workDoneProgress/create\",\"params\":{}}");
-        assert_eq!(borrowed((*m).method), Some("window/workDoneProgress/create"));
-        assert_eq!(borrowed((*m).id_json), Some("\"s1\""));
-        assert_eq!((*m).id, -1);
-        free(m);
-        let m = parse("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\"x\"}}");
-        assert!((*m).id_json.is_null());
-        assert!(!(*m).params.is_null());
-        free(m);
-        let m = parse("{\"jsonrpc\":\"2.0\",\"id\":3,\"error\":{\"code\":-32601,\"message\":\"no\"}}");
-        assert!(!(*m).error.is_null());
-        free(m);
-    }
-    assert!(parse("[1,2]").is_null());
-    assert!(parse("garbage").is_null());
+    let m = parse("{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":null}");
+    assert!(m.method.is_none());
+    assert_eq!(m.id, 7);
+    assert!(m.result().is_some());
+    let m = parse("{\"jsonrpc\":\"2.0\",\"id\":\"s1\",\"method\":\"window/workDoneProgress/create\",\"params\":{}}");
+    assert_eq!(m.method.as_deref(), Some(&b"window/workDoneProgress/create"[..]));
+    assert_eq!(m.id_json.as_deref(), Some(&b"\"s1\""[..]));
+    assert_eq!(m.id, -1);
+    let m = parse("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\"x\"}}");
+    assert!(m.id_json.is_none());
+    assert!(m.params().is_some());
+    let m = parse("{\"jsonrpc\":\"2.0\",\"id\":3,\"error\":{\"code\":-32601,\"message\":\"no\"}}");
+    assert!(m.error().is_some());
+    assert!(try_parse("[1,2]").is_none());
+    assert!(try_parse("garbage").is_none());
 }
 
 fn capabilities() {
@@ -179,7 +166,7 @@ fn capabilities() {
     ));
     // SAFETY: the message and capabilities, freed once; C strings
     unsafe {
-        let c = lsp_parse_capabilities((*m).result);
+        let c = lsp_parse_capabilities(res(&m));
         assert_ne!((*c).utf8_positions, 0);
         assert_ne!((*c).definition, 0);
         assert_eq!((*c).declaration, 0);
@@ -211,7 +198,7 @@ fn locations() {
             "{\"id\":1,\"result\":{\"uri\":\"file:///p/a.c\",\"range\":{\"start\":{\"line\":4,\"character\":2},",
             "\"end\":{\"line\":4,\"character\":6}}}}"
         ));
-        let l = lsp_parse_locations((*m).result);
+        let l = lsp_parse_locations(res(&m));
         assert_eq!(items::<LspLocation>(l).len(), 1);
         let loc = items::<LspLocation>(l)[0];
         assert_path((*loc).path, "/p/a.c");
@@ -225,7 +212,7 @@ fn locations() {
             "\"end\":{\"line\":9,\"character\":1}},\"targetSelectionRange\":{\"start\":{\"line\":2,\"character\":5},",
             "\"end\":{\"line\":2,\"character\":9}}},{\"targetUri\":\"untitled:x\",\"targetRange\":{}}]}"
         ));
-        let l = lsp_parse_locations((*m).result);
+        let l = lsp_parse_locations(res(&m));
         assert_eq!(items::<LspLocation>(l).len(), 1);
         let loc = items::<LspLocation>(l)[0];
         assert_path((*loc).path, "/p/b.h");
@@ -234,7 +221,7 @@ fn locations() {
         unref(l);
         free(m);
         let m = parse("{\"id\":1,\"result\":null}");
-        let l = lsp_parse_locations((*m).result);
+        let l = lsp_parse_locations(res(&m));
         assert_eq!(items::<LspLocation>(l).len(), 0);
         unref(l);
         free(m);
@@ -245,16 +232,16 @@ fn hover() {
     // SAFETY: the messages, freed once
     unsafe {
         let m = parse("{\"id\":1,\"result\":{\"contents\":{\"kind\":\"markdown\",\"value\":\"### function `add`\\n\\nAdds.\"}}}");
-        assert_eq!(s(lsp_parse_hover((*m).result)).as_deref(), Some("### function `add`\n\nAdds."));
+        assert_eq!(s(lsp_parse_hover(res(&m))).as_deref(), Some("### function `add`\n\nAdds."));
         free(m);
         let m = parse("{\"id\":1,\"result\":{\"contents\":[{\"language\":\"python\",\"value\":\"def f(x)\"},\"Doc text\"]}}");
-        assert_eq!(s(lsp_parse_hover((*m).result)).as_deref(), Some("```python\ndef f(x)\n```\n\nDoc text"));
+        assert_eq!(s(lsp_parse_hover(res(&m))).as_deref(), Some("```python\ndef f(x)\n```\n\nDoc text"));
         free(m);
         let m = parse("{\"id\":1,\"result\":{\"contents\":\"\"}}");
-        assert!(lsp_parse_hover((*m).result).is_null());
+        assert!(lsp_parse_hover(res(&m)).is_null());
         free(m);
         let m = parse("{\"id\":1,\"result\":null}");
-        assert!(lsp_parse_hover((*m).result).is_null());
+        assert!(lsp_parse_hover(res(&m)).is_null());
         free(m);
     }
 }
@@ -268,7 +255,7 @@ fn signature() {
             "\"parameters\":[{\"label\":[8,13]},{\"label\":[15,20]}]}],",
             "\"activeSignature\":0,\"activeParameter\":1}}"
         ));
-        let sg = lsp_parse_signature_help((*m).result);
+        let sg = lsp_parse_signature_help(res(&m));
         assert_eq!(borrowed((*sg).label), Some("int add(int a, int b)"));
         assert_eq!(borrowed((*sg).documentation), Some("Sum."));
         assert_eq!((*sg).param_start, 15);
@@ -281,14 +268,14 @@ fn signature() {
             "{\"id\":1,\"result\":{\"signatures\":[{\"label\":\"f(é, x)\",\"activeParameter\":1,",
             "\"parameters\":[{\"label\":\"é\"},{\"label\":\"x\"}]},{\"label\":\"g()\"}],\"activeSignature\":0}}"
         ));
-        let sg = lsp_parse_signature_help((*m).result);
+        let sg = lsp_parse_signature_help(res(&m));
         assert_eq!((*sg).param_start, 6);
         assert_eq!((*sg).param_end, 7);
         assert_eq!((*sg).count, 2);
         lsp_signature_free(sg);
         free(m);
         let m = parse("{\"id\":1,\"result\":{\"signatures\":[]}}");
-        assert!(lsp_parse_signature_help((*m).result).is_null());
+        assert!(lsp_parse_signature_help(res(&m)).is_null());
         free(m);
     }
 }
@@ -303,7 +290,7 @@ fn symbols() {
             "\"selectionRange\":{\"start\":{\"line\":2,\"character\":8}}}]},",
             "{\"name\":\"main\",\"kind\":12,\"range\":{\"start\":{\"line\":9,\"character\":0}}}]}"
         ));
-        let syms = lsp_parse_symbols((*m).result);
+        let syms = lsp_parse_symbols(res(&m));
         assert_eq!(items::<LspSymbol>(syms).len(), 3);
         let sy = items::<LspSymbol>(syms)[1];
         assert_eq!(borrowed((*sy).name), Some("add"));
@@ -319,7 +306,7 @@ fn symbols() {
             "{\"id\":1,\"result\":[{\"name\":\"x\",\"kind\":13,\"containerName\":\"m\",\"location\":{\"uri\":\"file:///p/a.py\",",
             "\"range\":{\"start\":{\"line\":3,\"character\":1}}}}]}"
         ));
-        let syms = lsp_parse_symbols((*m).result);
+        let syms = lsp_parse_symbols(res(&m));
         let sy = items::<LspSymbol>(syms)[0];
         assert_path((*sy).path, "/p/a.py");
         assert_eq!(borrowed((*sy).container), Some("m"));
@@ -339,7 +326,7 @@ fn diagnostics() {
     // SAFETY: the message and array, freed once
     unsafe {
         let mut path = null_mut();
-        let d = lsp_parse_diagnostics((*m).params, &mut path);
+        let d = lsp_parse_diagnostics(prm(&m), &mut path);
         assert_path(path, "/p/a.c");
         assert_eq!(items::<LspDiagnostic>(d).len(), 2);
         let first = items::<LspDiagnostic>(d)[0];
@@ -357,25 +344,25 @@ fn diagnostics() {
 
 fn positions() {
     // "aé𝄞b": a(1 byte, 1 unit) é(2 bytes, 1 unit) 𝄞(4 bytes, 2 units) b
-    let line = c"a\u{e9}\u{1d11e}b\n".as_ptr();
-    // SAFETY: a C string or NULL
-    unsafe {
-        assert_eq!(lsp_column_to_byte(line, -1, 2, 0), 3);
-        assert_eq!(lsp_column_to_byte(line, -1, 4, 0), 7);
-        assert_eq!(lsp_column_to_byte(line, -1, 99, 0), 8);
-        assert_eq!(lsp_column_to_byte(line, -1, 3, 1), 3);
-        assert_eq!(lsp_column_to_byte(line, -1, 99, 1), 8);
-        assert_eq!(lsp_byte_to_column(line, -1, 7, 0), 4);
-        assert_eq!(lsp_byte_to_column(line, -1, 3, 0), 2);
-        assert_eq!(lsp_byte_to_column(line, -1, 7, 1), 7);
-        assert_eq!(lsp_column_to_byte(null(), -1, 3, 0), 0);
-    }
+    let line = "a\u{e9}\u{1d11e}b\n".as_bytes();
+    assert_eq!(lsp_column_to_byte(line, 2, false), 3);
+    assert_eq!(lsp_column_to_byte(line, 4, false), 7);
+    assert_eq!(lsp_column_to_byte(line, 99, false), 8);
+    assert_eq!(lsp_column_to_byte(line, 3, true), 3);
+    assert_eq!(lsp_column_to_byte(line, 99, true), 8);
+    assert_eq!(lsp_byte_to_column(line, 7, false), 4);
+    assert_eq!(lsp_byte_to_column(line, 3, false), 2);
+    assert_eq!(lsp_byte_to_column(line, 7, true), 7);
+    assert_eq!(lsp_column_to_byte(b"", 3, false), 0);
+    // Invalid bytes and NULs count one unit each
+    assert_eq!(lsp_byte_to_column(b"\xff\0a", 3, false), 3);
+    assert_eq!(lsp_column_to_byte(b"\xffa\xe9", 2, false), 2);
 }
 
 fn completions() {
     // SAFETY: C strings; the messages and lists, freed once
     unsafe {
-        let p = s(lsp_params_completion(c"/p/a.c".as_ptr(), 3, 5, c".".as_ptr())).unwrap();
+        let p = st(lsp_params_completion(b"/p/a.c", 3, 5, Some(b".")));
         assert!(p.contains("\"triggerKind\":2"));
         assert!(p.contains("\"triggerCharacter\":\".\""));
 
@@ -386,7 +373,7 @@ fn completions() {
             "\"textEdit\":{\"range\":{\"start\":{\"line\":3,\"character\":2},",
             "\"end\":{\"line\":3,\"character\":5}},\"newText\":\"alpha()\"}}]}}"
         ));
-        let cl = lsp_parse_completions((*m).result);
+        let cl = lsp_parse_completions(res(&m));
         assert_ne!((*cl).incomplete, 0);
         assert_eq!(items::<LspCompletionItem>((*cl).items).len(), 1);
         let it = items::<LspCompletionItem>((*cl).items)[0];
@@ -403,7 +390,7 @@ fn completions() {
 
         // Plain array form
         let m = parse("{\"id\":1,\"result\":[{\"label\":\"beta\",\"kind\":5}]}");
-        let cl = lsp_parse_completions((*m).result);
+        let cl = lsp_parse_completions(res(&m));
         assert_eq!((*cl).incomplete, 0);
         assert_eq!(items::<LspCompletionItem>((*cl).items).len(), 1);
         assert_eq!((*items::<LspCompletionItem>((*cl).items)[0]).kind, CODE_SYM_FIELD);
@@ -415,7 +402,7 @@ fn completions() {
 fn rename() {
     // SAFETY: C strings; the messages and edits, freed once
     unsafe {
-        let p = s(lsp_params_rename(c"/p/a.c".as_ptr(), 1, 4, c"new_fn".as_ptr())).unwrap();
+        let p = st(lsp_params_rename(b"/p/a.c", 1, 4, b"new_fn"));
         assert!(p.contains("\"newName\":\"new_fn\""));
 
         let m = parse(concat!(
@@ -424,7 +411,7 @@ fn rename() {
         ));
         let (mut sl, mut sc, mut el, mut ec) = (0, 0, 0, 0);
         let mut ph = null_mut();
-        assert_ne!(lsp_parse_prepare_rename((*m).result, &mut sl, &mut sc, &mut el, &mut ec, &mut ph), 0);
+        assert_ne!(lsp_parse_prepare_rename(res(&m), &mut sl, &mut sc, &mut el, &mut ec, &mut ph), 0);
         assert_eq!(sl, 1);
         assert_eq!(sc, 4);
         assert_eq!(ec, 7);
@@ -438,7 +425,7 @@ fn rename() {
             "{\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":3}},",
             "\"newText\":\"bar\"}]}}}"
         ));
-        let ws = lsp_parse_workspace_edit((*m).result);
+        let ws = lsp_parse_workspace_edit(res(&m));
         assert!(!ws.is_null());
         assert_eq!(items::<LspFileEdits>((*ws).files).len(), 1);
         let fe = items::<LspFileEdits>((*ws).files)[0];
@@ -454,7 +441,7 @@ fn rename() {
             "\"edits\":[{\"range\":{\"start\":{\"line\":2,\"character\":1},\"end\":{\"line\":2,\"character\":4}},",
             "\"newText\":\"baz\"}]}]}}"
         ));
-        let ws = lsp_parse_workspace_edit((*m).result);
+        let ws = lsp_parse_workspace_edit(res(&m));
         assert!(!ws.is_null());
         assert_eq!(items::<LspFileEdits>((*ws).files).len(), 1);
         let fe = items::<LspFileEdits>((*ws).files)[0];
@@ -470,29 +457,22 @@ fn map_paths() {
         "{\"rootPath\":\"/run/m\",\"uri\":\"file:///run/m/a%20b.c\",\"other\":\"/run/mx/c\",",
         "\"u2\":\"file:///run/m\"}"
     );
-    let mc = cstr(msg);
-    // SAFETY: C strings and lengths; every result freed once
-    unsafe {
-        let mut len = 0usize;
-        let out = lsp_map_paths(mc.as_ptr(), msg.len(), c"/run/m".as_ptr(), c"/home/me".as_ptr(), &mut len);
-        assert_eq!(
-            borrowed(out),
-            Some(concat!(
-                "{\"rootPath\":\"/home/me\",\"uri\":\"file:///home/me/a%20b.c\",\"other\":\"/run/mx/c\",",
-                "\"u2\":\"file:///home/me\"}"
-            ))
-        );
-        assert_eq!(len, borrowed(out).unwrap().len());
-        let back = lsp_map_paths(out, len, c"/home/me".as_ptr(), c"/run/m".as_ptr(), null_mut());
-        assert_eq!(s(back).as_deref(), Some(msg));
-        glib::ffi::g_free(out.cast());
-        // A folder whose URI is percent-encoded
-        let out = lsp_map_paths(c"\"file:///home/me/x\"".as_ptr(), 19, c"/home/me".as_ptr(), c"/srv/my dir".as_ptr(), null_mut());
-        assert_eq!(s(out).as_deref(), Some("\"file:///srv/my%20dir/x\""));
+    let out = lsp_map_paths(msg.as_bytes(), Some(b"/run/m"), Some(b"/home/me"));
+    assert_eq!(
+        st(out.clone()),
+        concat!(
+            "{\"rootPath\":\"/home/me\",\"uri\":\"file:///home/me/a%20b.c\",\"other\":\"/run/mx/c\",",
+            "\"u2\":\"file:///home/me\"}"
+        )
+    );
+    let back = lsp_map_paths(&out, Some(b"/home/me"), Some(b"/run/m"));
+    assert_eq!(st(back), msg);
+    // A folder whose URI is percent-encoded
+    let out = lsp_map_paths(b"\"file:///home/me/x\"", Some(b"/home/me"), Some(b"/srv/my dir"));
+    assert_eq!(st(out), "\"file:///srv/my%20dir/x\"");
 
-        let init = s(lsp_params_initialize(0, c"/home/me".as_ptr())).unwrap();
-        assert!(init.contains("\"processId\":null,"));
-        let init = s(lsp_params_initialize(42, c"/home/me".as_ptr())).unwrap();
-        assert!(init.contains("\"processId\":42,"));
-    }
+    let init = st(lsp_params_initialize(0, b"/home/me"));
+    assert!(init.contains("\"processId\":null,"));
+    let init = st(lsp_params_initialize(42, b"/home/me"));
+    assert!(init.contains("\"processId\":42,"));
 }

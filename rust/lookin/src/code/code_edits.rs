@@ -111,10 +111,10 @@ pub unsafe extern "C" fn code_edits_apply_buffer(buf: *mut gtk::GtkTextBuffer, e
     for &te in edits_of::<LspTextEdit>(edits) {
         let te = &*te;
         let sline = code_edits_line(buf, te.start_line);
-        let sc = lsp_column_to_byte(sline, -1, te.start_col, utf8);
+        let sc = lsp_column_to_byte(crate::glib::cstr(sline).unwrap_or_default(), te.start_col, utf8 != 0);
         gffi::g_free(sline.cast());
         let eline = code_edits_line(buf, te.end_line);
-        let ec = lsp_column_to_byte(eline, -1, te.end_col, utf8);
+        let ec = lsp_column_to_byte(crate::glib::cstr(eline).unwrap_or_default(), te.end_col, utf8 != 0);
         gffi::g_free(eline.cast());
         list.push(BufEdit { sl: te.start_line, sc, el: te.end_line, ec,
                             text: if te.new_text.is_null() { c"".as_ptr() } else { te.new_text } });

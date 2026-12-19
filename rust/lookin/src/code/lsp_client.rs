@@ -4,14 +4,13 @@
 
 use crate::formats::json_view::JsonValue;
 use crate::code::lsp_protocol::{
-    lsp_capabilities_free, lsp_frame, lsp_language_id, lsp_map_paths, lsp_message_free, lsp_message_parse, lsp_notification,
+    lsp_capabilities_free, lsp_frame_bytes, lsp_language_id, lsp_map_paths, lsp_message_parse, lsp_notification,
     lsp_params_cancel, lsp_params_did_change, lsp_params_did_close, lsp_params_did_open, lsp_params_initialize,
-    lsp_parse_capabilities, lsp_reader_feed, lsp_reader_free, lsp_reader_new, lsp_reader_next, lsp_reply, lsp_request,
-    LspCapabilities, LspMessage, LspReader,
+    lsp_parse_capabilities, lsp_reply, lsp_request, LspCapabilities, LspMessage, LspReader,
 };
 use crate::glib::{self, cstr, hash_table_pairs, strdup, Gboolean, GDestroyNotify, GHashTable};
 use std::collections::VecDeque;
-use std::ffi::{c_char, c_int, c_void, CStr};
+use std::ffi::{c_char, c_int, c_void};
 use std::ptr::{null, null_mut};
 
 const READ_CHUNK: usize = 65536;
@@ -109,7 +108,7 @@ pub struct LspClient {
     proc_: *mut c_void,
     output: *mut c_void, // server stdout
     cancellable: *mut c_void,
-    reader: *mut LspReader,
+    reader: LspReader,
     state: c_int,
     caps: *mut LspCapabilities,
     root: *mut c_char,
@@ -124,7 +123,7 @@ pub struct LspClient {
     /// id (g_malloc'd i64) -> Box<Pending>: a GHashTable, so that the
     /// answers that fail come in the same order as before
     pending: *mut GHashTable,
-    queued: VecDeque<*mut c_char>, // messages waiting for initialize
+    queued: VecDeque<Vec<u8>>, // messages waiting for initialize
     writer: *mut Writer,
     /// path -> Box<Document>: a GHashTable for lsp_client_get_documents()
     documents: *mut GHashTable,
@@ -208,26 +207,35 @@ unsafe fn write_next(w: *mut Writer) {
     g_output_stream_write_bytes_async((*w).input, head, 0, (*w).cancellable, on_written, w.cast());
 }
 
-/// Frame and write a complete message (taken)
-unsafe fn send_now(c: *mut LspClient, mut body: *mut c_char) {
+/// A framed message as GBytes
+unsafe fn framed_bytes(body: &[u8]) -> *mut c_void {
+    let framed = lsp_frame_bytes(body);
+    let len = framed.len();
+    glib::g_bytes_new_take(strdup_len(&framed).cast(), len)
+}
+
+/// bytes copied into g_malloc'd memory
+unsafe fn strdup_len(bytes: &[u8]) -> *mut c_void {
+    let p = g_malloc(bytes.len().max(1));
+    std::ptr::copy_nonoverlapping(bytes.as_ptr(), p.cast::<u8>(), bytes.len());
+    p
+}
+
+/// Frame and write a complete message (up to a NUL, as C strings went)
+unsafe fn send_now(c: *mut LspClient, body: Vec<u8>) {
+    let mut body = glib::until_nul(&body).to_vec();
     if !(*c).map_local.is_null() {
         // the paths as the remote machine knows them
-        let len = CStr::from_ptr(body).to_bytes().len();
-        let mapped = lsp_map_paths(body, len, (*c).map_local, (*c).map_remote, null_mut());
-        glib::g_free(body.cast());
-        body = mapped;
+        body = lsp_map_paths(&body, cstr((*c).map_local), cstr((*c).map_remote));
     }
-    let mut len = 0usize;
-    let framed = lsp_frame(body, &mut len);
-    glib::g_free(body.cast());
-    (*(*c).writer).writes.push_back(glib::g_bytes_new_take(framed.cast(), len));
+    (*(*c).writer).writes.push_back(framed_bytes(&body));
     write_next((*c).writer);
 }
 
 /// Write now, or once initialized
-unsafe fn send(c: *mut LspClient, body: *mut c_char) {
+unsafe fn send(c: *mut LspClient, body: Vec<u8>) {
     match (*c).state {
-        FAILED => glib::g_free(body.cast()),
+        FAILED => {}
         STARTING => (*c).queued.push_back(body),
         _ => send_now(c, body),
     }
@@ -253,24 +261,22 @@ unsafe fn fail(c: *mut LspClient) {
         }
     }
     glib::g_hash_table_destroy(pending);
-    for body in std::mem::take(&mut (*c).queued) {
-        glib::g_free(body.cast());
-    }
+    (*c).queued.clear();
     if let Some(on_state) = (*c).on_state {
         on_state(c, FAILED, (*c).state_data);
     }
 }
 
 unsafe extern "C" fn on_initialized(c: *mut LspClient, msg: *const LspMessage, _data: *mut c_void) {
-    if msg.is_null() || !(*msg).error.is_null() {
+    if msg.is_null() || (*msg).error().is_some() {
         fail(c);
         return;
     }
-    (*c).caps = lsp_parse_capabilities((*msg).result);
-    send_now(c, lsp_notification(c"initialized".as_ptr(), c"{}".as_ptr()));
+    (*c).caps = lsp_parse_capabilities((*msg).result().map_or(null(), |r| r as *const JsonValue));
+    send_now(c, lsp_notification("initialized", Some(b"{}")));
     // Push an empty configuration so servers that wait for it (e.g. pyright)
     // finish workspace initialization and publish diagnostics
-    send_now(c, lsp_notification(c"workspace/didChangeConfiguration".as_ptr(), c"{\"settings\":{}}".as_ptr()));
+    send_now(c, lsp_notification("workspace/didChangeConfiguration", Some(b"{\"settings\":{}}")));
     (*c).state = READY;
     while let Some(body) = (*c).queued.pop_front() {
         send_now(c, body);
@@ -280,14 +286,14 @@ unsafe extern "C" fn on_initialized(c: *mut LspClient, msg: *const LspMessage, _
     }
 }
 
-unsafe fn handle(c: *mut LspClient, msg: *mut LspMessage) {
+unsafe fn handle(c: *mut LspClient, msg: *const LspMessage) {
     let m = &*msg;
-    if !m.method.is_null() {
-        if !m.id_json.is_null() {
+    if let Some(method) = &m.method {
+        if let Some(id_json) = &m.id_json {
             // A server request: answer it so the server does not wait
             let mut result = null_mut();
-            if cstr(m.method) == Some(b"workspace/configuration") {
-                let n = m.params.as_ref().and_then(|p| p.get(b"items")).map_or(0, JsonValue::len);
+            if method == b"workspace/configuration" {
+                let n = m.params().and_then(|p| p.get(b"items")).map_or(0, JsonValue::len);
                 let mut arr = b"[".to_vec();
                 for i in 0..n {
                     arr.extend_from_slice(if i > 0 { b",{}" } else { b"{}" });
@@ -297,7 +303,7 @@ unsafe fn handle(c: *mut LspClient, msg: *mut LspMessage) {
             } else if let Some(on_request) = (*c).on_request {
                 result = on_request(c, msg, (*c).request_data);
             }
-            send_now(c, lsp_reply(m.id_json, result));
+            send_now(c, lsp_reply(Some(id_json), cstr(result)));
             glib::g_free(result.cast());
         }
         if let Some(on_notify) = (*c).on_notify {
@@ -315,7 +321,7 @@ unsafe fn handle(c: *mut LspClient, msg: *mut LspMessage) {
     glib::g_free(key);
     let p = pd.cast::<Pending>();
     if let Some(func) = (*p).func {
-        func(c, if m.error.is_null() { msg } else { null() }, (*p).data);
+        func(c, if m.error().is_none() { msg } else { null() }, (*p).data);
     }
     pending_free(pd);
 }
@@ -340,24 +346,18 @@ unsafe extern "C" fn on_read(source: *mut c_void, res: *mut c_void, data: *mut c
     }
     let mut len = 0usize;
     let chunk = g_bytes_get_data(bytes, &mut len);
-    lsp_reader_feed((*c).reader, chunk.cast(), len);
+    if len > 0 {
+        (*c).reader.feed(std::slice::from_raw_parts(chunk.cast::<u8>(), len));
+    }
     g_bytes_unref(bytes);
     while (*c).state != FAILED {
-        let mut body_len = 0usize;
-        let mut body = lsp_reader_next((*c).reader, &mut body_len);
-        if body.is_null() {
-            break;
-        }
+        let Some((mut body, _)) = (*c).reader.next_message() else { break };
         if !(*c).map_local.is_null() {
             // the remote machine's paths as seen here
-            let mapped = lsp_map_paths(body, body_len, (*c).map_remote, (*c).map_local, &mut body_len);
-            glib::g_free(body.cast());
-            body = mapped;
+            body = lsp_map_paths(&body, cstr((*c).map_remote), cstr((*c).map_local));
         }
-        let msg = lsp_message_parse(body, body_len);
-        if !msg.is_null() {
-            handle(c, msg);
-            lsp_message_free(msg);
+        if let Some(msg) = lsp_message_parse(&body) {
+            handle(c, &msg);
         }
     }
     if (*c).state != FAILED {
@@ -425,7 +425,7 @@ pub unsafe extern "C" fn lsp_client_new_mapped(
         proc_,
         output: g_subprocess_get_stdout_pipe(proc_),
         cancellable: g_cancellable_new(),
-        reader: lsp_reader_new(),
+        reader: LspReader::new(),
         state: STARTING,
         caps: null_mut(),
         root: cstr(root).map_or(null_mut(), strdup),
@@ -453,10 +453,9 @@ pub unsafe extern "C" fn lsp_client_new_mapped(
     (*(*c).writer).client = c;
     // No pid for a server on another machine: it is not one of its processes
     let pid = if mapped { 0 } else { std::process::id() as c_int };
-    let params = lsp_params_initialize(pid, if root.is_null() { c"/".as_ptr() } else { root });
+    let params = lsp_params_initialize(pid, cstr(root).unwrap_or(b"/"));
     let id = add_pending(c, Some(on_initialized), null_mut(), None);
-    send_now(c, lsp_request(id, c"initialize".as_ptr(), params));
-    glib::g_free(params.cast());
+    send_now(c, lsp_request(id, "initialize", Some(&params)));
     read_next(c);
     c
 }
@@ -489,19 +488,16 @@ pub unsafe extern "C" fn lsp_client_free(client: *mut LspClient) {
     let w = c.writer;
     (*w).client = null_mut();
     if c.state == READY {
-        let msgs = [lsp_request(c.next_id, c"shutdown".as_ptr(), null()), lsp_notification(c"exit".as_ptr(), null())];
+        let msgs = [lsp_request(c.next_id, "shutdown", None), lsp_notification("exit", None)];
         for m in msgs {
-            let mut len = 0usize;
-            let framed = lsp_frame(m, &mut len);
             if (*w).writing {
                 // The stream takes one write at a time: after the one under way
-                (*w).writes.push_back(glib::g_bytes_new_take(framed.cast(), len));
+                (*w).writes.push_back(framed_bytes(&m));
             } else {
                 // Synchronous writes (small messages): done even at exit
-                g_output_stream_write_all((*w).input, framed.cast(), len, null_mut(), null_mut(), null_mut());
-                glib::g_free(framed.cast());
+                let framed = lsp_frame_bytes(&m);
+                g_output_stream_write_all((*w).input, framed.as_ptr().cast(), framed.len(), null_mut(), null_mut(), null_mut());
             }
-            glib::g_free(m.cast());
         }
     } else {
         g_cancellable_cancel((*w).cancellable);
@@ -514,11 +510,7 @@ pub unsafe extern "C" fn lsp_client_free(client: *mut LspClient) {
     g_object_set_data(c.proc_, c"lsp-exit-timeout".as_ptr(), timeout as usize as *mut c_void);
     g_subprocess_wait_async(c.proc_, null_mut(), on_exited, null_mut()); // the wait owns proc_
     glib::g_hash_table_destroy(c.pending);
-    for body in c.queued {
-        glib::g_free(body.cast());
-    }
     glib::g_hash_table_destroy(c.documents);
-    lsp_reader_free(c.reader);
     lsp_capabilities_free(c.caps);
     g_object_unref(c.cancellable);
     for p in [c.root, c.program, c.map_local, c.map_remote] {
@@ -605,7 +597,7 @@ pub unsafe extern "C" fn lsp_client_request(
         return 0;
     }
     let id = add_pending(client, func, data, destroy);
-    send(client, lsp_request(id, method, params));
+    send(client, lsp_request(id, &String::from_utf8_lossy(cstr(method).unwrap_or_default()), cstr(params)));
     id
 }
 
@@ -617,8 +609,7 @@ pub unsafe extern "C" fn lsp_client_cancel(client: *mut LspClient, id: i64) {
     }
     if g_hash_table_remove((*client).pending, (&id as *const i64).cast()) != 0 {
         let params = lsp_params_cancel(id);
-        send(client, lsp_notification(c"$/cancelRequest".as_ptr(), params));
-        glib::g_free(params.cast());
+        send(client, lsp_notification("$/cancelRequest", Some(&params)));
     }
 }
 
@@ -627,7 +618,7 @@ pub unsafe extern "C" fn lsp_client_cancel(client: *mut LspClient, id: i64) {
 /// or a C string.
 pub unsafe extern "C" fn lsp_client_notify(client: *mut LspClient, method: *const c_char, params: *const c_char) {
     if !client.is_null() {
-        send(client, lsp_notification(method, params));
+        send(client, lsp_notification(&String::from_utf8_lossy(cstr(method).unwrap_or_default()), cstr(params)));
     }
 }
 
@@ -638,20 +629,20 @@ pub unsafe extern "C" fn lsp_client_sync_document(client: *mut LspClient, path: 
         return;
     }
     let digest = glib::take(g_compute_checksum_for_string(CHECKSUM_SHA1, text, -1));
+    let (path_b, text_b) = (cstr(path).unwrap_or_default(), cstr(text).unwrap_or_default());
     let mut doc = glib::g_hash_table_lookup((*client).documents, path.cast()).cast::<Document>();
     let (params, method) = if doc.is_null() {
         doc = Box::into_raw(Box::new(Document { version: 1, digest: None }));
         glib::g_hash_table_insert((*client).documents, strdup(cstr(path).unwrap_or_default()).cast(), doc.cast());
-        (lsp_params_did_open(path, lsp_language_id(path), (*doc).version, text), c"textDocument/didOpen")
+        (lsp_params_did_open(path_b, lsp_language_id(path_b), (*doc).version, text_b), "textDocument/didOpen")
     } else if (*doc).digest != digest {
         (*doc).version += 1;
-        (lsp_params_did_change(path, (*doc).version, text), c"textDocument/didChange")
+        (lsp_params_did_change(path_b, (*doc).version, text_b), "textDocument/didChange")
     } else {
         return;
     };
     (*doc).digest = digest;
-    send(client, lsp_notification(method.as_ptr(), params));
-    glib::g_free(params.cast());
+    send(client, lsp_notification(method, Some(&params)));
 }
 
 /// # Safety
@@ -660,9 +651,8 @@ pub unsafe extern "C" fn lsp_client_close_document(client: *mut LspClient, path:
     if client.is_null() || path.is_null() || g_hash_table_remove((*client).documents, path.cast()) == 0 {
         return;
     }
-    let params = lsp_params_did_close(path);
-    send(client, lsp_notification(c"textDocument/didClose".as_ptr(), params));
-    glib::g_free(params.cast());
+    let params = lsp_params_did_close(cstr(path).unwrap_or_default());
+    send(client, lsp_notification("textDocument/didClose", Some(&params)));
 }
 
 /// # Safety

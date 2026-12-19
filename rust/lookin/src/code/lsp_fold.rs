@@ -24,7 +24,7 @@ struct FoldRange {
 /// # Safety
 /// `path` is a C string.
 pub unsafe extern "C" fn lsp_fold_params(path: *const c_char) -> *mut c_char {
-    lsp_params_document(path)
+    glib::strdup(&lsp_params_document(glib::cstr(path).unwrap_or_default()))
 }
 
 /// # Safety
