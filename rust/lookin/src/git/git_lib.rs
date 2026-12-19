@@ -1,13 +1,11 @@
-//! What the libgit2 readers share (git/git_lib.rs): libgit2 set up once,
-//! a work tree opened, a patch printed as git prints it, short ids and
-//! git's default date format.
+//! What the git readers share (git/git_lib.rs): a work tree opened (git2
+//! crate, libgit2 built in), a patch printed as git prints it, short ids
+//! and git's default date format.
+
+#![forbid(unsafe_code)]
 
 use crate::glib;
-use std::ffi::{c_char, c_int, c_uint, c_void};
-use std::ptr::{null_mut, NonNull};
-use std::sync::Once;
-
-const REPOSITORY_OPEN_NO_SEARCH: c_uint = 1;
+use std::ffi::{c_char, c_int};
 
 // git_diff_line_t
 const LINE_CONTEXT: c_char = b' ' as c_char;
@@ -15,56 +13,6 @@ const LINE_ADDITION: c_char = b'+' as c_char;
 const LINE_DELETION: c_char = b'-' as c_char;
 const LINE_FILE_HDR: c_char = b'F' as c_char;
 const LINE_HUNK_HDR: c_char = b'H' as c_char;
-
-extern "C" {
-    fn git_libgit2_init() -> c_int;
-    fn git_repository_open_ext(out: *mut *mut c_void, path: *const c_char, flags: c_uint, ceiling_dirs: *const c_char) -> c_int;
-    fn git_repository_is_bare(repo: *const c_void) -> c_int;
-    fn git_repository_free(repo: *mut c_void);
-}
-
-/// libgit2 is initialised (once, until the process exits)
-pub fn git_lib_ready() {
-    static ONCE: Once = Once::new();
-    // SAFETY: plain libgit2 call
-    ONCE.call_once(|| unsafe {
-        git_libgit2_init();
-    });
-}
-
-/// A repository opened by git_lib_open(), freed when dropped
-pub struct GitRepo(NonNull<c_void>);
-
-impl GitRepo {
-    /// The git_repository, still owned
-    pub(crate) fn as_raw(&self) -> *mut c_void {
-        self.0.as_ptr()
-    }
-}
-
-impl Drop for GitRepo {
-    fn drop(&mut self) {
-        // SAFETY: a repository of git_lib_open(), freed once
-        unsafe { git_repository_free(self.0.as_ptr()) };
-    }
-}
-
-/// The repository whose work tree starts at root (no search upwards),
-/// None if none (or bare)
-pub fn git_lib_open(root: &[u8]) -> Option<GitRepo> {
-    git_lib_ready();
-    let root = glib::cstring(root);
-    let mut repo = null_mut();
-    // SAFETY: a C string and a location for the repository; then the
-    // repository opened, freed by GitRepo
-    unsafe {
-        if git_repository_open_ext(&mut repo, root.as_ptr(), REPOSITORY_OPEN_NO_SEARCH, std::ptr::null()) != 0 {
-            return None;
-        }
-        let repo = GitRepo(NonNull::new(repo)?);
-        (git_repository_is_bare(repo.as_raw()) == 0).then_some(repo)
-    }
-}
 
 /// A line of a patch appended to out as git prints it: origin is libgit2's
 /// (' ', '+', '-', 'F' for a file header, 'H' for a hunk header...);
@@ -128,7 +76,7 @@ pub fn git_lib_signature_date(time: i64, offset: c_int) -> String {
 }
 
 /// The repository whose work tree starts at root (no search upwards),
-/// None if none (or bare): git_lib_open() for the modules on the git2 crate
+/// None if none (or bare)
 pub fn git_lib_repo(root: &[u8]) -> Option<git2::Repository> {
     let repo = git2::Repository::open_ext(
         glib::path_from_bytes(root),
@@ -140,7 +88,7 @@ pub fn git_lib_repo(root: &[u8]) -> Option<git2::Repository> {
 }
 
 /// A diff printed as git prints its patch (git_lib_patch_text() of each
-/// line), for the modules on the git2 crate
+/// line)
 pub fn git_lib_diff_patch(diff: &git2::Diff) -> Result<Vec<u8>, git2::Error> {
     let mut out = Vec::new();
     diff.print(git2::DiffFormat::Patch, |delta, _hunk, line| {
@@ -151,7 +99,7 @@ pub fn git_lib_diff_patch(diff: &git2::Diff) -> Result<Vec<u8>, git2::Error> {
     Ok(out)
 }
 
-/// Shortest unique abbreviation of an object, like git's %h (git2)
+/// Shortest unique abbreviation of an object, like git's %h
 pub fn git_lib_object_short_id(obj: &git2::Object) -> Vec<u8> {
     match obj.short_id() {
         Ok(buf) => buf.split(|&c| c == 0).next().unwrap_or(&[]).to_vec(),

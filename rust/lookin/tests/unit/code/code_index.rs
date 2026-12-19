@@ -11,7 +11,7 @@ use lookin::code::code_index::{
     code_index_search_symbols, CodeReference,
 };
 use lookin::glib::{ptr_array_items, GPtrArray};
-use std::ffi::{c_char, c_int, c_uint, c_void, CString};
+use std::ffi::{c_char, c_int, c_uint, CString};
 use std::path::Path;
 use std::ptr::null_mut;
 
@@ -29,12 +29,6 @@ pub const SUITE: Suite = Suite {
     ],
     ..Suite::BASE
 };
-
-extern "C" {
-    fn git_libgit2_init() -> c_int;
-    fn git_repository_init(out: *mut *mut c_void, path: *const c_char, is_bare: c_uint) -> c_int;
-    fn git_repository_free(repo: *mut c_void);
-}
 
 fn write_file(root: &Path, rel: &str, text: &str) {
     let path = root.join(rel);
@@ -152,14 +146,8 @@ fn walk_files() {
 fn git_files() {
     let root = make_project();
     write_file(Path::new(&root), ".gitignore", "src/extra/\n");
+    git2::Repository::init(&root).unwrap();
     let r = cstr(&root);
-    // SAFETY: libgit2 initialized before use; a C string
-    unsafe {
-        git_libgit2_init();
-        let mut repo = null_mut();
-        assert_eq!(git_repository_init(&mut repo, r.as_ptr(), 0), 0);
-        git_repository_free(repo);
-    }
     let file = cstr(&format!("{root}/src/main.c"));
     // SAFETY: C strings
     let (project, canon) = unsafe {

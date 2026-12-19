@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	16121	28234	5415	0	0	262
+# total	16108	28173	5415	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -212,7 +212,6 @@ rust/lookin/src/git/git_diff_text.rs	4	7	2	0	0	0
 rust/lookin/src/git/git_filter.rs	2	6	1	0	0	0
 rust/lookin/src/git/git_graph_cell.rs	6	10	4	0	0	0
 rust/lookin/src/git/git_history.rs	79	152	52	0	0	0
-rust/lookin/src/git/git_lib.rs	3	7	0	0	0	0
 rust/lookin/src/git/git_mirror.rs	7	20	0	0	0	0
 rust/lookin/src/git/git_repo_view.rs	35	67	17	0	0	0
 rust/lookin/src/git/git_space.rs	6	9	0	0	0	0
@@ -437,7 +436,7 @@ rust/lookin/tests/unit/code/code_edits.rs	19	21	5	0	0	2
 rust/lookin/tests/unit/code/code_goto.rs	12	15	2	0	0	0
 rust/lookin/tests/unit/code/code_help.rs	16	10	3	0	0	1
 rust/lookin/tests/unit/code/code_highlight.rs	6	5	0	0	0	0
-rust/lookin/tests/unit/code/code_index.rs	21	32	0	0	0	0
+rust/lookin/tests/unit/code/code_index.rs	20	28	0	0	0	0
 rust/lookin/tests/unit/code/code_intel.rs	36	36	6	0	0	0
 rust/lookin/tests/unit/code/code_kind_drop.rs	17	23	1	0	0	0
 rust/lookin/tests/unit/code/code_lint.rs	6	3	0	0	0	0
@@ -561,7 +560,6 @@ rust/lookin/tests/unit/git/git_diff_text.rs	6	7	0	0	0	0
 rust/lookin/tests/unit/git/git_filter.rs	9	9	0	0	0	0
 rust/lookin/tests/unit/git/git_graph_cell.rs	3	3	0	0	0	0
 rust/lookin/tests/unit/git/git_history.rs	5	8	0	0	0	0
-rust/lookin/tests/unit/git/git_lib.rs	1	4	0	0	0	0
 rust/lookin/tests/unit/git/git_remote.rs	6	3	0	0	0	0
 rust/lookin/tests/unit/git/git_repo_info.rs	2	0	0	0	0	0
 rust/lookin/tests/unit/git/git_repo_view.rs	6	5	1	0	0	0
@@ -671,7 +669,7 @@ rust/lookin/tests/unit/support/fake_lsp.rs	2	2	0	0	0	0
 rust/lookin/tests/unit/support/fake_volumes.rs	76	112	31	0	0	0
 rust/lookin/tests/unit/support/game_tab.rs	11	19	2	0	0	0
 rust/lookin/tests/unit/support/garray.rs	11	9	0	0	0	0
-rust/lookin/tests/unit/support/git_repo_fixture.rs	7	14	0	0	0	0
+rust/lookin/tests/unit/support/git_repo_fixture.rs	1	1	0	0	0	0
 rust/lookin/tests/unit/support/git_view.rs	2	8	0	0	0	0
 rust/lookin/tests/unit/support/ipynb_test_tab.rs	19	25	6	0	0	2
 rust/lookin/tests/unit/support/media_test_files.rs	7	33	2	0	0	2
@@ -714,7 +712,7 @@ rust/lookin/tests/unit/widgets/add_button.rs	3	2	0	0	0	0
 rust/lookin/tests/unit/widgets/after_frame.rs	22	18	8	0	0	1
 rust/lookin/tests/unit/widgets/color_column.rs	12	12	0	0	0	0
 rust/lookin/tests/unit/widgets/dialog.rs	17	20	4	0	0	1
-rust/lookin/tests/unit/widgets/diff_gutter.rs	23	53	3	0	0	0
+rust/lookin/tests/unit/widgets/diff_gutter.rs	21	20	3	0	0	0
 rust/lookin/tests/unit/widgets/filler_lines.rs	9	11	0	0	0	0
 rust/lookin/tests/unit/widgets/focus_route.rs	47	53	9	0	0	2
 rust/lookin/tests/unit/widgets/frame_watch.rs	7	9	5	0	0	1

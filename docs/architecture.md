@@ -306,10 +306,11 @@ Layers, from bottom to top
   `git_show_commit()` (laid out like `git show --stat
   --patch`), `git_list_files()` (like `git ls-files --cached --others`;
   `git_list_files_by_kind()` says tracked, untracked or ignored).
-- `git_lib` — what the libgit2 readers share: libgit2 set up once
-  (`git_lib_ready()`), a work tree opened (`git_lib_open()`), a patch printed
-  as git prints it (`git_lib_patch_line()`), a short hash (`git_lib_short_id()`),
-  git's date of a signature (`git_lib_signature_date()`).
+- `git_lib` — what the git readers share (the `git2` crate, libgit2 built
+  in): a work tree opened (`git_lib_repo()`), a patch printed as git prints
+  it (`git_lib_diff_patch()`, `git_lib_patch_text()` for one line), a short
+  hash (`git_lib_object_short_id()`), git's date of a signature
+  (`git_lib_signature_date()`).
 - `git_log` — the history through libgit2, worker thread only:
   `git_read_log()` walks it from `HEAD` page by page, children before
   their parents, filtered by words (`git_log_words()`) and by a path; each

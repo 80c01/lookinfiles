@@ -97,8 +97,8 @@ gsk4, pango, cairo-rs, gdk-pixbuf and graphene).
 libgit2 is built into the program, so every package gets the same version
 (each `git2` takes one libgit2 version, and the distributions ship 1.7 to
 1.9) and none needs the system's; it is built without HTTPS or SSH, unused
-(fetch and push run the git command). The modules not moved to `git2` yet
-call that same built-in libgit2 through their own `extern "C"` blocks.
+(fetch and push run the git command). Every libgit2 call goes through
+`git2`: write no `extern "C"` block of `git_*` functions.
 
 They are not in git: `rust/Cargo.lock` pins each version and checksum, the
 build passes `--locked`, and cargo downloads them once into `~/.cargo`. The

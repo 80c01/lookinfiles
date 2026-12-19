@@ -11,7 +11,7 @@ use glib::gobject_ffi as gobject;
 use gtk4::ffi as g;
 use gtk4::ffi::{GtkTextView, GtkWidget};
 use lookin::widgets::diff_gutter::*;
-use std::ffi::{c_char, c_int, c_uint, c_void};
+use std::ffi::{c_int, c_uint, c_void};
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
@@ -28,41 +28,7 @@ pub const SUITE: Suite = Suite {
 const LINE_DIFF_ADDED: u8 = 1 << 0;
 const LINE_DIFF_MODIFIED: u8 = 1 << 1;
 
-// libgit2 (git2.h); a git_oid in a buffer large enough for any hash
-type Oid = [u8; 64];
-extern "C" {
-    fn git_libgit2_init() -> c_int;
-    fn git_repository_init(out: *mut *mut c_void, path: *const c_char, is_bare: c_uint) -> c_int;
-    fn git_repository_free(repo: *mut c_void);
-    fn git_repository_index(out: *mut *mut c_void, repo: *mut c_void) -> c_int;
-    fn git_index_add_bypath(index: *mut c_void, path: *const c_char) -> c_int;
-    fn git_index_write(index: *mut c_void) -> c_int;
-    fn git_index_write_tree(out: *mut Oid, index: *mut c_void) -> c_int;
-    fn git_index_free(index: *mut c_void);
-    fn git_tree_lookup(out: *mut *mut c_void, repo: *mut c_void, id: *const Oid) -> c_int;
-    fn git_tree_free(tree: *mut c_void);
-    fn git_signature_now(out: *mut *mut c_void, name: *const c_char, email: *const c_char) -> c_int;
-    fn git_signature_free(sig: *mut c_void);
-    #[allow(clippy::too_many_arguments)]
-    fn git_commit_create(
-        id: *mut Oid,
-        repo: *mut c_void,
-        update_ref: *const c_char,
-        author: *const c_void,
-        committer: *const c_void,
-        encoding: *const c_char,
-        message: *const c_char,
-        tree: *const c_void,
-        parent_count: usize,
-        parents: *const *const c_void,
-    ) -> c_int;
-}
-
-fn init() {
-    // (after g_test_init() in C: nothing in between depends on it)
-    // SAFETY: no precondition
-    unsafe { git_libgit2_init() };
-}
+fn init() {}
 
 struct View {
     view: *mut GtkWidget,
@@ -260,27 +226,15 @@ fn columns() {
 /// A repository in a new folder with file.txt committed as text
 fn repo_with(text: &str) -> PathBuf {
     let dir = tmp_dir("test_diff_gutter-XXXXXX");
-    let d = cstr(dir.to_str().unwrap());
     let path = dir.join("file.txt");
-    // SAFETY: libgit2 initialized; the objects made are freed here
-    unsafe {
-        let mut repo = null_mut();
-        assert_eq!(git_repository_init(&mut repo, d.as_ptr(), 0), 0);
-        std::fs::write(&path, text).unwrap();
-        let (mut index, mut tree, mut sig) = (null_mut(), null_mut(), null_mut());
-        let (mut tree_id, mut commit_id): (Oid, Oid) = ([0; 64], [0; 64]);
-        assert_eq!(git_repository_index(&mut index, repo), 0);
-        assert_eq!(git_index_add_bypath(index, c"file.txt".as_ptr()), 0);
-        assert_eq!(git_index_write(index), 0);
-        assert_eq!(git_index_write_tree(&mut tree_id, index), 0);
-        git_index_free(index);
-        assert_eq!(git_tree_lookup(&mut tree, repo, &tree_id), 0);
-        assert_eq!(git_signature_now(&mut sig, c"Ada".as_ptr(), c"ada@example.org".as_ptr()), 0);
-        assert_eq!(git_commit_create(&mut commit_id, repo, c"HEAD".as_ptr(), sig, sig, null(), c"m".as_ptr(), tree, 0, null()), 0);
-        git_signature_free(sig);
-        git_tree_free(tree);
-        git_repository_free(repo);
-    }
+    let repo = git2::Repository::init(&dir).unwrap();
+    std::fs::write(&path, text).unwrap();
+    let mut index = repo.index().unwrap();
+    index.add_path(Path::new("file.txt")).unwrap();
+    index.write().unwrap();
+    let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+    let sig = git2::Signature::now("Ada", "ada@example.org").unwrap();
+    repo.commit(Some("HEAD"), &sig, &sig, "m", &tree, &[]).unwrap();
     path
 }
 
