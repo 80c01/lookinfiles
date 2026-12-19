@@ -900,8 +900,8 @@ pub fn topbar_new(app: *mut AppData, ws_minimap: &gtk::Widget, layouts_btn: &gtk
     help_btn.add_controller(help_right);
 
     let sysmon_btn = Some(sysmon_indicator_new(app));
-    // SAFETY: the application and its settings; a new floating widget
-    let clock = unsafe { widget_of(clock_pill_new(&(*app).settings)) };
+    // SAFETY: the application and its settings
+    let clock = Some(clock_pill_new(unsafe { &(*app).settings }));
 
     // Pushes the rest of the row to the right
     let spacer = gtk::Label::new(Some(" "));
@@ -967,26 +967,29 @@ pub fn topbar_split_button_new(app: *mut AppData) -> gtk::Widget {
     b.upcast()
 }
 
-fn clock_ptr(app: *mut AppData) -> *mut gtk::ffi::GtkWidget {
-    bar_of(app).clock.as_ref().map_or(null_mut(), |w| w.as_ptr())
+fn clock_of(app: *mut AppData) -> Option<gtk::Widget> {
+    bar_of(app).clock
 }
 
 /// The timer of the clock (`app` the application)
 pub fn topbar_set_timer(app: *mut AppData, minutes: c_int) {
-    // SAFETY: NULL or the clock pill
-    unsafe { clock_pill_set_timer(clock_ptr(app), minutes) };
+    if let Some(clock) = clock_of(app) {
+        clock_pill_set_timer(&clock, minutes);
+    }
 }
 
 /// What the timer does when it ends (`app` the application)
 pub fn topbar_set_timer_expiry(app: *mut AppData, expiry: c_int) {
-    // SAFETY: NULL or the clock pill
-    unsafe { clock_pill_set_expiry(clock_ptr(app), expiry) };
+    if let Some(clock) = clock_of(app) {
+        clock_pill_set_expiry(&clock, expiry);
+    }
 }
 
 /// The clock as the settings show it (`app` the application)
 pub fn topbar_set_clock(app: *mut AppData, settings: &Settings) {
-    // SAFETY: NULL or the clock pill, the settings
-    unsafe { clock_pill_set_display(clock_ptr(app), settings) };
+    if let Some(clock) = clock_of(app) {
+        clock_pill_set_display(&clock, settings);
+    }
 }
 
 /// Forget the bar's widgets (at exit); `app` the application

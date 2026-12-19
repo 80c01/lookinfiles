@@ -11,6 +11,8 @@ use glib::gobject_ffi::{g_object_unref, g_signal_emit_by_name, g_type_check_inst
 use gtk4::ffi as g;
 use lookin::clock::clock_pill::{clock_pill_new, clock_pill_set_display, clock_pill_set_expiry, clock_pill_set_timer};
 use lookin::core::settings_store::Settings;
+use glib::translate::from_glib_none;
+use gtk4::prelude::*;
 use std::ffi::c_int;
 use std::ptr::null_mut;
 use std::time::{Duration, Instant};
@@ -141,19 +143,25 @@ fn settings(shown: bool, h12: bool, seconds: bool, timers: bool, minutes: c_int)
     s
 }
 
+/// The pill as gtk4-rs holds it (NULL: another widget, not a pill)
+fn pill_of(pill: W) -> gtk4::Widget {
+    if pill.is_null() {
+        return gtk4::Label::new(None).upcast();
+    }
+    // SAFETY: the pill, alive in its window
+    unsafe { from_glib_none(pill) }
+}
+
 fn set_display(pill: W, s: &Settings) {
-    // SAFETY: NULL or the pill; settings of ours
-    unsafe { clock_pill_set_display(pill, s) };
+    clock_pill_set_display(&pill_of(pill), s);
 }
 
 fn set_timer(pill: W, minutes: c_int) {
-    // SAFETY: NULL or the pill
-    unsafe { clock_pill_set_timer(pill, minutes) };
+    clock_pill_set_timer(&pill_of(pill), minutes);
 }
 
 fn set_expiry(pill: W, expiry: c_int) {
-    // SAFETY: NULL or the pill
-    unsafe { clock_pill_set_expiry(pill, expiry) };
+    clock_pill_set_expiry(&pill_of(pill), expiry);
 }
 
 fn tooltip(w: W) -> String {
@@ -172,12 +180,11 @@ fn width_chars(button: W) -> c_int {
 }
 
 fn new_pill(s: &Settings) -> (W, W) {
-    // SAFETY: settings of ours; a window of the test holding the pill
-    unsafe {
-        let pill = clock_pill_new(s);
-        let win = window(pill);
-        (pill, win)
-    }
+    let obj = clock_pill_new(s);
+    let pill: W = obj.as_ptr();
+    // SAFETY: a window of the test holding the pill (then its only owner)
+    let win = unsafe { window(pill) };
+    (pill, win)
 }
 
 fn destroy(win: W) {
