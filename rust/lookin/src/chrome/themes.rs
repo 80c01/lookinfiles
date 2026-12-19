@@ -1,26 +1,29 @@
 //! Themes in the running application (chrome/themes.rs): switching,
 //! zoom, the theme file edited in a tab, and the Appearance page of the
 //! Preferences dialog. Theme files: theme_store.
-//!
-//! Written on the C API of GTK, as the C was.
 
 use crate::core::app_events::{app_emit, APP_EVENT_FILES_CHANGED};
+use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_PREVIEW_STALE};
 use crate::core::app_types::{AppData, EditorTab};
 use crate::core::file_types::is_image_file;
 use crate::editor::editor::editor_open_file;
 use crate::editor::editor_modes::editor_modes_update_status;
-use crate::explorer::tree_nav::tree_nav_selected;
-use crate::gettext::{tr, tr_static};
+use crate::explorer::tree_nav::tree_nav_selected_row;
+use crate::gettext::{tr, tr_static_cstr};
+use crate::glib::{printf_s, printf_strs};
 use crate::media::image_utils::image_from_file;
 use crate::theme::fonts::{fonts_family, fonts_mark_base, fonts_size, fonts_valid_family};
+use crate::theme::fonts::{FONTS_MAX_SIZE, FONTS_MIN_SIZE, FONT_COUNT};
 use crate::theme::icon_sets::icon_sets_use;
 use crate::theme::image_theme::{image_theme_derive, ImageTheme};
+use crate::theme::palette::PAL_COUNT;
 use crate::theme::palette::{palette_color, palette_rgb, palette_set, PAL_ACCENT, PAL_BG_VIEW, PAL_BORDER_STRONG, PAL_FG_TEXT,
                             PAL_SYN_FUNCTION, PAL_SYN_KEYWORD, PAL_SYN_STRING};
 use crate::theme::text_tags::text_tags_refresh_all;
 #[cfg(have_gsv)]
 use crate::theme::text_style::text_style_refresh_scheme;
 use crate::theme::theme::theme_reload;
+use crate::theme::theme_store::THEME_DEFAULT_NAME;
 use crate::theme::theme_store::{
     font_choice_clear, theme_parse, theme_store_apply, theme_store_apply_fonts, theme_store_choice_path,
     theme_store_find, theme_store_icon_set, theme_store_list, theme_store_load_choice, theme_store_load_fonts,
@@ -29,128 +32,117 @@ use crate::theme::theme_store::{
 };
 #[cfg(have_vte)]
 use crate::terminal::terminal::terminal_refresh_theme;
-use crate::widgets::dialog::{
-    app_dialog_add_button, app_dialog_destroy, app_dialog_get_content_area, app_dialog_get_widget_for_response,
-    app_dialog_is_open, app_dialog_new_empty, app_dialog_response, app_dialog_run, app_dialog_set_default_response,
-};
-use crate::widgets::minimap::{minimap_view_cache_clear, minimap_viewer_cache_clear};
-use gtk4::cairo::ffi as cairo;
-use gtk4::ffi as gtk;
-use gtk4::gdk::ffi as gdk;
-use gtk4::gdk_pixbuf::ffi as pixbuf;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use std::cell::Cell;
-use std::ffi::{c_char, c_int, c_ulong, c_void, CStr, CString};
-use std::ptr::{null, null_mut};
-use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_PREVIEW_STALE};
+use crate::widgets::dialog::{self as app_dialog, AppDialog};
+use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE, APP_RESPONSE_OK};
+use crate::widgets::minimap::{minimap_viewer_cache_clear, view_cache_clear};
+use gtk4 as gtk;
+use gtk4::glib::{self, translate::from_glib_borrow};
+use gtk4::prelude::*;
+use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
+use std::ffi::{c_int, CStr, CString};
+use std::rc::Rc;
 
-type Widget = gtk::GtkWidget;
-type Gboolean = glib::gboolean;
-const TRUE: Gboolean = 1;
-const FALSE: Gboolean = 0;
-
-use crate::theme::fonts::{FONTS_MAX_SIZE, FONTS_MIN_SIZE, FONT_COUNT};
-use crate::theme::palette::PAL_COUNT;
 /// Colours shown for each theme in the list: bg_view, fg_text, accent,
 /// syn_keyword, syn_string, syn_function
 const SWATCHES: [c_int; 6] = [PAL_BG_VIEW as c_int, PAL_FG_TEXT as c_int, PAL_ACCENT as c_int, PAL_SYN_KEYWORD as c_int,
                                PAL_SYN_STRING as c_int, PAL_SYN_FUNCTION as c_int];
-use crate::theme::theme_store::THEME_DEFAULT_NAME;
 
-
-use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE, APP_RESPONSE_OK};
-
-const THEMES_RESPONSE_SAVE_AS: c_int = 1;
-const THEMES_RESPONSE_EDIT: c_int = 2;
-const THEMES_RESPONSE_DELETE: c_int = 3;
-const THEMES_RESPONSE_FROM_IMAGE: c_int = 4;
-
-extern "C" {
-    fn g_stat(path: *const c_char, buf: *mut libc::stat) -> c_int;
-    fn g_remove(path: *const c_char) -> c_int;
-}
+pub const THEMES_RESPONSE_SAVE_AS: c_int = 1;
+pub const THEMES_RESPONSE_EDIT: c_int = 2;
+pub const THEMES_RESPONSE_DELETE: c_int = 3;
+pub const THEMES_RESPONSE_FROM_IMAGE: c_int = 4;
 
 /// The theme shown: name, interface kind, file (user themes) and its
 /// modification time, and its own fonts (before the user's)
 struct Current {
-    name: Cell<*mut c_char>,
-    dark: Cell<bool>,
-    path: Cell<*mut c_char>,
-    mtime: Cell<i64>,
-    family: [Cell<*mut c_char>; FONT_COUNT],
-    size: [Cell<c_int>; FONT_COUNT],
+    name: Option<CString>,
+    dark: bool,
+    path: Option<CString>,
+    mtime: i64,
+    family: [String; FONT_COUNT],
+    size: [c_int; FONT_COUNT],
 }
 
 thread_local! {
-    static CURRENT: Current = const {
-        Current {
-            name: Cell::new(null_mut()),
-            dark: Cell::new(true),
-            path: Cell::new(null_mut()),
-            mtime: Cell::new(-1),
-            family: [Cell::new(null_mut()), Cell::new(null_mut())],
-            size: [Cell::new(0), Cell::new(0)],
-        }
+    static CURRENT: RefCell<Current> = const {
+        RefCell::new(Current {
+            name: None,
+            dark: true,
+            path: None,
+            mtime: -1,
+            family: [String::new(), String::new()],
+            size: [0, 0],
+        })
     };
+    /// The message of a theme file that could not be applied, shown from
+    /// an idle once the save is over
+    static THEME_ERROR: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
-fn current_name() -> *mut c_char {
-    CURRENT.with(|c| c.name.get())
-}
-fn current_dark() -> Gboolean {
-    CURRENT.with(|c| c.dark.get()) as Gboolean
-}
-fn current_path() -> *mut c_char {
-    CURRENT.with(|c| c.path.get())
+fn s(text: &'static CStr) -> &'static str {
+    text.to_str().unwrap_or_default()
 }
 
-unsafe fn connect(object: *mut c_void, signal: &CStr, handler: *const (), data: *mut c_void) -> c_ulong {
-    let handler = std::mem::transmute::<*const (), unsafe extern "C" fn()>(handler);
-    gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(handler), data, None, 0)
+fn current_name() -> CString {
+    themes_current_name_c()
 }
 
-unsafe fn error_message(error: *mut glib::GError) -> *const c_char {
-    (*error).message
+fn current_dark() -> bool {
+    CURRENT.with_borrow(|c| c.dark)
 }
 
-/// The bytes of a C string (NULL: none)
-unsafe fn bytes<'a>(p: *const c_char) -> &'a [u8] {
-    crate::glib::cstr(p).unwrap_or_default()
+fn current_path() -> Option<CString> {
+    CURRENT.with_borrow(|c| c.path.clone())
 }
 
-/// Hand e over to error (when not NULL)
-unsafe fn set_error(error: *mut *mut glib::GError, e: gtk4::glib::Error) {
-    if !error.is_null() {
-        *error = gtk4::glib::translate::IntoGlibPtr::into_glib_ptr(e);
+fn lossy(b: &[u8]) -> String {
+    String::from_utf8_lossy(b).into_owned()
+}
+
+/// The application's window (None without one)
+fn app_window(app: *mut AppData) -> Option<gtk::Window> {
+    // SAFETY: NULL or the application
+    let a = unsafe { app.as_ref() }?;
+    if a.window.is_null() {
+        return None;
     }
+    // SAFETY: the main window, alive with the application (borrowed, then referenced)
+    Some((*unsafe { from_glib_borrow::<_, gtk::Window>(a.window.cast()) }).clone())
+}
+
+fn emit(app: *mut AppData, event: c_int) {
+    // SAFETY: NULL or the application
+    unsafe { app_emit(app, event) };
 }
 
 /// g_printerr() of a text
-fn printerr(text: &[u8]) {
-    gtk4::glib::g_printerr!("{}", String::from_utf8_lossy(text));
+fn printerr(text: &str) {
+    glib::g_printerr!("{}", text);
 }
 
-unsafe fn file_mtime(path: *const c_char) -> i64 {
-    if path.is_null() {
-        return -1;
-    }
-    let mut st: libc::stat = std::mem::zeroed();
-    if g_stat(path, &mut st) == 0 {
-        st.st_mtime as i64
-    } else {
-        -1
-    }
+/// Modification time of a file, -1 without one
+fn file_mtime(path: Option<&CStr>) -> i64 {
+    let Some(path) = path else { return -1 };
+    std::fs::metadata(crate::glib::path_from_bytes(path.to_bytes()))
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(-1, |d| d.as_secs() as i64)
 }
 
-/// # Safety
-/// Main thread.
-pub unsafe extern "C" fn themes_current_name() -> *const c_char {
-    if current_name().is_null() {
-        let name = theme_store_load_choice(Some(&theme_store_choice_path()));
-        CURRENT.with(|c| c.name.set(crate::glib::strdup(&name)));
+fn themes_current_name_c() -> CString {
+    if let Some(name) = CURRENT.with_borrow(|c| c.name.clone()) {
+        return name;
     }
-    current_name()
+    let name = crate::glib::cstring(&theme_store_load_choice(Some(&theme_store_choice_path())));
+    CURRENT.with_borrow_mut(|c| c.name = Some(name.clone()));
+    name
+}
+
+/// The name of the theme shown (the one remembered at first)
+pub fn themes_current_name() -> String {
+    current_name().to_string_lossy().into_owned()
 }
 
 fn load_user_fonts(fonts: &mut FontChoice) {
@@ -162,124 +154,116 @@ fn list_themes() -> Vec<Theme> {
 }
 
 /// Palette and fonts of a theme with the user's fonts over it; no redraw
-unsafe fn set_theme(name: *const c_char, fonts: &FontChoice, error: *mut *mut glib::GError) -> bool {
+fn set_theme(name: &[u8], fonts: &FontChoice) -> Result<(), glib::Error> {
     let themes = list_themes();
-    let applied = theme_store_apply(&themes, bytes(name));
-    let ok = applied.is_ok();
-    match applied {
-        Err(e) => set_error(error, e),
-        Ok(dark) => {
-            let t = theme_store_find(&themes, bytes(name));
-            let copy = glib::g_strdup(name);
-            CURRENT.with(|c| {
-                glib::g_free(c.name.replace(copy).cast());
-                c.dark.set(dark);
-                let path = t.and_then(|t| t.path.as_ref()).map_or(null_mut(), |p| glib::g_strdup(p.as_ptr()));
-                glib::g_free(c.path.replace(path).cast());
-                c.mtime.set(file_mtime(path));
-                for r in 0..FONT_COUNT {
-                    let f = crate::glib::strdup(fonts_family(r as c_int).as_bytes());
-                    glib::g_free(c.family[r].replace(f).cast());
-                    c.size[r].set(fonts_size(r as c_int));
-                }
-            });
-            fonts_mark_base();
-            theme_store_apply_fonts(fonts);
-        }
-    }
-    ok
+    let dark = theme_store_apply(&themes, name)?;
+    let t = theme_store_find(&themes, name);
+    let path = t.and_then(|t| t.path.clone());
+    let mtime = file_mtime(path.as_deref());
+    let family: [String; FONT_COUNT] = std::array::from_fn(|r| fonts_family(r as c_int));
+    let size: [c_int; FONT_COUNT] = std::array::from_fn(|r| fonts_size(r as c_int));
+    CURRENT.with_borrow_mut(|c| {
+        c.name = Some(crate::glib::cstring(name));
+        c.dark = dark;
+        c.path = path;
+        c.mtime = mtime;
+        c.family = family;
+        c.size = size;
+    });
+    fonts_mark_base();
+    theme_store_apply_fonts(fonts);
+    Ok(())
 }
 
 /// Every widget redrawn: drawing areas (gutters, minimaps, workspace
 /// thumbnails) read the palette when they draw
-unsafe fn queue_draw_tree(widget: *mut Widget) {
-    gtk::gtk_widget_queue_draw(widget);
-    let mut child = gtk::gtk_widget_get_first_child(widget);
-    while !child.is_null() {
-        queue_draw_tree(child);
-        child = gtk::gtk_widget_get_next_sibling(child);
+fn queue_draw_tree(widget: &gtk::Widget) {
+    widget.queue_draw();
+    let mut child = widget.first_child();
+    while let Some(c) = child {
+        queue_draw_tree(&c);
+        child = c.next_sibling();
     }
 }
 
 /// Editor tabs of every workspace: minimap caches cleared, status (zoom) updated
-unsafe fn refresh_editor_tabs(app: *mut AppData) {
-    minimap_viewer_cache_clear(app);
-    let seen = glib::g_hash_table_new(Some(glib::g_direct_hash), Some(glib::g_direct_equal));
-    for w in -1..(*app).num_workspaces {
-        let editors = if w < 0 { (*app).editors } else { (*app).workspaces[w as usize].editors };
-        let mut l = editors;
-        while !l.is_null() {
-            let tab = (*l).data.cast::<EditorTab>();
-            if !tab.is_null() && glib::g_hash_table_add(seen, tab.cast()) != FALSE {
-                minimap_view_cache_clear((*tab).minimap.cast());
-                editor_modes_update_status(tab);
+fn refresh_editor_tabs(app: *mut AppData) {
+    let mut seen: HashSet<*mut EditorTab> = HashSet::new();
+    // SAFETY: the application; its editor lists hold EditorTabs alive
+    // while it runs, their minimaps are widgets or NULL
+    unsafe {
+        minimap_viewer_cache_clear(app);
+        for w in -1..(*app).num_workspaces {
+            let editors = if w < 0 { (*app).editors } else { (*app).workspaces[w as usize].editors };
+            let mut l = editors;
+            while !l.is_null() {
+                let tab = (*l).data.cast::<EditorTab>();
+                if !tab.is_null() && seen.insert(tab) {
+                    if !(*tab).minimap.is_null() {
+                        view_cache_clear(&*from_glib_borrow::<_, gtk::Widget>((*tab).minimap));
+                    }
+                    editor_modes_update_status(tab);
+                }
+                l = (*l).next;
             }
-            l = (*l).next;
         }
     }
-    glib::g_hash_table_destroy(seen);
 }
 
-/// # Safety
-/// `app` is NULL or an AppData; main thread.
-pub unsafe extern "C" fn themes_refresh(app: *mut AppData, dark: Gboolean) {
+/// The whole look again after a theme change (`app` NULL: no widget of
+/// the application)
+pub fn themes_refresh(app: *mut AppData, dark: bool) {
     let icons = theme_store_icon_set();
     icon_sets_use(icons.as_ref().map(|s| s.to_bytes()));
-    let settings = gtk::gtk_settings_get_default();
-    if !settings.is_null() {
-        gobject::g_object_set(settings.cast(), c"gtk-application-prefer-dark-theme".as_ptr(), dark, null::<c_char>());
+    if let Some(settings) = gtk::Settings::default() {
+        settings.set_gtk_application_prefer_dark_theme(dark);
     }
     theme_reload();
     text_tags_refresh_all();
     #[cfg(have_gsv)]
-    text_style_refresh_scheme(dark);
+    text_style_refresh_scheme(dark as c_int);
     #[cfg(have_vte)]
     terminal_refresh_theme();
     if app.is_null() {
         return;
     }
     refresh_editor_tabs(app);
-    if !(*app).window.is_null() {
-        queue_draw_tree((*app).window.cast());
+    if let Some(window) = app_window(app) {
+        queue_draw_tree(window.upcast_ref());
     }
     // Rows and previews written with colours: rebuilt
-    app_emit(app, APP_EVENT_GIT_STATUS_CHANGED);
-    app_emit(app, APP_EVENT_FILES_CHANGED);
-    app_emit(app, APP_EVENT_PREVIEW_STALE);
+    emit(app, APP_EVENT_GIT_STATUS_CHANGED);
+    emit(app, APP_EVENT_FILES_CHANGED);
+    emit(app, APP_EVENT_PREVIEW_STALE);
 }
 
-unsafe fn save_choice(name: *const c_char) {
-    if let Err(e) = theme_store_save_choice(&theme_store_choice_path(), bytes(name)) {
-        printerr(&[&b"[ Theme choice not saved: "[..], e.message().as_bytes(), b" ]\n"].concat());
+fn save_choice(name: &[u8]) {
+    if let Err(e) = theme_store_save_choice(&theme_store_choice_path(), name) {
+        printerr(&format!("[ Theme choice not saved: {} ]\n", e.message()));
     }
 }
 
 fn save_fonts(fonts: &FontChoice) {
     if let Err(e) = theme_store_save_fonts(&theme_store_choice_path(), fonts) {
-        printerr(&[&b"[ Fonts not saved: "[..], e.message().as_bytes(), b" ]\n"].concat());
+        printerr(&format!("[ Fonts not saved: {} ]\n", e.message()));
     }
 }
 
-/// # Safety
-/// `app` is NULL or an AppData; `name` a string; main thread.
-pub unsafe extern "C" fn themes_apply(app: *mut AppData, name: *const c_char, remember: Gboolean,
-                                      error: *mut *mut glib::GError) -> Gboolean {
+/// Apply the theme name (remember: saved as the choice); an error when
+/// it is missing or broken, nothing changed then
+pub fn themes_apply(app: *mut AppData, name: &[u8], remember: bool) -> Result<(), glib::Error> {
     let mut fonts = FontChoice::default();
     load_user_fonts(&mut fonts);
-    let ok = set_theme(name, &fonts, error);
-    if !ok {
-        return FALSE;
-    }
+    set_theme(name, &fonts)?;
     themes_refresh(app, current_dark());
-    if remember != FALSE {
+    if remember {
         save_choice(name);
     }
-    TRUE
+    Ok(())
 }
 
-/// # Safety
-/// `app` is NULL or an AppData; main thread.
-pub unsafe extern "C" fn themes_zoom(app: *mut AppData, delta: c_int) {
+/// Font sizes one step up or down (0: the theme's), saved
+pub fn themes_zoom(app: *mut AppData, delta: c_int) {
     let mut fonts = FontChoice::default();
     load_user_fonts(&mut fonts);
     for r in 0..FONT_COUNT {
@@ -290,7 +274,7 @@ pub unsafe extern "C" fn themes_zoom(app: *mut AppData, delta: c_int) {
         };
     }
     save_fonts(&fonts);
-    if set_theme(themes_current_name(), &fonts, null_mut()) {
+    if set_theme(current_name().to_bytes(), &fonts).is_ok() {
         themes_refresh(app, current_dark());
     }
 }
@@ -299,90 +283,83 @@ pub unsafe extern "C" fn themes_zoom(app: *mut AppData, delta: c_int) {
 // Small dialogs
 // ---------------------------------------------------------------------------
 
-unsafe fn padded_box(spacing: c_int) -> *mut Widget {
-    let b = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, spacing);
-    gtk::gtk_widget_set_margin_top(b, 14);
-    gtk::gtk_widget_set_margin_bottom(b, 14);
-    gtk::gtk_widget_set_margin_start(b, 16);
-    gtk::gtk_widget_set_margin_end(b, 16);
+fn padded_box(spacing: i32) -> gtk::Box {
+    let b = gtk::Box::new(gtk::Orientation::Vertical, spacing);
+    b.set_margin_top(14);
+    b.set_margin_bottom(14);
+    b.set_margin_start(16);
+    b.set_margin_end(16);
     b
 }
 
-unsafe fn message_label(message: *const c_char) -> *mut Widget {
-    let label = gtk::gtk_label_new(message);
-    gtk::gtk_label_set_wrap(label.cast(), TRUE);
-    gtk::gtk_label_set_max_width_chars(label.cast(), 56);
-    gtk::gtk_label_set_xalign(label.cast(), 0.0);
+fn message_label(message: &str) -> gtk::Label {
+    let label = gtk::Label::new(Some(message));
+    label.set_wrap(true);
+    label.set_max_width_chars(56);
+    label.set_xalign(0.0);
     label
 }
 
-unsafe fn append(b: *mut Widget, child: *mut Widget) {
-    gtk::gtk_box_append(b.cast(), child);
-}
-
-/// app_dialog_new(): the title and the buttons (label, response)
-unsafe fn dialog_new(title: *const c_char, app: *mut AppData, buttons: &[(*const c_char, c_int)]) -> *mut Widget {
-    let dlg = app_dialog_new_empty(title, (*app).window);
+/// An AppDialog with the title and the buttons (label, response)
+fn dialog_new(title: &str, app: *mut AppData, buttons: &[(&str, c_int)]) -> AppDialog {
+    let window = app_window(app);
+    let dlg = AppDialog::new(Some(title), window.as_ref());
     for &(label, response) in buttons {
-        app_dialog_add_button(dlg.cast(), label, response);
+        dlg.add_button(label, response);
     }
     dlg
 }
 
-unsafe fn notice(app: *mut AppData, title: *const c_char, message: *const c_char) {
-    let dlg = dialog_new(title, app, &[(tr_static("_Close"), APP_RESPONSE_CLOSE)]);
+fn notice(app: *mut AppData, title: &str, message: &str) {
+    let dlg = dialog_new(title, app, &[(s(tr_static_cstr("_Close")), APP_RESPONSE_CLOSE)]);
     let b = padded_box(0);
-    append(b, message_label(message));
-    append(app_dialog_get_content_area(dlg.cast()), b);
-    app_dialog_set_default_response(dlg.cast(), APP_RESPONSE_CLOSE);
-    app_dialog_run(dlg.cast(), null_mut());
-    app_dialog_destroy(dlg.cast());
+    b.append(&message_label(message));
+    dlg.content_area().append(&b);
+    dlg.set_default_response(APP_RESPONSE_CLOSE);
+    dlg.run(None::<&gtk::Widget>);
+    dlg.destroy();
 }
 
-unsafe fn confirm(app: *mut AppData, title: *const c_char, message: *const c_char, ok_label: *const c_char) -> bool {
-    let dlg = dialog_new(title, app, &[(tr_static("_Cancel"), APP_RESPONSE_CANCEL)]);
-    let ok = app_dialog_add_button(dlg.cast(), ok_label, APP_RESPONSE_OK);
-    gtk::gtk_widget_add_css_class(ok, c"destructive-action".as_ptr());
+fn confirm(app: *mut AppData, title: &str, message: &str, ok_label: &str) -> bool {
+    let dlg = dialog_new(title, app, &[(s(tr_static_cstr("_Cancel")), APP_RESPONSE_CANCEL)]);
+    let ok = dlg.add_button(ok_label, APP_RESPONSE_OK);
+    ok.add_css_class("destructive-action");
     let b = padded_box(0);
-    append(b, message_label(message));
-    append(app_dialog_get_content_area(dlg.cast()), b);
-    app_dialog_set_default_response(dlg.cast(), APP_RESPONSE_CANCEL);
-    let resp = app_dialog_run(dlg.cast(), app_dialog_get_widget_for_response(dlg.cast(), APP_RESPONSE_CANCEL));
-    app_dialog_destroy(dlg.cast());
+    b.append(&message_label(message));
+    dlg.content_area().append(&b);
+    dlg.set_default_response(APP_RESPONSE_CANCEL);
+    let resp = dlg.run(dlg.widget_for_response(APP_RESPONSE_CANCEL).as_ref());
+    dlg.destroy();
     resp == APP_RESPONSE_OK
 }
 
-unsafe fn entry_new(text: *const c_char) -> *mut Widget {
-    let entry = gtk::gtk_entry_new();
-    gtk::gtk_editable_set_text(entry.cast(), text);
-    gtk::gtk_entry_set_activates_default(entry.cast(), TRUE);
+fn entry_new(text: &str) -> gtk::Entry {
+    let entry = gtk::Entry::new();
+    entry.set_text(text);
+    entry.set_activates_default(true);
     entry
 }
 
-/// The stripped text of an entry (caller frees)
-unsafe fn entry_text(entry: *mut Widget) -> *mut c_char {
-    glib::g_strchomp(glib::g_strchug(glib::g_strdup(gtk::gtk_editable_get_text(entry.cast()))))
+/// The stripped text of an entry
+fn entry_text(entry: &impl IsA<gtk::Editable>) -> String {
+    lossy(crate::glib::strip(entry.text().as_bytes()))
 }
 
-/// A name typed by the user (caller frees), NULL if cancelled or empty
-unsafe fn prompt_name(app: *mut AppData, initial: *const c_char) -> *mut c_char {
-    let dlg = dialog_new(tr_static("Save Theme As"), app,
-                         &[(tr_static("_Cancel"), APP_RESPONSE_CANCEL), (tr_static("_Save"), APP_RESPONSE_OK)]);
-    app_dialog_set_default_response(dlg.cast(), APP_RESPONSE_OK);
+/// A name typed by the user, None if cancelled or empty
+fn prompt_name(app: *mut AppData, initial: &str) -> Option<String> {
+    let dlg = dialog_new(s(tr_static_cstr("Save Theme As")), app,
+                         &[(s(tr_static_cstr("_Cancel")), APP_RESPONSE_CANCEL), (s(tr_static_cstr("_Save")), APP_RESPONSE_OK)]);
+    dlg.set_default_response(APP_RESPONSE_OK);
     let b = padded_box(8);
-    append(b, message_label(tr_static("Save the current colours and fonts as a theme named:")));
+    b.append(&message_label(s(tr_static_cstr("Save the current colours and fonts as a theme named:"))));
     let entry = entry_new(initial);
-    append(b, entry);
-    append(app_dialog_get_content_area(dlg.cast()), b);
-    let mut name = null_mut();
-    if app_dialog_run(dlg.cast(), entry) == APP_RESPONSE_OK {
-        name = entry_text(entry);
-        if *name == 0 {
-            glib::g_free(name.cast());
-            name = null_mut();
-        }
+    b.append(&entry);
+    dlg.content_area().append(&b);
+    let mut name = None;
+    if dlg.run(Some(&entry)) == APP_RESPONSE_OK {
+        name = Some(entry_text(&entry)).filter(|n| !n.is_empty());
     }
-    app_dialog_destroy(dlg.cast());
+    dlg.destroy();
     name
 }
 
@@ -390,605 +367,565 @@ unsafe fn prompt_name(app: *mut AppData, initial: *const c_char) -> *mut c_char 
 // Theme file edited in a tab
 // ---------------------------------------------------------------------------
 
-unsafe extern "C" fn show_theme_error(data: glib::gpointer) -> Gboolean {
-    let app = data.cast::<AppData>();
-    let message = gobject::g_object_steal_data((*app).window.cast(), c"theme-error".as_ptr()).cast::<c_char>();
-    if !message.is_null() && app_dialog_is_open((*app).window) == FALSE {
-        notice(app, tr_static("Theme Not Applied"), message);
+fn show_theme_error(app: *mut AppData) {
+    let message = THEME_ERROR.take();
+    let Some(window) = app_window(app) else { return };
+    if let Some(message) = message {
+        if !app_dialog::is_open(&window) {
+            notice(app, s(tr_static_cstr("Theme Not Applied")), &message);
+        }
     }
-    glib::g_free(message.cast());
-    glib::G_SOURCE_REMOVE
 }
 
-/// # Safety
-/// `app` is an AppData with a window; main thread.
-pub unsafe extern "C" fn themes_on_files_changed(app: *mut AppData) {
-    let path = current_path();
-    if path.is_null() || file_mtime(path) == CURRENT.with(|c| c.mtime.get()) {
+/// APP_EVENT_FILES_CHANGED: the theme shown applied again when its file
+/// changed, or its error shown
+///
+/// The event handler's C signature; `app` is the application.
+pub extern "C" fn themes_on_files_changed(app: *mut AppData) {
+    let Some(path) = current_path() else { return };
+    if file_mtime(Some(&path)) == CURRENT.with_borrow(|c| c.mtime) {
         return;
     }
-    CURRENT.with(|c| c.mtime.set(file_mtime(path)));
-    let mut error: *mut glib::GError = null_mut();
-    let read = gtk4::glib::file_get_contents(crate::glib::path_from_bytes(bytes(path)))
-        .and_then(|text| theme_parse(&text, Some(bytes(path))));
+    let mtime = file_mtime(Some(&path));
+    CURRENT.with_borrow_mut(|c| c.mtime = mtime);
+    let read = glib::file_get_contents(crate::glib::path_from_bytes(path.to_bytes()))
+        .and_then(|text| theme_parse(&text, Some(path.to_bytes())));
     // The file may rename its theme
-    let name: Option<CString> = match read {
-        Ok(t) => Some(t.name),
-        Err(e) => {
-            set_error(&mut error, e);
-            None
-        }
+    let error = match read {
+        Ok(t) => match themes_apply(app, t.name.to_bytes(), true) {
+            Ok(()) => return,
+            Err(e) => e,
+        },
+        Err(e) => e,
     };
-    if let Some(name) = &name {
-        if themes_apply(app, name.as_ptr(), TRUE, &mut error) != FALSE {
-            return;
-        }
-    }
     // Shown once the save is over (the path read again: a failed apply keeps it)
-    let path = current_path();
-    let message = glib::g_strdup_printf(c"%s\n\n%s".as_ptr(), path,
-                                        if error.is_null() { c"".as_ptr() } else { error_message(error) });
-    glib::g_clear_error(&mut error);
-    gobject::g_object_set_data_full((*app).window.cast(), c"theme-error".as_ptr(), message.cast(), Some(glib::g_free));
-    glib::g_idle_add(Some(show_theme_error), app.cast());
+    let path = current_path().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+    THEME_ERROR.replace(Some(format!("{path}\n\n{}", error.message())));
+    glib::idle_add_local_once(move || show_theme_error(app));
 }
 
 // ---------------------------------------------------------------------------
 // The Appearance page of the Preferences dialog
 // ---------------------------------------------------------------------------
 
-/// ThemesPage (opaque in themes.rs)
-pub struct ThemesPage {
-    app: *mut AppData,
-    dialog: *mut c_void,
-    widget: *mut Widget,
-    list: *mut gtk::GtkListBox,
-    edit_btn: *mut Widget,
-    delete_btn: *mut Widget,
+struct PageState {
     themes: Vec<Theme>,
-    original_name: *mut c_char, // restored by Cancel
+    original_name: CString, // restored by Cancel
     original_fonts: FontChoice,
     fonts: FontChoice, // the user's fonts being edited
-    family: [*mut Widget; FONT_COUNT],
-    size: [*mut Widget; FONT_COUNT],
-    updating: bool, // filling widgets: no live preview
-    family_timer: u32,
-    to_edit: *mut c_char, // theme file opened in a tab once the dialog is gone
+    family_timer: Option<glib::SourceId>,
+    to_edit: Option<CString>, // theme file opened in a tab once the dialog is gone
 }
 
-unsafe extern "C" fn draw_swatch(area: *mut gtk::GtkDrawingArea, cr: *mut cairo::cairo_t, width: c_int, height: c_int,
-                                 _data: glib::gpointer) {
-    let mut color: gdk::GdkRGBA = std::mem::zeroed();
-    let spec = gobject::g_object_get_data(area.cast(), c"color".as_ptr()).cast::<c_char>();
-    if gdk::gdk_rgba_parse(&mut color, spec) == FALSE {
-        return;
-    }
-    gdk::gdk_cairo_set_source_rgba(cr.cast(), &color);
-    cairo::cairo_rectangle(cr, 0.5, 0.5, (width - 1) as f64, (height - 1) as f64);
-    cairo::cairo_fill_preserve(cr);
-    let (r, g, b) = palette_rgb(PAL_BORDER_STRONG as c_int);
-    cairo::cairo_set_source_rgb(cr, r, g, b);
-    cairo::cairo_set_line_width(cr, 1.0);
-    cairo::cairo_stroke(cr);
+struct Page {
+    app: *mut AppData,
+    widget: gtk::Box,
+    list: gtk::ListBox,
+    edit_btn: gtk::Button,
+    delete_btn: gtk::Button,
+    family: [gtk::Entry; FONT_COUNT],
+    size: [gtk::SpinButton; FONT_COUNT],
+    updating: Cell<bool>, // filling widgets: no live preview
+    row_selected: RefCell<Option<glib::SignalHandlerId>>,
+    st: RefCell<PageState>,
 }
 
-unsafe fn ellipsized_label(text: *const c_char) -> *mut Widget {
-    let label = gtk::gtk_label_new(text);
-    gtk::gtk_label_set_xalign(label.cast(), 0.0);
-    gtk::gtk_label_set_ellipsize(label.cast(), gtk4::pango::ffi::PANGO_ELLIPSIZE_END);
+/// The Appearance page: themes listed (selecting one applies it), the
+/// theme buttons and the user's fonts
+pub struct ThemesPage(Rc<Page>);
+
+fn ellipsized_label(text: &str) -> gtk::Label {
+    let label = gtk::Label::new(Some(text));
+    label.set_xalign(0.0);
+    label.set_ellipsize(gtk::pango::EllipsizeMode::End);
     label
 }
 
-unsafe fn theme_row(themes: &[Theme], t: &Theme, in_use: bool) -> *mut Widget {
-    let row = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 12);
-    gobject::g_object_set_data_full(row.cast(), c"theme-name".as_ptr(), glib::g_strdup(t.name.as_ptr()).cast(),
-                                    Some(glib::g_free));
+fn swatch(spec: String) -> gtk::DrawingArea {
+    let area = gtk::DrawingArea::new();
+    area.set_content_width(14);
+    area.set_content_height(14);
+    area.set_draw_func(move |_, cr, width, height| {
+        let Ok(color) = gtk::gdk::RGBA::parse(spec.as_str()) else { return };
+        cr.set_source_rgba(color.red() as f64, color.green() as f64, color.blue() as f64, color.alpha() as f64);
+        cr.rectangle(0.5, 0.5, (width - 1) as f64, (height - 1) as f64);
+        let _ = cr.fill_preserve();
+        let (r, g, b) = palette_rgb(PAL_BORDER_STRONG as c_int);
+        cr.set_source_rgb(r, g, b);
+        cr.set_line_width(1.0);
+        let _ = cr.stroke();
+    });
+    area
+}
+
+fn theme_row(themes: &[Theme], t: &Theme, in_use: bool) -> gtk::Box {
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
 
     // Its colours, read by applying it (the caller restores the current theme)
-    let swatches = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 2);
-    gtk::gtk_widget_set_valign(swatches, gtk::GTK_ALIGN_CENTER);
+    let swatches = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+    swatches.set_valign(gtk::Align::Center);
     let dark = theme_store_apply(themes, t.name.to_bytes()).unwrap_or(true);
     for role in SWATCHES {
-        let area = gtk::gtk_drawing_area_new();
-        gtk::gtk_drawing_area_set_content_width(area.cast(), 14);
-        gtk::gtk_drawing_area_set_content_height(area.cast(), 14);
-        gobject::g_object_set_data_full(area.cast(), c"color".as_ptr(), glib::g_strdup(palette_color(role).as_ptr()).cast(),
-                                        Some(glib::g_free));
-        gtk::gtk_drawing_area_set_draw_func(area.cast(), Some(draw_swatch), null_mut(), None);
-        append(swatches, area);
+        swatches.append(&swatch(palette_color(role).as_str().to_owned()));
     }
-    append(row, swatches);
+    row.append(&swatches);
 
-    let text = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 2);
-    let name = ellipsized_label(t.name.as_ptr());
-    gtk::gtk_widget_add_css_class(name, c"layout-name".as_ptr());
-    let base = t.path.as_ref().map_or(null_mut(), |p| glib::g_path_get_basename(p.as_ptr()));
-    let origin = if base.is_null() {
-        glib::g_strdup(tr_static("built-in"))
-    } else {
-        glib::g_strdup_printf(tr("your theme, %s").as_ptr(), base)
+    let text = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    let name = ellipsized_label(&t.name.to_string_lossy());
+    name.add_css_class("layout-name");
+    let origin = match &t.path {
+        None => s(tr_static_cstr("built-in")).to_owned(),
+        Some(p) => lossy(&printf_s(&tr("your theme, %s"), crate::glib::basename(p.to_bytes()))),
     };
-    let summary_text = glib::g_strdup_printf(c"%s · %s%s".as_ptr(),
-                                             if dark { tr_static("Dark") } else { tr_static("Light") },
-                                             origin, if in_use { tr_static(" · in use") } else { c"".as_ptr() });
-    glib::g_free(origin.cast());
-    glib::g_free(base.cast());
-    let summary = ellipsized_label(summary_text);
-    glib::g_free(summary_text.cast());
-    gtk::gtk_widget_add_css_class(summary, c"dim-label".as_ptr());
-    gtk::gtk_widget_add_css_class(summary, c"layout-summary".as_ptr());
-    append(text, name);
-    append(text, summary);
-    append(row, text);
+    let kind = if dark { s(tr_static_cstr("Dark")) } else { s(tr_static_cstr("Light")) };
+    let use_text = if in_use { s(tr_static_cstr(" · in use")) } else { "" };
+    let summary = ellipsized_label(&format!("{kind} · {origin}{use_text}"));
+    summary.add_css_class("dim-label");
+    summary.add_css_class("layout-summary");
+    text.append(&name);
+    text.append(&summary);
+    row.append(&text);
     row
 }
 
-unsafe fn row_name(row: *mut gtk::GtkListBoxRow) -> *const c_char {
-    let child = if row.is_null() { null_mut() } else { gtk::gtk_list_box_row_get_child(row) };
-    if child.is_null() {
-        null()
-    } else {
-        gobject::g_object_get_data(child.cast(), c"theme-name".as_ptr()).cast()
-    }
+/// The name of the theme of a row (rows follow the theme list)
+fn row_name(p: &Page, row: Option<&gtk::ListBoxRow>) -> Option<CString> {
+    let row = row?;
+    let index = usize::try_from(row.index()).ok()?;
+    p.st.borrow().themes.get(index).map(|t| t.name.clone())
 }
 
 /// The name and file of the theme selected (None: a built-in theme)
-unsafe fn selected_theme(d: *mut ThemesPage) -> Option<(CString, Option<CString>)> {
-    let name = bytes(row_name(gtk::gtk_list_box_get_selected_row((*d).list)));
-    theme_store_find(&(*d).themes, name).map(|t| (t.name.clone(), t.path.clone()))
+fn selected_theme(p: &Page) -> Option<(CString, Option<CString>)> {
+    let name = row_name(p, p.list.selected_row().as_ref())?;
+    let st = p.st.borrow();
+    theme_store_find(&st.themes, name.to_bytes()).map(|t| (t.name.clone(), t.path.clone()))
 }
 
 /// Edit and Delete act on the user's theme files only
-unsafe fn update_buttons(d: *mut ThemesPage) {
-    let user = selected_theme(d).is_some_and(|(_, path)| path.is_some()) as Gboolean;
-    gtk::gtk_widget_set_sensitive((*d).edit_btn, user);
-    gtk::gtk_widget_set_sensitive((*d).delete_btn, user);
+fn update_buttons(p: &Page) {
+    let user = selected_theme(p).is_some_and(|(_, path)| path.is_some());
+    p.edit_btn.set_sensitive(user);
+    p.delete_btn.set_sensitive(user);
 }
 
 /// Font fields: the user's family (the theme's as placeholder) and the size
-unsafe fn update_font_fields(d: *mut ThemesPage) {
-    (*d).updating = true;
+fn update_font_fields(p: &Page) {
+    p.updating.set(true);
+    let fonts = p.st.borrow().fonts.clone();
+    let theme_family = CURRENT.with_borrow(|c| c.family.clone());
     for r in 0..FONT_COUNT {
-        let family = (*d).fonts.family[r].as_deref().unwrap_or(c"").as_ptr();
-        gtk::gtk_editable_set_text((*d).family[r].cast(), family);
-        gtk::gtk_entry_set_placeholder_text((*d).family[r].cast(), CURRENT.with(|c| c.family[r].get()));
-        gtk::gtk_widget_remove_css_class((*d).family[r], c"error".as_ptr());
-        gtk::gtk_spin_button_set_value((*d).size[r].cast(), fonts_size(r as c_int) as f64);
+        let family = fonts.family[r].as_deref().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+        p.family[r].set_text(&family);
+        p.family[r].set_placeholder_text(Some(&theme_family[r]));
+        p.family[r].remove_css_class("error");
+        p.size[r].set_value(fonts_size(r as c_int) as f64);
     }
-    (*d).updating = false;
+    p.updating.set(false);
+}
+
+fn user_fonts(p: &Page) -> FontChoice {
+    p.st.borrow().fonts.clone()
 }
 
 /// Reload the theme list and select name (the first theme if missing)
-unsafe fn fill_list(d: *mut ThemesPage, select: *const c_char) {
-    (*d).themes = list_themes();
-    (*d).updating = true;
-    loop {
-        let row = gtk::gtk_list_box_get_row_at_index((*d).list, 0);
-        if row.is_null() {
-            break;
-        }
-        gtk::gtk_list_box_remove((*d).list, row.cast());
+fn fill_list(p: &Page, select: &[u8]) {
+    let themes = list_themes();
+    p.updating.set(true);
+    while let Some(row) = p.list.row_at_index(0) {
+        p.list.remove(&row);
     }
+    let original = p.st.borrow().original_name.clone();
     let mut index = 0;
-    let themes = &(*d).themes;
     for (i, t) in themes.iter().enumerate() {
-        let in_use = glib::g_strcmp0(t.name.as_ptr(), (*d).original_name) == 0;
-        gtk::gtk_list_box_append((*d).list, theme_row(themes, t, in_use));
-        if glib::g_strcmp0(t.name.as_ptr(), select) == 0 {
-            index = i as c_int;
+        let in_use = t.name == original;
+        p.list.append(&theme_row(&themes, t, in_use));
+        if t.name.to_bytes() == select {
+            index = i as i32;
         }
     }
+    p.st.borrow_mut().themes = themes;
     // The swatches applied each theme: back to the one shown
-    set_theme(current_name(), &(*d).fonts, null_mut());
-    gtk::gtk_list_box_select_row((*d).list, gtk::gtk_list_box_get_row_at_index((*d).list, index));
-    (*d).updating = false;
-    update_buttons(d);
+    let _ = set_theme(current_name().to_bytes(), &user_fonts(p));
+    p.list.select_row(p.list.row_at_index(index).as_ref());
+    p.updating.set(false);
+    update_buttons(p);
 }
 
 /// Live preview: selecting a theme applies it
-unsafe extern "C" fn on_row_selected(_list: *mut gtk::GtkListBox, row: *mut gtk::GtkListBoxRow, data: glib::gpointer) {
-    let d = data.cast::<ThemesPage>();
-    if (*d).updating || row.is_null() {
+fn on_row_selected(p: &Page, row: Option<&gtk::ListBoxRow>) {
+    if p.updating.get() || row.is_none() {
         return;
     }
-    let name = row_name(row);
-    if !name.is_null() && glib::g_strcmp0(name, current_name()) != 0 && set_theme(name, &(*d).fonts, null_mut()) {
-        themes_refresh((*d).app, current_dark());
-    }
-    update_font_fields(d);
-    update_buttons(d);
-}
-
-unsafe extern "C" fn on_row_activated(_list: *mut gtk::GtkListBox, _row: *mut gtk::GtkListBoxRow,
-                                      data: glib::gpointer) {
-    app_dialog_response(data, APP_RESPONSE_OK);
-}
-
-unsafe fn apply_fonts_live(d: *mut ThemesPage) {
-    if set_theme(current_name(), &(*d).fonts, null_mut()) {
-        themes_refresh((*d).app, current_dark());
-    }
-}
-
-unsafe extern "C" fn on_size_changed(spin: *mut gtk::GtkSpinButton, data: glib::gpointer) {
-    let d = data.cast::<ThemesPage>();
-    if (*d).updating {
-        return;
-    }
-    for r in 0..FONT_COUNT {
-        if spin.cast::<Widget>() == (*d).size[r] {
-            let size = gtk::gtk_spin_button_get_value_as_int(spin);
-            (*d).fonts.size[r] = if size == CURRENT.with(|c| c.size[r].get()) { 0 } else { size };
+    if let Some(name) = row_name(p, row) {
+        if name != current_name() && set_theme(name.to_bytes(), &user_fonts(p)).is_ok() {
+            themes_refresh(p.app, current_dark());
         }
     }
-    apply_fonts_live(d);
+    update_font_fields(p);
+    update_buttons(p);
+}
+
+fn apply_fonts_live(p: &Page) {
+    if set_theme(current_name().to_bytes(), &user_fonts(p)).is_ok() {
+        themes_refresh(p.app, current_dark());
+    }
+}
+
+fn on_size_changed(p: &Page, r: usize) {
+    if p.updating.get() {
+        return;
+    }
+    let size = p.size[r].value_as_int();
+    let base = CURRENT.with_borrow(|c| c.size[r]);
+    p.st.borrow_mut().fonts.size[r] = if size == base { 0 } else { size };
+    apply_fonts_live(p);
 }
 
 /// Families are applied once the typing pauses
-unsafe extern "C" fn apply_families(data: glib::gpointer) -> Gboolean {
-    let d = data.cast::<ThemesPage>();
-    (*d).family_timer = 0;
+fn apply_families(p: &Page) {
     let mut valid = true;
     for r in 0..FONT_COUNT {
-        let text = entry_text((*d).family[r]);
-        if *text == 0 {
-            (*d).fonts.family[r] = None;
-            gtk::gtk_widget_remove_css_class((*d).family[r], c"error".as_ptr());
-        } else if fonts_valid_family(crate::glib::cstr(text).unwrap_or_default()) {
-            (*d).fonts.family[r] = Some(CStr::from_ptr(text).to_owned());
-            gtk::gtk_widget_remove_css_class((*d).family[r], c"error".as_ptr());
+        let text = entry_text(&p.family[r]);
+        if text.is_empty() {
+            p.st.borrow_mut().fonts.family[r] = None;
+            p.family[r].remove_css_class("error");
+        } else if fonts_valid_family(text.as_bytes()) {
+            p.st.borrow_mut().fonts.family[r] = Some(crate::glib::cstring(text.as_bytes()));
+            p.family[r].remove_css_class("error");
         } else {
-            gtk::gtk_widget_add_css_class((*d).family[r], c"error".as_ptr());
+            p.family[r].add_css_class("error");
             valid = false;
         }
-        glib::g_free(text.cast());
     }
     if valid {
-        apply_fonts_live(d);
+        apply_fonts_live(p);
     }
-    glib::G_SOURCE_REMOVE
 }
 
 /// A family being typed is applied before any button acts
-unsafe fn flush_families(d: *mut ThemesPage) {
-    if (*d).family_timer != 0 {
-        glib::g_source_remove((*d).family_timer);
-        apply_families(d.cast());
+fn flush_families(p: &Page) {
+    let timer = p.st.borrow_mut().family_timer.take();
+    if let Some(id) = timer {
+        id.remove();
+        apply_families(p);
     }
 }
 
-unsafe extern "C" fn on_family_changed(_editable: *mut gtk::GtkEditable, data: glib::gpointer) {
-    let d = data.cast::<ThemesPage>();
-    if (*d).updating {
+fn on_family_changed(page: &Rc<Page>) {
+    if page.updating.get() {
         return;
     }
-    if (*d).family_timer != 0 {
-        glib::g_source_remove((*d).family_timer);
+    let old = page.st.borrow_mut().family_timer.take();
+    if let Some(id) = old {
+        id.remove();
     }
-    (*d).family_timer = glib::g_timeout_add(500, Some(apply_families), d.cast());
+    let weak = Rc::downgrade(page);
+    let id = glib::timeout_add_local_once(std::time::Duration::from_millis(500), move || {
+        if let Some(p) = weak.upgrade() {
+            // Fired: the source is gone
+            drop(p.st.borrow_mut().family_timer.take());
+            apply_families(&p);
+        }
+    });
+    page.st.borrow_mut().family_timer = Some(id);
 }
 
-unsafe fn fonts_grid(d: *mut ThemesPage) -> *mut Widget {
-    let grid = gtk::gtk_grid_new();
-    gtk::gtk_grid_set_row_spacing(grid.cast(), 6);
-    gtk::gtk_grid_set_column_spacing(grid.cast(), 8);
+fn fonts_grid() -> (gtk::Grid, [gtk::Entry; FONT_COUNT], [gtk::SpinButton; FONT_COUNT]) {
+    let grid = gtk::Grid::new();
+    grid.set_row_spacing(6);
+    grid.set_column_spacing(8);
+    let family: [gtk::Entry; FONT_COUNT] = std::array::from_fn(|_| gtk::Entry::new());
+    let size: [gtk::SpinButton; FONT_COUNT] =
+        std::array::from_fn(|_| gtk::SpinButton::with_range(FONTS_MIN_SIZE as f64, FONTS_MAX_SIZE as f64, 1.0));
     for r in 0..FONT_COUNT {
         let (label_text, tip) = match r {
-            0 => (tr_static("Interface"),
-                  tr_static("Interface and documents: font names separated by commas (empty: the theme's)")),
-            _ => (tr_static("Code"),
-                  tr_static("Files, code and terminals: font names separated by commas (empty: the theme's)")),
+            0 => (s(tr_static_cstr("Interface")),
+                  s(tr_static_cstr("Interface and documents: font names separated by commas (empty: the theme's)"))),
+            _ => (s(tr_static_cstr("Code")),
+                  s(tr_static_cstr("Files, code and terminals: font names separated by commas (empty: the theme's)"))),
         };
-        let label = gtk::gtk_label_new(label_text);
-        gtk::gtk_label_set_xalign(label.cast(), 0.0);
-        (*d).family[r] = gtk::gtk_entry_new();
-        gtk::gtk_widget_set_hexpand((*d).family[r], TRUE);
-        gtk::gtk_widget_set_tooltip_text((*d).family[r], tip);
-        (*d).size[r] = gtk::gtk_spin_button_new_with_range(FONTS_MIN_SIZE as f64, FONTS_MAX_SIZE as f64, 1.0);
-        gtk::gtk_widget_set_tooltip_text((*d).size[r], tr_static("Size in pixels (Ctrl+= / Ctrl+- / Ctrl+0)"));
-        gtk::gtk_grid_attach(grid.cast(), label, 0, r as c_int, 1, 1);
-        gtk::gtk_grid_attach(grid.cast(), (*d).family[r], 1, r as c_int, 1, 1);
-        gtk::gtk_grid_attach(grid.cast(), (*d).size[r], 2, r as c_int, 1, 1);
-        connect((*d).family[r].cast(), c"changed", on_family_changed as *const (), d.cast());
-        connect((*d).size[r].cast(), c"value-changed", on_size_changed as *const (), d.cast());
+        let label = gtk::Label::new(Some(label_text));
+        label.set_xalign(0.0);
+        family[r].set_hexpand(true);
+        family[r].set_tooltip_text(Some(tip));
+        size[r].set_tooltip_text(Some(s(tr_static_cstr("Size in pixels (Ctrl+= / Ctrl+- / Ctrl+0)"))));
+        grid.attach(&label, 0, r as i32, 1, 1);
+        grid.attach(&family[r], 1, r as i32, 1, 1);
+        grid.attach(&size[r], 2, r as i32, 1, 1);
     }
-    grid
+    (grid, family, size)
 }
 
 /// The page buttons report their response on the dialog, handled by
-/// themes_page_handle() once app_dialog_run() returns
-unsafe extern "C" fn on_page_button_clicked(button: *mut gtk::GtkButton, data: glib::gpointer) {
-    let response = gobject::g_object_get_data(button.cast(), c"response".as_ptr()) as isize as c_int;
-    app_dialog_response(data, response);
-}
-
-unsafe fn page_button(d: *mut ThemesPage, row: *mut Widget, label: *const c_char, response: c_int,
-                      tooltip: *const c_char) -> *mut Widget {
-    let button = gtk::gtk_button_new_with_mnemonic(label);
-    gtk::gtk_widget_set_tooltip_text(button, tooltip);
-    gobject::g_object_set_data(button.cast(), c"response".as_ptr(), response as isize as glib::gpointer);
-    connect(button.cast(), c"clicked", on_page_button_clicked as *const (), (*d).dialog);
-    append(row, button);
+/// ThemesPage::handle() once the dialog's run returns
+fn page_button(dialog: &AppDialog, row: &gtk::Box, label: &str, response: c_int, tooltip: &str) -> gtk::Button {
+    let button = gtk::Button::with_mnemonic(label);
+    button.set_tooltip_text(Some(tooltip));
+    button.connect_clicked(glib::clone!(#[weak] dialog, move |_| dialog.response(response)));
+    row.append(&button);
     button
 }
 
-/// # Safety
-/// `app` is an AppData, `dialog` an AppDialog; main thread.
-pub unsafe extern "C" fn themes_page_new(app: *mut AppData, dialog: *mut c_void) -> *mut ThemesPage {
-    let d = Box::into_raw(Box::new(ThemesPage {
-        app,
-        dialog,
-        widget: null_mut(),
-        list: null_mut(),
-        edit_btn: null_mut(),
-        delete_btn: null_mut(),
-        themes: Vec::new(),
-        original_name: glib::g_strdup(themes_current_name()),
-        original_fonts: FontChoice::default(),
-        fonts: FontChoice::default(),
-        family: [null_mut(); FONT_COUNT],
-        size: [null_mut(); FONT_COUNT],
-        updating: false,
-        family_timer: 0,
-        to_edit: null_mut(),
-    }));
-    load_user_fonts(&mut (*d).original_fonts);
-    (*d).fonts = (*d).original_fonts.clone();
-    // What is shown is the current theme with the user's fonts
-    set_theme((*d).original_name, &(*d).fonts, null_mut());
+impl ThemesPage {
+    /// The page of dialog (`app` the application)
+    pub fn new(app: *mut AppData, dialog: &AppDialog) -> ThemesPage {
+        let original_name = current_name();
+        let mut original_fonts = FontChoice::default();
+        load_user_fonts(&mut original_fonts);
+        // What is shown is the current theme with the user's fonts
+        let _ = set_theme(original_name.to_bytes(), &original_fonts);
 
-    let b = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 8);
-    (*d).widget = b;
-    let dir = crate::glib::cstring(&theme_store_user_dir());
-    let hint_text = glib::g_strdup_printf(tr("Selecting a theme applies it at once; Apply keeps it, Cancel goes back. Your themes are INI files in %s.").as_ptr(), dir.as_ptr());
-    let hint = message_label(hint_text);
-    glib::g_free(hint_text.cast());
-    gtk::gtk_widget_add_css_class(hint, c"dim-label".as_ptr());
-    append(b, hint);
+        let b = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        let dir = theme_store_user_dir();
+        let hint = message_label(&lossy(&printf_s(&tr("Selecting a theme applies it at once; Apply keeps it, Cancel goes back. Your themes are INI files in %s."), &dir)));
+        hint.add_css_class("dim-label");
+        b.append(&hint);
 
-    let list = gtk::gtk_list_box_new();
-    (*d).list = list.cast();
-    gtk::gtk_widget_set_name(list, c"theme-list".as_ptr());
-    gtk::gtk_list_box_set_selection_mode((*d).list, gtk::GTK_SELECTION_SINGLE);
-    gtk::gtk_list_box_set_activate_on_single_click((*d).list, FALSE);
-    let scroll = gtk::gtk_scrolled_window_new();
-    gtk::gtk_scrolled_window_set_policy(scroll.cast(), gtk::GTK_POLICY_NEVER, gtk::GTK_POLICY_AUTOMATIC);
-    gtk::gtk_scrolled_window_set_min_content_height(scroll.cast(), 150);
-    gtk::gtk_scrolled_window_set_max_content_height(scroll.cast(), 300);
-    gtk::gtk_scrolled_window_set_propagate_natural_height(scroll.cast(), TRUE);
-    gtk::gtk_scrolled_window_set_child(scroll.cast(), list);
-    append(b, scroll);
+        let list = gtk::ListBox::new();
+        list.set_widget_name("theme-list");
+        list.set_selection_mode(gtk::SelectionMode::Single);
+        list.set_activate_on_single_click(false);
+        let scroll = gtk::ScrolledWindow::new();
+        scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+        scroll.set_min_content_height(150);
+        scroll.set_max_content_height(300);
+        scroll.set_propagate_natural_height(true);
+        scroll.set_child(Some(&list));
+        b.append(&scroll);
 
-    let buttons = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 6);
-    page_button(d, buttons, tr_static("_Save As…"), THEMES_RESPONSE_SAVE_AS,
-                tr_static("Save the current colours and fonts as a theme of yours"));
-    page_button(d, buttons, tr_static("From _Image…"), THEMES_RESPONSE_FROM_IMAGE,
-                tr_static("Create a theme of yours from the colours of an image (the selected one by default)"));
-    (*d).edit_btn = page_button(d, buttons, tr_static("_Edit"), THEMES_RESPONSE_EDIT,
-                                tr_static("Open the selected theme file in an editor tab: saving it applies it (your themes only)"));
-    (*d).delete_btn = page_button(d, buttons, tr_static("_Delete"), THEMES_RESPONSE_DELETE,
-                                  tr_static("Delete the selected theme file (your themes only)"));
-    gtk::gtk_widget_add_css_class((*d).delete_btn, c"destructive-action".as_ptr());
-    append(b, buttons);
+        let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        page_button(dialog, &buttons, s(tr_static_cstr("_Save As…")), THEMES_RESPONSE_SAVE_AS,
+                    s(tr_static_cstr("Save the current colours and fonts as a theme of yours")));
+        page_button(dialog, &buttons, s(tr_static_cstr("From _Image…")), THEMES_RESPONSE_FROM_IMAGE,
+                    s(tr_static_cstr("Create a theme of yours from the colours of an image (the selected one by default)")));
+        let edit_btn = page_button(dialog, &buttons, s(tr_static_cstr("_Edit")), THEMES_RESPONSE_EDIT,
+                                   s(tr_static_cstr("Open the selected theme file in an editor tab: saving it applies it (your themes only)")));
+        let delete_btn = page_button(dialog, &buttons, s(tr_static_cstr("_Delete")), THEMES_RESPONSE_DELETE,
+                                     s(tr_static_cstr("Delete the selected theme file (your themes only)")));
+        delete_btn.add_css_class("destructive-action");
+        b.append(&buttons);
 
-    let fonts_title = gtk::gtk_label_new(tr_static("Your fonts, over any theme"));
-    gtk::gtk_widget_add_css_class(fonts_title, c"dialog-section".as_ptr());
-    gtk::gtk_label_set_xalign(fonts_title.cast(), 0.0);
-    gtk::gtk_widget_set_margin_top(fonts_title, 6);
-    append(b, fonts_title);
-    append(b, fonts_grid(d));
+        let fonts_title = gtk::Label::new(Some(s(tr_static_cstr("Your fonts, over any theme"))));
+        fonts_title.add_css_class("dialog-section");
+        fonts_title.set_xalign(0.0);
+        fonts_title.set_margin_top(6);
+        b.append(&fonts_title);
+        let (grid, family, size) = fonts_grid();
+        b.append(&grid);
 
-    connect(list.cast(), c"row-selected", on_row_selected as *const (), d.cast());
-    connect(list.cast(), c"row-activated", on_row_activated as *const (), dialog);
-    fill_list(d, (*d).original_name);
-    update_font_fields(d);
-    d
-}
+        let page = Rc::new(Page {
+            app,
+            widget: b,
+            list: list.clone(),
+            edit_btn,
+            delete_btn,
+            family,
+            size,
+            updating: Cell::new(false),
+            row_selected: RefCell::new(None),
+            st: RefCell::new(PageState {
+                themes: Vec::new(),
+                original_name: original_name.clone(),
+                fonts: original_fonts.clone(),
+                original_fonts,
+                family_timer: None,
+                to_edit: None,
+            }),
+        });
+        for r in 0..FONT_COUNT {
+            page.family[r].connect_changed(glib::clone!(#[weak] page, move |_| on_family_changed(&page)));
+            page.size[r].connect_value_changed(glib::clone!(#[weak] page, move |_| on_size_changed(&page, r)));
+        }
+        let id = list.connect_row_selected(glib::clone!(#[weak] page, move |_, row| on_row_selected(&page, row)));
+        page.row_selected.replace(Some(id));
+        list.connect_row_activated(glib::clone!(#[weak] dialog, move |_, _| dialog.response(APP_RESPONSE_OK)));
+        fill_list(&page, original_name.to_bytes());
+        update_font_fields(&page);
+        ThemesPage(page)
+    }
 
-/// # Safety
-/// `page` is a ThemesPage.
-pub unsafe extern "C" fn themes_page_widget(page: *mut ThemesPage) -> *mut Widget {
-    (*page).widget
-}
+    /// The page's widget, put in the dialog by the caller
+    pub fn widget(&self) -> gtk::Widget {
+        self.0.widget.clone().upcast()
+    }
 
-/// # Safety
-/// `page` is a ThemesPage.
-pub unsafe extern "C" fn themes_page_focus(page: *mut ThemesPage) -> *mut Widget {
-    let sel = gtk::gtk_list_box_get_selected_row((*page).list);
-    if sel.is_null() {
-        (*page).list.cast()
-    } else {
-        sel.cast()
+    /// The widget to focus: the selected row, or the list
+    pub fn focus(&self) -> gtk::Widget {
+        match self.0.list.selected_row() {
+            Some(row) => row.upcast(),
+            None => self.0.list.clone().upcast(),
+        }
+    }
+
+    /// Act on a response of the dialog: None when it is not one of the
+    /// page's, else whether the dialog closes (keeping the changes)
+    pub fn handle(&self, response: c_int) -> Option<bool> {
+        let p = &*self.0;
+        flush_families(p);
+        let t = selected_theme(p);
+        let user_file = t.and_then(|(name, path)| path.map(|p| (name, p)));
+        let mut close = false;
+        match response {
+            THEMES_RESPONSE_SAVE_AS => save_as(p),
+            THEMES_RESPONSE_FROM_IMAGE => save_from_image(p),
+            THEMES_RESPONSE_DELETE => {
+                if let Some((name, path)) = &user_file {
+                    let msg = printf_strs(&tr("Delete the theme “%1$s” and its file %2$s?"),
+                                          &[name.to_bytes(), path.to_bytes()]);
+                    if confirm(p.app, s(tr_static_cstr("Delete Theme")), &lossy(&msg), s(tr_static_cstr("_Delete"))) {
+                        let _ = std::fs::remove_file(crate::glib::path_from_bytes(path.to_bytes()));
+                        fill_list(p, THEME_DEFAULT_NAME.to_bytes());
+                        on_row_selected(p, p.list.selected_row().as_ref());
+                    }
+                }
+            }
+            THEMES_RESPONSE_EDIT => {
+                if let Some((_, path)) = user_file {
+                    p.st.borrow_mut().to_edit = Some(path);
+                    close = true;
+                }
+            }
+            _ => return None,
+        }
+        Some(close)
+    }
+
+    /// The dialog answered: keep saves the theme and fonts shown, else the
+    /// look before comes back
+    pub fn finish(&self, keep: bool) {
+        let p = &*self.0;
+        flush_families(p);
+        if keep {
+            save_choice(current_name().to_bytes());
+            save_fonts(&user_fonts(p));
+        } else {
+            let (name, fonts) = {
+                let st = p.st.borrow();
+                (st.original_name.clone(), st.original_fonts.clone())
+            };
+            if set_theme(name.to_bytes(), &fonts).is_ok() {
+                // Back to what was shown before
+                themes_refresh(p.app, current_dark());
+            }
+        }
+        if let Some(id) = p.row_selected.take() {
+            p.list.disconnect(id);
+        }
+    }
+
+    /// Once the dialog is gone: the theme file to edit opened in a tab
+    pub fn free(self) {
+        let p = &*self.0;
+        let (timer, to_edit) = {
+            let mut st = p.st.borrow_mut();
+            (st.family_timer.take(), st.to_edit.take())
+        };
+        if let Some(id) = timer {
+            id.remove();
+        }
+        if let Some(path) = to_edit {
+            let base = crate::glib::cstring(crate::glib::basename(path.to_bytes()));
+            // SAFETY: the application; C strings
+            unsafe { editor_open_file(p.app, base.as_ptr(), path.as_ptr()) };
+        }
     }
 }
 
 /// The new theme holds the fonts: no override needed
-unsafe fn show_new_theme(d: *mut ThemesPage, name: *const c_char) {
-    font_choice_clear(&mut (*d).fonts);
-    fill_list(d, name);
-    set_theme(name, &(*d).fonts, null_mut());
-    update_font_fields(d);
+fn show_new_theme(p: &Page, name: &[u8]) {
+    font_choice_clear(&mut p.st.borrow_mut().fonts);
+    fill_list(p, name);
+    let _ = set_theme(name, &user_fonts(p));
+    update_font_fields(p);
 }
 
-unsafe fn save_as(d: *mut ThemesPage) {
-    let app = (*d).app;
-    let suggestion = glib::g_strdup_printf(tr("%s (mine)").as_ptr(), current_name());
-    let name = prompt_name(app, suggestion);
-    glib::g_free(suggestion.cast());
-    let builtin = theme_store_find(&(*d).themes, bytes(name)).is_some_and(|t| t.path.is_none());
-    if !name.is_null() && builtin {
-        notice(app, tr_static("Theme Not Saved"), tr_static("A built-in theme has this name: choose another one."));
-    } else if !name.is_null() {
-        match theme_store_save_current(&theme_store_user_dir(), bytes(name), current_dark() != FALSE) {
-            Err(e) => {
-                let message = crate::glib::cstring(e.message().as_bytes());
-                let msg = glib::g_strdup_printf(tr("The theme could not be saved: %s").as_ptr(), message.as_ptr());
-                notice(app, tr_static("Theme Not Saved"), msg);
-                glib::g_free(msg.cast());
-            }
-            Ok(_) => show_new_theme(d, name),
+fn builtin_name(p: &Page, name: &[u8]) -> bool {
+    theme_store_find(&p.st.borrow().themes, name).is_some_and(|t| t.path.is_none())
+}
+
+fn save_as(p: &Page) {
+    let app = p.app;
+    let suggestion = lossy(&printf_s(&tr("%s (mine)"), current_name().to_bytes()));
+    let Some(name) = prompt_name(app, &suggestion) else { return };
+    if builtin_name(p, name.as_bytes()) {
+        notice(app, s(tr_static_cstr("Theme Not Saved")), s(tr_static_cstr("A built-in theme has this name: choose another one.")));
+        return;
+    }
+    match theme_store_save_current(&theme_store_user_dir(), name.as_bytes(), current_dark()) {
+        Err(e) => {
+            let msg = printf_s(&tr("The theme could not be saved: %s"), e.message().as_bytes());
+            notice(app, s(tr_static_cstr("Theme Not Saved")), &lossy(&msg));
         }
+        Ok(_) => show_new_theme(p, name.as_bytes()),
     }
-    glib::g_free(name.cast());
 }
 
-/// An image path and a theme name typed by the user (caller frees both);
-/// None if cancelled or one is empty
-unsafe fn prompt_image(app: *mut AppData) -> Option<(*mut c_char, *mut c_char)> {
-    let row = tree_nav_selected(app);
-    let selected = if !row.is_null() && !(*row).path.is_null() && is_image_file(crate::glib::cstr((*row).path).unwrap_or_default()) {
-        (*row).path as *const c_char
-    } else {
-        c"".as_ptr()
-    };
-    let dlg = dialog_new(tr_static("Theme from Image"), app,
-                         &[(tr_static("_Cancel"), APP_RESPONSE_CANCEL), (tr_static("_Create"), APP_RESPONSE_OK)]);
-    app_dialog_set_default_response(dlg.cast(), APP_RESPONSE_OK);
+/// An image path and a theme name typed by the user; None if cancelled
+/// or one is empty
+fn prompt_image(app: *mut AppData) -> Option<(String, String)> {
+    let selected = tree_nav_selected_row(app)
+        .map(|r| r.path_bytes())
+        .filter(|p| !p.is_empty() && is_image_file(p))
+        .unwrap_or_default();
+    let dlg = dialog_new(s(tr_static_cstr("Theme from Image")), app,
+                         &[(s(tr_static_cstr("_Cancel")), APP_RESPONSE_CANCEL), (s(tr_static_cstr("_Create")), APP_RESPONSE_OK)]);
+    dlg.set_default_response(APP_RESPONSE_OK);
     let b = padded_box(8);
-    append(b, message_label(tr_static("Create a theme from the colours of the image file:")));
-    let path_entry = entry_new(selected);
-    append(b, path_entry);
-    append(b, message_label(tr_static("Named:")));
-    let base = glib::g_path_get_basename(if *selected != 0 { selected } else { c"Image".as_ptr() });
-    let dot = libc::strrchr(base, b'.' as c_int);
-    if !dot.is_null() && dot != base {
-        *dot = 0;
+    b.append(&message_label(s(tr_static_cstr("Create a theme from the colours of the image file:"))));
+    let path_entry = entry_new(&lossy(&selected));
+    b.append(&path_entry);
+    b.append(&message_label(s(tr_static_cstr("Named:"))));
+    let base = crate::glib::basename(if selected.is_empty() { b"Image" } else { &selected });
+    let base = match base.iter().rposition(|&c| c == b'.') {
+        Some(dot) if dot > 0 => &base[..dot],
+        _ => base,
+    };
+    let name_entry = entry_new(&lossy(base));
+    b.append(&name_entry);
+    dlg.content_area().append(&b);
+    let focus = if selected.is_empty() { &path_entry } else { &name_entry };
+    let mut answer = None;
+    if dlg.run(Some(focus)) == APP_RESPONSE_OK {
+        answer = Some((entry_text(&path_entry), entry_text(&name_entry)));
     }
-    let name_entry = entry_new(base);
-    glib::g_free(base.cast());
-    append(b, name_entry);
-    append(app_dialog_get_content_area(dlg.cast()), b);
-    let mut path = null_mut();
-    let mut name = null_mut();
-    if app_dialog_run(dlg.cast(), if *selected != 0 { name_entry } else { path_entry }) == APP_RESPONSE_OK {
-        path = entry_text(path_entry);
-        name = entry_text(name_entry);
-    }
-    app_dialog_destroy(dlg.cast());
-    if path.is_null() || *path == 0 || *name == 0 {
-        glib::g_free(path.cast());
-        glib::g_free(name.cast());
-        return None;
-    }
-    Some((path, name))
+    dlg.destroy();
+    answer.filter(|(path, name)| !path.is_empty() && !name.is_empty())
 }
 
 /// Colours of an image file (scaled down: the main colours are enough)
-unsafe fn derive_from_file(path: *const c_char) -> Option<ImageTheme> {
-    let Some(pix_ref) = image_from_file(CStr::from_ptr(path).to_bytes(), 512) else { return None };
-    let pix = gtk4::glib::object::ObjectType::as_ptr(&pix_ref);
-    let theme = if pixbuf::gdk_pixbuf_get_bits_per_sample(pix) == 8 {
-        let pixels = pixbuf::gdk_pixbuf_read_pixels(pix);
-        let pixels = std::slice::from_raw_parts(pixels, pixbuf::gdk_pixbuf_get_byte_length(pix));
-        image_theme_derive(pixels, pixbuf::gdk_pixbuf_get_width(pix), pixbuf::gdk_pixbuf_get_height(pix),
-                           pixbuf::gdk_pixbuf_get_rowstride(pix), pixbuf::gdk_pixbuf_get_n_channels(pix))
-    } else {
-        None
-    };
-    drop(pix_ref);
-    theme
+fn derive_from_file(path: &str) -> Option<ImageTheme> {
+    let pix = image_from_file(path.as_bytes(), 512)?;
+    if pix.bits_per_sample() != 8 {
+        return None;
+    }
+    let pixels = pix.read_pixel_bytes();
+    image_theme_derive(&pixels, pix.width(), pix.height(), pix.rowstride(), pix.n_channels())
 }
 
-unsafe fn save_from_image(d: *mut ThemesPage) {
-    let app = (*d).app;
-    let Some((path, name)) = prompt_image(app) else {
-        return;
-    };
-    let builtin = theme_store_find(&(*d).themes, bytes(name)).is_some_and(|t| t.path.is_none());
-    let colors = if builtin { None } else { derive_from_file(path) };
+fn save_from_image(p: &Page) {
+    let app = p.app;
+    let Some((path, name)) = prompt_image(app) else { return };
+    let builtin = builtin_name(p, name.as_bytes());
+    let colors = if builtin { None } else { derive_from_file(&path) };
     if builtin {
-        notice(app, tr_static("Theme Not Created"), tr_static("A built-in theme has this name: choose another one."));
+        notice(app, s(tr_static_cstr("Theme Not Created")), s(tr_static_cstr("A built-in theme has this name: choose another one.")));
     } else if let Some(colors) = colors {
         // The current look with the image's colours, saved as a new theme
         for r in 0..PAL_COUNT {
             palette_set(r, colors.color(r as usize).as_bytes());
         }
-        match theme_store_save_current(&theme_store_user_dir(), bytes(name), colors.dark) {
+        match theme_store_save_current(&theme_store_user_dir(), name.as_bytes(), colors.dark) {
             Err(e) => {
-                let message = crate::glib::cstring(e.message().as_bytes());
-                let msg = glib::g_strdup_printf(tr("The theme could not be saved: %s").as_ptr(), message.as_ptr());
-                notice(app, tr_static("Theme Not Created"), msg);
-                glib::g_free(msg.cast());
-                set_theme(current_name(), &(*d).fonts, null_mut());
+                let msg = printf_s(&tr("The theme could not be saved: %s"), e.message().as_bytes());
+                notice(app, s(tr_static_cstr("Theme Not Created")), &lossy(&msg));
+                let _ = set_theme(current_name().to_bytes(), &user_fonts(p));
             }
-            Ok(_) => show_new_theme(d, name),
+            Ok(_) => show_new_theme(p, name.as_bytes()),
         }
         themes_refresh(app, current_dark());
     } else {
-        let msg = glib::g_strdup_printf(tr("%s cannot be read as an image (or has no opaque pixel).").as_ptr(), path);
-        notice(app, tr_static("Theme Not Created"), msg);
-        glib::g_free(msg.cast());
-    }
-    glib::g_free(path.cast());
-    glib::g_free(name.cast());
-}
-
-/// # Safety
-/// `page` is a ThemesPage, `close` writable.
-pub unsafe extern "C" fn themes_page_handle(page: *mut ThemesPage, response: c_int, close: *mut Gboolean) -> Gboolean {
-    let d = page;
-    *close = FALSE;
-    flush_families(d);
-    let t = selected_theme(d);
-    let user_file = t.as_ref().and_then(|(name, path)| path.as_ref().map(|p| (name.clone(), p.clone())));
-    match response {
-        THEMES_RESPONSE_SAVE_AS => save_as(d),
-        THEMES_RESPONSE_FROM_IMAGE => save_from_image(d),
-        THEMES_RESPONSE_DELETE => {
-            if let Some((name, path)) = &user_file {
-                let msg = glib::g_strdup_printf(tr("Delete the theme “%1$s” and its file %2$s?").as_ptr(), name.as_ptr(),
-                                                path.as_ptr());
-                if confirm((*d).app, tr_static("Delete Theme"), msg, tr_static("_Delete")) {
-                    g_remove(path.as_ptr());
-                    fill_list(d, THEME_DEFAULT_NAME.as_ptr());
-                    on_row_selected((*d).list, gtk::gtk_list_box_get_selected_row((*d).list), d.cast());
-                }
-                glib::g_free(msg.cast());
-            }
-        }
-        THEMES_RESPONSE_EDIT => {
-            if let Some((_, path)) = &user_file {
-                glib::g_free((*d).to_edit.cast());
-                (*d).to_edit = glib::g_strdup(path.as_ptr());
-                *close = TRUE;
-            }
-        }
-        _ => return FALSE,
-    }
-    TRUE
-}
-
-/// # Safety
-/// `page` is a ThemesPage.
-pub unsafe extern "C" fn themes_page_finish(page: *mut ThemesPage, keep: Gboolean) {
-    flush_families(page);
-    if keep != FALSE {
-        save_choice(current_name());
-        save_fonts(&(*page).fonts);
-    } else if set_theme((*page).original_name, &(*page).original_fonts, null_mut()) {
-        // Back to what was shown before
-        themes_refresh((*page).app, current_dark());
-    }
-    gobject::g_signal_handlers_disconnect_matched((*page).list.cast(),
-                                                  gobject::G_SIGNAL_MATCH_FUNC | gobject::G_SIGNAL_MATCH_DATA, 0, 0,
-                                                  null_mut(), on_row_selected as *mut c_void, page.cast());
-}
-
-/// # Safety
-/// `page` is NULL or a ThemesPage, not used after.
-pub unsafe extern "C" fn themes_page_free(page: *mut ThemesPage) {
-    if page.is_null() {
-        return;
-    }
-    let p = Box::from_raw(page);
-    if p.family_timer != 0 {
-        glib::g_source_remove(p.family_timer);
-    }
-    glib::g_free(p.original_name.cast());
-    if !p.to_edit.is_null() {
-        let base = glib::g_path_get_basename(p.to_edit);
-        editor_open_file(p.app, base, p.to_edit);
-        glib::g_free(base.cast());
-        glib::g_free(p.to_edit.cast());
+        let msg = printf_s(&tr("%s cannot be read as an image (or has no opaque pixel)."), path.as_bytes());
+        notice(app, s(tr_static_cstr("Theme Not Created")), &lossy(&msg));
     }
 }

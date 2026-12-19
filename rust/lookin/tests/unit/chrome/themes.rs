@@ -23,6 +23,7 @@ use lookin::theme::fonts::{fonts_family, fonts_size};
 use lookin::theme::palette::{palette_color, PAL_BG_VIEW};
 use lookin::theme::theme_store::{theme_store_choice_path, theme_store_list, theme_store_user_dir};
 use lookin::widgets::dialog::*;
+use gtk4::glib::object::ObjectType;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
@@ -48,11 +49,6 @@ pub const SUITE: Suite = Suite {
 /// THEME_DEFAULT_NAME (theme_store.rs)
 const THEME_DEFAULT_NAME: &str = "Dark Modern";
 use lookin::theme::fonts::{FONTS_MAX_SIZE, FONT_CODE, FONT_UI};
-/// THEMES_RESPONSE_* (themes.rs)
-const THEMES_RESPONSE_SAVE_AS: c_int = 1;
-const THEMES_RESPONSE_EDIT: c_int = 2;
-const THEMES_RESPONSE_DELETE: c_int = 3;
-const THEMES_RESPONSE_FROM_IMAGE: c_int = 4;
 use lookin::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE, APP_RESPONSE_OK};
 
 thread_local! {
@@ -70,7 +66,7 @@ thread_local! {
     static ANSWER_PATH: RefCell<Option<String>> = const { RefCell::new(None) };
     static NEXT_TIME: Cell<libc::time_t> = const { Cell::new(1000000000) };
     static DIALOG: Cell<*mut GtkWidget> = const { Cell::new(null_mut()) };
-    static PAGE: Cell<*mut ThemesPage> = const { Cell::new(null_mut()) };
+    static PAGE: RefCell<Option<ThemesPage>> = const { RefCell::new(None) };
     static PW: Cell<*mut GtkWidget> = const { Cell::new(null_mut()) };
     static RESPONSES: RefCell<String> = const { RefCell::new(String::new()) };
 }
@@ -292,27 +288,20 @@ fn prefer_dark() -> bool {
 }
 
 fn current_name() -> String {
-    // SAFETY: the name kept by the module
-    unsafe { borrowed(themes_current_name()) }.unwrap().to_owned()
+    themes_current_name()
 }
 
 fn bg_view() -> String {
     palette_color(PAL_BG_VIEW as c_int).as_str().to_owned()
 }
 
-/// themes_apply(): its result; with_error: the error asked (and freed)
+/// themes_apply(): its result; with_error: whether it gave an error
 fn apply_theme(app: *mut AppData, name: &str, remember: bool, error: Option<&mut bool>) -> bool {
-    let n = cstr(name);
-    let mut err: *mut gffi::GError = null_mut();
-    let want = error.is_some();
-    // SAFETY: NULL or the AppData, a C string, NULL or an error slot
-    let ok = unsafe { themes_apply(app, n.as_ptr(), remember as c_int, if want { (&mut err as *mut *mut gffi::GError).cast() } else { null_mut() }) } != 0;
+    let r = themes_apply(app, name.as_bytes(), remember);
     if let Some(e) = error {
-        *e = !err.is_null();
-        // SAFETY: NULL or an error owned
-        unsafe { gffi::g_clear_error(&mut err) };
+        *e = r.is_err();
     }
-    ok
+    r.is_ok()
 }
 
 fn apply() {
@@ -344,17 +333,13 @@ fn apply() {
     // No application: applied, no event
     assert!(apply_theme(null_mut(), "Dark Modern", true, None));
     assert_eq!(take(&EVENTS), "");
-    // SAFETY: NULL, the AppData
-    unsafe {
-        themes_refresh(null_mut(), 1);
-        themes_refresh(app, 1);
-    }
+    themes_refresh(null_mut(), true);
+    themes_refresh(app, true);
     assert_eq!(take(&EVENTS), "[git][files][stale]");
 }
 
 fn zoom_by(d: c_int) {
-    // SAFETY: the AppData
-    unsafe { themes_zoom(app(), d) };
+    themes_zoom(app(), d);
 }
 
 fn zoom() {
@@ -383,8 +368,7 @@ fn zoom() {
 }
 
 fn files_changed() {
-    // SAFETY: the AppData
-    unsafe { themes_on_files_changed(app()) };
+    themes_on_files_changed(app());
 }
 
 fn file_edited() {
@@ -431,8 +415,16 @@ unsafe extern "C" fn on_response(_d: *mut c_void, r: c_int, _data: *mut c_void) 
     push(&RESPONSES, &format!("[{r}]"));
 }
 
-fn page() -> *mut ThemesPage {
-    PAGE.get()
+fn with_page<R>(f: impl FnOnce(&ThemesPage) -> R) -> R {
+    // The page taken out while it acts: its dialogs run nested main loops
+    let page = PAGE.with(|p| p.borrow_mut().take()).expect("a page open");
+    let r = f(&page);
+    PAGE.with(|p| *p.borrow_mut() = Some(page));
+    r
+}
+
+fn page_focus() -> *mut GtkWidget {
+    with_page(|p| p.focus().as_ptr())
 }
 
 fn pw() -> *mut GtkWidget {
@@ -456,22 +448,21 @@ fn page_open() {
             None,
             0,
         );
-        let page = themes_page_new(app(), dialog.cast());
-        PAGE.set(page);
-        let w = themes_page_widget(page);
+        let d: gtk4::glib::translate::Borrowed<AppDialog> = gtk4::glib::translate::from_glib_borrow(dialog.cast());
+        let page = ThemesPage::new(app(), &d);
+        let w = page.widget().as_ptr();
+        PAGE.with(|p| *p.borrow_mut() = Some(page));
         PW.set(w);
         g::gtk_box_append(app_dialog_get_content_area(dialog.cast()).cast(), w);
     }
 }
 
 fn page_close(keep: bool) {
-    // SAFETY: the page and its dialog
-    unsafe {
-        themes_page_finish(page(), keep as c_int);
-        app_dialog_destroy(DIALOG.get().cast());
-        themes_page_free(page());
-    }
-    PAGE.set(null_mut());
+    with_page(|p| p.finish(keep));
+    // SAFETY: the page's dialog
+    unsafe { app_dialog_destroy(DIALOG.get().cast()) };
+    let page = PAGE.with(|p| p.borrow_mut().take()).expect("a page open");
+    page.free();
 }
 
 fn list() -> *mut GtkListBox {
@@ -555,11 +546,16 @@ fn select(r: *mut GtkWidget) {
 }
 
 fn handle(response: c_int, close: &mut bool) -> bool {
-    let mut c: gffi::gboolean = *close as gffi::gboolean;
-    // SAFETY: the page, the slot written
-    let r = unsafe { themes_page_handle(page(), response, &mut c) } != 0;
-    *close = c != 0;
-    r
+    match with_page(|p| p.handle(response)) {
+        Some(c) => {
+            *close = c;
+            true
+        }
+        None => {
+            *close = false;
+            false
+        }
+    }
 }
 
 fn page_case() {
@@ -579,8 +575,7 @@ fn page_case() {
     assert_eq!(summary("Dark Modern"), "Dark · built-in · in use");
     assert_eq!(summary("Mine"), "Light · your theme, mine.ini");
     assert!(selected_row() == row_of("Dark Modern"));
-    // SAFETY: the page
-    assert!(unsafe { themes_page_focus(page()) } == row_of("Dark Modern"));
+    assert!(page_focus() == row_of("Dark Modern"));
     assert!(!sensitive(button("_Edit")));
     assert!(!sensitive(button("_Delete")));
     assert_ne!(bg_view(), "#fafafa");
@@ -596,7 +591,7 @@ fn page_case() {
     // SAFETY: the page's list; the page
     unsafe {
         g::gtk_list_box_unselect_all(list());
-        assert!(themes_page_focus(page()) == list().cast());
+        assert!(page_focus() == list().cast());
     }
     // A row activated, a page button clicked: responses of the dialog
     // SAFETY: the list and its row (row-activated takes a GtkListBoxRow*);

@@ -4,10 +4,7 @@
 //! The values are kept in settings.ini (settings_store).
 
 use crate::workspace::workspace::{workspace_set_preview_minimap, workspace_set_preview_tagbar};
-use crate::chrome::themes::{
-    themes_page_finish, themes_page_focus, themes_page_free, themes_page_handle, themes_page_new, themes_page_widget,
-    ThemesPage,
-};
+use crate::chrome::themes::ThemesPage;
 use crate::chrome::topbar::{topbar_set_clock, topbar_set_timer, topbar_set_timer_expiry};
 use crate::core::app_events::{app_emit, APP_EVENT_CHROME_CHANGED};
 use crate::core::app_types::AppData;
@@ -73,7 +70,7 @@ struct Preferences {
     app: *mut AppData,
     dialog: AppDialog,
     stack: gtk::Stack,
-    themes: *mut ThemesPage,
+    themes: ThemesPage,
     mode: gtk::DropDown, // Notepad, Vim, Emacs
     line_numbers: gtk::CheckButton,
     wrap: gtk::CheckButton,
@@ -99,13 +96,6 @@ struct Preferences {
     auto_tagbar: gtk::DropDown,
     auto_place: gtk::DropDown,       // PLACE_CHOICES
     ssh: gtk::DropDown,              // SSH_CHOICES
-}
-
-/// A widget of the themes page, or None
-fn widget_of(w: *mut gtk::ffi::GtkWidget) -> Option<gtk::Widget> {
-    // SAFETY: NULL or a live widget (borrowed, then referenced: a floating
-    // one is not sunk)
-    (!w.is_null()).then(|| (*unsafe { from_glib_borrow::<_, gtk::Widget>(w) }).clone())
 }
 
 /// A translated string (tr_static_cstr()) as a &str
@@ -600,8 +590,7 @@ fn remember_section(p: &Preferences) {
 fn page_focus(p: &Preferences) -> Option<gtk::Widget> {
     let name = p.stack.visible_child_name()?;
     match name.as_str() {
-        // SAFETY: the themes page of this dialog
-        "appearance" => widget_of(unsafe { themes_page_focus(p.themes) }),
+        "appearance" => Some(p.themes.focus()),
         "editor" => Some(p.mode.clone().upcast()),
         "window" => Some(p.width.clone().upcast()),
         "layouts" => Some(p.auto_terminal.clone().upcast()),
@@ -634,13 +623,9 @@ pub fn show(app: *mut AppData, section: Option<&str>) {
 
     let stack = gtk::Stack::new();
     stack.set_hexpand(true);
-    // SAFETY: the application and this dialog (an AppDialog)
-    let themes = unsafe { themes_page_new(app, dialog.as_ptr().cast()) };
+    let themes = ThemesPage::new(app, &dialog);
     let appearance = page_box();
-    // SAFETY: the page just made
-    if let Some(w) = widget_of(unsafe { themes_page_widget(themes) }) {
-        appearance.append(&w);
-    }
+    appearance.append(&themes.widget());
     stack.add_titled(&appearance, Some(s(PREFERENCES_APPEARANCE)), s(tr_static_cstr("Appearance")));
     let (editor, mode, checks, ruler, ruler_column) = editor_page(a);
     stack.add_titled(&editor, Some("editor"), s(tr_static_cstr("Editor")));
@@ -678,10 +663,8 @@ pub fn show(app: *mut AppData, section: Option<&str>) {
     let mut lsp_to_edit = None;
     loop {
         let resp = p.dialog.run(page_focus(&p).as_ref());
-        let mut close = FALSE;
-        // SAFETY: the themes page of this dialog
-        if unsafe { themes_page_handle(p.themes, resp, &mut close) } != FALSE {
-            if close != FALSE {
+        if let Some(close) = p.themes.handle(resp) {
+            if close {
                 keep = true;
                 break;
             }
@@ -698,14 +681,12 @@ pub fn show(app: *mut AppData, section: Option<&str>) {
         }
     }
     remember_section(&p);
-    // SAFETY: the themes page of this dialog
-    unsafe { themes_page_finish(p.themes, keep as Gboolean) };
+    p.themes.finish(keep);
     if keep {
         save_settings(&p);
     }
     p.dialog.destroy();
-    // SAFETY: the themes page, not used after
-    unsafe { themes_page_free(p.themes) };
+    p.themes.free();
     if let Some(path) = lsp_to_edit {
         let full = crate::glib::cstring(crate::glib::path_bytes(&path).as_ref());
         // SAFETY: the application; C strings
