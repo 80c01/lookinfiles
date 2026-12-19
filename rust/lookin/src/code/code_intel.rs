@@ -83,12 +83,16 @@ pub struct PrepareRenameAnswer<'a> {
     pub end_line: c_int,
     pub end_col: c_int,
 }
-pub type CodeIntelEditsFunc = Option<unsafe fn(app: *mut AppData, tab: *mut EditorTab, answered: Gboolean,
-                                               edits: Option<&[LspTextEdit]>, utf8: Gboolean, data: *mut c_void)>;
-pub type CodeIntelActionsFunc = Option<unsafe fn(app: *mut AppData, tab: *mut EditorTab, actions: Option<&[LspCodeAction]>,
-                                                 utf8: Gboolean, data: *mut c_void)>;
-pub type CodeIntelActionFunc = Option<unsafe fn(app: *mut AppData, tab: *mut EditorTab, action: Option<&LspCodeAction>,
-                                                utf8: Gboolean, data: *mut c_void)>;
+/// Called with whether the server answered, its edits and whether it
+/// counts bytes; dropped unanswered when the tab closes or the request
+/// fails (the same for the two below)
+pub type CodeIntelEditsFunc = Box<dyn FnOnce(*mut AppData, *mut EditorTab, bool, Option<&[LspTextEdit]>, bool)>;
+/// Called with the actions (None: no answer) and whether the server counts
+/// bytes
+pub type CodeIntelActionsFunc = Box<dyn FnOnce(*mut AppData, *mut EditorTab, Option<&[LspCodeAction]>, bool)>;
+/// Called with the resolved action (None: no answer) and whether the
+/// server counts bytes
+pub type CodeIntelActionFunc = Box<dyn FnOnce(*mut AppData, *mut EditorTab, Option<&LspCodeAction>, bool)>;
 pub type CodeIntelParamsFunc = Option<unsafe extern "C" fn(app: *mut AppData, tab: *mut EditorTab, path: *const c_char,
                                                            utf8: Gboolean, data: *mut c_void) -> *mut c_char>;
 /// Called with the raw result of code_intel_request_with() (None: no
@@ -596,21 +600,15 @@ unsafe extern "C" fn on_answer(client: *mut LspClient, msg: *const LspMessage, d
         }
         Func::TextEdits(f) => {
             let edits = if answered { lsp_parse_text_edits(result) } else { None };
-            if let Some(f) = f {
-                f(app, r.tab, answered as Gboolean, edits.as_deref(), utf8, r.data);
-            }
+            f(app, r.tab, answered, edits.as_deref(), utf8 != 0);
         }
         Func::CodeActions(f) => {
             let actions = if answered { lsp_parse_code_actions(result) } else { None };
-            if let Some(f) = f {
-                f(app, r.tab, actions.as_deref(), utf8, r.data);
-            }
+            f(app, r.tab, actions.as_deref(), utf8 != 0);
         }
         Func::CodeAction(f) => {
             let action = if answered { lsp_parse_code_action(result) } else { None };
-            if let Some(f) = f {
-                f(app, r.tab, action.as_ref(), utf8, r.data);
-            }
+            f(app, r.tab, action.as_ref(), utf8 != 0);
         }
         Func::Result(f) => f(app, r.tab, result, utf8 != 0),
         Func::None => {}
@@ -963,7 +961,7 @@ pub unsafe extern "C" fn code_intel_supports(app: *mut AppData, tab: *mut Editor
 /// As code_intel_definition().
 pub unsafe fn code_intel_format(app: *mut AppData, tab: *mut EditorTab, start_line: c_int, start_index: c_int,
                                            end_line: c_int, end_index: c_int, tab_size: c_int, insert_spaces: Gboolean,
-                                           func: CodeIntelEditsFunc, data: *mut c_void) -> Gboolean {
+                                           func: CodeIntelEditsFunc) -> Gboolean {
     let range = start_line >= 0;
     let s = server_with(app, tab, CODE_INTEL_READY, if range { Capability::RangeFormatting } else { Capability::Formatting });
     if s.is_null() {
@@ -980,14 +978,14 @@ pub unsafe fn code_intel_format(app: *mut AppData, tab: *mut EditorTab, start_li
     };
     gffi::g_free(path.cast());
     let method = if range { c"textDocument/rangeFormatting" } else { c"textDocument/formatting" };
-    (send_to(app, tab, s, method, params, Func::TextEdits(func), data, None) > 0) as Gboolean
+    (send_to(app, tab, s, method, params, Func::TextEdits(func), null_mut(), None) > 0) as Gboolean
 }
 
 /// # Safety
 /// As code_intel_definition().
 pub unsafe fn code_intel_code_actions(app: *mut AppData, tab: *mut EditorTab, start_line: c_int,
                                                  start_index: c_int, end_line: c_int, end_index: c_int,
-                                                 func: CodeIntelActionsFunc, data: *mut c_void) -> Gboolean {
+                                                 func: CodeIntelActionsFunc) -> Gboolean {
     let s = server_with(app, tab, CODE_INTEL_READY, Capability::CodeAction);
     if s.is_null() {
         return FALSE;
@@ -1016,17 +1014,17 @@ pub unsafe fn code_intel_code_actions(app: *mut AppData, tab: *mut EditorTab, st
     let ec = server_column(app, s, path, end_line, end_index);
     let params = strdup(&lsp_params_code_action(cstr(path).unwrap_or_default(), start_line, sc, end_line, ec, &diags));
     gffi::g_free(path.cast());
-    (send_to(app, tab, s, c"textDocument/codeAction", params, Func::CodeActions(func), data, None) > 0) as Gboolean
+    (send_to(app, tab, s, c"textDocument/codeAction", params, Func::CodeActions(func), null_mut(), None) > 0) as Gboolean
 }
 
 /// # Safety
 /// As code_intel_definition().
 pub unsafe fn code_intel_resolve_action(app: *mut AppData, tab: *mut EditorTab, action: Option<&LspCodeAction>,
-                                        func: CodeIntelActionFunc, data: *mut c_void) -> Gboolean {
+                                        func: CodeIntelActionFunc) -> Gboolean {
     let s = if action.is_some() { server_with(app, tab, CODE_INTEL_READY, Capability::CodeActionResolve) } else { null_mut() };
     let Some(action) = action.filter(|_| !s.is_null()) else { return FALSE };
     let params = gffi::g_strdup(action.json.as_ptr());
-    (send_to(app, tab, s, c"codeAction/resolve", params, Func::CodeAction(func), data, None) > 0) as Gboolean
+    (send_to(app, tab, s, c"codeAction/resolve", params, Func::CodeAction(func), null_mut(), None) > 0) as Gboolean
 }
 
 /// # Safety

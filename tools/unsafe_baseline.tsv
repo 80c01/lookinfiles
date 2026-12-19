@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	14568	23635	4498	0	0	223
+# total	14547	23577	4488	0	0	222
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -41,14 +41,14 @@ rust/lookin/src/chrome/user_guide.rs	2	0	0	0	0	0
 rust/lookin/src/chrome/user_guide_search.rs	3	1	0	0	0	0
 rust/lookin/src/chrome/welcome_tab.rs	30	75	13	0	0	1
 rust/lookin/src/clock/clock_pill.rs	71	128	36	0	0	7
-rust/lookin/src/code/code_actions.rs	25	55	12	0	0	1
+rust/lookin/src/code/code_actions.rs	9	6	2	0	0	0
 rust/lookin/src/code/code_complete.rs	48	132	29	0	0	1
 rust/lookin/src/code/code_diag.rs	17	37	7	0	0	0
 rust/lookin/src/code/code_edits.rs	2	3	0	0	0	0
 rust/lookin/src/code/code_goto.rs	4	5	1	0	0	0
 rust/lookin/src/code/code_help.rs	48	130	30	0	0	1
 rust/lookin/src/code/code_highlight.rs	17	9	2	0	0	0
-rust/lookin/src/code/code_intel.rs	82	279	35	0	0	1
+rust/lookin/src/code/code_intel.rs	79	273	35	0	0	1
 rust/lookin/src/code/code_nav.rs	35	106	19	0	0	3
 rust/lookin/src/code/code_outline.rs	9	9	1	0	0	0
 rust/lookin/src/code/code_problems.rs	49	128	27	0	0	1
@@ -377,14 +377,14 @@ rust/lookin/tests/unit/chrome/ui.rs	12	11	3	0	0	0
 rust/lookin/tests/unit/chrome/user_guide.rs	1	1	0	0	0	0
 rust/lookin/tests/unit/chrome/welcome_tab.rs	12	12	2	0	0	0
 rust/lookin/tests/unit/clock/clock_pill.rs	31	4	0	0	0	0
-rust/lookin/tests/unit/code/code_actions.rs	16	10	1	0	0	0
+rust/lookin/tests/unit/code/code_actions.rs	15	10	1	0	0	0
 rust/lookin/tests/unit/code/code_complete.rs	15	8	1	0	0	0
 rust/lookin/tests/unit/code/code_diag.rs	9	13	2	0	0	0
 rust/lookin/tests/unit/code/code_edits.rs	7	5	0	0	0	0
 rust/lookin/tests/unit/code/code_goto.rs	12	15	2	0	0	0
 rust/lookin/tests/unit/code/code_help.rs	14	8	1	0	0	0
 rust/lookin/tests/unit/code/code_highlight.rs	6	5	0	0	0	0
-rust/lookin/tests/unit/code/code_intel.rs	38	32	3	0	0	0
+rust/lookin/tests/unit/code/code_intel.rs	37	29	3	0	0	0
 rust/lookin/tests/unit/code/code_nav.rs	23	21	3	0	0	0
 rust/lookin/tests/unit/code/code_outline.rs	8	5	0	0	0	0
 rust/lookin/tests/unit/code/code_problems.rs	8	12	1	0	0	0

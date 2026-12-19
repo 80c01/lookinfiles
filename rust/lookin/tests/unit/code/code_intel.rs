@@ -25,7 +25,7 @@ use lookin::code::code_intel::{
     code_intel_attach, code_intel_byte_index, code_intel_cancel, code_intel_code_actions, code_intel_completion,
     code_intel_completion_triggers, code_intel_definition, code_intel_detach, code_intel_hover, code_intel_provides,
     code_intel_request, code_intel_server_column, code_intel_server_label, code_intel_shutdown,
-    code_intel_signature_triggers, code_intel_utf8_positions, CODE_INTEL_READY, CODE_INTEL_RUNNING, CODE_INTEL_START,
+    code_intel_signature_triggers, code_intel_utf8_positions, CodeIntelActionsFunc, CODE_INTEL_READY, CODE_INTEL_RUNNING, CODE_INTEL_START,
 };
 use lookin::code::lsp_actions::LspCodeAction;
 use lookin::code::lsp_protocol::{LspCompletionList, LspLocation};
@@ -180,9 +180,11 @@ unsafe extern "C" fn params_doc(_app: *mut AppData, _tab: *mut EditorTab, path: 
     gstr(&format!("{{\"textDocument\":{{\"uri\":\"file://{}\"}}}}", borrowed(path).unwrap()))
 }
 
-unsafe fn on_actions(_app: *mut AppData, _tab: *mut EditorTab, actions: Option<&[LspCodeAction]>, _utf8: c_int,
-                     data: *mut c_void) {
-    calls_push(&format!("[actions {} {}]", data as usize as i32, actions.map_or(0, <[_]>::len)));
+/// An answer to code actions, logged with n
+fn on_actions(n: i32) -> CodeIntelActionsFunc {
+    Box::new(move |_app, _tab, actions: Option<&[LspCodeAction]>, _utf8| {
+        calls_push(&format!("[actions {} {}]", n, actions.map_or(0, <[_]>::len)));
+    })
 }
 
 /// Whether the server's log has the line
@@ -345,7 +347,7 @@ fn server() {
 
     // Code actions: the diagnostics they touch sent along
     // SAFETY: the world's app and tab
-    assert_ne!(unsafe { code_intel_code_actions(w.app, w.tab, 0, 0, 0, 5, Some(on_actions), data(2)) }, 0);
+    assert_ne!(unsafe { code_intel_code_actions(w.app, w.tab, 0, 0, 0, 5, on_actions(2)) }, 0);
     let (id, params) = fake_lsp::wait("textDocument/codeAction", 0);
     assert!(params.contains("\"message\":\"bad\""));
     assert!(params.contains("\"character\":4"));
@@ -354,7 +356,7 @@ fn server() {
     assert_eq!(calls(), "[actions 2 1]");
     calls_clear();
     // SAFETY: the world's app and tab
-    assert_ne!(unsafe { code_intel_code_actions(w.app, w.tab, 1, 0, 1, 3, Some(on_actions), data(3)) }, 0);
+    assert_ne!(unsafe { code_intel_code_actions(w.app, w.tab, 1, 0, 1, 3, on_actions(3)) }, 0);
     let (_, params) = fake_lsp::wait("textDocument/codeAction", 1);
     assert!(params.contains("\"diagnostics\":[]"));
 

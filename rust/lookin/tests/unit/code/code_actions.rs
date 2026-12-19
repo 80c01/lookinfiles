@@ -15,6 +15,7 @@ use crate::support::{borrowed, fake_lsp, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
+use gtk4::prelude::*;
 use lookin::code::code_actions::*;
 use lookin::code::code_intel::code_intel_shutdown;
 use lookin::core::app_types::{AppData, EditorTab};
@@ -178,19 +179,16 @@ fn indent() {
     if no_display() {
         return;
     }
-    // SAFETY: a buffer made and freed here
-    unsafe {
-        let buf = g::gtk_text_buffer_new(null_mut());
-        set_text(buf, "a\n    b\n");
-        let mut size = 0;
-        assert_ne!(code_actions_indent_spaces(buf, &mut size), 0);
-        assert_eq!(size, 4);
-        set_text(buf, "a\n\tb\n");
-        assert_eq!(code_actions_indent_spaces(buf, &mut size), 0);
-        assert_eq!(size, 8);
-        assert_ne!(code_actions_indent_spaces(null_mut(), &mut size), 0);
-        unref(buf);
-    }
+    let buf = gtk4::TextBuffer::new(None);
+    buf.set_text("a\n    b\n");
+    let (spaces, size) = code_actions_indent_spaces(Some(&buf));
+    assert!(spaces);
+    assert_eq!(size, 4);
+    buf.set_text("a\n\tb\n");
+    let (spaces, size) = code_actions_indent_spaces(Some(&buf));
+    assert!(!spaces);
+    assert_eq!(size, 8);
+    assert!(code_actions_indent_spaces(None).0);
 }
 
 fn format() {
