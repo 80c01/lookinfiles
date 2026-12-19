@@ -67,11 +67,22 @@ pub type CodeIntelSignatureFunc =
 pub type CodeIntelSymbolsFunc = Box<dyn FnOnce(*mut AppData, *mut EditorTab, Option<&[LspSymbol]>)>;
 pub type CodeIntelCompletionFunc =
     Option<unsafe fn(app: *mut AppData, tab: *mut EditorTab, list: Option<&LspCompletionList>, data: *mut c_void)>;
-pub type CodeIntelPrepareRenameFunc =
-    Option<unsafe extern "C" fn(app: *mut AppData, tab: *mut EditorTab, ok: Gboolean, placeholder: *const c_char,
-                                start_line: c_int, start_col: c_int, end_line: c_int, end_col: c_int, data: *mut c_void)>;
-pub type CodeIntelWorkspaceEditFunc =
-    Option<unsafe fn(app: *mut AppData, tab: *mut EditorTab, edit: Option<&LspWorkspaceEdit>, data: *mut c_void)>;
+/// Called with whether the symbol can be renamed, its placeholder and its
+/// range (byte columns; -1 when unknown); dropped unanswered when the tab
+/// closes or the request fails
+pub type CodeIntelPrepareRenameFunc = Box<dyn FnOnce(*mut AppData, *mut EditorTab, PrepareRenameAnswer<'_>)>;
+/// Called with the edit (None: no answer); dropped unanswered
+pub type CodeIntelWorkspaceEditFunc = Box<dyn FnOnce(*mut AppData, *mut EditorTab, Option<&LspWorkspaceEdit>)>;
+
+/// The answer to textDocument/prepareRename
+pub struct PrepareRenameAnswer<'a> {
+    pub ok: bool,
+    pub placeholder: Option<&'a CStr>,
+    pub start_line: c_int,
+    pub start_col: c_int,
+    pub end_line: c_int,
+    pub end_col: c_int,
+}
 pub type CodeIntelEditsFunc = Option<unsafe fn(app: *mut AppData, tab: *mut EditorTab, answered: Gboolean,
                                                edits: Option<&[LspTextEdit]>, utf8: Gboolean, data: *mut c_void)>;
 pub type CodeIntelActionsFunc = Option<unsafe fn(app: *mut AppData, tab: *mut EditorTab, actions: Option<&[LspCodeAction]>,
@@ -576,16 +587,12 @@ unsafe extern "C" fn on_answer(client: *mut LspClient, msg: *const LspMessage, d
                 ec = to_byte(app, path, el, ec, utf8);
                 gffi::g_free(path.cast());
             }
-            let placeholder = p.placeholder.as_ref().map_or(null(), |t| t.as_ptr());
-            if let Some(f) = f {
-                f(app, r.tab, ok as Gboolean, placeholder, sl, sc, el, ec, r.data);
-            }
+            f(app, r.tab, PrepareRenameAnswer { ok, placeholder: p.placeholder.as_deref(), start_line: sl, start_col: sc,
+                                                end_line: el, end_col: ec });
         }
         Func::Rename(f) => {
             let edit = if answered { lsp_parse_workspace_edit(result) } else { None };
-            if let Some(f) = f {
-                f(app, r.tab, edit.as_ref(), r.data);
-            }
+            f(app, r.tab, edit.as_ref());
         }
         Func::TextEdits(f) => {
             let edits = if answered { lsp_parse_text_edits(result) } else { None };
@@ -826,17 +833,16 @@ pub unsafe extern "C" fn code_intel_utf8_positions(app: *mut AppData, tab: *mut 
 
 /// # Safety
 /// As code_intel_definition().
-pub unsafe extern "C" fn code_intel_prepare_rename(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int,
-                                                   func: CodeIntelPrepareRenameFunc, data: *mut c_void) -> Gboolean {
+pub unsafe fn code_intel_prepare_rename(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int,
+                                                   func: CodeIntelPrepareRenameFunc) -> Gboolean {
     position_request(app, tab, CODE_INTEL_READY, Capability::PrepareRename, c"textDocument/prepareRename", line, index, -1,
-                     Func::PrepareRename(func), data)
+                     Func::PrepareRename(func), null_mut())
 }
 
 /// # Safety
 /// As code_intel_definition(); `new_name` NULL or a C string.
 pub unsafe fn code_intel_rename(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int,
-                                           new_name: *const c_char, func: CodeIntelWorkspaceEditFunc, data: *mut c_void)
-                                           -> Gboolean {
+                                           new_name: *const c_char, func: CodeIntelWorkspaceEditFunc) -> Gboolean {
     let s = if new_name.is_null() { null_mut() } else { server_with(app, tab, CODE_INTEL_RUNNING, Capability::Rename) };
     if s.is_null() {
         return FALSE;
@@ -845,7 +851,7 @@ pub unsafe fn code_intel_rename(app: *mut AppData, tab: *mut EditorTab, line: c_
     let column = server_column(app, s, path, line, index);
     let params = strdup(&lsp_params_rename(cstr(path).unwrap_or_default(), line, column, cstr(new_name).unwrap_or_default()));
     gffi::g_free(path.cast());
-    (send_to(app, tab, s, c"textDocument/rename", params, Func::Rename(func), data, None) > 0) as Gboolean
+    (send_to(app, tab, s, c"textDocument/rename", params, Func::Rename(func), null_mut(), None) > 0) as Gboolean
 }
 
 // --- Any request (the features added since: code_fold...) ---

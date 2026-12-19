@@ -2,35 +2,28 @@
 //! textDocument/rename (code/code_rename.rs, docs/code-nav.md): an
 //! AppDialog asks the new name, the workspace edit is applied to the open
 //! tabs and the files (code_edits.rs), a summary is shown.
-//!
-//! Written on the C API of GTK, as the C was.
 
 use crate::code::code_edits::{code_edits_apply, code_edits_line};
-use gtk4::glib::translate::from_glib_none;
 use crate::code::code_intel::{code_intel_prepare_rename, code_intel_rename, code_intel_supports_rename,
-                              code_intel_utf8_positions};
+                              code_intel_utf8_positions, PrepareRenameAnswer};
 use crate::code::code_nav::{code_nav_is_code, CodeNavMessageFunc};
 use crate::code::code_symbol::{code_lang_from_name, code_word_at};
 use crate::code::lsp_protocol::LspWorkspaceEdit;
-use crate::core::app_events::{app_emit, app_notice, APP_EVENT_STATUS_CHANGED};
+use crate::core::app_events::{app_emit, app_notice, APP_EVENT_FILES_CHANGED, APP_EVENT_STATUS_CHANGED};
 use crate::core::app_types::{AppData, EditorTab};
-use crate::gettext::{ntr, tr_static};
+use crate::gettext::{ntr, tr};
+use crate::glib::{cstr, cstring, printf, strip, Arg};
 use crate::widgets::dialog::{app_dialog_add_button, app_dialog_destroy, app_dialog_get_content_area, app_dialog_is_open,
                              app_dialog_new_empty, app_dialog_present, app_dialog_set_default_response,
-                             app_dialog_set_width};
-use gtk4::ffi as gtk;
-use gtk4::glib::ffi as gffi;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::null_mut;
-use crate::core::app_events::APP_EVENT_FILES_CHANGED;
-
-type Widget = gtk::GtkWidget;
-type Gboolean = gffi::gboolean;
-const FALSE: Gboolean = 0;
+                             app_dialog_set_width, APP_RESPONSE_CANCEL};
+use gtk4::glib;
+use gtk4::glib::translate::from_glib_none;
+use gtk4::prelude::*;
+use std::cell::RefCell;
+use std::ffi::{c_int, c_uint, CStr};
+use std::rc::Rc;
 
 const RESPONSE_RENAME: c_int = 1;
-use crate::widgets::dialog::APP_RESPONSE_CANCEL;
 
 struct RenameCtx {
     app: *mut AppData,
@@ -38,191 +31,180 @@ struct RenameCtx {
     message: CodeNavMessageFunc,
     line: c_int,
     col: c_int, // byte index
-    old_name: *mut c_char,
-    new_name: *mut c_char,
-    utf8: Gboolean,
+    old_name: Vec<u8>,
+    utf8: bool,
 }
 
-unsafe fn rename_ctx_free(ctx: *mut RenameCtx) {
-    if ctx.is_null() {
-        return;
-    }
-    let ctx = Box::from_raw(ctx);
-    gffi::g_free(ctx.old_name.cast());
-    gffi::g_free(ctx.new_name.cast());
-}
-
+/// Whether tab is still open
+///
+/// # Safety
+/// `app` is NULL or the application's data.
 unsafe fn tab_alive(app: *mut AppData, tab: *mut EditorTab) -> bool {
-    !app.is_null() && !tab.is_null() && !gffi::g_list_find((*app).editors, tab.cast()).is_null()
+    !app.is_null() && !tab.is_null() && !gtk4::glib::ffi::g_list_find((*app).editors, tab.cast()).is_null()
 }
 
-unsafe fn report_msg(ctx: &RenameCtx, msg: *const c_char) {
-    if let Some(message) = ctx.message {
-        if tab_alive(ctx.app, ctx.tab) {
-            message(ctx.tab, msg);
-        }
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-unsafe fn finish_rename_summary(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc,
-                                old_name: *const c_char, new_name: *const c_char, total_edits: c_uint,
-                                total_files: c_uint, failed: c_uint) {
-    let e_str = gffi::g_strdup_printf(ntr("%u edit", "%u edits", total_edits as u64).as_ptr(), total_edits);
-    let f_str = gffi::g_strdup_printf(ntr("%u file", "%u files", total_files as u64).as_ptr(), total_files);
-    let summary = if failed > 0 {
-        gffi::g_strdup_printf(tr_static("Renamed “%1$s” to “%2$s” (%3$s in %4$s; %5$u failed)"), old_name, new_name, e_str,
-                              f_str, failed)
-    } else {
-        gffi::g_strdup_printf(tr_static("Renamed “%1$s” to “%2$s” (%3$s in %4$s)"), old_name, new_name, e_str, f_str)
-    };
-    app_notice(app, summary, FALSE);
+/// Say msg to tab through message, when the tab is still open
+///
+/// # Safety
+/// `app` is NULL or the application's data; message takes a tab.
+unsafe fn say(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc, msg: &CStr) {
     if let Some(message) = message {
         if tab_alive(app, tab) {
-            message(tab, summary);
+            message(tab, msg.as_ptr());
         }
     }
-    gffi::g_free(summary.cast());
-    gffi::g_free(e_str.cast());
-    gffi::g_free(f_str.cast());
-    app_emit(app, APP_EVENT_FILES_CHANGED);
-    app_emit(app, APP_EVENT_STATUS_CHANGED);
 }
 
-/// After the edits: the summary (ctx freed)
-unsafe fn on_renamed(app: *mut AppData, edits: c_uint, files: c_uint, failed: c_uint, ctx: *mut RenameCtx) {
-    finish_rename_summary(app, (*ctx).tab, (*ctx).message, (*ctx).old_name, (*ctx).new_name, edits, files, failed);
-    rename_ctx_free(ctx);
+fn report_msg(ctx: &RenameCtx, msg: &CStr) {
+    // SAFETY: the context's application, tab and message function
+    unsafe { say(ctx.app, ctx.tab, ctx.message, msg) };
 }
 
-unsafe fn on_rename_edits(app: *mut AppData, _tab: *mut EditorTab, edit: Option<&LspWorkspaceEdit>, data: *mut c_void) {
-    let ctx = data as *mut RenameCtx;
+/// After the edits: the summary
+fn finish_rename_summary(ctx: &RenameCtx, new_name: &[u8], total_edits: c_uint, total_files: c_uint, failed: c_uint) {
+    let e_str = printf(&ntr("%u edit", "%u edits", total_edits as u64), &[Arg::U(total_edits)]);
+    let f_str = printf(&ntr("%u file", "%u files", total_files as u64), &[Arg::U(total_files)]);
+    let (old, new, e_str, f_str) = (cstring(&ctx.old_name), cstring(new_name), cstring(&e_str), cstring(&f_str));
+    // SAFETY: the formats take these arguments (more than printf() takes);
+    // the context's application, tab and message function
+    unsafe {
+        use gtk4::glib::ffi::g_strdup_printf;
+        let summary = if failed > 0 {
+            g_strdup_printf(tr("Renamed “%1$s” to “%2$s” (%3$s in %4$s; %5$u failed)").as_ptr(), old.as_ptr(), new.as_ptr(),
+                            e_str.as_ptr(), f_str.as_ptr(), failed)
+        } else {
+            g_strdup_printf(tr("Renamed “%1$s” to “%2$s” (%3$s in %4$s)").as_ptr(), old.as_ptr(), new.as_ptr(), e_str.as_ptr(),
+                            f_str.as_ptr())
+        };
+        let summary = cstring(&crate::glib::take(summary).unwrap_or_default());
+        app_notice(ctx.app, summary.as_ptr(), 0);
+        say(ctx.app, ctx.tab, ctx.message, &summary);
+        app_emit(ctx.app, APP_EVENT_FILES_CHANGED);
+        app_emit(ctx.app, APP_EVENT_STATUS_CHANGED);
+    }
+}
+
+/// The edit of the server: applied, then the summary
+fn on_rename_edits(app: *mut AppData, ctx: RenameCtx, new_name: Vec<u8>, edit: Option<&LspWorkspaceEdit>) {
     let Some(edit) = edit.filter(|e| !e.files.is_empty()) else {
-        report_msg(&*ctx, tr_static("No rename edits returned by language server"));
-        rename_ctx_free(ctx);
+        report_msg(&ctx, &tr("No rename edits returned by language server"));
         return;
     };
-    // SAFETY: ctx is freed by on_renamed() only
-    let done = Box::new(move |app, edits, files, failed| unsafe { on_renamed(app, edits, files, failed, ctx) });
-    code_edits_apply(app, edit, (*ctx).utf8 != 0, Some(done));
+    let utf8 = ctx.utf8;
+    let done = Box::new(move |_app, edits, files, failed| finish_rename_summary(&ctx, &new_name, edits, files, failed));
+    // SAFETY: the application of the answer
+    unsafe { code_edits_apply(app, edit, utf8, Some(done)) };
 }
 
-struct RenameDialog {
-    ctx: *mut RenameCtx,
-    dialog: *mut Widget,
-    entry: *mut Widget,
-}
-
-unsafe extern "C" fn rename_dialog_free(data: *mut c_void) {
-    let rd = Box::from_raw(data as *mut RenameDialog);
-    if !rd.ctx.is_null() {
-        rename_ctx_free(rd.ctx);
-    }
-}
-
-unsafe fn submit_rename(rd: *mut RenameDialog) {
-    let next = gffi::g_strdup(gtk::gtk_editable_get_text((*rd).entry.cast()));
-    gffi::g_strchomp(gffi::g_strchug(next));
-    if *next == 0 || gffi::g_strcmp0(next, (*(*rd).ctx).old_name) == 0 {
-        gffi::g_free(next.cast());
-        app_dialog_destroy((*rd).dialog.cast());
+/// The name of the entry, sent to the server; the dialog closed
+///
+/// # Safety
+/// `dialog` is the dialog of the entry.
+unsafe fn submit_rename(dialog: *mut gtk4::ffi::GtkWidget, entry: &gtk4::Entry, slot: &RefCell<Option<RenameCtx>>) {
+    let text = entry.text();
+    let next = strip(text.as_bytes()).to_vec();
+    let Some(ctx) = slot.borrow_mut().take_if(|ctx| !next.is_empty() && next != ctx.old_name) else {
+        app_dialog_destroy(dialog.cast());
         return;
-    }
-    let ctx = (*rd).ctx;
-    (*rd).ctx = null_mut(); // transferred to rename request
-    (*ctx).new_name = next;
-    app_dialog_destroy((*rd).dialog.cast());
-
-    if !tab_alive((*ctx).app, (*ctx).tab)
-       || code_intel_rename((*ctx).app, (*ctx).tab, (*ctx).line, (*ctx).col, (*ctx).new_name, Some(on_rename_edits),
-                            ctx.cast())
-          == FALSE
-    {
-        report_msg(&*ctx, tr_static("Could not send rename request to language server"));
-        rename_ctx_free(ctx);
-    }
-}
-
-unsafe extern "C" fn on_dialog_response(dialog: *mut Widget, response: c_int, data: *mut c_void) {
-    if response == RESPONSE_RENAME {
-        submit_rename(data as *mut RenameDialog);
-        return;
-    }
+    };
     app_dialog_destroy(dialog.cast());
-}
-
-unsafe extern "C" fn on_entry_activate(_entry: *mut gtk::GtkEntry, data: *mut c_void) {
-    submit_rename(data as *mut RenameDialog);
-}
-
-unsafe fn connect(object: *mut c_void, signal: &CStr, handler: *const (), data: *mut c_void) {
-    let handler = std::mem::transmute::<*const (), unsafe extern "C" fn()>(handler);
-    gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(handler), data, None, 0);
-}
-
-type EntryHandler = unsafe extern "C" fn(*mut gtk::GtkEntry, *mut c_void);
-type ResponseHandler = unsafe extern "C" fn(*mut Widget, c_int, *mut c_void);
-
-unsafe fn show_rename_dialog(ctx: *mut RenameCtx) {
-    let app = (*ctx).app;
-    if !tab_alive(app, (*ctx).tab) || (*app).window.is_null() || app_dialog_is_open((*app).window) != FALSE {
-        rename_ctx_free(ctx);
+    let (app, tab) = (ctx.app, ctx.tab);
+    if !tab_alive(app, tab) {
+        report_msg(&ctx, &tr("Could not send rename request to language server"));
         return;
     }
-    let rd = Box::into_raw(Box::new(RenameDialog { ctx, dialog: null_mut(), entry: null_mut() }));
-
-    (*rd).dialog = app_dialog_new_empty(tr_static("Rename Symbol"), (*app).window);
-    app_dialog_add_button((*rd).dialog.cast(), tr_static("_Cancel"), APP_RESPONSE_CANCEL);
-    app_dialog_add_button((*rd).dialog.cast(), tr_static("_Rename"), RESPONSE_RENAME);
-    app_dialog_set_width((*rd).dialog.cast(), 420);
-    app_dialog_set_default_response((*rd).dialog.cast(), RESPONSE_RENAME);
-
-    let area = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 8);
-    gtk::gtk_widget_set_margin_top(area, 14);
-    gtk::gtk_widget_set_margin_bottom(area, 14);
-    gtk::gtk_widget_set_margin_start(area, 16);
-    gtk::gtk_widget_set_margin_end(area, 16);
-    gtk::gtk_box_append(app_dialog_get_content_area((*rd).dialog.cast()).cast(), area);
-
-    let prompt = gffi::g_strdup_printf(tr_static("New name for “%s”:"), (*ctx).old_name);
-    let lbl = gtk::gtk_label_new(prompt);
-    gffi::g_free(prompt.cast());
-    gtk::gtk_label_set_xalign(lbl.cast(), 0.0);
-    gtk::gtk_box_append(area.cast(), lbl);
-
-    (*rd).entry = gtk::gtk_entry_new();
-    gtk::gtk_editable_set_text((*rd).entry.cast(), (*ctx).old_name);
-    gtk::gtk_editable_select_region((*rd).entry.cast(), 0, -1);
-    connect((*rd).entry.cast(), c"activate", on_entry_activate as EntryHandler as *const (), rd.cast());
-    gtk::gtk_box_append(area.cast(), (*rd).entry);
-
-    connect((*rd).dialog.cast(), c"response", on_dialog_response as ResponseHandler as *const (), rd.cast());
-    gobject::g_object_set_data_full((*rd).dialog.cast(), c"rename-dialog".as_ptr(), rd.cast(), Some(rename_dialog_free));
-    app_dialog_present((*rd).dialog.cast());
-    gtk::gtk_widget_grab_focus((*rd).entry);
-}
-
-#[allow(clippy::too_many_arguments)]
-unsafe extern "C" fn on_prepare_done(_app: *mut AppData, tab: *mut EditorTab, ok: Gboolean, placeholder: *const c_char,
-                                     sl: c_int, sc: c_int, el: c_int, ec: c_int, data: *mut c_void) {
-    let ctx = data as *mut RenameCtx;
-    if ok == FALSE {
-        report_msg(&*ctx, tr_static("Cannot rename the symbol at the cursor"));
-        rename_ctx_free(ctx);
-        return;
-    }
-    if !placeholder.is_null() && *placeholder != 0 {
-        gffi::g_free((*ctx).old_name.cast());
-        (*ctx).old_name = gffi::g_strdup(placeholder);
-    } else if sl >= 0 && sl == el && ec > sc && tab_alive((*ctx).app, tab) {
-        let line = code_edits_line(&from_glib_none((*tab).buffer), sl);
-        let line = line.as_bytes();
-        if ec as usize <= line.len() {
-            gffi::g_free((*ctx).old_name.cast());
-            (*ctx).old_name = crate::glib::strdup(&line[sc as usize..ec as usize]);
+    let name = cstring(&next);
+    let ctx = Rc::new(RefCell::new(Some(ctx)));
+    let answered = ctx.clone();
+    let answer = Box::new(move |app, _tab, edit: Option<&LspWorkspaceEdit>| {
+        if let Some(ctx) = answered.take() {
+            on_rename_edits(app, ctx, next, edit);
+        }
+    });
+    if code_intel_rename(app, tab, ctx.borrow().as_ref().map_or(0, |c| c.line), ctx.borrow().as_ref().map_or(0, |c| c.col),
+                         name.as_ptr(), answer) == 0
+    {
+        if let Some(ctx) = ctx.take() {
+            report_msg(&ctx, &tr("Could not send rename request to language server"));
         }
     }
-    show_rename_dialog(ctx);
+}
+
+/// The dialog asking the new name
+///
+/// # Safety
+/// The context's application and tab are valid or the tab is closed.
+unsafe fn show_rename_dialog(ctx: RenameCtx) {
+    let app = ctx.app;
+    if !tab_alive(app, ctx.tab) || (*app).window.is_null() || app_dialog_is_open((*app).window) != 0 {
+        return;
+    }
+    let dialog = app_dialog_new_empty(tr("Rename Symbol").as_ptr(), (*app).window);
+    app_dialog_add_button(dialog.cast(), tr("_Cancel").as_ptr(), APP_RESPONSE_CANCEL);
+    app_dialog_add_button(dialog.cast(), tr("_Rename").as_ptr(), RESPONSE_RENAME);
+    app_dialog_set_width(dialog.cast(), 420);
+    app_dialog_set_default_response(dialog.cast(), RESPONSE_RENAME);
+
+    let area = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
+    area.set_margin_top(14);
+    area.set_margin_bottom(14);
+    area.set_margin_start(16);
+    area.set_margin_end(16);
+    let content: gtk4::Box = from_glib_none(app_dialog_get_content_area(dialog.cast()).cast::<gtk4::ffi::GtkBox>());
+    content.append(&area);
+
+    let prompt = printf(&tr("New name for “%s”:"), &[Arg::S(&ctx.old_name)]);
+    let lbl = gtk4::Label::new(Some(&String::from_utf8_lossy(&prompt)));
+    lbl.set_xalign(0.0);
+    area.append(&lbl);
+
+    let entry = gtk4::Entry::new();
+    entry.set_text(&String::from_utf8_lossy(&ctx.old_name));
+    entry.select_region(0, -1);
+    let slot = Rc::new(RefCell::new(Some(ctx)));
+    entry.connect_activate(glib::clone!(#[strong] slot, move |entry| {
+        // SAFETY: the entry lives in the dialog
+        unsafe { submit_rename(dialog, entry, &slot) };
+    }));
+    area.append(&entry);
+
+    let widget: gtk4::Widget = from_glib_none(dialog);
+    widget.connect_local("response", false, glib::clone!(#[weak] entry, #[upgrade_or] None, move |args| {
+        let response = args.get(1).and_then(|v| v.get::<c_int>().ok()).unwrap_or(0);
+        // SAFETY: the dialog emitting the signal, with its entry
+        unsafe {
+            if response == RESPONSE_RENAME {
+                submit_rename(dialog, &entry, &slot);
+            } else {
+                app_dialog_destroy(dialog.cast());
+            }
+        }
+        None
+    }));
+    app_dialog_present(dialog.cast());
+    entry.grab_focus();
+}
+
+/// The answer to prepareRename: the dialog, with the server's name of the
+/// symbol when it gave one
+fn on_prepare_done(tab: *mut EditorTab, mut ctx: RenameCtx, p: PrepareRenameAnswer) {
+    if !p.ok {
+        report_msg(&ctx, &tr("Cannot rename the symbol at the cursor"));
+        return;
+    }
+    // SAFETY: the context's application and tab
+    unsafe {
+        if let Some(placeholder) = p.placeholder.filter(|s| !s.is_empty()) {
+            ctx.old_name = placeholder.to_bytes().to_vec();
+        } else if p.start_line >= 0 && p.start_line == p.end_line && p.end_col > p.start_col && tab_alive(ctx.app, tab) {
+            let line = code_edits_line(&from_glib_none((*tab).buffer), p.start_line);
+            let line = line.as_bytes();
+            if p.end_col as usize <= line.len() {
+                ctx.old_name = line[p.start_col as usize..p.end_col as usize].to_vec();
+            }
+        }
+        show_rename_dialog(ctx);
+    }
 }
 
 /// Start renaming the symbol under the cursor of tab. Requires a running
@@ -234,47 +216,45 @@ pub unsafe extern "C" fn code_rename_start(app: *mut AppData, tab: *mut EditorTa
     if app.is_null() || tab.is_null() || (*tab).buffer.is_null() {
         return;
     }
-    if code_nav_is_code(tab) == FALSE {
+    let tell = |text: &str| {
         if let Some(message) = message {
-            message(tab, tr_static("No code navigation for this file type"));
+            message(tab, tr(text).as_ptr());
         }
-        return;
-    }
-    if code_intel_supports_rename(app, tab) == FALSE {
-        if let Some(message) = message {
-            message(tab, tr_static("Rename requires a running language server"));
-        }
-        return;
-    }
-
-    let mut cur: gtk::GtkTextIter = std::mem::zeroed();
-    gtk::gtk_text_buffer_get_iter_at_mark((*tab).buffer, &mut cur, gtk::gtk_text_buffer_get_insert((*tab).buffer));
-    let line = gtk::gtk_text_iter_get_line(&cur);
-    let col = gtk::gtk_text_iter_get_line_index(&cur);
-
-    let line_str = code_edits_line(&from_glib_none((*tab).buffer), line);
-    let lang = code_lang_from_name(crate::glib::cstr((*tab).path).unwrap_or_default());
-    let word = match code_word_at(line_str.as_bytes(), col, lang) {
-        Some((ws, we)) => crate::glib::strdup(&line_str.as_bytes()[ws as usize..we as usize]),
-        None => null_mut(),
     };
-    if word.is_null() || *word == 0 {
-        gffi::g_free(word.cast());
-        if let Some(message) = message {
-            message(tab, tr_static("No symbol at the cursor"));
-        }
+    if code_nav_is_code(tab) == 0 {
+        tell("No code navigation for this file type");
+        return;
+    }
+    if code_intel_supports_rename(app, tab) == 0 {
+        tell("Rename requires a running language server");
         return;
     }
 
-    let ctx = Box::into_raw(Box::new(RenameCtx { app,
-                                                 tab,
-                                                 message,
-                                                 line,
-                                                 col,
-                                                 old_name: word,
-                                                 new_name: null_mut(),
-                                                 utf8: code_intel_utf8_positions(app, tab) }));
-    if code_intel_prepare_rename(app, tab, line, col, Some(on_prepare_done), ctx.cast()) == FALSE {
-        show_rename_dialog(ctx);
+    let buffer: gtk4::TextBuffer = from_glib_none((*tab).buffer);
+    let cur = buffer.iter_at_mark(&buffer.get_insert());
+    let line = cur.line();
+    let col = cur.line_index();
+
+    let line_str = code_edits_line(&buffer, line);
+    let lang = code_lang_from_name(cstr((*tab).path).unwrap_or_default());
+    let word = code_word_at(line_str.as_bytes(), col, lang).map(|(ws, we)| line_str.as_bytes()[ws as usize..we as usize].to_vec());
+    let Some(word) = word.filter(|w| !w.is_empty()) else {
+        tell("No symbol at the cursor");
+        return;
+    };
+
+    let ctx = RenameCtx { app, tab, message, line, col, old_name: word, utf8: code_intel_utf8_positions(app, tab) != 0 };
+    // The context comes back if the request cannot be sent
+    let slot = Rc::new(RefCell::new(Some(ctx)));
+    let answered = slot.clone();
+    let answer = Box::new(move |_app, tab, p: PrepareRenameAnswer| {
+        if let Some(ctx) = answered.take() {
+            on_prepare_done(tab, ctx, p);
+        }
+    });
+    if code_intel_prepare_rename(app, tab, line, col, answer) == 0 {
+        if let Some(ctx) = slot.take() {
+            show_rename_dialog(ctx);
+        }
     }
 }
