@@ -174,7 +174,7 @@ unsafe fn record_now(app: *mut AppData, notify: bool) -> bool {
 /// Not now: disabled, busy, switching, resizing or previewing
 unsafe fn quiet(app: *mut AppData, st: &LayoutHistoryState) -> bool {
     !st.enabled || st.busy || (*app).switching_ws != FALSE || panels_is_resizing(app) != FALSE
-    || layouts_preview_active() != FALSE
+    || layouts_preview_active()
 }
 
 unsafe extern "C" fn on_settle_timeout(data: *mut c_void) -> Gboolean {
@@ -313,7 +313,7 @@ unsafe fn step(app: *mut AppData, back: bool) {
     let Some(st) = state_of(app) else {
         return;
     };
-    if !st.enabled || st.busy || (*app).switching_ws != FALSE || layouts_preview_active() != FALSE {
+    if !st.enabled || st.busy || (*app).switching_ws != FALSE || layouts_preview_active() {
         return;
     }
     layout_history_flush(app);

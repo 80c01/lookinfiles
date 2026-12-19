@@ -45,6 +45,7 @@ mod vte {
     use crate::support::{borrowed, cstr, iterate, setenv, tmp_dir};
     use glib::ffi::{gboolean, gpointer};
     use gtk4::ffi as g;
+    use gtk4::prelude::*;
     use gtk4::ffi::{GtkListBox, GtkWidget};
     use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CHROME_CHANGED, APP_EVENT_COUNT,
                                    APP_EVENT_LAYOUT_CHANGED};
@@ -396,15 +397,15 @@ mod vte {
         let app = app();
         // SAFETY: the AppData and layout of the case
         unsafe {
-            assert!(layouts_preview_active() == 0);
-            let p = layouts_preview_begin(app);
-            assert!(layouts_preview_active() != 0);
+            assert!(!layouts_preview_active());
+            let mut p = layouts_preview_begin(app);
+            assert!(layouts_preview_active());
             let mut l = SavedLayout::new(b"P");
             l.term_vis = 1;
             l.files_vis = 0;
             l.terminals = c("T3");
             l.tool_tabs = c("build=p;problems=p");
-            layouts_preview_show(p, Some(&l));
+            layouts_preview_show(&mut p, Some(&l));
             assert_eq!(SHOWS.get(), 1);
             assert_eq!(terminals(), 3);
             assert!(!(*app).build_page.is_null());
@@ -412,20 +413,20 @@ mod vte {
             assert!((*app).workspaces[1].term_vis != 0);
             assert!((*app).workspaces[1].files_vis == 0);
             // The start again: the tool tabs it opened close
-            layouts_preview_show(p, None);
+            layouts_preview_show(&mut p, None);
             assert!((*app).build_page.is_null());
             assert!((*app).problems_page.is_null());
             assert!((*app).workspaces[1].term_vis == 0);
             assert!((*app).workspaces[1].files_vis != 0);
-            assert!(layouts_preview_end(p, None) == 0);
-            assert!(layouts_preview_active() == 0);
+            assert!(!layouts_preview_end(p, None));
+            assert!(!layouts_preview_active());
             assert_eq!(SWITCHES.get(), 0);
             assert_eq!(CHANGED.get(), 1); // the capture of the start
             // Ended with a layout: applied
-            let p = layouts_preview_begin(app);
-            layouts_preview_show(p, Some(&l));
-            assert!(layouts_preview_end(p, Some(&l)) != 0);
-            assert!(layouts_preview_active() == 0);
+            let mut p = layouts_preview_begin(app);
+            layouts_preview_show(&mut p, Some(&l));
+            assert!(layouts_preview_end(p, Some(&l)));
+            assert!(!layouts_preview_active());
             assert_eq!(SWITCHES.get(), 1);
             assert_eq!(CHANGED.get(), 3);
             assert_eq!(terminals(), 3);
@@ -461,13 +462,14 @@ mod vte {
         // SAFETY: the layout and widgets of the case
         unsafe {
             let mut def = layout_store_builtin_default();
-            assert_eq!(s(&layouts_default_title(&def)), Some("Default — new workspaces (built-in)"));
+            assert_eq!(layouts_default_title(&def), "Default — new workspaces (built-in)");
             def.term_vis = 1;
-            assert_eq!(s(&layouts_default_title(&def)), Some("Default — new workspaces"));
-            assert_eq!(s(&layouts_preset_title(&def)), Some("Default (built-in)"));
+            assert_eq!(layouts_default_title(&def), "Default — new workspaces");
+            assert_eq!(layouts_preset_title(&def), "Default (built-in)");
             let list = g::gtk_list_box_new();
             for _ in 0..3 {
-                let row = layouts_row_new(c"Name".as_ptr(), &def);
+                let row_obj = layouts_row_new("Name", &def);
+                let row = row_obj.upcast_ref::<gtk4::Widget>().as_ptr();
                 assert!(has_class(row, c"layout-row"));
                 let name = g::gtk_widget_get_first_child(row);
                 let summary = g::gtk_widget_get_next_sibling(name);
@@ -481,21 +483,22 @@ mod vte {
             }
             let w = window(list);
             let lb: *mut GtkListBox = list.cast();
-            layouts_list_separate_at(lb, 2);
+            let lb_obj: gtk4::ListBox = gtk4::glib::translate::from_glib_none(lb);
+            layouts_list_separate_at(&lb_obj, 2);
             spin(30);
             assert!(header(list, 0).is_null());
             assert!(header(list, 1).is_null());
             assert!(is_type(header(list, 2), g::gtk_separator_get_type()));
             // The first row never gets one, -1 removes them
-            layouts_list_separate_at(lb, 0);
+            layouts_list_separate_at(&lb_obj, 0);
             spin(30);
             for i in 0..3 {
                 assert!(header(list, i).is_null());
             }
-            layouts_list_separate_at(lb, 1);
+            layouts_list_separate_at(&lb_obj, 1);
             spin(30);
             assert!(!header(list, 1).is_null());
-            layouts_list_separate_at(lb, -1);
+            layouts_list_separate_at(&lb_obj, -1);
             g::gtk_list_box_invalidate_headers(lb);
             spin(30);
             g::gtk_window_destroy(w.cast());
