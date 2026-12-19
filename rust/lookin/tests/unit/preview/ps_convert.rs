@@ -1,7 +1,7 @@
 //! ps_convert: the command lines of Ghostscript and dvips.
 
-use crate::support::{strv, Suite};
-use lookin::preview::ps_convert::{ps_dvips_argv, ps_gs_argv};
+use crate::support::Suite;
+use lookin::preview::ps_convert::{dvips_args, gs_args};
 
 pub const SUITE: Suite = Suite {
     name: "ps_convert",
@@ -14,9 +14,12 @@ fn has(argv: &[String], s: &str) -> bool {
     argv.iter().any(|a| a == s)
 }
 
+fn strings(argv: Vec<Vec<u8>>) -> Vec<String> {
+    argv.into_iter().map(|a| String::from_utf8(a).unwrap()).collect()
+}
+
 fn gs_argv() {
-    // SAFETY: C strings; the result is a g_malloc'd strv
-    let argv = unsafe { strv(ps_gs_argv(c"/usr/bin/gs".as_ptr(), c"/tmp/a.ps".as_ptr(), c"/tmp/o.pdf".as_ptr(), 0, 20)) };
+    let argv = strings(gs_args(b"/usr/bin/gs", b"/tmp/a.ps", b"/tmp/o.pdf", false, 20));
     assert_eq!(argv[0], "/usr/bin/gs");
     assert!(has(&argv, "-dSAFER"));
     assert!(has(&argv, "-dLastPage=20"));
@@ -24,8 +27,7 @@ fn gs_argv() {
     assert!(!has(&argv, "-dEPSCrop"));
     assert_eq!(argv[argv.len() - 1], "/tmp/a.ps");
 
-    // SAFETY: as above
-    let argv = unsafe { strv(ps_gs_argv(c"gs".as_ptr(), c"/tmp/a.eps".as_ptr(), c"/tmp/o.pdf".as_ptr(), 1, 0)) };
+    let argv = strings(gs_args(b"gs", b"/tmp/a.eps", b"/tmp/o.pdf", true, 0));
     assert!(has(&argv, "-dEPSCrop"));
     for p in &argv {
         assert!(!p.starts_with("-dLastPage"));
@@ -33,8 +35,7 @@ fn gs_argv() {
 }
 
 fn dvips_argv() {
-    // SAFETY: C strings; the result is a g_malloc'd strv
-    let argv = unsafe { strv(ps_dvips_argv(c"dvips".as_ptr(), c"/tmp/a.dvi".as_ptr(), c"/tmp/o.ps".as_ptr(), 5)) };
+    let argv = strings(dvips_args(b"dvips", b"/tmp/a.dvi", b"/tmp/o.ps", 5));
     assert!(has(&argv, "-R2"));
     assert!(has(&argv, "-l=5"));
     assert_eq!(argv[argv.len() - 1], "/tmp/a.dvi");

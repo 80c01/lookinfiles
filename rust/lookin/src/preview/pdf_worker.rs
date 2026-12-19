@@ -13,6 +13,7 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
+use gtk4::glib::translate::{from_glib_none, IntoGlibPtr};
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::io::Read;
 use std::ptr::null_mut;
@@ -335,8 +336,14 @@ unsafe fn open_document(task: *mut gio::GTask, td: &mut TaskData, cancellable: *
             gio::g_task_return_boolean(task, glib::GTRUE);
             return false;
         }
-        open_path = ps_convert_to_pdf(td.full, ps_source, MAX_RENDER_PAGES, cancellable.cast(),
-                                      (&mut err as *mut *mut glib::GError).cast());
+        let cancel: Option<gtk4::gio::Cancellable> = (!cancellable.is_null()).then(|| from_glib_none(cancellable));
+        open_path = match ps_convert_to_pdf(CStr::from_ptr(td.full).to_bytes(), ps_source, MAX_RENDER_PAGES, cancel.as_ref()) {
+            Ok(pdf) => crate::glib::strdup(&pdf),
+            Err(e) => {
+                err = e.into_glib_ptr();
+                null_mut()
+            }
+        };
         if open_path.is_null() {
             if gio::g_task_return_error_if_cancelled(task) != FALSE {
                 glib::g_clear_error(&mut err);

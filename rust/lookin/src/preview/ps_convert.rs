@@ -1,9 +1,11 @@
 //! PostScript and DVI files previewed as PDF (preview/ps_convert.rs)
 
+#![forbid(unsafe_code)]
+
 use crate::gettext::tr;
-use crate::glib::{self, cstr, cstring, strdup, strv, Gboolean};
-use std::ffi::{c_char, c_int, c_void, CStr};
-use std::ptr::null_mut;
+use crate::glib::{self, Arg};
+use gtk4::gio;
+use std::ffi::c_int;
 
 /// PsSource
 pub const PS_SOURCE_POSTSCRIPT: c_int = 0;
@@ -11,40 +13,6 @@ pub const PS_SOURCE_DVI: c_int = 1;
 
 const CACHE_KEEP: usize = 16;
 const SOURCE_DVI: c_int = 1;
-
-// GIOErrorEnum
-use gtk4::gio::ffi::G_IO_ERROR_FAILED as IO_ERROR_FAILED;
-use gtk4::gio::ffi::G_IO_ERROR_NOT_FOUND as IO_ERROR_NOT_FOUND;
-// GSubprocessFlags
-const SUBPROCESS_STDOUT_PIPE: c_int = 1 << 2;
-const SUBPROCESS_STDERR_PIPE: c_int = 1 << 4;
-use gtk4::glib::ffi::G_CHECKSUM_SHA1 as CHECKSUM_SHA1;
-
-extern "C" {
-    fn g_find_program_in_path(program: *const c_char) -> *mut c_char;
-    fn g_io_error_quark() -> u32;
-    fn g_set_error(error: *mut *mut c_void, domain: u32, code: c_int, format: *const c_char, ...);
-    fn g_subprocess_launcher_new(flags: c_int) -> *mut c_void;
-    fn g_subprocess_launcher_set_cwd(launcher: *mut c_void, cwd: *const c_char);
-    fn g_subprocess_launcher_spawnv(launcher: *mut c_void, argv: *const *const c_char, error: *mut *mut c_void) -> *mut c_void;
-    fn g_subprocess_communicate_utf8(
-        proc_: *mut c_void,
-        stdin_buf: *const c_char,
-        cancellable: *mut c_void,
-        stdout_buf: *mut *mut c_char,
-        stderr_buf: *mut *mut c_char,
-        error: *mut *mut c_void,
-    ) -> Gboolean;
-    fn g_subprocess_force_exit(proc_: *mut c_void);
-    fn g_subprocess_get_successful(proc_: *mut c_void) -> Gboolean;
-    fn g_subprocess_get_exit_status(proc_: *mut c_void) -> c_int;
-    fn g_object_unref(object: *mut c_void);
-    fn g_compute_checksum_for_string(checksum_type: c_int, str_: *const c_char, length: isize) -> *mut c_char;
-    fn g_utime(filename: *const c_char, utb: *mut c_void) -> c_int;
-    fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
-    fn g_get_user_cache_dir() -> *const c_char;
-    fn g_mkdir_with_parents(pathname: *const c_char, mode: c_int) -> c_int;
-}
 
 /// The arguments of gs
 pub fn gs_args(gs: &[u8], input: &[u8], output: &[u8], eps: bool, last_page: c_int) -> Vec<Vec<u8>> {
@@ -70,33 +38,13 @@ pub fn dvips_args(dvips: &[u8], input: &[u8], output: &[u8], last_page: c_int) -
     argv
 }
 
-fn to_strv(argv: &[Vec<u8>]) -> *mut *mut c_char {
-    strv(&argv.iter().map(Vec::as_slice).collect::<Vec<_>>())
-}
-
-/// # Safety
-/// The strings are NULL (as "(null)" would be wrong: C callers pass paths)
-/// or C strings.
-pub unsafe extern "C" fn ps_gs_argv(gs: *const c_char, input: *const c_char, output: *const c_char, eps: Gboolean, last_page: c_int) -> *mut *mut c_char {
-    let s = |p: *const c_char| cstr(p).unwrap_or_default();
-    to_strv(&gs_args(s(gs), s(input), s(output), eps != 0, last_page))
-}
-
-/// # Safety
-/// As ps_gs_argv().
-pub unsafe extern "C" fn ps_dvips_argv(dvips: *const c_char, input: *const c_char, output: *const c_char, last_page: c_int) -> *mut *mut c_char {
-    let s = |p: *const c_char| cstr(p).unwrap_or_default();
-    to_strv(&dvips_args(s(dvips), s(input), s(output), last_page))
-}
-
 /// The path of a program in PATH
-fn find_program(name: &CStr) -> Option<Vec<u8>> {
-    // SAFETY: a C string; GLib returns a new string or NULL
-    unsafe { glib::take(g_find_program_in_path(name.as_ptr())) }
+fn find_program(name: &str) -> Option<Vec<u8>> {
+    ::glib::find_program_in_path(name).map(|p| glib::path_bytes(&p).into_owned())
 }
 
-pub extern "C" fn ps_convert_available(source: c_int) -> Gboolean {
-    (find_program(c"gs").is_some() && (source != SOURCE_DVI || find_program(c"dvips").is_some())) as Gboolean
+pub fn ps_convert_available(source: c_int) -> bool {
+    find_program("gs").is_some() && (source != SOURCE_DVI || find_program("dvips").is_some())
 }
 
 /// Remove the oldest conversions beyond CACHE_KEEP
@@ -137,44 +85,42 @@ fn gs_error_line(text: &[u8]) -> Option<Vec<u8>> {
     Some(glib::make_valid(glib::strip(line)))
 }
 
+/// A GIOError with a message
+fn failed(code: gio::IOErrorEnum, message: Vec<u8>) -> ::glib::Error {
+    glib::io_error(code, &message)
+}
+
 /// Runs argv in cwd; with output set, a tool that exits with an error but
 /// wrote that file counts as successful (dvips on a missing figure)
-unsafe fn run_tool(argv: &[Vec<u8>], cwd: &[u8], output: Option<&[u8]>, cancellable: *mut c_void, error: *mut *mut c_void) -> bool {
-    let launcher = g_subprocess_launcher_new(SUBPROCESS_STDOUT_PIPE | SUBPROCESS_STDERR_PIPE);
-    let cwd = cwd.to_vec();
-    let c_cwd = cstring(&cwd);
-    g_subprocess_launcher_set_cwd(launcher, c_cwd.as_ptr());
-    let v = to_strv(argv);
-    let proc_ = g_subprocess_launcher_spawnv(launcher, v as *const *const c_char, error);
-    g_object_unref(launcher);
-    if proc_.is_null() {
-        glib::g_strfreev_notify(v.cast());
-        return false;
-    }
-    let (mut out, mut err): (*mut c_char, *mut c_char) = (null_mut(), null_mut());
-    let mut ok = g_subprocess_communicate_utf8(proc_, std::ptr::null(), cancellable, &mut out, &mut err, error) != 0;
-    if !ok {
-        g_subprocess_force_exit(proc_);
-    } else if g_subprocess_get_successful(proc_) == 0 && !output.is_some_and(|o| glib::path_from_bytes(o).is_file()) {
-        // gs prints the reason ("Error: /undefinedfilename in ...") on stdout
-        // and only "Unrecoverable error" on stderr; dvips uses stderr
-        let (o, e) = (cstr(out).unwrap_or_default(), cstr(err));
-        let detail = gs_error_line(o).or_else(|| first_error_line(e.filter(|e| !e.is_empty()).unwrap_or(o)));
-        let status = g_subprocess_get_exit_status(proc_);
-        match detail {
-            Some(d) => {
-                let d = cstring(&d);
-                g_set_error(error, g_io_error_quark(), IO_ERROR_FAILED, tr("%1$s exited with code %2$d: %3$s").as_ptr(), *v, status, d.as_ptr());
-            }
-            None => g_set_error(error, g_io_error_quark(), IO_ERROR_FAILED, tr("%1$s exited with code %2$d").as_ptr(), *v, status),
+fn run_tool(argv: &[Vec<u8>], cwd: &[u8], output: Option<&[u8]>, cancel: Option<&gio::Cancellable>)
+            -> Result<(), ::glib::Error> {
+    let launcher = gio::SubprocessLauncher::new(gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_PIPE);
+    launcher.set_cwd(glib::path_from_bytes(cwd));
+    let args: Vec<std::ffi::OsString> = argv.iter().map(|a| glib::path_from_bytes(a).into_os_string()).collect();
+    let args: Vec<&std::ffi::OsStr> = args.iter().map(|a| a.as_os_str()).collect();
+    let proc_ = launcher.spawn(&args)?;
+    let (out, err) = match proc_.communicate_utf8(None, cancel) {
+        Ok(r) => r,
+        Err(e) => {
+            proc_.force_exit();
+            return Err(e);
         }
-        ok = false;
+    };
+    if proc_.is_successful() || output.is_some_and(|o| glib::path_from_bytes(o).is_file()) {
+        return Ok(());
     }
-    glib::g_free(out.cast());
-    glib::g_free(err.cast());
-    g_object_unref(proc_);
-    glib::g_strfreev_notify(v.cast());
-    ok
+    // gs prints the reason ("Error: /undefinedfilename in ...") on stdout
+    // and only "Unrecoverable error" on stderr; dvips uses stderr
+    let o = out.as_ref().map_or(&b""[..], |s| s.as_bytes());
+    let e = err.as_ref().map(|s| s.as_bytes()).filter(|e| !e.is_empty());
+    let detail = gs_error_line(o).or_else(|| first_error_line(e.unwrap_or(o)));
+    let status = proc_.exit_status();
+    let program = &argv[0][..];
+    let message = match detail {
+        Some(d) => glib::printf(&tr("%1$s exited with code %2$d: %3$s"), &[Arg::S(program), Arg::D(status), Arg::S(&d)]),
+        None => glib::printf(&tr("%1$s exited with code %2$d"), &[Arg::S(program), Arg::D(status)]),
+    };
+    Err(failed(gio::IOErrorEnum::Failed, message))
 }
 
 /// The size and the modification time (seconds) of a file, as stat() gives them
@@ -187,68 +133,83 @@ fn stat(path: &[u8]) -> Option<(i64, i64)> {
     Some((m.len() as i64, mtime))
 }
 
-/// # Safety
-/// `path` is a C string; `cancellable` NULL or a GCancellable; `error` NULL
-/// or a GError location.
-pub unsafe extern "C" fn ps_convert_to_pdf(path: *const c_char, source: c_int, last_page: c_int, cancellable: *mut c_void, error: *mut *mut c_void) -> *mut c_char {
-    let p = cstr(path).unwrap_or_default();
-    let Some((size, mtime)) = stat(p) else {
-        g_set_error(error, g_io_error_quark(), IO_ERROR_NOT_FOUND, tr("cannot read %s").as_ptr(), path);
-        return null_mut();
+/// The folder of the conversions, created (mode 0700)
+fn cache_dir() -> Vec<u8> {
+    let dir = ::glib::user_cache_dir().join("lookinfiles").join("convert");
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    let _ = builder.create(&dir);
+    glib::path_bytes(&dir).into_owned()
+}
+
+/// Marks a file as most recently used (its times set to now)
+fn touch(path: &[u8]) {
+    let now = std::time::SystemTime::now();
+    if let Ok(f) = std::fs::File::options().write(true).open(glib::path_from_bytes(path)) {
+        let _ = f.set_times(std::fs::FileTimes::new().set_accessed(now).set_modified(now));
+    }
+}
+
+/// The PDF conversion of the PostScript or DVI file at path (its first
+/// last_page pages, all when 0), cached: the path of the PDF
+pub fn ps_convert_to_pdf(path: &[u8], source: c_int, last_page: c_int, cancel: Option<&gio::Cancellable>)
+                         -> Result<Vec<u8>, ::glib::Error> {
+    let Some((size, mtime)) = stat(path) else {
+        return Err(failed(gio::IOErrorEnum::NotFound, glib::printf_s(&tr("cannot read %s"), path)));
     };
-    let gs = find_program(c"gs");
-    let dvips = if source == SOURCE_DVI { find_program(c"dvips") } else { None };
+    let gs = find_program("gs");
+    let dvips = if source == SOURCE_DVI { find_program("dvips") } else { None };
     let (Some(gs), true) = (gs.clone(), source != SOURCE_DVI || dvips.is_some()) else {
-        let missing = if gs.is_none() { c"ghostscript (gs)" } else { c"dvips" };
-        g_set_error(error, g_io_error_quark(), IO_ERROR_NOT_FOUND, tr("%s is not installed (the Diagnostics tab of the + menu gives the command)").as_ptr(), missing.as_ptr());
-        return null_mut();
+        let missing: &[u8] = if gs.is_none() { b"ghostscript (gs)" } else { b"dvips" };
+        return Err(failed(gio::IOErrorEnum::NotFound,
+                          glib::printf_s(&tr("%s is not installed (the Diagnostics tab of the + menu gives the command)"), missing)));
     };
 
-    let dir_p = g_build_filename(g_get_user_cache_dir(), c"lookinfiles".as_ptr(), c"convert".as_ptr(), std::ptr::null::<c_char>());
-    g_mkdir_with_parents(dir_p, 0o700);
-    let dir = glib::take(dir_p).unwrap_or_default();
-    let key = cstring(&[p, format!("|{size}|{mtime}|{last_page}").as_bytes()].concat());
-    let sum = glib::take(g_compute_checksum_for_string(CHECKSUM_SHA1, key.as_ptr(), -1)).unwrap_or_default();
-    let (c_dir, name) = (cstring(&dir), cstring(&[&sum[..], b".pdf"].concat()));
-    let out = glib::take(g_build_filename(c_dir.as_ptr(), name.as_ptr(), std::ptr::null::<c_char>())).unwrap_or_default();
-    let c_out = cstring(&out);
+    let dir = cache_dir();
+    let key = [path, format!("|{size}|{mtime}|{last_page}").as_bytes()].concat();
+    let sum = ::glib::compute_checksum_for_data(::glib::ChecksumType::Sha1, &key).map(|s| s.as_bytes().to_vec()).unwrap_or_default();
+    let out = glib::build_filename(&dir, &[&sum[..], b".pdf"].concat());
 
     if glib::path_from_bytes(&out).is_file() {
-        g_utime(c_out.as_ptr(), null_mut()); // most recently used
-        return strdup(&out);
+        touch(&out); // most recently used
+        return Ok(out);
     }
     // Keep the .pdf extension: the AppArmor profile of gs (Ubuntu) only lets
     // it create files with known extensions in the home folder
     let part = [&out[..out.len() - 4], b".part.pdf"].concat();
-    let abs = glib::take(glib::g_canonicalize_filename(path, std::ptr::null())).unwrap_or_default();
+    let abs = glib::canonicalize_filename(path, None);
     let dir_of_input = glib::dirname(&abs);
-    let mut ok = true;
+    let mut result = Ok(());
     let mut gs_input = abs.clone();
     let mut ps_path = None;
     if source == SOURCE_DVI {
         let ps = [&out[..], b".ps"].concat();
         let _ = std::fs::remove_file(glib::path_from_bytes(&ps)); // a leftover must not pass for this run's output
         let argv = dvips_args(dvips.as_deref().unwrap_or_default(), &abs, &ps, last_page);
-        ok = run_tool(&argv, &dir_of_input, Some(&ps), cancellable, error);
+        result = run_tool(&argv, &dir_of_input, Some(&ps), cancel);
         gs_input = ps.clone();
         ps_path = Some(ps);
     }
-    if ok {
+    if result.is_ok() {
         let lower = abs.to_ascii_lowercase();
         let eps = lower.ends_with(b".eps") || lower.ends_with(b".epsf") || lower.ends_with(b".epsi");
         let argv = gs_args(&gs, &gs_input, &part, eps, if source == SOURCE_DVI { 0 } else { last_page });
-        ok = run_tool(&argv, &dir_of_input, None, cancellable, error);
+        result = run_tool(&argv, &dir_of_input, None, cancel);
     }
     if let Some(ps) = &ps_path {
         let _ = std::fs::remove_file(glib::path_from_bytes(ps));
     }
-    if ok && std::fs::rename(glib::path_from_bytes(&part), glib::path_from_bytes(&out)).is_ok() {
-        prune_cache(&dir);
-        return strdup(&out);
+    let result = result.and_then(|()| match std::fs::rename(glib::path_from_bytes(&part), glib::path_from_bytes(&out)) {
+        Ok(()) => {
+            prune_cache(&dir);
+            Ok(out)
+        }
+        Err(_) => Err(failed(gio::IOErrorEnum::Failed, tr("cannot store the converted file").into_bytes())),
+    });
+    if result.is_err() {
+        let _ = std::fs::remove_file(glib::path_from_bytes(&part));
     }
-    if ok && !error.is_null() && (*error).is_null() {
-        g_set_error(error, g_io_error_quark(), IO_ERROR_FAILED, tr("cannot store the converted file").as_ptr());
-    }
-    let _ = std::fs::remove_file(glib::path_from_bytes(&part));
-    null_mut()
+    result
 }
