@@ -216,11 +216,11 @@ unsafe extern "C" fn on_key(_ctrl: *mut gtk::GtkEventControllerKey, keyval: c_ui
             TRUE
         }
         KEY_A => {
-            media_player_cycle_track(vt.stream, MEDIA_TRACK_AUDIO);
+            media_player_cycle_track(&gtk4::glib::translate::from_glib_none(vt.stream), MEDIA_TRACK_AUDIO);
             TRUE
         }
         KEY_S => {
-            media_player_cycle_track(vt.stream, MEDIA_TRACK_SUBTITLE);
+            media_player_cycle_track(&gtk4::glib::translate::from_glib_none(vt.stream), MEDIA_TRACK_SUBTITLE);
             TRUE
         }
         _ => FALSE,
@@ -362,7 +362,8 @@ unsafe fn tab_new<'a>(app: *mut AppData, name: *const c_char, path: *const c_cha
     (*vt).root = root;
 
     // Its own stream: the preview player keeps its file
-    let stream = media_player_new();
+    // (a new reference, kept in VideoTab)
+    let stream: *mut gtk::GtkMediaStream = gtk4::glib::translate::IntoGlibPtr::into_glib_ptr(media_player_new());
     (*vt).stream = stream;
     gtk::gtk_media_file_set_filename(stream.cast(), path);
     connect(stream.cast(), c"notify::error", std::mem::transmute::<NotifyHandler, unsafe extern "C" fn()>(on_error),
@@ -387,7 +388,8 @@ unsafe fn tab_new<'a>(app: *mut AppData, name: *const c_char, path: *const c_cha
     gtk::gtk_widget_set_hexpand(where_, TRUE);
     gtk::gtk_widget_set_tooltip_text(where_, tr_static("Space: play / pause; Left / Right: 5 s back / forward; Home: start; a: next audio track; s: next subtitles"));
     gtk::gtk_box_append(bar.cast(), where_);
-    gtk::gtk_box_append(bar.cast(), track_menu_new(stream, TRUE));
+    let tracks = track_menu_new(&gtk4::glib::translate::from_glib_none(stream), true);
+    gtk::gtk_box_append(bar.cast(), gtk4::glib::object::ObjectType::as_ptr(&tracks));
     let status = gtk::gtk_label_new(null_mut());
     (*vt).status = status;
     gtk::gtk_label_set_ellipsize(status.cast(), gtk4::pango::ffi::PANGO_ELLIPSIZE_END);

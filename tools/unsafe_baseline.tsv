@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	16031	27870	5377	0	0	262
+# total	15942	27635	5345	0	0	259
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -238,18 +238,16 @@ rust/lookin/src/latex/latex_build.rs	9	28	7	0	0	0
 rust/lookin/src/latex/latex_sync.rs	28	83	14	0	0	1
 rust/lookin/src/mainloop.rs	10	19	6	0	0	0
 rust/lookin/src/media/animation.rs	8	8	4	0	0	0
-rust/lookin/src/media/audio.rs	28	76	14	0	0	1
+rust/lookin/src/media/audio.rs	28	77	14	0	0	1
 rust/lookin/src/media/exif.rs	11	38	6	0	0	0
 rust/lookin/src/media/image_decode.rs	38	102	12	0	0	1
 rust/lookin/src/media/image_preview.rs	22	59	14	0	0	1
 rust/lookin/src/media/image_utils.rs	21	29	14	0	0	1
 rust/lookin/src/media/inline_animation.rs	7	20	6	0	0	0
-rust/lookin/src/media/media_player.rs	60	83	15	0	0	0
-rust/lookin/src/media/media_player_gst.rs	6	104	6	0	0	0
+rust/lookin/src/media/media_player.rs	1	2	0	0	0	0
 rust/lookin/src/media/media_tags.rs	7	25	4	0	0	0
-rust/lookin/src/media/track_menu.rs	12	28	8	0	0	2
-rust/lookin/src/media/video.rs	22	58	15	0	0	1
-rust/lookin/src/media/video_tab.rs	43	88	28	0	0	7
+rust/lookin/src/media/video.rs	22	59	15	0	0	1
+rust/lookin/src/media/video_tab.rs	43	89	28	0	0	7
 rust/lookin/src/media/webp_decoder.rs	6	16	0	0	0	0
 rust/lookin/src/notes/notes.rs	28	70	15	0	0	0
 rust/lookin/src/notes/notes_actions.rs	31	94	16	0	0	0
@@ -590,9 +588,9 @@ rust/lookin/tests/unit/media/image_preview.rs	30	23	2	0	0	0
 rust/lookin/tests/unit/media/image_utils.rs	19	11	1	0	0	0
 rust/lookin/tests/unit/media/inline_animation.rs	3	2	0	0	0	0
 rust/lookin/tests/unit/media/jpeg_decode.rs	13	14	3	0	0	0
-rust/lookin/tests/unit/media/media_player.rs	25	6	3	0	0	1
+rust/lookin/tests/unit/media/media_player.rs	19	5	0	0	0	0
 rust/lookin/tests/unit/media/media_tags.rs	7	13	0	0	0	0
-rust/lookin/tests/unit/media/track_menu.rs	31	2	0	0	0	0
+rust/lookin/tests/unit/media/track_menu.rs	27	2	0	0	0	0
 rust/lookin/tests/unit/media/video.rs	29	6	0	0	0	0
 rust/lookin/tests/unit/media/video_tab.rs	78	27	1	0	0	0
 rust/lookin/tests/unit/notes/notes.rs	35	22	1	0	0	0
@@ -663,7 +661,7 @@ rust/lookin/tests/unit/support/garray.rs	11	9	0	0	0	0
 rust/lookin/tests/unit/support/git_repo_fixture.rs	1	1	0	0	0	0
 rust/lookin/tests/unit/support/git_view.rs	2	8	0	0	0	0
 rust/lookin/tests/unit/support/ipynb_test_tab.rs	19	25	6	0	0	2
-rust/lookin/tests/unit/support/media_test_files.rs	7	33	2	0	0	2
+rust/lookin/tests/unit/support/media_test_files.rs	5	9	2	0	0	2
 rust/lookin/tests/unit/support/mod.rs	21	11	0	0	0	0
 rust/lookin/tests/unit/support/msg_builder.rs	0	1	0	0	0	0
 rust/lookin/tests/unit/support/ole_builder.rs	1	1	0	0	0	0

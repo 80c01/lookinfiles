@@ -237,7 +237,8 @@ pub unsafe extern "C" fn audio_preview_init(app: *mut AppData) {
     // One media stream for the whole session, as for videos (video.c): a
     // GTK stream per file is never freed by its GStreamer backend, and the
     // pipelines left behind kept running until one aborted the process.
-    let stream = media_player_new();
+    // (a new reference, kept in AudioPreview)
+    let stream: *mut gtk::GtkMediaStream = gtk4::glib::translate::IntoGlibPtr::into_glib_ptr(media_player_new());
     let a = Box::new(AudioPreview { controls: audio_controls, title: audio_title, meta: audio_meta,
                                     status: audio_status, icon: icon_label, cover, tag_line: audio_tags,
                                     details: null_mut(), stream, current_path: null_mut() });

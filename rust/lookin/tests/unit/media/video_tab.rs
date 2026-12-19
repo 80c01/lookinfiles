@@ -227,18 +227,14 @@ fn has_error(s: S) -> bool {
 }
 
 fn has_tracks(s: S) -> bool {
-    // SAFETY: a stream; the labels freed here
-    unsafe {
-        let labels = media_player_track_labels(s, MEDIA_TRACK_AUDIO);
-        let two = !labels.is_null() && glib::g_strv_length(labels) == 2;
-        glib::g_strfreev(labels);
-        two
-    }
+    // SAFETY: a live stream
+    let s: gtk4::MediaStream = unsafe { gtk4::glib::translate::from_glib_none(s) };
+    media_player_track_labels(&s, MEDIA_TRACK_AUDIO).is_some_and(|l| l.len() == 2)
 }
 
 fn track(s: S, kind: c_int) -> c_int {
-    // SAFETY: a stream
-    unsafe { media_player_get_track(s, kind) }
+    // SAFETY: a live stream
+    media_player_get_track(&unsafe { gtk4::glib::translate::from_glib_none(s) }, kind)
 }
 
 fn file_name(s: S) -> Option<String> {

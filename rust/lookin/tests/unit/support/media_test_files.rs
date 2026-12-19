@@ -36,78 +36,17 @@ pub enum MediaTestKind {
 }
 
 #[cfg(have_gstreamer)]
-mod gst {
-    use std::ffi::{c_char, c_int, c_uint, c_void};
-
-    pub use lookin::media::media_player_gst::{GST_MESSAGE_EOS, GST_MESSAGE_ERROR, GST_STATE_NULL,
-                                              GST_STATE_PLAYING};
-    pub const GST_SECOND: u64 = 1_000_000_000;
-
-    /// The head of GstMessage (gst/gstmessage.h): its type after the
-    /// GstMiniObject
-    #[repr(C)]
-    pub struct GstMessage {
-        pub mini_object: MiniObject,
-        pub type_: c_uint,
-    }
-
-    /// GstMiniObject of gst/gstminiobject.h (its size: the type of a message follows)
-    #[repr(C)]
-    pub struct MiniObject {
-        type_: usize,
-        refcount: c_int,
-        lockcount: c_int,
-        flags: c_uint,
-        copy: *mut c_void,
-        dispose: *mut c_void,
-        free: *mut c_void,
-        priv_uint: c_uint,
-        priv_pointer: *mut c_void,
-    }
-
-    extern "C" {
-        pub fn gst_init_check(argc: *mut c_int, argv: *mut *mut *mut c_char, error: *mut *mut glib::ffi::GError)
-                              -> glib::ffi::gboolean;
-        pub fn gst_parse_launch(desc: *const c_char, error: *mut *mut glib::ffi::GError) -> *mut c_void;
-        pub fn gst_element_set_state(element: *mut c_void, state: c_int) -> c_int;
-        pub fn gst_element_get_bus(element: *mut c_void) -> *mut c_void;
-        pub fn gst_bus_timed_pop_filtered(bus: *mut c_void, timeout: u64, types: c_uint) -> *mut GstMessage;
-        pub fn gst_mini_object_unref(object: *mut c_void);
-        pub fn gst_object_unref(object: *mut c_void);
-        pub fn gst_element_factory_find(name: *const c_char) -> *mut c_void;
-    }
-}
-
-#[cfg(have_gstreamer)]
 fn media_test_run(desc: &str) -> bool {
-    use gst::*;
-    let d = super::cstr(desc);
-    // SAFETY: GStreamer initialized (media_test_init()); the pipeline, bus
-    // and message released here
-    unsafe {
-        let mut error: *mut glib::ffi::GError = std::ptr::null_mut();
-        let pipeline = gst_parse_launch(d.as_ptr(), &mut error);
-        if pipeline.is_null() || !error.is_null() {
-            if !error.is_null() {
-                glib::ffi::g_error_free(error);
-            }
-            if !pipeline.is_null() {
-                gst_object_unref(pipeline);
-            }
-            return false;
-        }
-        gst_element_set_state(pipeline, GST_STATE_PLAYING);
-        let bus = gst_element_get_bus(pipeline);
-        let msg = gst_bus_timed_pop_filtered(bus, 20 * GST_SECOND, GST_MESSAGE_EOS | GST_MESSAGE_ERROR);
-        let ok = !msg.is_null() && (*msg).type_ == GST_MESSAGE_EOS;
-        if !msg.is_null() {
-            gst_mini_object_unref(msg.cast());
-        }
-        gst_object_unref(bus);
-        gst_element_set_state(pipeline, GST_STATE_NULL);
-        gst_object_unref(pipeline);
-        ok
-    }
+    use gstreamer as gst;
+    use gstreamer::prelude::*;
+    // GStreamer initialized (media_test_init())
+    let Ok(pipeline) = gst::parse::launch(desc) else { return false };
+    let _ = pipeline.set_state(gst::State::Playing);
+    let ok = pipeline.bus().and_then(|bus| {
+        bus.timed_pop_filtered(gst::ClockTime::from_seconds(20), &[gst::MessageType::Eos, gst::MessageType::Error])
+    }).is_some_and(|msg| msg.type_() == gst::MessageType::Eos);
+    let _ = pipeline.set_state(gst::State::Null);
+    ok
 }
 
 #[cfg(have_gstreamer)]
@@ -154,7 +93,6 @@ thread_local! {
 pub fn media_test_init() -> bool {
     #[cfg(have_gstreamer)]
     {
-        use gst::*;
         let state = STATE.get();
         if state >= 0 {
             return state != 0;
@@ -172,27 +110,14 @@ pub fn media_test_init() -> bool {
                           "pulsesink:NONE,alsasink:NONE,pipewiresink:NONE,jackaudiosink:NONE,osssink:NONE,oss4sink:NONE,\
                            openalsink:NONE,directsoundsink:NONE,wasapisink:NONE,wasapi2sink:NONE,osxaudiosink:NONE,\
                            sdlaudiosink:NONE");
-            gst_init_check(std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) != 0
+            gstreamer::init().is_ok()
         };
-        const NEEDED: [&std::ffi::CStr; 17] = [
-            c"playbin", c"appsink", c"videotestsrc", c"audiotestsrc", c"jpegenc", c"jpegdec", c"vorbisenc",
-            c"vorbisdec", c"matroskamux", c"matroskademux", c"oggmux", c"oggdemux", c"subparse", c"wavenc",
-            c"wavparse", c"taginject", c"fakesink",
+        const NEEDED: [&str; 17] = [
+            "playbin", "appsink", "videotestsrc", "audiotestsrc", "jpegenc", "jpegdec", "vorbisenc", "vorbisdec",
+            "matroskamux", "matroskademux", "oggmux", "oggdemux", "subparse", "wavenc", "wavparse", "taginject",
+            "fakesink",
         ];
-        for n in NEEDED {
-            if !ok {
-                break;
-            }
-            // SAFETY: GStreamer initialized; the factory released here
-            unsafe {
-                let f = gst_element_factory_find(n.as_ptr());
-                if f.is_null() {
-                    ok = false;
-                } else {
-                    gst_object_unref(f);
-                }
-            }
-        }
+        ok = ok && NEEDED.iter().all(|n| gstreamer::ElementFactory::find(n).is_some());
         STATE.set(ok as i32);
         ok
     }

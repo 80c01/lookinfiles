@@ -14,6 +14,7 @@ use crate::support::{borrowed, iterate, setenv, skip, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
+use gtk4::prelude::*;
 use lookin::media::media_player::{media_player_get_track, media_player_new, media_player_set_track,
                                   MEDIA_TRACK_AUDIO, MEDIA_TRACK_SUBTITLE};
 use lookin::media::track_menu::track_menu_new;
@@ -139,8 +140,8 @@ fn buttons() {
     }
     // No file (or no GStreamer): nothing to choose
     let stream = media_player_new();
-    // SAFETY: a live stream
-    let menu = unsafe { track_menu_new(stream, 1) };
+    let menu_ref = track_menu_new(&stream, true);
+    let menu = menu_ref.as_ptr() as W;
     // SAFETY: a widget without a parent
     let win = unsafe { window(menu) };
     assert!(has_class(menu, c"track-menu"));
@@ -157,13 +158,14 @@ fn buttons() {
     // SAFETY: GTK is started; our references, dropped here
     unsafe {
         let plain: *mut g::GtkMediaStream = g::gtk_media_file_new().cast();
-        let keyless = gobject::g_object_ref_sink(track_menu_new(plain, 0).cast()) as W;
+        let keyless_ref = track_menu_new(&gtk4::glib::translate::from_glib_none(plain), false);
+        let keyless = keyless_ref.as_ptr() as W;
         assert_eq!(tooltip(first_child(keyless)).as_deref(), Some("Audio Track"));
         assert_eq!(tooltip(last_child(keyless)).as_deref(), Some("Subtitles"));
         assert!(!visible(first_child(keyless)));
-        gobject::g_object_unref(keyless.cast());
+        drop(keyless_ref);
         gobject::g_object_unref(plain.cast());
-        gobject::g_object_unref(stream.cast());
+        drop(stream);
     }
 }
 
@@ -187,12 +189,11 @@ fn movie() {
         skip("the media files could not be made");
         return;
     };
-    let stream = media_player_new();
-    // SAFETY: a live stream
-    let menu = unsafe {
-        g::gtk_media_stream_set_muted(stream, 1);
-        track_menu_new(stream, 1)
-    };
+    let stream_ref = media_player_new();
+    let stream = stream_ref.as_ptr();
+    stream_ref.set_muted(true);
+    let menu_ref = track_menu_new(&stream_ref, true);
+    let menu = menu_ref.as_ptr() as W;
     // SAFETY: a widget without a parent
     let win = unsafe { window(menu) };
     let audio = first_child(menu);
@@ -229,7 +230,7 @@ fn movie() {
     click(items[0]);
     spin(50);
     // SAFETY: a player
-    assert_eq!(unsafe { media_player_get_track(stream, MEDIA_TRACK_SUBTITLE) }, -1);
+    assert_eq!(media_player_get_track(&stream_ref, MEDIA_TRACK_SUBTITLE), -1);
     poll_label(subs, "Subtitles: Off");
     // SAFETY: a live menu button
     assert!(!visible(unsafe { g::gtk_menu_button_get_popover(subs.cast()) }.cast()));
@@ -242,13 +243,13 @@ fn movie() {
     assert_eq!(label_of(items[1]).as_deref(), Some("French - Commentary"));
     click(items[1]);
     // SAFETY: a player
-    assert_eq!(unsafe { media_player_get_track(stream, MEDIA_TRACK_AUDIO) }, 1);
+    assert_eq!(media_player_get_track(&stream_ref, MEDIA_TRACK_AUDIO), 1);
     poll_label(audio, "Audio: French - Commentary");
     // A change made elsewhere followed
     // SAFETY: a player
     unsafe {
         g::gtk_media_stream_play(stream);
-        media_player_set_track(stream, MEDIA_TRACK_AUDIO, 0);
+        media_player_set_track(&stream_ref, MEDIA_TRACK_AUDIO, 0);
     }
     poll_label(audio, "Audio: English - Main");
     // SAFETY: a player
@@ -270,8 +271,9 @@ fn movie() {
     unsafe {
         g::gtk_window_destroy(win.cast());
         spin(30);
-        gobject::g_object_unref(stream.cast());
     }
+    drop(menu_ref);
+    drop(stream_ref);
     let ok = std::process::Command::new("rm").args(["-rf", &dir]).status().map(|s| s.success()).unwrap_or(false);
     if !ok {
         eprintln!("{dir} not removed");

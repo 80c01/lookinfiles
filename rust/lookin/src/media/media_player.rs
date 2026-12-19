@@ -4,9 +4,9 @@
 //! subtitle files beside it. Built without GStreamer, a plain GtkMediaFile
 //! with no choice of tracks.
 
-use gtk4::ffi::GtkMediaStream;
-use gtk4::glib::ffi as gl;
-use std::ffi::{c_char, c_int, c_void};
+use gtk4::glib;
+use gtk4::prelude::*;
+use std::ffi::c_int;
 
 /// MediaTrackKind
 pub const MEDIA_TRACK_AUDIO: c_int = 0;
@@ -14,102 +14,94 @@ pub const MEDIA_TRACK_SUBTITLE: c_int = 1;
 
 #[cfg(have_gstreamer)]
 mod player {
-    use crate::media::media_player_gst::*;
     use super::MEDIA_TRACK_AUDIO;
-    use crate::gettext::tr_static;
+    use crate::gettext::tr;
     use crate::media::media_tracks::{media_track_label, subtitle_files};
-    use gtk4::ffi as gtk;
+    use gstreamer as gst;
+    use gstreamer::prelude::*;
+    use gstreamer_app as gst_app;
+    use gstreamer_video as gst_video;
+    use gstreamer_video::prelude::*;
     use gtk4::gdk;
-    use gtk4::gdk::ffi as gdkffi;
-    use gtk4::gio::ffi as gio;
+    use gtk4::gio;
     use gtk4::glib;
-    use gtk4::glib::ffi as gl;
-    use gtk4::glib::gobject_ffi as gobject;
-    use gtk4::glib::translate::{FromGlibPtrNone, ToGlibPtr};
     use gtk4::prelude::*;
     use gtk4::subclass::prelude::*;
-    use std::cell::Cell;
-    use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-    use std::ptr::null_mut;
-    use std::sync::Mutex;
+    use std::cell::{Cell, RefCell};
+    use std::ffi::c_int;
+    use std::path::PathBuf;
+    use std::sync::{Arc, Mutex};
 
-    const PLAY_FLAG_TEXT: c_uint = 1 << 2; // GstPlayFlags of playbin: render subtitles
-    const TICK_MS: c_uint = 100;
+    const TICK_MS: u64 = 100;
     const MAX_DIR_ENTRIES: usize = 20000; // scanned for subtitle files
-    const TRUE: gl::gboolean = 1;
-    const FALSE: gl::gboolean = 0;
+    const USECOND: i64 = 1000; // ns
+
+    /// gst_tag_get_language_name() of gstreamer-tag, which no crate binds
+    mod gst_tag {
+        use std::ffi::{c_char, CStr, CString};
+
+        extern "C" {
+            fn gst_tag_get_language_name(language_code: *const c_char) -> *const c_char;
+        }
+
+        /// The name of an ISO 639 language code in the user's language
+        pub fn language_name(code: &str) -> Option<String> {
+            let code = CString::new(code).ok()?;
+            // SAFETY: a C string; GStreamer returns NULL or a static string
+            unsafe {
+                let name = gst_tag_get_language_name(code.as_ptr());
+                (!name.is_null()).then(|| CStr::from_ptr(name).to_string_lossy().into_owned())
+            }
+        }
+    }
 
     /// The frame decoded in the streaming thread, not shown yet
+    #[derive(Default)]
     pub struct Next {
-        pub frame: *mut gdkffi::GdkTexture,
-        pub width: c_int, // its displayed size (pixel aspect ratio applied)
-        pub height: c_int,
-        pub queued: bool,
+        frame: Option<gdk::Texture>,
+        width: i32, // its displayed size (pixel aspect ratio applied)
+        height: i32,
+        queued: bool,
     }
-    // Only the texture pointer crosses threads, under the mutex
-    unsafe impl Send for Next {}
+
+    /// A mapped video frame: the bytes of a texture, unmapped with it
+    struct FrameBytes {
+        frame: gst_video::VideoFrame<gst_video::video_frame::Readable>,
+        size: usize,
+    }
+
+    impl AsRef<[u8]> for FrameBytes {
+        fn as_ref(&self) -> &[u8] {
+            let data = self.frame.plane_data(0).unwrap_or_default();
+            &data[..self.size.min(data.len())]
+        }
+    }
 
     pub mod imp {
         use super::*;
 
+        #[derive(Default)]
         pub struct MediaPlayer {
-            pub playbin: Cell<*mut GstElement>, // NULL until the first file, or when GStreamer has no playbin
-            pub bus_watch: Cell<c_uint>,
-            pub tick_id: Cell<c_uint>,
-            pub next: Mutex<Next>, // guarded: the streaming thread writes it
-            pub frame: Cell<*mut gdkffi::GdkTexture>, // shown
-            pub width: Cell<c_int>,
-            pub height: Cell<c_int>,
-            pub opened: Cell<bool>,       // a file is loaded in playbin
+            pub playbin: RefCell<Option<gst::Element>>, // None until the first file, or when GStreamer has no playbin
+            pub bus_watch: RefCell<Option<gst::bus::BusWatchGuard>>,
+            pub tick: RefCell<Option<glib::SourceId>>,
+            pub next: Arc<Mutex<Next>>, // the streaming thread writes it
+            pub frame: RefCell<Option<gdk::Texture>>, // shown
+            pub width: Cell<i32>,
+            pub height: Cell<i32>,
+            pub opened: Cell<bool>, // a file is loaded in playbin
             pub eos: Cell<bool>,
             pub seeking: Cell<bool>,      // a seek of gtk_media_stream_seek()
             pub reloading: Cell<bool>,    // reopened with another subtitle file
             pub restore_seek: Cell<bool>, // after a reload: back to restore_pos
             pub restore_pos: Cell<i64>,   // ns
             pub restore_play: Cell<bool>,
-            pub dir: Cell<*mut c_char>,             // directory of the file
-            pub sub_files: Cell<*mut *mut c_char>,  // subtitle files beside it (names in dir)
-            pub sub_file_loaded: Cell<c_int>,       // index in sub_files set as playbin's suburi, or -1
-            pub sub_uri_loaded: Cell<*mut c_char>,
+            pub dir: RefCell<Option<PathBuf>>,          // directory of the file
+            pub sub_files: RefCell<Vec<Vec<u8>>>,       // subtitle files beside it (names in dir)
+            pub sub_file_loaded: Cell<Option<usize>>,   // index in sub_files set as playbin's suburi
+            pub sub_uri_loaded: RefCell<Option<String>>,
             pub sel_embedded: Cell<c_int>, // subtitles chosen: a stream of the file,
-            pub sel_file: Cell<c_int>,     // or a subtitle file, or neither (off)
-        }
-
-        impl Default for MediaPlayer {
-            fn default() -> Self {
-                MediaPlayer {
-                    playbin: Cell::new(null_mut()),
-                    bus_watch: Cell::new(0),
-                    tick_id: Cell::new(0),
-                    next: Mutex::new(Next { frame: null_mut(), width: 0, height: 0, queued: false }),
-                    frame: Cell::new(null_mut()),
-                    width: Cell::new(0),
-                    height: Cell::new(0),
-                    opened: Cell::new(false),
-                    eos: Cell::new(false),
-                    seeking: Cell::new(false),
-                    reloading: Cell::new(false),
-                    restore_seek: Cell::new(false),
-                    restore_pos: Cell::new(0),
-                    restore_play: Cell::new(false),
-                    dir: Cell::new(null_mut()),
-                    sub_files: Cell::new(null_mut()),
-                    sub_file_loaded: Cell::new(-1),
-                    sub_uri_loaded: Cell::new(null_mut()),
-                    sel_embedded: Cell::new(-1),
-                    sel_file: Cell::new(-1),
-                }
-            }
-        }
-
-        impl Drop for MediaPlayer {
-            fn drop(&mut self) {
-                unsafe {
-                    gl::g_strfreev(self.sub_files.get());
-                    gl::g_free(self.dir.get().cast());
-                    gl::g_free(self.sub_uri_loaded.get().cast());
-                }
-            }
+            pub sel_file: Cell<c_int>,     // or a subtitle file, or neither (-1: off)
         }
 
         #[glib::object_subclass]
@@ -126,63 +118,61 @@ mod player {
                 SIGNALS.get_or_init(|| vec![glib::subclass::Signal::builder("tracks-changed").run_last().build()])
             }
 
+            fn constructed(&self) {
+                self.parent_constructed();
+                self.sub_file_loaded.set(None);
+                self.sel_embedded.set(-1);
+                self.sel_file.set(-1);
+            }
+
             fn dispose(&self) {
-                unsafe {
-                    stop_tick(self);
-                    release_playbin(self);
-                    clear_frames(self);
-                }
+                stop_tick(self);
+                release_playbin(self);
+                clear_frames(self);
             }
         }
 
         impl MediaStreamImpl for MediaPlayer {
             fn play(&self) -> bool {
-                unsafe { player_play(self) }
+                player_play(self)
             }
 
             fn pause(&self) {
-                unsafe { player_pause(self) }
+                player_pause(self)
             }
 
             fn seek(&self, timestamp: i64) {
-                unsafe { player_seek(self, timestamp) }
+                player_seek(self, timestamp)
             }
 
             fn update_audio(&self, muted: bool, volume: f64) {
-                let playbin = self.playbin.get();
-                if playbin.is_null() {
-                    return;
-                }
-                // The volume slider is perceptual, playbin's volume linear
-                unsafe {
-                    gobject::g_object_set(playbin.cast(), c"mute".as_ptr(), muted as gl::gboolean,
-                                          c"volume".as_ptr(), volume * volume * volume, null_mut::<c_char>());
+                if let Some(playbin) = playbin(self) {
+                    set_audio(&playbin, muted, volume);
                 }
             }
         }
 
         impl MediaFileImpl for MediaPlayer {
             fn open(&self) {
-                unsafe { player_open(self) }
+                player_open(self)
             }
 
             fn close(&self) {
-                unsafe { player_close(self) }
+                player_close(self)
             }
         }
 
         impl PaintableImpl for MediaPlayer {
             fn snapshot(&self, snapshot: &gdk::Snapshot, width: f64, height: f64) {
-                let frame = self.frame.get();
-                if !frame.is_null() {
-                    unsafe { gdkffi::gdk_paintable_snapshot(frame.cast(), snapshot.to_glib_none().0, width, height) };
+                let frame = self.frame.borrow().clone();
+                if let Some(frame) = frame {
+                    frame.snapshot(snapshot, width, height);
                 }
             }
 
             fn current_image(&self) -> gdk::Paintable {
-                let frame = self.frame.get();
-                if !frame.is_null() {
-                    return unsafe { gdk::Paintable::from_glib_none(frame as *mut gdkffi::GdkPaintable) };
+                if let Some(frame) = self.frame.borrow().as_ref() {
+                    return frame.clone().upcast();
                 }
                 gdk::Paintable::new_empty(self.width.get(), self.height.get())
             }
@@ -212,391 +202,298 @@ mod player {
 
     type Imp = imp::MediaPlayer;
 
-    fn stream(p: &Imp) -> *mut gtk::GtkMediaStream {
-        p.obj().as_ptr() as *mut gtk::GtkMediaStream
+    fn playbin(p: &Imp) -> Option<gst::Element> {
+        p.playbin.borrow().clone()
     }
 
-    fn paintable(p: &Imp) -> *mut gdkffi::GdkPaintable {
-        p.obj().as_ptr() as *mut gdkffi::GdkPaintable
-    }
-
-    unsafe fn emit_tracks_changed(p: &Imp) {
+    fn emit_tracks_changed(p: &Imp) {
         p.obj().emit_by_name::<()>("tracks-changed", &[]);
     }
 
-    /// The player of a GObject pointer known to be one
-    unsafe fn imp_of<'a>(ptr: *mut c_void) -> &'a Imp {
-        let obj = &*(ptr as *const <Imp as ObjectSubclass>::Instance);
-        glib::subclass::types::InstanceStructExt::imp(obj)
-    }
-
-    unsafe extern "C" fn unref(data: *mut c_void) {
-        gobject::g_object_unref(data.cast());
+    /// The volume slider is perceptual, playbin's volume linear
+    fn set_audio(playbin: &gst::Element, muted: bool, volume: f64) {
+        playbin.set_property("mute", muted);
+        playbin.set_property("volume", volume * volume * volume);
     }
 
     // --- Frames: decoded in the streaming thread, shown in the main loop ---
 
-    unsafe extern "C" fn show_next_frame(data: *mut c_void) -> gl::gboolean {
-        let p = imp_of(data);
+    fn show_next_frame(p: &Imp) {
         let (tex, w, h) = {
             let mut next = p.next.lock().unwrap();
-            let t = (next.frame, next.width, next.height);
-            next.frame = null_mut();
             next.queued = false;
-            t
+            (next.frame.take(), next.width, next.height)
         };
-        if tex.is_null() {
-            return gl::GFALSE;
-        }
+        let Some(tex) = tex else { return };
         let resized = w != p.width.get() || h != p.height.get();
-        let old = p.frame.replace(tex); // g_set_object then unref: the reference moves in
-        if !old.is_null() {
-            gobject::g_object_unref(old.cast());
-        }
+        p.frame.replace(Some(tex));
         p.width.set(w);
         p.height.set(h);
+        let obj = p.obj();
         if resized {
-            gdkffi::gdk_paintable_invalidate_size(paintable(p));
+            obj.invalidate_size();
         }
-        gdkffi::gdk_paintable_invalidate_contents(paintable(p));
-        gl::GFALSE
-    }
-
-    unsafe extern "C" fn video_frame_free(data: *mut c_void) {
-        let frame = data as *mut GstVideoFrame;
-        gst_video_frame_unmap(frame);
-        gl::g_free(frame.cast());
+        obj.invalidate_contents();
     }
 
     /// Streaming thread: the sample as a texture, shown at the next idle
-    unsafe fn take_sample(data: *mut c_void, sample: *mut GstSample) {
-        let mut info: GstVideoInfo = std::mem::zeroed();
-        let buffer = gst_sample_get_buffer(sample);
-        let caps = gst_sample_get_caps(sample);
-        if buffer.is_null() || caps.is_null() || gst_video_info_from_caps(&mut info, caps) == FALSE {
-            return;
-        }
-        let frame = gl::g_malloc(std::mem::size_of::<GstVideoFrame>()) as *mut GstVideoFrame;
-        if gst_video_frame_map(frame, &info, buffer, GST_MAP_READ) == FALSE {
-            // takes a ref on buffer
-            gl::g_free(frame.cast());
-            return;
-        }
-        let w = (*frame).info.width;
-        let h = (*frame).info.height;
-        let stride = (&(*frame).info.stride)[0] as usize;
+    ///
+    /// player: a weak reference made on the main thread, only cloned (as an
+    /// Arc) here: cloning the reference itself would take a strong one in
+    /// this thread for a moment
+    fn take_sample(next: &Mutex<Next>, player: &Arc<glib::SendWeakRef<MediaPlayer>>, sample: &gst::Sample) {
+        let (Some(buffer), Some(caps)) = (sample.buffer_owned(), sample.caps()) else { return };
+        let Ok(info) = gst_video::VideoInfo::from_caps(caps) else { return };
+        let Ok(frame) = gst_video::VideoFrame::from_buffer_readable(buffer, &info) else { return };
+        let w = frame.width() as i32;
+        let h = frame.height() as i32;
+        let stride = frame.plane_stride()[0] as usize;
         let size = stride.wrapping_mul((h - 1) as usize).wrapping_add(w as usize * 4);
-        let bytes = gl::g_bytes_new_with_free_func((&(*frame).data)[0], size, Some(video_frame_free), frame.cast());
-        let tex = gdkffi::gdk_memory_texture_new(w, h, gdkffi::GDK_MEMORY_B8G8R8A8, bytes, stride)
-            as *mut gdkffi::GdkTexture;
-        gl::g_bytes_unref(bytes);
+        let bytes = glib::Bytes::from_owned(FrameBytes { frame, size });
+        let tex = gdk::MemoryTexture::new(w, h, gdk::MemoryFormat::B8g8r8a8, &bytes, stride).upcast::<gdk::Texture>();
 
-        let par_n = info.par_n;
-        let par_d = info.par_d;
-        let shown_w = if par_n > 0 && par_d > 0 { (w as i64 * par_n as i64 / par_d as i64) as c_int } else { w };
+        let par = info.par();
+        let (par_n, par_d) = (par.numer(), par.denom());
+        let shown_w = if par_n > 0 && par_d > 0 { (w as i64 * par_n as i64 / par_d as i64) as i32 } else { w };
 
-        let p = imp_of(data);
         let queue = {
-            let mut next = p.next.lock().unwrap();
+            let mut next = next.lock().unwrap();
             let queue = !next.queued;
-            if !next.frame.is_null() {
-                gobject::g_object_unref(next.frame.cast());
-            }
-            next.frame = tex;
-            next.width = shown_w;
-            next.height = h;
-            next.queued = true;
+            *next = Next { frame: Some(tex), width: shown_w, height: h, queued: true };
             queue
         };
         if queue {
-            gl::g_idle_add_full(gl::G_PRIORITY_DEFAULT, Some(show_next_frame), gobject::g_object_ref(data.cast()).cast(),
-                                Some(unref));
+            let player = player.clone();
+            glib::idle_add_once(move || {
+                if let Some(player) = player.upgrade() {
+                    show_next_frame(player.imp());
+                }
+            });
         }
     }
 
-    unsafe extern "C" fn on_new_sample(sink: *mut GstAppSink, data: *mut c_void) -> c_int {
-        let sample = gst_app_sink_pull_sample(sink);
-        if sample.is_null() {
-            return GST_FLOW_OK;
-        }
-        take_sample(data, sample);
-        gst_mini_object_unref(sample);
-        GST_FLOW_OK
-    }
-
-    unsafe extern "C" fn on_new_preroll(sink: *mut GstAppSink, data: *mut c_void) -> c_int {
-        let sample = gst_app_sink_pull_preroll(sink);
-        if sample.is_null() {
-            return GST_FLOW_OK;
-        }
-        take_sample(data, sample);
-        gst_mini_object_unref(sample);
-        GST_FLOW_OK
-    }
-
-    pub(super) unsafe fn clear_frames(p: &Imp) {
-        {
-            let mut next = p.next.lock().unwrap();
-            if !next.frame.is_null() {
-                gobject::g_object_unref(next.frame.cast());
-                next.frame = null_mut();
-            }
-        }
-        let had = !p.frame.get().is_null() || p.width.get() != 0;
-        let frame = p.frame.replace(null_mut());
-        if !frame.is_null() {
-            gobject::g_object_unref(frame.cast());
-        }
+    pub(super) fn clear_frames(p: &Imp) {
+        p.next.lock().unwrap().frame = None;
+        let had = p.frame.borrow().is_some() || p.width.get() != 0;
+        p.frame.replace(None);
         p.width.set(0);
         p.height.set(0);
         if had {
-            gdkffi::gdk_paintable_invalidate_size(paintable(p));
-            gdkffi::gdk_paintable_invalidate_contents(paintable(p));
+            let obj = p.obj();
+            obj.invalidate_size();
+            obj.invalidate_contents();
         }
     }
 
     // --- Position updates while playing ---
 
-    unsafe fn update_position(p: &Imp) {
-        let mut pos: i64 = 0;
-        let playbin = p.playbin.get();
-        if !playbin.is_null() && gst_element_query_position(playbin, GST_FORMAT_TIME, &mut pos) != FALSE && pos >= 0 {
-            gtk::gtk_media_stream_update(stream(p), pos / GST_USECOND);
+    fn position(playbin: &gst::Element) -> Option<i64> {
+        playbin.query_position::<gst::ClockTime>().map(|t| t.nseconds() as i64).filter(|&t| t >= 0)
+    }
+
+    fn update_position(p: &Imp) {
+        if let Some(pos) = playbin(p).as_ref().and_then(position) {
+            p.obj().update(pos / USECOND);
         }
     }
 
-    unsafe extern "C" fn on_tick(data: *mut c_void) -> gl::gboolean {
-        let p = imp_of(data);
-        if !p.seeking.get() && !p.reloading.get() {
-            update_position(p);
-        }
-        gl::GTRUE
-    }
-
-    pub(super) unsafe fn stop_tick(p: &Imp) {
-        if p.tick_id.get() != 0 {
-            gl::g_source_remove(p.tick_id.get());
-            p.tick_id.set(0);
+    pub(super) fn stop_tick(p: &Imp) {
+        if let Some(id) = p.tick.take() {
+            id.remove();
         }
     }
 
-    unsafe fn start_tick(p: &Imp) {
-        if p.tick_id.get() == 0 {
-            p.tick_id.set(gl::g_timeout_add(TICK_MS, Some(on_tick), p.obj().as_ptr().cast()));
+    fn start_tick(p: &Imp) {
+        if p.tick.borrow().is_some() {
+            return;
         }
+        let player = p.obj().downgrade();
+        let id = glib::timeout_add_local(std::time::Duration::from_millis(TICK_MS), move || {
+            let Some(player) = player.upgrade() else { return glib::ControlFlow::Break };
+            let p = player.imp();
+            if !p.seeking.get() && !p.reloading.get() {
+                update_position(p);
+            }
+            glib::ControlFlow::Continue
+        });
+        p.tick.replace(Some(id));
+    }
+
+    fn seek_to(playbin: &gst::Element, flags: gst::SeekFlags, ns: i64) -> bool {
+        playbin.seek_simple(flags, gst::ClockTime::from_nseconds(ns as u64)).is_ok()
+    }
+
+    fn set_state(playbin: &gst::Element, state: gst::State) {
+        let _ = playbin.set_state(state);
     }
 
     // --- Tracks ---
 
     /// pad (a sink pad of playbin's text selector) is fed by the decoder of uri
-    unsafe fn pad_from_uri(pad: *mut GstPad, uri: *const c_char, depth: c_int) -> bool {
+    fn pad_from_uri(pad: &gst::Pad, uri: &str, depth: c_int) -> bool {
         if depth <= 0 {
             return false;
         }
-        let peer = gst_pad_get_peer(pad);
-        if peer.is_null() {
-            return false;
+        let Some(el) = pad.peer().and_then(|peer| peer.parent_element()) else { return false };
+        if el.find_property("uri").is_some() {
+            return el.property::<Option<String>>("uri").as_deref() == Some(uri);
         }
-        let el = gst_pad_get_parent_element(peer);
-        gst_object_unref(peer);
-        if el.is_null() {
-            return false;
-        }
-        let mut found = false;
-        let class = (*(el as *mut gobject::GTypeInstance)).g_class as *mut gobject::GObjectClass;
-        if !gobject::g_object_class_find_property(class, c"uri".as_ptr()).is_null() {
-            let mut el_uri: *mut c_char = null_mut();
-            gobject::g_object_get(el.cast(), c"uri".as_ptr(), &mut el_uri as *mut *mut c_char, null_mut::<c_char>());
-            found = gl::g_strcmp0(el_uri, uri) == 0;
-            gl::g_free(el_uri.cast());
-        } else {
-            let it = gst_element_iterate_sink_pads(el);
-            let mut item: gobject::GValue = std::mem::zeroed();
-            while !found && gst_iterator_next(it, &mut item) == GST_ITERATOR_OK {
-                found = pad_from_uri(gobject::g_value_get_object(&item).cast(), uri, depth - 1);
-                gobject::g_value_reset(&mut item);
+        let mut it = el.iterate_sink_pads();
+        while let Ok(Some(pad)) = it.next() {
+            if pad_from_uri(&pad, uri, depth - 1) {
+                return true;
             }
-            gobject::g_value_unset(&mut item);
-            gst_iterator_free(it);
         }
-        gst_object_unref(el);
-        found
+        false
     }
 
     /// playbin text stream i comes from the subtitle file (suburi)
-    unsafe fn text_is_external(p: &Imp, i: c_int) -> bool {
-        if p.sub_uri_loaded.get().is_null() {
-            return false;
-        }
-        let mut pad: *mut GstPad = null_mut();
-        gobject::g_signal_emit_by_name(p.playbin.get().cast(), c"get-text-pad".as_ptr(), i,
-                                       &mut pad as *mut *mut GstPad);
-        if pad.is_null() {
-            return false;
-        }
-        let ext = pad_from_uri(pad, p.sub_uri_loaded.get(), 8);
-        gst_object_unref(pad);
-        ext
+    fn text_is_external(p: &Imp, playbin: &gst::Element, i: c_int) -> bool {
+        let Some(uri) = p.sub_uri_loaded.borrow().clone() else { return false };
+        let Some(pad) = playbin.emit_by_name::<Option<gst::Pad>>("get-text-pad", &[&i]) else { return false };
+        pad_from_uri(&pad, &uri, 8)
     }
 
-    unsafe fn n_streams(p: &Imp, prop: &CStr) -> c_int {
-        let mut n: c_int = 0;
-        if !p.playbin.get().is_null() && gtk::gtk_media_stream_is_prepared(stream(p)) != FALSE {
-            gobject::g_object_get(p.playbin.get().cast(), prop.as_ptr(), &mut n as *mut c_int, null_mut::<c_char>());
+    fn n_streams(p: &Imp, prop: &str) -> c_int {
+        match playbin(p) {
+            Some(playbin) if p.obj().is_prepared() => playbin.property::<c_int>(prop),
+            _ => 0,
         }
-        n
     }
 
     /// playbin indices of the subtitle streams of the file itself, and of
     /// the loaded subtitle file (-1 if none)
-    unsafe fn embedded_text_streams(p: &Imp) -> (Vec<c_int>, c_int) {
+    fn embedded_text_streams(p: &Imp) -> (Vec<c_int>, c_int) {
         let mut idx = Vec::new();
-        let n = n_streams(p, c"n-text");
+        let n = n_streams(p, "n-text");
         let mut ext = -1;
-        for i in 0..n {
-            if ext < 0 && text_is_external(p, i) {
-                ext = i;
-            } else {
-                idx.push(i);
+        if let Some(playbin) = playbin(p) {
+            for i in 0..n {
+                if ext < 0 && text_is_external(p, &playbin, i) {
+                    ext = i;
+                } else {
+                    idx.push(i);
+                }
             }
         }
-        if ext < 0 && !p.sub_uri_loaded.get().is_null() && !idx.is_empty() {
+        if ext < 0 && p.sub_uri_loaded.borrow().is_some() && !idx.is_empty() {
             // Not found from the pads: playbin adds the file's stream last
             ext = idx.pop().unwrap();
         }
         (idx, ext)
     }
 
-    unsafe fn stream_label(p: &Imp, signal: &CStr, i: c_int, shown_index: c_uint) -> *mut c_char {
-        let mut tags: *mut GstTagList = null_mut();
-        gobject::g_signal_emit_by_name(p.playbin.get().cast(), signal.as_ptr(), i, &mut tags as *mut *mut GstTagList);
-        let mut code: *mut c_char = null_mut();
-        let mut lang_name: *mut c_char = null_mut();
-        let mut title: *mut c_char = null_mut();
-        if !tags.is_null() {
-            gst_tag_list_get_string(tags, c"language-code".as_ptr(), &mut code);
-            gst_tag_list_get_string(tags, c"language-name".as_ptr(), &mut lang_name);
-            gst_tag_list_get_string(tags, c"title".as_ptr(), &mut title);
-            gst_mini_object_unref(tags);
-        }
-        let mut language: *const c_char = lang_name;
-        if language.is_null() && !code.is_null() {
-            language = gst_tag_get_language_name(code);
-            if language.is_null() {
-                language = code;
-            }
-        }
-        let label = crate::glib::strdup(&media_track_label(crate::glib::cstr(language), crate::glib::cstr(title), shown_index));
-        gl::g_free(code.cast());
-        gl::g_free(lang_name.cast());
-        gl::g_free(title.cast());
-        label
+    fn stream_label(playbin: &gst::Element, signal: &str, i: c_int, shown_index: u32) -> String {
+        let tags = playbin.emit_by_name::<Option<gst::TagList>>(signal, &[&i]);
+        let get = |tag: &str| tags.as_ref().and_then(|t| t.generic(tag)).and_then(|v| v.get::<String>().ok());
+        let code = get("language-code");
+        let lang_name = get("language-name");
+        let title = get("title");
+        let language =
+            lang_name.or_else(|| code.as_deref().map(|c| gst_tag::language_name(c).unwrap_or_else(|| c.to_string())));
+        let label = media_track_label(language.as_deref().map(str::as_bytes), title.as_deref().map(str::as_bytes),
+                                      shown_index);
+        String::from_utf8_lossy(&label).into_owned()
     }
 
-    unsafe fn apply_subtitles(p: &Imp) {
-        let playbin = p.playbin.get();
-        if playbin.is_null() || gtk::gtk_media_stream_is_prepared(stream(p)) == FALSE {
+    /// Turn playbin's "text" flag (render subtitles) on or off
+    fn set_text_flag(playbin: &gst::Element, on: bool) {
+        let value = playbin.property_value("flags");
+        let Some(class) = glib::FlagsClass::with_type(value.type_()) else { return };
+        let Some(builder) = class.builder_with_value(value) else { return };
+        let builder = if on { builder.set_by_nick("text") } else { builder.unset_by_nick("text") };
+        if let Some(value) = builder.build() {
+            playbin.set_property_from_value("flags", &value);
+        }
+    }
+
+    fn apply_subtitles(p: &Imp) {
+        let Some(playbin) = playbin(p) else { return };
+        if !p.obj().is_prepared() {
             return;
         }
         let (embedded, external) = embedded_text_streams(p);
         let mut pb = -1;
-        if p.sel_file.get() >= 0 && p.sel_file.get() == p.sub_file_loaded.get() {
+        let sel_file = p.sel_file.get();
+        if sel_file >= 0 && Some(sel_file as usize) == p.sub_file_loaded.get() {
             pb = external;
         } else if p.sel_embedded.get() >= 0 && (p.sel_embedded.get() as usize) < embedded.len() {
             pb = embedded[p.sel_embedded.get() as usize];
         }
-        let mut flags: c_uint = 0;
-        gobject::g_object_get(playbin.cast(), c"flags".as_ptr(), &mut flags as *mut c_uint, null_mut::<c_char>());
         if pb >= 0 {
-            gobject::g_object_set(playbin.cast(), c"current-text".as_ptr(), pb, null_mut::<c_char>());
-            flags |= PLAY_FLAG_TEXT;
-        } else {
-            flags &= !PLAY_FLAG_TEXT;
+            playbin.set_property("current-text", pb);
         }
-        gobject::g_object_set(playbin.cast(), c"flags".as_ptr(), flags, null_mut::<c_char>());
+        set_text_flag(&playbin, pb >= 0);
     }
 
-    unsafe fn set_sub_uri(p: &Imp, file_index: c_int) {
-        gl::g_free(p.sub_uri_loaded.replace(null_mut()).cast());
-        p.sub_file_loaded.set(-1);
-        let files = p.sub_files.get();
-        if file_index >= 0 && !files.is_null() && !(*files.add(file_index as usize)).is_null() {
-            let path = gl::g_build_filename(p.dir.get(), *files.add(file_index as usize), null_mut::<c_char>());
-            p.sub_uri_loaded.set(gl::g_filename_to_uri(path, std::ptr::null(), null_mut()));
-            p.sub_file_loaded.set(if p.sub_uri_loaded.get().is_null() { -1 } else { file_index });
-            gl::g_free(path.cast());
+    fn set_sub_uri(p: &Imp, playbin: &gst::Element, file_index: c_int) {
+        p.sub_uri_loaded.replace(None);
+        p.sub_file_loaded.set(None);
+        let name = usize::try_from(file_index).ok().and_then(|i| p.sub_files.borrow().get(i).cloned());
+        let dir = p.dir.borrow().clone();
+        if let (Some(name), Some(dir)) = (name, dir) {
+            let path = dir.join(crate::glib::path_from_bytes(&name));
+            if let Ok(uri) = glib::filename_to_uri(&path, None) {
+                p.sub_uri_loaded.replace(Some(uri.into()));
+                p.sub_file_loaded.set(Some(file_index as usize));
+            }
         }
-        gobject::g_object_set(p.playbin.get().cast(), c"suburi".as_ptr(), p.sub_uri_loaded.get(),
-                              null_mut::<c_char>());
+        let uri = p.sub_uri_loaded.borrow().clone();
+        playbin.set_property("suburi", uri);
     }
 
     /// Drop the messages not handled yet: they are about the previous state
-    unsafe fn flush_bus(p: &Imp) {
-        let bus = gst_element_get_bus(p.playbin.get());
-        gst_bus_set_flushing(bus, TRUE);
-        gst_bus_set_flushing(bus, FALSE);
-        gst_object_unref(bus);
+    fn flush_bus(playbin: &gst::Element) {
+        if let Some(bus) = playbin.bus() {
+            bus.set_flushing(true);
+            bus.set_flushing(false);
+        }
     }
 
     /// Paused: decode the current frame again (with the new subtitles)
-    unsafe fn redraw_paused(p: &Imp) {
-        let mut pos: i64 = 0;
-        if gtk::gtk_media_stream_get_playing(stream(p)) != FALSE || p.seeking.get() || p.reloading.get() ||
-           gst_element_query_position(p.playbin.get(), GST_FORMAT_TIME, &mut pos) == FALSE || pos < 0
-        {
+    fn redraw_paused(p: &Imp) {
+        let Some(playbin) = playbin(p) else { return };
+        if p.obj().is_playing() || p.seeking.get() || p.reloading.get() {
             return;
         }
-        if gst_element_seek_simple(p.playbin.get(), GST_FORMAT_TIME, GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_ACCURATE,
-                                   pos) != FALSE
-        {
+        let Some(pos) = position(&playbin) else { return };
+        if seek_to(&playbin, gst::SeekFlags::FLUSH | gst::SeekFlags::ACCURATE, pos) {
             p.restore_seek.set(true);
         }
     }
 
     /// Another subtitle file: playbin takes a new suburi only when
     /// reopened, at the same place
-    unsafe fn reload_with_sub_file(p: &Imp, file_index: c_int) {
-        let mut pos: i64 = 0;
+    fn reload_with_sub_file(p: &Imp, file_index: c_int) {
+        let Some(playbin) = playbin(p) else { return };
+        let obj = p.obj();
         // (no position while a seek flushes: where the stream was last
         // shown, a seek to -1 being refused)
-        if gst_element_query_position(p.playbin.get(), GST_FORMAT_TIME, &mut pos) == FALSE || pos < 0 {
-            pos = gtk::gtk_media_stream_get_timestamp(stream(p)).max(0) * GST_USECOND;
-        }
+        let pos = position(&playbin).unwrap_or_else(|| obj.timestamp().max(0) * USECOND);
         p.restore_pos.set(pos);
-        p.restore_play.set(gtk::gtk_media_stream_get_playing(stream(p)) != FALSE);
+        p.restore_play.set(obj.is_playing());
         stop_tick(p);
-        gst_element_set_state(p.playbin.get(), GST_STATE_READY);
-        flush_bus(p);
+        set_state(&playbin, gst::State::Ready);
+        flush_bus(&playbin);
         if p.seeking.get() {
             p.seeking.set(false);
-            gtk::gtk_media_stream_seek_success(stream(p));
+            obj.seek_success();
         }
         p.restore_seek.set(false);
-        set_sub_uri(p, file_index);
+        set_sub_uri(p, &playbin, file_index);
         p.reloading.set(true);
-        gst_element_set_state(p.playbin.get(), GST_STATE_PAUSED);
+        set_state(&playbin, gst::State::Paused);
     }
 
     // --- Bus ---
 
-    unsafe fn on_prepared(p: &Imp) {
-        let playbin = p.playbin.get();
-        let mut duration: i64 = 0;
-        if gst_element_query_duration(playbin, GST_FORMAT_TIME, &mut duration) == FALSE || duration < 0 {
-            duration = 0;
-        }
-        let mut seekable: gl::gboolean = FALSE;
-        let q = gst_query_new_seeking(GST_FORMAT_TIME);
-        if gst_element_query(playbin, q) != FALSE {
-            gst_query_parse_seeking(q, null_mut(), &mut seekable, null_mut(), null_mut());
-        }
-        gst_mini_object_unref(q);
-        let mut n_video: c_int = 0;
-        let mut n_audio: c_int = 0;
-        gobject::g_object_get(playbin.cast(), c"n-video".as_ptr(), &mut n_video as *mut c_int, c"n-audio".as_ptr(),
-                              &mut n_audio as *mut c_int, null_mut::<c_char>());
-        gtk::gtk_media_stream_stream_prepared(stream(p), (n_audio > 0) as gl::gboolean, (n_video > 0) as gl::gboolean,
-                                              seekable, duration / GST_USECOND);
+    fn on_prepared(p: &Imp, playbin: &gst::Element) {
+        let duration = playbin.query_duration::<gst::ClockTime>().map_or(0, |d| d.nseconds() as i64).max(0);
+        let mut q = gst::query::Seeking::new(gst::Format::Time);
+        let seekable = playbin.query(&mut q) && q.result().0;
+        let n_video = playbin.property::<c_int>("n-video");
+        let n_audio = playbin.property::<c_int>("n-audio");
+        p.obj().stream_prepared(n_audio > 0, n_video > 0, seekable, duration / USECOND);
         apply_subtitles(p);
         emit_tracks_changed(p);
     }
@@ -606,40 +503,36 @@ mod player {
     /// started. The seek is done once the pipeline is no longer on its way
     /// to PAUSED (prerolled) and tells a position; its own ASYNC_DONE
     /// follows otherwise
-    unsafe fn seek_in_flight(p: &Imp) -> bool {
-        let playbin = p.playbin.get();
-        let mut pending: c_int = 0;
-        if gst_element_get_state(playbin, null_mut(), &mut pending, 0) != GST_STATE_CHANGE_ASYNC {
+    fn seek_in_flight(playbin: &gst::Element) -> bool {
+        let (ret, _, pending) = playbin.state(gst::ClockTime::ZERO);
+        if ret != Ok(gst::StateChangeSuccess::Async) {
             return false;
         }
-        let mut pos: i64 = 0;
-        pending == GST_STATE_PAUSED ||
-            gst_element_query_position(playbin, GST_FORMAT_TIME, &mut pos) == FALSE || pos < 0
+        pending == gst::State::Paused || position(playbin).is_none()
     }
 
-    unsafe fn on_async_done(p: &Imp) {
-        let s = stream(p);
-        if (p.seeking.get() || p.restore_seek.get()) && !p.reloading.get() &&
-           gtk::gtk_media_stream_is_prepared(s) != FALSE && seek_in_flight(p)
+    fn on_async_done(p: &Imp, playbin: &gst::Element) {
+        let obj = p.obj();
+        if (p.seeking.get() || p.restore_seek.get()) && !p.reloading.get() && obj.is_prepared() &&
+           seek_in_flight(playbin)
         {
             return;
         }
-        if gtk::gtk_media_stream_is_prepared(s) == FALSE {
-            on_prepared(p);
+        if !obj.is_prepared() {
+            on_prepared(p, playbin);
         } else if p.reloading.get() {
             p.reloading.set(false);
             apply_subtitles(p);
             emit_tracks_changed(p);
             p.restore_seek.set(true);
-            gst_element_seek_simple(p.playbin.get(), GST_FORMAT_TIME, GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_ACCURATE,
-                                    p.restore_pos.get());
+            seek_to(playbin, gst::SeekFlags::FLUSH | gst::SeekFlags::ACCURATE, p.restore_pos.get());
             if p.restore_play.get() {
-                gst_element_set_state(p.playbin.get(), GST_STATE_PLAYING);
+                set_state(playbin, gst::State::Playing);
                 start_tick(p);
             }
         } else if p.seeking.get() {
             p.seeking.set(false);
-            gtk::gtk_media_stream_seek_success(s);
+            obj.seek_success();
             update_position(p);
         } else if p.restore_seek.get() {
             p.restore_seek.set(false);
@@ -647,209 +540,185 @@ mod player {
         }
     }
 
-    unsafe extern "C" fn on_bus(_bus: *mut GstBus, msg: *mut GstMessage, data: *mut c_void) -> gl::gboolean {
-        let p = imp_of(data);
-        let s = stream(p);
+    fn on_bus(p: &Imp, msg: &gst::Message) {
         if !p.opened.get() {
-            return TRUE; // about a file closed since
+            return; // about a file closed since
         }
-        match (*msg).type_ {
-            GST_MESSAGE_ERROR => {
-                let mut err: *mut gl::GError = null_mut();
-                gst_message_parse_error(msg, &mut err, null_mut());
+        let obj = p.obj();
+        match msg.view() {
+            gst::MessageView::Error(err) => {
                 stop_tick(p);
                 if p.seeking.get() {
                     p.seeking.set(false);
-                    gtk::gtk_media_stream_seek_failed(s);
+                    obj.seek_failed();
                 }
-                if !err.is_null() {
-                    gtk::gtk_media_stream_gerror(s, err); // takes err
-                }
+                obj.set_error(err.error());
             }
-            GST_MESSAGE_EOS => {
+            gst::MessageView::Eos(_) => {
                 stop_tick(p);
                 p.eos.set(true);
-                if gtk::gtk_media_stream_is_prepared(s) != FALSE {
-                    gtk::gtk_media_stream_update(s, gtk::gtk_media_stream_get_duration(s));
-                    gtk::gtk_media_stream_stream_ended(s);
+                if obj.is_prepared() {
+                    obj.update(obj.duration());
+                    obj.stream_ended();
                 }
             }
-            GST_MESSAGE_ASYNC_DONE => {
-                if (*msg).src == p.playbin.get() {
-                    on_async_done(p);
+            gst::MessageView::AsyncDone(_) => {
+                let Some(playbin) = playbin(p) else { return };
+                if msg.src() == Some(playbin.upcast_ref::<gst::Object>()) {
+                    on_async_done(p, &playbin);
                 }
             }
             _ => {}
         }
-        TRUE
     }
 
     // --- GtkMediaStream / GtkMediaFile ---
 
-    unsafe fn ensure_playbin(p: &Imp) -> bool {
-        if !p.playbin.get().is_null() {
-            return true;
+    fn ensure_playbin(p: &Imp) -> Option<gst::Element> {
+        if let Some(playbin) = playbin(p) {
+            return Some(playbin);
         }
-        if gst_init_check(null_mut(), null_mut(), null_mut()) == FALSE {
-            return false;
-        }
-        let playbin = gst_element_factory_make(c"playbin".as_ptr(), std::ptr::null());
-        let sink = gst_element_factory_make(c"appsink".as_ptr(), std::ptr::null());
-        if playbin.is_null() || sink.is_null() {
-            if !playbin.is_null() {
-                gst_object_unref(playbin);
-            }
-            if !sink.is_null() {
-                gst_object_unref(sink);
-            }
-            return false;
-        }
-        let caps = gst_caps_new_simple(c"video/x-raw".as_ptr(), c"format".as_ptr(), gobject::G_TYPE_STRING,
-                                       c"BGRA".as_ptr(), null_mut::<c_char>());
-        gobject::g_object_set(sink.cast(), c"caps".as_ptr(), caps, c"enable-last-sample".as_ptr(), FALSE,
-                              c"max-buffers".as_ptr(), 2 as c_uint, null_mut::<c_char>());
-        gst_mini_object_unref(caps);
-        let mut callbacks = GstAppSinkCallbacks { eos: None, new_preroll: Some(on_new_preroll),
-                                                  new_sample: Some(on_new_sample), new_event: None,
-                                                  propose_allocation: None, reserved: [null_mut(); GST_PADDING - 2] };
-        let me = p.obj().as_ptr() as *mut c_void;
-        gst_app_sink_set_callbacks(sink, &mut callbacks, me, None);
-        gobject::g_object_set(playbin.cast(), c"video-sink".as_ptr(), sink, null_mut::<c_char>());
-        p.playbin.set(gst_object_ref_sink(playbin));
+        gst::init().ok()?;
+        let playbin = gst::ElementFactory::make("playbin").build().ok()?;
+        let sink = gst::ElementFactory::make("appsink").build().ok()?.downcast::<gst_app::AppSink>().ok()?;
+        let caps = gst::Caps::builder("video/x-raw").field("format", "BGRA").build();
+        sink.set_property("caps", &caps);
+        sink.set_property("enable-last-sample", false);
+        sink.set_property("max-buffers", 2u32);
+        let obj = p.obj();
+        let player = Arc::new(glib::SendWeakRef::from(obj.downgrade()));
+        let (next, next2) = (p.next.clone(), p.next.clone());
+        let (player2, player3) = (player.clone(), player);
+        sink.set_callbacks(
+            gst_app::AppSinkCallbacks::builder()
+                .new_preroll(move |sink| {
+                    if let Ok(sample) = sink.pull_preroll() {
+                        take_sample(&next, &player2, &sample);
+                    }
+                    Ok(gst::FlowSuccess::Ok)
+                })
+                .new_sample(move |sink| {
+                    if let Ok(sample) = sink.pull_sample() {
+                        take_sample(&next2, &player3, &sample);
+                    }
+                    Ok(gst::FlowSuccess::Ok)
+                })
+                .build(),
+        );
+        playbin.set_property("video-sink", &sink);
+        p.playbin.replace(Some(playbin.clone()));
         // A new playbin per file: keep the volume of the previous one
-        let s = stream(p);
-        let volume = gtk::gtk_media_stream_get_volume(s);
-        gobject::g_object_set(playbin.cast(), c"mute".as_ptr(), gtk::gtk_media_stream_get_muted(s),
-                              c"volume".as_ptr(), volume * volume * volume, null_mut::<c_char>());
-        let bus = gst_element_get_bus(playbin);
-        p.bus_watch.set(gst_bus_add_watch(bus, on_bus, me));
-        gst_object_unref(bus);
-        true
+        set_audio(&playbin, obj.is_muted(), obj.volume());
+        if let Some(bus) = playbin.bus() {
+            let player = obj.downgrade();
+            let watch = bus.add_watch_local(move |_, msg| {
+                if let Some(player) = player.upgrade() {
+                    on_bus(player.imp(), msg);
+                }
+                glib::ControlFlow::Continue
+            });
+            p.bus_watch.replace(watch.ok());
+        }
+        Some(playbin)
     }
 
     /// A playbin is never reused for another file: its stream synchronizer
     /// numbers its pads from 0 again once in NULL, while pads requested late
     /// by a streaming thread can survive, and the next file then aborts
     /// GStreamer with "Padname sink_1 is not unique".
-    pub(super) unsafe fn release_playbin(p: &Imp) {
-        let playbin = p.playbin.get();
-        if playbin.is_null() {
-            return;
-        }
-        gst_element_set_state(playbin, GST_STATE_NULL);
-        if p.bus_watch.get() != 0 {
-            gl::g_source_remove(p.bus_watch.get());
-        }
-        p.bus_watch.set(0);
-        p.playbin.set(null_mut());
-        gst_object_unref(playbin);
+    pub(super) fn release_playbin(p: &Imp) {
+        let Some(playbin) = playbin(p) else { return };
+        set_state(&playbin, gst::State::Null);
+        p.bus_watch.replace(None);
+        p.playbin.replace(None);
     }
 
-    unsafe fn find_sub_files(p: &Imp, path: *const c_char) {
-        gl::g_free(p.dir.replace(null_mut()).cast());
-        gl::g_strfreev(p.sub_files.replace(null_mut()));
-        p.dir.set(gl::g_path_get_dirname(path));
-        let dir = gl::g_dir_open(p.dir.get(), 0, null_mut());
-        if dir.is_null() {
-            return;
-        }
-        let mut names: Vec<*mut c_char> = Vec::new();
-        while names.len() < MAX_DIR_ENTRIES {
-            let n = gl::g_dir_read_name(dir);
-            if n.is_null() {
-                break;
+    fn find_sub_files(p: &Imp, path: &std::path::Path) {
+        let dir = path.parent().map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+        let mut names: Vec<Vec<u8>> = Vec::new();
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            for entry in entries.take(MAX_DIR_ENTRIES) {
+                let Ok(entry) = entry else { break };
+                names.push(crate::glib::path_bytes(std::path::Path::new(&entry.file_name())).into_owned());
             }
-            names.push(gl::g_strdup(n));
         }
-        gl::g_dir_close(dir);
-        let base = gl::g_path_get_basename(path);
-        let list: Vec<&[u8]> = names.iter().filter_map(|&n| crate::glib::cstr(n)).collect();
-        p.sub_files.set(crate::glib::strv(&subtitle_files(crate::glib::cstr(base).unwrap_or_default(), &list)));
-        gl::g_free(base.cast());
-        for n in names {
-            gl::g_free(n.cast());
-        }
+        let base = path.file_name().map(|b| crate::glib::path_bytes(std::path::Path::new(b)).into_owned());
+        let list: Vec<&[u8]> = names.iter().map(Vec::as_slice).collect();
+        let files = subtitle_files(base.as_deref().unwrap_or_default(), &list).into_iter().map(<[u8]>::to_vec).collect();
+        p.dir.replace(Some(dir));
+        p.sub_files.replace(files);
     }
 
-    unsafe fn player_open(p: &Imp) {
-        let s = stream(p);
-        let file = p.obj().as_ptr() as *mut gtk::GtkMediaFile;
-        let gfile = gtk::gtk_media_file_get_file(file);
-        let path = if gfile.is_null() { null_mut() } else { gio::g_file_get_path(gfile) };
-        if path.is_null() {
-            gtk::gtk_media_stream_error(s, gio::g_io_error_quark(), gio::G_IO_ERROR_NOT_SUPPORTED,
-                                        tr_static("Only local files can be played"));
+    fn player_open(p: &Imp) {
+        let obj = p.obj();
+        let gfile = obj.file();
+        let Some(path) = gfile.as_ref().and_then(|f| f.path()) else {
+            obj.set_error(glib::Error::new(gio::IOErrorEnum::NotSupported, &tr("Only local files can be played").to_string_lossy()));
             return;
-        }
-        if !ensure_playbin(p) {
-            gtk::gtk_media_stream_error(s, gio::g_io_error_quark(), gio::G_IO_ERROR_NOT_SUPPORTED,
-                                        c"GStreamer has no playbin (install gstreamer1.0-plugins-base)".as_ptr());
-            gl::g_free(path.cast());
+        };
+        let Some(playbin) = ensure_playbin(p) else {
+            obj.set_error(glib::Error::new(gio::IOErrorEnum::NotSupported,
+                                           "GStreamer has no playbin (install gstreamer1.0-plugins-base)"));
             return;
-        }
+        };
         p.eos.set(false);
         p.seeking.set(false);
         p.reloading.set(false);
         p.restore_seek.set(false);
-        find_sub_files(p, path);
+        find_sub_files(p, &path);
         // A subtitle file beside the video is shown from the start
         p.sel_embedded.set(-1);
-        let files = p.sub_files.get();
-        p.sel_file.set(if !files.is_null() && !(*files).is_null() { 0 } else { -1 });
+        p.sel_file.set(if p.sub_files.borrow().is_empty() { -1 } else { 0 });
 
-        let playbin = p.playbin.get();
-        let uri = gio::g_file_get_uri(gfile);
-        gobject::g_object_set(playbin.cast(), c"uri".as_ptr(), uri, null_mut::<c_char>());
-        set_sub_uri(p, p.sel_file.get());
-        let mut flags: c_uint = 0;
-        gobject::g_object_get(playbin.cast(), c"flags".as_ptr(), &mut flags as *mut c_uint, null_mut::<c_char>());
-        gobject::g_object_set(playbin.cast(), c"flags".as_ptr(), flags | PLAY_FLAG_TEXT, null_mut::<c_char>());
-        gl::g_free(uri.cast());
-        gl::g_free(path.cast());
+        let uri = gfile.map(|f| f.uri());
+        playbin.set_property("uri", uri.as_deref());
+        set_sub_uri(p, &playbin, p.sel_file.get());
+        set_text_flag(&playbin, true);
         p.opened.set(true);
-        gst_element_set_state(playbin, GST_STATE_PAUSED);
+        set_state(&playbin, gst::State::Paused);
     }
 
-    unsafe fn player_close(p: &Imp) {
-        let s = stream(p);
+    fn player_close(p: &Imp) {
         // First: unpreparing pauses the stream, which must not reopen the file
         p.opened.set(false);
         stop_tick(p);
         release_playbin(p);
         clear_frames(p);
-        gl::g_strfreev(p.sub_files.replace(null_mut()));
-        gl::g_free(p.dir.replace(null_mut()).cast());
-        gl::g_free(p.sub_uri_loaded.replace(null_mut()).cast());
-        p.sub_file_loaded.set(-1);
+        p.sub_files.replace(Vec::new());
+        p.dir.replace(None);
+        p.sub_uri_loaded.replace(None);
+        p.sub_file_loaded.set(None);
         p.sel_embedded.set(-1);
         p.sel_file.set(-1);
         p.seeking.set(false);
         p.reloading.set(false);
         p.restore_seek.set(false);
-        if gtk::gtk_media_stream_is_prepared(s) != FALSE {
-            gtk::gtk_media_stream_stream_unprepared(s);
+        let obj = p.obj();
+        if obj.is_prepared() {
+            obj.stream_unprepared();
         }
         emit_tracks_changed(p);
     }
 
-    unsafe fn player_play(p: &Imp) -> bool {
+    fn player_play(p: &Imp) -> bool {
         if !p.opened.get() {
             return false;
         }
+        let Some(playbin) = playbin(p) else { return false };
         if p.eos.get() {
             p.eos.set(false);
-            gst_element_seek_simple(p.playbin.get(), GST_FORMAT_TIME, GST_SEEK_FLAG_FLUSH, 0);
+            seek_to(&playbin, gst::SeekFlags::FLUSH, 0);
         }
         if p.reloading.get() {
             p.restore_play.set(true);
             return true;
         }
-        gst_element_set_state(p.playbin.get(), GST_STATE_PLAYING);
+        set_state(&playbin, gst::State::Playing);
         start_tick(p);
         true
     }
 
-    unsafe fn player_pause(p: &Imp) {
+    fn player_pause(p: &Imp) {
         stop_tick(p);
         if p.reloading.get() {
             p.restore_play.set(false);
@@ -858,16 +727,20 @@ mod player {
         if !p.opened.get() {
             return;
         }
-        gst_element_set_state(p.playbin.get(), GST_STATE_PAUSED);
+        if let Some(playbin) = playbin(p) {
+            set_state(&playbin, gst::State::Paused);
+        }
         update_position(p);
     }
 
-    unsafe fn player_seek(p: &Imp, timestamp: i64) {
+    fn player_seek(p: &Imp, timestamp: i64) {
+        let playbin = playbin(p);
         if !p.opened.get() || p.reloading.get() ||
-           gst_element_seek_simple(p.playbin.get(), GST_FORMAT_TIME, GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_ACCURATE,
-                                   timestamp.wrapping_mul(GST_USECOND)) == FALSE
+           !playbin.is_some_and(|pb| {
+               seek_to(&pb, gst::SeekFlags::FLUSH | gst::SeekFlags::ACCURATE, timestamp.wrapping_mul(USECOND))
+           })
         {
-            gtk::gtk_media_stream_seek_failed(stream(p));
+            p.obj().seek_failed();
             return;
         }
         p.eos.set(false);
@@ -876,150 +749,122 @@ mod player {
 
     // --- Public API ---
 
-    pub fn new() -> *mut gtk::GtkMediaStream {
+    pub fn new() -> gtk4::MediaStream {
         crate::gtk_glue::adopt();
-        let player: MediaPlayer = glib::Object::new();
-        use gtk4::glib::translate::IntoGlibPtr;
-        IntoGlibPtr::<*mut gtk::GtkMediaStream>::into_glib_ptr(player.upcast::<gtk4::MediaStream>())
+        glib::Object::new::<MediaPlayer>().upcast()
     }
 
-    /// The player behind stream, if it is one
-    unsafe fn player_of<'a>(s: *mut gtk::GtkMediaStream) -> Option<&'a Imp> {
-        if s.is_null() ||
-           gobject::g_type_check_instance_is_a(s.cast(), { use gtk4::glib::translate::IntoGlib; MediaPlayer::static_type().into_glib() }) == FALSE
-        {
-            return None;
-        }
-        Some(imp_of(s.cast()))
-    }
-
-    pub unsafe fn track_labels(s: *mut gtk::GtkMediaStream, kind: c_int) -> *mut *mut c_char {
-        let Some(p) = player_of(s) else { return null_mut() };
-        let mut labels: Vec<*mut c_char> = Vec::new();
+    pub fn track_labels(player: &MediaPlayer, kind: c_int) -> Vec<String> {
+        let p = player.imp();
+        let mut labels = Vec::new();
+        let Some(playbin) = playbin(p) else { return labels };
         if kind == MEDIA_TRACK_AUDIO {
-            let n = n_streams(p, c"n-audio");
-            for i in 0..n {
-                labels.push(stream_label(p, c"get-audio-tags", i, i as c_uint));
+            for i in 0..n_streams(p, "n-audio") {
+                labels.push(stream_label(&playbin, "get-audio-tags", i, i as u32));
             }
-        } else if gtk::gtk_media_stream_is_prepared(s) != FALSE {
+        } else if player.is_prepared() {
             let (embedded, _) = embedded_text_streams(p);
             for (i, &e) in embedded.iter().enumerate() {
-                labels.push(stream_label(p, c"get-text-tags", e, i as c_uint));
+                labels.push(stream_label(&playbin, "get-text-tags", e, i as u32));
             }
-            let files = p.sub_files.get();
-            let mut i = 0;
-            while !files.is_null() && !(*files.add(i)).is_null() {
-                labels.push(gl::g_strdup(*files.add(i)));
-                i += 1;
-            }
+            labels.extend(p.sub_files.borrow().iter().map(|f| String::from_utf8_lossy(f).into_owned()));
         }
-        let out = gl::g_malloc((labels.len() + 1) * std::mem::size_of::<*mut c_char>()) as *mut *mut c_char;
-        for (i, l) in labels.iter().enumerate() {
-            *out.add(i) = *l;
-        }
-        *out.add(labels.len()) = null_mut();
-        out
+        labels
     }
 
-    unsafe fn n_embedded_text(p: &Imp) -> c_uint {
-        embedded_text_streams(p).0.len() as c_uint
+    fn n_embedded_text(p: &Imp) -> c_int {
+        embedded_text_streams(p).0.len() as c_int
     }
 
-    pub unsafe fn get_track(s: *mut gtk::GtkMediaStream, kind: c_int) -> c_int {
-        let Some(p) = player_of(s) else { return -1 };
-        if gtk::gtk_media_stream_is_prepared(s) == FALSE {
+    pub fn get_track(player: &MediaPlayer, kind: c_int) -> c_int {
+        let p = player.imp();
+        if !player.is_prepared() {
             return -1;
         }
         if kind == MEDIA_TRACK_AUDIO {
-            let mut cur: c_int = -1;
-            if n_streams(p, c"n-audio") > 0 {
-                gobject::g_object_get(p.playbin.get().cast(), c"current-audio".as_ptr(), &mut cur as *mut c_int,
-                                      null_mut::<c_char>());
-            }
-            return if cur.max(0) < n_streams(p, c"n-audio") { cur.max(0) } else { -1 };
+            let n = n_streams(p, "n-audio");
+            let cur = match playbin(p) {
+                Some(playbin) if n > 0 => playbin.property::<c_int>("current-audio"),
+                _ => -1,
+            };
+            return if cur.max(0) < n { cur.max(0) } else { -1 };
         }
         if p.sel_file.get() >= 0 {
-            return n_embedded_text(p) as c_int + p.sel_file.get();
+            return n_embedded_text(p) + p.sel_file.get();
         }
         p.sel_embedded.get()
     }
 
-    pub unsafe fn set_track(s: *mut gtk::GtkMediaStream, kind: c_int, index: c_int) {
-        let Some(p) = player_of(s) else { return };
-        if gtk::gtk_media_stream_is_prepared(s) == FALSE || p.reloading.get() {
+    pub fn set_track(player: &MediaPlayer, kind: c_int, index: c_int) {
+        let p = player.imp();
+        if !player.is_prepared() || p.reloading.get() {
             return;
         }
+        let Some(playbin) = playbin(p) else { return };
         if kind == MEDIA_TRACK_AUDIO {
-            if index < 0 || index >= n_streams(p, c"n-audio") {
+            if index < 0 || index >= n_streams(p, "n-audio") {
                 return;
             }
-            gobject::g_object_set(p.playbin.get().cast(), c"current-audio".as_ptr(), index, null_mut::<c_char>());
+            playbin.set_property("current-audio", index);
             emit_tracks_changed(p);
             return;
         }
-        let n_embedded = n_embedded_text(p) as c_int;
-        let files = p.sub_files.get();
-        let n_files = if files.is_null() { 0 } else { gl::g_strv_length(files) as c_int };
+        let n_embedded = n_embedded_text(p);
+        let n_files = p.sub_files.borrow().len() as c_int;
         if index >= n_embedded + n_files {
             return;
         }
         p.sel_embedded.set(if index >= 0 && index < n_embedded { index } else { -1 });
         p.sel_file.set(if index >= n_embedded { index - n_embedded } else { -1 });
-        if p.sel_file.get() >= 0 && p.sel_file.get() != p.sub_file_loaded.get() {
-            reload_with_sub_file(p, p.sel_file.get());
+        let sel_file = p.sel_file.get();
+        if sel_file >= 0 && Some(sel_file as usize) != p.sub_file_loaded.get() {
+            reload_with_sub_file(p, sel_file);
         } else {
             apply_subtitles(p);
             redraw_paused(p);
         }
         emit_tracks_changed(p);
     }
+}
 
-    pub unsafe fn connect_tracks_changed(s: *mut gtk::GtkMediaStream, callback: Option<unsafe extern "C" fn()>,
-                                         object: *mut c_void) {
-        if player_of(s).is_some() {
-            gobject::g_signal_connect_object(s.cast(), c"tracks-changed".as_ptr(), callback, object.cast(), 0);
-        }
-    }
-
+/// The player behind a stream, if it is one
+#[cfg(have_gstreamer)]
+fn player_of(stream: &gtk4::MediaStream) -> Option<&player::MediaPlayer> {
+    stream.downcast_ref::<player::MediaPlayer>()
 }
 
 /// A new stream with no file
-pub extern "C" fn media_player_new() -> *mut GtkMediaStream {
+pub fn media_player_new() -> gtk4::MediaStream {
     #[cfg(have_gstreamer)]
     {
         player::new()
     }
     #[cfg(not(have_gstreamer))]
-    unsafe {
-        gtk4::ffi::gtk_media_file_new() as *mut GtkMediaStream
+    {
+        crate::gtk_glue::adopt();
+        gtk4::MediaFile::new().upcast()
     }
 }
 
-/// Labels of the tracks of kind, NULL-terminated; NULL when the stream has
-/// no choice of tracks
-///
-/// # Safety
-/// stream: NULL or a GtkMediaStream.
-pub unsafe extern "C" fn media_player_track_labels(stream: *mut GtkMediaStream, kind: c_int) -> *mut *mut c_char {
+/// Labels of the tracks of kind; None when the stream has no choice of
+/// tracks
+pub fn media_player_track_labels(stream: &gtk4::MediaStream, kind: c_int) -> Option<Vec<String>> {
     #[cfg(have_gstreamer)]
     {
-        player::track_labels(stream, kind)
+        player_of(stream).map(|p| player::track_labels(p, kind))
     }
     #[cfg(not(have_gstreamer))]
     {
         let _ = (stream, kind);
-        std::ptr::null_mut()
+        None
     }
 }
 
 /// Index of the current track of kind in the labels; -1 for none
-///
-/// # Safety
-/// stream: NULL or a GtkMediaStream.
-pub unsafe extern "C" fn media_player_get_track(stream: *mut GtkMediaStream, kind: c_int) -> c_int {
+pub fn media_player_get_track(stream: &gtk4::MediaStream, kind: c_int) -> c_int {
     #[cfg(have_gstreamer)]
     {
-        player::get_track(stream, kind)
+        player_of(stream).map_or(-1, |p| player::get_track(p, kind))
     }
     #[cfg(not(have_gstreamer))]
     {
@@ -1029,50 +874,49 @@ pub unsafe extern "C" fn media_player_get_track(stream: *mut GtkMediaStream, kin
 }
 
 /// Play track index of kind (-1: subtitles off)
-///
-/// # Safety
-/// stream: NULL or a GtkMediaStream.
-pub unsafe extern "C" fn media_player_set_track(stream: *mut GtkMediaStream, kind: c_int, index: c_int) {
+pub fn media_player_set_track(stream: &gtk4::MediaStream, kind: c_int, index: c_int) {
     #[cfg(have_gstreamer)]
-    player::set_track(stream, kind, index);
+    if let Some(p) = player_of(stream) {
+        player::set_track(p, kind, index);
+    }
     #[cfg(not(have_gstreamer))]
     let _ = (stream, kind, index);
 }
 
 /// The next track of kind, after the last the first; subtitles go through
-/// "off" after the last. FALSE when there is nothing to change.
-///
-/// # Safety
-/// stream: NULL or a GtkMediaStream.
-pub unsafe extern "C" fn media_player_cycle_track(stream: *mut GtkMediaStream, kind: c_int) -> gl::gboolean {
-    let labels = media_player_track_labels(stream, kind);
-    let n = if labels.is_null() { 0 } else { gl::g_strv_length(labels) as c_int };
-    gl::g_strfreev(labels);
+/// "off" after the last. False when there is nothing to change.
+pub fn media_player_cycle_track(stream: &gtk4::MediaStream, kind: c_int) -> bool {
+    let n = media_player_track_labels(stream, kind).map_or(0, |l| l.len() as c_int);
     let cur = media_player_get_track(stream, kind);
     if kind == MEDIA_TRACK_AUDIO {
         if n < 2 {
-            return gl::GFALSE;
+            return false;
         }
         media_player_set_track(stream, kind, (cur + 1) % n);
     } else {
         if n < 1 {
-            return gl::GFALSE;
+            return false;
         }
         media_player_set_track(stream, kind, if cur + 1 < n { cur + 1 } else { -1 });
     }
-    gl::GTRUE
+    true
 }
 
-/// Call callback(stream, object) when the tracks or the current ones
-/// change, while object lives
-///
-/// # Safety
-/// stream: NULL or a GtkMediaStream; object a GObject.
-pub unsafe extern "C" fn media_player_connect_tracks_changed(stream: *mut GtkMediaStream,
-                                                             callback: Option<unsafe extern "C" fn()>,
-                                                             object: *mut c_void) {
+/// Call callback(stream) when the tracks or the current ones change, while
+/// object lives
+pub fn media_player_connect_tracks_changed<F: Fn(&gtk4::MediaStream) + 'static>(stream: &gtk4::MediaStream,
+                                                                                 object: &glib::Object, callback: F) {
     #[cfg(have_gstreamer)]
-    player::connect_tracks_changed(stream, callback, object);
+    if player_of(stream).is_some() {
+        let closure = glib::RustClosure::new_local(move |values| {
+            if let Some(Ok(stream)) = values.first().map(|v| v.get::<gtk4::MediaStream>()) {
+                callback(&stream);
+            }
+            None
+        });
+        object.watch_closure(&closure);
+        stream.connect_closure("tracks-changed", false, closure);
+    }
     #[cfg(not(have_gstreamer))]
-    let _ = (stream, callback, object);
+    let _ = (stream, object, callback);
 }

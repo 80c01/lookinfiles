@@ -9,14 +9,14 @@
 //! GStreamer part skipped without GStreamer or its plugins.
 
 use crate::support::display::no_display;
-use crate::support::{owned_strv, setenv, skip, Suite};
+use crate::support::{setenv, skip, Suite};
 use gtk4::ffi as g;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::media::media_player::{media_player_connect_tracks_changed, media_player_cycle_track,
                                   media_player_get_track, media_player_new, media_player_set_track,
                                   media_player_track_labels, MEDIA_TRACK_AUDIO, MEDIA_TRACK_SUBTITLE};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_void};
+use std::ffi::c_int;
 use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
@@ -49,18 +49,26 @@ fn fini() {
     }
 }
 
-unsafe extern "C" fn on_changed(_stream: S, _object: *mut c_void) {
-    CHANGED.set(CHANGED.get() + 1);
+/// The stream of a pointer (a new reference)
+fn ms(s: S) -> gtk4::MediaStream {
+    // SAFETY: a live stream
+    unsafe { gtk4::glib::translate::from_glib_none(s) }
 }
 
-fn on_changed_callback() -> gobject::GCallback {
-    // SAFETY: the "tracks changed" signal's handler signature
-    Some(unsafe { std::mem::transmute::<unsafe extern "C" fn(S, *mut c_void), unsafe extern "C" fn()>(on_changed) })
+/// A new player, its reference handed over
+fn new_stream() -> S {
+    gtk4::glib::translate::IntoGlibPtr::into_glib_ptr(media_player_new())
+}
+
+/// Count the "tracks changed" calls while watcher lives
+fn connect_changed(s: S, watcher: *mut gobject::GObject) {
+    // SAFETY: a live object
+    let watcher: gtk4::glib::Object = unsafe { gtk4::glib::translate::from_glib_none(watcher) };
+    media_player_connect_tracks_changed(&ms(s), &watcher, |_| CHANGED.set(CHANGED.get() + 1));
 }
 
 fn joined(s: S, kind: c_int) -> String {
-    // SAFETY: s is NULL or a stream; the labels handed over
-    match unsafe { owned_strv(media_player_track_labels(s, kind)) } {
+    match media_player_track_labels(&ms(s), kind) {
         Some(v) => v.join("|"),
         None => "(null)".to_string(),
     }
@@ -79,7 +87,7 @@ fn no_file() {
     if no_display() {
         return;
     }
-    let s = media_player_new();
+    let s = new_stream();
     // SAFETY: our streams and object, dropped here
     unsafe {
         assert!(gobject::g_type_check_instance_is_a(s.cast(), g::gtk_media_file_get_type()) != 0);
@@ -91,11 +99,11 @@ fn no_file() {
         }
         #[cfg(not(have_gstreamer))]
         assert_labels(s, MEDIA_TRACK_AUDIO, "(null)");
-        assert_eq!(media_player_get_track(s, MEDIA_TRACK_AUDIO), -1);
-        assert_eq!(media_player_get_track(s, MEDIA_TRACK_SUBTITLE), -1);
-        assert!(media_player_cycle_track(s, MEDIA_TRACK_AUDIO) == 0);
-        assert!(media_player_cycle_track(s, MEDIA_TRACK_SUBTITLE) == 0);
-        media_player_set_track(s, MEDIA_TRACK_AUDIO, 0);
+        assert_eq!(media_player_get_track(&ms(s), MEDIA_TRACK_AUDIO), -1);
+        assert_eq!(media_player_get_track(&ms(s), MEDIA_TRACK_SUBTITLE), -1);
+        assert!(!media_player_cycle_track(&ms(s), MEDIA_TRACK_AUDIO));
+        assert!(!media_player_cycle_track(&ms(s), MEDIA_TRACK_SUBTITLE));
+        media_player_set_track(&ms(s), MEDIA_TRACK_AUDIO, 0);
         #[cfg(have_gstreamer)] // GTK's own streams assert when played with no file
         g::gtk_media_stream_play(s);
         assert!(g::gtk_media_stream_get_playing(s) == 0);
@@ -103,16 +111,14 @@ fn no_file() {
         // What is not a player: no choice of tracks, nothing connected
         let plain: *mut g::GtkMediaStream = g::gtk_media_file_new().cast();
         let object = gobject::g_object_new(gobject::g_object_get_type(), std::ptr::null());
-        assert!(media_player_track_labels(plain, MEDIA_TRACK_AUDIO).is_null());
-        assert!(media_player_track_labels(null_mut(), MEDIA_TRACK_SUBTITLE).is_null());
-        assert_eq!(media_player_get_track(plain, MEDIA_TRACK_SUBTITLE), -1);
-        assert_eq!(media_player_get_track(null_mut(), MEDIA_TRACK_AUDIO), -1);
-        assert!(media_player_cycle_track(plain, MEDIA_TRACK_AUDIO) == 0);
-        assert!(media_player_cycle_track(null_mut(), MEDIA_TRACK_SUBTITLE) == 0);
-        media_player_set_track(plain, MEDIA_TRACK_SUBTITLE, 0);
-        media_player_set_track(null_mut(), MEDIA_TRACK_SUBTITLE, 0);
-        media_player_connect_tracks_changed(plain, on_changed_callback(), object.cast());
-        media_player_connect_tracks_changed(null_mut(), on_changed_callback(), object.cast());
+        assert!(media_player_track_labels(&ms(plain), MEDIA_TRACK_AUDIO).is_none());
+        assert!(media_player_track_labels(&ms(plain), MEDIA_TRACK_SUBTITLE).is_none());
+        assert_eq!(media_player_get_track(&ms(plain), MEDIA_TRACK_SUBTITLE), -1);
+        assert_eq!(media_player_get_track(&ms(plain), MEDIA_TRACK_AUDIO), -1);
+        assert!(!media_player_cycle_track(&ms(plain), MEDIA_TRACK_AUDIO));
+        assert!(!media_player_cycle_track(&ms(plain), MEDIA_TRACK_SUBTITLE));
+        media_player_set_track(&ms(plain), MEDIA_TRACK_SUBTITLE, 0);
+        connect_changed(plain, object.cast());
         gobject::g_object_unref(object);
         gobject::g_object_unref(plain.cast());
         gobject::g_object_unref(s.cast());
@@ -222,12 +228,12 @@ mod played {
     }
 
     pub fn open_new(name: &str, watcher: *mut gobject::GObject) -> S {
-        let s = media_player_new();
+        let s = new_stream();
         // SAFETY: our stream; the watcher is NULL or a live object
         unsafe {
             g::gtk_media_stream_set_muted(s, 1);
             if !watcher.is_null() {
-                media_player_connect_tracks_changed(s, on_changed_callback(), watcher.cast());
+                connect_changed(s, watcher);
             }
         }
         set_filename(s, &path(name));
@@ -256,17 +262,17 @@ mod played {
 
     pub fn track(s: S, kind: c_int) -> c_int {
         // SAFETY: a live stream
-        unsafe { media_player_get_track(s, kind) }
+        media_player_get_track(&ms(s), kind)
     }
 
     pub fn set_track(s: S, kind: c_int, index: c_int) {
         // SAFETY: a live stream
-        unsafe { media_player_set_track(s, kind, index) }
+        media_player_set_track(&ms(s), kind, index)
     }
 
     pub fn cycle(s: S, kind: c_int) -> bool {
         // SAFETY: a live stream
-        unsafe { media_player_cycle_track(s, kind) != 0 }
+        media_player_cycle_track(&ms(s), kind)
     }
 
     pub fn assert_close(a: f64, b: f64) {
@@ -452,7 +458,7 @@ fn files() {
         gobject::g_object_unref(s.cast());
 
         // Not a local file
-        s = media_player_new();
+        s = new_stream();
         let remote = gtk4::gio::ffi::g_file_new_for_uri(c"http://example.invalid/movie.mkv".as_ptr());
         g::gtk_media_file_set_file(s.cast(), remote);
         gobject::g_object_unref(remote.cast());

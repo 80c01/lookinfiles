@@ -202,16 +202,18 @@ pub unsafe extern "C" fn video_preview_init(app: *mut AppData) {
     // backend, so each previewed video leaked its pipeline's threads and file
     // descriptors until the process ran out of them. Swapping the file shuts
     // the previous pipeline down.
-    let stream = media_player_new();
+    // (a new reference, for the raw code below)
+    let stream: *mut gtk::GtkMediaStream = gtk4::glib::translate::IntoGlibPtr::into_glib_ptr(media_player_new());
     connect_notify(stream, c"notify::duration", on_video_duration_notify, app.cast());
     connect_notify(stream, c"notify::prepared", on_video_prepared_notify, app.cast());
     connect_notify(stream, c"notify::error", on_video_error_notify, app.cast());
     gtk::gtk_video_set_media_stream(video_widget.cast(), stream);
 
     // Audio and subtitle tracks, under the title
-    let tracks = track_menu_new(stream, FALSE);
-    gtk::gtk_widget_set_halign(tracks, gtk::GTK_ALIGN_CENTER);
-    gtk::gtk_box_append(header_box.cast(), tracks);
+    // SAFETY: stream is a live media stream
+    let tracks = track_menu_new(&gtk4::glib::translate::from_glib_none(stream), false);
+    gtk::gtk_widget_set_halign(gtk4::glib::object::ObjectType::as_ptr(&tracks), gtk::GTK_ALIGN_CENTER);
+    gtk::gtk_box_append(header_box.cast(), gtk4::glib::object::ObjectType::as_ptr(&tracks));
     gobject::g_object_unref(stream.cast());
 
     gtk::gtk_scrolled_window_set_child(video_scroll.cast(), video_box);

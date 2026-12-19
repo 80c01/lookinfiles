@@ -2,154 +2,109 @@
 //! media/track_menu.rs): each opens a popover listing the tracks of a
 //! media_player.rs stream, the current one marked. A button shows only when
 //! there is a choice: two audio tracks or more, one subtitle track or more.
+#![forbid(unsafe_code)]
 
+use crate::gettext::tr;
 use crate::media::media_player::{media_player_connect_tracks_changed, media_player_get_track,
                                 media_player_set_track, media_player_track_labels, MEDIA_TRACK_AUDIO,
                                 MEDIA_TRACK_SUBTITLE};
-use crate::gettext::tr_static;
-use gtk4::ffi as gtk;
-use gtk4::glib::ffi as gl;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::null_mut;
+use gtk4::prelude::*;
+use std::ffi::c_int;
+use std::rc::Rc;
 
-type Widget = gtk::GtkWidget;
-const TRUE: gl::gboolean = 1;
-const FALSE: gl::gboolean = 0;
-
-const KIND_KEY: &CStr = c"lookin-track-kind";
-const INDEX_KEY: &CStr = c"lookin-track-index";
-const MENU_KEY: &CStr = c"lookin-track-menu";
-
+/// The stream and its buttons (a GtkMenuButton per MediaTrackKind)
 struct TrackMenu {
-    stream: *mut gtk::GtkMediaStream, // owned ref
-    buttons: [*mut Widget; 2],        // GtkMenuButton per MediaTrackKind
+    stream: gtk4::MediaStream,
+    buttons: [gtk4::MenuButton; 2],
 }
 
-unsafe extern "C" fn track_menu_free(data: *mut c_void) {
-    let tm = Box::from_raw(data as *mut TrackMenu);
-    if !tm.stream.is_null() {
-        gobject::g_object_unref(tm.stream.cast());
-    }
-}
-
-type ClickHandler = unsafe extern "C" fn(*mut gtk::GtkButton, *mut c_void);
-
-unsafe fn connect_clicked(item: *mut Widget, handler: ClickHandler, data: *mut c_void) {
-    gobject::g_signal_connect_data(item.cast(), c"clicked".as_ptr(),
-                                   Some(std::mem::transmute::<ClickHandler, unsafe extern "C" fn()>(handler)), data,
-                                   None, 0);
-}
-
-unsafe extern "C" fn on_item_clicked(item: *mut gtk::GtkButton, data: *mut c_void) {
-    let tm = &*(data as *const TrackMenu);
-    let kind = gobject::g_object_get_data(item.cast(), KIND_KEY.as_ptr()) as isize as c_int;
-    let index = gobject::g_object_get_data(item.cast(), INDEX_KEY.as_ptr()) as isize as c_int;
-    gtk::gtk_menu_button_popdown(tm.buttons[kind as usize].cast());
-    media_player_set_track(tm.stream, kind, index);
-}
-
-unsafe fn add_item(tm: *mut TrackMenu, bx: *mut Widget, kind: c_int, index: c_int, label: *const c_char,
-                   current: c_int) {
-    let item = gtk::gtk_button_new_with_label(label);
-    gtk::gtk_widget_add_css_class(item, c"flat".as_ptr());
+fn add_item(tm: &Rc<TrackMenu>, bx: &gtk4::Box, kind: c_int, index: c_int, label: &str, current: c_int) {
+    let item = gtk4::Button::with_label(label);
+    item.add_css_class("flat");
     if index == current {
-        gtk::gtk_widget_add_css_class(item, c"menu-item-current".as_ptr());
+        item.add_css_class("menu-item-current");
     }
-    let text = gtk::gtk_button_get_child(item.cast());
-    if !text.is_null() && gobject::g_type_check_instance_is_a(text.cast(), gtk::gtk_label_get_type()) != FALSE {
-        gtk::gtk_label_set_xalign(text.cast(), 0.0);
+    if let Some(text) = item.child().and_downcast::<gtk4::Label>() {
+        text.set_xalign(0.0);
     }
-    gobject::g_object_set_data(item.cast(), KIND_KEY.as_ptr(), kind as isize as *mut c_void);
-    gobject::g_object_set_data(item.cast(), INDEX_KEY.as_ptr(), index as isize as *mut c_void);
-    connect_clicked(item, on_item_clicked, tm.cast());
-    gtk::gtk_box_append(bx.cast(), item);
+    // (the menu holds the buttons: weak)
+    let weak = Rc::downgrade(tm);
+    item.connect_clicked(move |_| {
+        let Some(tm) = weak.upgrade() else { return };
+        tm.buttons[kind as usize].popdown();
+        media_player_set_track(&tm.stream, kind, index);
+    });
+    bx.append(&item);
 }
 
-unsafe fn refresh_kind(tm: *mut TrackMenu, kind: c_int) {
-    let button = (*tm).buttons[kind as usize];
-    let labels = media_player_track_labels((*tm).stream, kind);
-    let n = if labels.is_null() { 0 } else { gl::g_strv_length(labels) };
+fn refresh_kind(tm: &Rc<TrackMenu>, kind: c_int) {
+    let button = &tm.buttons[kind as usize];
+    let labels = media_player_track_labels(&tm.stream, kind).unwrap_or_default();
+    let n = labels.len();
     let audio = kind == MEDIA_TRACK_AUDIO;
-    gtk::gtk_widget_set_visible(button, if audio { n >= 2 } else { n >= 1 } as gl::gboolean);
+    button.set_visible(if audio { n >= 2 } else { n >= 1 });
     if n == 0 {
-        gl::g_strfreev(labels);
         return;
     }
-    let current = media_player_get_track((*tm).stream, kind);
-    let name: *const c_char = if current >= 0 && (current as c_uint) < n {
-        *labels.add(current as usize)
-    } else if audio {
-        c"-".as_ptr()
-    } else {
-        c"Off".as_ptr()
+    let current = media_player_get_track(&tm.stream, kind);
+    let name = match usize::try_from(current).ok().and_then(|c| labels.get(c)) {
+        Some(label) => label.as_str(),
+        None if audio => "-",
+        None => "Off",
     };
-    let what: *const c_char = if audio { c"Audio".as_ptr() } else { c"Subtitles".as_ptr() };
-    let text = gl::g_strdup_printf(c"%s: %s".as_ptr(), what, name);
-    gtk::gtk_menu_button_set_label(button.cast(), text);
-    gl::g_free(text.cast());
+    let what = if audio { "Audio" } else { "Subtitles" };
+    button.set_label(&format!("{what}: {name}"));
 
-    let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 1);
+    let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 1);
     if !audio {
-        add_item(tm, bx, kind, -1, c"Off".as_ptr(), current);
+        add_item(tm, &bx, kind, -1, "Off", current);
     }
-    for i in 0..n {
-        add_item(tm, bx, kind, i as c_int, *labels.add(i as usize), current);
+    for (i, label) in labels.iter().enumerate() {
+        add_item(tm, &bx, kind, i as c_int, label, current);
     }
-    let scroll = gtk::gtk_scrolled_window_new();
-    gtk::gtk_scrolled_window_set_policy(scroll.cast(), gtk::GTK_POLICY_NEVER, gtk::GTK_POLICY_AUTOMATIC);
-    gtk::gtk_scrolled_window_set_max_content_height(scroll.cast(), 320);
-    gtk::gtk_scrolled_window_set_propagate_natural_height(scroll.cast(), TRUE);
-    gtk::gtk_scrolled_window_set_propagate_natural_width(scroll.cast(), TRUE);
-    gtk::gtk_scrolled_window_set_child(scroll.cast(), bx);
-    gtk::gtk_popover_set_child(gtk::gtk_menu_button_get_popover(button.cast()).cast(), scroll);
-    gl::g_strfreev(labels);
+    let scroll = gtk4::ScrolledWindow::new();
+    scroll.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
+    scroll.set_max_content_height(320);
+    scroll.set_propagate_natural_height(true);
+    scroll.set_propagate_natural_width(true);
+    scroll.set_child(Some(&bx));
+    if let Some(popover) = button.popover() {
+        popover.set_child(Some(&scroll));
+    }
 }
 
-unsafe extern "C" fn on_tracks_changed(_stream: *mut gtk::GtkMediaStream, data: *mut c_void) {
-    let tm = gobject::g_object_get_data(data.cast(), MENU_KEY.as_ptr()) as *mut TrackMenu;
-    if tm.is_null() {
-        return;
-    }
+fn refresh(tm: &Rc<TrackMenu>) {
     refresh_kind(tm, MEDIA_TRACK_AUDIO);
     refresh_kind(tm, MEDIA_TRACK_SUBTITLE);
 }
 
-unsafe fn kind_button_new(tooltip: *const c_char) -> *mut Widget {
-    let button = gtk::gtk_menu_button_new();
-    gtk::gtk_menu_button_set_has_frame(button.cast(), FALSE);
-    gtk::gtk_menu_button_set_always_show_arrow(button.cast(), TRUE);
-    gtk::gtk_widget_set_tooltip_text(button, tooltip);
-    let popover = gtk::gtk_popover_new();
-    gtk::gtk_popover_set_has_arrow(popover.cast(), FALSE);
-    gtk::gtk_menu_button_set_popover(button.cast(), popover.cast());
-    gtk::gtk_widget_set_visible(button, FALSE);
+fn kind_button_new(tooltip: &str) -> gtk4::MenuButton {
+    let button = gtk4::MenuButton::new();
+    button.set_has_frame(false);
+    button.set_always_show_arrow(true);
+    button.set_tooltip_text(Some(tooltip));
+    let popover = gtk4::Popover::new();
+    popover.set_has_arrow(false);
+    button.set_popover(Some(&popover));
+    button.set_visible(false);
     button
 }
 
 /// The "Audio: English" and "Subtitles: Off" buttons of a video player.
 /// key_hints: the tooltips name the keys of the Video tab (a, s).
-///
-/// # Safety
-/// A media stream (media_player.rs).
-pub unsafe extern "C" fn track_menu_new(stream: *mut gtk::GtkMediaStream, key_hints: gl::gboolean) -> *mut Widget {
-    let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 4);
-    gtk::gtk_widget_add_css_class(bx, c"track-menu".as_ptr());
-    let hints = key_hints != FALSE;
-    let audio = kind_button_new(if hints { tr_static("Audio Track (a)") } else { tr_static("Audio Track") });
-    let subtitles = kind_button_new(if hints { tr_static("Subtitles (s)") } else { tr_static("Subtitles") });
-    let tm = Box::into_raw(Box::new(TrackMenu { stream: gobject::g_object_ref(stream.cast()).cast(),
-                                                buttons: [null_mut(); 2] }));
-    (*tm).buttons[MEDIA_TRACK_AUDIO as usize] = audio;
-    (*tm).buttons[MEDIA_TRACK_SUBTITLE as usize] = subtitles;
-    gtk::gtk_box_append(bx.cast(), audio);
-    gtk::gtk_box_append(bx.cast(), subtitles);
-    gobject::g_object_set_data_full(bx.cast(), MENU_KEY.as_ptr(), tm.cast(), Some(track_menu_free));
-    type Changed = unsafe extern "C" fn(*mut gtk::GtkMediaStream, *mut c_void);
-    media_player_connect_tracks_changed(stream,
-                                        Some(std::mem::transmute::<Changed, unsafe extern "C" fn()>(
-                                            on_tracks_changed)),
-                                        bx.cast());
-    on_tracks_changed(stream, bx.cast());
-    bx
+pub fn track_menu_new(stream: &gtk4::MediaStream, key_hints: bool) -> gtk4::Widget {
+    crate::gtk_glue::adopt();
+    let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
+    bx.add_css_class("track-menu");
+    let audio = kind_button_new(&if key_hints { tr("Audio Track (a)") } else { tr("Audio Track") }.to_string_lossy());
+    let subtitles = kind_button_new(&if key_hints { tr("Subtitles (s)") } else { tr("Subtitles") }.to_string_lossy());
+    bx.append(&audio);
+    bx.append(&subtitles);
+    let tm = Rc::new(TrackMenu { stream: stream.clone(), buttons: [audio, subtitles] });
+    // The handler keeps the menu (and its reference on the stream) while the
+    // box lives
+    let held = tm.clone();
+    media_player_connect_tracks_changed(stream, bx.upcast_ref(), move |_| refresh(&held));
+    refresh(&tm);
+    bx.upcast()
 }
