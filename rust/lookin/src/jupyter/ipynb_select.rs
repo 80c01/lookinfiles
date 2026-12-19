@@ -109,8 +109,7 @@ pub fn ipynb_select_extend_to(t: &IpynbTab, index: c_uint) {
         t.anchor.set(key);
     }
     t.extending.set(1);
-    // SAFETY: the tab, alive (borrowed)
-    unsafe { ipynb_tab_focus_cell(t, index) };
+    ipynb_tab_focus_cell(t, index);
     t.extending.set(0);
     ipynb_select_show(t);
 }
@@ -133,8 +132,7 @@ pub fn ipynb_select_add_head(t: &IpynbTab, index: c_uint, head: &gtk4::Widget) {
         if gesture.current_event_state().contains(gdk::ModifierType::SHIFT_MASK) {
             ipynb_select_extend_to(&t, index);
         } else {
-            // SAFETY: the tab, alive (upgraded)
-            unsafe { ipynb_tab_focus_cell(&t, index) };
+            ipynb_tab_focus_cell(&t, index);
         }
     });
     head.add_controller(click);
@@ -144,8 +142,7 @@ pub fn ipynb_select_add_head(t: &IpynbTab, index: c_uint, head: &gtk4::Widget) {
 /// on the cell at focus
 fn changed(t: &IpynbTab, focus: c_uint) {
     ipynb_tab_mark_changed(t);
-    // SAFETY: the tab, alive (borrowed)
-    unsafe { ipynb_tab_queue_rebuild(t, focus) };
+    ipynb_tab_queue_rebuild(t, focus);
 }
 
 // --- Actions on the selected run ---

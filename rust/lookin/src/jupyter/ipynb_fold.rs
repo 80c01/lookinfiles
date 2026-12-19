@@ -177,8 +177,7 @@ fn set_collapsed(t: &IpynbTab, index: c_uint, on: bool) {
 }
 
 fn focus_cell(t: &IpynbTab, index: c_uint) {
-    // SAFETY: the tab, alive (borrowed)
-    unsafe { ipynb_tab_focus_cell(t, index) };
+    ipynb_tab_focus_cell(t, index);
 }
 
 /// Fold or unfold the section of the Markdown cell at index (Tab)
@@ -383,8 +382,7 @@ pub fn ipynb_fold_add_source(t: &IpynbTab, index: c_uint, view: &gtk4::Widget, h
     note.set_visible(false);
     on_source_click(t, &note, index);
     cell.insert_child_after(&note, Some(view));
-    // SAFETY: the tab, alive (borrowed), and a widget of its cell at index
-    unsafe { ipynb_tab_track_focus(t, note.upcast_ref::<gtk4::Widget>().as_ptr(), index) };
+    ipynb_tab_track_focus(t, &note, index);
     ipynb_menu_attach(t, index, &note);
     if let Some(fold) = t.views.fold(index) {
         fold.source.replace(Some(SourceFold { arrow, note, first, more }));

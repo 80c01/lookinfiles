@@ -149,12 +149,14 @@ fn open_file(name: &str, given: Option<&str>, dedicated: bool, expect: bool) -> 
     t
 }
 
-unsafe fn label_of<'a>(view: *mut g::GtkWidget, key: &std::ffi::CStr) -> Option<&'a str> {
-    unsafe {
-        let label = go::g_object_get_data(view.cast(), key.as_ptr()) as *mut g::GtkWidget;
-        assert!(!label.is_null());
-        gtk_str(g::gtk_label_get_text(label.cast()))
-    }
+/// The In [n] prompt of the cell at index, None without one
+unsafe fn prompt_of(t: *mut IpynbTab, i: c_uint) -> Option<String> {
+    unsafe { (*t).views.parts(i).and_then(|p| p.prompt).map(|l| l.text().to_string()) }
+}
+
+/// The run time label of the cell at index
+unsafe fn time_of(t: *mut IpynbTab, i: c_uint) -> *mut g::GtkWidget {
+    unsafe { (*t).views.parts(i).and_then(|p| p.time).map_or(std::ptr::null_mut(), |l| glib::object::ObjectType::as_ptr(&l).cast()) }
 }
 
 unsafe fn view_of(t: *mut IpynbTab, i: c_uint) -> *mut g::GtkWidget {
@@ -165,7 +167,7 @@ unsafe fn view_of(t: *mut IpynbTab, i: c_uint) -> *mut g::GtkWidget {
 }
 
 unsafe fn rendered_of(t: *mut IpynbTab, i: c_uint) -> *mut g::GtkWidget {
-    unsafe { go::g_object_get_data(view_of(t, i).cast(), c"lookin-ipynb-rendered".as_ptr()).cast() }
+    unsafe { (*t).views.parts(i).and_then(|p| p.rendered).map_or(std::ptr::null_mut(), |r| glib::object::ObjectType::as_ptr(&r).cast()) }
 }
 
 unsafe fn send_key(w: *mut g::GtkWidget, capture: bool, keyval: i32, mods: gd::GdkModifierType) -> bool {
@@ -249,9 +251,9 @@ fn open() {
         assert_eq!(gtk_str(g::gtk_widget_get_tooltip_text((*t).tab_label.get())), Some(path.as_str()));
         assert_eq!(borrowed((*t).path.get()), Some(path.as_str()));
         assert_eq!(borrowed((*t).dir.get()), folder().to_str());
-        assert_eq!(label_of(view_of(t, 1), c"lookin-ipynb-prompt"), Some("In [3]:"));
-        assert_eq!(label_of(view_of(t, 3), c"lookin-ipynb-prompt"), Some("In [ ]:"));
-        assert!(go::g_object_get_data(view_of(t, 0).cast(), c"lookin-ipynb-prompt".as_ptr()).is_null());
+        assert_eq!(prompt_of(t, 1).as_deref(), Some("In [3]:"));
+        assert_eq!(prompt_of(t, 3).as_deref(), Some("In [ ]:"));
+        assert!(prompt_of(t, 0).is_none());
         // Markdown rendered, its source hidden; the first cell current
         assert!(visible(rendered_of(t, 0)));
         assert!(!visible(view_of(t, 0)));
@@ -297,11 +299,11 @@ fn cells() {
         // Shown again after a run: count, running
         ipynb_doc_set_execution_count((*t).doc.get().cast(), 3, 7);
         ipynb_tab_refresh_cell(&*t, 3);
-        assert_eq!(label_of(view_of(t, 3), c"lookin-ipynb-prompt"), Some("In [7]:"));
+        assert_eq!(prompt_of(t, 3).as_deref(), Some("In [7]:"));
         (*t).running.add(key_of(t, 3) as usize as u32);
         ipynb_tab_refresh_cell(&*t, 3);
-        assert_eq!(label_of(view_of(t, 3), c"lookin-ipynb-prompt"), Some("In [*]:"));
-        let time = go::g_object_get_data(view_of(t, 3).cast(), c"lookin-ipynb-time".as_ptr()) as *mut g::GtkWidget;
+        assert_eq!(prompt_of(t, 3).as_deref(), Some("In [*]:"));
+        let time = time_of(t, 3);
         assert!(visible(time));
         assert_eq!(label(time), Some("waiting"));
         assert!(has_class(time, c"ipynb-run-waiting"));

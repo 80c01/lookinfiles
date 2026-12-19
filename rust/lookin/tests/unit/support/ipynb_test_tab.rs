@@ -100,10 +100,7 @@ fn log_effects() {
         }
         g::gtk_label_set_text((*t).info.get().cast(), c"".as_ptr());
         if (*t).rebuild_source.get() != 0 || rebuilt {
-            if (*t).rebuild_source.get() != 0 {
-                gl::g_source_remove((*t).rebuild_source.get());
-            }
-            (*t).rebuild_source.set(0);
+            (*t).rebuild_source.remove();
             log(&format!("rebuild({})", (*t).focus_after.get()));
             (*t).current.set((*t).focus_after.get());
             build_cells(t);

@@ -59,11 +59,10 @@ pub struct IpynbTab {
     pub anchor: Cell<c_uint>,
     pub extending: Cell<Gboolean>,
     pub save_source: Source,
-    pub rebuild_source: Cell<c_uint>,
+    pub rebuild_source: Source,
     pub focus_after: Cell<c_uint>,
     pub scroll_keep: Cell<f64>,
-    pub scroll_clock: Cell<*mut c_void>,
-    pub scroll_handler: Cell<c_ulong>,
+    pub scroll_clock: std::cell::RefCell<Option<(gtk4::gdk::FrameClock, gtk4::glib::SignalHandlerId)>>,
     pub scroll_layouts: Cell<c_uint>,
     pub scroll_upper: Cell<f64>,
     pub dirty: Cell<Gboolean>,
@@ -124,11 +123,10 @@ impl IpynbTab {
             anchor: Cell::new(0),
             extending: Cell::new(0),
             save_source: Source::default(),
-            rebuild_source: Cell::new(0),
+            rebuild_source: Default::default(),
             focus_after: Cell::new(0),
             scroll_keep: Cell::new(0.0),
-            scroll_clock: Cell::new(null_mut()),
-            scroll_handler: Cell::new(0),
+            scroll_clock: Default::default(),
             scroll_layouts: Cell::new(0),
             scroll_upper: Cell::new(0.0),
             dirty: Cell::new(0),
@@ -402,7 +400,7 @@ impl KeySet {
 
 /// The source views of the cells (or their rendered views), by index
 #[derive(Default)]
-pub struct Views(std::cell::RefCell<Vec<(gtk4::Widget, Rc<CellFold>)>>);
+pub struct Views(std::cell::RefCell<Vec<(gtk4::Widget, Rc<CellFold>, CellParts)>>);
 
 impl Views {
     pub fn len(&self) -> c_uint {
@@ -415,27 +413,39 @@ impl Views {
 
     /// The view at index, None past the end
     pub fn at(&self, index: usize) -> Option<gtk4::Widget> {
-        self.0.borrow().get(index).map(|(v, _)| v.clone())
+        self.0.borrow().get(index).map(|(v, _, _)| v.clone())
     }
 
     /// The folding widgets of the cell at index (ipynb_fold.rs)
     pub fn fold(&self, index: c_uint) -> Option<Rc<CellFold>> {
-        self.0.borrow().get(index as usize).map(|(_, f)| f.clone())
+        self.0.borrow().get(index as usize).map(|(_, f, _)| f.clone())
+    }
+
+    /// The parts of the cell at index shown again after a run
+    /// (ipynb_tab_cells.rs)
+    pub fn parts(&self, index: c_uint) -> Option<CellParts> {
+        self.0.borrow().get(index as usize).map(|(_, _, p)| p.clone())
+    }
+
+    pub fn set_parts(&self, index: c_uint, parts: CellParts) {
+        if let Some(entry) = self.0.borrow_mut().get_mut(index as usize) {
+            entry.2 = parts;
+        }
     }
 
     /// The view at index for the callers still on raw widgets (held by the
     /// tab), NULL past the end
     pub fn raw(&self, index: usize) -> *mut GtkWidget {
-        self.0.borrow().get(index).map_or(null_mut(), |(w, _)| w.to_glib_none().0)
+        self.0.borrow().get(index).map_or(null_mut(), |(w, _, _)| w.to_glib_none().0)
     }
 
     /// The index of view, if it is one
     pub fn index_of(&self, view: &gtk4::Widget) -> Option<usize> {
-        self.0.borrow().iter().position(|(v, _)| v == view)
+        self.0.borrow().iter().position(|(v, _, _)| v == view)
     }
 
     pub fn push(&self, view: &gtk4::Widget) {
-        self.0.borrow_mut().push((view.clone(), Rc::default()));
+        self.0.borrow_mut().push((view.clone(), Rc::default(), CellParts::default()));
     }
 
     pub fn clear(&self) {
@@ -462,12 +472,6 @@ pub unsafe fn connect<F: Copy>(object: *mut c_void, signal: &CStr, handler: F, d
     gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(h), data, None, 0)
 }
 
-/// g_signal_connect_swapped()
-pub unsafe fn connect_swapped<F: Copy>(object: *mut c_void, signal: &CStr, handler: F, data: *mut c_void) -> c_ulong {
-    assert!(std::mem::size_of::<F>() == std::mem::size_of::<unsafe extern "C" fn()>());
-    let h = std::mem::transmute_copy::<F, unsafe extern "C" fn()>(&handler);
-    gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(h), data, None, gobject::G_CONNECT_SWAPPED)
-}
 
 /// G_TYPE_CHECK_INSTANCE_TYPE()
 pub unsafe fn is_a(object: *mut c_void, gtype: gl::GType) -> bool {
@@ -478,12 +482,10 @@ pub unsafe fn get_data(object: *mut c_void, key: &CStr) -> *mut c_void {
     gobject::g_object_get_data(object.cast(), key.as_ptr())
 }
 
-pub unsafe fn set_data(object: *mut c_void, key: &CStr, data: *mut c_void) {
-    gobject::g_object_set_data(object.cast(), key.as_ptr(), data);
-}
 
 pub use crate::jupyter::ipynb_fold::ipynb_fold_step;
 use crate::jupyter::ipynb_fold::CellFold;
+use crate::jupyter::ipynb_tab_cells::CellParts;
 pub use crate::jupyter::ipynb_save::{ipynb_save_as, ipynb_tab_mark_changed, ipynb_tab_save_now};
 pub use crate::jupyter::ipynb_select::{
     ipynb_select_clear, ipynb_select_copy, ipynb_select_count_at, ipynb_select_cut, ipynb_select_delete,

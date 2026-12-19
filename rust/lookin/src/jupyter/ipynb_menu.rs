@@ -172,8 +172,7 @@ fn on_split_cell(t: &IpynbTab, index: c_uint, view: &gtk4::TextView) {
     t.editing.remove(key);
     let index = t.doc.borrow_mut().split_cell(index, &parts);
     ipynb_tab_mark_changed(t);
-    // SAFETY: the tab, alive (borrowed)
-    unsafe { ipynb_tab_queue_rebuild(t, index) };
+    ipynb_tab_queue_rebuild(t, index);
 }
 
 /// The text menu of the source view of the cell at index gets Split Cell

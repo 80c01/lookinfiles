@@ -257,12 +257,25 @@ fn source() {
     // SAFETY: as in sections()
     unsafe {
         let (t, win) = fold_tab();
-        // Each code note tracked for the focus (ipynb_tab_track_focus(): its cell's index kept)
+        // Each code note tracked for the focus (ipynb_tab_track_focus(): its
+        // focus makes its cell the current one)
         assert_calls("");
+        let current = (*t).current.get();
         for i in (1..6).step_by(2) {
             let n = find_class(cell_of(t, i), c"ipynb-src-note");
-            assert_eq!(go::g_object_get_data(n.cast(), c"lookin-ipynb-cell".as_ptr()) as usize, i as usize);
+            let ctl = g::gtk_widget_observe_controllers(n);
+            for k in 0..gio::ffi::g_list_model_get_n_items(ctl) {
+                let c = gio::ffi::g_list_model_get_item(ctl, k);
+                if go::g_type_check_instance_is_a(c.cast(), g::gtk_event_controller_focus_get_type()) != 0 {
+                    go::g_signal_emit_by_name(c.cast(), c"enter".as_ptr());
+                }
+                go::g_object_unref(c.cast());
+            }
+            go::g_object_unref(ctl.cast());
+            assert_eq!((*t).current.get(), i);
         }
+        (*t).current.set(current);
+        take_calls();
         let view = view_of(t, 1);
         let arrow = find_class(g::gtk_widget_get_first_child(cell_of(t, 1)), c"ipynb-fold");
         let note = find_class(cell_of(t, 1), c"ipynb-src-note");

@@ -334,10 +334,7 @@ unsafe fn on_root_destroy(widget: *mut Widget, t: *mut IpynbTab) {
     // after its children), nothing shown
     (*t).closed.set(1);
     ipynb_tab_save_now(&*t); // destroyed with its window or workspace: the last changes
-    if (*t).rebuild_source.get() != 0 {
-        gl::g_source_remove((*t).rebuild_source.get());
-        (*t).rebuild_source.set(0);
-    }
+    (*t).rebuild_source.remove();
     if !pages((*t).app.get()).is_null() {
         gl::g_ptr_array_remove(pages((*t).app.get()), widget.cast());
     }
@@ -347,9 +344,7 @@ unsafe fn on_root_destroy(widget: *mut Widget, t: *mut IpynbTab) {
 pub(crate) unsafe fn tab_free(t: &IpynbTab) {
     let t = std::ptr::from_ref(t).cast_mut();
     (*t).save_source.remove();
-    if (*t).rebuild_source.get() != 0 {
-        gl::g_source_remove((*t).rebuild_source.get());
-    }
+    (*t).rebuild_source.remove();
     stop_keeping_scroll(&*t);
     ipynb_select_drop_deleted(&*t);
 }
