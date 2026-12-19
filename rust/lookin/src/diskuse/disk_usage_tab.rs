@@ -15,6 +15,7 @@ use super::disk_usage_stats::{disk_usage_stats_new, disk_usage_stats_show};
 use super::disk_usage_views::{disk_usage_views_new, disk_usage_views_next, disk_usage_views_select,
                               disk_usage_views_show, DiskUsageViewsHandlers};
 use crate::explorer::file_list_nav::reveal_path_in_tree;
+use crate::gtk_glue::{borrow_c, to_c};
 use crate::core::remote_path::remote_path_display;
 use crate::git::git_tab::git_tab_page;
 use crate::core::app_events::{app_emit, app_layout_begin, app_notice};
@@ -338,9 +339,9 @@ unsafe fn show_summary(dt: &mut DiskUsageTab) {
 unsafe fn show_folder(dt: &mut DiskUsageTab, node: *mut DiskNode, select: *const c_char) {
     dt.shown = node;
     disk_usage_list_show_node(dt.list, node, select);
-    disk_usage_views_show(dt.views, node, (dt.scan_mode == GIT_FILTER_NONE) as Gboolean);
+    disk_usage_views_show(&borrow_c(dt.views), node, dt.scan_mode == GIT_FILTER_NONE);
     let selected = disk_usage_list_selected_name(dt.list);
-    disk_usage_views_select(dt.views, selected);
+    disk_usage_views_select(&borrow_c(dt.views), (!selected.is_null()).then(|| CStr::from_ptr(selected)));
     gffi::g_free(selected.cast());
     let node_path = disk_node_path(node);
     set_label(dt.current, remote_path_display(dt.app, node_path)); // machine:path, not the local folder
@@ -459,7 +460,7 @@ unsafe fn start_scan(dt: &mut DiskUsageTab, quiet: bool) {
     if !dt.quiet {
         disk_usage_list_clear(dt.list); // its rows point into the tree freed below
         disk_usage_stats_show(dt.stats, null(), None, GIT_FILTER_NONE);
-        disk_usage_views_show(dt.views, null_mut(), 0);
+        disk_usage_views_show(&borrow_c(dt.views), null_mut(), false);
         dt.shown = null_mut();
         disk_scan_free(std::mem::replace(&mut dt.scan, null_mut()));
         dt.git = None;
@@ -534,7 +535,7 @@ unsafe extern "C" fn on_row_exclude(data: *mut c_void, path: *const c_char) {
 
 unsafe extern "C" fn on_row_selected(data: *mut c_void, name: *const c_char) {
     let dt = &*(data as *mut DiskUsageTab);
-    disk_usage_views_select(dt.views, if dt.shown.is_null() { null() } else { name });
+    disk_usage_views_select(&borrow_c(dt.views), if dt.shown.is_null() || name.is_null() { None } else { Some(CStr::from_ptr(name)) });
 }
 
 /// The treemap and the wheel: a click selects the row, a double click opens
@@ -676,7 +677,7 @@ unsafe extern "C" fn on_page_key(_controller: *mut gtk::GtkEventControllerKey, k
         return 1;
     }
     if keyval == gdk::GDK_KEY_v as c_uint {
-        disk_usage_views_next(dt.views);
+        disk_usage_views_next(&borrow_c(dt.views));
         return 1;
     }
     0
@@ -890,7 +891,7 @@ unsafe fn ensure_page(app: *mut AppData) -> *mut DiskUsageTab {
     let view_handlers = DiskUsageViewsHandlers { selected: Some(on_map_selected), open: Some(on_map_open),
                                                  reveal: Some(on_row_reveal), up: Some(on_row_up),
                                                  search: Some(on_group_search), data: dt.cast() };
-    d.views = disk_usage_views_new(&view_handlers);
+    d.views = to_c(disk_usage_views_new(Some(&view_handlers)));
     // The list over the views, both resizable
     d.split = paned(gtk::GTK_ORIENTATION_VERTICAL, d.list, d.views, true);
     connect(d.split.cast(), c"notify::max-position", callback!(on_split_sized, NotifyHandler), dt.cast());

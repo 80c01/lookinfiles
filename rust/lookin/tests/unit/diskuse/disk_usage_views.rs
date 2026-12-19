@@ -2,7 +2,7 @@
 //! stack, the treemap first; a button showing its view, v (next) going
 //! round; the folder shown in every view (the treemap's and the wheel's
 //! clicks, the histograms' search, the hole of the wheel going up) and the
-//! entry selected; calls on NULL and on another widget. Needs a display:
+//! entry selected; calls on another widget. Needs a display:
 //! skipped without one.
 
 use crate::support::display::{self, no_display};
@@ -18,6 +18,8 @@ use lookin::diskuse::disk_usage_charts::DeepSearchRequest;
 use lookin::diskuse::disk_usage_views::*;
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_uint, c_void};
+use glib::translate::from_glib_none;
+use lookin::gtk_glue::to_c;
 use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
@@ -174,28 +176,31 @@ fn tip(w: *mut GtkWidget) -> Option<&'static str> {
     unsafe { borrowed(g::gtk_widget_get_tooltip_text(w)) }
 }
 
+fn widget(w: *mut GtkWidget) -> gtk4::Widget {
+    // SAFETY: a live widget
+    unsafe { from_glib_none(w) }
+}
+
 fn next(views: *mut GtkWidget) {
-    // SAFETY: NULL or a widget
-    unsafe { disk_usage_views_next(views.cast()) };
+    disk_usage_views_next(&widget(views));
 }
 
 fn show(views: *mut GtkWidget, node: *mut DiskNode, searchable: bool) {
-    // SAFETY: NULL or a widget, NULL or a node
-    unsafe { disk_usage_views_show(views.cast(), node, searchable.into()) };
+    // SAFETY: NULL or a node alive until the next call
+    unsafe { disk_usage_views_show(&widget(views), node, searchable) };
 }
 
 fn select(views: *mut GtkWidget, name: &str) {
     let n = cstr(name);
-    // SAFETY: NULL or a widget, a C string
-    unsafe { disk_usage_views_select(views.cast(), n.as_ptr()) };
+    disk_usage_views_select(&widget(views), Some(&n));
 }
 
 fn switch() {
     if no_display() {
         return;
     }
-    // SAFETY: GTK initialized; no handlers
-    let views: *mut GtkWidget = unsafe { disk_usage_views_new(std::ptr::null()) }.cast();
+    // SAFETY: no handlers
+    let views = to_c(unsafe { disk_usage_views_new(None) });
     // SAFETY (the calls of the case): the views and their widgets
     unsafe {
         let win = display::window(views);
@@ -225,10 +230,7 @@ fn switch() {
         assert_eq!(active(views), 1);
         g::gtk_toggle_button_set_active(button(views, 1).cast(), 1);
         assert_eq!(shown(views), Some("wheel"));
-        // Calls on NULL and on another widget
-        next(null_mut());
-        show(null_mut(), null_mut(), true);
-        select(null_mut(), "x");
+        // Calls on another widget
         let label = gobject::g_object_ref_sink(g::gtk_label_new(c"x".as_ptr()).cast()) as *mut GtkWidget;
         next(label);
         show(label, null_mut(), true);
@@ -270,7 +272,7 @@ fn handlers() {
     // SAFETY (the calls of the case): handlers copied by the views; the
     // views and their widgets
     unsafe {
-        let views: *mut GtkWidget = disk_usage_views_new(&h).cast();
+        let views = to_c(disk_usage_views_new(Some(&h)));
         g::gtk_widget_set_size_request(views, 400, 440);
         let win = display::window(views);
         let a = tree_new();
