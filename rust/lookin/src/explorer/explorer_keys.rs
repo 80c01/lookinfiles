@@ -16,13 +16,10 @@ use crate::core::app_types::AppData;
 use crate::core::file_types::{file_kind_is_renderable, file_kind_is_text, file_kind_of_path};
 use crate::core::vfs::vfs_file_test;
 use crate::diskuse::disk_usage_tab::disk_usage_tab_show;
-use crate::explorer::archive_tree::archive_tree_row_is_archive;
+use crate::explorer::archive_tree::archive_tree_is_archive;
 use crate::explorer::bookmarks::{bookmarks_add_from_context, bookmarks_toggle_sort};
 use crate::explorer::bookmarks_menu::{bookmarks_activate_selected, bookmarks_handle_key};
-use crate::explorer::explorer_row::{explorer_row_child, explorer_row_get_parent, explorer_row_is,
-                                    explorer_row_n_children, ExplorerRow};
-use crate::explorer::explorer_tree::{explorer_tree_is_expanded, explorer_tree_set_expanded,
-                                     explorer_tree_toggle_expanded};
+use crate::explorer::explorer_row::RowObj;
 use crate::explorer::file_list_nav::{
     activate_selected_entry, create_new_file_in_tree, create_new_folder_in_tree, cycle_sort_mode, go_back_directory,
     go_forward_directory, go_to_parent_directory, reload_directory, rename_selected_in_tree, toggle_bookmarks_view, toggle_hidden_files,
@@ -32,7 +29,8 @@ use crate::explorer::nav_keys::{self as nav, nav_keys_lookup};
 use crate::explorer::remote_menu::remote_handle_key;
 use crate::explorer::tree_nav::{
     bottom_selected_row, center_selected_row, page_down_rows, page_up_rows, select_first_row, select_last_row,
-    select_next_row, select_prev_row, select_row, top_selected_row, tree_nav_selected,
+    select_next_row, select_prev_row, top_selected_row, explorer_view, tree_nav_select, tree_nav_selected_row,
+    tree_nav_tree,
 };
 use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::media::image_preview::image_preview_zoom_key;
@@ -41,8 +39,7 @@ use crate::notes::notes_actions::{notes_edit_selected, notes_toggle_sort};
 use crate::widgets::focus_route::focus_route_step_tab;
 use crate::widgets::panels::{app_nav_style, toggle_fullscreen};
 use gtk4::ffi as gtk;
-use gtk4::glib::ffi as gffi;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+use std::ffi::{c_int, c_uint, c_void};
 use std::ptr::null_mut;
 use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
 
@@ -88,111 +85,106 @@ const KEY_F2: c_uint = gtk4::gdk::ffi::GDK_KEY_F2 as c_uint;
 const KEY_DELETE: c_uint = 0xffff;
 const KEY_ISO_ENTER: c_uint = 0xfe34;
 
-type Row = *mut ExplorerRow;
-
-unsafe fn is(row: Row, type_: &CStr) -> bool {
-    explorer_row_is(row, type_.as_ptr()) != FALSE
+/// The selected row's type is `type_`
+fn selected_is(row: &Option<RowObj>, type_: &str) -> bool {
+    row.as_ref().is_some_and(|r| r.is(type_))
 }
 
 /// Rows with children the arrow keys and space expand: directories,
 /// bookmark folders, notebooks, the notes trash, remote folders and game folders
-unsafe fn is_container_row(row: Row) -> bool {
-    is(row, c"dir") || is(row, c"bm_folder") || is(row, c"notebook") || is(row, c"trash") || is(row, c"remote_folder")
-        || archive_tree_row_is_archive(row) != FALSE || is(row, c"arc_dir") || is(row, c"game_folder")
+fn is_container_row(row: &RowObj) -> bool {
+    ["dir", "bm_folder", "notebook", "trash", "remote_folder"].iter().any(|t| row.is(t))
+        || archive_tree_is_archive(row) || row.is("arc_dir") || row.is("game_folder")
 }
 
 /// Files view (not bookmarks / notes / remote)
-unsafe fn is_files_view(app: *mut AppData) -> bool {
-    (*app).sidebar_view == SIDEBAR_VIEW_FILES
+fn is_files_view(app: *mut AppData) -> bool {
+    explorer_view(app) == Some(SIDEBAR_VIEW_FILES)
+}
+
+/// The path of the file shown in the preview
+fn previewed_path(app: *mut AppData) -> Option<Vec<u8>> {
+    // SAFETY: the application (step 6); the path a C string or NULL
+    unsafe { crate::glib::cstr(preview_state_path(app)).map(<[u8]>::to_vec) }
 }
 
 /// The selected row is a file the editor takes (text, not media or binary)
-unsafe fn selected_is_text_file(app: *mut AppData) -> bool {
-    let row = tree_nav_selected(app);
-    if !is(row, c"file") {
-        return false;
-    }
-    let kind = if gffi::g_strcmp0((*row).path, preview_state_path(app)) == 0 {
-        preview_state_kind(app)
+fn selected_is_text_file(app: *mut AppData) -> bool {
+    let Some(row) = tree_nav_selected_row(app).filter(|r| r.is("file")) else { return false };
+    let path = row.path_bytes();
+    let kind = if previewed_path(app).as_deref() == Some(path.as_slice()) {
+        // SAFETY: the application (step 6)
+        unsafe { preview_state_kind(app) }
     } else {
-        file_kind_of_path(crate::glib::cstr((*row).path).unwrap_or_default(), crate::glib::cstr((*row).name).unwrap_or_default())
+        file_kind_of_path(&path, &row.name_bytes())
     };
     file_kind_is_text(kind)
 }
 
 /// The selected folder, the selected file's folder, else the folder shown;
-/// NULL when it is no folder. Free with g_free().
-unsafe fn selected_folder(app: *mut AppData) -> *mut c_char {
-    let row = tree_nav_selected(app);
-    let mut path: *mut c_char = if is(row, c"dir") && *(*row).path != 0 {
-        gffi::g_strdup((*row).path)
-    } else if is(row, c"file") && *(*row).path != 0 {
-        gffi::g_path_get_dirname((*row).path)
-    } else if !(*app).base_dir.is_null() {
-        gffi::g_strdup((*app).base_dir)
+/// None when it is no folder
+fn selected_folder(app: *mut AppData) -> Option<std::ffi::CString> {
+    let row = tree_nav_selected_row(app);
+    let path = row.as_ref().map(|r| r.path_bytes()).unwrap_or_default();
+    let path = if selected_is(&row, "dir") && !path.is_empty() {
+        path
+    } else if selected_is(&row, "file") && !path.is_empty() {
+        crate::glib::dirname(&path)
     } else {
-        null_mut()
+        // SAFETY: the application (step 6); its folder NULL or a C string
+        unsafe { crate::glib::cstr((*app).base_dir) }?.to_vec()
     };
-    if !path.is_null() && !vfs_file_test(crate::glib::cstr(path).unwrap_or_default(), FILE_TEST_IS_DIR) {
-        gffi::g_free(path.cast());
-        path = null_mut();
-    }
-    path
+    vfs_file_test(&path, FILE_TEST_IS_DIR).then(|| crate::glib::cstring(&path))
 }
 
 /// Shift+S: the disk usage of the selected folder
-unsafe fn show_disk_usage(app: *mut AppData) {
-    let path = selected_folder(app);
-    if !path.is_null() {
-        disk_usage_tab_show(app, path);
+fn show_disk_usage(app: *mut AppData) {
+    if let Some(path) = selected_folder(app) {
+        // SAFETY: the application (step 6), a C string
+        unsafe { disk_usage_tab_show(app, path.as_ptr()) };
     }
-    gffi::g_free(path.cast());
 }
 
 /// Shift+F: a deep search in the selected folder
-unsafe fn show_deep_search(app: *mut AppData) {
-    let path = selected_folder(app);
-    if !path.is_null() {
-        deep_search_tab_show(app, path);
+fn show_deep_search(app: *mut AppData) {
+    if let Some(path) = selected_folder(app) {
+        // SAFETY: the application (step 6), a C string
+        unsafe { deep_search_tab_show(app, path.as_ptr()) };
     }
-    gffi::g_free(path.cast());
 }
 
 /// Right / l / C-f: open a bookmark, expand a folder or step into its first child
-unsafe fn step_forward(app: *mut AppData) {
-    let row = tree_nav_selected(app);
-    if is(row, c"bookmark") {
-        bookmarks_activate_selected(app);
-    } else if is_container_row(row) {
-        if explorer_tree_is_expanded((*app).tree, row) == FALSE {
-            explorer_tree_set_expanded((*app).tree, row, TRUE);
-        } else if explorer_row_n_children(row) > 0 {
-            select_row(app, explorer_row_child(row, 0));
+fn step_forward(app: *mut AppData) {
+    let (Some(tree), Some(row)) = (tree_nav_tree(app), tree_nav_selected_row(app)) else { return };
+    if row.is("bookmark") {
+        // SAFETY: the application (step 6)
+        unsafe { bookmarks_activate_selected(app) };
+    } else if is_container_row(&row) {
+        if !tree.is_expanded(&row) {
+            tree.set_expanded(&row, true);
+        } else if let Some(first) = row.child(0) {
+            tree_nav_select(app, &first);
         }
     }
 }
 
 /// Left / h / C-b: collapse a folder or jump to the parent row
-unsafe fn step_backward(app: *mut AppData) {
-    let row = tree_nav_selected(app);
-    if is_container_row(row) && explorer_tree_is_expanded((*app).tree, row) != FALSE {
-        explorer_tree_set_expanded((*app).tree, row, FALSE);
-    } else if !row.is_null() && !explorer_row_get_parent(row).is_null() {
-        select_row(app, explorer_row_get_parent(row));
+fn step_backward(app: *mut AppData) {
+    let (Some(tree), Some(row)) = (tree_nav_tree(app), tree_nav_selected_row(app)) else { return };
+    if is_container_row(&row) && tree.is_expanded(&row) {
+        tree.set_expanded(&row, false);
+    } else if let Some(parent) = row.parent() {
+        tree_nav_select(app, &parent);
     }
 }
 
 /// Vim t / Emacs C-o: edit the selected file in the dedicated editor panel
-unsafe fn open_selected_dedicated(app: *mut AppData, focus_editor: bool) {
-    let row = tree_nav_selected(app);
-    if !is(row, c"file") || (*row).path.is_null() || *(*row).path == 0 {
-        return;
-    }
-    let name = gffi::g_strdup((*row).name); // the row may go away while opening
-    let full = gffi::g_strdup((*row).path);
-    editor_open_dedicated(app, name, full, if focus_editor { null_mut() } else { (*app).tree_view });
-    gffi::g_free(name.cast());
-    gffi::g_free(full.cast());
+fn open_selected_dedicated(app: *mut AppData, focus_editor: bool) {
+    let Some(row) = tree_nav_selected_row(app).filter(|r| r.is("file") && !r.path_bytes().is_empty()) else { return };
+    // copies: the row may go away while opening
+    let (name, full) = (crate::glib::cstring(&row.name_bytes()), crate::glib::cstring(&row.path_bytes()));
+    // SAFETY: the application (step 6), C strings
+    unsafe { editor_open_dedicated(app, name.as_ptr(), full.as_ptr(), if focus_editor { null_mut() } else { (*app).tree_view }) };
 }
 
 unsafe fn run_nav(app: *mut AppData, action: c_int) {
@@ -262,11 +254,12 @@ unsafe fn handle_action_key(app: *mut AppData, keyval: c_uint, state: c_uint) ->
     let alt = state & GDK_ALT_MASK != 0;
     match keyval {
         KEY_SPACE => {
-            let row = tree_nav_selected(app);
-            if is_container_row(row) {
-                explorer_tree_toggle_expanded((*app).tree, row);
-            } else if !row.is_null() {
-                toggle_media(app);
+            match (tree_nav_tree(app), tree_nav_selected_row(app)) {
+                (Some(tree), Some(row)) if is_container_row(&row) => tree.toggle_expanded(&row),
+                (_, Some(_)) => {
+                    toggle_media(app);
+                }
+                _ => {}
             }
             true
         }
@@ -275,11 +268,9 @@ unsafe fn handle_action_key(app: *mut AppData, keyval: c_uint, state: c_uint) ->
         KEY_RETURN | KEY_KP_ENTER | KEY_ISO_ENTER => {
             if ctrl {
                 // Ctrl+Enter: enter directory as root
-                let row = tree_nav_selected(app);
-                if is(row, c"dir") {
-                    let full = gffi::g_strdup((*row).path); // the reload clears the tree
-                    reload_directory(app, full);
-                    gffi::g_free(full.cast());
+                if let Some(row) = tree_nav_selected_row(app).filter(|r| r.is("dir")) {
+                    let full = crate::glib::cstring(&row.path_bytes()); // the reload clears the tree
+                    reload_directory(app, full.as_ptr());
                 }
             } else {
                 activate_selected_entry(app);
@@ -476,8 +467,7 @@ pub unsafe extern "C" fn on_tree_key_press(_controller: *mut gtk::GtkEventContro
 
     // Left / Right on a video shown in the preview: seek (h / l still navigate)
     if (*app).nav_prefix == nav::PREFIX_NONE
-        && is(tree_nav_selected(app), c"file")
-        && gffi::g_strcmp0((*tree_nav_selected(app)).path, preview_state_path(app)) == 0
+        && tree_nav_selected_row(app).is_some_and(|r| r.is("file") && Some(r.path_bytes()) == previewed_path(app))
         && video_preview_seek_key(app, keyval, state) != FALSE
     {
         return TRUE;

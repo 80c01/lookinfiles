@@ -43,6 +43,11 @@ pub unsafe extern "C" fn archive_tree_row_is_archive(row: Row) -> Gboolean {
     (!row.is_null() && explorer_row_is(row, c"file".as_ptr()) != FALSE && !(*row).children.is_null()) as Gboolean
 }
 
+/// An archive file row (a file with children)
+pub fn archive_tree_is_archive(row: &crate::explorer::explorer_row::RowObj) -> bool {
+    row.is("file") && row.is_container()
+}
+
 /// A row inside an archive ("arc_dir" or "arc_file")
 ///
 /// # Safety
