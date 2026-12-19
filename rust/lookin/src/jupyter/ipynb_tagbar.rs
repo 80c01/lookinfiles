@@ -8,7 +8,7 @@
 
 use crate::code::code_outline_tree::CodeOutlineEntry;
 use crate::gettext::tr_static;
-use crate::glib::{GPtrArray, Gboolean};
+use crate::glib::Gboolean;
 use crate::jupyter::ipynb_doc::{ipynb_doc_cell_key, ipynb_doc_find_cell};
 use crate::jupyter::ipynb_outline::{ipynb_outline_headings, ipynb_outline_same};
 use crate::jupyter::ipynb_tab_private::*;
@@ -32,7 +32,7 @@ use crate::widgets::panels::NAV_STYLE_NOTEPAD;
 pub struct IpynbTagbar {
     tab: *mut IpynbTab, // NULL once released
     pane: *mut Pane,
-    entries: *mut GPtrArray, // the headings shown, or NULL
+    entries: Option<std::rc::Rc<Vec<CodeOutlineEntry>>>, // the headings shown
     refresh_source: c_uint,
     cursor_source: c_uint,
     scroll_source: c_uint,
@@ -54,10 +54,7 @@ unsafe fn clear_source(id: &mut c_uint) {
 }
 
 unsafe fn clear_entries(tb: Tb) {
-    if !(*tb).entries.is_null() {
-        gl::g_ptr_array_unref((*tb).entries.cast());
-        (*tb).entries = null_mut();
-    }
+    (*tb).entries = None;
 }
 
 unsafe extern "C" fn tagbar_free(data: *mut c_void) {
@@ -162,12 +159,11 @@ unsafe fn refresh_now(tb: Tb) {
     (*tb).stale = false;
     let entries = ipynb_outline_headings((*(*tb).tab).doc.cast());
     // Outputs coming in change the notebook, not its headings
-    if !(*tb).entries.is_null() && ipynb_outline_same(entries, (*tb).entries) != 0 {
-        gl::g_ptr_array_unref(entries.cast());
+    if (*tb).entries.as_ref().is_some_and(|old| ipynb_outline_same(&entries, old) != 0) {
         return;
     }
-    clear_entries(tb);
-    (*tb).entries = entries;
+    let entries = std::rc::Rc::new(entries);
+    (*tb).entries = Some(entries.clone());
     outline_pane_set_entries((*tb).pane, entries, 1, std::ptr::null());
 }
 
@@ -227,7 +223,7 @@ pub unsafe extern "C" fn ipynb_tagbar_wrap(t: *mut IpynbTab, content: *mut Widge
     let tb = Box::into_raw(Box::new(IpynbTagbar {
         tab: t,
         pane: null_mut(),
-        entries: null_mut(),
+        entries: None,
         refresh_source: 0,
         cursor_source: 0,
         scroll_source: 0,
@@ -271,7 +267,7 @@ pub unsafe extern "C" fn ipynb_tagbar_set_shown(t: *mut IpynbTab, shown: Gboolea
         return;
     }
     outline_pane_set_shown((*tb).pane, shown);
-    if shown != 0 && ((*tb).entries.is_null() || (*tb).stale) {
+    if shown != 0 && ((*tb).entries.is_none() || (*tb).stale) {
         refresh_now(tb);
     }
     if shown != 0 {

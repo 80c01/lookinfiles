@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	15471	26381	5089	0	0	245
+# total	15406	26254	5061	0	0	243
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -57,14 +57,12 @@ rust/lookin/src/code/code_intel.rs	87	313	57	0	0	1
 rust/lookin/src/code/code_kind_drop.rs	12	28	11	0	0	1
 rust/lookin/src/code/code_lint.rs	3	10	3	0	0	0
 rust/lookin/src/code/code_nav.rs	34	115	20	0	0	3
-rust/lookin/src/code/code_outline.rs	15	48	9	0	0	0
-rust/lookin/src/code/code_outline_tree.rs	17	37	13	0	0	0
+rust/lookin/src/code/code_outline.rs	10	23	3	0	0	0
 rust/lookin/src/code/code_problems.rs	49	133	27	0	0	1
 rust/lookin/src/code/code_refs.rs	52	167	30	0	0	3
 rust/lookin/src/code/code_refs_find.rs	14	60	9	0	0	0
 rust/lookin/src/code/code_rename.rs	17	51	10	0	0	1
-rust/lookin/src/code/code_scan_tex.rs	9	4	1	0	0	0
-rust/lookin/src/code/code_symbols.rs	29	92	20	0	0	4
+rust/lookin/src/code/code_symbols.rs	30	87	19	0	0	2
 rust/lookin/src/code/code_workspace_symbols.rs	32	120	21	0	0	1
 rust/lookin/src/code/fold_ranges.rs	8	17	7	0	0	0
 rust/lookin/src/code/lsp_actions.rs	15	39	11	0	0	0
@@ -145,7 +143,7 @@ rust/lookin/src/editor/editor_request.rs	1	1	1	0	0	0
 rust/lookin/src/editor/editor_session.rs	24	76	5	0	0	0
 rust/lookin/src/editor/editor_swap.rs	5	7	4	0	0	0
 rust/lookin/src/editor/editor_tab_menu.rs	23	88	11	0	0	0
-rust/lookin/src/editor/editor_tagbar.rs	42	81	28	0	0	0
+rust/lookin/src/editor/editor_tagbar.rs	42	76	27	0	0	0
 rust/lookin/src/editor/editor_view.rs	30	70	17	0	0	0
 rust/lookin/src/editor/editor_vim.rs	73	155	40	0	0	0
 rust/lookin/src/editor/editor_watch.rs	43	107	21	0	0	1
@@ -215,7 +213,7 @@ rust/lookin/src/jupyter/ipynb_complete.rs	32	79	16	0	0	0
 rust/lookin/src/jupyter/ipynb_doc.rs	45	87	36	0	0	0
 rust/lookin/src/jupyter/ipynb_fold.rs	30	56	15	0	0	0
 rust/lookin/src/jupyter/ipynb_menu.rs	20	46	16	0	0	1
-rust/lookin/src/jupyter/ipynb_outline.rs	4	9	3	0	0	0
+rust/lookin/src/jupyter/ipynb_outline.rs	3	3	1	0	0	0
 rust/lookin/src/jupyter/ipynb_output.rs	14	30	4	0	0	1
 rust/lookin/src/jupyter/ipynb_python.rs	2	3	0	0	0	0
 rust/lookin/src/jupyter/ipynb_run.rs	67	186	23	0	0	0
@@ -224,7 +222,7 @@ rust/lookin/src/jupyter/ipynb_select.rs	27	40	21	0	0	0
 rust/lookin/src/jupyter/ipynb_tab.rs	35	85	24	0	0	0
 rust/lookin/src/jupyter/ipynb_tab_cells.rs	54	113	36	0	0	0
 rust/lookin/src/jupyter/ipynb_tab_private.rs	11	51	4	0	0	0
-rust/lookin/src/jupyter/ipynb_tagbar.rs	23	28	19	0	0	0
+rust/lookin/src/jupyter/ipynb_tagbar.rs	23	27	19	0	0	0
 rust/lookin/src/latex/latex_build.rs	9	28	7	0	0	0
 rust/lookin/src/latex/latex_sync.rs	28	83	14	0	0	1
 rust/lookin/src/mainloop.rs	10	19	6	0	0	0
@@ -266,9 +264,9 @@ rust/lookin/src/preview/preview_show.rs	2	3	2	0	0	0
 rust/lookin/src/preview/preview_source.rs	2	6	0	0	0	0
 rust/lookin/src/preview/preview_state.rs	21	35	19	0	0	0
 rust/lookin/src/preview/preview_summary.rs	42	133	19	0	0	0
-rust/lookin/src/preview/preview_symbols.rs	5	22	5	0	0	0
+rust/lookin/src/preview/preview_symbols.rs	5	21	5	0	0	0
 rust/lookin/src/preview/preview_sync.rs	32	83	16	0	0	3
-rust/lookin/src/preview/preview_tagbar.rs	38	70	24	0	0	1
+rust/lookin/src/preview/preview_tagbar.rs	38	65	23	0	0	1
 rust/lookin/src/preview/ps_convert.rs	5	61	4	0	0	0
 rust/lookin/src/preview/summary_view.rs	9	24	1	0	0	0
 rust/lookin/src/preview/text_chunks.rs	12	35	9	0	0	1
@@ -343,7 +341,7 @@ rust/lookin/src/widgets/icon_picker.rs	4	17	4	0	0	0
 rust/lookin/src/widgets/minimap.rs	50	75	36	0	0	1
 rust/lookin/src/widgets/minimap_render.rs	33	75	6	0	0	0
 rust/lookin/src/widgets/outline_keys.rs	20	12	4	0	0	0
-rust/lookin/src/widgets/outline_pane.rs	75	131	47	0	0	1
+rust/lookin/src/widgets/outline_pane.rs	74	123	46	0	0	1
 rust/lookin/src/widgets/panels.rs	30	62	18	0	0	0
 rust/lookin/src/widgets/path_suggest.rs	15	23	5	0	0	0
 rust/lookin/src/widgets/sparkline.rs	9	12	8	0	0	0
@@ -413,12 +411,10 @@ rust/lookin/tests/unit/code/code_intel.rs	36	36	6	0	0	0
 rust/lookin/tests/unit/code/code_kind_drop.rs	17	23	1	0	0	0
 rust/lookin/tests/unit/code/code_lint.rs	6	3	0	0	0	0
 rust/lookin/tests/unit/code/code_nav.rs	23	22	3	0	0	0
-rust/lookin/tests/unit/code/code_outline.rs	10	15	2	0	0	0
-rust/lookin/tests/unit/code/code_outline_tree.rs	15	10	0	0	0	0
+rust/lookin/tests/unit/code/code_outline.rs	8	5	0	0	0	0
 rust/lookin/tests/unit/code/code_problems.rs	12	18	3	0	0	1
 rust/lookin/tests/unit/code/code_refs.rs	28	39	6	0	0	1
 rust/lookin/tests/unit/code/code_rename.rs	14	11	2	0	0	0
-rust/lookin/tests/unit/code/code_scan_tex.rs	3	1	0	0	0	0
 rust/lookin/tests/unit/code/code_symbols.rs	17	16	1	0	0	0
 rust/lookin/tests/unit/code/code_tags.rs	2	8	0	0	0	0
 rust/lookin/tests/unit/code/code_workspace_symbols.rs	16	14	0	0	0	0
@@ -542,7 +538,7 @@ rust/lookin/tests/unit/jupyter/ipynb_complete.rs	37	25	0	0	0	0
 rust/lookin/tests/unit/jupyter/ipynb_doc.rs	37	18	0	0	0	0
 rust/lookin/tests/unit/jupyter/ipynb_fold.rs	26	24	0	0	0	0
 rust/lookin/tests/unit/jupyter/ipynb_menu.rs	32	26	0	0	0	0
-rust/lookin/tests/unit/jupyter/ipynb_outline.rs	17	3	0	0	0	0
+rust/lookin/tests/unit/jupyter/ipynb_outline.rs	11	1	0	0	0	0
 rust/lookin/tests/unit/jupyter/ipynb_output.rs	28	25	0	0	0	0
 rust/lookin/tests/unit/jupyter/ipynb_run.rs	17	12	0	0	0	0
 rust/lookin/tests/unit/jupyter/ipynb_save.rs	24	13	1	0	0	0
@@ -681,7 +677,7 @@ rust/lookin/tests/unit/widgets/frame_watch.rs	7	9	5	0	0	1
 rust/lookin/tests/unit/widgets/histogram.rs	12	13	2	0	0	0
 rust/lookin/tests/unit/widgets/icon_picker.rs	12	15	1	0	0	0
 rust/lookin/tests/unit/widgets/minimap.rs	15	17	1	0	0	0
-rust/lookin/tests/unit/widgets/outline_pane.rs	46	35	7	0	0	0
+rust/lookin/tests/unit/widgets/outline_pane.rs	39	28	7	0	0	0
 rust/lookin/tests/unit/widgets/panels.rs	13	17	1	0	0	0
 rust/lookin/tests/unit/widgets/path_suggest.rs	13	19	1	0	0	0
 rust/lookin/tests/unit/widgets/sparkline.rs	11	8	0	0	0	0

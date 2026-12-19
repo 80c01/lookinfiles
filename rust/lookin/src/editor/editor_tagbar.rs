@@ -28,7 +28,7 @@ use gtk4::ffi as gtk;
 use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+use std::ffi::{c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
 
 const REFRESH_DELAY_MS: c_uint = 600; // pause in the edits before the outline is read again
@@ -275,14 +275,6 @@ unsafe extern "C" fn on_mark_set(buffer: *mut gtk::GtkTextBuffer, _where: *const
     }
 }
 
-unsafe extern "C" fn on_outline(_app: *mut AppData, _tab: *mut EditorTab, entries: *mut glib::GPtrArray,
-                                source: *const c_char, data: *mut c_void) {
-    let tb = data as T;
-    outline_pane_set_entries((*tb).pane, entries.cast(),
-                             (glib::g_strcmp0(source, c"Markdown headings".as_ptr()) == 0) as Gboolean, source);
-    update_status(tb); // headings are in file order; the file may have a new name
-}
-
 unsafe fn refresh_now(tb: T) {
     clear_source(&mut (*tb).refresh_source);
     if (*tb).tab.is_null() {
@@ -295,7 +287,16 @@ unsafe fn refresh_now(tb: T) {
     }
     (*tb).cancellable = gio::g_cancellable_new();
     // tb stays alive while its cancellable is not cancelled: nothing to free
-    code_outline_collect((*tb).app, (*tb).tab, (*tb).cancellable, Some(on_outline), tb.cast(), None);
+    let on_outline = move |entries: &std::rc::Rc<Vec<CodeOutlineEntry>>, source: &CStr| {
+        let source = source.as_ptr();
+        // SAFETY: tb is alive while its cancellable is not cancelled
+        unsafe {
+            outline_pane_set_entries((*tb).pane, entries.clone(),
+                                     (glib::g_strcmp0(source, c"Markdown headings".as_ptr()) == 0) as Gboolean, source);
+            update_status(tb); // headings are in file order; the file may have a new name
+        }
+    };
+    code_outline_collect((*tb).app, (*tb).tab, (*tb).cancellable, Box::new(on_outline));
 }
 
 unsafe extern "C" fn on_refresh_timeout(data: *mut c_void) -> Gboolean {

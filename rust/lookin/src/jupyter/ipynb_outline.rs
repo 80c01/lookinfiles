@@ -1,54 +1,47 @@
 //! The outline of a Jupyter notebook for the tagbar of its tab
 //! (jupyter/ipynb_outline.rs)
 
-use crate::glib::{self, cstr, Gboolean, GPtrArray};
+use crate::glib::{self, cstr, Gboolean};
 use std::ffi::{c_int, c_uint, c_void};
-use crate::code::code_outline_tree::{code_outline_entries_new, code_outline_markdown, CodeOutlineEntry};
+use crate::code::code_outline_tree::{code_outline_markdown, CodeOutlineEntry};
 use crate::jupyter::ipynb_doc::{ipynb_doc_cell_source, ipynb_doc_cell_type, ipynb_doc_n_cells};
 
 const CELL_MARKDOWN: c_int = 1;
 
-extern "C" {
-    fn g_ptr_array_extend_and_steal(array: *mut GPtrArray, other: *mut GPtrArray);
-}
-
-/// The headings of the Markdown cell at index (a new array)
-unsafe fn cell_headings(doc: *const c_void, index: c_uint) -> *mut GPtrArray {
+/// The headings of the Markdown cell at index
+unsafe fn cell_headings(doc: *const c_void, index: c_uint) -> Vec<CodeOutlineEntry> {
     let source = ipynb_doc_cell_source(doc.cast(), index);
-    let len = cstr(source).map_or(0, <[u8]>::len);
-    let headings = code_outline_markdown(source, len);
+    let headings = code_outline_markdown(cstr(source).unwrap_or_default());
     glib::g_free(source.cast());
     headings
 }
 
+/// The headings of the Markdown cells: line is the cell, column the line in
+/// the cell
+///
 /// # Safety
 /// `doc` is NULL or an IpynbDoc.
-pub unsafe extern "C" fn ipynb_outline_headings(doc: *const c_void) -> *mut GPtrArray {
-    let out = code_outline_entries_new();
+pub unsafe fn ipynb_outline_headings(doc: *const c_void) -> Vec<CodeOutlineEntry> {
+    let mut out = Vec::new();
     let n = if doc.is_null() { 0 } else { ipynb_doc_n_cells(doc.cast()) };
     for i in 0..n {
         if ipynb_doc_cell_type(doc.cast(), i) != CELL_MARKDOWN {
             continue;
         }
-        let headings = cell_headings(doc, i);
-        for &e in glib::ptr_array_items::<CodeOutlineEntry>(headings) {
-            (*e).column = (*e).line;
-            (*e).line = i as c_int;
+        for mut e in cell_headings(doc, i) {
+            e.column = e.line;
+            e.line = i as c_int;
+            out.push(e);
         }
-        g_ptr_array_extend_and_steal(out, headings);
     }
     out
 }
 
-/// # Safety
-/// `a` and `b` are NULL or arrays of CodeOutlineEntry*.
-pub unsafe extern "C" fn ipynb_outline_same(a: *const GPtrArray, b: *const GPtrArray) -> Gboolean {
-    let (xa, xb) = (glib::ptr_array_items::<CodeOutlineEntry>(a), glib::ptr_array_items::<CodeOutlineEntry>(b));
-    (xa.len() == xb.len()
-        && xa.iter().zip(xb).all(|(&x, &y)| {
-            let (x, y) = (&*x, &*y);
-            x.level == y.level && x.line == y.line && x.column == y.column && cstr(x.name) == cstr(y.name)
-        })) as Gboolean
+/// Whether two outlines show the same headings
+pub fn ipynb_outline_same(a: &[CodeOutlineEntry], b: &[CodeOutlineEntry]) -> Gboolean {
+    (a.len() == b.len()
+        && a.iter().zip(b).all(|(x, y)| x.level == y.level && x.line == y.line && x.column == y.column && x.name == y.name))
+        as Gboolean
 }
 
 /// # Safety
@@ -57,9 +50,7 @@ pub unsafe extern "C" fn ipynb_outline_cell_level(doc: *const c_void, index: c_u
     if doc.is_null() || ipynb_doc_cell_type(doc.cast(), index) != CELL_MARKDOWN {
         return 0;
     }
-    let headings = cell_headings(doc, index);
-    let level = glib::ptr_array_items::<CodeOutlineEntry>(headings).iter().map(|&e| (*e).level).filter(|&l| l > 0).min().unwrap_or(0);
-    glib::g_ptr_array_unref(headings);
+    let level = cell_headings(doc, index).iter().map(|e| e.level).filter(|&l| l > 0).min().unwrap_or(0);
     level as c_uint
 }
 

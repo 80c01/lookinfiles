@@ -2,11 +2,9 @@
 //! groups) and the entry at a line.
 
 use crate::support::code_types::*;
-use crate::support::{borrowed, cstr, Suite};
+use crate::support::Suite;
 use lookin::code::code_outline_tree::*;
-use lookin::glib::{ptr_array_items, GPtrArray};
 use std::ffi::c_int;
-use std::ptr::null;
 
 pub const SUITE: Suite = Suite {
     name: "code_outline_tree",
@@ -28,31 +26,13 @@ pub const SUITE: Suite = Suite {
 const CODE_OUTLINE_BY_KIND: c_int = 0;
 const CODE_OUTLINE_BY_LINE: c_int = 1;
 
-fn unref(a: *mut GPtrArray) {
-    // SAFETY: an array the case owns
-    unsafe { glib::ffi::g_ptr_array_unref(a.cast()) };
-}
-
-fn markdown(text: &str) -> *mut GPtrArray {
-    // SAFETY: text holds text.len() bytes
-    unsafe { code_outline_markdown(text.as_ptr().cast(), text.len()) }
-}
-
-fn entries_of<'a>(a: *mut GPtrArray) -> Vec<&'a CodeOutlineEntry> {
-    // SAFETY: an array of CodeOutlineEntry alive while the case reads it
-    unsafe { ptr_array_items::<CodeOutlineEntry>(a).iter().map(|&e| &*e).collect() }
-}
-
-fn name(e: &CodeOutlineEntry) -> &str {
-    // SAFETY: the entry's name
-    unsafe { borrowed(e.name) }.unwrap()
+fn markdown(text: &str) -> Vec<CodeOutlineEntry> {
+    code_outline_markdown(text.as_bytes())
 }
 
 /// Headings as "level:name@line" (1-based line), separated by spaces
 fn headings(text: &str) -> String {
-    let a = markdown(text);
-    let s: Vec<String> = entries_of(a).iter().map(|e| format!("{}:{}@{}", e.level, name(e), e.line + 1)).collect();
-    unref(a);
+    let s: Vec<String> = markdown(text).iter().map(|e| format!("{}:{}@{}", e.level, e.name, e.line + 1)).collect();
     s.join(" ")
 }
 
@@ -78,70 +58,49 @@ fn markdown_skips() {
 }
 
 fn markdown_column() {
-    let a = markdown("intro\n  ## Two\n");
-    let e = entries_of(a);
+    let e = markdown("intro\n  ## Two\n");
     assert_eq!(e.len(), 1);
     assert_eq!(e[0].line, 1);
     assert_eq!(e[0].column, 5);
-    unref(a);
 }
 
 /// The tree as text: "name(child child)" or "[Group](...)"
-fn print_nodes(s: &mut String, nodes: *const GPtrArray, entries: &[&CodeOutlineEntry]) {
-    // SAFETY: an array of CodeOutlineNode
-    let nodes = unsafe { ptr_array_items::<CodeOutlineNode>(nodes) };
-    for (i, &n) in nodes.iter().enumerate() {
-        // SAFETY: a node of the tree
-        let n = unsafe { &*n };
+fn print_nodes(s: &mut String, nodes: &[CodeOutlineNode], entries: &[CodeOutlineEntry]) {
+    for (i, n) in nodes.iter().enumerate() {
         if i > 0 {
             s.push(' ');
         }
         if n.entry < 0 {
-            // SAFETY: a static label
-            s.push_str(&format!("[{}]", unsafe { borrowed(code_outline_group_label(n.group)) }.unwrap()));
+            s.push_str(&format!("[{}]", code_outline_group_label(n.group).to_str().unwrap()));
         } else {
-            s.push_str(name(entries[n.entry as usize]));
+            s.push_str(&entries[n.entry as usize].name);
         }
-        // SAFETY: the node's children
-        if unsafe { (*n.children).len } > 0 {
+        if !n.children.is_empty() {
             s.push('(');
-            print_nodes(s, n.children, entries);
+            print_nodes(s, &n.children, entries);
             s.push(')');
         }
     }
 }
 
-fn tree_text(entries: *mut GPtrArray, sort: c_int) -> String {
-    // SAFETY: an array of CodeOutlineEntry
-    let roots = unsafe { code_outline_tree(entries, sort) };
+fn tree_text(entries: &[CodeOutlineEntry], sort: c_int) -> String {
+    let roots = code_outline_tree(entries, sort);
     let mut s = String::new();
-    print_nodes(&mut s, roots, &entries_of(entries));
-    unref(roots);
+    print_nodes(&mut s, &roots, entries);
     s
 }
 
-fn entry_new(name: &str, detail: Option<&str>, container: Option<&str>, kind: c_int, line: c_int, column: c_int) -> *mut CodeOutlineEntry {
-    let (n, d, c) = (cstr(name), detail.map(cstr), container.map(cstr));
-    // SAFETY: C strings or NULL
-    unsafe {
-        code_outline_entry_new(
-            n.as_ptr(),
-            d.as_ref().map_or(null(), |d| d.as_ptr()),
-            c.as_ref().map_or(null(), |c| c.as_ptr()),
-            kind,
-            line,
-            column,
-        )
-    }
+fn entry_new(name: &str, detail: Option<&str>, container: Option<&str>, kind: c_int, line: c_int, column: c_int) -> CodeOutlineEntry {
+    CodeOutlineEntry::new(name, detail, container, kind, line, column)
 }
 
-fn add(a: *mut GPtrArray, e: *mut CodeOutlineEntry) {
-    // SAFETY: an array of entries taking the entry
-    unsafe { glib::ffi::g_ptr_array_add(a.cast(), e.cast()) };
+fn add(a: &mut Vec<CodeOutlineEntry>, e: CodeOutlineEntry) {
+    a.push(e);
 }
 
-fn sample_symbols() -> *mut GPtrArray {
-    let e = code_outline_entries_new();
+fn sample_symbols() -> Vec<CodeOutlineEntry> {
+    let mut e = Vec::new();
+    let e = &mut e;
     add(e, entry_new("main", Some("int main()"), None, CODE_SYM_FUNCTION, 40, 4));
     add(e, entry_new("Point", None, None, CODE_SYM_TYPE, 2, 7));
     add(e, entry_new("x", Some("int"), Some("Point"), CODE_SYM_FIELD, 3, 8));
@@ -149,49 +108,40 @@ fn sample_symbols() -> *mut GPtrArray {
     add(e, entry_new("MAX", None, None, CODE_SYM_MACRO, 0, 8));
     add(e, entry_new("helper", None, None, CODE_SYM_FUNCTION, 10, 5));
     add(e, entry_new("orphan", None, Some("Missing"), CODE_SYM_FIELD, 12, 0));
-    // SAFETY: an array of entries
-    unsafe { code_outline_sort(e) };
-    e
+    code_outline_sort(e);
+    std::mem::take(e)
 }
 
 fn tree_symbols() {
     let e = sample_symbols();
-    assert_eq!(tree_text(e, CODE_OUTLINE_BY_LINE), "MAX Point(x y) helper orphan main");
-    assert_eq!(tree_text(e, CODE_OUTLINE_BY_KIND), "[Types](Point(x y)) [Functions](helper main) [Macros](MAX) [Fields](orphan)");
-    unref(e);
+    assert_eq!(tree_text(&e, CODE_OUTLINE_BY_LINE), "MAX Point(x y) helper orphan main");
+    assert_eq!(tree_text(&e, CODE_OUTLINE_BY_KIND), "[Types](Point(x y)) [Functions](helper main) [Macros](MAX) [Fields](orphan)");
 }
 
 fn tree_headings() {
     let e = markdown("# A\n### A1\n## A2\n# B\n## B1\n");
-    assert_eq!(tree_text(e, CODE_OUTLINE_BY_KIND), "A(A1 A2) B(B1)");
-    unref(e);
-    let none = code_outline_entries_new();
-    assert_eq!(tree_text(none, CODE_OUTLINE_BY_KIND), "");
-    unref(none);
+    assert_eq!(tree_text(&e, CODE_OUTLINE_BY_KIND), "A(A1 A2) B(B1)");
+    assert_eq!(tree_text(&[], CODE_OUTLINE_BY_KIND), "");
 }
 
-fn at_line(e: *mut GPtrArray, line: c_int) -> c_int {
-    // SAFETY: an array of entries
-    unsafe { code_outline_entry_at_line(e, line) }
+fn at_line(e: &[CodeOutlineEntry], line: c_int) -> c_int {
+    code_outline_entry_at_line(e, line)
 }
 
 fn entry_at_line() {
     let e = sample_symbols(); // lines 0 2 3 4 10 12 40
-    assert_eq!(at_line(e, 0), 0);
-    assert_eq!(at_line(e, 3), 2);
-    assert_eq!(at_line(e, 20), 5);
-    assert_eq!(at_line(e, 99), 6);
-    unref(e);
-    let late = code_outline_entries_new();
-    add(late, entry_new("f", None, None, CODE_SYM_FUNCTION, 5, 0));
-    assert_eq!(at_line(late, 2), -1);
-    unref(late);
+    assert_eq!(at_line(&e, 0), 0);
+    assert_eq!(at_line(&e, 3), 2);
+    assert_eq!(at_line(&e, 20), 5);
+    assert_eq!(at_line(&e, 99), 6);
+    let mut late = Vec::new();
+    add(&mut late, entry_new("f", None, None, CODE_SYM_FUNCTION, 5, 0));
+    assert_eq!(at_line(&late, 2), -1);
 }
 
 fn tag_level(name: Option<&str>) -> c_int {
-    let n = name.map(cstr);
-    // SAFETY: NULL or a C string
-    unsafe { code_outline_heading_tag_level(n.as_ref().map_or(null(), |n| n.as_ptr())) }
+    // NULL: no tag name
+    name.map_or(0, |n| code_outline_heading_tag_level(n.as_bytes()))
 }
 
 fn heading_tags() {
@@ -205,14 +155,9 @@ fn heading_tags() {
     assert_eq!(tag_level(Some("md_hr")), 0);
     assert_eq!(tag_level(Some("md_hl_ffffff")), 0);
     assert_eq!(tag_level(None), 0);
-    // SAFETY: C strings; the entry handed over
-    unsafe {
-        let e = code_outline_heading_new(c"  Two\n  lines\t here \n".as_ptr(), 2, 7);
-        assert!(!e.is_null());
-        assert_eq!(name(&*e), "Two lines here");
-        assert_eq!((*e).level, 2);
-        assert_eq!((*e).line, 7);
-        code_outline_entry_free(e);
-        assert!(code_outline_heading_new(c" \n\t".as_ptr(), 1, 0).is_null());
-    }
+    let e = CodeOutlineEntry::heading(b"  Two\n  lines\t here \n", 2, 7).expect("a heading");
+    assert_eq!(e.name, "Two lines here");
+    assert_eq!(e.level, 2);
+    assert_eq!(e.line, 7);
+    assert!(CodeOutlineEntry::heading(b" \n\t", 1, 0).is_none());
 }

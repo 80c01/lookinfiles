@@ -19,7 +19,7 @@ pub use with_poppler::*;
 #[cfg(have_poppler)]
 mod with_poppler {
     use super::*;
-    use crate::code::code_outline_tree::{code_outline_entries_new, code_outline_heading_new};
+    use crate::code::code_outline_tree::CodeOutlineEntry;
     use crate::core::app_events::{app_emit, APP_EVENT_PREVIEW_STALE};
     use crate::glib::{Gboolean, FALSE, TRUE};
     use crate::gettext::ntr;
@@ -193,7 +193,7 @@ mod with_poppler {
             return;
         };
         let lines: &[c_int] = ui.page_lines.as_deref().unwrap_or(&[]);
-        let entries = code_outline_entries_new();
+        let mut entries = Vec::new();
         let mut next_page = -1;
         let mut pages = vec![0; marks.len()];
         for k in (1..=marks.len()).rev() {
@@ -212,16 +212,14 @@ mod with_poppler {
             if line < 0 {
                 continue;
             }
-            let e = code_outline_heading_new(m.title, m.level, line);
-            if e.is_null() {
+            let Some(mut e) = CodeOutlineEntry::heading(crate::glib::cstr(m.title).unwrap_or_default(), m.level, line) else {
                 continue;
-            }
-            (*e).column = i as c_int; // keeps the outline order on a page
-            glib::g_ptr_array_add(entries.cast(), e.cast());
+            };
+            e.column = i as c_int; // keeps the outline order on a page
+            entries.push(e);
         }
         let owner = ui.owner;
-        preview_tagbar_set_outline(app, owner, entries.cast());
-        glib::g_ptr_array_unref(entries.cast());
+        preview_tagbar_set_outline(app, owner, Some(std::rc::Rc::new(entries)));
     }
 
     /// Start the task of td in a thread (the preview's cancellable)

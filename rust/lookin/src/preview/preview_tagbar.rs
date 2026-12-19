@@ -11,8 +11,8 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::code::code_outline_tree::{code_outline_entries_new, code_outline_entry_new, code_outline_heading_new,
-                                     code_outline_heading_tag_level, code_outline_sort, CodeOutlineEntry};
+use crate::code::code_outline_tree::{code_outline_heading_tag_level, code_outline_sort, CodeOutlineEntry};
+use std::rc::Rc;
 use crate::core::app_events::{app_emit, APP_EVENT_LAYOUT_CHANGED};
 use crate::core::app_types::AppData;
 use crate::core::settings_store::{settings_store_load, settings_store_path, settings_store_save};
@@ -58,7 +58,7 @@ struct PreviewTagbar {
     pane: *mut Pane,
     /// preview_tagbar_set_outline(), or NULL
     outline_owner: *mut gio::GCancellable,
-    outline: *mut glib::GPtrArray,
+    outline: Option<Rc<Vec<CodeOutlineEntry>>>,
     refresh_source: c_uint,
     scroll_source: c_uint,
     /// Line of the entry gone to, -1
@@ -120,9 +120,7 @@ unsafe extern "C" fn tagbar_free(data: *mut c_void) {
     clear_source(&mut (*pt).scroll_source);
     clear_object(&mut (*pt).outline_owner);
     clear_object(&mut (*pt).jump_owner);
-    if !(*pt).outline.is_null() {
-        glib::g_ptr_array_unref((*pt).outline);
-    }
+    (*pt).outline = None;
     if (*(*pt).app).preview_tagbar_state == pt.cast() {
         (*(*pt).app).preview_tagbar_state = null_mut();
     }
@@ -141,14 +139,14 @@ unsafe fn tag_name(tag: *mut gtk::GtkTextTag) -> *mut c_char {
 
 unsafe extern "C" fn add_heading_tag(tag: *mut gtk::GtkTextTag, data: *mut c_void) {
     let name = tag_name(tag);
-    if code_outline_heading_tag_level(name) > 0 {
+    if crate::glib::cstr(name).map_or(0, code_outline_heading_tag_level) > 0 {
         glib::g_ptr_array_add(data.cast(), tag.cast());
     }
     glib::g_free(name.cast());
 }
 
 /// One entry per line of each range of the tag
-unsafe fn add_ranges(buffer: *mut gtk::GtkTextBuffer, tag: *mut gtk::GtkTextTag, level: c_int, out: *mut glib::GPtrArray) {
+unsafe fn add_ranges(buffer: *mut gtk::GtkTextBuffer, tag: *mut gtk::GtkTextTag, level: c_int, out: &mut Vec<CodeOutlineEntry>) {
     let mut it: gtk::GtkTextIter = std::mem::zeroed();
     gtk::gtk_text_buffer_get_start_iter(buffer, &mut it);
     loop {
@@ -165,11 +163,9 @@ unsafe fn add_ranges(buffer: *mut gtk::GtkTextBuffer, tag: *mut gtk::GtkTextTag,
                     stop = end;
                 }
                 let text = gtk::gtk_text_iter_get_text(&line, &stop);
-                let e = code_outline_heading_new(text, level, gtk::gtk_text_iter_get_line(&line));
+                let e = CodeOutlineEntry::heading(crate::glib::cstr(text).unwrap_or_default(), level, gtk::gtk_text_iter_get_line(&line));
                 glib::g_free(text.cast());
-                if !e.is_null() {
-                    glib::g_ptr_array_add(out, e.cast());
-                }
+                out.extend(e);
                 if gtk::gtk_text_iter_forward_line(&mut line) == 0 {
                     break;
                 }
@@ -189,27 +185,21 @@ unsafe fn items<'a, X>(a: *mut glib::GPtrArray) -> &'a [*mut X] {
     std::slice::from_raw_parts((*a).pdata as *const *mut X, (*a).len as usize)
 }
 
-unsafe fn collect_entries(pt: T) -> *mut glib::GPtrArray {
+unsafe fn collect_entries(pt: T) -> Vec<CodeOutlineEntry> {
     let buffer = (*pt).buffer;
-    let entries = code_outline_entries_new() as *mut glib::GPtrArray;
-    if !(*pt).outline.is_null() && !(*pt).outline_owner.is_null()
-        && gio::g_cancellable_is_cancelled((*pt).outline_owner) == 0
-    {
-        for &e in items::<CodeOutlineEntry>((*pt).outline) {
-            let e = &*e;
-            let copy;
+    let mut entries = Vec::new();
+    if let Some(outline) = (*pt).outline.as_ref().filter(|_| {
+        !(*pt).outline_owner.is_null() && gio::g_cancellable_is_cancelled((*pt).outline_owner) == 0
+    }) {
+        for e in outline.iter() {
             if e.level > 0 {
-                copy = code_outline_heading_new(e.name, e.level, e.line);
-                if copy.is_null() {
-                    continue;
-                }
-                (*copy).column = e.column;
+                let Some(mut copy) = CodeOutlineEntry::heading(e.name.as_bytes(), e.level, e.line) else { continue };
+                copy.column = e.column;
+                entries.push(copy);
             } else {
                 // A symbol of a code preview (preview_symbols)
-                copy = code_outline_entry_new(e.name, e.detail, e.container, e.kind, e.line, e.column);
-                (*copy).declaration = e.declaration;
+                entries.push(e.clone());
             }
-            glib::g_ptr_array_add(entries, copy.cast());
         }
     }
     let tags = glib::g_ptr_array_new();
@@ -220,22 +210,22 @@ unsafe fn collect_entries(pt: T) -> *mut glib::GPtrArray {
     }
     for &tag in items::<gtk::GtkTextTag>(tags) {
         let name = tag_name(tag);
-        add_ranges(buffer, tag, code_outline_heading_tag_level(name), entries);
+        add_ranges(buffer, tag, crate::glib::cstr(name).map_or(0, code_outline_heading_tag_level), &mut entries);
         glib::g_free(name.cast());
     }
     glib::g_ptr_array_unref(tags);
-    code_outline_sort(entries.cast());
+    code_outline_sort(&mut entries);
     entries
 }
 
 unsafe fn refresh_now(pt: T) {
     clear_source(&mut (*pt).refresh_source);
-    let entries = collect_entries(pt);
-    let symbols = items::<CodeOutlineEntry>(entries).iter().any(|&e| (*e).level == 0);
-    outline_pane_set_entries((*pt).pane, entries.cast(), (!symbols) as Gboolean,
+    let entries = Rc::new(collect_entries(pt));
+    let symbols = entries.iter().any(|e| e.level == 0);
+    let any = !entries.is_empty();
+    outline_pane_set_entries((*pt).pane, entries, (!symbols) as Gboolean,
                              if symbols { tr_static("built-in scanner") } else { std::ptr::null() });
-    outline_pane_set_shown((*pt).pane, ((*pt).wanted && (*entries).len > 0) as Gboolean);
-    glib::g_ptr_array_unref(entries);
+    outline_pane_set_shown((*pt).pane, ((*pt).wanted && any) as Gboolean);
 }
 
 unsafe extern "C" fn on_refresh_timeout(data: *mut c_void) -> Gboolean {
@@ -417,7 +407,7 @@ pub unsafe extern "C" fn preview_tagbar_wrap(app: *mut AppData, content: *mut gt
         vadj: null_mut(),
         pane: null_mut(),
         outline_owner: null_mut(),
-        outline: null_mut(),
+        outline: None,
         refresh_source: 0,
         scroll_source: 0,
         jump_line: -1,
@@ -479,22 +469,18 @@ pub unsafe extern "C" fn preview_tagbar_key(app: *mut AppData, keyval: c_uint, s
 /// with the tagged ones while owner (referenced) is not cancelled
 ///
 /// # Safety
-/// `app` NULL or the application's data; owner NULL or a GCancellable;
-/// entries NULL or a GPtrArray of CodeOutlineEntry.
-pub unsafe extern "C" fn preview_tagbar_set_outline(app: *mut AppData, owner: *mut gio::GCancellable,
-                                                    entries: *mut glib::GPtrArray) {
+/// `app` NULL or the application's data; owner NULL or a GCancellable.
+pub unsafe fn preview_tagbar_set_outline(app: *mut AppData, owner: *mut gio::GCancellable,
+                                         entries: Option<Rc<Vec<CodeOutlineEntry>>>) {
     let pt = state(app);
     if pt.is_null() {
         return;
     }
     clear_object(&mut (*pt).outline_owner);
-    if !(*pt).outline.is_null() {
-        glib::g_ptr_array_unref((*pt).outline);
-        (*pt).outline = null_mut();
-    }
-    if !owner.is_null() && !entries.is_null() {
+    (*pt).outline = None;
+    if let Some(entries) = entries.filter(|_| !owner.is_null()) {
         (*pt).outline_owner = gobject::g_object_ref(owner.cast()).cast();
-        (*pt).outline = glib::g_ptr_array_ref(entries);
+        (*pt).outline = Some(entries);
     }
     if !(*pt).wanted {
         return;
@@ -527,10 +513,7 @@ pub unsafe extern "C" fn preview_tagbar_available(app: *mut AppData) -> Gboolean
     if outline_pane_shown((*pt).pane) != 0 {
         return TRUE;
     }
-    let entries = collect_entries(pt);
-    let any = (*entries).len > 0;
-    glib::g_ptr_array_unref(entries);
-    any as Gboolean
+    (!collect_entries(pt).is_empty()) as Gboolean
 }
 
 /// Whether the tagbar shows

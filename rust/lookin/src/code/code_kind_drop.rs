@@ -59,7 +59,8 @@ pub struct CodeKindDrop {
 
 /// Label of a row: the kind, and how many symbols of it match once known
 unsafe fn row_label(kd: &CodeKindDrop, row: c_uint) -> *mut c_char {
-    let name = if row == 0 { tr_static("All kinds") } else { code_outline_group_label(KIND_CHOICES[row as usize - 1] as i32) };
+    let label = (row != 0).then(|| code_outline_group_label(KIND_CHOICES[row as usize - 1] as i32));
+    let name = label.as_ref().map_or(tr_static("All kinds"), |l| l.as_ptr());
     if !kd.counted {
         return glib::g_strdup(name);
     }

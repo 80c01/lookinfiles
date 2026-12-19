@@ -1,12 +1,11 @@
 //! code_scan_tex: LaTeX and BibTeX symbols and outlines.
 
 use crate::support::code_types::*;
-use crate::support::{borrowed, Suite};
-use lookin::code::code_outline_tree::{code_outline_tree, CodeOutlineEntry, CodeOutlineNode};
+use crate::support::Suite;
+use lookin::code::code_outline_tree::{code_outline_tree, CodeOutlineNode};
 use lookin::code::code_scan::{code_scan_doc_comment, code_scan_preferred, code_scan_supported, code_scan_text};
 use lookin::code::code_scan_tex::{code_outline_tex, code_scan_tex};
 use lookin::code::code_symbol::{code_word_at, LANG_C, LANG_LATEX};
-use lookin::glib::{ptr_array_items, GPtrArray};
 
 pub const SUITE: Suite = Suite {
     name: "code_scan_tex",
@@ -27,10 +26,6 @@ pub const SUITE: Suite = Suite {
 // CodeOutlineSort (code/code_outline_tree.rs)
 const CODE_OUTLINE_BY_KIND: i32 = 0;
 
-fn unref(a: *mut GPtrArray) {
-    // SAFETY: an array the case owns
-    unsafe { glib::ffi::g_ptr_array_unref(a.cast()) };
-}
 
 /// Symbols as "kind:name@line:column" (1-based line), separated by spaces
 fn symbols(text: &[u8], only: Option<&str>) -> String {
@@ -53,16 +48,9 @@ fn symbols(text: &[u8], only: Option<&str>) -> String {
 
 /// Outline entries as "level:name@line" (level 0 for a symbol)
 fn outline(text: &[u8]) -> String {
-    // SAFETY: text holds text.len() bytes; the array holds CodeOutlineEntry
-    unsafe {
-        let entries = code_outline_tex(text.as_ptr().cast(), text.len());
-        let out: Vec<String> = ptr_array_items::<CodeOutlineEntry>(entries)
-            .iter()
-            .map(|&e| format!("{}:{}@{}", (*e).level, borrowed((*e).name).unwrap(), (*e).line + 1))
-            .collect();
-        unref(entries);
-        out.join(" ")
-    }
+    let entries = code_outline_tex(text);
+    let out: Vec<String> = entries.iter().map(|e| format!("{}:{}@{}", e.level, e.name, e.line + 1)).collect();
+    out.join(" ")
 }
 
 fn labels() {
@@ -147,24 +135,18 @@ fn outline_case() {
 
 fn tree() {
     let text = "\\newcommand{\\R}{}\n\\section{A}\n\\label{a}\n\\subsection{B}\n\\label{b}\n\\section{C}\n";
-    // SAFETY: text holds text.len() bytes; the arrays hold their types
-    unsafe {
-        let entries = code_outline_tex(text.as_ptr().cast(), text.len());
-        let roots = code_outline_tree(entries, CODE_OUTLINE_BY_KIND);
-        // Sections A and C, then the Macros group
-        let r = ptr_array_items::<CodeOutlineNode>(roots);
-        assert_eq!(r.len(), 3);
-        let a = &*r[0];
-        let ac = ptr_array_items::<CodeOutlineNode>(a.children);
-        assert_eq!(ac.len(), 2); // label a, subsection B
-        let b = &*ac[1];
-        assert_eq!((*b.children).len, 1); // label b
-        let group = &*r[2];
-        assert_eq!(group.entry, -1);
-        assert_eq!(group.group, CODE_SYM_MACRO);
-        unref(roots);
-        unref(entries);
-    }
+    let entries = code_outline_tex(text.as_bytes());
+    let r: Vec<CodeOutlineNode> = code_outline_tree(&entries, CODE_OUTLINE_BY_KIND);
+    // Sections A and C, then the Macros group
+    assert_eq!(r.len(), 3);
+    let a = &r[0];
+    let ac = &a.children;
+    assert_eq!(ac.len(), 2); // label a, subsection B
+    let b = &ac[1];
+    assert_eq!(b.children.len(), 1); // label b
+    let group = &r[2];
+    assert_eq!(group.entry, -1);
+    assert_eq!(group.group, CODE_SYM_MACRO);
 }
 
 fn robustness() {

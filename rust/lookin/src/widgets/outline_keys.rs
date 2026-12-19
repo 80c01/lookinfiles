@@ -514,7 +514,7 @@ pub(super) unsafe extern "C" fn on_list_key(_ctrl: *mut gtk::GtkEventControllerK
             TRUE
         }
         gdk::GDK_KEY_s => {
-            if !(*p).entries.is_null() && gtk::gtk_widget_get_visible((*p).sort_button) != FALSE {
+            if (*p).entries.is_some() && gtk::gtk_widget_get_visible((*p).sort_button) != FALSE {
                 toggle_sort(p);
             }
             TRUE

@@ -28,6 +28,7 @@ use gtk4::glib::translate::{from_glib_borrow, Borrowed, IntoGlib, IntoGlibPtr};
 use gtk4::glib::prelude::*;
 use gtk4::glib::subclass::prelude::*;
 use std::cell::UnsafeCell;
+use std::rc::Rc;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
 
@@ -127,26 +128,24 @@ fn item_type() -> gffi::GType {
     OutlineItem::static_type().into_glib()
 }
 
-unsafe fn store_of(nodes: *const crate::glib::GPtrArray, entries: *const crate::glib::GPtrArray, parent_key: &CStr)
-                   -> *mut gio::GListStore {
+unsafe fn store_of(nodes: &[CodeOutlineNode], entries: &[CodeOutlineEntry], parent_key: &CStr) -> *mut gio::GListStore {
     let store = gio::g_list_store_new(item_type());
-    for i in 0..(*nodes).len {
-        let node = *(*nodes).pdata.add(i as usize) as *const CodeOutlineNode;
+    for node in nodes {
         let obj: OutlineItem = glib::Object::new();
         let it: Item = IntoGlibPtr::<*mut <OutlineItem as ObjectType>::GlibType>::into_glib_ptr(obj).cast();
         let d = &mut *item_of(it);
-        if (*node).entry < 0 {
+        if node.entry < 0 {
             d.group = true;
-            d.kind = (*node).group;
-            d.name = gffi::g_strdup(code_outline_group_label((*node).group));
+            d.kind = node.group;
+            d.name = gffi::g_strdup(code_outline_group_label(node.group).as_ptr());
         } else {
-            let e = *(*entries).pdata.add((*node).entry as usize) as *const CodeOutlineEntry;
-            d.name = gffi::g_strdup((*e).name);
-            d.detail = gffi::g_strdup((*e).detail);
-            d.kind = (*e).kind;
-            d.level = (*e).level;
-            d.declaration = (*e).declaration != FALSE;
-            d.entry = (*node).entry;
+            let e = &entries[node.entry as usize];
+            d.name = crate::glib::strdup(e.name.as_bytes());
+            d.detail = e.detail.as_ref().map_or(null_mut(), |s| crate::glib::strdup(s.as_bytes()));
+            d.kind = e.kind;
+            d.level = e.level;
+            d.declaration = e.declaration;
+            d.entry = node.entry;
         }
         let mut key = parent_key.to_bytes().to_vec();
         key.push(b'/');
@@ -160,8 +159,8 @@ unsafe fn store_of(nodes: *const crate::glib::GPtrArray, entries: *const crate::
         }
         let key = std::ffi::CString::new(key).unwrap_or_default();
         d.key = gffi::g_strdup(key.as_ptr());
-        if (*(*node).children).len > 0 {
-            d.children = store_of((*node).children, entries, &key);
+        if !node.children.is_empty() {
+            d.children = store_of(&node.children, entries, &key);
         }
         gio::g_list_store_append(store, it.cast());
         gobject::g_object_unref(it.cast());
@@ -210,7 +209,7 @@ pub struct Pane {
     pub(super) list: *mut Widget,
     pub(super) selection: *mut gtk::GtkSingleSelection,
     pub(super) tree: *mut gtk::GtkTreeListModel,
-    pub(super) entries: *mut crate::glib::GPtrArray, // CodeOutlineEntry* of the rows, or NULL before the first outline
+    pub(super) entries: Option<Rc<Vec<CodeOutlineEntry>>>, // the entries of the rows, None before the first outline
     jumped: c_int,                 // entry last gone to
     sort: c_int,
     collapsed: *mut gffi::GHashTable, // keys of the rows the user collapsed
@@ -243,9 +242,6 @@ unsafe extern "C" fn pane_free(data: *mut c_void) {
     gobject::g_object_unref((*p).search_bar.cast());
     if !(*p).tree.is_null() {
         gobject::g_object_unref((*p).tree.cast());
-    }
-    if !(*p).entries.is_null() {
-        gffi::g_ptr_array_unref(((*p).entries).cast());
     }
     gffi::g_hash_table_unref((*p).collapsed);
     gffi::g_free((*p).search_term.cast());
@@ -345,9 +341,6 @@ pub(super) unsafe fn row_at(p: P, i: c_uint) -> *mut gtk::GtkTreeListRow {
     gio::g_list_model_get_item(rows(p), i).cast()
 }
 
-unsafe fn entry_at(p: P, i: c_int) -> *const CodeOutlineEntry {
-    *(*(*p).entries).pdata.add(i as usize) as *const CodeOutlineEntry
-}
 
 /// Select the row of the entry the owner's cursor is in (none when it is
 /// hidden in a collapsed row)
@@ -355,19 +348,20 @@ unsafe fn entry_at(p: P, i: c_int) -> *const CodeOutlineEntry {
 /// # Safety
 /// `p` is NULL or a live pane.
 pub unsafe extern "C" fn outline_pane_follow_cursor(p: P) {
-    if p.is_null() || (*p).detached || (*p).tree.is_null() || (*p).entries.is_null() {
+    if p.is_null() || (*p).detached || (*p).tree.is_null() {
         return;
     }
+    let Some(entries) = (*p).entries.clone() else { return };
     let line = match (*p).cb.cursor_line {
         Some(f) => f((*p).data),
         None => -1,
     };
-    let mut entry = code_outline_entry_at_line((*p).entries, line);
+    let mut entry = code_outline_entry_at_line(&entries, line);
     // Several entries on one line: the one gone to, not the last one
-    if entry >= 0 && (*p).jumped >= 0 && ((*p).jumped as c_uint) < (*(*p).entries).len {
-        let at = entry_at(p, entry);
-        let gone = entry_at(p, (*p).jumped);
-        if (*gone).line == (*at).line {
+    if entry >= 0 && (*p).jumped >= 0 && ((*p).jumped as usize) < entries.len() {
+        let at = &entries[entry as usize];
+        let gone = &entries[(*p).jumped as usize];
+        if gone.line == at.line {
             entry = (*p).jumped;
         }
     }
@@ -517,12 +511,9 @@ unsafe fn collapse_remembered(p: P) {
 }
 
 unsafe fn rebuild(p: P) {
-    if (*p).entries.is_null() {
-        return;
-    }
-    let roots = code_outline_tree((*p).entries, (*p).sort);
-    let store = store_of(roots, (*p).entries, c"");
-    gffi::g_ptr_array_unref((roots).cast());
+    let Some(entries) = (*p).entries.clone() else { return };
+    let roots = code_outline_tree(&entries, (*p).sort);
+    let store = store_of(&roots, &entries, c"");
     if !(*p).tree.is_null() {
         gobject::g_object_unref((*p).tree.cast());
     }
@@ -535,20 +526,16 @@ unsafe fn rebuild(p: P) {
     update_collapse_button(p);
 }
 
-/// Show the outline: entries (CodeOutlineEntry* sorted by line,
-/// referenced) are headings (title "Headings", no sort button) or symbols
-/// read by source (the tooltip of the title)
+/// Show the outline: entries (sorted by line, shared) are headings (title
+/// "Headings", no sort button) or symbols read by source (the tooltip of
+/// the title)
 ///
 /// # Safety
-/// `p` is a live pane, `entries` a GPtrArray of CodeOutlineEntry*, `source`
-/// NULL or a C string.
-pub unsafe extern "C" fn outline_pane_set_entries(p: P, entries: *mut crate::glib::GPtrArray, headings: Gboolean,
-                                                  source: *const c_char) {
+/// `p` is a live pane, `source` NULL or a C string.
+pub unsafe fn outline_pane_set_entries(p: P, entries: Rc<Vec<CodeOutlineEntry>>, headings: Gboolean, source: *const c_char) {
     let headings = headings != FALSE;
-    if !(*p).entries.is_null() {
-        gffi::g_ptr_array_unref(((*p).entries).cast());
-    }
-    (*p).entries = gffi::g_ptr_array_ref(entries.cast()).cast();
+    let any = !entries.is_empty();
+    (*p).entries = Some(entries);
     (*p).jumped = -1;
     gtk::gtk_label_set_text((*p).title.cast(), if headings { tr_static("Headings") } else { tr_static("Symbols") });
     // The scanner name is a tooltip so the header stays narrow
@@ -557,7 +544,7 @@ pub unsafe extern "C" fn outline_pane_set_entries(p: P, entries: *mut crate::gli
     gtk::gtk_label_set_text((*p).empty.cast(),
                             if headings { tr_static("No headings in this file") } else { tr_static("No symbols in this file") });
     gtk::gtk_stack_set_visible_child_name((*p).stack.cast(),
-                                          if (*entries).len > 0 { c"list" } else { c"empty" }.as_ptr());
+                                          if any { c"list" } else { c"empty" }.as_ptr());
     rebuild(p);
 }
 
@@ -566,7 +553,7 @@ pub unsafe extern "C" fn outline_pane_set_entries(p: P, entries: *mut crate::gli
 /// # Safety
 /// `p` is a live pane.
 pub unsafe extern "C" fn outline_pane_has_entries(p: P) -> Gboolean {
-    (!(*p).entries.is_null()) as Gboolean
+    (*p).entries.is_some() as Gboolean
 }
 
 // --- Rows ------------------------------------------------------------------
@@ -592,10 +579,11 @@ unsafe fn activate_row(p: P, row: *mut gtk::GtkTreeListRow) {
     let d = &*item_of(it);
     if d.group {
         gtk::gtk_tree_list_row_set_expanded(row, (gtk::gtk_tree_list_row_get_expanded(row) == FALSE) as Gboolean);
-    } else if !(*p).detached && !(*p).entries.is_null() && d.entry >= 0 && (d.entry as c_uint) < (*(*p).entries).len {
+    } else if let Some(entries) = (*p).entries.clone().filter(|e| !(*p).detached && d.entry >= 0 && (d.entry as usize) < e.len()) {
         (*p).jumped = d.entry;
         if let Some(f) = (*p).cb.go_to {
-            f((*p).data, entry_at(p, d.entry));
+            // The entries kept alive while the owner goes there
+            f((*p).data, &entries[d.entry as usize]);
         }
     }
     gobject::g_object_unref(it.cast());
@@ -849,7 +837,7 @@ pub unsafe extern "C" fn outline_pane_new(content: *mut Widget, width: *mut c_in
         list: null_mut(),
         selection: null_mut(),
         tree: null_mut(),
-        entries: null_mut(),
+        entries: None,
         jumped: -1,
         sort: BY_KIND,
         collapsed: gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free), None),

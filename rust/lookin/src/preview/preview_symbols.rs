@@ -5,8 +5,7 @@
 //!
 //! Written on the C API of GLib, as the C was.
 
-use crate::code::code_outline_tree::{code_outline_entries_new, code_outline_entry_new, code_outline_sort,
-                                     CodeOutlineEntry};
+use crate::code::code_outline_tree::{code_outline_sort, CodeOutlineEntry};
 use crate::code::code_scan::{code_scan_supported, code_scan_text};
 use crate::code::code_symbol::code_lang_detect;
 use crate::core::app_types::AppData;
@@ -34,8 +33,8 @@ unsafe extern "C" fn scan_data_free(data: *mut c_void) {
     glib::g_free(sd.text.cast());
 }
 
-unsafe extern "C" fn entries_unref(p: *mut c_void) {
-    glib::g_ptr_array_unref(p.cast());
+unsafe extern "C" fn entries_free(p: *mut c_void) {
+    crate::glib::box_free::<Vec<CodeOutlineEntry>>(p);
 }
 
 unsafe extern "C" fn scan_thread(task: *mut gio::GTask, _source: *mut gobject::GObject, data: *mut c_void,
@@ -45,28 +44,28 @@ unsafe extern "C" fn scan_thread(task: *mut gio::GTask, _source: *mut gobject::G
         return;
     }
     let syms = code_scan_text(std::ffi::CStr::from_ptr(sd.text).to_bytes(), sd.lang, None);
-    let entries = code_outline_entries_new();
+    let mut entries = Vec::new();
     for s in syms.iter().take_while(|_| gio::g_cancellable_is_cancelled(cancellable) == 0) {
-        let e = code_outline_entry_new(s.name.as_ptr(), s.signature.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()), std::ptr::null(), s.kind,
-                                       s.line + sd.first_line, s.column) as *mut CodeOutlineEntry;
-        (*e).declaration = s.declaration as crate::glib::Gboolean;
-        glib::g_ptr_array_add(entries.cast(), e.cast());
+        let detail = s.signature.as_ref().map(|c| c.to_string_lossy());
+        let mut e = CodeOutlineEntry::new(&s.name.to_string_lossy(), detail.as_deref(), None, s.kind, s.line + sd.first_line, s.column);
+        e.declaration = s.declaration;
+        entries.push(e);
     }
-    code_outline_sort(entries);
-    gio::g_task_return_pointer(task, entries.cast(), Some(entries_unref));
+    code_outline_sort(&mut entries);
+    gio::g_task_return_pointer(task, crate::glib::box_into_ptr(entries), Some(entries_free));
 }
 
 unsafe extern "C" fn on_scanned(_source: *mut gobject::GObject, res: *mut gio::GAsyncResult, _data: *mut c_void) {
     let task: *mut gio::GTask = res.cast();
     let sd = gio::g_task_get_task_data(task) as *const ScanData;
-    let entries = gio::g_task_propagate_pointer(task, null_mut()) as *mut glib::GPtrArray;
+    let entries = gio::g_task_propagate_pointer(task, null_mut()) as *mut Vec<CodeOutlineEntry>;
     if entries.is_null() {
         return;
     }
+    let entries = std::rc::Rc::new(*Box::from_raw(entries));
     if (*sd).owner == (*(*sd).app).preview_cancellable.cast() && gio::g_cancellable_is_cancelled((*sd).owner) == 0 {
-        preview_tagbar_set_outline((*sd).app, (*sd).owner, entries);
+        preview_tagbar_set_outline((*sd).app, (*sd).owner, Some(entries));
     }
-    glib::g_ptr_array_unref(entries);
 }
 
 /// Scan text (the preview of name, its first line first_line) for symbols,

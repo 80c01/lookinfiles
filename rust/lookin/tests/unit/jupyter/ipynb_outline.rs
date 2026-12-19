@@ -1,8 +1,7 @@
 //! ipynb_outline: the tagbar of a notebook tab.
 
-use crate::support::{borrowed, cstr, owned, Suite};
+use crate::support::{cstr, owned, Suite};
 use lookin::code::code_outline_tree::{code_outline_entry_at_line, CodeOutlineEntry};
-use lookin::glib::GPtrArray;
 use lookin::jupyter::ipynb_doc::*;
 use lookin::jupyter::ipynb_outline::*;
 use std::ffi::{c_int, c_uint};
@@ -77,35 +76,25 @@ fn parse(text: &str) -> Nb {
     Nb(d)
 }
 
-/// Headings (CodeOutlineEntry), unreffed with it
-struct Headings(*mut GPtrArray);
-
-impl Drop for Headings {
-    fn drop(&mut self) {
-        // SAFETY: our reference
-        unsafe { glib::ffi::g_ptr_array_unref(self.0.cast()) };
-    }
-}
+/// Headings (CodeOutlineEntry)
+struct Headings(Vec<CodeOutlineEntry>);
 
 impl Headings {
     fn len(&self) -> u32 {
-        // SAFETY: a live array
-        unsafe { (*self.0).len }
+        self.0.len() as u32
     }
     fn get(&self, i: u32) -> &CodeOutlineEntry {
         assert!(i < self.len());
-        // SAFETY: a live array of entries
-        unsafe { &*(*(*self.0).pdata.add(i as usize) as *const CodeOutlineEntry) }
+        &self.0[i as usize]
     }
     fn at_line(&self, line: c_int) -> c_int {
-        // SAFETY: a live array of entries
-        unsafe { code_outline_entry_at_line(self.0, line) }
+        code_outline_entry_at_line(&self.0, line)
     }
 }
 
 fn same_as(a: Option<&Headings>, b: Option<&Headings>) -> bool {
-    // SAFETY: NULL or live arrays
-    unsafe { ipynb_outline_same(a.map_or(null(), |h| h.0), b.map_or(null(), |h| h.0)) != 0 }
+    // None: no headings
+    ipynb_outline_same(a.map_or(&[], |h| &h.0), b.map_or(&[], |h| &h.0)) != 0
 }
 
 fn sample() -> Nb {
@@ -123,8 +112,7 @@ fn sample() -> Nb {
 }
 
 fn name(e: &CodeOutlineEntry) -> Option<&str> {
-    // SAFETY: the entry's name
-    unsafe { borrowed(e.name) }
+    Some(&e.name)
 }
 
 fn headings() {

@@ -14,7 +14,7 @@ use gtk4::ffi as g;
 use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
-use lookin::code::code_outline_tree::{code_outline_entries_new, code_outline_heading_new};
+use lookin::code::code_outline_tree::CodeOutlineEntry;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_LAYOUT_CHANGED};
 use lookin::core::app_types::AppData;
 use lookin::core::settings_store::{settings_store_load, settings_store_path};
@@ -273,10 +273,8 @@ fn headings() {
     // Entries handed over, listed while their owner is not cancelled
     // SAFETY: the app; new entries handed over
     unsafe {
-        let e = code_outline_entries_new();
-        glib::g_ptr_array_add(e.cast(), code_outline_heading_new(c"Bookmark".as_ptr(), 3, 20).cast());
-        preview_tagbar_set_outline(app, (*app).preview_cancellable, e.cast());
-        glib::g_ptr_array_unref(e.cast());
+        let e = vec![CodeOutlineEntry::heading(b"Bookmark", 3, 20).unwrap()];
+        preview_tagbar_set_outline(app, (*app).preview_cancellable, Some(std::rc::Rc::new(e)));
     }
     assert!(wait_for(|| rows(app) == 4));
     // In the order of the lines: Title, Bookmark, Part, Two lines
@@ -409,7 +407,7 @@ fn none() {
     assert!(!key(app, gdk::GDK_KEY_o, 0));
     // SAFETY: the app; NULL owner and entries
     unsafe {
-        preview_tagbar_set_outline(app, null_mut(), null_mut());
+        preview_tagbar_set_outline(app, null_mut(), None);
         preview_tagbar_toggle(app);
     }
     assert!(!available(app));

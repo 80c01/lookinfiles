@@ -16,7 +16,7 @@ use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
 use lookin::code::code_outline_tree::*;
-use lookin::glib::GPtrArray;
+use std::rc::Rc;
 use lookin::widgets::outline_pane::*;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_uint, c_void};
@@ -56,7 +56,7 @@ struct World {
     cursor: Cell<c_int>,
     style: Cell<c_int>,
     calls: RefCell<String>,
-    entries: *mut GPtrArray,
+    entries: Rc<Vec<CodeOutlineEntry>>,
 }
 
 fn spin(ms: u64) {
@@ -72,7 +72,7 @@ fn spin(ms: u64) {
 unsafe extern "C" fn cb_go_to(data: *mut c_void, e: *const CodeOutlineEntry) {
     // SAFETY: the world given, the entry gone to
     unsafe {
-        let name = borrowed((*e).name).unwrap();
+        let name = &(*e).name;
         (*(data as *const World)).calls.borrow_mut().push_str(&format!("go_to {name};"));
     }
 }
@@ -117,40 +117,26 @@ static CALLBACKS: OutlinePaneCallbacks = OutlinePaneCallbacks {
     sort_changed: Some(cb_sort_changed),
 };
 
-fn entry_new(name: &str, detail: Option<&str>, container: Option<&str>, kind: c_int, line: c_int, column: c_int) -> *mut CodeOutlineEntry {
-    let n = cstr(name);
-    let d = detail.map(cstr);
-    let c = container.map(cstr);
-    // SAFETY: C strings or NULL
-    unsafe {
-        code_outline_entry_new(
-            n.as_ptr(),
-            d.as_ref().map_or(null(), |d| d.as_ptr()),
-            c.as_ref().map_or(null(), |c| c.as_ptr()),
-            kind,
-            line,
-            column,
-        )
-    }
+fn entry_new(name: &str, detail: Option<&str>, container: Option<&str>, kind: c_int, line: c_int, column: c_int) -> CodeOutlineEntry {
+    CodeOutlineEntry::new(name, detail, container, kind, line, column)
 }
 
-fn add(a: *mut GPtrArray, e: *mut CodeOutlineEntry) {
-    // SAFETY: an entries array
-    unsafe { gffi::g_ptr_array_add(a.cast(), e.cast()) };
+fn add(a: &mut Vec<CodeOutlineEntry>, e: CodeOutlineEntry) {
+    a.push(e);
 }
 
 /// parse (function, 0), Parser (type, 2), read (method of Parser, 4),
 /// main (function, 8), draw (function, 8, column 10)
-fn symbols() -> *mut GPtrArray {
-    let a = code_outline_entries_new();
+fn symbols() -> Rc<Vec<CodeOutlineEntry>> {
+    let mut a = Vec::new();
+    let a = &mut a;
     add(a, entry_new("parse", Some("int (void)"), None, CODE_SYM_FUNCTION, 0, 0));
     add(a, entry_new("Parser", None, None, CODE_SYM_TYPE, 2, 0));
     add(a, entry_new("read", None, Some("Parser"), CODE_SYM_METHOD, 4, 0));
     add(a, entry_new("main", None, None, CODE_SYM_FUNCTION, 8, 0));
     add(a, entry_new("draw", None, None, CODE_SYM_FUNCTION, 8, 10));
-    // SAFETY: an entries array
-    unsafe { code_outline_sort(a) };
-    a
+    code_outline_sort(a);
+    Rc::new(std::mem::take(a))
 }
 
 fn world() -> Box<World> {
@@ -163,7 +149,7 @@ fn world() -> Box<World> {
         cursor: Cell::new(-1),
         style: Cell::new(NAV_STYLE_VIM),
         calls: RefCell::new(String::new()),
-        entries: null_mut(),
+        entries: symbols(),
     });
     // SAFETY: GTK initialized; the world outlives the pane's calls (the
     // pane goes with the window in world_free)
@@ -177,8 +163,7 @@ fn world() -> Box<World> {
         w.host = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         g::gtk_box_append(w.outer.cast(), w.host);
         outline_pane_set_shown(w.pane, 1);
-        w.entries = symbols();
-        outline_pane_set_entries(w.pane, w.entries, 0, c"ctags".as_ptr());
+        outline_pane_set_entries(w.pane, w.entries.clone(), 0, c"ctags".as_ptr());
         w.win = display::window(w.outer);
     }
     spin(50);
@@ -189,8 +174,6 @@ fn world_free(w: Box<World>) {
     // SAFETY: the world's window
     unsafe { g::gtk_window_destroy(w.win.cast()) };
     spin(20);
-    // SAFETY: the world's entries
-    unsafe { gffi::g_ptr_array_unref(w.entries.cast()) };
 }
 
 fn selection(w: &World) -> *mut g::GtkSingleSelection {
@@ -323,9 +306,9 @@ fn follow(w: &World) {
     unsafe { outline_pane_follow_cursor(w.pane) };
 }
 
-fn set_entries(w: &World, entries: *mut GPtrArray, headings: bool, source: Option<&std::ffi::CStr>) {
-    // SAFETY: the world's pane, an entries array, NULL or a C string
-    unsafe { outline_pane_set_entries(w.pane, entries, headings as gffi::gboolean, source.map_or(null(), |s| s.as_ptr())) };
+fn set_entries(w: &World, entries: &Rc<Vec<CodeOutlineEntry>>, headings: bool, source: Option<&std::ffi::CStr>) {
+    // SAFETY: the world's pane, NULL or a C string
+    unsafe { outline_pane_set_entries(w.pane, entries.clone(), headings as gffi::gboolean, source.map_or(null(), |s| s.as_ptr())) };
 }
 
 fn grouped(w: &World) -> bool {
@@ -333,10 +316,8 @@ fn grouped(w: &World) -> bool {
     unsafe { outline_pane_grouped(w.pane) != 0 }
 }
 
-fn heading(text: &str, level: c_int, line: c_int) -> *mut CodeOutlineEntry {
-    let t = cstr(text);
-    // SAFETY: a C string
-    unsafe { code_outline_heading_new(t.as_ptr(), level, line) }
+fn heading(text: &str, level: c_int, line: c_int) -> CodeOutlineEntry {
+    CodeOutlineEntry::heading(text.as_bytes(), level, line).unwrap()
 }
 
 fn grouped_and_sorted() {
@@ -358,25 +339,20 @@ fn grouped_and_sorted() {
     assert_eq!(n_rows(&w), 5);
     assert_eq!(row_name(&w, 0), "0:0");
     // Headings: no sort, never grouped, s does nothing
-    let h = code_outline_entries_new();
-    add(h, heading("Intro", 1, 0));
-    add(h, heading("Detail", 2, 3));
-    add(h, heading("Next", 1, 6));
-    set_entries(&w, h, true, None);
+    let mut h = Vec::new();
+    add(&mut h, heading("Intro", 1, 0));
+    add(&mut h, heading("Detail", 2, 3));
+    add(&mut h, heading("Next", 1, 6));
+    set_entries(&w, &Rc::new(h), true, None);
     spin(20);
     assert!(!grouped(&w));
     assert_eq!(n_rows(&w), 3);
     w.calls.borrow_mut().clear();
     list_key(&w, gdk::GDK_KEY_s, 0);
     assert_eq!(*w.calls.borrow(), "");
-    // SAFETY: an entries array
-    unsafe { gffi::g_ptr_array_unref(h.cast()) };
     // No entries: the empty page
-    let none = code_outline_entries_new();
-    set_entries(&w, none, false, None);
+    set_entries(&w, &Rc::new(Vec::new()), false, None);
     assert_eq!(n_rows(&w), 0);
-    // SAFETY: an entries array
-    unsafe { gffi::g_ptr_array_unref(none.cast()) };
     world_free(w);
 }
 
@@ -391,7 +367,7 @@ fn collapse() {
     // Every row collapsed: the two groups
     assert_eq!(n_rows(&w), 2);
     // Kept collapsed when the outline comes again
-    set_entries(&w, w.entries, false, Some(c"ctags"));
+    set_entries(&w, &w.entries, false, Some(c"ctags"));
     spin(20);
     assert_eq!(n_rows(&w), 2);
     // c again: everything open, every level

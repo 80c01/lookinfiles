@@ -1,8 +1,10 @@
 //! The built-in scanner of LaTeX and BibTeX (code/code_scan_tex.rs)
 
-use crate::glib::{self, cstring, GPtrArray};
-use std::ffi::{c_char, c_int};
-use crate::code::code_outline_tree::{code_outline_entries_new, code_outline_entry_new, code_outline_heading_new};
+#![forbid(unsafe_code)]
+
+use crate::glib;
+use std::ffi::c_int;
+use crate::code::code_outline_tree::CodeOutlineEntry;
 use crate::code::code_symbol::CodeSymbol;
 
 /// The longest argument read ({title}, {key}): an unclosed brace stops there
@@ -24,7 +26,7 @@ struct Scan<'a> {
     /// Symbols named so only
     only: Option<&'a [u8]>,
     symbols: Option<Vec<CodeSymbol>>,
-    outline: *mut GPtrArray,
+    outline: Option<Vec<CodeOutlineEntry>>,
     /// In a frame that has no title yet
     frame_untitled: bool,
 }
@@ -179,7 +181,7 @@ impl Scan<'_> {
         (stop > start && !self.t[start..stop].contains(&b'#')).then_some((start, stop))
     }
 
-    unsafe fn add_symbol(&mut self, place: Place, stop: usize, kind: c_int) {
+    fn add_symbol(&mut self, place: Place, stop: usize, kind: c_int) {
         let Some((start, stop)) = self.trimmed(place.at, stop) else { return };
         let name = &self.t[start..stop];
         if name.contains(&b'\n') {
@@ -194,24 +196,24 @@ impl Scan<'_> {
             let line_text = &self.t[place.line_start..le];
             symbols.push(CodeSymbol::new(name, kind, false, place.line, column, line_text));
         }
-        if !self.outline.is_null() {
-            let valid = cstring(&glib::make_valid(name));
-            glib::g_ptr_array_add(self.outline, code_outline_entry_new(valid.as_ptr(), std::ptr::null(), std::ptr::null(), kind, place.line, column).cast());
+        if let Some(outline) = self.outline.as_mut() {
+            let valid = glib::make_valid(name);
+            let valid = String::from_utf8_lossy(glib::until_nul(&valid));
+            outline.push(CodeOutlineEntry::new(&valid, None, None, kind, place.line, column));
         }
     }
 
-    unsafe fn add_heading(&mut self, place: Place, stop: usize, level: c_int) {
-        if self.outline.is_null() {
+    fn add_heading(&mut self, place: Place, stop: usize, level: c_int) {
+        if self.outline.is_none() {
             return;
         }
         let Some((start, stop)) = self.trimmed(place.at, stop) else { return };
-        let title = cstring(&self.t[start..stop]); // g_strndup(): up to a NUL
-        let e = code_outline_heading_new(title.as_ptr(), level, place.line);
-        if e.is_null() {
-            return;
+        // g_strndup(): up to a NUL
+        let Some(mut e) = CodeOutlineEntry::heading(&self.t[start..stop], level, place.line) else { return };
+        e.column = (start - place.line_start) as c_int;
+        if let Some(outline) = self.outline.as_mut() {
+            outline.push(e);
         }
-        (*e).column = (start - place.line_start) as c_int;
-        glib::g_ptr_array_add(self.outline, e.cast());
     }
 
     /// \begin{name} of a verbatim environment: skip to after its \end{name}
@@ -238,7 +240,7 @@ impl Scan<'_> {
         self.move_to(if q < self.end() && self.t[q] == delim { q + 1 } else { q });
     }
 
-    unsafe fn frame_begun(&mut self) {
+    fn frame_begun(&mut self) {
         // \begin{frame}<overlay>[options]{Title}{Subtitle}, the title on the line
         loop {
             self.skip_spaces(false);
@@ -255,7 +257,7 @@ impl Scan<'_> {
     }
 
     /// The command name just read, p after it
-    unsafe fn command(&mut self, name: &[u8]) {
+    fn command(&mut self, name: &[u8]) {
         let level = section_level(name);
         if level > 0 {
             self.skip_star();
@@ -315,7 +317,7 @@ impl Scan<'_> {
     }
 
     /// "@article{key," at p (first on its line)
-    unsafe fn bib_entry(&mut self) {
+    fn bib_entry(&mut self) {
         let type_ = self.p + 1;
         let mut q = type_;
         while q < self.end() && self.t[q].is_ascii_alphabetic() {
@@ -343,7 +345,7 @@ impl Scan<'_> {
         self.move_to(q);
     }
 
-    unsafe fn scan(&mut self) {
+    fn scan(&mut self) {
         let mut line_head = true; // only white space since the start of the line
         while self.p < self.end() {
             let c = self.at(self.p);
@@ -414,32 +416,19 @@ const MACRO_DEFS: [&[u8]; 15] = [
 const ENV_DEFS: [&[u8]; 5] = [b"newenvironment", b"renewenvironment", b"NewDocumentEnvironment", b"RenewDocumentEnvironment", b"newtheorem"];
 const VERBATIM: [&[u8]; 10] = [b"verbatim", b"verbatim*", b"Verbatim", b"Verbatim*", b"BVerbatim", b"lstlisting", b"minted", b"comment", b"filecontents", b"filecontents*"];
 
-unsafe fn text<'a>(text: *const c_char, len: usize) -> &'a [u8] {
-    if len == 0 {
-        &[]
-    } else {
-        std::slice::from_raw_parts(text.cast(), len)
-    }
-}
-
 /// The labels, citations, commands and environments defined in a LaTeX or
 /// BibTeX text: all of them, or those named only_name
 pub fn code_scan_tex(t: &[u8], only_name: Option<&[u8]>) -> Vec<CodeSymbol> {
     let mut s = Scan { t, p: 0, line: 0, line_start: 0, only: only_name.map(glib::until_nul), symbols: Some(Vec::new()),
-                       outline: std::ptr::null_mut(), frame_untitled: false };
-    // SAFETY: no outline array: only the symbols are added
-    unsafe { s.scan() };
+                       outline: None, frame_untitled: false };
+    s.scan();
     s.symbols.unwrap_or_default()
 }
 
-/// # Safety
-/// `t` is NULL or holds len bytes.
-pub unsafe extern "C" fn code_outline_tex(t: *const c_char, len: usize) -> *mut GPtrArray {
-    let out = code_outline_entries_new();
-    if t.is_null() {
-        return out;
-    }
-    let mut s = Scan { t: text(t, len), p: 0, line: 0, line_start: 0, only: None, symbols: None, outline: out, frame_untitled: false };
+/// The outline of a LaTeX or BibTeX text: its headings (sections, frames)
+/// and the labels and entries under them
+pub fn code_outline_tex(t: &[u8]) -> Vec<CodeOutlineEntry> {
+    let mut s = Scan { t, p: 0, line: 0, line_start: 0, only: None, symbols: None, outline: Some(Vec::new()), frame_untitled: false };
     s.scan();
-    out
+    s.outline.unwrap_or_default()
 }

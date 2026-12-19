@@ -11,14 +11,13 @@ use crate::support::app::{app_new, gstr};
 use crate::support::display::no_display;
 use crate::support::text::set_text;
 use crate::support::{borrowed, fake_lsp, setenv, tmp_dir, Suite};
-use glib::ffi::gpointer;
 use gtk4::ffi as g;
 use lookin::code::code_intel::code_intel_shutdown;
-use lookin::code::code_outline::{code_outline_collect, code_outline_supported};
+use lookin::code::code_outline::{code_outline_collect, code_outline_supported, CodeOutlineFunc};
 use lookin::code::code_outline_tree::CodeOutlineEntry;
 use lookin::core::app_types::{AppData, EditorTab};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_void, CStr};
+use std::ffi::CStr;
 use std::path::PathBuf;
 use std::ptr::null_mut;
 use std::time::{Duration, Instant};
@@ -66,18 +65,15 @@ fn answers() -> String {
     ANSWERS.with_borrow(String::clone)
 }
 
-unsafe extern "C" fn on_outline(_app: *mut AppData, _tab: *mut EditorTab, entries: *mut glib::ffi::GPtrArray,
-                                source: *const c_char, data: *mut c_void) {
-    assert_eq!(CStr::from_ptr(data as *const c_char), DATA);
-    let mut s = format!("{}:", borrowed(source).unwrap());
-    let n = (*entries).len as usize;
-    for i in 0..n {
-        let e = &*(*(*entries).pdata.add(i) as *const CodeOutlineEntry);
-        s.push_str(&format!(" {}@{}", borrowed(e.name).unwrap(), e.line));
+fn on_outline(entries: &[CodeOutlineEntry], source: &CStr, data: &Data) {
+    assert_eq!(data.0, DATA);
+    let mut s = format!("{}:", source.to_str().unwrap());
+    for e in entries {
+        s.push_str(&format!(" {}@{}", e.name, e.line));
         if e.level > 0 {
             s.push_str(&format!("/h{}", e.level));
         }
-        if let Some(c) = borrowed(e.container) {
+        if let Some(c) = &e.container {
             s.push_str(&format!("<{c}"));
         }
     }
@@ -85,9 +81,20 @@ unsafe extern "C" fn on_outline(_app: *mut AppData, _tab: *mut EditorTab, entrie
     ANSWERS.with_borrow_mut(|a| a.push_str(&s));
 }
 
-unsafe extern "C" fn on_destroy(data: gpointer) {
-    assert_eq!(CStr::from_ptr(data as *const c_char), DATA);
-    DESTROYED.set(DESTROYED.get() + 1);
+/// The data a request holds: counted when it goes, with the request
+struct Data(&'static CStr);
+
+impl Drop for Data {
+    fn drop(&mut self) {
+        assert_eq!(self.0, DATA);
+        DESTROYED.set(DESTROYED.get() + 1);
+    }
+}
+
+/// The function of a request, holding DATA
+fn func() -> CodeOutlineFunc {
+    let data = Data(DATA);
+    Box::new(move |entries, source| on_outline(entries, source, &data))
 }
 
 fn spin(ms: u64) {
@@ -142,7 +149,7 @@ fn world_free(w: World) {
 fn collect(w: &World, cancellable: *mut gtk4::gio::ffi::GCancellable) {
     // SAFETY: the world's app and tab; DATA is static
     unsafe {
-        code_outline_collect(w.app, w.tab, cancellable.cast(), Some(on_outline), DATA.as_ptr() as *mut c_void, Some(on_destroy));
+        code_outline_collect(w.app, w.tab, cancellable.cast(), func());
     }
 }
 
@@ -312,7 +319,7 @@ fn unsupported() {
     assert_eq!(DESTROYED.get(), 1);
     // SAFETY: no app; DATA is static
     unsafe {
-        code_outline_collect(null_mut(), w.tab, null_mut(), Some(on_outline), DATA.as_ptr() as *mut c_void, Some(on_destroy));
+        code_outline_collect(null_mut(), w.tab, null_mut(), func());
     }
     assert_eq!(DESTROYED.get(), 2);
     spin(50);

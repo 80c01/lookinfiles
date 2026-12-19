@@ -1,10 +1,10 @@
 //! Outline entries, Markdown headings and the outline tree
 //! (code/code_outline_tree.rs)
+#![forbid(unsafe_code)]
 
-use crate::gettext::tr_static;
-use crate::glib::{self, cstr, cstring, strdup, Gboolean, GPtrArray};
-use std::ffi::{c_char, c_int, c_void};
-use std::ptr::null_mut;
+use crate::gettext::tr;
+use crate::glib;
+use std::ffi::{c_int, CString};
 
 // CodeSymbolKind
 const SYM_FUNCTION: c_int = 0;
@@ -22,84 +22,67 @@ const SYM_REFERENCE: c_int = 11;
 // CodeOutlineSort
 const BY_LINE: c_int = 1;
 
-extern "C" {
-    fn g_unichar_isspace(c: u32) -> Gboolean;
-}
-
-/// CodeOutlineEntry
-#[repr(C)]
+/// One line of an outline: a symbol (level 0) or a heading (level 1-8)
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CodeOutlineEntry {
-    pub name: *mut c_char,
-    pub detail: *mut c_char,
-    pub container: *mut c_char,
+    pub name: String,
+    pub detail: Option<String>,
+    pub container: Option<String>,
     pub kind: c_int,
     pub level: c_int,
-    pub declaration: Gboolean,
+    pub declaration: bool,
     pub line: c_int,
     pub column: c_int,
 }
 
-/// CodeOutlineNode
-#[repr(C)]
-pub struct CodeOutlineNode {
-    pub entry: c_int,
-    pub group: c_int,
-    pub children: *mut GPtrArray,
+/// A copy of s, None for None or ""
+fn nonempty(s: Option<&str>) -> Option<String> {
+    s.filter(|s| !s.is_empty()).map(str::to_owned)
 }
 
-/// A copy of s, NULL for NULL or ""
-unsafe fn dup_nonempty(s: *const c_char) -> *mut c_char {
-    match cstr(s) {
-        Some(b) if !b.is_empty() => glib::g_strdup(s),
-        _ => null_mut(),
+impl CodeOutlineEntry {
+    /// A symbol (an empty detail or container is none)
+    pub fn new(name: &str, detail: Option<&str>, container: Option<&str>, kind: c_int, line: c_int, column: c_int)
+               -> CodeOutlineEntry {
+        CodeOutlineEntry { name: name.to_owned(), detail: nonempty(detail), container: nonempty(container), kind, level: 0,
+                           declaration: false, line, column }
+    }
+
+    /// A heading of text (up to a NUL; made valid UTF-8, its runs of spaces
+    /// as one, trimmed), None when it has no text
+    pub fn heading(text: &[u8], level: c_int, line: c_int) -> Option<CodeOutlineEntry> {
+        let valid = glib::make_valid(glib::until_nul(text));
+        let mut name = String::new();
+        let mut space = false;
+        for c in String::from_utf8_lossy(&valid).chars() {
+            if is_unichar_space(c) {
+                space = !name.is_empty();
+                continue;
+            }
+            if space {
+                name.push(' ');
+            }
+            space = false;
+            name.push(c);
+        }
+        if name.is_empty() {
+            return None;
+        }
+        let mut e = CodeOutlineEntry::new(&name, None, None, SYM_MODULE, line, 0);
+        e.level = level;
+        Some(e)
     }
 }
 
-/// # Safety
-/// The strings are NULL or C strings.
-pub unsafe extern "C" fn code_outline_entry_new(name: *const c_char, detail: *const c_char, container: *const c_char, kind: c_int, line: c_int, column: c_int) -> *mut CodeOutlineEntry {
-    let e = glib::g_malloc0(std::mem::size_of::<CodeOutlineEntry>()) as *mut CodeOutlineEntry;
-    let r = &mut *e;
-    r.name = if name.is_null() { strdup(b"") } else { glib::g_strdup(name) };
-    r.detail = dup_nonempty(detail);
-    r.container = dup_nonempty(container);
-    r.kind = kind;
-    r.line = line;
-    r.column = column;
-    e
+/// g_unichar_isspace(): \t \n \r \f and the Unicode separators (not \v nor
+/// U+0085, which Rust counts as white space)
+fn is_unichar_space(c: char) -> bool {
+    c != '\u{b}' && c != '\u{85}' && c.is_whitespace()
 }
 
-/// # Safety
-/// `entry` is NULL or a CodeOutlineEntry.
-pub unsafe extern "C" fn code_outline_entry_free(entry: *mut CodeOutlineEntry) {
-    let Some(e) = entry.as_ref() else { return };
-    for p in [e.name, e.detail, e.container] {
-        glib::g_free(p.cast());
-    }
-    glib::g_free(entry.cast());
-}
-
-unsafe extern "C" fn entry_free(p: *mut c_void) {
-    code_outline_entry_free(p.cast());
-}
-
-pub extern "C" fn code_outline_entries_new() -> *mut GPtrArray {
-    // SAFETY: a new array
-    unsafe { glib::g_ptr_array_new_with_free_func(Some(entry_free)) }
-}
-
-unsafe fn items_mut<'a>(a: *mut GPtrArray) -> &'a mut [*mut CodeOutlineEntry] {
-    match a.as_ref() {
-        Some(r) if r.len > 0 => std::slice::from_raw_parts_mut(r.pdata.cast(), r.len as usize),
-        _ => &mut [],
-    }
-}
-
-/// # Safety
-/// `entries` is an array of CodeOutlineEntry*.
-pub unsafe extern "C" fn code_outline_sort(entries: *mut GPtrArray) {
-    // g_ptr_array_sort() is stable, as sort_by()
-    items_mut(entries).sort_by(|&x, &y| ((*x).line, (*x).column).cmp(&((*y).line, (*y).column)));
+/// Sort entries by line, then column (stable)
+pub fn code_outline_sort(entries: &mut [CodeOutlineEntry]) {
+    entries.sort_by(|x, y| (x.line, x.column).cmp(&(y.line, y.column)));
 }
 
 // --- Markdown headings
@@ -207,12 +190,11 @@ fn is_paragraph_text(l: &[u8]) -> bool {
     !(d > 0 && d < p.len() && (p[d] == b'.' || p[d] == b')'))
 }
 
-/// # Safety
-/// `tag_name` is NULL or a C string.
-pub unsafe extern "C" fn code_outline_heading_tag_level(tag_name: *const c_char) -> c_int {
-    let Some(t) = cstr(tag_name) else { return 0 };
+/// The heading level of a text tag of the previews (md_h1...), 0 for
+/// another tag
+pub fn code_outline_heading_tag_level(tag_name: &[u8]) -> c_int {
     for prefix in [&b"md_h"[..], b"html_h", b"org_h", b"pd_h", b"pd_outline_h"] {
-        if let Some(d) = t.strip_prefix(prefix) {
+        if let Some(d) = tag_name.strip_prefix(prefix) {
             if let [c @ b'1'..=b'6'] = d {
                 return (c - b'0') as c_int;
             }
@@ -221,52 +203,23 @@ pub unsafe extern "C" fn code_outline_heading_tag_level(tag_name: *const c_char)
     0
 }
 
-/// # Safety
-/// `text` is NULL or a C string.
-pub unsafe extern "C" fn code_outline_heading_new(text: *const c_char, level: c_int, line: c_int) -> *mut CodeOutlineEntry {
-    let Some(t) = cstr(text) else { return null_mut() };
-    let valid = glib::make_valid(t);
-    let mut name = String::new();
-    let mut space = false;
-    for c in String::from_utf8_lossy(&valid).chars() {
-        if g_unichar_isspace(c as u32) != 0 {
-            space = !name.is_empty();
-            continue;
-        }
-        if space {
-            name.push(' ');
-        }
-        space = false;
-        name.push(c);
-    }
-    if name.is_empty() {
-        return null_mut();
-    }
-    let e = code_outline_entry_new(cstring(name.as_bytes()).as_ptr(), std::ptr::null(), std::ptr::null(), SYM_MODULE, line, 0);
-    (*e).level = level;
-    e
-}
-
-unsafe fn add_heading(out: *mut GPtrArray, text: &[u8], start: usize, stop: usize, level: c_int, line: c_int) {
+fn add_heading(out: &mut Vec<CodeOutlineEntry>, text: &[u8], start: usize, stop: usize, level: c_int, line: c_int) {
     if stop <= start {
         return;
     }
     // g_strndup(): up to a NUL
-    let name = cstring(&glib::make_valid(glib::until_nul(&text[start..stop])));
+    let name = glib::make_valid(glib::until_nul(&text[start..stop]));
     let line_start = text[..start].iter().rposition(|&c| c == b'\n').map_or(0, |i| i + 1);
-    let e = code_outline_entry_new(name.as_ptr(), std::ptr::null(), std::ptr::null(), SYM_MODULE, line, (start - line_start) as c_int);
-    (*e).level = level;
-    glib::g_ptr_array_add(out, e.cast());
+    let mut e = CodeOutlineEntry::new(&String::from_utf8_lossy(&name), None, None, SYM_MODULE, line,
+                                      (start - line_start) as c_int);
+    e.level = level;
+    out.push(e);
 }
 
-/// # Safety
-/// `text` is NULL or holds len bytes.
-pub unsafe extern "C" fn code_outline_markdown(text: *const c_char, len: usize) -> *mut GPtrArray {
-    let out = code_outline_entries_new();
-    if text.is_null() {
-        return out;
-    }
-    let t: &[u8] = if len == 0 { &[] } else { std::slice::from_raw_parts(text.cast(), len) };
+/// The headings of a Markdown text (ATX and Setext; not in fenced code nor
+/// in the front matter)
+pub fn code_outline_markdown(t: &[u8]) -> Vec<CodeOutlineEntry> {
+    let mut out = Vec::new();
     let mut p = 0;
     let mut line: c_int = 0;
     let mut fence: Option<(u8, usize)> = None;
@@ -299,13 +252,13 @@ pub unsafe extern "C" fn code_outline_markdown(text: *const c_char, len: usize) 
             let atx = atx_heading(l);
             let under = if prev.is_some() { setext_level(l) } else { 0 };
             if let Some((level, start, stop)) = atx {
-                add_heading(out, t, p + start, p + stop, level, line);
+                add_heading(&mut out, t, p + start, p + stop, level, line);
             } else if under > 0 {
                 let (ps, pe) = prev.unwrap_or_default();
                 let pl = &t[ps..pe];
                 let s = ps + (pl.len() - skip_blanks(pl).len());
                 let e = s + trim_end_blanks(&t[s..pe]).len();
-                add_heading(out, t, s, e, under, line - 1);
+                add_heading(&mut out, t, s, e, under, line - 1);
             } else {
                 candidate = is_paragraph_text(l);
             }
@@ -319,119 +272,98 @@ pub unsafe extern "C" fn code_outline_markdown(text: *const c_char, len: usize) 
 
 // --- Tree
 
-unsafe extern "C" fn node_free(p: *mut c_void) {
-    code_outline_node_free(p.cast());
-}
-
-unsafe fn node_new(entry: c_int, group: c_int) -> *mut CodeOutlineNode {
-    let n = glib::g_malloc0(std::mem::size_of::<CodeOutlineNode>()) as *mut CodeOutlineNode;
-    (*n).entry = entry;
-    (*n).group = group;
-    (*n).children = glib::g_ptr_array_new_with_free_func(Some(node_free));
-    n
-}
-
-/// # Safety
-/// `node` is NULL or a CodeOutlineNode.
-pub unsafe extern "C" fn code_outline_node_free(node: *mut CodeOutlineNode) {
-    if node.is_null() {
-        return;
-    }
-    glib::g_ptr_array_unref((*node).children);
-    glib::g_free(node.cast());
+/// A row of the outline tree: an entry (its index) or a group of symbols of
+/// one kind (entry -1)
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CodeOutlineNode {
+    pub entry: c_int,
+    pub group: c_int,
+    pub children: Vec<CodeOutlineNode>,
 }
 
 /// Order of the groups
 const GROUP_ORDER: [c_int; 12] = [SYM_MODULE, SYM_CLASS, SYM_TYPE, SYM_FUNCTION, SYM_METHOD, SYM_MACRO, SYM_CONSTANT, SYM_VARIABLE, SYM_FIELD, SYM_TARGET, SYM_LABEL, SYM_REFERENCE];
 
-pub extern "C" fn code_outline_group_label(kind: c_int) -> *const c_char {
-    match kind {
-        SYM_FUNCTION => tr_static("Functions"),
-        SYM_METHOD => tr_static("Methods"),
-        SYM_MACRO => tr_static("Macros"),
-        SYM_TYPE => tr_static("Types"),
-        SYM_CLASS => tr_static("Classes"),
-        SYM_VARIABLE => tr_static("Variables"),
-        SYM_CONSTANT => tr_static("Constants"),
-        SYM_FIELD => tr_static("Fields"),
-        SYM_MODULE => tr_static("Modules"),
-        SYM_TARGET => tr_static("Targets"),
-        SYM_LABEL => tr_static("Labels"),
-        SYM_REFERENCE => tr_static("Bibliography"),
-        _ => tr_static("Symbols"),
-    }
+/// The title of a group of symbols of a kind
+pub fn code_outline_group_label(kind: c_int) -> CString {
+    tr(match kind {
+        SYM_FUNCTION => "Functions",
+        SYM_METHOD => "Methods",
+        SYM_MACRO => "Macros",
+        SYM_TYPE => "Types",
+        SYM_CLASS => "Classes",
+        SYM_VARIABLE => "Variables",
+        SYM_CONSTANT => "Constants",
+        SYM_FIELD => "Fields",
+        SYM_MODULE => "Modules",
+        SYM_TARGET => "Targets",
+        SYM_LABEL => "Labels",
+        SYM_REFERENCE => "Bibliography",
+        _ => "Symbols",
+    })
 }
 
 /// Index of the parent of entry i, or None
-unsafe fn parent_of(entries: &[*mut CodeOutlineEntry], i: usize) -> Option<usize> {
-    let e = &*entries[i];
+fn parent_of(entries: &[CodeOutlineEntry], i: usize) -> Option<usize> {
+    let e = &entries[i];
     (0..i).rev().find(|&j| {
-        let p = &*entries[j];
+        let p = &entries[j];
         if e.level > 0 {
             p.level > 0 && p.level < e.level
-        } else if !e.container.is_null() {
-            p.level == 0 && cstr(p.name) == cstr(e.container)
+        } else if let Some(container) = &e.container {
+            p.level == 0 && &p.name == container
         } else {
             p.level > 0 // LaTeX: a label under its section
         }
     })
 }
 
-/// # Safety
-/// `entries` is NULL or an array of CodeOutlineEntry*.
-pub unsafe extern "C" fn code_outline_tree(entries: *const GPtrArray, sort: c_int) -> *mut GPtrArray {
-    let roots = glib::g_ptr_array_new_with_free_func(Some(node_free));
-    let list: &[*mut CodeOutlineEntry] = glib::ptr_array_items(entries);
-    if list.is_empty() {
+/// The tree of entries: headings nested by level, symbols under their
+/// container; with sort BY_KIND, the top symbols grouped by kind
+pub fn code_outline_tree(list: &[CodeOutlineEntry], sort: c_int) -> Vec<CodeOutlineNode> {
+    // A parent comes before its children: built from the end, each node
+    // takes its children's nodes
+    let parents: Vec<Option<usize>> = (0..list.len()).map(|i| parent_of(list, i)).collect();
+    let mut children: Vec<Vec<usize>> = vec![Vec::new(); list.len()];
+    let mut top: Vec<usize> = Vec::new();
+    for (i, parent) in parents.iter().enumerate() {
+        match parent {
+            Some(p) => children[*p].push(i),
+            None => top.push(i),
+        }
+    }
+    let mut built: Vec<Option<CodeOutlineNode>> = vec![None; list.len()];
+    for i in (0..list.len()).rev() {
+        let kids = children[i].iter().filter_map(|&c| built[c].take()).collect();
+        built[i] = Some(CodeOutlineNode { entry: i as c_int, group: 0, children: kids });
+    }
+    let mut take = |i: usize| built[i].take().unwrap_or_default();
+    let mut roots = Vec::new();
+    if sort == BY_LINE {
+        roots.extend(top.iter().map(|&i| take(i)));
         return roots;
     }
-    // Nodes owned by their parent (or by top until grouped)
-    let mut nodes: Vec<*mut CodeOutlineNode> = Vec::with_capacity(list.len());
-    let mut top: Vec<*mut CodeOutlineNode> = Vec::new();
-    for i in 0..list.len() {
-        let node = node_new(i as c_int, 0);
-        nodes.push(node);
-        match parent_of(list, i) {
-            Some(parent) => glib::g_ptr_array_add((*nodes[parent]).children, node.cast()),
-            None => top.push(node),
+    // Headings first, as they are (a Markdown file has no symbols)
+    for &i in &top {
+        if list[i].level > 0 {
+            roots.push(take(i));
         }
     }
-    let entry_of = |node: *mut CodeOutlineNode| &*list[(*node).entry as usize];
-    if sort == BY_LINE {
-        for &node in &top {
-            glib::g_ptr_array_add(roots, node.cast());
-        }
-    } else {
-        // Headings first, as they are (a Markdown file has no symbols)
-        for &node in &top {
-            if entry_of(node).level > 0 {
-                glib::g_ptr_array_add(roots, node.cast());
-            }
-        }
-        for kind in GROUP_ORDER {
-            let mut group: *mut CodeOutlineNode = null_mut();
-            for &node in &top {
-                let e = entry_of(node);
-                if e.level > 0 || e.kind != kind {
-                    continue;
-                }
-                if group.is_null() {
-                    group = node_new(-1, kind);
-                    glib::g_ptr_array_add(roots, group.cast());
-                }
-                glib::g_ptr_array_add((*group).children, node.cast());
-            }
+    for kind in GROUP_ORDER {
+        let members: Vec<usize> = top.iter().copied().filter(|&i| list[i].level == 0 && list[i].kind == kind).collect();
+        if !members.is_empty() {
+            let kids = members.into_iter().map(&mut take).collect();
+            roots.push(CodeOutlineNode { entry: -1, group: kind, children: kids });
         }
     }
     roots
 }
 
-/// # Safety
-/// `entries` is NULL or an array of CodeOutlineEntry*, sorted.
-pub unsafe extern "C" fn code_outline_entry_at_line(entries: *const GPtrArray, line: c_int) -> c_int {
+/// The last entry at or before line (entries sorted), -1 when none
+pub fn code_outline_entry_at_line(entries: &[CodeOutlineEntry], line: c_int) -> c_int {
     let mut best = -1;
-    for (i, &e) in glib::ptr_array_items::<CodeOutlineEntry>(entries).iter().enumerate() {
-        if (*e).line > line {
+    for (i, e) in entries.iter().enumerate() {
+        if e.line > line {
             break;
         }
         best = i as c_int;

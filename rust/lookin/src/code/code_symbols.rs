@@ -437,13 +437,12 @@ unsafe fn show_picker(app: *mut AppData, tab: *mut EditorTab, store: *mut gio_ff
     gtk::gtk_list_view_scroll_to(p.list.cast(), best, gtk::GTK_LIST_SCROLL_NONE, null_mut());
 }
 
-unsafe extern "C" fn on_outline(app: *mut AppData, tab: *mut EditorTab, entries: *mut gffi::GPtrArray,
-                                source: *const c_char, data: *mut c_void) {
-    let message: CodeNavMessageFunc = std::mem::transmute::<*mut c_void, CodeNavMessageFunc>(data);
+unsafe fn on_outline(app: *mut AppData, tab: *mut EditorTab, entries: &[CodeOutlineEntry], source: *const c_char,
+                     message: CodeNavMessageFunc) {
     if app_dialog_is_open((*app).window) != FALSE {
         return;
     }
-    if (*entries).len == 0 {
+    if entries.is_empty() {
         if let Some(message) = message {
             let scanned = code_nav_is_code(tab) != FALSE && !code_scan_supported(code_lang_from_name(crate::glib::cstr((*tab).path).unwrap_or_default()));
             message(tab,
@@ -452,18 +451,20 @@ unsafe extern "C" fn on_outline(app: *mut AppData, tab: *mut EditorTab, entries:
         return;
     }
     let store = gio_ffi::g_list_store_new(CodeSymbolItem::static_type().into_glib());
-    for i in 0..(*entries).len as usize {
-        let e = &*(*(*entries).pdata.add(i) as *const CodeOutlineEntry);
-        let detail = if e.declaration != FALSE {
+    for e in entries {
+        let c = |s: &Option<String>| s.as_ref().map(|s| crate::glib::cstring(s.as_bytes()));
+        let (detail_c, container_c) = (c(&e.detail), c(&e.container));
+        let detail = if e.declaration {
             gffi::g_strdup(tr_static("declaration"))
-        } else if !e.detail.is_null() && !e.container.is_null() {
-            gffi::g_strdup_printf(tr_static("%1$s · in %2$s"), e.detail, e.container)
-        } else if !e.container.is_null() {
-            gffi::g_strdup_printf(tr_static("in %s"), e.container)
+        } else if let (Some(d), Some(k)) = (&detail_c, &container_c) {
+            gffi::g_strdup_printf(tr_static("%1$s · in %2$s"), d.as_ptr(), k.as_ptr())
+        } else if let Some(k) = &container_c {
+            gffi::g_strdup_printf(tr_static("in %s"), k.as_ptr())
         } else {
-            gffi::g_strdup(e.detail)
+            detail_c.as_ref().map_or(null_mut(), |d| gffi::g_strdup(d.as_ptr()))
         };
-        add_item(store, e.name, detail, e.kind, e.level > 0, e.line, e.column);
+        let name = crate::glib::cstring(e.name.as_bytes());
+        add_item(store, name.as_ptr(), detail, e.kind, e.level > 0, e.line, e.column);
         gffi::g_free(detail.cast());
     }
     show_picker(app, tab, store, source);
@@ -481,7 +482,7 @@ pub unsafe extern "C" fn code_symbols_show(app: *mut AppData, tab: *mut EditorTa
         }
         return;
     }
-    // A function pointer through gpointer: the usual GLib callback idiom
-    code_outline_collect(app, tab, null_mut(), Some(on_outline),
-                         std::mem::transmute::<CodeNavMessageFunc, *mut c_void>(message), None);
+    // SAFETY (the closure): the outline answers while app and tab live
+    code_outline_collect(app, tab, null_mut(),
+                         Box::new(move |entries, source| unsafe { on_outline(app, tab, entries, source.as_ptr(), message) }));
 }
