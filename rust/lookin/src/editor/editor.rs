@@ -457,7 +457,7 @@ pub unsafe extern "C" fn editor_open_text_file(app: *mut AppData, name: *const c
     if target_nb.is_null() {
         return;
     }
-    nav_history_file_opened(app, full);
+    nav_history_file_opened(app, crate::glib::cstr(full));
 
     // Already open: switch to its existing tab
     for t in tabs(app) {

@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	12330	18449	3157	0	0	155
+# total	12306	18429	3148	0	0	155
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -19,7 +19,7 @@ rust/lookin/src/chrome/preferences.rs	33	104	8	0	0	1
 rust/lookin/src/chrome/sidebar.rs	33	93	21	0	0	2
 rust/lookin/src/chrome/status_bar.rs	44	145	25	0	0	1
 rust/lookin/src/chrome/themes.rs	54	120	20	0	0	1
-rust/lookin/src/chrome/topbar.rs	51	117	26	0	0	1
+rust/lookin/src/chrome/topbar.rs	51	116	26	0	0	1
 rust/lookin/src/chrome/ui.rs	20	35	14	0	0	1
 rust/lookin/src/chrome/user_guide.rs	2	0	0	0	0	0
 rust/lookin/src/chrome/user_guide_search.rs	3	1	0	0	0	0
@@ -135,7 +135,7 @@ rust/lookin/src/explorer/local_machine.rs	33	59	24	0	0	1
 rust/lookin/src/explorer/machine_containers.rs	34	63	17	0	0	0
 rust/lookin/src/explorer/machine_disks.rs	23	46	16	0	0	0
 rust/lookin/src/explorer/machine_wsl.rs	19	35	15	0	0	0
-rust/lookin/src/explorer/nav_history.rs	12	28	9	0	0	0
+rust/lookin/src/explorer/nav_history.rs	3	14	0	0	0	0
 rust/lookin/src/explorer/remote.rs	43	99	20	0	0	1
 rust/lookin/src/explorer/remote_menu.rs	11	15	7	0	0	0
 rust/lookin/src/explorer/remote_session.rs	30	85	15	0	0	1
@@ -414,13 +414,13 @@ rust/lookin/tests/unit/explorer/file_actions.rs	25	11	3	0	0	0
 rust/lookin/tests/unit/explorer/file_list.rs	77	27	9	0	0	1
 rust/lookin/tests/unit/explorer/file_moves.rs	35	20	0	0	0	0
 rust/lookin/tests/unit/explorer/files_menu.rs	53	23	5	0	0	1
-rust/lookin/tests/unit/explorer/folder_suggest.rs	10	8	0	0	0	0
+rust/lookin/tests/unit/explorer/folder_suggest.rs	9	8	0	0	0	0
 rust/lookin/tests/unit/explorer/fs_watch.rs	34	13	3	0	0	0
 rust/lookin/tests/unit/explorer/local_machine.rs	24	13	2	0	0	0
 rust/lookin/tests/unit/explorer/machine_containers.rs	34	15	2	0	0	0
 rust/lookin/tests/unit/explorer/machine_disks.rs	49	18	2	0	0	0
 rust/lookin/tests/unit/explorer/machine_wsl.rs	13	6	1	0	0	0
-rust/lookin/tests/unit/explorer/nav_history.rs	19	11	0	0	0	0
+rust/lookin/tests/unit/explorer/nav_history.rs	6	6	0	0	0	0
 rust/lookin/tests/unit/explorer/remote.rs	60	18	6	0	0	1
 rust/lookin/tests/unit/explorer/remote_session.rs	32	21	2	0	0	0
 rust/lookin/tests/unit/explorer/remote_store.rs	32	24	0	0	0	0
@@ -528,7 +528,7 @@ rust/lookin/tests/unit/search/deep_search_preview.rs	20	6	2	0	0	0
 rust/lookin/tests/unit/search/deep_search_request.rs	12	8	0	0	0	0
 rust/lookin/tests/unit/search/deep_search_tab.rs	47	10	2	0	0	0
 rust/lookin/tests/unit/search/project_search.rs	30	6	0	0	0	0
-rust/lookin/tests/unit/search/quick_open.rs	25	11	4	0	0	1
+rust/lookin/tests/unit/search/quick_open.rs	24	11	4	0	0	1
 rust/lookin/tests/unit/search/search.rs	40	6	2	0	0	0
 rust/lookin/tests/unit/support/app.rs	5	6	0	0	0	0
 rust/lookin/tests/unit/support/canvas_page_test.rs	5	9	0	0	0	0

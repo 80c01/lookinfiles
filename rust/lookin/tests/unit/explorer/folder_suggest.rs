@@ -14,7 +14,6 @@ use lookin::explorer::folder_suggest::{folder_suggest_attach, folder_suggest_is_
 use lookin::explorer::nav_history::nav_history_folder_changed;
 use std::cell::RefCell;
 use std::path::PathBuf;
-use std::ptr::null;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -110,9 +109,7 @@ fn type_text(entry: *mut g::GtkWidget, text: &str) {
 
 fn recent(app: *mut AppData, rel: &str) {
     let p = if rel.starts_with('/') { rel.to_string() } else { format!("{}/{}", root(), rel) };
-    let p = cstr(&p);
-    // SAFETY: the case's app, C strings
-    unsafe { nav_history_folder_changed(app, c"/start".as_ptr(), p.as_ptr(), null()) };
+    nav_history_folder_changed(app, Some(b"/start"), Some(p.as_bytes()), None);
 }
 
 fn is_open(entry: *mut g::GtkWidget) -> bool {

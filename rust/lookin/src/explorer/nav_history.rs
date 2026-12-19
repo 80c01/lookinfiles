@@ -5,22 +5,21 @@
 use crate::code::jump_list::JumpList;
 use crate::core::app_types::{AppData, VirtualLayout};
 use crate::core::vfs::vfs_file_test;
-use crate::glib::{self as g, cstr, Gboolean, GPtrArray, FALSE};
+use crate::glib::cstr;
 use crate::workspace::session_store::{recent_default_path, recent_list_add, recent_list_load, recent_list_save,
                                       RecentList};
-use gtk4::glib::ffi as gffi;
 use std::cell::Cell;
-use std::ffi::{c_char, c_uint};
-use std::ptr::null_mut;
+use std::collections::HashMap;
 
 const FOLDER_HISTORY_MAX: u32 = 100;
-const SELECTION_MAX: c_uint = 200;
+const SELECTION_MAX: usize = 200;
 const G_FILE_TEST_IS_DIR: i32 = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as i32;
 
 /// VirtualLayout.dir_history
 struct FolderHistory {
     folders: JumpList,
-    selection: *mut gffi::GHashTable, // folder -> name of the entry selected when left
+    /// folder -> name of the entry selected when left
+    selection: HashMap<Vec<u8>, Vec<u8>>,
 }
 
 thread_local! {
@@ -41,20 +40,30 @@ fn recent_save() {
     });
 }
 
-unsafe fn history_of(app: *mut AppData) -> *mut FolderHistory {
-    if app.is_null() || (*app).current_ws < 0 || (*app).current_ws >= (*app).num_workspaces {
-        return null_mut();
+/// The history of the current workspace (made on first use), None without
+/// one
+fn history_of<'a>(app: *mut AppData) -> Option<&'a mut FolderHistory> {
+    // SAFETY: the application's data (step 6): a workspace's dir_history is
+    // NULL or the FolderHistory made here, freed by
+    // nav_history_workspace_removed(); used on the main thread, one call at
+    // a time
+    unsafe {
+        if app.is_null() || (*app).current_ws < 0 || (*app).current_ws >= (*app).num_workspaces {
+            return None;
+        }
+        let ws = &mut (*app).workspaces[(*app).current_ws as usize];
+        if ws.dir_history.is_null() {
+            let h = Box::new(FolderHistory { folders: JumpList::new(FOLDER_HISTORY_MAX), selection: HashMap::new() });
+            ws.dir_history = Box::into_raw(h).cast();
+        }
+        Some(&mut *(ws.dir_history as *mut FolderHistory))
     }
-    let ws = &mut (*app).workspaces[(*app).current_ws as usize];
-    if ws.dir_history.is_null() {
-        let h = Box::new(FolderHistory {
-            folders: JumpList::new(FOLDER_HISTORY_MAX),
-            selection: gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal),
-                                                   Some(gffi::g_free), Some(gffi::g_free)),
-        });
-        ws.dir_history = Box::into_raw(h).cast();
-    }
-    ws.dir_history.cast()
+}
+
+/// The folder the explorer shows (app->base_dir)
+fn base_dir(app: *mut AppData) -> Option<Vec<u8>> {
+    // SAFETY: the application's data (step 6): NULL or a C string
+    unsafe { cstr((*app).base_dir).map(<[u8]>::to_vec) }
 }
 
 /// The entry of dir holding path (dir/a/b -> "a"), or None
@@ -79,47 +88,42 @@ fn entry_name(dir: Option<&[u8]>, path: Option<&[u8]>) -> Option<Vec<u8>> {
 }
 
 /// The explorer's folder changed (file_list.c): history and recent folders
-///
-/// # Safety
-/// `app` NULL or the application, the strings NULL or C strings.
-pub unsafe extern "C" fn nav_history_folder_changed(app: *mut AppData, old_dir: *const c_char, new_dir: *const c_char,
-                                                    selected: *const c_char) {
-    if app.is_null() || new_dir.is_null() || gffi::g_strcmp0(old_dir, new_dir) == 0 {
+pub fn nav_history_folder_changed(app: *mut AppData, old_dir: Option<&[u8]>, new_dir: Option<&[u8]>,
+                                  selected: Option<&[u8]>) {
+    let Some(new_dir) = new_dir else { return };
+    if app.is_null() || old_dir == Some(new_dir) {
         return;
     }
-    let h = history_of(app);
-    if !h.is_null() && !old_dir.is_null() {
+    if let (Some(h), Some(old_dir)) = (history_of(app), old_dir) {
         if !WALKING.get() {
-            (*h).folders.push(g::cstr(old_dir).unwrap_or_default(), 0, 0);
+            h.folders.push(old_dir, 0, 0);
         }
-        if let Some(name) = entry_name(cstr(old_dir), cstr(selected)) {
-            if gffi::g_hash_table_size((*h).selection) >= SELECTION_MAX {
-                gffi::g_hash_table_remove_all((*h).selection);
+        if let Some(name) = entry_name(Some(old_dir), selected) {
+            if h.selection.len() >= SELECTION_MAX {
+                h.selection.clear();
             }
-            gffi::g_hash_table_replace((*h).selection, gffi::g_strdup(old_dir).cast(), g::strdup(&name).cast());
+            h.selection.insert(old_dir.to_vec(), name);
         }
     }
     WALKING.set(false);
-    with_recent(|r| recent_list_add(&mut r.folders, cstr(new_dir).unwrap_or_default()));
+    with_recent(|r| recent_list_add(&mut r.folders, new_dir));
     recent_save();
 }
 
 /// A file was opened in an editor tab or chosen in quick open
-///
-/// # Safety
-/// `app` NULL or the application, `path` NULL or a C string.
-pub unsafe extern "C" fn nav_history_file_opened(app: *mut AppData, path: *const c_char) {
-    if app.is_null() || path.is_null() || gffi::g_path_is_absolute(path) == FALSE {
+pub fn nav_history_file_opened(app: *mut AppData, path: Option<&[u8]>) {
+    let Some(path) = path else { return };
+    if app.is_null() || !crate::glib::path_is_absolute(path) {
         return;
     }
-    with_recent(|r| recent_list_add(&mut r.files, cstr(path).unwrap_or_default()));
+    with_recent(|r| recent_list_add(&mut r.files, path));
     recent_save();
 }
 
 /// Index of the folder shown: the length when not walking the history
-unsafe fn current_index(h: *mut FolderHistory) -> u32 {
-    let len = (*h).folders.len();
-    let pos = (*h).folders.position();
+fn current_index(h: &FolderHistory) -> u32 {
+    let len = h.folders.len();
+    let pos = h.folders.position();
     if pos < len {
         pos
     } else {
@@ -128,135 +132,87 @@ unsafe fn current_index(h: *mut FolderHistory) -> u32 {
 }
 
 /// Step until an existing folder (deleted ones are skipped)
-unsafe fn walk(app: *mut AppData, back: bool) -> *mut c_char {
-    let h = history_of(app);
-    if h.is_null() || (*app).base_dir.is_null() {
-        return null_mut();
-    }
+fn walk(app: *mut AppData, back: bool) -> Option<Vec<u8>> {
+    let h = history_of(app)?;
+    let base = base_dir(app)?;
     loop {
-        let folders = &mut (*h).folders;
-        let loc = if back { folders.back(cstr((*app).base_dir), 0, 0) } else { folders.forward() };
-        let Some(loc) = loc else { return null_mut() };
-        let path = g::cstring(&loc.path);
-        if Some(loc.path.as_slice()) != cstr((*app).base_dir) && vfs_file_test(&loc.path, G_FILE_TEST_IS_DIR) {
+        let folders = &mut h.folders;
+        let loc = if back { folders.back(Some(&base), 0, 0) } else { folders.forward() }?;
+        if loc.path != base && vfs_file_test(&loc.path, G_FILE_TEST_IS_DIR) {
             WALKING.set(true);
-            return g::strdup(path.as_bytes());
+            return Some(loc.path.clone());
         }
     }
 }
 
-/// Folder before the current one in this workspace's history, or NULL
-///
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn nav_history_back(app: *mut AppData) -> *mut c_char {
+/// Folder before the current one in this workspace's history
+pub fn nav_history_back(app: *mut AppData) -> Option<Vec<u8>> {
     walk(app, true)
 }
 
-/// Folder after the current one in this workspace's history, or NULL
-///
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn nav_history_forward(app: *mut AppData) -> *mut c_char {
+/// Folder after the current one in this workspace's history
+pub fn nav_history_forward(app: *mut AppData) -> Option<Vec<u8>> {
     walk(app, false)
 }
 
-/// Several folders back / forward at once: the folder to show, or NULL
-///
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn nav_history_go(app: *mut AppData, back: Gboolean, steps: c_uint) -> *mut c_char {
-    let h = history_of(app);
-    if h.is_null() || (*app).base_dir.is_null() || steps == 0 {
-        return null_mut();
+/// Several folders back / forward at once: the folder to show
+pub fn nav_history_go(app: *mut AppData, back: bool, steps: u32) -> Option<Vec<u8>> {
+    let h = history_of(app)?;
+    let base = base_dir(app)?;
+    if steps == 0 {
+        return None;
     }
     let cur = current_index(h);
-    let out_of_range = if back != FALSE {
-        steps > cur
-    } else {
-        cur.wrapping_add(steps) >= (*h).folders.len()
-    };
+    let out_of_range = if back { steps > cur } else { cur.wrapping_add(steps) >= h.folders.len() };
     if out_of_range {
-        return null_mut();
+        return None;
     }
-    let index = if back != FALSE { cur - steps } else { cur.wrapping_add(steps) };
-    let Some(target) = (*h).folders.nth(index) else { return null_mut() };
+    let index = if back { cur - steps } else { cur.wrapping_add(steps) };
+    let target = h.folders.nth(index)?;
     if !vfs_file_test(&target.path, G_FILE_TEST_IS_DIR) {
-        return null_mut();
+        return None;
     }
-    let Some(loc) = (*h).folders.go_to(index, cstr((*app).base_dir), 0, 0) else { return null_mut() };
-    let walking = Some(loc.path.as_slice()) != cstr((*app).base_dir);
+    let loc = h.folders.go_to(index, Some(&base), 0, 0)?;
+    let walking = loc.path != base;
     WALKING.set(walking);
-    if walking {
-        g::strdup(&loc.path)
-    } else {
-        null_mut()
-    }
+    walking.then(|| loc.path.clone())
 }
 
 /// Whether there is a folder before / after the current one
-///
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn nav_history_can_go(app: *mut AppData, back: Gboolean) -> Gboolean {
-    let h = history_of(app);
-    if h.is_null() {
-        return FALSE;
-    }
+pub fn nav_history_can_go(app: *mut AppData, back: bool) -> bool {
+    let Some(h) = history_of(app) else { return false };
     let cur = current_index(h);
-    (if back != FALSE { cur > 0 } else { cur.wrapping_add(1) < (*h).folders.len() }) as Gboolean
+    if back {
+        cur > 0
+    } else {
+        cur.wrapping_add(1) < h.folders.len()
+    }
 }
 
 /// The folders before / after the current one, nearest first
-///
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn nav_history_folders(app: *mut AppData, back: Gboolean) -> *mut GPtrArray {
-    let out = gffi::g_ptr_array_new_with_free_func(Some(gffi::g_free));
-    let h = history_of(app);
-    if h.is_null() {
-        return out.cast();
-    }
+pub fn nav_history_folders(app: *mut AppData, back: bool) -> Vec<Vec<u8>> {
+    let Some(h) = history_of(app) else { return Vec::new() };
     let cur = current_index(h);
-    let len = (*h).folders.len();
-    let indexes: Vec<u32> = if back != FALSE { (0..cur).rev().collect() } else { (cur + 1..len).collect() };
-    for i in indexes {
-        if let Some(loc) = (*h).folders.nth(i) {
-            gffi::g_ptr_array_add(out, g::strdup(&loc.path).cast());
-        }
-    }
-    out.cast()
+    let len = h.folders.len();
+    let indexes: Vec<u32> = if back { (0..cur).rev().collect() } else { (cur + 1..len).collect() };
+    indexes.into_iter().filter_map(|i| h.folders.nth(i).map(|loc| loc.path.clone())).collect()
 }
 
-/// Name of the entry of dir selected when the explorer left it, or NULL
-///
-/// # Safety
-/// `app` NULL or the application, `dir` NULL or a C string.
-pub unsafe extern "C" fn nav_history_selection(app: *mut AppData, dir: *const c_char) -> *const c_char {
-    let h = history_of(app);
-    if !h.is_null() && !dir.is_null() {
-        gffi::g_hash_table_lookup((*h).selection, dir.cast()) as *const c_char
-    } else {
-        null_mut()
-    }
+/// Name of the entry of dir selected when the explorer left it
+pub fn nav_history_selection(app: *mut AppData, dir: Option<&[u8]>) -> Option<Vec<u8>> {
+    history_of(app)?.selection.get(dir?).cloned()
 }
 
 /// Recent folders and files, most recent first (loaded on first use)
-///
-/// # Safety
-/// The main thread.
 pub fn nav_history_recent(_app: *mut AppData) -> RecentList {
     with_recent(|r| r.clone())
 }
 
 /// Free the history of a workspace being removed
-///
-/// # Safety
-/// `ws` NULL or a workspace.
-pub unsafe extern "C" fn nav_history_workspace_removed(ws: *mut VirtualLayout) {
-    if !ws.is_null() && !(*ws).dir_history.is_null() {
-        let h = Box::from_raw((*ws).dir_history as *mut FolderHistory);
-        gffi::g_hash_table_destroy(h.selection);
-        (*ws).dir_history = null_mut();
+pub fn nav_history_workspace_removed(ws: Option<&mut VirtualLayout>) {
+    if let Some(ws) = ws.filter(|ws| !ws.dir_history.is_null()) {
+        // SAFETY: the FolderHistory made by history_of()
+        drop(unsafe { Box::from_raw(ws.dir_history as *mut FolderHistory) });
+        ws.dir_history = std::ptr::null_mut();
     }
 }

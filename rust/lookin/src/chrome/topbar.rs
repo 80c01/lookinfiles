@@ -413,9 +413,8 @@ unsafe extern "C" fn on_history_right_clicked(gesture: *mut gtk::GtkGestureClick
     gtk::gtk_gesture_set_state(gesture.cast(), gtk::GTK_EVENT_SEQUENCE_CLAIMED);
     let button = gtk::gtk_event_controller_get_widget(gesture.cast());
     let back = button == bar_get(app).history_back_btn;
-    let folders = nav_history_folders(app, back as Gboolean);
-    if (*folders).len == 0 {
-        glib::g_ptr_array_unref(folders.cast());
+    let folders: Vec<std::ffi::CString> = nav_history_folders(app, back).iter().map(|f| crate::glib::cstring(f)).collect();
+    if folders.is_empty() {
         return;
     }
 
@@ -425,9 +424,9 @@ unsafe extern "C" fn on_history_right_clicked(gesture: *mut gtk::GtkGestureClick
     gobject::g_object_set_data(popover.cast(), c"back".as_ptr(), back as isize as glib::gpointer);
 
     let b = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
-    let mut i: c_uint = 0;
-    while i < (*folders).len && i < HISTORY_MENU_MAX {
-        let path = *(*folders).pdata.add(i as usize) as *const c_char;
+    for (i, path) in folders.iter().enumerate().take(HISTORY_MENU_MAX as usize) {
+        let i = i as c_uint;
+        let path = path.as_ptr();
         let item = history_item_new(app, path);
         // A deleted folder is listed but cannot be picked (no wait per item)
         let ok = vfs_is_remote(crate::glib::cstr(path).unwrap_or_default()) || glib::g_file_test(path, glib::G_FILE_TEST_IS_DIR) != FALSE;
@@ -435,9 +434,7 @@ unsafe extern "C" fn on_history_right_clicked(gesture: *mut gtk::GtkGestureClick
         gobject::g_object_set_data(item.cast(), c"steps".as_ptr(), (i + 1) as usize as glib::gpointer);
         connect(item.cast(), c"clicked", on_history_item_clicked as *const (), popover.cast());
         gtk::gtk_box_append(b.cast(), item);
-        i += 1;
     }
-    glib::g_ptr_array_unref(folders.cast());
     popover_show(popover, b);
 }
 
@@ -774,8 +771,8 @@ pub unsafe extern "C" fn update_path_label(app: *mut AppData) {
     }
 
     if !t.history_back_btn.is_null() {
-        gtk::gtk_widget_set_sensitive(t.history_back_btn, nav_history_can_go(app, TRUE));
-        gtk::gtk_widget_set_sensitive(t.history_fwd_btn, nav_history_can_go(app, FALSE));
+        gtk::gtk_widget_set_sensitive(t.history_back_btn, nav_history_can_go(app, true) as Gboolean);
+        gtk::gtk_widget_set_sensitive(t.history_fwd_btn, nav_history_can_go(app, false) as Gboolean);
     }
     if !t.layout_back_btn.is_null() {
         gtk::gtk_widget_set_sensitive(t.layout_back_btn, layout_history_can_go(app, TRUE));

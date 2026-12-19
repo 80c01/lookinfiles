@@ -73,7 +73,8 @@ unsafe fn reload_directory_with_selection(app: *mut AppData, new_dir: *const c_c
     (*app).base_dir = gffi::g_canonicalize_filename(new_dir, null());
     if (*app).switching_ws == FALSE {
         let sel = tree_nav_selected(app);
-        nav_history_folder_changed(app, old_dir, (*app).base_dir, if sel.is_null() { null() } else { (*sel).path });
+        nav_history_folder_changed(app, crate::glib::cstr(old_dir), crate::glib::cstr((*app).base_dir),
+                                   if sel.is_null() { None } else { crate::glib::cstr((*sel).path) });
     }
     gffi::g_free(old_dir.cast());
     (*app).dir_scan_pending = TRUE;
@@ -408,12 +409,13 @@ pub unsafe extern "C" fn trash_selected_in_tree(app: *mut AppData) {
 /// shown steps before / after
 unsafe fn walk_history(app: *mut AppData, back: bool, steps: c_uint) {
     let dir = if steps > 1 {
-        nav_history_go(app, back as Gboolean, steps)
+        nav_history_go(app, back, steps)
     } else if back {
         nav_history_back(app)
     } else {
         nav_history_forward(app)
     };
+    let dir = dir.map_or(null_mut(), |d| crate::glib::strdup(&d));
     if dir.is_null() {
         // English, as the C has them (not marked for translation)
         let text = if steps > 1 {
@@ -429,7 +431,7 @@ unsafe fn walk_history(app: *mut AppData, back: bool, steps: c_uint) {
     explorer_set_view(app, SIDEBAR_VIEW_FILES);
     // The entry selected when the folder was left; else, coming back to a
     // folder from one of its subfolders, that subfolder
-    let mut select = gffi::g_strdup(nav_history_selection(app, dir));
+    let mut select = nav_history_selection(app, crate::glib::cstr(dir)).map_or(null_mut(), |s| crate::glib::strdup(&s));
     let parent = gffi::g_path_get_dirname((*app).base_dir);
     if select.is_null() && same(parent, dir) {
         select = gffi::g_path_get_basename((*app).base_dir);

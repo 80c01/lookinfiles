@@ -330,7 +330,7 @@ unsafe fn choose(p: &Picker, edit: bool) {
         }
         return;
     }
-    nav_history_file_opened(app, path_c.as_ptr());
+    nav_history_file_opened(app, Some(path_c.to_bytes()));
     reveal_path_in_tree(app, path_c.as_ptr());
     if edit {
         let name = cstring(crate::glib::basename(&path));

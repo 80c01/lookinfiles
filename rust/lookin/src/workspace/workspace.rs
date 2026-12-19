@@ -879,7 +879,7 @@ pub unsafe extern "C" fn workspace_remove(app: *mut AppData, idx: c_int) {
     }
     gffi::g_free(r.remote_id.cast());
     r.remote_id = null_mut();
-    nav_history_workspace_removed(rm);
+    nav_history_workspace_removed(rm.as_mut());
     layout_history_workspace_removed(rm);
     project_search_workspace_removed(app, rm);
     help_guide_workspace_removed(app, rm);

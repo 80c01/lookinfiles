@@ -23,7 +23,7 @@ use lookin::widgets::dialog::{app_dialog_dismiss_top, app_dialog_get_type, app_d
 use std::cell::RefCell;
 use std::ffi::{c_int, c_uint, c_void};
 use std::path::PathBuf;
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -374,11 +374,8 @@ fn recent() {
     let guide = format!("{}/docs/guide.md", w.dir);
     let util = format!("{}/src/util.c", w.dir);
     let (gc, uc) = (cstr(&guide), cstr(&util));
-    // SAFETY: the app; C strings
-    unsafe {
-        nav_history_file_opened(w.app, gc.as_ptr());
-        nav_history_file_opened(w.app, uc.as_ptr()); // the most recent
-    }
+    nav_history_file_opened(w.app, Some(gc.to_bytes()));
+    nav_history_file_opened(w.app, Some(uc.to_bytes())); // the most recent
     // Nothing typed: the recent files of the project first, most recent first
     show(w.app);
     wait_listed(&w);
@@ -392,8 +389,8 @@ fn recent() {
     let (dc, oc) = (cstr(&w.dir), cstr(&other));
     // SAFETY: the app; C strings
     unsafe {
-        nav_history_folder_changed(w.app, null(), dc.as_ptr(), null());
-        nav_history_folder_changed(w.app, null(), oc.as_ptr(), null());
+        nav_history_folder_changed(w.app, None, Some(dc.to_bytes()), None);
+        nav_history_folder_changed(w.app, None, Some(oc.to_bytes()), None);
         quick_open_show_recent(null_mut());
         quick_open_show_recent(w.app);
     }

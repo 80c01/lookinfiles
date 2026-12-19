@@ -7,12 +7,11 @@
 use crate::support::{borrowed, cstr, Suite};
 use lookin::core::app_types::{AppData, MAX_VIRTUAL_LAYOUTS};
 use lookin::explorer::nav_history::*;
-use lookin::glib::ptr_array_items;
 use lookin::workspace::session_store::{recent_default_path, recent_list_load};
 use std::cell::RefCell;
 use std::ffi::c_char;
 use std::path::PathBuf;
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "nav_history",
@@ -70,8 +69,7 @@ fn new_app() -> Box<AppData> {
 
 fn free_app(mut app: Box<AppData>) {
     for i in 0..MAX_VIRTUAL_LAYOUTS {
-        // SAFETY: a workspace of the app
-        unsafe { nav_history_workspace_removed(&mut app.workspaces[i]) };
+        nav_history_workspace_removed(Some(&mut app.workspaces[i]));
     }
     // SAFETY: g_malloc'd or NULL
     unsafe { glib::ffi::g_free(app.base_dir.cast()) };
@@ -84,10 +82,7 @@ fn set_base(app: &mut AppData, dir: *mut c_char) {
 }
 
 fn changed(app: *mut AppData, old: Option<&str>, new: Option<&str>, selected: Option<&str>) {
-    let (o, n, s) = (old.map(cstr), new.map(cstr), selected.map(cstr));
-    let p = |c: &Option<std::ffi::CString>| c.as_ref().map_or(null(), |c| c.as_ptr());
-    // SAFETY: an app or NULL, C strings or NULL
-    unsafe { nav_history_folder_changed(app, p(&o), p(&n), p(&s)) };
+    nav_history_folder_changed(app, old.map(str::as_bytes), new.map(str::as_bytes), selected.map(str::as_bytes));
 }
 
 fn base(app: &AppData) -> Option<String> {
@@ -108,35 +103,27 @@ fn assert_base(app: &AppData, name: &str) {
 }
 
 /// Show what back / forward / go returned
-fn show(app: &mut AppData, dir: *mut c_char) {
-    assert!(!dir.is_null());
-    // SAFETY: a C string of nav_history
-    let d = unsafe { borrowed(dir) }.unwrap().to_owned();
+fn show(app: &mut AppData, dir: Option<Vec<u8>>) {
+    let d = String::from_utf8(dir.unwrap()).unwrap();
     let old = base(app);
     changed(app, old.as_deref(), Some(&d), None);
-    set_base(app, dir);
+    set_base(app, dup(&d));
 }
 
-fn joined(list: *mut glib::ffi::GPtrArray) -> String {
+fn joined(list: Vec<Vec<u8>>) -> String {
     let n = tmp_home().len() + 3; // "<tmp>/d/"
-    // SAFETY: a GPtrArray of C strings, unreferenced here
-    let parts: Vec<String> = unsafe {
-        let v = ptr_array_items::<c_char>(list.cast())
-            .iter()
-            .map(|&p| {
-                let s = borrowed(p).unwrap();
-                if s.len() > n { s[n..].to_owned() } else { s.to_owned() }
-            })
-            .collect();
-        glib::ffi::g_ptr_array_unref(list);
-        v
-    };
+    let parts: Vec<String> = list
+        .iter()
+        .map(|p| {
+            let s = std::str::from_utf8(p).unwrap();
+            if s.len() > n { s[n..].to_owned() } else { s.to_owned() }
+        })
+        .collect();
     parts.join(" ")
 }
 
 fn folders(app: &mut AppData, back: bool) -> String {
-    // SAFETY: a live app
-    joined(unsafe { nav_history_folders(app, back.into()) }.cast())
+    joined(nav_history_folders(app, back))
 }
 
 fn assert_folders(app: &mut AppData, back: bool, want: &str) {
@@ -144,30 +131,26 @@ fn assert_folders(app: &mut AppData, back: bool, want: &str) {
 }
 
 fn can_go(app: *mut AppData, back: bool) -> bool {
-    // SAFETY: an app or NULL
-    unsafe { nav_history_can_go(app, back.into()) != 0 }
+    nav_history_can_go(app, back)
 }
 
-fn back(app: &mut AppData) -> *mut c_char {
-    // SAFETY: a live app
-    unsafe { nav_history_back(app) }
+fn back(app: &mut AppData) -> Option<Vec<u8>> {
+    nav_history_back(app)
 }
 
-fn forward(app: &mut AppData) -> *mut c_char {
-    // SAFETY: a live app
-    unsafe { nav_history_forward(app) }
+fn forward(app: &mut AppData) -> Option<Vec<u8>> {
+    nav_history_forward(app)
 }
 
-fn go(app: &mut AppData, back: bool, steps: u32) -> *mut c_char {
-    // SAFETY: a live app
-    unsafe { nav_history_go(app, back.into(), steps) }
+fn go(app: &mut AppData, back: bool, steps: u32) -> Option<Vec<u8>> {
+    nav_history_go(app, back, steps)
 }
 
 fn back_forward() {
     let mut app = new_app();
     let a = &mut *app;
     assert!(!can_go(a, true));
-    assert!(back(a).is_null()); // no base_dir
+    assert!(back(a).is_none()); // no base_dir
     go_to(a, "a", None);
     go_to(a, "b", None);
     go_to(a, "c", None);
@@ -187,7 +170,7 @@ fn back_forward() {
     show(a, d);
     assert_base(a, "c");
     assert!(!can_go(a, false)); // on the last one
-    assert!(forward(a).is_null());
+    assert!(forward(a).is_none());
 
     // Two steps back at once, then one forward
     let d = go(a, true, 2);
@@ -195,9 +178,9 @@ fn back_forward() {
     assert_base(a, "a");
     assert_folders(a, false, "b c");
     assert!(!can_go(a, true));
-    assert!(go(a, true, 1).is_null());
-    assert!(go(a, false, 0).is_null());
-    assert!(go(a, false, 3).is_null()); // past the last one
+    assert!(go(a, true, 1).is_none());
+    assert!(go(a, false, 0).is_none());
+    assert!(go(a, false, 3).is_none()); // past the last one
     let d = go(a, false, 2); // the last one
     show(a, d);
     assert_base(a, "c");
@@ -213,7 +196,7 @@ fn back_forward() {
     // A deleted folder is skipped by back, refused by go
     let b = dir_path("b");
     let _ = std::fs::remove_dir(&b);
-    assert!(go(a, true, 1).is_null());
+    assert!(go(a, true, 1).is_none());
     let d = back(a);
     show(a, d);
     assert_base(a, "a");
@@ -224,7 +207,7 @@ fn back_forward() {
     assert_folders(a, true, "");
     a.current_ws = 5;
     assert!(!can_go(a, true));
-    assert!(go(a, true, 1).is_null());
+    assert!(go(a, true, 1).is_none());
     a.num_workspaces = 1; // workspace 1 out of range: no history
     a.current_ws = 1;
     go_to(a, "a", None);
@@ -233,12 +216,10 @@ fn back_forward() {
     a.num_workspaces = 2;
     a.current_ws = 0;
     assert_folders(a, false, "b a/x"); // the folder skipped is kept
-    // SAFETY: a workspace of the app, then NULL
-    unsafe { nav_history_workspace_removed(&mut a.workspaces[0]) };
+    nav_history_workspace_removed(Some(&mut a.workspaces[0]));
     assert!(a.workspaces[0].dir_history.is_null());
     assert_folders(a, false, "");
-    // SAFETY: NULL is allowed
-    unsafe { nav_history_workspace_removed(null_mut()) };
+    nav_history_workspace_removed(None);
     assert!(!can_go(null_mut(), true));
     free_app(app);
 }
@@ -265,14 +246,12 @@ fn shown() {
     show(a, d);
     assert_base(a, "b");
     set_base(a, dup(&dir_path("c")));
-    assert!(go(a, false, 1).is_null()); // c: the one shown
+    assert!(go(a, false, 1).is_none()); // c: the one shown
     free_app(app);
 }
 
 fn sel_of(app: *mut AppData, dir: Option<&str>) -> Option<String> {
-    let d = dir.map(cstr);
-    // SAFETY: an app or NULL, a C string or NULL; the result is borrowed
-    unsafe { borrowed(nav_history_selection(app, d.as_ref().map_or(null(), |d| d.as_ptr()))) }.map(str::to_owned)
+    nav_history_selection(app, dir.map(str::as_bytes)).map(|s| String::from_utf8(s).unwrap())
 }
 
 fn selection() {
@@ -315,14 +294,10 @@ fn recent() {
     go_to(a, "a", None);
     go_to(a, "b", None);
     let file = PathBuf::from(tmp_home()).join("d").join("a").join("n.md").to_str().unwrap().to_owned();
-    let f = cstr(&file);
-    // SAFETY: an app or NULL, C strings or NULL
-    unsafe {
-        nav_history_file_opened(a, f.as_ptr());
-        nav_history_file_opened(a, c"relative.txt".as_ptr()); // not absolute: not kept
-        nav_history_file_opened(a, null());
-        nav_history_file_opened(null_mut(), f.as_ptr());
-    }
+    nav_history_file_opened(a, Some(file.as_bytes()));
+    nav_history_file_opened(a, Some(b"relative.txt")); // not absolute: not kept
+    nav_history_file_opened(a, None);
+    nav_history_file_opened(null_mut(), Some(file.as_bytes()));
     let recent = nav_history_recent(a);
     let b = dir_path("b");
     let first = |l: &[std::ffi::CString]| l.first().map(|s| s.to_str().unwrap().to_owned());
