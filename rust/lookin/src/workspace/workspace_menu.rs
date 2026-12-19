@@ -1,127 +1,100 @@
 //! The menu of the workspace map (see workspace/workspace_menu.rs): a
 //! right click on a box of the top-bar workspace map offers Save as
 //! Bookmark… (session_bookmark.rs) and Close Workspace.
-//!
-//! Written on the C API of GTK, as the C was.
 
-use crate::core::app_events::app_emit;
+use crate::core::app_events::{app_emit, APP_EVENT_SAVE_WORKSPACE_BOOKMARK};
 use crate::core::app_types::AppData;
-use crate::gettext::tr_static;
-use gtk4::ffi as gtk;
-use gtk4::glib::ffi as gl;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, c_void, CStr};
-use crate::core::app_events::APP_EVENT_SAVE_WORKSPACE_BOOKMARK;
+use crate::gettext::tr;
+use gtk4::glib;
+use gtk4::prelude::*;
+use std::ffi::c_int;
+use std::rc::Rc;
 
-type Widget = gtk::GtkWidget;
-const FALSE: gl::gboolean = 0;
-
-const ACTION_KEY: &CStr = c"action";
-
-/// WorkspaceCloseFn
-pub type WorkspaceCloseFn = Option<unsafe extern "C" fn(app: *mut AppData, idx: c_int)>;
-
-#[derive(Clone, Copy)]
-struct MenuAction {
-    app: *mut AppData,
-    idx: c_int,
-    save: bool, // Save as Bookmark, else Close Workspace
-    close: WorkspaceCloseFn,
+/// The text of a translated message
+fn tr_text(msgid: &str) -> String {
+    tr(msgid).to_string_lossy().into_owned()
 }
 
-unsafe extern "C" fn run_action(data: *mut c_void) -> gl::gboolean {
-    let a = Box::from_raw(data as *mut MenuAction);
-    if a.idx < (*a.app).num_workspaces {
-        if a.save {
-            (*a.app).session_save_ws = a.idx;
-            app_emit(a.app, APP_EVENT_SAVE_WORKSPACE_BOOKMARK);
-        } else if let Some(close) = a.close {
-            close(a.app, a.idx);
+/// The number of workspaces (`app` the application)
+fn num_workspaces(app: *mut AppData) -> c_int {
+    // SAFETY: the application (step 6)
+    unsafe { (*app).num_workspaces }
+}
+
+/// Run an item's action: Save as Bookmark (save) or Close Workspace
+fn run_action(app: *mut AppData, idx: c_int, save: bool, close: &dyn Fn(*mut AppData, c_int)) {
+    if idx >= num_workspaces(app) {
+        return;
+    }
+    if save {
+        // SAFETY: the application (step 6)
+        unsafe {
+            (*app).session_save_ws = idx;
+            app_emit(app, APP_EVENT_SAVE_WORKSPACE_BOOKMARK);
         }
+    } else {
+        close(app, idx);
     }
-    gl::G_SOURCE_REMOVE
 }
 
-unsafe extern "C" fn on_item_clicked(btn: *mut gtk::GtkButton, data: *mut c_void) {
-    gtk::gtk_popover_popdown(data.cast());
-    // Run after the popover is gone: both open dialogs or rebuild the map
-    let action = *(gobject::g_object_get_data(btn.cast(), ACTION_KEY.as_ptr()) as *const MenuAction);
-    gl::g_idle_add(Some(run_action), Box::into_raw(Box::new(action)).cast());
-}
-
-unsafe extern "C" fn action_free(data: *mut c_void) {
-    drop(Box::from_raw(data as *mut MenuAction));
-}
-
-unsafe fn add_item(bx: *mut Widget, popover: *mut Widget, text: *const c_char, hint: *const c_char,
-                   action: MenuAction, sensitive: bool) {
-    let btn = gtk::gtk_button_new();
-    gtk::gtk_button_set_has_frame(btn.cast(), FALSE);
-    let row = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 24);
-    let label = gtk::gtk_label_new(text);
-    gtk::gtk_label_set_xalign(label.cast(), 0.0);
-    gtk::gtk_widget_set_hexpand(label, 1);
-    gtk::gtk_box_append(row.cast(), label);
-    if !hint.is_null() {
-        let key = gtk::gtk_label_new(hint);
-        gtk::gtk_widget_add_css_class(key, c"dim-label".as_ptr());
-        gtk::gtk_box_append(row.cast(), key);
+fn add_item(bx: &gtk4::Box, popover: &gtk4::Popover, text: &str, hint: Option<&str>, sensitive: bool,
+            action: impl Fn() + 'static) {
+    let btn = gtk4::Button::new();
+    btn.set_has_frame(false);
+    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 24);
+    let label = gtk4::Label::new(Some(text));
+    label.set_xalign(0.0);
+    label.set_hexpand(true);
+    row.append(&label);
+    if let Some(hint) = hint {
+        let key = gtk4::Label::new(Some(hint));
+        key.add_css_class("dim-label");
+        row.append(&key);
     }
-    gtk::gtk_button_set_child(btn.cast(), row);
-    gtk::gtk_widget_set_sensitive(btn, sensitive as gl::gboolean);
-    gobject::g_object_set_data_full(btn.cast(), ACTION_KEY.as_ptr(), Box::into_raw(Box::new(action)).cast(),
-                                    Some(action_free));
-    type Clicked = unsafe extern "C" fn(*mut gtk::GtkButton, *mut c_void);
-    gobject::g_signal_connect_data(btn.cast(), c"clicked".as_ptr(),
-                                   Some(std::mem::transmute::<Clicked, unsafe extern "C" fn()>(on_item_clicked)),
-                                   popover.cast(), None, 0);
-    gtk::gtk_box_append(bx.cast(), btn);
-}
-
-unsafe extern "C" fn unparent_idle(data: *mut c_void) -> gl::gboolean {
-    gtk::gtk_widget_unparent(data.cast());
-    gobject::g_object_unref(data.cast());
-    gl::G_SOURCE_REMOVE
-}
-
-unsafe extern "C" fn on_popover_closed(popover: *mut gtk::GtkPopover, _data: *mut c_void) {
-    gl::g_idle_add(Some(unparent_idle), gobject::g_object_ref(popover.cast()).cast());
+    btn.set_child(Some(&row));
+    btn.set_sensitive(sensitive);
+    let action = Rc::new(action);
+    btn.connect_clicked(glib::clone!(#[weak] popover, move |_| {
+        popover.popdown();
+        // Run after the popover is gone: both open dialogs or rebuild the map
+        let action = action.clone();
+        glib::idle_add_local_once(move || action());
+    }));
+    bx.append(&btn);
 }
 
 /// Pop the menu of workspace idx up at (x, y) of map; close is called for
-/// Close Workspace (workspace_remove())
-///
-/// # Safety
-/// `app` NULL or the application's data, `map` NULL or a widget.
-pub unsafe extern "C" fn workspace_menu_popup(app: *mut AppData, map: *mut Widget, x: f64, y: f64, idx: c_int,
-                                              close: WorkspaceCloseFn) {
-    if app.is_null() || map.is_null() || idx < 0 || idx >= (*app).num_workspaces {
+/// Close Workspace (workspace_remove()); `app` NULL or the application's
+/// data
+pub fn workspace_menu_popup(app: *mut AppData, map: &impl IsA<gtk4::Widget>, x: f64, y: f64, idx: c_int,
+                            close: impl Fn(*mut AppData, c_int) + 'static) {
+    if app.is_null() || idx < 0 || idx >= num_workspaces(app) {
         return;
     }
-    let popover = gtk::gtk_popover_new();
-    gtk::gtk_widget_set_parent(popover, map);
-    gtk::gtk_popover_set_has_arrow(popover.cast(), FALSE);
-    gtk::gtk_popover_set_position(popover.cast(), gtk::GTK_POS_BOTTOM);
-    let rect = gtk4::gdk::ffi::GdkRectangle { x: x as c_int, y: y as c_int, width: 1, height: 1 };
-    gtk::gtk_popover_set_pointing_to(popover.cast(), &rect);
-    gtk::gtk_widget_set_halign(popover, gtk::GTK_ALIGN_START);
+    // SAFETY: the application (step 6)
+    let current = unsafe { (*app).current_ws };
+    let popover = gtk4::Popover::new();
+    popover.set_parent(map);
+    popover.set_has_arrow(false);
+    popover.set_position(gtk4::PositionType::Bottom);
+    popover.set_pointing_to(Some(&gtk4::gdk::Rectangle::new(x as c_int, y as c_int, 1, 1)));
+    popover.set_halign(gtk4::Align::Start);
 
-    let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
-    let save = MenuAction { app, idx, save: true, close };
-    let rm = MenuAction { app, idx, save: false, close };
-    add_item(bx, popover, tr_static("Save as Bookmark…"), std::ptr::null(), save, true);
-    let sep = gtk::gtk_separator_new(gtk::GTK_ORIENTATION_HORIZONTAL);
-    gtk::gtk_widget_set_margin_top(sep, 3);
-    gtk::gtk_widget_set_margin_bottom(sep, 3);
-    gtk::gtk_box_append(bx.cast(), sep);
-    add_item(bx, popover, tr_static("Close Workspace"),
-             if idx == (*app).current_ws { c"Alt+-".as_ptr() } else { std::ptr::null() }, rm,
-             (*app).num_workspaces > 1);
+    let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    let close: Rc<dyn Fn(*mut AppData, c_int)> = Rc::new(close);
+    let c = close.clone();
+    add_item(&bx, &popover, &tr_text("Save as Bookmark…"), None, true, move || run_action(app, idx, true, &*c));
+    let sep = gtk4::Separator::new(gtk4::Orientation::Horizontal);
+    sep.set_margin_top(3);
+    sep.set_margin_bottom(3);
+    bx.append(&sep);
+    add_item(&bx, &popover, &tr_text("Close Workspace"), (idx == current).then_some("Alt+-"), num_workspaces(app) > 1,
+             move || run_action(app, idx, false, &*close));
 
-    gtk::gtk_popover_set_child(popover.cast(), bx);
-    type Closed = unsafe extern "C" fn(*mut gtk::GtkPopover, *mut c_void);
-    gobject::g_signal_connect_data(popover.cast(), c"closed".as_ptr(),
-                                   Some(std::mem::transmute::<Closed, unsafe extern "C" fn()>(on_popover_closed)),
-                                   std::ptr::null_mut(), None, 0);
-    gtk::gtk_popover_popup(popover.cast());
+    popover.set_child(Some(&bx));
+    popover.connect_closed(|popover| {
+        let popover = popover.clone();
+        glib::idle_add_local_once(move || popover.unparent());
+    });
+    popover.popup();
 }

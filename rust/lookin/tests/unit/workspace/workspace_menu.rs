@@ -55,7 +55,7 @@ unsafe extern "C" fn on_save(_app: *mut AppData) {
     SAVES.set(SAVES.get() + 1);
 }
 
-unsafe extern "C" fn on_close(_app: *mut AppData, idx: c_int) {
+fn on_close(_app: *mut AppData, idx: c_int) {
     CLOSES.set(CLOSES.get() + 1);
     CLOSED_IDX.set(idx);
 }
@@ -158,8 +158,13 @@ fn teardown(f: &Fixture) {
 }
 
 fn popup(f: &Fixture, x: f64, y: f64, idx: c_int) {
-    // SAFETY: the fixture's AppData and map
-    unsafe { workspace_menu_popup(f.app, f.map.cast(), x, y, idx, Some(on_close)) };
+    workspace_menu_popup(f.app, &map_of(f), x, y, idx, on_close);
+}
+
+/// The fixture's map, as a widget
+fn map_of(f: &Fixture) -> gtk4::Widget {
+    // SAFETY: the fixture's live map
+    unsafe { gtk4::glib::translate::from_glib_none(f.map) }
 }
 
 fn click(w: *mut GtkWidget) {
@@ -235,11 +240,8 @@ fn out_of_range() {
     let f = setup(2, 0);
     popup(&f, 5.0, 5.0, 2);
     popup(&f, 5.0, 5.0, -1);
-    // SAFETY: NULL is allowed for either
-    unsafe {
-        workspace_menu_popup(null_mut(), f.map.cast(), 5.0, 5.0, 0, Some(on_close));
-        workspace_menu_popup(f.app, null_mut(), 5.0, 5.0, 0, Some(on_close));
-    }
+    // NULL is allowed for the app (the map is a widget)
+    workspace_menu_popup(null_mut(), &map_of(&f), 5.0, 5.0, 0, on_close);
     assert!(popover_of(f.map).is_null());
     teardown(&f);
 }

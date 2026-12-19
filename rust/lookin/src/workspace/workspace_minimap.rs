@@ -229,7 +229,10 @@ unsafe extern "C" fn on_ws_minimap_pressed(gesture: *mut gtk::GtkGestureClick, _
         return;
     }
     if button == BUTTON_SECONDARY {
-        workspace_menu_popup(app, (*view_get(app)).minimap, x, y, idx, Some(workspace_remove));
+        let map: Option<gtk4::Widget> = gtk4::glib::translate::from_glib_none((*view_get(app)).minimap);
+        if let Some(map) = map {
+            workspace_menu_popup(app, &map, x, y, idx, |app, idx| unsafe { workspace_remove(app, idx) });
+        }
     } else if button == BUTTON_MIDDLE {
         workspace_remove(app, idx);
     } else if button == BUTTON_PRIMARY {
