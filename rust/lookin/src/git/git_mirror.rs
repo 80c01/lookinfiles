@@ -6,7 +6,7 @@ use crate::core::app_paths::app_cache_path;
 use crate::core::ssh_process::{
     ssh_process_force_exit, ssh_process_free, ssh_process_get_stdin, ssh_process_get_stdout, ssh_process_wait,
 };
-use crate::core::vfs::{vfs_exec, vfs_spawn};
+use crate::core::vfs::{vfs_exec_output, vfs_spawn};
 use crate::gettext::tr;
 use crate::git::git_remote::git_remote_top;
 use crate::git::git_utils::git_read_head_blob;
@@ -248,22 +248,15 @@ fn busy_leave(root: &[u8]) {
 }
 
 /// The tar's stdin, for the thread that writes the names to it
-struct Feed(*mut c_void);
+struct Feed(Option<gio::OutputStream>);
 // SAFETY: the stream is used by that thread only until it is joined
 unsafe impl Send for Feed {}
 
-extern "C" {
-    fn g_output_stream_write_all(stream: *mut c_void, buffer: *const c_void, count: usize, written: *mut usize,
-                                 cancellable: *mut c_void, error: *mut *mut c_void) -> glib::Gboolean;
-    fn g_output_stream_close(stream: *mut c_void, cancellable: *mut c_void, error: *mut *mut c_void) -> glib::Gboolean;
-}
-
 /// Write names to the stream of feed, then close it
 fn feed_names(feed: Feed, names: &[u8]) {
-    // SAFETY: a GOutputStream that outlives the thread calling this (joined)
-    unsafe {
-        g_output_stream_write_all(feed.0, names.as_ptr().cast(), names.len(), null_mut(), null_mut(), null_mut());
-        g_output_stream_close(feed.0, null_mut(), null_mut());
+    if let Some(stream) = feed.0 {
+        let _ = stream.write_all(names, None::<&gio::Cancellable>);
+        let _ = stream.close(None::<&gio::Cancellable>);
     }
 }
 
@@ -285,8 +278,10 @@ fn copy_files(top: &[u8], names: Vec<u8>, gitdir: &[u8], cancel: Option<&gio::Ca
               -> Result<(), glib_rs::Error> {
     let p = spawn_tar(top)?;
     // SAFETY: the live process; its streams belong to it
-    let (stdin, stdout): (*mut c_void, Option<gio::InputStream>) =
-        unsafe { (ssh_process_get_stdin(p.cast()), from_glib_none(ssh_process_get_stdout(p.cast()) as *mut gio::ffi::GInputStream)) };
+    let (stdin, stdout): (Option<gio::OutputStream>, Option<gio::InputStream>) = unsafe {
+        (from_glib_none(ssh_process_get_stdin(p.cast()) as *mut gio::ffi::GOutputStream),
+         from_glib_none(ssh_process_get_stdout(p.cast()) as *mut gio::ffi::GInputStream))
+    };
     // The names to tar, written while its output is read (both pipes can fill)
     let feed = Feed(stdin);
     let t = std::thread::Builder::new()
@@ -312,20 +307,7 @@ fn copy_files(top: &[u8], names: Vec<u8>, gitdir: &[u8], cancel: Option<&gio::Ca
 
 /// The output of LIST_COMMAND run in top
 fn list(top: &[u8], cancel: Option<&gio::Cancellable>) -> Result<Vec<u8>, glib_rs::Error> {
-    let top = cstring(top);
-    let mut status = 0;
-    let mut out: *mut c_void = null_mut();
-    let mut error: *mut c_void = null_mut();
-    // SAFETY: C strings, a GCancellable or NULL, locations; the output is a
-    // new GBytes or NULL, the error a new GError or NULL
-    let (ran, out): (bool, Option<glib_rs::Bytes>) = unsafe {
-        let ran = vfs_exec(top.as_ptr(), LIST_COMMAND.as_ptr(), null_mut(), cancel.map_or(null_mut(), |c| c.as_ptr().cast()),
-                           &mut status, &mut out, &mut error) != 0;
-        (ran, from_glib_full(out as *mut glib_rs::ffi::GBytes))
-    };
-    if !ran {
-        return Err(take_error(error));
-    }
+    let (out, status) = vfs_exec_output(top, LIST_COMMAND.to_bytes(), cancel)?;
     let data = out.as_deref().unwrap_or_default().to_vec();
     if status != 0 || data.is_empty() {
         return Err(io_error(gio::IOErrorEnum::NotFound, &tr("no Git repository there")));
