@@ -6,6 +6,7 @@
 //! root done so far. Read only.
 //!
 
+use super::disk_usage_map::NameHandler;
 use crate::core::app_types::AppData;
 use crate::core::disk_scan::{disk_node_other_files_count, disk_node_other_files_size, disk_node_path, DiskFile,
                              DiskNode, DiskScanSnapshot};
@@ -117,15 +118,23 @@ pub struct DiskUsageListHandlers {
     pub data: *mut c_void,
 }
 
-/// The handlers as closures
+/// What the rows ask, as closures
 #[derive(Default)]
-struct Handlers {
-    activate: Option<Box<dyn Fn(*mut DiskNode, Option<&CStr>)>>,
-    up: Option<Box<dyn Fn()>>,
-    reveal: Option<Box<dyn Fn(Option<&CStr>)>>,
-    exclude: Option<Box<dyn Fn(Option<&CStr>)>>,
-    selected: Option<Box<dyn Fn(Option<&CStr>)>>,
+pub struct DiskUsageListFns {
+    /// Enter or a double click: the folder (NULL for a file, or while the
+    /// tree is read) and the full path
+    pub activate: Option<Box<dyn Fn(*mut DiskNode, Option<&CStr>)>>,
+    /// Backspace, Alt+Up, Left: the parent folder
+    pub up: Option<Box<dyn Fn()>>,
+    /// Show in Explorer
+    pub reveal: Option<Box<dyn Fn(Option<&CStr>)>>,
+    /// Exclude from the Calculation (None: not in the menu)
+    pub exclude: Option<Box<dyn Fn(Option<&CStr>)>>,
+    /// The selection changed: the name of the row, None for none
+    pub selected: Option<Box<dyn Fn(Option<&CStr>)>>,
 }
+
+type Handlers = DiskUsageListFns;
 
 fn opt_ptr(s: Option<&CStr>) -> *const c_char {
     s.map_or(std::ptr::null(), CStr::as_ptr)
@@ -138,18 +147,21 @@ fn opt_ptr(s: Option<&CStr>) -> *const c_char {
 unsafe fn handlers_of(h: &DiskUsageListHandlers) -> Handlers {
     let data = h.data;
     type Path = Box<dyn Fn(Option<&CStr>)>;
-    let path = |f: unsafe extern "C" fn(*mut c_void, *const c_char)| {
-        Box::new(move |p: Option<&CStr>| unsafe { f(data, opt_ptr(p)) }) as Path
-    };
-    Handlers {
-        activate: h.activate.map(|f| {
-            Box::new(move |n: *mut DiskNode, p: Option<&CStr>| unsafe { f(data, n, opt_ptr(p)) })
-                as Box<dyn Fn(*mut DiskNode, Option<&CStr>)>
-        }),
-        up: h.up.map(|f| Box::new(move || unsafe { f(data) }) as Box<dyn Fn()>),
-        reveal: h.reveal.map(path),
-        exclude: h.exclude.map(path),
-        selected: h.selected.map(path),
+    // SAFETY: the caller's functions take data (the closures inside call them)
+    unsafe {
+        let path = |f: NameHandler| {
+            Box::new(move |p: Option<&CStr>| f(data, opt_ptr(p))) as Path
+        };
+        Handlers {
+            activate: h.activate.map(|f| {
+                Box::new(move |n: *mut DiskNode, p: Option<&CStr>| f(data, n, opt_ptr(p)))
+                    as Box<dyn Fn(*mut DiskNode, Option<&CStr>)>
+            }),
+            up: h.up.map(|f| Box::new(move || f(data)) as Box<dyn Fn()>),
+            reveal: h.reveal.map(path),
+            exclude: h.exclude.map(path),
+            selected: h.selected.map(path),
+        }
     }
 }
 
@@ -493,7 +505,14 @@ fn state(list: &gtk4::Widget) -> Option<Rc<DuList>> {
 /// `app` is the application's data; the functions of `handlers` take its
 /// data, alive as long as the list.
 pub unsafe fn disk_usage_list_new(app: *mut AppData, handlers: Option<&DiskUsageListHandlers>) -> gtk4::Widget {
-    let handlers = handlers.map(|h| handlers_of(h)).unwrap_or_default();
+    disk_usage_list_new_with(app, handlers.map(|h| handlers_of(h)).unwrap_or_default())
+}
+
+/// disk_usage_list_new() with closures
+///
+/// # Safety
+/// `app` is the application's data, alive as long as the list.
+pub unsafe fn disk_usage_list_new_with(app: *mut AppData, handlers: DiskUsageListFns) -> gtk4::Widget {
     let store = gio::ListStore::new::<DuRow>();
     let view = gtk4::ColumnView::new(None::<gtk4::SelectionModel>);
     view.set_widget_name("disk-usage-list");

@@ -599,13 +599,25 @@ pub unsafe fn disk_usage_stats_show(stats: &gtk4::Widget, scan: *const DiskScan,
 /// The functions take `data`, alive as long as the panel.
 pub unsafe fn disk_usage_stats_new(reveal: Reveal, filter: Filter, search: DiskUsageSearch, data: *mut c_void)
                                    -> gtk4::Widget {
+    // SAFETY: the caller's functions take data (the closures inside call them)
+    unsafe {
+        disk_usage_stats_new_with(
+            reveal.map(|f| Rc::new(move |path: &CStr| f(data, path.as_ptr())) as Rc<dyn Fn(&CStr)>),
+            filter.map(|f| Rc::new(move |mode: c_int| f(data, mode)) as Rc<dyn Fn(c_int)>),
+            disk_usage_search_fn(search, data))
+    }
+}
+
+/// disk_usage_stats_new() with closures
+pub fn disk_usage_stats_new_with(reveal: Option<Rc<dyn Fn(&CStr)>>, filter: Option<Rc<dyn Fn(c_int)>>,
+                                 search: Option<DiskUsageSearchFn>) -> gtk4::Widget {
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
     bx.add_css_class("du-stats");
     let ds = Rc::new(DuStats {
         bx: bx.clone(),
-        reveal: reveal.map(|f| Rc::new(move |path: &CStr| unsafe { f(data, path.as_ptr()) }) as Rc<dyn Fn(&CStr)>),
-        filter: filter.map(|f| Rc::new(move |mode: c_int| unsafe { f(data, mode) }) as Rc<dyn Fn(c_int)>),
-        search: disk_usage_search_fn(search, data),
+        reveal,
+        filter,
+        search,
         root: RefCell::new(None),
         sizes: Cell::new([DiskTally { size: 0, count: 0 }; SIZE_COUNT]),
     });
@@ -614,6 +626,7 @@ pub unsafe fn disk_usage_stats_new(reveal: Reveal, filter: Filter, search: DiskU
     scroll.set_vexpand(true);
     scroll.set_child(Some(&bx));
     set_rust_data(&scroll, STATS_KEY, ds);
-    disk_usage_stats_show(scroll.upcast_ref(), null(), None, GIT_FILTER_NONE);
+    // SAFETY: no scan
+    unsafe { disk_usage_stats_show(scroll.upcast_ref(), null(), None, GIT_FILTER_NONE) };
     scroll.upcast()
 }

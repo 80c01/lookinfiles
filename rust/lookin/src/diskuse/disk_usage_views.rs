@@ -4,10 +4,11 @@
 //! (disk_usage_charts.rs), all of the folder shown, chosen by three linked
 //! buttons above them or in turn with v.
 
-use super::disk_usage_charts::{disk_usage_charts_new, disk_usage_charts_show, disk_usage_search_fn, DiskUsageSearch};
-use super::disk_usage_map::{disk_usage_map_c_handlers, disk_usage_map_new, disk_usage_map_select, disk_usage_map_show};
+use super::disk_usage_charts::{disk_usage_charts_new, disk_usage_charts_show, disk_usage_search_fn, DiskUsageSearch,
+                               DiskUsageSearchFn};
+use super::disk_usage_map::{disk_usage_map_new, disk_usage_map_select, disk_usage_map_show, DiskUsageMapHandlers};
 use super::disk_usage_wheel::{disk_usage_wheel_c_handlers, disk_usage_wheel_new, disk_usage_wheel_select,
-                              disk_usage_wheel_show};
+                              disk_usage_wheel_show, DiskUsageWheelHandlers};
 use crate::core::disk_scan::DiskNode;
 use crate::gettext::tr;
 use crate::gtk_glue::{rust_data, set_rust_data};
@@ -72,9 +73,17 @@ fn view_button(label: &str, tooltip: &str) -> gtk4::ToggleButton {
 pub unsafe fn disk_usage_views_new(handlers: Option<&DiskUsageViewsHandlers>) -> gtk4::Widget {
     let h = handlers.copied().unwrap_or(DiskUsageViewsHandlers { selected: None, open: None, reveal: None, up: None,
                                                                  search: None, data: std::ptr::null_mut() });
-    let map = disk_usage_map_new(disk_usage_map_c_handlers(h.selected, h.open, h.reveal, h.data));
-    let wheel = disk_usage_wheel_new(disk_usage_wheel_c_handlers(h.selected, h.open, h.reveal, h.up, h.data));
-    let charts = disk_usage_charts_new(disk_usage_search_fn(h.search, h.data));
+    disk_usage_views_new_with(disk_usage_wheel_c_handlers(h.selected, h.open, h.reveal, h.up, h.data),
+                              disk_usage_search_fn(h.search, h.data))
+}
+
+/// disk_usage_views_new() with closures: the clicks of the treemap and the
+/// wheel (the treemap takes all but up), the search of the histograms
+pub fn disk_usage_views_new_with(clicks: DiskUsageWheelHandlers, search: Option<DiskUsageSearchFn>) -> gtk4::Widget {
+    let map = disk_usage_map_new(DiskUsageMapHandlers { selected: clicks.selected.clone(), open: clicks.open.clone(),
+                                                        reveal: clicks.reveal.clone() });
+    let wheel = disk_usage_wheel_new(clicks);
+    let charts = disk_usage_charts_new(search);
 
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     bx.add_css_class("du-views");
