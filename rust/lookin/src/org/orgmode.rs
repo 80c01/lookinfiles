@@ -27,7 +27,7 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_uint, CStr};
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 
 use TagVal::{D, I, S};
 use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
@@ -38,26 +38,12 @@ use gtk4::pango::ffi::PANGO_UNDERLINE_SINGLE as UNDERLINE_SINGLE;
 const ORG_LANG_XML: &str = include_str!("org.lang");
 
 /// Install the GtkSourceView 5 org.lang syntax spec (rewrite an older one)
-pub extern "C" fn orgmode_install_gtksourceview_spec() {
-    // SAFETY: GLib calls on C strings made here
-    unsafe {
-        let spec_dir = gffi::g_build_filename(
-            gffi::g_get_user_data_dir(),
-            c"gtksourceview-5".as_ptr(),
-            c"language-specs".as_ptr(),
-            null::<c_char>(),
-        );
-        gffi::g_mkdir_with_parents(spec_dir, 0o755);
-        let lang_file = gffi::g_build_filename(spec_dir, c"org.lang".as_ptr(), null::<c_char>());
-        let mut current: *mut c_char = null_mut();
-        let same = gffi::g_file_get_contents(lang_file, (&mut current as *mut *mut c_char).cast(), null_mut(), null_mut()) != 0
-            && g::cstr(current) == Some(ORG_LANG_XML.as_bytes());
-        if !same {
-            gffi::g_file_set_contents(lang_file, ORG_LANG_XML.as_ptr().cast(), ORG_LANG_XML.len() as isize, null_mut());
-        }
-        g::g_free(current.cast());
-        g::g_free(lang_file.cast());
-        g::g_free(spec_dir.cast());
+pub fn orgmode_install_gtksourceview_spec() {
+    let spec_dir = gtk4::glib::user_data_dir().join("gtksourceview-5").join("language-specs");
+    gtk4::glib::mkdir_with_parents(&spec_dir, 0o755);
+    let lang_file = spec_dir.join("org.lang");
+    if std::fs::read(&lang_file).ok().as_deref() != Some(ORG_LANG_XML.as_bytes()) {
+        let _ = gtk4::glib::file_set_contents(&lang_file, ORG_LANG_XML.as_bytes());
     }
 }
 
