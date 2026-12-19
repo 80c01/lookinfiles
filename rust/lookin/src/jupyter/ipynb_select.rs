@@ -118,8 +118,7 @@ pub fn ipynb_select_extend_to(t: &IpynbTab, index: c_uint) {
 /// Select to the next cell shown after the current one (step 1) or before
 /// it (step -1)
 pub fn ipynb_select_extend(t: &IpynbTab, step: c_int) {
-    // SAFETY: the tab, alive (borrowed)
-    let to = unsafe { ipynb_fold_step(t, t.current.get(), step) };
+    let to = ipynb_fold_step(t, t.current.get(), step);
     ipynb_select_extend_to(t, to);
 }
 

@@ -115,8 +115,8 @@ pub unsafe fn ipynb_tab_focus_cell(t: &IpynbTab, index: c_uint) {
     let note = ipynb_fold_source_note(&*t, index);
     gtk::gtk_widget_grab_focus(if !rendered.is_null() {
         rendered
-    } else if !note.is_null() {
-        note
+    } else if let Some(note) = &note {
+        gtk4::glib::object::ObjectType::as_ptr(note)
     } else {
         view_index(&*t, index)
     });
@@ -606,10 +606,13 @@ unsafe extern "C" fn queue_resize(view: *mut Widget) {
     gtk::gtk_widget_queue_resize(view);
 }
 
+/// The cell at index, a reference the caller owns (not floating: the Rust
+/// code of the cell's parts may take and drop references to it)
 unsafe fn build_cell(t: &IpynbTab, index: c_uint) -> *mut Widget {
     let t = std::ptr::from_ref(t).cast_mut();
     let kind = (*t).doc.borrow().cell_type(index);
     let cell = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
+    gobject::g_object_ref_sink(cell.cast());
     gtk::gtk_widget_add_css_class(cell, c"ipynb-cell".as_ptr());
 
     // Head: prompt, type, actions
@@ -713,7 +716,7 @@ unsafe fn build_cell(t: &IpynbTab, index: c_uint) -> *mut Widget {
         let rendered = rendered_view_new(&*t, index);
         gtk::gtk_box_append(cell.cast(), gtk::gtk_widget_get_parent(rendered));
         set_data(view.cast(), CELL_RENDERED_KEY, rendered.cast());
-        ipynb_fold_add_heading(&*t, index, view, head, cell);
+        ipynb_fold_add_heading(&*t, index, &gtk4::glib::translate::from_glib_borrow::<_, gtk4::Box>(head.cast()), &gtk4::glib::translate::from_glib_borrow::<_, gtk4::Box>(cell.cast()));
         if !(*t).editing.contains((*t).doc.borrow().cell_key(index)) {
             show_markdown(&*t, index, true);
         }
@@ -721,9 +724,10 @@ unsafe fn build_cell(t: &IpynbTab, index: c_uint) -> *mut Widget {
 
     if kind == IPYNB_CELL_CODE {
         ipynb_complete_attach(&*t, view);
-        ipynb_fold_add_source(&*t, index, view, head, cell);
+        ipynb_fold_add_source(&*t, index, &gtk4::glib::translate::from_glib_borrow::<_, gtk4::Widget>(view), &gtk4::glib::translate::from_glib_borrow::<_, gtk4::Box>(head.cast()), &gtk4::glib::translate::from_glib_borrow::<_, gtk4::Box>(cell.cast()));
         let outputs = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 4);
-        gtk::gtk_box_append(cell.cast(), ipynb_fold_outputs_wrap(&*t, index, view, outputs));
+        let area = ipynb_fold_outputs_wrap(&*t, index, &gtk4::glib::translate::from_glib_borrow::<_, gtk4::Widget>(outputs));
+        gtk::gtk_box_append(cell.cast(), gtk4::glib::object::ObjectType::as_ptr(&area).cast());
         fill_outputs(&*t, index, outputs);
         set_data(view.cast(), CELL_PROMPT_KEY, prompt.cast());
         set_data(view.cast(), CELL_OUTPUTS_KEY, outputs.cast());
@@ -828,7 +832,9 @@ pub(crate) unsafe fn rebuild(t: &IpynbTab) {
     (*t).views.clear();
     let mut i = 0;
     while i < ((*t).doc.borrow().n_cells() as c_uint) {
-        gtk::gtk_box_append((*t).cells_box.get().cast(), build_cell(&*t, i));
+        let cell = build_cell(&*t, i);
+        gtk::gtk_box_append((*t).cells_box.get().cast(), cell);
+        gobject::g_object_unref(cell.cast());
         i += 1;
     }
     ipynb_fold_apply(&*t);

@@ -75,14 +75,15 @@ unsafe fn fold_tab() -> (*mut IpynbTab, *mut g::GtkWidget) {
             let cell = g::gtk_widget_get_parent(view);
             let head = g::gtk_widget_get_first_child(cell);
             if ipynb_doc_cell_type((*t).doc.get().cast(), i) == (IPYNB_CELL_MARKDOWN as i32) {
-                ipynb_fold_add_heading(&*t, i, view, head, cell);
+                ipynb_fold_add_heading(&*t, i, &glib::translate::from_glib_borrow::<_, gtk4::Box>(head.cast()), &glib::translate::from_glib_borrow::<_, gtk4::Box>(cell.cast()));
             } else {
-                ipynb_fold_add_source(&*t, i, view, head, cell);
+                ipynb_fold_add_source(&*t, i, &glib::translate::from_glib_borrow::<_, gtk4::Widget>(view), &glib::translate::from_glib_borrow::<_, gtk4::Box>(head.cast()), &glib::translate::from_glib_borrow::<_, gtk4::Box>(cell.cast()));
                 let out = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
                 OUTPUTS_OF.with(|o| o[i as usize].set(out));
                 g::gtk_box_append(out.cast(), g::gtk_label_new(c"out 1".as_ptr()));
                 g::gtk_box_append(out.cast(), g::gtk_label_new(c"out 2".as_ptr()));
-                g::gtk_box_append(cell.cast(), ipynb_fold_outputs_wrap(&*t, i, view, out));
+                let area = ipynb_fold_outputs_wrap(&*t, i, &glib::translate::from_glib_borrow::<_, gtk4::Widget>(out));
+                g::gtk_box_append(cell.cast(), glib::object::ObjectType::as_ptr(&area).cast());
                 ipynb_fold_refresh_outputs(&*t, i, 2);
             }
         }
@@ -222,15 +223,15 @@ fn sections() {
         assert_shown(t, "111011");
         assert_eq!(button_label(find_class(cell_of(t, 2), c"ipynb-fold-note")), Some("1 cell hidden"));
         take_calls();
-        assert!(ipynb_fold_reveal(&*t, 3) != 0);
+        assert!(ipynb_fold_reveal(&*t, 3));
         assert_shown(t, "111111");
-        assert_eq!(ipynb_fold_reveal(&*t, 3), 0);
-        assert_eq!(ipynb_fold_reveal(&*t, 9), 0);
+        assert!(!ipynb_fold_reveal(&*t, 3));
+        assert!(!ipynb_fold_reveal(&*t, 9));
         // Only the sections holding the cell unfolded
         ipynb_fold_toggle_section(&*t, 2);
         ipynb_fold_toggle_section(&*t, 4);
         assert_shown(t, "111010");
-        assert!(ipynb_fold_reveal(&*t, 5) != 0);
+        assert!(ipynb_fold_reveal(&*t, 5));
         assert_shown(t, "111011");
         ipynb_fold_toggle_section(&*t, 2);
         assert_shown(t, "111111");
@@ -268,7 +269,7 @@ fn source() {
         assert_eq!(arrow_icon(arrow), Some("pan-down-symbolic"));
         assert_eq!(tooltip(arrow), Some("Hide Code"));
         assert!(!visible(note));
-        assert!(ipynb_fold_source_note(&*t, 1).is_null());
+        assert!(ipynb_fold_source_note(&*t, 1).is_none());
         // Folded with the focus in the code: the focus goes to the note
         spin(50);
         g::gtk_widget_grab_focus(view);
@@ -277,7 +278,7 @@ fn source() {
         assert_calls("focus(1,0) status(Modified,0) info"); // the note focused: the cell count shown again
         assert!(flag(t, 1, IPYNB_FLAG_SOURCE_HIDDEN as i32));
         assert!(!visible(view));
-        assert!(ipynb_fold_source_note(&*t, 1) == note);
+        assert!(ipynb_fold_source_note(&*t, 1).is_some_and(|n| glib::object::ObjectType::as_ptr(&n) == note));
         assert!(g::gtk_widget_has_focus(note) != 0);
         assert_eq!((*t).current.get(), 1); // the note tracked
         assert_eq!(arrow_icon(arrow), Some("pan-end-symbolic"));
@@ -305,9 +306,9 @@ fn source() {
         // Folded by the notebook (as read): shown folded once refreshed
         ipynb_doc_set_cell_flag((*t).doc.get().cast(), 3, IPYNB_FLAG_SOURCE_HIDDEN as i32, 1);
         ipynb_fold_refresh_source(&*t, 3);
-        assert!(!ipynb_fold_source_note(&*t, 3).is_null());
-        assert!(ipynb_fold_source_note(&*t, 0).is_null()); // a heading
-        assert!(ipynb_fold_source_note(&*t, 9).is_null());
+        assert!(ipynb_fold_source_note(&*t, 3).is_some());
+        assert!(ipynb_fold_source_note(&*t, 0).is_none()); // a heading
+        assert!(ipynb_fold_source_note(&*t, 9).is_none());
         done(t, win);
     }
 }

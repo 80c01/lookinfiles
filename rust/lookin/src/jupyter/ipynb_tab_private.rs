@@ -402,7 +402,7 @@ impl KeySet {
 
 /// The source views of the cells (or their rendered views), by index
 #[derive(Default)]
-pub struct Views(std::cell::RefCell<Vec<gtk4::Widget>>);
+pub struct Views(std::cell::RefCell<Vec<(gtk4::Widget, Rc<CellFold>)>>);
 
 impl Views {
     pub fn len(&self) -> c_uint {
@@ -415,22 +415,27 @@ impl Views {
 
     /// The view at index, None past the end
     pub fn at(&self, index: usize) -> Option<gtk4::Widget> {
-        self.0.borrow().get(index).cloned()
+        self.0.borrow().get(index).map(|(v, _)| v.clone())
+    }
+
+    /// The folding widgets of the cell at index (ipynb_fold.rs)
+    pub fn fold(&self, index: c_uint) -> Option<Rc<CellFold>> {
+        self.0.borrow().get(index as usize).map(|(_, f)| f.clone())
     }
 
     /// The view at index for the callers still on raw widgets (held by the
     /// tab), NULL past the end
     pub fn raw(&self, index: usize) -> *mut GtkWidget {
-        self.0.borrow().get(index).map_or(null_mut(), |w| w.to_glib_none().0)
+        self.0.borrow().get(index).map_or(null_mut(), |(w, _)| w.to_glib_none().0)
     }
 
     /// The index of view, if it is one
     pub fn index_of(&self, view: &gtk4::Widget) -> Option<usize> {
-        self.0.borrow().iter().position(|v| v == view)
+        self.0.borrow().iter().position(|(v, _)| v == view)
     }
 
     pub fn push(&self, view: &gtk4::Widget) {
-        self.0.borrow_mut().push(view.clone());
+        self.0.borrow_mut().push((view.clone(), Rc::default()));
     }
 
     pub fn clear(&self) {
@@ -478,6 +483,7 @@ pub unsafe fn set_data(object: *mut c_void, key: &CStr, data: *mut c_void) {
 }
 
 pub use crate::jupyter::ipynb_fold::ipynb_fold_step;
+use crate::jupyter::ipynb_fold::CellFold;
 pub use crate::jupyter::ipynb_save::{ipynb_save_as, ipynb_tab_mark_changed, ipynb_tab_save_now};
 pub use crate::jupyter::ipynb_select::{
     ipynb_select_clear, ipynb_select_copy, ipynb_select_count_at, ipynb_select_cut, ipynb_select_delete,
