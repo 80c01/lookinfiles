@@ -19,7 +19,7 @@ use crate::core::app_types::EditorTab;
 use crate::core::remote_path::remote_path_display;
 use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MOVE_DOWN, EDITOR_MOVE_RIGHT};
 use crate::editor::editor_info::editor_info_clear_diag_classes;
-use crate::editor::editor_modes_private::{tag_strings, EditorModeState, EmacsMiniMode, EmacsPromptFunc,
+use crate::editor::editor_modes_private::{obj_ref, EditorModeState, EmacsIsearchStep, EmacsMiniMode, EmacsPromptFunc,
                                           EMACS_MINI_CALLBACK, EMACS_MINI_GOTO_LINE, EMACS_MINI_ISEARCH_BWD,
                                           EMACS_MINI_ISEARCH_FWD, EMACS_MINI_MX, EMACS_MINI_NONE,
                                           EMACS_MINI_QUERY_REPLACE_FIND, EMACS_MINI_QUERY_REPLACE_REP,
@@ -32,9 +32,10 @@ use crate::editor::editor_watch::{editor_watch_check_tab, editor_watch_disk_chan
 use crate::explorer::nav_keys;
 use crate::games::editor_dunnet::{editor_dunnet_handle_key, editor_dunnet_is_dungeon, editor_dunnet_open};
 use crate::glib::{cstr, Gboolean, FALSE, TRUE};
+use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::search::quick_open::quick_open_show;
 use gtk4::ffi as gtk;
-use gtk4::ffi::{GtkTextIter, GtkTextTag, GtkWidget};
+use gtk4::ffi::{GtkTextIter, GtkWidget};
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
@@ -43,7 +44,7 @@ use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use gtk4::Widget;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 
 // Case conversion modes (editor_modes.rs)
 use crate::editor::editor_modes::{CASE_CAPITALIZE, CASE_LOWER, CASE_UPPER};
@@ -51,7 +52,7 @@ use crate::editor::editor_modes::{CASE_CAPITALIZE, CASE_LOWER, CASE_UPPER};
 const ISEARCH_TAG: &CStr = c"emacs_isearch";
 const ISEARCH_LAZY_TAG: &CStr = c"emacs_isearch_lazy";
 const ISEARCH_MAX_LAZY: c_int = 10000;
-const ISEARCH_QUERY_KEY: &CStr = c"isearch-query";
+const ISEARCH_QUERY_KEY: &str = "isearch-query";
 
 fn key(k: c_int) -> c_uint {
     k as c_uint
@@ -104,157 +105,143 @@ pub unsafe extern "C" fn emacs_echo(tab: *mut EditorTab, msg: *const c_char) {
 // Incremental search (C-s / C-r), as in Emacs
 // ---------------------------------------------------------------------------
 
-/// One step of the search, for DEL (emacs_is_steps; freed by editor_modes.c)
-#[repr(C)]
-struct EmacsIsearchStep {
-    query: *mut c_char,
-    ms: c_int,
-    me: c_int,
-    has: Gboolean,
-    failing: Gboolean,
-    wrapped: Gboolean,
-    forward: Gboolean,
-}
-
 unsafe fn is_isearch(st: *mut EditorModeState) -> bool {
     (*st).emacs_mini_mode == EMACS_MINI_ISEARCH_FWD || (*st).emacs_mini_mode == EMACS_MINI_ISEARCH_BWD
 }
 
-unsafe extern "C" fn isearch_step_clear(data: *mut c_void) {
-    glib::g_free((*(data as *mut EmacsIsearchStep)).query.cast());
-}
-
 /// Case-insensitive unless the query has an upper-case letter
-unsafe fn isearch_flags(q: *const c_char) -> gtk::GtkTextSearchFlags {
-    let mut p = q;
-    while *p != 0 {
-        if glib::g_unichar_isupper(glib::g_utf8_get_char(p)) != FALSE {
-            return gtk::GTK_TEXT_SEARCH_TEXT_ONLY;
-        }
-        p = glib::g_utf8_offset_to_pointer(p, 1);
+fn isearch_flags(q: &str) -> gtk4::TextSearchFlags {
+    // SAFETY: a pure GLib function of a character
+    if q.chars().any(|c| unsafe { glib::g_unichar_isupper(c as u32) } != FALSE) {
+        gtk4::TextSearchFlags::TEXT_ONLY
+    } else {
+        gtk4::TextSearchFlags::TEXT_ONLY | gtk4::TextSearchFlags::CASE_INSENSITIVE
     }
-    gtk::GTK_TEXT_SEARCH_TEXT_ONLY | gtk::GTK_TEXT_SEARCH_CASE_INSENSITIVE
 }
 
-unsafe fn isearch_query(st: *mut EditorModeState) -> *const c_char {
-    gtk::gtk_editable_get_text((*st).emacs_mb_entry.cast())
+/// The buffer, view and minibuffer entry of tab
+struct Isearch {
+    buffer: gtk4::TextBuffer,
+    view: Option<gtk4::TextView>,
+    entry: Option<gtk4::Editable>,
+}
+
+unsafe fn isearch_of(tab: *mut EditorTab, st: *mut EditorModeState) -> Option<Isearch> {
+    Some(Isearch {
+        buffer: obj_ref((*tab).buffer.cast())?,
+        view: obj_ref((*tab).view.cast()),
+        entry: obj_ref((*st).emacs_mb_entry.cast()),
+    })
+}
+
+unsafe fn isearch_query(st: *mut EditorModeState) -> String {
+    obj_ref::<gtk4::Editable>((*st).emacs_mb_entry.cast()).map(|e| e.text().to_string()).unwrap_or_default()
 }
 
 /// Search q from offset from; forward finds a match starting at or after
 /// it, backward one ending at or before it
-unsafe fn isearch_find(tab: *mut EditorTab, q: *const c_char, from: c_int, forward: bool) -> Option<(c_int, c_int)> {
-    let it = offset_iter(tab, from);
-    let (mut s, mut e) = (iter(), iter());
+fn isearch_find(buffer: &gtk4::TextBuffer, q: &str, from: c_int, forward: bool) -> Option<(c_int, c_int)> {
+    let it = buffer.iter_at_offset(from);
     let found = if forward {
-        gtk::gtk_text_iter_forward_search(&it, q, isearch_flags(q), &mut s, &mut e, null())
+        it.forward_search(q, isearch_flags(q), None)
     } else {
-        gtk::gtk_text_iter_backward_search(&it, q, isearch_flags(q), &mut s, &mut e, null())
+        it.backward_search(q, isearch_flags(q), None)
     };
-    if found == FALSE {
-        return None;
-    }
-    Some((gtk::gtk_text_iter_get_offset(&s), gtk::gtk_text_iter_get_offset(&e)))
+    found.map(|(s, e)| (s.offset(), e.offset()))
 }
 
 /// bg: a palette role ("@editor_match")
-unsafe fn isearch_tag(b: *mut gtk::GtkTextBuffer, name: &CStr, bg: &CStr) -> *mut GtkTextTag {
-    let table = gtk::gtk_text_buffer_get_tag_table(b);
-    let t = tag_strings(b, name, true, &[(c"background", bg)]);
+fn isearch_tag(b: &gtk4::TextBuffer, name: &CStr, bg: &CStr) -> gtk4::TextTag {
+    let t = crate::theme::text_tags::text_tag_create(b, Some(name), true,
+                                                      &[(c"background", crate::theme::text_tags::TagVal::S(bg))]);
     // Above the syntax highlighting and the selection-like tags
-    gtk::gtk_text_tag_set_priority(t, gtk::gtk_text_tag_table_get_size(table) - 1);
+    t.set_priority(b.tag_table().size() - 1);
     t
 }
 
-unsafe fn isearch_clear_highlight(tab: *mut EditorTab) {
-    let (mut s, mut e) = (iter(), iter());
-    gtk::gtk_text_buffer_get_bounds((*tab).buffer, &mut s, &mut e);
-    let table = gtk::gtk_text_buffer_get_tag_table((*tab).buffer);
+fn isearch_clear_highlight(buffer: &gtk4::TextBuffer) {
+    let (s, e) = buffer.bounds();
     for name in [ISEARCH_TAG, ISEARCH_LAZY_TAG] {
-        let t = gtk::gtk_text_tag_table_lookup(table, name.as_ptr());
-        if !t.is_null() {
-            gtk::gtk_text_buffer_remove_tag((*tab).buffer, t, &s, &e);
+        if let Some(t) = buffer.tag_table().lookup(name.to_str().unwrap_or_default()) {
+            buffer.remove_tag(&t, &s, &e);
         }
     }
 }
 
 /// Show the search state: prompt, highlighted matches, match count, cursor
 unsafe fn isearch_update(tab: *mut EditorTab, st: *mut EditorModeState) {
+    let Some(is) = isearch_of(tab, st) else { return };
     let q = isearch_query(st);
     // "Failing wrapped I-search backward: "
-    let failing = (*st).emacs_is_failing != FALSE && *q != 0;
-    let wrapped = if (*st).emacs_is_wrapped != FALSE {
-        if failing {
-            c"wrapped "
-        } else {
-            c"Wrapped "
-        }
-    } else {
-        c""
+    let failing = (*st).emacs_is_failing != FALSE && !q.is_empty();
+    let wrapped = match ((*st).emacs_is_wrapped != FALSE, failing) {
+        (true, true) => "wrapped ",
+        (true, false) => "Wrapped ",
+        _ => "",
     };
-    let prompt = glib::g_strdup_printf(c"%s%s%s%s: ".as_ptr(),
-                                       if failing { c"Failing ".as_ptr() } else { c"".as_ptr() },
-                                       wrapped.as_ptr(),
-                                       c"I-search".as_ptr(),
-                                       if (*st).emacs_is_forward != FALSE { c"".as_ptr() } else { c" backward".as_ptr() });
-    gtk::gtk_label_set_text((*st).emacs_mb_prompt.cast(), prompt);
-    glib::g_free(prompt.cast());
+    let prompt = format!("{}{wrapped}I-search{}: ", if failing { "Failing " } else { "" },
+                         if (*st).emacs_is_forward != FALSE { "" } else { " backward" });
+    if let Some(l) = obj_ref::<gtk4::Label>((*st).emacs_mb_prompt.cast()) {
+        l.set_text(&prompt);
+    }
     // The query this state belongs to: a typed character pushes it (DEL)
-    gobject::g_object_set_data_full((*st).emacs_mb_entry.cast(), ISEARCH_QUERY_KEY.as_ptr(), glib::g_strdup(q).cast(),
-                                    Some(glib::g_free));
+    if let Some(e) = &is.entry {
+        set_rust_data(e, ISEARCH_QUERY_KEY, std::rc::Rc::new(q.clone()));
+    }
 
-    isearch_clear_highlight(tab);
+    let buffer = &is.buffer;
+    isearch_clear_highlight(buffer);
     let (mut total, mut index) = (0, 0);
-    if *q != 0 {
-        let lazy = isearch_tag((*tab).buffer, ISEARCH_LAZY_TAG, c"@editor_match");
-        let (mut it, mut s, mut e) = (iter(), iter(), iter());
-        gtk::gtk_text_buffer_get_start_iter((*tab).buffer, &mut it);
-        while total < ISEARCH_MAX_LAZY
-              && gtk::gtk_text_iter_forward_search(&it, q, isearch_flags(q), &mut s, &mut e, null()) != FALSE
-        {
+    if !q.is_empty() {
+        let lazy = isearch_tag(buffer, ISEARCH_LAZY_TAG, c"@editor_match");
+        let mut it = buffer.start_iter();
+        while total < ISEARCH_MAX_LAZY {
+            let Some((s, mut e)) = it.forward_search(&q, isearch_flags(&q), None) else { break };
             total += 1;
-            if (*st).emacs_is_has != FALSE && gtk::gtk_text_iter_get_offset(&s) <= (*st).emacs_is_ms {
+            if (*st).emacs_is_has != FALSE && s.offset() <= (*st).emacs_is_ms {
                 index = total;
             }
-            gtk::gtk_text_buffer_apply_tag((*tab).buffer, lazy, &s, &e);
-            if gtk::gtk_text_iter_equal(&s, &e) != FALSE && gtk::gtk_text_iter_forward_char(&mut e) == FALSE {
+            buffer.apply_tag(&lazy, &s, &e);
+            if s == e && !e.forward_char() {
                 break;
             }
             it = e;
         }
     }
-    let cur = if (*st).emacs_is_has != FALSE {
-        let s = offset_iter(tab, (*st).emacs_is_ms);
-        let e = offset_iter(tab, (*st).emacs_is_me);
-        gtk::gtk_text_buffer_apply_tag((*tab).buffer, isearch_tag((*tab).buffer, ISEARCH_TAG, c"@editor_match_current"),
-                                       &s, &e);
+    let mut cur = if (*st).emacs_is_has != FALSE {
+        let s = buffer.iter_at_offset((*st).emacs_is_ms);
+        let e = buffer.iter_at_offset((*st).emacs_is_me);
+        buffer.apply_tag(&isearch_tag(buffer, ISEARCH_TAG, c"@editor_match_current"), &s, &e);
         if (*st).emacs_is_forward != FALSE {
             e
         } else {
             s
         }
     } else {
-        offset_iter(tab, (*st).emacs_is_origin)
+        buffer.iter_at_offset((*st).emacs_is_origin)
     };
-    gtk::gtk_text_buffer_place_cursor((*tab).buffer, &cur);
-    let mut cur = cur;
-    gtk::gtk_text_view_scroll_to_iter((*tab).view.cast(), &mut cur, 0.15, FALSE, 0.0, 0.0);
+    buffer.place_cursor(&cur);
+    if let Some(v) = &is.view {
+        v.scroll_to_iter(&mut cur, 0.15, false, 0.0, 0.0);
+    }
 
-    let plus = if total >= ISEARCH_MAX_LAZY { c"+".as_ptr() } else { c"".as_ptr() };
-    let hint = if *q == 0 {
-        glib::g_strdup(c"".as_ptr())
+    let plus = if total >= ISEARCH_MAX_LAZY { "+" } else { "" };
+    let hint = if q.is_empty() {
+        String::new()
     } else if (*st).emacs_is_failing != FALSE {
-        glib::g_strdup_printf(c"[?/%d%s]".as_ptr(), total, plus)
+        format!("[?/{total}{plus}]")
     } else {
-        glib::g_strdup_printf(c"[%d/%d%s]".as_ptr(), index, total, plus)
+        format!("[{index}/{total}{plus}]")
     };
-    gtk::gtk_label_set_text((*st).emacs_mb_echo.cast(), hint);
-    gtk::gtk_widget_set_visible((*st).emacs_mb_echo, (*hint != 0) as Gboolean);
-    glib::g_free(hint.cast());
+    if let Some(l) = obj_ref::<gtk4::Label>((*st).emacs_mb_echo.cast()) {
+        l.set_text(&hint);
+        l.set_visible(!hint.is_empty());
+    }
 }
 
-unsafe fn steps_push(st: *mut EditorModeState, query: *const c_char) {
+unsafe fn steps_push(st: *mut EditorModeState, query: String) {
     let step = EmacsIsearchStep {
-        query: glib::g_strdup(query),
+        query,
         ms: (*st).emacs_is_ms,
         me: (*st).emacs_is_me,
         has: (*st).emacs_is_has,
@@ -262,7 +249,7 @@ unsafe fn steps_push(st: *mut EditorModeState, query: *const c_char) {
         wrapped: (*st).emacs_is_wrapped,
         forward: (*st).emacs_is_forward,
     };
-    glib::g_array_append_vals((*st).emacs_is_steps, (&step as *const EmacsIsearchStep).cast(), 1);
+    (*st).emacs_is_steps.get_or_insert_with(Vec::new).push(step);
 }
 
 /// Remember the current state, for DEL
@@ -270,25 +257,28 @@ unsafe fn isearch_push(st: *mut EditorModeState) {
     steps_push(st, isearch_query(st));
 }
 
-unsafe fn steps_len(st: *mut EditorModeState) -> c_uint {
-    (*(*st).emacs_is_steps).len
+unsafe fn steps_len(st: *mut EditorModeState) -> usize {
+    (*st).emacs_is_steps.as_ref().map_or(0, Vec::len)
 }
 
-unsafe fn isearch_set_query(st: *mut EditorModeState, q: *const c_char) {
+unsafe fn isearch_set_query(st: *mut EditorModeState, q: &str) {
     (*st).emacs_is_setting = TRUE;
-    gtk::gtk_editable_set_text((*st).emacs_mb_entry.cast(), q);
-    gtk::gtk_editable_set_position((*st).emacs_mb_entry.cast(), -1);
+    if let Some(e) = obj_ref::<gtk4::Editable>((*st).emacs_mb_entry.cast()) {
+        e.set_text(q);
+        e.set_position(-1);
+    }
     (*st).emacs_is_setting = FALSE;
 }
 
 /// The query changed (typing, C-w): extend the match in place, or fail
 unsafe fn isearch_query_changed(tab: *mut EditorTab, st: *mut EditorModeState) {
     let q = isearch_query(st);
-    if *q == 0 {
+    if q.is_empty() {
         (*st).emacs_is_has = FALSE;
         (*st).emacs_is_failing = FALSE;
         (*st).emacs_is_wrapped = FALSE;
     } else if (*st).emacs_is_failing == FALSE {
+        let Some(buffer) = obj_ref::<gtk4::TextBuffer>((*tab).buffer.cast()) else { return };
         let from = if (*st).emacs_is_forward != FALSE {
             if (*st).emacs_is_has != FALSE {
                 (*st).emacs_is_ms
@@ -296,14 +286,14 @@ unsafe fn isearch_query_changed(tab: *mut EditorTab, st: *mut EditorModeState) {
                 (*st).emacs_is_origin
             }
         } else {
-            let end = gtk::gtk_text_buffer_get_char_count((*tab).buffer);
+            let end = buffer.char_count();
             if (*st).emacs_is_has != FALSE {
-                ((*st).emacs_is_ms + glib::g_utf8_strlen(q, -1) as c_int).min(end)
+                ((*st).emacs_is_ms + q.chars().count() as c_int).min(end)
             } else {
                 (*st).emacs_is_origin
             }
         };
-        match isearch_find(tab, q, from, (*st).emacs_is_forward != FALSE) {
+        match isearch_find(&buffer, &q, from, (*st).emacs_is_forward != FALSE) {
             Some((ms, me)) => {
                 (*st).emacs_is_ms = ms;
                 (*st).emacs_is_me = me;
@@ -320,13 +310,16 @@ unsafe fn isearch_query_changed(tab: *mut EditorTab, st: *mut EditorModeState) {
 unsafe fn isearch_repeat(tab: *mut EditorTab, st: *mut EditorModeState, forward: bool) {
     let q = isearch_query(st);
     isearch_push(st);
-    if *q == 0 {
-        if (*st).emacs_last_search.is_null() || *(*st).emacs_last_search == 0 {
-            glib::g_array_set_size((*st).emacs_is_steps, steps_len(st) - 1);
+    if q.is_empty() {
+        let last = crate::glib::cstr((*st).emacs_last_search).map(String::from_utf8_lossy).unwrap_or_default();
+        if last.is_empty() {
+            if let Some(v) = (*st).emacs_is_steps.as_mut() {
+                v.pop();
+            }
             return;
         }
         (*st).emacs_is_forward = forward as Gboolean;
-        isearch_set_query(st, (*st).emacs_last_search);
+        isearch_set_query(st, &last);
         isearch_query_changed(tab, st);
         return;
     }
@@ -336,12 +329,13 @@ unsafe fn isearch_repeat(tab: *mut EditorTab, st: *mut EditorModeState, forward:
         isearch_update(tab, st);
         return;
     }
+    let Some(buffer) = obj_ref::<gtk4::TextBuffer>((*tab).buffer.cast()) else { return };
     let from = if (*st).emacs_is_failing != FALSE {
         (*st).emacs_is_wrapped = TRUE;
         if forward {
             0
         } else {
-            gtk::gtk_text_buffer_get_char_count((*tab).buffer)
+            buffer.char_count()
         }
     } else if (*st).emacs_is_has != FALSE {
         let mut from = if forward { (*st).emacs_is_me } else { (*st).emacs_is_ms };
@@ -352,7 +346,7 @@ unsafe fn isearch_repeat(tab: *mut EditorTab, st: *mut EditorModeState, forward:
     } else {
         (*st).emacs_is_origin
     };
-    match isearch_find(tab, q, from, forward) {
+    match isearch_find(&buffer, &q, from, forward) {
         Some((ms, me)) => {
             (*st).emacs_is_ms = ms;
             (*st).emacs_is_me = me;
@@ -366,39 +360,33 @@ unsafe fn isearch_repeat(tab: *mut EditorTab, st: *mut EditorModeState, forward:
 
 /// DEL: undo the last search step (a typed character or a C-s / C-r)
 unsafe fn isearch_backspace(tab: *mut EditorTab, st: *mut EditorModeState) {
-    if steps_len(st) == 0 {
-        return;
-    }
-    let steps = (*(*st).emacs_is_steps).data as *mut EmacsIsearchStep;
-    let step = steps.add(steps_len(st) as usize - 1);
-    isearch_set_query(st, (*step).query);
-    (*st).emacs_is_ms = (*step).ms;
-    (*st).emacs_is_me = (*step).me;
-    (*st).emacs_is_has = (*step).has;
-    (*st).emacs_is_failing = (*step).failing;
-    (*st).emacs_is_wrapped = (*step).wrapped;
-    (*st).emacs_is_forward = (*step).forward;
-    glib::g_array_set_size((*st).emacs_is_steps, steps_len(st) - 1);
+    let Some(step) = (*st).emacs_is_steps.as_mut().and_then(Vec::pop) else { return };
+    isearch_set_query(st, &step.query);
+    (*st).emacs_is_ms = step.ms;
+    (*st).emacs_is_me = step.me;
+    (*st).emacs_is_has = step.has;
+    (*st).emacs_is_failing = step.failing;
+    (*st).emacs_is_wrapped = step.wrapped;
+    (*st).emacs_is_forward = step.forward;
     isearch_update(tab, st);
 }
 
 /// C-w: add the rest of the word after the cursor to the query
 unsafe fn isearch_yank_word(tab: *mut EditorTab, st: *mut EditorModeState) {
+    let Some(buffer) = obj_ref::<gtk4::TextBuffer>((*tab).buffer.cast()) else { return };
     let from = if (*st).emacs_is_has != FALSE { (*st).emacs_is_me } else { (*st).emacs_is_origin };
-    let s = offset_iter(tab, from);
-    let mut e = s;
-    if gtk::gtk_text_iter_forward_word_end(&mut e) == FALSE {
-        gtk::gtk_text_buffer_get_end_iter((*tab).buffer, &mut e);
+    let s = buffer.iter_at_offset(from);
+    let mut e = s.clone();
+    if !e.forward_word_end() {
+        e = buffer.end_iter();
     }
-    let word = gtk::gtk_text_buffer_get_text((*tab).buffer, &s, &e, FALSE);
-    if *word != 0 {
+    let word = buffer.text(&s, &e, false);
+    if !word.is_empty() {
         isearch_push(st);
-        let q = glib::g_strconcat(isearch_query(st), word, null::<c_char>());
-        isearch_set_query(st, q);
-        glib::g_free(q.cast());
+        let q = format!("{}{word}", isearch_query(st));
+        isearch_set_query(st, &q);
         isearch_query_changed(tab, st);
     }
-    glib::g_free(word.cast());
 }
 
 unsafe fn isearch_start(tab: *mut EditorTab, st: *mut EditorModeState, forward: bool) {
@@ -410,19 +398,16 @@ unsafe fn isearch_start(tab: *mut EditorTab, st: *mut EditorModeState, forward: 
     (*st).emacs_is_failing = FALSE;
     (*st).emacs_is_wrapped = FALSE;
     (*st).emacs_is_forward = forward as Gboolean;
-    if (*st).emacs_is_steps.is_null() {
-        (*st).emacs_is_steps =
-            glib::g_array_new(FALSE, TRUE, std::mem::size_of::<EmacsIsearchStep>() as c_uint);
-        glib::g_array_set_clear_func((*st).emacs_is_steps, Some(isearch_step_clear));
-    }
-    glib::g_array_set_size((*st).emacs_is_steps, 0);
+    (*st).emacs_is_steps.get_or_insert_with(Vec::new).clear();
     isearch_update(tab, st);
 }
 
 unsafe fn isearch_end(tab: *mut EditorTab, st: *mut EditorModeState) {
-    isearch_clear_highlight(tab);
-    if !(*st).emacs_is_steps.is_null() {
-        glib::g_array_set_size((*st).emacs_is_steps, 0);
+    if let Some(b) = obj_ref::<gtk4::TextBuffer>((*tab).buffer.cast()) {
+        isearch_clear_highlight(&b);
+    }
+    if let Some(v) = (*st).emacs_is_steps.as_mut() {
+        v.clear();
     }
 }
 
@@ -760,9 +745,10 @@ fn on_emacs_mb_entry_changed(tab: *mut EditorTab) {
         let st = state_of(tab);
         if is_isearch(st) {
             // A typed character: one search step
-            if (*st).emacs_is_setting == FALSE && !(*st).emacs_is_steps.is_null() {
-                let prev = gobject::g_object_get_data((*st).emacs_mb_entry.cast(), ISEARCH_QUERY_KEY.as_ptr()) as *const c_char;
-                steps_push(st, if prev.is_null() { c"".as_ptr() } else { prev });
+            if (*st).emacs_is_setting == FALSE && (*st).emacs_is_steps.is_some() {
+                let prev = obj_ref::<gtk4::Editable>((*st).emacs_mb_entry.cast())
+                    .and_then(|e| rust_data::<_, String>(&e, ISEARCH_QUERY_KEY));
+                steps_push(st, prev.map(|p| p.to_string()).unwrap_or_default());
                 isearch_query_changed(tab, st);
             }
             return;
@@ -858,9 +844,9 @@ pub unsafe extern "C" fn emacs_isearch_exit(tab: *mut EditorTab, accept: Gboolea
     }
     let q = isearch_query(st);
     if accept != FALSE {
-        if *q != 0 {
+        if !q.is_empty() {
             glib::g_free((*st).emacs_last_search.cast());
-            (*st).emacs_last_search = glib::g_strdup(q);
+            (*st).emacs_last_search = crate::glib::strdup(q.as_bytes());
         }
         // The mark stays where the search started (C-x C-x / C-u C-SPC)
         let origin = offset_iter(tab, (*st).emacs_is_origin);
@@ -913,7 +899,7 @@ unsafe fn isearch_key(tab: *mut EditorTab, st: *mut EditorModeState, keyval: c_u
     }
     if (ctrl && k == key(gdk::GDK_KEY_g)) || keyval == key(gdk::GDK_KEY_Escape) {
         // C-g first drops the part that fails, then cancels
-        if (*st).emacs_is_failing != FALSE && *isearch_query(st) != 0 {
+        if (*st).emacs_is_failing != FALSE && !isearch_query(st).is_empty() {
             while steps_len(st) > 0 && (*st).emacs_is_failing != FALSE {
                 isearch_backspace(tab, st);
             }

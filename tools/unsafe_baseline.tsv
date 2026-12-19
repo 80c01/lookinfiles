@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	14169	22640	4293	0	0	211
+# total	14166	22625	4292	0	0	211
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -110,14 +110,14 @@ rust/lookin/src/diskuse/disk_usage_views.rs	14	32	12	0	0	1
 rust/lookin/src/diskuse/disk_usage_wheel.rs	24	55	14	0	0	1
 rust/lookin/src/editor/editor.rs	68	168	49	0	0	2
 rust/lookin/src/editor/editor_block_cursor.rs	13	27	6	0	0	1
-rust/lookin/src/editor/editor_emacs.rs	59	105	10	0	0	0
+rust/lookin/src/editor/editor_emacs.rs	56	92	9	0	0	0
 rust/lookin/src/editor/editor_expand.rs	14	10	0	0	0	0
 rust/lookin/src/editor/editor_fold.rs	24	43	5	0	0	0
 rust/lookin/src/editor/editor_info.rs	6	10	0	0	0	0
 rust/lookin/src/editor/editor_latex.rs	28	48	5	0	0	1
 rust/lookin/src/editor/editor_lines.rs	6	6	0	0	0	0
 rust/lookin/src/editor/editor_modes.rs	53	70	31	0	0	0
-rust/lookin/src/editor/editor_modes_private.rs	8	70	4	0	0	1
+rust/lookin/src/editor/editor_modes_private.rs	8	69	4	0	0	1
 rust/lookin/src/editor/editor_mx.rs	2	2	0	0	0	0
 rust/lookin/src/editor/editor_notebooks.rs	63	110	30	0	0	0
 rust/lookin/src/editor/editor_notepad.rs	21	17	1	0	0	0
@@ -424,7 +424,7 @@ rust/lookin/tests/unit/diskuse/disk_usage_views.rs	27	41	5	0	0	0
 rust/lookin/tests/unit/diskuse/disk_usage_wheel.rs	29	26	4	0	0	0
 rust/lookin/tests/unit/editor/editor.rs	50	61	11	0	0	1
 rust/lookin/tests/unit/editor/editor_block_cursor.rs	11	11	0	0	0	0
-rust/lookin/tests/unit/editor/editor_emacs.rs	68	81	7	0	0	0
+rust/lookin/tests/unit/editor/editor_emacs.rs	68	80	7	0	0	0
 rust/lookin/tests/unit/editor/editor_expand.rs	21	9	0	0	0	0
 rust/lookin/tests/unit/editor/editor_fold.rs	41	60	4	0	0	2
 rust/lookin/tests/unit/editor/editor_info.rs	12	14	0	0	0	0

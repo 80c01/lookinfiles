@@ -241,9 +241,7 @@ fn world_free(w: *mut World) {
         if !(*st).emacs_completions.is_null() {
             glib::ffi::g_ptr_array_unref((*st).emacs_completions);
         }
-        if !(*st).emacs_is_steps.is_null() {
-            glib::ffi::g_array_unref((*st).emacs_is_steps);
-        }
+        (*st).emacs_is_steps = None;
         if let Some(dir) = &(*w).dir {
             let _ = std::fs::remove_dir_all(dir);
         }
@@ -1699,7 +1697,7 @@ fn search(w: *mut World, forward: bool) {
 
 fn steps_len(w: *mut World) -> c_uint {
     // SAFETY: the world's state, its steps made
-    unsafe { (*(*st(w)).emacs_is_steps).len }
+    unsafe { (*st(w)).emacs_is_steps.as_ref().unwrap().len() as c_uint }
 }
 
 fn isearch() {
@@ -1725,7 +1723,7 @@ fn isearch() {
         assert_eq!(bound(w), 2);
         assert_eq!(label((*st).emacs_mb_prompt), "I-search: ");
         assert!(!visible((*st).emacs_mb_echo));
-        assert!(!(*st).emacs_is_steps.is_null());
+        assert!((*st).emacs_is_steps.is_some());
         assert_eq!(steps_len(w), 0);
         // typed: the next match from the origin, the others lit, the count
         type_(w, "f");
@@ -1750,8 +1748,8 @@ fn isearch() {
         assert_eq!((*st).emacs_is_ms, 8);
         assert_eq!(cursor(w), 10);
         assert_eq!(echo(w), "[2/4]");
-        assert_eq!(borrowed(go::g_object_get_data((*st).emacs_mb_entry.cast(), c"isearch-query".as_ptr()) as *const c_char),
-                   Some("fo"));
+        let mb_entry: gtk4::Widget = glib::translate::from_glib_none((*st).emacs_mb_entry);
+        assert_eq!(lookin::gtk_glue::rust_data::<_, String>(&mb_entry, "isearch-query").as_deref().map(String::as_str), Some("fo"));
         // C-s: the next ones, then failing, then wrapped
         assert!(mb_key(w, gdk::GDK_KEY_s, ctrl));
         assert_eq!((*st).emacs_is_ms, 12);
@@ -1950,7 +1948,7 @@ fn isearch_exit() {
         assert_ne!((*st).emacs_is_failing, 0);
         assert_eq!(steps_len(w), 2);
         set_entry(w, "q");
-        glib::ffi::g_array_set_size((*st).emacs_is_steps, 0);
+        (*st).emacs_is_steps.as_mut().unwrap().clear();
         assert!(mb_key(w, gdk::GDK_KEY_g, ctrl));
         assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
         assert_eq!(cursor(w), 3);

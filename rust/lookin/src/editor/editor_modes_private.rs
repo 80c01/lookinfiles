@@ -6,7 +6,7 @@
 use crate::core::app_types::{AppData, EditorTab};
 use crate::glib::Gboolean;
 use gtk4::ffi::{GtkTextMark, GtkWidget};
-use gtk4::glib::ffi::{GArray, GPtrArray};
+use gtk4::glib::ffi::GPtrArray;
 use gtk4::prelude::Cast as _;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::mem::{offset_of, size_of};
@@ -43,6 +43,17 @@ pub const ORG_PREFIX_PRIORITY: OrgPrefix = 4;
 pub type EmacsPromptFunc = Option<unsafe extern "C" fn(tab: *mut EditorTab, text: *const c_char, data: *mut c_char)>;
 
 pub use crate::vim::vim_engine::VimEngine;
+
+/// One step of the incremental search, for DEL (emacs_is_steps)
+pub struct EmacsIsearchStep {
+    pub query: String,
+    pub ms: c_int,
+    pub me: c_int,
+    pub has: Gboolean,
+    pub failing: Gboolean,
+    pub wrapped: Gboolean,
+    pub forward: Gboolean,
+}
 
 /// EditorModeState: mode-specific data for one EditorTab
 #[repr(C)]
@@ -95,7 +106,7 @@ pub struct EditorModeState {
     pub emacs_qr_rep: *mut c_char,
     pub emacs_qr_count: c_int,
     pub emacs_search_start_mark: *mut GtkTextMark,
-    pub emacs_is_steps: *mut GArray,
+    pub emacs_is_steps: Option<Vec<EmacsIsearchStep>>,
     pub emacs_is_origin: c_int,
     pub emacs_is_ms: c_int,
     pub emacs_is_me: c_int,
