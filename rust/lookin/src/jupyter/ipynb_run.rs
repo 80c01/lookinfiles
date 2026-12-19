@@ -5,8 +5,11 @@
 
 use crate::core::remote_path::{remote_path_display, remote_path_locate};
 use crate::core::ssh_session::{ssh_session_argv, SshTarget};
-use crate::gettext::tr_static;
-use crate::glib::{g_strdup_printf, Gboolean};
+use crate::gettext::{tr_static, tr_static_cstr};
+use crate::glib::g_strdup_printf;
+use gtk4::glib;
+use gtk4::prelude::*;
+use std::time::Duration;
 use crate::jupyter::ipynb_complete::ipynb_complete_reply;
 use crate::jupyter::ipynb_doc::*;
 use crate::jupyter::ipynb_kernel::*;
@@ -33,7 +36,7 @@ type Clicked = unsafe extern "C" fn(*mut gtk::GtkButton, *mut c_void);
 const BRIDGE_RESOURCE: &CStr = c"/org/lookin/jupyter/ipynb_bridge.py";
 const SPEC_KEY: &CStr = c"lookin-ipynb-kernel-spec";
 /// The time of a cell running: tenths of a second
-const TIMING_TICK_MS: c_uint = 100;
+const TIMING_TICK_MS: u64 = 100;
 
 // IpynbKernelState
 const KERNEL_OFF: c_int = 0;
@@ -57,29 +60,38 @@ unsafe fn kernel<'a>(t: *mut IpynbTab) -> Option<&'a IpynbKernel> {
     (*t).kernel.get().cast::<IpynbKernel>().as_ref()
 }
 
-/// A kernel that runs (or starts)
-unsafe fn kernel_on(t: &IpynbTab) -> bool {
-    let t = std::ptr::from_ref(t).cast_mut();
-    kernel(t).is_some_and(|k| k.state() != KERNEL_OFF)
+/// The state of the tab's kernel (KERNEL_OFF without one)
+fn kernel_state(t: &IpynbTab) -> c_int {
+    // SAFETY: t->kernel is NULL or the tab's live IpynbKernel
+    unsafe { t.kernel.get().cast::<IpynbKernel>().as_ref() }.map_or(KERNEL_OFF, IpynbKernel::state)
 }
 
-/// g_strcmp0(s, literal) == 0
-unsafe fn is(s: *const c_char, literal: &CStr) -> bool {
-    !s.is_null() && CStr::from_ptr(s) == literal
+/// A kernel that runs (or starts)
+fn kernel_on(t: &IpynbTab) -> bool {
+    kernel_state(t) != KERNEL_OFF
 }
 
 /// g_clear_pointer(&t->kernel, ipynb_kernel_free)
-unsafe fn clear_kernel(t: &IpynbTab) {
-    let t = std::ptr::from_ref(t).cast_mut();
-    let k = (*t).kernel.get().cast::<IpynbKernel>();
-    (*t).kernel.set(null_mut());
+fn clear_kernel(t: &IpynbTab) {
+    let k = t.kernel.replace(null_mut()).cast::<IpynbKernel>();
     if !k.is_null() {
-        drop(Box::from_raw(k));
+        // SAFETY: a Box of ensure_kernel(), let go of above
+        drop(unsafe { Box::from_raw(k) });
     }
 }
 
 fn clear_string(s: &Str) {
     s.put(None);
+}
+
+fn tr_s(msgid: &'static str) -> String {
+    tr_static_cstr(msgid).to_string_lossy().into_owned()
+}
+
+/// A translated format taking strings, filled
+fn tr_fmt(msgid: &'static str, args: &[&str]) -> String {
+    let args: Vec<&[u8]> = args.iter().map(|a| a.as_bytes()).collect();
+    String::from_utf8_lossy(&crate::glib::printf_strs(tr_static_cstr(msgid), &args)).into_owned()
 }
 
 // --- Run times ---
@@ -88,48 +100,48 @@ fn timing_of(t: &IpynbTab, key: c_uint) -> Option<IpynbTiming> {
     t.timings.borrow().get(&key).copied()
 }
 
-unsafe extern "C" fn on_timing_tick(data: *mut c_void) -> Gboolean {
-    let t = data as *mut IpynbTab;
-    let mut any = false;
-    let running: Vec<c_uint> = (*t).timings.borrow().iter().filter(|(_, v)| v.took < 0).map(|(k, _)| *k).collect();
-    for key in running {
-        let index = (*t).doc.borrow().find_cell(key);
+/// The times of the cells running shown again, while some run
+fn on_timing_tick(t: &IpynbTab) -> glib::ControlFlow {
+    let running: Vec<c_uint> = t.timings.borrow().iter().filter(|(_, v)| v.took < 0).map(|(k, _)| *k).collect();
+    for &key in &running {
+        let index = t.doc.borrow().find_cell(key);
         if index >= 0 {
-            ipynb_tab_refresh_time(&*t, index as c_uint);
+            ipynb_tab_refresh_time(t, index as c_uint);
         }
-        any = true;
     }
-    if !any {
-        (*t).timing_source.set(0);
+    if running.is_empty() {
+        t.timing_source.forget();
+        return glib::ControlFlow::Break;
     }
-    any as Gboolean
+    glib::ControlFlow::Continue
 }
 
 /// The kernel starts running the cell with key (not when it is queued)
-unsafe fn timing_start(t: &IpynbTab, key: c_uint) {
-    let t = std::ptr::from_ref(t).cast_mut();
-    (*t).timings.borrow_mut().insert(key, IpynbTiming { start: gtk4::glib::monotonic_time(), took: -1, failed: false });
-    if (*t).timing_source.get() == 0 {
-        (*t).timing_source.set(gl::g_timeout_add(TIMING_TICK_MS, Some(on_timing_tick), t.cast()));
+fn timing_start(t: &IpynbTab, key: c_uint) {
+    t.timings.borrow_mut().insert(key, IpynbTiming { start: glib::monotonic_time(), took: -1, failed: false });
+    if !t.timing_source.is_set() {
+        let weak = t.weak();
+        t.timing_source.set(glib::timeout_add_local(Duration::from_millis(TIMING_TICK_MS), move || {
+            weak.upgrade().map_or(glib::ControlFlow::Break, |t| on_timing_tick(&t))
+        }));
     }
 }
 
 /// The cell with key ended, with status "ok", "error" or "aborted" (skipped
-/// after an error: shown as not run), or NULL when the kernel stopped (an
+/// after an error: shown as not run), or None when the kernel stopped (an
 /// error): keeps the time it took
-unsafe fn timing_stop(t: &IpynbTab, key: c_uint, status: *const c_char) {
-    let t = std::ptr::from_ref(t).cast_mut();
-    let mut timings = (*t).timings.borrow_mut();
+fn timing_stop(t: &IpynbTab, key: c_uint, status: Option<&[u8]>) {
+    let mut timings = t.timings.borrow_mut();
     let Some(timing) = timings.get_mut(&key) else { return };
     if timing.took >= 0 {
         return;
     }
-    if is(status, c"aborted") {
+    if status == Some(b"aborted") {
         timings.remove(&key);
         return;
     }
-    timing.took = gtk4::glib::monotonic_time() - timing.start;
-    timing.failed = !is(status, c"ok");
+    timing.took = glib::monotonic_time() - timing.start;
+    timing.failed = status != Some(b"ok");
 }
 
 /// Where the code cell at index is in its last run since the tab opened,
@@ -176,288 +188,258 @@ pub unsafe fn ipynb_run_state(t: &IpynbTab, index: c_uint, text: *mut *mut c_cha
 // --- Showing what the kernel does ---
 
 /// Why the kernel is not running, shown until it runs again (error: the
-/// text, details: the bridge's error output or NULL)
-unsafe fn set_kernel_error(t: &IpynbTab, error: *const c_char, details: *const c_char) {
-    let t = std::ptr::from_ref(t).cast_mut();
-    (*t).kernel_error.set_c(error);
-    (*t).kernel_details.set_c(if !details.is_null() && *details != 0 { details } else { null() });
+/// text, details: the bridge's error output)
+fn set_kernel_error(t: &IpynbTab, error: Option<&str>, details: Option<&str>) {
+    t.kernel_error.put(error);
+    t.kernel_details.put(details.filter(|d| !d.is_empty()));
 }
 
-unsafe fn update_kernel_label(t: &IpynbTab) {
-    let t = std::ptr::from_ref(t).cast_mut();
-    let state = kernel(t).map_or(KERNEL_OFF, IpynbKernel::state);
-    let label = (*t).kernel_state.get();
-    if state == KERNEL_OFF && !(*t).kernel_error.get().is_null() {
-        gtk::gtk_label_set_text(label.cast(), (*t).kernel_error.get());
-        gtk::gtk_widget_add_css_class(label, c"ipynb-error".as_ptr());
-        gtk::gtk_widget_set_tooltip_text(
-            label,
-            if !(*t).kernel_details.get().is_null() { (*t).kernel_details.get() } else { (*t).kernel_error.get() },
-        );
-        gtk::gtk_widget_set_sensitive((*t).interrupt_button.get(), 0);
-        gtk::gtk_widget_set_sensitive((*t).restart_button.get(), 0);
+fn set_sensitive(button: &W<gtk4::Button>, on: bool) {
+    if let Some(b) = button.opt() {
+        b.set_sensitive(on);
+    }
+}
+
+fn update_kernel_label(t: &IpynbTab) {
+    let state = kernel_state(t);
+    let Some(label) = t.kernel_state.opt() else { return };
+    if let (KERNEL_OFF, Some(error)) = (state, t.kernel_error.string()) {
+        label.set_text(&error);
+        label.add_css_class("ipynb-error");
+        label.set_tooltip_text(Some(&t.kernel_details.string().unwrap_or(error)));
+        set_sensitive(&t.interrupt_button, false);
+        set_sensitive(&t.restart_button, false);
         return;
     }
-    gtk::gtk_widget_remove_css_class(label, c"ipynb-error".as_ptr());
-    let text = match state {
-        KERNEL_STARTING => tr_static("Kernel starting…"),
-        KERNEL_IDLE => tr_static("Kernel idle"),
-        KERNEL_BUSY => tr_static("Kernel busy"),
-        KERNEL_DEAD => tr_static("Kernel died"),
-        _ if !ipynb_doc_kernel(doc(&*t)).is_null() => tr_static("Kernel not started"),
-        _ => tr_static("No kernel"),
-    };
+    label.remove_css_class("ipynb-error");
+    let has_kernel = t.doc.borrow().kernel().is_some();
+    let text = tr_s(match state {
+        KERNEL_STARTING => "Kernel starting…",
+        KERNEL_IDLE => "Kernel idle",
+        KERNEL_BUSY => "Kernel busy",
+        KERNEL_DEAD => "Kernel died",
+        _ if has_kernel => "Kernel not started",
+        _ => "No kernel",
+    });
     let on = state != KERNEL_OFF;
-    let where_ = if !(*t).kernel_host.get().is_null() && on {
-        g_strdup_printf(tr_static("%1$s on %2$s"), text, (*t).kernel_host.get())
-    } else {
-        gl::g_strdup(text)
+    let where_ = match t.kernel_host.string() {
+        Some(host) if on => tr_fmt("%1$s on %2$s", &[&text, &host]),
+        _ => text,
     };
     // The Python that runs it: its environment, else its path
-    let python = if on && !(*t).kernel_python.get().is_null() { (*t).kernel_python.get() as *const c_char } else { c"".as_ptr() };
-    let which = if on && !(*t).kernel_env.get().is_null() && *(*t).kernel_env.get() != 0 { (*t).kernel_env.get() as *const c_char } else { python };
-    if *which != 0 {
+    let python = t.kernel_python.string().filter(|_| on).unwrap_or_default();
+    let which = t.kernel_env.string().filter(|e| on && !e.is_empty()).unwrap_or_else(|| python.clone());
+    if !which.is_empty() {
         // TRANSLATORS: the kernel state and its Python, e.g. "Kernel idle (project/.venv)"
-        let shown = g_strdup_printf(tr_static("%1$s (%2$s)"), where_, which);
-        gtk::gtk_label_set_text(label.cast(), shown);
-        gl::g_free(shown.cast());
+        label.set_text(&tr_fmt("%1$s (%2$s)", &[&where_, &which]));
     } else {
-        gtk::gtk_label_set_text(label.cast(), where_);
+        label.set_text(&where_);
     }
-    gtk::gtk_widget_set_tooltip_text(label, if *python != 0 { python } else { null() });
-    gl::g_free(where_.cast());
-    gtk::gtk_widget_set_sensitive((*t).interrupt_button.get(), (on && state != KERNEL_DEAD) as Gboolean);
-    gtk::gtk_widget_set_sensitive((*t).restart_button.get(), on as Gboolean);
-}
-
-unsafe extern "C" fn on_refresh_idle(data: *mut c_void) -> Gboolean {
-    let t = data as *mut IpynbTab;
-    (*t).refresh_source.set(0);
-    for key in (*t).stale.take() {
-        let index = (*t).doc.borrow().find_cell(key);
-        if index >= 0 {
-            ipynb_tab_refresh_cell(&*t, index as c_uint);
-        }
-    }
-    0
+    label.set_tooltip_text(Some(python.as_str()).filter(|p| !p.is_empty()));
+    set_sensitive(&t.interrupt_button, on && state != KERNEL_DEAD);
+    set_sensitive(&t.restart_button, on);
 }
 
 /// Show the cell with key again soon: outputs written in many pieces are
 /// drawn once per main loop turn
-unsafe fn queue_refresh(t: &IpynbTab, key: c_uint) {
-    let t = std::ptr::from_ref(t).cast_mut();
-    (*t).stale.add(key);
-    if (*t).refresh_source.get() == 0 {
-        (*t).refresh_source.set(gl::g_idle_add(Some(on_refresh_idle), t.cast()));
+fn queue_refresh(t: &IpynbTab, key: c_uint) {
+    t.stale.add(key);
+    if t.refresh_source.is_set() {
+        return;
     }
+    let weak = t.weak();
+    t.refresh_source.set(glib::idle_add_local_once(move || {
+        let Some(t) = weak.upgrade() else { return };
+        t.refresh_source.forget();
+        for key in t.stale.take() {
+            let index = t.doc.borrow().find_cell(key);
+            if index >= 0 {
+                ipynb_tab_refresh_cell(&t, index as c_uint);
+            }
+        }
+    }));
 }
 
 /// No cell runs any more (the kernel stopped or restarted)
-unsafe fn forget_running(t: &IpynbTab) {
-    let t = std::ptr::from_ref(t).cast_mut();
-    for key in (*t).running.take() {
-        timing_stop(&*t, key, null());
-        queue_refresh(&*t, key);
+fn forget_running(t: &IpynbTab) {
+    for key in t.running.take() {
+        timing_stop(t, key, None);
+        queue_refresh(t, key);
     }
-    (*t).clear_wait.set(0);
-    gtk::gtk_widget_set_visible((*t).input_row.get(), 0);
+    t.clear_wait.set(0);
+    if let Some(row) = t.input_row.opt() {
+        row.set_visible(false);
+    }
 }
 
 // --- Kernel events ---
 
-fn on_state(state: c_int, data: *mut c_void) {
-    // SAFETY: data is the tab of the kernel (callbacks()), alive while it is
-    unsafe {
-        let t = data as *mut IpynbTab;
-        update_kernel_label(&*t);
-        if state == KERNEL_DEAD || state == KERNEL_OFF {
-            forget_running(&*t);
-        }
+fn on_state(t: &IpynbTab, state: c_int) {
+    update_kernel_label(t);
+    if state == KERNEL_DEAD || state == KERNEL_OFF {
+        forget_running(t);
     }
 }
 
-fn on_started(kernelspec: *const c_char, language_info: *const c_char, _display: *const c_char,
-                                python: *const c_char, env: *const c_char, data: *mut c_void) {
-    // SAFETY: data is the tab of the kernel (callbacks()), alive while it is
-    unsafe {
-        let t = data as *mut IpynbTab;
-        set_kernel_error(&*t, null(), null());
-        (*t).kernel_python.set_c(python);
-        (*t).kernel_env.set_c(env);
-        update_kernel_label(&*t);
-        if ipynb_doc_set_kernel_info(doc(&*t), kernelspec, language_info) != 0 {
-            ipynb_tab_mark_changed(&*t);
-            ipynb_tab_update_info(&*t);
-        }
+/// The kernel's info told the notebook: marked changed when it changed
+fn set_kernel_info(t: &IpynbTab, kernelspec: Option<&[u8]>, language_info: Option<&[u8]>) -> bool {
+    let (spec, info) = (kernelspec.map(c_of), language_info.map(c_of));
+    let changed = {
+        let mut doc = t.doc.borrow_mut();
+        // SAFETY: the tab's doc, borrowed; NULL or C strings
+        unsafe { ipynb_doc_set_kernel_info(&mut *doc, ptr_of(&spec), ptr_of(&info)) != 0 }
+    };
+    if changed {
+        ipynb_tab_mark_changed(t);
+        // SAFETY: the tab, alive (borrowed)
+        unsafe { ipynb_tab_update_info(t) };
     }
+    changed
+}
+
+fn on_started(t: &IpynbTab, kernelspec: Option<&[u8]>, language_info: Option<&[u8]>, python: &[u8], env: &[u8]) {
+    set_kernel_error(t, None, None);
+    t.kernel_python.put(Some(&String::from_utf8_lossy(crate::glib::until_nul(python))));
+    t.kernel_env.put(Some(&String::from_utf8_lossy(crate::glib::until_nul(env))));
+    update_kernel_label(t);
+    set_kernel_info(t, kernelspec, language_info);
 }
 
 /// Jupyter missing: where to install it (venv: the virtual environment
-/// found without it, or NULL)
-unsafe fn no_jupyter_text(t: &IpynbTab, venv: *const c_char) -> *mut c_char {
-    let t = std::ptr::from_ref(t).cast_mut();
-    let host = (*t).kernel_host.get();
-    if !venv.is_null() && *venv != 0 {
-        return if !host.is_null() {
-            g_strdup_printf(
-                tr_static("Running cells needs Jupyter in the virtual environment %1$s on %2$s: pip install ipykernel"),
-                venv,
-                host,
-            )
-        } else {
-            g_strdup_printf(tr_static("Running cells needs Jupyter in the virtual environment %s: pip install ipykernel"), venv)
-        };
-    }
-    if !host.is_null() {
-        g_strdup_printf(tr_static("Running cells needs Jupyter on %s: pip install jupyter_client ipykernel"), host)
-    } else {
-        gl::g_strdup(tr_static("Running cells needs Jupyter: pip install jupyter_client ipykernel"))
+/// found without it)
+fn no_jupyter_text(t: &IpynbTab, venv: Option<&str>) -> String {
+    let host = t.kernel_host.string();
+    match (venv.filter(|v| !v.is_empty()), host) {
+        (Some(venv), Some(host)) => tr_fmt(
+            "Running cells needs Jupyter in the virtual environment %1$s on %2$s: pip install ipykernel",
+            &[venv, &host],
+        ),
+        (Some(venv), None) => {
+            tr_fmt("Running cells needs Jupyter in the virtual environment %s: pip install ipykernel", &[venv])
+        }
+        (None, Some(host)) => tr_fmt("Running cells needs Jupyter on %s: pip install jupyter_client ipykernel", &[&host]),
+        (None, None) => tr_s("Running cells needs Jupyter: pip install jupyter_client ipykernel"),
     }
 }
 
-/// The last line of text (a traceback ends with the error)
-unsafe fn last_line(text: *const c_char) -> *const c_char {
-    let nl = libc::strrchr(text, b'\n' as c_int);
-    if nl.is_null() {
-        text
-    } else {
-        nl.add(1)
-    }
-}
-
-/// What a failure of the bridge (ipynb_kernel.rs) means. Caller frees.
-unsafe fn failure_text(t: &IpynbTab, code: *const c_char, message: *const c_char) -> *mut c_char {
-    let t = std::ptr::from_ref(t).cast_mut();
-    let message = if message.is_null() { c"".as_ptr() } else { message };
-    if is(code, c"no-jupyter") {
-        return no_jupyter_text(&*t, null());
-    }
-    if is(code, c"no-jupyter-venv") {
-        return no_jupyter_text(&*t, message);
-    }
-    if is(code, c"no-python") {
-        return if !(*t).kernel_host.get().is_null() {
-            g_strdup_printf(tr_static("Running cells needs Python 3 on %s"), (*t).kernel_host.get())
-        } else {
-            gl::g_strdup(tr_static("Running cells needs Python 3"))
-        };
-    }
-    if is(code, c"no-kernel") {
-        return g_strdup_printf(tr_static("Kernel not installed: %s"), message);
-    }
-    if is(code, c"exited") {
+/// What a failure of the bridge (ipynb_kernel.rs) means
+fn failure_text(t: &IpynbTab, code: &[u8], message: &[u8]) -> String {
+    let message = String::from_utf8_lossy(crate::glib::until_nul(message)).into_owned();
+    match crate::glib::until_nul(code) {
+        b"no-jupyter" => no_jupyter_text(t, None),
+        b"no-jupyter-venv" => no_jupyter_text(t, Some(&message)),
+        b"no-python" => match t.kernel_host.string() {
+            Some(host) => tr_fmt("Running cells needs Python 3 on %s", &[&host]),
+            None => tr_s("Running cells needs Python 3"),
+        },
+        b"no-kernel" => tr_fmt("Kernel not installed: %s", &[&message]),
         // message: what the bridge (Python, ssh) wrote last on its error output
-        return if *message != 0 {
-            g_strdup_printf(tr_static("The kernel stopped: %s"), last_line(message))
-        } else {
-            gl::g_strdup(tr_static("The kernel stopped (no error message)"))
-        };
-    }
-    g_strdup_printf(tr_static("Kernel error: %s"), message)
-}
-
-fn on_failed(code: *const c_char, message: *const c_char, data: *mut c_void) {
-    // SAFETY: data is the tab of the kernel (callbacks()), alive while it is
-    unsafe {
-        let t = data as *mut IpynbTab;
-        let text = failure_text(&*t, code, message);
-        if is(code, c"command") {
-            ipynb_tab_set_status(&*t, text, 1); // the kernel still runs
-        } else {
-            // Kept in the kernel's label: a later "Saved" does not hide it
-            set_kernel_error(&*t, text, if is(code, c"exited") { message } else { null() });
-            forget_running(&*t);
+        // (a traceback ends with the error)
+        b"exited" if !message.is_empty() => {
+            tr_fmt("The kernel stopped: %s", &[message.rsplit('\n').next().unwrap_or_default()])
         }
-        gl::g_free(text.cast());
-        update_kernel_label(&*t);
+        b"exited" => tr_s("The kernel stopped (no error message)"),
+        _ => tr_fmt("Kernel error: %s", &[&message]),
     }
 }
 
-fn on_execute_input(key: c_uint, count: c_int, data: *mut c_void) {
-    // SAFETY: data is the tab of the kernel (callbacks()), alive while it is
-    unsafe {
-        let t = data as *mut IpynbTab;
-        let index = (*t).doc.borrow().find_cell(key);
-        if index < 0 {
-            return;
-        }
-        (*t).doc.borrow_mut().set_execution_count(index as c_uint, count);
-        ipynb_tab_mark_changed(&*t);
-        timing_start(&*t, key);
-        queue_refresh(&*t, key);
+fn on_failed(t: &IpynbTab, code: &[u8], message: &[u8]) {
+    let text = failure_text(t, code, message);
+    let code = crate::glib::until_nul(code);
+    if code == b"command" {
+        t.set_status(&text, true); // the kernel still runs
+    } else {
+        // Kept in the kernel's label: a later "Saved" does not hide it
+        let details = (code == b"exited").then(|| String::from_utf8_lossy(crate::glib::until_nul(message)).into_owned());
+        set_kernel_error(t, Some(&text), details.as_deref());
+        forget_running(t);
     }
+    update_kernel_label(t);
+}
+
+fn on_execute_input(t: &IpynbTab, key: c_uint, count: c_int) {
+    let index = t.doc.borrow().find_cell(key);
+    if index < 0 {
+        return;
+    }
+    t.doc.borrow_mut().set_execution_count(index as c_uint, count);
+    ipynb_tab_mark_changed(t);
+    timing_start(t, key);
+    queue_refresh(t, key);
 }
 
 /// Remove the outputs of a cell, keeping its execution count
-unsafe fn clear_outputs(t: &IpynbTab, index: c_uint) {
-    let t = std::ptr::from_ref(t).cast_mut();
-    let count = (*t).doc.borrow().execution_count(index);
-    (*t).doc.borrow_mut().clear_outputs(index);
-    (*t).doc.borrow_mut().set_execution_count(index, count);
+fn clear_outputs(t: &IpynbTab, index: c_uint) {
+    let mut doc = t.doc.borrow_mut();
+    let count = doc.execution_count(index);
+    doc.clear_outputs(index);
+    doc.set_execution_count(index, count);
 }
 
-fn on_output(key: c_uint, json: *const c_char, data: *mut c_void) {
-    // SAFETY: data is the tab of the kernel (callbacks()), alive while it is
-    unsafe {
-        let t = data as *mut IpynbTab;
-        let index = (*t).doc.borrow().find_cell(key);
-        if index < 0 {
-            return; // deleted while it runs
+fn on_output(t: &IpynbTab, key: c_uint, json: &[u8]) {
+    let index = t.doc.borrow().find_cell(key);
+    if index < 0 {
+        return; // deleted while it runs
+    }
+    if t.clear_wait.get() == key {
+        t.clear_wait.set(0);
+        clear_outputs(t, index as c_uint);
+    }
+    let json = c_of(json);
+    let added = {
+        let mut doc = t.doc.borrow_mut();
+        // SAFETY: the tab's doc, borrowed; a C string of its length
+        unsafe {
+            ipynb_doc_append_output(&mut *doc, index as c_uint, json.as_ptr(), json.as_bytes().len(), null_mut()) != 0
         }
-        if (*t).clear_wait.get() == key {
-            (*t).clear_wait.set(0);
-            clear_outputs(&*t, index as c_uint);
-        }
-        if ipynb_doc_append_output(doc(&*t), index as c_uint, json, libc::strlen(json), null_mut()) == 0 {
-            return;
-        }
-        ipynb_tab_mark_changed(&*t);
-        queue_refresh(&*t, key);
+    };
+    if added {
+        ipynb_tab_mark_changed(t);
+        queue_refresh(t, key);
     }
 }
 
-fn on_clear_output(key: c_uint, wait: Gboolean, data: *mut c_void) {
-    // SAFETY: data is the tab of the kernel (callbacks()), alive while it is
-    unsafe {
-        let t = data as *mut IpynbTab;
-        let index = (*t).doc.borrow().find_cell(key);
-        if index < 0 {
-            return;
-        }
-        if wait != 0 {
-            (*t).clear_wait.set(key); // at its next output: no flicker
-            return;
-        }
-        clear_outputs(&*t, index as c_uint);
-        ipynb_tab_mark_changed(&*t);
-        queue_refresh(&*t, key);
+fn on_clear_output(t: &IpynbTab, key: c_uint, wait: bool) {
+    let index = t.doc.borrow().find_cell(key);
+    if index < 0 {
+        return;
     }
+    if wait {
+        t.clear_wait.set(key); // at its next output: no flicker
+        return;
+    }
+    clear_outputs(t, index as c_uint);
+    ipynb_tab_mark_changed(t);
+    queue_refresh(t, key);
 }
 
-fn on_done(key: c_uint, status: *const c_char, data: *mut c_void) {
-    // SAFETY: data is the tab of the kernel (callbacks()), alive while it is
-    unsafe {
-        let t = data as *mut IpynbTab;
-        (*t).running.remove(key);
-        timing_stop(&*t, key, status);
-        if (*t).clear_wait.get() == key {
-            (*t).clear_wait.set(0);
-        }
-        queue_refresh(&*t, key);
+fn on_done(t: &IpynbTab, key: c_uint, status: &[u8]) {
+    t.running.remove(key);
+    timing_stop(t, key, Some(crate::glib::until_nul(status)));
+    if t.clear_wait.get() == key {
+        t.clear_wait.set(0);
     }
+    queue_refresh(t, key);
 }
 
-fn on_input_request(prompt: *const c_char, password: Gboolean, data: *mut c_void) {
-    // SAFETY: data is the tab of the kernel (callbacks()), alive while it is
-    unsafe {
-        let t = data as *mut IpynbTab;
-        gtk::gtk_label_set_text((*t).input_prompt.get().cast(), if *prompt != 0 { prompt } else { tr_static("Input:") });
-        gtk::gtk_widget_set_visible((*t).input_entry.get(), (password == 0) as Gboolean);
-        gtk::gtk_widget_set_visible((*t).input_password.get(), password);
-        gtk::gtk_editable_set_text((*t).input_entry.get().cast(), c"".as_ptr());
-        gtk::gtk_editable_set_text((*t).input_password.get().cast(), c"".as_ptr());
-        gtk::gtk_widget_set_visible((*t).input_row.get(), 1);
-        gtk::gtk_widget_grab_focus(if password != 0 { (*t).input_password.get() } else { (*t).input_entry.get() });
+fn on_input_request(t: &IpynbTab, prompt: &[u8], password: bool) {
+    let prompt = String::from_utf8_lossy(crate::glib::until_nul(prompt)).into_owned();
+    if let Some(label) = t.input_prompt.opt() {
+        label.set_text(&if prompt.is_empty() { tr_s("Input:") } else { prompt });
+    }
+    let (Some(entry), Some(secret), Some(row)) = (t.input_entry.opt(), t.input_password.opt(), t.input_row.opt())
+    else {
+        return;
+    };
+    entry.set_visible(!password);
+    secret.set_visible(password);
+    entry.set_text("");
+    secret.set_text("");
+    row.set_visible(true);
+    if password {
+        secret.grab_focus();
+    } else {
+        entry.grab_focus();
     }
 }
 
@@ -470,29 +452,55 @@ fn ptr_of(s: &Option<CString>) -> *const c_char {
     s.as_ref().map_or(null(), |c| c.as_ptr())
 }
 
-/// The kernel's callbacks, for the tab t
-fn callbacks(t: *mut IpynbTab) -> IpynbKernelCallbacks {
-    let d = t.cast::<c_void>();
-    // t outlives its kernel, which calls none of them once dropped
-    // (ipynb_run_stop())
+/// The kernel's callbacks, for the tab t (held weakly)
+fn callbacks(t: &IpynbTab) -> IpynbKernelCallbacks {
+    let w = || t.weak();
+    let (w1, w2, w3, w4, w5, w6, w7, w8, w9) = (w(), w(), w(), w(), w(), w(), w(), w(), w());
     IpynbKernelCallbacks {
-        state_changed: Some(Box::new(move |state| on_state(state, d))),
-        started: Some(Box::new(move |spec, info, display, python, env| {
-            let (spec, info, display) = (spec.map(c_of), info.map(c_of), display.map(c_of));
-            let (python, env) = (c_of(python), c_of(env));
-            on_started(ptr_of(&spec), ptr_of(&info), ptr_of(&display), python.as_ptr(), env.as_ptr(), d)
+        state_changed: Some(Box::new(move |state| {
+            if let Some(t) = w1.upgrade() {
+                on_state(&t, state);
+            }
         })),
-        failed: Some(Box::new(move |code, message| on_failed(c_of(code).as_ptr(), c_of(message).as_ptr(), d))),
-        execute_input: Some(Box::new(move |cell, count| on_execute_input(cell, count, d))),
-        output: Some(Box::new(move |cell, json| on_output(cell, c_of(json).as_ptr(), d))),
-        clear_output: Some(Box::new(move |cell, wait| on_clear_output(cell, wait as Gboolean, d))),
-        done: Some(Box::new(move |cell, status| on_done(cell, c_of(status).as_ptr(), d))),
+        started: Some(Box::new(move |spec, info, _display, python, env| {
+            if let Some(t) = w2.upgrade() {
+                on_started(&t, spec, info, python, env);
+            }
+        })),
+        failed: Some(Box::new(move |code, message| {
+            if let Some(t) = w3.upgrade() {
+                on_failed(&t, code, message);
+            }
+        })),
+        execute_input: Some(Box::new(move |cell, count| {
+            if let Some(t) = w4.upgrade() {
+                on_execute_input(&t, cell, count);
+            }
+        })),
+        output: Some(Box::new(move |cell, json| {
+            if let Some(t) = w5.upgrade() {
+                on_output(&t, cell, json);
+            }
+        })),
+        clear_output: Some(Box::new(move |cell, wait| {
+            if let Some(t) = w6.upgrade() {
+                on_clear_output(&t, cell, wait);
+            }
+        })),
+        done: Some(Box::new(move |cell, status| {
+            if let Some(t) = w7.upgrade() {
+                on_done(&t, cell, status);
+            }
+        })),
         input_request: Some(Box::new(move |prompt, password| {
-            on_input_request(c_of(prompt).as_ptr(), password as Gboolean, d)
+            if let Some(t) = w8.upgrade() {
+                on_input_request(&t, prompt, password);
+            }
         })),
         complete: Some(Box::new(move |request, matches, kinds, start, end| {
-            // SAFETY: d is the tab of the kernel, alive while it is
-            ipynb_complete_reply(unsafe { &*d.cast::<IpynbTab>() }, request, matches, kinds, start, end)
+            if let Some(t) = w9.upgrade() {
+                ipynb_complete_reply(&t, request, matches, kinds, start, end);
+            }
         })),
     }
 }
@@ -614,11 +622,11 @@ unsafe fn ensure_kernel(t: &IpynbTab) -> bool {
     let mut error: *mut gl::GError = null_mut();
     let mut cwd: *mut c_char = null_mut();
     let mut envp: *mut *mut c_char = null_mut();
-    set_kernel_error(&*t, null(), null());
+    set_kernel_error(&*t, None, None);
     let argv = bridge_argv(&*t, &mut cwd, &mut envp, &mut error);
     let mut message = None;
     if !argv.is_null() {
-        (*t).kernel.set(Box::into_raw(Box::new(IpynbKernel::new(callbacks(t)))).cast());
+        (*t).kernel.set(Box::into_raw(Box::new(IpynbKernel::new(callbacks(&*t)))).cast());
         if cwd.is_null() {
             cwd = gl::g_strdup((*t).dir.get());
         }
@@ -640,13 +648,13 @@ unsafe fn ensure_kernel(t: &IpynbTab) -> bool {
     gl::g_free(cwd.cast());
     if kernel(t).is_none() {
         let text = if let Some(m) = &message {
-            m.as_ptr()
+            m.to_string_lossy().into_owned()
         } else if !error.is_null() {
-            (*error).message
+            CStr::from_ptr((*error).message).to_string_lossy().into_owned()
         } else {
-            tr_static("No kernel")
+            tr_s("No kernel")
         };
-        set_kernel_error(&*t, text, null());
+        set_kernel_error(&*t, Some(&text), None);
         if !error.is_null() {
             gl::g_error_free(error);
         }
@@ -895,17 +903,14 @@ unsafe fn fill_kernel_menu(t: &IpynbTab, listed: Result<Vec<IpynbKernelSpec>, Ip
     let specs = match listed {
         Ok(specs) => specs,
         Err((code, message)) => {
-            let (code, message) = (c_of(&code), c_of(&message));
-            let (code, message) = (code.as_ptr(), message.as_ptr());
-            let mut text = failure_text(&*t, code, message);
+            let mut text = failure_text(&*t, &code, &message);
             // The whole error output: the menu has room for it
-            if is(code, c"exited") && !libc::strchr(message, b'\n' as c_int).is_null() {
-                let full = g_strdup_printf(c"%s\n\n%s".as_ptr(), text, message);
-                gl::g_free(text.cast());
-                text = full;
+            let message = crate::glib::until_nul(&message);
+            if crate::glib::until_nul(&code) == b"exited" && message.contains(&b'\n') {
+                text = format!("{text}\n\n{}", String::from_utf8_lossy(message));
             }
-            menu_message(&*t, text);
-            gl::g_free(text.cast());
+            let text = c_of(text.as_bytes());
+            menu_message(&*t, text.as_ptr());
             return;
         }
     };
@@ -1172,14 +1177,8 @@ pub unsafe fn ipynb_run_stop(t: &IpynbTab) {
         gobject::g_object_unref((*t).list_cancel.get().cast());
         (*t).list_cancel.set(null_mut());
     }
-    if (*t).refresh_source.get() != 0 {
-        gl::g_source_remove((*t).refresh_source.get());
-        (*t).refresh_source.set(0);
-    }
-    if (*t).timing_source.get() != 0 {
-        gl::g_source_remove((*t).timing_source.get());
-        (*t).timing_source.set(0);
-    }
+    (*t).refresh_source.remove();
+    (*t).timing_source.remove();
     (*t).running.clear();
     (*t).stale.clear();
     (*t).timings.borrow_mut().clear();
