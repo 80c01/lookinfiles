@@ -1,7 +1,8 @@
 //! Ex command line parsing (vim/vim_ex.rs)
 
-use crate::glib::{self, cstr, strdup, Gboolean};
-use std::ffi::{c_char, c_int};
+#![forbid(unsafe_code)]
+
+use std::ffi::c_int;
 
 pub const ADDR_NONE: c_int = 0;
 pub const ADDR_NUMBER: c_int = 1;
@@ -12,29 +13,6 @@ pub const ADDR_SEARCH_FWD: c_int = 5;
 pub const ADDR_SEARCH_BWD: c_int = 6;
 pub const ADDR_SEARCH_NEXT: c_int = 7;
 pub const ADDR_SEARCH_PREV: c_int = 8;
-
-/// VimAddr
-#[repr(C)]
-pub struct VimAddr {
-    pub kind: c_int,
-    pub number: c_int,
-    pub mark: u32,
-    pub pattern: *mut c_char,
-    pub offset: c_int,
-}
-
-/// VimExCmd
-#[repr(C)]
-pub struct VimExCmd {
-    pub naddr: c_int,
-    pub addr: [VimAddr; 2],
-    pub semicolon: Gboolean,
-    pub whole: Gboolean,
-    pub name: *mut c_char,
-    pub typed: *mut c_char,
-    pub bang: Gboolean,
-    pub args: *mut c_char,
-}
 
 /// An address while parsing
 #[derive(Clone, Default, Debug, PartialEq)]
@@ -132,25 +110,14 @@ const EX_NAMES: &[(&str, usize, Option<&str>)] = &[
     ("close", 3, None),
 ];
 
-struct Names([*const c_char; 58]);
-// SAFETY: pointers to static string literals, never written
-unsafe impl Sync for Names {}
-
-macro_rules! names {
-    ($($n:literal),*) => { Names([$(concat!($n, "\0").as_ptr() as *const c_char,)* std::ptr::null()]) };
-}
-
-static COMMAND_NAMES: Names = names!(
+/// The names offered by the command-line completion
+pub const COMMAND_NAMES: &[&str] = &[
     "substitute", "set", "saveas", "sort", "write", "wq", "wall", "wqall", "xit", "xall", "quit", "qall", "edit", "enew", "checktime", "update",
     "undo", "delete", "yank", "print", "put", "move", "mark", "marks", "copy", "center", "join", "jumps", "global", "vglobal", "normal",
     "nohlsearch", "registers", "redo", "read", "retab", "right", "left", "tabnext", "tabprevious", "file", "help", "tag", "Symbols", "WSymbols",
     "References", "Problems", "Rename", "Format", "CodeAction", "Implementation", "TypeDefinition", "TagbarToggle", "split", "vsplit", "only",
-    "close"
-);
-
-pub extern "C" fn vim_ex_command_names() -> *const *const c_char {
-    COMMAND_NAMES.0.as_ptr()
-}
+    "close",
+];
 
 fn expand_name(typed: &[u8]) -> Option<&'static str> {
     let canon = |&(n, _, full): &(&'static str, usize, Option<&'static str>)| full.unwrap_or(n);
@@ -364,7 +331,7 @@ pub fn parse(line: &[u8]) -> Result<Cmd, Vec<u8>> {
     cmd.args = s[p..].to_vec();
     // Trailing blanks are not part of the arguments (except for :normal)
     if cmd.name != b"normal" {
-        while cmd.args.last().is_some_and(|&c| glib::is_space(c)) {
+        while cmd.args.last().is_some_and(|&c| crate::glib::is_space(c)) {
             cmd.args.pop();
         }
     }
@@ -388,96 +355,4 @@ pub fn split_pattern(args: &[u8], with_replacement: bool) -> Result<(Vec<u8>, Op
         (None, p)
     };
     Ok((pat, rep, args[p..].to_vec()))
-}
-
-fn dup_opt(v: &Option<Vec<u8>>) -> *mut c_char {
-    v.as_ref().map_or(std::ptr::null_mut(), |v| strdup(v))
-}
-
-fn to_c(a: &Addr) -> VimAddr {
-    VimAddr { kind: a.kind, number: a.number, mark: a.mark, pattern: dup_opt(&a.pattern), offset: a.offset }
-}
-
-const EMPTY_ADDR: VimAddr = VimAddr { kind: 0, number: 0, mark: 0, pattern: std::ptr::null_mut(), offset: 0 };
-
-/// # Safety
-/// `cmd` points to a VimExCmd; `line` and `error` are NULL or valid.
-pub unsafe extern "C" fn vim_ex_parse(line: *const c_char, cmd: *mut VimExCmd, error: *mut *mut c_char) -> Gboolean {
-    let c = &mut *cmd;
-    *c = VimExCmd {
-        naddr: 0,
-        addr: [EMPTY_ADDR, EMPTY_ADDR],
-        semicolon: 0,
-        whole: 0,
-        name: std::ptr::null_mut(),
-        typed: std::ptr::null_mut(),
-        bang: 0,
-        args: std::ptr::null_mut(),
-    };
-    if !error.is_null() {
-        *error = std::ptr::null_mut();
-    }
-    match parse(cstr(line).unwrap_or_default()) {
-        Ok(p) => {
-            c.naddr = p.naddr;
-            c.addr = [to_c(&p.addr[0]), to_c(&p.addr[1])];
-            c.semicolon = p.semicolon as Gboolean;
-            c.whole = p.whole as Gboolean;
-            c.name = strdup(&p.name);
-            c.typed = strdup(&p.typed);
-            c.bang = p.bang as Gboolean;
-            c.args = strdup(&p.args);
-            1
-        }
-        Err(e) => {
-            if !error.is_null() {
-                *error = strdup(&e);
-            }
-            0
-        }
-    }
-}
-
-/// # Safety
-/// `cmd` points to a VimExCmd filled by vim_ex_parse() or zeroed.
-pub unsafe extern "C" fn vim_ex_cmd_clear(cmd: *mut VimExCmd) {
-    let c = &mut *cmd;
-    glib::g_free(c.addr[0].pattern.cast());
-    glib::g_free(c.addr[1].pattern.cast());
-    glib::g_free(c.name.cast());
-    glib::g_free(c.typed.cast());
-    glib::g_free(c.args.cast());
-    std::ptr::write_bytes(cmd, 0, 1);
-}
-
-/// # Safety
-/// `args` is NULL or a C string; the out pointers are NULL or valid.
-pub unsafe extern "C" fn vim_ex_split_pattern(
-    args: *const c_char,
-    pattern: *mut *mut c_char,
-    replacement: *mut *mut c_char,
-    rest: *mut *mut c_char,
-    with_replacement: Gboolean,
-) -> Gboolean {
-    let set = |out: *mut *mut c_char, v: *mut c_char| {
-        if out.is_null() {
-            glib::g_free(v.cast());
-        } else {
-            *out = v;
-        }
-    };
-    match split_pattern(cstr(args).unwrap_or_default(), with_replacement != 0) {
-        Ok((pat, rep, r)) => {
-            set(pattern, strdup(&pat));
-            set(replacement, dup_opt(&rep));
-            set(rest, strdup(&r));
-            1
-        }
-        Err(r) => {
-            set(pattern, std::ptr::null_mut());
-            set(replacement, std::ptr::null_mut());
-            set(rest, strdup(&r));
-            0
-        }
-    }
 }

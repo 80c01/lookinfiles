@@ -4,7 +4,7 @@
 use super::vim_engine::*;
 use super::vim_engine_ex_cmds::ex_line;
 use super::vim_engine_visual::update_visual;
-use super::vim_ex::{split_pattern, vim_ex_command_names, Addr, Cmd};
+use super::vim_ex::{split_pattern, Addr, Cmd, COMMAND_NAMES};
 use super::vim_ex::{ADDR_CURRENT, ADDR_LAST, ADDR_MARK, ADDR_NONE, ADDR_NUMBER, ADDR_SEARCH_FWD, ADDR_SEARCH_NEXT};
 use super::vim_keys::{KEY_CR, KEY_ESC};
 use super::vim_motion::{char_class, line_end};
@@ -361,12 +361,7 @@ pub unsafe extern "C" fn vim_engine_cmdline_matches(_e: E, text: *const c_char, 
     } else if space.is_none() {
         // Command name after an optional range
         word = text.iter().position(|c| c.is_ascii_alphabetic()).unwrap_or(text.len());
-        let mut names: Vec<&[u8]> = Vec::new();
-        let mut p = vim_ex_command_names();
-        while !(*p).is_null() {
-            names.push(cstr(*p).unwrap_or_default());
-            p = p.add(1);
-        }
+        let names: Vec<&[u8]> = COMMAND_NAMES.iter().map(|n| n.as_bytes()).collect();
         add_matches(&mut m, b"", &text[word..], &names);
     } else {
         return null_mut();

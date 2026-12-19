@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	16054	27912	5387	0	0	262
+# total	16042	27882	5383	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -347,7 +347,6 @@ rust/lookin/src/vim/vim_engine_normal.rs	19	0	2	0	0	0
 rust/lookin/src/vim/vim_engine_ops.rs	19	0	0	0	0	0
 rust/lookin/src/vim/vim_engine_state.rs	23	17	8	0	0	0
 rust/lookin/src/vim/vim_engine_visual.rs	15	4	2	0	0	0
-rust/lookin/src/vim/vim_ex.rs	4	24	4	0	0	0
 rust/lookin/src/vim/vim_motion.rs	27	24	21	0	0	0
 rust/lookin/src/vim/vim_motion_textobj.rs	4	7	1	0	0	0
 rust/lookin/src/vim/vim_parse.rs	4	5	5	0	0	0
@@ -699,7 +698,6 @@ rust/lookin/tests/unit/theme/text_style.rs	17	22	0	0	0	0
 rust/lookin/tests/unit/theme/text_tags.rs	10	15	0	0	0	0
 rust/lookin/tests/unit/theme/theme.rs	8	2	1	0	0	0
 rust/lookin/tests/unit/vim/vim_engine.rs	69	30	12	0	0	0
-rust/lookin/tests/unit/vim/vim_ex.rs	8	6	0	0	0	0
 rust/lookin/tests/unit/vim/vim_motion.rs	9	2	0	0	0	0
 rust/lookin/tests/unit/vim/vim_parse.rs	4	0	0	0	0	0
 rust/lookin/tests/unit/vim/vim_regex.rs	1	0	0	0	0	0
