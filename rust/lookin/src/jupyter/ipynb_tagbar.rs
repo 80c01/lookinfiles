@@ -3,8 +3,6 @@
 //! widget of the editor tagbar (outline_pane.rs) and with its width. It
 //! follows the current cell, is read again after a pause in the changes, and
 //! a click or Enter scrolls to the heading's cell and focuses it.
-//!
-//! Written on the C API of GTK, as the C was.
 
 use crate::code::code_outline_tree::CodeOutlineEntry;
 use crate::gettext::tr_static;
@@ -15,16 +13,17 @@ use crate::jupyter::ipynb_tab_private::*;
 use crate::widgets::focus_route::focus_route_panel_action;
 use crate::widgets::outline_pane::*;
 use crate::widgets::panels::app_nav_style;
-use gtk4::ffi as gtk;
-use gtk4::glib::ffi as gl;
+use gtk4::glib::translate::from_glib_borrow;
+use gtk4::glib::{self, ControlFlow, SourceId};
+use gtk4::prelude::*;
 use std::ffi::{c_int, c_uint, c_void};
-use std::mem::MaybeUninit;
 use std::ptr::null_mut;
+use std::time::Duration;
 
-type Widget = gtk::GtkWidget;
+type Widget = gtk4::ffi::GtkWidget;
 
-const REFRESH_DELAY_MS: c_uint = 600; // pause in the changes before the headings are read again
-const CURSOR_DELAY_MS: c_uint = 80; // moves to another cell are followed after this pause
+const REFRESH_DELAY_MS: u64 = 600; // pause in the changes before the headings are read again
+const CURSOR_DELAY_MS: u64 = 80; // moves to another cell are followed after this pause
 
 use crate::widgets::panels::NAV_STYLE_NOTEPAD;
 
@@ -33,9 +32,9 @@ pub struct IpynbTagbar {
     tab: *mut IpynbTab, // NULL once released
     pane: *mut Pane,
     entries: Option<std::rc::Rc<Vec<CodeOutlineEntry>>>, // the headings shown
-    refresh_source: c_uint,
-    cursor_source: c_uint,
-    scroll_source: c_uint,
+    refresh_source: Option<SourceId>,
+    cursor_source: Option<SourceId>,
+    scroll_source: Option<SourceId>,
     scroll_key: c_uint, // ipynb_doc_cell_key() of the cell scrolled to
     stale: bool,        // the notebook changed while the tagbar was hidden
 }
@@ -46,10 +45,9 @@ unsafe fn tagbar_of(t: *mut IpynbTab) -> Tb {
     (*t).tagbar as Tb
 }
 
-unsafe fn clear_source(id: &mut c_uint) {
-    if *id != 0 {
-        gl::g_source_remove(*id);
-        *id = 0;
+fn clear_source(id: &mut Option<SourceId>) {
+    if let Some(id) = id.take() {
+        id.remove();
     }
 }
 
@@ -76,22 +74,20 @@ unsafe extern "C" fn tagbar_free(data: *mut c_void) {
 /// The cell gone to at the top of the view, once laid out: the viewport
 /// has scrolled it into view when it got the focus (only just in view, and
 /// maybe still animating), which setting the value ends
-unsafe extern "C" fn on_scroll_idle(data: *mut c_void) -> Gboolean {
-    let tb = data as Tb;
-    (*tb).scroll_source = 0;
+unsafe fn on_scroll_idle(tb: Tb) {
+    (*tb).scroll_source = None;
     let t = (*tb).tab;
     let index = if !t.is_null() { ipynb_doc_find_cell((*t).doc.cast(), (*tb).scroll_key) } else { -1 };
     if index < 0 || index as c_uint >= n_views(t) {
-        return gl::G_SOURCE_REMOVE;
+        return;
     }
-    let cell = gtk::gtk_widget_get_parent(view_index(t, index as c_uint));
-    let origin = gtk4::graphene::ffi::graphene_point_t { x: 0.0, y: 0.0 };
-    let mut top = MaybeUninit::<gtk4::graphene::ffi::graphene_point_t>::zeroed();
-    if !cell.is_null() && gtk::gtk_widget_compute_point(cell, (*t).cells_box, &origin, top.as_mut_ptr()) != 0 {
-        let adj = gtk::gtk_scrolled_window_get_vadjustment((*t).scroll.cast());
-        gtk::gtk_adjustment_set_value(adj, top.assume_init().y as f64);
+    // SAFETY: the tab's live widgets
+    let view = from_glib_borrow::<_, gtk4::Widget>(view_index(t, index as c_uint));
+    let cells_box = from_glib_borrow::<_, gtk4::Widget>((*t).cells_box);
+    let scroll = from_glib_borrow::<_, gtk4::ScrolledWindow>((*t).scroll.cast());
+    if let Some(top) = view.parent().and_then(|cell| cell.compute_point(&*cells_box, &gtk4::graphene::Point::zero())) {
+        scroll.vadjustment().set_value(top.y() as f64);
     }
-    gl::G_SOURCE_REMOVE
 }
 
 /// Focus the heading's cell, then scroll it to the top of the view
@@ -104,7 +100,11 @@ unsafe extern "C" fn go_to(data: *mut c_void, entry: *const CodeOutlineEntry) {
     ipynb_tab_focus_cell(t, (*entry).line as c_uint);
     (*tb).scroll_key = ipynb_doc_cell_key((*t).doc.cast(), (*entry).line as c_uint);
     clear_source(&mut (*tb).scroll_source);
-    (*tb).scroll_source = gl::g_idle_add(Some(on_scroll_idle), tb.cast());
+    // SAFETY: the source goes with the tagbar (tagbar_free())
+    (*tb).scroll_source = Some(glib::idle_add_local(move || {
+        on_scroll_idle(tb);
+        ControlFlow::Break
+    }));
 }
 
 unsafe extern "C" fn cursor_line(data: *mut c_void) -> c_int {
@@ -167,22 +167,6 @@ unsafe fn refresh_now(tb: Tb) {
     outline_pane_set_entries((*tb).pane, entries, 1, std::ptr::null());
 }
 
-unsafe extern "C" fn on_refresh_timeout(data: *mut c_void) -> Gboolean {
-    let tb = data as Tb;
-    (*tb).refresh_source = 0;
-    refresh_now(tb);
-    gl::G_SOURCE_REMOVE
-}
-
-unsafe extern "C" fn on_cursor_timeout(data: *mut c_void) -> Gboolean {
-    let tb = data as Tb;
-    (*tb).cursor_source = 0;
-    if !(*tb).tab.is_null() && outline_pane_has_focus((*tb).pane) == 0 {
-        outline_pane_follow_cursor((*tb).pane);
-    }
-    gl::G_SOURCE_REMOVE
-}
-
 /// The notebook changed: the headings are read again after a pause
 ///
 /// # Safety
@@ -197,7 +181,12 @@ pub unsafe extern "C" fn ipynb_tagbar_changed(t: *mut IpynbTab) {
         return;
     }
     clear_source(&mut (*tb).refresh_source);
-    (*tb).refresh_source = gl::g_timeout_add(REFRESH_DELAY_MS, Some(on_refresh_timeout), tb.cast());
+    // SAFETY: the source goes with the tagbar (tagbar_free())
+    (*tb).refresh_source = Some(glib::timeout_add_local(Duration::from_millis(REFRESH_DELAY_MS), move || {
+        (*tb).refresh_source = None;
+        refresh_now(tb);
+        ControlFlow::Break
+    }));
 }
 
 /// The current cell changed: its heading is selected after a pause
@@ -206,10 +195,17 @@ pub unsafe extern "C" fn ipynb_tagbar_changed(t: *mut IpynbTab) {
 /// `t` is a notebook tab.
 pub unsafe extern "C" fn ipynb_tagbar_cursor_moved(t: *mut IpynbTab) {
     let tb = tagbar_of(t);
-    if tb.is_null() || outline_pane_shown((*tb).pane) == 0 || (*tb).cursor_source != 0 {
+    if tb.is_null() || outline_pane_shown((*tb).pane) == 0 || (*tb).cursor_source.is_some() {
         return;
     }
-    (*tb).cursor_source = gl::g_timeout_add(CURSOR_DELAY_MS, Some(on_cursor_timeout), tb.cast());
+    // SAFETY: the source goes with the tagbar (tagbar_free())
+    (*tb).cursor_source = Some(glib::timeout_add_local(Duration::from_millis(CURSOR_DELAY_MS), move || {
+        (*tb).cursor_source = None;
+        if !(*tb).tab.is_null() && outline_pane_has_focus((*tb).pane) == 0 {
+            outline_pane_follow_cursor((*tb).pane);
+        }
+        ControlFlow::Break
+    }));
 }
 
 // --- Public ---
@@ -224,9 +220,9 @@ pub unsafe extern "C" fn ipynb_tagbar_wrap(t: *mut IpynbTab, content: *mut Widge
         tab: t,
         pane: null_mut(),
         entries: None,
-        refresh_source: 0,
-        cursor_source: 0,
-        scroll_source: 0,
+        refresh_source: None,
+        cursor_source: None,
+        scroll_source: None,
         scroll_key: 0,
         stale: false,
     }));
@@ -319,8 +315,18 @@ pub unsafe extern "C" fn ipynb_tagbar_has_focus(t: *mut IpynbTab) -> Gboolean {
     if ipynb_tagbar_shown(t) == 0 {
         return 0;
     }
-    let panel = gtk::gtk_paned_get_end_child(outline_pane_widget((*tagbar_of(t)).pane).cast());
-    let root = if !panel.is_null() { gtk::gtk_widget_get_root(panel) } else { null_mut() };
-    let focus = if !root.is_null() { gtk::gtk_root_get_focus(root) } else { null_mut() };
-    (!focus.is_null() && gtk::gtk_widget_is_ancestor(focus, panel) != 0) as Gboolean
+    // SAFETY: the pane's live GtkPaned
+    let paned = from_glib_borrow::<_, gtk4::Paned>(outline_pane_widget((*tagbar_of(t)).pane).cast());
+    let Some(panel) = paned.end_child() else { return 0 };
+    let focus = panel.root().and_then(|root| root.focus());
+    focus.is_some_and(|f| f.is_ancestor(&panel)) as Gboolean
+}
+
+/// Whether a timer of the tagbar (t->tagbar) is pending (tests)
+///
+/// # Safety
+/// `tagbar` is the IpynbTagbar of a tab, still alive.
+pub unsafe fn ipynb_tagbar_timers(tagbar: *const c_void) -> bool {
+    let tb = tagbar as *const IpynbTagbar;
+    (*tb).refresh_source.is_some() || (*tb).cursor_source.is_some() || (*tb).scroll_source.is_some()
 }

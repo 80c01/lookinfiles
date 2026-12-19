@@ -8,17 +8,15 @@
 use crate::support::display::no_display;
 use crate::support::ipynb_test_tab::{build_cells, spin, tab, take_calls, IPYNB_TEST_DOC};
 use crate::support::{setenv, Suite};
-use glib::ffi as gl;
 use glib::gobject_ffi as go;
 use gtk4::ffi as g;
 use lookin::jupyter::ipynb_doc::{ipynb_doc_insert_cell, ipynb_doc_remove_cell, ipynb_doc_set_source};
 use lookin::jupyter::ipynb_tab_private::IpynbTab;
-use lookin::jupyter::ipynb_tagbar::{
+use lookin::jupyter::ipynb_tagbar::{ipynb_tagbar_timers, 
     ipynb_tagbar_changed, ipynb_tagbar_cursor_moved, ipynb_tagbar_has_focus, ipynb_tagbar_list, ipynb_tagbar_release, ipynb_tagbar_set_shown,
     ipynb_tagbar_shown, ipynb_tagbar_toggle, ipynb_tagbar_wrap,
 };
 use std::ffi::c_uint;
-use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "ipynb_tagbar",
@@ -191,10 +189,10 @@ fn release() {
         ipynb_tagbar_changed(t);
         ipynb_tagbar_cursor_moved(t);
         let tagbar = (*t).tagbar;
-        assert!(!gl::g_main_context_find_source_by_user_data(null_mut(), tagbar).is_null());
+        assert!(ipynb_tagbar_timers(tagbar));
         ipynb_tagbar_release(t);
         // Its timers removed (the tagbar is freed with the widget)
-        assert!(gl::g_main_context_find_source_by_user_data(null_mut(), tagbar).is_null());
+        assert!(!ipynb_tagbar_timers(tagbar));
         assert!((*t).tagbar.is_null());
         assert_eq!(ipynb_tagbar_shown(t), 0);
         assert!(ipynb_tagbar_list(t).is_null());

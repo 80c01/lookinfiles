@@ -7,9 +7,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 13318 | -7023 |
-| raw_ptr | 38798 | 20644 | -18154 |
-| extern_fn | 6957 | 3681 | -3276 |
+| unsafe | 20341 | 13316 | -7025 |
+| raw_ptr | 38798 | 20643 | -18155 |
+| extern_fn | 6957 | 3678 | -3279 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
 | transmute | 264 | 162 | -102 |
@@ -266,7 +266,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 140 modules of lay
 
 ## Step 5: widgets and features (layers 2 to 5): 28.0 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 326 modules above layer 1 since the crates of step 5 came in (27689 then, 19927 now). 66 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 326 modules above layer 1 since the crates of step 5 came in (27689 then, 19924 now). 66 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
@@ -283,7 +283,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 326 modules above 
 | formats/ | 2 | 0 | 42 | 42 |
 | games/ | 11 | 2 | 468 | 468 |
 | git/ | 12 | 1 | 1219 | 1219 |
-| jupyter/ | 12 | 0 | 1122 | 1045 |
+| jupyter/ | 12 | 0 | 1122 | 1042 |
 | latex/ | 2 | 0 | 148 | 148 |
 | media/ | 12 | 6 | 893 | 145 |
 | notes/ | 4 | 0 | 359 | 356 |
