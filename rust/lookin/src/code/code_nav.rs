@@ -31,7 +31,7 @@ use gtk4::glib::ffi as gffi;
 use gtk4::glib::translate::from_glib_none;
 use gtk4::prelude::*;
 use std::collections::HashMap;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
+use std::ffi::{c_char, c_int, c_uint, CStr, CString};
 use std::ptr::{null, null_mut};
 use std::sync::{Arc, Mutex};
 
@@ -50,8 +50,7 @@ pub type CodeNavMessageFunc = Option<unsafe extern "C" fn(tab: *mut EditorTab, m
 /// CodeNavFoundFunc: answer of code_nav_find(): the best symbol named so
 /// (NULL when none), its documentation comment (or NULL) and the project
 /// root
-pub type CodeNavFoundFunc = Option<unsafe extern "C" fn(app: *mut AppData, tab: *mut EditorTab, m: *const CodeMatch,
-                                                        doc: *const c_char, root: *const c_char, data: *mut c_void)>;
+pub type CodeNavFoundFunc = Box<dyn FnOnce(*mut AppData, *mut EditorTab, Option<&CodeMatch>, Option<&CStr>, Option<&CStr>)>;
 
 struct CodeNav {
     jumps: JumpList,
@@ -359,21 +358,19 @@ pub unsafe extern "C" fn code_nav_remember(app: *mut AppData, path: *const c_cha
 }
 
 /// What a lookup's answer goes to
-#[derive(Clone, Copy)]
 struct Asker {
     app: *mut AppData,
     tab: *mut EditorTab, // origin tab (checked again on the answer)
     serial: c_uint,
     message: CodeNavMessageFunc,
-    found: CodeNavFoundFunc, // code_nav_find(): report instead of jumping
-    found_data: *mut c_void,
+    found: Option<CodeNavFoundFunc>, // code_nav_find(): report instead of jumping
 }
 
 /// The answer of a lookup: the jump to the best definition, or a message
 ///
 /// # Safety
 /// The asker's application; its tab open.
-unsafe fn lookup_done(k: Asker, lk: &LookupInfo, a: &Answer) {
+unsafe fn lookup_done(k: &Asker, lk: &LookupInfo, a: &Answer) {
     let app = k.app;
     let root = a.root.as_deref();
     let name = lk.name.as_ptr();
@@ -465,8 +462,7 @@ struct LookupInfo {
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn run_lookup(app: *mut AppData, tab: *mut EditorTab, name: &CStr, declaration: Gboolean, at_cursor: bool,
-                     line: c_int, column: c_int, message: CodeNavMessageFunc, found: CodeNavFoundFunc,
-                     found_data: *mut c_void) {
+                     line: c_int, column: c_int, message: CodeNavMessageFunc, found: Option<CodeNavFoundFunc>) {
     let nav = nav_of(app);
     let slot = if found.is_some() { &mut nav.find_cancellable } else { &mut nav.cancellable };
     if let Some(c) = slot.take() {
@@ -503,7 +499,7 @@ unsafe fn run_lookup(app: *mut AppData, tab: *mut EditorTab, name: &CStr, declar
                             line, column };
     let lk = Lookup { origin, name: name.to_bytes().to_vec(), lang: tab_lang(tab), declaration: declaration != FALSE,
                       at_cursor, line, column, text, texts, want_doc: found.is_some(), tags: nav.tags.clone() };
-    let k = Asker { app, tab, serial, message, found, found_data };
+    let mut k = Asker { app, tab, serial, message, found };
     gtk4::glib::MainContext::default().spawn_local(async move {
         let worker_cancel = cancel.clone();
         let answer = gio::spawn_blocking(move || lookup_thread(lk, &worker_cancel)).await;
@@ -518,22 +514,20 @@ unsafe fn run_lookup(app: *mut AppData, tab: *mut EditorTab, name: &CStr, declar
             if k.serial != current || cancel.is_cancelled() || !tab_alive(app, k.tab) {
                 return;
             }
-            if let Some(found) = k.found {
+            if let Some(found) = k.found.take() {
                 nav.find_cancellable = None;
-                let best = answer.matches.first().map_or(null(), |m| m as *const CodeMatch);
-                found(app, k.tab, best, answer.doc.as_ref().map_or(null(), |d| d.as_ptr()),
-                      answer.root.as_ref().map_or(null(), |r| r.as_ptr()), k.found_data);
+                found(app, k.tab, answer.matches.first(), answer.doc.as_deref(), answer.root.as_deref());
                 return;
             }
             nav.cancellable = None;
-            lookup_done(k, &info, &answer);
+            lookup_done(&k, &info, &answer);
         }
     });
 }
 
 unsafe fn start_lookup(app: *mut AppData, tab: *mut EditorTab, name: &CStr, declaration: Gboolean, at_cursor: bool,
                        line: c_int, column: c_int, message: CodeNavMessageFunc) {
-    run_lookup(app, tab, name, declaration, at_cursor, line, column, message, None, null_mut());
+    run_lookup(app, tab, name, declaration, at_cursor, line, column, message, None);
 }
 
 /// Look name up with the built-in index without jumping (help cards,
@@ -543,15 +537,15 @@ unsafe fn start_lookup(app: *mut AppData, tab: *mut EditorTab, name: &CStr, decl
 /// # Safety
 /// `app` and `tab` are NULL or the application's data and a tab; `name`
 /// NULL or a C string.
-pub unsafe extern "C" fn code_nav_find(app: *mut AppData, tab: *mut EditorTab, name: *const c_char,
-                                       func: CodeNavFoundFunc, data: *mut c_void) -> Gboolean {
+pub unsafe fn code_nav_find(app: *mut AppData, tab: *mut EditorTab, name: *const c_char, func: Option<CodeNavFoundFunc>)
+                            -> Gboolean {
     if app.is_null() || tab.is_null() || (*tab).buffer.is_null() || name.is_null() || func.is_none()
        || code_nav_is_code(tab) == FALSE
     {
         return FALSE;
     }
     let (line, col) = cursor_of(&tab_buffer(tab));
-    run_lookup(app, tab, CStr::from_ptr(name), FALSE, false, line, col, None, func, data);
+    run_lookup(app, tab, CStr::from_ptr(name), FALSE, false, line, col, None, func);
     TRUE
 }
 

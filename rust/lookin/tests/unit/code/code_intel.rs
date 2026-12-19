@@ -279,7 +279,7 @@ fn server() {
     assert!(!provides(&w, CODE_INTEL_READY, Some("hoverProvider")));
     // SAFETY: the world's app and tab
     unsafe {
-        assert_eq!(code_intel_hover(w.app, w.tab, 0, 0, None, null_mut()), 0);
+        assert_eq!(code_intel_hover(w.app, w.tab, 0, 0, Box::new(|_, _, _| {})), 0);
         assert_eq!(code_intel_utf8_positions(w.app, w.tab), 0);
     }
     let (_, params) = fake_lsp::wait("textDocument/didOpen", 0);

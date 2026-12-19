@@ -58,10 +58,11 @@ pub const CODE_INTEL_CODE_ACTIONS: c_int = 2;
 /// Called with the locations (None: no answer); dropped unanswered when the
 /// tab closes or the request fails
 pub type CodeIntelLocationsFunc = Box<dyn FnOnce(*mut AppData, *mut EditorTab, Option<&[LspLocation]>)>;
-pub type CodeIntelTextFunc =
-    Option<unsafe extern "C" fn(app: *mut AppData, tab: *mut EditorTab, markdown: *const c_char, data: *mut c_void)>;
-pub type CodeIntelSignatureFunc =
-    Option<unsafe fn(app: *mut AppData, tab: *mut EditorTab, sig: Option<&LspSignature>, data: *mut c_void)>;
+/// Called with the hover text in Markdown (None: no answer or nothing);
+/// dropped unanswered when the tab closes or the request fails
+pub type CodeIntelTextFunc = Box<dyn FnOnce(*mut AppData, *mut EditorTab, Option<&CStr>)>;
+/// Called with the signature (None: no answer or none); dropped unanswered
+pub type CodeIntelSignatureFunc = Box<dyn FnOnce(*mut AppData, *mut EditorTab, Option<&LspSignature>)>;
 /// Called with the symbols (None: no answer); dropped unanswered when the
 /// tab closes or the server goes
 pub type CodeIntelSymbolsFunc = Box<dyn FnOnce(*mut AppData, *mut EditorTab, Option<&[LspSymbol]>)>;
@@ -545,15 +546,11 @@ unsafe extern "C" fn on_answer(client: *mut LspClient, msg: *const LspMessage, d
         }
         Func::Hover(f) => {
             let text = if answered { lsp_parse_hover(result) } else { None };
-            if let Some(f) = f {
-                f(app, r.tab, text.as_ref().map_or(null(), |t| t.as_ptr()), r.data);
-            }
+            f(app, r.tab, text.as_deref());
         }
         Func::Signature(f) => {
             let sig = if answered { lsp_parse_signature_help(result) } else { None };
-            if let Some(f) = f {
-                f(app, r.tab, sig.as_ref(), r.data);
-            }
+            f(app, r.tab, sig.as_ref());
         }
         Func::Symbols(f) => {
             let mut syms = answered.then(|| lsp_parse_symbols(result));
@@ -746,18 +743,18 @@ pub unsafe fn code_intel_references(app: *mut AppData, tab: *mut EditorTab, line
 
 /// # Safety
 /// As code_intel_definition().
-pub unsafe extern "C" fn code_intel_hover(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int,
-                                          func: CodeIntelTextFunc, data: *mut c_void) -> Gboolean {
+pub unsafe fn code_intel_hover(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int,
+                               func: CodeIntelTextFunc) -> Gboolean {
     position_request(app, tab, CODE_INTEL_START, Capability::Hover, c"textDocument/hover", line, index, -1, Func::Hover(func),
-                     data)
+                     null_mut())
 }
 
 /// # Safety
 /// As code_intel_definition().
 pub unsafe fn code_intel_signature(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int,
-                                              func: CodeIntelSignatureFunc, data: *mut c_void) -> Gboolean {
+                                              func: CodeIntelSignatureFunc) -> Gboolean {
     position_request(app, tab, CODE_INTEL_START, Capability::Signature, c"textDocument/signatureHelp", line, index, -1,
-                     Func::Signature(func), data)
+                     Func::Signature(func), null_mut())
 }
 
 /// # Safety

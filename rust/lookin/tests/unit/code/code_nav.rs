@@ -20,14 +20,14 @@ use crate::support::{borrowed, cstr, fake_lsp, set_contents, tmp_dir, Suite};
 use gtk4::ffi as g;
 use lookin::code::code_intel::code_intel_shutdown;
 use lookin::code::code_nav::{
-    code_nav_back, code_nav_backend_label, code_nav_find, code_nav_forward, code_nav_goto_definition,
+    code_nav_back, code_nav_backend_label, code_nav_find, CodeNavFoundFunc, code_nav_forward, code_nav_goto_definition,
     code_nav_goto_symbol, code_nav_is_code, code_nav_jump, code_nav_remember,
 };
 use lookin::core::app_types::{AppData, EditorTab};
 use lookin::editor::editor::{editor_find_tab, editor_set_open_hook};
 use lookin::editor::editor_defs::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_void};
+use std::ffi::{c_char, c_int, CStr};
 use std::path::PathBuf;
 use std::ptr::null_mut;
 use std::time::{Duration, Instant};
@@ -209,19 +209,19 @@ unsafe extern "C" fn on_message(t: *mut EditorTab, message: *const c_char) {
     log_push(";");
 }
 
-unsafe extern "C" fn on_found(_a: *mut AppData, t: *mut EditorTab, m: *const lookin::code::code_index::CodeMatch,
-                              doc: *const c_char, root: *const c_char, data: *mut c_void) {
+fn on_found(t: *mut EditorTab, m: Option<&lookin::code::code_index::CodeMatch>, doc: Option<&CStr>, root: Option<&CStr>,
+            data: usize) {
     assert!(t == tab());
-    log_push(&format!("found {} ", data as usize as i32));
-    if let Some(m) = m.as_ref() {
+    log_push(&format!("found {} ", data as i32));
+    if let Some(m) = m {
         log_rooted(m.path.to_str().unwrap());
         let s = &m.symbol;
         log_push(&format!(":{} {} decl {}", s.line, s.name.to_str().unwrap(), s.declaration as i32));
     } else {
         log_push("nothing");
     }
-    log_push(&format!(" doc {} root ", borrowed(doc).unwrap_or("-")));
-    log_rooted(borrowed(root).unwrap_or("(null)"));
+    log_push(&format!(" doc {} root ", doc.map_or("-", |d| d.to_str().unwrap())));
+    log_rooted(root.map_or("(null)", |r| r.to_str().unwrap()));
     log_push(";");
 }
 
@@ -484,7 +484,10 @@ fn server() {
 fn nav_find(name: &str, with_found: bool, data: usize) -> bool {
     let n = cstr(name);
     // SAFETY: the world's app and tab, a C string
-    unsafe { code_nav_find(app(), tab(), n.as_ptr(), if with_found { Some(on_found) } else { None }, data as *mut c_void) != 0 }
+    let func: Option<CodeNavFoundFunc> = with_found.then(|| -> CodeNavFoundFunc {
+        Box::new(move |_a, t, m, doc, root| on_found(t, m, doc, root, data))
+    });
+    unsafe { code_nav_find(app(), tab(), n.as_ptr(), func) != 0 }
 }
 
 fn find() {
