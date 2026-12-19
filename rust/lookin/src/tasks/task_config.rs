@@ -1,45 +1,18 @@
 //! The tasks a project defines itself, in <project>/.lookinfiles/tasks.toml
 //! (tasks/task_config.rs)
 
+#![forbid(unsafe_code)]
+
 use crate::gettext::tr;
-use crate::glib::{self, cstr, cstring};
+use crate::glib::{self, cstring};
 use crate::tasks::task_def::TaskDef;
-use std::ffi::{c_char, c_int, c_void, CString};
-use std::ptr::null_mut;
-
-extern "C" {
-    fn g_regex_new(pattern: *const c_char, compile: c_int, matching: c_int, error: *mut *mut c_void) -> *mut c_void;
-    fn g_regex_get_string_number(regex: *const c_void, name: *const c_char) -> c_int;
-    fn g_regex_unref(regex: *mut c_void);
-}
-
-/// The head of a GError
-#[repr(C)]
-struct GErrorHead {
-    domain: u32,
-    code: c_int,
-    message: *mut c_char,
-}
+use std::ffi::{c_int, CString};
 
 /// Ok(the pattern has the groups file and line), Err(why it is no regular
 /// expression); g_regex_new() itself, as the pattern may be any bytes
 fn regex_groups(pattern: &[u8]) -> Result<bool, Vec<u8>> {
-    let p = cstring(pattern);
-    let mut err: *mut c_void = null_mut();
-    // SAFETY: a C string; the regex and the error are GLib's, freed here
-    unsafe {
-        let re = g_regex_new(p.as_ptr(), 0, 0, &mut err);
-        if re.is_null() {
-            let why = if err.is_null() { Vec::new() } else { cstr((*(err as *mut GErrorHead)).message).unwrap_or_default().to_vec() };
-            if !err.is_null() {
-                glib::g_error_free(err);
-            }
-            return Err(why);
-        }
-        let groups = g_regex_get_string_number(re, c"file".as_ptr()) >= 0 && g_regex_get_string_number(re, c"line".as_ptr()) >= 0;
-        g_regex_unref(re);
-        Ok(groups)
-    }
+    let re = glib::Regex::compile(pattern, 0)?;
+    Ok(re.string_number(c"file") >= 0 && re.string_number(c"line") >= 0)
 }
 
 enum Value {
