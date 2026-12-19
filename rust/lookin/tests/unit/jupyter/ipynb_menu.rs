@@ -56,8 +56,8 @@ unsafe fn head_of(t: *mut IpynbTab, i: c_uint) -> *mut g::GtkWidget {
 unsafe fn attach_menus(t: *mut IpynbTab) {
     unsafe {
         for i in 0..(*t).views.len() {
-            ipynb_menu_attach(&*t, i, head_of(t, i));
-            ipynb_menu_add_text(&*t, i, view_of(t, i));
+            ipynb_menu_attach(&*t, i, &*glib::translate::from_glib_borrow::<_, gtk4::Widget>(head_of(t, i)));
+            ipynb_menu_add_text(&*t, i, &glib::translate::from_glib_borrow::<_, gtk4::TextView>(view_of(t, i).cast()));
         }
     }
 }

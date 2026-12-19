@@ -655,7 +655,7 @@ unsafe fn build_cell(t: &IpynbTab, index: c_uint) -> *mut Widget {
     gtk::gtk_box_append(actions.cast(), cell_button(&*t, index, c"user-trash", tr_static("Delete Cell (Alt+Delete)"), on_cell_delete));
     gtk::gtk_box_append(head.cast(), actions);
     ipynb_select_add_head(&*t, index, &gtk4::glib::translate::from_glib_borrow::<_, gtk4::Widget>(head));
-    ipynb_menu_attach(&*t, index, head);
+    ipynb_menu_attach(&*t, index, &*gtk4::glib::translate::from_glib_borrow::<_, gtk4::Widget>(head));
     gtk::gtk_box_append(cell.cast(), head);
 
     // Source
@@ -705,7 +705,7 @@ unsafe fn build_cell(t: &IpynbTab, index: c_uint) -> *mut Widget {
     set_view_monospace(view, 1);
     set_cell_index(view.cast(), index);
     track_focus(&*t, view);
-    ipynb_menu_add_text(&*t, index, view);
+    ipynb_menu_add_text(&*t, index, &gtk4::glib::translate::from_glib_borrow::<_, gtk4::TextView>(view.cast()));
     gtk::gtk_box_append(cell.cast(), view);
     (*t).views.push(&gtk4::glib::translate::from_glib_none(view));
 

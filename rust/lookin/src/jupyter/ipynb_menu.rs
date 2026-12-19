@@ -4,32 +4,22 @@
 //! selected cells it is in), and the extra entry of the source's own text
 //! menu (Split Cell, which takes the cursor)
 
-use crate::gettext::{tr, tr_static};
-use crate::jupyter::ipynb_doc::{split_source, IpynbDoc};
+use crate::gettext::{tr, tr_static_cstr};
+use crate::jupyter::ipynb_doc::split_source;
 use crate::jupyter::ipynb_tab_private::*;
 use gtk4::gio;
-use gtk4::glib::translate::{from_glib_borrow, Borrowed};
 use gtk4::prelude::*;
 use std::ffi::c_uint;
+use std::rc::{Rc, Weak};
 
-type Widget = gtk4::ffi::GtkWidget;
 type CellAction = unsafe fn(&IpynbTab, c_uint);
 
-/// The tab of a cell's menus: they hang on the tab's widgets and the tab
-/// releases its widgets before it goes, so it is alive in their handlers
-#[derive(Clone, Copy)]
-struct Tab(*mut IpynbTab);
+/// The tab of a cell's menus, held weakly: they hang on the tab's widgets.
+/// Some while the tab is alive and open.
+type Tab = Weak<IpynbTab>;
 
-impl Tab {
-    fn closed(self) -> bool {
-        // SAFETY: the tab is alive (Tab)
-        unsafe { (*self.0).closed.get() != 0 }
-    }
-
-    fn root(self) -> gtk4::Widget {
-        // SAFETY: the tab is alive (Tab), its root a live widget
-        unsafe { from_glib_borrow::<_, gtk4::Widget>((*self.0).root.get()).clone() }
-    }
+fn open_tab(t: &Tab) -> Option<Rc<IpynbTab>> {
+    t.upgrade().filter(|t| t.closed.get() == 0)
 }
 
 // --- The cell menu ---
@@ -83,9 +73,9 @@ fn add_item(t: Tab, bx: &gtk4::Box, popover: &gtk4::Popover, index: c_uint, labe
         if let Some(popover) = popover.upgrade() {
             popover.popdown();
         }
-        if !t.closed() {
+        if let Some(t) = open_tab(&t) {
             // SAFETY: the tab is alive and open
-            unsafe { run(&*t.0, index) };
+            unsafe { run(&t, index) };
         }
     });
     bx.append(&button);
@@ -101,11 +91,11 @@ fn add_separator(bx: &gtk4::Box) {
 /// The cell menu of the cell at index, at x, y of widget. The popover hangs
 /// on the tab's root: the cells (and widget) are built again by most of its
 /// commands.
-fn show_cell_menu(t: Tab, index: c_uint, widget: &gtk4::Widget, x: f64, y: f64) {
-    let root = t.root();
+fn show_cell_menu(tab: &IpynbTab, index: c_uint, widget: &gtk4::Widget, x: f64, y: f64) {
+    let Some(root) = tab.root.widget() else { return };
     let Some(at) = widget.compute_point(&root, &gtk4::graphene::Point::new(x as f32, y as f32)) else { return };
-    // SAFETY: the tab is alive (Tab)
-    let many = unsafe { ipynb_select_count_at(&*t.0, index) } > 1;
+    let many = ipynb_select_count_at(tab, index) > 1;
+    let t = tab.weak();
     let popover = gtk4::Popover::new();
     popover.set_parent(&root);
     popover.set_has_arrow(false);
@@ -123,7 +113,7 @@ fn show_cell_menu(t: Tab, index: c_uint, widget: &gtk4::Widget, x: f64, y: f64) 
     let pick = |one: std::ffi::CString, more: std::ffi::CString| {
         if many { more } else { one }.to_string_lossy().into_owned()
     };
-    let item = |label: &str, keys: Option<&str>, run: CellAction| add_item(t, &bx, &popover, index, label, keys, run);
+    let item = |label: &str, keys: Option<&str>, run: CellAction| add_item(t.clone(), &bx, &popover, index, label, keys, run);
     item(&pick(tr("Run Cell"), tr("Run Cells")), Some("Ctrl+Enter"), run_cells);
     item(&tr("Run This Cell and the Ones Below").to_string_lossy(), None, ipynb_run_from);
     add_separator(&bx);
@@ -145,23 +135,15 @@ fn show_cell_menu(t: Tab, index: c_uint, widget: &gtk4::Widget, x: f64, y: f64) 
 }
 
 /// A right click on widget (of the cell at index) opens the cell menu
-///
-/// # Safety
-/// `t` is a notebook tab, `widget` a widget of its cell at index.
-pub unsafe fn ipynb_menu_attach(t: &IpynbTab, index: c_uint, widget: *mut Widget) {
-    let t = std::ptr::from_ref(t).cast_mut();
-    let t = Tab(t);
-    // SAFETY: a live widget (borrowed: it has its parent already)
-    let widget: Borrowed<gtk4::Widget> = from_glib_borrow(widget);
+pub fn ipynb_menu_attach(t: &IpynbTab, index: c_uint, widget: &impl IsA<gtk4::Widget>) {
+    let t = t.weak();
     let click = gtk4::GestureClick::new();
     click.set_button(gtk4::gdk::BUTTON_SECONDARY);
     click.connect_pressed(move |gesture, _n_press, x, y| {
-        if t.closed() {
-            return;
-        }
+        let Some(t) = open_tab(&t) else { return };
         gesture.set_state(gtk4::EventSequenceState::Claimed);
         if let Some(widget) = gesture.widget() {
-            show_cell_menu(t, index, &widget, x, y);
+            show_cell_menu(&t, index, &widget, x, y);
         }
     });
     widget.add_controller(click);
@@ -170,10 +152,7 @@ pub unsafe fn ipynb_menu_attach(t: &IpynbTab, index: c_uint, widget: *mut Widget
 // --- The text menu of the source ---
 
 /// Split Cell: at the cursor, or around the selection, as in JupyterLab
-fn on_split_cell(t: Tab, index: c_uint, view: &gtk4::TextView) {
-    if t.closed() {
-        return;
-    }
+fn on_split_cell(t: &IpynbTab, index: c_uint, view: &gtk4::TextView) {
     let buffer = view.buffer();
     let (from, to) = match buffer.selection_bounds() {
         Some((start, end)) => (start.offset(), end.offset()),
@@ -183,41 +162,29 @@ fn on_split_cell(t: Tab, index: c_uint, view: &gtk4::TextView) {
         }
     };
     let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false);
-    let t = t.0;
     let Some(parts) = split_source(text.as_bytes(), from as i64, to as i64) else {
-        // SAFETY: the tab is alive (Tab)
-        unsafe { ipynb_tab_set_status(&*t, tr_static("Nothing to split here"), 0) };
+        t.set_status(&tr_static_cstr("Nothing to split here").to_string_lossy(), false);
         return;
     };
-    // SAFETY: the tab is alive (Tab), its doc an IpynbDoc and editing its
-    // table of cell keys
-    unsafe {
-        let doc = &mut *(*t).doc.get().cast::<IpynbDoc>();
-        // Every part shows the same: the split ends the edit of a Markdown
-        // cell (the parts inserted above are rendered, the cell kept is the
-        // last)
-        (*t).editing.remove(doc.cell_key(index));
-        let index = doc.split_cell(index, &parts);
-        ipynb_tab_mark_changed(&*t);
-        ipynb_tab_queue_rebuild(&*t, index);
-    }
+    // Every part shows the same: the split ends the edit of a Markdown cell
+    // (the parts inserted above are rendered, the cell kept is the last)
+    let key = t.doc.borrow().cell_key(index);
+    t.editing.remove(key);
+    let index = t.doc.borrow_mut().split_cell(index, &parts);
+    ipynb_tab_mark_changed(t);
+    // SAFETY: the tab, alive (borrowed)
+    unsafe { ipynb_tab_queue_rebuild(t, index) };
 }
 
 /// The text menu of the source view of the cell at index gets Split Cell
-///
-/// # Safety
-/// `t` is a notebook tab, `view` the GtkTextView of its cell at index.
-pub unsafe fn ipynb_menu_add_text(t: &IpynbTab, index: c_uint, view: *mut Widget) {
-    let t = std::ptr::from_ref(t).cast_mut();
-    let t = Tab(t);
-    // SAFETY: a live text view (borrowed: it has its parent already)
-    let view: Borrowed<gtk4::TextView> = from_glib_borrow(view.cast());
+pub fn ipynb_menu_add_text(t: &IpynbTab, index: c_uint, view: &gtk4::TextView) {
+    let t = t.weak();
     let group = gio::SimpleActionGroup::new();
     let split = gio::SimpleAction::new("split", None);
     let weak = view.downgrade();
     split.connect_activate(move |_, _| {
-        if let Some(view) = weak.upgrade() {
-            on_split_cell(t, index, &view);
+        if let (Some(view), Some(t)) = (weak.upgrade(), open_tab(&t)) {
+            on_split_cell(&t, index, &view);
         }
     });
     group.add_action(&split);

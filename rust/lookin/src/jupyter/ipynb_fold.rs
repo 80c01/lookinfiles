@@ -429,7 +429,7 @@ pub unsafe fn ipynb_fold_add_source(t: &IpynbTab, index: c_uint, view: *mut Widg
     connect(note.cast(), c"clicked", on_source_clicked as Clicked, t.cast());
     gtk::gtk_box_insert_child_after(cell.cast(), note, view);
     ipynb_tab_track_focus(&*t, note, index);
-    ipynb_menu_attach(&*t, index, note);
+    ipynb_menu_attach(&*t, index, &*gtk4::glib::translate::from_glib_borrow::<_, gtk4::Widget>(note));
     set_data(view.cast(), SRC_ARROW_KEY, arrow.cast());
     set_data(view.cast(), SRC_NOTE_KEY, note.cast());
     set_data(view.cast(), SRC_FIRST_KEY, first.cast());
@@ -521,7 +521,7 @@ pub unsafe fn ipynb_fold_outputs_wrap(t: &IpynbTab, index: c_uint, view: *mut Wi
     gtk::gtk_box_append(area.cast(), outputs);
     set_data(view.cast(), OUT_AREA_KEY, area.cast());
     set_data(view.cast(), OUT_HEAD_KEY, head.cast());
-    ipynb_menu_attach(&*t, index, head);
+    ipynb_menu_attach(&*t, index, &*gtk4::glib::translate::from_glib_borrow::<_, gtk4::Widget>(head));
     set_data(view.cast(), OUT_ARROW_KEY, arrow.cast());
     set_data(view.cast(), OUT_PROMPT_KEY, prompt.cast());
     set_data(view.cast(), OUT_BOX_KEY, outputs.cast());
