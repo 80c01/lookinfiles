@@ -380,7 +380,10 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
         profile::mark("terminal");
     }
     workspace::workspaces_init(app);
-    let ws_minimap = crate::workspace::workspace_minimap::create_workspace_minimap(app);
+    // Held until the top bar holds it
+    let ws_minimap_obj = crate::workspace::workspace_minimap::create_workspace_minimap(app);
+    let ws_minimap = gtk4::glib::translate::ToGlibPtr::to_glib_none(
+        gtk4::prelude::Cast::upcast_ref::<gtk4::Widget>(&ws_minimap_obj)).0;
     let layouts_btn = icon_button_new(c"view-grid".as_ptr(), crate::gettext::tr("Workspace Layouts (Alt+L)").as_ptr());
     gtk::gtk_widget_add_css_class(layouts_btn, c"status-pill".as_ptr());
     connect_swapped(layouts_btn.cast(), c"clicked", layout_switcher::layout_switcher_show as *const (), app.cast());

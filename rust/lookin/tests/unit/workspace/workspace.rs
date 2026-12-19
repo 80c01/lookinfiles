@@ -21,6 +21,7 @@ use lookin::explorer::explorer_tree::{explorer_tree_get_widget, explorer_tree_ne
 use lookin::workspace::layout_store::{layout_store_builtin_default, layout_store_default_path, layout_store_save};
 use lookin::workspace::workspace::*;
 use lookin::workspace::workspace_minimap::create_workspace_minimap;
+use gtk4::prelude::*;
 use std::ffi::c_int;
 use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
@@ -125,12 +126,9 @@ fn free_app(app: *mut AppData, minimap: *mut GtkWidget) {
 }
 
 fn minimap_of(app: *mut AppData) -> *mut GtkWidget {
-    // SAFETY: the live AppData; the reference kept until free_app()
-    unsafe {
-        let m: *mut GtkWidget = create_workspace_minimap(app).cast();
-        go::g_object_ref_sink(m.cast());
-        m
-    }
+    // The reference kept until free_app()
+    let m = create_workspace_minimap(app).upcast::<gtk4::Widget>();
+    gtk4::glib::translate::IntoGlibPtr::<*mut GtkWidget>::into_glib_ptr(m)
 }
 
 fn width_of(m: *mut GtkWidget) -> c_int {

@@ -1,22 +1,22 @@
 //! The top-bar workspace minimap (a part of workspace.rs, see
 //! workspace/workspace.rs): a miniature of each workspace's panels, the
 //! '+' button, and its clicks, hover and scroll.
+//!
+//! AppData stays a raw pointer until step 6: the functions taking `app`
+//! want the application.
 
 use crate::core::app_types::{AppData, VirtualLayout, MAX_VIRTUAL_LAYOUTS};
 use crate::theme::palette::{self, PAL_ACCENT, PAL_ACCENT_FG, PAL_ANSI_BRIGHT_GREEN, PAL_BG_BAR, PAL_BG_HOVER, PAL_BG_SELECTED,
                             PAL_BG_VIEW, PAL_BORDER_STRONG, PAL_FG, PAL_FG_SUBTLE, PAL_SYN_ESCAPE};
-use crate::widgets::add_button::add_button_draw;
-use crate::workspace::workspace::{clamp, view_get, workspace_add, workspace_remove, workspace_switch,
+use crate::widgets::add_button;
+use crate::workspace::workspace::{clamp, view_get, workspace_add, workspace_remove, workspace_switch, WorkspaceView,
                                   SPLIT_SIDE_DEFAULT_SHARE};
 use crate::workspace::workspace_menu::workspace_menu_popup;
-use gtk4::cairo::ffi as cairo;
-use gtk4::ffi as gtk;
-use gtk4::glib::ffi as gffi;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_int, c_void, CStr};
+use gtk4::cairo;
+use gtk4::glib;
+use gtk4::prelude::*;
 use std::f64::consts::PI;
-
-type Widget = gtk::GtkWidget;
+use std::ffi::c_int;
 
 const WS_CELL_W: c_int = 32;
 const WS_ADD_W: c_int = 22; // ADD_BUTTON_WIDTH
@@ -26,48 +26,73 @@ const WS_PAD_X: c_int = 2;
 const WS_PAD_Y: c_int = 2;
 
 /// GDK_BUTTON_PRIMARY / MIDDLE / SECONDARY
-const BUTTON_PRIMARY: u32 = gtk4::gdk::ffi::GDK_BUTTON_PRIMARY as u32;
-const BUTTON_MIDDLE: u32 = gtk4::gdk::ffi::GDK_BUTTON_MIDDLE as u32;
-const BUTTON_SECONDARY: u32 = gtk4::gdk::ffi::GDK_BUTTON_SECONDARY as u32;
+const BUTTON_PRIMARY: u32 = gtk4::gdk::BUTTON_PRIMARY;
+const BUTTON_MIDDLE: u32 = gtk4::gdk::BUTTON_MIDDLE;
+const BUTTON_SECONDARY: u32 = gtk4::gdk::BUTTON_SECONDARY;
 
 const MAX_WS: c_int = MAX_VIRTUAL_LAYOUTS as c_int;
 
-unsafe fn ws_at(app: *mut AppData, idx: c_int) -> *mut VirtualLayout {
-    (&raw mut (*app).workspaces).cast::<VirtualLayout>().add(idx as usize)
+/// The number of workspaces and the current one
+fn counts(app: *mut AppData) -> (c_int, c_int) {
+    // SAFETY: the application (step 6)
+    unsafe { ((*app).num_workspaces, (*app).current_ws) }
 }
 
-pub(crate) unsafe fn ws_minimap_update_size(app: *mut AppData) {
-    if app.is_null() || (*app).workspace_view.is_null() || (*view_get(app)).minimap.is_null() {
+/// Workspace idx of the application
+fn ws_at<'a>(app: *mut AppData, idx: c_int) -> &'a VirtualLayout {
+    // SAFETY: the application (step 6), idx below its number of workspaces
+    unsafe { &(*app).workspaces[idx as usize] }
+}
+
+/// The workspace view state of the application (created on first use)
+fn view<'a>(app: *mut AppData) -> &'a mut WorkspaceView {
+    // SAFETY: the application (step 6); its view lives as long as it does
+    unsafe { &mut *view_get(app) }
+}
+
+/// The minimap of the application, None before create_workspace_minimap()
+fn minimap(app: *mut AppData) -> Option<gtk4::DrawingArea> {
+    let w = view(app).minimap;
+    // SAFETY: NULL or the live drawing area of create_workspace_minimap()
+    let w: Option<gtk4::Widget> = unsafe { glib::translate::from_glib_none(w) };
+    w.and_then(|w| w.downcast().ok())
+}
+
+/// Size the minimap for the number of workspaces (`app` NULL or the
+/// application)
+pub(crate) fn ws_minimap_update_size(app: *mut AppData) {
+    // SAFETY: NULL or the application (step 6)
+    if app.is_null() || unsafe { (*app).workspace_view.is_null() } {
         return;
     }
-    let v = view_get(app);
-    let n = (*app).num_workspaces;
+    let Some(area) = minimap(app) else { return };
+    let (n, _) = counts(app);
     let has_add = n < MAX_WS;
     let total_w = WS_PAD_X * 2 + n * WS_CELL_W + (n - 1) * WS_CELL_GAP + if has_add { WS_CELL_GAP + WS_ADD_W } else { 0 };
     let total_h = WS_CELL_H + WS_PAD_Y * 2;
-    gtk::gtk_drawing_area_set_content_width((*v).minimap.cast(), total_w);
-    gtk::gtk_drawing_area_set_content_height((*v).minimap.cast(), total_h);
-    gtk::gtk_widget_queue_draw((*v).minimap);
+    area.set_content_width(total_w);
+    area.set_content_height(total_h);
+    area.queue_draw();
 }
 
 /// Palette colour a, mixed with t of colour b, at alpha
-unsafe fn set_source_mix(cr: *mut cairo::cairo_t, a: usize, b: usize, t: f64, alpha: f64) {
+fn set_source_mix(cr: &cairo::Context, a: usize, b: usize, t: f64, alpha: f64) {
     let (ar, ag, ab) = palette::rgb(a);
     let (br, bg, bb) = palette::rgb(b);
-    cairo::cairo_set_source_rgba(cr, ar + (br - ar) * t, ag + (bg - ag) * t, ab + (bb - ab) * t, alpha);
+    cr.set_source_rgba(ar + (br - ar) * t, ag + (bg - ag) * t, ab + (bb - ab) * t, alpha);
 }
 
-unsafe fn set_source_role(cr: *mut cairo::cairo_t, role: usize, alpha: f64) {
+fn set_source_role(cr: &cairo::Context, role: usize, alpha: f64) {
     set_source_mix(cr, role, role, 0.0, alpha);
 }
 
-unsafe fn fill_rect(cr: *mut cairo::cairo_t, x: f64, y: f64, w: f64, h: f64) {
-    cairo::cairo_rectangle(cr, x, y, w, h);
-    cairo::cairo_fill(cr);
+fn fill_rect(cr: &cairo::Context, x: f64, y: f64, w: f64, h: f64) {
+    cr.rectangle(x, y, w, h);
+    let _ = cr.fill();
 }
 
 /// The preview and the editor panel of a miniature, in their order
-unsafe fn draw_mini_center(cr: *mut cairo::cairo_t, ws: &VirtualLayout, x: f64, y: f64, w: f64, h: f64, alpha: f64) {
+fn draw_mini_center(cr: &cairo::Context, ws: &VirtualLayout, x: f64, y: f64, w: f64, h: f64, alpha: f64) {
     if ws.preview_vis != 0 && ws.editor_dedicated != 0 {
         let pw = w * clamp(ws.editor_frac, 0.20, 0.80) - 0.8;
         let ew = w - pw - 1.5;
@@ -83,35 +108,28 @@ unsafe fn draw_mini_center(cr: *mut cairo::cairo_t, ws: &VirtualLayout, x: f64, 
     }
 }
 
-unsafe fn draw_rounded_rect(cr: *mut cairo::cairo_t, x: f64, y: f64, w: f64, h: f64, r: f64) {
+fn draw_rounded_rect(cr: &cairo::Context, x: f64, y: f64, w: f64, h: f64, r: f64) {
     if w <= 0.0 || h <= 0.0 {
         return;
     }
-    let mut r = r;
-    if r > w * 0.5 {
-        r = w * 0.5;
-    }
-    if r > h * 0.5 {
-        r = h * 0.5;
-    }
-    cairo::cairo_new_sub_path(cr);
-    cairo::cairo_arc(cr, x + w - r, y + r, r, -PI * 0.5, 0.0);
-    cairo::cairo_arc(cr, x + w - r, y + h - r, r, 0.0, PI * 0.5);
-    cairo::cairo_arc(cr, x + r, y + h - r, r, PI * 0.5, PI);
-    cairo::cairo_arc(cr, x + r, y + r, r, PI, PI * 1.5);
-    cairo::cairo_close_path(cr);
+    let r = r.min(w * 0.5).min(h * 0.5);
+    cr.new_sub_path();
+    cr.arc(x + w - r, y + r, r, -PI * 0.5, 0.0);
+    cr.arc(x + w - r, y + h - r, r, 0.0, PI * 0.5);
+    cr.arc(x + r, y + h - r, r, PI * 0.5, PI);
+    cr.arc(x + r, y + r, r, PI, PI * 1.5);
+    cr.close_path();
 }
 
-unsafe extern "C" fn on_ws_minimap_draw(_area: *mut gtk::GtkDrawingArea, cr: *mut cairo::cairo_t, _width: c_int, height: c_int,
-                                        data: gffi::gpointer) {
-    let app = data as *mut AppData;
-    let v = view_get(app);
+fn draw_minimap(app: *mut AppData, cr: &cairo::Context, height: c_int) {
+    let hover = view(app).hover;
+    let (num, current) = counts(app);
     let start_y = (height - WS_CELL_H) as f64 * 0.5;
 
-    for i in 0..(*app).num_workspaces {
-        let ws = &*ws_at(app, i);
-        let is_active = i == (*app).current_ws;
-        let is_hover = i == (*v).hover;
+    for i in 0..num {
+        let ws = ws_at(app, i);
+        let is_active = i == current;
+        let is_hover = i == hover;
         let bx = (WS_PAD_X + i * (WS_CELL_W + WS_CELL_GAP)) as f64;
         let by = start_y;
 
@@ -124,19 +142,19 @@ unsafe extern "C" fn on_ws_minimap_draw(_area: *mut gtk::GtkDrawingArea, cr: *mu
         } else {
             set_source_role(cr, PAL_BG_VIEW, 1.0);
         }
-        cairo::cairo_fill_preserve(cr);
+        let _ = cr.fill_preserve();
 
         if is_active {
             set_source_role(cr, PAL_ACCENT, 1.0);
-            cairo::cairo_set_line_width(cr, 1.5);
+            cr.set_line_width(1.5);
         } else if is_hover {
             set_source_role(cr, PAL_FG_SUBTLE, 1.0);
-            cairo::cairo_set_line_width(cr, 1.0);
+            cr.set_line_width(1.0);
         } else {
             set_source_role(cr, PAL_BORDER_STRONG, 1.0);
-            cairo::cairo_set_line_width(cr, 1.0);
+            cr.set_line_width(1.0);
         }
-        cairo::cairo_stroke(cr);
+        let _ = cr.stroke();
 
         // Inner miniature panes
         let ix = bx + 2.5;
@@ -165,7 +183,7 @@ unsafe extern "C" fn on_ws_minimap_draw(_area: *mut gtk::GtkDrawingArea, cr: *mu
 
         if rw > 1.0 && (center_vis || term_vis) {
             if center_vis && term_vis {
-                if ws.right_orient == gtk::GTK_ORIENTATION_VERTICAL {
+                if ws.right_orient == gtk4::ffi::GTK_ORIENTATION_VERTICAL {
                     let ph = ih * clamp(ws.right_frac, 0.25, 0.75) - 0.8;
                     // Top: Center area
                     draw_mini_center(cr, ws, rx, iy, rw, ph, alpha);
@@ -190,80 +208,67 @@ unsafe extern "C" fn on_ws_minimap_draw(_area: *mut gtk::GtkDrawingArea, cr: *mu
     }
 
     // Draw the '+' Add Workspace button at the right end (Ubuntu style)
-    if (*app).num_workspaces < MAX_WS {
-        let add_hover = (*v).hover == (*app).num_workspaces;
-        let ax = (WS_PAD_X + (*app).num_workspaces * (WS_CELL_W + WS_CELL_GAP)) as f64;
-        add_button_draw(cr.cast(), ax, start_y, WS_ADD_W as f64, WS_CELL_H as f64, add_hover as i32);
+    if num < MAX_WS {
+        let ax = (WS_PAD_X + num * (WS_CELL_W + WS_CELL_GAP)) as f64;
+        add_button::draw(cr, ax, start_y, WS_ADD_W as f64, WS_CELL_H as f64, hover == num);
     }
 }
 
 /// Returns 0..num_workspaces-1 for a workspace cell, num_workspaces for '+', or -1
-unsafe fn ws_index_at_x(app: *mut AppData, x: f64) -> c_int {
-    for i in 0..(*app).num_workspaces {
+fn ws_index_at_x(app: *mut AppData, x: f64) -> c_int {
+    let (num, _) = counts(app);
+    for i in 0..num {
         let bx = (WS_PAD_X + i * (WS_CELL_W + WS_CELL_GAP)) as f64;
         if x >= bx && x <= bx + WS_CELL_W as f64 {
             return i;
         }
     }
-    if (*app).num_workspaces < MAX_WS {
-        let ax = (WS_PAD_X + (*app).num_workspaces * (WS_CELL_W + WS_CELL_GAP)) as f64;
+    if num < MAX_WS {
+        let ax = (WS_PAD_X + num * (WS_CELL_W + WS_CELL_GAP)) as f64;
         if x >= ax && x <= ax + WS_ADD_W as f64 {
-            return (*app).num_workspaces;
+            return num;
         }
     }
     -1
 }
 
-unsafe extern "C" fn on_ws_minimap_pressed(gesture: *mut gtk::GtkGestureClick, _n_press: c_int, x: f64, y: f64,
-                                           data: gffi::gpointer) {
-    let app = data as *mut AppData;
-    let button = gtk::gtk_gesture_single_get_current_button(gesture.cast());
+fn on_pressed(app: *mut AppData, area: &gtk4::DrawingArea, button: u32, x: f64, y: f64) {
     let idx = ws_index_at_x(app, x);
     if idx < 0 {
         return;
     }
-    if idx == (*app).num_workspaces {
+    if idx == counts(app).0 {
         if button == BUTTON_PRIMARY {
-            workspace_add(app);
+            // SAFETY: the application
+            unsafe { workspace_add(app) };
         }
         return;
     }
     if button == BUTTON_SECONDARY {
-        let map: Option<gtk4::Widget> = gtk4::glib::translate::from_glib_none((*view_get(app)).minimap);
-        if let Some(map) = map {
-            workspace_menu_popup(app, &map, x, y, idx, |app, idx| unsafe { workspace_remove(app, idx) });
-        }
+        // SAFETY: the application, an index of its workspaces
+        workspace_menu_popup(app, area, x, y, idx, |app, idx| unsafe { workspace_remove(app, idx) });
     } else if button == BUTTON_MIDDLE {
-        workspace_remove(app, idx);
+        // SAFETY: the application, an index of its workspaces
+        unsafe { workspace_remove(app, idx) };
     } else if button == BUTTON_PRIMARY {
-        workspace_switch(app, idx);
+        // SAFETY: the application, an index of its workspaces
+        unsafe { workspace_switch(app, idx) };
     }
 }
 
-unsafe extern "C" fn on_ws_minimap_motion(_ctrl: *mut gtk::GtkEventControllerMotion, x: f64, _y: f64, data: gffi::gpointer) {
-    let app = data as *mut AppData;
-    let v = view_get(app);
-    let idx = ws_index_at_x(app, x);
-    if idx != (*v).hover {
-        (*v).hover = idx;
-        gtk::gtk_widget_queue_draw((*v).minimap);
+/// The workspace under the pointer becomes idx (-1: none)
+fn set_hover(app: *mut AppData, area: &gtk4::DrawingArea, idx: c_int) {
+    let v = view(app);
+    if idx != v.hover {
+        v.hover = idx;
+        area.queue_draw();
     }
 }
 
-unsafe extern "C" fn on_ws_minimap_leave(_ctrl: *mut gtk::GtkEventControllerMotion, data: gffi::gpointer) {
-    let app = data as *mut AppData;
-    let v = view_get(app);
-    if (*v).hover != -1 {
-        (*v).hover = -1;
-        gtk::gtk_widget_queue_draw((*v).minimap);
-    }
-}
-
-unsafe extern "C" fn on_ws_minimap_scroll(_ctrl: *mut gtk::GtkEventControllerScroll, dx: f64, dy: f64,
-                                          data: gffi::gpointer) -> gffi::gboolean {
-    let app = data as *mut AppData;
-    if (*app).num_workspaces <= 1 {
-        return 0;
+fn on_scroll(app: *mut AppData, dx: f64, dy: f64) -> glib::Propagation {
+    let (num, current) = counts(app);
+    if num <= 1 {
+        return glib::Propagation::Proceed;
     }
     let step = if dy > 0.0 || dx > 0.0 {
         1
@@ -272,42 +277,38 @@ unsafe extern "C" fn on_ws_minimap_scroll(_ctrl: *mut gtk::GtkEventControllerScr
     } else {
         0
     };
-    if step != 0 {
-        let next = ((*app).current_ws + step + (*app).num_workspaces) % (*app).num_workspaces;
-        workspace_switch(app, next);
-        return 1;
+    if step == 0 {
+        return glib::Propagation::Proceed;
     }
-    0
+    // SAFETY: the application, an index of its workspaces
+    unsafe { workspace_switch(app, (current + step + num) % num) };
+    glib::Propagation::Stop
 }
 
-unsafe fn connect(object: *mut c_void, signal: &CStr, handler: *const (), data: *mut c_void) {
-    let handler = std::mem::transmute::<*const (), unsafe extern "C" fn()>(handler);
-    gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(handler), data, None, 0);
-}
+/// The minimap of the top bar (`app` the application)
+pub fn create_workspace_minimap(app: *mut AppData) -> gtk4::DrawingArea {
+    let area = gtk4::DrawingArea::new();
+    area.set_valign(gtk4::Align::Center);
+    area.set_tooltip_text(Some("Workspaces: left-click to switch, click '+' to add new workspace (Alt++), right-click for the menu, middle-click to close (Alt+-)"));
+    area.set_draw_func(move |_, cr, _width, height| draw_minimap(app, cr, height));
 
-/// # Safety
-/// `app` the application.
-pub unsafe extern "C" fn create_workspace_minimap(app: *mut AppData) -> *mut Widget {
-    let area = gtk::gtk_drawing_area_new();
-    gtk::gtk_widget_set_valign(area, gtk::GTK_ALIGN_CENTER);
-    gtk::gtk_widget_set_tooltip_text(area, c"Workspaces: left-click to switch, click '+' to add new workspace (Alt++), right-click for the menu, middle-click to close (Alt+-)".as_ptr());
-    gtk::gtk_drawing_area_set_draw_func(area.cast(), Some(on_ws_minimap_draw), app.cast(), None);
+    let click = gtk4::GestureClick::new();
+    click.set_button(0);
+    click.connect_pressed(glib::clone!(#[weak] area, move |gesture, _n, x, y| {
+        on_pressed(app, &area, gesture.current_button(), x, y);
+    }));
+    area.add_controller(click);
 
-    let click = gtk::gtk_gesture_click_new();
-    gtk::gtk_gesture_single_set_button(click.cast(), 0);
-    connect(click.cast(), c"pressed", on_ws_minimap_pressed as *const (), app.cast());
-    gtk::gtk_widget_add_controller(area, click.cast());
+    let motion = gtk4::EventControllerMotion::new();
+    motion.connect_motion(glib::clone!(#[weak] area, move |_, x, _y| set_hover(app, &area, ws_index_at_x(app, x))));
+    motion.connect_leave(glib::clone!(#[weak] area, move |_| set_hover(app, &area, -1)));
+    area.add_controller(motion);
 
-    let motion = gtk::gtk_event_controller_motion_new();
-    connect(motion.cast(), c"motion", on_ws_minimap_motion as *const (), app.cast());
-    connect(motion.cast(), c"leave", on_ws_minimap_leave as *const (), app.cast());
-    gtk::gtk_widget_add_controller(area, motion);
+    let scroll = gtk4::EventControllerScroll::new(gtk4::EventControllerScrollFlags::BOTH_AXES);
+    scroll.connect_scroll(move |_, dx, dy| on_scroll(app, dx, dy));
+    area.add_controller(scroll);
 
-    let scroll = gtk::gtk_event_controller_scroll_new(gtk::GTK_EVENT_CONTROLLER_SCROLL_BOTH_AXES);
-    connect(scroll.cast(), c"scroll", on_ws_minimap_scroll as *const (), app.cast());
-    gtk::gtk_widget_add_controller(area, scroll);
-
-    (*view_get(app)).minimap = area;
+    view(app).minimap = glib::translate::ToGlibPtr::<*mut gtk4::ffi::GtkWidget>::to_glib_none(area.upcast_ref::<gtk4::Widget>()).0;
     ws_minimap_update_size(app);
     area
 }
