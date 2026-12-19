@@ -3,7 +3,7 @@
 use crate::support::Suite;
 use gtk4::gdk::ffi as gdk;
 use lookin::vim::vim_keys::{ctrl, from_notation, to_display, vim_key_from_gdk, vim_key_normalize, KEY_ESC};
-use lookin::vim::vim_parse::{vim_cmd_is, vim_cmd_op_is, vim_parse, VimCmd};
+use lookin::vim::vim_parse::{parse as vim_parse, VimCmd};
 use std::ffi::{c_int, c_uint};
 
 pub const SUITE: Suite = Suite {
@@ -33,18 +33,15 @@ const VIM_CMD_SIMPLE: c_int = 5;
 fn parse(notation: &str, visual: bool, cmd: &mut VimCmd) -> c_int {
     let keys = String::from_utf8(from_notation(notation.as_bytes())).unwrap();
     let k: Vec<u32> = keys.chars().map(u32::from).collect();
-    // SAFETY: k.len() keys; a command of ours
-    unsafe { vim_parse(k.as_ptr(), k.len(), visual.into(), 0, cmd) }
+    vim_parse(&k, visual, false, cmd)
 }
 
 fn cmd_is(c: &VimCmd, k0: u32, k1: u32) -> bool {
-    // SAFETY: a command of ours
-    unsafe { vim_cmd_is(c, k0, k1) != 0 }
+    c.key == [k0, k1]
 }
 
 fn cmd_op_is(c: &VimCmd, o0: u32, o1: u32) -> bool {
-    // SAFETY: a command of ours
-    unsafe { vim_cmd_op_is(c, o0, o1) != 0 }
+    c.op == [o0, o1]
 }
 
 fn incomplete_invalid() {
@@ -146,8 +143,7 @@ fn motions_commands() {
 
     // Recording: q alone stops
     let q: u32 = b'q' as u32;
-    // SAFETY: one key; a command of ours
-    assert_eq!(unsafe { vim_parse(&q, 1, 0, 1, &mut c) }, VIM_PARSE_DONE);
+    assert_eq!(vim_parse(&[q], false, true, &mut c), VIM_PARSE_DONE);
     assert_eq!(c.arg, 0);
 }
 

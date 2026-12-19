@@ -1,6 +1,7 @@
 //! Normal / Visual mode command grammar (vim/vim_parse.rs)
 
-use crate::glib::Gboolean;
+#![forbid(unsafe_code)]
+
 use std::ffi::c_int;
 
 // VimParseStatus
@@ -82,10 +83,6 @@ fn is_motion(k0: u32, k1: u32) -> bool {
         0x5D => in_set(k1, ")}[]"),             // ]
         _ => false,
     }
-}
-
-pub extern "C" fn vim_parse_is_motion(k0: u32, k1: u32) -> Gboolean {
-    is_motion(k0, k1) as Gboolean
 }
 
 /// Consumed keys (0 when none) and the status
@@ -401,34 +398,5 @@ pub fn parse(keys: &[u32], visual: bool, recording: bool, out: &mut VimCmd) -> c
         INCOMPLETE
     } else {
         INVALID
-    }
-}
-
-/// # Safety
-/// `keys` holds n keys (or n is 0); `out` points to a VimCmd.
-pub unsafe extern "C" fn vim_parse(keys: *const u32, n: usize, visual: Gboolean, recording: Gboolean, out: *mut VimCmd) -> c_int {
-    let keys = if keys.is_null() || n == 0 { &[][..] } else { std::slice::from_raw_parts(keys, n) };
-    parse(keys, visual != 0, recording != 0, &mut *out)
-}
-
-/// # Safety
-/// `cmd` points to a VimCmd.
-pub unsafe extern "C" fn vim_cmd_is(cmd: *const VimCmd, k0: u32, k1: u32) -> Gboolean {
-    ((*cmd).key == [k0, k1]) as Gboolean
-}
-
-/// # Safety
-/// `cmd` points to a VimCmd.
-pub unsafe extern "C" fn vim_cmd_op_is(cmd: *const VimCmd, o0: u32, o1: u32) -> Gboolean {
-    ((*cmd).op == [o0, o1]) as Gboolean
-}
-
-/// # Safety
-/// `cmd` points to a VimCmd.
-pub unsafe extern "C" fn vim_cmd_count1(cmd: *const VimCmd) -> c_int {
-    if (*cmd).count > 0 {
-        (*cmd).count
-    } else {
-        1
     }
 }
