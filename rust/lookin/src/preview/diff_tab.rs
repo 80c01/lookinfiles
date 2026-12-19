@@ -29,7 +29,7 @@ use crate::theme::palette::{palette_color, PAL_DIFF_ADDED_FG, PAL_DIFF_REMOVED_F
 use crate::theme::text_style::vscode_scheme;
 use crate::theme::text_style::{buffer_language, view_monospace, view_text_padding};
 use crate::widgets::focus_route;
-use crate::widgets::panels::{app_nav_style, use_thin_handle};
+use crate::widgets::panels::{nav_style, use_thin_handle};
 use gtk4 as gtk;
 use gtk4::gdk;
 use gtk4::glib;
@@ -664,8 +664,7 @@ fn on_key_pressed(dt: &Rc<DiffTab>, keyval: gdk::Key, state: gdk::ModifierType) 
     }
 
     // Panel/tab navigation keys from the global mode
-    // SAFETY: the application
-    let style = unsafe { app_nav_style(dt.app) };
+    let style = nav_style(dt.app);
     let mut next_pref = PREFIX_NONE;
     let act = nav_keys_lookup(style, dt.nav_prefix.get(), keyval, state.bits(), Some(&mut next_pref));
     dt.nav_prefix.set(next_pref);

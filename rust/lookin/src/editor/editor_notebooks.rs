@@ -14,7 +14,6 @@ use crate::gtk_glue::{get_data_ptr, set_data_full, set_data_ptr, to_c};
 use crate::widgets::focus_route::{focus_route_attach_notebook, focus_route_hold_history};
 use crate::widgets::minimap::{minimap_update_visibility, minimap_view_update_visibility};
 use crate::widgets::pane_geometry::{pane_find_neighbor, PaneRect};
-use crate::widgets::panels::wire_paned_controllers;
 use crate::widgets::tab_drop::{tab_drop_attach, tab_drop_set_accept, tab_drop_set_swap};
 use gtk4::ffi::{GtkNotebook, GtkWidget};
 use gtk4::glib;
@@ -611,7 +610,7 @@ pub unsafe fn split_notebook(app: *mut AppData, nb: &Notebook, side: c_int) -> O
     let new_paned = Paned::new(orient);
     new_paned.set_hexpand(true);
     new_paned.set_vexpand(true);
-    wire_paned_controllers(ptr(&new_paned), app);
+    crate::widgets::panels::wire_paned(&new_paned, app);
 
     let new_nb = notebook_new(app);
     let cur_w: &Widget = nb.upcast_ref();

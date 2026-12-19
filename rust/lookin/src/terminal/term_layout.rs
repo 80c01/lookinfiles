@@ -6,7 +6,6 @@ use crate::core::app_types::AppData;
 use crate::glib::{cstr, strdup, Gboolean};
 use crate::gtk_glue::borrow_c;
 use crate::terminal::terminal::{cur_box, forget, new_pane, notebook_add, notebook_new, notebook_of, term_all_panes};
-use crate::widgets::panels::wire_paned_controllers;
 use crate::workspace::layout_store::{term_layout_parse, TermLayoutNode, TERM_LAYOUT_MAX_TABS};
 use gtk4::glib::translate::{from_glib_borrow, from_glib_full, Borrowed, IntoGlibPtr};
 use gtk4::glib::WeakRef;
@@ -115,7 +114,7 @@ unsafe fn split_new(app: *mut AppData, vertical: bool, frac: f64) -> Paned {
     let paned = Paned::new(if vertical { gtk4::Orientation::Vertical } else { gtk4::Orientation::Horizontal });
     paned.set_hexpand(true);
     paned.set_vexpand(true);
-    wire_paned_controllers(paned.upcast_ref::<Widget>().as_ptr(), app);
+    crate::widgets::panels::wire_paned(&paned, app);
     let saved = gtk4::glib::ffi::g_malloc(std::mem::size_of::<f64>()) as *mut f64;
     *saved = frac;
     crate::gtk_glue::set_data_full(&paned, PANED_FRAC_KEY, saved.cast(), Some(gtk4::glib::ffi::g_free));

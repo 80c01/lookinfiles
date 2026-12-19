@@ -17,7 +17,7 @@ use crate::core::app_events::{app_emit, app_layout_held, APP_EVENT_CLOSE_TAB, AP
 use crate::core::app_types::{AppData, EditorTab};
 use crate::explorer::nav_keys::{self, nav_keys_lookup, NAV_STYLE_EMACS};
 use crate::gtk_glue::{clear_rust_data, rust_data, set_rust_data};
-use crate::widgets::panels::app_nav_style;
+use crate::widgets::panels::nav_style;
 use gtk4 as gtk;
 use gtk4::gdk;
 use gtk4::glib::{self, translate::IntoGlib, Propagation};
@@ -140,10 +140,6 @@ fn set_recenter_step(app: *mut AppData, step: c_int) {
     unsafe { (*app).nav_recenter_step = step }
 }
 
-fn nav_style(app: *mut AppData) -> c_int {
-    // SAFETY: NULL or the application's state
-    unsafe { app_nav_style(app) }
-}
 
 fn emit(app: *mut AppData, event: c_int) {
     // SAFETY: the application's state, not NULL (callers check)

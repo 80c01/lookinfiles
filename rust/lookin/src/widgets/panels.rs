@@ -4,22 +4,26 @@
 //! dragging and the split fractions recorded into the current workspace,
 //! the hooks of the split handle menu (split_menu) and the explorer's
 //! natural and default widths.
+//!
+//! Rust API: `nav_style()`, `use_thin_handle()`, `wire_paned()`; the
+//! others take the application state (`AppData`, raw until step 6), read
+//! in the few `app_*` helpers below.
 
-use crate::widgets::split_menu::{SplitMenu, SplitMenuHooks};
 use crate::cmacros::clamp;
 use crate::core::app_events::{app_emit, app_layout_held, APP_EVENT_LAYOUT_CHANGED};
 use crate::core::app_types::{AppData, EditorTab, VirtualLayout};
 use crate::glib::{Gboolean, FALSE, TRUE};
-use crate::gtk_glue::{adopt, borrow_c};
+use crate::gtk_glue::{adopt, set_data_full};
+use crate::widgets::split_menu::{SplitMenu, SplitMenuHooks};
 use crate::widgets::split_ratio::{
     split_ratio_fit, SHARES_EVEN, SHARES_SIDE, SIDE_DEFAULT_WIDTH, SIDE_END, SIDE_MAX_SHARE, SIDE_START,
 };
 use gtk4::ffi::{GtkOverlay, GtkWidget, GtkWindow};
-use gtk4::glib::translate::{from_glib_borrow, Borrowed, ToGlibPtr};
+use gtk4::glib::translate::{from_glib_borrow, Borrowed};
 use gtk4::prelude::*;
 use gtk4::{gdk, glib};
-use std::ffi::{c_int, c_uint, c_void};
-use std::ptr::null_mut;
+use std::cell::{Cell, RefCell};
+use std::ffi::c_int;
 
 // NavStyle (nav_keys.rs)
 pub use crate::explorer::nav_keys::{NAV_PREFIX_NONE, NAV_STYLE_EMACS, NAV_STYLE_NOTEPAD, NAV_STYLE_VIM};
@@ -30,104 +34,145 @@ const HORIZONTAL: c_int = 0;
 const VERTICAL: c_int = 1;
 
 /// Focused panel and split-handle drag (app->panels), made on first use.
-/// Reached through a raw pointer, field by field: the handlers run again
-/// inside one another (a position set while recording a fraction).
+/// Every field is a cell: the handlers run again inside one another (a
+/// position set while recording a fraction).
 struct Panels {
-    /// The panel holding the keyboard focus ("panel-focused"), or NULL
-    focused: *mut GtkWidget,
+    /// The panel holding the keyboard focus ("panel-focused")
+    focused: glib::WeakRef<gtk4::Widget>,
     /// The notebook of that panel holding the focus ("notebook-focused")
     notebook: glib::WeakRef<gtk4::Widget>,
-    /// The size badge over the workspace, shown while dragging; NULL before
-    /// panels_size_popup_attach()
-    popup: *mut GtkWidget,
+    /// The size badge over the workspace, shown while dragging; None
+    /// before panels_size_popup_attach()
+    popup: RefCell<Option<gtk4::Widget>>,
     /// "w × h  |  w × h" of the two sides
-    label: *mut GtkWidget,
-    /// The paned whose handle is being dragged, or NULL
-    paned: *mut GtkWidget,
+    label: RefCell<Option<gtk4::Label>>,
+    /// The paned whose handle is being dragged
+    paned: glib::WeakRef<gtk4::Paned>,
     /// A split handle is being dragged
-    active: bool,
+    active: Cell<bool>,
     /// The right pane follows a main pane drag: not a drag of its own
-    following_main: bool,
-    /// The tick callback refreshing the size badge at the next frame, or 0
-    dims_tick: c_uint,
+    following_main: Cell<bool>,
+    /// A tick callback refreshes the size badge at the next frame
+    dims_tick: Cell<bool>,
     /// The bar shown on a resting pointer over a split handle
     menu: SplitMenu,
 }
 
-unsafe fn panels_get(app: *mut AppData) -> *mut Panels {
-    if (*app).panels.is_null() {
-        // SAFETY (each hook): app outlives its window, its paneds and menu
-        let hooks = SplitMenuHooks {
-            sides: Some(Box::new(move |p| unsafe { split_menu_sides(raw_paned(p), app) })),
-            apply: Some(Box::new(move |p, pos| unsafe { split_menu_apply(p, pos, app) })),
-            shares: Some(Box::new(move |p| unsafe { split_menu_shares(raw_paned(p), app) })),
-            default_pos: Some(Box::new(move |p| unsafe { split_menu_default(raw_paned(p), app) })),
-            fit: Some(Box::new(move |p| unsafe { split_menu_fit(raw_paned(p), app) })),
-        };
-        let p = Box::new(Panels {
-            focused: null_mut(),
-            notebook: glib::WeakRef::new(),
-            popup: null_mut(),
-            label: null_mut(),
-            paned: null_mut(),
-            active: false,
-            following_main: false,
-            dims_tick: 0,
-            menu: SplitMenu::new(hooks),
-        });
-        (*app).panels = Box::into_raw(p).cast();
+// --- The application state (AppData stays raw until step 6)
+
+/// app->panels, None before panels_get()
+fn panels_of<'a>(app: *const AppData) -> Option<&'a Panels> {
+    if app.is_null() {
+        return None;
     }
-    panels_of(app)
+    // SAFETY: app is the application's state; app->panels is NULL or the
+    // Panels of panels_get(), freed by panels_free() at exit only (cells:
+    // shared references suffice)
+    unsafe { ((*app).panels as *const Panels).as_ref() }
 }
 
-/// app->panels, NULL before panels_get()
-unsafe fn panels_of(app: *const AppData) -> *mut Panels {
-    (*app).panels.cast()
+/// app->panels, made on first use (app not NULL)
+fn panels_get<'a>(app: *mut AppData) -> &'a Panels {
+    if let Some(p) = panels_of(app) {
+        return p;
+    }
+    // Each hook: app outlives its window, its paneds and the menu
+    let hooks = SplitMenuHooks {
+        sides: Some(Box::new(move |p| split_menu_sides(p, app))),
+        apply: Some(Box::new(move |p, pos| split_menu_apply(p, pos, app))),
+        shares: Some(Box::new(move |p| split_menu_shares(p, app))),
+        default_pos: Some(Box::new(move |p| split_menu_default(p, app))),
+        fit: Some(Box::new(move |p| split_menu_fit(p, app))),
+    };
+    let p = Box::new(Panels {
+        focused: glib::WeakRef::new(),
+        notebook: glib::WeakRef::new(),
+        popup: RefCell::new(None),
+        label: RefCell::new(None),
+        paned: glib::WeakRef::new(),
+        active: Cell::new(false),
+        following_main: Cell::new(false),
+        dims_tick: Cell::new(false),
+        menu: SplitMenu::new(hooks),
+    });
+    // SAFETY: app is the application's state, not NULL
+    unsafe { (*app).panels = Box::into_raw(p).cast() };
+    panels_of(app).expect("panels just made")
 }
 
-unsafe fn widget(w: *mut GtkWidget) -> Borrowed<gtk4::Widget> {
-    borrow_c(w)
+/// A widget field of AppData (borrowed then cloned: a floating widget
+/// stays floating), None for NULL
+fn app_widget(app: *const AppData, get: fn(&AppData) -> *mut GtkWidget) -> Option<gtk4::Widget> {
+    if app.is_null() {
+        return None;
+    }
+    // SAFETY: app is the application's state; the field is NULL or one of
+    // its widgets, alive while the window is
+    let ptr = get(unsafe { &*app });
+    (!ptr.is_null()).then(|| unsafe { from_glib_borrow::<_, gtk4::Widget>(ptr) }.clone())
 }
 
-/// A paned as the pointer AppData holds
-fn raw_paned(p: &gtk4::Paned) -> *mut GtkWidget {
-    p.upcast_ref::<gtk4::Widget>().as_ptr()
+/// The paned is the one of that AppData field
+fn is_app_paned(app: *const AppData, paned: &gtk4::Paned, get: fn(&AppData) -> *mut GtkWidget) -> bool {
+    // SAFETY: app is the application's state, not NULL
+    let ptr = get(unsafe { &*app });
+    !ptr.is_null() && paned.upcast_ref::<gtk4::Widget>().as_ptr() == ptr
+}
+
+/// A workspace switch or a held layout: the paneds move on their own
+fn layout_busy(app: *mut AppData) -> bool {
+    // SAFETY: the application's state, not NULL
+    unsafe { (*app).switching_ws != 0 || app_layout_held(app) != 0 }
+}
+
+fn emit_layout_changed(app: *mut AppData) {
+    // SAFETY: the application's state, not NULL
+    unsafe { app_emit(app, APP_EVENT_LAYOUT_CHANGED) }
 }
 
 /// The workspace shown, or None outside the range
 /// (a raw pointer: the calls made while it is used read AppData again)
-unsafe fn current_layout(app: *mut AppData) -> Option<*mut VirtualLayout> {
-    let (ws, n) = ((*app).current_ws, (*app).num_workspaces);
-    if ws < 0 || ws >= n {
-        return None;
+fn current_layout(app: *mut AppData) -> Option<*mut VirtualLayout> {
+    // SAFETY: the application's state, not NULL
+    unsafe {
+        let (ws, n) = ((*app).current_ws, (*app).num_workspaces);
+        if ws < 0 || ws >= n {
+            return None;
+        }
+        Some(std::ptr::addr_of_mut!((*app).workspaces[ws as usize]))
     }
-    Some(std::ptr::addr_of_mut!((*app).workspaces[ws as usize]))
 }
 
-/// NavStyle of the global mode
-///
-/// # Safety
-/// `app` is NULL or an AppData.
-pub unsafe extern "C" fn app_nav_style(app: *mut AppData) -> c_int {
+/// NavStyle of the global mode (app NULL or the application's state)
+pub fn nav_style(app: *const AppData) -> c_int {
     if app.is_null() {
         return NAV_STYLE_NOTEPAD;
     }
-    match (*app).default_editor_mode {
+    // SAFETY: the application's state
+    match unsafe { (*app).default_editor_mode } {
         EDITOR_MODE_VIM => NAV_STYLE_VIM,
         EDITOR_MODE_EMACS | EDITOR_MODE_ORGMODE => NAV_STYLE_EMACS,
         _ => NAV_STYLE_NOTEPAD,
     }
 }
 
+/// NavStyle of the global mode: nav_style()
+///
+/// # Safety
+/// `app` is NULL or an AppData.
+pub unsafe fn app_nav_style(app: *mut AppData) -> c_int {
+    nav_style(app)
+}
+
 /// # Safety
 /// `win` is a GtkWindow.
-pub unsafe extern "C" fn window_is_fullscreen(win: *mut GtkWindow) -> Gboolean {
+pub unsafe fn window_is_fullscreen(win: *mut GtkWindow) -> Gboolean {
     crate::test_hooks::gtk_window_is_fullscreen(win.cast())
 }
 
 /// # Safety
 /// `window` is a GtkWindow.
-pub unsafe extern "C" fn toggle_fullscreen(window: *mut GtkWindow) {
+pub unsafe fn toggle_fullscreen(window: *mut GtkWindow) {
     if window_is_fullscreen(window) != 0 {
         crate::test_hooks::gtk_window_unfullscreen(window.cast());
     } else {
@@ -140,32 +185,28 @@ pub unsafe extern "C" fn toggle_fullscreen(window: *mut GtkWindow) {
 ///
 /// # Safety
 /// `app` is NULL or an AppData.
-pub unsafe extern "C" fn get_workspace_total_width(app: *mut AppData) -> c_int {
+pub unsafe fn get_workspace_total_width(app: *mut AppData) -> c_int {
+    workspace_width(app)
+}
+
+fn workspace_width(app: *mut AppData) -> c_int {
     if app.is_null() {
         return 0;
     }
     adopt();
-    let a = &*app;
-    if !a.workspace_hbox.is_null() {
-        let w = widget(a.workspace_hbox).width();
-        if w > 60 {
-            return w;
-        }
+    if let Some(w) = app_widget(app, |a| a.workspace_hbox).map(|w| w.width()).filter(|&w| w > 60) {
+        return w;
     }
-    if !a.window.is_null() {
-        let w = widget(a.window.cast()).width();
-        if w > 60 {
-            return w;
-        }
+    if let Some(w) = app_widget(app, |a| a.window.cast()).map(|w| w.width()).filter(|&w| w > 60) {
+        return w;
     }
-    if !a.main_paned.is_null() {
-        let mw = widget(a.main_paned).width();
-        let help_vis = !a.help_window.is_null() && widget(a.help_window).is_visible();
-        let mut help_w = if help_vis { widget(a.help_window).width() } else { 0 };
-        if help_vis && help_w <= 0 {
+    if let Some(main) = app_widget(app, |a| a.main_paned) {
+        let help = app_widget(app, |a| a.help_window).filter(|h| h.is_visible());
+        let mut help_w = help.as_ref().map_or(0, |h| h.width());
+        if help.is_some() && help_w <= 0 {
             help_w = 400;
         }
-        return mw + help_w;
+        return main.width() + help_w;
     }
     0
 }
@@ -185,10 +226,22 @@ fn first_notebook(w: &gtk4::Widget) -> Option<gtk4::Widget> {
     None
 }
 
+/// The container of the editor focused last, when that tab is still open
+fn last_editor_container(app: *mut AppData) -> Option<gtk4::Widget> {
+    // SAFETY: the application's state; its editor list holds EditorTabs
+    unsafe {
+        let last: *mut EditorTab = (*app).last_focused_editor;
+        if last.is_null() || glib::ffi::g_list_find((*app).editors, last.cast()).is_null() || (*last).container.is_null() {
+            return None;
+        }
+        Some(from_glib_borrow::<_, gtk4::Widget>((*last).container).clone())
+    }
+}
+
 /// The notebook of panel whose current tab shows the focus: the innermost
 /// one holding focus, else the one of the editor focused last, else the
 /// first one
-unsafe fn focused_notebook(app: *mut AppData, panel: Option<&gtk4::Widget>, focus: Option<gtk4::Widget>) -> Option<gtk4::Widget> {
+fn focused_notebook(app: *mut AppData, panel: Option<&gtk4::Widget>, focus: Option<gtk4::Widget>) -> Option<gtk4::Widget> {
     let panel = panel?;
     let mut w = focus;
     while let Some(cur) = w {
@@ -202,15 +255,7 @@ unsafe fn focused_notebook(app: *mut AppData, panel: Option<&gtk4::Widget>, focu
     }
     // The notebook holding the tab now, not last->nb, which can still name
     // a notebook destroyed since
-    let last: *mut EditorTab = (*app).last_focused_editor;
-    let last_nb = if !last.is_null()
-        && !glib::ffi::g_list_find((*app).editors, last.cast()).is_null()
-        && !(*last).container.is_null()
-    {
-        widget((*last).container).ancestor(gtk4::Notebook::static_type())
-    } else {
-        None
-    };
+    let last_nb = last_editor_container(app).and_then(|c| c.ancestor(gtk4::Notebook::static_type()));
     if let Some(nb) = last_nb {
         if nb.is_ancestor(panel) {
             return Some(nb);
@@ -225,51 +270,48 @@ unsafe fn focused_notebook(app: *mut AppData, panel: Option<&gtk4::Widget>, focu
 ///
 /// # Safety
 /// `app` is NULL or an AppData.
-pub unsafe extern "C" fn update_active_panel_highlight(app: *mut AppData) -> Gboolean {
-    if app.is_null() || (*app).window.is_null() {
+pub unsafe fn update_active_panel_highlight(app: *mut AppData) -> Gboolean {
+    let Some(window) = app_widget(app, |a| a.window.cast()).and_then(|w| w.downcast::<gtk4::Window>().ok()) else {
         return FALSE;
-    }
+    };
     adopt();
-    let a = &*app;
-    let window: Borrowed<gtk4::Window> = from_glib_borrow(a.window);
-    let focused = gtk4::prelude::GtkWindowExt::focus(&*window);
-    let panels = [a.left_vbox, a.viewer_box, a.editor_box, a.term_scroll, a.help_window];
-    let mut target: *mut GtkWidget = null_mut();
+    let focused = GtkWindowExt::focus(&window);
+    let panels: [fn(&AppData) -> *mut GtkWidget; 5] =
+        [|a| a.left_vbox, |a| a.viewer_box, |a| a.editor_box, |a| a.term_scroll, |a| a.help_window];
+    let panels: Vec<gtk4::Widget> = panels.iter().filter_map(|get| app_widget(app, *get)).collect();
+    let mut target = None;
     let mut w = focused.clone();
-    'up: while let Some(cur) = w {
-        let ptr: *mut GtkWidget = cur.to_glib_none().0;
-        for p in panels {
-            if !p.is_null() && ptr == p {
-                target = p;
-                break 'up;
-            }
+    while let Some(cur) = w {
+        if panels.contains(&cur) {
+            target = Some(cur);
+            break;
         }
         w = cur.parent();
     }
 
     let p = panels_get(app);
     // Split views: only the notebook holding the focus shows it on its tab
-    let target_w = if target.is_null() { None } else { Some(widget(target).clone()) };
-    let nb = focused_notebook(app, target_w.as_ref(), focused);
-    let old = (*p).notebook.upgrade();
+    let nb = focused_notebook(app, target.as_ref(), focused);
+    let old = p.notebook.upgrade();
     if old != nb {
         if let Some(old) = &old {
             old.remove_css_class("notebook-focused");
         }
-        (*p).notebook.set(nb.as_ref());
+        p.notebook.set(nb.as_ref());
         if let Some(nb) = &nb {
             nb.add_css_class("notebook-focused");
         }
     }
-    if (*p).focused == target {
+    let old = p.focused.upgrade();
+    if old == target {
         return FALSE;
     }
-    if !(*p).focused.is_null() {
-        widget((*p).focused).remove_css_class("panel-focused");
+    if let Some(old) = &old {
+        old.remove_css_class("panel-focused");
     }
-    (*p).focused = target;
-    if !target.is_null() {
-        widget(target).add_css_class("panel-focused");
+    p.focused.set(target.as_ref());
+    if let Some(t) = &target {
+        t.add_css_class("panel-focused");
     }
     TRUE
 }
@@ -282,47 +324,33 @@ fn visible_sides(paned: &gtk4::Paned) -> Option<(gtk4::Widget, gtk4::Widget)> {
 }
 
 /// Show or refresh the badge listing w × h of the two sides
-unsafe fn update_pane_dims(paned: *mut GtkWidget, app: *mut AppData) {
-    let d = panels_of(app);
-    let Ok(paned) = widget(paned).clone().downcast::<gtk4::Paned>() else { return };
-    let Some((c1, c2)) = visible_sides(&paned) else {
+fn update_pane_dims(paned: &gtk4::Paned, d: &Panels) {
+    let Some((c1, c2)) = visible_sides(paned) else {
         return; // nothing to drag on that side (panel hidden)
     };
     let (w1, h1, w2, h2) = (c1.width(), c1.height(), c2.width(), c2.height());
     if w1 <= 0 || w2 <= 0 {
         return; // not laid out yet
     }
-    let label: Borrowed<gtk4::Label> = from_glib_borrow((*d).label.cast());
-    label.set_text(&format!("{w1} \u{d7} {h1}  |  {w2} \u{d7} {h2}"));
-    widget((*d).popup).set_visible(true);
-}
-
-/// At the next frame, once the sides have their new sizes. Not an idle: the
-/// text views' background layout, at a higher priority, kept it from
-/// running during the whole drag (the badge showed the sizes of the press)
-unsafe extern "C" fn pane_dims_tick(_widget: *mut GtkWidget, _clock: *mut gdk::ffi::GdkFrameClock, data: *mut c_void) -> Gboolean {
-    let app: *mut AppData = data.cast();
-    let d = panels_of(app);
-    if !d.is_null() {
-        (*d).dims_tick = 0;
-        if (*d).active && !(*d).paned.is_null() {
-            update_pane_dims((*d).paned, app);
-        }
+    let label = d.label.borrow().clone();
+    let popup = d.popup.borrow().clone();
+    if let Some(label) = label {
+        label.set_text(&format!("{w1} \u{d7} {h1}  |  {w2} \u{d7} {h2}"));
     }
-    FALSE
+    if let Some(popup) = popup {
+        popup.set_visible(true);
+    }
 }
 
 fn is_separator(w: &gtk4::Widget) -> bool {
     w.css_name() == "separator"
 }
 
-unsafe fn on_paned_pressed(gesture: &gtk4::GestureClick, n_press: c_int, x: f64, y: f64, app: *mut AppData) {
-    let d = panels_of(app);
-    if d.is_null() || (*d).popup.is_null() {
+fn on_paned_pressed(gesture: &gtk4::GestureClick, n_press: c_int, x: f64, y: f64, app: *mut AppData) {
+    let Some(d) = panels_of(app).filter(|d| d.popup.borrow().is_some()) else {
         return;
-    }
-    let w = gesture.widget();
-    let Some(w) = w else { return };
+    };
+    let Some(w) = gesture.widget() else { return };
     let Some(paned) = w.downcast_ref::<gtk4::Paned>() else { return };
     if visible_sides(paned).is_none() {
         return;
@@ -341,15 +369,14 @@ unsafe fn on_paned_pressed(gesture: &gtk4::GestureClick, n_press: c_int, x: f64,
             return;
         }
     }
-    let ptr: *mut GtkWidget = w.to_glib_none().0;
-    (*d).menu.hide();
+    d.menu.hide();
     if n_press == 2 && on_own_sep {
-        (*d).menu.reset(&w); // double click: the explorer's default width, or a half
+        d.menu.reset(&w); // double click: the explorer's default width, or a half
         return;
     }
-    (*d).active = true;
-    (*d).paned = ptr;
-    update_pane_dims(ptr, app);
+    d.active.set(true);
+    d.paned.set(Some(paned));
+    update_pane_dims(paned, d);
 }
 
 /// The width (height of a vertical paned) and the handle position of paned
@@ -357,76 +384,85 @@ fn length_and_position(paned: &gtk4::Paned, vertical: bool) -> (c_int, c_int) {
     (if vertical { paned.height() } else { paned.width() }, paned.position())
 }
 
+/// The share of a split of the terminal panel or the editor area, as the
+/// layout code reads it back (a g_malloc'd double under "term-paned-frac")
+fn set_term_paned_frac(paned: &gtk4::Paned, frac: f64) {
+    // SAFETY: a new block of a double, freed by g_free() with the paned
+    let data = unsafe {
+        let p: *mut f64 = glib::ffi::g_malloc(std::mem::size_of::<f64>()).cast();
+        *p = frac;
+        p
+    };
+    set_data_full(paned, c"term-paned-frac", data.cast(), Some(glib::ffi::g_free));
+}
+
 /// Record the share of a layout split in the workspace. A drag keeps each
 /// side at 5 % at least; exact (the split handle menu) records a collapsed
 /// side as it is.
-unsafe fn record_paned_fraction(app: *mut AppData, w: *mut GtkWidget, exact: bool) {
+fn record_paned_fraction(app: *mut AppData, paned: &gtk4::Paned, exact: bool) {
     let (lo, hi) = if exact { (0.0, 1.0) } else { (0.05, 0.95) };
-    if app.is_null() || w.is_null() {
-        return;
-    }
-    let Ok(paned) = widget(w).clone().downcast::<gtk4::Paned>() else { return };
-    let p = panels_of(app);
-    if (*app).switching_ws != 0 || app_layout_held(app) != 0 || (!p.is_null() && (*p).following_main) {
+    if app.is_null() || layout_busy(app) || panels_of(app).is_some_and(|p| p.following_main.get()) {
         return;
     }
     let Some(ws) = current_layout(app) else { return };
-    let (main_paned, editor_paned, right_paned) = ((*app).main_paned, (*app).editor_paned, (*app).right_paned);
 
-    if w == main_paned {
-        if (*ws).files_vis != 0 && ((*ws).preview_vis != 0 || (*ws).editor_dedicated != 0 || (*ws).term_vis != 0) {
+    if is_app_paned(app, paned, |a| a.main_paned) {
+        // SAFETY: ws is the shown workspace of app (read again after each call out)
+        let (files, preview, dedicated, term) =
+            unsafe { ((*ws).files_vis != 0, (*ws).preview_vis != 0, (*ws).editor_dedicated != 0, (*ws).term_vis != 0) };
+        if files && (preview || dedicated || term) {
             let mw = paned.width();
             let pos = paned.position();
-            let mut total_w = get_workspace_total_width(app);
+            let mut total_w = workspace_width(app);
             if total_w <= 0 {
                 total_w = mw;
             }
             if total_w > 60 && (exact || (pos > 0 && pos < total_w)) {
-                (*ws).main_frac = clamp(pos as f64 / total_w as f64, lo, hi);
-                if !right_paned.is_null()
-                    && ((*ws).preview_vis != 0 || (*ws).editor_dedicated != 0)
-                    && (*ws).term_vis != 0
-                    && (*ws).right_orient == HORIZONTAL
-                {
+                // SAFETY: as above
+                let (horizontal, frac) = unsafe {
+                    (*ws).main_frac = clamp(pos as f64 / total_w as f64, lo, hi);
+                    ((*ws).right_orient == HORIZONTAL, (*ws).right_frac)
+                };
+                let right = app_widget(app, |a| a.right_paned).and_then(|w| w.downcast::<gtk4::Paned>().ok());
+                if let Some(right) = right.filter(|_| (preview || dedicated) && term && horizontal) {
                     let rw = mw - pos;
                     if rw > 40 {
-                        let frac = (*ws).right_frac;
-                        (*panels_get(app)).following_main = true;
-                        let right: Borrowed<gtk4::Paned> = from_glib_borrow(right_paned.cast());
+                        let p = panels_get(app);
+                        p.following_main.set(true);
                         right.set_position((frac * rw as f64 + 0.5) as c_int);
-                        (*panels_get(app)).following_main = false;
+                        p.following_main.set(false);
                     }
                 }
             }
         }
-    } else if w == editor_paned {
-        if (*ws).preview_vis != 0 && (*ws).editor_dedicated != 0 {
-            let (len, pos) = length_and_position(&paned, false);
+    } else if is_app_paned(app, paned, |a| a.editor_paned) {
+        // SAFETY: as above
+        if unsafe { (*ws).preview_vis != 0 && (*ws).editor_dedicated != 0 } {
+            let (len, pos) = length_and_position(paned, false);
             if len > 40 && (exact || (pos > 0 && pos < len)) {
                 let start = pos as f64 / len as f64;
                 // The preview's share, whichever side it is on (editor_swap.rs)
-                (*ws).editor_frac = clamp(if (*ws).editor_first != 0 { 1.0 - start } else { start }, lo, hi);
+                // SAFETY: as above
+                unsafe { (*ws).editor_frac = clamp(if (*ws).editor_first != 0 { 1.0 - start } else { start }, lo, hi) };
             }
         }
-    } else if w == right_paned {
-        if ((*ws).preview_vis != 0 || (*ws).editor_dedicated != 0) && (*ws).term_vis != 0 {
-            let (len, pos) = length_and_position(&paned, (*ws).right_orient == VERTICAL);
+    } else if is_app_paned(app, paned, |a| a.right_paned) {
+        // SAFETY: as above
+        let (shown, vertical) = unsafe {
+            (((*ws).preview_vis != 0 || (*ws).editor_dedicated != 0) && (*ws).term_vis != 0, (*ws).right_orient == VERTICAL)
+        };
+        if shown {
+            let (len, pos) = length_and_position(paned, vertical);
             if len > 40 && (exact || (pos > 0 && pos < len)) {
-                (*ws).right_frac = clamp(pos as f64 / len as f64, lo, hi);
+                // SAFETY: as above
+                unsafe { (*ws).right_frac = clamp(pos as f64 / len as f64, lo, hi) };
             }
         }
     } else if let (Some(c1), Some(c2)) = (paned.start_child(), paned.end_child()) {
         if exact || (c1.width() > 0 && c2.width() > 0) {
-            let (len, pos) = length_and_position(&paned, paned.orientation() == gtk4::Orientation::Vertical);
+            let (len, pos) = length_and_position(paned, paned.orientation() == gtk4::Orientation::Vertical);
             if len > 40 && (exact || (pos > 0 && pos < len)) {
-                let frac: *mut f64 = glib::ffi::g_malloc(std::mem::size_of::<f64>()).cast();
-                *frac = clamp(pos as f64 / len as f64, lo, hi);
-                glib::gobject_ffi::g_object_set_data_full(
-                    w.cast(),
-                    c"term-paned-frac".as_ptr(),
-                    frac.cast(),
-                    Some(glib::ffi::g_free),
-                );
+                set_term_paned_frac(paned, clamp(pos as f64 / len as f64, lo, hi));
             }
         }
     }
@@ -437,26 +473,27 @@ unsafe fn record_paned_fraction(app: *mut AppData, w: *mut GtkWidget, exact: boo
 /// panel): the preview / editor split collapses the editor only, the
 /// explorer split the right side only, the terminal split the top (or
 /// left) side only
-unsafe fn split_menu_sides(paned: *mut GtkWidget, app: *mut AppData) -> c_int {
-    if panels_is_resizing(app) != 0 {
+fn split_menu_sides(paned: &gtk4::Paned, app: *mut AppData) -> c_int {
+    if resizing(app) {
         return -1;
     }
-    if paned == (*app).editor_paned {
-        let editor_first = current_layout(app).is_some_and(|ws| (*ws).editor_first != 0);
+    if is_app_paned(app, paned, |a| a.editor_paned) {
+        // SAFETY: the shown workspace of app
+        let editor_first = current_layout(app).is_some_and(|ws| unsafe { (*ws).editor_first != 0 });
         return if editor_first { SIDE_START } else { SIDE_END };
     }
-    if paned == (*app).main_paned {
+    if is_app_paned(app, paned, |a| a.main_paned) {
         return SIDE_END; // the explorer is the start side
     }
-    if paned == (*app).right_paned {
+    if is_app_paned(app, paned, |a| a.right_paned) {
         return SIDE_START; // the terminal panel is the end side
     }
     SIDE_START | SIDE_END
 }
 
 /// The explorer is a side panel: an absolute default width, fitted, or a half
-unsafe fn split_menu_shares(paned: *mut GtkWidget, app: *mut AppData) -> c_int {
-    if paned == (*app).main_paned {
+fn split_menu_shares(paned: &gtk4::Paned, app: *mut AppData) -> c_int {
+    if is_app_paned(app, paned, |a| a.main_paned) {
         SHARES_SIDE
     } else {
         SHARES_EVEN
@@ -465,50 +502,48 @@ unsafe fn split_menu_shares(paned: *mut GtkWidget, app: *mut AppData) -> c_int {
 
 /// The explorer fits its widest visible row, at most as wide as the Auto
 /// layout lets it be
-unsafe fn split_menu_fit(paned: *mut GtkWidget, app: *mut AppData) -> c_int {
-    if paned != (*app).main_paned {
+fn split_menu_fit(paned: &gtk4::Paned, app: *mut AppData) -> c_int {
+    if !is_app_paned(app, paned, |a| a.main_paned) {
         return -1;
     }
-    split_ratio_fit(panels_explorer_natural_width(app), get_workspace_total_width(app), SIDE_MAX_SHARE)
+    split_ratio_fit(explorer_natural_width(app), workspace_width(app), SIDE_MAX_SHARE)
 }
 
 /// The explorer's default width (SPLIT_SIDE_DEFAULT_WIDTH)
-unsafe fn split_menu_default(paned: *mut GtkWidget, app: *mut AppData) -> c_int {
-    if paned != (*app).main_paned {
+fn split_menu_default(paned: &gtk4::Paned, app: *mut AppData) -> c_int {
+    if !is_app_paned(app, paned, |a| a.main_paned) {
         return -1;
     }
-    panels_explorer_default_width(app)
+    explorer_default_width(app)
 }
 
-unsafe fn split_menu_apply(p: &gtk4::Paned, pos: c_int, app: *mut AppData) {
-    p.set_position(pos);
-    record_paned_fraction(app, raw_paned(p), true);
-    app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+fn split_menu_apply(paned: &gtk4::Paned, pos: c_int, app: *mut AppData) {
+    paned.set_position(pos);
+    record_paned_fraction(app, paned, true);
+    emit_layout_changed(app);
 }
 
-/// Default width of the explorer in pixels (0 without an explorer)
-///
-/// # Safety
-/// `app` is NULL or an AppData.
-pub unsafe extern "C" fn panels_explorer_default_width(app: *mut AppData) -> c_int {
-    if !app.is_null() && !(*app).left_vbox.is_null() {
+fn explorer_default_width(app: *mut AppData) -> c_int {
+    if app_widget(app, |a| a.left_vbox).is_some() {
         SIDE_DEFAULT_WIDTH
     } else {
         0
     }
 }
 
-/// Width the explorer needs for its widest visible row and its bars (0 when
-/// hidden or not laid out yet)
+/// Default width of the explorer in pixels (0 without an explorer)
 ///
 /// # Safety
 /// `app` is NULL or an AppData.
-pub unsafe extern "C" fn panels_explorer_natural_width(app: *mut AppData) -> c_int {
-    if app.is_null() || (*app).left_vbox.is_null() {
+pub unsafe fn panels_explorer_default_width(app: *mut AppData) -> c_int {
+    explorer_default_width(app)
+}
+
+fn explorer_natural_width(app: *mut AppData) -> c_int {
+    let Some(left) = app_widget(app, |a| a.left_vbox) else {
         return 0;
-    }
+    };
     adopt();
-    let left = widget((*app).left_vbox);
     if !left.is_mapped() {
         return 0;
     }
@@ -534,49 +569,72 @@ pub unsafe extern "C" fn panels_explorer_natural_width(app: *mut AppData) -> c_i
     natural.max(0)
 }
 
-/// The end of a drag: the fraction recorded, the badge hidden
-unsafe fn drag_end(app: *mut AppData, d: *mut Panels) {
-    (*d).active = false;
-    (*d).paned = null_mut();
-    (*d).dims_tick = 0; // a pending one only clears it again
-    // As in C: a GTK critical when no badge is attached
-    gtk4::ffi::gtk_widget_set_visible((*d).popup, FALSE);
-    app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+/// Width the explorer needs for its widest visible row and its bars (0 when
+/// hidden or not laid out yet)
+///
+/// # Safety
+/// `app` is NULL or an AppData.
+pub unsafe fn panels_explorer_natural_width(app: *mut AppData) -> c_int {
+    explorer_natural_width(app)
 }
 
-unsafe fn on_paned_legacy_event(event: &gdk::Event, app: *mut AppData) {
-    let d = panels_of(app);
-    if !d.is_null() && (*d).active && event.event_type() == gdk::EventType::ButtonRelease {
-        if !(*d).paned.is_null() {
-            record_paned_fraction(app, (*d).paned, false);
+/// The end of a drag: the fraction recorded, the badge hidden
+fn drag_end(app: *mut AppData, d: &Panels) {
+    d.active.set(false);
+    d.paned.set(None);
+    d.dims_tick.set(false); // a pending one only clears it again
+    let popup = d.popup.borrow().clone();
+    if let Some(popup) = popup {
+        popup.set_visible(false);
+    }
+    emit_layout_changed(app);
+}
+
+fn on_paned_legacy_event(event: &gdk::Event, app: *mut AppData) {
+    let Some(d) = panels_of(app) else { return };
+    if d.active.get() && event.event_type() == gdk::EventType::ButtonRelease {
+        if let Some(paned) = d.paned.upgrade() {
+            record_paned_fraction(app, &paned, false);
         }
         drag_end(app, d);
     }
 }
 
-unsafe fn on_paned_notify_position(w: &gtk4::Widget, app: *mut AppData) {
-    let d = if app.is_null() { null_mut() } else { panels_of(app) };
-    if d.is_null() || (*app).switching_ws != 0 || app_layout_held(app) != 0 || (*d).following_main || !(*d).active {
+fn on_paned_notify_position(paned: &gtk4::Paned, app: *mut AppData) {
+    let Some(d) = panels_of(app) else { return };
+    if layout_busy(app) || d.following_main.get() || !d.active.get() {
         return;
     }
-    let ptr: *mut GtkWidget = w.to_glib_none().0;
-    if (*d).paned.is_null() || (*d).paned == ptr {
-        (*d).paned = ptr;
-        record_paned_fraction(app, ptr, false);
-        if (*d).dims_tick == 0 {
-            (*d).dims_tick = gtk4::ffi::gtk_widget_add_tick_callback(ptr, Some(pane_dims_tick), app.cast(), None);
+    let dragged = d.paned.upgrade();
+    if dragged.is_none() || dragged.as_ref() == Some(paned) {
+        d.paned.set(Some(paned));
+        record_paned_fraction(app, paned, false);
+        if !d.dims_tick.get() {
+            d.dims_tick.set(true);
+            // At the next frame, once the sides have their new sizes. Not an
+            // idle: the text views' background layout, at a higher priority,
+            // kept it from running during the whole drag (the badge showed
+            // the sizes of the press)
+            paned.add_tick_callback(move |_, _| {
+                if let Some(d) = panels_of(app) {
+                    d.dims_tick.set(false);
+                    if let Some(paned) = d.paned.upgrade().filter(|_| d.active.get()) {
+                        update_pane_dims(&paned, d);
+                    }
+                }
+                glib::ControlFlow::Break
+            });
         }
-        app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+        emit_layout_changed(app);
     }
 }
 
-unsafe fn on_paned_released(app: *mut AppData) {
-    let d = panels_of(app);
-    if d.is_null() {
-        return;
-    }
-    if (*d).active && !(*d).paned.is_null() {
-        record_paned_fraction(app, (*d).paned, false);
+fn on_paned_released(app: *mut AppData) {
+    let Some(d) = panels_of(app) else { return };
+    if d.active.get() {
+        if let Some(paned) = d.paned.upgrade() {
+            record_paned_fraction(app, &paned, false);
+        }
     }
     drag_end(app, d);
 }
@@ -588,12 +646,12 @@ unsafe fn on_paned_released(app: *mut AppData) {
 ///
 /// # Safety
 /// `paned` is NULL or a GtkWidget.
-pub unsafe extern "C" fn paned_use_thin_handle(paned: *mut GtkWidget) {
+pub unsafe fn paned_use_thin_handle(paned: *mut GtkWidget) {
     if paned.is_null() {
         return;
     }
     adopt();
-    if let Some(p) = widget(paned).downcast_ref::<gtk4::Paned>() {
+    if let Some(p) = from_glib_borrow::<_, gtk4::Widget>(paned).downcast_ref::<gtk4::Paned>() {
         use_thin_handle(p);
     }
 }
@@ -603,21 +661,16 @@ pub fn use_thin_handle(paned: &gtk4::Paned) {
     paned.set_wide_handle(true);
 }
 
-/// The size badge while a handle is dragged, the fractions recorded, the
-/// split handle menu
-///
-/// # Safety
-/// `paned` is a GtkWidget (a GtkPaned), `app` an AppData that outlives it.
-pub unsafe extern "C" fn wire_paned_controllers(paned: *mut GtkWidget, app: *mut AppData) {
-    adopt();
-    paned_use_thin_handle(paned);
-    (*panels_get(app)).menu.attach(&widget(paned));
-    let w = widget(paned);
+/// The size badge while a handle of paned is dragged, the fractions
+/// recorded, the split handle menu (app not NULL, alive as long as paned)
+pub fn wire_paned(paned: &gtk4::Paned, app: *mut AppData) {
+    use_thin_handle(paned);
+    panels_get(app).menu.attach(paned.upcast_ref());
     let click = gtk4::GestureClick::new();
     click.set_propagation_phase(gtk4::PropagationPhase::Capture);
     click.connect_pressed(move |g, n, x, y| on_paned_pressed(g, n, x, y, app));
     click.connect_released(move |_, _, _, _| on_paned_released(app));
-    w.add_controller(click);
+    paned.add_controller(click);
 
     let legacy = gtk4::EventControllerLegacy::new();
     legacy.set_propagation_phase(gtk4::PropagationPhase::Capture);
@@ -625,16 +678,28 @@ pub unsafe extern "C" fn wire_paned_controllers(paned: *mut GtkWidget, app: *mut
         on_paned_legacy_event(event, app);
         glib::Propagation::Proceed
     });
-    w.add_controller(legacy);
+    paned.add_controller(legacy);
 
-    w.connect_notify_local(Some("position"), move |w, _| on_paned_notify_position(w, app));
+    paned.connect_position_notify(move |p| on_paned_notify_position(p, app));
+}
+
+/// wire_paned() of a raw paned
+///
+/// # Safety
+/// `paned` is a GtkWidget (a GtkPaned), `app` an AppData that outlives it.
+pub unsafe fn wire_paned_controllers(paned: *mut GtkWidget, app: *mut AppData) {
+    adopt();
+    let w: Borrowed<gtk4::Widget> = from_glib_borrow(paned);
+    if let Some(p) = w.downcast_ref::<gtk4::Paned>() {
+        wire_paned(p, app);
+    }
 }
 
 /// The size badge over overlay, shown while a split handle is dragged
 ///
 /// # Safety
 /// `app` is an AppData, `overlay` a GtkOverlay.
-pub unsafe extern "C" fn panels_size_popup_attach(app: *mut AppData, overlay: *mut GtkOverlay) {
+pub unsafe fn panels_size_popup_attach(app: *mut AppData, overlay: *mut GtkOverlay) {
     adopt();
     let popup = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
     popup.set_widget_name("dim-window");
@@ -647,18 +712,21 @@ pub unsafe extern "C" fn panels_size_popup_attach(app: *mut AppData, overlay: *m
     o.add_overlay(&popup);
 
     let d = panels_get(app);
-    (*d).popup = popup.upcast_ref::<gtk4::Widget>().as_ptr();
-    (*d).label = label.upcast_ref::<gtk4::Widget>().as_ptr();
-    (*d).menu.set_overlay(&o);
+    *d.popup.borrow_mut() = Some(popup.upcast());
+    *d.label.borrow_mut() = Some(label);
+    d.menu.set_overlay(&o);
+}
+
+fn resizing(app: *const AppData) -> bool {
+    panels_of(app).is_some_and(|d| d.active.get())
 }
 
 /// TRUE while the user is dragging a split handle
 ///
 /// # Safety
 /// `app` is NULL or an AppData.
-pub unsafe extern "C" fn panels_is_resizing(app: *const AppData) -> Gboolean {
-    let d = if app.is_null() { null_mut() } else { panels_of(app) };
-    if !d.is_null() && (*d).active {
+pub unsafe fn panels_is_resizing(app: *const AppData) -> Gboolean {
+    if resizing(app) {
         TRUE
     } else {
         FALSE
@@ -669,10 +737,10 @@ pub unsafe extern "C" fn panels_is_resizing(app: *const AppData) -> Gboolean {
 ///
 /// # Safety
 /// `app` is NULL or an AppData.
-pub unsafe extern "C" fn panels_free(app: *mut AppData) {
+pub unsafe fn panels_free(app: *mut AppData) {
     if app.is_null() || (*app).panels.is_null() {
         return;
     }
-    drop(Box::from_raw(panels_of(app)));
-    (*app).panels = null_mut();
+    drop(Box::from_raw((*app).panels as *mut Panels));
+    (*app).panels = std::ptr::null_mut();
 }

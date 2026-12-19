@@ -153,7 +153,7 @@ unsafe fn term_split_beside(app: *mut AppData, cur: &Widget, added: &Widget, sid
     let paned = gtk4::Paned::new(orient);
     paned.set_hexpand(true);
     paned.set_vexpand(true);
-    wire_paned_controllers(raw(&paned), app);
+    crate::widgets::panels::wire_paned(&paned, app);
 
     let cur = cur.clone(); // held while it moves
     if let Some(b) = parent.downcast_ref::<gtk4::Box>() {

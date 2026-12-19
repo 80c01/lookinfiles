@@ -19,7 +19,7 @@ use crate::glib::printf_strs;
 use crate::theme::text_style::{apply_viewer_background, set_view_monospace, set_view_text_padding};
 use crate::theme::theme::theme_add_css_str;
 use crate::widgets::focus_route;
-use crate::widgets::panels::{app_nav_style, paned_use_thin_handle, NAV_STYLE_EMACS, NAV_STYLE_VIM};
+use crate::widgets::panels::{nav_style, paned_use_thin_handle, NAV_STYLE_EMACS, NAV_STYLE_VIM};
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib, graphene, pango};
 use std::cell::{Cell, Ref, RefCell};
@@ -161,10 +161,6 @@ fn exact_date(time: i64) -> String {
         .map_or_else(String::new, |t| t.to_string())
 }
 
-fn nav_style(app: *mut AppData) -> i32 {
-    // SAFETY: the application (step 6)
-    unsafe { app_nav_style(app) }
-}
 
 impl Inner {
     fn cancel_show(&self) {

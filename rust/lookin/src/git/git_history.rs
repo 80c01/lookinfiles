@@ -23,7 +23,7 @@ use crate::glib::{printf, printf_strs, Arg};
 use crate::theme::icons::icon_button;
 use crate::theme::text_style::{apply_viewer_background, set_view_monospace, set_view_text_padding};
 use crate::widgets::focus_route;
-use crate::widgets::panels::{app_nav_style, paned_use_thin_handle, NAV_STYLE_EMACS, NAV_STYLE_VIM};
+use crate::widgets::panels::{nav_style, paned_use_thin_handle, NAV_STYLE_EMACS, NAV_STYLE_VIM};
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib, graphene, pango};
 use std::cell::{Ref, RefCell};
@@ -67,10 +67,6 @@ fn row_ref(b: &glib::BoxedAnyObject) -> Ref<'_, CommitRow> {
     b.borrow::<CommitRow>()
 }
 
-fn nav_style(app: *mut AppData) -> i32 {
-    // SAFETY: the application (step 6)
-    unsafe { app_nav_style(app) }
-}
 
 /// What changes while the view lives
 struct State {

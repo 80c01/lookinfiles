@@ -14,7 +14,7 @@ use crate::gettext::tr;
 use crate::glib::{Gboolean, FALSE};
 use crate::theme::icons::icon_button;
 use crate::theme::text_tags::{text_tag_create, TagVal};
-use crate::widgets::panels::app_nav_style;
+use crate::widgets::panels::nav_style;
 use gtk4::glib::ffi as gffi;
 use gtk4::glib::translate::{from_glib_borrow, from_glib_none, IntoGlib};
 use gtk4::glib::{self, Propagation};
@@ -260,7 +260,7 @@ fn place_echo(sb: &AppSearchBar, own_row: bool) {
 /// Give the bar the look of the global mode (it may change between searches)
 fn style_bar(app: *mut AppData, sb: &AppSearchBar) {
     // SAFETY: the application's data
-    let style = unsafe { app_nav_style(app) };
+    let style = nav_style(app);
     let notepad = style == NAV_STYLE_NOTEPAD;
     place_echo(sb, notepad);
     remove_classes(&sb.bar, &BAR_CLASSES);
@@ -304,7 +304,7 @@ fn report(app: *mut AppData, result: SearchResult, index: c_int, total: c_int) {
     let term = search(app).term.borrow().clone();
     let empty = term.is_empty();
     // SAFETY: the application's data
-    match unsafe { app_nav_style(app) } {
+    match nav_style(app) {
         NAV_STYLE_EMACS => {
             let failing = !empty && result == SearchResult::Failed;
             set_emacs_prompt(app, &sb, failing, !empty && result == SearchResult::Wrapped);
@@ -556,7 +556,7 @@ pub unsafe extern "C" fn do_viewer_search(app: *mut AppData, direction: c_int) {
         s.viewer_match.set(match_);
     }
     if s.in_viewer.get() && bar_open(app) {
-        if app_nav_style(app) == NAV_STYLE_EMACS {
+        if nav_style(app) == NAV_STYLE_EMACS {
             total = count_matches(&hcv, &ncv, match_, &mut index);
         }
         let result = if match_ < 0 {
@@ -715,7 +715,7 @@ unsafe fn on_search_changed(app: *mut AppData, entry: &gtk4::Entry) {
 /// # Safety
 /// `app` the application, search_init() done.
 unsafe fn on_search_key_press(app: *mut AppData, keyval: gtk4::gdk::Key, state: gtk4::gdk::ModifierType) -> Propagation {
-    match nav_keys_search_lookup(app_nav_style(app), keyval.into_glib(), state.bits()) {
+    match nav_keys_search_lookup(nav_style(app), keyval.into_glib(), state.bits()) {
         NAV_SEARCH_KEY_NEXT => search_again(app, 1),
         NAV_SEARCH_KEY_PREV => search_again(app, -1),
         NAV_SEARCH_KEY_ACCEPT => hide_search(app),
