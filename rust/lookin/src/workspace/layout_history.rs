@@ -20,12 +20,12 @@ use crate::workspace::editor_layout::{editor_layout_restore, editor_layout_snaps
 use crate::workspace::layout_history_stack::{layout_history_same_panels, LayoutHistoryStack};
 use crate::workspace::layout_store::SavedLayout;
 use crate::workspace::layouts::{layouts_apply_panels, layouts_capture, layouts_preview_active};
-use gtk4::glib::ffi as gl;
-use std::ffi::{c_uint, c_void};
+use gtk4::glib;
 use std::ptr::null_mut;
+use std::time::Duration;
 
 const LAYOUT_HISTORY_MAX: usize = 50;
-const SETTLE_DELAY_MS: c_uint = 150;
+const SETTLE_DELAY: Duration = Duration::from_millis(150);
 
 struct LayoutEntry {
     panels: Box<SavedLayout>,
@@ -45,7 +45,7 @@ struct LayoutHistory {
 struct LayoutHistoryState {
     enabled: bool,
     busy: bool,     // capturing, restoring or updating chrome
-    settle_id: c_uint, // pending settle timeout, 0 = none
+    settle_id: Option<glib::SourceId>, // pending settle timeout
 }
 
 impl Drop for LayoutEntry {
@@ -101,12 +101,17 @@ pub fn layout_history_length(ws: &VirtualLayout) -> (usize, usize) {
 }
 
 unsafe fn cancel_settle(app: *mut AppData) {
-    if let Some(st) = state_of(app) {
-        if st.settle_id != 0 {
-            gl::g_source_remove(st.settle_id);
-            st.settle_id = 0;
-        }
+    if let Some(id) = state_of(app).and_then(|st| st.settle_id.take()) {
+        id.remove();
     }
+}
+
+/// (Re)start the settle timeout: a change is recorded once it settled
+fn settle_later(app: *mut AppData, st: &mut LayoutHistoryState) {
+    if let Some(id) = st.settle_id.take() {
+        id.remove();
+    }
+    st.settle_id = Some(glib::timeout_add_local_once(SETTLE_DELAY, move || on_settle_timeout(app)));
 }
 
 unsafe fn notify_chrome(app: *mut AppData) {
@@ -177,21 +182,21 @@ unsafe fn quiet(app: *mut AppData, st: &LayoutHistoryState) -> bool {
     || layouts_preview_active()
 }
 
-unsafe extern "C" fn on_settle_timeout(data: *mut c_void) -> Gboolean {
-    let app = data as *mut AppData;
-    let Some(st) = state_of(app) else {
-        return gl::G_SOURCE_REMOVE;
-    };
-    st.settle_id = 0;
-    if quiet(app, st) {
-        return gl::G_SOURCE_REMOVE;
+/// The settle timeout (`app` the application's data)
+fn on_settle_timeout(app: *mut AppData) {
+    // SAFETY: the application (step 6)
+    unsafe {
+        let Some(st) = state_of(app) else { return };
+        drop(st.settle_id.take()); // this source is done
+        if quiet(app, st) {
+            return;
+        }
+        if app_layout_held(app) != FALSE {
+            settle_later(app, st);
+            return;
+        }
+        record_now(app, true);
     }
-    if app_layout_held(app) != FALSE {
-        st.settle_id = gl::g_timeout_add(SETTLE_DELAY_MS, Some(on_settle_timeout), app.cast());
-        return gl::G_SOURCE_REMOVE;
-    }
-    record_now(app, true);
-    gl::G_SOURCE_REMOVE
 }
 
 /// Enable recording after startup finishes and seed the current workspace
@@ -239,10 +244,7 @@ pub unsafe extern "C" fn layout_history_on_change(app: *mut AppData) {
     if quiet(app, st) {
         return;
     }
-    if st.settle_id != 0 {
-        gl::g_source_remove(st.settle_id);
-    }
-    st.settle_id = gl::g_timeout_add(SETTLE_DELAY_MS, Some(on_settle_timeout), app.cast());
+    settle_later(app, st);
 }
 
 /// Flush any pending change before leaving the current workspace
@@ -258,9 +260,8 @@ pub unsafe extern "C" fn layout_history_flush(app: *mut AppData) {
         cancel_settle(app);
         return;
     }
-    if st.settle_id != 0 {
-        gl::g_source_remove(st.settle_id);
-        st.settle_id = 0;
+    if let Some(id) = st.settle_id.take() {
+        id.remove();
         record_now(app, false);
     }
 }
