@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 fn collect(w: *mut GtkWidget, out: &mut Vec<*mut GtkWidget>) {
     // SAFETY: a widget tree
     unsafe {
-        if !glib::gobject_ffi::g_object_get_data(w.cast(), c"diff-tab".as_ptr()).is_null() {
+        if lookin::preview::diff_tab::diff_tab_is_page(&glib::translate::from_glib_borrow(w)) {
             out.push(w);
             return;
         }

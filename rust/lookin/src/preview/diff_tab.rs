@@ -3,7 +3,8 @@
 //! highlighting, synchronized scrolling, intra-line change spans, real
 //! source line numbers, hunk navigation and one-key jump to the editor.
 //!
-//! Written on the C API of GTK, as the C was.
+//! The tab's state is a Rust struct shared by its page root (the root's
+//! data) and held weakly by the closures of its widgets.
 
 use crate::core::app_events::app_notice;
 use crate::core::app_types::{AppData, VirtualLayout};
@@ -11,38 +12,41 @@ use crate::core::file_types::file_content_is_text;
 use crate::core::text_encoding;
 use crate::core::vfs::{vfs_is_remote, vfs_read};
 use crate::editor::editor::editor_open_at;
-use crate::editor::editor_notebooks::{editor_add_page_like_file, editor_page_set_movable, editor_remove_page};
+use crate::editor::editor_notebooks::{add_page_like_file, page_set_movable, remove_page};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::explorer::nav_keys::{nav_keys_lookup, PANEL_NEXT, PANEL_PREV, PENDING, PREFIX_NONE, TAB_CLOSE, TAB_NEXT,
                                 TAB_PREV};
 use crate::formats::side_diff::{side_diff_compute, SideDiffDoc};
-use crate::gettext::{tr, tr_static};
+use crate::gettext::{tr, tr_static_cstr};
 use crate::git::git_mirror::git_mirror_head_blob;
 use crate::git::git_utils::git_read_head_blob;
-use crate::glib::{cstr, printf_s, strdup};
+use crate::glib::{basename, cstr, printf_s, strdup};
+use crate::gtk_glue::{adopt, rust_data, set_rust_data};
 use crate::preview::diff_tab_render::{diff_render_split, diff_render_unified, DiffDocRef, DiffGutterPane, DiffUnified};
-use crate::theme::icons::{icon_button_new, icon_image_new};
+use crate::theme::icons::{icon_button, icon_image};
 use crate::theme::palette::{palette_color, PAL_DIFF_ADDED_FG, PAL_DIFF_REMOVED_FG, PAL_FG_SUBTLE};
 #[cfg(have_gsv)]
 use crate::theme::text_style::apply_vscode_scheme;
 use crate::theme::text_style::{apply_buffer_language, set_view_monospace, set_view_text_padding};
-use crate::widgets::focus_route::{focus_route_mark_focus, focus_route_panel_action, focus_route_return,
+use crate::widgets::focus_route::{focus_route_mark_focus_on, focus_route_panel_action, focus_route_return,
                                   focus_route_return_target};
 use crate::widgets::panels::{app_nav_style, paned_use_thin_handle};
-use gtk4::ffi as gtk;
-use gtk4::ffi::{GtkTextBuffer, GtkWidget};
-use gtk4::gio::ffi as gio;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_double, c_int, c_uint, c_void, CStr};
+use gtk4 as gtk;
+use gtk4::gdk;
+use gtk4::glib;
+use gtk4::glib::translate::{from_glib_borrow, Borrowed, IntoGlib, ToGlibPtr};
+use gtk4::prelude::*;
+use std::cell::{Cell, RefCell};
+use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 use std::ptr::null_mut;
+use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicPtr, Ordering};
-use gtk4::gio::prelude::CancellableExt;
-use gtk4::glib::translate::from_glib_none;
 
-type Gboolean = glib::gboolean;
+type Gboolean = glib::ffi::gboolean;
+type GtkWidget = gtk::ffi::GtkWidget;
 
-const DIFF_TAB_KEY: &CStr = c"diff-tab";
+/// The key of the tab's state on its page root
+const DIFF_TAB_KEY: &str = "diff-tab";
 const DIFF_MAX_BYTES: u64 = 4 * 1024 * 1024;
 const DIFF_TAB_MAX_CHARS: c_int = 24;
 use crate::core::file_types::FILE_SNIFF_BYTES;
@@ -52,98 +56,106 @@ const DIFF_SRC_FILES: c_int = 0;
 const DIFF_SRC_HEAD: c_int = 1;
 const DIFF_SRC_TEXTS: c_int = 2;
 
-// GDK key values and modifiers (gdkkeysyms.h, gdkenums.h)
-const KEY_C: c_uint = gtk4::gdk::ffi::GDK_KEY_c as c_uint;
-const KEY_N: c_uint = gtk4::gdk::ffi::GDK_KEY_n as c_uint;
-const KEY_P: c_uint = gtk4::gdk::ffi::GDK_KEY_p as c_uint;
+// GDK key values (gdkkeysyms.h)
+const KEY_C: c_uint = gdk::ffi::GDK_KEY_c as c_uint;
+const KEY_N: c_uint = gdk::ffi::GDK_KEY_n as c_uint;
+const KEY_P: c_uint = gdk::ffi::GDK_KEY_p as c_uint;
 const KEY_BRACKETLEFT: c_uint = 0x05b;
 const KEY_BRACKETRIGHT: c_uint = 0x05d;
 const KEY_UP: c_uint = 0xff52;
 const KEY_DOWN: c_uint = 0xff54;
-const KEY_F5: c_uint = gtk4::gdk::ffi::GDK_KEY_F5 as c_uint;
+const KEY_F5: c_uint = gdk::ffi::GDK_KEY_F5 as c_uint;
 const KEY_RETURN: c_uint = 0xff0d;
 const KEY_KP_ENTER: c_uint = 0xff8d;
-use gtk4::gdk::ffi::GDK_SHIFT_MASK as SHIFT_MASK;
-use gtk4::gdk::ffi::GDK_CONTROL_MASK as CONTROL_MASK;
-use gtk4::gdk::ffi::GDK_ALT_MASK as ALT_MASK;
-
-#[cfg(have_gsv)]
-extern "C" {
-    fn gtk_source_buffer_new(table: *mut gtk::GtkTextTagTable) -> *mut GtkTextBuffer;
-    fn gtk_source_view_new_with_buffer(buffer: *mut GtkTextBuffer) -> *mut GtkWidget;
-}
 
 struct DiffTab {
     app: *mut AppData,
-    root: *mut GtkWidget,
-    tab_label: *mut GtkWidget,
-    stats_label: *mut GtkWidget,
-    hunk_label: *mut GtkWidget,
-    prev_btn: *mut GtkWidget,
-    next_btn: *mut GtkWidget,
-    split_btn: *mut GtkWidget,
-    unified_btn: *mut GtkWidget,
-    swap_btn: *mut GtkWidget,
-    refresh_btn: *mut GtkWidget,
-    edit_btn: *mut GtkWidget,
-    stack: *mut GtkWidget,
+    /// The page root (it holds this state: weak here)
+    root: glib::WeakRef<gtk::Widget>,
+    tab_label: gtk::Widget,
+    stats_label: gtk::Label,
+    hunk_label: gtk::Label,
+    prev_btn: gtk::Button,
+    next_btn: gtk::Button,
+    refresh_btn: gtk::Button,
+    edit_btn: gtk::Button,
+    stack: gtk::Stack,
 
     // Split view
-    paned: *mut GtkWidget,
-    left_hdr: *mut GtkWidget,
-    right_hdr: *mut GtkWidget,
-    left_scroll: *mut GtkWidget,
-    right_scroll: *mut GtkWidget,
-    left_view: *mut GtkWidget,
-    right_view: *mut GtkWidget,
-    left_buf: *mut GtkTextBuffer,
-    right_buf: *mut GtkTextBuffer,
-    left_gutter: Option<DiffGutterPane>,
-    right_gutter: Option<DiffGutterPane>,
-    syncing_scroll: bool,
+    left_hdr: gtk::Label,
+    right_hdr: gtk::Label,
+    left_scroll: gtk::ScrolledWindow,
+    right_scroll: gtk::ScrolledWindow,
+    left_view: gtk::TextView,
+    right_view: gtk::TextView,
+    left_buf: gtk::TextBuffer,
+    right_buf: gtk::TextBuffer,
+    left_gutter: DiffGutterPane,
+    right_gutter: DiffGutterPane,
+    syncing_scroll: Cell<bool>,
 
     // Unified view
-    unified_scroll: *mut GtkWidget,
-    unified_view: *mut GtkWidget,
-    unified_buf: *mut GtkTextBuffer,
+    unified_view: gtk::TextView,
+    unified_buf: gtk::TextBuffer,
     /// The lines of the unified diff shown
-    unified: DiffUnified,
+    unified: RefCell<DiffUnified>,
 
     // Source configuration
-    src_kind: c_int,
-    left_label: *mut c_char,
-    right_label: *mut c_char,
-    left_path: *mut c_char,
-    right_path: *mut c_char,
-    left_text_init: *mut c_char,
-    right_text_init: *mut c_char,
-    lang_hint: *mut c_char,
-    swapped: bool,
+    src: DiffSource,
+    swapped: Cell<bool>,
 
     // Computed diff & state
     doc: DiffDocRef,
     /// 0-based index into doc->hunks, or -1
-    current_hunk: c_int,
-    cancellable: *mut gio::GCancellable,
-    closed: bool,
+    current_hunk: Cell<c_int>,
+    cancellable: RefCell<Option<gtk::gio::Cancellable>>,
+    closed: Cell<bool>,
     /// '[' or ']' for Vim [c / ]c
-    pending_key: c_uint,
-    nav_prefix: c_int,
+    pending_key: Cell<c_uint>,
+    nav_prefix: Cell<c_int>,
 }
 
-/// g_signal_connect() of a handler of any signature
-unsafe fn connect<F: Copy>(object: *mut c_void, signal: &CStr, handler: F, data: *mut c_void) {
-    assert!(std::mem::size_of::<F>() == std::mem::size_of::<unsafe extern "C" fn()>());
-    let h = std::mem::transmute_copy::<F, unsafe extern "C" fn()>(&handler);
-    gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(h), data, None, 0);
+/// What a tab compares
+struct DiffSource {
+    kind: c_int,
+    left_label: String,
+    right_label: String,
+    left_path: Option<Vec<u8>>,
+    right_path: Option<Vec<u8>>,
+    left_text: Option<Vec<u8>>,
+    right_text: Option<Vec<u8>>,
+    lang_hint: Option<CString>,
 }
 
+impl Drop for DiffTab {
+    fn drop(&mut self) {
+        if let Some(c) = self.cancellable.get_mut().take() {
+            c.cancel();
+        }
+    }
+}
 
-unsafe fn basename(path: *const c_char) -> Vec<u8> {
-    let b = glib::g_path_get_basename(path);
-    let v = cstr(b).unwrap_or_default().to_vec();
-    glib::g_free(b.cast());
-    v
+/// A raw pointer of a widget, for the modules still on the C API
+fn raw(w: &impl IsA<gtk::Widget>) -> *mut GtkWidget {
+    w.upcast_ref::<gtk::Widget>().to_glib_none().0
+}
+
+/// The widget C passes in, borrowed; None for NULL
+fn borrowed(w: *mut GtkWidget) -> Option<Borrowed<gtk::Widget>> {
+    // SAFETY: NULL or a live widget of the caller, used during the call
+    (!w.is_null()).then(|| unsafe { from_glib_borrow(w) })
+}
+
+/// The main window of the application
+fn app_window(app: *mut AppData) -> Option<gtk::Window> {
+    // SAFETY: the application (AppData stays raw until step 6); its window
+    unsafe { borrowed((*app).window.cast()).and_then(|w| w.downcast_ref::<gtk::Window>().cloned()) }
+}
+
+/// The preview notebook of the application
+fn app_notebook(app: *mut AppData) -> Option<gtk::Notebook> {
+    // SAFETY: as above
+    unsafe { borrowed((*app).notebook).and_then(|w| w.downcast_ref::<gtk::Notebook>().cloned()) }
 }
 
 // ---------------------------------------------------------------------------
@@ -155,14 +167,14 @@ static COMPARE_SELECTED: AtomicPtr<c_char> = AtomicPtr::new(null_mut());
 /// # Safety
 /// `app` NULL or the application, `path` NULL or a C string.
 pub unsafe extern "C" fn diff_tab_select_for_compare(app: *mut AppData, path: *const c_char) {
-    let new = if !path.is_null() && *path != 0 { glib::g_strdup(path) } else { null_mut() };
+    let new = if !path.is_null() && *path != 0 { glib::ffi::g_strdup(path) } else { null_mut() };
     let old = COMPARE_SELECTED.swap(new, Ordering::Relaxed);
-    glib::g_free(old.cast());
+    glib::ffi::g_free(old.cast());
     if !app.is_null() && !new.is_null() {
-        let msg = printf_s(&tr("Selected “%s” for compare"), &basename(new));
+        let msg = printf_s(&tr("Selected “%s” for compare"), basename(cstr(new).unwrap_or_default()));
         let msg = strdup(&msg);
-        app_notice(app, msg, glib::GFALSE);
-        glib::g_free(msg.cast());
+        app_notice(app, msg, glib::ffi::GFALSE);
+        glib::ffi::g_free(msg.cast());
     }
 }
 
@@ -176,88 +188,66 @@ pub unsafe extern "C" fn diff_tab_selected_for_compare(_app: *mut AppData) -> *c
 /// Any app pointer (unused).
 pub unsafe extern "C" fn diff_tab_free(_app: *mut AppData) {
     let old = COMPARE_SELECTED.swap(null_mut(), Ordering::Relaxed);
-    glib::g_free(old.cast());
+    glib::ffi::g_free(old.cast());
 }
 
-unsafe fn tab_of(page: *mut GtkWidget) -> *mut DiffTab {
-    if page.is_null() {
-        null_mut()
-    } else {
-        gobject::g_object_get_data(page.cast(), DIFF_TAB_KEY.as_ptr()).cast()
-    }
+fn tab_of(page: &gtk::Widget) -> Option<Rc<DiffTab>> {
+    rust_data::<_, DiffTab>(page, DIFF_TAB_KEY)
 }
 
-unsafe fn notebook_of(page: *mut GtkWidget) -> *mut gtk::GtkNotebook {
-    let p = gtk::gtk_widget_get_parent(page);
-    if !p.is_null() && gobject::g_type_check_instance_is_a(p.cast(), gtk::gtk_notebook_get_type()) != 0 {
-        p.cast()
-    } else {
-        null_mut()
-    }
+/// A Diff tab's page root
+pub fn diff_tab_is_page(page: &gtk::Widget) -> bool {
+    tab_of(page).is_some()
 }
 
-unsafe fn close_tab(dt: *mut DiffTab) {
-    if dt.is_null() || (*dt).closed {
+fn notebook_of(page: &gtk::Widget) -> Option<gtk::Notebook> {
+    page.parent().and_downcast::<gtk::Notebook>()
+}
+
+fn close_tab(dt: &DiffTab) {
+    if dt.closed.get() {
         return;
     }
-    (*dt).closed = true;
-    if !(*dt).cancellable.is_null() {
-        gio::g_cancellable_cancel((*dt).cancellable);
+    dt.closed.set(true);
+    if let Some(c) = dt.cancellable.borrow().as_ref() {
+        c.cancel();
     }
-    let app = (*dt).app;
-    let root = (*dt).root;
-    let focus_back = focus_route_return_target(app, root);
-    gobject::g_object_ref(root.cast());
-    editor_remove_page(app, root);
-    focus_route_return(app, focus_back, root);
-    gobject::g_object_unref(root.cast());
+    let app = dt.app;
+    let Some(root) = dt.root.upgrade() else {
+        return;
+    };
+    // SAFETY: the application and the page root (held here while it goes)
+    unsafe {
+        let focus_back = focus_route_return_target(app, raw(&root));
+        remove_page(app, &root);
+        focus_route_return(app, focus_back, raw(&root));
+    }
 }
 
+/// The tab menu closes the page
 unsafe extern "C" fn on_close_page(child: *mut GtkWidget, _data: *mut c_void) {
-    close_tab(tab_of(child));
+    if let Some(dt) = borrowed(child).and_then(|c| tab_of(&c)) {
+        close_tab(&dt);
+    }
 }
 
-unsafe extern "C" fn on_tab_right_click(gesture: *mut gtk::GtkGestureClick, _n: c_int, _x: c_double, _y: c_double,
-                                        data: *mut c_void) {
-    let dt: *mut DiffTab = data.cast();
-    gtk::gtk_gesture_set_state(gesture.cast(), gtk::GTK_EVENT_SEQUENCE_CLAIMED);
-    editor_page_show_context_menu((*dt).app, (*dt).root, (*dt).tab_label, Some(on_close_page), null_mut());
-}
-
-unsafe extern "C" fn on_tab_middle_click(gesture: *mut gtk::GtkGestureClick, _n: c_int, _x: c_double, _y: c_double,
-                                         data: *mut c_void) {
-    gtk::gtk_gesture_set_state(gesture.cast(), gtk::GTK_EVENT_SEQUENCE_CLAIMED);
-    close_tab(data.cast());
-}
-
-unsafe extern "C" fn on_root_destroy(widget: *mut GtkWidget, data: *mut c_void) {
-    let dt: *mut DiffTab = data.cast();
-    if dt.is_null() {
+fn on_tab_right_click(dt: &DiffTab) {
+    let Some(root) = dt.root.upgrade() else {
         return;
-    }
-    if !(*dt).cancellable.is_null() {
-        gio::g_cancellable_cancel((*dt).cancellable);
-    }
-    if !(*dt).app.is_null() && !(*(*dt).app).diff_pages.is_null() {
-        glib::g_ptr_array_remove((*(*dt).app).diff_pages, widget.cast());
-    }
+    };
+    // SAFETY: the application, the page root and its tab label (alive)
+    unsafe { editor_page_show_context_menu(dt.app, raw(&root), raw(&dt.tab_label), Some(on_close_page), null_mut()) };
 }
 
-unsafe extern "C" fn tab_free(data: *mut c_void) {
-    if data.is_null() {
-        return;
+fn on_root_destroy(root: &gtk::Widget, app: *mut AppData, dt: &Weak<DiffTab>) {
+    if let Some(c) = dt.upgrade().and_then(|dt| dt.cancellable.borrow().clone()) {
+        c.cancel();
     }
-    let dt = Box::from_raw(data.cast::<DiffTab>());
-    if !dt.cancellable.is_null() {
-        gio::g_cancellable_cancel(dt.cancellable);
-        gobject::g_object_unref(dt.cancellable.cast());
-    }
-    if !dt.tab_label.is_null() {
-        gobject::g_object_unref(dt.tab_label.cast());
-    }
-    for p in [dt.left_label, dt.right_label, dt.left_path, dt.right_path, dt.left_text_init, dt.right_text_init,
-              dt.lang_hint] {
-        glib::g_free(p.cast());
+    // SAFETY: the application's array of Diff page roots
+    unsafe {
+        if !app.is_null() && !(*app).diff_pages.is_null() {
+            glib::ffi::g_ptr_array_remove((*app).diff_pages, raw(root).cast());
+        }
     }
 }
 
@@ -265,14 +255,14 @@ unsafe extern "C" fn tab_free(data: *mut c_void) {
 // Synchronized scrolling
 // ---------------------------------------------------------------------------
 
-unsafe fn sync_adj(from: *mut gtk::GtkAdjustment, to: *mut gtk::GtkAdjustment, dt: *mut DiffTab) {
-    if (*dt).syncing_scroll {
+fn sync_adj(from: &gtk::Adjustment, to: &gtk::Adjustment, dt: &DiffTab) {
+    if dt.syncing_scroll.get() {
         return;
     }
-    (*dt).syncing_scroll = true;
-    let val = gtk::gtk_adjustment_get_value(from);
-    let lower = gtk::gtk_adjustment_get_lower(to);
-    let up = gtk::gtk_adjustment_get_upper(to) - gtk::gtk_adjustment_get_page_size(to);
+    dt.syncing_scroll.set(true);
+    let val = from.value();
+    let lower = to.lower();
+    let up = to.upper() - to.page_size();
     let max_v = if lower > up { lower } else { up };
     // CLAMP(val, lower, max_v)
     let v = if val > max_v {
@@ -282,64 +272,44 @@ unsafe fn sync_adj(from: *mut gtk::GtkAdjustment, to: *mut gtk::GtkAdjustment, d
     } else {
         val
     };
-    gtk::gtk_adjustment_set_value(to, v);
-    (*dt).syncing_scroll = false;
+    to.set_value(v);
+    dt.syncing_scroll.set(false);
 }
 
-unsafe extern "C" fn on_left_vscroll(adj: *mut gtk::GtkAdjustment, data: *mut c_void) {
-    let dt: *mut DiffTab = data.cast();
-    sync_adj(adj, gtk::gtk_scrolled_window_get_vadjustment((*dt).right_scroll.cast()), dt);
-}
-
-unsafe extern "C" fn on_right_vscroll(adj: *mut gtk::GtkAdjustment, data: *mut c_void) {
-    let dt: *mut DiffTab = data.cast();
-    sync_adj(adj, gtk::gtk_scrolled_window_get_vadjustment((*dt).left_scroll.cast()), dt);
-}
-
-unsafe extern "C" fn on_left_hscroll(adj: *mut gtk::GtkAdjustment, data: *mut c_void) {
-    let dt: *mut DiffTab = data.cast();
-    sync_adj(adj, gtk::gtk_scrolled_window_get_hadjustment((*dt).right_scroll.cast()), dt);
-}
-
-unsafe extern "C" fn on_right_hscroll(adj: *mut gtk::GtkAdjustment, data: *mut c_void) {
-    let dt: *mut DiffTab = data.cast();
-    sync_adj(adj, gtk::gtk_scrolled_window_get_hadjustment((*dt).left_scroll.cast()), dt);
-}
-
-unsafe fn is_unified_mode(dt: *mut DiffTab) -> bool {
-    let name = gtk::gtk_stack_get_visible_child_name((*dt).stack.cast());
-    cstr(name) == Some(b"unified".as_slice())
+fn is_unified_mode(dt: &DiffTab) -> bool {
+    dt.stack.visible_child_name().as_deref() == Some("unified")
 }
 
 /// The hunks of the mode shown (none without a diff in split mode)
-unsafe fn shown_hunks(dt: *mut DiffTab, unified: bool) -> Vec<c_uint> {
+fn shown_hunks(dt: &DiffTab, unified: bool) -> Vec<c_uint> {
     if unified {
-        (*dt).unified.hunks.clone()
+        dt.unified.borrow().hunks.clone()
     } else {
-        (*dt).doc.borrow().as_ref().map(|d| d.hunks.clone()).unwrap_or_default()
+        dt.doc.borrow().as_ref().map(|d| d.hunks.clone()).unwrap_or_default()
     }
 }
 
-unsafe fn set_text(label: *mut GtkWidget, text: &[u8]) {
-    let s = crate::glib::cstring(text);
-    gtk::gtk_label_set_text(label.cast(), s.as_ptr());
-}
-
-unsafe fn update_hunk_ui(dt: *mut DiffTab) {
+fn update_hunk_ui(dt: &DiffTab) {
     let hunks = shown_hunks(dt, is_unified_mode(dt));
     let total = hunks.len() as c_uint;
-    gtk::gtk_widget_set_sensitive((*dt).prev_btn, (total > 0) as Gboolean);
-    gtk::gtk_widget_set_sensitive((*dt).next_btn, (total > 0) as Gboolean);
+    dt.prev_btn.set_sensitive(total > 0);
+    dt.next_btn.set_sensitive(total > 0);
+    let cur = dt.current_hunk.get();
     if total == 0 {
-        gtk::gtk_label_set_text((*dt).hunk_label.cast(), c"".as_ptr());
-    } else if (*dt).current_hunk >= 0 && ((*dt).current_hunk as c_uint) < total {
-        set_text((*dt).hunk_label, format!("{}/{}", (*dt).current_hunk + 1, total).as_bytes());
+        dt.hunk_label.set_text("");
+    } else if cur >= 0 && (cur as c_uint) < total {
+        dt.hunk_label.set_text(&format!("{}/{}", cur + 1, total));
     } else {
-        set_text((*dt).hunk_label, format!("0/{}", total).as_bytes());
+        dt.hunk_label.set_text(&format!("0/{}", total));
     }
 }
 
-unsafe fn jump_to_hunk(dt: *mut DiffTab, idx: c_int) {
+/// The start of line row of buf (its end past the last line)
+fn line_iter(buf: &gtk::TextBuffer, row: c_int) -> gtk::TextIter {
+    buf.iter_at_line(row).unwrap_or_else(|| buf.end_iter())
+}
+
+fn jump_to_hunk(dt: &DiffTab, idx: c_int) {
     let unified = is_unified_mode(dt);
     let hunks = shown_hunks(dt, unified);
     if hunks.is_empty() {
@@ -353,111 +323,105 @@ unsafe fn jump_to_hunk(dt: *mut DiffTab, idx: c_int) {
     if idx >= n {
         idx = 0;
     }
-    (*dt).current_hunk = idx;
+    dt.current_hunk.set(idx);
 
-    let row = hunks[idx as usize];
-    let buf = if unified { (*dt).unified_buf } else { (*dt).right_buf };
-    let view = if unified { (*dt).unified_view } else { (*dt).right_view };
-    let mut it: gtk::GtkTextIter = std::mem::zeroed();
-    gtk::gtk_text_buffer_get_iter_at_line(buf, &mut it, row as c_int);
-    gtk::gtk_text_buffer_place_cursor(buf, &it);
-    gtk::gtk_text_view_scroll_to_iter(view.cast(), &mut it, 0.0, glib::GTRUE, 0.0, 0.25);
+    let row = hunks[idx as usize] as c_int;
+    let (buf, view) = if unified { (&dt.unified_buf, &dt.unified_view) } else { (&dt.right_buf, &dt.right_view) };
+    let mut it = line_iter(buf, row);
+    buf.place_cursor(&it);
+    view.scroll_to_iter(&mut it, 0.0, true, 0.0, 0.25);
     if !unified {
-        let mut lit: gtk::GtkTextIter = std::mem::zeroed();
-        gtk::gtk_text_buffer_get_iter_at_line((*dt).left_buf, &mut lit, row as c_int);
-        gtk::gtk_text_buffer_place_cursor((*dt).left_buf, &lit);
+        let lit = line_iter(&dt.left_buf, row);
+        dt.left_buf.place_cursor(&lit);
     }
     update_hunk_ui(dt);
 }
 
-unsafe fn step_hunk(dt: *mut DiffTab, dir: c_int) {
+fn step_hunk(dt: &DiffTab, dir: c_int) {
     let hunks = shown_hunks(dt, is_unified_mode(dt));
     if hunks.is_empty() {
         return;
     }
-    let next = if (*dt).current_hunk < 0 {
+    let cur = dt.current_hunk.get();
+    let next = if cur < 0 {
         if dir > 0 {
             0
         } else {
             hunks.len() as c_int - 1
         }
     } else {
-        (*dt).current_hunk + dir
+        cur + dir
     };
     jump_to_hunk(dt, next);
 }
 
-unsafe fn update_headers(dt: *mut DiffTab) {
-    let (l, r) = if (*dt).swapped {
-        ((*dt).right_label, (*dt).left_label)
-    } else {
-        ((*dt).left_label, (*dt).right_label)
-    };
-    gtk::gtk_label_set_text((*dt).left_hdr.cast(), if l.is_null() { c"".as_ptr() } else { l });
-    gtk::gtk_label_set_text((*dt).right_hdr.cast(), if r.is_null() { c"".as_ptr() } else { r });
+fn update_headers(dt: &DiffTab) {
+    let src = &dt.src;
+    let swapped = dt.swapped.get();
+    let (l, r) = if swapped { (&src.right_label, &src.left_label) } else { (&src.left_label, &src.right_label) };
+    dt.left_hdr.set_text(l);
+    dt.right_hdr.set_text(r);
 
-    let edit_target = if (*dt).swapped {
-        if !(*dt).left_path.is_null() { (*dt).left_path } else { (*dt).right_path }
-    } else if !(*dt).right_path.is_null() {
-        (*dt).right_path
+    let edit_target = if swapped {
+        src.left_path.as_ref().or(src.right_path.as_ref())
     } else {
-        (*dt).left_path
+        src.right_path.as_ref().or(src.left_path.as_ref())
     };
-    gtk::gtk_widget_set_visible((*dt).edit_btn, (!edit_target.is_null()) as Gboolean);
-    gtk::gtk_widget_set_visible((*dt).refresh_btn, ((*dt).src_kind != DIFF_SRC_TEXTS) as Gboolean);
+    dt.edit_btn.set_visible(edit_target.is_some());
+    dt.refresh_btn.set_visible(src.kind != DIFF_SRC_TEXTS);
 }
 
-unsafe fn apply_diff_result(dt: *mut DiffTab, doc: Option<SideDiffDoc>, error_msg: *const c_char) {
-    *(*dt).doc.borrow_mut() = None;
-    (*dt).current_hunk = -1;
+/// The stats of a diff with changes, as Pango markup
+fn stats_markup(doc: &SideDiffDoc) -> String {
+    let n_hunks = doc.hunks.len() as c_uint;
+    let color = |role| glib::markup_escape_text(&String::from_utf8_lossy(palette_color(role as c_int).to_bytes()));
+    let text = |s: CString| glib::markup_escape_text(&s.to_string_lossy());
+    format!("<span foreground=\"{}\">+{}</span>  <span foreground=\"{}\">-{}</span>  <span foreground=\"{}\">· {} {}{}</span>",
+            color(PAL_DIFF_ADDED_FG), doc.added, color(PAL_DIFF_REMOVED_FG), doc.removed, color(PAL_FG_SUBTLE), n_hunks,
+            text(if n_hunks == 1 { tr("hunk") } else { tr("hunks") }),
+            if doc.truncated { text(tr(" (truncated)")) } else { glib::GString::new() })
+}
+
+fn apply_diff_result(dt: &DiffTab, result: Result<SideDiffDoc, Vec<u8>>) {
+    *dt.doc.borrow_mut() = None;
+    dt.current_hunk.set(-1);
     update_headers(dt);
 
-    if !error_msg.is_null() {
-        gtk::gtk_label_set_text((*dt).stats_label.cast(), error_msg);
-        gtk::gtk_text_buffer_set_text((*dt).left_buf, error_msg, -1);
-        gtk::gtk_text_buffer_set_text((*dt).right_buf, error_msg, -1);
-        gtk::gtk_text_buffer_set_text((*dt).unified_buf, error_msg, -1);
-        (*dt).unified.hunks.clear();
-        update_hunk_ui(dt);
-        return;
-    }
-    let Some(doc) = doc else {
-        return;
+    let doc = match result {
+        Ok(doc) => doc,
+        Err(msg) => {
+            let msg = String::from_utf8_lossy(crate::glib::until_nul(&msg)).into_owned();
+            dt.stats_label.set_text(&msg);
+            dt.left_buf.set_text(&msg);
+            dt.right_buf.set_text(&msg);
+            dt.unified_buf.set_text(&msg);
+            dt.unified.borrow_mut().hunks.clear();
+            update_hunk_ui(dt);
+            return;
+        }
     };
 
-    let n_hunks = doc.hunks.len() as c_uint;
+    let n_hunks = doc.hunks.len();
     if n_hunks == 0 {
-        gtk::gtk_label_set_text((*dt).stats_label.cast(), tr_static("Files are identical"));
+        dt.stats_label.set_text(&tr("Files are identical").to_string_lossy());
     } else {
-        let markup = glib::g_markup_printf_escaped(
-            c"<span foreground=\"%s\">+%u</span>  <span foreground=\"%s\">-%u</span>  <span foreground=\"%s\">· %u %s%s</span>"
-                .as_ptr(),
-            palette_color(PAL_DIFF_ADDED_FG as c_int).as_ptr(),
-            doc.added,
-            palette_color(PAL_DIFF_REMOVED_FG as c_int).as_ptr(),
-            doc.removed,
-            palette_color(PAL_FG_SUBTLE as c_int).as_ptr(),
-            n_hunks,
-            if n_hunks == 1 { tr_static("hunk") } else { tr_static("hunks") },
-            if doc.truncated { tr_static(" (truncated)") } else { c"".as_ptr() },
-        );
-        gtk::gtk_label_set_markup((*dt).stats_label.cast(), markup);
-        glib::g_free(markup.cast());
+        dt.stats_label.set_markup(&stats_markup(&doc));
     }
 
-    if !(*dt).lang_hint.is_null() {
-        apply_buffer_language((*dt).left_buf, (*dt).lang_hint, 0);
-        apply_buffer_language((*dt).right_buf, (*dt).lang_hint, 0);
+    if let Some(hint) = &dt.src.lang_hint {
+        // SAFETY: live buffers and a C string
+        unsafe {
+            apply_buffer_language(dt.left_buf.to_glib_none().0, hint.as_ptr(), 0);
+            apply_buffer_language(dt.right_buf.to_glib_none().0, hint.as_ptr(), 0);
+        }
     }
-    let (left_buf, right_buf, unified_buf) = (from_glib_none((*dt).left_buf), from_glib_none((*dt).right_buf),
-                                              from_glib_none((*dt).unified_buf));
-    diff_render_split(&doc, &left_buf, &right_buf, (*dt).left_gutter.as_ref(), (*dt).right_gutter.as_ref());
-    (*dt).unified = diff_render_unified(&doc, &unified_buf);
+    diff_render_split(&doc, &dt.left_buf, &dt.right_buf, Some(&dt.left_gutter), Some(&dt.right_gutter));
+    let unified = diff_render_unified(&doc, &dt.unified_buf);
+    *dt.unified.borrow_mut() = unified;
     // Kept after the rendering, which reads the diff from the gutters
-    *(*dt).doc.borrow_mut() = Some(doc);
-    for g in [(*dt).left_gutter.as_ref(), (*dt).right_gutter.as_ref()].into_iter().flatten() {
-        g.refresh();
-    }
+    *dt.doc.borrow_mut() = Some(doc);
+    dt.left_gutter.refresh();
+    dt.right_gutter.refresh();
     update_hunk_ui(dt);
     if n_hunks > 0 {
         jump_to_hunk(dt, 0);
@@ -492,11 +456,11 @@ fn load_bytes(path: &[u8]) -> Result<Vec<u8>, bool> {
         let mut size: u64 = 0;
         // SAFETY: a C string; the bytes returned are ours (copied, then freed)
         unsafe {
-            let bytes: *mut glib::GBytes = vfs_read(cpath.as_ptr(), DIFF_MAX_BYTES + 1, &mut size, null_mut(), null_mut()).cast();
+            let bytes: *mut glib::ffi::GBytes = vfs_read(cpath.as_ptr(), DIFF_MAX_BYTES + 1, &mut size, null_mut(), null_mut()).cast();
             if bytes.is_null() {
                 return Err(false);
             }
-            let bytes: gtk4::glib::Bytes = gtk4::glib::translate::from_glib_full(bytes);
+            let bytes: glib::Bytes = glib::translate::from_glib_full(bytes);
             if size > DIFF_MAX_BYTES || bytes.len() as u64 > DIFF_MAX_BYTES {
                 return Err(true);
             }
@@ -574,46 +538,38 @@ fn diff_work(job: DiffJob, cancel: &gtk4::gio::Cancellable) -> Option<Result<Sid
     Some(Ok(if job.swapped { side_diff_compute(&r, &l) } else { side_diff_compute(&l, &r) }))
 }
 
-/// # Safety
-/// `dt` a live tab.
-unsafe fn start_diff_load(dt: *mut DiffTab) {
-    if !(*dt).cancellable.is_null() {
-        gio::g_cancellable_cancel((*dt).cancellable);
-        gobject::g_object_unref((*dt).cancellable.cast());
+fn start_diff_load(dt: &Rc<DiffTab>) {
+    if let Some(old) = dt.cancellable.borrow_mut().take() {
+        old.cancel();
     }
-    let cancellable = gtk4::gio::Cancellable::new();
-    (*dt).cancellable = gtk4::glib::translate::IntoGlibPtr::<*mut gio::GCancellable>::into_glib_ptr(cancellable.clone());
-    gtk::gtk_label_set_text((*dt).stats_label.cast(), tr_static("Comparing…"));
+    let cancellable = gtk::gio::Cancellable::new();
+    *dt.cancellable.borrow_mut() = Some(cancellable.clone());
+    dt.stats_label.set_text(&tr("Comparing…").to_string_lossy());
 
-    let own = |p: *const c_char| cstr(p).map(<[u8]>::to_vec);
+    let src = &dt.src;
     let job = DiffJob {
-        src_kind: (*dt).src_kind,
-        left_path: own((*dt).left_path),
-        right_path: own((*dt).right_path),
-        left_text: own((*dt).left_text_init),
-        right_text: own((*dt).right_text_init),
-        swapped: (*dt).swapped,
+        src_kind: src.kind,
+        left_path: src.left_path.clone(),
+        right_path: src.right_path.clone(),
+        left_text: src.left_text.clone(),
+        right_text: src.right_text.clone(),
+        swapped: dt.swapped.get(),
     };
     let cancel = cancellable.clone();
-    let worker = gtk4::gio::spawn_blocking(move || diff_work(job, &cancel));
-    gtk4::glib::MainContext::default().spawn_local(async move {
+    let worker = gtk::gio::spawn_blocking(move || diff_work(job, &cancel));
+    let weak = Rc::downgrade(dt);
+    glib::MainContext::default().spawn_local(async move {
         let result = worker.await.ok().flatten();
         // The cancellable first: a tab destroyed while its worker ran
-        // cancelled it and is freed
+        // cancelled it
         if cancellable.is_cancelled() {
             return;
         }
-        let Some(result) = result else { return };
-        // SAFETY: the tab is alive while its cancellable is not cancelled
-        unsafe {
-            if (*dt).closed {
-                return;
-            }
-            match result {
-                Ok(doc) => apply_diff_result(dt, Some(doc), std::ptr::null()),
-                Err(e) => apply_diff_result(dt, None, crate::glib::cstring(&e).as_ptr()),
-            }
+        let (Some(result), Some(dt)) = (result, weak.upgrade()) else { return };
+        if dt.closed.get() {
+            return;
         }
+        apply_diff_result(&dt, result);
     });
 }
 
@@ -621,469 +577,505 @@ unsafe fn start_diff_load(dt: *mut DiffTab) {
 // Actions & keyboard navigation
 // ---------------------------------------------------------------------------
 
-unsafe fn open_current_in_editor(dt: *mut DiffTab) {
-    if dt.is_null() || (*dt).app.is_null() {
+/// The line of the cursor of buf
+fn cursor_line(buf: &gtk::TextBuffer) -> usize {
+    buf.iter_at_mark(&buf.get_insert()).line() as c_uint as usize
+}
+
+fn open_current_in_editor(dt: &DiffTab) {
+    if dt.app.is_null() {
         return;
     }
-    let (lpath, rpath) = if (*dt).swapped {
-        ((*dt).right_path, (*dt).left_path)
+    let src = &dt.src;
+    let (lpath, rpath) = if dt.swapped.get() {
+        (src.right_path.as_deref(), src.left_path.as_deref())
     } else {
-        ((*dt).left_path, (*dt).right_path)
+        (src.left_path.as_deref(), src.right_path.as_deref())
     };
-    let mut target: *const c_char = null_mut();
+    let mut target: Option<&[u8]> = None;
     let mut line: c_int = 0;
 
+    let rows = dt.doc.borrow().as_ref().map(|d| d.rows.iter().map(|r| (r.left_line, r.right_line)).collect::<Vec<_>>());
     if is_unified_mode(dt) {
-        let mut it: gtk::GtkTextIter = std::mem::zeroed();
-        gtk::gtk_text_buffer_get_iter_at_mark((*dt).unified_buf, &mut it, gtk::gtk_text_buffer_get_insert((*dt).unified_buf));
-        let uline = gtk::gtk_text_iter_get_line(&it) as c_uint as usize;
-        let lines = &(*dt).unified.src_lines;
-        if uline < lines.len() {
-            let sl = lines[uline];
-            let sr = (*dt).unified.src_right.get(uline).copied().unwrap_or(false);
-            target = if sr && !rpath.is_null() {
-                rpath
-            } else if !lpath.is_null() {
-                lpath
-            } else {
-                rpath
-            };
+        let uline = cursor_line(&dt.unified_buf);
+        let u = dt.unified.borrow();
+        if uline < u.src_lines.len() {
+            let sl = u.src_lines[uline];
+            let sr = u.src_right.get(uline).copied().unwrap_or(false);
+            target = if sr && rpath.is_some() { rpath } else { lpath.or(rpath) };
             line = (sl - 1).max(0);
         }
-    } else if let Some(rows) = (*dt).doc.borrow().as_ref()
-                                                  .map(|d| d.rows.iter().map(|r| (r.left_line, r.right_line)).collect::<Vec<_>>())
-                                                  .filter(|r| !r.is_empty()) {
-        let focus = gtk::gtk_window_get_focus((*(*dt).app).window);
-        let on_left = focus == (*dt).left_view;
-        let buf = if on_left { (*dt).left_buf } else { (*dt).right_buf };
-        let mut it: gtk::GtkTextIter = std::mem::zeroed();
-        gtk::gtk_text_buffer_get_iter_at_mark(buf, &mut it, gtk::gtk_text_buffer_get_insert(buf));
-        let row_idx = (gtk::gtk_text_iter_get_line(&it) as c_uint as usize).min(rows.len() - 1);
+    } else if let Some(rows) = rows.filter(|r| !r.is_empty()) {
+        let focus = app_window(dt.app).and_then(|w| GtkWindowExt::focus(&w));
+        let on_left = focus.as_ref() == Some(dt.left_view.upcast_ref());
+        let buf = if on_left { &dt.left_buf } else { &dt.right_buf };
+        let row_idx = cursor_line(buf).min(rows.len() - 1);
         let r = &rows[row_idx];
-        if on_left && !lpath.is_null() {
+        if on_left && lpath.is_some() {
             target = lpath;
             line = if r.0 > 0 { r.0 - 1 } else { (r.1 - 1).max(0) };
-        } else if !rpath.is_null() {
+        } else if rpath.is_some() {
             target = rpath;
             line = if r.1 > 0 { r.1 - 1 } else { (r.0 - 1).max(0) };
-        } else if !lpath.is_null() {
+        } else if lpath.is_some() {
             target = lpath;
             line = if r.0 > 0 { r.0 - 1 } else { 0 };
         }
     }
-    if target.is_null() {
-        target = if !rpath.is_null() { rpath } else { lpath };
-    }
-    if !target.is_null() {
-        editor_open_at((*dt).app, target, line, 0);
-    }
-}
-
-unsafe extern "C" fn on_prev_hunk_clicked(_btn: *mut gtk::GtkButton, data: *mut c_void) {
-    step_hunk(data.cast(), -1);
-}
-
-unsafe extern "C" fn on_next_hunk_clicked(_btn: *mut gtk::GtkButton, data: *mut c_void) {
-    step_hunk(data.cast(), 1);
-}
-
-unsafe extern "C" fn on_mode_toggled(btn: *mut gtk::GtkToggleButton, data: *mut c_void) {
-    let dt: *mut DiffTab = data.cast();
-    if gtk::gtk_toggle_button_get_active(btn) == 0 {
-        return;
-    }
-    let unified = btn.cast::<GtkWidget>() == (*dt).unified_btn;
-    gtk::gtk_stack_set_visible_child_name((*dt).stack.cast(),
-                                          if unified { c"unified".as_ptr() } else { c"split".as_ptr() });
-    (*dt).current_hunk = -1;
-    update_hunk_ui(dt);
-    gtk::gtk_widget_grab_focus(if unified { (*dt).unified_view } else { (*dt).right_view });
-}
-
-unsafe extern "C" fn on_swap_clicked(_btn: *mut gtk::GtkButton, data: *mut c_void) {
-    let dt: *mut DiffTab = data.cast();
-    (*dt).swapped = !(*dt).swapped;
-    start_diff_load(dt);
-}
-
-unsafe extern "C" fn on_refresh_clicked(_btn: *mut gtk::GtkButton, data: *mut c_void) {
-    start_diff_load(data.cast());
-}
-
-unsafe extern "C" fn on_edit_clicked(_btn: *mut gtk::GtkButton, data: *mut c_void) {
-    open_current_in_editor(data.cast());
-}
-
-unsafe extern "C" fn on_view_double_click(_g: *mut gtk::GtkGestureClick, n_press: c_int, _x: c_double, _y: c_double,
-                                          data: *mut c_void) {
-    if n_press == 2 {
-        open_current_in_editor(data.cast());
+    if let Some(target) = target.or(rpath).or(lpath) {
+        let target = crate::glib::cstring(target);
+        // SAFETY: the application and a C string
+        unsafe { editor_open_at(dt.app, target.as_ptr(), line, 0) };
     }
 }
 
-unsafe extern "C" fn on_key_pressed(_ctrl: *mut gtk::GtkEventControllerKey, keyval: c_uint, _keycode: c_uint,
-                                    state: c_uint, data: *mut c_void) -> Gboolean {
-    let dt: *mut DiffTab = data.cast();
-    let ctrl_m = state & CONTROL_MASK != 0;
-    let alt_m = state & ALT_MASK != 0;
-    let shift_m = state & SHIFT_MASK != 0;
+fn on_key_pressed(dt: &Rc<DiffTab>, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
+    let keyval: c_uint = keyval.into_glib();
+    let ctrl_m = state.contains(gdk::ModifierType::CONTROL_MASK);
+    let alt_m = state.contains(gdk::ModifierType::ALT_MASK);
+    let shift_m = state.contains(gdk::ModifierType::SHIFT_MASK);
 
     // Vim ]c / [c hunk navigation
-    if (*dt).pending_key != 0 {
-        let prev = (*dt).pending_key;
-        (*dt).pending_key = 0;
-        if !ctrl_m && !alt_m && keyval == KEY_C {
-            step_hunk(dt, if prev == KEY_BRACKETRIGHT { 1 } else { -1 });
-            return glib::GTRUE;
-        }
+    let prev = dt.pending_key.replace(0);
+    if prev != 0 && !ctrl_m && !alt_m && keyval == KEY_C {
+        step_hunk(dt, if prev == KEY_BRACKETRIGHT { 1 } else { -1 });
+        return glib::Propagation::Stop;
     }
     if !ctrl_m && !alt_m && (keyval == KEY_BRACKETRIGHT || keyval == KEY_BRACKETLEFT) {
-        (*dt).pending_key = keyval;
-        return glib::GTRUE;
+        dt.pending_key.set(keyval);
+        return glib::Propagation::Stop;
     }
 
     // Alt+Down / Alt+Up (every mode), Emacs M-n / M-p
     if alt_m && !ctrl_m && !shift_m {
         if keyval == KEY_DOWN || keyval == KEY_N {
             step_hunk(dt, 1);
-            return glib::GTRUE;
+            return glib::Propagation::Stop;
         }
         if keyval == KEY_UP || keyval == KEY_P {
             step_hunk(dt, -1);
-            return glib::GTRUE;
+            return glib::Propagation::Stop;
         }
     }
 
     if !ctrl_m && !alt_m && !shift_m {
-        if keyval == KEY_F5 && (*dt).src_kind != DIFF_SRC_TEXTS {
+        if keyval == KEY_F5 && dt.src.kind != DIFF_SRC_TEXTS {
             start_diff_load(dt);
-            return glib::GTRUE;
+            return glib::Propagation::Stop;
         }
         if keyval == KEY_RETURN || keyval == KEY_KP_ENTER {
             open_current_in_editor(dt);
-            return glib::GTRUE;
+            return glib::Propagation::Stop;
         }
     }
 
     // Panel/tab navigation keys from the global mode
-    let style = app_nav_style((*dt).app);
+    // SAFETY: the application
+    let style = unsafe { app_nav_style(dt.app) };
     let mut next_pref = PREFIX_NONE;
-    let act = nav_keys_lookup(style, (*dt).nav_prefix, keyval, state, Some(&mut next_pref));
-    (*dt).nav_prefix = next_pref;
+    let act = nav_keys_lookup(style, dt.nav_prefix.get(), keyval, state.bits(), Some(&mut next_pref));
+    dt.nav_prefix.set(next_pref);
     if act == PENDING {
-        return glib::GTRUE;
+        return glib::Propagation::Stop;
     }
     if act == PANEL_NEXT || act == PANEL_PREV || act == TAB_CLOSE || act == TAB_NEXT || act == TAB_PREV {
-        focus_route_panel_action((*dt).app, (*dt).root, act);
-        return glib::GTRUE;
+        if let Some(root) = dt.root.upgrade() {
+            // SAFETY: the application and the page root
+            unsafe { focus_route_panel_action(dt.app, raw(&root), act) };
+        }
+        return glib::Propagation::Stop;
     }
-    glib::GFALSE
+    glib::Propagation::Proceed
 }
 
 // ---------------------------------------------------------------------------
 // Widget construction & tab creation
 // ---------------------------------------------------------------------------
 
-unsafe fn make_diff_view(out_buf: &mut *mut GtkTextBuffer, dt: *mut DiffTab) -> *mut GtkWidget {
+/// A read-only diff view and its buffer (a source view with GtkSourceView)
+fn make_diff_view() -> (gtk::TextView, gtk::TextBuffer) {
     #[cfg(have_gsv)]
-    let (buf, view) = {
-        let buf = gtk_source_buffer_new(null_mut());
-        (buf, gtk_source_view_new_with_buffer(buf))
+    let (view, buf) = {
+        let buf = sourceview5::Buffer::new(None);
+        (sourceview5::View::with_buffer(&buf).upcast::<gtk::TextView>(), buf.upcast::<gtk::TextBuffer>())
     };
     #[cfg(not(have_gsv))]
-    let (buf, view) = {
-        let buf = gtk::gtk_text_buffer_new(null_mut());
-        (buf, gtk::gtk_text_view_new_with_buffer(buf))
+    let (view, buf) = {
+        let buf = gtk::TextBuffer::new(None);
+        (gtk::TextView::with_buffer(&buf), buf)
     };
-    gtk::gtk_text_view_set_editable(view.cast(), glib::GFALSE);
-    gtk::gtk_text_view_set_cursor_visible(view.cast(), glib::GTRUE);
-    gtk::gtk_text_view_set_wrap_mode(view.cast(), gtk::GTK_WRAP_NONE);
-    set_view_monospace(view, 1);
-    set_view_text_padding(view);
-    #[cfg(have_gsv)]
-    apply_vscode_scheme(buf, view);
-    let click = gtk::gtk_gesture_click_new();
-    connect(click.cast(), c"pressed", on_view_double_click as unsafe extern "C" fn(_, _, _, _, _), dt.cast());
-    gtk::gtk_widget_add_controller(view, click.cast());
-    *out_buf = buf;
-    view
+    view.set_editable(false);
+    view.set_cursor_visible(true);
+    view.set_wrap_mode(gtk::WrapMode::None);
+    // SAFETY: a live view and its source buffer
+    unsafe {
+        set_view_monospace(raw(&view), 1);
+        set_view_text_padding(raw(&view));
+        #[cfg(have_gsv)]
+        apply_vscode_scheme(buf.to_glib_none().0, raw(&view));
+    }
+    (view, buf)
 }
 
-unsafe fn tab_label_new(dt: *mut DiffTab, title: *const c_char) -> *mut GtkWidget {
-    let hbox = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 6);
-    let icon = icon_image_new(c"view-dual".as_ptr());
-    gtk::gtk_box_append(hbox.cast(), icon);
+/// The double click on a view opens the file at the line
+fn view_open_on_double_click(view: &gtk::TextView, dt: &Weak<DiffTab>) {
+    let click = gtk::GestureClick::new();
+    let dt = dt.clone();
+    click.connect_pressed(move |_, n_press, _, _| {
+        if let (2, Some(dt)) = (n_press, dt.upgrade()) {
+            open_current_in_editor(&dt);
+        }
+    });
+    view.add_controller(click);
+}
 
-    let lbl = gtk::gtk_label_new(title);
-    gtk::gtk_label_set_ellipsize(lbl.cast(), gtk4::pango::ffi::PANGO_ELLIPSIZE_END);
-    gtk::gtk_label_set_max_width_chars(lbl.cast(), DIFF_TAB_MAX_CHARS);
+fn tab_label_new(title: &str) -> gtk::Widget {
+    let hbox = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    hbox.append(&icon_image(c"view-dual"));
+
+    let lbl = gtk::Label::new(Some(title));
+    lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    lbl.set_max_width_chars(DIFF_TAB_MAX_CHARS);
     // As wide as the title (up to DIFF_TAB_MAX_CHARS) even when tabs are crowded
-    let chars = glib::g_utf8_strlen(title, -1);
-    gtk::gtk_label_set_width_chars(lbl.cast(), chars.min(DIFF_TAB_MAX_CHARS as std::ffi::c_long) as c_int);
-    gtk::gtk_box_append(hbox.cast(), lbl);
-    gtk::gtk_widget_set_tooltip_text(hbox, title);
-
-    let rclick = gtk::gtk_gesture_click_new();
-    gtk::gtk_gesture_single_set_button(rclick.cast(), gtk4::gdk::ffi::GDK_BUTTON_SECONDARY as c_uint);
-    connect(rclick.cast(), c"pressed", on_tab_right_click as unsafe extern "C" fn(_, _, _, _, _), dt.cast());
-    gtk::gtk_widget_add_controller(hbox, rclick.cast());
-
-    let mclick = gtk::gtk_gesture_click_new();
-    gtk::gtk_gesture_single_set_button(mclick.cast(), gtk4::gdk::ffi::GDK_BUTTON_MIDDLE as c_uint);
-    connect(mclick.cast(), c"released", on_tab_middle_click as unsafe extern "C" fn(_, _, _, _, _), dt.cast());
-    gtk::gtk_widget_add_controller(hbox, mclick.cast());
-
-    gobject::g_object_ref_sink(hbox.cast()).cast()
+    lbl.set_width_chars((title.chars().count() as c_int).min(DIFF_TAB_MAX_CHARS));
+    hbox.append(&lbl);
+    hbox.set_tooltip_text(Some(title));
+    hbox.upcast()
 }
 
-unsafe fn header_new(text: *const c_char) -> *mut GtkWidget {
-    let hdr = gtk::gtk_label_new(text);
-    gtk::gtk_widget_add_css_class(hdr, c"diff-pane-header".as_ptr());
-    gtk::gtk_label_set_xalign(hdr.cast(), 0.0);
-    gtk::gtk_label_set_ellipsize(hdr.cast(), gtk4::pango::ffi::PANGO_ELLIPSIZE_START);
+/// The clicks on the tab label: its menu, a middle click closes the tab
+fn tab_label_connect(label: &gtk::Widget, dt: &Weak<DiffTab>) {
+    let rclick = gtk::GestureClick::new();
+    rclick.set_button(gdk::BUTTON_SECONDARY);
+    rclick.connect_pressed(glib::clone!(#[strong] dt, move |g, _, _, _| {
+        g.set_state(gtk::EventSequenceState::Claimed);
+        if let Some(dt) = dt.upgrade() {
+            on_tab_right_click(&dt);
+        }
+    }));
+    label.add_controller(rclick);
+
+    let mclick = gtk::GestureClick::new();
+    mclick.set_button(gdk::BUTTON_MIDDLE);
+    mclick.connect_released(glib::clone!(#[strong] dt, move |g, _, _, _| {
+        g.set_state(gtk::EventSequenceState::Claimed);
+        if let Some(dt) = dt.upgrade() {
+            close_tab(&dt);
+        }
+    }));
+    label.add_controller(mclick);
+}
+
+fn header_new(text: &str) -> gtk::Label {
+    let hdr = gtk::Label::new(Some(text));
+    hdr.add_css_class("diff-pane-header");
+    hdr.set_xalign(0.0);
+    hdr.set_ellipsize(gtk::pango::EllipsizeMode::Start);
     hdr
 }
 
-unsafe fn scroll_new(child: *mut GtkWidget) -> *mut GtkWidget {
-    let scroll = gtk::gtk_scrolled_window_new();
-    gtk::gtk_widget_set_hexpand(scroll, glib::GTRUE);
-    gtk::gtk_widget_set_vexpand(scroll, glib::GTRUE);
-    gtk::gtk_scrolled_window_set_child(scroll.cast(), child);
+fn scroll_new(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
+    let scroll = gtk::ScrolledWindow::new();
+    scroll.set_hexpand(true);
+    scroll.set_vexpand(true);
+    scroll.set_child(Some(child));
     scroll
 }
 
-unsafe fn bar_button(icon: &CStr, tip: *const c_char, handler: unsafe extern "C" fn(*mut gtk::GtkButton, *mut c_void),
-                     dt: *mut DiffTab) -> *mut GtkWidget {
-    let b = icon_button_new(icon.as_ptr(), tip);
-    gtk::gtk_widget_set_focusable(b, glib::GFALSE);
-    connect(b.cast(), c"clicked", handler, dt.cast());
+fn bar_button(icon: &CStr, tip: &'static str) -> gtk::Button {
+    let b = icon_button(icon, Some(tr_static_cstr(tip)));
+    b.set_focusable(false);
     b
 }
 
-#[allow(clippy::too_many_arguments)]
-unsafe fn diff_tab_create(app: *mut AppData, kind: c_int, title: *const c_char, left_label: *const c_char,
-                          left_path: *const c_char, left_text: *const c_char, right_label: *const c_char,
-                          right_path: *const c_char, right_text: *const c_char, lang_hint: *const c_char) {
-    let dt = Box::into_raw(Box::new(DiffTab {
-        app,
-        root: null_mut(),
-        tab_label: null_mut(),
-        stats_label: null_mut(),
-        hunk_label: null_mut(),
-        prev_btn: null_mut(),
-        next_btn: null_mut(),
-        split_btn: null_mut(),
-        unified_btn: null_mut(),
-        swap_btn: null_mut(),
-        refresh_btn: null_mut(),
-        edit_btn: null_mut(),
-        stack: null_mut(),
-        paned: null_mut(),
-        left_hdr: null_mut(),
-        right_hdr: null_mut(),
-        left_scroll: null_mut(),
-        right_scroll: null_mut(),
-        left_view: null_mut(),
-        right_view: null_mut(),
-        left_buf: null_mut(),
-        right_buf: null_mut(),
-        left_gutter: None,
-        right_gutter: None,
-        syncing_scroll: false,
-        unified_scroll: null_mut(),
-        unified_view: null_mut(),
-        unified_buf: null_mut(),
-        unified: DiffUnified::default(),
-        src_kind: kind,
-        left_label: glib::g_strdup(left_label),
-        right_label: glib::g_strdup(right_label),
-        left_path: glib::g_strdup(left_path),
-        right_path: glib::g_strdup(right_path),
-        left_text_init: glib::g_strdup(left_text),
-        right_text_init: glib::g_strdup(right_text),
-        lang_hint: glib::g_strdup(lang_hint),
-        swapped: false,
-        doc: DiffDocRef::default(),
-        current_hunk: -1,
-        cancellable: null_mut(),
-        closed: false,
-        pending_key: 0,
-        nav_prefix: PREFIX_NONE,
-    }));
-    let d = &mut *dt;
+/// The buttons of the bar, with their handlers
+fn bar_connect(b: &gtk::Button, dt: &Weak<DiffTab>, handler: fn(&Rc<DiffTab>)) {
+    let dt = dt.clone();
+    b.connect_clicked(move |_| {
+        if let Some(dt) = dt.upgrade() {
+            handler(&dt);
+        }
+    });
+}
 
-    let root = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
-    gtk::gtk_widget_set_hexpand(root, glib::GTRUE);
-    gtk::gtk_widget_set_vexpand(root, glib::GTRUE);
-    d.root = root;
+/// The other view follows the scrolling of a view (to_other picks the
+/// adjustment of the other side)
+fn scroll_connect(from: &gtk::Adjustment, dt: &Weak<DiffTab>, to_other: fn(&DiffTab) -> gtk::Adjustment) {
+    let dt = dt.clone();
+    from.connect_value_changed(move |adj| {
+        if let Some(dt) = dt.upgrade() {
+            sync_adj(adj, &to_other(&dt), &dt);
+        }
+    });
+}
+
+fn diff_tab_create(app: *mut AppData, title: &str, src: DiffSource) {
+    adopt();
+    let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    root.set_hexpand(true);
+    root.set_vexpand(true);
 
     // Top toolbar
-    let bar = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 6);
-    gtk::gtk_widget_add_css_class(bar, c"diff-tab-bar".as_ptr());
+    let bar = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    bar.add_css_class("diff-tab-bar");
 
-    d.stats_label = gtk::gtk_label_new(tr_static("Comparing…"));
-    gtk::gtk_label_set_xalign(d.stats_label.cast(), 0.0);
-    gtk::gtk_label_set_ellipsize(d.stats_label.cast(), gtk4::pango::ffi::PANGO_ELLIPSIZE_END);
-    gtk::gtk_widget_set_hexpand(d.stats_label, glib::GTRUE);
-    gtk::gtk_box_append(bar.cast(), d.stats_label);
+    let stats_label = gtk::Label::new(Some(&tr("Comparing…").to_string_lossy()));
+    stats_label.set_xalign(0.0);
+    stats_label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    stats_label.set_hexpand(true);
+    bar.append(&stats_label);
 
-    d.hunk_label = gtk::gtk_label_new(c"".as_ptr());
-    gtk::gtk_widget_add_css_class(d.hunk_label, c"dim-label".as_ptr());
-    gtk::gtk_box_append(bar.cast(), d.hunk_label);
+    let hunk_label = gtk::Label::new(Some(""));
+    hunk_label.add_css_class("dim-label");
+    bar.append(&hunk_label);
 
-    let nav_box = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 0);
-    gtk::gtk_widget_add_css_class(nav_box, c"linked".as_ptr());
-    d.prev_btn = bar_button(c"go-previous", tr_static("Previous Hunk (Alt+Up / [c)"), on_prev_hunk_clicked, dt);
-    d.next_btn = bar_button(c"go-next", tr_static("Next Hunk (Alt+Down / ]c)"), on_next_hunk_clicked, dt);
-    gtk::gtk_box_append(nav_box.cast(), d.prev_btn);
-    gtk::gtk_box_append(nav_box.cast(), d.next_btn);
-    gtk::gtk_box_append(bar.cast(), nav_box);
+    let nav_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    nav_box.add_css_class("linked");
+    let prev_btn = bar_button(c"go-previous", "Previous Hunk (Alt+Up / [c)");
+    let next_btn = bar_button(c"go-next", "Next Hunk (Alt+Down / ]c)");
+    nav_box.append(&prev_btn);
+    nav_box.append(&next_btn);
+    bar.append(&nav_box);
 
-    let mode_box = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 0);
-    gtk::gtk_widget_add_css_class(mode_box, c"linked".as_ptr());
-    d.split_btn = gtk::gtk_toggle_button_new_with_label(tr_static("Split"));
-    d.unified_btn = gtk::gtk_toggle_button_new_with_label(tr_static("Unified"));
-    gtk::gtk_toggle_button_set_group(d.unified_btn.cast(), d.split_btn.cast());
-    gtk::gtk_toggle_button_set_active(d.split_btn.cast(), glib::GTRUE);
-    gtk::gtk_widget_set_focusable(d.split_btn, glib::GFALSE);
-    gtk::gtk_widget_set_focusable(d.unified_btn, glib::GFALSE);
-    connect(d.split_btn.cast(), c"toggled", on_mode_toggled as unsafe extern "C" fn(_, _), dt.cast());
-    connect(d.unified_btn.cast(), c"toggled", on_mode_toggled as unsafe extern "C" fn(_, _), dt.cast());
-    gtk::gtk_box_append(mode_box.cast(), d.split_btn);
-    gtk::gtk_box_append(mode_box.cast(), d.unified_btn);
-    gtk::gtk_box_append(bar.cast(), mode_box);
+    let mode_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    mode_box.add_css_class("linked");
+    let split_btn = gtk::ToggleButton::with_label(&tr("Split").to_string_lossy());
+    let unified_btn = gtk::ToggleButton::with_label(&tr("Unified").to_string_lossy());
+    unified_btn.set_group(Some(&split_btn));
+    split_btn.set_active(true);
+    split_btn.set_focusable(false);
+    unified_btn.set_focusable(false);
+    mode_box.append(&split_btn);
+    mode_box.append(&unified_btn);
+    bar.append(&mode_box);
 
-    d.swap_btn = bar_button(c"swap-horizontal", tr_static("Swap Left and Right Sides"), on_swap_clicked, dt);
-    gtk::gtk_box_append(bar.cast(), d.swap_btn);
-    d.refresh_btn = bar_button(c"view-refresh", tr_static("Refresh Comparison (F5)"), on_refresh_clicked, dt);
-    gtk::gtk_box_append(bar.cast(), d.refresh_btn);
-    d.edit_btn = bar_button(c"document-edit", tr_static("Edit File at Current Line (Enter)"), on_edit_clicked, dt);
-    gtk::gtk_box_append(bar.cast(), d.edit_btn);
+    let swap_btn = bar_button(c"swap-horizontal", "Swap Left and Right Sides");
+    bar.append(&swap_btn);
+    let refresh_btn = bar_button(c"view-refresh", "Refresh Comparison (F5)");
+    bar.append(&refresh_btn);
+    let edit_btn = bar_button(c"document-edit", "Edit File at Current Line (Enter)");
+    bar.append(&edit_btn);
 
-    gtk::gtk_box_append(root.cast(), bar);
+    root.append(&bar);
 
     // Stack: Split vs Unified
-    d.stack = gtk::gtk_stack_new();
-    gtk::gtk_widget_set_hexpand(d.stack, glib::GTRUE);
-    gtk::gtk_widget_set_vexpand(d.stack, glib::GTRUE);
+    let stack = gtk::Stack::new();
+    stack.set_hexpand(true);
+    stack.set_vexpand(true);
 
     // Split page
-    d.paned = gtk::gtk_paned_new(gtk::GTK_ORIENTATION_HORIZONTAL);
-    paned_use_thin_handle(d.paned);
-    gtk::gtk_paned_set_resize_start_child(d.paned.cast(), glib::GTRUE);
-    gtk::gtk_paned_set_resize_end_child(d.paned.cast(), glib::GTRUE);
-    gtk::gtk_paned_set_shrink_start_child(d.paned.cast(), glib::GTRUE);
-    gtk::gtk_paned_set_shrink_end_child(d.paned.cast(), glib::GTRUE);
+    let paned = gtk::Paned::new(gtk::Orientation::Horizontal);
+    // SAFETY: a live paned
+    unsafe { paned_use_thin_handle(raw(&paned)) };
+    paned.set_resize_start_child(true);
+    paned.set_resize_end_child(true);
+    paned.set_shrink_start_child(true);
+    paned.set_shrink_end_child(true);
 
-    let lbox = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
-    d.left_hdr = header_new(left_label);
-    gtk::gtk_box_append(lbox.cast(), d.left_hdr);
-    d.left_view = make_diff_view(&mut d.left_buf, dt);
-    d.left_scroll = scroll_new(d.left_view);
-    gtk::gtk_box_append(lbox.cast(), d.left_scroll);
-    d.left_gutter = Some(DiffGutterPane::new(&d.doc, &from_glib_none(d.left_view.cast::<gtk::GtkTextView>()),
-                                             &from_glib_none(d.left_scroll.cast::<gtk::GtkScrolledWindow>()), false));
+    let doc = DiffDocRef::default();
+    let lbox = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let left_hdr = header_new(&src.left_label);
+    lbox.append(&left_hdr);
+    let (left_view, left_buf) = make_diff_view();
+    let left_scroll = scroll_new(&left_view);
+    lbox.append(&left_scroll);
+    let left_gutter = DiffGutterPane::new(&doc, &left_view, &left_scroll, false);
 
-    let rbox = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
-    d.right_hdr = header_new(right_label);
-    gtk::gtk_box_append(rbox.cast(), d.right_hdr);
-    d.right_view = make_diff_view(&mut d.right_buf, dt);
-    d.right_scroll = scroll_new(d.right_view);
-    gtk::gtk_box_append(rbox.cast(), d.right_scroll);
-    d.right_gutter = Some(DiffGutterPane::new(&d.doc, &from_glib_none(d.right_view.cast::<gtk::GtkTextView>()),
-                                              &from_glib_none(d.right_scroll.cast::<gtk::GtkScrolledWindow>()), true));
+    let rbox = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let right_hdr = header_new(&src.right_label);
+    rbox.append(&right_hdr);
+    let (right_view, right_buf) = make_diff_view();
+    let right_scroll = scroll_new(&right_view);
+    rbox.append(&right_scroll);
+    let right_gutter = DiffGutterPane::new(&doc, &right_view, &right_scroll, true);
 
-    type Scroll = unsafe extern "C" fn(*mut gtk::GtkAdjustment, *mut c_void);
-    connect(gtk::gtk_scrolled_window_get_vadjustment(d.left_scroll.cast()).cast(), c"value-changed",
-            on_left_vscroll as Scroll, dt.cast());
-    connect(gtk::gtk_scrolled_window_get_vadjustment(d.right_scroll.cast()).cast(), c"value-changed",
-            on_right_vscroll as Scroll, dt.cast());
-    connect(gtk::gtk_scrolled_window_get_hadjustment(d.left_scroll.cast()).cast(), c"value-changed",
-            on_left_hscroll as Scroll, dt.cast());
-    connect(gtk::gtk_scrolled_window_get_hadjustment(d.right_scroll.cast()).cast(), c"value-changed",
-            on_right_hscroll as Scroll, dt.cast());
-
-    gtk::gtk_paned_set_start_child(d.paned.cast(), lbox);
-    gtk::gtk_paned_set_end_child(d.paned.cast(), rbox);
-    gtk::gtk_stack_add_named(d.stack.cast(), d.paned, c"split".as_ptr());
+    paned.set_start_child(Some(&lbox));
+    paned.set_end_child(Some(&rbox));
+    stack.add_named(&paned, Some("split"));
 
     // Unified page
-    d.unified_view = make_diff_view(&mut d.unified_buf, dt);
-    d.unified_scroll = scroll_new(d.unified_view);
-    gtk::gtk_stack_add_named(d.stack.cast(), d.unified_scroll, c"unified".as_ptr());
+    let (unified_view, unified_buf) = make_diff_view();
+    let unified_scroll = scroll_new(&unified_view);
+    stack.add_named(&unified_scroll, Some("unified"));
 
-    gtk::gtk_stack_set_visible_child_name(d.stack.cast(), c"split".as_ptr());
-    gtk::gtk_box_append(root.cast(), d.stack);
+    stack.set_visible_child_name("split");
+    root.append(&stack);
 
-    focus_route_mark_focus(d.right_view);
-    editor_page_set_movable(root);
+    focus_route_mark_focus_on(right_view.upcast_ref());
+    page_set_movable(root.upcast_ref());
 
-    let keys = gtk::gtk_event_controller_key_new();
-    gtk::gtk_event_controller_set_propagation_phase(keys, gtk::GTK_PHASE_CAPTURE);
-    connect(keys.cast(), c"key-pressed", on_key_pressed as unsafe extern "C" fn(_, _, _, _, _) -> _, dt.cast());
-    gtk::gtk_widget_add_controller(root, keys);
+    let root_w: gtk::Widget = root.clone().upcast();
+    let dt = Rc::new(DiffTab {
+        app,
+        root: root_w.downgrade(),
+        tab_label: tab_label_new(title),
+        stats_label,
+        hunk_label,
+        prev_btn,
+        next_btn,
+        refresh_btn,
+        edit_btn,
+        stack,
+        left_hdr,
+        right_hdr,
+        left_scroll,
+        right_scroll,
+        left_view,
+        right_view,
+        left_buf,
+        right_buf,
+        left_gutter,
+        right_gutter,
+        syncing_scroll: Cell::new(false),
+        unified_view,
+        unified_buf,
+        unified: RefCell::new(DiffUnified::default()),
+        src,
+        swapped: Cell::new(false),
+        doc,
+        current_hunk: Cell::new(-1),
+        cancellable: RefCell::new(None),
+        closed: Cell::new(false),
+        pending_key: Cell::new(0),
+        nav_prefix: Cell::new(PREFIX_NONE),
+    });
+    let weak = Rc::downgrade(&dt);
 
-    d.tab_label = tab_label_new(dt, title);
-    gobject::g_object_set_data_full(root.cast(), DIFF_TAB_KEY.as_ptr(), dt.cast(), Some(tab_free));
-    connect(root.cast(), c"destroy", on_root_destroy as unsafe extern "C" fn(_, _), dt.cast());
-
-    if (*app).diff_pages.is_null() {
-        (*app).diff_pages = glib::g_ptr_array_new();
+    bar_connect(&dt.prev_btn, &weak, |dt| step_hunk(dt, -1));
+    bar_connect(&dt.next_btn, &weak, |dt| step_hunk(dt, 1));
+    for (btn, unified) in [(&split_btn, false), (&unified_btn, true)] {
+        btn.connect_toggled(glib::clone!(#[strong] weak, move |btn| {
+            let Some(dt) = weak.upgrade().filter(|_| btn.is_active()) else { return };
+            dt.stack.set_visible_child_name(if unified { "unified" } else { "split" });
+            dt.current_hunk.set(-1);
+            update_hunk_ui(&dt);
+            if unified { dt.unified_view.grab_focus() } else { dt.right_view.grab_focus() };
+        }));
     }
-    glib::g_ptr_array_add((*app).diff_pages, root.cast());
-
-    editor_add_page_like_file(app, root, d.tab_label);
-    let nb = notebook_of(root);
-    if !nb.is_null() {
-        gtk::gtk_notebook_set_current_page(nb, gtk::gtk_notebook_page_num(nb, root));
+    bar_connect(&swap_btn, &weak, |dt| {
+        dt.swapped.set(!dt.swapped.get());
+        start_diff_load(dt);
+    });
+    bar_connect(&dt.refresh_btn, &weak, start_diff_load);
+    bar_connect(&dt.edit_btn, &weak, |dt| open_current_in_editor(dt));
+    for view in [&dt.left_view, &dt.right_view, &dt.unified_view] {
+        view_open_on_double_click(view, &weak);
     }
-    gtk::gtk_widget_grab_focus(d.right_view);
-    update_headers(dt);
-    start_diff_load(dt);
+    scroll_connect(&dt.left_scroll.vadjustment(), &weak, |dt| dt.right_scroll.vadjustment());
+    scroll_connect(&dt.right_scroll.vadjustment(), &weak, |dt| dt.left_scroll.vadjustment());
+    scroll_connect(&dt.left_scroll.hadjustment(), &weak, |dt| dt.right_scroll.hadjustment());
+    scroll_connect(&dt.right_scroll.hadjustment(), &weak, |dt| dt.left_scroll.hadjustment());
+
+    let keys = gtk::EventControllerKey::new();
+    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+    keys.connect_key_pressed(glib::clone!(#[strong] weak, move |_, keyval, _, state| {
+        match weak.upgrade() {
+            Some(dt) => on_key_pressed(&dt, keyval, state),
+            None => glib::Propagation::Proceed,
+        }
+    }));
+    root.add_controller(keys);
+
+    tab_label_connect(&dt.tab_label, &weak);
+    set_rust_data(&root_w, DIFF_TAB_KEY, dt.clone());
+    root_w.connect_destroy(glib::clone!(#[strong] weak, move |root| on_root_destroy(root, app, &weak)));
+
+    // SAFETY: the application and its array of Diff page roots (unowned)
+    unsafe {
+        if (*app).diff_pages.is_null() {
+            (*app).diff_pages = glib::ffi::g_ptr_array_new();
+        }
+        glib::ffi::g_ptr_array_add((*app).diff_pages, raw(&root_w).cast());
+        add_page_like_file(app, &root_w, Some(&dt.tab_label));
+    }
+    if let Some(nb) = notebook_of(&root_w) {
+        nb.set_current_page(nb.page_num(&root_w));
+    }
+    dt.right_view.grab_focus();
+    update_headers(&dt);
+    start_diff_load(&dt);
 }
 
 // ---------------------------------------------------------------------------
 // Public entry points
 // ---------------------------------------------------------------------------
 
+/// The bytes of a C string, owned; None for NULL
+fn own(p: *const c_char) -> Option<Vec<u8>> {
+    // SAFETY: NULL or a C string of the caller
+    unsafe { cstr(p) }.map(<[u8]>::to_vec)
+}
+
+/// The text of a C string for a label, or dflt for NULL
+fn label_text(p: *const c_char, dflt: &str) -> String {
+    match own(p) {
+        Some(b) => String::from_utf8_lossy(&b).into_owned(),
+        None => tr(dflt).to_string_lossy().into_owned(),
+    }
+}
+
+/// Whether the application has its preview notebook
+fn has_notebook(app: *mut AppData) -> bool {
+    // SAFETY: NULL or the application
+    !app.is_null() && unsafe { !(*app).notebook.is_null() }
+}
+
 /// # Safety
 /// `app` NULL or the application; paths NULL or C strings.
 pub unsafe extern "C" fn diff_tab_open_files(app: *mut AppData, left_path: *const c_char, right_path: *const c_char) {
-    if app.is_null() || left_path.is_null() || right_path.is_null() || (*app).notebook.is_null() {
+    let (Some(lpath), Some(rpath)) = (own(left_path), own(right_path)) else {
+        return;
+    };
+    if !has_notebook(app) {
         return;
     }
-    let lbase = basename(left_path);
-    let rbase = basename(right_path);
-    let mut title = lbase;
+    let (lbase, rbase) = (basename(&lpath), basename(&rpath));
+    let mut title = lbase.to_vec();
     title.extend_from_slice(" ↔ ".as_bytes());
-    title.extend_from_slice(&rbase);
-    let title = strdup(&title);
-    let rbase = strdup(&rbase);
-    diff_tab_create(app, DIFF_SRC_FILES, title, left_path, left_path, null_mut(), right_path, right_path, null_mut(),
-                    rbase);
-    glib::g_free(title.cast());
-    glib::g_free(rbase.cast());
+    title.extend_from_slice(rbase);
+    let src = DiffSource {
+        kind: DIFF_SRC_FILES,
+        left_label: String::from_utf8_lossy(&lpath).into_owned(),
+        right_label: String::from_utf8_lossy(&rpath).into_owned(),
+        lang_hint: Some(crate::glib::cstring(rbase)),
+        left_path: Some(lpath.clone()),
+        right_path: Some(rpath.clone()),
+        left_text: None,
+        right_text: None,
+    };
+    diff_tab_create(app, &String::from_utf8_lossy(&title), src);
 }
 
 /// # Safety
 /// `app` NULL or the application; `path`, `right_text` NULL or C strings.
 pub unsafe extern "C" fn diff_tab_open_head(app: *mut AppData, path: *const c_char, right_text: *const c_char) {
-    if app.is_null() || path.is_null() || (*app).notebook.is_null() {
+    let Some(path) = own(path) else {
+        return;
+    };
+    if !has_notebook(app) {
         return;
     }
-    let base = basename(path);
-    let title = strdup(&printf_s(&tr("%s (HEAD)"), &base));
-    let llabel = strdup(&printf_s(&tr("%s (HEAD)"), &base));
-    let rlabel = if !right_text.is_null() {
-        strdup(&printf_s(&tr("%s (Buffer)"), &base))
+    let base = basename(&path);
+    let text = |b: Vec<u8>| String::from_utf8_lossy(&b).into_owned();
+    let title = text(printf_s(&tr("%s (HEAD)"), base));
+    let llabel = text(printf_s(&tr("%s (HEAD)"), base));
+    let right_text = own(right_text);
+    let rlabel = if right_text.is_some() {
+        text(printf_s(&tr("%s (Buffer)"), base))
     } else {
-        strdup(&printf_s(&tr("%s (Working Tree)"), &base))
+        text(printf_s(&tr("%s (Working Tree)"), base))
     };
-    let cbase = strdup(&base);
-    diff_tab_create(app, DIFF_SRC_HEAD, title, llabel, null_mut(), null_mut(), rlabel, path, right_text, cbase);
-    for p in [rlabel, llabel, title, cbase] {
-        glib::g_free(p.cast());
-    }
+    let src = DiffSource {
+        kind: DIFF_SRC_HEAD,
+        left_label: llabel,
+        right_label: rlabel,
+        lang_hint: Some(crate::glib::cstring(base)),
+        left_path: None,
+        right_path: Some(path.clone()),
+        left_text: None,
+        right_text,
+    };
+    diff_tab_create(app, &title, src);
 }
 
 /// # Safety
@@ -1093,97 +1085,104 @@ pub unsafe extern "C" fn diff_tab_open_texts(app: *mut AppData, title: *const c_
                                              left_path: *const c_char, left_text: *const c_char,
                                              right_label: *const c_char, right_path: *const c_char,
                                              right_text: *const c_char, lang_hint: *const c_char) {
-    if app.is_null() || (*app).notebook.is_null() {
+    if !has_notebook(app) {
         return;
     }
-    diff_tab_create(app, DIFF_SRC_TEXTS, if title.is_null() { tr_static("Diff") } else { title },
-                    if left_label.is_null() { tr_static("Left") } else { left_label }, left_path, left_text,
-                    if right_label.is_null() { tr_static("Right") } else { right_label }, right_path, right_text,
-                    lang_hint);
+    let src = DiffSource {
+        kind: DIFF_SRC_TEXTS,
+        left_label: label_text(left_label, "Left"),
+        right_label: label_text(right_label, "Right"),
+        left_path: own(left_path),
+        right_path: own(right_path),
+        left_text: own(left_text),
+        right_text: own(right_text),
+        lang_hint: own(lang_hint).map(|h| crate::glib::cstring(&h)),
+    };
+    diff_tab_create(app, &label_text(title, "Diff"), src);
 }
 
-unsafe fn focused_diff_tab(app: *mut AppData) -> *mut DiffTab {
-    if app.is_null() || (*app).window.is_null() {
-        return null_mut();
-    }
-    let mut w = gtk::gtk_window_get_focus((*app).window);
-    while !w.is_null() {
-        let dt = tab_of(w);
-        if !dt.is_null() {
-            return dt;
+fn focused_diff_tab(app: *mut AppData) -> Option<Rc<DiffTab>> {
+    let mut w = GtkWindowExt::focus(&app_window(app)?);
+    while let Some(cur) = w {
+        if let Some(dt) = tab_of(&cur) {
+            return Some(dt);
         }
-        w = gtk::gtk_widget_get_parent(w);
+        w = cur.parent();
     }
-    null_mut()
+    None
 }
 
 /// # Safety
 /// `app` NULL or the application.
 pub unsafe extern "C" fn diff_tab_close_shown(app: *mut AppData) -> Gboolean {
     if app.is_null() {
-        return glib::GFALSE;
+        return glib::ffi::GFALSE;
     }
-    let mut dt = focused_diff_tab(app);
-    if dt.is_null() && !(*app).notebook.is_null() {
-        let nb: *mut gtk::GtkNotebook = (*app).notebook.cast();
-        let cur = gtk::gtk_notebook_get_current_page(nb);
-        dt = if cur >= 0 { tab_of(gtk::gtk_notebook_get_nth_page(nb, cur)) } else { null_mut() };
-        if !dt.is_null() && gtk::gtk_widget_get_mapped((*dt).root) == 0 {
-            dt = null_mut();
+    let dt = focused_diff_tab(app).or_else(|| {
+        let nb = app_notebook(app)?;
+        let dt = tab_of(&nb.nth_page(nb.current_page())?)?;
+        dt.root.upgrade().is_some_and(|r| r.is_mapped()).then_some(dt)
+    });
+    match dt.filter(|dt| !dt.closed.get()) {
+        Some(dt) => {
+            close_tab(&dt);
+            glib::ffi::GTRUE
         }
+        None => glib::ffi::GFALSE,
     }
-    if dt.is_null() || (*dt).closed {
-        return glib::GFALSE;
-    }
-    close_tab(dt);
-    glib::GTRUE
 }
 
 unsafe extern "C" fn unref_page(data: *mut c_void) {
-    gobject::g_object_unref(data.cast());
+    glib::gobject_ffi::g_object_unref(data.cast());
 }
 
 /// # Safety
 /// `app` NULL or the application; `ws` NULL or one of its workspaces.
 pub unsafe extern "C" fn diff_tab_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() || (*app).notebook.is_null() {
+    if app.is_null() || ws.is_null() {
         return;
     }
-    let nb: *mut gtk::GtkNotebook = (*app).notebook.cast();
-    let mut i = gtk::gtk_notebook_get_n_pages(nb) - 1;
-    while i >= 0 {
-        let page = gtk::gtk_notebook_get_nth_page(nb, i);
-        if !tab_of(page).is_null() {
+    let Some(nb) = app_notebook(app) else {
+        return;
+    };
+    for i in (0..nb.n_pages()).rev() {
+        let Some(page) = nb.nth_page(Some(i)) else {
+            continue;
+        };
+        if tab_of(&page).is_some() {
             if (*ws).diff_pages.is_null() {
-                (*ws).diff_pages = glib::g_ptr_array_new_with_free_func(Some(unref_page));
+                (*ws).diff_pages = glib::ffi::g_ptr_array_new_with_free_func(Some(unref_page));
             }
-            glib::g_ptr_array_insert((*ws).diff_pages, 0, gobject::g_object_ref(page.cast()).cast());
-            gtk::gtk_notebook_remove_page(nb, i);
+            let ptr: *mut GtkWidget = page.to_glib_full();
+            glib::ffi::g_ptr_array_insert((*ws).diff_pages, 0, ptr.cast());
+            nb.remove_page(Some(i));
         }
-        i -= 1;
     }
 }
 
 /// # Safety
 /// As diff_tab_workspace_hidden().
 pub unsafe extern "C" fn diff_tab_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() || (*ws).diff_pages.is_null() || (*app).notebook.is_null() {
+    if app.is_null() || ws.is_null() || (*ws).diff_pages.is_null() {
         return;
     }
-    let nb: *mut gtk::GtkNotebook = (*app).notebook.cast();
+    let Some(nb) = app_notebook(app) else {
+        return;
+    };
     let pages = (*ws).diff_pages;
     for i in 0..(*pages).len as usize {
-        let root: *mut GtkWidget = (*(*pages).pdata.add(i)).cast();
-        let dt = tab_of(root);
-        if dt.is_null() {
+        let Some(root) = borrowed((*(*pages).pdata.add(i)).cast()) else {
             continue;
-        }
-        gtk::gtk_notebook_append_page(nb, root, (*dt).tab_label);
-        gtk::gtk_notebook_set_tab_reorderable(nb, root, glib::GTRUE);
-        gtk::gtk_notebook_set_tab_detachable(nb, root, glib::GTRUE);
+        };
+        let Some(dt) = tab_of(&root) else {
+            continue;
+        };
+        nb.append_page(&*root, Some(&dt.tab_label));
+        nb.set_tab_reorderable(&*root, true);
+        nb.set_tab_detachable(&*root, true);
     }
     (*ws).diff_pages = null_mut();
-    glib::g_ptr_array_unref(pages);
+    glib::ffi::g_ptr_array_unref(pages);
 }
 
 /// # Safety
@@ -1201,6 +1200,6 @@ pub unsafe extern "C" fn diff_tab_workspace_removed(app: *mut AppData, ws: *mut 
     if !(*ws).diff_pages.is_null() {
         let pages = (*ws).diff_pages;
         (*ws).diff_pages = null_mut();
-        glib::g_ptr_array_unref(pages);
+        glib::ffi::g_ptr_array_unref(pages);
     }
 }

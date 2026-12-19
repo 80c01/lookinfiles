@@ -23,7 +23,7 @@ use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, app_notice_get};
 use lookin::core::app_types::{AppData, EditorTab, VirtualLayout};
 use lookin::editor::editor::editor_set_open_hook;
-use lookin::preview::diff_tab::{diff_tab_close_shown, diff_tab_free, diff_tab_open_files, diff_tab_open_head,
+use lookin::preview::diff_tab::{diff_tab_close_shown, diff_tab_free, diff_tab_is_page, diff_tab_open_files, diff_tab_open_head,
                                 diff_tab_open_texts, diff_tab_select_for_compare, diff_tab_selected_for_compare,
                                 diff_tab_workspace_hidden, diff_tab_workspace_removed, diff_tab_workspace_shown};
 use std::cell::RefCell;
@@ -308,7 +308,7 @@ fn set_page(w: &World, n: c_int) {
 fn last_tab(w: &World) -> W {
     let page = nth_page(w, n_pages(w) - 1);
     // SAFETY: a live page
-    assert!(!unsafe { gobject::g_object_get_data(page.cast(), c"diff-tab".as_ptr()) }.is_null());
+    assert!(diff_tab_is_page(&*unsafe { gtk4::glib::translate::from_glib_borrow::<_, gtk4::Widget>(page) }));
     assert!(diff_tab_spy_wait(page));
     page
 }
