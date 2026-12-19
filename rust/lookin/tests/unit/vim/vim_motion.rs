@@ -206,11 +206,10 @@ fn paragraphs_sentences() {
 
 /// Text object on text with '|' at the cursor: the selected text
 fn textobj(text: &str, obj: char, around: bool, count: c_int) -> Option<String> {
-    let (buf, it) = buffer_with(text);
+    let (_buf, it) = buffer_with(text);
     let (mut a, mut b) = (it, it);
     let mut lw = false;
-    // SAFETY: the live buffer
-    let found = unsafe { vim_textobj(buf.as_ptr(), obj as u32, around, count, &mut a, &mut b, &mut lw) };
+    let found = vim_textobj(obj as u32, around, count, &mut a, &mut b, &mut lw);
     found.then(|| String::from_utf8(a.slice(&b)).unwrap())
 }
 

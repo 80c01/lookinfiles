@@ -224,12 +224,6 @@ pub fn iter_at_offset(buf: &gtk4::TextBuffer, off: i32) -> It {
     It::from_iter(&buf.iter_at_offset(off))
 }
 
-/// The start and end iterators of buf
-pub fn buffer_bounds(buf: &gtk4::TextBuffer) -> (It, It) {
-    let (s, e) = buf.bounds();
-    (It::from_iter(&s), It::from_iter(&e))
-}
-
 /// A GString of text up to its first NUL (the C strings stop there)
 pub fn gstring(text: &[u8]) -> gtk4::glib::GString {
     gtk4::glib::GString::from(String::from_utf8_lossy(crate::glib::until_nul(text)).as_ref())
@@ -239,6 +233,18 @@ pub fn gstring(text: &[u8]) -> gtk4::glib::GString {
 pub fn unichar_isupper(c: u32) -> bool {
     // SAFETY: a plain Unicode test
     unsafe { glib::g_unichar_isupper(c) != 0 }
+}
+
+/// g_unichar_isalpha()
+pub fn unichar_isalpha(c: u32) -> bool {
+    // SAFETY: a plain Unicode test
+    unsafe { glib::g_unichar_isalpha(c) != 0 }
+}
+
+/// g_unichar_isalnum()
+pub fn unichar_isalnum(c: u32) -> bool {
+    // SAFETY: a plain Unicode test
+    unsafe { glib::g_unichar_isalnum(c) != 0 }
 }
 
 /// g_unichar_toupper()

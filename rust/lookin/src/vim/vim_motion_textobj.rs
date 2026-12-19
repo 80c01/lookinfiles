@@ -1,9 +1,11 @@
 //! Vim text objects on GtkTextIter (vim_textobj() of vim/vim_motion.rs)
 
-use super::vim_motion::{cls_at, find_partner, is_blank, line_end, line_is_blank, on_newline, sentence, sentence_starts_at};
-use super::vim_text::{at_line, at_offset, buf_slice, end_of, push_char, start_of, It};
-use gtk4::ffi as gtk;
-use gtk4::glib::ffi as glib;
+#![forbid(unsafe_code)]
+
+use super::vim_motion::{cls_at, find_partner, first_nonblank, is_blank, line_end, on_newline, sentence, sentence_starts_at};
+use super::vim_text::{push_char, unichar_isalnum, unichar_isalpha, It};
+use gtk4::prelude::*;
+use gtk4::TextBuffer;
 use std::ffi::c_int;
 
 
@@ -270,9 +272,10 @@ struct TagPair {
     ce: c_int,
 }
 
-unsafe fn textobj_tag(buf: *mut gtk::GtkTextBuffer, around: bool, count: c_int, start: &mut It, end: &mut It) -> bool {
-    let (bs, be) = (start_of(buf), end_of(buf));
-    let t = ucs4(&buf_slice(buf, &bs, &be));
+fn textobj_tag(around: bool, count: c_int, start: &mut It, end: &mut It) -> bool {
+    let buf = start.0.buffer();
+    let (bs, be) = buf.bounds();
+    let t = ucs4(buf.slice(&bs, &be, true).as_bytes());
     let n = t.len();
     let mut stack: Vec<usize> = Vec::new(); // index in names
     let mut names: Vec<Vec<u8>> = Vec::new();
@@ -296,12 +299,12 @@ unsafe fn textobj_tag(buf: *mut gtk::GtkTextBuffer, around: bool, count: c_int, 
         }
         let closing = i + 1 < n && is(t[i + 1], b'/');
         let mut j = i + if closing { 2 } else { 1 };
-        if j >= n || !(glib::g_unichar_isalpha(t[j]) != 0 || is(t[j], b'_')) {
+        if j >= n || !(unichar_isalpha(t[j]) || is(t[j], b'_')) {
             i += 1;
             continue;
         }
         let mut name = Vec::new();
-        while j < n && (glib::g_unichar_isalnum(t[j]) != 0 || is(t[j], b'-') || is(t[j], b'_') || is(t[j], b':') || is(t[j], b'.')) {
+        while j < n && (unichar_isalnum(t[j]) || is(t[j], b'-') || is(t[j], b'_') || is(t[j], b':') || is(t[j], b'.')) {
             push_char(&mut name, t[j]);
             j += 1;
         }
@@ -344,15 +347,28 @@ unsafe fn textobj_tag(buf: *mut gtk::GtkTextBuffer, around: bool, count: c_int, 
         if level < count {
             continue;
         }
-        *start = at_offset(buf, s);
-        *end = at_offset(buf, e);
+        *start = It(buf.iter_at_offset(s));
+        *end = It(buf.iter_at_offset(e));
         return true;
     }
     false
 }
 
-unsafe fn textobj_paragraph(buf: *mut gtk::GtkTextBuffer, around: bool, count: c_int, start: &mut It, end: &mut It) -> bool {
-    let last = gtk::gtk_text_buffer_get_line_count(buf) - 1;
+/// gtk_text_buffer_get_iter_at_line(): the end past the last line
+fn at_line(buf: &TextBuffer, line: c_int) -> It {
+    It(buf.iter_at_line(line).unwrap_or_else(|| buf.end_iter()))
+}
+
+/// Only spaces / tabs on the line
+fn line_is_blank(buf: &TextBuffer, line: c_int) -> bool {
+    let mut it = at_line(buf, line);
+    first_nonblank(&mut it);
+    it.ends_line()
+}
+
+fn textobj_paragraph(around: bool, count: c_int, start: &mut It, end: &mut It) -> bool {
+    let buf = &start.0.buffer();
+    let last = buf.line_count() - 1;
     let (mut s, mut e);
     let mut units = 0;
     if has_selection(start, end) {
@@ -404,7 +420,7 @@ unsafe fn textobj_paragraph(buf: *mut gtk::GtkTextBuffer, around: bool, count: c
         units += 1;
     }
     *start = at_line(buf, s);
-    *end = if e >= last { end_of(buf) } else { at_line(buf, e + 1) };
+    *end = if e >= last { It(buf.end_iter()) } else { at_line(buf, e + 1) };
     true
 }
 
@@ -438,10 +454,7 @@ fn textobj_sentence(around: bool, count: c_int, start: &mut It, end: &mut It) ->
 }
 
 /// Text objects (see the header)
-///
-/// # Safety
-/// `buf` is the buffer of start and end.
-pub unsafe fn textobj(buf: *mut gtk::GtkTextBuffer, obj: u32, around: bool, mut count: c_int, start: &mut It, end: &mut It, linewise: &mut bool) -> bool {
+pub fn textobj(obj: u32, around: bool, mut count: c_int, start: &mut It, end: &mut It, linewise: &mut bool) -> bool {
     *linewise = false;
     if count < 1 {
         count = 1;
@@ -453,14 +466,14 @@ pub unsafe fn textobj(buf: *mut gtk::GtkTextBuffer, obj: u32, around: bool, mut 
         's' => textobj_sentence(around, count, start, end),
         'p' => {
             *linewise = true;
-            textobj_paragraph(buf, around, count, start, end)
+            textobj_paragraph(around, count, start, end)
         }
         '(' | ')' | 'b' => textobj_block('(' as u32, ')' as u32, around, count, start, end, linewise),
         '[' | ']' => textobj_block('[' as u32, ']' as u32, around, count, start, end, linewise),
         '{' | '}' | 'B' => textobj_block('{' as u32, '}' as u32, around, count, start, end, linewise),
         '<' | '>' => textobj_block('<' as u32, '>' as u32, around, count, start, end, linewise),
         '"' | '\'' | '`' => textobj_quote(obj, around, start, end),
-        't' => textobj_tag(buf, around, count, start, end),
+        't' => textobj_tag(around, count, start, end),
         _ => false,
     }
 }

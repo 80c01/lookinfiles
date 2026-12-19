@@ -285,7 +285,7 @@ unsafe fn visual_text_object(e: E, cmd: &VimCmd) {
     let c = cursor(e);
     let (mut s, mut t) = if a.same(&c) { (c, c) } else { visual_bounds(e) };
     let mut lw = false;
-    if !textobj((*e).buf, cmd.key[1], cmd.key[0] == b'a' as u32, count1(cmd), &mut s, &mut t, &mut lw) || s.cmp(&t) >= 0 {
+    if !textobj(cmd.key[1], cmd.key[0] == b'a' as u32, count1(cmd), &mut s, &mut t, &mut lw) || s.cmp(&t) >= 0 {
         beep(e);
         return;
     }

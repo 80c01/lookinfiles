@@ -578,7 +578,7 @@ pub unsafe fn exec_operator(e: E, cmd_in: &VimCmd) {
     if cmd.key[0] == b'i' as u32 || cmd.key[0] == b'a' as u32 {
         let (mut s, mut t) = (cur, cur);
         let mut lw = false;
-        if !textobj((*e).buf, cmd.key[1], cmd.key[0] == b'a' as u32, count1(&cmd), &mut s, &mut t, &mut lw) || s.cmp(&t) > 0 {
+        if !textobj(cmd.key[1], cmd.key[0] == b'a' as u32, count1(&cmd), &mut s, &mut t, &mut lw) || s.cmp(&t) > 0 {
             beep(e);
             return;
         }
