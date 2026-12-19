@@ -202,12 +202,9 @@ unsafe fn confirm_replace(t: *mut IpynbTab, path: *const c_char) -> bool {
 
 /// The tab edits the file at path from now on
 unsafe fn set_path(t: *mut IpynbTab, path: *const c_char) {
-    gl::g_free((*t).path.get().cast());
-    (*t).path.set(gl::g_strdup(path));
-    gl::g_free((*t).name.get().cast());
     (*t).name.set(gl::g_path_get_basename(path));
-    gl::g_free((*t).dir.get().cast());
     (*t).dir.set(gl::g_path_get_dirname(path));
+    (*t).path.set_c(path);
     gtk::gtk_label_set_text((*t).label_text.get().cast(), (*t).name.get());
     let chars = gl::g_utf8_strlen((*t).name.get(), -1).min(IPYNB_TAB_MAX_CHARS as std::ffi::c_long);
     gtk::gtk_label_set_width_chars((*t).label_text.get().cast(), chars as c_int);

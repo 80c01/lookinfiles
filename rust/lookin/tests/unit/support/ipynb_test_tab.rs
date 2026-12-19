@@ -231,8 +231,8 @@ pub unsafe fn tab(json: Option<&str>) -> (*mut IpynbTab, *mut g::GtkWidget) {
         g::gtk_widget_set_visible((*t).undo_button.get(), 0);
         g::gtk_box_append((*t).root.get().cast(), (*t).undo_button.get());
         (*t).deleted.set(gl::g_ptr_array_new().cast());
-        (*t).name.set(gl::g_strdup(c"Test.ipynb".as_ptr()));
-        (*t).dir.set(gl::g_strdup(gl::g_get_tmp_dir()));
+        (*t).name.set_c(c"Test.ipynb".as_ptr());
+        (*t).dir.set_c(gl::g_get_tmp_dir());
         WATCHED.set(t);
         build_cells(t);
         g::gtk_window_set_child(win.cast(), (*t).root.get());

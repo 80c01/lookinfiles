@@ -75,8 +75,8 @@ unsafe fn clear_kernel(t: *mut IpynbTab) {
     }
 }
 
-unsafe fn clear_string(s: &std::cell::Cell<*mut c_char>) {
-    gl::g_free(s.replace(null_mut()).cast());
+fn clear_string(s: &Str) {
+    s.put(None);
 }
 
 // --- Run times ---
@@ -172,10 +172,8 @@ pub unsafe extern "C" fn ipynb_run_state(t: *mut IpynbTab, index: c_uint, text: 
 /// Why the kernel is not running, shown until it runs again (error: the
 /// text, details: the bridge's error output or NULL)
 unsafe fn set_kernel_error(t: *mut IpynbTab, error: *const c_char, details: *const c_char) {
-    gl::g_free((*t).kernel_error.get().cast());
-    (*t).kernel_error.set(gl::g_strdup(error));
-    gl::g_free((*t).kernel_details.get().cast());
-    (*t).kernel_details.set(if !details.is_null() && *details != 0 { gl::g_strdup(details) } else { null_mut() });
+    (*t).kernel_error.set_c(error);
+    (*t).kernel_details.set_c(if !details.is_null() && *details != 0 { details } else { null() });
 }
 
 unsafe fn update_kernel_label(t: *mut IpynbTab) {
@@ -274,10 +272,8 @@ fn on_started(kernelspec: *const c_char, language_info: *const c_char, _display:
     unsafe {
         let t = data as *mut IpynbTab;
         set_kernel_error(t, null(), null());
-        gl::g_free((*t).kernel_python.get().cast());
-        (*t).kernel_python.set(gl::g_strdup(python));
-        gl::g_free((*t).kernel_env.get().cast());
-        (*t).kernel_env.set(gl::g_strdup(env));
+        (*t).kernel_python.set_c(python);
+        (*t).kernel_env.set_c(env);
         update_kernel_label(t);
         if ipynb_doc_set_kernel_info(doc(t), kernelspec, language_info) != 0 {
             ipynb_tab_mark_changed(t);
@@ -549,7 +545,6 @@ unsafe fn remote_bridge_argv(t: *mut IpynbTab, script: *mut gl::GBytes, cwd: *mu
     gl::g_free(chosen.cast());
     gl::g_free(text.cast());
     gl::g_ptr_array_add(args, null_mut());
-    gl::g_free((*t).kernel_host.get().cast());
     (*t).kernel_host.set(machine);
     if !cwd.is_null() {
         *cwd = remote;

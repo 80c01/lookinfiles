@@ -101,9 +101,8 @@ unsafe fn setup() -> (*mut IpynbTab, *mut g::GtkWidget, *mut g::GtkWidget) {
     make_folder();
     unsafe {
         let (t, win) = tab(Some(DOC));
-        gl::g_free((*t).dir.get().cast());
         let dir = cstr(folder().to_str().unwrap());
-        (*t).dir.set(gl::g_strdup(dir.as_ptr()));
+        (*t).dir.set_c(dir.as_ptr());
         let bar = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 4);
         g::gtk_box_prepend((*t).root.get().cast(), bar);
         let kernel_button = ipynb_run_bar(t, bar);

@@ -354,10 +354,6 @@ pub(crate) unsafe fn tab_free(t: *mut IpynbTab) {
     ipynb_select_drop_deleted(t);
     gl::g_ptr_array_unref((*t).deleted.get().cast());
     ipynb_doc_free(doc(t));
-    for s in [(*t).path.get(), (*t).name.get(), (*t).dir.get(), (*t).kernel_host.get(), (*t).kernel_python.get(), (*t).kernel_env.get(), (*t).kernel_error.get(),
-              (*t).kernel_details.get()] {
-        gl::g_free(s.cast());
-    }
 }
 
 unsafe fn tab_label_new(t: *mut IpynbTab) -> *mut Widget {
@@ -397,9 +393,13 @@ unsafe fn tab_new(app: *mut AppData, name: *const c_char, path: *const c_char, d
     let tab = std::rc::Rc::new(IpynbTab::new());
     let t = std::rc::Rc::as_ptr(&tab) as *mut IpynbTab;
     (*t).app.set(app);
-    (*t).path.set(gl::g_strdup(path));
-    (*t).name.set(gl::g_strdup(name));
-    (*t).dir.set(if !path.is_null() { gl::g_path_get_dirname(path) } else { gl::g_strdup(dir) });
+    (*t).path.set_c(path);
+    (*t).name.set_c(name);
+    if !path.is_null() {
+        (*t).dir.set(gl::g_path_get_dirname(path));
+    } else {
+        (*t).dir.set_c(dir);
+    }
     (*t).doc.set(d.cast());
     (*t).deleted.set(gl::g_ptr_array_new().cast());
 

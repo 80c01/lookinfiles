@@ -47,9 +47,9 @@ pub struct IpynbTab {
     pub running: KeySet,
     pub editing: KeySet,
     pub doc: Cell<*mut c_void>,
-    pub path: Cell<*mut c_char>,
-    pub name: Cell<*mut c_char>,
-    pub dir: Cell<*mut c_char>,
+    pub path: Str,
+    pub name: Str,
+    pub dir: Str,
     pub deleted: Cell<*mut GPtrArray>,
     pub deleted_at: Cell<c_uint>,
     pub deleted_merged: Cell<c_uint>,
@@ -68,11 +68,11 @@ pub struct IpynbTab {
     pub building: Cell<Gboolean>,
     pub closed: Cell<Gboolean>,
     pub kernel: Cell<*mut c_void>,
-    pub kernel_host: Cell<*mut c_char>,
-    pub kernel_python: Cell<*mut c_char>,
-    pub kernel_env: Cell<*mut c_char>,
-    pub kernel_error: Cell<*mut c_char>,
-    pub kernel_details: Cell<*mut c_char>,
+    pub kernel_host: Str,
+    pub kernel_python: Str,
+    pub kernel_env: Str,
+    pub kernel_error: Str,
+    pub kernel_details: Str,
     pub kernel_button: W<gtk4::MenuButton>,
     pub kernel_state: W<gtk4::Label>,
     pub kernel_menu: W<gtk4::Box>,
@@ -111,9 +111,9 @@ impl IpynbTab {
             running: KeySet::default(),
             editing: KeySet::default(),
             doc: Cell::new(null_mut()),
-            path: Cell::new(null_mut()),
-            name: Cell::new(null_mut()),
-            dir: Cell::new(null_mut()),
+            path: Str::default(),
+            name: Str::default(),
+            dir: Str::default(),
             deleted: Cell::new(null_mut()),
             deleted_at: Cell::new(0),
             deleted_merged: Cell::new(0),
@@ -132,11 +132,11 @@ impl IpynbTab {
             building: Cell::new(0),
             closed: Cell::new(0),
             kernel: Cell::new(null_mut()),
-            kernel_host: Cell::new(null_mut()),
-            kernel_python: Cell::new(null_mut()),
-            kernel_env: Cell::new(null_mut()),
-            kernel_error: Cell::new(null_mut()),
-            kernel_details: Cell::new(null_mut()),
+            kernel_host: Str::default(),
+            kernel_python: Str::default(),
+            kernel_env: Str::default(),
+            kernel_error: Str::default(),
+            kernel_details: Str::default(),
             kernel_button: W::default(),
             kernel_state: W::default(),
             kernel_menu: W::default(),
@@ -197,6 +197,47 @@ impl<T: IsA<gtk4::Widget>> W<T> {
     pub unsafe fn set(&self, w: *mut GtkWidget) {
         let widget: gtk4::Widget = gtk4::glib::translate::from_glib_none(w);
         self.put(&widget.downcast::<T>().expect("widget of the tab of another type"));
+    }
+}
+
+/// A text of the tab (a path, a name...), or none
+#[derive(Default)]
+pub struct Str(std::cell::RefCell<Option<std::ffi::CString>>);
+
+impl Str {
+    /// The text for the callers still on C strings: NULL for none, valid
+    /// until the text is set again
+    pub fn get(&self) -> *mut c_char {
+        self.0.borrow().as_ref().map_or(null_mut(), |s| s.as_ptr().cast_mut())
+    }
+
+    pub fn string(&self) -> Option<String> {
+        self.0.borrow().as_ref().map(|s| s.to_string_lossy().into_owned())
+    }
+
+    pub fn is_none(&self) -> bool {
+        self.0.borrow().is_none()
+    }
+
+    pub fn put(&self, text: Option<&str>) {
+        self.0.replace(text.map(|s| std::ffi::CString::new(s.replace('\0', "")).unwrap_or_default()));
+    }
+
+    /// Set to a copy of the C string s (NULL: none)
+    ///
+    /// # Safety
+    /// `s` is NULL or a C string.
+    pub unsafe fn set_c(&self, s: *const c_char) {
+        self.0.replace(if s.is_null() { None } else { Some(std::ffi::CStr::from_ptr(s).to_owned()) });
+    }
+
+    /// Set to the string s of GLib (NULL: none), taken and freed
+    ///
+    /// # Safety
+    /// `s` is NULL or a string of g_malloc().
+    pub unsafe fn set(&self, s: *mut c_char) {
+        self.set_c(s);
+        gl::g_free(s.cast());
     }
 }
 

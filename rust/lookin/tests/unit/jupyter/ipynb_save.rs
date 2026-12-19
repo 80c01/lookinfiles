@@ -168,9 +168,8 @@ unsafe fn save_tab() -> (*mut IpynbTab, *mut g::GtkWidget, PathBuf) {
     unsafe {
         let (t, win) = tab(Some(IPYNB_TEST_DOC));
         let dir = tmp_dir("test_ipynb_save-XXXXXX");
-        gl::g_free((*t).dir.get().cast());
         let d = cstr(dir.to_str().unwrap());
-        (*t).dir.set(gl::g_strdup(d.as_ptr()));
+        (*t).dir.set_c(d.as_ptr());
         let dialog_win = g::gtk_window_new();
         g::gtk_window_set_child(dialog_win.cast(), app_dialog_window_overlay_new(g::gtk_label_new(c"explorer".as_ptr())));
         g::gtk_window_present(dialog_win.cast());
@@ -180,7 +179,7 @@ unsafe fn save_tab() -> (*mut IpynbTab, *mut g::GtkWidget, PathBuf) {
         let (other, other_win) = tab(Some(IPYNB_TEST_DOC));
         OTHER_WIN.set(other_win);
         let open = cstr(dir.join("Open.ipynb").to_str().unwrap());
-        (*other).path.set(gl::g_strdup(open.as_ptr()));
+        (*other).path.set_c(open.as_ptr());
         set_watched(t);
         (*(*t).app.get()).ipynb_pages = gl::g_ptr_array_new().cast();
         gl::g_ptr_array_add((*(*t).app.get()).ipynb_pages.cast(), (*t).root.get().cast());
@@ -215,8 +214,7 @@ unsafe fn close_all(win: *mut g::GtkWidget, dir: &Path) {
 unsafe fn set_path(t: *mut IpynbTab, path: &Path) {
     let c = cstr(path.to_str().unwrap());
     unsafe {
-        gl::g_free((*t).path.get().cast());
-        (*t).path.set(gl::g_strdup(c.as_ptr()));
+        (*t).path.set_c(c.as_ptr());
     }
 }
 
@@ -386,8 +384,7 @@ fn may_close() {
         (*t).dirty.set(1);
         set_path(t, &dir.join("Test.ipynb"));
         assert!(ipynb_save_may_close(t) != 0);
-        gl::g_free((*t).path.get().cast());
-        (*t).path.set(null_mut());
+        (*t).path.put(None);
         // Cancel: stays open
         let id = drive_with(&[(None, APP_RESPONSE_CANCEL)]);
         assert_eq!(ipynb_save_may_close(t), 0);

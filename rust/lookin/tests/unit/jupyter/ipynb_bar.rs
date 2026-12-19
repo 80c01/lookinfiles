@@ -228,7 +228,7 @@ fn menu() {
         let dir = tmp_dir("test_ipynb_bar-XXXXXX");
         let path = dir.join("Saved.ipynb");
         let path_c = cstr(path.to_str().unwrap());
-        (*t).path.set(gl::g_strdup(path_c.as_ptr()));
+        (*t).path.set_c(path_c.as_ptr());
         click(popover, "Open the File as Text in an Editor Tab");
         assert_calls("status(Saved,0)");
         assert_eq!((*t).dirty.get(), 0);
