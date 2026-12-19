@@ -43,12 +43,14 @@ unsafe fn tagbar_tab() -> (*mut IpynbTab, *mut g::GtkWidget) {
         let (t, win) = tab(Some(IPYNB_TEST_DOC));
         go::g_object_ref((*t).scroll.get().cast());
         g::gtk_box_remove((*t).root.get().cast(), (*t).scroll.get());
-        let paned = ipynb_tagbar_wrap(&*t, (*t).scroll.get());
+        let scroll: gtk4::Widget = gtk4::glib::translate::from_glib_none((*t).scroll.get());
+        let paned = ipynb_tagbar_wrap(&*t, &scroll);
+        let paned: *mut g::GtkWidget = gtk4::glib::translate::ToGlibPtr::to_glib_none(&paned).0; // held by its parent below
         go::g_object_unref((*t).scroll.get().cast());
         assert!(go::g_type_check_instance_is_a(paned.cast(), g::gtk_paned_get_type()) != 0);
         g::gtk_widget_set_vexpand(paned, 1);
         g::gtk_box_prepend((*t).root.get().cast(), paned);
-        assert!(!(*t).tagbar.get().is_null());
+        assert!((*t).tagbar.borrow().is_some());
         (t, win)
     }
 }
@@ -188,12 +190,13 @@ fn release() {
         ipynb_tagbar_set_shown(&*t, 1);
         ipynb_tagbar_changed(&*t);
         ipynb_tagbar_cursor_moved(&*t);
-        let tagbar = (*t).tagbar.get();
-        assert!(ipynb_tagbar_timers(tagbar));
+        let tagbar = (*t).tagbar.borrow().as_ref().and_then(std::rc::Weak::upgrade).unwrap();
+        assert!(ipynb_tagbar_timers(&*tagbar));
         ipynb_tagbar_release(&*t);
         // Its timers removed (the tagbar is freed with the widget)
-        assert!(!ipynb_tagbar_timers(tagbar));
-        assert!((*t).tagbar.get().is_null());
+        assert!(!ipynb_tagbar_timers(&*tagbar));
+        drop(tagbar);
+        assert!((*t).tagbar.borrow().is_none());
         assert_eq!(ipynb_tagbar_shown(&*t), 0);
         assert!(ipynb_tagbar_list(&*t).is_null());
         assert_eq!(ipynb_tagbar_has_focus(&*t), 0);

@@ -206,13 +206,11 @@ fn key(k: c_int) -> c_uint {
 }
 
 fn tagbar_has_focus(t: &IpynbTab) -> bool {
-    // SAFETY: the tab, alive (borrowed)
-    unsafe { ipynb_tagbar_has_focus(t) != 0 }
+    ipynb_tagbar_has_focus(t) != 0
 }
 
 fn tagbar_toggle(t: &IpynbTab) {
-    // SAFETY: the tab, alive (borrowed)
-    unsafe { ipynb_tagbar_toggle(t) }
+    ipynb_tagbar_toggle(t)
 }
 
 fn on_key(t: &IpynbTab, ctrl: &gtk4::EventControllerKey, keyval: gtk4::gdk::Key, state: gtk4::gdk::ModifierType) -> bool {
@@ -296,8 +294,7 @@ fn on_key(t: &IpynbTab, ctrl: &gtk4::EventControllerKey, keyval: gtk4::gdk::Key,
 fn close_tab(t: &IpynbTab) {
     let app = t.app();
     ipynb_run_stop(t);
-    // SAFETY: the tab, alive (borrowed)
-    unsafe { ipynb_tagbar_release(t) };
+    ipynb_tagbar_release(t);
     ipynb_tab_save_now(t);
     t.closed.set(1);
     let Some(root) = t.root.widget() else { return }; // held to the end
@@ -336,8 +333,7 @@ unsafe extern "C" fn on_menu_close(child: *mut Widget, _data: *mut c_void) {
 fn on_root_destroy(widget: &gtk4::Widget, t: &IpynbTab) {
     ipynb_run_stop(t);
     ipynb_complete_release(t);
-    // SAFETY: the tab, alive (borrowed)
-    unsafe { ipynb_tagbar_release(t) };
+    ipynb_tagbar_release(t);
     // Closed first: its bar and labels may be gone already (a root destroyed
     // after its children), nothing shown
     t.closed.set(1);
@@ -433,9 +429,7 @@ fn tab_new(app: *mut AppData, name: &[u8], path: Option<&[u8]>, dir: &[u8], d: B
     scroll.set_child(Some(&cells));
     scroll.set_hexpand(true);
     t.scroll.put(&scroll);
-    // SAFETY: the tab being built; a live widget; the GtkPaned returned
-    // (floating) owned from here
-    let paned: gtk4::Widget = unsafe { from_glib_none(ipynb_tagbar_wrap(t, scroll.upcast_ref::<gtk4::Widget>().to_glib_none().0)) };
+    let paned = ipynb_tagbar_wrap(t, scroll.upcast_ref());
     paned.set_vexpand(true);
     page.append(&paned);
 
@@ -481,8 +475,8 @@ fn tab_new(app: *mut AppData, name: &[u8], path: Option<&[u8]>, dir: &[u8], d: B
     t.focus_after.set(0);
     rebuild(t);
     // Shown as in a new editor tab (Preferences → Editor)
-    // SAFETY: the application (step 6: still raw); the tab, alive (held)
-    unsafe { ipynb_tagbar_set_shown(t, (*app).settings.tagbar) };
+    // SAFETY: the application (step 6: still raw)
+    ipynb_tagbar_set_shown(t, unsafe { (*app).settings.tagbar });
     t.set_status(
         &if path.is_some() { tr("Saved") } else { tr("Not saved yet (Ctrl+S to choose a file)") }.to_string_lossy(),
         false,

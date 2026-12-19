@@ -185,8 +185,7 @@ fn set_current(t: &IpynbTab, index: c_uint) {
             cell.remove_css_class("ipynb-current");
         }
     }
-    // SAFETY: the tab, alive (borrowed)
-    unsafe { ipynb_tagbar_cursor_moved(t) };
+    ipynb_tagbar_cursor_moved(t);
 }
 
 /// widget (of the cell at index) focused: that cell is the current one

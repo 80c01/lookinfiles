@@ -92,7 +92,8 @@ pub struct IpynbTab {
     pub timing_source: Source,
     /// The completion state, owned here but known only to ipynb_complete
     pub complete: std::cell::RefCell<Option<Rc<dyn std::any::Any>>>,
-    pub tagbar: Cell<*mut c_void>,
+    /// The tagbar, owned by its widget and known only to ipynb_tagbar
+    pub tagbar: std::cell::RefCell<Option<std::rc::Weak<dyn std::any::Any>>>,
     pub chord_k: Cell<Gboolean>,
 }
 
@@ -156,7 +157,7 @@ impl IpynbTab {
             timings: Default::default(),
             timing_source: Default::default(),
             complete: Default::default(),
-            tagbar: Cell::new(null_mut()),
+            tagbar: Default::default(),
             chord_k: Cell::new(0),
         }
     }

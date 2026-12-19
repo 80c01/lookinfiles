@@ -178,7 +178,9 @@ fn buttons() {
         // The headings: the tab's tagbar (ipynb_tagbar.rs) shown and hidden
         go::g_object_ref((*t).scroll.get().cast());
         g::gtk_box_remove((*t).root.get().cast(), (*t).scroll.get());
-        g::gtk_box_prepend((*t).root.get().cast(), ipynb_tagbar_wrap(&*t, (*t).scroll.get()));
+        let scroll: gtk4::Widget = gtk4::glib::translate::from_glib_none((*t).scroll.get());
+        let paned = ipynb_tagbar_wrap(&*t, &scroll);
+        g::gtk_box_prepend((*t).root.get().cast(), gtk4::glib::translate::ToGlibPtr::to_glib_none(&paned).0);
         go::g_object_unref((*t).scroll.get().cast());
         click(bar, "Show / Hide the Headings (Ctrl+K Ctrl+O)");
         assert!(ipynb_tagbar_shown(&*t) != 0);
