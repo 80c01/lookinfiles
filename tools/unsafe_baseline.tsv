@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	10099	13674	1937	0	0	80
+# total	10088	13653	1923	0	0	79
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -11,8 +11,8 @@ rust/lookin/src/canvas/canvas_view.rs	25	40	12	0	0	0
 rust/lookin/src/capi.rs	0	21	0	0	0	0
 rust/lookin/src/chrome/command_palette.rs	65	121	2	0	0	0
 rust/lookin/src/chrome/diagnostics_tab.rs	18	27	4	0	0	0
-rust/lookin/src/chrome/help.rs	7	8	2	0	0	0
-rust/lookin/src/chrome/help_guide.rs	19	20	3	0	0	0
+rust/lookin/src/chrome/help.rs	6	8	2	0	0	0
+rust/lookin/src/chrome/help_guide.rs	18	20	3	0	0	0
 rust/lookin/src/chrome/launcher_tab.rs	10	17	6	0	0	0
 rust/lookin/src/chrome/new_tab_menu.rs	3	7	1	0	0	0
 rust/lookin/src/chrome/preferences.rs	8	9	4	0	0	0
@@ -151,7 +151,7 @@ rust/lookin/src/games/game_pacman.rs	1	4	0	0	0	0
 rust/lookin/src/games/game_space.rs	2	4	0	0	0	0
 rust/lookin/src/games/game_tetris.rs	1	4	0	0	0	0
 rust/lookin/src/games/game_zork.rs	0	3	0	0	0	0
-rust/lookin/src/games/games.rs	19	45	16	0	0	1
+rust/lookin/src/games/games.rs	9	23	2	0	0	0
 rust/lookin/src/gdk.rs	2	0	0	0	0	0
 rust/lookin/src/gettext.rs	8	13	0	0	0	0
 rust/lookin/src/git/git_changes.rs	3	3	0	0	0	0
@@ -418,7 +418,7 @@ rust/lookin/tests/unit/games/game_pacman.rs	4	0	0	0	0	0
 rust/lookin/tests/unit/games/game_space.rs	4	0	0	0	0	0
 rust/lookin/tests/unit/games/game_tetris.rs	4	0	0	0	0	0
 rust/lookin/tests/unit/games/game_zork.rs	11	14	0	0	0	0
-rust/lookin/tests/unit/games/games.rs	25	20	1	0	0	0
+rust/lookin/tests/unit/games/games.rs	26	21	1	0	0	0
 rust/lookin/tests/unit/git/git_changes.rs	6	8	2	0	0	0
 rust/lookin/tests/unit/git/git_code_view.rs	3	3	0	0	0	0
 rust/lookin/tests/unit/git/git_commit_box.rs	5	6	0	0	0	0

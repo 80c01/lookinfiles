@@ -451,8 +451,7 @@ fn close_page(app: *mut AppData) {
 fn on_key(hg: &HelpGuide, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
     use glib::Propagation::{Proceed, Stop};
     let app = hg.app;
-    // SAFETY: the application
-    if unsafe { games_check_help_key(app, keyval.into_glib(), state.bits()) } != 0 {
+    if games_check_help_key(app, keyval, state) {
         return Stop;
     }
     let mut next = nav::PREFIX_NONE;

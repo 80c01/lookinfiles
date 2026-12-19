@@ -659,8 +659,7 @@ fn on_help_key_press(app: *mut AppData, keyval: gdk::Key, state: gdk::ModifierTy
         unsafe { toggle_help_panel(app) };
         return true;
     }
-    // SAFETY: the application
-    unsafe { games_check_help_key(app, keyval.into_glib() as c_uint, state.bits()) != 0 }
+    games_check_help_key(app, keyval, state)
 }
 
 /// Build internal help panel toggled by '?' or the '? Help' top bar button

@@ -2,16 +2,12 @@
 //! games listed in the explorer's Games view with their preview summaries,
 //! and the game tabs of the notebook (launched, closed, kept with their
 //! workspace while another one is shown).
-//!
-//! Written on the C API of GTK, as the C was.
 
-use crate::explorer::explorer_tree::{explorer_tree_clear, explorer_tree_get_root, explorer_tree_toggle_expanded};
-use crate::explorer::tree_nav::{explorer_set_view, reveal_row, select_first_row, tree_nav_block_selection_handler,
-                                tree_nav_selected, tree_nav_unblock_selection_handler};
-use crate::core::app_events::{app_emit, app_notice};
+use crate::core::app_events::{app_emit, notice};
 use crate::core::app_types::{AppData, VirtualLayout};
-use crate::explorer::explorer_row::{explorer_row_append, explorer_row_append_container, explorer_row_find_by_path,
-                                    explorer_row_is, ExplorerRow};
+use crate::explorer::explorer_row::{ExplorerRow, RowObj};
+use crate::explorer::tree_nav::{block_selection_handler, tree_nav_reveal, tree_nav_select_first, tree_nav_selected_row,
+                                tree_nav_set_view, tree_nav_tree};
 use crate::games::game_cards::game_cards_create_tab;
 use crate::games::game_chess::game_chess_create_tab;
 use crate::games::game_fighter::game_fighter_create_tab;
@@ -19,23 +15,20 @@ use crate::games::game_pacman::game_pacman_create_tab;
 use crate::games::game_space::game_space_create_tab;
 use crate::games::game_tetris::game_tetris_create_tab;
 use crate::games::game_zork::game_zork_create_tab;
-use crate::gettext::{ctr_static, tr};
-use crate::theme::icons::glyph_image_new;
+use crate::gettext::{ctr_static_cstr, tr};
+use crate::gtk_glue::{get_data_ptr, rust_data, set_data_ptr, set_rust_data, take_c};
+use crate::theme::icons::glyph_image;
 use crate::theme::palette::{palette_color, PAL_ACCENT_FG};
-use crate::widgets::focus_route::focus_route_mark_focus;
-use gtk4::ffi as gtk;
-use gtk4::gdk::ffi as gdk;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
+use crate::widgets::focus_route::mark_focus;
+use gtk4 as gtk;
+use gtk4::gdk;
+use gtk4::glib;
+use gtk4::glib::translate::{from_glib_none, IntoGlibPtr, ToGlibPtr};
+use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
-use std::ptr::null_mut;
+use std::ffi::{c_char, c_int, c_void, CStr};
+use std::rc::Rc;
 use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
-
-type Widget = gtk::GtkWidget;
-type Gboolean = glib::gboolean;
-const TRUE: Gboolean = 1;
-const FALSE: Gboolean = 0;
 
 use crate::core::app_types::SIDEBAR_VIEW_GAMES;
 
@@ -57,36 +50,53 @@ fn history_reset() {
     HISTORY.with(|h| h.borrow_mut().clear());
 }
 
-/// # Safety
-/// `app` is NULL or the application's data.
-pub unsafe extern "C" fn games_init(app: *mut AppData) {
-    if app.is_null() {
-        return;
-    }
-    (*app).game_mode_unlocked = FALSE;
-    (*app).game_mode_just_unlocked = FALSE;
+/// The application's state (AppData stays a raw pointer until step 6)
+fn app_mut<'a>(app: *mut AppData) -> Option<&'a mut AppData> {
+    // SAFETY: the callers pass NULL or the application, alive while its
+    // widgets are; no other reference to it is held across the uses
+    unsafe { app.as_mut() }
 }
 
-const fn key(k: c_int) -> c_uint {
-    k as c_uint
+fn emit(app: *mut AppData, event: c_int) {
+    // SAFETY: the application
+    unsafe { app_emit(app, event) };
+}
+
+/// A widget of the application (NULL: None)
+fn widget_of(w: *mut gtk::ffi::GtkWidget) -> Option<gtk::Widget> {
+    // SAFETY: NULL or a live widget of the window (not floating: placed)
+    (!w.is_null()).then(|| unsafe { from_glib_none(w) })
+}
+
+/// The application's preview notebook
+fn notebook_of(app: *mut AppData) -> Option<gtk::Notebook> {
+    widget_of(app_mut(app)?.notebook).and_then(|w| w.downcast().ok())
+}
+
+/// `app` NULL or the application's data
+pub fn games_init(app: *mut AppData) {
+    let Some(a) = app_mut(app) else { return };
+    a.game_mode_unlocked = 0;
+    a.game_mode_just_unlocked = 0;
 }
 
 /// The token of a key of the sequence: U, D, L, R, A, B, E (Enter), X (other)
-fn token_of(keyval: c_uint) -> u8 {
-    let is = |keys: &[c_int]| keys.iter().any(|&k| keyval == key(k));
-    if is(&[gdk::GDK_KEY_Up, gdk::GDK_KEY_KP_Up, gdk::GDK_KEY_k, gdk::GDK_KEY_K]) {
+fn token_of(keyval: gdk::Key) -> u8 {
+    use gdk::Key;
+    let is = |keys: &[Key]| keys.contains(&keyval);
+    if is(&[Key::Up, Key::KP_Up, Key::k, Key::K]) {
         b'U'
-    } else if is(&[gdk::GDK_KEY_Down, gdk::GDK_KEY_KP_Down, gdk::GDK_KEY_j, gdk::GDK_KEY_J]) {
+    } else if is(&[Key::Down, Key::KP_Down, Key::j, Key::J]) {
         b'D'
-    } else if is(&[gdk::GDK_KEY_Left, gdk::GDK_KEY_KP_Left, gdk::GDK_KEY_h, gdk::GDK_KEY_H]) {
+    } else if is(&[Key::Left, Key::KP_Left, Key::h, Key::H]) {
         b'L'
-    } else if is(&[gdk::GDK_KEY_Right, gdk::GDK_KEY_KP_Right, gdk::GDK_KEY_l, gdk::GDK_KEY_L]) {
+    } else if is(&[Key::Right, Key::KP_Right, Key::l, Key::L]) {
         b'R'
-    } else if is(&[gdk::GDK_KEY_a, gdk::GDK_KEY_A]) {
+    } else if is(&[Key::a, Key::A]) {
         b'A'
-    } else if is(&[gdk::GDK_KEY_b, gdk::GDK_KEY_B]) {
+    } else if is(&[Key::b, Key::B]) {
         b'B'
-    } else if is(&[gdk::GDK_KEY_Return, gdk::GDK_KEY_KP_Enter, gdk::GDK_KEY_ISO_Enter, gdk::GDK_KEY_space]) {
+    } else if is(&[Key::Return, Key::KP_Enter, Key::ISO_Enter, Key::space]) {
         b'E'
     } else {
         b'X'
@@ -97,37 +107,33 @@ fn token_of(keyval: c_uint) -> u8 {
 /// (Up Up Down Down Left Right Left Right A B Return, or B A Return)
 /// unlocks the Games mode. The sequence restarts when a key comes more than
 /// SEQUENCE_KEY_TIMEOUT_US after the previous one, and must be typed within
-/// SEQUENCE_TOTAL_TIMEOUT_US.
-///
-/// # Safety
-/// `app` is NULL or the application's data.
-pub unsafe extern "C" fn games_check_help_key(app: *mut AppData, keyval: c_uint, state: gdk::GdkModifierType)
-                                              -> Gboolean {
+/// SEQUENCE_TOTAL_TIMEOUT_US. `app` NULL or the application's data.
+pub fn games_check_help_key(app: *mut AppData, keyval: gdk::Key, state: gdk::ModifierType) -> bool {
+    use gdk::Key;
     if app.is_null() {
-        return FALSE;
+        return false;
     }
 
     // Ignored when Ctrl, Alt or Super are held
-    if state & (gdk::GDK_CONTROL_MASK | gdk::GDK_ALT_MASK | gdk::GDK_SUPER_MASK) != 0 {
+    if state.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SUPER_MASK) {
         history_reset();
-        return FALSE;
+        return false;
     }
 
     // Modifiers pressed alone do not reset the history
-    let modifiers = [gdk::GDK_KEY_Shift_L, gdk::GDK_KEY_Shift_R, gdk::GDK_KEY_Control_L, gdk::GDK_KEY_Control_R,
-                     gdk::GDK_KEY_Alt_L, gdk::GDK_KEY_Alt_R, gdk::GDK_KEY_Super_L, gdk::GDK_KEY_Super_R,
-                     gdk::GDK_KEY_Caps_Lock, gdk::GDK_KEY_Num_Lock];
-    if modifiers.iter().any(|&k| keyval == key(k)) {
-        return FALSE;
+    let modifiers = [Key::Shift_L, Key::Shift_R, Key::Control_L, Key::Control_R, Key::Alt_L, Key::Alt_R, Key::Super_L,
+                     Key::Super_R, Key::Caps_Lock, Key::Num_Lock];
+    if modifiers.contains(&keyval) {
+        return false;
     }
 
     let token = token_of(keyval);
     if token == b'X' {
         history_reset();
-        return FALSE;
+        return false;
     }
 
-    let now = glib::g_get_monotonic_time();
+    let now = glib::monotonic_time();
     let matched = HISTORY.with(|h| {
         let mut h = h.borrow_mut();
         if let Some(&(_, last)) = h.last() {
@@ -148,44 +154,47 @@ pub unsafe extern "C" fn games_check_help_key(app: *mut AppData, keyval: c_uint,
         matched
     });
     if !matched {
-        return FALSE;
+        return false;
     }
 
-    let a = &mut *app;
-    a.game_mode_unlocked = TRUE;
-    a.game_mode_just_unlocked = TRUE;
-    if a.current_ws >= 0 && a.current_ws < a.num_workspaces {
-        a.workspaces[a.current_ws as usize].games_unlocked = TRUE;
-    }
+    let (help_window, left_vbox) = {
+        let Some(a) = app_mut(app) else { return false };
+        a.game_mode_unlocked = 1;
+        a.game_mode_just_unlocked = 1;
+        if a.current_ws >= 0 && a.current_ws < a.num_workspaces {
+            a.workspaces[a.current_ws as usize].games_unlocked = 1;
+        }
+        (widget_of(a.help_window), widget_of(a.left_vbox))
+    };
 
     // The keyboard shortcuts cheat sheet closed if open
-    if !a.help_window.is_null() && gtk::gtk_widget_get_visible(a.help_window) != FALSE {
-        gtk::gtk_widget_set_visible(a.help_window, FALSE);
-        app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+    if let Some(help) = help_window.filter(|h| h.is_visible()) {
+        help.set_visible(false);
+        emit(app, APP_EVENT_LAYOUT_REBUILT);
     }
 
     // The explorer panel shown
-    if !a.left_vbox.is_null() && gtk::gtk_widget_get_visible(a.left_vbox) == FALSE {
-        gtk::gtk_widget_set_visible(a.left_vbox, TRUE);
-        app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+    if let Some(left) = left_vbox.filter(|l| !l.is_visible()) {
+        left.set_visible(true);
+        emit(app, APP_EVENT_LAYOUT_REBUILT);
     }
 
     // The notebook back from the user guide to page 0 (Preview) for the game details
-    if !a.notebook.is_null() {
-        gtk::gtk_notebook_set_current_page(a.notebook.cast(), 0);
+    if let Some(nb) = notebook_of(app) {
+        nb.set_current_page(Some(0));
     }
 
     // The sidebar on the Games view
-    explorer_set_view(app, SIDEBAR_VIEW_GAMES);
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    tree_nav_set_view(app, SIDEBAR_VIEW_GAMES);
+    emit(app, APP_EVENT_CHROME_CHANGED);
     games_refresh(app);
 
-    if !(*app).tree_view.is_null() {
-        gtk::gtk_widget_grab_focus((*app).tree_view);
+    if let Some(tree_view) = app_mut(app).and_then(|a| widget_of(a.tree_view)) {
+        tree_view.grab_focus();
     }
 
-    app_notice(app, tr("★ Game Mode Unlocked! Select a game to play ★").as_ptr(), FALSE);
-    TRUE
+    notice(app, Some(tr("★ Game Mode Unlocked! Select a game to play ★").as_bytes()), false);
+    true
 }
 const SUMMARIES: [(&str, &str); 10] = [
     ("game_folder:cards", concat!(
@@ -360,198 +369,154 @@ const SUMMARIES: [(&str, &str); 10] = [
 ];
 
 /// The glyph of a game's row and its badge: its genre (or count) in the
-/// accent colour (the empty ones the row was made with freed: the C leaked
-/// them)
-unsafe fn set_badge(row: *mut ExplorerRow, glyph: &CStr, text: *const c_char) {
-    glib::g_free((*row).glyph.cast());
-    (*row).glyph = glib::g_strdup(glyph.as_ptr());
-    glib::g_free((*row).badge.cast());
-    (*row).badge = glib::g_markup_printf_escaped(c"<span foreground=\"%s\">%s</span>".as_ptr(),
-                                                 palette_color(PAL_ACCENT_FG as c_int).as_ptr(), text);
+/// accent colour
+fn set_game_badge(row: &RowObj, glyph: &str, text: &[u8]) {
+    row.set_glyph(glyph);
+    let color = palette_color(PAL_ACCENT_FG as c_int);
+    let text = String::from_utf8_lossy(text);
+    row.set_badge(format!("<span foreground=\"{}\">{}</span>", glib::markup_escape_text(color.as_str()),
+                          glib::markup_escape_text(&text)));
 }
 
-unsafe fn game_row(parent: *mut ExplorerRow, name: &CStr, label: *const c_char, path: &CStr, genre: *const c_char)
-                   -> *mut ExplorerRow {
-    let row = explorer_row_append(parent, c"game".as_ptr(), name.as_ptr(), label, path.as_ptr());
-    set_badge(row, c"applications-games", genre);
-    row
+fn game_row(parent: &RowObj, name: &str, label: &[u8], path: &str, genre: &CStr) {
+    if let Some(row) = parent.append("game", name, label, path) {
+        set_game_badge(&row, "applications-games", genre.to_bytes());
+    }
 }
 
 /// The games, appended to the explorer's root
-///
-/// # Safety
-/// `root` is NULL or a row of the explorer.
-pub unsafe extern "C" fn games_append_rows(root: *mut ExplorerRow, _app: *mut AppData) {
-    if root.is_null() {
-        return;
-    }
+pub fn games_append_rows(root: &RowObj) {
     let chess = tr("Chess");
     let cards = tr("Card Games");
     let count = tr("3 games");
     let solitaire = tr("Klondike Solitaire");
     let memory = tr("Memory Match");
 
-    game_row(root, c"pacman", c"Pac-Man".as_ptr(), c"game:pacman", ctr_static("game genre", "Arcade"));
-    game_row(root, c"tetris", c"Tetris".as_ptr(), c"game:tetris", ctr_static("game genre", "Puzzle"));
-    game_row(root, c"space_commander", c"Space Commander".as_ptr(), c"game:space_commander",
-             ctr_static("game genre", "Arcade"));
-    game_row(root, c"street_fighter", c"Street Fighter".as_ptr(), c"game:street_fighter",
-             ctr_static("game genre", "Fighting"));
-    game_row(root, c"chess", chess.as_ptr(), c"game:chess", ctr_static("game genre", "Board"));
+    game_row(root, "pacman", b"Pac-Man", "game:pacman", ctr_static_cstr("game genre", "Arcade"));
+    game_row(root, "tetris", b"Tetris", "game:tetris", ctr_static_cstr("game genre", "Puzzle"));
+    game_row(root, "space_commander", b"Space Commander", "game:space_commander", ctr_static_cstr("game genre", "Arcade"));
+    game_row(root, "street_fighter", b"Street Fighter", "game:street_fighter", ctr_static_cstr("game genre", "Fighting"));
+    game_row(root, "chess", chess.as_bytes(), "game:chess", ctr_static_cstr("game genre", "Board"));
 
     // Card games: an expandable folder
-    let folder = explorer_row_append_container(root, c"game_folder".as_ptr(), c"card_games".as_ptr(), cards.as_ptr(),
-                                               c"game_folder:cards".as_ptr());
-    set_badge(folder, c"folder", count.as_ptr());
-    game_row(folder, c"cards_blackjack", c"Blackjack (21)".as_ptr(), c"game:cards_blackjack",
-             ctr_static("game genre", "Cards"));
-    game_row(folder, c"cards_solitaire", solitaire.as_ptr(), c"game:cards_solitaire", ctr_static("game genre", "Cards"));
-    game_row(folder, c"cards_memory", memory.as_ptr(), c"game:cards_memory", ctr_static("game genre", "Cards"));
+    if let Some(folder) = root.append_container("game_folder", "card_games", cards.as_bytes(), "game_folder:cards") {
+        set_game_badge(&folder, "folder", count.as_bytes());
+        game_row(&folder, "cards_blackjack", b"Blackjack (21)", "game:cards_blackjack", ctr_static_cstr("game genre", "Cards"));
+        game_row(&folder, "cards_solitaire", solitaire.as_bytes(), "game:cards_solitaire", ctr_static_cstr("game genre", "Cards"));
+        game_row(&folder, "cards_memory", memory.as_bytes(), "game:cards_memory", ctr_static_cstr("game genre", "Cards"));
+    }
 
-    game_row(root, c"zork", c"Zork: The Great Underground Empire".as_ptr(), c"game:zork",
-             ctr_static("game genre", "Adventure"));
+    game_row(root, "zork", b"Zork: The Great Underground Empire", "game:zork", ctr_static_cstr("game genre", "Adventure"));
 }
 
 /// The Games view filled again, the selection kept when it still is there
-///
-/// # Safety
-/// `app` is NULL or the application's data.
-pub unsafe extern "C" fn games_refresh(app: *mut AppData) {
-    if app.is_null() || (*app).tree.is_null() || (*app).sidebar_view != SIDEBAR_VIEW_GAMES {
+/// (`app` NULL or the application's data)
+pub fn games_refresh(app: *mut AppData) {
+    let Some(a) = app_mut(app) else { return };
+    if a.sidebar_view != SIDEBAR_VIEW_GAMES {
         return;
     }
+    let Some(tree) = tree_nav_tree(app) else { return };
 
-    let selected = tree_nav_selected(app);
-    let sel_path = if !selected.is_null() && *(*selected).path != 0 {
-        Some(CStr::from_ptr((*selected).path).to_owned())
-    } else {
-        None
-    };
+    let sel_path = tree_nav_selected_row(app).map(|r| r.path_bytes()).filter(|p| !p.is_empty());
 
-    tree_nav_block_selection_handler(app);
-    explorer_tree_clear((*app).tree);
-    games_append_rows(explorer_tree_get_root((*app).tree), app);
-    tree_nav_unblock_selection_handler(app);
+    block_selection_handler(app, true);
+    tree.clear();
+    games_append_rows(&tree.root());
+    block_selection_handler(app, false);
 
-    let row = explorer_row_find_by_path(explorer_tree_get_root((*app).tree),
-                                        sel_path.as_ref().map_or(std::ptr::null(), |p| p.as_ptr()));
-    if row.is_null() || reveal_row(app, row) == FALSE {
-        select_first_row(app);
+    let row = sel_path.and_then(|p| tree.root().find_by_path(p));
+    if !row.is_some_and(|row| tree_nav_reveal(app, &row)) {
+        tree_nav_select_first(app);
     }
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    emit(app, APP_EVENT_CHROME_CHANGED);
 }
 
-/// The preview summary card of a game's row (newly allocated)
+/// The preview summary card of a game's row
+pub fn games_preview_summary(row: &RowObj) -> String {
+    let path = row.path_bytes();
+    if let Some((_, text)) = SUMMARIES.iter().find(|(prefix, _)| path.starts_with(prefix.as_bytes())) {
+        return text.to_string();
+    }
+    String::from_utf8_lossy(&crate::glib::printf_s(&tr("Game: %s\nPress Enter to play!\n"), &row.name_bytes())).into_owned()
+}
+
+/// The preview summary card of a game's row (newly allocated), for the
+/// viewer
 ///
 /// # Safety
 /// `row` is NULL or a row of the explorer.
 pub unsafe extern "C" fn games_get_preview_summary(row: *mut ExplorerRow) -> *mut c_char {
-    if row.is_null() {
-        return null_mut();
+    match RowObj::from_raw(row) {
+        Some(row) => glib::GString::from(games_preview_summary(&row)).into_glib_ptr(),
+        None => std::ptr::null_mut(),
     }
-    let path = if (*row).path.is_null() { &[][..] } else { CStr::from_ptr((*row).path).to_bytes() };
-    if let Some((_, text)) = SUMMARIES.iter().find(|(prefix, _)| path.starts_with(prefix.as_bytes())) {
-        let text = CString::new(*text).unwrap_or_default();
-        return glib::g_strdup(text.as_ptr());
-    }
-    glib::g_strdup_printf(tr("Game: %s\nPress Enter to play!\n").as_ptr(), (*row).name)
 }
 
-/// The selected row run: a game launched, the card games folder opened or closed
-///
-/// # Safety
-/// `app` is NULL or the application's data.
-pub unsafe extern "C" fn games_activate_selected(app: *mut AppData) {
-    if app.is_null() || (*app).tree.is_null() {
+/// The selected row run: a game launched, the card games folder opened or
+/// closed (`app` NULL or the application's data)
+pub fn games_activate_selected(app: *mut AppData) {
+    let Some(tree) = tree_nav_tree(app) else { return };
+    let Some(row) = tree.selected() else { return };
+    if row.is("game_folder") {
+        tree.toggle_expanded(&row);
         return;
     }
-    let row = tree_nav_selected(app);
-    if row.is_null() {
-        return;
-    }
-    if explorer_row_is(row, c"game_folder".as_ptr()) != FALSE {
-        explorer_tree_toggle_expanded((*app).tree, row);
-        return;
-    }
-    games_launch(app, (*row).path);
+    games_launch(app, &row.path_bytes());
 }
 
-unsafe extern "C" fn on_game_tab_middle_click(gesture: *mut gtk::GtkGestureClick, _n_press: c_int, _x: f64, _y: f64,
-                                              user_data: *mut c_void) {
-    gtk::gtk_gesture_set_state(gesture.cast(), gtk::GTK_EVENT_SEQUENCE_CLAIMED);
-    let page: *mut Widget = user_data.cast();
-    let app: *mut AppData = gobject::g_object_get_data(page.cast(), c"app-data".as_ptr()).cast();
-    if !app.is_null() {
-        games_close_tab(app, page);
+/// A game tab closed (`app` NULL or the application's data)
+pub fn games_close_tab(app: *mut AppData, page: &gtk::Widget) {
+    let Some(nb) = notebook_of(app) else { return };
+    if let Some(i) = nb.page_num(page) {
+        nb.remove_page(Some(i));
     }
 }
 
-/// A game tab closed
-///
-/// # Safety
-/// `app` is NULL or the application's data; `page` NULL or a widget.
-pub unsafe extern "C" fn games_close_tab(app: *mut AppData, page: *mut Widget) {
-    if app.is_null() || (*app).notebook.is_null() || page.is_null() {
-        return;
-    }
-    let nb: *mut gtk::GtkNotebook = (*app).notebook.cast();
-    let num_pages = gtk::gtk_notebook_get_n_pages(nb);
-    for i in 0..num_pages {
-        if gtk::gtk_notebook_get_nth_page(nb, i) == page {
-            gtk::gtk_notebook_remove_page(nb, i);
-            break;
-        }
-    }
+fn is_game_tab(page: &gtk::Widget) -> bool {
+    !get_data_ptr(page, c"is-game-tab").is_null()
 }
 
-unsafe fn is_game_tab(page: *mut Widget) -> bool {
-    !gobject::g_object_get_data(page.cast(), c"is-game-tab".as_ptr()).is_null()
+/// The game id of a game tab ("game:chess"...)
+pub fn games_tab_id(page: &gtk::Widget) -> Option<String> {
+    rust_data::<_, String>(page, "game-id").map(|id| id.as_ref().clone())
 }
 
-/// The tab shown closed when it is a game's: whether it was
-///
-/// # Safety
-/// `app` is NULL or the application's data.
-pub unsafe extern "C" fn games_tab_close_shown(app: *mut AppData) -> Gboolean {
-    if app.is_null() || (*app).notebook.is_null() {
-        return FALSE;
+/// The tab shown closed when it is a game's: whether it was (`app` NULL or
+/// the application's data)
+pub fn games_tab_close_shown(app: *mut AppData) -> bool {
+    let Some(nb) = notebook_of(app) else { return false };
+    let Some(page) = nb.current_page().and_then(|cur| nb.nth_page(Some(cur))) else { return false };
+    if is_game_tab(&page) {
+        games_close_tab(app, &page);
+        return true;
     }
-    let nb: *mut gtk::GtkNotebook = (*app).notebook.cast();
-    let cur = gtk::gtk_notebook_get_current_page(nb);
-    if cur < 0 {
-        return FALSE;
-    }
-    let page = gtk::gtk_notebook_get_nth_page(nb, cur);
-    if !page.is_null() && is_game_tab(page) {
-        games_close_tab(app, page);
-        return TRUE;
-    }
-    FALSE
+    false
 }
 
-unsafe extern "C" fn unref_object(object: glib::gpointer) {
-    gobject::g_object_unref(object.cast());
+unsafe extern "C" fn unref_object(object: glib::ffi::gpointer) {
+    glib::gobject_ffi::g_object_unref(object.cast());
 }
 
 /// The game tabs of a workspace hidden: kept aside with it
 ///
 /// # Safety
 /// `app` is NULL or the application's data; `ws` NULL or one of its workspaces.
-pub unsafe extern "C" fn games_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() || (*app).notebook.is_null() {
-        return;
-    }
-    let nb: *mut gtk::GtkNotebook = (*app).notebook.cast();
-    for i in (0..gtk::gtk_notebook_get_n_pages(nb)).rev() {
-        let page = gtk::gtk_notebook_get_nth_page(nb, i);
-        if !is_game_tab(page) {
+pub unsafe fn games_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
+    let Some(nb) = notebook_of(app) else { return };
+    let Some(ws) = ws.as_mut() else { return };
+    for i in (0..nb.n_pages()).rev() {
+        let Some(page) = nb.nth_page(Some(i)) else { continue };
+        if !is_game_tab(&page) {
             continue;
         }
-        if (*ws).game_pages.is_null() {
-            (*ws).game_pages = glib::g_ptr_array_new_with_free_func(Some(unref_object));
+        if ws.game_pages.is_null() {
+            ws.game_pages = glib::ffi::g_ptr_array_new_with_free_func(Some(unref_object));
         }
-        glib::g_ptr_array_insert((*ws).game_pages, 0, gobject::g_object_ref(page.cast()).cast());
-        gtk::gtk_notebook_remove_page(nb, i);
+        // The array's reference
+        let raw: *mut gtk::ffi::GtkWidget = page.to_glib_full();
+        glib::ffi::g_ptr_array_insert(ws.game_pages, 0, raw.cast());
+        nb.remove_page(Some(i));
     }
 }
 
@@ -559,111 +524,108 @@ pub unsafe extern "C" fn games_workspace_hidden(app: *mut AppData, ws: *mut Virt
 ///
 /// # Safety
 /// `app` is NULL or the application's data; `ws` NULL or one of its workspaces.
-pub unsafe extern "C" fn games_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() || (*ws).game_pages.is_null() || (*app).notebook.is_null() {
+pub unsafe fn games_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
+    let Some(nb) = notebook_of(app) else { return };
+    let Some(ws) = ws.as_mut() else { return };
+    let pages = ws.game_pages;
+    if pages.is_null() {
         return;
     }
-    let nb: *mut gtk::GtkNotebook = (*app).notebook.cast();
-    let pages = (*ws).game_pages;
     for i in 0..(*pages).len as usize {
-        let page: *mut Widget = (*(*pages).pdata.add(i)).cast();
-        gtk::gtk_notebook_append_page(nb, page, gobject::g_object_get_data(page.cast(), c"game-tab-label".as_ptr()).cast());
+        let page: gtk::Widget = from_glib_none((*(*pages).pdata.add(i)).cast::<gtk::ffi::GtkWidget>());
+        let label = rust_data::<_, gtk::Widget>(&page, "game-tab-label");
+        nb.append_page(&page, label.as_deref());
     }
-    glib::g_ptr_array_unref(pages);
-    (*ws).game_pages = null_mut();
+    glib::ffi::g_ptr_array_unref(pages);
+    ws.game_pages = std::ptr::null_mut();
 }
 
 /// A workspace removed: its game tabs too
 ///
 /// # Safety
 /// `app` is NULL or the application's data; `ws` NULL or one of its workspaces.
-pub unsafe extern "C" fn games_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() {
+pub unsafe fn games_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
+    let Some(a) = app.as_mut() else { return };
+    if ws.is_null() {
         return;
     }
-    let a = &mut *app;
     if a.current_ws >= 0 && a.current_ws < a.num_workspaces && ws == &mut a.workspaces[a.current_ws as usize] as *mut _ {
         games_workspace_hidden(app, ws);
     }
     if !(*ws).game_pages.is_null() {
-        glib::g_ptr_array_unref((*ws).game_pages);
-        (*ws).game_pages = null_mut();
+        glib::ffi::g_ptr_array_unref((*ws).game_pages);
+        (*ws).game_pages = std::ptr::null_mut();
     }
 }
 
-type PressHandler = unsafe extern "C" fn(*mut gtk::GtkGestureClick, c_int, f64, f64, *mut c_void);
+/// The widget of a game tab that takes the focus
+fn focus_widget_of(page: &gtk::Widget) -> Option<gtk::Widget> {
+    widget_of(get_data_ptr(page, c"game-focus-widget").cast())
+}
 
-/// A game launched in a tab, or its tab shown when it is open
-///
-/// # Safety
-/// `app` is NULL or the application's data; `game_id` NULL or a nul-terminated string.
-pub unsafe extern "C" fn games_launch(app: *mut AppData, game_id: *const c_char) {
-    if app.is_null() || (*app).notebook.is_null() || game_id.is_null() {
-        return;
-    }
-    let nb: *mut gtk::GtkNotebook = (*app).notebook.cast();
-    let id = CStr::from_ptr(game_id);
+/// A game launched in a tab, or its tab shown when it is open (`app` NULL
+/// or the application's data)
+pub fn games_launch(app: *mut AppData, game_id: &[u8]) {
+    let Some(nb) = notebook_of(app) else { return };
+    let id = String::from_utf8_lossy(game_id).into_owned();
 
     // Already open in a tab: shown
-    for i in 0..gtk::gtk_notebook_get_n_pages(nb) {
-        let page = gtk::gtk_notebook_get_nth_page(nb, i);
-        let existing: *const c_char = gobject::g_object_get_data(page.cast(), c"game-id".as_ptr()).cast();
-        if !existing.is_null() && CStr::from_ptr(existing) == id {
-            gtk::gtk_notebook_set_current_page(nb, i);
-            let game_widget: *mut Widget =
-                gobject::g_object_get_data(page.cast(), c"game-focus-widget".as_ptr()).cast();
-            if !game_widget.is_null() {
-                gtk::gtk_widget_grab_focus(game_widget);
+    for i in 0..nb.n_pages() {
+        let Some(page) = nb.nth_page(Some(i)) else { continue };
+        if games_tab_id(&page).as_deref() == Some(id.as_str()) {
+            nb.set_current_page(Some(i));
+            if let Some(w) = focus_widget_of(&page) {
+                w.grab_focus();
             }
             return;
         }
     }
 
-    let (tab_content, tab_title): (*mut Widget, CString) = match id.to_bytes() {
-        b"game:pacman" => (game_pacman_create_tab(app), c"Pac-Man".into()),
-        b"game:tetris" => (game_tetris_create_tab(app), c"Tetris".into()),
-        b"game:space_commander" => (game_space_create_tab(app), c"Space Commander".into()),
-        b"game:street_fighter" => (game_fighter_create_tab(app), c"Street Fighter".into()),
-        b"game:chess" => (game_chess_create_tab(app), tr("Chess")),
-        b"game:cards_blackjack" => (game_cards_create_tab(app, Some("blackjack")), c"Blackjack".into()),
-        b"game:cards_solitaire" => (game_cards_create_tab(app, Some("solitaire")), tr("Solitaire")),
-        b"game:cards_memory" => (game_cards_create_tab(app, Some("memory")), tr("Memory Match")),
-        b"game:zork" => (game_zork_create_tab(app), c"Zork".into()),
+    let (tab_content, tab_title): (*mut gtk::ffi::GtkWidget, String) = match id.as_str() {
+        "game:pacman" => (game_pacman_create_tab(app), "Pac-Man".into()),
+        "game:tetris" => (game_tetris_create_tab(app), "Tetris".into()),
+        "game:space_commander" => (game_space_create_tab(app), "Space Commander".into()),
+        "game:street_fighter" => (game_fighter_create_tab(app), "Street Fighter".into()),
+        "game:chess" => (game_chess_create_tab(app), tr("Chess").to_string_lossy().into_owned()),
+        "game:cards_blackjack" => (game_cards_create_tab(app, Some("blackjack")), "Blackjack".into()),
+        "game:cards_solitaire" => (game_cards_create_tab(app, Some("solitaire")), tr("Solitaire").to_string_lossy().into_owned()),
+        "game:cards_memory" => (game_cards_create_tab(app, Some("memory")), tr("Memory Match").to_string_lossy().into_owned()),
+        "game:zork" => (game_zork_create_tab(app), "Zork".into()),
         _ => return,
     };
     if tab_content.is_null() {
         return;
     }
+    // SAFETY: a new widget of a game (floating): sunk, held here
+    let content = unsafe { take_c(tab_content) };
 
-    let content: *mut gobject::GObject = tab_content.cast();
-    gobject::g_object_set_data(content, c"is-game-tab".as_ptr(), 1usize as *mut c_void);
-    gobject::g_object_set_data_full(content, c"game-id".as_ptr(), glib::g_strdup(game_id).cast(), Some(glib::g_free));
-    gobject::g_object_set_data(content, c"app-data".as_ptr(), app.cast());
+    set_data_ptr(&content, c"is-game-tab", 1usize as *mut c_void);
+    set_rust_data(&content, "game-id", Rc::new(id));
+    set_data_ptr(&content, c"app-data", app.cast());
 
     // Tab header: icon and title; closed with Ctrl+W or a middle click
-    let tab_header = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 6);
-    let icon = glyph_image_new(c"applications-games".as_ptr());
-    let label = gtk::gtk_label_new(tab_title.as_ptr());
-    gtk::gtk_box_append(tab_header.cast(), icon);
-    gtk::gtk_box_append(tab_header.cast(), label);
-    let mclick = gtk::gtk_gesture_click_new();
-    gtk::gtk_gesture_single_set_button(mclick.cast(), gdk::GDK_BUTTON_MIDDLE as c_uint);
-    gobject::g_signal_connect_data(mclick.cast(), c"released".as_ptr(),
-                                   Some(std::mem::transmute::<PressHandler, unsafe extern "C" fn()>(
-                                       on_game_tab_middle_click)),
-                                   tab_content.cast(), None, 0);
-    gtk::gtk_widget_add_controller(tab_header, mclick.cast());
+    let tab_header = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    tab_header.append(&glyph_image(Some(b"applications-games")));
+    tab_header.append(&gtk::Label::new(Some(&tab_title)));
+    let mclick = gtk::GestureClick::new();
+    mclick.set_button(gdk::BUTTON_MIDDLE);
+    let page = content.downgrade();
+    mclick.connect_released(move |gesture, _, _, _| {
+        gesture.set_state(gtk::EventSequenceState::Claimed);
+        if let Some(page) = page.upgrade() {
+            games_close_tab(app, &page);
+        }
+    });
+    tab_header.add_controller(mclick);
 
     // Kept with the page while its workspace is hidden
-    gobject::g_object_set_data_full(content, c"game-tab-label".as_ptr(), gobject::g_object_ref(tab_header.cast()).cast(),
-                                    Some(unref_object));
+    set_rust_data(&content, "game-tab-label", Rc::new(tab_header.clone().upcast::<gtk::Widget>()));
 
-    let page_idx = gtk::gtk_notebook_append_page(nb, tab_content, tab_header);
-    gtk::gtk_notebook_set_current_page(nb, page_idx);
+    let page_idx = nb.append_page(&content, Some(&tab_header));
+    nb.set_current_page(Some(page_idx));
 
-    let game_widget: *mut Widget = gobject::g_object_get_data(content, c"game-focus-widget".as_ptr()).cast();
-    if !game_widget.is_null() {
-        focus_route_mark_focus(game_widget);
-        gtk::gtk_widget_grab_focus(game_widget);
+    if let Some(w) = focus_widget_of(&content) {
+        mark_focus(&w);
+        w.grab_focus();
     }
 }
