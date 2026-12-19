@@ -32,7 +32,7 @@ use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::gettext::tr;
 use crate::glib::Gboolean;
 use crate::gtk_glue::adopt;
-use crate::theme::icons::icon_label_new;
+use crate::theme::icons::icon_label;
 use crate::theme::theme::theme_add_css_str;
 use gtk4 as gtk;
 use gtk4::gdk::ffi as gdk;
@@ -469,8 +469,7 @@ fn on_root_destroy(root: &gtk::Widget, p: &CanvasPage) {
 
 /// The tab label: the icon and the canvas name; its text label
 fn tab_label_new() -> (gtk::Widget, gtk::Label) {
-    // SAFETY: a new floating widget, sunk and held
-    let label: gtk::Widget = unsafe { from_glib_none(icon_label_new(c"document-edit".as_ptr(), c"Canvas".as_ptr())) };
+    let label: gtk::Widget = icon_label(c"document-edit", Some(c"Canvas")).upcast();
     let text = label.last_child().and_downcast::<gtk::Label>().unwrap_or_default();
     text.set_ellipsize(gtk::pango::EllipsizeMode::End);
     text.set_max_width_chars(TAB_MAX_CHARS);

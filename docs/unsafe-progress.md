@@ -7,9 +7,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 9659 | -10682 |
-| raw_ptr | 38798 | 13042 | -25756 |
-| extern_fn | 6957 | 1721 | -5236 |
+| unsafe | 20341 | 9631 | -10710 |
+| raw_ptr | 38798 | 13009 | -25789 |
+| extern_fn | 6957 | 1710 | -5247 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
 | transmute | 264 | 65 | -199 |
@@ -267,14 +267,14 @@ Progress = the share of `unsafe` + raw pointers gone from the 143 modules of lay
 | workspace/session_store.rs | 23 | 0 | 88 | 0 | safe |
 | workspace/tab_tree.rs | 13 | 0 | 24 | 0 | safe |
 
-## Step 5: widgets and features (layers 2 to 5): 63.9 %
+## Step 5: widgets and features (layers 2 to 5): 64.0 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 327 modules above layer 1 since the crates of step 5 came in (27689 then, 10008 now). 95 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 327 modules above layer 1 since the crates of step 5 came in (27689 then, 9964 now). 95 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
 | app/ | 2 | 0 | 109 | 110 |
-| canvas/ | 26 | 21 | 1874 | 75 |
+| canvas/ | 26 | 21 | 1874 | 74 |
 | chrome/ | 13 | 0 | 1817 | 595 |
 | clock/ | 1 | 1 | 199 | 0 |
 | code/ | 32 | 16 | 2978 | 501 |
@@ -297,7 +297,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 327 modules above 
 | sysmon/ | 3 | 0 | 310 | 186 |
 | tasks/ | 6 | 1 | 553 | 174 |
 | terminal/ | 6 | 0 | 741 | 473 |
-| theme/ | 5 | 3 | 244 | 86 |
+| theme/ | 5 | 3 | 244 | 43 |
 | tools/ | 2 | 1 | 14 | 14 |
 | vim/ | 14 | 12 | 405 | 19 |
 | widgets/ | 19 | 3 | 1493 | 571 |

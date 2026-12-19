@@ -6,16 +6,9 @@
 //! in a text buffer with a tag. Needs a display: skipped without one.
 
 use crate::support::display::{no_display, painted, render, window};
-use crate::support::{borrowed, cstr, owned, Suite};
-use gtk4::ffi as g;
-use gtk4::gdk::ffi as gdk;
-use gtk4::glib::gobject_ffi as gobject;
-use gtk4::glib::translate::FromGlibPtrNone;
+use crate::support::Suite;
 use gtk4::prelude::*;
 use lookin::theme::icons::*;
-use std::ffi::CString;
-use std::mem::MaybeUninit;
-use std::ptr::null;
 
 pub const SUITE: Suite = Suite {
     name: "icons",
@@ -30,161 +23,92 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-type W = *mut g::GtkWidget;
-
-fn c(s: &str) -> CString {
-    cstr(s)
-}
-
-/// The floating reference of a new widget sunk (g_object_ref_sink())
-fn sink(w: W) -> W {
-    // SAFETY: a new widget
-    unsafe { gobject::g_object_ref_sink(w.cast()) };
-    w
-}
-
-fn unref<T>(p: *mut T) {
-    // SAFETY: a reference the case holds
-    unsafe { gobject::g_object_unref(p.cast()) };
-}
-
-fn is_a(w: W, t: glib::ffi::GType) -> bool {
-    // SAFETY: NULL or a GObject
-    !w.is_null() && unsafe { gobject::g_type_check_instance_is_a(w.cast(), t) } != 0
-}
-
 /// The icon names of image
-fn names(image: W) -> String {
-    // SAFETY: image is a GtkImage
-    unsafe {
-        let icon = g::gtk_image_get_gicon(image.cast());
-        if icon.is_null() {
-            String::new()
-        } else {
-            owned(gtk4::gio::ffi::g_icon_to_string(icon)).unwrap()
-        }
-    }
+fn names(image: &impl IsA<gtk4::Widget>) -> String {
+    let image = image.dynamic_cast_ref::<gtk4::Image>().expect("an image");
+    image.gicon().map(|icon| IconExt::to_string(&icon).map(|s| s.to_string()).unwrap_or_default()).unwrap_or_default()
 }
 
 /// The names asked for, in order (GThemedIcon adds the plain names of the
 /// symbolic ones after them)
 #[track_caller]
-fn assert_names(image: W, expected: &str) {
+fn assert_names(image: &impl IsA<gtk4::Widget>, expected: &str) {
     let got = names(image);
     if !got.starts_with(expected) {
         assert_eq!(got, expected);
     }
 }
 
-fn label_text(w: W) -> Option<&'static str> {
-    // SAFETY: w is a GtkLabel; its text lives while the case holds it
-    unsafe { borrowed(g::gtk_label_get_text(w.cast())) }
-}
-
-fn last_child(w: W) -> W {
-    // SAFETY: a live widget
-    unsafe { g::gtk_widget_get_last_child(w) }
-}
-
-fn has_class(w: W, class: &str) -> bool {
-    let cl = c(class);
-    // SAFETY: a live widget, a C string
-    unsafe { g::gtk_widget_has_css_class(w, cl.as_ptr()) != 0 }
+fn label_text(w: Option<gtk4::Widget>) -> Option<String> {
+    w.and_downcast::<gtk4::Label>().map(|l| l.text().to_string())
 }
 
 fn images() {
     if no_display() {
         return;
     }
-    let add = c("list-add");
-    // SAFETY: C strings; GTK is started
-    let image = sink(unsafe { icon_image_new(add.as_ptr()) });
-    assert_names(image, ". GThemedIcon lookin-set-list-add-symbolic lookin-set-list-add lookin-list-add-symbolic");
-    unref(image);
+    let image = icon_image(c"list-add");
+    assert_names(&image, ". GThemedIcon lookin-set-list-add-symbolic lookin-set-list-add lookin-list-add-symbolic");
     // Not bundled: the theme's name, then the fallbacks
-    let swap = c("swap-horizontal");
-    // SAFETY: as above
-    let image = sink(unsafe { icon_image_new(swap.as_ptr()) });
-    let got = names(image);
+    let image = icon_image(c"swap-horizontal");
+    let got = names(&image);
     if !got.starts_with(". GThemedIcon lookin-")
         && !got.starts_with(". GThemedIcon swap-horizontal-symbolic object-flip-horizontal-symbolic view-dual-symbolic")
     {
         assert_eq!(got, "the fallbacks");
     }
-    unref(image);
-    let folder = c("folder");
-    // SAFETY: as above
-    unsafe {
-        let label = sink(icon_label_new(folder.as_ptr(), null()));
-        assert!(is_a(g::gtk_widget_get_first_child(label), g::gtk_image_get_type()));
-        assert!(g::gtk_widget_get_next_sibling(g::gtk_widget_get_first_child(label)).is_null());
-        unref(label);
-        let files = c("Files");
-        let label = sink(icon_label_new(folder.as_ptr(), files.as_ptr()));
-        assert_eq!(label_text(last_child(label)), Some("Files"));
-        unref(label);
-    }
+    let label = icon_label(c"folder", None);
+    assert!(label.first_child().is_some_and(|c| c.is::<gtk4::Image>()));
+    assert!(label.first_child().and_then(|c| c.next_sibling()).is_none());
+    let label = icon_label(c"folder", Some(c"Files"));
+    assert_eq!(label_text(label.last_child()).as_deref(), Some("Files"));
 }
 
 fn button() {
     if no_display() {
         return;
     }
-    let (add, add_t, del, folder, open, close) = (c("list-add"), c("Add"), c("edit-delete"), c("folder"), c("Open"), c("Close"));
-    // SAFETY: C strings; GTK is started; the button is held by the case
-    unsafe {
-        let button = sink(icon_button_new(add.as_ptr(), add_t.as_ptr()));
-        assert_eq!(g::gtk_widget_get_focusable(button), 0);
-        assert_eq!(g::gtk_button_get_has_frame(button.cast()), 0);
-        assert_eq!(borrowed(g::gtk_widget_get_tooltip_text(button)), Some("Add"));
-        // Same shape: the child kept, its icon changed
-        let child = g::gtk_button_get_child(button.cast());
-        icon_button_set_content(button, del.as_ptr(), null());
-        assert!(g::gtk_button_get_child(button.cast()) == child);
-        assert_names(child, ". GThemedIcon lookin-set-edit-delete-symbolic lookin-set-edit-delete lookin-edit-delete-symbolic");
-        // Another shape: a new child with a label, then kept with its text
-        icon_button_set_content(button, folder.as_ptr(), open.as_ptr());
-        let child = g::gtk_button_get_child(button.cast());
-        assert!(is_a(child, g::gtk_box_get_type()));
-        icon_button_set_content(button, add.as_ptr(), close.as_ptr());
-        assert!(g::gtk_button_get_child(button.cast()) == child);
-        assert_eq!(label_text(last_child(child)), Some("Close"));
-        unref(button);
-    }
+    let button = icon_button(c"list-add", Some(c"Add"));
+    assert!(!button.is_focusable());
+    assert!(!button.has_frame());
+    assert_eq!(button.tooltip_text().as_deref(), Some("Add"));
+    // Same shape: the child kept, its icon changed
+    let child = button.child().unwrap();
+    icon_button_content(&button, c"edit-delete", None);
+    assert!(button.child().as_ref() == Some(&child));
+    assert_names(&child, ". GThemedIcon lookin-set-edit-delete-symbolic lookin-set-edit-delete lookin-edit-delete-symbolic");
+    // Another shape: a new child with a label, then kept with its text
+    icon_button_content(&button, c"folder", Some(c"Open"));
+    let child = button.child().unwrap();
+    assert!(child.is::<gtk4::Box>());
+    icon_button_content(&button, c"list-add", Some(c"Close"));
+    assert!(button.child().as_ref() == Some(&child));
+    assert_eq!(label_text(child.last_child()).as_deref(), Some("Close"));
 }
 
 /// The "ft-" colour classes of the image
-fn ft_classes(image: W) -> Vec<String> {
-    use gtk4::prelude::*;
-    // SAFETY: a live widget, borrowed for the call
-    let w: gtk4::glib::translate::Borrowed<gtk4::Widget> = unsafe { gtk4::glib::translate::from_glib_borrow(image) };
-    w.css_classes().iter().filter(|c| c.starts_with("ft-")).map(|c| c.to_string()).collect()
+fn ft_classes(image: &impl IsA<gtk4::Widget>) -> Vec<String> {
+    image.css_classes().iter().filter(|c| c.starts_with("ft-")).map(|c| c.to_string()).collect()
 }
 
 fn file_types() {
     if no_display() {
         return;
     }
-    let (main_c, remote, readme, py) = (c("main.c"), c("remote-connected"), c("README.md"), c("x.py"));
-    // SAFETY: C strings; GTK is started; the widgets are held by the case
-    unsafe {
-        let image = sink(file_type_image_new());
-        assert!(has_class(image, "file-type-icon"));
-        file_type_image_set(image, main_c.as_ptr(), 0);
-        assert_names(image, ". GThemedIcon lookin-set-ft-c-symbolic lookin-set-ft-c lookin-ft-c-symbolic");
-        assert!(has_class(image, "ft-blue"));
-        // The colour class replaced
-        glyph_image_set(image, remote.as_ptr());
-        assert!(!has_class(image, "ft-blue"));
-        assert!(has_class(image, "ft-green"));
-        file_type_image_set(image, readme.as_ptr(), 0);
-        assert!(!has_class(image, "ft-green"));
-        assert_eq!(ft_classes(image).len(), 1);
-        unref(image);
-        let label = sink(file_type_label_new(py.as_ptr(), py.as_ptr()));
-        assert_eq!(label_text(last_child(label)), Some("x.py"));
-        unref(label);
-    }
+    let image = file_type_image();
+    assert!(image.has_css_class("file-type-icon"));
+    file_type_image_update(&image, c"main.c", false);
+    assert_names(&image, ". GThemedIcon lookin-set-ft-c-symbolic lookin-set-ft-c lookin-ft-c-symbolic");
+    assert!(image.has_css_class("ft-blue"));
+    // The colour class replaced
+    glyph_image_update(&image, Some(b"remote-connected"));
+    assert!(!image.has_css_class("ft-blue"));
+    assert!(image.has_css_class("ft-green"));
+    file_type_image_update(&image, c"README.md", false);
+    assert!(!image.has_css_class("ft-green"));
+    assert_eq!(ft_classes(&image).len(), 1);
+    let label = file_type_label(c"x.py", Some(c"x.py"));
+    assert_eq!(label_text(label.last_child()).as_deref(), Some("x.py"));
 }
 
 fn exists(glyph: Option<&str>) -> bool {
@@ -201,66 +125,52 @@ fn glyphs() {
     assert!(!exists(Some("")));
     assert!(!exists(None));
     assert!(!exists(Some("a/b")));
-    let (remote, starred, none, home, home_t) = (c("remote-connected"), c("starred"), c("no-such-glyph"), c("home"), c("Home"));
-    // SAFETY: C strings; GTK is started; the widgets are held by the case
-    unsafe {
-        let image = sink(glyph_image_new(remote.as_ptr()));
-        assert!(has_class(image, "ft-green"));
-        glyph_image_set(image, starred.as_ptr());
-        assert!(has_class(image, "ft-grey_light"));
-        assert!(!has_class(image, "ft-green"));
-        // Unknown: the last glyph ("unknown", white)
-        glyph_image_set(image, none.as_ptr());
-        assert!(has_class(image, "ft-white"));
-        assert_names(image, ". GThemedIcon lookin-set-ft-default-symbolic lookin-set-ft-default lookin-ft-default-symbolic");
-        unref(image);
-        let label = sink(glyph_label_new(home.as_ptr(), home_t.as_ptr()));
-        assert_eq!(label_text(last_child(label)), Some("Home"));
-        unref(label);
-    }
+    let image = glyph_image(Some(b"remote-connected"));
+    assert!(image.has_css_class("ft-green"));
+    glyph_image_update(&image, Some(b"starred"));
+    assert!(image.has_css_class("ft-grey_light"));
+    assert!(!image.has_css_class("ft-green"));
+    // Unknown: the last glyph ("unknown", white)
+    glyph_image_update(&image, Some(b"no-such-glyph"));
+    assert!(image.has_css_class("ft-white"));
+    assert_names(&image, ". GThemedIcon lookin-set-ft-default-symbolic lookin-set-ft-default lookin-ft-default-symbolic");
+    let label = glyph_label(Some(b"home"), Some(c"Home"));
+    assert_eq!(label_text(label.last_child()).as_deref(), Some("Home"));
 }
 
 fn paintables() {
     if no_display() {
         return;
     }
-    let folder = c("folder");
-    // SAFETY: a C string; GTK is started; the paintable, window and buffer
-    // are released below
-    unsafe {
-        let p = glyph_paintable(folder.as_ptr());
-        assert_eq!(gdk::gdk_paintable_get_intrinsic_width(p), 16);
-        assert_eq!(gdk::gdk_paintable_get_intrinsic_height(p), 16);
-        assert_eq!(gdk::gdk_paintable_get_flags(p), gdk::GDK_PAINTABLE_STATIC_SIZE | gdk::GDK_PAINTABLE_STATIC_CONTENTS);
-        // Drawn: some pixels painted
-        let image = g::gtk_image_new_from_paintable(p);
-        g::gtk_image_set_pixel_size(image.cast(), 16);
-        let win = window(image);
-        let mut drawn = render(image);
-        assert!(painted(&mut drawn) > 20);
-        g::gtk_window_destroy(win.cast());
-        unref(p);
-        // In a text buffer, then a space, both with the tag
-        let buffer = g::gtk_text_buffer_new(std::ptr::null_mut());
-        let t = g::gtk_text_tag_new(c"t".as_ptr());
-        gtk4::TextTag::from_glib_none(t).set_property("pixels-above-lines", 3i32);
-        g::gtk_text_tag_table_add(g::gtk_text_buffer_get_tag_table(buffer), t);
-        unref(t);
-        g::gtk_text_buffer_set_text(buffer, c"ab".as_ptr(), -1);
-        let mut it = MaybeUninit::<g::GtkTextIter>::uninit();
-        g::gtk_text_buffer_get_iter_at_offset(buffer, it.as_mut_ptr(), 1);
-        let mut it = it.assume_init();
-        let a_c = c("a.c");
-        text_insert_file_icon(buffer, &mut it, a_c.as_ptr(), 0, c"t".as_ptr());
-        assert_eq!(g::gtk_text_iter_get_offset(&it), 3);
-        text_insert_glyph(buffer, &mut it, folder.as_ptr(), null());
-        assert_eq!(g::gtk_text_buffer_get_char_count(buffer), 6);
-        let tag = g::gtk_text_tag_table_lookup(g::gtk_text_buffer_get_tag_table(buffer), c"t".as_ptr());
-        for i in 0..6 {
-            g::gtk_text_buffer_get_iter_at_offset(buffer, &mut it, i);
-            assert_eq!(!g::gtk_text_iter_get_paintable(&it).is_null(), i == 1 || i == 3);
-            assert_eq!(g::gtk_text_iter_has_tag(&it, tag) != 0, i == 1 || i == 2);
-        }
-        unref(buffer);
+    let p = glyph_paintable_new(Some(b"folder"));
+    assert_eq!(p.intrinsic_width(), 16);
+    assert_eq!(p.intrinsic_height(), 16);
+    assert_eq!(p.flags(), gtk4::gdk::PaintableFlags::SIZE | gtk4::gdk::PaintableFlags::CONTENTS);
+    // Drawn: some pixels painted
+    let image = gtk4::Image::from_paintable(Some(&p));
+    image.set_pixel_size(16);
+    // SAFETY: a window of the case holding the image; the image mapped
+    let (win, mut drawn) = unsafe {
+        let win = window(image.upcast_ref::<gtk4::Widget>().as_ptr());
+        (win, render(image.upcast_ref::<gtk4::Widget>().as_ptr()))
+    };
+    assert!(painted(&mut drawn) > 20);
+    // SAFETY: the case's window
+    unsafe { gtk4::ffi::gtk_window_destroy(win.cast()) };
+    // In a text buffer, then a space, both with the tag
+    let buffer = gtk4::TextBuffer::new(None);
+    let t = gtk4::TextTag::new(Some("t"));
+    t.set_pixels_above_lines(3);
+    buffer.tag_table().add(&t);
+    buffer.set_text("ab");
+    let mut it = buffer.iter_at_offset(1);
+    text_insert_file_icon_at(&buffer, &mut it, b"a.c", false, Some("t"));
+    assert_eq!(it.offset(), 3);
+    text_insert_glyph_at(&buffer, &mut it, b"folder", None);
+    assert_eq!(buffer.char_count(), 6);
+    for i in 0..6 {
+        let it = buffer.iter_at_offset(i);
+        assert_eq!(it.paintable().is_some(), i == 1 || i == 3);
+        assert_eq!(it.has_tag(&t), i == 1 || i == 2);
     }
 }

@@ -71,7 +71,7 @@ use crate::search::deep_search_bookmark::{deep_search_bookmark_open, deep_search
 use crate::search::deep_search_request::deep_search_request_run;
 use crate::search::deep_search_tab::deep_search_tab_sync_folder;
 use crate::search::search::{search_bar_new, search_init};
-use crate::theme::icons::{icon_button_new, icon_label_new};
+use crate::theme::icons::{icon_button, icon_label};
 use crate::theme::theme::apply_panel_borders;
 use crate::widgets::color_column::{color_column_hide_on_change, color_column_wrap};
 use crate::widgets::dialog::app_dialog_window_overlay_new;
@@ -267,7 +267,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     gtk::gtk_notebook_set_group_name(notebook.cast(), c"editor-tabs".as_ptr());
     let preview_page = preview_busy_wrap(preview_stack);
     gtk::gtk_notebook_append_page(notebook.cast(), preview_page,
-                                  icon_label_new(c"document-print-preview".as_ptr(), crate::gettext::tr("Preview").as_ptr()));
+                                  crate::gtk_glue::to_c(icon_label(c"document-print-preview", Some(&crate::gettext::tr("Preview")))));
 
     // Preview panel: notebook, its search bar below it
     let viewer_row = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 0);
@@ -382,11 +382,11 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     workspace::workspaces_init(app);
     // Held until the top bar holds it
     let ws_minimap_obj = crate::workspace::workspace_minimap::create_workspace_minimap(app);
-    let layouts_btn = icon_button_new(c"view-grid".as_ptr(), crate::gettext::tr("Workspace Layouts (Alt+L)").as_ptr());
+    let layouts_btn = crate::gtk_glue::to_c(icon_button(c"view-grid", Some(&crate::gettext::tr("Workspace Layouts (Alt+L)"))));
     gtk::gtk_widget_add_css_class(layouts_btn, c"status-pill".as_ptr());
     connect_swapped(layouts_btn.cast(), c"clicked", layout_switcher::layout_switcher_show as *const (), app.cast());
     (*app).layouts_btn = layouts_btn;
-    let prefs_btn = icon_button_new(c"applications-system".as_ptr(), crate::gettext::tr("Preferences (Ctrl+,)").as_ptr());
+    let prefs_btn = crate::gtk_glue::to_c(icon_button(c"applications-system", Some(&crate::gettext::tr("Preferences (Ctrl+,)"))));
     gtk::gtk_widget_add_css_class(prefs_btn, c"status-pill".as_ptr());
     connect(prefs_btn.cast(), c"clicked", on_preferences_clicked as *const (), app.cast());
     (*app).tree = explorer;

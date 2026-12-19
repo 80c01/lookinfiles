@@ -12,10 +12,10 @@ use crate::media::media_player::media_player_new;
 use crate::media::media_tags::{media_tags_read_file, media_tags_technical_line, MediaTags};
 use crate::preview::preview_state::preview_state_raw;
 use crate::search::search::search_forget_viewer_match;
-use crate::theme::icons::{file_type_image_new, file_type_image_set};
+use crate::theme::icons::{file_type_image, file_type_image_update};
 use crate::theme::text_style::{apply_viewer_language, set_view_monospace, set_view_text_padding};
 use gtk4::glib;
-use gtk4::glib::translate::{from_glib_borrow, from_glib_none, Borrowed};
+use gtk4::glib::translate::{from_glib_borrow, Borrowed};
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::ffi::{c_char, CStr};
@@ -185,10 +185,8 @@ pub unsafe fn audio_preview_init(app: *mut AppData) {
     audio_card.set_size_request(400, -1);
 
     // Big audio file icon, or the cover art when the file has one
-    let icon_raw = file_type_image_new();
-    file_type_image_set(icon_raw, c"audio.mp3".as_ptr(), FALSE);
-    // A new floating GtkImage, sunk here (as gtk4-rs constructors do)
-    let icon_label: gtk4::Image = from_glib_none(icon_raw.cast::<gtk4::ffi::GtkImage>());
+    let icon_label = file_type_image();
+    file_type_image_update(&icon_label, c"audio.mp3", false);
     icon_label.set_pixel_size(64);
     icon_label.set_widget_name("audio-icon");
     icon_label.set_halign(gtk4::Align::Center);

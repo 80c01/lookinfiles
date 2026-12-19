@@ -19,12 +19,12 @@ use crate::core::sysstat::{sysstat_mem_used, sysstat_page_size, sysstat_sample_r
                            PROCS};
 use crate::core::sysstat_host::{sysstat_host_available, sysstat_host_has_load, sysstat_host_os, sysstat_host_sample};
 use crate::core::sysstat_remote::{sysstat_remote_command, sysstat_remote_parse};
-use crate::gettext::{ntr, tr_static};
+use crate::gettext::{ntr, tr_static, tr_static_cstr};
 use gtk4::prelude::*;
 use crate::sysmon::sysmon_procs::{sysmon_procs_counts, sysmon_procs_filtered, sysmon_procs_new,
                                   sysmon_procs_set_filter, sysmon_procs_set_page_size, sysmon_procs_update,
                                   sysmon_procs_view};
-use crate::theme::icons::{icon_button_new, icon_label_new};
+use crate::theme::icons::{icon_button, icon_label};
 use crate::theme::palette::{palette_rgb, PAL_ACCENT_FG, PAL_BG_INPUT, PAL_DIFF_HUNK_FG, PAL_GIT_MODIFIED, PAL_LINK,
                             PAL_SUCCESS, PAL_SYN_CONTROL, PAL_WARNING};
 use crate::theme::theme::theme_add_css_str;
@@ -857,11 +857,11 @@ unsafe fn ensure_page(app: *mut AppData) -> *mut SysmonTab {
     // Header: title, machine, close button
     let bar = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 8);
     gtk::gtk_widget_add_css_class(bar, c"sysmon-header".as_ptr());
-    gtk::gtk_box_append(bar.cast(), icon_label_new(c"utilities-system-monitor".as_ptr(), tr_static("System Monitor")));
+    gtk::gtk_box_append(bar.cast(), crate::gtk_glue::to_c(icon_label(c"utilities-system-monitor", Some(tr_static_cstr("System Monitor")))));
     s.info = small_label(c"sysmon-info");
     gtk::gtk_widget_set_hexpand(s.info, TRUE);
     gtk::gtk_box_append(bar.cast(), s.info);
-    let close = icon_button_new(c"window-close".as_ptr(), tr_static("Close System Monitor"));
+    let close = crate::gtk_glue::to_c(icon_button(c"window-close", Some(tr_static_cstr("Close System Monitor"))));
     connect(close.cast(), c"clicked", std::mem::transmute::<ButtonHandler, unsafe extern "C" fn()>(on_close_clicked),
             data);
     gtk::gtk_box_append(bar.cast(), close);
@@ -961,7 +961,7 @@ unsafe fn ensure_page(app: *mut AppData) -> *mut SysmonTab {
     gobject::g_object_set_data_full(page.cast(), PAGE_KEY.as_ptr(), data, Some(tab_free));
     connect(page.cast(), c"map", std::mem::transmute::<MapHandler, unsafe extern "C" fn()>(on_map), data);
 
-    s.label = gobject::g_object_ref(icon_label_new(c"utilities-system-monitor".as_ptr(), tr_static("System Monitor"))
+    s.label = gobject::g_object_ref(crate::gtk_glue::to_c(icon_label(c"utilities-system-monitor", Some(tr_static_cstr("System Monitor"))))
                                         .cast())
               .cast();
     let mclick = gtk::gtk_gesture_click_new();

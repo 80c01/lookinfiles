@@ -20,7 +20,7 @@ use gtk4::gdk;
 use gtk4::gio;
 use gtk4::glib;
 use gtk4::glib::subclass::prelude::*;
-use gtk4::glib::translate::{from_glib_borrow, Borrowed, IntoGlibPtr};
+use gtk4::glib::translate::{from_glib_borrow, Borrowed};
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use std::cell::{Cell, RefCell};
@@ -479,11 +479,6 @@ pub fn glyph_label(glyph: Option<&[u8]>, text: Option<&CStr>) -> gtk4::Box {
 
 // --- C-shaped wrappers, for the callers holding raw pointers ---------------
 
-/// The bytes of a C string, None for NULL
-unsafe fn bytes_of<'a>(p: *const c_char) -> Option<&'a [u8]> {
-    (!p.is_null()).then(|| CStr::from_ptr(p).to_bytes())
-}
-
 /// The CStr of a C string, None for NULL
 unsafe fn cstr_of<'a>(p: *const c_char) -> Option<&'a CStr> {
     (!p.is_null()).then(|| CStr::from_ptr(p))
@@ -494,54 +489,9 @@ unsafe fn name_of<'a>(p: *const c_char) -> &'a CStr {
     cstr_of(p).unwrap_or_default()
 }
 
-/// A button of a caller, borrowed
-unsafe fn borrow_button(w: *mut gtk::GtkWidget) -> Borrowed<gtk4::Button> {
-    from_glib_borrow(w as *mut gtk::GtkButton)
-}
-
 /// An image of a caller, borrowed
 unsafe fn borrow_image(w: *mut gtk::GtkWidget) -> Borrowed<gtk4::Image> {
     from_glib_borrow(w as *mut gtk::GtkImage)
-}
-
-/// icon_label()
-///
-/// # Safety
-/// C strings (text may be NULL).
-pub unsafe extern "C" fn icon_label_new(icon_name: *const c_char, text: *const c_char) -> *mut gtk::GtkWidget {
-    to_c(icon_label(name_of(icon_name), cstr_of(text)))
-}
-
-/// icon_image()
-///
-/// # Safety
-/// A C string.
-pub unsafe extern "C" fn icon_image_new(icon_name: *const c_char) -> *mut gtk::GtkWidget {
-    to_c(icon_image(name_of(icon_name)))
-}
-
-/// icon_button_content()
-///
-/// # Safety
-/// `button` is a GtkButton; C strings (text may be NULL).
-pub unsafe extern "C" fn icon_button_set_content(button: *mut gtk::GtkWidget, icon_name: *const c_char, text: *const c_char) {
-    icon_button_content(&*borrow_button(button), name_of(icon_name), cstr_of(text));
-}
-
-/// icon_button()
-///
-/// # Safety
-/// C strings (tooltip may be NULL).
-pub unsafe extern "C" fn icon_button_new(icon_name: *const c_char, tooltip: *const c_char) -> *mut gtk::GtkWidget {
-    to_c(icon_button(name_of(icon_name), cstr_of(tooltip)))
-}
-
-/// file_type_image()
-///
-/// # Safety
-/// None.
-pub unsafe extern "C" fn file_type_image_new() -> *mut gtk::GtkWidget {
-    to_c(file_type_image())
 }
 
 /// file_type_image_update()
@@ -550,30 +500,6 @@ pub unsafe extern "C" fn file_type_image_new() -> *mut gtk::GtkWidget {
 /// `image` is a GtkImage; name a C string.
 pub unsafe extern "C" fn file_type_image_set(image: *mut gtk::GtkWidget, name: *const c_char, is_dir: c_int) {
     file_type_image_update(&borrow_image(image), name_of(name), is_dir != 0);
-}
-
-/// glyph_image_update()
-///
-/// # Safety
-/// `image` is a GtkImage; glyph NULL or a C string.
-pub unsafe extern "C" fn glyph_image_set(image: *mut gtk::GtkWidget, glyph: *const c_char) {
-    glyph_image_update(&borrow_image(image), bytes_of(glyph));
-}
-
-/// glyph_image()
-///
-/// # Safety
-/// NULL or a C string.
-pub unsafe extern "C" fn glyph_image_new(glyph: *const c_char) -> *mut gtk::GtkWidget {
-    to_c(glyph_image(bytes_of(glyph)))
-}
-
-/// glyph_label()
-///
-/// # Safety
-/// C strings (text may be NULL).
-pub unsafe extern "C" fn glyph_label_new(glyph: *const c_char, text: *const c_char) -> *mut gtk::GtkWidget {
-    to_c(glyph_label(bytes_of(glyph), cstr_of(text)))
 }
 
 /// file_type_label()
@@ -664,22 +590,6 @@ pub fn glyph_paintable_new(glyph: Option<&[u8]>) -> gdk::Paintable {
     coloured_paintable(&gicon, color.as_bytes())
 }
 
-/// file_type_paintable_new() (new reference)
-///
-/// # Safety
-/// A C string.
-pub unsafe extern "C" fn file_type_paintable(name: *const c_char, is_dir: c_int) -> *mut gdk::ffi::GdkPaintable {
-    file_type_paintable_new(name_of(name).to_bytes(), is_dir != 0).into_glib_ptr()
-}
-
-/// glyph_paintable_new() (new reference)
-///
-/// # Safety
-/// NULL or a C string.
-pub unsafe extern "C" fn glyph_paintable(glyph: *const c_char) -> *mut gdk::ffi::GdkPaintable {
-    glyph_paintable_new(bytes_of(glyph)).into_glib_ptr()
-}
-
 /// paintable at it, then a space, all with tag: a tag that sets paragraph
 /// properties must cover the paragraph's first character
 fn insert_paintable_at(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, paintable: &gdk::Paintable, tag: Option<&str>) {
@@ -701,22 +611,6 @@ pub fn text_insert_glyph_at(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, 
 pub fn text_insert_file_icon_at(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, name: &[u8], is_dir: bool,
                                 tag: Option<&str>) {
     insert_paintable_at(buffer, it, &file_type_paintable_new(name, is_dir), tag);
-}
-
-/// text_insert_glyph_at()
-///
-/// # Safety
-/// A text buffer, an iter of it; C strings (tag may be NULL).
-pub unsafe extern "C" fn text_insert_glyph(
-    buffer: *mut gtk::GtkTextBuffer,
-    it: *mut gtk::GtkTextIter,
-    glyph: *const c_char,
-    tag: *const c_char,
-) {
-    let b: Borrowed<gtk4::TextBuffer> = from_glib_borrow(buffer);
-    let it = gtk4::TextIter::from_glib_ptr_borrow_mut(it);
-    let tag = cstr_of(tag).map(cs);
-    insert_paintable_at(&b, it, &glyph_paintable_new(bytes_of(glyph)), tag.as_deref());
 }
 
 /// text_insert_file_icon_at()

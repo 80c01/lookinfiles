@@ -12,7 +12,7 @@ use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use lookin::canvas::canvas_page_private::*;
 use lookin::canvas::canvas_props::*;
-use lookin::theme::icons::icon_image_new;
+use lookin::theme::icons::icon_image;
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int, CStr};
 
@@ -261,13 +261,8 @@ fn icon_of(button: *mut GtkWidget) -> String {
 /// had no bundled icons ("<name>-symbolic"); this binary has them, so the
 /// set's name comes first ("lookin-set-<name>-symbolic")
 fn icon_named(name: &CStr) -> String {
-    // SAFETY: a floating image, sunk and dropped here
-    unsafe {
-        let image: *mut GtkWidget = glib::gobject_ffi::g_object_ref_sink(icon_image_new(name.as_ptr()).cast()).cast();
-        let n = first_name(image);
-        glib::gobject_ffi::g_object_unref(image.cast());
-        n
-    }
+    let image = icon_image(name);
+    first_name(glib::translate::ToGlibPtr::to_glib_none(&image).0)
 }
 
 fn selection() {

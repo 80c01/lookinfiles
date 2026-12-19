@@ -64,15 +64,15 @@ Check these before adding or changing an action, a tooltip or a dialog:
 - **Empty states**: an empty container shows `(empty)`; an empty view shows
   `No <items> yet — press a to add one`.
 - **Icons**: buttons and fixed tab headers use GTK theme icons through
-  `icons.rs` (`icon_button_new()`, `icon_button_set_content()`,
-  `icon_label_new()`), never emoji or text symbols; use `edit-delete` for a
+  `icons.rs` (`icon_button()`, `icon_button_content()`,
+  `icon_label()`), never emoji or text symbols; use `edit-delete` for a
   permanent delete and `user-trash` for a move to trash. Exception: the
   option toggles of Search in Files show text (`Aa`, `ab`, `.*`, `a…z`), as
   in other editors. Files show the VS Code (Seti)
-  file-type icons wherever they are listed (`file_type_image_set()`, or
-  `file_type_paintable()` inside text), coloured by the `icon_*` palette
+  file-type icons wherever they are listed (`file_type_image_update()`, or
+  `file_type_paintable_new()` inside text), coloured by the `icon_*` palette
   roles. What is not a file gets a glyph in the same style
-  (`glyph_image_set()`, `glyph_label_new()`, `text_insert_glyph()` inside
+  (`glyph_image_update()`, `glyph_label()`, `text_insert_glyph_at()` inside
   text: folder, notebook, trash, server, link, alerts...); explorer rows set
   `explorer_row_set_glyph()` or `explorer_row_set_icon_name()` and keep the
   bare name as label; notebook icons are glyph names (`notebook_icons.rs`).
