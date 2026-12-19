@@ -7,7 +7,7 @@ use crate::core::app_events::{app_emit, APP_EVENT_STATUS_CHANGED};
 use crate::core::app_types::AppData;
 use crate::core::vfs::vfs_file_test;
 use crate::explorer::fs_watch::monitor_file;
-use crate::glib::{cstr, cstring, take};
+use crate::glib::{cstr, cstring};
 use crate::latex::latex_sync::latex_sync_after_build;
 use crate::tasks::task_latex::{task_latex_output, task_latex_root};
 use gtk4::gio;
@@ -84,11 +84,8 @@ pub unsafe extern "C" fn latex_build_show_built(app: *mut AppData, pdf: *const c
 /// The PDF of the main document of the .tex file saved, when it was built
 /// (in a worker)
 fn find_pdf(saved: &CString) -> Option<CString> {
-    // SAFETY: C strings; the strings returned are ours, freed by take()
-    let root = unsafe { take(task_latex_root(saved.as_ptr())) }?;
-    let root = cstring(&root);
-    // SAFETY: as above
-    let pdf = unsafe { take(task_latex_output(root.as_ptr(), c".pdf".as_ptr())) }?;
+    let root = task_latex_root(saved.to_bytes())?;
+    let pdf = task_latex_output(&root, b".pdf");
     vfs_file_test(&pdf, gffi::G_FILE_TEST_IS_REGULAR as c_int).then(|| cstring(&pdf))
 }
 

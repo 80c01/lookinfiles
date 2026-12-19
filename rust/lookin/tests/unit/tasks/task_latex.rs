@@ -1,6 +1,6 @@
 //! task_latex: the LaTeX tasks of a .tex file.
 
-use crate::support::{cstr, owned, tmp_dir, Suite};
+use crate::support::{cstr, tmp_dir, Suite};
 use lookin::tasks::task_def::TaskDef;
 use lookin::tasks::task_latex::{task_latex_output, task_latex_root, task_latex_tasks};
 use std::cell::RefCell;
@@ -41,9 +41,7 @@ fn put(rel: &str, text: &str) -> String {
 }
 
 fn latex_root(path: &str) -> Option<String> {
-    let p = cstr(path);
-    // SAFETY: a C string; the result is handed over
-    unsafe { owned(task_latex_root(p.as_ptr())) }
+    task_latex_root(path.as_bytes()).map(|r| String::from_utf8(r).unwrap())
 }
 
 fn root() {
@@ -60,9 +58,7 @@ fn root() {
     assert_eq!(latex_root("/no/such/file.tex"), None);
     assert_eq!(latex_root(tmp().to_str().unwrap()), None); // not a .tex file
 
-    let m = cstr(&main_tex);
-    // SAFETY: C strings; the result is handed over
-    let pdf = unsafe { owned(task_latex_output(m.as_ptr(), c".pdf".as_ptr())) };
+    let pdf = String::from_utf8(task_latex_output(main_tex.as_bytes(), b".pdf")).ok();
     let want = tmp().join("thesis").join("main.pdf");
     assert_eq!(pdf.as_deref(), want.to_str());
 }

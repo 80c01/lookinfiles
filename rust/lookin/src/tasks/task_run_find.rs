@@ -65,7 +65,7 @@ unsafe extern "C" fn find_thread(task: *mut gio::GTask, _source: *mut gobject::G
                                  _cancellable: *mut gio::GCancellable) {
     let job = &mut *(data as *mut FindJob);
     // A .tex file: the tasks of its document first
-    job.tex_root = if job.start_file.is_null() { null_mut() } else { task_latex_root(job.start_file) };
+    job.tex_root = if job.start_file.is_null() { null_mut() } else { task_latex_root(CStr::from_ptr(job.start_file).to_bytes()).map_or(null_mut(), |r| crate::glib::strdup(&r)) };
     let latex = task_latex_tasks((!job.tex_root.is_null()).then(|| CStr::from_ptr(job.tex_root)));
     if !job.quiet {
         if let Some(project) = task_detect_project_dir(CStr::from_ptr(job.start).to_bytes()) {

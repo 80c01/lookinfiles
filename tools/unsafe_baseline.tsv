@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	10892	15765	2421	0	0	119
+# total	10878	15733	2419	0	0	119
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -173,7 +173,7 @@ rust/lookin/src/jupyter/ipynb_tab.rs	24	35	14	0	0	0
 rust/lookin/src/jupyter/ipynb_tab_cells.rs	1	0	0	0	0	0
 rust/lookin/src/jupyter/ipynb_tab_private.rs	13	21	2	0	0	0
 rust/lookin/src/jupyter/ipynb_tagbar.rs	2	1	0	0	0	0
-rust/lookin/src/latex/latex_build.rs	7	10	4	0	0	0
+rust/lookin/src/latex/latex_build.rs	5	10	4	0	0	0
 rust/lookin/src/latex/latex_sync.rs	28	83	14	0	0	1
 rust/lookin/src/mainloop.rs	10	19	6	0	0	0
 rust/lookin/src/media/audio.rs	15	19	0	0	0	0
@@ -234,11 +234,10 @@ rust/lookin/src/sysmon/sysmon_procs.rs	32	73	17	0	0	2
 rust/lookin/src/sysmon/sysmon_tab.rs	55	124	27	0	0	4
 rust/lookin/src/tasks/task_config.rs	1	10	0	0	0	0
 rust/lookin/src/tasks/task_detect.rs	1	0	0	0	0	0
-rust/lookin/src/tasks/task_latex.rs	10	31	2	0	0	0
 rust/lookin/src/tasks/task_page.rs	50	105	30	0	0	1
 rust/lookin/src/tasks/task_picker.rs	1	4	0	0	0	0
 rust/lookin/src/tasks/task_remote.rs	22	48	12	0	0	0
-rust/lookin/src/tasks/task_run.rs	44	104	12	0	0	0
+rust/lookin/src/tasks/task_run.rs	44	103	12	0	0	0
 rust/lookin/src/tasks/task_run_find.rs	16	37	10	0	0	0
 rust/lookin/src/terminal/term_layout.rs	21	39	0	0	0	0
 rust/lookin/src/terminal/term_widget.rs	72	149	32	0	0	1
@@ -540,7 +539,6 @@ rust/lookin/tests/unit/sysmon/sysmon_indicator.rs	19	11	0	0	0	0
 rust/lookin/tests/unit/sysmon/sysmon_procs.rs	27	24	0	0	0	0
 rust/lookin/tests/unit/sysmon/sysmon_tab.rs	20	29	0	0	0	0
 rust/lookin/tests/unit/tasks/task_detect.rs	1	0	0	0	0	0
-rust/lookin/tests/unit/tasks/task_latex.rs	2	0	0	0	0	0
 rust/lookin/tests/unit/tasks/task_page.rs	29	41	2	0	0	0
 rust/lookin/tests/unit/tasks/task_picker.rs	19	15	0	0	0	0
 rust/lookin/tests/unit/tasks/task_remote.rs	18	12	4	0	0	0

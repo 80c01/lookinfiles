@@ -18,7 +18,7 @@ use crate::code::code_diag::{code_diag_set_task, CodeDiagEntry};
 use crate::code::lsp_protocol::LspDiagnostic;
 use crate::core::app_events::{app_emit, app_notice};
 use crate::core::app_types::{AppData, EditorTab};
-use crate::core::vfs::{vfs_exec, vfs_file_get_contents, vfs_file_test, vfs_is_remote};
+use crate::core::vfs::{vfs_exec, vfs_file_contents, vfs_file_test, vfs_is_remote};
 use crate::gettext::{ntr, tr};
 use crate::latex::latex_log;
 use crate::tasks::task_choice::{task_choice_load, task_choice_path, task_choice_save};
@@ -419,21 +419,16 @@ unsafe extern "C" fn log_job_free(data: *mut c_void) {
 unsafe extern "C" fn log_thread(task: *mut gio::GTask, _source: *mut gobject::GObject, data: *mut c_void,
                                 _cancellable: *mut gio::GCancellable) {
     let job = &mut *(data as *mut LogJob);
-    let log_path = task_latex_output(job.root, c".log".as_ptr());
-    let mut log: *mut c_char = null_mut();
-    let mut len: usize = 0;
-    if vfs_file_get_contents(log_path, LOG_MAX_BYTES, &mut log, &mut len, null_mut()) != 0 {
+    let root = CStr::from_ptr(job.root).to_bytes();
+    if let Ok(log) = vfs_file_contents(&task_latex_output(root, b".log"), LOG_MAX_BYTES) {
         // Logs of 8-bit input files are not UTF-8
-        let valid = gffi::g_utf8_make_valid(log, len as isize);
+        let valid = gffi::g_utf8_make_valid(log.as_ptr().cast(), log.len() as isize);
         job.msgs = latex_log::parse(CStr::from_ptr(valid).to_bytes());
         gffi::g_free(valid.cast());
-        gffi::g_free(log.cast());
     }
-    gffi::g_free(log_path.cast());
-    job.pdf = task_latex_output(job.root, c".pdf".as_ptr());
-    if !vfs_file_test(crate::glib::cstr(job.pdf).unwrap_or_default(), gffi::G_FILE_TEST_IS_REGULAR as c_int) {
-        gffi::g_free(job.pdf.cast());
-        job.pdf = null_mut();
+    let pdf = task_latex_output(root, b".pdf");
+    if vfs_file_test(&pdf, gffi::G_FILE_TEST_IS_REGULAR as c_int) {
+        job.pdf = crate::glib::strdup(&pdf);
     }
     gio::g_task_return_boolean(task, 1);
 }
