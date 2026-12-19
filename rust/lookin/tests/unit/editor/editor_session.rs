@@ -24,8 +24,8 @@ use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, iterate, set_contents, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::{GtkNotebook, GtkWidget};
-use lookin::canvas::canvas_page_private::{CanvasPage, CANVAS_PAGE_KEY};
-use lookin::canvas::canvas_view::canvas_view_page_dir;
+use lookin::canvas::canvas_page::{canvas_page_new, canvas_page_of, canvas_page_set_on};
+use lookin::canvas::canvas_view::canvas_view_page_dir_of;
 use lookin::core::app_events::app_events_free;
 use lookin::core::app_types::{AppData, EditorTab};
 use lookin::editor::editor::{editor_find_tab, editor_set_open_hook};
@@ -35,7 +35,7 @@ use lookin::preview::browser::{browser_open_in, browser_page_uri};
 #[cfg(have_vte)]
 use lookin::terminal::terminal::{terminal_workspace_hidden, terminal_workspace_init};
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_void};
+use std::ffi::{c_char, c_int};
 use std::path::PathBuf;
 use std::ptr::null_mut;
 use std::time::{Duration, Instant};
@@ -142,12 +142,15 @@ fn file_of(name: &str) -> String {
     ROOT.with(|r| PathBuf::from(&*r.borrow()).join(name).to_string_lossy().into_owned())
 }
 
-unsafe extern "C" fn page_free(data: *mut c_void) {
-    lookin::canvas::canvas_page::canvas_page_free(data.cast());
+/// The widget of a C pointer, borrowed: no reference taken, so a floating
+/// widget stays floating (from_glib_none would sink and then free it)
+fn widget(p: *mut GtkWidget) -> glib::translate::Borrowed<gtk4::Widget> {
+    // SAFETY: a live widget, used while the caller holds it
+    unsafe { glib::translate::from_glib_borrow(p) }
 }
 
 /// A page with key set to value; "dir": a Canvas page of that note for
-/// canvas_view_page_dir() (only its folder set)
+/// canvas_view_page_dir_of() (only its folder set)
 fn page_new(key: Option<&str>, value: &str) -> *mut GtkWidget {
     let v = cstr(value);
     // SAFETY: GTK started; a page without widgets owned by the label
@@ -155,10 +158,9 @@ fn page_new(key: Option<&str>, value: &str) -> *mut GtkWidget {
         let page = g::gtk_label_new(v.as_ptr());
         match key {
             Some("dir") => {
-                let p = lookin::canvas::canvas_page::canvas_page_new(null_mut());
-                (*p).dir = Some(PathBuf::from(value));
-                glib::gobject_ffi::g_object_set_data_full(page.cast(), CANVAS_PAGE_KEY.as_ptr(), p.cast(),
-                                                          Some(page_free));
+                let p = canvas_page_new(null_mut());
+                *p.dir.borrow_mut() = Some(PathBuf::from(value));
+                canvas_page_set_on(&*widget(page), p);
             }
             Some("file") => editor_page_set_file(page, v.as_ptr()),
             Some(k) => {
@@ -174,7 +176,7 @@ fn page_new(key: Option<&str>, value: &str) -> *mut GtkWidget {
 
 #[cfg(have_gsv)]
 extern "C" {
-    fn gtk_source_buffer_new(table: *mut c_void) -> *mut g::GtkTextBuffer;
+    fn gtk_source_buffer_new(table: *mut std::ffi::c_void) -> *mut g::GtkTextBuffer;
 }
 
 fn tab_new(app: *mut AppData, path: Option<&str>, nb: *mut GtkWidget) -> *mut EditorTab {
@@ -401,8 +403,8 @@ fn pages(app: *mut AppData, nb: *mut GtkWidget) -> String {
                 s.push_str("term");
             } else if let Some(v) = borrowed(browser_page_uri(p)) {
                 s.push_str(&format!("web:{v}"));
-            } else if let Some(v) = borrowed(canvas_view_page_dir(p)) {
-                s.push_str(&format!("canvas:{}", rel(Some(v))));
+            } else if let Some(v) = canvas_view_page_dir_of(&widget(p)) {
+                s.push_str(&format!("canvas:{}", rel(v.to_str())));
             } else if let Some(v) = borrowed(editor_page_file(p)) {
                 s.push_str(&format!("file:{}", rel(Some(v))));
             } else {
@@ -807,11 +809,9 @@ fn restore_preview() {
         // The Canvas page is the real one, titled from its folder (the editor
         // panel hidden: editor_add_page_like_file() puts it in the preview)
         let canvas_at = if cfg!(have_webkit) { 4 } else { 2 };
-        let cp = glib::gobject_ffi::g_object_get_data(
-            g::gtk_notebook_get_nth_page((*app).notebook.cast(), canvas_at).cast(), CANVAS_PAGE_KEY.as_ptr())
-            as *mut CanvasPage;
-        assert!(!cp.is_null());
-        assert_eq!(borrowed(g::gtk_label_get_text((*cp).title.cast())), Some("g"));
+        let cp = canvas_page_of(&*widget(g::gtk_notebook_get_nth_page((*app).notebook.cast(), canvas_at)));
+        assert!(cp.is_some());
+        assert_eq!(cp.unwrap().ui().title.text(), "g");
         assert_eq!(calls(),
                    "[hook $D/a.c][open $D/a.c][name a.c]\
                     [hook $D/f.mp4]\

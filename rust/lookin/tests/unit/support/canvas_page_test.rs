@@ -9,13 +9,17 @@ use super::{borrowed, cstr, iterate, tmp_dir};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use lookin::canvas::canvas_doc::CanvasDoc;
-use lookin::canvas::canvas_item::{canvas_item_of, canvas_items_to_doc};
-use lookin::canvas::canvas_page_private::{CanvasItem, CanvasPage, CANVAS_PAGE_KEY};
+use gtk4::glib::translate::ToGlibPtr;
+use gtk4::prelude::*;
+use lookin::canvas::canvas_item::{canvas_items, canvas_items_doc};
+use lookin::canvas::canvas_page::canvas_page_of;
+use lookin::canvas::canvas_page_private::{CanvasItemRef, CanvasPage};
 use lookin::canvas::canvas_view::canvas_view_open;
 use lookin::core::app_types::AppData;
 use lookin::widgets::dialog::app_dialog_window_overlay_new;
 use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 pub struct PageTest {
@@ -25,7 +29,7 @@ pub struct PageTest {
     pub base: PathBuf,
     /// the note
     pub dir: PathBuf,
-    pub page: *mut CanvasPage,
+    pub page: Rc<CanvasPage>,
 }
 
 /// The main loop run for ms milliseconds
@@ -78,17 +82,17 @@ pub fn page_test_open(doc: CanvasDoc) -> PageTest {
         g::gtk_window_present(win.cast());
         let root = canvas_view_open(app, d.as_ptr(), c"Note".as_ptr());
         assert!(!root.is_null());
-        let page = glib::gobject_ffi::g_object_get_data(root.cast(), CANVAS_PAGE_KEY.as_ptr()) as *mut CanvasPage;
-        assert!(!page.is_null());
+        let page = canvas_page_of(&*gtk4::glib::translate::from_glib_borrow::<_, gtk4::Widget>(root)).expect("a page");
         if g::gtk_notebook_page_num((*app).notebook.cast(), root.cast()) < 0 {
-            g::gtk_notebook_append_page((*app).notebook.cast(), root.cast(), (*page).tab_label);
+            let label: *mut GtkWidget = page.ui().tab_label.to_glib_none().0;
+            g::gtk_notebook_append_page((*app).notebook.cast(), root.cast(), label);
         }
-        let t = PageTest { app, win, base, dir, page };
         let end = Instant::now() + Duration::from_secs(3);
-        while g::gtk_widget_get_mapped((*page).surface) == 0 && Instant::now() < end {
+        while !page.surface().is_mapped() && Instant::now() < end {
             iterate(false);
         }
-        assert!(g::gtk_widget_get_mapped((*page).surface) != 0);
+        assert!(page.surface().is_mapped());
+        let t = PageTest { app, win, base, dir, page };
         // (the focus moves once the window is active)
         while g::gtk_window_is_active(win.cast()) == 0 && Instant::now() < end {
             iterate(false);
@@ -118,20 +122,23 @@ pub fn page_test_close(t: PageTest) {
 }
 
 /// The items of the page, in drawing order
-pub fn page_test_items(t: &PageTest) -> Vec<*mut CanvasItem> {
-    let mut out = Vec::new();
-    // SAFETY: the test's page
-    unsafe {
-        let mut c = g::gtk_widget_get_first_child((*t.page).surface);
-        while !c.is_null() {
-            let it = canvas_item_of(c.cast());
-            if !it.is_null() {
-                out.push(it);
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    out
+pub fn page_test_items(t: &PageTest) -> Vec<CanvasItemRef> {
+    canvas_items(t.page.surface().upcast_ref())
+}
+
+/// The page surface, as a C widget
+pub fn page_test_surface(t: &PageTest) -> *mut GtkWidget {
+    t.page.surface().upcast_ref::<gtk4::Widget>().to_glib_none().0
+}
+
+/// The frame of a block, as a C widget
+pub fn item_frame(it: &CanvasItemRef) -> *mut GtkWidget {
+    it.borrow().frame_widget().map_or(null_mut(), |f| f.to_glib_none().0)
+}
+
+/// The content of a block, as a C widget
+pub fn item_content(it: &CanvasItemRef) -> *mut GtkWidget {
+    it.borrow().content_widget().map_or(null_mut(), |c| c.to_glib_none().0)
 }
 
 /// The widgets of w with CSS class cls
@@ -162,6 +169,5 @@ pub fn page_test_button(w: *mut GtkWidget, label: &str) -> *mut GtkWidget {
 
 /// The page's blocks as a document
 pub fn page_test_doc(t: &PageTest) -> CanvasDoc {
-    // SAFETY: the test's page
-    unsafe { canvas_items_to_doc((*t.page).surface.cast()) }
+    canvas_items_doc(t.page.surface().upcast_ref())
 }

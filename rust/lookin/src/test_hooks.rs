@@ -82,6 +82,15 @@ pub unsafe fn gtk_gesture_set_state(gesture: *mut c_void, state: i32) -> i32 {
     }
 }
 
+/// gtk_gesture_set_state() of a gesture, through the hook
+pub fn gesture_set_state(gesture: &impl gtk4::prelude::IsA<gtk4::Gesture>, state: gtk4::EventSequenceState) -> bool {
+    use gtk4::glib::translate::{IntoGlib, ToGlibPtr};
+    let g: &gtk4::Gesture = gesture.as_ref();
+    let ptr: *mut gtk4::ffi::GtkGesture = g.to_glib_none().0;
+    // SAFETY: a live gesture and a state of the enum
+    unsafe { gtk_gesture_set_state(ptr.cast(), state.into_glib()) != 0 }
+}
+
 extern "C" {
     #[link_name = "g_app_info_launch_default_for_uri"]
     fn real_g_app_info_launch_default_for_uri(uri: *const std::ffi::c_char, context: *mut c_void,

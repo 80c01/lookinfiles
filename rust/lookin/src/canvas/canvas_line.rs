@@ -36,6 +36,7 @@ pub fn canvas_line_pick(surface: &gtk::Widget, x: f64, y: f64) -> Option<gtk::Wi
     for _ in 0..PICK_MAX {
         hit = surface.pick(x, y, gtk::PickFlags::DEFAULT);
         let item = hit.as_ref().and_then(canvas_item_find);
+        let item = item.as_ref().map(|it| it.borrow());
         if !canvas_draw_is_line(item.as_deref()) || canvas_line_hits(item.as_deref(), x, y) {
             break;
         }
@@ -125,7 +126,7 @@ pub fn canvas_line_update_cursor(it: Option<&CanvasItem>, x: f64, y: f64) {
     };
     let mut name = None;
     if i.locked == 0 {
-        let selected = frame.has_focus() || frame.has_css_class(&CANVAS_SELECTED_CLASS.to_string_lossy());
+        let selected = frame.has_focus() || frame.has_css_class(CANVAS_SELECTED_CLASS);
         if selected && canvas_line_handle_at(it, x, y).0 >= 0 {
             name = Some("pointer");
         } else if canvas_line_hits(it, x, y) {

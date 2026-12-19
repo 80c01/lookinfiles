@@ -4,12 +4,15 @@
 //! nothing pasted on a page closed at the click; no menu on a closed page
 //! or one with no note.
 
-use crate::support::canvas_page_test::{page_test_close, page_test_doc, page_test_has_monitor, page_test_open, page_test_run, PageTest};
+use crate::support::canvas_page_test::{
+    page_test_close, page_test_doc, page_test_has_monitor, page_test_open, page_test_run, page_test_surface, PageTest,
+};
 use crate::support::display::no_display;
 use crate::support::widget_tree::{emit, has_class, is_type};
 use crate::support::{borrowed, setenv, skip, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
+use gtk4::glib::translate::ToGlibPtr;
 use gtk4::graphene::ffi::graphene_point_t;
 use lookin::canvas::canvas_doc::*;
 use lookin::test_hooks;
@@ -45,13 +48,12 @@ unsafe fn wrap_gesture_set_state(gesture: *mut c_void, state: i32) -> i32 {
 }
 
 fn surface(t: &PageTest) -> *mut GtkWidget {
-    // SAFETY: the test's page
-    unsafe { (*t.page).surface }
+    page_test_surface(t)
 }
 
+/// The page root (kept alive by the notebook)
 fn root(t: &PageTest) -> *mut GtkWidget {
-    // SAFETY: the test's page
-    unsafe { (*t.page).root }
+    t.page.root().map_or(null_mut(), |r| r.to_glib_none().0)
 }
 
 /// The right click gesture of the surface
@@ -186,10 +188,10 @@ fn menu() {
         page_test_close(t);
         return;
     }
-    let p = t.page;
+    let p = &*t.page;
     // SAFETY: the test's page and its widgets
     unsafe {
-        let clip = g::gtk_widget_get_clipboard((*p).root);
+        let clip = g::gtk_widget_get_clipboard(root(&t));
         gtk4::gdk::ffi::gdk_clipboard_set_content(clip, null_mut());
         assert_eq!(n_popovers(&t), 0);
         // Nothing to paste: Paste greyed
@@ -240,7 +242,7 @@ fn menu() {
         assert_eq!(n, 2);
         assert_eq!(b[1], (CANVAS_BLOCK_TEXT, 300, 220, Some("from the menu".to_string())));
         // Zoomed: the place on the root follows the scale
-        (*(*p).viewport).zoom_step(2);
+        p.ui().viewport.zoom_step(2);
         page_test_run(100);
         press(&t, 100.0, 80.0);
         let pop = popover(&t);
@@ -259,21 +261,21 @@ fn menu() {
         // Paste on a page closed at the click (open again before the read):
         // nothing
         let btn = button_of(pop);
-        (*p).closed = 1;
+        p.closed.set(true);
         emit(btn, "clicked");
-        (*p).closed = 0;
+        p.closed.set(false);
         page_test_run(300);
         assert_eq!(n_popovers(&t), 0);
         assert_eq!(doc_blocks(&t).0, 3);
         // A closed page, or one with no note: no menu
-        (*p).closed = 1;
+        p.closed.set(true);
         press(&t, 100.0, 100.0);
-        (*p).closed = 0;
+        p.closed.set(false);
         assert_eq!(n_popovers(&t), 0);
         assert_eq!(STATE_SET.get(), -1);
-        let dir = (*p).dir.take();
+        let dir = p.dir.borrow_mut().take();
         press(&t, 100.0, 100.0);
-        (*p).dir = dir.clone();
+        *p.dir.borrow_mut() = dir;
         assert_eq!(n_popovers(&t), 0);
     }
     page_test_close(t);

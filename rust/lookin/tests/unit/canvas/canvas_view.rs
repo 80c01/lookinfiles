@@ -5,13 +5,15 @@
 //! panel, format bar and table bar actions, the zoom button, the tab's
 //! middle click.
 
-use crate::support::canvas_page_test::{page_test_close, page_test_doc, page_test_items, page_test_open, page_test_run, PageTest};
+use crate::support::canvas_page_test::{item_frame, page_test_close, page_test_doc, page_test_items, page_test_open, page_test_run, PageTest};
 use crate::support::display::no_display;
-use crate::support::widget_tree::{emit, has_class, is_type};
+use crate::support::widget_tree::{emit, is_type};
 use crate::support::{borrowed, cstr, setenv, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
+use gtk4::glib::translate::{from_glib_borrow, from_glib_none, ToGlibPtr};
+use gtk4::prelude::*;
 use lookin::canvas::canvas_doc::*;
 use lookin::canvas::canvas_item::{canvas_item_centered, canvas_item_edit, canvas_item_select};
 use lookin::canvas::canvas_page::*;
@@ -19,7 +21,7 @@ use lookin::canvas::canvas_page_private::*;
 use lookin::canvas::canvas_view::*;
 use lookin::glib::ptr_array_items;
 use std::ffi::c_uint;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
 
 pub const SUITE: Suite = Suite {
@@ -40,40 +42,51 @@ fn init() {
     setenv("LANGUAGE", "C");
 }
 
-fn item(t: &PageTest, i: usize) -> *mut CanvasItem {
+fn item(t: &PageTest, i: usize) -> CanvasItemRef {
     let items = page_test_items(t);
     assert!(i < items.len());
-    items[i]
+    items[i].clone()
 }
 
-fn tab_text(p: *mut CanvasPage) -> *mut GtkWidget {
-    // SAFETY: a live page
-    unsafe { glib::gobject_ffi::g_object_get_data((*p).tab_label.cast(), c"canvas-tab-text".as_ptr()).cast() }
+/// w as a C widget
+fn raw(w: &impl IsA<gtk4::Widget>) -> *mut GtkWidget {
+    w.upcast_ref::<gtk4::Widget>().to_glib_none().0
 }
 
-fn label_text(w: *mut GtkWidget) -> Option<&'static str> {
-    // SAFETY: a live label
-    unsafe { borrowed(g::gtk_label_get_text(w.cast())) }
+/// The page root
+fn root(p: &CanvasPage) -> gtk4::Widget {
+    p.root().expect("a page root")
 }
 
-fn width_chars(w: *mut GtkWidget) -> i32 {
-    // SAFETY: a live label
-    unsafe { g::gtk_label_get_width_chars(w.cast()) }
+fn label_text(l: &gtk4::Label) -> String {
+    l.text().to_string()
 }
 
-fn tooltip(w: *mut GtkWidget) -> Option<&'static str> {
-    // SAFETY: a live widget
-    unsafe { borrowed(g::gtk_widget_get_tooltip_text(w)) }
+fn tooltip(w: &gtk4::Widget) -> Option<String> {
+    w.tooltip_text().map(|s| s.to_string())
 }
 
-fn button_label(w: *mut GtkWidget) -> Option<&'static str> {
-    // SAFETY: a live button
-    unsafe { borrowed(g::gtk_button_get_label(w.cast())) }
+fn button_label(b: &gtk4::Button) -> Option<String> {
+    b.label().map(|s| s.to_string())
 }
 
 fn focus(t: &PageTest) -> *mut GtkWidget {
     // SAFETY: the test's window
     unsafe { g::gtk_root_get_focus(t.win.cast()) }
+}
+
+/// The note folder of a page, as text
+fn dir_text(p: &CanvasPage) -> Option<String> {
+    p.dir().as_deref().and_then(Path::to_str).map(str::to_string)
+}
+
+/// The page of a page root given by the C API
+fn page_of_raw(root: *mut GtkWidget) -> Option<std::rc::Rc<CanvasPage>> {
+    assert!(!root.is_null());
+    // SAFETY: a live widget, borrowed: no reference taken (a floating root
+    // stays floating for the notebook it goes to)
+    let w = unsafe { from_glib_borrow::<_, gtk4::Widget>(root) };
+    canvas_page_of(&*w)
 }
 
 fn pages_len(p: *mut lookin::glib::GPtrArray) -> u32 {
@@ -106,48 +119,48 @@ fn open() {
         return;
     }
     let t = open_page();
-    let p = t.page;
+    let p: &CanvasPage = &t.page;
+    let ui = p.ui();
     let app = t.app;
     let dir = cstr(t.dir.to_str().unwrap());
-    // SAFETY: the test's page and AppData
+    // SAFETY: the test's AppData and window
     unsafe {
         assert_eq!(pages_len((*app).canvas_pages.cast()), 1);
-        assert_eq!(label_text((*p).title), Some("Note"));
-        assert_eq!(label_text(tab_text(p)), Some("Note"));
-        assert_eq!(width_chars(tab_text(p)), 4);
-        assert_eq!(tooltip((*p).tab_label), Some("Note"));
-        assert_eq!(button_label((*p).zoom_button), Some("100%"));
-        assert!(has_class((*p).root, "canvas-page"));
-        assert!(has_class((*p).surface, "canvas-surface"));
+        assert_eq!(label_text(&ui.title), "Note");
+        assert_eq!(label_text(&ui.tab_text), "Note");
+        assert_eq!(ui.tab_text.width_chars(), 4);
+        assert_eq!(tooltip(&ui.tab_label).as_deref(), Some("Note"));
+        assert_eq!(button_label(&ui.zoom_button).as_deref(), Some("100%"));
+        assert!(root(p).has_css_class("canvas-page"));
+        assert!(p.surface().has_css_class("canvas-surface"));
         // Opened again: the same page, a new title (long: 24 chars wide),
         // its first block selected
-        g::gtk_widget_grab_focus((*p).zoom_button);
+        ui.zoom_button.grab_focus();
         let long_title = "A canvas note with a very long name";
         let lt = cstr(long_title);
         let again = canvas_view_open(app, dir.as_ptr(), lt.as_ptr());
-        assert_eq!(again, (*p).root);
+        assert_eq!(again, raw(&root(p)));
         assert_eq!(pages_len((*app).canvas_pages.cast()), 1);
-        assert_eq!(label_text((*p).title), Some(long_title));
-        assert_eq!(width_chars(tab_text(p)), 24);
-        assert_eq!(tooltip((*p).tab_label), Some(long_title));
-        assert_eq!(focus(&t), (*item(&t, 0)).frame);
+        assert_eq!(label_text(&ui.title), long_title);
+        assert_eq!(ui.tab_text.width_chars(), 24);
+        assert_eq!(tooltip(&ui.tab_label).as_deref(), Some(long_title));
+        assert_eq!(focus(&t), item_frame(&item(&t, 0)));
         // A NULL title: kept
         canvas_view_open(app, dir.as_ptr(), null());
-        assert_eq!(label_text((*p).title), Some(long_title));
+        assert_eq!(label_text(&ui.title), long_title);
         assert!(canvas_view_open(null_mut(), dir.as_ptr(), c"x".as_ptr()).is_null());
         assert!(canvas_view_open(app, null(), c"x".as_ptr()).is_null());
-        // page_dir
-        assert_eq!(borrowed(canvas_view_page_dir((*p).root)), t.dir.to_str());
-        assert!(canvas_view_page_dir(t.win).is_null());
-        assert!(canvas_view_page_dir(null_mut()).is_null());
+        // page_dir (no NULL widget in the safe API any more)
+        assert_eq!(canvas_view_page_dir_of(&root(p)), Some(t.dir.clone()));
+        let win: gtk4::Widget = from_glib_none(t.win);
+        assert!(canvas_view_page_dir_of(&win).is_none());
         // Another note: a second page
         let other = cstr(note(&t, "other", 5).to_str().unwrap());
         let r2 = canvas_view_open(app, other.as_ptr(), c"Other".as_ptr());
-        assert_ne!(r2, (*p).root);
+        assert_ne!(r2, raw(&root(p)));
         assert_eq!(pages_len((*app).canvas_pages.cast()), 2);
         // The empty page grabs the focus on its surface
-        let p2 = glib::gobject_ffi::g_object_get_data(r2.cast(), CANVAS_PAGE_KEY.as_ptr());
-        assert!(!p2.is_null());
+        assert!(page_of_raw(r2).is_some());
     }
     page_test_close(t);
 }
@@ -161,22 +174,22 @@ fn save_close() {
         return;
     }
     let t = open_page();
-    let p = t.page;
+    let p: &CanvasPage = &t.page;
     let app = t.app;
     let dir_s = t.dir.to_str().unwrap().to_string();
     let base_s = t.base.to_str().unwrap().to_string();
-    // SAFETY: the test's page and AppData
+    // SAFETY: the test's AppData and window
     unsafe {
         // save: every page with changes
-        canvas_page_select_alone(p, item(&t, 0));
-        canvas_item_select(item(&t, 0));
+        canvas_page_select_alone(p, Some(&item(&t, 0)));
+        canvas_item_select(&item(&t, 0));
         canvas_page_move_selected(p, 8, 0);
-        assert_ne!((*p).dirty, 0);
+        assert!(p.dirty.get());
         canvas_view_save(app);
-        assert_eq!((*p).dirty, 0);
+        assert!(!p.dirty.get());
         canvas_view_save(null_mut());
         // claims_key: zoom keys with the focus in the page
-        g::gtk_widget_grab_focus((*p).surface);
+        p.surface().grab_focus();
         let ctrl = gdk::GDK_CONTROL_MASK;
         assert_ne!(canvas_view_claims_key(app, gdk::GDK_KEY_equal as c_uint, ctrl), 0);
         assert_ne!(canvas_view_claims_key(app, gdk::GDK_KEY_0 as c_uint, ctrl), 0);
@@ -189,19 +202,19 @@ fn save_close() {
         rename(&dir_s, &moved);
         let (d, m) = (cstr(&dir_s), cstr(&moved));
         canvas_view_path_moved(app, d.as_ptr(), m.as_ptr(), c"Moved".as_ptr());
-        assert_eq!((*p).dir.as_deref().and_then(std::path::Path::to_str), Some(moved.as_str()));
-        assert_eq!(label_text((*p).title), Some("Moved"));
+        assert_eq!(dir_text(p).as_deref(), Some(moved.as_str()));
+        assert_eq!(label_text(&p.ui().title), "Moved");
         let base2 = format!("{base_s}-2");
         rename(&base_s, &base2);
         let (b, b2) = (cstr(&base_s), cstr(&base2));
         canvas_view_path_moved(app, b.as_ptr(), b2.as_ptr(), c"Parent".as_ptr());
         let want = format!("{base2}{}", &moved[base_s.len()..]);
-        assert_eq!((*p).dir.as_deref().and_then(std::path::Path::to_str), Some(want.as_str()));
-        assert_eq!(label_text((*p).title), Some("Moved")); // not the note itself
+        assert_eq!(dir_text(p).as_deref(), Some(want.as_str()));
+        assert_eq!(label_text(&p.ui().title), "Moved"); // not the note itself
         // A path that is a prefix but no folder of it: nothing
         let half = cstr(&want[..want.len() - 2]);
         canvas_view_path_moved(app, half.as_ptr(), c"/elsewhere".as_ptr(), c"No".as_ptr());
-        assert_eq!((*p).dir.as_deref().and_then(std::path::Path::to_str), Some(want.as_str()));
+        assert_eq!(dir_text(p).as_deref(), Some(want.as_str()));
         assert_eq!(canvas_view_close_path(app, half.as_ptr()), 0);
         // Saved there
         canvas_page_move_selected(p, 8, 0);
@@ -243,10 +256,10 @@ fn workspaces() {
         return;
     }
     let mut t = open_page();
-    let p = t.page;
+    let p = t.page.clone();
     let app = t.app;
     let dir = cstr(t.dir.to_str().unwrap());
-    // SAFETY: the test's page and AppData; the workspace a field of it
+    // SAFETY: the test's AppData and notebook; the workspace a field of it
     unsafe {
         (*app).num_workspaces = 2;
         (*app).current_ws = 0;
@@ -255,20 +268,21 @@ fn workspaces() {
         let second = cstr(note(&t, "second", 5).to_str().unwrap());
         let root2 = canvas_view_open(app, second.as_ptr(), c"Second".as_ptr());
         assert!(!root2.is_null());
-        let q = glib::gobject_ffi::g_object_get_data(root2.cast(), CANVAS_PAGE_KEY.as_ptr()) as *mut CanvasPage;
+        let q = page_of_raw(root2).expect("a page");
         let nb: *mut g::GtkNotebook = (*app).notebook.cast();
         if g::gtk_notebook_page_num(nb, root2) < 0 {
-            g::gtk_notebook_append_page(nb, root2, (*q).tab_label);
+            g::gtk_notebook_append_page(nb, root2, raw(&q.ui().tab_label));
         }
+        drop(q);
         page_test_run(30);
         canvas_view_workspace_hidden(app, ws);
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 0);
         assert!(!(*ws).canvas_pages.is_null());
         let pages = ptr_array_items::<GtkWidget>((*ws).canvas_pages.cast());
         assert_eq!(pages.len(), 2);
-        assert_eq!(pages[0], (*p).root);
+        assert_eq!(pages[0], raw(&root(&p)));
         assert_eq!(pages[1], root2);
-        assert_eq!(borrowed(canvas_view_page_dir((*p).root)), t.dir.to_str());
+        assert_eq!(canvas_view_page_dir_of(&root(&p)), Some(t.dir.clone()));
         // (the second one closed again)
         assert_ne!(canvas_view_close_path(app, second.as_ptr()), 0);
         assert_eq!(pages_len((*ws).canvas_pages.cast()), 1);
@@ -276,30 +290,31 @@ fn workspaces() {
         canvas_view_workspace_shown(app, ws);
         assert!((*ws).canvas_pages.is_null());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 1);
-        assert_eq!(g::gtk_notebook_get_tab_label(nb, (*p).root), (*p).tab_label);
-        assert_ne!(g::gtk_notebook_get_tab_reorderable(nb, (*p).root), 0);
-        assert_ne!(g::gtk_notebook_get_tab_detachable(nb, (*p).root), 0);
+        let r = raw(&root(&p));
+        assert_eq!(g::gtk_notebook_get_tab_label(nb, r), raw(&p.ui().tab_label));
+        assert_ne!(g::gtk_notebook_get_tab_reorderable(nb, r), 0);
+        assert_ne!(g::gtk_notebook_get_tab_detachable(nb, r), 0);
         // Opened from another workspace: the hidden page closes, a new one
         // opens
         canvas_view_workspace_hidden(app, ws);
         let it = item(&t, 0);
-        (*it).x += 8;
-        (*p).dirty = 1;
-        let root = canvas_view_open(app, dir.as_ptr(), c"Here".as_ptr());
-        assert_ne!(root, (*p).root);
+        it.borrow_mut().x += 8;
+        p.dirty.set(true);
+        let root_new = canvas_view_open(app, dir.as_ptr(), c"Here".as_ptr());
+        assert_ne!(root_new, r);
         assert_eq!(pages_len((*ws).canvas_pages.cast()), 0);
-        let p2 = glib::gobject_ffi::g_object_get_data(root.cast(), CANVAS_PAGE_KEY.as_ptr()) as *mut CanvasPage;
+        let p2 = page_of_raw(root_new).expect("a page");
         // (saved on the way)
         let doc = CanvasDoc::load(&lookin::glib::path_from_bytes(dir.as_bytes())).unwrap();
         assert_eq!(doc.blocks[0].x, 108);
-        if g::gtk_notebook_page_num(nb, root) < 0 {
-            g::gtk_notebook_append_page(nb, root, (*p2).tab_label);
+        if g::gtk_notebook_page_num(nb, root_new) < 0 {
+            g::gtk_notebook_append_page(nb, root_new, raw(&p2.ui().tab_label));
         }
-        t.page = p2;
+        t.page = p2.clone();
         // Removed: saved; the shown one hidden first
-        (*p2).dirty = 1;
+        p2.dirty.set(true);
         canvas_view_workspace_removed(app, ws);
-        assert_eq!((*p2).dirty, 0);
+        assert!(!p2.dirty.get());
         assert!((*ws).canvas_pages.is_null());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 0);
         canvas_view_workspace_hidden(null_mut(), ws);
@@ -341,62 +356,63 @@ fn actions() {
         return;
     }
     let t = open_page();
-    let p = t.page;
-    // SAFETY: the test's page and AppData
+    let p: &CanvasPage = &t.page;
+    let ui = p.ui();
+    // The tool bar picks the tool
+    let tb = raw(ui.toolbar.widget());
+    click(tb, "Rectangle (R)");
+    assert_eq!(p.tool.get(), CANVAS_TOOL_RECT);
+    click(tb, "Select and Move (V)");
+    assert_eq!(p.tool.get(), CANVAS_TOOL_SELECT);
+    // The zoom button: back to 100 %, its label follows the zoom
+    ui.viewport.zoom_step(1);
+    page_test_run(30);
+    assert_eq!(button_label(&ui.zoom_button).as_deref(), Some("125%"));
+    emit(raw(&ui.zoom_button), "clicked");
+    page_test_run(30);
+    assert_eq!(button_label(&ui.zoom_button).as_deref(), Some("100%"));
+    assert_eq!(focus(&t), raw(p.surface()));
+    // (rounded: 1.25^-4 is 40.96 %)
+    for _ in 0..4 {
+        ui.viewport.zoom_step(-1);
+    }
+    page_test_run(30);
+    assert_eq!(button_label(&ui.zoom_button).as_deref(), Some("41%"));
+    emit(raw(&ui.zoom_button), "clicked");
+    page_test_run(30);
+    // The table bar on the table: a row added, with undo
+    let table = item(&t, 2);
+    canvas_item_select(&table);
+    canvas_page_update_props(p);
+    page_test_run(50);
+    let tbar = raw(ui.table_bar.widget());
+    assert!(!p.history.borrow().can_undo());
+    click(tbar, "Insert Row Below");
+    let doc = page_test_doc(&t);
+    assert_eq!(doc.blocks[2].table_rows, 3);
+    assert!(p.history.borrow().can_undo());
+    // The format bar on the text box: bold pending, centred
+    let text = item(&t, 1);
+    canvas_item_edit(&text);
+    page_test_run(50);
+    let fbar = raw(ui.format_bar.widget());
+    assert!(!canvas_item_centered(&text.borrow()));
+    let center = find_button(fbar, "Center Lines (Ctrl+E)");
+    if !center.is_null() {
+        emit(center, "clicked");
+        page_test_run(30);
+        assert!(canvas_item_centered(&text.borrow()));
+    }
+    // The panel's lock on a selected shape
+    canvas_item_select(&item(&t, 0));
+    canvas_page_update_props(p);
+    page_test_run(50);
+    canvas_page_toggle_lock(p);
+    assert_ne!(item(&t, 0).borrow().locked, 0);
+    // The tab's middle click closes the page
+    // SAFETY: the tab's controllers; the test's AppData and notebook
     unsafe {
-        // The tool bar picks the tool
-        let tb = glib::translate::ToGlibPtr::<*mut GtkWidget>::to_glib_none((*(*p).toolbar).widget()).0;
-        click(tb, "Rectangle (R)");
-        assert_eq!((*p).tool, CANVAS_TOOL_RECT);
-        click(tb, "Select and Move (V)");
-        assert_eq!((*p).tool, CANVAS_TOOL_SELECT);
-        // The zoom button: back to 100 %, its label follows the zoom
-        (*(*p).viewport).zoom_step(1);
-        page_test_run(30);
-        assert_eq!(button_label((*p).zoom_button), Some("125%"));
-        emit((*p).zoom_button, "clicked");
-        page_test_run(30);
-        assert_eq!(button_label((*p).zoom_button), Some("100%"));
-        assert_eq!(focus(&t), (*p).surface);
-        // (rounded: 1.25^-4 is 40.96 %)
-        for _ in 0..4 {
-            (*(*p).viewport).zoom_step(-1);
-        }
-        page_test_run(30);
-        assert_eq!(button_label((*p).zoom_button), Some("41%"));
-        emit((*p).zoom_button, "clicked");
-        page_test_run(30);
-        // The table bar on the table: a row added, with undo
-        let table = item(&t, 2);
-        canvas_item_select(table);
-        canvas_page_update_props(p);
-        page_test_run(50);
-        let tbar = glib::translate::ToGlibPtr::<*mut GtkWidget>::to_glib_none((*(*p).table_bar).widget()).0;
-        assert!(!(*p).history.can_undo());
-        click(tbar, "Insert Row Below");
-        let doc = page_test_doc(&t);
-        assert_eq!(doc.blocks[2].table_rows, 3);
-        assert!((*p).history.can_undo());
-        // The format bar on the text box: bold pending, centred
-        let text = item(&t, 1);
-        canvas_item_edit(text);
-        page_test_run(50);
-        let fbar = glib::translate::ToGlibPtr::<*mut GtkWidget>::to_glib_none((*(*p).format_bar).widget()).0;
-        assert_eq!(canvas_item_centered(text), 0);
-        let center = find_button(fbar, "Center Lines (Ctrl+E)");
-        if !center.is_null() {
-            emit(center, "clicked");
-            page_test_run(30);
-            assert_ne!(canvas_item_centered(text), 0);
-        }
-        // The panel's lock on a selected shape
-        canvas_item_select(item(&t, 0));
-        canvas_page_update_props(p);
-        page_test_run(50);
-        canvas_page_toggle_lock(p);
-        assert_ne!((*item(&t, 0)).locked, 0);
-        // The tab's middle click closes the page
-        let list = g::gtk_widget_observe_controllers((*p).tab_label);
+        let list = g::gtk_widget_observe_controllers(raw(&ui.tab_label));
         let mut middle: *mut g::GtkGesture = null_mut();
         for i in 0..gtk4::gio::ffi::g_list_model_get_n_items(list) {
             let c = gtk4::gio::ffi::g_list_model_get_item(list, i);

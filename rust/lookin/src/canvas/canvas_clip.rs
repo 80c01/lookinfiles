@@ -3,35 +3,28 @@
 //! page.xml, with the note they come from, so pictures follow into another
 //! note) and their text as Markdown for other applications; a picture in
 //! the clipboard pastes as a picture block.
-//!
-//! Written on the C API of GTK, as the C was.
+
+#![forbid(unsafe_code)]
 
 use crate::canvas::canvas_doc::CanvasDoc;
 use crate::canvas::canvas_media::{canvas_media_clipboard_has_picture, canvas_media_clipboard_has_text,
                                   canvas_media_save_texture};
-use crate::canvas::canvas_page_private::*;
 use crate::canvas::canvas_page::{canvas_page_add_copies, canvas_page_new_picture, canvas_page_new_text_box,
-                               canvas_page_remove_selected, canvas_page_selected_doc};
-use crate::glib::Gboolean;
-use gtk4::ffi as gtk;
-use gtk4::glib::translate::from_glib_none;
-use gtk4::gdk::ffi as gdk;
-use gtk4::gio::ffi as gio;
-use gtk4::glib::ffi as gl;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, c_uint, c_void};
-use std::ptr::null_mut;
+                                 canvas_page_of, canvas_page_remove_selected, canvas_page_selected_doc};
+use crate::canvas::canvas_page_private::*;
+use gtk4 as gtk;
+use gtk4::gdk;
+use gtk4::gio;
+use gtk4::glib;
+use gtk4::prelude::*;
+use std::ffi::{c_int, c_uint};
+use std::rc::Rc;
 
-const CLIP_MIME: &std::ffi::CStr = c"application/x-lookinfiles-canvas";
+const CLIP_MIME: &str = "application/x-lookinfiles-canvas";
 const COPY_OFFSET: c_int = 16; // a duplicate, or blocks pasted away from the pointer
-const LOG_LEVEL_WARNING: c_int = gtk4::glib::ffi::G_LOG_LEVEL_WARNING as c_int;
 
-extern "C" {
-    fn g_log(domain: *const c_char, level: c_int, format: *const c_char, ...);
-}
-
-unsafe fn root_page(root: *mut gtk::GtkWidget) -> *mut CanvasPage {
-    gobject::g_object_get_data(root.cast(), CANVAS_PAGE_KEY.as_ptr()) as *mut CanvasPage
+fn warn(message: &str) {
+    glib::g_log!(glib::LogLevel::Warning, "{}", message);
 }
 
 /// Top-left corner of the blocks of doc
@@ -40,294 +33,180 @@ fn doc_origin(doc: &CanvasDoc) -> (c_int, c_int) {
 }
 
 /// Ctrl+D: copies of the selected blocks, a little lower right, selected
-///
-/// # Safety
-/// `p` the page.
-pub unsafe extern "C" fn canvas_clip_duplicate(p: *mut CanvasPage) {
-    if (*p).dir.is_none() {
+pub fn canvas_clip_duplicate(p: &CanvasPage) {
+    let Some(dir) = p.dir() else {
         return;
-    }
+    };
     let doc = canvas_page_selected_doc(p);
-    canvas_page_add_copies(p, &doc, COPY_OFFSET, COPY_OFFSET, (*p).dir.clone().as_deref());
+    canvas_page_add_copies(p, &doc, COPY_OFFSET, COPY_OFFSET, Some(&dir));
 }
 
 /// Ctrl+C / Ctrl+X: the selected blocks to the clipboard (cut: then
-/// deleted); FALSE when nothing is selected
-///
-/// # Safety
-/// `p` the page.
-pub unsafe extern "C" fn canvas_clip_copy(p: *mut CanvasPage, cut: Gboolean) -> Gboolean {
-    if (*p).dir.is_none() {
-        return FALSE;
-    }
+/// deleted); false when nothing is selected
+pub fn canvas_clip_copy(p: &CanvasPage, cut: bool) -> bool {
+    let Some(dir) = p.dir() else {
+        return false;
+    };
     let doc = canvas_page_selected_doc(p);
     if doc.blocks.is_empty() {
-        return FALSE;
+        return false;
     }
     // The note directory on the first line, then the blocks
-    let dir = crate::glib::path_bytes((*p).dir.as_deref().unwrap_or(std::path::Path::new(""))).into_owned();
-    let data = [&dir[..], b"\n", doc.to_xml().as_bytes()].concat();
-    let bytes = gl::g_bytes_new(data.as_ptr().cast(), data.len());
-    let md = crate::glib::strdup(doc.to_markdown("").as_bytes());
-    let mut providers = [gdk::gdk_content_provider_new_for_bytes(CLIP_MIME.as_ptr(), bytes),
-                         gdk::gdk_content_provider_new_typed(gobject::G_TYPE_STRING, md)];
-    let provider = gdk::gdk_content_provider_new_union(providers.as_mut_ptr(), providers.len());
-    gdk::gdk_clipboard_set_content(gtk::gtk_widget_get_clipboard((*p).root), provider);
-    gobject::g_object_unref(provider.cast());
-    gl::g_bytes_unref(bytes);
-    gl::g_free(md.cast());
-    if cut != 0 {
+    let data = [&crate::glib::path_bytes(&dir)[..], b"\n", doc.to_xml().as_bytes()].concat();
+    let providers = [gdk::ContentProvider::for_bytes(CLIP_MIME, &glib::Bytes::from_owned(data)),
+                     gdk::ContentProvider::for_value(&doc.to_markdown("").to_value())];
+    let provider = gdk::ContentProvider::new_union(&providers);
+    let _ = p.surface().clipboard().set_content(Some(&provider));
+    if cut {
         canvas_page_remove_selected(p);
     }
-    TRUE
+    true
 }
 
-/// Blocks being read from the clipboard; the page root is kept alive
-/// meanwhile, and the blocks dropped if another note was opened
-struct PasteJob {
-    root: *mut gtk::GtkWidget,
-    generation: c_uint,
-    at: bool, // pasted at (x, y), not at the pointer
-    x: c_int,
-    y: c_int,
-    out: *mut gio::GMemoryOutputStream,
+/// The page of root, if it still shows the note of generation
+fn page_still(root: &gtk::Widget, generation: c_uint) -> Option<Rc<CanvasPage>> {
+    canvas_page_of(root).filter(|p| !p.closed.get() && p.has_dir() && p.generation.get() == generation)
 }
 
-unsafe fn paste_job_free(job: *mut PasteJob) {
-    let job = Box::from_raw(job);
-    gobject::g_object_unref(job.root.cast());
-    if !job.out.is_null() {
-        gobject::g_object_unref(job.out.cast());
-    }
-}
-
-unsafe fn error_message(error: *mut gl::GError) -> *const c_char {
-    if error.is_null() {
-        c"".as_ptr()
-    } else {
-        (*error).message
-    }
-}
-
-unsafe fn paste_data(p: *mut CanvasPage, job: *const PasteJob, data: *const c_char, len: usize) {
-    let nl = libc::memchr(data.cast(), b'\n' as c_int, len) as *const c_char;
-    if nl.is_null() {
+/// Blocks read from the clipboard pasted: at (x, y) (at), else at the
+/// pointer, else a little lower right of where they were
+fn paste_data(p: &CanvasPage, at: Option<(c_int, c_int)>, data: &[u8]) {
+    let Some(nl) = data.iter().position(|&c| c == b'\n') else {
         return;
-    }
-    let from_dir =
-        crate::glib::path_from_bytes(std::slice::from_raw_parts(data.cast::<u8>(), nl.offset_from(data) as usize));
-    let rest = len - (nl.add(1).offset_from(data) as usize);
-    let doc = match CanvasDoc::parse(std::slice::from_raw_parts(nl.add(1).cast::<u8>(), rest)) {
+    };
+    let from_dir = crate::glib::path_from_bytes(&data[..nl]);
+    let doc = match CanvasDoc::parse(&data[nl + 1..]) {
         Ok(doc) => doc,
         Err(error) => {
-            let message = crate::glib::cstring(error.message().as_bytes());
-            g_log(std::ptr::null(), LOG_LEVEL_WARNING, c"canvas: cannot paste the blocks: %s".as_ptr(),
-                  message.as_ptr());
+            warn(&format!("canvas: cannot paste the blocks: {}", error.message()));
             return;
         }
     };
     let (x0, y0) = doc_origin(&doc);
     let (mut dx, mut dy) = (COPY_OFFSET, COPY_OFFSET);
-    if (*job).at {
-        dx = (*job).x.wrapping_sub(x0);
-        dy = (*job).y.wrapping_sub(y0);
-    } else if (*p).pointer_in != 0 {
-        dx = ((*p).pointer_x as c_int).wrapping_sub(x0);
-        dy = ((*p).pointer_y as c_int).wrapping_sub(y0);
+    if let Some((x, y)) = at {
+        dx = x.wrapping_sub(x0);
+        dy = y.wrapping_sub(y0);
+    } else if p.pointer_in.get() {
+        dx = (p.pointer_x.get() as c_int).wrapping_sub(x0);
+        dy = (p.pointer_y.get() as c_int).wrapping_sub(y0);
     }
     canvas_page_add_copies(p, &doc, dx, dy, Some(&from_dir));
 }
 
-unsafe fn page_still(p: *mut CanvasPage, generation: c_uint) -> bool {
-    !p.is_null() && (*p).closed == 0 && (*p).dir.is_some() && (*p).generation == generation
+/// The bytes of the clipboard in CLIP_MIME
+async fn read_blocks(clip: &gdk::Clipboard) -> Result<glib::Bytes, glib::Error> {
+    let (input, _) = clip.read_future(&[CLIP_MIME], glib::Priority::DEFAULT).await?;
+    let out = gio::MemoryOutputStream::new_resizable();
+    out.splice_future(&input, gio::OutputStreamSpliceFlags::CLOSE_SOURCE | gio::OutputStreamSpliceFlags::CLOSE_TARGET,
+                      glib::Priority::DEFAULT)
+       .await?;
+    Ok(out.steal_as_bytes())
 }
 
-unsafe extern "C" fn on_splice_done(source: *mut gobject::GObject, result: *mut gio::GAsyncResult, data: *mut c_void) {
-    let job = data as *mut PasteJob;
-    let mut error: *mut gl::GError = null_mut();
-    if gio::g_output_stream_splice_finish(source.cast(), result, &mut error) < 0 {
-        g_log(std::ptr::null(), LOG_LEVEL_WARNING, c"canvas: cannot read the clipboard: %s".as_ptr(),
-              error_message(error));
-        gl::g_error_free(error);
-        paste_job_free(job);
-        return;
+/// The page root kept alive while the clipboard is read; what is read is
+/// dropped if another note was opened meanwhile
+fn paste_blocks(p: &CanvasPage, at: Option<(c_int, c_int)>) -> bool {
+    if !p.has_dir() {
+        return false;
     }
-    let p = root_page((*job).root);
-    if page_still(p, (*job).generation) {
-        paste_data(p, job, gio::g_memory_output_stream_get_data((*job).out) as *const c_char,
-                   gio::g_memory_output_stream_get_data_size((*job).out));
+    let clip = p.surface().clipboard();
+    if !clip.formats().contain_mime_type(CLIP_MIME) {
+        return false;
     }
-    paste_job_free(job);
-}
-
-unsafe extern "C" fn on_clipboard_read(source: *mut gobject::GObject, result: *mut gio::GAsyncResult,
-                                       data: *mut c_void) {
-    let job = data as *mut PasteJob;
-    let mut error: *mut gl::GError = null_mut();
-    let input = gdk::gdk_clipboard_read_finish(source.cast(), result, null_mut(), &mut error);
-    if input.is_null() {
-        g_log(std::ptr::null(), LOG_LEVEL_WARNING, c"canvas: cannot read the clipboard: %s".as_ptr(),
-              error_message(error));
-        if !error.is_null() {
-            gl::g_error_free(error);
+    let (Some(root), generation) = (p.root(), p.generation.get()) else {
+        return false;
+    };
+    glib::MainContext::default().spawn_local(async move {
+        match read_blocks(&clip).await {
+            Ok(bytes) => {
+                if let Some(p) = page_still(&root, generation) {
+                    paste_data(&p, at, &bytes);
+                }
+            }
+            Err(error) => warn(&format!("canvas: cannot read the clipboard: {}", error.message())),
         }
-        paste_job_free(job);
-        return;
-    }
-    (*job).out = gio::g_memory_output_stream_new_resizable().cast();
-    gio::g_output_stream_splice_async((*job).out.cast(), input,
-                                      gio::G_OUTPUT_STREAM_SPLICE_CLOSE_SOURCE
-                                          | gio::G_OUTPUT_STREAM_SPLICE_CLOSE_TARGET,
-                                      gl::G_PRIORITY_DEFAULT, null_mut(), Some(on_splice_done), job.cast());
-    gobject::g_object_unref(input.cast());
-}
-
-unsafe fn paste_blocks(p: *mut CanvasPage, at: bool, x: c_int, y: c_int) -> bool {
-    if (*p).dir.is_none() {
-        return false;
-    }
-    let clip = gtk::gtk_widget_get_clipboard((*p).root);
-    if gdk::gdk_content_formats_contain_mime_type(gdk::gdk_clipboard_get_formats(clip), CLIP_MIME.as_ptr()) == 0 {
-        return false;
-    }
-    let job = Box::into_raw(Box::new(PasteJob { root: gobject::g_object_ref((*p).root.cast()).cast(),
-                                                generation: (*p).generation,
-                                                at,
-                                                x,
-                                                y,
-                                                out: null_mut() }));
-    let mimes = [CLIP_MIME.as_ptr(), std::ptr::null()];
-    gdk::gdk_clipboard_read_async(clip, mimes.as_ptr() as *mut *const c_char, gl::G_PRIORITY_DEFAULT, null_mut(),
-                                  Some(on_clipboard_read), job.cast());
+    });
     true
 }
 
-/// Ctrl+V: TRUE if the clipboard holds blocks; they are pasted at the
+/// Ctrl+V: true if the clipboard holds blocks; they are pasted at the
 /// pointer (or a little lower right of where they were) once read
-///
-/// # Safety
-/// `p` the page.
-pub unsafe extern "C" fn canvas_clip_paste(p: *mut CanvasPage) -> Gboolean {
-    paste_blocks(p, false, 0, 0) as Gboolean
-}
-
-/// A picture or text being read from the clipboard; the page root is kept
-/// alive meanwhile, and what is read dropped if another note was opened
-struct ReadJob {
-    root: *mut gtk::GtkWidget,
-    generation: c_uint,
-    x: c_int,
-    y: c_int,
-}
-
-unsafe fn read_job_free(job: *mut ReadJob) {
-    let job = Box::from_raw(job);
-    gobject::g_object_unref(job.root.cast());
-}
-
-unsafe fn read_job(p: *mut CanvasPage, x: c_int, y: c_int) -> *mut ReadJob {
-    Box::into_raw(Box::new(ReadJob { root: gobject::g_object_ref((*p).root.cast()).cast(),
-                                     generation: (*p).generation,
-                                     x,
-                                     y }))
-}
-
-unsafe extern "C" fn on_picture_read(source: *mut gobject::GObject, result: *mut gio::GAsyncResult, data: *mut c_void) {
-    let job = data as *mut ReadJob;
-    let mut error: *mut gl::GError = null_mut();
-    let texture = gdk::gdk_clipboard_read_texture_finish(source.cast(), result, &mut error);
-    if !error.is_null() {
-        gl::g_error_free(error);
-    }
-    let p = root_page((*job).root);
-    if !texture.is_null() && page_still(p, (*job).generation) {
-        let texture_rs: gtk4::gdk::Texture = from_glib_none(texture);
-        let src = canvas_media_save_texture(Some(&texture_rs), Some((*p).dir.as_deref().unwrap_or(std::path::Path::new(""))));
-        if let Some(src) = src {
-            let src = crate::glib::cstring(src.as_bytes());
-            canvas_page_new_picture(p, src.as_ptr(), (*job).x, (*job).y, gdk::gdk_texture_get_width(texture),
-                                    gdk::gdk_texture_get_height(texture));
-        } else {
-            let dir = crate::glib::cstring(&crate::glib::path_bytes(&(*p).dir.clone().unwrap_or_default()));
-            g_log(std::ptr::null(), LOG_LEVEL_WARNING, c"canvas: cannot save the pasted picture in %s".as_ptr(),
-                  dir.as_ptr());
-        }
-    }
-    if !texture.is_null() {
-        gobject::g_object_unref(texture.cast());
-    }
-    read_job_free(job);
+pub fn canvas_clip_paste(p: &CanvasPage) -> bool {
+    paste_blocks(p, None)
 }
 
 /// A picture in the clipboard becomes a new picture block with its
-/// top-left corner at (x, y), once read; FALSE when the clipboard holds no
+/// top-left corner at (x, y), once read; false when the clipboard holds no
 /// picture
-///
-/// # Safety
-/// `p` the page.
-pub unsafe extern "C" fn canvas_clip_paste_picture(p: *mut CanvasPage, x: c_int, y: c_int) -> Gboolean {
-    if (*p).dir.is_none() {
-        return FALSE;
-    }
-    let clip = gtk::gtk_widget_get_clipboard((*p).root);
-    if !canvas_media_clipboard_has_picture(Some(&from_glib_none(clip))) {
-        return FALSE;
-    }
-    let job = read_job(p, x, y);
-    gdk::gdk_clipboard_read_texture_async(clip, null_mut(), Some(on_picture_read), job.cast());
-    TRUE
-}
-
-/// Text being read from the clipboard, for a new text box at (x, y)
-unsafe extern "C" fn on_text_read(source: *mut gobject::GObject, result: *mut gio::GAsyncResult, data: *mut c_void) {
-    let job = data as *mut ReadJob;
-    let mut error: *mut gl::GError = null_mut();
-    let text = gdk::gdk_clipboard_read_text_finish(source.cast(), result, &mut error);
-    if !error.is_null() {
-        gl::g_error_free(error);
-    }
-    let p = root_page((*job).root);
-    if !text.is_null() && *text != 0 && page_still(p, (*job).generation) {
-        let valid = gl::g_utf8_make_valid(text, -1);
-        canvas_page_new_text_box(p, (*job).x, (*job).y, valid);
-        gl::g_free(valid.cast());
-    }
-    gl::g_free(text.cast());
-    read_job_free(job);
-}
-
-unsafe fn paste_text(p: *mut CanvasPage, x: c_int, y: c_int) -> bool {
-    if (*p).dir.is_none() {
+pub fn canvas_clip_paste_picture(p: &CanvasPage, x: c_int, y: c_int) -> bool {
+    if !p.has_dir() {
         return false;
     }
-    let clip = gtk::gtk_widget_get_clipboard((*p).root);
-    if !canvas_media_clipboard_has_text(Some(&from_glib_none(clip))) {
+    let clip = p.surface().clipboard();
+    if !canvas_media_clipboard_has_picture(Some(&clip)) {
         return false;
     }
-    let job = read_job(p, x, y);
-    gdk::gdk_clipboard_read_text_async(clip, null_mut(), Some(on_text_read), job.cast());
+    let (Some(root), generation) = (p.root(), p.generation.get()) else {
+        return false;
+    };
+    glib::MainContext::default().spawn_local(async move {
+        let Ok(Some(texture)) = clip.read_texture_future().await else {
+            return;
+        };
+        let Some(p) = page_still(&root, generation) else {
+            return;
+        };
+        let dir = p.dir().unwrap_or_default();
+        match canvas_media_save_texture(Some(&texture), Some(&dir)) {
+            Some(src) => {
+                canvas_page_new_picture(&p, &src, x, y, texture.width(), texture.height());
+            }
+            None => warn(&format!("canvas: cannot save the pasted picture in {}", dir.display())),
+        }
+    });
     true
 }
 
-/// TRUE if canvas_clip_paste_at() has something to paste
-///
-/// # Safety
-/// `p` the page.
-pub unsafe extern "C" fn canvas_clip_can_paste(p: *mut CanvasPage) -> Gboolean {
-    if (*p).dir.is_none() {
-        return FALSE;
+/// Text in the clipboard becomes a new text box at (x, y), once read
+fn paste_text(p: &CanvasPage, x: c_int, y: c_int) -> bool {
+    if !p.has_dir() {
+        return false;
     }
-    let clip = gtk::gtk_widget_get_clipboard((*p).root);
-    (gdk::gdk_content_formats_contain_mime_type(gdk::gdk_clipboard_get_formats(clip), CLIP_MIME.as_ptr()) != 0
-        || canvas_media_clipboard_has_picture(Some(&from_glib_none(clip)))
-        || canvas_media_clipboard_has_text(Some(&from_glib_none(clip)))) as Gboolean
+    let clip = p.surface().clipboard();
+    if !canvas_media_clipboard_has_text(Some(&clip)) {
+        return false;
+    }
+    let (Some(root), generation) = (p.root(), p.generation.get()) else {
+        return false;
+    };
+    glib::MainContext::default().spawn_local(async move {
+        let Ok(Some(text)) = clip.read_text_future().await else {
+            return;
+        };
+        if text.is_empty() {
+            return;
+        }
+        if let Some(p) = page_still(&root, generation) {
+            canvas_page_new_text_box(&p, x, y, &String::from_utf8_lossy(text.as_bytes()));
+        }
+    });
+    true
+}
+
+/// true if canvas_clip_paste_at() has something to paste
+pub fn canvas_clip_can_paste(p: &CanvasPage) -> bool {
+    if !p.has_dir() {
+        return false;
+    }
+    let clip = p.surface().clipboard();
+    clip.formats().contain_mime_type(CLIP_MIME)
+        || canvas_media_clipboard_has_picture(Some(&clip))
+        || canvas_media_clipboard_has_text(Some(&clip))
 }
 
 /// Paste of the context menu, at (x, y): copied blocks, else a picture,
-/// else text as a new text box; FALSE when the clipboard holds none
-///
-/// # Safety
-/// `p` the page.
-pub unsafe extern "C" fn canvas_clip_paste_at(p: *mut CanvasPage, x: c_int, y: c_int) -> Gboolean {
-    (paste_blocks(p, true, x, y) || canvas_clip_paste_picture(p, x, y) != 0 || paste_text(p, x, y)) as Gboolean
+/// else text as a new text box; false when the clipboard holds none
+pub fn canvas_clip_paste_at(p: &CanvasPage, x: c_int, y: c_int) -> bool {
+    paste_blocks(p, Some((x, y))) || canvas_clip_paste_picture(p, x, y) || paste_text(p, x, y)
 }

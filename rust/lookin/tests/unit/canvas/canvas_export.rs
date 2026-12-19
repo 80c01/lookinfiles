@@ -4,20 +4,20 @@
 //! bare surface with a widget that is not a block (the background painted
 //! under the blocks, the SVG not scaled).
 
-use crate::support::canvas_page_test::{page_test_close, page_test_open, page_test_run, PageTest};
+use crate::support::canvas_page_test::{page_test_close, page_test_open, page_test_run, page_test_surface, PageTest};
 use crate::support::display::no_display;
 use crate::support::{cstr, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::gdk_pixbuf::ffi as px;
 use lookin::canvas::canvas_doc::*;
 use lookin::canvas::canvas_export::canvas_export_picture;
-use lookin::canvas::canvas_geometry::CanvasRect;
-use lookin::canvas::canvas_item::{canvas_item_add, canvas_item_bounds};
+use lookin::canvas::canvas_item::{canvas_item_bounds, canvas_item_new};
 use lookin::canvas::canvas_page::{canvas_page_deselect, canvas_page_remove_selected, canvas_page_select_all};
 use lookin::canvas::canvas_page_private::{CANVAS_FILL_SOLID, CANVAS_SHAPE_ELLIPSE, CANVAS_SHAPE_RECT};
 use lookin::theme::palette::palette_rgb;
 use std::path::Path;
 use std::ptr::null_mut;
+use std::rc::Weak;
 
 pub const SUITE: Suite = Suite {
     name: "canvas_export",
@@ -35,17 +35,14 @@ fn init() {
 }
 
 fn open_page(x: i32, y: i32) -> PageTest {
-    // SAFETY: a new document handed to page_test_open()
-    unsafe {
-        let mut doc = CanvasDoc::new();
-        let b = doc.add_shape(x, y, 80, 60, CANVAS_SHAPE_RECT);
-        (*b).fill_style = CANVAS_FILL_SOLID;
-        doc.add_shape(x + 200, y + 100, 40, 40, CANVAS_SHAPE_ELLIPSE);
-        let t = page_test_open(doc);
-        canvas_page_deselect(t.page);
-        page_test_run(100);
-        t
-    }
+    let mut doc = CanvasDoc::new();
+    let b = doc.add_shape(x, y, 80, 60, CANVAS_SHAPE_RECT);
+    b.fill_style = CANVAS_FILL_SOLID;
+    doc.add_shape(x + 200, y + 100, 40, 40, CANVAS_SHAPE_ELLIPSE);
+    let t = page_test_open(doc);
+    canvas_page_deselect(&t.page);
+    page_test_run(100);
+    t
 }
 
 /// canvas_export_picture(), the error's message when it fails
@@ -100,8 +97,7 @@ fn unref<T>(p: *mut T) {
 }
 
 fn surface(t: &PageTest) -> *mut g::GtkWidget {
-    // SAFETY: the test's page
-    unsafe { (*t.page).surface }
+    page_test_surface(t)
 }
 
 fn png() {
@@ -150,11 +146,8 @@ fn edge_svg() {
     let path = t.base.join("no").join("such").join("out.png");
     assert!(export(surface(&t), &path, false).is_err());
     // Empty: an error
-    // SAFETY: the test's page
-    unsafe {
-        canvas_page_select_all(t.page);
-        canvas_page_remove_selected(t.page);
-    }
+    canvas_page_select_all(&t.page);
+    canvas_page_remove_selected(&t.page);
     let path = t.base.join("empty.png");
     // SAFETY: a quark
     let io = unsafe { gtk4::gio::ffi::g_io_error_quark() };
@@ -178,12 +171,12 @@ fn bare() {
         g::gtk_fixed_put(fixed.cast(), g::gtk_label_new(c"not a block".as_ptr()), 0.0, 0.0);
         let mut doc = CanvasDoc::new();
         let blk = doc.add_shape(100, 80, 60, 40, CANVAS_SHAPE_RECT);
-        (*blk).fill_style = CANVAS_FILL_SOLID;
-        let it = canvas_item_add(null_mut(), fixed.cast(), None, blk, None, 0);
+        blk.fill_style = CANVAS_FILL_SOLID;
+        let fx: gtk4::Fixed = glib::translate::from_glib_none(fixed.cast::<g::GtkFixed>());
+        let it = canvas_item_new(Weak::new(), &fx, None, blk, None).expect("a block");
         g::gtk_window_present(win.cast());
         page_test_run(150);
-        let mut bx = CanvasRect { x: 0, y: 0, w: 0, h: 0 };
-        canvas_item_bounds(it, &mut bx);
+        let bx = canvas_item_bounds(&it);
         let base = tmp_dir("canvas-export-XXXXXX");
         let path = base.join("bare.png");
         assert!(export(fixed, &path, false).is_ok());

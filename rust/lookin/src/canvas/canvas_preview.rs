@@ -6,7 +6,7 @@
 use crate::canvas::canvas_bind::canvas_bind_follow;
 use crate::canvas::canvas_doc::CanvasDoc;
 use crate::canvas::canvas_item::{canvas_item_bounds_of, canvas_item_new};
-use crate::canvas::canvas_page_private::{c_path, FALSE, TRUE};
+use crate::canvas::canvas_page_private::{FALSE, TRUE};
 use crate::canvas::canvas_view::canvas_view_ensure_css;
 use crate::canvas::canvas_viewport::CanvasViewport;
 use crate::core::app_types::AppData;
@@ -16,7 +16,6 @@ use gtk4 as gtk;
 use gtk4::glib::translate::from_glib_none;
 use gtk4::prelude::*;
 use std::ffi::{c_char, c_int};
-use std::ptr::null_mut;
 
 const STACK_NAME: &str = "canvas";
 const PAGE_MARGIN: c_int = 400; // room around the blocks, as on the Canvas tab
@@ -54,12 +53,10 @@ pub fn canvas_preview_show_dir(stack: &gtk::Stack, dir: &std::path::Path) -> boo
     surface.set_vexpand(true);
     let (mut w, mut h) = (0, 0);
     for b in &doc.blocks {
-        let it = canvas_item_new(null_mut(), &surface, Some(dir), b, None);
-        // SAFETY: the new item of a frame on the surface
-        let Some(it) = (unsafe { it.as_ref() }) else {
+        let Some(it) = canvas_item_new(std::rc::Weak::new(), &surface, Some(dir), b, None) else {
             continue;
         };
-        let b = canvas_item_bounds_of(it);
+        let b = canvas_item_bounds_of(&it.borrow());
         w = w.max(b.x + b.w);
         h = h.max(b.y + b.h);
     }
@@ -103,7 +100,7 @@ pub unsafe fn canvas_preview_show(app: *mut AppData, dir: *const c_char) -> Gboo
     let Some(stack) = stack.downcast_ref::<gtk::Stack>() else {
         return FALSE;
     };
-    if canvas_preview_show_dir(stack, &c_path(dir)) {
+    if canvas_preview_show_dir(stack, &crate::glib::path_from_bytes(crate::glib::cstr(dir).unwrap_or_default())) {
         TRUE
     } else {
         FALSE

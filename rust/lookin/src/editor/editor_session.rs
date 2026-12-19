@@ -7,7 +7,7 @@
 //! kept by that file.
 
 use crate::preview::browser::{browser_available, browser_open_in, browser_page_uri};
-use crate::canvas::canvas_view::{canvas_view_open, canvas_view_page_dir};
+use crate::canvas::canvas_view::{canvas_view_open_dir, canvas_view_page_dir_of};
 use crate::editor::editor::{editor_add_view, editor_find_tab, editor_open_file};
 use crate::editor::editor_notebooks::{editor_get_all_notebooks, editor_move_page_to, editor_move_tab_to, editor_notebook_new, editor_notebook_split, editor_page_file, editor_remove_empty_notebooks};
 use crate::editor::editor_view::editor_view_watch_scroll;
@@ -134,11 +134,9 @@ fn finish_notebook(node: TabTreeNode) -> Option<TabTreeNode> {
 /// tab's address, a Canvas note's folder, a page's file
 fn page_entry(page: &Widget) -> Option<Vec<u8>> {
     let p = raw(page);
+    let canvas = || canvas_view_page_dir_of(page).map(|d| crate::glib::path_bytes(&d).into_owned());
     // SAFETY: a live widget; the strings are those of its data
-    unsafe {
-        cstr(browser_page_uri(p)).or_else(|| cstr(canvas_view_page_dir(p))).or_else(|| cstr(editor_page_file(p)))
-    }
-    .map(<[u8]>::to_vec)
+    unsafe { cstr(browser_page_uri(p)).map(<[u8]>::to_vec).or_else(canvas).or_else(|| cstr(editor_page_file(p)).map(<[u8]>::to_vec)) }
 }
 
 fn capture_notebook(c: &Capture, nb: &Notebook) -> Option<TabTreeNode> {
@@ -255,7 +253,8 @@ pub unsafe fn editor_session_capture(app: *mut AppData, ws: c_int, files: *mut g
         // set aside with the workspace: Canvas notes, browser, video and
         // Jupyter tabs
         for page in ptr_widgets((*w).canvas_pages) {
-            add_path(&c, &mut nb, cstr(canvas_view_page_dir(raw(&page))), false, false);
+            let dir = canvas_view_page_dir_of(&page).map(|d| crate::glib::path_bytes(&d).into_owned());
+            add_path(&c, &mut nb, dir.as_deref(), false, false);
         }
         for page in ptr_widgets((*w).browser_pages) {
             add_path(&c, &mut nb, cstr(browser_page_uri(raw(&page))), false, false);
@@ -307,9 +306,8 @@ fn is_canvas_dir(path: &[u8]) -> bool {
 /// The Canvas note in dir as a page of nb
 unsafe fn place_canvas(app: *mut AppData, dir: &[u8], nb: &Notebook) -> Option<Widget> {
     let base = crate::glib::basename(dir);
-    let title = cstring(&base[..base.len() - ".canvas".len()]);
-    let cdir = cstring(dir);
-    let page = widget(canvas_view_open(app, cdir.as_ptr(), title.as_ptr()))?;
+    let title = String::from_utf8_lossy(&base[..base.len() - ".canvas".len()]);
+    let page = canvas_view_open_dir(app, &crate::glib::path_from_bytes(dir), Some(&title))?;
     if notebook_of(&page).as_ref() != Some(nb) {
         editor_move_page_to(app, raw(&page), nb.to_glib_none().0, -1);
     }

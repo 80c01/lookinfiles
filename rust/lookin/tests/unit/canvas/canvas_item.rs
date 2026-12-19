@@ -8,21 +8,21 @@
 //! ids).
 
 use crate::support::display::no_display;
-use crate::support::text::{iter, iter_at, iter_at_line, select_range};
-use crate::support::widget_tree::{has_class, tooltip};
-use crate::support::{borrowed, cstr, owned, setenv, tmp_dir, Suite};
+use crate::support::{iterate, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
-use gtk4::ffi::{GtkTextBuffer, GtkWidget};
-use gtk4::gdk_pixbuf::ffi as px;
+use gtk4::ffi::GtkWidget;
+use gtk4::glib::translate::{IntoGlib, ToGlibPtr};
+use gtk4::prelude::*;
 use lookin::canvas::canvas_doc::*;
 use lookin::canvas::canvas_geometry::CanvasRect;
 use lookin::canvas::canvas_item::*;
 use lookin::canvas::canvas_page_private::*;
-use glib::translate::{from_glib_borrow, from_glib_none};
 use lookin::canvas::canvas_text::{canvas_text_apply_styles, canvas_text_styles_at};
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int};
-use std::ptr::{null, null_mut};
+
+use std::path::Path;
+use std::rc::{Rc, Weak};
+use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
     name: "canvas_item",
@@ -48,171 +48,135 @@ fn calls_clear() {
     CALLS.with_borrow_mut(String::clear);
 }
 
-unsafe extern "C" fn on_change(p: *mut CanvasPage) {
-    CALLS.with_borrow_mut(|c| c.push_str(&format!("change {};", p as isize)));
+/// The change callback of the items of page n
+fn on_change(n: isize) -> CanvasItemNotify {
+    Some(Rc::new(move || CALLS.with_borrow_mut(|c| c.push_str(&format!("change {n};")))))
 }
 
 struct Page {
-    win: *mut GtkWidget,
-    fixed: *mut GtkWidget,
-    other: *mut GtkWidget,
-    doc: *mut CanvasDoc,
+    win: gtk4::Window,
+    fixed: gtk4::Fixed,
+    other: gtk4::Button,
 }
 
 fn page_init() -> Page {
-    // SAFETY: GTK started
-    unsafe {
-        let win = g::gtk_window_new();
-        g::gtk_window_set_default_size(win.cast(), 600, 500);
-        let bx = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        let other = g::gtk_button_new_with_label(c"other".as_ptr());
-        g::gtk_box_append(bx.cast(), other);
-        let fixed = g::gtk_fixed_new();
-        g::gtk_widget_set_vexpand(fixed, 1);
-        g::gtk_box_append(bx.cast(), fixed);
-        g::gtk_window_set_child(win.cast(), bx);
-        Page { win, fixed, other, doc: Box::into_raw(Box::new(CanvasDoc::new())) }
-    }
+    let win = gtk4::Window::new();
+    win.set_default_size(600, 500);
+    let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    let other = gtk4::Button::with_label("other");
+    bx.append(&other);
+    let fixed = gtk4::Fixed::new();
+    fixed.set_vexpand(true);
+    bx.append(&fixed);
+    win.set_child(Some(&bx));
+    Page { win, fixed, other }
 }
 
 fn page_show(p: &Page) {
-    // SAFETY: the page's window
-    unsafe {
-        g::gtk_window_present(p.win.cast());
-        for _ in 0..100 {
-            glib::ffi::g_main_context_iteration(null_mut(), 0);
-        }
-        while g::gtk_widget_get_width(p.fixed) == 0 {
-            glib::ffi::g_main_context_iteration(null_mut(), 1);
-        }
-        for _ in 0..50 {
-            glib::ffi::g_main_context_iteration(null_mut(), 0);
-        }
+    p.win.present();
+    for _ in 0..100 {
+        iterate(false);
+    }
+    while p.fixed.width() == 0 {
+        iterate(true);
+    }
+    for _ in 0..50 {
+        iterate(false);
     }
 }
 
 fn page_clear(p: Page) {
-    // SAFETY: the page's window and document, freed once
-    unsafe {
-        g::gtk_window_destroy(p.win.cast());
-        drop(Box::from_raw(p.doc));
+    p.win.destroy();
+}
+
+/// A block of page n on the surface, its pictures read from dir
+fn add_in(p: &Page, dir: &Path, b: &CanvasBlock, n: isize) -> Option<CanvasItemRef> {
+    canvas_item_new(Weak::new(), &p.fixed, Some(dir), b, on_change(n))
+}
+
+fn add(p: &Page, b: &CanvasBlock, n: isize) -> CanvasItemRef {
+    add_in(p, Path::new("/nonexistent"), b, n).expect("an item")
+}
+
+fn frame(it: &CanvasItemRef) -> gtk4::Widget {
+    it.borrow().frame_widget().expect("a frame")
+}
+
+fn content(it: &CanvasItemRef) -> gtk4::Widget {
+    it.borrow().content_widget().expect("a content")
+}
+
+/// The label of a shape (None: none)
+fn label(it: &CanvasItemRef) -> Option<gtk4::Widget> {
+    it.borrow().label.clone().map(|l| l.upcast())
+}
+
+fn lp(it: &CanvasItemRef) -> gtk4::Widget {
+    label(it).expect("a label")
+}
+
+fn same(a: &CanvasItemRef, b: &CanvasItemRef) -> bool {
+    Rc::ptr_eq(a, b)
+}
+
+/// The widgets of type Box under w (w too), in order
+fn collect_boxes(w: &gtk4::Widget, out: &mut Vec<gtk4::Widget>) {
+    if w.is::<gtk4::Box>() {
+        out.push(w.clone());
+    }
+    let mut c = w.first_child();
+    while let Some(x) = c {
+        collect_boxes(&x, out);
+        c = x.next_sibling();
     }
 }
 
-/// The item behind a pointer (alive while its frame is)
-fn m(it: *mut CanvasItem) -> &'static mut CanvasItem {
-    assert!(!it.is_null());
-    // SAFETY: a live item of the page
-    unsafe { &mut *it }
-}
-
-fn add(p: &Page, b: &CanvasBlock, n: isize) -> *mut CanvasItem {
-    // SAFETY: the page's surface, a block of its document
-    unsafe { canvas_item_add(n as *mut CanvasPage, p.fixed, Some(std::path::Path::new("/nonexistent")), b, Some(on_change), 1) }
-}
-
-/// The children of w of type t, in order
-fn collect(w: *mut GtkWidget, t: glib::ffi::GType, out: &mut Vec<*mut GtkWidget>) {
-    // SAFETY: a live widget tree
-    unsafe {
-        if glib::gobject_ffi::g_type_check_instance_is_a(w.cast(), t) != 0 {
-            out.push(w);
+fn with_class(w: &gtk4::Widget, cls: &str) -> Option<gtk4::Widget> {
+    if w.has_css_class(cls) {
+        return Some(w.clone());
+    }
+    let mut c = w.first_child();
+    while let Some(x) = c {
+        if let Some(f) = with_class(&x, cls) {
+            return Some(f);
         }
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            collect(c, t, out);
-            c = g::gtk_widget_get_next_sibling(c);
-        }
+        c = x.next_sibling();
     }
+    None
 }
 
-fn with_class(w: *mut GtkWidget, cls: &str) -> *mut GtkWidget {
-    if has_class(w, cls) {
-        return w;
+fn count_class(w: &gtk4::Widget, cls: &str, visible_only: bool) -> u32 {
+    let mut n = (w.has_css_class(cls) && (!visible_only || w.get_visible())) as u32;
+    let mut c = w.first_child();
+    while let Some(x) = c {
+        n += count_class(&x, cls, visible_only);
+        c = x.next_sibling();
     }
-    // SAFETY: a live widget tree
-    unsafe {
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            let f = with_class(c, cls);
-            if !f.is_null() {
-                return f;
-            }
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-    }
-    null_mut()
+    n
 }
 
-fn count_class(w: *mut GtkWidget, cls: &str, visible_only: bool) -> u32 {
-    // SAFETY: a live widget tree
-    unsafe {
-        let mut n = (has_class(w, cls) && (!visible_only || g::gtk_widget_get_visible(w) != 0)) as u32;
-        let mut c = g::gtk_widget_get_first_child(w);
-        while !c.is_null() {
-            n += count_class(c, cls, visible_only);
-            c = g::gtk_widget_get_next_sibling(c);
-        }
-        n
-    }
+fn cursor_name(w: &gtk4::Widget) -> Option<String> {
+    w.cursor().and_then(|c| c.name()).map(|n| n.to_string())
 }
 
-fn cursor_name(w: *mut GtkWidget) -> Option<&'static str> {
-    // SAFETY: a live widget; the name lives as long as its cursor
-    unsafe {
-        let c = g::gtk_widget_get_cursor(w);
-        if c.is_null() {
-            None
-        } else {
-            borrowed(gtk4::gdk::ffi::gdk_cursor_get_name(c))
-        }
-    }
+fn styles_at(b: &gtk4::TextBuffer, offset: i32) -> u32 {
+    canvas_text_styles_at(b, &b.iter_at_offset(offset))
 }
 
-fn resize_side(w: *mut GtkWidget) -> Option<(c_int, c_int)> {
-    let (mut sx, mut sy) = (7, 7);
-    // SAFETY: NULL or a widget, valid locations
-    let ok = unsafe { canvas_item_resize_side(w, &mut sx, &mut sy) } != 0;
-    ok.then_some((sx, sy))
-}
-
-fn styles_at(b: *mut GtkTextBuffer, offset: i32) -> u32 {
-    let it = iter_at(b, offset);
-    // SAFETY: a live buffer, its iterator
-    unsafe {
-        canvas_text_styles_at(&from_glib_borrow::<_, gtk4::TextBuffer>(b), &from_glib_none(&it as *const g::GtkTextIter))
-    }
-}
-
-fn focus_of(p: &Page) -> *mut GtkWidget {
-    // SAFETY: the page's window
-    unsafe { g::gtk_root_get_focus(p.win.cast()) }
+fn focus_of(p: &Page) -> Option<gtk4::Widget> {
+    gtk4::prelude::RootExt::focus(&p.win)
 }
 
 fn to_doc(p: &Page) -> CanvasDoc {
-    // SAFETY: the page's surface
-    unsafe { canvas_items_to_doc(p.fixed) }
+    canvas_items_doc(p.fixed.upcast_ref())
 }
 
 fn blocks(doc: &mut CanvasDoc) -> Vec<&mut CanvasBlock> {
     doc.blocks.iter_mut().collect()
 }
 
-fn bounds(it: *mut CanvasItem) -> CanvasRect {
-    let mut r = CanvasRect::default();
-    // SAFETY: an item, a writable rect
-    unsafe { canvas_item_bounds(it, &mut r) };
-    r
-}
-
-fn visible(w: *mut GtkWidget) -> bool {
-    // SAFETY: a live widget
-    unsafe { g::gtk_widget_get_visible(w) != 0 }
-}
-
-fn can_target(w: *mut GtkWidget) -> bool {
-    // SAFETY: a live widget
-    unsafe { g::gtk_widget_get_can_target(w) != 0 }
+fn bounds(it: &CanvasItemRef) -> CanvasRect {
+    canvas_item_bounds(it)
 }
 
 fn text() {
@@ -221,20 +185,20 @@ fn text() {
     }
     calls_clear();
     let p = page_init();
-    // SAFETY: the page's document, its blocks, items and widgets
-    unsafe {
-        let b = (*p.doc).add_text(30, -5, 40, "Hello world\nnext");
-        (*b).centered = true;
-        (*b).id = 7;
-        (*b).group = 2;
-        (*b).add_run(0, 5, CANVAS_STYLE_BOLD);
-        let it = add(&p, b, 1);
-        assert!(!it.is_null());
-        let i = m(it);
-        assert_eq!(canvas_item_of(i.content), it);
-        assert_eq!(canvas_item_of(i.frame), it);
-        assert!(canvas_item_of(p.fixed).is_null());
-        assert!(canvas_item_of(null_mut()).is_null());
+    let mut d = CanvasDoc::new();
+    let b = d.add_text(30, -5, 40, "Hello world\nnext");
+    b.centered = true;
+    b.id = 7;
+    b.group = 2;
+    b.add_run(0, 5, CANVAS_STYLE_BOLD);
+    let it = add(&p, b, 1);
+    let fr = frame(&it);
+    let ct = content(&it);
+    assert!(canvas_item_find(&ct).is_some_and(|x| same(&x, &it)));
+    assert!(canvas_item_find(&fr).is_some_and(|x| same(&x, &it)));
+    assert!(canvas_item_find(p.fixed.upcast_ref()).is_none());
+    {
+        let i = it.borrow();
         assert_eq!(i.kind, CANVAS_BLOCK_TEXT);
         assert_eq!(i.id, 7);
         assert_eq!(i.group, 2);
@@ -242,125 +206,102 @@ fn text() {
         // Below the minimum width; placed at y 0 at least
         assert_eq!(i.w, MIN_TEXT_WIDTH);
         assert_eq!(i.y, 0);
-        let (mut rw, mut rh) = (0, 0);
-        g::gtk_widget_get_size_request(i.frame, &mut rw, &mut rh);
-        assert_eq!(rw, MIN_TEXT_WIDTH);
-        assert_eq!(rh, -1);
-        let (mut fx, mut fy) = (-1.0f32, -1.0f32);
-        gtk4::gsk::ffi::gsk_transform_to_translate(g::gtk_fixed_get_child_transform(p.fixed.cast(), i.frame), &mut fx, &mut fy);
-        assert_eq!(fx, 30.0);
-        assert_eq!(fy, 0.0);
-        assert_ne!(canvas_item_centered(it), 0);
-        canvas_item_set_centered(it, 0);
-        assert_eq!(canvas_item_centered(it), 0);
-        assert_eq!(canvas_item_centered(null()), 0);
-        canvas_item_set_centered(null_mut(), 1);
-        assert_eq!(canvas_item_rotatable(it), 0);
-        assert_eq!(canvas_item_rotatable(null()), 0);
-        // Its grip and one resize handle, bottom right
-        let grip = with_class(i.frame, "canvas-grip");
-        assert!(!grip.is_null());
-        assert_eq!(cursor_name(grip), Some("move"));
-        assert_eq!(tooltip(grip).as_deref(), Some("Drag to Move (Esc, then Arrows)"));
-        assert_eq!(count_class(i.frame, "canvas-corner", false), 1);
-        let corner = with_class(i.frame, "canvas-corner");
-        assert_eq!(resize_side(corner), Some((1, 1)));
-        assert_eq!(cursor_name(corner), Some("nwse-resize"));
-        assert_eq!(tooltip(corner).as_deref(), Some("Drag to Resize"));
-        assert_eq!(resize_side(grip), None);
-        assert_eq!(canvas_item_resize_side(null_mut(), null_mut(), null_mut()), 0);
-        assert_ne!(g::gtk_widget_get_focusable(i.frame), 0);
-        assert!(has_class(i.frame, "canvas-block"));
-        assert!(has_class(i.content, "canvas-text"));
-
-        // Typed: the change called; after a styled run, styled the same
-        page_show(&p);
-        calls_clear();
-        let buf: *mut GtkTextBuffer = i.buffer.as_ref().map_or(null_mut(), |b| glib::object::ObjectType::as_ptr(b));
-        let at = iter_at(buf, 5);
-        g::gtk_text_buffer_place_cursor(buf, &at);
-        g::gtk_text_buffer_insert_at_cursor(buf, c"XY".as_ptr(), -1);
-        assert_eq!(calls(), "change 1;change 1;"); // the text, then its style
-        assert_eq!(styles_at(buf, 6), CANVAS_STYLE_BOLD);
-        // Pending styles toggle the ones of the text before
-        i.pending = CANVAS_STYLE_BOLD | CANVAS_STYLE_ITALIC;
-        g::gtk_text_buffer_insert_at_cursor(buf, c"z".as_ptr(), -1);
-        assert_eq!(styles_at(buf, 7), CANVAS_STYLE_ITALIC);
-        assert_eq!(i.pending, 0);
-        assert_eq!(i.insert_styles, 0);
-        // The cursor moved: pending styles dropped
-        i.pending = CANVAS_STYLE_CODE;
-        let at = iter_at(buf, 0);
-        g::gtk_text_buffer_place_cursor(buf, &at);
-        assert_eq!(i.pending, 0);
-        // At a line start: not the style of the line before
-        canvas_text_apply_styles(&from_glib_borrow::<_, gtk4::TextBuffer>(buf), 12, 15, CANVAS_STYLE_STRIKE);
-        let mut at = iter_at_line(buf, 1, 0);
-        g::gtk_text_buffer_insert(buf, &mut at, c"q".as_ptr(), -1);
-        let at = iter_at_line(buf, 1, 0);
-        assert_eq!(canvas_text_styles_at(&from_glib_borrow::<_, gtk4::TextBuffer>(buf), &from_glib_none(&at as *const g::GtkTextIter)), 0);
-        // A style applied: the change called
-        calls_clear();
-        canvas_text_apply_styles(&from_glib_borrow::<_, gtk4::TextBuffer>(buf), 0, 2, CANVAS_STYLE_UNDERLINE);
-        assert_ne!(calls(), "");
-
-        // Back as a document: the runs and the centring
-        canvas_item_set_centered(it, 1);
-        let mut doc = to_doc(&p);
-        let bs = blocks(&mut doc);
-        assert_eq!(bs.len(), 1);
-        let back = &bs[0];
-        assert_eq!(Some(back.text.as_str()), Some("HelloXYz world\nqnext"));
-        assert!(back.centered);
-        assert_eq!(back.id, 7);
-        assert_eq!(back.group, 2);
-        assert_eq!(back.w, MIN_TEXT_WIDTH);
-        assert!(!back.runs.is_empty());
-        let r0 = back.runs[0];
-        assert_eq!(r0.start, 0);
-        assert_eq!(r0.end, 2);
-        assert_eq!(r0.styles, CANVAS_STYLE_BOLD | CANVAS_STYLE_UNDERLINE);
-
-        // A selection cleared
-        select_range(buf, 4, 1);
-        canvas_item_clear_text_selection(it);
-        assert_eq!(g::gtk_text_buffer_get_has_selection(buf), 0);
-        let mut si = iter();
-        g::gtk_text_buffer_get_iter_at_mark(buf, &mut si, g::gtk_text_buffer_get_insert(buf));
-        assert_eq!(g::gtk_text_iter_get_offset(&si), 4);
-        canvas_item_clear_text_selection(null_mut());
-
-        // Edited: the text view has the focus; selected: the frame
-        canvas_item_edit(it);
-        assert_eq!(focus_of(&p), i.content);
-        canvas_item_select(it);
-        assert_eq!(focus_of(&p), i.frame);
-        canvas_item_select(null_mut());
-        canvas_item_edit(null_mut());
-
-        // Locked: no move cursor, the class; unlocked again
-        canvas_item_set_locked(it, 1);
-        assert_ne!(i.locked, 0);
-        assert_eq!(cursor_name(grip), None);
-        assert_eq!(cursor_name(corner), None);
-        assert!(has_class(i.frame, "canvas-locked"));
-        canvas_item_set_locked(it, 0);
-        assert_eq!(cursor_name(grip), Some("move"));
-        assert_eq!(cursor_name(corner), Some("nwse-resize"));
-        assert!(!has_class(i.frame, "canvas-locked"));
-        canvas_item_set_locked(null_mut(), 1);
     }
+    assert_eq!(fr.size_request(), (MIN_TEXT_WIDTH, -1));
+    let (fx, fy) = p.fixed.child_transform(&fr).map_or((0.0, 0.0), |t| t.to_translate());
+    assert_eq!(fx, 30.0);
+    assert_eq!(fy, 0.0);
+    assert!(canvas_item_centered(&it.borrow()));
+    canvas_item_set_centered(&it.borrow(), false);
+    assert!(!canvas_item_centered(&it.borrow()));
+    assert!(!canvas_item_rotatable(&it.borrow()));
+    // Its grip and one resize handle, bottom right
+    let grip = with_class(&fr, "canvas-grip").expect("a grip");
+    assert_eq!(cursor_name(&grip).as_deref(), Some("move"));
+    assert_eq!(grip.tooltip_text().as_deref(), Some("Drag to Move (Esc, then Arrows)"));
+    assert_eq!(count_class(&fr, "canvas-corner", false), 1);
+    let corner = with_class(&fr, "canvas-corner").expect("a corner");
+    assert_eq!(canvas_item_handle_side(&corner), Some((1, 1)));
+    assert_eq!(cursor_name(&corner).as_deref(), Some("nwse-resize"));
+    assert_eq!(corner.tooltip_text().as_deref(), Some("Drag to Resize"));
+    assert_eq!(canvas_item_handle_side(&grip), None);
+    assert!(fr.is_focusable());
+    assert!(fr.has_css_class("canvas-block"));
+    assert!(ct.has_css_class("canvas-text"));
+
+    // Typed: the change called; after a styled run, styled the same
+    page_show(&p);
+    calls_clear();
+    let buf = it.borrow().buffer.clone().expect("a buffer");
+    buf.place_cursor(&buf.iter_at_offset(5));
+    buf.insert_at_cursor("XY");
+    assert_eq!(calls(), "change 1;change 1;"); // the text, then its style
+    assert_eq!(styles_at(&buf, 6), CANVAS_STYLE_BOLD);
+    // Pending styles toggle the ones of the text before
+    it.borrow_mut().pending = CANVAS_STYLE_BOLD | CANVAS_STYLE_ITALIC;
+    buf.insert_at_cursor("z");
+    assert_eq!(styles_at(&buf, 7), CANVAS_STYLE_ITALIC);
+    assert_eq!(it.borrow().pending, 0);
+    assert_eq!(it.borrow().insert_styles, 0);
+    // The cursor moved: pending styles dropped
+    it.borrow_mut().pending = CANVAS_STYLE_CODE;
+    buf.place_cursor(&buf.iter_at_offset(0));
+    assert_eq!(it.borrow().pending, 0);
+    // At a line start: not the style of the line before
+    canvas_text_apply_styles(&buf, 12, 15, CANVAS_STYLE_STRIKE);
+    let mut at = buf.iter_at_line_offset(1, 0).expect("line 1");
+    buf.insert(&mut at, "q");
+    let at = buf.iter_at_line_offset(1, 0).expect("line 1");
+    assert_eq!(canvas_text_styles_at(&buf, &at), 0);
+    // A style applied: the change called
+    calls_clear();
+    canvas_text_apply_styles(&buf, 0, 2, CANVAS_STYLE_UNDERLINE);
+    assert_ne!(calls(), "");
+
+    // Back as a document: the runs and the centring
+    canvas_item_set_centered(&it.borrow(), true);
+    let mut doc = to_doc(&p);
+    let bs = blocks(&mut doc);
+    assert_eq!(bs.len(), 1);
+    let back = &bs[0];
+    assert_eq!(Some(back.text.as_str()), Some("HelloXYz world\nqnext"));
+    assert!(back.centered);
+    assert_eq!(back.id, 7);
+    assert_eq!(back.group, 2);
+    assert_eq!(back.w, MIN_TEXT_WIDTH);
+    assert!(!back.runs.is_empty());
+    let r0 = back.runs[0];
+    assert_eq!(r0.start, 0);
+    assert_eq!(r0.end, 2);
+    assert_eq!(r0.styles, CANVAS_STYLE_BOLD | CANVAS_STYLE_UNDERLINE);
+
+    // A selection cleared
+    buf.select_range(&buf.iter_at_offset(4), &buf.iter_at_offset(1));
+    canvas_item_clear_text_selection(&it);
+    assert!(!buf.has_selection());
+    assert_eq!(buf.iter_at_mark(&buf.get_insert()).offset(), 4);
+
+    // Edited: the text view has the focus; selected: the frame
+    canvas_item_edit(&it);
+    assert_eq!(focus_of(&p), Some(ct.clone()));
+    canvas_item_select(&it);
+    assert_eq!(focus_of(&p), Some(fr.clone()));
+
+    // Locked: no move cursor, the class; unlocked again
+    canvas_item_set_locked(&it, true);
+    assert_ne!(it.borrow().locked, 0);
+    assert_eq!(cursor_name(&grip), None);
+    assert_eq!(cursor_name(&corner), None);
+    assert!(fr.has_css_class("canvas-locked"));
+    canvas_item_set_locked(&it, false);
+    assert_eq!(cursor_name(&grip).as_deref(), Some("move"));
+    assert_eq!(cursor_name(&corner).as_deref(), Some("nwse-resize"));
+    assert!(!fr.has_css_class("canvas-locked"));
     page_clear(p);
 }
 
-/// The label of a shape (NULL: none)
-fn lp(i: &CanvasItem) -> *mut GtkWidget {
-    i.label.as_ref().map_or(null_mut(), |l| glib::object::ObjectType::as_ptr(l).cast())
-}
-
-fn label_text(it: *const CanvasItem) -> Option<String> {
-    // SAFETY: NULL or an item; the text handed over
-    unsafe { owned(canvas_item_label_text(it)) }
+fn label_text(it: &CanvasItemRef) -> Option<String> {
+    canvas_item_label(&it.borrow())
 }
 
 fn shapes() {
@@ -369,181 +310,177 @@ fn shapes() {
     }
     calls_clear();
     let p = page_init();
-    // SAFETY: the page's document, its blocks, items and widgets
-    unsafe {
-        // A rectangle with a label, turned
-        let b = (*p.doc).add_shape(100, 80, 120, 10, CANVAS_SHAPE_RECT);
-        (*b).stroke_color = String::new();
-        (*b).stroke_width = 0;
-        (*b).angle = 450.0;
-        (*b).text = "Label".to_string();
-        (*b).locked = true;
-        let rect = add(&p, b, 2);
-        let r = m(rect);
+    let mut d = CanvasDoc::new();
+    // A rectangle with a label, turned
+    let b = d.add_shape(100, 80, 120, 10, CANVAS_SHAPE_RECT);
+    b.stroke_color = String::new();
+    b.stroke_width = 0;
+    b.angle = 450.0;
+    b.text = "Label".to_string();
+    b.locked = true;
+    let rect = add(&p, b, 2);
+    let rf = frame(&rect);
+    let rc = content(&rect);
+    {
+        let r = rect.borrow();
         assert_eq!(r.stroke_color, "fg");
         assert_eq!(r.stroke_width, 2);
         assert_eq!(r.h, MIN_SHAPE_SIZE);
         assert!((r.aspect - 120.0 / MIN_SHAPE_SIZE as f64).abs() <= 1e-9);
         assert_eq!(r.angle, 90.0);
         assert_ne!(r.locked, 0);
-        assert!(has_class(r.frame, "canvas-locked"));
-        assert_ne!(canvas_item_rotatable(rect), 0);
-        assert!(with_class(r.frame, "canvas-grip").is_null());
-        assert_eq!(count_class(r.frame, "canvas-corner", true), 8);
-        assert_eq!(cursor_name(r.content), None);
-        let (mut rw, mut rh) = (0, 0);
-        g::gtk_widget_get_size_request(r.content, &mut rw, &mut rh);
-        assert_eq!(rw, 120);
-        assert_eq!(rh, MIN_SHAPE_SIZE);
-        // Its handles, side by side: the side of each
-        let mut corners = Vec::new();
-        collect(r.frame, g::gtk_box_get_type(), &mut corners);
-        let mut sides = String::new();
-        for &c in &corners {
-            if let Some((sx, sy)) = resize_side(c) {
-                sides.push_str(&format!(
-                    "{sx},{sy} {} {},{};",
-                    cursor_name(c).unwrap_or("(null)"),
-                    g::gtk_widget_get_halign(c),
-                    g::gtk_widget_get_valign(c)
-                ));
-            }
+        assert!(canvas_item_rotatable(&r));
+    }
+    assert!(rf.has_css_class("canvas-locked"));
+    assert!(with_class(&rf, "canvas-grip").is_none());
+    assert_eq!(count_class(&rf, "canvas-corner", true), 8);
+    assert_eq!(cursor_name(&rc), None);
+    assert_eq!(rc.size_request(), (120, MIN_SHAPE_SIZE));
+    // Its handles, side by side: the side of each
+    let mut corners = Vec::new();
+    collect_boxes(&rf, &mut corners);
+    let mut sides = String::new();
+    for c in &corners {
+        if let Some((sx, sy)) = canvas_item_handle_side(c) {
+            sides.push_str(&format!(
+                "{sx},{sy} {} {},{};",
+                cursor_name(c).as_deref().unwrap_or("(null)"),
+                c.halign().into_glib(),
+                c.valign().into_glib()
+            ));
         }
-        assert_eq!(
-            sides,
-            concat!(
-                "-1,-1 (null) 1,1;0,-1 (null) 3,1;1,-1 (null) 2,1;-1,0 (null) 1,3;1,0 (null) 2,3;",
-                "-1,1 (null) 1,2;0,1 (null) 3,2;1,1 (null) 2,2;"
-            )
-        );
-        canvas_item_set_locked(rect, 0);
-        let mut sides = String::new();
-        for &c in &corners {
-            if canvas_item_resize_side(c, null_mut(), null_mut()) != 0 {
-                sides.push_str(&format!("{};", cursor_name(c).unwrap_or("(null)")));
-            }
+    }
+    assert_eq!(
+        sides,
+        concat!(
+            "-1,-1 (null) 1,1;0,-1 (null) 3,1;1,-1 (null) 2,1;-1,0 (null) 1,3;1,0 (null) 2,3;",
+            "-1,1 (null) 1,2;0,1 (null) 3,2;1,1 (null) 2,2;"
+        )
+    );
+    canvas_item_set_locked(&rect, false);
+    let mut sides = String::new();
+    for c in &corners {
+        if canvas_item_handle_side(c).is_some() {
+            sides.push_str(&format!("{};", cursor_name(c).as_deref().unwrap_or("(null)")));
         }
-        assert_eq!(sides, "nwse-resize;ns-resize;nesw-resize;ew-resize;ew-resize;nesw-resize;ns-resize;nwse-resize;");
-        assert_eq!(cursor_name(r.content), Some("move"));
-        // The label
-        assert!(r.label.is_some());
-        assert!(visible(lp(r)));
-        assert!(!can_target(lp(r)));
-        assert_eq!(label_text(rect).as_deref(), Some("Label"));
-        assert_eq!(label_text(null()), None);
+    }
+    assert_eq!(sides, "nwse-resize;ns-resize;nesw-resize;ew-resize;ew-resize;nesw-resize;ns-resize;nwse-resize;");
+    assert_eq!(cursor_name(&rc).as_deref(), Some("move"));
+    // The label
+    assert!(label(&rect).is_some());
+    assert!(lp(&rect).get_visible());
+    assert!(!lp(&rect).can_target());
+    assert_eq!(label_text(&rect).as_deref(), Some("Label"));
 
-        // An ellipse without a label: hidden until edited
-        let b = (*p.doc).add_shape(300, 300, 100, 60, CANVAS_SHAPE_ELLIPSE);
-        let ell = add(&p, b, 3);
-        let e = m(ell);
-        assert!(e.label.is_some());
-        assert!(!visible(lp(e)));
-        assert_eq!(label_text(ell), None);
-        // A line: no label, handles hidden, its cursor left to canvas_line
-        let b = (*p.doc).add_shape(10, 300, 100, 60, CANVAS_SHAPE_ARROW);
-        let pts = [CanvasPoint { x: 0.0, y: 0.0 }, CanvasPoint { x: 100.0, y: 60.0 }];
-        b.points.extend_from_slice(&pts[..2]);
-        (*b).angle = 30.0;
-        let line = add(&p, b, 4);
-        let l = m(line);
-        assert!(l.label.is_none());
-        assert_eq!(l.angle, 0.0);
-        assert_eq!(canvas_item_rotatable(line), 0);
-        assert!(has_class(l.frame, "canvas-line"));
-        assert_eq!(count_class(l.frame, "canvas-corner", true), 0);
-        assert_eq!(cursor_name(l.content), None);
-        assert_eq!(l.points.len(), 2);
-        canvas_item_set_locked(line, 1);
-        canvas_item_set_locked(line, 0);
-        assert_eq!(cursor_name(l.content), None);
-        // A pencil stroke: no label either
-        let b = (*p.doc).add_shape(10, 10, 50, 50, CANVAS_SHAPE_FREEHAND);
-        let pencil = add(&p, b, 5);
-        assert!(m(pencil).label.is_none());
-        page_show(&p);
+    // An ellipse without a label: hidden until edited
+    let b = d.add_shape(300, 300, 100, 60, CANVAS_SHAPE_ELLIPSE);
+    let ell = add(&p, b, 3);
+    assert!(label(&ell).is_some());
+    assert!(!lp(&ell).get_visible());
+    assert_eq!(label_text(&ell), None);
+    // A line: no label, handles hidden, its cursor left to canvas_line
+    let b = d.add_shape(10, 300, 100, 60, CANVAS_SHAPE_ARROW);
+    let pts = [CanvasPoint { x: 0.0, y: 0.0 }, CanvasPoint { x: 100.0, y: 60.0 }];
+    b.points.extend_from_slice(&pts[..2]);
+    b.angle = 30.0;
+    let line = add(&p, b, 4);
+    let lf = frame(&line);
+    let lc = content(&line);
+    assert!(label(&line).is_none());
+    assert_eq!(line.borrow().angle, 0.0);
+    assert!(!canvas_item_rotatable(&line.borrow()));
+    assert!(lf.has_css_class("canvas-line"));
+    assert_eq!(count_class(&lf, "canvas-corner", true), 0);
+    assert_eq!(cursor_name(&lc), None);
+    assert_eq!(line.borrow().points.len(), 2);
+    canvas_item_set_locked(&line, true);
+    canvas_item_set_locked(&line, false);
+    assert_eq!(cursor_name(&lc), None);
+    // A pencil stroke: no label either
+    let b = d.add_shape(10, 10, 50, 50, CANVAS_SHAPE_FREEHAND);
+    let pencil = add(&p, b, 5);
+    assert!(label(&pencil).is_none());
+    page_show(&p);
 
-        // Bounds: turned a quarter, the box on its side
-        let rb = bounds(rect);
-        assert_eq!(rb.w, MIN_SHAPE_SIZE);
-        assert_eq!(rb.h, 120);
-        assert_eq!(rb.x, 100 + 60 - MIN_SHAPE_SIZE / 2);
-        let lb = bounds(line);
-        assert_eq!(lb.x, l.x);
-        assert!(lb.w >= l.w);
-        // Placed turned: the frame turned around its centre
-        let mut mt: gtk4::graphene::ffi::graphene_matrix_t = std::mem::zeroed();
-        assert_ne!(g::gtk_widget_compute_transform(r.frame, p.fixed, &mut mt), 0);
-        let pin = gtk4::graphene::ffi::graphene_point_t { x: 0.0, y: 0.0 };
-        let mut out = gtk4::graphene::ffi::graphene_point_t { x: 0.0, y: 0.0 };
-        gtk4::graphene::ffi::graphene_matrix_transform_point(&mt, &pin, &mut out);
-        assert!((out.x as f64 - (100.0 + 60.0 + MIN_SHAPE_SIZE as f64 / 2.0)).abs() <= 0.01);
-        assert!((out.y as f64 - (80.0 + MIN_SHAPE_SIZE as f64 / 2.0 - 60.0)).abs() <= 0.01);
+    // Bounds: turned a quarter, the box on its side
+    let rb = bounds(&rect);
+    assert_eq!(rb.w, MIN_SHAPE_SIZE);
+    assert_eq!(rb.h, 120);
+    assert_eq!(rb.x, 100 + 60 - MIN_SHAPE_SIZE / 2);
+    let lb = bounds(&line);
+    assert_eq!(lb.x, line.borrow().x);
+    assert!(lb.w >= line.borrow().w);
+    // Placed turned: the frame turned around its centre
+    let mt = rf.compute_transform(&p.fixed).expect("a transform");
+    let out = mt.transform_point(&gtk4::graphene::Point::new(0.0, 0.0));
+    assert!((out.x() as f64 - (100.0 + 60.0 + MIN_SHAPE_SIZE as f64 / 2.0)).abs() <= 0.01);
+    assert!((out.y() as f64 - (80.0 + MIN_SHAPE_SIZE as f64 / 2.0 - 60.0)).abs() <= 0.01);
+    {
+        let mut r = rect.borrow_mut();
         r.angle = 0.0;
         r.x = -50;
-        canvas_item_place(rect);
-        assert_eq!(r.x, 0);
-        canvas_item_place(null_mut());
-
-        // Edited: the label shown and focused; in_label for it and inside it
-        canvas_item_edit(ell);
-        assert!(visible(lp(e)));
-        assert!(can_target(lp(e)));
-        assert_ne!(g::gtk_widget_has_focus(lp(e)), 0);
-        assert_ne!(canvas_item_in_label(ell, lp(e)), 0);
-        let inside = g::gtk_widget_get_first_child(lp(e));
-        if !inside.is_null() {
-            assert_ne!(canvas_item_in_label(ell, inside), 0);
-        }
-        assert_eq!(canvas_item_in_label(ell, e.content), 0);
-        assert_eq!(canvas_item_in_label(ell, null_mut()), 0);
-        assert_eq!(canvas_item_in_label(rect, lp(r)), 0);
-        assert_eq!(canvas_item_in_label(line, l.content), 0);
-        // Left empty: hidden again, not a target
-        g::gtk_widget_grab_focus(p.other);
-        assert!(!visible(lp(e)));
-        assert!(!can_target(lp(e)));
-        // Typed in: kept shown
-        canvas_item_edit(ell);
-        calls_clear();
-        let lbuf = g::gtk_text_view_get_buffer(lp(e).cast());
-        g::gtk_text_buffer_insert_at_cursor(lbuf, c"Hi".as_ptr(), -1);
-        assert_eq!(calls(), "change 3;");
-        g::gtk_widget_grab_focus(p.other);
-        assert!(visible(lp(e)));
-        // A selection in it cleared
-        let (mut si, mut ei) = (iter(), iter());
-        g::gtk_text_buffer_get_bounds(lbuf, &mut si, &mut ei);
-        g::gtk_text_buffer_select_range(lbuf, &si, &ei);
-        canvas_item_clear_text_selection(ell);
-        assert_eq!(g::gtk_text_buffer_get_has_selection(lbuf), 0);
-        // A line: the focus leaving drops its point
-        l.active_point = 1;
-        g::gtk_widget_grab_focus(l.frame);
-        g::gtk_widget_grab_focus(p.other);
-        assert_eq!(l.active_point, -1);
-        // A shape edited without a label: selected
-        canvas_item_edit(pencil);
-        assert_eq!(focus_of(&p), m(pencil).frame);
-
-        // Back as a document
-        r.angle = 45.0;
-        let mut doc = to_doc(&p);
-        let bs = blocks(&mut doc);
-        assert_eq!(bs.len(), 4);
-        let br = &bs[0];
-        assert_eq!(br.shape_type, CANVAS_SHAPE_RECT);
-        assert_eq!(Some(br.stroke_color.as_str()), Some("fg"));
-        assert_eq!(br.angle, 45.0);
-        assert_eq!(Some(br.text.as_str()), Some("Label"));
-        assert_eq!(br.x, 0);
-        assert!(!br.locked);
-        assert_eq!(Some(bs[1].text.as_str()), Some("Hi"));
-        let bl = &bs[2];
-        assert_eq!(bl.shape_type, CANVAS_SHAPE_ARROW);
-        assert_eq!(bl.points.len(), 2);
-        assert_eq!(bl.angle, 0.0);
-        assert!(bl.text.is_empty());
     }
+    canvas_item_place(&rect);
+    assert_eq!(rect.borrow().x, 0);
+
+    // Edited: the label shown and focused; in_label for it and inside it
+    canvas_item_edit(&ell);
+    let el = lp(&ell);
+    assert!(el.get_visible());
+    assert!(el.can_target());
+    assert!(el.has_focus());
+    assert!(canvas_item_in_label(&ell.borrow(), Some(&el)));
+    if let Some(inside) = el.first_child() {
+        assert!(canvas_item_in_label(&ell.borrow(), Some(&inside)));
+    }
+    assert!(!canvas_item_in_label(&ell.borrow(), Some(&content(&ell))));
+    assert!(!canvas_item_in_label(&ell.borrow(), None));
+    assert!(!canvas_item_in_label(&rect.borrow(), Some(&lp(&rect))));
+    assert!(!canvas_item_in_label(&line.borrow(), Some(&lc)));
+    // Left empty: hidden again, not a target
+    p.other.grab_focus();
+    assert!(!el.get_visible());
+    assert!(!el.can_target());
+    // Typed in: kept shown
+    canvas_item_edit(&ell);
+    calls_clear();
+    let lbuf = el.downcast_ref::<gtk4::TextView>().expect("a text view").buffer();
+    lbuf.insert_at_cursor("Hi");
+    assert_eq!(calls(), "change 3;");
+    p.other.grab_focus();
+    assert!(el.get_visible());
+    // A selection in it cleared
+    let (si, ei) = lbuf.bounds();
+    lbuf.select_range(&si, &ei);
+    canvas_item_clear_text_selection(&ell);
+    assert!(!lbuf.has_selection());
+    // A line: the focus leaving drops its point
+    line.borrow_mut().active_point = 1;
+    lf.grab_focus();
+    p.other.grab_focus();
+    assert_eq!(line.borrow().active_point, -1);
+    // A shape edited without a label: selected
+    canvas_item_edit(&pencil);
+    assert_eq!(focus_of(&p), Some(frame(&pencil)));
+
+    // Back as a document
+    rect.borrow_mut().angle = 45.0;
+    let mut doc = to_doc(&p);
+    let bs = blocks(&mut doc);
+    assert_eq!(bs.len(), 4);
+    let br = &bs[0];
+    assert_eq!(br.shape_type, CANVAS_SHAPE_RECT);
+    assert_eq!(Some(br.stroke_color.as_str()), Some("fg"));
+    assert_eq!(br.angle, 45.0);
+    assert_eq!(Some(br.text.as_str()), Some("Label"));
+    assert_eq!(br.x, 0);
+    assert!(!br.locked);
+    assert_eq!(Some(bs[1].text.as_str()), Some("Hi"));
+    let bl = &bs[2];
+    assert_eq!(bl.shape_type, CANVAS_SHAPE_ARROW);
+    assert_eq!(bl.points.len(), 2);
+    assert_eq!(bl.angle, 0.0);
+    assert!(bl.text.is_empty());
     page_clear(p);
 }
 
@@ -553,16 +490,16 @@ fn others() {
     }
     calls_clear();
     let p = page_init();
-    // SAFETY: the page's document, its blocks, items and widgets
-    unsafe {
-        // A picture: minimum size, crop of the whole picture by default
-        let b = (*p.doc).add_image(5, 6, 10, 200, "media/0001.png");
-        (*b).crop_x = 0.25;
-        (*b).crop_w = 0.0;
-        (*b).start_id = 3;
-        (*b).end_id = 4;
-        let pic = add(&p, b, 6);
-        let pi = m(pic);
+    let mut d = CanvasDoc::new();
+    // A picture: minimum size, crop of the whole picture by default
+    let b = d.add_image(5, 6, 10, 200, "media/0001.png");
+    b.crop_x = 0.25;
+    b.crop_w = 0.0;
+    b.start_id = 3;
+    b.end_id = 4;
+    let pic = add(&p, b, 6);
+    {
+        let pi = pic.borrow();
         assert_eq!(pi.w, MIN_IMAGE_SIZE);
         assert_eq!(pi.h, 200);
         assert_eq!(pi.crop_w, 1.0);
@@ -571,55 +508,49 @@ fn others() {
         assert!((pi.aspect - MIN_IMAGE_SIZE as f64 / 200.0).abs() <= 1e-9);
         assert_eq!(pi.start_id, 3);
         assert_eq!(pi.end_id, 4);
-        assert_eq!(cursor_name(pi.content), Some("move"));
-        assert!(!with_class(pi.frame, "canvas-grip").is_null());
-        canvas_item_set_locked(pic, 1);
-        assert_eq!(cursor_name(pi.content), None);
-        canvas_item_set_dir(pic, Some(std::path::Path::new("/elsewhere")));
-        canvas_item_set_dir(null_mut(), Some(std::path::Path::new("/elsewhere")));
-        // A table: its minimum size, its cells
-        let b = (*p.doc).add_table(50, 60, 2, 3);
-        (*b).set_cell(1, 2, "cell");
-        (*b).set_col_width(1, 77);
-        let cols_w = (*b).w; // the columns' widths with the borders
-        (*b).w = 10;
-        (*b).h = 300;
-        let tbl = add(&p, b, 7);
-        let t = m(tbl);
-        assert_eq!(t.w, 80);
-        assert_eq!(t.h, 300);
-        let tb = lookin::canvas::canvas_table::canvas_table_block(&*lookin::gtk_glue::borrow_c(t.content)).unwrap();
-        assert_eq!(tb.cell(1, 2), "cell");
-        let (mut rw, mut rh) = (0, 0);
-        g::gtk_widget_get_size_request(t.frame, &mut rw, &mut rh);
-        assert_eq!(rw, 80);
-        assert_eq!(rh, 300);
-        // An unknown kind, no block, no surface: nothing
-        let b = (*p.doc).add_text(0, 0, 100, "x");
-        (*b).kind = 9;
-        assert!(add(&p, b, 8).is_null());
-        assert!(canvas_item_add(null_mut(), null_mut(), None, b, None, 0).is_null());
-        page_show(&p);
-        assert_eq!(calls(), "");
-
-        let mut doc = to_doc(&p);
-        let bs = blocks(&mut doc);
-        assert_eq!(bs.len(), 2);
-        let bp = &bs[0];
-        assert_eq!(bp.kind, CANVAS_BLOCK_IMAGE);
-        assert_eq!(Some(bp.src.as_str()), Some("media/0001.png"));
-        assert_eq!(bp.crop_x, 0.25);
-        assert_eq!(bp.crop_w, 1.0);
-        assert!(bp.locked);
-        assert_eq!(bp.start_id, 3);
-        let bt = &bs[1];
-        assert_eq!(bt.kind, CANVAS_BLOCK_TABLE);
-        assert_eq!(bt.table_rows, 2);
-        assert_eq!(bt.table_cols, 3);
-        assert_eq!(bt.w, cols_w); // set by the columns' widths
-        assert_eq!(Some(bt.cell(1, 2)), Some("cell"));
-        assert_eq!(bt.col_width(1), 77);
     }
+    assert_eq!(cursor_name(&content(&pic)).as_deref(), Some("move"));
+    assert!(with_class(&frame(&pic), "canvas-grip").is_some());
+    canvas_item_set_locked(&pic, true);
+    assert_eq!(cursor_name(&content(&pic)), None);
+    canvas_item_set_dir(&pic, Some(Path::new("/elsewhere")));
+    // A table: its minimum size, its cells
+    let b = d.add_table(50, 60, 2, 3);
+    b.set_cell(1, 2, "cell");
+    b.set_col_width(1, 77);
+    let cols_w = b.w; // the columns' widths with the borders
+    b.w = 10;
+    b.h = 300;
+    let tbl = add(&p, b, 7);
+    assert_eq!(tbl.borrow().w, 80);
+    assert_eq!(tbl.borrow().h, 300);
+    let tb = lookin::canvas::canvas_table::canvas_table_block(&content(&tbl)).unwrap();
+    assert_eq!(tb.cell(1, 2), "cell");
+    assert_eq!(frame(&tbl).size_request(), (80, 300));
+    // An unknown kind: nothing
+    let b = d.add_text(0, 0, 100, "x");
+    b.kind = 9;
+    assert!(add_in(&p, Path::new("/nonexistent"), b, 8).is_none());
+    page_show(&p);
+    assert_eq!(calls(), "");
+
+    let mut doc = to_doc(&p);
+    let bs = blocks(&mut doc);
+    assert_eq!(bs.len(), 2);
+    let bp = &bs[0];
+    assert_eq!(bp.kind, CANVAS_BLOCK_IMAGE);
+    assert_eq!(Some(bp.src.as_str()), Some("media/0001.png"));
+    assert_eq!(bp.crop_x, 0.25);
+    assert_eq!(bp.crop_w, 1.0);
+    assert!(bp.locked);
+    assert_eq!(bp.start_id, 3);
+    let bt = &bs[1];
+    assert_eq!(bt.kind, CANVAS_BLOCK_TABLE);
+    assert_eq!(bt.table_rows, 2);
+    assert_eq!(bt.table_cols, 3);
+    assert_eq!(bt.w, cols_w); // set by the columns' widths
+    assert_eq!(Some(bt.cell(1, 2)), Some("cell"));
+    assert_eq!(bt.col_width(1), 77);
     page_clear(p);
 }
 
@@ -654,84 +585,75 @@ fn more() {
     }
     calls_clear();
     let p = page_init();
+    let mut d = CanvasDoc::new();
     // A note folder with a picture: red on its left half, blue on its right
     let dir = tmp_dir("canvas-item-XXXXXX");
     let media = dir.join("media");
     std::fs::create_dir_all(&media).unwrap();
     let png = media.join("two.png");
-    let png_c = cstr(png.to_str().unwrap());
-    // SAFETY: the page's document, its blocks, items and widgets; a 2 x 1
-    // pixbuf
-    unsafe {
-        let pb = px::gdk_pixbuf_new(px::GDK_COLORSPACE_RGB, 0, 8, 2, 1);
-        let q = std::slice::from_raw_parts_mut(px::gdk_pixbuf_get_pixels(pb), 6);
-        q.copy_from_slice(&[255, 0, 0, 0, 0, 255]);
-        assert_ne!(px::gdk_pixbuf_save(pb, png_c.as_ptr(), c"png".as_ptr(), null_mut(), null::<c_char>()), 0);
-        glib::gobject_ffi::g_object_unref(pb.cast());
-        // Its right half cropped: blue all over; its height at least 24
-        let b = (*p.doc).add_image(10, 10, 60, 10, "media/two.png");
-        (*b).crop_x = 0.5;
-        (*b).crop_w = 0.5;
-        (*b).crop_y = 0.0;
-        (*b).crop_h = 1.0;
-        let pic = canvas_item_add(1 as *mut CanvasPage, p.fixed, Some(&dir), b, Some(on_change), 1);
-        let pi = m(pic);
-        assert_eq!(pi.h, MIN_IMAGE_SIZE);
-        // A shape narrower than 16, a diamond: turned
-        let b = (*p.doc).add_shape(200, 10, 40, 40, CANVAS_SHAPE_DIAMOND);
-        (*b).w = 4; // (canvas_doc_add_shape() keeps 16 too)
-        let dia = add(&p, b, 2);
-        assert_eq!(m(dia).w, MIN_SHAPE_SIZE);
-        assert_ne!(canvas_item_rotatable(dia), 0);
-        // A table lower than 40
-        let b = (*p.doc).add_table(300, 10, 1, 1);
-        (*b).h = 10;
-        let tbl = add(&p, b, 3);
-        assert_eq!(m(tbl).h, 40);
-        // A text box (no id: the document gives one) and a line
-        let b = (*p.doc).add_text(10, 200, 120, "one\ntwo\nthree");
-        (*b).id = 0;
-        let text = add(&p, b, 4);
-        let b = (*p.doc).add_shape(300, 200, 100, 60, CANVAS_SHAPE_LINE);
-        let pts = [CanvasPoint { x: 0.0, y: 0.0 }, CanvasPoint { x: 100.0, y: 60.0 }];
-        b.points.extend_from_slice(&pts[..2]);
-        let line = add(&p, b, 5);
-        page_show(&p);
-        let end = glib::ffi::g_get_monotonic_time() + 3 * glib::ffi::G_USEC_PER_SEC as i64;
-        while (g::gtk_widget_get_height(m(text).frame) == 0 || g::gtk_widget_get_width(pi.content) == 0)
-            && glib::ffi::g_get_monotonic_time() < end
-        {
-            glib::ffi::g_main_context_iteration(null_mut(), 0);
-        }
-        assert_eq!(
-            pixel_at(pi.content, g::gtk_widget_get_width(pi.content) / 4, g::gtk_widget_get_height(pi.content) / 2),
-            0x0000ff
-        );
-        // Its note folder only for a picture
-        canvas_item_set_dir(text, Some(std::path::Path::new("/elsewhere")));
-        assert!(m(text).dir.is_none());
-        canvas_item_set_dir(pic, Some(&dir));
-        assert_eq!(pi.dir.as_deref(), Some(dir.as_path()));
-        // Bounds: the frame's height for a text box; a line never turned
-        let r = bounds(text);
-        assert_eq!(r.h, g::gtk_widget_get_height(m(text).frame));
-        assert!(r.h > m(text).h);
-        m(line).angle = 45.0;
-        let r = bounds(line);
-        assert_eq!(r.x, m(line).x);
-        assert_eq!(r.y, m(line).y);
-        // Back as a document: the crop, no angle for the line, an id
-        let mut doc = to_doc(&p);
-        let bs = blocks(&mut doc);
-        assert_eq!(bs[0].crop_x, 0.5);
-        assert_eq!(bs[0].crop_h, 1.0);
-        assert_eq!(bs[3].kind, CANVAS_BLOCK_TEXT);
-        assert!(bs[3].id > 0);
-        assert_eq!(bs[4].angle, 0.0);
-        pi.crop_h = 0.5;
-        let mut doc = to_doc(&p);
-        assert_eq!(blocks(&mut doc)[0].crop_h, 0.5);
+    let pb = gtk4::gdk_pixbuf::Pixbuf::from_bytes(&gtk4::glib::Bytes::from(&[255u8, 0, 0, 0, 0, 255]),
+                                                  gtk4::gdk_pixbuf::Colorspace::Rgb, false, 8, 2, 1, 6);
+    pb.savev(&png, "png", &[]).expect("saved");
+    // Its right half cropped: blue all over; its height at least 24
+    let b = d.add_image(10, 10, 60, 10, "media/two.png");
+    b.crop_x = 0.5;
+    b.crop_w = 0.5;
+    b.crop_y = 0.0;
+    b.crop_h = 1.0;
+    let pic = add_in(&p, &dir, b, 1).expect("a picture");
+    assert_eq!(pic.borrow().h, MIN_IMAGE_SIZE);
+    // A shape narrower than 16, a diamond: turned
+    let b = d.add_shape(200, 10, 40, 40, CANVAS_SHAPE_DIAMOND);
+    b.w = 4; // (canvas_doc_add_shape() keeps 16 too)
+    let dia = add(&p, b, 2);
+    assert_eq!(dia.borrow().w, MIN_SHAPE_SIZE);
+    assert!(canvas_item_rotatable(&dia.borrow()));
+    // A table lower than 40
+    let b = d.add_table(300, 10, 1, 1);
+    b.h = 10;
+    let tbl = add(&p, b, 3);
+    assert_eq!(tbl.borrow().h, 40);
+    // A text box (no id: the document gives one) and a line
+    let b = d.add_text(10, 200, 120, "one\ntwo\nthree");
+    b.id = 0;
+    let text = add(&p, b, 4);
+    let b = d.add_shape(300, 200, 100, 60, CANVAS_SHAPE_LINE);
+    let pts = [CanvasPoint { x: 0.0, y: 0.0 }, CanvasPoint { x: 100.0, y: 60.0 }];
+    b.points.extend_from_slice(&pts[..2]);
+    let line = add(&p, b, 5);
+    page_show(&p);
+    let tf = frame(&text);
+    let pc = content(&pic);
+    let end = Instant::now() + Duration::from_secs(3);
+    while (tf.height() == 0 || pc.width() == 0) && Instant::now() < end {
+        iterate(false);
     }
+    let pcp: *mut GtkWidget = pc.to_glib_none().0;
+    assert_eq!(pixel_at(pcp, pc.width() / 4, pc.height() / 2), 0x0000ff);
+    // Its note folder only for a picture
+    canvas_item_set_dir(&text, Some(Path::new("/elsewhere")));
+    assert!(text.borrow().dir.is_none());
+    canvas_item_set_dir(&pic, Some(&dir));
+    assert_eq!(pic.borrow().dir.as_deref(), Some(dir.as_path()));
+    // Bounds: the frame's height for a text box; a line never turned
+    let r = bounds(&text);
+    assert_eq!(r.h, tf.height());
+    assert!(r.h > text.borrow().h);
+    line.borrow_mut().angle = 45.0;
+    let r = bounds(&line);
+    assert_eq!(r.x, line.borrow().x);
+    assert_eq!(r.y, line.borrow().y);
+    // Back as a document: the crop, no angle for the line, an id
+    let mut doc = to_doc(&p);
+    let bs = blocks(&mut doc);
+    assert_eq!(bs[0].crop_x, 0.5);
+    assert_eq!(bs[0].crop_h, 1.0);
+    assert_eq!(bs[3].kind, CANVAS_BLOCK_TEXT);
+    assert!(bs[3].id > 0);
+    assert_eq!(bs[4].angle, 0.0);
+    pic.borrow_mut().crop_h = 0.5;
+    let mut doc = to_doc(&p);
+    assert_eq!(blocks(&mut doc)[0].crop_h, 0.5);
     page_clear(p);
     let _ = std::fs::remove_file(&png);
     let _ = std::fs::remove_dir(&media);

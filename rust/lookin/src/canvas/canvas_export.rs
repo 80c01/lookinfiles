@@ -3,12 +3,13 @@
 //! background), cropped to them with a margin. PNG at twice the page
 //! scale, or SVG.
 
+#![forbid(unsafe_code)]
+
 use crate::canvas::canvas_geometry::CanvasRect;
-use crate::canvas::canvas_item::{canvas_item_bounds, canvas_item_of};
+use crate::canvas::canvas_item::{canvas_item_bounds, canvas_item_find};
 use crate::gettext::tr;
 use crate::theme::palette::{palette_rgb, PAL_BG_VIEW};
 use gtk4::cairo;
-use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
 use std::path::Path;
 
@@ -17,17 +18,7 @@ const PNG_SCALE: f64 = 2.0;
 
 /// The bounds of the block of the surface's child c, if it is one
 fn block_bounds(c: &gtk4::Widget) -> Option<CanvasRect> {
-    // SAFETY: a live widget of the page; its item (if any) lives as long
-    // as it, read here only
-    unsafe {
-        let it = canvas_item_of(c.to_glib_none().0);
-        if it.is_null() {
-            return None;
-        }
-        let mut b = CanvasRect { x: 0, y: 0, w: 0, h: 0 };
-        canvas_item_bounds(it, &mut b);
-        Some(b)
-    }
+    canvas_item_find(c).map(|it| canvas_item_bounds(&it))
 }
 
 /// Box around the blocks on the surface; None when there is none

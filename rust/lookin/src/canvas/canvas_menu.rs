@@ -3,13 +3,14 @@
 //! clipboard holds there: copied blocks, a picture, or text as a new text
 //! box (greyed out when empty).
 
+#![forbid(unsafe_code)]
+
 use crate::canvas::canvas_clip::{canvas_clip_can_paste, canvas_clip_paste_at};
 use crate::canvas::canvas_page_private::CanvasPage;
 use crate::gettext::tr;
 use crate::gtk_glue::adopt;
 use gtk4 as gtk;
 use gtk4::glib;
-use gtk4::glib::translate::from_glib_none;
 use gtk4::prelude::*;
 use std::ffi::c_int;
 
@@ -29,20 +30,17 @@ fn menu_item(text: &str, hint: &str) -> gtk::Button {
 }
 
 /// The menu at (x, y) on the page surface
-///
-/// # Safety
-/// `p` the page, with its widgets.
-unsafe fn on_right_click(p: *mut CanvasPage, gesture: &gtk::GestureClick, x: f64, y: f64) {
-    if (*p).closed != 0 || (*p).dir.is_none() {
+fn on_right_click(p: &CanvasPage, gesture: &gtk::GestureClick, x: f64, y: f64) {
+    if p.closed.get() || !p.has_dir() {
         return;
     }
-    crate::test_hooks::gtk_gesture_set_state(glib::object::ObjectType::as_ptr(gesture).cast(),
-                                             gtk::ffi::GTK_EVENT_SEQUENCE_CLAIMED);
+    crate::test_hooks::gesture_set_state(gesture, gtk::EventSequenceState::Claimed);
 
     // The popover hangs on the page root: the surface may be zoomed
-    let surface: gtk::Widget = from_glib_none((*p).surface);
-    let root: gtk::Widget = from_glib_none((*p).root);
-    let Some(on_root) = surface.compute_point(&root, &gtk::graphene::Point::new(x as f32, y as f32)) else {
+    let Some(root) = p.root() else {
+        return;
+    };
+    let Some(on_root) = p.surface().compute_point(&root, &gtk::graphene::Point::new(x as f32, y as f32)) else {
         return;
     };
 
@@ -59,16 +57,14 @@ unsafe fn on_right_click(p: *mut CanvasPage, gesture: &gtk::GestureClick, x: f64
 
     let box_ = gtk::Box::new(gtk::Orientation::Vertical, 0);
     let paste = menu_item(&tr("Paste").to_string_lossy(), "Ctrl+V");
-    paste.set_sensitive(canvas_clip_can_paste(p) != 0);
+    paste.set_sensitive(canvas_clip_can_paste(p));
     // Where the menu was opened, in page coordinates
     let (mx, my) = (x as c_int, y as c_int);
+    let weak = p.this.clone();
     paste.connect_clicked(glib::clone!(#[weak] popover, move |_| {
         popover.popdown();
-        // SAFETY: the page outlives its surface's menu; closed checked
-        unsafe {
-            if (*p).closed == 0 {
-                canvas_clip_paste_at(p, mx, my);
-            }
+        if let Some(p) = weak.upgrade().filter(|p| !p.closed.get()) {
+            canvas_clip_paste_at(&p, mx, my);
         }
     }));
     box_.append(&paste);
@@ -77,15 +73,15 @@ unsafe fn on_right_click(p: *mut CanvasPage, gesture: &gtk::GestureClick, x: f64
 }
 
 /// The right click on the page surface (after canvas_drag_attach())
-///
-/// # Safety
-/// `p` the page, with its surface; it outlives the surface.
-pub unsafe fn canvas_menu_attach(p: *mut CanvasPage) {
+pub fn canvas_menu_attach(p: &CanvasPage) {
     adopt();
     let click = gtk::GestureClick::new();
     click.set_button(gtk::gdk::BUTTON_SECONDARY);
-    // SAFETY: the page outlives its surface and this controller
-    click.connect_pressed(move |gesture, _, x, y| unsafe { on_right_click(p, gesture, x, y) });
-    let surface: gtk::Widget = from_glib_none((*p).surface);
-    surface.add_controller(click);
+    let weak = p.this.clone();
+    click.connect_pressed(move |gesture, _, x, y| {
+        if let Some(p) = weak.upgrade() {
+            on_right_click(&p, gesture, x, y);
+        }
+    });
+    p.surface().add_controller(click);
 }

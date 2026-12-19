@@ -1,253 +1,168 @@
 //! Core of the Canvas page (canvas/canvas_page_private.rs): focus,
 //! selection, undo history, saving, new blocks, the tool.
 //!
-//! Written on the C API of GTK, as the C was.
+//! The page is shared through an Rc held by its root (canvas_page_of());
+//! its handlers hold it weakly. No RefCell of the page or of a block is
+//! borrowed across a call that can emit a signal (focus, widgets removed).
 
 use crate::canvas::canvas_bind::{canvas_bind_follow, canvas_bind_forget, canvas_bind_release};
 use crate::canvas::canvas_crop::canvas_crop_dialog_show;
 use crate::canvas::canvas_doc::{canvas_doc_new_media_path, CanvasBlock, CanvasDoc};
 use crate::canvas::canvas_geometry::CanvasRect;
 use crate::canvas::canvas_history::CanvasHistory;
-use crate::canvas::canvas_item::{canvas_item_add, canvas_item_bounds, canvas_item_centered, canvas_item_edit,
-                                 canvas_item_of, canvas_item_place, canvas_item_select, canvas_item_set_locked,
-                                 canvas_items_to_doc};
+use crate::canvas::canvas_item::{canvas_item_bounds, canvas_item_box, canvas_item_centered,
+                                 canvas_item_edit, canvas_item_find, canvas_item_new, canvas_item_place,
+                                 canvas_item_select, canvas_item_set_locked, canvas_items, canvas_items_doc};
 use crate::canvas::canvas_page_private::*;
-use crate::canvas::canvas_rotate::{canvas_rotate_free, canvas_rotate_hide, canvas_rotate_update};
+use crate::canvas::canvas_rotate::{canvas_rotate_hide, canvas_rotate_update};
 use crate::canvas::canvas_text::canvas_text_active_styles;
 use crate::canvas::canvas_toolbar::{canvas_tool_draws, canvas_tool_shape};
-use crate::explorer::tree_nav::tree_nav_selected;
-use crate::core::app_events::app_emit;
+use crate::core::app_events::{app_emit, APP_EVENT_PREVIEW_STALE};
 use crate::core::app_types::AppData;
-use crate::glib::Gboolean;
-use gtk4::glib::object::ObjectType;
-use gtk4::prelude::WidgetExt;
-use gtk4::ffi as gtk;
-use gtk4::glib::ffi as gl;
-use gtk4::glib::gobject_ffi as gobject;
+use crate::explorer::tree_nav::tree_nav_selected;
+use crate::gtk_glue::{rust_data, set_rust_data};
+use gtk4 as gtk;
+use gtk4::glib;
+use gtk4::prelude::*;
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::{null, null_mut};
-use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
+use std::ffi::{c_int, c_uint};
+use std::path::Path;
+use std::rc::Rc;
 
-type Widget = gtk::GtkWidget;
-
-const SAVE_DELAY_MS: c_uint = 800; // autosave after the last change
+const SAVE_DELAY_MS: u64 = 800; // autosave after the last change
 const PAGE_MARGIN: c_int = 400; // room around blocks
 const MAX_NEW_IMAGE_WIDTH: c_int = 640;
 const HISTORY_LIMIT: c_uint = 100; // undo steps kept
-const LOG_LEVEL_WARNING: c_int = gtk4::glib::ffi::G_LOG_LEVEL_WARNING as c_int;
-
-extern "C" {
-    fn g_log(domain: *const c_char, level: c_int, format: *const c_char, ...);
-}
+/// The key of the page on its root
+const PAGE_DATA: &str = "canvas-page";
 
 /// A warning of the default domain (as g_warning() in C)
 fn warn(message: &str) {
-    let m = crate::glib::cstring(message.as_bytes());
-    // SAFETY: a format and a C string for its %s
-    unsafe { g_log(null(), LOG_LEVEL_WARNING, c"%s".as_ptr(), m.as_ptr()) };
-}
-
-/// g_clear_weak_pointer(&p->last_focus)
-unsafe fn clear_last_focus(p: *mut CanvasPage) {
-    if !(*p).last_focus.is_null() {
-        gobject::g_object_remove_weak_pointer((*p).last_focus.cast(),
-                                              (&mut (*p).last_focus as *mut *mut Widget).cast());
-        (*p).last_focus = null_mut();
-    }
+    glib::g_log!(glib::LogLevel::Warning, "{}", message);
 }
 
 /// The items of the page surface, in drawing order
-unsafe fn items(p: *mut CanvasPage) -> Vec<*mut CanvasItem> {
-    let mut out = Vec::new();
-    let mut c = gtk::gtk_widget_get_first_child((*p).surface);
-    while !c.is_null() {
-        let it = canvas_item_of(c);
-        if !it.is_null() {
-            out.push(it);
-        }
-        c = gtk::gtk_widget_get_next_sibling(c);
-    }
-    out
+fn items(p: &CanvasPage) -> Vec<CanvasItemRef> {
+    canvas_items(p.surface().upcast_ref())
 }
 
-/// A new page (no widgets yet: canvas_view.c builds them)
-///
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn canvas_page_new(app: *mut AppData) -> *mut CanvasPage {
-    Box::into_raw(Box::new(CanvasPage {
+/// A new page (no widgets yet: canvas_view.rs builds them)
+pub fn canvas_page_new(app: *mut AppData) -> Rc<CanvasPage> {
+    Rc::new_cyclic(|this| CanvasPage {
         app,
-        dir: None,
-        dir_c: None,
-        root: null_mut(),
-        title: null_mut(),
-        tab_label: null_mut(),
-        toolbar: null_mut(),
-        props: null_mut(),
-        format_bar: null_mut(),
-        table_bar: null_mut(),
-        rotate: null_mut(),
-        viewport: null_mut(),
-        zoom_button: null_mut(),
-        surface: null_mut(),
-        snap_grid: TRUE,
-        save_source: 0,
-        generation: 0,
-        dirty: FALSE,
-        loading: FALSE,
-        closed: FALSE,
-        tool: CANVAS_TOOL_SELECT,
-        style: CanvasShapeStyle::default(),
-        draw_item: null_mut(),
-        draw_x0: 0.0,
-        draw_y0: 0.0,
-        erasing: FALSE,
-        drag_item: null_mut(),
-        drag_resize: FALSE,
-        drag_sx: 0,
-        drag_sy: 0,
-        drag_rotate: FALSE,
-        drag_angle: 0.0,
-        drag_x: 0,
-        drag_y: 0,
-        drag_w: 0,
-        drag_h: 0,
-        drag_before: None,
-        drag_group: Vec::new(),
-        drag_starts: Vec::new(),
-        drag_point: 0,
-        drag_points: None,
-        drag_point_added: FALSE,
-        press_taken: FALSE,
-        selection: Vec::new(),
-        band_pending: FALSE,
-        band_extend: FALSE,
-        band: null_mut(),
-        band_x0: 0.0,
-        band_y0: 0.0,
-        band_x1: 0.0,
-        band_y1: 0.0,
-        history: CanvasHistory::new(HISTORY_LIMIT),
-        last_focus: null_mut(),
-        focus_watched: FALSE,
-        pointer_in: FALSE,
-        pointer_x: 0.0,
-        pointer_y: 0.0,
-    }))
+        this: this.clone(),
+        ui: OnceCell::new(),
+        dir: RefCell::new(None),
+        snap_grid: Cell::new(true),
+        save_source: RefCell::new(None),
+        generation: Cell::new(0),
+        dirty: Cell::new(false),
+        loading: Cell::new(false),
+        closed: Cell::new(false),
+        tool: Cell::new(CANVAS_TOOL_SELECT),
+        style: Cell::new(CanvasShapeStyle::default()),
+        drag: RefCell::new(CanvasDrag::default()),
+        selection: RefCell::new(Vec::new()),
+        history: RefCell::new(CanvasHistory::new(HISTORY_LIMIT)),
+        last_focus: glib::WeakRef::new(),
+        focus_watched: Cell::new(false),
+        pointer_in: Cell::new(false),
+        pointer_x: Cell::new(0.0),
+        pointer_y: Cell::new(0.0),
+    })
 }
 
-/// # Safety
-/// `p` from canvas_page_new().
-pub unsafe extern "C" fn canvas_page_free(p: *mut CanvasPage) {
-    if (*p).save_source != 0 {
-        gl::g_source_remove((*p).save_source);
+impl Drop for CanvasPage {
+    fn drop(&mut self) {
+        if let Some(id) = self.save_source.get_mut().take() {
+            id.remove();
+        }
     }
-    clear_last_focus(p);
-    if !(*p).toolbar.is_null() {
-        drop(Box::from_raw((*p).toolbar));
-    }
-    if !(*p).props.is_null() {
-        drop(Box::from_raw((*p).props));
-    }
-    if !(*p).format_bar.is_null() {
-        drop(Box::from_raw((*p).format_bar));
-    }
-    if !(*p).table_bar.is_null() {
-        drop(Box::from_raw((*p).table_bar));
-    }
-    canvas_rotate_free((*p).rotate.cast());
-    if !(*p).viewport.is_null() {
-        drop(Box::from_raw((*p).viewport));
-    }
-    if !(*p).tab_label.is_null() {
-        gobject::g_object_unref((*p).tab_label.cast());
-        (*p).tab_label = null_mut();
-    }
-    drop(Box::from_raw(p));
+}
+
+/// w holds page p from now on (the page root)
+pub fn canvas_page_set_on(w: &impl IsA<gtk::Widget>, p: Rc<CanvasPage>) {
+    set_rust_data(w.upcast_ref::<gtk::Widget>(), PAGE_DATA, p);
+}
+
+/// The page of a page root, or None for another widget
+pub fn canvas_page_of(w: &impl IsA<gtk::Widget>) -> Option<Rc<CanvasPage>> {
+    rust_data::<_, CanvasPage>(w.upcast_ref::<gtk::Widget>(), PAGE_DATA)
 }
 
 // --- Focus -----------------------------------------------------------------
 
-/// # Safety
-/// `p` a page with its widgets.
-pub unsafe extern "C" fn canvas_page_focused_widget(p: *mut CanvasPage) -> *mut Widget {
-    let root = gtk::gtk_widget_get_root((*p).root);
-    if root.is_null() {
-        null_mut()
-    } else {
-        gtk::gtk_root_get_focus(root)
-    }
+pub fn canvas_page_focused_widget(p: &CanvasPage) -> Option<gtk::Widget> {
+    p.root()?.root()?.focus()
 }
 
-/// # Safety
-/// `p` a page with its widgets.
-pub unsafe extern "C" fn canvas_page_focused_item(p: *mut CanvasPage) -> *mut CanvasItem {
-    let f = canvas_page_focused_widget(p);
-    if !f.is_null() && gtk::gtk_widget_is_ancestor(f, (*p).surface) != 0 {
-        canvas_item_of(f)
+fn in_surface(p: &CanvasPage, w: &gtk::Widget) -> bool {
+    w.is_ancestor(p.surface())
+}
+
+pub fn canvas_page_focused_item(p: &CanvasPage) -> Option<CanvasItemRef> {
+    let f = canvas_page_focused_widget(p)?;
+    if in_surface(p, &f) {
+        canvas_item_find(&f)
     } else {
-        null_mut()
+        None
     }
 }
 
 /// The focused block, or the one last focused while the focus is out of
 /// the page (on the toolbar or one of its menus)
-///
-/// # Safety
-/// `p` a page with its widgets.
-pub unsafe extern "C" fn canvas_page_current_item(p: *mut CanvasPage) -> *mut CanvasItem {
-    let it = canvas_page_focused_item(p);
-    if !it.is_null() {
-        return it;
+pub fn canvas_page_current_item(p: &CanvasPage) -> Option<CanvasItemRef> {
+    if let Some(it) = canvas_page_focused_item(p) {
+        return Some(it);
     }
-    if !(*p).last_focus.is_null() && gtk::gtk_widget_is_ancestor((*p).last_focus, (*p).surface) != 0 {
-        return canvas_item_of((*p).last_focus);
-    }
-    null_mut()
-}
-
-/// # Safety
-/// `p` a page with its widgets.
-pub unsafe extern "C" fn canvas_page_restore_focus(p: *mut CanvasPage) {
-    if !(*p).last_focus.is_null() && gtk::gtk_widget_is_ancestor((*p).last_focus, (*p).surface) != 0 {
-        gtk::gtk_widget_grab_focus((*p).last_focus);
+    let last = p.last_focus.upgrade()?;
+    if in_surface(p, &last) {
+        canvas_item_find(&last)
+    } else {
+        None
     }
 }
 
-/// # Safety
-/// `p` a page with its widgets.
-pub unsafe extern "C" fn canvas_page_deselect(p: *mut CanvasPage) {
+pub fn canvas_page_restore_focus(p: &CanvasPage) {
+    if let Some(last) = p.last_focus.upgrade() {
+        if in_surface(p, &last) {
+            last.grab_focus();
+        }
+    }
+}
+
+/// The surface focused (no block)
+fn focus_surface(p: &CanvasPage) {
+    if let Some(root) = p.surface().root() {
+        root.set_focus(Some(p.surface()));
+    }
+}
+
+pub fn canvas_page_deselect(p: &CanvasPage) {
     canvas_page_selection_clear(p);
-    clear_last_focus(p);
-    let root = gtk::gtk_widget_get_root((*p).surface);
-    if !root.is_null() {
-        gtk::gtk_root_set_focus(root, (*p).surface);
-    }
+    p.last_focus.set(None);
+    focus_surface(p);
 }
 
-/// # Safety
-/// `p` a page with its widgets, `from` NULL or one of its items.
-pub unsafe extern "C" fn canvas_page_focus_next(p: *mut CanvasPage, from: *mut CanvasItem, step: c_int) {
-    let start = if from.is_null() { null_mut() } else { (*from).frame };
-    let mut w = start;
+/// Focus the next (step 1) or previous (-1) block after from (None: the
+/// first or the last)
+pub fn canvas_page_focus_next(p: &CanvasPage, from: Option<&CanvasItemRef>, step: c_int) {
+    let surface: &gtk::Widget = p.surface().upcast_ref();
+    let start = from.and_then(|it| it.borrow().frame_widget());
+    let mut w = start.clone();
     loop {
-        w = if w.is_null() {
-            if step > 0 {
-                gtk::gtk_widget_get_first_child((*p).surface)
-            } else {
-                gtk::gtk_widget_get_last_child((*p).surface)
-            }
-        } else if step > 0 {
-            gtk::gtk_widget_get_next_sibling(w)
-        } else {
-            gtk::gtk_widget_get_prev_sibling(w)
+        w = match &w {
+            None if step > 0 => surface.first_child(),
+            None => surface.last_child(),
+            Some(c) if step > 0 => c.next_sibling(),
+            Some(c) => c.prev_sibling(),
         };
-        if !w.is_null() && !canvas_item_of(w).is_null() {
-            canvas_item_select(canvas_item_of(w));
+        if let Some(it) = w.as_ref().and_then(canvas_item_find) {
+            canvas_item_select(&it);
             return;
         }
-        if w == start || (w.is_null() && start.is_null()) {
+        if w == start {
             return;
         }
     }
@@ -255,144 +170,153 @@ pub unsafe extern "C" fn canvas_page_focus_next(p: *mut CanvasPage, from: *mut C
 
 // --- Selection -------------------------------------------------------------
 
-unsafe fn in_set(p: *mut CanvasPage, it: *mut CanvasItem) -> bool {
-    !it.is_null() && (*p).selection.iter().any(|w| ObjectType::as_ptr(w) == (*it).frame)
+fn frame_of(it: &CanvasItemRef) -> Option<gtk::Widget> {
+    it.borrow().frame_widget()
 }
 
-unsafe fn set_add(p: *mut CanvasPage, it: *mut CanvasItem) {
-    if it.is_null() || in_set(p, it) {
+fn in_set(p: &CanvasPage, it: &CanvasItemRef) -> bool {
+    frame_of(it).is_some_and(|f| p.selection.borrow().contains(&f))
+}
+
+fn set_add(p: &CanvasPage, it: Option<&CanvasItemRef>) {
+    let Some(it) = it else {
+        return;
+    };
+    if in_set(p, it) {
         return;
     }
-    if let Some(frame) = (*it).frame_widget() {
-        (*p).selection.push(frame);
-    }
-    gtk::gtk_widget_add_css_class((*it).frame, CANVAS_SELECTED_CLASS.as_ptr());
-}
-
-unsafe fn set_remove(p: *mut CanvasPage, it: *mut CanvasItem) {
-    if it.is_null() {
+    let Some(frame) = frame_of(it) else {
         return;
-    }
-    gtk::gtk_widget_remove_css_class((*it).frame, CANVAS_SELECTED_CLASS.as_ptr());
-    let frame = (*it).frame;
-    if let Some(i) = (*p).selection.iter().position(|w| ObjectType::as_ptr(w) == frame) {
-        (*p).selection.remove(i);
+    };
+    p.selection.borrow_mut().push(frame.clone());
+    frame.add_css_class(CANVAS_SELECTED_CLASS);
+}
+
+fn set_remove(p: &CanvasPage, it: &CanvasItemRef) {
+    let Some(frame) = frame_of(it) else {
+        return;
+    };
+    frame.remove_css_class(CANVAS_SELECTED_CLASS);
+    let mut sel = p.selection.borrow_mut();
+    if let Some(i) = sel.iter().position(|w| *w == frame) {
+        sel.remove(i);
     }
 }
 
-/// # Safety
-/// `p` a page.
-pub unsafe extern "C" fn canvas_page_selection_clear(p: *mut CanvasPage) {
-    for w in std::mem::take(&mut (*p).selection) {
-        w.remove_css_class(&CANVAS_SELECTED_CLASS.to_string_lossy());
+pub fn canvas_page_selection_clear(p: &CanvasPage) {
+    let sel = std::mem::take(&mut *p.selection.borrow_mut());
+    for w in sel {
+        w.remove_css_class(CANVAS_SELECTED_CLASS);
     }
 }
 
-/// # Safety
-/// `p` a page with its widgets, `it` NULL or an item.
-pub unsafe extern "C" fn canvas_page_is_selected(p: *mut CanvasPage, it: *mut CanvasItem) -> Gboolean {
-    (!it.is_null() && (in_set(p, it) || it == canvas_page_current_item(p))) as Gboolean
+fn same(a: Option<&CanvasItemRef>, b: &CanvasItemRef) -> bool {
+    a.is_some_and(|a| Rc::ptr_eq(a, b))
+}
+
+pub fn canvas_page_is_selected(p: &CanvasPage, it: Option<&CanvasItemRef>) -> bool {
+    it.is_some_and(|it| in_set(p, it) || same(canvas_page_current_item(p).as_ref(), it))
 }
 
 /// The selected blocks, in drawing order
-///
-/// # Safety
-/// `p` a page with its widgets.
-pub unsafe fn canvas_page_selected(p: *mut CanvasPage) -> Vec<*mut CanvasItem> {
+pub fn canvas_page_selected(p: &CanvasPage) -> Vec<CanvasItemRef> {
     let current = canvas_page_current_item(p);
-    items(p).into_iter().filter(|&it| it == current || in_set(p, it)).collect()
+    items(p).into_iter().filter(|it| same(current.as_ref(), it) || in_set(p, it)).collect()
 }
 
-/// # Safety
-/// `p` a page with its widgets.
-pub unsafe fn canvas_page_selected_unlocked(p: *mut CanvasPage) -> Vec<*mut CanvasItem> {
-    canvas_page_selected(p).into_iter().filter(|&it| (*it).locked == 0).collect()
+pub fn canvas_page_selected_unlocked(p: &CanvasPage) -> Vec<CanvasItemRef> {
+    canvas_page_selected(p).into_iter().filter(|it| it.borrow().locked == 0).collect()
 }
 
-/// # Safety
-/// `p` a page with its widgets.
-pub unsafe extern "C" fn canvas_page_toggle_lock(p: *mut CanvasPage) {
-    let a = canvas_page_selected(p);
-    let sel = a.clone();
-    let lock = sel.iter().any(|&it| (*it).locked == 0);
+pub fn canvas_page_toggle_lock(p: &CanvasPage) {
+    let sel = canvas_page_selected(p);
+    let lock = sel.iter().any(|it| it.borrow().locked == 0);
     if !sel.is_empty() {
         canvas_page_remember(p);
     }
-    for &it in &sel {
-        canvas_item_set_locked(it, lock as Gboolean);
+    for it in &sel {
+        canvas_item_set_locked(it, lock);
     }
     canvas_page_schedule_save(p);
     canvas_page_update_props(p);
 }
 
+fn group(it: &CanvasItemRef) -> c_int {
+    it.borrow().group
+}
+
 /// it and the blocks of its group, in drawing order
-unsafe fn group_of(p: *mut CanvasPage, it: *mut CanvasItem) -> Vec<*mut CanvasItem> {
-    items(p).into_iter().filter(|&o| o == it || ((*it).group > 0 && (*o).group == (*it).group)).collect()
+fn group_of(p: &CanvasPage, it: &CanvasItemRef) -> Vec<CanvasItemRef> {
+    let g = group(it);
+    items(p).into_iter().filter(|o| Rc::ptr_eq(o, it) || (g > 0 && group(o) == g)).collect()
 }
 
 /// The blocks of every group with a block selected join the selection
-unsafe fn select_whole_groups(p: *mut CanvasPage) {
-    let mut groups = HashSet::new();
-    for w in (*p).selection.clone() {
-        let it = canvas_item_of(ObjectType::as_ptr(&w));
-        if !it.is_null() && (*it).group > 0 {
-            groups.insert((*it).group);
-        }
-    }
+fn select_whole_groups(p: &CanvasPage) {
+    let frames = p.selection.borrow().clone();
+    let groups: HashSet<c_int> =
+        frames.iter().filter_map(canvas_item_find).map(|it| group(&it)).filter(|&g| g > 0).collect();
     for it in items(p) {
-        if (*it).group > 0 && groups.contains(&(*it).group) {
-            set_add(p, it);
+        let g = group(&it);
+        if g > 0 && groups.contains(&g) {
+            set_add(p, Some(&it));
         }
     }
 }
 
 /// A group left with a single block is no group any more
-unsafe fn prune_groups(p: *mut CanvasPage) {
+fn prune_groups(p: &CanvasPage) {
     let all = items(p);
     let mut counts: HashMap<c_int, c_int> = HashMap::new();
-    for &it in &all {
-        if (*it).group > 0 {
-            *counts.entry((*it).group).or_insert(0) += 1;
+    for it in &all {
+        let g = group(it);
+        if g > 0 {
+            *counts.entry(g).or_insert(0) += 1;
         }
     }
-    for &it in &all {
-        if (*it).group > 0 && counts.get(&(*it).group).copied().unwrap_or(0) < 2 {
-            (*it).group = 0;
+    for it in &all {
+        let g = group(it);
+        if g > 0 && counts.get(&g).copied().unwrap_or(0) < 2 {
+            it.borrow_mut().group = 0;
         }
     }
 }
 
 /// A group number no block has
-unsafe fn next_group(p: *mut CanvasPage) -> c_int {
-    items(p).iter().fold(0, |m, &it| m.max((*it).group)) + 1
+fn next_group(p: &CanvasPage) -> c_int {
+    items(p).iter().fold(0, |m, it| m.max(group(it))) + 1
 }
 
-/// # Safety
-/// `p` a page with its widgets.
-pub unsafe fn canvas_page_selected_movable(p: *mut CanvasPage) -> Vec<*mut CanvasItem> {
+pub fn canvas_page_selected_movable(p: &CanvasPage) -> Vec<CanvasItemRef> {
     // A group with a locked block stays where it is, all of it
-    let held: HashSet<c_int> =
-        items(p).iter().filter(|&&it| (*it).locked != 0 && (*it).group > 0).map(|&it| (*it).group).collect();
-    canvas_page_selected_unlocked(p).into_iter().filter(|&it| (*it).group <= 0 || !held.contains(&(*it).group))
-                                    .collect()
+    let held: HashSet<c_int> = items(p)
+        .iter()
+        .filter_map(|it| {
+            let i = it.borrow();
+            (i.locked != 0 && i.group > 0).then_some(i.group)
+        })
+        .collect();
+    canvas_page_selected_unlocked(p).into_iter().filter(|it| group(it) <= 0 || !held.contains(&group(it))).collect()
 }
 
-/// # Safety
-/// `p` a page with its widgets, `it` NULL or an item.
-pub unsafe extern "C" fn canvas_page_select_alone(p: *mut CanvasPage, it: *mut CanvasItem) {
+pub fn canvas_page_select_alone(p: &CanvasPage, it: Option<&CanvasItemRef>) {
     canvas_page_selection_clear(p);
-    if it.is_null() || (*it).group <= 0 {
+    let Some(it) = it else {
+        return;
+    };
+    if group(it) <= 0 {
         return;
     }
-    set_add(p, it);
+    set_add(p, Some(it));
     select_whole_groups(p);
 }
 
 /// Boxes the selected blocks align as: a group counts once
-unsafe fn align_units(sel: &[*mut CanvasItem]) -> c_uint {
+fn align_units(sel: &[CanvasItemRef]) -> c_uint {
     let mut n = 0;
-    for (i, &it) in sel.iter().enumerate() {
-        let seen = (*it).group > 0 && sel[..i].iter().any(|&o| (*o).group == (*it).group);
+    for (i, it) in sel.iter().enumerate() {
+        let g = group(it);
+        let seen = g > 0 && sel[..i].iter().any(|o| group(o) == g);
         if !seen {
             n += 1;
         }
@@ -400,449 +324,425 @@ unsafe fn align_units(sel: &[*mut CanvasItem]) -> c_uint {
     n
 }
 
-/// # Safety
-/// `p` a page with its widgets.
-pub unsafe extern "C" fn canvas_page_can_group(p: *mut CanvasPage) -> Gboolean {
-    let a = canvas_page_selected(p);
-    let sel = a.clone();
-    sel.iter().skip(1).any(|&b| (*sel[0]).group <= 0 || (*b).group != (*sel[0]).group) as Gboolean
+pub fn canvas_page_can_group(p: &CanvasPage) -> bool {
+    let sel = canvas_page_selected(p);
+    sel.iter().skip(1).any(|b| group(&sel[0]) <= 0 || group(b) != group(&sel[0]))
 }
 
-/// # Safety
-/// `p` a page with its widgets.
-pub unsafe extern "C" fn canvas_page_can_ungroup(p: *mut CanvasPage) -> Gboolean {
-    let a = canvas_page_selected(p);
-    let sel = a.clone();
-    sel.iter().any(|&it| (*it).group > 0) as Gboolean
+pub fn canvas_page_can_ungroup(p: &CanvasPage) -> bool {
+    canvas_page_selected(p).iter().any(|it| group(it) > 0)
 }
 
-/// # Safety
-/// `p` a page with its widgets.
-pub unsafe extern "C" fn canvas_page_group_selected(p: *mut CanvasPage) {
-    if canvas_page_can_group(p) == 0 {
+pub fn canvas_page_group_selected(p: &CanvasPage) {
+    if !canvas_page_can_group(p) {
         return;
     }
-    let a = canvas_page_selected(p);
+    let sel = canvas_page_selected(p);
     canvas_page_remember(p);
-    let group = next_group(p);
-    for it in a.clone() {
-        (*it).group = group;
-        set_add(p, it);
+    let g = next_group(p);
+    for it in &sel {
+        it.borrow_mut().group = g;
+        set_add(p, Some(it));
     }
     canvas_page_schedule_save(p);
     canvas_page_update_props(p);
 }
 
-/// # Safety
-/// `p` a page with its widgets.
-pub unsafe extern "C" fn canvas_page_ungroup_selected(p: *mut CanvasPage) {
-    if canvas_page_can_ungroup(p) == 0 {
+pub fn canvas_page_ungroup_selected(p: &CanvasPage) {
+    if !canvas_page_can_ungroup(p) {
         return;
     }
-    let a = canvas_page_selected(p);
+    let sel = canvas_page_selected(p);
     canvas_page_remember(p);
     // The blocks stay selected, each on its own now
-    let sel = a.clone();
-    for &it in &sel {
-        (*it).group = 0;
+    for it in &sel {
+        it.borrow_mut().group = 0;
         if sel.len() > 1 {
-            set_add(p, it);
+            set_add(p, Some(it));
         }
     }
     canvas_page_schedule_save(p);
     canvas_page_update_props(p);
 }
 
-/// # Safety
-/// `p` a page with its widgets, `it` NULL or an item.
-pub unsafe extern "C" fn canvas_page_select_toggle(p: *mut CanvasPage, it: *mut CanvasItem) {
-    if it.is_null() {
+pub fn canvas_page_select_toggle(p: &CanvasPage, it: Option<&CanvasItemRef>) {
+    let Some(it) = it else {
         return;
-    }
+    };
     let current = canvas_page_current_item(p);
     let members = group_of(p, it);
-    if canvas_page_is_selected(p, it) == 0 {
-        set_add(p, current);
-        for &m in &members {
-            set_add(p, m);
+    if !canvas_page_is_selected(p, Some(it)) {
+        set_add(p, current.as_ref());
+        for m in &members {
+            set_add(p, Some(m));
         }
         canvas_item_select(it);
         canvas_page_update_props(p);
         return;
     }
     // A block of a group: the whole group goes
-    for &m in &members {
+    for m in &members {
         set_remove(p, m);
     }
-    let had_current = !current.is_null() && members.contains(&current);
+    let had_current = current.as_ref().is_some_and(|c| members.iter().any(|m| Rc::ptr_eq(m, c)));
     if !had_current {
         canvas_page_update_props(p);
         return;
     }
     // The focused block left the selection: focus another one
-    clear_last_focus(p);
-    if let Some(top) = (*p).selection.last().map(ObjectType::as_ptr) {
-        canvas_item_select(canvas_item_of(top));
+    p.last_focus.set(None);
+    let top = p.selection.borrow().last().cloned();
+    if let Some(top) = top.as_ref().and_then(canvas_item_find) {
+        canvas_item_select(&top);
     } else {
-        let root = gtk::gtk_widget_get_root((*p).surface);
-        if !root.is_null() {
-            gtk::gtk_root_set_focus(root, (*p).surface);
-        }
+        focus_surface(p);
     }
 }
 
-/// # Safety
-/// `it` an item with its frame; the outputs are valid.
-pub unsafe extern "C" fn canvas_page_item_box(it: *mut CanvasItem, x: *mut c_int, y: *mut c_int, w: *mut c_int,
-                                              h: *mut c_int) {
-    *x = (*it).x;
-    *y = (*it).y;
-    *w = (*it).w.max(gtk::gtk_widget_get_width((*it).frame));
-    *h = (*it).h.max(gtk::gtk_widget_get_height((*it).frame));
+/// Its box: x, y and its size, at least its frame's
+pub fn canvas_page_item_box(it: &CanvasItemRef) -> CanvasRect {
+    canvas_item_box(&it.borrow())
 }
 
-/// # Safety
-/// `p` a page with its widgets.
-pub unsafe extern "C" fn canvas_page_select_box(p: *mut CanvasPage, x: c_int, y: c_int, w: c_int, h: c_int,
-                                                extend: Gboolean) {
-    if extend != 0 {
-        set_add(p, canvas_page_current_item(p));
+pub fn canvas_page_select_box(p: &CanvasPage, x: c_int, y: c_int, w: c_int, h: c_int, extend: bool) {
+    if extend {
+        set_add(p, canvas_page_current_item(p).as_ref());
     } else {
         canvas_page_selection_clear(p);
     }
-    let mut last = null_mut();
+    let mut last = None;
     for it in items(p) {
-        if (*it).locked != 0 {
+        if it.borrow().locked != 0 {
             continue; // a band does not take locked blocks
         }
-        let mut b = CanvasRect { x: 0, y: 0, w: 0, h: 0 };
-        canvas_item_bounds(it, &mut b);
+        let b = canvas_item_bounds(&it);
         if b.x >= x && b.y >= y && b.x + b.w <= x + w && b.y + b.h <= y + h {
-            set_add(p, it);
-            last = it;
+            set_add(p, Some(&it));
+            last = Some(it);
         }
     }
     select_whole_groups(p);
     // Focus the top block, so the keys act on the selection
-    let top = (*p).selection.last().map(ObjectType::as_ptr);
-    if !last.is_null() {
-        canvas_item_select(last);
-    } else if let Some(top) = top {
-        canvas_item_select(canvas_item_of(top));
+    let top = p.selection.borrow().last().cloned();
+    if let Some(last) = last {
+        canvas_item_select(&last);
+    } else if let Some(top) = top.as_ref().and_then(canvas_item_find) {
+        canvas_item_select(&top);
     }
     canvas_page_update_props(p);
 }
 
-/// # Safety
-/// `p` a page with its widgets.
-pub unsafe extern "C" fn canvas_page_select_all(p: *mut CanvasPage) {
+pub fn canvas_page_select_all(p: &CanvasPage) {
     canvas_page_selection_clear(p);
-    let mut last = null_mut();
+    let mut last = None;
     for it in items(p) {
-        if (*it).locked != 0 {
+        if it.borrow().locked != 0 {
             continue;
         }
-        set_add(p, it);
-        last = it;
+        set_add(p, Some(&it));
+        last = Some(it);
     }
     // Focus the top block, so the keys act on the selection
-    if !last.is_null() {
-        canvas_item_select(last);
+    if let Some(last) = last {
+        canvas_item_select(&last);
     }
     canvas_page_update_props(p);
 }
 
-/// # Safety
-/// `p` a page with its widgets, `f` NULL or a widget.
-pub unsafe extern "C" fn canvas_page_focus_changed(p: *mut CanvasPage, f: *mut Widget) {
-    if f.is_null() || gtk::gtk_widget_is_ancestor(f, (*p).surface) == 0 {
+pub fn canvas_page_focus_changed(p: &CanvasPage, f: Option<&gtk::Widget>) {
+    let Some(f) = f.filter(|f| in_surface(p, f)) else {
         return;
-    }
-    let it = canvas_item_of(f);
-    if it.is_null() || in_set(p, it) {
+    };
+    let Some(it) = canvas_item_find(f) else {
+        return;
+    };
+    if in_set(p, &it) {
         return;
     }
     canvas_page_selection_clear(p);
     // A block of a group: the whole group is selected
-    if (*it).group > 0 {
-        set_add(p, it);
+    if group(&it) > 0 {
+        set_add(p, Some(&it));
         select_whole_groups(p);
     }
 }
 
 // --- Changes and saving ----------------------------------------------------
 
-/// # Safety
-/// `p` a page with its widgets.
-pub unsafe extern "C" fn canvas_page_update_extent(p: *mut CanvasPage) {
+pub fn canvas_page_update_extent(p: &CanvasPage) {
     // After any change: the bound arrows follow their blocks
-    canvas_bind_follow(&*crate::gtk_glue::borrow_c((*p).surface));
+    canvas_bind_follow(p.surface().upcast_ref());
     let (mut w, mut h) = (0, 0);
     for it in items(p) {
-        let mut b = CanvasRect { x: 0, y: 0, w: 0, h: 0 };
-        canvas_item_bounds(it, &mut b);
+        let b = canvas_item_bounds(&it);
         w = w.max(b.x + b.w);
         h = h.max(b.y + b.h);
     }
-    gtk::gtk_widget_set_size_request((*p).surface, w + PAGE_MARGIN, h + PAGE_MARGIN);
+    p.surface().set_size_request(w + PAGE_MARGIN, h + PAGE_MARGIN);
 }
 
-/// Page state, as page.xml (free it)
-///
-/// # Safety
-/// `p` a page with its widgets.
-pub unsafe fn canvas_page_state(p: *mut CanvasPage) -> String {
-    canvas_items_to_doc((*p).surface).to_xml()
+/// Page state, as page.xml
+pub fn canvas_page_state(p: &CanvasPage) -> String {
+    canvas_items_doc(p.surface().upcast_ref()).to_xml()
 }
 
-/// # Safety
-/// `p` a page with its widgets.
-pub unsafe extern "C" fn canvas_page_remember(p: *mut CanvasPage) {
-    if (*p).loading != 0 || (*p).dir.is_none() {
+pub fn canvas_page_remember(p: &CanvasPage) {
+    if p.loading.get() || !p.has_dir() {
         return;
     }
     let state = canvas_page_state(p);
-    (*p).history.push(state.as_bytes());
+    p.history.borrow_mut().push(state.as_bytes());
 }
 
-/// # Safety
-/// `p` a page with its widgets.
-pub unsafe extern "C" fn canvas_page_save_now(p: *mut CanvasPage) -> Gboolean {
-    if (*p).save_source != 0 {
-        gl::g_source_remove((*p).save_source);
-        (*p).save_source = 0;
+/// The selected row of the explorer is dir
+fn row_is(app: *mut AppData, dir: &Path) -> bool {
+    if app.is_null() {
+        return false;
     }
-    if (*p).dirty == 0 || (*p).dir.is_none() || (*p).closed != 0 {
-        return TRUE;
+    // SAFETY: the application (AppData stays raw until step 6) and its row
+    unsafe {
+        let row = tree_nav_selected(app);
+        !row.is_null() && crate::glib::cstr((*row).path) == Some(&*crate::glib::path_bytes(dir))
     }
-    let doc = canvas_items_to_doc((*p).surface);
-    let dir = (*p).dir.clone().unwrap_or_default();
+}
+
+/// false when the page cannot be saved
+pub fn canvas_page_save_now(p: &CanvasPage) -> bool {
+    if let Some(id) = p.save_source.borrow_mut().take() {
+        id.remove();
+    }
+    let Some(dir) = p.dir() else {
+        return true;
+    };
+    if !p.dirty.get() || p.closed.get() {
+        return true;
+    }
+    let doc = canvas_items_doc(p.surface().upcast_ref());
     if let Err(error) = doc.save(&dir) {
         warn(&format!("canvas: cannot save {}: {}", dir.display(), error.message()));
-        return FALSE;
+        return false;
     }
-    (*p).dirty = FALSE;
+    p.dirty.set(false);
     canvas_page_update_extent(p);
     // The preview of this note shows the saved page (the file watcher only
     // sees the note's folder, not page.xml in it)
-    let row = if (*p).app.is_null() { null_mut() } else { tree_nav_selected((*p).app) };
-    if !row.is_null() && crate::glib::cstr((*row).path) == Some(&*crate::glib::path_bytes(&dir)) {
-        app_emit((*p).app, APP_EVENT_PREVIEW_STALE);
+    if row_is(p.app, &dir) {
+        // SAFETY: the application
+        unsafe { app_emit(p.app, APP_EVENT_PREVIEW_STALE) };
     }
-    TRUE
+    true
 }
 
-unsafe extern "C" fn on_save_timeout(data: gl::gpointer) -> gl::gboolean {
-    let p = data as *mut CanvasPage;
-    (*p).save_source = 0;
-    canvas_page_save_now(p);
-    gl::G_SOURCE_REMOVE
-}
-
-/// # Safety
-/// `p` a page with its widgets.
-pub unsafe extern "C" fn canvas_page_schedule_save(p: *mut CanvasPage) {
-    if (*p).loading != 0 || (*p).dir.is_none() {
+pub fn canvas_page_schedule_save(p: &CanvasPage) {
+    if p.loading.get() || !p.has_dir() {
         return;
     }
-    (*p).dirty = TRUE;
-    if (*p).save_source != 0 {
-        gl::g_source_remove((*p).save_source);
+    p.dirty.set(true);
+    if let Some(id) = p.save_source.borrow_mut().take() {
+        id.remove();
     }
-    (*p).save_source = gl::g_timeout_add(SAVE_DELAY_MS, Some(on_save_timeout), p.cast());
+    let weak = p.this.clone();
+    let id = glib::timeout_add_local_once(std::time::Duration::from_millis(SAVE_DELAY_MS), move || {
+        if let Some(p) = weak.upgrade() {
+            p.save_source.borrow_mut().take();
+            canvas_page_save_now(&p);
+        }
+    });
+    *p.save_source.borrow_mut() = Some(id);
 }
 
 /// Delete the pictures no block uses, once the history is dropped
-///
-/// # Safety
-/// `p` a page with its widgets.
-pub unsafe extern "C" fn canvas_page_prune_media(p: *mut CanvasPage) {
-    if (*p).dir.is_none() || (*p).closed != 0 {
+pub fn canvas_page_prune_media(p: &CanvasPage) {
+    let Some(dir) = p.dir() else {
+        return;
+    };
+    if p.closed.get() {
         return;
     }
-    canvas_items_to_doc((*p).surface).prune_media((*p).dir.as_deref().unwrap_or(std::path::Path::new("")));
+    canvas_items_doc(p.surface().upcast_ref()).prune_media(&dir);
 }
 
 /// Text typed or a table cell edited: their own widgets undo it
-unsafe extern "C" fn on_item_changed_notify(p: *mut CanvasPage) {
-    if (*p).loading == 0 {
-        (*p).history.clear_redo();
+fn on_item_changed(p: &CanvasPage) {
+    if !p.loading.get() {
+        p.history.borrow_mut().clear_redo();
     }
     canvas_page_update_extent(p);
     canvas_page_schedule_save(p);
 }
 
 /// The id after the highest one on the page
-unsafe fn next_id(p: *mut CanvasPage) -> c_int {
-    items(p).iter().fold(0, |m, &it| m.max((*it).id)) + 1
+fn next_id(p: &CanvasPage) -> c_int {
+    items(p).iter().fold(0, |m, it| m.max(it.borrow().id)) + 1
 }
 
 /// The cursor moved or the text changed in a text box (after its own
 /// handlers, which clear the pending styles)
-unsafe extern "C" fn on_text_moved(_buffer: *mut gtk::GtkTextBuffer, data: *mut c_void) {
-    let p = gobject::g_object_get_data(data.cast(), CANVAS_PAGE_KEY.as_ptr()) as *mut CanvasPage;
-    if !p.is_null() && (*p).closed == 0 {
-        canvas_page_update_format(p);
+fn watch_text(p: &CanvasPage, buf: &gtk::TextBuffer) {
+    for signal in ["changed", "apply-tag", "remove-tag", "mark-set"] {
+        let weak = p.this.clone();
+        buf.connect_local(signal, true, move |args| {
+            if signal == "mark-set" {
+                let buffer = args[0].get::<gtk::TextBuffer>().ok()?;
+                let mark = args[2].get::<gtk::TextMark>().ok()?;
+                if mark != buffer.get_insert() && mark != buffer.selection_bound() {
+                    return None;
+                }
+            }
+            if let Some(p) = weak.upgrade().filter(|p| !p.closed.get()) {
+                canvas_page_update_format(&p);
+            }
+            None
+        });
     }
-}
-
-unsafe extern "C" fn on_text_mark_set(buffer: *mut gtk::GtkTextBuffer, _location: *const gtk::GtkTextIter,
-                                      mark: *mut gtk::GtkTextMark, data: *mut c_void) {
-    if mark == gtk::gtk_text_buffer_get_insert(buffer) || mark == gtk::gtk_text_buffer_get_selection_bound(buffer) {
-        on_text_moved(buffer, data);
-    }
-}
-
-unsafe extern "C" fn on_text_tag(buffer: *mut gtk::GtkTextBuffer, _tag: *mut gtk::GtkTextTag,
-                                 _s: *const gtk::GtkTextIter, _e: *const gtk::GtkTextIter, data: *mut c_void) {
-    on_text_moved(buffer, data);
-}
-
-unsafe fn connect_object<F: Copy>(object: *mut c_void, signal: &CStr, handler: F, gobj: *mut c_void) {
-    assert!(std::mem::size_of::<F>() == std::mem::size_of::<unsafe extern "C" fn()>());
-    let h = std::mem::transmute_copy::<F, unsafe extern "C" fn()>(&handler);
-    gobject::g_signal_connect_object(object.cast(), signal.as_ptr(), Some(h), gobj.cast(), gobject::G_CONNECT_AFTER);
 }
 
 /// A block of the note (loading), or a new one: given a new id
-unsafe fn add_item(p: *mut CanvasPage, b: &CanvasBlock) -> *mut CanvasItem {
-    let id = if (*p).loading != 0 { 0 } else { next_id(p) };
-    let it = canvas_item_add(p, (*p).surface, (*p).dir.clone().as_deref(), b, Some(on_item_changed_notify), (*p).loading);
-    if !it.is_null() && id > 0 {
-        (*it).id = id;
-    }
-    if !it.is_null() && (*it).kind == CANVAS_BLOCK_TEXT {
-        let buf: *mut c_void = (*it).buffer.as_ref().map_or(null_mut(), |b| gtk4::glib::object::ObjectType::as_ptr(b).cast());
-        let root: *mut c_void = (*p).root.cast();
-        type Mark = unsafe extern "C" fn(*mut gtk::GtkTextBuffer, *const gtk::GtkTextIter, *mut gtk::GtkTextMark,
-                                         *mut c_void);
-        type Moved = unsafe extern "C" fn(*mut gtk::GtkTextBuffer, *mut c_void);
-        type Tag = unsafe extern "C" fn(*mut gtk::GtkTextBuffer, *mut gtk::GtkTextTag, *const gtk::GtkTextIter,
-                                        *const gtk::GtkTextIter, *mut c_void);
-        connect_object(buf, c"mark-set", on_text_mark_set as Mark, root);
-        connect_object(buf, c"changed", on_text_moved as Moved, root);
-        connect_object(buf, c"apply-tag", on_text_tag as Tag, root);
-        connect_object(buf, c"remove-tag", on_text_tag as Tag, root);
-    }
-    it
-}
-
-unsafe fn clear_surface(p: *mut CanvasPage) {
-    canvas_rotate_hide((*p).rotate.cast());
-    canvas_page_selection_clear(p);
-    clear_last_focus(p);
-    (*p).band = null_mut();
-    (*p).band_pending = FALSE;
-    loop {
-        let c = gtk::gtk_widget_get_first_child((*p).surface);
-        if c.is_null() {
-            break;
+fn add_item(p: &CanvasPage, b: &CanvasBlock) -> Option<CanvasItemRef> {
+    let id = if p.loading.get() { 0 } else { next_id(p) };
+    let weak = p.this.clone();
+    let on_change: Rc<dyn Fn()> = Rc::new(move || {
+        if let Some(p) = weak.upgrade() {
+            on_item_changed(&p);
         }
-        gtk::gtk_fixed_remove((*p).surface.cast(), c);
+    });
+    let it = canvas_item_new(p.this.clone(), p.surface(), p.dir().as_deref(), b, Some(on_change))?;
+    if id > 0 {
+        it.borrow_mut().id = id;
+    }
+    let buffer = {
+        let i = it.borrow();
+        if i.kind == CANVAS_BLOCK_TEXT { i.buffer.clone() } else { None }
+    };
+    if let Some(buffer) = buffer {
+        watch_text(p, &buffer);
+    }
+    Some(it)
+}
+
+fn clear_surface(p: &CanvasPage) {
+    canvas_rotate_hide(p);
+    canvas_page_selection_clear(p);
+    p.last_focus.set(None);
+    {
+        let mut d = p.drag.borrow_mut();
+        d.band = None;
+        d.band_pending = false;
+    }
+    let surface = p.surface();
+    while let Some(c) = surface.first_child() {
+        surface.remove(&c);
     }
 }
 
-unsafe fn add_blocks(p: *mut CanvasPage, doc: &CanvasDoc) {
+fn add_blocks(p: &CanvasPage, doc: &CanvasDoc) {
     for b in &doc.blocks {
         add_item(p, b);
     }
 }
 
-/// # Safety
-/// `p` a page with its widgets; `dir` a note folder; `title` NULL or text.
-pub unsafe fn canvas_page_load(p: *mut CanvasPage, dir: &std::path::Path, title: *const c_char) {
+pub fn canvas_page_load(p: &CanvasPage, dir: &Path, title: Option<&str>) {
     canvas_page_save_now(p);
     canvas_page_prune_media(p);
-    (*p).history.clear();
-    (*p).generation = (*p).generation.wrapping_add(1);
-    (*p).loading = TRUE;
+    p.history.borrow_mut().clear();
+    p.generation.set(p.generation.get().wrapping_add(1));
+    p.loading.set(true);
     clear_surface(p);
-    (*p).dir = Some(dir.to_path_buf());
-    gtk::gtk_label_set_text((*p).title.cast(), if title.is_null() { c"".as_ptr() } else { title });
+    *p.dir.borrow_mut() = Some(dir.to_path_buf());
+    p.ui().title.set_text(title.unwrap_or(""));
 
     match CanvasDoc::load(dir) {
         Ok(doc) => add_blocks(p, &doc),
         Err(error) => warn(&format!("canvas: cannot read {}: {}", dir.display(), error.message())),
     }
-    (*p).loading = FALSE;
-    (*p).dirty = FALSE;
+    p.loading.set(false);
+    p.dirty.set(false);
     canvas_page_update_extent(p);
-    (*(*p).viewport).reset();
+    p.ui().viewport.reset();
     canvas_page_set_tool(p, CANVAS_TOOL_SELECT);
 }
 
-/// Put the page back in a state from the history (state freed)
-unsafe fn restore(p: *mut CanvasPage, state: Option<Vec<u8>>) {
+/// Put the page back in a state from the history
+fn restore(p: &CanvasPage, state: Option<Vec<u8>>) {
     let Some(state) = state else {
         return;
     };
-    let parsed = CanvasDoc::parse(&state);
-    let doc = match parsed {
+    let doc = match CanvasDoc::parse(&state) {
         Ok(doc) => doc,
         Err(error) => {
-            let message = crate::glib::cstring(error.message().as_bytes());
-            g_log(null(), LOG_LEVEL_WARNING, c"canvas: cannot restore the page: %s".as_ptr(), message.as_ptr());
+            warn(&format!("canvas: cannot restore the page: {}", error.message()));
             return;
         }
     };
-    (*p).loading = TRUE;
+    p.loading.set(true);
     clear_surface(p);
     add_blocks(p, &doc);
-    (*p).loading = FALSE;
+    p.loading.set(false);
     canvas_page_update_extent(p);
     canvas_page_schedule_save(p);
     canvas_page_deselect(p);
     canvas_page_update_props(p);
 }
 
-/// Ctrl+Z (redo FALSE) / Ctrl+Shift+Z (TRUE)
-///
-/// # Safety
-/// `p` a page with its widgets.
-pub unsafe extern "C" fn canvas_page_undo(p: *mut CanvasPage, redo: Gboolean) {
-    if !(*p).drag_item.is_null() || !(*p).draw_item.is_null() || (*p).erasing != 0 || !(*p).band.is_null() {
+/// A drag, a drawing, an erasure or a band under way
+fn dragging(p: &CanvasPage) -> bool {
+    let d = p.drag.borrow();
+    d.item.is_some() || d.draw_item.is_some() || d.erasing || d.band.is_some()
+}
+
+/// Ctrl+Z (redo false) / Ctrl+Shift+Z (true)
+pub fn canvas_page_undo(p: &CanvasPage, redo: bool) {
+    if dragging(p) {
         return;
     }
-    let h = &mut (*p).history;
-    let can = if redo != 0 { h.can_redo() } else { h.can_undo() };
+    let can = {
+        let h = p.history.borrow();
+        if redo { h.can_redo() } else { h.can_undo() }
+    };
     if !can {
         return;
     }
     let now = canvas_page_state(p);
-    let state = if redo != 0 { h.redo(now.as_bytes()) } else { h.undo(now.as_bytes()) };
+    let state = {
+        let mut h = p.history.borrow_mut();
+        if redo { h.redo(now.as_bytes()) } else { h.undo(now.as_bytes()) }
+    };
     restore(p, state);
 }
 
 // --- Blocks ----------------------------------------------------------------
 
-/// # Safety
-/// `it` an item on its page.
-pub unsafe extern "C" fn canvas_page_remove_item(it: *mut CanvasItem) {
-    let p = (*it).page;
-    canvas_page_remember(p);
-    set_remove(p, it);
-    canvas_bind_forget(&*crate::gtk_glue::borrow_c((*p).surface), (*it).id);
-    gtk::gtk_fixed_remove((*p).surface.cast(), (*it).frame);
-    prune_groups(p);
-    canvas_page_schedule_save(p);
+/// The block of its page removed from it
+pub fn canvas_page_remove_item(it: &CanvasItemRef) {
+    let Some(p) = it.borrow().page.upgrade() else {
+        return;
+    };
+    canvas_page_remember(&p);
+    set_remove(&p, it);
+    let (id, frame) = {
+        let i = it.borrow();
+        (i.id, i.frame_widget())
+    };
+    canvas_bind_forget(p.surface().upcast_ref(), id);
+    if let Some(frame) = frame {
+        p.surface().remove(&frame);
+    }
+    prune_groups(&p);
+    canvas_page_schedule_save(&p);
 }
 
-/// The selected blocks as a document (free it), in drawing order
-///
-/// # Safety
-/// `p` a page with its widgets.
-pub unsafe fn canvas_page_selected_doc(p: *mut CanvasPage) -> CanvasDoc {
-    let a = canvas_page_selected(p);
-    let sel = a.clone();
-    let all = canvas_items_to_doc((*p).surface);
+/// The selected blocks as a document, in drawing order
+pub fn canvas_page_selected_doc(p: &CanvasPage) -> CanvasDoc {
+    let ids: Vec<c_int> = canvas_page_selected(p).iter().map(|it| it.borrow().id).collect();
+    let all = canvas_items_doc(p.surface().upcast_ref());
     // The blocks of the page document, taken in its order
-    let blocks = all.blocks.into_iter().filter(|b| sel.iter().any(|&it| (*it).id == b.id)).collect();
+    let blocks = all.blocks.into_iter().filter(|b| ids.contains(&b.id)).collect();
     CanvasDoc { blocks }
 }
 
 /// A picture of the note in from_dir copied into the note in dir: the
 /// new src, or None if it cannot be copied
-fn copy_picture(dir: &std::path::Path, from_dir: &std::path::Path, src: &str) -> Option<String> {
+fn copy_picture(dir: &Path, from_dir: &Path, src: &str) -> Option<String> {
     use gtk4::gio::prelude::FileExt;
     let ext = src.rsplit_once('.').map_or("png", |(_, e)| e);
     let dest_src = canvas_doc_new_media_path(dir, ext);
@@ -864,12 +764,9 @@ fn copy_picture(dir: &std::path::Path, from_dir: &std::path::Path, src: &str) ->
 
 /// Add copies of the blocks of doc, moved by (dx, dy), and select them;
 /// returns how many
-///
-/// # Safety
-/// `p` a page with its widgets.
-pub unsafe fn canvas_page_add_copies(p: *mut CanvasPage, doc: &CanvasDoc, dx: c_int, dy: c_int,
-                                     from_dir: Option<&std::path::Path>) -> c_uint {
-    let Some(dir) = (*p).dir.clone() else {
+pub fn canvas_page_add_copies(p: &CanvasPage, doc: &CanvasDoc, dx: c_int, dy: c_int, from_dir: Option<&Path>)
+                              -> c_uint {
+    let Some(dir) = p.dir() else {
         return 0;
     };
     if doc.blocks.is_empty() {
@@ -890,37 +787,40 @@ pub unsafe fn canvas_page_add_copies(p: *mut CanvasPage, doc: &CanvasDoc, dx: c_
         }
         b.x = (b.x + dx).max(0);
         b.y = (b.y + dy).max(0);
-        let it = add_item(p, &b);
-        if it.is_null() {
+        let Some(it) = add_item(p, &b) else {
             continue;
-        }
-        ids.insert(b.id, (*it).id);
+        };
+        ids.insert(b.id, it.borrow().id);
         added.push(it);
     }
     // Lines keep only the bindings to blocks copied with them; the copies
     // of a group make a new group (numbered above every group on the page,
     // so above the old numbers too)
     let mut groups: HashMap<c_int, c_int> = HashMap::new(); // old group -> new group
-    let mut group = 0;
-    for &it in &added {
-        (*it).start_id = ids.get(&(*it).start_id).copied().unwrap_or(0);
-        (*it).end_id = ids.get(&(*it).end_id).copied().unwrap_or(0);
-        if (*it).group > 0 {
-            let mut to = groups.get(&(*it).group).copied().unwrap_or(0);
-            if to == 0 {
-                if group == 0 {
-                    group = next_group(p);
-                }
-                to = group;
-                group += 1;
-                groups.insert((*it).group, to);
-            }
-            (*it).group = to;
+    let mut next = 0;
+    for it in &added {
+        {
+            let mut i = it.borrow_mut();
+            i.start_id = ids.get(&i.start_id).copied().unwrap_or(0);
+            i.end_id = ids.get(&i.end_id).copied().unwrap_or(0);
         }
-        set_add(p, it);
+        let g = group(it);
+        if g > 0 {
+            let mut to = groups.get(&g).copied().unwrap_or(0);
+            if to == 0 {
+                if next == 0 {
+                    next = next_group(p);
+                }
+                to = next;
+                next += 1;
+                groups.insert(g, to);
+            }
+            it.borrow_mut().group = to;
+        }
+        set_add(p, Some(it));
     }
     prune_groups(p);
-    if let Some(&last) = added.last() {
+    if let Some(last) = added.last() {
         canvas_item_select(last);
     }
     canvas_page_update_extent(p);
@@ -929,20 +829,22 @@ pub unsafe fn canvas_page_add_copies(p: *mut CanvasPage, doc: &CanvasDoc, dx: c_
 }
 
 /// Delete: every selected block not locked
-///
-/// # Safety
-/// `p` a page with its widgets.
-pub unsafe extern "C" fn canvas_page_remove_selected(p: *mut CanvasPage) {
-    let a = canvas_page_selected_unlocked(p);
-    let sel = a.clone();
+pub fn canvas_page_remove_selected(p: &CanvasPage) {
+    let sel = canvas_page_selected_unlocked(p);
     if sel.is_empty() {
         return;
     }
     canvas_page_remember(p);
     canvas_page_selection_clear(p);
-    for &it in &sel {
-        canvas_bind_forget(&*crate::gtk_glue::borrow_c((*p).surface), (*it).id);
-        gtk::gtk_fixed_remove((*p).surface.cast(), (*it).frame);
+    for it in &sel {
+        let (id, frame) = {
+            let i = it.borrow();
+            (i.id, i.frame_widget())
+        };
+        canvas_bind_forget(p.surface().upcast_ref(), id);
+        if let Some(frame) = frame {
+            p.surface().remove(&frame);
+        }
     }
     prune_groups(p);
     canvas_page_deselect(p);
@@ -951,47 +853,49 @@ pub unsafe extern "C" fn canvas_page_remove_selected(p: *mut CanvasPage) {
 }
 
 /// The next (step 1) or previous (-1) block on the page after w
-unsafe fn sibling_block(mut w: *mut Widget, step: c_int) -> *mut Widget {
+fn sibling_block(w: &gtk::Widget, step: c_int) -> Option<gtk::Widget> {
+    let mut w = w.clone();
     loop {
-        w = if step > 0 { gtk::gtk_widget_get_next_sibling(w) } else { gtk::gtk_widget_get_prev_sibling(w) };
-        if w.is_null() || !canvas_item_of(w).is_null() {
-            return w;
+        w = if step > 0 { w.next_sibling() } else { w.prev_sibling() }?;
+        if canvas_item_find(&w).is_some() {
+            return Some(w);
         }
     }
 }
 
 /// Drawing order of the selected blocks: 2 to the front, 1 one step up, -1
 /// one step down, -2 to the back
-///
-/// # Safety
-/// `p` a page with its widgets.
-pub unsafe extern "C" fn canvas_page_reorder_selected(p: *mut CanvasPage, where_: c_int) {
-    let a = canvas_page_selected(p);
-    let sel = a.clone();
+pub fn canvas_page_reorder_selected(p: &CanvasPage, where_: c_int) {
+    let sel = canvas_page_selected(p);
     if !sel.is_empty() {
         canvas_page_remember(p);
     }
+    let surface: &gtk::Widget = p.surface().upcast_ref();
     let n = sel.len();
     for k in 0..n {
         // Going up: the top block first, so each one can pass the next
-        let it = sel[if where_ > 0 { n - 1 - k } else { k }];
-        let f = (*it).frame;
+        let it = &sel[if where_ > 0 { n - 1 - k } else { k }];
+        let Some(f) = frame_of(it) else {
+            continue;
+        };
         if where_ == 2 {
             // After the blocks above it moved to the front
-            let before = if k == 0 { null_mut() } else { (*sel[n - k]).frame };
-            gtk::gtk_widget_insert_before(f, (*p).surface, before);
+            let before = if k == 0 { None } else { frame_of(&sel[n - k]) };
+            f.insert_before(surface, before.as_ref());
         } else if where_ == -2 {
-            let after = if k == 0 { null_mut() } else { (*sel[k - 1]).frame };
-            gtk::gtk_widget_insert_after(f, (*p).surface, after);
+            let after = if k == 0 { None } else { frame_of(&sel[k - 1]) };
+            f.insert_after(surface, after.as_ref());
         } else {
-            let s = sibling_block(f, where_);
-            if s.is_null() || canvas_page_is_selected(p, canvas_item_of(s)) != 0 {
+            let Some(s) = sibling_block(&f, where_) else {
+                continue;
+            };
+            if canvas_page_is_selected(p, canvas_item_find(&s).as_ref()) {
                 continue;
             }
             if where_ > 0 {
-                gtk::gtk_widget_insert_after(f, (*p).surface, s);
+                f.insert_after(surface, Some(&s));
             } else {
-                gtk::gtk_widget_insert_before(f, (*p).surface, s);
+                f.insert_before(surface, Some(&s));
             }
         }
     }
@@ -999,157 +903,151 @@ pub unsafe extern "C" fn canvas_page_reorder_selected(p: *mut CanvasPage, where_
 }
 
 /// The arrows on a selected block
-///
-/// # Safety
-/// `p` a page with its widgets.
-pub unsafe extern "C" fn canvas_page_move_selected(p: *mut CanvasPage, mut dx: c_int, mut dy: c_int) {
-    let a = canvas_page_selected_movable(p);
-    let sel = a.clone();
+pub fn canvas_page_move_selected(p: &CanvasPage, mut dx: c_int, mut dy: c_int) {
+    let sel = canvas_page_selected_movable(p);
     if !sel.is_empty() {
         canvas_page_remember(p);
     }
     // The blocks keep their places relative to each other at the page edge
-    for &it in &sel {
-        dx = dx.max(-(*it).x);
-        dy = dy.max(-(*it).y);
+    for it in &sel {
+        let i = it.borrow();
+        dx = dx.max(-i.x);
+        dy = dy.max(-i.y);
     }
-    for &it in &sel {
-        (*it).x += dx;
-        (*it).y += dy;
+    for it in &sel {
+        {
+            let mut i = it.borrow_mut();
+            i.x += dx;
+            i.y += dy;
+        }
         canvas_item_place(it);
     }
-    canvas_bind_release(&a);
+    canvas_bind_release(&sel);
     canvas_page_update_extent(p);
     canvas_page_schedule_save(p);
 }
 
 /// Where a new block goes: the pointer (at_pointer), below the selection,
 /// or the view corner
-///
-/// # Safety
-/// `p` a page with its widgets; `x`, `y` valid.
-pub unsafe extern "C" fn canvas_page_new_position(p: *mut CanvasPage, at_pointer: Gboolean, x: *mut c_int,
-                                                  y: *mut c_int) {
-    let sel = canvas_page_focused_item(p);
-    if at_pointer != 0 && (*p).pointer_in != 0 {
-        *x = (*p).pointer_x as c_int;
-        *y = (*p).pointer_y as c_int;
-    } else if !sel.is_null() {
-        *x = (*sel).x;
-        *y = (*sel).y + (*sel).h.max(gtk::gtk_widget_get_height((*sel).frame)) + CANVAS_NEW_OFFSET;
-    } else {
-        (*x, *y) = (*(*p).viewport).origin();
-        *x += CANVAS_NEW_OFFSET;
-        *y += CANVAS_NEW_OFFSET;
+pub fn canvas_page_new_position(p: &CanvasPage, at_pointer: bool) -> (c_int, c_int) {
+    if at_pointer && p.pointer_in.get() {
+        return (p.pointer_x.get() as c_int, p.pointer_y.get() as c_int);
     }
+    if let Some(sel) = canvas_page_focused_item(p) {
+        let b = canvas_page_item_box(&sel);
+        return (b.x, b.y + b.h + CANVAS_NEW_OFFSET);
+    }
+    let (x, y) = p.ui().viewport.origin();
+    (x + CANVAS_NEW_OFFSET, y + CANVAS_NEW_OFFSET)
 }
 
 /// A new block (from a temporary document) added to the page
-unsafe fn add_new(p: *mut CanvasPage, b: &CanvasBlock) -> *mut CanvasItem {
+fn add_new(p: &CanvasPage, b: &CanvasBlock) -> Option<CanvasItemRef> {
     let it = add_item(p, b);
     canvas_page_update_extent(p);
     canvas_page_schedule_save(p);
     it
 }
 
-/// # Safety
-/// `p` a page with its widgets, `text` UTF-8.
-pub unsafe extern "C" fn canvas_page_new_text_box(p: *mut CanvasPage, x: c_int, y: c_int, text: *const c_char)
-                                                  -> *mut CanvasItem {
+pub fn canvas_page_new_text_box(p: &CanvasPage, x: c_int, y: c_int, text: &str) -> Option<CanvasItemRef> {
     canvas_page_remember(p);
-    let it = add_new(p, CanvasDoc::new().add_text(x, y, 0, &c_text(text)));
-    canvas_item_edit(it);
-    it
+    let it = add_new(p, CanvasDoc::new().add_text(x, y, 0, text))?;
+    canvas_item_edit(&it);
+    Some(it)
 }
 
-/// # Safety
-/// `it` an item, `style` valid.
-pub unsafe extern "C" fn canvas_page_apply_style(it: *mut CanvasItem, style: *const CanvasShapeStyle) {
-    (*it).stroke_color = (*style).stroke_color.to_string();
-    (*it).fill_style = (*style).fill;
-    (*it).stroke_width = (*style).stroke_width;
-    (*it).rough = (*style).rough as Gboolean;
-    if !(*it).content.is_null() {
-        gtk::gtk_widget_queue_draw((*it).content);
+pub fn canvas_page_apply_style(it: &CanvasItemRef, style: &CanvasShapeStyle) {
+    let mut i = it.borrow_mut();
+    i.stroke_color = style.stroke_color.to_string();
+    i.fill_style = style.fill;
+    i.stroke_width = style.stroke_width;
+    i.rough = style.rough as crate::glib::Gboolean;
+    if let Some(content) = &i.content {
+        content.queue_draw();
     }
 }
 
-/// # Safety
-/// `p` a page with its widgets.
-pub unsafe extern "C" fn canvas_page_new_shape(p: *mut CanvasPage, x: c_int, y: c_int, w: c_int, h: c_int,
-                                               shape_type: c_int) -> *mut CanvasItem {
+pub fn canvas_page_new_shape(p: &CanvasPage, x: c_int, y: c_int, w: c_int, h: c_int, shape_type: c_int)
+                             -> Option<CanvasItemRef> {
     canvas_page_remember(p);
-    let it = add_item(p, CanvasDoc::new().add_shape(x, y, w, h, shape_type));
-    canvas_page_apply_style(it, &(*p).style);
+    let it = add_item(p, CanvasDoc::new().add_shape(x, y, w, h, shape_type))?;
+    canvas_page_apply_style(&it, &p.style.get());
     canvas_page_update_extent(p);
     canvas_page_schedule_save(p);
-    canvas_item_select(it);
-    it
+    canvas_item_select(&it);
+    Some(it)
 }
 
-/// # Safety
-/// `p` a page with its widgets.
-pub unsafe extern "C" fn canvas_page_new_table(p: *mut CanvasPage, x: c_int, y: c_int, rows: c_int, cols: c_int)
-                                               -> *mut CanvasItem {
+pub fn canvas_page_new_table(p: &CanvasPage, x: c_int, y: c_int, rows: c_int, cols: c_int) -> Option<CanvasItemRef> {
     canvas_page_remember(p);
-    let it = add_new(p, CanvasDoc::new().add_table(x, y, rows, cols));
-    canvas_item_select(it);
-    it
+    let it = add_new(p, CanvasDoc::new().add_table(x, y, rows, cols))?;
+    canvas_item_select(&it);
+    Some(it)
 }
 
-/// # Safety
-/// `p` a page with its widgets, `src` a path in the note.
-pub unsafe extern "C" fn canvas_page_new_picture(p: *mut CanvasPage, src: *const c_char, x: c_int, y: c_int,
-                                                 mut width: c_int, mut height: c_int) -> *mut CanvasItem {
+/// src: a path in the note
+pub fn canvas_page_new_picture(p: &CanvasPage, src: &str, x: c_int, y: c_int, mut width: c_int, mut height: c_int)
+                               -> Option<CanvasItemRef> {
     if width <= 0 || height <= 0 {
-        return null_mut();
+        return None;
     }
     if width > MAX_NEW_IMAGE_WIDTH {
         height = (height as f64 * MAX_NEW_IMAGE_WIDTH as f64 / width as f64) as c_int;
         width = MAX_NEW_IMAGE_WIDTH;
     }
     canvas_page_remember(p);
-    let it = add_new(p, CanvasDoc::new().add_image(x, y, width, height, &c_text(src)));
-    canvas_item_select(it);
-    it
+    let it = add_new(p, CanvasDoc::new().add_image(x, y, width, height, src))?;
+    canvas_item_select(&it);
+    Some(it)
 }
 
-/// frame: the picture's, held while the dialog is open, so the item stays
-/// alive; ignored if the picture left the page meanwhile
-unsafe fn on_crop_applied(x: f64, y: f64, w: f64, h: f64, frame: *mut Widget) {
-    let it = canvas_item_of(frame);
-    if it.is_null() || gtk::gtk_widget_get_parent(frame).is_null() {
+/// frame: the picture's, held while the dialog is open; ignored if the
+/// picture left the page meanwhile
+fn on_crop_applied(x: f64, y: f64, w: f64, h: f64, frame: &gtk::Widget) {
+    let Some(it) = canvas_item_find(frame) else {
+        return;
+    };
+    if frame.parent().is_none() {
         return;
     }
-    canvas_page_remember((*it).page);
-    (*it).crop_x = x;
-    (*it).crop_y = y;
-    (*it).crop_w = w;
-    (*it).crop_h = h;
-    gtk::gtk_widget_queue_draw((*it).content);
-    canvas_page_update_extent((*it).page);
-    canvas_page_schedule_save((*it).page);
+    let Some(p) = it.borrow().page.upgrade() else {
+        return;
+    };
+    canvas_page_remember(&p);
+    {
+        let mut i = it.borrow_mut();
+        i.crop_x = x;
+        i.crop_y = y;
+        i.crop_w = w;
+        i.crop_h = h;
+        if let Some(content) = &i.content {
+            content.queue_draw();
+        }
+    }
+    canvas_page_update_extent(&p);
+    canvas_page_schedule_save(&p);
 }
 
-/// # Safety
-/// `p` a page with its widgets, `it` NULL or an item.
-pub unsafe extern "C" fn canvas_page_open_crop(p: *mut CanvasPage, it: *mut CanvasItem) {
-    if it.is_null() || (*it).kind != CANVAS_BLOCK_IMAGE || (*p).dir.is_none() {
+pub fn canvas_page_open_crop(p: &CanvasPage, it: Option<&CanvasItemRef>) {
+    let Some(it) = it else {
+        return;
+    };
+    let Some(dir) = p.dir() else {
+        return;
+    };
+    let (kind, src, frame, crop) = {
+        let i = it.borrow();
+        (i.kind, i.src.clone(), i.frame_widget(), (i.crop_x, i.crop_y, i.crop_w, i.crop_h))
+    };
+    if kind != CANVAS_BLOCK_IMAGE {
         return;
     }
-    let root = gtk::gtk_widget_get_root((*p).root);
-    if root.is_null() {
+    let (Some(root), Some(frame)) = (p.root().and_then(|r| r.root()), frame) else {
         return;
-    }
-    let full = (*p).dir.clone().unwrap_or_default().join(&(*it).src);
-    let root: gtk4::Root = gtk4::glib::translate::from_glib_none(root);
-    let frame: gtk4::Widget = gtk4::glib::translate::from_glib_none((*it).frame);
-    // SAFETY: the frame, held by the callback, owns the item
-    let on_done = Box::new(move |x, y, w, h| unsafe {
-        on_crop_applied(x, y, w, h, gtk4::glib::object::ObjectType::as_ptr(&frame))
-    });
-    canvas_crop_dialog_show(gtk4::prelude::Cast::downcast_ref::<gtk4::Window>(&root), Some(&full), (*it).crop_x,
-                            (*it).crop_y, (*it).crop_w, (*it).crop_h, on_done);
+    };
+    let full = dir.join(&src);
+    let on_done = Box::new(move |x, y, w, h| on_crop_applied(x, y, w, h, &frame));
+    canvas_crop_dialog_show(root.downcast_ref::<gtk::Window>(), Some(&full), crop.0, crop.1, crop.2, crop.3, on_done);
 }
 
 // --- Tool and properties ---------------------------------------------------
@@ -1159,88 +1057,95 @@ fn closed_shape(shape_type: c_int) -> bool {
 }
 
 /// The format bar shows the styles at the cursor of the current text box
-///
-/// # Safety
-/// `p` a page with its widgets.
-pub unsafe extern "C" fn canvas_page_update_format(p: *mut CanvasPage) {
-    let it = canvas_page_current_item(p);
-    if it.is_null() || (*it).kind != CANVAS_BLOCK_TEXT {
-        return;
-    }
-    let Some(buffer) = (*it).buffer.clone() else {
+pub fn canvas_page_update_format(p: &CanvasPage) {
+    let Some(it) = canvas_page_current_item(p) else {
         return;
     };
-    (*(*p).format_bar).set_styles(canvas_text_active_styles(&buffer, (*it).pending));
-    (*(*p).format_bar).set_centered(canvas_item_centered(it) != 0);
+    let (buffer, pending, centered) = {
+        let i = it.borrow();
+        if i.kind != CANVAS_BLOCK_TEXT {
+            return;
+        }
+        (i.buffer.clone(), i.pending, canvas_item_centered(&i))
+    };
+    let Some(buffer) = buffer else {
+        return;
+    };
+    let bar = &p.ui().format_bar;
+    bar.set_styles(canvas_text_active_styles(&buffer, pending));
+    bar.set_centered(centered);
 }
 
 /// The panel shows the style of the next shapes while drawing, or of the
 /// current shape; the format bar floats above the current text box, the
 /// table bar above the current table
-///
-/// # Safety
-/// `p` a page with its widgets.
-pub unsafe extern "C" fn canvas_page_update_props(p: *mut CanvasPage) {
-    if (*p).props.is_null() {
+pub fn canvas_page_update_props(p: &CanvasPage) {
+    let Some(ui) = p.ui.get() else {
         return;
-    }
-    let it = if (*p).tool == CANVAS_TOOL_SELECT { canvas_page_current_item(p) } else { null_mut() };
-    let text = !it.is_null() && (*it).kind == CANVAS_BLOCK_TEXT;
-    (*(*p).format_bar).show_for(if text { (*it).frame_widget() } else { None }.as_ref());
+    };
+    let tool = p.tool.get();
+    let it = if tool == CANVAS_TOOL_SELECT { canvas_page_current_item(p) } else { None };
+    let (kind, frame, content) = match &it {
+        Some(it) => {
+            let i = it.borrow();
+            (i.kind, i.frame_widget(), i.content_widget())
+        }
+        None => (-1, None, None),
+    };
+    let text = kind == CANVAS_BLOCK_TEXT;
+    ui.format_bar.show_for(if text { frame.as_ref() } else { None });
     canvas_page_update_format(p);
-    let table = !it.is_null() && (*it).kind == CANVAS_BLOCK_TABLE;
-    (*(*p).table_bar).show_for(if table { (*it).frame_widget() } else { None }.as_ref(),
-                               if table { (*it).content_widget() } else { None }.as_ref());
-    canvas_rotate_update((*p).rotate.cast());
-    if canvas_tool_draws((*p).tool) != 0 {
-        (*(*p).props).show_shape(&(*p).style, closed_shape(canvas_tool_shape((*p).tool)));
-    } else if !it.is_null() && (*it).kind == CANVAS_BLOCK_SHAPE {
-        let style = CanvasShapeStyle { stroke_color: crate::canvas::canvas_props::canvas_props_color_name(&(*it).stroke_color),
-                                       fill: (*it).fill_style, stroke_width: (*it).stroke_width,
-                                       rough: (*it).rough != 0 };
-        (*(*p).props).show_shape(&style, closed_shape((*it).shape_type));
+    let table = kind == CANVAS_BLOCK_TABLE;
+    ui.table_bar.show_for(if table { frame.as_ref() } else { None }, if table { content.as_ref() } else { None });
+    canvas_rotate_update(p);
+    if canvas_tool_draws(tool) != 0 {
+        ui.props.show_shape(&p.style.get(), closed_shape(canvas_tool_shape(tool)));
+    } else if let Some(it) = it.as_ref().filter(|_| kind == CANVAS_BLOCK_SHAPE) {
+        let (style, shape_type) = {
+            let i = it.borrow();
+            (CanvasShapeStyle { stroke_color: crate::canvas::canvas_props::canvas_props_color_name(&i.stroke_color),
+                                fill: i.fill_style,
+                                stroke_width: i.stroke_width,
+                                rough: i.rough != 0 },
+             i.shape_type)
+        };
+        ui.props.show_shape(&style, closed_shape(shape_type));
     } else {
-        (*(*p).props).hide_shape();
+        ui.props.hide_shape();
     }
     // Actions on the selection: not while a block is edited (its text or
     // label has the focus), unless others are selected with it
     let mut sel = CanvasPropsSelection::default();
-    if !it.is_null() && ((*p).last_focus == (*it).frame || (*p).selection.len() > 1) {
-        let a = canvas_page_selected(p);
-        let all = a.clone();
+    if it.is_some() && (p.last_focus.upgrade() == frame || p.selection.borrow().len() > 1) {
+        let all = canvas_page_selected(p);
         sel.selected = all.len() as c_uint;
-        sel.locked = !all.is_empty() && all.iter().all(|&o| (*o).locked != 0);
-        let m = canvas_page_selected_movable(p);
-        sel.movable = align_units(&m.clone());
-        sel.picture = all.len() == 1 && (*it).kind == CANVAS_BLOCK_IMAGE;
-        sel.groupable = canvas_page_can_group(p) != 0;
-        sel.grouped = canvas_page_can_ungroup(p) != 0;
+        sel.locked = !all.is_empty() && all.iter().all(|o| o.borrow().locked != 0);
+        sel.movable = align_units(&canvas_page_selected_movable(p));
+        sel.picture = all.len() == 1 && kind == CANVAS_BLOCK_IMAGE;
+        sel.groupable = canvas_page_can_group(p);
+        sel.grouped = canvas_page_can_ungroup(p);
     }
-    (*(*p).props).show_selection(Some(&sel));
+    ui.props.show_selection(Some(&sel));
     // Room right of the page for the panel, with its margin on each side
-    let panel = (*(*p).props).widget();
-    if gtk4::prelude::WidgetExt::get_visible(&panel) {
-        let (_, nat, _, _) = gtk4::prelude::WidgetExt::measure(&panel, gtk4::Orientation::Horizontal, -1);
-        (*(*p).viewport).reserve_right(nat + 2 * gtk4::prelude::WidgetExt::margin_end(&panel));
+    let panel = ui.props.widget();
+    if panel.is_visible() {
+        let (_, nat, _, _) = panel.measure(gtk::Orientation::Horizontal, -1);
+        ui.viewport.reserve_right(nat + 2 * panel.margin_end());
     }
 }
 
 /// Tool, and the panel (shape style) or the format bar (text) showing what
 /// it can change
-///
-/// # Safety
-/// `p` a page with its widgets.
-pub unsafe extern "C" fn canvas_page_set_tool(p: *mut CanvasPage, tool: CanvasTool) {
-    (*p).tool = tool;
-    (*(*p).toolbar).set_tool(tool);
-    let cursor: *const c_char =
-        if canvas_tool_draws(tool) != 0 || tool == CANVAS_TOOL_ERASER || tool == CANVAS_TOOL_TABLE {
-            c"crosshair".as_ptr()
-        } else if tool == CANVAS_TOOL_TEXT {
-            c"text".as_ptr()
-        } else {
-            null()
-        };
-    gtk::gtk_widget_set_cursor_from_name((*p).surface, cursor);
+pub fn canvas_page_set_tool(p: &CanvasPage, tool: CanvasTool) {
+    p.tool.set(tool);
+    p.ui().toolbar.set_tool(tool);
+    let cursor = if canvas_tool_draws(tool) != 0 || tool == CANVAS_TOOL_ERASER || tool == CANVAS_TOOL_TABLE {
+        Some("crosshair")
+    } else if tool == CANVAS_TOOL_TEXT {
+        Some("text")
+    } else {
+        None
+    };
+    p.surface().set_cursor_from_name(cursor);
     canvas_page_update_props(p);
 }

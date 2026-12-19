@@ -4,14 +4,14 @@
 //! points and ends of a line as drawn, new points given; the frame placed.
 
 use crate::support::display::no_display;
-use crate::support::widget_tree::{sink, unref};
 use crate::support::{setenv, Suite};
-use gtk4::ffi as g;
+use gtk4::prelude::*;
 use lookin::canvas::canvas_doc::CanvasPoint;
 use lookin::canvas::canvas_draw::*;
 use lookin::canvas::canvas_page_private::*;
 use std::ffi::c_int;
 use std::ptr::null_mut;
+use std::rc::Weak;
 
 pub const SUITE: Suite = Suite {
     name: "canvas_draw",
@@ -27,27 +27,27 @@ fn init() {
 
 struct Item {
     it: Box<CanvasItem>,
-    fixed: *mut g::GtkWidget,
+    /// (holds the frame: the item only has a weak reference to it)
+    fixed: gtk4::Fixed,
 }
 
 fn item_init(kind: c_int, shape: c_int) -> Item {
-    // SAFETY: GTK started
-    unsafe {
-        let mut it = Box::new(CanvasItem::new(null_mut(), kind));
-        it.kind = kind;
-        it.shape_type = shape;
-        it.active_point = -1;
-        let fixed = sink(g::gtk_fixed_new());
-        it.frame = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        it.content = g::gtk_drawing_area_new();
-        g::gtk_box_append(it.frame.cast(), it.content);
-        g::gtk_fixed_put(fixed.cast(), it.frame, 0.0, 0.0);
-        Item { it, fixed }
-    }
+    let mut it = Box::new(CanvasItem::new(Weak::new(), kind));
+    it.kind = kind;
+    it.shape_type = shape;
+    it.active_point = -1;
+    let fixed = gtk4::Fixed::new();
+    let frame = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    let content = gtk4::DrawingArea::new();
+    frame.append(&content);
+    fixed.put(&frame, 0.0, 0.0);
+    it.frame.set(Some(frame.upcast_ref()));
+    it.content = Some(content.upcast());
+    Item { it, fixed }
 }
 
 fn item_clear(x: Item) {
-    unref(x.fixed);
+    drop(x);
 }
 
 fn assert_box(it: &CanvasItem, x: i32, y: i32, w: i32, h: i32) {
@@ -73,17 +73,13 @@ fn len(a: &[CanvasPoint]) -> u32 {
 
 fn assert_placed(x: &Item) {
     // (gtk_fixed_get_child_position() gives 0 here)
-    let (mut fx, mut fy) = (-1.0f32, -1.0f32);
-    // SAFETY: the item's widgets
-    unsafe {
-        gtk4::gsk::ffi::gsk_transform_to_translate(g::gtk_fixed_get_child_transform(x.fixed.cast(), x.it.frame), &mut fx, &mut fy);
-        assert_eq!(fx, x.it.x as f32);
-        assert_eq!(fy, x.it.y as f32);
-        let (mut w, mut h) = (0, 0);
-        g::gtk_widget_get_size_request(x.it.content, &mut w, &mut h);
-        assert_eq!(w, x.it.w);
-        assert_eq!(h, x.it.h);
-    }
+    let frame = x.it.frame_widget().expect("a frame");
+    let (fx, fy) = x.fixed.child_transform(&frame).map_or((0.0, 0.0), |t| t.to_translate());
+    assert_eq!(fx, x.it.x as f32);
+    assert_eq!(fy, x.it.y as f32);
+    let (w, h) = x.it.content_widget().expect("a content").size_request();
+    assert_eq!(w, x.it.w);
+    assert_eq!(h, x.it.h);
 }
 
 fn update(it: *mut CanvasItem, x0: f64, y0: f64, x1: f64, y1: f64, shift: bool) {
