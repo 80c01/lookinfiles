@@ -19,7 +19,7 @@ use crate::core::app_types::EditorTab;
 use crate::core::remote_path::remote_path_display;
 use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MOVE_DOWN, EDITOR_MOVE_RIGHT};
 use crate::editor::editor_info::editor_info_clear_diag_classes;
-use crate::editor::editor_modes_private::{connect, tag_strings, EditorModeState, EmacsMiniMode, EmacsPromptFunc,
+use crate::editor::editor_modes_private::{tag_strings, EditorModeState, EmacsMiniMode, EmacsPromptFunc,
                                           EMACS_MINI_CALLBACK, EMACS_MINI_GOTO_LINE, EMACS_MINI_ISEARCH_BWD,
                                           EMACS_MINI_ISEARCH_FWD, EMACS_MINI_MX, EMACS_MINI_NONE,
                                           EMACS_MINI_QUERY_REPLACE_FIND, EMACS_MINI_QUERY_REPLACE_REP,
@@ -31,7 +31,7 @@ use crate::editor::editor_org::{orgmode_editor_add_command_names, orgmode_editor
 use crate::editor::editor_watch::{editor_watch_check_tab, editor_watch_disk_changed, editor_watch_reload_tab};
 use crate::explorer::nav_keys;
 use crate::games::editor_dunnet::{editor_dunnet_handle_key, editor_dunnet_is_dungeon, editor_dunnet_open};
-use crate::glib::{Gboolean, FALSE, TRUE};
+use crate::glib::{cstr, Gboolean, FALSE, TRUE};
 use crate::search::quick_open::quick_open_show;
 use gtk4::ffi as gtk;
 use gtk4::ffi::{GtkTextIter, GtkTextTag, GtkWidget};
@@ -39,6 +39,9 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use gtk4::pango::ffi as pango;
+use gtk4::glib::translate::IntoGlib;
+use gtk4::prelude::*;
+use gtk4::Widget;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
 
@@ -702,67 +705,71 @@ unsafe fn run_mx(tab: *mut EditorTab, st: *mut EditorModeState, text: *const c_c
     glib::g_free(cmd.cast());
 }
 
-unsafe extern "C" fn on_emacs_mb_entry_activate(_entry: *mut c_void, data: *mut c_void) {
-    let tab: *mut EditorTab = data.cast();
-    let st = state_of(tab);
-    let text = gtk::gtk_editable_get_text((*st).emacs_mb_entry.cast());
-    match (*st).emacs_mini_mode {
-        EMACS_MINI_CALLBACK => {
-            // Take the callback before closing: it may open another prompt
-            let cb = (*st).emacs_prompt_cb;
-            let data = (*st).emacs_prompt_data;
-            let answer = glib::g_strdup(text);
-            (*st).emacs_prompt_cb = None;
-            (*st).emacs_prompt_data = null_mut();
-            emacs_close_minibuffer(tab);
-            if let Some(cb) = cb {
-                cb(tab, answer, data);
+fn on_emacs_mb_entry_activate(tab: *mut EditorTab) {
+    // SAFETY: the tab of the bars (emacs_build_ui()), which it outlives
+    unsafe {
+        let st = state_of(tab);
+        let text = gtk::gtk_editable_get_text((*st).emacs_mb_entry.cast());
+        match (*st).emacs_mini_mode {
+            EMACS_MINI_CALLBACK => {
+                // Take the callback before closing: it may open another prompt
+                let cb = (*st).emacs_prompt_cb;
+                let data = (*st).emacs_prompt_data;
+                let answer = glib::g_strdup(text);
+                (*st).emacs_prompt_cb = None;
+                (*st).emacs_prompt_data = null_mut();
+                emacs_close_minibuffer(tab);
+                if let Some(cb) = cb {
+                    cb(tab, answer, data);
+                }
+                glib::g_free(answer.cast());
+                glib::g_free(data.cast());
             }
-            glib::g_free(answer.cast());
-            glib::g_free(data.cast());
-        }
-        EMACS_MINI_ISEARCH_FWD | EMACS_MINI_ISEARCH_BWD => emacs_isearch_exit(tab, TRUE),
-        EMACS_MINI_WRITE_FILE => {
-            if !text.is_null() && *text != 0 {
-                editor_save_tab_as((*tab).app, tab, text);
+            EMACS_MINI_ISEARCH_FWD | EMACS_MINI_ISEARCH_BWD => emacs_isearch_exit(tab, TRUE),
+            EMACS_MINI_WRITE_FILE => {
+                if !text.is_null() && *text != 0 {
+                    editor_save_tab_as((*tab).app, tab, text);
+                }
+                emacs_close_minibuffer(tab);
             }
-            emacs_close_minibuffer(tab);
+            EMACS_MINI_GOTO_LINE => {
+                editor_mode_goto_line(tab, libc::atoi(text));
+                emacs_close_minibuffer(tab);
+            }
+            EMACS_MINI_QUERY_REPLACE_FIND => {
+                glib::g_free((*st).emacs_qr_find.cast());
+                (*st).emacs_qr_find = glib::g_strdup(text);
+                emacs_open_minibuffer(tab, EMACS_MINI_QUERY_REPLACE_REP, c"Query replace with: ".as_ptr(), c"".as_ptr());
+            }
+            EMACS_MINI_QUERY_REPLACE_REP => {
+                glib::g_free((*st).emacs_qr_rep.cast());
+                (*st).emacs_qr_rep = glib::g_strdup(text);
+                let count = editor_mode_replace(tab, (*st).emacs_qr_find, (*st).emacs_qr_rep, TRUE);
+                echo_owned(tab, glib::g_strdup_printf(c"Replaced %d occurrence(s)".as_ptr(), count));
+                emacs_close_minibuffer(tab);
+            }
+            EMACS_MINI_MX => run_mx(tab, st, text),
+            _ => emacs_close_minibuffer(tab),
         }
-        EMACS_MINI_GOTO_LINE => {
-            editor_mode_goto_line(tab, libc::atoi(text));
-            emacs_close_minibuffer(tab);
-        }
-        EMACS_MINI_QUERY_REPLACE_FIND => {
-            glib::g_free((*st).emacs_qr_find.cast());
-            (*st).emacs_qr_find = glib::g_strdup(text);
-            emacs_open_minibuffer(tab, EMACS_MINI_QUERY_REPLACE_REP, c"Query replace with: ".as_ptr(), c"".as_ptr());
-        }
-        EMACS_MINI_QUERY_REPLACE_REP => {
-            glib::g_free((*st).emacs_qr_rep.cast());
-            (*st).emacs_qr_rep = glib::g_strdup(text);
-            let count = editor_mode_replace(tab, (*st).emacs_qr_find, (*st).emacs_qr_rep, TRUE);
-            echo_owned(tab, glib::g_strdup_printf(c"Replaced %d occurrence(s)".as_ptr(), count));
-            emacs_close_minibuffer(tab);
-        }
-        EMACS_MINI_MX => run_mx(tab, st, text),
-        _ => emacs_close_minibuffer(tab),
     }
 }
 
-unsafe extern "C" fn on_emacs_mb_entry_changed(_editable: *mut c_void, data: *mut c_void) {
-    let tab: *mut EditorTab = data.cast();
-    let st = state_of(tab);
-    if is_isearch(st) {
-        // A typed character: one search step
-        if (*st).emacs_is_setting == FALSE && !(*st).emacs_is_steps.is_null() {
-            let prev = gobject::g_object_get_data((*st).emacs_mb_entry.cast(), ISEARCH_QUERY_KEY.as_ptr()) as *const c_char;
-            steps_push(st, if prev.is_null() { c"".as_ptr() } else { prev });
-            isearch_query_changed(tab, st);
+fn on_emacs_mb_entry_changed(tab: *mut EditorTab) {
+    // SAFETY: the tab of the bars (emacs_build_ui()), which it outlives
+    unsafe {
+        let st = state_of(tab);
+        if is_isearch(st) {
+            // A typed character: one search step
+            if (*st).emacs_is_setting == FALSE && !(*st).emacs_is_steps.is_null() {
+                let prev = gobject::g_object_get_data((*st).emacs_mb_entry.cast(), ISEARCH_QUERY_KEY.as_ptr()) as *const c_char;
+                steps_push(st, if prev.is_null() { c"".as_ptr() } else { prev });
+                isearch_query_changed(tab, st);
+            }
+            return;
         }
-        return;
-    }
-    if (*st).emacs_mini_mode != EMACS_MINI_NONE {
-        gtk::gtk_widget_set_visible((*st).emacs_mb_echo, FALSE); // typing hides the completion list
+        if (*st).emacs_mini_mode != EMACS_MINI_NONE {
+            gtk::gtk_widget_set_visible((*st).emacs_mb_echo, FALSE); // typing hides the completion list
+        }
     }
 }
 
@@ -955,127 +962,146 @@ unsafe fn isearch_key(tab: *mut EditorTab, st: *mut EditorModeState, keyval: c_u
 
 /// Keys of the minibuffer entry: Tab completes (GTK would move the focus
 /// away), C-g / Escape quit
-unsafe extern "C" fn on_emacs_mb_key_press(_ctrl: *mut c_void, keyval: c_uint, _keycode: c_uint, state: c_uint,
-                                           data: *mut c_void) -> Gboolean {
-    let tab: *mut EditorTab = data.cast();
-    let st = state_of(tab);
-    let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
-    if is_isearch(st) {
-        return isearch_key(tab, st, keyval, state);
-    }
-    if keyval == key(gdk::GDK_KEY_Escape) || (ctrl && (keyval == key(gdk::GDK_KEY_g) || keyval == key(gdk::GDK_KEY_G))) {
-        emacs_close_minibuffer(tab);
-        emacs_echo(tab, c"Quit".as_ptr());
-        return TRUE;
-    }
-    if keyval == key(gdk::GDK_KEY_Tab) || keyval == key(gdk::GDK_KEY_ISO_Left_Tab) || keyval == key(gdk::GDK_KEY_KP_Tab) {
-        if !ctrl && state & gdk::GDK_ALT_MASK == 0 {
-            emacs_complete(st);
+fn on_emacs_mb_key_press(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> Gboolean {
+    // SAFETY: the tab of the bars (emacs_build_ui()), which it outlives
+    unsafe {
+        let st = state_of(tab);
+        let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
+        if is_isearch(st) {
+            return isearch_key(tab, st, keyval, state);
         }
-        return TRUE;
+        if keyval == key(gdk::GDK_KEY_Escape) || (ctrl && (keyval == key(gdk::GDK_KEY_g) || keyval == key(gdk::GDK_KEY_G))) {
+            emacs_close_minibuffer(tab);
+            emacs_echo(tab, c"Quit".as_ptr());
+            return TRUE;
+        }
+        if keyval == key(gdk::GDK_KEY_Tab) || keyval == key(gdk::GDK_KEY_ISO_Left_Tab) || keyval == key(gdk::GDK_KEY_KP_Tab) {
+            if !ctrl && state & gdk::GDK_ALT_MASK == 0 {
+                emacs_complete(st);
+            }
+            return TRUE;
+        }
+        FALSE
     }
-    FALSE
 }
 
 // ---------------------------------------------------------------------------
 // The bars
 // ---------------------------------------------------------------------------
 
-unsafe extern "C" fn on_emacs_modes_clicked(_g: *mut c_void, _n: c_int, _x: f64, _y: f64, data: *mut c_void) {
-    let tab: *mut EditorTab = data.cast();
-    if !tab.is_null() && !(*tab).app.is_null() {
-        code_problems_show((*tab).app, tab);
-    }
+fn label_with_class(text: &str, class: &str) -> gtk4::Label {
+    let l = gtk4::Label::new(Some(text));
+    l.add_css_class(class);
+    l
 }
 
-unsafe fn label_with_class(text: *const c_char, class: &CStr) -> *mut GtkWidget {
-    let l = gtk::gtk_label_new(text);
-    gtk::gtk_widget_add_css_class(l, class.as_ptr());
-    l
+fn shrinkable(label: &gtk4::Label, mode: pango::PangoEllipsizeMode) {
+    // SAFETY: a live label
+    unsafe { editor_bar_label_shrinkable(raw(label), mode) };
+}
+
+fn raw<W: IsA<Widget>>(w: &W) -> *mut GtkWidget {
+    w.upcast_ref::<Widget>().as_ptr()
 }
 
 /// Build the Emacs bars (stored in st) below the editor view
 ///
 /// # Safety
 /// `tab` is an editor tab, `st` its mode state.
-pub unsafe extern "C" fn emacs_build_ui(tab: *mut EditorTab, st: *mut EditorModeState) {
-    let data: *mut c_void = tab.cast();
-    let emacs_box = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
+pub unsafe fn emacs_build_ui(tab: *mut EditorTab, st: *mut EditorModeState) {
+    crate::gtk_glue::adopt();
+    let emacs_box = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
 
     // Modeline
-    let modeline = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 6);
-    gtk::gtk_widget_add_css_class(modeline, c"emacs-modeline".as_ptr());
+    let modeline = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+    modeline.add_css_class("emacs-modeline");
 
-    (*st).emacs_ml_status = label_with_class(c"-U:--- ".as_ptr(), c"emacs-modeline-status");
-    (*st).emacs_ml_bufname = label_with_class(if (*tab).name.is_null() { c"*scratch*".as_ptr() } else { (*tab).name },
-                                              c"emacs-modeline-bufname");
+    let status = label_with_class("-U:--- ", "emacs-modeline-status");
+    let name = cstr((*tab).name).map_or("*scratch*".into(), String::from_utf8_lossy);
+    let bufname = label_with_class(&name, "emacs-modeline-bufname");
 
-    (*st).emacs_ml_modes = label_with_class(c"  (Text Fill)  ".as_ptr(), c"emacs-modeline-mode");
-    gtk::gtk_widget_set_cursor_from_name((*st).emacs_ml_modes, c"pointer".as_ptr());
-    let ml_click = gtk::gtk_gesture_click_new();
-    connect(ml_click.cast(), c"released", on_emacs_modes_clicked as *const (), data, 0);
-    gtk::gtk_widget_add_controller((*st).emacs_ml_modes, ml_click.cast());
+    let modes = label_with_class("  (Text Fill)  ", "emacs-modeline-mode");
+    modes.set_cursor_from_name(Some("pointer"));
+    let ml_click = gtk4::GestureClick::new();
+    ml_click.connect_released(move |_, _, _, _| {
+        // SAFETY: the tab outlives its bars; its app NULL or the application
+        unsafe {
+            if !(*tab).app.is_null() {
+                code_problems_show((*tab).app, tab);
+            }
+        }
+    });
+    modes.add_controller(ml_click);
 
-    (*st).emacs_ml_pos = label_with_class(c"Top".as_ptr(), c"emacs-modeline-pos");
-    (*st).emacs_ml_linecol = label_with_class(c"L1 C1".as_ptr(), c"emacs-modeline-pos");
-    (*st).emacs_ml_vc = label_with_class(c"".as_ptr(), c"emacs-modeline-pos");
-    editor_bar_label_shrinkable((*st).emacs_ml_vc, pango::PANGO_ELLIPSIZE_END);
-    editor_bar_label_shrinkable((*st).emacs_ml_modes, pango::PANGO_ELLIPSIZE_END);
+    let pos = label_with_class("Top", "emacs-modeline-pos");
+    let linecol = label_with_class("L1 C1", "emacs-modeline-pos");
+    let vc = label_with_class("", "emacs-modeline-pos");
+    shrinkable(&vc, pango::PANGO_ELLIPSIZE_END);
+    shrinkable(&modes, pango::PANGO_ELLIPSIZE_END);
 
-    let ml_dash = gtk::gtk_label_new(
-        c"--------------------------------------------------------------------------------".as_ptr(),
-    );
-    gtk::gtk_widget_set_hexpand(ml_dash, TRUE);
-    gtk::gtk_label_set_xalign(ml_dash.cast(), 0.0);
-    gtk::gtk_widget_add_css_class(ml_dash, c"emacs-modeline-pos".as_ptr());
+    let ml_dash = gtk4::Label::new(Some("--------------------------------------------------------------------------------"));
+    ml_dash.set_hexpand(true);
+    ml_dash.set_xalign(0.0);
+    ml_dash.add_css_class("emacs-modeline-pos");
 
-    editor_bar_label_shrinkable((*st).emacs_ml_bufname, pango::PANGO_ELLIPSIZE_MIDDLE);
-    let ml: *mut gtk::GtkBox = modeline.cast();
-    gtk::gtk_box_append(ml, (*st).emacs_ml_status);
-    gtk::gtk_box_append(ml, (*st).emacs_ml_bufname);
-    gtk::gtk_box_append(ml, (*st).emacs_ml_pos);
-    gtk::gtk_box_append(ml, (*st).emacs_ml_linecol);
-    gtk::gtk_box_append(ml, (*st).emacs_ml_vc);
-    gtk::gtk_box_append(ml, (*st).emacs_ml_modes);
-    gtk::gtk_box_append(ml, editor_bar_clip(ml_dash));
-    (*st).emacs_modeline = modeline;
+    shrinkable(&bufname, pango::PANGO_ELLIPSIZE_MIDDLE);
+    for l in [&status, &bufname, &pos, &linecol, &vc, &modes] {
+        modeline.append(l);
+    }
+    modeline.append(&crate::gtk_glue::take_c(editor_bar_clip(crate::gtk_glue::to_c(ml_dash))));
 
     // Minibuffer. No spacing: the typed text follows the prompt as in Emacs
-    let minibuffer = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 0);
-    gtk::gtk_widget_add_css_class(minibuffer, c"emacs-minibuffer".as_ptr());
+    let minibuffer = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    minibuffer.add_css_class("emacs-minibuffer");
 
-    (*st).emacs_mb_prompt = label_with_class(c"".as_ptr(), c"emacs-minibuffer-prompt");
-    gtk::gtk_widget_set_visible((*st).emacs_mb_prompt, FALSE);
+    let prompt = label_with_class("", "emacs-minibuffer-prompt");
+    prompt.set_visible(false);
 
-    (*st).emacs_mb_entry = gtk::gtk_entry_new();
-    gtk::gtk_widget_add_css_class((*st).emacs_mb_entry, c"emacs-minibuffer-entry".as_ptr());
-    gtk::gtk_widget_add_css_class((*st).emacs_mb_entry, c"flat".as_ptr());
-    gtk::gtk_widget_set_margin_end((*st).emacs_mb_entry, 8); // before the match count or completions
-    gtk::gtk_widget_set_hexpand((*st).emacs_mb_entry, TRUE);
-    gtk::gtk_widget_set_visible((*st).emacs_mb_entry, FALSE);
+    let entry = gtk4::Entry::new();
+    entry.add_css_class("emacs-minibuffer-entry");
+    entry.add_css_class("flat");
+    entry.set_margin_end(8); // before the match count or completions
+    entry.set_hexpand(true);
+    entry.set_visible(false);
 
-    (*st).emacs_mb_echo = gtk::gtk_label_new(c"Emacs mode ready".as_ptr());
-    editor_bar_label_shrinkable((*st).emacs_mb_echo, pango::PANGO_ELLIPSIZE_END);
-    gtk::gtk_label_set_xalign((*st).emacs_mb_echo.cast(), 0.0);
-    gtk::gtk_widget_set_hexpand((*st).emacs_mb_echo, TRUE);
-    gtk::gtk_widget_add_css_class((*st).emacs_mb_echo, c"emacs-minibuffer-echo".as_ptr());
+    let echo = gtk4::Label::new(Some("Emacs mode ready"));
+    shrinkable(&echo, pango::PANGO_ELLIPSIZE_END);
+    echo.set_xalign(0.0);
+    echo.set_hexpand(true);
+    echo.add_css_class("emacs-minibuffer-echo");
 
-    connect((*st).emacs_mb_entry.cast(), c"activate", on_emacs_mb_entry_activate as *const (), data, 0);
-    connect((*st).emacs_mb_entry.cast(), c"changed", on_emacs_mb_entry_changed as *const (), data, 0);
-    let mb_keys = gtk::gtk_event_controller_key_new();
-    gtk::gtk_event_controller_set_propagation_phase(mb_keys, gtk::GTK_PHASE_CAPTURE);
-    connect(mb_keys.cast(), c"key-pressed", on_emacs_mb_key_press as *const (), data, 0);
-    gtk::gtk_widget_add_controller((*st).emacs_mb_entry, mb_keys);
+    entry.connect_activate(move |_| on_emacs_mb_entry_activate(tab));
+    entry.connect_changed(move |_| on_emacs_mb_entry_changed(tab));
+    let mb_keys = gtk4::EventControllerKey::new();
+    mb_keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
+    mb_keys.connect_key_pressed(move |_, keyval, _, state| {
+        if on_emacs_mb_key_press(tab, keyval.into_glib(), state.bits()) != FALSE {
+            gtk4::glib::Propagation::Stop
+        } else {
+            gtk4::glib::Propagation::Proceed
+        }
+    });
+    entry.add_controller(mb_keys);
 
-    let mb: *mut gtk::GtkBox = minibuffer.cast();
-    gtk::gtk_box_append(mb, (*st).emacs_mb_prompt);
-    gtk::gtk_box_append(mb, (*st).emacs_mb_entry);
-    gtk::gtk_box_append(mb, (*st).emacs_mb_echo);
-    (*st).emacs_minibuffer = minibuffer;
+    minibuffer.append(&prompt);
+    minibuffer.append(&entry);
+    minibuffer.append(&echo);
+    emacs_box.append(&modeline);
+    emacs_box.append(&minibuffer);
 
-    gtk::gtk_box_append(emacs_box.cast(), (*st).emacs_modeline);
-    gtk::gtk_box_append(emacs_box.cast(), (*st).emacs_minibuffer);
-    (*st).emacs_box = emacs_box;
+    (*st).emacs_ml_status = raw(&status);
+    (*st).emacs_ml_bufname = raw(&bufname);
+    (*st).emacs_ml_modes = raw(&modes);
+    (*st).emacs_ml_pos = raw(&pos);
+    (*st).emacs_ml_linecol = raw(&linecol);
+    (*st).emacs_ml_vc = raw(&vc);
+    (*st).emacs_modeline = raw(&modeline);
+    (*st).emacs_mb_prompt = raw(&prompt);
+    (*st).emacs_mb_entry = raw(&entry);
+    (*st).emacs_mb_echo = raw(&echo);
+    (*st).emacs_minibuffer = raw(&minibuffer);
+    // Handed to the caller as a new widget is (floating)
+    (*st).emacs_box = crate::gtk_glue::to_c(emacs_box);
 }
 
 // ---------------------------------------------------------------------------
