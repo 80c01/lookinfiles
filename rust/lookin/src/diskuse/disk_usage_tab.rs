@@ -279,7 +279,7 @@ unsafe fn show_progress(dt: &mut DiskUsageTab) {
     gffi::g_free(counters.cast());
     gffi::g_free(time.cast());
     set_label(dt.current, remote_path_display(dt.app, if snap.current.is_null() { c"".as_ptr() } else { snap.current }));
-    disk_usage_list_show_progress(dt.list, dt.root, &snap);
+    disk_usage_list_show_progress(&borrow_c(dt.list), CStr::from_ptr(dt.root), &snap);
     disk_scan_snapshot_clear(&mut snap);
 }
 
@@ -336,13 +336,12 @@ unsafe fn show_summary(dt: &mut DiskUsageTab) {
 }
 
 /// Show the folder node of the tree read, the row named select selected
-unsafe fn show_folder(dt: &mut DiskUsageTab, node: *mut DiskNode, select: *const c_char) {
+unsafe fn show_folder(dt: &mut DiskUsageTab, node: *mut DiskNode, select: Option<&CStr>) {
     dt.shown = node;
-    disk_usage_list_show_node(dt.list, node, select);
+    disk_usage_list_show_node(&borrow_c(dt.list), node, select);
     disk_usage_views_show(&borrow_c(dt.views), node, dt.scan_mode == GIT_FILTER_NONE);
-    let selected = disk_usage_list_selected_name(dt.list);
-    disk_usage_views_select(&borrow_c(dt.views), (!selected.is_null()).then(|| CStr::from_ptr(selected)));
-    gffi::g_free(selected.cast());
+    let selected = disk_usage_list_selected_name(&borrow_c(dt.list));
+    disk_usage_views_select(&borrow_c(dt.views), selected.as_deref());
     let node_path = disk_node_path(node);
     set_label(dt.current, remote_path_display(dt.app, node_path)); // machine:path, not the local folder
     gffi::g_free(node_path.cast());
@@ -414,7 +413,7 @@ unsafe extern "C" fn on_scan_done(source: *mut gobject::GObject, res: *mut gio::
         // The new tree in place of the old one, on the same folder
         let old = dt.scan;
         let path = disk_node_path(dt.shown);
-        let select = disk_usage_list_selected_name(dt.list);
+        let select = disk_usage_list_selected_name(&borrow_c(dt.list));
         dt.scan = std::mem::replace(&mut job.scan, null_mut());
         adopt_git(dt, job);
         dt.scan_mode = if job.filter.is_none() { GIT_FILTER_NONE } else { job.mode };
@@ -422,9 +421,8 @@ unsafe extern "C" fn on_scan_done(source: *mut gobject::GObject, res: *mut gio::
         let node = disk_scan_find(dt.scan, path);
         show_summary(dt);
         disk_usage_stats_show(&borrow_c(dt.stats), dt.scan, dt.git.as_ref(), dt.scan_mode);
-        show_folder(dt, if node.is_null() { disk_scan_root(dt.scan) } else { node }, select);
+        show_folder(dt, if node.is_null() { disk_scan_root(dt.scan) } else { node }, select.as_deref());
         disk_scan_free(old); // nothing shown points into it any more
-        gffi::g_free(select.cast());
         gffi::g_free(path.cast());
         return;
     }
@@ -435,9 +433,8 @@ unsafe extern "C" fn on_scan_done(source: *mut gobject::GObject, res: *mut gio::
     dt.elapsed = gffi::g_get_monotonic_time() - dt.started;
     show_summary(dt);
     disk_usage_stats_show(&borrow_c(dt.stats), dt.scan, dt.git.as_ref(), dt.scan_mode);
-    let select = disk_usage_list_selected_name(dt.list);
-    show_folder(dt, disk_scan_root(dt.scan), select);
-    gffi::g_free(select.cast());
+    let select = disk_usage_list_selected_name(&borrow_c(dt.list));
+    show_folder(dt, disk_scan_root(dt.scan), select.as_deref());
 }
 
 /// Stop the reading, if one runs (what was read so far is kept)
@@ -458,7 +455,7 @@ unsafe fn start_scan(dt: &mut DiskUsageTab, quiet: bool) {
     dt.cancel = gio::g_cancellable_new();
     dt.quiet = quiet && !dt.scan.is_null();
     if !dt.quiet {
-        disk_usage_list_clear(dt.list); // its rows point into the tree freed below
+        disk_usage_list_clear(&borrow_c(dt.list)); // its rows point into the tree freed below
         disk_usage_stats_show(&borrow_c(dt.stats), null(), None, GIT_FILTER_NONE);
         disk_usage_views_show(&borrow_c(dt.views), null_mut(), false);
         dt.shown = null_mut();
@@ -498,7 +495,7 @@ unsafe fn start_scan(dt: &mut DiskUsageTab, quiet: bool) {
 unsafe extern "C" fn on_row_activate(data: *mut c_void, folder: *mut DiskNode, path: *const c_char) {
     let dt = &mut *(data as *mut DiskUsageTab);
     if !folder.is_null() {
-        show_folder(dt, folder, null());
+        show_folder(dt, folder, None);
     } else if !path.is_null() && gffi::g_file_test(path, gffi::G_FILE_TEST_IS_DIR) != 0 {
         app_notice(dt.app, tr("The folders open once the whole tree is read").as_ptr(), 0);
     } else if !path.is_null() {
@@ -528,7 +525,7 @@ unsafe extern "C" fn on_row_exclude(data: *mut c_void, path: *const c_char) {
     if !dt.shown.is_null() && disk_scan_remove(dt.scan, path) != 0 {
         show_summary(dt);
         disk_usage_stats_show(&borrow_c(dt.stats), dt.scan, dt.git.as_ref(), dt.scan_mode);
-        show_folder(dt, dt.shown, null());
+        show_folder(dt, dt.shown, None);
     }
     start_scan(dt, true);
 }
@@ -540,11 +537,11 @@ unsafe extern "C" fn on_row_selected(data: *mut c_void, name: *const c_char) {
 
 /// The treemap and the wheel: a click selects the row, a double click opens
 unsafe extern "C" fn on_map_selected(data: *mut c_void, name: *const c_char) {
-    disk_usage_list_select((*(data as *mut DiskUsageTab)).list, name);
+    disk_usage_list_select(&borrow_c((*(data as *mut DiskUsageTab)).list), (!name.is_null()).then(|| CStr::from_ptr(name)));
 }
 
 unsafe extern "C" fn on_map_open(data: *mut c_void, folder: *mut DiskNode) {
-    show_folder(&mut *(data as *mut DiskUsageTab), folder, null());
+    show_folder(&mut *(data as *mut DiskUsageTab), folder, None);
 }
 
 unsafe fn go_up(dt: &mut DiskUsageTab) {
@@ -552,7 +549,7 @@ unsafe fn go_up(dt: &mut DiskUsageTab) {
         return;
     }
     let shown = &*dt.shown;
-    show_folder(dt, shown.parent, shown.name);
+    show_folder(dt, shown.parent, (!shown.name.is_null()).then(|| CStr::from_ptr(shown.name)));
 }
 
 unsafe extern "C" fn on_row_up(data: *mut c_void) {
@@ -887,7 +884,7 @@ unsafe fn ensure_page(app: *mut AppData) -> *mut DiskUsageTab {
     let handlers = DiskUsageListHandlers { activate: Some(on_row_activate), up: Some(on_row_up),
                                            reveal: Some(on_row_reveal), exclude: Some(on_row_exclude),
                                            selected: Some(on_row_selected), data: dt.cast() };
-    d.list = disk_usage_list_new(app, &handlers);
+    d.list = to_c(disk_usage_list_new(app, Some(&handlers)));
     let view_handlers = DiskUsageViewsHandlers { selected: Some(on_map_selected), open: Some(on_map_open),
                                                  reveal: Some(on_row_reveal), up: Some(on_row_up),
                                                  search: Some(on_group_search), data: dt.cast() };
@@ -953,7 +950,9 @@ pub unsafe extern "C" fn disk_usage_tab_show(app: *mut AppData, path: *const c_c
     }
     let nb: *mut gtk::GtkNotebook = (*app).notebook.cast();
     gtk::gtk_notebook_set_current_page(nb, gtk::gtk_notebook_page_num(nb, dt.page));
-    gtk::gtk_widget_grab_focus(disk_usage_list_view(dt.list));
+    if let Some(view) = disk_usage_list_view(&borrow_c(dt.list)) {
+        gtk4::prelude::WidgetExt::grab_focus(&view);
+    }
 }
 
 /// Close the tab if it is the current page of the preview notebook

@@ -354,8 +354,9 @@ fn column_view(page: *mut GtkWidget) -> *mut GtkWidget {
 }
 
 fn selected_name(view: *mut GtkWidget) -> Option<String> {
-    // SAFETY: the list holding the view; the name owned
-    unsafe { owned(disk_usage_list_selected_name(g::gtk_widget_get_parent(view))) }
+    // SAFETY: the list holding the view
+    let list: gtk4::Widget = unsafe { glib::translate::from_glib_none(g::gtk_widget_get_parent(view)) };
+    disk_usage_list_selected_name(&list).map(|s| s.into_string().unwrap())
 }
 
 /// Select the row named name of the breakdown

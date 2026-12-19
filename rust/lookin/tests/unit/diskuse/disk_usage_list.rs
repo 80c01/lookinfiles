@@ -6,7 +6,7 @@
 //! (Backspace, Alt+Up, Left up; Right into a folder only); the context menu
 //! (its items, reveal, copy, exclude); the progress of a scan (the folders
 //! done so far and the root's files, nothing new kept as it is, the row
-//! selected kept); the list cleared; calls on NULL and on another widget.
+//! selected kept); the list cleared; calls on another widget.
 //! Needs a display: skipped without one.
 
 use crate::support::display::{self, no_display};
@@ -22,6 +22,9 @@ use lookin::core::app_types::AppData;
 use lookin::core::disk_scan::{DiskFile, DiskNode, DiskScanSnapshot};
 use lookin::diskuse::disk_usage_list::*;
 use lookin::editor::editor_defs::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
+use glib::object::ObjectType;
+use glib::translate::from_glib_none;
+use lookin::gtk_glue::to_c;
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::{null, null_mut};
@@ -126,7 +129,7 @@ fn key(view: *mut GtkWidget, keyval: c_int, mods: c_uint) -> bool {
         while i < gio::g_list_model_get_n_items(list) && handled == 0 {
             let c = gio::g_list_model_get_item(list, i);
             if is_a(c.cast(), g::gtk_event_controller_key_get_type()) {
-                gobject::g_signal_emit_by_name(c.cast(), c"key-pressed".as_ptr(), keyval as c_uint, 0 as c_uint, mods, &mut handled as *mut gffi::gboolean);
+                gobject::g_signal_emit_by_name(c.cast(), c"key-pressed".as_ptr(), keyval as c_uint, 0 as c_uint, mods, std::ptr::from_mut(&mut handled));
             }
             gobject::g_object_unref(c.cast());
             i += 1;
@@ -207,9 +210,28 @@ fn cell_label(w: *mut GtkWidget, t: &str) -> *mut GtkWidget {
     null_mut()
 }
 
+fn widget(w: *mut GtkWidget) -> gtk4::Widget {
+    // SAFETY: a live widget
+    unsafe { from_glib_none(w) }
+}
+
 fn selected_name(list: *mut GtkWidget) -> Option<String> {
-    // SAFETY: NULL or a list; the name owned
-    unsafe { owned(disk_usage_list_selected_name(list)) }
+    disk_usage_list_selected_name(&widget(list)).map(|s| s.into_string().unwrap())
+}
+
+/// A list of the handlers (floating, as from C)
+fn list_new(app: *mut AppData, h: &DiskUsageListHandlers) -> *mut GtkWidget {
+    // SAFETY: the AppData, the handlers (copied), alive as long as the list
+    to_c(unsafe { disk_usage_list_new(app, Some(h)) })
+}
+
+/// The column view of a list (held by the list)
+fn view_of(list: *mut GtkWidget) -> *mut GtkWidget {
+    disk_usage_list_view(&widget(list)).map_or(null_mut(), |v| v.as_ptr())
+}
+
+fn clear(list: *mut GtkWidget) {
+    disk_usage_list_clear(&widget(list));
 }
 
 fn position_of(view: *mut GtkWidget, name: &str) -> c_uint {
@@ -239,7 +261,7 @@ fn file_add(n: *mut DiskNode, name: &str, size: u64) {
             (*n).files = gffi::g_array_new(0, 1, std::mem::size_of::<DiskFile>() as c_uint).cast();
         }
         let f = DiskFile { name: dup(name), size, disk: size, mtime: 1700000000 };
-        gffi::g_array_append_vals((*n).files.cast(), (&f as *const DiskFile).cast(), 1);
+        gffi::g_array_append_vals((*n).files.cast(), std::ptr::from_ref(&f).cast(), 1);
         (*n).files_count += 1;
         (*n).files_size += size;
     }
@@ -248,7 +270,7 @@ fn file_add(n: *mut DiskNode, name: &str, size: u64) {
 fn dir_new(parent: *mut DiskNode, name: &str, size: u64) -> *mut DiskNode {
     // SAFETY: a zeroed node (as g_new0); NULL or the parent node
     unsafe {
-        let n = gffi::g_malloc0(std::mem::size_of::<DiskNode>()) as *mut DiskNode;
+        let n = gffi::g_malloc0(std::mem::size_of::<DiskNode>()).cast::<DiskNode>();
         (*n).name = dup(name);
         (*n).parent = parent;
         (*n).size = size;
@@ -281,13 +303,13 @@ fn tree_new() -> *mut DiskNode {
 
 fn child(n: *mut DiskNode, i: usize) -> *mut DiskNode {
     // SAFETY: an index of the node's children
-    unsafe { *(*(*n).children).pdata.add(i) as *mut DiskNode }
+    unsafe { (*(*(*n).children).pdata.add(i)).cast::<DiskNode>() }
 }
 
 fn app_new() -> (*mut AppData, *mut GtkWidget) {
     // SAFETY: a zeroed AppData (as g_new0)
     unsafe {
-        let app = gffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = gffi::g_malloc0(std::mem::size_of::<AppData>()).cast::<AppData>();
         let win = g::gtk_window_new();
         (*app).window = win.cast();
         g::gtk_window_set_default_size(win.cast(), 700, 400);
@@ -320,19 +342,18 @@ fn handlers(selected: bool, up_reveal: bool, exclude: bool) -> DiskUsageListHand
 
 fn show_node(list: *mut GtkWidget, node: *mut DiskNode, select: Option<&str>) {
     let s = select.map(cstr);
-    // SAFETY: NULL or a list, a node, NULL or a C string
-    unsafe { disk_usage_list_show_node(list, node, s.as_ref().map_or(null(), |s| s.as_ptr())) };
+    // SAFETY: a list, a node alive until the next call
+    unsafe { disk_usage_list_show_node(&widget(list), node, s.as_deref()) };
 }
 
 fn select(list: *mut GtkWidget, name: Option<&str>) {
     let s = name.map(cstr);
-    // SAFETY: NULL or a list, NULL or a C string
-    unsafe { disk_usage_list_select(list, s.as_ref().map_or(null(), |s| s.as_ptr())) };
+    disk_usage_list_select(&widget(list), s.as_deref());
 }
 
 fn show_progress(list: *mut GtkWidget, snap: Option<&DiskScanSnapshot>) {
-    // SAFETY: a list, a C string, NULL or a snapshot
-    unsafe { disk_usage_list_show_progress(list, c"/r".as_ptr(), snap.map_or(null(), |s| s as *const DiskScanSnapshot)) };
+    // SAFETY: a list, NULL or a snapshot
+    unsafe { disk_usage_list_show_progress(&widget(list), c"/r", snap.map_or(null(), std::ptr::from_ref)) };
 }
 
 fn has_class(w: *mut GtkWidget, c: &std::ffi::CStr) -> bool {
@@ -352,13 +373,11 @@ fn rows() {
     clear_calls();
     let (app, win) = app_new();
     let h = handlers(true, true, true);
-    // SAFETY: the AppData, the handlers (copied)
-    let list = unsafe { disk_usage_list_new(app, &h) };
+    let list = list_new(app, &h);
     show_window(win, list);
     // SAFETY: GTK types
     assert!(is_a(list.cast(), unsafe { g::gtk_scrolled_window_get_type() }));
-    // SAFETY: the list
-    let view = unsafe { disk_usage_list_view(list) };
+    let view = view_of(list);
     // SAFETY: GTK types; the view and its columns
     unsafe {
         assert!(is_a(view.cast(), g::gtk_column_view_get_type()));
@@ -445,24 +464,19 @@ fn rows() {
     unsafe { (*app).default_editor_mode = EDITOR_MODE_NOTEPAD };
 
     // Cleared
-    // SAFETY: the list
-    unsafe { disk_usage_list_clear(list) };
+    clear(list);
     assert_eq!(n_items(view), 0);
     assert!(selected_name(list).is_none());
     assert_eq!(calls(), "[selected (null)]");
 
-    // Calls on NULL and on another widget
-    // SAFETY: NULL, a label released here, the window
+    // Calls on another widget
+    // SAFETY: a label released here, the window
     unsafe {
-        show_node(null_mut(), root, None);
-        disk_usage_list_clear(null_mut());
-        select(null_mut(), Some("a"));
-        assert!(disk_usage_list_view(null_mut()).is_null());
-        assert!(selected_name(null_mut()).is_none());
-        let label: *mut GtkWidget = gobject::g_object_ref_sink(g::gtk_label_new(c"x".as_ptr()).cast()).cast();
+        let label = gobject::g_object_ref_sink(g::gtk_label_new(c"x".as_ptr()).cast()).cast::<GtkWidget>();
         show_node(label, root, None);
-        disk_usage_list_show_progress(label, c"/r".as_ptr(), null());
-        assert!(disk_usage_list_view(label).is_null());
+        show_progress(label, None);
+        assert!(view_of(label).is_null());
+        assert!(selected_name(label).is_none());
         gobject::g_object_unref(label.cast());
         g::gtk_window_destroy(win.cast());
     }
@@ -541,11 +555,9 @@ fn menu_case() {
     clear_calls();
     let (app, win) = app_new();
     let h = handlers(false, true, true);
-    // SAFETY: the AppData, the handlers (copied)
-    let list = unsafe { disk_usage_list_new(app, &h) };
+    let list = list_new(app, &h);
     show_window(win, list);
-    // SAFETY: the list
-    let view = unsafe { disk_usage_list_view(list) };
+    let view = view_of(list);
     let root = tree_new();
     show_node(list, root, None);
     let mut items = String::new();
@@ -582,11 +594,9 @@ fn menu_case() {
     // the scan runs): no Open Folder
     let (app, win) = app_new();
     let h2 = handlers(false, true, false);
-    // SAFETY: the AppData, the handlers (copied)
-    let list = unsafe { disk_usage_list_new(app, &h2) };
+    let list = list_new(app, &h2);
     show_window(win, list);
-    // SAFETY: the list
-    let view = unsafe { disk_usage_list_view(list) };
+    let view = view_of(list);
     let mut snap = zeroed_snapshot();
     // SAFETY: an array of nodes, released here
     unsafe {
@@ -623,11 +633,9 @@ fn progress() {
         selected: Some(on_selected),
         data: null_mut(),
     };
-    // SAFETY: the AppData, the handlers (copied)
-    let list = unsafe { disk_usage_list_new(app, &h) };
+    let list = list_new(app, &h);
     show_window(win, list);
-    // SAFETY: the list
-    let view = unsafe { disk_usage_list_view(list) };
+    let view = view_of(list);
     let root = tree_new();
     let a = child(root, 0);
     let b = child(root, 1);
@@ -663,8 +671,7 @@ fn progress() {
     clear_calls();
     // Cleared: shown again; then nothing new (the same folders, the files
     // still there): kept as it is
-    // SAFETY: the list
-    unsafe { disk_usage_list_clear(list) };
+    clear(list);
     clear_calls();
     show_progress(list, Some(&snap));
     assert_eq!(n_items(view), 3);
@@ -679,8 +686,7 @@ fn progress() {
     snap.root_files_size = 0;
     show_progress(list, Some(&snap));
     assert_eq!(n_items(view), 2);
-    // SAFETY: the list
-    unsafe { disk_usage_list_clear(list) };
+    clear(list);
     assert_eq!(n_items(view), 0);
     show_progress(list, Some(&snap));
     assert_eq!(n_items(view), 2);
