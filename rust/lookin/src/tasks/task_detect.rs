@@ -1,11 +1,10 @@
 //! The build and test tasks of a project (tasks/task_detect.rs)
 
-use crate::glib::{self, cstr, cstring, Gboolean};
+use crate::glib::{self, cstring};
 use crate::tasks::task_config::{task_config_parse, task_config_path};
 use crate::tasks::task_def::TaskDef;
-use std::ffi::{c_char, c_int, c_uint};
-use std::ptr::null_mut;
-use crate::core::vfs::{vfs_file_get_contents, vfs_file_test, vfs_is_remote, vfs_list, vfs_mount_of};
+use std::ffi::{c_int, c_uint};
+use crate::core::vfs::{vfs_file_contents, vfs_file_test, vfs_is_remote, vfs_list_entries, vfs_mount_of};
 
 /// Make targets offered at most
 const MAX_MAKE_TARGETS: usize = 40;
@@ -31,16 +30,6 @@ const MARKERS: [&[u8]; 13] = [
     b".lookinfiles/tasks.toml",
 ];
 
-/// VfsEntry (vfs.rs)
-#[repr(C)]
-struct VfsEntry {
-    name: *mut c_char,
-    is_dir: Gboolean,
-    is_link: Gboolean,
-    mtime: i64,
-    size: i64,
-}
-
 extern "C" {
     fn g_get_num_processors() -> c_uint;
 }
@@ -63,48 +52,35 @@ fn read_file(dir: &[u8], name: &[u8]) -> Option<Vec<u8>> {
 
 /// The text of path up to its first NUL, at most MAX_FILE_BYTES
 fn read_path(path: &[u8]) -> Option<Vec<u8>> {
-    // SAFETY: a C string path; vfs hands a g_malloc'd string
-    unsafe {
-        let path = cstring(path);
-        let mut text: *mut c_char = null_mut();
-        let mut len = 0usize;
-        if vfs_file_get_contents(path.as_ptr(), MAX_FILE_BYTES as u64, &mut text, &mut len, null_mut()) == 0 {
-            return None;
-        }
-        let mut t = glib::take(text)?;
-        t.truncate(MAX_FILE_BYTES);
-        Some(t)
+    let mut t = vfs_file_contents(path, MAX_FILE_BYTES as u64).ok()?;
+    if let Some(nul) = t.iter().position(|&c| c == 0) {
+        t.truncate(nul);
     }
+    t.truncate(MAX_FILE_BYTES);
+    Some(t)
 }
 
 /// dir holds a build file; a remote folder is listed once (one request)
 /// rather than asked for each name
 fn has_marker(dir: &[u8]) -> bool {
-    let d = cstring(dir);
-    // SAFETY: a C string path; the entries are VfsEntry
-    unsafe {
-        if !vfs_is_remote(d.to_bytes()) {
-            return MARKERS.iter().any(|m| has_file(dir, m));
-        }
-        let entries = vfs_list(d.as_ptr(), null_mut(), null_mut());
-        let mut found = false;
-        let mut own = false; // a .lookinfiles folder
-        for &e in glib::ptr_array_items::<VfsEntry>(entries) {
-            if found {
-                break;
-            }
-            let name = cstr((*e).name);
-            if (*e).is_dir != 0 {
-                own = own || name == Some(b".lookinfiles".as_slice());
-                continue;
-            }
-            found = MARKERS.iter().any(|m| name == Some(*m));
-        }
-        if !entries.is_null() {
-            glib::g_ptr_array_unref(entries);
-        }
-        found || (own && has_file(dir, b".lookinfiles/tasks.toml"))
+    let dir = glib::until_nul(dir);
+    if !vfs_is_remote(dir) {
+        return MARKERS.iter().any(|m| has_file(dir, m));
     }
+    let entries = vfs_list_entries(dir, None).unwrap_or_default();
+    let mut found = false;
+    let mut own = false; // a .lookinfiles folder
+    for e in &entries {
+        if found {
+            break;
+        }
+        if e.is_dir {
+            own = own || e.name == b".lookinfiles";
+            continue;
+        }
+        found = MARKERS.iter().any(|m| e.name == *m);
+    }
+    found || (own && has_file(dir, b".lookinfiles/tasks.toml"))
 }
 
 /// The folder a remote path is seen at, or None
@@ -113,8 +89,7 @@ fn mount_of(dir: &[u8]) -> Option<Vec<u8>> {
 }
 
 fn home_dir() -> Option<Vec<u8>> {
-    // SAFETY: GLib's own string
-    unsafe { cstr(glib::g_get_home_dir()).map(|h| h.to_vec()) }
+    Some(glib::path_bytes(&gtk4::glib::home_dir()).into_owned())
 }
 
 /// The project folder of start: the first folder holding a build file from

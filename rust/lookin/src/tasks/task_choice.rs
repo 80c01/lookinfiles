@@ -3,7 +3,6 @@
 use crate::glib::{self, cstring};
 use crate::tasks::task_def::TaskDef;
 use std::collections::HashMap;
-use std::ffi::{c_char, CStr};
 use std::path::{Path, PathBuf};
 
 /// The file of the tasks chosen: <config>/tasks.ini
@@ -41,13 +40,6 @@ fn group_name_ok(name: &[u8]) -> bool {
     !name.is_empty() && name.iter().all(|&c| c != b'[' && c != b']' && c >= 0x20)
 }
 
-/// g_key_file_set_string_list() of list
-fn set_string_list(kf: &glib::KeyFile, group: &CStr, key: &CStr, list: &[std::ffi::CString]) {
-    let ptrs: Vec<*const c_char> = list.iter().map(|s| s.as_ptr()).collect();
-    // SAFETY: ptrs holds list.len() C strings, alive for the call
-    unsafe { kf.set_string_list(group, key, ptrs.as_ptr(), ptrs.len()) };
-}
-
 /// Save the task chosen in each project folder at path (its folder made
 /// first); a folder no group can be named after is left out
 pub fn task_choice_save(path: &Path, chosen: &HashMap<Vec<u8>, TaskDef>) -> Result<(), gtk4::glib::Error> {
@@ -59,18 +51,11 @@ pub fn task_choice_save(path: &Path, chosen: &HashMap<Vec<u8>, TaskDef>) -> Resu
         let group = cstring(key);
         kf.set_string(&group, c"label", &def.label);
         kf.set_string(&group, c"dir", &def.dir);
-        set_string_list(&kf, &group, c"argv", &def.argv);
+        kf.set_strings(&group, c"argv", &def.argv);
         if !def.env.is_empty() {
-            set_string_list(&kf, &group, c"env", &def.env);
+            kf.set_strings(&group, c"env", &def.env);
         }
     }
-    let p = cstring(&glib::path_bytes(path));
-    let mut error = std::ptr::null_mut();
-    // SAFETY: a C string path, a GError location; the error is taken
-    unsafe {
-        if kf.save(&p, &mut error) != 0 {
-            return Ok(());
-        }
-        Err(gtk4::glib::translate::from_glib_full(error.cast::<gtk4::glib::ffi::GError>()))
-    }
+    kf.save_to(&cstring(&glib::path_bytes(path)))
+      .map_err(|e| e.unwrap_or_else(|| gtk4::glib::Error::new(gtk4::glib::FileError::Failed, "")))
 }

@@ -1208,3 +1208,22 @@ pub unsafe extern "C" fn vfs_file_get_contents(path: *const c_char, max: u64, co
     g_bytes_unref(bytes);
     1
 }
+
+/// vfs_file_get_contents() of path (at most max bytes when remote): its
+/// bytes, or the error (None when it failed without one)
+pub fn vfs_file_contents(path: &[u8], max: u64) -> Result<Vec<u8>, Option<gtk4::glib::Error>> {
+    let path = glib::cstring(path);
+    let mut text: *mut c_char = null_mut();
+    let mut len = 0usize;
+    let mut error: *mut c_void = null_mut();
+    // SAFETY: a C string and locations; the text (len bytes) and the error
+    // are ours, taken here
+    unsafe {
+        if vfs_file_get_contents(path.as_ptr(), max, &mut text, &mut len, &mut error) == 0 {
+            return Err((!error.is_null()).then(|| gtk4::glib::translate::from_glib_full(error.cast::<gtk4::glib::ffi::GError>())));
+        }
+        let out = if text.is_null() { Vec::new() } else { std::slice::from_raw_parts(text.cast::<u8>(), len).to_vec() };
+        glib::g_free(text.cast());
+        Ok(out)
+    }
+}

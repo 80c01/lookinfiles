@@ -7,8 +7,8 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 10896 | -9445 |
-| raw_ptr | 38798 | 15766 | -23032 |
+| unsafe | 20341 | 10892 | -9449 |
+| raw_ptr | 38798 | 15765 | -23033 |
 | extern_fn | 6957 | 2421 | -4536 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
@@ -117,9 +117,9 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 | org/org_table.rs | 21 | 0 | 42 | 0 | safe |
 | org/org_time.rs | 18 | 0 | 39 | 0 | safe |
 
-## Step 4: layer 1 (foundation): 79.5 %
+## Step 4: layer 1 (foundation): 79.6 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 142 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 1741 now). 105 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
+Progress = the share of `unsafe` + raw pointers gone from the 142 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 1736 now). 106 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -165,7 +165,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 142 modules of lay
 | core/text_encoding.rs | 9 | 4 | 18 | 2 | in progress |
 | core/treemap_layout.rs | 2 | 0 | 3 | 0 | safe |
 | core/ui_probe.rs | 6 | 0 | 13 | 0 | safe |
-| core/vfs.rs | 62 | 63 | 206 | 198 | in progress |
+| core/vfs.rs | 62 | 64 | 206 | 200 | in progress |
 | core/vfs_cache.rs | 6 | 3 | 43 | 3 | in progress |
 | core/vfs_watch.rs | 16 | 1 | 47 | 0 | in progress |
 | core/wsl_distros.rs | 10 | 7 | 25 | 16 | in progress |
@@ -243,10 +243,10 @@ Progress = the share of `unsafe` + raw pointers gone from the 142 modules of lay
 | search/fuzzy_match.rs | 2 | 0 | 6 | 0 | safe |
 | search/remote_search.rs | 13 | 0 | 62 | 0 | safe |
 | search/text_search.rs | 17 | 4 | 64 | 27 | in progress |
-| tasks/task_choice.rs | 4 | 2 | 60 | 1 | in progress |
+| tasks/task_choice.rs | 4 | 0 | 60 | 0 | safe |
 | tasks/task_config.rs | 7 | 1 | 30 | 10 | in progress |
 | tasks/task_def.rs | 5 | 0 | 32 | 0 | safe |
-| tasks/task_detect.rs | 16 | 4 | 28 | 2 | in progress |
+| tasks/task_detect.rs | 16 | 1 | 28 | 0 | in progress |
 | tasks/task_parse.rs | 12 | 0 | 20 | 0 | safe |
 | terminal/vt_pty.rs | 16 | 12 | 72 | 22 | in progress |
 | terminal/vt_screen.rs | 17 | 0 | 25 | 0 | safe |
