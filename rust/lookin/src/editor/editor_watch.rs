@@ -15,7 +15,9 @@ use crate::core::vfs_watch::{vfs_watch_forget, vfs_watch_new, VfsWatch};
 use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use crate::editor::editor_remote::editor_remote_get_contents;
 use crate::editor::editor_stamp::{editor_stamp_changed, editor_stamp_equal, editor_stamp_read, EditorStamp};
-use crate::gettext::tr_static;
+use crate::gettext::{tr, tr_static};
+use crate::gtk_glue::{borrow_c, rust_data, set_rust_data};
+use gtk4::prelude::*;
 use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::widgets::diff_gutter::diff_gutter_set_file;
 use crate::widgets::dialog::{app_dialog_add_button, app_dialog_destroy, app_dialog_get_content_area,
@@ -23,16 +25,15 @@ use crate::widgets::dialog::{app_dialog_add_button, app_dialog_destroy, app_dial
                              app_dialog_set_default_response};
 use gtk4::ffi as gtk;
 use gtk4::ffi::GtkTextBuffer;
-use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 
 use crate::editor::editor_defs::EDIT_MAX_BYTES;
 const WATCH_DEBOUNCE_MS: c_uint = 150;
 const BUFFER_WATCH_KEY: &CStr = c"editor-buffer-watch";
-const BANNER_KEY: &CStr = c"editor-watch-banner";
+const BANNER_KEY: &str = "editor-watch-banner";
 use crate::core::file_types::FILE_SNIFF_BYTES;
 use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 const RESP_OVERWRITE: c_int = 1;
@@ -55,8 +56,8 @@ struct BufferWatch {
     app: *mut AppData,
     stamp: EditorStamp,          // last synced disk metadata
     notified_stamp: EditorStamp, // last disk metadata already reported to Vim/Emacs
-    monitored_path: *mut c_char, // path currently monitored by monitor
-    monitor: *mut gio::GFileMonitor,
+    monitored_path: Option<Vec<u8>>, // path currently monitored by monitor
+    monitor: Option<gtk4::gio::FileMonitor>,
     remote: Option<VfsWatch>, // a remote machine's file: polled over SFTP instead
     conflict: bool,        // disk differs from stamp
     removed: bool,         // file missing on disk
@@ -84,7 +85,7 @@ unsafe fn hooks() -> EditorWatchHooks {
 ///
 /// # Safety
 /// `hooks` is NULL or EditorWatchHooks; main thread.
-pub unsafe extern "C" fn editor_watch_set_hooks(h: *const EditorWatchHooks) {
+pub unsafe fn editor_watch_set_hooks(h: *const EditorWatchHooks) {
     *WATCH_HOOKS.lock().unwrap_or_else(|e| e.into_inner()) = if h.is_null() { EditorWatchHooks { auto_reload: None, notify: None } } else { *h };
 }
 
@@ -100,13 +101,10 @@ unsafe fn watch_state(app: *mut AppData) -> *mut EditorWatch {
 
 unsafe fn cancel_monitor(bw: B) {
     (*bw).remote = None;
-    if !(*bw).monitor.is_null() {
-        gio::g_file_monitor_cancel((*bw).monitor);
-        gobject::g_object_unref((*bw).monitor.cast());
-        (*bw).monitor = null_mut();
+    if let Some(m) = (*bw).monitor.take() {
+        m.cancel();
     }
-    glib::g_free((*bw).monitored_path.cast());
-    (*bw).monitored_path = null_mut();
+    (*bw).monitored_path = None;
 }
 
 thread_local! {
@@ -141,8 +139,8 @@ unsafe fn buffer_watch_ensure(app: *mut AppData, buffer: *mut GtkTextBuffer) -> 
             app,
             stamp: EditorStamp::default(),
             notified_stamp: EditorStamp::default(),
-            monitored_path: null_mut(),
-            monitor: null_mut(),
+            monitored_path: None,
+            monitor: None,
             remote: None,
             conflict: false,
             removed: false,
@@ -177,34 +175,13 @@ unsafe fn schedule_check(app: *mut AppData) {
     }
 }
 
-unsafe extern "C" fn on_file_monitor_changed(_monitor: *mut gio::GFileMonitor, _file: *mut gio::GFile,
-                                             _other: *mut gio::GFile, event_type: c_int, data: *mut c_void) {
-    let bw = data as B;
-    if bw.is_null() || (*bw).app.is_null() {
-        return;
-    }
-    match event_type {
-        gio::G_FILE_MONITOR_EVENT_CHANGED
-        | gio::G_FILE_MONITOR_EVENT_CHANGES_DONE_HINT
-        | gio::G_FILE_MONITOR_EVENT_CREATED
-        | gio::G_FILE_MONITOR_EVENT_DELETED
-        | gio::G_FILE_MONITOR_EVENT_MOVED_IN
-        | gio::G_FILE_MONITOR_EVENT_MOVED_OUT
-        | gio::G_FILE_MONITOR_EVENT_RENAMED
-        | gio::G_FILE_MONITOR_EVENT_MOVED => schedule_check((*bw).app),
-        _ => {}
-    }
-}
-
 unsafe fn rearm_monitor(bw: B, path: *const c_char) {
     cancel_monitor(bw);
-    if path.is_null() || *path == 0 {
-        return;
-    }
-    if vfs_is_remote(crate::glib::cstr(path).unwrap_or_default()) {
+    let Some(path) = crate::glib::cstr(path).filter(|p| !p.is_empty()) else { return };
+    if vfs_is_remote(path) {
         // no file monitor sees a remote change
         (*bw).remote = Some(vfs_watch_new(
-            crate::glib::cstr(path).unwrap_or_default(),
+            path,
             // SAFETY: the buffer's watch, which owns this one
             Box::new(move || unsafe {
                 if !(*bw).app.is_null() {
@@ -212,35 +189,37 @@ unsafe fn rearm_monitor(bw: B, path: *const c_char) {
                 }
             }),
         ));
-        (*bw).monitored_path = glib::g_strdup(path);
+        (*bw).monitored_path = Some(path.to_vec());
         return;
     }
-    let file = gio::g_file_new_for_path(path);
-    let mon = gio::g_file_monitor_file(file, gio::G_FILE_MONITOR_NONE, null_mut(), null_mut());
-    gobject::g_object_unref(file.cast());
-    if !mon.is_null() {
-        connect(mon.cast(), c"changed", on_file_monitor_changed as *const (), bw.cast());
-        (*bw).monitor = mon;
-        (*bw).monitored_path = glib::g_strdup(path);
+    let file = gtk4::gio::File::for_path(crate::glib::path_from_bytes(path));
+    if let Ok(mon) = file.monitor_file(gtk4::gio::FileMonitorFlags::NONE, None::<&gtk4::gio::Cancellable>) {
+        use gtk4::gio::FileMonitorEvent as E;
+        mon.connect_changed(move |_, _, _, event| {
+            // SAFETY: the buffer's watch, which owns (and cancels) the monitor
+            let app = unsafe { (*bw).app };
+            if app.is_null() {
+                return;
+            }
+            if matches!(event, E::Changed | E::ChangesDoneHint | E::Created | E::Deleted | E::MovedIn | E::MovedOut
+                               | E::Renamed | E::Moved) {
+                // SAFETY: the application's data
+                unsafe { schedule_check(app) };
+            }
+        });
+        (*bw).monitor = Some(mon);
+        (*bw).monitored_path = Some(path.to_vec());
     }
-}
-
-/// g_signal_connect()
-unsafe fn connect(obj: *mut c_void, signal: &CStr, handler: *const (), data: *mut c_void) {
-    gobject::g_signal_connect_data(obj.cast(), signal.as_ptr(), Some(std::mem::transmute::<*const (), unsafe extern "C" fn()>(handler)),
-                                   data, None, 0);
 }
 
 // --- Notepad conflict banner ---
 
-#[repr(C)]
 struct WatchBanner {
-    bar: *mut gtk::GtkWidget,
-    label: *mut gtk::GtkWidget,
-    compare_btn: *mut gtk::GtkWidget,
-    reload_btn: *mut gtk::GtkWidget,
-    keep_btn: *mut gtk::GtkWidget,
-    tab: *mut EditorTab,
+    bar: gtk4::Box,
+    label: gtk4::Label,
+    compare_btn: gtk4::Button,
+    reload_btn: gtk4::Button,
+    keep_btn: gtk4::Button,
 }
 
 unsafe fn name_of(tab: *mut EditorTab) -> *const c_char {
@@ -271,12 +250,7 @@ unsafe fn dismiss_conflict(tab: *mut EditorTab) {
     }
 }
 
-unsafe extern "C" fn on_banner_compare_clicked(_button: *mut gtk::GtkButton, data: *mut c_void) {
-    let wb = data as *mut WatchBanner;
-    if wb.is_null() || (*wb).tab.is_null() {
-        return;
-    }
-    let tab = (*wb).tab;
+unsafe fn on_banner_compare_clicked(tab: *mut EditorTab) {
     if (*tab).app.is_null() || (*tab).path.is_null() || (*tab).buffer.is_null() {
         return;
     }
@@ -298,12 +272,10 @@ unsafe extern "C" fn on_banner_compare_clicked(_button: *mut gtk::GtkButton, dat
     }
 }
 
-unsafe extern "C" fn on_banner_reload_clicked(_button: *mut gtk::GtkButton, data: *mut c_void) {
-    let wb = data as *mut WatchBanner;
-    if wb.is_null() || (*wb).tab.is_null() || (*(*wb).tab).app.is_null() {
+unsafe fn on_banner_reload_clicked(tab: *mut EditorTab) {
+    if (*tab).app.is_null() {
         return;
     }
-    let tab = (*wb).tab;
     let mut err: *mut c_char = null_mut();
     if editor_watch_reload_tab((*tab).app, tab, TRUE, &mut err) == 0 && !err.is_null() {
         app_notice((*tab).app, err, FALSE);
@@ -314,84 +286,70 @@ unsafe extern "C" fn on_banner_reload_clicked(_button: *mut gtk::GtkButton, data
     }
 }
 
-unsafe extern "C" fn on_banner_keep_clicked(_button: *mut gtk::GtkButton, data: *mut c_void) {
-    let wb = data as *mut WatchBanner;
-    if wb.is_null() || (*wb).tab.is_null() {
-        return;
-    }
-    dismiss_conflict((*wb).tab);
+/// tr() as a Rust string
+fn trs(msgid: &str) -> String {
+    tr(msgid).to_string_lossy().into_owned()
 }
 
-unsafe fn banner_button(wb: *mut WatchBanner, label: *const c_char, tip: *const c_char, handler: *const ()) -> *mut gtk::GtkWidget {
-    let b = gtk::gtk_button_new_with_label(label);
-    gtk::gtk_widget_set_focusable(b, FALSE);
-    gtk::gtk_widget_set_tooltip_text(b, tip);
-    connect(b.cast(), c"clicked", handler, wb.cast());
-    gtk::gtk_box_append((*wb).bar.cast(), b);
+fn banner_button(bar: &gtk4::Box, tab: *mut EditorTab, label: &str, tip: &str, handler: unsafe fn(*mut EditorTab)) -> gtk4::Button {
+    let b = gtk4::Button::with_label(label);
+    b.set_focusable(false);
+    b.set_tooltip_text(Some(tip));
+    // SAFETY: the tab owns its container, hence the banner and its buttons
+    b.connect_clicked(move |_| unsafe { handler(tab) });
+    bar.append(&b);
     b
 }
 
-unsafe fn ensure_banner(tab: *mut EditorTab) -> *mut WatchBanner {
+unsafe fn ensure_banner(tab: *mut EditorTab) -> Option<std::rc::Rc<WatchBanner>> {
     if tab.is_null() || (*tab).container.is_null() {
-        return null_mut();
+        return None;
     }
-    let wb = gobject::g_object_get_data((*tab).container.cast(), BANNER_KEY.as_ptr()) as *mut WatchBanner;
-    if !wb.is_null() {
-        return wb;
+    let container = borrow_c((*tab).container);
+    if let Some(wb) = rust_data::<_, WatchBanner>(&*container, BANNER_KEY) {
+        return Some(wb);
     }
-    let wb = glib::g_malloc0(std::mem::size_of::<WatchBanner>()) as *mut WatchBanner;
-    (*wb).tab = tab;
-    (*wb).bar = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 8);
-    gtk::gtk_widget_add_css_class((*wb).bar, c"editor-watch-bar".as_ptr());
-    (*wb).label = gtk::gtk_label_new(null());
-    gtk::gtk_label_set_xalign((*wb).label.cast(), 0.0);
-    gtk::gtk_label_set_ellipsize((*wb).label.cast(), gtk4::pango::ffi::PANGO_ELLIPSIZE_END);
-    gtk::gtk_widget_set_hexpand((*wb).label, TRUE);
-    gtk::gtk_box_append((*wb).bar.cast(), (*wb).label);
-    (*wb).compare_btn = banner_button(wb, tr_static("Compare"), tr_static("Compare File on Disk with Current Buffer"),
-                                      on_banner_compare_clicked as *const ());
-    (*wb).reload_btn = banner_button(wb, tr_static("Reload"), tr_static("Reload File from Disk"), on_banner_reload_clicked as *const ());
-    (*wb).keep_btn = banner_button(wb, tr_static("Keep Mine"), tr_static("Keep Current Buffer and Dismiss"), on_banner_keep_clicked as *const ());
-    gtk::gtk_widget_set_visible((*wb).bar, FALSE);
-    gtk::gtk_box_prepend((*tab).container.cast(), (*wb).bar);
-    gobject::g_object_set_data_full((*tab).container.cast(), BANNER_KEY.as_ptr(), wb.cast(), Some(glib::g_free));
-    wb
+    let bar = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    bar.add_css_class("editor-watch-bar");
+    let label = gtk4::Label::new(None);
+    label.set_xalign(0.0);
+    label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    label.set_hexpand(true);
+    bar.append(&label);
+    let compare_btn = banner_button(&bar, tab, &trs("Compare"), &trs("Compare File on Disk with Current Buffer"), on_banner_compare_clicked);
+    let reload_btn = banner_button(&bar, tab, &trs("Reload"), &trs("Reload File from Disk"), on_banner_reload_clicked);
+    let keep_btn = banner_button(&bar, tab, &trs("Keep Mine"), &trs("Keep Current Buffer and Dismiss"), dismiss_conflict);
+    bar.set_visible(false);
+    container.downcast_ref::<gtk4::Box>()?.prepend(&bar);
+    let wb = std::rc::Rc::new(WatchBanner { bar, label, compare_btn, reload_btn, keep_btn });
+    set_rust_data(&*container, BANNER_KEY, wb.clone());
+    Some(wb)
 }
 
 /// Show or hide the conflict banner of tab (Notepad mode only)
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-pub unsafe extern "C" fn editor_watch_sync_view(tab: *mut EditorTab) {
+pub unsafe fn editor_watch_sync_view(tab: *mut EditorTab) {
     if tab.is_null() || (*tab).container.is_null() || (*tab).buffer.is_null() {
         return;
     }
     let bw = buffer_watch_get((*tab).buffer);
     // Purist per-mode: the top banner is shown only in Notepad mode
     let show = !bw.is_null() && (*bw).conflict && (*tab).mode == EDITOR_MODE_NOTEPAD;
-    let wb = gobject::g_object_get_data((*tab).container.cast(), BANNER_KEY.as_ptr()) as *mut WatchBanner;
     if !show {
-        if !wb.is_null() {
-            gtk::gtk_widget_set_visible((*wb).bar, FALSE);
+        if let Some(wb) = rust_data::<_, WatchBanner>(&*borrow_c((*tab).container), BANNER_KEY) {
+            wb.bar.set_visible(false);
         }
         return;
     }
-    let wb = ensure_banner(tab);
-    if wb.is_null() {
-        return;
-    }
-    if (*bw).removed {
-        gtk::gtk_label_set_text((*wb).label.cast(), tr_static("This file was removed from disk."));
-        gtk::gtk_widget_set_visible((*wb).compare_btn, FALSE);
-        gtk::gtk_widget_set_visible((*wb).reload_btn, FALSE);
-        gtk::gtk_button_set_label((*wb).keep_btn.cast(), tr_static("Keep"));
-    } else {
-        gtk::gtk_label_set_text((*wb).label.cast(), tr_static("This file changed on disk."));
-        gtk::gtk_widget_set_visible((*wb).compare_btn, TRUE);
-        gtk::gtk_widget_set_visible((*wb).reload_btn, TRUE);
-        gtk::gtk_button_set_label((*wb).keep_btn.cast(), tr_static("Keep Mine"));
-    }
-    gtk::gtk_widget_set_visible((*wb).bar, TRUE);
+    let Some(wb) = ensure_banner(tab) else { return };
+    let removed = (*bw).removed;
+    wb.label.set_text(&if removed { trs("This file was removed from disk.") } else { trs("This file changed on disk.") });
+    wb.compare_btn.set_visible(!removed);
+    wb.reload_btn.set_visible(!removed);
+    wb.keep_btn.set_label(&if removed { trs("Keep") } else { trs("Keep Mine") });
+    wb.bar.set_visible(true);
 }
 
 unsafe fn sync_banners_for_buffer(app: *mut AppData, buffer: *mut GtkTextBuffer) {
@@ -465,15 +423,15 @@ unsafe fn disk_matches_buffer(tab: *mut EditorTab, cur: &EditorStamp) -> bool {
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-pub unsafe extern "C" fn editor_watch_record(tab: *mut EditorTab) {
+pub unsafe fn editor_watch_record(tab: *mut EditorTab) {
     if tab.is_null() || (*tab).buffer.is_null() || !is_path_set(tab) {
         return;
     }
     let bw = buffer_watch_ensure((*tab).app, (*tab).buffer);
     vfs_watch_forget(crate::glib::cstr((*tab).path).unwrap_or_default()); // a remote file: read now, not the reading before a save
     let cur = editor_stamp_read(crate::glib::cstr((*tab).path).unwrap_or_default());
-    let need_rearm = ((*bw).monitor.is_null() && (*bw).remote.is_none())
-        || glib::g_strcmp0((*bw).monitored_path, (*tab).path) != 0
+    let need_rearm = ((*bw).monitor.is_none() && (*bw).remote.is_none())
+        || (*bw).monitored_path.as_deref() != crate::glib::cstr((*tab).path)
         || cur.file.inode != (*bw).stamp.file.inode;
     (*bw).stamp = cur;
     (*bw).notified_stamp = EditorStamp::default();
@@ -489,7 +447,7 @@ pub unsafe extern "C" fn editor_watch_record(tab: *mut EditorTab) {
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-pub unsafe extern "C" fn editor_watch_retarget(tab: *mut EditorTab) {
+pub unsafe fn editor_watch_retarget(tab: *mut EditorTab) {
     if tab.is_null() || (*tab).buffer.is_null() {
         return;
     }
@@ -504,7 +462,7 @@ pub unsafe extern "C" fn editor_watch_retarget(tab: *mut EditorTab) {
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab; `removed_out` NULL or writable.
-pub unsafe extern "C" fn editor_watch_disk_changed(tab: *mut EditorTab, removed_out: *mut Gboolean) -> Gboolean {
+pub unsafe fn editor_watch_disk_changed(tab: *mut EditorTab, removed_out: *mut Gboolean) -> Gboolean {
     if !removed_out.is_null() {
         *removed_out = FALSE;
     }
@@ -540,7 +498,7 @@ pub unsafe extern "C" fn editor_watch_disk_changed(tab: *mut EditorTab, removed_
 ///
 /// # Safety
 /// `buffer` is NULL or a GtkTextBuffer.
-pub unsafe extern "C" fn editor_watch_is_reloading(buffer: *mut GtkTextBuffer) -> Gboolean {
+pub unsafe fn editor_watch_is_reloading(buffer: *mut GtkTextBuffer) -> Gboolean {
     let bw = buffer_watch_get(buffer);
     (!bw.is_null() && (*bw).reloading) as Gboolean
 }
@@ -551,7 +509,7 @@ pub unsafe extern "C" fn editor_watch_is_reloading(buffer: *mut GtkTextBuffer) -
 /// # Safety
 /// `app` NULL or the application, `tab` NULL or an editor tab,
 /// `error_out` NULL or writable.
-pub unsafe extern "C" fn editor_watch_reload_tab(app: *mut AppData, tab: *mut EditorTab, show_notice: Gboolean,
+pub unsafe fn editor_watch_reload_tab(app: *mut AppData, tab: *mut EditorTab, show_notice: Gboolean,
                                                  error_out: *mut *mut c_char) -> Gboolean {
     if tab.is_null() || (*tab).buffer.is_null() || !is_path_set(tab) {
         if !error_out.is_null() {
@@ -735,7 +693,7 @@ unsafe fn report_external_conflict(tab: *mut EditorTab, bw: B, cur: &EditorStamp
 ///
 /// # Safety
 /// `app` NULL or the application, `tab` NULL or one of its tabs.
-pub unsafe extern "C" fn editor_watch_check_tab(app: *mut AppData, tab: *mut EditorTab, force_notify: Gboolean) {
+pub unsafe fn editor_watch_check_tab(app: *mut AppData, tab: *mut EditorTab, force_notify: Gboolean) {
     if app.is_null() || tab.is_null() || (*tab).buffer.is_null() || !is_path_set(tab) {
         return;
     }
@@ -840,16 +798,18 @@ pub unsafe extern "C" fn editor_watch_check_all(app: *mut AppData) {
 // --- Notepad dialogs: overwrite confirmation & manual reload ---
 
 unsafe fn message_label(dlg: *mut gtk::GtkWidget, msg: *mut c_char) {
-    let lbl = gtk::gtk_label_new(msg);
-    glib::g_free(msg.cast());
-    gtk::gtk_label_set_wrap(lbl.cast(), TRUE);
-    gtk::gtk_label_set_max_width_chars(lbl.cast(), 58);
-    gtk::gtk_label_set_xalign(lbl.cast(), 0.0);
-    gtk::gtk_widget_set_margin_top(lbl, 14);
-    gtk::gtk_widget_set_margin_bottom(lbl, 14);
-    gtk::gtk_widget_set_margin_start(lbl, 16);
-    gtk::gtk_widget_set_margin_end(lbl, 16);
-    gtk::gtk_box_append(app_dialog_get_content_area(dlg.cast()).cast(), lbl);
+    let lbl = gtk4::Label::new(Some(&String::from_utf8_lossy(&crate::glib::take(msg).unwrap_or_default())));
+    lbl.set_wrap(true);
+    lbl.set_max_width_chars(58);
+    lbl.set_xalign(0.0);
+    lbl.set_margin_top(14);
+    lbl.set_margin_bottom(14);
+    lbl.set_margin_start(16);
+    lbl.set_margin_end(16);
+    let area = borrow_c(app_dialog_get_content_area(dlg.cast()).cast());
+    if let Some(b) = area.downcast_ref::<gtk4::Box>() {
+        b.append(&lbl);
+    }
 }
 
 unsafe fn run_dialog(dlg: *mut gtk::GtkWidget) -> c_int {
@@ -864,7 +824,7 @@ unsafe fn run_dialog(dlg: *mut gtk::GtkWidget) -> c_int {
 ///
 /// # Safety
 /// `app` NULL or the application, `tab` NULL or one of its tabs.
-pub unsafe extern "C" fn editor_watch_before_save(app: *mut AppData, tab: *mut EditorTab) -> c_int {
+pub unsafe fn editor_watch_before_save(app: *mut AppData, tab: *mut EditorTab) -> c_int {
     if app.is_null() || tab.is_null() || (*tab).buffer.is_null() || (*tab).path.is_null() {
         return EDITOR_WATCH_SAVE_OK;
     }
@@ -918,7 +878,7 @@ pub unsafe extern "C" fn editor_watch_before_save(app: *mut AppData, tab: *mut E
 ///
 /// # Safety
 /// `app` NULL or the application, `tab` NULL or one of its tabs.
-pub unsafe extern "C" fn editor_watch_reload_interactive(app: *mut AppData, tab: *mut EditorTab) {
+pub unsafe fn editor_watch_reload_interactive(app: *mut AppData, tab: *mut EditorTab) {
     if app.is_null() || tab.is_null() || (*tab).buffer.is_null() || (*tab).path.is_null() {
         return;
     }
@@ -960,7 +920,7 @@ unsafe fn detach_editors_list(editors: *mut glib::GList) {
 ///
 /// # Safety
 /// `app` NULL or the application.
-pub unsafe extern "C" fn editor_watch_free(app: *mut AppData) {
+pub unsafe fn editor_watch_free(app: *mut AppData) {
     if app.is_null() {
         return;
     }
