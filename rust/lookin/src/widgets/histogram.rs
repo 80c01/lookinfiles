@@ -544,6 +544,13 @@ pub fn histogram_on_activate(chart: &gtk4::Widget, activate: impl Fn(u32) + 'sta
     }
 }
 
+/// No group can be chosen any more (histogram_set_activate() with no handler)
+pub fn histogram_off_activate(chart: &gtk4::Widget) {
+    if let Some((s, area)) = shared_of(chart) {
+        set_activate(&s, &area, None);
+    }
+}
+
 /// Outline group bin; -1: none, as histogram_set_selected()
 pub fn histogram_select(chart: &gtk4::Widget, bin: i32) {
     adopt();

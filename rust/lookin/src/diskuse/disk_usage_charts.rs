@@ -5,25 +5,27 @@
 //! and of their room (histogram.rs), from the groups the scan keeps for
 //! every folder. A click on a group (Enter on the one with the focus) asks
 //! for a Deep Search of its files below the folder.
-//!
-//! Written on the C API of GTK, as the C was.
 
-use crate::core::disk_scan::{DiskNode, DiskTally};
 use crate::core::disk_scan::disk_node_path;
-use crate::core::disk_stats::{disk_age_criteria, disk_age_label, disk_age_name, disk_format_group, disk_size_criteria,
+use crate::core::disk_scan::{DiskNode, DiskTally};
+use crate::core::disk_stats::{disk_age_criteria, disk_age_label, disk_age_name, disk_group_tip, disk_size_criteria,
                               disk_size_label, disk_size_name};
 use crate::gettext::tr;
-use crate::widgets::histogram::{histogram_new, histogram_pair_new, histogram_set, histogram_set_activate, HistogramBin};
-use gtk4::ffi as gtk;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+use crate::gtk_glue::{rust_data, set_rust_data};
+use crate::widgets::histogram::{histogram_chart, histogram_off_activate, histogram_on_activate, histogram_pair,
+                                histogram_show, HistogramGroup};
+use gtk4::prelude::*;
+use std::cell::Cell;
+use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 use std::ptr::{null, null_mut};
+use std::rc::Rc;
 
-type Widget = gtk::GtkWidget;
-type Gboolean = glib::gboolean;
+/// A translated text
+fn tr_text(msgid: &str) -> String {
+    tr(msgid).to_string_lossy().into_owned()
+}
 
-const CHARTS_KEY: &CStr = c"lookin-disk-usage-charts";
+const CHARTS_KEY: &str = "lookin-disk-usage-charts";
 /// DISK_SIZE_COUNT, DISK_AGE_COUNT
 const SIZE_COUNT: c_uint = 10;
 const AGE_COUNT: c_uint = 6;
@@ -50,85 +52,95 @@ impl Default for DeepSearchRequest {
 /// DiskUsageSearch: search(data, request), a group chosen
 pub type DiskUsageSearch = Option<unsafe extern "C" fn(data: *mut c_void, request: *mut DeepSearchRequest)>;
 
-struct Charts {
-    search: DiskUsageSearch,
-    data: *mut c_void,
-    /// shown (borrowed), NULL when the groups cannot be chosen
-    node: *const DiskNode,
-    /// before the folder is read, or when it has no file
-    note: *mut Widget,
-    sizes: *mut Widget,
-    ages: *mut Widget,
-    /// the box of the two
-    charts: *mut Widget,
+/// A group chosen: the Deep Search of the request (its strings live during
+/// the call)
+pub type DiskUsageSearchFn = Rc<dyn Fn(&mut DeepSearchRequest)>;
+
+/// search and data of the C-shaped callers as a DiskUsageSearchFn
+///
+/// # Safety
+/// `search` takes `data`, alive as long as the function.
+pub unsafe fn disk_usage_search_fn(search: DiskUsageSearch, data: *mut c_void) -> Option<DiskUsageSearchFn> {
+    // SAFETY: the caller's handler takes data
+    search.map(|f| Rc::new(move |r: &mut DeepSearchRequest| unsafe { f(data, r) }) as DiskUsageSearchFn)
 }
 
-unsafe fn titled(bx: *mut Widget, title: *const c_char, chart: *mut Widget) -> *mut Widget {
-    let label = gtk::gtk_label_new(title);
-    gtk::gtk_label_set_xalign(label.cast(), 0.0);
-    gtk::gtk_widget_add_css_class(label, c"du-section".as_ptr());
-    gtk::gtk_box_append(bx.cast(), label);
-    gtk::gtk_widget_set_vexpand(chart, 1);
-    gtk::gtk_box_append(bx.cast(), chart);
-    chart
+struct Charts {
+    search: Option<DiskUsageSearchFn>,
+    /// shown (borrowed until the next show), NULL when the groups cannot
+    /// be chosen
+    node: Cell<*const DiskNode>,
+    /// before the folder is read, or when it has no file
+    note: gtk4::Label,
+    sizes: gtk4::Widget,
+    ages: gtk4::Widget,
+    /// the box of the two
+    charts: gtk4::Widget,
+}
+
+fn titled(bx: &gtk4::Box, title: &str, chart: &gtk4::Widget) {
+    let label = gtk4::Label::new(Some(title));
+    label.set_xalign(0.0);
+    label.add_css_class("du-section");
+    bx.append(&label);
+    chart.set_vexpand(true);
+    bx.append(chart);
 }
 
 /// The tooltip of a group of files that can be listed in the Deep Search
-/// tab: tip and the hint of the click (a new string)
-///
-/// # Safety
-/// `tip` is NULL or a C string.
-pub unsafe extern "C" fn disk_usage_charts_search_tip(tip: *const c_char) -> *mut c_char {
+/// tab: tip and the hint of the click
+pub fn disk_usage_charts_search_tip(tip: &CStr) -> CString {
     let hint = tr("List These Files in Deep Search (Click / Enter)");
-    glib::g_strdup_printf(c"%s\n%s".as_ptr(), tip, hint.as_ptr())
+    let mut t = tip.to_bytes().to_vec();
+    t.push(b'\n');
+    t.extend_from_slice(hint.as_bytes());
+    crate::glib::cstring(&t)
 }
 
-/// One histogram of n groups of node; with searchable, the tooltip of a
+/// The static C string of a group name or label
+fn texts(p: *const c_char) -> &'static CStr {
+    // SAFETY: the names and labels of disk_stats are static C strings
+    unsafe { CStr::from_ptr(p) }
+}
+
+/// One histogram of the groups of node; with searchable, the tooltip of a
 /// group holding files tells the click
-unsafe fn fill(chart: *mut Widget, node: &DiskNode, tallies: &[DiskTally], name: fn(c_int) -> *const c_char,
-               label: fn(c_int) -> *const c_char, searchable: bool) {
-    let mut tips: Vec<*mut c_char> = Vec::with_capacity(tallies.len());
-    let mut bins: Vec<HistogramBin> = Vec::with_capacity(tallies.len());
-    for (i, t) in tallies.iter().enumerate() {
-        let mut tip = disk_format_group(name(i as c_int), t, node.n_files, node.size);
+fn fill(chart: &gtk4::Widget, node: &DiskNode, tallies: &[DiskTally], name: extern "C" fn(c_int) -> *const c_char,
+        label: extern "C" fn(c_int) -> *const c_char, searchable: bool) {
+    let groups = tallies.iter().enumerate().map(|(i, t)| {
+        let mut tip = crate::glib::cstring(&disk_group_tip(texts(name(i as c_int)), t, node.n_files, node.size));
         if searchable && t.count > 0 {
-            let with = disk_usage_charts_search_tip(tip);
-            glib::g_free(tip.cast());
-            tip = with;
+            tip = disk_usage_charts_search_tip(&tip);
         }
-        tips.push(tip);
-        bins.push(HistogramBin { label: label(i as c_int), tip, count: t.count, size: t.size });
+        HistogramGroup { label: Some(texts(label(i as c_int)).to_owned()), tip: Some(tip), count: t.count, size: t.size }
+    });
+    histogram_show(chart, groups.collect());
+}
+
+/// The two strings of the criteria of disk_size_criteria() / disk_age_criteria()
+fn criteria(f: unsafe extern "C" fn(c_int, *mut *mut c_char, *mut *mut c_char), group: c_int)
+            -> (Option<CString>, Option<CString>) {
+    let (mut a, mut b): (*mut c_char, *mut c_char) = (null_mut(), null_mut());
+    // SAFETY: out locations; the new strings taken here
+    unsafe {
+        f(group, &mut a, &mut b);
+        (crate::glib::take(a).map(|v| crate::glib::cstring(&v)), crate::glib::take(b).map(|v| crate::glib::cstring(&v)))
     }
-    histogram_set(chart, bins.as_ptr(), tallies.len() as c_uint);
-    for tip in tips {
-        glib::g_free(tip.cast());
-    }
 }
 
-fn size_name(g: c_int) -> *const c_char {
-    disk_size_name(g)
-}
-
-fn size_label(g: c_int) -> *const c_char {
-    disk_size_label(g)
-}
-
-fn age_name(a: c_int) -> *const c_char {
-    disk_age_name(a)
-}
-
-fn age_label(a: c_int) -> *const c_char {
-    disk_age_label(a)
+fn opt_ptr(s: &Option<CString>) -> *const c_char {
+    s.as_ref().map_or(null(), |s| s.as_ptr())
 }
 
 /// The files of a group of the folder shown, in the Deep Search tab
-unsafe fn search_group(c: &Charts, size: bool, group: c_uint) {
-    let node = c.node;
-    let Some(search) = c.search else { return };
+fn search_group(c: &Charts, size: bool, group: c_uint) {
+    let node = c.node.get();
+    let Some(search) = &c.search else { return };
     if node.is_null() {
         return;
     }
-    let n = &*node;
+    // SAFETY: the node shown, alive until the next show (its contract)
+    let n = unsafe { &*node };
     if size {
         if group >= SIZE_COUNT || n.sizes[group as usize].count == 0 {
             return;
@@ -136,95 +148,78 @@ unsafe fn search_group(c: &Charts, size: bool, group: c_uint) {
     } else if group >= AGE_COUNT || n.ages[group as usize].count == 0 {
         return;
     }
-    let folder = disk_node_path(node);
-    let (mut a, mut b): (*mut c_char, *mut c_char) = (null_mut(), null_mut());
-    let mut r = DeepSearchRequest { folder, ..Default::default() };
+    // SAFETY: the live node; the new string taken here
+    let folder = unsafe { crate::glib::take(disk_node_path(node)) }.map(|v| crate::glib::cstring(&v));
+    let mut r = DeepSearchRequest { folder: opt_ptr(&folder), ..Default::default() };
+    let (a, b) = criteria(if size { disk_size_criteria } else { disk_age_criteria }, group as c_int);
     if size {
-        disk_size_criteria(group as c_int, &mut a, &mut b);
-        r.min_size = a;
-        r.max_size = b;
+        (r.min_size, r.max_size) = (opt_ptr(&a), opt_ptr(&b));
     } else {
-        disk_age_criteria(group as c_int, &mut a, &mut b);
-        r.after = a;
-        r.before = b;
+        (r.after, r.before) = (opt_ptr(&a), opt_ptr(&b));
     }
-    search(c.data, &mut r);
-    glib::g_free(a.cast());
-    glib::g_free(b.cast());
-    glib::g_free(folder.cast());
+    search(&mut r);
 }
 
-unsafe extern "C" fn on_size_bar(data: *mut c_void, bin: c_uint) {
-    search_group(&*(data as *const Charts), true, bin);
-}
-
-unsafe extern "C" fn on_age_bar(data: *mut c_void, bin: c_uint) {
-    search_group(&*(data as *const Charts), false, bin);
-}
-
-unsafe extern "C" fn charts_free(data: *mut c_void) {
-    drop(Box::from_raw(data as *mut Charts));
-}
-
-/// # Safety
-/// `search` takes `data`.
-pub unsafe extern "C" fn disk_usage_charts_new(search: DiskUsageSearch, data: *mut c_void) -> *mut Widget {
-    let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 4);
-    gtk::gtk_widget_add_css_class(bx, c"du-charts".as_ptr());
-    gtk::gtk_widget_set_hexpand(bx, 1);
-    gtk::gtk_widget_set_vexpand(bx, 1);
-    let note = gtk::gtk_label_new(null());
-    gtk::gtk_label_set_xalign(note.cast(), 0.0);
-    gtk::gtk_label_set_wrap(note.cast(), 1);
-    gtk::gtk_widget_add_css_class(note, c"du-muted".as_ptr());
-    gtk::gtk_box_append(bx.cast(), note);
-    let left = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 2);
-    let right = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 2);
-    let by_size = tr("By Size");
-    let sizes = titled(left, by_size.as_ptr(), histogram_new());
-    let by_age = tr("By Last Change");
-    let ages = titled(right, by_age.as_ptr(), histogram_new());
-    gtk::gtk_widget_add_css_class(sizes, c"du-histogram".as_ptr());
-    gtk::gtk_widget_add_css_class(ages, c"du-histogram".as_ptr());
+/// The histograms; search: a group chosen
+pub fn disk_usage_charts_new(search: Option<DiskUsageSearchFn>) -> gtk4::Widget {
+    let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
+    bx.add_css_class("du-charts");
+    bx.set_hexpand(true);
+    bx.set_vexpand(true);
+    let note = gtk4::Label::new(None);
+    note.set_xalign(0.0);
+    note.set_wrap(true);
+    note.add_css_class("du-muted");
+    bx.append(&note);
+    let left = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
+    let right = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
+    let sizes = histogram_chart();
+    titled(&left, &tr_text("By Size"), &sizes);
+    let ages = histogram_chart();
+    titled(&right, &tr_text("By Last Change"), &ages);
+    sizes.add_css_class("du-histogram");
+    ages.add_css_class("du-histogram");
     // Side by side in a wide panel, else one over the other
-    let charts = histogram_pair_new(left, right);
-    gtk::gtk_widget_set_vexpand(charts, 1);
-    gtk::gtk_box_append(bx.cast(), charts);
-    let c = Box::into_raw(Box::new(Charts { search, data, node: null(), note, sizes, ages, charts }));
-    gobject::g_object_set_data_full(bx.cast(), CHARTS_KEY.as_ptr(), c.cast(), Some(charts_free));
-    disk_usage_charts_show(bx, null(), 0);
-    bx
+    let charts = histogram_pair(left.upcast_ref(), right.upcast_ref());
+    charts.set_vexpand(true);
+    bx.append(&charts);
+    let c = Rc::new(Charts { search, node: Cell::new(null()), note, sizes, ages, charts });
+    set_rust_data(&bx, CHARTS_KEY, c);
+    // SAFETY: no node
+    unsafe { disk_usage_charts_show(bx.upcast_ref(), null(), false) };
+    bx.upcast()
 }
 
 /// Show the files of node (borrowed until the next call); NULL: a note that
 /// the charts come once the folder is read
 ///
 /// # Safety
-/// `charts` is NULL or a widget, `node` NULL or a node alive until the next call.
-pub unsafe extern "C" fn disk_usage_charts_show(charts: *mut Widget, node: *const DiskNode, searchable: Gboolean) {
-    let c = if charts.is_null() {
-        null_mut()
-    } else {
-        gobject::g_object_get_data(charts.cast(), CHARTS_KEY.as_ptr()) as *mut Charts
+/// `node` is NULL or a node alive until the next call.
+pub unsafe fn disk_usage_charts_show(charts: &gtk4::Widget, node: *const DiskNode, searchable: bool) {
+    let Some(c) = rust_data::<_, Charts>(charts, CHARTS_KEY) else { return };
+    let searchable = searchable && c.search.is_some() && !node.is_null();
+    c.node.set(if searchable { node } else { null() });
+    for (chart, size) in [(&c.sizes, true), (&c.ages, false)] {
+        if searchable {
+            let weak = Rc::downgrade(&c);
+            histogram_on_activate(chart, move |bin| {
+                if let Some(c) = weak.upgrade() {
+                    search_group(&c, size, bin);
+                }
+            });
+        } else {
+            histogram_off_activate(chart);
+        }
+    }
+    // SAFETY: NULL or the live node of the call
+    let n = node.as_ref();
+    let files = n.is_some_and(|n| n.n_files > 0);
+    c.charts.set_visible(files);
+    c.note.set_visible(!files);
+    let Some(n) = n.filter(|_| files) else {
+        c.note.set_text(&if n.is_none() { tr_text("The charts come once the folder is read") } else { tr_text("(no file)") });
+        return;
     };
-    if c.is_null() {
-        return;
-    }
-    let c = &mut *c;
-    let searchable = searchable != 0 && c.search.is_some() && !node.is_null();
-    c.node = if searchable { node } else { null() };
-    let data = (c as *mut Charts).cast();
-    histogram_set_activate(c.sizes, if searchable { Some(on_size_bar) } else { None }, data);
-    histogram_set_activate(c.ages, if searchable { Some(on_age_bar) } else { None }, data);
-    let files = !node.is_null() && (*node).n_files > 0;
-    gtk::gtk_widget_set_visible(c.charts, files as Gboolean);
-    gtk::gtk_widget_set_visible(c.note, (!files) as Gboolean);
-    if !files {
-        let text = if node.is_null() { tr("The charts come once the folder is read") } else { tr("(no file)") };
-        gtk::gtk_label_set_text(c.note.cast(), text.as_ptr());
-        return;
-    }
-    let n = &*node;
-    fill(c.sizes, n, &n.sizes, size_name, size_label, searchable);
-    fill(c.ages, n, &n.ages, age_name, age_label, searchable);
+    fill(&c.sizes, n, &n.sizes, disk_size_name, disk_size_label, searchable);
+    fill(&c.ages, n, &n.ages, disk_age_name, disk_age_label, searchable);
 }

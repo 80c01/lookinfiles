@@ -330,9 +330,8 @@ unsafe fn group_row(ds: *mut DuStats, grid: *mut Widget, row: c_int, name: *cons
     let l = label_new(name, None, 0.0);
     gtk::gtk_label_set_ellipsize(l.cast(), pango::PANGO_ELLIPSIZE_END);
     gtk::gtk_button_set_child(button.cast(), l);
-    let tip = disk_usage_charts_search_tip(name);
-    gtk::gtk_widget_set_tooltip_text(button, tip);
-    glib::g_free(tip.cast());
+    let tip = disk_usage_charts_search_tip(CStr::from_ptr(name));
+    gtk::gtk_widget_set_tooltip_text(button, tip.as_ptr());
     match group {
         Group::Age(a) => {
             gobject::g_object_set_data_full(button.cast(), GROUP_KEY.as_ptr(), a as isize as *mut c_void, None);
@@ -355,7 +354,7 @@ unsafe fn show_sizes(ds: *mut DuStats, st: &DiskStats) {
     for g in 0..SIZE_COUNT {
         let mut tip = disk_format_group(disk_size_name(g as c_int), &st.sizes[g], st.n_files, st.size);
         if !(*ds).root.is_null() && st.sizes[g].count > 0 {
-            let with = disk_usage_charts_search_tip(tip);
+            let with = crate::glib::strdup(disk_usage_charts_search_tip(CStr::from_ptr(tip)).to_bytes());
             glib::g_free(tip.cast());
             tip = with;
         }

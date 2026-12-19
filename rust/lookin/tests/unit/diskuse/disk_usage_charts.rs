@@ -2,7 +2,7 @@
 //! files, the two histograms then; a group chosen (Enter on it) asking for
 //! the Deep Search of its files below the folder (sizes or dates of the
 //! group, nothing for an empty group), nothing when not searchable or
-//! without a handler; the search tip; calls on NULL and on another widget.
+//! without a handler; the search tip; a call on another widget.
 //! Needs a display: skipped without one.
 
 use crate::support::display::{self, no_display};
@@ -17,7 +17,8 @@ use lookin::core::disk_scan::{DiskNode, DiskTally};
 use lookin::core::disk_stats::{disk_age_criteria, disk_size_criteria};
 use lookin::diskuse::disk_usage_charts::*;
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_uint, c_void};
+use glib::translate::{from_glib_none, ToGlibPtr};
+use std::ffi::{c_char, c_int, c_uint};
 use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
@@ -51,9 +52,12 @@ fn or_dash(p: *const c_char) -> &'static str {
     unsafe { borrowed(p) }.unwrap_or("-")
 }
 
-unsafe extern "C" fn on_search(data: *mut c_void, r: *mut DeepSearchRequest) {
-    // SAFETY: data is the suite's C string, r a request
-    let (d, r) = unsafe { (borrowed(data as *const c_char).unwrap(), &*r) };
+/// The search handler of the charts: logs its request with d
+fn on_search(d: &'static str) -> Option<DiskUsageSearchFn> {
+    Some(std::rc::Rc::new(move |r: &mut DeepSearchRequest| log_search(d, r)))
+}
+
+fn log_search(d: &str, r: &DeepSearchRequest) {
     let s = format!(
         "[{} {} min {} max {} after {} before {}]",
         d,
@@ -189,8 +193,8 @@ fn visible(w: *mut GtkWidget) -> bool {
 }
 
 fn show(charts: *mut GtkWidget, n: *const DiskNode, searchable: bool) {
-    // SAFETY: NULL or a widget, NULL or a node
-    unsafe { disk_usage_charts_show(charts.cast(), n, searchable.into()) };
+    // SAFETY: a live widget, NULL or a node alive until the next call
+    unsafe { disk_usage_charts_show(&from_glib_none(charts), n, searchable) };
 }
 
 fn focusable(w: *mut GtkWidget) -> bool {
@@ -198,13 +202,12 @@ fn focusable(w: *mut GtkWidget) -> bool {
     unsafe { g::gtk_widget_get_focusable(w) != 0 }
 }
 
-/// The charts with the handler and its data, in a window
-fn charts_new(handler: DiskUsageSearch, data: *mut c_void) -> (*mut GtkWidget, *mut GtkWidget) {
-    // SAFETY: GTK initialized; the data outlives the charts
-    unsafe {
-        let charts: *mut GtkWidget = disk_usage_charts_new(handler, data).cast();
-        (charts, display::window(charts))
-    }
+/// The charts with the handler, in a window (which keeps them)
+fn charts_new(handler: Option<DiskUsageSearchFn>) -> (*mut GtkWidget, *mut GtkWidget) {
+    let w = disk_usage_charts_new(handler);
+    let charts: *mut GtkWidget = w.to_glib_none().0;
+    // SAFETY: GTK initialized; the charts are taken by the window
+    unsafe { (charts, display::window(charts)) }
 }
 
 fn destroy(win: *mut GtkWidget) {
@@ -216,7 +219,7 @@ fn notes() {
     if no_display() {
         return;
     }
-    let (charts, win) = charts_new(Some(on_search), c"a".as_ptr() as *mut c_void);
+    let (charts, win) = charts_new(on_search("a"));
     let note = note_of(charts);
     // SAFETY: live widgets
     unsafe {
@@ -247,8 +250,7 @@ fn notes() {
     show(charts, std::ptr::null(), true);
     assert!(visible(note));
     assert_eq!(label_text(note), Some("The charts come once the folder is read"));
-    // Calls on NULL and on another widget
-    show(null_mut(), n, true);
+    // A call on another widget
     // SAFETY: a label of the case, unreferenced after
     unsafe {
         let label = gobject::g_object_ref_sink(g::gtk_label_new(c"x".as_ptr()).cast()) as *mut GtkWidget;
@@ -264,7 +266,7 @@ fn search() {
         return;
     }
     calls_clear();
-    let (charts, win) = charts_new(Some(on_search), c"a".as_ptr() as *mut c_void);
+    let (charts, win) = charts_new(on_search("a"));
     let n = node_new();
     show(charts, n, true);
     let sizes = histogram(charts, 0);
@@ -299,7 +301,7 @@ fn search() {
     destroy(win);
 
     // Without a handler
-    let (charts, win) = charts_new(None, null_mut());
+    let (charts, win) = charts_new(None);
     show(charts, n, true);
     assert!(!focusable(histogram(charts, 0)));
     destroy(win);
@@ -308,7 +310,6 @@ fn search() {
 }
 
 fn tip() {
-    // SAFETY: a C string; the tip is handed over
-    let tip = unsafe { owned(disk_usage_charts_search_tip(c"3 files".as_ptr())) };
-    assert_eq!(tip.as_deref(), Some("3 files\nList These Files in Deep Search (Click / Enter)"));
+    let tip = disk_usage_charts_search_tip(c"3 files");
+    assert_eq!(tip.to_str(), Ok("3 files\nList These Files in Deep Search (Click / Enter)"));
 }
