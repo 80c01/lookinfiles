@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	13362	20854	3739	0	0	165
+# total	13360	20838	3738	0	0	165
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	1	2	0	0	0	0
@@ -8,14 +8,14 @@ rust/lookin/src/canvas/canvas_clip.rs	19	50	10	0	0	0
 rust/lookin/src/canvas/canvas_crop.rs	4	1	0	0	0	0
 rust/lookin/src/canvas/canvas_drag.rs	35	72	16	0	0	0
 rust/lookin/src/canvas/canvas_export.rs	1	0	0	0	0	0
-rust/lookin/src/canvas/canvas_item.rs	47	44	0	0	0	0
+rust/lookin/src/canvas/canvas_item.rs	47	43	0	0	0	0
 rust/lookin/src/canvas/canvas_keys.rs	7	7	0	0	0	0
 rust/lookin/src/canvas/canvas_menu.rs	4	2	0	0	0	0
-rust/lookin/src/canvas/canvas_page.rs	81	146	52	0	0	0
-rust/lookin/src/canvas/canvas_page_private.rs	15	40	6	0	0	0
+rust/lookin/src/canvas/canvas_page.rs	79	136	51	0	0	0
+rust/lookin/src/canvas/canvas_page_private.rs	15	39	6	0	0	0
 rust/lookin/src/canvas/canvas_preview.rs	2	2	0	0	0	0
 rust/lookin/src/canvas/canvas_rotate.rs	9	11	0	0	0	0
-rust/lookin/src/canvas/canvas_view.rs	72	111	39	0	0	1
+rust/lookin/src/canvas/canvas_view.rs	72	109	39	0	0	1
 rust/lookin/src/capi.rs	0	21	0	0	0	0
 rust/lookin/src/chrome/command_palette.rs	72	150	10	0	0	1
 rust/lookin/src/chrome/diagnostics_tab.rs	54	176	25	0	0	1
@@ -414,7 +414,7 @@ rust/lookin/tests/unit/editor/editor_notepad.rs	35	37	2	0	0	0
 rust/lookin/tests/unit/editor/editor_org.rs	44	37	1	0	0	0
 rust/lookin/tests/unit/editor/editor_remote.rs	8	8	0	0	0	0
 rust/lookin/tests/unit/editor/editor_request.rs	6	6	0	0	0	0
-rust/lookin/tests/unit/editor/editor_session.rs	35	73	5	0	0	1
+rust/lookin/tests/unit/editor/editor_session.rs	35	71	5	0	0	1
 rust/lookin/tests/unit/editor/editor_stamp.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/editor/editor_swap.rs	15	14	3	0	0	0
 rust/lookin/tests/unit/editor/editor_tab_menu.rs	35	44	2	0	0	0

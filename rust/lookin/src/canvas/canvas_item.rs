@@ -808,7 +808,7 @@ pub fn canvas_item_new(p: *mut CanvasPage, surface: &gtk::Fixed, dir: Option<&st
 /// # Safety
 /// `p` NULL or the page, `surface` NULL or a GtkFixed (not floating: its
 /// blocks take references to it), `dir` NULL or a C string.
-pub unsafe fn canvas_item_add(p: *mut CanvasPage, surface: *mut Widget, dir: *const c_char, b: &CanvasBlock,
+pub unsafe fn canvas_item_add(p: *mut CanvasPage, surface: *mut Widget, dir: Option<&std::path::Path>, b: &CanvasBlock,
                               on_change: CanvasItemNotify, _loading: Gboolean) -> *mut CanvasItem {
     if surface.is_null() {
         return null_mut();
@@ -818,8 +818,7 @@ pub unsafe fn canvas_item_add(p: *mut CanvasPage, surface: *mut Widget, dir: *co
     let Some(surface) = surface.downcast_ref::<gtk::Fixed>() else {
         return null_mut();
     };
-    let dir = (!dir.is_null()).then(|| c_path(dir));
-    canvas_item_new(p, surface, dir.as_deref(), b, on_change)
+    canvas_item_new(p, surface, dir, b, on_change)
 }
 
 /// The block of it, added to doc

@@ -160,7 +160,10 @@ impl CanvasItem {
 /// The state of a Canvas page
 pub struct CanvasPage {
     pub app: *mut AppData,
-    pub dir: *mut c_char,
+    /// The note's folder (None before a note is loaded)
+    pub dir: Option<std::path::PathBuf>,
+    /// dir as a C string, for canvas_view_page_dir()
+    pub dir_c: Option<std::ffi::CString>,
     pub root: *mut GtkWidget,
     pub title: *mut GtkWidget,
     pub tab_label: *mut GtkWidget,

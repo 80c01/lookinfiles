@@ -33,7 +33,7 @@ fn menu_item(text: &str, hint: &str) -> gtk::Button {
 /// # Safety
 /// `p` the page, with its widgets.
 unsafe fn on_right_click(p: *mut CanvasPage, gesture: &gtk::GestureClick, x: f64, y: f64) {
-    if (*p).closed != 0 || (*p).dir.is_null() {
+    if (*p).closed != 0 || (*p).dir.is_none() {
         return;
     }
     crate::test_hooks::gtk_gesture_set_state(glib::object::ObjectType::as_ptr(gesture).cast(),

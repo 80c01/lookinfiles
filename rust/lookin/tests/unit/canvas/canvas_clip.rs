@@ -220,15 +220,14 @@ fn copy() {
         let data = clip_blocks(clip);
         assert!(data.contains("ellipse"));
         // No note open: nothing
-        let dir = (*p).dir;
-        (*p).dir = null_mut();
+        let dir = (*p).dir.take();
         canvas_page_select_all(p);
         assert_eq!(canvas_clip_copy(p, 1), 0);
         assert_eq!(canvas_clip_can_paste(p), 0);
         assert_eq!(canvas_clip_paste(p), 0);
         assert_eq!(canvas_clip_paste_at(p, 1, 1), 0);
         canvas_clip_duplicate(p);
-        (*p).dir = dir;
+        (*p).dir = dir.clone();
         assert_eq!(n_blocks(&t), 2);
     }
     page_test_close(t);
@@ -323,8 +322,8 @@ fn paste() {
         assert_eq!(block(&doc, 8).y, 90);
         // Another note opened while they are read: dropped
         assert_ne!(canvas_clip_paste_at(p, 10, 10), 0);
-        let dir = glib::ffi::g_strdup((*p).dir);
-        canvas_page_load(p, dir, c"Note".as_ptr());
+        let dir = (*p).dir.clone().unwrap();
+        canvas_page_load(p, &dir, c"Note".as_ptr());
         page_test_run(200);
         assert_eq!(n_blocks(&t), 9);
         // The page closed meanwhile: dropped too
@@ -333,7 +332,6 @@ fn paste() {
         page_test_run(200);
         (*p).closed = 0;
         assert_eq!(n_blocks(&t), 9);
-        glib::ffi::g_free(dir.cast());
         // Blocks of no note (no first line): nothing
         let clip = clipboard(&t);
         set_blocks(clip, b"<canvas/>");
@@ -429,8 +427,8 @@ fn picture_text() {
         assert_eq!(block(&doc, 4).x, 5);
         // Another note opened meanwhile: dropped
         assert_ne!(canvas_clip_paste_picture(p, 5, 6), 0);
-        let dir = glib::ffi::g_strdup((*p).dir);
-        canvas_page_load(p, dir, c"Note".as_ptr());
+        let dir = (*p).dir.clone().unwrap();
+        canvas_page_load(p, &dir, c"Note".as_ptr());
         page_test_run(300);
         assert_eq!(n_blocks(&t), 5);
         g_object_unref(tex.cast());
@@ -452,7 +450,7 @@ fn picture_text() {
         assert!(text.ends_with(b" text"));
         // Text read while another note is opened: dropped
         assert_ne!(canvas_clip_paste_at(p, 90, 110), 0);
-        canvas_page_load(p, dir, c"Note".as_ptr());
+        canvas_page_load(p, &dir, c"Note".as_ptr());
         page_test_run(300);
         assert_eq!(n_blocks(&t), 6);
         // Empty text: nothing
@@ -460,7 +458,6 @@ fn picture_text() {
         assert_ne!(canvas_clip_paste_at(p, 90, 110), 0);
         page_test_run(300);
         assert_eq!(n_blocks(&t), 6);
-        glib::ffi::g_free(dir.cast());
     }
     page_test_close(t);
 }
@@ -519,14 +516,13 @@ fn more() {
         // A picture, the page without a note: nothing; the note gone while
         // it is read: dropped, no file written
         gdk::gdk_clipboard_set_texture(clip, tex);
-        let dir = (*p).dir;
-        (*p).dir = null_mut();
+        let dir = (*p).dir.take();
         assert_eq!(canvas_clip_paste_picture(p, 5, 6), 0);
-        (*p).dir = dir;
+        (*p).dir = dir.clone();
         assert_ne!(canvas_clip_paste_picture(p, 5, 6), 0);
-        (*p).dir = null_mut();
+        (*p).dir = None;
         page_test_run(300);
-        (*p).dir = dir;
+        (*p).dir = dir.clone();
         assert_eq!(n_blocks(&t), 4);
         let media = t.dir.join("media");
         assert!(std::fs::read_dir(&media).map_or(true, |mut d| d.next().is_none()));

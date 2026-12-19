@@ -143,22 +143,20 @@ fn file_of(name: &str) -> String {
 }
 
 unsafe extern "C" fn page_free(data: *mut c_void) {
-    let p = data as *mut CanvasPage;
-    glib::ffi::g_free((*p).dir.cast());
-    glib::ffi::g_free(p.cast());
+    lookin::canvas::canvas_page::canvas_page_free(data.cast());
 }
 
 /// A page with key set to value; "dir": a Canvas page of that note for
 /// canvas_view_page_dir() (only its folder set)
 fn page_new(key: Option<&str>, value: &str) -> *mut GtkWidget {
     let v = cstr(value);
-    // SAFETY: GTK started; a zeroed CanvasPage (pointers) owned by the page
+    // SAFETY: GTK started; a page without widgets owned by the label
     unsafe {
         let page = g::gtk_label_new(v.as_ptr());
         match key {
             Some("dir") => {
-                let p = glib::ffi::g_malloc0(std::mem::size_of::<CanvasPage>()) as *mut CanvasPage;
-                (*p).dir = gstr(value);
+                let p = lookin::canvas::canvas_page::canvas_page_new(null_mut());
+                (*p).dir = Some(PathBuf::from(value));
                 glib::gobject_ffi::g_object_set_data_full(page.cast(), CANVAS_PAGE_KEY.as_ptr(), p.cast(),
                                                           Some(page_free));
             }

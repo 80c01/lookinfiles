@@ -229,12 +229,11 @@ fn page_keys() {
         assert!(!k!(&t, GDK_KEY_Y, CTRL | SHIFT));
         assert!(!k!(&t, GDK_KEY_z, CTRL | ALT));
         // No note: no key
-        let dir = (*p).dir;
-        (*p).dir = std::ptr::null_mut();
+        let dir = (*p).dir.take();
         grab((*p).surface);
         assert!(!k!(&t, GDK_KEY_r, 0));
         assert!(!k!(&t, GDK_KEY_equal, CTRL));
-        (*p).dir = dir;
+        (*p).dir = dir.clone();
         assert_eq!((*p).tool, CANVAS_TOOL_SELECT);
     }
     page_test_close(t);

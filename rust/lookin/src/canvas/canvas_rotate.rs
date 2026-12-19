@@ -51,7 +51,7 @@ fn wanted(st: &State) -> *mut CanvasItem {
     let p = st.page;
     // SAFETY: the page outlives its handle; its selection holds frames
     unsafe {
-        if (*p).closed != 0 || (*p).dir.is_null() || (*p).tool != CANVAS_TOOL_SELECT {
+        if (*p).closed != 0 || (*p).dir.is_none() || (*p).tool != CANVAS_TOOL_SELECT {
             return null_mut();
         }
         let it = canvas_page_current_item(p);

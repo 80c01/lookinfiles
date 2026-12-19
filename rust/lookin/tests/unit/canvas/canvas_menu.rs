@@ -271,10 +271,9 @@ fn menu() {
         (*p).closed = 0;
         assert_eq!(n_popovers(&t), 0);
         assert_eq!(STATE_SET.get(), -1);
-        let dir = (*p).dir;
-        (*p).dir = null_mut();
+        let dir = (*p).dir.take();
         press(&t, 100.0, 100.0);
-        (*p).dir = dir;
+        (*p).dir = dir.clone();
         assert_eq!(n_popovers(&t), 0);
     }
     page_test_close(t);

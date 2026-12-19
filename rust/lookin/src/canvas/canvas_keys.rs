@@ -123,7 +123,7 @@ fn is_typing_widget(f: &gtk4::Widget) -> bool {
 }
 
 unsafe fn on_key_inner(p: *mut CanvasPage, keyval: c_uint, state: Mods) -> bool {
-    if (*p).dir.is_null() {
+    if (*p).dir.is_none() {
         return false;
     }
     let control = state & CTRL != 0;

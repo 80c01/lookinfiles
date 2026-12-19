@@ -17,7 +17,7 @@ use lookin::canvas::canvas_page::{canvas_page_deselect, canvas_page_remove_selec
 use lookin::canvas::canvas_page_private::{CANVAS_FILL_SOLID, CANVAS_SHAPE_ELLIPSE, CANVAS_SHAPE_RECT};
 use lookin::theme::palette::palette_rgb;
 use std::path::Path;
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "canvas_export",
@@ -179,7 +179,7 @@ fn bare() {
         let mut doc = CanvasDoc::new();
         let blk = doc.add_shape(100, 80, 60, 40, CANVAS_SHAPE_RECT);
         (*blk).fill_style = CANVAS_FILL_SOLID;
-        let it = canvas_item_add(null_mut(), fixed.cast(), null(), blk, None, 0);
+        let it = canvas_item_add(null_mut(), fixed.cast(), None, blk, None, 0);
         g::gtk_window_present(win.cast());
         page_test_run(150);
         let mut bx = CanvasRect { x: 0, y: 0, w: 0, h: 0 };

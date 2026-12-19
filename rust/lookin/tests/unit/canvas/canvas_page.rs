@@ -13,7 +13,7 @@ use crate::support::canvas_page_test::{
 };
 use crate::support::display::no_display;
 use crate::support::widget_tree::{emit, has_class};
-use crate::support::{borrowed, cstr, setenv, Suite};
+use crate::support::{borrowed, setenv, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use lookin::canvas::canvas_doc::*;
@@ -142,7 +142,7 @@ fn new_free() {
         assert_ne!((*p).snap_grid, 0);
         assert!(!(*p).history.can_undo());
         assert!((*p).selection.is_empty());
-        assert!((*p).dir.is_null());
+        assert!((*p).dir.is_none());
         assert_eq!((*p).tool, CANVAS_TOOL_SELECT);
         canvas_page_free(p);
         glib::ffi::g_free(app.cast());
@@ -327,7 +327,6 @@ fn changes() {
     }
     let t = open_page();
     let p = t.page;
-    let dir_c = cstr(t.dir.to_str().unwrap());
     // SAFETY: the test's page and its items
     unsafe {
         assert_eq!((*p).dirty, 0);
@@ -382,20 +381,20 @@ fn changes() {
         // Loaded again: the history dropped, Select
         canvas_page_set_tool(p, CANVAS_TOOL_RECT);
         let gen = (*p).generation;
-        canvas_page_load(p, dir_c.as_ptr(), c"Again".as_ptr());
+        canvas_page_load(p, &t.dir, c"Again".as_ptr());
         assert_eq!((*p).generation, gen + 1);
         assert!(!(*p).history.can_undo());
         assert_eq!((*p).tool, CANVAS_TOOL_SELECT);
         assert_eq!(label_text((*p).title), Some("Again"));
         assert_eq!(n_items(&t), 7);
         // A missing note: an empty page, a warning
-        let missing = cstr(t.base.join("missing").to_str().unwrap());
+        let missing = t.base.join("missing");
         glib::ffi::g_test_expect_message(null(), glib::ffi::G_LOG_LEVEL_WARNING, c"canvas: cannot read*".as_ptr());
-        canvas_page_load(p, missing.as_ptr(), null());
+        canvas_page_load(p, &missing, null());
         glib::ffi::g_test_assert_expected_messages_internal(null(), c"canvas_page.rs".as_ptr(), line!() as i32, null());
         assert_eq!(n_items(&t), 0);
         assert_eq!(label_text((*p).title), Some(""));
-        canvas_page_load(p, dir_c.as_ptr(), c"Note".as_ptr());
+        canvas_page_load(p, &t.dir, c"Note".as_ptr());
         // Media no block uses: pruned
         let stray = t.dir.join("media").join("0099.png");
         page_test_png(&stray, 2, 2, 0);
@@ -403,13 +402,12 @@ fn changes() {
         assert!(!stray.exists());
         assert!(t.dir.join("media").join("0001.png").exists());
         // No note: nothing remembered or scheduled
-        let dir = (*p).dir;
-        (*p).dir = null_mut();
+        let dir = (*p).dir.take();
         canvas_page_remember(p);
         canvas_page_schedule_save(p);
         assert!(!(*p).history.can_undo());
         assert_eq!((*p).dirty, 0);
-        (*p).dir = dir;
+        (*p).dir = dir.clone();
     }
     page_test_close(t);
 }
@@ -420,7 +418,6 @@ fn blocks() {
     }
     let t = open_page();
     let p = t.page;
-    let dir_c = cstr(t.dir.to_str().unwrap());
     // SAFETY: the test's page and its items; documents made and freed here
     unsafe {
         // The selected blocks as a document, in page order
@@ -433,20 +430,19 @@ fn blocks() {
         assert_eq!(block(&doc, 1).kind, CANVAS_BLOCK_TEXT);
         // Copies: new ids, offset, kept on the page, selected
         let top = (*item(&t, 6)).id;
-        assert_eq!(canvas_page_add_copies(p, &doc, -150, 10, dir_c.as_ptr()), 2);
+        assert_eq!(canvas_page_add_copies(p, &doc, -150, 10, Some(&t.dir)), 2);
         assert_eq!(n_items(&t), 9);
         assert_eq!((*item(&t, 7)).x, 0);
         assert_eq!((*item(&t, 7)).y, 110);
         assert_eq!((*item(&t, 7)).id, top + 1);
         assert_eq!((*item(&t, 8)).id, top + 2);
         assert_selected(&t, "7 8");
-        assert_eq!(canvas_page_add_copies(p, &CanvasDoc::new(), 0, 0, null()), 0);
+        assert_eq!(canvas_page_add_copies(p, &CanvasDoc::new(), 0, 0, None), 0);
         // From another note: its picture copied over; a line bound to a
         // block copied with it stays bound, else lets go; a group a new
         // number
         let other = t.base.join("other");
         page_test_png(&other.join("media").join("0001.png"), 4, 4, 0x00ff00ff);
-        let other_c = cstr(other.to_str().unwrap());
         let mut doc = CanvasDoc::new();
         let img = doc.add_image(10, 10, 30, 30, "media/0001.png");
         (*img).id = 50;
@@ -462,7 +458,7 @@ fn blocks() {
         line.points.extend_from_slice(&pts[..2]);
         doc.add_image(10, 10, 30, 30, "media/0404.png"); // missing: skipped
         glib::ffi::g_test_expect_message(null(), glib::ffi::G_LOG_LEVEL_WARNING, c"canvas: cannot copy the picture*".as_ptr());
-        assert_eq!(canvas_page_add_copies(p, &doc, 0, 0, other_c.as_ptr()), 3);
+        assert_eq!(canvas_page_add_copies(p, &doc, 0, 0, Some(&other)), 3);
         glib::ffi::g_test_assert_expected_messages_internal(null(), c"canvas_page.rs".as_ptr(), line!() as i32, null());
         let ci = item(&t, 9);
         assert_ne!((*ci).src, "media/0001.png");
@@ -485,7 +481,7 @@ fn blocks() {
         for i in 0..4 {
             (*doc.add_shape(10 + 50 * i, 10, 30, 30, CANVAS_SHAPE_RECT)).group = 1 + i / 2;
         }
-        assert_eq!(canvas_page_add_copies(p, &doc, 0, 0, null()), 4);
+        assert_eq!(canvas_page_add_copies(p, &doc, 0, 0, None), 4);
         assert_eq!((*item(&t, 12)).group, 5);
         assert_eq!((*item(&t, 13)).group, 5);
         assert_eq!((*item(&t, 14)).group, 6);
@@ -678,10 +674,9 @@ fn crop() {
         // Not a picture, or no note: no dialog
         canvas_page_open_crop(p, item(&t, 0));
         canvas_page_open_crop(p, null_mut());
-        let dir = (*p).dir;
-        (*p).dir = null_mut();
+        let dir = (*p).dir.take();
         canvas_page_open_crop(p, item(&t, 6));
-        (*p).dir = dir;
+        (*p).dir = dir.clone();
         page_test_run(50);
         assert_eq!(page_test_count_class(t.win, "dialog-scrim"), 0);
         // A picture: the Crop dialog; Apply sets its crop, with undo

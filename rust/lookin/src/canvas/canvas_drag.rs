@@ -326,7 +326,7 @@ unsafe extern "C" fn on_drag_begin(gesture: *mut gtk::GtkGestureDrag, x: f64, y:
         return;
     }
     if (*p).tool != CANVAS_TOOL_SELECT {
-        if (*p).dir.is_null() {
+        if (*p).dir.is_none() {
             return;
         }
         claim(gesture);
@@ -349,7 +349,7 @@ unsafe extern "C" fn on_drag_begin(gesture: *mut gtk::GtkGestureDrag, x: f64, y:
     // The empty page: a band once the pointer moves (a click deselects, a
     // double click adds a text box: on_page_pressed())
     if it.is_null() {
-        if (*p).dir.is_null() {
+        if (*p).dir.is_none() {
             return;
         }
         (*p).band_pending = TRUE;
@@ -627,7 +627,7 @@ unsafe extern "C" fn on_page_pressed(gesture: *mut gtk::GtkGestureClick, n_press
         }
         return;
     }
-    if (*p).dir.is_null() {
+    if (*p).dir.is_none() {
         return;
     }
     if n_press == 2 {
@@ -667,7 +667,7 @@ unsafe extern "C" fn on_drop(_target: *mut gtk::GtkDropTarget, value: *const gob
         let src = crate::glib::cstring(src.as_bytes());
         canvas_page_new_picture(p, src.as_ptr(), x, y, w, h);
     };
-    let dir = (!(*p).dir.is_null()).then(|| c_path((*p).dir));
+    let dir = (*p).dir.clone();
     // SAFETY: GTK hands a live GValue (a GValue is a glib::Value)
     let value = gtk4::glib::Value::from_glib_ptr_borrow(value);
     canvas_media_drop_files(value, dir.as_deref(), x as c_int, y as c_int, CANVAS_NEW_OFFSET, Some(&on_new_picture))

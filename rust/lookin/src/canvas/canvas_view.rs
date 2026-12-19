@@ -315,9 +315,9 @@ struct ExportJob {
 unsafe extern "C" fn on_export_idle(data: gl::gpointer) -> gl::gboolean {
     let job = Box::from_raw(data as *mut ExportJob);
     let p = gobject::g_object_get_data(job.root.cast(), CANVAS_PAGE_KEY.as_ptr()) as *mut CanvasPage;
-    if !p.is_null() && (*p).closed == 0 && !(*p).dir.is_null() && (*p).generation == job.generation {
+    if !p.is_null() && (*p).closed == 0 && (*p).dir.is_some() && (*p).generation == job.generation {
         let ext = if job.svg { "svg" } else { "png" };
-        let export = canvas_doc_export_path(&c_path((*p).dir), Some(&gtk4::glib::home_dir()), ext);
+        let export = canvas_doc_export_path((*p).dir.as_deref().unwrap_or(std::path::Path::new("")), Some(&gtk4::glib::home_dir()), ext);
         let path = path_dup(&export);
         let name = gl::g_path_get_basename(path);
         let text = match canvas_export_picture(&crate::gtk_glue::borrow_c((*p).surface), &export, job.svg) {
@@ -340,7 +340,7 @@ unsafe extern "C" fn on_export_idle(data: gl::gpointer) -> gl::gboolean {
 /// idle comes after the redraw)
 unsafe extern "C" fn on_toolbar_export(svg: Gboolean, udata: *mut c_void) {
     let p = udata as *mut CanvasPage;
-    if (*p).dir.is_null() {
+    if (*p).dir.is_none() {
         return;
     }
     canvas_page_deselect(p);
@@ -409,10 +409,10 @@ unsafe fn pages(app: *mut AppData) -> Vec<*mut Widget> {
 }
 
 /// The open page of the note in dir (any workspace), or NULL
-unsafe fn find_page(app: *mut AppData, dir: *const c_char) -> *mut CanvasPage {
+unsafe fn find_page(app: *mut AppData, dir: &std::path::Path) -> *mut CanvasPage {
     for root in pages(app) {
         let p = page_of_root(root);
-        if !p.is_null() && (*p).closed == 0 && gl::g_strcmp0((*p).dir, dir) == 0 {
+        if !p.is_null() && (*p).closed == 0 && (*p).dir.as_deref() == Some(dir) {
             return p;
         }
     }
@@ -661,7 +661,8 @@ pub unsafe extern "C" fn canvas_view_open(app: *mut AppData, dir: *const c_char,
     if app.is_null() || dir.is_null() || (*app).notebook.is_null() {
         return null_mut();
     }
-    let mut p = find_page(app, dir);
+    let dir_path = c_path(dir);
+    let mut p = find_page(app, &dir_path);
     if !p.is_null() && !page_shown(p) {
         // Open in another workspace: it moves to this one
         close_page(p);
@@ -670,7 +671,7 @@ pub unsafe extern "C" fn canvas_view_open(app: *mut AppData, dir: *const c_char,
     if p.is_null() {
         p = page_new(app);
         editor_add_page_like_file(app, (*p).root, (*p).tab_label);
-        canvas_page_load(p, dir, title);
+        canvas_page_load(p, &dir_path, title);
     }
     set_title(p, title);
     let nb = notebook_of((*p).root);
@@ -692,11 +693,15 @@ pub unsafe extern "C" fn canvas_view_open(app: *mut AppData, dir: *const c_char,
 /// `page` NULL or a widget.
 pub unsafe extern "C" fn canvas_view_page_dir(page: *mut Widget) -> *const c_char {
     let p = page_of_root(page);
-    if !p.is_null() && (*p).closed == 0 {
-        (*p).dir
-    } else {
-        null()
+    if p.is_null() || (*p).closed != 0 {
+        return null();
     }
+    // The C string kept until the folder changes
+    let want = (*p).dir.as_deref().map(crate::glib::path_bytes);
+    if want.as_deref() != (*p).dir_c.as_ref().map(|c| c.to_bytes()) {
+        (*p).dir_c = want.map(|b| crate::glib::cstring(&b));
+    }
+    (*p).dir_c.as_ref().map_or(null(), |c| c.as_ptr())
 }
 
 /// # Safety
@@ -714,11 +719,14 @@ pub unsafe extern "C" fn canvas_view_save(app: *mut AppData) {
 }
 
 /// The note's directory is path, or under it
-unsafe fn dir_within(dir: *const c_char, path: *const c_char) -> bool {
-    if dir.is_null() {
+///
+/// # Safety
+/// `path` a C string.
+unsafe fn dir_within(dir: Option<&std::path::Path>, path: *const c_char) -> bool {
+    let Some(dir) = dir else {
         return false;
-    }
-    let d = CStr::from_ptr(dir).to_bytes();
+    };
+    let d = crate::glib::path_bytes(dir);
     let pb = CStr::from_ptr(path).to_bytes();
     d.starts_with(pb) && (d.len() == pb.len() || d[pb.len()] == b'/')
 }
@@ -737,7 +745,7 @@ pub unsafe extern "C" fn canvas_view_close_path(app: *mut AppData, path: *const 
             continue;
         }
         let p = page_of_root(ptr_index::<Widget>((*app).canvas_pages.cast(), i));
-        if !p.is_null() && (*p).closed == 0 && dir_within((*p).dir, path) {
+        if !p.is_null() && (*p).closed == 0 && dir_within((*p).dir.as_deref(), path) {
             close_page(p);
             closed = true;
         }
@@ -753,21 +761,22 @@ pub unsafe extern "C" fn canvas_view_path_moved(app: *mut AppData, old_path: *co
         return;
     }
     let old_len = libc::strlen(old_path);
-    let new_len = libc::strlen(new_path);
+    let new_b = CStr::from_ptr(new_path).to_bytes();
     for root in pages(app) {
         let p = page_of_root(root);
-        if p.is_null() || (*p).closed != 0 || !dir_within((*p).dir, old_path) {
+        if p.is_null() || (*p).closed != 0 || !dir_within((*p).dir.as_deref(), old_path) {
             continue;
         }
-        let dir = gl::g_strconcat(new_path, (*p).dir.add(old_len), null::<c_char>());
-        gl::g_free((*p).dir.cast());
-        (*p).dir = dir;
+        let old = crate::glib::path_bytes(&(*p).dir.clone().unwrap_or_default()).into_owned();
+        let rest = &old[old_len..];
+        let dir = crate::glib::path_from_bytes(&[new_b, rest].concat());
+        (*p).dir = Some(dir.clone());
         let mut c = gtk::gtk_widget_get_first_child((*p).surface);
         while !c.is_null() {
-            canvas_item_set_dir(canvas_item_of(c), Some(&c_path((*p).dir)));
+            canvas_item_set_dir(canvas_item_of(c), Some(&dir));
             c = gtk::gtk_widget_get_next_sibling(c);
         }
-        if *(*p).dir.add(new_len) == 0 {
+        if rest.is_empty() {
             set_title(p, title);
         }
     }
@@ -801,7 +810,7 @@ pub unsafe extern "C" fn canvas_view_close_shown(app: *mut AppData) -> Gboolean 
 pub unsafe extern "C" fn canvas_view_claims_key(app: *mut AppData, keyval: c_uint, state: gdk::GdkModifierType)
                                                 -> Gboolean {
     let p = if app.is_null() { null_mut() } else { focused_page(app) };
-    (!p.is_null() && !(*p).dir.is_null() && canvas_keys_zoom_step(keyval, state) != c_int::MIN) as Gboolean
+    (!p.is_null() && (*p).dir.is_some() && canvas_keys_zoom_step(keyval, state) != c_int::MIN) as Gboolean
 }
 
 /// # Safety

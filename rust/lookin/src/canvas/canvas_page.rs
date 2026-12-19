@@ -22,7 +22,6 @@ use crate::glib::Gboolean;
 use gtk4::glib::object::ObjectType;
 use gtk4::prelude::WidgetExt;
 use gtk4::ffi as gtk;
-use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as gl;
 use gtk4::glib::gobject_ffi as gobject;
 use std::collections::{HashMap, HashSet};
@@ -42,19 +41,11 @@ extern "C" {
     fn g_log(domain: *const c_char, level: c_int, format: *const c_char, ...);
 }
 
-unsafe fn error_message(error: *mut gl::GError) -> *const c_char {
-    if error.is_null() {
-        c"".as_ptr()
-    } else {
-        (*error).message
-    }
-}
-
-unsafe fn clear_error(error: &mut *mut gl::GError) {
-    if !(*error).is_null() {
-        gl::g_error_free(*error);
-        *error = null_mut();
-    }
+/// A warning of the default domain (as g_warning() in C)
+fn warn(message: &str) {
+    let m = crate::glib::cstring(message.as_bytes());
+    // SAFETY: a format and a C string for its %s
+    unsafe { g_log(null(), LOG_LEVEL_WARNING, c"%s".as_ptr(), m.as_ptr()) };
 }
 
 /// g_clear_weak_pointer(&p->last_focus)
@@ -87,7 +78,8 @@ unsafe fn items(p: *mut CanvasPage) -> Vec<*mut CanvasItem> {
 pub unsafe extern "C" fn canvas_page_new(app: *mut AppData) -> *mut CanvasPage {
     Box::into_raw(Box::new(CanvasPage {
         app,
-        dir: null_mut(),
+        dir: None,
+        dir_c: None,
         root: null_mut(),
         title: null_mut(),
         tab_label: null_mut(),
@@ -172,7 +164,6 @@ pub unsafe extern "C" fn canvas_page_free(p: *mut CanvasPage) {
         gobject::g_object_unref((*p).tab_label.cast());
         (*p).tab_label = null_mut();
     }
-    gl::g_free((*p).dir.cast());
     drop(Box::from_raw(p));
 }
 
@@ -607,7 +598,7 @@ pub unsafe fn canvas_page_state(p: *mut CanvasPage) -> String {
 /// # Safety
 /// `p` a page with its widgets.
 pub unsafe extern "C" fn canvas_page_remember(p: *mut CanvasPage) {
-    if (*p).loading != 0 || (*p).dir.is_null() {
+    if (*p).loading != 0 || (*p).dir.is_none() {
         return;
     }
     let state = canvas_page_state(p);
@@ -621,13 +612,13 @@ pub unsafe extern "C" fn canvas_page_save_now(p: *mut CanvasPage) -> Gboolean {
         gl::g_source_remove((*p).save_source);
         (*p).save_source = 0;
     }
-    if (*p).dirty == 0 || (*p).dir.is_null() || (*p).closed != 0 {
+    if (*p).dirty == 0 || (*p).dir.is_none() || (*p).closed != 0 {
         return TRUE;
     }
     let doc = canvas_items_to_doc((*p).surface);
-    if let Err(error) = doc.save(&c_path((*p).dir)) {
-        let message = crate::glib::cstring(error.message().as_bytes());
-        g_log(null(), LOG_LEVEL_WARNING, c"canvas: cannot save %s: %s".as_ptr(), (*p).dir, message.as_ptr());
+    let dir = (*p).dir.clone().unwrap_or_default();
+    if let Err(error) = doc.save(&dir) {
+        warn(&format!("canvas: cannot save {}: {}", dir.display(), error.message()));
         return FALSE;
     }
     (*p).dirty = FALSE;
@@ -635,7 +626,7 @@ pub unsafe extern "C" fn canvas_page_save_now(p: *mut CanvasPage) -> Gboolean {
     // The preview of this note shows the saved page (the file watcher only
     // sees the note's folder, not page.xml in it)
     let row = if (*p).app.is_null() { null_mut() } else { tree_nav_selected((*p).app) };
-    if !row.is_null() && gl::g_strcmp0((*row).path, (*p).dir) == 0 {
+    if !row.is_null() && crate::glib::cstr((*row).path) == Some(&*crate::glib::path_bytes(&dir)) {
         app_emit((*p).app, APP_EVENT_PREVIEW_STALE);
     }
     TRUE
@@ -651,7 +642,7 @@ unsafe extern "C" fn on_save_timeout(data: gl::gpointer) -> gl::gboolean {
 /// # Safety
 /// `p` a page with its widgets.
 pub unsafe extern "C" fn canvas_page_schedule_save(p: *mut CanvasPage) {
-    if (*p).loading != 0 || (*p).dir.is_null() {
+    if (*p).loading != 0 || (*p).dir.is_none() {
         return;
     }
     (*p).dirty = TRUE;
@@ -666,10 +657,10 @@ pub unsafe extern "C" fn canvas_page_schedule_save(p: *mut CanvasPage) {
 /// # Safety
 /// `p` a page with its widgets.
 pub unsafe extern "C" fn canvas_page_prune_media(p: *mut CanvasPage) {
-    if (*p).dir.is_null() || (*p).closed != 0 {
+    if (*p).dir.is_none() || (*p).closed != 0 {
         return;
     }
-    canvas_items_to_doc((*p).surface).prune_media(&c_path((*p).dir));
+    canvas_items_to_doc((*p).surface).prune_media((*p).dir.as_deref().unwrap_or(std::path::Path::new("")));
 }
 
 /// Text typed or a table cell edited: their own widgets undo it
@@ -716,7 +707,7 @@ unsafe fn connect_object<F: Copy>(object: *mut c_void, signal: &CStr, handler: F
 /// A block of the note (loading), or a new one: given a new id
 unsafe fn add_item(p: *mut CanvasPage, b: &CanvasBlock) -> *mut CanvasItem {
     let id = if (*p).loading != 0 { 0 } else { next_id(p) };
-    let it = canvas_item_add(p, (*p).surface, (*p).dir, b, Some(on_item_changed_notify), (*p).loading);
+    let it = canvas_item_add(p, (*p).surface, (*p).dir.clone().as_deref(), b, Some(on_item_changed_notify), (*p).loading);
     if !it.is_null() && id > 0 {
         (*it).id = id;
     }
@@ -759,23 +750,19 @@ unsafe fn add_blocks(p: *mut CanvasPage, doc: &CanvasDoc) {
 
 /// # Safety
 /// `p` a page with its widgets; `dir` a note folder; `title` NULL or text.
-pub unsafe extern "C" fn canvas_page_load(p: *mut CanvasPage, dir: *const c_char, title: *const c_char) {
+pub unsafe fn canvas_page_load(p: *mut CanvasPage, dir: &std::path::Path, title: *const c_char) {
     canvas_page_save_now(p);
     canvas_page_prune_media(p);
     (*p).history.clear();
     (*p).generation = (*p).generation.wrapping_add(1);
     (*p).loading = TRUE;
     clear_surface(p);
-    gl::g_free((*p).dir.cast());
-    (*p).dir = gl::g_strdup(dir);
+    (*p).dir = Some(dir.to_path_buf());
     gtk::gtk_label_set_text((*p).title.cast(), if title.is_null() { c"".as_ptr() } else { title });
 
-    match CanvasDoc::load(&c_path(dir)) {
+    match CanvasDoc::load(dir) {
         Ok(doc) => add_blocks(p, &doc),
-        Err(error) => {
-            let message = crate::glib::cstring(error.message().as_bytes());
-            g_log(null(), LOG_LEVEL_WARNING, c"canvas: cannot read %s: %s".as_ptr(), dir, message.as_ptr());
-        }
+        Err(error) => warn(&format!("canvas: cannot read {}: {}", dir.display(), error.message())),
     }
     (*p).loading = FALSE;
     (*p).dirty = FALSE;
@@ -853,60 +840,53 @@ pub unsafe fn canvas_page_selected_doc(p: *mut CanvasPage) -> CanvasDoc {
     CanvasDoc { blocks }
 }
 
-/// A picture of the note in from_dir copied into this one: the new src
-/// (free it), or NULL if it cannot be copied
-unsafe fn copy_picture(p: *mut CanvasPage, from_dir: *const c_char, src: *const c_char) -> *mut c_char {
-    let dot = libc::strrchr(src, b'.' as c_int);
-    let ext = if dot.is_null() { "png".to_string() } else { c_text(dot.add(1)) };
-    let mut dest_src = crate::glib::strdup(canvas_doc_new_media_path(&c_path((*p).dir), &ext).as_bytes());
-    let from = gl::g_build_filename(from_dir, src, null::<c_char>());
-    let to = gl::g_build_filename((*p).dir, dest_src, null::<c_char>());
-    let media = gl::g_path_get_dirname(to);
-    gl::g_mkdir_with_parents(media, 0o755);
-    let a = gio::g_file_new_for_path(from);
-    let b = gio::g_file_new_for_path(to);
-    let mut error: *mut gl::GError = null_mut();
-    if gio::g_file_copy(a, b, gio::G_FILE_COPY_NONE, null_mut(), None, null_mut(), &mut error) == 0 {
-        g_log(null(), LOG_LEVEL_WARNING, c"canvas: cannot copy the picture %s: %s".as_ptr(), from,
-              error_message(error));
-        gl::g_free(dest_src.cast());
-        dest_src = null_mut();
+/// A picture of the note in from_dir copied into the note in dir: the
+/// new src, or None if it cannot be copied
+fn copy_picture(dir: &std::path::Path, from_dir: &std::path::Path, src: &str) -> Option<String> {
+    use gtk4::gio::prelude::FileExt;
+    let ext = src.rsplit_once('.').map_or("png", |(_, e)| e);
+    let dest_src = canvas_doc_new_media_path(dir, ext);
+    let from = from_dir.join(src);
+    let to = dir.join(&dest_src);
+    if let Some(media) = to.parent() {
+        let _ = std::fs::create_dir_all(media);
     }
-    clear_error(&mut error);
-    gobject::g_object_unref(a.cast());
-    gobject::g_object_unref(b.cast());
-    gl::g_free(media.cast());
-    gl::g_free(to.cast());
-    gl::g_free(from.cast());
-    dest_src
+    let copied = gtk4::gio::File::for_path(&from).copy(&gtk4::gio::File::for_path(&to), gtk4::gio::FileCopyFlags::NONE,
+                                                         gtk4::gio::Cancellable::NONE, None);
+    match copied {
+        Ok(()) => Some(dest_src),
+        Err(error) => {
+            warn(&format!("canvas: cannot copy the picture {}: {}", from.display(), error.message()));
+            None
+        }
+    }
 }
 
 /// Add copies of the blocks of doc, moved by (dx, dy), and select them;
 /// returns how many
 ///
 /// # Safety
-/// `p` a page with its widgets, `doc` NULL or a document, `from_dir` NULL
-/// or a folder.
+/// `p` a page with its widgets.
 pub unsafe fn canvas_page_add_copies(p: *mut CanvasPage, doc: &CanvasDoc, dx: c_int, dy: c_int,
-                                     from_dir: *const c_char) -> c_uint {
-    if (*p).dir.is_null() || doc.blocks.is_empty() {
+                                     from_dir: Option<&std::path::Path>) -> c_uint {
+    let Some(dir) = (*p).dir.clone() else {
+        return 0;
+    };
+    if doc.blocks.is_empty() {
         return 0;
     }
-    let other_note = !from_dir.is_null() && gl::g_strcmp0(from_dir, (*p).dir) != 0;
+    let other = from_dir.filter(|&f| f != dir);
     canvas_page_remember(p);
     canvas_page_selection_clear(p);
     let mut ids: HashMap<c_int, c_int> = HashMap::new(); // old id -> new id
     let mut added = Vec::new();
     for b in &doc.blocks {
         let mut b = b.clone();
-        if b.kind == CANVAS_BLOCK_IMAGE && other_note {
-            let src_c = crate::glib::cstring(b.src.as_bytes());
-            let src = copy_picture(p, from_dir, src_c.as_ptr());
-            if src.is_null() {
+        if let (CANVAS_BLOCK_IMAGE, Some(from_dir)) = (b.kind, other) {
+            let Some(src) = copy_picture(&dir, from_dir, &b.src) else {
                 continue;
-            }
-            b.src = c_text(src);
-            gl::g_free(src.cast());
+            };
+            b.src = src;
         }
         b.x = (b.x + dx).max(0);
         b.y = (b.y + dy).max(0);
@@ -1154,14 +1134,14 @@ unsafe fn on_crop_applied(x: f64, y: f64, w: f64, h: f64, frame: *mut Widget) {
 /// # Safety
 /// `p` a page with its widgets, `it` NULL or an item.
 pub unsafe extern "C" fn canvas_page_open_crop(p: *mut CanvasPage, it: *mut CanvasItem) {
-    if it.is_null() || (*it).kind != CANVAS_BLOCK_IMAGE || (*p).dir.is_null() {
+    if it.is_null() || (*it).kind != CANVAS_BLOCK_IMAGE || (*p).dir.is_none() {
         return;
     }
     let root = gtk::gtk_widget_get_root((*p).root);
     if root.is_null() {
         return;
     }
-    let full = c_path((*p).dir).join(&(*it).src);
+    let full = (*p).dir.clone().unwrap_or_default().join(&(*it).src);
     let root: gtk4::Root = gtk4::glib::translate::from_glib_none(root);
     let frame: gtk4::Widget = gtk4::glib::translate::from_glib_none((*it).frame);
     // SAFETY: the frame, held by the callback, owns the item

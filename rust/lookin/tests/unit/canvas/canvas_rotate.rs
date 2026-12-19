@@ -194,11 +194,10 @@ fn not_shown() {
         canvas_rotate_update((*p).rotate.cast());
         assert!(handle(&t).is_null());
         (*p).closed = 0;
-        let dir = (*p).dir;
-        (*p).dir = null_mut();
+        let dir = (*p).dir.take();
         canvas_rotate_update((*p).rotate.cast());
         assert!(handle(&t).is_null());
-        (*p).dir = dir;
+        (*p).dir = dir.clone();
         // Shown, then the shape locked: gone on the next frames
         canvas_rotate_update((*p).rotate.cast());
         assert!(!handle(&t).is_null());

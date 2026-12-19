@@ -108,7 +108,7 @@ fn m(it: *mut CanvasItem) -> &'static mut CanvasItem {
 
 fn add(p: &Page, b: &CanvasBlock, n: isize) -> *mut CanvasItem {
     // SAFETY: the page's surface, a block of its document
-    unsafe { canvas_item_add(n as *mut CanvasPage, p.fixed, c"/nonexistent".as_ptr(), b, Some(on_change), 1) }
+    unsafe { canvas_item_add(n as *mut CanvasPage, p.fixed, Some(std::path::Path::new("/nonexistent")), b, Some(on_change), 1) }
 }
 
 /// The children of w of type t, in order
@@ -598,7 +598,7 @@ fn others() {
         let b = (*p.doc).add_text(0, 0, 100, "x");
         (*b).kind = 9;
         assert!(add(&p, b, 8).is_null());
-        assert!(canvas_item_add(null_mut(), null_mut(), null(), b, None, 0).is_null());
+        assert!(canvas_item_add(null_mut(), null_mut(), None, b, None, 0).is_null());
         page_show(&p);
         assert_eq!(calls(), "");
 
@@ -660,7 +660,6 @@ fn more() {
     std::fs::create_dir_all(&media).unwrap();
     let png = media.join("two.png");
     let png_c = cstr(png.to_str().unwrap());
-    let dir_c = cstr(dir.to_str().unwrap());
     // SAFETY: the page's document, its blocks, items and widgets; a 2 x 1
     // pixbuf
     unsafe {
@@ -675,7 +674,7 @@ fn more() {
         (*b).crop_w = 0.5;
         (*b).crop_y = 0.0;
         (*b).crop_h = 1.0;
-        let pic = canvas_item_add(1 as *mut CanvasPage, p.fixed, dir_c.as_ptr(), b, Some(on_change), 1);
+        let pic = canvas_item_add(1 as *mut CanvasPage, p.fixed, Some(&dir), b, Some(on_change), 1);
         let pi = m(pic);
         assert_eq!(pi.h, MIN_IMAGE_SIZE);
         // A shape narrower than 16, a diamond: turned

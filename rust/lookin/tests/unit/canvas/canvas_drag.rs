@@ -333,12 +333,11 @@ fn tools() {
         assert_eq!((*p).tool, CANVAS_TOOL_ERASER);
         // No note: the tools do nothing
         canvas_page_set_tool(p, CANVAS_TOOL_RECT);
-        let dir = (*p).dir;
-        (*p).dir = null_mut();
+        let dir = (*p).dir.take();
         begin(&t, 250.0, 220.0);
         assert!((*p).draw_item.is_null());
         end(&t, 0.0, 0.0);
-        (*p).dir = dir;
+        (*p).dir = dir.clone();
         assert_eq!(n_items(&t), n - 1);
     }
     page_test_close(t);
@@ -581,13 +580,12 @@ fn page_clicks() {
         assert_eq!(n_items(&t), n + 1);
         canvas_page_set_tool(p, CANVAS_TOOL_SELECT);
         // No note: nothing
-        let dir = (*p).dir;
-        (*p).dir = null_mut();
+        let dir = (*p).dir.take();
         pressed(&t, 2, 310.0, 200.0);
         begin(&t, 310.0, 200.0);
         assert_eq!((*p).band_pending, 0);
         end(&t, 0.0, 0.0);
-        (*p).dir = dir;
+        (*p).dir = dir.clone();
         assert_eq!(n_items(&t), n + 1);
         // The pointer over the page, then gone
         let motion = controller(&t, g::gtk_event_controller_motion_get_type(), 0);

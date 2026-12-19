@@ -189,19 +189,19 @@ fn save_close() {
         rename(&dir_s, &moved);
         let (d, m) = (cstr(&dir_s), cstr(&moved));
         canvas_view_path_moved(app, d.as_ptr(), m.as_ptr(), c"Moved".as_ptr());
-        assert_eq!(borrowed((*p).dir), Some(moved.as_str()));
+        assert_eq!((*p).dir.as_deref().and_then(std::path::Path::to_str), Some(moved.as_str()));
         assert_eq!(label_text((*p).title), Some("Moved"));
         let base2 = format!("{base_s}-2");
         rename(&base_s, &base2);
         let (b, b2) = (cstr(&base_s), cstr(&base2));
         canvas_view_path_moved(app, b.as_ptr(), b2.as_ptr(), c"Parent".as_ptr());
         let want = format!("{base2}{}", &moved[base_s.len()..]);
-        assert_eq!(borrowed((*p).dir), Some(want.as_str()));
+        assert_eq!((*p).dir.as_deref().and_then(std::path::Path::to_str), Some(want.as_str()));
         assert_eq!(label_text((*p).title), Some("Moved")); // not the note itself
         // A path that is a prefix but no folder of it: nothing
         let half = cstr(&want[..want.len() - 2]);
         canvas_view_path_moved(app, half.as_ptr(), c"/elsewhere".as_ptr(), c"No".as_ptr());
-        assert_eq!(borrowed((*p).dir), Some(want.as_str()));
+        assert_eq!((*p).dir.as_deref().and_then(std::path::Path::to_str), Some(want.as_str()));
         assert_eq!(canvas_view_close_path(app, half.as_ptr()), 0);
         // Saved there
         canvas_page_move_selected(p, 8, 0);
