@@ -2,7 +2,6 @@
 
 use super::vim_motion::{cls_at, find_partner, is_blank, line_end, line_is_blank, on_newline, sentence, sentence_starts_at};
 use super::vim_text::{at_line, at_offset, buf_slice, end_of, push_char, start_of, It};
-use crate::glib::Gboolean;
 use gtk4::ffi as gtk;
 use gtk4::glib::ffi as glib;
 use std::ffi::c_int;
@@ -464,26 +463,4 @@ pub unsafe fn textobj(buf: *mut gtk::GtkTextBuffer, obj: u32, around: bool, mut 
         't' => textobj_tag(buf, around, count, start, end),
         _ => false,
     }
-}
-
-/// # Safety
-/// `buf` is the buffer of start and end; `linewise` NULL or valid.
-pub unsafe extern "C" fn vim_textobj(
-    buf: *mut gtk::GtkTextBuffer,
-    obj: u32,
-    around: Gboolean,
-    count: c_int,
-    start: *mut gtk::GtkTextIter,
-    end: *mut gtk::GtkTextIter,
-    linewise: *mut Gboolean,
-) -> Gboolean {
-    let (mut s, mut e) = (It::of(start), It::of(end));
-    let mut lw = false;
-    let ok = textobj(buf, obj, around != 0, count, &mut s, &mut e, &mut lw);
-    *start = s.0;
-    *end = e.0;
-    if !linewise.is_null() {
-        *linewise = lw as Gboolean;
-    }
-    ok as Gboolean
 }

@@ -14,7 +14,8 @@ use lookin::vim::vim_motion::{
     vim_motion_find_char, vim_motion_match_pair, vim_motion_paragraph, vim_motion_sentence, vim_motion_unmatched,
     vim_motion_word_backward, vim_motion_word_end, vim_motion_word_end_backward, vim_motion_word_forward,
 };
-use lookin::vim::vim_motion_textobj::vim_textobj;
+use lookin::vim::vim_motion_textobj::textobj as vim_textobj;
+use lookin::vim::vim_text::It;
 use std::ffi::c_int;
 use std::ptr::null_mut;
 
@@ -238,12 +239,12 @@ fn paragraphs_sentences() {
 fn textobj(text: &str, obj: char, around: bool, count: c_int) -> Option<String> {
     let mut a = new_iter();
     let buf = buffer_with(text, &mut a);
-    let mut b = a;
-    let mut lw = 0;
+    let (mut a, mut b) = (It(a), It(a));
+    let mut lw = false;
     // SAFETY: iterators of the live buffer; the slice handed over
     let out = unsafe {
-        if vim_textobj(buf.cast(), obj as u32, around.into(), count, &mut a, &mut b, &mut lw) != 0 {
-            owned(gtk_text_iter_get_slice(&a, &b))
+        if vim_textobj(buf.cast(), obj as u32, around, count, &mut a, &mut b, &mut lw) {
+            owned(gtk_text_iter_get_slice(&a.0, &b.0))
         } else {
             None
         }
