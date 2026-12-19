@@ -46,11 +46,6 @@ const SCROLL_WATCH_KEY: &CStr = c"editor-scroll-watch";
 const SCROLL_WATCH_FRAMES: c_uint = 60;
 const BUTTONS_MASK: c_uint = gdk::GDK_BUTTON1_MASK | gdk::GDK_BUTTON2_MASK | gdk::GDK_BUTTON3_MASK;
 
-#[cfg(have_gsv)]
-extern "C" {
-    fn gtk_source_view_new_with_buffer(buffer: *mut gtk::GtkTextBuffer) -> *mut gtk::GtkWidget;
-}
-
 unsafe fn data(o: *mut c_void, key: &CStr) -> *mut c_void {
     gobject::g_object_get_data(o.cast(), key.as_ptr())
 }
@@ -410,10 +405,20 @@ pub unsafe extern "C" fn editor_view_watch_scroll(tab: *mut EditorTab, follow_cu
 /// `app` is the application, `tab` a new editor tab, `buffer` its buffer
 /// (a GtkSourceBuffer with GtkSourceView).
 pub unsafe extern "C" fn editor_view_build(app: *mut AppData, tab: *mut EditorTab, buffer: *mut gtk::GtkTextBuffer) {
+    crate::gtk_glue::adopt();
+    let gbuffer: gtk4::glib::translate::Borrowed<gtk4::TextBuffer> = gtk4::glib::translate::from_glib_borrow(buffer);
     #[cfg(have_gsv)]
-    let view = gtk_source_view_new_with_buffer(buffer);
+    let view = crate::gtk_glue::to_c(match gtk4::prelude::Cast::downcast_ref::<sourceview5::Buffer>(&*gbuffer) {
+        Some(source) => sourceview5::View::with_buffer(source),
+        None => {
+            use gtk4::prelude::*;
+            let view = sourceview5::View::new();
+            view.set_buffer(Some(&*gbuffer)); // GtkSourceView complains, as the C did
+            view
+        }
+    });
     #[cfg(not(have_gsv))]
-    let view = gtk::gtk_text_view_new_with_buffer(buffer);
+    let view = crate::gtk_glue::to_c(gtk4::TextView::with_buffer(&*gbuffer));
     let tv = view as *mut gtk::GtkTextView;
     gtk::gtk_text_view_set_editable(tv, TRUE);
     gtk::gtk_text_view_set_cursor_visible(tv, TRUE);
