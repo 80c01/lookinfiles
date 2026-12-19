@@ -510,3 +510,239 @@ pub unsafe extern "C" fn explorer_row_find_by_path(from: Row, path: *const c_cha
     }
     explorer_row_find(from, match_path, path.cast_mut().cast())
 }
+
+pub use gobj::RowObj;
+
+/// The safe API: a counted reference to a row, its fields as owned values,
+/// its tree through the functions above (a live row satisfies their
+/// contracts)
+impl RowObj {
+    /// The row behind a raw pointer (a new reference), None for NULL
+    ///
+    /// # Safety
+    /// `p` NULL or a live row.
+    pub unsafe fn from_raw(p: *mut ExplorerRow) -> Option<RowObj> {
+        if p.is_null() {
+            None
+        } else {
+            Some(::glib::translate::from_glib_none(p))
+        }
+    }
+
+    /// The raw pointer, for the functions still taking one (valid while a
+    /// reference to the row is held)
+    pub fn as_raw(&self) -> *mut ExplorerRow {
+        ::glib::translate::ToGlibPtr::to_glib_none(self).0
+    }
+
+    /// A new root (a container with no parent)
+    pub fn new_root() -> RowObj {
+        // SAFETY: a new row, its reference handed over
+        unsafe { ::glib::translate::from_glib_full(explorer_row_new_root()) }
+    }
+
+    fn data(&self) -> &ExplorerRow {
+        // SAFETY: the instance struct of a live row
+        unsafe { &*self.as_raw() }
+    }
+
+    fn bytes_of(p: *const c_char) -> Vec<u8> {
+        // SAFETY: the fields are C strings, never NULL while the row lives
+        unsafe { glib::cstr(p) }.unwrap_or_default().to_vec()
+    }
+
+    fn text_of(p: *const c_char) -> String {
+        String::from_utf8_lossy(&Self::bytes_of(p)).into_owned()
+    }
+
+    /// The type ("dir", "file", "bookmark"...)
+    pub fn type_name(&self) -> String {
+        Self::text_of(self.data().type_)
+    }
+    pub fn name(&self) -> String {
+        Self::text_of(self.data().name)
+    }
+    pub fn name_bytes(&self) -> Vec<u8> {
+        Self::bytes_of(self.data().name)
+    }
+    pub fn label(&self) -> String {
+        Self::text_of(self.data().label)
+    }
+    pub fn path(&self) -> String {
+        Self::text_of(self.data().path)
+    }
+    /// The path's bytes (a file name need not be UTF-8)
+    pub fn path_bytes(&self) -> Vec<u8> {
+        Self::bytes_of(self.data().path)
+    }
+    pub fn icon_name(&self) -> String {
+        Self::text_of(self.data().icon_name)
+    }
+    pub fn glyph(&self) -> String {
+        Self::text_of(self.data().glyph)
+    }
+    pub fn badge(&self) -> String {
+        Self::text_of(self.data().badge)
+    }
+    pub fn loaded(&self) -> bool {
+        self.data().loaded != 0
+    }
+    pub fn bm_id(&self) -> c_uint {
+        self.data().bm_id
+    }
+    pub fn is_root(&self) -> bool {
+        self.data().is_root != 0
+    }
+    /// Has a children store (expandable)
+    pub fn is_container(&self) -> bool {
+        !self.data().children.is_null()
+    }
+
+    /// Of type `type_`
+    pub fn is(&self, type_: &str) -> bool {
+        // SAFETY: a C string field of a live row
+        unsafe { CStr::from_ptr(self.data().type_) }.to_bytes() == type_.as_bytes()
+    }
+    /// Its path is `path`
+    pub fn path_is(&self, path: impl AsRef<[u8]>) -> bool {
+        // SAFETY: a C string field of a live row
+        unsafe { CStr::from_ptr(self.data().path) }.to_bytes() == path.as_ref()
+    }
+
+    fn set_text(&self, setter: unsafe extern "C" fn(Row, *const c_char), v: &[u8]) {
+        let c = glib::cstring(v);
+        // SAFETY: a live row, a C string; the setters of this module
+        unsafe { setter(self.as_raw(), c.as_ptr()) }
+    }
+    pub fn set_label(&self, v: impl AsRef<[u8]>) {
+        self.set_text(explorer_row_set_label, v.as_ref())
+    }
+    pub fn set_badge(&self, v: impl AsRef<[u8]>) {
+        self.set_text(explorer_row_set_badge, v.as_ref())
+    }
+    pub fn set_icon_name(&self, v: impl AsRef<[u8]>) {
+        self.set_text(explorer_row_set_icon_name, v.as_ref())
+    }
+    pub fn set_glyph(&self, v: impl AsRef<[u8]>) {
+        self.set_text(explorer_row_set_glyph, v.as_ref())
+    }
+    pub fn set_loaded(&self, loaded: bool) {
+        // SAFETY: a live row
+        unsafe { explorer_row_set_loaded(self.as_raw(), loaded as Gboolean) }
+    }
+    pub fn set_bm_id(&self, id: c_uint) {
+        // SAFETY: a live row
+        unsafe { explorer_row_set_bm_id(self.as_raw(), id) }
+    }
+
+    pub fn n_children(&self) -> c_uint {
+        // SAFETY: a live row
+        unsafe { explorer_row_n_children(self.as_raw()) }
+    }
+    /// The child at `i` (None past the end)
+    pub fn child(&self, i: c_uint) -> Option<RowObj> {
+        // SAFETY: a live row; the child is held by its store
+        unsafe { Self::from_raw(explorer_row_child(self.as_raw(), i)) }
+    }
+    /// The children, in order
+    pub fn children(&self) -> Vec<RowObj> {
+        (0..self.n_children()).filter_map(|i| self.child(i)).collect()
+    }
+    /// The children's store (None for a leaf)
+    pub fn children_model(&self) -> Option<gio::ListStore> {
+        let s = self.data().children;
+        // SAFETY: the row's store, a new reference
+        (!s.is_null()).then(|| unsafe { ::glib::translate::from_glib_none(s) })
+    }
+    /// The parent, None at the top level (the root is not a parent)
+    pub fn parent(&self) -> Option<RowObj> {
+        // SAFETY: a live row; its parent outlives it in the tree
+        unsafe { Self::from_raw(explorer_row_get_parent(self.as_raw())) }
+    }
+    /// The parent, the root included
+    pub fn parent_or_root(&self) -> Option<RowObj> {
+        // SAFETY: the parent link of a live row (cleared when detached)
+        unsafe { Self::from_raw(self.data().parent) }
+    }
+    /// Its position among its parent's children
+    pub fn index(&self) -> Option<c_uint> {
+        // SAFETY: a live row
+        let i = unsafe { explorer_row_index(self.as_raw()) };
+        (i >= 0).then_some(i as c_uint)
+    }
+    pub fn depth(&self) -> c_uint {
+        // SAFETY: a live row
+        unsafe { explorer_row_depth(self.as_raw()) }
+    }
+    /// `self` is `ancestor` or below it
+    pub fn is_descendant(&self, ancestor: &RowObj) -> bool {
+        // SAFETY: live rows
+        unsafe { explorer_row_is_descendant(self.as_raw(), ancestor.as_raw()) != 0 }
+    }
+
+    fn insert_child(&self, position: c_uint, container: bool, type_: &str, name: &[u8], label: &[u8], path: &[u8]) -> Option<RowObj> {
+        if !self.is_container() {
+            return None;
+        }
+        let (t, n, l, p) = (glib::cstring(type_.as_bytes()), glib::cstring(name), glib::cstring(label), glib::cstring(path));
+        // SAFETY: a live row, C strings; the new row is held by its store
+        unsafe { Self::from_raw(insert_row(self.as_raw(), position, container as Gboolean, t.as_ptr(), n.as_ptr(), l.as_ptr(), p.as_ptr())) }
+    }
+    /// A new last child (a leaf); None when `self` is not a container
+    pub fn append(&self, type_: &str, name: impl AsRef<[u8]>, label: impl AsRef<[u8]>, path: impl AsRef<[u8]>) -> Option<RowObj> {
+        self.insert_child(c_uint::MAX, false, type_, name.as_ref(), label.as_ref(), path.as_ref())
+    }
+    /// A new last child that can have children
+    pub fn append_container(&self, type_: &str, name: impl AsRef<[u8]>, label: impl AsRef<[u8]>, path: impl AsRef<[u8]>) -> Option<RowObj> {
+        self.insert_child(c_uint::MAX, true, type_, name.as_ref(), label.as_ref(), path.as_ref())
+    }
+    /// A new child at `position` (clamped)
+    pub fn insert(&self, position: c_uint, container: bool, type_: &str, name: impl AsRef<[u8]>, label: impl AsRef<[u8]>, path: impl AsRef<[u8]>) -> Option<RowObj> {
+        self.insert_child(position, container, type_, name.as_ref(), label.as_ref(), path.as_ref())
+    }
+    /// Remove the child at `position`
+    pub fn remove_at(&self, position: c_uint) {
+        // SAFETY: a live row
+        unsafe { explorer_row_remove_at(self.as_raw(), position) }
+    }
+    /// Remove every child
+    pub fn remove_children(&self) {
+        // SAFETY: a live row
+        unsafe { explorer_row_remove_children(self.as_raw()) }
+    }
+    /// Remove the row from its parent
+    pub fn remove(&self) {
+        // SAFETY: a live row
+        unsafe { explorer_row_remove(self.as_raw()) }
+    }
+
+    /// The first row below `self` (depth first) for which `matcher` holds
+    pub fn find(&self, matcher: &mut dyn FnMut(&RowObj) -> bool) -> Option<RowObj> {
+        for i in 0..self.n_children() {
+            let Some(child) = self.child(i) else { continue };
+            if matcher(&child) {
+                return Some(child);
+            }
+            if let Some(found) = child.find(matcher) {
+                return Some(found);
+            }
+        }
+        None
+    }
+    /// The first row below `self` with this path
+    pub fn find_by_path(&self, path: impl AsRef<[u8]>) -> Option<RowObj> {
+        let path = path.as_ref();
+        self.find(&mut |r| r.path_is(path))
+    }
+
+    /// Run `f` on "changed"
+    pub fn connect_changed<F: Fn(&RowObj) + 'static>(&self, f: F) -> ::glib::SignalHandlerId {
+        use ::glib::prelude::*;
+        self.connect_local("changed", false, move |args| {
+            if let Ok(row) = args[0].get::<RowObj>() {
+                f(&row);
+            }
+            None
+        })
+    }
+}

@@ -18,6 +18,7 @@ pub const SUITE: Suite = Suite {
         ("index_after_moves", index_after_moves),
         ("find", find),
         ("changed_signal", changed_signal),
+        ("safe_api", safe_api),
     ],
     ..Suite::BASE
 };
@@ -352,4 +353,60 @@ fn index_after_moves() {
 unsafe extern "C" fn unref_item(p: *mut std::ffi::c_void) {
     // SAFETY: a row reference of the array
     unsafe { gobject::g_object_unref(p.cast()) };
+}
+
+/// The safe API: fields, tree walks, edits, lookup and "changed"
+fn safe_api() {
+    use gtk4::gio::prelude::ListModelExt;
+    let root = RowObj::new_root();
+    assert!(root.is_root() && root.is_container() && root.parent_or_root().is_none());
+    let d = root.append_container("dir", "d", "D", "/d").unwrap();
+    let f = d.append("file", "f.txt", "f.txt", b"/d/f.txt".as_slice()).unwrap();
+    assert!(f.append("file", "x", "x", "/x").is_none(), "a leaf takes no child");
+    assert!(d.is("dir") && !d.is("file") && f.path_is("/d/f.txt"));
+    assert_eq!((d.type_name(), d.name(), d.label(), d.path()), ("dir".into(), "d".into(), "D".into(), "/d".into()));
+    assert_eq!(f.path_bytes(), b"/d/f.txt");
+    assert_eq!(f.name_bytes(), b"f.txt");
+    assert!(d.parent().is_none(), "the root is no parent");
+    assert!(d.parent_or_root() == Some(root.clone()));
+    assert!(f.parent() == Some(d.clone()));
+    assert_eq!((f.depth(), d.depth()), (2, 1));
+    assert!(f.is_descendant(&d) && f.is_descendant(&root) && !d.is_descendant(&f));
+    let a = root.insert(0, false, "file", "a", "a", "/a").unwrap();
+    assert_eq!((a.index(), d.index()), (Some(0), Some(1)));
+    assert_eq!(root.children().iter().map(|r| r.name()).collect::<Vec<_>>(), ["a", "d"]);
+    assert_eq!(root.children_model().unwrap().n_items(), 2);
+    assert!(a.children_model().is_none());
+    assert!(root.child(5).is_none());
+    // Lookup
+    assert!(root.find_by_path("/d/f.txt") == Some(f.clone()));
+    assert!(root.find_by_path("/none").is_none());
+    assert!(root.find(&mut |r| r.is("file") && r.name() == "a") == Some(a.clone()));
+    // Fields and "changed" (only on a change)
+    let n = std::rc::Rc::new(std::cell::Cell::new(0));
+    let n2 = n.clone();
+    f.connect_changed(move |_| n2.set(n2.get() + 1));
+    f.set_label("F");
+    f.set_label("F");
+    f.set_badge("M");
+    f.set_icon_name("text-x-generic");
+    f.set_glyph("unknown");
+    assert_eq!((f.label(), f.badge(), f.icon_name(), f.glyph()), ("F".into(), "M".into(), "text-x-generic".into(), "unknown".into()));
+    assert_eq!(n.get(), 4);
+    f.set_loaded(false);
+    f.set_bm_id(7);
+    assert!(!f.loaded() && f.bm_id() == 7);
+    // Raw round trip
+    // SAFETY: a live row
+    assert!(unsafe { RowObj::from_raw(f.as_raw()) } == Some(f.clone()));
+    // SAFETY: NULL
+    assert!(unsafe { RowObj::from_raw(null_mut()) }.is_none());
+    // Removal: the rows held stay usable, detached
+    f.remove();
+    assert!(d.n_children() == 0 && f.parent_or_root().is_none() && f.index().is_none());
+    root.remove_at(0);
+    assert!(a.parent_or_root().is_none());
+    root.remove_children();
+    assert_eq!(root.n_children(), 0);
+    assert!(d.parent_or_root().is_none());
 }
