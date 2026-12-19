@@ -625,9 +625,9 @@ pub unsafe extern "C" fn games_launch(app: *mut AppData, game_id: *const c_char)
         b"game:space_commander" => (game_space_create_tab(app), c"Space Commander".into()),
         b"game:street_fighter" => (game_fighter_create_tab(app), c"Street Fighter".into()),
         b"game:chess" => (game_chess_create_tab(app), tr("Chess")),
-        b"game:cards_blackjack" => (game_cards_create_tab(app, c"blackjack".as_ptr()), c"Blackjack".into()),
-        b"game:cards_solitaire" => (game_cards_create_tab(app, c"solitaire".as_ptr()), tr("Solitaire")),
-        b"game:cards_memory" => (game_cards_create_tab(app, c"memory".as_ptr()), tr("Memory Match")),
+        b"game:cards_blackjack" => (game_cards_create_tab(app, Some("blackjack")), c"Blackjack".into()),
+        b"game:cards_solitaire" => (game_cards_create_tab(app, Some("solitaire")), tr("Solitaire")),
+        b"game:cards_memory" => (game_cards_create_tab(app, Some("memory")), tr("Memory Match")),
         b"game:zork" => (game_zork_create_tab(app), c"Zork".into()),
         _ => return,
     };

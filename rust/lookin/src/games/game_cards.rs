@@ -11,27 +11,20 @@
 use crate::games::game_rand::game_rand;
 use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB};
 use crate::core::app_types::AppData;
-use crate::theme::fonts::fonts_family;
+use crate::gtk_glue::{set_data_ptr, set_rust_data, to_c};
+use crate::theme::fonts::{fonts_family, FONT_UI};
 use crate::theme::palette::{palette_rgb, PAL_ANSI_BLACK, PAL_ICON_RED};
-use gtk4::cairo::ffi as cairo;
-use gtk4::ffi as gtk;
-use gtk4::gdk::ffi as gdk;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use gtk4::pango::ffi as pango;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
+use gtk4 as gtk;
+use gtk4::cairo;
+use gtk4::gdk;
+use gtk4::glib;
+use gtk4::pango;
+use gtk4::prelude::*;
+use std::cell::RefCell;
+use std::ffi::c_int;
+use std::rc::{Rc, Weak};
 
-type Widget = gtk::GtkWidget;
-type Gboolean = glib::gboolean;
-const TRUE: Gboolean = 1;
-const FALSE: Gboolean = 0;
-use crate::theme::fonts::FONT_UI;
-
-// (untyped, as the other modules declare them)
-extern "C" {
-    fn pango_cairo_create_layout(cr: *mut c_void) -> *mut c_void;
-    fn pango_cairo_show_layout(cr: *mut c_void, layout: *mut c_void);
-}
+type Widget = gtk::ffi::GtkWidget;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Subgame {
@@ -68,9 +61,6 @@ impl CardPile {
 }
 
 struct CardsGame {
-    app: *mut AppData,
-    drawing_area: *mut Widget,
-    subgame_label: *mut Widget,
     kind: Subgame,
 
     // Blackjack
@@ -84,7 +74,7 @@ struct CardsGame {
     bj_chips: i32,
     bj_bet: i32,
     bj_round_active: bool,
-    bj_status: &'static CStr,
+    bj_status: &'static str,
 
     // Solitaire
     sol_tableau: [CardPile; 7],
@@ -161,7 +151,7 @@ impl CardsGame {
 
     fn bj_deal(&mut self) {
         if self.bj_chips < self.bj_bet {
-            self.bj_status = c"Not enough chips to bet!";
+            self.bj_status = "Not enough chips to bet!";
             return;
         }
         init_deck_52(&mut self.deck);
@@ -184,13 +174,13 @@ impl CardsGame {
             self.bj_dealer_revealed = true;
             self.bj_round_active = false;
             if bj_calc_hand(&self.bj_dealer[..self.bj_dealer_count]) == 21 {
-                self.bj_status = c"Push! Both have Blackjack!";
+                self.bj_status = "Push! Both have Blackjack!";
             } else {
                 self.bj_chips += (self.bj_bet as f32 * 1.5f32) as i32;
-                self.bj_status = c"Blackjack! You win 3:2 payout!";
+                self.bj_status = "Blackjack! You win 3:2 payout!";
             }
         } else {
-            self.bj_status = c"Hit or Stand?";
+            self.bj_status = "Hit or Stand?";
         }
     }
 
@@ -207,9 +197,9 @@ impl CardsGame {
             self.bj_dealer_revealed = true;
             self.bj_round_active = false;
             self.bj_chips -= self.bj_bet;
-            self.bj_status = c"Bust! You went over 21!";
+            self.bj_status = "Bust! You went over 21!";
         } else if psum == 21 {
-            self.bj_status = c"21! Click Stand to hold.";
+            self.bj_status = "21! Click Stand to hold.";
         }
     }
 
@@ -233,15 +223,15 @@ impl CardsGame {
 
         if dsum > 21 {
             self.bj_chips += self.bj_bet;
-            self.bj_status = c"Dealer busts! You win!";
+            self.bj_status = "Dealer busts! You win!";
         } else if psum > dsum {
             self.bj_chips += self.bj_bet;
-            self.bj_status = c"You win!";
+            self.bj_status = "You win!";
         } else if dsum > psum {
             self.bj_chips -= self.bj_bet;
-            self.bj_status = c"Dealer wins!";
+            self.bj_status = "Dealer wins!";
         } else {
-            self.bj_status = c"Push (Tie)! Bet returned.";
+            self.bj_status = "Push (Tie)! Bet returned.";
         }
     }
 
@@ -388,81 +378,67 @@ fn suit_to_str(suit: i32) -> &'static str {
     }
 }
 
-unsafe fn draw_playing_card(cr: *mut cairo::cairo_t, x: f32, y: f32, w: f32, h: f32, c: &Card, selected: bool) {
+fn draw_playing_card(cr: &cairo::Context, x: f32, y: f32, w: f32, h: f32, c: &Card, selected: bool) {
     // Drop shadow
-    cairo::cairo_set_source_rgba(cr, 0.0, 0.0, 0.0, 0.35);
-    cairo::cairo_rectangle(cr, (x + 3.0) as f64, (y + 3.0) as f64, w as f64, h as f64);
-    cairo::cairo_fill(cr);
+    cr.set_source_rgba(0.0, 0.0, 0.0, 0.35);
+    cr.rectangle((x + 3.0) as f64, (y + 3.0) as f64, w as f64, h as f64);
+    let _ = cr.fill();
 
     if !c.face_up {
         // Card back (patterned deep blue)
-        cairo::cairo_set_source_rgb(cr, 0.15, 0.25, 0.65);
-        cairo::cairo_rectangle(cr, x as f64, y as f64, w as f64, h as f64);
-        cairo::cairo_fill(cr);
+        cr.set_source_rgb(0.15, 0.25, 0.65);
+        cr.rectangle(x as f64, y as f64, w as f64, h as f64);
+        let _ = cr.fill();
 
-        cairo::cairo_set_source_rgb(cr, 0.9, 0.9, 0.9);
-        cairo::cairo_set_line_width(cr, 2.0);
-        cairo::cairo_rectangle(cr, (x + 4.0) as f64, (y + 4.0) as f64, (w - 8.0) as f64, (h - 8.0) as f64);
-        cairo::cairo_stroke(cr);
+        cr.set_source_rgb(0.9, 0.9, 0.9);
+        cr.set_line_width(2.0);
+        cr.rectangle((x + 4.0) as f64, (y + 4.0) as f64, (w - 8.0) as f64, (h - 8.0) as f64);
+        let _ = cr.stroke();
         return;
     }
 
     // Face-up card (white paper)
-    cairo::cairo_set_source_rgb(cr, 0.98, 0.98, 0.98);
-    cairo::cairo_rectangle(cr, x as f64, y as f64, w as f64, h as f64);
-    cairo::cairo_fill(cr);
+    cr.set_source_rgb(0.98, 0.98, 0.98);
+    cr.rectangle(x as f64, y as f64, w as f64, h as f64);
+    let _ = cr.fill();
 
-    cairo::cairo_set_source_rgb(cr, if selected { 0.0 } else { 0.6 }, 0.6, if selected { 1.0 } else { 0.6 });
-    cairo::cairo_set_line_width(cr, if selected { 3.0 } else { 1.0 });
-    cairo::cairo_rectangle(cr, x as f64, y as f64, w as f64, h as f64);
-    cairo::cairo_stroke(cr);
+    cr.set_source_rgb(if selected { 0.0 } else { 0.6 }, 0.6, if selected { 1.0 } else { 0.6 });
+    cr.set_line_width(if selected { 3.0 } else { 1.0 });
+    cr.rectangle(x as f64, y as f64, w as f64, h as f64);
+    let _ = cr.stroke();
 
     // Suit and rank colours: hearts and diamonds red, spades and clubs dark
     let role = if is_red(c) { PAL_ICON_RED } else { PAL_ANSI_BLACK };
     let (tr, tg, tb) = palette_rgb(role as c_int);
-    cairo::cairo_set_source_rgb(cr, tr, tg, tb);
+    cr.set_source_rgb(tr, tg, tb);
 
-    let layout: *mut pango::PangoLayout = pango_cairo_create_layout(cr.cast()).cast();
-    let fd = pango::pango_font_description_from_string(crate::glib::cstring(fonts_family(FONT_UI).as_bytes()).as_ptr());
-    pango::pango_font_description_set_size(fd, (w * 0.28 * pango::PANGO_SCALE as f32) as c_int);
-    pango::pango_layout_set_font_description(layout, fd);
+    let layout = pangocairo::functions::create_layout(cr);
+    let mut fd = pango::FontDescription::from_string(&fonts_family(FONT_UI));
+    fd.set_size((w * 0.28 * pango::SCALE as f32) as c_int);
+    layout.set_font_description(Some(&fd));
 
-    let txt = CString::new(format!("{}{}", rank_to_str(c.rank), suit_to_str(c.suit))).unwrap_or_default();
-    pango::pango_layout_set_text(layout, txt.as_ptr(), -1);
-    cairo::cairo_move_to(cr, (x + 6.0) as f64, (y + 6.0) as f64);
-    pango_cairo_show_layout(cr.cast(), layout.cast());
+    show_text(cr, &layout, &format!("{}{}", rank_to_str(c.rank), suit_to_str(c.suit)), (x + 6.0) as f64,
+              (y + 6.0) as f64);
 
     // Centre suit glyph
-    pango::pango_font_description_set_size(fd, (w * 0.45 * pango::PANGO_SCALE as f32) as c_int);
-    pango::pango_layout_set_font_description(layout, fd);
-    let suit = CString::new(suit_to_str(c.suit)).unwrap_or_default();
-    pango::pango_layout_set_text(layout, suit.as_ptr(), -1);
-    let (mut sw, mut sh): (c_int, c_int) = (0, 0);
-    pango::pango_layout_get_pixel_size(layout, &mut sw, &mut sh);
-    cairo::cairo_move_to(cr, (x + (w - sw as f32) * 0.5) as f64, (y + (h - sh as f32) * 0.5) as f64);
-    pango_cairo_show_layout(cr.cast(), layout.cast());
-
-    pango::pango_font_description_free(fd);
-    gobject::g_object_unref(layout.cast());
+    fd.set_size((w * 0.45 * pango::SCALE as f32) as c_int);
+    layout.set_font_description(Some(&fd));
+    layout.set_text(suit_to_str(c.suit));
+    let (sw, sh) = layout.pixel_size();
+    cr.move_to((x + (w - sw as f32) * 0.5) as f64, (y + (h - sh as f32) * 0.5) as f64);
+    pangocairo::functions::show_layout(cr, &layout);
 }
 
-unsafe fn show_text(cr: *mut cairo::cairo_t, layout: *mut pango::PangoLayout, text: &str, x: f64, y: f64) {
-    let text = CString::new(text).unwrap_or_default();
-    pango::pango_layout_set_text(layout, text.as_ptr(), -1);
-    cairo::cairo_move_to(cr, x, y);
-    pango_cairo_show_layout(cr.cast(), layout.cast());
+fn show_text(cr: &cairo::Context, layout: &pango::Layout, text: &str, x: f64, y: f64) {
+    layout.set_text(text);
+    cr.move_to(x, y);
+    pangocairo::functions::show_layout(cr, layout);
 }
 
-unsafe extern "C" fn cards_draw_func(_area: *mut gtk::GtkDrawingArea, cr: *mut cairo::cairo_t, width: c_int,
-                                     _height: c_int, user_data: *mut c_void) {
-    if user_data.is_null() {
-        return;
-    }
-    let g = &*(user_data as *const CardsGame);
-
+fn cards_draw_func(g: &CardsGame, cr: &cairo::Context, width: c_int) {
     // Green felt table background
-    cairo::cairo_set_source_rgb(cr, 0.12, 0.42, 0.22);
-    cairo::cairo_paint(cr);
+    cr.set_source_rgb(0.12, 0.42, 0.22);
+    let _ = cr.paint();
 
     match g.kind {
         Subgame::Blackjack => {
@@ -480,36 +456,31 @@ unsafe extern "C" fn cards_draw_func(_area: *mut gtk::GtkDrawingArea, cr: *mut c
             }
 
             // Status and chips banner
-            let layout: *mut pango::PangoLayout = pango_cairo_create_layout(cr.cast()).cast();
-            let fd = pango::pango_font_description_from_string(crate::glib::cstring(fonts_family(FONT_UI).as_bytes()).as_ptr());
-            pango::pango_font_description_set_size(fd, 14 * pango::PANGO_SCALE);
-            pango::pango_layout_set_font_description(layout, fd);
+            let layout = pangocairo::functions::create_layout(cr);
+            let mut fd = pango::FontDescription::from_string(&fonts_family(FONT_UI));
+            fd.set_size(14 * pango::SCALE);
+            layout.set_font_description(Some(&fd));
 
-            cairo::cairo_set_source_rgb(cr, 1.0, 1.0, 1.0);
+            cr.set_source_rgb(1.0, 1.0, 1.0);
             let dealer = if g.bj_dealer_revealed {
                 bj_calc_hand(&g.bj_dealer[..g.bj_dealer_count]).to_string()
             } else {
                 "?".to_string()
             };
-            show_text(cr, layout, &format!("Dealer's Hand ({dealer})"), 40.0, 60.0);
+            show_text(cr, &layout, &format!("Dealer's Hand ({dealer})"), 40.0, 60.0);
 
-            show_text(cr, layout,
+            show_text(cr, &layout,
                       &format!("Your Hand ({})\nChips: ${}\nBet: ${}", bj_calc_hand(&g.bj_player[..g.bj_player_count]),
                                g.bj_chips, g.bj_bet),
                       40.0, 220.0);
 
             // Action buttons area at the bottom
-            cairo::cairo_set_source_rgba(cr, 0.0, 0.0, 0.0, 0.3);
-            cairo::cairo_rectangle(cr, 40.0, 360.0, (width as f32 - 80.0) as f64, 50.0);
-            cairo::cairo_fill(cr);
+            cr.set_source_rgba(0.0, 0.0, 0.0, 0.3);
+            cr.rectangle(40.0, 360.0, (width as f32 - 80.0) as f64, 50.0);
+            let _ = cr.fill();
 
-            cairo::cairo_set_source_rgb(cr, 1.0, 0.9, 0.3);
-            pango::pango_layout_set_text(layout, g.bj_status.as_ptr(), -1);
-            cairo::cairo_move_to(cr, 60.0, 375.0);
-            pango_cairo_show_layout(cr.cast(), layout.cast());
-
-            pango::pango_font_description_free(fd);
-            gobject::g_object_unref(layout.cast());
+            cr.set_source_rgb(1.0, 0.9, 0.3);
+            show_text(cr, &layout, g.bj_status, 60.0, 375.0);
         }
         Subgame::Solitaire => {
             let cw = 65.0f32;
@@ -518,25 +489,25 @@ unsafe extern "C" fn cards_draw_func(_area: *mut gtk::GtkDrawingArea, cr: *mut c
             // Foundations top right
             for (i, f) in g.sol_foundations.iter().enumerate() {
                 let fx = width as f32 - 360.0 + i as f32 * 85.0;
-                cairo::cairo_set_source_rgba(cr, 0.0, 0.0, 0.0, 0.25);
-                cairo::cairo_rectangle(cr, fx as f64, 20.0, cw as f64, ch as f64);
-                cairo::cairo_fill(cr);
+                cr.set_source_rgba(0.0, 0.0, 0.0, 0.25);
+                cr.rectangle(fx as f64, 20.0, cw as f64, ch as f64);
+                let _ = cr.fill();
                 if f.count > 0 {
                     draw_playing_card(cr, fx, 20.0, cw, ch, f.top(), false);
                 }
             }
 
             // Stock and waste top left
-            cairo::cairo_set_source_rgba(cr, 0.0, 0.0, 0.0, 0.25);
-            cairo::cairo_rectangle(cr, 40.0, 20.0, cw as f64, ch as f64);
-            cairo::cairo_fill(cr);
+            cr.set_source_rgba(0.0, 0.0, 0.0, 0.25);
+            cr.rectangle(40.0, 20.0, cw as f64, ch as f64);
+            let _ = cr.fill();
             if g.sol_stock.count > 0 {
                 draw_playing_card(cr, 40.0, 20.0, cw, ch, g.sol_stock.top(), false);
             }
 
             // Filled with the source left by the stock (as in C)
-            cairo::cairo_rectangle(cr, 125.0, 20.0, cw as f64, ch as f64);
-            cairo::cairo_fill(cr);
+            cr.rectangle(125.0, 20.0, cw as f64, ch as f64);
+            let _ = cr.fill();
             if g.sol_waste.count > 0 {
                 draw_playing_card(cr, 125.0, 20.0, cw, ch, g.sol_waste.top(), g.sol_sel_pile == 7);
             }
@@ -545,9 +516,9 @@ unsafe extern "C" fn cards_draw_func(_area: *mut gtk::GtkDrawingArea, cr: *mut c
             for (col, pile) in g.sol_tableau.iter().enumerate() {
                 let tx = 40.0f32 + col as f32 * 85.0;
                 let ty = 140.0f32;
-                cairo::cairo_set_source_rgba(cr, 0.0, 0.0, 0.0, 0.2);
-                cairo::cairo_rectangle(cr, tx as f64, ty as f64, cw as f64, ch as f64);
-                cairo::cairo_fill(cr);
+                cr.set_source_rgba(0.0, 0.0, 0.0, 0.2);
+                cr.rectangle(tx as f64, ty as f64, cw as f64, ch as f64);
+                let _ = cr.fill();
 
                 for (r, c) in pile.cards[..pile.count].iter().enumerate() {
                     let sel = g.sol_sel_pile == col as i32 && r as i32 >= g.sol_sel_idx;
@@ -717,29 +688,32 @@ impl CardsGame {
         false
     }
 
-    unsafe fn reset(&mut self) {
+    fn reset(&mut self) {
         match self.kind {
             Subgame::Blackjack => {
                 self.bj_chips = 500;
                 self.bj_bet = 25;
                 self.bj_round_active = false;
-                self.bj_status = c"Press Deal (D) to play!";
+                self.bj_status = "Press Deal (D) to play!";
             }
             Subgame::Solitaire => self.sol_init(),
             Subgame::Memory => self.mem_init(),
         }
-        gtk::gtk_widget_queue_draw(self.drawing_area);
     }
 }
 
-unsafe extern "C" fn on_cards_click(_gesture: *mut gtk::GtkGestureClick, n_press: c_int, x: f64, y: f64,
-                                    data: *mut c_void) {
-    if data.is_null() {
-        return;
-    }
-    let g = &mut *(data as *mut CardsGame);
-    gtk::gtk_widget_grab_focus(g.drawing_area);
+/// The tab: its widgets and the game
+struct CardsTab {
+    app: *mut AppData,
+    area: gtk::DrawingArea,
+    subgame_label: gtk::Label,
+    game: RefCell<CardsGame>,
+}
 
+fn on_cards_click(tab: &CardsTab, n_press: c_int, x: f64, y: f64) {
+    tab.area.grab_focus();
+    let width = tab.area.width();
+    let mut g = tab.game.borrow_mut();
     let redraw = match g.kind {
         Subgame::Blackjack => {
             // The action buttons at the bottom
@@ -757,129 +731,104 @@ unsafe extern "C" fn on_cards_click(_gesture: *mut gtk::GtkGestureClick, n_press
                 false
             }
         }
-        Subgame::Solitaire => g.sol_click(n_press, x, y, gtk::gtk_widget_get_width(g.drawing_area)),
-        Subgame::Memory => g.mem_click(x, y, gtk::gtk_widget_get_width(g.drawing_area)),
+        Subgame::Solitaire => g.sol_click(n_press, x, y, width),
+        Subgame::Memory => g.mem_click(x, y, width),
     };
+    drop(g);
     if redraw {
-        gtk::gtk_widget_queue_draw(g.drawing_area);
+        tab.area.queue_draw();
     }
 }
 
-const fn key(k: c_int) -> c_uint {
-    k as c_uint
-}
-
-unsafe extern "C" fn on_cards_key_press(_controller: *mut gtk::GtkEventControllerKey, keyval: c_uint,
-                                        _keycode: c_uint, state: gdk::GdkModifierType, data: *mut c_void)
-                                        -> Gboolean {
-    if data.is_null() {
-        return FALSE;
-    }
-    let g = &mut *(data as *mut CardsGame);
-
-    if state & gdk::GDK_CONTROL_MASK != 0 && (keyval == key(gdk::GDK_KEY_q) || keyval == key(gdk::GDK_KEY_Q)) {
-        return FALSE; // Never swallow Ctrl+Q
+fn on_cards_key_press(tab: &CardsTab, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
+    use glib::Propagation::{Proceed, Stop};
+    let ctrl = state.contains(gdk::ModifierType::CONTROL_MASK);
+    if ctrl && (keyval == gdk::Key::q || keyval == gdk::Key::Q) {
+        return Proceed; // Never swallow Ctrl+Q
     }
 
-    if state & gdk::GDK_CONTROL_MASK != 0 && (keyval == key(gdk::GDK_KEY_w) || keyval == key(gdk::GDK_KEY_W)) {
-        app_emit(g.app, APP_EVENT_CLOSE_TAB);
-        return TRUE;
+    if ctrl && (keyval == gdk::Key::w || keyval == gdk::Key::W) {
+        // SAFETY: the application, alive as long as the tab
+        unsafe { app_emit(tab.app, APP_EVENT_CLOSE_TAB) };
+        return Stop;
     }
 
-    let is = |lower: c_int, upper: c_int| keyval == key(lower) || keyval == key(upper);
+    let is = |lower: gdk::Key, upper: gdk::Key| keyval == lower || keyval == upper;
+    let mut g = tab.game.borrow_mut();
     let blackjack = g.kind == Subgame::Blackjack;
-    if is(gdk::GDK_KEY_d, gdk::GDK_KEY_D) {
+    if is(gdk::Key::d, gdk::Key::D) {
         if blackjack {
             g.bj_deal();
         }
-    } else if is(gdk::GDK_KEY_h, gdk::GDK_KEY_H) {
+    } else if is(gdk::Key::h, gdk::Key::H) {
         if blackjack {
             g.bj_hit();
         }
-    } else if is(gdk::GDK_KEY_s, gdk::GDK_KEY_S) {
+    } else if is(gdk::Key::s, gdk::Key::S) {
         if blackjack {
             g.bj_stand();
         }
-    } else if is(gdk::GDK_KEY_r, gdk::GDK_KEY_R) {
+    } else if is(gdk::Key::r, gdk::Key::R) {
         g.reset();
-        return TRUE;
     } else {
-        return FALSE;
+        return Proceed;
     }
-    gtk::gtk_widget_queue_draw(g.drawing_area);
-    TRUE
+    drop(g);
+    tab.area.queue_draw();
+    Stop
 }
 
-unsafe extern "C" fn on_cards_restart_clicked(_btn: *mut gtk::GtkButton, data: *mut c_void) {
-    if data.is_null() {
-        return;
-    }
-    let g = &mut *(data as *mut CardsGame);
-    g.reset();
-    gtk::gtk_widget_grab_focus(g.drawing_area);
-}
-
-fn subgame_title(kind: Subgame) -> &'static CStr {
+fn subgame_title(kind: Subgame) -> &'static str {
     match kind {
-        Subgame::Blackjack => c"Game: Blackjack (21)",
-        Subgame::Solitaire => c"Game: Klondike Solitaire",
-        Subgame::Memory => c"Game: Memory Match",
+        Subgame::Blackjack => "Game: Blackjack (21)",
+        Subgame::Solitaire => "Game: Klondike Solitaire",
+        Subgame::Memory => "Game: Memory Match",
     }
 }
 
-unsafe extern "C" fn on_subgame_btn_clicked(_btn: *mut gtk::GtkButton, data: *mut c_void) {
-    if data.is_null() {
-        return;
-    }
-    let g = &mut *(data as *mut CardsGame);
-    g.kind = match g.kind {
-        Subgame::Blackjack => Subgame::Solitaire,
-        Subgame::Solitaire => Subgame::Memory,
-        Subgame::Memory => Subgame::Blackjack,
-    };
-    gtk::gtk_label_set_text(g.subgame_label.cast(), subgame_title(g.kind).as_ptr());
-    gtk::gtk_widget_queue_draw(g.drawing_area);
-    gtk::gtk_widget_grab_focus(g.drawing_area);
-}
-
-unsafe extern "C" fn on_cards_destroy(data: *mut c_void) {
-    if !data.is_null() {
-        drop(Box::from_raw(data as *mut CardsGame));
-    }
-}
-
-type ClickedHandler = unsafe extern "C" fn(*mut gtk::GtkButton, *mut c_void);
-type PressHandler = unsafe extern "C" fn(*mut gtk::GtkGestureClick, c_int, f64, f64, *mut c_void);
-type KeyHandler =
-    unsafe extern "C" fn(*mut gtk::GtkEventControllerKey, c_uint, c_uint, gdk::GdkModifierType, *mut c_void) -> Gboolean;
-
-unsafe fn connect(object: *mut c_void, signal: &CStr, handler: unsafe extern "C" fn(), data: *mut c_void) {
-    gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(handler), data, None, 0);
-}
-
-unsafe fn header_button(label: &CStr, handler: ClickedHandler, g: *mut CardsGame) -> *mut Widget {
-    let btn = gtk::gtk_button_new_with_label(label.as_ptr());
-    gtk::gtk_widget_set_focusable(btn, FALSE);
-    connect(btn.cast(), c"clicked", std::mem::transmute::<ClickedHandler, unsafe extern "C" fn()>(handler), g.cast());
+fn cards_header_button(label: &str, tab: &Weak<CardsTab>, f: fn(&CardsTab)) -> gtk::Button {
+    let btn = gtk::Button::with_label(label);
+    btn.set_focusable(false);
+    let tab = tab.clone();
+    btn.connect_clicked(move |_| {
+        if let Some(tab) = tab.upgrade() {
+            f(&tab);
+        }
+    });
     btn
 }
 
-/// The card games tab, on `subgame` ("blackjack", "solitaire" or "memory")
-///
-/// # Safety
-/// `app` is the application's data (or NULL), alive as long as the tab;
-/// `subgame` is NULL or a nul-terminated string.
-pub unsafe extern "C" fn game_cards_create_tab(app: *mut AppData, subgame: *const c_char) -> *mut Widget {
-    let name = if subgame.is_null() { None } else { Some(CStr::from_ptr(subgame).to_bytes()) };
-    let kind = match name {
-        Some(b"solitaire") => Subgame::Solitaire,
-        Some(b"memory") => Subgame::Memory,
+fn on_cards_restart_clicked(tab: &CardsTab) {
+    tab.game.borrow_mut().reset();
+    tab.area.queue_draw();
+    tab.area.grab_focus();
+}
+
+fn on_subgame_btn_clicked(tab: &CardsTab) {
+    let kind = {
+        let mut g = tab.game.borrow_mut();
+        g.kind = match g.kind {
+            Subgame::Blackjack => Subgame::Solitaire,
+            Subgame::Solitaire => Subgame::Memory,
+            Subgame::Memory => Subgame::Blackjack,
+        };
+        g.kind
+    };
+    tab.subgame_label.set_text(subgame_title(kind));
+    tab.area.queue_draw();
+    tab.area.grab_focus();
+}
+
+/// The card games tab (a floating widget), on `subgame` ("blackjack",
+/// "solitaire" or "memory"; Blackjack for any other); `app` is the
+/// application's data (or NULL), alive as long as the tab
+pub fn game_cards_create_tab(app: *mut AppData, subgame: Option<&str>) -> *mut Widget {
+    let kind = match subgame {
+        Some("solitaire") => Subgame::Solitaire,
+        Some("memory") => Subgame::Memory,
         _ => Subgame::Blackjack,
     };
-    let g = Box::into_raw(Box::new(CardsGame {
-        app,
-        drawing_area: std::ptr::null_mut(),
-        subgame_label: std::ptr::null_mut(),
+    let mut game = CardsGame {
         kind,
         deck: [Card::default(); 52],
         deck_pos: 0,
@@ -891,7 +840,7 @@ pub unsafe extern "C" fn game_cards_create_tab(app: *mut AppData, subgame: *cons
         bj_chips: 500,
         bj_bet: 25,
         bj_round_active: false,
-        bj_status: c"Click Deal (D) or button to start!",
+        bj_status: "Click Deal (D) or button to start!",
         sol_tableau: [CardPile::EMPTY; 7],
         sol_foundations: [CardPile::EMPTY; 4],
         sol_stock: CardPile::EMPTY,
@@ -904,64 +853,77 @@ pub unsafe extern "C" fn game_cards_create_tab(app: *mut AppData, subgame: *cons
         mem_second_flipped: -1,
         mem_flips: 0,
         mem_matches: 0,
-    }));
+    };
     // All modes ready
-    (*g).sol_init();
-    (*g).mem_init();
+    game.sol_init();
+    game.mem_init();
 
-    let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
-    gtk::gtk_widget_set_vexpand(bx, TRUE);
-    gtk::gtk_widget_set_hexpand(bx, TRUE);
+    let bx = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    bx.set_vexpand(true);
+    bx.set_hexpand(true);
 
     // Header
-    let header = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 12);
-    gtk::gtk_widget_set_margin_start(header, 12);
-    gtk::gtk_widget_set_margin_end(header, 12);
-    gtk::gtk_widget_set_margin_top(header, 8);
-    gtk::gtk_widget_set_margin_bottom(header, 8);
+    let header = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    header.set_margin_start(12);
+    header.set_margin_end(12);
+    header.set_margin_top(8);
+    header.set_margin_bottom(8);
 
-    let title = gtk::gtk_label_new(c"<b>CARD GAMES</b>".as_ptr());
-    gtk::gtk_label_set_use_markup(title.cast(), TRUE);
-    gtk::gtk_box_append(header.cast(), title);
+    let title = gtk::Label::new(Some("<b>CARD GAMES</b>"));
+    title.set_use_markup(true);
+    header.append(&title);
 
-    (*g).subgame_label = gtk::gtk_label_new(subgame_title(kind).as_ptr());
-    gtk::gtk_widget_set_hexpand((*g).subgame_label, TRUE);
-    gtk::gtk_box_append(header.cast(), (*g).subgame_label);
-
-    gtk::gtk_box_append(header.cast(), header_button(c"Switch Card Game", on_subgame_btn_clicked, g));
-    gtk::gtk_box_append(header.cast(), header_button(c"New Game (R)", on_cards_restart_clicked, g));
-
-    gtk::gtk_box_append(bx.cast(), header);
+    let subgame_label = gtk::Label::new(Some(subgame_title(kind)));
+    subgame_label.set_hexpand(true);
+    header.append(&subgame_label);
 
     // Drawing area
-    let area = gtk::gtk_drawing_area_new();
-    (*g).drawing_area = area;
-    gtk::gtk_widget_set_vexpand(area, TRUE);
-    gtk::gtk_widget_set_hexpand(area, TRUE);
-    gtk::gtk_widget_set_focusable(area, TRUE);
-    gtk::gtk_drawing_area_set_draw_func(area.cast(), Some(cards_draw_func), g.cast(), None);
+    let area = gtk::DrawingArea::new();
+    area.set_vexpand(true);
+    area.set_hexpand(true);
+    area.set_focusable(true);
 
-    let click = gtk::gtk_gesture_click_new();
-    connect(click.cast(), c"pressed", std::mem::transmute::<PressHandler, unsafe extern "C" fn()>(on_cards_click),
-            g.cast());
-    gtk::gtk_widget_add_controller(area, click.cast());
+    let tab = Rc::new(CardsTab { app, area: area.clone(), subgame_label, game: RefCell::new(game) });
+    let weak = Rc::downgrade(&tab);
 
-    let key_ctrl = gtk::gtk_event_controller_key_new();
-    connect(key_ctrl.cast(), c"key-pressed",
-            std::mem::transmute::<KeyHandler, unsafe extern "C" fn()>(on_cards_key_press), g.cast());
-    gtk::gtk_widget_add_controller(area, key_ctrl);
+    header.append(&cards_header_button("Switch Card Game", &weak, on_subgame_btn_clicked));
+    header.append(&cards_header_button("New Game (R)", &weak, on_cards_restart_clicked));
 
-    gtk::gtk_box_append(bx.cast(), area);
+    bx.append(&header);
+
+    let w = weak.clone();
+    area.set_draw_func(move |_, cr, width, _height| {
+        if let Some(tab) = w.upgrade() {
+            cards_draw_func(&tab.game.borrow(), cr, width);
+        }
+    });
+
+    let click = gtk::GestureClick::new();
+    let w = weak.clone();
+    click.connect_pressed(move |_, n_press, x, y| {
+        if let Some(tab) = w.upgrade() {
+            on_cards_click(&tab, n_press, x, y);
+        }
+    });
+    area.add_controller(click);
+
+    let key_ctrl = gtk::EventControllerKey::new();
+    key_ctrl.connect_key_pressed(move |_, keyval, _, state| match weak.upgrade() {
+        Some(tab) => on_cards_key_press(&tab, keyval, state),
+        None => glib::Propagation::Proceed,
+    });
+    area.add_controller(key_ctrl);
+
+    bx.append(&area);
 
     // Footer
-    let footer = gtk::gtk_label_new(
-        c"Blackjack: D: Deal, H: Hit, S: Stand  |  Solitaire & Memory: Click cards to play  |  R: Reset".as_ptr(),
-    );
-    gtk::gtk_widget_set_margin_bottom(footer, 6);
-    gtk::gtk_box_append(bx.cast(), footer);
+    let footer =
+        gtk::Label::new(Some("Blackjack: D: Deal, H: Hit, S: Stand  |  Solitaire & Memory: Click cards to play  |  R: Reset"));
+    footer.set_margin_bottom(6);
+    bx.append(&footer);
 
-    gobject::g_object_set_data_full(bx.cast(), c"cards-data".as_ptr(), g.cast(), Some(on_cards_destroy));
-    gobject::g_object_set_data(bx.cast(), c"game-focus-widget".as_ptr(), area.cast());
+    set_rust_data(&bx, "cards-data", tab);
+    set_data_ptr(&bx, c"game-focus-widget", area.as_ptr().cast());
 
-    bx
+    to_c(bx)
 }

@@ -7,7 +7,7 @@
 
 use crate::support::display::{self, no_display};
 use crate::support::game_tab::{button_label, closed, key_press, label, markup, on_close, render, set_closed, spin};
-use crate::support::{cstr, setenv, Suite};
+use crate::support::{setenv, Suite};
 use glib::ffi as gffi;
 use glib::gobject_ffi as gobject;
 use gtk4::ffi as g;
@@ -19,7 +19,7 @@ use lookin::core::app_types::AppData;
 use lookin::games::game_cards::game_cards_create_tab;
 use lookin::games::game_rand::game_srand;
 use std::ffi::{c_int, c_uint};
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "game_cards",
@@ -52,14 +52,13 @@ struct World {
 }
 
 fn world_init(game: Option<&str>) -> World {
-    let gm = game.map(cstr);
     // SAFETY: a zeroed AppData (as g_new0); GTK initialized; the tab's
     // widgets and controllers
     unsafe {
         let app = gffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
         app_events_subscribe(app, APP_EVENT_CLOSE_TAB, Some(on_close));
         game_srand(11);
-        let tab = game_cards_create_tab(app, gm.as_ref().map_or(null(), |g| g.as_ptr()));
+        let tab = game_cards_create_tab(app, game);
         let area = gobject::g_object_get_data(tab.cast(), c"game-focus-widget".as_ptr()) as *mut GtkWidget;
         let label = g::gtk_widget_get_next_sibling(g::gtk_widget_get_first_child(g::gtk_widget_get_first_child(tab)));
         let (mut keys, mut click) = (null_mut(), null_mut());
