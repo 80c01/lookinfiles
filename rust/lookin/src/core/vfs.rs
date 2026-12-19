@@ -654,28 +654,35 @@ pub unsafe extern "C" fn vfs_exec(path: *const c_char, command: *const c_char, i
     ok
 }
 
-/// vfs_exec() of command in path, with no input: the output (None for
-/// none) and the exit status; the error when it could not run (an empty
-/// G_IO_ERROR_FAILED when none was given)
-pub fn vfs_exec_output(path: &[u8], command: &[u8], cancel: Option<&gtk4::gio::Cancellable>)
-                       -> Result<(Option<gtk4::glib::Bytes>, c_int), gtk4::glib::Error> {
+/// vfs_exec() of command in path, input (if any) on its standard input:
+/// the output (None for none) and the exit status; the error when it could
+/// not run (None when it failed without one)
+pub fn vfs_exec_bytes(path: &[u8], command: &[u8], input: Option<&gtk4::glib::Bytes>, cancel: Option<&gtk4::gio::Cancellable>)
+                      -> Result<(Option<gtk4::glib::Bytes>, c_int), Option<gtk4::glib::Error>> {
     use gtk4::glib::translate::{from_glib_full, ToGlibPtr};
     let (path, command) = (glib::cstring(path), glib::cstring(command));
     let mut status = 0;
     let (mut out, mut error) = (null_mut(), null_mut());
     let cancel = ToGlibPtr::<*mut gtk4::gio::ffi::GCancellable>::to_glib_none(&cancel).0;
-    // SAFETY: C strings, a GCancellable or NULL, locations; the output is a
-    // new GBytes or NULL, the error a new GError or NULL
+    let input = ToGlibPtr::<*const gtk4::glib::ffi::GBytes>::to_glib_none(&input).0;
+    // SAFETY: C strings, a GBytes or NULL kept alive by the caller, a
+    // GCancellable or NULL, locations; the output is a new GBytes or NULL,
+    // the error a new GError or NULL
     unsafe {
-        let ran = vfs_exec(path.as_ptr(), command.as_ptr(), null_mut(), cancel.cast(), &mut status, &mut out, &mut error) != 0;
+        let ran = vfs_exec(path.as_ptr(), command.as_ptr(), input.cast_mut().cast(), cancel.cast(), &mut status, &mut out, &mut error) != 0;
         let out: Option<gtk4::glib::Bytes> = from_glib_full(out.cast::<gtk4::glib::ffi::GBytes>());
         let error: Option<gtk4::glib::Error> = from_glib_full(error.cast::<gtk4::glib::ffi::GError>());
-        match (ran, error) {
-            (true, _) => Ok((out, status)),
-            (false, Some(e)) => Err(e),
-            (false, None) => Err(gtk4::glib::Error::new(gtk4::gio::IOErrorEnum::Failed, "")),
-        }
+        if ran { Ok((out, status)) } else { Err(error) }
     }
+}
+
+/// vfs_exec() of command in path, with no input: the output (None for
+/// none) and the exit status; the error when it could not run (an empty
+/// G_IO_ERROR_FAILED when none was given)
+pub fn vfs_exec_output(path: &[u8], command: &[u8], cancel: Option<&gtk4::gio::Cancellable>)
+                       -> Result<(Option<gtk4::glib::Bytes>, c_int), gtk4::glib::Error> {
+    vfs_exec_bytes(path, command, None, cancel)
+        .map_err(|e| e.unwrap_or_else(|| gtk4::glib::Error::new(gtk4::gio::IOErrorEnum::Failed, "")))
 }
 
 /// The local folder of the mount path is in
@@ -780,6 +787,42 @@ pub unsafe extern "C" fn vfs_list(path: *const c_char, cancel: *mut c_void, erro
         }
     }
     out
+}
+
+/// An entry of vfs_list_entries()
+#[derive(Debug, Clone, Default)]
+pub struct VfsListEntry {
+    pub name: Vec<u8>,
+    pub is_dir: bool,
+    pub is_link: bool,
+    pub mtime: i64,
+    pub size: i64,
+}
+
+/// vfs_list() of a remote folder: its entries, or the error (None when it
+/// failed without one)
+pub fn vfs_list_entries(path: &[u8], cancel: Option<&gtk4::gio::Cancellable>) -> Result<Vec<VfsListEntry>, Option<gtk4::glib::Error>> {
+    use gtk4::glib::translate::{from_glib_full, ToGlibPtr};
+    let path = glib::cstring(path);
+    let mut error = null_mut();
+    let cancel = ToGlibPtr::<*mut gtk4::gio::ffi::GCancellable>::to_glib_none(&cancel).0;
+    // SAFETY: a C string, NULL or a GCancellable; the array returned is
+    // ours, its items VfsEntry, released here
+    unsafe {
+        let list = vfs_list(path.as_ptr(), cancel.cast(), &mut error);
+        if list.is_null() {
+            return Err((!error.is_null()).then(|| from_glib_full(error.cast::<gtk4::glib::ffi::GError>())));
+        }
+        let out = glib::ptr_array_items::<VfsEntry>(list)
+            .iter()
+            .map(|&v| {
+                let v = &*v;
+                VfsListEntry { name: cstr(v.name).unwrap_or_default().to_vec(), is_dir: v.is_dir != 0, is_link: v.is_link != 0, mtime: v.mtime, size: v.size }
+            })
+            .collect();
+        glib::g_ptr_array_unref(list);
+        Ok(out)
+    }
 }
 
 // ---------------------------------------------------------------------------

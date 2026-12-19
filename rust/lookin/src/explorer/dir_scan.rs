@@ -1,14 +1,15 @@
 //! Directory listings for the explorer tree, read off the UI thread (see
 //! explorer/dir_scan.rs)
 
+#![forbid(unsafe_code)]
+
 use crate::core::file_types::ext_of;
-use crate::core::vfs::{vfs_is_remote, vfs_list, VfsEntry};
-use crate::glib::{self, cstr};
+use crate::core::vfs::{vfs_is_remote, vfs_list_entries};
+use crate::glib;
 use gtk4::gio;
 use gtk4::gio::prelude::CancellableExt;
 use std::collections::{HashSet, VecDeque};
-use std::ffi::{c_int, c_uint, c_void, CStr, CString};
-use std::ptr::null_mut;
+use std::ffi::{c_int, c_uint, CStr, CString};
 
 /// Sort orders of the explorer (AppData sort_mode)
 pub const SORT_NAME: c_int = 0;
@@ -151,26 +152,10 @@ fn is_remote(path: &CStr) -> bool {
 
 /// vfs_list() of a remote folder: its entries, or the error
 fn remote_list(path: &CStr, cancellable: Option<&gio::Cancellable>) -> Result<Vec<RemoteEntry>, Option<gtk4::glib::Error>> {
-    use gtk4::glib::translate::{from_glib_full, ToGlibPtr};
-    let mut error: *mut c_void = null_mut();
-    let cancel: *mut gio::ffi::GCancellable = cancellable.to_glib_none().0;
-    // SAFETY: a C string, NULL or a GCancellable; the array returned is
-    // ours, its items VfsEntry, released here
-    unsafe {
-        let list = vfs_list(path.as_ptr(), cancel.cast(), &mut error);
-        if list.is_null() {
-            return Err((!error.is_null()).then(|| from_glib_full(error.cast::<gtk4::glib::ffi::GError>())));
-        }
-        let out = glib::ptr_array_items::<VfsEntry>(list)
-            .iter()
-            .map(|&v| {
-                let v = &*v;
-                RemoteEntry { name: cstr(v.name).unwrap_or_default().to_vec(), is_dir: v.is_dir != 0, is_link: v.is_link != 0, mtime: v.mtime, size: v.size }
-            })
-            .collect();
-        glib::g_ptr_array_unref(list);
-        Ok(out)
-    }
+    Ok(vfs_list_entries(path.to_bytes(), cancellable)?
+        .into_iter()
+        .map(|v| RemoteEntry { name: v.name, is_dir: v.is_dir, is_link: v.is_link, mtime: v.mtime, size: v.size })
+        .collect())
 }
 
 /// The entries of node.dirname read from the disk (or the mount); false
