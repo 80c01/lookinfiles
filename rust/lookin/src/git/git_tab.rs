@@ -29,7 +29,6 @@ use crate::theme::theme::theme_add_css;
 use crate::widgets::focus_route::focus_route_focus_page;
 use gtk4::ffi as gtk;
 use gtk4::gdk::ffi as gdk;
-use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_uint, c_void, CStr};
@@ -98,59 +97,45 @@ unsafe fn set_str(p: &mut *mut c_char, s: *const c_char) {
     glib::g_free(old.cast());
 }
 
-/// A remote machine's repository: its top found and its .git copied
-/// (git_mirror) off the interface thread
+/// What the sync of a remote machine's repository found off the interface
+/// thread: its top, and the copy of its .git (git_mirror) or the error
+#[derive(Default)]
 struct RemoteSync {
-    app: *mut AppData,
-    serial: c_uint,
-    dir: *mut c_char,
-    /// found by the worker
-    top: *mut c_char,
-    /// the copy, once synced
-    mirror: *mut c_char,
-    copied: c_uint,
-    error: *mut c_char,
+    top: Option<Vec<u8>>,
+    mirror: Option<Vec<u8>>,
+    error: Option<String>,
 }
 
-unsafe extern "C" fn remote_sync_free(data: *mut c_void) {
-    let r = Box::from_raw(data as *mut RemoteSync);
-    glib::g_free(r.dir.cast());
-    glib::g_free(r.top.cast());
-    glib::g_free(r.mirror.cast());
-    glib::g_free(r.error.cast());
+fn remote_sync(dir: &[u8]) -> RemoteSync {
+    let mut r = RemoteSync { top: git_remote_top(dir, None), ..RemoteSync::default() };
+    let Some(top) = r.top.as_deref() else { return r }; // in no repository
+    let mut copied = 0;
+    match git_mirror_sync(top, None, &mut copied) {
+        Ok(()) => r.mirror = Some(git_mirror_root(top)),
+        Err(e) => r.error = Some(e.message().to_owned()),
+    }
+    r
 }
 
-unsafe extern "C" fn remote_sync_thread(_task: *mut gio::GTask, _source: *mut gobject::GObject, data: *mut c_void,
-                                        cancel: *mut gio::GCancellable) {
-    let r = &mut *(data as *mut RemoteSync);
-    let c: Option<gtk4::gio::Cancellable> = gtk4::glib::translate::from_glib_none(cancel);
-    r.top = git_remote_top(crate::glib::cstr(r.dir).unwrap_or_default(), c.as_ref())
-        .map_or(null_mut(), |t| crate::glib::strdup(&t));
-    if r.top.is_null() {
-        return; // in no repository
+/// The sync of the serial-th folder asked is done
+fn on_remote_synced(app: *mut AppData, serial: c_uint, r: RemoteSync) {
+    // SAFETY: the application's data (step 6); its Git tab while it has one
+    unsafe {
+        let Some(g) = tab_of(app) else { return };
+        if serial != g.remote_serial {
+            return; // another folder since
+        }
+        if let Some(error) = &r.error {
+            let format = tr("The Git history of the machine could not be read: %s");
+            let msg = crate::glib::cstring(&crate::glib::printf_s(&format, error.as_bytes()));
+            app_notice(app, msg.as_ptr(), FALSE);
+        }
+        let top = r.top.map(|t| crate::glib::cstring(&t));
+        let mirror = r.mirror.map(|m| crate::glib::cstring(&m));
+        set_str(&mut g.remote_top, if mirror.is_none() { null() } else { top.as_ref().map_or(null(), |t| t.as_ptr()) });
+        gtk::gtk_widget_set_visible(g.page, mirror.is_some() as Gboolean);
+        set_views(g, mirror.as_ref().map_or(null(), |m| m.as_ptr()), TRUE);
     }
-    let top = crate::glib::cstr(r.top).unwrap_or_default();
-    match git_mirror_sync(top, c.as_ref(), &mut r.copied) {
-        Ok(()) => r.mirror = crate::glib::strdup(&git_mirror_root(top)),
-        Err(e) => r.error = crate::glib::strdup(e.message().as_bytes()),
-    }
-}
-
-unsafe extern "C" fn on_remote_synced(_source: *mut gobject::GObject, res: *mut gio::GAsyncResult, _data: *mut c_void) {
-    let r = &*(gio::g_task_get_task_data(res.cast()) as *const RemoteSync);
-    let Some(g) = tab_of(r.app) else { return };
-    if r.serial != g.remote_serial {
-        return; // another folder since
-    }
-    if !r.error.is_null() {
-        let format = tr("The Git history of the machine could not be read: %s");
-        let msg = glib::g_strdup_printf(format.as_ptr(), r.error);
-        app_notice(r.app, msg, FALSE);
-        glib::g_free(msg.cast());
-    }
-    set_str(&mut g.remote_top, if r.mirror.is_null() { null() } else { r.top });
-    gtk::gtk_widget_set_visible(g.page, (!r.mirror.is_null()) as Gboolean);
-    set_views(g, r.mirror, TRUE);
 }
 
 /// Show the repository of dir, a remote machine's folder: its .git copied
@@ -165,12 +150,14 @@ unsafe fn update_remote(g: &mut GitTab, dir: *const c_char, reload: Gboolean) {
     }
     set_str(&mut g.remote_dir, dir);
     g.remote_serial = g.remote_serial.wrapping_add(1);
-    let r = Box::new(RemoteSync { app: g.app, serial: g.remote_serial, dir: glib::g_strdup(dir), top: null_mut(),
-                                  mirror: null_mut(), copied: 0, error: null_mut() });
-    let task = gio::g_task_new(null_mut(), null_mut(), Some(on_remote_synced), null_mut());
-    gio::g_task_set_task_data(task, Box::into_raw(r).cast(), Some(remote_sync_free));
-    gio::g_task_run_in_thread(task, Some(remote_sync_thread));
-    gobject::g_object_unref(task.cast());
+    let (app, serial) = (g.app, g.remote_serial);
+    let dir = crate::glib::cstr(dir).unwrap_or_default().to_vec();
+    let job = gtk4::gio::spawn_blocking(move || remote_sync(&dir));
+    gtk4::glib::MainContext::default().spawn_local(async move {
+        if let Ok(r) = job.await {
+            on_remote_synced(app, serial, r);
+        }
+    });
 }
 
 /// The views on the repository at root (NULL: none); for a remote machine,
