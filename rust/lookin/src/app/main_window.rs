@@ -400,7 +400,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     notes_attach_context_menu(app);
     remote_mounts_cleanup_stale(); // mounts a crashed session left
     remote_init(app);
-    remote_session_init(app, argv0); // ssh password prompts
+    remote_session_init(app, crate::glib::cstr(argv0)); // ssh password prompts
     remote_attach_context_menu(app);
     games_init(app);
     files_menu_attach(app);

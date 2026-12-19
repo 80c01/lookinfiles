@@ -487,6 +487,13 @@ impl RemoteMachine {
     pub fn set_folder_id(&mut self, v: Option<&[u8]>) {
         set_field(&mut self.folder_id, v)
     }
+    /// remote_machine_disk_local(): the local folder where the remote
+    /// folder root is seen, None without a mount point
+    pub fn disk_local(&mut self, root: &[u8]) -> Option<Vec<u8>> {
+        let root = g::cstring(root);
+        // SAFETY: a live machine, a C string; a new string back
+        unsafe { g::take(remote_machine_disk_local(self, root.as_ptr())) }
+    }
 }
 
 impl RemoteFolder {
@@ -508,6 +515,32 @@ impl RemoteFolder {
 fn machine<'a>(rm: *mut RemoteMachine) -> Option<&'a mut RemoteMachine> {
     // SAFETY: NULL or a live machine of the store (main thread)
     unsafe { rm.as_mut() }
+}
+
+/// The machine behind a pointer of the store (NULL: None); used at once,
+/// never kept across a call that may remove it
+pub fn machine_ref<'a>(rm: *mut RemoteMachine) -> Option<&'a mut RemoteMachine> {
+    machine(rm)
+}
+
+/// The machine of this id, None if none; used at once, as machine_ref()
+pub fn find_machine_ref<'a>(app: *mut AppData, id: &[u8]) -> Option<&'a mut RemoteMachine> {
+    machine(find_machine(app, id))
+}
+
+/// The workspace shown and the application on machine id (None: local)
+pub fn set_current_remote(app: *mut AppData, id: Option<&[u8]>) {
+    let dup = || id.map_or(null_mut(), g::strdup);
+    // SAFETY: the application (step 6), its strings of g_malloc()
+    unsafe {
+        gffi::g_free((*app).current_remote_id.cast());
+        (*app).current_remote_id = dup();
+        if (*app).current_ws >= 0 && (*app).current_ws < (*app).num_workspaces {
+            let cur = &mut (&mut (*app).workspaces)[(*app).current_ws as usize];
+            gffi::g_free(cur.remote_id.cast());
+            cur.remote_id = dup();
+        }
+    }
 }
 
 fn folder<'a>(f: *mut RemoteFolder) -> Option<&'a mut RemoteFolder> {

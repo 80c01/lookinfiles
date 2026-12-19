@@ -433,7 +433,7 @@ unsafe fn selected_disk_local(app: *mut AppData) -> *mut c_char {
         app_notice(app, tr("Could not create a private folder for the disk").as_ptr(), FALSE);
         return null_mut();
     }
-    remote_session_files_open(rm); // the disk's own mount, when it has one
+    remote_session_files_open(&*rm); // the disk's own mount, when it has one
     gffi::g_free((*app).current_remote_id.cast());
     (*app).current_remote_id = gffi::g_strdup((*rm).id);
     if (*app).current_ws >= 0 && (*app).current_ws < (*app).num_workspaces {

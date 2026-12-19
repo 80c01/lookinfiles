@@ -3,7 +3,6 @@
 //! (vfs) and its remote commands; the password and passphrase prompts of
 //! ssh shown as dialogs (ssh_askpass).
 
-use crate::core::app_events::app_notice;
 use crate::core::app_types::AppData;
 use crate::core::ssh_askpass::{ssh_askpass_reply, ssh_askpass_serve, ssh_askpass_stop, AskFunc, Request};
 #[cfg(have_libssh)]
@@ -14,19 +13,18 @@ use crate::core::ssh_relay::{ssh_relay_serve, ssh_relay_set_program, ssh_relay_s
 use crate::core::ssh_session::{ssh_master_is_up, ssh_master_start, ssh_master_stop, ssh_session_cleanup_stale,
                                ssh_session_on_master_missing, ssh_session_shares_connection, SshMaster, SshTarget};
 use crate::core::vfs::{vfs_error_is_connection, vfs_mount, vfs_shutdown, vfs_stat, vfs_unmount, VfsEntry};
-use crate::explorer::remote_store::{remote_find_by_id, remote_machine_list, remote_machine_mount_nth, remote_machine_target,
-                                    RemoteMachine};
-use crate::gettext::{tr, tr_static};
-use crate::glib::{Gboolean, FALSE, TRUE};
-use crate::widgets::dialog::{app_dialog_add_button, app_dialog_destroy, app_dialog_get_content_area, app_dialog_new_empty,
-                             app_dialog_present, app_dialog_set_default_response, app_dialog_set_width};
-use gtk4::ffi as gtk;
-use gtk4::gio::ffi as gio;
+use crate::explorer::remote_store::{find_machine, machine_ref, remote_machine_mount_nth, remote_machine_target,
+                                    remote_machines, RemoteMachine};
+use crate::gettext::tr;
+use crate::glib::{Gboolean, FALSE};
+use crate::widgets::dialog::AppDialog;
+use gtk4::glib;
 use gtk4::glib::ffi as gffi;
-use gtk4::glib::gobject_ffi as gobject;
+use gtk4::glib::translate::from_glib_none;
+use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_char, c_int, c_void, CStr, CString};
+use std::ffi::{c_char, c_int, c_void, CStr};
 use std::ptr::{null, null_mut};
 
 use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_NO, APP_RESPONSE_OK, APP_RESPONSE_YES};
@@ -38,7 +36,7 @@ const ASK_NOTICE: c_int = 2;
 /// (its machine id is its key in Session.masters)
 struct MasterEntry {
     /// the machine's name, for the messages
-    label: CString,
+    label: Vec<u8>,
     master: *mut SshMaster,
     #[cfg(have_libssh)]
     link: *mut SshLink,
@@ -46,9 +44,9 @@ struct MasterEntry {
     /// refused or failed: opened again only by the next connect
     failed: bool,
     /// why it failed
-    error: Option<CString>,
-    /// GMainLoop* of remote_session_connect() calls waiting for it
-    waiters: Vec<*mut gffi::GMainLoop>,
+    error: Option<Vec<u8>>,
+    /// main loops of remote_session_connect() calls waiting for it
+    waiters: Vec<glib::MainLoop>,
 }
 
 // No borrow of MASTERS or CONNECTING is held across a call out of this
@@ -81,217 +79,225 @@ fn use_libssh() -> bool {
 
 // ---- ssh prompts --------------------------------------------------------
 
-type PromptReplyFunc = unsafe fn(*mut c_void, *const c_char);
-
-struct Prompt {
-    request: *mut c_void,
-    reply: PromptReplyFunc,
-    confirm: bool,
-    /// the secret typed, NULL for a question
-    entry: *mut gtk::GtkWidget,
+/// Where the answer of a prompt goes (once): ssh_askpass or a libssh link
+enum Reply {
+    Askpass(Option<Box<Request>>),
+    #[cfg(have_libssh)]
+    Link(*mut SshLinkAsk),
 }
 
-unsafe extern "C" fn on_prompt_response(dlg: *mut c_void, response: c_int, data: *mut c_void) {
-    let p = Box::from_raw(data as *mut Prompt);
-    if p.confirm {
-        (p.reply)(p.request, if response == APP_RESPONSE_YES { c"yes".as_ptr() } else { null() });
-    } else {
-        let secret = if response == APP_RESPONSE_OK { gtk::gtk_editable_get_text(p.entry.cast()) } else { null() };
-        (p.reply)(p.request, secret);
-        gtk::gtk_editable_set_text(p.entry.cast(), c"".as_ptr()); // the secret is not kept
+impl Reply {
+    /// Answer (None: refused)
+    fn send(self, answer: Option<&CStr>) {
+        match self {
+            Reply::Askpass(request) => {
+                if let Some(request) = request {
+                    ssh_askpass_reply(request, answer);
+                }
+            }
+            #[cfg(have_libssh)]
+            // SAFETY: the ask of on_link_ask(), answered once
+            Reply::Link(ask) => unsafe { ssh_link_reply(ask, answer.map_or(null(), CStr::as_ptr)) },
+        }
     }
-    app_dialog_destroy(dlg);
 }
 
-/// Shared prompt dialog body for ssh_askpass (on_ask) and ssh_link (on_link_ask)
-unsafe fn show_prompt_dialog(app: *mut AppData, notice: bool, confirm: bool, prompt: *const c_char, request: *mut c_void,
-                             reply: PromptReplyFunc) {
-    let text = gffi::g_utf8_make_valid(if prompt.is_null() { c"".as_ptr() } else { prompt }, -1);
-    gffi::g_strchomp(gffi::g_strchug(text));
-    if notice {
-        app_notice(app, text, FALSE);
-        gffi::g_free(text.cast());
+fn tr_text(msgid: &str) -> String {
+    tr(msgid).to_string_lossy().into_owned()
+}
+
+/// The main window of the application
+fn app_window(app: *mut AppData) -> Option<gtk4::Window> {
+    // SAFETY: NULL or the application (step 6); NULL or its window
+    let w: Option<gtk4::Widget> = unsafe { app.as_ref().and_then(|a| from_glib_none(a.window.cast::<gtk4::ffi::GtkWidget>())) };
+    w.and_then(|w| w.downcast().ok())
+}
+
+fn notice(app: *mut AppData, msg: Option<&[u8]>) {
+    crate::core::app_events::notice(app, msg, false);
+}
+
+/// Shared prompt dialog for ssh_askpass (ask) and ssh_link (on_link_ask)
+fn show_prompt_dialog(app: *mut AppData, notice_only: bool, confirm: bool, prompt: &[u8], reply: Reply) {
+    let text = crate::glib::strip(&crate::glib::make_valid(prompt)).to_vec();
+    if notice_only {
+        notice(app, Some(&text));
         return;
     }
-    if app.is_null() || (*app).window.is_null() {
-        reply(request, null());
-        gffi::g_free(text.cast());
+    let Some(window) = app_window(app) else {
+        reply.send(None);
         return;
-    }
+    };
     let dlg = if confirm {
-        let d = app_dialog_new_empty(tr_static("SSH Confirmation"), (*app).window);
-        app_dialog_add_button(d.cast(), tr_static("_No"), APP_RESPONSE_NO);
-        app_dialog_add_button(d.cast(), tr_static("_Yes"), APP_RESPONSE_YES);
+        let d = AppDialog::new(Some(&tr_text("SSH Confirmation")), Some(&window));
+        d.add_button(&tr_text("_No"), APP_RESPONSE_NO);
+        d.add_button(&tr_text("_Yes"), APP_RESPONSE_YES);
         d
     } else {
-        let d = app_dialog_new_empty(tr_static("SSH Authentication"), (*app).window);
-        app_dialog_add_button(d.cast(), tr_static("_Cancel"), APP_RESPONSE_CANCEL);
-        app_dialog_add_button(d.cast(), tr_static("_OK"), APP_RESPONSE_OK);
+        let d = AppDialog::new(Some(&tr_text("SSH Authentication")), Some(&window));
+        d.add_button(&tr_text("_Cancel"), APP_RESPONSE_CANCEL);
+        d.add_button(&tr_text("_OK"), APP_RESPONSE_OK);
         d
     };
-    app_dialog_set_default_response(dlg.cast(), if confirm { APP_RESPONSE_YES } else { APP_RESPONSE_OK });
-    app_dialog_set_width(dlg.cast(), 440);
-    let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 8);
-    gtk::gtk_widget_set_margin_top(bx, 14);
-    gtk::gtk_widget_set_margin_bottom(bx, 14);
-    gtk::gtk_widget_set_margin_start(bx, 16);
-    gtk::gtk_widget_set_margin_end(bx, 16);
-    gtk::gtk_box_append(app_dialog_get_content_area(dlg.cast()).cast(), bx);
-    let label = gtk::gtk_label_new(text);
-    gtk::gtk_label_set_wrap(label.cast(), TRUE);
-    gtk::gtk_label_set_xalign(label.cast(), 0.0);
-    gtk::gtk_label_set_selectable(label.cast(), TRUE); // a host key fingerprint can be copied
-    gtk::gtk_box_append(bx.cast(), label);
+    dlg.set_default_response(if confirm { APP_RESPONSE_YES } else { APP_RESPONSE_OK });
+    dlg.set_width(440);
+    let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
+    bx.set_margin_top(14);
+    bx.set_margin_bottom(14);
+    bx.set_margin_start(16);
+    bx.set_margin_end(16);
+    dlg.content_area().append(&bx);
+    let label = gtk4::Label::new(Some(&String::from_utf8_lossy(&text)));
+    label.set_wrap(true);
+    label.set_xalign(0.0);
+    label.set_selectable(true); // a host key fingerprint can be copied
+    bx.append(&label);
 
-    let mut p = Box::new(Prompt { request, reply, confirm, entry: null_mut() });
-    if !confirm {
-        p.entry = gtk::gtk_password_entry_new();
-        gtk::gtk_password_entry_set_show_peek_icon(p.entry.cast(), TRUE);
-        gobject::g_object_set(p.entry.cast(), c"activates-default".as_ptr(), TRUE, null::<c_char>());
-        gtk::gtk_box_append(bx.cast(), p.entry);
+    let entry = (!confirm).then(|| {
+        let e = gtk4::PasswordEntry::new();
+        e.set_show_peek_icon(true);
+        e.set_activates_default(true);
+        bx.append(&e);
+        e
+    });
+    let reply = RefCell::new(Some(reply));
+    dlg.connect_response(glib::clone!(#[strong] entry, move |dlg, response| {
+        let Some(reply) = reply.take() else { return };
+        match &entry {
+            None => reply.send((response == APP_RESPONSE_YES).then_some(c"yes")),
+            Some(e) => {
+                let secret = (response == APP_RESPONSE_OK).then(|| crate::glib::cstring(e.text().as_bytes()));
+                reply.send(secret.as_deref());
+                e.set_text(""); // the secret is not kept
+            }
+        }
+        dlg.destroy();
+    }));
+    dlg.present();
+    if let Some(e) = &entry {
+        e.grab_focus();
     }
-    let entry = p.entry;
-    let handler = std::mem::transmute::<unsafe extern "C" fn(*mut c_void, c_int, *mut c_void), unsafe extern "C" fn()>(
-        on_prompt_response,
-    );
-    gobject::g_signal_connect_data(dlg.cast(), c"response".as_ptr(), Some(handler), Box::into_raw(p).cast(), None, 0);
-    app_dialog_present(dlg.cast());
-    if !entry.is_null() {
-        gtk::gtk_widget_grab_focus(entry);
-    }
-    gffi::g_free(text.cast());
-}
-
-/// `request` a Request of on_ask() (Box::into_raw()), answered once
-unsafe fn reply_askpass(request: *mut c_void, answer: *const c_char) {
-    if !request.is_null() {
-        ssh_askpass_reply(Box::from_raw(request.cast::<Request>()), (!answer.is_null()).then(|| CStr::from_ptr(answer)));
-    }
-}
-
-
-#[cfg(have_libssh)]
-unsafe fn reply_link(request: *mut c_void, answer: *const c_char) {
-    ssh_link_reply(request.cast(), answer);
 }
 
 #[cfg(have_libssh)]
 unsafe extern "C" fn on_link_ask(ask: *mut SshLinkAsk, kind: c_int, prompt: *const c_char, data: *mut c_void) {
-    show_prompt_dialog(data.cast(), kind == ASK_NOTICE, kind == ASK_CONFIRM, prompt, ask.cast(), reply_link);
+    show_prompt_dialog(data.cast(), kind == ASK_NOTICE, kind == ASK_CONFIRM, bytes(prompt), Reply::Link(ask));
 }
 
-/// This program's path for SSH_ASKPASS and the SSH channel relay, NULL when
-/// unknown. Caller frees.
-unsafe fn program_path(argv0: *const c_char) -> *mut c_char {
+/// This program's path for SSH_ASKPASS and the SSH channel relay, None
+/// when unknown
+fn program_path(argv0: Option<&[u8]>) -> Option<Vec<u8>> {
     #[cfg(windows)]
-    let mut exe: *mut c_char = std::env::current_exe()
-        .ok()
-        .and_then(|p| CString::new(p.to_string_lossy().into_owned()).ok())
-        .map_or(null_mut(), |c| gffi::g_strdup(c.as_ptr()));
+    let exe = std::env::current_exe().ok().map(|p| crate::glib::path_bytes(&p).into_owned());
     #[cfg(not(windows))]
-    let mut exe: *mut c_char = gffi::g_file_read_link(c"/proc/self/exe".as_ptr(), null_mut());
-    if exe.is_null() && !argv0.is_null() {
-        exe = if gffi::g_path_is_absolute(argv0) != FALSE {
-            gffi::g_strdup(argv0)
-        } else if bytes(argv0).contains(&(std::path::MAIN_SEPARATOR as u8)) {
-            gffi::g_canonicalize_filename(argv0, null())
+    let exe = std::fs::read_link("/proc/self/exe").ok().map(|p| crate::glib::path_bytes(&p).into_owned());
+    exe.or_else(|| {
+        let argv0 = argv0?;
+        let p = crate::glib::path_from_bytes(argv0);
+        // g_path_is_absolute(): a root ("/", "\\", "C:\\")
+        if p.has_root() {
+            Some(argv0.to_vec())
+        } else if argv0.contains(&(std::path::MAIN_SEPARATOR as u8)) {
+            Some(crate::glib::canonicalize_filename(argv0, None))
         } else {
-            gffi::g_find_program_in_path(argv0)
-        };
-    }
-    exe
+            glib::find_program_in_path(&p).map(|f| crate::glib::path_bytes(&f).into_owned())
+        }
+    })
 }
 
 /// Listen for ssh prompts (argv0: how this program was started) and remove
 /// the sockets of crashed sessions. Once, at start-up.
-///
-/// # Safety
-/// `app` the application, `argv0` NULL or a C string.
-pub unsafe extern "C" fn remote_session_init(app: *mut AppData, argv0: *const c_char) {
+pub fn remote_session_init(app: *mut AppData, argv0: Option<&[u8]>) {
     APP.set(app);
-    ssh_session_cleanup_stale();
-    ssh_session_on_master_missing(Some(on_master_missing), app.cast());
     let exe = program_path(argv0);
-    #[cfg(have_libssh)]
-    ssh_relay_set_program(exe);
+    let exe_c = exe.as_deref().map(crate::glib::cstring);
+    // SAFETY: main thread; the application lives as long as the program; a
+    // C string or NULL (copied)
+    unsafe {
+        ssh_session_cleanup_stale();
+        ssh_session_on_master_missing(Some(on_master_missing), app.cast());
+        #[cfg(have_libssh)]
+        ssh_relay_set_program(exe_c.as_ref().map_or(null(), |c| c.as_ptr()));
+    }
     // A prompt of ssh (in English, as ssh writes it): a dialog over the window
     let ask: AskFunc = std::rc::Rc::new(move |request, kind, prompt| {
-        let request = request.map_or(null_mut(), Box::into_raw);
-        // SAFETY: the application lives as long as the prompts; the request
-        // goes back to reply_askpass()
-        unsafe { show_prompt_dialog(app, kind == ASK_NOTICE, kind == ASK_CONFIRM, prompt.as_ptr(), request.cast(), reply_askpass) }
+        show_prompt_dialog(app, kind == ASK_NOTICE, kind == ASK_CONFIRM, prompt.to_bytes(), Reply::Askpass(request));
     });
-    let served = if exe.is_null() { Err(None) } else { ssh_askpass_serve(CStr::from_ptr(exe), Some(ask)).map_err(Some) };
+    let served = match &exe_c {
+        None => Err(None),
+        Some(exe) => ssh_askpass_serve(exe, Some(ask)).map_err(Some),
+    };
     if let Err(e) = served {
         // ssh can still use keys and the agent; a password just cannot be asked
-        let why = e.map_or_else(|| c"program path unknown".to_owned(), |e| crate::glib::cstring(e.message().as_bytes()));
-        gffi::g_log(null(), gffi::G_LOG_LEVEL_DEBUG, c"ssh prompts not available: %s".as_ptr(), why.as_ptr());
+        let why = e.map_or_else(|| "program path unknown".to_owned(), |e| e.message().to_owned());
+        glib::g_debug!(None::<&str>, "ssh prompts not available: {}", why);
     }
-    gffi::g_free(exe.cast());
 }
 
 /// Close every master connection; at exit
-pub extern "C" fn remote_session_shutdown() {
+pub fn remote_session_shutdown() {
+    vfs_shutdown(); // its SFTP sessions went through the masters
+    // SAFETY: main thread
+    unsafe { ssh_session_on_master_missing(None, null_mut()) };
+    for (_, e) in MASTERS.take() {
+        entry_free(e);
+    }
+    CONNECTING.take();
+    #[cfg(have_libssh)]
     // SAFETY: main thread
     unsafe {
-        vfs_shutdown(); // its SFTP sessions went through the masters
-        ssh_session_on_master_missing(None, null_mut());
-        for (_, e) in MASTERS.take() {
-            entry_free(e);
-        }
-        CONNECTING.take();
-        #[cfg(have_libssh)]
-        {
-            ssh_relay_stop();
-            ssh_relay_set_program(null());
-        }
-        ssh_askpass_stop();
+        ssh_relay_stop();
+        ssh_relay_set_program(null());
     }
+    ssh_askpass_stop();
 }
 
 // ---- Connecting ---------------------------------------------------------
 
-unsafe fn wake_waiters(e: &mut MasterEntry) {
-    for &l in &e.waiters {
-        gffi::g_main_loop_quit(l);
+fn wake_waiters(e: &mut MasterEntry) {
+    for l in e.waiters.drain(..) {
+        l.quit();
     }
-    e.waiters.clear();
 }
 
-unsafe fn entry_is_up(e: Option<&MasterEntry>) -> bool {
+fn entry_is_up(e: Option<&MasterEntry>) -> bool {
     let Some(e) = e else { return false };
-    #[cfg(have_libssh)]
-    if use_libssh() {
-        return ssh_link_is_up(e.link) != FALSE;
+    // SAFETY: the entry's link or master, NULL or live
+    unsafe {
+        #[cfg(have_libssh)]
+        if use_libssh() {
+            return ssh_link_is_up(e.link) != FALSE;
+        }
+        ssh_master_is_up(e.master) != FALSE
     }
-    ssh_master_is_up(e.master) != FALSE
 }
 
-unsafe fn entry_free(mut e: Box<MasterEntry>) {
-    if !e.master.is_null() {
-        ssh_master_stop(e.master); // no ready() after this
-    }
-    #[cfg(have_libssh)]
-    if !e.link.is_null() {
-        ssh_link_close(e.link); // leaves the registry at once; no ready() after this
-        ssh_link_unref(e.link);
+fn entry_free(mut e: Box<MasterEntry>) {
+    // SAFETY: the entry's master and link, ours, NULL or live
+    unsafe {
+        if !e.master.is_null() {
+            ssh_master_stop(e.master); // no ready() after this
+        }
+        #[cfg(have_libssh)]
+        if !e.link.is_null() {
+            ssh_link_close(e.link); // leaves the registry at once; no ready() after this
+            ssh_link_unref(e.link);
+        }
     }
     wake_waiters(&mut e);
 }
 
-unsafe fn entry_finish_ready(e: &mut MasterEntry, ok: bool, text: *const c_char) {
+fn entry_finish_ready(e: &mut MasterEntry, ok: bool, text: &[u8]) {
     e.starting = false;
     if !ok {
         e.failed = true; // not opened again in the background: that would ask again and again
-        e.error = Some(CStr::from_ptr(if text.is_null() { c"".as_ptr() } else { text }).to_owned());
+        e.error = Some(text.to_vec());
         let app = APP.get();
         if e.waiters.is_empty() && !app.is_null() {
             // opened in the background
             let error = e.error.as_deref().unwrap_or_default();
-            let msg = gffi::g_strdup_printf(tr("Cannot open the SSH connection to %s: %s").as_ptr(), e.label.as_ptr(),
-                                            error.as_ptr());
-            app_notice(app, msg, FALSE);
-            gffi::g_free(msg.cast());
+            let msg = crate::glib::printf_strs(&tr("Cannot open the SSH connection to %s: %s"), &[&e.label, error]);
+            notice(app, Some(&msg));
         }
     }
     wake_waiters(e);
@@ -303,11 +309,11 @@ unsafe extern "C" fn on_master_ready(m: *mut SshMaster, ok: Gboolean, text: *con
         e.master = null_mut();
         ssh_master_stop(m);
     }
-    entry_finish_ready(e, ok != FALSE, text);
+    entry_finish_ready(e, ok != FALSE, bytes(text));
 }
 
 #[cfg(have_libssh)]
-unsafe fn maybe_stop_relay() {
+fn maybe_stop_relay() {
     if MASTERS.with_borrow(|m| m.values().any(|e| !e.link.is_null())) {
         return;
     }
@@ -323,24 +329,23 @@ unsafe extern "C" fn on_link_ready(link: *mut SshLink, ok: Gboolean, text: *cons
         ssh_link_unref(link);
         maybe_stop_relay();
     }
-    entry_finish_ready(e, ok != FALSE, text);
+    entry_finish_ready(e, ok != FALSE, bytes(text));
 }
 
-unsafe fn machine_name(rm: *const RemoteMachine) -> *const c_char {
-    if !(*rm).name.is_null() && *(*rm).name != 0 {
-        (*rm).name
-    } else {
-        (*rm).host
-    }
+/// The name of a machine, else its host
+fn machine_name(rm: &RemoteMachine) -> Vec<u8> {
+    rm.name_bytes().filter(|n| !n.is_empty()).or_else(|| rm.host_bytes()).unwrap_or_default()
 }
 
 /// The master connection (or libssh link) of rm, being opened unless it is
-/// open (or, when not explicit, unless its last opening failed)
-unsafe fn open_master(rm: *mut RemoteMachine, explicit: bool) -> *mut MasterEntry {
+/// open (or, when not explicit, unless its last opening failed); the entry
+/// stays in MASTERS (boxed) until it is removed
+fn open_master(rm: &RemoteMachine, explicit: bool) -> *mut MasterEntry {
+    let id = rm.id_bytes().unwrap_or_default();
     let e = MASTERS.with_borrow_mut(|masters| {
-        let e = masters.entry(bytes((*rm).id).to_vec()).or_insert_with(|| {
+        let e = masters.entry(id).or_insert_with(|| {
             Box::new(MasterEntry {
-                label: CString::default(),
+                label: Vec::new(),
                 master: null_mut(),
                 #[cfg(have_libssh)]
                 link: null_mut(),
@@ -352,39 +357,41 @@ unsafe fn open_master(rm: *mut RemoteMachine, explicit: bool) -> *mut MasterEntr
         });
         &mut **e as *mut MasterEntry
     });
-    let e = &mut *e;
-    let name = machine_name(rm);
-    e.label = CStr::from_ptr(if name.is_null() { c"".as_ptr() } else { name }).to_owned();
+    // SAFETY: the boxed entry, alive in MASTERS; MASTERS is not borrowed
+    // while it is used
+    let e = unsafe { &mut *e };
+    e.label = machine_name(rm);
     if e.starting || entry_is_up(Some(e)) || (e.failed && !explicit) {
         return e;
     }
     e.failed = false;
     e.error = None;
     e.starting = true;
-    let t = remote_machine_target(rm);
-    #[cfg(have_libssh)]
-    if use_libssh() {
-        if !e.link.is_null() {
-            ssh_link_close(e.link); // it dropped
-            ssh_link_unref(e.link);
-        }
-        let mut rerr: *mut gffi::GError = null_mut();
-        if ssh_relay_serve((&mut rerr as *mut *mut gffi::GError).cast()) == FALSE {
-            let why = if rerr.is_null() { c"".as_ptr() } else { (*rerr).message as *const c_char };
-            gffi::g_log(null(), gffi::G_LOG_LEVEL_DEBUG, c"ssh relay not available: %s".as_ptr(), why);
-            if !rerr.is_null() {
-                gffi::g_error_free(rerr);
-            }
-        }
-        let ep: *mut MasterEntry = e;
-        e.link = ssh_link_connect((&t as *const SshTarget).cast(), Some(on_link_ask), APP.get().cast(), Some(on_link_ready), ep.cast());
-        return e;
-    }
-    if !e.master.is_null() {
-        ssh_master_stop(e.master); // it dropped
-    }
     let ep: *mut MasterEntry = e;
-    e.master = ssh_master_start(&t, Some(on_master_ready), ep.cast()); // ready() comes from the main loop
+    // SAFETY: the machine's target borrows its strings for the calls; the
+    // entry given to ready() stays until entry_free(), which stops it first
+    unsafe {
+        let t = remote_machine_target(rm);
+        #[cfg(have_libssh)]
+        if use_libssh() {
+            if !e.link.is_null() {
+                ssh_link_close(e.link); // it dropped
+                ssh_link_unref(e.link);
+            }
+            let mut rerr: *mut gffi::GError = null_mut();
+            if ssh_relay_serve((&mut rerr as *mut *mut gffi::GError).cast()) == FALSE {
+                let rerr: Option<glib::Error> = glib::translate::from_glib_full(rerr);
+                glib::g_debug!(None::<&str>, "ssh relay not available: {}", rerr.as_ref().map_or("", |e| e.message()));
+            }
+            e.link = ssh_link_connect((&t as *const SshTarget).cast(), Some(on_link_ask), APP.get().cast(),
+                                      Some(on_link_ready), ep.cast());
+            return e;
+        }
+        if !e.master.is_null() {
+            ssh_master_stop(e.master); // it dropped
+        }
+        e.master = ssh_master_start(&t, Some(on_master_ready), ep.cast()); // ready() comes from the main loop
+    }
     e
 }
 
@@ -392,89 +399,82 @@ unsafe fn open_master(rm: *mut RemoteMachine, explicit: bool) -> *mut MasterEntr
 /// once for the connected machine it is for
 unsafe extern "C" fn on_master_missing(t: *const SshTarget, data: *mut c_void) {
     let app = data as *mut AppData;
-    let mut l = remote_machine_list(app);
-    while !l.is_null() {
-        let rm = (*l).data as *mut RemoteMachine;
-        l = (*l).next;
-        let mt = remote_machine_target(rm);
-        if (*rm).is_connected == FALSE
-            || gffi::g_strcmp0(mt.host, (*t).host) != 0
-            || mt.port != (*t).port
-            || bytes(mt.user) != bytes((*t).user)
+    let t = &*t;
+    for rm in remote_machines(app) {
+        let Some(m) = machine_ref(rm) else { continue };
+        if m.is_connected == FALSE
+            || m.host_bytes().as_deref() != crate::glib::cstr(t.host)
+            || m.port != t.port
+            || m.user_bytes().unwrap_or_default() != bytes(t.user)
         {
             continue;
         }
-        open_master(rm, false);
+        open_master(m, false);
         return;
     }
 }
 
 /// Open the master connection of rm in the background unless it is open
-///
-/// # Safety
-/// `rm` NULL or a machine.
-pub unsafe extern "C" fn remote_session_open_master(rm: *mut RemoteMachine) {
+pub fn remote_session_open_master(rm: &RemoteMachine) {
     // Without multiplexing or libssh there is no shared connection: the
     // files' session opens again by itself (vfs.rs)
-    if !rm.is_null() && !(*rm).id.is_null() && ssh_session_shares_connection() {
+    if rm.id_bytes().is_some() && ssh_session_shares_connection() {
         open_master(rm, true);
     }
 }
 
-/// Without multiplexing: the SFTP session opened by a worker (it logs in,
-/// the password dialog shown by the main loop, which runs meanwhile)
-struct Probe {
-    path: CString,
-    /// None: connected
-    error: Option<CString>,
-    done: bool,
-    loop_: *mut gffi::GMainLoop,
+/// vfs_mount() of local at root of the machine
+fn mount(rm: &RemoteMachine, local: &[u8], root: Option<&[u8]>) {
+    let (local, root) = (crate::glib::cstring(local), root.map(crate::glib::cstring));
+    // SAFETY: the machine's target borrows its strings for the call; C
+    // strings (copied)
+    unsafe {
+        let t = remote_machine_target(rm);
+        vfs_mount(local.as_ptr(), &t, root.as_ref().map_or(null(), |r| r.as_ptr()));
+    }
 }
 
-unsafe extern "C" fn probe_thread(_task: *mut gio::GTask, _source: *mut gobject::GObject, data: *mut c_void,
-                                  _cancel: *mut gio::GCancellable) {
-    let p = &mut *(data as *mut Probe);
-    let mut e: VfsEntry = std::mem::zeroed();
-    let mut err: *mut c_void = null_mut();
-    if vfs_stat(p.path.as_ptr(), &mut e, null_mut(), &mut err) == FALSE {
-        // The server's answer about the folder (missing...) still says it is connected
-        if vfs_error_is_connection(err) != FALSE {
-            p.error = Some(CStr::from_ptr((*(err as *mut gffi::GError)).message).to_owned());
+/// The connection error of a stat of path (worker thread); None when the
+/// server answered, even about a missing folder: it is connected
+fn probe(path: &[u8]) -> Option<Vec<u8>> {
+    let path = crate::glib::cstring(path);
+    // SAFETY: a C string, an entry and an error location of ours (the
+    // entry's strings and the error freed)
+    unsafe {
+        let mut e: VfsEntry = std::mem::zeroed();
+        let mut err: *mut c_void = null_mut();
+        if vfs_stat(path.as_ptr(), &mut e, null_mut(), &mut err) != FALSE {
+            gffi::g_free(e.name.cast());
+            return None;
         }
-        gffi::g_error_free(err.cast());
+        let connection = vfs_error_is_connection(err) != FALSE;
+        let err: Option<glib::Error> = glib::translate::from_glib_full(err.cast::<gffi::GError>());
+        connection.then(|| err.map(|e| e.message().as_bytes().to_vec()).unwrap_or_default())
     }
 }
 
-unsafe extern "C" fn on_probe_done(_source: *mut gobject::GObject, _res: *mut gio::GAsyncResult, data: *mut c_void) {
-    let p = &mut *(data as *mut Probe);
-    p.done = true;
-    gffi::g_main_loop_quit(p.loop_);
-}
-
-/// The files of rm at mount_dir over a session of their own; Ok when it
-/// opened, else the error text
-unsafe fn connect_files(rm: *mut RemoteMachine, mount_dir: *const c_char) -> Result<(), CString> {
-    let t = remote_machine_target(rm);
-    vfs_mount(mount_dir, (&t as *const SshTarget).cast(), (*rm).remote_path);
-    let mut p = Probe {
-        path: CStr::from_ptr(mount_dir).to_owned(),
-        error: None,
-        done: false,
-        loop_: gffi::g_main_loop_new(null_mut(), FALSE),
-    };
-    let pp: *mut Probe = &mut p;
-    let task = gio::g_task_new(null_mut(), null_mut(), Some(on_probe_done), pp.cast());
-    gio::g_task_set_task_data(task, pp.cast(), None);
-    gio::g_task_run_in_thread(task, Some(probe_thread));
-    gobject::g_object_unref(task.cast());
-    while !(*pp).done {
-        gffi::g_main_loop_run((*pp).loop_); // the vfs call is bounded
+/// The files of rm at mount_dir over a session of their own (without
+/// multiplexing: the session logs in on a worker, the password dialog shown
+/// by the main loop, which runs meanwhile); Ok when it opened, else the
+/// error text
+fn connect_files(rm: &RemoteMachine, mount_dir: &[u8]) -> Result<(), Vec<u8>> {
+    mount(rm, mount_dir, rm.remote_path_bytes().as_deref());
+    let main_loop = glib::MainLoop::new(None, false);
+    let result = std::rc::Rc::new(RefCell::new(None));
+    let path = mount_dir.to_vec();
+    let worker = gtk4::gio::spawn_blocking(move || probe(&path));
+    glib::MainContext::default().spawn_local(glib::clone!(#[strong] main_loop, #[strong] result, async move {
+        *result.borrow_mut() = Some(worker.await.unwrap_or(None));
+        main_loop.quit();
+    }));
+    while result.borrow().is_none() {
+        main_loop.run(); // the vfs call is bounded
     }
-    gffi::g_main_loop_unref(p.loop_);
-    match p.error.take() {
+    let error = result.take().flatten();
+    match error {
         None => Ok(()),
         Some(error) => {
-            vfs_unmount(crate::glib::cstr(mount_dir).unwrap_or_default());
+            vfs_unmount(mount_dir);
             Err(error)
         }
     }
@@ -482,75 +482,70 @@ unsafe fn connect_files(rm: *mut RemoteMachine, mount_dir: *const c_char) -> Res
 
 /// Open the master connection of rm (asking for a password if needed);
 /// without multiplexing, the SFTP session of its files at mount_dir
-/// instead. TRUE when connected; else FALSE with *error_text (caller
-/// frees) or, when rm is already being connected, NULL.
-///
-/// # Safety
-/// `app` the application, `rm` NULL or a machine, `mount_dir` a C string,
-/// `error_text` writable.
-pub unsafe extern "C" fn remote_session_connect(app: *mut AppData, rm: *mut RemoteMachine, mount_dir: *const c_char,
-                                                error_text: *mut *mut c_char) -> Gboolean {
-    *error_text = null_mut();
-    if rm.is_null() || (*rm).id.is_null() {
-        return FALSE;
+/// instead. Ok when connected; else the error text, or None when rm is
+/// already being connected.
+pub fn remote_session_connect(app: *mut AppData, rm: &RemoteMachine, mount_dir: &[u8]) -> Result<(), Option<Vec<u8>>> {
+    let Some(id) = rm.id_bytes() else { return Err(None) }; // rm may be edited while waiting
+    if !CONNECTING.with_borrow_mut(|c| c.insert(id.clone())) {
+        return Err(None); // Enter pressed again meanwhile
     }
-    let id = CStr::from_ptr((*rm).id).to_owned(); // rm may be edited while waiting
-    if !CONNECTING.with_borrow_mut(|c| c.insert(id.to_bytes().to_vec())) {
-        return FALSE; // Enter pressed again meanwhile
-    }
-    let notice = gffi::g_strdup_printf(tr("Connecting to %s…").as_ptr(), machine_name(rm));
-    app_notice(app, notice, FALSE);
-    gffi::g_free(notice.cast());
+    notice(app, Some(&crate::glib::printf_s(&tr("Connecting to %s…"), &machine_name(rm))));
 
-    let mut ok;
+    let mut result;
     if ssh_session_shares_connection() {
         let e = open_master(rm, true);
-        if (*e).starting {
-            let l = gffi::g_main_loop_new(null_mut(), FALSE);
-            (*e).waiters.push(l);
-            gffi::g_main_loop_run(l);
-            gffi::g_main_loop_unref(l);
+        // SAFETY: the boxed entry, alive in MASTERS until removed
+        if unsafe { (*e).starting } {
+            let l = glib::MainLoop::new(None, false);
+            // SAFETY: as above
+            unsafe { (*e).waiters.push(l.clone()) };
+            l.run();
         }
         // gone if the application quit
-        let e = master_of(id.to_bytes()).map(|e| &*e);
-        ok = entry_is_up(e);
-        if !ok {
-            let error = e.and_then(|e| e.error.as_deref()).unwrap_or_default();
-            *error_text = gffi::g_strdup(error.as_ptr());
-        }
+        // SAFETY: the boxed entry of id, alive in MASTERS, read at once
+        let e = master_of(&id).map(|e| unsafe { &*e });
+        result = if entry_is_up(e) {
+            Ok(())
+        } else {
+            Err(Some(e.and_then(|e| e.error.clone()).unwrap_or_default()))
+        };
     } else {
         // No master to share (Windows): a check of its own would ask for
         // the password once more, and the main thread must never wait for
         // a login (vfs.rs), so the files' session is the connection
-        ok = match connect_files(rm, mount_dir) {
-            Ok(()) => true,
-            Err(error) => {
-                *error_text = gffi::g_strdup(error.as_ptr());
-                false
-            }
-        };
+        result = connect_files(rm, mount_dir).map_err(Some);
     }
-    if ok && remote_find_by_id(app, id.as_ptr()).is_null() {
-        ok = false; // deleted while waiting
+    if result.is_ok() && find_machine(app, &id).is_null() {
+        result = Err(None); // deleted while waiting
     }
-    app_notice(app, null(), FALSE);
-    CONNECTING.with_borrow_mut(|c| c.remove(id.to_bytes()));
-    ok as Gboolean
+    notice(app, None);
+    CONNECTING.with_borrow_mut(|c| c.remove(&id));
+    result
+}
+
+/// The mounts of rm: (local folder, remote root), its own first, then its
+/// disks'
+fn mounts(rm: &RemoteMachine) -> Vec<(Vec<u8>, Option<Vec<u8>>)> {
+    let mut out = Vec::new();
+    let (mut local, mut root): (*const c_char, *const c_char) = (null(), null());
+    let mut i = 0;
+    // SAFETY: a live machine; the strings are its own, copied at once
+    unsafe {
+        while remote_machine_mount_nth(rm, i, &mut local, &mut root) != FALSE {
+            out.push((bytes(local).to_vec(), crate::glib::cstr(root).map(<[u8]>::to_vec)));
+            i += 1;
+        }
+    }
+    out
 }
 
 /// Close the SFTP session and the master connection of rm
-///
-/// # Safety
-/// `rm` NULL or a machine.
-pub unsafe extern "C" fn remote_session_close(rm: *mut RemoteMachine) {
-    let mut local: *const c_char = null();
-    let mut i = 0;
-    while remote_machine_mount_nth(rm, i, &mut local, null_mut()) != FALSE {
-        vfs_unmount(crate::glib::cstr(local).unwrap_or_default());
-        i += 1;
+pub fn remote_session_close(rm: &RemoteMachine) {
+    for (local, _) in mounts(rm) {
+        vfs_unmount(&local);
     }
-    if !rm.is_null() && !(*rm).id.is_null() {
-        let e = MASTERS.with_borrow_mut(|m| m.remove(bytes((*rm).id)));
+    if let Some(id) = rm.id_bytes() {
+        let e = MASTERS.with_borrow_mut(|m| m.remove(&id));
         if let Some(e) = e {
             entry_free(e);
         }
@@ -561,18 +556,11 @@ pub unsafe extern "C" fn remote_session_close(rm: *mut RemoteMachine) {
 
 /// Read the files of rm, seen at rm->mount_point (and its disks at their
 /// mounts), over SFTP through its master connection
-///
-/// # Safety
-/// `rm` NULL or a machine.
-pub unsafe extern "C" fn remote_session_files_open(rm: *mut RemoteMachine) {
-    if rm.is_null() || (*rm).mount_point.is_null() || (*rm).host.is_null() {
+pub fn remote_session_files_open(rm: &RemoteMachine) {
+    if rm.mount_point.is_null() || rm.host.is_null() {
         return;
     }
-    let t = remote_machine_target(rm);
-    let (mut local, mut root): (*const c_char, *const c_char) = (null(), null());
-    let mut i = 0;
-    while remote_machine_mount_nth(rm, i, &mut local, &mut root) != FALSE {
-        vfs_mount(local, (&t as *const SshTarget).cast(), root);
-        i += 1;
+    for (local, root) in mounts(rm) {
+        mount(rm, &local, root.as_deref());
     }
 }

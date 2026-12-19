@@ -514,7 +514,7 @@ fn setup(sample: bool) {
         while !l.is_null() {
             let rm = (*l).data as *mut RemoteMachine;
             if (*rm).is_connected != 0 {
-                remote_session_close(rm);
+                remote_session_close(&*rm);
             }
             l = (*l).next;
         }

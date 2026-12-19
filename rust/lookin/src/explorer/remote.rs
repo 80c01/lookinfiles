@@ -37,7 +37,8 @@ use crate::explorer::remote_session::{
 use crate::explorer::remote_store::{
     find_folder, find_machine, remote_folder_add, remote_folder_count, remote_folder_remove, remote_folders,
     remote_machine_add, remote_machine_clear_disk_mounts, remote_machine_delete, remote_machine_folder,
-    remote_machine_set_folder, remote_machines, remote_reload_ssh_config, remote_save, RemoteFolder, RemoteMachine,
+    remote_machine_set_folder, remote_machines, remote_reload_ssh_config, remote_save, set_current_remote, RemoteFolder,
+    RemoteMachine,
 };
 use crate::explorer::tree_nav::{block_selection_handler, cancel_dir_scan, tree_nav_reveal, tree_nav_select_first, tree_nav_selected_row,
                                 tree_nav_set_view, tree_nav_tree};
@@ -51,7 +52,7 @@ use crate::widgets::icon_picker;
 use gtk4::glib;
 use gtk4::glib::translate::from_glib_none;
 use gtk4::prelude::*;
-use std::ffi::{c_char, c_int, c_uint, CStr};
+use std::ffi::{c_int, c_uint, CStr};
 use std::ptr::null_mut;
 
 type Row = *mut ExplorerRow;
@@ -743,21 +744,6 @@ fn remote_show_message(app: *mut AppData, title: &str, message: &str) {
     dlg.destroy();
 }
 
-/// The workspace shown and the application on machine id (None: none)
-fn set_current_remote(app: *mut AppData, id: Option<&[u8]>) {
-    let dup = || id.map_or(null_mut(), g::strdup);
-    // SAFETY: the application (step 6), its strings of g_malloc()
-    unsafe {
-        glib::ffi::g_free((*app).current_remote_id.cast());
-        (*app).current_remote_id = dup();
-        if (*app).current_ws >= 0 && (*app).current_ws < (*app).num_workspaces {
-            let cur = &mut (&mut (*app).workspaces)[(*app).current_ws as usize];
-            glib::ffi::g_free(cur.remote_id.cast());
-            cur.remote_id = dup();
-        }
-    }
-}
-
 /// Switch to the files view, into the machine's folder
 fn open_files(app: *mut AppData, mount_point: &[u8]) {
     tree_nav_set_view(app, SIDEBAR_VIEW_FILES);
@@ -779,11 +765,8 @@ pub(crate) fn connect_machine(app: *mut AppData, rm: *mut RemoteMachine, open: b
 
     // Already connected: simply switch to the files view
     if let Some(mount_point) = m.mount_point_bytes().filter(|_| m.is_connected != FALSE) {
-        // SAFETY: one of the application's machines
-        unsafe {
-            remote_session_files_open(rm);
-            remote_session_open_master(rm); // unless it is open: it may have dropped
-        }
+        remote_session_files_open(m);
+        remote_session_open_master(m); // unless it is open: it may have dropped
         set_current_remote(app, Some(&id));
         open_files(app, &mount_point);
         return true;
@@ -791,13 +774,9 @@ pub(crate) fn connect_machine(app: *mut AppData, rm: *mut RemoteMachine, open: b
 
     // The master SSH connection (password asked if needed): its files are
     // then read over SFTP through it (vfs.rs), seen at mount_dir
-    let mount_c = g::cstring(&mount_dir);
-    let mut error_text: *mut c_char = null_mut();
-    // SAFETY: the application, one of its machines, a C string; the error
-    // is taken below
-    let connected = unsafe { remote_session_connect(app, rm, mount_c.as_ptr(), &mut error_text) } != FALSE;
-    // SAFETY: NULL or a string of g_malloc() handed over
-    let error_text = unsafe { g::take(error_text) };
+    let result = remote_session_connect(app, m, &mount_dir);
+    let connected = result.is_ok();
+    let error_text = result.err().flatten();
     let rm = find_machine(app, &id); // the interface ran meanwhile: rm may be gone
     let Some(m) = machine(rm).filter(|_| connected) else {
         if let (false, Some(err), Some(m)) = (connected, error_text, machine(rm)) {
@@ -816,8 +795,7 @@ pub(crate) fn connect_machine(app: *mut AppData, rm: *mut RemoteMachine, open: b
         machine_containers_forget(cid.as_ptr());
     }
     m.set_mount_point(Some(&mount_dir));
-    // SAFETY: one of the application's machines
-    unsafe { remote_session_files_open(rm) };
+    remote_session_files_open(m);
 
     if !open {
         // Stay in the Machines view, the machine now shown connected
@@ -843,7 +821,7 @@ pub unsafe extern "C" fn remote_disconnect_machine(app: *mut AppData, rm: *mut R
     if let Some(mp) = m.mount_point_bytes() {
         remote_mounts_unmount(&mp);
     }
-    remote_session_close(rm);
+    remote_session_close(m);
     remote_machine_clear_disk_mounts(rm);
     let id = m.id_bytes();
     let cid = id.as_deref().map(g::cstring);

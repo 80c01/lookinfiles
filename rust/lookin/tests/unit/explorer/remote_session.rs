@@ -353,9 +353,9 @@ unsafe extern "C" fn drive(_data: *mut c_void) -> gffi::gboolean {
         // SAFETY: the suite's app, a machine of it
         unsafe {
             if AGAIN.get() == 1 {
-                let mut e: *mut c_char = null_mut();
-                AGAIN_RESULT.set(remote_session_connect(app(), waiting, c"/virtual/again".as_ptr(), &mut e) != 0);
-                AGAIN_ERROR.set(e);
+                let r = remote_session_connect(app(), &*waiting, b"/virtual/again");
+                AGAIN_RESULT.set(r.is_ok());
+                AGAIN_ERROR.set(r.err().flatten().map_or(null_mut(), |e| lookin::glib::strdup(&e)));
             } else {
                 remote_machine_delete(app(), waiting);
             }
@@ -435,7 +435,7 @@ fn setup(mux: bool) {
             WIN.set(win);
             (*app).window = win.cast();
             let p = cstr(&dirs().program);
-            remote_session_init(app, p.as_ptr());
+            remote_session_init(app, Some(p.to_bytes()));
             assert!(ssh_askpass_address().is_some());
             // The askpass helper: this program through the script (the C
             // test's program answered as the helper without arguments of
@@ -448,7 +448,7 @@ fn setup(mux: bool) {
     unsafe {
         while !remote_machine_list(app).is_null() {
             let rm = (*remote_machine_list(app)).data as *mut RemoteMachine;
-            remote_session_close(rm);
+            remote_session_close(&*rm);
             remote_machine_delete(app, rm);
         }
     }
@@ -470,17 +470,14 @@ fn setup(mux: bool) {
 /// result and error text (None when NULL)
 fn connect_rm(rm: *mut RemoteMachine) -> (bool, Option<String>) {
     let mount = if rm.is_null() { "/virtual/none".to_string() } else { s(mount_of(rm)).unwrap().to_string() };
-    let m = cstr(&mount);
-    let mut error: *mut c_char = UNSET.as_ptr().cast_mut();
-    // SAFETY: a callback of a timeout's signature; the suite's app, NULL
-    // or a machine of it; the error text g_malloc'd or NULL after the call
-    unsafe {
-        let t = gffi::g_timeout_add(10, Some(drive), null_mut());
-        let ok = remote_session_connect(app(), rm, m.as_ptr(), &mut error) != 0;
-        gffi::g_source_remove(t);
-        assert!(error != UNSET.as_ptr().cast_mut());
-        (ok, owned(error))
-    }
+    // SAFETY: NULL or a machine of the app
+    let Some(m) = (unsafe { rm.as_ref() }) else { return (false, None) };
+    // SAFETY: a callback of a timeout's signature
+    let t = unsafe { gffi::g_timeout_add(10, Some(drive), null_mut()) };
+    let r = remote_session_connect(app(), m, mount.as_bytes());
+    // SAFETY: our timeout
+    unsafe { gffi::g_source_remove(t) };
+    (r.is_ok(), r.err().flatten().map(|e| String::from_utf8(e).unwrap()))
 }
 
 fn wait_driven(ms: u64) {
@@ -504,12 +501,23 @@ fn remote(p: *const c_char) -> bool {
 
 fn open_master(rm: *mut RemoteMachine) {
     // SAFETY: NULL or a machine of the app
-    unsafe { remote_session_open_master(rm) };
+    if let Some(m) = unsafe { rm.as_ref() } {
+        remote_session_open_master(m);
+    }
 }
 
 fn close(rm: *mut RemoteMachine) {
     // SAFETY: NULL or a machine of the app
-    unsafe { remote_session_close(rm) };
+    if let Some(m) = unsafe { rm.as_ref() } {
+        remote_session_close(m);
+    }
+}
+
+fn files_open(rm: *mut RemoteMachine) {
+    // SAFETY: NULL or a machine of the app
+    if let Some(m) = unsafe { rm.as_ref() } {
+        remote_session_files_open(m);
+    }
 }
 
 /// A command for the machine (ssh_session_argv()), dropped
@@ -542,8 +550,7 @@ fn connect() {
     // SAFETY: a machine of the app; the path is g_malloc'd
     let disk = unsafe { owned(remote_machine_disk_local(rm, c"/srv".as_ptr())) }.expect("disk folder");
     let dc = cstr(&disk);
-    // SAFETY: a machine of the app
-    unsafe { remote_session_files_open(rm) };
+    files_open(rm);
     assert!(remote(mount_of(rm)));
     assert!(remote(dc.as_ptr()));
     close(rm);
@@ -553,8 +560,7 @@ fn connect() {
     open_master(rm);
     assert_eq!(wait_log(), format!("master {PREFIX}ok\n"));
     // NULL machine, no id, NULL mount: nothing
-    // SAFETY: NULL: nothing
-    unsafe { remote_session_files_open(null_mut()) };
+    files_open(null_mut());
     open_master(null_mut());
     close(null_mut());
     let (ok, error) = connect_rm(null_mut());
