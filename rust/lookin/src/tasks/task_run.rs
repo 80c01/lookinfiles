@@ -363,8 +363,7 @@ fn publish_diagnostics(r: &Run, msgs: &[Message], local: bool) {
         };
         entries.push(CodeDiagEntry { path: cstring(file), diag });
     }
-    // SAFETY: the application's data
-    unsafe { code_diag_set_task(r.app, &entries) };
+    code_diag_set_task(r.app, &entries);
 }
 
 fn count_kind(msgs: &[Message], kind: c_int) -> c_uint {
@@ -839,8 +838,7 @@ fn start_run(app: *mut AppData, def: &TaskDef, project: &[u8], quiet: bool) {
     // SAFETY: the application's data
     let save_first = unsafe { (*app).settings.task_save_first != 0 };
     let saved = if !quiet && save_first { save_under(app, project) } else { 0 };
-    // SAFETY: the application's data
-    unsafe { code_diag_set_task(app, &[]) }; // the last task's messages are old now
+    code_diag_set_task(app, &[]); // the last task's messages are old now
 
     // A LaTeX document: its PDF in the preview comes first
     let page = page_begin(app, def, !quiet && def.tex_root.is_none());

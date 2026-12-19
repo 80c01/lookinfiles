@@ -887,7 +887,7 @@ pub unsafe fn code_intel_code_actions(app: *mut AppData, tab: *mut EditorTab, st
     let path = canonical(tab_path(tab).unwrap_or_default());
     // The diagnostics the range touches, in the server's columns
     let mut diags = Vec::new();
-    let known = code_diag_file(app, cstring(&path).as_ptr());
+    let known = code_diag_file(app, &path);
     for d in known {
         let before = d.end_line < start_line || (d.end_line == start_line && d.end_column < start_index);
         let after = d.line > end_line || (d.line == end_line && d.column > end_index);
@@ -995,7 +995,7 @@ unsafe fn server_status(app: *mut AppData, tab: *mut EditorTab, errors: &mut c_u
     if !s.is_null() {
         match lsp_client_get_state((*s).client) {
             CLIENT_READY => {
-                code_diag_count(app, tab, errors, warnings);
+                (*errors, *warnings) = code_diag_count(app, tab);
                 return gffi::g_strdup(lsp_client_get_name((*s).client));
             }
             CLIENT_STARTING => {
@@ -1007,7 +1007,7 @@ unsafe fn server_status(app: *mut AppData, tab: *mut EditorTab, errors: &mut c_u
         }
     }
     if tab_path(tab).is_some_and(|p| code_lint_source_name(p).is_some()) {
-        code_diag_count(app, tab, errors, warnings);
+        (*errors, *warnings) = code_diag_count(app, tab);
         return gffi::g_strdup(tr_static("built-in"));
     }
     // A server that could not start or stopped: say so, not nothing
@@ -1071,7 +1071,7 @@ unsafe extern "C" fn on_server_notify(client: *mut LspClient, msg: *const LspMes
     let canon = canonical(path.to_bytes());
     let canon_c = cstring(&canon);
     if editor_find_tab(app, canon_c.as_ptr()).is_null() {
-        code_diag_forget(app, canon_c.as_ptr());
+        code_diag_forget(app, &canon);
         return;
     }
     let utf8 = utf8_positions(client);
@@ -1079,7 +1079,7 @@ unsafe extern "C" fn on_server_notify(client: *mut LspClient, msg: *const LspMes
         d.column = to_byte(app, &canon, d.line, d.column, utf8);
         d.end_column = to_byte(app, &canon, d.end_line, d.end_column, utf8);
     }
-    code_diag_store(app, canon_c.as_ptr(), null_mut(), diags);
+    code_diag_store(app, &canon, None, diags);
 }
 
 /// Kept on the buffer, which the views of a split file share: the tab is
@@ -1156,7 +1156,8 @@ unsafe fn lint_done(app: *mut AppData, buffer: *mut gtk4::ffi::GtkTextBuffer, ss
     if !server_for(app, tab, false).is_null() {
         return;
     }
-    code_diag_store(app, cstring(canon_path).as_ptr(), buffer, diags);
+    let buffer: gtk4::TextBuffer = from_glib_none(buffer);
+    code_diag_store(app, canon_path, Some(&buffer), diags);
 }
 
 unsafe fn on_sync_timer(ss: &Rc<SyncState>) {
@@ -1221,8 +1222,8 @@ pub unsafe extern "C" fn code_intel_attach(app: *mut AppData, tab: *mut EditorTa
     });
     // Re-apply any diagnostics already known for this file
     let canon = cstring(&canonical(tab_path(tab).unwrap_or_default()));
-    if code_diag_known(app, canon.as_ptr()) != 0 {
-        code_diag_apply_buffer(app, (*tab).buffer, canon.as_ptr());
+    if code_diag_known(app, canon.to_bytes()) {
+        code_diag_apply_buffer(app, &buffer, canon.to_bytes());
     }
     // Start LSP server if configured, else run built-in JSON/TOML/YAML/XML checker
     if commands_for(intel_of(app), tab).is_some() || tab_path(tab).is_some_and(|p| code_lint_source_name(p).is_some()) {
@@ -1246,6 +1247,6 @@ pub unsafe extern "C" fn code_intel_detach(app: *mut AppData, tab: *mut EditorTa
         if !s.is_null() {
             lsp_client_close_document((*s).client, canon.as_ptr());
         }
-        code_diag_forget(app, canon.as_ptr());
+        code_diag_forget(app, canon.to_bytes());
     }
 }

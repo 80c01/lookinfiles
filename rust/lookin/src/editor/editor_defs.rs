@@ -116,3 +116,9 @@ pub fn app_tabs(app: *const AppData) -> Vec<*mut EditorTab> {
     }
     v
 }
+
+/// The minimap of a tab (None without one)
+pub fn tab_minimap(tab: *const EditorTab) -> Option<gtk4::Widget> {
+    // SAFETY: NULL or a live editor tab, its minimap NULL or a live widget
+    unsafe { tab.as_ref().filter(|t| !t.minimap.is_null()).map(|t| from_glib_none(t.minimap)) }
+}

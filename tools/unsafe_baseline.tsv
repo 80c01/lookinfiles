@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	10007	13468	1871	0	0	69
+# total	9976	13453	1864	0	0	69
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -24,10 +24,10 @@ rust/lookin/src/chrome/ui.rs	17	26	11	0	0	0
 rust/lookin/src/chrome/welcome_tab.rs	12	19	5	0	0	0
 rust/lookin/src/code/code_actions.rs	8	6	2	0	0	0
 rust/lookin/src/code/code_complete.rs	21	12	6	0	0	0
-rust/lookin/src/code/code_diag.rs	17	37	7	0	0	0
+rust/lookin/src/code/code_diag.rs	2	21	0	0	0	0
 rust/lookin/src/code/code_edits.rs	1	2	0	0	0	0
 rust/lookin/src/code/code_goto.rs	4	5	1	0	0	0
-rust/lookin/src/code/code_help.rs	26	15	6	0	0	0
+rust/lookin/src/code/code_help.rs	25	15	6	0	0	0
 rust/lookin/src/code/code_highlight.rs	17	9	2	0	0	0
 rust/lookin/src/code/code_intel.rs	67	170	20	0	0	0
 rust/lookin/src/code/code_nav.rs	27	50	10	0	0	0
@@ -91,11 +91,11 @@ rust/lookin/src/diskuse/disk_usage_views.rs	6	9	4	0	0	0
 rust/lookin/src/diskuse/disk_usage_wheel.rs	17	13	1	0	0	0
 rust/lookin/src/editor/editor.rs	70	169	44	0	0	1
 rust/lookin/src/editor/editor_block_cursor.rs	3	8	0	0	0	0
-rust/lookin/src/editor/editor_defs.rs	9	11	0	0	0	0
+rust/lookin/src/editor/editor_defs.rs	10	12	0	0	0	0
 rust/lookin/src/editor/editor_emacs.rs	55	83	7	0	0	0
 rust/lookin/src/editor/editor_expand.rs	2	9	0	0	0	0
 rust/lookin/src/editor/editor_fold.rs	24	43	5	0	0	0
-rust/lookin/src/editor/editor_info.rs	3	10	0	0	0	0
+rust/lookin/src/editor/editor_info.rs	2	10	0	0	0	0
 rust/lookin/src/editor/editor_latex.rs	28	48	5	0	0	1
 rust/lookin/src/editor/editor_lines.rs	0	5	0	0	0	0
 rust/lookin/src/editor/editor_modes.rs	54	71	31	0	0	0
@@ -234,7 +234,7 @@ rust/lookin/src/tasks/task_detect.rs	1	0	0	0	0	0
 rust/lookin/src/tasks/task_page.rs	19	31	1	0	0	0
 rust/lookin/src/tasks/task_picker.rs	1	4	0	0	0	0
 rust/lookin/src/tasks/task_remote.rs	15	24	8	0	0	0
-rust/lookin/src/tasks/task_run.rs	23	36	5	0	0	0
+rust/lookin/src/tasks/task_run.rs	21	36	5	0	0	0
 rust/lookin/src/tasks/task_run_find.rs	9	14	5	0	0	0
 rust/lookin/src/terminal/term_layout.rs	12	33	0	0	0	0
 rust/lookin/src/terminal/term_widget.rs	72	149	32	0	0	1
@@ -316,15 +316,15 @@ rust/lookin/tests/unit/chrome/welcome_tab.rs	12	12	2	0	0	0
 rust/lookin/tests/unit/clock/clock_pill.rs	29	4	0	0	0	0
 rust/lookin/tests/unit/code/code_actions.rs	15	10	1	0	0	0
 rust/lookin/tests/unit/code/code_complete.rs	15	8	1	0	0	0
-rust/lookin/tests/unit/code/code_diag.rs	9	13	2	0	0	0
+rust/lookin/tests/unit/code/code_diag.rs	4	13	2	0	0	0
 rust/lookin/tests/unit/code/code_edits.rs	7	5	0	0	0	0
 rust/lookin/tests/unit/code/code_goto.rs	12	15	2	0	0	0
 rust/lookin/tests/unit/code/code_help.rs	14	8	1	0	0	0
 rust/lookin/tests/unit/code/code_highlight.rs	6	5	0	0	0	0
-rust/lookin/tests/unit/code/code_intel.rs	33	16	0	0	0	0
+rust/lookin/tests/unit/code/code_intel.rs	28	16	0	0	0	0
 rust/lookin/tests/unit/code/code_nav.rs	22	15	2	0	0	0
 rust/lookin/tests/unit/code/code_outline.rs	8	5	0	0	0	0
-rust/lookin/tests/unit/code/code_problems.rs	8	12	1	0	0	0
+rust/lookin/tests/unit/code/code_problems.rs	6	12	1	0	0	0
 rust/lookin/tests/unit/code/code_refs.rs	24	35	4	0	0	0
 rust/lookin/tests/unit/code/code_rename.rs	14	11	2	0	0	0
 rust/lookin/tests/unit/code/code_symbols.rs	17	16	1	0	0	0
@@ -367,7 +367,7 @@ rust/lookin/tests/unit/editor/editor_block_cursor.rs	11	10	0	0	0	0
 rust/lookin/tests/unit/editor/editor_emacs.rs	66	76	7	0	0	0
 rust/lookin/tests/unit/editor/editor_expand.rs	16	8	0	0	0	0
 rust/lookin/tests/unit/editor/editor_fold.rs	41	60	4	0	0	2
-rust/lookin/tests/unit/editor/editor_info.rs	10	14	0	0	0	0
+rust/lookin/tests/unit/editor/editor_info.rs	9	14	0	0	0	0
 rust/lookin/tests/unit/editor/editor_latex.rs	54	45	1	0	0	0
 rust/lookin/tests/unit/editor/editor_lines.rs	7	15	0	0	0	0
 rust/lookin/tests/unit/editor/editor_modes.rs	52	33	2	0	0	0

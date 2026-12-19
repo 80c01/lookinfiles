@@ -53,15 +53,11 @@ fn diag(line: i32, col: i32, sev: c_int, message: &str, source: Option<&str>) ->
 }
 
 fn store(app: *mut AppData, path: &str, items: Vec<LspDiagnostic>) {
-    let p = cstr(path);
-    // SAFETY: an app, a C string
-    unsafe { code_diag_store(app, p.as_ptr(), null_mut(), items) };
+    code_diag_store(app, path.as_bytes(), None, items);
 }
 
 fn forget(app: *mut AppData, path: &str) {
-    let p = cstr(path);
-    // SAFETY: an app
-    unsafe { code_diag_forget(app, p.as_ptr()) };
+    code_diag_forget(app, path.as_bytes());
 }
 
 /// The text of the labels under w, '|' between them

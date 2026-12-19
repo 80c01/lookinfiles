@@ -171,10 +171,7 @@ pub fn editor_info_clear_diag_classes(label: &gtk4::Widget) {
 pub fn editor_info_update_line_diag(app: *mut AppData, tab: *mut EditorTab, target: Option<&gtk4::Label>, clear_text: &str,
                                            line_zero: c_int, shown: Option<&mut Gboolean>) {
     let (Some(target), Some(shown), false) = (target, shown, tab.is_null()) else { return };
-    let mut sev: c_int = LSP_SEVERITY_ERROR;
-    // SAFETY: the application and one of its tabs; the text of g_malloc()
-    // taken over
-    let Some(diag) = (unsafe { crate::glib::take(code_diag_line(app, tab, line_zero, &mut sev)) }) else {
+    let Some((diag, sev)) = code_diag_line(app, tab, line_zero) else {
         if *shown != 0 {
             editor_info_clear_diag_classes(target.upcast_ref());
             target.set_text(clear_text);

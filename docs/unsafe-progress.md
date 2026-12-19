@@ -7,9 +7,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 10007 | -10334 |
-| raw_ptr | 38798 | 13468 | -25330 |
-| extern_fn | 6957 | 1871 | -5086 |
+| unsafe | 20341 | 9976 | -10365 |
+| raw_ptr | 38798 | 13453 | -25345 |
+| extern_fn | 6957 | 1864 | -5093 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
 | transmute | 264 | 69 | -195 |
@@ -267,9 +267,9 @@ Progress = the share of `unsafe` + raw pointers gone from the 143 modules of lay
 | workspace/session_store.rs | 23 | 0 | 88 | 0 | safe |
 | workspace/tab_tree.rs | 13 | 0 | 24 | 0 | safe |
 
-## Step 5: widgets and features (layers 2 to 5): 61.5 %
+## Step 5: widgets and features (layers 2 to 5): 61.6 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 327 modules above layer 1 since the crates of step 5 came in (27689 then, 10665 now). 94 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 327 modules above layer 1 since the crates of step 5 came in (27689 then, 10632 now). 94 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
@@ -277,11 +277,11 @@ Progress = the share of `unsafe` + raw pointers gone from the 327 modules above 
 | canvas/ | 26 | 21 | 1874 | 75 |
 | chrome/ | 13 | 0 | 1817 | 597 |
 | clock/ | 1 | 1 | 199 | 0 |
-| code/ | 32 | 15 | 2978 | 895 |
+| code/ | 32 | 15 | 2978 | 863 |
 | core/ | 23 | 1 | 2028 | 2041 |
 | debug/ | 8 | 4 | 1160 | 204 |
 | diskuse/ | 7 | 0 | 761 | 267 |
-| editor/ | 25 | 1 | 2646 | 1716 |
+| editor/ | 25 | 1 | 2646 | 1717 |
 | explorer/ | 24 | 0 | 1914 | 941 |
 | formats/ | 2 | 0 | 42 | 42 |
 | games/ | 11 | 2 | 468 | 78 |
@@ -295,7 +295,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 327 modules above 
 | preview/ | 28 | 6 | 2357 | 944 |
 | search/ | 11 | 2 | 1089 | 241 |
 | sysmon/ | 3 | 0 | 310 | 291 |
-| tasks/ | 6 | 1 | 553 | 176 |
+| tasks/ | 6 | 1 | 553 | 174 |
 | terminal/ | 6 | 0 | 741 | 473 |
 | theme/ | 5 | 3 | 244 | 86 |
 | tools/ | 2 | 1 | 14 | 14 |

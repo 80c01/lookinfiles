@@ -317,27 +317,20 @@ fn server() {
     ));
     fake_lsp::barrier();
     let canon = cstr(&in_project("main.c"));
-    // SAFETY: the world's app; the diagnostics read before the tables change
-    unsafe {
-        let d = code_diag_file(w.app, canon.as_ptr());
-        assert_eq!(d.len(), 1);
-        assert_eq!(d[0].column, 4);
-        assert_eq!(d[0].end_column, 7);
-    }
+    let d = code_diag_file(w.app, canon.as_bytes());
+    assert_eq!(d.len(), 1);
+    assert_eq!(d[0].column, 4);
+    assert_eq!(d[0].end_column, 7);
     assert_eq!(label(&w).as_deref(), Some("Fake Server: 1 error"));
     let other_s = in_project("other.c");
     let other = cstr(&other_s);
-    // SAFETY: the world's app, a C string
-    unsafe {
-        code_diag_store(w.app, other.as_ptr(), null_mut(), Vec::new());
-        assert_ne!(code_diag_known(w.app, other.as_ptr()), 0);
-    }
+    code_diag_store(w.app, other.as_bytes(), None, Vec::new());
+    assert!(code_diag_known(w.app, other.as_bytes()));
     fake_lsp::send(&format!(
         "{{\"method\":\"textDocument/publishDiagnostics\",\"params\":{{\"uri\":\"file://{other_s}\",\"diagnostics\":[]}}}}"
     ));
     fake_lsp::barrier();
-    // SAFETY: the world's app, a C string
-    assert_eq!(unsafe { code_diag_known(w.app, other.as_ptr()) }, 0);
+    assert!(!code_diag_known(w.app, other.as_bytes()));
 
     // Code actions: the diagnostics they touch sent along
     // SAFETY: the world's app and tab
@@ -414,8 +407,7 @@ fn server() {
     unsafe { code_intel_detach(w.app, w.tab) };
     let (_, params) = fake_lsp::wait("textDocument/didClose", 1);
     assert!(params.contains(&uri));
-    // SAFETY: the world's app, a C string
-    assert_eq!(unsafe { code_diag_known(w.app, canon.as_ptr()) }, 0);
+    assert!(!code_diag_known(w.app, canon.as_bytes()));
 
     // Shut down: a new server for the next request
     // SAFETY: the world's app
@@ -463,8 +455,7 @@ fn builtin() {
     // SAFETY: the world's app and tab
     unsafe { code_intel_attach(w.app, w.tab) };
     let canon = cstr(&in_project("data.json"));
-    // SAFETY: the world's app, a C string
-    fake_lsp::spin_until(|| unsafe { code_diag_known(w.app, canon.as_ptr()) } != 0);
+    fake_lsp::spin_until(|| code_diag_known(w.app, canon.as_bytes()));
     assert!(label(&w).unwrap().starts_with("built-in: 1 error"));
     // Fixed: no diagnostic after the delay
     // SAFETY: the world's tab

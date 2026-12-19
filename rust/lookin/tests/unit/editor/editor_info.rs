@@ -208,10 +208,8 @@ fn place() {
 }
 
 fn store(app: *mut AppData, path: &str, line: i32, sev: c_int, msg: &str) {
-    let pc = cstr(path);
     let d = LspDiagnostic { line, end_line: line, end_column: 1, severity: sev, message: cstr(msg), ..Default::default() };
-    // SAFETY: the app, a C string
-    unsafe { code_diag_store(app, pc.as_ptr(), null_mut(), vec![d]) };
+    code_diag_store(app, path.as_bytes(), None, vec![d]);
 }
 
 fn update(app: *mut AppData, t: *mut EditorTab, label: *mut GtkWidget, clear: Option<&str>, line: i32, shown: Option<&mut i32>) {

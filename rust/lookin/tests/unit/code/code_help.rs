@@ -24,7 +24,7 @@ use lookin::code::lsp_protocol::LspDiagnostic;
 use lookin::core::app_types::{AppData, EditorTab};
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD};
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_uint};
+use std::ffi::{c_char, c_int, c_uint, CStr};
 use std::path::PathBuf;
 use std::ptr::null_mut;
 use std::time::{Duration, Instant};
@@ -141,11 +141,12 @@ fn set_diag(w: &World, severity: c_int, message: Option<&str>) {
     // SAFETY: the world's app and tab; the array handed over
     unsafe {
         let Some(message) = message else {
-            code_diag_forget(w.app, (*w.tab).path);
+            code_diag_forget(w.app, CStr::from_ptr((*w.tab).path).to_bytes());
             return;
         };
         let d = LspDiagnostic { end_column: 40, severity, message: cstr(message), ..Default::default() };
-        code_diag_store(w.app, (*w.tab).path, (*w.tab).buffer.cast(), vec![d]);
+        let buffer: gtk4::TextBuffer = glib::translate::from_glib_none((*w.tab).buffer);
+        code_diag_store(w.app, CStr::from_ptr((*w.tab).path).to_bytes(), Some(&buffer), vec![d]);
     }
 }
 

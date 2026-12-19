@@ -548,8 +548,7 @@ fn show_diagnostics(h: &CodeHelp, it: &gtk4::TextIter, kind: CardKind, diagnosti
 
 /// Help for the identifier at it (from the keyboard, or under the mouse)
 fn request_help(hp: &H, it: &gtk4::TextIter, kind: CardKind) {
-    // SAFETY: the help's application and tab
-    let diagnostics = unsafe { g::take(code_diag_at(hp.app, hp.tab, it.line(), it.line_index())) };
+    let diagnostics = code_diag_at(hp.app, hp.tab, it.line(), it.line_index());
     if !hp.is_code() {
         if let Some(d) = diagnostics {
             show_diagnostics(hp, it, kind, d);
