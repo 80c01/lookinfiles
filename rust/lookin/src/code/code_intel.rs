@@ -79,6 +79,10 @@ pub type CodeIntelActionFunc = Option<unsafe fn(app: *mut AppData, tab: *mut Edi
                                                 utf8: Gboolean, data: *mut c_void)>;
 pub type CodeIntelParamsFunc = Option<unsafe extern "C" fn(app: *mut AppData, tab: *mut EditorTab, path: *const c_char,
                                                            utf8: Gboolean, data: *mut c_void) -> *mut c_char>;
+/// Called with the raw result of code_intel_request_with() (None: no
+/// answer or an error) and whether the server counts bytes; dropped
+/// unanswered when the tab closes or the server goes
+pub type CodeIntelResultFn = Box<dyn FnOnce(*mut AppData, *mut EditorTab, Option<&JsonValue>, bool)>;
 pub type CodeIntelResultFunc = Option<unsafe extern "C" fn(app: *mut AppData, tab: *mut EditorTab, result: *const JsonValue,
                                                            utf8: Gboolean, data: *mut c_void)>;
 
@@ -132,7 +136,7 @@ enum Func {
     TextEdits(CodeIntelEditsFunc),
     CodeActions(CodeIntelActionsFunc),
     CodeAction(CodeIntelActionFunc),
-    Result(CodeIntelResultFunc), // code_intel_request(): the raw result
+    Result(CodeIntelResultFn), // code_intel_request_with(): the raw result
     None,
 }
 
@@ -603,11 +607,7 @@ unsafe extern "C" fn on_answer(client: *mut LspClient, msg: *const LspMessage, d
                 f(app, r.tab, action.as_ref(), utf8, r.data);
             }
         }
-        Func::Result(f) => {
-            if let Some(f) = f {
-                f(app, r.tab, result.map_or(null(), |v| v as *const JsonValue), utf8, r.data);
-            }
-        }
+        Func::Result(f) => f(app, r.tab, result, utf8 != 0),
         Func::None => {}
     }
 }
@@ -875,26 +875,53 @@ pub unsafe extern "C" fn code_intel_provides(app: *mut AppData, tab: *mut Editor
 pub unsafe extern "C" fn code_intel_request(app: *mut AppData, tab: *mut EditorTab, when: c_int, provider: *const c_char,
                                             method: *const c_char, params: CodeIntelParamsFunc, func: CodeIntelResultFunc,
                                             data: *mut c_void, destroy: GDestroyNotify) -> i64 {
-    let params = match params {
-        Some(p) if code_intel_provides(app, tab, when, provider) != 0 && !method.is_null() => p,
-        _ => {
-            if let Some(destroy) = destroy {
-                destroy(data);
+    /// data, destroyed with the last closure holding it
+    struct Data(*mut c_void, GDestroyNotify);
+    impl Drop for Data {
+        fn drop(&mut self) {
+            if let Some(destroy) = self.1 {
+                // SAFETY: the caller's data and its destroy function, called once
+                unsafe { destroy(self.0) };
             }
-            return 0;
         }
-    };
-    let s = usable_server(app, tab, when);
-    let path = canonical((*tab).path);
-    let json = params(app, tab, path, utf8_positions((*s).client), data);
-    gffi::g_free(path.cast());
-    if json.is_null() {
-        if let Some(destroy) = destroy {
-            destroy(data);
-        }
+    }
+    let data = std::rc::Rc::new(Data(data, destroy));
+    let (Some(params), false) = (params, method.is_null()) else { return 0 };
+    let for_params = data.clone();
+    let provider = (!provider.is_null()).then(|| CStr::from_ptr(provider));
+    code_intel_request_with(app, tab, when, provider, CStr::from_ptr(method),
+                            |path, utf8| {
+                                let json = params(app, tab, path.as_ptr(), utf8 as Gboolean, for_params.0);
+                                let out = cstr(json).map(<[u8]>::to_vec);
+                                gffi::g_free(json.cast());
+                                out
+                            },
+                            Box::new(move |app, tab, result, utf8| {
+                                if let Some(f) = func {
+                                    f(app, tab, result.map_or(null(), |v| v as *const JsonValue), utf8 as Gboolean, data.0);
+                                }
+                            }))
+}
+
+/// Send method to the server of tab, as when asks, if it gives provider
+/// (None: any server); params makes its parameters from the canonical
+/// path of tab and whether the server counts bytes (None: not sent).
+/// Returns the request id, 0 when nothing was sent (func dropped).
+///
+/// # Safety
+/// As code_intel_provides().
+pub unsafe fn code_intel_request_with(app: *mut AppData, tab: *mut EditorTab, when: c_int, provider: Option<&CStr>,
+                                      method: &CStr, params: impl FnOnce(&CStr, bool) -> Option<Vec<u8>>,
+                                      func: CodeIntelResultFn) -> i64 {
+    if code_intel_provides(app, tab, when, provider.map_or(null(), CStr::as_ptr)) == FALSE {
         return 0;
     }
-    send_to(app, tab, s, CStr::from_ptr(method), json, Func::Result(func), data, destroy)
+    let s = usable_server(app, tab, when);
+    let path = canonical((*tab).path);
+    let json = params(CStr::from_ptr(path), utf8_positions((*s).client) != 0);
+    gffi::g_free(path.cast());
+    let Some(json) = json else { return 0 };
+    send_to(app, tab, s, method, strdup(&json), Func::Result(func), null_mut(), None)
 }
 
 /// # Safety
