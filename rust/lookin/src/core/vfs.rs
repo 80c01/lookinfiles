@@ -654,6 +654,30 @@ pub unsafe extern "C" fn vfs_exec(path: *const c_char, command: *const c_char, i
     ok
 }
 
+/// vfs_exec() of command in path, with no input: the output (None for
+/// none) and the exit status; the error when it could not run (an empty
+/// G_IO_ERROR_FAILED when none was given)
+pub fn vfs_exec_output(path: &[u8], command: &[u8], cancel: Option<&gtk4::gio::Cancellable>)
+                       -> Result<(Option<gtk4::glib::Bytes>, c_int), gtk4::glib::Error> {
+    use gtk4::glib::translate::{from_glib_full, ToGlibPtr};
+    let (path, command) = (glib::cstring(path), glib::cstring(command));
+    let mut status = 0;
+    let (mut out, mut error) = (null_mut(), null_mut());
+    let cancel = ToGlibPtr::<*mut gtk4::gio::ffi::GCancellable>::to_glib_none(&cancel).0;
+    // SAFETY: C strings, a GCancellable or NULL, locations; the output is a
+    // new GBytes or NULL, the error a new GError or NULL
+    unsafe {
+        let ran = vfs_exec(path.as_ptr(), command.as_ptr(), null_mut(), cancel.cast(), &mut status, &mut out, &mut error) != 0;
+        let out: Option<gtk4::glib::Bytes> = from_glib_full(out.cast::<gtk4::glib::ffi::GBytes>());
+        let error: Option<gtk4::glib::Error> = from_glib_full(error.cast::<gtk4::glib::ffi::GError>());
+        match (ran, error) {
+            (true, _) => Ok((out, status)),
+            (false, Some(e)) => Err(e),
+            (false, None) => Err(gtk4::glib::Error::new(gtk4::gio::IOErrorEnum::Failed, "")),
+        }
+    }
+}
+
 /// The local folder of the mount path is in
 pub fn vfs_mount_of(path: &[u8]) -> Option<Vec<u8>> {
     // SAFETY: the mount found holds a ref, given back

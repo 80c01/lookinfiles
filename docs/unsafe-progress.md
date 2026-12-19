@@ -8,7 +8,7 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 | | start | now | change |
 |---|---:|---:|---:|
 | unsafe | 20341 | 16251 | -4090 |
-| raw_ptr | 38798 | 29033 | -9765 |
+| raw_ptr | 38798 | 29032 | -9766 |
 | extern_fn | 6957 | 5439 | -1518 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
@@ -119,7 +119,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 
 ## Step 4: layer 1 (foundation): 57.6 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 140 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 3606 now). 74 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
+Progress = the share of `unsafe` + raw pointers gone from the 140 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 3605 now). 75 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -165,7 +165,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 140 modules of lay
 | core/text_encoding.rs | 9 | 4 | 18 | 2 | in progress |
 | core/treemap_layout.rs | 2 | 0 | 3 | 0 | safe |
 | core/ui_probe.rs | 6 | 0 | 13 | 0 | safe |
-| core/vfs.rs | 62 | 60 | 206 | 195 | in progress |
+| core/vfs.rs | 62 | 61 | 206 | 196 | in progress |
 | core/vfs_cache.rs | 6 | 3 | 43 | 3 | in progress |
 | core/vfs_watch.rs | 16 | 1 | 47 | 0 | in progress |
 | core/wsl_distros.rs | 10 | 7 | 25 | 16 | in progress |
@@ -197,7 +197,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 140 modules of lay
 | git/git_stats.rs | 12 | 0 | 71 | 0 | safe |
 | git/git_utils.rs | 36 | 29 | 227 | 190 | in progress |
 | git/git_worktree.rs | 15 | 15 | 112 | 92 | in progress |
-| git/git_worktree_remote.rs | 9 | 1 | 37 | 2 | in progress |
+| git/git_worktree_remote.rs | 9 | 0 | 37 | 0 | safe |
 | jupyter/ipynb_doc.rs | 47 | 45 | 87 | 87 | in progress |
 | jupyter/ipynb_kernel.rs | 54 | 0 | 211 | 0 | safe |
 | jupyter/ipynb_outline.rs | 7 | 4 | 17 | 9 | in progress |

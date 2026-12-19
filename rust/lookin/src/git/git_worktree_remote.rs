@@ -1,17 +1,17 @@
 //! The uncommitted changes of a remote machine's work tree
 //! (git/git_worktree_remote.rs)
 
+#![forbid(unsafe_code)]
+
 use crate::core::ssh_session::ssh_session_quote;
-use crate::core::vfs::vfs_exec;
+use crate::core::vfs::vfs_exec_output;
 use crate::git::git_worktree::GitChange;
 use crate::glib::{self, cstring};
 use gtk4::gio;
 use gtk4::glib as glib_rs;
-use gtk4::glib::translate::from_glib_full;
 use gtk4::prelude::*;
 use std::collections::HashMap;
-use std::ffi::{c_int, c_uint, c_void, CStr};
-use std::ptr::null_mut;
+use std::ffi::{c_int, c_uint};
 
 // GitChangeGroup
 const STAGED: c_int = 0;
@@ -21,7 +21,7 @@ const UNTRACKED: c_int = 2;
 const PATCH_MAX: usize = 8 * 1024 * 1024;
 
 /// GIT_WORKTREE_REMOTE_COMMAND
-const COMMAND: &std::ffi::CStr = c"git status --porcelain=v1 -z --untracked-files=all 2>/dev/null || exit 3; printf '\\001\\0'; git diff --cached --numstat -z -M 2>/dev/null; printf '\\001\\0'; git diff --numstat -z 2>/dev/null; printf '\\001\\0'; git ls-files -z -o --exclude-standard 2>/dev/null | xargs -0 -r grep -IHcZ '' -- 2>/dev/null; exit 0";
+const COMMAND: &[u8] = b"git status --porcelain=v1 -z --untracked-files=all 2>/dev/null || exit 3; printf '\\001\\0'; git diff --cached --numstat -z -M 2>/dev/null; printf '\\001\\0'; git diff --numstat -z 2>/dev/null; printf '\\001\\0'; git ls-files -z -o --exclude-standard 2>/dev/null | xargs -0 -r grep -IHcZ '' -- 2>/dev/null; exit 0";
 
 
 fn find(d: &[u8], from: usize, to: usize, c: u8) -> Option<usize> {
@@ -143,20 +143,10 @@ pub fn git_remote_parse_changes(d: &[u8], max: c_uint) -> (Vec<GitChange>, bool)
 }
 
 /// Run command at top: its output, None when it could not run or failed
-fn run(top: &[u8], command: &CStr, cancel: Option<&gio::Cancellable>) -> Option<glib_rs::Bytes> {
-    let top = cstring(top);
-    let mut status = 0;
-    let mut out: *mut c_void = null_mut();
-    // SAFETY: C strings, a GCancellable or NULL, locations; the output is
-    // a new GBytes or NULL
-    unsafe {
-        let ran = vfs_exec(top.as_ptr(), command.as_ptr(), null_mut(), cancel.map_or(null_mut(), |c| c.as_ptr().cast()),
-                           &mut status, &mut out, null_mut()) != 0;
-        let out: Option<glib_rs::Bytes> = from_glib_full(out as *mut gtk4::glib::ffi::GBytes);
-        if !ran || status != 0 {
-            return None;
-        }
-        out
+fn run(top: &[u8], command: &[u8], cancel: Option<&gio::Cancellable>) -> Option<glib_rs::Bytes> {
+    match vfs_exec_output(top, command, cancel) {
+        Ok((out, 0)) => out,
+        _ => None,
     }
 }
 
@@ -175,7 +165,7 @@ pub fn git_remote_read_changes(top: &[u8], max: c_uint, cancel: Option<&gio::Can
 /// How many changes the work tree at top on a remote machine has, as
 /// git_count_changes() counts them; -1 when unknown
 pub fn git_remote_count_changes(top: &[u8], cancel: Option<&gio::Cancellable>) -> c_int {
-    let Some(out) = run(top, c"git status --porcelain=v1 -z --untracked-files=all 2>/dev/null || exit 3; printf '\\001\\0'", cancel)
+    let Some(out) = run(top, b"git status --porcelain=v1 -z --untracked-files=all 2>/dev/null || exit 3; printf '\\001\\0'", cancel)
     else {
         return -1;
     };
@@ -231,7 +221,7 @@ pub fn git_remote_change_patch(top: &[u8], path: &[u8], group: c_int) -> Option<
         UNSTAGED => [&b"git -c core.quotepath=off diff -- "[..], q, tail.as_bytes()].concat(),
         _ => [&b"git -c core.quotepath=off diff --no-index -- /dev/null "[..], q, tail.as_bytes()].concat(),
     };
-    let out = run(top, &cstring(&cmd), None)?;
+    let out = run(top, &cmd, None)?;
     let text = glib::make_valid(&out);
     Some(patch_of(&text, path))
 }
