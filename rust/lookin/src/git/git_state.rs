@@ -1,6 +1,7 @@
 //! Git state of the explorer's folder (git/git_state.rs)
 
 use crate::glib::{self, cstr, strdup, GHashTable, Gboolean};
+use std::collections::HashMap;
 use std::ffi::{c_char, c_uint};
 use std::ptr::null_mut;
 
@@ -44,6 +45,49 @@ pub unsafe extern "C" fn git_state_new(statuses: *mut GHashTable, root: *const c
         behind: if up { behind } else { 0 },
         branch: null_mut(),
     }))
+}
+
+/// A new state of statuses (full path -> badge markup; empty: none) for
+/// the work tree at root (None: none), with the branch read with it (None:
+/// not read)
+pub fn git_state_make(statuses: HashMap<Vec<u8>, Vec<u8>>, root: Option<&[u8]>, has_upstream: bool, ahead: c_uint,
+                      behind: c_uint, branch: Option<&[u8]>)
+                      -> Box<GitState> {
+    let up = has_upstream;
+    let table = if statuses.is_empty() {
+        null_mut()
+    } else {
+        // SAFETY: a new table of new strings, which it frees
+        unsafe {
+            let t = glib::g_hash_table_new_full(glib::g_str_hash, glib::g_str_equal, Some(glib::g_free), Some(glib::g_free));
+            for (k, v) in statuses {
+                glib::g_hash_table_replace(t, strdup(&k).cast(), strdup(&v).cast());
+            }
+            t
+        }
+    };
+    Box::new(GitState {
+        statuses: table,
+        root: root.map_or(null_mut(), strdup),
+        has_upstream: up,
+        ahead: if up { ahead } else { 0 },
+        behind: if up { behind } else { 0 },
+        branch: branch.map_or(null_mut(), strdup),
+    })
+}
+
+/// The statuses of a state (full path -> badge markup), copied
+pub fn git_state_statuses(state: &GitState) -> HashMap<Vec<u8>, Vec<u8>> {
+    if state.statuses.is_null() {
+        return HashMap::new();
+    }
+    // SAFETY: the table of a live state, of strings
+    unsafe {
+        glib::hash_table_pairs(state.statuses)
+            .into_iter()
+            .map(|(k, v)| (cstr(k.cast()).unwrap_or_default().to_vec(), cstr(v.cast()).unwrap_or_default().to_vec()))
+            .collect()
+    }
 }
 
 /// # Safety

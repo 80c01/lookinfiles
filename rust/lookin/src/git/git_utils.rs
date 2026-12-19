@@ -6,7 +6,7 @@
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, cstr, strdup, GHashTable, Gboolean};
 use crate::theme::palette::palette_color;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 use std::ptr::{null, null_mut};
 
@@ -358,21 +358,15 @@ fn badge_markup(role: c_int, letter: &[u8]) -> Vec<u8> {
     [b"<span foreground=\"", colour.to_bytes(), b"\" weight=\"bold\">", letter, b"</span>"].concat()
 }
 
-unsafe fn table_replace(table: *mut GHashTable, key: &[u8], value: &[u8]) {
-    glib::g_hash_table_replace(table, strdup(key).cast(), strdup(value).cast());
-}
-
-unsafe fn table_lookup<'a>(table: *mut GHashTable, key: &[u8]) -> Option<&'a [u8]> {
-    let k = glib::cstring(key);
-    cstr(glib::g_hash_table_lookup(table, k.as_ptr().cast()).cast())
-}
+/// Full path -> badge markup
+type Statuses = HashMap<Vec<u8>, Vec<u8>>;
 
 /// Record the badge of git_root/rel and roll it up to its parent folders
-unsafe fn add_status(statuses: *mut GHashTable, git_root: &[u8], rel: &[u8], role: c_int, letter: &[u8], is_modified: bool, is_untracked: bool) {
+fn add_status(statuses: &mut Statuses, git_root: &[u8], rel: &[u8], role: c_int, letter: &[u8], is_modified: bool, is_untracked: bool) {
     let root_len = git_root.len();
     let full_path = canonical(&build(git_root, rel));
     // Store file's status
-    table_replace(statuses, &full_path, &badge_markup(role, letter));
+    statuses.insert(full_path.clone(), badge_markup(role, letter));
     // Rollup to parent directories up to git_root
     let mut parent = dirname(&full_path);
     loop {
@@ -380,14 +374,14 @@ unsafe fn add_status(statuses: *mut GHashTable, git_root: &[u8], rel: &[u8], rol
         if !under_root {
             break;
         }
-        let existing = table_lookup(statuses, &parent);
+        let existing = statuses.get(&parent);
         if is_modified {
             // Modification takes precedence over untracked
             if existing.is_none_or(|e| !e.windows(3).any(|w| w == b">M<")) {
-                table_replace(statuses, &parent, &badge_markup(PAL_GIT_MODIFIED, b"M"));
+                statuses.insert(parent.clone(), badge_markup(PAL_GIT_MODIFIED, b"M"));
             }
         } else if is_untracked && existing.is_none() {
-            table_replace(statuses, &parent, &badge_markup(PAL_GIT_ADDED, b"U"));
+            statuses.insert(parent.clone(), badge_markup(PAL_GIT_ADDED, b"U"));
         }
         if parent == git_root {
             break;
@@ -401,7 +395,7 @@ unsafe fn add_status(statuses: *mut GHashTable, git_root: &[u8], rel: &[u8], rol
 }
 
 /// Scan a single git repository root and record full_path -> badge markup in statuses
-unsafe fn scan_git_repo_into(statuses: *mut GHashTable, raw_root: &[u8]) {
+unsafe fn scan_git_repo_into(statuses: &mut Statuses, raw_root: &[u8]) {
     let git_root = canonical(raw_root);
     let c_root = glib::cstring(&git_root);
     let repo = git_lib_open_raw(c_root.as_ptr());
@@ -463,36 +457,35 @@ fn parse_branch_line(line: &[u8]) -> (Vec<u8>, bool, c_uint, c_uint) {
     (branch, dots.is_some(), number(b"ahead "), number(b"behind "))
 }
 
-/// # Safety
-/// `git_root` is a C string; `data` holds len bytes; the outputs are writable
-pub unsafe extern "C" fn git_parse_porcelain(
-    git_root: *const c_char,
-    data: *const c_char,
-    len: usize,
-    branch: *mut *mut c_char,
-    has_upstream: *mut Gboolean,
-    ahead: *mut c_uint,
-    behind: *mut c_uint,
-) -> *mut GHashTable {
-    *branch = null_mut();
-    *has_upstream = 0;
-    *ahead = 0;
-    *behind = 0;
-    let statuses = glib::g_hash_table_new_full(glib::g_str_hash, glib::g_str_equal, Some(glib::g_free), Some(glib::g_free));
-    let root = glib::take(g_canonicalize_filename(git_root, null())).unwrap_or_default();
-    let data: &[u8] = if len == 0 { &[] } else { std::slice::from_raw_parts(data.cast(), len) };
+/// What `git status --porcelain=v1 -z --branch` says
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GitPorcelain {
+    /// Full path -> badge markup, rolled up to the folders
+    pub statuses: HashMap<Vec<u8>, Vec<u8>>,
+    /// The branch line's branch ("HEAD" when detached), None without one
+    pub branch: Option<Vec<u8>>,
+    pub has_upstream: bool,
+    pub ahead: c_uint,
+    pub behind: c_uint,
+}
+
+/// The statuses of `git status --porcelain=v1 -z --branch` output (data)
+/// for the work tree at git_root, with the branch, the upstream and the
+/// counts
+pub fn git_parse_porcelain(git_root: &[u8], data: &[u8]) -> GitPorcelain {
+    let mut out = GitPorcelain::default();
+    let root = canonical(git_root);
     let mut p = 0;
     while p < data.len() {
         let Some(nul) = data[p..].iter().position(|&c| c == 0).map(|i| p + i) else { break }; // cut short
         let entry = &data[p..nul];
         p = nul + 1;
         if entry.starts_with(b"## ") {
-            glib::g_free((*branch).cast());
             let (name, upstream, a, b) = parse_branch_line(entry);
-            *branch = strdup(&name);
-            *has_upstream = upstream as Gboolean;
-            *ahead = a;
-            *behind = b;
+            out.branch = Some(name);
+            out.has_upstream = upstream;
+            out.ahead = a;
+            out.behind = b;
             continue;
         }
         if entry.len() < 4 || entry[2] != b' ' {
@@ -523,23 +516,34 @@ pub unsafe extern "C" fn git_parse_porcelain(
         }
         let plain = rel.strip_suffix(b"/").unwrap_or(rel); // an untracked folder
         if !plain.is_empty() {
-            add_status(statuses, &root, plain, role, letter, !untracked, untracked);
+            add_status(&mut out.statuses, &root, plain, role, letter, !untracked, untracked);
         }
     }
-    if glib::g_hash_table_size(statuses) == 0 {
-        glib::g_hash_table_destroy(statuses);
+    out
+}
+
+/// A new table of strings holding statuses (NULL when empty)
+fn table_of(statuses: Statuses) -> *mut GHashTable {
+    if statuses.is_empty() {
         return null_mut();
     }
-    statuses
+    // SAFETY: a new table of new strings, which it frees
+    unsafe {
+        let t = glib::g_hash_table_new_full(glib::g_str_hash, glib::g_str_equal, Some(glib::g_free), Some(glib::g_free));
+        for (k, v) in statuses {
+            glib::g_hash_table_replace(t, strdup(&k).cast(), strdup(&v).cast());
+        }
+        t
+    }
 }
 
 /// # Safety
 /// `dir` is NULL or a C string
 pub unsafe extern "C" fn scan_git_statuses(dir: *const c_char) -> *mut GHashTable {
     let Some(d) = cstr(dir).filter(|d| !d.is_empty()) else { return null_mut() };
-    let statuses = glib::g_hash_table_new_full(glib::g_str_hash, glib::g_str_equal, Some(glib::g_free), Some(glib::g_free));
+    let mut statuses = Statuses::new();
     if let Some(root) = find_root(d) {
-        scan_git_repo_into(statuses, &root);
+        scan_git_repo_into(&mut statuses, &root);
     } else if g_file_test(dir, G_FILE_TEST_IS_DIR) != 0 {
         // dir is in no repository: the repositories just below it
         let gdir = g_dir_open(dir, 0, null_mut());
@@ -551,17 +555,13 @@ pub unsafe extern "C" fn scan_git_statuses(dir: *const c_char) -> *mut GHashTabl
                 }
                 let sub = glib::take(build2(dir, name)).unwrap_or_default();
                 if file_test(&build(&sub, b".git"), G_FILE_TEST_EXISTS) {
-                    scan_git_repo_into(statuses, &sub);
+                    scan_git_repo_into(&mut statuses, &sub);
                 }
             }
             g_dir_close(gdir);
         }
     }
-    if glib::g_hash_table_size(statuses) == 0 {
-        glib::g_hash_table_destroy(statuses);
-        return null_mut();
-    }
-    statuses
+    table_of(statuses)
 }
 
 /// The contents of a file, up to its first NUL (as C reads them)
