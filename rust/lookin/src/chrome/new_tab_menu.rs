@@ -1,30 +1,19 @@
 //! The + button of the tab bars and its menu of new tabs
 //! (chrome/new_tab_menu.rs).
-//!
-//! Written on the C API of GTK, as the C was.
 
 use crate::chrome::diagnostics_tab::diagnostics_tab_show;
 use crate::chrome::launcher_tab::launcher_tab_open;
 use crate::core::app_types::AppData;
 use crate::editor::editor::editor_open_untitled;
 use crate::editor::editor_notebooks::editor_set_notebook_hook;
-use crate::gettext::tr_static;
+use crate::gettext::tr;
 #[cfg(have_vte)]
 use crate::terminal::terminal::terminal_add_tab;
-use crate::widgets::add_button::add_button_new;
-use gtk4::ffi as gtk;
-use gtk4::glib::ffi as gffi;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_void, CStr};
+use crate::widgets::add_button;
+use gtk4 as gtk;
+use gtk4::glib::{self, translate::from_glib_borrow, translate::Borrowed};
+use gtk4::prelude::*;
 use std::ptr::null;
-
-type Widget = gtk::GtkWidget;
-type Gboolean = gffi::gboolean;
-const TRUE: Gboolean = 1;
-const FALSE: Gboolean = 0;
-
-const NOTEBOOK_KEY: &CStr = c"lookin-new-tab-notebook";
-const KIND_KEY: &CStr = c"lookin-new-tab-kind";
 
 // NewTabKind
 const NEW_TAB_APPLICATION: usize = 0;
@@ -32,119 +21,110 @@ const NEW_TAB_EDITOR: usize = 1;
 const NEW_TAB_TERMINAL: usize = 2;
 const NEW_TAB_DIAGNOSTICS: usize = 3;
 
-unsafe fn open_new_tab(app: *mut AppData, nb: *mut gtk::GtkNotebook, kind: usize) {
-    match kind {
-        NEW_TAB_APPLICATION => launcher_tab_open(app, nb),
-        NEW_TAB_EDITOR => {
-            // In the mode of the Preferences; the other modes are in Applications
-            editor_open_untitled(app, nb, (*app).default_editor_mode);
+fn open_new_tab(app: *mut AppData, nb: &gtk::Notebook, kind: usize) {
+    let nb_ptr: *mut gtk::ffi::GtkNotebook = nb.as_ptr();
+    // SAFETY: app is the application (alive while its widgets are), nb a
+    // live notebook held by the caller
+    unsafe {
+        match kind {
+            NEW_TAB_APPLICATION => launcher_tab_open(app, nb_ptr),
+            NEW_TAB_EDITOR => {
+                // In the mode of the Preferences; the other modes are in Applications
+                editor_open_untitled(app, nb_ptr, (*app).default_editor_mode);
+            }
+            NEW_TAB_TERMINAL => {
+                #[cfg(have_vte)]
+                gtk::ffi::gtk_widget_grab_focus(terminal_add_tab(app, nb_ptr.cast()));
+            }
+            NEW_TAB_DIAGNOSTICS => diagnostics_tab_show(app, null()),
+            _ => {}
         }
-        NEW_TAB_TERMINAL => {
-            #[cfg(have_vte)]
-            gtk::gtk_widget_grab_focus(terminal_add_tab(app, nb.cast()));
+    }
+}
+
+fn menu_item(b: &gtk::Box, app: *mut AppData, nb: &glib::WeakRef<gtk::Notebook>, label: &str, kind: usize,
+             available: bool, missing: Option<&str>) {
+    let item = gtk::Button::new();
+    item.set_widget_name("tab-context-btn");
+    item.set_has_frame(false);
+    let text = gtk::Label::new(Some(label));
+    text.set_xalign(0.0);
+    item.set_child(Some(&text));
+    let nb = nb.clone();
+    item.connect_clicked(move |item| {
+        // Held: the notebook may go while the menu is open
+        let Some(nb) = nb.upgrade() else { return };
+        if let Some(popover) = item.ancestor(gtk::Popover::static_type()).and_downcast::<gtk::Popover>() {
+            popover.popdown();
         }
-        NEW_TAB_DIAGNOSTICS => diagnostics_tab_show(app, null()),
-        _ => {}
-    }
-}
-
-unsafe fn connect(object: *mut c_void, signal: &CStr, handler: *const (), data: *mut c_void) {
-    let handler = std::mem::transmute::<*const (), unsafe extern "C" fn()>(handler);
-    gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(handler), data, None, 0);
-}
-
-type ClickedHandler = unsafe extern "C" fn(*mut gtk::GtkButton, *mut c_void);
-
-unsafe extern "C" fn on_item_clicked(item: *mut gtk::GtkButton, data: *mut c_void) {
-    let app = data as *mut AppData;
-    let popover = gtk::gtk_widget_get_ancestor(item.cast(), gtk::gtk_popover_get_type());
-    let nb = gobject::g_object_get_data(item.cast(), NOTEBOOK_KEY.as_ptr()) as *mut gtk::GtkNotebook;
-    let kind = gobject::g_object_get_data(item.cast(), KIND_KEY.as_ptr()) as usize;
-    // The notebook is referenced: it may go while the menu is open
-    gobject::g_object_ref(nb.cast());
-    if !popover.is_null() {
-        gtk::gtk_popover_popdown(popover.cast());
-    }
-    if !gtk::gtk_widget_get_root(nb.cast()).is_null() {
-        open_new_tab(app, nb, kind);
-    }
-    gobject::g_object_unref(nb.cast());
-}
-
-unsafe fn menu_item(b: *mut Widget, app: *mut AppData, nb: *mut gtk::GtkNotebook, label: *const c_char, kind: usize,
-                    available: bool, missing: *const c_char) {
-    let item = gtk::gtk_button_new();
-    gtk::gtk_widget_set_name(item, c"tab-context-btn".as_ptr());
-    gtk::gtk_button_set_has_frame(item.cast(), FALSE);
-    let text = gtk::gtk_label_new(label);
-    gtk::gtk_label_set_xalign(text.cast(), 0.0);
-    gtk::gtk_button_set_child(item.cast(), text);
-    gobject::g_object_set_data(item.cast(), NOTEBOOK_KEY.as_ptr(), nb.cast());
-    gobject::g_object_set_data(item.cast(), KIND_KEY.as_ptr(), kind as *mut c_void);
-    connect(item.cast(), c"clicked", on_item_clicked as ClickedHandler as *const (), app.cast());
+        if nb.root().is_some() {
+            open_new_tab(app, &nb, kind);
+        }
+    });
     if !available {
-        gtk::gtk_widget_set_sensitive(item, FALSE);
-        gtk::gtk_widget_set_tooltip_text(item, missing);
+        item.set_sensitive(false);
+        item.set_tooltip_text(missing);
     }
-    gtk::gtk_box_append(b.cast(), item);
+    b.append(&item);
 }
 
-unsafe extern "C" fn unparent_popover(popover: *mut c_void) -> Gboolean {
-    let popover = popover as *mut Widget;
-    if !gtk::gtk_widget_get_parent(popover).is_null() {
-        gtk::gtk_widget_unparent(popover);
-    }
-    gobject::g_object_unref(popover.cast());
-    FALSE
-}
-
-unsafe extern "C" fn on_popover_closed(popover: *mut Widget) {
-    // At idle: "closed" comes from inside gtk_popover_popdown(), which still
-    // uses the popover after it (an item's click pops it down)
-    gobject::g_object_ref(popover.cast());
-    gffi::g_idle_add(Some(unparent_popover), popover.cast());
-}
-
-unsafe extern "C" fn on_plus_clicked(button: *mut gtk::GtkButton, data: *mut c_void) {
-    let app = data as *mut AppData;
-    let nb = gobject::g_object_get_data(button.cast(), NOTEBOOK_KEY.as_ptr()) as *mut gtk::GtkNotebook;
+fn on_plus_clicked(button: &gtk::Button, app: *mut AppData, nb: &glib::WeakRef<gtk::Notebook>) {
     let has_terminal = cfg!(have_vte);
-    let popover = gtk::gtk_popover_new();
-    gtk::gtk_widget_set_parent(popover, button.cast());
-    gtk::gtk_popover_set_has_arrow(popover.cast(), TRUE);
-    gtk::gtk_popover_set_position(popover.cast(), gtk::GTK_POS_BOTTOM);
-    let b = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 2);
-    gtk::gtk_widget_set_margin_start(b, 4);
-    gtk::gtk_widget_set_margin_end(b, 4);
-    menu_item(b, app, nb, tr_static("Applications"), NEW_TAB_APPLICATION, true, null());
-    menu_item(b, app, nb, tr_static("Editor"), NEW_TAB_EDITOR, true, null());
-    menu_item(b, app, nb, tr_static("Terminal"), NEW_TAB_TERMINAL, has_terminal, tr_static("Needs VTE for GTK 4"));
-    menu_item(b, app, nb, tr_static("Diagnostics"), NEW_TAB_DIAGNOSTICS, true, null());
-    gtk::gtk_popover_set_child(popover.cast(), b);
-    let closed = on_popover_closed as unsafe extern "C" fn(*mut Widget);
-    gobject::g_signal_connect_data(popover.cast(), c"closed".as_ptr(),
-                                   Some(std::mem::transmute::<unsafe extern "C" fn(*mut Widget), unsafe extern "C" fn()>(closed)),
-                                   popover.cast(), None, gobject::G_CONNECT_SWAPPED);
-    gtk::gtk_popover_popup(popover.cast());
+    let popover = gtk::Popover::new();
+    popover.set_parent(button);
+    popover.set_has_arrow(true);
+    popover.set_position(gtk::PositionType::Bottom);
+    let b = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    b.set_margin_start(4);
+    b.set_margin_end(4);
+    menu_item(&b, app, nb, &tr("Applications").to_string_lossy(), NEW_TAB_APPLICATION, true, None);
+    menu_item(&b, app, nb, &tr("Editor").to_string_lossy(), NEW_TAB_EDITOR, true, None);
+    menu_item(&b, app, nb, &tr("Terminal").to_string_lossy(), NEW_TAB_TERMINAL, has_terminal,
+              Some(&tr("Needs VTE for GTK 4").to_string_lossy()));
+    menu_item(&b, app, nb, &tr("Diagnostics").to_string_lossy(), NEW_TAB_DIAGNOSTICS, true, None);
+    popover.set_child(Some(&b));
+    popover.connect_closed(|popover| {
+        // At idle: "closed" comes from inside gtk_popover_popdown(), which
+        // still uses the popover after it (an item's click pops it down)
+        let popover = popover.clone();
+        glib::idle_add_local_once(move || {
+            if popover.parent().is_some() {
+                popover.unparent();
+            }
+        });
+    });
+    popover.popup();
 }
 
-/// # Safety
-/// `app` NULL or the application, `nb` NULL or a notebook.
-pub unsafe extern "C" fn new_tab_menu_attach(app: *mut AppData, nb: *mut gtk::GtkNotebook) {
-    if app.is_null() || nb.is_null() {
+/// The + button at the end of the tab bar of nb, opening its menu
+pub fn attach(app: *mut AppData, nb: &gtk::Notebook) {
+    if app.is_null() {
         return;
     }
     // The + of the workspace switcher
-    let button = add_button_new(tr_static("New Tab"));
-    gtk::gtk_widget_set_name(button, c"tab-new-btn".as_ptr());
-    gtk::gtk_widget_set_focusable(button, FALSE);
-    gobject::g_object_set_data(button.cast(), NOTEBOOK_KEY.as_ptr(), nb.cast());
-    connect(button.cast(), c"clicked", on_plus_clicked as ClickedHandler as *const (), app.cast());
-    gtk::gtk_notebook_set_action_widget(nb, button, gtk::GTK_PACK_END);
+    let button = add_button::new(Some(&tr("New Tab").to_string_lossy()));
+    button.set_widget_name("tab-new-btn");
+    button.set_focusable(false);
+    let weak = nb.downgrade();
+    button.connect_clicked(move |button| on_plus_clicked(button, app, &weak));
+    nb.set_action_widget(&button, gtk::PackType::End);
 }
 
+/// attach() for a raw notebook (the editor notebook hook)
+///
 /// # Safety
-/// No requirement.
-pub unsafe extern "C" fn new_tab_menu_init() {
-    editor_set_notebook_hook(Some(new_tab_menu_attach));
+/// `app` NULL or the application, `nb` NULL or a notebook.
+pub unsafe extern "C" fn new_tab_menu_attach(app: *mut AppData, nb: *mut gtk::ffi::GtkNotebook) {
+    if app.is_null() || nb.is_null() {
+        return;
+    }
+    crate::gtk_glue::adopt();
+    let nb: Borrowed<gtk::Notebook> = from_glib_borrow(nb);
+    attach(app, &nb);
+}
+
+/// Every editor notebook made from now on gets the + button
+pub fn new_tab_menu_init() {
+    // SAFETY: the hook is a function of the right type
+    unsafe { editor_set_notebook_hook(Some(new_tab_menu_attach)) };
 }
