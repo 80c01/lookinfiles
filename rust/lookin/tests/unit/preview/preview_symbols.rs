@@ -13,8 +13,8 @@ use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_types::AppData;
 use lookin::preview::preview_symbols::preview_symbols_start;
 use lookin::preview::preview_tagbar::{preview_tagbar_list, preview_tagbar_set_shown, preview_tagbar_wrap};
-use std::ffi::{c_char, c_int, c_uint};
-use std::ptr::{null, null_mut};
+use std::ffi::{c_int, c_uint};
+use std::ptr::null_mut;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -134,10 +134,8 @@ fn row_line(f: &Fixture, i: c_uint) -> c_int {
 const C_TEXT: &str = "static int helper(int a) {\n    return a;\n}\n\nint main(void) {\n    return 0;\n}\n";
 
 fn start(app: *mut AppData, name: &str, text: Option<&str>, first_line: c_int) {
-    let n = cstr(name);
-    let t = text.map(cstr);
-    // SAFETY: NULL or the app; C strings
-    unsafe { preview_symbols_start(app, n.as_ptr(), t.as_ref().map_or(null::<c_char>(), |t| t.as_ptr()), first_line) };
+    // SAFETY: NULL or the app, alive until the end of the case
+    unsafe { preview_symbols_start(app, name.as_bytes(), text.map(str::as_bytes), first_line) };
 }
 
 /// A new preview: its cancellable replaces the old one

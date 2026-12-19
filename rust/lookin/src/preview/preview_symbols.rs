@@ -2,96 +2,63 @@
 //! text shown is scanned in a thread (code_scan) and its symbols listed by
 //! the tag bar (preview_tagbar_set_outline()) while that preview is still
 //! the one shown.
-//!
-//! Written on the C API of GLib, as the C was.
 
 use crate::code::code_outline_tree::{code_outline_sort, CodeOutlineEntry};
 use crate::code::code_scan::{code_scan_supported, code_scan_text};
 use crate::code::code_symbol::code_lang_detect;
 use crate::core::app_types::AppData;
 use crate::preview::preview_tagbar::preview_tagbar_set_outline;
-use gtk4::gio::ffi as gio;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, c_void};
-use std::ptr::null_mut;
+use gtk4::gio;
+use gtk4::gio::prelude::*;
+use gtk4::glib;
+use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
+use std::ffi::c_int;
+use std::rc::Rc;
 
-struct ScanData {
-    app: *mut AppData,
-    /// The preview's cancellable
-    owner: *mut gio::GCancellable,
-    text: *mut c_char,
-    lang: c_int,
-    first_line: c_int,
-}
-
-unsafe extern "C" fn scan_data_free(data: *mut c_void) {
-    let sd = Box::from_raw(data as *mut ScanData);
-    if !sd.owner.is_null() {
-        gobject::g_object_unref(sd.owner.cast());
+/// The symbols of text (lang), at their lines moved by first_line, sorted;
+/// None when the preview was cancelled before the scan
+fn scan(text: &[u8], lang: c_int, first_line: c_int, cancel: &gio::Cancellable) -> Option<Vec<CodeOutlineEntry>> {
+    if cancel.is_cancelled() {
+        return None;
     }
-    glib::g_free(sd.text.cast());
-}
-
-unsafe extern "C" fn entries_free(p: *mut c_void) {
-    crate::glib::box_free::<Vec<CodeOutlineEntry>>(p);
-}
-
-unsafe extern "C" fn scan_thread(task: *mut gio::GTask, _source: *mut gobject::GObject, data: *mut c_void,
-                                 cancellable: *mut gio::GCancellable) {
-    let sd = &*(data as *const ScanData);
-    if gio::g_task_return_error_if_cancelled(task) != 0 {
-        return;
-    }
-    let syms = code_scan_text(std::ffi::CStr::from_ptr(sd.text).to_bytes(), sd.lang, None);
+    let syms = code_scan_text(text, lang, None);
     let mut entries = Vec::new();
-    for s in syms.iter().take_while(|_| gio::g_cancellable_is_cancelled(cancellable) == 0) {
+    for s in syms.iter().take_while(|_| !cancel.is_cancelled()) {
         let detail = s.signature.as_ref().map(|c| c.to_string_lossy());
-        let mut e = CodeOutlineEntry::new(&s.name.to_string_lossy(), detail.as_deref(), None, s.kind, s.line + sd.first_line, s.column);
+        let mut e = CodeOutlineEntry::new(&s.name.to_string_lossy(), detail.as_deref(), None, s.kind, s.line + first_line, s.column);
         e.declaration = s.declaration;
         entries.push(e);
     }
     code_outline_sort(&mut entries);
-    gio::g_task_return_pointer(task, crate::glib::box_into_ptr(entries), Some(entries_free));
-}
-
-unsafe extern "C" fn on_scanned(_source: *mut gobject::GObject, res: *mut gio::GAsyncResult, _data: *mut c_void) {
-    let task: *mut gio::GTask = res.cast();
-    let sd = gio::g_task_get_task_data(task) as *const ScanData;
-    let entries = gio::g_task_propagate_pointer(task, null_mut()) as *mut Vec<CodeOutlineEntry>;
-    if entries.is_null() {
-        return;
-    }
-    let entries = std::rc::Rc::new(*Box::from_raw(entries));
-    if (*sd).owner == (*(*sd).app).preview_cancellable.cast() && gio::g_cancellable_is_cancelled((*sd).owner) == 0 {
-        preview_tagbar_set_outline((*sd).app, (*sd).owner, Some(entries));
-    }
+    Some(entries)
 }
 
 /// Scan text (the preview of name, its first line first_line) for symbols,
 /// listed by the tag bar while the preview's cancellable is the same
 ///
 /// # Safety
-/// `app` NULL or the application's data; name and text NULL or strings.
-pub unsafe extern "C" fn preview_symbols_start(app: *mut AppData, name: *const c_char, text: *const c_char,
-                                               first_line: c_int) {
-    if app.is_null() || (*app).preview_cancellable.is_null() || text.is_null() {
+/// `app` NULL or the application's data, alive until the scan ends.
+pub unsafe fn preview_symbols_start(app: *mut AppData, name: &[u8], text: Option<&[u8]>, first_line: c_int) {
+    let Some(text) = text else { return };
+    if app.is_null() || (*app).preview_cancellable.is_null() {
         return;
     }
-    let lang = code_lang_detect(crate::glib::cstr(name).unwrap_or_default(), crate::glib::cstr(text));
+    let lang = code_lang_detect(name, Some(text));
     if !code_scan_supported(lang) {
         return;
     }
-    let owner: *mut gio::GCancellable = (*app).preview_cancellable.cast();
-    let sd = Box::into_raw(Box::new(ScanData {
-        app,
-        owner: gobject::g_object_ref(owner.cast()).cast(),
-        text: glib::g_strdup(text),
-        lang,
-        first_line,
-    }));
-    let task = gio::g_task_new(null_mut(), owner, Some(on_scanned), null_mut());
-    gio::g_task_set_task_data(task, sd.cast(), Some(scan_data_free));
-    gio::g_task_run_in_thread(task, Some(scan_thread));
-    gobject::g_object_unref(task.cast());
+    let owner: gio::Cancellable = from_glib_none((*app).preview_cancellable);
+    let text = text.to_vec();
+    let cancel = owner.clone();
+    let worker = gio::spawn_blocking(move || scan(&text, lang, first_line, &cancel));
+    glib::MainContext::default().spawn_local(async move {
+        let Ok(Some(entries)) = worker.await else { return };
+        let owner_ptr: *mut gio::ffi::GCancellable = owner.to_glib_none().0;
+        // SAFETY: the caller keeps app alive until the scan ends
+        unsafe {
+            if (*app).preview_cancellable == owner_ptr && !owner.is_cancelled() {
+                preview_tagbar_set_outline(app, owner_ptr, Some(Rc::new(entries)));
+            }
+        }
+    });
 }
