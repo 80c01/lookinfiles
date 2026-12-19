@@ -7,9 +7,8 @@ use crate::core::app_types::AppData;
 use crate::gettext::tr;
 use crate::git::git_utils::git_relative_path;
 use crate::glib::{Gboolean, FALSE};
-use gtk4::ffi as gtk;
-use gtk4::gdk::ffi as gdk;
-use gtk4::glib::ffi as gffi;
+use gtk4::glib::translate::from_glib_none;
+use gtk4::prelude::*;
 use std::ffi::{c_char, c_int};
 
 /// PathCopyKind
@@ -32,22 +31,21 @@ pub unsafe extern "C" fn path_copy_has_relative(path: *const c_char) -> Gboolean
 /// `app` is NULL or the application (with its window), `path` NULL or a C
 /// string.
 pub unsafe extern "C" fn path_copy(app: *mut AppData, path: *const c_char, kind: c_int) {
-    if app.is_null() || path.is_null() || *path == 0 {
-        return;
-    }
-    let text: *mut c_char = match kind {
-        PATH_COPY_NAME => gffi::g_path_get_basename(path),
-        PATH_COPY_RELATIVE => git_relative_path(crate::glib::cstr(path).unwrap_or_default()).map_or(std::ptr::null_mut(), |r| crate::glib::strdup(&r)),
-        PATH_COPY_ABSOLUTE => gffi::g_strdup(path),
-        _ => std::ptr::null_mut(),
+    let Some(path) = crate::glib::cstr(path).filter(|p| !app.is_null() && !p.is_empty()) else { return };
+    let text = match kind {
+        PATH_COPY_NAME => crate::glib::basename(path).to_vec(),
+        PATH_COPY_RELATIVE => match git_relative_path(path) {
+            Some(r) => r,
+            None => return,
+        },
+        PATH_COPY_ABSOLUTE => path.to_vec(),
+        _ => return,
     };
-    if text.is_null() {
-        return;
+    let window = (*app).window;
+    if !window.is_null() {
+        let window: gtk4::Widget = from_glib_none(window.cast::<gtk4::ffi::GtkWidget>());
+        window.clipboard().set_text(&String::from_utf8_lossy(&text));
     }
-    gdk::gdk_clipboard_set_text(gtk::gtk_widget_get_clipboard((*app).window.cast()), text);
-    let format = tr("Copied “%s”");
-    let msg = gffi::g_strdup_printf(format.as_ptr(), text);
-    app_notice(app, msg, FALSE);
-    gffi::g_free(msg.cast());
-    gffi::g_free(text.cast());
+    let msg = crate::glib::cstring(&crate::glib::printf_s(&tr("Copied “%s”"), &text));
+    app_notice(app, msg.as_ptr(), FALSE);
 }
