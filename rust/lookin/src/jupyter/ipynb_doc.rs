@@ -95,8 +95,6 @@ extern "C" {
     fn g_bytes_unref(bytes: *mut c_void);
     fn g_file_error_quark() -> u32;
     fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
-    fn g_utf8_strlen(p: *const c_char, max: isize) -> c_long;
-    fn g_utf8_offset_to_pointer(s: *const c_char, offset: c_long) -> *const c_char;
 }
 
 fn node_new(kind: NodeType, text: Option<&[u8]>) -> Node {
@@ -302,6 +300,55 @@ impl IpynbDoc {
     pub fn source(&self, index: c_uint) -> Vec<u8> {
         text_of(get(self.cell(index), b"source")).unwrap_or_default()
     }
+
+    /// The key of the cell at index, unique in the notebook (0: no cell)
+    pub fn cell_key(&self, index: c_uint) -> c_uint {
+        self.cell(index).map_or(0, |c| c.cell_key)
+    }
+
+    /// A new empty cell of type t at index (clamped): its index
+    pub fn insert_cell(&mut self, index: c_uint, t: c_int) -> c_uint {
+        let index = (index as usize).min(self.n_cells());
+        let mut cell = node_new(NodeType::Object, None);
+        cell.set(b"cell_type", node_new(NodeType::String, Some(type_name(t))));
+        if self.has_cell_ids() {
+            let id = self.new_cell_id();
+            cell.set(b"id", node_new(NodeType::String, Some(&id)));
+        }
+        cell.set(b"metadata", node_new(NodeType::Object, None));
+        if t == CELL_CODE {
+            ensure_code_members(&mut cell);
+        }
+        cell.set(b"source", node_new(NodeType::Array, None));
+        self.next_key = self.next_key.wrapping_add(1);
+        cell.cell_key = self.next_key;
+        self.cells_mut().children.insert(index, cell);
+        index as c_uint
+    }
+
+    /// The cell at index split in parts (split_source()): the cells
+    /// inserted above it take the first parts, the cell kept the last; its
+    /// new index
+    pub fn split_cell(&mut self, index: c_uint, parts: &[Vec<u8>]) -> c_uint {
+        let n = parts.len() as c_uint;
+        if index as usize >= self.n_cells() || n < 2 {
+            return index;
+        }
+        let t = self.cell_type(index);
+        for i in 0..n - 1 {
+            let at = self.insert_cell(index + i, t);
+            self.set_source(at, &parts[i as usize]);
+        }
+        let index = index + n - 1;
+        self.set_source(index, &parts[n as usize - 1]);
+        index
+    }
+
+    fn set_source(&mut self, index: c_uint, source: &[u8]) {
+        if let Some(cell) = self.cell_mut(index) {
+            cell.set(b"source", node_lines(source));
+        }
+    }
 }
 
 unsafe fn set_error(error: *mut *mut c_void, message: &[u8]) {
@@ -442,9 +489,7 @@ pub unsafe extern "C" fn ipynb_doc_cell_markdown(doc: *const IpynbDoc, index: c_
 }
 
 unsafe fn set_source(doc: *mut IpynbDoc, index: c_uint, source: &[u8]) {
-    if let Some(cell) = (*doc).cell_mut(index) {
-        cell.set(b"source", node_lines(source));
-    }
+    (*doc).set_source(index, source);
 }
 
 /// # Safety
@@ -795,23 +840,7 @@ impl IpynbDoc {
 /// # Safety
 /// `doc` is an IpynbDoc.
 pub unsafe extern "C" fn ipynb_doc_insert_cell(doc: *mut IpynbDoc, index: c_uint, t: c_int) -> c_uint {
-    let doc = &mut *doc;
-    let index = (index as usize).min(doc.n_cells());
-    let mut cell = node_new(NodeType::Object, None);
-    cell.set(b"cell_type", node_new(NodeType::String, Some(type_name(t))));
-    if doc.has_cell_ids() {
-        let id = doc.new_cell_id();
-        cell.set(b"id", node_new(NodeType::String, Some(&id)));
-    }
-    cell.set(b"metadata", node_new(NodeType::Object, None));
-    if t == CELL_CODE {
-        ensure_code_members(&mut cell);
-    }
-    cell.set(b"source", node_new(NodeType::Array, None));
-    doc.next_key = doc.next_key.wrapping_add(1);
-    cell.cell_key = doc.next_key;
-    doc.cells_mut().children.insert(index, cell);
-    index as c_uint
+    (*doc).insert_cell(index, t)
 }
 
 /// # Safety
@@ -937,28 +966,36 @@ fn add_part(parts: &mut Vec<Vec<u8>>, source: &[u8], mut from: usize, mut to: us
     }
 }
 
-/// # Safety
-/// `source` is NULL or a C string.
-pub unsafe extern "C" fn ipynb_split_source(source: *const c_char, start: c_long, end: c_long) -> *mut *mut c_char {
-    let Some(src) = cstr(source) else {
-        return null_mut();
-    };
-    let n = g_utf8_strlen(source, -1);
+/// The byte of the UTF-8 text at a character offset (its end past the last)
+fn utf8_offset(src: &[u8], chars: usize) -> usize {
+    src.iter().enumerate().filter(|(_, &b)| b & 0xC0 != 0x80).nth(chars).map_or(src.len(), |(i, _)| i)
+}
+
+/// The parts of a cell's source split at the character offsets start and
+/// end (a cursor, or a selection taken apart): None for fewer than two
+pub fn split_source(src: &[u8], start: i64, end: i64) -> Option<Vec<Vec<u8>>> {
+    let n = src.iter().filter(|&&b| b & 0xC0 != 0x80).count() as i64;
     let (mut start, mut end) = (start.clamp(0, n), end.clamp(0, n));
     if end < start {
         std::mem::swap(&mut start, &mut end);
     }
-    let a = g_utf8_offset_to_pointer(source, start).offset_from(source) as usize;
-    let b = g_utf8_offset_to_pointer(source, end).offset_from(source) as usize;
+    let a = utf8_offset(src, start as usize);
+    let b = utf8_offset(src, end as usize);
     let mut parts = Vec::new();
     add_part(&mut parts, src, 0, a);
     if b > a {
         add_part(&mut parts, src, a, b);
     }
     add_part(&mut parts, src, b, src.len());
-    if parts.len() < 2 {
+    (parts.len() >= 2).then_some(parts)
+}
+
+/// # Safety
+/// `source` is NULL or a C string.
+pub unsafe extern "C" fn ipynb_split_source(source: *const c_char, start: c_long, end: c_long) -> *mut *mut c_char {
+    let Some(parts) = cstr(source).and_then(|src| split_source(src, start as i64, end as i64)) else {
         return null_mut();
-    }
+    };
     let items: Vec<&[u8]> = parts.iter().map(Vec::as_slice).collect();
     glib::strv(&items)
 }
@@ -966,19 +1003,8 @@ pub unsafe extern "C" fn ipynb_split_source(source: *const c_char, start: c_long
 /// # Safety
 /// `doc` is an IpynbDoc; `parts` NULL or a NULL-terminated string array.
 pub unsafe extern "C" fn ipynb_doc_split_cell(doc: *mut IpynbDoc, index: c_uint, parts: *mut *mut c_char) -> c_uint {
-    let parts = glib::strv_items(parts);
-    let n = parts.len() as c_uint;
-    if index as usize >= (*doc).n_cells() || n < 2 {
-        return index;
-    }
-    let t = (*doc).cell_type(index);
-    for i in 0..n - 1 {
-        let at = ipynb_doc_insert_cell(doc, index + i, t);
-        set_source(doc, at, &parts[i as usize]);
-    }
-    let index = index + n - 1;
-    set_source(doc, index, &parts[n as usize - 1]);
-    index
+    let parts: Vec<Vec<u8>> = glib::strv_items(parts).iter().map(|p| p.to_vec()).collect();
+    (*doc).split_cell(index, &parts)
 }
 
 /// # Safety
@@ -999,7 +1025,7 @@ pub unsafe extern "C" fn ipynb_doc_move_cell(doc: *mut IpynbDoc, from: c_uint, t
 /// # Safety
 /// `doc` is an IpynbDoc.
 pub unsafe extern "C" fn ipynb_doc_cell_key(doc: *const IpynbDoc, index: c_uint) -> c_uint {
-    (*doc).cell(index).map_or(0, |c| c.cell_key)
+    (*doc).cell_key(index)
 }
 
 /// # Safety

@@ -3,30 +3,33 @@
 //! clipboard, insert, move and delete commands of the cell, or of the
 //! selected cells it is in), and the extra entry of the source's own text
 //! menu (Split Cell, which takes the cursor)
-//!
-//! Written on the C API of GTK, as the C was.
 
-use crate::gettext::tr_static;
-use crate::jupyter::ipynb_doc::{ipynb_doc_cell_key, ipynb_doc_split_cell, ipynb_split_source};
+use crate::gettext::{tr, tr_static};
+use crate::jupyter::ipynb_doc::{split_source, IpynbDoc};
 use crate::jupyter::ipynb_tab_private::*;
-use gtk4::ffi as gtk;
-use gtk4::gio::ffi as gio;
-use gtk4::glib::ffi as gl;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_double, c_int, c_uint, c_void, CStr};
-use std::mem::MaybeUninit;
-use std::ptr::null;
+use gtk4::gio;
+use gtk4::glib::translate::{from_glib_borrow, Borrowed};
+use gtk4::prelude::*;
+use std::ffi::{c_uint, c_void};
 
-type Widget = gtk::GtkWidget;
+type Widget = gtk4::ffi::GtkWidget;
 type CellAction = unsafe extern "C" fn(*mut IpynbTab, c_uint);
 
-const MENU_INDEX_KEY: &CStr = c"lookin-ipynb-menu-cell";
-const MENU_POPOVER_KEY: &CStr = c"lookin-ipynb-menu-popover";
-const MENU_ACTION_KEY: &CStr = c"lookin-ipynb-menu-action";
-const MENU_TAB_KEY: &CStr = c"lookin-ipynb-menu-tab";
+/// The tab of a cell's menus: they hang on the tab's widgets and the tab
+/// releases its widgets before it goes, so it is alive in their handlers
+#[derive(Clone, Copy)]
+struct Tab(*mut IpynbTab);
 
-unsafe fn menu_index(object: *mut c_void) -> c_uint {
-    get_data(object, MENU_INDEX_KEY) as usize as c_uint
+impl Tab {
+    fn closed(self) -> bool {
+        // SAFETY: the tab is alive (Tab)
+        unsafe { (*self.0).closed != 0 }
+    }
+
+    fn root(self) -> gtk4::Widget {
+        // SAFETY: the tab is alive (Tab), its root a live widget
+        unsafe { from_glib_borrow::<_, gtk4::Widget>((*self.0).root).clone() }
+    }
 }
 
 // --- The cell menu ---
@@ -53,186 +56,169 @@ unsafe extern "C" fn move_down(t: *mut IpynbTab, index: c_uint) {
     ipynb_select_move(t, index, 1);
 }
 
-unsafe extern "C" fn on_item_clicked(button: *mut gtk::GtkButton, data: *mut c_void) {
-    let t = data as *mut IpynbTab;
-    let popover = get_data(button.cast(), MENU_POPOVER_KEY);
-    let run = get_data(button.cast(), MENU_ACTION_KEY);
-    let index = menu_index(button.cast());
-    gtk::gtk_popover_popdown(popover.cast());
-    if (*t).closed == 0 && !run.is_null() {
-        let run = std::mem::transmute::<*mut c_void, CellAction>(run);
-        run(t, index);
-    }
-}
-
 /// An entry: its label, then its keys in a badge, as in the editor tab menu
-unsafe fn add_item(t: *mut IpynbTab, bx: *mut Widget, popover: *mut Widget, index: c_uint, label: *const c_char,
-                   keys: *const c_char, run: CellAction) {
-    let button = gtk::gtk_button_new();
-    gtk::gtk_widget_set_name(button, c"tab-context-btn".as_ptr());
-    gtk::gtk_button_set_has_frame(button.cast(), 0);
-    let row = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 12);
-    let text = gtk::gtk_label_new(label);
-    gtk::gtk_label_set_xalign(text.cast(), 0.0);
-    gtk::gtk_widget_set_hexpand(text, 1);
-    gtk::gtk_box_append(row.cast(), text);
-    if !keys.is_null() {
-        let badge = gtk::gtk_label_new(keys);
-        gtk::gtk_widget_add_css_class(badge, c"shortcut-badge".as_ptr());
-        gtk::gtk_box_append(row.cast(), badge);
+fn add_item(t: Tab, bx: &gtk4::Box, popover: &gtk4::Popover, index: c_uint, label: &str, keys: Option<&str>,
+            run: CellAction) {
+    let button = gtk4::Button::new();
+    button.set_widget_name("tab-context-btn");
+    button.set_has_frame(false);
+    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 12);
+    let text = gtk4::Label::new(Some(label));
+    text.set_xalign(0.0);
+    text.set_hexpand(true);
+    row.append(&text);
+    if let Some(keys) = keys {
+        let badge = gtk4::Label::new(Some(keys));
+        badge.add_css_class("shortcut-badge");
+        row.append(&badge);
     }
-    gtk::gtk_button_set_child(button.cast(), row);
-    set_data(button.cast(), MENU_INDEX_KEY, index as usize as *mut c_void);
-    set_data(button.cast(), MENU_POPOVER_KEY, popover.cast());
-    set_data(button.cast(), MENU_ACTION_KEY, run as *mut c_void);
-    type Clicked = unsafe extern "C" fn(*mut gtk::GtkButton, *mut c_void);
-    connect(button.cast(), c"clicked", on_item_clicked as Clicked, t.cast());
-    gtk::gtk_box_append(bx.cast(), button);
+    button.set_child(Some(&row));
+    let popover = popover.downgrade();
+    button.connect_clicked(move |_| {
+        if let Some(popover) = popover.upgrade() {
+            popover.popdown();
+        }
+        if !t.closed() {
+            // SAFETY: the tab is alive and open
+            unsafe { run(t.0, index) };
+        }
+    });
+    bx.append(&button);
 }
 
-unsafe fn add_separator(bx: *mut Widget) {
-    let sep = gtk::gtk_separator_new(gtk::GTK_ORIENTATION_HORIZONTAL);
-    gtk::gtk_widget_set_margin_top(sep, 4);
-    gtk::gtk_widget_set_margin_bottom(sep, 4);
-    gtk::gtk_box_append(bx.cast(), sep);
-}
-
-unsafe extern "C" fn unparent(popover: *mut Widget) {
-    gtk::gtk_widget_unparent(popover);
+fn add_separator(bx: &gtk4::Box) {
+    let sep = gtk4::Separator::new(gtk4::Orientation::Horizontal);
+    sep.set_margin_top(4);
+    sep.set_margin_bottom(4);
+    bx.append(&sep);
 }
 
 /// The cell menu of the cell at index, at x, y of widget. The popover hangs
 /// on the tab's root: the cells (and widget) are built again by most of its
 /// commands.
-unsafe fn show_cell_menu(t: *mut IpynbTab, index: c_uint, widget: *mut Widget, x: c_double, y: c_double) {
-    let point = gtk4::graphene::ffi::graphene_point_t { x: x as f32, y: y as f32 };
-    let mut at = MaybeUninit::<gtk4::graphene::ffi::graphene_point_t>::zeroed();
-    if gtk::gtk_widget_compute_point(widget, (*t).root, &point, at.as_mut_ptr()) == 0 {
-        return;
-    }
-    let at = at.assume_init();
-    let many = ipynb_select_count_at(t, index) > 1;
-    let popover = gtk::gtk_popover_new();
-    gtk::gtk_widget_set_parent(popover, (*t).root);
-    gtk::gtk_popover_set_has_arrow(popover.cast(), 0);
+fn show_cell_menu(t: Tab, index: c_uint, widget: &gtk4::Widget, x: f64, y: f64) {
+    let root = t.root();
+    let Some(at) = widget.compute_point(&root, &gtk4::graphene::Point::new(x as f32, y as f32)) else { return };
+    // SAFETY: the tab is alive (Tab)
+    let many = unsafe { ipynb_select_count_at(t.0, index) } > 1;
+    let popover = gtk4::Popover::new();
+    popover.set_parent(&root);
+    popover.set_has_arrow(false);
     // Beside the pointer: a menu taller than the room above and below it
     // slides up or down to stay on the screen (above or below, it would
     // not show at all)
-    gtk::gtk_popover_set_position(popover.cast(), gtk::GTK_POS_RIGHT);
-    let rect = gtk4::gdk::ffi::GdkRectangle { x: at.x as c_int, y: at.y as c_int, width: 1, height: 1 };
-    gtk::gtk_popover_set_pointing_to(popover.cast(), &rect);
-    let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 2);
-    gtk::gtk_widget_set_margin_start(bx, 4);
-    gtk::gtk_widget_set_margin_end(bx, 4);
-    gtk::gtk_widget_set_margin_top(bx, 4);
-    gtk::gtk_widget_set_margin_bottom(bx, 4);
+    popover.set_position(gtk4::PositionType::Right);
+    popover.set_pointing_to(Some(&gtk4::gdk::Rectangle::new(at.x() as i32, at.y() as i32, 1, 1)));
+    let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
+    bx.set_margin_start(4);
+    bx.set_margin_end(4);
+    bx.set_margin_top(4);
+    bx.set_margin_bottom(4);
 
-    let pick = |one: *const c_char, more: *const c_char| if many { more } else { one };
-    add_item(t, bx, popover, index, pick(tr_static("Run Cell"), tr_static("Run Cells")), c"Ctrl+Enter".as_ptr(),
-             run_cells);
-    add_item(t, bx, popover, index, tr_static("Run This Cell and the Ones Below"), null(), ipynb_run_from);
-    add_separator(bx);
-    add_item(t, bx, popover, index, pick(tr_static("Copy Cell"), tr_static("Copy Cells")), c"Ctrl+Shift+C".as_ptr(),
-             ipynb_select_copy);
-    add_item(t, bx, popover, index, pick(tr_static("Cut Cell"), tr_static("Cut Cells")), c"Ctrl+Shift+X".as_ptr(),
-             ipynb_select_cut);
-    add_item(t, bx, popover, index, tr_static("Paste Cells Below"), c"Ctrl+Shift+V".as_ptr(), ipynb_select_paste);
-    add_item(t, bx, popover, index, pick(tr_static("Merge with the Next Cell"), tr_static("Merge Cells")),
-             c"Ctrl+Shift+M".as_ptr(), ipynb_select_merge);
-    add_separator(bx);
-    add_item(t, bx, popover, index, tr_static("Insert Code Cell Above"), c"Alt+Shift+Enter".as_ptr(), insert_above);
-    add_item(t, bx, popover, index, tr_static("Insert Code Cell Below"), c"Alt+Enter".as_ptr(), insert_below);
-    add_item(t, bx, popover, index, pick(tr_static("Move Cell Up"), tr_static("Move Cells Up")), c"Alt+Up".as_ptr(),
-             move_up);
-    add_item(t, bx, popover, index, pick(tr_static("Move Cell Down"), tr_static("Move Cells Down")),
-             c"Alt+Down".as_ptr(), move_down);
-    add_separator(bx);
-    add_item(t, bx, popover, index, pick(tr_static("Delete Cell"), tr_static("Delete Cells")), c"Alt+Delete".as_ptr(),
-             ipynb_select_delete);
+    let pick = |one: std::ffi::CString, more: std::ffi::CString| {
+        if many { more } else { one }.to_string_lossy().into_owned()
+    };
+    let item = |label: &str, keys: Option<&str>, run: CellAction| add_item(t, &bx, &popover, index, label, keys, run);
+    item(&pick(tr("Run Cell"), tr("Run Cells")), Some("Ctrl+Enter"), run_cells);
+    item(&tr("Run This Cell and the Ones Below").to_string_lossy(), None, ipynb_run_from);
+    add_separator(&bx);
+    item(&pick(tr("Copy Cell"), tr("Copy Cells")), Some("Ctrl+Shift+C"), ipynb_select_copy);
+    item(&pick(tr("Cut Cell"), tr("Cut Cells")), Some("Ctrl+Shift+X"), ipynb_select_cut);
+    item(&tr("Paste Cells Below").to_string_lossy(), Some("Ctrl+Shift+V"), ipynb_select_paste);
+    item(&pick(tr("Merge with the Next Cell"), tr("Merge Cells")), Some("Ctrl+Shift+M"), ipynb_select_merge);
+    add_separator(&bx);
+    item(&tr("Insert Code Cell Above").to_string_lossy(), Some("Alt+Shift+Enter"), insert_above);
+    item(&tr("Insert Code Cell Below").to_string_lossy(), Some("Alt+Enter"), insert_below);
+    item(&pick(tr("Move Cell Up"), tr("Move Cells Up")), Some("Alt+Up"), move_up);
+    item(&pick(tr("Move Cell Down"), tr("Move Cells Down")), Some("Alt+Down"), move_down);
+    add_separator(&bx);
+    item(&pick(tr("Delete Cell"), tr("Delete Cells")), Some("Alt+Delete"), ipynb_select_delete);
 
-    gtk::gtk_popover_set_child(popover.cast(), bx);
-    type Closed = unsafe extern "C" fn(*mut Widget);
-    connect_swapped(popover.cast(), c"closed", unparent as Closed, popover.cast());
-    gtk::gtk_popover_popup(popover.cast());
-}
-
-unsafe extern "C" fn on_right_click(gesture: *mut gtk::GtkGestureClick, _n_press: c_int, x: c_double, y: c_double,
-                                    data: *mut c_void) {
-    let t = data as *mut IpynbTab;
-    if (*t).closed != 0 {
-        return;
-    }
-    gtk::gtk_gesture_set_state(gesture.cast(), gtk::GTK_EVENT_SEQUENCE_CLAIMED);
-    let widget = gtk::gtk_event_controller_get_widget(gesture.cast());
-    show_cell_menu(t, menu_index(widget.cast()), widget, x, y);
+    popover.set_child(Some(&bx));
+    popover.connect_closed(|popover| popover.unparent());
+    popover.popup();
 }
 
 /// A right click on widget (of the cell at index) opens the cell menu
 ///
 /// # Safety
 /// `t` is a notebook tab, `widget` a widget of its cell at index.
-pub unsafe extern "C" fn ipynb_menu_attach(t: *mut IpynbTab, index: c_uint, widget: *mut Widget) {
-    set_data(widget.cast(), MENU_INDEX_KEY, index as usize as *mut c_void);
-    let click = gtk::gtk_gesture_click_new();
-    gtk::gtk_gesture_single_set_button(click.cast(), gtk4::gdk::ffi::GDK_BUTTON_SECONDARY as c_uint);
-    type Pressed = unsafe extern "C" fn(*mut gtk::GtkGestureClick, c_int, c_double, c_double, *mut c_void);
-    connect(click.cast(), c"pressed", on_right_click as Pressed, t.cast());
-    gtk::gtk_widget_add_controller(widget, click.cast());
+pub unsafe fn ipynb_menu_attach(t: *mut IpynbTab, index: c_uint, widget: *mut Widget) {
+    let t = Tab(t);
+    // SAFETY: a live widget (borrowed: it has its parent already)
+    let widget: Borrowed<gtk4::Widget> = from_glib_borrow(widget);
+    let click = gtk4::GestureClick::new();
+    click.set_button(gtk4::gdk::BUTTON_SECONDARY);
+    click.connect_pressed(move |gesture, _n_press, x, y| {
+        if t.closed() {
+            return;
+        }
+        gesture.set_state(gtk4::EventSequenceState::Claimed);
+        if let Some(widget) = gesture.widget() {
+            show_cell_menu(t, index, &widget, x, y);
+        }
+    });
+    widget.add_controller(click);
 }
 
 // --- The text menu of the source ---
 
 /// Split Cell: at the cursor, or around the selection, as in JupyterLab
-unsafe extern "C" fn on_split_cell(_action: *mut gio::GSimpleAction, _param: *mut gl::GVariant, data: *mut c_void) {
-    let t = get_data(data, MENU_TAB_KEY) as *mut IpynbTab;
-    let mut index = menu_index(data);
-    if t.is_null() || (*t).closed != 0 {
+fn on_split_cell(t: Tab, index: c_uint, view: &gtk4::TextView) {
+    if t.closed() {
         return;
     }
-    let buffer = gtk::gtk_text_view_get_buffer(data.cast());
-    let mut start = MaybeUninit::<gtk::GtkTextIter>::zeroed();
-    let mut end = MaybeUninit::<gtk::GtkTextIter>::zeroed();
-    gtk::gtk_text_buffer_get_selection_bounds(buffer, start.as_mut_ptr(), end.as_mut_ptr());
-    let from = gtk::gtk_text_iter_get_offset(start.as_ptr());
-    let to = gtk::gtk_text_iter_get_offset(end.as_ptr());
-    gtk::gtk_text_buffer_get_bounds(buffer, start.as_mut_ptr(), end.as_mut_ptr());
-    let text = gtk::gtk_text_buffer_get_text(buffer, start.as_ptr(), end.as_ptr(), 0);
-    let parts = ipynb_split_source(text, from as std::ffi::c_long, to as std::ffi::c_long);
-    gl::g_free(text.cast());
-    if parts.is_null() {
-        ipynb_tab_set_status(t, tr_static("Nothing to split here"), 0);
+    let buffer = view.buffer();
+    let (from, to) = match buffer.selection_bounds() {
+        Some((start, end)) => (start.offset(), end.offset()),
+        None => {
+            let at = buffer.iter_at_mark(&buffer.get_insert()).offset();
+            (at, at)
+        }
+    };
+    let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false);
+    let t = t.0;
+    let Some(parts) = split_source(text.as_bytes(), from as i64, to as i64) else {
+        // SAFETY: the tab is alive (Tab)
+        unsafe { ipynb_tab_set_status(t, tr_static("Nothing to split here"), 0) };
         return;
+    };
+    // SAFETY: the tab is alive (Tab), its doc an IpynbDoc and editing its
+    // table of cell keys
+    unsafe {
+        let doc = &mut *(*t).doc.cast::<IpynbDoc>();
+        // Every part shows the same: the split ends the edit of a Markdown
+        // cell (the parts inserted above are rendered, the cell kept is the
+        // last)
+        gtk4::glib::ffi::g_hash_table_remove((*t).editing, doc.cell_key(index) as usize as *const c_void);
+        let index = doc.split_cell(index, &parts);
+        ipynb_tab_mark_changed(t);
+        ipynb_tab_queue_rebuild(t, index);
     }
-    // Every part shows the same: the split ends the edit of a Markdown cell
-    // (the parts inserted above are rendered, the cell kept is the last)
-    gl::g_hash_table_remove((*t).editing, ipynb_doc_cell_key((*t).doc.cast(), index) as usize as *const c_void);
-    index = ipynb_doc_split_cell((*t).doc.cast(), index, parts);
-    gl::g_strfreev(parts);
-    ipynb_tab_mark_changed(t);
-    ipynb_tab_queue_rebuild(t, index);
 }
 
 /// The text menu of the source view of the cell at index gets Split Cell
 ///
 /// # Safety
 /// `t` is a notebook tab, `view` the GtkTextView of its cell at index.
-pub unsafe extern "C" fn ipynb_menu_add_text(t: *mut IpynbTab, index: c_uint, view: *mut Widget) {
-    set_data(view.cast(), MENU_TAB_KEY, t.cast());
-    set_data(view.cast(), MENU_INDEX_KEY, index as usize as *mut c_void);
-    let group = gio::g_simple_action_group_new();
-    let split = gio::g_simple_action_new(c"split".as_ptr(), null());
-    type Activate = unsafe extern "C" fn(*mut gio::GSimpleAction, *mut gl::GVariant, *mut c_void);
-    connect(split.cast(), c"activate", on_split_cell as Activate, view.cast());
-    gio::g_action_map_add_action(group.cast(), split.cast());
-    gobject::g_object_unref(split.cast());
-    gtk::gtk_widget_insert_action_group(view, c"cell".as_ptr(), group.cast());
-    gobject::g_object_unref(group.cast());
+pub unsafe fn ipynb_menu_add_text(t: *mut IpynbTab, index: c_uint, view: *mut Widget) {
+    let t = Tab(t);
+    // SAFETY: a live text view (borrowed: it has its parent already)
+    let view: Borrowed<gtk4::TextView> = from_glib_borrow(view.cast());
+    let group = gio::SimpleActionGroup::new();
+    let split = gio::SimpleAction::new("split", None);
+    let weak = view.downgrade();
+    split.connect_activate(move |_, _| {
+        if let Some(view) = weak.upgrade() {
+            on_split_cell(t, index, &view);
+        }
+    });
+    group.add_action(&split);
+    view.insert_action_group("cell", Some(&group));
     // In a section of its own: a separator above it, under the text commands
-    let section = gio::g_menu_new();
-    gio::g_menu_append(section, tr_static("Split Cell"), c"cell.split".as_ptr());
-    let menu = gio::g_menu_new();
-    gio::g_menu_append_section(menu, null(), section.cast());
-    gobject::g_object_unref(section.cast());
-    gtk::gtk_text_view_set_extra_menu(view.cast(), menu.cast());
-    gobject::g_object_unref(menu.cast());
+    let section = gio::Menu::new();
+    section.append(Some(&tr("Split Cell").to_string_lossy()), Some("cell.split"));
+    let menu = gio::Menu::new();
+    menu.append_section(None, &section);
+    view.set_extra_menu(Some(&menu));
 }
