@@ -153,7 +153,7 @@ pub struct GitChanges {
     /// the GtkListView
     list: *mut Widget,
     /// above the list (freed with its widget)
-    commit_box: *mut GitCommitBox,
+    commit_box: Option<GitCommitBox>,
     /// a stage, unstage or discard on its way
     write_cancellable: *mut gio::GCancellable,
     written: GitChangesWrittenFunc,
@@ -662,7 +662,9 @@ unsafe extern "C" fn on_read_ready(_source: *mut gobject::GObject, res: *mut gio
     if let Some(counted) = c.counted {
         counted(if td.total >= 0 { td.total as c_uint } else { files }, c.counted_data);
     }
-    git_commit_box_set_staged(c.commit_box, counts[GIT_CHANGE_STAGED as usize]);
+    if let Some(b) = &c.commit_box {
+        git_commit_box_set_staged(b, counts[GIT_CHANGE_STAGED as usize]);
+    }
 
     let row = row_to_select(c);
     if row == INVALID {
@@ -754,8 +756,10 @@ pub unsafe extern "C" fn git_changes_set_root(c: *mut GitChanges, root: *const c
         gio::g_list_store_remove_all(c.groups);
         gtk::gtk_label_set_text(c.header_label.cast(), c"".as_ptr());
         show_detail_text(c, c"".as_ptr());
-        git_commit_box_set_root(c.commit_box, root);
-        git_commit_box_set_staged(c.commit_box, 0);
+        if let Some(b) = &c.commit_box {
+            git_commit_box_set_root(b, crate::glib::cstr(root));
+            git_commit_box_set_staged(b, 0);
+        }
     }
     if c.root.is_null() {
         return;
@@ -857,11 +861,8 @@ unsafe fn on_written(result: Result<Vec<u8>, gtk4::glib::Error>, c: *mut GitChan
     let c = &mut *c;
     clear_object(&mut c.write_cancellable);
     match result {
-        Err(e) => {
-            let message = crate::glib::cstring(e.message().as_bytes());
-            git_commit_box_show_error(c.commit_box, message.as_ptr());
-        }
-        Ok(_) => git_commit_box_show_error(c.commit_box, null()),
+        Err(e) => show_commit_error(c, Some(e.message())),
+        Ok(_) => show_commit_error(c, None),
     }
     after_write(c);
 }
@@ -918,7 +919,7 @@ unsafe fn write_selected(c: &mut GitChanges, op: c_int) {
     let untracked = item_data(item).group == GIT_CHANGE_UNTRACKED;
     gobject::g_object_unref(item.cast());
     if paths.is_empty() {
-        git_commit_box_show_error(c.commit_box, if op == GIT_WRITE_STAGE {
+        show_commit_error_c(c, if op == GIT_WRITE_STAGE {
             tr_static("Already staged")
         } else if op == GIT_WRITE_UNSTAGE {
             tr_static("Not staged")
@@ -955,12 +956,25 @@ unsafe fn after_write(c: &mut GitChanges) {
     }
 }
 
-unsafe extern "C" fn on_committed(_short_id: *const c_char, data: *mut c_void) {
+unsafe fn on_committed(data: *mut c_void) {
     after_write(&mut *(data as *mut GitChanges));
 }
 
-unsafe extern "C" fn on_commit_leave(data: *mut c_void) {
+unsafe fn on_commit_leave(data: *mut c_void) {
     gtk::gtk_widget_grab_focus((*(data as *const GitChanges)).list);
+}
+
+/// git_commit_box_show_error() of the commit box of c
+fn show_commit_error(c: &GitChanges, text: Option<&str>) {
+    if let Some(b) = &c.commit_box {
+        git_commit_box_show_error(b, text);
+    }
+}
+
+/// show_commit_error() of a C string
+unsafe fn show_commit_error_c(c: &GitChanges, text: *const c_char) {
+    let text = crate::glib::cstr(text).map(String::from_utf8_lossy);
+    show_commit_error(c, text.as_deref());
 }
 
 /// The context menu of a row
@@ -970,7 +984,9 @@ unsafe extern "C" fn on_menu_item(button: *mut gtk::GtkButton, data: *mut c_void
     let op = gobject::g_object_get_data(button.cast(), c"op".as_ptr()) as isize as c_int;
     gtk::gtk_popover_popdown(data.cast());
     if op == GIT_WRITE_COMMIT {
-        git_commit_box_focus(c.commit_box);
+        if let Some(b) = &c.commit_box {
+            git_commit_box_focus(b);
+        }
     } else {
         write_selected(c, op);
     }
@@ -1082,7 +1098,9 @@ unsafe extern "C" fn on_list_key(_ctrl: *mut gtk::GtkEventControllerKey, keyval:
                 return TRUE;
             }
             gdk::GDK_KEY_c => {
-                git_commit_box_focus(c.commit_box);
+                if let Some(b) = &c.commit_box {
+                    git_commit_box_focus(b);
+                }
                 return TRUE;
             }
             _ => {}
@@ -1370,7 +1388,7 @@ pub unsafe extern "C" fn git_changes_new(app: *mut AppData, counted: GitChangesC
         detail_buf: null_mut(), shown_patch: null_mut(), root: null_mut(), selected_path: null_mut(),
         selected_group: GIT_CHANGE_STAGED, cancellable: null_mut(), patch_cancellable: null_mut(),
         count_cancellable: null_mut(), stale: false, counted, counted_data: data, list: null_mut(),
-        commit_box: null_mut(), write_cancellable: null_mut(), written: None, written_data: null_mut(),
+        commit_box: None, write_cancellable: null_mut(), written: None, written_data: null_mut(),
     }));
     let cp: *mut c_void = c.cast();
     let c = &mut *c;
@@ -1412,11 +1430,13 @@ pub unsafe extern "C" fn git_changes_new(app: *mut AppData, counted: GitChangesC
     gtk::gtk_widget_set_margin_bottom(c.summary_label, 6);
     gtk::gtk_widget_set_visible(c.summary_label, FALSE);
 
-    c.commit_box = git_commit_box_new(app, Some(on_committed), Some(on_commit_leave), cp);
+    // SAFETY (the callbacks): the box lives in c, so c outlives it
+    let commit_box = git_commit_box_new(move |_short_id| unsafe { on_committed(cp) }, move || unsafe { on_commit_leave(cp) });
     let list_box = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
     gtk::gtk_box_append(list_box.cast(), c.summary_label);
     gtk::gtk_box_append(list_box.cast(), scroll);
-    gtk::gtk_box_append(list_box.cast(), git_commit_box_widget(c.commit_box));
+    gtk::gtk_box_append(list_box.cast(), gtk4::glib::prelude::ObjectType::as_ptr(&git_commit_box_widget(&commit_box)));
+    c.commit_box = Some(commit_box);
 
     // Below: the file and its patch
     let header_bar = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 6);

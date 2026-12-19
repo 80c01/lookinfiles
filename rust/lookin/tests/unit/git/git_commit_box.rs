@@ -2,7 +2,7 @@
 //! message, no root, Amend), the placeholder, a commit made with Ctrl+Enter
 //! (the callback with the short hash, the message emptied, HEAD's subject),
 //! nothing staged said, Amend offering HEAD's message, Esc leaving, an error
-//! shown, NULL calls. Needs a display and git.
+//! shown. Needs a display and git.
 
 use crate::support::display::{self, no_display};
 use crate::support::git_view as gv;
@@ -11,11 +11,8 @@ use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
-use lookin::core::app_types::AppData;
 use lookin::git::git_commit_box::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_void, CStr};
-use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite { name: "git_commit_box", display: true, cases: &[("box", box_case)], ..Suite::BASE };
@@ -25,15 +22,12 @@ thread_local! {
     static LEAVES: Cell<i32> = const { Cell::new(0) };
 }
 
-unsafe extern "C" fn on_committed(short_id: *const c_char, data: *mut c_void) {
-    assert_eq!(data as usize, 5);
-    // SAFETY: the short hash, a C string
-    let id = unsafe { CStr::from_ptr(short_id) }.to_str().unwrap().to_string();
+fn on_committed(short_id: &[u8]) {
+    let id = std::str::from_utf8(short_id).unwrap().to_string();
     COMMITTED_ID.set(Some(id));
 }
 
-unsafe extern "C" fn on_leave(data: *mut c_void) {
-    assert_eq!(data as usize, 5);
+fn on_leave() {
     LEAVES.set(LEAVES.get() + 1);
 }
 
@@ -85,13 +79,12 @@ fn box_case() {
     }
     let root = gv::repo("repo");
     gv::commit(&root, "a.txt", "one\n", "First subject\n\nBody");
-    let root_c = cstr(root.to_str().unwrap());
-    // SAFETY: an AppData of the case (zeroed, as `AppData app = {0}`), kept
-    // until the end of the process; GTK initialized
+    let root_b = root.to_str().unwrap().as_bytes();
+    let b = git_commit_box_new(on_committed, on_leave);
+    let b = &b;
+    // SAFETY: GTK initialized; the widgets live while b does
     unsafe {
-        let app = glib::ffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
-        let b = git_commit_box_new(app, Some(on_committed), Some(on_leave), 5 as *mut c_void);
-        let w: *mut GtkWidget = git_commit_box_widget(b).cast();
+        let w: *mut GtkWidget = glib::prelude::ObjectType::as_ptr(&git_commit_box_widget(b)).cast();
         assert_eq!(borrowed(g::gtk_widget_get_name(w)), Some("git-commit-box"));
         let win = display::window(w);
         let view = gv::nth(w, g::gtk_text_view_get_type(), 0);
@@ -105,7 +98,7 @@ fn box_case() {
         assert!(!sensitive(button));
         assert_eq!(label(button), Some("_Commit"));
         assert!(g::gtk_widget_get_visible(placeholder) != 0);
-        git_commit_box_set_root(b, root_c.as_ptr());
+        git_commit_box_set_root(b, Some(root_b));
         assert!(sensitive(w));
         assert!(!sensitive(button)); // nothing staged, no message
         git_commit_box_set_staged(b, 1);
@@ -161,26 +154,21 @@ fn box_case() {
         assert!(!key(view, gdk::GDK_KEY_Escape as u32, gdk::GDK_SHIFT_MASK));
         assert_eq!(LEAVES.get(), 1);
         // Errors
-        git_commit_box_show_error(b, c"it failed".as_ptr());
+        git_commit_box_show_error(b, Some("it failed"));
         assert!(g::gtk_widget_get_visible(status) != 0);
         assert_eq!(borrowed(g::gtk_label_get_text(status.cast())), Some("it failed"));
-        git_commit_box_show_error(b, null());
+        git_commit_box_show_error(b, None);
         assert!(g::gtk_widget_get_visible(status) == 0);
-        git_commit_box_show_error(b, c"".as_ptr());
+        git_commit_box_show_error(b, Some(""));
         assert!(g::gtk_widget_get_visible(status) == 0);
         // Another root empties the message and unchecks Amend
         set_text(buf, "draft");
         g::gtk_check_button_set_active(amend.cast(), 1);
-        git_commit_box_set_root(b, null());
+        git_commit_box_set_root(b, None);
         assert_eq!(g::gtk_text_buffer_get_char_count(buf), 0);
         assert!(g::gtk_check_button_get_active(amend.cast()) == 0);
         assert!(!sensitive(w));
         git_commit_box_focus(b);
-        git_commit_box_set_root(null_mut(), root_c.as_ptr());
-        git_commit_box_set_staged(null_mut(), 1);
-        git_commit_box_focus(null_mut());
-        git_commit_box_show_error(null_mut(), c"x".as_ptr());
-        assert!(git_commit_box_widget(null_mut()).is_null());
         g::gtk_window_destroy(win.cast());
     }
     gv::spin(50);
