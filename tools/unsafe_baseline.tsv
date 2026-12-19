@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	14948	24640	4689	0	0	228
+# total	14938	24601	4684	0	0	228
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -53,7 +53,7 @@ rust/lookin/src/code/code_goto.rs	4	5	1	0	0	0
 rust/lookin/src/code/code_help.rs	48	130	30	0	0	1
 rust/lookin/src/code/code_highlight.rs	17	9	2	0	0	0
 rust/lookin/src/code/code_index.rs	34	123	12	0	0	0
-rust/lookin/src/code/code_intel.rs	86	290	38	0	0	1
+rust/lookin/src/code/code_intel.rs	85	287	37	0	0	1
 rust/lookin/src/code/code_kind_drop.rs	12	28	11	0	0	1
 rust/lookin/src/code/code_nav.rs	34	112	19	0	0	3
 rust/lookin/src/code/code_outline.rs	9	9	1	0	0	0
@@ -64,7 +64,6 @@ rust/lookin/src/code/code_rename.rs	18	48	8	0	0	1
 rust/lookin/src/code/code_symbols.rs	30	87	19	0	0	2
 rust/lookin/src/code/code_workspace_symbols.rs	33	114	20	0	0	1
 rust/lookin/src/code/lsp_client.rs	40	200	27	0	0	0
-rust/lookin/src/code/lsp_config.rs	6	35	4	0	0	0
 rust/lookin/src/core/app_events.rs	12	20	10	0	0	0
 rust/lookin/src/core/app_paths.rs	0	1	1	0	0	0
 rust/lookin/src/core/app_types.rs	0	136	0	0	0	0
@@ -405,7 +404,6 @@ rust/lookin/tests/unit/code/code_symbols.rs	17	16	1	0	0	0
 rust/lookin/tests/unit/code/code_tags.rs	2	8	0	0	0	0
 rust/lookin/tests/unit/code/code_workspace_symbols.rs	16	14	0	0	0	0
 rust/lookin/tests/unit/code/lsp_client.rs	23	44	11	0	0	0
-rust/lookin/tests/unit/code/lsp_config.rs	3	1	0	0	0	0
 rust/lookin/tests/unit/core/app_events.rs	17	11	5	0	0	0
 rust/lookin/tests/unit/core/app_paths.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/core/countdown.rs	2	2	0	0	0	0

@@ -1,9 +1,9 @@
 //! Language server commands (code/lsp_config.rs)
+#![forbid(unsafe_code)]
 
 use crate::code::code_symbol::*;
-use crate::glib::{self, cstr, strdup};
-use std::ffi::{c_char, c_int, c_void, CStr, CString};
-use std::ptr::null_mut;
+use crate::glib::{self, path_bytes, path_from_bytes};
+use std::ffi::{c_int, CStr};
 
 /// A language's key in lsp.ini and its candidate command lines, best first
 struct ServerDefaults {
@@ -37,86 +37,47 @@ const SERVERS: [ServerDefaults; 22] = [
     ServerDefaults { lang: LANG_LATEX, key: c"latex", defaults: &["texlab"] },
 ];
 
-extern "C" {
-    fn g_shell_parse_argv(command_line: *const c_char, argcp: *mut c_int, argvp: *mut *mut *mut c_char, error: *mut *mut c_void) -> glib::Gboolean;
-    fn g_find_program_in_path(program: *const c_char) -> *mut c_char;
-    fn g_key_file_new() -> *mut c_void;
-    fn g_key_file_free(kf: *mut c_void);
-    fn g_key_file_load_from_file(kf: *mut c_void, file: *const c_char, flags: c_int, error: *mut *mut c_void) -> glib::Gboolean;
-    fn g_key_file_get_string(kf: *mut c_void, group: *const c_char, key: *const c_char, error: *mut *mut c_void) -> *mut c_char;
-}
-
 fn defaults_of(lang: c_int) -> Option<&'static ServerDefaults> {
     SERVERS.iter().find(|d| d.lang == lang)
 }
 
-pub extern "C" fn lsp_config_key(lang: c_int) -> *const c_char {
-    defaults_of(lang).map_or(std::ptr::null(), |d| d.key.as_ptr())
+/// The key of lang in lsp.ini ("c", "python"...), None without a server
+pub fn lsp_config_key(lang: c_int) -> Option<&'static CStr> {
+    defaults_of(lang).map(|d| d.key)
 }
 
-/// The argv of a shell command line (g_shell_parse_argv)
+/// The argv of a shell command line (g_shell_parse_argv), up to a NUL byte
 fn parse_argv(line: &[u8]) -> Option<Vec<Vec<u8>>> {
-    let l = CString::new(glib::until_nul(line)).unwrap_or_default();
-    let mut argv: *mut *mut c_char = null_mut();
-    // SAFETY: l is a C string; argv is a g_strfreev() vector read then freed
-    unsafe {
-        if g_shell_parse_argv(l.as_ptr(), null_mut(), &mut argv, null_mut()) == 0 {
-            return None;
-        }
-        let mut out = Vec::new();
-        let mut p = argv;
-        while !(*p).is_null() {
-            out.push(cstr(*p).unwrap_or_default().to_vec());
-            p = p.add(1);
-        }
-        glib::g_strfreev_notify(argv.cast());
-        Some(out)
-    }
+    let line = path_from_bytes(glib::until_nul(line));
+    let argv = gtk4::glib::shell_parse_argv(line.as_os_str()).ok()?;
+    Some(argv.iter().map(|a| path_bytes(std::path::Path::new(a)).into_owned()).collect())
 }
 
 /// argv of a command line when its program is installed
 fn installed(line: &[u8]) -> Option<Vec<Vec<u8>>> {
     let mut argv = parse_argv(line)?;
-    let program = CString::new(argv[0].clone()).unwrap_or_default();
-    // SAFETY: program is a C string; the path found is copied then freed
-    let found = unsafe {
-        let p = g_find_program_in_path(program.as_ptr());
-        let v = cstr(p).map(<[u8]>::to_vec);
-        glib::g_free(p.cast());
-        v
-    }?;
-    argv[0] = found;
+    let found = gtk4::glib::find_program_in_path(path_from_bytes(glib::until_nul(&argv[0])))?;
+    argv[0] = path_bytes(&found).into_owned();
     Some(argv)
 }
 
 /// Configured command line of key: None when absent, empty when disabled
 fn configured(config_path: Option<&[u8]>, key: &CStr) -> Option<Vec<u8>> {
-    let path = CString::new(config_path?).unwrap_or_default();
-    // SAFETY: GKeyFile calls on a key file freed here
-    unsafe {
-        let kf = g_key_file_new();
-        let mut value = None;
-        if g_key_file_load_from_file(kf, path.as_ptr(), 0, null_mut()) != 0 {
-            let v = g_key_file_get_string(kf, c"servers".as_ptr(), key.as_ptr(), null_mut());
-            value = cstr(v).map(|v| {
-                let v = glib::strip(v);
-                if v.eq_ignore_ascii_case(b"none") || v.eq_ignore_ascii_case(b"off") {
-                    Vec::new()
-                } else {
-                    v.to_vec()
-                }
-            });
-            glib::g_free(v.cast());
-        }
-        g_key_file_free(kf);
-        value
+    let path = path_from_bytes(glib::until_nul(config_path?));
+    let kf = gtk4::glib::KeyFile::new();
+    kf.load_from_file(path, gtk4::glib::KeyFileFlags::NONE).ok()?;
+    let v = kf.string("servers", key.to_str().ok()?).ok()?;
+    let v = glib::strip(v.as_bytes());
+    if v.eq_ignore_ascii_case(b"none") || v.eq_ignore_ascii_case(b"off") {
+        Some(Vec::new())
+    } else {
+        Some(v.to_vec())
     }
 }
 
 /// The configured line for lang (C++ and Objective-C fall back to "c")
 fn configured_line(d: &ServerDefaults, lang: c_int, config_path: Option<&[u8]>) -> Option<Vec<u8>> {
     configured(config_path, d.key).or_else(|| {
-        // SAFETY: a pure function of the language
         let c_family = code_lang_family(lang) == LANG_C && lang != LANG_C;
         if c_family {
             configured(config_path, c"c")
@@ -126,32 +87,27 @@ fn configured_line(d: &ServerDefaults, lang: c_int, config_path: Option<&[u8]>) 
     })
 }
 
-fn strv(items: &[Vec<u8>]) -> *mut *mut c_char {
-    let refs: Vec<&[u8]> = items.iter().map(Vec::as_slice).collect();
-    glib::strv(&refs)
-}
-
-/// # Safety
-/// `config_path` is NULL or a C string.
-pub unsafe extern "C" fn lsp_config_command_lines(lang: c_int, config_path: *const c_char) -> *mut *mut c_char {
-    let Some(d) = defaults_of(lang) else { return null_mut() };
-    match configured_line(d, lang, cstr(config_path)) {
-        Some(line) if line.is_empty() => null_mut(),
-        Some(line) => strv(&[line]),
-        None => strv(&d.defaults.iter().map(|s| s.as_bytes().to_vec()).collect::<Vec<_>>()),
+/// The command lines to try for lang, best first (for a remote machine):
+/// the configured one, else the defaults; None when there is no server or
+/// it is disabled
+pub fn lsp_config_command_lines(lang: c_int, config_path: Option<&[u8]>) -> Option<Vec<Vec<u8>>> {
+    let d = defaults_of(lang)?;
+    match configured_line(d, lang, config_path) {
+        Some(line) if line.is_empty() => None,
+        Some(line) => Some(vec![line]),
+        None => Some(d.defaults.iter().map(|s| s.as_bytes().to_vec()).collect()),
     }
 }
 
-/// # Safety
-/// `config_path` is NULL or a C string.
-pub unsafe extern "C" fn lsp_config_command(lang: c_int, config_path: *const c_char) -> *mut *mut c_char {
-    let Some(d) = defaults_of(lang) else { return null_mut() };
-    let argv = match configured_line(d, lang, cstr(config_path)) {
+/// The argv of the server of lang: the configured command line, else the
+/// first default installed, its program as a full path; None when none is
+pub fn lsp_config_command(lang: c_int, config_path: Option<&[u8]>) -> Option<Vec<Vec<u8>>> {
+    let d = defaults_of(lang)?;
+    match configured_line(d, lang, config_path) {
         Some(line) if line.is_empty() => None,
         Some(line) => installed(&line),
         None => d.defaults.iter().find_map(|l| installed(l.as_bytes())),
-    };
-    argv.map_or(null_mut(), |a| strv(&a))
+    }
 }
 
 /// arg quoted for a POSIX shell
@@ -168,10 +124,12 @@ fn quoted(arg: &[u8]) -> Vec<u8> {
     s
 }
 
-pub fn launch_script(lines: &[&[u8]]) -> Vec<u8> {
+/// A shell script running the first of lines installed (exit 127 when
+/// none is)
+pub fn lsp_config_launch_script<L: AsRef<[u8]>>(lines: &[L]) -> Vec<u8> {
     let mut s = Vec::new();
     for line in lines {
-        let Some(argv) = parse_argv(line) else { continue };
+        let Some(argv) = parse_argv(line.as_ref()) else { continue };
         let cmd = argv.iter().map(|a| quoted(a)).collect::<Vec<_>>().join(&b' ');
         s.extend_from_slice(b"if command -v ");
         s.extend_from_slice(&quoted(&argv[0]));
@@ -181,16 +139,4 @@ pub fn launch_script(lines: &[&[u8]]) -> Vec<u8> {
     }
     s.extend_from_slice(b"exit 127");
     s
-}
-
-/// # Safety
-/// `lines` is NULL or a NULL-terminated vector of C strings.
-pub unsafe extern "C" fn lsp_config_launch_script(lines: *mut *mut c_char) -> *mut c_char {
-    let mut items = Vec::new();
-    let mut p = lines;
-    while !p.is_null() && !(*p).is_null() {
-        items.push(cstr(*p).unwrap_or_default());
-        p = p.add(1);
-    }
-    strdup(&launch_script(&items))
 }

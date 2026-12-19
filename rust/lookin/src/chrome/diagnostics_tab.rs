@@ -606,14 +606,9 @@ unsafe fn add_lang_servers(items: &mut Vec<DiagItem>, ini: *const c_char) {
         if code_lang_family(lang) == CODE_LANG_C && lang != CODE_LANG_C {
             continue;
         }
-        let key = lsp_config_key(lang);
-        if key.is_null() {
-            continue;
-        }
-        let lines = lsp_config_command_lines(lang, ini);
-        let commands = crate::glib::strv_items(lines);
-        gffi::g_strfreev(lines);
-        diagnostics_add_lang_server(items, CStr::from_ptr(key).to_bytes(), code_lang_name(lang), &commands);
+        let Some(key) = lsp_config_key(lang) else { continue };
+        let commands = lsp_config_command_lines(lang, crate::glib::cstr(ini)).unwrap_or_default();
+        diagnostics_add_lang_server(items, key.to_bytes(), code_lang_name(lang), &commands);
     }
 }
 
@@ -655,9 +650,9 @@ unsafe fn folder_languages(dir: *const c_char) -> *mut gffi::GHashTable {
                 gffi::g_free(path.cast());
             }
             let lang = code_lang_family(code_lang_from_name(crate::glib::cstr(name).unwrap_or_default()));
-            let key = if lang != CODE_LANG_NONE { lsp_config_key(lang) } else { null() };
-            if !key.is_null() {
-                gffi::g_hash_table_add(ids, gffi::g_strconcat(c"lsp-".as_ptr(), key, null::<c_char>()).cast());
+            let key = if lang != CODE_LANG_NONE { lsp_config_key(lang) } else { None };
+            if let Some(key) = key {
+                gffi::g_hash_table_add(ids, gffi::g_strconcat(c"lsp-".as_ptr(), key.as_ptr(), null::<c_char>()).cast());
             }
             if let Some(tool) = diagnostics_build_tool_of(CStr::from_ptr(name).to_bytes()) {
                 gffi::g_hash_table_add(ids, gffi::g_strdup(tool.as_ptr()).cast());

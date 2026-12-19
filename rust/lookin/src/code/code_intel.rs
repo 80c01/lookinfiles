@@ -203,7 +203,7 @@ unsafe fn lsp_ini() -> *mut c_char {
 }
 
 /// The value of lang in table (looked up once per session with read)
-unsafe fn cached(table: *mut gffi::GHashTable, lang: c_int, read: unsafe extern "C" fn(c_int, *const c_char) -> *mut *mut c_char)
+unsafe fn cached(table: *mut gffi::GHashTable, lang: c_int, read: fn(c_int, Option<&[u8]>) -> Option<Vec<Vec<u8>>>)
                  -> *mut *mut c_char {
     let key = lang as isize as *mut c_void;
     let mut value: *mut c_void = null_mut();
@@ -211,7 +211,7 @@ unsafe fn cached(table: *mut gffi::GHashTable, lang: c_int, read: unsafe extern 
         return value.cast();
     }
     let ini = lsp_ini();
-    let argv = read(lang, ini);
+    let argv = read(lang, cstr(ini)).map_or(null_mut(), |a| crate::glib::strv(&a.iter().map(Vec::as_slice).collect::<Vec<_>>()));
     gffi::g_free(ini.cast());
     gffi::g_hash_table_insert(table, key, argv.cast());
     argv
@@ -304,8 +304,8 @@ unsafe fn start_remote(ci: *mut CodeIntel, lines: *mut *mut c_char, root: *const
         gffi::g_hash_table_insert((*ci).remote_roots, gffi::g_strdup(mount).cast(), abs.cast());
         there = abs;
     }
-    let script = lsp_config_launch_script(lines);
-    let q = ssh_session_quote(crate::glib::cstr(script).unwrap_or_default());
+    let script = lsp_config_launch_script(&crate::glib::strv_items(lines));
+    let q = ssh_session_quote(&script);
     let mut command = b"exec \"${SHELL:-/bin/sh}\" -lc ".to_vec();
     command.extend_from_slice(&q);
     let command = strdup(&command);
@@ -331,7 +331,6 @@ unsafe fn start_remote(ci: *mut CodeIntel, lines: *mut *mut c_char, root: *const
         gffi::g_ptr_array_unref(argv.cast());
     }
     gffi::g_free(command.cast());
-    gffi::g_free(script.cast());
     gffi::g_free(mount.cast());
     client
 }
