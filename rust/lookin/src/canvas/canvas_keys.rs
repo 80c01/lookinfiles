@@ -1,7 +1,5 @@
 //! The keys of the Canvas page (canvas/canvas_keys.rs): a key
 //! controller on the page root, in the capture phase.
-//!
-//! Written on the C API of GTK, as the C was.
 
 use crate::canvas::canvas_clip::{canvas_clip_copy, canvas_clip_duplicate, canvas_clip_paste,
                                  canvas_clip_paste_picture};
@@ -15,9 +13,11 @@ use crate::canvas::canvas_viewport::{canvas_viewport_set_pan_key, canvas_viewpor
 use crate::canvas::canvas_page::*;
 use crate::glib::Gboolean;
 use crate::gtk_glue::adopt;
+use gtk4::glib::translate::IntoGlib;
+use gtk4::prelude::*;
 use gtk4::ffi as gtk;
 use gtk4::gdk::ffi as gdk;
-use std::ffi::{c_int, c_uint, c_void};
+use std::ffi::{c_int, c_uint};
 
 type Widget = gtk::GtkWidget;
 type Mods = gdk::GdkModifierType;
@@ -102,7 +102,7 @@ unsafe fn paste_picture(p: *mut CanvasPage) -> bool {
 /// Ctrl+= / Ctrl+- / Ctrl+0: 1 / -1 / 0 (zoom in / out / back to 100 %);
 /// G_MININT for another key (the window's font sizes elsewhere:
 /// canvas_view_claims_key())
-pub extern "C" fn canvas_keys_zoom_step(keyval: c_uint, state: Mods) -> c_int {
+pub fn canvas_keys_zoom_step(keyval: c_uint, state: Mods) -> c_int {
     if state & (CTRL | ALT) != CTRL {
         return c_int::MIN;
     }
@@ -119,15 +119,8 @@ pub extern "C" fn canvas_keys_zoom_step(keyval: c_uint, state: Mods) -> c_int {
     c_int::MIN
 }
 
-unsafe extern "C" fn on_key_released(_ctrl: *mut c_void, keyval: c_uint, _keycode: c_uint, _state: Mods,
-                                     data: *mut c_void) {
-    if keyval == key!(GDK_KEY_space) {
-        canvas_viewport_set_pan_key((*(data as *mut CanvasPage)).viewport, FALSE);
-    }
-}
-
-unsafe fn is_typing_widget(f: *mut Widget) -> bool {
-    is_a(f.cast(), gtk::gtk_editable_get_type()) || is_a(f.cast(), gtk::gtk_text_view_get_type())
+fn is_typing_widget(f: &gtk4::Widget) -> bool {
+    f.is::<gtk4::Editable>() || f.is::<gtk4::TextView>()
 }
 
 unsafe fn on_key_inner(p: *mut CanvasPage, keyval: c_uint, state: Mods) -> bool {
@@ -201,7 +194,7 @@ unsafe fn on_key_inner(p: *mut CanvasPage, keyval: c_uint, state: Mods) -> bool 
     }
     // Ctrl+Z / Ctrl+Shift+Z or Ctrl+Y: undo / redo on the page; while
     // typing, the text box or the table cell undoes its own text
-    let typing = !f.is_null() && is_typing_widget(f);
+    let typing = !f.is_null() && is_typing_widget(&crate::gtk_glue::borrow_c(f));
     if control
         && no_alt
         && !typing
@@ -260,23 +253,28 @@ unsafe fn on_key_inner(p: *mut CanvasPage, keyval: c_uint, state: Mods) -> bool 
     false
 }
 
-unsafe extern "C" fn on_key(_ctrl: *mut c_void, keyval: c_uint, _keycode: c_uint, state: Mods, data: *mut c_void)
-                            -> Gboolean {
-    on_key_inner(data.cast(), keyval, state) as Gboolean
-}
-
 /// The keys of the Canvas page: a key controller on the page root, in the
 /// capture phase
 ///
 /// # Safety
-/// `p` the page, `root` a widget.
-pub unsafe extern "C" fn canvas_keys_attach(p: *mut CanvasPage, root: *mut Widget) {
+/// `p` the page, outliving `root`, a widget.
+pub unsafe fn canvas_keys_attach(p: *mut CanvasPage, root: *mut Widget) {
     adopt();
-    let keys = gtk::gtk_event_controller_key_new();
-    gtk::gtk_event_controller_set_propagation_phase(keys, gtk::GTK_PHASE_CAPTURE);
-    type Pressed = unsafe extern "C" fn(*mut c_void, c_uint, c_uint, Mods, *mut c_void) -> Gboolean;
-    connect(keys.cast(), c"key-pressed", on_key as Pressed, p.cast());
-    type Released = unsafe extern "C" fn(*mut c_void, c_uint, c_uint, Mods, *mut c_void);
-    connect(keys.cast(), c"key-released", on_key_released as Released, p.cast());
-    gtk::gtk_widget_add_controller(root, keys);
+    let keys = gtk4::EventControllerKey::new();
+    keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
+    keys.connect_key_pressed(move |_, keyval, _, state| {
+        // SAFETY: the page outlives its root and this controller
+        if unsafe { on_key_inner(p, keyval.into_glib(), state.into_glib()) } {
+            gtk4::glib::Propagation::Stop
+        } else {
+            gtk4::glib::Propagation::Proceed
+        }
+    });
+    keys.connect_key_released(move |_, keyval, _, _| {
+        if keyval == gtk4::gdk::Key::space {
+            // SAFETY: as above
+            unsafe { canvas_viewport_set_pan_key((*p).viewport, FALSE) };
+        }
+    });
+    crate::gtk_glue::borrow_c(root).add_controller(keys);
 }
