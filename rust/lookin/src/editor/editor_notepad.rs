@@ -82,7 +82,9 @@ unsafe fn np_status(st: *mut EditorModeState, msg: *const c_char) {
         return;
     }
     (*st).diag_shown = FALSE;
-    editor_info_clear_diag_classes((*st).np_status_label);
+    if !(*st).np_status_label.is_null() {
+        editor_info_clear_diag_classes(&crate::gtk_glue::borrow_c((*st).np_status_label));
+    }
     gtk::gtk_label_set_text((*st).np_status_label.cast(), if msg.is_null() { c"".as_ptr() } else { msg });
 }
 

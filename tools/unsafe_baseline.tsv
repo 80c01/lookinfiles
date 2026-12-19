@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	16063	28040	5402	0	0	262
+# total	16058	28008	5396	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -141,10 +141,10 @@ rust/lookin/src/editor/editor_block_cursor.rs	13	28	8	0	0	1
 rust/lookin/src/editor/editor_emacs.rs	59	122	15	0	0	0
 rust/lookin/src/editor/editor_expand.rs	17	34	8	0	0	0
 rust/lookin/src/editor/editor_fold.rs	52	89	20	0	0	0
-rust/lookin/src/editor/editor_info.rs	10	39	6	0	0	0
+rust/lookin/src/editor/editor_info.rs	6	10	0	0	0	0
 rust/lookin/src/editor/editor_latex.rs	41	98	11	0	0	1
 rust/lookin/src/editor/editor_lines.rs	12	12	4	0	0	0
-rust/lookin/src/editor/editor_modes.rs	54	92	33	0	0	0
+rust/lookin/src/editor/editor_modes.rs	55	90	33	0	0	0
 rust/lookin/src/editor/editor_modes_private.rs	7	66	4	0	0	1
 rust/lookin/src/editor/editor_mx.rs	3	5	3	0	0	0
 rust/lookin/src/editor/editor_notebooks.rs	64	156	40	0	0	1
@@ -496,7 +496,7 @@ rust/lookin/tests/unit/editor/editor_block_cursor.rs	11	11	0	0	0	0
 rust/lookin/tests/unit/editor/editor_emacs.rs	68	81	7	0	0	0
 rust/lookin/tests/unit/editor/editor_expand.rs	21	9	0	0	0	0
 rust/lookin/tests/unit/editor/editor_fold.rs	41	60	4	0	0	2
-rust/lookin/tests/unit/editor/editor_info.rs	16	17	2	0	0	1
+rust/lookin/tests/unit/editor/editor_info.rs	14	16	2	0	0	1
 rust/lookin/tests/unit/editor/editor_latex.rs	54	46	1	0	0	0
 rust/lookin/tests/unit/editor/editor_lines.rs	11	15	0	0	0	0
 rust/lookin/tests/unit/editor/editor_modes.rs	52	33	2	0	0	0

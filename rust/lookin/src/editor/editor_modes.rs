@@ -19,8 +19,8 @@ use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_
 use crate::editor::editor_emacs::{emacs_build_ui, emacs_close_minibuffer, emacs_echo, emacs_handle_key};
 use crate::editor::editor_expand::{editor_expand_claims_key, editor_expand_handle_key};
 use crate::editor::editor_fold::{editor_fold_claims_key, editor_fold_handle_key};
-use crate::editor::editor_info::{editor_info_clear, editor_info_clear_diag_classes, editor_info_forget, editor_info_get,
-                                 editor_info_update_line_diag, EditorInfo};
+use crate::editor::editor_info::{editor_info_clear_diag_classes, editor_info_forget, editor_info_get, editor_info_update_line_diag,
+                                 EditorInfo};
 use crate::editor::editor_latex::{editor_latex_attach, editor_latex_handle_key};
 use crate::editor::editor_modes_private::{connect, EditorModeState, EMACS_MINI_NONE, EMACS_PREFIX_NONE,
                                           ORG_PREFIX_NONE};
@@ -850,12 +850,12 @@ unsafe fn set_text(label: *mut GtkWidget, text: &[u8]) {
 unsafe fn notepad_update_status(tab: *mut EditorTab, st: *mut EditorModeState, info: &EditorInfo, line: c_int,
                                 col: c_int, modified: bool) {
     let mut file: Vec<u8> = Vec::new();
-    if !info.branch.is_null() {
+    if let Some(branch) = &info.branch {
         file.extend_from_slice("⎇ ".as_bytes());
-        file.extend_from_slice(bytes(info.branch));
+        file.extend_from_slice(branch);
         file.extend_from_slice(b"   ");
     }
-    file.extend_from_slice(bytes(info.relpath));
+    file.extend_from_slice(info.relpath.as_deref().unwrap_or_default());
     if modified {
         file.extend_from_slice(" •".as_bytes());
     }
@@ -863,14 +863,16 @@ unsafe fn notepad_update_status(tab: *mut EditorTab, st: *mut EditorModeState, i
 
     // TRANSLATORS: Notepad status bar: line, column, zoom, language, line ending
     let eol = eol_label(tab, EOL_NOTEPAD);
+    // "%s" of a NULL: "(null)", as GLib's printf
+    let language = crate::glib::cstring(info.language.as_deref().unwrap_or(b"(null)"));
     let head = crate::glib::g_strdup_printf(tr("Ln %1$d, Col %2$d   |   %3$d%%   |   %4$s   |   %5$s   |   UTF-8").as_ptr(),
-                                            line, col, fonts_zoom_percent(), info.language as *const c_char,
+                                            line, col, fonts_zoom_percent(), language.as_ptr(),
                                             eol.as_ptr());
     let mut text: Vec<u8> = bytes(head).to_vec();
     glib::g_free(head.cast());
-    if !info.backend.is_null() {
+    if let Some(backend) = &info.backend {
         text.extend_from_slice(b"   |   ");
-        text.extend_from_slice(bytes(info.backend));
+        text.extend_from_slice(backend);
         if info.errors > 0 || info.warnings > 0 {
             let errors = crate::glib::g_strdup_printf(ntr("%u error", "%u errors", info.errors as u64).as_ptr(),
                                                       info.errors);
@@ -896,14 +898,11 @@ unsafe fn emacs_update_status(tab: *mut EditorTab, st: *mut EditorModeState, inf
     flag.extend_from_slice(b"- ");
     set_text((*st).emacs_ml_status, &flag);
 
-    let bufname: *const c_char = if !info.relpath.is_null() {
-        info.relpath
-    } else if !(*tab).name.is_null() {
-        (*tab).name
-    } else {
-        c"*scratch*".as_ptr()
+    let bufname = match &info.relpath {
+        Some(relpath) => relpath.as_slice(),
+        None => crate::glib::cstr((*tab).name).unwrap_or(b"*scratch*"),
     };
-    gtk::gtk_label_set_text((*st).emacs_ml_bufname.cast(), bufname);
+    set_text((*st).emacs_ml_bufname, bufname);
 
     let pos_str = if percent <= 0 {
         "Top"
@@ -916,20 +915,20 @@ unsafe fn emacs_update_status(tab: *mut EditorTab, st: *mut EditorModeState, inf
     set_text((*st).emacs_ml_linecol, format!("L{line} C{col}").as_bytes());
 
     let mut vc: Vec<u8> = Vec::new();
-    if !info.branch.is_null() {
+    if let Some(branch) = &info.branch {
         vc.extend_from_slice(b"Git-");
-        vc.extend_from_slice(bytes(info.branch));
+        vc.extend_from_slice(branch);
     }
     set_text((*st).emacs_ml_vc, &vc);
-    gtk::gtk_widget_set_visible((*st).emacs_ml_vc, (!info.branch.is_null()) as Gboolean);
+    gtk::gtk_widget_set_visible((*st).emacs_ml_vc, info.branch.is_some() as Gboolean);
 
     let mut modes = b"  (".to_vec();
-    modes.extend_from_slice(bytes(info.language));
-    if !info.backend.is_null() {
+    modes.extend_from_slice(info.language.as_deref().unwrap_or_default());
+    if let Some(backend) = &info.backend {
         modes.push(b' ');
-        modes.extend_from_slice(bytes(info.backend));
+        modes.extend_from_slice(backend);
     }
-    if info.server != FALSE {
+    if info.server {
         modes.extend_from_slice(format!(" Flymake[{} {}]", info.errors, info.warnings).as_bytes());
     }
     modes.extend_from_slice(b")  ");
@@ -941,13 +940,13 @@ unsafe fn emacs_update_status(tab: *mut EditorTab, st: *mut EditorModeState, inf
 unsafe fn vim_update_status(tab: *mut EditorTab, st: *mut EditorModeState, info: &EditorInfo, line: c_int, col: c_int,
                             percent: c_int, total: c_int, modified: bool) {
     let mut file: Vec<u8> = Vec::new();
-    if !info.branch.is_null() {
+    if let Some(branch) = &info.branch {
         file.extend_from_slice(" ᚠ ".as_bytes());
-        file.extend_from_slice(bytes(info.branch));
+        file.extend_from_slice(branch);
         file.extend_from_slice(b"  ");
     }
-    if !info.relpath.is_null() {
-        file.extend_from_slice(bytes(info.relpath));
+    if let Some(relpath) = &info.relpath {
+        file.extend_from_slice(relpath);
     } else if !(*tab).name.is_null() {
         file.extend_from_slice(bytes((*tab).name));
     } else {
@@ -959,8 +958,8 @@ unsafe fn vim_update_status(tab: *mut EditorTab, st: *mut EditorModeState, info:
     set_text((*st).vim_sl_file, &file);
 
     let mut text: Vec<u8> = Vec::new();
-    if info.server != FALSE && !info.backend.is_null() {
-        text.extend_from_slice(bytes(info.backend));
+    if let (true, Some(backend)) = (info.server, &info.backend) {
+        text.extend_from_slice(backend);
         text.extend_from_slice(b"  ");
     }
     if info.errors > 0 || info.warnings > 0 {
@@ -972,10 +971,12 @@ unsafe fn vim_update_status(tab: *mut EditorTab, st: *mut EditorModeState, info:
         text.extend_from_slice(b"  ");
         glib::g_free(word.cast());
     }
-    let ft: *const c_char =
-        if glib::g_strcmp0(info.language_id, c"python3".as_ptr()) == 0 { c"python".as_ptr() } else { info.language_id };
     // "%s" of a NULL: "(null)", as GLib's printf
-    text.extend_from_slice(if ft.is_null() { b"(null)" } else { bytes(ft) });
+    text.extend_from_slice(match info.language_id.as_deref() {
+        Some(b"python3") => b"python",
+        Some(id) => id,
+        None => b"(null)",
+    });
     text.extend_from_slice(b"  utf-8[");
     text.extend_from_slice(eol_label(tab, EOL_VIM).as_bytes());
     text.push(b']');
@@ -990,21 +991,26 @@ unsafe fn update_line_diagnostic(tab: *mut EditorTab, st: *mut EditorModeState, 
            && (*st).emacs_prefix == EMACS_PREFIX_NONE
            && (*st).org_prefix == ORG_PREFIX_NONE
         {
-            editor_info_update_line_diag((*st).app, tab, (*st).emacs_mb_echo, c"".as_ptr(), line_zero,
-                                         &mut (*st).diag_shown);
+            editor_info_update_line_diag((*st).app, tab, borrow_label((*st).emacs_mb_echo).as_deref(), "", line_zero,
+                                         Some(&mut (*st).diag_shown));
         }
     } else if (*tab).mode == EDITOR_MODE_VIM {
         if !(!(*st).vim_cl_entry.is_null() && gtk::gtk_widget_get_visible((*st).vim_cl_entry) != FALSE)
            && (*st).vim_echo_sticky == FALSE
            && (*st).vim_ctrl_w == FALSE
         {
-            editor_info_update_line_diag((*st).app, tab, (*st).vim_cl_echo, c"".as_ptr(), line_zero,
-                                         &mut (*st).diag_shown);
+            editor_info_update_line_diag((*st).app, tab, borrow_label((*st).vim_cl_echo).as_deref(), "", line_zero,
+                                         Some(&mut (*st).diag_shown));
         }
     } else if (*st).np_chord_k == FALSE {
-        editor_info_update_line_diag((*st).app, tab, (*st).np_status_label, tr("Ready").as_ptr(), line_zero,
-                                     &mut (*st).diag_shown);
+        editor_info_update_line_diag((*st).app, tab, borrow_label((*st).np_status_label).as_deref(),
+                                     &tr("Ready").to_string_lossy(), line_zero, Some(&mut (*st).diag_shown));
     }
+}
+
+/// The label p (NULL: None), borrowed
+unsafe fn borrow_label(p: *mut gtk::GtkWidget) -> Option<gtk4::glib::translate::Borrowed<gtk4::Label>> {
+    (!p.is_null()).then(|| gtk4::glib::translate::from_glib_borrow(p.cast::<gtk::GtkLabel>()))
 }
 
 /// # Safety
@@ -1016,8 +1022,7 @@ pub unsafe extern "C" fn editor_modes_update_status(tab: *mut EditorTab) {
     let st = state_of(tab);
     let (line, col, percent, total) = get_cursor_position(tab);
     let modified = gtk::gtk_text_buffer_get_modified((*tab).buffer) != FALSE;
-    let mut info: EditorInfo = std::mem::zeroed();
-    editor_info_get((*st).app, tab, &mut info);
+    let info: EditorInfo = editor_info_get((*st).app, tab);
 
     if !(*st).np_info_label.is_null() {
         notepad_update_status(tab, st, &info, line, col, modified);
@@ -1029,7 +1034,6 @@ pub unsafe extern "C" fn editor_modes_update_status(tab: *mut EditorTab) {
         vim_update_status(tab, st, &info, line, col, percent, total, modified);
     }
     update_line_diagnostic(tab, st, line - 1);
-    editor_info_clear(&mut info);
 }
 
 /// # Safety
@@ -1479,7 +1483,9 @@ pub unsafe extern "C" fn editor_mode_message(tab: *mut EditorTab, msg: *const c_
     } else if (*tab).mode == EDITOR_MODE_VIM {
         vim_echo(tab, msg);
     } else if !(*st).np_status_label.is_null() {
-        editor_info_clear_diag_classes((*st).np_status_label);
+        if !(*st).np_status_label.is_null() {
+            editor_info_clear_diag_classes(&crate::gtk_glue::borrow_c((*st).np_status_label));
+        }
         crate::test_hooks::gtk_label_set_text((*st).np_status_label.cast(), if msg.is_null() { c"".as_ptr() } else { msg });
     }
 }

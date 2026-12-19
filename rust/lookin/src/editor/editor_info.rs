@@ -9,94 +9,93 @@ use crate::code::code_nav::code_nav_backend_label;
 use crate::core::app_types::{AppData, EditorTab};
 use crate::core::file_types::file_extension;
 use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
-use crate::gettext::tr_static;
+use crate::gettext::tr;
 use crate::git::git_utils::{find_git_root, git_read_branch};
-use crate::glib::{cstr, strdup, Gboolean, FALSE, TRUE};
-use gtk4::ffi as gtk;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::{null, null_mut};
+use crate::glib::{cstr, Gboolean, FALSE, TRUE};
+use crate::gtk_glue::{borrow_c, rust_data, set_rust_data};
+use gtk4::prelude::*;
+use std::cell::RefCell;
+use std::ffi::{c_int, c_uint};
+use std::rc::Rc;
 
-const PLACE_KEY: &CStr = c"editor-info-place";
+const PLACE_KEY: &str = "editor-info-place";
 
 use crate::code::lsp_protocol::{LSP_SEVERITY_ERROR, LSP_SEVERITY_WARNING};
 
-/// EditorInfo
-#[repr(C)]
+/// What the bar of an editor tab tells about its file (None: unknown)
+#[derive(Default)]
 pub struct EditorInfo {
-    pub branch: *mut c_char,
-    pub relpath: *mut c_char,
-    pub language: *mut c_char,
-    pub language_id: *mut c_char,
-    pub backend: *mut c_char,
-    pub server: Gboolean,
+    pub branch: Option<Vec<u8>>,
+    pub relpath: Option<Vec<u8>>,
+    pub language: Option<Vec<u8>>,
+    pub language_id: Option<Vec<u8>>,
+    pub backend: Option<Vec<u8>>,
+    pub server: bool,
     pub errors: c_uint,
     pub warnings: c_uint,
 }
 
 /// Branch and relative path of a file, read once per path
 struct FilePlace {
-    path: *mut c_char,
-    branch: *mut c_char,
-    relpath: *mut c_char,
+    path: Option<Vec<u8>>,
+    branch: Option<Vec<u8>>,
+    relpath: Option<Vec<u8>>,
 }
 
-unsafe extern "C" fn file_place_free(data: *mut c_void) {
-    let p = Box::from_raw(data as *mut FilePlace);
-    glib::g_free(p.path.cast());
-    glib::g_free(p.branch.cast());
-    glib::g_free(p.relpath.cast());
-}
+/// The place of a view's file, until forgotten
+type PlaceCell = RefCell<Option<Rc<FilePlace>>>;
 
-/// path below dir ("src/main.c"), NULL when it is not inside dir
-unsafe fn path_below(path: *const c_char, dir: *const c_char) -> *mut c_char {
-    let Some(d) = cstr(dir) else { return null_mut() };
-    let p = CStr::from_ptr(path).to_bytes();
+/// path below dir ("src/main.c"), None when it is not inside dir
+fn path_below(path: &[u8], dir: Option<&[u8]>) -> Option<Vec<u8>> {
+    let d = dir?;
     let mut len = d.len();
     while len > 1 && d[len - 1] == b'/' {
         len -= 1;
     }
-    if len == 0 || p.len() < len || p[..len] != d[..len] || p.get(len) != Some(&b'/') {
-        return null_mut();
+    if len == 0 || path.len() < len || path[..len] != d[..len] || path.get(len) != Some(&b'/') {
+        return None;
     }
-    strdup(&p[len + 1..])
+    Some(path[len + 1..].to_vec())
 }
 
-unsafe fn file_place_new(app: *mut AppData, tab: *mut EditorTab) -> *mut FilePlace {
-    let p = Box::into_raw(Box::new(FilePlace { path: glib::g_strdup((*tab).path), branch: null_mut(), relpath: null_mut() }));
-    if (*tab).path.is_null() || (*tab).is_buffer != 0 {
-        (*p).relpath = glib::g_strdup(if (*tab).name.is_null() { c"".as_ptr() } else { (*tab).name });
-        return p;
+unsafe fn file_place_new(app: *mut AppData, tab: *mut EditorTab) -> FilePlace {
+    let path = cstr((*tab).path).map(<[u8]>::to_vec);
+    let Some(p) = path.clone().filter(|_| (*tab).is_buffer == 0) else {
+        return FilePlace { path, branch: None, relpath: Some(cstr((*tab).name).unwrap_or_default().to_vec()) };
+    };
+    let dir = crate::glib::dirname(&p);
+    let root = find_git_root(&dir);
+    let branch = git_read_branch(&dir);
+    let mut relpath = path_below(&p, root.as_deref());
+    if relpath.is_none() {
+        relpath = path_below(&p, cstr((*app).base_dir));
     }
-    let dir = glib::g_path_get_dirname((*tab).path);
-    let root = find_git_root(crate::glib::cstr(dir).unwrap_or_default()).map_or(std::ptr::null_mut(), |r| crate::glib::strdup(&r));
-    (*p).branch = git_read_branch(crate::glib::cstr(dir).unwrap_or_default()).map_or(null_mut(), |b| crate::glib::strdup(&b));
-    glib::g_free(dir.cast());
-    (*p).relpath = path_below((*tab).path, root);
-    glib::g_free(root.cast());
-    if (*p).relpath.is_null() {
-        (*p).relpath = path_below((*tab).path, (*app).base_dir);
+    if relpath.is_none() {
+        let home = crate::glib::path_bytes(&gtk4::glib::home_dir()).into_owned();
+        relpath = Some(match path_below(&p, Some(&home)) {
+            Some(below) => [b"~/".as_slice(), &below].concat(),
+            None => p.clone(),
+        });
     }
-    if (*p).relpath.is_null() {
-        let home = path_below((*tab).path, glib::g_get_home_dir());
-        (*p).relpath = if home.is_null() {
-            glib::g_strdup((*tab).path)
-        } else {
-            glib::g_strconcat(c"~/".as_ptr(), home, null::<c_char>())
-        };
-        glib::g_free(home.cast());
-    }
-    p
+    FilePlace { path, branch, relpath }
 }
 
-unsafe fn file_place(app: *mut AppData, tab: *mut EditorTab) -> *const FilePlace {
-    let mut p = gobject::g_object_get_data((*tab).view.cast(), PLACE_KEY.as_ptr()) as *mut FilePlace;
-    if p.is_null() || glib::g_strcmp0((*p).path, (*tab).path) != 0 {
-        p = file_place_new(app, tab);
-        gobject::g_object_set_data_full((*tab).view.cast(), PLACE_KEY.as_ptr(), p.cast(), Some(file_place_free));
+unsafe fn file_place(app: *mut AppData, tab: *mut EditorTab) -> Rc<FilePlace> {
+    let view = borrow_c((*tab).view);
+    let cell = rust_data::<_, PlaceCell>(&*view, PLACE_KEY).unwrap_or_else(|| {
+        let cell = Rc::new(RefCell::new(None));
+        set_rust_data(&*view, PLACE_KEY, cell.clone());
+        cell
+    });
+    let known = cell.borrow().clone();
+    match known {
+        Some(p) if p.path.as_deref() == cstr((*tab).path) => p,
+        _ => {
+            let p = Rc::new(file_place_new(app, tab));
+            *cell.borrow_mut() = Some(p.clone());
+            p
+        }
     }
-    p
 }
 
 /// Read the branch and path of tab again on the next editor_info_get()
@@ -104,92 +103,68 @@ unsafe fn file_place(app: *mut AppData, tab: *mut EditorTab) -> *const FilePlace
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-pub unsafe extern "C" fn editor_info_forget(tab: *mut EditorTab) {
+pub unsafe fn editor_info_forget(tab: *mut EditorTab) {
     if !tab.is_null() && !(*tab).view.is_null() {
-        gobject::g_object_set_data((*tab).view.cast(), PLACE_KEY.as_ptr(), null_mut());
+        if let Some(cell) = rust_data::<_, PlaceCell>(&*borrow_c((*tab).view), PLACE_KEY) {
+            *cell.borrow_mut() = None;
+        }
     }
-}
-
-#[cfg(have_gsv)]
-extern "C" {
-    fn gtk_source_buffer_get_type() -> glib::GType;
-    fn gtk_source_buffer_get_language(buffer: *mut c_void) -> *mut c_void;
-    fn gtk_source_language_get_name(language: *mut c_void) -> *const c_char;
-    fn gtk_source_language_get_id(language: *mut c_void) -> *const c_char;
 }
 
 unsafe fn fill_language(tab: *mut EditorTab, info: &mut EditorInfo) {
     if (*tab).is_buffer != 0 && cstr((*tab).name) == Some(b"*dungeon*") {
-        info.language = strdup(b"Dungeon");
-        info.language_id = strdup(b"dungeon");
+        info.language = Some(b"Dungeon".to_vec());
+        info.language_id = Some(b"dungeon".to_vec());
         return;
     }
     #[cfg(have_gsv)]
-    if gobject::g_type_check_instance_is_a((*tab).buffer.cast(), gtk_source_buffer_get_type()) != 0 {
-        let lang = gtk_source_buffer_get_language((*tab).buffer.cast());
-        if !lang.is_null() {
-            info.language = glib::g_strdup(gtk_source_language_get_name(lang));
-            info.language_id = glib::g_strdup(gtk_source_language_get_id(lang));
+    if !(*tab).buffer.is_null() {
+        use sourceview5::prelude::*;
+        let buffer: gtk4::glib::translate::Borrowed<gtk4::TextBuffer> = gtk4::glib::translate::from_glib_borrow((*tab).buffer);
+        if let Some(lang) = buffer.downcast_ref::<sourceview5::Buffer>().and_then(|b| b.language()) {
+            info.language = Some(lang.name().as_bytes().to_vec());
+            info.language_id = Some(lang.id().as_bytes().to_vec());
             return;
         }
     }
     let ext = file_extension(cstr((*tab).name).unwrap_or_default());
     if !ext.is_empty() {
-        info.language = strdup(&ext.to_ascii_uppercase());
-        info.language_id = strdup(&ext.to_ascii_lowercase());
+        info.language = Some(ext.to_ascii_uppercase());
+        info.language_id = Some(ext.to_ascii_lowercase());
     } else {
-        info.language = strdup(b"Text");
-        info.language_id = strdup(b"text");
+        info.language = Some(b"Text".to_vec());
+        info.language_id = Some(b"text".to_vec());
     }
 }
 
-/// Fill info for tab (the branch and path are read once per file, until
-/// editor_info_forget()); free with editor_info_clear()
+/// What the bar of tab tells (the branch and path are read once per file,
+/// until editor_info_forget())
 ///
 /// # Safety
-/// `app` and `tab` are NULL or the application and one of its tabs; `info`
-/// is writable.
-pub unsafe extern "C" fn editor_info_get(app: *mut AppData, tab: *mut EditorTab, info: *mut EditorInfo) {
-    std::ptr::write_bytes(info, 0, 1);
+/// `app` and `tab` are NULL or the application and one of its tabs.
+pub unsafe fn editor_info_get(app: *mut AppData, tab: *mut EditorTab) -> EditorInfo {
+    let mut info = EditorInfo::default();
     if app.is_null() || tab.is_null() || (*tab).view.is_null() {
-        return;
+        return info;
     }
-    let info = &mut *info;
     let place = file_place(app, tab);
-    info.branch = glib::g_strdup((*place).branch);
-    info.relpath = glib::g_strdup((*place).relpath);
-    fill_language(tab, info);
-    info.backend = code_intel_server_status(app, tab, &mut info.errors, &mut info.warnings);
-    info.server = (!info.backend.is_null()) as Gboolean;
-    if info.backend.is_null() {
-        info.backend = glib::g_strdup(code_nav_backend_label(tab));
+    info.branch = place.branch.clone();
+    info.relpath = place.relpath.clone();
+    fill_language(tab, &mut info);
+    info.backend = crate::glib::take(code_intel_server_status(app, tab, &mut info.errors, &mut info.warnings));
+    info.server = info.backend.is_some();
+    if info.backend.is_none() {
+        info.backend = cstr(code_nav_backend_label(tab)).map(<[u8]>::to_vec);
     }
-}
-
-/// # Safety
-/// `info` is filled by editor_info_get() or zeroed.
-pub unsafe extern "C" fn editor_info_clear(info: *mut EditorInfo) {
-    let i = &mut *info;
-    glib::g_free(i.branch.cast());
-    glib::g_free(i.relpath.cast());
-    glib::g_free(i.language.cast());
-    glib::g_free(i.language_id.cast());
-    glib::g_free(i.backend.cast());
-    std::ptr::write_bytes(info, 0, 1);
+    info
 }
 
 /// Clear diagnostic colour CSS classes from a mode status / echo label
-///
-/// # Safety
-/// `label` is NULL or a widget.
-pub unsafe extern "C" fn editor_info_clear_diag_classes(label: *mut gtk::GtkWidget) {
-    if label.is_null() {
-        return;
-    }
-    gtk::gtk_widget_remove_css_class(label, c"editor-diag-error".as_ptr());
-    gtk::gtk_widget_remove_css_class(label, c"editor-diag-warning".as_ptr());
-    gtk::gtk_widget_remove_css_class(label, c"editor-diag-info".as_ptr());
-    gtk::gtk_widget_set_tooltip_text(label, null());
+pub fn editor_info_clear_diag_classes(label: &gtk4::Widget) {
+    label.remove_css_class("editor-diag-error");
+    label.remove_css_class("editor-diag-warning");
+    label.remove_css_class("editor-diag-info");
+    label.set_tooltip_text(None);
 }
 
 /// Show the most severe diagnostic on 0-based line_zero in target (styled
@@ -197,49 +172,46 @@ pub unsafe extern "C" fn editor_info_clear_diag_classes(label: *mut gtk::GtkWidg
 /// line is now clean.
 ///
 /// # Safety
-/// `app` is the application, `tab` NULL or one of its tabs, `target` NULL
-/// or a label, `clear_text` NULL or a C string, `shown` NULL or writable.
-pub unsafe extern "C" fn editor_info_update_line_diag(app: *mut AppData, tab: *mut EditorTab, target: *mut gtk::GtkWidget,
-                                                      clear_text: *const c_char, line_zero: c_int, shown: *mut Gboolean) {
-    if target.is_null() || tab.is_null() || shown.is_null() {
-        return;
-    }
+/// `app` is the application, `tab` NULL or one of its tabs.
+pub unsafe fn editor_info_update_line_diag(app: *mut AppData, tab: *mut EditorTab, target: Option<&gtk4::Label>, clear_text: &str,
+                                           line_zero: c_int, shown: Option<&mut Gboolean>) {
+    let (Some(target), Some(shown), false) = (target, shown, tab.is_null()) else { return };
     let mut sev: c_int = LSP_SEVERITY_ERROR;
-    let diag = code_diag_line(app, tab, line_zero, &mut sev);
-    if diag.is_null() {
+    let Some(diag) = crate::glib::take(code_diag_line(app, tab, line_zero, &mut sev)) else {
         if *shown != 0 {
-            editor_info_clear_diag_classes(target);
-            gtk::gtk_label_set_text(target.cast(), if clear_text.is_null() { c"".as_ptr() } else { clear_text });
+            editor_info_clear_diag_classes(target.upcast_ref());
+            target.set_text(clear_text);
             *shown = FALSE;
         }
         return;
-    }
-    let pfx: *const c_char = if (*tab).mode == EDITOR_MODE_EMACS || (*tab).mode == EDITOR_MODE_ORGMODE {
-        c"Flymake: ".as_ptr()
+    };
+    let pfx: String = if (*tab).mode == EDITOR_MODE_EMACS || (*tab).mode == EDITOR_MODE_ORGMODE {
+        "Flymake: ".into()
     } else if (*tab).mode == EDITOR_MODE_VIM {
         match sev {
-            LSP_SEVERITY_ERROR => c"E: ".as_ptr(),
-            LSP_SEVERITY_WARNING => c"W: ".as_ptr(),
-            _ => c"I: ".as_ptr(),
+            LSP_SEVERITY_ERROR => "E: ",
+            LSP_SEVERITY_WARNING => "W: ",
+            _ => "I: ",
         }
+        .into()
     } else {
         match sev {
-            LSP_SEVERITY_ERROR => tr_static("Error: "),
-            LSP_SEVERITY_WARNING => tr_static("Warning: "),
-            _ => tr_static("Info: "),
+            LSP_SEVERITY_ERROR => tr("Error: "),
+            LSP_SEVERITY_WARNING => tr("Warning: "),
+            _ => tr("Info: "),
         }
+        .to_string_lossy()
+        .into_owned()
     };
-    let full = glib::g_strconcat(pfx, diag, null::<c_char>());
-    editor_info_clear_diag_classes(target);
-    gtk::gtk_widget_remove_css_class(target, c"vim-message-error".as_ptr());
-    gtk::gtk_widget_add_css_class(target, match sev {
-        LSP_SEVERITY_ERROR => c"editor-diag-error".as_ptr(),
-        LSP_SEVERITY_WARNING => c"editor-diag-warning".as_ptr(),
-        _ => c"editor-diag-info".as_ptr(),
+    let full = pfx + &String::from_utf8_lossy(&diag);
+    editor_info_clear_diag_classes(target.upcast_ref());
+    target.remove_css_class("vim-message-error");
+    target.add_css_class(match sev {
+        LSP_SEVERITY_ERROR => "editor-diag-error",
+        LSP_SEVERITY_WARNING => "editor-diag-warning",
+        _ => "editor-diag-info",
     });
-    gtk::gtk_label_set_text(target.cast(), full);
-    gtk::gtk_widget_set_tooltip_text(target, full);
+    target.set_text(&full);
+    target.set_tooltip_text(Some(&full));
     *shown = TRUE;
-    glib::g_free(full.cast());
-    glib::g_free(diag.cast());
 }

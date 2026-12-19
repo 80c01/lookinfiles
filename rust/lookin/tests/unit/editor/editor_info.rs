@@ -81,18 +81,16 @@ fn tab_free(t: *mut EditorTab) {
 }
 
 fn info_new() -> EditorInfo {
-    // SAFETY: plain C data, valid zeroed
-    unsafe { std::mem::zeroed() }
+    EditorInfo::default()
 }
 
 fn get(app: *mut AppData, t: *mut EditorTab, info: &mut EditorInfo) {
-    // SAFETY: NULL or the app, a tab, a writable info
-    unsafe { editor_info_get(app, t, info) };
+    // SAFETY: NULL or the app, a tab
+    *info = unsafe { editor_info_get(app, t) };
 }
 
 fn clear(info: &mut EditorInfo) {
-    // SAFETY: an info filled by editor_info_get()
-    unsafe { editor_info_clear(info) };
+    *info = EditorInfo::default();
 }
 
 fn forget(t: *mut EditorTab) {
@@ -100,7 +98,11 @@ fn forget(t: *mut EditorTab) {
     unsafe { editor_info_forget(t) };
 }
 
-fn s(p: *const c_char) -> Option<&'static str> {
+fn s(v: &Option<Vec<u8>>) -> Option<&str> {
+    v.as_deref().map(|b| std::str::from_utf8(b).unwrap())
+}
+
+fn sp(p: *const c_char) -> Option<&'static str> {
     // SAFETY: NULL or a string alive while the case reads it
     unsafe { borrowed(p) }
 }
@@ -122,23 +124,23 @@ fn place() {
     let t = tab_new(app, &repo_file, "main.c");
     let mut info = info_new();
     get(app, t, &mut info);
-    assert_eq!(s(info.branch), Some("topic"));
-    assert_eq!(s(info.relpath), Some("src/main.c"));
-    assert_eq!(s(info.language), Some("C"));
-    assert_eq!(s(info.language_id), Some("c"));
-    assert_eq!(info.server, 0);
-    assert!(!info.backend.is_null());
+    assert_eq!(s(&info.branch), Some("topic"));
+    assert_eq!(s(&info.relpath), Some("src/main.c"));
+    assert_eq!(s(&info.language), Some("C"));
+    assert_eq!(s(&info.language_id), Some("c"));
+    assert!(!info.server);
+    assert!(info.backend.is_some());
     clear(&mut info);
-    assert!(info.branch.is_null());
-    assert!(info.backend.is_null());
+    assert!(info.branch.is_none());
+    assert!(info.backend.is_none());
     // Read once: a new branch shows after editor_info_forget()
     write_file(&head, "ref: refs/heads/other\n");
     get(app, t, &mut info);
-    assert_eq!(s(info.branch), Some("topic"));
+    assert_eq!(s(&info.branch), Some("topic"));
     clear(&mut info);
     forget(t);
     get(app, t, &mut info);
-    assert_eq!(s(info.branch), Some("other"));
+    assert_eq!(s(&info.branch), Some("other"));
     clear(&mut info);
     // SAFETY: the app and the tab, their string fields g_malloc'd
     unsafe {
@@ -151,53 +153,53 @@ fn place() {
         set_str(&mut (*t).path, Some(p(&tool)));
         set_str(&mut (*t).name, Some("tool.PY"));
         get(app, t, &mut info); // another path: read again
-        assert!(info.branch.is_null());
-        assert_eq!(s(info.relpath), Some("lib/tool.PY"));
-        assert_eq!(s(info.language), Some("PY"));
-        assert_eq!(s(info.language_id), Some("py"));
+        assert!(info.branch.is_none());
+        assert_eq!(s(&info.relpath), Some("lib/tool.PY"));
+        assert_eq!(s(&info.language), Some("PY"));
+        assert_eq!(s(&info.language_id), Some("py"));
         clear(&mut info);
         set_str(&mut (*app).base_dir, Some("/nowhere"));
-        let home = s(gf::g_get_home_dir()).unwrap().to_string();
+        let home = sp(gf::g_get_home_dir()).unwrap().to_string();
         let home_file = Path::new(&home).join("editor_info_test_file");
         set_str(&mut (*t).path, Some(p(&home_file)));
         set_str(&mut (*t).name, Some("Makefile"));
         get(app, t, &mut info);
-        assert_eq!(s(info.relpath), Some("~/editor_info_test_file"));
-        assert_eq!(s(info.language), Some("Text"));
-        assert_eq!(s(info.language_id), Some("text"));
+        assert_eq!(s(&info.relpath), Some("~/editor_info_test_file"));
+        assert_eq!(s(&info.language), Some("Text"));
+        assert_eq!(s(&info.language_id), Some("text"));
         clear(&mut info);
         set_str(&mut (*t).path, Some("/etc/hostname.d/x"));
         get(app, t, &mut info);
-        assert_eq!(s(info.relpath), Some("/etc/hostname.d/x"));
+        assert_eq!(s(&info.relpath), Some("/etc/hostname.d/x"));
         clear(&mut info);
         // Not below a folder only sharing its start: from home or in full
         set_str(&mut (*app).base_dir, Some(&format!("{}/li", p(&base))));
         set_str(&mut (*t).path, Some(p(&tool)));
         get(app, t, &mut info);
-        assert_eq!(s(info.relpath), Some(p(&tool)));
+        assert_eq!(s(&info.relpath), Some(p(&tool)));
         clear(&mut info);
         // Buffers: their name (also with a path); the Dungeon
         (*t).is_buffer = 1;
         set_str(&mut (*t).name, Some("*scratch*"));
         forget(t);
         get(app, t, &mut info);
-        assert_eq!(s(info.relpath), Some("*scratch*"));
-        assert!(info.branch.is_null());
+        assert_eq!(s(&info.relpath), Some("*scratch*"));
+        assert!(info.branch.is_none());
         clear(&mut info);
         set_str(&mut (*t).path, None);
         set_str(&mut (*t).name, Some("*dungeon*"));
         get(app, t, &mut info);
-        assert_eq!(s(info.relpath), Some("*dungeon*"));
-        assert_eq!(s(info.language), Some("Dungeon"));
-        assert_eq!(s(info.language_id), Some("dungeon"));
+        assert_eq!(s(&info.relpath), Some("*dungeon*"));
+        assert_eq!(s(&info.language), Some("Dungeon"));
+        assert_eq!(s(&info.language_id), Some("dungeon"));
         clear(&mut info);
         // Nothing without a view, a tab or an app
         get(null_mut(), t, &mut info);
-        assert!(info.relpath.is_null());
+        assert!(info.relpath.is_none());
         let view = (*t).view;
         (*t).view = null_mut();
         get(app, t, &mut info);
-        assert!(info.language.is_null());
+        assert!(info.language.is_none());
         forget(t);
         (*t).view = view;
         forget(null_mut());
@@ -226,17 +228,11 @@ fn store(app: *mut AppData, path: &str, line: i32, sev: c_int, msg: &str) {
 }
 
 fn update(app: *mut AppData, t: *mut EditorTab, label: *mut GtkWidget, clear: Option<&str>, line: i32, shown: Option<&mut i32>) {
-    let c = clear.map(cstr);
-    // SAFETY: the app, a tab, NULL or a label, NULL or a C string, NULL or writable
+    // SAFETY: the app, a tab, NULL or a label
     unsafe {
-        editor_info_update_line_diag(
-            app,
-            t,
-            label,
-            c.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()),
-            line,
-            shown.map_or(null_mut(), |s| s as *mut i32),
-        )
+        let label: Option<glib::translate::Borrowed<gtk4::Label>> =
+            (!label.is_null()).then(|| glib::translate::from_glib_borrow(label.cast::<g::GtkLabel>()));
+        editor_info_update_line_diag(app, t, label.as_deref(), clear.unwrap_or(""), line, shown)
     };
 }
 
@@ -316,11 +312,10 @@ fn line_diag() {
         add_class(label, "editor-diag-warning");
         add_class(label, "editor-diag-info");
         g::gtk_widget_set_tooltip_text(label, c"tip".as_ptr());
-        editor_info_clear_diag_classes(label);
+        editor_info_clear_diag_classes(&lookin::gtk_glue::borrow_c(label));
         assert!(!has_class(label, "editor-diag-warning"));
         assert!(!has_class(label, "editor-diag-info"));
         assert_eq!(tooltip(label), None);
-        editor_info_clear_diag_classes(null_mut());
         code_diag_shutdown(app);
         unref(label);
         tab_free(t);

@@ -99,7 +99,9 @@ unsafe fn set_echo(tab: *mut EditorTab, msg: *const c_char, error: bool) {
     if (*st).vim_cl_echo.is_null() {
         return;
     }
-    editor_info_clear_diag_classes((*st).vim_cl_echo);
+    if !(*st).vim_cl_echo.is_null() {
+        editor_info_clear_diag_classes(&crate::gtk_glue::borrow_c((*st).vim_cl_echo));
+    }
     crate::test_hooks::gtk_label_set_text((*st).vim_cl_echo.cast(), if msg.is_null() { c"".as_ptr() } else { msg });
     if error {
         gtk::gtk_widget_add_css_class((*st).vim_cl_echo, c"vim-message-error".as_ptr());
