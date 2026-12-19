@@ -244,8 +244,8 @@ pub unsafe extern "C" fn vim_engine_visual_range(e: E, start: *mut gtk::GtkTextI
         return 0;
     }
     let (s, t) = visual_bounds(e);
-    *start = s.0;
-    *end = t.0;
+    *start = s.raw();
+    *end = t.raw();
     1
 }
 
@@ -255,8 +255,8 @@ pub unsafe extern "C" fn vim_engine_select(e: E, start: *const gtk::GtkTextIter,
     if e.is_null() || gtk::gtk_text_iter_compare(start, end) >= 0 {
         return;
     }
-    let s = It(*start);
-    let mut t = It(*end);
+    let s = It::of(start);
+    let mut t = It::of(end);
     t.back(); // Visual mode includes the cursor
     if !is_visual((*e).mode) {
         enter_visual(e, MODE_VISUAL);

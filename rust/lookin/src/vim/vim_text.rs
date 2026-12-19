@@ -122,95 +122,100 @@ pub unsafe fn bytes<'a>(p: *const std::ffi::c_char) -> &'a [u8] {
 }
 
 use gtk4::ffi as gtk;
+use gtk4::glib::translate::{ToGlibPtr, ToGlibPtrMut};
 use gtk4::prelude::*;
 
-/// A GtkTextIter (the C value, copied as C copies it)
+/// A text iterator (a gtk4-rs TextIter, copied as C copies it)
 #[derive(Clone, Copy)]
 #[repr(transparent)]
-pub struct It(pub gtk::GtkTextIter);
+pub struct It(pub gtk4::TextIter);
 
-// SAFETY (every method): an It is always set by GTK from a live buffer
-// before use, as the C iterators were
 impl It {
     pub fn zero() -> It {
-        // SAFETY: plain data, filled by GTK before use
+        // SAFETY: plain data, filled by GTK before use (as the C iterators)
         It(unsafe { std::mem::zeroed() })
     }
     pub fn p(&self) -> *const gtk::GtkTextIter {
-        &self.0
+        self.0.to_glib_none().0
     }
     pub fn m(&mut self) -> *mut gtk::GtkTextIter {
-        &mut self.0
+        self.0.to_glib_none_mut().0
+    }
+    /// The C value of the iterator
+    pub fn raw(&self) -> gtk::GtkTextIter {
+        // SAFETY: a valid iterator, copied by value
+        unsafe { *self.p() }
     }
     /// The iterator C passed in
     ///
     /// # Safety
     /// `p` is a valid GtkTextIter.
     pub unsafe fn of(p: *const gtk::GtkTextIter) -> It {
-        It(*p)
+        It(*gtk4::TextIter::from_glib_ptr_borrow(p))
     }
     pub fn fwd(&mut self) -> bool {
-        unsafe { gtk::gtk_text_iter_forward_char(self.m()) != 0 }
+        self.0.forward_char()
     }
     pub fn back(&mut self) -> bool {
-        unsafe { gtk::gtk_text_iter_backward_char(self.m()) != 0 }
+        self.0.backward_char()
     }
     pub fn fwd_line(&mut self) -> bool {
-        unsafe { gtk::gtk_text_iter_forward_line(self.m()) != 0 }
+        self.0.forward_line()
     }
     pub fn fwd_to_line_end(&mut self) -> bool {
-        unsafe { gtk::gtk_text_iter_forward_to_line_end(self.m()) != 0 }
+        self.0.forward_to_line_end()
     }
     pub fn fwd_to_end(&mut self) {
-        unsafe { gtk::gtk_text_iter_forward_to_end(self.m()) }
+        self.0.forward_to_end()
     }
     pub fn ends_line(&self) -> bool {
-        unsafe { gtk::gtk_text_iter_ends_line(self.p()) != 0 }
+        self.0.ends_line()
     }
     pub fn starts_line(&self) -> bool {
-        unsafe { gtk::gtk_text_iter_starts_line(self.p()) != 0 }
+        self.0.starts_line()
     }
     pub fn is_end(&self) -> bool {
-        unsafe { gtk::gtk_text_iter_is_end(self.p()) != 0 }
+        self.0.is_end()
     }
     pub fn is_start(&self) -> bool {
-        unsafe { gtk::gtk_text_iter_is_start(self.p()) != 0 }
+        self.0.is_start()
     }
+    /// The character (0 at the end, as gtk_text_iter_get_char())
     pub fn ch(&self) -> u32 {
-        unsafe { gtk::gtk_text_iter_get_char(self.p()) }
+        self.0.char() as u32
     }
     pub fn line(&self) -> i32 {
-        unsafe { gtk::gtk_text_iter_get_line(self.p()) }
+        self.0.line()
     }
     pub fn off(&self) -> i32 {
-        unsafe { gtk::gtk_text_iter_get_offset(self.p()) }
+        self.0.offset()
     }
     pub fn line_off(&self) -> i32 {
-        unsafe { gtk::gtk_text_iter_get_line_offset(self.p()) }
+        self.0.line_offset()
     }
     pub fn set_line_off(&mut self, n: i32) {
-        unsafe { gtk::gtk_text_iter_set_line_offset(self.m(), n) }
+        self.0.set_line_offset(n)
     }
     pub fn same(&self, o: &It) -> bool {
-        unsafe { gtk::gtk_text_iter_equal(self.p(), o.p()) != 0 }
+        self.0 == o.0
     }
     pub fn cmp(&self, o: &It) -> i32 {
-        unsafe { gtk::gtk_text_iter_compare(self.p(), o.p()) }
+        Ord::cmp(&self.0, &o.0) as i32
     }
     pub fn buffer(&self) -> *mut gtk::GtkTextBuffer {
-        unsafe { gtk::gtk_text_iter_get_buffer(self.p()) }
+        self.0.buffer().as_ptr()
     }
     /// gtk_text_iter_get_slice(self, to)
     pub fn slice(&self, to: &It) -> Vec<u8> {
-        unsafe { crate::glib::take(gtk::gtk_text_iter_get_slice(self.p(), to.p())).unwrap_or_default() }
+        self.0.slice(&to.0).as_bytes().to_vec()
     }
     /// A gtk4-rs copy of the iterator
     pub fn to_iter(&self) -> gtk4::TextIter {
-        unsafe { gtk4::glib::translate::from_glib_none(self.p()) }
+        self.0
     }
     /// The iterator of a gtk4-rs TextIter (copied by value, as C copies it)
     pub fn from_iter(it: &gtk4::TextIter) -> It {
-        It(unsafe { *gtk4::glib::translate::ToGlibPtr::<*const gtk::GtkTextIter>::to_glib_none(it).0 })
+        It(*it)
     }
 }
 

@@ -836,7 +836,7 @@ pub unsafe extern "C" fn vim_engine_recording(e: E) -> u32 {
 /// # Safety
 /// `e` is an engine; `iter` a GtkTextIter.
 pub unsafe extern "C" fn vim_engine_get_cursor(e: E, iter: *mut gtk::GtkTextIter) {
-    *iter = cursor(e).0;
+    *iter = cursor(e).raw();
 }
 
 // ---------------------------------------------------------------------------

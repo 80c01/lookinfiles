@@ -237,14 +237,14 @@ fn paragraphs_sentences() {
 
 /// Text object on text with '|' at the cursor: the selected text
 fn textobj(text: &str, obj: char, around: bool, count: c_int) -> Option<String> {
-    let mut a = new_iter();
-    let buf = buffer_with(text, &mut a);
-    let (mut a, mut b) = (It(a), It(a));
+    let mut it0 = new_iter();
+    let buf = buffer_with(text, &mut it0);
     let mut lw = false;
     // SAFETY: iterators of the live buffer; the slice handed over
     let out = unsafe {
+        let (mut a, mut b) = (It::of(&it0), It::of(&it0));
         if vim_textobj(buf.cast(), obj as u32, around, count, &mut a, &mut b, &mut lw) {
-            owned(gtk_text_iter_get_slice(&a.0, &b.0))
+            owned(gtk_text_iter_get_slice(a.p(), b.p()))
         } else {
             None
         }

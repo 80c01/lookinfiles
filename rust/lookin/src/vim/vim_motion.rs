@@ -151,7 +151,7 @@ pub unsafe fn line_indent(buf: *mut gtk::GtkTextBuffer, line: c_int, tabstop: c_
 unsafe fn with_iter<R>(iter: *mut gtk::GtkTextIter, f: impl FnOnce(&mut It) -> R) -> R {
     let mut it = It::of(iter);
     let r = f(&mut it);
-    *iter = it.0;
+    *iter = it.raw();
     r
 }
 
