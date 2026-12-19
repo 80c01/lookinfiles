@@ -206,11 +206,17 @@ fn label_of(w: *mut GtkWidget, cls: &str) -> *mut GtkWidget {
 /// The row widget (expander) of row: the one row_at() finds at its middle
 fn row_widget(view: *mut GtkWidget, row: Row) -> *mut GtkWidget {
     for c in children(view) {
-        // SAFETY: live widgets; the data is a pointer set by explorer_tree
+        // SAFETY: live widgets; the expander's item is a new reference
         unsafe {
             let exp = g::gtk_widget_get_first_child(c);
-            if !exp.is_null() && gobject::g_object_get_data(exp.cast(), c"explorer-row".as_ptr()) == row.cast() {
-                return exp;
+            if !exp.is_null() && is_type(exp, g::gtk_tree_expander_get_type()) {
+                let item = g::gtk_tree_expander_get_item(exp.cast());
+                if !item.is_null() {
+                    gobject::g_object_unref(item.cast());
+                }
+                if item == row.cast() {
+                    return exp;
+                }
             }
         }
     }

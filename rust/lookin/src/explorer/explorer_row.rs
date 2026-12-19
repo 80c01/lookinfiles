@@ -578,6 +578,10 @@ impl RowObj {
     pub fn icon_name(&self) -> String {
         Self::text_of(self.data().icon_name)
     }
+    /// The icon name's bytes (a file name need not be UTF-8)
+    pub fn icon_name_bytes(&self) -> Vec<u8> {
+        Self::bytes_of(self.data().icon_name)
+    }
     pub fn glyph(&self) -> String {
         Self::text_of(self.data().glyph)
     }
