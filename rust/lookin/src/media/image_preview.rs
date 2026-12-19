@@ -8,23 +8,21 @@ use crate::preview::preview_state::{preview_state_kind, preview_state_path, prev
 use crate::search::search::search_forget_viewer_match;
 use crate::core::app_events::{app_emit, app_notice};
 use crate::core::app_types::AppData;
-use crate::gettext::{tr, tr_static};
+use crate::gettext::tr;
 use crate::glib::{printf, Arg};
 use crate::media::animation::lookin_animation_new;
 use crate::media::image_decode::{image_decode_async, image_decode_prefetch, image_decode_whole, ImageDecodeSize,
                                  ImageDecoded};
-use gtk4::glib::translate::{from_glib_none, IntoGlibPtr, ToGlibPtrMut};
+use crate::media::audio::new_preview_cancellable;
+use gtk4::glib::translate::{from_glib_borrow, Borrowed, ToGlibPtrMut};
 use gtk4::prelude::*;
 use crate::theme::icons::text_insert_file_icon;
 use crate::theme::text_style::{apply_viewer_language, set_view_monospace, set_view_text_padding};
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4::ffi as gtk;
-use gtk4::gdk::ffi as gdk;
-use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as gl;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::{null, null_mut};
+use std::ffi::{c_char, c_int, c_uint, CStr};
+use std::ptr::null;
 use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
 
 /// Most zoom in / out, relative to the fitted size (image_preview.rs)
@@ -48,13 +46,18 @@ struct ImageRequest {
     size: ImageDecodeSize,
 }
 
+/// The preview's text view (borrowed: it may be floating in a test)
+unsafe fn text_view(app: *mut AppData) -> Borrowed<gtk4::TextView> {
+    from_glib_borrow((*app).text_view.cast::<gtk::GtkTextView>())
+}
+
 /// How the preview shows an image now (zoom and box: those of the view)
 unsafe fn preview_size(app: *mut AppData, render_raw: bool, zoom: f64) -> ImageDecodeSize {
     ImageDecodeSize {
         render_raw,
         zoom: if zoom > 0.0 { zoom } else { 1.0 },
-        box_w: gtk::gtk_widget_get_width((*app).text_view),
-        box_h: gtk::gtk_widget_get_height((*app).text_view),
+        box_w: text_view(app).width(),
+        box_h: text_view(app).height(),
     }
 }
 
@@ -121,9 +124,7 @@ unsafe fn on_image_preview_ready(rq: &ImageRequest, d: ImageDecoded) {
 
     apply_viewer_language(app, null(), null());
     set_view_monospace((*app).text_view, FALSE);
-    // Borrowed (no reference taken: the view may be floating in a test)
-    let view: gtk4::glib::translate::Borrowed<gtk4::TextView> =
-        gtk4::glib::translate::from_glib_borrow((*app).text_view.cast::<gtk::GtkTextView>());
+    let view = text_view(app);
     view.set_wrap_mode(gtk4::WrapMode::None);
     set_view_text_padding((*app).text_view);
     if let Some(hadj) = view.hadjustment() {
@@ -133,7 +134,7 @@ unsafe fn on_image_preview_ready(rq: &ImageRequest, d: ImageDecoded) {
         vadj.set_value(vadj.lower());
     }
 
-    let buffer: gtk4::TextBuffer = from_glib_none((*app).buffer);
+    let buffer: Borrowed<gtk4::TextBuffer> = from_glib_borrow((*app).buffer);
     buffer.set_text("");
     search_forget_viewer_match(app);
 
@@ -189,14 +190,8 @@ unsafe fn on_image_preview_ready(rq: &ImageRequest, d: ImageDecoded) {
 ///
 /// # Safety
 /// `app` is the AppData with its text view; name and full are C strings.
-pub unsafe extern "C" fn render_image_preview(app: *mut AppData, name: *const c_char, full: *const c_char) {
-    if !(*app).preview_cancellable.is_null() {
-        gio::g_cancellable_cancel((*app).preview_cancellable);
-        gobject::g_object_unref((*app).preview_cancellable.cast());
-        (*app).preview_cancellable = null_mut();
-    }
-    let cancellable = gtk4::gio::Cancellable::new();
-    (*app).preview_cancellable = cancellable.clone().into_glib_ptr();
+pub unsafe fn render_image_preview(app: *mut AppData, name: *const c_char, full: *const c_char) {
+    let cancellable = new_preview_cancellable(app);
 
     let name = crate::glib::cstr(name).unwrap_or_default();
     let full = crate::glib::cstr(full).unwrap_or_default();
@@ -242,47 +237,38 @@ unsafe fn set_zoom(app: *mut AppData, zoom: f64) {
     app_emit(app, APP_EVENT_PREVIEW_STALE);
 }
 
-const KEY_PLUS: c_uint = 0x02b;
-const KEY_EQUAL: c_uint = 0x03d;
-const KEY_KP_ADD: c_uint = 0xffab;
-const KEY_MINUS: c_uint = 0x02d;
-const KEY_KP_SUBTRACT: c_uint = 0xffad;
-const KEY_0: c_uint = gtk4::gdk::ffi::GDK_KEY_0 as c_uint;
-const KEY_KP_0: c_uint = gtk4::gdk::ffi::GDK_KEY_KP_0 as c_uint;
-
 /// Zoom keys for images and PDFs: + / = zoom in, - zoom out, 0 back to the
 /// fitted size. TRUE if the key was used.
 ///
 /// # Safety
 /// `app` is the AppData.
-pub unsafe extern "C" fn image_preview_zoom_key(app: *mut AppData, keyval: c_uint) -> gl::gboolean {
+pub unsafe fn image_preview_zoom_key(app: *mut AppData, keyval: c_uint) -> gl::gboolean {
+    use gtk4::gdk::Key;
     if !zoomable(app) {
         return FALSE;
     }
-    match keyval {
-        KEY_PLUS | KEY_EQUAL | KEY_KP_ADD => set_zoom(app, preview_state_zoom(app) * 1.25),
-        KEY_MINUS | KEY_KP_SUBTRACT => set_zoom(app, preview_state_zoom(app) / 1.25),
-        KEY_0 | KEY_KP_0 => set_zoom(app, 1.0),
+    match gtk4::glib::translate::from_glib::<c_uint, Key>(keyval) {
+        Key::plus | Key::equal | Key::KP_Add => set_zoom(app, preview_state_zoom(app) * 1.25),
+        Key::minus | Key::KP_Subtract => set_zoom(app, preview_state_zoom(app) / 1.25),
+        Key::_0 | Key::KP_0 => set_zoom(app, 1.0),
         _ => return FALSE,
     }
     TRUE
 }
 
-unsafe extern "C" fn on_preview_scroll(controller: *mut gtk::GtkEventControllerScroll, _dx: f64, dy: f64,
-                                       data: *mut c_void) -> gl::gboolean {
-    let app = data as *mut AppData;
-    let state = gtk::gtk_event_controller_get_current_event_state(controller.cast());
-    if state & gdk::GDK_CONTROL_MASK == 0 || !zoomable(app) || dy == 0.0 {
-        return FALSE;
+unsafe fn on_preview_scroll(app: *mut AppData, controller: &gtk4::EventControllerScroll, dy: f64)
+                            -> gtk4::glib::Propagation {
+    let state = controller.current_event_state();
+    if !state.contains(gtk4::gdk::ModifierType::CONTROL_MASK) || !zoomable(app) || dy == 0.0 {
+        return gtk4::glib::Propagation::Proceed;
     }
     set_zoom(app, if dy < 0.0 { preview_state_zoom(app) * 1.25 } else { preview_state_zoom(app) / 1.25 });
-    TRUE
+    gtk4::glib::Propagation::Stop
 }
 
 // --- Copy Image (preview context menu) ---
 
-unsafe extern "C" fn on_copy_image(_action: *mut gio::GSimpleAction, _param: *mut gl::GVariant, data: *mut c_void) {
-    let app = data as *mut AppData;
+unsafe fn on_copy_image(app: *mut AppData) {
     let path = preview_state_path(app);
     if path.is_null() || preview_state_kind(app) != FILE_KIND_IMAGE {
         return;
@@ -295,9 +281,7 @@ unsafe extern "C" fn on_copy_image(_action: *mut gio::GSimpleAction, _param: *mu
         let texture = work.await.ok().flatten();
         let msg = match texture {
             Some(texture) => {
-                let view: gtk4::glib::translate::Borrowed<gtk4::Widget> =
-                    gtk4::glib::translate::from_glib_borrow((*app).text_view);
-                view.clipboard().set_texture(&texture);
+                text_view(app).clipboard().set_texture(&texture);
                 printf(&tr("Copied image “%s”"), &[Arg::S(&name)])
             }
             None => printf(&tr("Cannot copy image “%s”"), &[Arg::S(&name)]),
@@ -307,20 +291,9 @@ unsafe extern "C" fn on_copy_image(_action: *mut gio::GSimpleAction, _param: *mu
     });
 }
 
-/// Right click: the menu item shows only while an image is previewed
-unsafe extern "C" fn on_preview_secondary_press(_gesture: *mut gtk::GtkGestureClick, _n_press: c_int, _x: f64,
-                                                _y: f64, data: *mut c_void) {
-    let action = data as *mut gio::GSimpleAction;
-    let app = gobject::g_object_get_data(action.cast(), c"app".as_ptr()) as *mut AppData;
-    gio::g_simple_action_set_enabled(action, (!preview_state_path(app).is_null()
-                                              && preview_state_kind(app) == FILE_KIND_IMAGE)
-                                             as gl::gboolean);
-}
-
-unsafe fn connect(instance: *mut c_void, signal: &CStr, handler: *const (), data: *mut c_void) {
-    gobject::g_signal_connect_data(instance.cast(), signal.as_ptr(),
-                                   Some(std::mem::transmute::<*const (), unsafe extern "C" fn()>(handler)), data,
-                                   None, 0);
+/// Whether an image is previewed (the menu item shows only then)
+unsafe fn image_shown(app: *mut AppData) -> bool {
+    !preview_state_path(app).is_null() && preview_state_kind(app) == FILE_KIND_IMAGE
 }
 
 /// "Copy Image" in the preview context menu (shown while an image is
@@ -328,40 +301,38 @@ unsafe fn connect(instance: *mut c_void, signal: &CStr, handler: *const (), data
 ///
 /// # Safety
 /// `app` is the AppData; text_view a GtkTextView.
-pub unsafe extern "C" fn image_preview_attach_menu(app: *mut AppData, text_view: *mut gtk::GtkWidget) {
-    let group = gio::g_simple_action_group_new();
-    let action = gio::g_simple_action_new(c"copy-image".as_ptr(), null());
-    gobject::g_object_set_data(action.cast(), c"app".as_ptr(), app.cast());
-    gio::g_simple_action_set_enabled(action, FALSE);
-    connect(action.cast(), c"activate", on_copy_image as *const (), app.cast());
-    gio::g_action_map_add_action(group.cast(), action.cast());
-    gtk::gtk_widget_insert_action_group(text_view, c"image".as_ptr(), group.cast());
-    gobject::g_object_unref(group.cast());
+pub unsafe fn image_preview_attach_menu(app: *mut AppData, text_view: *mut gtk::GtkWidget) {
+    let view: Borrowed<gtk4::TextView> = from_glib_borrow(text_view.cast::<gtk::GtkTextView>());
+    let group = gtk4::gio::SimpleActionGroup::new();
+    let action = gtk4::gio::SimpleAction::new("copy-image", None);
+    action.set_enabled(false);
+    action.connect_activate(move |_, _| on_copy_image(app));
+    group.add_action(&action);
+    view.insert_action_group("image", Some(&group));
 
-    let menu = gio::g_menu_new();
-    let item = gio::g_menu_item_new(tr_static("Copy Image"), c"image.copy-image".as_ptr());
-    gio::g_menu_item_set_attribute(item, c"hidden-when".as_ptr(), c"s".as_ptr(), c"action-disabled".as_ptr());
-    gio::g_menu_append_item(menu, item);
-    gobject::g_object_unref(item.cast());
-    gtk::gtk_text_view_set_extra_menu(text_view.cast(), menu.cast());
-    gobject::g_object_unref(menu.cast());
+    let menu = gtk4::gio::Menu::new();
+    let item = gtk4::gio::MenuItem::new(Some(&tr("Copy Image").to_string_lossy()), Some("image.copy-image"));
+    item.set_attribute_value("hidden-when", Some(&"action-disabled".to_variant()));
+    menu.append_item(&item);
+    view.set_extra_menu(Some(&menu));
 
-    let click = gtk::gtk_gesture_click_new();
-    gtk::gtk_gesture_single_set_button(click.cast(), gdk::GDK_BUTTON_SECONDARY as c_uint);
-    gtk::gtk_event_controller_set_propagation_phase(click.cast(), gtk::GTK_PHASE_CAPTURE);
-    connect(click.cast(), c"pressed", on_preview_secondary_press as *const (), action.cast());
-    gtk::gtk_widget_add_controller(text_view, click.cast());
-    gobject::g_object_unref(action.cast());
+    // Right click: the menu item shows only while an image is previewed
+    let click = gtk4::GestureClick::new();
+    click.set_button(gtk4::gdk::BUTTON_SECONDARY);
+    click.set_propagation_phase(gtk4::PropagationPhase::Capture);
+    click.connect_pressed(gtk4::glib::clone!(#[weak] action, move |_, _, _, _| action.set_enabled(image_shown(app))));
+    view.add_controller(click);
 }
 
 /// Ctrl+wheel over the preview zooms images and PDFs
 ///
 /// # Safety
 /// `app` is the AppData; text_view a widget.
-pub unsafe extern "C" fn image_preview_attach_zoom(app: *mut AppData, text_view: *mut gtk::GtkWidget) {
-    let scroll = gtk::gtk_event_controller_scroll_new(gtk::GTK_EVENT_CONTROLLER_SCROLL_VERTICAL
-                                                      | gtk::GTK_EVENT_CONTROLLER_SCROLL_DISCRETE);
-    gtk::gtk_event_controller_set_propagation_phase(scroll, gtk::GTK_PHASE_CAPTURE);
-    connect(scroll.cast(), c"scroll", on_preview_scroll as *const (), app.cast());
-    gtk::gtk_widget_add_controller(text_view, scroll);
+pub unsafe fn image_preview_attach_zoom(app: *mut AppData, text_view: *mut gtk::GtkWidget) {
+    let view: Borrowed<gtk4::Widget> = from_glib_borrow(text_view);
+    let scroll = gtk4::EventControllerScroll::new(gtk4::EventControllerScrollFlags::VERTICAL |
+                                                  gtk4::EventControllerScrollFlags::DISCRETE);
+    scroll.set_propagation_phase(gtk4::PropagationPhase::Capture);
+    scroll.connect_scroll(move |controller, _dx, dy| on_preview_scroll(app, controller, dy));
+    view.add_controller(scroll);
 }
