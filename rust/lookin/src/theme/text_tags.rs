@@ -3,6 +3,8 @@
 //! resolved now and remembered, set again by text_tags_refresh_all().
 //! text_tag_create() makes a tag (or finds it) with its properties.
 
+#![forbid(unsafe_code)]
+
 use crate::theme::fonts::fonts_family;
 use crate::theme::fonts::{FONT_CODE, FONT_UI};
 use crate::theme::palette;
@@ -10,19 +12,11 @@ use gtk4::glib::{self, prelude::*};
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::ffi::{c_char, c_int, CStr};
-
-extern "C" {
-    fn g_log(domain: *const c_char, level: c_int, format: *const c_char, ...);
-}
+use std::ffi::{c_int, CStr};
 
 /// A warning of the default domain (as g_warning() in C)
 fn warn(message: &str) {
-    let m = crate::glib::cstring(message.as_bytes());
-    // SAFETY: a format and a C string for its %s
-    unsafe {
-        g_log(std::ptr::null(), glib::ffi::G_LOG_LEVEL_WARNING as c_int, c"%s".as_ptr(), m.as_ptr());
-    }
+    glib::g_warning!(None::<&str>, "{}", message);
 }
 
 /// A property value of a text tag: a string (a role such as "@accent"
