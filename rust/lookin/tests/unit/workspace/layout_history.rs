@@ -324,7 +324,7 @@ mod vte {
             wait_length(0, plain + 1);
             let before = length(0);
             assert_eq!(before, plain + 1);
-            editor_layout_apply(app, c"H:0.500([0],[0])".as_ptr());
+            editor_layout_apply(app, b"H:0.500([0],[0])");
             app_emit(app, APP_EVENT_LAYOUT_CHANGED);
             wait_length(0, before + 1);
             assert_eq!(length(0), before + 1);

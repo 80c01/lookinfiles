@@ -2,182 +2,92 @@
 //! workspace/editor_layout.rs), put back after a layout preview or
 //! history step. Part of editor_layout.rs.
 
+#![forbid(unsafe_code)]
+
 use super::*;
+use gtk4::glib::WeakRef;
 
-/// A new weak reference to obj
-unsafe fn weak_ref_new(obj: *mut GtkWidget) -> *mut gobject::GWeakRef {
-    let r = gl::g_malloc0(std::mem::size_of::<gobject::GWeakRef>()) as *mut gobject::GWeakRef;
-    gobject::g_weak_ref_init(r, obj.cast());
-    r
-}
-
-unsafe extern "C" fn weak_ref_free(data: *mut c_void) {
-    let r = data as *mut gobject::GWeakRef;
-    if !r.is_null() {
-        gobject::g_weak_ref_clear(r);
-        gl::g_free(r.cast());
-    }
-}
-
-unsafe fn weak_get(r: *mut gobject::GWeakRef) -> *mut GtkWidget {
-    gobject::g_weak_ref_get(r) as *mut GtkWidget
-}
-
-unsafe fn clear(w: &mut *mut GtkWidget) {
-    if !w.is_null() {
-        gobject::g_object_unref((*w).cast());
-        *w = null_mut();
-    }
-}
-
-/// EditorSnapshot
+/// The exact arrangement of the editor tabs
+#[derive(Default)]
 pub struct EditorSnapshot {
     /// weak references to editor tabs (containers) and terminals: the
     /// panel's first, then the preview notebook's
-    pages: Vec<*mut gobject::GWeakRef>,
+    pages: Vec<WeakRef<Widget>>,
     /// pages of the panel
     panel_count: usize,
-    /// the panel's splits, tabs being indices in pages; NULL if empty
+    /// the panel's splits, tabs being indices in pages; None if empty
     panel: Option<TabTreeNode>,
     /// indices in pages of the preview notebook's tabs, in order
-    preview: Vec<c_uint>,
+    preview: Vec<u32>,
     /// current page of the preview notebook
-    preview_current: *mut gobject::GWeakRef,
+    preview_current: Option<WeakRef<Widget>>,
     /// container of the editor view focused last
-    focused: *mut gobject::GWeakRef,
+    focused: Option<WeakRef<Widget>>,
 }
 
-/// Strong reference to pages[index], or NULL if the widget was closed
-unsafe fn snap_page_get(snap: *const EditorSnapshot, index: c_uint) -> *mut GtkWidget {
-    if snap.is_null() || index as usize >= (*snap).pages.len() {
-        return null_mut();
+impl EditorSnapshot {
+    /// pages[index], or None if the widget was closed
+    fn page(&self, index: u32) -> Option<Widget> {
+        self.pages.get(index as usize).and_then(WeakRef::upgrade)
     }
-    weak_get((&(*snap).pages)[index as usize])
-}
 
-unsafe fn snap_has_page(snap: &EditorSnapshot, page: *mut GtkWidget) -> bool {
-    for &r in &snap.pages {
-        let mut p = weak_get(r);
-        let matched = p == page;
-        clear(&mut p);
-        if matched {
-            return true;
-        }
-    }
-    false
-}
-
-/// The notebook holding page, or NULL
-#[cfg(have_vte)]
-unsafe fn notebook_of(page: *mut GtkWidget) -> *mut GtkNotebook {
-    let parent = gtk::gtk_widget_get_parent(page);
-    let nb = if !parent.is_null() {
-        gtk::gtk_widget_get_ancestor(parent, gtk::gtk_notebook_get_type())
-    } else {
-        null_mut()
-    };
-    if !nb.is_null() && gtk::gtk_notebook_page_num(nb.cast(), page) >= 0 {
-        nb.cast()
-    } else {
-        null_mut()
+    fn has_page(&self, page: &Widget) -> bool {
+        self.pages.iter().any(|r| r.upgrade().as_ref() == Some(page))
     }
 }
 
-unsafe fn is_placeable(app: *mut AppData, page: *mut GtkWidget) -> bool {
-    is_terminal(page) || !tab_of_page(app, page).is_null() || is_other(app, page)
-}
-
-unsafe fn snapshot_widget(app: *mut AppData, w: *mut GtkWidget, pages: &mut Vec<*mut gobject::GWeakRef>)
-                          -> Option<TabTreeNode> {
-    if w.is_null() {
-        return None;
-    }
-    if is_notebook(w) {
-        let nb: *mut GtkNotebook = w.cast();
+fn snapshot_widget(app: App, w: Option<Widget>, pages: &mut Vec<WeakRef<Widget>>) -> Option<TabTreeNode> {
+    let w = w?;
+    if let Some(nb) = w.downcast_ref::<Notebook>() {
         let mut node = tab_tree_notebook_new();
-        let current = gtk::gtk_notebook_get_current_page(nb);
-        for p in 0..nb_pages(nb) {
-            let page = nb_page(nb, p);
-            if !is_placeable(app, page) {
+        let current = nb.current_page();
+        for (p, page) in pages_of(nb).into_iter().enumerate() {
+            if !app.is_placeable(&page) {
                 continue;
             }
-            let pos = tab_tree_notebook_add(&mut node, pages.len() as c_uint);
-            if p == current {
+            let pos = tab_tree_notebook_add(&mut node, pages.len() as u32);
+            if current == Some(p as u32) {
                 node.current = pos as c_int;
             }
-            pages.push(weak_ref_new(page));
+            pages.push(page.downgrade());
         }
         return (!node.tabs.is_empty()).then_some(node);
     }
-    if !is_paned(w) {
-        return None;
-    }
-    let first = snapshot_widget(app, gtk::gtk_paned_get_start_child(w.cast()), pages);
-    let second = snapshot_widget(app, gtk::gtk_paned_get_end_child(w.cast()), pages);
-    let vertical = gtk::gtk_orientable_get_orientation(w.cast()) == gtk::GTK_ORIENTATION_VERTICAL;
-    tab_tree_split_new(vertical, paned_frac(w), first, second)
+    let paned = w.downcast_ref::<Paned>()?;
+    let first = snapshot_widget(app, paned.start_child(), pages);
+    let second = snapshot_widget(app, paned.end_child(), pages);
+    tab_tree_split_new(paned.orientation() == Orientation::Vertical, paned_frac(paned), first, second)
 }
 
-/// Exact arrangement of the editor tabs
-///
-/// # Safety
-/// `app` the application's data.
-pub unsafe extern "C" fn editor_layout_snapshot(app: *mut AppData) -> *mut EditorSnapshot {
-    let mut snap = Box::new(EditorSnapshot { pages: Vec::new(), panel_count: 0, panel: None,
-                                             preview: Vec::new(), preview_current: null_mut(),
-                                             focused: null_mut() });
-    if !(*app).editor_box.is_null() {
-        snap.panel = snapshot_widget(app, gtk::gtk_widget_get_first_child((*app).editor_box), &mut snap.pages);
+/// Exact arrangement of the editor tabs (`app` NULL or the application's data)
+pub fn editor_layout_snapshot(app: *mut AppData) -> EditorSnapshot {
+    let mut snap = EditorSnapshot::default();
+    let Some(app) = App::new(app) else { return snap };
+    let (editor_box, preview, _) = app.fields();
+    if let Some(b) = editor_box {
+        snap.panel = snapshot_widget(app, b.first_child(), &mut snap.pages);
     }
     snap.panel_count = snap.pages.len();
-    if !(*app).notebook.is_null() {
-        let nb: *mut GtkNotebook = (*app).notebook.cast();
-        for p in 0..nb_pages(nb) {
-            let page = nb_page(nb, p);
-            snap.preview.push(snap.pages.len() as c_uint);
-            snap.pages.push(weak_ref_new(page));
+    if let Some(nb) = preview {
+        for page in pages_of(&nb) {
+            snap.preview.push(snap.pages.len() as u32);
+            snap.pages.push(page.downgrade());
         }
-        let current = gtk::gtk_notebook_get_current_page(nb);
-        if current >= 0 {
-            snap.preview_current = weak_ref_new(nb_page(nb, current));
-        }
+        snap.preview_current = current_of(&nb).map(|p| p.downgrade());
     }
-    let focused = if !gl::g_list_find((*app).editors, (*app).last_focused_editor.cast()).is_null() {
-        (*app).last_focused_editor
-    } else {
-        null_mut()
-    };
-    if !focused.is_null() && !(*focused).container.is_null() {
-        snap.focused = weak_ref_new((*focused).container);
-    }
-    Box::into_raw(snap)
+    snap.focused = app.focused().and_then(Tab::container).map(|c| c.downgrade());
+    snap
 }
 
-/// # Safety
-/// `snap` NULL or a snapshot (freed).
-pub unsafe extern "C" fn editor_snapshot_free(snap: *mut EditorSnapshot) {
-    if snap.is_null() {
-        return;
-    }
-    let snap = Box::from_raw(snap);
-    for &r in &snap.pages {
-        weak_ref_free(r.cast());
-    }
-    weak_ref_free(snap.preview_current.cast());
-    weak_ref_free(snap.focused.cast());
-}
-
-unsafe fn map_panel_leaves(node: Option<&TabTreeNode>, snap: *const EditorSnapshot,
-                           map: &mut HashMap<*mut GtkWidget, c_int>, next_pane: &mut c_int) {
+fn map_panel_leaves(node: Option<&TabTreeNode>, snap: &EditorSnapshot, map: &mut HashMap<Widget, c_int>,
+                    next_pane: &mut c_int) {
     let Some(node) = node else { return };
     if node.is_notebook {
         let pane = *next_pane;
         *next_pane += 1;
         for &t in tabs_of(node) {
-            let page = snap_page_get(snap, t);
-            if !page.is_null() {
+            if let Some(page) = snap.page(t) {
                 map.insert(page, pane + 2);
-                gobject::g_object_unref(page.cast());
             }
         }
         return;
@@ -186,89 +96,63 @@ unsafe fn map_panel_leaves(node: Option<&TabTreeNode>, snap: *const EditorSnapsh
     map_panel_leaves(node.second.as_deref(), snap, map, next_pane);
 }
 
-unsafe fn build_pane_map(snap: *const EditorSnapshot) -> HashMap<*mut GtkWidget, c_int> {
+fn build_pane_map(snap: &EditorSnapshot) -> HashMap<Widget, c_int> {
     let mut map = HashMap::new();
-    if snap.is_null() {
-        return map;
-    }
     let mut next_pane = 0;
-    map_panel_leaves((*snap).panel.as_ref(), snap, &mut map, &mut next_pane);
-    for &i in &(*snap).preview {
-        let page = snap_page_get(snap, i);
-        if !page.is_null() {
+    map_panel_leaves(snap.panel.as_ref(), snap, &mut map, &mut next_pane);
+    for &i in &snap.preview {
+        if let Some(page) = snap.page(i) {
             map.insert(page, 1);
-            gobject::g_object_unref(page.cast());
         }
     }
     map
 }
 
-/// TRUE when every still-live page present in both snapshots is in the same pane
-///
-/// # Safety
-/// `a` and `b` NULL or snapshots.
-pub unsafe extern "C" fn editor_snapshot_same_panes(a: *const EditorSnapshot, b: *const EditorSnapshot) -> Gboolean {
-    if a == b {
-        return TRUE;
-    }
-    if a.is_null() || b.is_null() {
-        return FALSE;
+/// True when every still-live page present in both snapshots is in the same pane
+pub fn editor_snapshot_same_panes(a: &EditorSnapshot, b: &EditorSnapshot) -> bool {
+    if std::ptr::eq(a, b) {
+        return true;
     }
     let ma = build_pane_map(a);
     let mb = build_pane_map(b);
-    let same = ma.iter().all(|(key, va)| match mb.get(key) {
-        Some(vb) => vb == va,
-        None => true,
-    });
-    same as Gboolean
+    ma.iter().all(|(key, va)| mb.get(key).is_none_or(|vb| vb == va))
 }
 
 /// Take a terminal out of its notebook into spare (closed without spare)
 #[cfg(have_vte)]
-unsafe fn set_aside(page: *mut GtkWidget, spare: *mut gl::GPtrArray) {
-    let vte = terminal_detach_tab(page);
-    if !vte.is_null() && !spare.is_null() {
-        gl::g_ptr_array_add(spare, vte.cast());
-    } else if !vte.is_null() {
-        gobject::g_object_unref(vte.cast());
+fn set_aside(page: &Widget, spare: Option<&mut Vec<Widget>>) {
+    if let (Some(vte), Some(spare)) = (detach_terminal(page), spare) {
+        spare.push(vte);
     }
 }
 
 #[cfg(not(have_vte))]
-unsafe fn set_aside(_page: *mut GtkWidget, _spare: *mut gl::GPtrArray) {}
+fn set_aside(_page: &Widget, _spare: Option<&mut Vec<Widget>>) {}
 
 /// Put page (an editor tab or a terminal, in a notebook or in spare, or
 /// another movable page of a notebook) into nb
-unsafe fn place_page(app: *mut AppData, page: *mut GtkWidget, nb: *mut GtkNotebook, spare: *mut gl::GPtrArray) {
-    if page.is_null() {
-        return;
-    }
-    let tab = tab_of_page(app, page);
-    if !tab.is_null() {
-        if (*tab).nb != nb.cast() {
-            editor_move_tab_to(app, tab, nb, -1, FALSE);
+fn place_page(app: App, page: &Widget, nb: &Notebook, spare: Option<&mut Vec<Widget>>) {
+    if let Some(tab) = app.tab_of_page(page) {
+        if !tab.in_notebook(nb) {
+            app.move_tab(tab, nb);
         }
         return;
     }
-    if is_other(app, page) {
-        editor_move_page_to(app, page, nb, -1);
+    if app.is_other(page) {
+        app.move_page(page, nb);
         return;
     }
     #[cfg(have_vte)]
-    {
-        if !is_terminal(page) {
-            return;
-        }
-        let from = notebook_of(page);
-        let mut i: c_uint = 0;
-        if !from.is_null() {
-            if from != nb {
-                terminal_move_tab(page, nb);
+    if is_terminal(page) {
+        if let Some(from) = notebook_of_page(page) {
+            if &from != nb {
+                move_terminal(page, nb);
             }
-        } else if !spare.is_null() && gl::g_ptr_array_find(spare, page.cast(), &mut i) != FALSE {
-            let vte = gl::g_ptr_array_steal_index(spare, i) as *mut GtkWidget;
-            terminal_attach_tab(vte, nb);
-            gobject::g_object_unref(vte.cast());
+        } else if let Some(spare) = spare {
+            if let Some(i) = spare.iter().position(|w| w == page) {
+                let vte = spare.remove(i);
+                attach_terminal(&vte, nb);
+            }
         }
     }
     #[cfg(not(have_vte))]
@@ -276,121 +160,109 @@ unsafe fn place_page(app: *mut AppData, page: *mut GtkWidget, nb: *mut GtkNotebo
 }
 
 /// Give nb's pages the order of indices (positions in pages) and its current page
-unsafe fn order_pages(nb: *mut GtkNotebook, snap: *const EditorSnapshot, indices: &[c_uint], current: *mut GtkWidget) {
+fn order_pages(nb: &Notebook, snap: &EditorSnapshot, indices: &[u32], current: Option<&Widget>) {
     let mut pos = 0;
     for &i in indices {
-        let page = snap_page_get(snap, i);
-        if !page.is_null() {
-            if gtk::gtk_notebook_page_num(nb, page) >= 0 {
-                gtk::gtk_notebook_reorder_child(nb, page, pos);
+        if let Some(page) = snap.page(i) {
+            if nb.page_num(&page).is_some() {
+                nb.reorder_child(&page, Some(pos));
                 pos += 1;
             }
-            gobject::g_object_unref(page.cast());
         }
     }
-    let num = if !current.is_null() { gtk::gtk_notebook_page_num(nb, current) } else { -1 };
-    if num >= 0 {
-        gtk::gtk_notebook_set_current_page(nb, num);
+    if let Some(current) = current {
+        show_page(nb, current);
     }
 }
 
-/// Put the tabs back as taken
-///
-/// # Safety
-/// `app` NULL or the application's data, `snap` NULL or a snapshot, `spare`
-/// NULL or an array of referenced terminals.
-pub unsafe extern "C" fn editor_layout_restore(app: *mut AppData, snap: *const EditorSnapshot,
-                                               spare: *mut gl::GPtrArray) {
-    if app.is_null() || snap.is_null() || (*app).editor_box.is_null() {
+/// Put the tabs back as taken (`app` NULL or the application's data; spare:
+/// terminals out of any notebook, or None)
+pub fn editor_layout_restore(app: *mut AppData, snap: &EditorSnapshot, mut spare: Option<&mut Vec<Widget>>) {
+    let Some(app) = App::new(app) else { return };
+    let (editor_box, preview, _) = app.fields();
+    if editor_box.is_none() {
         return;
     }
-    let s = &*snap;
     // Every page of the panel into its first notebook, the editor tabs and
     // terminals of the preview notebook back there
-    let root = if s.panel.is_some() { panel_root(app) } else { null_mut() };
-    let mut i = 0;
-    while i < s.panel_count && !root.is_null() {
-        let mut page = snap_page_get(snap, i as c_uint);
-        place_page(app, page, root, spare);
-        clear(&mut page);
-        i += 1;
+    let root = if snap.panel.is_some() { panel_root(app) } else { None };
+    if let Some(root) = &root {
+        for i in 0..snap.panel_count {
+            if let Some(page) = snap.page(i as u32) {
+                place_page(app, &page, root, spare.as_deref_mut());
+            }
+        }
     }
-    for &idx in &s.preview {
-        if (*app).notebook.is_null() {
-            break;
+    if let Some(preview) = &preview {
+        for &idx in &snap.preview {
+            if let Some(page) = snap.page(idx) {
+                if app.tab_of_page(&page).is_some() || app.is_other(&page) || is_terminal(&page) {
+                    place_page(app, &page, preview, spare.as_deref_mut());
+                }
+            }
         }
-        let mut page = snap_page_get(snap, idx);
-        if !page.is_null() && (!tab_of_page(app, page).is_null() || is_other(app, page) || is_terminal(page)) {
-            place_page(app, page, (*app).notebook.cast(), spare);
-        }
-        clear(&mut page);
     }
     // What the panel holds besides: with spare (layout preview), extra
     // terminals go to spare; without spare (history), nothing closes, extra
     // pages move to the first notebook (or the preview notebook)
-    for nb in all_notebooks(app) {
-        let mut p = nb_pages(nb) - 1;
-        while p >= 0 {
-            let page = nb_page(nb, p);
-            p -= 1;
-            if nb == root || snap_has_page(s, page) {
+    let to = root.clone().or_else(|| preview.clone());
+    for nb in app.notebooks() {
+        if root.as_ref() == Some(&nb) {
+            continue;
+        }
+        for page in pages_of(&nb).into_iter().rev() {
+            if snap.has_page(&page) {
                 continue;
             }
-            let to: *mut GtkWidget = if !root.is_null() { root.cast() } else { (*app).notebook };
-            if is_terminal(page) {
-                if !spare.is_null() {
-                    set_aside(page, spare);
-                } else if !to.is_null() {
-                    place_page(app, page, to.cast(), null_mut());
+            if is_terminal(&page) {
+                if spare.is_some() {
+                    set_aside(&page, spare.as_deref_mut());
+                } else if let Some(to) = &to {
+                    place_page(app, &page, to, None);
                 }
-            } else if !tab_of_page(app, page).is_null() {
-                editor_move_tab_to(app, tab_of_page(app, page), to.cast(), -1, FALSE);
-            } else if is_other(app, page) {
-                editor_move_page_to(app, page, to.cast(), -1);
+            } else if let Some(tab) = app.tab_of_page(&page) {
+                if let Some(to) = &to {
+                    app.move_tab(tab, to);
+                }
+            } else if app.is_other(&page) {
+                if let Some(to) = &to {
+                    app.move_page(&page, to);
+                }
             }
         }
     }
-    if !root.is_null() && !spare.is_null() {
-        let mut p = nb_pages(root) - 1;
-        while p >= 0 {
-            let page = nb_page(root, p);
-            if is_terminal(page) && !snap_has_page(s, page) {
-                set_aside(page, spare);
+    if let (Some(root), true) = (&root, spare.is_some()) {
+        for page in pages_of(root).into_iter().rev() {
+            if is_terminal(&page) && !snap.has_page(&page) {
+                set_aside(&page, spare.as_deref_mut());
             }
-            p -= 1;
         }
     }
 
     // The splits as they were, each page in its notebook and place
-    if !root.is_null() && nb_pages(root) > 0 {
-        editor_remove_empty_notebooks(app);
+    if let Some(root) = root.as_ref().filter(|r| r.n_pages() > 0) {
+        app.remove_empty_notebooks();
         let mut leaves = Vec::new();
         let mut nodes = Vec::new();
-        build(app, s.panel.as_ref(), root, &mut leaves, &mut nodes);
-        for (k, &nb) in leaves.iter().enumerate() {
-            let node = nodes[k];
+        build(app, snap.panel.as_ref(), root, &mut leaves, &mut nodes);
+        for (nb, node) in leaves.iter().zip(&nodes) {
             let tabs = tabs_of(node);
             for &t in tabs {
-                let mut page = snap_page_get(snap, t);
-                place_page(app, page, nb, spare);
-                clear(&mut page);
+                if let Some(page) = snap.page(t) {
+                    place_page(app, &page, nb, spare.as_deref_mut());
+                }
             }
-            let mut current =
-                if node.current >= 0 { snap_page_get(snap, tabs[node.current as usize]) } else { null_mut() };
-            order_pages(nb, snap, tabs, current);
-            clear(&mut current);
+            let current = if node.current >= 0 { snap.page(tabs[node.current as usize]) } else { None };
+            order_pages(nb, snap, tabs, current.as_ref());
         }
     }
-    editor_remove_empty_notebooks(app);
-    if !(*app).notebook.is_null() {
-        let mut prev_cur = if !s.preview_current.is_null() { weak_get(s.preview_current) } else { null_mut() };
-        order_pages((*app).notebook.cast(), snap, &s.preview, prev_cur);
-        clear(&mut prev_cur);
+    app.remove_empty_notebooks();
+    if let Some(preview) = &preview {
+        let current = snap.preview_current.as_ref().and_then(WeakRef::upgrade);
+        order_pages(preview, snap, &snap.preview, current.as_ref());
     }
-    let mut focused_w = if !s.focused.is_null() { weak_get(s.focused) } else { null_mut() };
-    let focused = if !focused_w.is_null() { tab_of_page(app, focused_w) } else { null_mut() };
-    clear(&mut focused_w);
-    if !focused.is_null() {
-        (*app).last_focused_editor = focused;
+    let focused = snap.focused.as_ref().and_then(WeakRef::upgrade).and_then(|page| app.tab_of_page(&page));
+    if let Some(focused) = focused {
+        app.set_focused(focused);
     }
 }

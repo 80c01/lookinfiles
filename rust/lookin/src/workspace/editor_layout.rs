@@ -1,102 +1,245 @@
 //! The shape of the dedicated editor panel in saved layouts (see
-//! workspace/editor_layout.rs): its splits, their sizes, which panes
+//! workspace/layout_store.rs): its splits, their sizes, which panes
 //! hold files and the terminal tabs of each pane, without the files
 //! themselves; and the exact arrangement of the editor tabs, put back after
 //! a layout preview or a history step.
-//!
-//! Written on the C API of GTK, as the C was.
 
 use crate::core::app_types::{AppData, EditorTab};
 use crate::editor::editor::editor_close_tab;
-use crate::editor::editor_notebooks::{editor_get_all_notebooks, editor_move_page_to, editor_move_tab_to,
-                                      editor_notebook_new, editor_notebook_split, editor_page_is_movable,
-                                      editor_page_layout_key, editor_remove_empty_notebooks};
-use crate::glib::{Gboolean, FALSE, TRUE};
+use crate::editor::editor_notebooks::{editor_notebooks, editor_page_layout_key, editor_remove_empty_notebooks,
+                                      move_page_to, move_tab_to, notebook_new, notebook_of_page, page_is_movable,
+                                      split_notebook};
+use crate::gtk_glue::{paned_frac_data, set_paned_frac_data};
 #[cfg(have_vte)]
 use crate::terminal::term_layout::{terminal_attach_tab, terminal_detach_tab};
 #[cfg(have_vte)]
-use crate::terminal::terminal::{terminal_add_tab, terminal_move_tab};
+use crate::terminal::terminal::{terminal_add_tab_to, terminal_move_tab};
+use crate::widgets::pane_geometry::{PANE_ZONE_BOTTOM, PANE_ZONE_RIGHT};
 use crate::workspace::layout_store::{layout_store_tool_tab_place, layout_store_tool_tabs_add};
-use crate::workspace::tab_tree::{tab_tree_notebook_add, tab_tree_notebook_new, tab_tree_parse,
-                                 tab_tree_split_new, tab_tree_terminal_count, tab_tree_to_string, TabTreeNode};
-use gtk4::ffi as gtk;
-use gtk4::ffi::{GtkNotebook, GtkWidget};
-use gtk4::glib::ffi as gl;
-use gtk4::glib::gobject_ffi as gobject;
-use std::collections::HashMap;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::{null, null_mut};
-
-/// Share of a split's first child, kept on the GtkPaned and applied by
-/// workspace.c (as for the session and the terminal panes)
-const PANED_FRAC_KEY: &CStr = c"term-paned-frac";
 use crate::workspace::layout_store::{LAYOUT_EDITOR_FILES, LAYOUT_TOOL_PREVIEW};
-use crate::workspace::tab_tree::TAB_TREE_TERMINAL;
-use crate::workspace::tab_tree::TAB_TREE_TOOL;
+use crate::workspace::tab_tree::{tab_tree_notebook_add, tab_tree_notebook_new, tab_tree_parse, tab_tree_split_new,
+                                 tab_tree_terminal_count, tab_tree_to_string, TabTreeNode};
+use crate::workspace::tab_tree::{TAB_TREE_TERMINAL, TAB_TREE_TOOL};
+use gtk4::ffi::GtkWidget;
+use gtk4::glib::translate::{from_glib_full, ToGlibPtr};
+use gtk4::prelude::*;
+use gtk4::{Notebook, Orientation, Paned, Widget};
+use std::collections::HashMap;
+use std::ffi::{c_int, c_void, CStr};
 
-#[cfg(have_vte)]
-extern "C" {
-    fn vte_terminal_get_type() -> gl::GType;
+// ---------------------------------------------------------------------------
+// The application (AppData stays a raw pointer until step 6) and its tabs
+// ---------------------------------------------------------------------------
+
+/// The application's data, read and changed through these accessors only
+#[derive(Clone, Copy)]
+struct App(*mut AppData);
+
+/// The widget of a raw pointer, None for NULL; a plain reference (a
+/// floating widget stays floating)
+fn widget_of(p: *mut GtkWidget) -> Option<Widget> {
+    // SAFETY: NULL or a live widget of the application's data or of an
+    // editor tab (the callers' contract)
+    (!p.is_null()).then(|| unsafe { from_glib_full(gtk4::glib::gobject_ffi::g_object_ref(p.cast()) as *mut GtkWidget) })
 }
 
-unsafe fn is_a(w: *mut GtkWidget, t: gl::GType) -> bool {
-    !w.is_null() && gobject::g_type_check_instance_is_a(w.cast(), t) != FALSE
-}
-
-unsafe fn is_notebook(w: *mut GtkWidget) -> bool {
-    is_a(w, gtk::gtk_notebook_get_type())
-}
-
-unsafe fn is_paned(w: *mut GtkWidget) -> bool {
-    is_a(w, gtk::gtk_paned_get_type())
-}
-
-unsafe fn tab_of_page(app: *mut AppData, child: *mut GtkWidget) -> *mut EditorTab {
-    let mut l = (*app).editors;
-    while !l.is_null() {
-        let t = (*l).data as *mut EditorTab;
-        if !t.is_null() && (*t).container == child {
-            return t;
-        }
-        l = (*l).next;
+impl App {
+    fn new(app: *mut AppData) -> Option<App> {
+        (!app.is_null()).then_some(App(app))
     }
-    null_mut()
+
+    /// The editor tabs, in the order of the application's list
+    fn editors(self) -> Vec<Tab> {
+        let mut out = Vec::new();
+        // SAFETY: the application's list of editor tabs
+        unsafe {
+            let mut l = (*self.0).editors;
+            while !l.is_null() {
+                if !(*l).data.is_null() {
+                    out.push(Tab((*l).data.cast()));
+                }
+                l = (*l).next;
+            }
+        }
+        out
+    }
+
+    /// The widgets of AppData: (editor_box, notebook) and editor_dedicated
+    fn fields(self) -> (Option<gtk4::Box>, Option<Notebook>, bool) {
+        // SAFETY: the application's data, its fields NULL or live widgets
+        let (b, nb, dedicated) = unsafe { ((*self.0).editor_box, (*self.0).notebook, (*self.0).editor_dedicated != 0) };
+        (widget_of(b).and_then(|w| w.downcast().ok()), widget_of(nb).and_then(|w| w.downcast().ok()), dedicated)
+    }
+
+    fn editor_box(self) -> Option<gtk4::Box> {
+        self.fields().0
+    }
+
+    /// The preview notebook
+    fn preview(self) -> Option<Notebook> {
+        self.fields().1
+    }
+
+    /// The editor tab focused last, when still open
+    fn focused(self) -> Option<Tab> {
+        // SAFETY: the application's data
+        let last = Tab(unsafe { (*self.0).last_focused_editor });
+        self.editors().contains(&last).then_some(last)
+    }
+
+    fn set_focused(self, tab: Tab) {
+        // SAFETY: the application's data; tab one of its editor tabs
+        unsafe { (*self.0).last_focused_editor = tab.0 }
+    }
+
+    fn set_editor_notebook(self, nb: &Notebook) {
+        // SAFETY: the application's data; nb lives in the editor panel
+        unsafe { (*self.0).editor_notebook = nb.upcast_ref::<Widget>().as_ptr() }
+    }
+
+    fn notebooks(self) -> Vec<Notebook> {
+        // SAFETY: the application's data
+        unsafe { editor_notebooks(self.0) }
+    }
+
+    fn move_tab(self, tab: Tab, nb: &Notebook) {
+        // SAFETY: the application's data, one of its editor tabs
+        unsafe { move_tab_to(self.0, tab.0, nb, -1, false) }
+    }
+
+    fn move_page(self, page: &Widget, nb: &Notebook) {
+        // SAFETY: the application's data
+        unsafe { move_page_to(self.0, page, nb, -1) }
+    }
+
+    fn remove_empty_notebooks(self) {
+        // SAFETY: the application's data
+        unsafe { editor_remove_empty_notebooks(self.0) }
+    }
+
+    fn split(self, nb: &Notebook, vertical: bool) -> Option<Notebook> {
+        // SAFETY: the application's data
+        unsafe { split_notebook(self.0, nb, if vertical { PANE_ZONE_BOTTOM } else { PANE_ZONE_RIGHT }) }
+    }
+
+    fn new_notebook(self) -> Notebook {
+        // SAFETY: the application's data
+        unsafe { notebook_new(self.0) }
+    }
+
+    fn close_tab(self, tab: Tab) {
+        // SAFETY: the application's data, one of its editor tabs (freed)
+        unsafe { editor_close_tab(self.0, tab.0) }
+    }
+
+    #[cfg(have_vte)]
+    fn add_terminal(self, nb: &Notebook) {
+        // SAFETY: the application's data
+        unsafe { terminal_add_tab_to(self.0, nb) };
+    }
+
+    fn tab_of_page(self, page: &Widget) -> Option<Tab> {
+        self.editors().into_iter().find(|t| t.is_page(page))
+    }
+
+    /// A page that moves like an editor tab but is neither one nor a
+    /// terminal (a canvas): laid out with the files
+    fn is_other(self, page: &Widget) -> bool {
+        !is_terminal(page) && page_is_movable(page) && self.tab_of_page(page).is_none()
+    }
+
+    fn is_placeable(self, page: &Widget) -> bool {
+        is_terminal(page) || self.tab_of_page(page).is_some() || self.is_other(page)
+    }
+}
+
+/// An editor tab of the application
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Tab(*mut EditorTab);
+
+impl Tab {
+    /// (container, notebook, buffer)
+    fn fields(self) -> (*mut GtkWidget, *mut GtkWidget, *mut c_void) {
+        // SAFETY: a tab of the application's list, alive until closed
+        unsafe { ((*self.0).container, (*self.0).nb, (*self.0).buffer.cast()) }
+    }
+
+    fn is_page(self, page: &Widget) -> bool {
+        self.fields().0 == page.as_ptr()
+    }
+
+    fn container(self) -> Option<Widget> {
+        widget_of(self.fields().0)
+    }
+
+    fn in_notebook(self, nb: &Notebook) -> bool {
+        self.fields().1 == nb.upcast_ref::<Widget>().as_ptr()
+    }
+
+    fn notebook(self) -> Option<Notebook> {
+        widget_of(self.fields().1).and_then(|w| w.downcast().ok())
+    }
+}
+
+/// The key of a tool page (editor_page_layout_key()), None for other pages
+fn layout_key(page: &Widget) -> Option<&'static [u8]> {
+    // SAFETY: a live widget; the key is NULL or a static C string
+    unsafe {
+        let key = editor_page_layout_key(page.to_glib_none().0);
+        (!key.is_null()).then(|| CStr::from_ptr(key).to_bytes())
+    }
 }
 
 #[cfg(have_vte)]
-unsafe fn is_terminal(page: *mut GtkWidget) -> bool {
-    is_a(page, vte_terminal_get_type())
+fn is_terminal(page: &Widget) -> bool {
+    gtk4::glib::Type::from_name("VteTerminal").is_some_and(|t| page.type_().is_a(t))
 }
 
 #[cfg(not(have_vte))]
-unsafe fn is_terminal(_page: *mut GtkWidget) -> bool {
+fn is_terminal(_page: &Widget) -> bool {
     false
 }
 
-/// A page that moves like an editor tab but is neither one nor a terminal (a
-/// canvas): laid out with the files
-unsafe fn is_other(app: *mut AppData, page: *mut GtkWidget) -> bool {
-    !is_terminal(page) && editor_page_is_movable(page) != FALSE && tab_of_page(app, page).is_null()
+/// Move the terminal tab vte to the end of nb
+#[cfg(have_vte)]
+fn move_terminal(vte: &Widget, nb: &Notebook) {
+    // SAFETY: live widgets
+    unsafe { terminal_move_tab(vte.as_ptr(), nb.as_ptr()) }
 }
 
-unsafe fn nb_pages(nb: *mut GtkNotebook) -> c_int {
-    gtk::gtk_notebook_get_n_pages(nb)
+/// Add the detached terminal vte as the last tab of nb
+#[cfg(have_vte)]
+fn attach_terminal(vte: &Widget, nb: &Notebook) {
+    // SAFETY: live widgets
+    unsafe { terminal_attach_tab(vte.as_ptr(), nb.as_ptr()) }
 }
 
-unsafe fn nb_page(nb: *mut GtkNotebook, p: c_int) -> *mut GtkWidget {
-    gtk::gtk_notebook_get_nth_page(nb, p)
+/// Take the terminal page out of its notebook (a reference held)
+#[cfg(have_vte)]
+fn detach_terminal(page: &Widget) -> Option<Widget> {
+    // SAFETY: a live widget; the result NULL or a reference we own
+    unsafe {
+        let vte = terminal_detach_tab(page.as_ptr());
+        (!vte.is_null()).then(|| from_glib_full(vte))
+    }
 }
 
-/// The notebooks of editor_get_all_notebooks(), the array freed
-unsafe fn all_notebooks(app: *mut AppData) -> Vec<*mut GtkNotebook> {
-    let arr = editor_get_all_notebooks(app);
-    let r = &*arr;
-    let out = (0..r.len as usize).map(|i| *r.pdata.add(i) as *mut GtkNotebook).collect();
-    gl::g_ptr_array_unref(arr);
-    out
+fn pages_of(nb: &Notebook) -> Vec<Widget> {
+    (0..nb.n_pages()).filter_map(|p| nb.nth_page(Some(p))).collect()
 }
 
-fn tabs_of(node: &TabTreeNode) -> &[c_uint] {
+fn current_of(nb: &Notebook) -> Option<Widget> {
+    nb.current_page().and_then(|p| nb.nth_page(Some(p)))
+}
+
+/// Bring page to the front of nb, when it is one of its pages
+fn show_page(nb: &Notebook, page: &Widget) {
+    if let Some(num) = nb.page_num(page) {
+        nb.set_current_page(Some(num));
+    }
+}
+
+fn tabs_of(node: &TabTreeNode) -> &[u32] {
     &node.tabs
 }
 
@@ -105,18 +248,17 @@ fn tabs_of(node: &TabTreeNode) -> &[c_uint] {
 // ---------------------------------------------------------------------------
 
 /// "[0,t,o...]": the files marker when it holds files, a "t" per terminal
-/// tab, an "o" per tool tab (editor_page_layout_key()); NULL when it holds
+/// tab, an "o" per tool tab (editor_page_layout_key()); None when it holds
 /// none of them
-unsafe fn capture_notebook(app: *mut AppData, nb: *mut GtkNotebook) -> Option<TabTreeNode> {
+fn capture_notebook(app: App, nb: &Notebook) -> Option<TabTreeNode> {
     let mut node = tab_tree_notebook_new();
     let mut files = false;
-    for p in 0..nb_pages(nb) {
-        let page = nb_page(nb, p);
-        if is_terminal(page) {
+    for page in pages_of(nb) {
+        if is_terminal(&page) {
             tab_tree_notebook_add(&mut node, TAB_TREE_TERMINAL);
-        } else if !editor_page_layout_key(page).is_null() {
+        } else if layout_key(&page).is_some() {
             tab_tree_notebook_add(&mut node, TAB_TREE_TOOL);
-        } else if !tab_of_page(app, page).is_null() || is_other(app, page) {
+        } else if app.tab_of_page(&page).is_some() || app.is_other(&page) {
             files = true;
         }
     }
@@ -126,204 +268,136 @@ unsafe fn capture_notebook(app: *mut AppData, nb: *mut GtkNotebook) -> Option<Ta
     (!node.tabs.is_empty()).then_some(node)
 }
 
-unsafe fn paned_frac(paned: *mut GtkWidget) -> f64 {
-    let o = gtk::gtk_orientable_get_orientation(paned.cast());
-    let len = if o == gtk::GTK_ORIENTATION_VERTICAL {
-        gtk::gtk_widget_get_height(paned)
-    } else {
-        gtk::gtk_widget_get_width(paned)
-    };
-    let saved = gobject::g_object_get_data(paned.cast(), PANED_FRAC_KEY.as_ptr()) as *const f64;
+fn paned_frac(paned: &Paned) -> f64 {
+    let len = if paned.orientation() == Orientation::Vertical { paned.height() } else { paned.width() };
     if len > 40 {
-        return gtk::gtk_paned_get_position(paned.cast()) as f64 / len as f64;
+        return paned.position() as f64 / len as f64;
     }
-    if !saved.is_null() {
-        *saved
-    } else {
-        0.5
-    }
+    paned_frac_data(paned).unwrap_or(0.5)
 }
 
-unsafe fn capture_widget(app: *mut AppData, w: *mut GtkWidget) -> Option<TabTreeNode> {
-    if w.is_null() {
-        return None;
+fn capture_widget(app: App, w: Option<Widget>) -> Option<TabTreeNode> {
+    let w = w?;
+    if let Some(nb) = w.downcast_ref::<Notebook>() {
+        return capture_notebook(app, nb);
     }
-    if is_notebook(w) {
-        return capture_notebook(app, w.cast());
-    }
-    if !is_paned(w) {
-        return None;
-    }
-    let first = capture_widget(app, gtk::gtk_paned_get_start_child(w.cast()));
-    let second = capture_widget(app, gtk::gtk_paned_get_end_child(w.cast()));
-    let vertical = gtk::gtk_orientable_get_orientation(w.cast()) == gtk::GTK_ORIENTATION_VERTICAL;
-    tab_tree_split_new(vertical, paned_frac(w), first, second)
+    let paned = w.downcast_ref::<Paned>()?;
+    let first = capture_widget(app, paned.start_child());
+    let second = capture_widget(app, paned.end_child());
+    tab_tree_split_new(paned.orientation() == Orientation::Vertical, paned_frac(paned), first, second)
 }
 
 /// Shape of the current workspace's editor panel; "" when it is not shown
-/// or holds no tab. Caller frees.
-///
-/// # Safety
-/// `app` NULL or the application's data.
-pub unsafe extern "C" fn editor_layout_capture(app: *mut AppData) -> *mut c_char {
-    if app.is_null() || (*app).editor_dedicated == FALSE || (*app).editor_box.is_null() {
-        return gl::g_strdup(c"".as_ptr());
+/// or holds no tab. (`app` NULL or the application's data)
+pub fn editor_layout_capture(app: *mut AppData) -> Vec<u8> {
+    let Some(app) = App::new(app) else { return Vec::new() };
+    let (editor_box, _, dedicated) = app.fields();
+    match editor_box {
+        Some(b) if dedicated => tab_tree_to_string(capture_widget(app, b.first_child()).as_ref()),
+        _ => Vec::new(),
     }
-    let tree = capture_widget(app, gtk::gtk_widget_get_first_child((*app).editor_box));
-    crate::glib::strdup(&tab_tree_to_string(tree.as_ref()))
 }
 
-/// The tool pages of nb (pane: its place) added to *text
-unsafe fn capture_tools_of(nb: *mut GtkNotebook, pane: c_int, text: &mut *mut c_char) {
-    for p in 0..nb_pages(nb) {
-        let key = editor_page_layout_key(nb_page(nb, p));
-        if !key.is_null() {
-            let more = layout_store_tool_tabs_add(crate::glib::cstr(*text).unwrap_or_default(), CStr::from_ptr(key).to_bytes(), pane);
-            gl::g_free((*text).cast());
-            *text = crate::glib::strdup(&more);
+/// The tool pages of nb (pane: its place) added to text
+fn capture_tools_of(nb: &Notebook, pane: c_int, text: &mut Vec<u8>) {
+    for page in pages_of(nb) {
+        if let Some(key) = layout_key(&page) {
+            *text = layout_store_tool_tabs_add(text, key, pane);
         }
     }
 }
 
 /// The panes of w in the order of capture_widget(), counting those it keeps
-unsafe fn capture_tools_widget(app: *mut AppData, w: *mut GtkWidget, pane: &mut c_int, text: &mut *mut c_char) {
-    if w.is_null() {
-        return;
-    }
-    if is_notebook(w) {
-        if capture_notebook(app, w.cast()).is_some() {
-            capture_tools_of(w.cast(), *pane, text);
+fn capture_tools_widget(app: App, w: Option<Widget>, pane: &mut c_int, text: &mut Vec<u8>) {
+    let Some(w) = w else { return };
+    if let Some(nb) = w.downcast_ref::<Notebook>() {
+        if capture_notebook(app, nb).is_some() {
+            capture_tools_of(nb, *pane, text);
             *pane += 1;
         }
-        return;
-    }
-    if is_paned(w) {
-        capture_tools_widget(app, gtk::gtk_paned_get_start_child(w.cast()), pane, text);
-        capture_tools_widget(app, gtk::gtk_paned_get_end_child(w.cast()), pane, text);
+    } else if let Some(paned) = w.downcast_ref::<Paned>() {
+        capture_tools_widget(app, paned.start_child(), pane, text);
+        capture_tools_widget(app, paned.end_child(), pane, text);
     }
 }
 
-/// Where the tool pages are, as layout_store.rs tool_tabs text. Caller frees.
-///
-/// # Safety
-/// `app` NULL or the application's data.
-pub unsafe extern "C" fn editor_layout_capture_tools(app: *mut AppData) -> *mut c_char {
-    let mut text = gl::g_strdup(c"".as_ptr());
-    if app.is_null() {
-        return text;
+/// Where the tool pages are, as layout_store.rs tool_tabs text. (`app` NULL
+/// or the application's data)
+pub fn editor_layout_capture_tools(app: *mut AppData) -> Vec<u8> {
+    let mut text = Vec::new();
+    let Some(app) = App::new(app) else { return text };
+    let (editor_box, preview, dedicated) = app.fields();
+    if let Some(nb) = preview {
+        capture_tools_of(&nb, LAYOUT_TOOL_PREVIEW, &mut text);
     }
-    if !(*app).notebook.is_null() {
-        capture_tools_of((*app).notebook.cast(), LAYOUT_TOOL_PREVIEW, &mut text);
-    }
-    if (*app).editor_dedicated != FALSE && !(*app).editor_box.is_null() {
+    if let Some(b) = editor_box.filter(|_| dedicated) {
         let mut pane = 0;
-        capture_tools_widget(app, gtk::gtk_widget_get_first_child((*app).editor_box), &mut pane, &mut text);
+        capture_tools_widget(app, b.first_child(), &mut pane, &mut text);
     }
     text
 }
 
 /// Move page to the end of the preview notebook, its tab in front staying there
-unsafe fn move_to_preview(app: *mut AppData, page: *mut GtkWidget) {
-    let nb: *mut GtkNotebook = (*app).notebook.cast();
-    let cur = gtk::gtk_notebook_get_current_page(nb);
-    let front = if cur >= 0 { nb_page(nb, cur) } else { null_mut() };
-    editor_move_page_to(app, page, nb, -1);
-    let num = if !front.is_null() { gtk::gtk_notebook_page_num(nb, front) } else { -1 };
-    if num >= 0 {
-        gtk::gtk_notebook_set_current_page(nb, num);
+fn move_to_preview(app: App, nb: &Notebook, page: &Widget) {
+    let front = current_of(nb);
+    app.move_page(page, nb);
+    if let Some(front) = front {
+        show_page(nb, &front);
     }
 }
 
 /// Where tools places page: Some(place) for a listed tool page
-unsafe fn tool_place(page: *mut GtkWidget, tools: *const c_char) -> Option<c_int> {
-    let key = editor_page_layout_key(page);
-    if key.is_null() {
-        return None;
-    }
-    layout_store_tool_tab_place(crate::glib::cstr(tools).unwrap_or_default(), CStr::from_ptr(key).to_bytes())
+fn tool_place(page: &Widget, tools: &[u8]) -> Option<c_int> {
+    layout_store_tool_tab_place(tools, layout_key(page)?)
 }
 
-/// The tool pages of the editor panel that tools puts in the preview go there
-///
-/// # Safety
-/// `app` NULL or the application's data.
-pub unsafe extern "C" fn editor_layout_place_tools(app: *mut AppData, tools: *const c_char) {
-    if app.is_null() || (*app).notebook.is_null() || tools.is_null() || *tools == 0 {
+/// The tool pages of the editor panel that tools puts in the preview go
+/// there (`app` NULL or the application's data)
+pub fn editor_layout_place_tools(app: *mut AppData, tools: &[u8]) {
+    let Some(app) = App::new(app) else { return };
+    let Some(preview) = app.preview() else { return };
+    if tools.is_empty() {
         return;
     }
-    let mut moving = Vec::new();
-    for nb in all_notebooks(app) {
-        for p in 0..nb_pages(nb) {
-            let page = nb_page(nb, p);
-            if tool_place(page, tools) == Some(LAYOUT_TOOL_PREVIEW) {
-                moving.push(page);
-            }
-        }
-    }
-    for &page in &moving {
-        move_to_preview(app, page);
+    let moving: Vec<Widget> = app.notebooks().iter().flat_map(pages_of)
+        .filter(|page| tool_place(page, tools) == Some(LAYOUT_TOOL_PREVIEW)).collect();
+    for page in &moving {
+        move_to_preview(app, &preview, page);
     }
     if !moving.is_empty() {
-        editor_remove_empty_notebooks(app);
+        app.remove_empty_notebooks();
     }
 }
 
-/// Terminal tabs in the current workspace's editor panel
-///
-/// # Safety
-/// `app` NULL or the application's data.
-pub unsafe extern "C" fn editor_layout_terminal_count(app: *mut AppData) -> c_uint {
-    if app.is_null() {
-        return 0;
-    }
-    let mut n = 0;
-    for nb in all_notebooks(app) {
-        for p in 0..nb_pages(nb) {
-            n += is_terminal(nb_page(nb, p)) as c_uint;
-        }
-    }
-    n
+/// Terminal tabs in the current workspace's editor panel (`app` NULL or the
+/// application's data)
+pub fn editor_layout_terminal_count(app: *mut AppData) -> u32 {
+    let Some(app) = App::new(app) else { return 0 };
+    app.notebooks().iter().flat_map(pages_of).filter(is_terminal).count() as u32
 }
 
 /// The movable pages of nb that are documents (canvases...), not tool tabs
-unsafe fn count_others(app: *mut AppData, nb: *mut GtkNotebook) -> c_uint {
-    let mut n = 0;
-    for p in 0..nb_pages(nb) {
-        let page = nb_page(nb, p);
-        n += (is_other(app, page) && editor_page_layout_key(page).is_null()) as c_uint;
-    }
-    n
+fn count_others(app: App, nb: &Notebook) -> u32 {
+    pages_of(nb).iter().filter(|page| app.is_other(page) && layout_key(page).is_none()).count() as u32
 }
 
 /// Open file tabs and canvases, in the editor panel or the preview notebook
-///
-/// # Safety
-/// `app` NULL or the application's data.
-pub unsafe extern "C" fn editor_layout_file_count(app: *mut AppData) -> c_uint {
-    if app.is_null() {
-        return 0;
+/// (`app` NULL or the application's data)
+pub fn editor_layout_file_count(app: *mut AppData) -> u32 {
+    let Some(app) = App::new(app) else { return 0 };
+    let mut n = app.editors().len() as u32;
+    for nb in app.notebooks() {
+        n += count_others(app, &nb);
     }
-    let mut n = 0;
-    let mut l = (*app).editors;
-    while !l.is_null() {
-        n += !(*l).data.is_null() as c_uint;
-        l = (*l).next;
-    }
-    for nb in all_notebooks(app) {
-        n += count_others(app, nb);
-    }
-    if !(*app).notebook.is_null() {
-        n += count_others(app, (*app).notebook.cast());
+    if let Some(nb) = app.preview() {
+        n += count_others(app, &nb);
     }
     n
 }
 
 /// Terminal tabs the shape text asks for
-///
-/// # Safety
-/// `text` NULL or a string.
-pub unsafe extern "C" fn editor_layout_wanted_terminals(text: *const c_char) -> c_uint {
-    tab_tree_terminal_count(tab_tree_parse(crate::glib::cstr(text).unwrap_or_default()).as_ref())
+pub fn editor_layout_wanted_terminals(text: &[u8]) -> u32 {
+    tab_tree_terminal_count(tab_tree_parse(text).as_ref())
 }
 
 // ---------------------------------------------------------------------------
@@ -331,41 +405,38 @@ pub unsafe extern "C" fn editor_layout_wanted_terminals(text: *const c_char) -> 
 // ---------------------------------------------------------------------------
 
 /// The first notebook of the panel (a new one when the panel is empty)
-unsafe fn panel_root(app: *mut AppData) -> *mut GtkNotebook {
-    let mut nb = all_notebooks(app).first().copied().unwrap_or(null_mut());
-    if nb.is_null() && gtk::gtk_widget_get_first_child((*app).editor_box).is_null() {
-        let w = editor_notebook_new(app);
-        gtk::gtk_box_append((*app).editor_box.cast(), w);
-        (*app).editor_notebook = w;
-        nb = w.cast();
+fn panel_root(app: App) -> Option<Notebook> {
+    if let Some(nb) = app.notebooks().into_iter().next() {
+        return Some(nb);
     }
-    nb
-}
-
-unsafe extern "C" fn free_frac(data: *mut c_void) {
-    gl::g_free(data);
+    let editor_box = app.editor_box()?;
+    if editor_box.first_child().is_some() {
+        return None;
+    }
+    let nb = app.new_notebook();
+    editor_box.append(&nb);
+    app.set_editor_notebook(&nb);
+    Some(nb)
 }
 
 /// Split nb as node describes; leaves gets the notebooks, nodes their descriptions
-unsafe fn build<'a>(app: *mut AppData, node: Option<&'a TabTreeNode>, nb: *mut GtkNotebook,
-                    leaves: &mut Vec<*mut GtkNotebook>, nodes: &mut Vec<&'a TabTreeNode>) {
+fn build<'a>(app: App, node: Option<&'a TabTreeNode>, nb: &Notebook, leaves: &mut Vec<Notebook>,
+             nodes: &mut Vec<&'a TabTreeNode>) {
     let Some(node) = node else { return };
     if node.is_notebook {
-        leaves.push(nb);
+        leaves.push(nb.clone());
         nodes.push(node);
         return;
     }
-    let second = editor_notebook_split(app, nb, node.vertical as Gboolean);
-    if second.is_null() {
+    let Some(second) = app.split(nb, node.vertical) else {
         build(app, node.first.as_deref(), nb, leaves, nodes);
         return;
+    };
+    if let Some(paned) = second.parent() {
+        set_paned_frac_data(&paned, node.frac);
     }
-    let frac = gl::g_malloc(std::mem::size_of::<f64>()) as *mut f64;
-    *frac = node.frac;
-    gobject::g_object_set_data_full(gtk::gtk_widget_get_parent(second).cast(), PANED_FRAC_KEY.as_ptr(), frac.cast(),
-                                    Some(free_frac));
     build(app, node.first.as_deref(), nb, leaves, nodes);
-    build(app, node.second.as_deref(), second.cast(), leaves, nodes);
+    build(app, node.second.as_deref(), &second, leaves, nodes);
 }
 
 fn holds_files(node: &TabTreeNode) -> bool {
@@ -375,8 +446,7 @@ fn holds_files(node: &TabTreeNode) -> bool {
 /// Which files pane (index in the panes of files) each file tab goes to: its
 /// source pane's rank, the last pane beyond; then each empty pane takes the
 /// last tab, not a current page when possible, of the fullest pane
-unsafe fn assign_files(files: &[*mut EditorTab], ranks: &[c_uint], n_panes: usize, currents: &[*mut GtkWidget])
-                       -> Vec<usize> {
+fn assign_files(files: &[Tab], ranks: &[u32], n_panes: usize, currents: &[Widget]) -> Vec<usize> {
     let mut target: Vec<usize> = ranks.iter().map(|&r| (r as usize).min(n_panes - 1)).collect();
     let mut count = vec![0u32; n_panes];
     for &t in &target {
@@ -401,7 +471,7 @@ unsafe fn assign_files(files: &[*mut EditorTab], ranks: &[c_uint], n_panes: usiz
             if pick.is_none() {
                 pick = Some(k);
             }
-            if !currents.contains(&(*files[k]).container) {
+            if !currents.iter().any(|c| files[k].is_page(c)) {
                 pick = Some(k);
                 break;
             }
@@ -415,42 +485,52 @@ unsafe fn assign_files(files: &[*mut EditorTab], ranks: &[c_uint], n_panes: usiz
     target
 }
 
+/// What the panel holds when a layout is applied (see editor_layout_apply_spare())
+struct Held {
+    /// file tabs, with the rank of their source pane among those holding files
+    files: Vec<Tab>,
+    ranks: Vec<u32>,
+    terms: Vec<Widget>,
+    others: Vec<Widget>,
+    /// the current pages
+    currents: Vec<Widget>,
+    focused: Option<Tab>,
+}
+
 /// Gather every tab of the panel in root, split it as tree describes and
-/// place the tabs (see editor_layout_apply())
-#[allow(clippy::too_many_arguments)]
-unsafe fn rebuild(app: *mut AppData, tree: &TabTreeNode, root: *mut GtkNotebook, files: &mut [*mut EditorTab],
-                  ranks: &[c_uint], terms: &[*mut GtkWidget], others: &mut Vec<*mut GtkWidget>,
-                  currents: &mut Vec<*mut GtkWidget>, mut focused: *mut EditorTab, spare: *mut gl::GPtrArray,
-                  tools: *const c_char) {
+/// place the tabs (see editor_layout_apply_spare())
+fn rebuild(app: App, tree: &TabTreeNode, root: &Notebook, held: Held, mut spare: Option<&mut Vec<Widget>>,
+           tools: &[u8]) {
+    let Held { files, ranks, terms, mut others, mut currents, mut focused } = held;
     #[cfg(have_vte)]
     let wanted = tab_tree_terminal_count(Some(tree));
-    #[cfg(not(have_vte))]
-    let _ = terms;
 
     // The tool pages tools puts in the preview go there
-    for i in (0..others.len()).rev() {
-        let page = others[i];
-        if !(*app).notebook.is_null() && tool_place(page, tools) == Some(LAYOUT_TOOL_PREVIEW) {
-            move_to_preview(app, page);
-            others.remove(i);
-        }
+    if let Some(preview) = app.preview() {
+        others.retain(|page| {
+            let to_preview = tool_place(page, tools) == Some(LAYOUT_TOOL_PREVIEW);
+            if to_preview {
+                move_to_preview(app, &preview, page);
+            }
+            !to_preview
+        });
     }
 
     // Every tab into the first pane, the other panes removed, then split it
-    for &tab in files.iter() {
-        if (*tab).nb != root.cast() {
-            editor_move_tab_to(app, tab, root, -1, FALSE);
+    for &tab in &files {
+        if !tab.in_notebook(root) {
+            app.move_tab(tab, root);
         }
     }
     #[cfg(have_vte)]
-    for &t in terms {
-        terminal_move_tab(t, root);
+    for t in &terms {
+        move_terminal(t, root);
     }
-    for &page in others.iter() {
-        editor_move_page_to(app, page, root, -1);
+    for page in &others {
+        app.move_page(page, root);
     }
-    if nb_pages(root) > 0 {
-        editor_remove_empty_notebooks(app);
+    if root.n_pages() > 0 {
+        app.remove_empty_notebooks();
     }
     let mut leaves = Vec::new();
     let mut nodes = Vec::new();
@@ -461,190 +541,144 @@ unsafe fn rebuild(app: *mut AppData, tree: &TabTreeNode, root: *mut GtkNotebook,
     if file_panes.is_empty() {
         file_panes.push(0);
     }
-    let target = assign_files(files, ranks, file_panes.len(), currents);
+    let target = assign_files(&files, &ranks, file_panes.len(), &currents);
     for (k, &tab) in files.iter().enumerate() {
-        let nb = leaves[file_panes[target[k]]];
-        if (*tab).nb != nb.cast() {
-            editor_move_tab_to(app, tab, nb, -1, FALSE);
+        let nb = &leaves[file_panes[target[k]]];
+        if !tab.in_notebook(nb) {
+            app.move_tab(tab, nb);
         }
     }
     // The other pages to the first pane of files, the tool pages to the pane
     // tools gives them
-    let first_files = leaves[file_panes[0]];
-    for &page in others.iter() {
+    let first_files = &leaves[file_panes[0]];
+    for page in &others {
         let to = match tool_place(page, tools) {
-            Some(place) if place >= 0 && (place as usize) < leaves.len() => leaves[place as usize],
+            Some(place) if place >= 0 && (place as usize) < leaves.len() => &leaves[place as usize],
             _ => first_files,
         };
-        editor_move_page_to(app, page, to, -1);
+        app.move_page(page, to);
     }
 
     // Two views of a file brought into one pane: the first stays (both in
     // a preview, which closes nothing)
-    let mut k = 0;
-    while k < files.len() && spare.is_null() {
-        let mut tab = files[k];
-        let mut q = 0;
-        while q < k && !tab.is_null() {
-            let other = files[q];
-            if !other.is_null() && (*other).nb == (*tab).nb && (*other).buffer == (*tab).buffer {
-                if let Some(pos) = currents.iter().position(|&c| c == (*tab).container) {
-                    currents.remove(pos);
-                }
-                if focused == tab {
-                    focused = other;
-                }
-                editor_close_tab(app, tab); // no question: the other view keeps the changes
-                files[k] = null_mut();
-                tab = null_mut();
+    if spare.is_none() {
+        let mut open: Vec<Option<Tab>> = files.iter().map(|&t| Some(t)).collect();
+        for k in 0..open.len() {
+            let Some(tab) = open[k] else { continue };
+            let (_, tab_nb, tab_buffer) = tab.fields();
+            let same = |o: &Tab| {
+                let (_, nb, buffer) = o.fields();
+                nb == tab_nb && buffer == tab_buffer
+            };
+            let Some(other) = open[..k].iter().flatten().copied().find(same) else { continue };
+            currents.retain(|c| !tab.is_page(c));
+            if focused == Some(tab) {
+                focused = Some(other);
             }
-            q += 1;
+            app.close_tab(tab); // no question: the other view keeps the changes
+            open[k] = None;
         }
-        k += 1;
     }
 
     // Running terminals fill the terminal tabs in order, new shells the rest
     #[cfg(have_vte)]
     let mut next = 0usize;
     #[cfg(have_vte)]
-    let mut last_term_nb: *mut GtkNotebook = null_mut();
+    let mut last_term_nb: Option<Notebook> = None;
     #[cfg(have_vte)]
-    {
-        let mut i = 0;
-        while wanted > 0 && i < leaves.len() {
-            let node = nodes[i];
-            let nb = leaves[i];
-            for &t in tabs_of(node) {
-                if t != TAB_TREE_TERMINAL {
-                    continue;
-                }
-                last_term_nb = nb;
+    if wanted > 0 {
+        for (node, nb) in nodes.iter().zip(&leaves) {
+            for _ in tabs_of(node).iter().filter(|&&t| t == TAB_TREE_TERMINAL) {
+                last_term_nb = Some(nb.clone());
                 if next < terms.len() {
-                    terminal_move_tab(terms[next], nb);
+                    move_terminal(&terms[next], nb);
                     next += 1;
-                } else if !spare.is_null() && (*spare).len > 0 {
-                    let vte = gl::g_ptr_array_steal_index(spare, 0) as *mut GtkWidget;
-                    terminal_attach_tab(vte, nb);
-                    gobject::g_object_unref(vte.cast());
+                } else if let Some(vte) = spare.as_deref_mut().filter(|s| !s.is_empty()).map(|s| s.remove(0)) {
+                    attach_terminal(&vte, nb);
                 } else {
-                    terminal_add_tab(app, nb);
+                    app.add_terminal(nb);
                 }
             }
-            i += 1;
         }
     }
+    #[cfg(not(have_vte))]
+    let _ = (&terms, &mut spare);
 
     // The pages current before stay current, the focused view last
-    for &page in currents.iter() {
-        let parent = gtk::gtk_widget_get_parent(page);
-        let nb = if !parent.is_null() {
-            gtk::gtk_widget_get_ancestor(parent, gtk::gtk_notebook_get_type())
-        } else {
-            null_mut()
-        };
-        let num = if !nb.is_null() { gtk::gtk_notebook_page_num(nb.cast(), page) } else { -1 };
-        if num >= 0 {
-            gtk::gtk_notebook_set_current_page(nb.cast(), num);
+    for page in &currents {
+        let nb = page.parent().and_then(|p| p.ancestor(Notebook::static_type())).and_then(|w| w.downcast::<Notebook>().ok());
+        if let Some(nb) = nb {
+            show_page(&nb, page);
         }
     }
-    if !focused.is_null() && !(*focused).nb.is_null() {
-        let num = gtk::gtk_notebook_page_num((*focused).nb.cast(), (*focused).container);
-        if num >= 0 {
-            gtk::gtk_notebook_set_current_page((*focused).nb.cast(), num);
+    if let Some(focused) = focused {
+        if let (Some(nb), Some(page)) = (focused.notebook(), focused.container()) {
+            show_page(&nb, &page);
+            app.set_focused(focused);
         }
-        (*app).last_focused_editor = focused;
     }
 
     // Terminals beyond the layout's are stacked after the last terminal tab,
     // the arranged tab staying in front: nothing closes
     #[cfg(have_vte)]
-    if !last_term_nb.is_null() && next < terms.len() {
-        let current = gtk::gtk_notebook_get_current_page(last_term_nb);
-        while next < terms.len() {
-            terminal_move_tab(terms[next], last_term_nb);
-            next += 1;
+    if let Some(nb) = last_term_nb.filter(|_| next < terms.len()) {
+        let current = nb.current_page();
+        for t in &terms[next..] {
+            move_terminal(t, &nb);
         }
-        gtk::gtk_notebook_set_current_page(last_term_nb, current);
+        nb.set_current_page(current);
     }
-    editor_remove_empty_notebooks(app);
+    app.remove_empty_notebooks();
 }
 
-/// Rebuild the editor panel (already dedicated) as text describes
-///
-/// # Safety
-/// `app` NULL or the application's data, `text` NULL or a string.
-pub unsafe extern "C" fn editor_layout_apply(app: *mut AppData, text: *const c_char) {
-    editor_layout_apply_spare(app, text, null_mut(), null());
+/// Rebuild the editor panel (already dedicated) as text describes (`app`
+/// NULL or the application's data)
+pub fn editor_layout_apply(app: *mut AppData, text: &[u8]) {
+    editor_layout_apply_spare(app, text, None, b"");
 }
 
 /// The same for layout previews (no view closed); spare: terminals out of
-/// any notebook; tools: tool_tabs text (may be NULL)
-///
-/// # Safety
-/// `app` NULL or the application's data, `text` and `tools` NULL or
-/// strings, `spare` NULL or an array of referenced terminals.
-pub unsafe extern "C" fn editor_layout_apply_spare(app: *mut AppData, text: *const c_char, spare: *mut gl::GPtrArray,
-                                                   tools: *const c_char) {
-    let Some(tree) = tab_tree_parse(crate::glib::cstr(text).unwrap_or_default()) else { return };
-    if app.is_null() || (*app).editor_box.is_null() {
+/// any notebook; tools: tool_tabs text (may be empty). (`app` NULL or the
+/// application's data)
+pub fn editor_layout_apply_spare(app: *mut AppData, text: &[u8], spare: Option<&mut Vec<Widget>>, tools: &[u8]) {
+    let Some(tree) = tab_tree_parse(text) else { return };
+    let Some(app) = App::new(app) else { return };
+    if app.editor_box().is_none() {
         return;
     }
-    let focused = if !gl::g_list_find((*app).editors, (*app).last_focused_editor.cast()).is_null() {
-        (*app).last_focused_editor
-    } else {
-        null_mut()
-    };
+    let mut held = Held { files: Vec::new(), ranks: Vec::new(), terms: Vec::new(), others: Vec::new(),
+                          currents: Vec::new(), focused: app.focused() };
 
     // What the panel holds now: file tabs with the rank of their source
     // pane among those holding files, terminals, current pages
-    let mut files: Vec<*mut EditorTab> = Vec::new();
-    let mut ranks: Vec<c_uint> = Vec::new();
-    let mut terms: Vec<*mut GtkWidget> = Vec::new(); // a ref each
-    let mut others: Vec<*mut GtkWidget> = Vec::new();
-    let mut currents: Vec<*mut GtkWidget> = Vec::new();
-    let mut rank: c_uint = 0;
-    for nb in all_notebooks(app) {
-        let current = gtk::gtk_notebook_get_current_page(nb);
-        if current >= 0 {
-            currents.push(nb_page(nb, current));
-        }
+    let mut rank = 0;
+    for nb in app.notebooks() {
+        held.currents.extend(current_of(&nb));
         let mut had_files = false;
-        for p in 0..nb_pages(nb) {
-            let page = nb_page(nb, p);
-            let tab = if is_terminal(page) { null_mut() } else { tab_of_page(app, page) };
-            if is_terminal(page) {
-                terms.push(gobject::g_object_ref(page.cast()).cast());
-            } else if !tab.is_null() {
-                files.push(tab);
-                ranks.push(rank);
+        for page in pages_of(&nb) {
+            if is_terminal(&page) {
+                held.terms.push(page);
+            } else if let Some(tab) = app.tab_of_page(&page) {
+                held.files.push(tab);
+                held.ranks.push(rank);
                 had_files = true;
-            } else if is_other(app, page) {
-                others.push(page);
+            } else if app.is_other(&page) {
+                held.others.push(page);
             }
         }
-        rank += had_files as c_uint;
+        rank += had_files as u32;
     }
     // The tool pages of the preview that tools puts in a pane
-    if !(*app).notebook.is_null() {
-        let nb: *mut GtkNotebook = (*app).notebook.cast();
-        for p in 0..nb_pages(nb) {
-            let page = nb_page(nb, p);
-            if matches!(tool_place(page, tools), Some(place) if place >= 0) {
-                others.push(page);
-            }
-        }
+    if let Some(nb) = app.preview() {
+        let placed = pages_of(&nb).into_iter().filter(|page| matches!(tool_place(page, tools), Some(place) if place >= 0));
+        held.others.extend(placed);
     }
     let wanted = tab_tree_terminal_count(Some(&tree));
-    let root = if !files.is_empty() || !terms.is_empty() || !others.is_empty() || wanted > 0 {
-        panel_root(app)
-    } else {
-        null_mut()
-    };
-    if !root.is_null() {
-        rebuild(app, &tree, root, &mut files, &ranks, &terms, &mut others, &mut currents, focused, spare, tools);
+    if held.files.is_empty() && held.terms.is_empty() && held.others.is_empty() && wanted == 0 {
+        return;
     }
-    for t in terms {
-        gobject::g_object_unref(t.cast());
+    if let Some(root) = panel_root(app) {
+        rebuild(app, &tree, &root, held, spare, tools);
     }
 }
 

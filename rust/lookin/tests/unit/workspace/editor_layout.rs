@@ -39,7 +39,7 @@ fn init() {
 #[cfg(have_vte)]
 mod vte_cases {
     use crate::support::display::{self, no_display};
-    use crate::support::{cstr, owned, setenv, tmp_dir};
+    use crate::support::{cstr, setenv, tmp_dir};
     use glib::ffi as gffi;
     use glib::gobject_ffi as gobject;
     use gtk4::ffi as g;
@@ -48,7 +48,6 @@ mod vte_cases {
     use lookin::editor::editor::{editor_add_view, editor_free_tabs, editor_open_untitled};
     use lookin::editor::editor_defs::EDITOR_MODE_NOTEPAD;
     use lookin::editor::editor_notebooks::*;
-    use glib::ffi::GPtrArray;
     use lookin::terminal::term_layout::terminal_detach_tab;
     use lookin::terminal::terminal::{terminal_add_tab, terminal_free, terminal_init, terminal_workspace_init};
     use lookin::widgets::dialog::app_dialog_window_overlay_new;
@@ -56,7 +55,7 @@ mod vte_cases {
     use std::cell::{Cell, RefCell};
     use std::ffi::{c_uint, CStr};
     use std::path::PathBuf;
-    use std::ptr::{null, null_mut};
+    use std::ptr::null_mut;
     use std::time::{Duration, Instant};
 
     thread_local! {
@@ -171,13 +170,11 @@ mod vte_cases {
     }
 
     fn capture_of(app: *mut AppData) -> String {
-        // SAFETY: NULL or the suite's AppData; the text owned
-        unsafe { owned(editor_layout_capture(app)) }.unwrap()
+        String::from_utf8(editor_layout_capture(app)).unwrap()
     }
 
     fn capture_tools() -> String {
-        // SAFETY: the suite's AppData; the text owned
-        unsafe { owned(editor_layout_capture_tools(app())) }.unwrap()
+        String::from_utf8(editor_layout_capture_tools(app())).unwrap()
     }
 
     #[track_caller]
@@ -200,9 +197,7 @@ mod vte_cases {
     }
 
     fn wanted(text: Option<&str>) -> c_uint {
-        let t = text.map(cstr);
-        // SAFETY: NULL or a C string
-        unsafe { editor_layout_wanted_terminals(t.as_ref().map_or(null(), |t| t.as_ptr())) }
+        editor_layout_wanted_terminals(text.unwrap_or_default().as_bytes())
     }
 
     fn split(nb: *mut GtkNotebook, vertical: bool) -> *mut GtkWidget {
@@ -216,41 +211,23 @@ mod vte_cases {
     }
 
     fn apply_text(text: &str) {
-        let t = cstr(text);
-        // SAFETY: the suite's AppData, a C string
-        unsafe { editor_layout_apply(app(), t.as_ptr()) };
+        editor_layout_apply(app(), text.as_bytes());
     }
 
-    fn apply_spare(text: &str, spare: *mut GPtrArray, tools: Option<&str>) {
-        let t = cstr(text);
-        let o = tools.map(cstr);
-        // SAFETY: the suite's AppData, C strings or NULL, NULL or an array
-        unsafe { editor_layout_apply_spare(app(), t.as_ptr(), spare, o.as_ref().map_or(null(), |o| o.as_ptr())) };
+    fn apply_spare(text: &str, spare: Option<&mut Vec<gtk4::Widget>>, tools: Option<&str>) {
+        editor_layout_apply_spare(app(), text.as_bytes(), spare, tools.unwrap_or_default().as_bytes());
     }
 
-    unsafe extern "C" fn unref_object(p: gffi::gpointer) {
-        // SAFETY: an object of the array
-        unsafe { gobject::g_object_unref(p.cast()) };
+    fn new_spare() -> Vec<gtk4::Widget> {
+        Vec::new()
     }
 
-    fn new_spare() -> *mut GPtrArray {
-        // SAFETY: an array owning its objects
-        unsafe { gffi::g_ptr_array_new_with_free_func(Some(unref_object)) }
+    fn spare_len(a: &[gtk4::Widget]) -> c_uint {
+        a.len() as c_uint
     }
 
-    fn spare_len(a: *mut GPtrArray) -> c_uint {
-        // SAFETY: a live array
-        unsafe { (*a).len }
-    }
-
-    fn spare_at(a: *mut GPtrArray, i: usize) -> *mut GtkWidget {
-        // SAFETY: an index of a live array
-        unsafe { *(*a).pdata.add(i) as *mut GtkWidget }
-    }
-
-    fn unref(a: *mut GPtrArray) {
-        // SAFETY: a live array
-        unsafe { gffi::g_ptr_array_unref(a.cast()) };
+    fn spare_at(a: &[gtk4::Widget], i: usize) -> *mut GtkWidget {
+        glib::object::ObjectType::as_ptr(&a[i]).cast()
     }
 
     fn top() -> *mut GtkWidget {
@@ -264,13 +241,11 @@ mod vte_cases {
     }
 
     fn file_count(app: *mut AppData) -> c_uint {
-        // SAFETY: NULL or the suite's AppData
-        unsafe { editor_layout_file_count(app) }
+        editor_layout_file_count(app)
     }
 
     fn terminal_count(app: *mut AppData) -> c_uint {
-        // SAFETY: NULL or the suite's AppData
-        unsafe { editor_layout_terminal_count(app) }
+        editor_layout_terminal_count(app)
     }
 
     pub fn capture() {
@@ -349,17 +324,17 @@ mod vte_cases {
             // A terminal tab wanted: one from spare first
             let held = terminal_detach_tab(vte);
             assert!(!held.is_null());
-            let spare = new_spare();
-            gffi::g_ptr_array_add(spare.cast(), held.cast());
-            apply_spare("V:0.500([0],[t])", spare, None);
+            let mut spare = new_spare();
+            spare.push(glib::translate::from_glib_full(held));
+            apply_spare("V:0.500([0],[t])", Some(&mut spare), None);
             spin(30);
-            assert_eq!(spare_len(spare), 0);
+            assert_eq!(spare_len(&spare), 0);
             assert!(!holder(held).is_null());
             assert!(holder(held) != (*a).nb.cast());
-            unref(spare);
+            drop(spare);
             // Invalid text: nothing changes
             apply_text("garbage(");
-            editor_layout_apply(null_mut(), c"[0]".as_ptr());
+            editor_layout_apply(null_mut(), b"[0]");
             assert!(is_a(self::top(), g::gtk_paned_get_type()));
         }
         teardown();
@@ -384,10 +359,10 @@ mod vte_cases {
         // SAFETY: the suite's AppData
         unsafe { (*app()).last_focused_editor = v };
         // With spare (a preview): both stay
-        let spare = new_spare();
-        apply_spare("[0]", spare, None);
+        let mut spare = new_spare();
+        apply_spare("[0]", Some(&mut spare), None);
         assert_eq!(n_editors(), 2);
-        unref(spare);
+        drop(spare);
         // Applied: the second view of the file closes, the focus goes to the first
         apply_text("[0]");
         spin(30);
@@ -398,9 +373,7 @@ mod vte_cases {
     }
 
     fn place_tools_text(tools: Option<&str>) {
-        let t = tools.map(cstr);
-        // SAFETY: the suite's AppData, NULL or a C string
-        unsafe { editor_layout_place_tools(app(), t.as_ref().map_or(null(), |t| t.as_ptr())) };
+        editor_layout_place_tools(app(), tools.unwrap_or_default().as_bytes());
     }
 
     pub fn place_tools() {
@@ -422,7 +395,7 @@ mod vte_cases {
             assert_eq!(g::gtk_notebook_get_current_page(preview()), 1);
             assert_eq!(g::gtk_notebook_page_num(preview(), p), 2);
             // Applied with tools: the preview's tool page goes to its pane
-            apply_spare("H:0.500([0],[o])", null_mut(), Some("problems=e1"));
+            apply_spare("H:0.500([0],[o])", None, Some("problems=e1"));
             spin(30);
             let top = top();
             assert!(is_a(top, g::gtk_paned_get_type()));
@@ -434,19 +407,16 @@ mod vte_cases {
         teardown();
     }
 
-    fn snap() -> *mut EditorSnapshot {
-        // SAFETY: the suite's AppData
-        unsafe { editor_layout_snapshot(app()) }
+    fn snap() -> EditorSnapshot {
+        editor_layout_snapshot(app())
     }
 
-    fn same(a: *const EditorSnapshot, b: *const EditorSnapshot) -> bool {
-        // SAFETY: snapshots or NULL
-        unsafe { editor_snapshot_same_panes(a, b) != 0 }
+    fn same(a: &EditorSnapshot, b: &EditorSnapshot) -> bool {
+        editor_snapshot_same_panes(a, b)
     }
 
-    fn restore(s: *const EditorSnapshot, spare: *mut GPtrArray) {
-        // SAFETY: the suite's AppData, NULL or a snapshot, NULL or an array
-        unsafe { editor_layout_restore(app(), s, spare) };
+    fn restore(s: &EditorSnapshot, spare: Option<&mut Vec<gtk4::Widget>>) {
+        editor_layout_restore(app(), s, spare);
     }
 
     pub fn snapshot() {
@@ -470,18 +440,17 @@ mod vte_cases {
             spin(30);
             let s0 = snap();
             let same_s = snap();
-            assert!(same(s0, same_s));
-            assert!(same(s0, s0));
-            assert!(!same(s0, null()));
+            assert!(same(&s0, &same_s));
+            assert!(same(&s0, &s0));
             // Everything in one pane, reordered
             apply_text("[0,t]");
             spin(30);
             editor_move_tab_to(app, d, root(), 0, 0);
             (*app).last_focused_editor = c;
             let s1 = snap();
-            assert!(!same(s0, s1));
+            assert!(!same(&s0, &s1));
             // Put back as taken
-            restore(s0, null_mut());
+            restore(&s0, None);
             spin(30);
             let top = top();
             assert!(is_a(top, g::gtk_paned_get_type()));
@@ -496,21 +465,17 @@ mod vte_cases {
             assert!(holder((*d).container) == preview());
             assert!((*app).last_focused_editor == b);
             let s2 = snap();
-            assert!(same(s0, s2));
+            assert!(same(&s0, &s2));
             // A terminal not in the snapshot goes to spare with one
             let extra = add_terminal(first);
-            let spare = new_spare();
-            restore(s0, spare);
-            assert_eq!(spare_len(spare), 1);
-            assert!(spare_at(spare, 0) == extra);
+            let mut spare = new_spare();
+            restore(&s0, Some(&mut spare));
+            assert_eq!(spare_len(&spare), 1);
+            assert!(spare_at(&spare, 0) == extra);
             assert!(g::gtk_widget_get_parent(extra).is_null());
-            unref(spare);
-            restore(null(), null_mut());
-            editor_snapshot_free(s0);
-            editor_snapshot_free(same_s);
-            editor_snapshot_free(s1);
-            editor_snapshot_free(s2);
-            editor_snapshot_free(null_mut());
+            drop(spare);
+            editor_layout_restore(null_mut(), &s0, None);
+            drop((s0, same_s, s1, s2));
         }
         teardown();
     }
@@ -542,19 +507,19 @@ mod vte_cases {
             let s0 = snap();
             let x = add_terminal(first);
             let y = add_terminal(first);
-            let spare = new_spare();
-            restore(s0, spare);
-            assert_eq!(spare_len(spare), 2);
-            let taken = spare_at(spare, 0);
-            let left = spare_at(spare, 1);
+            let mut spare = new_spare();
+            restore(&s0, Some(&mut spare));
+            assert_eq!(spare_len(&spare), 2);
+            let taken = spare_at(&spare, 0);
+            let left = spare_at(&spare, 1);
             assert!((taken == x && left == y) || (taken == y && left == x));
-            apply_spare("[0,t]", spare, None);
+            apply_spare("[0,t]", Some(&mut spare), None);
             spin(30);
-            assert_eq!(spare_len(spare), 1);
-            assert!(spare_at(spare, 0) == left);
+            assert_eq!(spare_len(&spare), 1);
+            assert!(spare_at(&spare, 0) == left);
             assert!(!g::gtk_widget_get_parent(taken).is_null());
-            unref(spare);
-            editor_snapshot_free(s0);
+            drop(spare);
+            drop(s0);
             // The order of the preview's tabs put back
             let d = tab_in(preview());
             let e = tab_in(preview());
@@ -566,12 +531,12 @@ mod vte_cases {
             g::gtk_notebook_reorder_child(pv, (*e).container, 0);
             let later = g::gtk_label_new(c"later".as_ptr()); // not in the snapshot: after its pages
             g::gtk_notebook_append_page(pv, later, g::gtk_label_new(c"Later".as_ptr()));
-            restore(s1, null_mut());
+            restore(&s1, None);
             spin(30);
             assert_eq!(g::gtk_notebook_page_num(pv, later), g::gtk_notebook_get_n_pages(pv) - 1);
             assert_eq!(g::gtk_notebook_page_num(pv, (*d).container), pd);
             assert_eq!(g::gtk_notebook_page_num(pv, (*e).container), pe);
-            editor_snapshot_free(s1);
+            drop(s1);
         }
         teardown();
     }

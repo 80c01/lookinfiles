@@ -85,6 +85,27 @@ pub fn get_data_ptr<O: IsA<gtk4::glib::Object>>(object: &O, key: &CStr) -> *mut 
     unsafe { gtk4::glib::gobject_ffi::g_object_get_data(object.as_ref().to_glib_none().0, key.as_ptr()) }
 }
 
+/// The share of a split's first child kept on a GtkPaned under
+/// "term-paned-frac" (a g_malloc'ed double, as the panels, the terminal and
+/// editor layouts and the workspaces read and write it)
+pub fn paned_frac_data<O: IsA<gtk4::glib::Object>>(paned: &O) -> Option<f64> {
+    let p = get_data_ptr(paned, c"term-paned-frac") as *const f64;
+    // SAFETY: NULL or the double of set_paned_frac_data() (or of a module
+    // writing the same block)
+    unsafe { p.as_ref().copied() }
+}
+
+/// Keep frac on paned for paned_frac_data()
+pub fn set_paned_frac_data<O: IsA<gtk4::glib::Object>>(paned: &O, frac: f64) {
+    // SAFETY: a new block of a double, freed by g_free() with the object
+    let data = unsafe {
+        let p: *mut f64 = gtk4::glib::ffi::g_malloc(std::mem::size_of::<f64>()).cast();
+        *p = frac;
+        p
+    };
+    set_data_full(paned, c"term-paned-frac", data.cast(), Some(gtk4::glib::ffi::g_free));
+}
+
 /// pango_cairo_show_layout(): the layout drawn at the current point
 pub fn pango_cairo_show_layout(cr: &gtk4::cairo::Context, layout: &gtk4::pango::Layout) {
     extern "C" {

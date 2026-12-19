@@ -15,7 +15,7 @@ use crate::glib::{Gboolean, FALSE};
 use crate::terminal::term_layout::{term_snapshot_free, term_snapshot_restore, term_snapshot_same_panes,
                                    term_snapshot_take, TermSnapshot};
 use crate::widgets::panels::panels_is_resizing;
-use crate::workspace::editor_layout::{editor_layout_restore, editor_layout_snapshot, editor_snapshot_free,
+use crate::workspace::editor_layout::{editor_layout_restore, editor_layout_snapshot,
                                       editor_snapshot_same_panes, EditorSnapshot};
 use crate::workspace::layout_history_stack::{layout_history_same_panels, LayoutHistoryStack};
 use crate::workspace::layout_store::SavedLayout;
@@ -29,7 +29,7 @@ const SETTLE_DELAY: Duration = Duration::from_millis(150);
 
 struct LayoutEntry {
     panels: Box<SavedLayout>,
-    editor: *mut EditorSnapshot,
+    editor: EditorSnapshot,
     tagbars: *mut EditorTagbarStates,
     #[cfg(have_vte)]
     terms: *mut TermSnapshot,
@@ -52,7 +52,6 @@ impl Drop for LayoutEntry {
     fn drop(&mut self) {
         // SAFETY: the snapshots the entry owns, freed once
         unsafe {
-            editor_snapshot_free(self.editor);
             editor_tagbar_states_free(self.tagbars);
             #[cfg(have_vte)]
             term_snapshot_free(self.terms);
@@ -147,7 +146,7 @@ unsafe fn entries_same(a: &LayoutEntry, b: &LayoutEntry) -> bool {
     if !layout_history_same_panels(Some(&a.panels), Some(&b.panels)) {
         return false;
     }
-    if editor_snapshot_same_panes(a.editor, b.editor) == FALSE {
+    if !editor_snapshot_same_panes(&a.editor, &b.editor) {
         return false;
     }
     if editor_tagbar_states_same(a.tagbars, b.tagbars) == FALSE {
@@ -328,7 +327,7 @@ unsafe fn step(app: *mut AppData, back: bool) {
     if let Some(st) = state_of(app) {
         st.busy = true;
     }
-    editor_layout_restore(app, target.editor, null_mut());
+    editor_layout_restore(app, &target.editor, None);
     #[cfg(have_vte)]
     term_snapshot_restore(app, target.terms, null_mut());
     editor_remove_empty_notebooks(app);
