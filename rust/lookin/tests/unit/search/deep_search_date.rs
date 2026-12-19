@@ -11,6 +11,8 @@ use gtk4::ffi as g;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::search::deep_search_date::deep_search_calendar_button;
+use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
+use gtk4::prelude::*;
 use std::ffi::c_int;
 use std::time::{Duration, Instant};
 
@@ -82,8 +84,9 @@ fn world_new(text: &str) -> World {
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
         let entry = g::gtk_entry_new();
         g::gtk_editable_set_text(entry.cast(), t.as_ptr());
-        let button = deep_search_calendar_button(entry);
-        g::gtk_box_append(bx.cast(), entry);
+        g::gtk_box_append(bx.cast(), entry); // owned by the box before Rust refs it
+        let b = deep_search_calendar_button(&from_glib_none::<_, gtk4::Entry>(entry.cast::<g::GtkEntry>()));
+        let button: W = b.upcast_ref::<gtk4::Widget>().to_glib_none().0;
         g::gtk_box_append(bx.cast(), button);
         let win = window(bx);
         let popover = g::gtk_menu_button_get_popover(button.cast());

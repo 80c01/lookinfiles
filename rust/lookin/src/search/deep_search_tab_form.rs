@@ -416,6 +416,15 @@ unsafe fn append(bx: *mut Widget, child: *mut Widget) {
     gtk::gtk_box_append(bx.cast(), child);
 }
 
+/// deep_search_calendar_button() of an entry, appended to bx
+unsafe fn append_calendar(bx: *mut Widget, entry: *mut Widget) {
+    use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
+    use gtk4::prelude::*;
+    let entry: gtk4::Entry = from_glib_none(entry.cast::<gtk::GtkEntry>());
+    let button = deep_search_calendar_button(&entry);
+    append(bx, button.upcast_ref::<gtk4::Widget>().to_glib_none().0);
+}
+
 pub(crate) unsafe fn build_form(dt: &mut DeepSearchTab, page: *mut Widget) {
     let d: *mut DeepSearchTab = dt;
     let data = d.cast::<c_void>();
@@ -492,11 +501,11 @@ pub(crate) unsafe fn build_form(dt: &mut DeepSearchTab, page: *mut Widget) {
     let bx = form_row(g, 3, 2, &tr("Last change"), 1);
     (*d).after = field_new(d, &tr("any"), date_tip.as_ptr(), 10);
     append(bx, (*d).after);
-    append(bx, deep_search_calendar_button((*d).after));
+    append_calendar(bx, (*d).after);
     append(bx, between_label(&tr("to")));
     (*d).before = field_new(d, &tr("any"), date_tip.as_ptr(), 10);
     append(bx, (*d).before);
-    append(bx, deep_search_calendar_button((*d).before));
+    append_calendar(bx, (*d).before);
 
     let bx = form_row(g, 4, 0, &tr("Exclude"), 1);
     (*d).exclude = field_new(d, &tr("node_modules, .git, build/"),
