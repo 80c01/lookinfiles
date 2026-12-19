@@ -5,29 +5,30 @@
 //! (debounced while editing). Also the debugger's mark column and the fold
 //! arrows of the editor.
 //!
-//! The gutter of a view is a box kept on the view (KEY), reached through a
-//! raw pointer as in C: its signal handlers call the public functions again
-//! (a preview's change clears the numbers and the file).
+//! Rust API: `attach()`, `set_file()`, `set_line_numbers()`,
+//! `line_numbers()`, `marks()`, `add_companion()`, `set_mark_funcs()`,
+//! `set_fold_funcs()`, `refresh_all()`, `queue_draw_all()`. The gutter of a
+//! view is Rust data of the view; the diff_gutter_* functions are thin
+//! wrappers for the callers holding raw pointers.
 
 use crate::core::line_diff;
 use crate::git::git_utils::git_read_head_blob;
-use crate::gtk_glue;
+use crate::gtk_glue::{self, rust_data, set_rust_data};
 use crate::mainloop;
 use crate::theme::palette::{self, PAL_ERROR, PAL_FG, PAL_FG_SUBTLE, PAL_GUTTER_ADDED, PAL_GUTTER_DELETED,
                             PAL_GUTTER_MODIFIED, PAL_WARNING};
-use gtk4::glib::translate::{from_glib_borrow, Borrowed, ToGlibPtr};
+use gtk4::glib::translate::{from_glib_borrow, Borrowed};
 use gtk4::prelude::*;
 use gtk4::{cairo, glib};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
-use std::ptr::null_mut;
-use std::rc::Rc;
+use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 type GtkTextView = gtk4::ffi::GtkTextView;
 type GtkWidget = gtk4::ffi::GtkWidget;
 
-const KEY: &CStr = c"diff-gutter";
+const KEY: &str = "diff-gutter";
 /// Width in pixels of the change bar column
 pub const DIFF_GUTTER_WIDTH: i32 = 4;
 const DEBOUNCE_MS: u64 = 250;
@@ -55,319 +56,272 @@ pub type DiffGutterFoldFunc = DiffGutterMarkFunc;
 /// A click in the mark or fold column on a line
 pub type DiffGutterClickFunc = Option<unsafe extern "C" fn(*mut GtkTextView, c_int, *mut c_void)>;
 
+/// The marks (or fold state) of a 0-based line of a view
+pub type LineFunc = Rc<dyn Fn(&gtk4::TextView, c_int) -> c_uint>;
+/// A click on a 0-based line of a view
+pub type ClickFunc = Rc<dyn Fn(&gtk4::TextView, c_int)>;
+
 thread_local! {
     /// The debugger's functions, one for every gutter
-    static MARK_FUNCS: Cell<(DiffGutterMarkFunc, DiffGutterClickFunc, *mut c_void)> =
-        const { Cell::new((None, None, null_mut())) };
+    static MARK_FUNCS: RefCell<(Option<LineFunc>, Option<ClickFunc>)> = const { RefCell::new((None, None)) };
     /// Every gutter, the newest first
-    static GUTTERS: RefCell<Vec<*mut DiffGutter>> = const { RefCell::new(Vec::new()) };
+    static GUTTERS: RefCell<Vec<Weak<Gutter>>> = const { RefCell::new(Vec::new()) };
 }
 
-extern "C" {
-    fn g_free(p: *mut c_void);
-    fn g_object_add_weak_pointer(object: *mut c_void, location: *mut *mut c_void);
-    fn g_object_remove_weak_pointer(object: *mut c_void, location: *mut *mut c_void);
-}
-
-struct DiffGutter {
-    view: *mut GtkTextView,
+struct Gutter {
+    view: glib::WeakRef<gtk4::TextView>,
     area: gtk4::DrawingArea,
-    /// Weak pointer, redrawn with the gutter
-    companion: *mut GtkWidget,
+    /// Redrawn with the gutter
+    companion: glib::WeakRef<gtk4::Widget>,
     buffer: gtk4::TextBuffer,
-    changed_id: Option<glib::SignalHandlerId>,
-    mark_set_id: Option<glib::SignalHandlerId>,
-    vadj: Option<(gtk4::Adjustment, glib::SignalHandlerId, glib::SignalHandlerId)>,
+    changed_id: Cell<Option<glib::SignalHandlerId>>,
+    mark_set_id: Cell<Option<glib::SignalHandlerId>>,
+    vadj: RefCell<Option<(gtk4::Adjustment, glib::SignalHandlerId, glib::SignalHandlerId)>>,
     live: bool,
     /// File compared, None when none
-    path: Option<CString>,
-    /// HEAD version (g_malloc), NULL when unknown
-    base: *mut c_char,
-    base_len: usize,
-    /// One LineDiffMark set per buffer line (g_malloc), NULL when none
-    marks: *mut u8,
-    n_marks: u32,
+    path: RefCell<Option<Vec<u8>>>,
+    /// HEAD version, None when unknown
+    base: RefCell<Option<Vec<u8>>>,
+    /// One LineDiffMark set per buffer line, empty when none
+    marks: RefCell<Vec<u8>>,
     /// Bumped when path changes: drops stale reads
-    generation: u32,
-    debounce_id: Option<glib::SourceId>,
+    generation: Cell<u32>,
+    debounce_id: Cell<Option<glib::SourceId>>,
     /// Set to cancel the read under way
-    cancelled: Option<Rc<Cell<bool>>>,
+    cancelled: RefCell<Option<Rc<Cell<bool>>>>,
     /// Buffer line numbered 1, -1 when numbers are hidden
-    numbers_from: i32,
-    width: i32,
-    width_idle_id: Option<glib::SourceId>,
-    fold_func: DiffGutterFoldFunc,
-    fold_click: DiffGutterClickFunc,
-    fold_data: *mut c_void,
+    numbers_from: Cell<i32>,
+    width: Cell<i32>,
+    width_idle_id: Cell<Option<glib::SourceId>>,
+    fold_func: RefCell<Option<LineFunc>>,
+    fold_click: RefCell<Option<ClickFunc>>,
 }
 
-type G = *mut DiffGutter;
-
-/// # Safety
-/// `g` is a live gutter.
-unsafe fn view<'a>(g: G) -> Borrowed<gtk4::TextView> {
-    from_glib_borrow((*g).view)
-}
-
-/// The gutter of a widget, NULL when none
-///
-/// # Safety
-/// `widget` is a live object.
-unsafe fn gutter_of(widget: *mut GtkWidget) -> G {
-    gtk_glue::get_data_ptr(&*gtk_glue::borrow_c(widget), KEY) as G
-}
-
-unsafe fn marks_changed(g: G) {
-    (*g).area.queue_draw();
-    if !(*g).companion.is_null() {
-        gtk4::ffi::gtk_widget_queue_draw((*g).companion);
+impl Drop for Gutter {
+    fn drop(&mut self) {
+        if let Some(c) = self.cancelled.take() {
+            c.set(true);
+        }
+        if let Some(id) = self.debounce_id.take() {
+            id.remove();
+        }
+        if let Some(id) = self.width_idle_id.take() {
+            id.remove();
+        }
+        if let Some(id) = self.changed_id.take() {
+            self.buffer.disconnect(id);
+        }
+        if let Some(id) = self.mark_set_id.take() {
+            self.buffer.disconnect(id);
+        }
+        if let Some((adj, a, b)) = self.vadj.take() {
+            adj.disconnect(a);
+            adj.disconnect(b);
+        }
     }
 }
 
-unsafe fn clear_marks(g: G) {
-    let had = !(*g).marks.is_null();
-    g_free((*g).marks.cast());
-    (*g).marks = null_mut();
-    (*g).n_marks = 0;
-    if had {
-        marks_changed(g);
+/// The gutter of a widget, None when none
+fn gutter_of(widget: &impl IsA<gtk4::Widget>) -> Option<Rc<Gutter>> {
+    rust_data::<_, Gutter>(widget.upcast_ref::<gtk4::Widget>(), KEY)
+}
+
+impl Gutter {
+    fn marks_changed(&self) {
+        self.area.queue_draw();
+        if let Some(c) = self.companion.upgrade() {
+            c.queue_draw();
+        }
+    }
+
+    fn clear_marks(&self) {
+        let had = !self.marks.borrow().is_empty();
+        self.marks.borrow_mut().clear();
+        if had {
+            self.marks_changed();
+        }
+    }
+
+    fn recompute(&self) {
+        if self.path.borrow().is_none() || self.base.borrow().is_none() {
+            self.clear_marks();
+            return;
+        }
+        let (start, end) = self.buffer.bounds();
+        if end.offset() as usize > MAX_BYTES {
+            self.clear_marks();
+            return;
+        }
+        let text = self.buffer.text(&start, &end, true);
+        let marks = line_diff::marks(self.base.borrow().as_deref().unwrap_or_default(), text.as_bytes());
+        *self.marks.borrow_mut() = marks;
+        self.marks_changed();
+    }
+
+    fn marks_width(&self) -> i32 {
+        if self.live && MARK_FUNCS.with(|m| m.borrow().0.is_some()) {
+            MARKS_WIDTH
+        } else {
+            0
+        }
+    }
+
+    fn folds_width(&self) -> i32 {
+        if self.fold_func.borrow().is_some() {
+            FOLDS_WIDTH
+        } else {
+            0
+        }
+    }
+
+    /// Gutter width: the change bar, plus the mark, number and fold columns shown
+    fn wanted_width(&self) -> i32 {
+        let from = self.numbers_from.get();
+        if from < 0 {
+            return self.marks_width() + self.folds_width() + DIFF_GUTTER_WIDTH;
+        }
+        let last = self.buffer.line_count() - from;
+        let mut digits = 1;
+        let mut n = last.max(1);
+        while n >= 10 {
+            digits += 1;
+            n /= 10;
+        }
+        digits = digits.max(NUMBERS_MIN_DIGITS);
+        let digit_w = self.view.upgrade().map_or(0, |v| v.create_pango_layout(Some("0")).pixel_size().0);
+        self.marks_width() + NUMBERS_PAD_LEFT + digits * digit_w + NUMBERS_PAD_RIGHT + self.folds_width()
+            + DIFF_GUTTER_WIDTH
+    }
+
+    fn update_width(&self) {
+        let w = self.wanted_width();
+        if w != self.width.get() {
+            self.width.set(w);
+            self.area.set_content_width(w);
+            self.area.set_size_request(w, -1);
+        }
+        self.area.queue_draw();
     }
 }
 
-unsafe fn recompute(g: G) {
-    if (*g).path.is_none() || (*g).base.is_null() {
-        clear_marks(g);
-        return;
-    }
-    let (start, end) = (*g).buffer.bounds();
-    if end.offset() as usize > MAX_BYTES {
-        clear_marks(g);
-        return;
-    }
-    let text = (*g).buffer.text(&start, &end, true);
-    g_free((*g).marks.cast());
-    let base: &[u8] = if (*g).base.is_null() { &[] } else { std::slice::from_raw_parts((*g).base.cast(), (*g).base_len) };
-    let marks = line_diff::marks(base, text.as_bytes());
-    (*g).marks = null_mut();
-    if !marks.is_empty() {
-        (*g).marks = glib::ffi::g_malloc(marks.len()).cast();
-        std::ptr::copy_nonoverlapping(marks.as_ptr(), (*g).marks, marks.len());
-    }
-    (*g).n_marks = marks.len() as u32;
-    marks_changed(g);
-}
-
-unsafe fn marks_width(g: G) -> i32 {
-    if (*g).live && MARK_FUNCS.with(|m| m.get().0.is_some()) {
-        MARKS_WIDTH
-    } else {
-        0
-    }
-}
-
-unsafe fn folds_width(g: G) -> i32 {
-    if (*g).fold_func.is_some() {
-        FOLDS_WIDTH
-    } else {
-        0
-    }
-}
-
-/// Gutter width: the change bar, plus the mark, number and fold columns shown
-unsafe fn wanted_width(g: G) -> i32 {
-    if (*g).numbers_from < 0 {
-        return marks_width(g) + folds_width(g) + DIFF_GUTTER_WIDTH;
-    }
-    let last = (*g).buffer.line_count() - (*g).numbers_from;
-    let mut digits = 1;
-    let mut n = last.max(1);
-    while n >= 10 {
-        digits += 1;
-        n /= 10;
-    }
-    digits = digits.max(NUMBERS_MIN_DIGITS);
-    let digit_w = view(g).create_pango_layout(Some("0")).pixel_size().0;
-    marks_width(g) + NUMBERS_PAD_LEFT + digits * digit_w + NUMBERS_PAD_RIGHT + folds_width(g) + DIFF_GUTTER_WIDTH
-}
-
-unsafe fn update_width(g: G) {
-    let w = wanted_width(g);
-    if w != (*g).width {
-        (*g).width = w;
-        (*g).area.set_content_width(w);
-        (*g).area.set_size_request(w, -1);
-    }
-    (*g).area.queue_draw();
-}
-
-unsafe fn on_buffer_changed(g: G) {
-    if (*g).numbers_from >= 0 {
-        if (*g).live {
-            update_width(g);
+fn on_buffer_changed(g: &Rc<Gutter>) {
+    let Some(view) = g.view.upgrade() else { return };
+    if g.numbers_from.get() >= 0 {
+        if g.live {
+            g.update_width();
         } else {
             // Preview replaced by other content: numbers no longer apply
-            diff_gutter_set_line_numbers((*g).view.cast(), -1);
+            set_line_numbers(&view, -1);
         }
     }
-    if (*g).path.is_none() {
+    if g.path.borrow().is_none() {
         return;
     }
-    if !(*g).live {
+    if !g.live {
         // Preview replaced by other content: marks no longer apply
-        diff_gutter_set_file((*g).view.cast(), std::ptr::null());
+        set_file(&view, None);
         return;
     }
-    if let Some(id) = (*g).debounce_id.take() {
+    if let Some(id) = g.debounce_id.take() {
         id.remove();
     }
-    (*g).debounce_id = Some(glib::timeout_add_local(Duration::from_millis(DEBOUNCE_MS), move || {
-        // SAFETY: the source is removed when the gutter goes
-        unsafe {
-            (*g).debounce_id = None;
-            recompute(g);
+    let weak = Rc::downgrade(g);
+    g.debounce_id.set(Some(glib::timeout_add_local_once(Duration::from_millis(DEBOUNCE_MS), move || {
+        if let Some(g) = weak.upgrade() {
+            drop(g.debounce_id.take()); // the source ends here
+            g.recompute();
         }
-        glib::ControlFlow::Break
-    }));
+    })));
 }
 
-unsafe fn start_head_read(g: G) {
-    if let Some(c) = (*g).cancelled.take() {
+fn start_head_read(g: &Gutter) {
+    if let Some(c) = g.cancelled.take() {
         c.set(true);
     }
-    let Some(path) = (*g).path.clone() else { return };
+    let Some(path) = g.path.borrow().clone() else { return };
+    let Some(view) = g.view.upgrade() else { return };
     let cancelled = Rc::new(Cell::new(false));
-    (*g).cancelled = Some(cancelled.clone());
-    let generation = (*g).generation;
+    *g.cancelled.borrow_mut() = Some(cancelled.clone());
+    let generation = g.generation.get();
     // The view is held until the read is back, as a GTask holds its source
-    let held: gtk4::TextView = view(g).clone();
     mainloop::run_in_thread(
-        move || {
-            git_read_head_blob(path.to_bytes()).filter(|b| b.len() <= MAX_BYTES)
-        },
-        move |blob: Option<Vec<u8>>| {
-            // SAFETY: the gutter is looked up again on the live view
-            unsafe { on_head_read(&held, &cancelled, generation, blob) };
-        },
+        move || git_read_head_blob(&path).filter(|b| b.len() <= MAX_BYTES),
+        move |blob: Option<Vec<u8>>| on_head_read(&view, &cancelled, generation, blob),
     );
 }
 
-unsafe fn on_head_read(held: &gtk4::TextView, cancelled: &Cell<bool>, generation: u32, blob: Option<Vec<u8>>) {
-    let g = gutter_of(held.upcast_ref::<gtk4::Widget>().to_glib_none().0);
-    if cancelled.get() || g.is_null() || generation != (*g).generation {
+fn on_head_read(held: &gtk4::TextView, cancelled: &Cell<bool>, generation: u32, blob: Option<Vec<u8>>) {
+    let Some(g) = gutter_of(held) else { return };
+    if cancelled.get() || generation != g.generation.get() {
         return;
     }
     // Files changed elsewhere, HEAD did not: the marks are still right (the
     // line diff runs on the UI thread, not worth repeating)
-    if let Some(data) = &blob {
-        if !(*g).base.is_null()
-            && (*g).base_len == data.len()
-            && std::slice::from_raw_parts((*g).base as *const u8, data.len()) == data.as_slice()
-        {
-            return;
-        }
+    if blob.is_some() && *g.base.borrow() == blob {
+        return;
     }
-    g_free((*g).base.cast());
-    (*g).base_len = blob.as_ref().map_or(0, Vec::len);
-    (*g).base = blob.map_or(null_mut(), |b| crate::glib::strdup(&b));
-    recompute(g);
+    *g.base.borrow_mut() = blob;
+    g.recompute();
 }
 
 /// Compare the buffer of text_view with the HEAD version of path (read in a
-/// worker thread). NULL clears the marks. No effect if not attached.
-///
-/// # Safety
-/// `text_view` is a widget, `path` NULL or a C string.
-pub unsafe extern "C" fn diff_gutter_set_file(text_view: *mut GtkWidget, path: *const c_char) {
-    let g = gutter_of(text_view);
-    if g.is_null() {
-        return;
+/// worker thread). None clears the marks. No effect if not attached.
+pub fn set_file(text_view: &impl IsA<gtk4::Widget>, path: Option<&[u8]>) {
+    let Some(g) = gutter_of(text_view) else { return };
+    let path = path.map(<[u8]>::to_vec);
+    if path != *g.path.borrow() {
+        g.generation.set(g.generation.get().wrapping_add(1));
+        *g.path.borrow_mut() = path;
+        *g.base.borrow_mut() = None;
+        g.clear_marks();
     }
-    let path = (!path.is_null()).then(|| CStr::from_ptr(path).to_owned());
-    if path != (*g).path {
-        (*g).generation = (*g).generation.wrapping_add(1);
-        (*g).path = path;
-        g_free((*g).base.cast());
-        (*g).base = null_mut();
-        (*g).base_len = 0;
-        clear_marks(g);
-    }
-    if let Some(id) = (*g).debounce_id.take() {
+    if let Some(id) = g.debounce_id.take() {
         id.remove();
     }
-    start_head_read(g);
+    start_head_read(&g);
 }
 
 /// Show line numbers from buffer line first_line (numbered 1); -1 hides them
-///
-/// # Safety
-/// `text_view` is a widget.
-pub unsafe extern "C" fn diff_gutter_set_line_numbers(text_view: *mut GtkWidget, first_line: c_int) {
-    let g = gutter_of(text_view);
-    if g.is_null() {
-        return;
-    }
+pub fn set_line_numbers(text_view: &impl IsA<gtk4::Widget>, first_line: c_int) {
+    let Some(g) = gutter_of(text_view) else { return };
     let from = if first_line < 0 { -1 } else { first_line };
-    if from == (*g).numbers_from {
+    if from == g.numbers_from.get() {
         return;
     }
-    (*g).numbers_from = from;
-    update_width(g);
+    g.numbers_from.set(from);
+    g.update_width();
 }
 
-/// TRUE when text_view shows line numbers
-///
-/// # Safety
-/// `text_view` is a widget.
-pub unsafe extern "C" fn diff_gutter_get_line_numbers(text_view: *mut GtkWidget) -> glib::ffi::gboolean {
-    let g = gutter_of(text_view);
-    (!g.is_null() && (*g).numbers_from >= 0).into()
+/// The view shows line numbers
+pub fn line_numbers(text_view: &impl IsA<gtk4::Widget>) -> bool {
+    gutter_of(text_view).is_some_and(|g| g.numbers_from.get() >= 0)
 }
 
-/// Change marks of text_view (one per buffer line), NULL when none
-///
-/// # Safety
-/// `text_view` is a widget, `n_lines` writable.
-pub unsafe extern "C" fn diff_gutter_get_marks(text_view: *mut GtkWidget, n_lines: *mut c_uint) -> *const u8 {
-    let g = gutter_of(text_view);
-    *n_lines = if !g.is_null() && !(*g).marks.is_null() { (*g).n_marks } else { 0 };
-    if *n_lines > 0 {
-        (*g).marks
-    } else {
-        std::ptr::null()
+/// Change marks of text_view (one per buffer line), empty when none
+pub fn marks(text_view: &impl IsA<gtk4::Widget>) -> Vec<u8> {
+    gutter_of(text_view).map_or_else(Vec::new, |g| g.marks.borrow().clone())
+}
+
+/// Also redraw widget when the marks change (None: no more)
+pub fn add_companion(text_view: &impl IsA<gtk4::Widget>, widget: Option<&gtk4::Widget>) {
+    if let Some(g) = gutter_of(text_view) {
+        g.companion.set(widget);
     }
 }
 
-/// Also redraw widget when the marks change
-///
-/// # Safety
-/// `text_view` is a widget, `widget` NULL or a widget.
-pub unsafe extern "C" fn diff_gutter_add_companion(text_view: *mut GtkWidget, widget: *mut GtkWidget) {
-    let g = gutter_of(text_view);
-    if g.is_null() || (*g).companion == widget {
-        return;
-    }
-    let slot = std::ptr::addr_of_mut!((*g).companion) as *mut *mut c_void;
-    if !(*g).companion.is_null() {
-        g_object_remove_weak_pointer((*g).companion.cast(), slot);
-    }
-    (*g).companion = widget;
-    if !widget.is_null() {
-        g_object_add_weak_pointer(widget.cast(), slot);
-    }
-}
-
-fn all_gutters() -> Vec<G> {
-    GUTTERS.with(|l| l.borrow().clone())
+fn all_gutters() -> Vec<Rc<Gutter>> {
+    GUTTERS.with(|l| {
+        let mut l = l.borrow_mut();
+        l.retain(|g| g.strong_count() > 0);
+        l.iter().filter_map(Weak::upgrade).collect()
+    })
 }
 
 /// Read the HEAD version again for every text view showing a file
-pub extern "C" fn diff_gutter_refresh_all() {
+pub fn refresh_all() {
     for g in all_gutters() {
-        // SAFETY: a gutter leaves the list when freed
-        unsafe {
-            if (*g).path.is_some() {
-                start_head_read(g);
-            }
+        if g.path.borrow().is_some() {
+            start_head_read(&g);
         }
     }
 }
@@ -393,20 +347,15 @@ fn fill_deleted(cr: &cairo::Context, x: f64, y: f64) {
     let _ = cr.fill();
 }
 
-extern "C" {
-    fn pango_cairo_show_layout(cr: *mut c_void, layout: *mut c_void);
-}
-
 /// Line number right-aligned before the change bar (the cursor line is
 /// brighter in editors)
-unsafe fn draw_number(g: G, cr: &cairo::Context, layout: &gtk4::pango::Layout, number: i32, current: bool, y: f64,
-                      bar_x: f64) {
+fn draw_number(view: &gtk4::TextView, cr: &cairo::Context, layout: &gtk4::pango::Layout, number: i32, current: bool,
+               y: f64, bar_x: f64) {
     layout.set_text(&number.to_string());
     let w = layout.pixel_size().0;
     set_source_role(cr, if current { PAL_FG } else { PAL_FG_SUBTLE });
-    cr.move_to(bar_x - NUMBERS_PAD_RIGHT as f64 - w as f64, y + view(g).pixels_above_lines() as f64);
-    pango_cairo_show_layout(cr.to_raw_none().cast(),
-                            ToGlibPtr::<*mut gtk4::pango::ffi::PangoLayout>::to_glib_none(layout).0.cast());
+    cr.move_to(bar_x - NUMBERS_PAD_RIGHT as f64 - w as f64, y + view.pixels_above_lines() as f64);
+    gtk_glue::pango_cairo_show_layout(cr, layout);
 }
 
 /// The debugger's marks of a line at y (height h) in the mark column
@@ -461,35 +410,37 @@ fn next_line(it: &mut gtk4::TextIter) -> bool {
     it.line() != line
 }
 
-unsafe fn on_draw(g: G, cr: &cairo::Context, width: i32, height: i32) {
-    let numbers = (*g).numbers_from >= 0;
-    let debug = marks_width(g) > 0;
-    if (*g).width_idle_id.is_none() && wanted_width(g) != (*g).width {
+fn on_draw(g: &Rc<Gutter>, cr: &cairo::Context, width: i32, height: i32) {
+    let Some(v) = g.view.upgrade() else { return };
+    let numbers_from = g.numbers_from.get();
+    let numbers = numbers_from >= 0;
+    let debug = g.marks_width() > 0;
+    if g.width_idle_id.take().map(|id| g.width_idle_id.set(Some(id))).is_none() && g.wanted_width() != g.width.get() {
         // Font, line count or mark column changed: resize outside of drawing
-        (*g).width_idle_id = Some(glib::idle_add_local(move || {
-            // SAFETY: the source is removed when the gutter goes
-            unsafe {
-                (*g).width_idle_id = None;
-                update_width(g);
+        let weak = Rc::downgrade(g);
+        g.width_idle_id.set(Some(glib::idle_add_local_once(move || {
+            if let Some(g) = weak.upgrade() {
+                drop(g.width_idle_id.take()); // the source ends here
+                g.update_width();
             }
-            glib::ControlFlow::Break
-        }));
+        })));
     }
-    if !numbers && !debug && (*g).fold_func.is_none() && ((*g).marks.is_null() || (*g).n_marks == 0) {
+    let fold_func = g.fold_func.borrow().clone();
+    let marks = g.marks.borrow().clone();
+    if !numbers && !debug && fold_func.is_none() && marks.is_empty() {
         return;
     }
-    let v = view(g);
-    let fold_x = (width - DIFF_GUTTER_WIDTH - folds_width(g)) as f64;
+    let fold_x = (width - DIFF_GUTTER_WIDTH - g.folds_width()) as f64;
     let bar_x = (width - DIFF_GUTTER_WIDTH) as f64;
     let mut layout = None;
     let mut cursor_line = -1;
     if numbers {
         layout = Some(v.create_pango_layout(None));
-        if (*g).live {
-            cursor_line = (*g).buffer.iter_at_mark(&(*g).buffer.get_insert()).line();
+        if g.live {
+            cursor_line = g.buffer.iter_at_mark(&g.buffer.get_insert()).line();
         }
     }
-    let (mark_func, _, mark_data) = MARK_FUNCS.with(|m| m.get());
+    let mark_func = MARK_FUNCS.with(|m| m.borrow().0.clone());
     let vis = v.visible_rect();
     let (mut it, _) = v.line_at_y(vis.y());
     loop {
@@ -505,25 +456,24 @@ unsafe fn on_draw(g: G, cr: &cairo::Context, width: i32, height: i32) {
             }
             let (wy, bhf) = (wy as f64, bh as f64);
             if let Some(layout) = &layout {
-                if line >= (*g).numbers_from {
-                    draw_number(g, cr, layout, line - (*g).numbers_from + 1, line == cursor_line, wy, fold_x);
+                if line >= numbers_from {
+                    draw_number(&v, cr, layout, line - numbers_from + 1, line == cursor_line, wy, fold_x);
                 }
             }
-            if let Some(fold) = (*g).fold_func {
-                let state = fold((*g).view, line, (*g).fold_data);
+            if let Some(fold) = &fold_func {
+                let state = fold(&v, line);
                 if state != DIFF_GUTTER_FOLD_NONE {
                     draw_fold(cr, state, fold_x, wy, bhf);
                 }
             }
             if debug {
-                if let Some(f) = mark_func {
-                    draw_debug_marks(cr, f((*g).view, line, mark_data), wy, bhf);
+                if let Some(f) = &mark_func {
+                    draw_debug_marks(cr, f(&v, line), wy, bhf);
                 }
             }
-            if (*g).marks.is_null() || line < 0 || line as u32 >= (*g).n_marks {
+            let Some(&m) = usize::try_from(line).ok().and_then(|l| marks.get(l)) else {
                 break 'line;
-            }
-            let m = *(*g).marks.add(line as usize);
+            };
             if m & line_diff::ADDED != 0 {
                 fill_bar(cr, bar_x, wy, bhf, PAL_GUTTER_ADDED);
             } else if m & line_diff::MODIFIED != 0 {
@@ -542,174 +492,263 @@ unsafe fn on_draw(g: G, cr: &cairo::Context, width: i32, height: i32) {
     }
 }
 
-unsafe fn track_vadjustment(g: G) {
-    if let Some((adj, a, b)) = (*g).vadj.take() {
+fn track_vadjustment(g: &Rc<Gutter>) {
+    if let Some((adj, a, b)) = g.vadj.take() {
         adj.disconnect(a);
         adj.disconnect(b);
     }
-    if let Some(adj) = view(g).vadjustment() {
-        // SAFETY (both): the handlers are disconnected when the gutter goes
-        let a = adj.connect_value_changed(move |_| unsafe { (*g).area.queue_draw() });
-        let b = adj.connect_changed(move |_| unsafe { (*g).area.queue_draw() });
-        (*g).vadj = Some((adj, a, b));
+    if let Some(adj) = g.view.upgrade().and_then(|v| v.vadjustment()) {
+        let area = g.area.downgrade();
+        let a = adj.connect_value_changed(move |_| {
+            if let Some(area) = area.upgrade() {
+                area.queue_draw();
+            }
+        });
+        let area = g.area.downgrade();
+        let b = adj.connect_changed(move |_| {
+            if let Some(area) = area.upgrade() {
+                area.queue_draw();
+            }
+        });
+        *g.vadj.borrow_mut() = Some((adj, a, b));
     }
-}
-
-unsafe extern "C" fn diff_gutter_free(data: *mut c_void) {
-    let g = data as G;
-    GUTTERS.with(|l| l.borrow_mut().retain(|&x| x != g));
-    if let Some(c) = (*g).cancelled.take() {
-        c.set(true);
-    }
-    if let Some(id) = (*g).debounce_id.take() {
-        id.remove();
-    }
-    if let Some(id) = (*g).width_idle_id.take() {
-        id.remove();
-    }
-    if let Some(id) = (*g).changed_id.take() {
-        (*g).buffer.disconnect(id);
-    }
-    if let Some(id) = (*g).mark_set_id.take() {
-        (*g).buffer.disconnect(id);
-    }
-    if let Some((adj, a, b)) = (*g).vadj.take() {
-        adj.disconnect(a);
-        adj.disconnect(b);
-    }
-    if !(*g).companion.is_null() {
-        g_object_remove_weak_pointer((*g).companion.cast(), std::ptr::addr_of_mut!((*g).companion).cast());
-    }
-    g_free((*g).base.cast());
-    g_free((*g).marks.cast());
-    drop(Box::from_raw(g));
 }
 
 /// A click in the mark column: the debugger's; elsewhere in the gutter, the
 /// text view's cursor goes to the line's start
-unsafe fn on_gutter_pressed(g: G, gesture: &gtk4::GestureClick, x: f64, y: f64) {
-    let v = view(g);
+fn on_gutter_pressed(g: &Rc<Gutter>, gesture: &gtk4::GestureClick, x: f64, y: f64) {
+    let Some(v) = g.view.upgrade() else { return };
     let (_, by) = v.window_to_buffer_coords(gtk4::TextWindowType::Left, x as i32, y as i32);
     let (it, _) = v.line_at_y(by);
     gesture.set_state(gtk4::EventSequenceState::Claimed);
-    let width = (*g).area.width();
-    let (_, click_func, mark_data) = MARK_FUNCS.with(|m| m.get());
+    let width = g.area.width();
+    let click_func = MARK_FUNCS.with(|m| m.borrow().1.clone());
     let line = it.line();
-    if let (Some(click), true) = (click_func, x < marks_width(g) as f64) {
-        click((*g).view, line, mark_data);
+    if let (Some(click), true) = (click_func, x < g.marks_width() as f64) {
+        click(&v, line);
         return;
     }
-    if let (Some(fold_click), Some(fold)) = ((*g).fold_click, (*g).fold_func) {
-        if x >= (width - DIFF_GUTTER_WIDTH - folds_width(g)) as f64
-            && fold((*g).view, line, (*g).fold_data) != DIFF_GUTTER_FOLD_NONE
-        {
-            fold_click((*g).view, line, (*g).fold_data);
+    let fold_click = g.fold_click.borrow().clone();
+    let fold = g.fold_func.borrow().clone();
+    if let (Some(fold_click), Some(fold)) = (fold_click, fold) {
+        if x >= (width - DIFF_GUTTER_WIDTH - g.folds_width()) as f64 && fold(&v, line) != DIFF_GUTTER_FOLD_NONE {
+            fold_click(&v, line);
             return;
         }
     }
-    (*g).buffer.place_cursor(&it);
+    g.buffer.place_cursor(&it);
     v.grab_focus();
 }
 
-/// Set the debugger's functions (NULL: no mark column); every gutter is
+/// Set the debugger's functions (None: no mark column); every gutter is
 /// resized and redrawn
-///
-/// # Safety
-/// The functions take the data given.
-pub unsafe extern "C" fn diff_gutter_set_mark_funcs(marks: DiffGutterMarkFunc, click: DiffGutterClickFunc,
-                                                    data: *mut c_void) {
-    MARK_FUNCS.with(|m| m.set((marks, click, data)));
+pub fn set_mark_funcs(marks: Option<LineFunc>, click: Option<ClickFunc>) {
+    MARK_FUNCS.with(|m| *m.borrow_mut() = (marks, click));
     for g in all_gutters() {
-        update_width(g);
+        g.update_width();
     }
 }
 
-/// Fold arrows of an editor view (NULL fold: no column)
-///
-/// # Safety
-/// `text_view` is a widget; the functions take the data given.
-pub unsafe extern "C" fn diff_gutter_set_fold_funcs(text_view: *mut GtkWidget, fold: DiffGutterFoldFunc,
-                                                    click: DiffGutterClickFunc, data: *mut c_void) {
-    let g = gutter_of(text_view);
-    if g.is_null() {
-        return;
-    }
-    (*g).fold_func = fold;
-    (*g).fold_click = if fold.is_some() { click } else { None };
-    (*g).fold_data = data;
-    update_width(g);
+/// Fold arrows of an editor view (None fold: no column)
+pub fn set_fold_funcs(text_view: &impl IsA<gtk4::Widget>, fold: Option<LineFunc>, click: Option<ClickFunc>) {
+    let Some(g) = gutter_of(text_view) else { return };
+    let click = if fold.is_some() { click } else { None };
+    *g.fold_func.borrow_mut() = fold;
+    *g.fold_click.borrow_mut() = click;
+    g.update_width();
 }
 
 /// Redraw the marks of every gutter
-pub extern "C" fn diff_gutter_queue_draw_all() {
+pub fn queue_draw_all() {
     for g in all_gutters() {
-        // SAFETY: a gutter leaves the list when freed
-        unsafe { (*g).area.queue_draw() };
+        g.area.queue_draw();
     }
 }
 
-/// Add a gutter column to the left of text_view. live: the buffer is
+/// Add a gutter column to the left of text_view (once). live: the buffer is
 /// edited and the marks follow the edits; otherwise (preview) any change of
-/// the buffer clears the marks until the next diff_gutter_set_file().
-///
-/// # Safety
-/// `text_view` is a GtkTextView.
-pub unsafe extern "C" fn diff_gutter_attach(text_view: *mut GtkWidget, live: glib::ffi::gboolean) {
-    if !gutter_of(text_view).is_null() {
+/// the buffer clears the marks until the next set_file().
+pub fn attach(tv: &gtk4::TextView, live: bool) {
+    if gutter_of(tv).is_some() {
         return;
     }
-    gtk_glue::adopt();
-    let tv = gtk_glue::borrow_c(text_view).clone().downcast::<gtk4::TextView>().expect("a GtkTextView");
-    let live = live != 0;
     let area = gtk4::DrawingArea::new();
-    let g: G = Box::into_raw(Box::new(DiffGutter {
-        view: text_view.cast(),
+    let g = Rc::new(Gutter {
+        view: tv.downgrade(),
         area: area.clone(),
-        companion: null_mut(),
+        companion: glib::WeakRef::new(),
         buffer: tv.buffer(),
-        changed_id: None,
-        mark_set_id: None,
-        vadj: None,
+        changed_id: Cell::new(None),
+        mark_set_id: Cell::new(None),
+        vadj: RefCell::new(None),
         live,
-        path: None,
-        base: null_mut(),
-        base_len: 0,
-        marks: null_mut(),
-        n_marks: 0,
-        generation: 0,
-        debounce_id: None,
-        cancelled: None,
-        numbers_from: -1,
-        width: DIFF_GUTTER_WIDTH,
-        width_idle_id: None,
-        fold_func: None,
-        fold_click: None,
-        fold_data: null_mut(),
-    }));
-    // SAFETY (all handlers): disconnected or removed when the gutter goes
-    (*g).changed_id = Some((*g).buffer.connect_changed(move |_| unsafe { on_buffer_changed(g) }));
-    (*g).mark_set_id = Some((*g).buffer.connect_mark_set(move |buffer, _, mark| unsafe {
-        // The cursor line number is highlighted: follow the cursor
-        if (*g).live && (*g).numbers_from >= 0 && *mark == buffer.get_insert() {
-            (*g).area.queue_draw();
+        path: RefCell::new(None),
+        base: RefCell::new(None),
+        marks: RefCell::new(Vec::new()),
+        generation: Cell::new(0),
+        debounce_id: Cell::new(None),
+        cancelled: RefCell::new(None),
+        numbers_from: Cell::new(-1),
+        width: Cell::new(DIFF_GUTTER_WIDTH),
+        width_idle_id: Cell::new(None),
+        fold_func: RefCell::new(None),
+        fold_click: RefCell::new(None),
+    });
+    let weak = Rc::downgrade(&g);
+    g.changed_id.set(Some(g.buffer.connect_changed(move |_| {
+        if let Some(g) = weak.upgrade() {
+            on_buffer_changed(&g);
         }
-    }));
+    })));
+    let weak = Rc::downgrade(&g);
+    g.mark_set_id.set(Some(g.buffer.connect_mark_set(move |buffer, _, mark| {
+        // The cursor line number is highlighted: follow the cursor
+        if let Some(g) = weak.upgrade() {
+            if g.live && g.numbers_from.get() >= 0 && *mark == buffer.get_insert() {
+                g.area.queue_draw();
+            }
+        }
+    })));
 
     area.set_content_width(DIFF_GUTTER_WIDTH);
     area.set_size_request(DIFF_GUTTER_WIDTH, -1);
     area.set_can_target(live);
-    area.set_draw_func(move |_, cr, w, h| unsafe { on_draw(g, cr, w, h) });
+    let weak = Rc::downgrade(&g);
+    area.set_draw_func(move |_, cr, w, h| {
+        if let Some(g) = weak.upgrade() {
+            on_draw(&g, cr, w, h);
+        }
+    });
     if live {
         let click = gtk4::GestureClick::new();
         click.set_button(gtk4::gdk::BUTTON_PRIMARY);
-        click.connect_pressed(move |gesture, _, x, y| unsafe { on_gutter_pressed(g, gesture, x, y) });
+        let weak = Rc::downgrade(&g);
+        click.connect_pressed(move |gesture, _, x, y| {
+            if let Some(g) = weak.upgrade() {
+                on_gutter_pressed(&g, gesture, x, y);
+            }
+        });
         area.add_controller(click);
     }
     tv.set_gutter(gtk4::TextWindowType::Left, Some(&area));
 
-    track_vadjustment(g);
-    tv.connect_notify_local(Some("vadjustment"), move |_, _| unsafe { track_vadjustment(g) });
+    track_vadjustment(&g);
+    let weak = Rc::downgrade(&g);
+    tv.connect_vadjustment_notify(move |_| {
+        if let Some(g) = weak.upgrade() {
+            track_vadjustment(&g);
+        }
+    });
 
-    gtk_glue::set_data_full(&tv, KEY, g.cast(), Some(diff_gutter_free));
-    GUTTERS.with(|l| l.borrow_mut().insert(0, g));
+    GUTTERS.with(|l| l.borrow_mut().insert(0, Rc::downgrade(&g)));
+    set_rust_data(tv, KEY, g);
+}
+
+// --- Wrappers for the callers holding raw pointers
+
+/// The widget, borrowed for the call
+///
+/// # Safety
+/// `ptr` is a live widget, not NULL.
+unsafe fn widget(ptr: *mut GtkWidget) -> Borrowed<gtk4::Widget> {
+    from_glib_borrow(ptr)
+}
+
+/// set_file()
+///
+/// # Safety
+/// `text_view` is a widget, `path` NULL or a C string.
+pub unsafe fn diff_gutter_set_file(text_view: *mut GtkWidget, path: *const c_char) {
+    let path = (!path.is_null()).then(|| CStr::from_ptr(path).to_bytes());
+    set_file(&*widget(text_view), path);
+}
+
+/// set_line_numbers()
+///
+/// # Safety
+/// `text_view` is a widget.
+pub unsafe fn diff_gutter_set_line_numbers(text_view: *mut GtkWidget, first_line: c_int) {
+    set_line_numbers(&*widget(text_view), first_line);
+}
+
+/// line_numbers()
+///
+/// # Safety
+/// `text_view` is a widget.
+pub unsafe fn diff_gutter_get_line_numbers(text_view: *mut GtkWidget) -> glib::ffi::gboolean {
+    line_numbers(&*widget(text_view)).into()
+}
+
+/// The change marks of text_view (one per buffer line), NULL when none;
+/// they live until the marks change
+///
+/// # Safety
+/// `text_view` is a widget, `n_lines` writable.
+pub unsafe fn diff_gutter_get_marks(text_view: *mut GtkWidget, n_lines: *mut c_uint) -> *const u8 {
+    let g = gutter_of(&*widget(text_view));
+    let marks = g.as_ref().map(|g| g.marks.borrow());
+    *n_lines = marks.as_ref().map_or(0, |m| m.len() as c_uint);
+    match marks {
+        Some(m) if !m.is_empty() => m.as_ptr(),
+        _ => std::ptr::null(),
+    }
+}
+
+/// add_companion()
+///
+/// # Safety
+/// `text_view` is a widget, `w` NULL or a widget.
+pub unsafe fn diff_gutter_add_companion(text_view: *mut GtkWidget, w: *mut GtkWidget) {
+    let companion = (!w.is_null()).then(|| widget(w));
+    add_companion(&*widget(text_view), companion.as_deref());
+}
+
+/// refresh_all()
+pub fn diff_gutter_refresh_all() {
+    refresh_all();
+}
+
+/// A C function and its data as a line function
+fn line_func(f: unsafe extern "C" fn(*mut GtkTextView, c_int, *mut c_void) -> c_uint, data: *mut c_void) -> LineFunc {
+    // SAFETY: the caller's function takes the data it gave (set_*_funcs())
+    Rc::new(move |v, line| unsafe { f(v.as_ptr(), line, data) })
+}
+
+/// A C function and its data as a click function
+fn click_func(f: unsafe extern "C" fn(*mut GtkTextView, c_int, *mut c_void), data: *mut c_void) -> ClickFunc {
+    // SAFETY: as in line_func()
+    Rc::new(move |v, line| unsafe { f(v.as_ptr(), line, data) })
+}
+
+/// set_mark_funcs()
+///
+/// # Safety
+/// The functions take the data given.
+pub unsafe fn diff_gutter_set_mark_funcs(marks: DiffGutterMarkFunc, click: DiffGutterClickFunc, data: *mut c_void) {
+    set_mark_funcs(marks.map(|f| line_func(f, data)), click.map(|f| click_func(f, data)));
+}
+
+/// set_fold_funcs()
+///
+/// # Safety
+/// `text_view` is a widget; the functions take the data given.
+pub unsafe fn diff_gutter_set_fold_funcs(text_view: *mut GtkWidget, fold: DiffGutterFoldFunc,
+                                         click: DiffGutterClickFunc, data: *mut c_void) {
+    set_fold_funcs(&*widget(text_view), fold.map(|f| line_func(f, data)), click.map(|f| click_func(f, data)));
+}
+
+/// queue_draw_all()
+pub fn diff_gutter_queue_draw_all() {
+    queue_draw_all();
+}
+
+/// attach()
+///
+/// # Safety
+/// `text_view` is a GtkTextView.
+pub unsafe fn diff_gutter_attach(text_view: *mut GtkWidget, live: glib::ffi::gboolean) {
+    gtk_glue::adopt();
+    let w = widget(text_view);
+    let tv = w.downcast_ref::<gtk4::TextView>().expect("a GtkTextView");
+    attach(tv, live != 0);
 }
