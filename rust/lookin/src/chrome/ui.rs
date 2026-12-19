@@ -256,7 +256,7 @@ pub unsafe extern "C" fn close_shown_tab(app: *mut AppData) {
            || video_tab_close_shown(app) != FALSE
            || ipynb_tab_close_shown(app) != FALSE
            || diff_tab_close_shown(app) != FALSE
-           || help_guide_close_shown(app) != FALSE
+           || help_guide_close_shown(app)
            || sysmon_tab_close_shown(app) != FALSE
            || diagnostics_tab_close_shown(app) != FALSE
            || welcome_tab_close_shown(app) != FALSE
@@ -397,7 +397,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
 
     // F1: the user guide (Help tab), from anywhere
     if keyval == GDK_KEY_F1 as c_uint && state & (CONTROL | ALT | SHIFT) == 0 {
-        help_guide_show(app, std::ptr::null());
+        help_guide_show(app, None);
         return TRUE;
     }
 

@@ -273,8 +273,8 @@ unsafe extern "C" fn on_term_pill_clicked(_btn: *mut gtk::GtkButton, data: glib:
 unsafe extern "C" fn on_help_pill_clicked(_btn: *mut gtk::GtkButton, data: glib::gpointer) {
     // Toggle: a click on the shown Help tab closes it
     let app = data.cast::<AppData>();
-    if help_guide_close_shown(app) == FALSE {
-        help_guide_show(app, null());
+    if !help_guide_close_shown(app) {
+        help_guide_show(app, None);
     }
 }
 
@@ -852,7 +852,7 @@ pub unsafe extern "C" fn update_path_label(app: *mut AppData) {
     }
     if !t.help_btn.is_null() {
         // Lit while the cheat sheet or the Help tab is open
-        let help_vis = shown((*app).help_window) || help_guide_is_open(app) != FALSE;
+        let help_vis = shown((*app).help_window) || help_guide_is_open(app);
         set_class(t.help_btn, c"pill-active", help_vis);
     }
 

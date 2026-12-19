@@ -24,7 +24,7 @@ use lookin::markup::markdown_link::*;
 use std::cell::Cell;
 use std::ffi::{c_int, c_uint};
 use std::mem::MaybeUninit;
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -224,9 +224,7 @@ fn press(app: *mut AppData, key: c_int, mods: c_uint) -> bool {
 }
 
 fn show(app: *mut AppData, page: Option<&str>) {
-    let p = page.map(cstr);
-    // SAFETY: NULL or the world's AppData, NULL or a C string
-    unsafe { help_guide_show(app, p.as_ref().map_or(null(), |p| p.as_ptr())) };
+    help_guide_show(app, page.map(str::as_bytes));
 }
 
 fn sensitive(w: *mut GtkWidget) -> bool {
@@ -240,8 +238,7 @@ fn clicked(w: *mut GtkWidget) {
 }
 
 fn is_open(app: *mut AppData) -> bool {
-    // SAFETY: the world's AppData
-    unsafe { help_guide_is_open(app) != 0 }
+    help_guide_is_open(app)
 }
 
 /// Whether the selection of b is the first link
@@ -408,16 +405,16 @@ fn close() {
         settle();
         g::gtk_notebook_set_current_page(nb, 0);
         settle();
-        assert!(help_guide_close_shown(app) == 0);
+        assert!(!help_guide_close_shown(app));
         show(app, None);
         settle();
         // Current but not shown (viewer hidden): not closed
         g::gtk_widget_set_visible((*app).viewer_box, 0);
         settle();
-        assert!(help_guide_close_shown(app) == 0);
+        assert!(!help_guide_close_shown(app));
         g::gtk_widget_set_visible((*app).viewer_box, 1);
         settle();
-        assert!(help_guide_close_shown(app) != 0);
+        assert!(help_guide_close_shown(app));
         assert!(!is_open(app));
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 3);
         // Close button, middle click
