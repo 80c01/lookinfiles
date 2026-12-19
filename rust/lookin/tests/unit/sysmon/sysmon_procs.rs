@@ -16,8 +16,10 @@ use lookin::sysmon::sysmon_procs::{
     sysmon_procs_counts, sysmon_procs_filtered, sysmon_procs_new, sysmon_procs_set_filter, sysmon_procs_set_page_size, sysmon_procs_update,
     sysmon_procs_view,
 };
+use glib::translate::from_glib_none;
+use gtk4::prelude::*;
 use std::ffi::{c_char, c_uint};
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -125,9 +127,17 @@ fn collect(w: *mut g::GtkWidget, s: &mut String) {
     }
 }
 
+/// The list as gtk4-rs holds it (NULL: another widget, not a list)
+fn obj(procs: *mut g::GtkWidget) -> gtk4::Widget {
+    if procs.is_null() {
+        return gtk4::Label::new(None).upcast();
+    }
+    // SAFETY: a live process list
+    unsafe { from_glib_none(procs) }
+}
+
 fn view(procs: *mut g::GtkWidget) -> *mut g::GtkWidget {
-    // SAFETY: NULL or a live process list
-    unsafe { sysmon_procs_view(procs) }
+    sysmon_procs_view(&obj(procs)).map_or(null_mut(), |v| v.as_ptr())
 }
 
 fn rows(procs: *mut g::GtkWidget) -> String {
@@ -138,50 +148,38 @@ fn rows(procs: *mut g::GtkWidget) -> String {
 }
 
 fn counts(procs: *mut g::GtkWidget) -> (c_uint, c_uint) {
-    let (mut s, mut t) = (0, 0);
-    // SAFETY: NULL or a live process list; outputs of ours
-    unsafe { sysmon_procs_counts(procs, &mut s, &mut t) };
-    (s, t)
+    sysmon_procs_counts(&obj(procs))
 }
 
 fn shown(procs: *mut g::GtkWidget) -> c_uint {
-    let mut n = 0;
-    // SAFETY: a live process list; NULL total allowed
-    unsafe { sysmon_procs_counts(procs, &mut n, null_mut()) };
-    n
+    counts(procs).0
 }
 
 fn update(procs: *mut g::GtkWidget, list: Option<List>) {
-    // SAFETY: NULL or a live process list
-    unsafe { sysmon_procs_update(procs, list.as_deref()) };
+    sysmon_procs_update(&obj(procs), list.as_deref());
 }
 
 fn set_filter(procs: *mut g::GtkWidget, text: Option<&str>) {
-    let t = text.map(cstr);
-    // SAFETY: NULL or a live process list; NULL or a C string
-    unsafe { sysmon_procs_set_filter(procs, t.as_ref().map_or(null(), |t| t.as_ptr())) };
+    sysmon_procs_set_filter(&obj(procs), text.map(str::as_bytes));
 }
 
 fn filtered(procs: *mut g::GtkWidget) -> bool {
-    // SAFETY: NULL or a live process list
-    unsafe { sysmon_procs_filtered(procs) != 0 }
+    sysmon_procs_filtered(&obj(procs))
 }
 
 fn page_size_set(procs: *mut g::GtkWidget, size: u64) {
-    // SAFETY: NULL or a live process list
-    unsafe { sysmon_procs_set_page_size(procs, size) };
+    sysmon_procs_set_page_size(&obj(procs), size);
 }
 
 /// A process list in a window of the test
 fn new_procs() -> (*mut g::GtkWidget, *mut g::GtkWidget) {
-    // SAFETY: a zeroed AppData (g_new0, kept: the list may point at it); a
-    // window holding the list
-    unsafe {
-        let app = g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
-        let procs = sysmon_procs_new(app);
-        let win = window(procs);
-        (procs, win)
-    }
+    // SAFETY: a zeroed AppData (g_new0, kept: the list may point at it)
+    let app = unsafe { g_malloc0(std::mem::size_of::<AppData>()) } as *mut AppData;
+    let list = sysmon_procs_new(app);
+    let procs = list.as_ptr();
+    // SAFETY: a window holding the list (then its only owner)
+    let win = unsafe { window(procs) };
+    (procs, win)
 }
 
 fn selection(procs: *mut g::GtkWidget) -> *mut g::GtkSingleSelection {
@@ -237,10 +235,7 @@ fn rows_case() {
         assert_eq!(g::gtk_single_selection_get_selected(sel), 0);
     }
     // Memory in bytes of the page size
-    let mut t = 0;
-    // SAFETY: a live list; NULL shown allowed
-    unsafe { sysmon_procs_counts(procs, null_mut(), &mut t) };
-    assert_eq!(t, 3);
+    assert_eq!(counts(procs).1, 3);
     // An empty reading empties it; NULL changes nothing
     update(procs, None);
     update(procs, Some(list_new()));

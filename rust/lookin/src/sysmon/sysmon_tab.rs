@@ -20,6 +20,7 @@ use crate::core::sysstat::{sysstat_mem_used, sysstat_page_size, sysstat_sample_r
 use crate::core::sysstat_host::{sysstat_host_available, sysstat_host_has_load, sysstat_host_os, sysstat_host_sample};
 use crate::core::sysstat_remote::{sysstat_remote_command, sysstat_remote_parse};
 use crate::gettext::{ntr, tr_static};
+use gtk4::prelude::*;
 use crate::sysmon::sysmon_procs::{sysmon_procs_counts, sysmon_procs_filtered, sysmon_procs_new,
                                   sysmon_procs_set_filter, sysmon_procs_set_page_size, sysmon_procs_update,
                                   sysmon_procs_view};
@@ -80,7 +81,7 @@ struct SysmonTab {
     core_values: Vec<f64>,
     swap_bar: *mut Widget,
     mounts: *mut Widget, // GtkGrid of the filesystems
-    procs: *mut Widget,  // sysmon_procs
+    procs: Option<gtk4::Widget>, // sysmon_procs
     procs_title: *mut Widget,
     procs_filter: *mut Widget, // search entry: filters the processes
     os: *mut c_char,           // system and version of this machine
@@ -378,9 +379,8 @@ unsafe fn show_mounts(st: &SysmonTab, mounts: &[SysMount]) {
 
 /// Title of the process list: how many, and how many match the filter
 unsafe fn show_procs_count(st: &SysmonTab) {
-    let (mut shown, mut total): (c_uint, c_uint) = (0, 0);
-    sysmon_procs_counts(st.procs, &mut shown, &mut total);
-    if sysmon_procs_filtered(st.procs) != FALSE {
+    let (shown, total) = st.procs.as_ref().map_or((0, 0), sysmon_procs_counts);
+    if st.procs.as_ref().is_some_and(sysmon_procs_filtered) {
         // TRANSLATORS: processes matching the filter, of all the processes
         set_label(st.procs_title, glib::g_strdup_printf(tr_static("Processes (%u of %u)"), shown, total));
     } else {
@@ -484,7 +484,9 @@ unsafe fn show_sample(st: &mut SysmonTab, s: &SysSample) {
         show_mounts(st, mounts);
     }
     if let Some(procs) = &s.procs {
-        sysmon_procs_update(st.procs, Some(procs));
+        if let Some(w) = &st.procs {
+            sysmon_procs_update(w, Some(procs));
+        }
         show_procs_count(st);
     }
 }
@@ -578,7 +580,9 @@ unsafe extern "C" fn on_remote_read(status: c_int, out: *const c_char, err: *con
             st.remote_host = dup(&info.host);
             glib::g_free(st.remote_os.cast());
             st.remote_os = dup(&info.os);
-            sysmon_procs_set_page_size(st.procs, info.page_size);
+            if let Some(w) = &st.procs {
+                sysmon_procs_set_page_size(w, info.page_size);
+            }
             sysstat_sample_rates(&mut s, st.prev.as_ref());
             take_sample(st, Box::into_raw(Box::new(s)));
         } else {
@@ -613,8 +617,10 @@ unsafe fn switch_source(st: &mut SysmonTab, machine: *mut c_char) {
     st.prev = null_mut();
     st.mounts_at = 0;
     st.load_peak = 0.0;
-    sysmon_procs_update(st.procs, Some(&[]));
-    sysmon_procs_set_page_size(st.procs, sysstat_page_size());
+    if let Some(w) = &st.procs {
+        sysmon_procs_update(w, Some(&[]));
+        sysmon_procs_set_page_size(w, sysstat_page_size());
+    }
     if !machine.is_null() {
         set_label(st.info, glib::g_strdup_printf(tr_static("Reading the statistics of %s…"), machine));
     } else {
@@ -786,7 +792,9 @@ unsafe fn section_title(text: *const c_char) -> *mut Widget {
 
 unsafe extern "C" fn on_filter_changed(entry: *mut gtk::GtkSearchEntry, data: *mut c_void) {
     let st = &*(data as *const SysmonTab);
-    sysmon_procs_set_filter(st.procs, gtk::gtk_editable_get_text(entry.cast()));
+    if let Some(w) = &st.procs {
+        sysmon_procs_set_filter(w, crate::glib::cstr(gtk::gtk_editable_get_text(entry.cast())));
+    }
     if !st.prev.is_null() {
         show_procs_count(st);
     }
@@ -817,7 +825,7 @@ unsafe fn ensure_page(app: *mut AppData) -> *mut SysmonTab {
         core_values: Vec::new(),
         swap_bar: null_mut(),
         mounts: null_mut(),
-        procs: null_mut(),
+        procs: None,
         procs_title: null_mut(),
         procs_filter: null_mut(),
         os: glib::g_strdup(sysstat_host_os().as_ptr()),
@@ -915,7 +923,8 @@ unsafe fn ensure_page(app: *mut AppData) -> *mut SysmonTab {
     s.procs_title = section_title(tr_static("Processes"));
     gtk::gtk_widget_set_hexpand(s.procs_title, TRUE);
     gtk::gtk_box_append(procs_head.cast(), s.procs_title);
-    s.procs = sysmon_procs_new(app);
+    let procs = sysmon_procs_new(app);
+    s.procs = Some(procs.clone());
     s.procs_filter = gtk::gtk_search_entry_new();
     let filter = s.procs_filter;
     gtk::gtk_search_entry_set_search_delay(filter.cast(), 150);
@@ -928,10 +937,10 @@ unsafe fn ensure_page(app: *mut AppData) -> *mut SysmonTab {
     gtk::gtk_widget_set_margin_bottom(filter, 4);
     connect(filter.cast(), c"search-changed",
             std::mem::transmute::<SearchHandler, unsafe extern "C" fn()>(on_filter_changed), data);
-    focus_route_list_search(app, sysmon_procs_view(s.procs), filter);
+    focus_route_list_search(app, sysmon_procs_view(&procs).map_or(null_mut(), |v| v.as_ptr()), filter);
     gtk::gtk_box_append(procs_head.cast(), filter);
     gtk::gtk_box_append(bottom.cast(), procs_head);
-    gtk::gtk_box_append(bottom.cast(), s.procs);
+    gtk::gtk_box_append(bottom.cast(), procs.as_ptr());
 
     let paned = gtk::gtk_paned_new(gtk::GTK_ORIENTATION_VERTICAL);
     paned_use_thin_handle(paned);
@@ -988,7 +997,9 @@ pub unsafe extern "C" fn sysmon_tab_show(app: *mut AppData) {
     }
     let nb: *mut gtk::GtkNotebook = (*app).notebook.cast();
     gtk::gtk_notebook_set_current_page(nb, gtk::gtk_notebook_page_num(nb, (*st).page));
-    gtk::gtk_widget_grab_focus(sysmon_procs_view((*st).procs));
+    if let Some(view) = (*st).procs.as_ref().and_then(sysmon_procs_view) {
+        view.grab_focus();
+    }
 }
 
 /// TRUE when the tab is open in the shown workspace
