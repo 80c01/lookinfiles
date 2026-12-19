@@ -1,6 +1,8 @@
 //! Vim engine: motions (h j k l, words, f / t, %, marks, searches...) for the
 //! cursor, Visual mode and operators (vim_engine_motions.c)
 
+#![forbid(unsafe_code)]
+
 use super::vim_engine::*;
 use super::vim_engine_ex::{highlight_search, history_add, search, word_under_cursor};
 use super::vim_engine_visual::update_visual;
@@ -122,8 +124,6 @@ fn set_word_pattern(e: &VimEngine, ws: &It, we: &It, whole: bool, forward: bool)
 
 /// Where a motion goes (None: it cannot move)
 ///
-/// # Safety
-/// `e` is an engine; `from` an iterator of its buffer.
 pub fn do_motion(e: &VimEngine, cmd: &VimCmd, for_op: bool, from: &It) -> Option<Motion> {
     let mut m = Motion::new(from);
     let ok = motion(e, cmd, for_op, from, &mut m);
@@ -272,11 +272,7 @@ fn motion(e: &VimEngine, cmd: &VimCmd, for_op: bool, from: &It, m: &mut Motion) 
                     let lines = last_line(e) + 1;
                     return motion_line_nonblank(e, (cmd.count * lines + 99) / 100 - 1, m);
                 }
-                let host = match e.host.get().match_pair {
-                    // SAFETY: the host's callback with its data and an iterator
-                    Some(f) => (unsafe { f(e.hd.get(), p.m()) }) != 0,
-                    None => false,
-                };
+                let host = host(e).match_pair(&mut p.0);
                 if !host && !match_pair(&mut p) {
                     return false;
                 }
@@ -476,8 +472,6 @@ fn motion(e: &VimEngine, cmd: &VimCmd, for_op: bool, from: &It, m: &mut Motion) 
 
 /// Apply a motion as a cursor move (Normal and Visual modes)
 ///
-/// # Safety
-/// `e` is an engine.
 pub fn move_cursor(e: &VimEngine, m: &Motion) {
     if m.jump {
         push_jump(e);

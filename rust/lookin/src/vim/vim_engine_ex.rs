@@ -1,6 +1,8 @@
 //! Vim engine: command line, search, Ex ranges, :substitute and :global
 //! (vim_engine_ex.c; the other Ex commands are in vim_engine_ex_cmds.rs)
 
+#![forbid(unsafe_code)]
+
 use super::vim_engine::*;
 use gtk4::prelude::*;
 use std::cell::RefCell;
@@ -12,18 +14,15 @@ use super::vim_keys::{KEY_CR, KEY_ESC};
 use super::vim_motion::{char_class, line_end};
 use super::vim_regex::{compile as regex_compile, count as regex_count, expand, is_match, search as regex_search, tag_matches};
 use super::vim_text::{gstring, push_char, It};
-use crate::glib::{atoi, cstr, strdup, utf8_strlen, until_nul};
+use crate::glib::{atoi, utf8_strlen, until_nul};
 use crate::vim_cat;
 use gtk4::glib::{Regex, RegexMatchFlags};
-use std::ffi::{c_char, c_int};
-use std::ptr::null_mut;
+use std::ffi::c_int;
 
 // ---------------------------------------------------------------------------
 // Search
 // ---------------------------------------------------------------------------
 
-/// # Safety (every function)
-/// `e` is a live engine.
 pub fn compile(e: &VimEngine, pattern: &[u8], quiet: bool) -> Option<Regex> {
     let re = regex_compile(pattern, e.opt.get().ignorecase != 0, e.opt.get().smartcase != 0);
     if re.is_none() && !quiet {
@@ -165,17 +164,11 @@ pub fn cmdline_open(e: &VimEngine, prompt: u32, text: Option<&[u8]>) {
     e.hist_pos.set(history(e, prompt).borrow().len() as c_int);
     *e.cl_prefill.borrow_mut() = Some(text.clone());
     e.mode.set(MODE_CMDLINE);
-    match e.host.get().cmdline_open {
-        Some(f) if e.replaying.get() <= 0 => {
-            e.cl_internal.set(false);
-            let t = crate::glib::cstring(&text);
-            // SAFETY: the host's callback with its data and a C string
-            unsafe { f(e.hd.get(), prompt, t.as_ptr()) };
-        }
-        _ => {
-            e.cl_internal.set(true);
-            *e.cl_text.borrow_mut() = text;
-        }
+    // Set before the host runs (it may read it)
+    e.cl_internal.set(false);
+    if e.replaying.get() > 0 || !host(e).cmdline_open(prompt, &text) {
+        e.cl_internal.set(true);
+        *e.cl_text.borrow_mut() = text;
     }
     state_changed(e);
 }
@@ -209,13 +202,6 @@ fn record_cmdline(e: &VimEngine, text: &[u8], end_key: u32) {
     let typed = typed.to_vec();
     e.rec.borrow_mut().extend_from_slice(&typed);
     push_char(&mut e.rec.borrow_mut(), end_key);
-}
-
-/// # Safety
-/// `e` is an engine; `text` NULL or a C string.
-pub unsafe extern "C" fn vim_engine_cmdline_submit(e: E, text: *const c_char) {
-    // SAFETY: e is a live engine; text NULL or a C string (caller's contract)
-    unsafe { cmdline_submit(&*e, cstr(text).unwrap_or_default()) }
 }
 
 /// The host's command line was submitted (Enter)
@@ -259,13 +245,6 @@ pub fn cmdline_submit(e: &VimEngine, text: &[u8]) {
     state_changed(e);
 }
 
-/// # Safety
-/// `e` is an engine.
-pub unsafe extern "C" fn vim_engine_cmdline_cancel(e: E) {
-    // SAFETY: e is a live engine (caller's contract)
-    cmdline_cancel(unsafe { &*e });
-}
-
 /// The host's command line was cancelled (Esc)
 pub fn cmdline_cancel(e: &VimEngine) {
     if e.mode.get() != MODE_CMDLINE {
@@ -282,13 +261,6 @@ pub fn cmdline_cancel(e: &VimEngine) {
         update_visual(e);
     }
     state_changed(e);
-}
-
-/// # Safety
-/// `e` is an engine; `text` NULL or a C string.
-pub unsafe extern "C" fn vim_engine_cmdline_changed(e: E, text: *const c_char) {
-    // SAFETY: e is a live engine; text NULL or a C string (caller's contract)
-    unsafe { cmdline_changed(&*e, cstr(text).unwrap_or_default()) }
 }
 
 /// The host's command line text changed (incremental search)
@@ -319,14 +291,6 @@ pub fn cmdline_changed(e: &VimEngine, text: &[u8]) {
     }
     drop(re);
     state_changed(e);
-}
-
-/// # Safety
-/// `e` is an engine; `prefix` NULL or a C string.
-pub unsafe extern "C" fn vim_engine_cmdline_history(e: E, dir: c_int, prefix: *const c_char) -> *mut c_char {
-    // SAFETY: e is a live engine; prefix NULL or a C string (caller's contract)
-    let h = unsafe { cmdline_history(&*e, dir, cstr(prefix).unwrap_or_default()) };
-    h.map_or(null_mut(), |h| strdup(&h))
 }
 
 /// The older (dir < 0) or newer history entry starting with prefix (None:
@@ -370,21 +334,6 @@ fn add_matches(out: &mut Vec<Vec<u8>>, prefix: &[u8], typed: &[u8], names: &[&[u
             out.push(vim_cat!(prefix, name));
         }
     }
-}
-
-/// # Safety
-/// `text` NULL or a C string; `word_start` NULL or valid.
-pub unsafe extern "C" fn vim_engine_cmdline_matches(_e: E, text: *const c_char, word_start: *mut usize) -> *mut *mut c_char {
-    if !word_start.is_null() {
-        *word_start = 0;
-    }
-    let Some(text) = cstr(text) else { return null_mut() };
-    let Some((m, word)) = cmdline_matches(text) else { return null_mut() };
-    if !word_start.is_null() {
-        *word_start = word;
-    }
-    let refs: Vec<&[u8]> = m.iter().map(Vec::as_slice).collect();
-    crate::glib::strv(&refs)
 }
 
 /// Completions of the command line text, sorted, and the byte where the

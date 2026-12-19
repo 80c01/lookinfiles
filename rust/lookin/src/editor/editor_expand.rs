@@ -18,16 +18,16 @@ use crate::editor::editor_modes_private::mode_state;
 use crate::gettext::tr_static;
 use crate::glib::{cstr, Gboolean, FALSE, TRUE};
 use crate::gtk_glue::{rust_data, set_rust_data};
-use crate::vim::vim_engine::{vim_engine_feed, vim_engine_get_cursor, VimEngine};
-use crate::vim::vim_engine_visual::{vim_engine_select, vim_engine_visual_range};
+use crate::vim::vim_engine::{cursor as vim_cursor, feed as vim_feed, VimEngine};
+use crate::vim::vim_engine_visual::{select as vim_select, selection as vim_selection};
+use crate::vim::vim_text::It;
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib;
-use gtk4::glib::translate::{FromGlibPtrNone, ToGlibPtr, ToGlibPtrMut};
+use gtk4::glib::translate::FromGlibPtrNone;
 use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextView};
 use std::cell::RefCell;
 use std::ffi::{c_int, c_uint};
-use std::ptr::null_mut;
 
 const EXPAND_KEY: &str = "editor-expand";
 use crate::vim::vim_keys::VIM_KEY_ESC;
@@ -117,32 +117,28 @@ fn expand_of(t: &Tab, create: bool) -> Option<std::rc::Rc<X>> {
     Some(x)
 }
 
-fn vim_of(t: &Tab) -> *mut VimEngine {
+fn vim_of(t: &Tab) -> Option<std::rc::Rc<VimEngine>> {
     // SAFETY: t.tab is an editor tab (tab_of()), its mode state NULL or its own
     unsafe {
         let st = mode_state(t.tab);
         if (*t.tab).mode == EDITOR_MODE_VIM && !st.is_null() {
-            (*st).vim
+            (*st).vim.clone()
         } else {
-            null_mut()
+            None
         }
     }
 }
 
 /// The selection now (a point when there is none)
 fn current(t: &Tab) -> Span {
-    let vim = vim_of(t);
-    let (s, e) = if !vim.is_null() {
-        let mut s = t.buffer.start_iter();
-        let mut e = s;
-        // SAFETY: the tab's engine; the iters are of its buffer
-        unsafe {
-            if vim_engine_visual_range(vim, s.to_glib_none_mut().0, e.to_glib_none_mut().0) == 0 {
-                vim_engine_get_cursor(vim, s.to_glib_none_mut().0);
-                e = s;
+    let (s, e) = if let Some(vim) = vim_of(t) {
+        match vim_selection(&vim) {
+            Some((s, e)) => (s.0, e.0),
+            None => {
+                let c = vim_cursor(&vim).0;
+                (c, c)
             }
         }
-        (s, e)
     } else {
         t.buffer.selection_bounds().unwrap_or_else(|| {
             let c = t.buffer.iter_at_mark(&t.buffer.get_insert());
@@ -155,10 +151,8 @@ fn current(t: &Tab) -> Span {
 fn apply(t: &Tab, x: &X, span: Span) {
     let s = t.buffer.iter_at_offset(span.start);
     let e = t.buffer.iter_at_offset(span.end);
-    let vim = vim_of(t);
-    if !vim.is_null() {
-        // SAFETY: the tab's engine; iters of its buffer
-        unsafe { vim_engine_select(vim, s.to_glib_none().0, e.to_glib_none().0) };
+    if let Some(vim) = vim_of(t) {
+        vim_select(&vim, &It(s), &It(e));
     } else {
         t.buffer.select_range(&e, &s);
     }
@@ -300,10 +294,8 @@ fn expand_run(t: &Tab, x: &X, grow_it: bool, count: c_int) -> bool {
             if back.start == back.end {
                 // Back to no selection: the cursor where it was
                 let it = t.buffer.iter_at_offset(back.start);
-                let vim = vim_of(t);
-                if !vim.is_null() {
-                    // SAFETY: the tab's engine
-                    unsafe { vim_engine_feed(vim, VIM_KEY_ESC) }; // leaves Visual mode
+                if let Some(vim) = vim_of(t) {
+                    vim_feed(&vim, VIM_KEY_ESC); // leaves Visual mode
                 }
                 t.buffer.place_cursor(&it);
                 x.borrow_mut().applied = current(t);

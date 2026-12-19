@@ -1,6 +1,8 @@
 //! Vim engine: undo grouping, marks, jumps, registers, and the recording
 //! of what the text view types in Insert mode (vim_engine.c)
 
+#![forbid(unsafe_code)]
+
 use super::vim_engine::*;
 use gtk4::prelude::*;
 use super::vim_text::unichar_tolower;
@@ -8,10 +10,9 @@ use super::vim_engine_visual::update_visual;
 use super::vim_motion::clamp_normal;
 use super::vim_keys::{KEY_BS, KEY_DEL};
 use super::vim_text::{strlen, It};
-use crate::glib::{cstr, cstring, until_nul, Gboolean};
+use crate::glib::until_nul;
 use crate::vim_cat;
-use std::ffi::{c_char, c_int};
-use std::ptr::null;
+use std::ffi::c_int;
 
 // ---------------------------------------------------------------------------
 // Undo grouping, marks, jumps
@@ -159,11 +160,7 @@ pub fn jump_older(e: &VimEngine, count: c_int, older: bool) {
     let target = e.jump_pos.get() + if older { -count } else { count };
     if target < 0 || target >= e.jumps.borrow().len() as c_int {
         // Past the ends: the host's history across files
-        let moved = match e.host.get().jump_history {
-            // SAFETY: the host's callback with its data
-            Some(f) => (unsafe { f(e.hd.get(), older as Gboolean) }) != 0,
-            None => false,
-        };
+        let moved = host(e).jump_history(older);
         if !moved {
             beep(e);
         }
@@ -248,11 +245,7 @@ pub fn reg_set(e: &VimEngine, mut name: u32, text: &[u8], mut ty: c_int, kind: c
         reg_store(e, b'+' as u32, Some(&text), ty);
         reg_store(e, b'*' as u32, Some(&text), ty);
         *e.clip_own.borrow_mut() = Some(text.clone());
-        if let Some(f) = e.host.get().clipboard_set {
-            let t = cstring(&text);
-            // SAFETY: the host's callback with its data and a C string
-            unsafe { f(e.hd.get(), t.as_ptr()) };
-        }
+        host(e).clipboard_set(until_nul(&text));
     }
 }
 
@@ -280,39 +273,9 @@ pub fn reg_get(e: &VimEngine, mut name: u32) -> Option<(Vec<u8>, c_int)> {
     r.text.as_ref().map(|z| (z.b().to_vec(), r.ty))
 }
 
-/// The register as C sees it (vim_engine_register()): text pointer and type
-pub fn reg_ptr(e: &VimEngine, mut name: u32) -> (*const c_char, c_int) {
-    if name == 0 {
-        name = b'"' as u32;
-    }
-    if name >= b'A' as u32 && name <= b'Z' as u32 {
-        name = unichar_tolower(name);
-    }
-    let z = |z: &Option<Z>| z.as_ref().map_or(null(), Z::ptr);
-    if name == b'%' as u32 {
-        // SAFETY: the host's callback with its data
-        return (e.host.get().file_name.map_or(null(), |f| unsafe { f(e.hd.get()) }), REG_CHAR);
-    }
-    if name == b'/' as u32 {
-        return (z(&e.last_pat.borrow()), REG_CHAR);
-    }
-    if name == b':' as u32 {
-        return (z(&e.last_ex.borrow()), REG_CHAR);
-    }
-    if name >= 128 {
-        return (null(), REG_CHAR);
-    }
-    let r = &e.regs.borrow()[name as usize];
-    (z(&r.text), r.ty)
-}
-
-/// # Safety
-/// `e` is an engine; `text` NULL or a C string.
-pub unsafe extern "C" fn vim_engine_clipboard_changed(e: E, text: *const c_char) {
-    // SAFETY: e is a live engine; text NULL or a C string (caller's contract)
-    if let Some(text) = unsafe { cstr(text) } {
-        clipboard_changed(unsafe { &*e }, text);
-    }
+/// A register's text and whether it is linewise (None: empty or unknown)
+pub fn register(e: &VimEngine, name: u32) -> Option<(Vec<u8>, bool)> {
+    reg_get(e, name).map(|(t, ty)| (t, ty == REG_LINE))
 }
 
 /// The system clipboard now holds text ("+ and "* follow it)
@@ -328,18 +291,6 @@ pub fn clipboard_changed(e: &VimEngine, text: &[u8]) {
         reg_store(e, b'"' as u32, Some(text), ty);
     }
     *e.clip_own.borrow_mut() = Some(text.to_vec());
-}
-
-/// # Safety
-/// `e` is an engine; `linewise` NULL or valid.
-pub unsafe extern "C" fn vim_engine_register(e: E, name: u32, linewise: *mut Gboolean) -> *const c_char {
-    // SAFETY: e is a live engine (caller's contract)
-    let e = unsafe { &*e };
-    let (p, ty) = reg_ptr(e, name);
-    if !linewise.is_null() {
-        *linewise = (!p.is_null() && ty == REG_LINE) as Gboolean;
-    }
-    p
 }
 
 // ---------------------------------------------------------------------------

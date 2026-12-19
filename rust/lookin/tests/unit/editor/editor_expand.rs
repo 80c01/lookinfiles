@@ -26,11 +26,9 @@ use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR
 use lookin::editor::editor_expand::{editor_expand_claims_key, editor_expand_handle_key, editor_expand_run};
 use lookin::editor::editor_modes_private::EditorModeState;
 use lookin::test_hooks;
-use lookin::vim::vim_engine::{
-    vim_engine_feed, vim_engine_free, vim_engine_get_cursor, vim_engine_mode, vim_engine_new, VimHost, MODE_NORMAL,
-    MODE_VISUAL,
-};
-use lookin::vim::vim_engine_visual::vim_engine_visual_range;
+use gtk4::glib::translate::ToGlibPtr;
+use lookin::vim::vim_engine::{cursor as vim_cursor, feed as vim_feed, mode as vim_mode, VimEngine, MODE_NORMAL, MODE_VISUAL};
+use lookin::vim::vim_engine_visual::selection as vim_selection;
 use lookin::vim::vim_keys::KEY_ESC;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, c_void};
@@ -160,25 +158,10 @@ fn view_window(w: &mut World) -> *mut GtkWidget {
     }
 }
 
-static HOST: VimHost = VimHost {
-    message: None,
-    state_changed: None,
-    cmdline_open: None,
-    ex_command: None,
-    scroll: None,
-    visible_lines: None,
-    clipboard_set: None,
-    file_name: None,
-    goto_definition: None,
-    jump_history: None,
-    keyword_help: None,
-    references: None,
-    diagnostic_step: None,
-    match_pair: None,
-    select_node: None,
-    goto_implementation: None,
-    fold: None,
-};
+/// The engine of the world's Vim tab
+fn engine(w: &World) -> &VimEngine {
+    w.st.vim.as_ref().expect("a Vim engine")
+}
 
 fn world_init(mode: c_int, path: &str, text: &str) -> Box<World> {
     // SAFETY: zeroed as the C test made it (memset); GTK started
@@ -201,7 +184,8 @@ fn world_init(mode: c_int, path: &str, text: &str) -> Box<World> {
         w.st.emacs_mb_echo = ml;
         w.st.vim_cl_echo = ml;
         if mode == EDITOR_MODE_VIM {
-            w.st.vim = vim_engine_new(w.tab.buffer, &HOST, (&mut w.tab as *mut EditorTab).cast());
+            // SAFETY: (from_glib_none) the world's buffer, a GObject
+            w.st.vim = Some(lookin::vim::vim_engine::VimEngine::new(&gtk4::glib::translate::from_glib_none(w.tab.buffer), None));
         }
         w.win = view_window(&mut w);
         fake_lsp::reset();
@@ -231,9 +215,7 @@ fn world_clear(mut w: Box<World>) {
         code_intel_shutdown(&mut w.app);
         glib::ffi::g_list_free(w.app.editors.cast());
         glib::ffi::g_free(w.tab.path.cast());
-        if !w.st.vim.is_null() {
-            vim_engine_free(w.st.vim);
-        }
+        w.st.vim = None; // the engine goes
         g::gtk_window_destroy(w.win.cast());
         drain();
         unref(w.tab.buffer);
@@ -257,11 +239,12 @@ fn sel(w: &World) -> String {
     // SAFETY: the world's buffer and engine
     unsafe {
         let any;
-        if !w.st.vim.is_null() {
-            any = vim_engine_visual_range(w.st.vim, &mut a, &mut b) != 0;
-            if !any {
-                vim_engine_get_cursor(w.st.vim, &mut a);
-            }
+        if let Some(e) = &w.st.vim {
+            let range = vim_selection(e);
+            any = range.is_some();
+            let (s, t) = range.unwrap_or_else(|| (vim_cursor(e), vim_cursor(e)));
+            a = *s.0.to_glib_none().0;
+            b = *t.0.to_glib_none().0;
         } else {
             any = g::gtk_text_buffer_get_selection_bounds(w.tab.buffer, &mut a, &mut b) != 0;
             if !any {
@@ -541,12 +524,12 @@ fn vim() {
         g::gtk_text_buffer_get_iter_at_offset(w.tab.buffer, &mut it, 11);
         g::gtk_text_buffer_place_cursor(w.tab.buffer, &it);
         assert!(run(&mut w, true, 2));
-        assert_eq!(vim_engine_mode(w.st.vim), MODE_VISUAL);
+        assert_eq!(vim_mode(engine(&w)), MODE_VISUAL);
         check_sel(&w, "10-16");
         assert!(run(&mut w, false, 1));
         check_sel(&w, "10-12");
         assert!(run(&mut w, false, 1));
-        assert_eq!(vim_engine_mode(w.st.vim), MODE_NORMAL);
+        assert_eq!(vim_mode(engine(&w)), MODE_NORMAL);
         check_sel(&w, "@11");
         // Up to the whole text and back, each step
         let mut grown = 0;
@@ -563,7 +546,7 @@ fn vim() {
         // Another mode, the engine kept: the buffer's selection, Vim untouched
         w.tab.mode = EDITOR_MODE_NOTEPAD;
         assert!(run(&mut w, true, 1));
-        assert_eq!(vim_engine_mode(w.st.vim), MODE_NORMAL);
+        assert_eq!(vim_mode(engine(&w)), MODE_NORMAL);
         let (mut a, mut b) = (iter(), iter());
         assert_ne!(g::gtk_text_buffer_get_selection_bounds(w.tab.buffer, &mut a, &mut b), 0);
         assert_eq!(g::gtk_text_iter_get_offset(&a), 10);
@@ -580,12 +563,11 @@ fn vim() {
             assert_eq!(g::gtk_text_buffer_get_selection_bounds(w.tab.buffer, &mut x, &mut y), 0);
             assert_eq!(g::gtk_text_iter_get_offset(&x), after);
         }
-        vim_engine_feed(w.st.vim, KEY_ESC);
+        vim_feed(engine(&w), KEY_ESC);
         w.tab.mode = EDITOR_MODE_VIM;
         g::gtk_text_buffer_place_cursor(w.tab.buffer, &it);
         // A Vim tab without its engine: the buffer's selection
-        let engine = w.st.vim;
-        w.st.vim = null_mut();
+        let engine = w.st.vim.take();
         assert!(run(&mut w, true, 1));
         check_sel(&w, "10-12");
         w.st.vim = engine;

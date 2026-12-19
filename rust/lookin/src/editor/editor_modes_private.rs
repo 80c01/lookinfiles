@@ -145,7 +145,7 @@ pub struct EditorModeState {
     pub vim_cl_echo: *mut GtkWidget,
 
     pub vim_sl_showcmd: *mut GtkWidget,
-    pub vim: *mut VimEngine,
+    pub vim: Option<std::rc::Rc<VimEngine>>, // None while zeroed (g_malloc0)
     pub vim_cl_setting: Gboolean,
     pub vim_cl_ctrl_r: Gboolean,
     pub vim_echo_sticky: Gboolean,

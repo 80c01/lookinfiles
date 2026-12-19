@@ -22,8 +22,6 @@ use std::ffi::c_int;
 
 /// Text of lines l1..l2 with a final newline (register format)
 ///
-/// # Safety (every function)
-/// `e` is a live engine.
 fn lines_text(e: &VimEngine, l1: c_int, l2: c_int) -> Vec<u8> {
     let s = iter_line(e, l1);
     let mut t = iter_line(e, l2);

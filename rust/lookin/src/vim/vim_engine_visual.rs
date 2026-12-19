@@ -1,5 +1,7 @@
 //! Vim engine: Visual mode selection and its commands (vim_engine_visual.c)
 
+#![forbid(unsafe_code)]
+
 use super::vim_engine::*;
 use gtk4::prelude::*;
 use super::vim_engine_ex::cmdline_open;
@@ -12,7 +14,6 @@ use super::vim_motion::{clamp_normal, line_end, set_vcol, vcol, vcol_end};
 use super::vim_motion_textobj::textobj;
 use super::vim_parse::VimCmd;
 use super::vim_text::{at_mark, end_of, push_char, It};
-use gtk4::ffi as gtk;
 use std::ffi::c_int;
 
 // ---------------------------------------------------------------------------
@@ -229,34 +230,12 @@ fn record_visual_dot(e: &VimEngine, cmd: &VimCmd, r: &VimRange, mode: c_int) {
     }
 }
 
-/// # Safety
-/// `e` NULL or an engine; `start` and `end` GtkTextIters.
-pub unsafe extern "C" fn vim_engine_visual_range(e: E, start: *mut gtk::GtkTextIter, end: *mut gtk::GtkTextIter) -> crate::glib::Gboolean {
-    // SAFETY: e is NULL or a live engine (caller's contract)
-    let Some((s, t)) = unsafe { e.as_ref() }.and_then(selection) else { return 0 };
-    // SAFETY: start and end are GtkTextIters (caller's contract)
-    unsafe {
-        *start = s.raw();
-        *end = t.raw();
-    }
-    1
-}
-
 /// The Visual selection [start, end) (None: not in Visual mode)
 pub fn selection(e: &VimEngine) -> Option<(It, It)> {
     if !is_visual(e.mode.get()) || e.vis_anchor.borrow().is_none() {
         return None;
     }
     Some(visual_bounds(e))
-}
-
-/// # Safety
-/// `e` NULL or an engine; `start` and `end` iterators of its buffer.
-pub unsafe extern "C" fn vim_engine_select(e: E, start: *const gtk::GtkTextIter, end: *const gtk::GtkTextIter) {
-    // SAFETY: e is NULL or a live engine; start and end iterators of its buffer (caller's contract)
-    if let Some(e) = unsafe { e.as_ref() } {
-        select(e, &unsafe { It::of(start) }, &unsafe { It::of(end) });
-    }
 }
 
 /// Select [start, end) in Visual mode
@@ -281,11 +260,7 @@ pub fn select(e: &VimEngine, start: &It, end: &It) {
 fn visual_text_object(e: &VimEngine, cmd: &VimCmd) {
     if cmd.key[1] == b'n' as u32 {
         // an / in: the syntax node around the selection, or back (host)
-        let done = match e.host.get().select_node {
-            // SAFETY: the host's callback with its data
-            Some(f) => (unsafe { f(e.hd.get(), (cmd.key[0] == b'a' as u32) as crate::glib::Gboolean, count1(cmd)) }) != 0,
-            None => false,
-        };
+        let done = host(e).select_node(cmd.key[0] == b'a' as u32, count1(cmd));
         if !done {
             beep(e);
         }
@@ -423,17 +398,14 @@ pub fn exec_visual(e: &VimEngine, cmd: &VimCmd) {
         return;
     }
     if kk == k(b'z') {
-        if let Some(f) = e.host.get().scroll {
-            let how = if k1 == k(b't') {
-                SCROLL_CURSOR_TOP
-            } else if k1 == k(b'b') {
-                SCROLL_CURSOR_BOTTOM
-            } else {
-                SCROLL_CURSOR_CENTER
-            };
-            // SAFETY: the host's callback with its data
-            unsafe { f(e.hd.get(), how, 0) };
-        }
+        let how = if k1 == k(b't') {
+            SCROLL_CURSOR_TOP
+        } else if k1 == k(b'b') {
+            SCROLL_CURSOR_BOTTOM
+        } else {
+            SCROLL_CURSOR_CENTER
+        };
+        host(e).scroll(how, 0);
         return;
     }
     if [b'e', b'y', b'd', b'u', b'f', b'b'].iter().any(|&c| kk == ctrl(c)) {

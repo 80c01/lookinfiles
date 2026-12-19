@@ -33,7 +33,6 @@ use lookin::editor::editor_modes::*;
 use lookin::editor::editor_modes_private::{EditorModeState, EMACS_MINI_GOTO_LINE, EMACS_MINI_NONE,
                                            EMACS_PREFIX_CTRL_X, EMACS_PREFIX_NONE, ORG_PREFIX_C_C, ORG_PREFIX_NONE};
 use lookin::editor::editor_watch::{editor_watch_check_tab, editor_watch_free, editor_watch_record};
-use lookin::vim::vim_engine::vim_engine_options;
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::path::PathBuf;
@@ -1364,7 +1363,8 @@ fn watch_hooks() {
         // Vim with 'noautoread': not reloaded, said on its command line; with
         // 'autoread': reloaded
         editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_VIM);
-        (*vim_engine_options((*st).vim)).autoread = 0;
+        let o = &(*st).vim.as_ref().unwrap().opt;
+        o.set(lookin::vim::vim_engine::VimOptions { autoread: 0, ..o.get() });
         set_contents(&path, "newest\n");
         let later5 = glib::ffi::g_date_time_add_seconds(now, 40.0);
         set_mtime(f, info, later5);
@@ -1372,7 +1372,7 @@ fn watch_hooks() {
         editor_watch_check_tab(w.app, t, 1);
         assert_text(&w, "newer");
         assert_ne!(label((*st).vim_cl_echo), "-");
-        (*vim_engine_options((*st).vim)).autoread = 1;
+        o.set(lookin::vim::vim_engine::VimOptions { autoread: 1, ..o.get() });
         let later6 = glib::ffi::g_date_time_add_seconds(now, 50.0);
         set_mtime(f, info, later6);
         editor_watch_check_tab(w.app, t, 0);

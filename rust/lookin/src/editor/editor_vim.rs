@@ -31,13 +31,9 @@ use crate::editor::editor_watch::{editor_watch_check_tab, editor_watch_disk_chan
 use crate::explorer::nav_keys;
 use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::theme::palette::{palette_color, PAL_HIGHLIGHT, PAL_HIGHLIGHT_FG};
-use crate::vim::vim_engine::{vim_engine_cancel_pending, vim_engine_feed, vim_engine_free, vim_engine_get_cursor,
-                             vim_engine_get_host_data, vim_engine_mode, vim_engine_mode_label, vim_engine_new,
-                             vim_engine_options, vim_engine_pending_keys, vim_engine_recording, vim_engine_reset,
-                             vim_engine_set_host_data, VimHost};
-use crate::vim::vim_engine_ex::{vim_engine_cmdline_cancel, vim_engine_cmdline_changed, vim_engine_cmdline_history,
-                                vim_engine_cmdline_matches, vim_engine_cmdline_submit};
-use crate::vim::vim_engine_state::{vim_engine_clipboard_changed, vim_engine_register};
+use crate::vim::vim_engine::{self as engine, VimHost};
+use crate::vim::vim_engine_ex::{cmdline_cancel, cmdline_changed, cmdline_history, cmdline_matches, cmdline_submit};
+use crate::vim::vim_engine_state::{clipboard_changed, register};
 use crate::vim::vim_keys::{ctrl, vim_key_from_gdk};
 use crate::widgets::color_column::{color_column_get, color_column_set};
 use crate::widgets::diff_gutter::diff_gutter_get_line_numbers;
@@ -48,9 +44,10 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use gtk4::pango::ffi as pango;
-use gtk4::glib::translate::IntoGlib;
+use gtk4::glib::translate::{IntoGlib, ToGlibPtr, ToGlibPtrMut};
 use gtk4::prelude::*;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
 
@@ -92,6 +89,25 @@ unsafe fn state_of(tab: *mut EditorTab) -> *mut EditorModeState {
     (*tab).mode_state.cast()
 }
 
+/// The engine of a mode state (a clone: the host may release it while it
+/// runs)
+unsafe fn engine_of(st: *mut EditorModeState) -> Option<Rc<VimEngine>> {
+    if st.is_null() {
+        None
+    } else {
+        (*st).vim.clone()
+    }
+}
+
+/// The engine of a tab, if it has one
+unsafe fn tab_engine(tab: *mut EditorTab) -> Option<Rc<VimEngine>> {
+    if tab.is_null() || (*tab).mode_state.is_null() {
+        None
+    } else {
+        engine_of(state_of(tab))
+    }
+}
+
 unsafe fn set_echo(tab: *mut EditorTab, msg: *const c_char, error: bool) {
     if tab.is_null() || (*tab).mode_state.is_null() {
         return;
@@ -128,27 +144,20 @@ pub unsafe extern "C" fn vim_echo_error(tab: *mut EditorTab, msg: *const c_char)
 /// # Safety
 /// `tab` is NULL or an editor tab.
 pub unsafe extern "C" fn vim_autoread_enabled(tab: *mut EditorTab) -> Gboolean {
-    if tab.is_null() || (*tab).mode_state.is_null() || (*state_of(tab)).vim.is_null() {
-        return TRUE;
-    }
-    (*vim_engine_options((*state_of(tab)).vim)).autoread
+    tab_engine(tab).is_none_or(|e| e.opt.get().autoread != FALSE) as Gboolean
 }
 
 /// # Safety
 /// `tab` is NULL or an editor tab.
 pub unsafe extern "C" fn vim_fixeol_enabled(tab: *mut EditorTab) -> Gboolean {
-    if tab.is_null() || (*tab).mode_state.is_null() || (*state_of(tab)).vim.is_null() {
-        return FALSE;
-    }
-    (*vim_engine_options((*state_of(tab)).vim)).fixendofline
+    tab_engine(tab).is_some_and(|e| e.opt.get().fixendofline != FALSE) as Gboolean
 }
 
 /// # Safety
 /// `tab` is an editor tab, `it` an iterator to set.
 pub unsafe extern "C" fn vim_cursor_get(tab: *mut EditorTab, it: *mut GtkTextIter) {
-    let st = state_of(tab);
-    if !st.is_null() && !(*st).vim.is_null() {
-        vim_engine_get_cursor((*st).vim, it);
+    if let Some(e) = engine_of(state_of(tab)) {
+        *it = *engine::cursor(&e).0.to_glib_none().0;
     } else {
         gtk::gtk_text_buffer_get_iter_at_mark((*tab).buffer, it, gtk::gtk_text_buffer_get_insert((*tab).buffer));
     }
@@ -157,11 +166,8 @@ pub unsafe extern "C" fn vim_cursor_get(tab: *mut EditorTab, it: *mut GtkTextIte
 /// # Safety
 /// `tab` is an editor tab.
 pub unsafe extern "C" fn vim_is_inserting(tab: *mut EditorTab) -> Gboolean {
-    let st = state_of(tab);
-    if st.is_null() || (*st).vim.is_null() {
-        return FALSE;
-    }
-    let m = vim_engine_mode((*st).vim);
+    let Some(e) = engine_of(state_of(tab)) else { return FALSE };
+    let m = engine::mode(&e);
     (m == VIM_MODE_INSERT || m == VIM_MODE_REPLACE) as Gboolean
 }
 
@@ -169,8 +175,8 @@ pub unsafe extern "C" fn vim_is_inserting(tab: *mut EditorTab) -> Gboolean {
 // Status line
 // ---------------------------------------------------------------------------
 
-unsafe fn badge_text(m: c_int, label: *const c_char) -> &'static CStr {
-    let insert_label = !libc::strstr(label, c"(insert)".as_ptr()).is_null();
+fn badge_text(m: c_int, label: &str) -> &'static CStr {
+    let insert_label = label.contains("(insert)");
     match m {
         VIM_MODE_INSERT => {
             if insert_label {
@@ -316,81 +322,80 @@ unsafe fn hide_cmdline(st: *mut EditorModeState) {
     gtk::gtk_widget_set_visible((*st).vim_cl_echo, TRUE);
 }
 
-unsafe extern "C" fn on_state_changed(data: *mut c_void) {
-    let tab: *mut EditorTab = data.cast();
-    let st = state_of(tab);
-    if st.is_null() || (*st).vim.is_null() {
-        return;
-    }
-    let m = vim_engine_mode((*st).vim);
-    let label = vim_engine_mode_label((*st).vim);
-    const CLASSES: [&CStr; 5] =
-        [c"vim-mode-normal", c"vim-mode-insert", c"vim-mode-replace", c"vim-mode-visual", c"vim-mode-command"];
-    for c in CLASSES {
-        gtk::gtk_widget_remove_css_class((*st).vim_sl_mode, c.as_ptr());
-        gtk::gtk_widget_remove_css_class((*st).vim_sl_ruler, c.as_ptr());
-    }
-    gtk::gtk_widget_add_css_class((*st).vim_sl_mode, badge_class(m).as_ptr());
-    gtk::gtk_widget_add_css_class((*st).vim_sl_ruler, badge_class(m).as_ptr());
-    gtk::gtk_label_set_text((*st).vim_sl_mode.cast(), badge_text(m, label).as_ptr());
-
-    let pending = vim_engine_pending_keys((*st).vim);
-    let rec = vim_engine_recording((*st).vim);
-    let showcmd = if rec != 0 {
-        glib::g_strdup_printf(c"recording @%c  %s".as_ptr(), rec as u8 as c_char as c_int, pending)
-    } else {
-        glib::g_strdup(pending)
-    };
-    gtk::gtk_label_set_text((*st).vim_sl_showcmd.cast(), showcmd);
-    glib::g_free(showcmd.cast());
-    glib::g_free(pending.cast());
-
-    if m != VIM_MODE_CMDLINE && gtk::gtk_widget_get_visible((*st).vim_cl_entry) != FALSE {
-        hide_cmdline(st);
-        if !(*tab).view.is_null() {
-            gtk::gtk_widget_grab_focus((*tab).view);
+fn on_state_changed(data: *mut c_void) {
+    // SAFETY: data is the hosting tab (TabHost), open while it hosts
+    unsafe {
+        let tab: *mut EditorTab = data.cast();
+        let st = state_of(tab);
+        let Some(e) = engine_of(st) else { return };
+        let m = engine::mode(&e);
+        let label = engine::mode_label(&e);
+        const CLASSES: [&CStr; 5] =
+            [c"vim-mode-normal", c"vim-mode-insert", c"vim-mode-replace", c"vim-mode-visual", c"vim-mode-command"];
+        for c in CLASSES {
+            gtk::gtk_widget_remove_css_class((*st).vim_sl_mode, c.as_ptr());
+            gtk::gtk_widget_remove_css_class((*st).vim_sl_ruler, c.as_ptr());
         }
+        gtk::gtk_widget_add_css_class((*st).vim_sl_mode, badge_class(m).as_ptr());
+        gtk::gtk_widget_add_css_class((*st).vim_sl_ruler, badge_class(m).as_ptr());
+        gtk::gtk_label_set_text((*st).vim_sl_mode.cast(), badge_text(m, label).as_ptr());
+
+        let pending = engine::pending_keys(&e);
+        let rec = e.rec_reg.get();
+        let showcmd = if rec != 0 {
+            crate::vim_cat!(b"recording @", [rec as u8], b"  ", pending)
+        } else {
+            pending
+        };
+        let showcmd = crate::glib::cstring(&showcmd);
+        gtk::gtk_label_set_text((*st).vim_sl_showcmd.cast(), showcmd.as_ptr());
+
+        if m != VIM_MODE_CMDLINE && gtk::gtk_widget_get_visible((*st).vim_cl_entry) != FALSE {
+            hide_cmdline(st);
+            if !(*tab).view.is_null() {
+                gtk::gtk_widget_grab_focus((*tab).view);
+            }
+        }
+        let inserting = m == VIM_MODE_INSERT || m == VIM_MODE_REPLACE;
+        if ((*st).emacs_block_on != FALSE) == inserting {
+            emacs_block_cursor_set(tab, (!inserting) as Gboolean);
+        }
+        gtk::gtk_text_view_set_overwrite((*tab).view.cast(), (m == VIM_MODE_REPLACE) as Gboolean);
+        // After zt, zz or zb the cursor is on screen; their scroll may still wait
+        // for the text to be measured, and this one would replace it
+        let placed = (*st).vim_cursor_placed != FALSE;
+        (*st).vim_cursor_placed = FALSE;
+        if m != VIM_MODE_CMDLINE && !placed {
+            gtk::gtk_text_view_scroll_mark_onscreen((*tab).view.cast(), gtk::gtk_text_buffer_get_insert((*tab).buffer));
+        }
+        editor_modes_update_status(tab);
     }
-    let inserting = m == VIM_MODE_INSERT || m == VIM_MODE_REPLACE;
-    if ((*st).emacs_block_on != FALSE) == inserting {
-        emacs_block_cursor_set(tab, (!inserting) as Gboolean);
-    }
-    gtk::gtk_text_view_set_overwrite((*tab).view.cast(), (m == VIM_MODE_REPLACE) as Gboolean);
-    // After zt, zz or zb the cursor is on screen; their scroll may still wait
-    // for the text to be measured, and this one would replace it
-    let placed = (*st).vim_cursor_placed != FALSE;
-    (*st).vim_cursor_placed = FALSE;
-    if m != VIM_MODE_CMDLINE && !placed {
-        gtk::gtk_text_view_scroll_mark_onscreen((*tab).view.cast(), gtk::gtk_text_buffer_get_insert((*tab).buffer));
-    }
-    editor_modes_update_status(tab);
 }
 
 // ---------------------------------------------------------------------------
 // Host callbacks
 // ---------------------------------------------------------------------------
 
-unsafe extern "C" fn on_message(data: *mut c_void, text: *const c_char, error: Gboolean) {
-    set_echo(data.cast(), text, error != FALSE);
-}
-
-unsafe extern "C" fn on_cmdline_open(data: *mut c_void, prompt: u32, text: *const c_char) {
-    let tab: *mut EditorTab = data.cast();
-    let st = state_of(tab);
-    let mut p = [0 as c_char; 8];
-    glib::g_unichar_to_utf8(prompt, p.as_mut_ptr());
-    gtk::gtk_label_set_text((*st).vim_cl_prompt.cast(), p.as_ptr());
-    (*st).vim_cl_setting = TRUE;
-    gtk::gtk_editable_set_text((*st).vim_cl_entry.cast(), if text.is_null() { c"".as_ptr() } else { text });
-    (*st).vim_cl_setting = FALSE;
-    glib::g_free((*st).vim_hist_prefix.cast());
-    (*st).vim_hist_prefix = null_mut();
-    wild_clear(st);
-    gtk::gtk_widget_set_visible((*st).vim_cl_echo, FALSE);
-    gtk::gtk_widget_set_visible((*st).vim_cl_prompt, TRUE);
-    gtk::gtk_widget_set_visible((*st).vim_cl_entry, TRUE);
-    gtk::gtk_widget_grab_focus((*st).vim_cl_entry);
-    gtk::gtk_editable_set_position((*st).vim_cl_entry.cast(), -1);
+fn on_cmdline_open(data: *mut c_void, prompt: u32, text: *const c_char) {
+    // SAFETY: data is the hosting tab (TabHost), open while it hosts
+    unsafe {
+        let tab: *mut EditorTab = data.cast();
+        let st = state_of(tab);
+        let mut p = [0 as c_char; 8];
+        glib::g_unichar_to_utf8(prompt, p.as_mut_ptr());
+        gtk::gtk_label_set_text((*st).vim_cl_prompt.cast(), p.as_ptr());
+        (*st).vim_cl_setting = TRUE;
+        gtk::gtk_editable_set_text((*st).vim_cl_entry.cast(), if text.is_null() { c"".as_ptr() } else { text });
+        (*st).vim_cl_setting = FALSE;
+        glib::g_free((*st).vim_hist_prefix.cast());
+        (*st).vim_hist_prefix = null_mut();
+        wild_clear(st);
+        gtk::gtk_widget_set_visible((*st).vim_cl_echo, FALSE);
+        gtk::gtk_widget_set_visible((*st).vim_cl_prompt, TRUE);
+        gtk::gtk_widget_set_visible((*st).vim_cl_entry, TRUE);
+        gtk::gtk_widget_grab_focus((*st).vim_cl_entry);
+        gtk::gtk_editable_set_position((*st).vim_cl_entry.cast(), -1);
+    }
 }
 
 /// As Vim counts them: the file's lines and bytes, final line break included
@@ -572,180 +577,194 @@ unsafe fn set_view_option(tab: *mut EditorTab, arg: *const c_char) -> Gboolean {
     FALSE
 }
 
-unsafe extern "C" fn on_ex_command(data: *mut c_void, name: *const c_char, bang: Gboolean, args: *const c_char,
+fn on_ex_command(data: *mut c_void, name: *const c_char, bang: Gboolean, args: *const c_char,
                                    error: *mut *mut c_char) -> Gboolean {
-    let tab: *mut EditorTab = data.cast();
-    let app = (*tab).app;
-    let bang = bang != FALSE;
-    if eq(name, c"set") {
-        return set_view_option(tab, args);
-    }
-    if editor_mx_run_ex(tab, crate::glib::cstr(name).unwrap_or_default()) {
-        return TRUE; // :Symbols, :References, :Format...
-    }
-    if eq(name, c"Env") {
-        return editor_latex_env_command(tab, args, error);
-    }
-    if eq(name, c"tag") {
-        // :tag {name}: its definition; :tag! {name}: its declaration
-        code_nav_goto_symbol(app, tab, args, bang as Gboolean, message_fn());
-        return TRUE;
-    }
-    if eq_any(name, &[c"write", c"update", c"wall"]) {
-        if *name == b'u' as c_char && gtk::gtk_text_buffer_get_modified((*tab).buffer) == FALSE {
+    // SAFETY: data is the hosting tab (TabHost), open while it hosts
+    unsafe {
+        let tab: *mut EditorTab = data.cast();
+        let app = (*tab).app;
+        let bang = bang != FALSE;
+        if eq(name, c"set") {
+            return set_view_option(tab, args);
+        }
+        if editor_mx_run_ex(tab, crate::glib::cstr(name).unwrap_or_default()) {
+            return TRUE; // :Symbols, :References, :Format...
+        }
+        if eq(name, c"Env") {
+            return editor_latex_env_command(tab, args, error);
+        }
+        if eq(name, c"tag") {
+            // :tag {name}: its definition; :tag! {name}: its declaration
+            code_nav_goto_symbol(app, tab, args, bang as Gboolean, message_fn());
             return TRUE;
         }
-        save_tab(tab, args, bang, error);
-        return TRUE;
-    }
-    if eq(name, c"saveas") {
-        if *args == 0 {
-            set_error(error, glib::g_strdup(c"E471: Argument required".as_ptr()));
-        } else {
-            editor_save_tab_as(app, tab, args);
-        }
-        return TRUE;
-    }
-    if eq_any(name, &[c"wq", c"wqall", c"xit", c"xall"]) {
-        let needed = *name == b'w' as c_char || gtk::gtk_text_buffer_get_modified((*tab).buffer) != FALSE;
-        if needed && !save_tab(tab, args, bang, error) {
-            return TRUE;
-        }
-        close_tab(tab, true, error);
-        return TRUE;
-    }
-    if eq_any(name, &[c"split", c"vsplit"]) {
-        if *args != 0 {
-            set_error(error, glib::g_strdup(c"E488: Trailing characters (the split view shows this file)".as_ptr()));
-            return TRUE;
-        }
-        defer_split(tab, if *name == b'v' as c_char { EDITOR_MOVE_RIGHT } else { EDITOR_MOVE_DOWN });
-        return TRUE;
-    }
-    if eq(name, c"only") {
-        only_view(tab);
-        return TRUE;
-    }
-    if eq_any(name, &[c"quit", c"qall", c"close"]) {
-        close_tab(tab, bang, error);
-        return TRUE;
-    }
-    if eq(name, c"checktime") {
-        editor_watch_check_tab(app, tab, TRUE);
-        return TRUE;
-    }
-    if eq(name, c"edit") {
-        if *args == 0 {
-            if !bang && gtk::gtk_text_buffer_get_modified((*tab).buffer) != FALSE {
-                set_error(error, glib::g_strdup(c"E37: No write since last change (add ! to override)".as_ptr()));
+        if eq_any(name, &[c"write", c"update", c"wall"]) {
+            if *name == b'u' as c_char && gtk::gtk_text_buffer_get_modified((*tab).buffer) == FALSE {
                 return TRUE;
             }
-            if editor_watch_reload_tab(app, tab, FALSE, error) != FALSE {
-                let msg = glib::g_strdup_printf(c"\"%s\" reloaded".as_ptr(),
-                                                if (*tab).name.is_null() { c"".as_ptr() } else { (*tab).name });
-                vim_echo(tab, msg);
-                glib::g_free(msg.cast());
+            save_tab(tab, args, bang, error);
+            return TRUE;
+        }
+        if eq(name, c"saveas") {
+            if *args == 0 {
+                set_error(error, glib::g_strdup(c"E471: Argument required".as_ptr()));
+            } else {
+                editor_save_tab_as(app, tab, args);
             }
             return TRUE;
         }
-        let full = if glib::g_path_is_absolute(args) != FALSE {
-            glib::g_strdup(args)
-        } else {
-            let dir = if (*tab).path.is_null() { glib::g_strdup((*app).base_dir) } else { glib::g_path_get_dirname((*tab).path) };
-            let f = glib::g_build_filename(dir, args, null::<c_char>());
-            glib::g_free(dir.cast());
-            f
-        };
-        let base = glib::g_path_get_basename(full);
-        editor_open_file(app, base, full);
-        glib::g_free(base.cast());
-        glib::g_free(full.cast());
-        return TRUE;
+        if eq_any(name, &[c"wq", c"wqall", c"xit", c"xall"]) {
+            let needed = *name == b'w' as c_char || gtk::gtk_text_buffer_get_modified((*tab).buffer) != FALSE;
+            if needed && !save_tab(tab, args, bang, error) {
+                return TRUE;
+            }
+            close_tab(tab, true, error);
+            return TRUE;
+        }
+        if eq_any(name, &[c"split", c"vsplit"]) {
+            if *args != 0 {
+                set_error(error, glib::g_strdup(c"E488: Trailing characters (the split view shows this file)".as_ptr()));
+                return TRUE;
+            }
+            defer_split(tab, if *name == b'v' as c_char { EDITOR_MOVE_RIGHT } else { EDITOR_MOVE_DOWN });
+            return TRUE;
+        }
+        if eq(name, c"only") {
+            only_view(tab);
+            return TRUE;
+        }
+        if eq_any(name, &[c"quit", c"qall", c"close"]) {
+            close_tab(tab, bang, error);
+            return TRUE;
+        }
+        if eq(name, c"checktime") {
+            editor_watch_check_tab(app, tab, TRUE);
+            return TRUE;
+        }
+        if eq(name, c"edit") {
+            if *args == 0 {
+                if !bang && gtk::gtk_text_buffer_get_modified((*tab).buffer) != FALSE {
+                    set_error(error, glib::g_strdup(c"E37: No write since last change (add ! to override)".as_ptr()));
+                    return TRUE;
+                }
+                if editor_watch_reload_tab(app, tab, FALSE, error) != FALSE {
+                    let msg = glib::g_strdup_printf(c"\"%s\" reloaded".as_ptr(),
+                                                    if (*tab).name.is_null() { c"".as_ptr() } else { (*tab).name });
+                    vim_echo(tab, msg);
+                    glib::g_free(msg.cast());
+                }
+                return TRUE;
+            }
+            let full = if glib::g_path_is_absolute(args) != FALSE {
+                glib::g_strdup(args)
+            } else {
+                let dir = if (*tab).path.is_null() { glib::g_strdup((*app).base_dir) } else { glib::g_path_get_dirname((*tab).path) };
+                let f = glib::g_build_filename(dir, args, null::<c_char>());
+                glib::g_free(dir.cast());
+                f
+            };
+            let base = glib::g_path_get_basename(full);
+            editor_open_file(app, base, full);
+            glib::g_free(base.cast());
+            glib::g_free(full.cast());
+            return TRUE;
+        }
+        if eq_any(name, &[c"tabnext", c"tabprevious"]) {
+            editor_modes_step_tab(tab, if *name.add(3) == b'n' as c_char { 1 } else { -1 });
+            return TRUE;
+        }
+        FALSE
     }
-    if eq_any(name, &[c"tabnext", c"tabprevious"]) {
-        editor_modes_step_tab(tab, if *name.add(3) == b'n' as c_char { 1 } else { -1 });
-        return TRUE;
-    }
-    FALSE
 }
 
 /// gd, gD, Ctrl-]: the code navigation lookup in code files
-unsafe extern "C" fn on_goto_definition(data: *mut c_void, _word: *const c_char, declaration: Gboolean) -> Gboolean {
-    // code_nav reads the identifier at the cursor itself
-    let tab: *mut EditorTab = data.cast();
-    if code_nav_is_code(tab) == FALSE {
-        return FALSE;
+fn on_goto_definition(data: *mut c_void, declaration: Gboolean) -> Gboolean {
+    // SAFETY: data is the hosting tab (TabHost), open while it hosts
+    unsafe {
+        // code_nav reads the identifier at the cursor itself
+        let tab: *mut EditorTab = data.cast();
+        if code_nav_is_code(tab) == FALSE {
+            return FALSE;
+        }
+        code_nav_goto_definition((*tab).app, tab, declaration, message_fn())
     }
-    code_nav_goto_definition((*tab).app, tab, declaration, message_fn())
-}
-
-/// Visual an / in: expand / shrink the selection
-unsafe extern "C" fn on_select_node(data: *mut c_void, grow: Gboolean, count: c_int) -> Gboolean {
-    editor_expand_run(data.cast(), grow, count)
 }
 
 /// gi / gy: the implementations / the type definition in code files
-unsafe extern "C" fn on_goto_implementation(data: *mut c_void, type_definition: Gboolean) -> Gboolean {
-    let tab: *mut EditorTab = data.cast();
-    (code_nav_is_code(tab) != FALSE
-     && code_goto_implementation((*tab).app, tab, type_definition, message_fn()) != FALSE) as Gboolean
+fn on_goto_implementation(data: *mut c_void, type_definition: Gboolean) -> Gboolean {
+    // SAFETY: data is the hosting tab (TabHost), open while it hosts
+    unsafe {
+        let tab: *mut EditorTab = data.cast();
+        (code_nav_is_code(tab) != FALSE
+         && code_goto_implementation((*tab).app, tab, type_definition, message_fn()) != FALSE) as Gboolean
+    }
 }
 
 /// K: the help card of the identifier under the cursor
-unsafe extern "C" fn on_keyword_help(data: *mut c_void, _word: *const c_char) -> Gboolean {
-    let tab: *mut EditorTab = data.cast();
-    if code_nav_is_code(tab) == FALSE {
-        return FALSE;
+fn on_keyword_help(data: *mut c_void) -> Gboolean {
+    // SAFETY: data is the hosting tab (TabHost), open while it hosts
+    unsafe {
+        let tab: *mut EditorTab = data.cast();
+        if code_nav_is_code(tab) == FALSE {
+            return FALSE;
+        }
+        code_help_show((*tab).app, tab);
+        TRUE
     }
-    code_help_show((*tab).app, tab);
-    TRUE
 }
 
 /// gr: the References tab
-unsafe extern "C" fn on_references(data: *mut c_void) -> Gboolean {
-    let tab: *mut EditorTab = data.cast();
-    code_refs_find((*tab).app, tab, message_fn())
+fn on_references(data: *mut c_void) -> Gboolean {
+    // SAFETY: data is the hosting tab (TabHost), open while it hosts
+    unsafe {
+        let tab: *mut EditorTab = data.cast();
+        code_refs_find((*tab).app, tab, message_fn())
+    }
 }
 
 /// ]d / [d: next / previous diagnostic in the file
-unsafe extern "C" fn on_diagnostic_step(data: *mut c_void, forward: Gboolean) -> Gboolean {
-    let tab: *mut EditorTab = data.cast();
-    code_problems_step((*tab).app, tab, forward, message_fn())
-}
-
-/// %: the \begin / \end of a LaTeX environment
-unsafe extern "C" fn on_match_pair(data: *mut c_void, pos: *mut GtkTextIter) -> Gboolean {
-    editor_latex_match_pair(data.cast(), pos)
+fn on_diagnostic_step(data: *mut c_void, forward: Gboolean) -> Gboolean {
+    // SAFETY: data is the hosting tab (TabHost), open while it hosts
+    unsafe {
+        let tab: *mut EditorTab = data.cast();
+        code_problems_step((*tab).app, tab, forward, message_fn())
+    }
 }
 
 /// za zc zo zA zC zO zM zR zj zk: the tab's folds
-unsafe extern "C" fn on_fold(data: *mut c_void, command: u32) -> Gboolean {
-    const KEYS: [(u8, c_int); 10] = [(b'a', EDITOR_FOLD_TOGGLE),
-                                     (b'c', EDITOR_FOLD_CLOSE),
-                                     (b'o', EDITOR_FOLD_OPEN),
-                                     (b'A', EDITOR_FOLD_TOGGLE_ALL_LEVELS),
-                                     (b'C', EDITOR_FOLD_CLOSE_ALL_LEVELS),
-                                     (b'O', EDITOR_FOLD_OPEN_ALL_LEVELS),
-                                     (b'M', EDITOR_FOLD_CLOSE_EVERYTHING),
-                                     (b'R', EDITOR_FOLD_OPEN_EVERYTHING),
-                                     (b'j', EDITOR_FOLD_NEXT),
-                                     (b'k', EDITOR_FOLD_PREVIOUS)];
-    for (k, action) in KEYS {
-        if k as u32 == command {
-            return editor_fold_run(data.cast(), action);
+fn on_fold(data: *mut c_void, command: u32) -> Gboolean {
+    // SAFETY: data is the hosting tab (TabHost), open while it hosts
+    unsafe {
+        const KEYS: [(u8, c_int); 10] = [(b'a', EDITOR_FOLD_TOGGLE),
+                                         (b'c', EDITOR_FOLD_CLOSE),
+                                         (b'o', EDITOR_FOLD_OPEN),
+                                         (b'A', EDITOR_FOLD_TOGGLE_ALL_LEVELS),
+                                         (b'C', EDITOR_FOLD_CLOSE_ALL_LEVELS),
+                                         (b'O', EDITOR_FOLD_OPEN_ALL_LEVELS),
+                                         (b'M', EDITOR_FOLD_CLOSE_EVERYTHING),
+                                         (b'R', EDITOR_FOLD_OPEN_EVERYTHING),
+                                         (b'j', EDITOR_FOLD_NEXT),
+                                         (b'k', EDITOR_FOLD_PREVIOUS)];
+        for (k, action) in KEYS {
+            if k as u32 == command {
+                return editor_fold_run(data.cast(), action);
+            }
         }
+        FALSE
     }
-    FALSE
 }
 
 /// Ctrl-O / Tab past the buffer's jump list: the history across files
-unsafe extern "C" fn on_jump_history(data: *mut c_void, older: Gboolean) -> Gboolean {
-    let tab: *mut EditorTab = data.cast();
-    let app = (*tab).app;
-    if older != FALSE {
-        code_nav_back(app, tab, message_fn())
-    } else {
-        code_nav_forward(app, tab, message_fn())
+fn on_jump_history(data: *mut c_void, older: Gboolean) -> Gboolean {
+    // SAFETY: data is the hosting tab (TabHost), open while it hosts
+    unsafe {
+        let tab: *mut EditorTab = data.cast();
+        let app = (*tab).app;
+        if older != FALSE {
+            code_nav_back(app, tab, message_fn())
+        } else {
+            code_nav_forward(app, tab, message_fn())
+        }
     }
 }
 
@@ -761,68 +780,80 @@ unsafe fn line_height(tab: *mut EditorTab) -> c_int {
     }
 }
 
-unsafe extern "C" fn on_scroll(data: *mut c_void, how: c_int, lines: c_int) {
-    let tab: *mut EditorTab = data.cast();
-    let v: *mut gtk::GtkTextView = (*tab).view.cast();
-    let ins = gtk::gtk_text_buffer_get_insert((*tab).buffer);
-    let st = state_of(tab);
-    if !st.is_null() {
-        (*st).vim_cursor_placed = (how != VIM_SCROLL_LINES) as Gboolean;
-    }
-    match how {
-        VIM_SCROLL_CURSOR_CENTER => gtk::gtk_text_view_scroll_to_mark(v, ins, 0.0, TRUE, 0.0, 0.5),
-        VIM_SCROLL_CURSOR_TOP => gtk::gtk_text_view_scroll_to_mark(v, ins, 0.0, TRUE, 0.0, 0.0),
-        VIM_SCROLL_CURSOR_BOTTOM => gtk::gtk_text_view_scroll_to_mark(v, ins, 0.0, TRUE, 0.0, 1.0),
-        VIM_SCROLL_LINES => {
-            let adj = gtk::gtk_scrolled_window_get_vadjustment((*tab).scroll.cast());
-            if adj.is_null() {
-                return;
-            }
-            let value = gtk::gtk_adjustment_get_value(adj) + lines as f64 * line_height(tab) as f64;
-            let max = gtk::gtk_adjustment_get_upper(adj) - gtk::gtk_adjustment_get_page_size(adj);
-            gtk::gtk_adjustment_set_value(adj, value.clamp(0.0, max.max(0.0)));
+fn on_scroll(data: *mut c_void, how: c_int, lines: c_int) {
+    // SAFETY: data is the hosting tab (TabHost), open while it hosts
+    unsafe {
+        let tab: *mut EditorTab = data.cast();
+        let v: *mut gtk::GtkTextView = (*tab).view.cast();
+        let ins = gtk::gtk_text_buffer_get_insert((*tab).buffer);
+        let st = state_of(tab);
+        if !st.is_null() {
+            (*st).vim_cursor_placed = (how != VIM_SCROLL_LINES) as Gboolean;
         }
-        _ => {}
+        match how {
+            VIM_SCROLL_CURSOR_CENTER => gtk::gtk_text_view_scroll_to_mark(v, ins, 0.0, TRUE, 0.0, 0.5),
+            VIM_SCROLL_CURSOR_TOP => gtk::gtk_text_view_scroll_to_mark(v, ins, 0.0, TRUE, 0.0, 0.0),
+            VIM_SCROLL_CURSOR_BOTTOM => gtk::gtk_text_view_scroll_to_mark(v, ins, 0.0, TRUE, 0.0, 1.0),
+            VIM_SCROLL_LINES => {
+                let adj = gtk::gtk_scrolled_window_get_vadjustment((*tab).scroll.cast());
+                if adj.is_null() {
+                    return;
+                }
+                let value = gtk::gtk_adjustment_get_value(adj) + lines as f64 * line_height(tab) as f64;
+                let max = gtk::gtk_adjustment_get_upper(adj) - gtk::gtk_adjustment_get_page_size(adj);
+                gtk::gtk_adjustment_set_value(adj, value.clamp(0.0, max.max(0.0)));
+            }
+            _ => {}
+        }
     }
 }
 
-unsafe extern "C" fn on_visible_lines(data: *mut c_void, first: *mut c_int, last: *mut c_int) -> Gboolean {
-    let tab: *mut EditorTab = data.cast();
-    let v: *mut gtk::GtkTextView = (*tab).view.cast();
-    let mut r: gdk::GdkRectangle = std::mem::zeroed();
-    gtk::gtk_text_view_get_visible_rect(v, &mut r);
-    if r.height <= 0 {
-        return FALSE;
+fn on_visible_lines(data: *mut c_void, first: *mut c_int, last: *mut c_int) -> Gboolean {
+    // SAFETY: data is the hosting tab (TabHost), open while it hosts
+    unsafe {
+        let tab: *mut EditorTab = data.cast();
+        let v: *mut gtk::GtkTextView = (*tab).view.cast();
+        let mut r: gdk::GdkRectangle = std::mem::zeroed();
+        gtk::gtk_text_view_get_visible_rect(v, &mut r);
+        if r.height <= 0 {
+            return FALSE;
+        }
+        let (mut a, mut b) = (iter(), iter());
+        let (mut top, mut h) = (0, 0);
+        gtk::gtk_text_view_get_line_at_y(v, &mut a, r.y, &mut top);
+        let mut f = gtk::gtk_text_iter_get_line(&a);
+        if top < r.y {
+            f += 1; // only partly visible
+        }
+        gtk::gtk_text_view_get_line_at_y(v, &mut b, r.y + r.height - 1, &mut top);
+        let mut l = gtk::gtk_text_iter_get_line(&b);
+        gtk::gtk_text_view_get_line_yrange(v, &b, &mut top, &mut h);
+        if top + h > r.y + r.height && l > f {
+            l -= 1;
+        }
+        *first = f.min(l);
+        *last = l;
+        TRUE
     }
-    let (mut a, mut b) = (iter(), iter());
-    let (mut top, mut h) = (0, 0);
-    gtk::gtk_text_view_get_line_at_y(v, &mut a, r.y, &mut top);
-    let mut f = gtk::gtk_text_iter_get_line(&a);
-    if top < r.y {
-        f += 1; // only partly visible
-    }
-    gtk::gtk_text_view_get_line_at_y(v, &mut b, r.y + r.height - 1, &mut top);
-    let mut l = gtk::gtk_text_iter_get_line(&b);
-    gtk::gtk_text_view_get_line_yrange(v, &b, &mut top, &mut h);
-    if top + h > r.y + r.height && l > f {
-        l -= 1;
-    }
-    *first = f.min(l);
-    *last = l;
-    TRUE
 }
 
-unsafe extern "C" fn on_clipboard_set(data: *mut c_void, text: *const c_char) {
-    let tab: *mut EditorTab = data.cast();
-    gdk::gdk_clipboard_set_text(gtk::gtk_widget_get_clipboard((*tab).view), text);
+fn on_clipboard_set(data: *mut c_void, text: *const c_char) {
+    // SAFETY: data is the hosting tab (TabHost), open while it hosts
+    unsafe {
+        let tab: *mut EditorTab = data.cast();
+        gdk::gdk_clipboard_set_text(gtk::gtk_widget_get_clipboard((*tab).view), text);
+    }
 }
 
-unsafe extern "C" fn on_file_name(data: *mut c_void) -> *const c_char {
-    let tab: *mut EditorTab = data.cast();
-    if (*tab).path.is_null() {
-        (*tab).name
-    } else {
-        (*tab).path
+fn on_file_name(data: *mut c_void) -> *const c_char {
+    // SAFETY: data is the hosting tab (TabHost), open while it hosts
+    unsafe {
+        let tab: *mut EditorTab = data.cast();
+        if (*tab).path.is_null() {
+            (*tab).name
+        } else {
+            (*tab).path
+        }
     }
 }
 
@@ -854,13 +885,12 @@ fn on_clipboard_read(text: Option<gtk4::glib::GString>) {
         w.tabs.clone()
     });
     if let Some(text) = text {
-        let text = crate::glib::cstring(text.as_bytes());
         for tab in tabs {
             // SAFETY: the tabs watching are open (clip_watch_remove() on
             // their end), their engine NULL or alive
             unsafe {
-                if !(*tab).mode_state.is_null() && !(*state_of(tab)).vim.is_null() {
-                    vim_engine_clipboard_changed((*state_of(tab)).vim, text.as_ptr());
+                if let Some(e) = tab_engine(tab) {
+                    clipboard_changed(&e, text.as_bytes());
                 }
             }
         }
@@ -938,19 +968,19 @@ unsafe fn clip_watch_remove(tab: *mut EditorTab) {
 
 unsafe fn cmdline_done(tab: *mut EditorTab, submit: bool) {
     let st = state_of(tab);
-    if (*st).vim.is_null() || vim_engine_mode((*st).vim) != VIM_MODE_CMDLINE {
+    let Some(e) = engine_of(st) else { return };
+    if engine::mode(&e) != VIM_MODE_CMDLINE {
         return;
     }
-    let text = glib::g_strdup(gtk::gtk_editable_get_text((*st).vim_cl_entry.cast()));
+    let text = crate::glib::cstr(gtk::gtk_editable_get_text((*st).vim_cl_entry.cast())).unwrap_or_default().to_vec();
     hide_cmdline(st);
     set_echo(tab, c"".as_ptr(), false);
     gtk::gtk_widget_grab_focus((*tab).view);
     if submit {
-        vim_engine_cmdline_submit((*st).vim, text);
+        cmdline_submit(&e, &text);
     } else {
-        vim_engine_cmdline_cancel((*st).vim);
+        cmdline_cancel(&e);
     }
-    glib::g_free(text.cast());
 }
 
 fn on_cl_activate(tab: *mut EditorTab) {
@@ -964,13 +994,15 @@ fn on_cl_changed(tab: *mut EditorTab) {
     // SAFETY: the tab of the command line (vim_build_ui()), which it outlives
     unsafe {
         let st = state_of(tab);
-        if (*st).vim_cl_setting != FALSE || (*st).vim.is_null() {
+        if (*st).vim_cl_setting != FALSE {
             return;
         }
+        let Some(e) = engine_of(st) else { return };
         glib::g_free((*st).vim_hist_prefix.cast());
         (*st).vim_hist_prefix = null_mut();
         wild_clear(st);
-        vim_engine_cmdline_changed((*st).vim, gtk::gtk_editable_get_text((*st).vim_cl_entry.cast()));
+        let text = crate::glib::cstr(gtk::gtk_editable_get_text((*st).vim_cl_entry.cast())).unwrap_or_default().to_vec();
+        cmdline_changed(&e, &text);
     }
 }
 
@@ -985,11 +1017,9 @@ unsafe fn set_entry_text(st: *mut EditorModeState, text: *const c_char) {
 /// the next Tabs / Shift+Tabs cycle through them, then back to the text typed
 unsafe fn wild_complete(st: *mut EditorModeState, text: *const c_char, back: bool) {
     if (*st).vim_wild.is_null() {
-        let mut at: usize = 0;
-        let matches = vim_engine_cmdline_matches((*st).vim, text, &mut at);
-        if matches.is_null() {
-            return;
-        }
+        let Some((m, at)) = cmdline_matches(crate::glib::cstr(text).unwrap_or_default()) else { return };
+        let refs: Vec<&[u8]> = m.iter().map(Vec::as_slice).collect();
+        let matches = crate::glib::strv(&refs);
         if (*matches.add(1)).is_null() {
             let line = glib::g_strdup_printf(c"%.*s%s".as_ptr(), at as c_int, text, *matches);
             set_entry_text(st, line);
@@ -1037,9 +1067,7 @@ fn on_cl_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> Gboolean {
     // SAFETY: the tab of the command line (vim_build_ui()), which it outlives
     unsafe {
         let st = state_of(tab);
-        if (*st).vim.is_null() {
-            return FALSE;
-        }
+        let Some(e) = engine_of(st) else { return FALSE };
         let ctrl_down = state & gdk::GDK_CONTROL_MASK != 0;
         let text = gtk::gtk_editable_get_text((*st).vim_cl_entry.cast());
         if (*st).vim_cl_ctrl_r != FALSE {
@@ -1050,8 +1078,7 @@ fn on_cl_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> Gboolean {
                 return TRUE;
             }
             if k == ctrl(b'w') {
-                let mut ws = iter();
-                vim_engine_get_cursor((*st).vim, &mut ws);
+                let mut ws = *engine::cursor(&e).0.to_glib_none().0;
                 let mut we = ws;
                 if gtk::gtk_text_iter_starts_word(&ws) == FALSE {
                     gtk::gtk_text_iter_backward_word_start(&mut ws);
@@ -1062,12 +1089,10 @@ fn on_cl_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> Gboolean {
                 glib::g_free(word.cast());
                 return TRUE;
             }
-            let reg = vim_engine_register((*st).vim, k, null_mut());
-            if !reg.is_null() {
-                let one = glib::g_strdup(reg);
-                glib::g_strchomp(one);
-                insert_in_entry(st, one);
-                glib::g_free(one.cast());
+            if let Some((text, _)) = register(&e, k) {
+                let one = crate::glib::cstring(&text);
+                glib::g_strchomp(one.as_ptr().cast_mut());
+                insert_in_entry(st, one.as_ptr());
             }
             return TRUE;
         }
@@ -1088,7 +1113,7 @@ fn on_cl_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> Gboolean {
         if ctrl_down && keyval == key(gdk::GDK_KEY_u) {
             wild_clear(st);
             set_entry_text(st, c"".as_ptr());
-            vim_engine_cmdline_changed((*st).vim, c"".as_ptr());
+            cmdline_changed(&e, b"");
             return TRUE;
         }
         if keyval == key(gdk::GDK_KEY_Up)
@@ -1100,10 +1125,9 @@ fn on_cl_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> Gboolean {
                 (*st).vim_hist_prefix = glib::g_strdup(text);
             }
             let older = keyval == key(gdk::GDK_KEY_Up) || keyval == key(gdk::GDK_KEY_p);
-            let h = vim_engine_cmdline_history((*st).vim, if older { -1 } else { 1 }, (*st).vim_hist_prefix);
-            if !h.is_null() {
-                set_entry_text(st, h);
-                glib::g_free(h.cast());
+            let prefix = crate::glib::cstr((*st).vim_hist_prefix).unwrap_or_default();
+            if let Some(h) = cmdline_history(&e, if older { -1 } else { 1 }, prefix) {
+                set_entry_text(st, crate::glib::cstring(&h).as_ptr());
             }
             return TRUE;
         }
@@ -1123,7 +1147,7 @@ fn on_cl_focus_leave(tab: *mut EditorTab) {
     // SAFETY: the tab of the command line (vim_build_ui()), which it outlives
     unsafe {
         let st = state_of(tab);
-        if st.is_null() || (*st).vim.is_null() || gtk::gtk_widget_get_visible((*st).vim_cl_entry) == FALSE {
+        if st.is_null() || (*st).vim.is_none() || gtk::gtk_widget_get_visible((*st).vim_cl_entry) == FALSE {
             return;
         }
         cmdline_done(tab, false);
@@ -1275,8 +1299,107 @@ pub unsafe extern "C" fn vim_build_ui(tab: *mut EditorTab, st: *mut EditorModeSt
 }
 
 struct SharedEngine {
-    engine: *mut VimEngine,
+    engine: Rc<VimEngine>,
+    host: Rc<TabHost>,
     tabs: Vec<*mut EditorTab>, // the tabs using it, newest first
+}
+
+/// The host side of an engine: the tab whose view has the focus (a split
+/// file's views share one engine)
+struct TabHost {
+    tab: Cell<*mut EditorTab>,
+}
+
+impl TabHost {
+    fn data(&self) -> *mut c_void {
+        self.tab.get().cast()
+    }
+}
+
+// The hosting tab is open while it hosts the engine (release_engine()
+// hands the engine to another tab or drops it)
+impl VimHost for TabHost {
+    fn message(&self, text: &[u8], error: bool) {
+        let t = crate::glib::cstring(text);
+        // SAFETY: the hosting tab; a C string
+        unsafe { set_echo(self.tab.get(), t.as_ptr(), error) }
+    }
+    fn state_changed(&self) {
+        on_state_changed(self.data())
+    }
+    fn cmdline_open(&self, prompt: u32, text: &[u8]) -> bool {
+        let t = crate::glib::cstring(text);
+        on_cmdline_open(self.data(), prompt, t.as_ptr());
+        true
+    }
+    fn ex_command(&self, name: &[u8], bang: bool, args: &[u8], want_err: bool) -> Option<(bool, Option<Vec<u8>>)> {
+        let (n, a) = (crate::glib::cstring(name), crate::glib::cstring(args));
+        let mut err: *mut c_char = null_mut();
+        let handled =
+            on_ex_command(self.data(), n.as_ptr(), bang as Gboolean, a.as_ptr(), if want_err { &mut err } else { null_mut() })
+            != FALSE;
+        // SAFETY: err is NULL or a message allocated for us
+        Some((handled, unsafe { crate::glib::take(err) }))
+    }
+    fn scroll(&self, how: c_int, lines: c_int) {
+        on_scroll(self.data(), how, lines)
+    }
+    fn visible_lines(&self) -> Option<(c_int, c_int)> {
+        let (mut f, mut l) = (0, 0);
+        (on_visible_lines(self.data(), &mut f, &mut l) != FALSE).then_some((f, l))
+    }
+    fn clipboard_set(&self, text: &[u8]) {
+        let t = crate::glib::cstring(text);
+        on_clipboard_set(self.data(), t.as_ptr())
+    }
+    fn file_name(&self) -> Option<Vec<u8>> {
+        // SAFETY: NULL or the tab's name or path
+        unsafe { crate::glib::cstr(on_file_name(self.data())) }.map(<[u8]>::to_vec)
+    }
+    fn goto_definition(&self, _word: &[u8], declaration: bool) -> bool {
+        on_goto_definition(self.data(), declaration as Gboolean) != FALSE
+    }
+    fn jump_history(&self, older: bool) -> bool {
+        on_jump_history(self.data(), older as Gboolean) != FALSE
+    }
+    fn keyword_help(&self, _word: &[u8]) -> bool {
+        on_keyword_help(self.data()) != FALSE
+    }
+    fn references(&self) -> bool {
+        on_references(self.data()) != FALSE
+    }
+    fn diagnostic_step(&self, next: bool) -> bool {
+        on_diagnostic_step(self.data(), next as Gboolean) != FALSE
+    }
+    /// %: the \begin / \end of a LaTeX environment
+    fn match_pair(&self, it: &mut gtk4::TextIter) -> bool {
+        // SAFETY: the hosting tab; an iterator of its buffer
+        unsafe { editor_latex_match_pair(self.tab.get(), it.to_glib_none_mut().0) != FALSE }
+    }
+    /// Visual an / in: expand / shrink the selection
+    fn select_node(&self, grow: bool, count: c_int) -> bool {
+        // SAFETY: the hosting tab
+        unsafe { editor_expand_run(self.tab.get(), grow as Gboolean, count) != FALSE }
+    }
+    fn goto_implementation(&self, type_definition: bool) -> bool {
+        on_goto_implementation(self.data(), type_definition as Gboolean) != FALSE
+    }
+    fn fold(&self, command: u32) -> bool {
+        on_fold(self.data(), command) != FALSE
+    }
+}
+
+/// The tab hosting tab's engine (NULL: none)
+///
+/// # Safety
+/// `tab` is an editor tab.
+pub unsafe fn vim_host_tab(tab: *mut EditorTab) -> *mut EditorTab {
+    let shared = shared_of(tab);
+    if shared.is_null() {
+        null_mut()
+    } else {
+        (*shared).host.tab.get()
+    }
 }
 
 unsafe fn shared_of(tab: *mut EditorTab) -> *mut SharedEngine {
@@ -1286,13 +1409,13 @@ unsafe fn shared_of(tab: *mut EditorTab) -> *mut SharedEngine {
 fn on_view_focus_enter(tab: *mut EditorTab) {
     // SAFETY: the tab of the view (vim_build_ui()), which it outlives
     unsafe {
-        let data: *mut c_void = tab.cast();
         let st = state_of(tab);
-        if st.is_null() || (*st).vim.is_null() || vim_engine_get_host_data((*st).vim) == data {
+        let shared = shared_of(tab);
+        if st.is_null() || (*st).vim.is_none() || shared.is_null() || (*shared).host.tab.get() == tab {
             return;
         }
-        vim_engine_set_host_data((*st).vim, data);
-        on_state_changed(data);
+        (*shared).host.tab.set(tab);
+        on_state_changed(tab.cast());
     }
 }
 
@@ -1300,34 +1423,18 @@ fn on_view_focus_enter(tab: *mut EditorTab) {
 /// `tab` is an editor tab whose Vim widgets are built.
 pub unsafe extern "C" fn vim_activate(tab: *mut EditorTab) {
     let st = state_of(tab);
-    let mut shared = if (*st).vim.is_null() { shared_of(tab) } else { null_mut() };
+    let shared = if (*st).vim.is_none() { shared_of(tab) } else { null_mut() };
     if !shared.is_null() {
-        (*st).vim = (*shared).engine;
+        (*st).vim = Some((*shared).engine.clone());
         (*shared).tabs.insert(0, tab);
-        vim_engine_set_host_data((*st).vim, tab.cast());
+        (*shared).host.tab.set(tab);
     }
-    if (*st).vim.is_null() {
-        let host = VimHost {
-            message: Some(on_message),
-            state_changed: Some(on_state_changed),
-            cmdline_open: Some(on_cmdline_open),
-            ex_command: Some(on_ex_command),
-            scroll: Some(on_scroll),
-            visible_lines: Some(on_visible_lines),
-            clipboard_set: Some(on_clipboard_set),
-            file_name: Some(on_file_name),
-            goto_definition: Some(on_goto_definition),
-            jump_history: Some(on_jump_history),
-            keyword_help: Some(on_keyword_help),
-            references: Some(on_references),
-            diagnostic_step: Some(on_diagnostic_step),
-            match_pair: Some(on_match_pair),
-            select_node: Some(on_select_node),
-            goto_implementation: Some(on_goto_implementation),
-            fold: Some(on_fold),
-        };
-        (*st).vim = vim_engine_new((*tab).buffer, &host, tab.cast());
-        shared = Box::into_raw(Box::new(SharedEngine { engine: (*st).vim, tabs: vec![tab] }));
+    if (*st).vim.is_none() {
+        let host = Rc::new(TabHost { tab: Cell::new(tab) });
+        let Some(buffer) = obj_ref::<gtk4::TextBuffer>((*tab).buffer.cast()) else { return };
+        let e = VimEngine::new(&buffer, Some(host.clone()));
+        (*st).vim = Some(e.clone());
+        let shared = Box::into_raw(Box::new(SharedEngine { engine: e, host, tabs: vec![tab] }));
         gobject::g_object_set_data((*tab).buffer.cast(), SHARED_ENGINE_KEY.as_ptr(), shared.cast());
     }
     clip_watch_add(tab);
@@ -1336,7 +1443,9 @@ pub unsafe extern "C" fn vim_activate(tab: *mut EditorTab) {
     filler_lines_set((*tab).view, TRUE);
     gtk::gtk_widget_set_visible((*st).vim_statusline, TRUE);
     editor_tagbar_set_vim(tab, (*st).vim_statusline, (*st).vim_commandline);
-    vim_engine_reset((*st).vim);
+    if let Some(e) = engine_of(st) {
+        engine::reset(&e);
+    }
     on_state_changed(tab.cast());
     gtk::gtk_widget_grab_focus((*tab).view); // also after picking Vim in a menu
 }
@@ -1345,23 +1454,22 @@ unsafe fn release_engine(st: *mut EditorModeState) {
     let tab = (*st).tab;
     clip_watch_remove(tab);
     let shared = shared_of(tab);
-    if !shared.is_null() && (*shared).engine == (*st).vim {
+    if !shared.is_null() && (*st).vim.as_ref().is_some_and(|e| Rc::ptr_eq(e, &(*shared).engine)) {
         if let Some(i) = (*shared).tabs.iter().position(|t| *t == tab) {
             (*shared).tabs.remove(i);
         }
         if let Some(&next) = (*shared).tabs.first() {
             // Another view keeps the engine: it hosts it from now on
-            if vim_engine_get_host_data((*st).vim) == tab.cast() {
-                vim_engine_set_host_data((*st).vim, next.cast());
+            if (*shared).host.tab.get() == tab {
+                (*shared).host.tab.set(next);
             }
-            (*st).vim = null_mut();
+            (*st).vim = None;
             return;
         }
         gobject::g_object_set_data((*tab).buffer.cast(), SHARED_ENGINE_KEY.as_ptr(), null_mut());
         drop(Box::from_raw(shared));
     }
-    vim_engine_free((*st).vim);
-    (*st).vim = null_mut();
+    (*st).vim = None; // the engine goes with its last reference
 }
 
 /// # Safety
@@ -1373,7 +1481,7 @@ pub unsafe extern "C" fn vim_deactivate(tab: *mut EditorTab) {
     }
     gtk::gtk_widget_set_visible((*st).vim_statusline, FALSE);
     editor_tagbar_set_vim(tab, null_mut(), null_mut());
-    if (*st).vim.is_null() {
+    if (*st).vim.is_none() {
         return;
     }
     release_engine(st);
@@ -1391,7 +1499,7 @@ pub unsafe extern "C" fn vim_free(tab: *mut EditorTab) {
     if st.is_null() {
         return;
     }
-    if !(*st).vim.is_null() {
+    if (*st).vim.is_some() {
         release_engine(st);
     }
     wild_free(st);
@@ -1403,7 +1511,7 @@ pub unsafe extern "C" fn vim_free(tab: *mut EditorTab) {
 /// `tab` is an editor tab.
 pub unsafe extern "C" fn vim_claims_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> Gboolean {
     let st = state_of(tab);
-    if st.is_null() || (*st).vim.is_null() {
+    if st.is_null() || (*st).vim.is_none() {
         return FALSE;
     }
     if state & gdk::GDK_CONTROL_MASK == 0 || state & (gdk::GDK_SHIFT_MASK | gdk::GDK_ALT_MASK) != 0 {
@@ -1465,7 +1573,7 @@ pub unsafe extern "C" fn vim_cancel_pending(tab: *mut EditorTab) -> Gboolean {
     }
     let mut had = (*st).vim_ctrl_w != FALSE;
     (*st).vim_ctrl_w = FALSE;
-    if !(*st).vim.is_null() && vim_engine_cancel_pending((*st).vim) != FALSE {
+    if engine_of(st).is_some_and(|e| engine::cancel_pending(&e)) {
         had = true;
     }
     if had {
@@ -1475,23 +1583,15 @@ pub unsafe extern "C" fn vim_cancel_pending(tab: *mut EditorTab) -> Gboolean {
 }
 
 /// Normal mode, no command being typed
-unsafe fn engine_idle(engine: *mut VimEngine) -> bool {
-    if vim_engine_mode(engine) != VIM_MODE_NORMAL {
-        return false;
-    }
-    let pending = vim_engine_pending_keys(engine);
-    let idle = pending.is_null() || *pending == 0;
-    glib::g_free(pending.cast());
-    idle
+fn engine_idle(e: &VimEngine) -> bool {
+    engine::mode(e) == VIM_MODE_NORMAL && engine::pending_keys(e).is_empty()
 }
 
 /// # Safety
 /// `tab` is an editor tab, `st` its mode state.
 pub unsafe extern "C" fn vim_handle_key(tab: *mut EditorTab, st: *mut EditorModeState, keyval: c_uint, state: c_uint)
                                         -> Gboolean {
-    if (*st).vim.is_null() {
-        return FALSE;
-    }
+    let Some(e) = engine_of(st) else { return FALSE };
     if (*st).vim_ctrl_w != FALSE {
         return handle_window_command(tab, st, keyval, state);
     }
@@ -1507,7 +1607,7 @@ pub unsafe extern "C" fn vim_handle_key(tab: *mut EditorTab, st: *mut EditorMode
     if k == 0 {
         return FALSE;
     }
-    if k == ctrl(b'w') && engine_idle((*st).vim) {
+    if k == ctrl(b'w') && engine_idle(&e) {
         (*st).vim_ctrl_w = TRUE;
         set_echo(tab, c"^W".as_ptr(), false);
         return TRUE;
@@ -1515,9 +1615,9 @@ pub unsafe extern "C" fn vim_handle_key(tab: *mut EditorTab, st: *mut EditorMode
     if (*st).vim_echo_sticky != FALSE {
         set_echo(tab, c"".as_ptr(), false); // a listing (:reg) goes away
     }
-    let handled = vim_engine_feed((*st).vim, k);
+    let handled = engine::feed(&e, k);
     if vim_is_inserting(tab) == FALSE {
         code_complete_hide(tab);
     }
-    handled
+    handled as Gboolean
 }

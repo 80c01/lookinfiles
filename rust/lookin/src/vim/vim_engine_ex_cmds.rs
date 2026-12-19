@@ -1,6 +1,8 @@
 //! Vim engine: the Ex commands other than :substitute and :global, and
 //! vim_engine_ex() (vim_engine_ex.c)
 
+#![forbid(unsafe_code)]
+
 use super::vim_engine::*;
 use super::vim_engine_ex::{ex_global, ex_substitute, highlight_search, parse_count, resolve_range};
 use super::vim_engine_ops::{align_lines, delete_lines, join_lines, put_lines, shift_lines};
@@ -8,13 +10,11 @@ use super::vim_ex::{parse as ex_parse, Cmd};
 use super::vim_keys::{ctrl, to_display};
 use super::vim_motion::{clamp_normal, line_end};
 use super::vim_text::{find_prev_char, get_char, next, push_char};
-use crate::glib::{ascii_casecmp, ascii_strtoll, atoi, cstr, strip, until_nul};
+use crate::glib::{ascii_casecmp, ascii_strtoll, atoi, strip, until_nul};
 use crate::vim_cat;
 use std::cmp::Ordering;
-use std::ffi::{c_char, c_int};
+use std::ffi::c_int;
 
-/// # Safety (every function)
-/// `e` is a live engine.
 fn feed_one(e: &VimEngine, key: u32) {
     feed_internal(e, &utf8(key));
 }
@@ -629,15 +629,6 @@ fn ex_print(e: &VimEngine, l1: c_int, l2: c_int) {
     }
     message(e, false, &out);
     set_cursor_line(e, l2, true);
-}
-
-/// # Safety
-/// `e` is an engine; `line` NULL or a C string.
-pub unsafe extern "C" fn vim_engine_ex(e: E, line: *const c_char) {
-    // SAFETY: e is a live engine; line NULL or a C string (caller's contract)
-    if let Some(l) = unsafe { cstr(line) } {
-        ex_line(unsafe { &*e }, &l.to_vec());
-    }
 }
 
 /// vim_engine_ex() of bytes

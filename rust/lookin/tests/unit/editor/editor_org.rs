@@ -27,7 +27,7 @@ use lookin::editor::editor_org::{
     orgmode_editor_init, orgmode_editor_is_org, orgmode_editor_reset_visibility,
 };
 use lookin::test_hooks;
-use lookin::vim::vim_engine::{vim_engine_feed, vim_engine_free, vim_engine_new, vim_engine_reset, VimHost};
+use lookin::vim::vim_engine::{feed as vim_feed, reset as vim_reset};
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::null_mut;
@@ -113,16 +113,17 @@ fn set_inserting(w: *mut World, on: bool) {
     // SAFETY: the world's tab, buffer and engine; the host lives as long as
     // the program
     unsafe {
-        if (*w).st.vim.is_null() {
-            let host: &'static VimHost = Box::leak(Box::new(VimHost::default()));
-            (*w).st.vim = vim_engine_new((*w).tab.buffer, host, (&mut (*w).tab as *mut EditorTab).cast());
+        if (*w).st.vim.is_none() {
+            // (from_glib_none) the world's buffer, a GObject
+            (*w).st.vim = Some(lookin::vim::vim_engine::VimEngine::new(&gtk4::glib::translate::from_glib_none((*w).tab.buffer), None));
         }
+        let e = (*w).st.vim.clone().unwrap();
         let mut it = iter();
         g::gtk_text_buffer_get_iter_at_mark((*w).tab.buffer, &mut it, g::gtk_text_buffer_get_insert((*w).tab.buffer));
         let at = g::gtk_text_iter_get_offset(&it);
-        vim_engine_reset((*w).st.vim);
+        vim_reset(&e);
         if on {
-            vim_engine_feed((*w).st.vim, 'i' as u32);
+            vim_feed(&e, 'i' as u32);
         }
         g::gtk_text_buffer_get_iter_at_offset((*w).tab.buffer, &mut it, at);
         g::gtk_text_buffer_place_cursor((*w).tab.buffer, &it);
@@ -236,9 +237,7 @@ fn world_free(w: *mut World) {
         glib::gobject_ffi::g_object_unref((*w).st.np_status_label.cast());
         glib::gobject_ffi::g_object_unref((*w).st.vim_cl_echo.cast());
         glib::gobject_ffi::g_object_unref((*w).tab.tab_label.cast());
-        if !(*w).st.vim.is_null() {
-            vim_engine_free((*w).st.vim);
-        }
+        (*w).st.vim = None; // the engine goes
         glib::ffi::g_free((*w).tab.name.cast());
         glib::ffi::g_free((*w).tab.path.cast());
         glib::ffi::g_free((*w).app.cast());

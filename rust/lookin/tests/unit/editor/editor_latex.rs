@@ -31,8 +31,8 @@ use lookin::editor::editor_modes_private::{
     EditorModeState, EMACS_MINI_CALLBACK, EMACS_MINI_NONE, EMACS_PREFIX_CTRL_X, EMACS_PREFIX_NONE,
 };
 use lookin::test_hooks;
-use lookin::vim::vim_engine::{vim_engine_feed, vim_engine_feed_keys, vim_engine_free, vim_engine_new, vim_engine_reset,
-                              VimEngine, VimHost};
+use lookin::vim::vim_engine::{feed as vim_feed, feed_internal as vim_feed_keys, reset as vim_reset, VimEngine};
+use std::rc::Rc;
 use lookin::widgets::dialog::{app_dialog_dismiss_top, app_dialog_get_type, app_dialog_response,
                               app_dialog_window_overlay_new};
 use std::cell::{Cell, RefCell};
@@ -113,7 +113,7 @@ struct World {
     st: EditorModeState,
     win: *mut GtkWidget,
     main_win: *mut GtkWidget,
-    vim: *mut VimEngine,
+    vim: Option<Rc<VimEngine>>,
 }
 
 fn wait_ms(ms: u64) {
@@ -208,8 +208,8 @@ fn world_new(text: &str, path: Option<&str>, mode: c_int) -> *mut World {
         g::gtk_window_present((*w).main_win.cast());
         (*(*w).app).window = (*w).main_win.cast();
         (*w).buffer = g::gtk_text_buffer_new(null_mut());
-        let host: &'static VimHost = Box::leak(Box::new(VimHost::default()));
-        (*w).vim = vim_engine_new((*w).buffer, host, null_mut());
+        // (from_glib_none) the world's buffer, a GObject
+        (*w).vim = Some(lookin::vim::vim_engine::VimEngine::new(&gtk4::glib::translate::from_glib_none((*w).buffer), None));
         let t = &mut (*w).tab as *mut EditorTab;
         (*t).app = (*w).app;
         (*t).path = path.map_or(null_mut(), crate::support::app::gstr);
@@ -217,7 +217,7 @@ fn world_new(text: &str, path: Option<&str>, mode: c_int) -> *mut World {
         (*t).mode = mode;
         (*t).mode_state = (&mut (*w).st as *mut EditorModeState).cast();
         (*w).st.tab = t;
-        (*w).st.vim = (*w).vim;
+        (*w).st.vim = (*w).vim.clone();
         (*w).st.np_status_label = glib::gobject_ffi::g_object_ref_sink(g::gtk_label_new(c"Ctrl+K".as_ptr()).cast()).cast();
         (*t).view = g::gtk_text_view_new_with_buffer((*w).buffer);
         let sw = g::gtk_scrolled_window_new();
@@ -244,7 +244,8 @@ fn world_free(w: *mut World) {
     unsafe {
         g::gtk_window_destroy((*w).win.cast());
         g::gtk_window_destroy((*w).main_win.cast());
-        vim_engine_free((*w).vim);
+        (*w).st.vim = None;
+        (*w).vim = None; // the engine goes
         glib::gobject_ffi::g_object_unref((*w).st.np_status_label.cast());
         glib::gobject_ffi::g_object_unref((*w).st.vim_cl_echo.cast());
         glib::ffi::g_free((*w).tab.path.cast());
@@ -558,12 +559,12 @@ fn enter() {
         (*w).tab.mode = EDITOR_MODE_VIM;
         set_text(buf(w), "\\begin{a}|");
         assert!(!key(w, gdk::GDK_KEY_Return, 0));
-        vim_engine_feed((*w).vim, 'A' as u32); // Insert mode, at the line end
+        vim_feed((*w).vim.as_ref().unwrap(), 'A' as u32); // Insert mode, at the line end
         assert!(!key(w, gdk::GDK_KEY_Return, SHF));
         assert!(!key(w, gdk::GDK_KEY_b, CTL));
         assert!(key(w, gdk::GDK_KEY_Return, 0));
         assert_text(w, "\\begin{a}\n    |\n\\end{a}");
-        vim_engine_reset((*w).vim); // Insert mode left: its change closed
+        vim_reset((*w).vim.as_ref().unwrap()); // Insert mode left: its change closed
         g::gtk_text_buffer_undo(buf(w));
     }
     assert_text(w, "\\begin{a}|");
@@ -1144,10 +1145,10 @@ fn linked_vim_and_views() {
     let w = world_new("\\begin{a}\n\\end{a}", Some("/p/a.tex"), EDITOR_MODE_VIM);
     // Vim's own undo replays edits: their partners come with them
     // SAFETY: the world's Vim engine
-    unsafe { vim_engine_feed_keys((*w).vim, c"lllllllaxy\x1b".as_ptr()) };
+    unsafe { vim_feed_keys((*w).vim.as_ref().unwrap(), b"lllllllaxy\x1b") };
     assert_text(w, "\\begin{ax|y}\n\\end{axy}" /* Escape: back one */);
     // SAFETY: the world's Vim engine
-    unsafe { vim_engine_feed_keys((*w).vim, c"u".as_ptr()) };
+    unsafe { vim_feed_keys((*w).vim.as_ref().unwrap(), b"u") };
     assert_plain(w, "\\begin{a}\n\\end{a}");
     world_free(w);
 

@@ -1,5 +1,7 @@
 //! Vim engine: put, and the Normal mode commands (vim_engine_normal.c)
 
+#![forbid(unsafe_code)]
+
 use super::vim_engine::*;
 use gtk4::prelude::*;
 use super::vim_text::{unichar_isspace, unichar_tolower};
@@ -12,7 +14,7 @@ use super::vim_keys::{ctrl, KEY_CR, KEY_ESC, KEY_NL, KEY_TAB};
 use super::vim_motion::{clamp_normal, first_nonblank, line_end, set_vcol, vcol, vcol_end};
 use super::vim_parse::VimCmd;
 use super::vim_text::{get_char, next, push_char, start_of, strlen, It};
-use crate::glib::{ascii_strtoll, ascii_strtoull, cstring, Gboolean, until_nul};
+use crate::glib::{ascii_strtoll, ascii_strtoull, until_nul};
 use crate::vim_cat;
 use std::ffi::c_int;
 
@@ -24,8 +26,6 @@ const fn k(c: u8) -> u32 {
 // Put
 // ---------------------------------------------------------------------------
 
-/// # Safety (every function)
-/// `e` is a live engine.
 fn put_register(e: &VimEngine, reg: u32, mut count: c_int, before: bool, gp: bool) {
     let Some((text, ty)) = reg_get(e, reg) else {
         let name: Vec<u8> = if reg == 0 { b"\"".to_vec() } else { crate::glib::until_nul(&[reg as u8]).to_vec() };
@@ -344,10 +344,7 @@ pub fn scroll_page(e: &VimEngine, kk: u32, count: c_int) {
         scroll = -count.max(1);
         target = line.min(last + scroll);
     }
-    if let Some(f) = e.host.get().scroll {
-        // SAFETY: the host's callback with its data
-        unsafe { f(e.hd.get(), SCROLL_LINES, scroll) };
-    }
+    host(e).scroll(SCROLL_LINES, scroll);
     if !known && (kk == ctrl(b'e') || kk == ctrl(b'y')) {
         return;
     }
@@ -664,22 +661,6 @@ pub fn open_cmdline_for(e: &VimEngine, prompt: u32, op: Option<&VimCmd>) {
     cmdline_open(e, prompt, Some(b""));
 }
 
-fn host_bool(e: &VimEngine, f: Option<unsafe extern "C" fn(Gpointer) -> Gboolean>) -> bool {
-    match f {
-        // SAFETY: the host's callback with its data
-        Some(f) => (unsafe { f(e.hd.get()) }) != 0,
-        None => false,
-    }
-}
-
-fn host_flag(e: &VimEngine, f: Option<unsafe extern "C" fn(Gpointer, Gboolean) -> Gboolean>, flag: bool) -> bool {
-    match f {
-        // SAFETY: the host's callback with its data
-        Some(f) => (unsafe { f(e.hd.get(), flag as Gboolean) }) != 0,
-        None => false,
-    }
-}
-
 pub fn exec_simple(e: &VimEngine, cmd: &VimCmd) {
     let (kk, k1) = (cmd.key[0], cmd.key[1]);
     let count = cmd.count;
@@ -687,7 +668,7 @@ pub fn exec_simple(e: &VimEngine, cmd: &VimCmd) {
     let mut cur = cursor(e);
 
     if (kk == k(b']') || kk == k(b'[')) && k1 == k(b'd') {
-        if !host_flag(e, e.host.get().diagnostic_step, kk == k(b']')) {
+        if !host(e).diagnostic_step(kk == k(b']')) {
             beep(e);
         }
         return;
@@ -697,7 +678,7 @@ pub fn exec_simple(e: &VimEngine, cmd: &VimCmd) {
         match char::from_u32(k1).unwrap_or('\0') {
             'r' => {
                 // gr: references of the word under the cursor (host)
-                if !host_bool(e, e.host.get().references) {
+                if !host(e).references() {
                     beep(e);
                 }
             }
@@ -713,13 +694,13 @@ pub fn exec_simple(e: &VimEngine, cmd: &VimCmd) {
             'v' => reselect_visual(e),
             'y' => {
                 // gy: the type definition (host)
-                if !host_flag(e, e.host.get().goto_implementation, true) {
+                if !host(e).goto_implementation(true) {
                     beep(e);
                 }
             }
             'i' => {
                 // gi: the implementations in a code file (host), else insert where it stopped
-                if host_flag(e, e.host.get().goto_implementation, false) {
+                if host(e).goto_implementation(false) {
                     return;
                 }
                 if let Some(m) = get_mark(e, b'^' as u32) {
@@ -750,11 +731,7 @@ pub fn exec_simple(e: &VimEngine, cmd: &VimCmd) {
     }
     // strchr() cuts k1 to a char (0 finds the terminator)
     if kk == k(b'z') && k1 != 0 && (k1 as u8 == 0 || b"acoACOMRjk".contains(&(k1 as u8))) {
-        let folded = match e.host.get().fold {
-            // SAFETY: the host's callback with its data
-            Some(f) => (unsafe { f(e.hd.get(), k1) }) != 0,
-            None => false,
-        };
+        let folded = host(e).fold(k1);
         if !folded {
             message(e, true, b"E490: No fold found");
         }
@@ -774,10 +751,7 @@ pub fn exec_simple(e: &VimEngine, cmd: &VimCmd) {
         if k1 == k(b'.') || k1 == KEY_CR || k1 == k(b'-') {
             set_cursor_line(e, cursor_line(e), true);
         }
-        if let Some(f) = e.host.get().scroll {
-            // SAFETY: the host's callback with its data
-            unsafe { f(e.hd.get(), how, 0) };
-        }
+        host(e).scroll(how, 0);
         return;
     }
     if kk == k(b'Z') {
@@ -791,12 +765,8 @@ pub fn exec_simple(e: &VimEngine, cmd: &VimCmd) {
     match kk {
         _ if kk == k(b'K') => {
             let mut shown = false;
-            if let Some(f) = e.host.get().keyword_help {
-                if let Some((ws, we)) = word_under_cursor(e) {
-                    let word = cstring(&ws.slice(&we));
-                    // SAFETY: the host's callback with its data and a C string
-                    shown = unsafe { f(e.hd.get(), word.as_ptr()) } != 0;
-                }
+            if let Some((ws, we)) = word_under_cursor(e) {
+                shown = host(e).keyword_help(until_nul(&ws.slice(&we)));
             }
             if !shown {
                 beep(e);

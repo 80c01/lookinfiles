@@ -28,8 +28,9 @@ use lookin::editor::editor_defs::EDITOR_MODE_VIM;
 use lookin::editor::editor_modes_private::EditorModeState;
 use lookin::editor::editor_vim::*;
 use lookin::editor::editor_watch::{editor_watch_free, editor_watch_record, editor_watch_retarget};
-use lookin::vim::vim_engine::{vim_engine_get_host_data, vim_engine_options, vim_engine_reset, VimEngine};
-use lookin::vim::vim_engine_ex::vim_engine_cmdline_cancel;
+use lookin::vim::vim_engine::{reset as engine_reset, VimEngine};
+use lookin::vim::vim_engine_ex::cmdline_cancel;
+use std::rc::Rc;
 use lookin::widgets::color_column::{color_column_get, color_column_wrap};
 use lookin::widgets::diff_gutter::{diff_gutter_attach, diff_gutter_get_line_numbers, diff_gutter_set_line_numbers};
 use lookin::widgets::dialog::{app_dialog_dismiss_top, app_dialog_is_open, app_dialog_window_overlay_new};
@@ -556,9 +557,15 @@ fn vecho_error(t: *mut EditorTab, msg: &str) {
     unsafe { vim_echo_error(t, c.as_ptr()) };
 }
 
-fn host(e: *mut VimEngine) -> *mut EditorTab {
-    // SAFETY: an engine
-    unsafe { vim_engine_get_host_data(e).cast() }
+/// The tab hosting the engine of t's buffer
+fn host(t: *mut EditorTab) -> *mut EditorTab {
+    // SAFETY: an editor tab
+    unsafe { vim_host_tab(t) }
+}
+
+/// The engine of a mode state, for identity checks (NULL: none)
+fn eng(vim: &Option<Rc<VimEngine>>) -> *const VimEngine {
+    vim.as_ref().map_or(std::ptr::null(), Rc::as_ptr)
 }
 
 // ---------------------------------------------------------------------------
@@ -607,7 +614,7 @@ fn build() {
         assert!(c == (*st).vim_sl_info);
         c = g::gtk_widget_get_next_sibling(g::gtk_widget_get_next_sibling(c));
         assert!(c == (*st).vim_wild_label);
-        assert!((*st).vim.is_null());
+        assert!((*st).vim.is_none());
         // no window box: the status line goes in vim_box, above the command line
         add_view(w, false);
         let s1 = stp(w, 1);
@@ -638,8 +645,8 @@ fn modes() {
         let v: *mut g::GtkTextView = (*t).view.cast();
         g::gtk_text_view_set_overwrite(v, 1);
         vim_activate(t);
-        assert!(!(*st).vim.is_null());
-        assert!(host((*st).vim) == t);
+        assert!(!(*st).vim.is_none());
+        assert!(host(t) == t);
         assert!(visible((*st).vim_statusline));
         assert_eq!(g::gtk_text_view_get_overwrite(v), 0);
         assert!(focus(w) == (*t).view);
@@ -667,7 +674,7 @@ fn modes() {
         keys(w, "i");
         assert_eq!(badge(w), "(INSERT)");
         assert!(has_class((*st).vim_sl_mode, c"vim-mode-insert"));
-        vim_engine_reset((*st).vim);
+        engine_reset((*st).vim.as_ref().unwrap());
         keys(w, "i");
         assert_eq!(badge(w), "INSERT");
         key(w, gdk::GDK_KEY_Escape, 0);
@@ -713,7 +720,7 @@ fn modes() {
         assert!(visible((*st).vim_cl_prompt));
         assert!(!visible((*st).vim_cl_echo));
         // the engine leaving it by itself: the entry hides
-        vim_engine_cmdline_cancel((*st).vim);
+        cmdline_cancel((*st).vim.as_ref().unwrap());
         assert_eq!(badge(w), "NORMAL");
         assert!(!visible((*st).vim_cl_entry));
         assert!(!visible((*st).vim_cl_prompt));
@@ -729,7 +736,7 @@ fn modes() {
         // deactivate
         key(w, gdk::GDK_KEY_R, gdk::GDK_SHIFT_MASK);
         vim_deactivate(t);
-        assert!((*st).vim.is_null());
+        assert!((*st).vim.is_none());
         assert!(!visible((*st).vim_statusline));
         assert_eq!(g::gtk_text_view_get_overwrite(v), 0);
         assert!(!key(w, gdk::GDK_KEY_x, 0));
@@ -834,13 +841,11 @@ fn getters() {
         vim_cursor_get(t, &mut it);
         assert_eq!(g::gtk_text_iter_get_offset(&it), 0);
         // the options
-        let o = vim_engine_options((*w).st[0].vim);
-        (*o).autoread = 0;
-        (*o).fixendofline = 1;
+        let o = &(*w).st[0].vim.as_ref().unwrap().opt;
+        o.set(lookin::vim::vim_engine::VimOptions { autoread: 0, fixendofline: 1, ..o.get() });
         assert_eq!(vim_autoread_enabled(t), 0);
         assert_ne!(vim_fixeol_enabled(t), 0);
-        (*o).autoread = 1;
-        (*o).fixendofline = 0;
+        o.set(lookin::vim::vim_engine::VimOptions { autoread: 1, fixendofline: 0, ..o.get() });
         assert_ne!(vim_autoread_enabled(t), 0);
         assert_eq!(vim_fixeol_enabled(t), 0);
         // claimed keys: Ctrl+R always, Ctrl+T in Insert, Ctrl alone
@@ -1512,19 +1517,19 @@ fn shared() {
         let t0 = tabp(w, 0);
         let t1 = tabp(w, 1);
         vim_activate(t0);
-        let e = (*w).st[0].vim;
+        let e = eng(&(*w).st[0].vim);
         vim_activate(t1);
-        assert!((*w).st[1].vim == e); // one engine for the buffer
-        assert!(host(e) == t1);
+        assert!(eng(&(*w).st[1].vim) == e); // one engine for the buffer
+        assert!(host(t0) == t1);
         // the focused view hosts it, and shows its state
         key_on(w, 1, gdk::GDK_KEY_i, 0);
         assert_eq!(label((*w).st[1].vim_sl_mode), "INSERT");
         assert_eq!(label((*w).st[0].vim_sl_mode), "NORMAL");
         grab(t0);
-        assert!(host(e) == t0);
+        assert!(host(t0) == t0);
         assert_eq!(label((*w).st[0].vim_sl_mode), "INSERT");
         grab(t1);
-        assert!(host(e) == t1);
+        assert!(host(t0) == t1);
         key_on(w, 1, gdk::GDK_KEY_Escape, 0);
         // a view of a split file closes without asking (the command line opens
         // in the host view)
@@ -1540,49 +1545,49 @@ fn shared() {
         events_are("[close a.txt]");
         // activating a view again keeps the shared engine
         vim_activate(t0);
-        assert!((*w).st[0].vim == e);
+        assert!(eng(&(*w).st[0].vim) == e);
         // the host view goes: the other one hosts it
         vim_deactivate(t1);
-        assert!((*w).st[1].vim.is_null());
-        assert!((*w).st[0].vim == e);
-        assert!(host(e) == t0);
+        assert!((*w).st[1].vim.is_none());
+        assert!(eng(&(*w).st[0].vim) == e);
+        assert!(host(t0) == t0);
         keys(w, "x");
         text_is(w, "ne\ntwo");
         // a view that is not the host goes: the host stays
         vim_activate(t1);
-        assert!((*w).st[1].vim == e);
+        assert!(eng(&(*w).st[1].vim) == e);
         grab(t0);
-        assert!(host(e) == t0);
+        assert!(host(t0) == t0);
         vim_free(t1);
-        assert!((*w).st[1].vim.is_null());
-        assert!(host(e) == t0);
+        assert!((*w).st[1].vim.is_none());
+        assert!(host(t0) == t0);
         // three views, the host not the newest: it stays the host
         add_view(w, true);
         let t2 = tabp(w, 2);
         vim_activate(t1);
         vim_activate(t2);
-        assert!((*w).st[2].vim == e);
+        assert!(eng(&(*w).st[2].vim) == e);
         grab(t0);
-        assert!(host(e) == t0);
+        assert!(host(t0) == t0);
         vim_deactivate(t2);
-        assert!(host(e) == t0);
+        assert!(host(t0) == t0);
         // the host goes: the newest left hosts it
         vim_activate(t2);
         grab(t0);
         vim_deactivate(t0);
-        assert!(host(e) == t2);
+        assert!(host(t0) == t2);
         vim_activate(t0);
         vim_deactivate(t2);
         vim_deactivate(t1);
-        assert!(host(e) == t0);
+        assert!(host(t0) == t0);
         // the last one: a new engine afterwards
         vim_deactivate(t0);
-        assert!((*w).st[0].vim.is_null());
+        assert!((*w).st[0].vim.is_none());
         assert!(go::g_object_get_data((*w).buffer.cast(), c"vim-shared-engine".as_ptr()).is_null());
         vim_activate(t1);
-        assert!(!(*w).st[1].vim.is_null());
+        assert!(!(*w).st[1].vim.is_none());
         vim_activate(t0);
-        assert!((*w).st[0].vim == (*w).st[1].vim);
+        assert!(eng(&(*w).st[0].vim) == eng(&(*w).st[1].vim));
         // vim_free drops the wildmenu and the history prefix
         key_on(w, 0, gdk::GDK_KEY_colon, gdk::GDK_SHIFT_MASK);
         cl_type(w, "w");

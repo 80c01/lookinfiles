@@ -8,6 +8,8 @@
 //! edits the buffer, so no borrow is held across a buffer edit or a host
 //! call.
 
+#![forbid(unsafe_code)]
+
 use super::vim_engine_ex::{cmdline_cancel, cmdline_submit, highlight_search, word_under_cursor};
 use super::vim_engine_insert::{insert_key, leave_insert, start_insert};
 use super::vim_engine_motions::{do_motion, move_cursor, Motion};
@@ -18,16 +20,14 @@ use super::vim_keys::{ctrl, is_ctrl, is_special, to_display, vim_key_normalize, 
 use super::vim_motion::{clamp_normal, first_nonblank, line_end, vcol};
 use super::vim_parse::{parse, VimCmd};
 use super::vim_text::{at_line, at_mark, at_offset, buf_slice, find_prev_char, get_char, next, push_char, It};
-use crate::glib::{cstr, cstring, strdup, until_nul, Gboolean};
+use crate::glib::{until_nul, Gboolean};
 pub use super::vim_engine_state::*;
 use crate::theme::text_tags::{text_tag_create, TagVal};
-use gtk4::ffi as gtk;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_void};
+use std::ffi::c_int;
 use std::rc::Rc;
 use gtk4::glib::clone;
-use std::ptr::null_mut;
 
 /// VimMode
 pub const VIM_MODE_NORMAL: c_int = 0;
@@ -45,8 +45,6 @@ pub const VIM_SCROLL_CURSOR_TOP: c_int = 1;
 pub const VIM_SCROLL_CURSOR_BOTTOM: c_int = 2;
 pub const VIM_SCROLL_LINES: c_int = 3;
 
-pub type E = *mut VimEngine;
-pub type Gpointer = *mut c_void;
 
 pub const MODE_NORMAL: c_int = 0;
 pub const MODE_INSERT: c_int = 1;
@@ -81,31 +79,79 @@ pub const REG_BLOCK: c_int = 2;
 pub const REG_YANK: c_int = 0;
 pub const REG_DELETE: c_int = 1;
 
-/// The callbacks of the host (VimHost of vim_engine.rs)
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct VimHost {
-    pub message: Option<unsafe extern "C" fn(Gpointer, *const c_char, Gboolean)>,
-    pub state_changed: Option<unsafe extern "C" fn(Gpointer)>,
-    pub cmdline_open: Option<unsafe extern "C" fn(Gpointer, u32, *const c_char)>,
-    pub ex_command: Option<unsafe extern "C" fn(Gpointer, *const c_char, Gboolean, *const c_char, *mut *mut c_char) -> Gboolean>,
-    pub scroll: Option<unsafe extern "C" fn(Gpointer, c_int, c_int)>,
-    pub visible_lines: Option<unsafe extern "C" fn(Gpointer, *mut c_int, *mut c_int) -> Gboolean>,
-    pub clipboard_set: Option<unsafe extern "C" fn(Gpointer, *const c_char)>,
-    pub file_name: Option<unsafe extern "C" fn(Gpointer) -> *const c_char>,
-    pub goto_definition: Option<unsafe extern "C" fn(Gpointer, *const c_char, Gboolean) -> Gboolean>,
-    pub jump_history: Option<unsafe extern "C" fn(Gpointer, Gboolean) -> Gboolean>,
-    pub keyword_help: Option<unsafe extern "C" fn(Gpointer, *const c_char) -> Gboolean>,
-    pub references: Option<unsafe extern "C" fn(Gpointer) -> Gboolean>,
-    pub diagnostic_step: Option<unsafe extern "C" fn(Gpointer, Gboolean) -> Gboolean>,
-    pub match_pair: Option<unsafe extern "C" fn(Gpointer, *mut gtk::GtkTextIter) -> Gboolean>,
-    pub select_node: Option<unsafe extern "C" fn(Gpointer, Gboolean, c_int) -> Gboolean>,
-    pub goto_implementation: Option<unsafe extern "C" fn(Gpointer, Gboolean) -> Gboolean>,
-    pub fold: Option<unsafe extern "C" fn(Gpointer, u32) -> Gboolean>,
+/// What the engine asks of its host (the editor tab). Each method has a
+/// default: the host does not do it. The engine calls them while it runs,
+/// so a host may call back into the engine.
+pub trait VimHost {
+    /// A message in the command line area (error: the command failed)
+    fn message(&self, _text: &[u8], _error: bool) {}
+    /// Mode, pending keys or recording changed
+    fn state_changed(&self) {}
+    /// Open the host's command line with prompt (':' '/' '?') and text;
+    /// false: the host has none (the engine reads the keys itself)
+    fn cmdline_open(&self, _prompt: u32, _text: &[u8]) -> bool {
+        false
+    }
+    /// An Ex command the engine does not know: None when the host has no
+    /// commands, else Some((handled, error message if want_err))
+    fn ex_command(&self, _name: &[u8], _bang: bool, _args: &[u8], _want_err: bool) -> Option<(bool, Option<Vec<u8>>)> {
+        None
+    }
+    /// Scroll the view (VIM_SCROLL_*; lines for VIM_SCROLL_LINES)
+    fn scroll(&self, _how: c_int, _lines: c_int) {}
+    /// The first and last lines on screen (None: unknown)
+    fn visible_lines(&self) -> Option<(c_int, c_int)> {
+        None
+    }
+    /// Put text on the system clipboard
+    fn clipboard_set(&self, _text: &[u8]) {}
+    /// The file name ("%" register, Ctrl-G), None when there is none
+    fn file_name(&self) -> Option<Vec<u8>> {
+        None
+    }
+    /// Look up the definition (or declaration) of word; false: no lookup
+    fn goto_definition(&self, _word: &[u8], _declaration: bool) -> bool {
+        false
+    }
+    /// Go back (older) or forward in the history across files
+    fn jump_history(&self, _older: bool) -> bool {
+        false
+    }
+    /// Show help on word (K)
+    fn keyword_help(&self, _word: &[u8]) -> bool {
+        false
+    }
+    /// Show the references of the word under the cursor (gr)
+    fn references(&self) -> bool {
+        false
+    }
+    /// Go to the next (or previous) diagnostic (]d [d)
+    fn diagnostic_step(&self, _next: bool) -> bool {
+        false
+    }
+    /// Move it to the bracket matching the one at it (%)
+    fn match_pair(&self, _it: &mut gtk4::TextIter) -> bool {
+        false
+    }
+    /// Select the syntax node around the selection (grow) or back (an / in)
+    fn select_node(&self, _grow: bool, _count: c_int) -> bool {
+        false
+    }
+    /// Go to the implementations (or the type definition) (gi gy)
+    fn goto_implementation(&self, _type_definition: bool) -> bool {
+        false
+    }
+    /// A fold command (z + command)
+    fn fold(&self, _command: u32) -> bool {
+        false
+    }
 }
 
-/// VimOptions of vim_engine.rs (vim_engine_options() hands it to C)
-#[repr(C)]
+/// The host of an engine that has none
+struct NoHost;
+impl VimHost for NoHost {}
+
+/// The engine's options (:set)
 #[derive(Clone, Copy, Default)]
 pub struct VimOptions {
     pub ignorecase: Gboolean,
@@ -124,8 +170,7 @@ pub struct VimOptions {
     pub fixendofline: Gboolean,
 }
 
-/// A C string kept by the engine: the bytes and their NUL (pointers to it
-/// go to C: vim_engine_register())
+/// A text kept by the engine: the bytes up to the first NUL
 #[derive(Clone, Default)]
 pub struct Z(Vec<u8>);
 
@@ -138,9 +183,6 @@ impl Z {
     }
     pub fn b(&self) -> &[u8] {
         &self.0[..self.0.len() - 1]
-    }
-    pub fn ptr(&self) -> *const c_char {
-        self.0.as_ptr().cast()
     }
 }
 
@@ -180,8 +222,7 @@ pub struct VimRange {
 pub struct VimEngine {
     handlers: RefCell<Vec<gtk4::glib::SignalHandlerId>>,
     pub buf: gtk4::TextBuffer, // held by the engine
-    pub host: Cell<VimHost>,
-    pub hd: Cell<Gpointer>,
+    host: RefCell<Rc<dyn VimHost>>,
     pub opt: Cell<VimOptions>,
     pub mode: Cell<c_int>,
 
@@ -189,7 +230,7 @@ pub struct VimEngine {
 
     // Command line
     pub cl_prompt: Cell<u32>,       // ':' '/' '?' (0: closed)
-    pub cl_internal: Cell<bool>,    // typed through vim_engine_feed (replay)
+    pub cl_internal: Cell<bool>,    // typed through feed() (replay)
     pub cl_text: RefCell<Vec<u8>>,     // internal command line text
     pub cl_return_mode: Cell<c_int>, // mode under the command line
     pub cl_has_op: Cell<bool>,      // operator waiting for a / ? motion
@@ -423,43 +464,32 @@ pub fn modified(e: &VimEngine) -> bool {
     e.buf.is_modified()
 }
 
+/// The host (a clone: it may replace itself while it runs)
+pub fn host(e: &VimEngine) -> Rc<dyn VimHost> {
+    e.host.borrow().clone()
+}
+
 /// The host's file name ("%" register, Ctrl-G), None when it has none
 pub fn host_file_name(e: &VimEngine) -> Option<Vec<u8>> {
-    match e.host.get().file_name {
-        // SAFETY: the host's callback; it returns NULL or a C string
-        Some(f) => unsafe { cstr(f(e.hd.get())) }.map(<[u8]>::to_vec),
-        None => None,
-    }
+    host(e).file_name()
 }
 
 /// The host's visible lines: (known, first, last) with the given defaults
 pub fn host_visible_lines(e: &VimEngine, first: c_int, last: c_int) -> (bool, c_int, c_int) {
-    let (mut f, mut l) = (first, last);
-    let known = match e.host.get().visible_lines {
-        // SAFETY: the host's callback with its data and two ints
-        Some(v) => (unsafe { v(e.hd.get(), &mut f, &mut l) }) != 0,
-        None => false,
-    };
-    (known, f, l)
+    match host(e).visible_lines() {
+        Some((f, l)) => (true, f, l),
+        None => (false, first, last),
+    }
 }
 
 /// host.ex_command(name, bang, args, error): None when the host has none;
 /// Some((handled, error message))
 pub fn host_ex(e: &VimEngine, name: &[u8], bang: bool, args: &[u8], want_err: bool) -> Option<(bool, Option<Vec<u8>>)> {
-    let f = e.host.get().ex_command?;
-    let (n, a) = (cstring(name), cstring(args));
-    let mut err: *mut c_char = null_mut();
-    // SAFETY: the host's callback with its data, C strings and an out string
-    let handled = unsafe { f(e.hd.get(), n.as_ptr(), bang as Gboolean, a.as_ptr(), if want_err { &mut err } else { null_mut() }) } != 0;
-    // SAFETY: err is NULL or a string the host allocated for us
-    Some((handled, unsafe { crate::glib::take(err) }))
+    host(e).ex_command(until_nul(name), bang, until_nul(args), want_err)
 }
 
 pub fn state_changed(e: &VimEngine) {
-    if let Some(f) = e.host.get().state_changed {
-        // SAFETY: the host's callback with its data
-        unsafe { f(e.hd.get()) };
-    }
+    host(e).state_changed();
 }
 
 /// A message in the command line area (error: the command failed)
@@ -467,11 +497,7 @@ pub fn message(e: &VimEngine, error: bool, text: &[u8]) {
     if error {
         e.beeped.set(true);
     }
-    if let Some(f) = e.host.get().message {
-        let t = cstring(text);
-        // SAFETY: the host's callback with its data and a C string
-        unsafe { f(e.hd.get(), t.as_ptr(), error as Gboolean) };
-    }
+    host(e).message(until_nul(text), error);
 }
 
 pub fn beep(e: &VimEngine) {
@@ -625,26 +651,17 @@ fn ensure_tag(buf: &gtk4::TextBuffer, name: &std::ffi::CStr, bg: &'static std::f
     tag
 }
 
-/// # Safety
-/// `buffer` is a GtkTextBuffer; `host` NULL or a VimHost.
-pub unsafe extern "C" fn vim_engine_new(buffer: *mut gtk::GtkTextBuffer, host: *const VimHost, host_data: Gpointer) -> E {
-    // SAFETY: buffer is a GtkTextBuffer (caller's contract); not floating
-    let buf: gtk4::TextBuffer = gtk4::glib::translate::from_glib_none(buffer);
-    let host = if host.is_null() { VimHost::default() } else { *host };
-    Rc::into_raw(VimEngine::new(&buf, host, host_data)) as E
-}
-
 impl VimEngine {
-    /// A new engine on buf, with the host's callbacks
-    pub fn new(buf: &gtk4::TextBuffer, host: VimHost, host_data: Gpointer) -> Rc<VimEngine> {
+    /// A new engine on buf, asking host (None: nothing is asked)
+    pub fn new(buf: &gtk4::TextBuffer, host: Option<Rc<dyn VimHost>>) -> Rc<VimEngine> {
+    let host = host.unwrap_or_else(|| Rc::new(NoHost));
     let e = Rc::new(VimEngine {
         handlers: RefCell::new(Vec::new()),
         tag_visual: ensure_tag(buf, c"vim-visual", c"@editor_selection"),
         tag_search: ensure_tag(buf, c"vim-search", c"@editor_match"),
         tag_incsearch: ensure_tag(buf, c"vim-incsearch", c"@editor_match_current"),
         buf: buf.clone(),
-        host: Cell::new(host),
-        hd: Cell::new(host_data),
+        host: RefCell::new(host),
         opt: Cell::new(VimOptions {
             ignorecase: 1,
             smartcase: 1,
@@ -785,8 +802,13 @@ impl VimEngine {
     e
     }
 
+    /// Ask another host from now on
+    pub fn set_host(&self, host: Rc<dyn VimHost>) {
+        *self.host.borrow_mut() = host;
+    }
+
     /// Stop following the buffer and remove the engine's marks and tags
-    pub fn close(&self) {
+    fn close(&self) {
         let e = self;
         end_change(e);
         for id in e.handlers.take() {
@@ -808,108 +830,52 @@ impl VimEngine {
     }
 }
 
-/// # Safety
-/// `e` is NULL or an engine.
-pub unsafe extern "C" fn vim_engine_set_host_data(e: E, host_data: Gpointer) {
-    // SAFETY: e is NULL or a live engine (caller's contract)
-    if let Some(e) = unsafe { e.as_ref() } {
-        e.hd.set(host_data);
+impl Drop for VimEngine {
+    fn drop(&mut self) {
+        self.close(); // the buffer stays: the engine only held a reference
     }
 }
 
-/// # Safety
-/// `e` is NULL or an engine.
-pub unsafe extern "C" fn vim_engine_get_host_data(e: E) -> Gpointer {
-    // SAFETY: e is NULL or a live engine (caller's contract)
-    unsafe { e.as_ref() }.map_or(null_mut(), |e| e.hd.get())
-}
-
-/// # Safety
-/// `e` is NULL or an engine, not used afterwards.
-pub unsafe extern "C" fn vim_engine_free(e: E) {
-    if e.is_null() {
-        return;
-    }
-    // SAFETY: e came from vim_engine_new() (caller's contract)
-    let e = unsafe { Rc::from_raw(e as *const VimEngine) };
-    e.close();
-    drop(e); // and its reference to the buffer
-}
-
-/// # Safety
-/// `e` is an engine.
-pub unsafe extern "C" fn vim_engine_options(e: E) -> *mut VimOptions {
-    // SAFETY: e is a live engine (caller's contract)
-    let e = unsafe { &*e };
-    e.opt.as_ptr()
-}
-
-/// # Safety
-/// `e` is an engine.
-pub unsafe extern "C" fn vim_engine_mode(e: E) -> c_int {
-    // SAFETY: e is a live engine (caller's contract)
-    let e = unsafe { &*e };
+/// The mode (Operator-pending while an operator waits for its motion)
+pub fn mode(e: &VimEngine) -> c_int {
     if e.mode.get() == MODE_NORMAL && !e.pending.borrow().is_empty() && e.pending.borrow().iter().any(|&k| b"dcy<>=".iter().any(|&o| k == o as u32)) {
         return MODE_OPERATOR_PENDING;
     }
     e.mode.get()
 }
 
-/// # Safety
-/// `e` is an engine.
-pub unsafe extern "C" fn vim_engine_mode_label(e: E) -> *const c_char {
-    // SAFETY: e is a live engine (caller's contract)
-    let e = unsafe { &*e };
-    let s: &'static std::ffi::CStr = match e.mode.get() {
+/// The mode as the status line shows it
+pub fn mode_label(e: &VimEngine) -> &'static str {
+    match e.mode.get() {
         MODE_INSERT => {
             if e.ins_ctrl_o.get() {
-                c"-- (insert) --"
+                "-- (insert) --"
             } else {
-                c"-- INSERT --"
+                "-- INSERT --"
             }
         }
-        MODE_REPLACE => c"-- REPLACE --",
-        MODE_VISUAL => c"-- VISUAL --",
-        MODE_VISUAL_LINE => c"-- VISUAL LINE --",
-        MODE_VISUAL_BLOCK => c"-- VISUAL BLOCK --",
-        MODE_CMDLINE => c"COMMAND",
+        MODE_REPLACE => "-- REPLACE --",
+        MODE_VISUAL => "-- VISUAL --",
+        MODE_VISUAL_LINE => "-- VISUAL LINE --",
+        MODE_VISUAL_BLOCK => "-- VISUAL BLOCK --",
+        MODE_CMDLINE => "COMMAND",
         _ => {
             if e.ins_ctrl_o.get() {
-                c"-- (insert) --"
+                "-- (insert) --"
             } else {
-                c"NORMAL"
+                "NORMAL"
             }
         }
-    };
-    s.as_ptr()
+    }
 }
 
-/// # Safety
-/// `e` is an engine.
-pub unsafe extern "C" fn vim_engine_pending_keys(e: E) -> *mut c_char {
-    // SAFETY: e is a live engine (caller's contract)
-    let e = unsafe { &*e };
+/// The keys of the command being typed, as shown (Vim's showcmd)
+pub fn pending_keys(e: &VimEngine) -> Vec<u8> {
     let mut raw = Vec::new();
     for &k in e.pending.borrow().iter() {
         push_char(&mut raw, k);
     }
-    strdup(&to_display(&raw))
-}
-
-/// # Safety
-/// `e` is an engine.
-pub unsafe extern "C" fn vim_engine_recording(e: E) -> u32 {
-    // SAFETY: e is a live engine (caller's contract)
-    let e = unsafe { &*e };
-    e.rec_reg.get()
-}
-
-/// # Safety
-/// `e` is an engine; `iter` a GtkTextIter.
-pub unsafe extern "C" fn vim_engine_get_cursor(e: E, iter: *mut gtk::GtkTextIter) {
-    // SAFETY: e is a live engine (caller's contract)
-    let e = unsafe { &*e };
-    *iter = cursor(e).raw();
+    to_display(&raw)
 }
 
 // ---------------------------------------------------------------------------
@@ -993,12 +959,10 @@ pub fn after_command(e: &VimEngine) {
 /// Ask the host for the definition of the word under the cursor; the jump
 /// list remembers where it started. FALSE when the host does not look up.
 pub fn host_goto_definition(e: &VimEngine, declaration: bool) -> bool {
-    let Some(f) = e.host.get().goto_definition else { return false };
     let Some((ws, we)) = word_under_cursor(e) else { return false };
-    let word = cstring(&ws.slice(&we));
+    let word = ws.slice(&we);
     // The lookup is asynchronous: the cursor has not moved yet
-    // SAFETY: the host's callback with its data and a C string
-    let handled = unsafe { f(e.hd.get(), word.as_ptr(), declaration as Gboolean) } != 0;
+    let handled = host(e).goto_definition(until_nul(&word), declaration);
     if handled {
         push_jump(e);
     }
@@ -1135,13 +1099,6 @@ fn feed_key(e: &VimEngine, key: u32) -> bool {
     true
 }
 
-/// # Safety
-/// `e` is an engine.
-pub unsafe extern "C" fn vim_engine_feed(e: E, key: u32) -> Gboolean {
-    // SAFETY: e is a live engine (caller's contract)
-    feed(unsafe { &*e }, key) as Gboolean
-}
-
 /// Feed one key (a gunichar or a VIM_KEY_*); false: the text view handles it
 pub fn feed(e: &VimEngine, key: u32) -> bool {
     let key = vim_key_normalize(key);
@@ -1167,39 +1124,14 @@ pub fn feed_internal(e: &VimEngine, keys: &[u8]) {
     e.replaying.set(e.replaying.get() - 1);
 }
 
-/// # Safety
-/// `e` is an engine; `keys` NULL or a C string.
-pub unsafe extern "C" fn vim_engine_feed_keys(e: E, keys: *const c_char) {
-    // SAFETY: e is a live engine (caller's contract)
-    let e = unsafe { &*e };
-    feed_internal(e, cstr(keys).unwrap_or_default());
-}
-
-/// # Safety
-/// `e` is NULL or an engine.
-pub unsafe extern "C" fn vim_engine_undoing(e: E) -> Gboolean {
-    // SAFETY: e is NULL or a live engine (caller's contract)
-    unsafe { e.as_ref() }.is_some_and(|e| e.undoing.get()) as Gboolean
-}
-
-/// # Safety
-/// `e` is NULL or an engine.
-pub unsafe extern "C" fn vim_engine_cancel_pending(e: E) -> Gboolean {
-    // SAFETY: e is NULL or a live engine (caller's contract)
-    let Some(e) = (unsafe { e.as_ref() }) else { return 0 };
+/// Drop the keys of a command being typed; false: there were none
+pub fn cancel_pending(e: &VimEngine) -> bool {
     if e.pending.borrow().is_empty() {
-        return 0;
+        return false;
     }
     e.pending.borrow_mut().clear();
     state_changed(e);
-    1
-}
-
-/// # Safety
-/// `e` is an engine.
-pub unsafe extern "C" fn vim_engine_reset(e: E) {
-    // SAFETY: e is a live engine (caller's contract)
-    reset(unsafe { &*e });
+    true
 }
 
 /// Back to Normal mode, nothing pending
@@ -1221,4 +1153,3 @@ pub fn reset(e: &VimEngine) {
     state_changed(e);
 }
 
-pub use super::vim_engine_ex::{vim_engine_cmdline_cancel, vim_engine_cmdline_submit};

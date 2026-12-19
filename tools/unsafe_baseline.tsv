@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	13506	20941	3817	0	0	166
+# total	13367	20865	3744	0	0	166
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	1	2	0	0	0	0
@@ -103,13 +103,13 @@ rust/lookin/src/diskuse/disk_usage_wheel.rs	24	55	14	0	0	1
 rust/lookin/src/editor/editor.rs	68	168	49	0	0	2
 rust/lookin/src/editor/editor_block_cursor.rs	13	27	6	0	0	1
 rust/lookin/src/editor/editor_emacs.rs	55	83	7	0	0	0
-rust/lookin/src/editor/editor_expand.rs	14	10	0	0	0	0
+rust/lookin/src/editor/editor_expand.rs	11	9	0	0	0	0
 rust/lookin/src/editor/editor_fold.rs	24	43	5	0	0	0
 rust/lookin/src/editor/editor_info.rs	6	10	0	0	0	0
 rust/lookin/src/editor/editor_latex.rs	28	48	5	0	0	1
 rust/lookin/src/editor/editor_lines.rs	6	6	0	0	0	0
 rust/lookin/src/editor/editor_modes.rs	53	70	31	0	0	0
-rust/lookin/src/editor/editor_modes_private.rs	8	68	4	0	0	1
+rust/lookin/src/editor/editor_modes_private.rs	8	67	4	0	0	1
 rust/lookin/src/editor/editor_mx.rs	2	2	0	0	0	0
 rust/lookin/src/editor/editor_notebooks.rs	63	110	30	0	0	0
 rust/lookin/src/editor/editor_notepad.rs	21	15	0	0	0	0
@@ -121,7 +121,7 @@ rust/lookin/src/editor/editor_swap.rs	5	6	4	0	0	0
 rust/lookin/src/editor/editor_tab_menu.rs	19	28	0	0	0	0
 rust/lookin/src/editor/editor_tagbar.rs	35	45	8	0	0	0
 rust/lookin/src/editor/editor_view.rs	29	58	12	0	0	0
-rust/lookin/src/editor/editor_vim.rs	71	126	30	0	0	0
+rust/lookin/src/editor/editor_vim.rs	74	122	13	0	0	0
 rust/lookin/src/editor/editor_watch.rs	42	66	5	0	0	0
 rust/lookin/src/editor/file_save.rs	1	2	0	0	0	0
 rust/lookin/src/explorer/archive_tree.rs	17	41	10	0	0	0
@@ -282,13 +282,6 @@ rust/lookin/src/theme/text_style.rs	13	69	9	0	0	0
 rust/lookin/src/theme/text_tags.rs	1	2	0	0	0	0
 rust/lookin/src/theme/theme.rs	7	2	4	0	0	0
 rust/lookin/src/tools/bench_tool.rs	12	2	0	0	0	0
-rust/lookin/src/vim/vim_engine.rs	53	25	32	0	0	0
-rust/lookin/src/vim/vim_engine_ex.rs	10	8	5	0	0	0
-rust/lookin/src/vim/vim_engine_ex_cmds.rs	3	1	1	0	0	0
-rust/lookin/src/vim/vim_engine_motions.rs	1	0	0	0	0	0
-rust/lookin/src/vim/vim_engine_normal.rs	8	0	2	0	0	0
-rust/lookin/src/vim/vim_engine_state.rs	8	4	2	0	0	0
-rust/lookin/src/vim/vim_engine_visual.rs	9	4	2	0	0	0
 rust/lookin/src/vim/vim_motion.rs	2	0	0	0	0	0
 rust/lookin/src/vim/vim_text.rs	12	5	0	0	0	0
 rust/lookin/src/widgets/add_button.rs	2	3	2	0	0	0
@@ -412,16 +405,16 @@ rust/lookin/tests/unit/diskuse/disk_usage_wheel.rs	29	26	4	0	0	0
 rust/lookin/tests/unit/editor/editor.rs	50	61	11	0	0	1
 rust/lookin/tests/unit/editor/editor_block_cursor.rs	11	11	0	0	0	0
 rust/lookin/tests/unit/editor/editor_emacs.rs	66	76	7	0	0	0
-rust/lookin/tests/unit/editor/editor_expand.rs	21	9	0	0	0	0
+rust/lookin/tests/unit/editor/editor_expand.rs	21	8	0	0	0	0
 rust/lookin/tests/unit/editor/editor_fold.rs	41	60	4	0	0	2
 rust/lookin/tests/unit/editor/editor_info.rs	12	14	0	0	0	0
-rust/lookin/tests/unit/editor/editor_latex.rs	54	46	1	0	0	0
+rust/lookin/tests/unit/editor/editor_latex.rs	54	45	1	0	0	0
 rust/lookin/tests/unit/editor/editor_lines.rs	11	15	0	0	0	0
 rust/lookin/tests/unit/editor/editor_modes.rs	52	33	2	0	0	0
 rust/lookin/tests/unit/editor/editor_mx.rs	11	11	0	0	0	0
 rust/lookin/tests/unit/editor/editor_notebooks.rs	49	79	4	0	0	0
 rust/lookin/tests/unit/editor/editor_notepad.rs	35	37	2	0	0	0
-rust/lookin/tests/unit/editor/editor_org.rs	44	38	1	0	0	0
+rust/lookin/tests/unit/editor/editor_org.rs	44	37	1	0	0	0
 rust/lookin/tests/unit/editor/editor_remote.rs	8	8	0	0	0	0
 rust/lookin/tests/unit/editor/editor_request.rs	6	6	0	0	0	0
 rust/lookin/tests/unit/editor/editor_session.rs	35	73	5	0	0	1
@@ -430,7 +423,7 @@ rust/lookin/tests/unit/editor/editor_swap.rs	15	14	3	0	0	0
 rust/lookin/tests/unit/editor/editor_tab_menu.rs	35	44	2	0	0	0
 rust/lookin/tests/unit/editor/editor_tagbar.rs	54	28	2	0	0	0
 rust/lookin/tests/unit/editor/editor_view.rs	41	59	4	0	0	1
-rust/lookin/tests/unit/editor/editor_vim.rs	61	73	5	0	0	0
+rust/lookin/tests/unit/editor/editor_vim.rs	61	74	5	0	0	0
 rust/lookin/tests/unit/editor/editor_watch.rs	46	54	7	0	0	1
 rust/lookin/tests/unit/editor/file_save.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/explorer/archive_tree.rs	38	10	7	0	0	2
@@ -601,7 +594,7 @@ rust/lookin/tests/unit/theme/icons.rs	16	4	0	0	0	0
 rust/lookin/tests/unit/theme/text_style.rs	17	22	0	0	0	0
 rust/lookin/tests/unit/theme/text_tags.rs	10	15	0	0	0	0
 rust/lookin/tests/unit/theme/theme.rs	8	2	1	0	0	0
-rust/lookin/tests/unit/vim/vim_engine.rs	69	30	12	0	0	0
+rust/lookin/tests/unit/vim/vim_engine.rs	22	4	0	0	0	0
 rust/lookin/tests/unit/vim/vim_motion.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/vim/vim_regex.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/widgets/add_button.rs	3	2	0	0	0	0

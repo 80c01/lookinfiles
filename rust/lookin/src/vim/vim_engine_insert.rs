@@ -13,8 +13,6 @@ use crate::vim_cat;
 use std::collections::HashSet;
 use std::ffi::c_int;
 
-/// # Safety (every function)
-/// `e` is a live engine.
 pub fn start_insert(e: &VimEngine, kind: u32, count: c_int, mode: c_int) {
     let it = cursor(e);
     set_field_mark(e, &e.ins_start, &it);

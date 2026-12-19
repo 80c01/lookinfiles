@@ -16,7 +16,6 @@ use crate::gettext::tr;
 use crate::glib::{cstring, Gboolean, FALSE, TRUE};
 use crate::gtk_glue::{borrow_c, get_data_ptr, set_data_ptr};
 use crate::latex::latex_edit;
-use crate::vim::vim_engine::vim_engine_undoing;
 use crate::widgets::dialog::{app_dialog_add_button, app_dialog_destroy, app_dialog_get_content_area,
                              app_dialog_new_empty, app_dialog_run, app_dialog_set_default_response,
                              app_dialog_set_width};
@@ -728,7 +727,7 @@ unsafe fn mirror(b: &TextBuffer, view: *mut GtkWidget, at: &mut TextIter) {
     }
     let lv = &mut *lv;
     let st = (*lv.tab).mode_state as *mut EditorModeState;
-    if REPLAYING.load(Ordering::Relaxed) > 0 || (!st.is_null() && vim_engine_undoing((*st).vim) != FALSE) {
+    if REPLAYING.load(Ordering::Relaxed) > 0 || (!st.is_null() && (*st).vim.as_ref().is_some_and(|e| e.undoing.get())) {
         lv.linked = false;
         return;
     }

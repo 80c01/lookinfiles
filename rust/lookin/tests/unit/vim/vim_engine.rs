@@ -3,8 +3,8 @@
 //! are typed "live": keys the engine leaves to the text view are inserted
 //! the way GtkTextView would.
 
-use crate::support::{borrowed, cstr, owned, Suite};
-use glib::ffi::{g_strfreev, g_strv_length, gboolean, gpointer, g_test_fail};
+use crate::support::{cstr, owned, Suite};
+use glib::ffi::g_test_fail;
 use gtk4::ffi::{
     gtk_text_buffer_backspace, gtk_text_buffer_begin_user_action, gtk_text_buffer_delete_interactive, gtk_text_buffer_end_user_action,
     gtk_text_buffer_get_bounds, gtk_text_buffer_get_end_iter, gtk_text_buffer_get_insert, gtk_text_buffer_get_iter_at_line_offset,
@@ -13,16 +13,15 @@ use gtk4::ffi::{
     gtk_text_buffer_select_range, gtk_text_buffer_set_enable_undo, gtk_text_buffer_set_modified, gtk_text_buffer_set_text,
     gtk_text_iter_forward_char, gtk_text_iter_get_line, gtk_text_iter_get_offset, GtkTextBuffer, GtkTextIter,
 };
-use lookin::vim::vim_engine::{
-    vim_engine_feed, vim_engine_feed_keys, vim_engine_free, vim_engine_get_cursor, vim_engine_mode, vim_engine_mode_label,
-    vim_engine_new, vim_engine_options, vim_engine_pending_keys, vim_engine_recording, VimEngine, VimHost, VimOptions,
-};
-use lookin::vim::vim_engine_ex::{vim_engine_cmdline_cancel, vim_engine_cmdline_history, vim_engine_cmdline_matches};
-use lookin::vim::vim_engine_state::{vim_engine_clipboard_changed, vim_engine_register};
-use lookin::vim::vim_engine_visual::{vim_engine_select, vim_engine_visual_range};
+use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
+use lookin::vim::vim_engine::{self as engine, VimEngine, VimHost, VimOptions};
+use lookin::vim::vim_engine_ex::{cmdline_cancel, cmdline_history, cmdline_matches};
+use lookin::vim::vim_engine_state::{clipboard_changed, register};
+use lookin::vim::vim_engine_visual::{select as engine_select, selection};
+use std::rc::Rc;
 use lookin::vim::vim_keys::{ctrl, from_notation, KEY_BS as VIM_KEY_BS, KEY_DEL as VIM_KEY_DEL, KEY_TAB as VIM_KEY_TAB};
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, CStr};
+use std::ffi::{c_int, CStr};
 use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
@@ -74,71 +73,47 @@ struct Host {
     last: c_int, // visible lines
 }
 
-unsafe fn host<'a>(data: gpointer) -> &'a Host {
-    // SAFETY: data is the fixture's Host (callers' contract)
-    unsafe { &*(data as *const Host) }
+fn text_of(b: &[u8]) -> &str {
+    std::str::from_utf8(b).unwrap_or("")
 }
 
-unsafe fn text_of<'a>(p: *const c_char) -> &'a str {
-    // SAFETY: a C string of the engine (callers' contract)
-    unsafe { borrowed(p) }.unwrap_or("")
-}
-
-unsafe extern "C" fn host_message(data: gpointer, text: *const c_char, error: gboolean) {
-    // SAFETY: the fixture's Host; the engine's string
-    unsafe { host(data).messages.borrow_mut().push_str(&format!("{}{}\n", if error != 0 { "E:" } else { "" }, text_of(text))) };
-}
-
-unsafe extern "C" fn host_ex(data: gpointer, name: *const c_char, bang: gboolean, args: *const c_char, _error: *mut *mut c_char) -> gboolean {
-    // SAFETY: the fixture's Host; the engine's strings
-    unsafe {
+impl VimHost for Host {
+    fn message(&self, text: &[u8], error: bool) {
+        self.messages.borrow_mut().push_str(&format!("{}{}\n", if error { "E:" } else { "" }, text_of(text)));
+    }
+    fn ex_command(&self, name: &[u8], bang: bool, args: &[u8], _want_err: bool) -> Option<(bool, Option<Vec<u8>>)> {
         let (name, args) = (text_of(name), text_of(args));
-        host(data).ex.borrow_mut().push_str(&format!("{}{} {};", name, if bang != 0 { "!" } else { "" }, args));
-        (name != "set" || args == "number") as gboolean
+        self.ex.borrow_mut().push_str(&format!("{}{} {};", name, if bang { "!" } else { "" }, args));
+        Some((name != "set" || args == "number", None))
     }
-}
-
-unsafe extern "C" fn host_visible(data: gpointer, first: *mut c_int, last: *mut c_int) -> gboolean {
-    // SAFETY: the fixture's Host; the engine's ints
-    unsafe {
-        *first = host(data).first;
-        *last = host(data).last;
+    fn visible_lines(&self) -> Option<(c_int, c_int)> {
+        Some((self.first, self.last))
     }
-    1
-}
-
-unsafe extern "C" fn host_clip(data: gpointer, text: *const c_char) {
-    // SAFETY: the fixture's Host; the engine's string
-    unsafe { *host(data).clipboard.borrow_mut() = text_of(text).to_string() };
-}
-
-/// Every fold command is logged in ex; zk finds no fold
-unsafe extern "C" fn host_fold(data: gpointer, command: u32) -> gboolean {
-    // SAFETY: the fixture's Host
-    unsafe { host(data).ex.borrow_mut().push_str(&format!("fold:{};", char::from_u32(command & 0xFF).unwrap())) };
-    (command != 'k' as u32) as gboolean
-}
-
-unsafe extern "C" fn host_select_node(data: gpointer, grow: gboolean, count: c_int) -> gboolean {
-    // SAFETY: the fixture's Host
-    unsafe { host(data).ex.borrow_mut().push_str(&format!("node:{}{};", if grow != 0 { 'a' } else { 'i' }, count)) };
-    grow
-}
-
-unsafe extern "C" fn host_goto_implementation(data: gpointer, type_definition: gboolean) -> gboolean {
-    // SAFETY: the fixture's Host
-    unsafe { host(data).ex.borrow_mut().push_str(&format!("goto:{};", if type_definition != 0 { 'y' } else { 'i' })) };
-    type_definition // gi: not a code file
-}
-
-unsafe extern "C" fn host_file(_data: gpointer) -> *const c_char {
-    c"test.txt".as_ptr()
+    fn clipboard_set(&self, text: &[u8]) {
+        *self.clipboard.borrow_mut() = text_of(text).to_string();
+    }
+    /// Every fold command is logged in ex; zk finds no fold
+    fn fold(&self, command: u32) -> bool {
+        self.ex.borrow_mut().push_str(&format!("fold:{};", char::from_u32(command & 0xFF).unwrap()));
+        command != 'k' as u32
+    }
+    fn select_node(&self, grow: bool, count: c_int) -> bool {
+        self.ex.borrow_mut().push_str(&format!("node:{}{};", if grow { 'a' } else { 'i' }, count));
+        grow
+    }
+    fn goto_implementation(&self, type_definition: bool) -> bool {
+        self.ex.borrow_mut().push_str(&format!("goto:{};", if type_definition { 'y' } else { 'i' }));
+        type_definition // gi: not a code file
+    }
+    fn file_name(&self) -> Option<Vec<u8>> {
+        Some(b"test.txt".to_vec())
+    }
 }
 
 struct Fixture {
     buf: *mut GtkTextBuffer,
-    e: *mut VimEngine,
-    host: Box<Host>,
+    e: Rc<VimEngine>,
+    host: Rc<Host>,
 }
 
 fn new_iter() -> GtkTextIter {
@@ -146,25 +121,15 @@ fn new_iter() -> GtkTextIter {
     unsafe { std::mem::zeroed() }
 }
 
-fn fx_set(f: &Fixture, text: &str) {
-    let cursor = text.find('|').map_or(0, |i| text[..i].chars().count());
-    let s = cstr(&text.replacen('|', "", 1));
-    let mut it = new_iter();
-    // SAFETY: the fixture's buffer; a C string; an iterator of ours
-    unsafe {
-        gtk_text_buffer_set_text(f.buf, s.as_ptr(), -1);
-        gtk_text_buffer_get_iter_at_offset(f.buf, &mut it, cursor as c_int);
-        gtk_text_buffer_place_cursor(f.buf, &it);
-    }
-}
-
-fn empty_host() -> VimHost {
-    // SAFETY: a struct of optional callbacks: all None (VimHost h = {0})
-    unsafe { std::mem::zeroed() }
+/// The engine on a buffer of ours, asking host
+fn engine_new(buf: *mut GtkTextBuffer, host: Rc<dyn VimHost>) -> Rc<VimEngine> {
+    // SAFETY: a live buffer (a GObject: no floating reference)
+    let b: gtk4::TextBuffer = unsafe { from_glib_none(buf) };
+    VimEngine::new(&b, Some(host))
 }
 
 fn fx_new(text: &str) -> Fixture {
-    let host = Box::new(Host {
+    let host = Rc::new(Host {
         messages: RefCell::new(String::new()),
         clipboard: RefCell::new(String::new()),
         ex: RefCell::new(String::new()),
@@ -175,34 +140,28 @@ fn fx_new(text: &str) -> Fixture {
     let buf = unsafe { gtk_text_buffer_new(null_mut()) };
     // SAFETY: the buffer of ours
     unsafe { gtk_text_buffer_set_enable_undo(buf, 1) };
-    let mut h = empty_host();
-    h.message = Some(host_message);
-    h.ex_command = Some(host_ex);
-    h.visible_lines = Some(host_visible);
-    h.clipboard_set = Some(host_clip);
-    h.file_name = Some(host_file);
-    h.fold = Some(host_fold);
-    h.select_node = Some(host_select_node);
-    h.goto_implementation = Some(host_goto_implementation);
-    let mut f = Fixture { buf, e: null_mut(), host };
-    fx_set(&f, text);
-    // SAFETY: the buffer of ours; the host table is copied by the engine;
-    // the Host lives in its Box until fx_free()
+    let cursor = text.find('|').map_or(0, |i| text[..i].chars().count());
+    let s = cstr(&text.replacen('|', "", 1));
+    let mut it = new_iter();
+    // SAFETY: the buffer of ours; a C string; an iterator of ours
     unsafe {
+        gtk_text_buffer_set_text(buf, s.as_ptr(), -1);
+        gtk_text_buffer_get_iter_at_offset(buf, &mut it, cursor as c_int);
+        gtk_text_buffer_place_cursor(buf, &it);
         // set_text must not be an undo step of the test
-        gtk_text_buffer_set_enable_undo(f.buf, 0);
-        gtk_text_buffer_set_enable_undo(f.buf, 1);
-        f.e = vim_engine_new(f.buf.cast(), &h, (&*f.host as *const Host as *mut Host).cast());
+        gtk_text_buffer_set_enable_undo(buf, 0);
+        gtk_text_buffer_set_enable_undo(buf, 1);
     }
-    f
+    let e = engine_new(buf, host.clone());
+    Fixture { buf, e, host }
 }
 
 fn fx_free(f: Fixture) {
-    // SAFETY: the fixture's engine and buffer, freed once
-    unsafe {
-        vim_engine_free(f.e);
-        glib::gobject_ffi::g_object_unref(f.buf.cast());
-    }
+    let Fixture { buf, e, host } = f;
+    drop(e); // the engine goes first
+    drop(host);
+    // SAFETY: the fixture's buffer, freed once
+    unsafe { glib::gobject_ffi::g_object_unref(buf.cast()) };
 }
 
 fn insert_at_cursor(buf: *mut GtkTextBuffer, text: &CStr) {
@@ -215,8 +174,7 @@ fn fx_type(f: &Fixture, notation: &str) {
     let keys = String::from_utf8(from_notation(notation.as_bytes())).unwrap();
     for ch in keys.chars() {
         let k = ch as u32;
-        // SAFETY: the fixture's engine
-        if unsafe { vim_engine_feed(f.e, k) } != 0 {
+        if engine::feed(&f.e, k) {
             continue;
         }
         // SAFETY: the fixture's buffer; iterators of ours
@@ -243,11 +201,10 @@ fn fx_type(f: &Fixture, notation: &str) {
     }
 }
 
-fn cursor(e: *mut VimEngine) -> GtkTextIter {
-    let mut c = new_iter();
-    // SAFETY: a live engine; an iterator of ours
-    unsafe { vim_engine_get_cursor(e, &mut c) };
-    c
+fn cursor(e: &VimEngine) -> GtkTextIter {
+    let c = engine::cursor(e).0;
+    // SAFETY: an iterator, copied
+    unsafe { *c.to_glib_none().0 }
 }
 
 fn fx_text(f: &Fixture, with_cursor: bool) -> String {
@@ -260,7 +217,7 @@ fn fx_text(f: &Fixture, with_cursor: bool) -> String {
     if !with_cursor {
         return text;
     }
-    let c = cursor(f.e);
+    let c = cursor(&f.e);
     // SAFETY: an iterator of the buffer
     let at = unsafe { gtk_text_iter_get_offset(&c) } as usize;
     let byte = text.char_indices().nth(at).map_or(text.len(), |(i, _)| i);
@@ -293,24 +250,19 @@ fn ex_log(f: &Fixture) -> String {
 }
 
 fn options(f: &Fixture) -> VimOptions {
-    // SAFETY: the engine's options, copied
-    unsafe { *vim_engine_options(f.e) }
+    f.e.opt.get()
 }
 
-fn mode_label(e: *mut VimEngine) -> Option<&'static str> {
-    // SAFETY: a static label
-    unsafe { borrowed(vim_engine_mode_label(e)) }
+fn mode_label(e: &VimEngine) -> Option<&'static str> {
+    Some(engine::mode_label(e))
 }
 
-fn feed(e: *mut VimEngine, k: u32) -> bool {
-    // SAFETY: a live engine
-    unsafe { vim_engine_feed(e, k) != 0 }
+fn feed(e: &VimEngine, k: u32) -> bool {
+    engine::feed(e, k)
 }
 
-fn feed_keys(e: *mut VimEngine, keys: &str) {
-    let k = cstr(keys);
-    // SAFETY: a live engine; a C string
-    unsafe { vim_engine_feed_keys(e, k.as_ptr()) };
+fn feed_keys(e: &VimEngine, keys: &str) {
+    engine::feed_internal(e, keys.as_bytes());
 }
 
 fn iter_at(buf: *mut GtkTextBuffer, offset: c_int) -> GtkTextIter {
@@ -326,19 +278,12 @@ fn registers_clipboard() {
     let f = fx_new("|hello world");
     fx_type(&f, "yiw");
     assert_eq!(*f.host.clipboard.borrow(), "hello");
-    // SAFETY: the engine's registers, read at once
-    unsafe {
-        assert_eq!(borrowed(vim_engine_register(f.e, '0' as u32, null_mut())), Some("hello"));
-    }
+    assert_eq!(register(&f.e, '0' as u32).map(|r| r.0), Some(b"hello".to_vec()));
     fx_type(&f, "\"ayy");
-    let mut lw = 0;
-    // SAFETY: as above
-    unsafe {
-        assert_eq!(borrowed(vim_engine_register(f.e, 'a' as u32, &mut lw)), Some("hello world\n"));
-    }
-    assert!(lw != 0);
-    // SAFETY: a live engine; a C string
-    unsafe { vim_engine_clipboard_changed(f.e, c"pasted".as_ptr()) };
+    let (text, lw) = register(&f.e, 'a' as u32).unwrap();
+    assert_eq!(text, b"hello world\n");
+    assert!(lw);
+    clipboard_changed(&f.e, b"pasted");
     fx_type(&f, "$p");
     assert_eq!(fx_text(&f, false), "hello worldpasted");
     fx_free(f);
@@ -439,94 +384,76 @@ fn ex_errors_and_host() {
     fx_free(f);
 }
 
-fn history(e: *mut VimEngine, dir: c_int) -> Option<String> {
-    // SAFETY: a live engine; a C string; the entry handed over
-    unsafe { owned(vim_engine_cmdline_history(e, dir, c"".as_ptr())) }
+fn history(e: &VimEngine, dir: c_int) -> Option<String> {
+    cmdline_history(e, dir, b"").map(|h| String::from_utf8(h).unwrap())
 }
 
-/// vim_engine_cmdline_matches(): None for NULL, else the matches
-fn matches(e: *mut VimEngine, text: &str, at: &mut usize) -> Option<Vec<String>> {
-    let t = cstr(text);
-    // SAFETY: a live engine; a C string; the vector handed over, read then
-    // freed
-    unsafe {
-        let c = vim_engine_cmdline_matches(e, t.as_ptr(), at);
-        if c.is_null() {
-            return None;
-        }
-        let n = g_strv_length(c) as usize;
-        let v = (0..n).map(|i| borrowed(*c.add(i)).unwrap().to_string()).collect();
-        g_strfreev(c);
-        Some(v)
-    }
+/// cmdline_matches(): None when nothing completes, else the matches
+fn matches(_e: &VimEngine, text: &str, at: &mut usize) -> Option<Vec<String>> {
+    let (m, word) = cmdline_matches(text.as_bytes())?;
+    *at = word;
+    Some(m.into_iter().map(|w| String::from_utf8(w).unwrap()).collect())
 }
 
 fn cmdline_history_completion() {
     let f = fx_new("|abc");
     fx_type(&f, ":s/a/b/<CR>:s/b/c/<CR>");
-    feed(f.e, ':' as u32);
-    assert_eq!(history(f.e, -1).as_deref(), Some("s/b/c/"));
-    assert_eq!(history(f.e, -1).as_deref(), Some("s/a/b/"));
-    assert!(history(f.e, -1).is_none());
-    assert_eq!(history(f.e, 1).as_deref(), Some("s/b/c/"));
+    feed(&f.e, ':' as u32);
+    assert_eq!(history(&f.e, -1).as_deref(), Some("s/b/c/"));
+    assert_eq!(history(&f.e, -1).as_deref(), Some("s/a/b/"));
+    assert!(history(&f.e, -1).is_none());
+    assert_eq!(history(&f.e, 1).as_deref(), Some("s/b/c/"));
     let mut at: usize = 99;
-    let c = matches(f.e, "noh", &mut at).unwrap();
+    let c = matches(&f.e, "noh", &mut at).unwrap();
     assert_eq!(c.len(), 1);
     assert_eq!(c[0], "nohlsearch");
     assert_eq!(at, 0);
-    let c = matches(f.e, "%so", &mut at).unwrap();
+    let c = matches(&f.e, "%so", &mut at).unwrap();
     assert_eq!(c.len(), 1);
     assert_eq!(c[0], "sort");
     assert_eq!(at, 1);
     // Every match, sorted
-    let c = matches(f.e, "w", &mut at).unwrap();
+    let c = matches(&f.e, "w", &mut at).unwrap();
     assert_eq!(c.len(), 4);
     assert_eq!(c[0], "wall");
     assert_eq!(c[1], "wq");
     assert_eq!(c[3], "write");
-    let c = matches(f.e, "set hls", &mut at).unwrap();
+    let c = matches(&f.e, "set hls", &mut at).unwrap();
     assert_eq!(c[0], "hlsearch");
     assert_eq!(at, 4);
-    let c = matches(f.e, "set noig", &mut at).unwrap();
+    let c = matches(&f.e, "set noig", &mut at).unwrap();
     assert_eq!(c.len(), 1);
     assert_eq!(c[0], "noignorecase");
-    let c = matches(f.e, "set no", &mut at).unwrap();
+    let c = matches(&f.e, "set no", &mut at).unwrap();
     assert!(c.iter().any(|m| m == "nonumber"));
     assert!(!c.iter().any(|m| m == "nononumber"));
-    assert!(matches(f.e, "zzz", &mut at).is_none());
-    assert!(matches(f.e, "e foo", &mut at).is_none());
-    // SAFETY: a live engine
-    unsafe { vim_engine_cmdline_cancel(f.e) };
-    // SAFETY: as above
-    assert_eq!(unsafe { vim_engine_mode(f.e) }, VIM_MODE_NORMAL);
+    assert!(matches(&f.e, "zzz", &mut at).is_none());
+    assert!(matches(&f.e, "e foo", &mut at).is_none());
+    cmdline_cancel(&f.e);
+    assert_eq!(engine::mode(&f.e), VIM_MODE_NORMAL);
     fx_free(f);
 }
 
 fn modes_and_labels() {
     let f = fx_new("|abc");
-    assert_eq!(mode_label(f.e), Some("NORMAL"));
+    assert_eq!(mode_label(&f.e), Some("NORMAL"));
     fx_type(&f, "i");
-    assert_eq!(mode_label(f.e), Some("-- INSERT --"));
+    assert_eq!(mode_label(&f.e), Some("-- INSERT --"));
     fx_type(&f, "<Esc>v");
-    assert_eq!(mode_label(f.e), Some("-- VISUAL --"));
+    assert_eq!(mode_label(&f.e), Some("-- VISUAL --"));
     fx_type(&f, "V");
-    assert_eq!(mode_label(f.e), Some("-- VISUAL LINE --"));
+    assert_eq!(mode_label(&f.e), Some("-- VISUAL LINE --"));
     fx_type(&f, "<C-v>");
-    assert_eq!(mode_label(f.e), Some("-- VISUAL BLOCK --"));
+    assert_eq!(mode_label(&f.e), Some("-- VISUAL BLOCK --"));
     fx_type(&f, "<Esc>R");
-    assert_eq!(mode_label(f.e), Some("-- REPLACE --"));
+    assert_eq!(mode_label(&f.e), Some("-- REPLACE --"));
     fx_type(&f, "<Esc>2d");
-    // SAFETY: a live engine; the keys handed over
-    unsafe {
-        assert_eq!(vim_engine_mode(f.e), VIM_MODE_OPERATOR_PENDING);
-        assert_eq!(owned(vim_engine_pending_keys(f.e)).as_deref(), Some("2d"));
-    }
+    assert_eq!(engine::mode(&f.e), VIM_MODE_OPERATOR_PENDING);
+    assert_eq!(engine::pending_keys(&f.e), b"2d");
     fx_type(&f, "<Esc>qa");
-    // SAFETY: a live engine
-    assert_eq!(unsafe { vim_engine_recording(f.e) }, 'a' as u32);
+    assert_eq!(f.e.rec_reg.get(), 'a' as u32);
     fx_type(&f, "q");
-    // SAFETY: as above
-    assert_eq!(unsafe { vim_engine_recording(f.e) }, 0);
+    assert_eq!(f.e.rec_reg.get(), 0);
     // A mouse selection starts Visual mode
     let s = iter_at(f.buf, 0);
     let t = iter_at(f.buf, 2);
@@ -535,18 +462,18 @@ fn modes_and_labels() {
     fx_type(&f, "d");
     assert_eq!(fx_text(&f, false), "c");
     // Unknown Ctrl keys go to the application
-    assert!(!feed(f.e, ctrl(b's')));
+    assert!(!feed(&f.e, ctrl(b's')));
     fx_free(f);
 }
 
 fn scrolling_keys() {
     let f = fx_new("|0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n20");
     fx_type(&f, "<C-d>");
-    let c = cursor(f.e);
+    let c = cursor(&f.e);
     // SAFETY: an iterator of the buffer
     assert_eq!(unsafe { gtk_text_iter_get_line(&c) }, 5);
     fx_type(&f, "M");
-    let c = cursor(f.e);
+    let c = cursor(&f.e);
     // SAFETY: as above
     assert_eq!(unsafe { gtk_text_iter_get_line(&c) }, 4);
     fx_free(f);
@@ -566,16 +493,13 @@ fn fold_commands() {
     fx_free(f);
 }
 
-fn visual_range(e: *mut VimEngine) -> Option<(c_int, c_int)> {
-    let (mut a, mut b) = (new_iter(), new_iter());
-    // SAFETY: a live engine; iterators of ours
-    unsafe { (vim_engine_visual_range(e, &mut a, &mut b) != 0).then(|| (gtk_text_iter_get_offset(&a), gtk_text_iter_get_offset(&b))) }
+fn visual_range(e: &VimEngine) -> Option<(c_int, c_int)> {
+    selection(e).map(|(a, b)| (a.off(), b.off()))
 }
 
 fn select(f: &Fixture, from: c_int, to: c_int) {
-    let (s, t) = (iter_at(f.buf, from), iter_at(f.buf, to));
-    // SAFETY: a live engine; iterators of its buffer
-    unsafe { vim_engine_select(f.e, &s, &t) };
+    let (s, t) = (engine::iter_at(&f.e, from), engine::iter_at(&f.e, to));
+    engine_select(&f.e, &s, &t);
 }
 
 fn select_node() {
@@ -585,13 +509,13 @@ fn select_node() {
     assert_eq!(messages(&f), "");
     // The host selects: charwise Visual, the end excluded
     select(&f, 2, 8);
-    assert_eq!(visual_range(f.e), Some((2, 8)));
+    assert_eq!(visual_range(&f.e), Some((2, 8)));
     fx_type(&f, "d");
     assert_eq!(fx_text(&f, false), "f();\n");
-    assert!(visual_range(f.e).is_none());
+    assert!(visual_range(&f.e).is_none());
     // From Normal mode, the host enters Visual mode
     select(&f, 0, 2);
-    assert_eq!(mode_label(f.e), Some("-- VISUAL --"));
+    assert_eq!(mode_label(&f.e), Some("-- VISUAL --"));
     fx_free(f);
 }
 
@@ -602,7 +526,7 @@ fn goto_implementation() {
     // gi declined by the host: Insert where it stopped
     fx_type(&f, "giX<Esc>");
     assert_eq!(ex_log(&f), "goto:y;goto:i;");
-    assert_eq!(mode_label(f.e), Some("NORMAL"));
+    assert_eq!(mode_label(&f.e), Some("NORMAL"));
     assert!(fx_text(&f, false).contains('X'));
     fx_free(f);
 }
@@ -613,35 +537,22 @@ struct NavHost {
     code: std::cell::Cell<bool>, // the host handles lookups (a code file)
 }
 
-unsafe fn nav<'a>(data: gpointer) -> &'a NavHost {
-    // SAFETY: data is the case's NavHost (callers' contract)
-    unsafe { &*(data as *const NavHost) }
-}
-
-unsafe extern "C" fn nav_definition(data: gpointer, word: *const c_char, declaration: gboolean) -> gboolean {
-    // SAFETY: the case's NavHost; the engine's string
-    unsafe {
-        let n = nav(data);
-        n.log.borrow_mut().push_str(&format!("def:{}{};", text_of(word), if declaration != 0 { "!" } else { "" }));
-        n.code.get() as gboolean
+impl VimHost for NavHost {
+    fn goto_definition(&self, word: &[u8], declaration: bool) -> bool {
+        self.log.borrow_mut().push_str(&format!("def:{}{};", text_of(word), if declaration { "!" } else { "" }));
+        self.code.get()
+    }
+    fn jump_history(&self, older: bool) -> bool {
+        self.log.borrow_mut().push_str(if older { "back;" } else { "forward;" });
+        true
+    }
+    fn diagnostic_step(&self, next: bool) -> bool {
+        self.log.borrow_mut().push_str(if next { "diag:next;" } else { "diag:prev;" });
+        true
     }
 }
 
-unsafe extern "C" fn nav_history(data: gpointer, older: gboolean) -> gboolean {
-    // SAFETY: the case's NavHost
-    unsafe { nav(data).log.borrow_mut().push_str(if older != 0 { "back;" } else { "forward;" }) };
-    1
-}
-
-unsafe extern "C" fn nav_diag_step(data: gpointer, forward: gboolean) -> gboolean {
-    // SAFETY: the case's NavHost
-    unsafe { nav(data).log.borrow_mut().push_str(if forward != 0 { "diag:next;" } else { "diag:prev;" }) };
-    1
-}
-
-unsafe extern "C" fn nav_message(_data: gpointer, _text: *const c_char, _error: gboolean) {}
-
-fn cursor_offset(e: *mut VimEngine) -> c_int {
+fn cursor_offset(e: &VimEngine) -> c_int {
     let it = cursor(e);
     // SAFETY: an iterator of the engine's buffer
     unsafe { gtk_text_iter_get_offset(&it) }
@@ -657,14 +568,9 @@ fn host_navigation() {
         gtk_text_buffer_place_cursor(buf, &it);
         buf
     };
-    let nav = NavHost { log: RefCell::new(String::new()), code: std::cell::Cell::new(true) };
-    let mut h = empty_host();
-    h.message = Some(nav_message);
-    h.goto_definition = Some(nav_definition);
-    h.jump_history = Some(nav_history);
-    h.diagnostic_step = Some(nav_diag_step);
-    // SAFETY: the buffer; the host table copied; nav outlives the engine
-    let e = unsafe { vim_engine_new(buf.cast(), &h, (&nav as *const NavHost as *mut NavHost).cast()) };
+    let nav = Rc::new(NavHost { log: RefCell::new(String::new()), code: std::cell::Cell::new(true) });
+    let eng = engine_new(buf, nav.clone());
+    let e = &*eng;
     let start = cursor_offset(e);
     feed_keys(e, "gd");
     feed_keys(e, "gD");
@@ -693,11 +599,9 @@ fn host_navigation() {
     assert!(nav.log.borrow().contains("forward;"));
     // Ctrl-] without a host lookup only beeps
     feed(e, ctrl(b']'));
-    // SAFETY: the engine and buffer of ours, freed once
-    unsafe {
-        vim_engine_free(e);
-        glib::gobject_ffi::g_object_unref(buf.cast());
-    }
+    drop(eng);
+    // SAFETY: the buffer of ours, freed once
+    unsafe { glib::gobject_ffi::g_object_unref(buf.cast()) };
 }
 
 fn motions() {
