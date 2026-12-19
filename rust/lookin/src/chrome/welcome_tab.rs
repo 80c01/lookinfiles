@@ -1,49 +1,42 @@
 //! The Welcome tab: first steps for new users (chrome/welcome_tab.rs).
-//!
-//! Written on the C API of GTK, as the C was.
 
 use crate::core::app_events::{app_emit, app_layout_begin, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
 use crate::core::app_types::{AppData, VirtualLayout};
-use crate::gettext::{tr_static, N_};
+use crate::gettext::{tr, tr_found, N_};
 use crate::git::git_tab::git_tab_page;
-use crate::theme::icons::{icon_button_new, icon_button_set_content, icon_image_new, icon_label_new};
+use crate::gtk_glue::{rust_data, set_rust_data};
+use crate::theme::icons::{icon_button, icon_button_content, icon_image, icon_label};
 use crate::theme::theme::theme_add_css_str;
-use crate::widgets::add_button::add_button_new;
-use crate::widgets::focus_route::{focus_route_focus_page, focus_route_mark_focus, focus_route_return,
-                                  focus_route_return_target};
-use gtk4::ffi as gtk;
-use gtk4::gdk::ffi as gdk;
-use gtk4::glib::ffi as gffi;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_double, c_int, c_uint, c_void, CStr};
-use std::ptr::{null, null_mut};
+use crate::widgets::add_button;
+use crate::widgets::focus_route;
+use gtk4 as gtk;
+use gtk4::ffi::GtkWidget;
+use gtk4::glib::{self, translate::from_glib_none, translate::IntoGlibPtr};
+use gtk4::prelude::*;
+use std::ffi::{c_int, CStr};
+use std::ptr::null_mut;
+use std::rc::{Rc, Weak};
 
-type Widget = gtk::GtkWidget;
-type Gboolean = gffi::gboolean;
+type Gboolean = glib::ffi::gboolean;
 const TRUE: Gboolean = 1;
 const FALSE: Gboolean = 0;
 
-const PAGE_KEY: &CStr = c"lookin-welcome-tab";
-const DOMAIN: &CStr = c"lookinfiles";
+const PAGE_KEY: &str = "lookin-welcome-tab";
 use crate::core::app_paths::APP_NAME;
 
 // EditorMode
 use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 
-extern "C" {
-    fn g_dgettext(domain: *const c_char, msgid: *const c_char) -> *const c_char;
-}
-
 /// _() of a string marked with N_()
-unsafe fn gettext_of(s: &CStr) -> *const c_char {
-    g_dgettext(DOMAIN.as_ptr(), s.as_ptr())
+fn gettext_of(s: &CStr) -> String {
+    tr_found(s.to_bytes()).as_deref().unwrap_or(s).to_string_lossy().into_owned()
 }
 
 // The keys the tab lists: Notepad, Vim, Emacs
 const KEYS_NOTEPAD: usize = 0;
 const KEYS_VIM: usize = 1;
 const KEYS_EMACS: usize = 2;
-const MODE_NAMES: [&CStr; 3] = [c"Notepad", c"Vim", c"Emacs"];
+const MODE_NAMES: [&str; 3] = ["Notepad", "Vim", "Emacs"];
 const MODE_HINTS: [&CStr; 3] = [
     N_(c"The usual keys: arrows, Ctrl+C / Ctrl+V, Ctrl+F to search, Ctrl+S to save."),
     N_(c"Vim's keys: hjkl, gg / G, / to search, :w to save; the explorer moves with j / k."),
@@ -52,35 +45,36 @@ const MODE_HINTS: [&CStr; 3] = [
 
 /// An essential shortcut: its keys in Notepad, Vim and Emacs (docs/keyboard.md)
 struct WelcomeKey {
-    keys: [&'static CStr; 3],
+    keys: [&'static str; 3],
     action: &'static CStr, // N_()
 }
 
 const KEYS: [WelcomeKey; 11] = [
-    WelcomeKey { keys: [c"Down / Up", c"j / k", c"C-n / C-p"], action: N_(c"Move in the explorer") },
-    WelcomeKey { keys: [c"Enter", c"Enter", c"Enter"], action: N_(c"Open a folder or a file") },
-    WelcomeKey { keys: [c"Ctrl+P", c"Ctrl+P", c"C-x C-f"], action: N_(c"Go to a file of the project") },
-    WelcomeKey { keys: [c"Ctrl+Shift+F", c"Ctrl+Shift+F", c"Ctrl+Shift+F"], action: N_(c"Search in files") },
-    WelcomeKey { keys: [c"Alt+R", c"Alt+R", c"Alt+R"], action: N_(c"Recent folders and files") },
-    WelcomeKey { keys: [c"Alt+1 … Alt+8", c"Alt+1 … Alt+8", c"Alt+1 … Alt+8"], action: N_(c"Switch workspace") },
-    WelcomeKey { keys: [c"?", c"?", c"?"], action: N_(c"Every shortcut (cheat sheet)") },
-    WelcomeKey { keys: [c"F1", c"F1", c"F1"], action: N_(c"User guide") },
-    WelcomeKey { keys: [c"Ctrl+,", c"Ctrl+,", c"Ctrl+,"], action: N_(c"Preferences") },
-    WelcomeKey { keys: [c"Alt+T", c"Alt+T", c"Alt+T"], action: N_(c"Themes and fonts") },
-    WelcomeKey { keys: [c"Ctrl+Q", c"Ctrl+Q", c"Ctrl+Q"], action: N_(c"Quit") },
+    WelcomeKey { keys: ["Down / Up", "j / k", "C-n / C-p"], action: N_(c"Move in the explorer") },
+    WelcomeKey { keys: ["Enter", "Enter", "Enter"], action: N_(c"Open a folder or a file") },
+    WelcomeKey { keys: ["Ctrl+P", "Ctrl+P", "C-x C-f"], action: N_(c"Go to a file of the project") },
+    WelcomeKey { keys: ["Ctrl+Shift+F", "Ctrl+Shift+F", "Ctrl+Shift+F"], action: N_(c"Search in files") },
+    WelcomeKey { keys: ["Alt+R", "Alt+R", "Alt+R"], action: N_(c"Recent folders and files") },
+    WelcomeKey { keys: ["Alt+1 … Alt+8", "Alt+1 … Alt+8", "Alt+1 … Alt+8"], action: N_(c"Switch workspace") },
+    WelcomeKey { keys: ["?", "?", "?"], action: N_(c"Every shortcut (cheat sheet)") },
+    WelcomeKey { keys: ["F1", "F1", "F1"], action: N_(c"User guide") },
+    WelcomeKey { keys: ["Ctrl+,", "Ctrl+,", "Ctrl+,"], action: N_(c"Preferences") },
+    WelcomeKey { keys: ["Alt+T", "Alt+T", "Alt+T"], action: N_(c"Themes and fonts") },
+    WelcomeKey { keys: ["Ctrl+Q", "Ctrl+Q", "Ctrl+Q"], action: N_(c"Quit") },
 ];
 
+/// The state of the page (held by it)
 struct WelcomeTab {
     app: *mut AppData,
-    page: *mut Widget,      // the notebook page (app->welcome_page)
-    label: *mut Widget,     // tab label (owned ref: kept while the page is detached)
-    mode_pill: *mut Widget, // picture of the top-bar mode pill
-    keys_title: *mut Widget,
-    mode_hint: *mut Widget, // what the keys of the global mode are
-    keys: *mut Widget,      // GtkGrid of KEYS in the global mode
+    page: glib::WeakRef<gtk::Widget>, // the notebook page (app->welcome_page)
+    label: gtk::Widget,                // tab label (kept while the page is detached)
+    mode_pill: gtk::Button,            // picture of the top-bar mode pill
+    keys_title: gtk::Label,
+    mode_hint: gtk::Label, // what the keys of the global mode are
+    keys: gtk::Grid,       // KEYS in the global mode
 }
 
-unsafe fn ensure_css() {
+fn ensure_css() {
     static DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     if DONE.swap(true, std::sync::atomic::Ordering::SeqCst) {
         return;
@@ -94,12 +88,37 @@ unsafe fn ensure_css() {
 .welcome .welcome-key { font-family: @font_code; font-size: @size_code; color: @fg_text;  background-color: @bg_block; border-radius: 4px; padding: 1px 6px; }");
 }
 
-unsafe fn tab_state(app: *mut AppData) -> *mut WelcomeTab {
-    if !app.is_null() && !(*app).welcome_page.is_null() {
-        gobject::g_object_get_data((*app).welcome_page.cast(), PAGE_KEY.as_ptr()).cast()
-    } else {
-        null_mut()
-    }
+// --- The application's raw widgets (AppData stays raw until step 6) ---
+
+/// A widget of AppData, or None
+fn widget_of(w: *mut GtkWidget) -> Option<gtk::Widget> {
+    // SAFETY: NULL or a live widget of the application (not floating: in
+    // the window, or held by a workspace)
+    (!w.is_null()).then(|| unsafe { from_glib_none(w) })
+}
+
+fn notebook(app: *mut AppData) -> Option<gtk::Notebook> {
+    // SAFETY: app is the application
+    widget_of(unsafe { (*app).notebook }).and_downcast::<gtk::Notebook>()
+}
+
+fn welcome_page(app: *mut AppData) -> Option<gtk::Widget> {
+    // SAFETY: app is the application
+    widget_of(unsafe { (*app).welcome_page })
+}
+
+fn set_welcome_page(app: *mut AppData, page: Option<&gtk::Widget>) {
+    // SAFETY: app is the application; the page is held by the notebook
+    unsafe { (*app).welcome_page = page.map_or(null_mut(), |p| p.as_ptr()) };
+}
+
+fn emit(app: *mut AppData, event: c_int) {
+    // SAFETY: app is the application
+    unsafe { app_emit(app, event) };
+}
+
+fn tab_state(app: *mut AppData) -> Option<Rc<WelcomeTab>> {
+    welcome_page(app).and_then(|p| rust_data::<_, WelcomeTab>(&p, PAGE_KEY))
 }
 
 /// The keys listed for the global mode (Org-mode: Emacs)
@@ -111,296 +130,260 @@ fn keys_index(mode: c_int) -> usize {
     }
 }
 
-unsafe fn text_label(text: *const c_char, css_class: &CStr) -> *mut Widget {
-    let label = gtk::gtk_label_new(text);
-    gtk::gtk_label_set_wrap(label.cast(), TRUE);
-    gtk::gtk_label_set_xalign(label.cast(), 0.0);
-    gtk::gtk_widget_add_css_class(label, css_class.as_ptr());
+fn text_label(text: Option<&str>, css_class: &str) -> gtk::Label {
+    let label = gtk::Label::new(text);
+    label.set_wrap(true);
+    label.set_xalign(0.0);
+    label.add_css_class(css_class);
     label
 }
 
 /// A picture of a button of the window: the same widget and style, which
 /// follows the theme, the icon set and the language, but takes no click
-unsafe fn picture_of(button: *mut Widget) -> *mut Widget {
-    gtk::gtk_widget_set_can_target(button, FALSE);
-    gtk::gtk_widget_set_focusable(button, FALSE);
-    gtk::gtk_widget_set_halign(button, gtk::GTK_ALIGN_CENTER);
-    gtk::gtk_widget_set_valign(button, gtk::GTK_ALIGN_START);
+fn picture_of<W: IsA<gtk::Widget>>(button: W) -> W {
+    button.set_can_target(false);
+    button.set_focusable(false);
+    button.set_halign(gtk::Align::Center);
+    button.set_valign(gtk::Align::Start);
     button
 }
 
 /// A pill of the top bar: icon and label, no frame (as topbar.c draws them)
-unsafe fn pill_picture(icon: &CStr, label: *const c_char) -> *mut Widget {
-    let btn = gtk::gtk_button_new();
-    if !label.is_null() {
-        icon_button_set_content(btn, icon.as_ptr(), label);
-    } else {
-        gtk::gtk_button_set_child(btn.cast(), icon_image_new(icon.as_ptr()));
+fn pill_picture(icon: &CStr, label: Option<&str>) -> gtk::Button {
+    let btn = gtk::Button::new();
+    match label {
+        Some(l) => icon_button_content(&btn, icon, Some(&crate::glib::cstring(l.as_bytes()))),
+        None => btn.set_child(Some(&icon_image(icon))),
     }
-    gtk::gtk_button_set_has_frame(btn.cast(), FALSE);
-    gtk::gtk_widget_add_css_class(btn, c"status-pill".as_ptr());
+    btn.set_has_frame(false);
+    btn.add_css_class("status-pill");
     picture_of(btn)
 }
 
 // --- The values ---
 
-unsafe fn fill_keys(st: *mut WelcomeTab, mode: usize) {
-    loop {
-        let child = gtk::gtk_widget_get_first_child((*st).keys);
-        if child.is_null() {
-            break;
-        }
-        gtk::gtk_grid_remove((*st).keys.cast(), child);
+fn fill_keys(st: &WelcomeTab, mode: usize) {
+    while let Some(child) = st.keys.first_child() {
+        st.keys.remove(&child);
     }
     for (i, k) in KEYS.iter().enumerate() {
-        let key = gtk::gtk_label_new(k.keys[mode].as_ptr());
-        gtk::gtk_widget_add_css_class(key, c"welcome-key".as_ptr());
-        gtk::gtk_widget_set_halign(key, gtk::GTK_ALIGN_START);
-        gtk::gtk_grid_attach((*st).keys.cast(), key, 0, i as c_int, 1, 1);
-        gtk::gtk_grid_attach((*st).keys.cast(), text_label(gettext_of(k.action), c"welcome-text"), 1, i as c_int, 1, 1);
+        let key = gtk::Label::new(Some(k.keys[mode]));
+        key.add_css_class("welcome-key");
+        key.set_halign(gtk::Align::Start);
+        st.keys.attach(&key, 0, i as c_int, 1, 1);
+        st.keys.attach(&text_label(Some(&gettext_of(k.action)), "welcome-text"), 1, i as c_int, 1, 1);
     }
 }
 
 /// The page shows the global mode of now (also when changed since)
-unsafe fn sync_values(st: *mut WelcomeTab) {
-    let mode = keys_index((*(*st).app).default_editor_mode);
-    icon_button_set_content((*st).mode_pill, c"input-keyboard".as_ptr(), MODE_NAMES[mode].as_ptr());
-    let title = crate::glib::g_strdup_printf(tr_static("Essential shortcuts (%s)"), MODE_NAMES[mode].as_ptr());
-    gtk::gtk_label_set_text((*st).keys_title.cast(), title);
-    gffi::g_free(title.cast());
-    gtk::gtk_label_set_text((*st).mode_hint.cast(), gettext_of(MODE_HINTS[mode]));
+fn sync_values(st: &WelcomeTab) {
+    // SAFETY: the application outlives its pages
+    let mode = keys_index(unsafe { (*st.app).default_editor_mode });
+    icon_button_content(&st.mode_pill, c"input-keyboard", Some(&crate::glib::cstring(MODE_NAMES[mode].as_bytes())));
+    let title = tr("Essential shortcuts (%s)").to_string_lossy().replacen("%s", MODE_NAMES[mode], 1);
+    st.keys_title.set_text(&title);
+    st.mode_hint.set_text(&gettext_of(MODE_HINTS[mode]));
     fill_keys(st, mode);
-}
-
-unsafe extern "C" fn on_page_map(_page: *mut Widget, data: *mut c_void) {
-    sync_values(data.cast());
 }
 
 // --- The page ---
 
-unsafe extern "C" fn tab_free(data: *mut c_void) {
-    let st = Box::from_raw(data as *mut WelcomeTab);
-    if !st.label.is_null() {
-        gobject::g_object_unref(st.label.cast());
+fn close_page(app: *mut AppData) {
+    let (Some(closed), Some(nb)) = (welcome_page(app), notebook(app)) else { return };
+    let focus_back = focus_route::return_target(app, &closed);
+    let num = nb.page_num(&closed);
+    set_welcome_page(app, None);
+    if num.is_some() {
+        nb.remove_page(num);
     }
-}
-
-unsafe fn close_page(app: *mut AppData) {
-    if (*app).welcome_page.is_null() || (*app).notebook.is_null() {
-        return;
-    }
-    let nb: *mut gtk::GtkNotebook = (*app).notebook.cast();
-    let closed = (*app).welcome_page;
-    let focus_back = focus_route_return_target(app, closed);
-    gobject::g_object_ref(closed.cast());
-    let num = gtk::gtk_notebook_page_num(nb, closed);
-    (*app).welcome_page = null_mut();
-    if num >= 0 {
-        gtk::gtk_notebook_remove_page(nb, num);
-    }
-    focus_route_return(app, focus_back, closed);
-    gobject::g_object_unref(closed.cast());
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
-}
-
-unsafe extern "C" fn on_close_clicked(_button: *mut gtk::GtkButton, data: *mut c_void) {
-    close_page((*(data as *mut WelcomeTab)).app);
-}
-
-unsafe extern "C" fn on_label_middle_click(gesture: *mut gtk::GtkGestureClick, _n: c_int, _x: c_double, _y: c_double,
-                                           data: *mut c_void) {
-    gtk::gtk_gesture_set_state(gesture.cast(), gtk::GTK_EVENT_SEQUENCE_CLAIMED);
-    close_page((*(data as *mut WelcomeTab)).app);
+    focus_route::return_focus(app, focus_back, &closed);
+    emit(app, APP_EVENT_CHROME_CHANGED);
 }
 
 /// Put the page in the notebook, right after the Git tab
-unsafe fn insert_page(app: *mut AppData, st: *mut WelcomeTab) {
-    let nb: *mut gtk::GtkNotebook = (*app).notebook.cast();
-    let git_page = git_tab_page(app);
-    let after = if !git_page.is_null() { gtk::gtk_notebook_page_num(nb, git_page) } else { 0 };
-    gtk::gtk_notebook_insert_page(nb, (*st).page, (*st).label, after + 1);
-    (*app).welcome_page = (*st).page;
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
+fn insert_page(app: *mut AppData, st: &WelcomeTab) {
+    let (Some(nb), Some(page)) = (notebook(app), st.page.upgrade()) else { return };
+    // SAFETY: app is the application
+    let git_page = widget_of(unsafe { git_tab_page(app) });
+    let after = match git_page {
+        Some(g) => nb.page_num(&g).map_or(-1, |n| n as i32),
+        None => 0,
+    };
+    nb.insert_page(&page, Some(&st.label), Some((after + 1) as u32));
+    set_welcome_page(app, Some(&page));
+    emit(app, APP_EVENT_CHROME_CHANGED);
 }
 
-/// Take the page out of the notebook with its tab: an owned ref, or NULL
-unsafe fn detach_page(app: *mut AppData) -> *mut Widget {
-    let page = (*app).welcome_page;
-    if page.is_null() || (*app).notebook.is_null() {
-        return null_mut();
+/// Take the page out of the notebook with its tab (held by the value)
+fn detach_page(app: *mut AppData) -> Option<gtk::Widget> {
+    let page = welcome_page(app)?;
+    let nb = notebook(app)?;
+    if let Some(root) = page.root() {
+        if root.focus().is_some_and(|f| f.is_ancestor(&page)) {
+            root.set_focus(None::<&gtk::Widget>);
+        }
     }
-    let root = gtk::gtk_widget_get_root(page);
-    let focus = if !root.is_null() { gtk::gtk_root_get_focus(root) } else { null_mut() };
-    if !focus.is_null() && gtk::gtk_widget_is_ancestor(focus, page) != 0 {
-        gtk::gtk_root_set_focus(root, null_mut());
+    let n = nb.page_num(&page);
+    set_welcome_page(app, None);
+    if n.is_some() {
+        nb.remove_page(n);
     }
-    gobject::g_object_ref(page.cast());
-    let nb: *mut gtk::GtkNotebook = (*app).notebook.cast();
-    let n = gtk::gtk_notebook_page_num(nb, page);
-    (*app).welcome_page = null_mut();
-    if n >= 0 {
-        gtk::gtk_notebook_remove_page(nb, n);
-    }
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
-    page
+    emit(app, APP_EVENT_CHROME_CHANGED);
+    Some(page)
 }
 
-unsafe fn section(body: *mut Widget, title: *const c_char) -> *mut Widget {
-    let label = text_label(title, c"welcome-section");
-    gtk::gtk_box_append(body.cast(), label);
+fn section(body: &gtk::Box, title: Option<&str>) -> gtk::Label {
+    let label = text_label(title, "welcome-section");
+    body.append(&label);
     label
 }
 
 /// A grid of how-to rows: a picture of what to click, then what it does
-unsafe fn howto_grid(body: *mut Widget) -> *mut Widget {
-    let grid = gtk::gtk_grid_new();
-    gtk::gtk_grid_set_row_spacing(grid.cast(), 10);
-    gtk::gtk_grid_set_column_spacing(grid.cast(), 12);
-    gtk::gtk_widget_set_margin_top(grid, 4);
-    gtk::gtk_box_append(body.cast(), grid);
+fn howto_grid(body: &gtk::Box) -> gtk::Grid {
+    let grid = gtk::Grid::new();
+    grid.set_row_spacing(10);
+    grid.set_column_spacing(12);
+    grid.set_margin_top(4);
+    body.append(&grid);
     grid
 }
 
-unsafe fn howto_row(grid: *mut Widget, row: c_int, picture: *mut Widget, text: *const c_char) {
-    gtk::gtk_grid_attach(grid.cast(), picture, 0, row, 1, 1);
-    let label = text_label(text, c"welcome-text");
-    gtk::gtk_widget_set_valign(label, gtk::GTK_ALIGN_CENTER);
-    gtk::gtk_widget_set_hexpand(label, TRUE);
-    gtk::gtk_grid_attach(grid.cast(), label, 1, row, 1, 1);
+fn howto_row(grid: &gtk::Grid, row: c_int, picture: &impl IsA<gtk::Widget>, text: &str) {
+    grid.attach(picture, 0, row, 1, 1);
+    let label = text_label(Some(text), "welcome-text");
+    label.set_valign(gtk::Align::Center);
+    label.set_hexpand(true);
+    grid.attach(&label, 1, row, 1, 1);
 }
 
-unsafe fn build_body(st: *mut WelcomeTab, body: *mut Widget) {
-    let title = crate::glib::g_strdup_printf(tr_static("Welcome to %s"), APP_NAME.as_ptr());
-    gtk::gtk_box_append(body.cast(), text_label(title, c"welcome-title"));
-    gffi::g_free(title.cast());
-    gtk::gtk_box_append(
-        body.cast(),
-        text_label(
-            tr_static("The explorer is on the left, the preview of the selected file on the right, with editor tabs and terminals beside it. The buttons pictured below are in the top bar, at the right, and at the end of the tab bars."),
-            c"welcome-text",
-        ),
-    );
+/// The body; returns the mode pill, the title and hint of the keys, their grid
+fn build_body(body: &gtk::Box) -> (gtk::Button, gtk::Label, gtk::Label, gtk::Grid) {
+    let title = tr("Welcome to %s").to_string_lossy().replacen("%s", &APP_NAME.to_string_lossy(), 1);
+    body.append(&text_label(Some(&title), "welcome-title"));
+    body.append(&text_label(
+        Some(&tr("The explorer is on the left, the preview of the selected file on the right, with editor tabs and terminals beside it. The buttons pictured below are in the top bar, at the right, and at the end of the tab bars.").to_string_lossy()),
+        "welcome-text",
+    ));
 
-    section(body, tr_static("Make it yours"));
+    section(body, Some(&tr("Make it yours").to_string_lossy()));
     let grid = howto_grid(body);
-    (*st).mode_pill = pill_picture(c"input-keyboard", MODE_NAMES[KEYS_NOTEPAD].as_ptr());
+    let mode_pill = pill_picture(c"input-keyboard", Some(MODE_NAMES[KEYS_NOTEPAD]));
     howto_row(
-        grid,
+        &grid,
         0,
-        (*st).mode_pill,
-        tr_static("Editor keys: click the mode in the top bar and choose Notepad, Vim or Emacs. Preferences → Editor → Mode keeps the choice for the next launches."),
+        &mode_pill,
+        &tr("Editor keys: click the mode in the top bar and choose Notepad, Vim or Emacs. Preferences → Editor → Mode keeps the choice for the next launches.").to_string_lossy(),
     );
     howto_row(
-        grid,
+        &grid,
         1,
-        pill_picture(c"applications-system", null()),
-        tr_static("Preferences (Ctrl+,): the gear of the top bar. Themes and fonts are in Appearance (Alt+T opens it there), the window size and this tab at startup in Window."),
+        &pill_picture(c"applications-system", None),
+        &tr("Preferences (Ctrl+,): the gear of the top bar. Themes and fonts are in Appearance (Alt+T opens it there), the window size and this tab at startup in Window.").to_string_lossy(),
     );
 
-    (*st).keys_title = section(body, c"".as_ptr());
-    (*st).mode_hint = text_label(null(), c"welcome-hint");
-    gtk::gtk_box_append(body.cast(), (*st).mode_hint);
-    (*st).keys = gtk::gtk_grid_new();
-    gtk::gtk_grid_set_row_spacing((*st).keys.cast(), 4);
-    gtk::gtk_grid_set_column_spacing((*st).keys.cast(), 12);
-    gtk::gtk_widget_set_margin_top((*st).keys, 4);
-    gtk::gtk_box_append(body.cast(), (*st).keys);
+    let keys_title = section(body, Some(""));
+    let mode_hint = text_label(None, "welcome-hint");
+    body.append(&mode_hint);
+    let keys = gtk::Grid::new();
+    keys.set_row_spacing(4);
+    keys.set_column_spacing(12);
+    keys.set_margin_top(4);
+    body.append(&keys);
 
-    section(body, tr_static("Next steps"));
+    section(body, Some(&tr("Next steps").to_string_lossy()));
     let grid = howto_grid(body);
     howto_row(
-        grid,
+        &grid,
         0,
-        pill_picture(c"dialog-question", tr_static("Help")),
-        tr_static("The user guide (F1): Help, at the right of the top bar. A right click on it lists every shortcut (?)."),
+        &pill_picture(c"dialog-question", Some(&tr("Help").to_string_lossy())),
+        &tr("The user guide (F1): Help, at the right of the top bar. A right click on it lists every shortcut (?).").to_string_lossy(),
     );
     howto_row(
-        grid,
+        &grid,
         1,
-        picture_of(add_button_new(null())),
-        tr_static("New tabs: the + at the end of a tab bar opens a terminal, an editor or Diagnostics (the optional libraries this computer has: terminal, syntax highlighting, PDF pages...)."),
+        &picture_of(add_button::new(None)),
+        &tr("New tabs: the + at the end of a tab bar opens a terminal, an editor or Diagnostics (the optional libraries this computer has: terminal, syntax highlighting, PDF pages...).").to_string_lossy(),
     );
 
-    gtk::gtk_box_append(
-        body.cast(),
-        text_label(
-            tr_static("To show this tab at every startup: Preferences → Window → Show the Welcome tab at startup."),
-            c"welcome-hint",
-        ),
+    let last = text_label(
+        Some(&tr("To show this tab at every startup: Preferences → Window → Show the Welcome tab at startup.").to_string_lossy()),
+        "welcome-hint",
     );
-    gtk::gtk_widget_set_margin_top(gtk::gtk_widget_get_last_child(body), 14);
+    last.set_margin_top(14);
+    body.append(&last);
+    (mode_pill, keys_title, mode_hint, keys)
 }
 
-unsafe fn connect(object: *mut c_void, signal: &CStr, handler: *const (), data: *mut c_void) {
-    let handler = std::mem::transmute::<*const (), unsafe extern "C" fn()>(handler);
-    gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(handler), data, None, 0);
-}
-
-type ClickedHandler = unsafe extern "C" fn(*mut gtk::GtkButton, *mut c_void);
-type MapHandler = unsafe extern "C" fn(*mut Widget, *mut c_void);
-type GestureHandler = unsafe extern "C" fn(*mut gtk::GtkGestureClick, c_int, c_double, c_double, *mut c_void);
-
-unsafe fn ensure_page(app: *mut AppData) -> *mut WelcomeTab {
+fn ensure_page(app: *mut AppData) -> Option<Rc<WelcomeTab>> {
     let st = tab_state(app);
-    if !st.is_null() || (*app).notebook.is_null() {
+    if st.is_some() {
         return st;
     }
+    notebook(app)?;
     ensure_css();
-    let st = Box::into_raw(Box::new(WelcomeTab {
-        app,
-        page: null_mut(),
-        label: null_mut(),
-        mode_pill: null_mut(),
-        keys_title: null_mut(),
-        mode_hint: null_mut(),
-        keys: null_mut(),
-    }));
 
-    let page = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
-    gtk::gtk_widget_add_css_class(page, c"welcome".as_ptr());
-    gtk::gtk_widget_set_hexpand(page, TRUE);
-    gtk::gtk_widget_set_vexpand(page, TRUE);
-    (*st).page = page;
+    let page = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    page.add_css_class("welcome");
+    page.set_hexpand(true);
+    page.set_vexpand(true);
 
-    let bar = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 8);
-    gtk::gtk_widget_add_css_class(bar, c"welcome-header".as_ptr());
-    let name = icon_label_new(c"go-home".as_ptr(), tr_static("Welcome"));
-    gtk::gtk_widget_set_hexpand(name, TRUE);
-    gtk::gtk_widget_set_halign(name, gtk::GTK_ALIGN_START);
-    gtk::gtk_box_append(bar.cast(), name);
-    let close = icon_button_new(c"window-close".as_ptr(), tr_static("Close Welcome"));
-    connect(close.cast(), c"clicked", on_close_clicked as ClickedHandler as *const (), st.cast());
-    gtk::gtk_box_append(bar.cast(), close);
-    gtk::gtk_box_append(page.cast(), bar);
+    let bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    bar.add_css_class("welcome-header");
+    let welcome = tr("Welcome");
+    let name = icon_label(c"go-home", Some(&welcome));
+    name.set_hexpand(true);
+    name.set_halign(gtk::Align::Start);
+    bar.append(&name);
+    let close = icon_button(c"window-close", Some(&tr("Close Welcome")));
+    close.connect_clicked(move |_| close_page(app));
+    bar.append(&close);
+    page.append(&bar);
 
-    let body = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 6);
-    gtk::gtk_widget_set_halign(body, gtk::GTK_ALIGN_CENTER);
-    gtk::gtk_widget_set_margin_top(body, 18);
-    gtk::gtk_widget_set_margin_bottom(body, 18);
-    gtk::gtk_widget_set_margin_start(body, 24);
-    gtk::gtk_widget_set_margin_end(body, 24);
-    build_body(st, body);
-    let scroll = gtk::gtk_scrolled_window_new();
-    gtk::gtk_scrolled_window_set_policy(scroll.cast(), gtk::GTK_POLICY_NEVER, gtk::GTK_POLICY_AUTOMATIC);
-    gtk::gtk_scrolled_window_set_child(scroll.cast(), body);
-    gtk::gtk_widget_set_vexpand(scroll, TRUE);
+    let body = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    body.set_halign(gtk::Align::Center);
+    body.set_margin_top(18);
+    body.set_margin_bottom(18);
+    body.set_margin_start(24);
+    body.set_margin_end(24);
+    let (mode_pill, keys_title, mode_hint, keys) = build_body(&body);
+    let scroll = gtk::ScrolledWindow::new();
+    scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    scroll.set_child(Some(&body));
+    scroll.set_vexpand(true);
     // The focus of the page (not its Close button): gt / gT go on from there
-    gtk::gtk_widget_set_focusable(scroll, TRUE);
-    focus_route_mark_focus(scroll);
-    gtk::gtk_box_append(page.cast(), scroll);
-    connect(page.cast(), c"map", on_page_map as MapHandler as *const (), st.cast());
+    scroll.set_focusable(true);
+    focus_route::mark_focus(&scroll);
+    page.append(&scroll);
 
-    gobject::g_object_set_data_full(page.cast(), PAGE_KEY.as_ptr(), st.cast(), Some(tab_free));
+    let label = icon_label(c"go-home", Some(&welcome)).upcast::<gtk::Widget>();
+    let mclick = gtk::GestureClick::new();
+    mclick.set_button(gtk::gdk::BUTTON_MIDDLE);
+    mclick.connect_released(move |gesture, _, _, _| {
+        gesture.set_state(gtk::EventSequenceState::Claimed);
+        close_page(app);
+    });
+    label.add_controller(mclick);
 
-    (*st).label = gobject::g_object_ref(icon_label_new(c"go-home".as_ptr(), tr_static("Welcome")).cast()).cast();
-    let mclick = gtk::gtk_gesture_click_new();
-    gtk::gtk_gesture_single_set_button(mclick.cast(), gdk::GDK_BUTTON_MIDDLE as c_uint);
-    connect(mclick.cast(), c"released", on_label_middle_click as GestureHandler as *const (), st.cast());
-    gtk::gtk_widget_add_controller((*st).label, mclick.cast());
+    let st = Rc::new(WelcomeTab {
+        app,
+        page: page.upcast_ref::<gtk::Widget>().downgrade(),
+        label,
+        mode_pill,
+        keys_title,
+        mode_hint,
+        keys,
+    });
+    let weak: Weak<WelcomeTab> = Rc::downgrade(&st);
+    page.connect_map(move |_| {
+        if let Some(st) = weak.upgrade() {
+            sync_values(&st);
+        }
+    });
+    set_rust_data(&page, PAGE_KEY, st.clone());
 
-    sync_values(st);
-    insert_page(app, st);
-    st
+    sync_values(&st);
+    insert_page(app, &st);
+    Some(st)
 }
 
 /// # Safety
@@ -409,33 +392,28 @@ pub unsafe extern "C" fn welcome_tab_show(app: *mut AppData) {
     if app.is_null() {
         return;
     }
-    let st = ensure_page(app);
-    if st.is_null() {
-        return;
-    }
+    crate::gtk_glue::adopt();
+    let Some(st) = ensure_page(app) else { return };
     // The preview panel holds the tab: show it when hidden
-    if !(*app).viewer_box.is_null() && gtk::gtk_widget_get_visible((*app).viewer_box) == 0 {
+    if let Some(viewer) = widget_of((*app).viewer_box).filter(|v| !v.is_visible()) {
         app_layout_begin(app);
-        gtk::gtk_widget_set_visible((*app).viewer_box, TRUE);
+        viewer.set_visible(true);
         app_emit(app, APP_EVENT_CHROME_CHANGED);
         app_emit(app, APP_EVENT_LAYOUT_REBUILT);
     }
-    let nb: *mut gtk::GtkNotebook = (*app).notebook.cast();
-    gtk::gtk_notebook_set_current_page(nb, gtk::gtk_notebook_page_num(nb, (*st).page));
-    focus_route_focus_page(app, (*st).page);
+    let (Some(nb), Some(page)) = (notebook(app), st.page.upgrade()) else { return };
+    nb.set_current_page(nb.page_num(&page));
+    focus_route::focus_page(app, &page);
 }
 
 /// # Safety
 /// `app` NULL or the application.
 pub unsafe extern "C" fn welcome_tab_close_shown(app: *mut AppData) -> Gboolean {
-    if app.is_null() || (*app).welcome_page.is_null() || (*app).notebook.is_null() {
+    if app.is_null() {
         return FALSE;
     }
-    let nb: *mut gtk::GtkNotebook = (*app).notebook.cast();
-    if gtk::gtk_notebook_get_current_page(nb) != gtk::gtk_notebook_page_num(nb, (*app).welcome_page) {
-        return FALSE;
-    }
-    if gtk::gtk_widget_get_mapped((*app).welcome_page) == 0 {
+    let (Some(page), Some(nb)) = (welcome_page(app), notebook(app)) else { return FALSE };
+    if nb.current_page() != nb.page_num(&page) || !page.is_mapped() {
         return FALSE;
     }
     close_page(app);
@@ -448,14 +426,12 @@ pub unsafe extern "C" fn welcome_tab_workspace_hidden(app: *mut AppData, ws: *mu
     if app.is_null() || ws.is_null() {
         return;
     }
-    let page = detach_page(app);
-    if page.is_null() {
-        return;
-    }
+    let Some(page) = detach_page(app) else { return };
+    // The workspace holds the page (an owned reference)
     if !(*ws).welcome_page.is_null() {
-        gobject::g_object_unref((*ws).welcome_page.cast());
+        glib::gobject_ffi::g_object_unref((*ws).welcome_page.cast());
     }
-    (*ws).welcome_page = page;
+    (*ws).welcome_page = page.into_glib_ptr();
 }
 
 /// # Safety
@@ -464,13 +440,13 @@ pub unsafe extern "C" fn welcome_tab_workspace_shown(app: *mut AppData, ws: *mut
     if app.is_null() || ws.is_null() || (*ws).welcome_page.is_null() {
         return;
     }
-    let page = (*ws).welcome_page;
-    (*ws).welcome_page = null_mut();
-    let st = gobject::g_object_get_data(page.cast(), PAGE_KEY.as_ptr()) as *mut WelcomeTab;
-    if !st.is_null() && !(*app).notebook.is_null() && (*app).welcome_page.is_null() {
-        insert_page(app, st);
+    // The workspace's reference, taken over
+    let page: gtk::Widget = glib::translate::from_glib_full(std::mem::replace(&mut (*ws).welcome_page, null_mut()));
+    if let Some(st) = rust_data::<_, WelcomeTab>(&page, PAGE_KEY) {
+        if notebook(app).is_some() && (*app).welcome_page.is_null() {
+            insert_page(app, &st);
+        }
     }
-    gobject::g_object_unref(page.cast());
 }
 
 /// # Safety
@@ -483,14 +459,10 @@ pub unsafe extern "C" fn welcome_tab_workspace_removed(app: *mut AppData, ws: *m
         && (*app).current_ws < (*app).num_workspaces
         && ws == std::ptr::addr_of_mut!((&mut (*app).workspaces)[(*app).current_ws as usize])
     {
-        let page = detach_page(app);
-        if !page.is_null() {
-            gobject::g_object_unref(page.cast());
-        }
+        drop(detach_page(app));
     }
     if !(*ws).welcome_page.is_null() {
-        let p = (*ws).welcome_page;
-        (*ws).welcome_page = null_mut();
-        gobject::g_object_unref(p.cast());
+        let p = std::mem::replace(&mut (*ws).welcome_page, null_mut());
+        glib::gobject_ffi::g_object_unref(p.cast());
     }
 }
