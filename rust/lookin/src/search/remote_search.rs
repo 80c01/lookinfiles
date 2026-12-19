@@ -1,13 +1,13 @@
 //! Search in files and Go to File on a remote machine
 //! (search/remote_search.rs)
+#![forbid(unsafe_code)]
 
 use crate::core::ssh_session::ssh_session_quote;
-use crate::core::vfs::vfs_exec;
-use crate::glib::{self, cstring};
+use crate::core::vfs::vfs_exec_output;
+use crate::glib;
 use crate::search::deep_query::TextSearchOptions;
 use crate::search::text_search::{TextMatch, TextMatcher};
-use std::ffi::{c_int, c_uint, c_void};
-use std::ptr::null_mut;
+use std::ffi::{c_int, c_uint};
 
 /// Bytes of output read at most
 const MAX_OUTPUT: usize = 32 * 1024 * 1024;
@@ -177,24 +177,10 @@ pub fn remote_search_parse_lines(root: &[u8], d: &[u8], query: &[u8], opts: &Tex
 
 /// The output of command run in root, or the error (None: no detail)
 fn exec(root: &[u8], cmd: &[u8], cancel: Option<&gtk4::gio::Cancellable>) -> Result<gtk4::glib::Bytes, Option<gtk4::glib::Error>> {
-    use gtk4::glib::translate::{from_glib_full, ToGlibPtr};
-    let (root, cmd) = (cstring(root), cstring(cmd));
-    let mut status = 0;
-    let mut out: *mut c_void = null_mut();
-    let mut error: *mut gtk4::glib::ffi::GError = null_mut();
-    let cancel: *mut gtk4::gio::ffi::GCancellable = cancel.to_glib_none().0;
-    // SAFETY: C strings, NULL or a GCancellable, out locations; the bytes
-    // and the error are ours
-    unsafe {
-        let ok = vfs_exec(root.as_ptr(), cmd.as_ptr(), null_mut(), cancel.cast(), &mut status, &mut out,
-                          (&mut error as *mut *mut gtk4::glib::ffi::GError).cast());
-        if ok != 0 && !out.is_null() {
-            Ok(from_glib_full(out.cast::<gtk4::glib::ffi::GBytes>()))
-        } else if ok != 0 {
-            Ok(gtk4::glib::Bytes::from_static(b""))
-        } else {
-            Err((!error.is_null()).then(|| from_glib_full(error)))
-        }
+    match vfs_exec_output(root, cmd, cancel) {
+        Ok((out, _status)) => Ok(out.unwrap_or_else(|| gtk4::glib::Bytes::from_static(b""))),
+        // vfs_exec_output() gives an empty error for none
+        Err(e) => Err((!e.message().is_empty()).then_some(e)),
     }
 }
 
