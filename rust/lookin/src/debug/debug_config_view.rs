@@ -5,8 +5,6 @@
 //! entry, build first, just my code (the fields of the file's kind only).
 //! A change is kept at once (the next F5 takes it) and written to debug.ini
 //! shortly after.
-//!
-//! Written on the C API of GTK, as the C was.
 
 use crate::editor::editor::editor_current_tab;
 use crate::code::code_index::code_index_project_root;
@@ -15,32 +13,32 @@ use crate::core::app_types::AppData;
 use crate::core::vfs::vfs_is_remote;
 use crate::debug::debug_config::{debug_config_split_args, debug_config_split_env, DebugConfig, DebugConfigShared};
 use crate::debug::debug_launch::{debug_find_in_path, debug_launch_kind, debug_launch_programs, debug_launch_python};
-use crate::gettext::{tr, tr_static};
+use crate::gettext::tr;
+use crate::glib as g;
+use crate::glib::Arg;
 use crate::jupyter::ipynb_python;
 use crate::theme::theme::theme_add_css;
 use crate::widgets::path_suggest::{path_suggest_attach, path_suggest_set_extra};
-use gtk4::ffi as gtk;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use std::cell::Cell;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+use gtk4::glib;
+use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
+use gtk4::prelude::*;
+use std::cell::{Cell, RefCell};
+use std::ffi::{c_char, c_int, c_void, CStr};
 use std::ptr::null_mut;
+use std::rc::Rc;
+use std::time::Duration;
 
-type Widget = gtk::GtkWidget;
-type Gboolean = glib::gboolean;
-const TRUE: Gboolean = 1;
-const FALSE: Gboolean = 0;
+type Widget = gtk4::ffi::GtkWidget;
 
-const SAVE_DELAY_MS: c_uint = 600;
-const VIEW_KEY: &CStr = c"lookin-debug-config-view";
-const FIELD_KEY: &CStr = c"debug-field";
+const SAVE_DELAY_MS: u64 = 600;
+const VIEW_KEY: &str = "lookin-debug-config-view";
 const MAX_FOUND: u32 = 30;
 use crate::widgets::path_suggest::{PATH_SUGGEST_FOLDERS, PATH_SUGGEST_MAX, PATH_SUGGEST_PROGRAMS};
 use crate::debug::debug_launch::{DEBUG_KIND_NONE, DEBUG_KIND_PYTHON};
 
 thread_local! {
-    static STORE: std::cell::RefCell<Option<DebugConfigShared>> = const { std::cell::RefCell::new(None) };
-    static SAVE_SOURCE: Cell<c_uint> = const { Cell::new(0) };
+    static STORE: RefCell<Option<DebugConfigShared>> = const { RefCell::new(None) };
+    static SAVE_SOURCE: RefCell<Option<glib::SourceId>> = const { RefCell::new(None) };
     /// for the notice of a failure
     static SAVE_APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
     static CSS_DONE: Cell<bool> = const { Cell::new(false) };
@@ -52,15 +50,7 @@ fn store() -> Option<DebugConfigShared> {
 
 /// The store the sections show (the session's; None at exit)
 pub fn debug_config_view_set_store(s: Option<DebugConfigShared>) {
-    let source = SAVE_SOURCE.with(|c| c.get());
-    if source != 0 {
-        // the changes written first
-        // SAFETY: the source of save_soon(), still there
-        unsafe {
-            glib::g_source_remove(source);
-            save_now(null_mut());
-        }
-    }
+    save_pending(); // the changes written first
     STORE.with(|c| *c.borrow_mut() = s);
 }
 
@@ -79,65 +69,63 @@ const FIELDS: [Field; N_FIELDS] = [Field::Program, Field::Module, Field::Args, F
 
 struct View {
     app: *mut AppData,
-    expander: *mut Widget,
-    title: *mut Widget, // the expander's label
-    empty: *mut Widget, // why there is no configuration
-    grid: *mut Widget,
-    labels: [*mut Widget; N_FIELDS],
-    entries: [*mut Widget; N_FIELDS],
-    stop_on_entry: *mut Widget,
-    build_first: *mut Widget,
-    just_my_code: *mut Widget,
-    root: *mut c_char, // the project shown, or NULL
-    kind: c_int,
-    programs: *mut glib::GPtrArray, // suggestions of the program field (field texts)
-    pythons: *mut glib::GPtrArray,  // of the Python field
-    loading: bool,                  // the fields set from the configuration
+    title: gtk4::Label, // the expander's label
+    empty: gtk4::Label, // why there is no configuration
+    grid: gtk4::Grid,
+    labels: [gtk4::Label; N_FIELDS],
+    entries: [gtk4::Entry; N_FIELDS],
+    stop_on_entry: gtk4::CheckButton,
+    build_first: gtk4::CheckButton,
+    just_my_code: gtk4::CheckButton,
+    root: RefCell<Option<Vec<u8>>>, // the project shown
+    kind: Cell<c_int>,
+    programs: RefCell<Option<Vec<Vec<u8>>>>, // suggestions of the program field (field texts)
+    pythons: RefCell<Option<Vec<Vec<u8>>>>,  // of the Python field
+    loading: Cell<bool>,                     // the fields set from the configuration
+}
+
+impl Drop for View {
+    fn drop(&mut self) {
+        save_pending();
+    }
 }
 
 // --- Saving ---
 
-unsafe extern "C" fn save_now(_data: *mut c_void) -> Gboolean {
-    SAVE_SOURCE.with(|c| c.set(0));
+fn save_now() {
+    SAVE_SOURCE.with(|c| c.take());
     let saved = store().map(|s| s.borrow().save());
     if let Some(Err(err)) = saved {
-        let format = tr("The debug configuration was not saved: %s");
-        let message = crate::glib::cstring(err.message().as_bytes());
-        let text = glib::g_strdup_printf(format.as_ptr(), message.as_ptr());
+        let text = g::cstring(&g::printf(&tr("The debug configuration was not saved: %s"), &[Arg::S(err.message().as_bytes())]));
         let app = SAVE_APP.with(|c| c.get());
         if !app.is_null() {
-            app_notice(app, text, FALSE);
+            // SAFETY: the application of the last change, alive
+            unsafe { app_notice(app, text.as_ptr(), 0) };
         }
-        glib::g_free(text.cast());
     }
-    glib::G_SOURCE_REMOVE
 }
 
-unsafe fn save_soon(v: *mut View) {
-    SAVE_APP.with(|c| c.set((*v).app));
-    let source = SAVE_SOURCE.with(|c| c.get());
-    if source != 0 {
-        glib::g_source_remove(source);
+fn save_soon(app: *mut AppData) {
+    SAVE_APP.with(|c| c.set(app));
+    if let Some(id) = SAVE_SOURCE.with(|c| c.take()) {
+        id.remove();
     }
-    let id = glib::g_timeout_add(SAVE_DELAY_MS, Some(save_now), null_mut());
-    SAVE_SOURCE.with(|c| c.set(id));
+    let id = glib::timeout_add_local_once(Duration::from_millis(SAVE_DELAY_MS), save_now);
+    SAVE_SOURCE.with(|c| c.replace(Some(id)));
 }
 
-unsafe fn save_pending() {
-    let source = SAVE_SOURCE.with(|c| c.get());
-    if source == 0 {
-        return;
-    }
-    glib::g_source_remove(source);
-    save_now(null_mut());
+fn save_pending() {
+    let Some(id) = SAVE_SOURCE.with(|c| c.take()) else { return };
+    id.remove();
+    save_now();
 }
 
 /// Change the configuration of the project shown (none: nothing done);
 /// whether there was one
-unsafe fn with_config(v: *mut View, change: impl FnOnce(&mut DebugConfig)) -> bool {
+fn with_config(v: &View, change: impl FnOnce(&mut DebugConfig)) -> bool {
     let Some(s) = store() else { return false };
-    let Some(root) = crate::glib::cstr((*v).root) else { return false };
-    change(s.borrow_mut().get(&String::from_utf8_lossy(root)));
+    let Some(root) = v.root.borrow().clone() else { return false };
+    change(s.borrow_mut().get(&String::from_utf8_lossy(&root)));
     true
 }
 
@@ -152,10 +140,6 @@ fn field_slot(c: &mut DebugConfig, f: Field) -> &mut String {
     }
 }
 
-fn field_of(n: c_int) -> Field {
-    FIELDS[(n as usize).min(N_FIELDS - 1)]
-}
-
 /// The field's text can be used (its quotes close, its pairs are pairs)
 fn field_valid(f: Field, text: &str) -> bool {
     match f {
@@ -165,17 +149,14 @@ fn field_valid(f: Field, text: &str) -> bool {
     }
 }
 
-unsafe extern "C" fn on_entry_changed(entry: *mut gtk::GtkEditable, data: *mut c_void) {
-    let v = data as *mut View;
-    let f = field_of(gobject::g_object_get_data(entry.cast(), FIELD_KEY.as_ptr()) as isize as c_int);
-    let text = gtk::gtk_editable_get_text(entry);
-    let value = String::from_utf8_lossy(crate::glib::cstr(text).unwrap_or_default()).into_owned();
+fn on_entry_changed(v: &View, f: Field, entry: &gtk4::Entry) {
+    let value = entry.text().to_string();
     if field_valid(f, &value) {
-        gtk::gtk_widget_remove_css_class(entry.cast(), c"error".as_ptr());
+        entry.remove_css_class("error");
     } else {
-        gtk::gtk_widget_add_css_class(entry.cast(), c"error".as_ptr());
+        entry.add_css_class("error");
     }
-    if (*v).loading {
+    if v.loading.get() {
         return;
     }
     let mut changed = false;
@@ -191,30 +172,27 @@ unsafe extern "C" fn on_entry_changed(entry: *mut gtk::GtkEditable, data: *mut c
     }
     if f == Field::Module {
         // A module is run instead of the script
-        gtk::gtk_widget_set_sensitive((*v).entries[Field::Program as usize], (*text == 0) as Gboolean);
+        v.entries[Field::Program as usize].set_sensitive(value.is_empty());
     }
-    save_soon(v);
+    save_soon(v.app);
 }
 
-unsafe extern "C" fn on_check_toggled(check: *mut gtk::GtkCheckButton, data: *mut c_void) {
-    let v = data as *mut View;
-    if (*v).loading {
+fn on_check_toggled(v: &View, check: &gtk4::CheckButton) {
+    if v.loading.get() {
         return;
     }
-    let on = gtk::gtk_check_button_get_active(check) != FALSE;
-    let w = check as *mut Widget;
-    let (stop, build, mine) = ((*v).stop_on_entry, (*v).build_first, (*v).just_my_code);
+    let on = check.is_active();
     let known = with_config(v, |c| {
-        if w == stop {
+        if check == &v.stop_on_entry {
             c.stop_on_entry = on;
-        } else if w == build {
+        } else if check == &v.build_first {
             c.build_first = on;
-        } else if w == mine {
+        } else if check == &v.just_my_code {
             c.just_my_code = on;
         }
     });
     if known {
-        save_soon(v);
+        save_soon(v.app);
     }
 }
 
@@ -222,235 +200,205 @@ unsafe extern "C" fn on_check_toggled(check: *mut gtk::GtkCheckButton, data: *mu
 
 /// The texts of found for text: all of them for no text, those going on
 /// from a path typed, else those holding it
-unsafe fn add_found(text: *const c_char, is_path: bool, out: *mut glib::GPtrArray, found: *mut glib::GPtrArray) {
-    let needle = glib::g_utf8_casefold(text, -1);
-    let n = if found.is_null() { 0 } else { (*found).len };
-    for i in 0..n {
-        let item = *(*found).pdata.add(i as usize) as *const c_char;
-        let show = if *text == 0 {
+///
+/// # Safety
+/// `out` is a GPtrArray of g_free()'d strings.
+unsafe fn add_found(text: &[u8], is_path: bool, out: *mut glib::ffi::GPtrArray, found: &[Vec<u8>]) {
+    let needle = g::casefold(text);
+    for item in found {
+        let show = if text.is_empty() {
             true
         } else if is_path {
-            glib::g_str_has_prefix(item, text) != FALSE && libc::strcmp(item, text) != 0
+            item.starts_with(text) && item[..] != *text
         } else {
-            let hay = glib::g_utf8_casefold(item, -1);
-            let found = !libc::strstr(hay, needle).is_null();
-            glib::g_free(hay.cast());
-            found
+            let hay = g::casefold(item);
+            hay.windows(needle.len()).any(|w| w == &needle[..])
         };
         if show && (*out).len < PATH_SUGGEST_MAX {
-            glib::g_ptr_array_add(out, glib::g_strdup(item).cast());
+            glib::ffi::g_ptr_array_add(out, g::strdup(item).cast());
         }
     }
-    glib::g_free(needle.cast());
+}
+
+fn home() -> Vec<u8> {
+    g::path_bytes(&glib::home_dir()).into_owned()
 }
 
 /// A path shown relative to root when it is in it, else with ~
-unsafe fn shown_path(root: *const c_char, path: *const c_char) -> *mut c_char {
-    let n = if root.is_null() { 0 } else { libc::strlen(root) };
-    if n > 0 && libc::strncmp(path, root, n) == 0 && *path.add(n) == b'/' as c_char {
-        return glib::g_strdup(path.add(n + 1));
+fn shown_path(root: &[u8], path: &[u8]) -> Vec<u8> {
+    let n = root.len();
+    if n > 0 && path.starts_with(root) && path.get(n) == Some(&b'/') {
+        return path[n + 1..].to_vec();
     }
-    let home = crate::glib::cstr(glib::g_get_home_dir());
-    crate::glib::strdup(&crate::core::folder_complete::tilde(crate::glib::cstr(path).unwrap_or_default(), home))
-}
-
-unsafe extern "C" fn compare_strings(a: glib::gconstpointer, b: glib::gconstpointer) -> c_int {
-    glib::g_strcmp0(*(a as *const *const c_char), *(b as *const *const c_char))
+    crate::core::folder_complete::tilde(path, Some(&home()))
 }
 
 /// The scripts of the project's folder (not recursive), for a Python program
-unsafe fn python_scripts(root: *const c_char) -> *mut glib::GPtrArray {
-    let out = glib::g_ptr_array_new_with_free_func(Some(glib::g_free));
-    let d = glib::g_dir_open(root, 0, null_mut());
-    while !d.is_null() && (*out).len < MAX_FOUND {
-        let name = glib::g_dir_read_name(d);
-        if name.is_null() {
-            break;
-        }
-        if *name != b'.' as c_char && glib::g_str_has_suffix(name, c".py".as_ptr()) != FALSE {
-            glib::g_ptr_array_add(out, glib::g_strdup(name).cast());
-        }
-    }
-    if !d.is_null() {
-        glib::g_dir_close(d);
-    }
-    glib::g_ptr_array_sort(out, Some(compare_strings));
-    out
-}
-
-unsafe extern "C" fn on_program_extra(text: *const c_char, is_path: c_int, out: *mut glib::GPtrArray,
-                                      data: *mut c_void) {
-    let v = data as *mut View;
-    if (*v).root.is_null() {
-        return;
-    }
-    if (*v).programs.is_null() {
-        if (*v).kind == DEBUG_KIND_PYTHON {
-            (*v).programs = python_scripts((*v).root);
-        } else {
-            let found = debug_launch_programs(crate::glib::cstr((*v).root), MAX_FOUND);
-            (*v).programs = glib::g_ptr_array_new_with_free_func(Some(glib::g_free));
-            for path in found {
-                let path = crate::glib::cstring(&path);
-                glib::g_ptr_array_add((*v).programs, shown_path((*v).root, path.as_ptr()).cast());
+fn python_scripts(root: &[u8]) -> Vec<Vec<u8>> {
+    let mut out: Vec<Vec<u8>> = Vec::new();
+    if let Ok(dir) = std::fs::read_dir(g::path_from_bytes(root)) {
+        for entry in dir.flatten() {
+            if out.len() >= MAX_FOUND as usize {
+                break;
+            }
+            let name = g::path_bytes(std::path::Path::new(&entry.file_name())).into_owned();
+            if name.first() != Some(&b'.') && name.ends_with(b".py") {
+                out.push(name);
             }
         }
     }
-    add_found(text, is_path != 0, out, (*v).programs);
+    out.sort();
+    out
 }
 
-unsafe fn choices_file() -> *mut c_char {
-    let dir = crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_config_path()));
-    let file = glib::g_build_filename(dir, c"jupyter.ini".as_ptr(), null_mut::<c_char>());
-    glib::g_free(dir.cast());
-    file
+/// The View of a path_suggest extra's data
+///
+/// # Safety
+/// `data` is the pointer of a View's Rc, alive with its section.
+unsafe fn view_of_data<'a>(data: *mut c_void) -> &'a View {
+    &*(data as *const View)
 }
 
-unsafe extern "C" fn on_python_extra(text: *const c_char, is_path: c_int, out: *mut glib::GPtrArray,
+unsafe extern "C" fn on_program_extra(text: *const c_char, is_path: c_int, out: *mut glib::ffi::GPtrArray,
+                                      data: *mut c_void) {
+    let v = view_of_data(data);
+    let Some(root) = v.root.borrow().clone() else { return };
+    if v.programs.borrow().is_none() {
+        let programs = if v.kind.get() == DEBUG_KIND_PYTHON {
+            python_scripts(&root)
+        } else {
+            debug_launch_programs(Some(&root), MAX_FOUND).iter().map(|p| shown_path(&root, p)).collect()
+        };
+        v.programs.replace(Some(programs));
+    }
+    add_found(g::cstr(text).unwrap_or_default(), is_path != 0, out, v.programs.borrow().as_deref().unwrap_or_default());
+}
+
+fn choices_file() -> Vec<u8> {
+    g::build_filename(&g::path_bytes(&crate::core::app_paths::app_config_path()), b"jupyter.ini")
+}
+
+unsafe extern "C" fn on_python_extra(text: *const c_char, is_path: c_int, out: *mut glib::ffi::GPtrArray,
                                      data: *mut c_void) {
-    let v = data as *mut View;
-    if (*v).root.is_null() {
-        return;
+    let v = view_of_data(data);
+    let Some(root) = v.root.borrow().clone() else { return };
+    if v.pythons.borrow().is_none() {
+        let path = std::env::var_os("PATH").map(|p| g::path_bytes(std::path::Path::new(&p)).into_owned());
+        let found = ipynb_python::found(Some(&root), Some(&home()), path.as_deref());
+        v.pythons.replace(Some(found.iter().map(|p| shown_path(&root, p)).collect()));
     }
-    if (*v).pythons.is_null() {
-        let home = crate::glib::cstr(glib::g_get_home_dir());
-        let found = ipynb_python::found(crate::glib::cstr((*v).root), home, crate::glib::cstr(glib::g_getenv(c"PATH".as_ptr())));
-        (*v).pythons = glib::g_ptr_array_new_with_free_func(Some(glib::g_free));
-        for path in found {
-            let path = crate::glib::cstring(&path);
-            glib::g_ptr_array_add((*v).pythons, shown_path((*v).root, path.as_ptr()).cast());
-        }
-    }
-    add_found(text, is_path != 0, out, (*v).pythons);
+    add_found(g::cstr(text).unwrap_or_default(), is_path != 0, out, v.pythons.borrow().as_deref().unwrap_or_default());
 }
 
 // --- Showing a project ---
 
-unsafe fn set_text(entry: *mut Widget, text: *const c_char) {
-    if glib::g_strcmp0(gtk::gtk_editable_get_text(entry.cast()), text) != 0 {
-        gtk::gtk_editable_set_text(entry.cast(), text);
+fn set_text(entry: &gtk4::Entry, text: &str) {
+    if entry.text() != text {
+        entry.set_text(text);
     }
 }
 
-unsafe fn show_field(v: *mut View, f: Field, shown: bool) {
-    gtk::gtk_widget_set_visible((*v).labels[f as usize], shown as Gboolean);
-    gtk::gtk_widget_set_visible((*v).entries[f as usize], shown as Gboolean);
+fn show_field(v: &View, f: Field, shown: bool) {
+    v.labels[f as usize].set_visible(shown);
+    v.entries[f as usize].set_visible(shown);
 }
 
 /// The Python a Python program would get with no Python configured
-unsafe fn automatic_python(v: *mut View, file: *const c_char) -> *mut c_char {
-    let dir = glib::g_path_get_dirname(file);
-    let choices = choices_file();
-    let python = debug_launch_python(None, crate::glib::cstr((*v).root), crate::glib::cstr(dir),
-                                     crate::glib::cstr(choices), &debug_find_in_path);
-    glib::g_free(choices.cast());
-    glib::g_free(dir.cast());
+fn automatic_python(root: &[u8], file: &[u8]) -> Vec<u8> {
+    let dir = g::dirname(file);
+    let python = debug_launch_python(None, Some(root), Some(&dir), Some(&choices_file()), &debug_find_in_path);
     match python {
-        None => glib::g_strdup(c"python3".as_ptr()),
-        Some(p) => shown_path((*v).root, crate::glib::cstring(&p).as_ptr()),
+        None => b"python3".to_vec(),
+        Some(p) => shown_path(root, &p),
     }
 }
 
-unsafe fn set_title_markup(v: *mut View, markup: *mut c_char) {
-    gtk::gtk_label_set_markup((*v).title.cast(), markup);
-    glib::g_free(markup.cast());
+fn set_title(v: &View, extra: Option<&[u8]>) {
+    let mut m = format!("<b>{}</b>", glib::markup_escape_text(&tr("Configuration").to_string_lossy()));
+    if let Some(extra) = extra {
+        m.push_str("  ");
+        m.push_str(&glib::markup_escape_text(&String::from_utf8_lossy(extra)));
+    }
+    v.title.set_markup(&m);
 }
 
-unsafe fn show_empty(v: *mut View, why: *const c_char) {
+fn show_empty(v: &View, why: &CStr) {
     save_pending();
-    glib::g_free((*v).root.cast());
-    (*v).root = null_mut();
-    gtk::gtk_label_set_text((*v).empty.cast(), why);
-    gtk::gtk_widget_set_visible((*v).empty, TRUE);
-    gtk::gtk_widget_set_visible((*v).grid, FALSE);
-    set_title_markup(v, glib::g_markup_printf_escaped(c"<b>%s</b>".as_ptr(), tr_static("Configuration")));
+    v.root.replace(None);
+    v.empty.set_text(&why.to_string_lossy());
+    v.empty.set_visible(true);
+    v.grid.set_visible(false);
+    set_title(v, None);
 }
 
-unsafe fn refresh(v: *mut View) {
-    let tab = editor_current_tab((*v).app);
-    if tab.is_null() || (*tab).path.is_null() {
-        show_empty(v, tr_static("Open a file of the program to debug: its project's configuration shows here."));
+fn refresh(v: &View) {
+    // SAFETY: the section's application, alive as long as it
+    let tab = unsafe { editor_current_tab(v.app) };
+    // SAFETY: NULL or an editor tab
+    let Some(path) = (unsafe { if tab.is_null() { None } else { g::cstr((*tab).path).map(<[u8]>::to_vec) } }) else {
+        show_empty(v, &tr("Open a file of the program to debug: its project's configuration shows here."));
         return;
-    }
-    let path = (*tab).path;
-    if vfs_is_remote(crate::glib::cstr(path).unwrap_or_default()) {
-        show_empty(v, tr_static("Debugging on a remote machine is not supported yet"));
-        return;
-    }
-    let kind = debug_launch_kind(crate::glib::cstr(path).unwrap_or_default());
-    if kind == DEBUG_KIND_NONE {
-        show_empty(v, tr_static("No debugger for this kind of file"));
-        return;
-    }
-    let root = code_index_project_root(crate::glib::cstr(path).unwrap_or_default()).map_or(std::ptr::null_mut(), |r| crate::glib::strdup(&r));
-    let s = store();
-    if root.is_null() || s.is_none() {
-        glib::g_free(root.cast());
-        show_empty(v, tr_static("Open a file of the program to debug: its project's configuration shows here."));
-        return;
-    }
-    if glib::g_strcmp0(root, (*v).root) != 0 || kind != (*v).kind {
-        save_pending();
-        if !(*v).programs.is_null() {
-            glib::g_ptr_array_unref((*v).programs);
-            (*v).programs = null_mut();
-        }
-        if !(*v).pythons.is_null() {
-            glib::g_ptr_array_unref((*v).pythons);
-            (*v).pythons = null_mut();
-        }
-    }
-    glib::g_free((*v).root.cast());
-    (*v).root = root;
-    (*v).kind = kind;
-    let python = kind == DEBUG_KIND_PYTHON;
-    let c = s.map(|s| s.borrow_mut().get(&String::from_utf8_lossy(crate::glib::cstr(root).unwrap_or_default())).clone())
-             .unwrap_or_default();
-
-    let base = glib::g_path_get_basename(root);
-    set_title_markup(v, glib::g_markup_printf_escaped(c"<b>%s</b>  %s".as_ptr(), tr_static("Configuration"), base));
-    gtk::gtk_widget_set_tooltip_text((*v).title, root);
-    glib::g_free(base.cast());
-
-    (*v).loading = true;
-    let mut c = c;
-    for f in FIELDS {
-        let text = crate::glib::cstring(field_slot(&mut c, f).as_bytes());
-        set_text((*v).entries[f as usize], text.as_ptr());
-    }
-    gtk::gtk_check_button_set_active((*v).stop_on_entry.cast(), c.stop_on_entry as Gboolean);
-    gtk::gtk_check_button_set_active((*v).build_first.cast(), c.build_first as Gboolean);
-    gtk::gtk_check_button_set_active((*v).just_my_code.cast(), c.just_my_code as Gboolean);
-    (*v).loading = false;
-
-    gtk::gtk_label_set_text((*v).labels[Field::Program as usize].cast(),
-                            if python { tr_static("Script") } else { tr_static("Program") });
-    let file = glib::g_path_get_basename(path);
-    let placeholder = if python {
-        let format = tr("The file of the tab (%s)");
-        glib::g_strdup_printf(format.as_ptr(), file)
-    } else {
-        glib::g_strdup(tr_static("Asked at the first F5"))
     };
-    gtk::gtk_entry_set_placeholder_text((*v).entries[Field::Program as usize].cast(), placeholder);
-    glib::g_free(placeholder.cast());
-    glib::g_free(file.cast());
-    gtk::gtk_widget_set_sensitive((*v).entries[Field::Program as usize],
-                                  (!python || c.module.is_empty()) as Gboolean);
+    if vfs_is_remote(&path) {
+        show_empty(v, &tr("Debugging on a remote machine is not supported yet"));
+        return;
+    }
+    let kind = debug_launch_kind(&path);
+    if kind == DEBUG_KIND_NONE {
+        show_empty(v, &tr("No debugger for this kind of file"));
+        return;
+    }
+    let (Some(root), Some(s)) = (code_index_project_root(&path), store()) else {
+        show_empty(v, &tr("Open a file of the program to debug: its project's configuration shows here."));
+        return;
+    };
+    if v.root.borrow().as_deref() != Some(&root[..]) || kind != v.kind.get() {
+        save_pending();
+        v.programs.replace(None);
+        v.pythons.replace(None);
+    }
+    v.root.replace(Some(root.clone()));
+    v.kind.set(kind);
+    let python = kind == DEBUG_KIND_PYTHON;
+    let mut c = s.borrow_mut().get(&String::from_utf8_lossy(&root)).clone();
+
+    set_title(v, Some(g::basename(&root)));
+    v.title.set_tooltip_text(Some(&String::from_utf8_lossy(&root)));
+
+    v.loading.set(true);
+    for f in FIELDS {
+        set_text(&v.entries[f as usize], field_slot(&mut c, f));
+    }
+    v.stop_on_entry.set_active(c.stop_on_entry);
+    v.build_first.set_active(c.build_first);
+    v.just_my_code.set_active(c.just_my_code);
+    v.loading.set(false);
+
+    v.labels[Field::Program as usize].set_text(&if python { tr("Script") } else { tr("Program") }.to_string_lossy());
+    let file = g::basename(&path);
+    let placeholder = if python {
+        g::printf(&tr("The file of the tab (%s)"), &[Arg::S(file)])
+    } else {
+        tr("Asked at the first F5").to_bytes().to_vec()
+    };
+    let program = &v.entries[Field::Program as usize];
+    program.set_placeholder_text(Some(&String::from_utf8_lossy(&placeholder)));
+    program.set_sensitive(!python || c.module.is_empty());
     if python {
-        let auto_python = automatic_python(v, path);
-        let format = tr("Automatic (%s)");
-        let text = glib::g_strdup_printf(format.as_ptr(), auto_python);
-        gtk::gtk_entry_set_placeholder_text((*v).entries[Field::Python as usize].cast(), text);
-        glib::g_free(text.cast());
-        glib::g_free(auto_python.cast());
+        let text = g::printf(&tr("Automatic (%s)"), &[Arg::S(&automatic_python(&root, &path))]);
+        v.entries[Field::Python as usize].set_placeholder_text(Some(&String::from_utf8_lossy(&text)));
     }
     show_field(v, Field::Module, python);
     show_field(v, Field::Python, python);
-    gtk::gtk_widget_set_visible((*v).build_first, (!python) as Gboolean);
-    gtk::gtk_widget_set_visible((*v).just_my_code, python as Gboolean);
-    gtk::gtk_widget_set_visible((*v).empty, FALSE);
-    gtk::gtk_widget_set_visible((*v).grid, TRUE);
+    v.build_first.set_visible(!python);
+    v.just_my_code.set_visible(python);
+    v.empty.set_visible(false);
+    v.grid.set_visible(true);
+}
+
+fn view_of(widget: &gtk4::Widget) -> Option<Rc<View>> {
+    // SAFETY: only debug_config_view_new() sets this key, to an Rc<View>
+    unsafe { widget.data::<Rc<View>>(VIEW_KEY).map(|v| v.as_ref().clone()) }
 }
 
 /// Show the configuration of the current editor tab's project again (the
@@ -459,35 +407,11 @@ unsafe fn refresh(v: *mut View) {
 /// # Safety
 /// `view` is NULL or a widget.
 pub unsafe extern "C" fn debug_config_view_refresh(view: *mut Widget) {
-    let v = if view.is_null() {
-        null_mut()
-    } else {
-        gobject::g_object_get_data(view.cast(), VIEW_KEY.as_ptr()) as *mut View
-    };
-    if !v.is_null() {
-        refresh(v);
+    if view.is_null() {
+        return;
     }
-}
-
-unsafe extern "C" fn on_expanded(expander: *mut gobject::GObject, _pspec: *mut gobject::GParamSpec, data: *mut c_void) {
-    if gtk::gtk_expander_get_expanded(expander.cast()) != FALSE {
-        refresh(data.cast());
-    }
-}
-
-unsafe extern "C" fn on_map(_widget: *mut Widget, data: *mut c_void) {
-    refresh(data.cast());
-}
-
-unsafe extern "C" fn view_free(data: *mut c_void) {
-    let v = Box::from_raw(data as *mut View);
-    save_pending();
-    glib::g_free(v.root.cast());
-    if !v.programs.is_null() {
-        glib::g_ptr_array_unref(v.programs);
-    }
-    if !v.pythons.is_null() {
-        glib::g_ptr_array_unref(v.pythons);
+    if let Some(v) = view_of(&from_glib_none(view)) {
+        refresh(&v);
     }
 }
 
@@ -504,39 +428,22 @@ fn ensure_css() {
     }
 }
 
-unsafe fn connect(object: *mut c_void, signal: &CStr, handler: *const (), data: *mut c_void) {
-    let handler = std::mem::transmute::<*const (), unsafe extern "C" fn()>(handler);
-    gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(handler), data, None, 0);
+/// A field's label and entry (no mnemonic: Alt+letter is the window's)
+fn field_widgets(label: &CStr, placeholder: Option<&CStr>, tooltip: &CStr) -> (gtk4::Label, gtk4::Entry) {
+    let l = gtk4::Label::new(Some(&label.to_string_lossy()));
+    l.set_xalign(0.0);
+    let e = gtk4::Entry::new();
+    e.set_hexpand(true);
+    if let Some(p) = placeholder {
+        e.set_placeholder_text(Some(&p.to_string_lossy()));
+    }
+    e.set_tooltip_text(Some(&tooltip.to_string_lossy()));
+    (l, e)
 }
 
-unsafe fn add_field(v: *mut View, f: Field, row: c_int, label: *const c_char, placeholder: *const c_char,
-                    tooltip: *const c_char) -> *mut Widget {
-    let l = gtk::gtk_label_new(label); // no mnemonic: Alt+letter is the window's
-    gtk::gtk_label_set_xalign(l.cast(), 0.0);
-    let e = gtk::gtk_entry_new();
-    gtk::gtk_widget_set_hexpand(e, TRUE);
-    if !placeholder.is_null() {
-        gtk::gtk_entry_set_placeholder_text(e.cast(), placeholder);
-    }
-    if !tooltip.is_null() {
-        gtk::gtk_widget_set_tooltip_text(e, tooltip);
-    }
-    gobject::g_object_set_data(e.cast(), FIELD_KEY.as_ptr(), f as isize as *mut c_void);
-    type Changed = unsafe extern "C" fn(*mut gtk::GtkEditable, *mut c_void);
-    connect(e.cast(), c"changed", on_entry_changed as Changed as *const (), v.cast());
-    gtk::gtk_grid_attach((*v).grid.cast(), l, 0, row, 1, 1);
-    gtk::gtk_grid_attach((*v).grid.cast(), e, 1, row, 1, 1);
-    (*v).labels[f as usize] = l;
-    (*v).entries[f as usize] = e;
-    e
-}
-
-unsafe fn add_check(v: *mut View, bx: *mut Widget, label: *const c_char, tooltip: *const c_char) -> *mut Widget {
-    let c = gtk::gtk_check_button_new_with_label(label);
-    gtk::gtk_widget_set_tooltip_text(c, tooltip);
-    type Toggled = unsafe extern "C" fn(*mut gtk::GtkCheckButton, *mut c_void);
-    connect(c.cast(), c"toggled", on_check_toggled as Toggled as *const (), v.cast());
-    gtk::gtk_box_append(bx.cast(), c);
+fn check(label: &CStr, tooltip: &CStr) -> gtk4::CheckButton {
+    let c = gtk4::CheckButton::with_label(&label.to_string_lossy());
+    c.set_tooltip_text(Some(&tooltip.to_string_lossy()));
     c
 }
 
@@ -546,77 +453,102 @@ unsafe fn add_check(v: *mut View, bx: *mut Widget, label: *const c_char, tooltip
 /// `app` is the application's data, alive as long as the section.
 pub unsafe extern "C" fn debug_config_view_new(app: *mut AppData) -> *mut Widget {
     ensure_css();
-    let v = Box::into_raw(Box::new(View {
-        app,
-        expander: null_mut(),
-        title: null_mut(),
-        empty: null_mut(),
-        grid: null_mut(),
-        labels: [null_mut(); N_FIELDS],
-        entries: [null_mut(); N_FIELDS],
-        stop_on_entry: null_mut(),
-        build_first: null_mut(),
-        just_my_code: null_mut(),
-        root: null_mut(),
-        kind: DEBUG_KIND_NONE,
-        programs: null_mut(),
-        pythons: null_mut(),
-        loading: false,
+    let expander = gtk4::Expander::new(None);
+    expander.add_css_class("debug-config");
+    let title = gtk4::Label::new(None);
+    title.set_xalign(0.0);
+    title.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    expander.set_label_widget(Some(&title));
+
+    let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
+    bx.set_margin_top(6);
+    let empty = gtk4::Label::new(None);
+    empty.set_xalign(0.0);
+    empty.set_wrap(true);
+    empty.add_css_class("dim-label");
+    bx.append(&empty);
+
+    let grid = gtk4::Grid::new();
+    grid.set_row_spacing(4);
+    grid.set_column_spacing(10);
+    let fields = [
+        field_widgets(&tr("Program"), None, &tr("Relative to the project folder or absolute")),
+        field_widgets(&tr("Module"), Some(&tr("None: the script runs")), &tr("Run as python -m module, in place of the script")),
+        field_widgets(&tr("Arguments"), Some(&tr("None")), &tr("Split as a shell would split them")),
+        field_widgets(&tr("Folder"), Some(&tr("The project folder")), &tr("The folder the program runs in")),
+        field_widgets(&tr("Environment"), Some(c"NAME=value NAME2=\"a b\""),
+                      &tr("Variables set for the program, NAME=value pairs split as a shell would split them")),
+        field_widgets(&tr("Python"), None,
+                      &tr("The Python that runs the program: a path, a virtual environment's folder or a name in the PATH")),
+    ];
+    for (row, (l, e)) in fields.iter().enumerate() {
+        grid.attach(l, 0, row as c_int, 1, 1);
+        grid.attach(e, 1, row as c_int, 1, 1);
+    }
+    let checks = gtk4::Box::new(gtk4::Orientation::Horizontal, 12);
+    let stop_on_entry = check(&tr("Stop at Entry"), &tr("Pause at the start of the program"));
+    let build_first = check(&tr("Build First"), &tr("Run the project's task (F7) before debugging"));
+    let just_my_code = check(&tr("Just My Code"), &tr("Do not step into the libraries and the standard library"));
+    for c in [&stop_on_entry, &build_first, &just_my_code] {
+        checks.append(c);
+    }
+    grid.attach(&checks, 1, 6, 1, 1);
+    let note = gtk4::Label::new(Some(&tr("Kept for the project; the next start (F5) uses it.").to_string_lossy()));
+    note.set_xalign(0.0);
+    note.set_wrap(true);
+    note.add_css_class("dim-label");
+    grid.attach(&note, 1, 7, 1, 1);
+    bx.append(&grid);
+    expander.set_child(Some(&bx));
+
+    let v = Rc::new(View { app,
+                           title,
+                           empty,
+                           grid,
+                           labels: fields.clone().map(|(l, _)| l),
+                           entries: fields.map(|(_, e)| e),
+                           stop_on_entry,
+                           build_first,
+                           just_my_code,
+                           root: RefCell::new(None),
+                           kind: Cell::new(DEBUG_KIND_NONE),
+                           programs: RefCell::new(None),
+                           pythons: RefCell::new(None),
+                           loading: Cell::new(false) });
+    let weak = Rc::downgrade(&v);
+    for f in FIELDS {
+        v.entries[f as usize].connect_changed(glib::clone!(#[strong] weak, move |e| {
+            if let Some(v) = weak.upgrade() {
+                on_entry_changed(&v, f, e);
+            }
+        }));
+    }
+    for c in [&v.stop_on_entry, &v.build_first, &v.just_my_code] {
+        c.connect_toggled(glib::clone!(#[strong] weak, move |c| {
+            if let Some(v) = weak.upgrade() {
+                on_check_toggled(&v, c);
+            }
+        }));
+    }
+    let entry_ptr = |f: Field| -> *mut Widget { v.entries[f as usize].upcast_ref::<gtk4::Widget>().to_glib_none().0 };
+    let data = Rc::as_ptr(&v) as *mut c_void; // alive with the expander
+    path_suggest_attach(entry_ptr(Field::Program), PATH_SUGGEST_PROGRAMS);
+    path_suggest_set_extra(entry_ptr(Field::Program), Some(on_program_extra), data);
+    path_suggest_attach(entry_ptr(Field::Cwd), PATH_SUGGEST_FOLDERS);
+    path_suggest_attach(entry_ptr(Field::Python), PATH_SUGGEST_PROGRAMS);
+    path_suggest_set_extra(entry_ptr(Field::Python), Some(on_python_extra), data);
+
+    expander.set_data(VIEW_KEY, v.clone());
+    expander.connect_expanded_notify(glib::clone!(#[strong] weak, move |e| {
+        if let Some(v) = weak.upgrade().filter(|_| e.is_expanded()) {
+            refresh(&v);
+        }
     }));
-    (*v).expander = gtk::gtk_expander_new(std::ptr::null());
-    gtk::gtk_widget_add_css_class((*v).expander, c"debug-config".as_ptr());
-    (*v).title = gtk::gtk_label_new(std::ptr::null());
-    gtk::gtk_label_set_xalign((*v).title.cast(), 0.0);
-    gtk::gtk_label_set_ellipsize((*v).title.cast(), gtk4::pango::ffi::PANGO_ELLIPSIZE_END);
-    gtk::gtk_expander_set_label_widget((*v).expander.cast(), (*v).title);
-
-    let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 6);
-    gtk::gtk_widget_set_margin_top(bx, 6);
-    (*v).empty = gtk::gtk_label_new(std::ptr::null());
-    gtk::gtk_label_set_xalign((*v).empty.cast(), 0.0);
-    gtk::gtk_label_set_wrap((*v).empty.cast(), TRUE);
-    gtk::gtk_widget_add_css_class((*v).empty, c"dim-label".as_ptr());
-    gtk::gtk_box_append(bx.cast(), (*v).empty);
-
-    (*v).grid = gtk::gtk_grid_new();
-    gtk::gtk_grid_set_row_spacing((*v).grid.cast(), 4);
-    gtk::gtk_grid_set_column_spacing((*v).grid.cast(), 10);
-    let program = add_field(v, Field::Program, 0, tr_static("Program"), std::ptr::null(),
-                            tr_static("Relative to the project folder or absolute"));
-    path_suggest_attach(program, PATH_SUGGEST_PROGRAMS);
-    path_suggest_set_extra(program, Some(on_program_extra), v.cast());
-    add_field(v, Field::Module, 1, tr_static("Module"), tr_static("None: the script runs"),
-              tr_static("Run as python -m module, in place of the script"));
-    add_field(v, Field::Args, 2, tr_static("Arguments"), tr_static("None"), tr_static("Split as a shell would split them"));
-    let cwd = add_field(v, Field::Cwd, 3, tr_static("Folder"), tr_static("The project folder"),
-                        tr_static("The folder the program runs in"));
-    path_suggest_attach(cwd, PATH_SUGGEST_FOLDERS);
-    add_field(v, Field::Env, 4, tr_static("Environment"), c"NAME=value NAME2=\"a b\"".as_ptr(),
-              tr_static("Variables set for the program, NAME=value pairs split as a shell would split them"));
-    let python = add_field(v, Field::Python, 5, tr_static("Python"), std::ptr::null(),
-                           tr_static("The Python that runs the program: a path, a virtual environment's folder or a name in the PATH"));
-    path_suggest_attach(python, PATH_SUGGEST_PROGRAMS);
-    path_suggest_set_extra(python, Some(on_python_extra), v.cast());
-
-    let checks = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 12);
-    (*v).stop_on_entry = add_check(v, checks, tr_static("Stop at Entry"), tr_static("Pause at the start of the program"));
-    (*v).build_first = add_check(v, checks, tr_static("Build First"), tr_static("Run the project's task (F7) before debugging"));
-    (*v).just_my_code = add_check(v, checks, tr_static("Just My Code"),
-                                  tr_static("Do not step into the libraries and the standard library"));
-    gtk::gtk_grid_attach((*v).grid.cast(), checks, 1, 6, 1, 1);
-    let note = gtk::gtk_label_new(tr_static("Kept for the project; the next start (F5) uses it."));
-    gtk::gtk_label_set_xalign(note.cast(), 0.0);
-    gtk::gtk_label_set_wrap(note.cast(), TRUE);
-    gtk::gtk_widget_add_css_class(note, c"dim-label".as_ptr());
-    gtk::gtk_grid_attach((*v).grid.cast(), note, 1, 7, 1, 1);
-    gtk::gtk_box_append(bx.cast(), (*v).grid);
-    gtk::gtk_expander_set_child((*v).expander.cast(), bx);
-
-    gobject::g_object_set_data_full((*v).expander.cast(), VIEW_KEY.as_ptr(), v.cast(), Some(view_free));
-    type Notify = unsafe extern "C" fn(*mut gobject::GObject, *mut gobject::GParamSpec, *mut c_void);
-    connect((*v).expander.cast(), c"notify::expanded", on_expanded as Notify as *const (), v.cast());
-    type Map = unsafe extern "C" fn(*mut Widget, *mut c_void);
-    connect((*v).expander.cast(), c"map", on_map as Map as *const (), v.cast());
-    show_empty(v, c"".as_ptr());
-    (*v).expander
+    expander.connect_map(glib::clone!(#[strong] weak, move |_| {
+        if let Some(v) = weak.upgrade() {
+            refresh(&v);
+        }
+    }));
+    show_empty(&v, c"");
+    expander.upcast_ref::<gtk4::Widget>().to_glib_full()
 }
