@@ -53,14 +53,9 @@ unsafe extern "C" fn select_frame(_app: *mut AppData, index: c_uint) {
     push(format!("frame {index};"));
 }
 
-unsafe extern "C" fn fetch(_app: *mut AppData, reference: i64, store: *mut gio::GListStore) {
+unsafe fn fetch(_app: *mut AppData, reference: i64, store: &gtk4::gio::ListStore) {
     push(format!("fetch {reference};"));
-    // SAFETY: C strings; the store the tab gave
-    unsafe {
-        let v = debug_var_new(c"x".as_ptr(), c"42".as_ptr(), c"int".as_ptr(), 0);
-        gio::g_list_store_append(store, v.cast());
-        gobject::g_object_unref(v.cast());
-    }
+    store.append(&DebugVar::new(b"x", Some(b"42"), Some(b"int"), 0));
 }
 
 unsafe extern "C" fn evaluate(_app: *mut AppData, expression: *const c_char) {
@@ -135,7 +130,7 @@ fn setup() -> Fixture {
         g::gtk_window_set_default_size(win.cast(), 900, 700);
         (*app).window = win.cast();
         let a = DebugTabActions { act: Some(act), select_frame: Some(select_frame), fetch: Some(fetch), evaluate: Some(evaluate) };
-        debug_tab_set_actions(&a);
+        debug_tab_set_actions(Some(&a));
         CALLS.with(|c| c.borrow_mut().clear());
         Fixture { app, win }
     }
@@ -144,7 +139,7 @@ fn setup() -> Fixture {
 fn teardown(f: &Fixture) {
     // SAFETY: the fixture of setup()
     unsafe {
-        debug_tab_set_actions(null());
+        debug_tab_set_actions(None);
         g::gtk_window_destroy(f.win.cast());
         spin(20);
         if !(*f.app).debug_parked_page.is_null() {
@@ -337,18 +332,13 @@ fn frames_scopes() {
         // The scopes: the ones to unfold unfolded at once; the children of a
         // variable with a reference read once (the model asks them to know
         // whether a row unfolds), none for a leaf
-        let scopes = gio::g_list_store_new(debug_var_get_type());
-        let locals = debug_var_new(c"Locals".as_ptr(), null(), null(), 10);
-        debug_var_set_unfold(locals.cast(), 1);
-        let regs = debug_var_new(c"Registers".as_ptr(), null(), c"".as_ptr(), 20);
-        let leaf = debug_var_new(c"n".as_ptr(), c"1".as_ptr(), c"".as_ptr(), 0);
-        gio::g_list_store_append(scopes, locals.cast());
-        gio::g_list_store_append(scopes, regs.cast());
-        gio::g_list_store_append(scopes, leaf.cast());
-        gobject::g_object_unref(locals.cast());
-        gobject::g_object_unref(regs.cast());
-        gobject::g_object_unref(leaf.cast());
-        debug_tab_set_scopes(f.app, scopes);
+        let scopes = gtk4::gio::ListStore::new::<DebugVar>();
+        let locals = DebugVar::new(b"Locals", None, None, 10);
+        locals.set_unfold(true);
+        scopes.append(&locals);
+        scopes.append(&DebugVar::new(b"Registers", None, Some(b""), 20));
+        scopes.append(&DebugVar::new(b"n", Some(b"1"), Some(b""), 0));
+        debug_tab_set_scopes(f.app, Some(&scopes));
         let rows: *mut gio::GListModel = g::gtk_list_view_get_model(nth(page, g::gtk_list_view_get_type(), 1).cast()).cast();
         assert!(calls().contains("fetch 10;"));
         assert_eq!(gio::g_list_model_get_n_items(rows), 4); // Locals, x, Registers, n
@@ -364,7 +354,7 @@ fn frames_scopes() {
         let row: *mut g::GtkTreeListRow = gio::g_list_model_get_item(rows, 4).cast();
         assert!(g::gtk_tree_list_row_is_expandable(row) == 0); // no reference: a leaf
         gobject::g_object_unref(row.cast());
-        debug_tab_set_scopes(f.app, null_mut());
+        debug_tab_set_scopes(f.app, None);
         assert_eq!(gio::g_list_model_get_n_items(rows), 0);
         debug_tab_set_frames(f.app, null(), 0);
         assert_eq!(gio::g_list_model_get_n_items(fsel.cast()), 0);

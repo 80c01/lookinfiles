@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	14005	21993	4128	0	0	205
+# total	13983	21874	4102	0	0	204
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	1	3	0	0	0	0
@@ -95,9 +95,9 @@ rust/lookin/src/core/vfs_cache.rs	3	3	0	0	0	0
 rust/lookin/src/core/vfs_watch.rs	1	0	0	0	0	0
 rust/lookin/src/core/wsl_distros.rs	7	16	5	0	0	0
 rust/lookin/src/debug/debug_config_view.rs	11	17	4	0	0	0
-rust/lookin/src/debug/debug_session.rs	62	107	23	0	0	1
+rust/lookin/src/debug/debug_session.rs	62	107	22	0	0	1
 rust/lookin/src/debug/debug_session_start.rs	21	45	2	0	0	0
-rust/lookin/src/debug/debug_tab.rs	58	163	41	0	0	1
+rust/lookin/src/debug/debug_tab.rs	37	45	17	0	0	0
 rust/lookin/src/diskuse/disk_usage_charts.rs	10	43	7	0	0	0
 rust/lookin/src/diskuse/disk_usage_list.rs	51	109	34	0	0	1
 rust/lookin/src/diskuse/disk_usage_map.rs	24	59	15	0	0	1
@@ -411,7 +411,7 @@ rust/lookin/tests/unit/core/wsl_distros.rs	9	1	0	0	0	0
 rust/lookin/tests/unit/debug/debug_config_view.rs	21	28	0	0	0	0
 rust/lookin/tests/unit/debug/debug_launch.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/debug/debug_session.rs	17	28	0	0	0	0
-rust/lookin/tests/unit/debug/debug_tab.rs	22	33	4	0	0	0
+rust/lookin/tests/unit/debug/debug_tab.rs	21	32	3	0	0	0
 rust/lookin/tests/unit/diskuse/disk_usage_charts.rs	26	38	1	0	0	0
 rust/lookin/tests/unit/diskuse/disk_usage_list.rs	64	57	5	0	0	0
 rust/lookin/tests/unit/diskuse/disk_usage_map.rs	27	24	3	0	0	0

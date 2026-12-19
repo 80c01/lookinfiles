@@ -36,7 +36,7 @@ use crate::debug::debug_launch::{debug_launch_adapter, debug_launch_arguments, d
                                  debug_find_in_path, DebugLaunch};
 use crate::debug::debug_tab::{debug_tab_append, debug_tab_clear, debug_tab_reopen_closed, debug_tab_set_actions,
                               debug_tab_set_frames, debug_tab_set_scopes, debug_tab_set_state, debug_tab_show,
-                              debug_var_get_type, debug_var_new, debug_var_set_unfold, DebugTabActions,
+                              DebugTabActions, DebugVar,
                               DEBUG_ACT_CONTINUE, DEBUG_ACT_PAUSE, DEBUG_ACT_RESTART, DEBUG_ACT_STEP_INTO,
                               DEBUG_ACT_STEP_OUT, DEBUG_ACT_STEP_OVER, DEBUG_ACT_STOP, DEBUG_OUT_ERROR,
                               DEBUG_OUT_INFO, DEBUG_OUT_PROGRAM, DEBUG_OUT_RESULT, DEBUG_STATE_IDLE,
@@ -524,30 +524,26 @@ unsafe fn on_variables(msg: Option<&DapMessage>, r: *mut Req) {
     if !req_current(r) {
         return;
     }
-    let store = (*r).data as *mut gio::GListStore;
+    let store: gtk4::glib::translate::Borrowed<gtk4::gio::ListStore> =
+        gtk4::glib::translate::from_glib_borrow((*r).data as *mut gio::GListStore);
     let ok = msg.is_some_and(|m| m.success);
     let vars = if ok { msg.and_then(|m| dap_parse_variables(m.body())).unwrap_or_default() } else { Vec::new() };
     for v in &vars {
-        let (name, value) = (crate::glib::cstring(v.name.as_bytes()), crate::glib::cstring(v.value.as_bytes()));
-        let kind = v.kind.as_ref().map(|k| crate::glib::cstring(k.as_bytes()));
-        let item = debug_var_new(name.as_ptr(), value.as_ptr(), kind.as_ref().map_or(null(), |k| k.as_ptr()), v.reference);
-        gio::g_list_store_append(store, item.cast());
-        gobject::g_object_unref(item.cast());
+        store.append(&DebugVar::new(v.name.as_bytes(), Some(v.value.as_bytes()), v.kind.as_ref().map(|k| k.as_bytes()),
+                                    v.reference));
     }
     if vars.is_empty() {
         let text = if msg.is_some_and(|m| !m.success) { tr_static("(not available)") } else { tr_static("(empty)") };
-        let none = debug_var_new(text, null(), null(), 0);
-        gio::g_list_store_append(store, none.cast());
-        gobject::g_object_unref(none.cast());
+        store.append(&DebugVar::new(CStr::from_ptr(text).to_bytes(), None, None, 0));
     }
 }
 
-unsafe extern "C" fn fetch(app: *mut AppData, reference: i64, store: *mut gio::GListStore) {
+unsafe fn fetch(app: *mut AppData, reference: i64, store: &gtk4::gio::ListStore) {
     let s = session_of(app);
     if s.is_null() || (*s).client.is_none() || (*s).state != DEBUG_STATE_STOPPED {
         return;
     }
-    let data = gobject::g_object_ref(store.cast());
+    let data: *mut gio::GListStore = gtk4::glib::translate::IntoGlibPtr::into_glib_ptr(store.clone());
     request(s, "variables", Some(dap_args_variables(reference)), on_variables, data.cast(), Some(unref_object));
 }
 
@@ -556,15 +552,13 @@ unsafe fn on_scopes(msg: Option<&DapMessage>, r: *mut Req) {
         return;
     }
     let scopes = msg.filter(|m| m.success).and_then(|m| dap_parse_scopes(m.body())).unwrap_or_default();
-    let store = gio::g_list_store_new(debug_var_get_type());
+    let store = gtk4::gio::ListStore::new::<DebugVar>();
     for sc in &scopes {
-        let name = crate::glib::cstring(sc.name.as_bytes());
-        let item = debug_var_new(name.as_ptr(), null(), null(), sc.reference);
-        debug_var_set_unfold(item, (!sc.expensive && !sc.name.eq_ignore_ascii_case("registers")) as Gboolean);
-        gio::g_list_store_append(store, item.cast());
-        gobject::g_object_unref(item.cast());
+        let item = DebugVar::new(sc.name.as_bytes(), None, None, sc.reference);
+        item.set_unfold(!sc.expensive && !sc.name.eq_ignore_ascii_case("registers"));
+        store.append(&item);
     }
-    debug_tab_set_scopes((*(*r).s).app, store);
+    debug_tab_set_scopes((*(*r).s).app, Some(&store));
 }
 
 /// A frame's file when it has one that exists
@@ -683,7 +677,7 @@ unsafe fn resume(s: S, command: &str) {
     request(s, command, Some(dap_args_thread((*s).thread_id)), on_resumed, null_mut(), None);
     set_state(s, DEBUG_STATE_RUNNING, (*s).program);
     clear_current(s);
-    debug_tab_set_scopes((*s).app, null_mut());
+    debug_tab_set_scopes((*s).app, None);
 }
 
 unsafe fn on_paused(msg: Option<&DapMessage>, r: *mut Req) {
@@ -950,7 +944,7 @@ pub unsafe extern "C" fn debug_init(app: *mut AppData) {
     diff_gutter_set_mark_funcs(Some(gutter_marks), Some(on_gutter_click), s.cast());
     let a = DebugTabActions { act: Some(act), select_frame: Some(select_frame), fetch: Some(fetch),
                               evaluate: Some(evaluate) };
-    debug_tab_set_actions(&a);
+    debug_tab_set_actions(Some(&a));
 }
 
 /// End the session, free the breakpoints (application exit)
