@@ -16,7 +16,7 @@ use gtk4::ffi as g;
 use lookin::jupyter::ipynb_doc::{ipynb_doc_cell_key, ipynb_doc_cell_source, ipynb_doc_cell_type, ipynb_doc_n_cells};
 use lookin::jupyter::ipynb_select::*;
 use lookin::jupyter::ipynb_tab_private::IpynbTab;
-use std::ffi::{c_uint, c_void};
+use std::ffi::c_uint;
 use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
