@@ -7,6 +7,7 @@
 //! Written on the C API of GTK, as the C was; the type ExplorerTree is a
 //! glib-rs subclass, its data in an UnsafeCell.
 
+use crate::explorer::explorer_row::RowObj;
 use crate::explorer::explorer_row::{explorer_row_get_parent, explorer_row_get_type, explorer_row_index,
                                     explorer_row_is, explorer_row_is_descendant, explorer_row_new_root,
                                     explorer_row_remove_children, ExplorerRow};
@@ -20,7 +21,7 @@ use gtk4::glib::gobject_ffi as gobject;
 use gtk4::glib::prelude::*;
 use gtk4::glib::subclass::prelude::*;
 use gtk4::glib::subclass::Signal;
-use gtk4::glib::translate::{from_glib, from_glib_borrow, Borrowed, IntoGlib};
+use gtk4::glib::translate::{from_glib, from_glib_borrow, from_glib_none, Borrowed, IntoGlib};
 use std::cell::UnsafeCell;
 use std::ffi::{c_char, c_int, c_uint, c_ulong, c_void, CStr};
 use std::ptr::null_mut;
@@ -893,4 +894,111 @@ pub unsafe extern "C" fn explorer_tree_row_at(tree: Tree, x: f64, y: f64) -> Row
         w = gtk::gtk_widget_get_parent(w);
     }
     null_mut()
+}
+
+/// The safe API: a live tree satisfies the contracts of the functions
+/// above; rows cross as counted `RowObj` references
+impl ExplorerTreeObj {
+    /// The tree behind a raw pointer (a new reference), None for NULL
+    ///
+    /// # Safety
+    /// `tree` NULL or a live tree.
+    pub unsafe fn from_raw(tree: Tree) -> Option<ExplorerTreeObj> {
+        if tree.is_null() {
+            None
+        } else {
+            Some(glib::translate::from_glib_none(tree as *mut <ExplorerTreeObj as ObjectType>::GlibType))
+        }
+    }
+
+    fn raw(&self) -> Tree {
+        self.as_ptr().cast()
+    }
+
+    fn row(r: Row) -> Option<RowObj> {
+        // SAFETY: a row of the tree, alive while it stays in it
+        unsafe { RowObj::from_raw(r) }
+    }
+
+    /// The list view
+    pub fn widget(&self) -> gtk4::Widget {
+        // SAFETY: the tree's view, made with it
+        unsafe { from_glib_none(explorer_tree_get_widget(self.raw())) }
+    }
+    /// The invisible root: top-level rows are its children
+    pub fn root(&self) -> RowObj {
+        // SAFETY: a live tree; its root lives as long as it
+        Self::row(unsafe { explorer_tree_get_root(self.raw()) }).expect("the tree's root")
+    }
+    pub fn clear(&self) {
+        // SAFETY: a live tree
+        unsafe { explorer_tree_clear(self.raw()) }
+    }
+    pub fn selected(&self) -> Option<RowObj> {
+        // SAFETY: a live tree
+        Self::row(unsafe { explorer_tree_get_selected(self.raw()) })
+    }
+    /// Select a visible row (false when it is not visible)
+    pub fn select(&self, row: &RowObj) -> bool {
+        // SAFETY: a live tree and row
+        unsafe { explorer_tree_select(self.raw(), row.as_raw()) != FALSE }
+    }
+    pub fn unselect_all(&self) {
+        // SAFETY: a live tree
+        unsafe { explorer_tree_unselect_all(self.raw()) }
+    }
+    pub fn is_expanded(&self, row: &RowObj) -> bool {
+        // SAFETY: a live tree and row
+        unsafe { explorer_tree_is_expanded(self.raw(), row.as_raw()) != FALSE }
+    }
+    pub fn set_expanded(&self, row: &RowObj, expanded: bool) {
+        // SAFETY: a live tree and row
+        unsafe { explorer_tree_set_expanded(self.raw(), row.as_raw(), expanded as Gboolean) }
+    }
+    pub fn toggle_expanded(&self, row: &RowObj) {
+        // SAFETY: a live tree and row
+        unsafe { explorer_tree_toggle_expanded(self.raw(), row.as_raw()) }
+    }
+    /// Expand the rows above `row`
+    pub fn expand_to(&self, row: &RowObj) {
+        // SAFETY: a live tree and row
+        unsafe { explorer_tree_expand_to(self.raw(), row.as_raw()) }
+    }
+    /// The row is in the tree (not removed by a rebuild)
+    pub fn contains(&self, row: &RowObj) -> bool {
+        // SAFETY: a live tree and row
+        unsafe { explorer_tree_contains(self.raw(), row.as_raw()) != FALSE }
+    }
+    pub fn collapse_all(&self) {
+        // SAFETY: a live tree
+        unsafe { explorer_tree_collapse_all(self.raw()) }
+    }
+    pub fn n_visible(&self) -> c_uint {
+        // SAFETY: a live tree
+        unsafe { explorer_tree_n_visible(self.raw()) }
+    }
+    pub fn visible_row(&self, position: c_uint) -> Option<RowObj> {
+        // SAFETY: a live tree
+        Self::row(unsafe { explorer_tree_visible_row(self.raw(), position) })
+    }
+    /// Position among the visible rows, None when hidden
+    pub fn position(&self, row: &RowObj) -> Option<c_uint> {
+        // SAFETY: a live tree and row
+        let p = unsafe { explorer_tree_position(self.raw(), row.as_raw()) };
+        (p >= 0).then_some(p as c_uint)
+    }
+    /// Scroll so the row sits at `align` of the page (0 top, 1 bottom)
+    pub fn scroll_to(&self, row: Option<&RowObj>, align: f64) {
+        // SAFETY: a live tree, NULL or a live row
+        unsafe { explorer_tree_scroll_to(self.raw(), row.map_or(null_mut(), |r| r.as_raw()), align) }
+    }
+    pub fn page_rows(&self) -> c_int {
+        // SAFETY: a live tree
+        unsafe { explorer_tree_page_rows(self.raw()) }
+    }
+    /// The row under (x, y) of the list view
+    pub fn row_at(&self, x: f64, y: f64) -> Option<RowObj> {
+        // SAFETY: a live tree
+        Self::row(unsafe { explorer_tree_row_at(self.raw(), x, y) })
+    }
 }
