@@ -1,275 +1,197 @@
 //! How a project's program is debugged (debug/debug_config.rs)
+#![forbid(unsafe_code)]
 
 use crate::gettext::tr;
-use crate::glib::{self, cstr, strdup, Gboolean};
+use gtk4::glib;
+use std::cell::RefCell;
 use std::collections::HashMap;
-use std::ffi::{c_char, c_int, c_void, CString};
-use std::ptr::null_mut;
+use std::ffi::OsString;
+use std::path::PathBuf;
+use std::rc::Rc;
 
-/// DebugConfig: g_malloc'd, its strings too (C changes them in place)
-#[repr(C)]
+/// DebugConfig: the settings of one project
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DebugConfig {
-    pub program: *mut c_char,
-    pub args: *mut c_char,
-    pub cwd: *mut c_char,
-    pub env: *mut c_char,
-    pub python: *mut c_char,
-    pub module: *mut c_char,
-    pub stop_on_entry: Gboolean,
-    pub build_first: Gboolean,
-    pub just_my_code: Gboolean,
+    pub program: String,
+    pub args: String,
+    pub cwd: String,
+    pub env: String,
+    pub python: String,
+    pub module: String,
+    pub stop_on_entry: bool,
+    pub build_first: bool,
+    pub just_my_code: bool,
 }
 
-/// DebugConfigStore (opaque to C)
+impl Default for DebugConfig {
+    fn default() -> Self {
+        DebugConfig {
+            program: String::new(),
+            args: String::new(),
+            cwd: String::new(),
+            env: String::new(),
+            python: String::new(),
+            module: String::new(),
+            stop_on_entry: false,
+            build_first: true,
+            just_my_code: true,
+        }
+    }
+}
+
+impl DebugConfig {
+    fn is_default(&self) -> bool {
+        *self == DebugConfig::default()
+    }
+}
+
+/// The configurations of the projects, kept in a file (debug.ini)
+#[derive(Debug, Default)]
 pub struct DebugConfigStore {
-    file: Option<CString>,
-    /// root -> configuration (owned)
-    configs: HashMap<Vec<u8>, *mut DebugConfig>,
+    file: Option<PathBuf>,
+    configs: HashMap<String, DebugConfig>, // root -> configuration
 }
 
-use gtk4::glib::ffi::G_SHELL_ERROR_FAILED as SHELL_ERROR_FAILED;
+/// The store shared by the session and the Configuration section
+pub type DebugConfigShared = Rc<RefCell<DebugConfigStore>>;
 
-extern "C" {
-    fn g_key_file_new() -> *mut c_void;
-    fn g_key_file_free(kf: *mut c_void);
-    fn g_key_file_load_from_file(kf: *mut c_void, file: *const c_char, flags: c_int, error: *mut *mut c_void) -> Gboolean;
-    fn g_key_file_get_groups(kf: *mut c_void, length: *mut usize) -> *mut *mut c_char;
-    fn g_key_file_get_string(kf: *mut c_void, group: *const c_char, key: *const c_char, error: *mut *mut c_void) -> *mut c_char;
-    fn g_key_file_get_boolean(kf: *mut c_void, group: *const c_char, key: *const c_char, error: *mut *mut c_void) -> Gboolean;
-    fn g_key_file_set_string(kf: *mut c_void, group: *const c_char, key: *const c_char, string: *const c_char);
-    fn g_key_file_set_boolean(kf: *mut c_void, group: *const c_char, key: *const c_char, value: Gboolean);
-    fn g_key_file_save_to_file(kf: *mut c_void, filename: *const c_char, error: *mut *mut c_void) -> Gboolean;
-    fn g_mkdir_with_parents(pathname: *const c_char, mode: c_int) -> c_int;
-    fn g_path_is_absolute(file_name: *const c_char) -> Gboolean;
-    fn g_shell_parse_argv(command_line: *const c_char, argcp: *mut c_int, argvp: *mut *mut *mut c_char, error: *mut *mut c_void) -> Gboolean;
-    fn g_shell_error_quark() -> u32;
-    fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
-    fn g_environ_setenv(envp: *mut *mut c_char, variable: *const c_char, value: *const c_char, overwrite: Gboolean) -> *mut *mut c_char;
-    fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
+const STRING_KEYS: [&str; 6] = ["program", "args", "cwd", "env", "python", "module"];
+
+fn strings_mut(c: &mut DebugConfig) -> [&mut String; 6] {
+    [&mut c.program, &mut c.args, &mut c.cwd, &mut c.env, &mut c.python, &mut c.module]
 }
 
-pub extern "C" fn debug_config_new() -> *mut DebugConfig {
-    // SAFETY: a g_malloc'd structure filled at once
-    unsafe {
-        let c = glib::g_malloc0(std::mem::size_of::<DebugConfig>()) as *mut DebugConfig;
-        *c = DebugConfig {
-            program: strdup(b""),
-            args: strdup(b""),
-            cwd: strdup(b""),
-            env: strdup(b""),
-            python: strdup(b""),
-            module: strdup(b""),
-            stop_on_entry: 0,
-            build_first: 1,
-            just_my_code: 1,
-        };
-        c
-    }
-}
-
-/// # Safety
-/// `c` is NULL or from debug_config_new().
-pub unsafe extern "C" fn debug_config_free(c: *mut DebugConfig) {
-    if c.is_null() {
-        return;
-    }
-    for s in [(*c).program, (*c).args, (*c).cwd, (*c).env, (*c).python, (*c).module] {
-        glib::g_free(s.cast());
-    }
-    glib::g_free(c.cast());
-}
-
-unsafe fn is_default(c: &DebugConfig) -> bool {
-    let empty = |s: *mut c_char| cstr(s).map_or(true, <[u8]>::is_empty);
-    [c.program, c.args, c.cwd, c.env, c.python, c.module].into_iter().all(empty) && c.stop_on_entry == 0 && c.build_first != 0 && c.just_my_code != 0
-}
-
-/// # Safety
-/// `file` is NULL or a C string.
-pub unsafe extern "C" fn debug_config_store_new(file: *const c_char) -> *mut DebugConfigStore {
-    let mut s = DebugConfigStore { file: cstr(file).map(|f| CString::new(f).unwrap_or_default()), configs: HashMap::new() };
-    let kf = g_key_file_new();
-    if !file.is_null() && g_key_file_load_from_file(kf, file, 0, null_mut()) != 0 {
-        let roots = g_key_file_get_groups(kf, null_mut());
-        let mut g = roots;
-        while !g.is_null() && !(*g).is_null() {
-            let c = debug_config_new();
-            let get = |key: &std::ffi::CStr| {
-                let v = g_key_file_get_string(kf, *g, key.as_ptr(), null_mut());
-                if v.is_null() {
-                    strdup(b"")
-                } else {
-                    v
+impl DebugConfigStore {
+    /// The configurations of file (none when it is missing or None)
+    pub fn new(file: Option<PathBuf>) -> DebugConfigStore {
+        let mut configs = HashMap::new();
+        let kf = glib::KeyFile::new();
+        if file.as_ref().is_some_and(|f| kf.load_from_file(f, glib::KeyFileFlags::NONE).is_ok()) {
+            for root in kf.groups().iter() {
+                let mut c = DebugConfig::default();
+                for (field, key) in strings_mut(&mut c).into_iter().zip(STRING_KEYS) {
+                    *field = kf.string(root, key).map(|v| v.to_string()).unwrap_or_default();
                 }
-            };
-            let get_bool = |key: &std::ffi::CStr, fallback: bool| {
-                let mut err: *mut c_void = null_mut();
-                let v = g_key_file_get_boolean(kf, *g, key.as_ptr(), &mut err);
-                if err.is_null() {
-                    v
-                } else {
-                    glib::g_error_free(err);
-                    fallback as Gboolean
-                }
-            };
-            for (field, key) in [
-                (&mut (*c).program, c"program"),
-                (&mut (*c).args, c"args"),
-                (&mut (*c).cwd, c"cwd"),
-                (&mut (*c).env, c"env"),
-                (&mut (*c).python, c"python"),
-                (&mut (*c).module, c"module"),
-            ] {
-                glib::g_free((*field).cast());
-                *field = get(key);
+                let get_bool = |key: &str, fallback: bool| kf.boolean(root, key).unwrap_or(fallback);
+                c.stop_on_entry = get_bool("stop-on-entry", false);
+                c.build_first = get_bool("build-first", true);
+                c.just_my_code = get_bool("just-my-code", true);
+                configs.insert(root.to_string(), c);
             }
-            (*c).stop_on_entry = get_bool(c"stop-on-entry", false);
-            (*c).build_first = get_bool(c"build-first", true);
-            (*c).just_my_code = get_bool(c"just-my-code", true);
-            if let Some(old) = s.configs.insert(cstr(*g).unwrap_or_default().to_vec(), c) {
-                debug_config_free(old);
+        }
+        DebugConfigStore { file, configs }
+    }
+
+    /// The configuration of root (the defaults when it has none yet)
+    pub fn get(&mut self, root: &str) -> &mut DebugConfig {
+        self.configs.entry(root.to_string()).or_default()
+    }
+
+    /// Whether root has settings other than the defaults
+    pub fn has(&self, root: &str) -> bool {
+        self.configs.get(root).is_some_and(|c| !c.is_default())
+    }
+
+    /// Write the configurations other than the defaults to the file
+    pub fn save(&self) -> Result<(), glib::Error> {
+        let Some(file) = &self.file else { return Ok(()) };
+        let kf = glib::KeyFile::new();
+        let mut roots: Vec<(&String, &DebugConfig)> =
+            self.configs.iter().filter(|(k, c)| !k.is_empty() && !c.is_default()).collect();
+        roots.sort_by(|a, b| a.0.cmp(b.0)); // the same file for the same configurations
+        for (root, c) in roots {
+            let values = [&c.program, &c.args, &c.cwd, &c.env, &c.python, &c.module];
+            for (key, value) in STRING_KEYS.into_iter().zip(values) {
+                kf.set_string(root, key, value);
             }
-            g = g.add(1);
+            kf.set_boolean(root, "stop-on-entry", c.stop_on_entry);
+            kf.set_boolean(root, "build-first", c.build_first);
+            kf.set_boolean(root, "just-my-code", c.just_my_code);
         }
-        glib::g_strfreev_notify(roots.cast());
-    }
-    g_key_file_free(kf);
-    Box::into_raw(Box::new(s))
-}
-
-/// # Safety
-/// `s` is NULL or from debug_config_store_new().
-pub unsafe extern "C" fn debug_config_store_free(s: *mut DebugConfigStore) {
-    if s.is_null() {
-        return;
-    }
-    let s = Box::from_raw(s);
-    for (_, c) in s.configs {
-        debug_config_free(c);
-    }
-}
-
-/// # Safety
-/// `s` is from debug_config_store_new(); `root` is NULL or a C string.
-pub unsafe extern "C" fn debug_config_store_get(s: *mut DebugConfigStore, root: *const c_char) -> *mut DebugConfig {
-    let key = cstr(root).unwrap_or_default().to_vec();
-    *(*s).configs.entry(key).or_insert_with(|| debug_config_new())
-}
-
-/// # Safety
-/// `s` is from debug_config_store_new(); `root` is NULL or a C string.
-pub unsafe extern "C" fn debug_config_store_has(s: *mut DebugConfigStore, root: *const c_char) -> Gboolean {
-    let c = cstr(root).and_then(|r| (*s).configs.get(r).copied());
-    c.is_some_and(|c| !is_default(&*c)) as Gboolean
-}
-
-/// # Safety
-/// `s` is from debug_config_store_new(); `error` is NULL or a GError location.
-pub unsafe extern "C" fn debug_config_store_save(s: *mut DebugConfigStore, error: *mut *mut c_void) -> Gboolean {
-    let s = &*s;
-    let Some(file) = &s.file else { return 1 };
-    let kf = g_key_file_new();
-    let mut roots: Vec<(&Vec<u8>, *mut DebugConfig)> = s.configs.iter().filter(|(k, c)| !k.is_empty() && !is_default(&***c)).map(|(k, c)| (k, *c)).collect();
-    roots.sort_by(|a, b| a.0.cmp(b.0)); // the same file for the same configurations
-    for (root, c) in roots {
-        let g = CString::new(root.as_slice()).unwrap_or_default();
-        let c = &*c;
-        for (key, value) in [(c"program", c.program), (c"args", c.args), (c"cwd", c.cwd), (c"env", c.env), (c"python", c.python), (c"module", c.module)] {
-            g_key_file_set_string(kf, g.as_ptr(), key.as_ptr(), value);
+        if let Some(dir) = file.parent() {
+            glib::mkdir_with_parents(dir, 0o700);
         }
-        g_key_file_set_boolean(kf, g.as_ptr(), c"stop-on-entry".as_ptr(), c.stop_on_entry);
-        g_key_file_set_boolean(kf, g.as_ptr(), c"build-first".as_ptr(), c.build_first);
-        g_key_file_set_boolean(kf, g.as_ptr(), c"just-my-code".as_ptr(), c.just_my_code);
+        kf.save_to_file(file)
     }
-    let dir = glib::g_path_get_dirname(file.as_ptr());
-    g_mkdir_with_parents(dir, 0o700);
-    glib::g_free(dir.cast());
-    let ok = g_key_file_save_to_file(kf, file.as_ptr(), error);
-    g_key_file_free(kf);
-    ok
 }
 
-/// # Safety
-/// `root` and `text` are NULL or C strings.
-pub unsafe extern "C" fn debug_config_path(root: *const c_char, text: *const c_char) -> *mut c_char {
-    let Some(text) = cstr(text) else { return null_mut() };
-    let t = glib::strip(text);
+/// A path the user typed: "~" and "~/..." in the home folder, relative ones
+/// in root; canonical (None when text is blank)
+pub fn debug_config_path(root: Option<&[u8]>, text: &str) -> Option<Vec<u8>> {
+    let t = std::str::from_utf8(crate::glib::strip(text.as_bytes())).unwrap_or_default();
     if t.is_empty() {
-        return null_mut();
+        return None;
     }
-    let home = cstr(glib::g_get_home_dir()).unwrap_or_default();
-    let tc = CString::new(t).unwrap_or_default();
+    let home = glib::home_dir();
+    let home = crate::glib::path_bytes(&home);
     let build = |a: &[u8], b: &[u8]| {
-        let (a, b) = (CString::new(a).unwrap_or_default(), CString::new(b).unwrap_or_default());
-        g_build_filename(a.as_ptr(), b.as_ptr(), std::ptr::null::<c_char>())
+        let mut p = crate::glib::path_from_bytes(a);
+        p.push(crate::glib::path_from_bytes(b));
+        crate::glib::path_bytes(&p).into_owned()
     };
-    let out = if t == b"~" {
-        strdup(home)
-    } else if let Some(rest) = t.strip_prefix(b"~/") {
-        build(home, rest)
-    } else if g_path_is_absolute(tc.as_ptr()) != 0 || root.is_null() {
-        strdup(t)
+    let out = if t == "~" {
+        home.to_vec()
+    } else if let Some(rest) = t.strip_prefix("~/") {
+        build(&home, rest.as_bytes())
+    } else if std::path::Path::new(t).is_absolute() || root.is_none() {
+        t.as_bytes().to_vec()
     } else {
-        build(cstr(root).unwrap_or_default(), t)
+        build(root.unwrap_or_default(), t.as_bytes())
     };
-    let canon = glib::g_canonicalize_filename(out, std::ptr::null()); // "./build/app", "../x"
-    glib::g_free(out.cast());
-    canon
+    Some(crate::glib::canonicalize_filename(&out, None)) // "./build/app", "../x"
 }
 
-/// # Safety
-/// `text` is NULL or a C string; `error` is NULL or a GError location.
-pub unsafe extern "C" fn debug_config_split_args(text: *const c_char, error: *mut *mut c_void) -> *mut *mut c_char {
-    let t = cstr(text).unwrap_or_default();
-    let start = t.iter().take_while(|&&c| matches!(c, b' ' | b'\t' | b'\n')).count();
-    if start == t.len() {
-        return glib::g_malloc0(std::mem::size_of::<*mut c_char>()) as *mut *mut c_char;
+/// Arguments split as the shell does (none for blank text)
+pub fn debug_config_split_args(text: &str) -> Result<Vec<String>, glib::Error> {
+    let rest = text.trim_start_matches([' ', '\t', '\n']);
+    if rest.is_empty() {
+        return Ok(Vec::new());
     }
-    let rest = CString::new(&t[start..]).unwrap_or_default();
-    let mut argv: *mut *mut c_char = null_mut();
-    if g_shell_parse_argv(rest.as_ptr(), null_mut(), &mut argv, error) == 0 {
-        return null_mut();
+    Ok(glib::shell_parse_argv(rest)?.into_iter().map(|a| a.to_string_lossy().into_owned()).collect())
+}
+
+/// G_SHELL_ERROR_FAILED, the error of a wrong pair
+#[derive(Clone, Copy)]
+struct ShellFailed;
+
+impl glib::error::ErrorDomain for ShellFailed {
+    fn domain() -> glib::Quark {
+        glib::Quark::from_str("g-shell-error-quark")
     }
-    argv
+
+    fn code(self) -> i32 {
+        2 // G_SHELL_ERROR_FAILED
+    }
+
+    fn from(code: i32) -> Option<Self> {
+        (code == 2).then_some(ShellFailed)
+    }
 }
 
 /// A variable name: letters, digits and '_', not starting with a digit
-fn is_name(s: &[u8]) -> bool {
-    !s.is_empty() && !s[0].is_ascii_digit() && s.iter().all(|&c| c.is_ascii_alphanumeric() || c == b'_')
+fn is_name(s: &str) -> bool {
+    !s.is_empty() && !s.as_bytes()[0].is_ascii_digit() && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
 }
 
-/// # Safety
-/// `text` is NULL or a C string; `error` is NULL or a GError location.
-pub unsafe extern "C" fn debug_config_split_env(text: *const c_char, error: *mut *mut c_void) -> *mut *mut c_char {
-    let pairs = debug_config_split_args(text, error);
-    let mut p = pairs;
-    while !p.is_null() && !(*p).is_null() {
-        let pair = cstr(*p).unwrap_or_default();
-        let named = pair.iter().position(|&c| c == b'=').is_some_and(|eq| is_name(&pair[..eq]));
-        if !named {
-            let message = glib::g_strdup_printf(tr("Not a NAME=value pair: %s").as_ptr(), *p);
-            g_set_error_literal(error, g_shell_error_quark(), SHELL_ERROR_FAILED, message);
-            glib::g_free(message.cast());
-            glib::g_strfreev_notify(pairs.cast());
-            return null_mut();
-        }
-        p = p.add(1);
+/// NAME=value pairs split as the shell does
+pub fn debug_config_split_env(text: &str) -> Result<Vec<String>, glib::Error> {
+    let pairs = debug_config_split_args(text)?;
+    if let Some(bad) = pairs.iter().find(|p| !p.find('=').is_some_and(|eq| is_name(&p[..eq]))) {
+        let message = tr("Not a NAME=value pair: %s").to_string_lossy().replacen("%s", bad, 1);
+        return Err(glib::Error::new(ShellFailed, &message));
     }
-    pairs
+    Ok(pairs)
 }
 
-/// # Safety
-/// `envp` is NULL or a g_strfreev() vector (taken); `pairs` NULL or a
-/// NULL-terminated vector of C strings.
-pub unsafe extern "C" fn debug_config_merge_env(mut envp: *mut *mut c_char, pairs: *const *const c_char) -> *mut *mut c_char {
-    let mut p = pairs;
-    while !p.is_null() && !(*p).is_null() {
-        let pair = cstr(*p).unwrap_or_default();
-        if let Some(eq) = pair.iter().position(|&c| c == b'=') {
-            let (name, value) = (CString::new(&pair[..eq]).unwrap_or_default(), CString::new(&pair[eq + 1..]).unwrap_or_default());
-            envp = g_environ_setenv(envp, name.as_ptr(), value.as_ptr(), 1);
+/// envp with the variables of pairs set (g_environ_setenv())
+pub fn debug_config_merge_env(mut envp: Vec<OsString>, pairs: &[String]) -> Vec<OsString> {
+    for pair in pairs {
+        let Some(eq) = pair.find('=') else { continue };
+        let name = &pair.as_bytes()[..=eq];
+        match envp.iter_mut().find(|v| v.as_encoded_bytes().starts_with(name)) {
+            Some(v) => *v = OsString::from(pair),
+            None => envp.push(OsString::from(pair)),
         }
-        p = p.add(1);
     }
     envp
 }

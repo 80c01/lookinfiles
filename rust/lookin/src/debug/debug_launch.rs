@@ -324,8 +324,7 @@ unsafe fn configured_python(chosen: &[u8], root: *const c_char, find: DebugFindF
         python = find_program(find, text);
     }
     if python.is_none() {
-        let t = cstring(text);
-        python = glib::take(debug_config_path(root, t.as_ptr()));
+        python = debug_config_path(cstr(root), &String::from_utf8_lossy(text));
     }
     let python = python?;
     if file_test(&build(&[&python, b"pyvenv.cfg"]), FILE_TEST_IS_REGULAR) {

@@ -199,10 +199,8 @@ fn set_editors(app: *mut AppData, tab: *mut EditorTab) {
     }
 }
 
-fn store_new(ini: &Path) -> *mut DebugConfigStore {
-    let i = cstr(ini.to_str().unwrap());
-    // SAFETY: a C string
-    unsafe { debug_config_store_new(i.as_ptr()) }
+fn store_new(ini: &Path) -> DebugConfigShared {
+    std::rc::Rc::new(std::cell::RefCell::new(DebugConfigStore::new(Some(ini.to_path_buf()))))
 }
 
 fn empty() {
@@ -242,7 +240,7 @@ fn compiled() {
     // SAFETY (the calls of the case): the store, the view and the AppData of
     // the case
     unsafe {
-        debug_config_view_set_store(store);
+        debug_config_view_set_store(Some(store.clone()));
         put("c/.git/HEAD", "ref: refs/heads/main\n");
         let tab = new_tab(&put("c/src/main.c", "int main(void) { return 0; }\n"));
         let app = new_app();
@@ -272,29 +270,27 @@ fn compiled() {
         assert!(has_error(entry(view, 4)));
         set_active(check(view, 0), true);
         set_active(check(view, 1), false);
-        let r = cstr(root_s);
-        let c = debug_config_store_get(store, r.as_ptr());
-        assert_eq!(text((*c).args), Some("a 'b c'"));
-        assert_eq!(text((*c).env), Some("A"));
-        assert!((*c).stop_on_entry != 0);
-        assert!((*c).build_first == 0);
+        let c = store.borrow_mut().get(root_s).clone();
+        assert_eq!(c.args, "a 'b c'");
+        assert_eq!(c.env, "A");
+        assert!(c.stop_on_entry);
+        assert!(!c.build_first);
         // Written shortly after
         assert!(wait_file(&ini, "args=a 'b c'"));
         assert!(wait_file(&ini, "build-first=false"));
         // Shown again from the configuration
-        gffi::g_free((*c).program.cast());
-        (*c).program = gffi::g_strdup(c"build/demo".as_ptr());
+        store.borrow_mut().get(root_s).program = "build/demo".into();
         debug_config_view_refresh(view);
         assert_eq!(text(g::gtk_editable_get_text(entry(view, 0).cast())), Some("build/demo"));
         // A change, then the store gone: written first
         set_text(entry(view, 3), "out");
-        debug_config_view_set_store(null_mut());
+        debug_config_view_set_store(None);
         let content = std::fs::read_to_string(&ini);
         assert!(content.is_ok());
         assert!(content.unwrap().contains("cwd=out"));
         g::gtk_window_destroy(win.cast());
         spin(20);
-        debug_config_store_free(store);
+        drop(store);
         set_editors(app, null_mut());
         free_tab(tab);
         gffi::g_free(app.cast());
@@ -315,7 +311,7 @@ fn python() {
     // SAFETY (the calls of the case): the store, the view and the AppData of
     // the case
     unsafe {
-        debug_config_view_set_store(store);
+        debug_config_view_set_store(Some(store.clone()));
         let tab = new_tab(&put("py/tool.py", "print(1)\n"));
         let app = new_app();
         set_editors(app, tab);
@@ -380,8 +376,8 @@ fn python() {
         assert_eq!(title(view), Some("Configuration"));
         g::gtk_window_destroy(win.cast());
         spin(20);
-        debug_config_view_set_store(null_mut());
-        debug_config_store_free(store);
+        debug_config_view_set_store(None);
+        drop(store);
         free_tab(tab);
         // app kept: its notice
     }

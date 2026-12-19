@@ -13,8 +13,7 @@ use crate::code::code_index::code_index_project_root;
 use crate::core::app_events::app_notice;
 use crate::core::app_types::AppData;
 use crate::core::vfs::vfs_is_remote;
-use crate::debug::debug_config::{debug_config_split_args, debug_config_split_env, debug_config_store_get,
-                                 debug_config_store_save, DebugConfig, DebugConfigStore};
+use crate::debug::debug_config::{debug_config_split_args, debug_config_split_env, DebugConfig, DebugConfigShared};
 use crate::debug::debug_launch::{debug_launch_kind, debug_launch_programs, debug_launch_python};
 use crate::gettext::{tr, tr_static};
 use crate::jupyter::ipynb_python;
@@ -44,29 +43,29 @@ extern "C" {
 }
 
 thread_local! {
-    static STORE: Cell<*mut DebugConfigStore> = const { Cell::new(null_mut()) };
+    static STORE: std::cell::RefCell<Option<DebugConfigShared>> = const { std::cell::RefCell::new(None) };
     static SAVE_SOURCE: Cell<c_uint> = const { Cell::new(0) };
     /// for the notice of a failure
     static SAVE_APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
     static CSS_DONE: Cell<bool> = const { Cell::new(false) };
 }
 
-fn store() -> *mut DebugConfigStore {
-    STORE.with(|s| s.get())
+fn store() -> Option<DebugConfigShared> {
+    STORE.with(|s| s.borrow().clone())
 }
 
-/// The store the sections show (the session's; NULL at exit)
-///
-/// # Safety
-/// `s` is NULL or a store alive until the next call.
-pub unsafe extern "C" fn debug_config_view_set_store(s: *mut DebugConfigStore) {
+/// The store the sections show (the session's; None at exit)
+pub fn debug_config_view_set_store(s: Option<DebugConfigShared>) {
     let source = SAVE_SOURCE.with(|c| c.get());
     if source != 0 {
         // the changes written first
-        glib::g_source_remove(source);
-        save_now(null_mut());
+        // SAFETY: the source of save_soon(), still there
+        unsafe {
+            glib::g_source_remove(source);
+            save_now(null_mut());
+        }
     }
-    STORE.with(|c| c.set(s));
+    STORE.with(|c| *c.borrow_mut() = s);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -104,17 +103,16 @@ struct View {
 
 unsafe extern "C" fn save_now(_data: *mut c_void) -> Gboolean {
     SAVE_SOURCE.with(|c| c.set(0));
-    let mut err: *mut glib::GError = null_mut();
-    let s = store();
-    if !s.is_null() && debug_config_store_save(s, (&mut err as *mut *mut glib::GError).cast()) == FALSE {
+    let saved = store().map(|s| s.borrow().save());
+    if let Some(Err(err)) = saved {
         let format = tr("The debug configuration was not saved: %s");
-        let text = glib::g_strdup_printf(format.as_ptr(), (*err).message);
+        let message = crate::glib::cstring(err.message().as_bytes());
+        let text = glib::g_strdup_printf(format.as_ptr(), message.as_ptr());
         let app = SAVE_APP.with(|c| c.get());
         if !app.is_null() {
             app_notice(app, text, FALSE);
         }
         glib::g_free(text.cast());
-        glib::g_error_free(err);
     }
     glib::G_SOURCE_REMOVE
 }
@@ -138,23 +136,23 @@ unsafe fn save_pending() {
     save_now(null_mut());
 }
 
-unsafe fn config_of(v: *mut View) -> *mut DebugConfig {
-    let s = store();
-    if !s.is_null() && !(*v).root.is_null() {
-        debug_config_store_get(s, (*v).root)
-    } else {
-        null_mut()
-    }
+/// Change the configuration of the project shown (none: nothing done);
+/// whether there was one
+unsafe fn with_config(v: *mut View, change: impl FnOnce(&mut DebugConfig)) -> bool {
+    let Some(s) = store() else { return false };
+    let Some(root) = crate::glib::cstr((*v).root) else { return false };
+    change(s.borrow_mut().get(&String::from_utf8_lossy(root)));
+    true
 }
 
-unsafe fn field_slot(c: *mut DebugConfig, f: Field) -> *mut *mut c_char {
+fn field_slot(c: &mut DebugConfig, f: Field) -> &mut String {
     match f {
-        Field::Program => &mut (*c).program,
-        Field::Module => &mut (*c).module,
-        Field::Args => &mut (*c).args,
-        Field::Cwd => &mut (*c).cwd,
-        Field::Env => &mut (*c).env,
-        Field::Python => &mut (*c).python,
+        Field::Program => &mut c.program,
+        Field::Module => &mut c.module,
+        Field::Args => &mut c.args,
+        Field::Cwd => &mut c.cwd,
+        Field::Env => &mut c.env,
+        Field::Python => &mut c.python,
     }
 }
 
@@ -163,41 +161,38 @@ fn field_of(n: c_int) -> Field {
 }
 
 /// The field's text can be used (its quotes close, its pairs are pairs)
-unsafe fn field_valid(f: Field, text: *const c_char) -> bool {
-    let mut err: *mut glib::GError = null_mut();
-    let errp = (&mut err as *mut *mut glib::GError).cast();
-    let v = match f {
-        Field::Args => debug_config_split_args(text, errp),
-        Field::Env => debug_config_split_env(text, errp),
-        _ => null_mut(),
-    };
-    if !err.is_null() {
-        glib::g_error_free(err);
+fn field_valid(f: Field, text: &str) -> bool {
+    match f {
+        Field::Args => debug_config_split_args(text).is_ok(),
+        Field::Env => debug_config_split_env(text).is_ok(),
+        _ => true,
     }
-    let ok = (f != Field::Args && f != Field::Env) || !v.is_null();
-    glib::g_strfreev(v);
-    ok
 }
 
 unsafe extern "C" fn on_entry_changed(entry: *mut gtk::GtkEditable, data: *mut c_void) {
     let v = data as *mut View;
     let f = field_of(gobject::g_object_get_data(entry.cast(), FIELD_KEY.as_ptr()) as isize as c_int);
     let text = gtk::gtk_editable_get_text(entry);
-    if field_valid(f, text) {
+    let value = String::from_utf8_lossy(crate::glib::cstr(text).unwrap_or_default()).into_owned();
+    if field_valid(f, &value) {
         gtk::gtk_widget_remove_css_class(entry.cast(), c"error".as_ptr());
     } else {
         gtk::gtk_widget_add_css_class(entry.cast(), c"error".as_ptr());
     }
-    let c = if (*v).loading { null_mut() } else { config_of(v) };
-    if c.is_null() {
+    if (*v).loading {
         return;
     }
-    let slot = field_slot(c, f);
-    if glib::g_strcmp0(*slot, text) == 0 {
+    let mut changed = false;
+    with_config(v, |c| {
+        let slot = field_slot(c, f);
+        if *slot != value {
+            *slot = value.clone();
+            changed = true;
+        }
+    });
+    if !changed {
         return;
     }
-    glib::g_free((*slot).cast());
-    *slot = glib::g_strdup(text);
     if f == Field::Module {
         // A module is run instead of the script
         gtk::gtk_widget_set_sensitive((*v).entries[Field::Program as usize], (*text == 0) as Gboolean);
@@ -207,20 +202,24 @@ unsafe extern "C" fn on_entry_changed(entry: *mut gtk::GtkEditable, data: *mut c
 
 unsafe extern "C" fn on_check_toggled(check: *mut gtk::GtkCheckButton, data: *mut c_void) {
     let v = data as *mut View;
-    let c = if (*v).loading { null_mut() } else { config_of(v) };
-    if c.is_null() {
+    if (*v).loading {
         return;
     }
-    let on = gtk::gtk_check_button_get_active(check);
+    let on = gtk::gtk_check_button_get_active(check) != FALSE;
     let w = check as *mut Widget;
-    if w == (*v).stop_on_entry {
-        (*c).stop_on_entry = on;
-    } else if w == (*v).build_first {
-        (*c).build_first = on;
-    } else if w == (*v).just_my_code {
-        (*c).just_my_code = on;
+    let (stop, build, mine) = ((*v).stop_on_entry, (*v).build_first, (*v).just_my_code);
+    let known = with_config(v, |c| {
+        if w == stop {
+            c.stop_on_entry = on;
+        } else if w == build {
+            c.build_first = on;
+        } else if w == mine {
+            c.just_my_code = on;
+        }
+    });
+    if known {
+        save_soon(v);
     }
-    save_soon(v);
 }
 
 // --- Suggestions ---
@@ -388,7 +387,7 @@ unsafe fn refresh(v: *mut View) {
     }
     let root = code_index_project_root(path);
     let s = store();
-    if root.is_null() || s.is_null() {
+    if root.is_null() || s.is_none() {
         glib::g_free(root.cast());
         show_empty(v, tr_static("Open a file of the program to debug: its project's configuration shows here."));
         return;
@@ -408,7 +407,8 @@ unsafe fn refresh(v: *mut View) {
     (*v).root = root;
     (*v).kind = kind;
     let python = kind == DEBUG_KIND_PYTHON;
-    let c = debug_config_store_get(s, root);
+    let c = s.map(|s| s.borrow_mut().get(&String::from_utf8_lossy(crate::glib::cstr(root).unwrap_or_default())).clone())
+             .unwrap_or_default();
 
     let base = glib::g_path_get_basename(root);
     set_title_markup(v, glib::g_markup_printf_escaped(c"<b>%s</b>  %s".as_ptr(), tr_static("Configuration"), base));
@@ -416,12 +416,14 @@ unsafe fn refresh(v: *mut View) {
     glib::g_free(base.cast());
 
     (*v).loading = true;
+    let mut c = c;
     for f in FIELDS {
-        set_text((*v).entries[f as usize], *field_slot(c, f));
+        let text = crate::glib::cstring(field_slot(&mut c, f).as_bytes());
+        set_text((*v).entries[f as usize], text.as_ptr());
     }
-    gtk::gtk_check_button_set_active((*v).stop_on_entry.cast(), (*c).stop_on_entry);
-    gtk::gtk_check_button_set_active((*v).build_first.cast(), (*c).build_first);
-    gtk::gtk_check_button_set_active((*v).just_my_code.cast(), (*c).just_my_code);
+    gtk::gtk_check_button_set_active((*v).stop_on_entry.cast(), c.stop_on_entry as Gboolean);
+    gtk::gtk_check_button_set_active((*v).build_first.cast(), c.build_first as Gboolean);
+    gtk::gtk_check_button_set_active((*v).just_my_code.cast(), c.just_my_code as Gboolean);
     (*v).loading = false;
 
     gtk::gtk_label_set_text((*v).labels[Field::Program as usize].cast(),
@@ -437,7 +439,7 @@ unsafe fn refresh(v: *mut View) {
     glib::g_free(placeholder.cast());
     glib::g_free(file.cast());
     gtk::gtk_widget_set_sensitive((*v).entries[Field::Program as usize],
-                                  (!python || *(*c).module == 0) as Gboolean);
+                                  (!python || c.module.is_empty()) as Gboolean);
     if python {
         let auto_python = automatic_python(v, path);
         let format = tr("Automatic (%s)");

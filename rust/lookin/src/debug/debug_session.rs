@@ -29,8 +29,7 @@ use crate::debug::dap_protocol::{dap_args_disconnect, dap_args_evaluate, dap_arg
                                  dap_parse_stack, dap_parse_stopped, dap_parse_threads, dap_parse_variables,
                                  dap_path_basename, DapCapabilities, DapFrame, DapMessage};
 use crate::debug::debug_config::{debug_config_merge_env, debug_config_path, debug_config_split_args,
-                                 debug_config_split_env, debug_config_store_free, debug_config_store_get,
-                                 debug_config_store_new, debug_config_store_save, DebugConfig, DebugConfigStore};
+                                 debug_config_split_env, DebugConfig, DebugConfigShared, DebugConfigStore};
 use crate::debug::debug_config_view::debug_config_view_set_store;
 use crate::debug::debug_launch::{debug_launch_adapter, debug_launch_arguments, debug_launch_kind,
                                  debug_launch_programs, debug_launch_python, debug_launch_python_adapter,
@@ -94,7 +93,7 @@ struct Breakpoint {
 struct DebugSession {
     app: *mut AppData,
     breakpoints: Vec<*mut Breakpoint>,
-    configs: *mut DebugConfigStore, // the projects' configurations, kept in debug.ini
+    configs: DebugConfigShared, // the projects' configurations, kept in debug.ini
     // The build before debugging a compiled program (pending_root set)
     pending_argv: *mut *mut c_char,
     pending_name: *mut c_char,
@@ -129,6 +128,21 @@ unsafe fn session_of(app: *mut AppData) -> S {
     } else {
         (*app).debug as S
     }
+}
+
+/// A C string as text ("" for NULL)
+unsafe fn c_text(p: *const c_char) -> String {
+    String::from_utf8_lossy(crate::glib::cstr(p).unwrap_or_default()).into_owned()
+}
+
+/// A path as a C string (NULL for none)
+fn c_path(p: Option<Vec<u8>>) -> *mut c_char {
+    p.map_or(null_mut(), |p| crate::glib::strdup(&p))
+}
+
+/// Strings as a g_strfreev() vector
+fn c_strv<S: AsRef<[u8]>>(v: &[S]) -> *mut *mut c_char {
+    crate::glib::strv(&v.iter().map(|a| a.as_ref()).collect::<Vec<&[u8]>>())
 }
 
 /// A message of the debugger (the window's notice: the editor modes call
@@ -757,7 +771,7 @@ unsafe fn start(app: *mut AppData, tab: *mut EditorTab, ask: bool) {
     (*s).pending_root = root;
     (*s).pending_adapter = adapter;
     (*s).pending_ask = ask;
-    if (*debug_config_store_get((*s).configs, root)).build_first == FALSE {
+    if !(*s).configs.borrow_mut().get(&c_text(root)).build_first {
         built(app, TASK_RUN_NO_TASK);
         return;
     }
@@ -894,12 +908,13 @@ pub unsafe extern "C" fn debug_init(app: *mut AppData) {
         return;
     }
     let file = config_file(c"debug.ini");
-    let configs = debug_config_store_new(file);
+    let configs = std::rc::Rc::new(std::cell::RefCell::new(DebugConfigStore::new(
+        crate::glib::cstr(file).map(crate::glib::path_from_bytes))));
     gffi::g_free(file.cast());
     let s = Box::into_raw(Box::new(DebugSession {
         app,
         breakpoints: Vec::new(),
-        configs,
+        configs: configs.clone(),
         pending_argv: null_mut(),
         pending_name: null_mut(),
         pending_root: null_mut(),
@@ -923,7 +938,7 @@ pub unsafe extern "C" fn debug_init(app: *mut AppData) {
         cur_buffer: null_mut(),
         cur_line: 0,
     }));
-    debug_config_view_set_store(configs);
+    debug_config_view_set_store(Some(configs));
     (*app).debug = s.cast();
     diff_gutter_set_mark_funcs(Some(gutter_marks), Some(on_gutter_click), s.cast());
     let a = DebugTabActions { act: Some(act), select_frame: Some(select_frame), fetch: Some(fetch),
@@ -952,8 +967,7 @@ pub unsafe extern "C" fn debug_free(app: *mut AppData) {
     for bp in std::mem::take(&mut (*s).breakpoints) {
         breakpoint_free(bp);
     }
-    debug_config_view_set_store(null_mut()); // its changes written
-    debug_config_store_free((*s).configs);
+    debug_config_view_set_store(None); // its changes written
     let s = Box::from_raw(s);
     gffi::g_strfreev(s.pending_argv);
     gffi::g_free(s.pending_name.cast());

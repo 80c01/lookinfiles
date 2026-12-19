@@ -223,13 +223,13 @@ pub(super) unsafe fn config_file(name: &CStr) -> *mut c_char {
 }
 
 pub(super) unsafe fn save_configs(s: S) {
-    let mut err: *mut gffi::GError = null_mut();
-    if debug_config_store_save((*s).configs, (&mut err as *mut *mut gffi::GError).cast()) == FALSE {
+    let saved = (*s).configs.borrow().save();
+    if let Err(err) = saved {
         let format = tr("The debug configuration was not saved: %s");
-        let text = gffi::g_strdup_printf(format.as_ptr(), (*err).message);
+        let message = crate::glib::cstring(err.message().as_bytes());
+        let text = gffi::g_strdup_printf(format.as_ptr(), message.as_ptr());
         app_notice((*s).app, text, FALSE);
         gffi::g_free(text.cast());
-        gffi::g_error_free(err);
     }
 }
 
@@ -242,9 +242,9 @@ pub(super) unsafe fn is_program(full: *const c_char) -> bool {
 /// the project's configuration, else its newest executable, offered); FALSE
 /// when cancelled
 pub(super) unsafe fn ask_program(s: S, root: *const c_char, program: &mut *mut c_char, args: &mut *mut *mut c_char) -> bool {
-    let cfg = debug_config_store_get((*s).configs, root);
-    let prog_text = if *(*cfg).program != 0 {
-        gffi::g_strdup((*cfg).program)
+    let cfg = (*s).configs.borrow_mut().get(&c_text(root)).clone();
+    let prog_text = if !cfg.program.is_empty() {
+        crate::glib::strdup(cfg.program.as_bytes())
     } else {
         let found = debug_launch_programs(root, 1);
         let first = ptr_array_items::<c_char>(found).first().copied();
@@ -274,7 +274,8 @@ pub(super) unsafe fn ask_program(s: S, root: *const c_char, program: &mut *mut c
     let l2 = gtk::gtk_label_new_with_mnemonic(tr_static("_Arguments"));
     gtk::gtk_label_set_xalign(l2.cast(), 0.0);
     let e2 = gtk::gtk_entry_new();
-    gtk::gtk_editable_set_text(e2.cast(), (*cfg).args);
+    let cfg_args = crate::glib::cstring(cfg.args.as_bytes());
+    gtk::gtk_editable_set_text(e2.cast(), cfg_args.as_ptr());
     gtk::gtk_entry_set_activates_default(e2.cast(), TRUE);
     gtk::gtk_label_set_mnemonic_widget(l2.cast(), e2);
     let note = gtk::gtk_label_new(tr_static("The program built with debugging information (-g), relative to the project folder or absolute; the arguments as a shell would split them. The Configuration of the Debug tab sets the rest."));
@@ -292,23 +293,26 @@ pub(super) unsafe fn ask_program(s: S, root: *const c_char, program: &mut *mut c
     while app_dialog_run(dlg.cast(), e1) == APP_RESPONSE_OK {
         let p = gtk::gtk_editable_get_text(e1.cast());
         let a = gtk::gtk_editable_get_text(e2.cast());
-        let full = debug_config_path(root, p);
+        let (p, a) = (c_text(p), c_text(a));
+        let full = c_path(debug_config_path(crate::glib::cstr(root), &p));
         let mut argv: *mut *mut c_char = null_mut();
         if !is_program(full) {
             gtk::gtk_widget_add_css_class(e1, c"error".as_ptr());
         } else {
-            argv = debug_config_split_args(a, null_mut());
-            if argv.is_null() {
-                gtk::gtk_widget_add_css_class(e2, c"error".as_ptr());
+            match debug_config_split_args(&a) {
+                Ok(v) => argv = c_strv(&v),
+                Err(_) => gtk::gtk_widget_add_css_class(e2, c"error".as_ptr()),
             }
         }
         if !argv.is_null() {
             *program = gffi::g_strdup(full);
             *args = argv;
-            gffi::g_free((*cfg).program.cast());
-            (*cfg).program = gffi::g_strdup(p);
-            gffi::g_free((*cfg).args.cast());
-            (*cfg).args = gffi::g_strdup(a);
+            {
+                let mut store = (*s).configs.borrow_mut();
+                let c = store.get(&c_text(root));
+                c.program = p;
+                c.args = a;
+            }
             save_configs(s);
             ok = true;
         }
@@ -325,53 +329,44 @@ pub(super) unsafe fn ask_program(s: S, root: *const c_char, program: &mut *mut c
 /// environment of the Python that runs it active (as `activate` does);
 /// GDB replaces the whole environment: the window's with them. NULL with a
 /// notice when the pairs are wrong.
-pub(super) unsafe fn program_env(s: S, adapter: c_int, cfg: *const DebugConfig, python: *const c_char) -> *mut *mut c_char {
-    let mut err: *mut gffi::GError = null_mut();
-    let mut pairs = debug_config_split_env((*cfg).env, (&mut err as *mut *mut gffi::GError).cast());
-    if pairs.is_null() {
-        let format = tr("The environment of the debug configuration is wrong: %s");
-        let text = gffi::g_strdup_printf(format.as_ptr(), (*err).message);
-        app_notice((*s).app, text, FALSE);
-        gffi::g_free(text.cast());
-        gffi::g_error_free(err);
-        return null_mut();
-    }
+pub(super) unsafe fn program_env(s: S, adapter: c_int, cfg: &DebugConfig, python: *const c_char) -> *mut *mut c_char {
+    let mut pairs = match debug_config_split_env(&cfg.env) {
+        Ok(p) => p,
+        Err(err) => {
+            let format = tr("The environment of the debug configuration is wrong: %s");
+            let message = crate::glib::cstring(err.message().as_bytes());
+            let text = gffi::g_strdup_printf(format.as_ptr(), message.as_ptr());
+            app_notice((*s).app, text, FALSE);
+            gffi::g_free(text.cast());
+            return null_mut();
+        }
+    };
     let venv = crate::glib::cstr(python).and_then(ipynb_python::venv_of);
     if let Some(venv) = venv {
         let active = ipynb_python::venv_environ(&venv, None);
-        let mut all: Vec<*mut c_char> = Vec::new();
+        let mut all: Vec<String> = Vec::new();
         for keep in [&b"VIRTUAL_ENV"[..], b"PATH"] {
             if let Some(v) = ipynb_python::environ_getenv(&active, keep) {
-                all.push(crate::glib::strdup(&[keep, b"=", v].concat()));
+                all.push(String::from_utf8_lossy(&[keep, b"=", v].concat()).into_owned());
             }
         }
-        let mut p = pairs;
-        while !(*p).is_null() {
-            all.push(gffi::g_strdup(*p)); // theirs win
-            p = p.add(1);
-        }
-        gffi::g_strfreev(pairs);
-        pairs = crate::glib::g_malloc(std::mem::size_of::<*mut c_char>() * (all.len() + 1)) as *mut *mut c_char;
-        for (i, &v) in all.iter().enumerate() {
-            *pairs.add(i) = v;
-        }
-        *pairs.add(all.len()) = null_mut();
+        all.append(&mut pairs); // theirs win
+        pairs = all;
     }
-    if adapter == DEBUG_ADAPTER_GDB && !(*pairs).is_null() {
-        let merged = debug_config_merge_env(gffi::g_get_environ(), pairs as *const *const c_char);
-        gffi::g_strfreev(pairs);
-        pairs = merged;
+    if adapter == DEBUG_ADAPTER_GDB && !pairs.is_empty() {
+        let merged = debug_config_merge_env(gtk4::glib::environ(), &pairs);
+        return c_strv(&merged.iter().map(|v| v.as_encoded_bytes()).collect::<Vec<&[u8]>>());
     }
-    pairs
+    c_strv(&pairs)
 }
 
 /// The adapter's command and the program to launch, then the session (the
 /// arguments taken; python: the Python that runs a Python program)
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn launch_program(s: S, adapter: c_int, argv: *mut *mut c_char, name: *mut c_char, root: *mut c_char,
-                         program: *const c_char, args: *mut *mut c_char, cfg: *const DebugConfig,
+                         program: *const c_char, args: *mut *mut c_char, cfg: &DebugConfig,
                          python: *const c_char, debuggee: *const c_char) {
-    let cwd = debug_config_path(root, (*cfg).cwd);
+    let cwd = c_path(debug_config_path(crate::glib::cstr(root), &cfg.cwd));
     let mut env: *mut *mut c_char = null_mut();
     if !cwd.is_null() && gffi::g_file_test(cwd, FILE_TEST_IS_DIR) == FALSE {
         let format = tr("The folder of the debug configuration is not there: %s");
@@ -396,22 +391,23 @@ pub(super) unsafe fn launch_program(s: S, adapter: c_int, argv: *mut *mut c_char
     (*s).adapter = adapter;
     gffi::g_free((*s).cwd.cast());
     (*s).cwd = root;
-    let module = adapter == DEBUG_ADAPTER_DEBUGPY && *(*cfg).module != 0;
+    let module = adapter == DEBUG_ADAPTER_DEBUGPY && !cfg.module.is_empty();
+    let module_c = crate::glib::cstring(cfg.module.as_bytes());
     let l = DebugLaunch {
         program,
-        module: if module { (*cfg).module } else { null() },
+        module: if module { module_c.as_ptr() } else { null() },
         args: args as *const *const c_char,
         cwd: if cwd.is_null() { root } else { cwd },
         env: env as *const *const c_char,
         python: debuggee,
-        stop_on_entry: (*cfg).stop_on_entry,
-        all_code: ((*cfg).just_my_code == FALSE) as Gboolean,
+        stop_on_entry: cfg.stop_on_entry as Gboolean,
+        all_code: (!cfg.just_my_code) as Gboolean,
     };
     gffi::g_free((*s).launch_args.cast());
     (*s).launch_args = debug_launch_arguments(adapter, &l);
     gffi::g_free((*s).program.cast());
     (*s).program = if module {
-        gffi::g_strdup_printf(c"-m %s".as_ptr(), (*cfg).module)
+        gffi::g_strdup_printf(c"-m %s".as_ptr(), module_c.as_ptr())
     } else {
         gffi::g_path_get_basename(program)
     };
@@ -424,9 +420,9 @@ pub(super) unsafe fn launch_program(s: S, adapter: c_int, argv: *mut *mut c_char
 /// The program of the project's configuration, when it is still there
 pub(super) unsafe fn remembered_program(s: S, root: *const c_char, program: &mut *mut c_char, args: &mut *mut *mut c_char)
                              -> bool {
-    let cfg = debug_config_store_get((*s).configs, root);
-    let full = debug_config_path(root, (*cfg).program);
-    let argv = if is_program(full) { debug_config_split_args((*cfg).args, null_mut()) } else { null_mut() };
+    let cfg = (*s).configs.borrow_mut().get(&c_text(root)).clone();
+    let full = c_path(debug_config_path(crate::glib::cstr(root), &cfg.program));
+    let argv = if is_program(full) { debug_config_split_args(&cfg.args).map_or(null_mut(), |v| c_strv(&v)) } else { null_mut() };
     if argv.is_null() {
         gffi::g_free(full.cast());
         return false;
@@ -480,8 +476,8 @@ pub(super) unsafe fn built(app: *mut AppData, result: c_int) {
         gffi::g_free(root.cast());
         return;
     }
-    let cfg = debug_config_store_get((*s).configs, root);
-    launch_program(s, (*s).pending_adapter, argv, name, root, program, args, cfg, null(), null());
+    let cfg = (*s).configs.borrow_mut().get(&c_text(root)).clone();
+    launch_program(s, (*s).pending_adapter, argv, name, root, program, args, &cfg, null(), null());
     gffi::g_free(program.cast());
 }
 
@@ -491,21 +487,22 @@ pub(super) unsafe fn start_python(s: S, tab: *mut EditorTab, root: *mut c_char) 
     if gtk::gtk_text_buffer_get_modified((*tab).buffer) != FALSE && tab == editor_current_tab((*s).app) {
         editor_save_current((*s).app);
     }
-    let cfg = debug_config_store_get((*s).configs, root);
+    let cfg = (*s).configs.borrow_mut().get(&c_text(root)).clone();
     let dir = gffi::g_path_get_dirname((*tab).path);
     let choices = config_file(c"jupyter.ini");
-    let python = debug_launch_python((*cfg).python, root, dir, choices, Some(g_find_program_in_path));
+    let cfg_python = crate::glib::cstring(cfg.python.as_bytes());
+    let python = debug_launch_python(cfg_python.as_ptr(), root, dir, choices, Some(g_find_program_in_path));
     gffi::g_free(choices.cast());
     gffi::g_free(dir.cast());
     let mut argv: *mut *mut c_char = null_mut();
     let mut name: *mut c_char = null_mut();
     let mut debuggee: *mut c_char = null_mut();
     let adapter = debug_launch_python_adapter(python, Some(g_find_program_in_path), &mut argv, &mut name, &mut debuggee);
-    let mut program = if *(*cfg).module != 0 { null_mut() } else { debug_config_path(root, (*cfg).program) };
-    if *(*cfg).module == 0 && program.is_null() {
+    let mut program = if !cfg.module.is_empty() { null_mut() } else { c_path(debug_config_path(crate::glib::cstr(root), &cfg.program)) };
+    if cfg.module.is_empty() && program.is_null() {
         program = gffi::g_strdup((*tab).path);
     }
-    let args = debug_config_split_args((*cfg).args, null_mut());
+    let args = debug_config_split_args(&cfg.args).map_or(null_mut(), |v| c_strv(&v));
     let problem = if adapter == DEBUG_ADAPTER_NONE {
         tr_static("Debugging Python needs python3 with debugpy (pip install debugpy)")
     } else if !program.is_null() && gffi::g_file_test(program, FILE_TEST_IS_REGULAR) == FALSE {
@@ -523,7 +520,7 @@ pub(super) unsafe fn start_python(s: S, tab: *mut EditorTab, root: *mut c_char) 
         gffi::g_strfreev(args);
     } else {
         let runs = if debuggee.is_null() { python } else { debuggee };
-        launch_program(s, adapter, argv, name, root, program, args, cfg, runs, debuggee);
+        launch_program(s, adapter, argv, name, root, program, args, &cfg, runs, debuggee);
     }
     gffi::g_free(program.cast());
     gffi::g_free(python.cast());
