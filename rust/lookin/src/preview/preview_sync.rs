@@ -149,6 +149,14 @@ unsafe fn text_view(app: *mut AppData) -> gtk4::TextView {
     from_glib_none((*app).text_view.cast::<gtk4::ffi::GtkTextView>())
 }
 
+/// The preview's text view, None when it has none (tests)
+///
+/// # Safety
+/// `app` the application's data.
+unsafe fn text_view_opt(app: *mut AppData) -> Option<gtk4::TextView> {
+    (!(*app).text_view.is_null()).then(|| text_view(app))
+}
+
 /// The preview's buffer
 ///
 /// # Safety
@@ -175,7 +183,7 @@ unsafe fn line_offset(app: *mut AppData, s: &PreviewSync, line: c_int) -> c_int 
     if let Some(sources) = &*s.sources.borrow() {
         return md_source_offset(sources, line);
     }
-    if s.first_line.get() < 0 {
+    if s.first_line.get() < 0 || (*app).buffer.is_null() {
         return -1;
     }
     iter_at_line(&buffer(app), s.first_line.get().wrapping_add(line)).offset()
@@ -189,7 +197,7 @@ unsafe fn offset_line(app: *mut AppData, s: &PreviewSync, offset: c_int) -> c_in
     if let Some(sources) = &*s.sources.borrow() {
         return md_source_line(sources, offset);
     }
-    if s.first_line.get() < 0 {
+    if s.first_line.get() < 0 || (*app).buffer.is_null() {
         return -1;
     }
     (iter_at_offset(&buffer(app), offset).line() - s.first_line.get()).max(0)
@@ -240,6 +248,9 @@ fn scroll_to_sync_mark(view: &gtk4::TextView, mark: &gtk4::TextMark, align: f64,
 /// # Safety
 /// `app` the application's data with its text view.
 unsafe fn scroll_to(app: *mut AppData, offset: c_int, align: f64, delta: c_int) {
+    if (*app).buffer.is_null() || (*app).text_view.is_null() {
+        return;
+    }
     let buffer = buffer(app);
     let iter = iter_at_offset(&buffer, offset);
     let mark = match buffer.mark(SYNC_MARK) {
@@ -292,6 +303,9 @@ fn settle_stop(s: &PreviewSync) {
 /// # Safety
 /// `app` the application's data with its text view.
 unsafe fn scroll_settled(app: *mut AppData, s: &PreviewSync, offset: c_int, align: f64, delta: c_int) {
+    if (*app).buffer.is_null() || (*app).text_view.is_null() {
+        return;
+    }
     scroll_to(app, offset, align, delta);
     s.settle_align.set(align);
     s.settle_delta.set(delta);
@@ -419,7 +433,7 @@ unsafe fn on_editor_cursor_moved(app: *mut AppData, buffer: &gtk4::TextBuffer) {
         || !s.is_path(tab.path.as_deref())
         || !s.is_path(cstr(preview_state_path(app)))
         || !tab.view.has_focus()
-        || !text_view(app).is_mapped()
+        || !text_view_opt(app).is_some_and(|v| v.is_mapped())
     {
         return;
     }
@@ -488,7 +502,7 @@ unsafe fn scroll_when_shown(app: *mut AppData) {
     }
     let tab = cursor_tab(app, s.tracked_buffer().as_ref());
     let editing = tab.as_ref().is_some_and(|tab| {
-        !text_view(app).has_focus()
+        !text_view_opt(app).is_some_and(|v| v.has_focus())
             && (tab.view.has_focus() || tab.ptr == (*app).last_focused_editor)
             && tab.view.is_mapped()
     });
@@ -531,16 +545,15 @@ pub unsafe fn preview_sync_loading(app: *mut AppData, path: *const c_char) {
     if s.goto_load.get() {
         return;
     }
-    let view = text_view(app);
     if p.is_none()
         || !s.is_path(p)
         || p != cstr(preview_state_path(app))
         || preview_state_page(app) != s.page.get()
         || preview_folding_restoring(app, path) != 0
-        || !view.is_mapped()
     {
         return; // another file or page, or a fold change keeping its own place
     }
+    let Some(view) = text_view_opt(app).filter(|v| v.is_mapped()) else { return };
     let visible = view.visible_rect();
     // Over no text (an empty line): the start of the line at the top
     let top = view.iter_at_location(visible.x(), visible.y()).unwrap_or_else(|| view.line_at_y(visible.y()).0);
@@ -566,11 +579,11 @@ pub unsafe fn preview_sync_showing(app: *mut AppData, path: *const c_char, md: O
     let s = sync_get(app);
     let keep = keep != 0;
     settle_stop(s);
-    let view = text_view(app);
-    if let Some(hadj) = view.hadjustment() {
+    let view = text_view_opt(app);
+    if let Some(hadj) = view.as_ref().and_then(|v| v.hadjustment()) {
         hadj.set_value(hadj.lower());
     }
-    if let Some(vadj) = view.vadjustment() {
+    if let Some(vadj) = view.as_ref().and_then(|v| v.vadjustment()) {
         vadj.set_value(vadj.lower());
     }
     let p = cstr(path);
@@ -596,7 +609,8 @@ pub unsafe fn preview_sync_showing(app: *mut AppData, path: *const c_char, md: O
         });
         s.window.replace(Some((window.downgrade(), handler)));
     }
-    if keep && s.idle.borrow().is_none() {
+    let idle_free = s.idle.borrow().is_none();
+    if keep && idle_free {
         // Before the frame: the view is not drawn at the top first
         let idle = glib::idle_add_local_full(glib::Priority::HIGH_IDLE, move || {
             // SAFETY: the source is removed before the state goes
@@ -611,6 +625,7 @@ pub unsafe fn preview_sync_showing(app: *mut AppData, path: *const c_char, md: O
         s.idle.replace(Some(idle));
         // The frame clock may paint before the idle runs: the view would
         // show the top of the new preview for a frame
+        let Some(view) = view else { return };
         let tick = view.add_tick_callback(move |_, _| {
             // SAFETY: the tick is removed before the state goes
             unsafe {
