@@ -23,13 +23,8 @@ use crate::search::deep_query::DeepQuery;
 use crate::search::deep_search::{DeepSearch, DeepSearchProgress};
 use crate::search::deep_search_charts::{deep_search_charts_add, deep_search_charts_new, deep_search_charts_on_layout,
                                         deep_search_charts_refresh, deep_search_charts_reset, DeepSearchRange};
-use crate::search::deep_search_list::{deep_search_list_add, deep_search_list_count, deep_search_list_new,
-                                      deep_search_list_reset, deep_search_list_set_range, deep_search_list_shown,
-                                      deep_search_list_view, Handlers};
-use crate::search::deep_search_preview::{deep_search_page_notebook, deep_search_preview_cancel,
-                                         deep_search_preview_free, deep_search_preview_new,
-                                         deep_search_preview_result, deep_search_show_preview_panel,
-                                         DeepSearchPreview};
+use crate::search::deep_search_list::{deep_search_list_new, DeepSearchList, Handlers};
+use crate::search::deep_search_preview::{deep_search_page_notebook, deep_search_show_preview_panel, DeepSearchPreview};
 use crate::search::deep_search_store::SavedDeepSearch;
 use crate::search::deep_search_tab_form::{apply_form, build_form, clear_errors, dup_nonempty, field_text, folder_path, take_cstring,
                                           on_page_key, option_on, read_form, set_entry, show_error, OPT_CASE,
@@ -101,7 +96,7 @@ pub(crate) struct DeepSearchTab {
 
     status: *mut Widget,  // counters, then the summary
     current: *mut Widget, // folder being read
-    pub(crate) list: *mut Widget, // deep_search_list
+    pub(crate) list: Option<DeepSearchList>, // set with the page
     charts: *mut Widget,  // deep_search_charts, under the list
     split: *mut Widget,   // GtkPaned of the list and the charts
     split_set: bool,      // its first position given
@@ -113,7 +108,24 @@ pub(crate) struct DeepSearchTab {
     timer: c_uint,
     started: i64, // monotonic time the search started
 
-    preview: *mut DeepSearchPreview,
+    preview: Option<DeepSearchPreview>,
+}
+
+impl DeepSearchTab {
+    /// The results list (made with the page)
+    pub(crate) fn results(&self) -> &DeepSearchList {
+        self.list.as_ref().expect("the results list")
+    }
+}
+
+/// The notebook holding page, or NULL
+unsafe fn page_notebook(page: *mut Widget) -> *mut gtk::GtkNotebook {
+    if page.is_null() {
+        return null_mut();
+    }
+    let page: gtk4::glib::translate::Borrowed<gtk4::Widget> = gtk4::glib::translate::from_glib_borrow(page);
+    // the notebook is kept alive by the widget tree holding the page
+    deep_search_page_notebook(&page).map_or(null_mut(), |nb| gtk4::glib::translate::ToGlibPtr::to_glib_none(&nb).0)
 }
 
 unsafe fn ensure_css() {
@@ -228,7 +240,7 @@ unsafe fn set_status(dt: &mut DeepSearchTab, text: Option<Vec<u8>>) {
         gtk::gtk_label_set_text(dt.status.cast(), crate::glib::cstring(kept).as_ptr());
         return;
     }
-    let shown = deep_search_list_shown(dt.list);
+    let shown = dt.results().shown();
     // TRANSLATORS: %s is a number of results, those of the bars chosen in the charts
     let listed = with_count(&ntr("%s listed", "%s listed", shown as u64), shown as u64);
     let mut full = kept.to_vec();
@@ -250,7 +262,7 @@ unsafe fn show_progress(dt: &mut DeepSearchTab, search: *mut DeepSearch, done: b
     };
     if !hits.is_empty() {
         deep_search_charts_add(dt.charts, &hits);
-        deep_search_list_add(dt.list, hits);
+        dt.results().add(hits);
     }
     deep_search_charts_refresh(dt.charts);
     let content = !field_text(dt.content).is_empty();
@@ -357,7 +369,7 @@ pub(crate) unsafe fn start_search(dt: &mut DeepSearchTab) {
     let search = DeepSearch::new(cstr(root).unwrap_or_default(), &q).map_or(null_mut(), |s| Box::into_raw(Box::new(s)));
     let job = Box::into_raw(Box::new(SearchJob { search }));
     let searched = (*job).search.as_ref().map_or(std::ptr::null(), |s| s.root().as_ptr());
-    deep_search_list_reset(dt.list, searched, q.content.is_some() as Gboolean);
+    dt.results().reset(cstr(searched), q.content.is_some());
     deep_search_charts_reset(dt.charts);
     dt.ranged = false;
     drop(q);
@@ -393,15 +405,11 @@ unsafe extern "C" fn on_open(data: *mut c_void, path: *const c_char, line: c_int
     }
 }
 
-unsafe extern "C" fn on_preview(data: *mut c_void, path: *const c_char, line: c_int, asked: Gboolean) {
-    deep_search_preview_result((*(data as *mut DeepSearchTab)).preview, path, line, asked);
-}
-
 /// The bars chosen in the charts: the rows listed
 unsafe extern "C" fn on_charts_changed(data: *mut c_void, range: *const DeepSearchRange) {
     let dt = &mut *(data as *mut DeepSearchTab);
     dt.ranged = !range.is_null();
-    deep_search_list_set_range(dt.list, range);
+    dt.results().set_range(range.as_ref());
     set_status(dt, None);
 }
 
@@ -452,7 +460,7 @@ unsafe fn clear_results(dt: &mut DeepSearchTab) {
     }
     sync_buttons(dt);
     clear_errors(dt);
-    deep_search_list_reset(dt.list, null(), FALSE);
+    dt.results().reset(None, false);
     deep_search_charts_reset(dt.charts);
     dt.ranged = false;
     set_status(dt, Some(ready_text()));
@@ -486,7 +494,9 @@ unsafe extern "C" fn on_bookmark_clicked(_button: *mut gtk::GtkButton, data: *mu
 
 unsafe extern "C" fn tab_free(data: *mut c_void) {
     let dt = Box::from_raw(data as *mut DeepSearchTab);
-    deep_search_preview_free(dt.preview);
+    if let Some(preview) = &dt.preview {
+        preview.free();
+    }
     if dt.timer != 0 {
         gffi::g_source_remove(dt.timer);
     }
@@ -503,7 +513,7 @@ unsafe extern "C" fn tab_free(data: *mut c_void) {
 /// Take the page out of the notebook holding it: the preview notebook, or
 /// a notebook of the editor panel (left empty, it goes)
 unsafe fn remove_page(app: *mut AppData, page: *mut Widget) {
-    let nb = deep_search_page_notebook(page);
+    let nb = page_notebook(page);
     if nb.is_null() {
         return;
     }
@@ -522,7 +532,9 @@ unsafe fn close_page(app: *mut AppData) {
     let dt = tab_state(app);
     if !dt.is_null() {
         stop_search(&*dt);
-        deep_search_preview_cancel((*dt).preview);
+        if let Some(preview) = &(*dt).preview {
+            preview.cancel();
+        }
     }
     let focus_back = focus_route_return_target(app, closed);
     gobject::g_object_ref(closed.cast());
@@ -540,7 +552,11 @@ unsafe extern "C" fn focus_after_move(data: *mut c_void) -> Gboolean {
     let dt = page_state(page);
     if !dt.is_null() && gtk::gtk_widget_get_mapped(page) != FALSE {
         let dt = &*dt;
-        gtk::gtk_widget_grab_focus(if deep_search_list_count(dt.list) > 0 { deep_search_list_view(dt.list) } else { dt.name });
+        if dt.results().count() > 0 {
+            gtk4::prelude::WidgetExt::grab_focus(&dt.results().view());
+        } else {
+            gtk::gtk_widget_grab_focus(dt.name);
+        }
     }
     gobject::g_object_unref(page.cast());
     FALSE
@@ -552,7 +568,7 @@ unsafe extern "C" fn focus_after_move(data: *mut c_void) -> Gboolean {
 unsafe extern "C" fn on_beside_clicked(_button: *mut gtk::GtkButton, data: *mut c_void) {
     let dt = &*(data as *mut DeepSearchTab);
     let app = dt.app;
-    let nb = deep_search_page_notebook(dt.page);
+    let nb = page_notebook(dt.page);
     if nb.is_null() || nb.cast::<Widget>() != (*app).notebook {
         return;
     }
@@ -569,7 +585,7 @@ unsafe extern "C" fn on_beside_clicked(_button: *mut gtk::GtkButton, data: *mut 
 /// The button only in the preview notebook (beside it, the preview already shows)
 unsafe extern "C" fn on_page_map(page: *mut Widget, data: *mut c_void) {
     let dt = &*(data as *mut DeepSearchTab);
-    let nb = deep_search_page_notebook(page);
+    let nb = page_notebook(page);
     gtk::gtk_widget_set_visible(dt.beside, (!nb.is_null() && nb.cast::<Widget>() == (*dt.app).notebook) as Gboolean);
 }
 
@@ -638,7 +654,7 @@ unsafe fn detach_page(app: *mut AppData) -> *mut Widget {
         gtk::gtk_root_set_focus(root, null_mut());
     }
     gobject::g_object_ref(page.cast());
-    let nb = deep_search_page_notebook(page);
+    let nb = page_notebook(page);
     (*app).deep_search_page = null_mut();
     if !nb.is_null() && nb.cast::<Widget>() == (*app).notebook {
         gtk::gtk_notebook_remove_page(nb, gtk::gtk_notebook_page_num(nb, page));
@@ -705,7 +721,7 @@ unsafe fn ensure_page(app: *mut AppData) -> *mut DeepSearchTab {
         error: null_mut(),
         status: null_mut(),
         current: null_mut(),
-        list: null_mut(),
+        list: None,
         charts: null_mut(),
         split: null_mut(),
         split_set: false,
@@ -715,7 +731,7 @@ unsafe fn ensure_page(app: *mut AppData) -> *mut DeepSearchTab {
         cancel: null_mut(),
         timer: 0,
         started: 0,
-        preview: null_mut(),
+        preview: None,
     }));
     let data = dt.cast::<c_void>();
     let d = &mut *dt;
@@ -759,9 +775,21 @@ unsafe fn ensure_page(app: *mut AppData) -> *mut DeepSearchTab {
     d.current = small_label(c"ds-current");
     gtk::gtk_box_append(page.cast(), d.current);
 
-    let handlers = Handlers { reveal: Some(on_reveal), open: Some(on_open), preview: Some(on_preview), data };
-    d.list = deep_search_list_new(app, &handlers);
-    d.preview = deep_search_preview_new(app, page, d.list);
+    // The tab outlives its list (dropped with it)
+    let handlers = Handlers {
+        reveal: Box::new(move |path| on_reveal(data, path.as_ptr())),
+        open: Box::new(move |path, line, column| on_open(data, path.as_ptr(), line, column)),
+        preview: Box::new(move |path, line, asked| {
+            if let Some(preview) = &(*dt).preview {
+                preview.result(path, line, asked);
+            }
+        }),
+    };
+    let list = deep_search_list_new(app, handlers);
+    let page_w: gtk4::glib::translate::Borrowed<gtk4::Widget> = gtk4::glib::translate::from_glib_borrow(page);
+    d.preview = Some(DeepSearchPreview::new(app, &page_w, &list));
+    let list_w = list.widget();
+    d.list = Some(list);
     d.charts = deep_search_charts_new(Some(on_charts_changed), data);
     // The results over their charts, which keep their height (dragged to
     // nothing when not wanted)
@@ -770,7 +798,7 @@ unsafe fn ensure_page(app: *mut AppData) -> *mut DeepSearchTab {
     d.split = split;
     paned_use_thin_handle(split);
     gtk::gtk_widget_set_vexpand(split, TRUE);
-    gtk::gtk_paned_set_start_child(split.cast(), d.list);
+    gtk::gtk_paned_set_start_child(split.cast(), gtk4::glib::translate::ToGlibPtr::to_glib_none(&list_w).0);
     gtk::gtk_paned_set_resize_start_child(split.cast(), TRUE);
     gtk::gtk_paned_set_shrink_start_child(split.cast(), FALSE);
     gtk::gtk_paned_set_end_child(split.cast(), d.charts);
@@ -820,7 +848,7 @@ pub unsafe extern "C" fn deep_search_tab_show(app: *mut AppData, path: *const c_
     let shown = remote_path_display(app, path); // machine:path, not the local folder it is seen at
     gtk::gtk_editable_set_text(dt.folder.cast(), shown);
     gffi::g_free(shown.cast());
-    let nb = deep_search_page_notebook(dt.page);
+    let nb = page_notebook(dt.page);
     if nb.is_null() {
         return;
     }
@@ -899,7 +927,7 @@ pub unsafe fn deep_search_tab_run_saved(app: *mut AppData, saved: &SavedDeepSear
     };
     set_entry(dt.folder, folder);
     apply_form(dt, s);
-    let nb = deep_search_page_notebook(dt.page);
+    let nb = page_notebook(dt.page);
     if !nb.is_null() {
         if nb.cast::<Widget>() == (*app).notebook {
             deep_search_show_preview_panel(app);
@@ -973,7 +1001,7 @@ pub unsafe extern "C" fn deep_search_tab_workspace_shown(app: *mut AppData, ws: 
     (*ws).deep_search_page = null_mut();
     let dt = page_state(page);
     if !dt.is_null() && !(*app).notebook.is_null() && (*app).deep_search_page.is_null() {
-        if !deep_search_page_notebook(page).is_null() {
+        if !page_notebook(page).is_null() {
             // Back with the editor panel or the terminal panes
             (*app).deep_search_page = page;
             app_emit(app, APP_EVENT_CHROME_CHANGED);

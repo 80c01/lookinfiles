@@ -456,6 +456,21 @@ pub unsafe extern "C" fn file_type_image_set(image: *mut gtk::GtkWidget, name: *
     set_coloured_image(image, file_type_gicon(ft.icon.as_bytes(), is_dir != 0), ft.color.as_bytes());
 }
 
+/// An image showing the glyph of a file name, as file_type_image_new()
+pub fn file_type_image() -> gtk4::Image {
+    // SAFETY: the new image, floating, taken here
+    unsafe { gtk4::glib::translate::from_glib_none(file_type_image_new().cast::<gtk::GtkImage>()) }
+}
+
+/// The glyph of name in image, as file_type_image_set()
+pub fn file_type_image_update(image: &gtk4::Image, name: &std::ffi::CStr, is_dir: bool) {
+    use gtk4::glib::translate::ToGlibPtr;
+    // SAFETY: a live GtkImage; a C string
+    unsafe {
+        file_type_image_set(image.upcast_ref::<gtk4::Widget>().to_glib_none().0, name.as_ptr(), is_dir as c_int)
+    }
+}
+
 /// Glyph, bundled icon (lookin-<bundled>-symbolic), file-type icon colour
 /// (palette role icon_<color>), fallback built into GTK
 struct RowGlyph {

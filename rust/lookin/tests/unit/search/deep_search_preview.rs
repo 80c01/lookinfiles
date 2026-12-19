@@ -10,17 +10,18 @@
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, iterate, setenv, Suite};
 use gtk4::ffi as g;
-use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CHROME_CHANGED};
 use lookin::core::app_types::AppData;
 use lookin::search::deep_search::DeepHit;
-use lookin::search::deep_search_list::{deep_search_list_add, deep_search_list_new, deep_search_list_reset,
-                                       deep_search_list_view, Handlers};
+use lookin::search::deep_search_list::{deep_search_list_new, DeepSearchList, Handlers};
+use gtk4::glib::translate::{from_glib_borrow, from_glib_none, Borrowed, ToGlibPtr};
+use std::rc::Rc;
 use lookin::search::deep_search_preview::*;
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_void};
-use std::ptr::{null, null_mut};
+use std::ffi::c_int;
+use std::ptr::null_mut;
+use gtk4::prelude::*;
 use std::time::{Duration, Instant};
 use lookin::core::app_events::APP_EVENT_PREVIEW_PATH;
 
@@ -81,39 +82,35 @@ struct World {
     win: W,
     editor: W, // a notebook beside the preview
     page: W,
-    list: W,
-    dp: *mut DeepSearchPreview,
-}
-
-unsafe extern "C" fn on_list_preview(data: *mut c_void, path: *const c_char, line: c_int, asked: glib::gboolean) {
-    let w = &*(data as *const World);
-    deep_search_preview_result(w.dp, path, line, asked);
+    list: DeepSearchList,
+    dp: DeepSearchPreview,
 }
 
 fn hit(path: &str) -> DeepHit {
     DeepHit { path: cstr(path), size: 10, mtime: 1700000000, ..DeepHit::default() }
 }
 
-/// Boxed: the list's preview handler keeps a pointer to it
-fn world_new() -> Box<World> {
+fn world_new() -> World {
     seen_clear();
-    let mut w = Box::new(World {
-        app: null_mut(),
-        win: null_mut(),
-        editor: null_mut(),
-        page: null_mut(),
-        list: null_mut(),
-        dp: null_mut(),
-    });
-    // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave (kept, as the C test did); the world
-    // box outlives the list
+    let shared: Rc<RefCell<Option<DeepSearchPreview>>> = Rc::default();
+    let for_list = shared.clone();
+    let handlers = Handlers {
+        reveal: Box::new(|_| {}),
+        open: Box::new(|_, _, _| {}),
+        preview: Box::new(move |path, line, asked| {
+            let dp = for_list.borrow().clone();
+            if let Some(dp) = dp {
+                dp.result(path, line, asked);
+            }
+        }),
+    };
+    // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave (kept, as the C test did)
     unsafe {
         let app: *mut AppData = Box::into_raw(Box::new(std::mem::zeroed()));
-        w.app = app;
         let hbox = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-        w.editor = g::gtk_notebook_new();
-        g::gtk_widget_set_hexpand(w.editor, 1);
-        g::gtk_notebook_append_page(w.editor.cast(), g::gtk_label_new(c"editor".as_ptr()), g::gtk_label_new(c"Editor".as_ptr()));
+        let editor = g::gtk_notebook_new();
+        g::gtk_widget_set_hexpand(editor, 1);
+        g::gtk_notebook_append_page(editor.cast(), g::gtk_label_new(c"editor".as_ptr()), g::gtk_label_new(c"Editor".as_ptr()));
         (*app).viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         g::gtk_widget_set_hexpand((*app).viewer_box, 1);
         (*app).notebook = g::gtk_notebook_new();
@@ -121,28 +118,29 @@ fn world_new() -> Box<World> {
         g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_button_new_with_label(c"preview".as_ptr()),
                                     g::gtk_label_new(c"Preview".as_ptr()));
         g::gtk_box_append((*app).viewer_box.cast(), (*app).notebook);
-        g::gtk_box_append(hbox.cast(), w.editor);
+        g::gtk_box_append(hbox.cast(), editor);
         g::gtk_box_append(hbox.cast(), (*app).viewer_box);
-        w.win = window(hbox);
-        g::gtk_window_set_default_size(w.win.cast(), 1000, 600);
-        (*app).window = w.win.cast();
+        let win = window(hbox);
+        g::gtk_window_set_default_size(win.cast(), 1000, 600);
+        (*app).window = win.cast();
         app_events_subscribe(app, APP_EVENT_PREVIEW_PATH, Some(on_preview_path));
         app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-        let handlers = Handlers { reveal: None, open: None, preview: Some(on_list_preview),
-                                  data: (&mut *w as *mut World).cast() };
-        w.page = gobject::g_object_ref_sink(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0).cast()).cast();
-        w.list = deep_search_list_new(app, &handlers);
-        g::gtk_widget_set_vexpand(w.list, 1);
-        g::gtk_box_append(w.page.cast(), w.list);
-        w.dp = deep_search_preview_new(app, w.page, w.list);
+        let page: W = gobject::g_object_ref_sink(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0).cast()).cast();
+        let list = deep_search_list_new(app, handlers);
+        let list_w = list.widget();
+        list_w.set_vexpand(true);
+        g::gtk_box_append(page.cast(), list_w.to_glib_none().0);
+        let page_w: gtk4::Widget = from_glib_none(page);
+        let dp = DeepSearchPreview::new(app, &page_w, &list);
+        *shared.borrow_mut() = Some(dp.clone());
+        World { app, win, editor, page, list, dp }
     }
-    w
 }
 
-fn world_free(w: Box<World>) {
+fn world_free(w: World) {
+    w.dp.free();
     // SAFETY: the world's objects
     unsafe {
-        deep_search_preview_free(w.dp);
         g::gtk_window_destroy(w.win.cast());
         gobject::g_object_unref(w.page.cast());
     }
@@ -152,19 +150,24 @@ fn world_free(w: Box<World>) {
     seen_clear();
 }
 
-fn add_hits(w: &World) {
-    // SAFETY: the world's list; a new array it takes
-    unsafe {
-        deep_search_list_reset(w.list, c"/r".as_ptr(), 0);
-        let hits = ["/r/a.txt", "/r/b.txt", "/r/c.txt"].into_iter().map(hit).collect();
-        deep_search_list_add(w.list, hits);
+fn page_notebook(page: W) -> W {
+    if page.is_null() {
+        return null_mut();
     }
+    // SAFETY: a live widget
+    let page: Borrowed<gtk4::Widget> = unsafe { from_glib_borrow(page) };
+    deep_search_page_notebook(&page).map_or(null_mut(), |nb| nb.upcast_ref::<gtk4::Widget>().to_glib_none().0)
+}
+
+fn add_hits(w: &World) {
+    w.list.reset(Some(b"/r"), false);
+    w.list.add(["/r/a.txt", "/r/b.txt", "/r/c.txt"].into_iter().map(hit).collect());
 }
 
 fn put_in(w: &World, nb: W) {
     // SAFETY: the world's page and notebooks
     unsafe {
-        let was = deep_search_page_notebook(w.page);
+        let was: *mut g::GtkNotebook = page_notebook(w.page).cast();
         if !was.is_null() {
             g::gtk_notebook_remove_page(was, g::gtk_notebook_page_num(was, w.page));
         }
@@ -174,10 +177,8 @@ fn put_in(w: &World, nb: W) {
     spin(30);
 }
 
-fn result(dp: *mut DeepSearchPreview, path: Option<&str>, line: c_int, asked: bool) {
-    let p = path.map(cstr);
-    // SAFETY: NULL or the preview; NULL or a C string
-    unsafe { deep_search_preview_result(dp, p.as_ref().map_or(null(), |p| p.as_ptr()), line, asked as c_int) };
+fn result(dp: &DeepSearchPreview, path: &str, line: c_int, asked: bool) {
+    dp.result(&cstr(path), line, asked);
 }
 
 fn grab(w: W) {
@@ -191,8 +192,7 @@ fn set_visible(w: W, on: bool) {
 }
 
 fn list_view(w: &World) -> W {
-    // SAFETY: the world's list
-    unsafe { deep_search_list_view(w.list) }
+    w.list.view().to_glib_none().0
 }
 
 fn notebook() {
@@ -203,18 +203,18 @@ fn notebook() {
     // SAFETY: the world's widgets and app throughout
     unsafe {
         let app = w.app;
-        assert!(deep_search_page_notebook(null_mut()).is_null());
-        assert!(deep_search_page_notebook(w.page).is_null());
+        assert!(page_notebook(null_mut()).is_null());
+        assert!(page_notebook(w.page).is_null());
         put_in(&w, (*app).notebook);
-        assert!(deep_search_page_notebook(w.page) == (*app).notebook.cast());
+        assert!(page_notebook(w.page) == (*app).notebook);
         put_in(&w, w.editor);
-        assert!(deep_search_page_notebook(w.page) == w.editor.cast());
+        assert!(page_notebook(w.page) == w.editor);
         // In a box that is a page: not a page of the notebook
         g::gtk_notebook_remove_page(w.editor.cast(), g::gtk_notebook_page_num(w.editor.cast(), w.page));
         let holder = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         g::gtk_box_append(holder.cast(), w.page);
         g::gtk_notebook_append_page(w.editor.cast(), holder, g::gtk_label_new(c"Split".as_ptr()));
-        assert!(deep_search_page_notebook(w.page).is_null());
+        assert!(page_notebook(w.page).is_null());
         g::gtk_box_remove(holder.cast(), w.page);
         // show_preview_panel
         set_visible((*app).viewer_box, false);
@@ -240,7 +240,7 @@ fn asked() {
     // SAFETY: the app
     set_visible(unsafe { (*app).viewer_box }, false);
     seen_clear();
-    result(w.dp, Some("/r/a.txt"), 4, true);
+    result(&w.dp, "/r/a.txt", 4, true);
     assert_eq!(seen(), "[chrome][/r/a.txt 4]");
     // SAFETY: the app and its widgets
     unsafe {
@@ -249,13 +249,6 @@ fn asked() {
         // In the preview notebook: the Preview page in front
         assert_eq!(g::gtk_notebook_get_current_page((*app).notebook.cast()), 0);
     }
-    // NULL path or preview: nothing
-    seen_clear();
-    result(w.dp, None, 1, true);
-    result(null_mut(), Some("/x"), 1, true);
-    // SAFETY: NULL is accepted
-    unsafe { deep_search_preview_cancel(null_mut()) };
-    assert_eq!(seen(), "");
     world_free(w);
 }
 
@@ -270,23 +263,22 @@ fn moved_to() {
     spin(30);
     seen_clear();
     // Beside the preview, focus in the results: after a frame, the latest one
-    result(w.dp, Some("/r/a.txt"), -1, false);
-    result(w.dp, Some("/r/b.txt"), 2, false);
+    result(&w.dp, "/r/a.txt", -1, false);
+    result(&w.dp, "/r/b.txt", 2, false);
     assert_eq!(seen(), "");
     spin(150);
     assert_eq!(seen(), "[/r/b.txt 2]");
     // Cancelled: nothing
     seen_clear();
-    result(w.dp, Some("/r/c.txt"), -1, false);
-    // SAFETY: the preview
-    unsafe { deep_search_preview_cancel(w.dp) };
+    result(&w.dp, "/r/c.txt", -1, false);
+    w.dp.cancel();
     spin(150);
     assert_eq!(seen(), "");
     // The focus elsewhere: nothing
     // SAFETY: the app's notebook
     grab(unsafe { g::gtk_notebook_get_nth_page((*w.app).notebook.cast(), 0) });
     spin(20);
-    result(w.dp, Some("/r/c.txt"), -1, false);
+    result(&w.dp, "/r/c.txt", -1, false);
     spin(150);
     assert_eq!(seen(), "");
     // The preview panel hidden: nothing
@@ -294,7 +286,7 @@ fn moved_to() {
     // SAFETY: the app
     set_visible(unsafe { (*w.app).viewer_box }, false);
     spin(20);
-    result(w.dp, Some("/r/c.txt"), -1, false);
+    result(&w.dp, "/r/c.txt", -1, false);
     spin(150);
     assert_eq!(seen(), "");
     world_free(w);
@@ -312,7 +304,7 @@ fn in_preview_notebook() {
     spin(30);
     seen_clear();
     // In the preview notebook a result moved to is not previewed
-    result(w.dp, Some("/r/a.txt"), -1, false);
+    result(&w.dp, "/r/a.txt", -1, false);
     spin(150);
     assert_eq!(seen(), "");
     world_free(w);

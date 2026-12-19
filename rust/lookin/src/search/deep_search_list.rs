@@ -4,73 +4,39 @@
 //! matching line), filled while the search runs. Enter or a double click
 //! shows the entry in the explorer, Ctrl+Enter opens a file in an editor
 //! tab at its first match, Space previews it; the right-click menu does
-//! both and copies the path. A range (deep_search_list_set_range(), the
+//! both and copies the path. A range (DeepSearchList::set_range(), the
 //! bars of deep_search_charts) shows only the files in it.
-//!
-//! Written on the C API of GTK, as the C was; the row is a glib-rs
-//! subclass (DsRow).
 
-use crate::core::path_copy::{path_copy, PATH_COPY_ABSOLUTE};
 use crate::core::app_types::AppData;
 use crate::core::date_bins::date_bins_day_of;
-use crate::gettext::tr_static;
-use crate::glib::cstr;
+use crate::core::path_copy::{path_copy, PATH_COPY_ABSOLUTE};
+use crate::gettext::tr;
 use crate::search::deep_search::DeepHit;
 use crate::search::deep_search_charts::DeepSearchRange;
-use crate::theme::icons::{file_type_image_new, file_type_image_set};
+use crate::theme::icons::{file_type_image, file_type_image_update};
 use crate::widgets::focus_route::focus_route_attach_list;
-use gtk4::ffi as gtk;
-use gtk4::gdk::ffi as gdk;
-use gtk4::gio::ffi as gio;
-use gtk4::glib;
-use gtk4::glib::ffi as gffi;
-use gtk4::glib::gobject_ffi as gobject;
-use gtk4::glib::prelude::*;
 use gtk4::glib::subclass::prelude::*;
-use gtk4::glib::translate::{from_glib_borrow, Borrowed, IntoGlib};
-use std::cell::UnsafeCell;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::null_mut;
-
-type Widget = gtk::GtkWidget;
-type Gboolean = gffi::gboolean;
-const TRUE: Gboolean = 1;
-const FALSE: Gboolean = 0;
-
-const LIST_KEY: &CStr = c"lookin-deep-search-list";
-const COLUMN_KEY: &CStr = c"lookin-deep-search-column";
-const ITEM_KEY: &CStr = c"lookin-deep-search-item";
+use gtk4::glib::translate::ToGlibPtr;
+use gtk4::prelude::*;
+use gtk4::{gdk, gio, glib};
+use std::cell::{Cell, OnceCell, RefCell};
+use std::ffi::CStr;
+use std::rc::{Rc, Weak};
 
 // DsColumn
-const COL_NAME: c_int = 0;
-const COL_FOLDER: c_int = 1;
-const COL_SIZE: c_int = 2;
-const COL_DATE: c_int = 3;
-const COL_MATCHES: c_int = 4;
-const COL_LINE: c_int = 5;
+const COL_NAME: i32 = 0;
+const COL_FOLDER: i32 = 1;
+const COL_SIZE: i32 = 2;
+const COL_DATE: i32 = 3;
+const COL_MATCHES: i32 = 4;
+const COL_LINE: i32 = 5;
 
-/// One row: a hit and its name (offsets in hit->path)
+/// One row: a hit and its name (offsets in hit.path)
 pub(crate) struct RowData {
-    hit: *mut DeepHit,
+    hit: DeepHit,
     name: usize,   // offset of the name
     folder: usize, // offset of the folder below the folder searched ("" for it)
     folder_len: usize,
-    day: c_int, // day of the last change (YYYYMMDD), 0 until needed
-}
-
-impl Default for RowData {
-    fn default() -> Self {
-        RowData { hit: null_mut(), name: 0, folder: 0, folder_len: 0, day: 0 }
-    }
-}
-
-impl Drop for RowData {
-    fn drop(&mut self) {
-        if !self.hit.is_null() {
-            // SAFETY: the hit the row took (Box::into_raw())
-            drop(unsafe { Box::from_raw(self.hit) });
-        }
-    }
 }
 
 mod imp {
@@ -78,7 +44,8 @@ mod imp {
 
     #[derive(Default)]
     pub struct DsRow {
-        pub(crate) d: UnsafeCell<RowData>,
+        pub(crate) d: OnceCell<RowData>,
+        pub(crate) day: Cell<i32>, // day of the last change (YYYYMMDD), 0 until needed
     }
 
     #[glib::object_subclass]
@@ -95,56 +62,59 @@ glib::wrapper! {
     pub struct DsRow(ObjectSubclass<imp::DsRow>);
 }
 
-/// The data of a row (alive as long as it)
-unsafe fn row_of<'a>(p: *mut c_void) -> &'a mut RowData {
-    let obj: Borrowed<DsRow> = from_glib_borrow(p as *mut <DsRow as ObjectType>::GlibType);
-    &mut *obj.imp().d.get()
+impl DsRow {
+    fn data(&self) -> &RowData {
+        self.imp().d.get().expect("a row has its hit")
+    }
+
+    fn hit(&self) -> &DeepHit {
+        &self.data().hit
+    }
+
+    fn path(&self) -> &[u8] {
+        self.hit().path.to_bytes()
+    }
 }
 
-fn row_type() -> gffi::GType {
-    DsRow::static_type().into_glib()
+fn row_of(obj: &glib::Object) -> &DsRow {
+    obj.downcast_ref::<DsRow>().expect("a DsRow")
 }
 
-struct DsList {
+/// What the list's owner does with a result
+pub struct Handlers {
+    /// Show it in the explorer
+    pub reveal: Box<dyn Fn(&CStr)>,
+    /// Open a file in an editor tab at line and column (0-based)
+    pub open: Box<dyn Fn(&CStr, i32, i32)>,
+    /// Preview it at line (-1: no line); asked by Space, else selected
+    pub preview: Box<dyn Fn(&CStr, i32, bool)>,
+}
+
+struct Inner {
     app: *mut AppData,
     handlers: Handlers,
-    store: *mut gio::GListStore,
-    filtered: *mut gtk::GtkFilterListModel, // the store through the range
-    filter: *mut gtk::GtkCustomFilter,
-    ranged: bool, // range applies
-    range: DeepSearchRange,
-    selection: *mut gtk::GtkSingleSelection,
-    view: *mut Widget,
-    matches: *mut gtk::GtkColumnViewColumn,
-    line: *mut gtk::GtkColumnViewColumn,
-    root: *mut c_char,
+    store: gio::ListStore,
+    filtered: gtk4::FilterListModel, // the store through the range
+    filter: gtk4::CustomFilter,
+    range: Rc<Cell<Option<DeepSearchRange>>>, // applies when set
+    selection: gtk4::SingleSelection,
+    view: gtk4::ColumnView,
+    scroll: gtk4::ScrolledWindow,
+    matches: gtk4::ColumnViewColumn,
+    line: gtk4::ColumnViewColumn,
+    root: RefCell<Vec<u8>>,
 }
 
-/// DeepSearchListHandlers of deep_search_list.rs
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct Handlers {
-    pub reveal: Option<unsafe extern "C" fn(data: *mut c_void, path: *const c_char)>,
-    pub open: Option<unsafe extern "C" fn(data: *mut c_void, path: *const c_char, line: c_int, column: c_int)>,
-    pub preview: Option<unsafe extern "C" fn(data: *mut c_void, path: *const c_char, line: c_int, asked: Gboolean)>,
-    pub data: *mut c_void,
-}
+/// The results list (a handle: clones share it)
+#[derive(Clone)]
+pub struct DeepSearchList(Rc<Inner>);
 
-unsafe fn path_bytes<'a>(r: &RowData) -> &'a [u8] {
-    (*r.hit).path.to_bytes()
-}
-
-unsafe fn row_new(hit: DeepHit, root: *const c_char) -> *mut c_void {
-    let obj = gobject::g_object_new(row_type(), std::ptr::null());
-    let r = row_of(obj.cast());
-    let hit = Box::into_raw(Box::new(hit));
-    r.hit = hit;
-    let path = (*hit).path.to_bytes();
-    r.name = match path.iter().rposition(|&c| c == b'/') {
+fn row_new(hit: DeepHit, root: &[u8]) -> DsRow {
+    let path = hit.path.to_bytes();
+    let name = match path.iter().rposition(|&c| c == b'/') {
         Some(i) if i + 1 < path.len() => i + 1,
         _ => 0,
     };
-    let root = cstr(root).unwrap_or_default();
     let mut folder = 0;
     if !root.is_empty() && path.starts_with(root) {
         folder = root.len();
@@ -152,65 +122,50 @@ unsafe fn row_new(hit: DeepHit, root: *const c_char) -> *mut c_void {
             folder += 1;
         }
     }
-    r.folder = folder;
-    r.folder_len = if r.name > folder { r.name - folder - 1 } else { 0 };
-    obj.cast()
+    let folder_len = if name > folder { name - folder - 1 } else { 0 };
+    let row: DsRow = glib::Object::new();
+    let _ = row.imp().d.set(RowData { hit, name, folder, folder_len });
+    row
 }
 
-unsafe fn folder_text(r: &RowData) -> *mut c_char {
-    if r.folder_len > 0 {
-        gffi::g_strndup((*r.hit).path.as_ptr().add(r.folder), r.folder_len)
-    } else {
-        gffi::g_strdup(c".".as_ptr())
-    }
+fn lossy(b: &[u8]) -> String {
+    String::from_utf8_lossy(b).into_owned()
 }
 
-unsafe fn date_text(mtime: i64) -> *mut c_char {
-    let dt = if mtime > 0 { gffi::g_date_time_new_from_unix_local(mtime) } else { null_mut() };
-    if dt.is_null() {
-        return gffi::g_strdup(c"".as_ptr());
-    }
-    let text = gffi::g_date_time_format(dt, c"%Y-%m-%d %H:%M".as_ptr());
-    gffi::g_date_time_unref(dt);
-    text
+fn date_text(mtime: i64) -> String {
+    let dt = if mtime > 0 { glib::DateTime::from_unix_local(mtime).ok() } else { None };
+    dt.and_then(|dt| dt.format("%Y-%m-%d %H:%M").ok()).map(String::from).unwrap_or_default()
 }
 
-unsafe fn cell_text(r: &RowData, col: c_int) -> *mut c_char {
-    let h = &*r.hit;
+fn cell_text(r: &RowData, col: i32) -> String {
+    let h = &r.hit;
     match col {
-        COL_FOLDER => folder_text(r),
-        COL_SIZE => {
-            if h.is_dir {
-                gffi::g_strdup(c"".as_ptr())
+        COL_FOLDER => {
+            if r.folder_len > 0 {
+                lossy(&h.path.to_bytes()[r.folder..r.folder + r.folder_len])
             } else {
-                gffi::g_format_size(h.size)
+                ".".into()
             }
         }
+        COL_SIZE if h.is_dir => String::new(),
+        COL_SIZE => glib::format_size(h.size).into(),
         COL_DATE => date_text(h.mtime),
-        COL_MATCHES => {
-            if h.matches == 0 {
-                gffi::g_strdup(c"".as_ptr())
-            } else if h.more {
-                gffi::g_strdup_printf(c"%u+".as_ptr(), h.matches)
-            } else {
-                gffi::g_strdup_printf(c"%u".as_ptr(), h.matches)
+        COL_MATCHES if h.matches == 0 => String::new(),
+        COL_MATCHES if h.more => format!("{}+", h.matches),
+        COL_MATCHES => h.matches.to_string(),
+        COL_LINE => match &h.text {
+            None => String::new(),
+            Some(text) => {
+                let t = text.to_bytes();
+                let start = t.iter().position(|&c| c != b' ').unwrap_or(t.len()); // the indentation
+                format!("{}: {}", h.line.wrapping_add(1), lossy(&t[start..]))
             }
-        }
-        COL_LINE => {
-            let Some(text) = &h.text else {
-                return gffi::g_strdup(c"".as_ptr());
-            };
-            let mut t = text.as_ptr();
-            while *t == b' ' as c_char {
-                t = t.add(1); // the indentation
-            }
-            gffi::g_strdup_printf(c"%d: %s".as_ptr(), h.line.wrapping_add(1), t)
-        }
-        _ => gffi::g_strdup(c"".as_ptr()),
+        },
+        _ => String::new(),
     }
 }
 
-fn cell_chars(col: c_int) -> c_int {
+fn cell_chars(col: i32) -> i32 {
     match col {
         COL_NAME => 22,
         COL_FOLDER => 18,
@@ -222,499 +177,383 @@ fn cell_chars(col: c_int) -> c_int {
     }
 }
 
-type FactoryHandler = unsafe extern "C" fn(*mut gtk::GtkSignalListItemFactory, *mut gtk::GtkListItem, *mut c_void);
-type PressHandler = unsafe extern "C" fn(*mut gtk::GtkGestureClick, c_int, f64, f64, *mut c_void);
-type ButtonHandler = unsafe extern "C" fn(*mut gtk::GtkButton, *mut c_void);
-type PopoverHandler = unsafe extern "C" fn(*mut gtk::GtkPopover, *mut c_void);
-
-unsafe fn connect(object: *mut c_void, signal: &CStr, handler: unsafe extern "C" fn(), data: *mut c_void) {
-    gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(handler), data, None, 0);
-}
-
-unsafe extern "C" fn on_setup(_f: *mut gtk::GtkSignalListItemFactory, item: *mut gtk::GtkListItem, data: *mut c_void) {
-    let col = data as isize as c_int;
-    let label = gtk::gtk_label_new(std::ptr::null());
-    gtk::gtk_label_set_width_chars(label.cast(), cell_chars(col));
-    let child;
-    if col == COL_NAME {
-        child = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 6);
-        gtk::gtk_box_append(child.cast(), file_type_image_new());
-        gtk::gtk_label_set_xalign(label.cast(), 0.0);
-        gtk::gtk_label_set_ellipsize(label.cast(), gtk4::pango::ffi::PANGO_ELLIPSIZE_MIDDLE);
-        gtk::gtk_widget_set_hexpand(label, TRUE);
-        gtk::gtk_box_append(child.cast(), label);
-    } else {
-        child = label;
-        let right = col == COL_SIZE || col == COL_MATCHES;
-        gtk::gtk_label_set_xalign(label.cast(), if right { 1.0 } else { 0.0 });
-        gtk::gtk_label_set_ellipsize(label.cast(), if col == COL_LINE {
-            gtk4::pango::ffi::PANGO_ELLIPSIZE_END
-        } else {
-            gtk4::pango::ffi::PANGO_ELLIPSIZE_MIDDLE
-        });
-        if right || col == COL_DATE {
-            gtk::gtk_widget_add_css_class(label, c"ds-num".as_ptr());
-        }
-        if col == COL_FOLDER {
-            gtk::gtk_widget_add_css_class(label, c"cell-muted".as_ptr());
-        }
-        if col == COL_LINE {
-            gtk::gtk_widget_add_css_class(label, c"ds-code".as_ptr());
-        }
-    }
-    gobject::g_object_set_data(child.cast(), ITEM_KEY.as_ptr(), item.cast());
-    let menu = gtk::gtk_gesture_click_new();
-    gtk::gtk_gesture_single_set_button(menu.cast(), gdk::GDK_BUTTON_SECONDARY as c_uint);
-    connect(menu.cast(), c"pressed", std::mem::transmute::<PressHandler, unsafe extern "C" fn()>(on_cell_menu),
-            null_mut());
-    gtk::gtk_widget_add_controller(child, menu.cast());
-    gtk::gtk_list_item_set_child(item, child);
-}
-
-unsafe extern "C" fn on_bind(_f: *mut gtk::GtkSignalListItemFactory, item: *mut gtk::GtkListItem, data: *mut c_void) {
-    let col = data as isize as c_int;
-    let r = row_of(gtk::gtk_list_item_get_item(item).cast());
-    let child = gtk::gtk_list_item_get_child(item);
-    if col == COL_NAME {
-        let image = gtk::gtk_widget_get_first_child(child);
-        let label = gtk::gtk_widget_get_next_sibling(image);
-        let name = (*r.hit).path.as_ptr().add(r.name);
-        file_type_image_set(image, name, (*r.hit).is_dir as Gboolean);
-        gtk::gtk_label_set_text(label.cast(), name);
-        gtk::gtk_widget_set_tooltip_text(label, (*r.hit).path.as_ptr());
-    } else {
-        let text = cell_text(r, col);
-        gtk::gtk_label_set_text(child.cast(), text);
-        gtk::gtk_widget_set_tooltip_text(child, if col == COL_LINE || col == COL_FOLDER { text } else { std::ptr::null() });
-        gffi::g_free(text.cast());
-    }
-}
-
-fn cmp_i64(a: i64, b: i64) -> c_int {
-    if a < b {
-        -1
-    } else if a > b {
-        1
-    } else {
-        0
-    }
-}
-
-fn sign(o: std::cmp::Ordering) -> c_int {
-    o as c_int
-}
-
-unsafe extern "C" fn compare(pa: *mut c_void, pb: *mut c_void, data: *mut c_void) -> c_int {
-    let a = row_of(pa);
-    let b = row_of(pb);
-    let (ha, hb) = (&*a.hit, &*b.hit);
-    let c = match data as isize as c_int {
-        COL_NAME => gffi::g_utf8_collate(ha.path.as_ptr().add(a.name), hb.path.as_ptr().add(b.name)),
+fn compare(a: &DsRow, b: &DsRow, col: i32) -> std::cmp::Ordering {
+    use std::cmp::Ordering::Equal;
+    let (da, db) = (a.data(), b.data());
+    let (ha, hb) = (&da.hit, &db.hit);
+    let c = match col {
+        COL_NAME => crate::glib::utf8_collate(&a.path()[da.name..], &b.path()[db.name..]).cmp(&0),
         COL_FOLDER => {
-            let n = a.folder_len.min(b.folder_len);
-            let pa = &path_bytes(a)[a.folder..];
-            let pb = &path_bytes(b)[b.folder..];
+            let n = da.folder_len.min(db.folder_len);
+            let pa = &a.path()[da.folder..];
+            let pb = &b.path()[db.folder..];
             // strncmp: up to n bytes, stopping at a NUL (none inside a path)
-            let c = sign(pa[..n.min(pa.len())].cmp(&pb[..n.min(pb.len())]));
-            if c == 0 {
-                cmp_i64(a.folder_len as i64, b.folder_len as i64)
-            } else {
-                c
+            match pa[..n.min(pa.len())].cmp(&pb[..n.min(pb.len())]) {
+                Equal => da.folder_len.cmp(&db.folder_len),
+                c => c,
             }
         }
-        COL_SIZE => cmp_i64(ha.size as i64, hb.size as i64),
-        COL_DATE => cmp_i64(ha.mtime, hb.mtime),
-        COL_MATCHES => cmp_i64(ha.matches as i64, hb.matches as i64),
-        COL_LINE => match (ha.text.as_deref().map(CStr::to_bytes), hb.text.as_deref().map(CStr::to_bytes)) {
-            (None, None) => 0,
-            (None, Some(_)) => -1,
-            (Some(_), None) => 1,
-            (Some(x), Some(y)) => sign(x.cmp(y)),
-        },
-        _ => 0,
+        COL_SIZE => ha.size.cmp(&hb.size),
+        COL_DATE => ha.mtime.cmp(&hb.mtime),
+        COL_MATCHES => ha.matches.cmp(&hb.matches),
+        COL_LINE => ha.text.as_deref().map(CStr::to_bytes).cmp(&hb.text.as_deref().map(CStr::to_bytes)),
+        _ => Equal,
     };
-    if c != 0 {
-        c
-    } else {
-        sign(path_bytes(a).cmp(path_bytes(b))) // a stable order
-    }
+    c.then_with(|| a.path().cmp(b.path())) // a stable order
 }
 
-unsafe fn add_column(view: *mut Widget, title: *const c_char, col: c_int, expand: bool) -> *mut gtk::GtkColumnViewColumn {
-    let factory = gtk::gtk_signal_list_item_factory_new();
-    let data = col as isize as *mut c_void;
-    connect(factory.cast(), c"setup", std::mem::transmute::<FactoryHandler, unsafe extern "C" fn()>(on_setup), data);
-    connect(factory.cast(), c"bind", std::mem::transmute::<FactoryHandler, unsafe extern "C" fn()>(on_bind), data);
-    let c = gtk::gtk_column_view_column_new(title, factory);
-    gtk::gtk_column_view_column_set_expand(c, expand as Gboolean);
-    gtk::gtk_column_view_column_set_resizable(c, TRUE);
-    let sorter = gtk::gtk_custom_sorter_new(Some(std::mem::transmute::<
-        unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void) -> c_int,
-        unsafe extern "C" fn(gffi::gconstpointer, gffi::gconstpointer, gffi::gpointer) -> c_int,
-    >(compare)), data, None);
-    gtk::gtk_column_view_column_set_sorter(c, sorter.cast());
-    gobject::g_object_unref(sorter.cast());
-    gtk::gtk_column_view_append_column(view.cast(), c);
-    gobject::g_object_unref(c.cast());
-    c
-}
-
-unsafe extern "C" fn in_range(item: *mut gobject::GObject, data: *mut c_void) -> Gboolean {
-    let dl = &*(data as *const DsList);
-    if !dl.ranged {
-        return TRUE;
-    }
-    let r = row_of(item.cast());
-    let h = &*r.hit;
-    let g = &dl.range;
+fn in_range(r: &DsRow, range: Option<DeepSearchRange>) -> bool {
+    let Some(g) = range else { return true };
+    let h = r.hit();
     if h.is_dir {
-        return FALSE;
+        return false;
     }
     if g.min_size >= 0 && h.size < g.min_size as u64 {
-        return FALSE;
+        return false;
     }
     if g.max_size >= 0 && h.size > g.max_size as u64 {
-        return FALSE;
+        return false;
     }
     if g.first_day > 0 || g.last_day > 0 {
-        if r.day == 0 {
-            r.day = date_bins_day_of(h.mtime);
+        if r.imp().day.get() == 0 {
+            r.imp().day.set(date_bins_day_of(h.mtime));
         }
-        if g.first_day > 0 && r.day < g.first_day {
-            return FALSE;
+        let day = r.imp().day.get();
+        if g.first_day > 0 && day < g.first_day {
+            return false;
         }
-        if g.last_day > 0 && r.day > g.last_day {
-            return FALSE;
+        if g.last_day > 0 && day > g.last_day {
+            return false;
         }
     }
-    TRUE
+    true
 }
 
-unsafe fn list_state<'a>(list: *mut Widget) -> Option<&'a mut DsList> {
-    if list.is_null() {
-        return None;
+impl Inner {
+    fn selected(&self) -> Option<DsRow> {
+        self.selection.selected_item().and_downcast::<DsRow>()
     }
-    (gobject::g_object_get_data(list.cast(), LIST_KEY.as_ptr()) as *mut DsList).as_mut()
-}
 
-unsafe fn reveal_row(dl: &DsList, r: *mut c_void) {
-    if !r.is_null() {
-        if let Some(reveal) = dl.handlers.reveal {
-            reveal(dl.handlers.data, (*row_of(r).hit).path.as_ptr());
-        }
+    fn reveal_row(&self, r: &DsRow) {
+        (self.handlers.reveal)(&r.hit().path);
     }
-}
 
-/// A file in an editor tab, at its first match; a folder in the explorer
-unsafe fn open_row(dl: &DsList, r: *mut c_void) {
-    if r.is_null() {
-        return;
-    }
-    let h = &*row_of(r).hit;
-    match dl.handlers.open {
-        Some(open) if !h.is_dir => {
+    /// A file in an editor tab, at its first match; a folder in the explorer
+    fn open_row(&self, r: &DsRow) {
+        let h = r.hit();
+        if h.is_dir {
+            self.reveal_row(r);
+        } else {
             let text = h.text.is_some();
-            open(dl.handlers.data, h.path.as_ptr(), if text { h.line } else { 0 }, if text { h.column } else { 0 });
+            (self.handlers.open)(&h.path, if text { h.line } else { 0 }, if text { h.column } else { 0 });
         }
-        _ => reveal_row(dl, r),
     }
-}
 
-unsafe extern "C" fn on_activate(_view: *mut gtk::GtkColumnView, position: c_uint, data: *mut c_void) {
-    let dl = &*(data as *const DsList);
-    let r = gio::g_list_model_get_item(dl.selection.cast(), position);
-    reveal_row(dl, r.cast());
-    if !r.is_null() {
-        gobject::g_object_unref(r.cast());
+    fn preview_row(&self, r: &DsRow, asked: bool) {
+        let h = r.hit();
+        (self.handlers.preview)(&h.path, if h.text.is_none() { -1 } else { h.line }, asked);
     }
-}
 
-unsafe fn preview_row(dl: &DsList, r: *mut c_void, asked: bool) {
-    let Some(preview) = dl.handlers.preview else { return };
-    if r.is_null() {
-        return;
+    fn copy_path(&self, r: &DsRow) {
+        // SAFETY: the application's data, alive as long as the list; a C string
+        unsafe { path_copy(self.app, r.hit().path.as_ptr(), PATH_COPY_ABSOLUTE) };
     }
-    let h = &*row_of(r).hit;
-    preview(dl.handlers.data, h.path.as_ptr(), if h.text.is_none() { -1 } else { h.line }, asked as Gboolean);
-}
-
-unsafe extern "C" fn on_selected(selection: *mut gobject::GObject, _pspec: *mut gobject::GParamSpec, data: *mut c_void) {
-    preview_row(&*(data as *const DsList), gtk::gtk_single_selection_get_selected_item(selection.cast()).cast(), false);
-}
-
-/// Ctrl+Enter: open in an editor tab (Enter is the activation); Space: preview
-unsafe extern "C" fn on_key(_controller: *mut gtk::GtkEventControllerKey, keyval: c_uint, _keycode: c_uint,
-                            state: gdk::GdkModifierType, data: *mut c_void) -> Gboolean {
-    let dl = &*(data as *const DsList);
-    let mods = state & (gdk::GDK_CONTROL_MASK | gdk::GDK_ALT_MASK | gdk::GDK_SHIFT_MASK);
-    let key = keyval as c_int;
-    if (key == gdk::GDK_KEY_Return || key == gdk::GDK_KEY_KP_Enter) && mods == gdk::GDK_CONTROL_MASK {
-        open_row(dl, gtk::gtk_single_selection_get_selected_item(dl.selection).cast());
-        return TRUE;
-    }
-    if (key == gdk::GDK_KEY_space || key == gdk::GDK_KEY_KP_Space) && mods == 0 {
-        preview_row(dl, gtk::gtk_single_selection_get_selected_item(dl.selection).cast(), true);
-        return TRUE;
-    }
-    FALSE
 }
 
 // The context menu
 
-// DsMenuAction
-const MENU_REVEAL: c_int = 0;
-const MENU_OPEN: c_int = 1;
-const MENU_COPY_PATH: c_int = 2;
-
-struct MenuRun {
-    dl: *mut DsList,
-    action: c_int,
-    row: *mut c_void, // owned ref
+#[derive(Clone, Copy)]
+enum MenuAction {
+    Reveal,
+    Open,
+    CopyPath,
 }
 
-unsafe extern "C" fn run_menu_action(data: *mut c_void) -> Gboolean {
-    let m = Box::from_raw(data as *mut MenuRun);
-    let dl = &*m.dl;
-    match m.action {
-        MENU_REVEAL => reveal_row(dl, m.row),
-        MENU_OPEN => open_row(dl, m.row),
-        MENU_COPY_PATH => path_copy(dl.app, (*row_of(m.row).hit).path.as_ptr(), PATH_COPY_ABSOLUTE),
-        _ => {}
+fn menu_item(bx: &gtk4::Box, popover: &gtk4::Popover, text: &str, hint: Option<&str>, action: MenuAction,
+             dl: &Weak<Inner>, row: &DsRow) {
+    let btn = gtk4::Button::new();
+    btn.set_has_frame(false);
+    let line = gtk4::Box::new(gtk4::Orientation::Horizontal, 24);
+    let label = gtk4::Label::new(Some(text));
+    label.set_xalign(0.0);
+    label.set_hexpand(true);
+    line.append(&label);
+    if let Some(hint) = hint {
+        let key = gtk4::Label::new(Some(hint));
+        key.add_css_class("dim-label");
+        line.append(&key);
     }
-    gobject::g_object_unref(m.row.cast());
-    gffi::GFALSE
-}
-
-unsafe extern "C" fn on_menu_item(button: *mut gtk::GtkButton, data: *mut c_void) {
-    let popover = data as *mut gobject::GObject;
-    let m = Box::new(MenuRun {
-        dl: gobject::g_object_get_data(popover, LIST_KEY.as_ptr()).cast(),
-        row: gobject::g_object_ref(gobject::g_object_get_data(popover, ITEM_KEY.as_ptr()).cast()).cast(),
-        action: gobject::g_object_get_data(button.cast(), COLUMN_KEY.as_ptr()) as isize as c_int,
-    });
-    gtk::gtk_popover_popdown(popover.cast());
-    gffi::g_idle_add(Some(run_menu_action), Box::into_raw(m).cast());
-}
-
-unsafe fn menu_item(bx: *mut Widget, popover: *mut Widget, text: *const c_char, hint: *const c_char, action: c_int) {
-    let btn = gtk::gtk_button_new();
-    gtk::gtk_button_set_has_frame(btn.cast(), FALSE);
-    let row = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 24);
-    let label = gtk::gtk_label_new(text);
-    gtk::gtk_label_set_xalign(label.cast(), 0.0);
-    gtk::gtk_widget_set_hexpand(label, TRUE);
-    gtk::gtk_box_append(row.cast(), label);
-    if !hint.is_null() {
-        let key = gtk::gtk_label_new(hint);
-        gtk::gtk_widget_add_css_class(key, c"dim-label".as_ptr());
-        gtk::gtk_box_append(row.cast(), key);
-    }
-    gtk::gtk_button_set_child(btn.cast(), row);
-    gobject::g_object_set_data(btn.cast(), COLUMN_KEY.as_ptr(), action as isize as *mut c_void);
-    connect(btn.cast(), c"clicked", std::mem::transmute::<ButtonHandler, unsafe extern "C" fn()>(on_menu_item),
-            popover.cast());
-    gtk::gtk_box_append(bx.cast(), btn);
-}
-
-unsafe extern "C" fn unparent_idle(data: *mut c_void) -> Gboolean {
-    gtk::gtk_widget_unparent(data.cast());
-    gobject::g_object_unref(data.cast());
-    gffi::GFALSE
-}
-
-unsafe extern "C" fn on_popover_closed(popover: *mut gtk::GtkPopover, _data: *mut c_void) {
-    gffi::g_idle_add(Some(unparent_idle), gobject::g_object_ref(popover.cast()).cast());
-}
-
-unsafe extern "C" fn on_cell_menu(gesture: *mut gtk::GtkGestureClick, _n_press: c_int, x: f64, y: f64,
-                                  _data: *mut c_void) {
-    let cell = gtk::gtk_event_controller_get_widget(gesture.cast());
-    let item = gobject::g_object_get_data(cell.cast(), ITEM_KEY.as_ptr()) as *mut gtk::GtkListItem;
-    let r = if item.is_null() { null_mut() } else { gtk::gtk_list_item_get_item(item) as *mut c_void };
-    let view = gtk::gtk_widget_get_ancestor(cell, gtk::gtk_column_view_get_type());
-    let dl = if view.is_null() {
-        null_mut()
-    } else {
-        gobject::g_object_get_data(view.cast(), LIST_KEY.as_ptr()) as *mut DsList
-    };
-    gtk::gtk_gesture_set_state(gesture.cast(), gtk::GTK_EVENT_SEQUENCE_CLAIMED);
-    if r.is_null() || dl.is_null() {
-        return;
-    }
-    gtk::gtk_single_selection_set_selected((*dl).selection, gtk::gtk_list_item_get_position(item));
-    gtk::gtk_widget_grab_focus(view);
-
-    let from = gtk4::graphene::ffi::graphene_point_t { x: x as f32, y: y as f32 };
-    let mut at = gtk4::graphene::ffi::graphene_point_t { x: 0.0, y: 0.0 };
-    if gtk::gtk_widget_compute_point(cell, view, &from, &mut at) == 0 {
-        at = gtk4::graphene::ffi::graphene_point_t { x: 0.0, y: 0.0 };
-    }
-    let popover = gtk::gtk_popover_new();
-    gtk::gtk_widget_set_parent(popover, view);
-    gtk::gtk_popover_set_has_arrow(popover.cast(), FALSE);
-    gtk::gtk_popover_set_position(popover.cast(), gtk::GTK_POS_BOTTOM);
-    let rect = gdk::GdkRectangle { x: at.x as c_int, y: at.y as c_int, width: 1, height: 1 };
-    gtk::gtk_popover_set_pointing_to(popover.cast(), &rect);
-    gtk::gtk_widget_set_halign(popover, gtk::GTK_ALIGN_START);
-    gobject::g_object_set_data(popover.cast(), LIST_KEY.as_ptr(), dl.cast());
-    gobject::g_object_set_data_full(popover.cast(), ITEM_KEY.as_ptr(), gobject::g_object_ref(r.cast()).cast(),
-                                    Some(std::mem::transmute::<
-                                        unsafe extern "C" fn(*mut gobject::GObject),
-                                        unsafe extern "C" fn(gffi::gpointer),
-                                    >(gobject::g_object_unref)));
-
-    let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
-    menu_item(bx, popover, tr_static("Show in Explorer"), c"Enter".as_ptr(), MENU_REVEAL);
-    if !(*row_of(r).hit).is_dir {
-        menu_item(bx, popover, tr_static("Open in Editor"), c"Ctrl+Enter".as_ptr(), MENU_OPEN);
-    }
-    menu_item(bx, popover, tr_static("Copy Path"), std::ptr::null(), MENU_COPY_PATH);
-    gtk::gtk_popover_set_child(popover.cast(), bx);
-    connect(popover.cast(), c"closed",
-            std::mem::transmute::<PopoverHandler, unsafe extern "C" fn()>(on_popover_closed), null_mut());
-    gtk::gtk_popover_popup(popover.cast());
-}
-
-unsafe extern "C" fn list_free(data: *mut c_void) {
-    let dl = Box::from_raw(data as *mut DsList);
-    gobject::g_signal_handlers_disconnect_matched(dl.selection.cast(), gobject::G_SIGNAL_MATCH_DATA, 0, 0,
-                                                  null_mut(), null_mut(), data);
-    // holds the sorted model, which holds the filtered one, then the store
-    gobject::g_object_unref(dl.selection.cast());
-    gobject::g_object_unref(dl.store.cast());
-    gffi::g_free(dl.root.cast());
-}
-
-type ActivateHandler = unsafe extern "C" fn(*mut gtk::GtkColumnView, c_uint, *mut c_void);
-type NotifyHandler = unsafe extern "C" fn(*mut gobject::GObject, *mut gobject::GParamSpec, *mut c_void);
-type KeyHandler = unsafe extern "C" fn(*mut gtk::GtkEventControllerKey, c_uint, c_uint, gdk::GdkModifierType,
-                                       *mut c_void) -> Gboolean;
-
-/// The list in its scrolled window
-pub unsafe extern "C" fn deep_search_list_new(app: *mut AppData, handlers: *const Handlers) -> *mut Widget {
-    let dlp = Box::into_raw(Box::new(DsList {
-        app,
-        handlers: if handlers.is_null() {
-            Handlers { reveal: None, open: None, preview: None, data: null_mut() }
-        } else {
-            *handlers
-        },
-        store: gio::g_list_store_new(row_type()),
-        filtered: null_mut(),
-        filter: null_mut(),
-        ranged: false,
-        range: DeepSearchRange { min_size: 0, max_size: 0, first_day: 0, last_day: 0 },
-        selection: null_mut(),
-        view: null_mut(),
-        matches: null_mut(),
-        line: null_mut(),
-        root: null_mut(),
+    btn.set_child(Some(&line));
+    let (dl, row) = (dl.clone(), row.clone());
+    btn.connect_clicked(glib::clone!(#[weak] popover, move |_| {
+        popover.popdown();
+        let (dl, row) = (dl.clone(), row.clone());
+        glib::idle_add_local_once(move || {
+            let Some(dl) = dl.upgrade() else { return };
+            match action {
+                MenuAction::Reveal => dl.reveal_row(&row),
+                MenuAction::Open => dl.open_row(&row),
+                MenuAction::CopyPath => dl.copy_path(&row),
+            }
+        });
     }));
-    let dl = &mut *dlp;
-
-    dl.view = gtk::gtk_column_view_new(null_mut());
-    let view = dl.view;
-    gtk::gtk_widget_set_name(view, c"deep-search-list".as_ptr());
-    gtk::gtk_widget_add_css_class(view, c"data-table".as_ptr());
-    gtk::gtk_column_view_set_show_column_separators(view.cast(), FALSE);
-    add_column(view, tr_static("Name"), COL_NAME, true);
-    add_column(view, tr_static("Folder"), COL_FOLDER, true);
-    add_column(view, tr_static("Size"), COL_SIZE, false);
-    add_column(view, tr_static("Last Change"), COL_DATE, false);
-    dl.matches = add_column(view, tr_static("Matches"), COL_MATCHES, false);
-    dl.line = add_column(view, tr_static("First Match"), COL_LINE, true);
-    gtk::gtk_column_view_column_set_visible(dl.matches, FALSE);
-    gtk::gtk_column_view_column_set_visible(dl.line, FALSE);
-
-    // Unsorted: the order of the search, each folder before what is below
-    let sorter = gtk::gtk_column_view_get_sorter(view.cast());
-    dl.filter = gtk::gtk_custom_filter_new(Some(in_range), dlp.cast(), None);
-    dl.filtered = gtk::gtk_filter_list_model_new(gobject::g_object_ref(dl.store.cast()).cast(), dl.filter.cast());
-    let sorted = gtk::gtk_sort_list_model_new(dl.filtered.cast(), gobject::g_object_ref(sorter.cast()).cast());
-    gtk::gtk_sort_list_model_set_incremental(sorted, TRUE);
-    dl.selection = gtk::gtk_single_selection_new(sorted.cast());
-    gtk::gtk_single_selection_set_autoselect(dl.selection, TRUE);
-    gtk::gtk_column_view_set_model(view.cast(), dl.selection.cast());
-    connect(view.cast(), c"activate", std::mem::transmute::<ActivateHandler, unsafe extern "C" fn()>(on_activate),
-            dlp.cast());
-    connect(dl.selection.cast(), c"notify::selected-item",
-            std::mem::transmute::<NotifyHandler, unsafe extern "C" fn()>(on_selected), dlp.cast());
-    gobject::g_object_set_data(view.cast(), LIST_KEY.as_ptr(), dlp.cast());
-    focus_route_attach_list(app, view, dl.selection.cast());
-    let keys = gtk::gtk_event_controller_key_new();
-    gtk::gtk_event_controller_set_propagation_phase(keys, gtk::GTK_PHASE_CAPTURE);
-    connect(keys.cast(), c"key-pressed", std::mem::transmute::<KeyHandler, unsafe extern "C" fn()>(on_key), dlp.cast());
-    gtk::gtk_widget_add_controller(view, keys);
-
-    let scroll = gtk::gtk_scrolled_window_new();
-    gtk::gtk_scrolled_window_set_policy(scroll.cast(), gtk::GTK_POLICY_AUTOMATIC, gtk::GTK_POLICY_AUTOMATIC);
-    gtk::gtk_widget_set_hexpand(scroll, TRUE);
-    gtk::gtk_widget_set_vexpand(scroll, TRUE);
-    gtk::gtk_scrolled_window_set_child(scroll.cast(), view);
-    gobject::g_object_set_data_full(scroll.cast(), LIST_KEY.as_ptr(), dlp.cast(), Some(list_free));
-    scroll
+    bx.append(&btn);
 }
 
-/// Its GtkColumnView (for the focus)
-pub unsafe extern "C" fn deep_search_list_view(list: *mut Widget) -> *mut Widget {
-    list_state(list).map_or(null_mut(), |dl| dl.view)
+fn on_cell_menu(gesture: &gtk4::GestureClick, x: f64, y: f64, item: &glib::WeakRef<gtk4::ListItem>,
+                dl: &Weak<Inner>) {
+    gesture.set_state(gtk4::EventSequenceState::Claimed);
+    let (Some(item), Some(dl)) = (item.upgrade(), dl.upgrade()) else { return };
+    let Some(row) = item.item().and_downcast::<DsRow>() else { return };
+    let Some(cell) = gesture.widget() else { return };
+    let view = dl.view.clone();
+    dl.selection.set_selected(item.position());
+    view.grab_focus();
+
+    let at = cell.compute_point(&view, &gtk4::graphene::Point::new(x as f32, y as f32))
+        .unwrap_or_else(|| gtk4::graphene::Point::new(0.0, 0.0));
+    let popover = gtk4::Popover::new();
+    popover.set_parent(&view);
+    popover.set_has_arrow(false);
+    popover.set_position(gtk4::PositionType::Bottom);
+    popover.set_pointing_to(Some(&gdk::Rectangle::new(at.x() as i32, at.y() as i32, 1, 1)));
+    popover.set_halign(gtk4::Align::Start);
+
+    let weak = Rc::downgrade(&dl);
+    let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    menu_item(&bx, &popover, &tr("Show in Explorer").to_string_lossy(), Some("Enter"), MenuAction::Reveal, &weak,
+              &row);
+    if !row.hit().is_dir {
+        menu_item(&bx, &popover, &tr("Open in Editor").to_string_lossy(), Some("Ctrl+Enter"), MenuAction::Open,
+                  &weak, &row);
+    }
+    menu_item(&bx, &popover, &tr("Copy Path").to_string_lossy(), None, MenuAction::CopyPath, &weak, &row);
+    popover.set_child(Some(&bx));
+    popover.connect_closed(|popover| {
+        let popover = popover.clone();
+        glib::idle_add_local_once(move || popover.unparent());
+    });
+    popover.popup();
 }
 
-/// Preview the result selected, as Space does (no result: nothing)
-pub unsafe extern "C" fn deep_search_list_preview_selected(list: *mut Widget) {
-    if let Some(dl) = list_state(list) {
-        preview_row(dl, gtk::gtk_single_selection_get_selected_item(dl.selection).cast(), true);
+fn setup_cell(item: &gtk4::ListItem, col: i32, dl: Weak<Inner>) {
+    let label = gtk4::Label::new(None);
+    label.set_width_chars(cell_chars(col));
+    let child: gtk4::Widget = if col == COL_NAME {
+        let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+        bx.append(&file_type_image());
+        label.set_xalign(0.0);
+        label.set_ellipsize(gtk4::pango::EllipsizeMode::Middle);
+        label.set_hexpand(true);
+        bx.append(&label);
+        bx.upcast()
+    } else {
+        let right = col == COL_SIZE || col == COL_MATCHES;
+        label.set_xalign(if right { 1.0 } else { 0.0 });
+        label.set_ellipsize(if col == COL_LINE {
+            gtk4::pango::EllipsizeMode::End
+        } else {
+            gtk4::pango::EllipsizeMode::Middle
+        });
+        if right || col == COL_DATE {
+            label.add_css_class("ds-num");
+        }
+        if col == COL_FOLDER {
+            label.add_css_class("cell-muted");
+        }
+        if col == COL_LINE {
+            label.add_css_class("ds-code");
+        }
+        label.upcast()
+    };
+    let menu = gtk4::GestureClick::new();
+    menu.set_button(gdk::BUTTON_SECONDARY);
+    let weak_item = item.downgrade();
+    menu.connect_pressed(move |gesture, _n, x, y| on_cell_menu(gesture, x, y, &weak_item, &dl));
+    child.add_controller(menu);
+    item.set_child(Some(&child));
+}
+
+fn bind_cell(item: &gtk4::ListItem, col: i32) {
+    let (Some(obj), Some(child)) = (item.item(), item.child()) else { return };
+    let d = row_of(&obj).data();
+    if col == COL_NAME {
+        let image = child.first_child().and_downcast::<gtk4::Image>().expect("the name's image");
+        let label = image.next_sibling().and_downcast::<gtk4::Label>().expect("the name's label");
+        let name = CStr::from_bytes_with_nul(&d.hit.path.to_bytes_with_nul()[d.name..]).unwrap_or_default();
+        file_type_image_update(&image, name, d.hit.is_dir);
+        label.set_text(&name.to_string_lossy());
+        label.set_tooltip_text(Some(&d.hit.path.to_string_lossy()));
+    } else if let Some(label) = child.downcast_ref::<gtk4::Label>() {
+        let text = cell_text(d, col);
+        label.set_text(&text);
+        label.set_tooltip_text(if col == COL_LINE || col == COL_FOLDER { Some(text.as_str()) } else { None });
     }
 }
 
-/// No row, no range; the next ones are found below root, with the content
-/// columns shown when content
-pub unsafe extern "C" fn deep_search_list_reset(list: *mut Widget, root: *const c_char, content: Gboolean) {
-    let Some(dl) = list_state(list) else { return };
-    gio::g_list_store_remove_all(dl.store);
-    if dl.ranged {
-        dl.ranged = false;
-        gtk::gtk_filter_changed(dl.filter.cast(), gtk::GTK_FILTER_CHANGE_LESS_STRICT);
-    }
-    gffi::g_free(dl.root.cast());
-    dl.root = gffi::g_strdup(root);
-    gtk::gtk_column_view_column_set_visible(dl.matches, content);
-    gtk::gtk_column_view_column_set_visible(dl.line, content);
+fn add_column(view: &gtk4::ColumnView, title: &str, col: i32, expand: bool, dl: &Weak<Inner>)
+              -> gtk4::ColumnViewColumn {
+    let factory = gtk4::SignalListItemFactory::new();
+    let weak = dl.clone();
+    factory.connect_setup(move |_, obj| {
+        if let Some(item) = obj.downcast_ref::<gtk4::ListItem>() {
+            setup_cell(item, col, weak.clone());
+        }
+    });
+    factory.connect_bind(move |_, obj| {
+        if let Some(item) = obj.downcast_ref::<gtk4::ListItem>() {
+            bind_cell(item, col);
+        }
+    });
+    let c = gtk4::ColumnViewColumn::new(Some(title), Some(factory));
+    c.set_expand(expand);
+    c.set_resizable(true);
+    let sorter = gtk4::CustomSorter::new(move |a, b| compare(row_of(a), row_of(b), col).into());
+    c.set_sorter(Some(&sorter));
+    view.append_column(&c);
+    c
 }
 
-/// Append hits (taken by the rows)
-pub unsafe fn deep_search_list_add(list: *mut Widget, hits: Vec<DeepHit>) {
-    let Some(dl) = list_state(list) else { return };
-    let n = hits.len();
-    let mut rows: Vec<*mut c_void> = Vec::with_capacity(n);
-    for hit in hits {
-        rows.push(row_new(hit, dl.root));
-    }
-    let at = gio::g_list_model_get_n_items(dl.store.cast());
-    gio::g_list_store_splice(dl.store, at, 0, rows.as_mut_ptr().cast(), n as c_uint);
-    for r in rows {
-        gobject::g_object_unref(r.cast());
-    }
+/// The list in its scrolled window (DeepSearchList::widget())
+///
+/// # Safety
+/// `app` is the application's data, alive as long as the list.
+pub unsafe fn deep_search_list_new(app: *mut AppData, handlers: Handlers) -> DeepSearchList {
+    let range: Rc<Cell<Option<DeepSearchRange>>> = Rc::default();
+    let inner = Rc::new_cyclic(|weak: &Weak<Inner>| {
+        let view = gtk4::ColumnView::new(None::<gtk4::SelectionModel>);
+        view.set_widget_name("deep-search-list");
+        view.add_css_class("data-table");
+        view.set_show_column_separators(false);
+        let col = |title: &str, c: i32, expand: bool| add_column(&view, &tr(title).to_string_lossy(), c, expand, weak);
+        col("Name", COL_NAME, true);
+        col("Folder", COL_FOLDER, true);
+        col("Size", COL_SIZE, false);
+        col("Last Change", COL_DATE, false);
+        let matches = col("Matches", COL_MATCHES, false);
+        let line = col("First Match", COL_LINE, true);
+        matches.set_visible(false);
+        line.set_visible(false);
+
+        // Unsorted: the order of the search, each folder before what is below
+        let store = gio::ListStore::new::<DsRow>();
+        let r = range.clone();
+        let filter = gtk4::CustomFilter::new(move |obj| in_range(row_of(obj), r.get()));
+        let filtered = gtk4::FilterListModel::new(Some(store.clone()), Some(filter.clone()));
+        let sorted = gtk4::SortListModel::new(Some(filtered.clone()), view.sorter());
+        sorted.set_incremental(true);
+        let selection = gtk4::SingleSelection::new(Some(sorted));
+        selection.set_autoselect(true);
+        view.set_model(Some(&selection));
+
+        let scroll = gtk4::ScrolledWindow::new();
+        scroll.set_policy(gtk4::PolicyType::Automatic, gtk4::PolicyType::Automatic);
+        scroll.set_hexpand(true);
+        scroll.set_vexpand(true);
+        scroll.set_child(Some(&view));
+        Inner { app, handlers, store, filtered, filter, range, selection, view, scroll, matches, line,
+                root: RefCell::default() }
+    });
+    let weak = Rc::downgrade(&inner);
+    inner.view.connect_activate(glib::clone!(#[strong] weak, move |_, position| {
+        let Some(dl) = weak.upgrade() else { return };
+        if let Some(r) = dl.selection.item(position).and_downcast::<DsRow>() {
+            dl.reveal_row(&r);
+        }
+    }));
+    inner.selection.connect_selected_item_notify(glib::clone!(#[strong] weak, move |_| {
+        let Some(dl) = weak.upgrade() else { return };
+        if let Some(r) = dl.selected() {
+            dl.preview_row(&r, false);
+        }
+    }));
+    let view: *mut gtk4::ffi::GtkWidget = inner.view.upcast_ref::<gtk4::Widget>().to_glib_none().0;
+    let selection: *mut gtk4::ffi::GtkSingleSelection = inner.selection.to_glib_none().0;
+    // SAFETY: the application's data; the view and its selection, alive as long as the handlers
+    unsafe { focus_route_attach_list(app, view, selection) };
+    // Ctrl+Enter: open in an editor tab (Enter is the activation); Space: preview
+    let keys = gtk4::EventControllerKey::new();
+    keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
+    keys.connect_key_pressed(glib::clone!(#[strong] weak, move |_, keyval, _code, state| {
+        let Some(dl) = weak.upgrade() else { return glib::Propagation::Proceed };
+        let mods = state & (gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK
+            | gdk::ModifierType::SHIFT_MASK);
+        if (keyval == gdk::Key::Return || keyval == gdk::Key::KP_Enter) && mods == gdk::ModifierType::CONTROL_MASK {
+            if let Some(r) = dl.selected() {
+                dl.open_row(&r);
+            }
+            return glib::Propagation::Stop;
+        }
+        if (keyval == gdk::Key::space || keyval == gdk::Key::KP_Space) && mods.is_empty() {
+            if let Some(r) = dl.selected() {
+                dl.preview_row(&r, true);
+            }
+            return glib::Propagation::Stop;
+        }
+        glib::Propagation::Proceed
+    }));
+    inner.view.add_controller(keys);
+    DeepSearchList(inner)
 }
 
-pub unsafe extern "C" fn deep_search_list_count(list: *mut Widget) -> c_uint {
-    list_state(list).map_or(0, |dl| gio::g_list_model_get_n_items(dl.store.cast()))
-}
-
-/// Show only the files in range (copied); NULL: every result
-pub unsafe extern "C" fn deep_search_list_set_range(list: *mut Widget, range: *const DeepSearchRange) {
-    let Some(dl) = list_state(list) else { return };
-    if !dl.ranged && range.is_null() {
-        return;
+impl DeepSearchList {
+    /// The scrolled window holding the list
+    pub fn widget(&self) -> gtk4::Widget {
+        self.0.scroll.clone().upcast()
     }
-    dl.ranged = !range.is_null();
-    if !range.is_null() {
-        dl.range = *range;
-    }
-    gtk::gtk_filter_changed(dl.filter.cast(), gtk::GTK_FILTER_CHANGE_DIFFERENT);
-}
 
-/// Rows shown (the range applied)
-pub unsafe extern "C" fn deep_search_list_shown(list: *mut Widget) -> c_uint {
-    list_state(list).map_or(0, |dl| gio::g_list_model_get_n_items(dl.filtered.cast()))
+    /// Its GtkColumnView (for the focus)
+    pub fn view(&self) -> gtk4::Widget {
+        self.0.view.clone().upcast()
+    }
+
+    /// Preview the result selected, as Space does (no result: nothing)
+    pub fn preview_selected(&self) {
+        if let Some(r) = self.0.selected() {
+            self.0.preview_row(&r, true);
+        }
+    }
+
+    /// No row, no range; the next ones are found below root, with the
+    /// content columns shown when content
+    pub fn reset(&self, root: Option<&[u8]>, content: bool) {
+        let dl = &self.0;
+        dl.store.remove_all();
+        if dl.range.take().is_some() {
+            dl.filter.changed(gtk4::FilterChange::LessStrict);
+        }
+        *dl.root.borrow_mut() = root.unwrap_or_default().to_vec();
+        dl.matches.set_visible(content);
+        dl.line.set_visible(content);
+    }
+
+    /// Append hits (taken by the rows)
+    pub fn add(&self, hits: Vec<DeepHit>) {
+        let dl = &self.0;
+        let rows: Vec<DsRow> = {
+            let root = dl.root.borrow();
+            hits.into_iter().map(|hit| row_new(hit, &root)).collect()
+        };
+        dl.store.splice(dl.store.n_items(), 0, &rows);
+    }
+
+    /// Rows found
+    pub fn count(&self) -> u32 {
+        self.0.store.n_items()
+    }
+
+    /// Show only the files in range; None: every result
+    pub fn set_range(&self, range: Option<&DeepSearchRange>) {
+        let dl = &self.0;
+        if dl.range.get().is_none() && range.is_none() {
+            return;
+        }
+        dl.range.set(range.copied());
+        dl.filter.changed(gtk4::FilterChange::Different);
+    }
+
+    /// Rows shown (the range applied)
+    pub fn shown(&self) -> u32 {
+        self.0.filtered.n_items()
+    }
 }

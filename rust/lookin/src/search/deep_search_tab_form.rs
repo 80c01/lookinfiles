@@ -13,7 +13,6 @@ use crate::gettext::tr;
 use crate::glib::{cstr, printf_s, Gboolean, FALSE, TRUE};
 use crate::search::deep_query::{deep_query_check, deep_query_parse_date, deep_query_parse_size, DeepQuery};
 use crate::search::deep_search_date::deep_search_calendar_button;
-use crate::search::deep_search_list::{deep_search_list_count, deep_search_list_view};
 use crate::search::deep_search_store::SavedDeepSearch;
 use crate::search::deep_search_tab::{connect, set_label, small_label, start_search, stop_search, DeepSearchTab,
                                      Widget};
@@ -354,8 +353,8 @@ pub(crate) unsafe extern "C" fn on_page_key(_controller: *mut gtk::GtkEventContr
     }
     // Down in a field: to the results
     let focus = gtk::gtk_root_get_focus(gtk::gtk_widget_get_root(dt.page));
-    if (keyval == KEY_DOWN || keyval == KEY_KP_DOWN) && is_field(dt, focus) && deep_search_list_count(dt.list) > 0 {
-        gtk::gtk_widget_grab_focus(deep_search_list_view(dt.list));
+    if (keyval == KEY_DOWN || keyval == KEY_KP_DOWN) && is_field(dt, focus) && dt.results().count() > 0 {
+        gtk4::prelude::WidgetExt::grab_focus(&dt.results().view());
         return TRUE;
     }
     FALSE

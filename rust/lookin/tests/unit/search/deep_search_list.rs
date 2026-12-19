@@ -18,8 +18,10 @@ use lookin::core::app_types::AppData;
 use lookin::search::deep_search::DeepHit;
 use lookin::search::deep_search_charts::DeepSearchRange;
 use lookin::search::deep_search_list::*;
-use std::ffi::{c_char, c_int, c_uint, c_void};
-use std::ptr::{null, null_mut};
+use std::ffi::{c_int, c_uint};
+use std::cell::RefCell;
+use std::rc::Rc;
+use gtk4::glib::translate::ToGlibPtr;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -45,40 +47,34 @@ fn spin(ms: u64) {
     }
 }
 
-unsafe fn calls<'a>(data: *mut c_void) -> &'a mut String {
-    &mut *(data as *mut String)
-}
-
-unsafe extern "C" fn on_reveal(data: *mut c_void, path: *const c_char) {
-    calls(data).push_str(&format!("[reveal {}]", borrowed(path).unwrap()));
-}
-
-unsafe extern "C" fn on_open(data: *mut c_void, path: *const c_char, line: c_int, column: c_int) {
-    calls(data).push_str(&format!("[open {} {line} {column}]", borrowed(path).unwrap()));
-}
-
-unsafe extern "C" fn on_preview(data: *mut c_void, path: *const c_char, line: c_int, asked: glib::gboolean) {
-    calls(data).push_str(&format!("[preview {} {line} {asked}]", borrowed(path).unwrap()));
-}
+type Calls = Rc<RefCell<String>>;
 
 struct World {
     app: *mut AppData,
     win: W,
-    list: W,
+    list: DeepSearchList,
     view: W,
-    calls: Box<String>,
+    calls: Calls,
 }
 
 fn world_new() -> World {
-    let mut calls = Box::new(String::new());
-    // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave; the calls box outlives the list
+    let calls: Calls = Rc::default();
+    let (c1, c2, c3) = (calls.clone(), calls.clone(), calls.clone());
+    let h = Handlers {
+        reveal: Box::new(move |path| c1.borrow_mut().push_str(&format!("[reveal {}]", path.to_str().unwrap()))),
+        open: Box::new(move |path, line, column| {
+            c2.borrow_mut().push_str(&format!("[open {} {line} {column}]", path.to_str().unwrap()))
+        }),
+        preview: Box::new(move |path, line, asked| {
+            c3.borrow_mut().push_str(&format!("[preview {} {line} {}]", path.to_str().unwrap(), asked as c_int))
+        }),
+    };
+    // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave; the list's widgets, alive in the window
     unsafe {
         let app: *mut AppData = Box::into_raw(Box::new(std::mem::zeroed()));
-        let h = Handlers { reveal: Some(on_reveal), open: Some(on_open), preview: Some(on_preview),
-                           data: (&mut *calls as *mut String).cast() };
-        let list = deep_search_list_new(app, &h);
-        let view = deep_search_list_view(list);
-        let win = window(list);
+        let list = deep_search_list_new(app, h);
+        let view: W = list.view().to_glib_none().0;
+        let win = window(list.widget().to_glib_none().0);
         g::gtk_window_set_default_size(win.cast(), 1000, 500);
         (*app).window = win.cast();
         World { app, win, list, view, calls }
@@ -108,9 +104,8 @@ fn local_time(y: c_int, m: c_int, d: c_int) -> i64 {
 }
 
 fn fill(w: &World, content: bool) {
-    // SAFETY: the world's list; a new array it takes
-    unsafe {
-        deep_search_list_reset(w.list, c"/r".as_ptr(), content as c_int);
+    {
+        w.list.reset(Some(b"/r"), content);
         let mut hits = vec![
             hit("/r/b.txt", 5000, local_time(2024, 3, 2), 3, Some("  int beta"), 7),
             hit("/r/sub/a.c", 10, local_time(2024, 3, 1), 1, Some("alpha"), 0),
@@ -119,7 +114,7 @@ fn fill(w: &World, content: bool) {
         let mut dir = hit("/r/sub", 0, local_time(2024, 3, 1), 0, None, -1);
         dir.is_dir = true;
         hits.push(dir);
-        deep_search_list_add(w.list, hits); // taken
+        w.list.add(hits); // taken
     }
     spin(50);
 }
@@ -172,14 +167,12 @@ fn key(w: &World, keyval: c_int, mods: c_uint) -> bool {
     handled != 0
 }
 
-fn count(list: W) -> c_uint {
-    // SAFETY: NULL or the list
-    unsafe { deep_search_list_count(list) }
+fn count(list: &DeepSearchList) -> c_uint {
+    list.count()
 }
 
 fn shown(w: &World) -> c_uint {
-    // SAFETY: the list
-    unsafe { deep_search_list_shown(w.list) }
+    w.list.shown()
 }
 
 fn column(w: &World, i: c_uint) -> *mut g::GtkColumnViewColumn {
@@ -202,11 +195,9 @@ fn rows() {
         return;
     }
     let w = world_new();
-    assert_eq!(count(null_mut()), 0);
-    // SAFETY: NULL is accepted
-    assert!(unsafe { deep_search_list_view(null_mut()) }.is_null());
+    assert_eq!(count(&w.list), 0);
     fill(&w, false);
-    assert_eq!(count(w.list), 4);
+    assert_eq!(count(&w.list), 4);
     assert_eq!(shown(&w), 4);
     // Name and folder below the root; no content columns
     // SAFETY: the view's columns
@@ -228,17 +219,15 @@ fn rows() {
     texts(w.view, &mut t);
     assert!(t.contains("int beta|"));
     // Reset: empty
-    // SAFETY: the list
-    unsafe { deep_search_list_reset(w.list, c"/r".as_ptr(), 0) };
-    assert_eq!(count(w.list), 0);
+    w.list.reset(Some(b"/r"), false);
+    assert_eq!(count(&w.list), 0);
     // SAFETY: the view's selection
     assert_eq!(unsafe { gio::g_list_model_get_n_items(selection(&w).cast()) }, 0);
     world_free(w);
 }
 
 fn set_range(w: &World, r: Option<DeepSearchRange>) {
-    // SAFETY: the list; the range copied
-    unsafe { deep_search_list_set_range(w.list, r.as_ref().map_or(null(), |r| r)) };
+    w.list.set_range(r.as_ref());
 }
 
 fn range() {
@@ -250,7 +239,7 @@ fn range() {
     set_range(&w, Some(DeepSearchRange { min_size: 1000, max_size: 300000, first_day: 0, last_day: 0 }));
     spin(20);
     assert_eq!(shown(&w), 2);
-    assert_eq!(count(w.list), 4);
+    assert_eq!(count(&w.list), 4);
     let days = DeepSearchRange { min_size: -1, max_size: -1, first_day: 20240301, last_day: 20240301 };
     set_range(&w, Some(days));
     spin(20);
@@ -270,10 +259,9 @@ fn range() {
 
 /// What preview_selected() reports
 fn selected_path(w: &mut World) -> String {
-    w.calls.clear();
-    // SAFETY: the list
-    unsafe { deep_search_list_preview_selected(w.list) };
-    (*w.calls).clone()
+    w.calls.borrow_mut().clear();
+    w.list.preview_selected();
+    w.calls.borrow().clone()
 }
 
 /// The first row's preview once a new sort has landed (later under load,
@@ -321,32 +309,32 @@ fn sort_and_keys() {
     spin(20);
     assert_eq!(first_after_sort(&mut w, "[preview /r/sub/a.c 0 1]"), "[preview /r/sub/a.c 0 1]");
     // A selection previews (not asked)
-    w.calls.clear();
+    w.calls.borrow_mut().clear();
     select(&w, 1);
     spin(20);
-    assert_eq!(*w.calls, "[preview /r/b.txt 7 0]");
+    assert_eq!(*w.calls.borrow(), "[preview /r/b.txt 7 0]");
     // Keys
-    w.calls.clear();
+    w.calls.borrow_mut().clear();
     assert!(key(&w, gdk::GDK_KEY_space, 0));
     assert!(key(&w, gdk::GDK_KEY_Return, gdk::GDK_CONTROL_MASK));
     assert!(!key(&w, gdk::GDK_KEY_Return, 0)); // the activation
     assert!(!key(&w, gdk::GDK_KEY_space, gdk::GDK_SHIFT_MASK));
-    assert_eq!(*w.calls, "[preview /r/b.txt 7 1][open /r/b.txt 7 4]");
-    w.calls.clear();
+    assert_eq!(*w.calls.borrow(), "[preview /r/b.txt 7 1][open /r/b.txt 7 4]");
+    w.calls.borrow_mut().clear();
     // SAFETY: the view
     unsafe { gobject::g_signal_emit_by_name(w.view.cast(), c"activate".as_ptr(), 1 as c_uint) };
-    assert_eq!(*w.calls, "[reveal /r/b.txt]");
+    assert_eq!(*w.calls.borrow(), "[reveal /r/b.txt]");
     // By name, a folder last ("sub"): Ctrl+Enter shows it; c.md, no
     // matching line: opened at the start
     select(&w, 3);
     spin(20);
-    w.calls.clear();
+    w.calls.borrow_mut().clear();
     assert!(key(&w, gdk::GDK_KEY_KP_Enter, gdk::GDK_CONTROL_MASK));
-    assert_eq!(*w.calls, "[reveal /r/sub]");
+    assert_eq!(*w.calls.borrow(), "[reveal /r/sub]");
     select(&w, 2);
     spin(20);
-    w.calls.clear();
+    w.calls.borrow_mut().clear();
     assert!(key(&w, gdk::GDK_KEY_Return, gdk::GDK_CONTROL_MASK));
-    assert_eq!(*w.calls, "[open /r/sub/deep/c.md 0 0]");
+    assert_eq!(*w.calls.borrow(), "[open /r/sub/deep/c.md 0 0]");
     world_free(w);
 }
