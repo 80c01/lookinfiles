@@ -2,18 +2,24 @@
 //! pty whose master is read in the main loop, or on Windows a pseudo
 //! console (ConPTY) read by a thread.
 
+#[cfg(windows)]
 use crate::gettext::tr;
+#[cfg(windows)]
 use crate::glib::{self, cstr, Gboolean};
-use std::ffi::{c_char, c_int, c_void, CStr, CString};
+use std::ffi::{c_int, CStr};
+#[cfg(windows)]
+use std::ffi::{c_char, c_void, CString};
+#[cfg(windows)]
 use std::ptr::{null_mut, NonNull};
 
 /// VtPtyOutputFunc
+#[cfg(windows)]
 pub type VtPtyOutputFunc = Option<unsafe extern "C" fn(*const c_char, usize, *mut c_void)>;
 
-#[cfg(unix)]
-use gtk4::glib::ffi::G_SPAWN_ERROR_FORK as SPAWN_ERROR_FORK;
+#[cfg(windows)]
 use gtk4::glib::ffi::{G_SPAWN_ERROR_FAILED as SPAWN_ERROR_FAILED, G_SPAWN_ERROR_NOENT as SPAWN_ERROR_NOENT};
 
+#[cfg(windows)]
 extern "C" {
     fn g_spawn_error_quark() -> u32;
     fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
@@ -21,6 +27,7 @@ extern "C" {
 }
 
 /// Sets a GSpawnError of code to format (translated) applied to args
+#[cfg(windows)]
 unsafe fn spawn_error(error: *mut *mut c_void, code: c_int, format: &CString, args: &[&[u8]]) {
     let args: Vec<CString> = args.iter().map(|a| glib::cstring(a)).collect();
     let message = match args.as_slice() {
@@ -35,7 +42,7 @@ unsafe fn spawn_error(error: *mut *mut c_void, code: c_int, format: &CString, ar
 /// g_return_val_if_fail(argv != NULL && argv[0] != NULL, NULL)
 fn argv_ok(argv: &[&CStr]) -> bool {
     if argv.is_empty() {
-        glib::return_if_fail_warning(c"vt_pty_spawn", c"argv != NULL && argv[0] != NULL");
+        crate::glib::return_if_fail_warning(c"vt_pty_spawn", c"argv != NULL && argv[0] != NULL");
         return false;
     }
     true
@@ -46,275 +53,280 @@ fn argv_ok(argv: &[&CStr]) -> bool {
 // ---------------------------------------------------------------------------
 
 #[cfg(unix)]
-mod sys {
-    use std::ffi::{c_char, c_int, c_ulong, c_void};
+mod unix {
+    use super::{argv_ok, GPid, PtyOutput};
+    use crate::gettext::tr;
+    use crate::glib;
+    use gtk4::glib::{self as g, ControlFlow, IOCondition, SourceId};
+    use nix::errno::Errno;
+    use nix::fcntl::{fcntl, FcntlArg, FdFlag, OFlag};
+    use nix::pty::{grantpt, posix_openpt, unlockpt, PtyMaster};
+    use nix::sys::signal::{kill, Signal};
+    use nix::unistd::{ForkResult, Pid};
+    use std::cell::{Cell, RefCell};
+    use std::ffi::{c_char, c_int, CStr, CString, OsString};
+    use std::os::fd::AsRawFd;
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
+    use std::ptr::null;
+    use std::rc::{Rc, Weak};
 
-    pub const O_RDWR: c_int = 2;
-    #[cfg(target_os = "linux")]
-    pub const O_NOCTTY: c_int = 0o400;
-    #[cfg(target_os = "macos")]
-    pub const O_NOCTTY: c_int = 0x20000;
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    pub const O_NOCTTY: c_int = 0x8000; // FreeBSD
-    pub const F_SETFD: c_int = 2;
-    pub const FD_CLOEXEC: c_int = 1;
-    pub const SIGHUP: c_int = 1;
-    pub const SIGPIPE: c_int = 13;
-    pub const SIG_DFL: usize = 0;
-    #[cfg(target_os = "linux")]
-    pub const TIOCSWINSZ: c_ulong = 0x5414;
-    #[cfg(target_os = "linux")]
-    pub const TIOCSCTTY: c_ulong = 0x540E;
-    #[cfg(not(target_os = "linux"))]
-    pub const TIOCSWINSZ: c_ulong = 0x8008_7467;
-    #[cfg(not(target_os = "linux"))]
-    pub const TIOCSCTTY: c_ulong = 0x2000_7461;
+    /// GSpawnError (glib/gspawn.h): domain g_spawn_error_quark()
+    #[derive(Clone, Copy)]
+    struct SpawnError(c_int);
 
-    /// struct winsize
-    #[repr(C)]
-    pub struct Winsize {
-        pub ws_row: u16,
-        pub ws_col: u16,
-        pub ws_xpixel: u16,
-        pub ws_ypixel: u16,
+    impl g::error::ErrorDomain for SpawnError {
+        fn domain() -> g::Quark {
+            g::Quark::from_str("g-exec-error-quark")
+        }
+        fn code(self) -> i32 {
+            self.0
+        }
+        fn from(code: i32) -> Option<Self> {
+            Some(Self(code))
+        }
     }
 
-    extern "C" {
-        pub fn posix_openpt(flags: c_int) -> c_int;
-        pub fn grantpt(fd: c_int) -> c_int;
-        pub fn unlockpt(fd: c_int) -> c_int;
-        pub fn ptsname(fd: c_int) -> *mut c_char;
-        pub fn ioctl(fd: c_int, request: c_ulong, ...) -> c_int;
-        pub fn fcntl(fd: c_int, cmd: c_int, ...) -> c_int;
-        pub fn fork() -> c_int;
-        pub fn setsid() -> c_int;
-        pub fn open(path: *const c_char, flags: c_int, ...) -> c_int;
-        pub fn dup2(old: c_int, new: c_int) -> c_int;
-        pub fn close(fd: c_int) -> c_int;
-        pub fn chdir(path: *const c_char) -> c_int;
-        pub fn signal(sig: c_int, handler: usize) -> usize;
-        pub fn execve(path: *const c_char, argv: *const *mut c_char, envp: *const *mut c_char) -> c_int;
-        pub fn _exit(status: c_int) -> !;
-        pub fn read(fd: c_int, buf: *mut c_void, count: usize) -> isize;
-        pub fn write(fd: c_int, buf: *const c_void, count: usize) -> isize;
-        pub fn kill(pid: c_int, sig: c_int) -> c_int;
+    /// A GSpawnError of code: format (translated) applied to args
+    fn spawn_error(code: c_int, format: &CString, args: &[&[u8]]) -> g::Error {
+        let message = glib::printf_strs(format, args);
+        g::Error::new(SpawnError(code), &String::from_utf8_lossy(&message))
+    }
+
+    /// What the read and write sources share with the Pty
+    struct Shared {
+        master: PtyMaster,
+        read_source: Cell<Option<SourceId>>,
+        write_source: Cell<Option<SourceId>>,
+        unsent: RefCell<Vec<u8>>, // what the pty did not take yet
+        output: RefCell<PtyOutput>,
+        closed: Cell<bool>, // the Pty was dropped (maybe by output)
+    }
+
+    /// A program running in a pseudo-terminal, hung up and closed when dropped
+    pub struct Pty {
+        shared: Rc<Shared>,
+        pid: Pid,
+    }
+
+    fn on_readable(weak: &Weak<Shared>) -> ControlFlow {
+        let Some(s) = weak.upgrade() else { return ControlFlow::Break };
+        let mut buf = [0u8; 16384];
+        for _ in 0..8 {
+            match nix::unistd::read(&s.master, &mut buf) {
+                Ok(n) if n > 0 => {
+                    (s.output.borrow_mut())(&buf[..n]);
+                    if s.closed.get() {
+                        return ControlFlow::Break; // its source is already removed
+                    }
+                    continue;
+                }
+                Err(Errno::EAGAIN | Errno::EINTR) => return ControlFlow::Continue,
+                _ => {}
+            }
+            // EIO: the child and its descendants closed the terminal
+            s.read_source.take();
+            return ControlFlow::Break;
+        }
+        ControlFlow::Continue
+    }
+
+    fn flush_unsent(s: &Shared) {
+        let mut unsent = s.unsent.borrow_mut();
+        while !unsent.is_empty() {
+            match nix::unistd::write(&s.master, &unsent) {
+                Ok(n) if n > 0 => {
+                    unsent.drain(..n);
+                }
+                Err(Errno::EINTR) => {}
+                Err(Errno::EAGAIN) => return,
+                _ => unsent.clear(), // terminal gone
+            }
+        }
+    }
+
+    fn on_writable(weak: &Weak<Shared>) -> ControlFlow {
+        let Some(s) = weak.upgrade() else { return ControlFlow::Break };
+        flush_unsent(&s);
+        if !s.unsent.borrow().is_empty() {
+            return ControlFlow::Continue;
+        }
+        s.write_source.take();
+        ControlFlow::Break
+    }
+
+    nix::ioctl_write_ptr_bad!(tiocswinsz, libc::TIOCSWINSZ, libc::winsize);
+
+    fn set_size(master: &PtyMaster, cols: c_int, rows: c_int) {
+        let ws = libc::winsize { ws_row: rows.clamp(1, 65535) as u16, ws_col: cols.clamp(1, 65535) as u16, ws_xpixel: 0, ws_ypixel: 0 };
+        // SAFETY: TIOCSWINSZ reads a winsize on an open pty
+        let _ = unsafe { tiocswinsz(master.as_raw_fd(), &ws) };
+    }
+
+    /// The name of the slave side of master
+    #[cfg(target_os = "linux")]
+    fn slave_name(master: &PtyMaster) -> nix::Result<CString> {
+        Ok(CString::new(nix::pty::ptsname_r(master)?).unwrap_or_default())
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn slave_name(master: &PtyMaster) -> nix::Result<CString> {
+        // SAFETY: ptsname()'s static buffer is copied at once, on the main thread
+        Ok(CString::new(unsafe { nix::pty::ptsname(master) }?).unwrap_or_default())
+    }
+
+    /// g_environ_setenv(env, name, value, TRUE)
+    fn setenv(env: &mut Vec<OsString>, name: &str, value: &str) {
+        let entry = OsString::from(format!("{name}={value}"));
+        let prefix = [name.as_bytes(), b"="].concat();
+        match env.iter_mut().find(|e| e.as_bytes().starts_with(&prefix)) {
+            Some(e) => *e = entry,
+            None => env.push(entry),
+        }
+    }
+
+    /// In the child after fork(): async-signal-safe calls only, on what the
+    /// parent prepared (NULL-terminated vectors)
+    unsafe fn exec_child(slave: &CStr, cwd: *const c_char, program: &CStr, argv: &[*const c_char], env: &[*const c_char]) -> ! {
+        libc::setsid();
+        let fd = libc::open(slave.as_ptr(), libc::O_RDWR);
+        if fd < 0 {
+            libc::_exit(127);
+        }
+        libc::ioctl(fd, libc::TIOCSCTTY, 0 as c_int);
+        libc::dup2(fd, 0);
+        libc::dup2(fd, 1);
+        libc::dup2(fd, 2);
+        if fd > 2 {
+            libc::close(fd);
+        }
+        if !cwd.is_null() {
+            libc::chdir(cwd); // on failure: stays in the current directory
+        }
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+        libc::execve(program.as_ptr(), argv.as_ptr(), env.as_ptr());
+        libc::_exit(127)
+    }
+
+    impl Pty {
+        /// Run argv (the first in PATH with search_path) in a new pty of cols x
+        /// rows, in cwd, with envv (None: this process's), output called with
+        /// what it writes; the pty and the process, or GLib's error (None: no
+        /// detail)
+        #[allow(clippy::too_many_arguments)]
+        pub fn spawn(argv: &[&CStr], cwd: Option<&CStr>, envv: Option<&[&CStr]>, search_path: bool, cols: c_int,
+                     rows: c_int, output: PtyOutput) -> Result<(Pty, GPid), Option<g::Error>> {
+            if !argv_ok(argv) {
+                return Err(None);
+            }
+            let arg0 = argv[0].to_bytes();
+            let program = if search_path && !arg0.contains(&b'/') {
+                g::find_program_in_path(std::ffi::OsStr::from_bytes(arg0)).and_then(|p| CString::new(p.into_os_string().into_vec()).ok())
+            } else {
+                Some(argv[0].to_owned())
+            };
+            let Some(program) = program else {
+                return Err(Some(spawn_error(g::ffi::G_SPAWN_ERROR_NOENT, &tr("%s: program not found"), &[arg0])));
+            };
+            let opened = posix_openpt(OFlag::O_RDWR | OFlag::O_NOCTTY).and_then(|m| {
+                grantpt(&m)?;
+                unlockpt(&m)?;
+                let name = slave_name(&m)?;
+                Ok((m, name))
+            });
+            let (master, slave) = match opened {
+                Ok(pair) => pair,
+                Err(e) => {
+                    return Err(Some(spawn_error(g::ffi::G_SPAWN_ERROR_FAILED, &tr("Cannot open a pseudo-terminal: %s"), &[&glib::strerror(e as c_int)])));
+                }
+            };
+            // Everything the child needs is prepared before fork()
+            set_size(&master, cols, rows);
+            let _ = fcntl(&master, FcntlArg::F_SETFD(FdFlag::FD_CLOEXEC));
+            let mut env: Vec<OsString> = match envv {
+                Some(e) => e.iter().map(|v| std::ffi::OsStr::from_bytes(v.to_bytes()).to_owned()).collect(),
+                None => g::environ(),
+            };
+            setenv(&mut env, "TERM", "xterm-256color");
+            setenv(&mut env, "COLORTERM", "truecolor");
+            let env: Vec<CString> = env.into_iter().filter_map(|v| CString::new(v.into_vec()).ok()).collect();
+            let env_p: Vec<*const c_char> = env.iter().map(|v| v.as_ptr()).chain([null()]).collect();
+            let argv_p: Vec<*const c_char> = argv.iter().map(|v| v.as_ptr()).chain([null()]).collect();
+            let cwd_p = cwd.map_or(null(), CStr::as_ptr);
+
+            // SAFETY: the child only makes async-signal-safe calls on the
+            // strings and vectors above, alive in its copy of the memory
+            let child = match unsafe { nix::unistd::fork() } {
+                Ok(ForkResult::Child) => unsafe { exec_child(&slave, cwd_p, &program, &argv_p, &env_p) },
+                Ok(ForkResult::Parent { child }) => child,
+                Err(e) => {
+                    let format = tr("Cannot start %1$s: %2$s");
+                    return Err(Some(spawn_error(g::ffi::G_SPAWN_ERROR_FORK, &format, &[arg0, &glib::strerror(e as c_int)])));
+                }
+            };
+            if let Ok(fl) = fcntl(&master, FcntlArg::F_GETFL) {
+                let _ = fcntl(&master, FcntlArg::F_SETFL(OFlag::from_bits_retain(fl) | OFlag::O_NONBLOCK));
+            }
+            let fd = master.as_raw_fd();
+            let shared = Rc::new(Shared {
+                master,
+                read_source: Cell::new(None),
+                write_source: Cell::new(None),
+                unsent: RefCell::new(Vec::new()),
+                output: RefCell::new(output),
+                closed: Cell::new(false),
+            });
+            let weak = Rc::downgrade(&shared);
+            let id = g::unix_fd_add_local(fd, IOCondition::IN | IOCondition::HUP | IOCondition::ERR, move |_, _| on_readable(&weak));
+            shared.read_source.set(Some(id));
+            Ok((Pty { shared, pid: child }, child.as_raw()))
+        }
+
+        /// Send data to the program (kept until the pty takes it)
+        pub fn write(&self, data: &[u8]) {
+            if data.is_empty() {
+                return;
+            }
+            let s = &self.shared;
+            // (guint)len, as the C
+            s.unsent.borrow_mut().extend_from_slice(&data[..data.len() as u32 as usize]);
+            flush_unsent(s);
+            if s.unsent.borrow().is_empty() {
+                return;
+            }
+            match s.write_source.take() {
+                Some(id) => s.write_source.set(Some(id)),
+                None => {
+                    let weak = Rc::downgrade(s);
+                    let id = g::unix_fd_add_local(s.master.as_raw_fd(), IOCondition::OUT, move |_, _| on_writable(&weak));
+                    s.write_source.set(Some(id));
+                }
+            }
+        }
+
+        /// The terminal is now cols x rows
+        pub fn resize(&self, cols: c_int, rows: c_int) {
+            set_size(&self.shared.master, cols, rows); // the kernel sends SIGWINCH
+        }
+    }
+
+    impl Drop for Pty {
+        fn drop(&mut self) {
+            let s = &self.shared;
+            s.closed.set(true);
+            if let Some(id) = s.read_source.take() {
+                id.remove();
+            }
+            if let Some(id) = s.write_source.take() {
+                id.remove();
+            }
+            let _ = kill(self.pid, Signal::SIGHUP);
+            // the master is closed with the last reference to shared
+        }
     }
 }
 
 #[cfg(unix)]
-mod imp {
-    use super::*;
-    use std::ffi::CStr;
-    use std::io::ErrorKind;
-
-    type FdFunc = unsafe extern "C" fn(c_int, c_int, *mut c_void) -> Gboolean;
-
-    extern "C" {
-        fn g_unix_fd_add(fd: c_int, condition: c_int, function: FdFunc, data: *mut c_void) -> u32;
-        fn g_unix_set_fd_nonblocking(fd: c_int, nonblock: Gboolean, error: *mut *mut c_void) -> Gboolean;
-        fn g_source_remove(tag: u32) -> Gboolean;
-        fn g_get_environ() -> *mut *mut c_char;
-        fn g_strdupv(v: *const *mut c_char) -> *mut *mut c_char;
-        fn g_environ_setenv(envp: *mut *mut c_char, variable: *const c_char, value: *const c_char, overwrite: Gboolean) -> *mut *mut c_char;
-        fn g_strerror(errnum: c_int) -> *const c_char;
-    }
-
-    // GIOCondition
-    const G_IO_IN: c_int = gtk4::glib::ffi::G_IO_IN as c_int;
-    const G_IO_OUT: c_int = gtk4::glib::ffi::G_IO_OUT as c_int;
-    const G_IO_ERR: c_int = gtk4::glib::ffi::G_IO_ERR as c_int;
-    const G_IO_HUP: c_int = gtk4::glib::ffi::G_IO_HUP as c_int;
-
-    /// VtPty (opaque to C)
-    pub struct VtPty {
-        master: c_int,
-        pid: c_int,
-        read_source: u32,
-        write_source: u32,
-        unsent: Vec<u8>, // what the pty did not take yet
-        output_func: VtPtyOutputFunc,
-        user_data: *mut c_void,
-    }
-
-    fn last_error() -> std::io::Error {
-        std::io::Error::last_os_error()
-    }
-
-    unsafe extern "C" fn on_readable(fd: c_int, _cond: c_int, data: *mut c_void) -> Gboolean {
-        let pty = data.cast::<VtPty>();
-        let mut buf = [0u8; 16384];
-        for _ in 0..8 {
-            let n = sys::read(fd, buf.as_mut_ptr().cast(), buf.len());
-            if n > 0 {
-                if let Some(f) = (*pty).output_func {
-                    f(buf.as_ptr().cast(), n as usize, (*pty).user_data);
-                }
-                continue;
-            }
-            if n < 0 && matches!(last_error().kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted) {
-                return 1; // G_SOURCE_CONTINUE
-            }
-            // EIO: the child and its descendants closed the terminal
-            (*pty).read_source = 0;
-            return 0;
-        }
-        1
-    }
-
-    unsafe fn flush_unsent(pty: *mut VtPty) {
-        while !(*pty).unsent.is_empty() {
-            let n = sys::write((*pty).master, (*pty).unsent.as_ptr().cast(), (*pty).unsent.len());
-            if n > 0 {
-                (*pty).unsent.drain(..n as usize);
-                continue;
-            }
-            let kind = last_error().kind();
-            if n < 0 && kind == ErrorKind::Interrupted {
-                continue;
-            } else if n < 0 && kind == ErrorKind::WouldBlock {
-                return;
-            } else {
-                (*pty).unsent.clear(); // terminal gone
-            }
-        }
-    }
-
-    unsafe extern "C" fn on_writable(_fd: c_int, _cond: c_int, data: *mut c_void) -> Gboolean {
-        let pty = data.cast::<VtPty>();
-        flush_unsent(pty);
-        if !(*pty).unsent.is_empty() {
-            return 1;
-        }
-        (*pty).write_source = 0;
-        0
-    }
-
-    unsafe fn set_size(fd: c_int, cols: c_int, rows: c_int) {
-        let ws = sys::Winsize { ws_row: rows.clamp(1, 65535) as u16, ws_col: cols.clamp(1, 65535) as u16, ws_xpixel: 0, ws_ypixel: 0 };
-        sys::ioctl(fd, sys::TIOCSWINSZ, &ws as *const sys::Winsize);
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub unsafe fn spawn(
-        argv: *mut *mut c_char,
-        cwd: *const c_char,
-        envv: *mut *mut c_char,
-        search_path: bool,
-        cols: c_int,
-        rows: c_int,
-        output: VtPtyOutputFunc,
-        user_data: *mut c_void,
-        pid: *mut c_int,
-        error: *mut *mut c_void,
-    ) -> *mut VtPty {
-        let arg0 = cstr(*argv).unwrap_or_default();
-        let program =
-            if search_path && !arg0.contains(&b'/') { g_find_program_in_path(*argv) } else { glib::strdup(arg0) };
-        if program.is_null() {
-            spawn_error(error, SPAWN_ERROR_NOENT, &tr("%s: program not found"), &[arg0]);
-            return null_mut();
-        }
-        let master = sys::posix_openpt(sys::O_RDWR | sys::O_NOCTTY);
-        let slave_name =
-            if master >= 0 && sys::grantpt(master) == 0 && sys::unlockpt(master) == 0 { sys::ptsname(master) } else { null_mut() };
-        if slave_name.is_null() {
-            let errno = last_error().raw_os_error().unwrap_or(0);
-            spawn_error(error, SPAWN_ERROR_FAILED, &tr("Cannot open a pseudo-terminal: %s"), &[cstr(g_strerror(errno)).unwrap_or_default()]);
-            if master >= 0 {
-                sys::close(master);
-            }
-            glib::g_free(program.cast());
-            return null_mut();
-        }
-        // Everything the child needs is prepared before fork()
-        let slave = CStr::from_ptr(slave_name).to_owned();
-        set_size(master, cols, rows);
-        sys::fcntl(master, sys::F_SETFD, sys::FD_CLOEXEC);
-        let mut env = if envv.is_null() { g_get_environ() } else { g_strdupv(envv) };
-        env = g_environ_setenv(env, c"TERM".as_ptr(), c"xterm-256color".as_ptr(), 1);
-        env = g_environ_setenv(env, c"COLORTERM".as_ptr(), c"truecolor".as_ptr(), 1);
-
-        let child = sys::fork();
-        if child == 0 {
-            // Async-signal-safe calls only
-            sys::setsid();
-            let fd = sys::open(slave.as_ptr(), sys::O_RDWR);
-            if fd < 0 {
-                sys::_exit(127);
-            }
-            sys::ioctl(fd, sys::TIOCSCTTY, 0 as c_int);
-            sys::dup2(fd, 0);
-            sys::dup2(fd, 1);
-            sys::dup2(fd, 2);
-            if fd > 2 {
-                sys::close(fd);
-            }
-            if !cwd.is_null() {
-                sys::chdir(cwd); // on failure: stays in the current directory
-            }
-            sys::signal(sys::SIGPIPE, sys::SIG_DFL);
-            sys::execve(program, argv, env);
-            sys::_exit(127);
-        }
-        let fork_errno = last_error().raw_os_error().unwrap_or(0);
-        glib::g_free(program.cast());
-        glib::g_strfreev_notify(env.cast());
-        if child < 0 {
-            spawn_error(error, SPAWN_ERROR_FORK, &tr("Cannot start %1$s: %2$s"), &[arg0, cstr(g_strerror(fork_errno)).unwrap_or_default()]);
-            sys::close(master);
-            return null_mut();
-        }
-        g_unix_set_fd_nonblocking(master, 1, null_mut());
-        let pty = Box::into_raw(Box::new(VtPty {
-            master,
-            pid: child,
-            read_source: 0,
-            write_source: 0,
-            unsent: Vec::new(),
-            output_func: output,
-            user_data,
-        }));
-        (*pty).read_source = g_unix_fd_add(master, G_IO_IN | G_IO_HUP | G_IO_ERR, on_readable, pty.cast());
-        if !pid.is_null() {
-            *pid = child;
-        }
-        pty
-    }
-
-    pub unsafe fn write(pty: *mut VtPty, data: *const c_char, len: usize) {
-        if pty.is_null() || len == 0 {
-            return;
-        }
-        // (guint)len, as the C
-        let len = len as u32 as usize;
-        (*pty).unsent.extend_from_slice(std::slice::from_raw_parts(data.cast::<u8>(), len));
-        flush_unsent(pty);
-        if !(*pty).unsent.is_empty() && (*pty).write_source == 0 {
-            (*pty).write_source = g_unix_fd_add((*pty).master, G_IO_OUT, on_writable, pty.cast());
-        }
-    }
-
-    pub unsafe fn resize(pty: *mut VtPty, cols: c_int, rows: c_int) {
-        if !pty.is_null() {
-            set_size((*pty).master, cols, rows); // the kernel sends SIGWINCH
-        }
-    }
-
-    pub unsafe fn free(pty: *mut VtPty) {
-        if pty.is_null() {
-            return;
-        }
-        let pty = Box::from_raw(pty);
-        if pty.read_source != 0 {
-            g_source_remove(pty.read_source);
-        }
-        if pty.write_source != 0 {
-            g_source_remove(pty.write_source);
-        }
-        sys::kill(pty.pid, sys::SIGHUP);
-        sys::close(pty.master);
-    }
-}
+pub use unix::Pty;
 
 /// GPid
 #[cfg(unix)]
@@ -326,11 +338,13 @@ pub type GPid = *mut c_void;
 #[path = "vt_pty_windows.rs"]
 mod imp;
 
+#[cfg(windows)]
 pub use imp::VtPty;
 
 /// What the program writes to the terminal, as it comes
 pub type PtyOutput = Box<dyn FnMut(&[u8])>;
 
+#[cfg(windows)]
 /// A program running in a pseudo-terminal, hung up and closed when dropped
 pub struct Pty {
     raw: NonNull<VtPty>,
@@ -338,6 +352,7 @@ pub struct Pty {
     output: *mut PtyOutput,
 }
 
+#[cfg(windows)]
 /// The pty's output to its PtyOutput: user_data is the PtyOutput of the
 /// Pty, alive while its sources are; data holds len bytes
 unsafe extern "C" fn output_trampoline(data: *const c_char, len: usize, user_data: *mut c_void) {
@@ -345,11 +360,13 @@ unsafe extern "C" fn output_trampoline(data: *const c_char, len: usize, user_dat
     f(if len == 0 { &[] } else { std::slice::from_raw_parts(data.cast(), len) });
 }
 
+#[cfg(windows)]
 /// A NULL-terminated copy of a vector of strings
 fn strv(items: &[&CStr]) -> Vec<*mut c_char> {
     items.iter().map(|s| s.as_ptr().cast_mut()).chain([null_mut()]).collect()
 }
 
+#[cfg(windows)]
 impl Pty {
     /// Run argv (the first in PATH with search_path) in a new pty of cols x
     /// rows, in cwd, with envv (None: this process's), output called with
@@ -396,6 +413,7 @@ impl Pty {
     }
 }
 
+#[cfg(windows)]
 impl Drop for Pty {
     fn drop(&mut self) {
         // SAFETY: the pty and output function of spawn(), freed once (the

@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	16084	28139	5412	0	0	262
+# total	16080	28098	5409	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -329,7 +329,7 @@ rust/lookin/src/terminal/term_widget.rs	66	159	38	0	0	1
 rust/lookin/src/terminal/terminal.rs	5	13	4	0	0	0
 rust/lookin/src/terminal/terminal_panes.rs	54	130	35	0	0	0
 rust/lookin/src/terminal/terminal_vte.rs	30	106	7	0	0	2
-rust/lookin/src/terminal/vt_pty.rs	16	63	5	0	0	0
+rust/lookin/src/terminal/vt_pty.rs	12	22	2	0	0	0
 rust/lookin/src/terminal/vt_pty_windows.rs	16	61	2	0	0	0
 rust/lookin/src/test_hooks.rs	60	98	2	0	0	1
 rust/lookin/src/theme/icon_sets.rs	8	28	4	0	0	0
