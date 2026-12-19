@@ -17,8 +17,7 @@ use crate::code::code_symbols::code_symbols_show;
 use crate::code::code_workspace_symbols::code_workspace_symbols_show;
 use crate::core::app_types::EditorTab;
 use crate::editor::editor_tagbar::editor_tagbar_toggle;
-use crate::glib::{cstr, Gboolean, FALSE, TRUE};
-use std::ffi::c_char;
+use crate::glib::{Gboolean, TRUE};
 
 const CODE_COMMANDS: [&[u8]; 9] = [
     b"imenu-list",
@@ -35,19 +34,18 @@ const CODE_COMMANDS: [&[u8]; 9] = [
 const MESSAGE: CodeNavMessageFunc = Some(editor_mode_message);
 
 /// Whether cmd (lower case, trimmed) is one of them
-///
-/// # Safety
-/// `cmd` is NULL or a C string.
-pub unsafe extern "C" fn editor_mx_is_code(cmd: *const c_char) -> Gboolean {
-    cstr(cmd).is_some_and(|c| CODE_COMMANDS.contains(&c)) as Gboolean
+pub fn editor_mx_is_code(cmd: &[u8]) -> bool {
+    CODE_COMMANDS.contains(&cmd)
 }
 
 /// Run it in tab (the minibuffer already closed)
 ///
 /// # Safety
-/// `tab` is NULL or an editor tab, `cmd` NULL or a C string.
-pub unsafe extern "C" fn editor_mx_run_code(tab: *mut EditorTab, cmd: *const c_char) {
-    let Some(c) = cstr(cmd).filter(|_| !tab.is_null()) else { return };
+/// `tab` is NULL or an editor tab.
+pub unsafe fn editor_mx_run_code(tab: *mut EditorTab, c: &[u8]) {
+    if tab.is_null() {
+        return;
+    }
     let app = (*tab).app;
     if c.starts_with(b"imenu-list") {
         editor_tagbar_toggle(app, tab, MESSAGE); // the tagbar
@@ -68,9 +66,11 @@ pub unsafe extern "C" fn editor_mx_run_code(tab: *mut EditorTab, cmd: *const c_c
 /// it is not one of them
 ///
 /// # Safety
-/// `tab` is NULL or an editor tab, `name` NULL or a C string.
-pub unsafe extern "C" fn editor_mx_run_ex(tab: *mut EditorTab, name: *const c_char) -> Gboolean {
-    let Some(n) = cstr(name).filter(|_| !tab.is_null()) else { return FALSE };
+/// `tab` is NULL or an editor tab.
+pub unsafe fn editor_mx_run_ex(tab: *mut EditorTab, n: &[u8]) -> bool {
+    if tab.is_null() {
+        return false;
+    }
     let app = (*tab).app;
     match n {
         b"Symbols" => code_symbols_show(app, tab, MESSAGE),
@@ -86,7 +86,7 @@ pub unsafe extern "C" fn editor_mx_run_ex(tab: *mut EditorTab, name: *const c_ch
         b"Implementation" | b"TypeDefinition" => {
             code_goto_implementation(app, tab, (n[0] == b'T') as Gboolean, MESSAGE);
         }
-        _ => return FALSE,
+        _ => return false,
     }
-    TRUE
+    true
 }

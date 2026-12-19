@@ -14,7 +14,7 @@ use lookin::editor::editor_modes_private::EditorModeState;
 use lookin::editor::editor_mx::*;
 use lookin::editor::editor_tagbar::editor_tagbar_shown;
 use std::path::PathBuf;
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "editor_mx",
@@ -29,21 +29,17 @@ fn init() {
 }
 
 fn mx_is_code(cmd: Option<&str>) -> bool {
-    let c = cmd.map(cstr);
-    // SAFETY: NULL or a C string
-    unsafe { editor_mx_is_code(c.as_ref().map_or(null(), |c| c.as_ptr())) != 0 }
+    editor_mx_is_code(cmd.unwrap_or_default().as_bytes())
 }
 
 fn run_ex(tab: *mut EditorTab, name: Option<&str>) -> bool {
-    let c = name.map(cstr);
-    // SAFETY: NULL or a live tab, NULL or a C string
-    unsafe { editor_mx_run_ex(tab, c.as_ref().map_or(null(), |c| c.as_ptr())) != 0 }
+    // SAFETY: NULL or a live tab
+    unsafe { editor_mx_run_ex(tab, name.unwrap_or_default().as_bytes()) }
 }
 
 fn run_code(tab: *mut EditorTab, cmd: Option<&str>) {
-    let c = cmd.map(cstr);
-    // SAFETY: NULL or a live tab, NULL or a C string
-    unsafe { editor_mx_run_code(tab, c.as_ref().map_or(null(), |c| c.as_ptr())) };
+    // SAFETY: NULL or a live tab
+    unsafe { editor_mx_run_code(tab, cmd.unwrap_or_default().as_bytes()) };
 }
 
 fn is_code() {

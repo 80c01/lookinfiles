@@ -578,7 +578,7 @@ unsafe extern "C" fn on_ex_command(data: *mut c_void, name: *const c_char, bang:
     if eq(name, c"set") {
         return set_view_option(tab, args);
     }
-    if editor_mx_run_ex(tab, name) != FALSE {
+    if editor_mx_run_ex(tab, crate::glib::cstr(name).unwrap_or_default()) {
         return TRUE; // :Symbols, :References, :Format...
     }
     if eq(name, c"Env") {

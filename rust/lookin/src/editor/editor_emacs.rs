@@ -634,9 +634,9 @@ unsafe fn run_mx(tab: *mut EditorTab, st: *mut EditorModeState, text: *const c_c
         editor_set_tab_mode((*tab).app, tab, if org { EDITOR_MODE_ORGMODE } else { EDITOR_MODE_EMACS });
         orgmode_editor_reset_visibility(tab);
         emacs_echo(tab, if org { c"Org-mode enabled".as_ptr() } else { c"Text mode enabled".as_ptr() });
-    } else if editor_mx_is_code(cmd) != FALSE {
+    } else if editor_mx_is_code(crate::glib::cstr(cmd).unwrap_or_default()) {
         emacs_close_minibuffer(tab);
-        editor_mx_run_code(tab, cmd);
+        editor_mx_run_code(tab, crate::glib::cstr(cmd).unwrap_or_default());
     } else if has(cmd, c"goto-line") {
         emacs_open_minibuffer(tab, EMACS_MINI_GOTO_LINE, c"Goto line: ".as_ptr(), c"".as_ptr());
     } else if has(cmd, c"query-replace") {
