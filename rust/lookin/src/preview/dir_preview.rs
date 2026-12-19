@@ -151,7 +151,7 @@ fn read_readme(job: &mut DirPreviewJob) {
             // SAFETY: C strings; the line maps returned are ours
             let md = unsafe {
                 org_render_parse(ctext.as_ptr(), cpath.as_ptr(), truncated as c_int, readme.as_ptr(), job.readme_size,
-                                 null_mut(), ORG_GLOBAL_SHOW_ALL, &mut lines)
+                                 None, ORG_GLOBAL_SHOW_ALL, &mut lines)
             };
             job.readme_md = Some(md);
             job.readme_lines = OrgLines(lines);

@@ -57,19 +57,19 @@ impl Lines {
     }
 }
 
-fn parse_org(org: &str, folded: *mut glib::ffi::GHashTable, global: c_int) -> (Out, Lines) {
+fn parse_org(org: &str, folded: Option<&std::collections::HashSet<c_int>>, global: c_int) -> (Out, Lines) {
     let text = cstr(org);
     let mut lines: *mut glib::ffi::GPtrArray = std::ptr::null_mut();
-    // SAFETY: a C string, NULL or a table, an out pointer
+    // SAFETY: a C string, an out pointer
     let out = unsafe {
-        org_render_parse(text.as_ptr(), std::ptr::null(), 0, std::ptr::null(), 0, folded.cast(), global, (&mut lines as *mut *mut glib::ffi::GPtrArray).cast())
+        org_render_parse(text.as_ptr(), std::ptr::null(), 0, std::ptr::null(), 0, folded, global, (&mut lines as *mut *mut glib::ffi::GPtrArray).cast())
     };
     (Out(out), Lines(lines))
 }
 
 fn org_lines() {
     let org = "#+TITLE: Doc\n* TODO [#A] Tâche :work:\nTexte é *gras* fin.\n- [X] fait\n** Sous-titre\ncorps\n";
-    let (out, lines) = parse_org(org, std::ptr::null_mut(), 0);
+    let (out, lines) = parse_org(org, None, 0);
     assert!(out.has_span("org_title", "Doc\n"));
     assert!(out.has_span("org_todo", " TODO "));
     assert!(out.has_span("org_prio_a", "[#A] "));
@@ -106,18 +106,13 @@ fn org_lines() {
 
 fn org_fold() {
     let org = "* Un\ncorps\n** Deux\n* Trois\n";
-    // SAFETY: a table of direct keys, unreferenced at the end
-    let folded = unsafe { glib::ffi::g_hash_table_new(Some(glib::ffi::g_direct_hash), Some(glib::ffi::g_direct_equal)) };
-    // SAFETY: GINT_TO_POINTER(0) as a key
-    unsafe { glib::ffi::g_hash_table_add(folded, std::ptr::null_mut()) };
+    let folded = std::collections::HashSet::from([0]);
     {
-        let (out, lines) = parse_org(org, folded, ORG_GLOBAL_SHOW_ALL);
+        let (out, lines) = parse_org(org, Some(&folded), ORG_GLOBAL_SHOW_ALL);
         assert_eq!(out.text(), "▶ Un ...\n▼ Trois\n  \n"); // last: the empty end line
         assert!(out.has_span("org_fold_cookie", " ..."));
         assert_eq!(lines.len(), 3);
         assert_eq!(lines.get(1).buffer_line, 1);
         assert_eq!(lines.get(1).file_line, 3);
     }
-    // SAFETY: the table made above
-    unsafe { glib::ffi::g_hash_table_unref(folded) };
 }

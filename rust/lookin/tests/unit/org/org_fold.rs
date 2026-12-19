@@ -1,17 +1,19 @@
 //! org_fold (rust/lookin/src/org/org_fold.rs): headings folded and unfolded
 //! by hand, the global state cycling (0 -> 1 -> 2 -> 0, which clears the
 //! lines folded by hand), the preview re-rendered only when it shows an Org
-//! file, the state and its copy (a new table), freeing, and a NULL app.
+//! file, the state (a copy, left as it was by later changes), freeing, and
+//! a NULL app.
 
 use crate::support::{cstr, Suite};
-use glib::ffi::{g_free, g_hash_table_contains, g_hash_table_size, g_hash_table_unref, g_malloc0, GHashTable};
+use glib::ffi::{g_free, g_malloc0};
 use lookin::core::app_events::app_events_subscribe;
 
 use lookin::core::app_types::AppData;
-use lookin::org::org_fold::{org_fold_free, org_fold_state, org_fold_state_copy, orgmode_cycle_global_fold, orgmode_toggle_heading_fold};
+use lookin::org::org_fold::{org_fold_free, org_fold_state, orgmode_cycle_global_fold, orgmode_toggle_heading_fold};
 use lookin::preview::preview_state::preview_state_set_file;
 use std::cell::Cell;
 use std::ffi::c_int;
+use std::collections::HashSet;
 use std::ptr::null_mut;
 use lookin::core::app_events::APP_EVENT_PREVIEW_STALE;
 
@@ -54,24 +56,20 @@ fn free_app(app: *mut AppData) {
     unsafe { g_free(app.cast()) };
 }
 
-fn contains(t: *mut GHashTable, line: c_int) -> bool {
-    // SAFETY: a live table; GINT_TO_POINTER(line) as the key
-    unsafe { g_hash_table_contains(t.cast(), line as isize as *const _) != 0 }
+type Lines = Option<HashSet<c_int>>;
+
+/// The lines folded by hand (None: no state) and the global state
+fn state(app: *mut AppData) -> (Lines, c_int) {
+    // SAFETY: NULL or an AppData of new_app()
+    unsafe { org_fold_state(app) }
 }
 
-fn size(t: *mut GHashTable) -> u32 {
-    // SAFETY: a live table
-    unsafe { g_hash_table_size(t.cast()) }
+fn lines(app: *mut AppData) -> Lines {
+    state(app).0
 }
 
-fn state(app: *mut AppData, global: Option<&mut c_int>) -> *mut GHashTable {
-    // SAFETY: NULL or an AppData of new_app(); global NULL or ours
-    unsafe { org_fold_state(app, global.map_or(null_mut(), |g| g as *mut c_int)).cast() }
-}
-
-fn state_copy(app: *mut AppData, global: &mut c_int) -> *mut GHashTable {
-    // SAFETY: NULL or an AppData of new_app(); global ours
-    unsafe { org_fold_state_copy(app, global).cast() }
+fn global(app: *mut AppData) -> c_int {
+    state(app).1
 }
 
 fn toggle_fold(app: *mut AppData, line: c_int) -> bool {
@@ -90,15 +88,13 @@ fn fold_free(app: *mut AppData) {
 }
 
 fn folded(app: *mut AppData, line: c_int) -> bool {
-    let t = state(app, None);
-    !t.is_null() && contains(t, line)
+    lines(app).is_some_and(|t| t.contains(&line))
 }
 
 fn toggle() {
     let app = new_app(Some("/tmp/notes.org"));
-    let mut global = -1;
-    assert!(state(app, Some(&mut global)).is_null());
-    assert_eq!(global, 0);
+    assert!(lines(app).is_none());
+    assert_eq!(global(app), 0);
     assert!(toggle_fold(app, 3));
     assert_eq!(stale(), 1);
     assert!(folded(app, 3));
@@ -107,9 +103,9 @@ fn toggle() {
     assert!(!folded(app, 3));
     assert!(folded(app, 7));
     assert_eq!(stale(), 3);
-    assert_eq!(size(state(app, None)), 1);
+    assert_eq!(lines(app).unwrap().len(), 1);
     fold_free(app);
-    assert!(state(app, None).is_null());
+    assert!(lines(app).is_none());
     free_app(app);
 }
 
@@ -136,62 +132,50 @@ fn not_org() {
 
 fn cycle() {
     let app = new_app(Some("/tmp/notes.org"));
-    let mut global = -1;
     toggle_fold(app, 5);
     cycle_global(app);
     assert_eq!(stale(), 2);
     assert!(!folded(app, 5));
-    state(app, Some(&mut global));
-    assert_eq!(global, 1);
+    assert_eq!(global(app), 1);
     cycle_global(app);
-    state(app, Some(&mut global));
-    assert_eq!(global, 2);
+    assert_eq!(global(app), 2);
     cycle_global(app);
-    state(app, Some(&mut global));
-    assert_eq!(global, 0);
+    assert_eq!(global(app), 0);
     fold_free(app);
     free_app(app);
 }
 
 fn copy() {
     let app = new_app(Some("/tmp/notes.org"));
-    let mut global = -1;
-    assert!(state_copy(app, &mut global).is_null());
+    let (none, global) = state(app);
+    assert!(none.is_none());
     assert_eq!(global, 0);
     cycle_global(app);
-    let empty = state_copy(app, &mut global);
-    assert!(!empty.is_null());
-    assert_eq!(size(empty), 0);
-    // SAFETY: the copy is ours
-    unsafe { g_hash_table_unref(empty) };
+    let (empty, global) = state(app);
+    assert_eq!(empty.expect("a state").len(), 0);
     assert_eq!(global, 1);
     toggle_fold(app, 4);
     toggle_fold(app, -9);
-    let copy = state_copy(app, &mut global);
-    assert!(!copy.is_null());
-    assert!(copy != state(app, None));
-    assert_eq!(size(copy), 2);
-    assert!(contains(copy, 4));
-    assert!(contains(copy, -9));
+    let copy = lines(app).expect("a state");
+    assert_eq!(copy.len(), 2);
+    assert!(copy.contains(&4));
+    assert!(copy.contains(&-9));
     toggle_fold(app, 4);
-    assert!(contains(copy, 4));
-    // SAFETY: the copy is ours
-    unsafe { g_hash_table_unref(copy) };
+    assert!(copy.contains(&4));
+    assert!(!folded(app, 4));
     fold_free(app);
-    assert!(state_copy(app, &mut global).is_null());
+    let (none, global) = state(app);
+    assert!(none.is_none());
     assert_eq!(global, 0);
     fold_free(app);
     free_app(app);
 }
 
 fn null_app() {
-    let mut global = -1;
     assert!(!toggle_fold(null_mut(), 1));
     cycle_global(null_mut());
-    assert!(state(null_mut(), Some(&mut global)).is_null());
-    assert_eq!(global, 0);
-    global = -1;
-    assert!(state_copy(null_mut(), &mut global).is_null());
+    let (none, global) = state(null_mut());
+    assert!(none.is_none());
     assert_eq!(global, 0);
     fold_free(null_mut());
 }

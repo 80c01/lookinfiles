@@ -7,10 +7,7 @@
 
 use crate::support::garray::{ptr_item, ptr_len};
 use crate::support::{borrowed, cstr, Suite};
-use glib::ffi::{
-    g_direct_equal, g_direct_hash, g_hash_table_add, g_hash_table_new, g_hash_table_remove_all, g_hash_table_unref,
-    g_ptr_array_unref, GHashTable, GPtrArray,
-};
+use glib::ffi::{g_ptr_array_unref, GPtrArray};
 use lookin::markup::md_out::MdOut;
 use lookin::org::org_render::{org_render_parse, OrgLineInfo};
 use std::ffi::c_int;
@@ -44,22 +41,22 @@ fn parse(
     is_preview: bool,
     file_name: Option<&str>,
     total: i64,
-    folded: *mut GHashTable,
+    folded: Option<&std::collections::HashSet<c_int>>,
     global: c_int,
     maps: &mut *mut GPtrArray,
 ) -> *mut MdOut {
     let (o, d, f) = (org.map(cstr), doc_path.map(cstr), file_name.map(cstr));
     let p = |c: &Option<std::ffi::CString>| c.as_ref().map_or(null(), |c| c.as_ptr());
     let mut m: *mut glib::ffi::GPtrArray = null_mut();
-    // SAFETY: C strings or NULL; folded NULL or a live table; maps handed over
+    // SAFETY: C strings or NULL; maps handed over
     let out = Box::into_raw(unsafe {
-        org_render_parse(p(&o), p(&d), is_preview as c_int, p(&f), total, folded.cast(), global, (&mut m as *mut *mut GPtrArray).cast())
+        org_render_parse(p(&o), p(&d), is_preview as c_int, p(&f), total, folded, global, (&mut m as *mut *mut GPtrArray).cast())
     });
     *maps = m;
     out
 }
 
-fn render(org: &str, folded: *mut GHashTable, global: c_int, maps: &mut *mut GPtrArray) -> *mut MdOut {
+fn render(org: &str, folded: Option<&std::collections::HashSet<c_int>>, global: c_int, maps: &mut *mut GPtrArray) -> *mut MdOut {
     parse(Some(org), Some("/nonexistent/doc.org"), false, None, 0, folded, global, maps)
 }
 
@@ -128,7 +125,7 @@ fn heading() {
     let mut maps = null_mut();
     let out = render(
         "* TODO [#A] Fix *it* :work:\n** DONE Old =code=\t:x:y:\n*** CANCELLED   [#B] Gone :not tags\n",
-        null_mut(),
+        None,
         ORG_GLOBAL_SHOW_ALL,
         &mut maps,
     );
@@ -157,12 +154,9 @@ fn heading() {
 
 fn fold() {
     let doc = "* A\nbody\n** B\ntext\n* C\n- item";
-    // SAFETY: a table of ours, keys GINT_TO_POINTER(line)
-    let folded = unsafe { g_hash_table_new(Some(g_direct_hash), Some(g_direct_equal)) };
-    // SAFETY: as above
-    unsafe { g_hash_table_add(folded, null_mut()) }; // GINT_TO_POINTER(0)
+    let mut folded = std::collections::HashSet::from([0]);
     let mut maps = null_mut();
-    let mut out = render(doc, folded, ORG_GLOBAL_SHOW_ALL, &mut maps);
+    let mut out = render(doc, Some(&folded), ORG_GLOBAL_SHOW_ALL, &mut maps);
     assert_eq!(text(out), "▶ A ...\n▼ C\n  • item\n");
     check_span(out, "org_fold_cookie", 0, " ...");
     assert_eq!(len(maps), 3);
@@ -171,30 +165,25 @@ fn fold() {
     assert_eq!(info(maps, 2).buffer_line, 2);
     free(out, maps);
 
-    // SAFETY: as above
-    unsafe {
-        g_hash_table_remove_all(folded);
-        g_hash_table_add(folded, 2 as *mut _); // GINT_TO_POINTER(2)
-    }
-    out = render(doc, folded, ORG_GLOBAL_SHOW_ALL, &mut maps);
+    folded.clear();
+    folded.insert(2);
+    out = render(doc, Some(&folded), ORG_GLOBAL_SHOW_ALL, &mut maps);
     assert_eq!(text(out), "▼ A\n  body\n▶ B ...\n▼ C\n  • item\n");
     free(out, maps);
 
-    out = render(doc, null_mut(), ORG_GLOBAL_OVERVIEW, &mut maps);
+    out = render(doc, None, ORG_GLOBAL_OVERVIEW, &mut maps);
     assert_eq!(text(out), "▶ A ...\n▶ C ...\n");
     free(out, maps);
-    out = render(doc, null_mut(), ORG_GLOBAL_CONTENTS, &mut maps);
+    out = render(doc, None, ORG_GLOBAL_CONTENTS, &mut maps);
     assert_eq!(text(out), "▶ A ...\n▶ C ...\n");
     free(out, maps);
-    // SAFETY: the table of ours, freed once
-    unsafe { g_hash_table_unref(folded) };
 }
 
 fn lists() {
     let mut maps = null_mut();
     let out = render(
         "- [X] done /it/\n  2) [-] part\n\t+ [x] low\n- [[http://x.org][X]] [[file:y.org]]\n3. [ ]plain",
-        null_mut(),
+        None,
         ORG_GLOBAL_SHOW_ALL,
         &mut maps,
     );
@@ -224,7 +213,7 @@ fn planning() {
     let mut maps = null_mut();
     let out = render(
         "  SCHEDULED: <2026-10-28 Wed> DEADLINE:[2026-11-01]  \nCLOSED: <open é",
-        null_mut(),
+        None,
         ORG_GLOBAL_SHOW_ALL,
         &mut maps,
     );
@@ -244,7 +233,7 @@ fn blocks() {
     let mut out = render(
         "#+TITLE: The  Title \n#+author: Me\n#+DATE: today\n:PROPERTIES:\n:ID: 1\n:END:\n\
          #+begin_src c\nx *y* z\n#+END_SRC\n| a | b |\n|---+---|\n|=|\nSee <2026-01-02 Fri> and [[a][]]",
-        null_mut(),
+        None,
         ORG_GLOBAL_SHOW_ALL,
         &mut maps,
     );
@@ -268,13 +257,13 @@ fn blocks() {
     free(out, maps);
 
     // an author alone, a date alone, no title
-    out = render("#+AUTHOR: A\n#+TITLE: T", null_mut(), ORG_GLOBAL_SHOW_ALL, &mut maps);
+    out = render("#+AUTHOR: A\n#+TITLE: T", None, ORG_GLOBAL_SHOW_ALL, &mut maps);
     assert!(text(out).starts_with("T\nBy A\n\n#+AUTHOR"));
     free(out, maps);
-    out = render("#+TITLE: T\n#+date: D", null_mut(), ORG_GLOBAL_SHOW_ALL, &mut maps);
+    out = render("#+TITLE: T\n#+date: D", None, ORG_GLOBAL_SHOW_ALL, &mut maps);
     assert!(text(out).starts_with("T\nBy D\n\n#+TITLE"));
     free(out, maps);
-    out = render("#+TITLE:  \n#+AUTHOR: A", null_mut(), ORG_GLOBAL_SHOW_ALL, &mut maps);
+    out = render("#+TITLE:  \n#+AUTHOR: A", None, ORG_GLOBAL_SHOW_ALL, &mut maps);
     assert!(text(out).starts_with("#+TITLE:\n"));
     free(out, maps);
 }
@@ -287,7 +276,7 @@ fn picture_banner() {
         true,
         Some("doc.org"),
         1234,
-        null_mut(),
+        None,
         ORG_GLOBAL_SHOW_ALL,
         &mut maps,
     );
@@ -300,11 +289,11 @@ fn picture_banner() {
     assert!(info(maps, 0).link_target.is_null());
     free(out, maps);
 
-    out = parse(Some(""), None, true, None, 5, null_mut(), ORG_GLOBAL_SHOW_ALL, &mut maps);
+    out = parse(Some(""), None, true, None, 5, None, ORG_GLOBAL_SHOW_ALL, &mut maps);
     assert_eq!(text(out), "");
     assert_eq!(len(maps), 0);
     free(out, maps);
-    out = parse(None, None, false, None, 0, null_mut(), ORG_GLOBAL_SHOW_ALL, &mut maps);
+    out = parse(None, None, false, None, 0, None, ORG_GLOBAL_SHOW_ALL, &mut maps);
     assert_eq!(text(out), "");
     assert!(!maps.is_null());
     free(out, maps);

@@ -163,8 +163,8 @@ pub unsafe extern "C" fn orgmode_show(
 ///
 /// # Safety
 /// `buffer` NULL or a GtkTextBuffer, `view` NULL or a GtkTextView; the
-/// strings NULL or C strings, `folded_lines` NULL or a GHashTable.
-pub unsafe extern "C" fn render_orgmode_to_buffer(
+/// strings NULL or C strings.
+pub unsafe fn render_orgmode_to_buffer(
     buffer: *mut gtk::GtkTextBuffer,
     view: *mut gtk::GtkTextView,
     org_text: *const c_char,
@@ -172,7 +172,7 @@ pub unsafe extern "C" fn render_orgmode_to_buffer(
     is_preview: Gboolean,
     file_name: *const c_char,
     total_size: i64,
-    folded_lines: *mut gffi::GHashTable,
+    folded_lines: Option<&std::collections::HashSet<c_int>>,
     global_fold: c_int,
 ) {
     if buffer.is_null() || org_text.is_null() {

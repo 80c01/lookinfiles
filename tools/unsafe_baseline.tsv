@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	11124	16290	2544	0	0	132
+# total	11110	16267	2537	0	0	132
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -188,9 +188,9 @@ rust/lookin/src/notes/notes_actions.rs	31	91	16	0	0	0
 rust/lookin/src/notes/notes_dialogs.rs	20	84	8	0	0	1
 rust/lookin/src/notes/notes_search.rs	6	26	5	0	0	0
 rust/lookin/src/org/org_doc.rs	63	160	41	0	0	0
-rust/lookin/src/org/org_fold.rs	7	18	5	0	0	0
-rust/lookin/src/org/org_render.rs	7	20	2	0	0	0
-rust/lookin/src/org/orgmode.rs	17	41	10	0	0	0
+rust/lookin/src/org/org_fold.rs	6	9	0	0	0	0
+rust/lookin/src/org/org_render.rs	7	18	1	0	0	0
+rust/lookin/src/org/orgmode.rs	17	40	9	0	0	0
 rust/lookin/src/preview/browser.rs	52	71	24	0	0	0
 rust/lookin/src/preview/diff_tab.rs	23	43	12	0	0	0
 rust/lookin/src/preview/dir_preview.rs	18	22	2	0	0	0
@@ -458,7 +458,7 @@ rust/lookin/tests/unit/markup/markdown_link.rs	1	1	0	0	0	0
 rust/lookin/tests/unit/markup/markdown_table.rs	1	1	0	0	0	0
 rust/lookin/tests/unit/markup/md_out.rs	5	1	0	0	0	0
 rust/lookin/tests/unit/markup/md_show.rs	1	1	0	0	0	0
-rust/lookin/tests/unit/markup/rich_parse.rs	8	6	0	0	0	0
+rust/lookin/tests/unit/markup/rich_parse.rs	5	5	0	0	0	0
 rust/lookin/tests/unit/media/animation.rs	8	10	4	0	0	1
 rust/lookin/tests/unit/media/audio.rs	28	5	0	0	0	0
 rust/lookin/tests/unit/media/gif_decoder.rs	4	0	0	0	0	0
@@ -478,9 +478,9 @@ rust/lookin/tests/unit/office/doc_pages.rs	2	4	0	0	0	0
 rust/lookin/tests/unit/office/odp_reader.rs	3	1	0	0	0	0
 rust/lookin/tests/unit/office/spreadsheet.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/org/org_doc.rs	29	37	0	0	0	0
-rust/lookin/tests/unit/org/org_fold.rs	12	16	1	0	0	0
-rust/lookin/tests/unit/org/org_render.rs	12	20	0	0	0	0
-rust/lookin/tests/unit/org/orgmode.rs	24	20	1	0	0	0
+rust/lookin/tests/unit/org/org_fold.rs	7	11	1	0	0	0
+rust/lookin/tests/unit/org/org_render.rs	8	17	0	0	0	0
+rust/lookin/tests/unit/org/orgmode.rs	23	18	1	0	0	0
 rust/lookin/tests/unit/preview/browser.rs	59	21	7	0	0	0
 rust/lookin/tests/unit/preview/diff_tab.rs	92	34	2	0	0	0
 rust/lookin/tests/unit/preview/diff_tab_render.rs	27	12	0	0	0	0

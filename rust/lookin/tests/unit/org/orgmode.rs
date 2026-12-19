@@ -8,7 +8,7 @@
 
 use crate::support::display::no_display;
 use crate::support::{cstr, setenv, tmp_dir, Suite};
-use glib::ffi::{g_free, g_hash_table_contains, g_malloc0, GHashTable, GPtrArray};
+use glib::ffi::{g_free, g_malloc0, GPtrArray};
 use glib::gobject_ffi::{g_object_get, g_object_get_data, g_object_set_data, g_object_unref, GObject};
 use gtk4::ffi::{
     gtk_text_buffer_get_bounds, gtk_text_buffer_get_iter_at_line, gtk_text_buffer_get_tag_table, gtk_text_buffer_get_text,
@@ -208,11 +208,11 @@ fn line_maps(buf: *mut GtkTextBuffer) -> *mut GPtrArray {
     unsafe { g_object_get_data(buf.cast(), c"org_line_maps".as_ptr()).cast() }
 }
 
-fn render_to(buf: *mut GtkTextBuffer, text: Option<&str>, path: Option<&str>, name: Option<&str>, folded: *mut GHashTable, global: c_int) {
+fn render_to(buf: *mut GtkTextBuffer, text: Option<&str>, path: Option<&str>, name: Option<&str>, folded: Option<&std::collections::HashSet<c_int>>, global: c_int) {
     let (t, p, n) = (text.map(cstr), path.map(cstr), name.map(cstr));
     let ptr = |c: &Option<std::ffi::CString>| c.as_ref().map_or(null(), |c| c.as_ptr());
-    // SAFETY: NULL or a live buffer; C strings or NULL; NULL or a live table
-    unsafe { render_orgmode_to_buffer(buf.cast(), null_mut(), ptr(&t), ptr(&p), 0, ptr(&n), 0, folded.cast(), global) };
+    // SAFETY: NULL or a live buffer; C strings or NULL
+    unsafe { render_orgmode_to_buffer(buf.cast(), null_mut(), ptr(&t), ptr(&p), 0, ptr(&n), 0, folded, global) };
 }
 
 fn render() {
@@ -221,15 +221,15 @@ fn render() {
     }
     // SAFETY: a buffer of ours, freed at the end
     let buf = unsafe { gtk_text_buffer_new(null_mut()) };
-    render_to(buf, Some("* TODO a\n- [ ] x"), None, None, null_mut(), 0);
+    render_to(buf, Some("* TODO a\n- [ ] x"), None, None, None, 0);
     assert_eq!(buffer_text(buf), "▼  TODO  a\n  ☐ x\n");
     let maps = line_maps(buf);
     assert!(!maps.is_null());
     // SAFETY: the live maps of the buffer
     assert_eq!(unsafe { (*maps).len }, 2);
-    render_to(buf, None, None, None, null_mut(), 0);
+    render_to(buf, None, None, None, None, 0);
     assert_eq!(buffer_text(buf), "▼  TODO  a\n  ☐ x\n");
-    render_to(null_mut(), Some("* a"), None, None, null_mut(), 0);
+    render_to(null_mut(), Some("* a"), None, None, None, 0);
     // SAFETY: the buffer of ours, freed once
     unsafe { g_object_unref(buf.cast()) };
 }
@@ -243,18 +243,17 @@ fn cursor_at(app: *mut AppData, line: c_int) {
     }
 }
 
-fn fold_state(app: *mut AppData, global: &mut c_int) -> *mut GHashTable {
-    // SAFETY: an AppData of ours; an int of ours
-    unsafe { org_fold_state(app, global).cast() }
+fn fold_state(app: *mut AppData) -> (Option<std::collections::HashSet<c_int>>, c_int) {
+    // SAFETY: an AppData of ours
+    unsafe { org_fold_state(app) }
 }
 
 fn show(app: *mut AppData, path: &PathBuf) {
     let text = read_file(path);
-    let mut global = 0;
-    let folded = fold_state(app, &mut global);
+    let (folded, global) = fold_state(app);
     // SAFETY: the app's buffer
     let buf = unsafe { (*app).buffer.cast() };
-    render_to(buf, Some(&text), path.to_str(), Some("doc.org"), folded, global);
+    render_to(buf, Some(&text), path.to_str(), Some("doc.org"), folded.as_ref(), global);
 }
 
 fn key(app: *mut AppData, keyval: c_int, state: c_uint) -> bool {
@@ -279,7 +278,7 @@ fn keys() {
     };
     show(app, &path);
     STALE.set(0);
-    let mut global = -1;
+    let mut global;
 
     // Space on the checkbox line toggles it in the file
     cursor_at(app, 1);
@@ -303,16 +302,15 @@ fn keys() {
     show(app, &path);
     cursor_at(app, 0);
     assert!(key(app, GDK_KEY_Tab, 0));
-    let folded = fold_state(app, &mut global);
-    assert!(!folded.is_null());
-    // SAFETY: the live table of the app; GINT_TO_POINTER(0)
-    assert!(unsafe { g_hash_table_contains(folded, null()) } != 0);
+    let folded;
+    (folded, global) = fold_state(app);
+    assert!(folded.expect("a fold state").contains(&0));
     assert_eq!(global, 0);
     assert!(key(app, GDK_KEY_Tab, GDK_SHIFT_MASK));
-    fold_state(app, &mut global);
+    global = fold_state(app).1;
     assert_eq!(global, 1);
     assert!(key(app, GDK_KEY_ISO_Left_Tab, 0));
-    fold_state(app, &mut global);
+    global = fold_state(app).1;
     assert_eq!(global, 2);
     // SAFETY: the app's buffer; NULL data
     unsafe {
@@ -320,7 +318,7 @@ fn keys() {
         g_object_set_data((*app).buffer.cast(), c"org_line_maps".as_ptr(), null_mut()); // no line known
     }
     assert!(key(app, GDK_KEY_Tab, 0));
-    fold_state(app, &mut global);
+    global = fold_state(app).1;
     assert_eq!(global, 0);
     assert!(!key(app, GDK_KEY_a, 0));
 

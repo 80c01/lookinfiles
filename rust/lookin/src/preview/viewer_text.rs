@@ -20,7 +20,7 @@ use crate::markup::markdown::ensure_markdown_tags;
 use crate::markup::markdown_parse::markdown_parse;
 use crate::markup::md_out::MdOut;
 use crate::markup::md_show::md_out_show;
-use crate::org::org_fold::org_fold_state_copy;
+use crate::org::org_fold::org_fold_state;
 use crate::org::org_render::org_render_parse;
 use crate::org::orgmode::orgmode_show;
 use crate::preview::preview_busy::{preview_busy_expect_slow, preview_busy_learn, preview_busy_show_then,
@@ -80,8 +80,8 @@ impl<T> Drop for Owned<T> {
 
 /// An Org preview's line maps (a GPtrArray of OrgLineInfo)
 type OrgLines = Owned<glib::GPtrArray>;
-/// A copy of the Org fold state (a GHashTable)
-type OrgFolded = Owned<glib::GHashTable>;
+/// A copy of the Org fold state (the lines folded by hand)
+type OrgFolded = Option<std::collections::HashSet<c_int>>;
 /// A copy of the fold state of the file (preview_folding_state())
 type Fold = Option<PreviewFold>;
 
@@ -351,7 +351,7 @@ fn text_preview_work(td: &mut TextPreviewTaskData, cancel: &gtk4::gio::Cancellab
                 // maps returned are ours
                 td.md = Some(unsafe {
                     org_render_parse(text.as_ptr(), td.full.as_ptr(), td.preview as c_int, td.name.as_ptr(), td.fsize,
-                                     td.org_folded.0, td.org_global_fold, &mut lines)
+                                     td.org_folded.as_ref(), td.org_global_fold, &mut lines)
                 });
                 td.org_lines = org_lines(lines);
             }
@@ -626,8 +626,7 @@ pub unsafe extern "C" fn load_file_content(app: *mut AppData, name: *const c_cha
     (*app).preview_cancellable = cancellable.clone().into_glib_ptr();
 
     let render_raw = preview_state_raw(app) != FALSE;
-    let mut org_global_fold = 0;
-    let org_folded: OrgFolded = Owned(org_fold_state_copy(app, &mut org_global_fold), glib::g_hash_table_unref); // for the worker
+    let (org_folded, org_global_fold) = org_fold_state(app); // a copy for the worker
     let name_c = crate::glib::cstring(crate::glib::cstr(name).unwrap_or_default());
     let full_c = crate::glib::cstring(crate::glib::cstr(full).unwrap_or_default());
     let mut td = Box::new(TextPreviewTaskData {

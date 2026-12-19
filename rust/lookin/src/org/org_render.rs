@@ -452,20 +452,20 @@ fn is_image_path(path: &[u8]) -> bool {
 
 /// Parse org_text (doc_path: the file, for relative pictures; is_preview:
 /// cut before the end, a banner says so with file_name and total_size).
-/// folded_lines: file lines of the headings folded by hand (set of
-/// GINT_TO_POINTER), or NULL; global_fold: ORG_GLOBAL_*. *line_maps gets a
+/// folded_lines: file lines of the headings folded by hand, if any;
+/// global_fold: ORG_GLOBAL_*. *line_maps gets a
 /// GPtrArray of OrgLineInfo (free with g_ptr_array_unref()).
 ///
 /// # Safety
 /// `org_text`, `doc_path`, `file_name` are NULL or C strings;
-/// `folded_lines` NULL or a GHashTable; `line_maps_out` a pointer to fill.
-pub unsafe extern "C" fn org_render_parse(
+/// `line_maps_out` a pointer to fill.
+pub unsafe fn org_render_parse(
     org_text: *const c_char,
     doc_path: *const c_char,
     is_preview: c_int,
     file_name: *const c_char,
     total_size: i64,
-    folded_lines: *mut gffi::GHashTable,
+    folded_lines: Option<&std::collections::HashSet<c_int>>,
     global_fold: c_int,
     line_maps_out: *mut *mut gffi::GPtrArray,
 ) -> Box<MdOut> {
@@ -506,8 +506,7 @@ pub unsafe extern "C" fn org_render_parse(
             }
             let is_folded = global_fold == ORG_GLOBAL_OVERVIEW
                 || global_fold == ORG_GLOBAL_CONTENTS
-                || (!folded_lines.is_null()
-                    && gffi::g_hash_table_contains(folded_lines, i as c_int as isize as *const c_void) != 0);
+                || folded_lines.is_some_and(|f| f.contains(&(i as c_int)));
             md_out_mark_source(&mut r.out.borrow_mut(), i as c_int);
             r.heading(r.line_info_new(line_maps, i), raw, hlevel, is_folded);
             if is_folded {
