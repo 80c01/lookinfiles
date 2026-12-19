@@ -5,6 +5,8 @@
 //! theme.css.
 //!
 
+#![forbid(unsafe_code)]
+
 use crate::theme::file_type_icons::FILE_TYPE_ICON_COLORS;
 use crate::theme::fonts::{fonts_expand, fonts_mark_base};
 use crate::theme::icon_sets::icon_sets_use;
@@ -22,7 +24,7 @@ use crate::theme::theme_store::THEME_DEFAULT_NAME;
 /// The global stylesheet
 const DATA: &str = include_str!("theme.css");
 
-/// A stylesheet added with theme_add_css(), kept to be reloaded with the
+/// A stylesheet added with theme_add_css_str(), kept to be reloaded with the
 /// palette's current values by theme_reload()
 struct Sheet {
     provider: gtk4::CssProvider,
@@ -59,17 +61,6 @@ fn add_sheet(css: &CStr, priority: u32) {
 /// css is copied: it is reloaded by theme_reload().
 pub fn theme_add_css_str(css: &CStr) {
     add_sheet(css, gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION);
-}
-
-/// theme_add_css_str() of a C string, for the callers not converted yet
-///
-/// # Safety
-/// `css` is NULL or a C string.
-#[no_mangle]
-pub unsafe extern "C" fn theme_add_css(css: *const std::ffi::c_char) {
-    if !css.is_null() {
-        theme_add_css_str(CStr::from_ptr(css));
-    }
 }
 
 /// Reload every stylesheet with the palette's current values (after
@@ -117,7 +108,7 @@ fn printerr(text: &[u8]) {
 }
 
 /// Install the global stylesheet (call once at startup); the sheets of
-/// theme_add_css() win over it, whenever they are added
+/// theme_add_css_str() win over it, whenever they are added
 pub extern "C" fn apply_panel_borders() {
     {
         let data = CString::new(DATA).unwrap_or_default();

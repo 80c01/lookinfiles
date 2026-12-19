@@ -7,9 +7,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 10561 | -9780 |
-| raw_ptr | 38798 | 14736 | -24062 |
-| extern_fn | 6957 | 2236 | -4721 |
+| unsafe | 20341 | 10559 | -9782 |
+| raw_ptr | 38798 | 14735 | -24063 |
+| extern_fn | 6957 | 2235 | -4722 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
 | transmute | 264 | 112 | -152 |
@@ -268,7 +268,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 142 modules of lay
 
 ## Step 5: widgets and features (layers 2 to 5): 55.1 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 327 modules above layer 1 since the crates of step 5 came in (27689 then, 12425 now). 92 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 327 modules above layer 1 since the crates of step 5 came in (27689 then, 12423 now). 93 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
@@ -296,7 +296,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 327 modules above 
 | sysmon/ | 3 | 0 | 310 | 308 |
 | tasks/ | 6 | 1 | 553 | 399 |
 | terminal/ | 6 | 0 | 741 | 516 |
-| theme/ | 5 | 2 | 244 | 88 |
+| theme/ | 5 | 3 | 244 | 86 |
 | tools/ | 2 | 1 | 14 | 14 |
 | vim/ | 14 | 12 | 405 | 19 |
 | widgets/ | 19 | 3 | 1493 | 571 |

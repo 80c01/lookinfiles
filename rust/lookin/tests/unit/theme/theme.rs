@@ -3,21 +3,20 @@
 //! user theme inheriting another, an unknown name falling back to the
 //! default with a message, the user's fonts), the global stylesheet on the
 //! widgets (framed buttons, file-type icon colours), a sheet of
-//! theme_add_css() winning over it even when added before, and
+//! theme_add_css_str() winning over it even when added before, and
 //! theme_reload() following a palette change. The config directory is a
 //! temporary one. Needs a display: skipped without one.
 
 use crate::support::display::{no_display, window};
-use crate::support::{cstr, iterate, owned, setenv, tmp_dir, Suite};
+use crate::support::{iterate, owned, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use lookin::theme::fonts::fonts_expand;
 use lookin::theme::palette::{palette_color, ROLES};
-use lookin::theme::theme::{apply_panel_borders, theme_add_css, theme_apply_saved, theme_reload};
+use lookin::theme::theme::{apply_panel_borders, theme_add_css_str, theme_apply_saved, theme_reload};
 use lookin::theme::theme_store::{theme_store_choice_path, theme_store_user_dir};
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int};
 use std::path::{Path, PathBuf};
-use std::ptr::null;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -170,12 +169,7 @@ fn sheets() {
         (dim, icon, framed, win)
     };
     // A module's sheet added before the global one still wins over it
-    let css = cstr("button.test-theme-sheet { color: @accent; }\n");
-    // SAFETY: a C string, then NULL
-    unsafe {
-        theme_add_css(css.as_ptr());
-        theme_add_css(null());
-    }
+    theme_add_css_str(c"button.test-theme-sheet { color: @accent; }\n");
     apply_panel_borders();
     spin(30);
     assert_eq!(color_of(dim), role_color(pal("accent")));
