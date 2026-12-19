@@ -40,7 +40,6 @@ const FLAG_HEADING_COLLAPSED: c_int = 0;
 const FLAG_OUTPUTS_HIDDEN: c_int = 1;
 const FLAG_SOURCE_HIDDEN: c_int = 2;
 const HEADING_COLLAPSED: &[u8] = b"jp-MarkdownHeadingCollapsed";
-use gtk4::glib::ffi::G_FILE_ERROR_INVAL as FILE_ERROR_INVAL;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum NodeType {
@@ -68,12 +67,6 @@ pub struct IpynbDoc {
     language: Option<std::ffi::CString>,
     extension: Option<std::ffi::CString>,
     kernel: Option<std::ffi::CString>,
-}
-
-extern "C" {
-    fn g_random_int() -> u32;
-    fn g_file_error_quark() -> u32;
-    fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
 }
 
 fn node_new(kind: NodeType, text: Option<&[u8]>) -> Node {
@@ -328,48 +321,43 @@ impl IpynbDoc {
     }
 }
 
-unsafe fn set_error(error: *mut *mut c_void, message: &[u8]) {
-    let m = cstring(message);
-    g_set_error_literal(error, g_file_error_quark(), FILE_ERROR_INVAL, m.as_ptr());
-}
-
-/// The JSON value in the len bytes of text, or None with error set
-///
-/// # Safety
-/// `text` is NULL or holds len bytes; `error` is NULL or a GError location.
-unsafe fn parse_json(text: *const c_char, len: usize, error: *mut *mut c_void) -> Option<Box<JsonValue>> {
-    let bytes: &[u8] = if text.is_null() || len == 0 { &[] } else { std::slice::from_raw_parts(text.cast(), len) };
-    match JsonValue::parse(bytes) {
-        Ok(v) => Some(v),
-        Err(message) => {
-            glib::set_gerror(error, glib::io_error(gtk4::gio::IOErrorEnum::InvalidData, &message));
-            None
+impl IpynbDoc {
+    /// The notebook in text (nbformat 4); Err: not JSON, or not a notebook
+    /// the tab can edit
+    pub fn parse(text: &[u8]) -> Result<Box<IpynbDoc>, gtk4::glib::Error> {
+        let json = JsonValue::parse(text).map_err(|message| glib::io_error(gtk4::gio::IOErrorEnum::InvalidData, &message))?;
+        let format = json.get(b"nbformat").map_or(0.0, JsonValue::number);
+        let cells = json.get(b"cells");
+        if json.kind() != JSON_OBJECT || cells.is_none_or(|c| c.kind() != JSON_ARRAY) || format != 4.0 {
+            return Err(gtk4::glib::Error::new(gtk4::glib::FileError::Inval,
+                                              &tr("Not a Jupyter notebook (nbformat 4)").to_string_lossy()));
         }
+        let mut doc = IpynbDoc { root: node_from_json(&json, None), next_key: 0, language: None, extension: None, kernel: None };
+        // Cells that are not objects cannot be edited: dropped
+        let list = doc.cells_mut();
+        list.children.retain(Node::is_object);
+        let mut key = 0;
+        for c in &mut list.children {
+            key += 1;
+            c.cell_key = key;
+        }
+        doc.next_key = key;
+        doc.read_kernel();
+        Ok(Box::new(doc))
     }
 }
 
 /// # Safety
 /// `text` holds len bytes; `error` is NULL or a GError location.
 pub unsafe extern "C" fn ipynb_doc_parse(text: *const c_char, len: usize, error: *mut *mut c_void) -> *mut IpynbDoc {
-    let Some(json) = parse_json(text, len, error) else { return null_mut() };
-    let format = json.get(b"nbformat").map_or(0.0, JsonValue::number);
-    let cells = json.get(b"cells");
-    if json.kind() != JSON_OBJECT || cells.is_none_or(|c| c.kind() != JSON_ARRAY) || format != 4.0 {
-        set_error(error, tr("Not a Jupyter notebook (nbformat 4)").as_bytes());
-        return null_mut();
+    let bytes: &[u8] = if text.is_null() || len == 0 { &[] } else { std::slice::from_raw_parts(text.cast(), len) };
+    match IpynbDoc::parse(bytes) {
+        Ok(doc) => Box::into_raw(doc),
+        Err(e) => {
+            glib::set_gerror(error, e);
+            null_mut()
+        }
     }
-    let mut doc = IpynbDoc { root: node_from_json(&json, None), next_key: 0, language: None, extension: None, kernel: None };
-    // Cells that are not objects cannot be edited: dropped
-    let list = doc.cells_mut();
-    list.children.retain(Node::is_object);
-    let mut key = 0;
-    for c in &mut list.children {
-        key += 1;
-        c.cell_key = key;
-    }
-    doc.next_key = key;
-    doc.read_kernel();
-    Box::into_raw(Box::new(doc))
 }
 
 pub extern "C" fn ipynb_doc_new() -> *mut IpynbDoc {
@@ -671,7 +659,7 @@ impl IpynbDoc {
     fn new_cell_id(&self) -> Vec<u8> {
         loop {
             // SAFETY: GLib's random generator
-            let id = format!("{:08x}", unsafe { g_random_int() }).into_bytes();
+            let id = format!("{:08x}", gtk4::glib::random_int()).into_bytes();
             let cells = self.cells().map_or(&[][..], |c| &c.children[..]);
             if !cells.iter().any(|c| c.get_string(b"id") == Some(&id[..])) {
                 return id;

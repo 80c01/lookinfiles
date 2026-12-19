@@ -677,7 +677,7 @@ pub(crate) fn rebuild(t: &IpynbTab) {
     let focus = t.focus_after.get().min(n.saturating_sub(1));
     set_current(t, focus);
     // SAFETY: the tab, alive (borrowed)
-    if unsafe { tab_shown(t) } && t.root.widget().is_some_and(|r| r.is_mapped()) {
+    if tab_shown(t) && t.root.widget().is_some_and(|r| r.is_mapped()) {
         ipynb_tab_focus_cell(t, focus);
     }
 }

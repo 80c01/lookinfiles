@@ -272,19 +272,23 @@ impl IpynbTab {
 
     /// The application's window (for its dialogs)
     pub fn window(&self) -> Option<gtk4::Window> {
-        let app = self.app.get();
-        if app.is_null() {
-            return None;
-        }
-        // SAFETY: the application outlives its tabs; its window is NULL or
-        // a live GtkWindow (step 6: AppData still raw)
-        unsafe { crate::widgets::dialog::window_of((*app).window).map(|w| (*w).clone()) }
+        app_window(self.app.get())
     }
 
     /// The tab for the handlers, which must not keep it alive
     pub fn weak(&self) -> std::rc::Weak<IpynbTab> {
         self.me.get().cloned().unwrap_or_default()
     }
+}
+
+/// The window of the application app (NULL: none)
+pub fn app_window(app: *mut AppData) -> Option<gtk4::Window> {
+    if app.is_null() {
+        return None;
+    }
+    // SAFETY: the application outlives its tabs; its window is NULL or a
+    // live GtkWindow (step 6: AppData still raw)
+    unsafe { crate::widgets::dialog::window_of((*app).window).map(|w| (*w).clone()) }
 }
 
 /// The notebook of the tab, owned by it
@@ -514,7 +518,7 @@ pub use crate::jupyter::ipynb_select::{
     ipynb_select_merge, ipynb_select_move, ipynb_select_paste, ipynb_select_undo_delete,
 };
 
-pub use crate::jupyter::ipynb_tab::{ipynb_tab_find, ipynb_tab_of, ipynb_tab_set_status, ipynb_tab_update_info};
+pub use crate::jupyter::ipynb_tab::{ipynb_tab_find_path, ipynb_tab_set_status, ipynb_tab_update_info};
 pub use crate::jupyter::ipynb_tab_cells::{
     ipynb_tab_focus_cell, ipynb_tab_insert_cell, ipynb_tab_queue_rebuild, ipynb_tab_rebuild_cells, ipynb_tab_refresh_cell,
     ipynb_tab_refresh_time, ipynb_tab_render_cell, ipynb_tab_track_focus,
@@ -604,7 +608,6 @@ pub unsafe fn tab_of_raw(root: *mut GtkWidget) -> *mut IpynbTab {
 
 impl Drop for IpynbTab {
     fn drop(&mut self) {
-        // SAFETY: the tab's last owner gone: its raw resources freed once
-        unsafe { crate::jupyter::ipynb_tab::tab_free(self) }
+        crate::jupyter::ipynb_tab::tab_free(self)
     }
 }

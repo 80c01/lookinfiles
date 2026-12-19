@@ -21,6 +21,7 @@ use gtk4::glib::translate::{from_glib_borrow, from_glib_none, Borrowed, ToGlibPt
 use gtk4::prelude::*;
 use std::ffi::{c_char, c_int};
 use std::ptr::null_mut;
+use std::rc::Rc;
 use std::time::Duration;
 
 type RawWidget = gtk4::ffi::GtkWidget;
@@ -317,10 +318,8 @@ pub fn ipynb_save_as(t: &IpynbTab) -> bool {
             continue;
         };
         let shown = path_display(t.app(), &path);
-        let c = crate::glib::cstring(path.as_bytes());
-        // SAFETY: the application, a C string
-        let open = unsafe { ipynb_tab_find(t.app(), c.as_ptr()) };
-        if !open.is_null() && !std::ptr::eq(open, t) {
+        let open = ipynb_tab_find_path(t.app(), path.as_bytes());
+        if open.is_some_and(|o| !std::ptr::eq(Rc::as_ptr(&o), t)) {
             problem = Some(printf_s("%s is open in another tab.", &shown));
         } else if vfs_file_test(path.as_bytes(), glib::ffi::G_FILE_TEST_IS_DIR as c_int) {
             problem = Some(printf_s("%s is a folder.", &shown));
