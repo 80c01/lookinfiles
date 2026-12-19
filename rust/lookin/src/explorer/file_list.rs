@@ -51,14 +51,6 @@ const EXPAND_ALL_MAX_ROWS: c_uint = 10000;
 
 type Row = *mut ExplorerRow;
 
-/// g_strcmp0() == 0
-///
-/// # Safety
-/// `a` and `b` NULL or C strings.
-pub(crate) unsafe fn same(a: *const c_char, b: *const c_char) -> bool {
-    gffi::g_strcmp0(a, b) == 0
-}
-
 // ---- The application (a raw pointer until step 6) -----------------------
 
 /// The application's fields, read at once (`app` the application: it

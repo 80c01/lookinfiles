@@ -25,7 +25,7 @@ use crate::explorer::explorer_tree::explorer_tree_toggle_expanded;
 use crate::explorer::file_actions::{file_action_new_file, file_action_new_folder, file_action_rename_selected,
                                     file_action_trash_selected};
 use crate::explorer::tree_nav::cancel_dir_scan;
-use crate::explorer::file_list::{cancel_git_status_scan, same, start_async_dir_scan, toggle_sidebar_view,
+use crate::explorer::file_list::{cancel_git_status_scan, start_async_dir_scan, toggle_sidebar_view,
                                  SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_GAMES,
                                  SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE};
 use crate::explorer::file_moves::file_moves_undo;
@@ -35,7 +35,7 @@ use crate::explorer::nav_history::{nav_history_back, nav_history_folder_changed,
                                    nav_history_selection};
 use crate::explorer::tree_nav::{explorer_set_view, select_row, tree_nav_selected};
 use crate::games::games::{games_activate_selected, games_refresh};
-use crate::glib::{Gboolean, FALSE, TRUE};
+use crate::glib::{self as g, Gboolean, FALSE, TRUE};
 use crate::notes::notes::notes_refresh;
 use crate::notes::notes_actions::notes_activate_selected;
 use crate::theme::text_style::{set_view_monospace, set_view_text_padding};
@@ -53,12 +53,14 @@ use crate::core::file_types::FILE_KIND_VIDEO;
 
 type Row = *mut ExplorerRow;
 
+/// The type of row is one of types (row a live row)
 unsafe fn type_is(row: Row, types: &[&CStr]) -> bool {
-    types.iter().any(|t| same((*row).type_, t.as_ptr()))
+    let ty = g::cstr((*row).type_);
+    types.iter().any(|t| ty == Some(t.to_bytes()))
 }
 
-unsafe fn reload_directory_with_selection(app: *mut AppData, new_dir: *const c_char, select_name: *const c_char) {
-    if !vfs_file_test(crate::glib::cstr(new_dir).unwrap_or_default(), FILE_TEST_IS_DIR) {
+unsafe fn reload_directory_with_selection(app: *mut AppData, new_dir: &[u8], select_name: Option<&[u8]>) {
+    if !vfs_file_test(new_dir, FILE_TEST_IS_DIR) {
         return;
     }
     if !(*app).preview_cancellable.is_null() {
@@ -69,9 +71,9 @@ unsafe fn reload_directory_with_selection(app: *mut AppData, new_dir: *const c_c
 
     // A copy: new_dir may be app->base_dir (or a string the reload frees,
     // such as a row's path), which is freed below before the scan reads it
-    let new_dir = gffi::g_strdup(new_dir);
+    let new_dir = new_dir.to_vec();
     let old_dir = (*app).base_dir;
-    (*app).base_dir = gffi::g_canonicalize_filename(new_dir, null());
+    (*app).base_dir = g::strdup(&g::canonicalize_filename(&new_dir, None));
     if (*app).switching_ws == FALSE {
         let sel = tree_nav_selected(app);
         nav_history_folder_changed(app, crate::glib::cstr(old_dir), crate::glib::cstr((*app).base_dir),
@@ -116,8 +118,7 @@ unsafe fn reload_directory_with_selection(app: *mut AppData, new_dir: *const c_c
     monitor_directory(app);
 
     // Scan directory asynchronously off the UI thread
-    start_async_dir_scan(app, CStr::from_ptr(new_dir).to_bytes(), None, crate::glib::cstr(select_name), false, false, false);
-    gffi::g_free(new_dir.cast());
+    start_async_dir_scan(app, &new_dir, None, select_name, false, false, false);
 }
 
 /// Navigate to a new directory (Enter / Backspace)
@@ -125,7 +126,7 @@ unsafe fn reload_directory_with_selection(app: *mut AppData, new_dir: *const c_c
 /// # Safety
 /// `app` the application, `new_dir` NULL or a C string.
 pub unsafe extern "C" fn reload_directory(app: *mut AppData, new_dir: *const c_char) {
-    reload_directory_with_selection(app, new_dir, null());
+    reload_directory_with_selection(app, g::cstr(new_dir).unwrap_or_default(), None);
 }
 
 /// Open a location: enter a directory, or enter a file's directory and
@@ -137,15 +138,12 @@ pub unsafe extern "C" fn navigate_to_path(app: *mut AppData, path: *const c_char
     if app.is_null() || path.is_null() {
         return;
     }
-    if vfs_file_test(crate::glib::cstr(path).unwrap_or_default(), FILE_TEST_IS_DIR) {
-        reload_directory_with_selection(app, path, null());
+    let path = CStr::from_ptr(path).to_bytes();
+    if vfs_file_test(path, FILE_TEST_IS_DIR) {
+        reload_directory_with_selection(app, path, None);
         return;
     }
-    let parent = gffi::g_path_get_dirname(path);
-    let base = gffi::g_path_get_basename(path);
-    reload_directory_with_selection(app, parent, base);
-    gffi::g_free(base.cast());
-    gffi::g_free(parent.cast());
+    reload_directory_with_selection(app, &g::dirname(path), Some(g::basename(path)));
 }
 
 /// Refresh the list while preserving selected entry and open expansions
@@ -192,17 +190,11 @@ pub unsafe extern "C" fn reveal_path_in_tree(app: *mut AppData, path: *const c_c
         return;
     }
     // Expand every folder between the root and the entry
-    let mut dir = gffi::g_path_get_dirname(path);
-    while !(*app).expanded_paths.is_null() && {
-        let d = CStr::from_ptr(dir).to_bytes();
-        d.len() > n && d.starts_with(base)
-    } {
-        gffi::g_hash_table_add((*app).expanded_paths, gffi::g_strdup(dir).cast());
-        let up = gffi::g_path_get_dirname(dir);
-        gffi::g_free(dir.cast());
-        dir = up;
+    let mut dir = g::dirname(p);
+    while !(*app).expanded_paths.is_null() && dir.len() > n && dir.starts_with(base) {
+        gffi::g_hash_table_add((*app).expanded_paths, g::strdup(&dir).cast());
+        dir = g::dirname(&dir);
     }
-    gffi::g_free(dir.cast());
     // Unlike a plain refresh, the revealed entry is previewed
     start_async_dir_scan(app, base, Some(p), None, false, true, false);
     app_emit(app, APP_EVENT_CHROME_CHANGED);
@@ -236,9 +228,8 @@ pub unsafe extern "C" fn check_listing(app: *mut AppData) {
 /// `app` the application.
 pub unsafe extern "C" fn refresh_listing(app: *mut AppData) {
     let row = tree_nav_selected(app);
-    let cur_path = if row.is_null() { null_mut() } else { gffi::g_strdup((*row).path) };
-    refresh_listing_with_path(app, cur_path);
-    gffi::g_free(cur_path.cast());
+    let cur_path = row.as_ref().map(|r| g::cstring(g::cstr(r.path).unwrap_or_default()));
+    refresh_listing_with_path(app, cur_path.as_ref().map_or(null(), |c| c.as_ptr()));
 }
 
 /// Toggle visibility of hidden files (dot-prefixed)
@@ -290,6 +281,8 @@ pub unsafe extern "C" fn toggle_games_view(app: *mut AppData) {
 /// # Safety
 /// `app` the application.
 pub unsafe extern "C" fn activate_selected_entry(app: *mut AppData) {
+    // A string of the row (NULL: empty), copied: the row may go away meanwhile
+    let row_text = |p: *const c_char| g::cstring(g::cstr(p).unwrap_or_default());
     let row = tree_nav_selected(app);
     if row.is_null() {
         return;
@@ -309,26 +302,20 @@ pub unsafe extern "C" fn activate_selected_entry(app: *mut AppData) {
     } else if type_is(row, &[c"dir"]) || archive_tree_row_is_archive(row) != FALSE || type_is(row, &[c"arc_dir"]) {
         explorer_tree_toggle_expanded((*app).tree, row);
     } else if type_is(row, &[c"arc_file"]) {
-        let cached = archive_tree_resolve(app, row);
-        if !cached.is_null() {
-            let name = gffi::g_strdup((*row).name);
-            editor_open_file(app, name, cached);
-            gffi::g_free(name.cast());
-            gffi::g_free(cached.cast());
+        if let Some(cached) = g::take(archive_tree_resolve(app, row)) {
+            let (name, cached) = (row_text((*row).name), g::cstring(&cached));
+            editor_open_file(app, name.as_ptr(), cached.as_ptr());
         }
     } else if type_is(row, &[c"file"]) && *(*row).path != 0 {
-        let kind = if same((*row).path, preview_state_path(app)) {
+        let kind = if g::cstr((*row).path) == g::cstr(preview_state_path(app)) {
             preview_state_kind(app)
         } else {
             file_kind_of_path(crate::glib::cstr((*row).path).unwrap_or_default(), crate::glib::cstr((*row).name).unwrap_or_default())
         };
         if kind == FILE_KIND_VIDEO {
             // A tab of its own, moved like an editor tab (Space plays it in the preview)
-            let name = gffi::g_strdup((*row).name);
-            let full = gffi::g_strdup((*row).path);
-            video_tab_open(app, name, full);
-            gffi::g_free(name.cast());
-            gffi::g_free(full.cast());
+            let (name, full) = (row_text((*row).name), row_text((*row).path));
+            video_tab_open(app, name.as_ptr(), full.as_ptr());
         } else if file_kind_is_media(kind) {
             if !(*app).viewer_box.is_null() && gtk::gtk_widget_get_visible((*app).viewer_box) == FALSE {
                 app_layout_begin(app);
@@ -340,11 +327,9 @@ pub unsafe extern "C" fn activate_selected_entry(app: *mut AppData) {
                 gtk::gtk_notebook_set_current_page((*app).notebook.cast(), 0);
             }
         } else {
-            let name = gffi::g_strdup((*row).name); // the row may go away while opening
-            let full = gffi::g_strdup((*row).path);
-            editor_open_file(app, name, full);
-            gffi::g_free(name.cast());
-            gffi::g_free(full.cast());
+            // copies: the row may go away while opening
+            let (name, full) = (row_text((*row).name), row_text((*row).path));
+            editor_open_file(app, name.as_ptr(), full.as_ptr());
         }
     }
 }
@@ -363,10 +348,9 @@ pub unsafe extern "C" fn on_row_activated(_tree: *mut c_void, row: Row, data: *m
 
 /// Run a file action, then refresh the tree selecting what it returned
 unsafe fn run_file_action(app: *mut AppData, action: unsafe extern "C" fn(*mut AppData) -> *mut c_char) {
-    let select = action(app);
-    if !select.is_null() {
-        refresh_listing_with_path(app, select);
-        gffi::g_free(select.cast());
+    if let Some(select) = g::take(action(app)) {
+        let select = g::cstring(&select);
+        refresh_listing_with_path(app, select.as_ptr());
     }
 }
 
@@ -412,8 +396,7 @@ unsafe fn walk_history(app: *mut AppData, back: bool, steps: c_uint) {
     } else {
         nav_history_forward(app)
     };
-    let dir = dir.map_or(null_mut(), |d| crate::glib::strdup(&d));
-    if dir.is_null() {
+    let Some(dir) = dir else {
         // English, as the C has them (not marked for translation)
         let text = if steps > 1 {
             c"That folder no longer exists"
@@ -424,19 +407,14 @@ unsafe fn walk_history(app: *mut AppData, back: bool, steps: c_uint) {
         };
         app_notice(app, text.as_ptr(), FALSE);
         return; // the view shown stays
-    }
+    };
     explorer_set_view(app, SIDEBAR_VIEW_FILES);
     // The entry selected when the folder was left; else, coming back to a
     // folder from one of its subfolders, that subfolder
-    let mut select = nav_history_selection(app, crate::glib::cstr(dir)).map_or(null_mut(), |s| crate::glib::strdup(&s));
-    let parent = gffi::g_path_get_dirname((*app).base_dir);
-    if select.is_null() && same(parent, dir) {
-        select = gffi::g_path_get_basename((*app).base_dir);
-    }
-    reload_directory_with_selection(app, dir, select);
-    gffi::g_free(select.cast());
-    gffi::g_free(parent.cast());
-    gffi::g_free(dir.cast());
+    let base = g::cstr((*app).base_dir).unwrap_or_default().to_vec();
+    let select = nav_history_selection(app, Some(dir.as_slice()))
+        .or_else(|| (g::dirname(&base) == dir).then(|| g::basename(&base).to_vec()));
+    reload_directory_with_selection(app, &dir, select.as_deref());
 }
 
 /// Shift+H (mouse back): the folder shown before in this workspace
@@ -483,12 +461,10 @@ pub unsafe extern "C" fn go_to_parent_directory(app: *mut AppData) {
         refresh_listing(app);
         return;
     }
-    let parent = gffi::g_path_get_dirname((*app).base_dir);
-    if !same(parent, (*app).base_dir) {
+    let Some(base) = g::cstr((*app).base_dir).map(<[u8]>::to_vec) else { return };
+    let parent = g::dirname(&base);
+    if parent != base {
         // Remember directory left to highlight it again in parent
-        let came_from = gffi::g_path_get_basename((*app).base_dir);
-        reload_directory_with_selection(app, parent, came_from);
-        gffi::g_free(came_from.cast());
+        reload_directory_with_selection(app, &parent, Some(g::basename(&base)));
     }
-    gffi::g_free(parent.cast());
 }
