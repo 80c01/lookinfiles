@@ -1,28 +1,20 @@
 //! Rendering helpers of Diff tabs (preview/diff_tab_render.rs): custom
 //! source line-number / change-bar gutters and split/unified buffer
-//! formatting. Used only by diff_tab.c.
-//!
-//! Written on the C API of GTK, as the C was.
+//! formatting. Used only by diff_tab.rs.
 
-use crate::formats::side_diff::{SideDiffDoc, SideDiffRow, SideDiffSpan};
+#![forbid(unsafe_code)]
+
+use crate::formats::side_diff::{SideDiffDoc, SideDiffSpan};
 use crate::gettext::tr;
-use crate::glib::{GArray, Gboolean};
 use crate::markup::html_tags::{tag_make, TagVal};
-use gtk4::glib::translate::from_glib_none;
 use crate::theme::palette::{palette_rgb, PAL_BG_BLOCK, PAL_BG_VIEW, PAL_DIFF_ADDED_BG, PAL_DIFF_REMOVED_BG,
                             PAL_FG_SUBTLE, PAL_GUTTER_ADDED, PAL_GUTTER_DELETED, PAL_GUTTER_MODIFIED};
-use gtk4::cairo::ffi as cairo;
-use gtk4::ffi as gtk;
-use gtk4::glib::gobject_ffi as gobject;
-use gtk4::pango::ffi as pango;
-use std::ffi::{c_int, c_uint, c_void, CStr};
-use std::ptr::null_mut;
-
-extern "C" {
-    fn pango_cairo_show_layout(cr: *mut c_void, layout: *mut c_void);
-    fn g_array_set_size(array: *mut GArray, length: c_uint) -> *mut GArray;
-    fn g_array_append_vals(array: *mut GArray, data: *const c_void, len: c_uint) -> *mut GArray;
-}
+use gtk4 as gtk;
+use gtk4::cairo;
+use gtk4::prelude::*;
+use std::cell::{Cell, RefCell};
+use std::ffi::{c_int, c_uint, CStr};
+use std::rc::{Rc, Weak};
 
 const DIFF_UNIFIED_CTX: c_uint = 3;
 const GUTTER_PAD_LEFT: c_int = 8;
@@ -32,37 +24,29 @@ const GUTTER_MIN_DIGITS: c_int = 2;
 
 use crate::formats::side_diff::{SIDE_DIFF_ADDED, SIDE_DIFF_EQUAL, SIDE_DIFF_MODIFIED, SIDE_DIFF_REMOVED};
 
-/// DiffGutterPane of the header
-#[repr(C)]
-pub struct DiffGutterPane {
-    /// Points to the owner's SideDiffDoc*
-    pub doc_ptr: *const *mut SideDiffDoc,
-    pub is_right: Gboolean,
-    pub area: *mut gtk::GtkWidget,
-    pub view: *mut gtk::GtkWidget,
-    pub buf: *mut gtk::GtkTextBuffer,
-    pub vadj: *mut gtk::GtkAdjustment,
-    pub width: c_int,
+/// The diff of a tab, shared by the tab and its gutters (None: no diff)
+pub type DiffDocRef = Rc<RefCell<Option<SideDiffDoc>>>;
+
+struct Gutter {
+    doc: DiffDocRef,
+    is_right: bool,
+    area: gtk::DrawingArea,
+    view: gtk::TextView,
+    width: Cell<c_int>,
 }
 
-unsafe fn rows<'a>(doc: *mut SideDiffDoc) -> &'a [SideDiffRow] {
-    &(*doc).rows
-}
-
-unsafe fn append<T>(a: *mut GArray, v: T) {
-    g_array_append_vals(a, (&v as *const T).cast(), 1);
-}
+/// The line-number and change-bar gutter of one side of a split diff
+pub struct DiffGutterPane(Rc<Gutter>);
 
 // ---------------------------------------------------------------------------
 // Custom source line-number + diff bar gutter
 // ---------------------------------------------------------------------------
 
-unsafe fn gutter_wanted_width(gp: *mut DiffGutterPane) -> c_int {
+fn gutter_wanted_width(gp: &Gutter) -> c_int {
     let mut max_line = 1;
-    let doc = if (*gp).doc_ptr.is_null() { null_mut() } else { *(*gp).doc_ptr };
-    if !doc.is_null() {
-        for r in rows(doc).iter().rev() {
-            let n = if (*gp).is_right != 0 { r.right_line } else { r.left_line };
+    if let Some(doc) = gp.doc.borrow().as_ref() {
+        for r in doc.rows.iter().rev() {
+            let n = if gp.is_right { r.right_line } else { r.left_line };
             if n > 0 {
                 max_line = n;
                 break;
@@ -76,76 +60,60 @@ unsafe fn gutter_wanted_width(gp: *mut DiffGutterPane) -> c_int {
         n /= 10;
     }
     digits = digits.max(GUTTER_MIN_DIGITS);
-    let layout = gtk::gtk_widget_create_pango_layout((*gp).view, c"0".as_ptr());
-    let mut digit_w = 0;
-    pango::pango_layout_get_pixel_size(layout, &mut digit_w, null_mut());
-    gobject::g_object_unref(layout.cast());
+    let (digit_w, _) = gp.view.create_pango_layout(Some("0")).pixel_size();
     GUTTER_PAD_LEFT + digits * digit_w.max(6) + GUTTER_PAD_RIGHT + GUTTER_BAR_WIDTH
 }
 
-/// # Safety
-/// `gp` NULL or a pane of diff_gutter_pane_init().
-pub unsafe extern "C" fn diff_gutter_pane_refresh(gp: *mut DiffGutterPane) {
-    if gp.is_null() || (*gp).area.is_null() || (*gp).view.is_null() {
-        return;
-    }
+fn refresh(gp: &Gutter) {
     let w = gutter_wanted_width(gp);
-    if w != (*gp).width {
-        (*gp).width = w;
-        gtk::gtk_drawing_area_set_content_width((*gp).area.cast(), w);
-        gtk::gtk_widget_set_size_request((*gp).area, w, -1);
+    if w != gp.width.get() {
+        gp.width.set(w);
+        gp.area.set_content_width(w);
+        gp.area.set_size_request(w, -1);
     }
-    gtk::gtk_widget_queue_draw((*gp).area);
+    gp.area.queue_draw();
 }
 
-unsafe fn source_role(cr: *mut cairo::cairo_t, role: usize) {
+fn source_role(cr: &cairo::Context, role: usize) {
     let (r, g, b) = palette_rgb(role as c_int);
-    cairo::cairo_set_source_rgb(cr, r, g, b);
+    cr.set_source_rgb(r, g, b);
 }
 
-unsafe fn fill_row(cr: *mut cairo::cairo_t, role: usize, x: f64, y: c_int, w: f64, h: c_int) {
+fn fill_row(cr: &cairo::Context, role: usize, x: f64, y: c_int, w: f64, h: c_int) {
     source_role(cr, role);
-    cairo::cairo_rectangle(cr, x, y as f64, w, h as f64);
-    cairo::cairo_fill(cr);
+    cr.rectangle(x, y as f64, w, h as f64);
+    let _ = cr.fill();
 }
 
-unsafe extern "C" fn gutter_draw(_area: *mut gtk::GtkDrawingArea, cr: *mut cairo::cairo_t, width: c_int, height: c_int,
-                                 data: *mut c_void) {
-    let gp = data as *mut DiffGutterPane;
-    if gp.is_null() || (*gp).view.is_null() {
-        return;
-    }
+fn gutter_draw(gp: &Gutter, cr: &cairo::Context, width: c_int, height: c_int) {
     source_role(cr, PAL_BG_VIEW);
-    cairo::cairo_paint(cr);
+    let _ = cr.paint();
 
-    let doc = if (*gp).doc_ptr.is_null() { null_mut() } else { *(*gp).doc_ptr };
-    if doc.is_null() || rows(doc).is_empty() {
+    let doc = gp.doc.borrow();
+    let Some(all) = doc.as_ref().map(|d| &d.rows).filter(|r| !r.is_empty()) else {
         return;
-    }
-    let all = rows(doc);
-    let view = (*gp).view as *mut gtk::GtkTextView;
+    };
+    let view = &gp.view;
+    let buf = view.buffer();
 
-    let mut vis: gtk4::gdk::ffi::GdkRectangle = std::mem::zeroed();
-    gtk::gtk_text_view_get_visible_rect(view, &mut vis);
-    let mut it: gtk::GtkTextIter = std::mem::zeroed();
-    gtk::gtk_text_view_get_line_at_y(view, &mut it, vis.y, null_mut());
-    let first = gtk::gtk_text_iter_get_line(&it);
-    let bottom = vis.y + vis.height;
+    let vis = view.visible_rect();
+    let (first_it, _) = view.line_at_y(vis.y());
+    let first = first_it.line();
+    let bottom = vis.y() + vis.height();
 
-    let layout = gtk::gtk_widget_create_pango_layout((*gp).view, c"".as_ptr());
+    let layout = view.create_pango_layout(Some(""));
     let (fg_r, fg_g, fg_b) = palette_rgb(PAL_FG_SUBTLE as c_int);
 
-    let is_right = (*gp).is_right != 0;
+    let is_right = gp.is_right;
     let mut line = first;
     while line < all.len() as c_int {
-        gtk::gtk_text_buffer_get_iter_at_line((*gp).buf, &mut it, line);
-        let (mut y, mut lh) = (0, 0);
-        gtk::gtk_text_view_get_line_yrange(view, &it, &mut y, &mut lh);
+        // (past the last line: the end, as gtk_text_buffer_get_iter_at_line())
+        let it = buf.iter_at_line(line).unwrap_or_else(|| buf.end_iter());
+        let (y, lh) = view.line_yrange(&it);
         if y > bottom {
             break;
         }
-        let mut wy = 0;
-        gtk::gtk_text_view_buffer_to_window_coords(view, gtk::GTK_TEXT_WINDOW_LEFT, 0, y, null_mut(), &mut wy);
+        let (_, wy) = view.buffer_to_window_coords(gtk::TextWindowType::Left, 0, y);
         if wy + lh < 0 || wy > height {
             line += 1;
             continue;
@@ -174,115 +142,120 @@ unsafe extern "C" fn gutter_draw(_area: *mut gtk::GtkDrawingArea, cr: *mut cairo
         }
 
         if src_line > 0 {
-            let num = crate::glib::cstring(src_line.to_string().as_bytes());
-            pango::pango_layout_set_text(layout, num.as_ptr(), -1);
-            let (mut tw, mut th) = (0, 0);
-            pango::pango_layout_get_pixel_size(layout, &mut tw, &mut th);
-            cairo::cairo_set_source_rgb(cr, fg_r, fg_g, fg_b);
-            cairo::cairo_move_to(cr, (width - GUTTER_BAR_WIDTH - GUTTER_PAD_RIGHT - tw) as f64,
-                                 wy as f64 + (lh - th) as f64 / 2.0);
-            pango_cairo_show_layout(cr.cast(), layout.cast());
+            layout.set_text(&src_line.to_string());
+            let (tw, th) = layout.pixel_size();
+            cr.set_source_rgb(fg_r, fg_g, fg_b);
+            cr.move_to((width - GUTTER_BAR_WIDTH - GUTTER_PAD_RIGHT - tw) as f64, wy as f64 + (lh - th) as f64 / 2.0);
+            pangocairo::functions::show_layout(cr, &layout);
         }
         line += 1;
     }
-    gobject::g_object_unref(layout.cast());
 }
 
-unsafe extern "C" fn on_gutter_vadj_changed(_adj: *mut gtk::GtkAdjustment, data: *mut c_void) {
-    let gp = data as *mut DiffGutterPane;
-    if !gp.is_null() && !(*gp).area.is_null() {
-        gtk::gtk_widget_queue_draw((*gp).area);
+impl DiffGutterPane {
+    /// The gutter of view (in scroll) drawing the lines of doc
+    pub fn new(doc: &DiffDocRef, view: &gtk::TextView, scroll: &gtk::ScrolledWindow, is_right: bool) -> Self {
+        let gp = Rc::new(Gutter { doc: doc.clone(), is_right, area: gtk::DrawingArea::new(), view: view.clone(),
+                                  width: Cell::new(0) });
+        let weak: Weak<Gutter> = Rc::downgrade(&gp);
+        gp.area.set_draw_func(move |_, cr, w, h| {
+            if let Some(gp) = weak.upgrade() {
+                gutter_draw(&gp, cr, w, h);
+            }
+        });
+        view.set_gutter(gtk::TextWindowType::Left, Some(&gp.area));
+        let vadj = scroll.vadjustment();
+        let weak = Rc::downgrade(&gp);
+        vadj.connect_value_changed(move |_| {
+            if let Some(gp) = weak.upgrade() {
+                gp.area.queue_draw();
+            }
+        });
+        let weak = Rc::downgrade(&gp);
+        vadj.connect_changed(move |_| {
+            if let Some(gp) = weak.upgrade() {
+                gp.area.queue_draw();
+            }
+        });
+        refresh(&gp);
+        DiffGutterPane(gp)
     }
-}
 
-unsafe fn connect(object: *mut c_void, signal: &CStr, data: *mut c_void) {
-    let handler = std::mem::transmute::<unsafe extern "C" fn(*mut gtk::GtkAdjustment, *mut c_void), unsafe extern "C" fn()>(
-        on_gutter_vadj_changed,
-    );
-    gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(handler), data, None, 0);
-}
+    /// Fit the width to the line numbers and draw again
+    pub fn refresh(&self) {
+        refresh(&self.0);
+    }
 
-/// # Safety
-/// `gp` a pane to fill; view a GtkTextView, buf its buffer, scroll its
-/// GtkScrolledWindow; doc_ptr outlives the pane.
-pub unsafe extern "C" fn diff_gutter_pane_init(gp: *mut DiffGutterPane, doc_ptr: *const *mut SideDiffDoc,
-                                               view: *mut gtk::GtkWidget, buf: *mut gtk::GtkTextBuffer,
-                                               scroll: *mut gtk::GtkWidget, is_right: Gboolean) {
-    (*gp).doc_ptr = doc_ptr;
-    (*gp).is_right = is_right;
-    (*gp).view = view;
-    (*gp).buf = buf;
-    (*gp).area = gtk::gtk_drawing_area_new();
-    gtk::gtk_drawing_area_set_draw_func((*gp).area.cast(), Some(gutter_draw), gp.cast(), None);
-    gtk::gtk_text_view_set_gutter(view.cast(), gtk::GTK_TEXT_WINDOW_LEFT, (*gp).area);
-    (*gp).vadj = gtk::gtk_scrolled_window_get_vadjustment(scroll.cast());
-    connect((*gp).vadj.cast(), c"value-changed", gp.cast());
-    connect((*gp).vadj.cast(), c"changed", gp.cast());
-    diff_gutter_pane_refresh(gp);
+    /// The drawing area
+    pub fn area(&self) -> gtk::DrawingArea {
+        self.0.area.clone()
+    }
+
+    /// Its width
+    pub fn width(&self) -> c_int {
+        self.0.width.get()
+    }
 }
 
 // ---------------------------------------------------------------------------
 // Split & Unified buffer rendering
 // ---------------------------------------------------------------------------
 
-unsafe fn ensure_diff_tags(buf: *mut gtk::GtkTextBuffer) {
+fn ensure_diff_tags(buf: &gtk::TextBuffer) {
     use TagVal::{I, S};
     const BOLD: i32 = 700; // PANGO_WEIGHT_BOLD
-    use gtk4::pango::ffi::PANGO_UNDERLINE_SINGLE as UNDERLINE_SINGLE;
-    tag_make(&from_glib_none(buf), c"diff-added", true, &[(c"paragraph-background", S(c"@diff_added_bg"))]);
-    tag_make(&from_glib_none(buf), c"diff-removed", true, &[(c"paragraph-background", S(c"@diff_removed_bg"))]);
-    tag_make(&from_glib_none(buf), c"diff-filler", true, &[(c"paragraph-background", S(c"@bg_block"))]);
-    tag_make(&from_glib_none(buf), c"diff-added-word", true,
+    const UNDERLINE_SINGLE: i32 = 1; // PANGO_UNDERLINE_SINGLE
+    tag_make(buf, c"diff-added", true, &[(c"paragraph-background", S(c"@diff_added_bg"))]);
+    tag_make(buf, c"diff-removed", true, &[(c"paragraph-background", S(c"@diff_removed_bg"))]);
+    tag_make(buf, c"diff-filler", true, &[(c"paragraph-background", S(c"@bg_block"))]);
+    tag_make(buf, c"diff-added-word", true,
              &[(c"foreground", S(c"@diff_added_fg")), (c"weight", I(BOLD)), (c"underline", I(UNDERLINE_SINGLE))]);
-    tag_make(&from_glib_none(buf), c"diff-removed-word", true,
+    tag_make(buf, c"diff-removed-word", true,
              &[(c"foreground", S(c"@diff_removed_fg")), (c"weight", I(BOLD)), (c"underline", I(UNDERLINE_SINGLE))]);
-    tag_make(&from_glib_none(buf), c"diff-hunk", true,
+    tag_make(buf, c"diff-hunk", true,
              &[(c"foreground", S(c"@diff_hunk_fg")), (c"paragraph-background", S(c"@diff_hunk_bg")),
                (c"weight", I(BOLD))]);
-    tag_make(&from_glib_none(buf), c"diff-subtle", true, &[(c"foreground", S(c"@fg_subtle"))]);
+    tag_make(buf, c"diff-subtle", true, &[(c"foreground", S(c"@fg_subtle"))]);
 }
 
-unsafe fn apply_line_tag(buf: *mut gtk::GtkTextBuffer, tag: &CStr, line: c_int) {
-    let mut s: gtk::GtkTextIter = std::mem::zeroed();
-    gtk::gtk_text_buffer_get_iter_at_line(buf, &mut s, line);
+fn apply_line_tag(buf: &gtk::TextBuffer, tag: &CStr, line: c_int) {
+    let s = buf.iter_at_line(line).unwrap_or_else(|| buf.end_iter());
     let mut e = s;
-    if gtk::gtk_text_iter_ends_line(&e) == 0 {
-        gtk::gtk_text_iter_forward_to_line_end(&mut e);
+    if !e.ends_line() {
+        e.forward_to_line_end();
     }
-    if gtk::gtk_text_iter_is_end(&e) == 0 {
-        gtk::gtk_text_iter_forward_char(&mut e);
+    if !e.is_end() {
+        e.forward_char();
     }
-    gtk::gtk_text_buffer_apply_tag_by_name(buf, tag.as_ptr(), &s, &e);
+    buf.apply_tag_by_name(&tag.to_string_lossy(), &s, &e);
 }
 
-unsafe fn apply_byte_spans(buf: *mut gtk::GtkTextBuffer, tag: &CStr, line: c_int, line_text: &[u8],
-                           spans: &[SideDiffSpan]) {
+fn apply_byte_spans(buf: &gtk::TextBuffer, tag: &CStr, line: c_int, line_text: &[u8], spans: &[SideDiffSpan]) {
+    let tag = tag.to_string_lossy();
     for sp in spans {
         if sp.start >= sp.end || sp.end as usize > line_text.len() {
             continue;
         }
         let cstart = crate::glib::utf8_strlen(&line_text[..sp.start as usize]);
         let cend = crate::glib::utf8_strlen(&line_text[..sp.end as usize]);
-        let mut s: gtk::GtkTextIter = std::mem::zeroed();
-        let mut e: gtk::GtkTextIter = std::mem::zeroed();
-        gtk::gtk_text_buffer_get_iter_at_line_offset(buf, &mut s, line, cstart as c_int);
-        gtk::gtk_text_buffer_get_iter_at_line_offset(buf, &mut e, line, cend as c_int);
-        gtk::gtk_text_buffer_apply_tag_by_name(buf, tag.as_ptr(), &s, &e);
+        let s = buf.iter_at_line_offset(line, cstart as c_int).unwrap_or_else(|| buf.end_iter());
+        let e = buf.iter_at_line_offset(line, cend as c_int).unwrap_or_else(|| buf.end_iter());
+        buf.apply_tag_by_name(&tag, &s, &e);
     }
 }
 
-unsafe fn set_text(buf: *mut gtk::GtkTextBuffer, text: &[u8]) {
-    gtk::gtk_text_buffer_set_text(buf, text.as_ptr().cast(), text.len() as c_int);
+/// The text of bytes put in a buffer (valid UTF-8 only)
+fn set_text(buf: &gtk::TextBuffer, text: &[u8]) {
+    buf.set_text(&String::from_utf8_lossy(text));
 }
 
-/// # Safety
-/// `doc` a SideDiffDoc; buffers of GTK; gutters NULL or initialized panes.
-pub unsafe extern "C" fn diff_render_split(doc: *mut SideDiffDoc, left_buf: *mut gtk::GtkTextBuffer,
-                                           right_buf: *mut gtk::GtkTextBuffer, left_gutter: *mut DiffGutterPane,
-                                           right_gutter: *mut DiffGutterPane) {
+/// The two sides of doc in their buffers, with their tags; the gutters
+/// refreshed
+pub fn diff_render_split(doc: &SideDiffDoc, left_buf: &gtk::TextBuffer, right_buf: &gtk::TextBuffer,
+                         left_gutter: Option<&DiffGutterPane>, right_gutter: Option<&DiffGutterPane>) {
     let mut ls: Vec<u8> = Vec::with_capacity(4096);
     let mut rs: Vec<u8> = Vec::with_capacity(4096);
-    for (i, r) in rows(doc).iter().enumerate() {
+    for (i, r) in doc.rows.iter().enumerate() {
         if i > 0 {
             ls.push(b'\n');
             rs.push(b'\n');
@@ -295,7 +268,7 @@ pub unsafe extern "C" fn diff_render_split(doc: *mut SideDiffDoc, left_buf: *mut
 
     ensure_diff_tags(left_buf);
     ensure_diff_tags(right_buf);
-    for (i, r) in rows(doc).iter().enumerate() {
+    for (i, r) in doc.rows.iter().enumerate() {
         let i = i as c_int;
         if r.kind == SIDE_DIFF_ADDED {
             apply_line_tag(left_buf, c"diff-filler", i);
@@ -310,8 +283,9 @@ pub unsafe extern "C" fn diff_render_split(doc: *mut SideDiffDoc, left_buf: *mut
             apply_byte_spans(right_buf, c"diff-added-word", i, &r.right_text, &r.right_spans);
         }
     }
-    diff_gutter_pane_refresh(left_gutter);
-    diff_gutter_pane_refresh(right_gutter);
+    for g in [left_gutter, right_gutter].into_iter().flatten() {
+        g.refresh();
+    }
 }
 
 /// "%5d" of printf
@@ -319,35 +293,39 @@ fn pad5(n: c_int) -> String {
     format!("{n:5}")
 }
 
-/// # Safety
-/// `doc` a SideDiffDoc; a buffer of GTK; three GArrays of guint, gint and
-/// gboolean.
-pub unsafe extern "C" fn diff_render_unified(doc: *mut SideDiffDoc, unified_buf: *mut gtk::GtkTextBuffer,
-                                             unified_hunks: *mut GArray, unified_src_lines: *mut GArray,
-                                             unified_src_right: *mut GArray) {
-    g_array_set_size(unified_hunks, 0);
-    g_array_set_size(unified_src_lines, 0);
-    g_array_set_size(unified_src_right, 0);
+/// The lines of a unified diff: where its hunks start, and the source
+/// line of each line, on the right side or the left
+#[derive(Default, Clone, Debug, PartialEq)]
+pub struct DiffUnified {
+    /// The line of each hunk header
+    pub hunks: Vec<c_uint>,
+    /// 1-based right (else left) source lines
+    pub src_lines: Vec<c_int>,
+    /// True: the right side; false: the left one
+    pub src_right: Vec<bool>,
+}
 
+/// The unified diff of doc in its buffer, with its tags; its lines
+pub fn diff_render_unified(doc: &SideDiffDoc, unified_buf: &gtk::TextBuffer) -> DiffUnified {
+    let mut u = DiffUnified::default();
     ensure_diff_tags(unified_buf);
-    let hunks = &(*doc).hunks;
+    let hunks = &doc.hunks;
     if hunks.is_empty() {
-        let text = tr("Files are identical.");
-        gtk::gtk_text_buffer_set_text(unified_buf, text.as_ptr(), -1);
+        unified_buf.set_text(&tr("Files are identical.").to_string_lossy());
         apply_line_tag(unified_buf, c"diff-subtle", 0);
-        return;
+        return u;
     }
 
-    let all = rows(doc);
+    let all = &doc.rows;
     let mut out: Vec<u8> = Vec::with_capacity(4096);
     let mut line_tags: Vec<c_int> = Vec::new();
     let n = all.len() as c_uint;
     let kind = |i: c_uint| all[i as usize].kind;
     // One unified line: its tag and its source line
-    let push = |line_tags: &mut Vec<c_int>, k: c_int, sl: c_int, sr: Gboolean| {
+    let push = |line_tags: &mut Vec<c_int>, u: &mut DiffUnified, k: c_int, sl: c_int, sr: bool| {
         line_tags.push(k);
-        append(unified_src_lines, sl);
-        append(unified_src_right, sr);
+        u.src_lines.push(sl);
+        u.src_right.push(sr);
     };
 
     let mut h = 0usize;
@@ -390,14 +368,14 @@ pub unsafe extern "C" fn diff_render_unified(doc: *mut SideDiffDoc, unified_buf:
             }
         }
 
-        append(unified_hunks, line_tags.len() as c_uint);
+        u.hunks.push(line_tags.len() as c_uint);
 
         if !out.is_empty() {
             out.push(b'\n');
         }
         out.extend_from_slice(format!("@@ -{l_first},{l_cnt} +{r_first},{r_cnt} @@").as_bytes());
         let zero_line = if r_first > 0 { r_first } else { l_first };
-        push(&mut line_tags, 1, zero_line, (r_first > 0) as Gboolean);
+        push(&mut line_tags, &mut u, 1, zero_line, r_first > 0);
 
         let mut i = win_start;
         while i < win_end {
@@ -405,7 +383,7 @@ pub unsafe extern "C" fn diff_render_unified(doc: *mut SideDiffDoc, unified_buf:
             if r.kind == SIDE_DIFF_EQUAL {
                 out.extend_from_slice(format!("\n{} {}   ", pad5(r.left_line), pad5(r.right_line)).as_bytes());
                 out.extend_from_slice(&r.right_text);
-                push(&mut line_tags, 0, r.right_line, 1);
+                push(&mut line_tags, &mut u, 0, r.right_line, true);
                 i += 1;
             } else {
                 let b_start = i;
@@ -417,7 +395,7 @@ pub unsafe extern "C" fn diff_render_unified(doc: *mut SideDiffDoc, unified_buf:
                     if cr.left_line > 0 {
                         out.extend_from_slice(format!("\n{}       - ", pad5(cr.left_line)).as_bytes());
                         out.extend_from_slice(&cr.left_text);
-                        push(&mut line_tags, 2, cr.left_line, 0);
+                        push(&mut line_tags, &mut u, 2, cr.left_line, false);
                     }
                 }
                 for j in b_start..i {
@@ -425,7 +403,7 @@ pub unsafe extern "C" fn diff_render_unified(doc: *mut SideDiffDoc, unified_buf:
                     if cr.right_line > 0 {
                         out.extend_from_slice(format!("\n      {} + ", pad5(cr.right_line)).as_bytes());
                         out.extend_from_slice(&cr.right_text);
-                        push(&mut line_tags, 3, cr.right_line, 1);
+                        push(&mut line_tags, &mut u, 3, cr.right_line, true);
                     }
                 }
             }
@@ -443,4 +421,5 @@ pub unsafe extern "C" fn diff_render_unified(doc: *mut SideDiffDoc, unified_buf:
             _ => {}
         }
     }
+    u
 }

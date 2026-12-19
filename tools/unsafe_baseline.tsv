@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	13353	20780	3708	0	0	164
+# total	13329	20712	3700	0	0	163
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	1	2	0	0	0	0
@@ -213,8 +213,7 @@ rust/lookin/src/org/org_fold.rs	7	18	5	0	0	0
 rust/lookin/src/org/org_render.rs	7	20	2	0	0	0
 rust/lookin/src/org/orgmode.rs	17	41	10	0	0	0
 rust/lookin/src/preview/browser.rs	57	72	24	0	0	0
-rust/lookin/src/preview/diff_tab.rs	67	176	39	0	0	0
-rust/lookin/src/preview/diff_tab_render.rs	18	52	8	0	0	1
+rust/lookin/src/preview/diff_tab.rs	64	165	39	0	0	0
 rust/lookin/src/preview/dir_preview.rs	19	23	2	0	0	0
 rust/lookin/src/preview/image_prefetch.rs	2	2	1	0	0	0
 rust/lookin/src/preview/pdf.rs	37	67	20	0	0	2
@@ -516,7 +515,7 @@ rust/lookin/tests/unit/org/org_render.rs	12	20	0	0	0	0
 rust/lookin/tests/unit/org/orgmode.rs	24	20	1	0	0	0
 rust/lookin/tests/unit/preview/browser.rs	59	21	7	0	0	0
 rust/lookin/tests/unit/preview/diff_tab.rs	92	34	2	0	0	0
-rust/lookin/tests/unit/preview/diff_tab_render.rs	30	17	0	0	0	0
+rust/lookin/tests/unit/preview/diff_tab_render.rs	27	12	0	0	0	0
 rust/lookin/tests/unit/preview/dir_preview.rs	38	11	0	0	0	0
 rust/lookin/tests/unit/preview/image_prefetch.rs	16	5	0	0	0	0
 rust/lookin/tests/unit/preview/pdf.rs	54	27	1	0	0	0

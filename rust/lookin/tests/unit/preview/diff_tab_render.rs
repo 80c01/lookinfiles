@@ -3,18 +3,18 @@
 //! kind, the word spans of a modified row, the spans out of range skipped),
 //! the unified render (hunk headers with their counts, the context around a
 //! change, nearby hunks merged, the source line of each line, "Files are
-//! identical." alone), the gutters (wider for more digits, NULL doc and NULL
-//! pane handled). Needs a display: skipped without one.
+//! identical." alone), the gutters (wider for more digits, each side's
+//! lines, no diff handled). Needs a display: skipped without one.
 
 use crate::support::display::no_display;
-use crate::support::garray::items;
 use crate::support::{cstr, iterate, owned, setenv, Suite};
 use gtk4::ffi as g;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
+use gtk4::prelude::*;
 use lookin::formats::side_diff::{side_diff_compute, SideDiffDoc, SideDiffRow, SideDiffSpan};
-use lookin::preview::diff_tab_render::{diff_gutter_pane_init, diff_gutter_pane_refresh, diff_render_split,
-                                       diff_render_unified, DiffGutterPane};
+use lookin::preview::diff_tab_render::{diff_render_split, diff_render_unified, DiffDocRef, DiffGutterPane,
+                                       DiffUnified};
 use std::ffi::{c_char, c_int, c_uint};
 use std::ptr::{null, null_mut};
 
@@ -57,6 +57,12 @@ fn rows_len(doc: *mut SideDiffDoc) -> usize {
 fn row(doc: *mut SideDiffDoc, i: usize) -> *mut SideDiffRow {
     // SAFETY: a live doc owning its rows
     unsafe { &mut (*doc).rows[i] }
+}
+
+/// The buffer as a gtk4-rs object
+fn rs(buf: Buf) -> gtk4::TextBuffer {
+    // SAFETY: a live buffer
+    unsafe { gtk4::glib::translate::from_glib_none(buf) }
 }
 
 fn new_buffer() -> Buf {
@@ -145,7 +151,7 @@ fn split() {
     let l = new_buffer();
     let r = new_buffer();
     // SAFETY: a doc and two buffers; no gutters
-    unsafe { diff_render_split(doc, l.cast(), r.cast(), null_mut(), null_mut()) };
+    unsafe { diff_render_split(&*doc, &rs(l), &rs(r), None, None) };
     let n = rows_len(doc);
     // SAFETY: live buffers
     unsafe {
@@ -227,7 +233,7 @@ fn split() {
         }
     }
     // SAFETY: as above
-    unsafe { diff_render_split(doc, l.cast(), r.cast(), null_mut(), null_mut()) };
+    unsafe { diff_render_split(&*doc, &rs(l), &rs(r), None, None) };
     assert_eq!(tagged(l, "diff-removed-word"), "a");
     // SAFETY: owned here, freed once
     unsafe {
@@ -237,35 +243,15 @@ fn split() {
     }
 }
 
-fn array<T>() -> *mut glib::GArray {
-    // SAFETY: a new array of T
-    unsafe { glib::g_array_new(0, 0, std::mem::size_of::<T>() as c_uint) }
-}
-
-fn at<T: Copy>(a: *mut glib::GArray, i: usize) -> T {
-    // SAFETY: a live GArray of T
-    unsafe { items::<T>(a)[i] }
-}
-
-fn len(a: *mut glib::GArray) -> c_uint {
-    // SAFETY: a live GArray
-    unsafe { (*a).len }
-}
-
 fn unified() {
     if no_display() {
         return;
     }
     let u = new_buffer();
-    let hunks = array::<c_uint>();
-    let lines = array::<c_int>();
-    let right = array::<glib::gboolean>();
-    let stale: c_int = 42;
-    // SAFETY: a live GArray of gint
-    unsafe { glib::g_array_append_vals(lines, (&stale as *const c_int).cast(), 1) };
+    let last = std::cell::RefCell::new(DiffUnified { src_lines: vec![42], ..DiffUnified::default() });
     let render = |doc: *mut SideDiffDoc| {
-        // SAFETY: a doc, a buffer and three arrays of the right types
-        unsafe { diff_render_unified(doc, u.cast(), hunks.cast(), lines.cast(), right.cast()) }
+        // SAFETY: a live doc
+        *last.borrow_mut() = diff_render_unified(unsafe { &*doc }, &rs(u));
     };
     let free = |doc: *mut SideDiffDoc| {
         // SAFETY: a doc of side_diff_compute(), freed once
@@ -277,8 +263,8 @@ fn unified() {
     render(doc);
     assert_eq!(text_of(u), "Files are identical.");
     assert!(has_tag(u, 0, 0, "diff-subtle"));
-    assert_eq!(len(hunks), 0);
-    assert_eq!(len(lines), 0);
+    assert_eq!(last.borrow().hunks.len() as c_uint, 0);
+    assert_eq!(last.borrow().src_lines.len() as c_uint, 0);
     free(doc);
 
     // One change in 20 lines: 3 lines of context each side
@@ -302,15 +288,15 @@ fn unified() {
          \x20  12    12   l12\n\
          \x20  13    13   l13"
     );
-    assert_eq!(len(hunks), 1);
-    assert_eq!(at::<c_uint>(hunks, 0), 0);
-    assert_eq!(len(lines), 9);
-    assert_eq!(len(right), 9);
+    assert_eq!(last.borrow().hunks.len() as c_uint, 1);
+    assert_eq!(last.borrow().hunks[0], 0);
+    assert_eq!(last.borrow().src_lines.len() as c_uint, 9);
+    assert_eq!(last.borrow().src_right.len() as c_uint, 9);
     let want_lines: [c_int; 9] = [7, 7, 8, 9, 10, 10, 11, 12, 13];
     let want_right: [glib::gboolean; 9] = [1, 1, 1, 1, 0, 1, 1, 1, 1];
     for i in 0..9 {
-        assert_eq!(at::<c_int>(lines, i), want_lines[i]);
-        assert_eq!(at::<glib::gboolean>(right, i), want_right[i]);
+        assert_eq!(last.borrow().src_lines[i], want_lines[i]);
+        assert_eq!((last.borrow().src_right[i] as glib::gboolean), want_right[i]);
     }
     assert!(has_tag(u, 0, 0, "diff-hunk"));
     assert!(has_tag(u, 4, 0, "diff-removed"));
@@ -330,9 +316,9 @@ fn unified() {
         }
         let doc = diff(&a, &b);
         render(doc);
-        assert_eq!(len(hunks), if gap == 6 { 1 } else { 2 });
+        assert_eq!(last.borrow().hunks.len() as c_uint, if gap == 6 { 1 } else { 2 });
         if gap == 7 {
-            assert_eq!(line_text(u, at::<c_uint>(hunks, 1) as c_int), "@@ -10,7 +10,7 @@");
+            assert_eq!(line_text(u, last.borrow().hunks[1] as c_int), "@@ -10,7 +10,7 @@");
         }
         free(doc);
     }
@@ -347,34 +333,31 @@ fn unified() {
     }
     let doc = diff(&a, &b);
     render(doc);
-    assert_eq!(len(hunks), 2);
-    let second = at::<c_uint>(hunks, 1);
+    assert_eq!(last.borrow().hunks.len() as c_uint, 2);
+    let second = last.borrow().hunks[1];
     assert_eq!(line_text(u, second as c_int), "@@ -17,7 +19,7 @@");
-    assert_eq!(at::<c_int>(lines, second as usize), 19);
-    assert_ne!(at::<glib::gboolean>(right, second as usize), 0);
+    assert_eq!(last.borrow().src_lines[second as usize], 19);
+    assert_ne!((last.borrow().src_right[second as usize] as glib::gboolean), 0);
     // Its first context line: right line 19 (left 17)
-    assert_eq!(at::<c_int>(lines, second as usize + 1), 19);
+    assert_eq!(last.borrow().src_lines[second as usize + 1], 19);
     free(doc);
 
     // Only added lines at the start: the hunk's line is the right one
     let doc = diff("x\n", "new\nx\n");
     render(doc);
     assert_eq!(text_of(u), "@@ -1,1 +1,2 @@\n          1 + new\n    1     2   x");
-    assert_eq!(at::<c_int>(lines, 0), 1);
-    assert_ne!(at::<glib::gboolean>(right, 0), 0);
+    assert_eq!(last.borrow().src_lines[0], 1);
+    assert_ne!((last.borrow().src_right[0] as glib::gboolean), 0);
     free(doc);
     // Only removed lines, nothing left: the left one
     let doc = diff("gone\n", "");
     render(doc);
-    assert_eq!(at::<c_int>(lines, 0), 1);
-    assert_eq!(at::<glib::gboolean>(right, 0), 0);
+    assert_eq!(last.borrow().src_lines[0], 1);
+    assert_eq!((last.borrow().src_right[0] as glib::gboolean), 0);
     free(doc);
 
     // SAFETY: owned here, freed once
     unsafe {
-        glib::g_array_unref(hunks);
-        glib::g_array_unref(lines);
-        glib::g_array_unref(right);
         gobject::g_object_unref(u.cast());
     }
 }
@@ -406,14 +389,13 @@ fn gutter() {
         g::gtk_window_set_child(win.cast(), scroll);
         let buf = g::gtk_text_view_get_buffer(view.cast());
         let other = new_buffer();
-        // The pane reads the doc through this pointer
-        let doc_ptr: *mut *mut SideDiffDoc = Box::into_raw(Box::new(null_mut()));
-        let mut gp: DiffGutterPane = std::mem::zeroed();
-        diff_gutter_pane_init(&mut gp, doc_ptr, view.cast(), buf.cast(), scroll.cast(), 1);
-        assert_ne!(gobject::g_type_check_instance_is_a(gp.area.cast(), g::gtk_drawing_area_get_type()), 0);
-        assert_ne!(g::gtk_widget_is_ancestor(gp.area.cast(), view), 0);
-        assert!(gp.vadj.cast() == g::gtk_scrolled_window_get_vadjustment(scroll.cast()));
-        assert_ne!(gp.is_right, 0);
+        // The pane reads the doc it shares with its tab
+        let doc_ref = DiffDocRef::default();
+        let view_rs: gtk4::TextView = gtk4::glib::translate::from_glib_none(view.cast::<g::GtkTextView>());
+        let scroll_rs: gtk4::ScrolledWindow = gtk4::glib::translate::from_glib_none(scroll.cast::<g::GtkScrolledWindow>());
+        let right_gp = DiffGutterPane::new(&doc_ref, &view_rs, &scroll_rs, true);
+        let area: *mut g::GtkWidget = gtk4::glib::translate::ToGlibPtr::to_glib_none(right_gp.area().upcast_ref::<gtk4::Widget>()).0;
+        assert_ne!(g::gtk_widget_is_ancestor(area, view), 0);
         // No doc: two digits
         let layout = g::gtk_widget_create_pango_layout(view, c"0".as_ptr());
         let mut digit: c_int = 0;
@@ -421,11 +403,11 @@ fn gutter() {
         gobject::g_object_unref(layout.cast());
         let digit = digit.max(6);
         // 8 before, the digits, 8 after, the 3-pixel bar
-        let two = gp.width;
+        let two = right_gp.width();
         assert_eq!(two, 8 + 2 * digit + 8 + 3);
-        assert_eq!(g::gtk_drawing_area_get_content_width(gp.area.cast()), two);
+        assert_eq!(g::gtk_drawing_area_get_content_width(area.cast()), two);
         let mut rw: c_int = 0;
-        g::gtk_widget_get_size_request(gp.area.cast(), &mut rw, null_mut());
+        g::gtk_widget_get_size_request(area, &mut rw, null_mut());
         assert_eq!(rw, two);
 
         // 1000 lines on the right: four digits; the left side's 1 line: two
@@ -433,31 +415,32 @@ fn gutter() {
         for i in 0..1000 {
             a.push_str(&format!("line {i}\n"));
         }
-        let doc = diff("x\n", &a);
-        *doc_ptr = doc;
+        *doc_ref.borrow_mut() = Some(side_diff_compute(b"x\n", a.as_bytes()));
         g::gtk_window_present(win.cast());
-        diff_render_split(doc, other.cast(), buf.cast(), null_mut(), &mut gp);
-        let four = gp.width;
+        diff_render_split(doc_ref.borrow().as_ref().unwrap(), &rs(other), &rs(buf), None, Some(&right_gp));
+        let four = right_gp.width();
         assert_eq!(four, 8 + 4 * digit + 8 + 3);
-        assert_eq!(g::gtk_drawing_area_get_content_width(gp.area.cast()), four);
-        gp.is_right = 0;
-        diff_gutter_pane_refresh(&mut gp);
-        assert_eq!(gp.width, two);
-        gp.is_right = 1;
-        diff_gutter_pane_refresh(&mut gp);
+        assert_eq!(g::gtk_drawing_area_get_content_width(area.cast()), four);
+        // The left side of the same view: two digits
+        let left_view: gtk4::TextView = gtk4::TextView::new();
+        let left_scroll = gtk4::ScrolledWindow::new();
+        left_scroll.set_child(Some(&left_view));
+        let left_gp = DiffGutterPane::new(&doc_ref, &left_view, &left_scroll, false);
+        assert_eq!(left_gp.width(), two);
+        right_gp.refresh();
+        assert_eq!(right_gp.width(), four);
         // Drawn while scrolling (nothing to check but no crash)
         spin(100);
-        g::gtk_adjustment_set_value(gp.vadj.cast(), 500.0);
+        scroll_rs.vadjustment().set_value(500.0);
         spin(100);
-        diff_gutter_pane_refresh(null_mut());
-        let mut empty: DiffGutterPane = std::mem::zeroed();
-        diff_gutter_pane_refresh(&mut empty);
-        assert_eq!(empty.width, 0);
+        // The diff gone: two digits again
+        *doc_ref.borrow_mut() = None;
+        right_gp.refresh();
+        assert_eq!(right_gp.width(), two);
 
         g::gtk_window_destroy(win.cast());
         spin(20);
-        side_diff_free(doc);
-        drop(Box::from_raw(doc_ptr));
+        drop(right_gp);
         gobject::g_object_unref(other.cast());
     }
 }

@@ -15,12 +15,12 @@ use crate::editor::editor_notebooks::{editor_add_page_like_file, editor_page_set
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::explorer::nav_keys::{nav_keys_lookup, PANEL_NEXT, PANEL_PREV, PENDING, PREFIX_NONE, TAB_CLOSE, TAB_NEXT,
                                 TAB_PREV};
-use crate::formats::side_diff::{side_diff_compute, SideDiffDoc, SideDiffRow};
+use crate::formats::side_diff::{side_diff_compute, SideDiffDoc};
 use crate::gettext::{tr, tr_static};
 use crate::git::git_mirror::git_mirror_head_blob;
 use crate::git::git_utils::git_read_head_blob;
 use crate::glib::{cstr, printf_s, strdup};
-use crate::preview::diff_tab_render::{diff_gutter_pane_init, diff_render_split, diff_render_unified, DiffGutterPane};
+use crate::preview::diff_tab_render::{diff_render_split, diff_render_unified, DiffDocRef, DiffGutterPane, DiffUnified};
 use crate::theme::icons::{icon_button_new, icon_image_new};
 use crate::theme::palette::{palette_color, PAL_DIFF_ADDED_FG, PAL_DIFF_REMOVED_FG, PAL_FG_SUBTLE};
 #[cfg(have_gsv)]
@@ -38,6 +38,7 @@ use std::ffi::{c_char, c_double, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicPtr, Ordering};
 use gtk4::gio::prelude::CancellableExt;
+use gtk4::glib::translate::from_glib_none;
 
 type Gboolean = glib::gboolean;
 
@@ -97,20 +98,16 @@ struct DiffTab {
     right_view: *mut GtkWidget,
     left_buf: *mut GtkTextBuffer,
     right_buf: *mut GtkTextBuffer,
-    left_gutter: DiffGutterPane,
-    right_gutter: DiffGutterPane,
+    left_gutter: Option<DiffGutterPane>,
+    right_gutter: Option<DiffGutterPane>,
     syncing_scroll: bool,
 
     // Unified view
     unified_scroll: *mut GtkWidget,
     unified_view: *mut GtkWidget,
     unified_buf: *mut GtkTextBuffer,
-    /// guint line indices in unified_buf
-    unified_hunks: *mut glib::GArray,
-    /// gint 1-based right (else left) source lines
-    unified_src_lines: *mut glib::GArray,
-    /// gboolean: TRUE if right side, FALSE if left
-    unified_src_right: *mut glib::GArray,
+    /// The lines of the unified diff shown
+    unified: DiffUnified,
 
     // Source configuration
     src_kind: c_int,
@@ -124,7 +121,7 @@ struct DiffTab {
     swapped: bool,
 
     // Computed diff & state
-    doc: *mut SideDiffDoc,
+    doc: DiffDocRef,
     /// 0-based index into doc->hunks, or -1
     current_hunk: c_int,
     cancellable: *mut gio::GCancellable,
@@ -141,23 +138,6 @@ unsafe fn connect<F: Copy>(object: *mut c_void, signal: &CStr, handler: F, data:
     gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(h), data, None, 0);
 }
 
-unsafe fn array<'a, T>(a: *mut glib::GArray) -> &'a [T] {
-    if a.is_null() || (*a).len == 0 {
-        return &[];
-    }
-    std::slice::from_raw_parts((*a).data as *const T, (*a).len as usize)
-}
-
-unsafe fn doc_rows<'a>(doc: *mut SideDiffDoc) -> &'a [SideDiffRow] {
-    &(*doc).rows
-}
-
-/// Frees a diff of side_diff_new() (NULL allowed)
-unsafe fn side_diff_free(doc: *mut SideDiffDoc) {
-    if !doc.is_null() {
-        drop(Box::from_raw(doc));
-    }
-}
 
 unsafe fn basename(path: *const c_char) -> Vec<u8> {
     let b = glib::g_path_get_basename(path);
@@ -272,12 +252,6 @@ unsafe extern "C" fn tab_free(data: *mut c_void) {
         gio::g_cancellable_cancel(dt.cancellable);
         gobject::g_object_unref(dt.cancellable.cast());
     }
-    if !dt.doc.is_null() {
-        side_diff_free(dt.doc);
-    }
-    glib::g_array_unref(dt.unified_hunks);
-    glib::g_array_unref(dt.unified_src_lines);
-    glib::g_array_unref(dt.unified_src_right);
     if !dt.tab_label.is_null() {
         gobject::g_object_unref(dt.tab_label.cast());
     }
@@ -338,13 +312,11 @@ unsafe fn is_unified_mode(dt: *mut DiffTab) -> bool {
 }
 
 /// The hunks of the mode shown (none without a diff in split mode)
-unsafe fn shown_hunks<'a>(dt: *mut DiffTab, unified: bool) -> &'a [c_uint] {
+unsafe fn shown_hunks(dt: *mut DiffTab, unified: bool) -> Vec<c_uint> {
     if unified {
-        array::<c_uint>((*dt).unified_hunks)
-    } else if !(*dt).doc.is_null() {
-        &(*(*dt).doc).hunks
+        (*dt).unified.hunks.clone()
     } else {
-        &[]
+        (*dt).doc.borrow().as_ref().map(|d| d.hunks.clone()).unwrap_or_default()
     }
 }
 
@@ -435,11 +407,8 @@ unsafe fn update_headers(dt: *mut DiffTab) {
     gtk::gtk_widget_set_visible((*dt).refresh_btn, ((*dt).src_kind != DIFF_SRC_TEXTS) as Gboolean);
 }
 
-unsafe fn apply_diff_result(dt: *mut DiffTab, doc: *mut SideDiffDoc, error_msg: *const c_char) {
-    if !(*dt).doc.is_null() {
-        side_diff_free((*dt).doc);
-        (*dt).doc = null_mut();
-    }
+unsafe fn apply_diff_result(dt: *mut DiffTab, doc: Option<SideDiffDoc>, error_msg: *const c_char) {
+    *(*dt).doc.borrow_mut() = None;
     (*dt).current_hunk = -1;
     update_headers(dt);
 
@@ -448,13 +417,15 @@ unsafe fn apply_diff_result(dt: *mut DiffTab, doc: *mut SideDiffDoc, error_msg: 
         gtk::gtk_text_buffer_set_text((*dt).left_buf, error_msg, -1);
         gtk::gtk_text_buffer_set_text((*dt).right_buf, error_msg, -1);
         gtk::gtk_text_buffer_set_text((*dt).unified_buf, error_msg, -1);
-        glib::g_array_set_size((*dt).unified_hunks, 0);
+        (*dt).unified.hunks.clear();
         update_hunk_ui(dt);
         return;
     }
+    let Some(doc) = doc else {
+        return;
+    };
 
-    (*dt).doc = doc;
-    let n_hunks = (*doc).hunks.len() as c_uint;
+    let n_hunks = doc.hunks.len() as c_uint;
     if n_hunks == 0 {
         gtk::gtk_label_set_text((*dt).stats_label.cast(), tr_static("Files are identical"));
     } else {
@@ -462,13 +433,13 @@ unsafe fn apply_diff_result(dt: *mut DiffTab, doc: *mut SideDiffDoc, error_msg: 
             c"<span foreground=\"%s\">+%u</span>  <span foreground=\"%s\">-%u</span>  <span foreground=\"%s\">· %u %s%s</span>"
                 .as_ptr(),
             palette_color(PAL_DIFF_ADDED_FG as c_int).as_ptr(),
-            (*doc).added,
+            doc.added,
             palette_color(PAL_DIFF_REMOVED_FG as c_int).as_ptr(),
-            (*doc).removed,
+            doc.removed,
             palette_color(PAL_FG_SUBTLE as c_int).as_ptr(),
             n_hunks,
             if n_hunks == 1 { tr_static("hunk") } else { tr_static("hunks") },
-            if (*doc).truncated { tr_static(" (truncated)") } else { c"".as_ptr() },
+            if doc.truncated { tr_static(" (truncated)") } else { c"".as_ptr() },
         );
         gtk::gtk_label_set_markup((*dt).stats_label.cast(), markup);
         glib::g_free(markup.cast());
@@ -478,9 +449,15 @@ unsafe fn apply_diff_result(dt: *mut DiffTab, doc: *mut SideDiffDoc, error_msg: 
         apply_buffer_language((*dt).left_buf, (*dt).lang_hint, 0);
         apply_buffer_language((*dt).right_buf, (*dt).lang_hint, 0);
     }
-    diff_render_split((*dt).doc, (*dt).left_buf, (*dt).right_buf, &mut (*dt).left_gutter, &mut (*dt).right_gutter);
-    diff_render_unified((*dt).doc, (*dt).unified_buf, (*dt).unified_hunks.cast(), (*dt).unified_src_lines.cast(),
-                        (*dt).unified_src_right.cast());
+    let (left_buf, right_buf, unified_buf) = (from_glib_none((*dt).left_buf), from_glib_none((*dt).right_buf),
+                                              from_glib_none((*dt).unified_buf));
+    diff_render_split(&doc, &left_buf, &right_buf, (*dt).left_gutter.as_ref(), (*dt).right_gutter.as_ref());
+    (*dt).unified = diff_render_unified(&doc, &unified_buf);
+    // Kept after the rendering, which reads the diff from the gutters
+    *(*dt).doc.borrow_mut() = Some(doc);
+    for g in [(*dt).left_gutter.as_ref(), (*dt).right_gutter.as_ref()].into_iter().flatten() {
+        g.refresh();
+    }
     update_hunk_ui(dt);
     if n_hunks > 0 {
         jump_to_hunk(dt, 0);
@@ -633,8 +610,8 @@ unsafe fn start_diff_load(dt: *mut DiffTab) {
                 return;
             }
             match result {
-                Ok(doc) => apply_diff_result(dt, Box::into_raw(Box::new(doc)), std::ptr::null()),
-                Err(e) => apply_diff_result(dt, null_mut(), crate::glib::cstring(&e).as_ptr()),
+                Ok(doc) => apply_diff_result(dt, Some(doc), std::ptr::null()),
+                Err(e) => apply_diff_result(dt, None, crate::glib::cstring(&e).as_ptr()),
             }
         }
     });
@@ -660,11 +637,11 @@ unsafe fn open_current_in_editor(dt: *mut DiffTab) {
         let mut it: gtk::GtkTextIter = std::mem::zeroed();
         gtk::gtk_text_buffer_get_iter_at_mark((*dt).unified_buf, &mut it, gtk::gtk_text_buffer_get_insert((*dt).unified_buf));
         let uline = gtk::gtk_text_iter_get_line(&it) as c_uint as usize;
-        let lines = array::<c_int>((*dt).unified_src_lines);
+        let lines = &(*dt).unified.src_lines;
         if uline < lines.len() {
             let sl = lines[uline];
-            let sr = array::<Gboolean>((*dt).unified_src_right).get(uline).copied().unwrap_or(0);
-            target = if sr != 0 && !rpath.is_null() {
+            let sr = (*dt).unified.src_right.get(uline).copied().unwrap_or(false);
+            target = if sr && !rpath.is_null() {
                 rpath
             } else if !lpath.is_null() {
                 lpath
@@ -673,8 +650,9 @@ unsafe fn open_current_in_editor(dt: *mut DiffTab) {
             };
             line = (sl - 1).max(0);
         }
-    } else if !(*dt).doc.is_null() && !doc_rows((*dt).doc).is_empty() {
-        let rows = doc_rows((*dt).doc);
+    } else if let Some(rows) = (*dt).doc.borrow().as_ref()
+                                                  .map(|d| d.rows.iter().map(|r| (r.left_line, r.right_line)).collect::<Vec<_>>())
+                                                  .filter(|r| !r.is_empty()) {
         let focus = gtk::gtk_window_get_focus((*(*dt).app).window);
         let on_left = focus == (*dt).left_view;
         let buf = if on_left { (*dt).left_buf } else { (*dt).right_buf };
@@ -684,13 +662,13 @@ unsafe fn open_current_in_editor(dt: *mut DiffTab) {
         let r = &rows[row_idx];
         if on_left && !lpath.is_null() {
             target = lpath;
-            line = if r.left_line > 0 { r.left_line - 1 } else { (r.right_line - 1).max(0) };
+            line = if r.0 > 0 { r.0 - 1 } else { (r.1 - 1).max(0) };
         } else if !rpath.is_null() {
             target = rpath;
-            line = if r.right_line > 0 { r.right_line - 1 } else { (r.left_line - 1).max(0) };
+            line = if r.1 > 0 { r.1 - 1 } else { (r.0 - 1).max(0) };
         } else if !lpath.is_null() {
             target = lpath;
-            line = if r.left_line > 0 { r.left_line - 1 } else { 0 };
+            line = if r.0 > 0 { r.0 - 1 } else { 0 };
         }
     }
     if target.is_null() {
@@ -886,15 +864,6 @@ unsafe fn bar_button(icon: &CStr, tip: *const c_char, handler: unsafe extern "C"
 unsafe fn diff_tab_create(app: *mut AppData, kind: c_int, title: *const c_char, left_label: *const c_char,
                           left_path: *const c_char, left_text: *const c_char, right_label: *const c_char,
                           right_path: *const c_char, right_text: *const c_char, lang_hint: *const c_char) {
-    let empty_gutter = || DiffGutterPane {
-        doc_ptr: std::ptr::null(),
-        is_right: 0,
-        area: null_mut(),
-        view: null_mut(),
-        buf: null_mut(),
-        vadj: null_mut(),
-        width: 0,
-    };
     let dt = Box::into_raw(Box::new(DiffTab {
         app,
         root: null_mut(),
@@ -918,15 +887,13 @@ unsafe fn diff_tab_create(app: *mut AppData, kind: c_int, title: *const c_char, 
         right_view: null_mut(),
         left_buf: null_mut(),
         right_buf: null_mut(),
-        left_gutter: empty_gutter(),
-        right_gutter: empty_gutter(),
+        left_gutter: None,
+        right_gutter: None,
         syncing_scroll: false,
         unified_scroll: null_mut(),
         unified_view: null_mut(),
         unified_buf: null_mut(),
-        unified_hunks: glib::g_array_new(0, 0, std::mem::size_of::<c_uint>() as c_uint),
-        unified_src_lines: glib::g_array_new(0, 0, std::mem::size_of::<c_int>() as c_uint),
-        unified_src_right: glib::g_array_new(0, 0, std::mem::size_of::<Gboolean>() as c_uint),
+        unified: DiffUnified::default(),
         src_kind: kind,
         left_label: glib::g_strdup(left_label),
         right_label: glib::g_strdup(right_label),
@@ -936,7 +903,7 @@ unsafe fn diff_tab_create(app: *mut AppData, kind: c_int, title: *const c_char, 
         right_text_init: glib::g_strdup(right_text),
         lang_hint: glib::g_strdup(lang_hint),
         swapped: false,
-        doc: null_mut(),
+        doc: DiffDocRef::default(),
         current_hunk: -1,
         cancellable: null_mut(),
         closed: false,
@@ -1008,14 +975,14 @@ unsafe fn diff_tab_create(app: *mut AppData, kind: c_int, title: *const c_char, 
     gtk::gtk_paned_set_shrink_start_child(d.paned.cast(), glib::GTRUE);
     gtk::gtk_paned_set_shrink_end_child(d.paned.cast(), glib::GTRUE);
 
-    let doc_ptr: *const *mut SideDiffDoc = &d.doc;
     let lbox = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
     d.left_hdr = header_new(left_label);
     gtk::gtk_box_append(lbox.cast(), d.left_hdr);
     d.left_view = make_diff_view(&mut d.left_buf, dt);
     d.left_scroll = scroll_new(d.left_view);
     gtk::gtk_box_append(lbox.cast(), d.left_scroll);
-    diff_gutter_pane_init(&mut d.left_gutter, doc_ptr, d.left_view, d.left_buf, d.left_scroll, glib::GFALSE);
+    d.left_gutter = Some(DiffGutterPane::new(&d.doc, &from_glib_none(d.left_view.cast::<gtk::GtkTextView>()),
+                                             &from_glib_none(d.left_scroll.cast::<gtk::GtkScrolledWindow>()), false));
 
     let rbox = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
     d.right_hdr = header_new(right_label);
@@ -1023,7 +990,8 @@ unsafe fn diff_tab_create(app: *mut AppData, kind: c_int, title: *const c_char, 
     d.right_view = make_diff_view(&mut d.right_buf, dt);
     d.right_scroll = scroll_new(d.right_view);
     gtk::gtk_box_append(rbox.cast(), d.right_scroll);
-    diff_gutter_pane_init(&mut d.right_gutter, doc_ptr, d.right_view, d.right_buf, d.right_scroll, glib::GTRUE);
+    d.right_gutter = Some(DiffGutterPane::new(&d.doc, &from_glib_none(d.right_view.cast::<gtk::GtkTextView>()),
+                                              &from_glib_none(d.right_scroll.cast::<gtk::GtkScrolledWindow>()), true));
 
     type Scroll = unsafe extern "C" fn(*mut gtk::GtkAdjustment, *mut c_void);
     connect(gtk::gtk_scrolled_window_get_vadjustment(d.left_scroll.cast()).cast(), c"value-changed",
