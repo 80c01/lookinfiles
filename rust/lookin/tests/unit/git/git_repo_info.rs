@@ -2,10 +2,10 @@
 //! temporary folder with libgit2 (no git program); libgit2 looks for the
 //! system, XDG and global files there only.
 
-use crate::support::{borrowed, cstr, tmp_dir, Suite};
+use crate::support::{tmp_dir, Suite};
+use git2::ConfigLevel;
 use lookin::git::git_repo_info::*;
-use std::ffi::{c_char, c_int, c_uint, c_void, CString};
-use std::ptr::{null, null_mut};
+use std::ffi::{c_int, CString};
 
 pub const SUITE: Suite = Suite {
     name: "git_repo_info",
@@ -17,59 +17,6 @@ pub const SUITE: Suite = Suite {
 // GitConfigLevel (git_repo_info.rs)
 const GIT_CONFIG_GLOBAL: c_int = 1;
 const GIT_CONFIG_REPOSITORY: c_int = 2;
-
-// libgit2 (git2.h); a git_oid in a buffer large enough for any hash
-type Oid = [u8; 64];
-/// GIT_OPT_SET_SEARCH_PATH (git2/common.h)
-const GIT_OPT_SET_SEARCH_PATH: c_int = 5;
-// git_config_level_t (git2/config.h)
-const GIT_CONFIG_LEVEL_SYSTEM: c_int = 2;
-const GIT_CONFIG_LEVEL_XDG: c_int = 3;
-const GIT_CONFIG_LEVEL_GLOBAL: c_int = 4;
-extern "C" {
-    fn git_libgit2_init() -> c_int;
-    fn git_libgit2_shutdown() -> c_int;
-    fn git_libgit2_opts(option: c_int, ...) -> c_int;
-    fn git_repository_init(out: *mut *mut c_void, path: *const c_char, is_bare: c_uint) -> c_int;
-    fn git_repository_free(repo: *mut c_void);
-    fn git_repository_index(out: *mut *mut c_void, repo: *mut c_void) -> c_int;
-    fn git_repository_config(out: *mut *mut c_void, repo: *mut c_void) -> c_int;
-    fn git_repository_head(out: *mut *mut c_void, repo: *mut c_void) -> c_int;
-    fn git_config_set_string(cfg: *mut c_void, name: *const c_char, value: *const c_char) -> c_int;
-    fn git_config_set_bool(cfg: *mut c_void, name: *const c_char, value: c_int) -> c_int;
-    fn git_config_free(cfg: *mut c_void);
-    fn git_remote_create(out: *mut *mut c_void, repo: *mut c_void, name: *const c_char, url: *const c_char) -> c_int;
-    fn git_remote_set_pushurl(repo: *mut c_void, remote: *const c_char, url: *const c_char) -> c_int;
-    fn git_remote_free(remote: *mut c_void);
-    fn git_reference_create(out: *mut *mut c_void, repo: *mut c_void, name: *const c_char, id: *const Oid, force: c_int, log: *const c_char) -> c_int;
-    fn git_reference_free(r: *mut c_void);
-    fn git_branch_name(out: *mut *const c_char, r: *const c_void) -> c_int;
-    fn git_branch_set_upstream(branch: *mut c_void, upstream: *const c_char) -> c_int;
-    fn git_branch_create(out: *mut *mut c_void, repo: *mut c_void, name: *const c_char, target: *const c_void, force: c_int) -> c_int;
-    fn git_commit_lookup(out: *mut *mut c_void, repo: *mut c_void, id: *const Oid) -> c_int;
-    fn git_commit_free(c: *mut c_void);
-    fn git_index_write_tree(out: *mut Oid, index: *mut c_void) -> c_int;
-    fn git_index_free(index: *mut c_void);
-    fn git_tree_lookup(out: *mut *mut c_void, repo: *mut c_void, id: *const Oid) -> c_int;
-    fn git_tree_free(tree: *mut c_void);
-    fn git_signature_new(out: *mut *mut c_void, name: *const c_char, email: *const c_char, time: i64, offset: c_int) -> c_int;
-    fn git_signature_free(sig: *mut c_void);
-    fn git_revparse_single(out: *mut *mut c_void, repo: *mut c_void, spec: *const c_char) -> c_int;
-    fn git_object_free(obj: *mut c_void);
-    #[allow(clippy::too_many_arguments)]
-    fn git_commit_create(
-        id: *mut Oid,
-        repo: *mut c_void,
-        update_ref: *const c_char,
-        author: *const c_void,
-        committer: *const c_void,
-        encoding: *const c_char,
-        message: *const c_char,
-        tree: *const c_void,
-        parent_count: usize,
-        parents: *const *const c_void,
-    ) -> c_int;
-}
 
 fn mask(url: Option<&str>) -> String {
     String::from_utf8(git_mask_url(url.unwrap_or_default().as_bytes())).unwrap()
@@ -107,25 +54,18 @@ fn secret_keys() {
     assert!(!secret(None));
 }
 
-/// An empty commit on HEAD; its id in *id
-fn commit(repo: *mut c_void, id: &mut Oid) {
-    // SAFETY: a repository; the objects made are freed here
-    unsafe {
-        let (mut index, mut tree, mut sig, mut parent) = (null_mut(), null_mut(), null_mut(), null_mut());
-        let mut tree_id: Oid = [0; 64];
-        assert_eq!(git_repository_index(&mut index, repo), 0);
-        assert_eq!(git_index_write_tree(&mut tree_id, index), 0);
-        assert_eq!(git_tree_lookup(&mut tree, repo, &tree_id), 0);
-        assert_eq!(git_signature_new(&mut sig, c"T".as_ptr(), c"t@example.org".as_ptr(), 1700000000, 0), 0);
-        let n = if git_revparse_single(&mut parent, repo, c"HEAD".as_ptr()) == 0 { 1 } else { 0 };
-        let parents = [parent as *const c_void];
-        assert_eq!(git_commit_create(id, repo, c"HEAD".as_ptr(), sig, sig, null(), c"c".as_ptr(), tree, n, parents.as_ptr()), 0);
-        git_object_free(parent);
-        git_signature_free(sig);
-        git_tree_free(tree);
-        git_index_free(index);
-    }
+/// An empty commit on HEAD, its id
+fn commit(repo: &git2::Repository) -> git2::Oid {
+    let tree_id = repo.index().unwrap().write_tree().unwrap();
+    let tree = repo.find_tree(tree_id).unwrap();
+    let sig = git2::Signature::new("T", "t@example.org", &git2::Time::new(1700000000, 0)).unwrap();
+    let parent = repo.revparse_single("HEAD").ok().map(|o| o.peel_to_commit().unwrap());
+    let parents: Vec<&git2::Commit> = parent.iter().collect();
+    repo.commit(Some("HEAD"), &sig, &sig, "c", &tree, &parents).unwrap()
 }
+
+/// The levels whose files libgit2 looks for in its search path
+const SEARCHED: [ConfigLevel; 3] = [ConfigLevel::System, ConfigLevel::XDG, ConfigLevel::Global];
 
 fn text<'a>(p: impl Into<Option<&'a CString>>) -> Option<&'a str> {
     p.into().map(|p| p.to_str().unwrap())
@@ -140,61 +80,43 @@ fn branch<'a>(info: &'a GitRepoInfo, name: &str) -> Option<&'a GitBranchState> {
 }
 
 fn read() {
-    // SAFETY (the calls of the case): libgit2 initialized for the case; the
-    // repository and objects of the case, freed here
-    unsafe {
-        git_libgit2_init();
-        let tmp = tmp_dir("git_repo_info_XXXXXX");
-        let home = tmp.join("home");
-        let dir = tmp.join("repo");
-        std::fs::create_dir(&home).unwrap();
-        let h = cstr(home.to_str().unwrap());
-        // libgit2 looks for the system, XDG and global configs in home only
-        assert_eq!(git_libgit2_opts(GIT_OPT_SET_SEARCH_PATH, GIT_CONFIG_LEVEL_SYSTEM, h.as_ptr()), 0);
-        assert_eq!(git_libgit2_opts(GIT_OPT_SET_SEARCH_PATH, GIT_CONFIG_LEVEL_XDG, h.as_ptr()), 0);
-        assert_eq!(git_libgit2_opts(GIT_OPT_SET_SEARCH_PATH, GIT_CONFIG_LEVEL_GLOBAL, h.as_ptr()), 0);
-        let global = home.join(".gitconfig");
-        std::fs::write(&global, "[user]\n\tname = Global Name\n\temail = me@global.org\n[github]\n\ttoken = abc123\n").unwrap();
+    let tmp = tmp_dir("git_repo_info_XXXXXX");
+    let home = tmp.join("home");
+    let dir = tmp.join("repo");
+    std::fs::create_dir(&home).unwrap();
+    // libgit2 looks for the system, XDG and global configs in home only
+    for level in SEARCHED {
+        // SAFETY: no other thread uses libgit2 in this suite
+        unsafe { git2::opts::set_search_path(level, &home) }.unwrap();
+    }
+    let global = home.join(".gitconfig");
+    std::fs::write(&global, "[user]\n\tname = Global Name\n\temail = me@global.org\n[github]\n\ttoken = abc123\n").unwrap();
+    {
+        let repo = git2::Repository::init(&dir).unwrap();
+        let mut cfg = repo.config().unwrap();
+        cfg.set_str("user.email", "me@work.org").unwrap();
+        cfg.set_bool("commit.gpgsign", true).unwrap();
+        drop(cfg);
 
-        let mut repo = null_mut();
-        let d = cstr(dir.to_str().unwrap());
-        assert_eq!(git_repository_init(&mut repo, d.as_ptr(), 0), 0);
-        let mut cfg = null_mut();
-        assert_eq!(git_repository_config(&mut cfg, repo), 0);
-        assert_eq!(git_config_set_string(cfg, c"user.email".as_ptr(), c"me@work.org".as_ptr()), 0);
-        assert_eq!(git_config_set_bool(cfg, c"commit.gpgsign".as_ptr(), 1), 0);
-        git_config_free(cfg);
-
-        let mut remote = null_mut();
-        assert_eq!(git_remote_create(&mut remote, repo, c"origin".as_ptr(), c"https://me:pw@host/x.git".as_ptr()), 0);
-        assert_eq!(git_remote_set_pushurl(repo, c"origin".as_ptr(), c"ssh://git@host/x.git".as_ptr()), 0);
-        git_remote_free(remote);
+        repo.remote("origin", "https://me:pw@host/x.git").unwrap();
+        repo.remote_set_pushurl("origin", Some("ssh://git@host/x.git")).unwrap();
 
         // main: one commit ahead of origin/main; old: upstream gone; solo: none
-        let (mut first, mut second): (Oid, Oid) = ([0; 64], [0; 64]);
-        commit(repo, &mut first);
-        let mut r = null_mut();
-        assert_eq!(git_reference_create(&mut r, repo, c"refs/remotes/origin/main".as_ptr(), &first, 0, null()), 0);
-        git_reference_free(r);
-        commit(repo, &mut second);
-        let mut head = null_mut();
-        assert_eq!(git_repository_head(&mut head, repo), 0);
-        let mut head_name: *const c_char = null();
-        assert_eq!(git_branch_name(&mut head_name, head), 0);
-        let main_name = borrowed(head_name).unwrap().to_string();
-        assert_eq!(git_branch_set_upstream(head, c"origin/main".as_ptr()), 0);
-        git_reference_free(head);
-        let mut c = null_mut();
-        assert_eq!(git_commit_lookup(&mut c, repo, &first), 0);
-        assert_eq!(git_branch_create(&mut r, repo, c"old".as_ptr(), c, 0), 0);
-        git_reference_free(r);
-        assert_eq!(git_branch_create(&mut r, repo, c"solo".as_ptr(), c, 0), 0);
-        git_reference_free(r);
-        git_commit_free(c);
-        assert_eq!(git_repository_config(&mut cfg, repo), 0);
-        assert_eq!(git_config_set_string(cfg, c"branch.old.remote".as_ptr(), c"origin".as_ptr()), 0);
-        assert_eq!(git_config_set_string(cfg, c"branch.old.merge".as_ptr(), c"refs/heads/old".as_ptr()), 0);
-        git_config_free(cfg);
+        let first = commit(&repo);
+        repo.reference("refs/remotes/origin/main", first, false, "").unwrap();
+        commit(&repo);
+        let mut head = git2::Branch::wrap(repo.head().unwrap());
+        let main_name = head.name().unwrap().unwrap().to_string();
+        head.set_upstream(Some("origin/main")).unwrap();
+        drop(head);
+        let c = repo.find_commit(first).unwrap();
+        repo.branch("old", &c, false).unwrap();
+        repo.branch("solo", &c, false).unwrap();
+        drop(c);
+        let mut cfg = repo.config().unwrap();
+        cfg.set_str("branch.old.remote", "origin").unwrap();
+        cfg.set_str("branch.old.merge", "refs/heads/old").unwrap();
+        drop(cfg);
 
         let infop = git_repo_info_read(dir.to_str().unwrap().as_bytes());
         assert!(infop.is_some());
@@ -253,9 +175,11 @@ fn read() {
         assert!(text(&info.repo_config).unwrap().ends_with("config"));
         assert_eq!(text(info.global_config.as_ref()), global.to_str());
 
-        git_repository_free(repo);
-        assert!(git_repo_info_read(home.to_str().unwrap().as_bytes()).is_none());
-        std::fs::remove_dir_all(&tmp).unwrap();
-        git_libgit2_shutdown();
+    }
+    assert!(git_repo_info_read(home.to_str().unwrap().as_bytes()).is_none());
+    std::fs::remove_dir_all(&tmp).unwrap();
+    for level in SEARCHED {
+        // SAFETY: no other thread uses libgit2 in this suite
+        unsafe { git2::opts::reset_search_path(level) }.unwrap();
     }
 }

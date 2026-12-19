@@ -112,7 +112,7 @@ unsafe fn new_grid() -> *mut Widget {
 
 /// "(Global)": where a setting comes from
 unsafe fn level_note(level: c_int) -> *mut c_char {
-    glib::g_strdup_printf(c"(%s)".as_ptr(), git_config_level_title(level))
+    glib::g_strdup_printf(c"(%s)".as_ptr(), git_config_level_title(level).as_ptr())
 }
 
 unsafe fn identity_row(v: &GitRepoView, row: c_int, key: *const c_char, value: *const c_char, level: c_int) {
@@ -260,7 +260,7 @@ unsafe fn show_config(v: &GitRepoView) {
         let key = cell(v.config, item.key.as_ptr(), Some(look), 0, row, true);
         let value = cell(v.config, item.value.as_ptr(), Some(look), 1, row, true);
         gtk::gtk_widget_set_hexpand(value, TRUE);
-        cell(v.config, git_config_level_title(item.level), Some(c"git-repo-level"), 2, row, false);
+        cell(v.config, git_config_level_title(item.level).as_ptr(), Some(c"git-repo-level"), 2, row, false);
         if item.overridden {
             let tip = tr_static("Not in effect: set again at a closer level");
             gtk::gtk_widget_set_tooltip_text(key, tip);
