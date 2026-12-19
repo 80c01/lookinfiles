@@ -13,7 +13,7 @@ use crate::widgets::icon_picker;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::Cell;
-use std::ffi::{c_char, c_int, c_void, CStr};
+use std::ffi::{c_char, c_int, CStr};
 use std::ptr::null_mut;
 use std::rc::Rc;
 
@@ -22,11 +22,6 @@ use crate::widgets::dialog::APP_RESPONSE_CLOSE;
 
 pub(crate) use crate::notes::note_types::{NOTE_TYPE_CANVAS, NOTE_TYPE_COUNT, NOTE_TYPE_MARKDOWN,
                                           NOTE_TYPE_ORG, NOTE_TYPE_TEXT};
-
-pub(crate) unsafe fn connect(object: *mut c_void, signal: &CStr, handler: *const (), data: *mut c_void) {
-    let handler = std::mem::transmute::<*const (), unsafe extern "C" fn()>(handler);
-    gtk4::glib::gobject_ffi::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(handler), data, None, 0);
-}
 
 /// A translated text
 fn tr_text(msgid: &str) -> String {

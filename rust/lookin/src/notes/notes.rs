@@ -17,21 +17,21 @@ use crate::explorer::explorer_row::{explorer_row_append, explorer_row_append_con
                                     explorer_row_find_by_path, explorer_row_is, explorer_row_n_children,
                                     explorer_row_set_badge, explorer_row_set_glyph, explorer_row_set_icon_name,
                                     explorer_row_set_label, ExplorerRow};
-use crate::gettext::tr_static;
+use crate::gettext::{tr, tr_static, tr_static_cstr};
 use crate::glib::Gboolean;
 use crate::notes::note_types::{note_type_badge, note_type_ext};
 use crate::notes::notes_actions::{notes_activate_selected, notes_convert_selected_type, notes_delete_selected,
                                   notes_edit_selected, notes_empty_trash, notes_export_selected_markdown,
                                   notes_move_reorder, notes_move_selected, notes_new_note, notes_new_notebook,
                                   notes_restore_selected, notes_toggle_collapse_expand, notes_toggle_sort};
-use crate::notes::notes_dialogs::{connect, NOTE_TYPE_CANVAS, NOTE_TYPE_MARKDOWN, NOTE_TYPE_ORG, NOTE_TYPE_TEXT};
+use crate::notes::notes_dialogs::{NOTE_TYPE_CANVAS, NOTE_TYPE_MARKDOWN, NOTE_TYPE_ORG, NOTE_TYPE_TEXT};
 use crate::notes::notes_store::{notes_store_load, notes_store_save, NoteItem, NotebookItem, NotesManager, TrashNoteItem};
 use crate::theme::palette::{palette_color, PAL_FG_FAINT, PAL_SYN_CONTROL, PAL_SYN_FUNCTION, PAL_SYN_TYPE};
-use gtk4::ffi as gtk;
+use crate::gtk_glue::borrow_c;
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib::ffi as gffi;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_double, c_int, c_uint, c_void};
+use gtk4::prelude::*;
+use std::ffi::{c_char, c_double, c_int, c_uint, CStr, CString};
 use std::ptr::null_mut;
 use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_PREVIEW_STALE};
 
@@ -62,14 +62,34 @@ const NOTE_ACTION_CONVERT_MARKDOWN: c_int = 14;
 const NOTE_ACTION_CONVERT_ORG: c_int = 15;
 const NOTE_ACTION_EXPORT_MARKDOWN: c_int = 16;
 
-extern "C" {
-    fn g_rename(oldfilename: *const c_char, newfilename: *const c_char) -> c_int;
-    fn g_rmdir(filename: *const c_char) -> c_int;
-    fn g_mkdir_with_parents(pathname: *const c_char, mode: c_int) -> c_int;
+/// dir/name, as g_build_filename()
+fn build2(dir: &[u8], name: &[u8]) -> Vec<u8> {
+    crate::glib::build_filename(dir, name)
 }
 
-unsafe fn build2(a: *const c_char, b: *const c_char) -> *mut c_char {
-    gffi::g_build_filename(a, b, std::ptr::null::<c_char>())
+fn path_of(b: &[u8]) -> std::path::PathBuf {
+    crate::glib::path_from_bytes(b)
+}
+
+/// g_mkdir_with_parents(dir, 0755)
+fn mkdir_with_parents(dir: &[u8]) {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o755);
+    let _ = builder.create(path_of(dir));
+}
+
+/// The directory of the configuration
+fn config_dir() -> Vec<u8> {
+    crate::glib::path_bytes(&crate::core::app_paths::app_config_path()).into_owned()
+}
+
+/// The notes directory, created if missing
+pub(crate) fn notes_root_dir() -> Vec<u8> {
+    let dir = build2(&config_dir(), b"notes");
+    mkdir_with_parents(&dir);
+    dir
 }
 
 /// The bytes of NULL or a C string
@@ -86,22 +106,16 @@ pub(crate) unsafe fn notes_mgr_of(app: *mut AppData) -> *mut NotesManager {
     }
 }
 
-/// Helper to get root notes directory
+/// Helper to get root notes directory (caller frees)
 pub unsafe extern "C" fn notes_get_root_dir() -> *mut c_char {
-    let cfg_dir = crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_config_path()));
-    let dir = build2(cfg_dir, c"notes".as_ptr());
-    gffi::g_free(cfg_dir.cast());
-    g_mkdir_with_parents(dir, 0o755);
-    dir
+    crate::glib::strdup(&notes_root_dir())
 }
 
 /// The trash directory of the notes, created if missing. Caller frees.
 pub(crate) unsafe fn notes_get_trash_dir() -> *mut c_char {
-    let root = notes_get_root_dir();
-    let trash = build2(root, NOTES_STORE_TRASH.as_ptr());
-    g_mkdir_with_parents(trash, 0o755);
-    gffi::g_free(root.cast());
-    trash
+    let trash = build2(&notes_root_dir(), NOTES_STORE_TRASH.to_bytes());
+    mkdir_with_parents(&trash);
+    crate::glib::strdup(&trash)
 }
 
 /* ------------------------------------------------------------------------- */
@@ -122,49 +136,29 @@ pub unsafe extern "C" fn notes_save(app: *mut AppData) {
 /* Initialization and legacy migration                                       */
 /* ------------------------------------------------------------------------- */
 
-unsafe fn notes_migrate_legacy_buffers() {
-    let cfg_dir = crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_config_path()));
-    let old_buf_dir = build2(cfg_dir, c"buffers".as_ptr());
-    gffi::g_free(cfg_dir.cast());
-    if gffi::g_file_test(old_buf_dir, gffi::G_FILE_TEST_IS_DIR) == 0 {
-        gffi::g_free(old_buf_dir.cast());
+fn notes_migrate_legacy_buffers() {
+    let old_buf_dir = build2(&config_dir(), b"buffers");
+    if !path_of(&old_buf_dir).is_dir() {
         return;
     }
+    let notes_root = notes_root_dir();
+    let default_nb_dir = build2(&notes_root, b"General");
+    mkdir_with_parents(&default_nb_dir);
 
-    let notes_root = notes_get_root_dir();
-    let default_nb_dir = build2(notes_root, c"General".as_ptr());
-    g_mkdir_with_parents(default_nb_dir, 0o755);
-
-    let d = gffi::g_dir_open(old_buf_dir, 0, null_mut());
-    if !d.is_null() {
-        loop {
-            let name = gffi::g_dir_read_name(d);
-            if name.is_null() {
-                break;
-            }
-            if *name == b'.' as c_char {
+    if let Ok(entries) = std::fs::read_dir(path_of(&old_buf_dir)) {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let name = name.as_encoded_bytes();
+            if name.first() == Some(&b'.') {
                 continue;
             }
-            let old_item = build2(old_buf_dir, name);
-            if gffi::g_file_test(old_item, gffi::G_FILE_TEST_IS_DIR) != 0 {
-                // Directory in buffers becomes a notebook
-                let target_nb = build2(notes_root, name);
-                g_rename(old_item, target_nb);
-                gffi::g_free(target_nb.cast());
-            } else {
-                // File moves to General
-                let target_file = build2(default_nb_dir, name);
-                g_rename(old_item, target_file);
-                gffi::g_free(target_file.cast());
-            }
-            gffi::g_free(old_item.cast());
+            let old_item = build2(&old_buf_dir, name);
+            // Directory in buffers becomes a notebook, a file moves to General
+            let target = if path_of(&old_item).is_dir() { build2(&notes_root, name) } else { build2(&default_nb_dir, name) };
+            let _ = std::fs::rename(path_of(&old_item), path_of(&target));
         }
-        gffi::g_dir_close(d);
     }
-    g_rmdir(old_buf_dir);
-    gffi::g_free(default_nb_dir.cast());
-    gffi::g_free(notes_root.cast());
-    gffi::g_free(old_buf_dir.cast());
+    let _ = std::fs::remove_dir(path_of(&old_buf_dir));
 }
 
 pub unsafe extern "C" fn notes_init(app: *mut AppData) {
@@ -172,9 +166,7 @@ pub unsafe extern "C" fn notes_init(app: *mut AppData) {
         return;
     }
     notes_migrate_legacy_buffers();
-    let root = notes_get_root_dir();
-    (*app).notes_mgr = Box::into_raw(notes_store_load(crate::glib::cstr(root).unwrap_or_default())).cast();
-    gffi::g_free(root.cast());
+    (*app).notes_mgr = Box::into_raw(notes_store_load(&notes_root_dir())).cast();
     notes_save(app);
 }
 
@@ -201,14 +193,19 @@ unsafe fn apply_notebook_icon(row: *mut ExplorerRow, nb: *const NotebookItem) {
 
 /// A note shows the VS Code icon of its type's extension (.md, .org...)
 unsafe fn apply_note_icon(row: *mut ExplorerRow, type_: c_int) {
-    let name = gffi::g_strconcat(c"note".as_ptr(), note_type_ext(type_).as_ptr(), std::ptr::null::<c_char>());
-    explorer_row_set_icon_name(row, name);
-    gffi::g_free(name.cast());
+    let mut name = b"note".to_vec();
+    name.extend_from_slice(note_type_ext(type_).to_bytes());
+    explorer_row_set_icon_name(row, crate::glib::cstring(&name).as_ptr());
 }
 
 /// A count in the faint colour
-unsafe fn count_badge(n: c_uint) -> *mut c_char {
-    gffi::g_strdup_printf(c"<span foreground=\"%s\">%u</span>".as_ptr(), palette_color(PAL_FG_FAINT as c_int).as_ptr(), n)
+fn count_badge(n: c_uint) -> CString {
+    crate::glib::cstring(format!("<span foreground=\"{}\">{}</span>", palette_color(PAL_FG_FAINT as c_int).as_str(), n).as_bytes())
+}
+
+/// Text escaped for markup, as g_markup_printf_escaped() puts it
+fn esc(s: &CStr) -> String {
+    gtk4::glib::markup_escape_text(&s.to_string_lossy()).to_string()
 }
 
 pub unsafe extern "C" fn notes_append_rows(root: *mut ExplorerRow, app: *mut AppData) {
@@ -226,9 +223,7 @@ pub unsafe extern "C" fn notes_append_rows(root: *mut ExplorerRow, app: *mut App
         apply_notebook_icon(nb_row, &**nb);
         let n_notes = nb.notes.len() as c_uint;
         if n_notes > 0 {
-            let badge = count_badge(n_notes);
-            explorer_row_set_badge(nb_row, badge);
-            gffi::g_free(badge.cast());
+            explorer_row_set_badge(nb_row, count_badge(n_notes).as_ptr());
         }
 
         if nb.notes.is_empty() {
@@ -237,7 +232,7 @@ pub unsafe extern "C" fn notes_append_rows(root: *mut ExplorerRow, app: *mut App
             for note in &nb.notes {
                 let row = explorer_row_append(nb_row, c"note".as_ptr(), note.title.as_ptr(), note.title.as_ptr(), note.path.as_ptr());
                 apply_note_icon(row, (*note).type_);
-                let badge = note_type_badge((*note).type_).as_ptr();
+                let badge = note_type_badge((*note).type_);
                 let badge_role = if (*note).type_ == NOTE_TYPE_ORG {
                     PAL_SYN_CONTROL
                 } else if (*note).type_ == NOTE_TYPE_CANVAS {
@@ -245,44 +240,38 @@ pub unsafe extern "C" fn notes_append_rows(root: *mut ExplorerRow, app: *mut App
                 } else {
                     PAL_SYN_TYPE
                 };
-                let type_badge = if *badge != 0 {
-                    gffi::g_markup_printf_escaped(c"<span foreground=\"%s\" size=\"small\">%s</span>".as_ptr(),
-                                                  palette_color(badge_role as c_int).as_ptr(), badge)
+                let type_badge = if !badge.is_empty() {
+                    format!("<span foreground=\"{}\" size=\"small\">{}</span>",
+                            esc(&palette_color(badge_role as c_int)), esc(badge))
                 } else {
-                    gffi::g_strdup(c"".as_ptr())
+                    String::new()
                 };
-                explorer_row_set_badge(row, type_badge);
-                gffi::g_free(type_badge.cast());
+                explorer_row_set_badge(row, crate::glib::cstring(type_badge.as_bytes()).as_ptr());
             }
         }
     }
 
     // 2. Trash Bin
-    let trash_dir = notes_get_trash_dir();
+    let trash_dir = crate::glib::take(notes_get_trash_dir()).map(|d| crate::glib::cstring(&d)).unwrap_or_default();
     let n_trash = (*mgr).trash.len() as c_uint;
-    let t_label = gffi::g_strdup(if n_trash == 0 { tr_static("Trash (empty)") } else { tr_static("Trash") });
-    let trash_row = explorer_row_append_container(root, c"trash".as_ptr(), c"Trash".as_ptr(), t_label, trash_dir);
+    let t_label = if n_trash == 0 { tr_static("Trash (empty)") } else { tr_static("Trash") };
+    let trash_row = explorer_row_append_container(root, c"trash".as_ptr(), c"Trash".as_ptr(), t_label, trash_dir.as_ptr());
     explorer_row_set_glyph(trash_row, c"trash".as_ptr());
-    gffi::g_free(trash_dir.cast());
-    gffi::g_free(t_label.cast());
     if n_trash > 0 {
-        let t_badge = count_badge(n_trash);
-        explorer_row_set_badge(trash_row, t_badge);
-        gffi::g_free(t_badge.cast());
+        explorer_row_set_badge(trash_row, count_badge(n_trash).as_ptr());
     }
 
     if (*mgr).trash.is_empty() {
         explorer_row_append(trash_row, c"-".as_ptr(), c"".as_ptr(), tr_static("  (trash is empty)"), c"".as_ptr());
     } else {
         for tnote in &(*mgr).trash {
-            let origin = tnote.original_nb.as_ptr();
-            let origin_badge =
-                gffi::g_markup_printf_escaped(tr_static("<span foreground=\"%s\" size=\"small\">from %s</span>"),
-                                              palette_color(PAL_FG_FAINT as c_int).as_ptr(), origin);
+            // A translation keeps the two %s in their order
+            let format = tr("<span foreground=\"%s\" size=\"small\">from %s</span>").to_string_lossy().into_owned();
+            let origin_badge = format.replacen("%s", &esc(&palette_color(PAL_FG_FAINT as c_int)), 1)
+                .replacen("%s", &esc(&tnote.original_nb), 1);
             let row = explorer_row_append(trash_row, c"trash_note".as_ptr(), tnote.title.as_ptr(), tnote.title.as_ptr(), tnote.path.as_ptr());
             apply_note_icon(row, tnote.type_);
-            explorer_row_set_badge(row, origin_badge);
-            gffi::g_free(origin_badge.cast());
+            explorer_row_set_badge(row, crate::glib::cstring(origin_badge.as_bytes()).as_ptr());
         }
     }
 }
@@ -548,15 +537,12 @@ pub unsafe extern "C" fn notes_handle_key(app: *mut AppData, keyval: c_uint, sta
 /* Context Menu                                                              */
 /* ------------------------------------------------------------------------- */
 
-struct NoteMenuAction {
-    app: *mut AppData,
-    action: c_int,
-}
-
-unsafe extern "C" fn notes_run_menu_action(data: *mut c_void) -> Gboolean {
-    let a = Box::from_raw(data as *mut NoteMenuAction);
-    let app = a.app;
-    match a.action {
+/// Run a menu action on the application
+///
+/// # Safety
+/// `app` is the application's data.
+unsafe fn notes_run_menu_action(app: *mut AppData, action: c_int) {
+    match action {
         NOTE_ACTION_OPEN => notes_activate_selected(app),
         NOTE_ACTION_NEW_NOTE => notes_new_note(app),
         NOTE_ACTION_NEW_NOTEBOOK => notes_new_notebook(app),
@@ -575,67 +561,49 @@ unsafe extern "C" fn notes_run_menu_action(data: *mut c_void) -> Gboolean {
         NOTE_ACTION_EXPORT_MARKDOWN => notes_export_selected_markdown(app),
         _ => {}
     }
-    0 // G_SOURCE_REMOVE
 }
 
-unsafe extern "C" fn on_note_menu_item_clicked(btn: *mut gtk::GtkButton, data: *mut c_void) {
-    let popover = data as *mut gtk::GtkPopover;
-    let a = Box::new(NoteMenuAction {
-        app: gobject::g_object_get_data(btn.cast(), c"app".as_ptr()).cast(),
-        action: gobject::g_object_get_data(btn.cast(), c"action".as_ptr()) as isize as c_int,
-    });
-    gtk::gtk_popover_popdown(popover);
-    gffi::g_idle_add(Some(notes_run_menu_action), Box::into_raw(a).cast());
-}
-
-#[allow(clippy::too_many_arguments)]
-unsafe fn note_menu_item(bx: *mut gtk::GtkWidget, popover: *mut gtk::GtkWidget, app: *mut AppData, text: *const c_char,
-                         hint: *const c_char, action: c_int, sensitive: bool) {
-    let btn = gtk::gtk_button_new();
-    gtk::gtk_button_set_has_frame(btn.cast(), 0);
-    let row = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 24);
-    let label = gtk::gtk_label_new(text);
-    gtk::gtk_label_set_xalign(label.cast(), 0.0);
-    gtk::gtk_widget_set_hexpand(label, 1);
-    gtk::gtk_box_append(row.cast(), label);
-    if !hint.is_null() {
-        let key = gtk::gtk_label_new(hint);
-        gtk::gtk_widget_add_css_class(key, c"dim-label".as_ptr());
-        gtk::gtk_box_append(row.cast(), key);
+/// A menu item: the popover goes down, the action runs once idle
+fn note_menu_item(bx: &gtk4::Box, popover: &gtk4::Popover, app: *mut AppData, text: &CStr, hint: Option<&str>,
+                  action: c_int) {
+    let btn = gtk4::Button::new();
+    btn.set_has_frame(false);
+    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 24);
+    let label = gtk4::Label::new(Some(&text.to_string_lossy()));
+    label.set_xalign(0.0);
+    label.set_hexpand(true);
+    row.append(&label);
+    if let Some(hint) = hint {
+        let key = gtk4::Label::new(Some(hint));
+        key.add_css_class("dim-label");
+        row.append(&key);
     }
-    gtk::gtk_button_set_child(btn.cast(), row);
-    gtk::gtk_widget_set_sensitive(btn, sensitive as c_int);
-    gobject::g_object_set_data(btn.cast(), c"app".as_ptr(), app.cast());
-    gobject::g_object_set_data(btn.cast(), c"action".as_ptr(), action as isize as *mut c_void);
-    connect(btn.cast(), c"clicked", on_note_menu_item_clicked as *const (), popover.cast());
-    gtk::gtk_box_append(bx.cast(), btn);
+    btn.set_child(Some(&row));
+    let popover = popover.downgrade();
+    btn.connect_clicked(move |_| {
+        if let Some(p) = popover.upgrade() {
+            p.popdown();
+        }
+        // SAFETY: the application's data lives as long as the window
+        gtk4::glib::idle_add_local_once(move || unsafe { notes_run_menu_action(app, action) });
+    });
+    bx.append(&btn);
 }
 
-unsafe fn note_menu_separator(bx: *mut gtk::GtkWidget) {
-    let sep = gtk::gtk_separator_new(gtk::GTK_ORIENTATION_HORIZONTAL);
-    gtk::gtk_widget_set_margin_top(sep, 3);
-    gtk::gtk_widget_set_margin_bottom(sep, 3);
-    gtk::gtk_box_append(bx.cast(), sep);
+fn note_menu_separator(bx: &gtk4::Box) {
+    let sep = gtk4::Separator::new(gtk4::Orientation::Horizontal);
+    sep.set_margin_top(3);
+    sep.set_margin_bottom(3);
+    bx.append(&sep);
 }
 
-unsafe extern "C" fn notes_unparent_idle(data: *mut c_void) -> Gboolean {
-    gtk::gtk_widget_unparent(data.cast());
-    gobject::g_object_unref(data.cast());
-    0 // G_SOURCE_REMOVE
-}
-
-unsafe extern "C" fn notes_on_popover_closed(popover: *mut gtk::GtkPopover, _data: *mut c_void) {
-    gffi::g_idle_add(Some(notes_unparent_idle), gobject::g_object_ref(popover.cast()).cast());
-}
-
-unsafe extern "C" fn notes_on_right_click(gesture: *mut gtk::GtkGestureClick, _n_press: c_int, x: c_double, y: c_double,
-                                          data: *mut c_void) {
-    let app = data as *mut AppData;
-    if app.is_null() || (*app).sidebar_view != SIDEBAR_VIEW_NOTES {
+/// # Safety
+/// `app` is the application's data.
+unsafe fn notes_on_right_click(app: *mut AppData, gesture: &gtk4::GestureClick, x: c_double, y: c_double) {
+    if (*app).sidebar_view != SIDEBAR_VIEW_NOTES {
         return;
     }
-
-    gtk::gtk_gesture_set_state(gesture.cast(), gtk::GTK_EVENT_SEQUENCE_CLAIMED);
+    gesture.set_state(gtk4::EventSequenceState::Claimed);
 
     let row = explorer_tree_row_at((*app).tree, x, y);
     if !row.is_null() {
@@ -648,82 +616,85 @@ unsafe extern "C" fn notes_on_right_click(gesture: *mut gtk::GtkGestureClick, _n
     let mut note: *mut NoteItem = null_mut();
     let mut tnote: *mut TrashNoteItem = null_mut();
     let sel = notes_selected_info(app, &mut nb, &mut note, &mut tnote);
+    let note_type = note.as_ref().map(|n| n.type_);
 
-    let popover = gtk::gtk_popover_new();
-    gtk::gtk_widget_set_parent(popover, (*app).tree_view);
-    gtk::gtk_popover_set_has_arrow(popover.cast(), 0);
-    gtk::gtk_popover_set_position(popover.cast(), gtk::GTK_POS_BOTTOM);
-    let rect = gdk::GdkRectangle { x: x as c_int, y: y as c_int, width: 1, height: 1 };
-    gtk::gtk_popover_set_pointing_to(popover.cast(), &rect);
-    gtk::gtk_widget_set_halign(popover, gtk::GTK_ALIGN_START);
+    let popover = gtk4::Popover::new();
+    popover.set_parent(&*borrow_c((*app).tree_view));
+    popover.set_has_arrow(false);
+    popover.set_position(gtk4::PositionType::Bottom);
+    popover.set_pointing_to(Some(&gtk4::gdk::Rectangle::new(x as c_int, y as c_int, 1, 1)));
+    popover.set_halign(gtk4::Align::Start);
 
-    let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
-    let item = |text: *const c_char, hint: *const c_char, action: c_int| note_menu_item(bx, popover, app, text, hint, action, true);
-    let none = std::ptr::null::<c_char>();
+    let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    let item = |text: &CStr, hint: Option<&str>, action: c_int| note_menu_item(&bx, &popover, app, text, hint, action);
 
     if sel == SEL_NOTE {
-        item(tr_static("Open Note"), c"Enter".as_ptr(), NOTE_ACTION_OPEN);
-        item(tr_static("Edit / Rename Note…"), c"F2".as_ptr(), NOTE_ACTION_RENAME);
-        item(tr_static("Move to Notebook…"), c"m".as_ptr(), NOTE_ACTION_MOVE);
-        note_menu_separator(bx);
-        let convertible = !note.is_null() && (*note).type_ != NOTE_TYPE_CANVAS;
-        if convertible && (*note).type_ != NOTE_TYPE_TEXT {
-            item(tr_static("Convert to Plain Text (.txt)"), none, NOTE_ACTION_CONVERT_TEXT);
+        item(tr_static_cstr("Open Note"), Some("Enter"), NOTE_ACTION_OPEN);
+        item(tr_static_cstr("Edit / Rename Note…"), Some("F2"), NOTE_ACTION_RENAME);
+        item(tr_static_cstr("Move to Notebook…"), Some("m"), NOTE_ACTION_MOVE);
+        note_menu_separator(&bx);
+        let convertible = note_type.is_some_and(|ty| ty != NOTE_TYPE_CANVAS);
+        if convertible && note_type != Some(NOTE_TYPE_TEXT) {
+            item(tr_static_cstr("Convert to Plain Text (.txt)"), None, NOTE_ACTION_CONVERT_TEXT);
         }
-        if convertible && (*note).type_ != NOTE_TYPE_MARKDOWN {
-            item(tr_static("Convert to Markdown (.md)"), none, NOTE_ACTION_CONVERT_MARKDOWN);
+        if convertible && note_type != Some(NOTE_TYPE_MARKDOWN) {
+            item(tr_static_cstr("Convert to Markdown (.md)"), None, NOTE_ACTION_CONVERT_MARKDOWN);
         }
-        if !note.is_null() && (*note).type_ == NOTE_TYPE_CANVAS {
-            item(tr_static("Export to Markdown (.md)"), none, NOTE_ACTION_EXPORT_MARKDOWN);
+        if note_type == Some(NOTE_TYPE_CANVAS) {
+            item(tr_static_cstr("Export to Markdown (.md)"), None, NOTE_ACTION_EXPORT_MARKDOWN);
         }
-        if convertible && (*note).type_ != NOTE_TYPE_ORG {
-            item(tr_static("Convert to Org-mode (.org)"), none, NOTE_ACTION_CONVERT_ORG);
+        if convertible && note_type != Some(NOTE_TYPE_ORG) {
+            item(tr_static_cstr("Convert to Org-mode (.org)"), None, NOTE_ACTION_CONVERT_ORG);
         }
-        note_menu_separator(bx);
-        item(tr_static("Move Up"), c"Shift+K".as_ptr(), NOTE_ACTION_MOVE_UP);
-        item(tr_static("Move Down"), c"Shift+J".as_ptr(), NOTE_ACTION_MOVE_DOWN);
-        note_menu_separator(bx);
-        item(tr_static("Move to Trash"), c"Delete".as_ptr(), NOTE_ACTION_DELETE);
-        note_menu_separator(bx);
-        item(tr_static("New Note Here"), c"a".as_ptr(), NOTE_ACTION_NEW_NOTE);
-        item(tr_static("New Notebook…"), c"Shift+A".as_ptr(), NOTE_ACTION_NEW_NOTEBOOK);
+        note_menu_separator(&bx);
+        item(tr_static_cstr("Move Up"), Some("Shift+K"), NOTE_ACTION_MOVE_UP);
+        item(tr_static_cstr("Move Down"), Some("Shift+J"), NOTE_ACTION_MOVE_DOWN);
+        note_menu_separator(&bx);
+        item(tr_static_cstr("Move to Trash"), Some("Delete"), NOTE_ACTION_DELETE);
+        note_menu_separator(&bx);
+        item(tr_static_cstr("New Note Here"), Some("a"), NOTE_ACTION_NEW_NOTE);
+        item(tr_static_cstr("New Notebook…"), Some("Shift+A"), NOTE_ACTION_NEW_NOTEBOOK);
     } else if sel == SEL_NOTEBOOK {
-        item(tr_static("New Note Here"), c"a".as_ptr(), NOTE_ACTION_NEW_NOTE);
-        item(tr_static("Edit Notebook…"), c"F2".as_ptr(), NOTE_ACTION_RENAME);
-        note_menu_separator(bx);
-        item(tr_static("Move Up"), c"Shift+K".as_ptr(), NOTE_ACTION_MOVE_UP);
-        item(tr_static("Move Down"), c"Shift+J".as_ptr(), NOTE_ACTION_MOVE_DOWN);
-        note_menu_separator(bx);
-        item(tr_static("Move Notebook to Trash"), c"Delete".as_ptr(), NOTE_ACTION_DELETE);
-        note_menu_separator(bx);
-        item(tr_static("New Notebook…"), c"Shift+A".as_ptr(), NOTE_ACTION_NEW_NOTEBOOK);
+        item(tr_static_cstr("New Note Here"), Some("a"), NOTE_ACTION_NEW_NOTE);
+        item(tr_static_cstr("Edit Notebook…"), Some("F2"), NOTE_ACTION_RENAME);
+        note_menu_separator(&bx);
+        item(tr_static_cstr("Move Up"), Some("Shift+K"), NOTE_ACTION_MOVE_UP);
+        item(tr_static_cstr("Move Down"), Some("Shift+J"), NOTE_ACTION_MOVE_DOWN);
+        note_menu_separator(&bx);
+        item(tr_static_cstr("Move Notebook to Trash"), Some("Delete"), NOTE_ACTION_DELETE);
+        note_menu_separator(&bx);
+        item(tr_static_cstr("New Notebook…"), Some("Shift+A"), NOTE_ACTION_NEW_NOTEBOOK);
     } else if sel == SEL_TRASH_NOTE {
-        item(tr_static("Restore Note"), c"Shift+R".as_ptr(), NOTE_ACTION_RESTORE);
-        item(tr_static("Delete Permanently"), c"Delete".as_ptr(), NOTE_ACTION_DELETE);
-        note_menu_separator(bx);
-        item(tr_static("Empty Trash…"), none, NOTE_ACTION_EMPTY_TRASH);
+        item(tr_static_cstr("Restore Note"), Some("Shift+R"), NOTE_ACTION_RESTORE);
+        item(tr_static_cstr("Delete Permanently"), Some("Delete"), NOTE_ACTION_DELETE);
+        note_menu_separator(&bx);
+        item(tr_static_cstr("Empty Trash…"), None, NOTE_ACTION_EMPTY_TRASH);
     } else if sel == SEL_TRASH {
-        item(tr_static("Empty Trash…"), none, NOTE_ACTION_EMPTY_TRASH);
+        item(tr_static_cstr("Empty Trash…"), None, NOTE_ACTION_EMPTY_TRASH);
     } else {
-        item(tr_static("New Note"), c"a".as_ptr(), NOTE_ACTION_NEW_NOTE);
-        item(tr_static("New Notebook…"), c"Shift+A".as_ptr(), NOTE_ACTION_NEW_NOTEBOOK);
+        item(tr_static_cstr("New Note"), Some("a"), NOTE_ACTION_NEW_NOTE);
+        item(tr_static_cstr("New Notebook…"), Some("Shift+A"), NOTE_ACTION_NEW_NOTEBOOK);
     }
 
-    note_menu_separator(bx);
-    item(tr_static("Sort / Order Mode"), c"o".as_ptr(), NOTE_ACTION_SORT);
-    item(tr_static("Collapse / Expand All"), none, NOTE_ACTION_COLLAPSE);
+    note_menu_separator(&bx);
+    item(tr_static_cstr("Sort / Order Mode"), Some("o"), NOTE_ACTION_SORT);
+    item(tr_static_cstr("Collapse / Expand All"), None, NOTE_ACTION_COLLAPSE);
 
-    gtk::gtk_popover_set_child(popover.cast(), bx);
-    connect(popover.cast(), c"closed", notes_on_popover_closed as *const (), null_mut());
-    gtk::gtk_popover_popup(popover.cast());
+    popover.set_child(Some(&bx));
+    popover.connect_closed(|p| {
+        let p = p.clone();
+        gtk4::glib::idle_add_local_once(move || p.unparent());
+    });
+    popover.popup();
 }
 
 pub unsafe extern "C" fn notes_attach_context_menu(app: *mut AppData) {
     if app.is_null() || (*app).tree_view.is_null() {
         return;
     }
-    let click = gtk::gtk_gesture_click_new();
-    gtk::gtk_gesture_single_set_button(click.cast(), gdk::GDK_BUTTON_SECONDARY as c_uint);
-    connect(click.cast(), c"pressed", notes_on_right_click as *const (), app.cast());
-    gtk::gtk_widget_add_controller((*app).tree_view, click.cast());
+    let click = gtk4::GestureClick::new();
+    click.set_button(gtk4::gdk::BUTTON_SECONDARY);
+    // SAFETY: the application's data lives as long as its tree view
+    click.connect_pressed(move |gesture, _, x, y| unsafe { notes_on_right_click(app, gesture, x, y) });
+    borrow_c((*app).tree_view).add_controller(click);
 }
