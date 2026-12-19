@@ -1,11 +1,10 @@
 //! git_refs (libgit2 ref/tag decorations).
 
-use crate::support::{cstr, tmp_dir, Suite};
+use crate::support::{tmp_dir, Suite};
 use lookin::git::git_refs::*;
 use std::collections::HashMap;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+use std::ffi::{c_int, CStr};
 use std::path::{Path, PathBuf};
-use std::ptr::{null, null_mut};
 
 pub const SUITE: Suite = Suite {
     name: "git_refs",
@@ -17,119 +16,26 @@ pub const SUITE: Suite = Suite {
 // GitRefKind (git_refs.rs)
 use lookin::git::git_refs::{GIT_REF_BRANCH, GIT_REF_HEAD, GIT_REF_REMOTE, GIT_REF_TAG};
 
-// libgit2 (git2.h); a git_oid in a buffer large enough for any hash
-type Oid = [u8; 64];
-/// GIT_OID_SHA1_HEXSIZE (git2/oid.h)
-const GIT_OID_SHA1_HEXSIZE: usize = 40;
-extern "C" {
-    fn git_libgit2_init() -> c_int;
-    fn git_libgit2_shutdown() -> c_int;
-    fn git_repository_init(out: *mut *mut c_void, path: *const c_char, is_bare: c_uint) -> c_int;
-    fn git_repository_free(repo: *mut c_void);
-    fn git_repository_index(out: *mut *mut c_void, repo: *mut c_void) -> c_int;
-    fn git_repository_set_head(repo: *mut c_void, refname: *const c_char) -> c_int;
-    fn git_repository_set_head_detached(repo: *mut c_void, id: *const Oid) -> c_int;
-    fn git_index_add_bypath(index: *mut c_void, path: *const c_char) -> c_int;
-    fn git_index_write(index: *mut c_void) -> c_int;
-    fn git_index_write_tree(out: *mut Oid, index: *mut c_void) -> c_int;
-    fn git_index_free(index: *mut c_void);
-    fn git_tree_lookup(out: *mut *mut c_void, repo: *mut c_void, id: *const Oid) -> c_int;
-    fn git_tree_free(tree: *mut c_void);
-    fn git_signature_new(out: *mut *mut c_void, name: *const c_char, email: *const c_char, time: i64, offset: c_int) -> c_int;
-    fn git_signature_free(sig: *mut c_void);
-    fn git_reference_name_to_id(out: *mut Oid, repo: *mut c_void, name: *const c_char) -> c_int;
-    fn git_reference_create(out: *mut *mut c_void, repo: *mut c_void, name: *const c_char, id: *const Oid, force: c_int, log: *const c_char) -> c_int;
-    fn git_reference_symbolic_create(
-        out: *mut *mut c_void,
-        repo: *mut c_void,
-        name: *const c_char,
-        target: *const c_char,
-        force: c_int,
-        log: *const c_char,
-    ) -> c_int;
-    fn git_reference_free(r: *mut c_void);
-    fn git_commit_lookup(out: *mut *mut c_void, repo: *mut c_void, id: *const Oid) -> c_int;
-    fn git_commit_free(c: *mut c_void);
-    fn git_branch_create(out: *mut *mut c_void, repo: *mut c_void, name: *const c_char, target: *const c_void, force: c_int) -> c_int;
-    fn git_tag_create_lightweight(out: *mut Oid, repo: *mut c_void, name: *const c_char, target: *const c_void, force: c_int) -> c_int;
-    fn git_tag_create(
-        out: *mut Oid,
-        repo: *mut c_void,
-        name: *const c_char,
-        target: *const c_void,
-        tagger: *const c_void,
-        message: *const c_char,
-        force: c_int,
-    ) -> c_int;
-    fn git_oid_tostr(out: *mut c_char, n: usize, id: *const Oid) -> *mut c_char;
-    #[allow(clippy::too_many_arguments)]
-    fn git_commit_create(
-        id: *mut Oid,
-        repo: *mut c_void,
-        update_ref: *const c_char,
-        author: *const c_void,
-        committer: *const c_void,
-        encoding: *const c_char,
-        message: *const c_char,
-        tree: *const c_void,
-        parent_count: usize,
-        parents: *const *const c_void,
-    ) -> c_int;
-}
-
 fn fixture_setup() -> PathBuf {
     let tmp = tmp_dir("git_refs_test_XXXXXX");
-    let dir = std::fs::canonicalize(&tmp).unwrap();
-    // SAFETY: no precondition
-    unsafe { git_libgit2_init() };
-    dir
+    std::fs::canonicalize(&tmp).unwrap()
 }
 
 fn fixture_teardown(dir: PathBuf) {
     let _ = std::fs::remove_dir_all(dir);
-    // SAFETY: the init of fixture_setup()
-    unsafe { git_libgit2_shutdown() };
 }
 
-fn commit_file(repo: *mut c_void, repo_dir: &Path, rel: &str, text: &str, msg: &str) -> Oid {
+fn commit_file(repo: &git2::Repository, repo_dir: &Path, rel: &str, text: &str, msg: &str) -> git2::Oid {
     std::fs::write(repo_dir.join(rel), text).unwrap();
-    let (r, m) = (cstr(rel), cstr(msg));
-    // SAFETY: a repository; the objects made are freed here
-    unsafe {
-        let mut idx = null_mut();
-        assert_eq!(git_repository_index(&mut idx, repo), 0);
-        assert_eq!(git_index_add_bypath(idx, r.as_ptr()), 0);
-        assert_eq!(git_index_write(idx), 0);
-
-        let mut tree_oid: Oid = [0; 64];
-        assert_eq!(git_index_write_tree(&mut tree_oid, idx), 0);
-        git_index_free(idx);
-
-        let mut tree = null_mut();
-        assert_eq!(git_tree_lookup(&mut tree, repo, &tree_oid), 0);
-
-        let mut sig = null_mut();
-        assert_eq!(git_signature_new(&mut sig, c"Ada".as_ptr(), c"ada@example.org".as_ptr(), 1700000000, 0), 0);
-
-        let mut parent = null_mut();
-        let mut head_oid: Oid = [0; 64];
-        let mut n_parents = 0;
-        if git_reference_name_to_id(&mut head_oid, repo, c"HEAD".as_ptr()) == 0 {
-            assert_eq!(git_commit_lookup(&mut parent, repo, &head_oid), 0);
-            n_parents = 1;
-        }
-
-        let mut commit_oid: Oid = [0; 64];
-        let parents = [parent as *const c_void];
-        assert_eq!(git_commit_create(&mut commit_oid, repo, c"HEAD".as_ptr(), sig, sig, null(), m.as_ptr(), tree, n_parents, parents.as_ptr()), 0);
-
-        if !parent.is_null() {
-            git_commit_free(parent);
-        }
-        git_signature_free(sig);
-        git_tree_free(tree);
-        commit_oid
-    }
+    let mut idx = repo.index().unwrap();
+    idx.add_path(Path::new(rel)).unwrap();
+    idx.write().unwrap();
+    let tree_oid = idx.write_tree().unwrap();
+    let tree = repo.find_tree(tree_oid).unwrap();
+    let sig = git2::Signature::new("Ada", "ada@example.org", &git2::Time::new(1700000000, 0)).unwrap();
+    let parent = repo.refname_to_id("HEAD").ok().map(|id| repo.find_commit(id).unwrap());
+    let parents: Vec<&git2::Commit> = parent.iter().collect();
+    repo.commit(Some("HEAD"), &sig, &sig, msg, &tree, &parents).unwrap()
 }
 
 fn display(name: &CStr, kind: c_int, detached: bool) -> String {
@@ -152,10 +58,8 @@ fn read_refs(root: Option<&Path>) -> Option<Refs> {
 }
 
 /// The refs of a commit, None if none
-fn lookup<'a>(refs: &'a Refs, sha: &[c_char]) -> Option<&'a Vec<GitRefInfo>> {
-    // SAFETY: a NUL-terminated buffer of git_oid_tostr()
-    let sha = unsafe { CStr::from_ptr(sha.as_ptr()) };
-    refs.get(sha.to_bytes())
+fn lookup<'a>(refs: &'a Refs, sha: &str) -> Option<&'a Vec<GitRefInfo>> {
+    refs.get(sha.as_bytes())
 }
 
 fn info(a: &[GitRefInfo], i: usize) -> &GitRefInfo {
@@ -173,12 +77,8 @@ fn branches_and_tags() {
     assert!(read_refs(Some(&dir)).is_none());
 
     let repo_dir = dir.join("repo");
-    let rd = cstr(repo_dir.to_str().unwrap());
-    // SAFETY (the calls and reads of the case): libgit2 initialized; the
-    // repository and objects of the case, freed here
-    unsafe {
-        let mut repo = null_mut();
-        assert_eq!(git_repository_init(&mut repo, rd.as_ptr(), 0), 0);
+    {
+        let repo = git2::Repository::init(&repo_dir).unwrap();
 
         // Unborn repo: empty map
         let refs = read_refs(Some(&repo_dir));
@@ -186,44 +86,29 @@ fn branches_and_tags() {
         assert_eq!(refs.unwrap().len(), 0);
 
         // Two commits on default branch (force "main")
-        assert_eq!(git_repository_set_head(repo, c"refs/heads/main".as_ptr()), 0);
-        let c1 = commit_file(repo, &repo_dir, "a.txt", "1\n", "First");
-        let c2 = commit_file(repo, &repo_dir, "a.txt", "2\n", "Second");
+        repo.set_head("refs/heads/main").unwrap();
+        let c1 = commit_file(&repo, &repo_dir, "a.txt", "1\n", "First");
+        let c2 = commit_file(&repo, &repo_dir, "a.txt", "2\n", "Second");
 
-        let mut sha1 = [0 as c_char; GIT_OID_SHA1_HEXSIZE + 1];
-        let mut sha2 = [0 as c_char; GIT_OID_SHA1_HEXSIZE + 1];
-        git_oid_tostr(sha1.as_mut_ptr(), sha1.len(), &c1);
-        git_oid_tostr(sha2.as_mut_ptr(), sha2.len(), &c2);
+        let sha1 = c1.to_string();
+        let sha2 = c2.to_string();
 
-        let (mut obj1, mut obj2) = (null_mut(), null_mut());
-        assert_eq!(git_commit_lookup(&mut obj1, repo, &c1), 0);
-        assert_eq!(git_commit_lookup(&mut obj2, repo, &c2), 0);
+        let obj1 = repo.find_commit(c1).unwrap();
+        let obj2 = repo.find_commit(c2).unwrap();
 
         // Local branches on c2 and c1
-        let mut out_ref = null_mut();
-        assert_eq!(git_branch_create(&mut out_ref, repo, c"beta".as_ptr(), obj2, 0), 0);
-        git_reference_free(out_ref);
-        assert_eq!(git_branch_create(&mut out_ref, repo, c"alpha".as_ptr(), obj2, 0), 0);
-        git_reference_free(out_ref);
-        assert_eq!(git_branch_create(&mut out_ref, repo, c"old".as_ptr(), obj1, 0), 0);
-        git_reference_free(out_ref);
+        repo.branch("beta", &obj2, false).unwrap();
+        repo.branch("alpha", &obj2, false).unwrap();
+        repo.branch("old", &obj1, false).unwrap();
 
         // Lightweight tag on c1, annotated tag on c2
-        let mut tag_oid: Oid = [0; 64];
-        assert_eq!(git_tag_create_lightweight(&mut tag_oid, repo, c"v0.1.0".as_ptr(), obj1, 0), 0);
-        let mut sig = null_mut();
-        assert_eq!(git_signature_new(&mut sig, c"Ada".as_ptr(), c"ada@example.org".as_ptr(), 1700000100, 0), 0);
-        assert_eq!(git_tag_create(&mut tag_oid, repo, c"v0.2.0".as_ptr(), obj2, sig, c"Release 0.2".as_ptr(), 0), 0);
-        git_signature_free(sig);
+        repo.tag_lightweight("v0.1.0", obj1.as_object(), false).unwrap();
+        let sig = git2::Signature::new("Ada", "ada@example.org", &git2::Time::new(1700000100, 0)).unwrap();
+        repo.tag("v0.2.0", obj2.as_object(), &sig, "Release 0.2", false).unwrap();
 
         // Remote branch and symbolic remote HEAD (should be skipped)
-        assert_eq!(git_reference_create(&mut out_ref, repo, c"refs/remotes/origin/main".as_ptr(), &c2, 0, null()), 0);
-        git_reference_free(out_ref);
-        assert_eq!(
-            git_reference_symbolic_create(&mut out_ref, repo, c"refs/remotes/origin/HEAD".as_ptr(), c"refs/remotes/origin/main".as_ptr(), 0, null()),
-            0
-        );
-        git_reference_free(out_ref);
+        repo.reference("refs/remotes/origin/main", c2, false, "").unwrap();
+        repo.reference_symbolic("refs/remotes/origin/HEAD", "refs/remotes/origin/main", false, "").unwrap();
 
         let refs = read_refs(Some(&repo_dir));
         assert!(refs.is_some());
@@ -269,7 +154,7 @@ fn branches_and_tags() {
         drop(refs);
 
         // Detached HEAD on c1: HEAD detached on c1, main becomes regular local branch on c2
-        assert_eq!(git_repository_set_head_detached(repo, &c1), 0);
+        repo.set_head_detached(c1).unwrap();
         let refs = read_refs(Some(&repo_dir)).unwrap();
         let r1 = lookup(&refs, &sha1);
         assert!(r1.is_some());
@@ -284,11 +169,6 @@ fn branches_and_tags() {
         let r2 = r2.unwrap();
         assert_eq!(info(r2, 0).kind, GIT_REF_BRANCH);
         assert_eq!(name(info(r2, 0)), Some("alpha"));
-        drop(refs);
-
-        git_commit_free(obj1);
-        git_commit_free(obj2);
-        git_repository_free(repo);
     }
     fixture_teardown(dir);
 }

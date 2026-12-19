@@ -1,10 +1,12 @@
 //! Branch and tag decorations of a git repository through libgit2
 //! (git/git_refs.rs)
 
-use crate::git::git_lib::git_lib_open;
-use crate::glib::{self, cstr};
+#![forbid(unsafe_code)]
+
+use crate::git::git_lib::git_lib_repo;
+use crate::glib;
 use std::collections::HashMap;
-use std::ffi::{c_char, c_int, c_void};
+use std::ffi::c_int;
 
 /// GitRefKind
 pub const GIT_REF_HEAD: c_int = 0;
@@ -26,30 +28,6 @@ pub struct GitRefInfo {
     pub kind: c_int,
     /// HEAD detached (kind GIT_REF_HEAD)
     pub detached: bool,
-}
-
-// libgit2 (git2.h)
-type Repo = c_void;
-type Reference = c_void;
-type Object = c_void;
-type RefIter = c_void;
-const OBJECT_COMMIT: c_int = 1;
-const REFERENCE_SYMBOLIC: c_int = 2;
-
-extern "C" {
-    fn git_repository_head(out: *mut *mut Reference, repo: *mut Repo) -> c_int;
-    fn git_repository_head_detached(repo: *mut Repo) -> c_int;
-    fn git_reference_peel(out: *mut *mut Object, r: *const Reference, kind: c_int) -> c_int;
-    fn git_reference_is_branch(r: *const Reference) -> c_int;
-    fn git_reference_name(r: *const Reference) -> *const c_char;
-    fn git_reference_type(r: *const Reference) -> c_int;
-    fn git_reference_free(r: *mut Reference);
-    fn git_reference_iterator_new(out: *mut *mut RefIter, repo: *mut Repo) -> c_int;
-    fn git_reference_next(out: *mut *mut Reference, iter: *mut RefIter) -> c_int;
-    fn git_reference_iterator_free(iter: *mut RefIter);
-    fn git_object_id(obj: *const Object) -> *const c_void;
-    fn git_object_free(obj: *mut Object);
-    fn git_oid_tostr_s(oid: *const c_void) -> *mut c_char;
 }
 
 /// The badge label of a ref
@@ -76,54 +54,45 @@ struct Found {
 }
 
 /// The SHA of the commit a reference points to
-unsafe fn peeled_sha(r: *const Reference) -> Option<Vec<u8>> {
-    let mut obj: *mut Object = std::ptr::null_mut();
-    if git_reference_peel(&mut obj, r, OBJECT_COMMIT) != 0 {
-        return None;
-    }
-    let sha = cstr(git_oid_tostr_s(git_object_id(obj))).unwrap_or_default().to_vec();
-    git_object_free(obj);
-    Some(sha)
+fn peeled_sha(r: &git2::Reference) -> Option<Vec<u8>> {
+    let obj = r.peel(git2::ObjectType::Commit).ok()?;
+    Some(obj.id().to_string().into_bytes())
 }
 
 /// The refs of the repository opened
-unsafe fn read_refs(repo: *mut Repo) -> Vec<Found> {
+fn read_refs(repo: &git2::Repository) -> Vec<Found> {
     let mut found = Vec::new();
     // Record checked-out branch name, or detached HEAD directly
     let mut head_ref_name: Option<Vec<u8>> = None;
-    let mut head: *mut Reference = std::ptr::null_mut();
-    if git_repository_head(&mut head, repo) == 0 {
-        if git_repository_head_detached(repo) == 1 {
-            if let Some(sha) = peeled_sha(head) {
+    if let Ok(head) = repo.head() {
+        if repo.head_detached().unwrap_or(false) {
+            if let Some(sha) = peeled_sha(&head) {
                 found.push(Found { sha, name: b"HEAD".to_vec(), kind: REF_HEAD, detached: true });
             }
-        } else if git_reference_is_branch(head) != 0 {
-            head_ref_name = cstr(git_reference_name(head)).map(<[u8]>::to_vec);
+        } else if head.is_branch() {
+            head_ref_name = Some(head.name_bytes().to_vec());
         }
-        git_reference_free(head);
     }
-    let mut iter: *mut RefIter = std::ptr::null_mut();
-    if git_reference_iterator_new(&mut iter, repo) == 0 {
-        let mut r: *mut Reference = std::ptr::null_mut();
-        while git_reference_next(&mut r, iter) == 0 {
-            if git_reference_type(r) != REFERENCE_SYMBOLIC {
-                let full = cstr(git_reference_name(r)).unwrap_or_default();
-                let named = if let Some(n) = full.strip_prefix(b"refs/heads/") {
-                    Some((n, if head_ref_name.as_deref() == Some(full) { REF_HEAD } else { REF_BRANCH }))
-                } else if let Some(n) = full.strip_prefix(b"refs/tags/") {
-                    Some((n, REF_TAG))
-                } else {
-                    full.strip_prefix(b"refs/remotes/").map(|n| (n, REF_REMOTE))
-                };
-                if let Some((name, kind)) = named.filter(|(n, _)| !n.is_empty()) {
-                    if let Some(sha) = peeled_sha(r) {
-                        found.push(Found { sha, name: name.to_vec(), kind, detached: false });
-                    }
+    if let Ok(refs) = repo.references() {
+        for r in refs {
+            let Ok(r) = r else { break };
+            if r.kind() == Some(git2::ReferenceType::Symbolic) {
+                continue;
+            }
+            let full = r.name_bytes();
+            let named = if let Some(n) = full.strip_prefix(b"refs/heads/") {
+                Some((n, if head_ref_name.as_deref() == Some(full) { REF_HEAD } else { REF_BRANCH }))
+            } else if let Some(n) = full.strip_prefix(b"refs/tags/") {
+                Some((n, REF_TAG))
+            } else {
+                full.strip_prefix(b"refs/remotes/").map(|n| (n, REF_REMOTE))
+            };
+            if let Some((name, kind)) = named.filter(|(n, _)| !n.is_empty()) {
+                if let Some(sha) = peeled_sha(&r) {
+                    found.push(Found { sha, name: name.to_vec(), kind, detached: false });
                 }
             }
-            git_reference_free(r);
         }
-        git_reference_iterator_free(iter);
     }
     found
 }
@@ -132,9 +101,8 @@ unsafe fn read_refs(repo: *mut Repo) -> Vec<Found> {
 /// commit, each list sorted by kind then name; None if root is not a
 /// work tree
 pub fn git_read_refs(root: &[u8]) -> Option<HashMap<Vec<u8>, Vec<GitRefInfo>>> {
-    let repo = git_lib_open(root)?;
-    // SAFETY: the repository opened (freed when dropped)
-    let found = unsafe { read_refs(repo.as_raw()) };
+    let repo = git_lib_repo(root)?;
+    let found = read_refs(&repo);
     drop(repo);
     // The refs of each commit, in the order found, then sorted by kind and name
     let mut by_sha: HashMap<Vec<u8>, Vec<Found>> = HashMap::new();
