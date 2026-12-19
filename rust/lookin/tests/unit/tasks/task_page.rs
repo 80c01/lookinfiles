@@ -9,7 +9,7 @@
 //! calls on NULL. Needs a display: skipped without one.
 
 use crate::support::display::{self, no_display};
-use crate::support::{borrowed, cstr, owned, setenv, Suite};
+use crate::support::{borrowed, owned, setenv, Suite};
 use glib::ffi as gffi;
 use glib::gobject_ffi as gobject;
 use gtk4::ffi as g;
@@ -53,11 +53,11 @@ fn calls() -> String {
     CALLS.with(|c| c.borrow().clone())
 }
 
-unsafe extern "C" fn act_again(app: *mut AppData) {
+fn act_again(app: *mut AppData) {
     CALLS.with(|c| c.borrow_mut().push_str(&format!("[again {}]", !app.is_null() as i32)));
 }
 
-unsafe extern "C" fn act_stop(app: *mut AppData) {
+fn act_stop(app: *mut AppData) {
     CALLS.with(|c| c.borrow_mut().push_str(&format!("[stop {}]", !app.is_null() as i32)));
 }
 
@@ -221,17 +221,33 @@ fn clicked(w: *mut GtkWidget) {
     unsafe { gobject::g_signal_emit_by_name(w.cast(), c"clicked".as_ptr()) };
 }
 
+/// The page of a raw pointer (NULL: None), a plain reference
+fn page_of(page: *mut GtkWidget) -> Option<gtk4::Widget> {
+    // SAFETY: NULL or a live page (not floating: in its notebook)
+    (!page.is_null()).then(|| unsafe { glib::translate::from_glib_none(page) })
+}
+
+/// The page begun, a new reference (NULL: none)
 fn begin(app: *mut AppData, label: Option<&str>, dir: &str, front: bool) -> *mut GtkWidget {
-    let l = label.map(cstr);
-    let d = cstr(dir);
-    // SAFETY: the world's AppData, C strings or NULL
-    unsafe { task_page_begin(app, l.as_ref().map_or(std::ptr::null(), |l| l.as_ptr()), d.as_ptr(), front as gffi::gboolean) }
+    task_page_begin(app, label.map(str::as_bytes), dir.as_bytes(), front)
+        .map_or(null_mut(), glib::translate::IntoGlibPtr::into_glib_ptr)
+}
+
+/// The page opened (NULL: none), held by its notebook
+fn open(app: *mut AppData) -> *mut GtkWidget {
+    task_page_open(app).map_or(null_mut(), |p| glib::object::ObjectType::as_ptr(&p))
+}
+
+fn present(page: *mut GtkWidget) {
+    if let Some(page) = page_of(page) {
+        task_page_present(&page);
+    }
 }
 
 fn append(page: *mut GtkWidget, text: Option<&str>) {
-    let t = text.map(cstr);
-    // SAFETY: a run's page, NULL or a C string
-    unsafe { task_page_append_output(page, t.as_ref().map_or(std::ptr::null(), |t| t.as_ptr())) };
+    if let (Some(page), Some(text)) = (page_of(page), text) {
+        task_page_append_output(&page, text.as_bytes());
+    }
 }
 
 type Msg = Message;
@@ -241,13 +257,15 @@ fn msg(kind: c_int, file: Option<&str>, line: c_int, column: c_int, text: &str, 
 }
 
 fn add(page: *mut GtkWidget, m: Option<&Msg>) {
-    // SAFETY: NULL or a run's page
-    unsafe { task_page_add_message(page, m) };
+    if let (Some(page), Some(m)) = (page_of(page), m) {
+        task_page_add_message(&page, m);
+    }
 }
 
 fn finish(page: *mut GtkWidget, success: bool, status: c_int, stopped: bool, usec: i64, errors: c_uint, warnings: c_uint) {
-    // SAFETY: a run's page
-    unsafe { task_page_finish(page, success as gffi::gboolean, status, stopped as gffi::gboolean, usec, errors, warnings) };
+    if let Some(page) = page_of(page) {
+        task_page_finish(&page, success, status, stopped, usec, errors, warnings);
+    }
 }
 
 fn step(app: *mut AppData, forward: bool) -> bool {
@@ -303,7 +321,7 @@ fn run() {
         let nb: *mut GtkNotebook = (*app).notebook.cast();
         task_page_set_actions(Some(act_again), Some(act_stop));
         // Opened empty
-        let mut page = task_page_open(app);
+        let mut page = open(app);
         assert!(!page.is_null());
         assert!(page == (*app).build_page);
         assert!(g::gtk_widget_has_css_class(page, c"task-build".as_ptr()) != 0);
@@ -313,7 +331,7 @@ fn run() {
         assert!(g::gtk_notebook_get_tab_detachable(nb, page) != 0);
         assert!(has_label(g::gtk_notebook_get_tab_label(nb, page), "Build"));
         assert_header(page, "<span foreground=\"%s\">No task run yet — press F7 to build the project</span>");
-        assert!(task_page_open(app) == page);
+        assert!(open(app) == page);
         let again = button(page, 0);
         let stop = button(page, 1);
         let close = button(page, 2);
@@ -444,9 +462,9 @@ fn run() {
         append(run2, Some("more\n"));
         finish(run2, true, 0, false, 0, 0, 0);
         assert!(output(page).ends_with("x\n(the rest of the output is not shown)\n"));
-        task_page_present(run2);
+        present(run2);
         assert_eq!(g::gtk_notebook_get_current_page(nb), 3);
-        task_page_present(null_mut());
+        present(null_mut());
         // F8 over notes only: nothing
         unref(begin(app, Some("t"), "/x", false));
         add(run2, Some(&m3));
@@ -471,7 +489,7 @@ fn run() {
         unref(run);
 
         // Ctrl+W: not when shown in another notebook (not the preview's)
-        page = task_page_open(app);
+        page = open(app);
         let other = g::gtk_notebook_new();
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
         gobject::g_object_ref((*app).notebook.cast());
@@ -496,15 +514,15 @@ fn run() {
         assert!((*app).build_page.is_null());
 
         // The close button; the middle click on the tab
-        page = task_page_open(app);
+        page = open(app);
         clicked(button(page, 2));
         assert!((*app).build_page.is_null());
-        page = task_page_open(app);
+        page = open(app);
         middle_release(g::gtk_notebook_get_tab_label(nb, page));
         assert!((*app).build_page.is_null());
         task_page_close(app);
         task_page_close(null_mut());
-        assert!(task_page_open(null_mut()).is_null());
+        assert!(open(null_mut()).is_null());
     }
     world_free(&w);
 }
@@ -523,7 +541,7 @@ fn workspaces() {
     // SAFETY (the calls of the case): the world's AppData, NULL
     unsafe {
         let nb: *mut GtkNotebook = (*app).notebook.cast();
-        let mut page = task_page_open(app);
+        let mut page = open(app);
         task_page_workspace_hidden(app, ws(app, 0));
         assert!((*app).build_page.is_null());
         assert!((*ws(app, 0)).build_page == page);
@@ -541,7 +559,7 @@ fn workspaces() {
         task_page_workspace_removed(app, ws(app, 1));
         assert!((*app).build_page.is_null());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 4);
-        page = task_page_open(app);
+        page = open(app);
         let _ = page;
         task_page_workspace_hidden(app, ws(app, 0));
         task_page_workspace_removed(app, ws(app, 0));
@@ -554,7 +572,7 @@ fn workspaces() {
         assert!(!close_shown(null_mut()));
         let notebook = (*app).notebook;
         (*app).notebook = null_mut();
-        assert!(task_page_open(app).is_null());
+        assert!(open(app).is_null());
         assert!(begin(app, Some("x"), "/x", true).is_null());
         (*app).notebook = notebook;
     }

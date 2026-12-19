@@ -208,7 +208,7 @@ fn find_tasks(app: *mut AppData, choose: bool) {
 }
 
 /// The header's Run Again button: the task run last, wherever it was
-unsafe extern "C" fn run_last(app: *mut AppData) {
+fn run_last(app: *mut AppData) {
     let (last, project) = {
         let st = run_state(app).borrow();
         (st.last.clone(), st.last_project.clone().unwrap_or_default())
@@ -219,8 +219,9 @@ unsafe extern "C" fn run_last(app: *mut AppData) {
     }
 }
 
-unsafe extern "C" fn stop_action(app: *mut AppData) {
-    task_run_stop(app);
+fn stop_action(app: *mut AppData) {
+    // SAFETY: the application's data
+    unsafe { task_run_stop(app) };
 }
 
 fn ensure_actions() {

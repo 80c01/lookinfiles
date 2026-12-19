@@ -200,41 +200,35 @@ fn tell_pending(app: *mut AppData, result: c_int) {
 // The Build page
 // ---------------------------------------------------------------------------
 
-fn page_ptr(page: Option<&Widget>) -> *mut gtk4::ffi::GtkWidget {
-    page.map_or(null_mut(), |p| p.as_ptr())
-}
-
 fn page_add_message(page: Option<&Widget>, m: &Message) {
-    // SAFETY: NULL or the Build page
-    unsafe { task_page_add_message(page_ptr(page), Some(m)) };
+    if let Some(page) = page {
+        task_page_add_message(page, m);
+    }
 }
 
 fn page_output(page: Option<&Widget>, text: &[u8]) {
-    let text = cstring(text);
-    // SAFETY: NULL or the Build page, a C string
-    unsafe { task_page_append_output(page_ptr(page), text.as_ptr()) };
+    if let Some(page) = page {
+        task_page_append_output(page, text);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
 fn page_finish(page: Option<&Widget>, success: bool, status: c_int, stopped: bool, usec: i64, errors: c_uint,
                warnings: c_uint) {
-    // SAFETY: NULL or the Build page
-    unsafe { task_page_finish(page_ptr(page), success as Gboolean, status, stopped as Gboolean, usec, errors, warnings) };
+    if let Some(page) = page {
+        task_page_finish(page, success, status, stopped, usec, errors, warnings);
+    }
 }
 
 fn page_present(page: Option<&Widget>) {
-    // SAFETY: NULL or the Build page
-    unsafe { task_page_present(page_ptr(page)) };
+    if let Some(page) = page {
+        task_page_present(page);
+    }
 }
 
 /// The Build page emptied for def, shown in front when front
 fn page_begin(app: *mut AppData, def: &TaskDef, front: bool) -> Option<Widget> {
-    // SAFETY: the application's data, C strings; the page returned is a new
-    // reference (NULL: none)
-    unsafe {
-        let page = task_page_begin(app, def.label.as_ptr(), def.dir.as_ptr(), front as Gboolean);
-        (!page.is_null()).then(|| from_glib_full(page))
-    }
+    task_page_begin(app, Some(def.label.to_bytes()), def.dir.to_bytes(), front)
 }
 
 // ---------------------------------------------------------------------------
