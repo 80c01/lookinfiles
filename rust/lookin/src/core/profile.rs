@@ -310,10 +310,9 @@ pub fn memory() -> (i64, i64) {
 pub fn cpu_us() -> i64 {
     #[cfg(unix)]
     {
-        // SAFETY: getrusage() fills the structure
-        let mut ru: libc::rusage = unsafe { std::mem::zeroed() };
-        if unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut ru) } == 0 {
-            return ru.ru_utime.tv_sec as i64 * 1_000_000 + ru.ru_utime.tv_usec as i64 + ru.ru_stime.tv_sec as i64 * 1_000_000 + ru.ru_stime.tv_usec as i64;
+        use nix::sys::time::TimeValLike;
+        if let Ok(ru) = nix::sys::resource::getrusage(nix::sys::resource::UsageWho::RUSAGE_SELF) {
+            return ru.user_time().num_microseconds() + ru.system_time().num_microseconds();
         }
     }
     -1
@@ -337,8 +336,10 @@ pub fn thread_group(comm: &[u8], is_main: bool, size: usize) -> Vec<u8> {
 #[cfg(unix)]
 fn write_thread_groups() {
     let Ok(dir) = std::fs::read_dir("/proc/self/task") else { return };
-    // SAFETY: a constant query of libc
-    let tick = unsafe { libc::sysconf(libc::_SC_CLK_TCK) } as i64;
+    let tick = match nix::unistd::sysconf(nix::unistd::SysconfVar::CLK_TCK) {
+        Ok(Some(t)) => t as i64,
+        _ => -1,
+    };
     let me = std::process::id().to_string();
     let mut groups: Vec<(Vec<u8>, i64)> = Vec::new();
     for entry in dir.flatten() {
