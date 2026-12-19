@@ -1,7 +1,5 @@
 //! The bookmarks view's activation, keys and right-click menu
 //! (explorer/bookmarks.rs); the tree and its actions are in bookmarks.rs.
-//!
-//! Written on the C API of GTK, as the C was.
 
 use crate::preview::browser::{browser_available, browser_open};
 use crate::core::app_events::app_emit;
@@ -15,15 +13,16 @@ use crate::explorer::explorer_tree::{explorer_tree_row_at, explorer_tree_toggle_
 use crate::explorer::file_list::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES};
 use crate::explorer::file_list_nav::navigate_to_path;
 use crate::explorer::tree_nav::{explorer_set_view, select_row};
-use crate::gettext::tr_static;
+use crate::gettext::{tr, tr_static};
 use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::preview::web_address::web_address_is_web;
 use crate::search::deep_search_store::deep_search_target_id;
 use crate::workspace::session_store::session_target_id;
-use gtk4::ffi as gtk;
 use gtk4::glib::ffi as gffi;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+use gtk4::glib;
+use gtk4::glib::translate::from_glib_none;
+use gtk4::prelude::*;
+use std::ffi::{c_int, c_uint};
 use std::ptr::{null, null_mut};
 use crate::core::app_events::{APP_EVENT_OPEN_SEARCH_BOOKMARK, APP_EVENT_OPEN_WORKSPACE_BOOKMARK, APP_EVENT_SAVE_WORKSPACE_BOOKMARK};
 
@@ -176,155 +175,143 @@ pub unsafe extern "C" fn bookmarks_handle_key(app: *mut AppData, keyval: c_uint,
 
 // ---- Right-click context menu -------------------------------------------
 
-struct MenuAction {
-    app: *mut AppData,
-    action: c_int,
-}
-
-unsafe extern "C" fn bm_run_menu_action(data: gffi::gpointer) -> Gboolean {
-    let a = Box::from_raw(data.cast::<MenuAction>());
-    let app = a.app;
-    match a.action {
-        BM_ACTION_OPEN => bookmarks_activate_selected(app),
-        BM_ACTION_ADD => bookmarks_add(app),
-        BM_ACTION_ADD_FOLDER => bookmarks_new_folder(app),
-        BM_ACTION_EDIT => bookmarks_edit_selected(app),
-        BM_ACTION_DELETE => bookmarks_delete_selected(app),
-        BM_ACTION_MOVE_UP => bookmarks_move_selected(app, -1),
-        BM_ACTION_MOVE_DOWN => bookmarks_move_selected(app, 1),
-        BM_ACTION_SORT => bookmarks_toggle_sort(app),
-        BM_ACTION_COLLAPSE => bookmarks_toggle_collapse_expand(app),
-        BM_ACTION_SAVE_WORKSPACE => {
-            (*app).session_save_ws = (*app).current_ws;
-            app_emit(app, APP_EVENT_SAVE_WORKSPACE_BOOKMARK);
+/// Run a menu action (after the popover is gone: actions may open modal
+/// dialogs)
+fn run_menu_action(app: *mut AppData, action: c_int) {
+    // SAFETY: the application's data (step 6), alive while its window is
+    unsafe {
+        match action {
+            BM_ACTION_OPEN => bookmarks_activate_selected(app),
+            BM_ACTION_ADD => bookmarks_add(app),
+            BM_ACTION_ADD_FOLDER => bookmarks_new_folder(app),
+            BM_ACTION_EDIT => bookmarks_edit_selected(app),
+            BM_ACTION_DELETE => bookmarks_delete_selected(app),
+            BM_ACTION_MOVE_UP => bookmarks_move_selected(app, -1),
+            BM_ACTION_MOVE_DOWN => bookmarks_move_selected(app, 1),
+            BM_ACTION_SORT => bookmarks_toggle_sort(app),
+            BM_ACTION_COLLAPSE => bookmarks_toggle_collapse_expand(app),
+            BM_ACTION_SAVE_WORKSPACE => {
+                (*app).session_save_ws = (*app).current_ws;
+                app_emit(app, APP_EVENT_SAVE_WORKSPACE_BOOKMARK);
+            }
+            _ => {}
         }
-        _ => {}
     }
-    FALSE // G_SOURCE_REMOVE
 }
 
-unsafe extern "C" fn bm_on_menu_item_clicked(btn: *mut gtk::GtkButton, data: gffi::gpointer) {
-    let popover = data.cast::<gtk::GtkPopover>();
-    let a = Box::new(MenuAction {
-        app: gobject::g_object_get_data(btn.cast(), c"app".as_ptr()).cast(),
-        action: gobject::g_object_get_data(btn.cast(), c"action".as_ptr()) as isize as c_int,
-    });
-    gtk::gtk_popover_popdown(popover);
-    // Run after the popover is gone: actions may open modal dialogs
-    gffi::g_idle_add(Some(bm_run_menu_action), Box::into_raw(a).cast());
-}
-
-unsafe fn connect(object: *mut c_void, signal: &CStr, handler: *const (), data: *mut c_void) {
-    let handler = std::mem::transmute::<*const (), unsafe extern "C" fn()>(handler);
-    gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(handler), data, None, 0);
+fn tr_text(msgid: &str) -> String {
+    tr(msgid).to_string_lossy().into_owned()
 }
 
 #[allow(clippy::too_many_arguments)]
-unsafe fn bm_menu_item(container: *mut gtk::GtkWidget, popover: *mut gtk::GtkWidget, app: *mut AppData,
-                       text: *const c_char, hint: *const c_char, action: c_int, sensitive: bool) {
-    let btn = gtk::gtk_button_new();
-    gtk::gtk_button_set_has_frame(btn.cast(), FALSE);
-    let row = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 24);
-    let label = gtk::gtk_label_new(text);
-    gtk::gtk_label_set_xalign(label.cast(), 0.0);
-    gtk::gtk_widget_set_hexpand(label, TRUE);
-    gtk::gtk_box_append(row.cast(), label);
-    if !hint.is_null() {
-        let key = gtk::gtk_label_new(hint);
-        gtk::gtk_widget_add_css_class(key, c"dim-label".as_ptr());
-        gtk::gtk_box_append(row.cast(), key);
+fn bm_menu_item(container: &gtk4::Box, popover: &gtk4::Popover, app: *mut AppData, text: &str, hint: Option<&str>,
+                action: c_int, sensitive: bool) {
+    let btn = gtk4::Button::new();
+    btn.set_has_frame(false);
+    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 24);
+    let label = gtk4::Label::new(Some(text));
+    label.set_xalign(0.0);
+    label.set_hexpand(true);
+    row.append(&label);
+    if let Some(hint) = hint {
+        let key = gtk4::Label::new(Some(hint));
+        key.add_css_class("dim-label");
+        row.append(&key);
     }
-    gtk::gtk_button_set_child(btn.cast(), row);
-    gtk::gtk_widget_set_sensitive(btn, sensitive as Gboolean);
-    gobject::g_object_set_data(btn.cast(), c"app".as_ptr(), app.cast());
-    gobject::g_object_set_data(btn.cast(), c"action".as_ptr(), action as isize as *mut c_void);
-    connect(btn.cast(), c"clicked", bm_on_menu_item_clicked as *const (), popover.cast());
-    gtk::gtk_box_append(container.cast(), btn);
+    btn.set_child(Some(&row));
+    btn.set_sensitive(sensitive);
+    btn.connect_clicked(glib::clone!(
+        #[weak]
+        popover,
+        move |_| {
+            popover.popdown();
+            glib::idle_add_local_once(move || run_menu_action(app, action));
+        }
+    ));
+    container.append(&btn);
 }
 
-unsafe fn bm_menu_separator(container: *mut gtk::GtkWidget) {
-    let sep = gtk::gtk_separator_new(gtk::GTK_ORIENTATION_HORIZONTAL);
-    gtk::gtk_widget_set_margin_top(sep, 3);
-    gtk::gtk_widget_set_margin_bottom(sep, 3);
-    gtk::gtk_box_append(container.cast(), sep);
+fn bm_menu_separator(container: &gtk4::Box) {
+    let sep = gtk4::Separator::new(gtk4::Orientation::Horizontal);
+    sep.set_margin_top(3);
+    sep.set_margin_bottom(3);
+    container.append(&sep);
 }
 
-unsafe extern "C" fn bm_unparent_idle(data: gffi::gpointer) -> Gboolean {
-    gtk::gtk_widget_unparent(data.cast());
-    gobject::g_object_unref(data.cast());
-    FALSE // G_SOURCE_REMOVE
-}
-
-unsafe extern "C" fn bm_on_popover_closed(popover: *mut gtk::GtkPopover, _data: gffi::gpointer) {
-    gffi::g_idle_add(Some(bm_unparent_idle), gobject::g_object_ref(popover.cast()).cast());
-}
-
-unsafe extern "C" fn bm_on_right_click(gesture: *mut gtk::GtkGestureClick, _n_press: c_int, x: f64, y: f64,
-                                       data: gffi::gpointer) {
-    let app = data.cast::<AppData>();
-    if app.is_null() || (*app).sidebar_view != SIDEBAR_VIEW_BOOKMARKS || (*app).bm.is_null() {
-        return;
-    }
-    gtk::gtk_gesture_set_state(gesture.cast(), gtk::GTK_EVENT_SEQUENCE_CLAIMED);
-
-    let row = explorer_tree_row_at((*app).tree, x, y);
-    if !row.is_null() {
-        select_row(app, row);
-    } else {
-        explorer_tree_unselect_all((*app).tree);
-    }
-
-    let node = bm_selected_node(app);
-    let popover = gtk::gtk_popover_new();
-    gtk::gtk_widget_set_parent(popover, (*app).tree_view);
-    gtk::gtk_popover_set_has_arrow(popover.cast(), FALSE);
-    gtk::gtk_popover_set_position(popover.cast(), gtk::GTK_POS_BOTTOM);
-    let rect = gtk4::gdk::ffi::GdkRectangle { x: x as c_int, y: y as c_int, width: 1, height: 1 };
-    gtk::gtk_popover_set_pointing_to(popover.cast(), &rect);
-    gtk::gtk_widget_set_halign(popover, gtk::GTK_ALIGN_START);
-
-    let vbox = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
-    let item = |text: *const c_char, hint: *const c_char, action: c_int, sensitive: bool| {
-        bm_menu_item(vbox, popover, app, text, hint, action, sensitive)
-    };
-    if let Some(at) = node {
-        let b = bm(app);
-        let folder = b.is_folder(&at);
-        let (last, up) = at.split_last().unwrap();
-        let has_prev = *last > 0;
-        let has_next = last + 1 < b.children(up).len();
-        if folder {
-            item(tr_static("Add Bookmark Here…"), c"a".as_ptr(), BM_ACTION_ADD, true);
-            item(tr_static("New Subfolder…"), c"Shift+A".as_ptr(), BM_ACTION_ADD_FOLDER, true);
-            bm_menu_separator(vbox);
-            item(tr_static("Rename / Move…"), c"F2".as_ptr(), BM_ACTION_EDIT, true);
-            item(tr_static("Delete Folder"), tr_static("Delete"), BM_ACTION_DELETE, true);
+fn bm_on_right_click(app: *mut AppData, gesture: &gtk4::GestureClick, x: f64, y: f64) {
+    // SAFETY: the application's data (step 6) and its tree, alive while its
+    // window is
+    let (tree_view, node) = unsafe {
+        if app.is_null() || (*app).sidebar_view != SIDEBAR_VIEW_BOOKMARKS || (*app).bm.is_null() {
+            return;
+        }
+        gesture.set_state(gtk4::EventSequenceState::Claimed);
+        let row = explorer_tree_row_at((*app).tree, x, y);
+        if !row.is_null() {
+            select_row(app, row);
         } else {
-            item(tr_static("Open"), c"Enter".as_ptr(), BM_ACTION_OPEN, true);
-            item(tr_static("Edit…"), c"F2".as_ptr(), BM_ACTION_EDIT, true);
-            item(tr_static("Delete"), tr_static("Delete"), BM_ACTION_DELETE, true);
+            explorer_tree_unselect_all((*app).tree);
         }
-        bm_menu_separator(vbox);
-        item(tr_static("Move Up"), c"Shift+K".as_ptr(), BM_ACTION_MOVE_UP, has_prev);
-        item(tr_static("Move Down"), c"Shift+J".as_ptr(), BM_ACTION_MOVE_DOWN, has_next);
+        let tree_view: gtk4::Widget = from_glib_none((*app).tree_view);
+        (tree_view, bm_selected_node(app))
+    };
+    let popover = gtk4::Popover::new();
+    popover.set_parent(&tree_view);
+    popover.set_has_arrow(false);
+    popover.set_position(gtk4::PositionType::Bottom);
+    popover.set_pointing_to(Some(&gtk4::gdk::Rectangle::new(x as c_int, y as c_int, 1, 1)));
+    popover.set_halign(gtk4::Align::Start);
+
+    let vbox = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    let item = |text: &str, hint: Option<&str>, action: c_int, sensitive: bool| {
+        bm_menu_item(&vbox, &popover, app, text, hint, action, sensitive)
+    };
+    let delete = tr_text("Delete");
+    // SAFETY: the bookmarks of the application (step 6)
+    let (state, any) = unsafe {
+        let b = bm(app);
+        let state = node.map(|at| {
+            let folder = b.is_folder(&at);
+            let (last, up) = at.split_last().unwrap();
+            (folder, *last > 0, last + 1 < b.children(up).len())
+        });
+        (state, !b.top.is_empty())
+    };
+    if let Some((folder, has_prev, has_next)) = state {
+        if folder {
+            item(&tr_text("Add Bookmark Here…"), Some("a"), BM_ACTION_ADD, true);
+            item(&tr_text("New Subfolder…"), Some("Shift+A"), BM_ACTION_ADD_FOLDER, true);
+            bm_menu_separator(&vbox);
+            item(&tr_text("Rename / Move…"), Some("F2"), BM_ACTION_EDIT, true);
+            item(&tr_text("Delete Folder"), Some(&delete), BM_ACTION_DELETE, true);
+        } else {
+            item(&tr_text("Open"), Some("Enter"), BM_ACTION_OPEN, true);
+            item(&tr_text("Edit…"), Some("F2"), BM_ACTION_EDIT, true);
+            item(&delete, Some(&delete), BM_ACTION_DELETE, true);
+        }
+        bm_menu_separator(&vbox);
+        item(&tr_text("Move Up"), Some("Shift+K"), BM_ACTION_MOVE_UP, has_prev);
+        item(&tr_text("Move Down"), Some("Shift+J"), BM_ACTION_MOVE_DOWN, has_next);
         if !folder {
-            bm_menu_separator(vbox);
-            item(tr_static("Add Bookmark…"), c"a".as_ptr(), BM_ACTION_ADD, true);
-            item(tr_static("New Folder…"), c"Shift+A".as_ptr(), BM_ACTION_ADD_FOLDER, true);
+            bm_menu_separator(&vbox);
+            item(&tr_text("Add Bookmark…"), Some("a"), BM_ACTION_ADD, true);
+            item(&tr_text("New Folder…"), Some("Shift+A"), BM_ACTION_ADD_FOLDER, true);
         }
     } else {
-        item(tr_static("Add Bookmark…"), c"a".as_ptr(), BM_ACTION_ADD, true);
-        item(tr_static("New Folder…"), c"Shift+A".as_ptr(), BM_ACTION_ADD_FOLDER, true);
+        item(&tr_text("Add Bookmark…"), Some("a"), BM_ACTION_ADD, true);
+        item(&tr_text("New Folder…"), Some("Shift+A"), BM_ACTION_ADD_FOLDER, true);
     }
-    bm_menu_separator(vbox);
-    let any = !bm(app).top.is_empty();
-    item(tr_static("Save Workspace as Bookmark…"), null(), BM_ACTION_SAVE_WORKSPACE, true);
-    item(tr_static("Sort A–Z / Z–A"), c"o".as_ptr(), BM_ACTION_SORT, any);
-    item(tr_static("Collapse / Expand All"), null(), BM_ACTION_COLLAPSE, any);
+    bm_menu_separator(&vbox);
+    item(&tr_text("Save Workspace as Bookmark…"), None, BM_ACTION_SAVE_WORKSPACE, true);
+    item(&tr_text("Sort A–Z / Z–A"), Some("o"), BM_ACTION_SORT, any);
+    item(&tr_text("Collapse / Expand All"), None, BM_ACTION_COLLAPSE, any);
 
-    gtk::gtk_popover_set_child(popover.cast(), vbox);
-    connect(popover.cast(), c"closed", bm_on_popover_closed as *const (), null_mut());
-    gtk::gtk_popover_popup(popover.cast());
+    popover.set_child(Some(&vbox));
+    popover.connect_closed(|popover| {
+        let popover = popover.clone();
+        glib::idle_add_local_once(move || popover.unparent());
+    });
+    popover.popup();
 }
 
 /// # Safety
@@ -333,8 +320,9 @@ pub unsafe extern "C" fn bookmarks_attach_context_menu(app: *mut AppData) {
     if app.is_null() || (*app).tree_view.is_null() {
         return;
     }
-    let click = gtk::gtk_gesture_click_new();
-    gtk::gtk_gesture_single_set_button(click.cast(), 3); // GDK_BUTTON_SECONDARY
-    connect(click.cast(), c"pressed", bm_on_right_click as *const (), app.cast());
-    gtk::gtk_widget_add_controller((*app).tree_view, click.cast());
+    let click = gtk4::GestureClick::new();
+    click.set_button(3); // GDK_BUTTON_SECONDARY
+    click.connect_pressed(move |gesture, _n_press, x, y| bm_on_right_click(app, gesture, x, y));
+    let tree_view: gtk4::Widget = from_glib_none((*app).tree_view);
+    tree_view.add_controller(click);
 }
