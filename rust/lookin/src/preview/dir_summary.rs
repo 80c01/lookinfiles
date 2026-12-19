@@ -1,11 +1,12 @@
 //! Overview of one directory level for the directory preview
 //! (preview/dir_summary.rs)
+#![forbid(unsafe_code)]
 
 use crate::gettext::{ntr, tr};
 use crate::core::file_types::file_kind_from_name;
 use crate::glib::{self, cstring};
 use std::collections::HashSet;
-use std::ffi::{c_char, c_int, c_long, CStr, CString};
+use std::ffi::{c_int, c_long, CStr, CString};
 
 /// Entries kept at most: a larger directory is reported as truncated
 pub const DIR_SUMMARY_SCAN_LIMIT: u32 = 5000;
@@ -28,14 +29,9 @@ const KIND_AUDIO: usize = 7;
 /// notebook, RTF
 const DOC_KINDS: [usize; 10] = [1, 2, 3, 5, 10, 11, 12, 13, 23, 30];
 
-extern "C" {
-    fn g_utf8_collate(a: *const c_char, b: *const c_char) -> c_int;
-}
-
 /// g_utf8_collate() of two names
 fn collate(a: &CStr, b: &CStr) -> std::cmp::Ordering {
-    // SAFETY: C strings
-    unsafe { g_utf8_collate(a.as_ptr(), b.as_ptr()) }.cmp(&0)
+    glib::utf8_collate(a.to_bytes(), b.to_bytes()).cmp(&0)
 }
 
 /// The FileKind of a name (file_types.rs)
