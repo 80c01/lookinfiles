@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	16131	28324	5417	0	0	262
+# total	16121	28234	5415	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -212,7 +212,7 @@ rust/lookin/src/git/git_diff_text.rs	4	7	2	0	0	0
 rust/lookin/src/git/git_filter.rs	2	6	1	0	0	0
 rust/lookin/src/git/git_graph_cell.rs	6	10	4	0	0	0
 rust/lookin/src/git/git_history.rs	79	152	52	0	0	0
-rust/lookin/src/git/git_lib.rs	5	22	1	0	0	0
+rust/lookin/src/git/git_lib.rs	3	7	0	0	0	0
 rust/lookin/src/git/git_mirror.rs	7	20	0	0	0	0
 rust/lookin/src/git/git_repo_view.rs	35	67	17	0	0	0
 rust/lookin/src/git/git_space.rs	6	9	0	0	0	0
@@ -222,8 +222,6 @@ rust/lookin/src/git/git_state.rs	18	32	14	0	0	0
 rust/lookin/src/git/git_stats_charts.rs	24	44	7	0	0	1
 rust/lookin/src/git/git_stats_view.rs	20	46	11	0	0	0
 rust/lookin/src/git/git_tab.rs	24	63	16	0	0	0
-rust/lookin/src/git/git_utils.rs	0	1	0	0	0	0
-rust/lookin/src/git/git_utils_show.rs	8	74	1	0	0	0
 rust/lookin/src/git/git_worktree.rs	1	0	0	0	0	0
 rust/lookin/src/glib.rs	126	414	12	0	0	0
 rust/lookin/src/gtk_glue.rs	12	12	1	0	0	0

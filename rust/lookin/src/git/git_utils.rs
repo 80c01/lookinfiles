@@ -4,39 +4,19 @@
 //! program); each call opens its own repository, so worker threads may
 //! call them.
 
+#![forbid(unsafe_code)]
+
 use crate::gettext::{ntr, tr};
 use crate::glib;
 use crate::theme::palette::palette_color;
 use git2::{BranchType, ObjectType, Repository, Status, StatusOptions, StatusShow};
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_char, c_int, c_uint, CStr, CString};
+use std::ffi::{c_int, c_uint, CStr, CString};
 
 #[path = "git_utils_show.rs"]
 mod show;
 pub use show::git_show_commit;
 use crate::git::git_lib::git_lib_repo;
-
-// git_diff_delta and its files, for git_utils_show until it moves to git2
-#[repr(C)]
-pub(crate) struct DiffFile {
-    id: [u8; 20],
-    path: *const c_char,
-    size: u64,
-    flags: u32,
-    mode: u16,
-    id_abbrev: u16,
-}
-
-#[repr(C)]
-pub(crate) struct DiffDelta {
-    status: c_int,
-    flags: u32,
-    similarity: u16,
-    nfiles: u16,
-    old_file: DiffFile,
-    new_file: DiffFile,
-}
-
 
 /// Changes of the work tree, as `git status -uall` lists them
 const WT_CHANGES: Status = Status::WT_MODIFIED

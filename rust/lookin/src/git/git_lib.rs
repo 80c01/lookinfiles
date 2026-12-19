@@ -3,7 +3,7 @@
 //! git's default date format.
 
 use crate::glib;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::{null_mut, NonNull};
 use std::sync::Once;
 
@@ -16,53 +16,11 @@ const LINE_DELETION: c_char = b'-' as c_char;
 const LINE_FILE_HDR: c_char = b'F' as c_char;
 const LINE_HUNK_HDR: c_char = b'H' as c_char;
 
-#[repr(C)]
-struct DiffFile {
-    id: [u8; 20],
-    path: *const c_char,
-    size: u64,
-    flags: u32,
-    mode: u16,
-    id_abbrev: u16,
-}
-
-#[repr(C)]
-struct DiffDelta {
-    status: c_int,
-    flags: u32,
-    similarity: u16,
-    nfiles: u16,
-    old_file: DiffFile,
-    new_file: DiffFile,
-}
-
-#[repr(C)]
-struct DiffLine {
-    origin: c_char,
-    old_lineno: c_int,
-    new_lineno: c_int,
-    num_lines: c_int,
-    content_len: usize,
-    content_offset: i64,
-    content: *const c_char,
-}
-
-#[repr(C)]
-struct GitBuf {
-    ptr: *mut c_char,
-    reserved: usize,
-    size: usize,
-}
-
 extern "C" {
     fn git_libgit2_init() -> c_int;
     fn git_repository_open_ext(out: *mut *mut c_void, path: *const c_char, flags: c_uint, ceiling_dirs: *const c_char) -> c_int;
     fn git_repository_is_bare(repo: *const c_void) -> c_int;
     fn git_repository_free(repo: *mut c_void);
-    fn git_object_short_id(out: *mut GitBuf, obj: *const c_void) -> c_int;
-    fn git_object_id(obj: *const c_void) -> *const c_void;
-    fn git_oid_tostr_s(oid: *const c_void) -> *mut c_char;
-    fn git_buf_dispose(buf: *mut GitBuf);
 }
 
 /// libgit2 is initialised (once, until the process exits)
@@ -141,38 +99,6 @@ pub fn git_lib_patch_text(out: &mut Vec<u8>, origin: u8, content: &[u8], no_cont
         }
         _ => out.extend_from_slice(content),
     }
-}
-
-/// git_diff_print() callback (data: a GString): the patch as git prints it
-///
-/// # Safety
-/// The pointers libgit2 gives its print callback; `data` a GString.
-pub(crate) unsafe extern "C" fn git_lib_patch_line(delta: *const c_void, _hunk: *const c_void, line: *const c_void,
-                                                   data: *mut c_void) -> c_int {
-    let delta = &*delta.cast::<DiffDelta>();
-    let line = &*line.cast::<DiffLine>();
-    let content = if line.content_len == 0 { &[][..] } else { std::slice::from_raw_parts(line.content.cast::<u8>(), line.content_len) };
-    let mut text = Vec::new();
-    git_lib_patch_text(&mut text, line.origin as u8, content, delta.old_file.size == 0 && delta.new_file.size == 0);
-    glib::g_string_append_len(data.cast(), text.as_ptr().cast(), text.len() as isize);
-    0
-}
-
-/// Shortest unique abbreviation of an object, like git's %h
-///
-/// # Safety
-/// `obj` a git_object.
-pub(crate) unsafe fn git_lib_short_id(obj: *const c_void) -> Vec<u8> {
-    let mut buf = GitBuf { ptr: null_mut(), reserved: 0, size: 0 };
-    let id = if git_object_short_id(&mut buf, obj) == 0 && !buf.ptr.is_null() {
-        let b = std::slice::from_raw_parts(buf.ptr.cast::<u8>(), buf.size);
-        b.split(|&c| c == 0).next().unwrap_or(&[]).to_vec()
-    } else {
-        let full = CStr::from_ptr(git_oid_tostr_s(git_object_id(obj))).to_bytes();
-        full[..full.len().min(7)].to_vec()
-    };
-    git_buf_dispose(&mut buf);
-    id
 }
 
 /// git's default date format of a time (seconds since the epoch) in a
