@@ -1,7 +1,7 @@
 //! git_stats_charts: the three charts' heights and class, their tooltips (on
 //! a day square, on a punch card cell only with statistics, on a bar and not
 //! under the bars, never for the keyboard), the bars of months and of years
-//! drawn, calls on NULL and on another widget. Needs a display.
+//! drawn, a call on another widget. Needs a display.
 
 use crate::support::display::{self, no_display};
 use crate::support::{setenv, Suite};
@@ -10,7 +10,7 @@ use gtk4::ffi::GtkWidget;
 use lookin::git::git_stats::{git_stats_add, git_stats_finish, git_stats_new, GitStats};
 use lookin::git::git_stats_charts::{git_stats_chart_new, git_stats_chart_set};
 use std::ffi::c_int;
-use std::ptr::{null, null_mut};
+use std::ptr::null;
 
 pub const SUITE: Suite = Suite {
     name: "git_stats_charts",
@@ -52,9 +52,14 @@ fn painted(w: *mut GtkWidget) -> usize {
     display::painted(&mut s)
 }
 
-fn set(chart: *mut GtkWidget, st: *const GitStats) {
-    // SAFETY: chart NULL or a widget, st NULL or statistics
-    unsafe { git_stats_chart_set(chart.cast(), st) };
+fn set(chart: *mut GtkWidget, st: Option<&GitStats>) {
+    // SAFETY: a live widget, borrowed for the call
+    let chart: glib::translate::Borrowed<gtk4::Widget> = unsafe { glib::translate::from_glib_borrow(chart) };
+    git_stats_chart_set(&chart, st);
+}
+
+fn ptr(chart: &lookin::git::git_stats_charts::GitStatsChart) -> *mut GtkWidget {
+    glib::prelude::ObjectType::as_ptr(gtk4::prelude::Cast::upcast_ref::<gtk4::Widget>(chart))
 }
 
 fn add(st: &mut GitStats, time: i64, offset: c_int, who: &std::ffi::CStr) {
@@ -69,9 +74,9 @@ fn charts() {
     unsafe {
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         g::gtk_widget_set_size_request(bx, 900, -1);
-        let cal: *mut GtkWidget = git_stats_chart_new(GIT_CHART_CALENDAR).cast();
-        let punch: *mut GtkWidget = git_stats_chart_new(GIT_CHART_PUNCH).cast();
-        let months: *mut GtkWidget = git_stats_chart_new(GIT_CHART_MONTHS).cast();
+        let (cal_obj, punch_obj, months_obj) =
+            (git_stats_chart_new(GIT_CHART_CALENDAR), git_stats_chart_new(GIT_CHART_PUNCH), git_stats_chart_new(GIT_CHART_MONTHS));
+        let (cal, punch, months) = (ptr(&cal_obj), ptr(&punch_obj), ptr(&months_obj));
         g::gtk_box_append(bx.cast(), cal);
         g::gtk_box_append(bx.cast(), punch);
         g::gtk_box_append(bx.cast(), months);
@@ -98,7 +103,7 @@ fn charts() {
             add(&mut st, now - i * 86400 * 7, 60, if i % 3 != 0 { c"Ann" } else { c"Bob" });
         }
         git_stats_finish(&mut st);
-        let st = &st as *const GitStats;
+        let st = Some(&st);
         set(cal, st);
         set(punch, st);
         set(months, st);
@@ -114,19 +119,18 @@ fn charts() {
             add(&mut years, now - i * 365 * 86400, 0, c"Ann");
         }
         git_stats_finish(&mut years);
-        set(months, &years);
+        set(months, Some(&years));
         assert!(tip_at(months, 5, 50, false));
         assert!(tip_at(months, 28 * 11 + 5, 50, false)); // 12 years spanned: 12 bars of 28
         assert!(!tip_at(months, 28 * 12 + 5, 50, false));
 
-        set(null_mut(), st);
         let other = g::gtk_label_new(c"x".as_ptr());
         glib::gobject_ffi::g_object_ref_sink(other.cast());
         set(other, st);
         glib::gobject_ffi::g_object_unref(other.cast());
-        set(cal, null());
-        set(punch, null());
-        set(months, null());
+        set(cal, None);
+        set(punch, None);
+        set(months, None);
         assert!(!tip_at(punch, w / 2, 60, false));
         assert_eq!(painted(months), empty_months);
         g::gtk_window_destroy(win.cast());

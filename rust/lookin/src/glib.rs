@@ -1149,7 +1149,7 @@ enum CArg {
     F(f64),
 }
 
-/// g_strdup_printf() of `f` and up to three arguments of any of the types
+/// g_strdup_printf() of `f` and up to four arguments of any of the types
 /// of CArg, the call written for each combination of types
 macro_rules! printf_call {
     ($f:expr; [$($pre:expr),*]; []) => {
@@ -1166,7 +1166,7 @@ macro_rules! printf_call {
     };
 }
 
-/// g_strdup_printf() of a format and up to three arguments (a translated
+/// g_strdup_printf() of a format and up to four arguments (a translated
 /// format may reorder them: "%2$s ... %1$u"); the arguments must be those
 /// the format takes, in type and number
 pub fn printf(format: &std::ffi::CStr, args: &[Arg]) -> Vec<u8> {
@@ -1189,6 +1189,7 @@ pub fn printf(format: &std::ffi::CStr, args: &[Arg]) -> Vec<u8> {
             [a] => printf_call!(f; []; [a]),
             [a, b] => printf_call!(f; []; [a, b]),
             [a, b, d] => printf_call!(f; []; [a, b, d]),
+            [a, b, d, e] => printf_call!(f; []; [a, b, d, e]),
             _ => return Vec::new(),
         };
         take(p).unwrap_or_default()

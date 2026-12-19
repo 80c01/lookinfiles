@@ -12,7 +12,7 @@ use crate::gettext::{ntr, tr, tr_static};
 use crate::git::git_code_view::{git_code_view_cancel, git_code_view_new, git_code_view_set_root, git_code_view_widget,
                                 GitCodeView};
 use crate::git::git_stats::{git_stats_read, GitStats};
-use crate::git::git_stats_charts::{git_stats_chart_new, git_stats_chart_set, GIT_CHART_CALENDAR, GIT_CHART_MONTHS,
+use crate::git::git_stats_charts::{git_stats_chart_new, git_stats_chart_set, GitStatsChart, GIT_CHART_CALENDAR, GIT_CHART_MONTHS,
                                    GIT_CHART_PUNCH};
 use crate::theme::theme::theme_add_css;
 use crate::widgets::focus_route::focus_route_mark_focus;
@@ -21,6 +21,7 @@ use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use gtk4::pango::ffi as pango;
+use gtk4::prelude::*;
 use std::cell::Cell;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
@@ -42,7 +43,7 @@ pub struct GitStatsView {
     /// commits, authors, from when to when
     summary: *mut Widget,
     /// GitChartKind order
-    charts: [*mut Widget; 3],
+    charts: [Option<GitStatsChart>; 3],
     /// GtkGrid of the authors
     authors: *mut Widget,
     /// the Languages section
@@ -152,9 +153,8 @@ unsafe fn show_authors(v: &GitStatsView) {
 
 /// Show stats (taken), the previous ones freed after the charts let go
 unsafe fn show_stats(v: &mut GitStatsView, stats: Option<Box<GitStats>>) {
-    let shown = stats.as_deref().map_or(null(), |s| s as *const GitStats);
-    for &chart in &v.charts {
-        git_stats_chart_set(chart, shown);
+    for chart in v.charts.iter().flatten() {
+        git_stats_chart_set(chart.upcast_ref(), stats.as_deref());
     }
     v.stats = stats;
     show_authors(v);
@@ -304,7 +304,7 @@ unsafe fn add_section(bx: *mut Widget, title: *const c_char, content: *mut Widge
 pub unsafe extern "C" fn git_stats_view_new(app: *mut AppData) -> *mut GitStatsView {
     ensure_css();
     let v = Box::into_raw(Box::new(GitStatsView { _app: app, widget: null_mut(), summary: null_mut(),
-                                                  charts: [null_mut(); 3], authors: null_mut(), code: null_mut(),
+                                                  charts: [None, None, None], authors: null_mut(), code: null_mut(),
                                                   stats: None, root: null_mut(), cancellable: null_mut(),
                                                   stale: false }));
     let vp: *mut c_void = v.cast();
@@ -318,12 +318,11 @@ pub unsafe extern "C" fn git_stats_view_new(app: *mut AppData) -> *mut GitStatsV
     gtk::gtk_widget_add_css_class(v.summary, c"git-stats-summary".as_ptr());
     gtk::gtk_box_append(bx.cast(), v.summary);
 
-    v.charts[GIT_CHART_CALENDAR as usize] = git_stats_chart_new(GIT_CHART_CALENDAR);
-    v.charts[GIT_CHART_PUNCH as usize] = git_stats_chart_new(GIT_CHART_PUNCH);
-    v.charts[GIT_CHART_MONTHS as usize] = git_stats_chart_new(GIT_CHART_MONTHS);
-    add_section(bx, tr_static("The Last Twelve Months"), v.charts[GIT_CHART_CALENDAR as usize]);
-    add_section(bx, tr_static("By Day of the Week and Hour (Author's Time)"), v.charts[GIT_CHART_PUNCH as usize]);
-    add_section(bx, tr_static("By Month"), v.charts[GIT_CHART_MONTHS as usize]);
+    v.charts = [GIT_CHART_CALENDAR, GIT_CHART_PUNCH, GIT_CHART_MONTHS].map(|kind| Some(git_stats_chart_new(kind)));
+    let chart = |kind: c_int| v.charts[kind as usize].as_ref().map_or(null_mut(), |c| c.upcast_ref::<gtk4::Widget>().as_ptr());
+    add_section(bx, tr_static("The Last Twelve Months"), chart(GIT_CHART_CALENDAR));
+    add_section(bx, tr_static("By Day of the Week and Hour (Author's Time)"), chart(GIT_CHART_PUNCH));
+    add_section(bx, tr_static("By Month"), chart(GIT_CHART_MONTHS));
 
     v.authors = gtk::gtk_grid_new();
     gtk::gtk_grid_set_column_spacing(v.authors.cast(), 16);

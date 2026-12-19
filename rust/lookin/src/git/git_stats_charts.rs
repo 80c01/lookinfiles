@@ -6,34 +6,27 @@
 //! - the punch card: a circle per day of the week and hour, larger with more
 //!   commits (in each author's time zone);
 //! - the commits per month (per year past six years) from the first commit.
-//!
-//! Written on the C API of GTK, as the C was.
+
+#![forbid(unsafe_code)]
 
 use crate::cmacros::{clamp, max, min};
 use crate::gettext::ntr;
 use crate::git::git_stats::{git_stats_day_of, git_stats_on_day, git_stats_weekday, GitStats};
+use crate::glib::{printf, Arg};
 use crate::theme::palette::{palette_rgb, PAL_ACCENT, PAL_BG_INPUT, PAL_BORDER, PAL_FG_SUBTLE};
-use gtk4::cairo::ffi as cairo;
-use gtk4::ffi as gtk;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use gtk4::pango::ffi as pango;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::{null, null_mut};
-
-type Widget = gtk::GtkWidget;
-type Gboolean = glib::gboolean;
-
-extern "C" {
-    fn pango_cairo_show_layout(cr: *mut c_void, layout: *mut c_void);
-}
+use gtk4::cairo;
+use gtk4::glib;
+use gtk4::pango;
+use gtk4::prelude::*;
+use gtk4::subclass::prelude::*;
+use std::cell::RefCell;
+use std::ffi::{c_int, c_uint};
 
 // GitChartKind
 pub const GIT_CHART_CALENDAR: c_int = 0;
 pub const GIT_CHART_PUNCH: c_int = 1;
 pub const GIT_CHART_MONTHS: c_int = 2;
 
-const CHART_KEY: &CStr = c"lookin-git-chart";
 const WEEKS: c_int = 53;
 /// row of the month / hour labels
 const TOP_H: f64 = 18.0;
@@ -50,94 +43,100 @@ const MONTHS_MAX_SLOT: f64 = 28.0;
 const G_PI: f64 = std::f64::consts::PI;
 
 struct Bar {
-    /// under the bar, NULL: none
-    label: *mut c_char,
-    tip: *mut c_char,
+    /// under the bar, None: none
+    label: Option<String>,
+    tip: String,
     count: c_uint,
 }
 
-impl Drop for Bar {
-    fn drop(&mut self) {
-        // SAFETY: strings of g_strdup_printf(), owned
-        unsafe {
-            glib::g_free(self.label.cast());
-            glib::g_free(self.tip.cast());
-        }
-    }
-}
-
+/// The state of a chart
+#[derive(Default)]
 struct Chart {
     kind: c_int,
-    area: *mut Widget,
-    /// borrowed
-    stats: *const GitStats,
+    /// a copy of the statistics shown (None: an empty chart)
+    stats: Option<GitStats>,
     /// GIT_CHART_MONTHS
     bars: Vec<Bar>,
     /// day number of today, here
     today: c_int,
 }
 
-unsafe extern "C" fn chart_free(data: *mut c_void) {
-    drop(Box::from_raw(data as *mut Chart));
+mod imp {
+    use super::*;
+
+    #[derive(Default)]
+    pub struct GitStatsChart {
+        pub(super) chart: RefCell<Chart>,
+    }
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for GitStatsChart {
+        const NAME: &'static str = "LookinGitStatsChart";
+        type Type = super::GitStatsChart;
+        type ParentType = gtk4::DrawingArea;
+    }
+
+    impl ObjectImpl for GitStatsChart {}
+    impl WidgetImpl for GitStatsChart {}
+    impl DrawingAreaImpl for GitStatsChart {}
 }
 
-unsafe fn set_color(cr: *mut cairo::cairo_t, role: usize, alpha: f64) {
+glib::wrapper! {
+    /// A chart of the Statistics view
+    pub struct GitStatsChart(ObjectSubclass<imp::GitStatsChart>)
+        @extends gtk4::DrawingArea, gtk4::Widget,
+        @implements gtk4::Accessible, gtk4::Buildable, gtk4::ConstraintTarget;
+}
+
+fn text(bytes: Vec<u8>) -> String {
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+fn set_color(cr: &cairo::Context, role: usize, alpha: f64) {
     let (r, g, b) = palette_rgb(role as c_int);
-    cairo::cairo_set_source_rgba(cr, r, g, b, alpha);
+    cr.set_source_rgba(r, g, b, alpha);
 }
 
-unsafe fn text_width(layout: *mut pango::PangoLayout, text: *const c_char) -> c_int {
-    pango::pango_layout_set_text(layout, text, -1);
-    let (mut w, mut h) = (0, 0);
-    pango::pango_layout_get_pixel_size(layout, &mut w, &mut h);
-    w
+fn text_width(layout: &pango::Layout, text: &str) -> c_int {
+    layout.set_text(text);
+    layout.pixel_size().0
 }
 
 /// text with its left edge at x (or centred on x), its top at y
-unsafe fn draw_text(cr: *mut cairo::cairo_t, layout: *mut pango::PangoLayout, text: *const c_char, x: f64, y: f64,
-                    centred: bool) {
+fn draw_text(cr: &cairo::Context, layout: &pango::Layout, text: &str, x: f64, y: f64, centred: bool) {
     let w = text_width(layout, text);
     set_color(cr, PAL_FG_SUBTLE, 1.0);
-    cairo::cairo_move_to(cr, if centred { x - w as f64 / 2.0 } else { x }, y);
-    pango_cairo_show_layout(cr.cast(), layout.cast());
+    cr.move_to(if centred { x - w as f64 / 2.0 } else { x }, y);
+    pangocairo::functions::show_layout(cr, layout);
 }
 
 /// The date of a day number, formatted (strftime format)
-unsafe fn day_text(day: c_int, format: &CStr) -> *mut c_char {
-    let t = glib::g_date_time_new_from_unix_utc(day as i64 * 86400);
-    let text = if t.is_null() { null_mut() } else { glib::g_date_time_format(t, format.as_ptr()) };
-    if !t.is_null() {
-        glib::g_date_time_unref(t);
-    }
-    if text.is_null() {
-        glib::g_strdup(c"".as_ptr())
-    } else {
-        text
-    }
+fn day_text(day: c_int, format: &str) -> String {
+    glib::DateTime::from_unix_utc(day as i64 * 86400)
+        .ok()
+        .and_then(|t| t.format(format).ok())
+        .map(|t| t.to_string())
+        .unwrap_or_default()
 }
 
 /// Short name of day of the week w (0: Monday) in the current language
-unsafe fn weekday_name(w: c_int, full: bool) -> *mut c_char {
-    day_text(4 + w, if full { c"%A" } else { c"%a" }) // day 4, 1970-01-05, was a Monday
+fn weekday_name(w: c_int, full: bool) -> String {
+    day_text(4 + w, if full { "%A" } else { "%a" }) // day 4, 1970-01-05, was a Monday
 }
 
-unsafe fn today_here() -> c_int {
-    let now = glib::g_date_time_new_now_local();
-    let offset = (glib::g_date_time_get_utc_offset(now) / glib::G_TIME_SPAN_MINUTE) as c_int;
-    let day = git_stats_day_of(glib::g_date_time_to_unix(now), offset);
-    glib::g_date_time_unref(now);
-    day
+fn today_here() -> c_int {
+    let Ok(now) = glib::DateTime::now_local() else { return 0 };
+    let offset = now.utc_offset().as_minutes() as c_int;
+    git_stats_day_of(now.to_unix(), offset)
 }
 
 // --- Activity of the last weeks
 
 /// Width of the weekday labels on the left
-unsafe fn label_width(layout: *mut pango::PangoLayout) -> f64 {
+fn label_width(layout: &pango::Layout) -> f64 {
     let mut widest = 0;
     for w in 0..7 {
-        let name = weekday_name(w, false);
-        widest = max(widest, text_width(layout, name));
-        glib::g_free(name.cast());
+        widest = max(widest, text_width(layout, &weekday_name(w, false)));
     }
     widest as f64 + 8.0
 }
@@ -151,17 +150,20 @@ fn calendar_start(c: &Chart) -> c_int {
     c.today - git_stats_weekday(c.today) - (WEEKS - 1) * 7
 }
 
-unsafe fn max_day(c: &Chart) -> c_uint {
+fn on_day(c: &Chart, day: c_int) -> c_uint {
+    c.stats.as_ref().map_or(0, |s| git_stats_on_day(s, day))
+}
+
+fn max_day(c: &Chart) -> c_uint {
     let mut top = 0;
-    let start = calendar_start(c);
-    for d in start..=c.today {
-        top = max(top, git_stats_on_day(&*c.stats, d));
+    for d in calendar_start(c)..=c.today {
+        top = max(top, on_day(c, d));
     }
     top
 }
 
 /// Darker with more commits: four steps of the accent over the empty colour
-unsafe fn day_color(cr: *mut cairo::cairo_t, n: c_uint, top: c_uint) {
+fn day_color(cr: &cairo::Context, n: c_uint, top: c_uint) {
     if n == 0 || top == 0 {
         set_color(cr, PAL_BG_INPUT, 1.0);
         return;
@@ -179,168 +181,160 @@ unsafe fn day_color(cr: *mut cairo::cairo_t, n: c_uint, top: c_uint) {
     set_color(cr, PAL_ACCENT, alpha);
 }
 
-unsafe fn draw_calendar(c: &Chart, cr: *mut cairo::cairo_t, width: c_int, layout: *mut pango::PangoLayout) {
+/// atoi() of a day of the month
+fn atoi(s: &str) -> c_int {
+    let s = s.trim_start();
+    let end = s.find(|ch: char| !ch.is_ascii_digit()).unwrap_or(s.len());
+    s[..end].parse().unwrap_or(0)
+}
+
+fn draw_calendar(c: &Chart, cr: &cairo::Context, width: c_int, layout: &pango::Layout) {
     let left = label_width(layout);
     let cell = calendar_cell(width as f64, left);
     let start = calendar_start(c);
-    let top = if c.stats.is_null() { 0 } else { max_day(c) };
+    let top = max_day(c);
     let mut last_label = -10;
     for col in 0..WEEKS {
         let first = start + col * 7;
-        let dom = day_text(first, c"%d");
-        if libc::atoi(dom) <= 7 && col - last_label >= 3 {
+        if atoi(&day_text(first, "%d")) <= 7 && col - last_label >= 3 {
             // a month starts in this week
-            let month = day_text(first, c"%b");
-            draw_text(cr, layout, month, left + col as f64 * cell, 0.0, false);
-            glib::g_free(month.cast());
+            draw_text(cr, layout, &day_text(first, "%b"), left + col as f64 * cell, 0.0, false);
             last_label = col;
         }
-        glib::g_free(dom.cast());
         for row in 0..7 {
             let day = first + row;
             if day > c.today {
                 break;
             }
-            day_color(cr, if c.stats.is_null() { 0 } else { git_stats_on_day(&*c.stats, day) }, top);
-            cairo::cairo_rectangle(cr, left + col as f64 * cell, TOP_H + row as f64 * cell, cell - 2.0, cell - 2.0);
-            cairo::cairo_fill(cr);
+            day_color(cr, on_day(c, day), top);
+            cr.rectangle(left + col as f64 * cell, TOP_H + row as f64 * cell, cell - 2.0, cell - 2.0);
+            let _ = cr.fill();
         }
     }
     for row in (0..7).step_by(2) {
         // Monday, Wednesday, Friday, Sunday
-        let name = weekday_name(row, false);
-        draw_text(cr, layout, name, 0.0, TOP_H + row as f64 * cell + (cell - 2.0) / 2.0 - 7.0, false);
-        glib::g_free(name.cast());
+        draw_text(cr, layout, &weekday_name(row, false), 0.0, TOP_H + row as f64 * cell + (cell - 2.0) / 2.0 - 7.0, false);
     }
 }
 
-unsafe fn calendar_tip(c: &Chart, width: c_int, layout: *mut pango::PangoLayout, x: c_int, y: c_int) -> *mut c_char {
+fn calendar_tip(c: &Chart, width: c_int, layout: &pango::Layout, x: c_int, y: c_int) -> Option<String> {
     let left = label_width(layout);
     let cell = calendar_cell(width as f64, left);
     if (x as f64) < left || (y as f64) < TOP_H {
-        return null_mut();
+        return None;
     }
     let col = ((x as f64 - left) / cell) as c_int;
     let row = ((y as f64 - TOP_H) / cell) as c_int;
     if col >= WEEKS || row >= 7 {
-        return null_mut();
+        return None;
     }
     let day = calendar_start(c) + col * 7 + row;
     if day > c.today {
-        return null_mut();
+        return None;
     }
-    let n = if c.stats.is_null() { 0 } else { git_stats_on_day(&*c.stats, day) };
-    let date = day_text(day, c"%a %Y-%m-%d");
+    let n = on_day(c, day);
+    let date = day_text(day, "%a %Y-%m-%d");
     // TRANSLATORS: tooltip of a day of the activity chart: commits, date
     let format = ntr("%u commit on %s", "%u commits on %s", n as u64);
-    let tip = glib::g_strdup_printf(format.as_ptr(), n, date);
-    glib::g_free(date.cast());
-    tip
+    Some(text(printf(&format, &[Arg::U(n), Arg::S(date.as_bytes())])))
 }
 
 // --- Punch card
 
-unsafe fn draw_punch(c: &Chart, cr: *mut cairo::cairo_t, width: c_int, layout: *mut pango::PangoLayout) {
+fn draw_punch(c: &Chart, cr: &cairo::Context, width: c_int, layout: &pango::Layout) {
     let left = label_width(layout);
     let col = max(4.0, (width as f64 - left) / 24.0);
     let mut top = 0;
-    if !c.stats.is_null() {
+    if let Some(s) = &c.stats {
         for w in 0..7 {
             for h in 0..24 {
-                top = max(top, (*c.stats).punch[w][h]);
+                top = max(top, s.punch[w][h]);
             }
         }
     }
     for h in (0..24).step_by(3) {
-        let hour = glib::g_strdup_printf(c"%02d".as_ptr(), h as c_int);
-        draw_text(cr, layout, hour, left + h as f64 * col + col / 2.0, 0.0, true);
-        glib::g_free(hour.cast());
+        draw_text(cr, layout, &format!("{h:02}"), left + h as f64 * col + col / 2.0, 0.0, true);
     }
     let radius_max = min(col, PUNCH_ROW) / 2.0 - 1.0;
     for w in 0..7usize {
-        let name = weekday_name(w as c_int, false);
-        draw_text(cr, layout, name, 0.0, TOP_H + w as f64 * PUNCH_ROW + PUNCH_ROW / 2.0 - 8.0, false);
-        glib::g_free(name.cast());
+        draw_text(cr, layout, &weekday_name(w as c_int, false), 0.0, TOP_H + w as f64 * PUNCH_ROW + PUNCH_ROW / 2.0 - 8.0,
+                  false);
         for h in 0..24usize {
-            let n = if c.stats.is_null() { 0 } else { (*c.stats).punch[w][h] };
+            let n = c.stats.as_ref().map_or(0, |s| s.punch[w][h]);
             let cx = left + h as f64 * col + col / 2.0;
             let cy = TOP_H + w as f64 * PUNCH_ROW + PUNCH_ROW / 2.0;
             if n == 0 || top == 0 {
                 set_color(cr, PAL_BG_INPUT, 1.0);
-                cairo::cairo_arc(cr, cx, cy, 1.5, 0.0, 2.0 * G_PI);
+                cr.arc(cx, cy, 1.5, 0.0, 2.0 * G_PI);
             } else {
                 set_color(cr, PAL_ACCENT, 0.9);
-                cairo::cairo_arc(cr, cx, cy, max(2.0, radius_max * (n as f64 / top as f64).sqrt()), 0.0, 2.0 * G_PI);
+                cr.arc(cx, cy, max(2.0, radius_max * (n as f64 / top as f64).sqrt()), 0.0, 2.0 * G_PI);
             }
-            cairo::cairo_fill(cr);
+            let _ = cr.fill();
         }
     }
 }
 
-unsafe fn punch_tip(c: &Chart, width: c_int, layout: *mut pango::PangoLayout, x: c_int, y: c_int) -> *mut c_char {
+fn punch_tip(c: &Chart, width: c_int, layout: &pango::Layout, x: c_int, y: c_int) -> Option<String> {
     let left = label_width(layout);
     let col = max(4.0, (width as f64 - left) / 24.0);
-    if (x as f64) < left || (y as f64) < TOP_H || c.stats.is_null() {
-        return null_mut();
+    let s = c.stats.as_ref()?;
+    if (x as f64) < left || (y as f64) < TOP_H {
+        return None;
     }
     let h = ((x as f64 - left) / col) as c_int;
     let w = ((y as f64 - TOP_H) / PUNCH_ROW) as c_int;
     if h >= 24 || w >= 7 {
-        return null_mut();
+        return None;
     }
-    let n = (*c.stats).punch[w as usize][h as usize];
+    let n = s.punch[w as usize][h as usize];
     let name = weekday_name(w, true);
     // TRANSLATORS: tooltip of the punch card: commits, day of the week, hours
     let format = ntr("%u commit on %s, %02d:00–%02d:00", "%u commits on %s, %02d:00–%02d:00", n as u64);
-    let tip = glib::g_strdup_printf(format.as_ptr(), n, name, h, h + 1);
-    glib::g_free(name.cast());
-    tip
+    Some(text(printf(&format, &[Arg::U(n), Arg::S(name.as_bytes()), Arg::D(h), Arg::D(h + 1)])))
 }
 
 // --- Commits per month (or year)
 
-unsafe fn fill_bars(c: &mut Chart) {
+fn months_tip_text(n: c_uint, when: &str) -> String {
+    // TRANSLATORS: tooltip of a bar of commits: commits, month ("2026-11") or year
+    let format = ntr("%u commit in %s", "%u commits in %s", n as u64);
+    text(printf(&format, &[Arg::U(n), Arg::S(when.as_bytes())]))
+}
+
+fn fill_bars(c: &mut Chart) {
     c.bars.clear();
-    if c.stats.is_null() {
-        return;
-    }
-    let s = &*c.stats;
+    let Some(s) = &c.stats else { return };
     let months: &[c_uint] = &s.months;
     if months.is_empty() {
         return;
     }
     let by_year = months.len() as c_uint > MONTHS_MAX;
+    let mut bars = Vec::new();
     for (i, &n) in months.iter().enumerate() {
         let month = s.first_month + i as c_int;
         let year = month / 12;
         if by_year {
-            if c.bars.is_empty() || i == 0 || month % 12 == 0 {
-                c.bars.push(Bar { label: glib::g_strdup_printf(c"%d".as_ptr(), year), tip: null_mut(), count: 0 });
+            if bars.is_empty() || i == 0 || month % 12 == 0 {
+                bars.push(Bar { label: Some(year.to_string()), tip: String::new(), count: 0 });
             }
-            let last = c.bars.len() - 1;
-            c.bars[last].count = c.bars[last].count.wrapping_add(n);
+            let last = bars.len() - 1;
+            bars[last].count = bars[last].count.wrapping_add(n);
             continue;
         }
-        let mut b = Bar { label: null_mut(), tip: null_mut(), count: n };
-        if i == 0 || month % 12 == 0 {
-            b.label = glib::g_strdup_printf(c"%d".as_ptr(), year);
-        }
-        let when = glib::g_strdup_printf(c"%d-%02d".as_ptr(), year, month % 12 + 1);
-        // TRANSLATORS: tooltip of a bar of commits: commits, month ("2026-11") or year
-        let format = ntr("%u commit in %s", "%u commits in %s", n as u64);
-        b.tip = glib::g_strdup_printf(format.as_ptr(), n, when);
-        glib::g_free(when.cast());
-        c.bars.push(b);
+        let label = (i == 0 || month % 12 == 0).then(|| year.to_string());
+        let when = format!("{}-{:02}", year, month % 12 + 1);
+        bars.push(Bar { label, tip: months_tip_text(n, &when), count: n });
     }
     if by_year {
-        for b in c.bars.iter_mut() {
-            let format = ntr("%u commit in %s", "%u commits in %s", b.count as u64);
-            b.tip = glib::g_strdup_printf(format.as_ptr(), b.count, b.label);
+        for b in bars.iter_mut() {
+            b.tip = months_tip_text(b.count, b.label.as_deref().unwrap_or_default());
         }
     }
+    c.bars = bars;
 }
 
-unsafe fn draw_months(c: &Chart, cr: *mut cairo::cairo_t, width: c_int, layout: *mut pango::PangoLayout) {
+fn draw_months(c: &Chart, cr: &cairo::Context, width: c_int, layout: &pango::Layout) {
     let n = c.bars.len() as c_uint;
     if n == 0 {
         return;
@@ -353,121 +347,108 @@ unsafe fn draw_months(c: &Chart, cr: *mut cairo::cairo_t, width: c_int, layout: 
     let gap = if slot > 6.0 { 1.0 } else { 0.0 };
     let mut last_label = -1000.0;
     set_color(cr, PAL_BORDER, 1.0);
-    cairo::cairo_rectangle(cr, 0.0, MONTHS_H, width as f64, 1.0);
-    cairo::cairo_fill(cr);
+    cr.rectangle(0.0, MONTHS_H, width as f64, 1.0);
+    let _ = cr.fill();
     for (i, b) in c.bars.iter().enumerate() {
         let i = i as f64;
         let h = if b.count == 0 || top == 0 { 0.0 } else { max(1.0, (MONTHS_H - 4.0) * b.count as f64 / top as f64) };
         set_color(cr, PAL_ACCENT, 0.85);
-        cairo::cairo_rectangle(cr, i * slot + gap, MONTHS_H - h, max(1.0, slot - 2.0 * gap), h);
-        cairo::cairo_fill(cr);
-        if !b.label.is_null() && i * slot - last_label >= text_width(layout, b.label) as f64 + 8.0 {
-            draw_text(cr, layout, b.label, i * slot, MONTHS_H + 2.0, false);
-            last_label = i * slot;
+        cr.rectangle(i * slot + gap, MONTHS_H - h, max(1.0, slot - 2.0 * gap), h);
+        let _ = cr.fill();
+        if let Some(label) = &b.label {
+            if i * slot - last_label >= text_width(layout, label) as f64 + 8.0 {
+                draw_text(cr, layout, label, i * slot, MONTHS_H + 2.0, false);
+                last_label = i * slot;
+            }
         }
     }
 }
 
-unsafe fn months_tip(c: &Chart, width: c_int, x: c_int, y: c_int) -> *mut c_char {
+fn months_tip(c: &Chart, width: c_int, x: c_int, y: c_int) -> Option<String> {
     if c.bars.is_empty() || y as f64 > MONTHS_H {
-        return null_mut();
+        return None;
     }
     let f = x as f64 / min(width as f64 / c.bars.len() as f64, MONTHS_MAX_SLOT);
     // a whole slot or more left of the first bar: none (the C's (guint)
     // cast of a negative number wrapped there, past the last bar)
     let i = f as c_uint;
     if f <= -1.0 || i as usize >= c.bars.len() {
-        return null_mut();
+        return None;
     }
-    glib::g_strdup(c.bars[i as usize].tip)
+    Some(c.bars[i as usize].tip.clone())
 }
 
 // --- The drawing area
 
-unsafe extern "C" fn on_draw(_area: *mut gtk::GtkDrawingArea, cr: *mut cairo::cairo_t, width: c_int, _height: c_int,
-                             data: *mut c_void) {
-    let c = &*(data as *const Chart);
-    let layout = gtk::gtk_widget_create_pango_layout(c.area, null());
+fn on_draw(chart: &GitStatsChart, cr: &cairo::Context, width: c_int) {
+    let layout = chart.create_pango_layout(None);
+    let c = chart.imp().chart.borrow();
     match c.kind {
-        GIT_CHART_CALENDAR => draw_calendar(c, cr, width, layout),
-        GIT_CHART_PUNCH => draw_punch(c, cr, width, layout),
-        GIT_CHART_MONTHS => draw_months(c, cr, width, layout),
+        GIT_CHART_CALENDAR => draw_calendar(&c, cr, width, &layout),
+        GIT_CHART_PUNCH => draw_punch(&c, cr, width, &layout),
+        GIT_CHART_MONTHS => draw_months(&c, cr, width, &layout),
         _ => {}
     }
-    gobject::g_object_unref(layout.cast());
 }
 
-unsafe extern "C" fn on_query_tooltip(widget: *mut Widget, x: c_int, y: c_int, keyboard: Gboolean,
-                                      tooltip: *mut gtk::GtkTooltip, data: *mut c_void) -> Gboolean {
-    let c = &*(data as *const Chart);
-    if keyboard != 0 {
-        return 0;
+fn on_query_tooltip(chart: &GitStatsChart, x: c_int, y: c_int, keyboard: bool, tooltip: &gtk4::Tooltip) -> bool {
+    if keyboard {
+        return false;
     }
-    let width = gtk::gtk_widget_get_width(widget);
-    let layout = gtk::gtk_widget_create_pango_layout(widget, null());
-    let tip = match c.kind {
-        GIT_CHART_CALENDAR => calendar_tip(c, width, layout, x, y),
-        GIT_CHART_PUNCH => punch_tip(c, width, layout, x, y),
-        _ => months_tip(c, width, x, y),
+    let width = chart.width();
+    let layout = chart.create_pango_layout(None);
+    let tip = {
+        let c = chart.imp().chart.borrow();
+        match c.kind {
+            GIT_CHART_CALENDAR => calendar_tip(&c, width, &layout, x, y),
+            GIT_CHART_PUNCH => punch_tip(&c, width, &layout, x, y),
+            _ => months_tip(&c, width, x, y),
+        }
     };
-    gobject::g_object_unref(layout.cast());
-    if tip.is_null() {
-        return 0;
+    match tip {
+        Some(tip) => {
+            tooltip.set_text(Some(&tip));
+            true
+        }
+        None => false,
     }
-    gtk::gtk_tooltip_set_text(tooltip, tip);
-    glib::g_free(tip.cast());
-    1
 }
 
 /// A chart of kind (GitChartKind)
-pub extern "C" fn git_stats_chart_new(kind: c_int) -> *mut Widget {
-    // SAFETY: GTK calls on a new widget; the chart lives with it
-    unsafe {
-        let c = Box::into_raw(Box::new(Chart { kind, area: null_mut(), stats: null(), bars: Vec::new(),
-                                               today: today_here() }));
-        let area = gtk::gtk_drawing_area_new();
-        (*c).area = area;
-        gtk::gtk_widget_add_css_class(area, c"git-chart".as_ptr());
-        gtk::gtk_widget_set_hexpand(area, 1);
-        let height = match kind {
-            GIT_CHART_CALENDAR => (TOP_H + 7.0 * CAL_MAX_CELL) as c_int,
-            GIT_CHART_PUNCH => (TOP_H + 7.0 * PUNCH_ROW) as c_int,
-            _ => (MONTHS_H + MONTHS_LABEL_H) as c_int,
-        };
-        gtk::gtk_drawing_area_set_content_height(area.cast(), height);
-        gtk::gtk_drawing_area_set_draw_func(area.cast(), Some(on_draw), c.cast(), None);
-        gtk::gtk_widget_set_has_tooltip(area, 1);
-        type TooltipHandler =
-            unsafe extern "C" fn(*mut Widget, c_int, c_int, Gboolean, *mut gtk::GtkTooltip, *mut c_void) -> Gboolean;
-        gobject::g_signal_connect_data(area.cast(), c"query-tooltip".as_ptr(),
-                                       Some(std::mem::transmute::<TooltipHandler, unsafe extern "C" fn()>(
-                                           on_query_tooltip)),
-                                       c.cast(), None, 0);
-        gobject::g_object_set_data_full(area.cast(), CHART_KEY.as_ptr(), c.cast(), Some(chart_free));
-        area
-    }
+pub fn git_stats_chart_new(kind: c_int) -> GitStatsChart {
+    let chart: GitStatsChart = glib::Object::new();
+    chart.imp().chart.replace(Chart { kind, today: today_here(), ..Chart::default() });
+    chart.add_css_class("git-chart");
+    chart.set_hexpand(true);
+    let height = match kind {
+        GIT_CHART_CALENDAR => (TOP_H + 7.0 * CAL_MAX_CELL) as c_int,
+        GIT_CHART_PUNCH => (TOP_H + 7.0 * PUNCH_ROW) as c_int,
+        _ => (MONTHS_H + MONTHS_LABEL_H) as c_int,
+    };
+    chart.set_content_height(height);
+    chart.set_draw_func(|area, cr, width, _height| {
+        if let Some(chart) = area.downcast_ref::<GitStatsChart>() {
+            on_draw(chart, cr, width);
+        }
+    });
+    chart.set_has_tooltip(true);
+    chart.connect_query_tooltip(|w, x, y, keyboard, tooltip| {
+        w.downcast_ref::<GitStatsChart>().is_some_and(|c| on_query_tooltip(c, x, y, keyboard, tooltip))
+    });
+    chart
 }
 
-/// Draw stats (borrowed: it must live while the chart shows it; NULL: an
-/// empty chart)
-///
-/// # Safety
-/// `chart` is NULL or a widget, `stats` NULL or statistics that outlive
-/// their showing.
-pub unsafe extern "C" fn git_stats_chart_set(chart: *mut Widget, stats: *const GitStats) {
-    let c = if chart.is_null() {
-        null_mut()
-    } else {
-        gobject::g_object_get_data(chart.cast(), CHART_KEY.as_ptr()) as *mut Chart
-    };
-    if c.is_null() {
-        return;
+/// Draw stats (copied; None: an empty chart) in chart, a widget (nothing
+/// done when it is not a chart)
+pub fn git_stats_chart_set(chart: &gtk4::Widget, stats: Option<&GitStats>) {
+    let Some(chart) = chart.downcast_ref::<GitStatsChart>() else { return };
+    {
+        let mut c = chart.imp().chart.borrow_mut();
+        c.stats = stats.cloned();
+        c.today = today_here();
+        if c.kind == GIT_CHART_MONTHS {
+            fill_bars(&mut c);
+        }
     }
-    let c = &mut *c;
-    c.stats = stats;
-    c.today = today_here();
-    if c.kind == GIT_CHART_MONTHS {
-        fill_bars(c);
-    }
-    gtk::gtk_widget_queue_draw(c.area);
+    chart.queue_draw();
 }
