@@ -428,7 +428,7 @@ unsafe fn tab_new(app: *mut AppData, name: *const c_char, path: *const c_char, d
     gtk::gtk_widget_set_vexpand(root, 1);
     (*t).root = root;
 
-    gtk::gtk_box_append(root.cast(), ipynb_bar_new(t)); // top: actions, kernel, headings
+    gtk::gtk_box_append(root.cast(), gtk4::glib::prelude::ObjectType::as_ptr(&ipynb_bar_new(t)).cast()); // top: actions, kernel, headings
     gtk::gtk_box_append(root.cast(), ipynb_run_input_row_new(t));
 
     (*t).cells_box = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 10);

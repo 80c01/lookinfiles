@@ -15,6 +15,7 @@ use glib::gobject_ffi as go;
 use gtk4::ffi as g;
 use lookin::core::app_types::{AppData, EditorTab};
 use lookin::editor::editor::{editor_find_tab, editor_free_tabs};
+use glib::prelude::ObjectType;
 use lookin::jupyter::ipynb_bar::ipynb_bar_new;
 use lookin::jupyter::ipynb_doc::{ipynb_doc_cell_outputs, ipynb_doc_cell_type, ipynb_doc_n_cells, ipynb_doc_remove_cell, ipynb_doc_take_cell};
 use lookin::jupyter::ipynb_tab_private::IpynbTab;
@@ -86,7 +87,8 @@ fn click(bar: *mut g::GtkWidget, tip: &str) {
 unsafe fn make_bar(t: *mut IpynbTab) -> *mut g::GtkWidget {
     unsafe {
         let bar = ipynb_bar_new(t);
-        g::gtk_box_append((*t).root.cast(), bar);
+        g::gtk_box_append((*t).root.cast(), bar.as_ptr().cast());
+        let bar = bar.as_ptr().cast(); // held by the root
         assert_calls("");
         bar
     }
