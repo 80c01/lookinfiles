@@ -6,9 +6,8 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::canvas::canvas_doc::CanvasBlock;
 use crate::canvas::canvas_page_private::*;
-use crate::canvas::canvas_rough_draw::canvas_rough_draw_shape;
+use crate::canvas::canvas_rough_draw::{canvas_rough_draw_shape, RoughShape};
 use crate::gettext::{nc, tr, N_};
 use crate::gtk_glue::adopt;
 use crate::theme::icons::icon_image_new;
@@ -192,14 +191,16 @@ unsafe extern "C" fn on_preview_draw(area: *mut gtk::GtkDrawingArea, cr: *mut ca
         cairo::cairo_stroke(cr);
         return;
     }
-    let mut b: CanvasBlock = std::mem::zeroed();
-    b.kind = CANVAS_BLOCK_SHAPE;
-    b.shape_type = CANVAS_SHAPE_RECT;
-    b.stroke_color = c"fg".as_ptr() as *mut c_char;
-    b.stroke_width = 1;
-    b.fill_style = if kind == PREVIEW_FILL { value } else { CANVAS_FILL_NONE };
-    b.rough = (kind == PREVIEW_STYLE && value != 0) as Gboolean;
-    canvas_rough_draw_shape(cr, &b, width, height);
+    let b = RoughShape {
+        kind: CANVAS_BLOCK_SHAPE,
+        shape_type: CANVAS_SHAPE_RECT,
+        stroke_color: b"fg",
+        stroke_width: 1,
+        fill_style: if kind == PREVIEW_FILL { value } else { CANVAS_FILL_NONE },
+        rough: kind == PREVIEW_STYLE && value != 0,
+        points: &[],
+    };
+    canvas_rough_draw_shape(&gtk4::cairo::Context::from_raw_none(cr.cast()), &b, width, height);
 }
 
 unsafe fn preview_new(kind: c_int, value: c_int) -> *mut Widget {

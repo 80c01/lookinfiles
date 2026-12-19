@@ -11,7 +11,7 @@ use crate::canvas::canvas_doc::{canvas_block_add_run, canvas_doc_add_image, canv
                                 canvas_table_set_col_width, CanvasBlock, CanvasDoc, CanvasRun};
 use crate::canvas::canvas_geometry::{canvas_rotated_bounds, CanvasRect};
 use crate::canvas::canvas_page_private::*;
-use crate::canvas::canvas_rough_draw::{canvas_rough_draw_line_handles, canvas_rough_draw_shape};
+use crate::canvas::canvas_rough_draw::{canvas_rough_draw_line_handles, canvas_rough_draw_shape, RoughShape};
 use crate::canvas::canvas_table::canvas_table_widget_new;
 use crate::canvas::canvas_text::{canvas_text_apply_styles, canvas_text_click_checkbox, canvas_text_ensure_tags,
                                  canvas_text_styles_at};
@@ -538,22 +538,25 @@ unsafe fn add_image(p: *mut CanvasPage, surface: *mut Widget, dir: *const c_char
 unsafe extern "C" fn on_shape_draw(_area: *mut gtk::GtkDrawingArea, cr: *mut cairo::cairo_t, width: c_int,
                                    height: c_int, user_data: *mut c_void) {
     let it = user_data as *const CanvasItem;
-    let mut view: CanvasBlock = std::mem::zeroed();
-    view.kind = CANVAS_BLOCK_SHAPE;
-    view.shape_type = (*it).shape_type;
-    view.stroke_color = (*it).stroke_color;
-    view.fill_style = (*it).fill_style;
-    view.stroke_width = (*it).stroke_width;
-    view.rough = (*it).rough;
-    view.points = (*it).points;
-    canvas_rough_draw_shape(cr, &view, width, height);
+    let cr = gtk4::cairo::Context::from_raw_none(cr.cast());
+    let color = (*it).stroke_color;
+    let view = RoughShape {
+        kind: CANVAS_BLOCK_SHAPE,
+        shape_type: (*it).shape_type,
+        stroke_color: if color.is_null() { b"" } else { CStr::from_ptr(color).to_bytes() },
+        fill_style: (*it).fill_style,
+        stroke_width: (*it).stroke_width,
+        rough: (*it).rough != 0,
+        points: crate::glib::array_items((*it).points.cast()),
+    };
+    canvas_rough_draw_shape(&cr, &view, width, height);
     // A selected line or arrow: its handles instead of a frame
     if is_line(it)
         && (*it).locked == 0
         && (gtk::gtk_widget_has_focus((*it).frame) != 0
             || gtk::gtk_widget_has_css_class((*it).frame, CANVAS_SELECTED_CLASS.as_ptr()) != 0)
     {
-        canvas_rough_draw_line_handles(cr, &view, width, height, (*it).active_point);
+        canvas_rough_draw_line_handles(&cr, view.points, width, height, (*it).active_point);
     }
 }
 

@@ -99,9 +99,27 @@ impl Pic {
         m
     }
 
+    fn context(&self) -> gtk4::cairo::Context {
+        // SAFETY: the live context
+        unsafe { gtk4::cairo::Context::from_raw_none(self.cr) }
+    }
+
     fn draw(&self, b: *const CanvasBlock, w: i32, h: i32) {
-        // SAFETY: the live context, NULL or a block
-        unsafe { canvas_rough_draw_shape(self.cr, b, w, h) };
+        // SAFETY: a live block, its colour a C string, its points CanvasPoints
+        unsafe {
+            let b = &*b;
+            let color = b.stroke_color;
+            let shape = RoughShape {
+                kind: b.kind,
+                shape_type: b.shape_type,
+                stroke_color: if color.is_null() { b"" } else { std::ffi::CStr::from_ptr(color).to_bytes() },
+                fill_style: b.fill_style,
+                stroke_width: b.stroke_width,
+                rough: b.rough != 0,
+                points: lookin::glib::array_items(b.points),
+            };
+            canvas_rough_draw_shape(&self.context(), &shape, w, h);
+        }
     }
 }
 
@@ -157,8 +175,9 @@ fn set_points(b: *mut CanvasBlock, xy: &[f64], n: usize) {
 }
 
 fn handles_of(p: &Pic, b: *const CanvasBlock, w: i32, h: i32, active: i32) {
-    // SAFETY: the live context, a block
-    unsafe { canvas_rough_draw_line_handles(p.cr, b, w, h, active) };
+    // SAFETY: a live block, its points CanvasPoints
+    let points = unsafe { lookin::glib::array_items((*b).points) };
+    canvas_rough_draw_line_handles(&p.context(), points, w, h, active);
 }
 
 fn doc_free(doc: *mut CanvasDoc) {
@@ -176,13 +195,8 @@ fn nothing() {
     let text = unsafe { canvas_doc_add_text(doc, 0, 0, SIZE, c"text".as_ptr()) };
     p.draw(text, SIZE, SIZE);
     let b = shape(doc, CANVAS_SHAPE_RECT, CANVAS_FILL_SOLID, false);
-    // SAFETY: NULL context or block
-    unsafe {
-        canvas_rough_draw_shape(null_mut(), b, SIZE, SIZE);
-        canvas_rough_draw_shape(p.cr, std::ptr::null(), SIZE, SIZE);
-        canvas_rough_draw_line_handles(null_mut(), b, SIZE, SIZE, 0);
-        canvas_rough_draw_line_handles(p.cr, std::ptr::null(), SIZE, SIZE, 0);
-    }
+    // No points: no handles
+    canvas_rough_draw_line_handles(&p.context(), &[], SIZE, SIZE, 0);
     // Too small inside its padding of 6 on each side: 14 wide is 2 inside
     p.draw(b, 14, SIZE);
     p.draw(b, SIZE, 14);
