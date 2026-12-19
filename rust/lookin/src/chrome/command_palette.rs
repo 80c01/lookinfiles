@@ -2,8 +2,6 @@
 //! VS Code): an AppDialog listing the commands of the application and of
 //! the current editor tab with their keys, filtered as you type
 //! (fuzzy_match), the last ones run first; Enter runs the one selected.
-//!
-//! Written on the C API of GTK, as the C was.
 
 use crate::chrome::preferences::preferences_show;
 use crate::code::code_actions::{code_actions_format, code_actions_show};
@@ -30,30 +28,26 @@ use crate::editor::editor_modes::{
     editor_mode_change_case, editor_mode_indent_selection, editor_mode_message, editor_mode_toggle_wrap,
 };
 use crate::editor::editor_tagbar::editor_tagbar_toggle;
-use crate::gettext::{tr_static, N_};
-use crate::glib::cstr;
+use crate::gettext::{tr, tr_found, tr_static, N_};
 use crate::search::fuzzy_match::{fuzzy_match_positions, fuzzy_match_score};
 use crate::search::project_search::project_search_show;
 use crate::search::quick_open::{quick_open_show, quick_open_show_recent};
 use crate::tasks::task_run::{task_run_again, task_run_choose, task_run_stop};
 use crate::terminal::terminal::terminal_open;
 use crate::theme::palette::{palette_color, PAL_ACCENT_FG};
-use crate::widgets::dialog::{
-    app_dialog_add_button, app_dialog_destroy, app_dialog_get_content_area, app_dialog_is_open, app_dialog_new_empty,
-    app_dialog_present, app_dialog_response, app_dialog_set_default_response, app_dialog_set_width,
-};
-use gtk4::ffi as gtk;
-use gtk4::gdk::ffi as gdk;
-use gtk4::gio::ffi as gio;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
+use crate::gtk_glue::{rust_data, set_rust_data};
+use crate::widgets::dialog::{self as app_dialog, AppDialog};
+use gtk4 as gtk;
+use gtk4::gdk;
+use gtk4::glib::{self, translate::from_glib_borrow};
+use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_uint, c_ulong, c_void, CStr};
-use std::ptr::{null, null_mut};
+use std::ffi::{c_char, c_int, CStr};
+use std::ptr::null;
+use std::rc::Rc;
 use crate::core::app_events::APP_EVENT_QUIT;
 
-type Widget = gtk::GtkWidget;
-type Gboolean = glib::gboolean;
+type Gboolean = glib::ffi::gboolean;
 const TRUE: Gboolean = 1;
 const FALSE: Gboolean = 0;
 
@@ -331,14 +325,9 @@ static COMMANDS: [Command; 55] = [
     cmd!("quit", N_(c"Quit"), c"Ctrl+Q", false, c_quit),
 ];
 
-extern "C" {
-    fn g_dgettext(domain: *const c_char, msgid: *const c_char) -> *const c_char;
-}
-
 /// The translated label of a command, _(c->label)
-fn label_of(c: &Command) -> *const c_char {
-    // SAFETY: C strings; the result is the label or a string of the catalog
-    unsafe { g_dgettext(c"lookinfiles".as_ptr(), c.label.as_ptr()) }
+fn label_of(c: &Command) -> String {
+    tr_found(c.label.to_bytes()).as_deref().unwrap_or(c.label).to_string_lossy().into_owned()
 }
 
 thread_local! {
@@ -366,37 +355,29 @@ fn remember(id: &'static str) {
 struct Palette {
     app: *mut AppData,
     tab: *mut EditorTab, // current editor tab when opened, or NULL
-    dialog: *mut Widget,
-    entry: *mut Widget,
-    list: *mut Widget,
-    shown: *mut gtk::GtkStringList, // the labels listed
-    shown_index: Vec<usize>,        // their indexes in COMMANDS
-    selection: *mut gtk::GtkSingleSelection,
-    query: *mut c_char,
+    dialog: glib::WeakRef<AppDialog>,
+    list: gtk::ListView,
+    shown: gtk::StringList,           // the labels listed
+    shown_index: RefCell<Vec<usize>>, // their indexes in COMMANDS
+    selection: gtk::SingleSelection,
+    query: RefCell<String>,
 }
 
-unsafe extern "C" fn palette_free(data: glib::gpointer) {
-    let p = Box::from_raw(data.cast::<Palette>());
-    glib::g_free(p.query.cast());
-}
-
-unsafe fn connect(object: *mut c_void, signal: &CStr, handler: *const (), data: *mut c_void) -> c_ulong {
-    let handler = std::mem::transmute::<*const (), unsafe extern "C" fn()>(handler);
-    gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(handler), data, None, 0)
-}
+const PALETTE_KEY: &str = "palette";
 
 fn available(p: &Palette, c: &Command) -> bool {
     !c.needs_tab || !p.tab.is_null()
 }
 
-unsafe fn refilter(p: *mut Palette) {
-    let empty = (*p).query.is_null() || *(*p).query == 0;
+fn refilter(p: &Palette) {
+    let query = p.query.borrow().clone();
+    let empty = query.is_empty();
     let mut scored: Vec<(c_int, usize)> = Vec::new();
     for (i, c) in COMMANDS.iter().enumerate() {
-        if !available(&*p, c) {
+        if !available(p, c) {
             continue;
         }
-        let mut score = cstr((*p).query).map_or(-1, |q| fuzzy_match_score(q, cstr(label_of(c)).unwrap_or_default()));
+        let mut score = fuzzy_match_score(query.as_bytes(), label_of(c).as_bytes());
         if score < 0 {
             continue;
         }
@@ -413,210 +394,245 @@ unsafe fn refilter(p: *mut Palette) {
         scored.push((score, i));
     }
     scored.sort_by(|x, y| y.0.cmp(&x.0).then(x.1.cmp(&y.1)));
-    let mut labels: Vec<*const c_char> = scored.iter().map(|&(_, i)| label_of(&COMMANDS[i])).collect();
-    labels.push(null());
-    (*p).shown_index = scored.iter().map(|&(_, i)| i).collect();
-    gtk::gtk_string_list_splice((*p).shown, 0, gio::g_list_model_get_n_items((*p).shown.cast()), labels.as_ptr());
+    let labels: Vec<String> = scored.iter().map(|&(_, i)| label_of(&COMMANDS[i])).collect();
+    let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+    p.shown_index.replace(scored.iter().map(|&(_, i)| i).collect());
+    p.shown.splice(0, p.shown.n_items(), &labels);
     if !scored.is_empty() {
-        gtk::gtk_single_selection_set_selected((*p).selection, 0);
-        gtk::gtk_list_view_scroll_to((*p).list.cast(), 0, gtk::GTK_LIST_SCROLL_NONE, null_mut());
+        p.selection.set_selected(0);
+        p.list.scroll_to(0, gtk::ListScrollFlags::NONE, None);
     }
 }
 
-unsafe extern "C" fn on_search_changed(entry: *mut gtk::GtkSearchEntry, data: glib::gpointer) {
-    let p = data.cast::<Palette>();
-    glib::g_free((*p).query.cast());
-    (*p).query = glib::g_strdup(gtk::gtk_editable_get_text(entry.cast()));
-    refilter(p);
+/// True when tab is still one of the application's editor tabs
+fn tab_alive(app: *mut AppData, tab: *mut EditorTab) -> bool {
+    // SAFETY: the application; its list of editor tabs
+    !tab.is_null() && unsafe { !glib::ffi::g_list_find((*app).editors, tab.cast()).is_null() }
 }
 
-unsafe fn run_selected(p: *mut Palette) {
-    let pos = gtk::gtk_single_selection_get_selected((*p).selection);
-    if pos == gtk::GTK_INVALID_LIST_POSITION || pos as usize >= (*p).shown_index.len() {
-        return;
+fn run_selected(p: &Palette) {
+    let pos = p.selection.selected();
+    let Some(index) = p.shown_index.borrow().get(pos as usize).copied() else { return };
+    let c = &COMMANDS[index];
+    let (app, tab) = (p.app, p.tab);
+    if let Some(d) = p.dialog.upgrade() {
+        d.destroy(); // the focus goes back
     }
-    let c = &COMMANDS[(&(*p).shown_index)[pos as usize]];
-    let app = (*p).app;
-    let tab = (*p).tab;
-    app_dialog_destroy((*p).dialog.cast()); // frees p; the focus goes back
-    if c.needs_tab && (tab.is_null() || glib::g_list_find((*app).editors, tab.cast()).is_null()) {
+    if c.needs_tab && !tab_alive(app, tab) {
         return;
     }
     remember(c.id);
-    (c.run)(app, if c.needs_tab { tab } else { null_mut() });
+    // SAFETY: the application and, for the commands that need one, its
+    // current editor tab (still open)
+    unsafe { (c.run)(app, if c.needs_tab { tab } else { std::ptr::null_mut() }) };
 }
 
-unsafe extern "C" fn on_response(dialog: *mut c_void, response: c_int, data: glib::gpointer) {
-    if response == RESPONSE_RUN {
-        run_selected(data.cast());
-        return;
-    }
-    app_dialog_destroy(dialog);
-}
-
-unsafe extern "C" fn on_activate_row(_view: *mut gtk::GtkListView, position: c_uint, data: glib::gpointer) {
-    let p = data.cast::<Palette>();
-    gtk::gtk_single_selection_set_selected((*p).selection, position);
-    run_selected(p);
-}
-
-unsafe fn move_selection(p: *mut Palette, delta: c_int) {
-    let n = gio::g_list_model_get_n_items((*p).shown.cast());
+fn move_selection(p: &Palette, delta: c_int) {
+    let n = p.shown.n_items();
     if n == 0 {
         return;
     }
-    let cur = gtk::gtk_single_selection_get_selected((*p).selection);
-    let next = if cur == gtk::GTK_INVALID_LIST_POSITION { 0 } else { (cur as c_int + delta).clamp(0, n as c_int - 1) };
-    gtk::gtk_single_selection_set_selected((*p).selection, next as c_uint);
-    gtk::gtk_list_view_scroll_to((*p).list.cast(), next as c_uint, gtk::GTK_LIST_SCROLL_NONE, null_mut());
+    let cur = p.selection.selected();
+    let next = if cur == gtk::INVALID_LIST_POSITION { 0 } else { (cur as c_int + delta).clamp(0, n as c_int - 1) };
+    p.selection.set_selected(next as u32);
+    p.list.scroll_to(next as u32, gtk::ListScrollFlags::NONE, None);
 }
 
 /// Up / Down (Ctrl+N / Ctrl+P, Ctrl+J / Ctrl+K), Page Up / Down move in the
 /// list, Enter runs, Escape cancels
-#[allow(non_upper_case_globals)] // GDK_KEY_ names in the patterns
-unsafe extern "C" fn on_entry_key(_ctrl: *mut gtk::GtkEventControllerKey, keyval: c_uint, _keycode: c_uint,
-                                  state: gdk::GdkModifierType, data: glib::gpointer) -> Gboolean {
-    use gdk::*;
-    let p = data.cast::<Palette>();
-    match keyval as c_int {
-        GDK_KEY_Down | GDK_KEY_KP_Down => move_selection(p, 1),
-        GDK_KEY_Up | GDK_KEY_KP_Up => move_selection(p, -1),
-        GDK_KEY_Page_Down | GDK_KEY_KP_Page_Down => move_selection(p, 10),
-        GDK_KEY_Page_Up | GDK_KEY_KP_Page_Up => move_selection(p, -10),
-        GDK_KEY_Return | GDK_KEY_KP_Enter | GDK_KEY_ISO_Enter => run_selected(p),
-        GDK_KEY_Escape => app_dialog_response((*p).dialog.cast(), APP_RESPONSE_CANCEL),
-        _ => {
-            if state & GDK_CONTROL_MASK != 0 {
-                match gdk_keyval_to_lower(keyval) as c_int {
-                    GDK_KEY_n | GDK_KEY_j => move_selection(p, 1),
-                    GDK_KEY_p | GDK_KEY_k => move_selection(p, -1),
-                    _ => return FALSE,
-                }
-                return TRUE;
+fn on_entry_key(p: &Palette, keyval: gdk::Key, state: gdk::ModifierType) -> bool {
+    use gdk::Key;
+    match keyval {
+        Key::Down | Key::KP_Down => move_selection(p, 1),
+        Key::Up | Key::KP_Up => move_selection(p, -1),
+        Key::Page_Down | Key::KP_Page_Down => move_selection(p, 10),
+        Key::Page_Up | Key::KP_Page_Up => move_selection(p, -10),
+        Key::Return | Key::KP_Enter | Key::ISO_Enter => run_selected(p),
+        Key::Escape => {
+            if let Some(d) = p.dialog.upgrade() {
+                d.response(APP_RESPONSE_CANCEL);
             }
-            return FALSE;
+        }
+        _ => {
+            if state.contains(gdk::ModifierType::CONTROL_MASK) {
+                match keyval.to_lower() {
+                    Key::n | Key::j => move_selection(p, 1),
+                    Key::p | Key::k => move_selection(p, -1),
+                    _ => return false,
+                }
+                return true;
+            }
+            return false;
         }
     }
-    TRUE
+    true
 }
 
-unsafe extern "C" fn on_setup(_f: *mut gtk::GtkSignalListItemFactory, item: *mut gtk::GtkListItem,
-                              _data: glib::gpointer) {
-    let b = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 12);
-    gtk::gtk_widget_set_margin_start(b, 6);
-    gtk::gtk_widget_set_margin_end(b, 6);
-    let label = gtk::gtk_label_new(null());
-    gtk::gtk_label_set_xalign(label.cast(), 0.0);
-    gtk::gtk_label_set_ellipsize(label.cast(), gtk4::pango::ffi::PANGO_ELLIPSIZE_END);
-    gtk::gtk_widget_set_hexpand(label, TRUE);
-    gtk::gtk_box_append(b.cast(), label);
-    let keys = gtk::gtk_label_new(null());
-    gtk::gtk_widget_add_css_class(keys, c"dim-label".as_ptr());
-    gtk::gtk_box_append(b.cast(), keys);
-    gtk::gtk_list_item_set_child(item, b);
+fn on_setup(item: &gtk::ListItem) {
+    let b = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    b.set_margin_start(6);
+    b.set_margin_end(6);
+    let label = gtk::Label::new(None);
+    label.set_xalign(0.0);
+    label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    label.set_hexpand(true);
+    b.append(&label);
+    let keys = gtk::Label::new(None);
+    keys.add_css_class("dim-label");
+    b.append(&keys);
+    item.set_child(Some(&b));
 }
 
 /// The label, the characters matched highlighted, and its keys
-unsafe extern "C" fn on_bind(_f: *mut gtk::GtkSignalListItemFactory, item: *mut gtk::GtkListItem,
-                             data: glib::gpointer) {
-    let p = data.cast::<Palette>();
-    let pos = gtk::gtk_list_item_get_position(item) as usize;
-    if pos >= (*p).shown_index.len() {
-        return;
-    }
-    let c = &COMMANDS[(&(*p).shown_index)[pos]];
+fn on_bind(p: &Palette, item: &gtk::ListItem) {
+    let pos = item.position() as usize;
+    let Some(index) = p.shown_index.borrow().get(pos).copied() else { return };
+    let c = &COMMANDS[index];
     let label = label_of(c);
-    let hits = if !(*p).query.is_null() && *(*p).query != 0 {
-        fuzzy_match_positions(cstr((*p).query).unwrap_or_default(), cstr(label).unwrap_or_default())
-    } else {
-        None
+    let hits = {
+        let query = p.query.borrow();
+        if query.is_empty() { None } else { fuzzy_match_positions(query.as_bytes(), label.as_bytes()) }
     };
-    let markup = glib::g_string_new(null());
     let accent = palette_color(PAL_ACCENT_FG as c_int);
-    let mut ch = label;
-    while *ch != 0 {
-        let next = glib::g_utf8_find_next_char(ch, null()); // g_utf8_next_char(): the labels are UTF-8
-        let (from, to) = (ch.offset_from(label) as usize, next.offset_from(label) as usize);
+    let accent = accent.to_string_lossy();
+    let mut markup = String::new();
+    for (from, ch) in label.char_indices() {
+        let to = from + ch.len_utf8();
         let hit = hits.iter().flatten().any(|&q| q >= from && q < to);
-        let esc = glib::g_markup_escape_text(ch, next.offset_from(ch));
+        let esc = glib::markup_escape_text(&label[from..to]);
         if hit {
-            glib::g_string_append_printf(markup, c"<span foreground=\"%s\"><b>%s</b></span>".as_ptr(), accent.as_ptr(), esc);
+            markup.push_str(&format!("<span foreground=\"{accent}\"><b>{esc}</b></span>"));
         } else {
-            glib::g_string_append(markup, esc);
+            markup.push_str(&esc);
         }
-        glib::g_free(esc.cast());
-        ch = next;
     }
-    let row = gtk::gtk_list_item_get_child(item);
-    gtk::gtk_label_set_markup(gtk::gtk_widget_get_first_child(row).cast(), (*markup).str);
-    glib::g_string_free(markup, TRUE);
+    let Some(row) = item.child() else { return };
+    if let Some(l) = row.first_child().and_downcast::<gtk::Label>() {
+        l.set_markup(&markup);
+    }
     // Keys: those of Notepad mode, and of the window (an editor command in
     // Vim or Emacs mode has keys of its own: see the help)
-    let notepad = (*p).tab.is_null() || (*(*p).tab).mode == EDITOR_MODE_NOTEPAD;
+    // SAFETY: NULL or the current editor tab when the palette opened
+    let notepad = unsafe { p.tab.as_ref() }.is_none_or(|t| t.mode == EDITOR_MODE_NOTEPAD);
     let keys = match c.keys {
-        Some(k) if notepad || !c.needs_tab => k.as_ptr(),
-        _ => c"".as_ptr(),
+        Some(k) if notepad || !c.needs_tab => k.to_str().unwrap_or(""),
+        _ => "",
     };
-    gtk::gtk_label_set_text(gtk::gtk_widget_get_last_child(row).cast(), keys);
+    if let Some(l) = row.last_child().and_downcast::<gtk::Label>() {
+        l.set_text(keys);
+    }
+}
+
+/// The palette of dialog
+fn palette_of(dialog: &AppDialog) -> Option<Rc<Palette>> {
+    rust_data::<_, Palette>(dialog, PALETTE_KEY)
+}
+
+/// Show the palette over the application's window
+pub fn show(app: *mut AppData) {
+    // SAFETY: NULL or the application
+    let Some(a) = (unsafe { app.as_ref() }) else { return };
+    if a.window.is_null() {
+        return;
+    }
+    // SAFETY: the main window, alive (borrowed, then referenced)
+    let window: gtk::Window = (*unsafe { from_glib_borrow::<_, gtk::Window>(a.window) }).clone();
+    if app_dialog::is_open(&window) {
+        return;
+    }
+    // SAFETY: the application
+    let tab = unsafe { editor_current_tab(app) };
+    let dialog = AppDialog::new(Some(&tr("Commands").to_string_lossy()), Some(&window));
+    dialog.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
+    dialog.add_button(&tr("_Run").to_string_lossy(), RESPONSE_RUN);
+    dialog.set_width(560);
+    dialog.set_default_response(RESPONSE_RUN);
+    let area = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    area.set_margin_top(14);
+    area.set_margin_bottom(14);
+    area.set_margin_start(16);
+    area.set_margin_end(16);
+    dialog.content_area().append(&area);
+
+    let entry = gtk::SearchEntry::new();
+    entry.set_placeholder_text(Some(&tr("Type part of a command").to_string_lossy()));
+    entry.set_search_delay(30);
+    area.append(&entry);
+
+    let shown = gtk::StringList::new(&[]);
+    let selection = gtk::SingleSelection::new(Some(shown.clone()));
+    let factory = gtk::SignalListItemFactory::new();
+    let list = gtk::ListView::new(Some(selection.clone()), Some(factory.clone()));
+    let scroll = gtk::ScrolledWindow::new();
+    scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    scroll.set_size_request(-1, 340);
+    scroll.set_child(Some(&list));
+    scroll.add_css_class("dialog-list");
+    scroll.set_margin_top(6);
+    area.append(&scroll);
+
+    let p = Rc::new(Palette {
+        app,
+        tab,
+        dialog: dialog.downgrade(),
+        list: list.clone(),
+        shown,
+        shown_index: RefCell::new(Vec::new()),
+        selection,
+        query: RefCell::new(String::new()),
+    });
+    set_rust_data(&dialog, PALETTE_KEY, p.clone());
+    let weak = Rc::downgrade(&p);
+    entry.connect_search_changed(glib::clone!(#[strong] weak, move |entry| {
+        if let Some(p) = weak.upgrade() {
+            p.query.replace(entry.text().to_string());
+            refilter(&p);
+        }
+    }));
+    let keys = gtk::EventControllerKey::new();
+    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+    keys.connect_key_pressed(glib::clone!(#[strong] weak, move |_, keyval, _, state| {
+        if weak.upgrade().is_some_and(|p| on_entry_key(&p, keyval, state)) {
+            glib::Propagation::Stop
+        } else {
+            glib::Propagation::Proceed
+        }
+    }));
+    entry.add_controller(keys);
+    factory.connect_setup(|_, obj| {
+        if let Some(item) = obj.downcast_ref::<gtk::ListItem>() {
+            on_setup(item);
+        }
+    });
+    factory.connect_bind(glib::clone!(#[strong] weak, move |_, obj| {
+        if let (Some(p), Some(item)) = (weak.upgrade(), obj.downcast_ref::<gtk::ListItem>()) {
+            on_bind(&p, item);
+        }
+    }));
+    list.connect_activate(move |_, position| {
+        if let Some(p) = weak.upgrade() {
+            p.selection.set_selected(position);
+            run_selected(&p);
+        }
+    });
+    dialog.connect_response(|d, response| {
+        if response == RESPONSE_RUN {
+            if let Some(p) = palette_of(d) {
+                run_selected(&p);
+            }
+            return;
+        }
+        d.destroy();
+    });
+    refilter(&p);
+    drop(p);
+    dialog.present();
+    entry.grab_focus();
 }
 
 /// # Safety
 /// `app` is NULL or an AppData; main thread.
 pub unsafe extern "C" fn command_palette_show(app: *mut AppData) {
-    if app.is_null() || (*app).window.is_null() || app_dialog_is_open((*app).window) != FALSE {
-        return;
-    }
-    let p = Box::into_raw(Box::new(Palette {
-        app,
-        tab: editor_current_tab(app),
-        dialog: null_mut(),
-        entry: null_mut(),
-        list: null_mut(),
-        shown: null_mut(),
-        shown_index: Vec::new(),
-        selection: null_mut(),
-        query: glib::g_strdup(c"".as_ptr()),
-    }));
-    (*p).dialog = app_dialog_new_empty(tr_static("Commands"), (*app).window);
-    app_dialog_add_button((*p).dialog.cast(), tr_static("_Cancel"), APP_RESPONSE_CANCEL);
-    app_dialog_add_button((*p).dialog.cast(), tr_static("_Run"), RESPONSE_RUN);
-    app_dialog_set_width((*p).dialog.cast(), 560);
-    app_dialog_set_default_response((*p).dialog.cast(), RESPONSE_RUN);
-    let area = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
-    gtk::gtk_widget_set_margin_top(area, 14);
-    gtk::gtk_widget_set_margin_bottom(area, 14);
-    gtk::gtk_widget_set_margin_start(area, 16);
-    gtk::gtk_widget_set_margin_end(area, 16);
-    gtk::gtk_box_append(app_dialog_get_content_area((*p).dialog.cast()).cast(), area);
-
-    (*p).entry = gtk::gtk_search_entry_new();
-    gtk::gtk_search_entry_set_placeholder_text((*p).entry.cast(), tr_static("Type part of a command"));
-    gtk::gtk_search_entry_set_search_delay((*p).entry.cast(), 30);
-    connect((*p).entry.cast(), c"search-changed", on_search_changed as *const (), p.cast());
-    let keys = gtk::gtk_event_controller_key_new();
-    gtk::gtk_event_controller_set_propagation_phase(keys, gtk::GTK_PHASE_CAPTURE);
-    connect(keys.cast(), c"key-pressed", on_entry_key as *const (), p.cast());
-    gtk::gtk_widget_add_controller((*p).entry, keys);
-    gtk::gtk_box_append(area.cast(), (*p).entry);
-
-    (*p).shown = gtk::gtk_string_list_new(null());
-    (*p).selection = gtk::gtk_single_selection_new((*p).shown.cast()); // takes p->shown
-    let factory = gtk::gtk_signal_list_item_factory_new();
-    connect(factory.cast(), c"setup", on_setup as *const (), p.cast());
-    connect(factory.cast(), c"bind", on_bind as *const (), p.cast());
-    (*p).list = gtk::gtk_list_view_new((*p).selection.cast(), factory);
-    connect((*p).list.cast(), c"activate", on_activate_row as *const (), p.cast());
-    let scroll = gtk::gtk_scrolled_window_new();
-    gtk::gtk_scrolled_window_set_policy(scroll.cast(), gtk::GTK_POLICY_NEVER, gtk::GTK_POLICY_AUTOMATIC);
-    gtk::gtk_widget_set_size_request(scroll, -1, 340);
-    gtk::gtk_scrolled_window_set_child(scroll.cast(), (*p).list);
-    gtk::gtk_widget_add_css_class(scroll, c"dialog-list".as_ptr());
-    gtk::gtk_widget_set_margin_top(scroll, 6);
-    gtk::gtk_box_append(area.cast(), scroll);
-
-    connect((*p).dialog.cast(), c"response", on_response as *const (), p.cast());
-    gobject::g_object_set_data_full((*p).dialog.cast(), c"palette".as_ptr(), p.cast(), Some(palette_free));
-    refilter(p);
-    app_dialog_present((*p).dialog.cast());
-    gtk::gtk_widget_grab_focus((*p).entry);
+    crate::gtk_glue::adopt();
+    show(app);
 }
