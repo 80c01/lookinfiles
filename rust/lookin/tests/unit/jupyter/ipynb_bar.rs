@@ -210,9 +210,7 @@ fn menu() {
         click(popover, "Clear the Outputs of Every Cell");
         assert_calls("status(Modified,0) rebuild(0)");
         assert_eq!(g::gtk_widget_get_visible(popover), 0);
-        let outputs = ipynb_doc_cell_outputs((*t).doc.get().cast(), 1, 0);
-        assert_eq!((*outputs).len, 0);
-        gl::g_ptr_array_unref(outputs.cast());
+        assert_eq!(ipynb_doc_cell_outputs(&(*t).doc.borrow(), 1, 0).len(), 0);
         assert!((*t).dirty.get() != 0);
         assert_ne!((*t).save_source.get(), 0);
         click(popover, "Clear the Outputs of Every Cell");

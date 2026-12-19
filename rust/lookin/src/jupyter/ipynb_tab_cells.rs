@@ -13,7 +13,7 @@ use crate::jupyter::ipynb_fold::{ipynb_fold_add_heading, ipynb_fold_add_source, 
                                  ipynb_fold_reveal, ipynb_fold_source_note, ipynb_fold_toggle_section};
 use crate::jupyter::ipynb_menu::{ipynb_menu_add_text, ipynb_menu_attach};
 use crate::jupyter::ipynb_outline::ipynb_outline_cell_level;
-use crate::jupyter::ipynb_output::{ipynb_output_new, IpynbOutput};
+use crate::jupyter::ipynb_output::ipynb_output_new;
 use crate::jupyter::ipynb_run::{ipynb_run_from, ipynb_run_range, ipynb_run_state};
 use crate::jupyter::ipynb_select::{ipynb_select_add_head, ipynb_select_delete, ipynb_select_move,
                                    ipynb_select_set_type, ipynb_select_show};
@@ -363,21 +363,10 @@ fn fill_outputs(t: &IpynbTab, index: c_uint, bx: &gtk4::Box) {
     while let Some(child) = bx.first_child() {
         bx.remove(&child);
     }
-    let widgets: Vec<gtk4::Widget> = {
-        let doc = t.doc.borrow();
-        let path = t.path.get();
-        // SAFETY: the tab's doc; the array holds IpynbOutputs, freed with it;
-        // the root a live widget and the path NULL or a C string
-        unsafe {
-            let outputs = ipynb_doc_cell_outputs(&*doc, index, MAX_OUTPUT_LINES);
-            let n = (*outputs).len as usize;
-            let w = (0..n)
-                .map(|i| ipynb_output_new(*(*outputs).pdata.add(i) as *const IpynbOutput, t.root.get(), path))
-                .collect();
-            glib::ffi::g_ptr_array_unref(outputs.cast());
-            w
-        }
-    };
+    let outputs = ipynb_doc_cell_outputs(&t.doc.borrow(), index, MAX_OUTPUT_LINES);
+    let path = t.path.bytes();
+    let Some(root) = t.root.widget() else { return };
+    let widgets: Vec<gtk4::Widget> = outputs.iter().map(|o| ipynb_output_new(o, &root, path.as_deref())).collect();
     for w in &widgets {
         bx.append(w);
     }

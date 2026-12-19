@@ -1,36 +1,30 @@
 //! The outputs of a notebook's code cells as they are shown
 //! (jupyter/ipynb_doc_outputs.rs, part of ipynb_doc.rs): text, errors,
 //! images, formulas, HTML and Markdown, cut to a number of lines.
+#![forbid(unsafe_code)]
 
 use crate::formats::notebook::notebook_strip_ansi;
 use crate::gettext::{ntr, tr};
-use crate::glib::{self, cstring, GPtrArray, Gboolean};
+use crate::glib;
 use crate::jupyter::ipynb_doc::{get, text_of, IpynbDoc, Node, NodeType, IPYNB_OUTPUT_ERROR as OUTPUT_ERROR,
                                 IPYNB_OUTPUT_HTML as OUTPUT_HTML, IPYNB_OUTPUT_IMAGE as OUTPUT_IMAGE,
                                 IPYNB_OUTPUT_MARKDOWN as OUTPUT_MARKDOWN, IPYNB_OUTPUT_MATH as OUTPUT_MATH,
                                 IPYNB_OUTPUT_TEXT as OUTPUT_TEXT};
 use crate::markup::html_grid::html_grid_is_static;
-use std::ffi::{c_char, c_int, c_uint, c_void};
-use std::ptr::null_mut;
+use std::ffi::{c_int, c_uint};
 
-/// IpynbOutput (ipynb_doc.rs)
-#[repr(C)]
-struct IpynbOutput {
-    kind: c_int,
-    result: Gboolean,
-    text: *mut c_char,
-    image: *mut c_void, // GBytes
-    mime: *mut c_char,
-}
-
-extern "C" {
-    fn g_base64_decode(text: *const c_char, out_len: *mut usize) -> *mut u8;
-    fn g_bytes_new_take(data: *mut c_void, size: usize) -> *mut c_void;
-    fn g_bytes_unref(bytes: *mut c_void);
+/// An output of a code cell as it is shown (IpynbOutputKind kind): its text,
+/// or its image (encoded, of type mime)
+pub struct IpynbOutput {
+    pub kind: c_int,
+    pub result: bool, // an execute_result (else display data, a stream...)
+    pub text: Option<Vec<u8>>,
+    pub image: Option<gtk4::glib::Bytes>,
+    pub mime: Option<Vec<u8>>,
 }
 
 /// Text cut to max_lines lines (0: all), with a note on what was left out
-unsafe fn cut_lines(text: &[u8], max_lines: c_uint) -> Vec<u8> {
+fn cut_lines(text: &[u8], max_lines: c_uint) -> Vec<u8> {
     let clean = notebook_strip_ansi(glib::until_nul(text));
     if max_lines == 0 {
         return clean;
@@ -60,43 +54,36 @@ fn chomp(mut text: Vec<u8>) -> Vec<u8> {
 }
 
 fn output(kind: c_int, text: &[u8]) -> IpynbOutput {
-    IpynbOutput { kind, result: 0, text: glib::strdup(text), image: null_mut(), mime: null_mut() }
+    IpynbOutput { kind, result: false, text: Some(glib::until_nul(text).to_vec()), image: None, mime: None }
 }
 
-unsafe fn output_text(kind: c_int, text: &[u8], max_lines: c_uint) -> IpynbOutput {
+fn output_text(kind: c_int, text: &[u8], max_lines: c_uint) -> IpynbOutput {
     output(kind, &chomp(cut_lines(text, max_lines)))
 }
 
 /// An image of a rich output's data, or None
-unsafe fn output_image(data: Option<&Node>) -> Option<IpynbOutput> {
+fn output_image(data: Option<&Node>) -> Option<IpynbOutput> {
+    let image = |bytes: Vec<u8>, mime: &[u8]| IpynbOutput {
+        kind: OUTPUT_IMAGE,
+        result: false,
+        text: None,
+        image: Some(gtk4::glib::Bytes::from_owned(bytes)),
+        mime: Some(mime.to_vec()),
+    };
     for mime in [&b"image/png"[..], b"image/jpeg", b"image/gif"] {
         let Some(b64) = text_of(get(data, mime)) else {
             continue;
         };
-        let b64 = cstring(&b64);
-        let mut len = 0usize;
-        let bytes = g_base64_decode(b64.as_ptr(), &mut len); // skips Jupyter's line breaks
-        if len == 0 {
-            glib::g_free(bytes.cast());
+        // Skips Jupyter's line breaks
+        let bytes = gtk4::glib::base64_decode(&String::from_utf8_lossy(glib::until_nul(&b64)));
+        if bytes.is_empty() {
             continue;
         }
-        let mut o = output(OUTPUT_IMAGE, b"");
-        glib::g_free(o.text.cast());
-        o.text = null_mut();
-        o.image = g_bytes_new_take(bytes.cast(), len);
-        o.mime = glib::strdup(mime);
-        return Some(o);
+        return Some(image(bytes, mime));
     }
     let svg = text_of(get(data, b"image/svg+xml"))?;
-    let svg = glib::until_nul(&svg);
-    let mut o = output(OUTPUT_IMAGE, b"");
-    glib::g_free(o.text.cast());
-    o.text = null_mut();
-    o.image = g_bytes_new_take(glib::strdup(svg).cast(), svg.len());
-    o.mime = glib::strdup(b"image/svg+xml");
-    Some(o)
+    Some(image(glib::until_nul(&svg).to_vec(), b"image/svg+xml"))
 }
-
 
 /// The formula of a text/latex output: math in $...$, $$...$$, \[...\],
 /// \(...\) or an equation environment, else None
@@ -123,17 +110,7 @@ fn latex_formula(latex: &[u8]) -> Option<Vec<u8>> {
     None
 }
 
-unsafe extern "C" fn output_free(data: *mut c_void) {
-    let o = &*data.cast::<IpynbOutput>();
-    glib::g_free(o.text.cast());
-    if !o.image.is_null() {
-        g_bytes_unref(o.image);
-    }
-    glib::g_free(o.mime.cast());
-    glib::g_free(data);
-}
-
-unsafe fn rich_output(out: &Node, max_lines: c_uint) -> IpynbOutput {
+fn rich_output(out: &Node, max_lines: c_uint) -> IpynbOutput {
     let data = out.get(b"data");
     let html = text_of(get(data, b"text/html"));
     let markdown = text_of(get(data, b"text/markdown"));
@@ -163,11 +140,11 @@ unsafe fn rich_output(out: &Node, max_lines: c_uint) -> IpynbOutput {
     }
 }
 
-/// # Safety
-/// `doc` is an IpynbDoc.
-pub unsafe extern "C" fn ipynb_doc_cell_outputs(doc: *const IpynbDoc, index: c_uint, max_lines: c_uint) -> *mut GPtrArray {
-    let list = glib::g_ptr_array_new_with_free_func(Some(output_free));
-    let outputs = get((*doc).cell(index), b"outputs").filter(|o| o.kind == NodeType::Array);
+/// The outputs of the cell at index as they are shown, their text cut to
+/// max_lines lines (0: all)
+pub fn ipynb_doc_cell_outputs(doc: &IpynbDoc, index: c_uint, max_lines: c_uint) -> Vec<IpynbOutput> {
+    let mut list = Vec::new();
+    let outputs = get(doc.cell(index), b"outputs").filter(|o| o.kind == NodeType::Array);
     for out in outputs.map_or(&[][..], |o| &o.children[..]) {
         let t = out.get_string(b"output_type");
         let o = match t {
@@ -192,16 +169,12 @@ pub unsafe extern "C" fn ipynb_doc_cell_outputs(doc: *const IpynbDoc, index: c_u
             }
             Some(b"execute_result" | b"display_data") => {
                 let mut o = rich_output(out, max_lines);
-                o.result = (t == Some(b"execute_result")) as Gboolean;
+                o.result = t == Some(b"execute_result");
                 Some(o)
             }
             _ => None,
         };
-        if let Some(o) = o {
-            let p = glib::g_malloc0(std::mem::size_of::<IpynbOutput>()).cast::<IpynbOutput>();
-            p.write(o);
-            glib::g_ptr_array_add(list, p.cast());
-        }
+        list.extend(o);
     }
     list
 }

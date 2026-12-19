@@ -1,7 +1,7 @@
 //! ipynb_doc: notebooks held for editing.
 
 use crate::support::{borrowed, cstr, owned, Suite};
-use glib::ffi::{g_bytes_get_data, g_bytes_get_size, g_error_free, g_ptr_array_unref, g_regex_split_simple, g_strfreev, g_strv_length, GBytes, GError, GPtrArray};
+use glib::ffi::{g_error_free, g_regex_split_simple, g_strfreev, g_strv_length, GError};
 use lookin::jupyter::ipynb_doc::*;
 use lookin::jupyter::ipynb_doc_outputs::*;
 use std::ffi::{c_char, c_int, c_uint};
@@ -36,20 +36,14 @@ use lookin::jupyter::ipynb_doc::{IPYNB_CELL_CODE, IPYNB_CELL_MARKDOWN, IPYNB_CEL
                                  IPYNB_OUTPUT_HTML, IPYNB_OUTPUT_IMAGE, IPYNB_OUTPUT_MARKDOWN,
                                  IPYNB_OUTPUT_MATH, IPYNB_OUTPUT_TEXT};
 
-/// IpynbOutput of ipynb_doc.rs (its Rust fields are crate-private)
-#[repr(C)]
-struct Output {
-    kind: c_int,
-    result: c_int,
-    text: *mut c_char,
-    image: *mut GBytes,
-    mime: *mut c_char,
+/// The text of an output, as UTF-8
+trait OutputText {
+    fn text(&self) -> Option<&str>;
 }
 
-impl Output {
+impl OutputText for IpynbOutput {
     fn text(&self) -> Option<&str> {
-        // SAFETY: NULL or the output's text
-        unsafe { borrowed(self.text) }
+        self.text.as_deref().map(|t| std::str::from_utf8(t).unwrap())
     }
 }
 
@@ -114,8 +108,8 @@ impl Nb {
         unsafe { ipynb_doc_set_execution_count(self.0, i, n) };
     }
     fn outputs(&self, i: c_uint, max_lines: c_uint) -> Outputs {
-        // SAFETY: a live notebook; the array handed over
-        Outputs(unsafe { ipynb_doc_cell_outputs(self.0, i, max_lines).cast() })
+        // SAFETY: a live notebook
+        Outputs(ipynb_doc_cell_outputs(unsafe { &*self.0 }, i, max_lines))
     }
     fn insert(&self, i: c_uint, t: c_int) -> c_uint {
         // SAFETY: a live notebook
@@ -143,25 +137,15 @@ impl Nb {
     }
 }
 
-/// The outputs of a cell, unreffed with it
-struct Outputs(*mut GPtrArray);
-
-impl Drop for Outputs {
-    fn drop(&mut self) {
-        // SAFETY: our reference
-        unsafe { g_ptr_array_unref(self.0) };
-    }
-}
+/// The outputs of a cell
+struct Outputs(Vec<IpynbOutput>);
 
 impl Outputs {
     fn len(&self) -> usize {
-        // SAFETY: a live array
-        unsafe { (*self.0).len as usize }
+        self.0.len()
     }
-    fn get(&self, i: usize) -> &Output {
-        assert!(i < self.len());
-        // SAFETY: a live array of IpynbOutput
-        unsafe { &*(*(*self.0).pdata.add(i) as *const Output) }
+    fn get(&self, i: usize) -> &IpynbOutput {
+        &self.0[i]
     }
 }
 
@@ -200,7 +184,7 @@ fn read_cells() {
     assert_eq!(o.kind, IPYNB_OUTPUT_TEXT);
     assert_eq!(o.text(), Some("hello\nworld"));
     let o = outs.get(1);
-    assert!(o.result != 0);
+    assert!(o.result);
     assert_eq!(o.text(), Some("42"));
     let o = outs.get(2);
     assert_eq!(o.kind, IPYNB_OUTPUT_ERROR);
@@ -281,14 +265,6 @@ fn new_and_invalid() {
     clear_error(&mut error);
 }
 
-fn bytes_of<'a>(b: *mut GBytes) -> &'a [u8] {
-    // SAFETY: a live GBytes
-    unsafe {
-        let n = g_bytes_get_size(b);
-        std::slice::from_raw_parts(g_bytes_get_data(b, null_mut()) as *const u8, n)
-    }
-}
-
 fn long_output_and_image() {
     let mut nb = String::from(
         "{\"nbformat\": 4, \"nbformat_minor\": 2, \"metadata\": {}, \"cells\": [\
@@ -316,16 +292,16 @@ fn long_output_and_image() {
         assert!(o.text().unwrap().starts_with("line 0\nline 1\nline 2\n… (7 more lines)"));
         let o = outs.get(1);
         assert_eq!(o.kind, IPYNB_OUTPUT_IMAGE);
-        assert_eq!(doc.str_of(o.mime), Some("image/png"));
-        assert_eq!(bytes_of(o.image).len(), 4);
-        assert_eq!(bytes_of(o.image), b"\x89PNG");
+        assert_eq!(o.mime.as_deref(), Some(&b"image/png"[..]));
+        assert_eq!(o.image.as_ref().unwrap().len(), 4);
+        assert_eq!(&o.image.as_ref().unwrap()[..], b"\x89PNG");
         let o = outs.get(2);
         assert_eq!(o.kind, IPYNB_OUTPUT_HTML);
         assert_eq!(o.text(), Some("<b>x</b>"));
         let o = outs.get(3);
         assert_eq!(o.kind, IPYNB_OUTPUT_MATH);
         assert_eq!(o.text(), Some("\\displaystyle \\frac{1}{x}"));
-        assert!(o.result != 0);
+        assert!(o.result);
         let o = outs.get(4); // not a formula: its plain text
         assert_eq!(o.kind, IPYNB_OUTPUT_TEXT);
         assert_eq!(o.text(), Some("a table"));
@@ -357,7 +333,7 @@ fn rich_outputs() {
     let o = outs.get(0); // a DataFrame
     assert_eq!(o.kind, IPYNB_OUTPUT_HTML);
     assert_eq!(o.text(), Some("<table></table>"));
-    assert!(o.result != 0);
+    assert!(o.result);
     let o = outs.get(1); // scripted: its plain text
     assert_eq!(o.kind, IPYNB_OUTPUT_TEXT);
     assert_eq!(o.text(), Some("Figure()"));

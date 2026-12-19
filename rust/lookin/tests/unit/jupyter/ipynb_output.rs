@@ -72,15 +72,20 @@ unsafe fn window_box() -> (*mut g::GtkWidget, *mut g::GtkWidget, *mut g::GtkWidg
     }
 }
 
+/// An output of kind with the C string text (NULL: none) or the image
+/// (NULL: none, borrowed)
 unsafe fn output(kind: c_int, text: *mut c_char, image: *mut gl::GBytes) -> IpynbOutput {
-    IpynbOutput { kind, result: 0, text, image, mime: null_mut() }
+    unsafe {
+        let text = (!text.is_null()).then(|| CStr::from_ptr(text).to_bytes().to_vec());
+        IpynbOutput { kind, result: false, text, image: glib::translate::from_glib_none(image), mime: None }
+    }
 }
 
 unsafe fn make(bx: *mut g::GtkWidget, kind: c_int, text: &str) -> *mut g::GtkWidget {
     unsafe {
         let t = cstr(text);
         let o = output(kind, t.as_ptr().cast_mut(), null_mut());
-        let w = ipynb_output_new(&o, bx, std::ptr::null());
+        let w = ipynb_output_new(&o, &glib::translate::from_glib_none(bx), None);
         g::gtk_box_append(bx.cast(), w.as_ptr().cast());
         w.as_ptr().cast() // held by bx
     }
@@ -118,7 +123,7 @@ fn text() {
         // "bad \xff": not UTF-8
         let bad = b"bad \xff\0";
         let o = output(IPYNB_OUTPUT_ERROR, bad.as_ptr().cast_mut().cast(), null_mut());
-        let l = ipynb_output_new(&o, bx, std::ptr::null());
+        let l = ipynb_output_new(&o, &glib::translate::from_glib_none(bx), None);
         g::gtk_box_append(bx.cast(), l.as_ptr().cast());
         let l = l.as_ptr().cast(); // held by bx
         assert!(has_class(l, c"ipynb-error"));
@@ -151,7 +156,7 @@ unsafe fn size_request(w: *mut g::GtkWidget) -> (i32, i32) {
 unsafe fn image_of(bx: *mut g::GtkWidget, image: *mut gl::GBytes) -> *mut g::GtkWidget {
     unsafe {
         let o = output(IPYNB_OUTPUT_IMAGE, null_mut(), image);
-        let p = ipynb_output_new(&o, bx, std::ptr::null());
+        let p = ipynb_output_new(&o, &glib::translate::from_glib_none(bx), None);
         gl::g_bytes_unref(image);
         p.into_glib_ptr() // a full ref
     }

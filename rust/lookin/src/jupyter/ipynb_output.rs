@@ -4,27 +4,21 @@
 //! shows a DataFrame, the rest rendered as rich text) or Markdown. Wide
 //! tables scroll sideways; the vertical wheel goes on to the cells'
 //! scrolled window.
-//!
-//! Written on the C API of GTK, as the C was.
 
+#![forbid(unsafe_code)]
 use crate::gettext::{ntr, tr};
-use crate::glib::Gboolean;
 use crate::markup::html::render_html_to_buffer;
 use crate::markup::html_grid::{html_grid_split, HtmlGrid, HtmlGridPart};
 use crate::markup::html_tags::ensure_html_tags;
 use crate::markup::markdown::{ensure_markdown_tags, render_markdown_to_buffer};
 use crate::markup::math_paintable::math_paintable_new;
 use crate::theme::fonts::{fonts_size, FONT_UI};
-use crate::theme::text_style::set_view_monospace;
+use crate::theme::text_style::view_monospace;
 use crate::theme::theme::theme_add_css_str;
 use gtk4::gdk;
-use gtk4::glib::ffi as gl;
-use gtk4::glib::translate::{from_glib_borrow, from_glib_none, Borrowed};
 use gtk4::glib::{self, Propagation};
 use gtk4::prelude::*;
-use std::ffi::{c_char, c_int, c_uint};
-
-type Widget = gtk4::ffi::GtkWidget;
+use std::ffi::{c_int, c_uint};
 
 const IMAGE_MAX_HEIGHT: c_int = 480;
 const TABLE_MAX_ROWS: c_uint = 200; // of a table's body; pandas shows 60 at most by default
@@ -34,15 +28,7 @@ const CELL_MAX_CHARS: usize = 60; // a longer cell is cut (whole in its tooltip)
 use crate::jupyter::ipynb_doc::{IPYNB_OUTPUT_ERROR, IPYNB_OUTPUT_HTML, IPYNB_OUTPUT_IMAGE,
                                 IPYNB_OUTPUT_MARKDOWN, IPYNB_OUTPUT_MATH, IPYNB_OUTPUT_TEXT};
 
-/// IpynbOutput (ipynb_doc.rs): field for field
-#[repr(C)]
-pub struct IpynbOutput {
-    pub kind: c_int,
-    pub result: Gboolean,
-    pub text: *mut c_char,
-    pub image: *mut gl::GBytes,
-    pub mime: *mut c_char,
-}
+pub use crate::jupyter::ipynb_doc_outputs::IpynbOutput;
 
 static CSS_DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -148,8 +134,7 @@ fn output_rich(text: &[u8], html: bool, doc_path: Option<&[u8]>) -> gtk4::Widget
     view.set_cursor_visible(false);
     view.set_wrap_mode(gtk4::WrapMode::WordChar);
     view.set_focusable(false);
-    // SAFETY: a live text view
-    unsafe { set_view_monospace(view.upcast_ref::<gtk4::Widget>().as_ptr().cast(), 0) };
+    view_monospace(&view, false);
     let buffer = view.buffer();
     let text = valid(text);
     if html {
@@ -272,24 +257,13 @@ fn output_html(html: &[u8], doc_path: Option<&[u8]>) -> gtk4::Widget {
 }
 
 /// The widget showing an output of a notebook's code cell; pictures with a
-/// relative path are read next to doc_path (the notebook, or NULL)
-///
-/// # Safety
-/// `o` an IpynbOutput, `context` a widget, `doc_path` NULL or a C string.
-pub unsafe fn ipynb_output_new(o: *const IpynbOutput, context: *mut Widget, doc_path: *const c_char) -> gtk4::Widget {
+/// relative path are read next to doc_path (the notebook, or None)
+pub fn ipynb_output_new(o: &IpynbOutput, context: &gtk4::Widget, doc_path: Option<&[u8]>) -> gtk4::Widget {
     ensure_css();
-    let o = &*o;
-    let text = crate::glib::cstr(o.text).unwrap_or(b"");
-    let doc_path = crate::glib::cstr(doc_path);
+    let text = o.text.as_deref().unwrap_or(b"");
     match o.kind {
-        IPYNB_OUTPUT_IMAGE => {
-            let image: Option<glib::Bytes> = from_glib_none(o.image);
-            output_image(image.as_ref())
-        }
-        IPYNB_OUTPUT_MATH => {
-            let context: Borrowed<gtk4::Widget> = from_glib_borrow(context);
-            output_math(text, &context)
-        }
+        IPYNB_OUTPUT_IMAGE => output_image(o.image.as_ref()),
+        IPYNB_OUTPUT_MATH => output_math(text, context),
         IPYNB_OUTPUT_HTML => output_html(text, doc_path),
         IPYNB_OUTPUT_MARKDOWN => output_rich(text, false, doc_path),
         IPYNB_OUTPUT_ERROR => output_label(text, true),
