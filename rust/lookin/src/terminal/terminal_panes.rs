@@ -312,9 +312,8 @@ unsafe fn on_term_switch_page(app: *mut AppData, nb: &Notebook, page: &Widget) {
 }
 
 /// Terminal notebooks take terminal tabs, from the editor notebooks too
-unsafe extern "C" fn term_accepts_tab(_target: *mut CNotebook, _source: *mut CNotebook, child: *mut CWidget,
-                                      _data: *mut c_void) -> Gboolean {
-    widget(child).is_some_and(|c| is_term(&c)) as Gboolean
+fn term_accepts_tab(_target: &Notebook, _source: &Notebook, child: &Widget) -> bool {
+    is_term(child)
 }
 
 fn is_term_notebook(nb: &Notebook) -> bool {
@@ -356,17 +355,20 @@ pub(crate) unsafe fn notebook_new(app: *mut AppData) -> Notebook {
     });
     // SAFETY: the application outlives its widgets
     nb.connect_page_removed(move |nb, _, _| unsafe { on_term_page_removed(app, nb) });
-    tab_drop_attach(nb.as_ptr(), TRUE, Some(on_term_tab_dropped), Some(on_term_tab_drag_done), app.cast());
-    tab_drop_set_accept(nb.as_ptr(), Some(term_accepts_tab));
+    // SAFETY (each call): the application outlives its widgets
+    tab_drop::attach(&nb, true,
+                     Rc::new(move |target, child, zone, index| unsafe { on_term_tab_dropped(app, target, child, zone, index) }),
+                     Some(Rc::new(move |source| on_term_tab_drag_done(app, source))));
+    tab_drop::set_accept(&nb, Some(Rc::new(term_accepts_tab)));
     nb
 }
 
 /// A terminal tab dragged with the mouse was dropped on target (tab_drop.rs)
-unsafe extern "C" fn on_term_tab_dropped(target: *mut CNotebook, child: *mut CWidget, zone: c_int, index: c_int,
-                                         data: *mut c_void) {
-    let app = data as *mut AppData;
-    let target: Notebook = from_glib_borrow::<_, Notebook>(target).clone();
-    let child: Widget = borrow_c(child).clone();
+///
+/// # Safety
+/// `app` is the application.
+unsafe fn on_term_tab_dropped(app: *mut AppData, target: &Notebook, child: &Widget, zone: c_int, index: c_int) {
+    let (target, child) = (target.clone(), child.clone());
     let Some(source) = is_term(&child).then(|| notebook_of(&child)).flatten() else { return };
     let mut layout_changed = false;
     if zone == PANE_ZONE_CENTER {
@@ -394,9 +396,8 @@ unsafe extern "C" fn on_term_tab_dropped(target: *mut CNotebook, child: *mut CWi
 }
 
 /// The drag of a tab out of source has ended: remove source if left empty
-unsafe extern "C" fn on_term_tab_drag_done(source: *mut CNotebook, data: *mut c_void) {
-    let app = data as *mut AppData;
-    let source: Notebook = from_glib_borrow::<_, Notebook>(source).clone();
+fn on_term_tab_drag_done(app: *mut AppData, source: &Notebook) {
+    let source = source.clone();
     if source.parent().is_none() || source.n_pages() > 0 {
         return;
     }

@@ -7,59 +7,80 @@
 //! themselves (no GDK drag and drop); LOOKIN_INTERNAL_TAB_DRAG=1 turns that
 //! on elsewhere, to test it.
 //!
-//! Written on the C API of GTK, as the C was: the handler of a notebook is
-//! its object data "tab-drop", which the drag of another notebook reads.
+//! Written on gtk4-rs: the handler of a notebook is its Rust data
+//! "tab-drop", which the drag of another notebook reads. The raw tab_drop_*
+//! functions are kept for C-shaped callers.
 
 use crate::glib::return_if_fail_warning;
-use crate::widgets::pane_geometry::{pane_drop_zone, pane_zone_rect, PaneRect};
-use gtk4::ffi as gtk;
-use gtk4::gdk::ffi as gdk;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use gtk4::graphene::ffi as graphene;
-use std::cell::Cell;
-use std::ffi::{c_char, c_double, c_int, c_uint, c_void, CStr};
-use std::ptr::null_mut;
+use crate::gtk_glue::{get_data_ptr, rust_data, set_data_ptr, set_rust_data};
+use crate::widgets::pane_geometry::{pane_drop_zone, pane_zone_rect, PaneRect, PANE_ZONE_CENTER};
+use gtk4::glib::{self, translate::*, SourceId};
+use gtk4::prelude::*;
+use gtk4::{gdk, graphene, Notebook, Widget};
+use std::cell::{Cell, RefCell};
+use std::ffi::{c_int, c_void, CStr};
+use std::rc::{Rc, Weak};
+use std::time::Duration;
 
-type Widget = gtk::GtkWidget;
-type Notebook = gtk::GtkNotebook;
-type Gboolean = glib::gboolean;
-const TRUE: Gboolean = 1;
+type Gboolean = glib::ffi::gboolean;
 const FALSE: Gboolean = 0;
 
 /// Set by GtkNotebook on the GdkDrag of a tab drag (documented in
 /// gtk_notebook_set_tab_detachable())
 const DRAG_ORIGIN_KEY: &CStr = c"gtk-notebook-drag-origin";
+/// The indicator of an overlay: its widget as raw object data (read by the
+/// tests), its state as Rust data
 const INDICATOR_KEY: &CStr = c"tab-drop-indicator";
-const PENDING_KEY: &CStr = c"tab-drop-pending";
+const INDICATOR: &str = "tab-drop-indicator";
+const PENDING: &str = "tab-drop-pending";
+const TAB_DROP: &str = "tab-drop";
 const TAB_DROP_KEY: &CStr = c"tab-drop";
-const INTERNAL_DRAG_KEY: &CStr = c"tab-drop-internal-drag";
 const INSERT_BAR_WIDTH: f64 = 3.0;
+/// Period of the Shift check while a tab is dragged over a notebook
+const SHIFT_POLL: Duration = Duration::from_millis(50);
 
-use crate::widgets::pane_geometry::PANE_ZONE_CENTER;
+/// A tab dropped on a notebook: target, page, zone, insertion index
+pub type DropFn = Rc<dyn Fn(&Notebook, &Widget, c_int, c_int)>;
+/// The drag of a tab out of a notebook has ended
+pub type DoneFn = Rc<dyn Fn(&Notebook)>;
+/// Whether target takes the page dragged from source
+pub type AcceptFn = Rc<dyn Fn(&Notebook, &Notebook, &Widget) -> bool>;
+/// Shift: exchange the page with the one target shows (do it, or only
+/// tell whether it would)
+pub type SwapFn = Rc<dyn Fn(&Notebook, &Widget, bool) -> bool>;
 
-pub type TabDropFunc = Option<unsafe extern "C" fn(*mut Notebook, *mut Widget, c_int, c_int, *mut c_void)>;
-pub type TabDragDoneFunc = Option<unsafe extern "C" fn(*mut Notebook, *mut c_void)>;
-pub type TabAcceptFunc = Option<unsafe extern "C" fn(*mut Notebook, *mut Notebook, *mut Widget, *mut c_void) -> Gboolean>;
-pub type TabSwapFunc = Option<unsafe extern "C" fn(*mut Notebook, *mut Widget, Gboolean, *mut c_void) -> Gboolean>;
+pub type TabDropFunc =
+    Option<unsafe extern "C" fn(*mut gtk4::ffi::GtkNotebook, *mut gtk4::ffi::GtkWidget, c_int, c_int, *mut c_void)>;
+pub type TabDragDoneFunc = Option<unsafe extern "C" fn(*mut gtk4::ffi::GtkNotebook, *mut c_void)>;
+pub type TabAcceptFunc = Option<
+    unsafe extern "C" fn(*mut gtk4::ffi::GtkNotebook, *mut gtk4::ffi::GtkNotebook, *mut gtk4::ffi::GtkWidget,
+                         *mut c_void) -> Gboolean,
+>;
+pub type TabSwapFunc =
+    Option<unsafe extern "C" fn(*mut gtk4::ffi::GtkNotebook, *mut gtk4::ffi::GtkWidget, Gboolean, *mut c_void) -> Gboolean>;
 
 struct TabDrop {
-    nb: *mut Notebook,
+    nb: glib::WeakRef<Notebook>,
     can_split: bool,
-    on_drop: TabDropFunc,
-    on_done: TabDragDoneFunc,
-    accept: TabAcceptFunc,
-    swap: TabSwapFunc,
-    data: *mut c_void,
-    pages_untargetable: bool,     // while a tab drag is over nb
-    dest: *mut gtk::GtkDropTarget, // while a tab drag is over nb
-    x: f64,                       // last pointer position over nb
-    y: f64,
-    poll: c_uint, // refreshes the highlight when Shift changes
-    shift: bool,  // Shift state at the last refresh
+    on_drop: DropFn,
+    on_done: Option<DoneFn>,
+    accept: RefCell<Option<AcceptFn>>,
+    swap: RefCell<Option<SwapFn>>,
+    pages_untargetable: Cell<bool>,                // while a tab drag is over nb
+    dest: RefCell<Option<glib::WeakRef<gtk4::DropTarget>>>, // while a tab drag is over nb
+    x: Cell<f64>,                                  // last pointer position over nb
+    y: Cell<f64>,
+    poll: RefCell<Option<SourceId>>, // refreshes the highlight when Shift changes
+    shift: Cell<bool>,               // Shift state at the last refresh
 }
 
-type Td = *mut TabDrop;
+impl Drop for TabDrop {
+    fn drop(&mut self) {
+        if let Some(id) = self.poll.take() {
+            id.remove();
+        }
+    }
+}
 
 /// Where a drop at the pointer would land
 struct DropTarget {
@@ -71,194 +92,179 @@ struct DropTarget {
 
 /// Tab drag seen by a notebook of ours, until it ends
 struct PendingDrag {
-    source: *mut Notebook, // ref held until the drag ends
-    on_done: TabDragDoneFunc,
-    data: *mut c_void,
+    source: RefCell<Option<Notebook>>,
+    on_done: Option<DoneFn>,
+}
+
+impl PendingDrag {
+    fn finish(&self) {
+        let Some(source) = self.source.take() else { return };
+        if let Some(f) = &self.on_done {
+            f(&source);
+        }
+    }
+}
+
+impl Drop for PendingDrag {
+    fn drop(&mut self) {
+        self.finish();
+    }
 }
 
 thread_local! {
-    static ACTIVE_HOVER: Cell<Td> = const { Cell::new(null_mut()) };
+    static ACTIVE_HOVER: RefCell<Weak<TabDrop>> = const { RefCell::new(Weak::new()) };
     static INTERNAL_ENABLED: Cell<c_int> = const { Cell::new(-1) };
 }
 
-fn active_hover() -> Td {
-    ACTIVE_HOVER.with(|c| c.get())
+fn active_hover() -> Option<Rc<TabDrop>> {
+    ACTIVE_HOVER.with(|c| c.borrow().upgrade())
 }
 
-fn set_active_hover(td: Td) {
-    ACTIVE_HOVER.with(|c| c.set(td));
+fn set_active_hover(td: Option<&Rc<TabDrop>>) {
+    ACTIVE_HOVER.with(|c| c.replace(td.map_or_else(Weak::new, Rc::downgrade)));
 }
 
-unsafe fn is_a(o: *mut c_void, t: glib::GType) -> bool {
-    !o.is_null() && gobject::g_type_check_instance_is_a(o.cast(), t) != 0
+/// Forget the hovered handler if it is td
+fn leave_hover(td: &Rc<TabDrop>) {
+    if active_hover().is_some_and(|a| Rc::ptr_eq(&a, td)) {
+        set_active_hover(None);
+    }
 }
 
-unsafe fn data(o: *mut c_void, key: &CStr) -> *mut c_void {
-    gobject::g_object_get_data(o.cast(), key.as_ptr())
-}
-
-unsafe fn connect(object: *mut c_void, signal: &CStr, handler: unsafe extern "C" fn(), d: *mut c_void) {
-    gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(handler), d, None, 0);
-}
-
-/// An extern "C" callback of any signature as the GCallback g_signal_connect_data() takes
-macro_rules! callback {
-    ($f:expr, $t:ty) => {
-        std::mem::transmute::<$t, unsafe extern "C" fn()>($f)
-    };
-}
-
-fn point(x: f64, y: f64) -> graphene::graphene_point_t {
-    graphene::graphene_point_t { x: x as f32, y: y as f32 }
+fn tab_drop_of(nb: &impl IsA<glib::Object>) -> Option<Rc<TabDrop>> {
+    rust_data(nb, TAB_DROP)
 }
 
 // --- Highlight -------------------------------------------------------------
 
-unsafe extern "C" fn on_overlay_child_position(overlay: *mut gtk::GtkOverlay, widget: *mut Widget,
-                                               alloc: *mut gdk::GdkRectangle, _data: *mut c_void) -> Gboolean {
-    if widget.cast() != data(overlay.cast(), INDICATOR_KEY) {
-        return FALSE;
-    }
-    let r = data(widget.cast(), c"rect") as *const PaneRect;
-    if r.is_null() {
-        return FALSE;
-    }
-    (*alloc).x = (*r).x as c_int;
-    (*alloc).y = (*r).y as c_int;
-    (*alloc).width = ((*r).width as c_int).max(1);
-    (*alloc).height = ((*r).height as c_int).max(1);
-    TRUE
+struct Indicator {
+    widget: gtk4::Box,
+    label: gtk4::Label,
+    rect: Cell<PaneRect>,
 }
 
-unsafe fn indicator_for(nb: *mut Widget, overlay_out: &mut *mut Widget) -> *mut Widget {
-    let overlay = gtk::gtk_widget_get_ancestor(nb, gtk::gtk_overlay_get_type());
-    *overlay_out = overlay;
-    if overlay.is_null() {
-        return null_mut();
+fn indicator_for(nb: &Widget) -> Option<(gtk4::Overlay, Rc<Indicator>)> {
+    let overlay = nb.ancestor(gtk4::Overlay::static_type())?.downcast::<gtk4::Overlay>().ok()?;
+    if let Some(ind) = rust_data::<_, Indicator>(&overlay, INDICATOR) {
+        return Some((overlay, ind));
     }
-    let mut ind = data(overlay.cast(), INDICATOR_KEY) as *mut Widget;
-    if ind.is_null() {
-        ind = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 0);
-        gtk::gtk_widget_add_css_class(ind, c"tab-drop-indicator".as_ptr());
-        gtk::gtk_widget_set_halign(ind, gtk::GTK_ALIGN_FILL);
-        let label = gtk::gtk_label_new(c"\u{21C4}  Swap places".as_ptr());
-        gtk::gtk_widget_add_css_class(label, c"tab-drop-swap-label".as_ptr());
-        gtk::gtk_widget_set_hexpand(label, TRUE);
-        gtk::gtk_widget_set_halign(label, gtk::GTK_ALIGN_CENTER);
-        gtk::gtk_widget_set_valign(label, gtk::GTK_ALIGN_CENTER);
-        gtk::gtk_widget_set_visible(label, FALSE);
-        gtk::gtk_box_append(ind.cast(), label);
-        gobject::g_object_set_data(ind.cast(), c"swap-label".as_ptr(), label.cast());
-        gtk::gtk_widget_set_can_target(ind, FALSE);
-        gtk::gtk_widget_set_can_focus(ind, FALSE);
-        gtk::gtk_widget_set_visible(ind, FALSE);
-        let rect = glib::g_malloc0(std::mem::size_of::<PaneRect>());
-        gobject::g_object_set_data_full(ind.cast(), c"rect".as_ptr(), rect, Some(glib::g_free));
-        gtk::gtk_overlay_add_overlay(overlay.cast(), ind);
-        gobject::g_object_set_data(overlay.cast(), INDICATOR_KEY.as_ptr(), ind.cast());
-        type PositionHandler = unsafe extern "C" fn(*mut gtk::GtkOverlay, *mut Widget, *mut gdk::GdkRectangle,
-                                                    *mut c_void) -> Gboolean;
-        connect(overlay.cast(), c"get-child-position", callback!(on_overlay_child_position, PositionHandler),
-                null_mut());
-    }
-    ind
+    let widget = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    widget.add_css_class("tab-drop-indicator");
+    widget.set_halign(gtk4::Align::Fill);
+    let label = gtk4::Label::new(Some("\u{21C4}  Swap places"));
+    label.add_css_class("tab-drop-swap-label");
+    label.set_hexpand(true);
+    label.set_halign(gtk4::Align::Center);
+    label.set_valign(gtk4::Align::Center);
+    label.set_visible(false);
+    widget.append(&label);
+    widget.set_can_target(false);
+    widget.set_can_focus(false);
+    widget.set_visible(false);
+    overlay.add_overlay(&widget);
+    let ind = Rc::new(Indicator { widget, label, rect: Cell::new(PaneRect { x: 0.0, y: 0.0, width: 0.0, height: 0.0 }) });
+    set_data_ptr(&overlay, INDICATOR_KEY, ind.widget.as_ptr().cast());
+    set_rust_data(&overlay, INDICATOR, ind.clone());
+    let weak = Rc::downgrade(&ind);
+    overlay.connect_get_child_position(move |_, widget| {
+        let ind = weak.upgrade().filter(|ind| widget == ind.widget.upcast_ref::<Widget>())?;
+        let r = ind.rect.get();
+        Some(gdk::Rectangle::new(r.x as i32, r.y as i32, (r.width as i32).max(1), (r.height as i32).max(1)))
+    });
+    Some((overlay, ind))
 }
 
-unsafe fn indicator_hide(nb: *mut Widget) {
-    let mut overlay = null_mut();
-    let ind = indicator_for(nb, &mut overlay);
-    if !ind.is_null() {
-        gtk::gtk_widget_set_visible(ind, FALSE);
+fn indicator_hide(nb: &Widget) {
+    if let Some((_, ind)) = indicator_for(nb) {
+        ind.widget.set_visible(false);
     }
 }
 
-unsafe fn indicator_show(nb: *mut Widget, r: &PaneRect, swap: bool) {
-    let mut overlay = null_mut();
-    let ind = indicator_for(nb, &mut overlay);
-    if ind.is_null() {
+fn indicator_show(nb: &Widget, r: &PaneRect, swap: bool) {
+    let Some((overlay, ind)) = indicator_for(nb) else { return };
+    let Some(p) = nb.compute_point(&overlay, &graphene::Point::new(r.x as f32, r.y as f32)) else {
+        ind.widget.set_visible(false);
         return;
-    }
-    let mut p = point(0.0, 0.0);
-    if gtk::gtk_widget_compute_point(nb, overlay, &point(r.x, r.y), &mut p) == FALSE {
-        gtk::gtk_widget_set_visible(ind, FALSE);
-        return;
-    }
+    };
     if swap {
-        gtk::gtk_widget_add_css_class(ind, c"swap".as_ptr());
+        ind.widget.add_css_class("swap");
     } else {
-        gtk::gtk_widget_remove_css_class(ind, c"swap".as_ptr());
+        ind.widget.remove_css_class("swap");
     }
-    gtk::gtk_widget_set_visible(data(ind.cast(), c"swap-label").cast(), swap as Gboolean);
-    let stored = data(ind.cast(), c"rect") as *mut PaneRect;
-    *stored = PaneRect { x: p.x as f64, y: p.y as f64, width: r.width, height: r.height };
-    gtk::gtk_widget_set_visible(ind, TRUE);
-    gtk::gtk_widget_queue_allocate(overlay);
+    ind.label.set_visible(swap);
+    ind.rect.set(PaneRect { x: p.x() as f64, y: p.y() as f64, width: r.width, height: r.height });
+    ind.widget.set_visible(true);
+    overlay.queue_allocate();
 }
 
 // --- Drop position ---------------------------------------------------------
 
-unsafe fn bounds_in(w: *mut Widget, reference: *mut Widget) -> Option<PaneRect> {
-    if w.is_null() || gtk::gtk_widget_get_mapped(w) == FALSE {
-        return None;
-    }
-    let mut b: graphene::graphene_rect_t = std::mem::zeroed();
-    if gtk::gtk_widget_compute_bounds(w, reference, &mut b) == FALSE {
-        return None;
-    }
-    Some(PaneRect { x: b.origin.x as f64, y: b.origin.y as f64, width: b.size.width as f64,
-                    height: b.size.height as f64 })
+fn bounds_in(w: Option<&Widget>, reference: &impl IsA<Widget>) -> Option<PaneRect> {
+    let w = w.filter(|w| w.is_mapped())?;
+    let b = w.compute_bounds(reference)?;
+    Some(PaneRect { x: b.x() as f64, y: b.y() as f64, width: b.width() as f64, height: b.height() as f64 })
 }
 
-unsafe fn nth_page(nb: *mut Notebook, i: c_int) -> *mut Widget {
-    gtk::gtk_notebook_get_nth_page(nb, i)
+fn n_pages(nb: &Notebook) -> c_int {
+    nb.n_pages() as c_int
 }
 
-unsafe fn tab_bounds(nb: *mut Notebook, page: *mut Widget) -> Option<PaneRect> {
-    bounds_in(gtk::gtk_notebook_get_tab_label(nb, page), nb.cast())
+fn nth_page(nb: &Notebook, i: c_int) -> Option<Widget> {
+    (i >= 0).then(|| nb.nth_page(Some(i as u32))).flatten()
+}
+
+fn page_num(nb: &Notebook, child: &Widget) -> c_int {
+    nb.page_num(child).map_or(-1, |n| n as c_int)
+}
+
+fn current_page(nb: &Notebook) -> c_int {
+    nb.current_page().map_or(-1, |n| n as c_int)
+}
+
+fn tab_bounds(nb: &Notebook, page: Option<&Widget>) -> Option<PaneRect> {
+    bounds_in(page.and_then(|p| nb.tab_label(p)).as_ref(), nb)
 }
 
 /// Number of leading pages that cannot be dragged (they stay first)
-unsafe fn fixed_page_count(nb: *mut Notebook) -> c_int {
-    let n = gtk::gtk_notebook_get_n_pages(nb);
+fn fixed_page_count(nb: &Notebook) -> c_int {
+    let n = n_pages(nb);
     let mut i = 0;
-    while i < n && gtk::gtk_notebook_get_tab_detachable(nb, nth_page(nb, i)) == FALSE {
+    while i < n && !nth_page(nb, i).is_some_and(|p| nb.tab_is_detachable(&p)) {
         i += 1;
     }
     i
 }
 
 /// Insertion index on the tab bar of nb at x, and the bar marking it
-unsafe fn tab_bar_index(nb: *mut Notebook, child: *mut Widget, x: f64, bar: &mut PaneRect) -> c_int {
-    let n = gtk::gtk_notebook_get_n_pages(nb);
+fn tab_bar_index(nb: &Notebook, child: &Widget, x: f64) -> (c_int, PaneRect) {
+    let n = n_pages(nb);
     let first = fixed_page_count(nb);
     let mut index = n;
-    let mut have_bar = false;
+    let mut bar = None;
     let mut last: Option<PaneRect> = None;
     for i in 0..n {
-        let Some(r) = tab_bounds(nb, nth_page(nb, i)) else {
+        let Some(r) = tab_bounds(nb, nth_page(nb, i).as_ref()) else {
             continue;
         };
         if i >= first && x < r.x + r.width / 2.0 {
             index = i;
-            *bar = PaneRect { x: r.x - 6.0 - INSERT_BAR_WIDTH / 2.0, y: r.y, width: INSERT_BAR_WIDTH, height: r.height };
-            have_bar = true;
+            bar = Some(PaneRect { x: r.x - 6.0 - INSERT_BAR_WIDTH / 2.0, y: r.y, width: INSERT_BAR_WIDTH,
+                                  height: r.height });
             break;
         }
         last = Some(r);
     }
-    if !have_bar {
-        *bar = match last {
-            Some(l) => PaneRect { x: l.x + l.width + 6.0 - INSERT_BAR_WIDTH / 2.0, y: l.y, width: INSERT_BAR_WIDTH,
-                                  height: l.height },
-            None => PaneRect { x: 0.0, y: 0.0, width: INSERT_BAR_WIDTH, height: 24.0 },
-        };
-    }
+    let bar = bar.unwrap_or(match last {
+        Some(l) => PaneRect { x: l.x + l.width + 6.0 - INSERT_BAR_WIDTH / 2.0, y: l.y, width: INSERT_BAR_WIDTH,
+                              height: l.height },
+        None => PaneRect { x: 0.0, y: 0.0, width: INSERT_BAR_WIDTH, height: 24.0 },
+    });
     // The dragged page leaves its slot first when it is moved within nb
-    let cur = gtk::gtk_notebook_page_num(nb, child);
+    let cur = page_num(nb, child);
     if cur >= 0 && cur < index {
         index -= 1;
     }
-    index
+    (index, bar)
 }
 
 #[cfg(windows)]
@@ -276,84 +282,72 @@ fn shift_held() -> bool {
 
 #[cfg(not(windows))]
 fn shift_held() -> bool {
-    // SAFETY: GDK calls on the default display (NULL checked)
-    unsafe {
-        let display = gdk::gdk_display_get_default();
-        let seat = if display.is_null() { null_mut() } else { gdk::gdk_display_get_default_seat(display) };
-        let keyboard = if seat.is_null() { null_mut() } else { gdk::gdk_seat_get_keyboard(seat) };
-        !keyboard.is_null() && (gdk::gdk_device_get_modifier_state(keyboard) & gdk::GDK_SHIFT_MASK) != 0
-    }
+    gdk::Display::default()
+        .and_then(|d| d.default_seat())
+        .and_then(|s| s.keyboard())
+        .is_some_and(|k| k.modifier_state().contains(gdk::ModifierType::SHIFT_MASK))
 }
 
-unsafe fn current_drag(dest: *mut gtk::GtkDropTarget) -> *mut gdk::GdkDrag {
-    let drop = gtk::gtk_drop_target_get_current_drop(dest);
-    if drop.is_null() {
-        null_mut()
-    } else {
-        gdk::gdk_drop_get_drag(drop)
-    }
+fn current_drag(dest: &gtk4::DropTarget) -> Option<gdk::Drag> {
+    dest.current_drop().and_then(|d| d.drag())
 }
 
-unsafe fn drag_source(dest: *mut gtk::GtkDropTarget) -> *mut Notebook {
-    let drag = current_drag(dest);
-    let src = if drag.is_null() { null_mut() } else { data(drag.cast(), DRAG_ORIGIN_KEY) };
-    if is_a(src, gtk::gtk_notebook_get_type()) {
-        src.cast()
-    } else {
-        null_mut()
+/// The notebook a tab drag comes from (GtkNotebook's data on the drag)
+fn drag_source(dest: &gtk4::DropTarget) -> Option<Notebook> {
+    let drag = current_drag(dest)?;
+    let src = get_data_ptr(&drag, DRAG_ORIGIN_KEY);
+    if src.is_null() {
+        return None;
     }
+    // SAFETY: GtkNotebook sets this data to itself (a GObject, alive with
+    // the drag); its type is checked before use
+    let src: glib::Object = unsafe { from_glib_none(src as *mut glib::gobject_ffi::GObject) };
+    src.downcast::<Notebook>().ok()
 }
 
 /// Target of a drop at (x, y) on td.nb; None when it would change nothing
-unsafe fn find_target(td: Td, source: *mut Notebook, x: f64, y: f64) -> Option<DropTarget> {
-    let nb = (*td).nb;
-    if source.is_null() {
-        return None;
-    }
-    let cur_page = gtk::gtk_notebook_get_current_page(source);
-    let child = if cur_page >= 0 { nth_page(source, cur_page) } else { null_mut() };
-    if child.is_null() {
-        return None;
-    }
-    if let Some(accept) = (*td).accept {
-        if accept(nb, source, child, (*td).data) == FALSE {
+fn find_target(td: &TabDrop, source: Option<&Notebook>, x: f64, y: f64) -> Option<DropTarget> {
+    let nb = td.nb.upgrade()?;
+    let source = source?;
+    let child = nth_page(source, current_page(source))?;
+    let accept = td.accept.borrow().clone();
+    if let Some(accept) = accept {
+        if !accept(&nb, source, &child) {
             return None;
         }
     } else {
-        let g1 = gtk::gtk_notebook_get_group_name(nb);
-        let g2 = gtk::gtk_notebook_get_group_name(source);
-        if g1.is_null() || g2.is_null() || CStr::from_ptr(g1) != CStr::from_ptr(g2) {
+        let (g1, g2) = (nb.group_name(), source.group_name());
+        if g1.is_none() || g1 != g2 {
             return None;
         }
     }
 
-    let shown = gtk::gtk_notebook_get_current_page(nb);
-    let shown_child = if shown >= 0 { nth_page(nb, shown) } else { null_mut() };
-    let page_area = bounds_in(shown_child, nb.cast()).unwrap_or(PaneRect {
+    let shown_child = nth_page(&nb, current_page(&nb));
+    let page_area = bounds_in(shown_child.as_ref(), &nb).unwrap_or(PaneRect {
         x: 0.0,
         y: 0.0,
-        width: gtk::gtk_widget_get_width(nb.cast()) as f64,
-        height: gtk::gtk_widget_get_height(nb.cast()) as f64,
+        width: nb.width() as f64,
+        height: nb.height() as f64,
     });
 
-    if let Some(swap) = (*td).swap {
-        if source != nb && shift_held() && swap(nb, child, FALSE, (*td).data) != FALSE {
+    let swap = td.swap.borrow().clone();
+    if let Some(swap) = swap {
+        if *source != nb && shift_held() && swap(&nb, &child, false) {
             return Some(DropTarget { zone: PANE_ZONE_CENTER, index: -1, swap: true, shown: page_area });
         }
     }
 
     if y < page_area.y {
         // Tab bar: insert at the pointer
-        let mut bar = PaneRect { x: 0.0, y: 0.0, width: 0.0, height: 0.0 };
-        let index = tab_bar_index(nb, child, x, &mut bar);
-        if source == nb && index == gtk::gtk_notebook_page_num(nb, child) {
+        let (index, bar) = tab_bar_index(&nb, &child, x);
+        if *source == nb && index == page_num(&nb, &child) {
             return None;
         }
         return Some(DropTarget { zone: PANE_ZONE_CENTER, index, swap: false, shown: bar });
     }
 
-    let zone = if (*td).can_split { pane_drop_zone(&page_area, x, y) } else { PANE_ZONE_CENTER };
-    if source == nb && (zone == PANE_ZONE_CENTER || gtk::gtk_notebook_get_n_pages(nb) <= 1) {
+    let zone = if td.can_split { pane_drop_zone(&page_area, x, y) } else { PANE_ZONE_CENTER };
+    if *source == nb && (zone == PANE_ZONE_CENTER || n_pages(&nb) <= 1) {
         return None;
     }
     Some(DropTarget { zone, index: -1, swap: false, shown: pane_zone_rect(&page_area, zone) })
@@ -361,215 +355,152 @@ unsafe fn find_target(td: Td, source: *mut Notebook, x: f64, y: f64) -> Option<D
 
 // --- Drop target lifecycle and tracking ------------------------------------
 
-unsafe fn poll_stop(td: Td) {
-    (*td).dest = null_mut();
-    if (*td).poll != 0 {
-        glib::g_source_remove((*td).poll);
-        (*td).poll = 0;
+fn poll_stop(td: &TabDrop) {
+    td.dest.replace(None);
+    if let Some(id) = td.poll.take() {
+        id.remove();
     }
 }
 
 /// While a tab is dragged over nb, its pages ignore the pointer: a text
 /// view would otherwise scroll when the drag nears its edges
-unsafe fn set_pages_targetable(td: Td, targetable: bool) {
-    if (*td).pages_untargetable == !targetable {
+fn set_pages_targetable(td: &TabDrop, targetable: bool) {
+    if td.pages_untargetable.get() == !targetable {
         return;
     }
-    (*td).pages_untargetable = !targetable;
-    let n = gtk::gtk_notebook_get_n_pages((*td).nb);
-    for i in 0..n {
-        gtk::gtk_widget_set_can_target(nth_page((*td).nb, i), targetable as Gboolean);
+    td.pages_untargetable.set(!targetable);
+    let Some(nb) = td.nb.upgrade() else { return };
+    for i in 0..n_pages(&nb) {
+        if let Some(p) = nth_page(&nb, i) {
+            p.set_can_target(targetable);
+        }
     }
 }
 
-unsafe fn tab_drop_reset(td: Td) {
-    if td.is_null() {
-        return;
-    }
+fn tab_drop_reset(td: &TabDrop) {
     poll_stop(td);
     set_pages_targetable(td, true);
-    if !(*td).nb.is_null() && is_a((*td).nb.cast(), gtk::gtk_widget_get_type()) {
-        indicator_hide((*td).nb.cast());
+    if let Some(nb) = td.nb.upgrade() {
+        indicator_hide(nb.upcast_ref());
     }
-}
-
-unsafe extern "C" fn tab_drop_free(p: *mut c_void) {
-    let td = p as Td;
-    if td.is_null() {
-        return;
-    }
-    if active_hover() == td {
-        set_active_hover(null_mut());
-    }
-    tab_drop_reset(td);
-    drop(Box::from_raw(td));
 }
 
 /// Apply a drop accepted on td.nb
-unsafe fn apply_drop(td: Td, child: *mut Widget, t: &DropTarget) {
+fn apply_drop(td: &TabDrop, child: &Widget, t: &DropTarget) {
+    let Some(nb) = td.nb.upgrade() else { return };
     if t.swap {
-        if let Some(swap) = (*td).swap {
-            if swap((*td).nb, child, TRUE, (*td).data) != FALSE {
-                return;
-            }
+        let swap = td.swap.borrow().clone();
+        if swap.is_some_and(|swap| swap(&nb, child, true)) {
+            return;
         }
     }
-    if let Some(f) = (*td).on_drop {
-        f((*td).nb, child, t.zone, t.index, (*td).data);
-    }
+    (td.on_drop)(&nb, child, t.zone, t.index);
 }
 
-unsafe fn pending_finish(pd: *mut PendingDrag) {
-    if (*pd).source.is_null() {
-        return;
+fn drag_over(drag: &gdk::Drag) {
+    if let Some(td) = active_hover() {
+        tab_drop_reset(&td);
+        set_active_hover(None);
     }
-    let source = (*pd).source;
-    (*pd).source = null_mut();
-    if let Some(f) = (*pd).on_done {
-        f(source, (*pd).data);
+    if let Some(pd) = rust_data::<_, PendingDrag>(drag, PENDING) {
+        pd.finish();
     }
-    gobject::g_object_unref(source.cast());
-}
-
-unsafe extern "C" fn pending_free(p: *mut c_void) {
-    pending_finish(p.cast());
-    drop(Box::from_raw(p as *mut PendingDrag));
-}
-
-unsafe fn drag_over(drag: *mut gdk::GdkDrag) {
-    let td = active_hover();
-    if !td.is_null() {
-        tab_drop_reset(td);
-        set_active_hover(null_mut());
-    }
-    let pd = data(drag.cast(), PENDING_KEY) as *mut PendingDrag;
-    if !pd.is_null() {
-        pending_finish(pd);
-    }
-}
-
-unsafe extern "C" fn on_drag_ended(drag: *mut gdk::GdkDrag, _data: *mut c_void) {
-    drag_over(drag);
-}
-
-/// A cancelled drag must not emit dnd-finished: GtkNotebook and GDK drag
-/// state machines treat cancel and finish as mutually exclusive. Clean up
-/// pending drag tracking without forcing a finish event.
-unsafe extern "C" fn on_drag_cancelled(drag: *mut gdk::GdkDrag, _reason: gdk::GdkDragCancelReason,
-                                       _data: *mut c_void) {
-    drag_over(drag);
 }
 
 /// Follow the tab drag currently over a notebook of ours until it ends, to
 /// report it to on_done once GTK no longer uses the source notebook (the
 /// drag still signals it after the drop)
-unsafe fn watch_drag(dest: *mut gtk::GtkDropTarget, source: *mut Notebook, td: Td) {
-    let drag = current_drag(dest);
-    if drag.is_null() || !data(drag.cast(), PENDING_KEY).is_null() {
+fn watch_drag(dest: &gtk4::DropTarget, source: &Notebook, td: &TabDrop) {
+    let Some(drag) = current_drag(dest) else { return };
+    if rust_data::<_, PendingDrag>(&drag, PENDING).is_some() {
         return;
     }
     // The source notebook's own handler: it may belong to another group
-    let mut src_td = data(source.cast(), TAB_DROP_KEY) as Td;
-    if src_td.is_null() {
-        src_td = td;
-    }
-    let pd = Box::into_raw(Box::new(PendingDrag {
-        source: gobject::g_object_ref(source.cast()).cast(),
-        on_done: (*src_td).on_done,
-        data: (*src_td).data,
-    }));
-    gobject::g_object_set_data_full(drag.cast(), PENDING_KEY.as_ptr(), pd.cast(), Some(pending_free));
-    type EndHandler = unsafe extern "C" fn(*mut gdk::GdkDrag, *mut c_void);
-    type CancelHandler = unsafe extern "C" fn(*mut gdk::GdkDrag, gdk::GdkDragCancelReason, *mut c_void);
-    connect(drag.cast(), c"dnd-finished", callback!(on_drag_ended, EndHandler), null_mut());
-    connect(drag.cast(), c"cancel", callback!(on_drag_cancelled, CancelHandler), null_mut());
+    let on_done = match tab_drop_of(source) {
+        Some(src_td) => src_td.on_done.clone(),
+        None => td.on_done.clone(),
+    };
+    set_rust_data(&drag, PENDING, Rc::new(PendingDrag { source: RefCell::new(Some(source.clone())), on_done }));
+    drag.connect_dnd_finished(drag_over);
+    // A cancelled drag must not emit dnd-finished: GtkNotebook and GDK drag
+    // state machines treat cancel and finish as mutually exclusive. Clean
+    // up pending drag tracking without forcing a finish event.
+    drag.connect_cancel(|drag, _reason| drag_over(drag));
 }
 
-unsafe extern "C" fn on_drop_motion(dest: *mut gtk::GtkDropTarget, x: c_double, y: c_double, d: *mut c_void)
-                                    -> gdk::GdkDragAction {
-    let td = d as Td;
-    (*td).x = x;
-    (*td).y = y;
-    (*td).shift = shift_held();
-    match find_target(td, drag_source(dest), x, y) {
+fn on_drop_motion(td: &TabDrop, dest: &gtk4::DropTarget, x: f64, y: f64) -> gdk::DragAction {
+    td.x.set(x);
+    td.y.set(y);
+    td.shift.set(shift_held());
+    let Some(nb) = td.nb.upgrade() else { return gdk::DragAction::empty() };
+    match find_target(td, drag_source(dest).as_ref(), x, y) {
         None => {
-            indicator_hide((*td).nb.cast());
-            0
+            indicator_hide(nb.upcast_ref());
+            gdk::DragAction::empty()
         }
         Some(t) => {
-            indicator_show((*td).nb.cast(), &t.shown, t.swap);
-            gdk::GDK_ACTION_MOVE
+            indicator_show(nb.upcast_ref(), &t.shown, t.swap);
+            gdk::DragAction::MOVE
         }
     }
 }
 
 /// GDK sends no motion when only a modifier changes: follow Shift while the
 /// tab is over nb so the highlight shows move or swap at once
-unsafe extern "C" fn on_shift_poll(d: *mut c_void) -> Gboolean {
-    let td = d as Td;
-    if (*td).dest.is_null() {
-        (*td).poll = 0;
-        return glib::G_SOURCE_REMOVE;
+fn on_shift_poll(weak: &Weak<TabDrop>) -> glib::ControlFlow {
+    let Some(td) = weak.upgrade() else { return glib::ControlFlow::Break };
+    let dest = td.dest.borrow().as_ref().and_then(|d| d.upgrade());
+    let Some(dest) = dest else {
+        // This source ends: forget it without removing it
+        drop(td.poll.take());
+        return glib::ControlFlow::Break;
+    };
+    if shift_held() != td.shift.get() {
+        on_drop_motion(&td, &dest, td.x.get(), td.y.get());
     }
-    if shift_held() != (*td).shift {
-        on_drop_motion((*td).dest, (*td).x, (*td).y, d);
-    }
-    glib::G_SOURCE_CONTINUE
+    glib::ControlFlow::Continue
 }
 
-unsafe extern "C" fn on_drop_enter(dest: *mut gtk::GtkDropTarget, x: c_double, y: c_double, d: *mut c_void)
-                                   -> gdk::GdkDragAction {
-    let td = d as Td;
-    let active = active_hover();
-    if !active.is_null() && active != td {
-        tab_drop_reset(active);
+fn on_drop_enter(td: &Rc<TabDrop>, dest: &gtk4::DropTarget, x: f64, y: f64) -> gdk::DragAction {
+    if let Some(active) = active_hover().filter(|a| !Rc::ptr_eq(a, td)) {
+        tab_drop_reset(&active);
     }
-    set_active_hover(td);
-    let source = drag_source(dest);
-    if !source.is_null() {
-        watch_drag(dest, source, td);
+    set_active_hover(Some(td));
+    if let Some(source) = drag_source(dest) {
+        watch_drag(dest, &source, td);
         set_pages_targetable(td, false);
-        (*td).dest = dest;
-        if (*td).swap.is_some() && (*td).poll == 0 {
-            (*td).poll = glib::g_timeout_add(50, Some(on_shift_poll), d);
+        td.dest.replace(Some(dest.downgrade()));
+        if td.swap.borrow().is_some() && td.poll.borrow().is_none() {
+            let weak = Rc::downgrade(td);
+            let id = glib::timeout_add_local(SHIFT_POLL, move || on_shift_poll(&weak));
+            td.poll.replace(Some(id));
         }
     }
-    on_drop_motion(dest, x, y, d)
+    on_drop_motion(td, dest, x, y)
 }
 
-unsafe extern "C" fn on_drop_leave(_dest: *mut gtk::GtkDropTarget, d: *mut c_void) {
-    let td = d as Td;
-    if active_hover() == td {
-        set_active_hover(null_mut());
-    }
+fn on_drop_leave(td: &Rc<TabDrop>) {
+    leave_hover(td);
     tab_drop_reset(td);
 }
 
-unsafe extern "C" fn on_drop(dest: *mut gtk::GtkDropTarget, value: *const gobject::GValue, x: c_double,
-                             y: c_double, d: *mut c_void) -> Gboolean {
-    let td = d as Td;
-    if active_hover() == td {
-        set_active_hover(null_mut());
-    }
+fn on_dropped(td: &Rc<TabDrop>, dest: &gtk4::DropTarget, value: &glib::Value, x: f64, y: f64) -> bool {
+    leave_hover(td);
     tab_drop_reset(td);
 
-    if gobject::g_type_check_value_holds(value, gtk::gtk_notebook_page_get_type()) == FALSE {
-        return FALSE;
-    }
-    let page = gobject::g_value_get_object(value) as *mut gtk::GtkNotebookPage;
-    let child = if page.is_null() { null_mut() } else { gtk::gtk_notebook_page_get_child(page) };
-    if child.is_null() {
-        return FALSE;
-    }
+    let Ok(page) = value.get::<gtk4::NotebookPage>() else { return false };
+    let child = page.child();
 
     let source = drag_source(dest);
-    let Some(t) = find_target(td, source, x, y) else {
+    let Some(t) = find_target(td, source.as_ref(), x, y) else {
         // Dropped back onto its own notebook without moving: accept as a no-op
-        return (source == (*td).nb) as Gboolean;
+        return source.is_some() && source == td.nb.upgrade();
     };
-    watch_drag(dest, source, td);
-    apply_drop(td, child, &t);
-    TRUE
+    if let Some(source) = &source {
+        watch_drag(dest, source, td);
+    }
+    apply_drop(td, &child, &t);
+    true
 }
 
 // --- Tab drag without GDK drag and drop (Windows) --------------------------
@@ -581,22 +512,58 @@ unsafe extern "C" fn on_drop(dest: *mut gtk::GtkDropTarget, value: *const gobjec
 // find_target() and apply_drop() as above.
 
 struct InternalDrag {
-    td: Td,               // the notebook the tab is dragged from
-    child: *mut Widget,   // the pressed page, ref
-    start_x: f64,
-    start_y: f64,
-    last_x: f64,          // pointer, in td.nb coordinates
-    last_y: f64,
-    dragging: bool,
-    over: *mut Notebook,  // notebook under the pointer, ref
-    over_x: f64,          // pointer, in `over` coordinates
-    over_y: f64,
-    shift: bool,          // Shift state at the last refresh
-    poll: c_uint,         // refreshes the highlight when Shift changes
-    saved_cursor: *mut gdk::GdkCursor, // cursor of the window before the drag, ref
+    td: Weak<TabDrop>,                 // the notebook the tab is dragged from
+    child: RefCell<Option<Widget>>,    // the pressed page
+    start_x: Cell<f64>,
+    start_y: Cell<f64>,
+    last_x: Cell<f64>,                 // pointer, in td.nb coordinates
+    last_y: Cell<f64>,
+    dragging: Cell<bool>,
+    over: RefCell<Option<Notebook>>,   // notebook under the pointer
+    over_x: Cell<f64>,                 // pointer, in `over` coordinates
+    over_y: Cell<f64>,
+    shift: Cell<bool>,                 // Shift state at the last refresh
+    poll: RefCell<Option<SourceId>>,   // refreshes the highlight when Shift changes
+    saved_cursor: RefCell<Option<gdk::Cursor>>, // cursor of the window before the drag
 }
 
-type Ig = *mut InternalDrag;
+impl InternalDrag {
+    fn nb(&self) -> Option<Notebook> {
+        self.td.upgrade().and_then(|td| td.nb.upgrade())
+    }
+
+    fn set_over(&self, over: Option<&Notebook>) {
+        if self.over.borrow().as_ref() == over {
+            return;
+        }
+        let old = self.over.replace(over.cloned());
+        if let Some(old) = old {
+            indicator_hide(old.upcast_ref());
+        }
+    }
+
+    /// End the drag (dropped or not)
+    fn stop(&self) {
+        let saved = self.saved_cursor.take();
+        if self.dragging.get() {
+            if let Some(root) = self.nb().and_then(|nb| nb.root()) {
+                root.set_cursor(saved.as_ref());
+            }
+        }
+        self.dragging.set(false);
+        if let Some(id) = self.poll.take() {
+            id.remove();
+        }
+        self.set_over(None);
+        self.child.replace(None);
+    }
+}
+
+impl Drop for InternalDrag {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
 
 #[cfg(windows)]
 fn internal_tab_drag_enabled() -> bool {
@@ -613,31 +580,27 @@ fn internal_tab_drag_enabled() -> bool {
     })
 }
 
-/// The detachable page whose tab is at (x, y) of nb, else NULL
-unsafe fn tab_page_at(nb: *mut Notebook, x: f64, y: f64) -> *mut Widget {
-    let n = gtk::gtk_notebook_get_n_pages(nb);
-    for i in 0..n {
+/// The detachable page whose tab is at (x, y) of nb, else None
+fn tab_page_at(nb: &Notebook, x: f64, y: f64) -> Option<Widget> {
+    for i in 0..n_pages(nb) {
         let page = nth_page(nb, i);
-        if let Some(r) = tab_bounds(nb, page) {
+        if let Some(r) = tab_bounds(nb, page.as_ref()) {
             if x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height {
-                return if gtk::gtk_notebook_get_tab_detachable(nb, page) != FALSE { page } else { null_mut() };
+                return page.filter(|p| nb.tab_is_detachable(p));
             }
         }
     }
-    null_mut()
+    None
 }
 
 /// Whether (x, y) of nb is far enough from the tabs to start a drag: sooner
 /// than GtkNotebook would start its own
-unsafe fn away_from_tab_bar(nb: *mut Notebook, x: f64, y: f64) -> bool {
-    let mut threshold: c_int = 8;
-    gobject::g_object_get(gtk::gtk_widget_get_settings(nb.cast()).cast(), c"gtk-dnd-drag-threshold".as_ptr(),
-                          &mut threshold as *mut c_int, null_mut::<c_char>());
+fn away_from_tab_bar(nb: &Notebook, x: f64, y: f64) -> bool {
+    let threshold: i32 = nb.settings().property("gtk-dnd-drag-threshold");
     let margin = threshold as f64 * 2.0; // within GtkNotebook's own margin (4x)
     let mut bar: Option<(f64, f64, f64, f64)> = None;
-    let n = gtk::gtk_notebook_get_n_pages(nb);
-    for i in 0..n {
-        let Some(r) = tab_bounds(nb, nth_page(nb, i)) else {
+    for i in 0..n_pages(nb) {
+        let Some(r) = tab_bounds(nb, nth_page(nb, i).as_ref()) else {
             continue;
         };
         bar = Some(match bar {
@@ -651,285 +614,288 @@ unsafe fn away_from_tab_bar(nb: *mut Notebook, x: f64, y: f64) -> bool {
     y < top - margin || y > bottom + margin || x < left - margin || x > right + margin
 }
 
-unsafe fn internal_set_over(ig: Ig, over: *mut Notebook) {
-    if (*ig).over == over {
-        return;
-    }
-    if !(*ig).over.is_null() {
-        indicator_hide((*ig).over.cast());
-        gobject::g_object_unref((*ig).over.cast());
-    }
-    (*ig).over = if over.is_null() { null_mut() } else { gobject::g_object_ref(over.cast()).cast() };
-}
-
 /// The notebook of ours under (x, y) of the source notebook, and the point
 /// in its coordinates
-unsafe fn notebook_under(src: *mut Widget, x: f64, y: f64) -> Option<(*mut Notebook, f64, f64)> {
-    let root = gtk::gtk_widget_get_root(src) as *mut Widget;
-    let mut p = point(0.0, 0.0);
-    if root.is_null() || gtk::gtk_widget_compute_point(src, root, &point(x, y), &mut p) == FALSE {
-        return None;
+fn notebook_under(src: &Notebook, x: f64, y: f64) -> Option<(Notebook, f64, f64)> {
+    let root = src.root()?;
+    let p = src.compute_point(&root, &graphene::Point::new(x as f32, y as f32))?;
+    let mut w = root.pick(p.x() as f64, p.y() as f64, gtk4::PickFlags::DEFAULT);
+    while let Some(cur) = &w {
+        if cur.is::<Notebook>() && tab_drop_of(cur).is_some() {
+            break;
+        }
+        w = cur.parent();
     }
-    let mut w = gtk::gtk_widget_pick(root, p.x as f64, p.y as f64, gtk::GTK_PICK_DEFAULT);
-    while !w.is_null() && !(is_a(w.cast(), gtk::gtk_notebook_get_type()) && !data(w.cast(), TAB_DROP_KEY).is_null()) {
-        w = gtk::gtk_widget_get_parent(w);
-    }
-    let mut q = point(0.0, 0.0);
-    if w.is_null() || gtk::gtk_widget_compute_point(root, w, &p, &mut q) == FALSE {
-        return None;
-    }
-    Some((w.cast(), q.x as f64, q.y as f64))
+    let w = w?;
+    let q = root.compute_point(&w, &p)?;
+    Some((w.downcast::<Notebook>().ok()?, q.x() as f64, q.y() as f64))
 }
 
 /// Follow the pointer at (x, y) of the source notebook: highlight the target
-unsafe fn internal_track(ig: Ig, x: f64, y: f64) {
-    (*ig).last_x = x;
-    (*ig).last_y = y;
-    (*ig).shift = shift_held();
-    let (over, ox, oy) = notebook_under((*(*ig).td).nb.cast(), x, y).unwrap_or((null_mut(), 0.0, 0.0));
-    internal_set_over(ig, over);
-    (*ig).over_x = ox;
-    (*ig).over_y = oy;
-    if over.is_null() {
+fn internal_track(ig: &InternalDrag, x: f64, y: f64) {
+    ig.last_x.set(x);
+    ig.last_y.set(y);
+    ig.shift.set(shift_held());
+    let Some(nb) = ig.nb() else { return };
+    let under = notebook_under(&nb, x, y);
+    ig.set_over(under.as_ref().map(|u| &u.0));
+    let Some((over, ox, oy)) = under else {
+        ig.over_x.set(0.0);
+        ig.over_y.set(0.0);
         return;
-    }
-    let target = data(over.cast(), TAB_DROP_KEY) as Td;
-    match find_target(target, (*(*ig).td).nb, ox, oy) {
-        Some(t) => indicator_show(over.cast(), &t.shown, t.swap),
-        None => indicator_hide(over.cast()),
-    }
-}
-
-unsafe extern "C" fn on_internal_shift_poll(d: *mut c_void) -> Gboolean {
-    let ig = d as Ig;
-    if !(*ig).dragging {
-        (*ig).poll = 0;
-        return glib::G_SOURCE_REMOVE;
-    }
-    if shift_held() != (*ig).shift {
-        internal_track(ig, (*ig).last_x, (*ig).last_y);
-    }
-    glib::G_SOURCE_CONTINUE
-}
-
-unsafe fn clear_object<T>(slot: &mut *mut T) {
-    if !slot.is_null() {
-        let o = *slot;
-        *slot = null_mut();
-        gobject::g_object_unref(o.cast());
+    };
+    ig.over_x.set(ox);
+    ig.over_y.set(oy);
+    let target = tab_drop_of(&over);
+    match target.and_then(|target| find_target(&target, Some(&nb), ox, oy)) {
+        Some(t) => indicator_show(over.upcast_ref(), &t.shown, t.swap),
+        None => indicator_hide(over.upcast_ref()),
     }
 }
 
-/// End the drag (dropped or not)
-unsafe fn internal_stop(ig: Ig) {
-    if (*ig).dragging {
-        let root = gtk::gtk_widget_get_root((*(*ig).td).nb.cast()) as *mut Widget;
-        if !root.is_null() {
-            gtk::gtk_widget_set_cursor(root, (*ig).saved_cursor);
-        }
+fn on_internal_shift_poll(weak: &Weak<InternalDrag>) -> glib::ControlFlow {
+    let Some(ig) = weak.upgrade() else { return glib::ControlFlow::Break };
+    if !ig.dragging.get() {
+        // This source ends: forget it without removing it
+        drop(ig.poll.take());
+        return glib::ControlFlow::Break;
     }
-    clear_object(&mut (*ig).saved_cursor);
-    (*ig).dragging = false;
-    if (*ig).poll != 0 {
-        glib::g_source_remove((*ig).poll);
-        (*ig).poll = 0;
+    if shift_held() != ig.shift.get() {
+        internal_track(&ig, ig.last_x.get(), ig.last_y.get());
     }
-    internal_set_over(ig, null_mut());
-    clear_object(&mut (*ig).child);
+    glib::ControlFlow::Continue
 }
 
-unsafe extern "C" fn internal_drag_free(d: *mut c_void) {
-    internal_stop(d.cast());
-    drop(Box::from_raw(d as Ig));
-}
-
-unsafe extern "C" fn on_internal_drag_begin(gesture: *mut gtk::GtkGestureDrag, x: c_double, y: c_double,
-                                            d: *mut c_void) {
-    let ig = d as Ig;
-    internal_stop(ig);
-    let page = tab_page_at((*(*ig).td).nb, x, y);
-    if page.is_null() {
-        gtk::gtk_gesture_set_state(gesture.cast(), gtk::GTK_EVENT_SEQUENCE_DENIED);
+fn on_internal_drag_begin(ig: &InternalDrag, gesture: &gtk4::GestureDrag, x: f64, y: f64) {
+    ig.stop();
+    let Some(page) = ig.nb().and_then(|nb| tab_page_at(&nb, x, y)) else {
+        gesture.set_state(gtk4::EventSequenceState::Denied);
         return;
-    }
-    (*ig).child = gobject::g_object_ref(page.cast()).cast();
-    (*ig).start_x = x;
-    (*ig).start_y = y;
+    };
+    ig.child.replace(Some(page));
+    ig.start_x.set(x);
+    ig.start_y.set(y);
 }
 
-unsafe extern "C" fn on_internal_drag_update(gesture: *mut gtk::GtkGestureDrag, dx: c_double, dy: c_double,
-                                             d: *mut c_void) {
-    let ig = d as Ig;
-    let nb = (*(*ig).td).nb;
-    let x = (*ig).start_x + dx;
-    let y = (*ig).start_y + dy;
-    if (*ig).child.is_null() {
-        return;
-    }
-    if !(*ig).dragging {
-        let num = gtk::gtk_notebook_page_num(nb, (*ig).child);
-        if !away_from_tab_bar(nb, x, y) {
+fn on_internal_drag_update(ig: &Rc<InternalDrag>, gesture: &gtk4::GestureDrag, dx: f64, dy: f64) {
+    let Some(nb) = ig.nb() else { return };
+    let x = ig.start_x.get() + dx;
+    let y = ig.start_y.get() + dy;
+    let Some(child) = ig.child.borrow().clone() else { return };
+    if !ig.dragging.get() {
+        let num = page_num(&nb, &child);
+        if !away_from_tab_bar(&nb, x, y) {
             return;
         }
         if num < 0 {
-            gtk::gtk_gesture_set_state(gesture.cast(), gtk::GTK_EVENT_SEQUENCE_DENIED);
+            gesture.set_state(gtk4::EventSequenceState::Denied);
             return;
         }
         // Claiming cancels GtkNotebook's press: it starts no drag of its own
-        gtk::gtk_gesture_set_state(gesture.cast(), gtk::GTK_EVENT_SEQUENCE_CLAIMED);
-        (*ig).dragging = true;
-        gtk::gtk_notebook_set_current_page(nb, num); // find_target() drags the shown page
-        let root = gtk::gtk_widget_get_root(nb.cast()) as *mut Widget;
-        if !root.is_null() {
-            let cursor = gtk::gtk_widget_get_cursor(root);
-            (*ig).saved_cursor = if cursor.is_null() { null_mut() } else { gobject::g_object_ref(cursor.cast()).cast() };
-            gtk::gtk_widget_set_cursor_from_name(root, c"grabbing".as_ptr());
+        gesture.set_state(gtk4::EventSequenceState::Claimed);
+        ig.dragging.set(true);
+        nb.set_current_page(Some(num as u32)); // find_target() drags the shown page
+        if let Some(root) = nb.root() {
+            ig.saved_cursor.replace(root.cursor());
+            root.set_cursor_from_name(Some("grabbing"));
         }
-        (*ig).poll = glib::g_timeout_add(50, Some(on_internal_shift_poll), d);
+        let weak = Rc::downgrade(ig);
+        let id = glib::timeout_add_local(SHIFT_POLL, move || on_internal_shift_poll(&weak));
+        ig.poll.replace(Some(id));
     }
     internal_track(ig, x, y);
 }
 
-unsafe extern "C" fn on_internal_drag_end(_gesture: *mut gtk::GtkGestureDrag, dx: c_double, dy: c_double,
-                                          d: *mut c_void) {
-    let ig = d as Ig;
-    if !(*ig).dragging || (*ig).child.is_null() {
-        internal_stop(ig);
+fn on_internal_drag_end(ig: &InternalDrag, dx: f64, dy: f64) {
+    let child = ig.child.borrow().clone();
+    let (Some(child), Some(td), true) = (child, ig.td.upgrade(), ig.dragging.get()) else {
+        ig.stop();
         return;
-    }
-    internal_track(ig, (*ig).start_x + dx, (*ig).start_y + dy);
-    let source: *mut Notebook = gobject::g_object_ref((*(*ig).td).nb.cast()).cast();
-    let on_done = (*(*ig).td).on_done;
-    let done_data = (*(*ig).td).data;
-    let child: *mut Widget = gobject::g_object_ref((*ig).child.cast()).cast();
-    let over: *mut Notebook =
-        if (*ig).over.is_null() { null_mut() } else { gobject::g_object_ref((*ig).over.cast()).cast() };
-    let (ox, oy) = ((*ig).over_x, (*ig).over_y);
-    internal_stop(ig);
+    };
+    internal_track(ig, ig.start_x.get() + dx, ig.start_y.get() + dy);
+    let Some(source) = td.nb.upgrade() else {
+        ig.stop();
+        return;
+    };
+    let on_done = td.on_done.clone();
+    let over = ig.over.borrow().clone();
+    let (ox, oy) = (ig.over_x.get(), ig.over_y.get());
+    ig.stop();
 
-    let target = if over.is_null() { null_mut() } else { data(over.cast(), TAB_DROP_KEY) as Td };
-    if !target.is_null() {
-        if let Some(t) = find_target(target, source, ox, oy) {
-            apply_drop(target, child, &t);
+    if let Some(target) = over.as_ref().and_then(tab_drop_of) {
+        if let Some(t) = find_target(&target, Some(&source), ox, oy) {
+            apply_drop(&target, &child, &t);
         }
     }
     if let Some(f) = on_done {
-        f(source, done_data);
+        f(&source);
     }
-    if !over.is_null() {
-        gobject::g_object_unref(over.cast());
-    }
-    gobject::g_object_unref(child.cast());
-    gobject::g_object_unref(source.cast());
 }
 
-unsafe extern "C" fn on_internal_drag_cancel(_gesture: *mut gtk::GtkGesture, _sequence: *mut gdk::GdkEventSequence,
-                                             d: *mut c_void) {
-    internal_stop(d.cast());
-}
-
-unsafe fn internal_drag_attach(td: Td) {
-    let gesture = gtk::gtk_gesture_drag_new();
-    gtk::gtk_gesture_single_set_button(gesture.cast(), gdk::GDK_BUTTON_PRIMARY as c_uint);
+fn internal_drag_attach(td: &Rc<TabDrop>, nb: &Notebook) {
+    let gesture = gtk4::GestureDrag::new();
+    gesture.set_button(gdk::BUTTON_PRIMARY);
     // Capture: sees the press and the motion before GtkNotebook
-    gtk::gtk_event_controller_set_propagation_phase(gesture.cast(), gtk::GTK_PHASE_CAPTURE);
-    let ig = Box::into_raw(Box::new(InternalDrag {
-        td,
-        child: null_mut(),
-        start_x: 0.0,
-        start_y: 0.0,
-        last_x: 0.0,
-        last_y: 0.0,
-        dragging: false,
-        over: null_mut(),
-        over_x: 0.0,
-        over_y: 0.0,
-        shift: false,
-        poll: 0,
-        saved_cursor: null_mut(),
-    }));
-    gobject::g_object_set_data_full(gesture.cast(), INTERNAL_DRAG_KEY.as_ptr(), ig.cast(), Some(internal_drag_free));
-    type PointHandler = unsafe extern "C" fn(*mut gtk::GtkGestureDrag, c_double, c_double, *mut c_void);
-    type CancelHandler = unsafe extern "C" fn(*mut gtk::GtkGesture, *mut gdk::GdkEventSequence, *mut c_void);
-    connect(gesture.cast(), c"drag-begin", callback!(on_internal_drag_begin, PointHandler), ig.cast());
-    connect(gesture.cast(), c"drag-update", callback!(on_internal_drag_update, PointHandler), ig.cast());
-    connect(gesture.cast(), c"drag-end", callback!(on_internal_drag_end, PointHandler), ig.cast());
-    connect(gesture.cast(), c"cancel", callback!(on_internal_drag_cancel, CancelHandler), ig.cast());
-    gtk::gtk_widget_add_controller((*td).nb.cast(), gesture.cast());
+    gesture.set_propagation_phase(gtk4::PropagationPhase::Capture);
+    let ig = Rc::new(InternalDrag {
+        td: Rc::downgrade(td),
+        child: RefCell::new(None),
+        start_x: Cell::new(0.0),
+        start_y: Cell::new(0.0),
+        last_x: Cell::new(0.0),
+        last_y: Cell::new(0.0),
+        dragging: Cell::new(false),
+        over: RefCell::new(None),
+        over_x: Cell::new(0.0),
+        over_y: Cell::new(0.0),
+        shift: Cell::new(false),
+        poll: RefCell::new(None),
+        saved_cursor: RefCell::new(None),
+    });
+    // The state lives with the gesture: its handlers hold it
+    let i = ig.clone();
+    gesture.connect_drag_begin(move |g, x, y| on_internal_drag_begin(&i, g, x, y));
+    let i = ig.clone();
+    gesture.connect_drag_update(move |g, dx, dy| on_internal_drag_update(&i, g, dx, dy));
+    let i = ig.clone();
+    gesture.connect_drag_end(move |_, dx, dy| on_internal_drag_end(&i, dx, dy));
+    gesture.connect_cancel(move |_, _| ig.stop());
+    nb.add_controller(gesture);
 }
 
 /// Accept tab drops on nb. Without can_split every drop moves the tab into
 /// nb. Leading pages that are not detachable (fixed tabs) stay first.
 /// on_done is called for the notebooks tabs are dragged out of.
-///
-/// # Safety
-/// `nb` is NULL or a GObject; the functions take `data`.
-pub unsafe extern "C" fn tab_drop_attach(nb: *mut Notebook, can_split: Gboolean, on_drop_func: TabDropFunc,
-                                         on_done: TabDragDoneFunc, d: *mut c_void) {
-    if !(is_a(nb.cast(), gtk::gtk_notebook_get_type()) && on_drop_func.is_some()) {
-        return_if_fail_warning(c"tab_drop_attach", c"GTK_IS_NOTEBOOK(nb) && on_drop_func != NULL");
-        return;
-    }
-    let td = Box::into_raw(Box::new(TabDrop {
-        nb,
-        can_split: can_split != FALSE,
-        on_drop: on_drop_func,
+pub fn attach(nb: &Notebook, can_split: bool, on_drop: DropFn, on_done: Option<DoneFn>) {
+    let td = Rc::new(TabDrop {
+        nb: nb.downgrade(),
+        can_split,
+        on_drop,
         on_done,
-        accept: None,
-        swap: None,
-        data: d,
-        pages_untargetable: false,
-        dest: null_mut(),
-        x: 0.0,
-        y: 0.0,
-        poll: 0,
-        shift: false,
-    }));
-    gobject::g_object_set_data_full(nb.cast(), TAB_DROP_KEY.as_ptr(), td.cast(), Some(tab_drop_free));
+        accept: RefCell::new(None),
+        swap: RefCell::new(None),
+        pages_untargetable: Cell::new(false),
+        dest: RefCell::new(None),
+        x: Cell::new(0.0),
+        y: Cell::new(0.0),
+        poll: RefCell::new(None),
+        shift: Cell::new(false),
+    });
+    set_rust_data(nb, TAB_DROP, td.clone());
+    // The mark of a handled notebook for C-shaped code and the tests (not
+    // owned: the Rust data holds the handler)
+    set_data_ptr(nb, TAB_DROP_KEY, Rc::as_ptr(&td) as *mut c_void);
 
-    let dest = gtk::gtk_drop_target_new(gtk::gtk_notebook_page_get_type(), gdk::GDK_ACTION_MOVE);
+    let dest = gtk4::DropTarget::new(gtk4::NotebookPage::static_type(), gdk::DragAction::MOVE);
     // Capture: handle tab bar drops too, before GtkNotebook's own target
-    gtk::gtk_event_controller_set_propagation_phase(dest.cast(), gtk::GTK_PHASE_CAPTURE);
-    type PointHandler = unsafe extern "C" fn(*mut gtk::GtkDropTarget, c_double, c_double, *mut c_void)
-                                             -> gdk::GdkDragAction;
-    type LeaveHandler = unsafe extern "C" fn(*mut gtk::GtkDropTarget, *mut c_void);
-    type DropHandler = unsafe extern "C" fn(*mut gtk::GtkDropTarget, *const gobject::GValue, c_double, c_double,
-                                            *mut c_void) -> Gboolean;
-    connect(dest.cast(), c"enter", callback!(on_drop_enter, PointHandler), td.cast());
-    connect(dest.cast(), c"motion", callback!(on_drop_motion, PointHandler), td.cast());
-    connect(dest.cast(), c"leave", callback!(on_drop_leave, LeaveHandler), td.cast());
-    connect(dest.cast(), c"drop", callback!(on_drop, DropHandler), td.cast());
-    gtk::gtk_widget_add_controller(nb.cast(), dest.cast());
+    dest.set_propagation_phase(gtk4::PropagationPhase::Capture);
+    let weak = Rc::downgrade(&td);
+    dest.connect_enter(move |dest, x, y| match weak.upgrade() {
+        Some(td) => on_drop_enter(&td, dest, x, y),
+        None => gdk::DragAction::empty(),
+    });
+    let weak = Rc::downgrade(&td);
+    dest.connect_motion(move |dest, x, y| match weak.upgrade() {
+        Some(td) => on_drop_motion(&td, dest, x, y),
+        None => gdk::DragAction::empty(),
+    });
+    let weak = Rc::downgrade(&td);
+    dest.connect_leave(move |_| {
+        if let Some(td) = weak.upgrade() {
+            on_drop_leave(&td);
+        }
+    });
+    let weak = Rc::downgrade(&td);
+    dest.connect_drop(move |dest, value, x, y| weak.upgrade().is_some_and(|td| on_dropped(&td, dest, value, x, y)));
+    nb.add_controller(dest);
 
     if internal_tab_drag_enabled() {
-        internal_drag_attach(td);
+        internal_drag_attach(&td, nb);
     }
 }
 
 /// Let accept decide which tabs nb takes (by default: those of notebooks
-/// of its group), tabs of other groups included; call after
-/// tab_drop_attach()
-///
-/// # Safety
-/// `nb` is NULL or a GObject.
-pub unsafe extern "C" fn tab_drop_set_accept(nb: *mut Notebook, accept: TabAcceptFunc) {
-    let td = data(nb.cast(), TAB_DROP_KEY) as Td;
-    if td.is_null() {
-        return_if_fail_warning(c"tab_drop_set_accept", c"td != NULL");
-        return;
-    }
-    (*td).accept = accept;
+/// of its group), tabs of other groups included; call after attach().
+/// False when nb has no attach().
+pub fn set_accept(nb: &impl IsA<glib::Object>, accept: Option<AcceptFn>) -> bool {
+    let Some(td) = tab_drop_of(nb) else { return false };
+    td.accept.replace(accept);
+    true
 }
 
-/// Enable the Shift swap on nb; call after tab_drop_attach()
+/// Enable the Shift swap on nb; call after attach(). False when nb has no
+/// attach().
+pub fn set_swap(nb: &impl IsA<glib::Object>, swap: Option<SwapFn>) -> bool {
+    let Some(td) = tab_drop_of(nb) else { return false };
+    td.swap.replace(swap);
+    true
+}
+
+// --- The raw API (C-shaped callers) ----------------------------------------
+
+/// The object C passes in, held for the call; None for NULL
 ///
 /// # Safety
 /// `nb` is NULL or a GObject.
-pub unsafe extern "C" fn tab_drop_set_swap(nb: *mut Notebook, swap: TabSwapFunc) {
-    let td = data(nb.cast(), TAB_DROP_KEY) as Td;
-    if td.is_null() {
-        return_if_fail_warning(c"tab_drop_set_swap", c"td != NULL");
+unsafe fn object(nb: *mut gtk4::ffi::GtkNotebook) -> Option<glib::Object> {
+    (!nb.is_null()).then(|| from_glib_none(nb as *mut glib::gobject_ffi::GObject))
+}
+
+/// The data of tab_drop_attach(), for the functions set after it
+struct RawData(*mut c_void);
+const RAW_DATA: &str = "tab-drop-data";
+
+/// # Safety
+/// `nb` is NULL or a GObject.
+unsafe fn data_of(nb: *mut gtk4::ffi::GtkNotebook) -> *mut c_void {
+    object(nb).and_then(|o| rust_data::<_, RawData>(&o, RAW_DATA)).map_or(std::ptr::null_mut(), |d| d.0)
+}
+
+/// attach() of C functions
+///
+/// # Safety
+/// `nb` is NULL or a GObject; the functions take `data`.
+pub unsafe fn tab_drop_attach(nb: *mut gtk4::ffi::GtkNotebook, can_split: Gboolean, on_drop_func: TabDropFunc,
+                              on_done: TabDragDoneFunc, d: *mut c_void) {
+    let notebook = object(nb).and_then(|o| o.downcast::<Notebook>().ok());
+    let (Some(notebook), Some(on_drop_func)) = (notebook, on_drop_func) else {
+        return_if_fail_warning(c"tab_drop_attach", c"GTK_IS_NOTEBOOK(nb) && on_drop_func != NULL");
         return;
+    };
+    // SAFETY (each call): the caller's functions take d
+    let on_drop: DropFn =
+        Rc::new(move |nb, child, zone, index| unsafe { on_drop_func(nb.as_ptr(), child.as_ptr(), zone, index, d) });
+    let on_done = on_done.map(|f| -> DoneFn { Rc::new(move |nb| unsafe { f(nb.as_ptr(), d) }) });
+    set_rust_data(&notebook, RAW_DATA, Rc::new(RawData(d)));
+    attach(&notebook, can_split != FALSE, on_drop, on_done);
+}
+
+/// set_accept() of a C function
+///
+/// # Safety
+/// `nb` is NULL or a GObject; accept takes the data of tab_drop_attach().
+pub unsafe fn tab_drop_set_accept(nb: *mut gtk4::ffi::GtkNotebook, accept: TabAcceptFunc) {
+    let data = data_of(nb);
+    // SAFETY (each call): the caller's function takes its data
+    let f = accept.map(|f| -> AcceptFn {
+        Rc::new(move |t, s, c| unsafe { f(t.as_ptr(), s.as_ptr(), c.as_ptr(), data) } != FALSE)
+    });
+    if !object(nb).is_some_and(|o| set_accept(&o, f)) {
+        return_if_fail_warning(c"tab_drop_set_accept", c"td != NULL");
     }
-    (*td).swap = swap;
+}
+
+/// set_swap() of a C function
+///
+/// # Safety
+/// `nb` is NULL or a GObject; swap takes the data of tab_drop_attach().
+pub unsafe fn tab_drop_set_swap(nb: *mut gtk4::ffi::GtkNotebook, swap: TabSwapFunc) {
+    let data = data_of(nb);
+    // SAFETY (each call): the caller's function takes its data
+    let f = swap.map(|f| -> SwapFn {
+        Rc::new(move |t, c, do_it| unsafe { f(t.as_ptr(), c.as_ptr(), do_it as Gboolean, data) } != FALSE)
+    });
+    if !object(nb).is_some_and(|o| set_swap(&o, f)) {
+        return_if_fail_warning(c"tab_drop_set_swap", c"td != NULL");
+    }
 }

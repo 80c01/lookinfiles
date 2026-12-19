@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	11622	17299	2839	0	0	147
+# total	11571	17175	2803	0	0	146
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -103,7 +103,7 @@ rust/lookin/src/editor/editor_lines.rs	6	6	0	0	0	0
 rust/lookin/src/editor/editor_modes.rs	53	70	31	0	0	0
 rust/lookin/src/editor/editor_modes_private.rs	8	67	4	0	0	1
 rust/lookin/src/editor/editor_mx.rs	2	2	0	0	0	0
-rust/lookin/src/editor/editor_notebooks.rs	63	110	30	0	0	0
+rust/lookin/src/editor/editor_notebooks.rs	62	98	26	0	0	0
 rust/lookin/src/editor/editor_notepad.rs	20	15	0	0	0	0
 rust/lookin/src/editor/editor_org.rs	90	199	12	0	0	0
 rust/lookin/src/editor/editor_remote.rs	4	5	0	0	0	0
@@ -250,7 +250,7 @@ rust/lookin/src/tasks/task_run_find.rs	16	36	10	0	0	0
 rust/lookin/src/terminal/term_layout.rs	21	39	0	0	0	0
 rust/lookin/src/terminal/term_widget.rs	72	149	32	0	0	1
 rust/lookin/src/terminal/terminal.rs	6	6	0	0	0	0
-rust/lookin/src/terminal/terminal_panes.rs	49	65	3	0	0	0
+rust/lookin/src/terminal/terminal_panes.rs	48	56	0	0	0	0
 rust/lookin/src/terminal/terminal_vte.rs	18	24	1	0	0	1
 rust/lookin/src/terminal/vt_pty.rs	12	22	2	0	0	0
 rust/lookin/src/terminal/vt_pty_windows.rs	16	61	2	0	0	0
@@ -278,7 +278,7 @@ rust/lookin/src/widgets/outline_pane.rs	74	123	46	0	0	1
 rust/lookin/src/widgets/panels.rs	30	48	0	0	0	0
 rust/lookin/src/widgets/path_suggest.rs	5	8	4	0	0	0
 rust/lookin/src/widgets/sparkline.rs	7	8	7	0	0	0
-rust/lookin/src/widgets/tab_drop.rs	64	126	33	0	0	1
+rust/lookin/src/widgets/tab_drop.rs	15	23	4	0	0	0
 rust/lookin/src/workspace/editor_layout.rs	31	75	9	0	0	0
 rust/lookin/src/workspace/editor_snapshot.rs	19	49	5	0	0	0
 rust/lookin/src/workspace/layout_history.rs	23	32	11	0	0	0

@@ -14,7 +14,8 @@ use crate::gtk_glue::{get_data_ptr, set_data_full, set_data_ptr, to_c};
 use crate::widgets::focus_route::{focus_route_attach_notebook, focus_route_hold_history};
 use crate::widgets::minimap::{minimap_update_visibility, minimap_view_update_visibility};
 use crate::widgets::pane_geometry::{pane_find_neighbor, PaneRect};
-use crate::widgets::tab_drop::{tab_drop_attach, tab_drop_set_accept, tab_drop_set_swap};
+use crate::widgets::tab_drop;
+use std::rc::Rc;
 use gtk4::ffi::{GtkNotebook, GtkWidget};
 use gtk4::glib;
 use gtk4::glib::translate::from_glib_full;
@@ -204,33 +205,29 @@ pub unsafe extern "C" fn editor_page_is_movable(page: *mut GtkWidget) -> Gboolea
 }
 
 /// Editor notebooks take the tabs of their group, terminal and Canvas tabs
-unsafe extern "C" fn editor_accepts_tab(target: *mut GtkNotebook, source: *mut GtkNotebook, child: *mut GtkWidget,
-                                        _data: *mut c_void) -> Gboolean {
-    let (Some(target), Some(source)) = (nbk(target), nbk(source)) else { return FALSE };
-    if target.group_name() == source.group_name() {
-        return TRUE;
-    }
-    editor_page_is_movable(child)
+fn editor_accepts_tab(target: &Notebook, source: &Notebook, child: &Widget) -> bool {
+    target.group_name() == source.group_name() || page_is_movable(child)
 }
 
 /// Shift+drop: the dragged editor tab and the one shown in target exchange
 /// notebooks, each taking the other's position
-unsafe extern "C" fn editor_swap_tabs(target: *mut GtkNotebook, child: *mut GtkWidget, do_it: Gboolean,
-                                      data: *mut c_void) -> Gboolean {
-    let app: *mut AppData = data.cast();
-    let (Some(target), Some(child)) = (nbk(target), wid(child)) else { return FALSE };
+///
+/// # Safety
+/// `app` is the application.
+unsafe fn editor_swap_tabs(app: *mut AppData, target: &Notebook, child: &Widget, do_it: bool) -> bool {
+    let (target, child) = (target.clone(), child.clone());
     let a = editor_tab_of_page(app, &child);
     let other = target.current_page().and_then(|cur| target.nth_page(Some(cur)));
     let b = other.map_or(null_mut(), |o| editor_tab_of_page(app, &o));
     if a.is_null() || b.is_null() || a == b {
-        return FALSE;
+        return false;
     }
-    let Some(source) = tab_notebook(app, a) else { return FALSE };
+    let Some(source) = tab_notebook(app, a) else { return false };
     if source == target {
-        return FALSE;
+        return false;
     }
-    if do_it == FALSE {
-        return TRUE;
+    if !do_it {
+        return true;
     }
 
     let pos_a = wid((*a).container).map_or(-1, |c| num(source.page_num(&c)));
@@ -241,7 +238,7 @@ unsafe extern "C" fn editor_swap_tabs(target: *mut GtkNotebook, child: *mut GtkW
     if let Some(v) = wid((*a).view) {
         v.grab_focus();
     }
-    TRUE
+    true
 }
 
 /// # Safety
@@ -251,10 +248,18 @@ pub unsafe extern "C" fn editor_notebook_enable_tab_drop(app: *mut AppData, nb: 
         return;
     }
     // The preview notebook only takes tabs; editor notebooks also split
-    tab_drop_attach(nb.cast(), (nb != (*app).notebook) as Gboolean, Some(on_tab_dropped), Some(on_tab_drag_done),
-                    app.cast());
-    tab_drop_set_accept(nb.cast(), Some(editor_accepts_tab));
-    tab_drop_set_swap(nb.cast(), Some(editor_swap_tabs));
+    let Some(notebook) = wid(nb).and_then(|w| w.downcast::<Notebook>().ok()) else { return };
+    let split = nb != (*app).notebook;
+    // SAFETY: the application outlives its notebooks (the closures below
+    // are in this block)
+    let (on_drop, on_done, swap): (tab_drop::DropFn, tab_drop::DoneFn, tab_drop::SwapFn) = unsafe {
+        (Rc::new(move |target, child, zone, index| on_tab_dropped(app, target, child, zone, index)),
+         Rc::new(move |source| editor_cleanup_after_drop(app, source)),
+         Rc::new(move |target, child, do_it| editor_swap_tabs(app, target, child, do_it)))
+    };
+    tab_drop::attach(&notebook, split, on_drop, Some(on_done));
+    tab_drop::set_accept(&notebook, Some(Rc::new(editor_accepts_tab)));
+    tab_drop::set_swap(&notebook, Some(swap));
 }
 
 /// # Safety
@@ -1080,10 +1085,11 @@ pub unsafe extern "C" fn editor_remove_page(app: *mut AppData, child: *mut GtkWi
 }
 
 /// A tab dragged with the mouse was dropped on target (see tab_drop.rs)
-unsafe extern "C" fn on_tab_dropped(target: *mut GtkNotebook, child: *mut GtkWidget, zone: c_int, index: c_int,
-                                    data: *mut c_void) {
-    let app: *mut AppData = data.cast();
-    let (Some(target), Some(child)) = (nbk(target), wid(child)) else { return };
+///
+/// # Safety
+/// `app` is the application.
+unsafe fn on_tab_dropped(app: *mut AppData, target: &Notebook, child: &Widget, zone: c_int, index: c_int) {
+    let (target, child) = (target.clone(), child.clone());
     let tab = editor_tab_of_page(app, &child);
     if tab.is_null() {
         // Terminal and Canvas tabs move like editor tabs; other pages stay
@@ -1112,9 +1118,3 @@ unsafe extern "C" fn on_tab_dropped(target: *mut GtkNotebook, child: *mut GtkWid
     editor_cleanup_after_drop(app, &source);
 }
 
-/// The drag of a tab out of source has ended: remove source if left empty
-unsafe extern "C" fn on_tab_drag_done(source: *mut GtkNotebook, data: *mut c_void) {
-    if let Some(source) = nbk(source) {
-        editor_cleanup_after_drop(data.cast(), &source);
-    }
-}
