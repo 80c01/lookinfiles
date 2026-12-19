@@ -3,93 +3,81 @@
 //! that go on from it; for any other text, the recent folders matching it
 //! as in Ctrl+P.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::AppData;
 use crate::core::folder_complete;
 use crate::explorer::nav_history::nav_history_recent;
-use crate::glib::{self as g, Gboolean};
+use crate::glib as g;
 use crate::search::fuzzy_match::fuzzy_match_score;
-use crate::widgets::path_suggest::{path_suggest_attach, path_suggest_is_open, path_suggest_set_extra};
-use gtk4::ffi as gtk;
-use gtk4::glib::ffi as gffi;
-use std::ffi::{c_char, c_int, c_void, CStr};
+use crate::widgets::path_suggest::{path_suggest_attach_to, path_suggest_open, path_suggest_set_extra_fn};
+use std::rc::Rc;
 
 use crate::widgets::path_suggest::{PATH_SUGGEST_FOLDERS, PATH_SUGGEST_MAX};
 
+fn home() -> Vec<u8> {
+    g::path_bytes(&gtk4::glib::home_dir()).into_owned()
+}
 
 /// The recent folders going on from the path typed
-unsafe fn add_recent_below(folders: &[*mut c_char], text: *const c_char, out: *mut gffi::GPtrArray) {
-    let home = gffi::g_get_home_dir();
-    let tilde = *text as u8 == b'~';
-    let typed = if tilde { gffi::g_strconcat(home, text.add(1), std::ptr::null::<c_char>()) } else { gffi::g_strdup(text) };
-    let t = CStr::from_ptr(typed).to_bytes();
-    for &path in folders {
-        if (*out).len >= PATH_SUGGEST_MAX {
+fn add_recent_below(folders: &[&[u8]], text: &[u8], out: &mut Vec<Vec<u8>>) {
+    let home = home();
+    let tilde = text.first() == Some(&b'~');
+    let typed: Vec<u8> = if tilde { [home.as_slice(), &text[1..]].concat() } else { text.to_vec() };
+    for &p in folders {
+        if out.len() >= PATH_SUGGEST_MAX as usize {
             break;
         }
-        let p = CStr::from_ptr(path).to_bytes();
-        if !p.starts_with(t) || p == t {
+        if !p.starts_with(&typed) || p == typed.as_slice() {
             continue;
         }
-        gffi::g_ptr_array_add(out, if tilde { g::strdup(&folder_complete::tilde(CStr::from_ptr(path).to_bytes(), g::cstr(home))) } else { gffi::g_strdup(path) }.cast());
+        out.push(if tilde { folder_complete::tilde(p, Some(&home)) } else { p.to_vec() });
     }
-    gffi::g_free(typed.cast());
 }
 
 /// The recent folders matching text as in Ctrl+P (all of them, most recent
 /// first, for no text)
-unsafe fn add_recent_matching(folders: &[*mut c_char], text: *const c_char, out: *mut gffi::GPtrArray) {
-    let home = gffi::g_get_home_dir();
-    let empty = *text == 0;
-    let mut shown: Vec<*mut c_char> = Vec::new();
-    let mut scored: Vec<(c_int, *mut c_char)> = Vec::new();
+fn add_recent_matching(folders: &[&[u8]], text: &[u8], out: &mut Vec<Vec<u8>>) {
+    let home = home();
+    let empty = text.is_empty();
+    let mut scored: Vec<(i32, Vec<u8>)> = Vec::new();
     for (i, &folder) in folders.iter().enumerate() {
-        let path = g::strdup(&folder_complete::tilde(CStr::from_ptr(folder).to_bytes(), g::cstr(home)));
-        shown.push(path);
-        let score = if empty { -(i as c_int) } else { fuzzy_match_score(CStr::from_ptr(text).to_bytes(), CStr::from_ptr(path).to_bytes()) };
+        let path = folder_complete::tilde(folder, Some(&home));
+        let score = if empty { -(i as i32) } else { fuzzy_match_score(text, &path) };
         if !empty && score < 0 {
             continue;
         }
         scored.push((score, path));
     }
-    scored.sort_by(|x, y| {
-        if x.0 != y.0 {
-            y.0.cmp(&x.0)
-        } else {
-            gffi::g_utf8_collate(x.1, y.1).cmp(&0)
-        }
-    });
-    for &(_, path) in &scored {
-        if (*out).len >= PATH_SUGGEST_MAX {
+    scored.sort_by(|x, y| if x.0 != y.0 { y.0.cmp(&x.0) } else { g::utf8_collate(&x.1, &y.1).cmp(&0) });
+    for (_, path) in scored {
+        if out.len() >= PATH_SUGGEST_MAX as usize {
             break;
         }
-        gffi::g_ptr_array_add(out, gffi::g_strdup(path).cast());
-    }
-    for p in shown {
-        gffi::g_free(p.cast());
+        out.push(path);
     }
 }
 
-unsafe extern "C" fn add_recent(text: *const c_char, is_path: c_int, out: *mut gffi::GPtrArray, data: *mut c_void) {
-    let recent = nav_history_recent(data.cast());
-    let folders: Vec<*mut c_char> = recent.folders.iter().map(|f| f.as_ptr().cast_mut()).collect();
-    if is_path != 0 {
-        add_recent_below(&folders, text, out);
+fn add_recent(app: *mut AppData, text: &[u8], is_path: bool) -> Vec<Vec<u8>> {
+    let recent = nav_history_recent(app);
+    let folders: Vec<&[u8]> = recent.folders.iter().map(|f| f.to_bytes()).collect();
+    let mut out = Vec::new();
+    if is_path {
+        add_recent_below(&folders, text, &mut out);
     } else {
-        add_recent_matching(&folders, text, out);
+        add_recent_matching(&folders, text, &mut out);
     }
+    out
 }
 
-/// # Safety
-/// `entry` a GtkEntry, `app` the application, alive as long as it.
-pub unsafe extern "C" fn folder_suggest_attach(entry: *mut gtk::GtkWidget, app: *mut AppData) {
-    path_suggest_attach(entry, PATH_SUGGEST_FOLDERS);
-    path_suggest_set_extra(entry, Some(add_recent), app.cast());
+/// Folder suggestions under `entry` (a GtkEntry); `app` the application,
+/// alive as long as it
+pub fn folder_suggest_attach(entry: &gtk4::Widget, app: *mut AppData) {
+    path_suggest_attach_to(entry, PATH_SUGGEST_FOLDERS);
+    path_suggest_set_extra_fn(entry, Rc::new(move |text, is_path| add_recent(app, text, is_path)));
 }
 
-/// TRUE while the suggestions of entry are on screen
-///
-/// # Safety
-/// `entry` NULL or a widget.
-pub unsafe extern "C" fn folder_suggest_is_open(entry: *mut gtk::GtkWidget) -> Gboolean {
-    path_suggest_is_open(entry)
+/// The suggestions of entry are on screen
+pub fn folder_suggest_is_open(entry: &gtk4::Widget) -> bool {
+    path_suggest_open(entry)
 }

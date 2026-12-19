@@ -303,8 +303,7 @@ pub(crate) fn on_page_key(dt: &DeepSearchTab, keyval: gdk::Key, state: gdk::Modi
         }
         return Propagation::Proceed;
     }
-    // SAFETY: a live entry
-    if !mods.is_empty() || unsafe { folder_suggest_is_open(widget(&f.folder).as_ptr().cast()) } != FALSE {
+    if !mods.is_empty() || folder_suggest_is_open(widget(&f.folder)) {
         return Propagation::Proceed; // the suggestions' keys
     }
     if keyval == gdk::Key::F5 {
@@ -387,8 +386,7 @@ pub(crate) fn build_form(app: *mut AppData, page: &gtk4::Box, tab: &Weak<DeepSea
     let bx = form_row(&grid, 0, 0, &tr("Folder"), 3);
     let folder = field_new(tab, &tr("Folder to search"), &tr("The folder searched, with everything below it"), 0);
     bx.append(&folder);
-    // SAFETY: a live entry with its parent; the application's data
-    unsafe { folder_suggest_attach(widget(&folder).as_ptr().cast(), app) };
+    folder_suggest_attach(widget(&folder), app);
     let parent = icon_button(c"pan-up", Some(&tr("Parent Folder")));
     let weak_folder = folder.downgrade();
     parent.connect_clicked(move |_| {

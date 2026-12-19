@@ -290,7 +290,7 @@ pub unsafe extern "C" fn bookmark_item_dialog(app: *mut AppData, spec: *const Bo
             gffi::g_free(shown.cast());
         }
         gtk::gtk_entry_set_activates_default(target_entry.cast(), TRUE);
-        folder_suggest_attach(target_entry, app);
+        folder_suggest_attach(&gtk4::glib::translate::from_glib_borrow::<_, gtk4::Widget>(target_entry), app);
         connect(target_entry.cast(), c"changed", on_entry_changed as *const (), null_mut());
         gtk::gtk_box_append(row.cast(), target_entry);
 

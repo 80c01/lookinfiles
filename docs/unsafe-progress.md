@@ -7,9 +7,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 12703 | -7638 |
-| raw_ptr | 38798 | 19339 | -19459 |
-| extern_fn | 6957 | 3407 | -3550 |
+| unsafe | 20341 | 12699 | -7642 |
+| raw_ptr | 38798 | 19326 | -19472 |
+| extern_fn | 6957 | 3404 | -3553 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
 | transmute | 264 | 156 | -108 |
@@ -264,9 +264,9 @@ Progress = the share of `unsafe` + raw pointers gone from the 140 modules of lay
 | workspace/session_store.rs | 23 | 0 | 88 | 0 | safe |
 | workspace/tab_tree.rs | 13 | 0 | 24 | 0 | safe |
 
-## Step 5: widgets and features (layers 2 to 5): 34.1 %
+## Step 5: widgets and features (layers 2 to 5): 34.2 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 326 modules above layer 1 since the crates of step 5 came in (27689 then, 18250 now). 79 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 326 modules above layer 1 since the crates of step 5 came in (27689 then, 18233 now). 79 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
@@ -279,7 +279,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 326 modules above 
 | debug/ | 8 | 4 | 1160 | 223 |
 | diskuse/ | 7 | 0 | 761 | 761 |
 | editor/ | 25 | 2 | 2646 | 1890 |
-| explorer/ | 24 | 0 | 1914 | 1847 |
+| explorer/ | 24 | 0 | 1914 | 1829 |
 | formats/ | 2 | 0 | 42 | 42 |
 | games/ | 11 | 2 | 468 | 468 |
 | git/ | 12 | 7 | 1219 | 777 |
@@ -290,12 +290,12 @@ Progress = the share of `unsafe` + raw pointers gone from the 326 modules above 
 | office/ | 2 | 2 | 0 | 0 |
 | org/ | 3 | 0 | 110 | 110 |
 | preview/ | 28 | 5 | 2357 | 1288 |
-| search/ | 11 | 1 | 1089 | 262 |
+| search/ | 11 | 1 | 1089 | 260 |
 | sysmon/ | 3 | 0 | 310 | 310 |
 | tasks/ | 6 | 0 | 553 | 550 |
 | terminal/ | 6 | 0 | 741 | 526 |
 | theme/ | 5 | 1 | 244 | 251 |
 | tools/ | 2 | 1 | 14 | 14 |
 | vim/ | 14 | 12 | 405 | 19 |
-| widgets/ | 19 | 0 | 1493 | 1497 |
+| widgets/ | 19 | 0 | 1493 | 1500 |
 | workspace/ | 11 | 0 | 636 | 636 |

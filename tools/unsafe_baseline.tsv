@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	12703	19339	3407	0	0	156
+# total	12699	19326	3404	0	0	156
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_crop.rs	4	1	0	0	0	0
@@ -130,7 +130,7 @@ rust/lookin/src/explorer/file_list.rs	46	93	15	0	0	0
 rust/lookin/src/explorer/file_list_nav.rs	29	38	25	0	0	0
 rust/lookin/src/explorer/file_moves.rs	11	40	6	0	0	0
 rust/lookin/src/explorer/files_menu.rs	13	23	2	0	0	0
-rust/lookin/src/explorer/folder_suggest.rs	5	15	3	0	0	0
+rust/lookin/src/explorer/folder_suggest.rs	0	2	0	0	0	0
 rust/lookin/src/explorer/fs_watch.rs	32	70	16	0	0	1
 rust/lookin/src/explorer/local_machine.rs	33	59	24	0	0	1
 rust/lookin/src/explorer/machine_containers.rs	34	63	17	0	0	0
@@ -234,7 +234,7 @@ rust/lookin/src/search/deep_search_list.rs	3	4	0	0	0	0
 rust/lookin/src/search/deep_search_preview.rs	11	5	0	0	0	0
 rust/lookin/src/search/deep_search_request.rs	1	10	1	0	0	0
 rust/lookin/src/search/deep_search_tab.rs	36	36	10	0	0	0
-rust/lookin/src/search/deep_search_tab_form.rs	5	5	0	0	0	0
+rust/lookin/src/search/deep_search_tab_form.rs	3	5	0	0	0	0
 rust/lookin/src/search/project_search.rs	16	34	5	0	0	0
 rust/lookin/src/search/quick_open.rs	13	8	2	0	0	0
 rust/lookin/src/search/search.rs	32	35	11	0	0	0
@@ -282,7 +282,7 @@ rust/lookin/src/widgets/minimap_render.rs	33	75	6	0	0	0
 rust/lookin/src/widgets/outline_keys.rs	20	12	4	0	0	0
 rust/lookin/src/widgets/outline_pane.rs	74	123	46	0	0	1
 rust/lookin/src/widgets/panels.rs	30	62	18	0	0	0
-rust/lookin/src/widgets/path_suggest.rs	15	23	5	0	0	0
+rust/lookin/src/widgets/path_suggest.rs	18	23	5	0	0	0
 rust/lookin/src/widgets/sparkline.rs	9	12	8	0	0	0
 rust/lookin/src/widgets/split_menu.rs	67	111	32	0	0	1
 rust/lookin/src/widgets/tab_drop.rs	64	126	33	0	0	1

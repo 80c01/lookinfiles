@@ -116,8 +116,8 @@ fn recent(app: *mut AppData, rel: &str) {
 }
 
 fn is_open(entry: *mut g::GtkWidget) -> bool {
-    // SAFETY: NULL or a live entry
-    unsafe { folder_suggest_is_open(entry) != 0 }
+    // SAFETY: a live entry
+    folder_suggest_is_open(&*unsafe { gtk4::glib::translate::from_glib_borrow::<_, gtk4::Widget>(entry) })
 }
 
 fn recent_case() {
@@ -141,14 +141,13 @@ fn recent_case() {
         let entry = g::gtk_entry_new();
         g::gtk_box_append(bx.cast(), entry);
         g::gtk_box_append(bx.cast(), g::gtk_button_new_with_label(c"other".as_ptr()));
-        folder_suggest_attach(entry, app);
+        folder_suggest_attach(&gtk4::glib::translate::from_glib_borrow::<_, gtk4::Widget>(entry), app);
         let win = window(bx);
         g::gtk_widget_grab_focus(entry);
         (entry, win)
     };
     run_loop();
     assert!(!is_open(entry));
-    assert!(!is_open(std::ptr::null_mut()));
     // No text: every recent folder, most recent first, '~' for HOME
     type_text(entry, "x");
     type_text(entry, "");

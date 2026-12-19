@@ -34,6 +34,10 @@ const SUGGEST_MAX: usize = 50;
 const FOLDERS: c_int = 0;
 const PROGRAMS: c_int = 1;
 
+/// Extra suggestions from a Rust closure: (text typed, whether it is a
+/// path) -> the texts to add
+pub type ExtraFn = Rc<dyn Fn(&[u8], bool) -> Vec<Vec<u8>>>;
+
 type Extra = unsafe extern "C" fn(text: *const c_char, is_path: c_int, out: *mut glib::ffi::GPtrArray, data: *mut c_void);
 
 extern "C" {
@@ -51,6 +55,7 @@ struct Suggest {
     kind: c_int,
     extra: Cell<Option<Extra>>,
     extra_data: Cell<*mut c_void>,
+    extra_fn: std::cell::RefCell<Option<ExtraFn>>,
     entry: glib::WeakRef<gtk4::Widget>,
     popover: gtk4::Popover,
     scroll: gtk4::ScrolledWindow,
@@ -244,6 +249,12 @@ fn refresh(s: &Rc<Suggest>) {
                 glib::ffi::g_free(p.cast());
             }
             glib::ffi::g_ptr_array_unref(array);
+        }
+    }
+    let extra_fn = s.extra_fn.borrow().clone();
+    if let Some(f) = extra_fn {
+        for b in f(&text, is_path) {
+            add_unique(&mut out, &mut seen, b);
         }
     }
     let n = out.len();
@@ -494,6 +505,7 @@ pub unsafe extern "C" fn path_suggest_attach(entry: *mut GtkWidget, kind: c_int)
         kind,
         extra: Cell::new(None),
         extra_data: Cell::new(null_mut()),
+        extra_fn: std::cell::RefCell::new(None),
         entry: entry_w.downgrade(),
         popover,
         scroll,
@@ -595,4 +607,26 @@ pub unsafe extern "C" fn path_suggest_set_extra(entry: *mut GtkWidget, extra: Op
 pub unsafe extern "C" fn path_suggest_is_open(entry: *mut GtkWidget) -> c_int {
     adopt();
     of_entry(entry).is_some_and(|s| s.popover.is_visible()) as c_int
+}
+
+/// path_suggest_attach() on an editable widget (any other: nothing)
+pub fn path_suggest_attach_to(entry: &gtk4::Widget, kind: c_int) {
+    if entry.is::<gtk4::Editable>() {
+        // SAFETY: a GtkEditable
+        unsafe { path_suggest_attach(entry.as_ptr(), kind) }
+    }
+}
+
+/// The extra suggestions of an entry attached, from a closure
+pub fn path_suggest_set_extra_fn(entry: &gtk4::Widget, extra: ExtraFn) {
+    // SAFETY: a live widget
+    if let Some(s) = unsafe { of_entry(entry.as_ptr()) } {
+        s.extra_fn.replace(Some(extra));
+    }
+}
+
+/// The suggestions of entry are on screen
+pub fn path_suggest_open(entry: &gtk4::Widget) -> bool {
+    // SAFETY: a live widget
+    unsafe { path_suggest_is_open(entry.as_ptr()) != 0 }
 }
