@@ -10,7 +10,10 @@
 use crate::editor::editor_view::editor_view_queue_revalidate;
 use crate::core::app_types::EditorTab;
 use crate::editor::editor_modes_private::{connect, mode_state, tag_strings, EditorModeState};
-use crate::glib::{Gboolean, FALSE, TRUE};
+use crate::glib::Gboolean;
+use crate::gtk_glue::borrow_c;
+use gtk4::glib::translate::FromGlibPtrNone;
+use gtk4::prelude::*;
 use gtk4::ffi as gtk;
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib::ffi as glib;
@@ -19,6 +22,7 @@ use std::ffi::{c_void, CStr};
 use std::ptr::null_mut;
 
 const BLOCK_CURSOR_TAG: &CStr = c"emacs_block_cursor";
+const BLOCK_CURSOR_TAG_NAME: &str = "emacs_block_cursor";
 const BLOCK_TAB_KEY: &CStr = c"emacs-block-cursor-tab";
 const SETTLE_FRAMES: i32 = 12;
 
@@ -34,40 +38,34 @@ unsafe fn tab_of_view(view: *mut gtk::GtkWidget) -> *mut EditorTab {
 
 unsafe fn hide_eol_box(st: *mut EditorModeState) {
     if !(*st).emacs_block_eol.is_null() {
-        gtk::gtk_widget_set_visible((*st).emacs_block_eol, FALSE);
+        borrow_c((*st).emacs_block_eol).set_visible(false);
     }
 }
 
 /// Place the line-end box at the cursor (hidden mid-line); TRUE if shown
 unsafe fn place_eol_box(tab: *mut EditorTab) -> bool {
     let st = mode_state(tab);
-    let b = (*tab).buffer;
-    let mut it: gtk::GtkTextIter = std::mem::zeroed();
-    gtk::gtk_text_buffer_get_iter_at_mark(b, &mut it, gtk::gtk_text_buffer_get_insert(b));
-    if (*st).emacs_block_on == 0
-        || (*tab).view_passive != 0
-        || (gtk::gtk_text_iter_is_end(&it) == 0 && gtk::gtk_text_iter_ends_line(&it) == 0)
-    {
+    let Ok(view) = borrow_c((*tab).view).clone().downcast::<gtk4::TextView>() else { return false };
+    let b = gtk4::TextBuffer::from_glib_none((*tab).buffer);
+    let it = b.iter_at_mark(&b.get_insert());
+    if (*st).emacs_block_on == 0 || (*tab).view_passive != 0 || (!it.is_end() && !it.ends_line()) {
         hide_eol_box(st);
         return false;
     }
-    let view = (*tab).view as *mut gtk::GtkTextView;
-    let mut r: gdk::GdkRectangle = std::mem::zeroed();
-    gtk::gtk_text_view_get_iter_location(view, &it, &mut r);
-    let layout = gtk::gtk_widget_create_pango_layout((*tab).view, c"M".as_ptr());
-    let (mut cw, mut ch) = (8, 16);
-    gtk4::pango::ffi::pango_layout_get_pixel_size(layout, &mut cw, &mut ch);
-    gobject::g_object_unref(layout.cast());
+    let r = view.iter_location(&it);
+    let (cw, ch) = view.create_pango_layout(Some("M")).pixel_size();
     if (*st).emacs_block_eol.is_null() {
-        (*st).emacs_block_eol = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 0);
-        gtk::gtk_widget_add_css_class((*st).emacs_block_eol, c"emacs-block-cursor-eol".as_ptr());
-        gtk::gtk_widget_set_can_target((*st).emacs_block_eol, FALSE);
-        gtk::gtk_text_view_add_overlay(view, (*st).emacs_block_eol, r.x, r.y);
+        let eol = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+        eol.add_css_class("emacs-block-cursor-eol");
+        eol.set_can_target(false);
+        view.add_overlay(&eol, r.x(), r.y());
+        (*st).emacs_block_eol = eol.upcast_ref::<gtk4::Widget>().as_ptr(); // held by the view
     } else {
-        gtk::gtk_text_view_move_overlay(view, (*st).emacs_block_eol, r.x, r.y);
+        view.move_overlay(&*borrow_c((*st).emacs_block_eol), r.x(), r.y());
     }
-    gtk::gtk_widget_set_size_request((*st).emacs_block_eol, cw.max(2), r.height.max(ch));
-    gtk::gtk_widget_set_visible((*st).emacs_block_eol, TRUE);
+    let eol = borrow_c((*st).emacs_block_eol);
+    eol.set_size_request(cw.max(2), r.height().max(ch));
+    eol.set_visible(true);
     true
 }
 
@@ -107,33 +105,32 @@ unsafe fn block_cursor_update(tab: *mut EditorTab) {
         hide_eol_box(st);
         return;
     }
-    let b = (*tab).buffer;
-    let table = gtk::gtk_text_buffer_get_tag_table(b);
-    let mut tag = gtk::gtk_text_tag_table_lookup(table, BLOCK_CURSOR_TAG.as_ptr());
-    let mut s: gtk::GtkTextIter = std::mem::zeroed();
-    let mut e: gtk::GtkTextIter = std::mem::zeroed();
-    gtk::gtk_text_buffer_get_bounds(b, &mut s, &mut e);
-    if !tag.is_null() {
-        gtk::gtk_text_buffer_remove_tag(b, tag, &s, &e);
+    let b = gtk4::TextBuffer::from_glib_none((*tab).buffer);
+    let table = b.tag_table();
+    let mut tag = table.lookup(BLOCK_CURSOR_TAG_NAME);
+    let (s, e) = b.bounds();
+    if let Some(tag) = &tag {
+        b.remove_tag(tag, &s, &e);
     }
     // Moving the tag does not change the text: without this, a view that GTK
     // left drawing its old lines keeps the cursor where it was
-    if (*st).emacs_block_on != 0 || !tag.is_null() {
+    if (*st).emacs_block_on != 0 || tag.is_some() {
         editor_view_queue_revalidate((*tab).view);
     }
     if !place_eol_box(tab) {
         if (*st).emacs_block_on == 0 {
             return;
         }
-        if tag.is_null() {
-            tag = tag_strings(b, BLOCK_CURSOR_TAG, false, &[(c"background", c"@editor_cursor"), (c"foreground", c"@bg_view")]);
-        }
-        gtk::gtk_text_tag_set_priority(tag, gtk::gtk_text_tag_table_get_size(table) - 1);
-        let mut it: gtk::GtkTextIter = std::mem::zeroed();
-        gtk::gtk_text_buffer_get_iter_at_mark(b, &mut it, gtk::gtk_text_buffer_get_insert(b));
+        let tag = tag.get_or_insert_with(|| {
+            let t = tag_strings((*tab).buffer, BLOCK_CURSOR_TAG, false,
+                                &[(c"background", c"@editor_cursor"), (c"foreground", c"@bg_view")]);
+            gtk4::TextTag::from_glib_none(t)
+        });
+        tag.set_priority(table.size() - 1);
+        let it = b.iter_at_mark(&b.get_insert());
         let mut next = it;
-        gtk::gtk_text_iter_forward_char(&mut next);
-        gtk::gtk_text_buffer_apply_tag(b, tag, &it, &next);
+        next.forward_char();
+        b.apply_tag(tag, &it, &next);
         return;
     }
     settle(tab);
@@ -170,7 +167,7 @@ unsafe extern "C" fn on_block_vadj_set(view: *mut gobject::GObject, _pspec: *mut
 ///
 /// # Safety
 /// `tab` is an editor tab.
-pub unsafe extern "C" fn emacs_block_cursor_set(tab: *mut EditorTab, on: Gboolean) {
+pub unsafe fn emacs_block_cursor_set(tab: *mut EditorTab, on: Gboolean) {
     let st = mode_state(tab);
     if st.is_null() || (*tab).view.is_null() {
         return;
@@ -188,9 +185,9 @@ pub unsafe extern "C" fn emacs_block_cursor_set(tab: *mut EditorTab, on: Gboolea
     }
     (*st).emacs_block_on = on;
     if on != 0 {
-        gtk::gtk_widget_add_css_class(view, c"emacs-block-cursor".as_ptr());
+        borrow_c(view).add_css_class("emacs-block-cursor");
     } else {
-        gtk::gtk_widget_remove_css_class(view, c"emacs-block-cursor".as_ptr());
+        borrow_c(view).remove_css_class("emacs-block-cursor");
     }
     block_cursor_update(tab);
 }
@@ -199,7 +196,7 @@ pub unsafe extern "C" fn emacs_block_cursor_set(tab: *mut EditorTab, on: Gboolea
 ///
 /// # Safety
 /// `tab` is an editor tab.
-pub unsafe extern "C" fn emacs_block_cursor_free(tab: *mut EditorTab) {
+pub unsafe fn emacs_block_cursor_free(tab: *mut EditorTab) {
     let st = mode_state(tab);
     if st.is_null() || (*st).emacs_block_view.is_null() {
         return; // the view is gone with its callbacks
