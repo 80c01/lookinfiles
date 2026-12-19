@@ -369,7 +369,13 @@ unsafe extern "C" fn patch_thread(task: *mut gio::GTask, _source: *mut gobject::
         gffi::g_free(text.cast());
         return;
     }
-    td.patch = if text.is_null() { null_mut() } else { git_diff_text_cut(text, GIT_DIFF_MAX_LINES) };
+    td.patch = if text.is_null() {
+        null_mut()
+    } else {
+        let cut = crate::glib::strdup(&git_diff_text_cut(CStr::from_ptr(text).to_bytes(), GIT_DIFF_MAX_LINES));
+        gffi::g_free(text.cast());
+        cut
+    };
     gio::g_task_return_boolean(task, TRUE);
 }
 
@@ -406,7 +412,7 @@ unsafe extern "C" fn on_patch_ready(_source: *mut gobject::GObject, res: *mut gi
     } else if *td.patch == 0 {
         gtk::gtk_text_buffer_set_text(c.detail_buf, tr_static("No change left in this file."), -1);
     } else {
-        git_diff_text_show(c.detail_buf, td.patch);
+        git_diff_text_show(&gtk4::glib::translate::from_glib_borrow(c.detail_buf), CStr::from_ptr(td.patch).to_bytes());
         c.shown_patch = gffi::g_strdup(td.patch);
     }
 }

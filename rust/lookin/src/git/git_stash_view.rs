@@ -319,7 +319,7 @@ unsafe extern "C" fn show_thread(task: *mut gio::GTask, _source: *mut gobject::G
     if gio::g_task_return_error_if_cancelled(task) != FALSE {
         return;
     }
-    td.text = text.map_or(null_mut(), |t| git_diff_text_cut(crate::glib::strdup(&t), GIT_DIFF_MAX_LINES));
+    td.text = text.map_or(null_mut(), |t| crate::glib::strdup(&git_diff_text_cut(&t, GIT_DIFF_MAX_LINES)));
     gio::g_task_return_boolean(task, TRUE);
 }
 
@@ -351,7 +351,7 @@ unsafe extern "C" fn on_show_ready(_source: *mut gobject::GObject, res: *mut gio
     if td.text.is_null() {
         gtk::gtk_text_buffer_set_text(v.detail_buf, tr_static("This entry cannot be read."), -1);
     } else {
-        git_diff_text_show(v.detail_buf, td.text);
+        git_diff_text_show(&gtk4::glib::translate::from_glib_borrow(v.detail_buf), crate::glib::cstr(td.text).unwrap_or_default());
     }
 }
 

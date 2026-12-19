@@ -1,63 +1,48 @@
 //! The diff of a commit or of a changed file in a text buffer
 //! (git/git_diff_text.rs): cut to its first lines when huge, then laid
 //! out line by line in the colours of the diff preview.
-//!
-//! Written on the C API of GTK, as the C was.
+
+#![forbid(unsafe_code)]
 
 use crate::gettext::ntr;
 use crate::theme::text_tags::{text_tag_create, TagVal};
-use gtk4::ffi as gtk;
-use gtk4::glib::ffi as glib;
-use gtk4::pango::ffi as pango;
-use std::ffi::{c_char, c_int, c_uint, CStr};
-use std::ptr::{null, null_mut};
+use gtk4::prelude::*;
+use std::ffi::{c_uint, CStr};
 
 pub const GIT_DIFF_MAX_LINES: c_uint = 5000;
 
 /// text cut after max_lines lines, with a note of how many are left out
-/// (takes text, returns it or a new string)
-///
-/// # Safety
-/// `text` is NULL or a string of g_malloc().
-pub unsafe extern "C" fn git_diff_text_cut(text: *mut c_char, max_lines: c_uint) -> *mut c_char {
-    if text.is_null() {
-        return null_mut();
-    }
-    let bytes = CStr::from_ptr(text).to_bytes();
+/// (text itself when it fits)
+pub fn git_diff_text_cut(text: &[u8], max_lines: c_uint) -> Vec<u8> {
     let mut p = 0usize;
     for _ in 0..max_lines {
-        match bytes[p..].iter().position(|&c| c == b'\n') {
+        match text[p..].iter().position(|&c| c == b'\n') {
             Some(i) => p += i + 1,
-            None => return text,
+            None => return text.to_vec(),
         }
     }
-    let mut rest: c_uint = bytes[p..].iter().filter(|&&c| c == b'\n').count() as c_uint;
-    if rest == 0 && p == bytes.len() {
-        return text;
+    let mut rest = text[p..].iter().filter(|&&c| c == b'\n').count() as c_uint;
+    if rest == 0 && p == text.len() {
+        return text.to_vec();
     }
     rest = rest.max(1); // a last line without a line break
     let format = ntr("… %u more line not shown", "… %u more lines not shown", rest as u64);
-    let more = glib::g_strdup_printf(format.as_ptr(), rest);
-    let cut = glib::g_strdup_printf(c"%.*s\n%s\n".as_ptr(), p as c_int, text, more);
-    glib::g_free(more.cast());
-    glib::g_free(text.cast());
-    cut
+    let more = crate::glib::printf_u(&format, &[rest]);
+    [&text[..p], b"\n", &more, b"\n"].concat()
 }
 
 /// text_tag_create() with string properties (roles) and an int one
-unsafe fn tag_create(buffer: *mut gtk::GtkTextBuffer, name: &CStr, strings: &[(&CStr, &CStr)],
-                     int: Option<(&CStr, c_int)>) {
+fn tag_create(buffer: &gtk4::TextBuffer, name: &CStr, strings: &[(&CStr, &CStr)], int: Option<(&CStr, i32)>) {
     let mut props: Vec<(&CStr, TagVal)> = strings.iter().map(|&(p, v)| (p, TagVal::S(v))).collect();
     if let Some((property, value)) = int {
         props.push((property, TagVal::I(value)));
     }
-    text_tag_create(&gtk4::glib::translate::from_glib_none(buffer), Some(name), false, &props);
+    text_tag_create(buffer, Some(name), false, &props);
 }
 
 /// The tags of the diff lines, once per buffer
-unsafe fn ensure_tags(buffer: *mut gtk::GtkTextBuffer) {
-    let tags = gtk::gtk_text_buffer_get_tag_table(buffer);
-    if !gtk::gtk_text_tag_table_lookup(tags, c"diff_add".as_ptr()).is_null() {
+fn ensure_tags(buffer: &gtk4::TextBuffer) {
+    if buffer.tag_table().lookup("diff_add").is_some() {
         return;
     }
     // Same look as the diff preview (preview_doc_view.c)
@@ -67,54 +52,46 @@ unsafe fn ensure_tags(buffer: *mut gtk::GtkTextBuffer) {
                &[(c"foreground", c"@diff_removed_fg"), (c"paragraph-background", c"@diff_removed_bg")], None);
     tag_create(buffer, c"diff_hunk", &[(c"foreground", c"@diff_hunk_fg"), (c"paragraph-background", c"@diff_hunk_bg")],
                None);
-    tag_create(buffer, c"diff_header", &[(c"foreground", c"@syn_function")], Some((c"weight", pango::PANGO_WEIGHT_BOLD)));
+    tag_create(buffer, c"diff_header", &[(c"foreground", c"@syn_function")],
+               Some((c"weight", gtk4::pango::ffi::PANGO_WEIGHT_BOLD)));
     tag_create(buffer, c"diff_dim", &[(c"foreground", c"@fg_subtle")], None);
 }
 
 /// Replace the text of buffer with raw, a patch as git prints it, in the
 /// colours of the diff preview; the +/- lines before the first "diff --git"
 /// (a commit message, the diffstat) stay plain
-///
-/// # Safety
-/// `buffer` is a GtkTextBuffer, `raw` NULL or a C string (valid UTF-8).
-pub unsafe extern "C" fn git_diff_text_show(buffer: *mut gtk::GtkTextBuffer, raw: *const c_char) {
-    gtk::gtk_text_buffer_set_text(buffer, c"".as_ptr(), -1);
-    if raw.is_null() || *raw == 0 {
+pub fn git_diff_text_show(buffer: &gtk4::TextBuffer, raw: &[u8]) {
+    buffer.set_text("");
+    if raw.is_empty() {
         return;
     }
     ensure_tags(buffer);
 
-    let mut iter: gtk::GtkTextIter = std::mem::zeroed();
-    gtk::gtk_text_buffer_get_end_iter(buffer, &mut iter);
-
+    let mut iter = buffer.end_iter();
     let mut in_diff = false; // +/- lines before the first diff are the message and stat
-    for line in CStr::from_ptr(raw).to_bytes().split(|&c| c == b'\n') {
+    for line in raw.split(|&c| c == b'\n') {
         let has = |prefix: &[u8]| line.starts_with(prefix);
         if has(b"diff --git") {
             in_diff = true;
         }
-        let tag_name: Option<&CStr> = if has(b"commit ") || has(b"Author: ") || has(b"Date: ") {
-            Some(c"diff_header")
+        let tag_name: Option<&str> = if has(b"commit ") || has(b"Author: ") || has(b"Date: ") {
+            Some("diff_header")
         } else if has(b"diff --git") || has(b"index ") || has(b"--- ") || has(b"+++ ") {
-            Some(c"diff_dim")
+            Some("diff_dim")
         } else if has(b"@@") {
-            Some(c"diff_hunk")
+            Some("diff_hunk")
         } else if in_diff && has(b"+") {
-            Some(c"diff_add")
+            Some("diff_add")
         } else if in_diff && has(b"-") {
-            Some(c"diff_del")
+            Some("diff_del")
         } else {
             None
         };
-        let mut with_nl = Vec::with_capacity(line.len() + 1);
-        with_nl.extend_from_slice(line);
-        with_nl.push(b'\n');
-        let text = with_nl.as_ptr() as *const c_char;
-        let len = with_nl.len() as c_int;
+        let mut with_nl = String::from_utf8_lossy(line).into_owned();
+        with_nl.push('\n');
         match tag_name {
-            Some(tag) => gtk::gtk_text_buffer_insert_with_tags_by_name(buffer, &mut iter, text, len, tag.as_ptr(),
-                                                                       null::<c_char>()),
-            None => gtk::gtk_text_buffer_insert(buffer, &mut iter, text, len),
+            Some(tag) => buffer.insert_with_tags_by_name(&mut iter, &with_nl, &[tag]),
+            None => buffer.insert(&mut iter, &with_nl),
         }
     }
 }

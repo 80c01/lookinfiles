@@ -295,7 +295,7 @@ unsafe extern "C" fn show_thread(task: *mut gio::GTask, _source: *mut gobject::G
     }
     td.diff_output = match text {
         None => gffi::g_strdup(tr_static("(No diff available or git error)")),
-        Some(text) => git_diff_text_cut(crate::glib::strdup(&text), GIT_DIFF_MAX_LINES),
+        Some(text) => crate::glib::strdup(&git_diff_text_cut(&text, GIT_DIFF_MAX_LINES)),
     };
     gio::g_task_return_boolean(task, TRUE);
 }
@@ -308,7 +308,7 @@ unsafe extern "C" fn on_show_ready(_source: *mut gobject::GObject, res: *mut gio
     }
     let h = &*(data as *const GitHistory);
     if !td.commit_hash.is_null() && gffi::g_strcmp0(td.commit_hash, h.selected_hash) == 0 {
-        git_diff_text_show(h.detail_buf, td.diff_output);
+        git_diff_text_show(&gtk4::glib::translate::from_glib_borrow(h.detail_buf), crate::glib::cstr(td.diff_output).unwrap_or_default());
     }
 }
 
