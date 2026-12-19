@@ -3,180 +3,113 @@
 //! fonts, office documents, notebooks, manual pages, ELF files, mail and
 //! the other binary formats.
 
-use super::{
-    cprintf, get_contents, is_opendocument, new_mono, new_source, new_source_take, note_truncated_text, set_error, set_label_width, set_pages,
-    titled_body, Doc, GStr, RawInput, Table, IO_ERROR_INVALID_DATA, IO_ERROR_NOT_SUPPORTED, MAX_TEXT, SOURCE_HTML, SOURCE_MARKDOWN,
-};
-use crate::preview::preview_doc::{self as pd, PreviewDoc};
-use crate::formats::{
-    cert_view, class_info, elf_info, sqlite_view, font_info, gettext_view, man_view, notebook, parquet_view, pcap_info, pyc_info, tfm_info, torrent_info, wasm_info,
-};
+use super::{get_contents, invalid, io_error, is_opendocument, new_mono, note_truncated_text, size_text, titled_body, Built, Input, MAX_TEXT, SOURCE_HTML, SOURCE_MARKDOWN};
+use crate::formats::elf_info::ELF_INFO_LABEL_WIDTH;
+use crate::formats::{cert_view, class_info, elf_info, font_info, gettext_view, man_view, notebook, parquet_view, pcap_info, pyc_info, sqlite_view, tfm_info, torrent_info, wasm_info};
 use crate::gettext::{ntr, tr};
-use crate::glib::{self, Gboolean};
-use crate::mail::mail_store;
-use crate::mail::mail_view::MAIL_VIEW_MAX_PART;
-use crate::office::{docx, epub, odf, odp_reader, odt_reader, pptx, rtf, spreadsheet};
-use std::ffi::{c_char, c_int, c_uint, c_void};
-use std::ptr::null_mut;
-use crate::mail::mail_box::{mail_box_looks_like, MailBoxEntry, mail_box_message, mail_box_scan};
+use crate::glib::{self, Arg};
+use crate::mail::mail_box::{mail_box_looks_like, mail_box_message, mail_box_scan, MailBoxEntry};
 use crate::mail::mail_message::mail_message_parse;
+use crate::mail::mail_store;
+use crate::mail::mail_store::MAIL_STORE_HEADER_BYTES;
 use crate::mail::mail_tnef::{mail_tnef_looks_like, mail_tnef_read};
-use crate::mail::mail_view::{mail_view_format_date, mail_view_message};
+use crate::mail::mail_view::{mail_view_format_date, mail_view_message, MAIL_VIEW_MAX_PART};
 use crate::office::office97::office97_preview;
-use crate::preview::preview_doc::{preview_doc_add_font_file, preview_doc_add_font_span};
+use crate::office::{docx, epub, odf, odp_reader, odt_reader, pptx, rtf, spreadsheet};
+use crate::preview::preview_doc::{self as pd, DocTable, DocWriter, OwnedDoc};
+use gtk4::gio;
+use gtk4::prelude::*;
+use std::borrow::Cow;
+use std::ffi::{c_int, c_uint, CString};
 
 /// ODP_MAX_DRAWN, PPTX_MAX_DRAWN, OFFICE97_MAX_DRAWN
 const MAX_DRAWN: c_uint = 20;
-use crate::mail::mail_store::MAIL_STORE_HEADER_BYTES;
-use crate::formats::elf_info::ELF_INFO_LABEL_WIDTH;
 
-extern "C" {
-    fn g_get_real_time() -> i64;
-    fn g_clear_error(error: *mut *mut c_void);
-    fn g_file_new_for_path(path: *const c_char) -> *mut c_void;
-    fn g_file_read(file: *mut c_void, cancellable: *mut c_void, error: *mut *mut c_void) -> *mut c_void;
-    fn g_zlib_decompressor_new(format: c_int) -> *mut c_void;
-    fn g_converter_input_stream_new(base: *mut c_void, converter: *mut c_void) -> *mut c_void;
-    fn g_input_stream_read_all(
-        stream: *mut c_void,
-        buffer: *mut c_void,
-        count: usize,
-        bytes_read: *mut usize,
-        cancellable: *mut c_void,
-        error: *mut *mut c_void,
-    ) -> Gboolean;
-    fn g_mapped_file_new(path: *const c_char, writable: Gboolean, error: *mut *mut c_void) -> *mut c_void;
-    fn g_mapped_file_get_length(file: *mut c_void) -> usize;
-    fn g_mapped_file_get_contents(file: *mut c_void) -> *const u8;
-    fn g_mapped_file_unref(file: *mut c_void);
+/// The file of the input
+fn input_file(input: &Input) -> gio::File {
+    gio::File::for_path(glib::path_from_bytes(input.path_bytes()))
 }
-
-/// G_ZLIB_COMPRESSOR_FORMAT_GZIP
-const ZLIB_FORMAT_GZIP: c_int = 1;
 
 // --- Certificates and keys ---
 
-pub(super) unsafe fn build_certificate(input: &RawInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
-    let (data, len) = if !input.text.is_null() {
-        // g_strndup(): the bytes after a NUL are NULs
-        let text = std::slice::from_raw_parts(input.text.cast::<u8>(), input.text_len);
-        let end = text.iter().position(|&c| c == 0).unwrap_or(text.len());
-        let mut copy = text[..end].to_vec();
-        copy.resize(text.len(), 0);
-        (copy, input.text_len)
-    } else {
-        let Some((data, len)) = get_contents(input.path, error) else { return null_mut() };
-        (std::slice::from_raw_parts(data.ptr().cast::<u8>(), len).to_vec(), len)
+pub(super) fn build_certificate(input: &Input, _cancellable: Option<&gio::Cancellable>) -> Built {
+    let data: Cow<[u8]> = match input.text {
+        Some(text) => Cow::Borrowed(text),
+        None => Cow::Owned(get_contents(input.path_bytes())?),
     };
-    let body = Doc::new();
-    if let Err(message) = cert_view::cert_view_append(&mut pd::DocWriter::from_raw(body.0), &data[..len], g_get_real_time() / 1_000_000) {
-        set_error(error, IO_ERROR_INVALID_DATA, glib::cstring(&message).as_ptr());
-        return null_mut();
+    let mut body = OwnedDoc::new();
+    let result = cert_view::cert_view_append(&mut body.writer(), &data, gtk4::glib::real_time() / 1_000_000);
+    if let Err(message) = result {
+        return Err(invalid(&message));
     }
-    titled_body(input, if input.text.is_null() { c"DER".as_ptr() } else { c"PEM".as_ptr() }, body.0)
+    Ok(titled_body(input, if input.text.is_none() { b"DER" } else { b"PEM" }, &body))
 }
 
 // --- gettext catalogs ---
 
-pub(super) unsafe fn build_translation(input: &RawInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
-    let catalog = if !input.text.is_null() {
-        let text = if input.text_len == 0 { &[][..] } else { std::slice::from_raw_parts(input.text.cast::<u8>(), input.text_len) };
-        gettext_view::gettext_parse_po(text)
-    } else {
-        let contents = if input.size > 64 * 1024 * 1024 { None } else { get_contents(input.path, error) };
-        let Some((data, len)) = contents else {
-            if !error.is_null() && (*error).is_null() {
-                set_error(error, IO_ERROR_INVALID_DATA, tr("catalog too large").as_ptr());
+pub(super) fn build_translation(input: &Input, _cancellable: Option<&gio::Cancellable>) -> Built {
+    let catalog = match input.text {
+        Some(text) => gettext_view::gettext_parse_po(text),
+        None => {
+            if input.size > 64 * 1024 * 1024 {
+                return Err(invalid(tr("catalog too large").as_bytes()));
             }
-            return null_mut();
-        };
-        let bytes = if len == 0 { &[][..] } else { std::slice::from_raw_parts(data.ptr().cast::<u8>(), len) };
-        gettext_view::gettext_parse_mo(bytes)
-    };
-    let catalog = match catalog {
-        Ok(catalog) => catalog,
-        Err(message) => {
-            set_error(error, IO_ERROR_INVALID_DATA, glib::cstring(&message).as_ptr());
-            return null_mut();
+            gettext_view::gettext_parse_mo(&get_contents(input.path_bytes())?)
         }
     };
-    let doc = new_mono();
-    let size = super::size_text(input.size);
-    let format = if input.text.is_null() { tr("gettext compiled translations (.mo) · %s") } else { tr("gettext translations (.po) · %s") };
-    let subtitle = cprintf!(format, size.ptr());
-    pd::preview_doc_title(doc, input.name, subtitle.ptr());
-    note_truncated_text(doc, input);
-    gettext_view::gettext_view_append(&mut pd::DocWriter::from_raw(doc), &catalog);
-    doc
+    let catalog = catalog.map_err(|message| invalid(&message))?;
+    let mut doc = new_mono();
+    let mut w = doc.writer();
+    let size = size_text(input.size);
+    let format = if input.text.is_none() { tr("gettext compiled translations (.mo) · %s") } else { tr("gettext translations (.po) · %s") };
+    w.title(input.name, Some(&glib::printf_s(&format, &size)));
+    note_truncated_text(&mut w, input);
+    gettext_view::gettext_view_append(&mut w, &catalog);
+    drop(w);
+    Ok(doc)
 }
 
 // --- SQLite databases, Apache Parquet ---
 
-pub(super) unsafe fn build_database(input: &RawInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
-    let body = Doc::new();
-    let path = glib::cstr(input.path).unwrap_or_default();
-    if let Err(e) = sqlite_view::sqlite_view_append(&mut pd::DocWriter::from_raw(body.0), path, super::bytes(input.head, input.head_len)) {
-        give_error(error, e);
-        return null_mut();
-    }
-    titled_body(input, tr("SQLite database").as_ptr(), body.0)
-}
-
-/// Hands a GError over to error (NULL: dropped)
-///
-/// # Safety
-/// `error` is NULL or a GError location holding NULL.
-unsafe fn give_error(error: *mut *mut c_void, e: gtk4::glib::Error) {
-    use gtk4::glib::translate::IntoGlibPtr;
-    if !error.is_null() {
-        *error = IntoGlibPtr::<*mut gtk4::glib::ffi::GError>::into_glib_ptr(e).cast();
-    }
+pub(super) fn build_database(input: &Input, _cancellable: Option<&gio::Cancellable>) -> Built {
+    let mut body = OwnedDoc::new();
+    let result = sqlite_view::sqlite_view_append(&mut body.writer(), input.path_bytes(), input.head);
+    result.map_err(Some)?;
+    Ok(titled_body(input, tr("SQLite database").as_bytes(), &body))
 }
 
 /// Apache Parquet: only the footer and the first pages are read
-pub(super) unsafe fn build_parquet(input: &RawInput, cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
-    use gtk4::glib::translate::{from_glib_full, from_glib_none};
-    let body = Doc::new();
-    let file: gtk4::gio::File = from_glib_full(g_file_new_for_path(input.path).cast::<gtk4::gio::ffi::GFile>());
-    let cancellable: Option<gtk4::gio::Cancellable> = from_glib_none(cancellable.cast::<gtk4::gio::ffi::GCancellable>());
-    if let Err(e) = parquet_view::parquet_view_append_file(&mut pd::DocWriter::from_raw(body.0), &file, cancellable.as_ref()) {
-        give_error(error, e);
-        return null_mut();
-    }
-    titled_body(input, tr("Apache Parquet").as_ptr(), body.0)
+pub(super) fn build_parquet(input: &Input, cancellable: Option<&gio::Cancellable>) -> Built {
+    let mut body = OwnedDoc::new();
+    let result = parquet_view::parquet_view_append_file(&mut body.writer(), &input_file(input), cancellable);
+    result.map_err(Some)?;
+    Ok(titled_body(input, tr("Apache Parquet").as_bytes(), &body))
 }
 
 // --- Fonts ---
 
 // TRANSLATORS: a pangram of your language for the font sample
-fn font_sample() -> std::ffi::CString { tr("The quick brown fox jumps over the lazy dog") }
+fn font_sample() -> CString { tr("The quick brown fox jumps over the lazy dog") }
 
-pub(super) unsafe fn build_font(input: &RawInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
-    use gtk4::glib::translate::from_glib_full;
-    let file: gtk4::gio::File = from_glib_full(g_file_new_for_path(input.path).cast::<gtk4::gio::ffi::GFile>());
-    match font_info::font_info_read_file(&file) {
-        Ok(info) => font_doc(input, &info),
-        Err(e) => {
-            give_error(error, e);
-            null_mut()
-        }
-    }
+pub(super) fn build_font(input: &Input, _cancellable: Option<&gio::Cancellable>) -> Built {
+    let info = font_info::font_info_read_file(&input_file(input)).map_err(Some)?;
+    Ok(font_doc(input, &info))
 }
 
-unsafe fn font_doc(input: &RawInput, info: &font_info::FontInfo) -> *mut PreviewDoc {
-    let doc = pd::preview_doc_new();
-    pd::set_monospace(doc);
-    let mut w = pd::DocWriter::from_raw(doc);
-    let size = super::size_text(input.size);
+fn font_doc(input: &Input, info: &font_info::FontInfo) -> OwnedDoc {
+    let mut doc = OwnedDoc::new();
+    let mut w = doc.writer();
+    w.set_monospace();
+    let size = size_text(input.size);
     let weight = font_info::font_info_weight_name(info.weight).map(std::ffi::CStr::to_bytes);
     let style = info.style.as_deref().or(weight);
     let subtitle = match style {
-        None => glib::printf_strs(&tr("%1$s font · %2$s"), &[&info.format, size.bytes()]),
+        None => glib::printf_strs(&tr("%1$s font · %2$s"), &[&info.format, &size]),
         // TRANSLATORS: "%1$s font" names the format, e.g. "TrueType font"
-        Some(style) => glib::printf_strs(&tr("%1$s font · %2$s · %3$s"), &[&info.format, style, size.bytes()]),
+        Some(style) => glib::printf_strs(&tr("%1$s font · %2$s · %3$s"), &[&info.format, style, &size]),
     };
-    w.title(info.family.as_deref().unwrap_or(glib::cstr(input.name).unwrap_or_default()), Some(&subtitle));
-    let field = |w: &mut pd::DocWriter, label: std::ffi::CString, value: &Option<Vec<u8>>| w.field(label.as_bytes(), value.as_deref().unwrap_or_default());
+    w.title(info.family.as_deref().unwrap_or(input.name), Some(&subtitle));
+    let field = |w: &mut DocWriter, label: CString, value: &Option<Vec<u8>>| w.field(label.as_bytes(), value.as_deref().unwrap_or_default());
     field(&mut w, tr("Full name"), &info.full_name);
     field(&mut w, tr("Version"), &info.version);
     field(&mut w, tr("Designer"), &info.designer);
@@ -192,10 +125,11 @@ unsafe fn font_doc(input: &RawInput, info: &font_info::FontInfo) -> *mut Preview
 
     let Some(family) = &info.family else {
         w.note(tr("\nNo sample: the font names cannot be read (WOFF2 tables are compressed).").as_bytes());
+        drop(w);
         return doc;
     };
     // Samples in the font itself: family, weight and slant from the file
-    preview_doc_add_font_file(doc, input.path);
+    w.add_font_file(input.path_bytes());
     let mut face = family.clone();
     face.extend_from_slice(b", ");
     face.extend_from_slice(weight.unwrap_or(b"Regular"));
@@ -207,12 +141,13 @@ unsafe fn font_doc(input: &RawInput, info: &font_info::FontInfo) -> *mut Preview
     const SIZES: [c_int; 5] = [12, 18, 24, 36, 48];
     const LINES: [&str; 3] = ["ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz", "0123456789 .,;:!? &@#%$€ ()[]{} «»“”"];
     w.section(tr("Sample").as_bytes());
-    let font_line = |w: &mut pd::DocWriter, text: &[u8], size: c_int| {
+    let font_line = |w: &mut DocWriter, text: &[u8], size: c_int| {
         let start = w.offset();
         w.append_styled(pd::STYLE_PLAIN, text);
         let mut desc = face.clone();
         desc.extend_from_slice(format!(" {size}").as_bytes());
-        preview_doc_add_font_span(w.as_ptr(), start, w.offset(), glib::cstring(&desc).as_ptr());
+        let end = w.offset();
+        w.add_arg_span(start, end, pd::STYLE_FONT, &desc);
         w.append(b"\n");
     };
     for line in LINES {
@@ -234,58 +169,38 @@ unsafe fn font_doc(input: &RawInput, info: &font_info::FontInfo) -> *mut Preview
         }
         w.append(b"\n");
     }
+    drop(w);
     doc
 }
 
 // --- Rich Text Format, e-books, presentations ---
 
 /// The text of the input, or the whole file when the text was cut (up to
-/// 32 MiB); none when the file cannot be read
-unsafe fn whole_text(input: &RawInput, error: *mut *mut c_void) -> Option<(Option<GStr>, *const c_char, usize)> {
-    if input.text_truncated != 0 && !input.path.is_null() && input.size <= 32 * 1024 * 1024 {
-        let (whole, len) = get_contents(input.path, error)?;
-        let text = whole.ptr();
-        return Some((Some(whole), text, len));
-    }
-    Some((None, input.text, input.text_len))
-}
-
-pub(super) unsafe fn build_rtf(input: &RawInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
-    let Some((whole, text, len)) = whole_text(input, error) else { return null_mut() };
-    let data = if text.is_null() || len == 0 { &[][..] } else { std::slice::from_raw_parts(text.cast::<u8>(), len) };
-    let html = match rtf::rtf_to_html(data, MAX_TEXT) {
-        Ok(html) => glib::strdup(&html),
-        Err(message) => {
-            set_error(error, IO_ERROR_INVALID_DATA, glib::cstring(&message).as_ptr());
-            null_mut()
-        }
-    };
-    drop(whole);
-    new_source_take(SOURCE_HTML, html)
-}
-
-pub(super) unsafe fn build_ebook(input: &RawInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
-    match epub::epub_file_to_html(glib::cstr(input.path).unwrap_or_default(), MAX_TEXT) {
-        Ok((html, _)) => new_source_take(SOURCE_HTML, glib::strdup(&html)),
-        Err(e) => {
-            glib::set_gerror(error, e);
-            null_mut()
-        }
+/// 32 MiB)
+fn whole_text<'a>(input: &Input<'a>) -> Result<Cow<'a, [u8]>, Option<gtk4::glib::Error>> {
+    match input.path {
+        Some(path) if input.text_truncated && input.size <= 32 * 1024 * 1024 => Ok(Cow::Owned(get_contents(path)?)),
+        _ => Ok(Cow::Borrowed(input.text.unwrap_or_default())),
     }
 }
 
-pub(super) unsafe fn build_presentation(input: &RawInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
-    let size = super::size_text(input.size);
-    let drawn = if input.whole != 0 { c_uint::MAX } else { MAX_DRAWN };
-    let (path, name) = (glib::cstr(input.path).unwrap_or_default(), glib::cstr(input.name).unwrap_or_default());
-    let preview = if is_opendocument(input) { odp_reader::odp_file_preview(path, name, glib::cstr(size.ptr()), input.zoom, drawn) } else { pptx::pptx_file_preview(path, name, glib::cstr(size.ptr()), input.zoom, drawn) };
-    match preview {
-        Ok((doc, _)) => doc.into_raw(),
-        Err(e) => {
-            glib::set_gerror(error, e);
-            null_mut()
-        }
-    }
+pub(super) fn build_rtf(input: &Input, _cancellable: Option<&gio::Cancellable>) -> Built {
+    let data = whole_text(input)?;
+    let html = rtf::rtf_to_html(&data, MAX_TEXT).map_err(|message| invalid(&message))?;
+    Ok(OwnedDoc::new_source(SOURCE_HTML, &html))
+}
+
+pub(super) fn build_ebook(input: &Input, _cancellable: Option<&gio::Cancellable>) -> Built {
+    let (html, _) = epub::epub_file_to_html(input.path_bytes(), MAX_TEXT).map_err(Some)?;
+    Ok(OwnedDoc::new_source(SOURCE_HTML, &html))
+}
+
+pub(super) fn build_presentation(input: &Input, _cancellable: Option<&gio::Cancellable>) -> Built {
+    let size = size_text(input.size);
+    let drawn = if input.whole { c_uint::MAX } else { MAX_DRAWN };
+    let (path, name) = (input.path_bytes(), input.name);
+    let preview = if is_opendocument(input) { odp_reader::odp_file_preview(path, name, Some(&size), input.zoom, drawn) } else { pptx::pptx_file_preview(path, name, Some(&size), input.zoom, drawn) };
+    preview.map(|(doc, _)| doc).map_err(Some)
 }
 
 // --- Spreadsheets ---
@@ -293,53 +208,41 @@ pub(super) unsafe fn build_presentation(input: &RawInput, _cancellable: *mut c_v
 const SHEETS_SHOWN: c_uint = 3;
 const SHEET_ROWS: c_uint = 300;
 
-pub(super) unsafe fn build_spreadsheet(input: &RawInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
-    let path = glib::cstr(input.path).unwrap_or_default();
-    let book = match spreadsheet::spreadsheet_read(path, SHEETS_SHOWN, SHEET_ROWS) {
-        Ok(book) => book,
-        Err(e) => {
-            glib::set_gerror(error, e);
-            return null_mut();
-        }
-    };
-    let doc = new_mono();
-    let size = super::size_text(input.size);
+pub(super) fn build_spreadsheet(input: &Input, _cancellable: Option<&gio::Cancellable>) -> Built {
+    let book = spreadsheet::spreadsheet_read(input.path_bytes(), SHEETS_SHOWN, SHEET_ROWS).map_err(Some)?;
+    let mut doc = new_mono();
+    let mut w = doc.writer();
+    let size = size_text(input.size);
     let sheets = &book.sheets;
     let n = sheets.len() as c_uint;
-    let subtitle = cprintf!(ntr("%1$s · %2$u sheet · %3$s", "%1$s · %2$u sheets · %3$s", n as u64), book.format.as_ptr(), n, size.ptr());
-    pd::preview_doc_title(doc, input.name, subtitle.ptr());
+    let format = ntr("%1$s · %2$u sheet · %3$s", "%1$s · %2$u sheets · %3$s", n as u64);
+    let subtitle = glib::printf(&format, &[Arg::S(book.format.to_bytes()), Arg::U(n), Arg::S(&size)]);
+    w.title(input.name, Some(&subtitle));
     if n > 1 {
-        let names: Vec<&[u8]> = sheets.iter().map(|s| &s.name[..]).collect();
-        pd::preview_doc_field(doc, tr("Sheets").as_ptr(), glib::cstring(&names.join(" · ".as_bytes())).as_ptr());
+        let names: Vec<&[u8]> = sheets.iter().map(|s| glib::until_nul(&s.name)).collect();
+        w.field(tr("Sheets").as_bytes(), &names.join(" · ".as_bytes()));
     }
-    spreadsheet::spreadsheet_append_sheets(&mut pd::DocWriter::from_raw(doc), &book, SHEETS_SHOWN, SHEET_ROWS);
-    doc
+    spreadsheet::spreadsheet_append_sheets(&mut w, &book, SHEETS_SHOWN, SHEET_ROWS);
+    drop(w);
+    Ok(doc)
 }
 
 // --- Jupyter notebooks ---
 
-pub(super) unsafe fn build_notebook(input: &RawInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
-    let Some((whole, text, len)) = whole_text(input, error) else { return null_mut() };
-    let data = if text.is_null() || len == 0 { &[][..] } else { std::slice::from_raw_parts(text.cast::<u8>(), len) };
-    let result = notebook::notebook_to_markdown(data);
-    drop(whole);
-    let (md, info) = match result {
-        Ok(r) => r,
-        Err(message) => {
-            set_error(error, IO_ERROR_INVALID_DATA, glib::cstring(&message).as_ptr());
-            return null_mut();
-        }
-    };
-    let cells = cprintf!(ntr("Jupyter notebook · %1$u cell (%2$u code)", "Jupyter notebook · %1$u cells (%2$u code)", info.n_cells as u64), info.n_cells, info.n_code);
+pub(super) fn build_notebook(input: &Input, _cancellable: Option<&gio::Cancellable>) -> Built {
+    let data = whole_text(input)?;
+    let (md, info) = notebook::notebook_to_markdown(&data).map_err(|message| invalid(&message))?;
+    let format = ntr("Jupyter notebook · %1$u cell (%2$u code)", "Jupyter notebook · %1$u cells (%2$u code)", info.n_cells as u64);
+    let cells = glib::printf_u(&format, &[info.n_cells, info.n_code]);
     let mut page = b"*".to_vec();
-    page.extend_from_slice(cells.bytes());
+    page.extend_from_slice(&cells);
     if let Some(kernel) = &info.kernel {
         page.extend_from_slice(" · ".as_bytes());
         page.extend_from_slice(kernel);
     }
     page.extend_from_slice(b"*\n\n");
     page.extend_from_slice(&md);
-    new_source(SOURCE_MARKDOWN, &page)
+    Ok(OwnedDoc::new_source(SOURCE_MARKDOWN, &page))
 }
 
 // --- Manual pages ---
@@ -347,68 +250,47 @@ pub(super) unsafe fn build_notebook(input: &RawInput, _cancellable: *mut c_void,
 const MAN_MAX_TEXT: usize = 2 * 1024 * 1024;
 
 /// Start of a gzipped file, decompressed (at most max bytes), valid UTF-8
-unsafe fn gunzip_text(path: *const c_char, max: usize, error: *mut *mut c_void) -> Option<GStr> {
-    let file = g_file_new_for_path(path);
-    let raw = g_file_read(file, null_mut(), error);
-    glib::g_object_unref(file);
-    if raw.is_null() {
-        return None;
-    }
-    let dec = g_zlib_decompressor_new(ZLIB_FORMAT_GZIP);
-    let stream = g_converter_input_stream_new(raw, dec);
-    glib::g_object_unref(dec);
-    glib::g_object_unref(raw);
-    let mut data = vec![0u8; max + 1];
-    let mut len = 0;
-    let ok = g_input_stream_read_all(stream, data.as_mut_ptr().cast(), max, &mut len, null_mut(), error) != 0;
-    glib::g_object_unref(stream);
-    if !ok && len == 0 {
-        return None;
-    }
-    g_clear_error(error);
-    Some(GStr(glib::g_utf8_make_valid(data.as_ptr().cast(), len as isize)))
+fn gunzip_text(path: &[u8], max: usize) -> Result<Vec<u8>, Option<gtk4::glib::Error>> {
+    let raw = gio::File::for_path(glib::path_from_bytes(path)).read(gio::Cancellable::NONE).map_err(Some)?;
+    let dec = gio::ZlibDecompressor::new(gio::ZlibCompressorFormat::Gzip);
+    let stream = gio::ConverterInputStream::new(&raw, &dec);
+    let mut data = vec![0u8; max];
+    // (an error after some bytes: those bytes)
+    let len = stream.read_all(&mut data[..], gio::Cancellable::NONE).map_err(Some)?.0;
+    Ok(glib::until_nul(&glib::make_valid(&data[..len])).to_vec())
 }
 
-pub(super) unsafe fn build_manpage(input: &RawInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
-    let unzipped;
-    let (text, len) = if input.text.is_null() {
-        let head = super::bytes(input.head, input.head_len);
-        if head.len() < 2 || head[0] != 0x1F || head[1] != 0x8B {
-            set_error(error, IO_ERROR_NOT_SUPPORTED, tr("only gzip-compressed pages can be read").as_ptr());
-            return null_mut();
+pub(super) fn build_manpage(input: &Input, _cancellable: Option<&gio::Cancellable>) -> Built {
+    let text: Cow<[u8]> = match input.text {
+        Some(text) => Cow::Borrowed(text),
+        None => {
+            let head = input.head;
+            if head.len() < 2 || head[0] != 0x1F || head[1] != 0x8B {
+                return Err(io_error(gio::IOErrorEnum::NotSupported, tr("only gzip-compressed pages can be read").as_bytes()));
+            }
+            Cow::Owned(gunzip_text(input.path_bytes(), MAN_MAX_TEXT)?)
         }
-        let Some(text) = gunzip_text(input.path, MAN_MAX_TEXT, error) else { return null_mut() };
-        unzipped = text;
-        (unzipped.ptr(), unzipped.bytes().len())
-    } else {
-        (input.text, input.text_len)
     };
-    let doc = pd::preview_doc_new();
-    pd::set_monospace(doc);
-    let text = if text.is_null() || len == 0 { &[][..] } else { std::slice::from_raw_parts(text.cast(), len) };
-    if !man_view::man_view_append(&mut pd::DocWriter::from_raw(doc), text) {
-        pd::preview_doc_free(doc);
-        set_error(error, IO_ERROR_INVALID_DATA, tr("not a manual page").as_ptr());
-        return null_mut();
+    let mut doc = OwnedDoc::new();
+    let mut w = doc.writer();
+    w.set_monospace();
+    if !man_view::man_view_append(&mut w, &text) {
+        return Err(invalid(tr("not a manual page").as_bytes()));
     }
-    doc
+    drop(w);
+    Ok(doc)
 }
 
 // --- ELF executables, libraries, objects ---
 
-pub(super) unsafe fn build_elf(input: &RawInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
-    let info = match elf_info::elf_info_read_file(glib::cstr(input.path).unwrap_or_default()) {
-        Ok(info) => info,
-        Err(why) => {
-            set_error(error, IO_ERROR_INVALID_DATA, glib::cstring(&why).as_ptr());
-            return null_mut();
-        }
-    };
-    let doc = new_mono();
-    set_label_width(doc, ELF_INFO_LABEL_WIDTH as c_int);
-    let size = super::size_text(input.size);
-    let subtitle = cprintf!(c"%s · %s", elf_info::elf_info_type_name(&info).as_ptr(), size.ptr());
-    pd::preview_doc_title(doc, input.name, subtitle.ptr());
+pub(super) fn build_elf(input: &Input, _cancellable: Option<&gio::Cancellable>) -> Built {
+    let info = elf_info::elf_info_read_file(input.path_bytes()).map_err(|why| invalid(&why))?;
+    let mut doc = new_mono();
+    let mut w = doc.writer();
+    w.set_label_width(ELF_INFO_LABEL_WIDTH as c_int);
+    let size = size_text(input.size);
+    let subtitle = [elf_info::elf_info_type_name(&info).as_bytes(), " · ".as_bytes(), &size].concat();
+    w.title(input.name, Some(&subtitle));
 
     // Field lines: label padded to ELF_INFO_LABEL_WIDTH; list items start with
     // two spaces; any other non-empty line is a section title
@@ -430,16 +312,17 @@ pub(super) unsafe fn build_elf(input: &RawInput, _cancellable: *mut c_void, erro
             }
         }
         if let Some(end) = end {
-            pd::preview_doc_append(doc, pd::STYLE_DIM, glib::cstring(&line[..end]).as_ptr());
-            pd::append(doc, &line[end..]);
+            w.append_styled(pd::STYLE_DIM, &line[..end]);
+            w.append(&line[end..]);
         } else if !line.is_empty() && line[0] != b' ' {
-            pd::preview_doc_append(doc, pd::STYLE_SECTION, glib::cstring(line).as_ptr());
+            w.append_styled(pd::STYLE_SECTION, line);
         } else {
-            pd::append(doc, line);
+            w.append(line);
         }
-        pd::append(doc, b"\n");
+        w.append(b"\n");
     }
-    doc
+    drop(w);
+    Ok(doc)
 }
 
 // --- Mail ---
@@ -447,215 +330,205 @@ pub(super) unsafe fn build_elf(input: &RawInput, _cancellable: *mut c_void, erro
 const MAIL_MAX_FILE: usize = 32 * 1024 * 1024;
 const MAILBOX_ROWS_SHOWN: c_uint = 500;
 
-unsafe fn mailbox_row(table: &Table, e: &MailBoxEntry, number: c_uint) {
-    let num = cprintf!(c"%u", number);
-    let date = glib::cstring(&mail_view_format_date(e.date).unwrap_or_default());
-    let size = super::size_text(e.length as i64);
-    let (no_subject, yes) = (tr("(no subject)"), tr("yes"));
-    let from = glib::cstring(e.from.as_deref().unwrap_or_default());
-    let subject = e.subject.as_deref().map_or(no_subject, glib::cstring);
-    let attachments = if e.attachments { yes.as_ptr() } else { c"".as_ptr() };
-    table.row(&[num.ptr(), date.as_ptr(), from.as_ptr(), subject.as_ptr(), size.ptr(), attachments]);
+fn mailbox_row(table: &mut DocTable, e: &MailBoxEntry, number: c_uint) {
+    let num = number.to_string().into_bytes();
+    let date = mail_view_format_date(e.date).unwrap_or_default();
+    let size = size_text(e.length as i64);
+    let from = e.from.clone().unwrap_or_default();
+    let subject = e.subject.clone().unwrap_or_else(|| tr("(no subject)").into_bytes());
+    let attachments = if e.attachments { tr("yes").into_bytes() } else { Vec::new() };
+    table.add_row(&[num, date, from, subject, size, attachments]);
+}
+
+/// "%%" for each "%" of text: text put as is into a printf format
+fn printf_escape(text: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len());
+    for &c in glib::until_nul(text) {
+        out.push(c);
+        if c == b'%' {
+            out.push(b'%');
+        }
+    }
+    out
+}
+
+/// text with each `from` replaced by `to`
+fn replace_all(text: &[u8], from: &[u8], to: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len());
+    let mut i = 0;
+    while i < text.len() {
+        if text[i..].starts_with(from) {
+            out.extend_from_slice(to);
+            i += from.len();
+        } else {
+            out.push(text[i]);
+            i += 1;
+        }
+    }
+    out
 }
 
 /// An mbox: the message list (page 0), then one message per page
-unsafe fn build_mailbox(input: &RawInput, data: *const c_char, len: usize) -> *mut PreviewDoc {
-    let bytes = super::bytes(data, len);
+fn build_mailbox(input: &Input, bytes: &[u8]) -> OwnedDoc {
     let mailbox = mail_box_scan(bytes);
     let entries = mailbox.as_ref().map_or(&[][..], |m| &m.entries[..]);
     let n = entries.len() as c_uint;
-    let size = super::size_text(input.size);
-    let doc;
+    let size = size_text(input.size);
+    let mut doc;
     if input.page > 0 && input.page <= n {
         let mailbox = mailbox.as_ref().expect("entries come from a scan");
         let msg = mail_box_message(mailbox, input.page - 1, bytes, MAIL_VIEW_MAX_PART);
-        let more = if mailbox.complete { c"".as_ptr() } else { c"+".as_ptr() };
+        let more: &[u8] = if mailbox.complete { b"" } else { b"+" };
         // TRANSLATORS: %3$s is "+" when the mailbox was not read to the end
-        let subtitle = cprintf!(tr("Message %1$u of %2$u%3$s · %4$s · PgUp / PgDn"), input.page, n, more, input.name);
+        let format = tr("Message %1$u of %2$u%3$s · %4$s · PgUp / PgDn");
+        // (four arguments: the name, the last, goes into the format)
+        let format = glib::cstring(&replace_all(format.as_bytes(), b"%4$s", &printf_escape(input.name)));
+        let subtitle = glib::printf(&format, &[Arg::U(input.page), Arg::U(n), Arg::S(more)]);
         // A message past the data: an empty one
         doc = match msg {
-            Some(msg) => mail_view_message(&msg, glib::cstr(subtitle.ptr())).into_raw(),
-            None => mail_view_message(&Default::default(), glib::cstr(subtitle.ptr())).into_raw(),
+            Some(msg) => mail_view_message(&msg, Some(&subtitle)),
+            None => mail_view_message(&Default::default(), Some(&subtitle)),
         };
     } else {
         doc = new_mono();
+        let mut w = doc.writer();
         let subtitle = if mailbox.as_ref().is_some_and(|m| m.complete) {
-            cprintf!(ntr("Mailbox · %1$u message · %2$s", "Mailbox · %1$u messages · %2$s", n as u64), n, size.ptr())
+            glib::printf(&ntr("Mailbox · %1$u message · %2$s", "Mailbox · %1$u messages · %2$s", n as u64), &[Arg::U(n), Arg::S(&size)])
         } else {
             let head = mailbox.as_ref().map_or(0, |m| m.head_count);
-            cprintf!(tr("Mailbox · %1$s · the first %2$u and last %3$u messages shown"), size.ptr(), head, n.wrapping_sub(head))
+            glib::printf(&tr("Mailbox · %1$s · the first %2$u and last %3$u messages shown"), &[Arg::S(&size), Arg::U(head), Arg::U(n.wrapping_sub(head))])
         };
-        pd::preview_doc_title(doc, input.name, subtitle.ptr());
-        let table = Table::new(6);
-        let header = [tr("Date"), tr("From"), tr("Subject"), tr("Size"), tr("Attachments")];
-        table.header(&[c"#".as_ptr(), header[0].as_ptr(), header[1].as_ptr(), header[2].as_ptr(), header[3].as_ptr(), header[4].as_ptr()]);
-        pd::preview_table_set_right_aligned(table.0, 4);
+        w.title(input.name, Some(&subtitle));
+        let mut table = DocTable::new(6);
+        table.set_header(&[b"#".to_vec(), tr("Date").into_bytes(), tr("From").into_bytes(), tr("Subject").into_bytes(), tr("Size").into_bytes(), tr("Attachments").into_bytes()]);
+        table.set_right_aligned(4);
         let mut i = 0;
         while i < n {
             // Long mailboxes: the oldest and the newest messages
             if n > 2 * MAILBOX_ROWS_SHOWN && i == MAILBOX_ROWS_SHOWN {
-                table.row(&[c"…".as_ptr(), c"".as_ptr(), c"".as_ptr(), c"".as_ptr(), c"".as_ptr(), c"".as_ptr()]);
+                table.add_row(&["…".as_bytes(), b"", b"", b"", b"", b""]);
                 i = n - MAILBOX_ROWS_SHOWN;
             }
-            mailbox_row(&table, &entries[i as usize], i + 1);
+            mailbox_row(&mut table, &entries[i as usize], i + 1);
             i += 1;
         }
-        pd::preview_doc_add_table(doc, table.0);
+        w.add_table(&table);
         if n > 0 {
-            pd::preview_doc_note(doc, tr("\nPgDn opens the messages one by one, PgUp comes back.").as_ptr());
+            w.note(tr("\nPgDn opens the messages one by one, PgUp comes back.").as_bytes());
         }
     }
-    set_pages(doc, n);
+    doc.writer().set_pages(n);
     doc
 }
 
-pub(super) unsafe fn build_mail(input: &RawInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
+pub(super) fn build_mail(input: &Input, _cancellable: Option<&gio::Cancellable>) -> Built {
     // The raw bytes: the viewer's text is converted to UTF-8 already
-    if input.path.is_null() {
-        set_error(error, IO_ERROR_NOT_SUPPORTED, tr("no file").as_ptr());
-        return null_mut();
-    }
-    let map = g_mapped_file_new(input.path, 0, error);
-    if map.is_null() {
-        return null_mut();
-    }
-    let full_len = g_mapped_file_get_length(map);
-    let data = g_mapped_file_get_contents(map).cast::<c_char>();
-    if !data.is_null() && mail_store::mail_store_looks_like(super::bytes(data, full_len)) {
+    let Some(path) = input.path else {
+        return Err(io_error(gio::IOErrorEnum::NotSupported, tr("no file").as_bytes()));
+    };
+    let map = glib::map_file(&glib::cstring(path)).map_err(Some)?;
+    let data: &[u8] = &map;
+    if !data.is_empty() && mail_store::mail_store_looks_like(data) {
         // Outlook stores can be gigabytes: their header only
-        let head = super::bytes(data, full_len.min(MAIL_STORE_HEADER_BYTES));
-        let doc = mail_store::mail_store_preview(head, glib::cstr(input.name).unwrap_or_default(), full_len as i64);
-        g_mapped_file_unref(map);
-        return doc.map_or(null_mut(), |d| d.into_raw());
+        let head = &data[..data.len().min(MAIL_STORE_HEADER_BYTES)];
+        return mail_store::mail_store_preview(head, input.name, data.len() as i64).ok_or(None);
     }
-    if !data.is_null() && mail_box_looks_like(super::bytes(data, full_len)) {
-        let doc = build_mailbox(input, data, full_len);
-        g_mapped_file_unref(map);
-        return doc;
+    if !data.is_empty() && mail_box_looks_like(data) {
+        return Ok(build_mailbox(input, data));
     }
-    // A file of 16 bytes compares its 17th, past the end: a NUL of the page
-    if !data.is_null() && full_len >= 17 && super::bytes(data, 17) == b"// <!-- <mdb:mork" {
-        g_mapped_file_unref(map);
-        return mork_doc(input);
+    if data.starts_with(b"// <!-- <mdb:mork") {
+        return Ok(mork_doc(input));
     }
-    let len = full_len.min(MAIL_MAX_FILE);
-    let bytes = super::bytes(data, len);
+    let bytes = &data[..data.len().min(MAIL_MAX_FILE)];
     let tnef = mail_tnef_looks_like(bytes);
     let msg = if tnef { mail_tnef_read(bytes, MAIL_VIEW_MAX_PART).ok() } else { Some(mail_message_parse(bytes, MAIL_VIEW_MAX_PART)) };
-    g_mapped_file_unref(map);
-    let size = super::size_text(input.size);
+    drop(map);
+    let size = size_text(input.size);
     let kind = if tnef { c"Outlook TNEF (winmail.dat)".to_owned() } else { tr("Mail message") };
-    let subtitle = cprintf!(c"%s · %s", kind.as_ptr(), size.ptr());
-    match msg {
-        Some(msg) => mail_view_message(&msg, glib::cstr(subtitle.ptr())).into_raw(),
-        None => crate::preview::preview_doc::preview_doc_new(), // never: TNEF was checked
-    }
+    let subtitle = [kind.as_bytes(), " · ".as_bytes(), &size].concat();
+    Ok(match msg {
+        Some(msg) => mail_view_message(&msg, Some(&subtitle)),
+        None => OwnedDoc::new(), // never: TNEF was checked
+    })
 }
 
 /// A Thunderbird index (.msf)
-unsafe fn mork_doc(input: &RawInput) -> *mut PreviewDoc {
-    let doc = pd::preview_doc_new();
-    let name = glib::cstr(input.name).unwrap_or_default();
+fn mork_doc(input: &Input) -> OwnedDoc {
+    let mut doc = OwnedDoc::new();
+    let mut w = doc.writer();
+    let name = glib::until_nul(input.name);
     let mailbox = if name.len() > 4 { &name[..name.len() - 4] } else { name };
-    let line = cprintf!(tr("Thunderbird index of %s"), glib::cstring(mailbox).as_ptr());
-    let size = super::size_text(input.size);
-    pd::preview_doc_title(doc, input.name, size.ptr());
-    pd::preview_doc_note(doc, line.ptr());
+    let line = glib::printf_s(&tr("Thunderbird index of %s"), mailbox);
+    let size = size_text(input.size);
+    w.title(input.name, Some(&size));
+    w.note(&line);
+    drop(w);
     doc
 }
 
 // --- Office 97-2003 and other compound files, Word and OpenDocument ---
 
-pub(super) unsafe fn build_ole(input: &RawInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
-    let drawn = if input.whole != 0 { c_uint::MAX } else { MAX_DRAWN };
-    let path = std::ffi::CStr::from_ptr(input.path);
-    match office97_preview(path, glib::cstr(input.name).unwrap_or_default(), input.size, MAX_TEXT, input.zoom, drawn, input.raw != 0) {
-        Ok(doc) => doc.map_or(null_mut(), pd::OwnedDoc::into_raw),
-        Err(e) => {
-            glib::set_gerror(error, e);
-            null_mut()
-        }
+pub(super) fn build_ole(input: &Input, _cancellable: Option<&gio::Cancellable>) -> Built {
+    let drawn = if input.whole { c_uint::MAX } else { MAX_DRAWN };
+    let path = glib::cstring(input.path_bytes());
+    match office97_preview(&path, input.name, input.size, MAX_TEXT, input.zoom, drawn, input.raw) {
+        Ok(doc) => doc.ok_or(None),
+        Err(e) => Err(Some(e)),
     }
 }
 
-pub(super) unsafe fn build_document(input: &RawInput, _cancellable: *mut c_void, error: *mut *mut c_void) -> *mut PreviewDoc {
+pub(super) fn build_document(input: &Input, _cancellable: Option<&gio::Cancellable>) -> Built {
+    let (path, name) = (input.path_bytes(), input.name);
     if !is_opendocument(input) {
-        let size = super::size_text(input.size);
-        let (path, name) = (glib::cstr(input.path).unwrap_or_default(), glib::cstr(input.name).unwrap_or_default());
-        return match docx::docx_file_preview(path, name, glib::cstr(size.ptr()), MAX_TEXT, input.raw == 0, input.zoom) {
-            Ok(doc) => doc.into_raw(),
-            Err(e) => {
-                glib::set_gerror(error, e);
-                null_mut()
-            }
-        };
+        let size = size_text(input.size);
+        return docx::docx_file_preview(path, name, Some(&size), MAX_TEXT, !input.raw, input.zoom).map_err(Some);
     }
-    if input.raw == 0 {
-        let size = super::size_text(input.size);
-        let (path, name) = (glib::cstr(input.path).unwrap_or_default(), glib::cstr(input.name).unwrap_or_default());
-        return match odt_reader::odt_file_pages(path, name, glib::cstr(size.ptr()), MAX_TEXT, input.zoom) {
-            Ok(doc) => doc.into_raw(),
-            Err(e) => {
-                glib::set_gerror(error, e);
-                null_mut()
-            }
-        };
+    if !input.raw {
+        let size = size_text(input.size);
+        return odt_reader::odt_file_pages(path, name, Some(&size), MAX_TEXT, input.zoom).map_err(Some);
     }
     // The text view (m)
-    match odf::odf_file_to_html(glib::cstr(input.path).unwrap_or_default(), MAX_TEXT) {
-        Ok(html) => new_source_take(SOURCE_HTML, glib::strdup(&html)),
-        Err(e) => {
-            glib::set_gerror(error, e);
-            null_mut()
-        }
-    }
+    let html = odf::odf_file_to_html(path, MAX_TEXT).map_err(Some)?;
+    Ok(OwnedDoc::new_source(SOURCE_HTML, &html))
 }
 
 // --- Binary formats read whole ---
 
 /// A parser that writes the preview of a file's bytes, or says why it cannot
-type AppendSafe = fn(&mut pd::DocWriter, &[u8]) -> Result<(), Vec<u8>>;
+type AppendSafe = fn(&mut DocWriter, &[u8]) -> Result<(), Vec<u8>>;
 
-unsafe fn build_binary_doc(input: &RawInput, label: std::ffi::CString, max_size: usize, append: AppendSafe,
-                                error: *mut *mut c_void) -> *mut PreviewDoc {
-    let contents = if input.size > max_size as i64 { None } else { get_contents(input.path, error) };
-    let Some((data, len)) = contents else {
-        if !error.is_null() && (*error).is_null() {
-            set_error(error, IO_ERROR_INVALID_DATA, tr("file too large").as_ptr());
-        }
-        return null_mut();
-    };
-    let bytes = if len == 0 { &[][..] } else { std::slice::from_raw_parts(data.ptr().cast::<u8>(), len) };
-    let mut body = pd::OwnedDoc::new();
-    let result = append(&mut body.writer(), bytes);
-    drop(data);
-    if let Err(message) = result {
-        set_error(error, IO_ERROR_INVALID_DATA, glib::cstring(&message).as_ptr());
-        return null_mut();
+fn build_binary_doc(input: &Input, label: CString, max_size: usize, append: AppendSafe) -> Built {
+    if input.size > max_size as i64 {
+        return Err(invalid(tr("file too large").as_bytes()));
     }
-    titled_body(input, label.as_ptr(), body.as_ptr()) // copied: body is freed here
+    let data = get_contents(input.path_bytes())?;
+    let mut body = OwnedDoc::new();
+    let result = append(&mut body.writer(), &data);
+    drop(data);
+    result.map_err(|message| invalid(&message))?;
+    Ok(titled_body(input, label.as_bytes(), &body))
 }
 
-pub(super) unsafe fn build_class(input: &RawInput, _c: *mut c_void, e: *mut *mut c_void) -> *mut PreviewDoc {
-    build_binary_doc(input, tr("Java class file"), 16 * 1024 * 1024, class_info::class_info_append, e)
+pub(super) fn build_class(input: &Input, _c: Option<&gio::Cancellable>) -> Built {
+    build_binary_doc(input, tr("Java class file"), 16 * 1024 * 1024, class_info::class_info_append)
 }
 
-pub(super) unsafe fn build_wasm(input: &RawInput, _c: *mut c_void, e: *mut *mut c_void) -> *mut PreviewDoc {
-    build_binary_doc(input, tr("WebAssembly binary"), 32 * 1024 * 1024, wasm_info::wasm_info_append, e)
+pub(super) fn build_wasm(input: &Input, _c: Option<&gio::Cancellable>) -> Built {
+    build_binary_doc(input, tr("WebAssembly binary"), 32 * 1024 * 1024, wasm_info::wasm_info_append)
 }
 
-pub(super) unsafe fn build_torrent(input: &RawInput, _c: *mut c_void, e: *mut *mut c_void) -> *mut PreviewDoc {
-    build_binary_doc(input, tr("BitTorrent metainfo"), 16 * 1024 * 1024, torrent_info::torrent_info_append, e)
+pub(super) fn build_torrent(input: &Input, _c: Option<&gio::Cancellable>) -> Built {
+    build_binary_doc(input, tr("BitTorrent metainfo"), 16 * 1024 * 1024, torrent_info::torrent_info_append)
 }
 
-pub(super) unsafe fn build_pyc(input: &RawInput, _c: *mut c_void, e: *mut *mut c_void) -> *mut PreviewDoc {
-    build_binary_doc(input, tr("Python bytecode"), 16 * 1024 * 1024, pyc_info::pyc_info_append, e)
+pub(super) fn build_pyc(input: &Input, _c: Option<&gio::Cancellable>) -> Built {
+    build_binary_doc(input, tr("Python bytecode"), 16 * 1024 * 1024, pyc_info::pyc_info_append)
 }
 
-pub(super) unsafe fn build_tfm(input: &RawInput, _c: *mut c_void, e: *mut *mut c_void) -> *mut PreviewDoc {
-    build_binary_doc(input, tr("TeX font metric"), 16 * 1024 * 1024, tfm_info::tfm_info_append, e)
+pub(super) fn build_tfm(input: &Input, _c: Option<&gio::Cancellable>) -> Built {
+    build_binary_doc(input, tr("TeX font metric"), 16 * 1024 * 1024, tfm_info::tfm_info_append)
 }
 
-pub(super) unsafe fn build_pcap(input: &RawInput, _c: *mut c_void, e: *mut *mut c_void) -> *mut PreviewDoc {
-    build_binary_doc(input, tr("Packet capture"), 32 * 1024 * 1024, pcap_info::pcap_info_append, e)
+pub(super) fn build_pcap(input: &Input, _c: Option<&gio::Cancellable>) -> Built {
+    build_binary_doc(input, tr("Packet capture"), 32 * 1024 * 1024, pcap_info::pcap_info_append)
 }

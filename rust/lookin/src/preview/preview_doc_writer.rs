@@ -424,6 +424,41 @@ impl OwnedDoc {
     }
 }
 
+impl OwnedDoc {
+    /// Its format (PREVIEW_DOC_TEXT, PREVIEW_DOC_HTML...)
+    pub fn format(&self) -> c_int {
+        // SAFETY: a document
+        unsafe { (*self.0).format }
+    }
+}
+
+impl DocWriter<'_> {
+    /// doc->scroll_to_end: shown from its end (logs)
+    pub fn set_scroll_to_end(&mut self, end: bool) {
+        // SAFETY: a document
+        unsafe { (*self.doc).scroll_to_end = end as Gboolean }
+    }
+
+    /// doc->label_width: the width of the labels of its fields
+    pub fn set_label_width(&mut self, width: c_int) {
+        // SAFETY: a document
+        unsafe { (*self.doc).label_width = width }
+    }
+
+    /// doc->pages: the pages it has (PgUp / PgDn), 0 for none
+    pub fn set_pages(&mut self, pages: c_uint) {
+        // SAFETY: a document
+        unsafe { (*self.doc).pages = pages }
+    }
+
+    /// A font file the viewer loads to show its samples
+    pub fn add_font_file(&mut self, path: &[u8]) {
+        let path = glib::cstring(path);
+        // SAFETY: a document and a C string
+        unsafe { preview_doc_add_font_file(self.doc, path.as_ptr()) }
+    }
+}
+
 /// A colour written "RRGGBB" or "#RRGGBB" (preview_color_parse())
 pub fn color_parse(text: &[u8]) -> Option<u32> {
     let t = glib::until_nul(text);
