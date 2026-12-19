@@ -6,7 +6,7 @@ use crate::editor::editor::editor_open_at;
 use crate::core::app_events::app_notice;
 use crate::core::app_types::AppData;
 use crate::gettext::tr;
-use gtk4::glib::ffi as glib;
+use crate::glib::{basename, cstring, printf_strs, take};
 use std::ptr::null_mut;
 
 /// APP_EVENT_EDIT_PATH: open app->edit_request_path (taken) in an editor
@@ -18,16 +18,9 @@ pub unsafe extern "C" fn editor_edit_requested(app: *mut AppData) {
     if app.is_null() {
         return;
     }
-    let path = std::mem::replace(&mut (*app).edit_request_path, null_mut());
-    if path.is_null() {
-        return;
+    let Some(path) = take(std::mem::replace(&mut (*app).edit_request_path, null_mut())) else { return };
+    if editor_open_at(app, cstring(&path).as_ptr(), 0, 0).is_null() {
+        let msg = printf_strs(&tr("Cannot edit “%s”"), &[basename(&path)]);
+        app_notice(app, cstring(&msg).as_ptr(), 0);
     }
-    if editor_open_at(app, path, 0, 0).is_null() {
-        let name = glib::g_path_get_basename(path);
-        let msg = glib::g_strdup_printf(tr("Cannot edit “%s”").as_ptr(), name);
-        app_notice(app, msg, 0);
-        glib::g_free(msg.cast());
-        glib::g_free(name.cast());
-    }
-    glib::g_free(path.cast());
 }
