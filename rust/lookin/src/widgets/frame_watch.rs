@@ -93,15 +93,12 @@ fn on_after_paint() {
 }
 
 /// Watch the frames of window (call before it is shown)
-///
-/// # Safety
-/// `window` is a widget.
-pub unsafe extern "C" fn frame_watch_attach(window: *mut GtkWidget) {
+pub fn attach(window: &impl IsA<gtk4::Widget>) {
     if !profile::enabled() {
         return;
     }
     gtk_glue::adopt();
-    gtk_glue::borrow_c(window).connect_realize(|window| {
+    window.connect_realize(|window| {
         let Some(clock) = window.frame_clock() else { return };
         clock.connect_before_paint(|_| on_before_paint());
         clock.connect_update(|_| on_phase(0));
@@ -109,4 +106,15 @@ pub unsafe extern "C" fn frame_watch_attach(window: *mut GtkWidget) {
         clock.connect_paint(|_| on_phase(2));
         clock.connect_after_paint(|_| on_after_paint());
     });
+}
+
+/// attach() for C-shaped callers
+///
+/// # Safety
+/// `window` is a widget.
+pub unsafe extern "C" fn frame_watch_attach(window: *mut GtkWidget) {
+    if profile::enabled() {
+        gtk_glue::adopt();
+        attach(&*gtk_glue::borrow_c(window));
+    }
 }
