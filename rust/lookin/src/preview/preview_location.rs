@@ -3,82 +3,106 @@
 //! moves: the preview bar shows it (APP_EVENT_PREVIEW_LOCATION when it
 //! changes), y and Copy Path in the right-click menu copy it.
 
-use crate::preview::preview_state::preview_state_path;
+use crate::core::app_events::APP_EVENT_PREVIEW_LOCATION;
 use crate::core::app_events::{app_emit, app_notice};
 use crate::core::app_types::AppData;
 use crate::gettext::tr;
-use crate::glib::{Gboolean, FALSE, TRUE};
-use crate::preview::preview_doc::{preview_doc_add_path, preview_doc_free, preview_doc_new, preview_doc_path_at,
-                                  PreviewDoc, PreviewPathPoint};
-use gtk4::ffi as gtk;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_uint, c_void};
+use crate::glib::{cstr, Gboolean, FALSE, TRUE};
+use crate::preview::preview_doc::{PreviewDoc, PreviewPathPoint};
+use crate::preview::preview_state::preview_state_path;
+use gtk4::gdk;
+use gtk4::glib::translate::{from_glib_none, IntoGlib};
+use gtk4::prelude::*;
+use std::ffi::{c_char, c_int, c_uint, CString};
 use std::ptr::null_mut;
-use crate::core::app_events::APP_EVENT_PREVIEW_LOCATION;
-
-/// GDK_KEY_y and the modifiers
-const KEY_Y: c_uint = gtk4::gdk::ffi::GDK_KEY_y as c_uint;
-use gtk4::gdk::ffi::GDK_SHIFT_MASK;
-use gtk4::gdk::ffi::GDK_CONTROL_MASK;
-use gtk4::gdk::ffi::GDK_ALT_MASK;
 
 struct PreviewLocation {
     /// File whose paths are in shown
-    shown_path: *mut c_char,
-    /// Path points of the preview on screen (no text)
-    shown: *mut PreviewDoc,
-    /// Path at the cursor, or NULL
-    current: *mut c_char,
-    /// Buffer whose cursor is followed
-    tracked: *mut gtk::GtkTextBuffer,
+    shown_path: Option<Vec<u8>>,
+    /// Path points of the preview on screen: where each starts, its path
+    /// (sorted by start, as the document has them)
+    shown: Option<Vec<(c_int, CString)>>,
+    /// Path at the cursor
+    current: Option<CString>,
+    /// Buffer whose cursor is followed, and its handler
+    tracked: Option<(gtk4::glib::WeakRef<gtk4::TextBuffer>, gtk4::glib::SignalHandlerId)>,
 }
 
-unsafe fn location_get(app: *mut AppData) -> *mut PreviewLocation {
-    if (*app).preview_location.is_null() {
-        (*app).preview_location = Box::into_raw(Box::new(PreviewLocation {
-            shown_path: null_mut(),
-            shown: null_mut(),
-            current: null_mut(),
-            tracked: null_mut(),
-        }))
-        .cast();
+impl PreviewLocation {
+    /// The path of the last point starting at offset or before
+    fn path_at(&self, offset: c_int) -> Option<&CString> {
+        let points = self.shown.as_ref()?;
+        let after = points.partition_point(|(start, _)| *start <= offset);
+        after.checked_sub(1).map(|i| &points[i].1)
     }
-    (*app).preview_location.cast()
+
+    /// Stop following the cursor of the buffer
+    fn untrack(&mut self) {
+        if let Some((buffer, handler)) = self.tracked.take() {
+            if let Some(buffer) = buffer.upgrade() {
+                buffer.disconnect(handler);
+            }
+        }
+    }
+}
+
+/// The state of app, made on first use
+///
+/// # Safety
+/// `app` the application's data.
+unsafe fn location_get<'a>(app: *mut AppData) -> &'a mut PreviewLocation {
+    if (*app).preview_location.is_null() {
+        let l = PreviewLocation { shown_path: None, shown: None, current: None, tracked: None };
+        (*app).preview_location = Box::into_raw(Box::new(l)).cast();
+    }
+    &mut *(*app).preview_location.cast::<PreviewLocation>()
+}
+
+/// The state of app, if it has one
+///
+/// # Safety
+/// `app` NULL or the application's data.
+unsafe fn location_of<'a>(app: *mut AppData) -> Option<&'a mut PreviewLocation> {
+    if app.is_null() {
+        return None;
+    }
+    (*app).preview_location.cast::<PreviewLocation>().as_mut()
 }
 
 /// Set the path at the cursor; the preview bar follows
-unsafe fn set_current(app: *mut AppData, l: *mut PreviewLocation, path: *const c_char) {
-    if glib::g_strcmp0(path, (*l).current) == 0 {
+///
+/// # Safety
+/// `app` the application's data, its state l.
+unsafe fn set_current(app: *mut AppData, l: &mut PreviewLocation, path: Option<CString>) {
+    if path == l.current {
         return;
     }
-    glib::g_free((*l).current.cast());
-    (*l).current = glib::g_strdup(path);
+    l.current = path;
     app_emit(app, APP_EVENT_PREVIEW_LOCATION);
 }
 
+/// # Safety
+/// `app` the application's data.
 unsafe fn update_current(app: *mut AppData) {
-    let l = (*app).preview_location as *mut PreviewLocation;
-    if l.is_null() || (*l).shown.is_null() {
+    let Some(l) = location_of(app) else { return };
+    if l.shown.is_none() {
         return;
     }
-    let mut iter: gtk::GtkTextIter = std::mem::zeroed();
-    let buffer = (*app).buffer as *mut gtk::GtkTextBuffer;
-    gtk::gtk_text_buffer_get_iter_at_mark(buffer, &mut iter, gtk::gtk_text_buffer_get_insert(buffer));
-    set_current(app, l, preview_doc_path_at((*l).shown, gtk::gtk_text_iter_get_offset(&iter)));
+    let buffer: gtk4::TextBuffer = from_glib_none((*app).buffer.cast::<gtk4::ffi::GtkTextBuffer>());
+    let offset = buffer.iter_at_mark(&buffer.get_insert()).offset();
+    let path = l.path_at(offset).cloned();
+    set_current(app, l, path);
 }
 
-unsafe extern "C" fn on_cursor_moved(_buffer: *mut c_void, _pspec: *mut c_void, data: *mut c_void) {
-    update_current(data as *mut AppData);
-}
-
-unsafe fn untrack(l: *mut PreviewLocation, app: *mut AppData) {
-    let handler = on_cursor_moved as unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void) as *mut c_void;
-    gobject::g_signal_handlers_disconnect_matched((*l).tracked.cast(),
-                                                  gobject::G_SIGNAL_MATCH_FUNC | gobject::G_SIGNAL_MATCH_DATA, 0, 0,
-                                                  null_mut(), handler, app.cast());
-    gobject::g_object_remove_weak_pointer((*l).tracked.cast(),
-                                          (&mut (*l).tracked as *mut *mut gtk::GtkTextBuffer).cast());
+/// The path points of a document
+///
+/// # Safety
+/// `doc` a PreviewDoc.
+unsafe fn doc_paths(doc: *const PreviewDoc) -> Vec<(c_int, CString)> {
+    crate::glib::array_items::<PreviewPathPoint>((*doc).paths.cast())
+        .iter()
+        .map(|p| (p.start, CString::from(std::ffi::CStr::from_ptr(p.path))))
+        .collect()
 }
 
 /// The preview now shows doc, the preview of the file at path (NULL:
@@ -88,33 +112,24 @@ unsafe fn untrack(l: *mut PreviewLocation, app: *mut AppData) {
 /// `app` the application's data; doc NULL or a PreviewDoc; path NULL or a C string.
 pub unsafe extern "C" fn preview_location_shown(app: *mut AppData, doc: *const PreviewDoc, path: *const c_char) {
     let l = location_get(app);
-    preview_doc_free((*l).shown);
-    (*l).shown = null_mut();
-    glib::g_free((*l).shown_path.cast());
-    (*l).shown_path = null_mut();
-    if doc.is_null() || (*((*doc).paths as *mut glib::GArray)).len == 0 || path.is_null() {
-        set_current(app, l, std::ptr::null());
+    l.shown = None;
+    l.shown_path = None;
+    let points = if doc.is_null() { Vec::new() } else { doc_paths(doc) };
+    let Some(path) = cstr(path).filter(|_| !points.is_empty()) else {
+        set_current(app, l, None);
         return;
-    }
-    (*l).shown_path = glib::g_strdup(path);
-    (*l).shown = preview_doc_new();
-    let paths = (*doc).paths as *mut glib::GArray;
-    let points = std::slice::from_raw_parts((*paths).data as *const PreviewPathPoint, (*paths).len as usize);
-    for point in points {
-        preview_doc_add_path((*l).shown, point.start, point.path);
-    }
-    let buffer = (*app).buffer as *mut gtk::GtkTextBuffer;
-    if (*l).tracked != buffer {
-        if !(*l).tracked.is_null() {
-            untrack(l, app);
-        }
-        (*l).tracked = buffer;
-        gobject::g_object_add_weak_pointer((*l).tracked.cast(),
-                                           (&mut (*l).tracked as *mut *mut gtk::GtkTextBuffer).cast());
-        let handler = std::mem::transmute::<unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void), unsafe extern "C" fn()>(
-            on_cursor_moved,
-        );
-        gobject::g_signal_connect_data(buffer.cast(), c"notify::cursor-position".as_ptr(), Some(handler), app.cast(), None, 0);
+    };
+    l.shown_path = Some(path.to_vec());
+    l.shown = Some(points);
+    let buffer: gtk4::TextBuffer = from_glib_none((*app).buffer.cast::<gtk4::ffi::GtkTextBuffer>());
+    if l.tracked.as_ref().and_then(|(b, _)| b.upgrade()).as_ref() != Some(&buffer) {
+        l.untrack();
+        // (the application outlives its buffers)
+        let handler = buffer.connect_cursor_position_notify(move |_| {
+            // SAFETY: the application's data, alive while its buffer is
+            unsafe { update_current(app) }
+        });
+        l.tracked = Some((buffer.downgrade(), handler));
     }
     update_current(app);
 }
@@ -124,11 +139,11 @@ pub unsafe extern "C" fn preview_location_shown(app: *mut AppData, doc: *const P
 /// # Safety
 /// `app` NULL or the application's data.
 pub unsafe extern "C" fn preview_location_current(app: *mut AppData) -> *const c_char {
-    let l = if app.is_null() { null_mut() } else { (*app).preview_location as *mut PreviewLocation };
-    if l.is_null() || (*l).shown.is_null() || glib::g_strcmp0((*l).shown_path, preview_state_path(app)) != 0 {
+    let Some(l) = location_of(app) else { return std::ptr::null() };
+    if l.shown.is_none() || l.shown_path.as_deref() != cstr(preview_state_path(app)) {
         return std::ptr::null();
     }
-    (*l).current
+    l.current.as_ref().map_or(std::ptr::null(), |c| c.as_ptr())
 }
 
 /// Copy the path at the cursor to the clipboard (with a notice); FALSE if
@@ -137,16 +152,12 @@ pub unsafe extern "C" fn preview_location_current(app: *mut AppData) -> *const c
 /// # Safety
 /// `app` NULL or the application's data.
 pub unsafe extern "C" fn preview_location_copy(app: *mut AppData) -> Gboolean {
-    let path = preview_location_current(app);
-    if path.is_null() {
-        return FALSE;
-    }
-    gtk4::gdk::ffi::gdk_clipboard_set_text(gtk::gtk_widget_get_clipboard((*app).text_view.cast()), path);
+    let Some(path) = cstr(preview_location_current(app)).map(<[u8]>::to_vec) else { return FALSE };
+    let view: gtk4::Widget = from_glib_none((*app).text_view.cast::<gtk4::ffi::GtkWidget>());
+    view.clipboard().set_text(&String::from_utf8_lossy(&path));
     // TRANSLATORS: %s is the path of a JSON value ("$.servers[2].host")
-    let format = tr("Copied %s");
-    let notice = glib::g_strdup_printf(format.as_ptr(), path);
-    app_notice(app, notice, FALSE);
-    glib::g_free(notice.cast());
+    let notice = crate::glib::cstring(&crate::glib::printf_s(&tr("Copied %s"), &path));
+    app_notice(app, notice.as_ptr(), FALSE);
     TRUE
 }
 
@@ -155,7 +166,8 @@ pub unsafe extern "C" fn preview_location_copy(app: *mut AppData) -> Gboolean {
 /// # Safety
 /// `app` NULL or the application's data.
 pub unsafe extern "C" fn preview_location_key(app: *mut AppData, keyval: c_uint, state: c_uint) -> Gboolean {
-    if keyval != KEY_Y || (state & (GDK_CONTROL_MASK | GDK_ALT_MASK | GDK_SHIFT_MASK)) != 0 {
+    let mods = gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SHIFT_MASK;
+    if keyval != gdk::Key::y.into_glib() || (state & mods.bits()) != 0 {
         return FALSE;
     }
     preview_location_copy(app)
@@ -164,16 +176,10 @@ pub unsafe extern "C" fn preview_location_key(app: *mut AppData, keyval: c_uint,
 /// # Safety
 /// `app` NULL or the application's data.
 pub unsafe extern "C" fn preview_location_free(app: *mut AppData) {
-    let l = if app.is_null() { null_mut() } else { (*app).preview_location as *mut PreviewLocation };
-    if l.is_null() {
+    if location_of(app).is_none() {
         return;
     }
-    if !(*l).tracked.is_null() {
-        untrack(l, app);
-    }
-    preview_doc_free((*l).shown);
-    glib::g_free((*l).shown_path.cast());
-    glib::g_free((*l).current.cast());
-    drop(Box::from_raw(l));
+    let mut l = Box::from_raw((*app).preview_location.cast::<PreviewLocation>());
     (*app).preview_location = null_mut();
+    l.untrack();
 }
