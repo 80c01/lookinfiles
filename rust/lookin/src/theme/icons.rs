@@ -552,14 +552,6 @@ pub unsafe extern "C" fn file_type_image_set(image: *mut gtk::GtkWidget, name: *
     file_type_image_update(&borrow_image(image), name_of(name), is_dir != 0);
 }
 
-/// glyph_known()
-///
-/// # Safety
-/// NULL or a C string.
-pub unsafe extern "C" fn glyph_exists(glyph: *const c_char) -> c_int {
-    glyph_known(bytes_of(glyph)) as c_int
-}
-
 /// glyph_image_update()
 ///
 /// # Safety

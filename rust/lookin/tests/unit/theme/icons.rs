@@ -188,9 +188,7 @@ fn file_types() {
 }
 
 fn exists(glyph: Option<&str>) -> bool {
-    let g = glyph.map(c);
-    // SAFETY: NULL or a C string
-    unsafe { glyph_exists(g.as_ref().map_or(null(), |g| g.as_ptr())) != 0 }
+    glyph_known(glyph.map(str::as_bytes))
 }
 
 fn glyphs() {

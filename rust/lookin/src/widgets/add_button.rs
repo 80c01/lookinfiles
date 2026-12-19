@@ -2,12 +2,10 @@
 //! rounded box (window background, strong border; on hover a selected tint
 //! and an accent border) around a plus sign.
 
-use crate::gtk_glue::{self, GtkWidget};
 use crate::theme::palette::{self, PAL_ACCENT, PAL_BG_BAR, PAL_BG_SELECTED, PAL_BG_WINDOW, PAL_BORDER_STRONG, PAL_FG_BRIGHT, PAL_FG_MUTED};
 use gtk4::cairo;
 use gtk4::prelude::*;
 use std::f64::consts::PI;
-use std::ffi::{c_char, CStr};
 
 /// ADD_BUTTON_WIDTH, ADD_BUTTON_HEIGHT
 const WIDTH: i32 = 22;
@@ -85,13 +83,3 @@ pub fn new(tooltip: Option<&str>) -> gtk4::Button {
     button
 }
 
-/// A frameless GtkButton showing it (ADD_BUTTON_WIDTH x ADD_BUTTON_HEIGHT),
-/// lit while the pointer is over it; CSS class tab-add-btn
-///
-/// # Safety
-/// `tooltip` is NULL or a C string.
-pub unsafe extern "C" fn add_button_new(tooltip: *const c_char) -> *mut GtkWidget {
-    gtk_glue::adopt();
-    let tooltip = if tooltip.is_null() { None } else { Some(CStr::from_ptr(tooltip).to_string_lossy()) };
-    gtk_glue::to_c(new(tooltip.as_deref()))
-}

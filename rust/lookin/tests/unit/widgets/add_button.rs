@@ -3,12 +3,11 @@
 //! (needs a display, skipped without one).
 
 use crate::support::display::no_display;
-use crate::support::{borrowed, cstr, Suite};
+use crate::support::Suite;
 use gtk4::cairo;
-use gtk4::ffi as g;
 use lookin::theme::palette::*;
-use lookin::widgets::add_button::{add_button_draw, add_button_new};
-use std::ptr::null;
+use gtk4::prelude::*;
+use lookin::widgets::add_button::{self, add_button_draw};
 
 pub const SUITE: Suite = Suite {
     name: "add_button",
@@ -127,26 +126,14 @@ fn widget() {
     if no_display() {
         return;
     }
-    let t = cstr("New Tab");
-    // SAFETY: GTK initialized; the references are dropped
-    unsafe {
-        let b = add_button_new(t.as_ptr());
-        assert!(glib::gobject_ffi::g_object_is_floating(b.cast()) != 0);
-        glib::gobject_ffi::g_object_ref_sink(b.cast());
-        let b: *mut g::GtkWidget = b.cast();
-        assert!(glib::gobject_ffi::g_type_check_instance_is_a(b.cast(), g::gtk_button_get_type()) != 0);
-        assert!(g::gtk_button_get_has_frame(b.cast()) == 0);
-        assert!(g::gtk_widget_has_css_class(b, c"tab-add-btn".as_ptr()) != 0);
-        assert_eq!(g::gtk_widget_get_valign(b), g::GTK_ALIGN_CENTER);
-        assert_eq!(borrowed(g::gtk_widget_get_tooltip_text(b)), Some("New Tab"));
-        let area = g::gtk_button_get_child(b.cast());
-        assert!(glib::gobject_ffi::g_type_check_instance_is_a(area.cast(), g::gtk_drawing_area_get_type()) != 0);
-        assert_eq!(g::gtk_drawing_area_get_content_width(area.cast()), ADD_BUTTON_WIDTH);
-        assert_eq!(g::gtk_drawing_area_get_content_height(area.cast()), ADD_BUTTON_HEIGHT);
-        glib::gobject_ffi::g_object_unref(b.cast());
-        let b: *mut g::GtkWidget = add_button_new(null()).cast();
-        glib::gobject_ffi::g_object_ref_sink(b.cast());
-        assert!(g::gtk_widget_get_tooltip_text(b).is_null());
-        glib::gobject_ffi::g_object_unref(b.cast());
-    }
+    let b = add_button::new(Some("New Tab"));
+    assert!(!b.has_frame());
+    assert!(b.has_css_class("tab-add-btn"));
+    assert_eq!(b.valign(), gtk4::Align::Center);
+    assert_eq!(b.tooltip_text().as_deref(), Some("New Tab"));
+    let area = b.child().and_downcast::<gtk4::DrawingArea>().expect("a drawing area");
+    assert_eq!(area.content_width(), ADD_BUTTON_WIDTH);
+    assert_eq!(area.content_height(), ADD_BUTTON_HEIGHT);
+    let b = add_button::new(None);
+    assert!(b.tooltip_text().is_none());
 }
