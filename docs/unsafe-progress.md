@@ -7,12 +7,12 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 13359 | -6982 |
-| raw_ptr | 38798 | 20807 | -17991 |
-| extern_fn | 6957 | 3724 | -3233 |
+| unsafe | 20341 | 13353 | -6988 |
+| raw_ptr | 38798 | 20780 | -18018 |
+| extern_fn | 6957 | 3708 | -3249 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
-| transmute | 264 | 165 | -99 |
+| transmute | 264 | 164 | -100 |
 
 ## Step 2b: MainThreadCell statics: 100 %
 
@@ -264,14 +264,14 @@ Progress = the share of `unsafe` + raw pointers gone from the 140 modules of lay
 | workspace/session_store.rs | 23 | 0 | 88 | 0 | safe |
 | workspace/tab_tree.rs | 13 | 0 | 24 | 0 | safe |
 
-## Step 5: widgets and features (layers 2 to 5): 27.3 %
+## Step 5: widgets and features (layers 2 to 5): 27.5 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 326 modules above layer 1 since the crates of step 5 came in (27689 then, 20120 now). 65 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 326 modules above layer 1 since the crates of step 5 came in (27689 then, 20087 now). 65 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
 | app/ | 2 | 0 | 109 | 110 |
-| canvas/ | 26 | 13 | 1874 | 737 |
+| canvas/ | 26 | 13 | 1874 | 704 |
 | chrome/ | 13 | 0 | 1817 | 1817 |
 | clock/ | 1 | 0 | 199 | 199 |
 | code/ | 32 | 15 | 2978 | 917 |

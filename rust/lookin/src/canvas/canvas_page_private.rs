@@ -5,10 +5,9 @@
 //! functions of the files still in C are in capi.rs.
 
 use crate::core::app_types::AppData;
-use crate::glib::{GArray, GPtrArray, Gboolean};
+use crate::glib::{GPtrArray, Gboolean};
 use gtk4::ffi::GtkWidget;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, c_uint, c_ulong, c_void, CStr};
+use std::ffi::{c_char, c_int, c_uint, CStr};
 
 pub const TRUE: Gboolean = 1;
 pub const FALSE: Gboolean = 0;
@@ -237,19 +236,6 @@ pub unsafe fn c_text(p: *const c_char) -> String {
     String::from_utf8_lossy(crate::glib::cstr(p).unwrap_or_default()).into_owned()
 }
 
-/// A g_malloc'd copy of a path (free it with g_free)
-pub fn path_dup(p: &std::path::Path) -> *mut c_char {
-    crate::glib::strdup(&crate::glib::path_bytes(p))
-}
-
-/// The i-th element of a GArray of T, not checked
-///
-/// # Safety
-/// `a` is a GArray of T with more than i elements.
-pub unsafe fn index<T>(a: *const GArray, i: c_uint) -> *mut T {
-    ((*a).data as *mut T).add(i as usize)
-}
-
 /// The i-th pointer of a GPtrArray, not checked
 ///
 /// # Safety
@@ -258,31 +244,3 @@ pub unsafe fn ptr_index<T>(a: *const GPtrArray, i: c_uint) -> *mut T {
     *(*a).pdata.add(i as usize) as *mut T
 }
 
-/// g_signal_connect() of a handler of any signature
-///
-/// # Safety
-/// `object` is a GObject with that signal, `handler` of its signature.
-pub unsafe fn connect<F: Copy>(object: *mut c_void, signal: &CStr, handler: F, data: *mut c_void) -> c_ulong {
-    assert!(std::mem::size_of::<F>() == std::mem::size_of::<unsafe extern "C" fn()>());
-    let h = std::mem::transmute_copy::<F, unsafe extern "C" fn()>(&handler);
-    gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(h), data, None, 0)
-}
-
-/// g_signal_connect_swapped()
-///
-/// # Safety
-/// As connect().
-pub unsafe fn connect_swapped<F: Copy>(object: *mut c_void, signal: &CStr, handler: F, data: *mut c_void)
-                                       -> c_ulong {
-    assert!(std::mem::size_of::<F>() == std::mem::size_of::<unsafe extern "C" fn()>());
-    let h = std::mem::transmute_copy::<F, unsafe extern "C" fn()>(&handler);
-    gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(h), data, None, gobject::G_CONNECT_SWAPPED)
-}
-
-/// G_TYPE_CHECK_INSTANCE_TYPE()
-///
-/// # Safety
-/// `p` is NULL or a GTypeInstance.
-pub unsafe fn is_a(p: *const c_void, t: gtk4::glib::ffi::GType) -> bool {
-    !p.is_null() && gobject::g_type_check_instance_is_a(p as *mut gobject::GTypeInstance, t) != 0
-}

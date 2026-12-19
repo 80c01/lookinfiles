@@ -29,7 +29,7 @@ use crate::editor::editor_notebooks::{editor_add_page_like_file, editor_remove_p
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::core::app_events::app_notice;
 use crate::core::app_types::{AppData, VirtualLayout};
-use crate::gettext::tr_static;
+use crate::gettext::{tr, tr_static};
 use crate::glib::Gboolean;
 use crate::gtk_glue::adopt;
 use crate::theme::icons::icon_label_new;
@@ -38,6 +38,8 @@ use gtk4::ffi as gtk;
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib::ffi as gl;
 use gtk4::glib::gobject_ffi as gobject;
+use gtk4::glib::object::ObjectType;
+use gtk4::prelude::*;
 use std::cell::Cell;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
@@ -114,9 +116,8 @@ unsafe fn set_last_focus(p: *mut CanvasPage, f: *mut Widget) {
     }
 }
 
-unsafe extern "C" fn on_window_focus(window: *mut gobject::GObject, _pspec: *mut gobject::GParamSpec,
-                                     data: *mut c_void) {
-    let p = gobject::g_object_get_data(data.cast(), CANVAS_PAGE_KEY.as_ptr()) as *mut CanvasPage;
+unsafe fn on_window_focus(window: *mut Widget, root: *mut Widget) {
+    let p = page_of_root(root);
     if p.is_null() || (*p).closed != 0 {
         return;
     }
@@ -138,16 +139,30 @@ unsafe extern "C" fn on_window_focus(window: *mut gobject::GObject, _pspec: *mut
     canvas_page_update_props(p);
 }
 
-unsafe extern "C" fn on_root_map(widget: *mut Widget, data: *mut c_void) {
+unsafe fn on_root_map(widget: *mut Widget, data: *mut c_void) {
     let p = data as *mut CanvasPage;
     let window = gtk::gtk_widget_get_root(widget);
     if (*p).focus_watched != 0 || window.is_null() {
         return;
     }
     (*p).focus_watched = TRUE;
-    type Notify = unsafe extern "C" fn(*mut gobject::GObject, *mut gobject::GParamSpec, *mut c_void);
-    let h = std::mem::transmute::<Notify, unsafe extern "C" fn()>(on_window_focus as Notify);
-    gobject::g_signal_connect_object(window.cast(), c"notify::focus-widget".as_ptr(), Some(h), (*p).root.cast(), 0);
+    // Watched while the page lives (as g_signal_connect_object())
+    let window: gtk4::Widget = gtk4::glib::translate::from_glib_none(window.cast::<Widget>());
+    let root = crate::gtk_glue::borrow_c((*p).root);
+    let root_weak = root.downgrade();
+    let id = window.connect_notify_local(Some("focus-widget"), move |w, _| {
+        if let Some(root) = root_weak.upgrade() {
+            // SAFETY: a live window and page root
+            unsafe { on_window_focus(w.as_ptr(), root.as_ptr()) };
+        }
+    });
+    let window_weak = window.downgrade();
+    let id = std::cell::Cell::new(Some(id));
+    root.connect_destroy(move |_| {
+        if let (Some(w), Some(id)) = (window_weak.upgrade(), id.take()) {
+            w.disconnect(id);
+        }
+    });
 }
 
 // --- Tool bar, panel and format bar callbacks (a text change saves by itself)
@@ -304,36 +319,31 @@ unsafe fn on_props_align(op: c_int, p: *mut CanvasPage) {
     canvas_page_restore_focus(p);
 }
 
-/// An export waiting for the page to be drawn without the selection; the
-/// page root kept alive meanwhile, dropped if another note was opened
-struct ExportJob {
-    root: *mut Widget,
-    generation: c_uint,
-    svg: bool,
-}
-
-unsafe extern "C" fn on_export_idle(data: gl::gpointer) -> gl::gboolean {
-    let job = Box::from_raw(data as *mut ExportJob);
-    let p = gobject::g_object_get_data(job.root.cast(), CANVAS_PAGE_KEY.as_ptr()) as *mut CanvasPage;
-    if !p.is_null() && (*p).closed == 0 && (*p).dir.is_some() && (*p).generation == job.generation {
-        let ext = if job.svg { "svg" } else { "png" };
-        let export = canvas_doc_export_path((*p).dir.as_deref().unwrap_or(std::path::Path::new("")), Some(&gtk4::glib::home_dir()), ext);
-        let path = path_dup(&export);
-        let name = gl::g_path_get_basename(path);
-        let text = match canvas_export_picture(&crate::gtk_glue::borrow_c((*p).surface), &export, job.svg) {
-            Ok(()) => g_strdup_printf(tr_static("Canvas exported to %s"), name),
-            Err(error) => {
-                let message = crate::glib::cstring(error.message().as_bytes());
-                g_strdup_printf(tr_static("Canvas export failed: %s"), message.as_ptr())
-            }
-        };
-        app_notice((*p).app, text, FALSE);
-        gl::g_free(text.cast());
-        gl::g_free(name.cast());
-        gl::g_free(path.cast());
+/// An export, once the page is drawn without the selection: the page root
+/// kept alive meanwhile, nothing done if another note was opened
+///
+/// # Safety
+/// `root` a page root.
+unsafe fn export_now(root: &gtk4::Widget, generation: c_uint, svg: bool) {
+    let p = page_of_root(root.as_ptr());
+    if p.is_null() || (*p).closed != 0 || (*p).generation != generation {
+        return;
     }
-    gobject::g_object_unref(job.root.cast());
-    gl::G_SOURCE_REMOVE
+    let Some(dir) = (*p).dir.clone() else {
+        return;
+    };
+    let ext = if svg { "svg" } else { "png" };
+    let export = canvas_doc_export_path(&dir, Some(&gtk4::glib::home_dir()), ext);
+    let name = crate::glib::cstring(&crate::glib::path_bytes(std::path::Path::new(export.file_name().unwrap_or_default())));
+    let text = match canvas_export_picture(&crate::gtk_glue::borrow_c((*p).surface), &export, svg) {
+        Ok(()) => g_strdup_printf(tr_static("Canvas exported to %s"), name.as_ptr()),
+        Err(error) => {
+            let message = crate::glib::cstring(error.message().as_bytes());
+            g_strdup_printf(tr_static("Canvas export failed: %s"), message.as_ptr())
+        }
+    };
+    app_notice((*p).app, text, FALSE);
+    gl::g_free(text.cast());
 }
 
 /// Export to the home folder, once the page is drawn again unselected (the
@@ -345,9 +355,13 @@ unsafe extern "C" fn on_toolbar_export(svg: Gboolean, udata: *mut c_void) {
     }
     canvas_page_deselect(p);
     canvas_page_update_props(p);
-    let job = Box::new(ExportJob { root: gobject::g_object_ref((*p).root.cast()).cast(), generation: (*p).generation,
-                                   svg: svg != 0 });
-    gl::g_idle_add_full(gl::G_PRIORITY_DEFAULT_IDLE, Some(on_export_idle), Box::into_raw(job).cast(), None);
+    let root = crate::gtk_glue::borrow_c((*p).root).clone();
+    let (generation, svg) = ((*p).generation, svg != 0);
+    // SAFETY: the root is held by the idle
+    gtk4::glib::idle_add_local_full(gtk4::glib::Priority::DEFAULT_IDLE, move || {
+        unsafe { export_now(&root, generation, svg) };
+        gtk4::glib::ControlFlow::Break
+    });
 }
 
 unsafe extern "C" fn on_props_lock(udata: *mut c_void) {
@@ -483,15 +497,14 @@ unsafe fn on_zoom_changed(scale: f64, p: *mut CanvasPage) {
     gtk::gtk_button_set_label((*p).zoom_button.cast(), text.as_ptr());
 }
 
-unsafe extern "C" fn on_zoom_clicked(_button: *mut gtk::GtkButton, data: *mut c_void) {
+unsafe fn on_zoom_clicked(data: *mut c_void) {
     let p = data as *mut CanvasPage;
     (*(*p).viewport).zoom_step(0);
     gtk::gtk_widget_grab_focus((*p).surface);
 }
 
-unsafe extern "C" fn on_label_middle_click(gesture: *mut gtk::GtkGestureClick, _n: c_int, _x: f64, _y: f64,
-                                           data: *mut c_void) {
-    gtk::gtk_gesture_set_state(gesture.cast(), gtk::GTK_EVENT_SEQUENCE_CLAIMED);
+unsafe fn on_label_middle_click(gesture: &gtk4::GestureClick, data: *mut c_void) {
+    gesture.set_state(gtk4::EventSequenceState::Claimed);
     let p = data as *mut CanvasPage;
     if (*p).closed == 0 {
         close_page(p);
@@ -506,16 +519,15 @@ unsafe extern "C" fn on_menu_close(child: *mut Widget, _data: *mut c_void) {
 }
 
 /// The tab menu, as for an editor tab: move, close
-unsafe extern "C" fn on_label_right_click(gesture: *mut gtk::GtkGestureClick, _n: c_int, _x: f64, _y: f64,
-                                          data: *mut c_void) {
-    gtk::gtk_gesture_set_state(gesture.cast(), gtk::GTK_EVENT_SEQUENCE_CLAIMED);
+unsafe fn on_label_right_click(gesture: &gtk4::GestureClick, data: *mut c_void) {
+    gesture.set_state(gtk4::EventSequenceState::Claimed);
     let p = data as *mut CanvasPage;
     if (*p).closed == 0 {
         editor_page_show_context_menu((*p).app, (*p).root, (*p).tab_label, Some(on_menu_close), null_mut());
     }
 }
 
-unsafe extern "C" fn on_root_destroy(widget: *mut Widget, data: *mut c_void) {
+unsafe fn on_root_destroy(widget: *mut Widget, data: *mut c_void) {
     let p = data as *mut CanvasPage;
     (*p).closed = TRUE;
     if (*p).save_source != 0 {
@@ -537,11 +549,14 @@ unsafe fn page_new(app: *mut AppData) -> *mut CanvasPage {
     let p = canvas_page_new(app);
     let pd: *mut c_void = p.cast();
 
-    let root = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
-    gtk::gtk_widget_add_css_class(root, c"canvas-page".as_ptr());
-    gtk::gtk_widget_set_hexpand(root, TRUE);
-    gtk::gtk_widget_set_vexpand(root, TRUE);
-    (*p).root = root;
+    // The root stays floating until a notebook takes it
+    let root_ptr = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
+    let root_b: gtk4::glib::translate::Borrowed<gtk4::Box> = gtk4::glib::translate::from_glib_borrow(root_ptr.cast());
+    let root: &gtk4::Box = &root_b;
+    root.add_css_class("canvas-page");
+    root.set_hexpand(true);
+    root.set_vexpand(true);
+    (*p).root = root_ptr;
 
     // Floating tool bar (top) and properties panel (right) over the page
     // SAFETY (each): the page outlives its bars
@@ -574,63 +589,63 @@ unsafe fn page_new(app: *mut AppData) -> *mut CanvasPage {
         on_table_action(action, pd)
     }))));
 
-    (*p).surface = gtk::gtk_fixed_new();
-    gtk::gtk_widget_add_css_class((*p).surface, c"canvas-surface".as_ptr());
-    gtk::gtk_widget_set_focusable((*p).surface, TRUE);
-    gtk::gtk_widget_set_hexpand((*p).surface, TRUE);
-    gtk::gtk_widget_set_vexpand((*p).surface, TRUE);
+    let surface = gtk4::Fixed::new();
+    surface.add_css_class("canvas-surface");
+    surface.set_focusable(true);
+    surface.set_hexpand(true);
+    surface.set_vexpand(true);
+    (*p).surface = surface.upcast_ref::<gtk4::Widget>().as_ptr();
     (*p).rotate = canvas_rotate_new(p).cast();
     // SAFETY: the page outlives its viewport
-    let viewport = CanvasViewport::new(&*crate::gtk_glue::borrow_c((*p).surface),
-                                       Some(Box::new(move |scale| unsafe { on_zoom_changed(scale, p) })));
+    let viewport = CanvasViewport::new(&surface, Some(Box::new(move |scale| unsafe { on_zoom_changed(scale, p) })));
     // The top of the page starts below the floating tool bar
     viewport.set_top_inset(56);
+    let overlay = gtk4::Overlay::new();
+    overlay.set_vexpand(true);
+    overlay.set_child(Some(&viewport.widget()));
     (*p).viewport = Box::into_raw(Box::new(viewport));
-    let overlay = gtk::gtk_overlay_new();
-    gtk::gtk_widget_set_vexpand(overlay, TRUE);
-    gtk::gtk_overlay_set_child(overlay.cast(), gtk4::glib::object::ObjectType::as_ptr(&(*(*p).viewport).widget()));
-    let bar_widget = gtk4::glib::object::ObjectType::as_ptr((*(*p).toolbar).widget());
-    gtk::gtk_widget_set_margin_top(bar_widget, 10);
-    gtk::gtk_widget_set_margin_start(bar_widget, 12);
-    gtk::gtk_widget_set_margin_end(bar_widget, 12);
-    gtk::gtk_overlay_add_overlay(overlay.cast(), bar_widget);
-    let props_widget = gtk4::glib::object::ObjectType::as_ptr(&(*(*p).props).widget());
-    gtk::gtk_widget_set_margin_top(props_widget, 64);
-    gtk::gtk_widget_set_margin_end(props_widget, 12);
-    gtk::gtk_overlay_add_overlay(overlay.cast(), props_widget);
-    gtk::gtk_overlay_add_overlay(overlay.cast(), gtk4::glib::object::ObjectType::as_ptr((*(*p).format_bar).widget()));
-    gtk::gtk_overlay_add_overlay(overlay.cast(), gtk4::glib::object::ObjectType::as_ptr((*(*p).table_bar).widget()));
-    gtk::gtk_box_append(root.cast(), overlay);
+    let bar_widget = (*(*p).toolbar).widget();
+    bar_widget.set_margin_top(10);
+    bar_widget.set_margin_start(12);
+    bar_widget.set_margin_end(12);
+    overlay.add_overlay(bar_widget);
+    let props_widget = (*(*p).props).widget();
+    props_widget.set_margin_top(64);
+    props_widget.set_margin_end(12);
+    overlay.add_overlay(&props_widget);
+    overlay.add_overlay((*(*p).format_bar).widget());
+    overlay.add_overlay((*(*p).table_bar).widget());
+    root.append(&overlay);
 
     // Status bar (bottom): canvas name and zoom
-    let bar = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 8);
-    gtk::gtk_widget_add_css_class(bar, c"canvas-statusbar".as_ptr());
-    (*p).title = gtk::gtk_label_new(null());
-    gtk::gtk_label_set_ellipsize((*p).title.cast(), gtk4::pango::ffi::PANGO_ELLIPSIZE_END);
-    gtk::gtk_label_set_xalign((*p).title.cast(), 0.0);
-    gtk::gtk_widget_set_hexpand((*p).title, TRUE);
-    gtk::gtk_box_append(bar.cast(), (*p).title);
-    (*p).zoom_button = gtk::gtk_button_new_with_label(c"100%".as_ptr());
-    gtk::gtk_widget_add_css_class((*p).zoom_button, c"flat".as_ptr());
-    gtk::gtk_widget_set_tooltip_text((*p).zoom_button,
-                                     tr_static("Zoom: Ctrl+Wheel, Ctrl+= / Ctrl+-; Click: 100% (Ctrl+0)"));
-    type Clicked = unsafe extern "C" fn(*mut gtk::GtkButton, *mut c_void);
-    connect((*p).zoom_button.cast(), c"clicked", on_zoom_clicked as Clicked, pd);
-    gtk::gtk_box_append(bar.cast(), (*p).zoom_button);
-    gtk::gtk_box_append(root.cast(), bar);
+    let bar = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    bar.add_css_class("canvas-statusbar");
+    let title = gtk4::Label::new(None);
+    title.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    title.set_xalign(0.0);
+    title.set_hexpand(true);
+    bar.append(&title);
+    (*p).title = title.upcast_ref::<gtk4::Widget>().as_ptr();
+    let zoom = gtk4::Button::with_label("100%");
+    zoom.add_css_class("flat");
+    zoom.set_tooltip_text(Some(&tr("Zoom: Ctrl+Wheel, Ctrl+= / Ctrl+-; Click: 100% (Ctrl+0)").to_string_lossy()));
+    // SAFETY (each handler below): the page lives as long as its root
+    zoom.connect_clicked(move |_| unsafe { on_zoom_clicked(pd) });
+    bar.append(&zoom);
+    (*p).zoom_button = zoom.upcast_ref::<gtk4::Widget>().as_ptr();
+    root.append(&bar);
 
     canvas_drag_attach(p);
     canvas_menu_attach(p);
-    canvas_keys_attach(p, root);
+    canvas_keys_attach(p, root_ptr);
 
-    gobject::g_object_set_data_full(root.cast(), CANVAS_PAGE_KEY.as_ptr(), pd, Some(page_free));
-    type RootSignal = unsafe extern "C" fn(*mut Widget, *mut c_void);
-    connect(root.cast(), c"destroy", on_root_destroy as RootSignal, pd);
-    connect(root.cast(), c"map", on_root_map as RootSignal, pd);
+    gobject::g_object_set_data_full(root_ptr.cast(), CANVAS_PAGE_KEY.as_ptr(), pd, Some(page_free));
+    root.connect_destroy(move |w| unsafe { on_root_destroy(w.upcast_ref::<gtk4::Widget>().as_ptr(), pd) });
+    root.connect_map(move |w| unsafe { on_root_map(w.upcast_ref::<gtk4::Widget>().as_ptr(), pd) });
     if (*app).canvas_pages.is_null() {
         (*app).canvas_pages = gl::g_ptr_array_new().cast();
     }
-    gl::g_ptr_array_add((*app).canvas_pages.cast(), root.cast());
+    gl::g_ptr_array_add((*app).canvas_pages.cast(), root_ptr.cast());
 
     // Tab: the canvas name; a right click opens its menu, a middle click closes it
     (*p).tab_label = gobject::g_object_ref_sink(icon_label_new(c"document-edit".as_ptr(), c"Canvas".as_ptr()).cast())
@@ -639,15 +654,15 @@ unsafe fn page_new(app: *mut AppData) -> *mut CanvasPage {
     gtk::gtk_label_set_ellipsize(text.cast(), gtk4::pango::ffi::PANGO_ELLIPSIZE_END);
     gtk::gtk_label_set_max_width_chars(text.cast(), TAB_MAX_CHARS);
     gobject::g_object_set_data((*p).tab_label.cast(), TAB_TEXT_KEY.as_ptr(), text.cast());
-    type Click = unsafe extern "C" fn(*mut gtk::GtkGestureClick, c_int, f64, f64, *mut c_void);
-    let mclick = gtk::gtk_gesture_click_new();
-    gtk::gtk_gesture_single_set_button(mclick.cast(), gdk::GDK_BUTTON_MIDDLE as c_uint);
-    connect(mclick.cast(), c"released", on_label_middle_click as Click, pd);
-    gtk::gtk_widget_add_controller((*p).tab_label, mclick.cast());
-    let rclick = gtk::gtk_gesture_click_new();
-    gtk::gtk_gesture_single_set_button(rclick.cast(), gdk::GDK_BUTTON_SECONDARY as c_uint);
-    connect(rclick.cast(), c"pressed", on_label_right_click as Click, pd);
-    gtk::gtk_widget_add_controller((*p).tab_label, rclick.cast());
+    let tab_label = crate::gtk_glue::borrow_c((*p).tab_label);
+    let mclick = gtk4::GestureClick::new();
+    mclick.set_button(gtk4::gdk::BUTTON_MIDDLE);
+    mclick.connect_released(move |g, _, _, _| unsafe { on_label_middle_click(g, pd) });
+    tab_label.add_controller(mclick);
+    let rclick = gtk4::GestureClick::new();
+    rclick.set_button(gtk4::gdk::BUTTON_SECONDARY);
+    rclick.connect_pressed(move |g, _, _, _| unsafe { on_label_right_click(g, pd) });
+    tab_label.add_controller(rclick);
     p
 }
 
