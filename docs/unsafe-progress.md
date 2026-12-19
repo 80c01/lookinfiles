@@ -263,3 +263,39 @@ Progress = the share of `unsafe` + raw pointers gone from the 140 modules of lay
 | workspace/layout_store.rs | 39 | 0 | 149 | 0 | safe |
 | workspace/session_store.rs | 23 | 0 | 88 | 0 | safe |
 | workspace/tab_tree.rs | 13 | 0 | 24 | 0 | safe |
+
+## Step 5: widgets and features (layers 2 to 5): 0.0 %
+
+Progress = the share of `unsafe` + raw pointers gone from the 327 modules above layer 1 since the crates of step 5 came in (27799 then, 27799 now). 9 modules are fully safe.
+
+| directory | modules | safe | unsafe + raw ptr start | now |
+|---|---:|---:|---:|---:|
+| app/ | 2 | 0 | 109 | 109 |
+| canvas/ | 26 | 0 | 1874 | 1874 |
+| chrome/ | 13 | 0 | 1817 | 1817 |
+| clock/ | 1 | 0 | 199 | 199 |
+| code/ | 32 | 0 | 2978 | 2978 |
+| core/ | 23 | 1 | 2028 | 2028 |
+| debug/ | 8 | 0 | 1160 | 1160 |
+| diskuse/ | 7 | 0 | 761 | 761 |
+| editor/ | 25 | 1 | 2646 | 2646 |
+| explorer/ | 24 | 0 | 1914 | 1914 |
+| formats/ | 2 | 0 | 42 | 42 |
+| games/ | 11 | 2 | 468 | 468 |
+| git/ | 12 | 1 | 1219 | 1219 |
+| jupyter/ | 12 | 0 | 1122 | 1122 |
+| latex/ | 2 | 0 | 148 | 148 |
+| media/ | 13 | 0 | 1003 | 1003 |
+| notes/ | 4 | 0 | 359 | 359 |
+| office/ | 2 | 2 | 0 | 0 |
+| org/ | 3 | 0 | 110 | 110 |
+| preview/ | 28 | 0 | 2357 | 2357 |
+| search/ | 11 | 0 | 1089 | 1089 |
+| sysmon/ | 3 | 0 | 310 | 310 |
+| tasks/ | 6 | 0 | 553 | 553 |
+| terminal/ | 6 | 0 | 741 | 741 |
+| theme/ | 5 | 1 | 244 | 244 |
+| tools/ | 2 | 1 | 14 | 14 |
+| vim/ | 14 | 0 | 405 | 405 |
+| widgets/ | 19 | 0 | 1493 | 1493 |
+| workspace/ | 11 | 0 | 636 | 636 |

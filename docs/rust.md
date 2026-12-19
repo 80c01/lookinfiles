@@ -83,7 +83,7 @@ when only the main thread uses it) and `transmute`, and compares them with
   `String`, `Vec`, `Result`), never a raw pointer. A module with nothing of
   the kind starts with `#![forbid(unsafe_code)]`.
 - The progress of the reduction (whole code, `MainThreadCell` statics, file
-  parsers, layer 1) is in [unsafe-progress.md](unsafe-progress.md), rewritten by
+  parsers, layer 1, the layers above) is in [unsafe-progress.md](unsafe-progress.md), rewritten by
   `make unsafe-baseline`.
 
 

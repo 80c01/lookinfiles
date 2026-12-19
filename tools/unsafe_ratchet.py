@@ -44,6 +44,9 @@ PARSER_DIRS = ("formats", "office", "markup", "mail", "org")
 # Step 4: the layer 1 modules (docs/architecture.md, "1. Foundation"), from
 # the state at the end of step 3
 STEP4_REV = "19b7d485"
+# Step 5: the modules above layer 1 (features, chrome, entry point: widgets
+# through gtk4-rs), from the state once the crates were in
+STEP5_REV = "7f5f966a"
 
 
 def strip(src):
@@ -228,6 +231,23 @@ def layer1_modules():
     return sorted(p for n in set(names) for p in files.get(n, []))
 
 
+def step5_modules():
+    """The modules of rust/lookin/src/<dir>/ that are neither layer 1 nor
+    file parsers (the files of the crate root are its FFI glue)"""
+    done = set(layer1_modules()) | set(parser_modules())
+    out = []
+    src = os.path.join(ROOT, "rust", "lookin", "src")
+    for d in sorted(os.listdir(src)):
+        if not os.path.isdir(os.path.join(src, d)):
+            continue
+        for root, _, fs in os.walk(os.path.join(src, d)):
+            for f in fs:
+                p = os.path.relpath(os.path.join(root, f), ROOT)
+                if f.endswith(".rs") and p not in done:
+                    out.append(p)
+    return sorted(out)
+
+
 def pct(done, total):
     return 100.0 if total == 0 else 100.0 * done / total
 
@@ -283,6 +303,26 @@ def progress():
         a, b = s4.get(p, zero), now.get(p, zero)
         mark = "safe" if p in safe else ("" if (b[U], b[R]) == (a[U], a[R]) else "in progress")
         lines.append(f"| {p[len('rust/lookin/src/'):]} | {a[U]} | {b[U]} | {a[R]} | {b[R]} | {mark} |")
+    # Step 5
+    s5 = load_rev(STEP5_REV)
+    mods = step5_modules()
+    w0 = sum(s5.get(p, zero)[U] + s5.get(p, zero)[R] for p in mods)
+    w1 = sum(now.get(p, zero)[U] + now.get(p, zero)[R] for p in mods)
+    safe = [p for p in mods if now.get(p, zero)[U] == 0 and now.get(p, zero)[R] == 0]
+    lines += ["", f"## Step 5: widgets and features (layers 2 to 5): {pct(w0 - w1, w0):.1f} %", "",
+              f"Progress = the share of `unsafe` + raw pointers gone from the {len(mods)} modules above layer 1 "
+              f"since the crates of step 5 came in ({w0} then, {w1} now). {len(safe)} modules are fully safe.", "",
+              "| directory | modules | safe | unsafe + raw ptr start | now |", "|---|---:|---:|---:|---:|"]
+    dirs = {}
+    for p in mods:
+        d = p.split("/")[3]
+        e = dirs.setdefault(d, [0, 0, 0, 0])
+        e[0] += 1
+        e[1] += p in safe
+        e[2] += s5.get(p, zero)[U] + s5.get(p, zero)[R]
+        e[3] += now.get(p, zero)[U] + now.get(p, zero)[R]
+    for d, (n, sf, a, b) in sorted(dirs.items()):
+        lines.append(f"| {d}/ | {n} | {sf} | {a} | {b} |")
     with open(PROGRESS, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
     return 0
