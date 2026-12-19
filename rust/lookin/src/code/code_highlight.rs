@@ -3,30 +3,26 @@
 //! other places in the file are marked (tag "code-occurrence"); a ready
 //! server giving documentHighlightProvider says which ones, otherwise (or
 //! when it fails) the same whole word. An edit clears them.
-//!
-//! Written on the C API of GTK, as the C was.
 
-use crate::code::code_intel::{code_intel_byte_index, code_intel_cancel, code_intel_provides, code_intel_request,
+use crate::code::code_intel::{code_intel_byte_index, code_intel_cancel, code_intel_provides, code_intel_request_with,
                               code_intel_server_column, CODE_INTEL_READY};
 use crate::code::code_nav::code_nav_is_code;
-use crate::formats::json_view::JsonValue;
 use crate::code::code_symbol::{code_is_word_char, code_lang_from_name, code_word_at};
 use crate::code::lsp_highlight::lsp_highlight_parse;
 use crate::code::lsp_protocol::lsp_params_position;
 use crate::core::app_types::{AppData, EditorTab};
+use crate::formats::json_view::JsonValue;
 use crate::theme::text_tags::{text_tag_create, TagVal};
-use gtk4::ffi as gtk;
-use gtk4::glib::ffi as gffi;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::{null, null_mut};
+use gtk4::glib::translate::from_glib_none;
+use gtk4::prelude::*;
+use gtk4::{glib, TextBuffer, TextIter};
+use std::cell::RefCell;
+use std::ffi::{c_int, c_uint, CStr};
+use std::rc::{Rc, Weak};
+use std::time::Duration;
 
-type Widget = gtk::GtkWidget;
-type Gboolean = gffi::gboolean;
-const FALSE: Gboolean = 0;
-
-const HIGHLIGHT_KEY: &CStr = c"code-highlight";
-const HIGHLIGHT_DELAY_MS: c_uint = 250;
+const HIGHLIGHT_KEY: &str = "code-highlight";
+const HIGHLIGHT_DELAY: Duration = Duration::from_millis(250);
 const HIGHLIGHT_MAX_CHARS: c_int = 2 * 1024 * 1024;
 const HIGHLIGHT_TAG: &CStr = c"code-occurrence";
 const PROVIDER: &CStr = c"documentHighlightProvider";
@@ -34,32 +30,32 @@ const PROVIDER: &CStr = c"documentHighlightProvider";
 struct Highlight {
     app: *mut AppData,
     tab: *mut EditorTab,
-    timer: c_uint,
-    serial: c_uint,   // of the latest lookup: older answers are dropped
-    request: i64,     // the server request running, or 0
-    shown: bool,      // the tag is applied
-    line: c_int,      // the word last looked up (byte indexes), line -1: none
+    buffer: TextBuffer,
+    timer: Option<glib::SourceId>,
+    serial: c_uint,  // of the latest lookup: older answers are dropped
+    request: i64,    // the server request running, or 0
+    shown: bool,     // the tag is applied
+    line: c_int,     // the word last looked up (byte indexes), line -1: none
     start: c_int,
     end: c_int,
+    handlers: Vec<glib::SignalHandlerId>, // on the buffer
+    destroy_handler: Option<glib::SignalHandlerId>, // on the view
 }
 
-struct Lookup {
-    view: gobject::GWeakRef,
-    serial: c_uint,
-    word: *mut c_char,
-}
+type H = Rc<RefCell<Highlight>>;
 
-unsafe fn highlight_of(tab: *mut EditorTab) -> *mut Highlight {
+/// The view of tab, if it has one
+unsafe fn view_of(tab: *mut EditorTab) -> Option<gtk4::Widget> {
     if tab.is_null() || (*tab).view.is_null() {
-        return null_mut();
+        return None;
     }
-    gobject::g_object_get_data((*tab).view.cast(), HIGHLIGHT_KEY.as_ptr()) as *mut Highlight
+    Some(from_glib_none((*tab).view))
 }
 
-unsafe extern "C" fn lookup_free(p: *mut c_void) {
-    let mut l = Box::from_raw(p as *mut Lookup);
-    gobject::g_weak_ref_clear(&mut l.view);
-    gffi::g_free(l.word.cast());
+/// The Highlight of a view
+fn highlight_of(view: &gtk4::Widget) -> Option<H> {
+    // SAFETY: only code_highlight_attach() sets this key, to an H
+    unsafe { view.data::<H>(HIGHLIGHT_KEY).map(|h| h.as_ref().clone()) }
 }
 
 unsafe fn cancel_request(h: &mut Highlight) {
@@ -69,220 +65,203 @@ unsafe fn cancel_request(h: &mut Highlight) {
     h.request = 0;
 }
 
-unsafe fn clear(h: &mut Highlight) {
-    h.serial = h.serial.wrapping_add(1);
-    cancel_request(h);
-    h.line = -1;
-    if !h.shown {
-        return;
-    }
-    let buf = (*h.tab).buffer;
-    let mut s: gtk::GtkTextIter = std::mem::zeroed();
-    let mut e: gtk::GtkTextIter = std::mem::zeroed();
-    gtk::gtk_text_buffer_get_bounds(buf, &mut s, &mut e);
-    gtk::gtk_text_buffer_remove_tag_by_name(buf, HIGHLIGHT_TAG.as_ptr(), &s, &e);
-    h.shown = false;
+/// Forget the lookup; unmark (without a borrow: the buffer emits signals)
+unsafe fn clear(h: &H) {
+    let buf = {
+        let mut hm = h.borrow_mut();
+        hm.serial = hm.serial.wrapping_add(1);
+        cancel_request(&mut hm);
+        hm.line = -1;
+        if !hm.shown {
+            return;
+        }
+        hm.shown = false;
+        hm.buffer.clone()
+    };
+    let (s, e) = buf.bounds();
+    buf.remove_tag_by_name(HIGHLIGHT_TAG.to_str().unwrap_or_default(), &s, &e);
 }
 
-unsafe fn ensure_tag(buf: *mut gtk::GtkTextBuffer) {
-    if gtk::gtk_text_tag_table_lookup(gtk::gtk_text_buffer_get_tag_table(buf), HIGHLIGHT_TAG.as_ptr()).is_null() {
-        text_tag_create(&gtk4::glib::translate::from_glib_none(buf), Some(HIGHLIGHT_TAG), false,
-                        &[(c"background", TagVal::S(c"@editor_occurrence"))]);
+fn ensure_tag(buf: &TextBuffer) {
+    if buf.tag_table().lookup(HIGHLIGHT_TAG.to_str().unwrap_or_default()).is_none() {
+        text_tag_create(buf, Some(HIGHLIGHT_TAG), false, &[(c"background", TagVal::S(c"@editor_occurrence"))]);
     }
 }
 
-/// Every whole word equal to word
-unsafe fn highlight_words(h: &mut Highlight, word: *const c_char) {
-    let buf = (*h.tab).buffer;
-    let lang = code_lang_from_name(crate::glib::cstr((*h.tab).path).unwrap_or_default());
+/// Every whole word equal to word; whether one was marked
+fn highlight_words(buf: &TextBuffer, lang: c_int, word: &str) -> bool {
     ensure_tag(buf);
-    let mut from: gtk::GtkTextIter = std::mem::zeroed();
-    let mut ms: gtk::GtkTextIter = std::mem::zeroed();
-    let mut me: gtk::GtkTextIter = std::mem::zeroed();
-    gtk::gtk_text_buffer_get_start_iter(buf, &mut from);
-    while gtk::gtk_text_iter_forward_search(&from, word, gtk::GTK_TEXT_SEARCH_TEXT_ONLY, &mut ms, &mut me, null())
-          != FALSE
-    {
+    let mut shown = false;
+    let mut from = buf.start_iter();
+    while let Some((ms, me)) = from.forward_search(word, gtk4::TextSearchFlags::TEXT_ONLY, None) {
         let mut before = ms;
-        let start_ok = gtk::gtk_text_iter_backward_char(&mut before) == FALSE
-                       || !code_is_word_char(lang, gtk::gtk_text_iter_get_char(&before));
-        let end_ok =
-            gtk::gtk_text_iter_is_end(&me) != FALSE || !code_is_word_char(lang, gtk::gtk_text_iter_get_char(&me));
+        let start_ok = !before.backward_char() || !code_is_word_char(lang, before.char() as u32);
+        let end_ok = me.is_end() || !code_is_word_char(lang, me.char() as u32);
         if start_ok && end_ok {
-            gtk::gtk_text_buffer_apply_tag_by_name(buf, HIGHLIGHT_TAG.as_ptr(), &ms, &me);
-            h.shown = true;
+            buf.apply_tag_by_name(HIGHLIGHT_TAG.to_str().unwrap_or_default(), &ms, &me);
+            shown = true;
         }
         from = me;
     }
+    shown
 }
 
-/// The iter at a byte index of line, clamped to the line; FALSE past the end
-unsafe fn iter_at(buf: *mut gtk::GtkTextBuffer, it: &mut gtk::GtkTextIter, line: c_int, index: c_int) -> bool {
-    if line >= gtk::gtk_text_buffer_get_line_count(buf) {
-        return false;
+/// The iter at a byte index of line, clamped to the line; None past the end
+fn iter_at(buf: &TextBuffer, line: c_int, index: c_int) -> Option<TextIter> {
+    if line >= buf.line_count() {
+        return None;
     }
-    gtk::gtk_text_buffer_get_iter_at_line(buf, it, line);
-    let mut end = *it;
-    if gtk::gtk_text_iter_ends_line(&end) == FALSE {
-        gtk::gtk_text_iter_forward_to_line_end(&mut end);
+    let mut end = buf.iter_at_line(line)?;
+    if !end.ends_line() {
+        end.forward_to_line_end();
     }
-    let len = gtk::gtk_text_iter_get_line_index(&end);
-    gtk::gtk_text_buffer_get_iter_at_line_index(buf, it, line, index.clamp(0, len));
-    true
+    buf.iter_at_line_index(line, index.clamp(0, end.line_index()))
 }
 
-/// The Highlight of the view a lookup was made for, NULL when gone
-unsafe fn lookup_highlight(l: &mut Lookup) -> *mut Highlight {
-    let view = gobject::g_weak_ref_get(&mut l.view);
-    if view.is_null() {
-        return null_mut();
-    }
-    let h = gobject::g_object_get_data(view, HIGHLIGHT_KEY.as_ptr()) as *mut Highlight;
-    gobject::g_object_unref(view);
-    h
+/// The language of the file of tab
+unsafe fn lang_of(tab: *mut EditorTab) -> c_int {
+    code_lang_from_name(crate::glib::cstr((*tab).path).unwrap_or_default())
 }
 
-unsafe extern "C" fn on_server_highlights(app: *mut AppData, tab: *mut EditorTab, result: *const JsonValue,
-                                          utf8: Gboolean, data: *mut c_void) {
-    let l = &mut *(data as *mut Lookup);
-    let h = lookup_highlight(l);
-    if h.is_null() || (*h).tab != tab || l.serial != (*h).serial {
-        return;
-    }
-    let h = &mut *h;
-    h.request = 0;
-    let Some(places) = lsp_highlight_parse(result.as_ref()) else {
-        highlight_words(h, l.word); // the server failed: whole words
+unsafe fn on_server_highlights(app: *mut AppData, tab: *mut EditorTab, result: Option<&JsonValue>, utf8: bool,
+                               weak: &Weak<RefCell<Highlight>>, serial: c_uint, word: &str) {
+    let Some(h) = weak.upgrade() else { return };
+    let buf = {
+        let mut hm = h.borrow_mut();
+        if hm.tab != tab || serial != hm.serial {
+            return;
+        }
+        hm.request = 0;
+        hm.buffer.clone()
+    };
+    let Some(places) = lsp_highlight_parse(result) else {
+        // The server failed: whole words
+        let shown = highlight_words(&buf, lang_of(tab), word);
+        h.borrow_mut().shown |= shown;
         return;
     };
-    let buf = (*tab).buffer;
-    ensure_tag(buf);
+    ensure_tag(&buf);
     for p in &places {
-        let mut s: gtk::GtkTextIter = std::mem::zeroed();
-        let mut e: gtk::GtkTextIter = std::mem::zeroed();
-        if !iter_at(buf, &mut s, p.line, code_intel_byte_index(app, (*tab).path, p.line, p.column, utf8))
-           || !iter_at(buf, &mut e, p.end_line, code_intel_byte_index(app, (*tab).path, p.end_line, p.end_column, utf8))
-           || gtk::gtk_text_iter_compare(&s, &e) >= 0
-        {
+        let byte = |line, column| code_intel_byte_index(app, (*tab).path, line, column, utf8 as glib::ffi::gboolean);
+        let (Some(s), Some(e)) = (iter_at(&buf, p.line, byte(p.line, p.column)),
+                                  iter_at(&buf, p.end_line, byte(p.end_line, p.end_column)))
+        else {
+            continue;
+        };
+        if s >= e {
             continue;
         }
-        gtk::gtk_text_buffer_apply_tag_by_name(buf, HIGHLIGHT_TAG.as_ptr(), &s, &e);
-        h.shown = true;
+        buf.apply_tag_by_name(HIGHLIGHT_TAG.to_str().unwrap_or_default(), &s, &e);
+        h.borrow_mut().shown = true;
     }
 }
 
-unsafe extern "C" fn highlight_params(app: *mut AppData, _tab: *mut EditorTab, path: *const c_char, utf8: Gboolean,
-                                      data: *mut c_void) -> *mut c_char {
-    let l = &mut *(data as *mut Lookup);
-    let h = lookup_highlight(l);
-    if h.is_null() || (*h).line < 0 {
-        return null_mut();
+/// The identifier at the cursor: (line, start, end, word)
+unsafe fn word_at_cursor(h: &Highlight) -> Option<(c_int, c_int, c_int, String)> {
+    let buf = &h.buffer;
+    let it = buf.iter_at_mark(&buf.get_insert());
+    if buf.has_selection() || buf.char_count() >= HIGHLIGHT_MAX_CHARS || code_nav_is_code(h.tab) == 0 {
+        return None;
     }
-    let h = &*h;
-    let column = code_intel_server_column(app, path, h.line, h.start, utf8);
-    crate::glib::strdup(&lsp_params_position(crate::glib::cstr(path).unwrap_or_default(), h.line, column, -1))
+    let mut s = it;
+    s.set_line_offset(0);
+    let mut e = s;
+    if !e.ends_line() {
+        e.forward_to_line_end();
+    }
+    let text = s.slice(&e);
+    let (ws, we) = code_word_at(text.as_bytes(), it.line_index(), lang_of(h.tab))?;
+    Some((it.line(), ws, we, text[ws as usize..we as usize].to_string()))
 }
 
-unsafe extern "C" fn on_timer(data: *mut c_void) -> Gboolean {
-    let h = &mut *(data as *mut Highlight);
-    h.timer = 0;
-    let buf = (*h.tab).buffer;
-    let mut it: gtk::GtkTextIter = std::mem::zeroed();
-    gtk::gtk_text_buffer_get_iter_at_mark(buf, &mut it, gtk::gtk_text_buffer_get_insert(buf));
-    let mut word: *mut c_char = null_mut();
-    let line = gtk::gtk_text_iter_get_line(&it);
-    let (mut ws, mut we) = (0, 0);
-    if gtk::gtk_text_buffer_get_has_selection(buf) == FALSE
-       && gtk::gtk_text_buffer_get_char_count(buf) < HIGHLIGHT_MAX_CHARS
-       && code_nav_is_code(h.tab) != FALSE
-    {
-        let mut s = it;
-        gtk::gtk_text_iter_set_line_offset(&mut s, 0);
-        let mut e = s;
-        if gtk::gtk_text_iter_ends_line(&e) == FALSE {
-            gtk::gtk_text_iter_forward_to_line_end(&mut e);
-        }
-        let text = gtk::gtk_text_iter_get_slice(&s, &e);
-        let lang = code_lang_from_name(crate::glib::cstr((*h.tab).path).unwrap_or_default());
-        if let Some((s, e)) = code_word_at(crate::glib::cstr(text).unwrap_or_default(), gtk::gtk_text_iter_get_line_index(&it), lang) {
-            (ws, we) = (s, e);
-            word = gffi::g_strndup(text.add(ws as usize), (we - ws) as usize);
-        }
-        gffi::g_free(text.cast());
-    }
+unsafe fn on_timer(h: &H) {
+    let (found, line) = {
+        let mut hm = h.borrow_mut();
+        hm.timer = None;
+        let line = hm.buffer.iter_at_mark(&hm.buffer.get_insert()).line();
+        (word_at_cursor(&hm), line)
+    };
     // Still in the word looked up, with no edit since: nothing changes
-    if !word.is_null() && h.line == line && h.start == ws && h.end == we {
-        gffi::g_free(word.cast());
-        return gffi::G_SOURCE_REMOVE;
+    if let Some((_, ws, we, _)) = &found {
+        let hm = h.borrow();
+        if hm.line == line && hm.start == *ws && hm.end == *we {
+            return;
+        }
     }
     clear(h);
-    if word.is_null() {
-        return gffi::G_SOURCE_REMOVE;
+    let Some((_, ws, we, word)) = found else { return };
+    let (app, tab, serial, buf) = {
+        let mut hm = h.borrow_mut();
+        hm.line = line;
+        hm.start = ws;
+        hm.end = we;
+        (hm.app, hm.tab, hm.serial, hm.buffer.clone())
+    };
+    let mut request = 0;
+    if code_intel_provides(app, tab, CODE_INTEL_READY, PROVIDER.as_ptr()) != 0 {
+        let params = |path: &CStr, utf8: bool| {
+            let column = code_intel_server_column(app, path.as_ptr(), line, ws, utf8 as glib::ffi::gboolean);
+            Some(lsp_params_position(path.to_bytes(), line, column, -1))
+        };
+        let weak = Rc::downgrade(h);
+        let looked_up = word.clone();
+        // SAFETY: code_intel answers with the app and an open tab
+        let func = Box::new(move |app, tab, result: Option<&JsonValue>, utf8| unsafe {
+            on_server_highlights(app, tab, result, utf8, &weak, serial, &looked_up)
+        });
+        request = code_intel_request_with(app, tab, CODE_INTEL_READY, Some(PROVIDER),
+                                          c"textDocument/documentHighlight", params, func);
+        h.borrow_mut().request = request;
     }
-    h.line = line;
-    h.start = ws;
-    h.end = we;
-    if code_intel_provides(h.app, h.tab, CODE_INTEL_READY, PROVIDER.as_ptr()) != FALSE {
-        let l = Box::into_raw(Box::new(Lookup { view: std::mem::zeroed(), serial: h.serial, word: gffi::g_strdup(word) }));
-        gobject::g_weak_ref_init(&mut (*l).view, (*h.tab).view.cast());
-        h.request = code_intel_request(h.app, h.tab, CODE_INTEL_READY, PROVIDER.as_ptr(),
-                                       c"textDocument/documentHighlight".as_ptr(), Some(highlight_params),
-                                       Some(on_server_highlights), l.cast(), Some(lookup_free));
+    if request == 0 {
+        let shown = highlight_words(&buf, lang_of(tab), &word);
+        h.borrow_mut().shown |= shown;
     }
-    if h.request == 0 {
-        highlight_words(h, word);
-    }
-    gffi::g_free(word.cast());
-    gffi::G_SOURCE_REMOVE
 }
 
-unsafe fn schedule(h: *mut Highlight) {
-    if (*h).timer != 0 {
-        gffi::g_source_remove((*h).timer);
+fn schedule(h: &H) {
+    let weak = Rc::downgrade(h);
+    let timer = glib::timeout_add_local_once(HIGHLIGHT_DELAY, move || {
+        if let Some(h) = weak.upgrade() {
+            // SAFETY: the tab lives as long as its view (and its Highlight)
+            unsafe { on_timer(&h) };
+        }
+    });
+    let old = h.borrow_mut().timer.replace(timer);
+    if let Some(old) = old {
+        old.remove();
     }
-    (*h).timer = gffi::g_timeout_add(HIGHLIGHT_DELAY_MS, Some(on_timer), h.cast());
 }
 
 /// An edit may make or break occurrences, and moves them: look again
-unsafe fn on_edit(h: *mut Highlight) {
-    if (*h).line < 0 && !(*h).shown {
+unsafe fn on_edit(h: &H) {
+    let idle = {
+        let hm = h.borrow();
+        hm.line < 0 && !hm.shown
+    };
+    if idle {
         return;
     }
-    clear(&mut *h);
+    clear(h);
     schedule(h);
 }
 
-unsafe extern "C" fn on_insert_text(_buffer: *mut gtk::GtkTextBuffer, _at: *mut gtk::GtkTextIter, _text: *mut c_char,
-                                    _len: c_int, data: *mut c_void) {
-    on_edit(data.cast());
-}
-
-unsafe extern "C" fn on_delete_range(_buffer: *mut gtk::GtkTextBuffer, _s: *mut gtk::GtkTextIter,
-                                     _e: *mut gtk::GtkTextIter, data: *mut c_void) {
-    on_edit(data.cast());
-}
-
-unsafe extern "C" fn on_cursor_moved(_buffer: *mut gobject::GObject, _pspec: *mut gobject::GParamSpec, data: *mut c_void) {
-    let h = data as *mut Highlight;
-    if (*(*h).tab).view_passive != FALSE {
-        return; // another view of the split file moved it
+/// The view is going: stop, disconnect, forget its Highlight
+unsafe fn on_view_destroy(view: &gtk4::Widget) {
+    // SAFETY: only code_highlight_attach() sets this key, to an H
+    let Some(h) = view.steal_data::<H>(HIGHLIGHT_KEY) else { return };
+    let mut hm = h.borrow_mut();
+    if let Some(timer) = hm.timer.take() {
+        timer.remove();
     }
-    schedule(h);
-}
-
-unsafe extern "C" fn on_view_destroy(view: *mut Widget, data: *mut c_void) {
-    let h = &mut *(data as *mut Highlight);
-    if h.timer != 0 {
-        gffi::g_source_remove(h.timer);
+    cancel_request(&mut hm);
+    hm.serial = hm.serial.wrapping_add(1);
+    for id in std::mem::take(&mut hm.handlers) {
+        hm.buffer.disconnect(id);
     }
-    h.timer = 0;
-    cancel_request(h);
-    h.serial = h.serial.wrapping_add(1);
-    gobject::g_signal_handlers_disconnect_matched((*h.tab).buffer.cast(), gobject::G_SIGNAL_MATCH_DATA, 0, 0, null_mut(),
-                                                  null_mut(), data);
-    gobject::g_signal_handlers_disconnect_matched(view.cast(), gobject::G_SIGNAL_MATCH_FUNC | gobject::G_SIGNAL_MATCH_DATA,
-                                                  0, 0, null_mut(), on_view_destroy as *mut c_void, data);
-    gobject::g_object_set_data(view.cast(), HIGHLIGHT_KEY.as_ptr(), null_mut()); // frees h
+    if let Some(id) = hm.destroy_handler.take() {
+        view.disconnect(id);
+    }
 }
 
 /// Stop marking the occurrences in tab (its view is going)
@@ -290,26 +269,10 @@ unsafe extern "C" fn on_view_destroy(view: *mut Widget, data: *mut c_void) {
 /// # Safety
 /// `tab` is NULL or an editor tab.
 pub unsafe extern "C" fn code_highlight_detach(tab: *mut EditorTab) {
-    let h = highlight_of(tab);
-    if !h.is_null() {
-        on_view_destroy((*tab).view, h.cast());
+    if let Some(view) = view_of(tab) {
+        on_view_destroy(&view);
     }
 }
-
-unsafe extern "C" fn highlight_free(data: *mut c_void) {
-    drop(Box::from_raw(data as *mut Highlight));
-}
-
-unsafe fn connect(object: *mut c_void, signal: &CStr, handler: *const (), data: *mut c_void, after: bool) {
-    let handler = std::mem::transmute::<*const (), unsafe extern "C" fn()>(handler);
-    gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(handler), data, None,
-                                   if after { gobject::G_CONNECT_AFTER } else { 0 });
-}
-
-type DestroyHandler = unsafe extern "C" fn(*mut Widget, *mut c_void);
-type InsertHandler = unsafe extern "C" fn(*mut gtk::GtkTextBuffer, *mut gtk::GtkTextIter, *mut c_char, c_int, *mut c_void);
-type DeleteHandler = unsafe extern "C" fn(*mut gtk::GtkTextBuffer, *mut gtk::GtkTextIter, *mut gtk::GtkTextIter, *mut c_void);
-type NotifyHandler = unsafe extern "C" fn(*mut gobject::GObject, *mut gobject::GParamSpec, *mut c_void);
 
 /// Mark the occurrences of the identifier at the cursor of tab (once per
 /// view)
@@ -317,15 +280,41 @@ type NotifyHandler = unsafe extern "C" fn(*mut gobject::GObject, *mut gobject::G
 /// # Safety
 /// `app` is the application's data; `tab` is NULL or an editor tab.
 pub unsafe extern "C" fn code_highlight_attach(app: *mut AppData, tab: *mut EditorTab) {
-    if tab.is_null() || (*tab).view.is_null() || (*tab).buffer.is_null() || !highlight_of(tab).is_null() {
+    let Some(view) = view_of(tab) else { return };
+    if (*tab).buffer.is_null() || highlight_of(&view).is_some() {
         return;
     }
-    let h = Box::into_raw(Box::new(Highlight { app, tab, timer: 0, serial: 0, request: 0, shown: false, line: -1, start: 0,
-                                               end: 0 }));
-    gobject::g_object_set_data_full((*tab).view.cast(), HIGHLIGHT_KEY.as_ptr(), h.cast(), Some(highlight_free));
-    connect((*tab).view.cast(), c"destroy", on_view_destroy as DestroyHandler as *const (), h.cast(), false);
-    connect((*tab).buffer.cast(), c"insert-text", on_insert_text as InsertHandler as *const (), h.cast(), true);
-    connect((*tab).buffer.cast(), c"delete-range", on_delete_range as DeleteHandler as *const (), h.cast(), true);
-    connect((*tab).buffer.cast(), c"notify::cursor-position", on_cursor_moved as NotifyHandler as *const (), h.cast(),
-            false);
+    let buffer: TextBuffer = from_glib_none((*tab).buffer);
+    let h: H = Rc::new(RefCell::new(Highlight { app, tab, buffer: buffer.clone(), timer: None, serial: 0, request: 0,
+                                                shown: false, line: -1, start: 0, end: 0, handlers: Vec::new(),
+                                                destroy_handler: None }));
+    view.set_data(HIGHLIGHT_KEY, h.clone());
+    let destroy = view.connect_destroy(|view| {
+        // SAFETY: the view's Highlight, its tab still there
+        unsafe { on_view_destroy(view) }
+    });
+    let edited = |h: &H| {
+        let weak = Rc::downgrade(h);
+        move |_: &[glib::Value]| -> Option<glib::Value> {
+            if let Some(h) = weak.upgrade() {
+                // SAFETY: the tab lives as long as its view (and its Highlight)
+                unsafe { on_edit(&h) };
+            }
+            None
+        }
+    };
+    let inserted = buffer.connect_local("insert-text", true, edited(&h));
+    let deleted = buffer.connect_local("delete-range", true, edited(&h));
+    let weak = Rc::downgrade(&h);
+    let moved = buffer.connect_cursor_position_notify(move |_| {
+        let Some(h) = weak.upgrade() else { return };
+        // SAFETY: the tab lives as long as its view (and its Highlight)
+        if unsafe { (*h.borrow().tab).view_passive } != 0 {
+            return; // another view of the split file moved it
+        }
+        schedule(&h);
+    });
+    let mut hm = h.borrow_mut();
+    hm.handlers = vec![inserted, deleted, moved];
+    hm.destroy_handler = Some(destroy);
 }
