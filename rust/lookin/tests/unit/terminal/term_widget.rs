@@ -40,7 +40,6 @@ mod t {
     use glib::gobject_ffi as go;
     use gtk4::ffi as g;
     use gtk4::gdk::ffi as gd;
-    use gtk4::pango::ffi as pa;
     use lookin::terminal::term_widget::*;
     use lookin::terminal::vt_pty::GPid;
     use std::cell::{Cell, RefCell};
@@ -50,7 +49,7 @@ mod t {
     use std::time::{Duration, Instant};
 
     // terminal/term_widget.rs
-    use lookin::terminal::term_widget::{VTE_FORMAT_TEXT, VTE_PTY_DEFAULT};
+    use lookin::terminal::term_widget::VTE_PTY_DEFAULT;
     const VTE_PROPERTY_ID_XTERM_TITLE: c_int = 1;
     const VTE_TERMPROP_XTERM_TITLE: &str = "xterm.title";
     // GIOErrorEnum (gio/gioenums.h)
@@ -73,6 +72,16 @@ mod t {
 
     fn vt() -> *mut VteTerminal {
         term().cast()
+    }
+
+    /// The case's terminal as a gtk4-rs value
+    fn tw() -> Terminal {
+        // SAFETY: the case's terminal, alive
+        unsafe { glib::translate::from_glib_none(vt()) }
+    }
+
+    fn rs(c: &gd::GdkRGBA) -> gtk4::gdk::RGBA {
+        gtk4::gdk::RGBA::new(c.red, c.green, c.blue, c.alpha)
     }
 
     fn dir() -> PathBuf {
@@ -306,13 +315,7 @@ mod t {
     }
 
     fn set_font(desc: &str) {
-        let d = cstr(desc);
-        // SAFETY: a description of ours, freed here
-        unsafe {
-            let font = pa::pango_font_description_from_string(d.as_ptr());
-            vte_terminal_set_font(vt(), font);
-            pa::pango_font_description_free(font);
-        }
+        tw().set_font(Some(&gtk4::pango::FontDescription::from_string(desc)));
     }
 
     /// (min, nat) of the terminal in orientation
@@ -356,7 +359,7 @@ mod t {
 
     fn copy() {
         // SAFETY: the case's terminal
-        unsafe { vte_terminal_copy_clipboard_format(vt(), VTE_FORMAT_TEXT) };
+        tw().copy_clipboard_format(Format::Text);
     }
 
     fn copied_now() -> Option<String> {
@@ -538,12 +541,12 @@ mod t {
         // Paste: line breaks as Enter, control characters dropped; bracketed
         set_clipboard(clipboard(), "a\r\nb\nc\x01\td");
         // SAFETY: the case's terminal
-        unsafe { vte_terminal_paste_clipboard(vt()) };
+        tw().paste_clipboard();
         check_read("61 0d 62 0d 63 09 64 ");
         feed("\x1b[?2004h");
         set_clipboard(clipboard(), "p");
         // SAFETY: as above
-        unsafe { vte_terminal_paste_clipboard(vt()) };
+        tw().paste_clipboard();
         check_read("1b 5b 32 30 30 7e 70 1b 5b 32 30 31 7e ");
         // Focus events reported once asked
         feed("\x1b[?1004h");
@@ -610,12 +613,9 @@ mod t {
         // Colours: drawn without error
         let fg = rgba(1.0, 1.0, 0.0, 1.0);
         let bg = rgba(0.0, 0.0, 0.3, 1.0);
-        // SAFETY: the case's terminal; colours of ours
-        unsafe {
-            vte_terminal_set_colors(vt(), &fg, &bg, null(), 0);
-            vte_terminal_set_color_cursor(vt(), &fg);
-            vte_terminal_set_color_highlight(vt(), null());
-        }
+        tw().set_colors(Some(&rs(&fg)), Some(&rs(&bg)), &[]);
+        tw().set_color_cursor(Some(&rs(&fg)));
+        tw().set_color_highlight(None);
         feed("\x1b[1;3;4;9;38;5;200;48;2;1;2;3mstyled \u{4e2d}\x1b[0m");
         spin(50);
         teardown();
@@ -646,8 +646,8 @@ mod t {
         // A palette of 16 set: the bright colours from it
         let palette: Vec<gd::GdkRGBA> =
             (0..16).map(|i| rgba((i % 8) as f32 / 8.0, 0.5, 1.0 - (i % 8) as f32 / 8.0, 1.0)).collect();
-        // SAFETY: the case's terminal; 16 colours
-        unsafe { vte_terminal_set_colors(vt(), null(), null(), palette.as_ptr(), 16) };
+        let palette: Vec<gtk4::gdk::RGBA> = palette.iter().map(rs).collect();
+        tw().set_colors(None, None, &palette.iter().collect::<Vec<_>>());
         assert_drawn("\x1b[91mX", "\x1b[31mX", true);
         assert_drawn("\x1b[91mX", "\x1b[32mX", false);
         // A length given: only that much fed
@@ -706,8 +706,8 @@ mod t {
         // The cursor on a wide character: as wide
         let red = rgba(1.0, 0.0, 0.0, 1.0);
         // SAFETY: the case's terminal; a colour of ours
+        tw().set_color_cursor(Some(&rs(&red)));
         unsafe {
-            vte_terminal_set_color_cursor(vt(), &red);
             g::gtk_widget_grab_focus(term());
         }
         drawn("\u{4e2d}\x1b[2D".as_bytes(), -1);

@@ -902,6 +902,38 @@ unsafe extern "C" fn reap_child(pid: GPid, _status: c_int, _data: *mut c_void) {
     gffi::g_spawn_close_pid(pid);
 }
 
+/// Runs args now in t (env None: this process's environment): the
+/// process, or the error (also shown on the screen)
+unsafe fn spawn_now(t: *mut VteTerminal, cwd: Option<&CStr>, args: &[&CStr], env: Option<&[&CStr]>, search_path: bool)
+                    -> (GPid, Option<gtk4::glib::Error>) {
+    let mut error: Option<gtk4::glib::Error> = None;
+    let mut pid: GPid = no_pid();
+    let mut spawned = false;
+    if (*t).pty.is_some() {
+        error = Some(gtk4::glib::Error::new(gtk4::gio::IOErrorEnum::Busy, "The terminal already runs a program"));
+    } else {
+        match Pty::spawn(args, cwd, env, search_path, (*(*t).screen).cols(), (*(*t).screen).rows(),
+                         Box::new(move |data: &[u8]| on_output(t, data))) {
+            Ok((pty, child)) => {
+                (*t).pty = Some(pty);
+                pid = child;
+                spawned = true;
+            }
+            Err(e) => error = e,
+        }
+    }
+    if let (true, Some(e)) = ((*t).pty.is_none(), &error) {
+        (*(*t).screen).feed(format!("[ {} ]\r\n", e.message()).as_bytes());
+        gtk::gtk_widget_queue_draw(widget(t));
+    }
+    // As VTE: the child is watched here, the error stays ours. Busy: the
+    // running program stays watched (the C watched pid 0 in its place)
+    if spawned {
+        vte_terminal_watch_child(t, pid);
+    }
+    (pid, error)
+}
+
 /// Runs argv now and calls callback (which owns error). child_setup,
 /// timeout and cancellable are not supported (ignored).
 #[no_mangle]
@@ -917,38 +949,11 @@ pub unsafe extern "C" fn vte_terminal_spawn_async(t: *mut VteTerminal, _pty_flag
     if let Some(destroy) = child_setup_data_destroy {
         destroy(child_setup_data);
     }
-    let mut error: *mut gffi::GError = null_mut();
-    let mut pid: GPid = no_pid();
-    let mut spawned = false;
-    if (*t).pty.is_some() {
-        gffi::g_set_error_literal(&mut error, gtk4::gio::ffi::g_io_error_quark(), gtk4::gio::ffi::G_IO_ERROR_BUSY,
-                                  c"The terminal already runs a program".as_ptr());
-    } else {
-        let args = strv_items(argv);
-        let env = (!envv.is_null()).then(|| strv_items(envv));
-        let cwd = (!working_directory.is_null()).then(|| CStr::from_ptr(working_directory));
-        match Pty::spawn(&args, cwd, env.as_deref(), spawn_flags & gffi::G_SPAWN_SEARCH_PATH != 0,
-                         (*(*t).screen).cols(), (*(*t).screen).rows(),
-                         Box::new(move |data: &[u8]| on_output(t, data))) {
-            Ok((pty, child)) => {
-                (*t).pty = Some(pty);
-                pid = child;
-                spawned = true;
-            }
-            Err(e) => error = e.map_or(null_mut(), |e| e.into_glib_ptr()),
-        }
-    }
-    if (*t).pty.is_none() && !error.is_null() {
-        let msg = gffi::g_strdup_printf(c"[ %s ]\r\n".as_ptr(), (*error).message);
-        (*(*t).screen).feed(CStr::from_ptr(msg).to_bytes());
-        gffi::g_free(msg.cast());
-        gtk::gtk_widget_queue_draw(widget(t));
-    }
-    // As VTE: the child is watched here, the error stays ours. Busy: the
-    // running program stays watched (the C watched pid 0 in its place)
-    if spawned {
-        vte_terminal_watch_child(t, pid);
-    }
+    let args = strv_items(argv);
+    let env = (!envv.is_null()).then(|| strv_items(envv));
+    let cwd = (!working_directory.is_null()).then(|| CStr::from_ptr(working_directory));
+    let (pid, error) = spawn_now(t, cwd, &args, env.as_deref(), spawn_flags & gffi::G_SPAWN_SEARCH_PATH != 0);
+    let error: *mut gffi::GError = error.map_or(null_mut(), |e| e.into_glib_ptr());
     if let Some(callback) = callback {
         callback(t, pid, error, user_data);
     }
@@ -970,70 +975,6 @@ pub unsafe extern "C" fn vte_terminal_watch_child(t: *mut VteTerminal, pid: GPid
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
-
-/// Text, background and palette (16 colours: the ANSI ones then the bright ones)
-#[no_mangle]
-pub unsafe extern "C" fn vte_terminal_set_colors(t: *mut VteTerminal, foreground: *const gdk::GdkRGBA,
-                                                 background: *const gdk::GdkRGBA, palette: *const gdk::GdkRGBA,
-                                                 palette_size: usize) {
-    if !foreground.is_null() {
-        (*t).fg = *foreground;
-    }
-    if !background.is_null() {
-        (*t).bg = *background;
-    }
-    if !palette.is_null() {
-        for i in 0..palette_size.min(16) {
-            (*t).palette[i] = *palette.add(i);
-        }
-    }
-    gtk::gtk_widget_queue_draw(widget(t));
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn vte_terminal_set_color_cursor(t: *mut VteTerminal, cursor_background: *const gdk::GdkRGBA) {
-    (*t).has_cursor_color = !cursor_background.is_null();
-    if !cursor_background.is_null() {
-        (*t).cursor = *cursor_background;
-    }
-    gtk::gtk_widget_queue_draw(widget(t));
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn vte_terminal_set_color_highlight(t: *mut VteTerminal,
-                                                          highlight_background: *const gdk::GdkRGBA) {
-    (*t).has_highlight = !highlight_background.is_null();
-    if !highlight_background.is_null() {
-        (*t).highlight = *highlight_background;
-    }
-    gtk::gtk_widget_queue_draw(widget(t));
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn vte_terminal_set_font(t: *mut VteTerminal, font_desc: *const pango::PangoFontDescription) {
-    if !(*t).font.is_null() {
-        pango::pango_font_description_free((*t).font);
-    }
-    (*t).font = if font_desc.is_null() { null_mut() } else { pango::pango_font_description_copy(font_desc) };
-    update_metrics(t);
-    gtk::gtk_widget_queue_resize(widget(t));
-}
-
-/// The selection to the clipboard
-#[no_mangle]
-pub unsafe extern "C" fn vte_terminal_copy_clipboard_format(t: *mut VteTerminal, _format: c_int) {
-    let text = selection_text(t);
-    if !text.is_null() && *text != 0 {
-        gdk::gdk_clipboard_set_text(gtk::gtk_widget_get_clipboard(widget(t)), text);
-    }
-    gffi::g_free(text.cast());
-}
-
-/// The clipboard to the shell
-#[no_mangle]
-pub unsafe extern "C" fn vte_terminal_paste_clipboard(t: *mut VteTerminal) {
-    paste_from(t, gtk::gtk_widget_get_clipboard(widget(t)));
-}
 
 /// Text displayed directly on the terminal screen (len -1: up to the NUL)
 #[no_mangle]
@@ -1237,4 +1178,178 @@ unsafe extern "C" fn instance_init(instance: *mut gobject::GTypeInstance, _klass
     let wheel = gtk::gtk_event_controller_scroll_new(gtk::GTK_EVENT_CONTROLLER_SCROLL_VERTICAL);
     connect(wheel.cast(), c"scroll", on_scroll as *const (), t.cast());
     gtk::gtk_widget_add_controller(w, wheel);
+}
+
+// ---------------------------------------------------------------------------
+// gtk4-rs API: the part of vte4's Terminal the terminal panel uses
+// ---------------------------------------------------------------------------
+
+use gtk4::prelude::*;
+
+gtk4::glib::wrapper! {
+    /// The built-in terminal as a gtk4-rs widget
+    pub struct Terminal(Object<VteTerminal, VteTerminalClass>) @extends gtk4::Widget,
+        @implements gtk4::Accessible, gtk4::Buildable, gtk4::ConstraintTarget;
+
+    match fn {
+        type_ => || vte_terminal_get_type(),
+    }
+}
+
+/// VteFormat (vte4::Format): the copy is plain text
+#[derive(Clone, Copy)]
+pub enum Format {
+    Text,
+}
+
+/// VtePtyFlags (vte4::PtyFlags): none is supported
+#[derive(Clone, Copy)]
+pub struct PtyFlags;
+
+impl PtyFlags {
+    pub const DEFAULT: PtyFlags = PtyFlags;
+}
+
+impl Default for Terminal {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Terminal {
+    pub fn new() -> Terminal {
+        crate::gtk_glue::adopt();
+        // SAFETY: a new widget (floating), sunk by the value
+        unsafe { gtk4::glib::translate::from_glib_none(vte_terminal_new().cast::<VteTerminal>()) }
+    }
+
+    fn raw(&self) -> *mut VteTerminal {
+        gtk4::glib::translate::ToGlibPtr::to_glib_none(self).0
+    }
+
+    /// Text displayed directly on the terminal screen
+    pub fn feed(&self, data: &[u8]) {
+        // SAFETY: a live terminal; data holds data.len() bytes
+        unsafe { vte_terminal_feed(self.raw(), data.as_ptr().cast(), data.len() as isize) }
+    }
+
+    /// Text written to the shell as if typed
+    pub fn feed_child(&self, text: &[u8]) {
+        // SAFETY: a live terminal; text holds text.len() bytes
+        unsafe { vte_terminal_feed_child(self.raw(), text.as_ptr().cast(), text.len() as isize) }
+    }
+
+    /// Text, background and palette (16 colours: the ANSI ones then the bright ones)
+    pub fn set_colors(&self, foreground: Option<&gtk4::gdk::RGBA>, background: Option<&gtk4::gdk::RGBA>,
+                      palette: &[&gtk4::gdk::RGBA]) {
+        let raw = |c: &gtk4::gdk::RGBA| gdk::GdkRGBA { red: c.red(), green: c.green(), blue: c.blue(), alpha: c.alpha() };
+        let t = self.raw();
+        // SAFETY: a live terminal
+        unsafe {
+            if let Some(c) = foreground {
+                (*t).fg = raw(c);
+            }
+            if let Some(c) = background {
+                (*t).bg = raw(c);
+            }
+            for (i, c) in palette.iter().take(16).enumerate() {
+                (*t).palette[i] = raw(c);
+            }
+        }
+        self.queue_draw();
+    }
+
+    pub fn set_color_cursor(&self, cursor_background: Option<&gtk4::gdk::RGBA>) {
+        let t = self.raw();
+        // SAFETY: a live terminal
+        unsafe {
+            (*t).has_cursor_color = cursor_background.is_some();
+            if let Some(c) = cursor_background {
+                (*t).cursor = gdk::GdkRGBA { red: c.red(), green: c.green(), blue: c.blue(), alpha: c.alpha() };
+            }
+        }
+        self.queue_draw();
+    }
+
+    pub fn set_color_highlight(&self, highlight_background: Option<&gtk4::gdk::RGBA>) {
+        let t = self.raw();
+        // SAFETY: a live terminal
+        unsafe {
+            (*t).has_highlight = highlight_background.is_some();
+            if let Some(c) = highlight_background {
+                (*t).highlight = gdk::GdkRGBA { red: c.red(), green: c.green(), blue: c.blue(), alpha: c.alpha() };
+            }
+        }
+        self.queue_draw();
+    }
+
+    pub fn set_font(&self, font_desc: Option<&gtk4::pango::FontDescription>) {
+        let t = self.raw();
+        // SAFETY: a live terminal; the description is copied, the old one freed
+        unsafe {
+            if !(*t).font.is_null() {
+                pango::pango_font_description_free((*t).font);
+            }
+            (*t).font = font_desc.map_or(null_mut(), |f| pango::pango_font_description_copy(gtk4::glib::translate::ToGlibPtr::to_glib_none(f).0));
+            update_metrics(t);
+        }
+        self.queue_resize();
+    }
+
+    /// The selection to the clipboard
+    pub fn copy_clipboard_format(&self, _format: Format) {
+        // SAFETY: a live terminal
+        let text = unsafe { crate::glib::take(selection_text(self.raw())) }.unwrap_or_default();
+        if !text.is_empty() {
+            self.clipboard().set_text(&String::from_utf8_lossy(&text));
+        }
+    }
+
+    /// The clipboard to the shell
+    pub fn paste_clipboard(&self) {
+        // SAFETY: a live terminal and its clipboard
+        unsafe { paste_from(self.raw(), gtk4::glib::translate::ToGlibPtr::to_glib_none(&self.clipboard()).0) }
+    }
+
+    /// The title the shell set (VTE_PROPERTY_ID_XTERM_TITLE), None if none
+    pub fn xterm_title(&self) -> Option<Vec<u8>> {
+        // SAFETY: a live terminal; the title is copied at once
+        unsafe {
+            crate::glib::cstr(vte_terminal_get_termprop_string_by_id(self.raw(), VTE_PROPERTY_ID_XTERM_TITLE, null_mut()))
+                .map(<[u8]>::to_vec)
+        }
+    }
+
+    /// Runs argv now (envv: variables added to this process's environment,
+    /// as VTE does) and calls callback; child_setup, timeout and
+    /// cancellable are not supported (ignored)
+    #[allow(clippy::too_many_arguments)]
+    pub fn spawn_async<P: FnOnce(Result<gtk4::glib::Pid, gtk4::glib::Error>) + 'static, Q: Fn() + 'static>(
+        &self, _pty_flags: PtyFlags, working_directory: Option<&str>, argv: &[&str], envv: &[&str],
+        spawn_flags: gtk4::glib::SpawnFlags, _child_setup: Q, _timeout: i32,
+        _cancellable: Option<&impl gtk4::prelude::IsA<gtk4::gio::Cancellable>>, callback: P) {
+        let cs = |s: &str| std::ffi::CString::new(s).unwrap_or_default();
+        let cwd = working_directory.map(cs);
+        let args: Vec<std::ffi::CString> = argv.iter().map(|a| cs(a)).collect();
+        let args: Vec<&CStr> = args.iter().map(|a| a.as_c_str()).collect();
+        let env: Option<Vec<std::ffi::CString>> = (!envv.is_empty()).then(|| {
+            let mut env: Vec<String> = gtk4::glib::environ().iter().map(|v| v.to_string_lossy().into_owned()).collect();
+            for v in envv {
+                let prefix = format!("{}=", v.split('=').next().unwrap_or_default());
+                match env.iter_mut().find(|e| e.starts_with(&prefix)) {
+                    Some(e) => *e = v.to_string(),
+                    None => env.push(v.to_string()),
+                }
+            }
+            env.iter().map(|v| cs(v)).collect()
+        });
+        let env: Option<Vec<&CStr>> = env.as_ref().map(|e| e.iter().map(|v| v.as_c_str()).collect());
+        let search_path = spawn_flags.contains(gtk4::glib::SpawnFlags::SEARCH_PATH);
+        // SAFETY: a live terminal; the strings are kept while the call runs
+        let (pid, error) = unsafe { spawn_now(self.raw(), cwd.as_deref(), &args, env.as_deref(), search_path) };
+        callback(match error {
+            Some(e) => Err(e),
+            None => Ok(gtk4::glib::Pid(pid)),
+        });
+    }
 }

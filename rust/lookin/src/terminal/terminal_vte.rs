@@ -9,7 +9,7 @@ use crate::core::remote_path::remote_path_locate;
 use crate::core::ssh_session::ssh_session_argv;
 use crate::editor::editor_notebooks::editor_remove_page;
 use crate::explorer::remote_store::{remote_find_by_id, remote_get_active_machine, remote_machine_target};
-use crate::gettext::tr_static;
+use crate::gettext::{tr, tr_static};
 use crate::theme::fonts::{fonts_family, fonts_size};
 use crate::theme::palette::palette_color;
 use crate::widgets::add_button::add_button_new;
@@ -32,71 +32,78 @@ type CPtrArray = gffi::GPtrArray;
 const TRUE: Gboolean = 1;
 const FALSE: Gboolean = 0;
 
-/// VteTerminal (VTE's, or term_widget's)
-#[repr(C)]
-pub struct VteTerminal {
-    _private: [u8; 0],
+/// The terminal widget: VTE's (vte4), or the built-in one under the same API
+#[cfg(have_builtin_term)]
+use crate::terminal::term_widget::{Format, PtyFlags, Terminal as Term};
+#[cfg(not(have_builtin_term))]
+use vte4::{prelude::*, Format, PtyFlags, Terminal as Term};
+
+use gtk4::glib::translate::{from_glib_borrow, Borrowed, IntoGlib};
+#[cfg(have_builtin_term)]
+use gtk4::prelude::*; // (in vte4's prelude)
+
+/// The terminal w (a widget of the terminal's type), borrowed
+unsafe fn term_of(w: *mut Widget) -> Borrowed<Term> {
+    from_glib_borrow(w.cast())
 }
 
-type SpawnCallback = unsafe extern "C" fn(*mut VteTerminal, gffi::GPid, *mut gffi::GError, *mut c_void);
-
-extern "C" {
-    fn vte_terminal_get_type() -> gffi::GType;
-    fn vte_terminal_new() -> *mut Widget;
-    #[allow(clippy::too_many_arguments)]
-    fn vte_terminal_spawn_async(term: *mut VteTerminal, pty_flags: c_int, working_directory: *const c_char,
-                                argv: *mut *mut c_char, envv: *mut *mut c_char, spawn_flags: gffi::GSpawnFlags,
-                                child_setup: *const c_void, child_setup_data: *mut c_void,
-                                child_setup_data_destroy: *const c_void, timeout: c_int, cancellable: *mut c_void,
-                                callback: Option<SpawnCallback>, user_data: *mut c_void);
-    fn vte_terminal_set_colors(term: *mut VteTerminal, fg: *const gdk::GdkRGBA, bg: *const gdk::GdkRGBA,
-                               palette: *const gdk::GdkRGBA, size: usize);
-    fn vte_terminal_set_color_cursor(term: *mut VteTerminal, color: *const gdk::GdkRGBA);
-    fn vte_terminal_set_color_highlight(term: *mut VteTerminal, color: *const gdk::GdkRGBA);
-    fn vte_terminal_set_font(term: *mut VteTerminal, font: *const pango::PangoFontDescription);
-    fn vte_terminal_copy_clipboard_format(term: *mut VteTerminal, format: c_int);
-    fn vte_terminal_paste_clipboard(term: *mut VteTerminal);
-    fn vte_terminal_feed(term: *mut VteTerminal, data: *const c_char, length: isize);
-    fn vte_terminal_feed_child(term: *mut VteTerminal, text: *const c_char, length: isize);
-    #[cfg(have_builtin_term)]
-    fn vte_terminal_get_termprop_string_by_id(term: *mut VteTerminal, prop: c_int, size: *mut usize) -> *const c_char;
+/// The GType of the terminals
+fn term_type() -> gffi::GType {
+    Term::static_type().into_glib()
 }
 
-const VTE_PTY_DEFAULT: c_int = 0;
-const VTE_FORMAT_TEXT: c_int = 1;
-/// VTE_PROPERTY_ID_XTERM_TITLE: 2 in VTE, 1 in the built-in terminal
+/// VTE_PROPERTY_ID_XTERM_TITLE of VTE
 #[cfg(not(have_builtin_term))]
 const VTE_PROPERTY_ID_XTERM_TITLE: c_int = 2;
-#[cfg(have_builtin_term)]
-const VTE_PROPERTY_ID_XTERM_TITLE: c_int = 1;
 
-type TermpropString = unsafe extern "C" fn(*mut VteTerminal, c_int, *mut usize) -> *const c_char;
+#[cfg(not(have_builtin_term))]
+type TermpropString = unsafe extern "C" fn(*mut vte4::ffi::VteTerminal, c_int, *mut usize) -> *const c_char;
 
 /// vte_terminal_get_termprop_string_by_id(), of VTE 0.78 (the C used it when
 /// built with 0.78 or later: VTE_CHECK_VERSION), looked up in the VTE the
-/// program runs with; the built-in terminal always has it. None before 0.78:
-/// the tabs keep "Terminal".
+/// program runs with. None before 0.78: the tabs keep "Terminal".
+#[cfg(not(have_builtin_term))]
 fn termprop_string() -> Option<TermpropString> {
+    thread_local!(static FOUND: Cell<Option<Option<TermpropString>>> = const { Cell::new(None) });
+    FOUND.with(|f| {
+        if f.get().is_none() {
+            // SAFETY: a symbol of the process, of that type when present
+            let p = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"vte_terminal_get_termprop_string_by_id".as_ptr()) };
+            f.set(Some(if p.is_null() {
+                None
+            } else {
+                // SAFETY: the function of vteterminal.h
+                Some(unsafe { std::mem::transmute::<*mut c_void, TermpropString>(p) })
+            }));
+        }
+        f.get().flatten()
+    })
+}
+
+/// The terminal tells its xterm title (VTE 0.78 or later; the built-in
+/// terminal always does)
+fn has_termprops() -> bool {
     #[cfg(have_builtin_term)]
     {
-        Some(vte_terminal_get_termprop_string_by_id)
+        true
     }
     #[cfg(not(have_builtin_term))]
     {
-        thread_local!(static FOUND: Cell<Option<Option<TermpropString>>> = const { Cell::new(None) });
-        FOUND.with(|f| {
-            if f.get().is_none() {
-                // SAFETY: a symbol of the process, of that type when present
-                let p = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"vte_terminal_get_termprop_string_by_id".as_ptr()) };
-                f.set(Some(if p.is_null() {
-                    None
-                } else {
-                    // SAFETY: the function of vteterminal.h
-                    Some(unsafe { std::mem::transmute::<*mut c_void, TermpropString>(p) })
-                }));
-            }
-            f.get().flatten()
-        })
+        termprop_string().is_some()
+    }
+}
+
+/// The title the shell set, None without one
+fn xterm_title(term: &Term) -> Option<Vec<u8>> {
+    #[cfg(have_builtin_term)]
+    {
+        term.xterm_title()
+    }
+    #[cfg(not(have_builtin_term))]
+    {
+        let get = termprop_string()?;
+        // SAFETY: a live terminal; the title is copied at once
+        unsafe { crate::glib::cstr(get(gtk4::glib::translate::ToGlibPtr::to_glib_none(term).0, VTE_PROPERTY_ID_XTERM_TITLE, null_mut())).map(<[u8]>::to_vec) }
     }
 }
 
@@ -180,7 +187,7 @@ unsafe fn is_a(w: *mut Widget, t: gffi::GType) -> bool {
 }
 
 unsafe fn is_vte(w: *mut Widget) -> bool {
-    is_a(w, vte_terminal_get_type())
+    is_a(w, term_type())
 }
 
 unsafe fn index(a: *mut CPtrArray, i: c_uint) -> *mut Widget {
@@ -195,34 +202,24 @@ unsafe fn connect(object: *mut c_void, signal: &CStr, handler: *const (), data: 
 
 /// Terminal colours from the palette (text, background, cursor, selection
 /// and the 16 ANSI colours: normal row then bright row) and the code font
-unsafe fn parse_role(rgba: *mut gdk::GdkRGBA, role: usize) {
-    gdk::gdk_rgba_parse(rgba, palette_color(role as c_int).as_ptr());
+fn role_rgba(role: usize) -> gtk4::gdk::RGBA {
+    // A colour that does not parse stays transparent black, as the C's zeroed GdkRGBA
+    gtk4::gdk::RGBA::parse(palette_color(role as c_int).as_str())
+        .unwrap_or(gtk4::gdk::RGBA::new(0.0, 0.0, 0.0, 0.0))
 }
 
-unsafe fn apply_terminal_theme(term: *mut VteTerminal) {
-    let mut fg: gdk::GdkRGBA = std::mem::zeroed();
-    let mut bg: gdk::GdkRGBA = std::mem::zeroed();
-    let mut ansi: [gdk::GdkRGBA; 16] = std::mem::zeroed();
-    parse_role(&mut fg, PAL_TERM_FG);
-    parse_role(&mut bg, PAL_BG_TERMINAL);
-    for (i, c) in ansi.iter_mut().enumerate() {
-        parse_role(c, PAL_ANSI_BLACK + i);
-    }
-    vte_terminal_set_colors(term, &fg, &bg, ansi.as_ptr(), 16);
-
-    let mut cursor: gdk::GdkRGBA = std::mem::zeroed();
-    let mut selection: gdk::GdkRGBA = std::mem::zeroed();
-    parse_role(&mut cursor, PAL_TERM_CURSOR);
-    vte_terminal_set_color_cursor(term, &cursor);
-    parse_role(&mut selection, PAL_EDITOR_SELECTION);
-    vte_terminal_set_color_highlight(term, &selection);
+fn apply_terminal_theme(term: &Term) {
+    let ansi: Vec<gtk4::gdk::RGBA> = (0..16).map(|i| role_rgba(PAL_ANSI_BLACK + i)).collect();
+    let ansi: Vec<&gtk4::gdk::RGBA> = ansi.iter().collect();
+    term.set_colors(Some(&role_rgba(PAL_TERM_FG)), Some(&role_rgba(PAL_BG_TERMINAL)), &ansi);
+    term.set_color_cursor(Some(&role_rgba(PAL_TERM_CURSOR)));
+    term.set_color_highlight(Some(&role_rgba(PAL_EDITOR_SELECTION)));
 
     // The code font, like file contents in the preview and editors
-    let font = pango::pango_font_description_new();
-    pango::pango_font_description_set_family(font, crate::glib::cstring(fonts_family(FONT_CODE).as_bytes()).as_ptr());
-    pango::pango_font_description_set_absolute_size(font, (fonts_size(FONT_CODE) * pango::PANGO_SCALE) as f64);
-    vte_terminal_set_font(term, font);
-    pango::pango_font_description_free(font);
+    let mut font = gtk4::pango::FontDescription::new();
+    font.set_family(&fonts_family(FONT_CODE));
+    font.set_absolute_size((fonts_size(FONT_CODE) * gtk4::pango::SCALE) as f64);
+    term.set_font(Some(&font));
 }
 
 thread_local! {
@@ -230,10 +227,10 @@ thread_local! {
     static ALL_TERMINALS: Cell<*mut CPtrArray> = const { Cell::new(null_mut()) };
     /// The program terminal_open_command() runs in place of the shell, for
     /// the terminal it opens
-    static PENDING_ARGV: Cell<*mut *mut c_char> = const { Cell::new(null_mut()) };
+    static PENDING_ARGV: Cell<Option<Vec<Vec<u8>>>> = const { Cell::new(None) };
     /// The machine terminal_open_remote() opens a shell on, in place of the
     /// workspace's one, for the terminal it opens
-    static PENDING_REMOTE_ID: Cell<*mut c_char> = const { Cell::new(null_mut()) };
+    static PENDING_REMOTE_ID: Cell<Option<std::ffi::CString>> = const { Cell::new(None) };
     static CLOSE_IF_EMPTY_ID: Cell<c_uint> = const { Cell::new(0) };
 }
 
@@ -252,7 +249,7 @@ pub unsafe extern "C" fn terminal_refresh_theme() {
     let all = ALL_TERMINALS.get();
     let mut i = 0;
     while !all.is_null() && i < (*all).len {
-        apply_terminal_theme(index(all, i).cast());
+        apply_terminal_theme(&term_of(index(all, i)));
         i += 1;
     }
 }
@@ -265,6 +262,8 @@ const SPAWNED_KEY: &CStr = c"lookin-term-spawned"; // the shell was started
 const REMOTE_LABEL_KEY: &CStr = c"lookin-term-remote"; // remote machine label, NULL if local
 const EXITED_KEY: &CStr = c"lookin-term-exited"; // failed terminal kept open until Enter
 
+use crate::gtk_glue::{get_data_ptr, set_data_full, set_data_ptr};
+
 unsafe fn get_data(object: *mut c_void, key: &CStr) -> *mut c_void {
     gobject::g_object_get_data(object.cast(), key.as_ptr())
 }
@@ -274,126 +273,132 @@ unsafe fn set_data(object: *mut c_void, key: &CStr, value: *mut c_void) {
 }
 
 #[cfg(have_libssh)]
-unsafe fn trace(text: *mut c_char) {
+fn trace(text: &str) {
     use crate::core::ssh_trace::{ssh_trace_enabled, ssh_trace_text};
-    if ssh_trace_enabled() != 0 {
-        ssh_trace_text(text);
+    // SAFETY: a C string
+    unsafe {
+        if ssh_trace_enabled() != 0 {
+            ssh_trace_text(crate::glib::cstring(text.as_bytes()).as_ptr());
+        }
     }
-    gffi::g_free(text.cast());
 }
 
 /// "\r\n[ Press Enter to close ]\r\n" on term; it closes on Enter now
-unsafe fn feed_close_hint(term: *mut VteTerminal) {
-    let hint = gffi::g_strdup_printf(c"\r\n[ %s ]\r\n".as_ptr(), tr_static("Press Enter to close"));
-    vte_terminal_feed(term, hint, -1);
-    gffi::g_free(hint.cast());
-    set_data(term.cast(), EXITED_KEY, 1 as *mut c_void);
+fn feed_close_hint(term: &Term) {
+    term.feed(format!("\r\n[ {} ]\r\n", tr("Press Enter to close").to_string_lossy()).as_bytes());
+    set_data_ptr(term, EXITED_KEY, 1 as *mut c_void);
 }
 
-unsafe extern "C" fn on_spawn_result(term: *mut VteTerminal, _pid: gffi::GPid, error: *mut gffi::GError, data: *mut c_void) {
-    let app = data as *mut AppData;
-    if !error.is_null() {
-        gffi::g_printerr(c"[ Cannot start terminal shell: %s ]\n".as_ptr(), (*error).message);
+/// The end of a spawn: report a failure (term None: closed meanwhile)
+unsafe fn on_spawn_result(app: *mut AppData, term: Option<&Term>, error: Option<&gtk4::glib::Error>) {
+    if let Some(error) = error {
+        gtk4::glib::g_printerr!("[ Cannot start terminal shell: {} ]\n", error.message());
         #[cfg(have_libssh)]
-        trace(gffi::g_strdup_printf(c"terminal: spawn failed: %s".as_ptr(), (*error).message));
+        trace(&format!("terminal: spawn failed: {}", error.message()));
         if !app.is_null() {
-            let notice = gffi::g_strdup_printf(tr_static("Cannot start terminal: %s"), (*error).message);
-            app_notice(app, notice, FALSE);
-            gffi::g_free(notice.cast());
+            let notice = crate::glib::printf_strs(&tr("Cannot start terminal: %s"), &[error.message().as_bytes()]);
+            app_notice(app, crate::glib::cstring(&notice).as_ptr(), FALSE);
         }
-        if !term.is_null() {
+        if let Some(term) = term {
             #[cfg(not(have_builtin_term))]
-            {
-                let line = gffi::g_strdup_printf(c"[ %s ]\r\n".as_ptr(), (*error).message);
-                vte_terminal_feed(term, line, -1);
-                gffi::g_free(line.cast());
-            }
+            term.feed(format!("[ {} ]\r\n", error.message()).as_bytes());
             feed_close_hint(term);
         }
         return;
     }
-    if term.is_null() {
-        return;
-    }
+    let Some(term) = term else { return };
     // VTE gives the terminal its pty only now: text fed before is dropped
-    set_data(term.cast(), SPAWNED_KEY, 1 as *mut c_void);
-    let typed = get_data(term.cast(), TYPED_KEY) as *const c_char;
-    if !typed.is_null() {
-        vte_terminal_feed_child(term, typed, -1);
-        set_data(term.cast(), TYPED_KEY, null_mut());
+    set_data_ptr(term, SPAWNED_KEY, 1 as *mut c_void);
+    let typed = get_data_ptr(term, TYPED_KEY) as *const c_char;
+    if let Some(text) = crate::glib::cstr(typed) {
+        term.feed_child(text);
+        set_data_ptr(term, TYPED_KEY, null_mut());
     }
+}
+
+/// Run argv in term (in cwd, None: VTE's default), reported to on_spawn_result()
+unsafe fn spawn_in(app: *mut AppData, term: &Term, cwd: Option<&[u8]>, argv: &[Vec<u8>]) {
+    let cwd = cwd.map(|c| String::from_utf8_lossy(c).into_owned());
+    let argv: Vec<String> = argv.iter().map(|a| String::from_utf8_lossy(a).into_owned()).collect();
+    let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+    let weak = term.downgrade();
+    crate::gtk_glue::adopt();
+    term.spawn_async(PtyFlags::DEFAULT, cwd.as_deref(), &argv, &[], gtk4::glib::SpawnFlags::SEARCH_PATH, || {}, -1,
+                     gtk4::gio::Cancellable::NONE, move |result| {
+                         // SAFETY: the application outlives its terminals' spawns
+                         unsafe { on_spawn_result(app, weak.upgrade().as_ref(), result.err().as_ref()) }
+                     });
 }
 
 /// The shell to run: $SHELL, else bash (on Windows a Windows program:
 /// $SHELL when it is one, else PowerShell 7, Windows PowerShell, then
-/// %COMSPEC%, cmd.exe). Caller frees.
-unsafe fn user_shell() -> *mut c_char {
-    let shell = gffi::g_getenv(c"SHELL".as_ptr());
+/// %COMSPEC%, cmd.exe)
+fn user_shell() -> Vec<u8> {
+    let shell = std::env::var_os("SHELL").filter(|s| !s.is_empty());
     #[cfg(windows)]
     {
-        let mut found = if !shell.is_null() && *shell != 0 { gffi::g_find_program_in_path(shell) } else { null_mut() };
-        let fallbacks = [c"pwsh.exe".as_ptr(), c"powershell.exe".as_ptr(), gffi::g_getenv(c"COMSPEC".as_ptr()),
-                         c"cmd.exe".as_ptr()];
-        for f in fallbacks {
-            if found.is_null() && !f.is_null() {
-                found = gffi::g_find_program_in_path(f);
-            }
-        }
-        if found.is_null() {
-            gffi::g_strdup(c"cmd.exe".as_ptr())
-        } else {
-            found
+        let found = shell
+            .and_then(gtk4::glib::find_program_in_path)
+            .or_else(|| gtk4::glib::find_program_in_path("pwsh.exe"))
+            .or_else(|| gtk4::glib::find_program_in_path("powershell.exe"))
+            .or_else(|| std::env::var_os("COMSPEC").and_then(gtk4::glib::find_program_in_path))
+            .or_else(|| gtk4::glib::find_program_in_path("cmd.exe"));
+        match found {
+            Some(p) => crate::glib::path_bytes(&p).into_owned(),
+            None => b"cmd.exe".to_vec(),
         }
     }
     #[cfg(not(windows))]
     {
-        gffi::g_strdup(if !shell.is_null() && *shell != 0 { shell } else { c"/bin/bash".as_ptr() })
+        match shell {
+            Some(s) => crate::glib::path_bytes(std::path::Path::new(&s)).into_owned(),
+            None => b"/bin/bash".to_vec(),
+        }
     }
 }
 
 /// A remote folder ("~/a b", "/mnt/x") for a remote shell's cd: quoted, the
-/// leading "~" left out of the quotes so that the shell expands it. Caller frees.
-unsafe fn remote_shell_dir(dir: *const c_char) -> *mut c_char {
-    if CStr::from_ptr(dir).to_bytes().starts_with(b"~/") {
-        let q = gffi::g_shell_quote(dir.add(2));
-        let out = gffi::g_strconcat(c"~/".as_ptr(), q, null::<c_char>());
-        gffi::g_free(q.cast());
-        return out;
+/// leading "~" left out of the quotes so that the shell expands it
+fn remote_shell_dir(dir: &[u8]) -> Vec<u8> {
+    let quote = |d: &[u8]| crate::glib::path_bytes(std::path::Path::new(&gtk4::glib::shell_quote(crate::glib::path_from_bytes(d)))).into_owned();
+    match dir.strip_prefix(b"~/") {
+        Some(rest) => [b"~/".as_slice(), &quote(rest)].concat(),
+        None => quote(dir),
     }
-    gffi::g_shell_quote(dir)
 }
 
 pub(super) unsafe fn set_pending_argv(argv: *const *const c_char) {
-    gffi::g_strfreev(PENDING_ARGV.get());
-    PENDING_ARGV.set(if argv.is_null() { null_mut() } else { gffi::g_strdupv(argv as *mut *mut c_char) });
+    PENDING_ARGV.set((!argv.is_null()).then(|| crate::glib::strv_items(argv as *const *mut c_char)));
 }
 
 pub(super) unsafe fn set_pending_remote(id: *const c_char) {
-    gffi::g_free(PENDING_REMOTE_ID.get().cast());
-    PENDING_REMOTE_ID.set(gffi::g_strdup(id));
+    PENDING_REMOTE_ID.set(crate::glib::cstr(id).map(crate::glib::cstring));
 }
 
 /// Shell in cwd (NULL: the explorer's directory), or ssh to the active remote
-unsafe fn spawn_shell(app: *mut AppData, term: *mut VteTerminal, cwd: *const c_char) {
-    let argv = PENDING_ARGV.replace(null_mut());
-    if !argv.is_null() {
-        vte_terminal_spawn_async(term, VTE_PTY_DEFAULT, if cwd.is_null() { gffi::g_get_home_dir() } else { cwd },
-                                 argv, null_mut(), gffi::G_SPAWN_SEARCH_PATH, null(), null_mut(), null(), -1,
-                                 null_mut(), Some(on_spawn_result), app.cast());
-        gffi::g_strfreev(argv);
+unsafe fn spawn_shell(app: *mut AppData, term: &Term, cwd: *const c_char) {
+    if let Some(argv) = PENDING_ARGV.take() {
+        let home = crate::glib::path_bytes(&gtk4::glib::home_dir()).into_owned();
+        spawn_in(app, term, Some(crate::glib::cstr(cwd).unwrap_or(&home)), &argv);
         return;
     }
-    let pending = PENDING_REMOTE_ID.get();
-    let rm = if !pending.is_null() { remote_find_by_id(app, pending) } else { remote_get_active_machine(app) };
+    let pending = PENDING_REMOTE_ID.take();
+    let rm = match &pending {
+        Some(id) => remote_find_by_id(app, id.as_ptr()),
+        None => remote_get_active_machine(app),
+    };
+    PENDING_REMOTE_ID.set(pending);
     if !rm.is_null() && !(*rm).host.is_null() && *(*rm).host != 0 {
         // Never through the OpenSSH master (its blocking writes to a slow tty
         // would stall SFTP and commands); with a libssh link, ssh_session_argv
         // uses the loopback relay whose per-channel flow control avoids that.
         let t = remote_machine_target(rm);
         let args = ssh_session_argv(std::ptr::addr_of!(t).cast(), SSH_ARGV_TTY | SSH_ARGV_NO_MUX) as *mut CPtrArray;
+        let mut argv: Vec<Vec<u8>> =
+            (0..(*args).len).map(|i| crate::glib::cstr(index(args, i) as *const c_char).unwrap_or_default().to_vec()).collect();
+        gffi::g_ptr_array_free(args, TRUE);
         let label = if !(*rm).name.is_null() && *(*rm).name != 0 { (*rm).name } else { (*rm).host };
-        gobject::g_object_set_data_full(term.cast(), REMOTE_LABEL_KEY.as_ptr(), gffi::g_strdup(label).cast(),
-                                        Some(gffi::g_free));
+        set_data_full(term, REMOTE_LABEL_KEY, gffi::g_strdup(label).cast(), Some(gffi::g_free));
 
         // In the folder asked for when it is on the machine (a disk of it:
         // remote_path_locate()), else in its remote directory
@@ -401,36 +406,22 @@ unsafe fn spawn_shell(app: *mut AppData, term: *mut VteTerminal, cwd: *const c_c
         if !cwd.is_null() {
             remote_path_locate(app, cwd, null_mut(), &mut remote_dir, null_mut());
         }
-        if remote_dir.is_null() && !(*rm).remote_path.is_null() {
-            remote_dir = gffi::g_strdup((*rm).remote_path);
+        let remote_dir = crate::glib::take(remote_dir).or_else(|| crate::glib::cstr((*rm).remote_path).map(<[u8]>::to_vec));
+        if let Some(dir) = remote_dir.filter(|d| !d.is_empty() && d != b"~") {
+            argv.push([b"cd ".as_slice(), &remote_shell_dir(&dir), b" 2>/dev/null; exec $SHELL -l"].concat());
         }
-        if !remote_dir.is_null() && *remote_dir != 0 && gffi::g_strcmp0(remote_dir, c"~".as_ptr()) != 0 {
-            let quoted = remote_shell_dir(remote_dir);
-            gffi::g_ptr_array_add(args, gffi::g_strdup_printf(c"cd %s 2>/dev/null; exec $SHELL -l".as_ptr(), quoted).cast());
-            gffi::g_free(quoted.cast());
-        }
-        gffi::g_free(remote_dir.cast());
         #[cfg(have_libssh)]
-        if (*args).len > 0 && !(*(*args).pdata).is_null() {
-            let prog = gffi::g_path_get_basename(*(*args).pdata as *const c_char);
-            trace(gffi::g_strdup_printf(c"terminal: spawn remote=%s via=%s".as_ptr(), label, prog));
-            gffi::g_free(prog.cast());
+        if let Some(prog) = argv.first() {
+            let label = crate::glib::cstr(label).unwrap_or_default();
+            trace(&format!("terminal: spawn remote={} via={}", String::from_utf8_lossy(label),
+                           String::from_utf8_lossy(crate::glib::basename(prog))));
         }
-        gffi::g_ptr_array_add(args, null_mut());
-
-        vte_terminal_spawn_async(term, VTE_PTY_DEFAULT, null(), (*args).pdata as *mut *mut c_char, null_mut(),
-                                 gffi::G_SPAWN_SEARCH_PATH, null(), null_mut(), null(), -1, null_mut(),
-                                 Some(on_spawn_result), app.cast());
-        gffi::g_ptr_array_free(args, TRUE);
+        spawn_in(app, term, None, &argv);
         return;
     }
 
-    let shell = user_shell();
-    let mut argv: [*mut c_char; 2] = [shell, null_mut()];
-    vte_terminal_spawn_async(term, VTE_PTY_DEFAULT, if cwd.is_null() { (*app).base_dir } else { cwd },
-                             argv.as_mut_ptr(), null_mut(), gffi::G_SPAWN_SEARCH_PATH, null(), null_mut(), null(), -1,
-                             null_mut(), Some(on_spawn_result), app.cast());
-    gffi::g_free(shell.cast());
+    let dir = if cwd.is_null() { (*app).base_dir } else { cwd };
+    spawn_in(app, term, crate::glib::cstr(dir), &[user_shell()]);
 }
 
 // SshArgvFlags

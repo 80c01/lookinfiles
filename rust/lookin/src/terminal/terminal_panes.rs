@@ -90,28 +90,20 @@ unsafe fn term_root_box(app: *mut AppData, mut w: *mut Widget) -> *mut Widget {
 }
 
 /// Tab label: the title the shell sets (xterm title), else "Terminal"
-unsafe fn term_update_tab_label(term: *mut VteTerminal) {
-    let nb = term_notebook_of(term.cast());
-    let label = if nb.is_null() { null_mut() } else { gtk::gtk_notebook_get_tab_label(nb, term.cast()) };
+unsafe fn term_update_tab_label(term: *mut Widget) {
+    let nb = term_notebook_of(term);
+    let label = if nb.is_null() { null_mut() } else { gtk::gtk_notebook_get_tab_label(nb, term) };
     if label.is_null() || !is_a(label, gtk::gtk_label_get_type()) {
         return;
     }
-    let title = match termprop_string() {
-        Some(get) => get(term, VTE_PROPERTY_ID_XTERM_TITLE, null_mut()),
-        None => null(),
+    let text = match xterm_title(&term_of(term)) {
+        Some(title) if !title.is_empty() => crate::glib::make_valid(&title),
+        _ => b"Terminal".to_vec(),
     };
-    let text = if !title.is_null() && *title != 0 {
-        gffi::g_utf8_make_valid(title, -1)
-    } else {
-        gffi::g_strdup(c"Terminal".as_ptr())
-    };
-    gtk::gtk_label_set_text(label.cast(), text);
-    gtk::gtk_widget_set_tooltip_text(label, text);
-    gffi::g_free(text.cast());
-}
-
-unsafe extern "C" fn on_term_title_changed(term: *mut VteTerminal, _prop: *const c_char, _data: *mut c_void) {
-    term_update_tab_label(term);
+    let label: Borrowed<gtk4::Label> = from_glib_borrow(label.cast::<gtk::GtkLabel>());
+    let text = String::from_utf8_lossy(&text);
+    label.set_text(&text);
+    label.set_tooltip_text(Some(&text));
 }
 
 unsafe fn term_tab_label_new() -> *mut Widget {
@@ -468,15 +460,15 @@ unsafe fn term_target_notebook(app: *mut AppData) -> *mut Notebook {
 unsafe extern "C" fn on_term_copy_paste_key(ctrl: *mut gtk::GtkEventControllerKey, keyval: c_uint, _keycode: c_uint,
                                             state: gdk::GdkModifierType, data: *mut c_void) -> Gboolean {
     use gdk::*;
-    let term = gtk::gtk_event_controller_get_widget(ctrl.cast()) as *mut VteTerminal;
+    let term = gtk::gtk_event_controller_get_widget(ctrl.cast());
     let mods = state & (GDK_CONTROL_MASK | GDK_SHIFT_MASK | GDK_ALT_MASK);
     if mods == (GDK_CONTROL_MASK | GDK_SHIFT_MASK) {
         if keyval == GDK_KEY_C as c_uint || keyval == GDK_KEY_c as c_uint {
-            vte_terminal_copy_clipboard_format(term, VTE_FORMAT_TEXT);
+            term_of(term).copy_clipboard_format(Format::Text);
             return TRUE;
         }
         if keyval == GDK_KEY_V as c_uint || keyval == GDK_KEY_v as c_uint {
-            vte_terminal_paste_clipboard(term);
+            term_of(term).paste_clipboard();
             return TRUE;
         }
         return FALSE;
@@ -496,10 +488,11 @@ unsafe extern "C" fn on_term_copy_paste_key(ctrl: *mut gtk::GtkEventControllerKe
 
 /// New terminal widget running a shell (not placed yet)
 pub unsafe extern "C" fn term_new_pane(app: *mut AppData, cwd: *const c_char) -> *mut Widget {
-    let vte = vte_terminal_new();
-    gtk::gtk_widget_set_hexpand(vte, TRUE);
-    gtk::gtk_widget_set_vexpand(vte, TRUE);
-    apply_terminal_theme(vte.cast());
+    let term = Term::new();
+    term.set_hexpand(true);
+    term.set_vexpand(true);
+    apply_terminal_theme(&term);
+    let vte = crate::gtk_glue::to_c(term.clone());
     if ALL_TERMINALS.get().is_null() {
         ALL_TERMINALS.set(gffi::g_ptr_array_new());
     }
@@ -507,8 +500,14 @@ pub unsafe extern "C" fn term_new_pane(app: *mut AppData, cwd: *const c_char) ->
     gobject::g_object_weak_ref(vte.cast(), Some(on_terminal_finalized), app.cast());
     connect(vte.cast(), c"child-exited", on_term_child_exited as *const (), app.cast(), false);
     connect(vte.cast(), c"realize", on_vte_realize as *const (), app.cast(), false);
-    if termprop_string().is_some() {
-        connect(vte.cast(), c"termprop-changed::xterm.title", on_term_title_changed as *const (), null_mut(), false);
+    if has_termprops() {
+        term.connect_local("termprop-changed::xterm.title", false, |args| {
+            if let Some(Ok(w)) = args.first().map(|v| v.get::<gtk4::Widget>()) {
+                // SAFETY: the terminal of the signal, alive while it runs
+                unsafe { term_update_tab_label(gtk4::glib::translate::ToGlibPtr::to_glib_none(&w).0) };
+            }
+            None
+        });
     }
 
     let focus_ctrl = gtk::gtk_event_controller_focus_new();
@@ -520,7 +519,7 @@ pub unsafe extern "C" fn term_new_pane(app: *mut AppData, cwd: *const c_char) ->
     connect(keys.cast(), c"key-pressed", on_term_copy_paste_key as *const (), app.cast(), false);
     gtk::gtk_widget_add_controller(vte, keys);
 
-    spawn_shell(app, vte.cast(), cwd);
+    spawn_shell(app, &term, cwd);
     vte
 }
 
@@ -577,7 +576,7 @@ pub unsafe extern "C" fn terminal_move_tab(vte: *mut Widget, nb: *mut Notebook) 
 /// tab of its pane. FALSE if the focus is not in a pane with two tabs.
 pub unsafe extern "C" fn terminal_step_tab(app: *mut AppData, step: c_int) -> Gboolean {
     let focus = if (*app).window.is_null() { null_mut() } else { gtk::gtk_window_get_focus((*app).window.cast()) };
-    let vte = if focus.is_null() { null_mut() } else { gtk::gtk_widget_get_ancestor(focus, vte_terminal_get_type()) };
+    let vte = if focus.is_null() { null_mut() } else { gtk::gtk_widget_get_ancestor(focus, term_type()) };
     let nb = if vte.is_null() { null_mut() } else { term_notebook_of(vte) };
     // In the editor area too: the next tab may be an editor tab
     (!nb.is_null() && focus_route_step_tab(app, nb, step, TRUE) != 0) as Gboolean
@@ -614,7 +613,7 @@ unsafe fn term_close_pane(app: *mut AppData, term_w: *mut Widget) {
     gffi::g_ptr_array_unref(panes);
 }
 
-pub unsafe extern "C" fn on_term_child_exited(term: *mut VteTerminal, status: c_int, data: *mut c_void) {
+pub unsafe extern "C" fn on_term_child_exited(term: *mut Widget, status: c_int, data: *mut c_void) {
     let app = data as *mut AppData;
     #[cfg(windows)]
     let code = status;
@@ -623,7 +622,8 @@ pub unsafe extern "C" fn on_term_child_exited(term: *mut VteTerminal, status: c_
     let remote = get_data(term.cast(), REMOTE_LABEL_KEY) as *const c_char;
     if !remote.is_null() {
         #[cfg(have_libssh)]
-        trace(gffi::g_strdup_printf(c"terminal: remote=%s exited status=%d code=%d".as_ptr(), remote, status, code));
+        trace(&format!("terminal: remote={} exited status={status} code={code}",
+                       String::from_utf8_lossy(crate::glib::cstr(remote).unwrap_or_default())));
         if code == 255 {
             // SSH / relay failure: keep the terminal open so its error message
             // stays readable, and show a notice in the status bar.
@@ -632,7 +632,7 @@ pub unsafe extern "C" fn on_term_child_exited(term: *mut VteTerminal, status: c_
                 app_notice(app, msg, FALSE);
                 gffi::g_free(msg.cast());
             }
-            feed_close_hint(term);
+            feed_close_hint(&term_of(term));
             return;
         }
     }
@@ -805,7 +805,7 @@ pub unsafe extern "C" fn on_vte_realize(term: *mut Widget, _data: *mut c_void) {
 /// does (the built-in terminal starts it synchronously)
 pub(crate) unsafe fn type_text(vte: *mut Widget, text: *const c_char) {
     if !get_data(vte.cast(), SPAWNED_KEY).is_null() {
-        vte_terminal_feed_child(vte.cast(), text, -1);
+        term_of(vte).feed_child(crate::glib::cstr(text).unwrap_or_default());
     } else {
         gobject::g_object_set_data_full(vte.cast(), TYPED_KEY.as_ptr(), gffi::g_strdup(text).cast(), Some(gffi::g_free));
     }
