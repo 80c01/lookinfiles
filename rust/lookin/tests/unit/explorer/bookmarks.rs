@@ -334,9 +334,7 @@ unsafe extern "C" fn on_toggled(t: Tree, row: Row, expanded: glib::gboolean, dat
 
 /// The folder names offered by a dropdown, and the default index
 fn folder_names() -> (String, c_uint) {
-    let mut def: c_uint = 9;
-    // SAFETY: the app, a writable index; the names handed over
-    let names = unsafe { crate::support::owned_strv(bookmarks_folder_names(app(), &mut def)) }.unwrap();
+    let (names, def) = bookmarks_folder_names(app());
     (names.join("|"), def)
 }
 
@@ -374,11 +372,9 @@ fn setup(xml: Option<&str>) {
         }
     }
     let app = app();
-    // SAFETY: the app and its tree
-    unsafe {
-        explorer_tree_unselect_all(tree()); // else selected again (by its id)
-        bookmarks_free(app);
-    }
+    // SAFETY: the app's tree
+    unsafe { explorer_tree_unselect_all(tree()) }; // else selected again (by its id)
+    bookmarks_free(app);
     write_config("bookmarks", None);
     write_config("bookmarks.xml", xml);
     let root = cstr(&ROOT.with_borrow(String::clone));
@@ -387,9 +383,9 @@ fn setup(xml: Option<&str>) {
         glib::g_free((*app).base_dir.cast());
         (*app).base_dir = glib::g_strdup(root.as_ptr());
         (*app).sidebar_view = SIDEBAR_VIEW_BOOKMARKS;
-        bookmarks_init(app);
-        bookmarks_refresh(app);
     }
+    bookmarks_init(app);
+    bookmarks_refresh(app);
     spin(50);
     calls_clear();
 }
@@ -414,8 +410,7 @@ fn load() {
         return;
     }
     setup(None);
-    // SAFETY: the app
-    assert!(unsafe { bookmarks_loaded(app()) } != 0);
+    assert!(bookmarks_loaded(app()));
     assert_rows(" No bookmarks yet — press a or Ctrl+D to add one");
     setup_sample();
     assert_rows(" Work/(2)+{ Docs<~/docs> Inner/ } Shut/(1) notes.txt<~/notes.txt> Saved<Saved workspace>");
@@ -429,35 +424,27 @@ fn load() {
     assert_rows(" Work/(2)+{ Docs<~/docs> Inner/+{   (empty) } } Shut/(1) notes.txt<~/notes.txt> Saved<Saved workspace>");
     // A folder expanded inside a collapsed one: some expanded
     set_expanded(find_label("Work"), false);
-    // SAFETY: the app
-    assert!(unsafe { bookmarks_any_expanded(app()) } != 0);
+    assert!(bookmarks_any_expanded(app()));
     // Malformed: what came before the error kept
     expect_message(None, glib::G_LOG_LEVEL_WARNING, "Bookmarks file *malformed; entries after the error were skipped");
     setup(Some("<bookmarks><folder name=\"A\"><bookmark name=\"x\" target=\"/x\"/></folder><oops></bookmarks>"));
     assert_expected_messages();
     assert_rows(" A/(1)");
     // The legacy flat file: imported (a link twice once), then saved
-    // SAFETY: the app
-    unsafe { bookmarks_free(app()) };
+    bookmarks_free(app());
     write_config("bookmarks.xml", None);
     write_config("bookmarks", Some("BM::Old\n  /tmp  \n\n/tmp\n/etc\n"));
-    // SAFETY: the app
-    unsafe {
-        bookmarks_init(app());
-        bookmarks_refresh(app());
-    }
+    bookmarks_init(app());
+    bookmarks_refresh(app());
     assert_rows(" Old/ tmp</tmp> etc</etc>");
     assert_eq!(read_config("bookmarks.xml"),
                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<bookmarks version=\"2\">\n  \
                 <folder name=\"Old\" icon=\"folder\" expanded=\"false\"/>\n  \
                 <bookmark name=\"tmp\" target=\"/tmp\"/>\n  \
                 <bookmark name=\"etc\" target=\"/etc\"/>\n</bookmarks>\n");
-    // SAFETY: the app
-    unsafe {
-        bookmarks_free(app());
-        assert_eq!(bookmarks_loaded(app()), 0);
-        bookmarks_free(app());
-    }
+    bookmarks_free(app());
+    assert!(!bookmarks_loaded(app()));
+    bookmarks_free(app());
 }
 
 fn add() {
@@ -474,46 +461,38 @@ fn add() {
     select_label("Docs");
     assert_eq!(folder_names().1, 1);
     let app = app();
-    // SAFETY: the app; C strings
-    unsafe { bookmarks_add_fixed_at(app, c"Search".as_ptr(), c"lookinfiles-search://deadbeef".as_ptr(), 3) };
+    bookmarks_add_fixed_at(app, b"Search", b"lookinfiles-search://deadbeef", 3);
     assert_rows(" Work/(2)+{ Docs<~/docs> Inner/ } Shut/(2)+{ Web<https://example.org/> Search<Saved search> } \
                  notes.txt<~/notes.txt> Saved<Saved workspace>");
     assert_eq!(selected(), "Search");
     // From another view: in the folder last used (expanded then)
     set_expanded(find_label("Shut"), false);
-    // SAFETY: the app; C strings
-    unsafe {
-        (*app).sidebar_view = SIDEBAR_VIEW_FILES;
-        bookmarks_add_session(app, c"Desk".as_ptr(), c"lookinfiles-session://0a0b0c0d".as_ptr());
-    }
+    // SAFETY: the app
+    unsafe { (*app).sidebar_view = SIDEBAR_VIEW_FILES };
+    bookmarks_add_session(app, b"Desk", b"lookinfiles-session://0a0b0c0d");
     assert_eq!(folder_names().1, 3);
     // SAFETY: the app
-    unsafe {
-        (*app).sidebar_view = SIDEBAR_VIEW_BOOKMARKS;
-        bookmarks_refresh(app);
-    }
+    unsafe { (*app).sidebar_view = SIDEBAR_VIEW_BOOKMARKS };
+    bookmarks_refresh(app);
     assert_rows(" Work/(2)+{ Docs<~/docs> Inner/ } Shut/(3)+{ Web<https://example.org/> Search<Saved search> \
                  Desk<Saved workspace> } notes.txt<~/notes.txt> Saved<Saved workspace>");
     // Out of range: the top level
-    // SAFETY: the app; C strings
-    unsafe { bookmarks_add_fixed_at(app, c"Top".as_ptr(), c"lookinfiles-search://00ff00ff".as_ptr(), 99) };
+    bookmarks_add_fixed_at(app, b"Top", b"lookinfiles-search://00ff00ff", 99);
     assert_eq!(selected(), "Top");
     // Through the dialog: named, in the second folder
     set_script("nMine;f2;o");
-    // SAFETY: the app
-    unsafe { bookmarks_add(app) };
+    bookmarks_add(app);
     assert_rows(" Work/(2)+{ Docs<~/docs> Inner/(1)+{ Mine<~> } } Shut/(3)+{ Web<https://example.org/> \
                  Search<Saved search> Desk<Saved workspace> } notes.txt<~/notes.txt> Saved<Saved workspace> \
                  Top<Saved search>");
     // Ctrl+D on a location already bookmarked: its edit dialog
     set_script("nYours;o");
     // SAFETY: the app
-    unsafe {
-        (*app).sidebar_view = SIDEBAR_VIEW_FILES;
-        bookmarks_add_from_context(app);
-        (*app).sidebar_view = SIDEBAR_VIEW_BOOKMARKS;
-        bookmarks_refresh(app);
-    }
+    unsafe { (*app).sidebar_view = SIDEBAR_VIEW_FILES };
+    bookmarks_add_from_context(app);
+    // SAFETY: the app
+    unsafe { (*app).sidebar_view = SIDEBAR_VIEW_BOOKMARKS };
+    bookmarks_refresh(app);
     assert!(!find_label("Yours").is_null());
     assert!(find_label("Mine").is_null());
     // The request of APP_EVENT_ADD_BOOKMARK: cancelled
@@ -530,8 +509,7 @@ fn add() {
     // A saved workspace from the bookmarks view: in the folder of the
     // selection
     select_label("Docs");
-    // SAFETY: the app; C strings
-    unsafe { bookmarks_add_session(app, c"Here".as_ptr(), c"lookinfiles-session://0e0e0e0e".as_ptr()) };
+    bookmarks_add_session(app, b"Here", b"lookinfiles-session://0e0e0e0e");
     assert_eq!(selected(), "Here");
     // SAFETY: the app; a live row
     assert_eq!(unsafe { explorer_row_get_parent(tree_nav_selected(app)) }, find_label("Work"));
@@ -546,49 +524,37 @@ fn edit() {
     // A folder collapsed by hand: saved
     set_expanded(find_label("Work"), false);
     assert!(read_config("bookmarks.xml").contains("<folder name=\"Work\" icon=\"starred\" expanded=\"false\">"));
-    // SAFETY: the app
-    unsafe {
-        assert_eq!(bookmarks_any_expanded(app), 0);
-        bookmarks_toggle_collapse_expand(app);
-        assert!(bookmarks_any_expanded(app) != 0);
-    }
+    assert!(!bookmarks_any_expanded(app));
+    bookmarks_toggle_collapse_expand(app);
+    assert!(bookmarks_any_expanded(app));
     assert!(read_config("bookmarks.xml").contains("<folder name=\"Work\" icon=\"starred\" expanded=\"true\">"));
     assert_rows(" Work/(2)+{ Docs<~/docs> Inner/+{   (empty) } } Shut/(1)+{ Web<https://example.org/> } \
                  notes.txt<~/notes.txt> Saved<Saved workspace>");
     // Collapsed all: the selection on its top folder
     select_label("Web");
-    // SAFETY: the app
-    unsafe { bookmarks_toggle_collapse_expand(app) };
+    bookmarks_toggle_collapse_expand(app);
     assert_eq!(selected(), "Shut");
     // Moved, sorted (folders first)
     select_label("notes.txt");
-    // SAFETY: the app
-    unsafe { bookmarks_move_selected(app, -1) };
+    bookmarks_move_selected(app, -1);
     assert_rows(" Work/(2) notes.txt<~/notes.txt> Shut/(1) Saved<Saved workspace>");
-    // SAFETY: the app
-    unsafe {
-        bookmarks_move_selected(app, -1);
-        bookmarks_move_selected(app, -1); // the first: stays
-    }
+    bookmarks_move_selected(app, -1);
+    bookmarks_move_selected(app, -1); // the first: stays
     assert_rows(" notes.txt<~/notes.txt> Work/(2) Shut/(1) Saved<Saved workspace>");
     assert_eq!(selected(), "notes.txt");
-    // SAFETY: the app
-    unsafe { bookmarks_toggle_sort(app) }; // the first: Z–A
+    bookmarks_toggle_sort(app); // the first: Z–A
     assert_rows(" Work/(2) Shut/(1) Saved<Saved workspace> notes.txt<~/notes.txt>");
-    // SAFETY: the app
-    unsafe { bookmarks_toggle_sort(app) };
+    bookmarks_toggle_sort(app);
     assert_rows(" Shut/(1) Work/(2) notes.txt<~/notes.txt> Saved<Saved workspace>");
     // Edited: renamed and moved into a folder (expanded then)
     select_label("notes.txt");
     set_script(&format!("nNotes;t{};f1;o", at("other.txt")));
-    // SAFETY: the app
-    unsafe { bookmarks_edit_selected(app) };
+    bookmarks_edit_selected(app);
     assert_rows(" Shut/(2)+{ Web<https://example.org/> Notes<~/other.txt> } Work/(2) Saved<Saved workspace>");
     assert_eq!(selected(), "Notes");
     // Removed from its edit dialog
     set_script("r");
-    // SAFETY: the app
-    unsafe { bookmarks_edit_selected(app) };
+    bookmarks_edit_selected(app);
     assert_rows(" Shut/(1)+{ Web<https://example.org/> } Work/(2) Saved<Saved workspace>");
     assert_eq!(selected(), "Web");
 }
@@ -607,35 +573,30 @@ fn delete() {
     // Refused: kept
     select_label("Saved");
     set_script("c");
-    // SAFETY: the app
-    unsafe { bookmarks_delete_selected(app) };
+    bookmarks_delete_selected(app);
     assert_rows(" Work/(2)+{ Docs<~/docs> Inner/ } Shut/(1) notes.txt<~/notes.txt> Saved<Saved workspace>");
     // Deleted: the one after selected
     select_label("notes.txt");
     set_script("o");
-    // SAFETY: the app
-    unsafe { bookmarks_delete_selected(app) };
+    bookmarks_delete_selected(app);
     assert_rows(" Work/(2)+{ Docs<~/docs> Inner/ } Shut/(1) Saved<Saved workspace>");
     assert_eq!(selected(), "Saved");
     // The last deleted: its saved workspace too, the one before selected
     set_script("o");
-    // SAFETY: the app
-    unsafe { bookmarks_delete_selected(app) };
+    bookmarks_delete_selected(app);
     assert_rows(" Work/(2)+{ Docs<~/docs> Inner/ } Shut/(1)");
     assert!(!std::path::Path::new(&snapshot).exists());
     assert_eq!(selected(), "Shut");
     // A folder and what it holds
     select_label("Work");
     set_script("o");
-    // SAFETY: the app
-    unsafe { bookmarks_delete_selected(app) };
+    bookmarks_delete_selected(app);
     assert_rows(" Shut/(1)");
     assert_eq!(selected(), "Shut");
 }
 
 fn handle_key(keyval: c_uint, state: c_uint) -> bool {
-    // SAFETY: the app
-    unsafe { bookmarks_handle_key(app(), keyval, state) != 0 }
+    bookmarks_handle_key(app(), keyval, state)
 }
 
 fn keys_and_activate() {
@@ -667,15 +628,12 @@ fn keys_and_activate() {
     // browser
     calls_clear();
     select_label("Shut");
-    // SAFETY: the app
-    unsafe { bookmarks_activate_selected(app) };
+    bookmarks_activate_selected(app);
     assert!(is_expanded(find_label("Shut")));
     select_label("Saved");
-    // SAFETY: the app
-    unsafe { bookmarks_activate_selected(app) };
+    bookmarks_activate_selected(app);
     select_label("Web");
-    // SAFETY: the app
-    unsafe { bookmarks_activate_selected(app) };
+    bookmarks_activate_selected(app);
     if browser_available() != 0 {
         // SAFETY: the app's notebook, its page
         unsafe {
@@ -692,8 +650,7 @@ fn keys_and_activate() {
     // A missing location: removed when asked
     select_label("Docs");
     set_script("o");
-    // SAFETY: the app
-    unsafe { bookmarks_activate_selected(app) };
+    bookmarks_activate_selected(app);
     assert!(find_label("Docs").is_null());
     // A file on disk: the files view on its folder
     // (the C ignored the result)

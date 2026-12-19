@@ -214,7 +214,7 @@ fn cb_tip(which: usize, collapse: bool) -> *const c_char {
 unsafe fn cb_any_expanded(app: *mut AppData, which: usize) -> Gboolean {
     match which {
         CB_FILES => files_any_expanded(app),
-        CB_BOOKMARKS => bookmarks_any_expanded(app),
+        CB_BOOKMARKS => bookmarks_any_expanded(app) as Gboolean,
         CB_NOTES => notes_any_expanded(app),
         _ => remote_any_expanded(app),
     }

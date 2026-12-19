@@ -390,8 +390,7 @@ fn no_dialog() {
     world_free(w);
     // No bookmarks
     let w = world_new(true);
-    // SAFETY: the app
-    unsafe { bookmarks_free(w.app) };
+    bookmarks_free(w.app);
     a.win = w.win;
     let id = answer_next(&mut a);
     // SAFETY: the app

@@ -21,6 +21,15 @@ use std::ptr::null_mut;
 
 use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 
+fn tr_text(msgid: &str) -> String {
+    tr(msgid).to_string_lossy().into_owned()
+}
+
+/// The text of a C string ("" for NULL)
+unsafe fn c_text(s: *const c_char) -> String {
+    String::from_utf8_lossy(crate::glib::cstr(s).unwrap_or_default()).into_owned()
+}
+
 /// Name of the bookmark to create; NULL when cancelled (caller frees)
 unsafe fn ask_name(app: *mut AppData, initial: *const c_char) -> *mut c_char {
     let dlg = app_dialog_new_empty(tr_static("Save Workspace as Bookmark"), (*app).window);
@@ -70,7 +79,7 @@ unsafe fn ask_name(app: *mut AppData, initial: *const c_char) -> *mut c_char {
 /// # Safety
 /// `app` the application.
 pub unsafe extern "C" fn session_bookmark_save(app: *mut AppData) {
-    if bookmarks_loaded(app) == FALSE {
+    if !bookmarks_loaded(app) {
         return;
     }
     let a = &*app;
@@ -78,8 +87,8 @@ pub unsafe extern "C" fn session_bookmark_save(app: *mut AppData) {
     // The current workspace keeps its folder in app->base_dir until it is left
     let dir = if ws == a.current_ws { a.base_dir } else { (&a.workspaces)[ws as usize].base_dir };
     if dir.is_null() || *dir == 0 {
-        bookmark_message(app, tr_static("Save Workspace"), tr_static("This workspace has no folder to save."),
-                         tr_static("_Close"), null_mut());
+        bookmark_message(app, &tr_text("Save Workspace"), &tr_text("This workspace has no folder to save."),
+                         &tr_text("_Close"), None);
         return;
     }
     let initial = gffi::g_path_get_basename(dir);
@@ -98,11 +107,11 @@ pub unsafe extern "C" fn session_bookmark_save(app: *mut AppData) {
         _ => None,
     };
     if let Some(target) = saved {
-        bookmarks_add_session(app, name, target.as_ptr());
+        bookmarks_add_session(app, crate::glib::cstr(name).unwrap_or_default(), target.as_bytes());
     } else {
         let format = tr("Could not save the workspace:\n%s");
         let msg = gffi::g_strdup_printf(format.as_ptr(), if err.is_null() { tr_static("unknown error") } else { (*err).message });
-        bookmark_message(app, tr_static("Save Workspace"), msg, tr_static("_Close"), null_mut());
+        bookmark_message(app, &tr_text("Save Workspace"), &c_text(msg), &tr_text("_Close"), None);
         gffi::g_free(msg.cast());
     }
     if !err.is_null() {
@@ -127,7 +136,7 @@ pub unsafe extern "C" fn session_bookmark_open(app: *mut AppData) {
     if path.as_ref().is_none_or(|p| session_open_workspace(app, p.as_ptr(), &mut err) == FALSE) {
         let format = tr("Could not open this workspace:\n%s");
         let msg = gffi::g_strdup_printf(format.as_ptr(), if err.is_null() { tr_static("unknown error") } else { (*err).message });
-        bookmark_message(app, tr_static("Open Workspace"), msg, tr_static("_Close"), null_mut());
+        bookmark_message(app, &tr_text("Open Workspace"), &c_text(msg), &tr_text("_Close"), None);
         gffi::g_free(msg.cast());
     }
     if !err.is_null() {

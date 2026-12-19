@@ -19,12 +19,13 @@ use lookin::core::app_events::app_events_free;
 use lookin::core::app_types::AppData;
 use lookin::explorer::bookmark_dialog::{bookmark_default_name, bookmark_display_location, bookmark_item_dialog,
                                         bookmark_message, bookmark_normalize_target, BookmarkDialogSpec};
+use std::ffi::CStr;
 use lookin::notes::notebook_icons::NOTEBOOK_ICONS;
 use lookin::widgets::dialog::{app_dialog_dismiss_top, app_dialog_get_type, app_dialog_response,
                               app_dialog_window_overlay_new};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_uint, c_void, CString};
-use std::ptr::{null, null_mut};
+use std::ffi::{c_int, c_uint, c_void};
+use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "bookmark_dialog",
@@ -249,9 +250,7 @@ fn under_home(rel: &str) -> String {
 }
 
 fn display(target: Option<&str>) -> String {
-    let t = target.map(cstr);
-    // SAFETY: NULL or a C string; the result handed over
-    unsafe { owned(bookmark_display_location(t.as_ref().map_or(null(), |c| c.as_ptr()))) }.unwrap()
+    String::from_utf8(bookmark_display_location(target.map(str::as_bytes))).unwrap()
 }
 
 fn display_location() {
@@ -271,12 +270,7 @@ fn display_location() {
 }
 
 fn normalize(text: Option<&str>, base: Option<&str>) -> Option<String> {
-    let (t, b) = (text.map(cstr), base.map(cstr));
-    // SAFETY: NULL or C strings; the result handed over
-    unsafe {
-        owned(bookmark_normalize_target(t.as_ref().map_or(null(), |c| c.as_ptr()),
-                                        b.as_ref().map_or(null(), |c| c.as_ptr())))
-    }
+    bookmark_normalize_target(text.map(str::as_bytes), base.map(str::as_bytes)).map(|v| String::from_utf8(v).unwrap())
 }
 
 fn normalize_target() {
@@ -298,9 +292,7 @@ fn normalize_target() {
 }
 
 fn default_of(target: Option<&str>) -> String {
-    let t = target.map(cstr);
-    // SAFETY: NULL or a C string; the result handed over
-    unsafe { owned(bookmark_default_name(t.as_ref().map_or(null(), |c| c.as_ptr()))) }.unwrap()
+    String::from_utf8(bookmark_default_name(target.map(str::as_bytes))).unwrap()
 }
 
 fn default_name() {
@@ -323,12 +315,7 @@ fn remove_source(id: c_uint) {
 }
 
 fn msg(app: *mut AppData, ok: &str, cancel: Option<&str>) -> bool {
-    let (o, c) = (cstr(ok), cancel.map(cstr));
-    // SAFETY: the app; C strings
-    unsafe {
-        bookmark_message(app, c"Title".as_ptr(), c"Text".as_ptr(), o.as_ptr(),
-                         c.as_ref().map_or(null(), |c| c.as_ptr())) != 0
-    }
+    bookmark_message(app, "Title", "Text", ok, cancel)
 }
 
 fn message() {
@@ -356,40 +343,36 @@ fn message() {
     teardown(app);
 }
 
-/// The FOLDERS of the C test, NULL-terminated
-struct Folders {
-    _names: Vec<CString>,
-    ptrs: Vec<*const c_char>,
+/// The FOLDERS of the C test
+fn folders() -> Vec<String> {
+    ["(top)", "Work", "Play"].iter().map(|s| s.to_string()).collect()
 }
 
-fn folders() -> Folders {
-    let names: Vec<CString> = ["(top)", "Work", "Play"].iter().map(|s| cstr(s)).collect();
-    let mut ptrs: Vec<*const c_char> = names.iter().map(|c| c.as_ptr()).collect();
-    ptrs.push(null());
-    Folders { _names: names, ptrs }
+fn notebook_icon(i: usize) -> Option<&'static CStr> {
+    Some(NOTEBOOK_ICONS[i])
 }
 
-fn notebook_icon(i: usize) -> *const c_char {
-    NOTEBOOK_ICONS[i].as_ptr()
-}
-
+/// The outputs, set on OK only
 struct Out {
-    name: *mut c_char,
-    target: *mut c_char,
-    icon: *const c_char,
+    name: Option<String>,
+    target: Option<String>,
+    icon: Option<&'static CStr>,
     folder: c_uint,
 }
 
 fn item_dialog(app: *mut AppData, spec: &BookmarkDialogSpec, out: &mut Out) -> c_int {
-    // SAFETY: the app, a spec, writable outputs
-    unsafe { bookmark_item_dialog(app, spec, &mut out.name, &mut out.target, &mut out.icon, &mut out.folder) }
+    let (resp, o) = bookmark_item_dialog(app, spec);
+    if let Some(o) = o {
+        out.name = Some(String::from_utf8(o.name).unwrap());
+        out.target = o.target.map(|t| String::from_utf8(t).unwrap());
+        out.icon = o.icon;
+        out.folder = o.folder;
+    }
+    resp
 }
 
-fn take(p: &mut *mut c_char) -> Option<String> {
-    // SAFETY: NULL or a string handed over
-    let s = unsafe { owned(*p) };
-    *p = null_mut();
-    s
+fn take(p: &mut Option<String>) -> Option<String> {
+    p.take()
 }
 
 fn link_dialog() {
@@ -405,17 +388,17 @@ fn link_dialog() {
     ];
     let app = setup(&answers1, Some("/tmp"));
     let mut spec = BookmarkDialogSpec {
-        title: c"Add Bookmark".as_ptr(),
-        ok_label: c"_Add".as_ptr(),
-        is_folder: 0,
-        allow_remove: 0,
-        name: null(),
-        target: null(),
-        icon: null(),
-        folders: fs.ptrs.as_ptr(),
+        title: "Add Bookmark",
+        ok_label: "_Add",
+        is_folder: false,
+        allow_remove: false,
+        name: None,
+        target: None,
+        icon: None,
+        folders: &fs,
         folder: 1,
     };
-    let mut out = Out { name: null_mut(), target: null_mut(), icon: c"unset".as_ptr(), folder: 99 };
+    let mut out = Out { name: None, target: None, icon: Some(c"unset"), folder: 99 };
     let id = add_drive();
     let resp = item_dialog(app, &spec, &mut out);
     remove_source(id);
@@ -427,7 +410,7 @@ fn link_dialog() {
     );
     assert_eq!(take(&mut out.target), Some(under_home("projects/lookin")));
     assert_eq!(take(&mut out.name).as_deref(), Some("lookin"));
-    assert!(out.icon.is_null());
+    assert!(out.icon.is_none());
     assert_eq!(out.folder, 2);
     teardown(app);
 
@@ -441,9 +424,9 @@ fn link_dialog() {
     }];
     let base = under_home("w");
     let app = setup(&answers2, Some(&base));
-    spec.target = c"https://example.org/x".as_ptr();
-    spec.name = c"Example".as_ptr();
-    spec.allow_remove = 1;
+    spec.target = Some(b"https://example.org/x");
+    spec.name = Some(b"Example");
+    spec.allow_remove = true;
     let id = add_drive();
     let resp = item_dialog(app, &spec, &mut out);
     remove_source(id);
@@ -460,23 +443,21 @@ fn link_dialog() {
 
     // Remove: the outputs untouched
     let app = setup(&[Answer { response: APP_RESPONSE_REJECT, ..ANSWER }], None);
-    let unset = cstr("unset");
-    out.name = unset.as_ptr() as *mut c_char;
+    out.name = Some("unset".to_string());
     let id = add_drive();
     let resp = item_dialog(app, &spec, &mut out);
     remove_source(id);
     assert_eq!(resp, APP_RESPONSE_REJECT);
-    // SAFETY: our string, untouched
-    assert_eq!(unsafe { borrowed(out.name) }, Some("unset"));
-    out.name = null_mut();
+    assert_eq!(out.name.as_deref(), Some("unset"));
+    out.name = None;
     teardown(app);
 
     // A saved workspace keeps its target, not editable, no button; a URL
     // name defaults to its host
     let answers4 = [Answer { name: Some(""), location: Some("/elsewhere"), response: APP_RESPONSE_OK, ..ANSWER }];
     let app = setup(&answers4, None);
-    spec.target = c"lookinfiles-session://00ff".as_ptr();
-    spec.allow_remove = 0;
+    spec.target = Some(b"lookinfiles-session://00ff");
+    spec.allow_remove = false;
     let id = add_drive();
     let resp = item_dialog(app, &spec, &mut out);
     remove_source(id);
@@ -488,7 +469,7 @@ fn link_dialog() {
 
     let answers5 = [Answer { name: Some(" "), location: Some("https://www.gnome.org/x"), response: APP_RESPONSE_OK, ..ANSWER }];
     let app = setup(&answers5, None);
-    spec.target = null();
+    spec.target = None;
     let id = add_drive();
     item_dialog(app, &spec, &mut out);
     remove_source(id);
@@ -509,25 +490,24 @@ fn folder_dialog() {
     ];
     let app = setup(&answers1, None);
     let spec = BookmarkDialogSpec {
-        title: c"New Folder".as_ptr(),
-        ok_label: c"_Create".as_ptr(),
-        is_folder: 1,
-        allow_remove: 0,
-        name: null(),
-        target: null(),
+        title: "New Folder",
+        ok_label: "_Create",
+        is_folder: true,
+        allow_remove: false,
+        name: None,
+        target: None,
         icon: notebook_icon(1),
-        folders: fs.ptrs.as_ptr(),
+        folders: &fs,
         folder: 2,
     };
-    let unset = cstr("unset");
-    let mut out = Out { name: null_mut(), target: unset.as_ptr() as *mut c_char, icon: null(), folder: 99 };
+    let mut out = Out { name: None, target: Some("unset".to_string()), icon: None, folder: 99 };
     let id = add_drive();
     let resp = item_dialog(app, &spec, &mut out);
     remove_source(id);
     assert_eq!(resp, APP_RESPONSE_OK);
     assert_eq!(seen(), "{[|0|1] <_Cancel> <_Create*>}{[ \t|1|1] <_Cancel> <_Create*>}");
     assert_eq!(take(&mut out.name).as_deref(), Some("Reading"));
-    assert!(out.target.is_null());
+    assert!(out.target.is_none());
     assert!(out.icon == notebook_icon(3));
     assert_eq!(out.folder, 0);
     teardown(app);

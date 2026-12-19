@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	11802	17560	2936	0	0	150
+# total	11720	17447	2902	0	0	149
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -117,15 +117,15 @@ rust/lookin/src/editor/editor_vim.rs	74	122	13	0	0	0
 rust/lookin/src/editor/editor_watch.rs	42	65	5	0	0	0
 rust/lookin/src/editor/file_save.rs	1	2	0	0	0	0
 rust/lookin/src/explorer/archive_tree.rs	8	13	4	0	0	0
-rust/lookin/src/explorer/bookmark_dialog.rs	15	57	9	0	0	1
+rust/lookin/src/explorer/bookmark_dialog.rs	3	5	0	0	0	0
 rust/lookin/src/explorer/bookmark_icons.rs	0	2	0	0	0	0
-rust/lookin/src/explorer/bookmarks.rs	45	98	23	0	0	0
-rust/lookin/src/explorer/bookmarks_menu.rs	6	9	3	0	0	0
-rust/lookin/src/explorer/explorer_keys.rs	11	14	1	0	0	0
+rust/lookin/src/explorer/bookmarks.rs	7	43	1	0	0	0
+rust/lookin/src/explorer/bookmarks_menu.rs	10	11	0	0	0	0
+rust/lookin/src/explorer/explorer_keys.rs	10	14	1	0	0	0
 rust/lookin/src/explorer/explorer_row.rs	62	59	30	0	0	1
 rust/lookin/src/explorer/explorer_tree.rs	25	8	22	0	0	0
 rust/lookin/src/explorer/file_actions.rs	26	73	12	0	0	1
-rust/lookin/src/explorer/file_list.rs	29	53	6	0	0	0
+rust/lookin/src/explorer/file_list.rs	28	53	6	0	0	0
 rust/lookin/src/explorer/file_list_nav.rs	29	38	25	0	0	0
 rust/lookin/src/explorer/file_moves.rs	11	40	6	0	0	0
 rust/lookin/src/explorer/files_menu.rs	13	23	2	0	0	0
@@ -286,7 +286,7 @@ rust/lookin/src/workspace/layout_switcher.rs	27	49	22	0	0	7
 rust/lookin/src/workspace/layouts.rs	28	46	9	0	0	0
 rust/lookin/src/workspace/layouts_dialog.rs	17	35	8	0	0	2
 rust/lookin/src/workspace/session.rs	11	26	4	0	0	0
-rust/lookin/src/workspace/session_bookmark.rs	3	8	2	0	0	0
+rust/lookin/src/workspace/session_bookmark.rs	4	9	2	0	0	0
 rust/lookin/src/workspace/workspace.rs	29	48	14	0	0	0
 rust/lookin/src/workspace/workspace_menu.rs	12	22	11	0	0	2
 rust/lookin/src/workspace/workspace_minimap.rs	16	30	7	0	0	1
@@ -400,10 +400,10 @@ rust/lookin/tests/unit/editor/editor_vim.rs	61	74	5	0	0	0
 rust/lookin/tests/unit/editor/editor_watch.rs	46	54	7	0	0	1
 rust/lookin/tests/unit/editor/file_save.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/explorer/archive_tree.rs	38	10	7	0	0	2
-rust/lookin/tests/unit/explorer/bookmark_dialog.rs	22	15	2	0	0	0
+rust/lookin/tests/unit/explorer/bookmark_dialog.rs	15	6	2	0	0	0
 rust/lookin/tests/unit/explorer/bookmark_icons.rs	26	10	4	0	0	1
-rust/lookin/tests/unit/explorer/bookmarks.rs	72	15	6	0	0	1
-rust/lookin/tests/unit/explorer/explorer_keys.rs	89	22	9	0	0	1
+rust/lookin/tests/unit/explorer/bookmarks.rs	46	15	6	0	0	1
+rust/lookin/tests/unit/explorer/explorer_keys.rs	88	22	9	0	0	1
 rust/lookin/tests/unit/explorer/explorer_row.rs	49	23	11	0	0	2
 rust/lookin/tests/unit/explorer/explorer_tree.rs	24	16	10	0	0	3
 rust/lookin/tests/unit/explorer/file_actions.rs	25	11	3	0	0	0
@@ -516,7 +516,7 @@ rust/lookin/tests/unit/preview/text_chunks.rs	20	4	0	0	0	0
 rust/lookin/tests/unit/preview/viewer.rs	58	14	5	0	0	1
 rust/lookin/tests/unit/preview/web_engine.rs	25	7	7	0	0	0
 rust/lookin/tests/unit/search/deep_search.rs	1	0	0	0	0	0
-rust/lookin/tests/unit/search/deep_search_bookmark.rs	27	9	1	0	0	0
+rust/lookin/tests/unit/search/deep_search_bookmark.rs	26	9	1	0	0	0
 rust/lookin/tests/unit/search/deep_search_charts.rs	10	1	0	0	0	0
 rust/lookin/tests/unit/search/deep_search_date.rs	18	5	0	0	0	0
 rust/lookin/tests/unit/search/deep_search_list.rs	14	5	0	0	0	0

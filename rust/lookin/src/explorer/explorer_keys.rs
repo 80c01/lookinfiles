@@ -157,8 +157,7 @@ fn show_deep_search(app: *mut AppData) {
 fn step_forward(app: *mut AppData) {
     let (Some(tree), Some(row)) = (tree_nav_tree(app), tree_nav_selected_row(app)) else { return };
     if row.is("bookmark") {
-        // SAFETY: the application (step 6)
-        unsafe { bookmarks_activate_selected(app) };
+        bookmarks_activate_selected(app);
     } else if is_container_row(&row) {
         if !tree.is_expanded(&row) {
             tree.set_expanded(&row, true);
@@ -485,7 +484,7 @@ pub unsafe extern "C" fn on_tree_key_press(_controller: *mut gtk::GtkEventContro
     }
 
     // Bookmark manager keys (add, new folder, edit, delete, reorder)
-    if bookmarks_handle_key(app, keyval, state) != FALSE {
+    if bookmarks_handle_key(app, keyval, state) {
         return TRUE;
     }
 

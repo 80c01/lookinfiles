@@ -41,7 +41,7 @@ use lookin::search::search::{hide_search, search_bar_new, search_init};
 use lookin::test_hooks::{WINDOW_FULLSCREEN, WINDOW_IS_FULLSCREEN, WINDOW_UNFULLSCREEN};
 use lookin::widgets::dialog::{app_dialog_get_type, app_dialog_response, app_dialog_window_overlay_new};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_uint, c_void, CString};
+use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::{null, null_mut};
 use lookin::core::app_events::APP_EVENT_PREVIEW_STALE;
 
@@ -1127,9 +1127,7 @@ fn unlock_and_views() {
     assert_eq!(calls(), "[dialog Add Bookmark]");
     assert!(key(gdk::GDK_KEY_o as c_uint, 0));
     // Ctrl+Enter on a bookmark of a folder: no folder row, nothing
-    let sub: CString = cstr(&at("sub"));
-    // SAFETY: the app; C strings
-    unsafe { bookmarks_add_fixed_at(app, c"Sub".as_ptr(), sub.as_ptr(), 0) };
+    bookmarks_add_fixed_at(app, b"Sub", at("sub").as_bytes(), 0);
     assert_eq!(selected(), "Sub");
     let shown = base_dir();
     assert!(key(gdk::GDK_KEY_Return as c_uint, CTRL));

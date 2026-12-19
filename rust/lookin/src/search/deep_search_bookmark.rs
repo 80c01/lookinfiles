@@ -8,18 +8,22 @@ use crate::search::deep_search_tab::{deep_search_tab_read_saved, deep_search_tab
 use crate::core::app_events::app_notice;
 use crate::core::app_types::AppData;
 use crate::explorer::bookmark_dialog::{bookmark_display_location, bookmark_message};
-use crate::gettext::{tr, tr_static};
+use crate::gettext::tr;
 use crate::glib::{cstr, cstring, printf_s};
 use crate::search::deep_search_store::{deep_search_store_load, deep_search_store_new_id, deep_search_store_path,
                                        deep_search_store_save, deep_search_target_id, deep_search_target_make,
                                        saved_deep_search_default_name};
 use crate::widgets::dialog::{window_of, AppDialog};
 use gtk4::prelude::*;
-use std::ffi::{c_uint, CStr};
+use std::ffi::CStr;
 use std::ptr::null_mut;
 
 // AppResponse of dialog.h
 use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
+
+fn tr_text(msgid: &str) -> String {
+    tr(msgid).to_string_lossy().into_owned()
+}
 
 fn tr_cstr(msgid: &'static str) -> &'static CStr {
     crate::gettext::tr_static_cstr(msgid)
@@ -53,7 +57,7 @@ fn field_label(text: &str) -> gtk4::Label {
 /// # Safety
 /// `app` is the application's data.
 pub unsafe extern "C" fn deep_search_bookmark_save(app: *mut AppData) {
-    if bookmarks_loaded(app) == 0 {
+    if !bookmarks_loaded(app) {
         return;
     }
     let Some(mut saved) = deep_search_tab_read_saved(app) else {
@@ -62,11 +66,7 @@ pub unsafe extern "C" fn deep_search_bookmark_save(app: *mut AppData) {
     let saved = &mut saved;
 
     let initial = saved_deep_search_default_name(Some(saved));
-    let mut def_folder: c_uint = 0;
-    let folders_v = bookmarks_folder_names(app, &mut def_folder);
-    let folders: Vec<String> =
-        crate::glib::strv_items(folders_v).iter().map(|f| String::from_utf8_lossy(f).into_owned()).collect();
-    gtk4::glib::ffi::g_strfreev(folders_v);
+    let (folders, def_folder) = bookmarks_folder_names(app);
 
     let window = window_of((*app).window);
     let dlg = AppDialog::new(Some(&tr("Save Search as Bookmark").to_string_lossy()), window.as_deref());
@@ -110,7 +110,7 @@ pub unsafe extern "C" fn deep_search_bookmark_save(app: *mut AppData) {
     bx.append(&hint);
 
     // bookmark_display_location() of saved folder, or None
-    let shown_folder = saved.folder.as_ref().and_then(|f| crate::glib::take(bookmark_display_location(f.as_ptr())));
+    let shown_folder = saved.folder.as_ref().map(|f| bookmark_display_location(Some(f.to_bytes())));
     update_hint(&hint, cur_check.is_active(), shown_folder.as_deref());
     cur_check.connect_toggled(gtk4::glib::clone!(#[weak] hint, move |check| {
         update_hint(&hint, check.is_active(), shown_folder.as_deref());
@@ -140,7 +140,7 @@ pub unsafe extern "C" fn deep_search_bookmark_save(app: *mut AppData) {
             _ => Err(None),
         };
         if let (Ok(()), Some(target)) = (&saved_ok, &target) {
-            bookmarks_add_fixed_at(app, cstring(&name).as_ptr(), target.as_ptr(), folder_idx);
+            bookmarks_add_fixed_at(app, &name, target.as_bytes(), folder_idx);
             // TRANSLATORS: %s is the bookmark name
             let notice = cstring(&printf_s(tr_cstr("Saved search “%s” to bookmarks"), &name));
             app_notice(app, notice.as_ptr(), 0);
@@ -149,8 +149,8 @@ pub unsafe extern "C" fn deep_search_bookmark_save(app: *mut AppData) {
                 Err(Some(err)) => err.message().as_bytes().to_vec(),
                 _ => tr_cstr("unknown error").to_bytes().to_vec(),
             };
-            let msg = cstring(&printf_s(tr_cstr("Could not save the search:\n%s"), &reason));
-            bookmark_message(app, tr_static("Save Search"), msg.as_ptr(), tr_static("_Close"), std::ptr::null());
+            let msg = printf_s(tr_cstr("Could not save the search:\n%s"), &reason);
+            bookmark_message(app, &tr_text("Save Search"), &String::from_utf8_lossy(&msg), &tr_text("_Close"), None);
         }
     }
 }
@@ -168,8 +168,8 @@ pub unsafe extern "C" fn deep_search_bookmark_open(app: *mut AppData) {
         .and_then(|path| deep_search_store_load(&path));
     match saved {
         None => {
-            bookmark_message(app, tr_static("Open Search"), tr_static("Could not open this saved search."),
-                             tr_static("_Close"), std::ptr::null());
+            bookmark_message(app, &tr_text("Open Search"), &tr_text("Could not open this saved search."),
+                             &tr_text("_Close"), None);
         }
         Some(saved) => deep_search_tab_run_saved(app, &saved),
     }

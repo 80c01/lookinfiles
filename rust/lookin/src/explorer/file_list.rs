@@ -170,11 +170,13 @@ fn new_dir_cancellable(app: *mut AppData) -> gio::Cancellable {
 }
 
 fn row_raw_handled(app: *mut AppData, row: &RowObj, expanded: bool) -> bool {
+    if bookmarks_handle_row_toggled(app, row, expanded) {
+        return true;
+    }
     let (r, e) = (row.as_raw(), expanded as Gboolean);
     // SAFETY: the application, a live row (held by the caller)
     unsafe {
-        bookmarks_handle_row_toggled(app, r, e) != FALSE
-            || notes_handle_row_toggled(app, r, e) != FALSE
+        notes_handle_row_toggled(app, r, e) != FALSE
             || remote_handle_row_toggled(app, r, e) != FALSE
             || archive_tree_handle_row_toggled(app, r, e) != FALSE
     }
@@ -480,8 +482,7 @@ fn apply_dir_node_to_rows(parent: &RowObj, app: *mut AppData, node: Option<&DirS
             return;
         }
         if view(app) == SIDEBAR_VIEW_BOOKMARKS {
-            // SAFETY: a live row, the application
-            unsafe { bookmarks_append_rows(parent.as_raw(), app) };
+            bookmarks_append_rows(parent, app);
             return;
         }
     }
@@ -907,10 +908,8 @@ fn on_dir_scan_ready(mut scan: DirScan, cancellable: &gio::Cancellable, result: 
         apply_dir_node_to_rows(&root, app, Some(&root_node));
         reexpand_paths_recursive(app, &tree, &root);
         // SAFETY: the application
-        unsafe {
-            bookmarks_reexpand(app);
-            notes_reexpand(app);
-        }
+        bookmarks_reexpand(app);
+        unsafe { notes_reexpand(app) };
     }
     set_batch_expanding(false);
     sync_monitors(app);
