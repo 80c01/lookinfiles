@@ -7,7 +7,7 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 11811 | -8530 |
+| unsafe | 20341 | 11810 | -8531 |
 | raw_ptr | 38798 | 17605 | -21193 |
 | extern_fn | 6957 | 2941 | -4016 |
 | static_mut | 0 | 0 | +0 |
@@ -267,7 +267,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 141 modules of lay
 
 ## Step 5: widgets and features (layers 2 to 5): 43.3 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 327 modules above layer 1 since the crates of step 5 came in (27689 then, 15700 now). 87 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 327 modules above layer 1 since the crates of step 5 came in (27689 then, 15699 now). 87 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
@@ -286,7 +286,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 327 modules above 
 | git/ | 13 | 8 | 1219 | 44 |
 | jupyter/ | 12 | 3 | 1122 | 240 |
 | latex/ | 2 | 0 | 148 | 148 |
-| media/ | 12 | 6 | 893 | 144 |
+| media/ | 12 | 6 | 893 | 143 |
 | notes/ | 4 | 0 | 359 | 356 |
 | office/ | 2 | 2 | 0 | 0 |
 | org/ | 3 | 0 | 110 | 110 |

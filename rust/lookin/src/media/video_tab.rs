@@ -13,12 +13,12 @@ use crate::media::media_player::{media_player_cycle_track, media_player_new, MED
                                  MEDIA_TRACK_SUBTITLE};
 use crate::media::track_menu::track_menu_new;
 use crate::media::video::video_preview_pause;
-use crate::theme::icons::{file_type_image_new, file_type_image_set};
+use crate::theme::icons::{file_type_image, file_type_image_update};
 use crate::theme::theme::theme_add_css_str;
 use gtk4::ffi as gtk;
 use gtk4::gdk;
 use gtk4::glib;
-use gtk4::glib::translate::{from_glib_borrow, from_glib_none, Borrowed};
+use gtk4::glib::translate::{from_glib_borrow, Borrowed};
 use gtk4::glib::object::ObjectType;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
@@ -250,12 +250,8 @@ unsafe extern "C" fn on_menu_close(child: *mut gtk::GtkWidget, _data: *mut c_voi
 
 fn tab_label_new(vt: &Weak<VideoTab>, name: &[u8], path: &[u8]) -> gtk4::Widget {
     let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
-    // SAFETY: a new floating image (sunk by from_glib_none), a C string
-    let image: gtk4::Widget = unsafe {
-        let image = file_type_image_new();
-        file_type_image_set(image, cstring(name).as_ptr(), FALSE);
-        from_glib_none(image)
-    };
+    let image = file_type_image();
+    file_type_image_update(&image, &cstring(name), false);
     bx.append(&image);
     let name = String::from_utf8_lossy(name);
     let text = gtk4::Label::new(Some(&name));
