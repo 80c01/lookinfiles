@@ -59,13 +59,7 @@ pub fn spin(ms: u64) {
 }
 
 /// world_init(): the tab of create (its game data under data_key)
-pub fn world_init(create: unsafe extern "C" fn(*mut AppData) -> *mut GtkWidget, data_key: &CStr) -> World {
-    // SAFETY: the game's constructor, given a zeroed AppData
-    world_init_safe(|app| unsafe { create(app) }, data_key)
-}
-
-/// world_init() of a safe constructor
-pub fn world_init_safe(create: impl FnOnce(*mut AppData) -> *mut GtkWidget, data_key: &CStr) -> World {
+pub fn world_init(create: impl FnOnce(*mut AppData) -> *mut GtkWidget, data_key: &CStr) -> World {
     // SAFETY: a zeroed AppData (as g_new0); GTK initialized; the tab's
     // widgets and its timer
     unsafe {

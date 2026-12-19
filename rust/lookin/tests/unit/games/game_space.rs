@@ -26,7 +26,7 @@ fn init() {
 }
 
 fn new_world() -> World {
-    world_init_safe(game_space_create_tab, c"space-data")
+    world_init(game_space_create_tab, c"space-data")
 }
 
 fn srand(seed: u32) {

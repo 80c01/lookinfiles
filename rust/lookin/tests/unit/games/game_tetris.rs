@@ -26,7 +26,7 @@ fn init() {
 }
 
 fn new_world() -> World {
-    world_init_safe(game_tetris_create_tab, c"tetris-data")
+    world_init(game_tetris_create_tab, c"tetris-data")
 }
 
 /// atoi()

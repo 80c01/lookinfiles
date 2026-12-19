@@ -27,7 +27,7 @@ fn init() {
 }
 
 fn new_world() -> World {
-    world_init_safe(game_fighter_create_tab, c"fighter-data")
+    world_init(game_fighter_create_tab, c"fighter-data")
 }
 
 fn srand(seed: u32) {
