@@ -2,24 +2,26 @@
 //! LookinFiles (games/game_zork.rs): a transcript, a command entry with
 //! its history (Up / Down), the score and moves.
 //!
-//! Written on the C API of GTK, as the C was. The C's item table has 20
+//! The C's item table has 20
 //! entries of which 13 are set: the 7 others have no name and lie in the
 //! first room (location 0), so its description lists "There is a (null)
 //! here." seven times, as the C printed them; a "take" that matched no
 //! earlier item called strstr() on their NULL name and crashed the C. Here
 //! an item without a name matches nothing.
 
-use crate::core::app_types::AppData;
-use gtk4::ffi as gtk;
-use gtk4::gdk::ffi as gdk;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_uint, c_void, CStr, CString};
+#![forbid(unsafe_code)]
 
-type Widget = gtk::GtkWidget;
-type Gboolean = glib::gboolean;
-const TRUE: Gboolean = 1;
-const FALSE: Gboolean = 0;
+use crate::core::app_types::AppData;
+use crate::gtk_glue::{set_data_ptr, set_rust_data, to_c};
+use gtk4 as gtk;
+use gtk4::gdk;
+use gtk4::glib;
+use gtk4::prelude::*;
+use std::cell::RefCell;
+use std::ffi::CString;
+use std::rc::{Rc, Weak};
+
+type Widget = gtk::ffi::GtkWidget;
 
 const MAX_ITEMS: usize = 20;
 const MAX_HISTORY: usize = 30;
@@ -48,10 +50,10 @@ struct Item {
 struct ZorkGame {
     #[allow(dead_code)]
     app: *mut AppData,
-    text_view: *mut Widget,
-    text_buf: *mut gtk::GtkTextBuffer,
-    entry: *mut Widget,
-    score_label: *mut Widget,
+    text_view: gtk::TextView,
+    text_buf: gtk::TextBuffer,
+    entry: gtk::Entry,
+    score_label: gtk::Label,
 
     current_room: i32,
     score: i32,
@@ -73,21 +75,14 @@ struct ZorkGame {
 
 impl ZorkGame {
     fn print(&self, text: &str) {
-        if self.text_buf.is_null() {
-            return;
-        }
-        let text = CString::new(text).unwrap_or_default();
-        // SAFETY: the game's buffer and view
-        unsafe {
-            let mut end = std::mem::zeroed::<gtk::GtkTextIter>();
-            gtk::gtk_text_buffer_get_end_iter(self.text_buf, &mut end);
-            gtk::gtk_text_buffer_insert(self.text_buf, &mut end, text.as_ptr(), -1);
-            gtk::gtk_text_buffer_insert(self.text_buf, &mut end, c"\n".as_ptr(), -1);
+        // A text with a NUL inside printed as an empty line, as the C did
+        let text = if text.contains('\0') { "" } else { text };
+        let mut end = self.text_buf.end_iter();
+        self.text_buf.insert(&mut end, text);
+        self.text_buf.insert(&mut end, "\n");
 
-            // Auto scroll to bottom
-            let mark = gtk::gtk_text_buffer_get_insert(self.text_buf);
-            gtk::gtk_text_view_scroll_to_mark(self.text_view.cast(), mark, 0.0, TRUE, 0.0, 1.0);
-        }
+        // Auto scroll to bottom
+        self.text_view.scroll_to_mark(&self.text_buf.get_insert(), 0.0, true, 0.0, 1.0);
     }
 
     fn init_items(&mut self) {
@@ -469,21 +464,18 @@ impl ZorkGame {
         }
 
         // Update score header
-        let stat = CString::new(format!("Score: {}   Moves: {}", self.score, self.moves)).unwrap_or_default();
-        // SAFETY: the game's label
-        unsafe { gtk::gtk_label_set_text(self.score_label.cast(), stat.as_ptr()) };
+        self.score_label.set_text(&format!("Score: {}   Moves: {}", self.score, self.moves));
     }
 }
 
-unsafe extern "C" fn on_entry_activate(entry: *mut gtk::GtkEntry, data: *mut c_void) {
-    if data.is_null() {
+fn on_entry_activate(game: &RefCell<ZorkGame>, entry: &gtk::Entry) {
+    let text = entry.text();
+    if text.is_empty() {
         return;
     }
-    let g = &mut *(data as *mut ZorkGame);
-
-    let text = gtk::gtk_editable_get_text(entry.cast());
-    if !text.is_null() && *text != 0 {
-        let text = CStr::from_ptr(text).to_owned();
+    let text = CString::new(text.as_str()).unwrap_or_default();
+    {
+        let mut g = game.borrow_mut();
         // Add to history
         if g.history.len() >= MAX_HISTORY {
             g.history.remove(0);
@@ -492,145 +484,133 @@ unsafe extern "C" fn on_entry_activate(entry: *mut gtk::GtkEntry, data: *mut c_v
         g.history_pos = g.history.len() as i32;
 
         g.execute_command(text.to_bytes());
-        gtk::gtk_editable_set_text(entry.cast(), c"".as_ptr());
     }
+    entry.set_text("");
 }
 
-unsafe extern "C" fn on_entry_key_press(_controller: *mut gtk::GtkEventControllerKey, keyval: c_uint, _keycode: c_uint,
-                                        _state: gdk::GdkModifierType, data: *mut c_void) -> Gboolean {
-    if data.is_null() {
-        return FALSE;
-    }
-    let g = &mut *(data as *mut ZorkGame);
+fn on_entry_key_press(game: &RefCell<ZorkGame>, keyval: gdk::Key) -> glib::Propagation {
+    let mut g = game.borrow_mut();
     let count = g.history.len() as i32;
+    let entry = g.entry.clone();
+    let show = |line: &CString| {
+        entry.set_text(&line.to_string_lossy());
+        entry.set_position(-1);
+    };
 
-    if keyval == gdk::GDK_KEY_Up as c_uint {
+    if keyval == gdk::Key::Up {
         if count > 0 && g.history_pos > 0 {
             g.history_pos -= 1;
-            gtk::gtk_editable_set_text(g.entry.cast(), g.history[g.history_pos as usize].as_ptr());
-            gtk::gtk_editable_set_position(g.entry.cast(), -1);
-            return TRUE;
+            show(&g.history[g.history_pos as usize]);
+            return glib::Propagation::Stop;
         }
-    } else if keyval == gdk::GDK_KEY_Down as c_uint {
+    } else if keyval == gdk::Key::Down {
         if g.history_pos < count - 1 {
             g.history_pos += 1;
-            gtk::gtk_editable_set_text(g.entry.cast(), g.history[g.history_pos as usize].as_ptr());
-            gtk::gtk_editable_set_position(g.entry.cast(), -1);
-            return TRUE;
+            show(&g.history[g.history_pos as usize]);
+            return glib::Propagation::Stop;
         } else if g.history_pos == count - 1 {
             g.history_pos += 1;
-            gtk::gtk_editable_set_text(g.entry.cast(), c"".as_ptr());
-            return TRUE;
+            entry.set_text("");
+            return glib::Propagation::Stop;
         }
     }
-    FALSE
+    glib::Propagation::Proceed
 }
 
-unsafe extern "C" fn on_zork_destroy(data: *mut c_void) {
-    if !data.is_null() {
-        drop(Box::from_raw(data as *mut ZorkGame));
-    }
-}
-
-type ActivateHandler = unsafe extern "C" fn(*mut gtk::GtkEntry, *mut c_void);
-type KeyHandler =
-    unsafe extern "C" fn(*mut gtk::GtkEventControllerKey, c_uint, c_uint, gdk::GdkModifierType, *mut c_void) -> Gboolean;
-
-unsafe fn connect(object: *mut c_void, signal: &CStr, handler: unsafe extern "C" fn(), data: *mut c_void) {
-    gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(handler), data, None, 0);
-}
-
-/// The Zork tab
-///
-/// # Safety
-/// `app` is the application's data (or NULL), alive as long as the tab.
-pub unsafe extern "C" fn game_zork_create_tab(app: *mut AppData) -> *mut Widget {
-    let g = Box::into_raw(Box::new(ZorkGame { app, text_view: std::ptr::null_mut(), text_buf: std::ptr::null_mut(),
-                                              entry: std::ptr::null_mut(), score_label: std::ptr::null_mut(),
-                                              current_room: ROOM_WEST_OF_HOUSE, score: 0, moves: 0,
-                                              lantern_lit: false, rug_moved: false, trapdoor_open: false,
-                                              mailbox_open: false, window_open: false, troll_alive: true,
-                                              game_over: false, items: [Item::default(); MAX_ITEMS],
-                                              history: Vec::new(), history_pos: 0 }));
-    (*g).init_items();
-
-    let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
-    gtk::gtk_widget_set_vexpand(bx, TRUE);
-    gtk::gtk_widget_set_hexpand(bx, TRUE);
+/// The Zork tab (a floating widget); `app` is the application's data (or
+/// NULL), alive as long as the tab
+pub fn game_zork_create_tab(app: *mut AppData) -> *mut Widget {
+    let bx = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    bx.set_vexpand(true);
+    bx.set_hexpand(true);
 
     // Header
-    let header = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 12);
-    gtk::gtk_widget_set_margin_start(header, 12);
-    gtk::gtk_widget_set_margin_end(header, 12);
-    gtk::gtk_widget_set_margin_top(header, 8);
-    gtk::gtk_widget_set_margin_bottom(header, 8);
+    let header = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    header.set_margin_start(12);
+    header.set_margin_end(12);
+    header.set_margin_top(8);
+    header.set_margin_bottom(8);
 
-    let title = gtk::gtk_label_new(c"<b>ZORK: THE GREAT UNDERGROUND EMPIRE</b>".as_ptr());
-    gtk::gtk_label_set_use_markup(title.cast(), TRUE);
-    gtk::gtk_box_append(header.cast(), title);
+    let title = gtk::Label::new(Some("<b>ZORK: THE GREAT UNDERGROUND EMPIRE</b>"));
+    title.set_use_markup(true);
+    header.append(&title);
 
-    (*g).score_label = gtk::gtk_label_new(c"Score: 0   Moves: 0".as_ptr());
-    gtk::gtk_widget_set_hexpand((*g).score_label, TRUE);
-    gtk::gtk_box_append(header.cast(), (*g).score_label);
+    let score_label = gtk::Label::new(Some("Score: 0   Moves: 0"));
+    score_label.set_hexpand(true);
+    header.append(&score_label);
 
-    gtk::gtk_box_append(bx.cast(), header);
+    bx.append(&header);
 
     // Terminal Scrolled Window
-    let scroll = gtk::gtk_scrolled_window_new();
-    gtk::gtk_widget_set_vexpand(scroll, TRUE);
-    gtk::gtk_widget_set_hexpand(scroll, TRUE);
+    let scroll = gtk::ScrolledWindow::new();
+    scroll.set_vexpand(true);
+    scroll.set_hexpand(true);
 
-    let tv = gtk::gtk_text_view_new();
-    (*g).text_view = tv;
-    gtk::gtk_text_view_set_editable(tv.cast(), FALSE);
-    gtk::gtk_text_view_set_cursor_visible(tv.cast(), FALSE);
-    gtk::gtk_text_view_set_wrap_mode(tv.cast(), gtk::GTK_WRAP_WORD_CHAR);
-    gtk::gtk_text_view_set_left_margin(tv.cast(), 14);
-    gtk::gtk_text_view_set_right_margin(tv.cast(), 14);
-    gtk::gtk_text_view_set_top_margin(tv.cast(), 12);
-    gtk::gtk_text_view_set_bottom_margin(tv.cast(), 12);
-    gtk::gtk_text_view_set_monospace(tv.cast(), TRUE);
+    let tv = gtk::TextView::new();
+    tv.set_editable(false);
+    tv.set_cursor_visible(false);
+    tv.set_wrap_mode(gtk::WrapMode::WordChar);
+    tv.set_left_margin(14);
+    tv.set_right_margin(14);
+    tv.set_top_margin(12);
+    tv.set_bottom_margin(12);
+    tv.set_monospace(true);
 
-    (*g).text_buf = gtk::gtk_text_view_get_buffer(tv.cast());
-    gtk::gtk_scrolled_window_set_child(scroll.cast(), tv);
-    gtk::gtk_box_append(bx.cast(), scroll);
+    let text_buf = tv.buffer();
+    scroll.set_child(Some(&tv));
+    bx.append(&scroll);
 
     // Command prompt input box at bottom
-    let input_box = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 6);
-    gtk::gtk_widget_set_margin_start(input_box, 14);
-    gtk::gtk_widget_set_margin_end(input_box, 14);
-    gtk::gtk_widget_set_margin_top(input_box, 6);
-    gtk::gtk_widget_set_margin_bottom(input_box, 10);
+    let input_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    input_box.set_margin_start(14);
+    input_box.set_margin_end(14);
+    input_box.set_margin_top(6);
+    input_box.set_margin_bottom(10);
 
-    let prompt_lbl = gtk::gtk_label_new(c">".as_ptr());
-    gtk::gtk_box_append(input_box.cast(), prompt_lbl);
+    let prompt_lbl = gtk::Label::new(Some(">"));
+    input_box.append(&prompt_lbl);
 
-    let entry = gtk::gtk_entry_new();
-    (*g).entry = entry;
-    gtk::gtk_widget_set_hexpand(entry, TRUE);
-    gtk::gtk_entry_set_placeholder_text(entry.cast(),
-                                        c"Type a command (e.g. look, n, s, take lamp, open mailbox, help)...".as_ptr());
-    connect(entry.cast(), c"activate",
-            std::mem::transmute::<ActivateHandler, unsafe extern "C" fn()>(on_entry_activate), g.cast());
+    let entry = gtk::Entry::new();
+    entry.set_hexpand(true);
+    entry.set_placeholder_text(Some("Type a command (e.g. look, n, s, take lamp, open mailbox, help)..."));
 
-    let entry_ctrl = gtk::gtk_event_controller_key_new();
-    connect(entry_ctrl.cast(), c"key-pressed",
-            std::mem::transmute::<KeyHandler, unsafe extern "C" fn()>(on_entry_key_press), g.cast());
-    gtk::gtk_widget_add_controller(entry, entry_ctrl);
+    let game = Rc::new(RefCell::new(ZorkGame { app, text_view: tv, text_buf, entry: entry.clone(), score_label,
+                                               current_room: ROOM_WEST_OF_HOUSE, score: 0, moves: 0,
+                                               lantern_lit: false, rug_moved: false, trapdoor_open: false,
+                                               mailbox_open: false, window_open: false, troll_alive: true,
+                                               game_over: false, items: [Item::default(); MAX_ITEMS],
+                                               history: Vec::new(), history_pos: 0 }));
+    game.borrow_mut().init_items();
+    let weak: Weak<RefCell<ZorkGame>> = Rc::downgrade(&game);
+    let w = weak.clone();
+    entry.connect_activate(move |entry| {
+        if let Some(game) = w.upgrade() {
+            on_entry_activate(&game, entry);
+        }
+    });
 
-    gtk::gtk_box_append(input_box.cast(), entry);
-    gtk::gtk_box_append(bx.cast(), input_box);
+    let entry_ctrl = gtk::EventControllerKey::new();
+    entry_ctrl.connect_key_pressed(move |_, keyval, _, _| match weak.upgrade() {
+        Some(game) => on_entry_key_press(&game, keyval),
+        None => glib::Propagation::Proceed,
+    });
+    entry.add_controller(entry_ctrl);
+
+    input_box.append(&entry);
+    bx.append(&input_box);
 
     // Welcome message and room description
-    let game = &*g;
-    game.print("============================================================");
-    game.print("           ZORK I: The Great Underground Empire");
-    game.print("    Copyright (c) 1981, 1982, 1983 Infocom, Inc.");
-    game.print("============================================================");
-    game.describe_room();
+    {
+        let g = game.borrow();
+        g.print("============================================================");
+        g.print("           ZORK I: The Great Underground Empire");
+        g.print("    Copyright (c) 1981, 1982, 1983 Infocom, Inc.");
+        g.print("============================================================");
+        g.describe_room();
+    }
 
-    gobject::g_object_set_data_full(bx.cast(), c"zork-data".as_ptr(), g.cast(), Some(on_zork_destroy));
-    gobject::g_object_set_data(bx.cast(), c"game-focus-widget".as_ptr(), entry.cast());
+    set_rust_data(&bx, "zork-data", game);
+    set_data_ptr(&bx, c"game-focus-widget", entry.as_ptr().cast());
 
-    bx
+    to_c(bx)
 }
