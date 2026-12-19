@@ -22,7 +22,7 @@ use crate::core::app_types::EditorTab;
 use crate::editor::editor_info::editor_info_clear_diag_classes;
 use crate::editor::editor_lines::{editor_lines_delete, editor_lines_duplicate, editor_lines_move,
                                   editor_lines_toggle_comment};
-use crate::editor::editor_modes_private::{connect, EditorModeState};
+use crate::editor::editor_modes_private::{obj_ref, tab_keep_handler, EditorModeState};
 use crate::editor::editor_tagbar::editor_tagbar_toggle;
 use crate::gettext::{ntr, tr};
 use crate::glib::{cstr, cstring, Gboolean, FALSE, TRUE};
@@ -35,7 +35,7 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::glib::translate::{FromGlibPtrNone, IntoGlib};
 use gtk4::prelude::*;
 use gtk4::{Entry, Label, TextBuffer, TextIter, TextSearchFlags, TextTag, TextView, Widget};
-use std::ffi::{c_int, c_uint, c_void, CStr};
+use std::ffi::{c_int, c_uint, CStr};
 
 // While the find bar is open, matches are tagged (palette roles
 // editor_match and editor_match_current) rather than selected: the
@@ -271,11 +271,11 @@ fn on_find_changed(np: Np) {
 
 /// The text changed under the bar (typing in the view): tags again
 ///
-/// SAFETY: connected with the tab as data (notepad_build_ui()), and
-/// disconnected by data when the tab is released (editor_view_release()):
-/// the tab is alive while the handler is connected.
-unsafe extern "C" fn on_np_buffer_changed(_buffer: *mut c_void, user_data: *mut c_void) {
-    let Some(np) = Np::of(user_data.cast()) else { return };
+/// SAFETY: connected for the tab (notepad_build_ui()), and disconnected
+/// when the tab is released (editor_view_release()): the tab is alive
+/// while the handler is connected.
+fn on_np_buffer_changed(tab: *mut EditorTab) {
+    let Some(np) = (unsafe { Np::of(tab) }) else { return };
     if np.get(|s| s.np_replacing) != FALSE || !np.find_open() {
         return;
     }
@@ -667,9 +667,11 @@ pub unsafe fn notepad_build_ui(tab: *mut EditorTab, st: *mut EditorModeState) {
         s.np_replace_box = raw(&row2);
         s.np_find_bar = raw(&find_bar);
     });
-    // SAFETY: a handler of "changed"'s signature; data the tab, disconnected
-    // by data with the tab (on_np_buffer_changed())
-    connect((*tab).buffer.cast(), c"changed", on_np_buffer_changed as *const (), tab.cast(), 0);
+    // Disconnected with the tab (on_np_buffer_changed())
+    if let Some(buffer) = obj_ref::<gtk4::TextBuffer>((*tab).buffer.cast()) {
+        let id = buffer.connect_changed(move |_| on_np_buffer_changed(tab));
+        tab_keep_handler(tab, &buffer, id);
+    }
 
     // Go to line bar
     let goto_bar = bar(true, gtk4::Orientation::Horizontal, 6);
