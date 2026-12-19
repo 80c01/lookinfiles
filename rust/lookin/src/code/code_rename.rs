@@ -90,8 +90,7 @@ fn on_rename_edits(app: *mut AppData, ctx: RenameCtx, new_name: Vec<u8>, edit: O
     };
     let utf8 = ctx.utf8;
     let done = Box::new(move |_app, edits, files, failed| finish_rename_summary(&ctx, &new_name, edits, files, failed));
-    // SAFETY: the application of the answer
-    unsafe { code_edits_apply(app, edit, utf8, Some(done)) };
+    code_edits_apply(app, edit, utf8, Some(done));
 }
 
 /// The name of the entry, sent to the server; the dialog closed
@@ -119,8 +118,8 @@ unsafe fn submit_rename(dialog: &AppDialog, entry: &gtk4::Entry, slot: &RefCell<
             on_rename_edits(app, ctx, next, edit);
         }
     });
-    if code_intel_rename(app, tab, ctx.borrow().as_ref().map_or(0, |c| c.line), ctx.borrow().as_ref().map_or(0, |c| c.col),
-                         name.as_ptr(), answer) == 0
+    if !code_intel_rename(app, tab, ctx.borrow().as_ref().map_or(0, |c| c.line), ctx.borrow().as_ref().map_or(0, |c| c.col),
+                         name.as_bytes(), answer)
     {
         if let Some(ctx) = ctx.take() {
             report_msg(&ctx, &tr("Could not send rename request to language server"));
@@ -218,7 +217,7 @@ pub unsafe extern "C" fn code_rename_start(app: *mut AppData, tab: *mut EditorTa
         tell("No code navigation for this file type");
         return;
     }
-    if code_intel_supports_rename(app, tab) == 0 {
+    if !code_intel_supports_rename(app, tab) {
         tell("Rename requires a running language server");
         return;
     }
@@ -236,7 +235,7 @@ pub unsafe extern "C" fn code_rename_start(app: *mut AppData, tab: *mut EditorTa
         return;
     };
 
-    let ctx = RenameCtx { app, tab, message, line, col, old_name: word, utf8: code_intel_utf8_positions(app, tab) != 0 };
+    let ctx = RenameCtx { app, tab, message, line, col, old_name: word, utf8: code_intel_utf8_positions(app, tab) };
     // The context comes back if the request cannot be sent
     let slot = Rc::new(RefCell::new(Some(ctx)));
     let answered = slot.clone();
@@ -245,7 +244,7 @@ pub unsafe extern "C" fn code_rename_start(app: *mut AppData, tab: *mut EditorTa
             on_prepare_done(tab, ctx, p);
         }
     });
-    if code_intel_prepare_rename(app, tab, line, col, answer) == 0 {
+    if !code_intel_prepare_rename(app, tab, line, col, answer) {
         if let Some(ctx) = slot.take() {
             show_rename_dialog(ctx);
         }

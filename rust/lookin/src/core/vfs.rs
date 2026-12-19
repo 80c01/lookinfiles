@@ -738,6 +738,40 @@ pub unsafe extern "C" fn vfs_command_argv(path: *const c_char, command: *const c
     argv
 }
 
+/// vfs_remote_absolute() of a Rust path: the absolute path there of the
+/// machine's folder path, or the error (None when it failed without one)
+pub fn vfs_remote_dir(path: &[u8]) -> Result<Vec<u8>, Option<gtk4::glib::Error>> {
+    let path = glib::cstring(path);
+    let mut error: *mut c_void = null_mut();
+    // SAFETY: a C string and a location; the result and the error are ours
+    unsafe {
+        let abs = vfs_remote_absolute(path.as_ptr(), null_mut(), &mut error);
+        let e: Option<gtk4::glib::Error> = gtk4::glib::translate::from_glib_full(error.cast::<gtk4::glib::ffi::GError>());
+        glib::take(abs).ok_or(e)
+    }
+}
+
+/// vfs_command_argv() of Rust strings: the words running command in path
+/// on its machine, or the error (None when it failed without one)
+pub fn vfs_command_words(path: &[u8], command: &[u8]) -> Result<Vec<Vec<u8>>, Option<gtk4::glib::Error>> {
+    let (path, command) = (glib::cstring(path), glib::cstring(command));
+    let mut error: *mut c_void = null_mut();
+    // SAFETY: C strings and a location; the array (of C strings) and the
+    // error are ours
+    unsafe {
+        let argv = vfs_command_argv(path.as_ptr(), command.as_ptr(), &mut error);
+        let e: Option<gtk4::glib::Error> = gtk4::glib::translate::from_glib_full(error.cast::<gtk4::glib::ffi::GError>());
+        if argv.is_null() {
+            return Err(e);
+        }
+        let words = (0..(*argv).len as usize)
+            .map(|i| cstr((*(*argv).pdata.add(i)).cast()).unwrap_or_default().to_vec())
+            .collect();
+        glib::g_ptr_array_unref(argv);
+        Ok(words)
+    }
+}
+
 /// # Safety
 /// `path` and `command` are C strings; `error` NULL or a GError location.
 pub unsafe extern "C" fn vfs_spawn(path: *const c_char, command: *const c_char, error: *mut *mut c_void) -> *mut c_void {

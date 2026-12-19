@@ -584,8 +584,7 @@ fn request_help(hp: &H, it: &gtk4::TextIter, kind: CardKind) {
             }
         }
     });
-    // SAFETY: the help's application and tab
-    if unsafe { code_intel_hover(hp.app, hp.tab, hp.anchor_line.get(), ws, func) } == 0 {
+    if !code_intel_hover(hp.app, hp.tab, hp.anchor_line.get(), ws, func) {
         let word = hp.word.borrow().clone();
         index_lookup(hp, &word);
     }
@@ -667,8 +666,7 @@ fn request_signature(hp: &H, explicit: bool) {
             on_signature(&h, sig);
         }
     });
-    // SAFETY: the help's application and tab
-    if unsafe { code_intel_signature(hp.app, hp.tab, hp.anchor_line.get(), index, func) } == 0 {
+    if !code_intel_signature(hp.app, hp.tab, hp.anchor_line.get(), index, func) {
         let call = hp.call.borrow().clone();
         index_lookup(hp, &call);
     }
@@ -704,8 +702,7 @@ fn on_insert_text(hp: &H, text: &[u8], len: c_int) {
     }
     let open_card = hp.showing.get() == CardKind::Signature || hp.asked.get() == CardKind::Signature;
     let c = text.first().copied().unwrap_or(0);
-    // SAFETY: the help's application and tab; NULL or a C string
-    let triggers = unsafe { g::cstr(code_intel_signature_triggers(hp.app, hp.tab)) }.unwrap_or_default();
+    let triggers = code_intel_signature_triggers(hp.app, hp.tab);
     // strchr() finds the terminating NUL too
     let trigger = len == 1 && (c == 0 || triggers.contains(&c) || c == b')');
     if trigger {

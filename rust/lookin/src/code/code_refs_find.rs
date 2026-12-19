@@ -14,7 +14,7 @@ use crate::core::app_types::{AppData, EditorTab};
 use crate::core::vfs::vfs_file_contents;
 use crate::editor::editor::editor_find_tab;
 use crate::gettext::{tr, tr_static};
-use crate::glib::{canonicalize_filename, cstr, cstring, make_valid, printf, take, utf8_valid, Arg};
+use crate::glib::{canonicalize_filename, cstr, cstring, make_valid, printf, utf8_valid, Arg};
 use gtk4::glib::translate::from_glib_none;
 use gtk4::prelude::*;
 use gtk4::TextBuffer;
@@ -174,7 +174,7 @@ unsafe fn show_locations(app: *mut AppData, tab: *mut EditorTab, message: CodeNa
     // Same order as the index: this file first, then by path and line
     refs.sort_by(|a, b| compare_refs(a, b, &origin));
     let root = code_index_project_root(&origin).map(|r| cstring(&r));
-    let server = take(code_intel_server_label(app, tab)).map(|s| cstring(&s));
+    let server = code_intel_server_label(app, tab).map(|s| cstring(s.as_bytes()));
     let source = server.as_ref().map_or(tr_static("language server"), |s| s.as_ptr());
     show_references(app, tab, message, name.as_ptr(), &refs, root.as_ref().map_or(null(), |r| r.as_ptr()), source, false,
                     implementations);
@@ -240,7 +240,7 @@ pub unsafe extern "C" fn code_refs_find(app: *mut AppData, tab: *mut EditorTab, 
             }
         }
     });
-    if code_intel_references(app, tab, it.line(), ws, answer) == FALSE {
+    if !code_intel_references(app, tab, it.line(), ws, answer) {
         start_index_lookup(app, tab, &name, message);
     }
     TRUE

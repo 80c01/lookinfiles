@@ -142,7 +142,8 @@ unsafe fn on_server_highlights(app: *mut AppData, tab: *mut EditorTab, result: O
     };
     ensure_tag(&buf);
     for p in &places {
-        let byte = |line, column| code_intel_byte_index(app, (*tab).path, line, column, utf8 as glib::ffi::gboolean);
+        let path = crate::editor::editor_defs::tab_path(tab).unwrap_or_default();
+        let byte = |line, column| code_intel_byte_index(app, &path, line, column, utf8);
         let (Some(s), Some(e)) = (iter_at(&buf, p.line, byte(p.line, p.column)),
                                   iter_at(&buf, p.end_line, byte(p.end_line, p.end_column)))
         else {
@@ -198,9 +199,9 @@ unsafe fn on_timer(h: &H) {
         (hm.app, hm.tab, hm.serial, hm.buffer.clone())
     };
     let mut request = 0;
-    if code_intel_provides(app, tab, CODE_INTEL_READY, PROVIDER.as_ptr()) != 0 {
+    if code_intel_provides(app, tab, CODE_INTEL_READY, Some(PROVIDER)) {
         let params = |path: &CStr, utf8: bool| {
-            let column = code_intel_server_column(app, path.as_ptr(), line, ws, utf8 as glib::ffi::gboolean);
+            let column = code_intel_server_column(app, path.to_bytes(), line, ws, utf8);
             Some(lsp_params_position(path.to_bytes(), line, column, -1))
         };
         let weak = Rc::downgrade(h);

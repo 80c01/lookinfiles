@@ -196,8 +196,7 @@ fn world_init(mode: c_int, path: &str, text: &str) -> Box<World> {
 
 /// The fake server started for the tab, ready, with caps
 fn server_start(w: &mut World, caps: &str) {
-    // SAFETY: the world's app
-    unsafe { code_intel_shutdown(&mut w.app) };
+    code_intel_shutdown(&mut w.app);
     fake_lsp::reset();
     ANSWERED.set(0);
     fake_lsp::caps(caps);

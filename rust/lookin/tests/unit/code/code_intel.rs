@@ -18,7 +18,7 @@ use crate::support::app::{app_new, gstr};
 use crate::support::display::no_display;
 use crate::support::text::{set_text, text};
 use crate::support::widget_tree::unref;
-use crate::support::{borrowed, cstr, fake_lsp, owned, set_contents, setenv, tmp_dir, Suite};
+use crate::support::{cstr, fake_lsp, set_contents, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use lookin::code::code_diag::{code_diag_file, code_diag_known, code_diag_shutdown, code_diag_store};
 use lookin::code::code_intel::{
@@ -35,7 +35,7 @@ use lookin::formats::json_view::JsonValue;
 use std::cell::RefCell;
 use std::ffi::{c_int, c_void, CStr};
 use std::path::PathBuf;
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "code_intel",
@@ -145,8 +145,7 @@ fn world_free(w: World) {
 }
 
 fn label(w: &World) -> Option<String> {
-    // SAFETY: the world's app and tab
-    unsafe { owned(code_intel_server_label(w.app, w.tab)) }
+    code_intel_server_label(w.app, w.tab)
 }
 
 unsafe fn on_locations(_app: *mut AppData, _tab: *mut EditorTab, locs: Option<&[LspLocation]>, data: *mut c_void) {
@@ -193,14 +192,12 @@ fn definition(w: &World, line: i32, index: i32, n: Option<usize>) -> bool {
     // SAFETY: the world's app and tab
     // SAFETY: the answer's app and tab
     let answer = Box::new(move |a, t, l: Option<&[LspLocation]>| unsafe { on_locations(a, t, l, d as *mut c_void) });
-    // SAFETY: the world's app and tab
-    unsafe { code_intel_definition(w.app, w.tab, line, index, 0, answer) != 0 }
+    code_intel_definition(w.app, w.tab, line, index, false, answer)
 }
 
 fn provides(w: &World, when: c_int, provider: Option<&str>) -> bool {
     let p = provider.map(cstr);
-    // SAFETY: the world's app and tab; a C string or NULL
-    unsafe { code_intel_provides(w.app, w.tab, when, p.as_ref().map_or(null(), |p| p.as_ptr())) != 0 }
+    code_intel_provides(w.app, w.tab, when, p.as_deref())
 }
 
 fn request(app: *mut AppData, tab: *mut EditorTab, provider: Option<&str>, method: &str, n: usize) -> i64 {
@@ -216,8 +213,7 @@ fn request(app: *mut AppData, tab: *mut EditorTab, provider: Option<&str>, metho
         let json = result.map_or_else(|| "NULL".to_string(), |r| String::from_utf8(r.to_json()).unwrap());
         calls_push(&format!("[result {} u{} {json}]", destroy.0 as i32, utf8 as i32));
     });
-    // SAFETY: an app and tab
-    unsafe { code_intel_request_with(app, tab, CODE_INTEL_READY, p.as_deref(), &m, params, answer) }
+    code_intel_request_with(app, tab, CODE_INTEL_READY, p.as_deref(), &m, params, answer)
 }
 
 fn none() {
@@ -230,11 +226,8 @@ fn none() {
     assert!(!definition(&w, 0, 0, None));
     assert!(!provides(&w, CODE_INTEL_START, None));
     assert_eq!(label(&w), None);
-    // SAFETY: the world's app and tab
-    unsafe {
-        assert_eq!(borrowed(code_intel_signature_triggers(w.app, w.tab)), Some("(,"));
-        assert!(code_intel_completion_triggers(w.app, w.tab).is_null());
-    }
+    assert_eq!(code_intel_signature_triggers(w.app, w.tab), b"(,");
+    assert!(code_intel_completion_triggers(w.app, w.tab).is_none());
     assert_eq!(fake_lsp::count("initialize"), 0);
     // Org-mode: no server even when one is configured
     fake_lsp::serve(Some("c"));
@@ -258,7 +251,7 @@ fn server() {
     write_project("main.c", "on disk\n");
     let w = world_new("main.c", "int été = 1;\nint main(void) { return été; }\n");
     // SAFETY: the world's app and tab
-    unsafe { code_intel_attach(w.app, w.tab) };
+    code_intel_attach(w.app, w.tab);
     // Starting: the program's name; then the server's
     fake_lsp::spin_until(|| fake_lsp::count("initialize") == 1);
     let l = label(&w);
@@ -271,11 +264,8 @@ fn server() {
     assert_eq!(label(&w).as_deref(), Some("Fake Server"));
     assert!(provides(&w, CODE_INTEL_READY, Some("definitionProvider")));
     assert!(!provides(&w, CODE_INTEL_READY, Some("hoverProvider")));
-    // SAFETY: the world's app and tab
-    unsafe {
-        assert_eq!(code_intel_hover(w.app, w.tab, 0, 0, Box::new(|_, _, _| {})), 0);
-        assert_eq!(code_intel_utf8_positions(w.app, w.tab), 0);
-    }
+    assert!(!code_intel_hover(w.app, w.tab, 0, 0, Box::new(|_, _, _| {})));
+    assert!(!code_intel_utf8_positions(w.app, w.tab));
     let (_, params) = fake_lsp::wait("textDocument/didOpen", 0);
     assert!(params.contains("int main(void)"));
     let uri = format!("\"uri\":\"file://{}/main.c\"", project());
@@ -334,7 +324,7 @@ fn server() {
 
     // Code actions: the diagnostics they touch sent along
     // SAFETY: the world's app and tab
-    assert_ne!(unsafe { code_intel_code_actions(w.app, w.tab, 0, 0, 0, 5, on_actions(2)) }, 0);
+    assert!(code_intel_code_actions(w.app, w.tab, 0, 0, 0, 5, on_actions(2)));
     let (id, params) = fake_lsp::wait("textDocument/codeAction", 0);
     assert!(params.contains("\"message\":\"bad\""));
     assert!(params.contains("\"character\":4"));
@@ -343,7 +333,7 @@ fn server() {
     assert_eq!(calls(), "[actions 2 1]");
     calls_clear();
     // SAFETY: the world's app and tab
-    assert_ne!(unsafe { code_intel_code_actions(w.app, w.tab, 1, 0, 1, 3, on_actions(3)) }, 0);
+    assert!(code_intel_code_actions(w.app, w.tab, 1, 0, 1, 3, on_actions(3)));
     let (_, params) = fake_lsp::wait("textDocument/codeAction", 1);
     assert!(params.contains("\"diagnostics\":[]"));
 
@@ -361,11 +351,11 @@ fn server() {
 
     // A completion cancelled
     // SAFETY: the world's app and tab
-    let id = unsafe { code_intel_completion(w.app, w.tab, 0, 0, None, Box::new(|_, _, _| calls_push("[completion 4]"))) };
+    let id = code_intel_completion(w.app, w.tab, 0, 0, None, Box::new(|_, _, _| calls_push("[completion 4]")));
     assert!(id > 0);
     fake_lsp::wait("textDocument/completion", 0);
     // SAFETY: the world's app and tab
-    unsafe { code_intel_cancel(w.app, w.tab, id) };
+    code_intel_cancel(w.app, w.tab, id);
     let (_, params) = fake_lsp::wait("$/cancelRequest", 0);
     assert_eq!(params, format!("{{\"id\":{id}}}"));
 
@@ -398,20 +388,20 @@ fn server() {
     // SAFETY: the answer's app and tab
     let answer = Box::new(|a, t, l: Option<&[LspLocation]>| unsafe { on_locations(a, t, l, null_mut()) });
     // SAFETY: the world's app and tab
-    unsafe { code_intel_definition(w.app, w.tab, 0, 0, 0, answer) };
+    code_intel_definition(w.app, w.tab, 0, 0, false, answer);
     let (_, params) = fake_lsp::wait("textDocument/didClose", 0);
     assert!(params.contains("util.c"));
 
     // Detached: closed, its diagnostics forgotten
     // SAFETY: the world's app and tab
-    unsafe { code_intel_detach(w.app, w.tab) };
+    code_intel_detach(w.app, w.tab);
     let (_, params) = fake_lsp::wait("textDocument/didClose", 1);
     assert!(params.contains(&uri));
     assert!(!code_diag_known(w.app, canon.as_bytes()));
 
     // Shut down: a new server for the next request
     // SAFETY: the world's app
-    unsafe { code_intel_shutdown(w.app) };
+    code_intel_shutdown(w.app);
     fake_lsp::wait("exit", 0);
     assert!(definition(&w, 0, 0, None));
     fake_lsp::spin_until(|| fake_lsp::count("initialize") == 2);
@@ -453,7 +443,7 @@ fn builtin() {
     fake_lsp::serve(None);
     let w = world_new("data.json", "{\"a\": [1, 2}\n");
     // SAFETY: the world's app and tab
-    unsafe { code_intel_attach(w.app, w.tab) };
+    code_intel_attach(w.app, w.tab);
     let canon = cstr(&in_project("data.json"));
     fake_lsp::spin_until(|| code_diag_known(w.app, canon.as_bytes()));
     assert!(label(&w).unwrap().starts_with("built-in: 1 error"));
@@ -473,24 +463,21 @@ fn columns() {
     let path = cstr(&in_project("cols.c"));
     let app = app_new();
     let missing = cstr(&in_project("missing.c"));
-    // SAFETY: an app, C strings
-    unsafe {
-        assert_eq!(code_intel_server_column(app, path.as_ptr(), 1, 6, 0), 3);
-        assert_eq!(code_intel_server_column(app, path.as_ptr(), 1, 6, 1), 6);
-        assert_eq!(code_intel_byte_index(app, path.as_ptr(), 1, 3, 0), 6);
-        assert_eq!(code_intel_byte_index(app, path.as_ptr(), 1, 1, 0), 2);
-        // A byte column inside a character: its start (tags there abort GTK)
-        assert_eq!(code_intel_byte_index(app, path.as_ptr(), 1, 1, 1), 0);
-        assert_eq!(code_intel_byte_index(app, path.as_ptr(), 1, 4, 1), 2);
-        assert_eq!(code_intel_byte_index(app, path.as_ptr(), 1, 6, 1), 6);
-        assert_eq!(code_intel_byte_index(app, path.as_ptr(), 1, 99, 1), 7);
-        assert_eq!(code_intel_byte_index(app, path.as_ptr(), 9, 4, 0), 0);
-        assert_eq!(code_intel_byte_index(app, missing.as_ptr(), 0, 4, 0), 0);
-    }
+    assert_eq!(code_intel_server_column(app, path.as_bytes(), 1, 6, false), 3);
+    assert_eq!(code_intel_server_column(app, path.as_bytes(), 1, 6, true), 6);
+    assert_eq!(code_intel_byte_index(app, path.as_bytes(), 1, 3, false), 6);
+    assert_eq!(code_intel_byte_index(app, path.as_bytes(), 1, 1, false), 2);
+    // A byte column inside a character: its start (tags there abort GTK)
+    assert_eq!(code_intel_byte_index(app, path.as_bytes(), 1, 1, true), 0);
+    assert_eq!(code_intel_byte_index(app, path.as_bytes(), 1, 4, true), 2);
+    assert_eq!(code_intel_byte_index(app, path.as_bytes(), 1, 6, true), 6);
+    assert_eq!(code_intel_byte_index(app, path.as_bytes(), 1, 99, true), 7);
+    assert_eq!(code_intel_byte_index(app, path.as_bytes(), 9, 4, false), 0);
+    assert_eq!(code_intel_byte_index(app, missing.as_bytes(), 0, 4, false), 0);
     // An open tab's text, not the file's
     let t = tab_new(app, "cols.c", "a\nxyz\n");
     // SAFETY: an app, a C string
-    assert_eq!(unsafe { code_intel_byte_index(app, path.as_ptr(), 1, 3, 0) }, 3);
+    assert_eq!(code_intel_byte_index(app, path.as_bytes(), 1, 3, false), 3);
     tab_free(app, t);
     // SAFETY: the app made above
     unsafe { glib::ffi::g_free(app.cast()) };

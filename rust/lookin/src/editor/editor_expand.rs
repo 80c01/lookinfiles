@@ -193,9 +193,7 @@ fn offset_at(app: *mut AppData, t: &Tab, line: c_int, column: c_int, utf8: bool)
     if !end.ends_line() {
         end.forward_to_line_end();
     }
-    let path = crate::glib::cstring(&tab_path(t.tab).unwrap_or_default());
-    // SAFETY: the application and a C string
-    let index = unsafe { code_intel_byte_index(app, path.as_ptr(), line, column, utf8 as Gboolean) };
+    let index = code_intel_byte_index(app, &tab_path(t.tab).unwrap_or_default(), line, column, utf8);
     let index = index.clamp(0, end.line_index().max(0));
     t.buffer.iter_at_line_index(line, index).map_or(it.offset(), |i| i.offset())
 }
@@ -303,16 +301,13 @@ fn expand_run(t: &Tab, x: &X, grow_it: bool, count: c_int) -> bool {
         x.pending = count;
         std::mem::replace(&mut x.applied, cur)
     };
-    // SAFETY: the application and one of its tabs
-    let sent = unsafe {
-        code_intel_request_with(app, t.tab, CODE_INTEL_READY, Some(c"selectionRangeProvider"),
-                                c"textDocument/selectionRange",
-                                |path, utf8| {
-                                    let column = code_intel_server_column(app, path.as_ptr(), line, index, utf8 as Gboolean);
-                                    Some(lsp_selection_params(path.to_bytes(), line, column))
-                                },
-                                Box::new(move |app, tab, result, utf8| on_server_ranges(app, tab, result, utf8, lookup)))
-    };
+    let sent = code_intel_request_with(app, t.tab, CODE_INTEL_READY, Some(c"selectionRangeProvider"),
+                                       c"textDocument/selectionRange",
+                                       |path, utf8| {
+                                           let column = code_intel_server_column(app, path.to_bytes(), line, index, utf8);
+                                           Some(lsp_selection_params(path.to_bytes(), line, column))
+                                       },
+                                       Box::new(move |app, tab, result, utf8| on_server_ranges(app, tab, result, utf8, lookup)));
     if sent != 0 {
         return true;
     }

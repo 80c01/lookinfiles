@@ -114,8 +114,7 @@ fn world_new(content: &str) -> World {
 
 /// The server restarted with capabilities caps
 fn restart(w: &World, caps: &str) {
-    // SAFETY: the world's app
-    unsafe { code_intel_shutdown(w.app) };
+    code_intel_shutdown(w.app);
     fake_lsp::reset();
     fake_lsp::caps(caps);
     fake_lsp::ready(w.app, w.tab);

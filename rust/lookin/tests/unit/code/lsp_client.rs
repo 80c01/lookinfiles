@@ -1,19 +1,17 @@
 //! lsp_client against tests/fixtures/fake_lsp.py (a minimal language
 //! server in Python; skipped without python3).
 
-use crate::support::{borrowed, cstr, owned, skip, tmp_dir, Suite};
-use lookin::code::lsp_client::{
-    lsp_client_cancel, lsp_client_close_document, lsp_client_free, lsp_client_get_capabilities,
-    lsp_client_get_documents, lsp_client_get_name, lsp_client_get_root, lsp_client_get_state, lsp_client_new,
-    lsp_client_new_mapped, lsp_client_request, lsp_client_set_request_func, lsp_client_sync_document, LspClient,
-};
+use crate::support::{borrowed, owned, skip, tmp_dir, Suite};
+use lookin::code::lsp_client::{LspClient, LspResponseFunc};
 use lookin::code::lsp_protocol::{
     lsp_params_completion, lsp_params_position, lsp_params_rename, lsp_params_workspace_symbol, lsp_parse_completions,
     lsp_parse_hover, lsp_parse_locations, lsp_parse_symbols, lsp_parse_workspace_edit, LspMessage,
 };
 use lookin::formats::json_view::JsonValue;
-use std::ffi::{c_char, c_int, c_void, CString};
-use std::ptr::{null, null_mut};
+use std::cell::RefCell;
+use std::ffi::{c_int, c_void};
+use std::ptr::null_mut;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -45,82 +43,76 @@ struct Ctx {
     destroyed: i32,
 }
 
-fn ctx_of<'a>(data: *mut c_void) -> &'a mut Ctx {
-    // SAFETY: the data of every call is the case's Ctx, alive over it
-    unsafe { &mut *(data as *mut Ctx) }
+type C = Rc<RefCell<Ctx>>;
+
+fn on_state(ctx: &C) -> lookin::code::lsp_client::LspStateFunc {
+    let ctx = ctx.clone();
+    Box::new(move |_client, state| {
+        let mut c = ctx.borrow_mut();
+        c.state = state;
+        c.state_calls += 1;
+    })
 }
 
-unsafe extern "C" fn on_state(_client: *mut LspClient, state: c_int, data: *mut c_void) {
-    let ctx = ctx_of(data);
-    ctx.state = state;
-    ctx.state_calls += 1;
-}
+/// Counts the drop of a request's function ("destroyed")
+struct Destroy(C);
 
-/// A parameter string as a C string
-fn cs(v: Vec<u8>) -> CString {
-    CString::new(v).unwrap()
-}
-
-unsafe extern "C" fn on_definition(_client: *mut LspClient, msg: *const LspMessage, data: *mut c_void) {
-    let ctx = ctx_of(data);
-    if msg.is_null() {
-        ctx.failures += 1;
-        return;
+impl Drop for Destroy {
+    fn drop(&mut self) {
+        self.0.borrow_mut().destroyed += 1;
     }
-    let locs = lsp_parse_locations((*msg).result());
-    ctx.last = Some(match locs.first() {
+}
+
+type Parse = fn(&LspMessage) -> Option<String>;
+
+fn parse_definition(msg: &LspMessage) -> Option<String> {
+    let locs = lsp_parse_locations(msg.result());
+    Some(match locs.first() {
         Some(l) => format!("{}:{}", l.line, l.column),
         None => "none".to_string(),
-    });
-    ctx.answers += 1;
+    })
 }
 
-unsafe extern "C" fn on_hover(_client: *mut LspClient, msg: *const LspMessage, data: *mut c_void) {
-    let ctx = ctx_of(data);
-    if msg.is_null() {
-        ctx.failures += 1;
-        return;
-    }
-    ctx.last = lsp_parse_hover((*msg).result()).map(|s| s.into_string().unwrap());
-    ctx.answers += 1;
+fn parse_hover(msg: &LspMessage) -> Option<String> {
+    lsp_parse_hover(msg.result()).map(|s| s.into_string().unwrap())
 }
 
-unsafe extern "C" fn on_completion(_client: *mut LspClient, msg: *const LspMessage, data: *mut c_void) {
-    let ctx = ctx_of(data);
-    if msg.is_null() {
-        ctx.failures += 1;
-        return;
-    }
-    let cl = lsp_parse_completions((*msg).result());
-    ctx.last = Some(cl.items.first().map_or(String::new(), |it| it.label.to_str().unwrap().to_string()));
-    ctx.answers += 1;
+fn parse_completion(msg: &LspMessage) -> Option<String> {
+    let cl = lsp_parse_completions(msg.result());
+    Some(cl.items.first().map_or(String::new(), |it| it.label.to_str().unwrap().to_string()))
 }
 
-unsafe extern "C" fn on_ws_symbols(_client: *mut LspClient, msg: *const LspMessage, data: *mut c_void) {
-    let ctx = ctx_of(data);
-    if msg.is_null() {
-        ctx.failures += 1;
-        return;
-    }
-    let syms = lsp_parse_symbols((*msg).result());
-    ctx.last = Some(syms.first().map_or(String::new(), |s| s.name.to_str().unwrap().to_string()));
-    ctx.answers += 1;
+fn parse_ws_symbols(msg: &LspMessage) -> Option<String> {
+    let syms = lsp_parse_symbols(msg.result());
+    Some(syms.first().map_or(String::new(), |s| s.name.to_str().unwrap().to_string()))
 }
 
-unsafe extern "C" fn on_rename(_client: *mut LspClient, msg: *const LspMessage, data: *mut c_void) {
-    let ctx = ctx_of(data);
-    if msg.is_null() {
-        ctx.failures += 1;
-        return;
-    }
-    let ws = lsp_parse_workspace_edit((*msg).result());
+fn parse_rename(msg: &LspMessage) -> Option<String> {
+    let ws = lsp_parse_workspace_edit(msg.result());
     let te = ws.as_ref().and_then(|ws| ws.files.first()).and_then(|fe| fe.edits.first());
-    ctx.last = Some(te.map_or(String::new(), |te| te.new_text.to_str().unwrap().to_string()));
-    ctx.answers += 1;
+    Some(te.map_or(String::new(), |te| te.new_text.to_str().unwrap().to_string()))
 }
 
-unsafe extern "C" fn count_destroy(data: *mut c_void) {
-    ctx_of(data).destroyed += 1;
+fn parse_executed(msg: &LspMessage) -> Option<String> {
+    msg.result().and_then(JsonValue::string).map(|v| String::from_utf8(v).unwrap())
+}
+
+/// A request's function: the answer parsed into last (answers), or a
+/// failure counted; its drop counted when destroy
+fn answer(ctx: &C, parse: Parse, destroy: bool) -> LspResponseFunc {
+    let ctx = ctx.clone();
+    let guard = destroy.then(|| Destroy(ctx.clone()));
+    Box::new(move |_client, msg: Option<&LspMessage>| {
+        let _guard = guard;
+        let mut c = ctx.borrow_mut();
+        match msg {
+            None => c.failures += 1,
+            Some(m) => {
+                c.last = parse(m);
+                c.answers += 1;
+            }
+        }
+    })
 }
 
 /// Run the main context until cond becomes true (or 10 s pass)
@@ -152,37 +144,18 @@ fn python() -> Option<String> {
 
 /// The server's command line: python3, the script (absolute: the server
 /// runs in the project root, the temporary directory here), extra
-fn server_argv(extra: Option<&str>) -> Option<Vec<CString>> {
+fn server_argv(extra: Option<&str>) -> Option<Vec<String>> {
     let python = python()?;
     let script = std::env::current_dir().unwrap().join("tests").join("fixtures").join("fake_lsp.py");
-    let mut argv = vec![cstr(&python), cstr(script.to_str().unwrap())];
+    let mut argv = vec![python, script.to_str().unwrap().to_string()];
     if let Some(e) = extra {
-        argv.push(cstr(e));
+        argv.push(e.to_string());
     }
     Some(argv)
 }
 
-fn argv_ptrs(argv: &[CString]) -> Vec<*mut c_char> {
-    argv.iter().map(|a| a.as_ptr() as *mut c_char).chain(std::iter::once(null_mut())).collect()
-}
-
-unsafe extern "C" fn on_server_request(_client: *mut LspClient, msg: *const LspMessage, data: *mut c_void) -> *mut c_char {
-    let ctx = ctx_of(data);
-    if (*msg).method.as_deref() != Some(&b"workspace/applyEdit"[..]) {
-        return null_mut();
-    }
-    ctx.destroyed += 100; // seen
-    glib::ffi::g_strdup(c"{\"applied\":true}".as_ptr())
-}
-
-unsafe extern "C" fn on_executed(_client: *mut LspClient, msg: *const LspMessage, data: *mut c_void) {
-    let ctx = ctx_of(data);
-    if msg.is_null() {
-        ctx.failures += 1;
-        return;
-    }
-    ctx.last = (*msg).result().and_then(JsonValue::string).map(|v| String::from_utf8(v).unwrap());
-    ctx.answers += 1;
+fn words(argv: &[String]) -> Vec<&[u8]> {
+    argv.iter().map(String::as_bytes).collect()
 }
 
 fn tmp() -> String {
@@ -190,15 +163,12 @@ fn tmp() -> String {
     unsafe { borrowed(glib::ffi::g_get_tmp_dir()).unwrap().to_string() }
 }
 
-type Func = unsafe extern "C" fn(*mut LspClient, *const LspMessage, *mut c_void);
+fn request(c: &LspClient, method: &str, params: Option<&[u8]>, parse: Parse, ctx: &C, destroy: bool) -> i64 {
+    c.request(method, params, Some(answer(ctx, parse, destroy)))
+}
 
-fn request(c: *mut LspClient, method: &str, params: *const c_char, func: Func, ctx: *mut Ctx, destroy: bool) -> i64 {
-    let m = cstr(method);
-    // SAFETY: a client, C strings, the case's Ctx alive over the request
-    unsafe {
-        lsp_client_request(c, m.as_ptr(), params, Some(func), ctx.cast(),
-                           if destroy { Some(count_destroy) } else { None })
-    }
+fn get<T>(ctx: &C, f: impl FnOnce(&Ctx) -> T) -> T {
+    f(&ctx.borrow())
 }
 
 fn requests() {
@@ -206,95 +176,94 @@ fn requests() {
         skip("python3 is not installed");
         return;
     };
-    let ctx: *mut Ctx = Box::into_raw(Box::<Ctx>::default());
-    let doc = cstr(&format!("{}/a.c", tmp()));
-    let t = cstr(&tmp());
-    let mut args = argv_ptrs(&argv);
-    let mut err: *mut c_void = null_mut();
-    // SAFETY: the argv vector, C strings, the case's Ctx alive over the
-    // client; every string g_malloc'd by the module freed
-    unsafe {
-        let c = lsp_client_new(args.as_mut_ptr(), t.as_ptr(), Some(on_state), ctx.cast(), &mut err);
-        assert!(err.is_null());
-        assert_eq!(lsp_client_get_state(c), LSP_CLIENT_STARTING);
-        // Queued until initialized
-        lsp_client_sync_document(c, doc.as_ptr(), c"first text".as_ptr());
-        let params = cs(lsp_params_position(doc.as_bytes(), 3, 5, -1));
-        let id = request(c, "textDocument/definition", params.as_ptr(), on_definition, ctx, true);
-        assert!(id > 0);
-        wait_for(|| (*ctx).answers == 1);
-        assert_eq!((*ctx).state, LSP_CLIENT_READY);
-        assert_eq!((*ctx).last.as_deref(), Some("4:5"));
-        assert_eq!((*ctx).destroyed, 1);
-        assert_eq!(borrowed(lsp_client_get_name(c)), Some("fake-lsp"));
-        let caps = lsp_client_get_capabilities(c).unwrap();
-        assert!(caps.definition);
-        assert!(!caps.references);
-        assert!(caps.workspace_symbol);
-        assert!(caps.completion);
-        assert_eq!(caps.completion_triggers.to_str(), Ok(".>"));
-        assert!(caps.rename);
-        assert!(caps.prepare_rename);
-        assert_eq!(caps.signature_triggers.to_str(), Ok("("));
+    let ctx: C = C::default();
+    let doc = format!("{}/a.c", tmp());
+    let t = tmp();
+    let c = LspClient::new(&words(&argv), Some(t.as_bytes()), Some(on_state(&ctx))).unwrap();
+    assert_eq!(c.state(), LSP_CLIENT_STARTING);
+    // Queued until initialized
+    c.sync_document(doc.as_bytes(), b"first text");
+    let params = lsp_params_position(doc.as_bytes(), 3, 5, -1);
+    let id = request(&c, "textDocument/definition", Some(&params), parse_definition, &ctx, true);
+    assert!(id > 0);
+    wait_for(|| get(&ctx, |x| x.answers) == 1);
+    assert_eq!(get(&ctx, |x| x.state), LSP_CLIENT_READY);
+    assert_eq!(get(&ctx, |x| x.last.clone()).as_deref(), Some("4:5"));
+    assert_eq!(get(&ctx, |x| x.destroyed), 1);
+    assert_eq!(c.name(), b"fake-lsp");
+    let caps = c.capabilities().unwrap();
+    assert!(caps.definition);
+    assert!(!caps.references);
+    assert!(caps.workspace_symbol);
+    assert!(caps.completion);
+    assert_eq!(caps.completion_triggers.to_str(), Ok(".>"));
+    assert!(caps.rename);
+    assert!(caps.prepare_rename);
+    assert_eq!(caps.signature_triggers.to_str(), Ok("("));
 
-        // The server sees the documents as synchronized
-        let hover = cs(lsp_params_position(doc.as_bytes(), 0, 0, -1));
-        request(c, "textDocument/hover", hover.as_ptr(), on_hover, ctx, false);
-        wait_for(|| (*ctx).answers == 2);
-        assert_eq!((*ctx).last.as_deref(), Some("first text"));
-        lsp_client_sync_document(c, doc.as_ptr(), c"first text".as_ptr()); // unchanged: nothing sent
-        lsp_client_sync_document(c, doc.as_ptr(), c"second \"text\"\n".as_ptr());
-        request(c, "textDocument/hover", hover.as_ptr(), on_hover, ctx, false);
-        wait_for(|| (*ctx).answers == 3);
-        assert_eq!((*ctx).last.as_deref(), Some("second \"text\"")); // hover text is trimmed
-        let docs: *mut glib::ffi::GList = lsp_client_get_documents(c).cast();
-        assert_eq!(glib::ffi::g_list_length(docs), 1);
-        glib::ffi::g_list_free(docs);
-        lsp_client_close_document(c, doc.as_ptr());
-        assert!(lsp_client_get_documents(c).is_null());
+    // The server sees the documents as synchronized
+    let hover = lsp_params_position(doc.as_bytes(), 0, 0, -1);
+    request(&c, "textDocument/hover", Some(&hover), parse_hover, &ctx, false);
+    wait_for(|| get(&ctx, |x| x.answers) == 2);
+    assert_eq!(get(&ctx, |x| x.last.clone()).as_deref(), Some("first text"));
+    c.sync_document(doc.as_bytes(), b"first text"); // unchanged: nothing sent
+    c.sync_document(doc.as_bytes(), b"second \"text\"\n");
+    request(&c, "textDocument/hover", Some(&hover), parse_hover, &ctx, false);
+    wait_for(|| get(&ctx, |x| x.answers) == 3);
+    assert_eq!(get(&ctx, |x| x.last.clone()).as_deref(), Some("second \"text\"")); // hover text is trimmed
+    assert_eq!(c.documents().len(), 1);
+    c.close_document(doc.as_bytes());
+    assert!(c.documents().is_empty());
 
-        // Completion, workspace/symbol, and rename round-trips
-        let comp_p = cs(lsp_params_completion(doc.as_bytes(), 0, 2, Some(b".")));
-        request(c, "textDocument/completion", comp_p.as_ptr(), on_completion, ctx, false);
-        wait_for(|| (*ctx).answers == 4);
-        assert_eq!((*ctx).last.as_deref(), Some("fake_fn"));
+    // Completion, workspace/symbol, and rename round-trips
+    let comp_p = lsp_params_completion(doc.as_bytes(), 0, 2, Some(b"."));
+    request(&c, "textDocument/completion", Some(&comp_p), parse_completion, &ctx, false);
+    wait_for(|| get(&ctx, |x| x.answers) == 4);
+    assert_eq!(get(&ctx, |x| x.last.clone()).as_deref(), Some("fake_fn"));
 
-        let ws_p = cs(lsp_params_workspace_symbol(b"foo"));
-        request(c, "workspace/symbol", ws_p.as_ptr(), on_ws_symbols, ctx, false);
-        wait_for(|| (*ctx).answers == 5);
-        assert_eq!((*ctx).last.as_deref(), Some("ws_foo"));
+    let ws_p = lsp_params_workspace_symbol(b"foo");
+    request(&c, "workspace/symbol", Some(&ws_p), parse_ws_symbols, &ctx, false);
+    wait_for(|| get(&ctx, |x| x.answers) == 5);
+    assert_eq!(get(&ctx, |x| x.last.clone()).as_deref(), Some("ws_foo"));
 
-        let ren_p = cs(lsp_params_rename(doc.as_bytes(), 0, 0, b"bar"));
-        request(c, "textDocument/rename", ren_p.as_ptr(), on_rename, ctx, false);
-        wait_for(|| (*ctx).answers == 6);
-        assert_eq!((*ctx).last.as_deref(), Some("bar"));
+    let ren_p = lsp_params_rename(doc.as_bytes(), 0, 0, b"bar");
+    request(&c, "textDocument/rename", Some(&ren_p), parse_rename, &ctx, false);
+    wait_for(|| get(&ctx, |x| x.answers) == 6);
+    assert_eq!(get(&ctx, |x| x.last.clone()).as_deref(), Some("bar"));
 
-        // A server request answered by the request function
-        lsp_client_set_request_func(c, Some(on_server_request), ctx.cast());
-        request(c, "workspace/executeCommand", c"{\"command\":\"x\"}".as_ptr(), on_executed, ctx, false);
-        wait_for(|| (*ctx).answers == 7);
-        assert_eq!((*ctx).last.as_deref(), Some("applied"));
-        assert_eq!((*ctx).destroyed, 101);
-        (*ctx).destroyed -= 100;
-
-        // A cancelled request is never answered; an unknown method fails
-        let id = request(c, "textDocument/definition", params.as_ptr(), on_definition, ctx, true);
-        lsp_client_cancel(c, id);
-        assert_eq!((*ctx).destroyed, 2);
-        request(c, "textDocument/unknown", params.as_ptr(), on_definition, ctx, false);
-        wait_for(|| (*ctx).failures == 1);
-        assert_eq!((*ctx).answers, 7);
-
-        // Freed with a request pending: dropped, destroy called
-        request(c, "textDocument/definition", params.as_ptr(), on_definition, ctx, true);
-        lsp_client_free(c);
-        assert_eq!((*ctx).destroyed, 3);
-        assert_eq!((*ctx).answers, 7);
-        // Let the exit / reaping run
-        for _ in 0..50 {
-            glib::ffi::g_main_context_iteration(null_mut(), 0);
+    // A server request answered by the request function
+    let seen = ctx.clone();
+    c.set_request_func(Some(Rc::new(move |_client, msg: &LspMessage| {
+        if msg.method.as_deref() != Some(&b"workspace/applyEdit"[..]) {
+            return None;
         }
-        drop(Box::from_raw(ctx));
+        seen.borrow_mut().destroyed += 100; // seen
+        Some(b"{\"applied\":true}".to_vec())
+    })));
+    request(&c, "workspace/executeCommand", Some(b"{\"command\":\"x\"}"), parse_executed, &ctx, false);
+    wait_for(|| get(&ctx, |x| x.answers) == 7);
+    assert_eq!(get(&ctx, |x| x.last.clone()).as_deref(), Some("applied"));
+    assert_eq!(get(&ctx, |x| x.destroyed), 101);
+    ctx.borrow_mut().destroyed -= 100;
+
+    // A cancelled request is never answered; an unknown method fails
+    let id = request(&c, "textDocument/definition", Some(&params), parse_definition, &ctx, true);
+    c.cancel(id);
+    assert_eq!(get(&ctx, |x| x.destroyed), 2);
+    request(&c, "textDocument/unknown", Some(&params), parse_definition, &ctx, false);
+    wait_for(|| get(&ctx, |x| x.failures) == 1);
+    assert_eq!(get(&ctx, |x| x.answers), 7);
+
+    // Freed with a request pending: dropped, destroy called
+    request(&c, "textDocument/definition", Some(&params), parse_definition, &ctx, true);
+    c.set_request_func(None); // (its closure holds the context)
+    drop(c);
+    assert_eq!(get(&ctx, |x| x.destroyed), 3);
+    assert_eq!(get(&ctx, |x| x.answers), 7);
+    // Let the exit / reaping run
+    for _ in 0..50 {
+        // SAFETY: the default main context
+        unsafe { glib::ffi::g_main_context_iteration(null_mut(), 0) };
     }
 }
 
@@ -303,24 +272,18 @@ fn server_dies() {
         skip("python3 is not installed");
         return;
     };
-    let ctx: *mut Ctx = Box::into_raw(Box::<Ctx>::default());
-    let doc = cstr(&format!("{}/a.c", tmp()));
-    let t = cstr(&tmp());
-    let mut args = argv_ptrs(&argv);
-    // SAFETY: the argv vector, C strings, the case's Ctx alive over the client
-    unsafe {
-        let c = lsp_client_new(args.as_mut_ptr(), t.as_ptr(), Some(on_state), ctx.cast(), null_mut());
-        let params = cs(lsp_params_position(doc.as_bytes(), 0, 0, -1));
-        request(c, "textDocument/definition", params.as_ptr(), on_definition, ctx, true);
-        wait_for(|| (*ctx).state == LSP_CLIENT_FAILED);
-        assert_eq!((*ctx).failures, 1);
-        assert_eq!((*ctx).destroyed, 1);
-        // Requests on a failed client: refused at once
-        assert_eq!(request(c, "x", null(), on_definition, ctx, true), 0);
-        assert_eq!((*ctx).destroyed, 2);
-        lsp_client_free(c);
-        drop(Box::from_raw(ctx));
-    }
+    let ctx: C = C::default();
+    let doc = format!("{}/a.c", tmp());
+    let t = tmp();
+    let c = LspClient::new(&words(&argv), Some(t.as_bytes()), Some(on_state(&ctx))).unwrap();
+    let params = lsp_params_position(doc.as_bytes(), 0, 0, -1);
+    request(&c, "textDocument/definition", Some(&params), parse_definition, &ctx, true);
+    wait_for(|| get(&ctx, |x| x.state) == LSP_CLIENT_FAILED);
+    assert_eq!(get(&ctx, |x| x.failures), 1);
+    assert_eq!(get(&ctx, |x| x.destroyed), 1);
+    // Requests on a failed client: refused at once
+    assert_eq!(request(&c, "x", None, parse_definition, &ctx, true), 0);
+    assert_eq!(get(&ctx, |x| x.destroyed), 2);
 }
 
 /// A server of a remote machine: its folder is not here (no chdir into
@@ -330,27 +293,18 @@ fn mapped() {
         skip("python3 is not installed");
         return;
     };
-    let ctx: *mut Ctx = Box::into_raw(Box::<Ctx>::default());
+    let ctx: C = C::default();
     let here = "/lookin-no-such-mount";
     let root = format!("{here}/proj");
-    let doc = cstr(&format!("{root}/a.c"));
-    let (h, r, t) = (cstr(here), cstr(&root), cstr(&tmp()));
-    let mut args = argv_ptrs(&argv);
-    let mut err: *mut c_void = null_mut();
-    // SAFETY: the argv vector, C strings, the case's Ctx alive over the client
-    unsafe {
-        let c = lsp_client_new_mapped(args.as_mut_ptr(), r.as_ptr(), h.as_ptr(), t.as_ptr(), Some(on_state),
-                                      ctx.cast(), &mut err);
-        assert!(err.is_null());
-        assert!(!c.is_null());
-        let params = cs(lsp_params_position(doc.as_bytes(), 3, 5, -1));
-        request(c, "textDocument/definition", params.as_ptr(), on_definition, ctx, true);
-        wait_for(|| (*ctx).answers == 1);
-        assert_eq!((*ctx).state, LSP_CLIENT_READY);
-        assert_eq!(borrowed(lsp_client_get_root(c)), Some(root.as_str())); // as seen here
-        lsp_client_free(c);
-        drop(Box::from_raw(ctx));
-    }
+    let doc = format!("{root}/a.c");
+    let t = tmp();
+    let c = LspClient::new_mapped(&words(&argv), Some(root.as_bytes()), Some((here.as_bytes(), t.as_bytes())),
+                                  Some(on_state(&ctx))).unwrap();
+    let params = lsp_params_position(doc.as_bytes(), 3, 5, -1);
+    request(&c, "textDocument/definition", Some(&params), parse_definition, &ctx, true);
+    wait_for(|| get(&ctx, |x| x.answers) == 1);
+    assert_eq!(get(&ctx, |x| x.state), LSP_CLIENT_READY);
+    assert_eq!(c.root(), Some(root.as_bytes())); // as seen here
 }
 
 /// Freed while a message is being written: the server still gets it, then
@@ -364,20 +318,13 @@ fn freed_writing() {
     let log = dir.join("log");
     let current = dir.join("current");
     let script = std::env::current_dir().unwrap().join("tests").join("fixtures").join("fake_lsp_script.py");
-    let argv = [cstr(&python), cstr(script.to_str().unwrap()), cstr(dir.to_str().unwrap())];
-    let mut args = argv_ptrs(&argv);
-    let d = cstr(dir.to_str().unwrap());
-    let ctx: *mut Ctx = Box::into_raw(Box::<Ctx>::default());
-    // SAFETY: the argv vector, C strings, the case's Ctx alive over the client
-    unsafe {
-        let c = lsp_client_new(args.as_mut_ptr(), d.as_ptr(), Some(on_state), ctx.cast(), null_mut());
-        assert!(!c.is_null());
-        wait_for(|| (*ctx).state == LSP_CLIENT_READY);
-        request(c, "x/last", c"{}".as_ptr(), on_definition, ctx, true);
-        lsp_client_free(c); // the main loop has not run since the request
-    }
-    // SAFETY: the case's Ctx
-    assert_eq!(unsafe { (*ctx).destroyed }, 1);
+    let argv = [python, script.to_str().unwrap().to_string(), dir.to_str().unwrap().to_string()];
+    let ctx: C = C::default();
+    let c = LspClient::new(&words(&argv), Some(dir.to_str().unwrap().as_bytes()), Some(on_state(&ctx))).unwrap();
+    wait_for(|| get(&ctx, |x| x.state) == LSP_CLIENT_READY);
+    request(&c, "x/last", Some(b"{}"), parse_definition, &ctx, true);
+    drop(c); // the main loop has not run since the request
+    assert_eq!(get(&ctx, |x| x.destroyed), 1);
     let mut text = String::new();
     wait_for(|| {
         text = std::fs::read_to_string(&log).unwrap_or_default();
@@ -387,24 +334,14 @@ fn freed_writing() {
     let shutdown = text.find("\nshutdown ");
     assert!(last.is_some() && shutdown.is_some());
     assert!(last < shutdown && shutdown < text.find("\nexit "));
-    // SAFETY: the case's Ctx, the client freed: dropped
-    let ctx = unsafe { Box::from_raw(ctx) };
-    assert_eq!(ctx.answers + ctx.failures, 0);
+    assert_eq!(get(&ctx, |x| x.answers + x.failures), 0);
     let _ = std::fs::remove_file(&log);
     let _ = std::fs::remove_file(&current);
     let _ = std::fs::remove_dir(&dir);
 }
 
 fn missing_program() {
-    let argv = [cstr("lookin-no-such-language-server")];
-    let mut args = argv_ptrs(&argv);
-    let t = cstr(&tmp());
-    let mut err: *mut c_void = null_mut();
-    // SAFETY: the argv vector, a C string, a GError location
-    unsafe {
-        let c = lsp_client_new(args.as_mut_ptr(), t.as_ptr(), None, null_mut(), &mut err);
-        assert!(c.is_null());
-        assert!(!err.is_null());
-        glib::ffi::g_error_free(err.cast());
-    }
+    let t = tmp();
+    let c = LspClient::new(&[b"lookin-no-such-language-server"], Some(t.as_bytes()), None);
+    assert!(c.is_err());
 }

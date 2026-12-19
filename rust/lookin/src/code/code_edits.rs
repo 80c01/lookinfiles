@@ -4,14 +4,16 @@
 //! step), a file not open is rewritten on a worker thread (vfs: remote
 //! files too).
 
+#![forbid(unsafe_code)]
+
 use crate::code::lsp_edit::lsp_edit_apply;
 use crate::code::lsp_protocol::lsp_column_to_byte;
 use crate::code::lsp_protocol::{LspFileEdits, LspTextEdit, LspWorkspaceEdit};
 use crate::core::app_types::AppData;
 use crate::core::vfs::vfs_file_contents;
-use crate::editor::editor::editor_find_tab;
+use crate::editor::editor::editor_tab_of_path;
+use crate::editor::editor_defs::tab_buffer;
 use crate::editor::file_save::file_save_text;
-use gtk4::glib::translate::from_glib_none;
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
 use std::ffi::{c_int, c_uint, CStr};
@@ -105,19 +107,14 @@ fn write_files(files: &[LspFileEdits], utf8: bool) -> (c_uint, c_uint, c_uint) {
 
 /// Apply edit: its open files at once, the others on a worker; done (may
 /// be None) is called once all are, at once when every file is open
-///
-/// # Safety
-/// `app` is the application's data.
-pub unsafe fn code_edits_apply(app: *mut AppData, edit: &LspWorkspaceEdit, utf8: bool, done: Option<CodeEditsDoneFunc>) {
+pub fn code_edits_apply(app: *mut AppData, edit: &LspWorkspaceEdit, utf8: bool, done: Option<CodeEditsDoneFunc>) {
     let (mut edits, mut done_files) = (0, 0);
     let mut files = Vec::new(); // a copy for the worker
     for fe in &edit.files {
         if fe.edits.is_empty() {
             continue;
         }
-        let open = editor_find_tab(app, fe.path.as_ptr());
-        if !open.is_null() && !(*open).buffer.is_null() {
-            let buf: gtk4::TextBuffer = from_glib_none((*open).buffer);
+        if let Some(buf) = tab_buffer(editor_tab_of_path(app, fe.path.to_bytes())) {
             edits += code_edits_apply_buffer(&buf, &fe.edits, utf8);
             done_files += 1;
         } else {

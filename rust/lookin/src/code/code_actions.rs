@@ -21,7 +21,6 @@ use gtk4::glib::translate::{from_glib_none, IntoGlib};
 use gtk4::prelude::*;
 use std::cell::Cell;
 use std::ffi::{c_int, c_uint, CStr};
-use std::ptr::null;
 use std::rc::Rc;
 
 type Gboolean = glib::ffi::gboolean;
@@ -127,11 +126,11 @@ pub unsafe extern "C" fn code_actions_format(app: *mut AppData, tab: *mut Editor
     let (buffer, _, _) = j.widgets();
     let bounds = if whole == 0 { buffer.selection_bounds() } else { None };
     let selection = bounds.is_some();
-    let range = selection && code_intel_supports(app, tab, CODE_INTEL_FORMAT_RANGE) != 0;
+    let range = selection && code_intel_supports(app, tab, CODE_INTEL_FORMAT_RANGE);
     let cannot = || tr("Formatting requires a running language server that formats this file");
-    if !range && code_intel_supports(app, tab, CODE_INTEL_FORMAT) == 0 {
+    if !range && !code_intel_supports(app, tab, CODE_INTEL_FORMAT) {
         if let Some(message) = message {
-            let text = if selection && code_intel_supports(app, tab, CODE_INTEL_FORMAT) != 0 {
+            let text = if selection && code_intel_supports(app, tab, CODE_INTEL_FORMAT) {
                 tr("The language server formats whole files only")
             } else {
                 cannot()
@@ -147,10 +146,10 @@ pub unsafe extern "C" fn code_actions_format(app: *mut AppData, tab: *mut Editor
     });
     let sent = match bounds.filter(|_| range) {
         Some((s, e)) => code_intel_format(app, tab, s.line(), s.line_index(), e.line(), e.line_index(), size,
-                                          spaces as Gboolean, answer),
-        None => code_intel_format(app, tab, -1, 0, 0, 0, size, spaces as Gboolean, answer),
+                                          spaces, answer),
+        None => code_intel_format(app, tab, -1, 0, 0, 0, size, spaces, answer),
     };
-    if sent == 0 {
+    if !sent {
         if let Some(message) = message {
             message(tab, cannot().as_ptr());
         }
@@ -180,13 +179,11 @@ fn apply_action(from: Job, action: &LspCodeAction, utf8: bool) {
                 from.say(&cstring(&printf(&format, &[Arg::U(failed)])));
             }
         });
-        // SAFETY: the application of an open tab
-        unsafe { code_edits_apply(from.app, edit, utf8, Some(done)) };
+        code_edits_apply(from.app, edit, utf8, Some(done));
     }
     if let Some(command) = &action.command {
-        let arguments = action.arguments.as_ref().map_or(null(), |a| a.as_ptr());
-        // SAFETY: an open tab; C strings
-        if unsafe { code_intel_execute_command(from.app, from.tab, command.as_ptr(), arguments) } == 0 {
+        let arguments = action.arguments.as_ref().map(|a| a.to_bytes());
+        if !code_intel_execute_command(from.app, from.tab, command.to_bytes(), arguments) {
             from.say(&tr("The language server does not run the commands of its actions"));
         }
     }
@@ -207,8 +204,7 @@ fn choose(m: &Menu, index: c_uint) {
             Some(action) if action.edit.is_some() || action.command.is_some() => apply_action(j, action, utf8),
             _ => j.say(&tr("The language server gave no change for this action")),
         });
-        // SAFETY: the job's application and tab (code_intel checks the tab)
-        if unsafe { code_intel_resolve_action(j.app, j.tab, Some(a), answer) } == 0 {
+        if !code_intel_resolve_action(j.app, j.tab, Some(a), answer) {
             j.say(&tr("The language server gave no change for this action"));
         }
     } else {
@@ -331,7 +327,7 @@ pub unsafe extern "C" fn code_actions_show(app: *mut AppData, tab: *mut EditorTa
         return;
     }
     let cannot = || tr("Code actions require a running language server");
-    if code_intel_supports(app, tab, CODE_INTEL_CODE_ACTIONS) == 0 {
+    if !code_intel_supports(app, tab, CODE_INTEL_CODE_ACTIONS) {
         if let Some(message) = message {
             message(tab, cannot().as_ptr());
         }
@@ -349,7 +345,7 @@ pub unsafe extern "C" fn code_actions_show(app: *mut AppData, tab: *mut EditorTa
             Some(actions) => show_menu(job, utf8, actions.to_vec()),
         }
     });
-    if code_intel_code_actions(app, tab, s.line(), s.line_index(), e.line(), e.line_index(), answer) == 0 {
+    if !code_intel_code_actions(app, tab, s.line(), s.line_index(), e.line(), e.line_index(), answer) {
         if let Some(message) = message {
             message(tab, cannot().as_ptr());
         }

@@ -122,6 +122,17 @@ pub unsafe extern "C" fn ssh_trace_text(text: *const c_char) {
     }
 }
 
+/// Append one line of bytes (no-op when off)
+pub fn ssh_trace_bytes(text: &[u8]) {
+    if ON.load(Ordering::Acquire) {
+        write_line(glib_until_nul(text));
+    }
+}
+
+fn glib_until_nul(text: &[u8]) -> &[u8] {
+    &text[..text.iter().position(|&c| c == 0).unwrap_or(text.len())]
+}
+
 /// Route libssh's own messages of the calling thread to the log
 pub extern "C" fn ssh_trace_thread() {
     if !ON.load(Ordering::Acquire) {

@@ -582,7 +582,7 @@ unsafe fn on_server_definition(app: *mut AppData, tab: *mut EditorTab, locations
         return;
     };
     let root = code_index_project_root(&sl.origin).map(|r| g::cstring(&r));
-    let server = g::take(code_intel_server_label(app, tab)).map(|s| g::cstring(&s));
+    let server = code_intel_server_label(app, tab).map(|s| g::cstring(s.as_bytes()));
     let dest = jump(app, tab, target.path.as_ptr(), target.line, target.column);
     let decl = sl.declaration != FALSE;
     let path = shown_path(&target.path, root.as_deref());
@@ -657,7 +657,7 @@ pub unsafe extern "C" fn code_nav_goto_definition(app: *mut AppData, tab: *mut E
                             origin: canonical(tab), message };
     // SAFETY: code_intel answers for an open tab of the application
     let answer = Box::new(move |a, t, locations: Option<&[LspLocation]>| unsafe { on_server_definition(a, t, locations, sl) });
-    if code_intel_definition(app, tab, line, ws, declaration, answer) == FALSE {
+    if !code_intel_definition(app, tab, line, ws, declaration != FALSE, answer) {
         start_lookup(app, tab, &name, declaration, true, line, ws, message);
     }
     TRUE

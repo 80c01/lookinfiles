@@ -194,9 +194,7 @@ unsafe fn on_server_symbols(r: Req, symbols: Option<&[LspSymbol]>) {
         let q = r.borrow();
         (q.app, q.tab)
     };
-    let server = code_intel_server_label(app, tab);
-    let source = if server.is_null() { tr("language server") } else { CStr::from_ptr(server).to_owned() };
-    glib::ffi::g_free(server.cast());
+    let source = code_intel_server_label(app, tab).map_or_else(|| tr("language server"), |s| crate::glib::cstring(s.as_bytes()));
     answer(&r, entries, &source);
 }
 
@@ -227,7 +225,7 @@ pub unsafe fn code_outline_collect(app: *mut AppData, tab: *mut EditorTab, cance
     let server = r.clone();
     // SAFETY: on_server_symbols() checks that the tab is still open
     let func = Box::new(move |_app, _tab, symbols: Option<&[LspSymbol]>| unsafe { on_server_symbols(server, symbols) });
-    if code_intel_document_symbols(app, tab, func) == FALSE {
+    if !code_intel_document_symbols(app, tab, func) {
         start_scan(r, false);
         return;
     }

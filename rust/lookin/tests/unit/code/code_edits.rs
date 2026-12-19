@@ -118,8 +118,7 @@ fn file_edits(path: &std::path::Path, edits: Vec<LspTextEdit>) -> LspFileEdits {
 }
 
 fn apply(app: *mut AppData, e: &LspWorkspaceEdit) {
-    // SAFETY: the app
-    unsafe { code_edits_apply(app, e, true, Some(on_done("data"))) };
+    code_edits_apply(app, e, true, Some(on_done("data")));
 }
 
 fn workspace() {

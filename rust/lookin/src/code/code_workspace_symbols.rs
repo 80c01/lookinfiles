@@ -15,7 +15,7 @@ use crate::code::code_tags::{code_tags_program, CodeTagsIndex};
 use crate::code::lsp_protocol::LspSymbol;
 use crate::core::app_types::{AppData, EditorTab};
 use crate::gettext::{ntr, tr};
-use crate::glib::{build_filename, canonicalize_filename, cstr, cstring, path_bytes, printf, take, Arg};
+use crate::glib::{build_filename, canonicalize_filename, cstr, cstring, path_bytes, printf, Arg};
 use crate::theme::palette::{palette_color, PAL_FG_SUBTLE};
 use crate::widgets::dialog::{is_open, window_of, AppDialog, APP_RESPONSE_CANCEL};
 use gtk4::gdk;
@@ -102,8 +102,7 @@ impl WsPicker {
         }
         let id = self.lsp_req_id.replace(0);
         if id > 0 && self.tab_open() {
-            // SAFETY: an open tab of the application
-            unsafe { code_intel_cancel(self.app, self.tab, id) };
+            code_intel_cancel(self.app, self.tab, id);
         }
         if let Some(c) = self.cancellable.take() {
             c.cancel();
@@ -304,9 +303,8 @@ fn on_lsp_symbols(p: &Rc<WsPicker>, tab: *mut EditorTab, symbols: Option<&[LspSy
         };
         p.add_row(&s.name, detail.as_deref(), code_symbol_kind_name(s.kind), path, s.line, s.column);
     }
-    // SAFETY: the answering application and tab
-    let srv = unsafe { take(code_intel_server_label(p.app, tab)) };
-    p.update_note(srv.as_deref().unwrap_or(b"LSP"), more);
+    let srv = code_intel_server_label(p.app, tab);
+    p.update_note(srv.as_deref().map_or(&b"LSP"[..], str::as_bytes), more);
 }
 
 fn run_search(pp: &Rc<WsPicker>) {
@@ -323,9 +321,7 @@ fn run_search(pp: &Rc<WsPicker>) {
                 on_lsp_symbols(&p, tab, symbols, &q);
             }
         });
-        let query_c = cstring(&query);
-        // SAFETY: an open tab of the application; a C string
-        let id = unsafe { code_intel_workspace_symbols(pp.app, pp.tab, query_c.as_ptr(), func) };
+        let id = code_intel_workspace_symbols(pp.app, pp.tab, &query, func);
         if id > 0 {
             pp.lsp_req_id.set(id);
             return;

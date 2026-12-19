@@ -145,14 +145,11 @@ pub fn editor_info_get(app: *mut AppData, tab: *mut EditorTab) -> EditorInfo {
     info.branch = place.branch.clone();
     info.relpath = place.relpath.clone();
     fill_language(tab, &mut info);
-    // SAFETY: the application and one of its tabs; the status a string of
-    // g_malloc() taken over, the label NULL or a static string
-    unsafe {
-        info.backend = crate::glib::take(code_intel_server_status(app, tab, &mut info.errors, &mut info.warnings));
-        info.server = info.backend.is_some();
-        if info.backend.is_none() {
-            info.backend = cstr(code_nav_backend_label(tab)).map(<[u8]>::to_vec);
-        }
+    (info.backend, info.errors, info.warnings) = code_intel_server_status(app, tab);
+    info.server = info.backend.is_some();
+    if info.backend.is_none() {
+        // SAFETY: the label NULL or a static string
+        info.backend = unsafe { cstr(code_nav_backend_label(tab)) }.map(<[u8]>::to_vec);
     }
     info
 }

@@ -68,7 +68,7 @@ unsafe fn on_locations(app: *mut AppData, mut tab: *mut EditorTab, result: Optio
     };
     // Byte columns; the word under the cursor is not a destination
     locs.retain_mut(|loc: &mut LspLocation| {
-        loc.column = code_intel_byte_index(app, loc.path.as_ptr(), loc.line, loc.column, utf8 as Gboolean);
+        loc.column = code_intel_byte_index(app, loc.path.to_bytes(), loc.line, loc.column, utf8);
         !(crate::glib::canonicalize_filename(loc.path.to_bytes(), None) == g.origin && loc.line == g.line && loc.column >= g.start && loc.column <= g.end)
     });
     let name = g.name.to_bytes();
@@ -82,7 +82,7 @@ unsafe fn on_locations(app: *mut AppData, mut tab: *mut EditorTab, result: Optio
         let loc = &locs[0];
         let dest = code_nav_jump(app, tab, loc.path.as_ptr(), loc.line, loc.column);
         let root = code_index_project_root(&g.origin);
-        let server = code_intel_server_label(app, tab);
+        let server = code_intel_server_label(app, tab).map(|s| cstring(s.as_bytes()));
         let path = shown_path(loc.path.to_bytes(), root.as_deref()).to_vec();
         let text = if dest.is_null() {
             printf(&tr("%1$s:%2$d cannot be opened in an editor tab"), &[Arg::S(&path), Arg::D(loc.line + 1)])
@@ -94,12 +94,11 @@ unsafe fn on_locations(app: *mut AppData, mut tab: *mut EditorTab, result: Optio
                 tr_static("Implementation of %1$s: %2$s:%3$d (%4$s)")
             };
             let path = cstring(&path);
-            let label = if server.is_null() { tr_static("language server") } else { server.cast_const() };
+            let label = server.as_ref().map_or(tr_static("language server"), |s| s.as_ptr());
             let text = glib::ffi::g_strdup_printf(format, g.name.as_ptr(), path.as_ptr(), loc.line + 1, label);
             tab = dest;
             crate::glib::take(text).unwrap_or_default()
         };
-        glib::ffi::g_free(server.cast());
         Some(text)
     };
     if let Some(msg) = msg {
@@ -139,7 +138,7 @@ pub unsafe extern "C" fn code_goto_implementation(app: *mut AppData, tab: *mut E
     };
     let type_ = type_definition != FALSE;
     let provider: &CStr = if type_ { c"typeDefinitionProvider" } else { c"implementationProvider" };
-    if code_intel_provides(app, tab, CODE_INTEL_START, provider.as_ptr()) == FALSE {
+    if !code_intel_provides(app, tab, CODE_INTEL_START, Some(provider)) {
         tell(message, tab, &if type_ {
                  tr("No language server gives type definitions for this file")
              } else {
@@ -164,7 +163,7 @@ pub unsafe extern "C" fn code_goto_implementation(app: *mut AppData, tab: *mut E
     let (word_line, word_start) = (g.line, g.start);
     let method: &CStr = if type_ { c"textDocument/typeDefinition" } else { c"textDocument/implementation" };
     let params = |path: &CStr, utf8: bool| {
-        let column = code_intel_server_column(app, path.as_ptr(), word_line, word_start, utf8 as Gboolean);
+        let column = code_intel_server_column(app, path.to_bytes(), word_line, word_start, utf8);
         Some(lsp_params_position(path.to_bytes(), word_line, column, -1))
     };
     // SAFETY: on_locations() gets the app and an open tab from code_intel
