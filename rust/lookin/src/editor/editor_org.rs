@@ -13,7 +13,7 @@ use crate::editor::editor_vim::{vim_echo, vim_is_inserting};
 use crate::core::app_types::{AppData, EditorTab};
 use crate::core::file_types::is_org_file;
 use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
-use crate::editor::editor_modes_private::{connect, EditorModeState, EmacsPromptFunc, OrgPrefix, EMACS_PREFIX_NONE,
+use crate::editor::editor_modes_private::{obj_ref, tab_keep_handler, EditorModeState, EmacsPromptFunc, OrgPrefix, EMACS_PREFIX_NONE,
                                           ORG_PREFIX_C_C, ORG_PREFIX_C_C_C_X, ORG_PREFIX_NONE, ORG_PREFIX_PRIORITY,
                                           ORG_PREFIX_SPARSE};
 use crate::glib::{GDateTime, GPtrArray, Gboolean, FALSE, TRUE};
@@ -23,6 +23,7 @@ use crate::org::org_table;
 use crate::org::org_time::{self, OrgTimestamp};
 use gtk4::ffi as gtk;
 use gtk4::ffi::{GtkTextBuffer, GtkTextIter, GtkTextTag};
+use gtk4::prelude::*;
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
@@ -240,30 +241,32 @@ unsafe fn reveal_cursor(tab: *mut EditorTab) {
     crate::glib::g_ptr_array_unref(lines);
 }
 
-unsafe extern "C" fn on_org_cursor_moved(_obj: *mut c_void, _pspec: *mut c_void, data: *mut c_void) {
-    let tab: *mut EditorTab = data.cast();
-    let st = state_of(tab);
-    if st.is_null() || (*st).org_revealing != FALSE || orgmode_editor_is_org(tab) == FALSE {
-        return;
+/// The cursor moved into a folded heading: reveal it
+fn on_org_cursor_moved(tab: *mut EditorTab, buffer: &gtk4::TextBuffer) {
+    // SAFETY: the tab of the buffer's handler, disconnected when the tab is
+    // released (editor_view_release())
+    unsafe {
+        let st = state_of(tab);
+        if st.is_null() || (*st).org_revealing != FALSE || orgmode_editor_is_org(tab) == FALSE {
+            return;
+        }
+        let Some(t) = buffer.tag_table().lookup(FOLD_TAG.to_str().unwrap_or_default()) else { return };
+        if !buffer.iter_at_mark(&buffer.get_insert()).has_tag(&t) {
+            return;
+        }
+        (*st).org_revealing = TRUE;
+        reveal_cursor(tab);
+        (*st).org_revealing = FALSE;
     }
-    let t = gtk::gtk_text_tag_table_lookup(gtk::gtk_text_buffer_get_tag_table((*tab).buffer), FOLD_TAG.as_ptr());
-    if t.is_null() {
-        return;
-    }
-    let mut it: GtkTextIter = std::mem::zeroed();
-    gtk::gtk_text_buffer_get_iter_at_mark((*tab).buffer, &mut it, gtk::gtk_text_buffer_get_insert((*tab).buffer));
-    if gtk::gtk_text_iter_has_tag(&it, t) == FALSE {
-        return;
-    }
-    (*st).org_revealing = TRUE;
-    reveal_cursor(tab);
-    (*st).org_revealing = FALSE;
 }
 
 /// # Safety
 /// `tab` is an editor tab with a buffer.
 pub unsafe extern "C" fn orgmode_editor_init(tab: *mut EditorTab) {
-    connect((*tab).buffer.cast(), c"notify::cursor-position", on_org_cursor_moved as *const (), tab.cast(), 0);
+    if let Some(buffer) = obj_ref::<gtk4::TextBuffer>((*tab).buffer.cast()) {
+        let id = buffer.connect_notify_local(Some("cursor-position"), move |b, _| on_org_cursor_moved(tab, b));
+        tab_keep_handler(tab, &buffer, id);
+    }
     orgmode_editor_reset_visibility(tab);
 }
 
