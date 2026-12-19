@@ -6,7 +6,7 @@
 
 use crate::support::canvas_page_test::{page_test_close, page_test_open, page_test_run, PageTest};
 use crate::support::display::no_display;
-use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
+use crate::support::{cstr, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::gdk_pixbuf::ffi as px;
 use lookin::canvas::canvas_doc::*;
@@ -50,19 +50,12 @@ fn open_page(x: i32, y: i32) -> PageTest {
 
 /// canvas_export_picture(), the error's message when it fails
 fn export(surface: *mut g::GtkWidget, path: &Path, svg: bool) -> Result<(), (u32, i32, String)> {
-    let p = cstr(path.to_str().unwrap());
-    let mut err: *mut glib::ffi::GError = null_mut();
-    // SAFETY: a live surface, a C string, an error location
-    unsafe {
-        if canvas_export_picture(surface.cast(), p.as_ptr(), svg.into(), &mut err) != 0 {
-            assert!(err.is_null());
-            return Ok(());
-        }
-        assert!(!err.is_null());
-        let e = ((*err).domain, (*err).code, borrowed((*err).message).unwrap_or("").to_string());
-        glib::ffi::g_error_free(err);
-        Err(e)
-    }
+    // SAFETY: a live surface
+    let surface = unsafe { lookin::gtk_glue::borrow_c(surface) };
+    canvas_export_picture(&surface, path, svg).map_err(|e| {
+        use glib::translate::IntoGlib;
+        (e.domain().into_glib(), e.kind::<gtk4::gio::IOErrorEnum>().map_or(-1, |k| k.into_glib()), e.message().to_string())
+    })
 }
 
 /// A picture read back (unref it)

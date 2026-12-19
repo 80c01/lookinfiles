@@ -328,18 +328,17 @@ unsafe extern "C" fn on_export_idle(data: gl::gpointer) -> gl::gboolean {
     let p = gobject::g_object_get_data(job.root.cast(), CANVAS_PAGE_KEY.as_ptr()) as *mut CanvasPage;
     if !p.is_null() && (*p).closed == 0 && !(*p).dir.is_null() && (*p).generation == job.generation {
         let ext = if job.svg { "svg" } else { "png" };
-        let path = path_dup(&canvas_doc_export_path(&c_path((*p).dir), Some(&gtk4::glib::home_dir()), ext));
-        let mut error: *mut gl::GError = null_mut();
+        let export = canvas_doc_export_path(&c_path((*p).dir), Some(&gtk4::glib::home_dir()), ext);
+        let path = path_dup(&export);
         let name = gl::g_path_get_basename(path);
-        let text = if canvas_export_picture((*p).surface, path, job.svg as Gboolean, &mut error) != 0 {
-            g_strdup_printf(tr_static("Canvas exported to %s"), name)
-        } else {
-            g_strdup_printf(tr_static("Canvas export failed: %s"), (*error).message)
+        let text = match canvas_export_picture(&crate::gtk_glue::borrow_c((*p).surface), &export, job.svg) {
+            Ok(()) => g_strdup_printf(tr_static("Canvas exported to %s"), name),
+            Err(error) => {
+                let message = crate::glib::cstring(error.message().as_bytes());
+                g_strdup_printf(tr_static("Canvas export failed: %s"), message.as_ptr())
+            }
         };
         app_notice((*p).app, text, FALSE);
-        if !error.is_null() {
-            gl::g_error_free(error);
-        }
         gl::g_free(text.cast());
         gl::g_free(name.cast());
         gl::g_free(path.cast());

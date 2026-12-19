@@ -27,6 +27,8 @@ libc = "0.2"
 # libgit2 built in (no HTTPS or SSH: fetch and push run the git command), so
 # every distribution gets the same version (docs/rust.md)
 git2 = { version = "0.20", default-features = false, features = ["vendored-libgit2"] }
+# cairo's SVG and PNG writers (the Canvas export), cairo-rs being gtk4's own
+cairo-rs = { version = "0.21", features = ["svg", "png"] }
 # Text drawn with Pango on cairo (pango-cairo, linked by every build)
 pangocairo = "0.21"
 # The crates of the optional libraries, each taken with its build option

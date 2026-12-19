@@ -7,42 +7,43 @@ use crate::canvas::canvas_geometry::CanvasRect;
 use crate::canvas::canvas_item::{canvas_item_bounds, canvas_item_of};
 use crate::gettext::tr;
 use crate::theme::palette::{palette_rgb, PAL_BG_VIEW};
-use gtk4::cairo::ffi as cairo;
-use gtk4::ffi as gtk;
-use gtk4::gdk::ffi as gdk;
-use gtk4::gio::ffi as gio;
-use gtk4::glib::ffi as gl;
-use gtk4::glib::gobject_ffi as gobject;
-use gtk4::gsk::ffi as gsk;
-use std::ffi::{c_char, c_int};
+use gtk4::cairo;
+use gtk4::glib::translate::ToGlibPtr;
+use gtk4::prelude::*;
+use std::path::Path;
 
-type Widget = gtk::GtkWidget;
-
-const EXPORT_MARGIN: c_int = 24;
+const EXPORT_MARGIN: i32 = 24;
 const PNG_SCALE: f64 = 2.0;
 
-extern "C" {
-    fn cairo_svg_surface_create(filename: *const c_char, width: f64, height: f64) -> *mut cairo::cairo_surface_t;
-    fn cairo_surface_write_to_png(surface: *mut cairo::cairo_surface_t, filename: *const c_char) -> cairo::cairo_status_t;
+/// The bounds of the block of the surface's child c, if it is one
+fn block_bounds(c: &gtk4::Widget) -> Option<CanvasRect> {
+    // SAFETY: a live widget of the page; its item (if any) lives as long
+    // as it, read here only
+    unsafe {
+        let it = canvas_item_of(c.to_glib_none().0);
+        if it.is_null() {
+            return None;
+        }
+        let mut b = CanvasRect { x: 0, y: 0, w: 0, h: 0 };
+        canvas_item_bounds(it, &mut b);
+        Some(b)
+    }
 }
 
 /// Box around the blocks on the surface; None when there is none
-unsafe fn blocks_box(surface: *mut Widget) -> Option<(c_int, c_int, c_int, c_int)> {
-    let (mut x0, mut y0, mut x1, mut y1) = (c_int::MAX, c_int::MAX, c_int::MIN, c_int::MIN);
-    let mut c = gtk::gtk_widget_get_first_child(surface);
-    while !c.is_null() {
-        let it = canvas_item_of(c);
-        if !it.is_null() {
-            let mut b = CanvasRect { x: 0, y: 0, w: 0, h: 0 };
-            canvas_item_bounds(it, &mut b);
+fn blocks_box(surface: &gtk4::Widget) -> Option<(i32, i32, i32, i32)> {
+    let (mut x0, mut y0, mut x1, mut y1) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
+    let mut c = surface.first_child();
+    while let Some(w) = c {
+        if let Some(b) = block_bounds(&w) {
             x0 = x0.min(b.x);
             y0 = y0.min(b.y);
             x1 = x1.max(b.x.wrapping_add(b.w));
             y1 = y1.max(b.y.wrapping_add(b.h));
         }
-        c = gtk::gtk_widget_get_next_sibling(c);
+        c = w.next_sibling();
     }
-    if x0 == c_int::MAX {
+    if x0 == i32::MAX {
         return None;
     }
     let x = x0.wrapping_sub(EXPORT_MARGIN).max(0);
@@ -50,64 +51,52 @@ unsafe fn blocks_box(surface: *mut Widget) -> Option<(c_int, c_int, c_int, c_int
     Some((x, y, x1.wrapping_add(EXPORT_MARGIN).wrapping_sub(x), y1.wrapping_add(EXPORT_MARGIN).wrapping_sub(y)))
 }
 
-unsafe fn set_error(error: *mut *mut gl::GError, code: c_int, message: *const c_char) {
-    gl::g_set_error_literal(error, gio::g_io_error_quark(), code, message);
+fn failed(message: &str) -> gtk4::glib::Error {
+    gtk4::glib::Error::new(gtk4::gio::IOErrorEnum::Failed, message)
 }
 
-/// Write the picture of surface (a page shown in the window) to path.
-/// FALSE with error set when the page is empty or cannot be drawn.
-///
-/// # Safety
-/// `surface` a widget, `path` a C string, `error` NULL or a GError return
-/// location.
-pub unsafe extern "C" fn canvas_export_picture(surface: *mut Widget, path: *const c_char, svg: gl::gboolean,
-                                               error: *mut *mut gl::GError) -> gl::gboolean {
+/// Draws the page on target (scaled, moved to the blocks' box)
+fn draw(target: &cairo::Surface, node: &gtk4::gsk::RenderNode, scale: f64, x: i32, y: i32)
+        -> Result<(), cairo::Error> {
+    let cr = cairo::Context::new(target)?;
+    cr.scale(scale, scale);
+    let (r, g, b) = palette_rgb(PAL_BG_VIEW as i32);
+    cr.set_source_rgb(r, g, b);
+    cr.paint()?;
+    cr.translate(-x as f64, -y as f64);
+    node.draw(&cr);
+    Ok(())
+}
+
+/// Write the picture of surface (a page shown in the window) to path; an
+/// error when the page is empty or cannot be drawn
+pub fn canvas_export_picture(surface: &gtk4::Widget, path: &Path, svg: bool) -> Result<(), gtk4::glib::Error> {
     let Some((x, y, w, h)) = blocks_box(surface) else {
-        set_error(error, gio::G_IO_ERROR_FAILED, tr("The canvas is empty.").as_ptr());
-        return 0;
+        return Err(failed(&tr("The canvas is empty.").to_string_lossy()));
     };
-    let svg = svg != 0;
     // The page as drawn on screen, at its own scale (not the view's zoom)
-    let paintable = gtk::gtk_widget_paintable_new(surface);
-    let snapshot = gtk::gtk_snapshot_new();
-    gdk::gdk_paintable_snapshot(paintable.cast(), snapshot.cast(), gtk::gtk_widget_get_width(surface) as f64,
-                                gtk::gtk_widget_get_height(surface) as f64);
-    let node = gtk::gtk_snapshot_free_to_node(snapshot);
-    gobject::g_object_unref(paintable.cast());
-    if node.is_null() {
-        set_error(error, gio::G_IO_ERROR_FAILED, tr("The canvas is not shown.").as_ptr());
-        return 0;
-    }
-
-    let scale = if svg { 1.0 } else { PNG_SCALE };
-    let target = if svg {
-        cairo_svg_surface_create(path, w as f64, h as f64)
-    } else {
-        cairo::cairo_image_surface_create(cairo::FORMAT_A_RGB32, (w as f64 * scale) as c_int,
-                                          (h as f64 * scale) as c_int)
+    let paintable = gtk4::WidgetPaintable::new(Some(surface));
+    let snapshot = gtk4::Snapshot::new();
+    paintable.snapshot(&snapshot, surface.width() as f64, surface.height() as f64);
+    let Some(node) = snapshot.to_node() else {
+        return Err(failed(&tr("The canvas is not shown.").to_string_lossy()));
     };
-    let cr = cairo::cairo_create(target);
-    cairo::cairo_scale(cr, scale, scale);
-    let (r, g, b) = palette_rgb(PAL_BG_VIEW as c_int);
-    cairo::cairo_set_source_rgb(cr, r, g, b);
-    cairo::cairo_paint(cr);
-    cairo::cairo_translate(cr, -x as f64, -y as f64);
-    gsk::gsk_render_node_draw(node, cr.cast());
-    cairo::cairo_destroy(cr);
-    gsk::gsk_render_node_unref(node);
 
-    let mut status = cairo::cairo_surface_status(target);
-    if status == cairo::STATUS_SUCCESS && !svg {
-        status = cairo_surface_write_to_png(target, path);
-    }
-    cairo::cairo_surface_finish(target);
-    if status == cairo::STATUS_SUCCESS {
-        status = cairo::cairo_surface_status(target);
-    }
-    cairo::cairo_surface_destroy(target);
-    if status != cairo::STATUS_SUCCESS {
-        set_error(error, gio::G_IO_ERROR_FAILED, cairo::cairo_status_to_string(status));
-        return 0;
-    }
-    1
+    let result = if svg {
+        cairo::SvgSurface::new(w as f64, h as f64, Some(path)).and_then(|target| {
+            draw(&target, &node, 1.0, x, y)?;
+            target.finish();
+            target.status()
+        })
+    } else {
+        cairo::ImageSurface::create(cairo::Format::ARgb32, (w as f64 * PNG_SCALE) as i32, (h as f64 * PNG_SCALE) as i32)
+            .and_then(|target| {
+                draw(&target, &node, PNG_SCALE, x, y)?;
+                let mut file = std::fs::File::create(path).map_err(|_| cairo::Error::WriteError)?;
+                target.write_to_png(&mut file).map_err(|_| cairo::Error::WriteError)?;
+                target.finish();
+                target.status()
+            })
+    };
+    result.map_err(|e| failed(&e.to_string()))
 }
