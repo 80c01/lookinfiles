@@ -173,6 +173,14 @@ pub unsafe fn mode_state(tab: *mut EditorTab) -> *mut EditorModeState {
     }
 }
 
+/// The mode state of tab, to read or change (None for NULL or no state).
+/// Short-lived: not kept across a call that may reach the state again
+pub fn mode_state_mut<'a>(tab: *mut EditorTab) -> Option<&'a mut EditorModeState> {
+    // SAFETY: NULL or an editor tab, its mode state NULL or its own (alive
+    // with the tab)
+    unsafe { mode_state(tab).as_mut() }
+}
+
 /// The Vim engine of a tab in Vim mode (tab NULL or an editor tab)
 pub fn tab_vim(tab: *mut EditorTab) -> Option<std::rc::Rc<VimEngine>> {
     // SAFETY: NULL or an editor tab, its mode state NULL or its own

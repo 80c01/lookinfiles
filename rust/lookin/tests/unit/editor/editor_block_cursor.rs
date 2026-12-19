@@ -20,7 +20,7 @@ use crate::support::{cstr, setenv, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::{GtkTextBuffer, GtkWidget};
 use lookin::core::app_types::EditorTab;
-use lookin::editor::editor_block_cursor::{emacs_block_cursor_free, emacs_block_cursor_set};
+use lookin::editor::editor_block_cursor::{emacs_block_cursor_free, emacs_block_cursor_handlers, emacs_block_cursor_set};
 use lookin::editor::editor_defs::EDITOR_MODE_EMACS;
 use lookin::editor::editor_modes_private::{editor_mode_state_rust_fields, editor_mode_state_rust_offset, EditorModeState};
 use std::mem::{offset_of, size_of};
@@ -268,12 +268,7 @@ fn block() {
         // Set again: the buffer's handlers connected once
         emacs_block_cursor_set(&mut w.tab, 1);
         emacs_block_cursor_set(&mut w.tab, 1);
-        let data = (&mut w.tab as *mut EditorTab).cast();
-        let n = glib::gobject_ffi::g_signal_handlers_block_matched(
-            b.cast(), glib::gobject_ffi::G_SIGNAL_MATCH_DATA, 0, 0, null_mut(), null_mut(), data);
-        glib::gobject_ffi::g_signal_handlers_unblock_matched(
-            b.cast(), glib::gobject_ffi::G_SIGNAL_MATCH_DATA, 0, 0, null_mut(), null_mut(), data);
-        assert_eq!(n, 2);
+        assert_eq!(emacs_block_cursor_handlers(&mut w.tab), 2);
         // Free while placing: the frames stop
         spin(300);
         assert_eq!(w.st.emacs_block_tick, 0);
@@ -282,7 +277,7 @@ fn block() {
         emacs_block_cursor_free(&mut w.tab);
         assert_eq!(w.st.emacs_block_tick, 0);
         assert!(w.st.emacs_block_view.is_null());
-        assert!(glib::gobject_ffi::g_object_get_data(w.tab.view.cast(), c"emacs-block-cursor-tab".as_ptr()).is_null());
+        assert_eq!(emacs_block_cursor_handlers(&mut w.tab), 0); // the view forgot the tab
         emacs_block_cursor_free(&mut w.tab);
     }
     world_clear(w);
