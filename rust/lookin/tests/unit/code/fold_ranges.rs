@@ -2,11 +2,9 @@
 //! each style (braces, comments, imports, regions, indentation, Markdown,
 //! LaTeX), then normalized and queried.
 
-use crate::support::{cstr, Suite};
+use crate::support::Suite;
 use lookin::code::fold_ranges::*;
-use lookin::glib::{array_from, array_items, g_array_unref, GArray};
 use std::ffi::c_int;
-use std::ptr::null;
 
 pub const SUITE: Suite = Suite {
     name: "fold_ranges",
@@ -35,33 +33,21 @@ const FOLD_KIND_COMMENT: c_int = 1;
 const FOLD_KIND_IMPORTS: c_int = 2;
 
 /// "start-end" of every range, space-separated
-fn describe(r: *const GArray) -> String {
-    // SAFETY: an array of FoldRange
-    let items: &[FoldRange] = unsafe { array_items(r) };
+fn describe(items: &[FoldRange]) -> String {
     items.iter().map(|f| format!("{}-{}", f.start, f.end)).collect::<Vec<_>>().join(" ")
 }
 
-fn compute(text: &str, style: c_int) -> *mut GArray {
-    let t = cstr(text);
-    // SAFETY: a C string (len -1)
-    unsafe { fold_ranges_compute(t.as_ptr(), -1, style) }
-}
-
-fn unref(r: *mut GArray) {
-    // SAFETY: an array the case owns
-    unsafe { g_array_unref(r) };
+fn compute(text: &str, style: c_int) -> Vec<FoldRange> {
+    fold_ranges_compute(text.as_bytes(), style)
 }
 
 fn check(text: &str, style: c_int, want: &str) {
     let r = compute(text, style);
-    assert_eq!(describe(r), want, "{text:?}");
-    unref(r);
+    assert_eq!(describe(&r), want, "{text:?}");
 }
 
 fn style_for(name: Option<&str>) -> c_int {
-    let n = name.map(cstr);
-    // SAFETY: NULL or a C string
-    unsafe { fold_style_for_name(n.as_ref().map_or(null(), |n| n.as_ptr())) }
+    fold_style_for_name(name.map(str::as_bytes))
 }
 
 fn style() {
@@ -103,15 +89,10 @@ fn comments_and_imports() {
     check("// a\n// b\n// c\nint x;\n", FOLD_STYLE_BRACES, "0-2");
     check("#include <a.h>\n#include <b.h>\n\n#include \"c.h\"\nint x;\n", FOLD_STYLE_BRACES, "0-3");
     let r = compute("/*\n a\n*/\n", FOLD_STYLE_BRACES);
-    // SAFETY: an array of FoldRange
-    assert_eq!(unsafe { array_items::<FoldRange>(r) }[0].kind, FOLD_KIND_COMMENT);
-    unref(r);
-    let r = compute("import a\nimport b\n", FOLD_STYLE_BRACES);
-    // SAFETY: an array of FoldRange
-    let items: &[FoldRange] = unsafe { array_items(r) };
+    assert_eq!(r[0].kind, FOLD_KIND_COMMENT);
+    let items = compute("import a\nimport b\n", FOLD_STYLE_BRACES);
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].kind, FOLD_KIND_IMPORTS);
-    unref(r);
     check("# a\n# b\nsub f {\n  1;\n  2;\n}\n", FOLD_STYLE_BRACES_HASH, "0-1 2-4");
 }
 
@@ -160,18 +141,14 @@ fn normalize() {
         FoldRange { start: 4, end: 4, kind: 0 },
         FoldRange { start: 6, end: 50, kind: 0 },
     ];
-    let r = array_from(&input);
-    // SAFETY: an array of FoldRange the case owns
-    unsafe {
-        fold_ranges_normalize(r, 20);
-        assert_eq!(describe(r), "1-8 5-9 6-19");
-        assert_eq!(fold_ranges_starting(r, 5), 1);
-        assert_eq!(fold_ranges_starting(r, 2), -1);
-        assert_eq!(fold_ranges_innermost(r, 7), 2);
-        assert_eq!(fold_ranges_innermost(r, 5), 1);
-        assert_eq!(fold_ranges_innermost(r, 1), 0);
-        assert_eq!(fold_ranges_innermost(r, 0), -1);
-        assert_eq!(fold_ranges_innermost(r, 25), -1);
-    }
-    unref(r);
+    let mut r = input.to_vec();
+    fold_ranges_normalize(&mut r, 20);
+    assert_eq!(describe(&r), "1-8 5-9 6-19");
+    assert_eq!(fold_ranges_starting(&r, 5), 1);
+    assert_eq!(fold_ranges_starting(&r, 2), -1);
+    assert_eq!(fold_ranges_innermost(&r, 7), 2);
+    assert_eq!(fold_ranges_innermost(&r, 5), 1);
+    assert_eq!(fold_ranges_innermost(&r, 1), 0);
+    assert_eq!(fold_ranges_innermost(&r, 0), -1);
+    assert_eq!(fold_ranges_innermost(&r, 25), -1);
 }

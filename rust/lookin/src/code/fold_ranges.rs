@@ -1,7 +1,7 @@
 //! Folding ranges without a language server (code/fold_ranges.rs)
+#![forbid(unsafe_code)]
 
-use crate::glib::{self, cstr, GArray};
-use std::ffi::{c_char, c_int, c_void};
+use std::ffi::c_int;
 use crate::code::code_symbol::code_lang_from_name;
 
 /// At most this many ranges are kept (the outermost first)
@@ -40,22 +40,16 @@ const LANG_LATEX: c_int = 26;
 
 /// FoldRange
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FoldRange {
     pub start: c_int,
     pub end: c_int,
     pub kind: c_int,
 }
 
-extern "C" {
-    fn g_array_sort(array: *mut GArray, compare: unsafe extern "C" fn(*const c_void, *const c_void) -> c_int);
-    fn g_array_set_size(array: *mut GArray, length: u32) -> *mut GArray;
-}
-
-/// # Safety
-/// `name` is NULL or a C string.
-pub unsafe extern "C" fn fold_style_for_name(name: *const c_char) -> c_int {
-    let Some(n) = cstr(name) else { return STYLE_INDENT };
+/// The fold style of a file name (FoldStyle); None: STYLE_INDENT
+pub fn fold_style_for_name(name: Option<&[u8]>) -> c_int {
+    let Some(n) = name else { return STYLE_INDENT };
     let base = n.iter().rposition(|&c| c == b'/').map_or(n, |i| &n[i + 1..]);
     if let Some(dot) = base.iter().rposition(|&c| c == b'.') {
         let ext = base[dot + 1..].to_ascii_lowercase();
@@ -68,7 +62,7 @@ pub unsafe extern "C" fn fold_style_for_name(name: *const c_char) -> c_int {
             return STYLE_BRACES;
         }
     }
-    match code_lang_from_name(crate::glib::cstr(name).unwrap_or_default()) {
+    match code_lang_from_name(n) {
         LANG_C | LANG_CPP | LANG_JAVA | LANG_CSHARP | LANG_JS | LANG_GO | LANG_RUST | LANG_OBJC | LANG_PHP | LANG_KOTLIN | LANG_SWIFT | LANG_SCALA | LANG_DART => STYLE_BRACES,
         LANG_PERL | LANG_R | LANG_TCL => STYLE_BRACES_HASH,
         LANG_LATEX => STYLE_LATEX,
@@ -465,18 +459,8 @@ fn latex_ranges(l: &Lines, out: &mut Vec<FoldRange>) {
 
 // --- Results ---
 
-/// # Safety
-/// `text` is NULL, a C string (len < 0) or len bytes.
-pub unsafe extern "C" fn fold_ranges_compute(text: *const c_char, len: isize, style: c_int) -> *mut GArray {
-    let bytes: &[u8] = if text.is_null() {
-        b""
-    } else if len < 0 {
-        cstr(text).unwrap_or_default()
-    } else if len == 0 {
-        b""
-    } else {
-        std::slice::from_raw_parts(text.cast(), len as usize)
-    };
+/// The ranges of a text in a style (FoldStyle), normalized
+pub fn fold_ranges_compute(bytes: &[u8], style: c_int) -> Vec<FoldRange> {
     let l = Lines::new(bytes);
     let mut out = Vec::new();
     match style {
@@ -487,44 +471,21 @@ pub unsafe extern "C" fn fold_ranges_compute(text: *const c_char, len: isize, st
         STYLE_INDENT => indent_ranges(&l, &mut out),
         _ => {}
     }
-    let a = glib::array_from(&out);
-    fold_ranges_normalize(a, l.count());
-    a
+    fold_ranges_normalize(&mut out, l.count());
+    out
 }
 
-unsafe extern "C" fn compare_ranges(a: *const c_void, b: *const c_void) -> c_int {
-    let (x, y) = (&*(a as *const FoldRange), &*(b as *const FoldRange));
-    if x.start != y.start {
-        return if x.start < y.start { -1 } else { 1 };
-    }
-    if x.end != y.end {
-        return if x.end > y.end { -1 } else { 1 };
-    }
-    0
-}
-
-/// The items of a GArray of FoldRange, to change
-unsafe fn items_mut<'a>(a: *mut GArray) -> &'a mut [FoldRange] {
-    match a.as_ref() {
-        Some(r) if r.len > 0 => std::slice::from_raw_parts_mut(r.data as *mut FoldRange, r.len as usize),
-        _ => &mut [],
-    }
-}
-
-/// # Safety
-/// `ranges` is NULL or a GArray of FoldRange.
-pub unsafe extern "C" fn fold_ranges_normalize(ranges: *mut GArray, n_lines: c_int) {
-    if ranges.is_null() {
-        return;
-    }
-    for r in items_mut(ranges).iter_mut() {
+/// Ends past the last line (n_lines >= 0) moved to it; sorted by start,
+/// outermost first; empty ranges and later ones of a start dropped; at
+/// most MAX kept
+pub fn fold_ranges_normalize(items: &mut Vec<FoldRange>, n_lines: c_int) {
+    for r in items.iter_mut() {
         if n_lines >= 0 && r.end > n_lines - 1 {
             r.end = n_lines - 1;
         }
     }
-    // g_array_sort() as C did: ties keep the order GLib gives them
-    g_array_sort(ranges, compare_ranges);
-    let items = items_mut(ranges);
+    // A stable sort, as g_array_sort() is
+    items.sort_by(|x, y| x.start.cmp(&y.start).then(y.end.cmp(&x.end)));
     let mut kept = 0;
     for i in 0..items.len() {
         let r = items[i];
@@ -537,14 +498,13 @@ pub unsafe extern "C" fn fold_ranges_normalize(ranges: *mut GArray, n_lines: c_i
         items[kept] = r;
         kept += 1;
     }
-    g_array_set_size(ranges, kept.min(MAX) as u32);
+    items.truncate(kept.min(MAX));
 }
 
-/// # Safety
-/// `ranges` is NULL or a GArray of FoldRange.
-pub unsafe extern "C" fn fold_ranges_innermost(ranges: *const GArray, line: c_int) -> c_int {
+/// The innermost range holding line (an index of normalized ranges), or -1
+pub fn fold_ranges_innermost(ranges: &[FoldRange], line: c_int) -> c_int {
     let mut best = -1;
-    for (i, r) in glib::array_items::<FoldRange>(ranges).iter().enumerate() {
+    for (i, r) in ranges.iter().enumerate() {
         if r.start > line {
             break;
         }
@@ -555,10 +515,8 @@ pub unsafe extern "C" fn fold_ranges_innermost(ranges: *const GArray, line: c_in
     best
 }
 
-/// # Safety
-/// `ranges` is NULL or a GArray of FoldRange.
-pub unsafe extern "C" fn fold_ranges_starting(ranges: *const GArray, line: c_int) -> c_int {
-    let items = glib::array_items::<FoldRange>(ranges);
+/// The range starting at line (an index of normalized ranges), or -1
+pub fn fold_ranges_starting(items: &[FoldRange], line: c_int) -> c_int {
     let (mut lo, mut hi) = (0i64, items.len() as i64 - 1);
     while lo <= hi {
         let mid = (lo + hi) / 2;

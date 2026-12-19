@@ -334,7 +334,10 @@ unsafe extern "C" fn on_delete_range(_buffer: *mut GtkTextBuffer, start: *mut Gt
             r.end = (r.end - removed).max(first);
         }
     }
-    fold_ranges_normalize((*f).ranges.cast(), -1);
+    let mut v = ranges(f).to_vec();
+    fold_ranges_normalize(&mut v, -1);
+    glib::g_array_unref((*f).ranges);
+    (*f).ranges = crate::glib::array_from(&v).cast();
 }
 
 // --- The cursor ---
@@ -377,7 +380,7 @@ unsafe fn apply_ranges(f: F, new_ranges: *mut glib::GArray) {
     let mut i = (*f).folded.len() as isize - 1;
     while i >= 0 {
         let line = folded_line(f, &(&(*f).folded)[i as usize]);
-        let k = fold_ranges_starting(new_ranges.cast(), line);
+        let k = fold_ranges_starting(ranges(f), line);
         if k < 0 {
             folded_remove(f, i as usize);
         } else {
@@ -393,7 +396,7 @@ unsafe extern "C" fn scan_worker(task: *mut gio::GTask, _src: *mut gobject::GObj
                                  cancel: *mut gio::GCancellable) {
     let j = task_data as *mut Job;
     if gio::g_cancellable_is_cancelled(cancel) == 0 {
-        (*j).ranges = fold_ranges_compute((*j).text, -1, (*j).style).cast();
+        (*j).ranges = crate::glib::array_from(&fold_ranges_compute(crate::glib::cstr((*j).text).unwrap_or_default(), (*j).style)).cast();
     }
     gio::g_task_return_boolean(task, (gio::g_cancellable_is_cancelled(cancel) == 0) as Gboolean);
 }
@@ -426,7 +429,7 @@ unsafe fn start_scan(f: F, tab: *mut EditorTab) {
     let (mut a, mut b) = (iter(), iter());
     gtk::gtk_text_buffer_get_bounds((*f).buffer, &mut a, &mut b);
     (*j).text = gtk::gtk_text_buffer_get_text((*f).buffer, &a, &b, TRUE);
-    (*j).style = fold_style_for_name((*tab).path);
+    (*j).style = fold_style_for_name(crate::glib::cstr((*tab).path));
     (*f).cancel = gio::g_cancellable_new();
     let task = gio::g_task_new(null_mut(), (*f).cancel, Some(on_scanned), null_mut());
     gio::g_task_set_task_data(task, j.cast(), Some(job_free));
@@ -446,7 +449,7 @@ unsafe extern "C" fn on_server_late(data: *mut c_void) -> Gboolean {
 
 unsafe extern "C" fn server_params(_app: *mut AppData, _tab: *mut EditorTab, path: *const c_char, _utf8: Gboolean,
                                    _data: *mut c_void) -> *mut c_char {
-    lsp_fold_params(path)
+    crate::glib::strdup(&lsp_fold_params(crate::glib::cstr(path).unwrap_or_default()))
 }
 
 unsafe extern "C" fn on_server_ranges(_app: *mut AppData, _tab: *mut EditorTab, result: *const JsonValue,
@@ -456,21 +459,21 @@ unsafe extern "C" fn on_server_ranges(_app: *mut AppData, _tab: *mut EditorTab, 
         return;
     }
     (*f).request = 0;
-    let r = lsp_fold_parse(result.cast(), gtk::gtk_text_buffer_get_line_count((*f).buffer));
-    if r.is_null() {
+    let r = lsp_fold_parse(result.as_ref(), gtk::gtk_text_buffer_get_line_count((*f).buffer));
+    let Some(r) = r else {
         // Failed: the built-in scan, unless it already runs
         if (*f).wait_timer != 0 {
             glib::g_source_remove((*f).wait_timer);
             on_server_late(f.cast());
         }
         return;
-    }
+    };
     if (*f).wait_timer != 0 {
         glib::g_source_remove((*f).wait_timer);
         (*f).wait_timer = 0;
     }
     (*f).server_serial = (*f).serial;
-    apply_ranges(f, r.cast());
+    apply_ranges(f, crate::glib::array_from(&r).cast());
 }
 
 unsafe extern "C" fn on_timer(data: *mut c_void) -> Gboolean {
@@ -543,7 +546,7 @@ unsafe extern "C" fn gutter_state(_view: *mut gtk::GtkTextView, line: c_int, dat
     if folded_index_at(f, line) >= 0 {
         return DIFF_GUTTER_FOLD_CLOSED;
     }
-    if fold_ranges_starting((*f).ranges.cast(), line) >= 0 {
+    if fold_ranges_starting(ranges(f), line) >= 0 {
         DIFF_GUTTER_FOLD_OPEN
     } else {
         DIFF_GUTTER_FOLD_NONE
@@ -559,7 +562,7 @@ unsafe extern "C" fn gutter_click(view: *mut gtk::GtkTextView, line: c_int, data
     if i >= 0 {
         folded_remove(f, i as usize);
     } else {
-        let k = fold_ranges_starting((*f).ranges.cast(), line);
+        let k = fold_ranges_starting(ranges(f), line);
         if k < 0 {
             return;
         }

@@ -1,41 +1,29 @@
 //! textDocument/foldingRange: whole-line ranges (code/lsp_fold.rs)
+#![forbid(unsafe_code)]
 
-use crate::formats::json_view::{self as jv, JsonValue};
-use crate::glib::{self, GArray};
-use std::ffi::{c_char, c_int};
-use std::ptr::null_mut;
-use crate::code::fold_ranges::fold_ranges_normalize;
+use crate::code::fold_ranges::{fold_ranges_normalize, FoldRange};
 use crate::code::lsp_protocol::lsp_params_document;
+use crate::formats::json_view::{self as jv, JsonValue};
+use std::ffi::c_int;
 
 // FoldKind
 const KIND_REGION: c_int = 0;
 const KIND_COMMENT: c_int = 1;
 const KIND_IMPORTS: c_int = 2;
 
-/// FoldRange
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct FoldRange {
-    start: c_int,
-    end: c_int,
-    kind: c_int,
+/// The parameters of a request for a file
+pub fn lsp_fold_params(path: &[u8]) -> Vec<u8> {
+    lsp_params_document(path)
 }
 
-/// # Safety
-/// `path` is a C string.
-pub unsafe extern "C" fn lsp_fold_params(path: *const c_char) -> *mut c_char {
-    glib::strdup(&lsp_params_document(glib::cstr(path).unwrap_or_default()))
-}
-
-/// # Safety
-/// `result` is NULL or a JsonValue.
-pub unsafe extern "C" fn lsp_fold_parse(result: *const JsonValue, n_lines: c_int) -> *mut GArray {
-    let Some(result) = result.as_ref().filter(|r| r.kind() == jv::ARRAY) else {
-        if result.as_ref().is_some_and(|r| r.kind() == jv::KEYWORD) {
+/// The ranges of an answer, normalized; None for a bad answer
+pub fn lsp_fold_parse(result: Option<&JsonValue>, n_lines: c_int) -> Option<Vec<FoldRange>> {
+    let Some(result) = result.filter(|r| r.kind() == jv::ARRAY) else {
+        if result.is_some_and(|r| r.kind() == jv::KEYWORD) {
             // null: no ranges
-            return glib::array_from::<FoldRange>(&[]);
+            return Some(Vec::new());
         }
-        return null_mut();
+        return None;
     };
     let mut ranges = Vec::new();
     for item in (0..result.len()).filter_map(|i| result.item(i)) {
@@ -51,8 +39,7 @@ pub unsafe extern "C" fn lsp_fold_parse(result: *const JsonValue, n_lines: c_int
         }
         ranges.push(r);
     }
-    let out = glib::array_from(&ranges);
-    fold_ranges_normalize(out, n_lines);
-    out
+    fold_ranges_normalize(&mut ranges, n_lines);
+    Some(ranges)
 }
 
