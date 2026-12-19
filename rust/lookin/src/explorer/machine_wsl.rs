@@ -298,11 +298,12 @@ pub unsafe extern "C" fn machine_wsl_terminal_selected(app: *mut AppData) {
     if d.is_null() {
         return;
     }
-    let argv = [c"wsl.exe".as_ptr(), c"-d".as_ptr(), (*d).name as *const c_char, c"--cd".as_ptr(), c"~".as_ptr(), null()];
+    let name = crate::glib::cstr((*d).name).unwrap_or_default();
+    let argv = [b"wsl.exe".as_slice(), b"-d", name, b"--cd", b"~"].map(<[u8]>::to_vec);
     (*d).running = TRUE;
     local_machine_make_current(app);
     app_emit(app, APP_EVENT_CHROME_CHANGED);
-    terminal_open_command(app, argv.as_ptr(), null());
+    terminal_open_command(app, &argv, None);
 }
 
 unsafe extern "C" fn on_stopped(source: *mut gobject::GObject, res: *mut gio::GAsyncResult, data: *mut c_void) {

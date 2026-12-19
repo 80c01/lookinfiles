@@ -192,8 +192,15 @@ mod vte {
     }
 
     fn panes_now() -> *mut GPtrArray {
-        // SAFETY: the case's AppData; the array handed over
-        unsafe { term_all_panes(app()) }
+        // SAFETY: the case's AppData; a new array of the panes (no references:
+        // the panel holds them)
+        unsafe {
+            let a = g_ptr_array_new();
+            for p in term_all_panes(app()) {
+                g_ptr_array_add(a, gtk4::prelude::ObjectType::as_ptr(&p).cast());
+            }
+            a
+        }
     }
 
     /// The terminals of the panel in order, as their index in known (0 if absent)

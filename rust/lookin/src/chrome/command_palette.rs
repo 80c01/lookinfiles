@@ -249,10 +249,10 @@ unsafe fn c_task_stop(a: *mut AppData, _t: *mut EditorTab) {
     }
 }
 unsafe fn c_terminal(a: *mut AppData, _t: *mut EditorTab) {
-    terminal_open(a, FALSE, null());
+    terminal_open(a, false, None);
 }
 unsafe fn c_terminal_below(a: *mut AppData, _t: *mut EditorTab) {
-    terminal_open(a, TRUE, null());
+    terminal_open(a, true, None);
 }
 unsafe fn c_preferences(a: *mut AppData, _t: *mut EditorTab) {
     preferences_show(a, null());

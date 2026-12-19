@@ -307,7 +307,7 @@ pub unsafe extern "C" fn local_machine_open(app: *mut AppData) {
 unsafe fn open_terminal_in(app: *mut AppData, dir: *const c_char) {
     local_machine_make_current(app);
     app_emit(app, APP_EVENT_CHROME_CHANGED);
-    terminal_open(app, FALSE, dir);
+    terminal_open(app, false, crate::glib::cstr(dir));
 }
 
 /// Make the current workspace local and open a terminal there

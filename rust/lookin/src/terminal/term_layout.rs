@@ -7,6 +7,7 @@
 use crate::terminal::terminal::{term_all_panes, term_current_box, term_notebook_add, term_notebook_new,
                                     term_notebook_of, term_new_pane, terminal_forget};
 use crate::core::app_types::AppData;
+use gtk4::prelude::ObjectType;
 use crate::widgets::panels::wire_paned_controllers;
 use crate::workspace::layout_store::{term_layout_parse, TermLayoutNode};
 use gtk4::ffi as gtk;
@@ -110,10 +111,7 @@ pub unsafe extern "C" fn term_layout_capture_box(term_box: *mut Widget) -> *mut 
 
 /// Terminals of the current workspace (every tab of every pane)
 pub unsafe extern "C" fn term_pane_count(app: *mut AppData) -> c_uint {
-    let panes = term_all_panes(app);
-    let n = (*panes).len;
-    gffi::g_ptr_array_unref(panes);
-    n
+    term_all_panes(app).len() as c_uint
 }
 
 /// A new split of fraction frac (wired as every pane split), its children
@@ -174,14 +172,12 @@ unsafe fn empty_box(app: *mut AppData) {
 /// order) and empty the panel
 unsafe fn take_all_out(app: *mut AppData) -> *mut CPtrArray {
     let taken = gffi::g_ptr_array_new_with_free_func(Some(unref));
-    let panes = term_all_panes(app);
-    for i in 0..(*panes).len {
-        let vte = terminal_detach_tab(index(panes, i));
+    for p in term_all_panes(app) {
+        let vte = terminal_detach_tab(p.as_ptr());
         if !vte.is_null() {
             gffi::g_ptr_array_add(taken, vte.cast());
         }
     }
-    gffi::g_ptr_array_unref(panes);
     empty_box(app);
     taken
 }
@@ -203,9 +199,7 @@ unsafe fn stack_left(app: *mut AppData, left: *mut CPtrArray) {
     if (*left).len == 0 {
         return;
     }
-    let panes = term_all_panes(app);
-    let mut nb = if (*panes).len > 0 { term_notebook_of(index(panes, (*panes).len - 1)) } else { null_mut() };
-    gffi::g_ptr_array_unref(panes);
+    let mut nb = term_all_panes(app).last().map_or(null_mut(), |p| term_notebook_of(p.as_ptr()));
     if nb.is_null() {
         nb = term_notebook_new(app).cast();
         gtk::gtk_box_append(term_current_box(app).cast(), nb.cast());

@@ -881,5 +881,5 @@ pub unsafe extern "C" fn remote_open_terminal(app: *mut AppData, rm: *mut Remote
     if app.is_null() || rm.is_null() || (*rm).id.is_null() {
         return;
     }
-    terminal_open_remote(app, (*rm).id);
+    terminal_open_remote(app, crate::glib::cstr((*rm).id));
 }

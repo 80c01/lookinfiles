@@ -495,11 +495,9 @@ unsafe fn show_ws_panels(app: *mut AppData, ws: *const VirtualLayout) {
 
     #[cfg(have_vte)]
     if ws.term_vis != FALSE && !crate::terminal::terminal::terminal_workspace_box(ws).is_null() {
-        let panes = crate::terminal::terminal::term_visible_panes(app);
-        if (*panes).len == 0 {
+        if crate::terminal::terminal::term_visible_panes(app).is_empty() {
             crate::terminal::terminal::term_spawn_pane(app, FALSE);
         }
-        gffi::g_ptr_array_unref(panes);
     }
 }
 

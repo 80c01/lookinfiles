@@ -8,9 +8,8 @@
 
 use crate::core::app_events::{app_emit, app_layout_begin, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
 use crate::core::app_types::AppData;
-use gtk4::ffi as gtk;
-use std::ffi::{c_char, c_int};
-use std::ptr::null;
+use crate::gtk_glue::borrow_c;
+use gtk4::prelude::*;
 
 pub use crate::widgets::focus_route::TERM_TABS_GROUP;
 
@@ -20,18 +19,28 @@ mod vte_panel;
 #[cfg(have_vte)]
 pub use vte_panel::*;
 
+/// The widget of an AppData field, borrowed (None for NULL)
+///
+/// # Safety
+/// `p` is NULL or a live widget.
+unsafe fn app_widget(p: *mut gtk4::ffi::GtkWidget) -> Option<gtk4::glib::translate::Borrowed<gtk4::Widget>> {
+    (!p.is_null()).then(|| borrow_c(p))
+}
+
 /// The panel shown with a new terminal (its shell in cwd); returns it
 #[cfg(have_vte)]
-unsafe fn open_terminal(app: *mut AppData, new_row: bool, cwd: *const c_char) -> *mut gtk::GtkWidget {
-    let was_term_vis = gtk::gtk_widget_get_visible((*app).term_scroll) != 0;
+unsafe fn open_terminal(app: *mut AppData, new_row: bool, cwd: Option<&[u8]>) -> Option<gtk4::Widget> {
+    let was_term_vis = app_widget((*app).term_scroll).is_some_and(|w| w.is_visible());
     if !was_term_vis {
         app_layout_begin(app);
     }
-    if !(*app).right_paned.is_null() {
-        gtk::gtk_widget_set_visible((*app).right_paned, 1);
+    if let Some(rp) = app_widget((*app).right_paned) {
+        rp.set_visible(true);
     }
     if !was_term_vis {
-        gtk::gtk_widget_set_visible((*app).term_scroll, 1);
+        if let Some(ts) = app_widget((*app).term_scroll) {
+            ts.set_visible(true);
+        }
     }
     let vte = vte_panel::term_spawn_pane_in(app, new_row, cwd);
     app_emit(app, APP_EVENT_CHROME_CHANGED);
@@ -44,14 +53,16 @@ unsafe fn open_terminal(app: *mut AppData, new_row: bool, cwd: *const c_char) ->
 /// Show the terminal panel with a new terminal tab (its shell as
 /// terminal_open()) and text typed at its prompt, not run. Nothing without
 /// VTE.
-pub unsafe extern "C" fn terminal_open_typed(app: *mut AppData, text: *const c_char) {
+///
+/// # Safety
+/// `app` is the application's data.
+pub unsafe fn terminal_open_typed(app: *mut AppData, text: Option<&[u8]>) {
     #[cfg(have_vte)]
     {
-        let vte = open_terminal(app, false, null());
-        if vte.is_null() || text.is_null() {
-            return;
+        let Some(vte) = open_terminal(app, false, None) else { return };
+        if let Some(text) = text {
+            vte_panel::type_text(&vte, text);
         }
-        vte_panel::type_text(vte, text);
     }
     #[cfg(not(have_vte))]
     {
@@ -60,61 +71,73 @@ pub unsafe extern "C" fn terminal_open_typed(app: *mut AppData, text: *const c_c
 }
 
 /// Show the terminal panel with a new terminal tab running argv (a local
-/// program, found in PATH) in cwd (NULL: the home folder) instead of a
-/// shell. Without VTE, as terminal_open().
-pub unsafe extern "C" fn terminal_open_command(app: *mut AppData, argv: *const *const c_char, cwd: *const c_char) {
+/// program, found in PATH) in cwd (None: the home folder) instead of a
+/// shell. Nothing for an empty argv. Without VTE, as terminal_open().
+///
+/// # Safety
+/// `app` is the application's data.
+pub unsafe fn terminal_open_command(app: *mut AppData, argv: &[Vec<u8>], cwd: Option<&[u8]>) {
     #[cfg(have_vte)]
     {
-        if argv.is_null() || (*argv).is_null() {
+        if argv.is_empty() {
             return;
         }
-        vte_panel::set_pending_argv(argv);
+        vte_panel::set_pending_argv(Some(argv.to_vec()));
         open_terminal(app, false, cwd);
-        vte_panel::set_pending_argv(null()); // used, unless no terminal was made
+        vte_panel::set_pending_argv(None); // used, unless no terminal was made
     }
     #[cfg(not(have_vte))]
     {
         let _ = argv;
-        terminal_open(app, 0, cwd);
+        terminal_open(app, false, cwd);
     }
 }
 
 /// Show the terminal panel with a new terminal tab running a shell on the
-/// machine machine_id, in its remote folder. Without VTE, as terminal_open().
-pub unsafe extern "C" fn terminal_open_remote(app: *mut AppData, machine_id: *const c_char) {
+/// machine machine_id, in its remote folder (nothing for None). Without
+/// VTE, as terminal_open().
+///
+/// # Safety
+/// `app` is the application's data.
+pub unsafe fn terminal_open_remote(app: *mut AppData, machine_id: Option<&[u8]>) {
     #[cfg(have_vte)]
     {
-        if machine_id.is_null() {
-            return;
-        }
-        vte_panel::set_pending_remote(machine_id);
-        open_terminal(app, false, null());
-        vte_panel::set_pending_remote(null()); // used, unless no terminal was made
+        let Some(id) = machine_id else { return };
+        vte_panel::set_pending_remote(Some(id));
+        open_terminal(app, false, None);
+        vte_panel::set_pending_remote(None); // used, unless no terminal was made
     }
     #[cfg(not(have_vte))]
     {
         let _ = machine_id;
-        terminal_open(app, 0, null());
+        terminal_open(app, false, None);
     }
 }
 
 /// Show the terminal panel with a new terminal tab (or, new_row, a pane
-/// below the focused one), its shell in cwd (NULL: the explorer's
+/// below the focused one), its shell in cwd (None: the explorer's
 /// directory). Without VTE, toggles the panel's notice.
-pub unsafe extern "C" fn terminal_open(app: *mut AppData, new_row: c_int, cwd: *const c_char) {
+///
+/// # Safety
+/// `app` is the application's data.
+pub unsafe fn terminal_open(app: *mut AppData, new_row: bool, cwd: Option<&[u8]>) {
     #[cfg(have_vte)]
     {
-        open_terminal(app, new_row != 0, cwd);
+        open_terminal(app, new_row, cwd);
     }
     #[cfg(not(have_vte))]
     {
         let _ = (new_row, cwd);
         // No VTE installed: the panel is a notice instead of a terminal
-        let was_term_vis = gtk::gtk_widget_get_visible((*app).term_scroll) != 0;
+        let was_term_vis = app_widget((*app).term_scroll).is_some_and(|w| w.is_visible());
         app_layout_begin(app);
-        gtk::gtk_widget_set_visible((*app).term_scroll, (!was_term_vis) as c_int);
+        if let Some(ts) = app_widget((*app).term_scroll) {
+            ts.set_visible(!was_term_vis);
+        }
         app_emit(app, APP_EVENT_CHROME_CHANGED);
         app_emit(app, APP_EVENT_LAYOUT_REBUILT);
-        gtk::gtk_widget_grab_focus((*app).tree_view.cast());
+        if let Some(tv) = app_widget((*app).tree_view.cast()) {
+            tv.grab_focus();
+        }
     }
 }

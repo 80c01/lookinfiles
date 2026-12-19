@@ -312,7 +312,7 @@ unsafe extern "C" fn on_terminal_clicked(button: *mut gtk::GtkButton, data: *mut
     let text = typed_command(st, row_of(row).command);
     #[cfg(have_vte)]
     if !text.is_null() {
-        terminal_open_typed((*st).app, text);
+        terminal_open_typed((*st).app, crate::glib::cstr(text));
     }
     gffi::g_free(text.cast());
 }

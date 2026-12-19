@@ -476,7 +476,7 @@ pub unsafe extern "C" fn machine_disks_terminal_selected(app: *mut AppData) {
     let local = selected_disk_local(app);
     if !local.is_null() {
         app_emit(app, APP_EVENT_CHROME_CHANGED);
-        terminal_open(app, FALSE, local);
+        terminal_open(app, false, crate::glib::cstr(local));
         gffi::g_free(local.cast());
     }
 }

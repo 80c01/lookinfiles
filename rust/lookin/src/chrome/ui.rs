@@ -189,11 +189,9 @@ pub unsafe extern "C" fn focus_adjacent_panel(step: c_int, app: *mut AppData) {
     }
     #[cfg(have_vte)]
     if gtk::gtk_widget_get_visible((*app).term_scroll) != FALSE {
-        let panes = crate::terminal::terminal::term_visible_panes(app);
-        for &p in ptr_array_items(panes) {
-            panels.push(p.cast());
+        for p in crate::terminal::terminal::term_visible_panes(app) {
+            panels.push(gtk4::prelude::ObjectType::as_ptr(&p).cast());
         }
-        gffi::g_ptr_array_unref(panes);
     }
     let count = panels.len() as c_int;
     if count == 0 {
@@ -690,7 +688,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
         return FALSE;
     }
 
-    terminal_open(app, (keyval == GDK_KEY_T as c_uint) as c_int /* new row below? */, std::ptr::null());
+    terminal_open(app, keyval == GDK_KEY_T as c_uint /* new row below? */, None);
     TRUE
 }
 

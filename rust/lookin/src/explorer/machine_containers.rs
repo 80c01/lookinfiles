@@ -581,9 +581,7 @@ pub unsafe extern "C" fn machine_containers_terminal_selected(app: *mut AppData)
         return;
     }
     if sel.machine.is_empty() {
-        let argv = strv(&containers::shell_argv(sel.engine, c.id.to_bytes()));
-        terminal_open_command(app, argv as *const *const c_char, null());
-        gffi::g_strfreev(argv);
+        terminal_open_command(app, &containers::shell_argv(sel.engine, c.id.to_bytes()), None);
         return;
     }
     let rm = sel.rm;
@@ -594,10 +592,13 @@ pub unsafe extern "C" fn machine_containers_terminal_selected(app: *mut AppData)
     // master connection, as the machine's own terminals)
     let t = remote_machine_target(rm);
     let args = ssh_session_argv(&t, SSH_ARGV_TTY | SSH_ARGV_NO_MUX);
-    gffi::g_ptr_array_add(args.cast(), g::strdup(&containers::shell_command(sel.engine, c.id.to_bytes())).cast());
-    gffi::g_ptr_array_add(args.cast(), null_mut());
-    terminal_open_command(app, (*args).pdata as *const *const c_char, null());
+    let mut argv: Vec<Vec<u8>> = g::ptr_array_items(args.cast())
+        .iter()
+        .map(|&a| g::cstr(a as *const c_char).unwrap_or_default().to_vec())
+        .collect();
     gffi::g_ptr_array_free(args.cast(), TRUE);
+    argv.push(containers::shell_command(sel.engine, c.id.to_bytes()));
+    terminal_open_command(app, &argv, None);
 }
 
 unsafe extern "C" fn on_action_done(_source: *mut gobject::GObject, res: *mut gio::GAsyncResult, _data: *mut c_void) {

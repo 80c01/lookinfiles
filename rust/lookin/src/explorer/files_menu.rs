@@ -148,7 +148,7 @@ unsafe extern "C" fn run_action(data: *mut c_void) -> Gboolean {
         Action::CopyRelative => path_copy(app, path, PATH_COPY_RELATIVE),
         Action::CopyPath => path_copy(app, path, PATH_COPY_ABSOLUTE),
         Action::Bookmark => bookmarks_add_from_context(app),
-        Action::Terminal => terminal_open(app, FALSE, path),
+        Action::Terminal => terminal_open(app, false, crate::glib::cstr(path)),
         Action::DiskUsage => disk_usage_tab_show(app, path),
         Action::DeepSearch => deep_search_tab_show(app, path),
         Action::NewFile => create_new_file_in_tree(app),

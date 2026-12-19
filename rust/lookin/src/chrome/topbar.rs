@@ -257,14 +257,13 @@ unsafe extern "C" fn on_term_pill_clicked(_btn: *mut gtk::GtkButton, data: glib:
         #[cfg(have_vte)]
         {
             let panes = term_visible_panes(app);
-            if (*panes).len == 0 {
+            if panes.is_empty() {
                 term_spawn_pane(app, FALSE);
             } else {
                 let last = terminal_last_focused(app);
-                let target = if last.is_null() { (*(*panes).pdata).cast::<Widget>() } else { last };
+                let target = if last.is_null() { gtk4::prelude::ObjectType::as_ptr(&panes[0]) } else { last };
                 grab(target);
             }
-            glib::g_ptr_array_unref(panes.cast());
         }
         update_path_label(app);
         app_emit(app, APP_EVENT_LAYOUT_REBUILT);

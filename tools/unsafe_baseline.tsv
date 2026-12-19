@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	15361	26163	5028	0	0	243
+# total	15348	26061	4989	0	0	242
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -164,9 +164,9 @@ rust/lookin/src/explorer/files_menu.rs	21	57	9	0	0	1
 rust/lookin/src/explorer/folder_suggest.rs	5	15	3	0	0	0
 rust/lookin/src/explorer/fs_watch.rs	32	70	16	0	0	1
 rust/lookin/src/explorer/local_machine.rs	33	59	24	0	0	1
-rust/lookin/src/explorer/machine_containers.rs	34	66	17	0	0	0
+rust/lookin/src/explorer/machine_containers.rs	34	63	17	0	0	0
 rust/lookin/src/explorer/machine_disks.rs	23	46	16	0	0	0
-rust/lookin/src/explorer/machine_wsl.rs	19	36	15	0	0	0
+rust/lookin/src/explorer/machine_wsl.rs	19	35	15	0	0	0
 rust/lookin/src/explorer/nav_history.rs	12	28	9	0	0	0
 rust/lookin/src/explorer/remote.rs	43	99	20	0	0	1
 rust/lookin/src/explorer/remote_menu.rs	12	26	9	0	0	0
@@ -302,9 +302,9 @@ rust/lookin/src/tasks/task_run.rs	45	106	13	0	0	0
 rust/lookin/src/tasks/task_run_find.rs	16	36	10	0	0	0
 rust/lookin/src/terminal/term_layout.rs	31	70	13	0	0	0
 rust/lookin/src/terminal/term_widget.rs	72	149	32	0	0	1
-rust/lookin/src/terminal/terminal.rs	5	13	4	0	0	0
-rust/lookin/src/terminal/terminal_panes.rs	54	125	34	0	0	0
-rust/lookin/src/terminal/terminal_vte.rs	28	57	5	0	0	2
+rust/lookin/src/terminal/terminal.rs	6	6	0	0	0	0
+rust/lookin/src/terminal/terminal_panes.rs	50	69	3	0	0	0
+rust/lookin/src/terminal/terminal_vte.rs	18	24	1	0	0	1
 rust/lookin/src/terminal/vt_pty.rs	12	22	2	0	0	0
 rust/lookin/src/terminal/vt_pty_windows.rs	16	61	2	0	0	0
 rust/lookin/src/test_hooks.rs	60	98	2	0	0	1
@@ -653,7 +653,7 @@ rust/lookin/tests/unit/tasks/task_remote.rs	18	12	4	0	0	0
 rust/lookin/tests/unit/tasks/task_run.rs	20	23	1	0	0	0
 rust/lookin/tests/unit/terminal/term_layout.rs	34	29	2	0	0	0
 rust/lookin/tests/unit/terminal/term_widget.rs	44	34	5	0	0	1
-rust/lookin/tests/unit/terminal/terminal.rs	46	37	2	0	0	0
+rust/lookin/tests/unit/terminal/terminal.rs	46	35	2	0	0	0
 rust/lookin/tests/unit/terminal/vt_pty.rs	11	10	2	0	0	0
 rust/lookin/tests/unit/theme/icon_sets.rs	7	1	0	0	0	0
 rust/lookin/tests/unit/theme/icons.rs	16	4	0	0	0	0

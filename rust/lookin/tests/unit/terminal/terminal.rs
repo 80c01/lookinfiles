@@ -38,7 +38,7 @@ fn init() {
 #[cfg(all(have_vte, not(have_builtin_term)))]
 mod t {
     use crate::support::display::{no_display, window};
-    use crate::support::{cstr, owned, setenv, tmp_dir, unsetenv, CStrv};
+    use crate::support::{cstr, owned, setenv, tmp_dir, unsetenv};
     use glib::ffi as gl;
     use glib::gobject_ffi as go;
     use gtk4::gdk::ffi as gd;
@@ -52,7 +52,7 @@ mod t {
     use std::cell::Cell;
     use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
     use std::path::{Path, PathBuf};
-    use std::ptr::{addr_of_mut, null, null_mut};
+    use std::ptr::{addr_of_mut, null_mut};
     use std::time::{Duration, Instant};
 
     // VteFormat of vte/vte.h
@@ -125,6 +125,11 @@ mod t {
         let path = dir().join(name);
         std::fs::write(&path, text).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// An argv for terminal_open_command()
+    fn argv(args: &[&str]) -> Vec<Vec<u8>> {
+        args.iter().map(|a| a.as_bytes().to_vec()).collect()
     }
 
     fn s<'a>(p: *const c_char) -> Option<&'a str> {
@@ -246,9 +251,7 @@ mod t {
 
     unsafe fn pane_count() -> c_uint {
         unsafe {
-            let all = term_all_panes(app());
-            let n = (*all).len;
-            gl::g_ptr_array_unref(all);
+            let n = term_all_panes(app()).len() as c_uint;
             n
         }
     }
@@ -302,9 +305,7 @@ mod t {
 
     unsafe fn last_pane() -> *mut g::GtkWidget {
         unsafe {
-            let all = term_all_panes(app());
-            let t = if (*all).len > 0 { *(*all).pdata.add((*all).len as usize - 1) as *mut g::GtkWidget } else { null_mut() };
-            gl::g_ptr_array_unref(all);
+            let t = term_all_panes(app()).last().map_or(null_mut(), |p| gtk4::prelude::ObjectType::as_ptr(p));
             t
         }
     }
@@ -336,7 +337,7 @@ mod t {
             setup();
             let app = app();
             let sub = cstr(dir().join("sub").to_str().unwrap());
-            terminal_open(app, 0, sub.as_ptr());
+            terminal_open(app, false, Some(sub.to_bytes()));
             assert!(g::gtk_widget_get_visible((*app).term_scroll) != 0);
             assert_eq!(REBUILDS.get(), 1);
             let a = last_pane();
@@ -353,7 +354,7 @@ mod t {
                 assert_eq!(s(g::gtk_widget_get_tooltip_text(g::gtk_notebook_get_tab_label(nb.cast(), a))), Some("in sub"));
             }
             // A tab beside it (the explorer's folder), then a pane below
-            terminal_open(app, 0, null());
+            terminal_open(app, false, None);
             let b = last_pane();
             assert!(term_notebook_of(b) == nb);
             assert_eq!(g::gtk_notebook_get_current_page(nb.cast()), 1);
@@ -368,15 +369,14 @@ mod t {
             assert!(g::gtk_paned_get_start_child(paned.cast()) == nb.cast());
             assert_eq!(LAYOUT_CHANGES.get(), 1);
             let vis = term_visible_panes(app);
-            assert_eq!((*vis).len, 2);
-            assert!(*(*vis).pdata as *mut g::GtkWidget == b);
-            gl::g_ptr_array_unref(vis);
+            assert_eq!(vis.len(), 2);
+            assert!(gtk4::prelude::ObjectType::as_ptr(&vis[0]) == b);
             assert!(wait_for(|| spawned(b)));
             assert!(wait_for(|| spawned(c)));
             // No terminal focused last: a new one goes to the last pane
             terminal_forget(app, terminal_last_focused(app));
             assert!(terminal_last_focused(app).is_null());
-            terminal_open(app, 0, null());
+            terminal_open(app, false, None);
             assert_eq!(g::gtk_notebook_get_n_pages(term_notebook_of(c).cast()), 2);
             assert_eq!(g::gtk_notebook_get_n_pages(nb.cast()), 2);
             // A line typed: the shell gets it; "exit" closes its tab, its pane
@@ -395,7 +395,7 @@ mod t {
         unsafe {
             setup();
             let app = app();
-            terminal_open(app, 0, null());
+            terminal_open(app, false, None);
             let a = last_pane();
             term_spawn_pane(app, 1);
             let b = last_pane();
@@ -424,7 +424,7 @@ mod t {
             assert!(g::gtk_widget_has_focus(PREVIEW.get()) != 0);
             // Nothing else shown: the preview comes back
             g::gtk_widget_set_visible((*app).viewer_box, 0);
-            terminal_open(app, 0, null());
+            terminal_open(app, false, None);
             let a = last_pane();
             assert!(wait_for(|| spawned(a)));
             feed(a, "exit 0\r");
@@ -443,16 +443,14 @@ mod t {
             setup();
             let app = app();
             // A program that ends: its tab goes
-            let ok = CStrv::new(&["sh", "-c", "pwd > \"$SHELL_LOG\""]);
             let sub_path = dir().join("sub");
             let sub = cstr(sub_path.to_str().unwrap());
-            terminal_open_command(app, ok.as_ptr(), sub.as_ptr());
+            terminal_open_command(app, &argv(&["sh", "-c", "pwd > \"$SHELL_LOG\""]), Some(sub.to_bytes()));
             assert!(wait_for(|| shell_log().exists()));
             assert!(wait_for(|| no_terminal()));
             assert_eq!(log_text(&shell_log()), format!("{}\n", sub_path.display()));
             // A missing one: kept open with the error, closed by Enter
-            let missing = CStrv::new(&["no-such-program-here"]);
-            terminal_open_command(app, missing.as_ptr(), null());
+            terminal_open_command(app, &argv(&["no-such-program-here"]), None);
             let t = last_pane();
             assert!(wait_for(|| exited(t)));
             assert!(wait_for(|| shows_hint(t)));
@@ -472,7 +470,7 @@ mod t {
             assert!(key(keys, gd::GDK_KEY_Return as u32, 0));
             assert!(no_terminal());
             // Shift+Enter is no close key either; Ctrl+d is
-            terminal_open_command(app, missing.as_ptr(), null());
+            terminal_open_command(app, &argv(&["no-such-program-here"]), None);
             let t = last_pane();
             assert!(wait_for(|| exited(t)));
             let keys = key_controller(t);
@@ -481,9 +479,7 @@ mod t {
             assert!(key(keys, gd::GDK_KEY_d as u32, gd::GDK_CONTROL_MASK));
             assert!(no_terminal());
             // NULL or empty argv: nothing
-            let empty = CStrv::new(&[]);
-            terminal_open_command(app, empty.as_ptr(), null());
-            terminal_open_command(app, null(), null());
+            terminal_open_command(app, &[], None);
             assert!(no_terminal());
             teardown();
         }
@@ -498,12 +494,12 @@ mod t {
             setup();
             let app = app();
             // Typed once the shell runs
-            terminal_open_typed(app, c"typed line\r".as_ptr());
+            terminal_open_typed(app, Some(b"typed line\r"));
             let t = last_pane();
             assert!(wait_for(|| log_has_lines(1)));
             assert_eq!(log_text(&shell_log()), format!("{} typed line\n", base()));
             assert!(data(t, c"lookin-term-typed").is_null());
-            terminal_open_typed(app, null());
+            terminal_open_typed(app, None);
             assert_eq!(pane_count(), 2);
             // A remote shell: ssh with a cd to its folder (~ left out of the
             // quotes), the machine's name kept; SSH failing: kept open, a notice
@@ -513,7 +509,7 @@ mod t {
             (*rm).host = gl::g_strdup(c"fakehost".as_ptr());
             (*rm).remote_path = gl::g_strdup(c"~/a b".as_ptr());
             remote_machine_add(app, rm);
-            terminal_open_remote(app, c"m1".as_ptr());
+            terminal_open_remote(app, Some(b"m1"));
             let r = last_pane();
             assert_eq!(s(data(r, c"lookin-term-remote").cast()), Some("Box"));
             assert!(wait_for(|| exited(r)));
@@ -522,17 +518,17 @@ mod t {
             assert!(text.contains("-t"));
             assert_eq!(s(app_notice_get(app, null_mut(), null_mut())), Some("Remote terminal on Box closed (SSH error)"));
             // Unknown machine: a local shell; NULL: nothing
-            terminal_open_remote(app, c"nope".as_ptr());
+            terminal_open_remote(app, Some(b"nope"));
             assert!(data(last_pane(), c"lookin-term-remote").is_null());
             let n = pane_count();
-            terminal_open_remote(app, null());
+            terminal_open_remote(app, None);
             assert_eq!(pane_count(), n);
             // The active machine for terminal_open(), its folder "~": no cd
             gl::g_free((*rm).remote_path.cast());
             (*rm).remote_path = gl::g_strdup(c"~".as_ptr());
             let _ = std::fs::remove_file(ssh_log());
             (*app).current_remote_id = gl::g_strdup(c"m1".as_ptr());
-            terminal_open(app, 0, null());
+            terminal_open(app, false, None);
             gl::g_free((*app).current_remote_id.cast());
             (*app).current_remote_id = null_mut();
             assert!(wait_for(|| ssh_log().exists()));
@@ -542,7 +538,7 @@ mod t {
             assert!(text.ends_with(" -t fakehost\n"), "{text}");
             // ssh ending otherwise (the remote shell's own status): the pane closes
             setenv("SSH_EXIT", "1");
-            terminal_open_remote(app, c"m1".as_ptr());
+            terminal_open_remote(app, Some(b"m1"));
             let gone = weak(last_pane());
             assert!(wait_for(|| gone.get().is_null()));
             unsetenv("SSH_EXIT");
@@ -558,7 +554,7 @@ mod t {
         unsafe {
             setup();
             let app = app();
-            terminal_open(app, 0, null());
+            terminal_open(app, false, None);
             let a = last_pane();
             // A shell added to the preview notebook, a panel one moved there
             let pnb = (*app).notebook as *mut g::GtkNotebook;
@@ -566,7 +562,7 @@ mod t {
             assert_eq!(g::gtk_notebook_page_num(pnb, p), 1);
             assert_eq!(g::gtk_notebook_get_current_page(pnb), 1);
             assert!(g::gtk_notebook_get_tab_detachable(pnb, p) != 0);
-            terminal_open(app, 0, null());
+            terminal_open(app, false, None);
             let b = last_pane();
             assert!(wait_for(|| spawned(b)));
             let label = g::gtk_notebook_get_tab_label(term_notebook_of(b).cast(), b);
@@ -585,9 +581,7 @@ mod t {
             assert!(terminal_last_focused(app).is_null());
             let box1 = terminal_workspace_box(ws(1));
             assert!(g::gtk_stack_get_visible_child(g::gtk_widget_get_parent(box1).cast()) == box1);
-            let none = term_all_panes(app);
-            assert_eq!((*none).len, 0);
-            gl::g_ptr_array_unref(none);
+            assert_eq!(term_all_panes(app).len(), 0);
             terminal_workspace_hidden(app, ws(1));
             (*app).current_ws = 0;
             terminal_workspace_shown(app, ws(0));
@@ -625,8 +619,7 @@ mod t {
             // A terminal moved to the preview notebook and closed there:
             // forgotten once gone (its program ended before: no child-exited
             // to close it)
-            let missing = CStrv::new(&["no-such-program-here"]);
-            terminal_open_command(app, missing.as_ptr(), null());
+            terminal_open_command(app, &argv(&["no-such-program-here"]), None);
             let g0 = last_pane();
             assert!(wait_for(|| exited(g0)));
             terminal_move_tab(g0, pnb.cast());
@@ -663,7 +656,7 @@ mod t {
         unsafe {
             setup();
             let app = app();
-            terminal_open(app, 0, null());
+            terminal_open(app, false, None);
             let a = last_pane();
             term_spawn_pane(app, 1);
             let c = last_pane();
@@ -676,7 +669,7 @@ mod t {
             terminal_workspace_hidden(app, ws(0));
             (*app).current_ws = 1;
             terminal_workspace_shown(app, ws(1));
-            terminal_open(app, 0, null());
+            terminal_open(app, false, None);
             let x = last_pane();
             assert!(wait_for(|| spawned(x)));
             spin(50);
