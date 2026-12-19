@@ -1,11 +1,12 @@
 //! Search the files of a project for a text (search/text_search.rs)
 
+#![forbid(unsafe_code)]
+
 use crate::gettext::tr;
-use crate::glib::{self, cstring, Gboolean};
+use crate::glib::{self, Gboolean};
 use gtk4::gio::prelude::CancellableExt;
-use std::ffi::{c_char, c_int, c_void};
+use std::ffi::c_int;
 use std::io::Read;
-use std::ptr::null_mut;
 
 /// Files listed
 pub const TEXT_SEARCH_MAX_FILES: u32 = 100000;
@@ -94,49 +95,23 @@ pub struct TextFileMatch {
     pub bytes_read: u64,
 }
 
-extern "C" {
-    fn g_regex_new(pattern: *const c_char, compile: c_int, matching: c_int, error: *mut *mut c_void) -> *mut c_void;
-    fn g_regex_unref(regex: *mut c_void);
-    fn g_regex_escape_string(string: *const c_char, length: c_int) -> *mut c_char;
-    fn g_regex_match_full(regex: *const c_void, string: *const c_char, len: isize, start: c_int, options: c_int, info: *mut *mut c_void, error: *mut *mut c_void) -> Gboolean;
-    fn g_match_info_matches(info: *const c_void) -> Gboolean;
-    fn g_match_info_fetch_pos(info: *const c_void, n: c_int, start: *mut c_int, end: *mut c_int) -> Gboolean;
-    fn g_match_info_next(info: *mut c_void, error: *mut *mut c_void) -> Gboolean;
-    fn g_match_info_free(info: *mut c_void);
-}
-
 fn cancelled(cancellable: Option<&gtk4::gio::Cancellable>) -> bool {
     cancellable.is_some_and(|c| c.is_cancelled())
 }
 
-/// A compiled GRegex (NULL-safe, unreferenced when dropped)
-struct Re(*mut c_void);
-
-impl Drop for Re {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            // SAFETY: our reference
-            unsafe { g_regex_unref(self.0) }
-        }
+/// The regular expression of a search: Err(GLib's message) when it does
+/// not compile
+fn compile(query: &[u8], opts: &TextSearchOptions, raw: bool) -> Result<glib::Regex, Vec<u8>> {
+    let body = if opts.regex != 0 { query.to_vec() } else { glib::regex_escape(query) };
+    let pattern = if opts.whole_word != 0 { [b"\\b(?:".as_slice(), &body, b")\\b"].concat() } else { body };
+    let mut flags = REGEX_MULTILINE | REGEX_NEWLINE_ANYCRLF | REGEX_OPTIMIZE;
+    if opts.match_case == 0 {
+        flags |= REGEX_CASELESS;
     }
-}
-
-fn compile(query: &[u8], opts: &TextSearchOptions, raw: bool, error: *mut *mut c_void) -> Re {
-    let q = cstring(query);
-    // SAFETY: C strings; GLib returns new strings and a new regex or NULL
-    unsafe {
-        let body = if opts.regex != 0 { query.to_vec() } else { glib::take(g_regex_escape_string(q.as_ptr(), -1)).unwrap_or_default() };
-        let pattern = if opts.whole_word != 0 { [b"\\b(?:".as_slice(), &body, b")\\b"].concat() } else { body };
-        let mut flags = REGEX_MULTILINE | REGEX_NEWLINE_ANYCRLF | REGEX_OPTIMIZE;
-        if opts.match_case == 0 {
-            flags |= REGEX_CASELESS;
-        }
-        if raw {
-            flags |= REGEX_RAW;
-        }
-        let p = cstring(&pattern);
-        Re(g_regex_new(p.as_ptr(), flags, 0, error))
+    if raw {
+        flags |= REGEX_RAW;
     }
+    glib::Regex::compile(&pattern, flags)
 }
 
 /// How one search runs (GRegex match data is not shared between threads)
@@ -146,9 +121,10 @@ struct Matcher {
     /// Byte comparison (exact case, or an ASCII query)
     literal: bool,
     /// For valid UTF-8 texts
-    utf8_re: Option<Re>,
-    /// For the others (bytes), made when first needed
-    raw_re: Option<Re>,
+    utf8_re: Option<glib::Regex>,
+    /// For the others (bytes), made when first needed (None inside: it
+    /// does not compile)
+    raw_re: Option<Option<glib::Regex>>,
     /// Fuzzy: the letters to find, case folded
     fuzzy: Option<Vec<u32>>,
     /// Fuzzy: the current line, and the byte offset of each char then its
@@ -198,11 +174,7 @@ impl Matcher {
             m.literal = true;
             return Some(m);
         }
-        let re = compile(query, &opts, false, null_mut());
-        if re.0.is_null() {
-            return None;
-        }
-        m.utf8_re = Some(re);
+        m.utf8_re = Some(compile(query, &opts, false).ok()?);
         Some(m)
     }
 
@@ -267,44 +239,25 @@ impl Matcher {
     }
 
     fn search_regex(&mut self, path: &[u8], text: &[u8], out: &mut Vec<TextMatch>) -> bool {
-        let re = if glib::utf8_valid(text) {
-            self.utf8_re.as_ref().map_or(null_mut(), |r| r.0)
-        } else {
-            if self.raw_re.is_none() {
-                self.raw_re = Some(compile(&self.query.clone(), &self.opts, true, null_mut()));
-            }
-            self.raw_re.as_ref().map_or(null_mut(), |r| r.0)
-        };
-        if re.is_null() {
-            return true;
+        if !glib::utf8_valid(text) && self.raw_re.is_none() {
+            self.raw_re = Some(compile(&self.query.clone(), &self.opts, true).ok());
         }
+        let re = if glib::utf8_valid(text) { self.utf8_re.take() } else { self.raw_re.as_mut().and_then(Option::take) };
+        let Some(re) = re else { return true };
         let mut go_on = true;
         let mut c = Cursor::default();
-        let mut info: *mut c_void = null_mut();
-        let mut err: *mut c_void = null_mut();
-        // SAFETY: text holds len bytes, kept while info lives
-        unsafe {
-            // An empty slice's pointer is dangling: GLib reads the string
-            let ptr = if text.is_empty() { c"".as_ptr() } else { text.as_ptr().cast() };
-            g_regex_match_full(re, ptr, text.len() as isize, 0, 0, &mut info, &mut err);
-            while err.is_null() && g_match_info_matches(info) != 0 {
-                let (mut s, mut e) = (0, 0);
-                if g_match_info_fetch_pos(info, 0, &mut s, &mut e) != 0 && e > s {
-                    c.move_to(text, s as usize);
-                    if !self.add_ref(out, path, &c, text, s as usize, (e - s) as usize) {
-                        go_on = false;
-                        break;
-                    }
-                }
-                if g_match_info_next(info, &mut err) == 0 {
-                    break;
-                }
-            }
-            if !err.is_null() {
-                self.failed = true; // the matches after this point are lost
-                glib::g_error_free(err);
-            }
-            g_match_info_free(info);
+        let result = re.each_match(text, |s, e| {
+            c.move_to(text, s);
+            go_on = self.add_ref(out, path, &c, text, s, e - s);
+            go_on
+        });
+        if result.is_err() {
+            self.failed = true; // the matches after this point are lost
+        }
+        if glib::utf8_valid(text) {
+            self.utf8_re = Some(re);
+        } else {
+            self.raw_re = Some(Some(re));
         }
         go_on
     }
@@ -457,14 +410,7 @@ pub fn text_search_check(query: &[u8], opts: &TextSearchOptions) -> Option<Vec<u
     if opts.fuzzy != 0 || opts.regex == 0 {
         return None;
     }
-    let mut err: *mut c_void = null_mut();
-    let re = compile(query, opts, false, &mut err);
-    if !re.0.is_null() || err.is_null() {
-        return None;
-    }
-    // SAFETY: the error compile() set, ours
-    let err: gtk4::glib::Error = unsafe { gtk4::glib::translate::from_glib_full(err.cast::<gtk4::glib::ffi::GError>()) };
-    Some(err.message().as_bytes().to_vec())
+    compile(query, opts, false).err().filter(|e| !e.is_empty())
 }
 
 /// The options as shown ("any case, whole word"...)

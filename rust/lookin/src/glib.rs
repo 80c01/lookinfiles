@@ -972,6 +972,20 @@ extern "C" {
     fn g_match_info_fetch(match_info: *const c_void, match_num: std::ffi::c_int) -> *mut c_char;
     fn g_match_info_fetch_named(match_info: *const c_void, name: *const c_char) -> *mut c_char;
     fn g_match_info_free(match_info: *mut c_void);
+    fn g_regex_escape_string(string: *const c_char, length: std::ffi::c_int) -> *mut c_char;
+    fn g_regex_match_full(regex: *const c_void, string: *const c_char, len: isize, start: std::ffi::c_int,
+                          options: std::ffi::c_int, info: *mut *mut c_void, error: *mut *mut c_void) -> Gboolean;
+    fn g_match_info_matches(info: *const c_void) -> Gboolean;
+    fn g_match_info_fetch_pos(info: *const c_void, n: std::ffi::c_int, start: *mut std::ffi::c_int,
+                              end: *mut std::ffi::c_int) -> Gboolean;
+    fn g_match_info_next(info: *mut c_void, error: *mut *mut c_void) -> Gboolean;
+}
+
+/// g_regex_escape_string() of text (up to a NUL)
+pub fn regex_escape(text: &[u8]) -> Vec<u8> {
+    let t = cstring(text);
+    // SAFETY: a C string; GLib returns a new string
+    unsafe { take(g_regex_escape_string(t.as_ptr(), -1)) }.unwrap_or_default()
 }
 
 /// GRegexCompileFlags G_REGEX_OPTIMIZE
@@ -1024,6 +1038,38 @@ impl Regex {
                 None
             }
         }
+    }
+}
+
+impl Regex {
+    /// Each non-empty match of the whole of text (NUL bytes included), its
+    /// start and end handed to f until f returns false; Err when matching
+    /// failed part way (the matches after that point are lost)
+    pub fn each_match(&self, text: &[u8], mut f: impl FnMut(usize, usize) -> bool) -> Result<(), ()> {
+        let mut info: *mut c_void = std::ptr::null_mut();
+        let mut err: *mut c_void = std::ptr::null_mut();
+        // SAFETY: text holds len bytes, kept while info lives; the error,
+        // if set, is ours
+        unsafe {
+            // An empty slice's pointer is dangling: GLib reads the string
+            let ptr = if text.is_empty() { c"".as_ptr() } else { text.as_ptr().cast() };
+            g_regex_match_full(self.0, ptr, text.len() as isize, 0, 0, &mut info, &mut err);
+            while err.is_null() && g_match_info_matches(info) != 0 {
+                let (mut s, mut e) = (0, 0);
+                if g_match_info_fetch_pos(info, 0, &mut s, &mut e) != 0 && e > s && !f(s as usize, e as usize) {
+                    break;
+                }
+                if g_match_info_next(info, &mut err) == 0 {
+                    break;
+                }
+            }
+            g_match_info_free(info);
+            if !err.is_null() {
+                g_error_free(err);
+                return Err(());
+            }
+        }
+        Ok(())
     }
 }
 
