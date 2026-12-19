@@ -2,15 +2,12 @@
 //! debugpy), the launch arguments of each adapter, the programs of a
 //! project, a virtual environment's debugpy and the Python chosen.
 
-use crate::support::{borrowed, cstr, owned, tmp_dir, Suite};
-use glib::ffi as gffi;
 use lookin::debug::debug_launch::*;
-use lookin::glib::GPtrArray;
+use crate::support::{tmp_dir, Suite};
 use std::cell::Cell;
-use std::ffi::{c_char, c_int, CString};
+use std::ffi::CString;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::ptr::{null, null_mut};
 
 pub const SUITE: Suite = Suite {
     name: "debug_launch",
@@ -26,39 +23,6 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// DebugKind (debug_launch.rs)
-use lookin::debug::debug_launch::DEBUG_KIND_NONE;
-const DEBUG_KIND_NATIVE: c_int = 1;
-use lookin::debug::debug_launch::DEBUG_KIND_PYTHON;
-// DebugAdapter (debug_launch.rs)
-use lookin::debug::debug_launch::DEBUG_ADAPTER_NONE;
-const DEBUG_ADAPTER_LLDB: c_int = 1;
-use lookin::debug::debug_launch::{DEBUG_ADAPTER_DEBUGPY, DEBUG_ADAPTER_GDB};
-
-/// DebugLaunch (debug_launch.rs; its Rust fields are private to the crate)
-#[repr(C)]
-struct Launch {
-    program: *const c_char,
-    module: *const c_char,
-    args: *const *const c_char,
-    cwd: *const c_char,
-    env: *const *const c_char,
-    python: *const c_char,
-    stop_on_entry: gffi::gboolean,
-    all_code: gffi::gboolean,
-}
-
-const LAUNCH: Launch = Launch {
-    program: null(),
-    module: null(),
-    args: null(),
-    cwd: null(),
-    env: null(),
-    python: null(),
-    stop_on_entry: 0,
-    all_code: 0,
-};
-
 thread_local! {
     static INSTALLED: Cell<Option<&'static [&'static str]>> = const { Cell::new(None) };
 }
@@ -67,105 +31,82 @@ fn set_installed(programs: Option<&'static [&'static str]>) {
     INSTALLED.with(|i| i.set(programs));
 }
 
-unsafe extern "C" fn fake_find(program: *const c_char) -> *mut c_char {
-    // SAFETY: a C string
-    let program = unsafe { borrowed(program) }.unwrap();
-    if INSTALLED.with(|i| i.get()).is_some_and(|l| l.contains(&program)) {
-        let p = cstr(&format!("/usr/bin/{program}"));
-        // SAFETY: a C string
-        return unsafe { gffi::g_strdup(p.as_ptr()) };
-    }
-    null_mut()
-}
-
-fn kind_of(path: Option<&str>) -> c_int {
-    let p = path.map(cstr);
-    // SAFETY: NULL or a C string
-    unsafe { debug_launch_kind(p.as_ref().map_or(null(), |p| p.as_ptr())) }
+fn fake_find(program: &[u8]) -> Option<Vec<u8>> {
+    let program = std::str::from_utf8(program).unwrap();
+    INSTALLED.with(|i| i.get()).is_some_and(|l| l.contains(&program)).then(|| format!("/usr/bin/{program}").into_bytes())
 }
 
 fn kind() {
-    assert_eq!(kind_of(Some("/p/main.c")), DEBUG_KIND_NATIVE);
-    assert_eq!(kind_of(Some("/p/src/lib.RS")), DEBUG_KIND_NATIVE);
-    assert_eq!(kind_of(Some("/p/a.cpp")), DEBUG_KIND_NATIVE);
-    assert_eq!(kind_of(Some("/p/x.py")), DEBUG_KIND_PYTHON);
-    assert_eq!(kind_of(Some("/p/notes.md")), DEBUG_KIND_NONE);
-    assert_eq!(kind_of(Some("/p.d/Makefile")), DEBUG_KIND_NONE);
-    assert_eq!(kind_of(None), DEBUG_KIND_NONE);
+    assert_eq!(debug_launch_kind(b"/p/main.c"), DEBUG_KIND_NATIVE);
+    assert_eq!(debug_launch_kind(b"/p/src/lib.RS"), DEBUG_KIND_NATIVE);
+    assert_eq!(debug_launch_kind(b"/p/a.cpp"), DEBUG_KIND_NATIVE);
+    assert_eq!(debug_launch_kind(b"/p/x.py"), DEBUG_KIND_PYTHON);
+    assert_eq!(debug_launch_kind(b"/p/notes.md"), DEBUG_KIND_NONE);
+    assert_eq!(debug_launch_kind(b"/p.d/Makefile"), DEBUG_KIND_NONE);
+    assert_eq!(debug_launch_kind(b""), DEBUG_KIND_NONE);
 }
 
-/// argv[i] (NULL past its end is the caller's check)
-fn nth(v: *mut *mut c_char, i: usize) -> Option<&'static str> {
-    // SAFETY: v has more than i items (its NULL end included)
-    unsafe { borrowed(*v.add(i)) }
-}
-
-fn strfreev(v: *mut *mut c_char) {
-    // SAFETY: NULL or a vector of GLib
-    unsafe { gffi::g_strfreev(v) };
+/// argv[i] as text
+fn nth(argv: &[Vec<u8>], i: usize) -> Option<&str> {
+    argv.get(i).map(|a| std::str::from_utf8(a).unwrap())
 }
 
 fn adapter() {
-    let mut argv: *mut *mut c_char = null_mut();
-    let mut name: *mut c_char = null_mut();
-    // SAFETY (the calls of the case): out locations; the outputs freed here
-    unsafe {
-        set_installed(Some(&["gdb", "lldb-dap", "python3"]));
-        assert_eq!(debug_launch_adapter(DEBUG_KIND_NATIVE, Some(fake_find), &mut argv, &mut name), DEBUG_ADAPTER_LLDB);
-        assert_eq!(nth(argv, 0), Some("/usr/bin/lldb-dap"));
-        assert!(nth(argv, 1).is_none());
-        assert_eq!(borrowed(name), Some("lldb-dap"));
-        strfreev(argv);
-        gffi::g_free(name.cast());
-        assert_eq!(debug_launch_adapter(DEBUG_KIND_PYTHON, Some(fake_find), &mut argv, &mut name), DEBUG_ADAPTER_DEBUGPY);
-        assert_eq!(nth(argv, 0), Some("/usr/bin/python3"));
-        assert_eq!(nth(argv, 2), Some("debugpy.adapter"));
-        strfreev(argv);
-        gffi::g_free(name.cast());
-        set_installed(Some(&["gdb", "python"]));
-        assert_eq!(debug_launch_adapter(DEBUG_KIND_NATIVE, Some(fake_find), &mut argv, &mut name), DEBUG_ADAPTER_GDB);
-        assert_eq!(nth(argv, 1), Some("-i"));
-        assert_eq!(nth(argv, 2), Some("dap"));
-        strfreev(argv);
-        gffi::g_free(name.cast());
-        assert_eq!(debug_launch_adapter(DEBUG_KIND_PYTHON, Some(fake_find), &mut argv, null_mut()), DEBUG_ADAPTER_DEBUGPY);
-        assert_eq!(nth(argv, 0), Some("/usr/bin/python"));
-        strfreev(argv);
-        set_installed(Some(&["gdb", "lldb-dap-19"]));
-        assert_eq!(debug_launch_adapter(DEBUG_KIND_NATIVE, Some(fake_find), &mut argv, &mut name), DEBUG_ADAPTER_LLDB);
-        assert_eq!(nth(argv, 0), Some("/usr/bin/lldb-dap-19"));
-        assert_eq!(borrowed(name), Some("lldb-dap-19"));
-        strfreev(argv);
-        gffi::g_free(name.cast());
-        set_installed(None);
-        assert_eq!(debug_launch_adapter(DEBUG_KIND_NATIVE, Some(fake_find), &mut argv, &mut name), DEBUG_ADAPTER_NONE);
-        assert!(argv.is_null());
-        assert!(name.is_null());
-        assert_eq!(debug_launch_adapter(DEBUG_KIND_NONE, Some(fake_find), &mut argv, null_mut()), DEBUG_ADAPTER_NONE);
-    }
+    set_installed(Some(&["gdb", "lldb-dap", "python3"]));
+    let a = debug_launch_adapter(DEBUG_KIND_NATIVE, &fake_find);
+    assert_eq!(a.adapter, DEBUG_ADAPTER_LLDB);
+    assert_eq!(nth(&a.argv, 0), Some("/usr/bin/lldb-dap"));
+    assert!(nth(&a.argv, 1).is_none());
+    assert_eq!(a.name, "lldb-dap");
+    let a = debug_launch_adapter(DEBUG_KIND_PYTHON, &fake_find);
+    assert_eq!(a.adapter, DEBUG_ADAPTER_DEBUGPY);
+    assert_eq!(nth(&a.argv, 0), Some("/usr/bin/python3"));
+    assert_eq!(nth(&a.argv, 2), Some("debugpy.adapter"));
+    set_installed(Some(&["gdb", "python"]));
+    let a = debug_launch_adapter(DEBUG_KIND_NATIVE, &fake_find);
+    assert_eq!(a.adapter, DEBUG_ADAPTER_GDB);
+    assert_eq!(nth(&a.argv, 1), Some("-i"));
+    assert_eq!(nth(&a.argv, 2), Some("dap"));
+    let a = debug_launch_adapter(DEBUG_KIND_PYTHON, &fake_find);
+    assert_eq!(a.adapter, DEBUG_ADAPTER_DEBUGPY);
+    assert_eq!(nth(&a.argv, 0), Some("/usr/bin/python"));
+    set_installed(Some(&["gdb", "lldb-dap-19"]));
+    let a = debug_launch_adapter(DEBUG_KIND_NATIVE, &fake_find);
+    assert_eq!(a.adapter, DEBUG_ADAPTER_LLDB);
+    assert_eq!(nth(&a.argv, 0), Some("/usr/bin/lldb-dap-19"));
+    assert_eq!(a.name, "lldb-dap-19");
+    set_installed(None);
+    let a = debug_launch_adapter(DEBUG_KIND_NATIVE, &fake_find);
+    assert_eq!(a.adapter, DEBUG_ADAPTER_NONE);
+    assert!(a.argv.is_empty());
+    assert!(a.name.is_empty());
+    assert_eq!(debug_launch_adapter(DEBUG_KIND_NONE, &fake_find).adapter, DEBUG_ADAPTER_NONE);
 }
 
-fn args_of(adapter: c_int, l: &Launch) -> String {
-    // SAFETY: a launch laid out as DebugLaunch; the text owned
-    unsafe { owned(debug_launch_arguments(adapter, (l as *const Launch).cast())) }.unwrap()
+fn args_of(adapter: i32, l: &DebugLaunch) -> String {
+    String::from_utf8(debug_launch_arguments(adapter, l)).unwrap()
+}
+
+fn v(items: &[&str]) -> Vec<Vec<u8>> {
+    items.iter().map(|s| s.as_bytes().to_vec()).collect()
 }
 
 fn arguments() {
-    let args = [c"-v".as_ptr(), c"a b".as_ptr(), null()];
-    let l = Launch { program: c"/p/a.out".as_ptr(), args: args.as_ptr(), cwd: c"/p".as_ptr(), ..LAUNCH };
+    let args = v(&["-v", "a b"]);
+    let l = DebugLaunch { program: b"/p/a.out", args: &args, cwd: Some(b"/p"), ..DebugLaunch::default() };
     let s = args_of(DEBUG_ADAPTER_GDB, &l);
     assert_eq!(
         s,
         "{\"program\":\"/p/a.out\",\"args\":[\"-v\",\"a b\"],\"cwd\":\"/p\",\"stopAtBeginningOfMainSubprogram\":false}"
     );
-    let l2 = Launch { program: c"/p/a.out".as_ptr(), stop_on_entry: 1, ..LAUNCH };
+    let l2 = DebugLaunch { program: b"/p/a.out", stop_on_entry: true, ..DebugLaunch::default() };
     let s = args_of(DEBUG_ADAPTER_LLDB, &l2);
     assert_eq!(
         s,
         "{\"name\":\"Launch\",\"type\":\"lldb-dap\",\"request\":\"launch\",\"program\":\"/p/a.out\",\"args\":[],\
          \"stopOnEntry\":true,\"disableASLR\":false,\"initCommands\":[\"settings set target.disable-aslr false\"]}"
     );
-    let l3 = Launch { program: c"/p/x.py".as_ptr(), cwd: c"/p".as_ptr(), ..LAUNCH };
+    let l3 = DebugLaunch { program: b"/p/x.py", cwd: Some(b"/p"), ..DebugLaunch::default() };
     let s = args_of(DEBUG_ADAPTER_DEBUGPY, &l3);
     assert!(s.contains("\"type\":\"python\""));
     assert!(s.contains("\"console\":\"internalConsole\""));
@@ -174,19 +115,19 @@ fn arguments() {
     assert!(!s.contains("\"env\""));
     assert!(!s.contains("\"python\":"));
     // The environment: an object, a list for lldb-dap
-    let env = [c"A=1".as_ptr(), c"B=x=y".as_ptr(), null()];
-    let l4 = Launch { program: c"/p/a.out".as_ptr(), env: env.as_ptr(), ..LAUNCH };
+    let env = v(&["A=1", "B=x=y"]);
+    let l4 = DebugLaunch { program: b"/p/a.out", env: &env, ..DebugLaunch::default() };
     let s = args_of(DEBUG_ADAPTER_GDB, &l4);
     assert!(s.contains(",\"env\":{\"A\":\"1\",\"B\":\"x=y\"}"));
     let s = args_of(DEBUG_ADAPTER_LLDB, &l4);
     assert!(s.contains(",\"env\":[\"A=1\",\"B=x=y\"]"));
     // A module run by another Python, the libraries stepped into
-    let l5 = Launch {
-        program: c"/p/x.py".as_ptr(),
-        module: c"pkg.cli".as_ptr(),
-        python: c"/p/.venv/bin/python".as_ptr(),
-        all_code: 1,
-        ..LAUNCH
+    let l5 = DebugLaunch {
+        program: b"/p/x.py",
+        module: Some("pkg.cli"),
+        python: Some(b"/p/.venv/bin/python"),
+        all_code: true,
+        ..DebugLaunch::default()
     };
     let s = args_of(DEBUG_ADAPTER_DEBUGPY, &l5);
     assert!(s.contains("\"module\":\"pkg.cli\""));
@@ -210,21 +151,9 @@ fn put(path: &Path, data: &[u8], mode: u32, mtime: i64) {
     assert_eq!(unsafe { libc::utime(p.as_ptr(), &t) }, 0);
 }
 
-/// The strings of a GPtrArray of C strings
-fn strings(list: *mut GPtrArray) -> Vec<String> {
-    // SAFETY: an array of C strings
-    unsafe { (0..(*list).len as usize).map(|i| borrowed(*(*list).pdata.add(i) as *const c_char).unwrap().to_owned()).collect() }
-}
-
 fn programs_of(root: Option<&Path>, max: u32) -> Vec<String> {
-    let r = root.map(|r| cstr(r.to_str().unwrap()));
-    // SAFETY: NULL or a C string; the list released here
-    unsafe {
-        let list = debug_launch_programs(r.as_ref().map_or(null(), |r| r.as_ptr()), max);
-        let out = strings(list);
-        gffi::g_ptr_array_unref(list.cast());
-        out
-    }
+    let list = debug_launch_programs(root.map(|r| r.to_str().unwrap().as_bytes()), max);
+    list.into_iter().map(|p| String::from_utf8(p).unwrap()).collect()
 }
 
 fn programs() {
@@ -258,27 +187,20 @@ fn programs() {
     let _ = std::fs::remove_dir(&root);
 }
 
-fn has_debugpy(venv: Option<&Path>) -> bool {
-    let v = venv.map(|v| cstr(v.to_str().unwrap()));
-    // SAFETY: NULL or a C string
-    unsafe { debug_launch_venv_has_debugpy(v.as_ref().map_or(null(), |v| v.as_ptr())) != 0 }
+fn has_debugpy(venv: &Path) -> bool {
+    debug_launch_venv_has_debugpy(venv.to_str().unwrap().as_bytes())
 }
 
 fn venv() {
     let venv = tmp_dir("debug_venv_XXXXXX");
-    assert!(!has_debugpy(Some(&venv)));
+    assert!(!has_debugpy(&venv));
     let pkg = venv.join("lib").join("python3.13").join("site-packages").join("debugpy");
     assert!(std::fs::create_dir_all(&pkg).is_ok());
-    assert!(has_debugpy(Some(&venv)));
-    assert!(!has_debugpy(None));
-    // SAFETY: a C string; the vector freed here
-    unsafe {
-        let argv = debug_launch_debugpy_argv(c"/v/bin/python".as_ptr());
-        assert_eq!(nth(argv, 0), Some("/v/bin/python"));
-        assert_eq!(nth(argv, 2), Some("debugpy.adapter"));
-        assert!(nth(argv, 3).is_none());
-        strfreev(argv);
-    }
+    assert!(has_debugpy(&venv));
+    let argv = debug_launch_debugpy_argv(b"/v/bin/python");
+    assert_eq!(nth(&argv, 0), Some("/v/bin/python"));
+    assert_eq!(nth(&argv, 2), Some("debugpy.adapter"));
+    assert!(nth(&argv, 3).is_none());
     let mut cur = pkg.clone();
     for _ in 0..4 {
         let _ = std::fs::remove_dir(&cur);
@@ -288,20 +210,10 @@ fn venv() {
 }
 
 fn python_of(chosen: Option<&str>, root: &Path, src: &Path, choices: Option<&Path>) -> Option<String> {
-    let c = chosen.map(cstr);
-    let r = cstr(root.to_str().unwrap());
-    let s = cstr(src.to_str().unwrap());
-    let ch = choices.map(|c| cstr(c.to_str().unwrap()));
-    // SAFETY: C strings or NULL; the path owned
-    unsafe {
-        owned(debug_launch_python(
-            c.as_ref().map_or(null(), |c| c.as_ptr()),
-            r.as_ptr(),
-            s.as_ptr(),
-            ch.as_ref().map_or(null(), |c| c.as_ptr()),
-            Some(fake_find),
-        ))
-    }
+    let b = |p: &Path| p.to_str().unwrap().as_bytes().to_vec();
+    let found = debug_launch_python(chosen.map(str::as_bytes), Some(&b(root)), Some(&b(src)), choices.map(b).as_deref(),
+                                    &fake_find);
+    found.map(|p| String::from_utf8(p).unwrap())
 }
 
 fn python() {
@@ -329,36 +241,26 @@ fn python() {
     put(&choices, ini.as_bytes(), 0o644, 1000);
     assert_eq!(python_of(None, &root, &src, Some(&choices)).as_deref(), Some("/opt/other/python"));
     // The adapter: the venv's Python without debugpy runs the program only
-    let mut argv: *mut *mut c_char = null_mut();
-    let mut name: *mut c_char = null_mut();
-    let mut debuggee: *mut c_char = null_mut();
-    let p = cstr(python_s);
-    // SAFETY (the calls below): C strings, out locations; the outputs freed
-    unsafe {
-        assert_eq!(debug_launch_python_adapter(p.as_ptr(), Some(fake_find), &mut argv, &mut name, &mut debuggee), DEBUG_ADAPTER_DEBUGPY);
-        assert_eq!(nth(argv, 0), Some("/usr/bin/python3"));
-        assert_eq!(borrowed(debuggee), Some(python_s));
-        strfreev(argv);
-        gffi::g_free(name.cast());
-        gffi::g_free(debuggee.cast());
-        let pkg = venv.join("lib").join("python3.13").join("site-packages").join("debugpy");
-        assert!(std::fs::create_dir_all(&pkg).is_ok());
-        assert_eq!(debug_launch_python_adapter(p.as_ptr(), Some(fake_find), &mut argv, null_mut(), &mut debuggee), DEBUG_ADAPTER_DEBUGPY);
-        assert_eq!(nth(argv, 0), Some(python_s));
-        assert!(debuggee.is_null());
-        strfreev(argv);
-        // A Python out of a virtual environment runs both
-        assert_eq!(
-            debug_launch_python_adapter(c"/opt/py/bin/python".as_ptr(), Some(fake_find), &mut argv, null_mut(), &mut debuggee),
-            DEBUG_ADAPTER_DEBUGPY
-        );
-        assert_eq!(nth(argv, 0), Some("/opt/py/bin/python"));
-        assert!(debuggee.is_null());
-        strfreev(argv);
-        set_installed(Some(&[]));
-        assert_eq!(debug_launch_python_adapter(null(), Some(fake_find), &mut argv, null_mut(), &mut debuggee), DEBUG_ADAPTER_NONE);
-        assert!(debuggee.is_null());
-    }
+    let p = python_s.as_bytes();
+    let a = debug_launch_python_adapter(Some(p), &fake_find);
+    assert_eq!(a.adapter, DEBUG_ADAPTER_DEBUGPY);
+    assert_eq!(nth(&a.argv, 0), Some("/usr/bin/python3"));
+    assert_eq!(a.debuggee.as_deref(), Some(p));
+    let pkg = venv.join("lib").join("python3.13").join("site-packages").join("debugpy");
+    assert!(std::fs::create_dir_all(&pkg).is_ok());
+    let a = debug_launch_python_adapter(Some(p), &fake_find);
+    assert_eq!(a.adapter, DEBUG_ADAPTER_DEBUGPY);
+    assert_eq!(nth(&a.argv, 0), Some(python_s));
+    assert!(a.debuggee.is_none());
+    // A Python out of a virtual environment runs both
+    let a = debug_launch_python_adapter(Some(b"/opt/py/bin/python"), &fake_find);
+    assert_eq!(a.adapter, DEBUG_ADAPTER_DEBUGPY);
+    assert_eq!(nth(&a.argv, 0), Some("/opt/py/bin/python"));
+    assert!(a.debuggee.is_none());
+    set_installed(Some(&[]));
+    let a = debug_launch_python_adapter(None, &fake_find);
+    assert_eq!(a.adapter, DEBUG_ADAPTER_NONE);
+    assert!(a.debuggee.is_none());
     set_installed(None);
     let _ = std::fs::remove_dir_all(&root);
 }

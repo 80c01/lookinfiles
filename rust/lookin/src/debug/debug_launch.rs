@@ -1,248 +1,181 @@
 //! What to start to debug a file (debug/debug_launch.rs)
+#![forbid(unsafe_code)]
 
+use crate::code::lsp_protocol::json_string as append_json_string;
 use crate::debug::debug_config::debug_config_path;
-use crate::glib::{self, cstr, cstring, strdup, strv, Gboolean, GPtrArray};
+use crate::glib::{path_bytes, path_from_bytes};
 use crate::jupyter::ipynb_python;
-use std::ffi::{c_char, c_int, c_void};
-use std::ptr::null_mut;
-use crate::code::lsp_protocol::lsp_json_append_string;
 
 /// DebugKind
-pub const DEBUG_KIND_NONE: c_int = 0;
-pub const DEBUG_KIND_PYTHON: c_int = 2;
+pub const DEBUG_KIND_NONE: i32 = 0;
+pub const DEBUG_KIND_NATIVE: i32 = 1;
+pub const DEBUG_KIND_PYTHON: i32 = 2;
 
 /// DebugAdapter
-pub const DEBUG_ADAPTER_NONE: c_int = 0;
-pub const DEBUG_ADAPTER_GDB: c_int = 2;
-pub const DEBUG_ADAPTER_DEBUGPY: c_int = 3;
-
-// DebugKind
-const KIND_NONE: c_int = 0;
-const KIND_NATIVE: c_int = 1;
-const KIND_PYTHON: c_int = 2;
-// DebugAdapter
-const ADAPTER_NONE: c_int = 0;
-const ADAPTER_LLDB: c_int = 1;
-const ADAPTER_GDB: c_int = 2;
-const ADAPTER_DEBUGPY: c_int = 3;
-// GFileTest
-const FILE_TEST_IS_REGULAR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_REGULAR as c_int;
-const FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
+pub const DEBUG_ADAPTER_NONE: i32 = 0;
+pub const DEBUG_ADAPTER_LLDB: i32 = 1;
+pub const DEBUG_ADAPTER_GDB: i32 = 2;
+pub const DEBUG_ADAPTER_DEBUGPY: i32 = 3;
 
 const NATIVE_EXTS: [&[u8]; 24] = [
     b"c", b"h", b"cc", b"cpp", b"cxx", b"c++", b"hpp", b"hh", b"hxx", b"m", b"mm", b"rs", b"zig", b"go", b"f", b"f90", b"f95",
     b"f03", b"d", b"nim", b"odin", b"swift", b"s", b"asm",
 ];
 
-/// DebugFindFunc: a program's path in PATH (g_malloc'd), or NULL
-pub type DebugFindFunc = Option<unsafe extern "C" fn(program: *const c_char) -> *mut c_char>;
+/// DebugFindFunc: a program's path in PATH, or None
+pub type DebugFindFunc<'a> = &'a dyn Fn(&[u8]) -> Option<Vec<u8>>;
 
-/// DebugLaunch
-#[repr(C)]
-pub struct DebugLaunch {
-    pub(crate) program: *const c_char,
-    pub(crate) module: *const c_char,
-    pub(crate) args: *const *const c_char,
-    pub(crate) cwd: *const c_char,
-    pub(crate) env: *const *const c_char,
-    pub(crate) python: *const c_char,
-    pub(crate) stop_on_entry: Gboolean,
-    pub(crate) all_code: Gboolean,
+/// The program of the PATH (g_find_program_in_path())
+pub fn debug_find_in_path(name: &[u8]) -> Option<Vec<u8>> {
+    let name = String::from_utf8_lossy(name);
+    gtk4::glib::find_program_in_path(name.as_ref()).map(|p| path_bytes(&p).into_owned())
 }
 
-extern "C" {
-    fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
-    fn g_file_test(filename: *const c_char, test: c_int) -> Gboolean;
-    fn g_dir_open(path: *const c_char, flags: u32, error: *mut *mut c_void) -> *mut c_void;
-    fn g_dir_read_name(dir: *mut c_void) -> *const c_char;
-    fn g_dir_close(dir: *mut c_void);
+/// The adapter found: its kind, command and name
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DebugAdapterFound {
+    pub adapter: i32,
+    pub argv: Vec<Vec<u8>>,
+    pub name: String,
+    /// The Python that runs the program when another one runs the adapter
+    pub debuggee: Option<Vec<u8>>,
+}
+
+/// A program to launch and how
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DebugLaunch<'a> {
+    pub program: &'a [u8],
+    pub module: Option<&'a str>,
+    pub args: &'a [Vec<u8>],
+    pub cwd: Option<&'a [u8]>,
+    pub env: &'a [Vec<u8>],
+    pub python: Option<&'a [u8]>,
+    pub stop_on_entry: bool,
+    pub all_code: bool,
 }
 
 /// g_build_filename() of the parts
 fn build(parts: &[&[u8]]) -> Vec<u8> {
-    let c: Vec<_> = parts.iter().map(|p| cstring(p)).collect();
-    // SAFETY: C strings, NULL-ended; GLib returns a new string
-    unsafe {
-        let p = match c.len() {
-            2 => g_build_filename(c[0].as_ptr(), c[1].as_ptr(), std::ptr::null::<c_char>()),
-            3 => g_build_filename(c[0].as_ptr(), c[1].as_ptr(), c[2].as_ptr(), std::ptr::null::<c_char>()),
-            4 => g_build_filename(c[0].as_ptr(), c[1].as_ptr(), c[2].as_ptr(), c[3].as_ptr(), std::ptr::null::<c_char>()),
-            _ => unreachable!("build() takes 2 to 4 parts"),
-        };
-        glib::take(p).unwrap_or_default()
+    let mut p = path_from_bytes(parts[0]);
+    for part in &parts[1..] {
+        p.push(path_from_bytes(part));
     }
+    path_bytes(&p).into_owned()
 }
 
-fn file_test(path: &[u8], test: c_int) -> bool {
-    let p = cstring(path);
-    // SAFETY: a C string
-    unsafe { g_file_test(p.as_ptr(), test) != 0 }
+fn is_file(path: &[u8]) -> bool {
+    path_from_bytes(path).is_file()
 }
 
-/// The names of a folder (g_dir_open(): not . and ..), empty when it
-/// cannot be read
+fn is_dir(path: &[u8]) -> bool {
+    path_from_bytes(path).is_dir()
+}
+
+/// The names of a folder (not . and ..), empty when it cannot be read
 fn dir_names(dir: &[u8]) -> Vec<Vec<u8>> {
-    let mut names = Vec::new();
-    let d = cstring(dir);
-    // SAFETY: a C string; GDir hands its own strings, copied here
-    unsafe {
-        let gd = g_dir_open(d.as_ptr(), 0, null_mut());
-        if gd.is_null() {
-            return names;
-        }
-        loop {
-            let n = g_dir_read_name(gd);
-            let Some(n) = cstr(n) else { break };
-            names.push(n.to_vec());
-        }
-        g_dir_close(gd);
-    }
-    names
+    let Ok(entries) = std::fs::read_dir(path_from_bytes(dir)) else { return Vec::new() };
+    entries.flatten().map(|e| path_bytes(std::path::Path::new(&e.file_name())).into_owned()).collect()
 }
 
-/// The program find gives for name, None when not found
-fn find_program(find: DebugFindFunc, name: &[u8]) -> Option<Vec<u8>> {
-    let f = find?;
-    let n = cstring(name);
-    // SAFETY: find returns a g_malloc'd string or NULL
-    unsafe { glib::take(f(n.as_ptr())) }
-}
-
-/// # Safety
-/// `path` is NULL or a C string.
-pub unsafe extern "C" fn debug_launch_kind(path: *const c_char) -> c_int {
-    let Some(path) = cstr(path) else { return KIND_NONE };
-    let Some(dot) = path.iter().rposition(|&c| c == b'.') else { return KIND_NONE };
+pub fn debug_launch_kind(path: &[u8]) -> i32 {
+    let Some(dot) = path.iter().rposition(|&c| c == b'.') else { return DEBUG_KIND_NONE };
     if path.iter().rposition(|&c| c == b'/').is_some_and(|slash| dot < slash) {
-        return KIND_NONE;
+        return DEBUG_KIND_NONE;
     }
     let ext = path[dot + 1..].to_ascii_lowercase();
     if ext == b"py" || ext == b"pyw" {
-        KIND_PYTHON
+        DEBUG_KIND_PYTHON
     } else if NATIVE_EXTS.contains(&ext.as_slice()) {
-        KIND_NATIVE
+        DEBUG_KIND_NATIVE
     } else {
-        KIND_NONE
+        DEBUG_KIND_NONE
     }
 }
 
-/// Sets *argv and *name (may be NULL), returns adapter
-unsafe fn found(argv: *mut *mut *mut c_char, name: *mut *mut c_char, args: &[&[u8]], label: &[u8], adapter: c_int) -> c_int {
-    *argv = strv(args);
-    if !name.is_null() {
-        *name = strdup(label);
+fn found(args: &[&[u8]], label: &[u8], adapter: i32) -> DebugAdapterFound {
+    DebugAdapterFound {
+        adapter,
+        argv: args.iter().map(|a| a.to_vec()).collect(),
+        name: String::from_utf8_lossy(label).into_owned(),
+        debuggee: None,
     }
-    adapter
 }
 
-/// # Safety
-/// `argv` is a string vector location; `name` NULL or a string location.
-pub unsafe extern "C" fn debug_launch_adapter(kind: c_int, find: DebugFindFunc, argv: *mut *mut *mut c_char, name: *mut *mut c_char) -> c_int {
-    *argv = null_mut();
-    if !name.is_null() {
-        *name = null_mut();
-    }
-    if kind == KIND_PYTHON {
+/// The adapter of a kind of file (DEBUG_ADAPTER_NONE when none is found)
+pub fn debug_launch_adapter(kind: i32, find: DebugFindFunc) -> DebugAdapterFound {
+    if kind == DEBUG_KIND_PYTHON {
         for python in [b"python3".as_slice(), b"python"] {
-            if let Some(py) = find_program(find, python) {
-                return found(argv, name, &[&py, b"-m", b"debugpy.adapter"], b"debugpy", ADAPTER_DEBUGPY);
+            if let Some(py) = find(python) {
+                return found(&[&py, b"-m", b"debugpy.adapter"], b"debugpy", DEBUG_ADAPTER_DEBUGPY);
             }
         }
-        return ADAPTER_NONE;
+        return DebugAdapterFound::default();
     }
-    if kind != KIND_NATIVE {
-        return ADAPTER_NONE;
+    if kind != DEBUG_KIND_NATIVE {
+        return DebugAdapterFound::default();
     }
     const LLDBS: [&[u8]; 2] = [b"lldb-dap", b"lldb-vscode"];
     for lldb in LLDBS {
-        if let Some(p) = find_program(find, lldb) {
-            return found(argv, name, &[&p], lldb, ADAPTER_LLDB);
+        if let Some(p) = find(lldb) {
+            return found(&[&p], lldb, DEBUG_ADAPTER_LLDB);
         }
     }
     // Debian and Ubuntu name it after its LLVM version only
     for v in (14..=30).rev() {
         for lldb in LLDBS {
             let versioned = [lldb, format!("-{v}").as_bytes()].concat();
-            if let Some(p) = find_program(find, &versioned) {
-                return found(argv, name, &[&p], &versioned, ADAPTER_LLDB);
+            if let Some(p) = find(&versioned) {
+                return found(&[&p], &versioned, DEBUG_ADAPTER_LLDB);
             }
         }
     }
-    match find_program(find, b"gdb") {
-        Some(gdb) => found(argv, name, &[&gdb, b"-i", b"dap", b"-q"], b"gdb", ADAPTER_GDB),
-        None => ADAPTER_NONE,
+    match find(b"gdb") {
+        Some(gdb) => found(&[&gdb, b"-i", b"dap", b"-q"], b"gdb", DEBUG_ADAPTER_GDB),
+        None => DebugAdapterFound::default(),
     }
 }
 
-/// # Safety
-/// `python` is NULL or a C string.
-pub unsafe extern "C" fn debug_launch_debugpy_argv(python: *const c_char) -> *mut *mut c_char {
-    // g_strdupv() of { python, ... }: empty when python is NULL
-    match cstr(python) {
-        Some(py) => strv(&[py, b"-m", b"debugpy.adapter"]),
-        None => strv(&[]),
-    }
+/// The command of debugpy run by python
+pub fn debug_launch_debugpy_argv(python: &[u8]) -> Vec<Vec<u8>> {
+    vec![python.to_vec(), b"-m".to_vec(), b"debugpy.adapter".to_vec()]
 }
 
-fn venv_has_debugpy(venv: &[u8]) -> bool {
-    if file_test(&build(&[venv, b"Lib", b"site-packages", b"debugpy"]), FILE_TEST_IS_DIR) {
+/// Whether a virtual environment has debugpy
+pub fn debug_launch_venv_has_debugpy(venv: &[u8]) -> bool {
+    if is_dir(&build(&[venv, b"Lib", b"site-packages", b"debugpy"])) {
         return true;
     }
     let lib = build(&[venv, b"lib"]);
     dir_names(&lib)
         .iter()
         .filter(|n| n.starts_with(b"python"))
-        .any(|n| file_test(&build(&[&lib, n, b"site-packages", b"debugpy"]), FILE_TEST_IS_DIR))
+        .any(|n| is_dir(&build(&[&lib, n, b"site-packages", b"debugpy"])))
 }
 
-/// # Safety
-/// `venv` is NULL or a C string.
-pub unsafe extern "C" fn debug_launch_venv_has_debugpy(venv: *const c_char) -> Gboolean {
-    cstr(venv).is_some_and(venv_has_debugpy) as Gboolean
-}
-
-/// s as a JSON string (lsp_json_append_string())
+/// s as a JSON string
 fn json_string(s: &[u8]) -> Vec<u8> {
-    let c = cstring(s);
-    // SAFETY: a new GString, a C string
-    unsafe {
-        let g = glib::g_string_new(c"".as_ptr());
-        lsp_json_append_string(g, c.as_ptr());
-        glib::take(glib::g_string_free(g, 0)).unwrap_or_default()
-    }
+    let mut v = Vec::new();
+    append_json_string(&mut v, crate::glib::until_nul(s));
+    v
 }
 
-/// The strings of a NULL-ended C array (none for NULL)
-unsafe fn strings<'a>(list: *const *const c_char) -> Vec<&'a [u8]> {
-    let mut out = Vec::new();
-    if list.is_null() {
-        return out;
-    }
-    let mut i = 0;
-    while let Some(s) = cstr(*list.add(i)) {
-        out.push(s);
-        i += 1;
-    }
-    out
-}
-
-fn append_strings(s: &mut Vec<u8>, list: &[&[u8]]) {
+fn append_strings<S: AsRef<[u8]>>(s: &mut Vec<u8>, list: &[S]) {
     s.push(b'[');
     for (i, item) in list.iter().enumerate() {
         if i > 0 {
             s.push(b',');
         }
-        s.extend(json_string(item));
+        s.extend(json_string(item.as_ref()));
     }
     s.push(b']');
 }
 
-fn append_env(s: &mut Vec<u8>, adapter: c_int, env: &[&[u8]]) {
+fn append_env(s: &mut Vec<u8>, adapter: i32, env: &[Vec<u8>]) {
     if env.is_empty() {
         return;
     }
     s.extend_from_slice(b",\"env\":");
-    if adapter == ADAPTER_LLDB {
+    if adapter == DEBUG_ADAPTER_LLDB {
         // lldb-dap 19: a list of NAME=value
         append_strings(s, env);
         return;
@@ -262,114 +195,114 @@ fn append_env(s: &mut Vec<u8>, adapter: c_int, env: &[&[u8]]) {
     s.push(b'}');
 }
 
-/// # Safety
-/// `launch` is NULL or a DebugLaunch whose strings are NULL or C strings.
-pub unsafe extern "C" fn debug_launch_arguments(adapter: c_int, launch: *const DebugLaunch) -> *mut c_char {
-    let Some(l) = launch.as_ref() else { return strdup(b"{}") };
+/// The arguments of the launch request of an adapter
+pub fn debug_launch_arguments(adapter: i32, l: &DebugLaunch) -> Vec<u8> {
     let mut s = b"{".to_vec();
     match adapter {
-        ADAPTER_LLDB => s.extend_from_slice(b"\"name\":\"Launch\",\"type\":\"lldb-dap\",\"request\":\"launch\","),
-        ADAPTER_DEBUGPY => s.extend_from_slice(b"\"name\":\"Launch\",\"type\":\"python\",\"request\":\"launch\","),
+        DEBUG_ADAPTER_LLDB => s.extend_from_slice(b"\"name\":\"Launch\",\"type\":\"lldb-dap\",\"request\":\"launch\","),
+        DEBUG_ADAPTER_DEBUGPY => s.extend_from_slice(b"\"name\":\"Launch\",\"type\":\"python\",\"request\":\"launch\","),
         _ => {}
     }
-    match cstr(l.module) {
-        Some(module) if adapter == ADAPTER_DEBUGPY && !module.is_empty() => {
+    match l.module {
+        Some(module) if adapter == DEBUG_ADAPTER_DEBUGPY && !module.is_empty() => {
             s.extend_from_slice(b"\"module\":");
-            s.extend(json_string(module));
+            s.extend(json_string(module.as_bytes()));
         }
         _ => {
             s.extend_from_slice(b"\"program\":");
-            s.extend(json_string(cstr(l.program).unwrap_or_default()));
+            s.extend(json_string(l.program));
         }
     }
     s.extend_from_slice(b",\"args\":");
-    append_strings(&mut s, &strings(l.args));
-    if let Some(cwd) = cstr(l.cwd) {
+    append_strings(&mut s, l.args);
+    if let Some(cwd) = l.cwd {
         s.extend_from_slice(b",\"cwd\":");
         s.extend(json_string(cwd));
     }
-    append_env(&mut s, adapter, &strings(l.env));
-    if let (ADAPTER_DEBUGPY, Some(python)) = (adapter, cstr(l.python)) {
+    append_env(&mut s, adapter, l.env);
+    if let (DEBUG_ADAPTER_DEBUGPY, Some(python)) = (adapter, l.python) {
         s.extend_from_slice(b",\"python\":");
         s.extend(json_string(python));
     }
-    let stop = if l.stop_on_entry != 0 { "true" } else { "false" };
+    let stop = if l.stop_on_entry { "true" } else { "false" };
     let tail = match adapter {
-        ADAPTER_GDB => format!(",\"stopAtBeginningOfMainSubprogram\":{stop}"),
-        ADAPTER_DEBUGPY => format!(
+        DEBUG_ADAPTER_GDB => format!(",\"stopAtBeginningOfMainSubprogram\":{stop}"),
+        DEBUG_ADAPTER_DEBUGPY => format!(
             ",\"stopOnEntry\":{stop},\"console\":\"internalConsole\",\"justMyCode\":{},\"redirectOutput\":true",
-            if l.all_code != 0 { "false" } else { "true" }
+            if l.all_code { "false" } else { "true" }
         ),
         // ASLR kept: turning it off (personality()) is refused in containers;
         // lldb-dap 19 ignores disableASLR, the setting does it
-        ADAPTER_LLDB => format!(
+        DEBUG_ADAPTER_LLDB => format!(
             ",\"stopOnEntry\":{stop},\"disableASLR\":false,\"initCommands\":[\"settings set target.disable-aslr false\"]"
         ),
         _ => format!(",\"stopOnEntry\":{stop}"),
     };
     s.extend_from_slice(tail.as_bytes());
     s.push(b'}');
-    strdup(&s)
+    s
 }
 
 /// A configured Python made a program's path: a virtual environment's folder
 /// gives its Python, a bare name is looked for in PATH
-unsafe fn configured_python(chosen: &[u8], root: *const c_char, find: DebugFindFunc) -> Option<Vec<u8>> {
-    let text = glib::strip(chosen);
+fn configured_python(chosen: &[u8], root: Option<&[u8]>, find: DebugFindFunc) -> Option<Vec<u8>> {
+    let text = crate::glib::strip(chosen);
     if text.is_empty() {
         return None;
     }
     let mut python = None;
     if !text.contains(&b'/') && !text.contains(&b'\\') && text[0] != b'~' {
-        python = find_program(find, text);
+        python = find(text);
     }
     if python.is_none() {
-        python = debug_config_path(cstr(root), &String::from_utf8_lossy(text));
+        python = debug_config_path(root, &String::from_utf8_lossy(text));
     }
     let python = python?;
-    if file_test(&build(&[&python, b"pyvenv.cfg"]), FILE_TEST_IS_REGULAR) {
+    if is_file(&build(&[&python, b"pyvenv.cfg"])) {
         return Some(ipynb_python::venv_python(&python));
     }
     Some(python)
 }
 
-/// # Safety
-/// `chosen`, `root`, `dir` and `choices` are NULL or C strings.
-pub unsafe extern "C" fn debug_launch_python(chosen: *const c_char, root: *const c_char, dir: *const c_char, choices: *const c_char, find: DebugFindFunc) -> *mut c_char {
-    if let Some(chosen) = cstr(chosen).filter(|c| !c.is_empty()) {
+/// The Python that runs a Python program: the one chosen, else the one of
+/// the notebooks of dir (choices: jupyter.ini), else dir's virtual
+/// environment
+pub fn debug_launch_python(chosen: Option<&[u8]>, root: Option<&[u8]>, dir: Option<&[u8]>, choices: Option<&[u8]>,
+                           find: DebugFindFunc)
+                           -> Option<Vec<u8>> {
+    if let Some(chosen) = chosen.filter(|c| !c.is_empty()) {
         if let Some(python) = configured_python(chosen, root, find) {
-            return strdup(&python);
+            return Some(python);
         }
     }
-    let python = match (cstr(choices), cstr(dir)) {
+    let python = match (choices, dir) {
         (Some(choices), Some(dir)) => ipynb_python::chosen(choices, dir),
         _ => None,
     };
     if let Some(python) = python.filter(|p| !p.is_empty()) {
-        return configured_python(&python, std::ptr::null(), find).map_or(null_mut(), |p| strdup(&p));
+        return configured_python(&python, None, find);
     }
-    cstr(dir).and_then(ipynb_python::find_venv).map_or(null_mut(), |v| strdup(&ipynb_python::venv_python(&v)))
+    dir.and_then(ipynb_python::find_venv).map(|v| ipynb_python::venv_python(&v))
 }
 
-/// # Safety
-/// `python` is NULL or a C string; `argv` a string vector location; `name`
-/// NULL or a string location; `debuggee` a string location.
-pub unsafe extern "C" fn debug_launch_python_adapter(python: *const c_char, find: DebugFindFunc, argv: *mut *mut *mut c_char, name: *mut *mut c_char, debuggee: *mut *mut c_char) -> c_int {
-    *debuggee = null_mut();
-    let venv = cstr(python).and_then(ipynb_python::venv_of);
-    let own = !python.is_null() && venv.as_deref().map_or(true, venv_has_debugpy);
-    if !own {
-        let a = debug_launch_adapter(KIND_PYTHON, find, argv, name);
-        if a != ADAPTER_NONE && !python.is_null() {
-            *debuggee = glib::g_strdup(python);
+/// The adapter of a Python program run by python: its own debugpy, else the
+/// one of another Python, which then runs python as the debuggee
+pub fn debug_launch_python_adapter(python: Option<&[u8]>, find: DebugFindFunc) -> DebugAdapterFound {
+    let venv = python.and_then(ipynb_python::venv_of);
+    let own = python.is_some() && venv.as_deref().map_or(true, debug_launch_venv_has_debugpy);
+    match python.filter(|_| own) {
+        Some(python) => {
+            DebugAdapterFound { adapter: DEBUG_ADAPTER_DEBUGPY, argv: debug_launch_debugpy_argv(python),
+                                name: "debugpy".into(), debuggee: None }
         }
-        return a;
+        None => {
+            let mut a = debug_launch_adapter(DEBUG_KIND_PYTHON, find);
+            if a.adapter != DEBUG_ADAPTER_NONE {
+                a.debuggee = python.map(<[u8]>::to_vec);
+            }
+            a
+        }
     }
-    *argv = debug_launch_debugpy_argv(python);
-    if !name.is_null() {
-        *name = strdup(b"debugpy");
-    }
-    ADAPTER_DEBUGPY
 }
 
 /// Whether path starts like a program (ELF, Mach-O, PE)
@@ -413,11 +346,10 @@ fn executable_mtime(path: &std::path::Path) -> Option<i64> {
     }
 }
 
-/// # Safety
-/// `root` is NULL or a C string.
-pub unsafe extern "C" fn debug_launch_programs(root: *const c_char, max: u32) -> *mut GPtrArray {
+/// The programs of a project: its newest executables first (max 0: all)
+pub fn debug_launch_programs(root: Option<&[u8]>, max: u32) -> Vec<Vec<u8>> {
     let mut found: Vec<(Vec<u8>, i64)> = Vec::new();
-    if let Some(root) = cstr(root) {
+    if let Some(root) = root {
         const DIRS: [&[u8]; 8] = [b"", b"build", b"target/debug", b"bin", b"out", b"zig-out/bin", b"Debug", b"cmake-build-debug"];
         for d in DIRS {
             let dir = if d.is_empty() { root.to_vec() } else { build(&[root, d]) };
@@ -426,7 +358,7 @@ pub unsafe extern "C" fn debug_launch_programs(root: *const c_char, max: u32) ->
                     continue;
                 }
                 let full = build(&[&dir, &name]);
-                let path = glib::path_from_bytes(&full);
+                let path = path_from_bytes(&full);
                 if let Some(mtime) = executable_mtime(&path).filter(|_| is_binary_program(&path)) {
                     found.push((full, mtime));
                 }
@@ -438,7 +370,7 @@ pub unsafe extern "C" fn debug_launch_programs(root: *const c_char, max: u32) ->
     if max > 0 {
         found.truncate(max as usize);
     }
-    glib::ptr_array_from(&found.iter().map(|(p, _)| strdup(p)).collect::<Vec<_>>(), glib::g_free)
+    found.into_iter().map(|(p, _)| p).collect()
 }
 
 #[cfg(test)]
@@ -447,12 +379,9 @@ mod tests {
 
     #[test]
     fn kinds() {
-        unsafe {
-            assert_eq!(debug_launch_kind(c"a/b.C".as_ptr()), KIND_NATIVE);
-            assert_eq!(debug_launch_kind(c"x.PYW".as_ptr()), KIND_PYTHON);
-            assert_eq!(debug_launch_kind(c"a.d/b".as_ptr()), KIND_NONE);
-            assert_eq!(debug_launch_kind(c"noext".as_ptr()), KIND_NONE);
-            assert_eq!(debug_launch_kind(std::ptr::null()), KIND_NONE);
-        }
+        assert_eq!(debug_launch_kind(b"a/b.C"), DEBUG_KIND_NATIVE);
+        assert_eq!(debug_launch_kind(b"x.PYW"), DEBUG_KIND_PYTHON);
+        assert_eq!(debug_launch_kind(b"a.d/b"), DEBUG_KIND_NONE);
+        assert_eq!(debug_launch_kind(b"noext"), DEBUG_KIND_NONE);
     }
 }

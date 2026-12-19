@@ -14,7 +14,7 @@ use crate::core::app_events::app_notice;
 use crate::core::app_types::AppData;
 use crate::core::vfs::vfs_is_remote;
 use crate::debug::debug_config::{debug_config_split_args, debug_config_split_env, DebugConfig, DebugConfigShared};
-use crate::debug::debug_launch::{debug_launch_kind, debug_launch_programs, debug_launch_python};
+use crate::debug::debug_launch::{debug_find_in_path, debug_launch_kind, debug_launch_programs, debug_launch_python};
 use crate::gettext::{tr, tr_static};
 use crate::jupyter::ipynb_python;
 use crate::theme::theme::theme_add_css;
@@ -37,10 +37,6 @@ const FIELD_KEY: &CStr = c"debug-field";
 const MAX_FOUND: u32 = 30;
 use crate::widgets::path_suggest::{PATH_SUGGEST_FOLDERS, PATH_SUGGEST_MAX, PATH_SUGGEST_PROGRAMS};
 use crate::debug::debug_launch::{DEBUG_KIND_NONE, DEBUG_KIND_PYTHON};
-
-extern "C" {
-    fn g_find_program_in_path(program: *const c_char) -> *mut c_char;
-}
 
 thread_local! {
     static STORE: std::cell::RefCell<Option<DebugConfigShared>> = const { std::cell::RefCell::new(None) };
@@ -292,13 +288,12 @@ unsafe extern "C" fn on_program_extra(text: *const c_char, is_path: c_int, out: 
         if (*v).kind == DEBUG_KIND_PYTHON {
             (*v).programs = python_scripts((*v).root);
         } else {
-            let found = debug_launch_programs((*v).root, MAX_FOUND) as *mut glib::GPtrArray;
+            let found = debug_launch_programs(crate::glib::cstr((*v).root), MAX_FOUND);
             (*v).programs = glib::g_ptr_array_new_with_free_func(Some(glib::g_free));
-            for i in 0..(*found).len {
-                let path = *(*found).pdata.add(i as usize) as *const c_char;
-                glib::g_ptr_array_add((*v).programs, shown_path((*v).root, path).cast());
+            for path in found {
+                let path = crate::glib::cstring(&path);
+                glib::g_ptr_array_add((*v).programs, shown_path((*v).root, path.as_ptr()).cast());
             }
-            glib::g_ptr_array_unref(found);
         }
     }
     add_found(text, is_path != 0, out, (*v).programs);
@@ -346,12 +341,14 @@ unsafe fn show_field(v: *mut View, f: Field, shown: bool) {
 unsafe fn automatic_python(v: *mut View, file: *const c_char) -> *mut c_char {
     let dir = glib::g_path_get_dirname(file);
     let choices = choices_file();
-    let python = debug_launch_python(null_mut(), (*v).root, dir, choices, Some(g_find_program_in_path));
+    let python = debug_launch_python(None, crate::glib::cstr((*v).root), crate::glib::cstr(dir),
+                                     crate::glib::cstr(choices), &debug_find_in_path);
     glib::g_free(choices.cast());
     glib::g_free(dir.cast());
-    let shown = if python.is_null() { glib::g_strdup(c"python3".as_ptr()) } else { shown_path((*v).root, python) };
-    glib::g_free(python.cast());
-    shown
+    match python {
+        None => glib::g_strdup(c"python3".as_ptr()),
+        Some(p) => shown_path((*v).root, crate::glib::cstring(&p).as_ptr()),
+    }
 }
 
 unsafe fn set_title_markup(v: *mut View, markup: *mut c_char) {
@@ -380,7 +377,7 @@ unsafe fn refresh(v: *mut View) {
         show_empty(v, tr_static("Debugging on a remote machine is not supported yet"));
         return;
     }
-    let kind = debug_launch_kind(path);
+    let kind = debug_launch_kind(crate::glib::cstr(path).unwrap_or_default());
     if kind == DEBUG_KIND_NONE {
         show_empty(v, tr_static("No debugger for this kind of file"));
         return;

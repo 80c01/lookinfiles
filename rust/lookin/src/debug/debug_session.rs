@@ -33,7 +33,7 @@ use crate::debug::debug_config::{debug_config_merge_env, debug_config_path, debu
 use crate::debug::debug_config_view::debug_config_view_set_store;
 use crate::debug::debug_launch::{debug_launch_adapter, debug_launch_arguments, debug_launch_kind,
                                  debug_launch_programs, debug_launch_python, debug_launch_python_adapter,
-                                 DebugLaunch};
+                                 debug_find_in_path, DebugLaunch};
 use crate::debug::debug_tab::{debug_tab_append, debug_tab_clear, debug_tab_reopen_closed, debug_tab_set_actions,
                               debug_tab_set_frames, debug_tab_set_scopes, debug_tab_set_state, debug_tab_show,
                               debug_var_get_type, debug_var_new, debug_var_set_unfold, DebugTabActions,
@@ -42,7 +42,6 @@ use crate::debug::debug_tab::{debug_tab_append, debug_tab_clear, debug_tab_reope
                               DEBUG_OUT_INFO, DEBUG_OUT_PROGRAM, DEBUG_OUT_RESULT, DEBUG_STATE_IDLE,
                               DEBUG_STATE_RUNNING, DEBUG_STATE_STARTING, DEBUG_STATE_STOPPED};
 use crate::gettext::{tr, tr_static};
-use crate::glib::ptr_array_items;
 use crate::jupyter::ipynb_python;
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use crate::widgets::dialog::{app_dialog_add_button, app_dialog_destroy, app_dialog_get_content_area,
@@ -77,10 +76,6 @@ const FILE_TEST_IS_EXECUTABLE: gffi::GFileTest = gffi::G_FILE_TEST_IS_EXECUTABLE
 #[path = "debug_session_start.rs"]
 mod start;
 use start::*;
-
-extern "C" {
-    fn g_find_program_in_path(program: *const c_char) -> *mut c_char;
-}
 
 struct Breakpoint {
     path: *mut c_char,              // canonical
@@ -143,6 +138,17 @@ fn c_path(p: Option<Vec<u8>>) -> *mut c_char {
 /// Strings as a g_strfreev() vector
 fn c_strv<S: AsRef<[u8]>>(v: &[S]) -> *mut *mut c_char {
     crate::glib::strv(&v.iter().map(|a| a.as_ref()).collect::<Vec<&[u8]>>())
+}
+
+/// The strings of a NULL-ended vector (none for NULL)
+unsafe fn strv_vec(v: *const *mut c_char) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut p = v;
+    while !p.is_null() && !(*p).is_null() {
+        out.push(CStr::from_ptr(*p).to_bytes().to_vec());
+        p = p.add(1);
+    }
+    out
 }
 
 /// A message of the debugger (the window's notice: the editor modes call
@@ -747,7 +753,7 @@ unsafe fn start(app: *mut AppData, tab: *mut EditorTab, ask: bool) {
         msg_tab(app, tab, tr_static("Debugging on a remote machine is not supported yet"));
         return;
     }
-    let kind = debug_launch_kind((*tab).path);
+    let kind = debug_launch_kind(crate::glib::cstr((*tab).path).unwrap_or_default());
     if kind == DEBUG_KIND_NONE {
         msg_tab(app, tab, tr_static("No debugger for this kind of file"));
         return;
@@ -757,10 +763,11 @@ unsafe fn start(app: *mut AppData, tab: *mut EditorTab, ask: bool) {
         start_python(s, tab, root);
         return;
     }
-    let mut argv: *mut *mut c_char = null_mut();
-    let mut name: *mut c_char = null_mut();
-    let adapter = debug_launch_adapter(kind, Some(g_find_program_in_path), &mut argv, &mut name);
+    let found = debug_launch_adapter(kind, &debug_find_in_path);
+    let (adapter, argv, name) = (found.adapter, c_strv(&found.argv), crate::glib::strdup(found.name.as_bytes()));
     if adapter == DEBUG_ADAPTER_NONE {
+        gffi::g_strfreev(argv);
+        gffi::g_free(name.cast());
         msg_tab(app, tab, tr_static("Debugging needs lldb-dap, or GDB 14 or later (gdb -i dap)"));
         gffi::g_free(root.cast());
         return;

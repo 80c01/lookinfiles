@@ -246,11 +246,8 @@ pub(super) unsafe fn ask_program(s: S, root: *const c_char, program: &mut *mut c
     let prog_text = if !cfg.program.is_empty() {
         crate::glib::strdup(cfg.program.as_bytes())
     } else {
-        let found = debug_launch_programs(root, 1);
-        let first = ptr_array_items::<c_char>(found).first().copied();
-        let text = gffi::g_strdup(first.map_or(c"".as_ptr(), |p| p as *const c_char));
-        gffi::g_ptr_array_unref(found.cast());
-        text
+        let found = debug_launch_programs(crate::glib::cstr(root), 1);
+        crate::glib::strdup(found.first().map_or(&b""[..], |p| p))
     };
     let dlg = app_dialog_new_empty(tr_static("Debug a Program"), (*(*s).app).window);
     app_dialog_add_button(dlg.cast(), tr_static("_Cancel"), APP_RESPONSE_CANCEL);
@@ -393,18 +390,19 @@ pub(super) unsafe fn launch_program(s: S, adapter: c_int, argv: *mut *mut c_char
     (*s).cwd = root;
     let module = adapter == DEBUG_ADAPTER_DEBUGPY && !cfg.module.is_empty();
     let module_c = crate::glib::cstring(cfg.module.as_bytes());
+    let (args_v, env_v) = (strv_vec(args), strv_vec(env));
     let l = DebugLaunch {
-        program,
-        module: if module { module_c.as_ptr() } else { null() },
-        args: args as *const *const c_char,
-        cwd: if cwd.is_null() { root } else { cwd },
-        env: env as *const *const c_char,
-        python: debuggee,
-        stop_on_entry: cfg.stop_on_entry as Gboolean,
-        all_code: (!cfg.just_my_code) as Gboolean,
+        program: crate::glib::cstr(program).unwrap_or_default(),
+        module: if module { Some(&cfg.module) } else { None },
+        args: &args_v,
+        cwd: crate::glib::cstr(if cwd.is_null() { root } else { cwd }),
+        env: &env_v,
+        python: crate::glib::cstr(debuggee),
+        stop_on_entry: cfg.stop_on_entry,
+        all_code: !cfg.just_my_code,
     };
     gffi::g_free((*s).launch_args.cast());
-    (*s).launch_args = debug_launch_arguments(adapter, &l);
+    (*s).launch_args = crate::glib::strdup(&debug_launch_arguments(adapter, &l));
     gffi::g_free((*s).program.cast());
     (*s).program = if module {
         gffi::g_strdup_printf(c"-m %s".as_ptr(), module_c.as_ptr())
@@ -491,13 +489,15 @@ pub(super) unsafe fn start_python(s: S, tab: *mut EditorTab, root: *mut c_char) 
     let dir = gffi::g_path_get_dirname((*tab).path);
     let choices = config_file(c"jupyter.ini");
     let cfg_python = crate::glib::cstring(cfg.python.as_bytes());
-    let python = debug_launch_python(cfg_python.as_ptr(), root, dir, choices, Some(g_find_program_in_path));
+    let python = c_path(debug_launch_python(crate::glib::cstr(cfg_python.as_ptr()), crate::glib::cstr(root),
+                                            crate::glib::cstr(dir), crate::glib::cstr(choices), &debug_find_in_path));
     gffi::g_free(choices.cast());
     gffi::g_free(dir.cast());
-    let mut argv: *mut *mut c_char = null_mut();
-    let mut name: *mut c_char = null_mut();
-    let mut debuggee: *mut c_char = null_mut();
-    let adapter = debug_launch_python_adapter(python, Some(g_find_program_in_path), &mut argv, &mut name, &mut debuggee);
+    let found = debug_launch_python_adapter(crate::glib::cstr(python), &debug_find_in_path);
+    let adapter = found.adapter;
+    let argv = if adapter == DEBUG_ADAPTER_NONE { null_mut() } else { c_strv(&found.argv) };
+    let name = if adapter == DEBUG_ADAPTER_NONE { null_mut() } else { crate::glib::strdup(found.name.as_bytes()) };
+    let debuggee = c_path(found.debuggee);
     let mut program = if !cfg.module.is_empty() { null_mut() } else { c_path(debug_config_path(crate::glib::cstr(root), &cfg.program)) };
     if cfg.module.is_empty() && program.is_null() {
         program = gffi::g_strdup((*tab).path);
