@@ -1,17 +1,17 @@
 //! The writes of the Changes view of the Git tab (see git/git_stage.rs):
 //! a local work tree through libgit2, a remote machine's by git run there
 
+#![forbid(unsafe_code)]
+
 use crate::core::ssh_session::ssh_session_quote;
-use crate::core::vfs::{vfs_exec, vfs_is_remote};
+use crate::core::vfs::{vfs_exec_bytes, vfs_is_remote};
 use crate::gettext::tr;
 use crate::git::git_lib::{git_lib_object_short_id, git_lib_repo};
 use crate::glib;
 use gtk4::gio;
-use gtk4::glib::translate::{from_glib_full, ToGlibPtr};
 use gtk4::glib::Error;
 use gtk4::prelude::CancellableExtManual;
-use std::ffi::{c_int, c_void, CStr, CString};
-use std::ptr::null_mut;
+use std::ffi::{c_int, CStr, CString};
 
 /// GitWriteOp
 pub const GIT_WRITE_STAGE: c_int = 0;
@@ -103,23 +103,9 @@ pub fn git_commit_remote_command(amend: bool) -> Vec<u8> {
 /// input: its exit status and output; Err(None) when it failed without
 /// an error
 fn exec(root: &[u8], command: &[u8], input: Option<&[u8]>) -> Result<(c_int, Vec<u8>), Option<Error>> {
-    let (root, command) = (glib::cstring(root), glib::cstring(command));
     let bytes_in = input.map(gtk4::glib::Bytes::from);
-    let input: *const gtk4::glib::ffi::GBytes = bytes_in.as_ref().map_or(std::ptr::null(), |b| b.to_glib_none().0);
-    let mut status: c_int = 0;
-    let mut out: *mut c_void = null_mut();
-    let mut error: *mut c_void = null_mut();
-    // SAFETY: C strings, NULL or bytes kept alive by bytes_in, the
-    // locations written; the output bytes and the error taken over
-    unsafe {
-        let ran = vfs_exec(root.as_ptr(), command.as_ptr(), input.cast_mut().cast(), null_mut(), &mut status, &mut out, &mut error) != 0;
-        let out: Option<gtk4::glib::Bytes> = from_glib_full(out.cast::<gtk4::glib::ffi::GBytes>());
-        if !ran {
-            let error: Option<Error> = from_glib_full(error.cast::<gtk4::glib::ffi::GError>());
-            return Err(error);
-        }
-        Ok((status, out.map(|b| b.to_vec()).unwrap_or_default()))
-    }
+    let (out, status) = vfs_exec_bytes(root, command, bytes_in.as_ref(), None)?;
+    Ok((status, out.map(|b| b.to_vec()).unwrap_or_default()))
 }
 
 /// Run command at the remote root, input on its standard input: its output
