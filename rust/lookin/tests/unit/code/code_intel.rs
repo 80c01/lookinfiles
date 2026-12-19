@@ -24,7 +24,7 @@ use lookin::code::code_diag::{code_diag_file, code_diag_known, code_diag_shutdow
 use lookin::code::code_intel::{
     code_intel_attach, code_intel_byte_index, code_intel_cancel, code_intel_code_actions, code_intel_completion,
     code_intel_completion_triggers, code_intel_definition, code_intel_detach, code_intel_hover, code_intel_provides,
-    code_intel_request, code_intel_server_column, code_intel_server_label, code_intel_shutdown,
+    code_intel_request_with, code_intel_server_column, code_intel_server_label, code_intel_shutdown,
     code_intel_signature_triggers, code_intel_utf8_positions, CodeIntelActionsFunc, CODE_INTEL_READY, CODE_INTEL_RUNNING, CODE_INTEL_START,
 };
 use lookin::code::lsp_actions::LspCodeAction;
@@ -33,7 +33,7 @@ use lookin::core::app_types::{AppData, EditorTab};
 use lookin::editor::editor_defs::EDITOR_MODE_ORGMODE;
 use lookin::formats::json_view::JsonValue;
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_void};
+use std::ffi::{c_int, c_void, CStr};
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
 
@@ -158,22 +158,13 @@ unsafe fn on_locations(_app: *mut AppData, _tab: *mut EditorTab, locs: Option<&[
     calls_push("]");
 }
 
-unsafe extern "C" fn on_result(_app: *mut AppData, _tab: *mut EditorTab, result: *const JsonValue, utf8: c_int,
-                               data: *mut c_void) {
-    let json = result.as_ref().map_or_else(|| "NULL".to_string(), |r| String::from_utf8(r.to_json()).unwrap());
-    calls_push(&format!("[result {} u{utf8} {json}]", data as usize as i32));
-}
+/// Logs "[destroy n]" when the last closure of request n goes
+struct Destroy(usize);
 
-unsafe extern "C" fn on_destroy(data: *mut c_void) {
-    calls_push(&format!("[destroy {}]", data as usize as i32));
-}
-
-unsafe extern "C" fn params_doc(_app: *mut AppData, _tab: *mut EditorTab, path: *const c_char, _utf8: c_int,
-                                data: *mut c_void) -> *mut c_char {
-    if data.is_null() {
-        return null_mut();
+impl Drop for Destroy {
+    fn drop(&mut self) {
+        calls_push(&format!("[destroy {}]", self.0 as i32));
     }
-    gstr(&format!("{{\"textDocument\":{{\"uri\":\"file://{}\"}}}}", borrowed(path).unwrap()))
 }
 
 /// An answer to code actions, logged with n
@@ -215,11 +206,18 @@ fn provides(w: &World, when: c_int, provider: Option<&str>) -> bool {
 fn request(app: *mut AppData, tab: *mut EditorTab, provider: Option<&str>, method: &str, n: usize) -> i64 {
     let p = provider.map(cstr);
     let m = cstr(method);
-    // SAFETY: an app and tab; C strings; callbacks of the right types
-    unsafe {
-        code_intel_request(app, tab, CODE_INTEL_READY, p.as_ref().map_or(null(), |p| p.as_ptr()), m.as_ptr(),
-                           Some(params_doc), Some(on_result), data(n), Some(on_destroy))
-    }
+    let destroy = std::rc::Rc::new(Destroy(n));
+    let for_params = destroy.clone();
+    let params = move |path: &CStr, _utf8| {
+        (for_params.0 != 0).then(|| format!("{{\"textDocument\":{{\"uri\":\"file://{}\"}}}}", path.to_str().unwrap())
+                                    .into_bytes())
+    };
+    let answer = Box::new(move |_app, _tab, result: Option<&JsonValue>, utf8: bool| {
+        let json = result.map_or_else(|| "NULL".to_string(), |r| String::from_utf8(r.to_json()).unwrap());
+        calls_push(&format!("[result {} u{} {json}]", destroy.0 as i32, utf8 as i32));
+    });
+    // SAFETY: an app and tab
+    unsafe { code_intel_request_with(app, tab, CODE_INTEL_READY, p.as_deref(), &m, params, answer) }
 }
 
 fn none() {
