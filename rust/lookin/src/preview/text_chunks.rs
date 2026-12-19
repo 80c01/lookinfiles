@@ -8,7 +8,7 @@
 use crate::core::app_types::AppData;
 use crate::core::text_encoding;
 use crate::core::vfs::{vfs_is_remote, vfs_read_range};
-use crate::preview::preview_full::preview_full_update;
+use crate::preview::preview_full::{preview_full_path, preview_full_update};
 use crate::widgets::color_column::color_column_set;
 use crate::widgets::diff_gutter::diff_gutter_set_line_numbers;
 use gtk4::ffi as gtk;
@@ -182,7 +182,7 @@ unsafe extern "C" fn on_chunk_ready(_source: *mut gobject::GObject, res: *mut gi
     if (*c).line_numbers {
         diff_gutter_set_line_numbers((*app).text_view, (*c).first_line);
     }
-    preview_full_update(app, (*c).path, (*c).offset, (*c).size);
+    preview_full_update(app, preview_full_path((*c).path).as_deref(), (*c).offset, (*c).size);
     if (*c).offset >= (*c).size || (*c).loaded >= TEXT_CHUNKS_MAX_BYTES {
         if (*c).offset < (*c).size {
             let shown = g_format_size((*c).loaded as u64);

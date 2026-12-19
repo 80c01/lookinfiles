@@ -41,7 +41,7 @@ use crate::org::orgmode::orgmode_handle_viewer_key;
 use crate::preview::dir_preview::dir_preview_show;
 use crate::preview::pdf::pdf_preview_jump;
 use crate::preview::preview_folding::preview_folding_key;
-use crate::preview::preview_full::preview_full_reset;
+use crate::preview::preview_full::{preview_full_path, preview_full_reset};
 use crate::preview::preview_location::preview_location_key;
 use crate::preview::preview_media::preview_media_leave_players;
 use crate::preview::preview_state::{preview_state_from_editor, preview_state_kind, preview_state_name,
@@ -638,7 +638,7 @@ unsafe fn show_selected_row(app: *mut AppData) {
     bring_preview_forward(app);
     if glib::g_strcmp0((*row).path, preview_state_path(app)) != 0 {
         text_chunks_stop(app); // another entry: no more chunks of the previous file
-        preview_full_reset(app, (*row).path);
+        preview_full_reset(app, preview_full_path((*row).path).as_deref());
     }
 
     let mut name = glib::g_strdup((*row).name);

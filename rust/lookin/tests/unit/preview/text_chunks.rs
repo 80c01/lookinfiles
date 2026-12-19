@@ -66,7 +66,7 @@ fn setup() -> Fixture {
         let overlay = color_column_wrap(sw, (*app).text_view);
         color_column_hide_on_change((*app).text_view);
         (*app).settings.color_column = 80;
-        let wrap = preview_full_wrap(app, overlay);
+        let wrap = lookin::gtk_glue::to_c(preview_full_wrap(app, &lookin::gtk_glue::borrow_c(overlay)));
         g::gtk_window_set_child(win.cast(), wrap);
         g::gtk_window_present(win.cast());
         text_chunks_attach(app);
@@ -238,9 +238,8 @@ fn chunks() {
     let path = write_file(&f, "big.txt", &s);
     // The first 64 KB shown, as the viewer does
     set_text(&f, &s, 65536);
-    let p = cstr(&path);
-    // SAFETY: the app; a C string
-    unsafe { preview_full_update(f.app, p.as_ptr(), 65536, s.len() as i64) };
+    // SAFETY: the app
+    unsafe { preview_full_update(f.app, Some(std::path::Path::new(&path)), 65536, s.len() as i64) };
     start(&f, &path, 65536, s.len() as i64, 1, false);
     // Each scroll to the end: one chunk more
     scroll_end(&f);

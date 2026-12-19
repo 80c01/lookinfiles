@@ -35,7 +35,7 @@ use crate::preview::preview_folding::{preview_folding_shown, preview_folding_sta
 use crate::preview::preview_formats::{preview_format_build, preview_format_has_builder,
                                       preview_format_has_raw_builder, preview_format_hex_dump,
                                       preview_format_reads_file, PreviewInput};
-use crate::preview::preview_full::{preview_full_reset, preview_full_update_shown, preview_full_wanted};
+use crate::preview::preview_full::{preview_full_path, preview_full_reset, preview_full_update_shown, preview_full_wanted};
 use crate::preview::preview_location::preview_location_shown;
 use crate::preview::preview_media::{preview_media_leave_players, preview_media_show};
 use crate::preview::preview_source::{preview_source_local, preview_source_stamp, PreviewSource};
@@ -534,7 +534,8 @@ unsafe fn show_text_preview(app: *mut AppData, td: &TextPreviewTaskData) {
     // Text cut at PREVIEW_BYTES, slides only listed: offer the whole file
     let error = td.error_msg.is_some();
     let partial = td.preview && td.utf8_text.is_some() && !error;
-    preview_full_update_shown(app, td.full.as_ptr(), if error { null_mut() } else { doc },
+    preview_full_update_shown(app, Some(&crate::glib::path_from_bytes(td.full.to_bytes())),
+                              if error { None } else { doc.as_ref() },
                               if partial { td.raw_len as i64 } else { -1 }, td.fsize);
     preview_state_set_slides(app, (!doc.is_null() && !error && (*doc).paged != FALSE) as Gboolean);
 
@@ -624,7 +625,7 @@ unsafe fn show_text_preview(app: *mut AppData, td: &TextPreviewTaskData) {
 pub unsafe extern "C" fn load_file_content(app: *mut AppData, name: *const c_char, full: *const c_char) {
     preview_sync_loading(app, full);
     text_chunks_stop(app);
-    preview_full_reset(app, full);
+    preview_full_reset(app, preview_full_path(full).as_deref());
     if !(*app).preview_cancellable.is_null() {
         let old: gtk4::gio::Cancellable = from_glib_full((*app).preview_cancellable);
         old.cancel();
@@ -643,7 +644,7 @@ pub unsafe extern "C" fn load_file_content(app: *mut AppData, name: *const c_cha
         full: full_c,
         local: None,
         render_raw,
-        whole: preview_full_wanted(app, full) != FALSE,
+        whole: preview_full_wanted(app, preview_full_path(full).as_deref()),
         page: if render_raw { 0 } else { preview_state_page(app) },
         zoom: preview_state_zoom(app),
         kind: 0,

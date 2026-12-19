@@ -8,7 +8,7 @@
 //! display: skipped without one.
 
 use crate::support::display::no_display;
-use crate::support::{borrowed, cstr, setenv, Suite};
+use crate::support::{borrowed, setenv, Suite};
 use gtk4::ffi as g;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
@@ -19,7 +19,8 @@ use lookin::preview::preview_full::*;
 use lookin::widgets::dialog::{app_dialog_dismiss_top, app_dialog_get_type, app_dialog_response, app_dialog_window_overlay_new};
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_void};
-use std::ptr::{null, null_mut};
+use std::path::Path;
+use std::ptr::null_mut;
 use lookin::core::app_events::APP_EVENT_PREVIEW_STALE;
 
 pub const SUITE: Suite = Suite {
@@ -69,7 +70,7 @@ fn setup() -> Fixture {
         app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
         let win = g::gtk_window_new();
         let content = g::gtk_label_new(c"preview".as_ptr());
-        let wrap = preview_full_wrap(app, content);
+        let wrap = lookin::gtk_glue::to_c(preview_full_wrap(app, &lookin::gtk_glue::borrow_c(content)));
         assert!(is_a(wrap, g::gtk_box_get_type()));
         let bar = g::gtk_widget_get_first_child(wrap);
         assert!(g::gtk_widget_get_next_sibling(bar) == content);
@@ -115,32 +116,24 @@ fn sensitive(w: *mut g::GtkWidget) -> bool {
     unsafe { g::gtk_widget_get_sensitive(w) != 0 }
 }
 
-fn path_c(path: Option<&str>) -> Option<std::ffi::CString> {
-    path.map(cstr)
-}
-
 fn update(app: *mut AppData, path: Option<&str>, shown: i64, total: i64) {
-    let p = path_c(path);
-    // SAFETY: the app; NULL or a C string
-    unsafe { preview_full_update(app, p.as_ref().map_or(null(), |p| p.as_ptr()), shown, total) };
+    // SAFETY: the app
+    unsafe { preview_full_update(app, path.map(Path::new), shown, total) };
 }
 
 fn update_count(app: *mut AppData, path: &str, shown: i64, total: i64, kind: c_int) {
-    let p = cstr(path);
-    // SAFETY: the app; a C string
-    unsafe { preview_full_update_count(app, p.as_ptr(), shown, total, kind) };
+    // SAFETY: the app
+    unsafe { preview_full_update_count(app, Some(Path::new(path)), shown, total, kind) };
 }
 
 fn wanted(app: *mut AppData, path: Option<&str>) -> bool {
-    let p = path_c(path);
-    // SAFETY: the app; NULL or a C string
-    unsafe { preview_full_wanted(app, p.as_ref().map_or(null(), |p| p.as_ptr())) != 0 }
+    // SAFETY: the app
+    unsafe { preview_full_wanted(app, path.map(Path::new)) }
 }
 
 fn reset(app: *mut AppData, path: &str) {
-    let p = cstr(path);
-    // SAFETY: the app; a C string
-    unsafe { preview_full_reset(app, p.as_ptr()) };
+    // SAFETY: the app
+    unsafe { preview_full_reset(app, Some(Path::new(path))) };
 }
 
 fn find_type(root: *mut g::GtkWidget, t: glib::GType) -> *mut g::GtkWidget {
@@ -273,12 +266,12 @@ fn bar() {
         let doc = preview_doc_new();
         (*doc).parts = 9;
         (*doc).parts_drawn = 4;
-        preview_full_update_shown(app, c"/a".as_ptr(), doc, 5, 10);
+        preview_full_update_shown(app, Some(Path::new("/a")), doc.as_ref(), 5, 10);
         assert_eq!(text(&f), "Partial preview: 4 of 9 slides drawn");
         (*doc).parts_drawn = 9;
-        preview_full_update_shown(app, c"/a".as_ptr(), doc, 5, 10);
+        preview_full_update_shown(app, Some(Path::new("/a")), doc.as_ref(), 5, 10);
         assert_eq!(text(&f), "Partial preview: 5 bytes of 10 bytes shown");
-        preview_full_update_shown(app, c"/a".as_ptr(), null(), -1, 10);
+        preview_full_update_shown(app, Some(Path::new("/a")), None, -1, 10);
         assert!(!visible(f.bar));
         preview_doc_free(doc);
     }
@@ -360,7 +353,7 @@ fn none() {
     update(app, Some("/a"), 1, 2);
     update_count(app, "/a", 1, 2, PREVIEW_FULL_PAGES);
     // SAFETY: the app; a C string
-    unsafe { preview_full_update_shown(app, c"/a".as_ptr(), null(), 1, 2) };
+    unsafe { preview_full_update_shown(app, Some(Path::new("/a")), None, 1, 2) };
     reset(app, "/a");
     assert!(!wanted(app, Some("/a")));
     // SAFETY: the app

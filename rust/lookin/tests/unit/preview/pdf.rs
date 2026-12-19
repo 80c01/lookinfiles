@@ -224,7 +224,7 @@ fn world_new() -> World {
         g::gtk_widget_set_hexpand(sw, 1);
         g::gtk_scrolled_window_set_child(sw.cast(), view);
         let paned = preview_tagbar_wrap(app, sw, view);
-        let top = preview_full_wrap(app, paned);
+        let top = lookin::gtk_glue::to_c(preview_full_wrap(app, &lookin::gtk_glue::borrow_c(paned)));
         g::gtk_window_set_child(win.cast(), top);
         app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
         g::gtk_window_present(win.cast());
@@ -252,7 +252,7 @@ fn show(w: &World, name: &str, raw: bool) {
     let n = cstr(name);
     // SAFETY: the app; strings
     unsafe {
-        preview_full_reset(w.app, path.as_ptr());
+        preview_full_reset(w.app, Some(std::path::Path::new(&in_dir(w, name))));
         preview_state_set_file(w.app, path.as_ptr(), n.as_ptr());
     }
     set_kind(w, FILE_KIND_PDF);

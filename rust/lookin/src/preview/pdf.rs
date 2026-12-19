@@ -26,7 +26,7 @@ mod with_poppler {
     use crate::preview::pdf_worker::{clamp, task_data_free, thread_func, TaskData, MAX_RENDER_PAGES,
                                      PAGE_SCALE_KEY, PREVIEW_BYTES};
     use crate::preview::preview_busy::preview_busy_stop;
-    use crate::preview::preview_full::{preview_full_update_count, preview_full_wanted, PREVIEW_FULL_PAGES};
+    use crate::preview::preview_full::{preview_full_path, preview_full_update_count, preview_full_wanted, PREVIEW_FULL_PAGES};
     use crate::preview::preview_state::{preview_state_kind, preview_state_raw, preview_state_zoom};
     use crate::preview::preview_tagbar::preview_tagbar_set_outline;
     use crate::search::search::search_forget_viewer_match;
@@ -337,7 +337,7 @@ mod with_poppler {
             } else {
                 td.page_limit()
             };
-            preview_full_update_count(app, td.full, shown as i64, td.total_pages as i64, PREVIEW_FULL_PAGES);
+            preview_full_update_count(app, preview_full_path(td.full).as_deref(), shown as i64, td.total_pages as i64, PREVIEW_FULL_PAGES);
         }
 
         let mut iter: gtk::GtkTextIter = std::mem::zeroed();
@@ -704,7 +704,7 @@ mod with_poppler {
         td.name = glib::g_strdup(name);
         td.full = glib::g_strdup(full);
         td.render_raw = preview_state_raw(app) != FALSE;
-        td.whole = preview_full_wanted(app, full) != FALSE;
+        td.whole = preview_full_wanted(app, preview_full_path(full).as_deref());
         // Zoomed pages are at most 4096 px wide (memory: up to MAX_RENDER_PAGES textures)
         let zoom = preview_state_zoom(app);
         td.max_w = ((max_w as f64 * if zoom > 0.0 { zoom } else { 1.0 }) as c_int).min(4096);
