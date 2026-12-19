@@ -5,18 +5,17 @@
 //! a click or Enter scrolls to the heading's cell and focuses it.
 
 use crate::code::code_outline_tree::CodeOutlineEntry;
-use crate::gettext::tr_static;
+use crate::gettext::tr;
 use crate::glib::Gboolean;
 use crate::jupyter::ipynb_outline::{ipynb_outline_headings, ipynb_outline_same};
 use crate::jupyter::ipynb_tab_private::*;
-use crate::widgets::focus_route::focus_route_panel_action;
-use crate::widgets::outline_pane::*;
-use crate::widgets::panels::{app_nav_style, NAV_STYLE_NOTEPAD};
-use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
+use crate::widgets::focus_route;
+use crate::widgets::outline_pane::{OutlinePane, OutlinePaneCallbacks};
+use crate::widgets::panels::{nav_style, NAV_STYLE_NOTEPAD};
 use gtk4::glib::{self, ControlFlow, SourceId};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint, c_void};
+use std::ffi::{c_int, c_uint};
 use std::ptr::null_mut;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
@@ -30,7 +29,7 @@ const TAGBAR_KEY: &str = "ipynb-tagbar";
 /// The tagbar of a tab, owned by its GtkPaned (the tab holds it weakly)
 struct IpynbTagbar {
     tab: RefCell<Weak<IpynbTab>>, // empty once released
-    pane: Cell<*mut Pane>,
+    pane: RefCell<Option<OutlinePane>>,
     paned: glib::WeakRef<gtk4::Widget>, // the pane's widget: the pane lives as long as it
     entries: RefCell<Option<Rc<Vec<CodeOutlineEntry>>>>, // the headings shown
     refresh_source: RefCell<Option<SourceId>>,
@@ -46,13 +45,12 @@ impl IpynbTagbar {
     }
 
     /// The outline pane, while its widget lives
-    fn pane(&self) -> Option<*mut Pane> {
-        self.paned.upgrade().map(|_| self.pane.get()).filter(|p| !p.is_null())
+    fn pane(&self) -> Option<OutlinePane> {
+        self.paned.upgrade().and_then(|_| self.pane.borrow().clone())
     }
 
     fn shown(&self) -> bool {
-        // SAFETY: a live pane (its widget alive)
-        self.pane().is_some_and(|p| unsafe { outline_pane_shown(p) != 0 })
+        self.pane().is_some_and(|p| p.shown())
     }
 
     fn clear_sources(&self) {
@@ -84,15 +82,6 @@ fn tagbar_of(t: &IpynbTab) -> Option<Rc<IpynbTagbar>> {
     weak.and_then(|w| w.upgrade()).and_then(|tb| tb.downcast::<IpynbTagbar>().ok())
 }
 
-/// The tagbar of a pane callback's data
-///
-/// # Safety
-/// `data` is the tagbar given to outline_pane_new(), alive while its pane is
-/// (the pane's widget owns it).
-unsafe fn tb_of<'a>(data: *mut c_void) -> &'a IpynbTagbar {
-    &*(data as *const IpynbTagbar)
-}
-
 // --- Pane callbacks ---
 
 /// The cell gone to at the top of the view, once laid out: the viewport
@@ -114,9 +103,8 @@ fn on_scroll_idle(tb: &IpynbTagbar) {
 }
 
 /// Focus the heading's cell, then scroll it to the top of the view
-unsafe extern "C" fn go_to(data: *mut c_void, entry: *const CodeOutlineEntry) {
-    let tb = tb_of(data);
-    let line = (*entry).line;
+fn go_to(tb: &IpynbTagbar, entry: &CodeOutlineEntry) {
+    let line = entry.line;
     let Some(t) = tb.tab() else { return };
     if line < 0 || line as c_uint >= t.views.len() {
         return;
@@ -135,43 +123,45 @@ unsafe extern "C" fn go_to(data: *mut c_void, entry: *const CodeOutlineEntry) {
     tb.scroll_source.replace(Some(id));
 }
 
-unsafe extern "C" fn cursor_line(data: *mut c_void) -> c_int {
-    tb_of(data).tab().map_or(-1, |t| t.current.get() as c_int)
-}
-
-unsafe extern "C" fn escape(data: *mut c_void) {
-    if let Some(t) = tb_of(data).tab() {
-        ipynb_tab_focus_cell(&t, t.current.get());
-    }
-}
-
-unsafe extern "C" fn close_tagbar(data: *mut c_void) {
-    if let Some(t) = tb_of(data).tab() {
-        ipynb_tagbar_toggle(&t);
-    }
-}
-
-/// The cells have no editing mode: the keys of the global mode
-unsafe extern "C" fn nav_style(data: *mut c_void) -> c_int {
-    tb_of(data).tab().map_or(NAV_STYLE_NOTEPAD, |t| app_nav_style(t.app()))
-}
-
-unsafe extern "C" fn panel_action(data: *mut c_void, action: c_int) {
-    let tb = tb_of(data);
+fn panel_action(tb: &IpynbTagbar, action: c_int) {
     if let (Some(t), Some(p)) = (tb.tab(), tb.pane()) {
-        focus_route_panel_action(t.app(), outline_pane_list(p), action);
+        let list = p.list().upcast::<gtk4::Widget>();
+        focus_route::panel_action(t.app(), Some(&list), action);
     }
 }
 
-static CALLBACKS: OutlinePaneCallbacks = OutlinePaneCallbacks {
-    go_to: Some(go_to),
-    cursor_line: Some(cursor_line),
-    escape: Some(escape),
-    close: Some(close_tagbar),
-    nav_style: Some(nav_style),
-    panel_action: Some(panel_action),
-    sort_changed: None,
-};
+/// The pane's callbacks on the tagbar (held weakly: the pane's widget owns both)
+fn callbacks(tb: &Rc<IpynbTagbar>) -> OutlinePaneCallbacks {
+    let tab = |w: &Weak<IpynbTagbar>| w.upgrade().and_then(|tb| tb.tab());
+    let (w1, w2, w3, w4, w5, w6) = (Rc::downgrade(tb), Rc::downgrade(tb), Rc::downgrade(tb), Rc::downgrade(tb),
+                                    Rc::downgrade(tb), Rc::downgrade(tb));
+    OutlinePaneCallbacks {
+        go_to: Some(Box::new(move |e| {
+            if let Some(tb) = w1.upgrade() {
+                go_to(&tb, e);
+            }
+        })),
+        cursor_line: Some(Box::new(move || tab(&w2).map_or(-1, |t| t.current.get() as c_int))),
+        escape: Some(Box::new(move || {
+            if let Some(t) = tab(&w3) {
+                ipynb_tab_focus_cell(&t, t.current.get());
+            }
+        })),
+        close: Some(Box::new(move || {
+            if let Some(t) = tab(&w4) {
+                ipynb_tagbar_toggle(&t);
+            }
+        })),
+        // The cells have no editing mode: the keys of the global mode
+        nav_style: Some(Box::new(move || tab(&w5).map_or(NAV_STYLE_NOTEPAD, |t| nav_style(t.app())))),
+        panel_action: Some(Box::new(move |action| {
+            if let Some(tb) = w6.upgrade() {
+                panel_action(&tb, action);
+            }
+        })),
+        sort_changed: None,
+    }
+}
 
 // --- Headings and cursor ---
 
@@ -186,8 +176,7 @@ fn refresh_now(tb: &IpynbTagbar) {
     }
     let entries = Rc::new(entries);
     tb.entries.replace(Some(entries.clone()));
-    // SAFETY: a live pane
-    unsafe { outline_pane_set_entries(pane, entries, 1, std::ptr::null()) };
+    pane.set_entries(entries, true, None);
 }
 
 /// The notebook changed: the headings are read again after a pause
@@ -222,11 +211,8 @@ pub fn ipynb_tagbar_cursor_moved(t: &IpynbTab) {
         if let Some(tb) = weak.upgrade() {
             tb.cursor_source.take();
             if let (Some(_), Some(p)) = (tb.tab(), tb.pane()) {
-                // SAFETY: a live pane
-                unsafe {
-                    if outline_pane_has_focus(p) == 0 {
-                        outline_pane_follow_cursor(p);
-                    }
+                if !p.has_focus() {
+                    p.follow_cursor();
                 }
             }
         }
@@ -242,7 +228,7 @@ pub fn ipynb_tagbar_cursor_moved(t: &IpynbTab) {
 pub fn ipynb_tagbar_wrap(t: &IpynbTab, content: &gtk4::Widget) -> gtk4::Widget {
     let tb = Rc::new(IpynbTagbar {
         tab: RefCell::new(t.weak()),
-        pane: Cell::new(null_mut()),
+        pane: RefCell::new(None),
         paned: glib::WeakRef::new(),
         entries: RefCell::new(None),
         refresh_source: RefCell::new(None),
@@ -251,16 +237,14 @@ pub fn ipynb_tagbar_wrap(t: &IpynbTab, content: &gtk4::Widget) -> gtk4::Widget {
         scroll_key: Cell::new(0),
         stale: Cell::new(true),
     });
-    // SAFETY: a live widget; the application's width (step 6: still raw),
-    // alive as long as the pane; the tagbar handed as the callbacks' data
-    // lives as long as the pane's widget (which owns it, below); the
-    // GtkPaned returned (floating) owned from here
-    let paned: gtk4::Widget = unsafe {
-        let pane = outline_pane_new(content.to_glib_none().0, &mut (*t.app()).editor_tagbar_width,
-                                    tr_static("Reading the headings…"), &CALLBACKS, Rc::as_ptr(&tb).cast_mut().cast());
-        tb.pane.set(pane);
-        from_glib_none(outline_pane_widget(pane))
-    };
+    let app = t.app();
+    // SAFETY (the width closures): the application (step 6: still raw)
+    // outlives its tabs
+    let (pane, paned) = OutlinePane::new(content, move || unsafe { (*app).editor_tagbar_width },
+                                         move |w| unsafe { (*app).editor_tagbar_width = w },
+                                         &tr("Reading the headings…").to_string_lossy(), callbacks(&tb));
+    tb.pane.replace(Some(pane));
+    let paned = paned.upcast::<gtk4::Widget>();
     tb.paned.set(Some(&paned));
     let any: Rc<dyn std::any::Any> = tb.clone();
     t.tagbar.replace(Some(Rc::downgrade(&any)));
@@ -273,8 +257,7 @@ pub fn ipynb_tagbar_release(t: &IpynbTab) {
     let Some(tb) = tagbar_of(t) else { return };
     tb.clear_sources();
     if let Some(p) = tb.pane() {
-        // SAFETY: a live pane
-        unsafe { outline_pane_detach(p) };
+        p.detach();
     }
     tb.tab.replace(Weak::new());
     t.tagbar.replace(None);
@@ -288,14 +271,12 @@ pub fn ipynb_tagbar_set_shown(t: &IpynbTab, shown: Gboolean) {
     if on == tb.shown() {
         return;
     }
-    // SAFETY: a live pane
-    unsafe { outline_pane_set_shown(p, shown) };
+    p.set_shown(on);
     if on && (tb.entries.borrow().is_none() || tb.stale.get()) {
         refresh_now(&tb);
     }
     if on {
-        // SAFETY: a live pane
-        unsafe { outline_pane_follow_cursor(p) };
+        p.follow_cursor();
     }
 }
 
@@ -312,8 +293,7 @@ pub fn ipynb_tagbar_toggle(t: &IpynbTab) {
     ipynb_tagbar_set_shown(t, show as Gboolean);
     if show {
         if let Some(p) = tagbar_of(t).and_then(|tb| tb.pane()) {
-            // SAFETY: a live pane
-            unsafe { outline_pane_focus(p) };
+            p.focus();
         }
     } else {
         ipynb_tab_focus_cell(t, t.current.get());
@@ -323,8 +303,8 @@ pub fn ipynb_tagbar_toggle(t: &IpynbTab) {
 /// The tagbar's list while shown, else NULL (held by the pane)
 pub fn ipynb_tagbar_list(t: &IpynbTab) -> *mut Widget {
     match tagbar_of(t).filter(|tb| tb.shown()).and_then(|tb| tb.pane()) {
-        // SAFETY: a live pane
-        Some(p) => unsafe { outline_pane_list(p) },
+        // held by the pane
+        Some(p) => p.list().upcast_ref::<gtk4::Widget>().as_ptr(),
         None => null_mut(),
     }
 }

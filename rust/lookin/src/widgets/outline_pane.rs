@@ -5,37 +5,32 @@
 //! its cursor; the pane builds the tree, keeps the rows the user collapsed,
 //! follows the cursor and calls back to go to an entry. The list takes the
 //! navigation keys of the owner's mode, and searches the names in a bar
-//! (outline_search.rs).
+//! (outline_keys.rs).
 //!
-//! Written on the C API of GTK, as the C was; a row's item is a GObject
-//! type of its own (OutlineItem), its data read through a raw pointer.
+//! The pane is an `OutlinePane` (a shared handle on its state); its
+//! GtkPaned holds the state too, so the pane lives as long as its widget.
+//! A row's item is a GObject type of its own (OutlineItem).
+
+#![forbid(unsafe_code)]
 
 use super::outline_keys::{on_list_focus_enter, on_list_key, on_search_changed, on_search_key, search_close};
 use crate::code::code_outline_tree::{code_outline_entry_at_line, code_outline_group_label, code_outline_tree,
                                      CodeOutlineEntry, CodeOutlineNode};
 use crate::code::code_symbol::code_symbol_kind_name;
 use crate::explorer::nav_keys;
-use crate::gettext::{tr, tr_static};
-use crate::theme::icons::{icon_button_new, icon_button_set_content};
-use crate::widgets::panels::paned_use_thin_handle;
-use gtk4::ffi as gtk;
-use gtk4::gdk::ffi as gdk;
-use gtk4::gio::ffi as gio;
-use gtk4::glib;
-use gtk4::glib::ffi as gffi;
-use gtk4::glib::gobject_ffi as gobject;
-use gtk4::glib::translate::{from_glib_borrow, Borrowed, IntoGlib, IntoGlibPtr};
-use gtk4::glib::prelude::*;
-use gtk4::glib::subclass::prelude::*;
-use std::cell::UnsafeCell;
-use std::rc::Rc;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::null_mut;
-
-type Widget = gtk::GtkWidget;
-type Gboolean = gffi::gboolean;
-const TRUE: Gboolean = 1;
-const FALSE: Gboolean = 0;
+use crate::gettext::tr;
+use crate::gtk_glue::{rust_data, set_rust_data};
+use crate::theme::icons::{icon_button, icon_button_content};
+use crate::widgets::panels::use_thin_handle;
+use gtk4 as gtk;
+use gtk4::gio;
+use gtk4::glib::{self, translate::IntoGlib, SourceId};
+use gtk4::prelude::*;
+use gtk4::subclass::prelude::*;
+use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::HashSet;
+use std::ffi::c_int;
+use std::rc::{Rc, Weak};
 
 const DEFAULT_WIDTH: c_int = 180;
 const MIN_WIDTH: c_int = 120;
@@ -60,37 +55,17 @@ const SYM_REFERENCE: c_int = 11;
 
 // --- One row: a group of symbols or an entry -------------------------------
 
+#[derive(Default)]
 pub(super) struct ItemData {
-    pub name: *mut c_char,
-    pub detail: *mut c_char, // or NULL
-    pub key: *mut c_char,    // path of names, to keep a row collapsed across refreshes
+    pub name: String,
+    pub detail: Option<String>,
+    pub key: String, // path of names, to keep a row collapsed across refreshes
     pub group: bool,
     pub kind: c_int,  // of the symbol, or of a group's symbols
     pub level: c_int, // heading level, 0 for a symbol
     pub declaration: bool,
-    pub entry: c_int,                   // index in the entries, -1 for a group
-    pub children: *mut gio::GListStore, // OutlineItem*, or NULL
-}
-
-impl Default for ItemData {
-    fn default() -> Self {
-        ItemData { name: null_mut(), detail: null_mut(), key: null_mut(), group: false, kind: 0, level: 0,
-                   declaration: false, entry: -1, children: null_mut() }
-    }
-}
-
-impl Drop for ItemData {
-    fn drop(&mut self) {
-        // SAFETY: strings of g_strdup(), a reference to the store
-        unsafe {
-            gffi::g_free(self.name.cast());
-            gffi::g_free(self.detail.cast());
-            gffi::g_free(self.key.cast());
-            if !self.children.is_null() {
-                gobject::g_object_unref(self.children.cast());
-            }
-        }
-    }
+    pub entry: c_int,                      // index in the entries, -1 for a group
+    pub children: Option<gio::ListStore>, // OutlineItem
 }
 
 mod imp {
@@ -98,7 +73,7 @@ mod imp {
 
     #[derive(Default)]
     pub struct OutlineItem {
-        pub(in crate::widgets) d: UnsafeCell<ItemData>,
+        pub(super) d: OnceCell<ItemData>,
     }
 
     #[glib::object_subclass]
@@ -115,297 +90,254 @@ glib::wrapper! {
     pub struct OutlineItem(ObjectSubclass<imp::OutlineItem>);
 }
 
-/// An OutlineItem as a pointer (a reference held by its owner)
-pub(super) type Item = *mut gobject::GObject;
-
-/// The data of an item (alive as long as it)
-pub(super) unsafe fn item_of(it: Item) -> *mut ItemData {
-    let obj: Borrowed<OutlineItem> = from_glib_borrow(it as *mut <OutlineItem as ObjectType>::GlibType);
-    obj.imp().d.get()
-}
-
-fn item_type() -> gffi::GType {
-    OutlineItem::static_type().into_glib()
-}
-
-unsafe fn store_of(nodes: &[CodeOutlineNode], entries: &[CodeOutlineEntry], parent_key: &CStr) -> *mut gio::GListStore {
-    let store = gio::g_list_store_new(item_type());
-    for node in nodes {
+impl OutlineItem {
+    fn new(d: ItemData) -> Self {
         let obj: OutlineItem = glib::Object::new();
-        let it: Item = IntoGlibPtr::<*mut <OutlineItem as ObjectType>::GlibType>::into_glib_ptr(obj).cast();
-        let d = &mut *item_of(it);
+        let _ = obj.imp().d.set(d);
+        obj
+    }
+
+    /// The data of the item (set when it is made)
+    pub(super) fn data(&self) -> &ItemData {
+        self.imp().d.get_or_init(ItemData::default)
+    }
+}
+
+fn store_of(nodes: &[CodeOutlineNode], entries: &[CodeOutlineEntry], parent_key: &str) -> gio::ListStore {
+    let store = gio::ListStore::new::<OutlineItem>();
+    for node in nodes {
+        let mut d = ItemData { entry: -1, ..Default::default() };
         if node.entry < 0 {
             d.group = true;
             d.kind = node.group;
-            d.name = gffi::g_strdup(code_outline_group_label(node.group).as_ptr());
+            d.name = code_outline_group_label(node.group).to_string_lossy().into_owned();
         } else {
             let e = &entries[node.entry as usize];
-            d.name = crate::glib::strdup(e.name.as_bytes());
-            d.detail = e.detail.as_ref().map_or(null_mut(), |s| crate::glib::strdup(s.as_bytes()));
+            d.name = e.name.clone();
+            d.detail = e.detail.clone();
             d.kind = e.kind;
             d.level = e.level;
             d.declaration = e.declaration;
             d.entry = node.entry;
         }
-        let mut key = parent_key.to_bytes().to_vec();
-        key.push(b'/');
-        if d.group {
-            key.push(b'=');
-        }
-        if !d.name.is_null() {
-            key.extend_from_slice(CStr::from_ptr(d.name).to_bytes());
-        } else {
-            key.extend_from_slice(b"(null)");
-        }
-        let key = std::ffi::CString::new(key).unwrap_or_default();
-        d.key = gffi::g_strdup(key.as_ptr());
+        d.key = format!("{parent_key}/{}{}", if d.group { "=" } else { "" }, d.name);
         if !node.children.is_empty() {
-            d.children = store_of(&node.children, entries, &key);
+            d.children = Some(store_of(&node.children, entries, &d.key));
         }
-        gio::g_list_store_append(store, it.cast());
-        gobject::g_object_unref(it.cast());
+        store.append(&OutlineItem::new(d));
     }
     store
 }
 
-unsafe extern "C" fn create_children(item: *mut gobject::GObject, _data: *mut c_void) -> *mut gio::GListModel {
-    let d = &*item_of(item);
-    if d.children.is_null() {
-        null_mut()
-    } else {
-        gobject::g_object_ref(d.children.cast()).cast()
-    }
+/// The item of a row of the tree
+pub(super) fn row_item(row: &gtk::TreeListRow) -> Option<OutlineItem> {
+    row.item().and_downcast::<OutlineItem>()
 }
 
 // --- State -----------------------------------------------------------------
 
-/// OutlinePaneCallbacks
-#[repr(C)]
-#[derive(Clone, Copy)]
+/// What the pane asks its owner (each one optional)
+#[derive(Default)]
 pub struct OutlinePaneCallbacks {
-    pub go_to: Option<unsafe extern "C" fn(*mut c_void, *const CodeOutlineEntry)>,
-    pub cursor_line: Option<unsafe extern "C" fn(*mut c_void) -> c_int>,
-    pub escape: Option<unsafe extern "C" fn(*mut c_void)>,
-    pub close: Option<unsafe extern "C" fn(*mut c_void)>,
-    pub nav_style: Option<unsafe extern "C" fn(*mut c_void) -> c_int>,
-    pub panel_action: Option<unsafe extern "C" fn(*mut c_void, c_int)>,
-    pub sort_changed: Option<unsafe extern "C" fn(*mut c_void)>,
+    /// Go to an entry (Enter or a click on its row)
+    pub go_to: Option<Box<dyn Fn(&CodeOutlineEntry)>>,
+    /// The line of the owner's cursor (-1: before every entry)
+    pub cursor_line: Option<Box<dyn Fn() -> c_int>>,
+    /// Escape in the list: back to the content
+    pub escape: Option<Box<dyn Fn()>>,
+    /// Hide the tagbar (q, the close button)
+    pub close: Option<Box<dyn Fn()>>,
+    /// The NavStyle whose keys the list takes
+    pub nav_style: Option<Box<dyn Fn() -> c_int>>,
+    /// A panel key of the mode (NavAction: next / previous panel or tab...)
+    pub panel_action: Option<Box<dyn Fn(c_int)>>,
+    /// The sort changed (s, the sort button)
+    pub sort_changed: Option<Box<dyn Fn()>>,
 }
 
-pub struct Pane {
-    pub(super) cb: OutlinePaneCallbacks,
-    pub(super) data: *mut c_void,
-    pub(super) detached: bool,
-    width: *mut c_int,
-    paned: *mut Widget,
-    panel: *mut Widget,
-    title: *mut Widget,
-    pub(super) sort_button: *mut Widget,
-    collapse_button: *mut Widget,
-    collapse_shown: bool, // the collapse button shows "Collapse All"
-    collapse_idle: c_uint, // pending update of the collapse button
-    stack: *mut Widget,   // "list" or "empty"
-    empty: *mut Widget,
-    pub(super) list: *mut Widget,
-    pub(super) selection: *mut gtk::GtkSingleSelection,
-    pub(super) tree: *mut gtk::GtkTreeListModel,
-    pub(super) entries: Option<Rc<Vec<CodeOutlineEntry>>>, // the entries of the rows, None before the first outline
-    jumped: c_int,                 // entry last gone to
-    sort: c_int,
-    collapsed: *mut gffi::GHashTable, // keys of the rows the user collapsed
-    placing: bool,                    // the paned position is being set by the code
-    pub(super) prefix: c_int,                    // Vim g / z / Ctrl+W, Emacs C-x typed in the list
-    pub(super) recenter_step: usize,             // Emacs C-l: center, top, bottom in turn
-    pub(super) search_bar: *mut Widget, // at the bottom, shown while searching
-    pub(super) search_prompt: *mut Widget,
-    pub(super) search_entry: *mut Widget,
-    pub(super) search_echo: *mut Widget,
-    pub(super) search_style: c_int, // of the open search
-    pub(super) search_backward: bool,
-    pub(super) search_setting: bool,  // the entry text is being set by the code
-    pub(super) search_term: *mut c_char, // last text searched, or NULL
-    pub(super) search_origin: Item,   // selected when the search started (referenced), or NULL
+pub(super) struct Inner {
+    cb: RefCell<Option<Rc<OutlinePaneCallbacks>>>, // None once detached
+    pub(super) detached: Cell<bool>,
+    get_width: Box<dyn Fn() -> c_int>,
+    set_width: Box<dyn Fn(c_int)>,
+    paned: glib::WeakRef<gtk::Paned>, // it holds the state
+    panel: gtk::Box,
+    title: gtk::Label,
+    pub(super) sort_button: gtk::Button,
+    collapse_button: gtk::Button,
+    collapse_shown: Cell<bool>,                 // the collapse button shows "Collapse All"
+    collapse_idle: RefCell<Option<SourceId>>,   // pending update of the collapse button
+    stack: gtk::Stack,                          // "list" or "empty"
+    empty: gtk::Label,
+    pub(super) list: gtk::ListView,
+    pub(super) selection: gtk::SingleSelection,
+    tree: RefCell<Option<gtk::TreeListModel>>,
+    pub(super) entries: RefCell<Option<Rc<Vec<CodeOutlineEntry>>>>, // the entries of the rows, None before the first outline
+    jumped: Cell<c_int>,                                              // entry last gone to
+    sort: Cell<c_int>,
+    collapsed: RefCell<HashSet<String>>, // keys of the rows the user collapsed
+    placing: Cell<bool>,                 // the paned position is being set by the code
+    pub(super) prefix: Cell<c_int>,      // Vim g / z / Ctrl+W, Emacs C-x typed in the list
+    pub(super) recenter_step: Cell<usize>, // Emacs C-l: center, top, bottom in turn
+    pub(super) search_bar: gtk::Box,     // at the bottom, shown while searching
+    pub(super) search_prompt: gtk::Label,
+    pub(super) search_entry: gtk::Entry,
+    pub(super) search_echo: gtk::Label,
+    pub(super) search_style: Cell<c_int>, // of the open search
+    pub(super) search_backward: Cell<bool>,
+    pub(super) search_setting: Cell<bool>, // the entry text is being set by the code
+    pub(super) search_term: RefCell<Option<String>>, // last text searched
+    pub(super) search_origin: RefCell<Option<OutlineItem>>, // selected when the search started
 }
 
-pub(super) type P = *mut Pane;
-
-unsafe extern "C" fn pane_free(data: *mut c_void) {
-    let p = data as P;
-    if (*p).collapse_idle != 0 {
-        gffi::g_source_remove((*p).collapse_idle);
-    }
-    // The search bar may be in the owner's command line (referenced)
-    let bar_parent = gtk::gtk_widget_get_parent((*p).search_bar);
-    if !bar_parent.is_null() && bar_parent != (*p).panel {
-        gtk::gtk_box_remove(bar_parent.cast(), (*p).search_bar);
-    }
-    gobject::g_object_unref((*p).search_bar.cast());
-    if !(*p).tree.is_null() {
-        gobject::g_object_unref((*p).tree.cast());
-    }
-    gffi::g_hash_table_unref((*p).collapsed);
-    gffi::g_free((*p).search_term.cast());
-    if !(*p).search_origin.is_null() {
-        gobject::g_object_unref((*p).search_origin.cast());
-    }
-    drop(Box::from_raw(p));
-}
-
-unsafe fn pane_width(p: P) -> c_int {
-    if *(*p).width >= MIN_WIDTH {
-        *(*p).width
-    } else {
-        DEFAULT_WIDTH
+impl Drop for Inner {
+    fn drop(&mut self) {
+        if let Some(id) = self.collapse_idle.take() {
+            id.remove();
+        }
+        // The search bar may be in the owner's command line
+        if let Some(parent) = self.search_bar.parent().filter(|p| p != self.panel.upcast_ref::<gtk::Widget>()) {
+            if let Some(b) = parent.downcast_ref::<gtk::Box>() {
+                b.remove(&self.search_bar);
+            }
+        }
     }
 }
 
-unsafe fn connect(object: *mut c_void, signal: &CStr, handler: unsafe extern "C" fn(), data: *mut c_void) {
-    gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(handler), data, None, 0);
+impl Inner {
+    /// The owner's callbacks, None once detached (cloned: no borrow held
+    /// while they run)
+    pub(super) fn callbacks(&self) -> Option<Rc<OutlinePaneCallbacks>> {
+        self.cb.borrow().clone()
+    }
+
+    fn width(&self) -> c_int {
+        let w = (self.get_width)();
+        if w >= MIN_WIDTH {
+            w
+        } else {
+            DEFAULT_WIDTH
+        }
+    }
+
+    pub(super) fn tree(&self) -> Option<gtk::TreeListModel> {
+        self.tree.borrow().clone()
+    }
+
+    fn n_rows(&self) -> u32 {
+        self.tree().map_or(0, |t| t.n_items())
+    }
+
+    pub(super) fn row_at(&self, i: u32) -> Option<gtk::TreeListRow> {
+        self.tree()?.item(i).and_downcast::<gtk::TreeListRow>()
+    }
 }
 
-/// An extern "C" callback of any signature as the GCallback g_signal_connect_data() takes
-macro_rules! callback {
-    ($f:expr, $t:ty) => {
-        std::mem::transmute::<$t, unsafe extern "C" fn()>($f)
-    };
-}
-
-type NotifyHandler = unsafe extern "C" fn(*mut gobject::GObject, *mut gobject::GParamSpec, *mut c_void);
-type ClickedHandler = unsafe extern "C" fn(*mut gtk::GtkButton, *mut c_void);
-type KeyHandler = unsafe extern "C" fn(*mut gtk::GtkEventControllerKey, c_uint, c_uint, c_uint, *mut c_void) -> Gboolean;
+/// A tagbar: a shared handle on its state
+#[derive(Clone)]
+pub struct OutlinePane(Rc<Inner>);
 
 // --- Width: kept when the window is resized --------------------------------
 
 /// The panel cannot shrink, so GTK takes its minimum width off
 /// max-position: the far end of the paned is max-position + that minimum
-unsafe fn paned_end(p: P) -> c_int {
-    let mut max: c_int = 0;
-    gobject::g_object_get((*p).paned.cast(), c"max-position".as_ptr(), &mut max as *mut c_int, null_mut::<c_char>());
+fn paned_end(p: &Inner) -> c_int {
+    let Some(paned) = p.paned.upgrade() else { return 0 };
+    let max: c_int = paned.property("max-position");
     // G_MAXINT until the paned is allocated
     if max <= 0 || max == c_int::MAX {
         return 0;
     }
-    let mut min: c_int = 0;
-    gtk::gtk_widget_measure((*p).panel, gtk::GTK_ORIENTATION_HORIZONTAL, -1, &mut min, null_mut(), null_mut(),
-                            null_mut());
+    let (min, _, _, _) = p.panel.measure(gtk::Orientation::Horizontal, -1);
     max + min
 }
 
-unsafe fn place_handle(p: P) {
-    if gtk::gtk_widget_get_visible((*p).panel) == FALSE {
+fn place_handle(p: &Inner) {
+    if !p.panel.is_visible() {
         return;
     }
     let end = paned_end(p);
     if end <= 0 {
         return;
     }
-    (*p).placing = true;
-    gtk::gtk_paned_set_position((*p).paned.cast(), (end - pane_width(p)).max(0));
-    (*p).placing = false;
+    let Some(paned) = p.paned.upgrade() else { return };
+    p.placing.set(true);
+    paned.set_position((end - p.width()).max(0));
+    p.placing.set(false);
 }
 
-unsafe extern "C" fn on_max_position(_obj: *mut gobject::GObject, _pspec: *mut gobject::GParamSpec, data: *mut c_void) {
-    place_handle(data as P);
-}
-
-unsafe extern "C" fn on_position(obj: *mut gobject::GObject, _pspec: *mut gobject::GParamSpec, data: *mut c_void) {
-    let p = data as P;
-    if (*p).placing || gtk::gtk_widget_get_visible((*p).panel) == FALSE || gtk::gtk_widget_get_mapped((*p).paned) == FALSE
-    {
+fn on_position(p: &Inner, paned: &gtk::Paned) {
+    if p.placing.get() || !p.panel.is_visible() || !paned.is_mapped() {
         return;
     }
-    let mut set: Gboolean = FALSE;
-    gobject::g_object_get(obj, c"position-set".as_ptr(), &mut set as *mut Gboolean, null_mut::<c_char>());
     // Before the first place_handle(), GTK picks a position of its own
-    if set == FALSE {
+    if !paned.is_position_set() {
         return;
     }
     let end = paned_end(p);
-    let width = end - gtk::gtk_paned_get_position(obj.cast());
+    let width = end - paned.position();
     if end > 0 && width >= MIN_WIDTH {
-        *(*p).width = width;
+        (p.set_width)(width);
     }
 }
 
 // --- Outline ---------------------------------------------------------------
 
-unsafe fn rows(p: P) -> *mut gio::GListModel {
-    (*p).tree.cast()
-}
-
-unsafe fn n_rows(p: P) -> c_uint {
-    gio::g_list_model_get_n_items(rows(p))
-}
-
-pub(super) unsafe fn row_at(p: P, i: c_uint) -> *mut gtk::GtkTreeListRow {
-    gio::g_list_model_get_item(rows(p), i).cast()
-}
-
-
 /// Select the row of the entry the owner's cursor is in (none when it is
 /// hidden in a collapsed row)
-///
-/// # Safety
-/// `p` is NULL or a live pane.
-pub unsafe extern "C" fn outline_pane_follow_cursor(p: P) {
-    if p.is_null() || (*p).detached || (*p).tree.is_null() {
+fn follow_cursor(p: &Inner) {
+    if p.detached.get() || p.tree.borrow().is_none() {
         return;
     }
-    let Some(entries) = (*p).entries.clone() else { return };
-    let line = match (*p).cb.cursor_line {
-        Some(f) => f((*p).data),
+    let Some(entries) = p.entries.borrow().clone() else { return };
+    let line = match p.callbacks().and_then(|cb| cb.cursor_line.as_ref().map(|f| f())) {
+        Some(l) => l,
         None => -1,
     };
     let mut entry = code_outline_entry_at_line(&entries, line);
     // Several entries on one line: the one gone to, not the last one
-    if entry >= 0 && (*p).jumped >= 0 && ((*p).jumped as usize) < entries.len() {
+    let jumped = p.jumped.get();
+    if entry >= 0 && jumped >= 0 && (jumped as usize) < entries.len() {
         let at = &entries[entry as usize];
-        let gone = &entries[(*p).jumped as usize];
+        let gone = &entries[jumped as usize];
         if gone.line == at.line {
-            entry = (*p).jumped;
+            entry = jumped;
         }
     }
-    let n = n_rows(p);
-    let mut found = gtk::GTK_INVALID_LIST_POSITION;
+    let n = p.n_rows();
+    let mut found = gtk::INVALID_LIST_POSITION;
     let mut i = 0;
-    while entry >= 0 && i < n && found == gtk::GTK_INVALID_LIST_POSITION {
-        let row = row_at(p, i);
-        let it = gtk::gtk_tree_list_row_get_item(row) as Item;
-        if (*item_of(it)).entry == entry {
+    while entry >= 0 && i < n && found == gtk::INVALID_LIST_POSITION {
+        if p.row_at(i).and_then(|r| row_item(&r)).is_some_and(|it| it.data().entry == entry) {
             found = i;
         }
-        gobject::g_object_unref(it.cast());
-        gobject::g_object_unref(row.cast());
         i += 1;
     }
-    if found == gtk::gtk_single_selection_get_selected((*p).selection) {
+    if found == p.selection.selected() {
         return;
     }
-    gtk::gtk_single_selection_set_selected((*p).selection, found);
-    if found != gtk::GTK_INVALID_LIST_POSITION {
-        gtk::gtk_list_view_scroll_to((*p).list.cast(), found, gtk::GTK_LIST_SCROLL_NONE, null_mut());
+    p.selection.set_selected(found);
+    if found != gtk::INVALID_LIST_POSITION {
+        p.list.scroll_to(found, gtk::ListScrollFlags::NONE, None);
     }
 }
 
 // --- Collapse / expand all -------------------------------------------------
 
 /// Whether a row can be expanded; whether one is expanded
-unsafe fn scan_expanders(p: P) -> (bool, bool) {
+fn scan_expanders(p: &Inner) -> (bool, bool) {
     let (mut expandable, mut expanded) = (false, false);
-    if (*p).tree.is_null() {
-        return (false, false);
-    }
-    let n = n_rows(p);
+    let n = p.n_rows();
     let mut i = 0;
     while i < n && !expanded {
-        let row = row_at(p, i);
-        if gtk::gtk_tree_list_row_is_expandable(row) != FALSE {
-            expandable = true;
-            if gtk::gtk_tree_list_row_get_expanded(row) != FALSE {
-                expanded = true;
+        if let Some(row) = p.row_at(i) {
+            if row.is_expandable() {
+                expandable = true;
+                if row.is_expanded() {
+                    expanded = true;
+                }
             }
         }
-        gobject::g_object_unref(row.cast());
         i += 1;
     }
     (expandable, expanded)
@@ -413,348 +345,264 @@ unsafe fn scan_expanders(p: P) -> (bool, bool) {
 
 /// The button shows what a click does: pan-up "Collapse All" while a row
 /// is expanded, else pan-down "Expand All" (like the explorer toolbars)
-unsafe fn update_collapse_button(p: P) {
+fn update_collapse_button(p: &Inner) {
     let (expandable, expanded) = scan_expanders(p);
-    gtk::gtk_widget_set_sensitive((*p).collapse_button, expandable as Gboolean);
-    if (*p).collapse_shown == expanded && !gtk::gtk_widget_get_tooltip_text((*p).collapse_button).is_null() {
+    p.collapse_button.set_sensitive(expandable);
+    if p.collapse_shown.get() == expanded && p.collapse_button.tooltip_text().is_some() {
         return;
     }
-    (*p).collapse_shown = expanded;
-    icon_button_set_content((*p).collapse_button, if expanded { c"pan-up" } else { c"pan-down" }.as_ptr(),
-                            std::ptr::null());
-    gtk::gtk_widget_set_tooltip_text((*p).collapse_button,
-                                     if expanded { tr_static("Collapse All (c)") } else { tr_static("Expand All (c)") });
+    p.collapse_shown.set(expanded);
+    icon_button_content(&p.collapse_button, if expanded { c"pan-up" } else { c"pan-down" }, None);
+    let tip = if expanded { tr("Collapse All (c)") } else { tr("Expand All (c)") };
+    p.collapse_button.set_tooltip_text(Some(&tip.to_string_lossy()));
 }
 
-unsafe extern "C" fn collapse_button_idle(data: *mut c_void) -> Gboolean {
-    let p = data as P;
-    (*p).collapse_idle = 0;
-    update_collapse_button(p);
-    gffi::G_SOURCE_REMOVE
-}
-
-pub(super) unsafe fn queue_collapse_button(p: P) {
-    if (*p).collapse_idle == 0 {
-        (*p).collapse_idle = gffi::g_idle_add(Some(collapse_button_idle), p.cast());
+pub(super) fn queue_collapse_button(p: &Rc<Inner>) {
+    if p.collapse_idle.borrow().is_some() {
+        return;
     }
+    let weak = Rc::downgrade(p);
+    let id = glib::idle_add_local(move || {
+        if let Some(p) = weak.upgrade() {
+            p.collapse_idle.take();
+            update_collapse_button(&p);
+        }
+        glib::ControlFlow::Break
+    });
+    p.collapse_idle.replace(Some(id));
 }
 
-unsafe fn remember(p: P, it: Item, expanded: bool) {
-    let key = (*item_of(it)).key;
+fn remember(p: &Inner, it: &OutlineItem, expanded: bool) {
+    let key = &it.data().key;
     if expanded {
-        gffi::g_hash_table_remove((*p).collapsed, key.cast());
+        p.collapsed.borrow_mut().remove(key);
     } else {
-        gffi::g_hash_table_add((*p).collapsed, gffi::g_strdup(key).cast());
+        p.collapsed.borrow_mut().insert(key.clone());
     }
 }
 
 /// Expand or collapse a row and remember it (on_row_expanded() only
 /// watches the rows shown so far)
-pub(super) unsafe fn set_row_expanded(p: P, row: *mut gtk::GtkTreeListRow, expanded: bool) {
-    let it = gtk::gtk_tree_list_row_get_item(row) as Item;
-    if it.is_null() {
-        return;
-    }
-    remember(p, it, expanded);
-    gobject::g_object_unref(it.cast());
-    gtk::gtk_tree_list_row_set_expanded(row, expanded as Gboolean);
+pub(super) fn set_row_expanded(p: &Inner, row: &gtk::TreeListRow, expanded: bool) {
+    let Some(it) = row_item(row) else { return };
+    remember(p, &it, expanded);
+    row.set_expanded(expanded);
 }
 
 /// Collapse every row if one is expanded, else expand them all. Collapsing
 /// runs from the end (a collapsed row only hides the rows after it) and
 /// expanding from the start (the new children come next), so every level
 /// is reached.
-pub(super) unsafe fn toggle_collapse_all(p: P) {
+pub(super) fn toggle_collapse_all(p: &Inner) {
     let (expandable, expanded) = scan_expanders(p);
     if !expandable {
         return;
     }
     if expanded {
-        let mut i = n_rows(p);
+        let mut i = p.n_rows();
         while i > 0 {
-            let row = row_at(p, i - 1);
-            if !row.is_null() {
-                if gtk::gtk_tree_list_row_get_expanded(row) != FALSE {
-                    set_row_expanded(p, row, false);
+            if let Some(row) = p.row_at(i - 1) {
+                if row.is_expanded() {
+                    set_row_expanded(p, &row, false);
                 }
-                gobject::g_object_unref(row.cast());
             }
             i -= 1;
         }
     } else {
         let mut i = 0;
-        while i < n_rows(p) {
-            let row = row_at(p, i);
-            if gtk::gtk_tree_list_row_is_expandable(row) != FALSE {
-                set_row_expanded(p, row, true);
+        while i < p.n_rows() {
+            if let Some(row) = p.row_at(i).filter(|r| r.is_expandable()) {
+                set_row_expanded(p, &row, true);
             }
-            gobject::g_object_unref(row.cast());
             i += 1;
         }
     }
     update_collapse_button(p);
 }
 
-unsafe fn collapse_remembered(p: P) {
+fn collapse_remembered(p: &Inner) {
     let mut i = 0;
-    while i < n_rows(p) {
-        let row = row_at(p, i);
-        let it = gtk::gtk_tree_list_row_get_item(row) as Item;
-        let d = &*item_of(it);
-        if !d.children.is_null() && gffi::g_hash_table_contains((*p).collapsed, d.key.cast()) != FALSE {
-            gtk::gtk_tree_list_row_set_expanded(row, FALSE);
+    while i < p.n_rows() {
+        if let Some(row) = p.row_at(i) {
+            let collapse = row_item(&row).is_some_and(|it| {
+                let d = it.data();
+                d.children.is_some() && p.collapsed.borrow().contains(&d.key)
+            });
+            if collapse {
+                row.set_expanded(false);
+            }
         }
-        gobject::g_object_unref(it.cast());
-        gobject::g_object_unref(row.cast());
         i += 1;
     }
 }
 
-unsafe fn rebuild(p: P) {
-    let Some(entries) = (*p).entries.clone() else { return };
-    let roots = code_outline_tree(&entries, (*p).sort);
-    let store = store_of(&roots, &entries, c"");
-    if !(*p).tree.is_null() {
-        gobject::g_object_unref((*p).tree.cast());
-    }
-    // The tree takes the store (transfer full)
-    (*p).tree = gtk::gtk_tree_list_model_new(store.cast(), FALSE, TRUE, Some(create_children), null_mut(), None);
+fn rebuild(p: &Inner) {
+    let Some(entries) = p.entries.borrow().clone() else { return };
+    let roots = code_outline_tree(&entries, p.sort.get());
+    let store = store_of(&roots, &entries, "");
+    let tree = gtk::TreeListModel::new(store, false, true, |obj| {
+        obj.downcast_ref::<OutlineItem>().and_then(|it| it.data().children.clone()).map(|s| s.upcast())
+    });
+    p.tree.replace(Some(tree.clone()));
     collapse_remembered(p);
-    gtk::gtk_single_selection_set_model((*p).selection, (*p).tree.cast());
-    gtk::gtk_single_selection_set_selected((*p).selection, gtk::GTK_INVALID_LIST_POSITION);
-    outline_pane_follow_cursor(p);
+    p.selection.set_model(Some(&tree));
+    p.selection.set_selected(gtk::INVALID_LIST_POSITION);
+    follow_cursor(p);
     update_collapse_button(p);
-}
-
-/// Show the outline: entries (sorted by line, shared) are headings (title
-/// "Headings", no sort button) or symbols read by source (the tooltip of
-/// the title)
-///
-/// # Safety
-/// `p` is a live pane, `source` NULL or a C string.
-pub unsafe fn outline_pane_set_entries(p: P, entries: Rc<Vec<CodeOutlineEntry>>, headings: Gboolean, source: *const c_char) {
-    let headings = headings != FALSE;
-    let any = !entries.is_empty();
-    (*p).entries = Some(entries);
-    (*p).jumped = -1;
-    gtk::gtk_label_set_text((*p).title.cast(), if headings { tr_static("Headings") } else { tr_static("Symbols") });
-    // The scanner name is a tooltip so the header stays narrow
-    gtk::gtk_widget_set_tooltip_text((*p).title, if headings { std::ptr::null() } else { source });
-    gtk::gtk_widget_set_visible((*p).sort_button, (!headings) as Gboolean);
-    gtk::gtk_label_set_text((*p).empty.cast(),
-                            if headings { tr_static("No headings in this file") } else { tr_static("No symbols in this file") });
-    gtk::gtk_stack_set_visible_child_name((*p).stack.cast(),
-                                          if any { c"list" } else { c"empty" }.as_ptr());
-    rebuild(p);
-}
-
-/// TRUE once entries were given
-///
-/// # Safety
-/// `p` is a live pane.
-pub unsafe extern "C" fn outline_pane_has_entries(p: P) -> Gboolean {
-    (*p).entries.is_some() as Gboolean
 }
 
 // --- Rows ------------------------------------------------------------------
 
 /// CSS class of a name (colours in theme.c, so they follow theme changes)
-fn name_class(d: &ItemData) -> &'static CStr {
+fn name_class(d: &ItemData) -> &'static str {
     if d.group || d.level > 0 {
-        return c"tagbar-strong";
+        return "tagbar-strong";
     }
     match d.kind {
-        SYM_FUNCTION | SYM_METHOD => c"tagbar-function",
-        SYM_TYPE | SYM_CLASS => c"tagbar-type",
-        SYM_MACRO | SYM_LABEL | SYM_CONSTANT => c"tagbar-constant",
-        SYM_VARIABLE | SYM_FIELD => c"tagbar-variable",
-        SYM_MODULE | SYM_REFERENCE | SYM_TARGET => c"tagbar-keyword",
-        _ => c"tagbar-plain",
+        SYM_FUNCTION | SYM_METHOD => "tagbar-function",
+        SYM_TYPE | SYM_CLASS => "tagbar-type",
+        SYM_MACRO | SYM_LABEL | SYM_CONSTANT => "tagbar-constant",
+        SYM_VARIABLE | SYM_FIELD => "tagbar-variable",
+        SYM_MODULE | SYM_REFERENCE | SYM_TARGET => "tagbar-keyword",
+        _ => "tagbar-plain",
     }
 }
 
 /// Enter on a row, or a click: go to the entry, open or close a group
-unsafe fn activate_row(p: P, row: *mut gtk::GtkTreeListRow) {
-    let it = gtk::gtk_tree_list_row_get_item(row) as Item;
-    let d = &*item_of(it);
+fn activate_row(p: &Inner, row: &gtk::TreeListRow) {
+    let Some(it) = row_item(row) else { return };
+    let d = it.data();
     if d.group {
-        gtk::gtk_tree_list_row_set_expanded(row, (gtk::gtk_tree_list_row_get_expanded(row) == FALSE) as Gboolean);
-    } else if let Some(entries) = (*p).entries.clone().filter(|e| !(*p).detached && d.entry >= 0 && (d.entry as usize) < e.len()) {
-        (*p).jumped = d.entry;
-        if let Some(f) = (*p).cb.go_to {
+        row.set_expanded(!row.is_expanded());
+        return;
+    }
+    let entries = p.entries.borrow().clone();
+    if let Some(entries) = entries.filter(|e| !p.detached.get() && d.entry >= 0 && (d.entry as usize) < e.len()) {
+        p.jumped.set(d.entry);
+        if let Some(f) = p.callbacks().as_ref().and_then(|cb| cb.go_to.as_ref()) {
             // The entries kept alive while the owner goes there
-            f((*p).data, &entries[d.entry as usize]);
+            f(&entries[d.entry as usize]);
         }
     }
-    gobject::g_object_unref(it.cast());
 }
 
-unsafe extern "C" fn on_activate(_view: *mut gtk::GtkListView, position: c_uint, data: *mut c_void) {
-    let p = data as P;
-    if (*p).tree.is_null() {
-        return;
-    }
-    let row = row_at(p, position);
-    if row.is_null() {
-        return;
-    }
-    activate_row(p, row);
-    gobject::g_object_unref(row.cast());
-}
-
-unsafe extern "C" fn on_row_click(gesture: *mut gtk::GtkGestureClick, _n: c_int, _x: f64, _y: f64, data: *mut c_void) {
-    let p = data as P;
-    let bx = gtk::gtk_event_controller_get_widget(gesture.cast());
-    let row = gobject::g_object_get_data(bx.cast(), c"outline-row".as_ptr()) as *mut gtk::GtkTreeListRow;
-    if !row.is_null() {
-        activate_row(p, row);
-    }
-}
-
-unsafe extern "C" fn on_row_expanded(obj: *mut gobject::GObject, _pspec: *mut gobject::GParamSpec, data: *mut c_void) {
-    let p = data as P;
-    let row = obj as *mut gtk::GtkTreeListRow;
-    let it = gtk::gtk_tree_list_row_get_item(row) as Item;
-    if it.is_null() {
-        return;
-    }
-    remember(p, it, gtk::gtk_tree_list_row_get_expanded(row) != FALSE);
-    gobject::g_object_unref(it.cast());
+fn on_row_expanded(p: &Rc<Inner>, row: &gtk::TreeListRow) {
+    let Some(it) = row_item(row) else { return };
+    remember(p, &it, row.is_expanded());
     queue_collapse_button(p);
 }
 
-type FactoryHandler = unsafe extern "C" fn(*mut gtk::GtkSignalListItemFactory, *mut gtk::GtkListItem, *mut c_void);
-
-unsafe fn ellipsized_label() -> *mut Widget {
-    let l = gtk::gtk_label_new(std::ptr::null());
-    gtk::gtk_label_set_xalign(l.cast(), 0.0);
-    gtk::gtk_label_set_ellipsize(l.cast(), gtk4::pango::ffi::PANGO_ELLIPSIZE_END);
+fn ellipsized_label() -> gtk::Label {
+    let l = gtk::Label::new(None);
+    l.set_xalign(0.0);
+    l.set_ellipsize(gtk::pango::EllipsizeMode::End);
     l
 }
 
-unsafe extern "C" fn on_setup(_f: *mut gtk::GtkSignalListItemFactory, item: *mut gtk::GtkListItem, data: *mut c_void) {
-    let expander = gtk::gtk_tree_expander_new();
-    gtk::gtk_tree_expander_set_indent_for_icon(expander.cast(), TRUE);
-    let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 6);
-    let name = ellipsized_label();
-    gtk::gtk_box_append(bx.cast(), name);
+fn on_setup(weak: &Weak<Inner>, item: &gtk::ListItem) {
+    let expander = gtk::TreeExpander::new();
+    expander.set_indent_for_icon(true);
+    let bx = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    bx.append(&ellipsized_label());
     let detail = ellipsized_label();
-    gtk::gtk_widget_set_hexpand(detail, TRUE);
-    gtk::gtk_widget_add_css_class(detail, c"tagbar-detail".as_ptr());
-    gtk::gtk_box_append(bx.cast(), detail);
-    gobject::g_object_set_data(bx.cast(), c"name".as_ptr(), name.cast());
-    gobject::g_object_set_data(bx.cast(), c"detail".as_ptr(), detail.cast());
-    let click = gtk::gtk_gesture_click_new();
-    gtk::gtk_gesture_single_set_button(click.cast(), gdk::GDK_BUTTON_PRIMARY as c_uint);
-    type ReleasedHandler = unsafe extern "C" fn(*mut gtk::GtkGestureClick, c_int, f64, f64, *mut c_void);
-    connect(click.cast(), c"released", callback!(on_row_click, ReleasedHandler), data);
-    gtk::gtk_widget_add_controller(bx, click.cast());
-    gtk::gtk_tree_expander_set_child(expander.cast(), bx);
-    gtk::gtk_list_item_set_child(item, expander);
+    detail.set_hexpand(true);
+    detail.add_css_class("tagbar-detail");
+    bx.append(&detail);
+    let click = gtk::GestureClick::new();
+    click.set_button(gtk::gdk::BUTTON_PRIMARY);
+    let weak = weak.clone();
+    click.connect_released(move |gesture, _, _, _| {
+        let Some(p) = weak.upgrade() else { return };
+        // The row bound to the expander holding the box
+        let row = gesture.widget().and_then(|bx| bx.parent()).and_downcast::<gtk::TreeExpander>()
+                         .and_then(|e| e.list_row());
+        if let Some(row) = row {
+            activate_row(&p, &row);
+        }
+    });
+    bx.add_controller(click);
+    expander.set_child(Some(&bx));
+    item.set_child(Some(&expander));
 }
 
-unsafe extern "C" fn on_bind(_f: *mut gtk::GtkSignalListItemFactory, item: *mut gtk::GtkListItem, data: *mut c_void) {
-    let p = data as P;
-    let row = gtk::gtk_list_item_get_item(item) as *mut gtk::GtkTreeListRow;
-    let expander = gtk::gtk_list_item_get_child(item);
-    gtk::gtk_tree_expander_set_list_row(expander.cast(), row);
-    let bx = gtk::gtk_tree_expander_get_child(expander.cast());
-    gobject::g_object_set_data(bx.cast(), c"outline-row".as_ptr(), row.cast());
-    if gobject::g_object_get_data(row.cast(), c"outline-watched".as_ptr()).is_null() {
-        gobject::g_object_set_data(row.cast(), c"outline-watched".as_ptr(), 1usize as *mut c_void);
-        connect(row.cast(), c"notify::expanded", callback!(on_row_expanded, NotifyHandler), p.cast());
+/// The detail of a symbol: its kind in file order, then "declaration" or
+/// its detail
+fn symbol_detail(p: &Inner, d: &ItemData) -> Option<String> {
+    let kind = (p.sort.get() == BY_LINE).then(|| code_symbol_kind_name(d.kind).to_string_lossy().into_owned());
+    let extra = if d.declaration { Some(tr("declaration").to_string_lossy().into_owned()) } else { d.detail.clone() };
+    match (kind, extra) {
+        (Some(k), Some(e)) => Some(format!("{k} · {e}")),
+        (k, e) => k.or(e),
     }
-    let it = gtk::gtk_tree_list_row_get_item(row) as Item;
-    let d = &*item_of(it);
+}
+
+fn on_bind(p: &Rc<Inner>, item: &gtk::ListItem) {
+    let Some(row) = item.item().and_downcast::<gtk::TreeListRow>() else { return };
+    let Some(expander) = item.child().and_downcast::<gtk::TreeExpander>() else { return };
+    expander.set_list_row(Some(&row));
+    let Some(bx) = expander.child() else { return };
+    if rust_data::<_, ()>(&row, "outline-watched").is_none() {
+        set_rust_data(&row, "outline-watched", Rc::new(()));
+        let weak = Rc::downgrade(p);
+        row.connect_expanded_notify(move |row| {
+            if let Some(p) = weak.upgrade() {
+                on_row_expanded(&p, row);
+            }
+        });
+    }
+    let Some(it) = row_item(&row) else { return };
+    let d = it.data();
     let strong = d.group || (d.level > 0 && d.level <= 2);
-    let name = gobject::g_object_get_data(bx.cast(), c"name".as_ptr()) as *mut Widget;
-    let classes: [*const c_char; 4] = [c"tagbar-name".as_ptr(), name_class(d).as_ptr(),
-                                       if strong { c"tagbar-bold".as_ptr() } else { std::ptr::null() },
-                                       std::ptr::null()];
-    gtk::gtk_widget_set_css_classes(name, classes.as_ptr() as *mut *const c_char);
-    gtk::gtk_label_set_text(name.cast(), d.name);
-    let detail: Option<Vec<u8>> = if d.group {
-        let n = if d.children.is_null() { 0 } else { gio::g_list_model_get_n_items(d.children.cast()) };
-        Some(n.to_string().into_bytes())
+    let Some(name) = bx.first_child().and_downcast::<gtk::Label>() else { return };
+    let mut classes = vec!["tagbar-name", name_class(d)];
+    if strong {
+        classes.push("tagbar-bold");
+    }
+    name.set_css_classes(&classes);
+    name.set_text(&d.name);
+    let detail = if d.group {
+        Some(d.children.as_ref().map_or(0, |c| c.n_items()).to_string())
     } else if d.level > 0 {
         None
     } else {
-        let kind = if (*p).sort == BY_LINE { code_symbol_kind_name(d.kind).as_ptr() } else { std::ptr::null() };
-        let extra = if d.declaration { tr_static("declaration") } else { d.detail as *const c_char };
-        let text = |s: *const c_char| CStr::from_ptr(s).to_bytes().to_vec();
-        match (kind.is_null(), extra.is_null()) {
-            (false, false) => {
-                let mut v = text(kind);
-                v.extend_from_slice(" · ".as_bytes());
-                v.extend_from_slice(&text(extra));
-                Some(v)
-            }
-            (false, true) => Some(text(kind)),
-            (true, false) => Some(text(extra)),
-            (true, true) => None,
-        }
+        symbol_detail(p, d)
     };
-    let detail_label = gobject::g_object_get_data(bx.cast(), c"detail".as_ptr()) as *mut Widget;
-    let detail = std::ffi::CString::new(detail.unwrap_or_default()).unwrap_or_default();
-    gtk::gtk_label_set_text(detail_label.cast(), detail.as_ptr());
-    let tip = if d.group {
-        std::ptr::null()
-    } else if !d.detail.is_null() {
-        d.detail as *const c_char
-    } else {
-        d.name as *const c_char
-    };
-    gtk::gtk_widget_set_tooltip_text(bx, tip);
-    gobject::g_object_unref(it.cast());
+    if let Some(label) = name.next_sibling().and_downcast::<gtk::Label>() {
+        label.set_text(detail.as_deref().unwrap_or(""));
+    }
+    let tip = if d.group { None } else { Some(d.detail.as_deref().unwrap_or(&d.name)) };
+    bx.set_tooltip_text(tip);
 }
 
-unsafe extern "C" fn on_unbind(_f: *mut gtk::GtkSignalListItemFactory, item: *mut gtk::GtkListItem, _data: *mut c_void) {
-    let expander = gtk::gtk_list_item_get_child(item);
-    let bx = gtk::gtk_tree_expander_get_child(expander.cast());
-    gobject::g_object_set_data(bx.cast(), c"outline-row".as_ptr(), null_mut());
-    gtk::gtk_tree_expander_set_list_row(expander.cast(), null_mut());
+fn on_unbind(item: &gtk::ListItem) {
+    if let Some(expander) = item.child().and_downcast::<gtk::TreeExpander>() {
+        expander.set_list_row(None);
+    }
 }
 
 // --- Header and keys -------------------------------------------------------
 
-unsafe fn update_sort_button(p: P) {
-    let by_kind = (*p).sort == BY_KIND;
-    icon_button_set_content((*p).sort_button,
-                            if by_kind { c"view-list-ordered" } else { c"view-list-bullet" }.as_ptr(),
-                            std::ptr::null());
-    gtk::gtk_widget_set_tooltip_text((*p).sort_button,
-                                     if by_kind { tr_static("Sort By Line (s)") } else { tr_static("Group By Kind (s)") });
+fn update_sort_button(p: &Inner) {
+    let by_kind = p.sort.get() == BY_KIND;
+    icon_button_content(&p.sort_button, if by_kind { c"view-list-ordered" } else { c"view-list-bullet" }, None);
+    let tip = if by_kind { tr("Sort By Line (s)") } else { tr("Group By Kind (s)") };
+    p.sort_button.set_tooltip_text(Some(&tip.to_string_lossy()));
 }
 
-pub(super) unsafe fn toggle_sort(p: P) {
-    (*p).sort = if (*p).sort == BY_KIND { BY_LINE } else { BY_KIND };
+pub(super) fn toggle_sort(p: &Inner) {
+    p.sort.set(if p.sort.get() == BY_KIND { BY_LINE } else { BY_KIND });
     update_sort_button(p);
     rebuild(p);
-    if !(*p).detached {
-        if let Some(f) = (*p).cb.sort_changed {
-            f((*p).data);
+    if !p.detached.get() {
+        if let Some(f) = p.callbacks().as_ref().and_then(|cb| cb.sort_changed.as_ref()) {
+            f();
         }
     }
 }
 
-unsafe extern "C" fn on_sort_clicked(_b: *mut gtk::GtkButton, data: *mut c_void) {
-    toggle_sort(data as P);
-}
-
-unsafe extern "C" fn on_collapse_clicked(_b: *mut gtk::GtkButton, data: *mut c_void) {
-    toggle_collapse_all(data as P);
-}
-
-pub(super) unsafe fn call_close(p: P) {
-    if let Some(f) = (*p).cb.close {
-        f((*p).data);
-    }
-}
-
-unsafe extern "C" fn on_close_clicked(_b: *mut gtk::GtkButton, data: *mut c_void) {
-    let p = data as P;
-    if !(*p).detached {
-        call_close(p);
+pub(super) fn call_close(p: &Inner) {
+    if let Some(f) = p.callbacks().as_ref().and_then(|cb| cb.close.as_ref()) {
+        f();
     }
 }
 
@@ -762,309 +610,344 @@ unsafe extern "C" fn on_close_clicked(_b: *mut gtk::GtkButton, data: *mut c_void
 
 /// Select the row at pos and scroll to it; with focus, the keyboard focus
 /// goes to it too (not while typing in the search bar)
-pub(super) unsafe fn select_pos(p: P, pos: c_uint, focus: bool) {
-    gtk::gtk_single_selection_set_selected((*p).selection, pos);
-    if pos == gtk::GTK_INVALID_LIST_POSITION {
+pub(super) fn select_pos(p: &Inner, pos: u32, focus: bool) {
+    p.selection.set_selected(pos);
+    if pos == gtk::INVALID_LIST_POSITION {
         return;
     }
-    gtk::gtk_list_view_scroll_to((*p).list.cast(), pos,
-                                 if focus { gtk::GTK_LIST_SCROLL_FOCUS } else { gtk::GTK_LIST_SCROLL_NONE }, null_mut());
+    p.list.scroll_to(pos, if focus { gtk::ListScrollFlags::FOCUS } else { gtk::ListScrollFlags::NONE }, None);
 }
 
-/// The item of the selected row (referenced), or NULL
-pub(super) unsafe fn selected_item(p: P) -> Item {
-    let row = gtk::gtk_single_selection_get_selected_item((*p).selection) as *mut gtk::GtkTreeListRow;
-    if row.is_null() {
-        null_mut()
-    } else {
-        gtk::gtk_tree_list_row_get_item(row) as Item
-    }
+/// The item of the selected row
+pub(super) fn selected_item(p: &Inner) -> Option<OutlineItem> {
+    p.selection.selected_item().and_downcast::<gtk::TreeListRow>().and_then(|r| row_item(&r))
 }
 
 /// Position of the row showing item, or GTK_INVALID_LIST_POSITION
-pub(super) unsafe fn row_of(p: P, item: Item) -> c_uint {
-    if (*p).tree.is_null() || item.is_null() {
-        return gtk::GTK_INVALID_LIST_POSITION;
+pub(super) fn row_of(p: &Inner, item: Option<&OutlineItem>) -> u32 {
+    let Some(item) = item else { return gtk::INVALID_LIST_POSITION };
+    if p.tree.borrow().is_none() {
+        return gtk::INVALID_LIST_POSITION;
     }
-    let n = n_rows(p);
+    let n = p.n_rows();
     for i in 0..n {
-        let row = row_at(p, i);
-        let it = gtk::gtk_tree_list_row_get_item(row) as Item;
-        gobject::g_object_unref(row.cast());
-        if !it.is_null() {
-            gobject::g_object_unref(it.cast());
-        }
-        if it == item {
+        if p.row_at(i).and_then(|r| row_item(&r)).is_some_and(|it| &it == item) {
             return i;
         }
     }
-    gtk::GTK_INVALID_LIST_POSITION
+    gtk::INVALID_LIST_POSITION
 }
 
 // --- Public ----------------------------------------------------------------
 
-unsafe fn add_keys(widget: *mut Widget, handler: KeyHandler, data: *mut c_void) {
-    let keys = gtk::gtk_event_controller_key_new();
-    gtk::gtk_event_controller_set_propagation_phase(keys, gtk::GTK_PHASE_CAPTURE);
-    connect(keys.cast(), c"key-pressed", callback!(handler, KeyHandler), data);
-    gtk::gtk_widget_add_controller(widget, keys);
+/// A capture-phase key controller on widget calling handler(pane, keyval, state)
+fn add_keys(widget: &impl IsA<gtk::Widget>, weak: &Weak<Inner>, handler: fn(&Rc<Inner>, u32, u32) -> bool) {
+    let keys = gtk::EventControllerKey::new();
+    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let weak = weak.clone();
+    keys.connect_key_pressed(move |_, keyval, _, state| {
+        let handled = weak.upgrade().is_some_and(|p| handler(&p, keyval.into_glib(), state.bits()));
+        if handled {
+            glib::Propagation::Stop
+        } else {
+            glib::Propagation::Proceed
+        }
+    });
+    widget.add_controller(keys);
 }
 
-/// Put content and a hidden tagbar side by side. width holds the tagbar
-/// width (shared by every pane using it; kept when the window is resized,
-/// updated when the user drags the handle); loading is the text shown
-/// before the first outline. The pane lives as long as its widget.
-///
-/// # Safety
-/// `content` a widget, `width` an int alive as long as the pane, `loading`
-/// NULL or a C string, `callbacks` a OutlinePaneCallbacks.
-pub unsafe extern "C" fn outline_pane_new(content: *mut Widget, width: *mut c_int, loading: *const c_char,
-                                          callbacks: *const OutlinePaneCallbacks, data: *mut c_void) -> P {
-    let p = Box::into_raw(Box::new(Pane {
-        cb: *callbacks,
-        data,
-        detached: false,
-        width,
-        paned: null_mut(),
-        panel: null_mut(),
-        title: null_mut(),
-        sort_button: null_mut(),
-        collapse_button: null_mut(),
-        collapse_shown: false,
-        collapse_idle: 0,
-        stack: null_mut(),
-        empty: null_mut(),
-        list: null_mut(),
-        selection: null_mut(),
-        tree: null_mut(),
-        entries: None,
-        jumped: -1,
-        sort: BY_KIND,
-        collapsed: gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free), None),
-        placing: false,
-        prefix: nav_keys::PREFIX_NONE,
-        recenter_step: 0,
-        search_bar: null_mut(),
-        search_prompt: null_mut(),
-        search_entry: null_mut(),
-        search_echo: null_mut(),
-        search_style: nav_keys::NOTEPAD,
-        search_backward: false,
-        search_setting: false,
-        search_term: null_mut(),
-        search_origin: null_mut(),
-    }));
-    let q = &mut *p;
+impl OutlinePane {
+    /// Put content and a hidden tagbar side by side. get_width / set_width
+    /// read and keep the tagbar width (shared by every pane using it; kept
+    /// when the window is resized, updated when the user drags the handle);
+    /// loading is the text shown before the first outline. Returns the
+    /// pane and its GtkPaned, to add to the owner's container: the pane
+    /// lives as long as it.
+    pub fn new(content: &impl IsA<gtk::Widget>, get_width: impl Fn() -> c_int + 'static,
+               set_width: impl Fn(c_int) + 'static, loading: &str, callbacks: OutlinePaneCallbacks)
+               -> (OutlinePane, gtk::Paned) {
+        let panel = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        panel.add_css_class("tagbar");
+        panel.set_size_request(MIN_WIDTH, -1);
+        let header = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+        header.add_css_class("tagbar-header");
+        let title = gtk::Label::new(Some(&tr("Symbols").to_string_lossy()));
+        title.add_css_class("tagbar-title");
+        title.set_xalign(0.0);
+        title.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        title.set_hexpand(true);
+        header.append(&title);
+        let sort_button = icon_button(c"view-list-ordered", None);
+        header.append(&sort_button);
+        let collapse_button = icon_button(c"pan-up", None);
+        header.append(&collapse_button);
+        let close = icon_button(c"window-close", Some(&tr("Hide Tagbar (q)")));
+        header.append(&close);
+        panel.append(&header);
 
-    q.panel = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
-    gtk::gtk_widget_add_css_class(q.panel, c"tagbar".as_ptr());
-    gtk::gtk_widget_set_size_request(q.panel, MIN_WIDTH, -1);
-    let header = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 2);
-    gtk::gtk_widget_add_css_class(header, c"tagbar-header".as_ptr());
-    q.title = gtk::gtk_label_new(tr_static("Symbols"));
-    gtk::gtk_widget_add_css_class(q.title, c"tagbar-title".as_ptr());
-    gtk::gtk_label_set_xalign(q.title.cast(), 0.0);
-    gtk::gtk_label_set_ellipsize(q.title.cast(), gtk4::pango::ffi::PANGO_ELLIPSIZE_END);
-    gtk::gtk_widget_set_hexpand(q.title, TRUE);
-    gtk::gtk_box_append(header.cast(), q.title);
-    q.sort_button = icon_button_new(c"view-list-ordered".as_ptr(), std::ptr::null());
-    update_sort_button(p);
-    connect(q.sort_button.cast(), c"clicked", callback!(on_sort_clicked, ClickedHandler), p.cast());
-    gtk::gtk_box_append(header.cast(), q.sort_button);
-    q.collapse_button = icon_button_new(c"pan-up".as_ptr(), std::ptr::null());
-    update_collapse_button(p);
-    connect(q.collapse_button.cast(), c"clicked", callback!(on_collapse_clicked, ClickedHandler), p.cast());
-    gtk::gtk_box_append(header.cast(), q.collapse_button);
-    let close = icon_button_new(c"window-close".as_ptr(), tr("Hide Tagbar (q)").as_ptr());
-    connect(close.cast(), c"clicked", callback!(on_close_clicked, ClickedHandler), p.cast());
-    gtk::gtk_box_append(header.cast(), close);
-    gtk::gtk_box_append(q.panel.cast(), header);
+        let selection = gtk::SingleSelection::new(None::<gio::ListModel>);
+        selection.set_autoselect(false);
+        selection.set_can_unselect(true);
+        let factory = gtk::SignalListItemFactory::new();
+        let list = gtk::ListView::new(Some(selection.clone()), Some(factory.clone()));
+        let scroll = gtk::ScrolledWindow::new();
+        scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+        scroll.set_child(Some(&list));
+        let empty = gtk::Label::new(Some(loading));
+        empty.add_css_class("dim-label");
+        empty.set_wrap(true);
+        empty.set_valign(gtk::Align::Start);
+        empty.set_margin_top(12);
+        let stack = gtk::Stack::new();
+        stack.set_vexpand(true);
+        stack.add_named(&scroll, Some("list"));
+        stack.add_named(&empty, Some("empty"));
+        stack.set_visible_child_name("empty");
+        panel.append(&stack);
 
-    q.selection = gtk::gtk_single_selection_new(null_mut());
-    gtk::gtk_single_selection_set_autoselect(q.selection, FALSE);
-    gtk::gtk_single_selection_set_can_unselect(q.selection, TRUE);
-    let factory = gtk::gtk_signal_list_item_factory_new();
-    connect(factory.cast(), c"setup", callback!(on_setup, FactoryHandler), p.cast());
-    connect(factory.cast(), c"bind", callback!(on_bind, FactoryHandler), p.cast());
-    connect(factory.cast(), c"unbind", callback!(on_unbind, FactoryHandler), p.cast());
-    q.list = gtk::gtk_list_view_new(q.selection.cast(), factory);
-    type ActivateHandler = unsafe extern "C" fn(*mut gtk::GtkListView, c_uint, *mut c_void);
-    connect(q.list.cast(), c"activate", callback!(on_activate, ActivateHandler), p.cast());
-    // Before the list's own keys: the mode decides what the arrows do
-    add_keys(q.list, on_list_key, p.cast());
-    let focus = gtk::gtk_event_controller_focus_new();
-    type FocusHandler = unsafe extern "C" fn(*mut gtk::GtkEventControllerFocus, *mut c_void);
-    connect(focus.cast(), c"enter", callback!(on_list_focus_enter, FocusHandler), p.cast());
-    gtk::gtk_widget_add_controller(q.list, focus);
-    let scroll = gtk::gtk_scrolled_window_new();
-    gtk::gtk_scrolled_window_set_policy(scroll.cast(), gtk::GTK_POLICY_NEVER, gtk::GTK_POLICY_AUTOMATIC);
-    gtk::gtk_scrolled_window_set_child(scroll.cast(), q.list);
-    q.empty = gtk::gtk_label_new(loading);
-    gtk::gtk_widget_add_css_class(q.empty, c"dim-label".as_ptr());
-    gtk::gtk_label_set_wrap(q.empty.cast(), TRUE);
-    gtk::gtk_widget_set_valign(q.empty, gtk::GTK_ALIGN_START);
-    gtk::gtk_widget_set_margin_top(q.empty, 12);
-    q.stack = gtk::gtk_stack_new();
-    gtk::gtk_widget_set_vexpand(q.stack, TRUE);
-    gtk::gtk_stack_add_named(q.stack.cast(), scroll, c"list".as_ptr());
-    gtk::gtk_stack_add_named(q.stack.cast(), q.empty, c"empty".as_ptr());
-    gtk::gtk_stack_set_visible_child_name(q.stack.cast(), c"empty".as_ptr());
-    gtk::gtk_box_append(q.panel.cast(), q.stack);
+        // Search bar: prompt and text, the message below
+        let search_bar = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let search_row = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        let search_prompt = gtk::Label::new(None);
+        search_row.append(&search_prompt);
+        let search_entry = gtk::Entry::new();
+        search_entry.set_hexpand(true);
+        search_row.append(&search_entry);
+        search_bar.append(&search_row);
+        let search_echo = ellipsized_label();
+        search_echo.set_visible(false);
+        search_bar.append(&search_echo);
+        search_bar.set_visible(false);
+        panel.append(&search_bar);
+        panel.set_visible(false);
 
-    // Search bar: prompt and text, the message below
-    q.search_bar = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
-    let search_row = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 0);
-    q.search_prompt = gtk::gtk_label_new(std::ptr::null());
-    gtk::gtk_box_append(search_row.cast(), q.search_prompt);
-    q.search_entry = gtk::gtk_entry_new();
-    gtk::gtk_widget_set_hexpand(q.search_entry, TRUE);
-    type ChangedHandler = unsafe extern "C" fn(*mut gtk::GtkEditable, *mut c_void);
-    connect(q.search_entry.cast(), c"changed", callback!(on_search_changed, ChangedHandler), p.cast());
-    add_keys(q.search_entry, on_search_key, p.cast());
-    gtk::gtk_box_append(search_row.cast(), q.search_entry);
-    gtk::gtk_box_append(q.search_bar.cast(), search_row);
-    q.search_echo = ellipsized_label();
-    gtk::gtk_widget_set_visible(q.search_echo, FALSE);
-    gtk::gtk_box_append(q.search_bar.cast(), q.search_echo);
-    gtk::gtk_widget_set_visible(q.search_bar, FALSE);
-    gobject::g_object_ref(q.search_bar.cast()); // lives as long as the pane, wherever it is
-    gtk::gtk_box_append(q.panel.cast(), q.search_bar);
-    gtk::gtk_widget_set_visible(q.panel, FALSE);
+        let paned = gtk::Paned::new(gtk::Orientation::Horizontal);
+        paned.set_hexpand(true);
+        paned.set_vexpand(true);
+        use_thin_handle(&paned);
+        paned.set_start_child(Some(content));
+        paned.set_resize_start_child(true);
+        paned.set_shrink_start_child(false);
+        paned.set_end_child(Some(&panel));
+        paned.set_resize_end_child(false);
+        paned.set_shrink_end_child(false);
 
-    q.paned = gtk::gtk_paned_new(gtk::GTK_ORIENTATION_HORIZONTAL);
-    gtk::gtk_widget_set_hexpand(q.paned, TRUE);
-    gtk::gtk_widget_set_vexpand(q.paned, TRUE);
-    paned_use_thin_handle(q.paned);
-    gtk::gtk_paned_set_start_child(q.paned.cast(), content);
-    gtk::gtk_paned_set_resize_start_child(q.paned.cast(), TRUE);
-    gtk::gtk_paned_set_shrink_start_child(q.paned.cast(), FALSE);
-    gtk::gtk_paned_set_end_child(q.paned.cast(), q.panel);
-    gtk::gtk_paned_set_resize_end_child(q.paned.cast(), FALSE);
-    gtk::gtk_paned_set_shrink_end_child(q.paned.cast(), FALSE);
-    connect(q.paned.cast(), c"notify::max-position", callback!(on_max_position, NotifyHandler), p.cast());
-    connect(q.paned.cast(), c"notify::position", callback!(on_position, NotifyHandler), p.cast());
-    gobject::g_object_set_data_full(q.paned.cast(), c"outline-pane".as_ptr(), p.cast(), Some(pane_free));
-    p
-}
-
-/// The GtkPaned to add to the owner's container
-///
-/// # Safety
-/// `p` is a live pane.
-pub unsafe extern "C" fn outline_pane_widget(p: P) -> *mut Widget {
-    (*p).paned
-}
-
-/// Stop calling back (the owner is gone; the widget may live a little longer)
-///
-/// # Safety
-/// `p` is NULL or a live pane.
-pub unsafe extern "C" fn outline_pane_detach(p: P) {
-    if p.is_null() {
-        return;
+        let p = Rc::new(Inner {
+            cb: RefCell::new(Some(Rc::new(callbacks))),
+            detached: Cell::new(false),
+            get_width: Box::new(get_width),
+            set_width: Box::new(set_width),
+            paned: paned.downgrade(),
+            panel,
+            title,
+            sort_button,
+            collapse_button,
+            collapse_shown: Cell::new(false),
+            collapse_idle: RefCell::new(None),
+            stack,
+            empty,
+            list,
+            selection,
+            tree: RefCell::new(None),
+            entries: RefCell::new(None),
+            jumped: Cell::new(-1),
+            sort: Cell::new(BY_KIND),
+            collapsed: RefCell::new(HashSet::new()),
+            placing: Cell::new(false),
+            prefix: Cell::new(nav_keys::PREFIX_NONE),
+            recenter_step: Cell::new(0),
+            search_bar,
+            search_prompt,
+            search_entry,
+            search_echo,
+            search_style: Cell::new(nav_keys::NOTEPAD),
+            search_backward: Cell::new(false),
+            search_setting: Cell::new(false),
+            search_term: RefCell::new(None),
+            search_origin: RefCell::new(None),
+        });
+        let weak = Rc::downgrade(&p);
+        update_sort_button(&p);
+        p.sort_button.connect_clicked(glib::clone!(#[strong] weak, move |_| {
+            if let Some(p) = weak.upgrade() {
+                toggle_sort(&p);
+            }
+        }));
+        update_collapse_button(&p);
+        p.collapse_button.connect_clicked(glib::clone!(#[strong] weak, move |_| {
+            if let Some(p) = weak.upgrade() {
+                toggle_collapse_all(&p);
+            }
+        }));
+        close.connect_clicked(glib::clone!(#[strong] weak, move |_| {
+            if let Some(p) = weak.upgrade().filter(|p| !p.detached.get()) {
+                call_close(&p);
+            }
+        }));
+        factory.connect_setup(glib::clone!(#[strong] weak, move |_, obj| {
+            if let Some(item) = obj.downcast_ref::<gtk::ListItem>() {
+                on_setup(&weak, item);
+            }
+        }));
+        factory.connect_bind(glib::clone!(#[strong] weak, move |_, obj| {
+            if let (Some(p), Some(item)) = (weak.upgrade(), obj.downcast_ref::<gtk::ListItem>()) {
+                on_bind(&p, item);
+            }
+        }));
+        factory.connect_unbind(|_, obj| {
+            if let Some(item) = obj.downcast_ref::<gtk::ListItem>() {
+                on_unbind(item);
+            }
+        });
+        p.list.connect_activate(glib::clone!(#[strong] weak, move |_, position| {
+            let Some(p) = weak.upgrade() else { return };
+            if let Some(row) = p.row_at(position) {
+                activate_row(&p, &row);
+            }
+        }));
+        // Before the list's own keys: the mode decides what the arrows do
+        add_keys(&p.list, &weak, on_list_key);
+        let focus = gtk::EventControllerFocus::new();
+        focus.connect_enter(glib::clone!(#[strong] weak, move |_| {
+            if let Some(p) = weak.upgrade() {
+                on_list_focus_enter(&p);
+            }
+        }));
+        p.list.add_controller(focus);
+        p.search_entry.connect_changed(glib::clone!(#[strong] weak, move |entry| {
+            if let Some(p) = weak.upgrade() {
+                on_search_changed(&p, entry);
+            }
+        }));
+        add_keys(&p.search_entry, &weak, on_search_key);
+        paned.connect_max_position_notify(glib::clone!(#[strong] weak, move |_| {
+            if let Some(p) = weak.upgrade() {
+                place_handle(&p);
+            }
+        }));
+        paned.connect_position_notify(glib::clone!(#[strong] weak, move |paned| {
+            if let Some(p) = weak.upgrade() {
+                on_position(&p, paned);
+            }
+        }));
+        set_rust_data(&paned, "outline-pane", p.clone());
+        (OutlinePane(p), paned)
     }
-    (*p).detached = true;
-    (*p).data = null_mut();
-}
 
-/// # Safety
-/// `p` is a live pane.
-pub unsafe extern "C" fn outline_pane_set_shown(p: P, shown: Gboolean) {
-    if (shown != FALSE) == (gtk::gtk_widget_get_visible((*p).panel) != FALSE) {
-        return;
+    /// The GtkPaned to add to the owner's container, while it lives
+    pub fn widget(&self) -> Option<gtk::Paned> {
+        self.0.paned.upgrade()
     }
-    gtk::gtk_widget_set_visible((*p).panel, shown);
-    if shown != FALSE {
-        place_handle(p);
+
+    /// Select the row of the entry the owner's cursor is in (none when it
+    /// is hidden in a collapsed row)
+    pub fn follow_cursor(&self) {
+        follow_cursor(&self.0);
     }
-}
 
-/// Move the handle to the shared width (after it changed elsewhere)
-///
-/// # Safety
-/// `p` is NULL or a live pane.
-pub unsafe extern "C" fn outline_pane_place(p: P) {
-    if !p.is_null() && !(*p).detached {
-        place_handle(p);
+    /// Show the outline: entries (sorted by line, shared) are headings
+    /// (title "Headings", no sort button) or symbols read by source (the
+    /// tooltip of the title)
+    pub fn set_entries(&self, entries: Rc<Vec<CodeOutlineEntry>>, headings: bool, source: Option<&str>) {
+        let p = &self.0;
+        let any = !entries.is_empty();
+        p.entries.replace(Some(entries));
+        p.jumped.set(-1);
+        let title = if headings { tr("Headings") } else { tr("Symbols") };
+        p.title.set_text(&title.to_string_lossy());
+        // The scanner name is a tooltip so the header stays narrow
+        p.title.set_tooltip_text(if headings { None } else { source });
+        p.sort_button.set_visible(!headings);
+        let empty = if headings { tr("No headings in this file") } else { tr("No symbols in this file") };
+        p.empty.set_text(&empty.to_string_lossy());
+        p.stack.set_visible_child_name(if any { "list" } else { "empty" });
+        rebuild(p);
     }
-}
 
-/// # Safety
-/// `p` is a live pane.
-pub unsafe extern "C" fn outline_pane_shown(p: P) -> Gboolean {
-    gtk::gtk_widget_get_visible((*p).panel)
-}
-
-/// Focus the list
-///
-/// # Safety
-/// `p` is a live pane.
-pub unsafe extern "C" fn outline_pane_focus(p: P) {
-    gtk::gtk_widget_grab_focus((*p).list);
-}
-
-/// The list (the widget focused by outline_pane_focus())
-///
-/// # Safety
-/// `p` is a live pane.
-pub unsafe extern "C" fn outline_pane_list(p: P) -> *mut Widget {
-    (*p).list
-}
-
-/// Whether the list has the focus
-///
-/// # Safety
-/// `p` is a live pane.
-pub unsafe extern "C" fn outline_pane_has_focus(p: P) -> Gboolean {
-    let root = gtk::gtk_widget_get_root((*p).list);
-    let focus = if root.is_null() { null_mut() } else { gtk::gtk_root_get_focus(root) };
-    (!focus.is_null() && (focus == (*p).list || gtk::gtk_widget_is_ancestor(focus, (*p).list) != FALSE)) as Gboolean
-}
-
-/// TRUE when the symbols are grouped by kind, FALSE in file order (and for
-/// headings)
-///
-/// # Safety
-/// `p` is a live pane.
-pub unsafe extern "C" fn outline_pane_grouped(p: P) -> Gboolean {
-    ((*p).sort == BY_KIND && gtk::gtk_widget_get_visible((*p).sort_button) != FALSE) as Gboolean
-}
-
-/// Put footer at the bottom of the tagbar, under the list (a status line)
-///
-/// # Safety
-/// `p` is a live pane, `footer` a widget without a parent.
-pub unsafe extern "C" fn outline_pane_set_footer(p: P, footer: *mut Widget) {
-    gtk::gtk_box_append((*p).panel.cast(), footer);
-}
-
-/// The search bar (shown while searching)
-///
-/// # Safety
-/// `p` is a live pane.
-pub unsafe extern "C" fn outline_pane_search_bar(p: P) -> *mut Widget {
-    (*p).search_bar
-}
-
-/// The box the search bar is in: host (a GtkBox of the owner, its command
-/// line area) or, for NULL, the bottom of the tagbar. A search being typed
-/// is closed.
-///
-/// # Safety
-/// `p` is a live pane, `host` NULL or a GtkBox.
-pub unsafe extern "C" fn outline_pane_set_search_host(p: P, host: *mut Widget) {
-    let target = if host.is_null() { (*p).panel } else { host };
-    let parent = gtk::gtk_widget_get_parent((*p).search_bar);
-    if parent == target {
-        return;
+    /// True once entries were given
+    pub fn has_entries(&self) -> bool {
+        self.0.entries.borrow().is_some()
     }
-    search_close(p, true);
-    if !parent.is_null() {
-        gtk::gtk_box_remove(parent.cast(), (*p).search_bar);
+
+    /// Stop calling back (the owner is gone; the widget may live a little
+    /// longer)
+    pub fn detach(&self) {
+        self.0.detached.set(true);
+        self.0.cb.replace(None);
     }
-    if !host.is_null() {
-        gtk::gtk_box_append(host.cast(), (*p).search_bar);
-    } else {
-        gtk::gtk_box_insert_child_after((*p).panel.cast(), (*p).search_bar, (*p).stack);
+
+    pub fn set_shown(&self, shown: bool) {
+        let p = &self.0;
+        if shown == p.panel.is_visible() {
+            return;
+        }
+        p.panel.set_visible(shown);
+        if shown {
+            place_handle(p);
+        }
+    }
+
+    /// Move the handle to the shared width (after it changed elsewhere)
+    pub fn place(&self) {
+        if !self.0.detached.get() {
+            place_handle(&self.0);
+        }
+    }
+
+    pub fn shown(&self) -> bool {
+        self.0.panel.is_visible()
+    }
+
+    /// Focus the list
+    pub fn focus(&self) {
+        self.0.list.grab_focus();
+    }
+
+    /// The list (the widget focused by focus())
+    pub fn list(&self) -> gtk::ListView {
+        self.0.list.clone()
+    }
+
+    /// Whether the list has the focus
+    pub fn has_focus(&self) -> bool {
+        let list = &self.0.list;
+        let focus = list.root().and_then(|root| root.focus());
+        focus.is_some_and(|f| &f == list.upcast_ref::<gtk::Widget>() || f.is_ancestor(list))
+    }
+
+    /// True when the symbols are grouped by kind, false in file order (and
+    /// for headings)
+    pub fn grouped(&self) -> bool {
+        self.0.sort.get() == BY_KIND && self.0.sort_button.is_visible()
+    }
+
+    /// Put footer at the bottom of the tagbar, under the list (a status line)
+    pub fn set_footer(&self, footer: &impl IsA<gtk::Widget>) {
+        self.0.panel.append(footer);
+    }
+
+    /// The search bar (shown while searching)
+    pub fn search_bar(&self) -> gtk::Box {
+        self.0.search_bar.clone()
+    }
+
+    /// The box the search bar is in: host (a box of the owner, its command
+    /// line area) or, for None, the bottom of the tagbar. A search being
+    /// typed is closed.
+    pub fn set_search_host(&self, host: Option<&gtk::Box>) {
+        let p = &self.0;
+        let target: &gtk::Box = host.unwrap_or(&p.panel);
+        let parent = p.search_bar.parent();
+        if parent.as_ref() == Some(target.upcast_ref::<gtk::Widget>()) {
+            return;
+        }
+        search_close(p, true);
+        if let Some(parent) = parent.and_downcast::<gtk::Box>() {
+            parent.remove(&p.search_bar);
+        }
+        match host {
+            Some(h) => h.append(&p.search_bar),
+            None => p.panel.insert_child_after(&p.search_bar, Some(&p.stack)),
+        }
     }
 }

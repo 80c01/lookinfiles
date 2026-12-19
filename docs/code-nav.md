@@ -216,10 +216,10 @@ Notes:
   every tab, the current layout leaves them as they are; read again 600 ms after the last edit,
   only while shown; follows the cursor (last entry starting at or before its
   line); the rows the user collapsed stay collapsed across refreshes.
-  In Vim mode it has its own status line (`outline_pane_set_footer()`,
+  In Vim mode it has its own status line (`OutlinePane::set_footer()`,
   `editor_tagbar_set_vim_status()`), and the tab's Vim status line is in
   `tab->window`, beside it; the command line spans both, and the tagbar's
-  search bar takes its place while searching (`outline_pane_set_search_host()`).
+  search bar takes its place while searching (`OutlinePane::set_search_host()`).
   The status line of the side without the focus has `vim-statusline-inactive`
   (grey badges).
   A language server that has not answered within 2.5 s (starting,

@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	11528	17109	2777	0	0	145
+# total	11414	16930	2701	0	0	144
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -111,7 +111,7 @@ rust/lookin/src/editor/editor_request.rs	1	1	1	0	0	0
 rust/lookin/src/editor/editor_session.rs	19	38	2	0	0	0
 rust/lookin/src/editor/editor_swap.rs	5	6	4	0	0	0
 rust/lookin/src/editor/editor_tab_menu.rs	18	28	0	0	0	0
-rust/lookin/src/editor/editor_tagbar.rs	35	45	8	0	0	0
+rust/lookin/src/editor/editor_tagbar.rs	44	36	1	0	0	0
 rust/lookin/src/editor/editor_view.rs	29	58	12	0	0	0
 rust/lookin/src/editor/editor_vim.rs	74	122	13	0	0	0
 rust/lookin/src/editor/editor_watch.rs	42	65	5	0	0	0
@@ -175,7 +175,7 @@ rust/lookin/src/jupyter/ipynb_save.rs	13	11	3	0	0	0
 rust/lookin/src/jupyter/ipynb_tab.rs	24	35	14	0	0	0
 rust/lookin/src/jupyter/ipynb_tab_cells.rs	1	0	0	0	0	0
 rust/lookin/src/jupyter/ipynb_tab_private.rs	15	23	2	0	0	0
-rust/lookin/src/jupyter/ipynb_tagbar.rs	16	12	6	0	0	0
+rust/lookin/src/jupyter/ipynb_tagbar.rs	2	1	0	0	0	0
 rust/lookin/src/latex/latex_build.rs	9	28	7	0	0	0
 rust/lookin/src/latex/latex_sync.rs	28	83	14	0	0	1
 rust/lookin/src/mainloop.rs	10	19	6	0	0	0
@@ -213,7 +213,7 @@ rust/lookin/src/preview/preview_state.rs	21	35	19	0	0	0
 rust/lookin/src/preview/preview_summary.rs	10	11	0	0	0	0
 rust/lookin/src/preview/preview_symbols.rs	5	21	5	0	0	0
 rust/lookin/src/preview/preview_sync.rs	32	83	16	0	0	3
-rust/lookin/src/preview/preview_tagbar.rs	38	65	23	0	0	1
+rust/lookin/src/preview/preview_tagbar.rs	45	57	17	0	0	1
 rust/lookin/src/preview/ps_convert.rs	5	61	4	0	0	0
 rust/lookin/src/preview/text_chunks.rs	12	35	9	0	0	1
 rust/lookin/src/preview/viewer.rs	19	44	9	0	0	0
@@ -271,8 +271,6 @@ rust/lookin/src/widgets/histogram.rs	10	17	8	0	0	0
 rust/lookin/src/widgets/icon_picker.rs	4	9	3	0	0	0
 rust/lookin/src/widgets/minimap.rs	22	20	1	0	0	0
 rust/lookin/src/widgets/minimap_render.rs	32	72	6	0	0	0
-rust/lookin/src/widgets/outline_keys.rs	20	12	4	0	0	0
-rust/lookin/src/widgets/outline_pane.rs	74	123	46	0	0	1
 rust/lookin/src/widgets/panels.rs	30	48	0	0	0	0
 rust/lookin/src/widgets/path_suggest.rs	5	8	4	0	0	0
 rust/lookin/src/widgets/sparkline.rs	7	8	7	0	0	0
@@ -579,7 +577,7 @@ rust/lookin/tests/unit/widgets/frame_watch.rs	7	9	5	0	0	1
 rust/lookin/tests/unit/widgets/histogram.rs	12	13	2	0	0	0
 rust/lookin/tests/unit/widgets/icon_picker.rs	12	15	1	0	0	0
 rust/lookin/tests/unit/widgets/minimap.rs	15	17	1	0	0	0
-rust/lookin/tests/unit/widgets/outline_pane.rs	39	28	7	0	0	0
+rust/lookin/tests/unit/widgets/outline_pane.rs	17	12	0	0	0	0
 rust/lookin/tests/unit/widgets/panels.rs	13	17	1	0	0	0
 rust/lookin/tests/unit/widgets/path_suggest.rs	13	19	1	0	0	0
 rust/lookin/tests/unit/widgets/sparkline.rs	11	8	0	0	0	0

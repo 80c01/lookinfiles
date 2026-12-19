@@ -19,8 +19,9 @@ use lookin::code::code_outline_tree::*;
 use std::rc::Rc;
 use lookin::widgets::outline_pane::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint, c_void};
-use std::ptr::{null, null_mut};
+use gtk4::prelude::*;
+use std::ffi::{c_int, c_uint};
+use std::ptr::null_mut;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -46,17 +47,29 @@ const CODE_SYM_TYPE: c_int = 3;
 /// GTK_INVALID_LIST_POSITION (gtktypes.h)
 const GTK_INVALID_LIST_POSITION: c_uint = u32::MAX;
 
-struct World {
-    win: *mut GtkWidget,
-    #[allow(dead_code)]
-    outer: *mut GtkWidget,
-    host: *mut GtkWidget,
-    pane: *mut Pane,
+/// What the callbacks see and record
+struct Shared {
     width: Cell<c_int>,
     cursor: Cell<c_int>,
     style: Cell<c_int>,
     calls: RefCell<String>,
+}
+
+struct World {
+    win: *mut GtkWidget,
+    #[allow(dead_code)]
+    outer: *mut GtkWidget,
+    host: gtk4::Box,
+    pane: OutlinePane,
+    shared: Rc<Shared>,
     entries: Rc<Vec<CodeOutlineEntry>>,
+}
+
+impl std::ops::Deref for World {
+    type Target = Shared;
+    fn deref(&self) -> &Shared {
+        &self.shared
+    }
 }
 
 fn spin(ms: u64) {
@@ -69,53 +82,18 @@ fn spin(ms: u64) {
     }
 }
 
-unsafe extern "C" fn cb_go_to(data: *mut c_void, e: *const CodeOutlineEntry) {
-    // SAFETY: the world given, the entry gone to
-    unsafe {
-        let name = &(*e).name;
-        (*(data as *const World)).calls.borrow_mut().push_str(&format!("go_to {name};"));
+fn callbacks(sh: &Rc<Shared>) -> OutlinePaneCallbacks {
+    let (a, b, c, d, e, f, g) = (sh.clone(), sh.clone(), sh.clone(), sh.clone(), sh.clone(), sh.clone(), sh.clone());
+    OutlinePaneCallbacks {
+        go_to: Some(Box::new(move |en| a.calls.borrow_mut().push_str(&format!("go_to {};", en.name)))),
+        cursor_line: Some(Box::new(move || b.cursor.get())),
+        escape: Some(Box::new(move || c.calls.borrow_mut().push_str("escape;"))),
+        close: Some(Box::new(move || d.calls.borrow_mut().push_str("close;"))),
+        nav_style: Some(Box::new(move || e.style.get())),
+        panel_action: Some(Box::new(move |action| f.calls.borrow_mut().push_str(&format!("panel {action};")))),
+        sort_changed: Some(Box::new(move || g.calls.borrow_mut().push_str("sort;"))),
     }
 }
-
-unsafe extern "C" fn cb_cursor_line(data: *mut c_void) -> c_int {
-    // SAFETY: the world given
-    unsafe { (*(data as *const World)).cursor.get() }
-}
-
-unsafe extern "C" fn cb_escape(data: *mut c_void) {
-    // SAFETY: the world given
-    unsafe { (*(data as *const World)).calls.borrow_mut().push_str("escape;") };
-}
-
-unsafe extern "C" fn cb_close(data: *mut c_void) {
-    // SAFETY: the world given
-    unsafe { (*(data as *const World)).calls.borrow_mut().push_str("close;") };
-}
-
-unsafe extern "C" fn cb_nav_style(data: *mut c_void) -> c_int {
-    // SAFETY: the world given
-    unsafe { (*(data as *const World)).style.get() }
-}
-
-unsafe extern "C" fn cb_panel_action(data: *mut c_void, action: c_int) {
-    // SAFETY: the world given
-    unsafe { (*(data as *const World)).calls.borrow_mut().push_str(&format!("panel {action};")) };
-}
-
-unsafe extern "C" fn cb_sort_changed(data: *mut c_void) {
-    // SAFETY: the world given
-    unsafe { (*(data as *const World)).calls.borrow_mut().push_str("sort;") };
-}
-
-static CALLBACKS: OutlinePaneCallbacks = OutlinePaneCallbacks {
-    go_to: Some(cb_go_to),
-    cursor_line: Some(cb_cursor_line),
-    escape: Some(cb_escape),
-    close: Some(cb_close),
-    nav_style: Some(cb_nav_style),
-    panel_action: Some(cb_panel_action),
-    sort_changed: Some(cb_sort_changed),
-};
 
 fn entry_new(name: &str, detail: Option<&str>, container: Option<&str>, kind: c_int, line: c_int, column: c_int) -> CodeOutlineEntry {
     CodeOutlineEntry::new(name, detail, container, kind, line, column)
@@ -140,32 +118,27 @@ fn symbols() -> Rc<Vec<CodeOutlineEntry>> {
 }
 
 fn world() -> Box<World> {
-    let mut w = Box::new(World {
-        win: null_mut(),
-        outer: null_mut(),
-        host: null_mut(),
-        pane: null_mut(),
+    let shared = Rc::new(Shared {
         width: Cell::new(0),
         cursor: Cell::new(-1),
         style: Cell::new(NAV_STYLE_VIM),
         calls: RefCell::new(String::new()),
-        entries: symbols(),
     });
-    // SAFETY: GTK initialized; the world outlives the pane's calls (the
-    // pane goes with the window in world_free)
-    unsafe {
-        w.outer = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        g::gtk_widget_set_size_request(w.outer, 600, 400);
-        // (the pane keeps a pointer to the world: its fields it changes are cells)
-        let data: *const World = &*w;
-        w.pane = outline_pane_new(g::gtk_text_view_new(), w.width.as_ptr(), c"Loading".as_ptr(), &CALLBACKS, data as *mut c_void);
-        g::gtk_box_append(w.outer.cast(), outline_pane_widget(w.pane));
-        w.host = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        g::gtk_box_append(w.outer.cast(), w.host);
-        outline_pane_set_shown(w.pane, 1);
-        outline_pane_set_entries(w.pane, w.entries.clone(), 0, c"ctags".as_ptr());
-        w.win = display::window(w.outer);
-    }
+    let (s1, s2) = (shared.clone(), shared.clone());
+    let outer = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    outer.set_size_request(600, 400);
+    let (pane, paned) = OutlinePane::new(&gtk4::TextView::new(), move || s1.width.get(), move |w| s2.width.set(w),
+                                         "Loading", callbacks(&shared));
+    outer.append(&paned);
+    let host = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    outer.append(&host);
+    let entries = symbols();
+    pane.set_shown(true);
+    pane.set_entries(entries.clone(), false, Some("ctags"));
+    let outer_ptr: *mut GtkWidget = outer.upcast_ref::<gtk4::Widget>().as_ptr();
+    // SAFETY: GTK initialized, a live widget (the window holds it)
+    let win = unsafe { display::window(outer_ptr) };
+    let w = Box::new(World { win, outer: outer_ptr, host, pane, shared, entries });
     spin(50);
     w
 }
@@ -178,7 +151,7 @@ fn world_free(w: Box<World>) {
 
 fn selection(w: &World) -> *mut g::GtkSingleSelection {
     // SAFETY: the pane's list view
-    unsafe { g::gtk_list_view_get_model(outline_pane_list(w.pane).cast()).cast() }
+    unsafe { g::gtk_list_view_get_model(list(w).cast()).cast() }
 }
 
 fn n_rows(w: &World) -> c_uint {
@@ -212,7 +185,7 @@ fn selected_name(w: &World) -> String {
         if sel.is_null() {
             return "-".to_owned();
         }
-        let list = outline_pane_list(w.pane);
+        let list = list(w);
         let mut c = g::gtk_widget_get_first_child(list);
         while !c.is_null() {
             let expander = g::gtk_widget_get_first_child(c);
@@ -250,14 +223,18 @@ fn press(widget: *mut GtkWidget, keyval: c_int, state: c_uint) -> bool {
     handled != 0
 }
 
-fn list_key(w: &World, keyval: c_int, state: c_uint) -> bool {
-    // SAFETY: the world's pane
-    press(unsafe { outline_pane_list(w.pane) }, keyval, state)
+/// The pane's list (held by the pane)
+fn list(w: &World) -> *mut GtkWidget {
+    w.pane.list().upcast_ref::<gtk4::Widget>().as_ptr()
 }
 
+fn list_key(w: &World, keyval: c_int, state: c_uint) -> bool {
+    press(list(w), keyval, state)
+}
+
+/// The pane's search bar (held by the pane)
 fn bar(w: &World) -> *mut GtkWidget {
-    // SAFETY: the world's pane
-    unsafe { outline_pane_search_bar(w.pane) }
+    w.pane.search_bar().upcast_ref::<gtk4::Widget>().as_ptr()
 }
 
 fn bar_entry(w: &World) -> *mut GtkWidget {
@@ -297,23 +274,19 @@ fn visible(wid: *mut GtkWidget) -> bool {
 }
 
 fn focus(w: &World) {
-    // SAFETY: the world's pane
-    unsafe { outline_pane_focus(w.pane) };
+    w.pane.focus();
 }
 
 fn follow(w: &World) {
-    // SAFETY: the world's pane
-    unsafe { outline_pane_follow_cursor(w.pane) };
+    w.pane.follow_cursor();
 }
 
-fn set_entries(w: &World, entries: &Rc<Vec<CodeOutlineEntry>>, headings: bool, source: Option<&std::ffi::CStr>) {
-    // SAFETY: the world's pane, NULL or a C string
-    unsafe { outline_pane_set_entries(w.pane, entries.clone(), headings as gffi::gboolean, source.map_or(null(), |s| s.as_ptr())) };
+fn set_entries(w: &World, entries: &Rc<Vec<CodeOutlineEntry>>, headings: bool, source: Option<&str>) {
+    w.pane.set_entries(entries.clone(), headings, source);
 }
 
 fn grouped(w: &World) -> bool {
-    // SAFETY: the world's pane
-    unsafe { outline_pane_grouped(w.pane) != 0 }
+    w.pane.grouped()
 }
 
 fn heading(text: &str, level: c_int, line: c_int) -> CodeOutlineEntry {
@@ -325,8 +298,7 @@ fn grouped_and_sorted() {
         return;
     }
     let w = world();
-    // SAFETY: the world's pane
-    assert!(unsafe { outline_pane_has_entries(w.pane) } != 0);
+    assert!(w.pane.has_entries());
     assert!(grouped(&w));
     // Types (Parser (read)), Functions (parse, main, draw)
     assert_eq!(n_rows(&w), 7);
@@ -367,7 +339,7 @@ fn collapse() {
     // Every row collapsed: the two groups
     assert_eq!(n_rows(&w), 2);
     // Kept collapsed when the outline comes again
-    set_entries(&w, &w.entries, false, Some(c"ctags"));
+    set_entries(&w, &w.entries, false, Some("ctags"));
     spin(20);
     assert_eq!(n_rows(&w), 2);
     // c again: everything open, every level
@@ -409,7 +381,7 @@ fn follow_and_go() {
     list_key(&w, gdk::GDK_KEY_k, 0);
     assert_eq!(selected_name(&w), "main");
     // SAFETY: the pane's list view; activate takes a guint
-    unsafe { gobject::g_signal_emit_by_name(outline_pane_list(w.pane).cast(), c"activate".as_ptr(), selected(&w)) };
+    unsafe { gobject::g_signal_emit_by_name(list(&w).cast(), c"activate".as_ptr(), selected(&w)) };
     assert_eq!(*w.calls.borrow(), "go_to main;");
     // SAFETY: the list's model
     unsafe { g::gtk_single_selection_set_selected(selection(&w), GTK_INVALID_LIST_POSITION) };
@@ -441,11 +413,7 @@ fn keys() {
     assert!(list_key(&w, gdk::GDK_KEY_q, 0));
     assert_eq!(*w.calls.borrow(), "escape;close;");
     // Detached: no more calls
-    // SAFETY: the world's pane, NULL
-    unsafe {
-        outline_pane_detach(w.pane);
-        outline_pane_detach(null_mut());
-    }
+    w.pane.detach();
     w.calls.borrow_mut().clear();
     assert!(!list_key(&w, gdk::GDK_KEY_Escape, 0));
     assert_eq!(*w.calls.borrow(), "");
@@ -534,20 +502,20 @@ fn search_host() {
     }
     let w = world();
     let bar = bar(&w);
-    // SAFETY: the world's pane and widgets
-    unsafe {
-        let panel = g::gtk_widget_get_parent(bar);
-        outline_pane_set_search_host(w.pane, w.host);
-        assert!(g::gtk_widget_get_parent(bar) == w.host);
-        // A search being typed is closed when the bar moves
-        focus(&w);
-        list_key(&w, gdk::GDK_KEY_slash, 0);
-        assert!(visible(bar));
-        outline_pane_set_search_host(w.pane, null_mut());
-        assert!(!visible(bar));
-        assert!(g::gtk_widget_get_parent(bar) == panel);
-        // Left in the host: the pane gives it back when it goes
-        outline_pane_set_search_host(w.pane, w.host);
-    }
+    let host: *mut GtkWidget = w.host.upcast_ref::<gtk4::Widget>().as_ptr();
+    // SAFETY: the world's widgets
+    let parent = || unsafe { g::gtk_widget_get_parent(bar) };
+    let panel = parent();
+    w.pane.set_search_host(Some(&w.host));
+    assert!(parent() == host);
+    // A search being typed is closed when the bar moves
+    focus(&w);
+    list_key(&w, gdk::GDK_KEY_slash, 0);
+    assert!(visible(bar));
+    w.pane.set_search_host(None);
+    assert!(!visible(bar));
+    assert!(parent() == panel);
+    // Left in the host: the pane gives it back when it goes
+    w.pane.set_search_host(Some(&w.host));
     world_free(w);
 }
