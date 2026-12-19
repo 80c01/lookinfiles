@@ -49,6 +49,25 @@ pub const CASE_UPPER: c_int = 1;
 pub const CASE_TOGGLE: c_int = 2;
 pub const CASE_CAPITALIZE: c_int = 3;
 
+/// A tab's fields, read (None for NULL)
+pub fn tab_ref<'a>(tab: *const EditorTab) -> Option<&'a EditorTab> {
+    // SAFETY: NULL or a live editor tab, which outlives the calls of its
+    // widgets' handlers (AppData and EditorTab stay raw until step 6)
+    unsafe { tab.as_ref() }
+}
+
+/// The application's fields, read (None for NULL)
+pub fn app_ref<'a>(app: *const AppData) -> Option<&'a AppData> {
+    // SAFETY: NULL or the application's data, alive while its widgets are
+    unsafe { app.as_ref() }
+}
+
+/// The name of a tab (its file's base name, a buffer's name)
+pub fn tab_name(tab: *const EditorTab) -> Option<Vec<u8>> {
+    // SAFETY: NULL or a live editor tab, its name NULL or a C string
+    unsafe { tab.as_ref().filter(|t| !t.name.is_null()).map(|t| CStr::from_ptr(t.name).to_bytes().to_vec()) }
+}
+
 /// The application of a tab (NULL for a NULL tab)
 pub fn tab_app(tab: *const EditorTab) -> *mut AppData {
     // SAFETY: NULL or a live editor tab
@@ -59,6 +78,16 @@ pub fn tab_app(tab: *const EditorTab) -> *mut AppData {
 pub fn tab_path(tab: *const EditorTab) -> Option<Vec<u8>> {
     // SAFETY: NULL or a live editor tab, its path NULL or a C string
     unsafe { tab.as_ref().filter(|t| !t.path.is_null()).map(|t| CStr::from_ptr(t.path).to_bytes().to_vec()) }
+}
+
+/// The path of a tab's file, else its name (a buffer's)
+pub fn tab_path_or_name(tab: *const EditorTab) -> Option<Vec<u8>> {
+    // SAFETY: NULL or a live editor tab, its path and name NULL or C strings
+    unsafe {
+        let t = tab.as_ref()?;
+        let s = if t.path.is_null() { t.name } else { t.path };
+        (!s.is_null()).then(|| CStr::from_ptr(s).to_bytes().to_vec())
+    }
 }
 
 /// The text buffer of a tab

@@ -12,7 +12,8 @@ use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_
 use crate::gettext::tr;
 use crate::git::git_utils::{find_git_root, git_read_branch};
 use crate::glib::{cstr, Gboolean, FALSE, TRUE};
-use crate::gtk_glue::{borrow_c, rust_data, set_rust_data};
+use crate::editor::editor_defs::{app_ref, tab_buffer, tab_name, tab_path, tab_ref, tab_view};
+use crate::gtk_glue::{rust_data, set_rust_data};
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::ffi::{c_int, c_uint};
@@ -58,17 +59,18 @@ fn path_below(path: &[u8], dir: Option<&[u8]>) -> Option<Vec<u8>> {
     Some(path[len + 1..].to_vec())
 }
 
-unsafe fn file_place_new(app: *mut AppData, tab: *mut EditorTab) -> FilePlace {
-    let path = cstr((*tab).path).map(<[u8]>::to_vec);
-    let Some(p) = path.clone().filter(|_| (*tab).is_buffer == 0) else {
-        return FilePlace { path, branch: None, relpath: Some(cstr((*tab).name).unwrap_or_default().to_vec()) };
+fn file_place_new(app: *mut AppData, tab: *mut EditorTab) -> FilePlace {
+    let path = tab_path(tab);
+    let Some(p) = path.clone().filter(|_| tab_ref(tab).is_some_and(|t| t.is_buffer == 0)) else {
+        return FilePlace { path, branch: None, relpath: Some(tab_name(tab).unwrap_or_default()) };
     };
     let dir = crate::glib::dirname(&p);
     let root = find_git_root(&dir);
     let branch = git_read_branch(&dir);
     let mut relpath = path_below(&p, root.as_deref());
     if relpath.is_none() {
-        relpath = path_below(&p, cstr((*app).base_dir));
+        // SAFETY: the application's base folder, NULL or a C string
+        relpath = path_below(&p, app_ref(app).and_then(|a| unsafe { cstr(a.base_dir) }));
     }
     if relpath.is_none() {
         let home = crate::glib::path_bytes(&gtk4::glib::home_dir()).into_owned();
@@ -80,16 +82,15 @@ unsafe fn file_place_new(app: *mut AppData, tab: *mut EditorTab) -> FilePlace {
     FilePlace { path, branch, relpath }
 }
 
-unsafe fn file_place(app: *mut AppData, tab: *mut EditorTab) -> Rc<FilePlace> {
-    let view = borrow_c((*tab).view);
-    let cell = rust_data::<_, PlaceCell>(&*view, PLACE_KEY).unwrap_or_else(|| {
+fn file_place(app: *mut AppData, tab: *mut EditorTab, view: &gtk4::TextView) -> Rc<FilePlace> {
+    let cell = rust_data::<_, PlaceCell>(view, PLACE_KEY).unwrap_or_else(|| {
         let cell = Rc::new(RefCell::new(None));
-        set_rust_data(&*view, PLACE_KEY, cell.clone());
+        set_rust_data(view, PLACE_KEY, cell.clone());
         cell
     });
     let known = cell.borrow().clone();
     match known {
-        Some(p) if p.path.as_deref() == cstr((*tab).path) => p,
+        Some(p) if p.path == tab_path(tab) => p,
         _ => {
             let p = Rc::new(file_place_new(app, tab));
             *cell.borrow_mut() = Some(p.clone());
@@ -99,35 +100,32 @@ unsafe fn file_place(app: *mut AppData, tab: *mut EditorTab) -> Rc<FilePlace> {
 }
 
 /// Read the branch and path of tab again on the next editor_info_get()
-/// (the repository changed)
-///
-/// # Safety
-/// `tab` is NULL or an editor tab.
-pub unsafe fn editor_info_forget(tab: *mut EditorTab) {
-    if !tab.is_null() && !(*tab).view.is_null() {
-        if let Some(cell) = rust_data::<_, PlaceCell>(&*borrow_c((*tab).view), PLACE_KEY) {
+/// (the repository changed; tab NULL or an editor tab)
+pub fn editor_info_forget(tab: *mut EditorTab) {
+    if let Some(view) = tab_view(tab) {
+        if let Some(cell) = rust_data::<_, PlaceCell>(&view, PLACE_KEY) {
             *cell.borrow_mut() = None;
         }
     }
 }
 
-unsafe fn fill_language(tab: *mut EditorTab, info: &mut EditorInfo) {
-    if (*tab).is_buffer != 0 && cstr((*tab).name) == Some(b"*dungeon*") {
+fn fill_language(tab: *mut EditorTab, info: &mut EditorInfo) {
+    let name = tab_name(tab);
+    if tab_ref(tab).is_some_and(|t| t.is_buffer != 0) && name.as_deref() == Some(b"*dungeon*") {
         info.language = Some(b"Dungeon".to_vec());
         info.language_id = Some(b"dungeon".to_vec());
         return;
     }
     #[cfg(have_gsv)]
-    if !(*tab).buffer.is_null() {
+    if let Some(buffer) = tab_buffer(tab) {
         use sourceview5::prelude::*;
-        let buffer: gtk4::glib::translate::Borrowed<gtk4::TextBuffer> = gtk4::glib::translate::from_glib_borrow((*tab).buffer);
         if let Some(lang) = buffer.downcast_ref::<sourceview5::Buffer>().and_then(|b| b.language()) {
             info.language = Some(lang.name().as_bytes().to_vec());
             info.language_id = Some(lang.id().as_bytes().to_vec());
             return;
         }
     }
-    let ext = file_extension(cstr((*tab).name).unwrap_or_default());
+    let ext = file_extension(name.as_deref().unwrap_or_default());
     if !ext.is_empty() {
         info.language = Some(ext.to_ascii_uppercase());
         info.language_id = Some(ext.to_ascii_lowercase());
@@ -138,23 +136,23 @@ unsafe fn fill_language(tab: *mut EditorTab, info: &mut EditorInfo) {
 }
 
 /// What the bar of tab tells (the branch and path are read once per file,
-/// until editor_info_forget())
-///
-/// # Safety
-/// `app` and `tab` are NULL or the application and one of its tabs.
-pub unsafe fn editor_info_get(app: *mut AppData, tab: *mut EditorTab) -> EditorInfo {
+/// until editor_info_forget(); app and tab NULL or the application and
+/// one of its tabs)
+pub fn editor_info_get(app: *mut AppData, tab: *mut EditorTab) -> EditorInfo {
     let mut info = EditorInfo::default();
-    if app.is_null() || tab.is_null() || (*tab).view.is_null() {
-        return info;
-    }
-    let place = file_place(app, tab);
+    let Some(view) = tab_view(tab).filter(|_| !app.is_null()) else { return info };
+    let place = file_place(app, tab, &view);
     info.branch = place.branch.clone();
     info.relpath = place.relpath.clone();
     fill_language(tab, &mut info);
-    info.backend = crate::glib::take(code_intel_server_status(app, tab, &mut info.errors, &mut info.warnings));
-    info.server = info.backend.is_some();
-    if info.backend.is_none() {
-        info.backend = cstr(code_nav_backend_label(tab)).map(<[u8]>::to_vec);
+    // SAFETY: the application and one of its tabs; the status a string of
+    // g_malloc() taken over, the label NULL or a static string
+    unsafe {
+        info.backend = crate::glib::take(code_intel_server_status(app, tab, &mut info.errors, &mut info.warnings));
+        info.server = info.backend.is_some();
+        if info.backend.is_none() {
+            info.backend = cstr(code_nav_backend_label(tab)).map(<[u8]>::to_vec);
+        }
     }
     info
 }
@@ -169,15 +167,14 @@ pub fn editor_info_clear_diag_classes(label: &gtk4::Widget) {
 
 /// Show the most severe diagnostic on 0-based line_zero in target (styled
 /// per tab->mode), or clear back to clear_text when *shown was TRUE and the
-/// line is now clean.
-///
-/// # Safety
-/// `app` is the application, `tab` NULL or one of its tabs.
-pub unsafe fn editor_info_update_line_diag(app: *mut AppData, tab: *mut EditorTab, target: Option<&gtk4::Label>, clear_text: &str,
+/// line is now clean (app the application, tab NULL or one of its tabs).
+pub fn editor_info_update_line_diag(app: *mut AppData, tab: *mut EditorTab, target: Option<&gtk4::Label>, clear_text: &str,
                                            line_zero: c_int, shown: Option<&mut Gboolean>) {
     let (Some(target), Some(shown), false) = (target, shown, tab.is_null()) else { return };
     let mut sev: c_int = LSP_SEVERITY_ERROR;
-    let Some(diag) = crate::glib::take(code_diag_line(app, tab, line_zero, &mut sev)) else {
+    // SAFETY: the application and one of its tabs; the text of g_malloc()
+    // taken over
+    let Some(diag) = (unsafe { crate::glib::take(code_diag_line(app, tab, line_zero, &mut sev)) }) else {
         if *shown != 0 {
             editor_info_clear_diag_classes(target.upcast_ref());
             target.set_text(clear_text);
@@ -185,9 +182,10 @@ pub unsafe fn editor_info_update_line_diag(app: *mut AppData, tab: *mut EditorTa
         }
         return;
     };
-    let pfx: String = if (*tab).mode == EDITOR_MODE_EMACS || (*tab).mode == EDITOR_MODE_ORGMODE {
+    let mode = tab_ref(tab).map_or(0, |t| t.mode);
+    let pfx: String = if mode == EDITOR_MODE_EMACS || mode == EDITOR_MODE_ORGMODE {
         "Flymake: ".into()
-    } else if (*tab).mode == EDITOR_MODE_VIM {
+    } else if mode == EDITOR_MODE_VIM {
         match sev {
             LSP_SEVERITY_ERROR => "E: ",
             LSP_SEVERITY_WARNING => "W: ",

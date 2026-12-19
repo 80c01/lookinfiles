@@ -85,8 +85,7 @@ fn info_new() -> EditorInfo {
 }
 
 fn get(app: *mut AppData, t: *mut EditorTab, info: &mut EditorInfo) {
-    // SAFETY: NULL or the app, a tab
-    *info = unsafe { editor_info_get(app, t) };
+    *info = editor_info_get(app, t);
 }
 
 fn clear(info: &mut EditorInfo) {
@@ -94,8 +93,7 @@ fn clear(info: &mut EditorInfo) {
 }
 
 fn forget(t: *mut EditorTab) {
-    // SAFETY: NULL or a tab
-    unsafe { editor_info_forget(t) };
+    editor_info_forget(t);
 }
 
 fn s(v: &Option<Vec<u8>>) -> Option<&str> {
@@ -217,12 +215,10 @@ fn store(app: *mut AppData, path: &str, line: i32, sev: c_int, msg: &str) {
 }
 
 fn update(app: *mut AppData, t: *mut EditorTab, label: *mut GtkWidget, clear: Option<&str>, line: i32, shown: Option<&mut i32>) {
-    // SAFETY: the app, a tab, NULL or a label
-    unsafe {
-        let label: Option<glib::translate::Borrowed<gtk4::Label>> =
-            (!label.is_null()).then(|| glib::translate::from_glib_borrow(label.cast::<g::GtkLabel>()));
-        editor_info_update_line_diag(app, t, label.as_deref(), clear.unwrap_or(""), line, shown)
-    };
+    // SAFETY: NULL or a label
+    let label: Option<glib::translate::Borrowed<gtk4::Label>> =
+        (!label.is_null()).then(|| unsafe { glib::translate::from_glib_borrow(label.cast::<g::GtkLabel>()) });
+    editor_info_update_line_diag(app, t, label.as_deref(), clear.unwrap_or(""), line, shown);
 }
 
 fn text(label: *mut GtkWidget) -> String {
