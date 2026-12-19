@@ -8,22 +8,22 @@
 
 use crate::code::code_intel::{code_intel_byte_index, code_intel_request_with, code_intel_server_column,
                               CODE_INTEL_READY};
-use crate::editor::editor_modes::editor_mode_message;
+use crate::editor::editor_modes::mode_message;
 use crate::code::code_symbol::code_lang_from_name;
 use crate::code::lsp_selection::{lsp_selection_params, lsp_selection_parse};
 use crate::code::selection_ranges::{selection_ranges_compute, SelectionRange};
 use crate::core::app_types::{AppData, EditorTab};
-use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
-use crate::editor::editor_modes_private::mode_state;
-use crate::gettext::tr_static;
-use crate::glib::{cstr, Gboolean, FALSE, TRUE};
+use crate::editor::editor_defs::{tab_app, tab_buffer, tab_path, tab_ref, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD,
+                                 EDITOR_MODE_ORGMODE};
+use crate::editor::editor_modes_private::tab_vim;
+use crate::gettext::tr_static_cstr;
+use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::vim::vim_engine::{cursor as vim_cursor, feed as vim_feed, VimEngine};
 use crate::vim::vim_engine_visual::{select as vim_select, selection as vim_selection};
 use crate::vim::vim_text::It;
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib;
-use gtk4::glib::translate::FromGlibPtrNone;
 use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextView};
 use std::cell::RefCell;
@@ -79,16 +79,10 @@ struct Tab {
     buffer: TextBuffer,
 }
 
-/// The view and buffer of tab (None: no tab, view or buffer)
-///
-/// # Safety
-/// `tab` is NULL or an editor tab.
-unsafe fn tab_of(tab: *mut EditorTab) -> Option<Tab> {
-    if tab.is_null() || (*tab).view.is_null() || (*tab).buffer.is_null() {
-        return None;
-    }
-    let view = gtk4::Widget::from_glib_none((*tab).view).downcast().ok()?;
-    Some(Tab { tab, view, buffer: TextBuffer::from_glib_none((*tab).buffer) })
+/// The view and buffer of tab (NULL or an editor tab; None: no tab, view
+/// or buffer)
+fn tab_of(tab: *mut EditorTab) -> Option<Tab> {
+    Some(Tab { tab, view: tab_view(tab)?, buffer: tab_buffer(tab)? })
 }
 
 fn expand_of(t: &Tab, create: bool) -> Option<std::rc::Rc<X>> {
@@ -118,15 +112,7 @@ fn expand_of(t: &Tab, create: bool) -> Option<std::rc::Rc<X>> {
 }
 
 fn vim_of(t: &Tab) -> Option<std::rc::Rc<VimEngine>> {
-    // SAFETY: t.tab is an editor tab (tab_of()), its mode state NULL or its own
-    unsafe {
-        let st = mode_state(t.tab);
-        if (*t.tab).mode == EDITOR_MODE_VIM && !st.is_null() {
-            (*st).vim.clone()
-        } else {
-            None
-        }
-    }
+    tab_vim(t.tab)
 }
 
 /// The selection now (a point when there is none)
@@ -192,8 +178,7 @@ fn builtin_ranges(t: &Tab, at: c_int) -> Vec<Span> {
     let (s, e) = t.buffer.bounds();
     let text = t.buffer.text(&s, &e, true);
     let byte = text.char_indices().nth(at.max(0) as usize).map_or(text.len(), |(i, _)| i);
-    // SAFETY: an editor tab (tab_of())
-    let lang = code_lang_from_name(unsafe { cstr((*t.tab).path) }.unwrap_or_default());
+    let lang = code_lang_from_name(&tab_path(t.tab).unwrap_or_default());
     let bytes = selection_ranges_compute(text.as_bytes(), byte, lang);
     spans_of_bytes(&text, &bytes)
 }
@@ -208,8 +193,9 @@ fn offset_at(app: *mut AppData, t: &Tab, line: c_int, column: c_int, utf8: bool)
     if !end.ends_line() {
         end.forward_to_line_end();
     }
-    // SAFETY: the application and an editor tab's path
-    let index = unsafe { code_intel_byte_index(app, (*t.tab).path, line, column, utf8 as Gboolean) };
+    let path = crate::glib::cstring(&tab_path(t.tab).unwrap_or_default());
+    // SAFETY: the application and a C string
+    let index = unsafe { code_intel_byte_index(app, path.as_ptr(), line, column, utf8 as Gboolean) };
     let index = index.clamp(0, end.line_index().max(0));
     t.buffer.iter_at_line_index(line, index).map_or(it.offset(), |i| i.offset())
 }
@@ -232,8 +218,7 @@ fn on_server_ranges(app: *mut AppData, tab: *mut EditorTab, result: Option<&crat
             return;
         }
     }
-    // SAFETY: the tab of the view's state, alive with the view
-    let Some(t) = (unsafe { tab_of(tab) }) else { return };
+    let Some(t) = tab_of(tab) else { return };
     let at = t.buffer.iter_at_line_index(l.line, l.index).map_or(0, |i| i.offset());
     let ranges = match lsp_selection_parse(result) {
         Some(found) => {
@@ -256,20 +241,16 @@ fn on_server_ranges(app: *mut AppData, tab: *mut EditorTab, result: Option<&crat
         std::mem::take(&mut x.pending)
     };
     if !grow(&t, &x, count) {
-        // SAFETY: an editor tab
-        unsafe { editor_mode_message(tab, tr_static("No larger selection")) };
+        mode_message(tab, tr_static_cstr("No larger selection"));
     }
 }
 
 /// Grow (FALSE: shrink) the selection of tab count times; FALSE when there
-/// is nothing to grow to or to shrink back to
-///
-/// # Safety
-/// `tab` is NULL or an editor tab.
-pub unsafe fn editor_expand_run(tab: *mut EditorTab, grow_it: Gboolean, count: c_int) -> Gboolean {
+/// is nothing to grow to or to shrink back to (tab NULL or an editor tab)
+pub fn editor_expand_run(tab: *mut EditorTab, grow_it: Gboolean, count: c_int) -> Gboolean {
     let Some(t) = tab_of(tab) else { return FALSE };
     let Some(x) = expand_of(&t, true) else { return FALSE };
-    if (*tab).mode == EDITOR_MODE_ORGMODE {
+    if tab_ref(tab).is_some_and(|t| t.mode == EDITOR_MODE_ORGMODE) {
         return FALSE;
     }
     expand_run(&t, &x, grow_it != FALSE, count.max(1)) as Gboolean
@@ -314,8 +295,7 @@ fn expand_run(t: &Tab, x: &X, grow_it: bool, count: c_int) -> bool {
     }
     // The ranges around the start of the selection
     let at = t.buffer.iter_at_offset(cur.start);
-    // SAFETY: an editor tab, its application
-    let app = unsafe { (*t.tab).app };
+    let app = tab_app(t.tab);
     let lookup = Lookup { view: t.view.downgrade(), serial: x.borrow().serial, line: at.line(), index: at.line_index() };
     let (line, index) = (lookup.line, lookup.index);
     let applied = {
@@ -347,41 +327,31 @@ fn expand_run(t: &Tab, x: &X, grow_it: bool, count: c_int) -> bool {
 }
 
 /// The expand / shrink key of the tab's mode (Notepad Shift+Alt+Left /
-/// Right, Emacs C-= / C--)
-///
-/// # Safety
-/// `tab` is NULL or an editor tab.
-pub unsafe fn editor_expand_claims_key(tab: *mut EditorTab, keyval: c_uint, state: gdk::GdkModifierType)
-                                                  -> Gboolean {
-    if tab.is_null() || (*tab).mode_state.is_null() {
-        return FALSE;
-    }
+/// Right, Emacs C-= / C--; tab NULL or an editor tab)
+pub fn editor_expand_claims_key(tab: *mut EditorTab, keyval: c_uint, state: gdk::GdkModifierType) -> Gboolean {
+    let Some(mode) = tab_ref(tab).filter(|t| !t.mode_state.is_null()).map(|t| t.mode) else { return FALSE };
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     let alt = state & gdk::GDK_ALT_MASK != 0;
     let shift = state & gdk::GDK_SHIFT_MASK != 0;
-    if (*tab).mode == EDITOR_MODE_NOTEPAD {
+    if mode == EDITOR_MODE_NOTEPAD {
         return (alt && shift && !ctrl && (keyval == gdk::GDK_KEY_Left as c_uint || keyval == gdk::GDK_KEY_Right as c_uint))
             as Gboolean;
     }
-    if (*tab).mode == EDITOR_MODE_EMACS {
+    if mode == EDITOR_MODE_EMACS {
         return (ctrl && !alt && !shift && (keyval == gdk::GDK_KEY_equal as c_uint || keyval == gdk::GDK_KEY_minus as c_uint))
             as Gboolean;
     }
     FALSE
 }
 
-/// Expand / shrink selection keys
-///
-/// # Safety
-/// `tab` is NULL or an editor tab.
-pub unsafe fn editor_expand_handle_key(tab: *mut EditorTab, keyval: c_uint, state: gdk::GdkModifierType)
-                                                  -> Gboolean {
+/// Expand / shrink selection keys (tab NULL or an editor tab)
+pub fn editor_expand_handle_key(tab: *mut EditorTab, keyval: c_uint, state: gdk::GdkModifierType) -> Gboolean {
     if editor_expand_claims_key(tab, keyval, state) == 0 {
         return FALSE;
     }
     let grow_it = keyval == gdk::GDK_KEY_Right as c_uint || keyval == gdk::GDK_KEY_equal as c_uint;
     if editor_expand_run(tab, grow_it as Gboolean, 1) == 0 {
-        editor_mode_message(tab, if grow_it { tr_static("No larger selection") } else { tr_static("No smaller selection") });
+        mode_message(tab, if grow_it { tr_static_cstr("No larger selection") } else { tr_static_cstr("No smaller selection") });
     }
     TRUE
 }

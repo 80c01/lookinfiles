@@ -1451,6 +1451,12 @@ pub unsafe extern "C" fn editor_mode_message(tab: *mut EditorTab, msg: *const c_
     }
 }
 
+/// editor_mode_message() of a Rust string (tab NULL or an editor tab)
+pub fn mode_message(tab: *mut EditorTab, msg: &CStr) {
+    // SAFETY: NULL or a tab; a C string
+    unsafe { editor_mode_message(tab, msg.as_ptr()) }
+}
+
 /// The tab title is file_type_label_new(): the file-type icon, then the name
 ///
 /// # Safety

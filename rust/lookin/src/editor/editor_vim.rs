@@ -1378,8 +1378,7 @@ impl VimHost for TabHost {
     }
     /// Visual an / in: expand / shrink the selection
     fn select_node(&self, grow: bool, count: c_int) -> bool {
-        // SAFETY: the hosting tab
-        unsafe { editor_expand_run(self.tab.get(), grow as Gboolean, count) != FALSE }
+        editor_expand_run(self.tab.get(), grow as Gboolean, count) != FALSE
     }
     fn goto_implementation(&self, type_definition: bool) -> bool {
         on_goto_implementation(self.data(), type_definition as Gboolean) != FALSE
