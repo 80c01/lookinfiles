@@ -12,7 +12,7 @@ use crate::core::app_events::{app_emit, APP_EVENT_STATUS_CHANGED};
 use crate::core::app_types::{AppData, EditorTab};
 use crate::core::file_types::is_org_file;
 use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
-use crate::editor::editor_modes_private::{connect, tab_release_handlers};
+use crate::editor::editor_modes_private::{connect, obj_ref, tab_keep_handler, tab_release_handlers};
 use crate::editor::editor_tagbar::{editor_tagbar_release, editor_tagbar_wrap};
 use crate::gettext::tr_static;
 use crate::glib::{Gboolean, FALSE, TRUE};
@@ -26,6 +26,7 @@ use crate::widgets::filler_lines::filler_lines_wrap;
 use crate::widgets::minimap::minimap_new_for_view;
 use crate::widgets::panels::update_active_panel_highlight;
 use gtk4::ffi as gtk;
+use gtk4::prelude::*;
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
@@ -159,10 +160,6 @@ unsafe fn gio_n_items(model: *mut gtk4::gio::ffi::GListModel) -> c_uint {
     gtk4::gio::ffi::g_list_model_get_n_items(model)
 }
 
-unsafe extern "C" fn unref_notify(data: *mut c_void) {
-    gobject::g_object_unref(data.cast());
-}
-
 unsafe extern "C" fn ptr_array_unref(data: *mut c_void) {
     glib::g_ptr_array_unref(data.cast());
 }
@@ -235,8 +232,7 @@ unsafe extern "C" fn on_editor_pointer_event(ctrl: *mut gtk::GtkEventControllerL
     FALSE // observe only
 }
 
-unsafe extern "C" fn keep_cursor_clear(data: *mut c_void) -> Gboolean {
-    let view = data as *mut gtk::GtkTextView;
+unsafe fn keep_cursor_clear(view: *mut gtk::GtkTextView) -> Gboolean {
     let hadj = gtk::gtk_scrollable_get_hadjustment(view.cast());
     let vadj = gtk::gtk_scrollable_get_vadjustment(view.cast());
     if !self::data(view.cast(), POINTER_DOWN_KEY).is_null() {
@@ -277,14 +273,12 @@ unsafe extern "C" fn keep_cursor_clear(data: *mut c_void) -> Gboolean {
 /// text is inserted or the view scrolls. A "value-changed" on its vertical
 /// adjustment (the value itself unchanged) makes it validate and redraw
 /// what is onscreen, as a scroll does.
-unsafe extern "C" fn revalidate_idle(data: *mut c_void) -> Gboolean {
-    let view = data as *mut gtk::GtkWidget;
-    set_data(view.cast(), REVALIDATE_KEY, null_mut());
-    let vadj = gtk::gtk_scrollable_get_vadjustment(view.cast());
-    if !vadj.is_null() && gtk::gtk_widget_get_mapped(view) != 0 {
-        gobject::g_signal_emit_by_name(vadj.cast(), c"value-changed".as_ptr());
+fn revalidate_idle(view: &gtk4::Widget) {
+    crate::gtk_glue::set_data_ptr(view, REVALIDATE_KEY, null_mut());
+    let vadj = view.dynamic_cast_ref::<gtk4::Scrollable>().and_then(|s| s.vadjustment());
+    if let Some(vadj) = vadj.filter(|_| view.is_mapped()) {
+        vadj.emit_by_name::<()>("value-changed", &[]);
     }
-    glib::G_SOURCE_REMOVE
 }
 
 /// Have view validate and redraw what is onscreen once idle
@@ -297,28 +291,43 @@ pub unsafe extern "C" fn editor_view_queue_revalidate(view: *mut gtk::GtkWidget)
     }
     set_data(view.cast(), REVALIDATE_KEY, 1 as *mut c_void);
     // Low priority: after GTK's own validation and the highlighting
-    glib::g_idle_add_full(glib::G_PRIORITY_LOW, Some(revalidate_idle), gobject::g_object_ref(view.cast()).cast(),
-                          Some(unref_notify));
+    if let Some(view) = obj_ref::<gtk4::Widget>(view.cast()) {
+        gtk4::glib::idle_add_local_full(gtk4::glib::Priority::LOW, move || {
+            revalidate_idle(&view);
+            gtk4::glib::ControlFlow::Break
+        });
+    }
+}
+
+/// keep_cursor_clear() of view once the main loop is idle (low priority)
+fn queue_keep_cursor_clear(view: &gtk4::Widget) {
+    let view = view.clone();
+    gtk4::glib::idle_add_local_full(gtk4::glib::Priority::LOW, move || {
+        // SAFETY: the view, held by the closure
+        unsafe { keep_cursor_clear(view.as_ptr().cast()) };
+        gtk4::glib::ControlFlow::Break
+    });
 }
 
 /// Typing moves the cursor without "mark-set"
-unsafe extern "C" fn on_editor_text_changed(buffer: *mut gtk::GtkTextBuffer, data: *mut c_void) {
-    editor_view_queue_revalidate(data.cast());
-    if view_is_passive(buffer, data.cast()) {
-        return;
+fn on_editor_text_changed(buffer: &gtk4::TextBuffer, view: &gtk4::Widget) {
+    // SAFETY: a live buffer and view (the handler goes with the tab)
+    unsafe {
+        editor_view_queue_revalidate(view.as_ptr());
+        if view_is_passive(buffer.as_ptr(), view.as_ptr()) {
+            return;
+        }
     }
-    glib::g_idle_add_full(glib::G_PRIORITY_LOW, Some(keep_cursor_clear), gobject::g_object_ref(data.cast()).cast(),
-                          Some(unref_notify));
+    queue_keep_cursor_clear(view);
 }
 
-unsafe extern "C" fn on_editor_cursor_moved(buffer: *mut gtk::GtkTextBuffer, _location: *const gtk::GtkTextIter,
-                                            mark: *mut gtk::GtkTextMark, data: *mut c_void) {
-    if mark != gtk::gtk_text_buffer_get_insert(buffer) || view_is_passive(buffer, data.cast()) {
+fn on_editor_cursor_moved(buffer: &gtk4::TextBuffer, mark: &gtk4::TextMark, view: &gtk4::Widget) {
+    // SAFETY: a live buffer and view (the handler goes with the tab)
+    if mark != &buffer.get_insert() || unsafe { view_is_passive(buffer.as_ptr(), view.as_ptr()) } {
         return;
     }
     // Low priority: after the redraw in which GTK scrolls to the cursor
-    glib::g_idle_add_full(glib::G_PRIORITY_LOW, Some(keep_cursor_clear), gobject::g_object_ref(data.cast()).cast(),
-                          Some(unref_notify));
+    queue_keep_cursor_clear(view);
 }
 
 /// While a new view settles, its layout can change under its scroll
@@ -521,8 +530,26 @@ pub unsafe extern "C" fn editor_view_build(app: *mut AppData, tab: *mut EditorTa
     editor_modes_init_tab(app, tab);
     editor_fold_attach(app, tab);
 
-    connect(buffer.cast(), c"mark-set", on_editor_cursor_moved as *const (), view.cast(), 0);
-    connect(buffer.cast(), c"changed", on_editor_text_changed as *const (), view.cast(), gobject::G_CONNECT_AFTER);
+    // Disconnected when the tab is released (tab_release_handlers()); the
+    // view held weakly
+    if let (Some(b), Some(v)) = (obj_ref::<gtk4::TextBuffer>(buffer.cast()), obj_ref::<gtk4::Widget>(view.cast())) {
+        let weak = v.downgrade();
+        let id = b.connect_mark_set(move |b, _, mark| {
+            if let Some(v) = weak.upgrade() {
+                on_editor_cursor_moved(b, mark, &v);
+            }
+        });
+        tab_keep_handler(tab, &b, id);
+        let weak = v.downgrade();
+        let id = b.connect_local("changed", true, move |args| {
+            let b = args.first().and_then(|a| a.get::<gtk4::TextBuffer>().ok());
+            if let (Some(b), Some(v)) = (b, weak.upgrade()) {
+                on_editor_text_changed(&b, &v);
+            }
+            None
+        });
+        tab_keep_handler(tab, &b, id);
+    }
     editor_view_watch_scroll(tab, FALSE);
 }
 
