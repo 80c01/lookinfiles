@@ -21,7 +21,7 @@ use crate::editor::editor_expand::{editor_expand_claims_key, editor_expand_handl
 use crate::editor::editor_fold::{editor_fold_claims_key, editor_fold_handle_key};
 use crate::editor::editor_info::{editor_info_clear_diag_classes, editor_info_forget, editor_info_get, editor_info_update_line_diag,
                                  EditorInfo};
-use crate::editor::editor_latex::{editor_latex_attach, editor_latex_handle_key};
+use crate::editor::editor_latex::{editor_latex_attach, editor_latex_detach, editor_latex_handle_key};
 use crate::editor::editor_modes_private::{connect, EditorModeState, EMACS_MINI_NONE, EMACS_PREFIX_NONE,
                                           ORG_PREFIX_NONE};
 use crate::editor::editor_notepad::{notepad_build_ui, notepad_handle_key, notepad_reset};
@@ -1163,6 +1163,7 @@ pub unsafe extern "C" fn editor_modes_free_tab(tab: *mut EditorTab) {
     }
     let st = state_of(tab);
     code_intel_detach((*st).app, tab);
+    editor_latex_detach(tab);
     emacs_block_cursor_free(tab);
     glib::g_free((*st).emacs_last_search.cast());
     glib::g_free((*st).emacs_qr_find.cast());

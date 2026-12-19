@@ -11,20 +11,22 @@ use crate::code::code_symbol::{code_lang_from_name, LANG_LATEX};
 use crate::core::app_types::EditorTab;
 use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
 use crate::editor::editor_fold::editor_fold_emacs_prefix;
-use crate::editor::editor_modes_private::{connect, EditorModeState, EMACS_MINI_NONE, EMACS_PREFIX_NONE};
-use crate::gettext::tr_static;
-use crate::glib::{Gboolean, FALSE, TRUE};
+use crate::editor::editor_modes_private::{EditorModeState, EMACS_MINI_NONE, EMACS_PREFIX_NONE};
+use crate::gettext::tr;
+use crate::glib::{cstring, Gboolean, FALSE, TRUE};
+use crate::gtk_glue::{borrow_c, get_data_ptr, set_data_ptr};
 use crate::latex::latex_edit;
 use crate::vim::vim_engine::vim_engine_undoing;
 use crate::widgets::dialog::{app_dialog_add_button, app_dialog_destroy, app_dialog_get_content_area,
                              app_dialog_new_empty, app_dialog_run, app_dialog_set_default_response,
                              app_dialog_set_width};
-use gtk4::ffi as gtk;
-use gtk4::ffi::{GtkTextBuffer, GtkTextIter, GtkTextMark, GtkWidget};
+use gtk4::ffi::{GtkTextBuffer, GtkTextIter, GtkWidget};
 use gtk4::gdk::ffi as gdk;
-use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
+use gtk4::glib::translate::FromGlibPtrNone;
+use gtk4::prelude::*;
+use gtk4::{TextBuffer, TextIter, TextMark};
+use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 
@@ -42,14 +44,24 @@ const PREFIX_C_C_C_F: c_int = 2; // Emacs C-c C-f (font commands)
 /// State of one editor view
 struct LatexView {
     tab: *mut EditorTab,
-    buffer: *mut GtkTextBuffer, // referenced
+    buffer: TextBuffer,
     // The name being typed in a \begin / \end, and its partner's
-    own_start: *mut GtkTextMark,
-    own_end: *mut GtkTextMark,
-    other_start: *mut GtkTextMark,
-    other_end: *mut GtkTextMark,
+    own_start: Option<TextMark>,
+    own_end: Option<TextMark>,
+    other_start: Option<TextMark>,
+    other_end: Option<TextMark>,
     linked: bool,
     prefix: c_int,
+}
+
+impl Drop for LatexView {
+    fn drop(&mut self) {
+        for mark in [&self.own_start, &self.own_end, &self.other_start, &self.other_end].into_iter().flatten() {
+            if !mark.is_deleted() {
+                self.buffer.delete_mark(mark);
+            }
+        }
+    }
 }
 
 type LV = *mut LatexView;
@@ -60,31 +72,33 @@ static MIRRORING: AtomicBool = AtomicBool::new(false);
 static REPLAYING: AtomicI32 = AtomicI32::new(0);
 /// Names offered next by the prompts
 // The names answered last (the defaults of the next prompts)
-static LAST_ENV: std::sync::Mutex<Option<CString>> = std::sync::Mutex::new(None);
-static LAST_COMMAND: std::sync::Mutex<Option<CString>> = std::sync::Mutex::new(None);
+static LAST_ENV: std::sync::Mutex<Option<Vec<u8>>> = std::sync::Mutex::new(None);
+static LAST_COMMAND: std::sync::Mutex<Option<Vec<u8>>> = std::sync::Mutex::new(None);
+
+/// A widget of C (NULL: None)
+unsafe fn borrow_opt(w: *mut GtkWidget) -> Option<gtk4::Widget> {
+    (!w.is_null()).then(|| borrow_c(w).clone())
+}
 
 unsafe fn is_latex(tab: *mut EditorTab) -> bool {
-    if tab.is_null() || (*tab).path.is_null() || code_lang_from_name(crate::glib::cstr((*tab).path).unwrap_or_default()) != LANG_LATEX {
+    let Some(path) = (!tab.is_null()).then(|| crate::glib::cstr((*tab).path)).flatten() else { return false };
+    if code_lang_from_name(path) != LANG_LATEX {
         return false;
     }
-    let dot = libc::strrchr((*tab).path, b'.' as c_int);
-    dot.is_null() || glib::g_ascii_strcasecmp(dot, c".bib".as_ptr()) != 0
+    let ext = path.iter().rposition(|&c| c == b'.').map(|d| &path[d..]);
+    !ext.is_some_and(|e| e.eq_ignore_ascii_case(b".bib"))
 }
 
 unsafe fn view_of(tab: *mut EditorTab) -> LV {
     if !tab.is_null() && !(*tab).view.is_null() {
-        gobject::g_object_get_data((*tab).view.cast(), VIEW_KEY.as_ptr()) as LV
+        get_data_ptr(&*borrow_c((*tab).view), VIEW_KEY) as LV
     } else {
         null_mut()
     }
 }
 
-unsafe fn iter() -> GtkTextIter {
-    std::mem::zeroed()
-}
-
-unsafe fn bytes<'a>(s: *const c_char) -> &'a [u8] {
-    CStr::from_ptr(s).to_bytes()
+unsafe fn buffer_of(tab: *mut EditorTab) -> TextBuffer {
+    TextBuffer::from_glib_none((*tab).buffer)
 }
 
 // ---------------------------------------------------------------------------
@@ -92,68 +106,71 @@ unsafe fn bytes<'a>(s: *const c_char) -> &'a [u8] {
 // ---------------------------------------------------------------------------
 
 /// The whole text, pictures kept (U+FFFC) so that offsets match the iters
-unsafe fn buffer_text(buffer: *mut GtkTextBuffer, len: &mut usize) -> *mut c_char {
-    let (mut s, mut e) = (iter(), iter());
-    gtk::gtk_text_buffer_get_bounds(buffer, &mut s, &mut e);
-    let text = gtk::gtk_text_buffer_get_slice(buffer, &s, &e, TRUE);
-    *len = libc::strlen(text);
-    text
+fn buffer_text(buffer: &TextBuffer) -> String {
+    let (s, e) = buffer.bounds();
+    buffer.slice(&s, &e, true).into()
 }
 
-unsafe fn byte_of(text: *const c_char, it: *const GtkTextIter) -> usize {
-    glib::g_utf8_offset_to_pointer(text, gtk::gtk_text_iter_get_offset(it) as std::ffi::c_long).offset_from(text) as usize
+/// The byte of text at the character offset of it
+fn byte_of(text: &str, it: &TextIter) -> usize {
+    text.char_indices().nth(it.offset().max(0) as usize).map_or(text.len(), |(i, _)| i)
 }
 
-unsafe fn iter_at_byte(buffer: *mut GtkTextBuffer, text: *const c_char, byte: usize, it: *mut GtkTextIter) {
-    gtk::gtk_text_buffer_get_iter_at_offset(buffer, it, glib::g_utf8_pointer_to_offset(text, text.add(byte)) as c_int);
+/// The iterator at the byte of text (characters counted up to it)
+fn iter_at_byte(buffer: &TextBuffer, text: &str, byte: usize) -> TextIter {
+    let b = &text.as_bytes()[..byte.min(text.len())];
+    buffer.iter_at_offset(b.iter().filter(|&&c| c & 0xC0 != 0x80).count() as i32)
 }
 
-unsafe fn cursor_iter(buffer: *mut GtkTextBuffer, it: *mut GtkTextIter) {
-    gtk::gtk_text_buffer_get_iter_at_mark(buffer, it, gtk::gtk_text_buffer_get_insert(buffer));
+fn cursor_iter(buffer: &TextBuffer) -> TextIter {
+    buffer.iter_at_mark(&buffer.get_insert())
 }
 
 /// The white space starting the line of it
-unsafe fn line_indent(it: *const GtkTextIter) -> *mut c_char {
+fn line_indent(it: &TextIter) -> String {
     let mut s = *it;
-    gtk::gtk_text_iter_set_line_offset(&mut s, 0);
+    s.set_line_offset(0);
     let mut e = s;
-    while gtk::gtk_text_iter_ends_line(&e) == FALSE
-        && (gtk::gtk_text_iter_get_char(&e) == ' ' as u32 || gtk::gtk_text_iter_get_char(&e) == '\t' as u32)
-    {
-        gtk::gtk_text_iter_forward_char(&mut e);
+    while !e.ends_line() && (e.char() == ' ' || e.char() == '\t') {
+        e.forward_char();
     }
-    gtk::gtk_text_iter_get_slice(&s, &e)
+    s.slice(&e).into()
 }
 
-unsafe fn blank_slice(s: *const GtkTextIter, e: *const GtkTextIter) -> bool {
-    let slice = gtk::gtk_text_iter_get_slice(s, e);
-    let blank = *glib::g_strchomp(glib::g_strchug(slice)) == 0;
-    glib::g_free(slice.cast());
-    blank
+/// g_ascii_isspace()
+fn ascii_space(c: char) -> bool {
+    matches!(c, ' ' | '\t' | '\n' | '\x0b' | '\x0c' | '\r')
+}
+
+fn blank_slice(s: &TextIter, e: &TextIter) -> bool {
+    s.slice(e).trim_matches(ascii_space).is_empty()
 }
 
 /// Only white space from the start of the line of it up to it
-unsafe fn blank_before(it: *const GtkTextIter) -> bool {
+fn blank_before(it: &TextIter) -> bool {
     let mut s = *it;
-    gtk::gtk_text_iter_set_line_offset(&mut s, 0);
+    s.set_line_offset(0);
     blank_slice(&s, it)
 }
 
-unsafe fn blank_after(it: *const GtkTextIter) -> bool {
+fn blank_after(it: &TextIter) -> bool {
     let mut e = *it;
-    if gtk::gtk_text_iter_ends_line(&e) == FALSE {
-        gtk::gtk_text_iter_forward_to_line_end(&mut e);
+    if !e.ends_line() {
+        e.forward_to_line_end();
     }
     blank_slice(it, &e)
 }
 
-unsafe fn place_cursor(tab: *mut EditorTab, it: *const GtkTextIter) {
-    gtk::gtk_text_buffer_place_cursor((*tab).buffer, it);
-    gtk::gtk_text_view_scroll_mark_onscreen((*tab).view.cast(), gtk::gtk_text_buffer_get_insert((*tab).buffer));
+unsafe fn place_cursor(tab: *mut EditorTab, it: &TextIter) {
+    let b = buffer_of(tab);
+    b.place_cursor(it);
+    if let Ok(view) = borrow_c((*tab).view).clone().downcast::<gtk4::TextView>() {
+        view.scroll_mark_onscreen(&b.get_insert());
+    }
 }
 
-unsafe fn insert(b: *mut GtkTextBuffer, it: *mut GtkTextIter, text: &[u8]) {
-    gtk::gtk_text_buffer_insert(b, it, text.as_ptr().cast(), text.len() as c_int);
+fn insert(b: &TextBuffer, it: &mut TextIter, text: &[u8]) {
+    b.insert(it, &String::from_utf8_lossy(text));
 }
 
 // ---------------------------------------------------------------------------
@@ -162,55 +179,52 @@ unsafe fn insert(b: *mut GtkTextBuffer, it: *mut GtkTextIter, text: &[u8]) {
 
 /// \name{selection}, or \name{} with the cursor between the braces
 unsafe fn wrap_command(tab: *mut EditorTab, name: &[u8]) {
-    let b = (*tab).buffer;
-    let (mut s, mut e) = (iter(), iter());
-    gtk::gtk_text_buffer_begin_user_action(b);
-    if gtk::gtk_text_buffer_get_selection_bounds(b, &mut s, &mut e) != FALSE {
-        let sel = gtk::gtk_text_iter_get_slice(&s, &e);
+    let b = buffer_of(tab);
+    b.begin_user_action();
+    if let Some((mut s, mut e)) = b.selection_bounds() {
+        let sel = s.slice(&e);
         let mut text = b"\\".to_vec();
         text.extend_from_slice(name);
         text.push(b'{');
-        text.extend_from_slice(bytes(sel));
+        text.extend_from_slice(sel.as_bytes());
         text.push(b'}');
-        gtk::gtk_text_buffer_delete(b, &mut s, &mut e);
-        insert(b, &mut s, &text);
+        b.delete(&mut s, &mut e);
+        insert(&b, &mut s, &text);
         place_cursor(tab, &s);
-        glib::g_free(sel.cast());
     } else {
-        cursor_iter(b, &mut s);
+        let mut s = cursor_iter(&b);
         let mut text = b"\\".to_vec();
         text.extend_from_slice(name);
         text.extend_from_slice(b"{}");
-        insert(b, &mut s, &text);
-        gtk::gtk_text_iter_backward_char(&mut s);
+        insert(&b, &mut s, &text);
+        s.backward_char();
         place_cursor(tab, &s);
     }
-    gtk::gtk_text_buffer_end_user_action(b);
+    b.end_user_action();
 }
 
 /// The lines of the selection inside \begin{name} ... \end{name}, indented;
 /// without a selection, an empty environment at the cursor
 unsafe fn insert_env(tab: *mut EditorTab, name: &[u8]) {
-    let b = (*tab).buffer;
-    let (mut s, mut e) = (iter(), iter());
-    gtk::gtk_text_buffer_begin_user_action(b);
-    if gtk::gtk_text_buffer_get_selection_bounds(b, &mut s, &mut e) != FALSE {
-        gtk::gtk_text_iter_set_line_offset(&mut s, 0);
-        if gtk::gtk_text_iter_starts_line(&e) != FALSE && gtk::gtk_text_iter_compare(&e, &s) > 0 {
-            gtk::gtk_text_iter_backward_char(&mut e);
+    let b = buffer_of(tab);
+    b.begin_user_action();
+    if let Some((mut s, mut e)) = b.selection_bounds() {
+        s.set_line_offset(0);
+        if e.starts_line() && e > s {
+            e.backward_char();
         }
-        if gtk::gtk_text_iter_ends_line(&e) == FALSE {
-            gtk::gtk_text_iter_forward_to_line_end(&mut e);
+        if !e.ends_line() {
+            e.forward_to_line_end();
         }
         let indent = line_indent(&s);
-        let ind = bytes(indent);
-        let body = gtk::gtk_text_iter_get_slice(&s, &e);
+        let ind = indent.as_bytes();
+        let body = s.slice(&e);
         let mut out: Vec<u8> = Vec::new();
         out.extend_from_slice(ind);
         out.extend_from_slice(b"\\begin{");
         out.extend_from_slice(name);
         out.extend_from_slice(b"}\n");
-        for l in bytes(body).split(|&c| c == b'\n') {
+        for l in body.as_bytes().split(|&c| c == b'\n') {
             if !l.is_empty() {
                 out.extend_from_slice(INDENT_UNIT.as_bytes());
             }
@@ -221,21 +235,19 @@ unsafe fn insert_env(tab: *mut EditorTab, name: &[u8]) {
         out.extend_from_slice(b"\\end{");
         out.extend_from_slice(name);
         out.push(b'}');
-        gtk::gtk_text_buffer_delete(b, &mut s, &mut e);
-        let at = gtk::gtk_text_buffer_create_mark(b, null_mut(), &s, TRUE);
-        insert(b, &mut s, &out);
-        gtk::gtk_text_buffer_get_iter_at_mark(b, &mut s, at);
-        gtk::gtk_text_buffer_delete_mark(b, at);
-        if gtk::gtk_text_iter_ends_line(&s) == FALSE {
-            gtk::gtk_text_iter_forward_to_line_end(&mut s);
+        b.delete(&mut s, &mut e);
+        let at = b.create_mark(None, &s, true);
+        insert(&b, &mut s, &out);
+        let mut s = b.iter_at_mark(&at);
+        b.delete_mark(&at);
+        if !s.ends_line() {
+            s.forward_to_line_end();
         }
         place_cursor(tab, &s);
-        glib::g_free(body.cast());
-        glib::g_free(indent.cast());
     } else {
-        cursor_iter(b, &mut s);
+        let mut s = cursor_iter(&b);
         let indent = line_indent(&s);
-        let ind = bytes(indent);
+        let ind = indent.as_bytes();
         let break_before = !blank_before(&s);
         let break_after = !blank_after(&s);
         let mut out: Vec<u8> = Vec::new();
@@ -258,31 +270,25 @@ unsafe fn insert_env(tab: *mut EditorTab, name: &[u8]) {
             out.push(b'\n');
             out.extend_from_slice(ind);
         }
-        let chars = glib::g_utf8_strlen(out.as_ptr().cast(), inner as isize) as c_int;
-        let offset = gtk::gtk_text_iter_get_offset(&s) + chars;
-        insert(b, &mut s, &out);
-        gtk::gtk_text_buffer_get_iter_at_offset(b, &mut s, offset);
-        place_cursor(tab, &s);
-        glib::g_free(indent.cast());
+        let chars = String::from_utf8_lossy(&out[..inner]).chars().count() as i32;
+        let offset = s.offset() + chars;
+        insert(&b, &mut s, &out);
+        place_cursor(tab, &b.iter_at_offset(offset));
     }
-    gtk::gtk_text_buffer_end_user_action(b);
+    b.end_user_action();
 }
 
 /// Enter after an open \begin{name}: the new line, then \end{name}
 unsafe fn close_on_enter(tab: *mut EditorTab) -> bool {
-    let b = (*tab).buffer;
-    if gtk::gtk_text_buffer_get_has_selection(b) != FALSE {
+    let b = buffer_of(tab);
+    if b.has_selection() {
         return false;
     }
-    let mut cur = iter();
-    cursor_iter(b, &mut cur);
-    let mut len = 0usize;
-    let text = buffer_text(b, &mut len);
-    let name = latex_edit::env_to_close(&CStr::from_ptr(text).to_bytes()[..len], byte_of(text, &cur));
-    glib::g_free(text.cast());
-    let Some(name) = name else { return false };
+    let mut cur = cursor_iter(&b);
+    let text = buffer_text(&b);
+    let Some(name) = latex_edit::env_to_close(text.as_bytes(), byte_of(&text, &cur)) else { return false };
     let indent = line_indent(&cur);
-    let ind = bytes(indent);
+    let ind = indent.as_bytes();
     let mut inner = b"\n".to_vec();
     inner.extend_from_slice(ind);
     inner.extend_from_slice(if ind.contains(&b'\t') { b"\t" } else { INDENT_UNIT.as_bytes() });
@@ -291,51 +297,43 @@ unsafe fn close_on_enter(tab: *mut EditorTab) -> bool {
     end.extend_from_slice(b"\\end{");
     end.extend_from_slice(&name);
     end.push(b'}');
-    gtk::gtk_text_buffer_begin_user_action(b);
-    insert(b, &mut cur, &inner);
-    let at = gtk::gtk_text_buffer_create_mark(b, null_mut(), &cur, TRUE);
-    insert(b, &mut cur, &end);
-    gtk::gtk_text_buffer_get_iter_at_mark(b, &mut cur, at);
-    gtk::gtk_text_buffer_delete_mark(b, at);
+    b.begin_user_action();
+    insert(&b, &mut cur, &inner);
+    let at = b.create_mark(None, &cur, true);
+    insert(&b, &mut cur, &end);
+    let cur = b.iter_at_mark(&at);
+    b.delete_mark(&at);
     place_cursor(tab, &cur);
-    gtk::gtk_text_buffer_end_user_action(b);
-    glib::g_free(indent.cast());
+    b.end_user_action();
     true
 }
 
 /// Emacs C-c ]: \end{name} of the environment left open around the cursor
 unsafe fn close_env(tab: *mut EditorTab) {
-    let b = (*tab).buffer;
-    let mut cur = iter();
-    cursor_iter(b, &mut cur);
-    let mut len = 0usize;
-    let text = buffer_text(b, &mut len);
-    let all = &CStr::from_ptr(text).to_bytes()[..len];
-    let Some((begin, None)) = latex_edit::enclosing_env(all, byte_of(text, &cur)) else {
+    let b = buffer_of(tab);
+    let mut cur = cursor_iter(&b);
+    let text = buffer_text(&b);
+    let all = text.as_bytes();
+    let Some((begin, None)) = latex_edit::enclosing_env(all, byte_of(&text, &cur)) else {
         editor_mode_message(tab, c"No open environment here".as_ptr());
-        glib::g_free(text.cast());
         return;
     };
-    let mut bi = iter();
-    iter_at_byte(b, text, begin.start, &mut bi);
-    let indent = line_indent(&bi);
-    gtk::gtk_text_buffer_begin_user_action(b);
+    let indent = line_indent(&iter_at_byte(&b, &text, begin.start));
+    b.begin_user_action();
     if blank_before(&cur) {
         let mut ls = cur;
-        gtk::gtk_text_iter_set_line_offset(&mut ls, 0);
-        gtk::gtk_text_buffer_delete(b, &mut ls, &mut cur);
+        ls.set_line_offset(0);
+        b.delete(&mut ls, &mut cur);
     } else {
-        insert(b, &mut cur, b"\n");
+        insert(&b, &mut cur, b"\n");
     }
-    let mut out = bytes(indent).to_vec();
+    let mut out = indent.into_bytes();
     out.extend_from_slice(b"\\end{");
     out.extend_from_slice(&all[begin.name_start..begin.name_end]);
     out.push(b'}');
-    insert(b, &mut cur, &out);
+    insert(&b, &mut cur, &out);
     place_cursor(tab, &cur);
-    gtk::gtk_text_buffer_end_user_action(b);
-    glib::g_free(indent.cast());
-    glib::g_free(text.cast());
+    b.end_user_action();
 }
 
 #[derive(PartialEq, Clone, Copy)]
@@ -346,44 +344,33 @@ enum GoTo {
 }
 
 unsafe fn go_to(tab: *mut EditorTab, wher: GoTo) {
-    let b = (*tab).buffer;
-    let mut cur = iter();
-    cursor_iter(b, &mut cur);
-    let mut len = 0usize;
-    let text = buffer_text(b, &mut len);
-    let all = &CStr::from_ptr(text).to_bytes()[..len];
-    let at = byte_of(text, &cur);
-    let mut found = false;
-    let mut dest = 0usize;
+    let b = buffer_of(tab);
+    let cur = cursor_iter(&b);
+    let text = buffer_text(&b);
+    let all = text.as_bytes();
+    let at = byte_of(&text, &cur);
+    let mut dest = None;
     if let Some(tok) = latex_edit::token_at(all, at, false).filter(|_| wher == GoTo::Match) {
-        if let Some(other) = latex_edit::partner(all, &tok) {
-            found = true;
-            dest = other.start;
-        }
+        dest = latex_edit::partner(all, &tok).map(|other| other.start);
     } else if let Some((begin, end)) = latex_edit::enclosing_env(all, at) {
         if wher != GoTo::End {
-            found = true;
-            dest = begin.start;
+            dest = Some(begin.start);
         } else if end.is_some_and(|e| e.end == at) {
             // Already there: the end of the environment around this one
             if let Some((_, Some(outer))) = latex_edit::enclosing_env(all, begin.start) {
-                found = true;
-                dest = outer.end;
+                dest = Some(outer.end);
             }
         } else if let Some(e) = end {
-            found = true;
-            dest = e.end;
+            dest = Some(e.end);
         }
     }
-    if found {
-        let mut it = iter();
-        iter_at_byte(b, text, dest, &mut it);
-        place_cursor(tab, &it);
-    } else {
-        let msg = if wher == GoTo::End { c"No closed environment here" } else { c"No environment here" };
-        editor_mode_message(tab, msg.as_ptr());
+    match dest {
+        Some(dest) => place_cursor(tab, &iter_at_byte(&b, &text, dest)),
+        None => {
+            let msg = if wher == GoTo::End { c"No closed environment here" } else { c"No environment here" };
+            editor_mode_message(tab, msg.as_ptr());
+        }
     }
-    glib::g_free(text.cast());
 }
 
 // ---------------------------------------------------------------------------
@@ -391,90 +378,95 @@ unsafe fn go_to(tab: *mut EditorTab, wher: GoTo) {
 // ---------------------------------------------------------------------------
 
 /// The default name of the prompt: the name answered last
-fn default_name(env: bool) -> CString {
-    let (last, fallback) = if env { (&LAST_ENV, c"itemize") } else { (&LAST_COMMAND, c"emph") };
-    last.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_else(|| fallback.to_owned())
+fn default_name(env: bool) -> Vec<u8> {
+    let (last, fallback): (_, &[u8]) = if env { (&LAST_ENV, b"itemize") } else { (&LAST_COMMAND, b"emph") };
+    last.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_else(|| fallback.to_vec())
 }
 
 /// Use the name answered (the default when empty): TRUE when valid
-unsafe fn take_answer(tab: *mut EditorTab, answer: *const c_char, env: bool) -> bool {
-    let mut name = glib::g_strchomp(glib::g_strchug(glib::g_strdup(if answer.is_null() { c"".as_ptr() } else { answer })));
-    if *name == b'\\' as c_char && !env {
-        libc::memmove(name.cast(), name.add(1).cast(), libc::strlen(name));
+unsafe fn take_answer(tab: *mut EditorTab, answer: &[u8], env: bool) -> bool {
+    // g_strchug() and g_strchomp()
+    let space = |c: &u8| ascii_space(*c as char);
+    let first = answer.iter().position(|c| !space(c)).unwrap_or(answer.len());
+    let last = answer.iter().rposition(|c| !space(c)).map_or(first, |l| l + 1);
+    let trimmed = &answer[first..last];
+    let mut name = trimmed.strip_prefix(b"\\").filter(|_| !env).unwrap_or(trimmed).to_vec();
+    if name.is_empty() {
+        name = default_name(env);
     }
-    if *name == 0 {
-        glib::g_free(name.cast());
-        name = glib::g_strdup(default_name(env).as_ptr());
-    }
-    if !latex_edit::valid_name(CStr::from_ptr(name).to_bytes()) {
+    if !latex_edit::valid_name(&name) {
         let msg = if env { c"Not an environment name" } else { c"Not a command name" };
         editor_mode_message(tab, msg.as_ptr());
-        glib::g_free(name.cast());
         return false;
     }
     if env {
-        insert_env(tab, bytes(name));
+        insert_env(tab, &name);
     } else {
-        wrap_command(tab, bytes(name));
+        wrap_command(tab, &name);
     }
     let last = if env { &LAST_ENV } else { &LAST_COMMAND };
-    *last.lock().unwrap_or_else(|e| e.into_inner()) = Some(CStr::from_ptr(name).to_owned());
-    glib::g_free(name.cast());
+    *last.lock().unwrap_or_else(|e| e.into_inner()) = Some(name);
     true
 }
 
 unsafe extern "C" fn on_emacs_answer(tab: *mut EditorTab, text: *const c_char, data: *mut c_char) {
-    take_answer(tab, text, glib::g_strcmp0(data, c"env".as_ptr()) == 0);
+    take_answer(tab, crate::glib::cstr(text).unwrap_or_default(), crate::glib::cstr(data) == Some(b"env"));
 }
 
 unsafe fn emacs_ask(tab: *mut EditorTab, env: bool) {
     let mut text: Vec<u8> = if env { b"Environment type (default ".to_vec() } else { b"Macro (default ".to_vec() };
-    text.extend_from_slice(default_name(env).to_bytes());
+    text.extend_from_slice(&default_name(env));
     text.extend_from_slice(b"): ");
-    let prompt = glib::g_strndup(text.as_ptr().cast(), text.len());
-    emacs_prompt(tab, prompt, c"".as_ptr(), Some(on_emacs_answer),
-                 glib::g_strdup(if env { c"env".as_ptr() } else { c"command".as_ptr() }));
-    glib::g_free(prompt.cast());
+    let prompt = cstring(&text);
+    emacs_prompt(tab, prompt.as_ptr(), c"".as_ptr(), Some(on_emacs_answer),
+                 crate::glib::strdup(if env { b"env" } else { b"command" }));
+}
+
+/// tr() as a Rust string
+fn trs(msgid: &str) -> String {
+    tr(msgid).to_string_lossy().into_owned()
 }
 
 /// Notepad: the name in an AppDialog
 unsafe fn dialog_ask(tab: *mut EditorTab, env: bool) {
     let app = (*tab).app;
-    let title = if env { tr_static("Insert Environment") } else { tr_static("Wrap in Command") };
-    let dlg = app_dialog_new_empty(title, (*app).window);
-    app_dialog_add_button(dlg.cast(), tr_static("_Cancel"), APP_RESPONSE_CANCEL);
-    let ok = app_dialog_add_button(dlg.cast(), if env { tr_static("_Insert") } else { tr_static("_Wrap") },
-                                   APP_RESPONSE_OK);
-    gtk::gtk_widget_add_css_class(ok, c"suggested-action".as_ptr());
+    let title = if env { tr("Insert Environment") } else { tr("Wrap in Command") };
+    let dlg = app_dialog_new_empty(title.as_ptr(), (*app).window);
+    app_dialog_add_button(dlg.cast(), tr("_Cancel").as_ptr(), APP_RESPONSE_CANCEL);
+    let ok = app_dialog_add_button(dlg.cast(), if env { tr("_Insert") } else { tr("_Wrap") }.as_ptr(), APP_RESPONSE_OK);
+    if let Some(ok) = borrow_opt(ok) {
+        ok.add_css_class("suggested-action");
+    }
     app_dialog_set_default_response(dlg.cast(), APP_RESPONSE_OK);
     app_dialog_set_width(dlg.cast(), 380);
-    let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 6);
-    gtk::gtk_widget_set_margin_top(bx, 14);
-    gtk::gtk_widget_set_margin_bottom(bx, 14);
-    gtk::gtk_widget_set_margin_start(bx, 16);
-    gtk::gtk_widget_set_margin_end(bx, 16);
-    gtk::gtk_box_append(app_dialog_get_content_area(dlg.cast()).cast(), bx);
-    let label = gtk::gtk_label_new(if env {
-        tr_static("Environment name (itemize, figure, align*...)")
+    let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
+    bx.set_margin_top(14);
+    bx.set_margin_bottom(14);
+    bx.set_margin_start(16);
+    bx.set_margin_end(16);
+    if let Some(area) = borrow_opt(app_dialog_get_content_area(dlg.cast())).and_then(|w| w.downcast::<gtk4::Box>().ok()) {
+        area.append(&bx);
+    }
+    let label = gtk4::Label::new(Some(&if env {
+        trs("Environment name (itemize, figure, align*...)")
     } else {
-        tr_static("Command name, without the backslash (emph, textbf, underline...)")
-    });
-    gtk::gtk_label_set_xalign(label.cast(), 0.0);
-    gtk::gtk_label_set_wrap(label.cast(), TRUE);
-    gtk::gtk_box_append(bx.cast(), label);
-    let entry = gtk::gtk_entry_new();
-    gtk::gtk_editable_set_text(entry.cast(), default_name(env).as_ptr());
-    gtk::gtk_entry_set_activates_default(entry.cast(), TRUE);
-    gtk::gtk_box_append(bx.cast(), entry);
-    let mut answer: *mut c_char = null_mut();
-    if app_dialog_run(dlg.cast(), entry) == APP_RESPONSE_OK {
-        answer = glib::g_strdup(gtk::gtk_editable_get_text(entry.cast()));
+        trs("Command name, without the backslash (emph, textbf, underline...)")
+    }));
+    label.set_xalign(0.0);
+    label.set_wrap(true);
+    bx.append(&label);
+    let entry = gtk4::Entry::new();
+    entry.set_text(&String::from_utf8_lossy(&default_name(env)));
+    entry.set_activates_default(true);
+    bx.append(&entry);
+    let mut answer = None;
+    if app_dialog_run(dlg.cast(), entry.upcast_ref::<gtk4::Widget>().as_ptr()) == APP_RESPONSE_OK {
+        answer = Some(entry.text());
     }
     app_dialog_destroy(dlg.cast());
-    if !answer.is_null() {
-        take_answer(tab, answer, env);
+    if let Some(answer) = answer {
+        take_answer(tab, answer.as_bytes(), env);
     }
-    glib::g_free(answer.cast());
 }
 
 // ---------------------------------------------------------------------------
@@ -502,8 +494,8 @@ unsafe fn notepad_key(tab: *mut EditorTab, st: *mut EditorModeState, keyval: c_u
             return false;
         }
         (*st).np_chord_k = FALSE;
-        if !(*st).np_status_label.is_null() {
-            gtk::gtk_label_set_text((*st).np_status_label.cast(), c"".as_ptr());
+        if let Some(l) = borrow_opt((*st).np_status_label).and_then(|w| w.downcast::<gtk4::Label>().ok()) {
+            l.set_text("");
         }
         dialog_ask(tab, is_letter(keyval, gdk::GDK_KEY_e));
         return true;
@@ -607,7 +599,7 @@ fn is_modifier(keyval: c_uint) -> bool {
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-pub unsafe extern "C" fn editor_latex_handle_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> Gboolean {
+pub unsafe fn editor_latex_handle_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> Gboolean {
     if is_modifier(keyval) || !is_latex(tab) || (*tab).mode_state.is_null() || (*tab).buffer.is_null() {
         return FALSE;
     }
@@ -625,19 +617,19 @@ pub unsafe extern "C" fn editor_latex_handle_key(tab: *mut EditorTab, keyval: c_
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab, `pos` NULL or an iterator of its buffer.
-pub unsafe extern "C" fn editor_latex_match_pair(tab: *mut EditorTab, pos: *mut GtkTextIter) -> Gboolean {
+pub unsafe fn editor_latex_match_pair(tab: *mut EditorTab, pos: *mut GtkTextIter) -> Gboolean {
     if !is_latex(tab) || pos.is_null() {
         return FALSE;
     }
-    let mut len = 0usize;
-    let text = buffer_text((*tab).buffer, &mut len);
-    let all = &CStr::from_ptr(text).to_bytes()[..len];
-    let other = latex_edit::token_at(all, byte_of(text, pos), false).and_then(|tok| latex_edit::partner(all, &tok));
+    let pos = TextIter::from_glib_ptr_borrow_mut(pos);
+    let b = buffer_of(tab);
+    let text = buffer_text(&b);
+    let all = text.as_bytes();
+    let other = latex_edit::token_at(all, byte_of(&text, pos), false).and_then(|tok| latex_edit::partner(all, &tok));
     let found = other.is_some();
     if let Some(other) = other {
-        iter_at_byte((*tab).buffer, text, other.start, pos);
+        *pos = iter_at_byte(&b, &text, other.start);
     }
-    glib::g_free(text.cast());
     found as Gboolean
 }
 
@@ -646,19 +638,18 @@ pub unsafe extern "C" fn editor_latex_match_pair(tab: *mut EditorTab, pos: *mut 
 /// # Safety
 /// `tab` is NULL or an editor tab, `args` NULL or a C string, `error` NULL
 /// or a place for an error.
-pub unsafe extern "C" fn editor_latex_env_command(tab: *mut EditorTab, args: *const c_char, error: *mut *mut c_char)
-                                                  -> Gboolean {
+pub unsafe fn editor_latex_env_command(tab: *mut EditorTab, args: *const c_char, error: *mut *mut c_char) -> Gboolean {
+    let fail = |msg: &[u8]| {
+        if !error.is_null() {
+            *error = crate::glib::strdup(msg);
+        }
+        FALSE
+    };
     if !is_latex(tab) {
-        if !error.is_null() {
-            *error = glib::g_strdup(c":Env works in LaTeX files only".as_ptr());
-        }
-        return FALSE;
+        return fail(b":Env works in LaTeX files only");
     }
-    if !take_answer(tab, args, true) {
-        if !error.is_null() {
-            *error = glib::g_strdup(c"E474: Invalid argument".as_ptr());
-        }
-        return FALSE;
+    if !take_answer(tab, crate::glib::cstr(args).unwrap_or_default(), true) {
+        return fail(b"E474: Invalid argument");
     }
     TRUE
 }
@@ -667,192 +658,200 @@ pub unsafe extern "C" fn editor_latex_env_command(tab: *mut EditorTab, args: *co
 // Linked names: typing in a \begin{name} or an \end{name} renames the other
 // ---------------------------------------------------------------------------
 
-unsafe fn set_mark(b: *mut GtkTextBuffer, mark: &mut *mut GtkTextMark, it: *const GtkTextIter, left: bool) {
-    if mark.is_null() {
-        *mark = gtk::gtk_text_buffer_create_mark(b, null_mut(), it, left as Gboolean);
-    } else {
-        gtk::gtk_text_buffer_move_mark(b, *mark, it);
+fn set_mark(b: &TextBuffer, mark: &mut Option<TextMark>, it: &TextIter, left: bool) {
+    match mark {
+        Some(m) => b.move_mark(m, it),
+        None => *mark = Some(b.create_mark(None, it, left)),
     }
 }
 
-unsafe fn range_of(b: *mut GtkTextBuffer, s: *mut GtkTextMark, e: *mut GtkTextMark, si: *mut GtkTextIter,
-                   ei: *mut GtkTextIter) {
-    gtk::gtk_text_buffer_get_iter_at_mark(b, si, s);
-    gtk::gtk_text_buffer_get_iter_at_mark(b, ei, e);
+/// The iterators of two marks (set together)
+fn range_of(b: &TextBuffer, s: &Option<TextMark>, e: &Option<TextMark>) -> Option<(TextIter, TextIter)> {
+    Some((b.iter_at_mark(s.as_ref()?), b.iter_at_mark(e.as_ref()?)))
 }
 
 /// The range is still the name of an environment: between { and }
-unsafe fn between_braces(s: *const GtkTextIter, e: *const GtkTextIter) -> bool {
+fn between_braces(s: &TextIter, e: &TextIter) -> bool {
     let mut before = *s;
-    gtk::gtk_text_iter_backward_char(&mut before) != FALSE
-        && gtk::gtk_text_iter_get_char(&before) == '{' as u32
-        && gtk::gtk_text_iter_get_char(e) == '}' as u32
+    before.backward_char() && before.char() == '{' && e.char() == '}'
 }
 
-unsafe fn in_name(at: *const GtkTextIter, s: *const GtkTextIter, e: *const GtkTextIter) -> bool {
-    gtk::gtk_text_iter_in_range(at, s, e) != FALSE || gtk::gtk_text_iter_equal(at, e) != FALSE
+fn in_name(at: &TextIter, s: &TextIter, e: &TextIter) -> bool {
+    at.in_range(s, e) || at == e
 }
 
-unsafe extern "C" fn on_cursor_moved(b: *mut GtkTextBuffer, _pspec: *mut c_void, view: *mut GtkWidget) {
-    let lv = gobject::g_object_get_data(view.cast(), VIEW_KEY.as_ptr()) as LV;
-    if lv.is_null() || MIRRORING.load(Ordering::Relaxed) {
+fn on_cursor_moved(b: &TextBuffer, lv: &mut LatexView) {
+    if MIRRORING.load(Ordering::Relaxed) {
         return;
     }
-    let (mut cur, mut s, mut e) = (iter(), iter(), iter());
-    cursor_iter(b, &mut cur);
-    if (*lv).linked {
-        range_of(b, (*lv).own_start, (*lv).own_end, &mut s, &mut e);
-        if in_name(&cur, &s, &e) {
+    let cur = cursor_iter(b);
+    if lv.linked {
+        if range_of(b, &lv.own_start, &lv.own_end).is_some_and(|(s, e)| in_name(&cur, &s, &e)) {
             return;
         }
-        (*lv).linked = false;
+        lv.linked = false;
     }
-    if !is_latex((*lv).tab) {
+    // SAFETY: the view's tab, alive with its view (which holds lv)
+    if !unsafe { is_latex(lv.tab) } {
         return;
     }
     // Cheap test first: the line holds a \begin or an \end
-    s = cur;
-    gtk::gtk_text_iter_set_line_offset(&mut s, 0);
-    e = cur;
-    if gtk::gtk_text_iter_ends_line(&e) == FALSE {
-        gtk::gtk_text_iter_forward_to_line_end(&mut e);
+    let mut s = cur;
+    s.set_line_offset(0);
+    let mut e = cur;
+    if !e.ends_line() {
+        e.forward_to_line_end();
     }
-    let line = gtk::gtk_text_iter_get_slice(&s, &e);
-    let lb = bytes(line);
-    let has = |pat: &[u8]| lb.windows(pat.len()).any(|w| w == pat);
-    let maybe = has(b"\\begin") || has(b"\\end");
-    glib::g_free(line.cast());
-    if !maybe {
+    let line = s.slice(&e);
+    if !line.contains("\\begin") && !line.contains("\\end") {
         return;
     }
-    let mut len = 0usize;
-    let text = buffer_text(b, &mut len);
-    let all = &CStr::from_ptr(text).to_bytes()[..len];
-    let tok = latex_edit::token_at(all, byte_of(text, &cur), true);
+    let text = buffer_text(b);
+    let all = text.as_bytes();
+    let tok = latex_edit::token_at(all, byte_of(&text, &cur), true);
     if let Some((tok, other)) = tok.and_then(|tok| latex_edit::partner(all, &tok).map(|other| (tok, other))) {
-        let mut it = iter();
-        iter_at_byte(b, text, tok.name_start, &mut it);
-        set_mark(b, &mut (*lv).own_start, &it, true);
-        iter_at_byte(b, text, tok.name_end, &mut it);
-        set_mark(b, &mut (*lv).own_end, &it, false);
-        iter_at_byte(b, text, other.name_start, &mut it);
-        set_mark(b, &mut (*lv).other_start, &it, true);
-        iter_at_byte(b, text, other.name_end, &mut it);
-        set_mark(b, &mut (*lv).other_end, &it, false);
-        (*lv).linked = true;
+        set_mark(b, &mut lv.own_start, &iter_at_byte(b, &text, tok.name_start), true);
+        set_mark(b, &mut lv.own_end, &iter_at_byte(b, &text, tok.name_end), false);
+        set_mark(b, &mut lv.other_start, &iter_at_byte(b, &text, other.name_start), true);
+        set_mark(b, &mut lv.other_end, &iter_at_byte(b, &text, other.name_end), false);
+        lv.linked = true;
     }
-    glib::g_free(text.cast());
 }
 
 /// After an edit at the place at (the inserted text's end, the deletion
 /// point): the partner gets the name typed. at is the caller's iterator: it
 /// is made valid again after the partner changed.
-unsafe fn mirror(b: *mut GtkTextBuffer, view: *mut GtkWidget, at: *mut GtkTextIter) {
-    let lv = gobject::g_object_get_data(view.cast(), VIEW_KEY.as_ptr()) as LV;
+unsafe fn mirror(b: &TextBuffer, view: *mut GtkWidget, at: &mut TextIter) {
+    let lv = get_data_ptr(&*borrow_c(view), VIEW_KEY) as LV;
     if lv.is_null() || !(*lv).linked || MIRRORING.load(Ordering::Relaxed) {
         return;
     }
-    let st = (*(*lv).tab).mode_state as *mut EditorModeState;
+    let lv = &mut *lv;
+    let st = (*lv.tab).mode_state as *mut EditorModeState;
     if REPLAYING.load(Ordering::Relaxed) > 0 || (!st.is_null() && vim_engine_undoing((*st).vim) != FALSE) {
-        (*lv).linked = false;
+        lv.linked = false;
         return;
     }
-    let (mut os, mut oe, mut ps, mut pe) = (iter(), iter(), iter(), iter());
-    range_of(b, (*lv).own_start, (*lv).own_end, &mut os, &mut oe);
-    range_of(b, (*lv).other_start, (*lv).other_end, &mut ps, &mut pe);
+    let (Some((os, oe)), Some((mut ps, mut pe))) =
+        (range_of(b, &lv.own_start, &lv.own_end), range_of(b, &lv.other_start, &lv.other_end))
+    else {
+        lv.linked = false;
+        return;
+    };
     // An edit elsewhere, or one that broke either name, ends the link
-    if !in_name(at, &os, &oe)
-        || !between_braces(&os, &oe)
-        || !between_braces(&ps, &pe)
-        || (gtk::gtk_text_iter_compare(&oe, &ps) > 0 && gtk::gtk_text_iter_compare(&pe, &os) > 0)
-    {
-        (*lv).linked = false;
+    if !in_name(at, &os, &oe) || !between_braces(&os, &oe) || !between_braces(&ps, &pe) || (oe > ps && pe > os) {
+        lv.linked = false;
         return;
     }
-    let own = gtk::gtk_text_iter_get_slice(&os, &oe);
-    let other = gtk::gtk_text_iter_get_slice(&ps, &pe);
-    if libc::strcmp(own, other) != 0 {
-        if *own == 0 || latex_edit::valid_name(CStr::from_ptr(own).to_bytes()) {
+    let own = os.slice(&oe);
+    let other = ps.slice(&pe);
+    if own != other {
+        if own.is_empty() || latex_edit::valid_name(own.as_bytes()) {
             MIRRORING.store(true, Ordering::Relaxed);
-            let keep = gtk::gtk_text_buffer_create_mark(b, null_mut(), at, FALSE);
-            gtk::gtk_text_buffer_delete(b, &mut ps, &mut pe);
-            gtk::gtk_text_buffer_get_iter_at_mark(b, &mut ps, (*lv).other_start);
-            gtk::gtk_text_buffer_insert(b, &mut ps, own, -1);
-            gtk::gtk_text_buffer_get_iter_at_mark(b, at, keep);
-            gtk::gtk_text_buffer_delete_mark(b, keep);
+            let keep = b.create_mark(None, at, false);
+            b.delete(&mut ps, &mut pe);
+            if let Some(start) = &lv.other_start {
+                let mut ps = b.iter_at_mark(start);
+                b.insert(&mut ps, &own);
+            }
+            *at = b.iter_at_mark(&keep);
+            b.delete_mark(&keep);
             MIRRORING.store(false, Ordering::Relaxed);
         } else {
-            (*lv).linked = false;
+            lv.linked = false;
         }
     }
-    glib::g_free(other.cast());
-    glib::g_free(own.cast());
 }
 
 unsafe extern "C" fn on_inserted(b: *mut GtkTextBuffer, location: *mut GtkTextIter, _text: *const c_char,
                                  _len: c_int, view: *mut GtkWidget) {
-    mirror(b, view, location);
+    mirror(&TextBuffer::from_glib_none(b), view, TextIter::from_glib_ptr_borrow_mut(location));
 }
 
 unsafe extern "C" fn on_deleted(b: *mut GtkTextBuffer, start: *mut GtkTextIter, end: *mut GtkTextIter,
                                 view: *mut GtkWidget) {
-    mirror(b, view, start);
-    *end = *start;
-}
-
-unsafe extern "C" fn on_replay(_b: *mut GtkTextBuffer, data: *mut c_void) {
-    REPLAYING.fetch_add(data as isize as i32, Ordering::Relaxed);
+    let start = TextIter::from_glib_ptr_borrow_mut(start);
+    mirror(&TextBuffer::from_glib_none(b), view, start);
+    *TextIter::from_glib_ptr_borrow_mut(end) = *start;
 }
 
 unsafe extern "C" fn latex_view_free(data: *mut c_void) {
-    let lv = Box::from_raw(data as LV);
-    for mark in [lv.own_start, lv.own_end, lv.other_start, lv.other_end] {
-        if !mark.is_null() && gtk::gtk_text_mark_get_deleted(mark) == FALSE {
-            gtk::gtk_text_buffer_delete_mark(lv.buffer, mark);
+    drop(Box::from_raw(data as LV));
+}
+
+thread_local! {
+    /// The view of each tab with a LaTeX state
+    static VIEWS: std::cell::RefCell<Vec<(usize, gtk4::glib::WeakRef<gtk4::Widget>)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The tab goes away: its view (which may stay alive a while) forgets the
+/// LaTeX state, which points to the tab
+pub fn editor_latex_detach(tab: *mut EditorTab) {
+    let views: Vec<_> = VIEWS.with(|v| {
+        let mut v = v.borrow_mut();
+        let (gone, kept) = v.drain(..).partition(|(t, _)| *t == tab as usize);
+        *v = kept;
+        gone
+    });
+    for (_, view) in views {
+        if let Some(view) = view.upgrade() {
+            crate::gtk_glue::set_data_ptr(&view, VIEW_KEY, null_mut()); // frees the state
         }
     }
-    gobject::g_object_unref(lv.buffer.cast());
 }
 
 /// The LaTeX state of the tab's view (once per view)
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-pub unsafe extern "C" fn editor_latex_attach(tab: *mut EditorTab) {
+pub unsafe fn editor_latex_attach(tab: *mut EditorTab) {
     if tab.is_null() || (*tab).view.is_null() || (*tab).buffer.is_null() || !view_of(tab).is_null() {
         return;
     }
+    let buffer = buffer_of(tab);
     let lv = Box::into_raw(Box::new(LatexView {
         tab,
-        buffer: gobject::g_object_ref((*tab).buffer.cast()).cast(),
-        own_start: null_mut(),
-        own_end: null_mut(),
-        other_start: null_mut(),
-        other_end: null_mut(),
+        buffer: buffer.clone(),
+        own_start: None,
+        own_end: None,
+        other_start: None,
+        other_end: None,
         linked: false,
         prefix: PREFIX_NONE,
     }));
-    gobject::g_object_set_data_full((*tab).view.cast(), VIEW_KEY.as_ptr(), lv.cast(), Some(latex_view_free));
-    let buffer = (*tab).buffer.cast::<gobject::GObject>();
-    let view = (*tab).view.cast::<gobject::GObject>();
-    let object = |signal: &CStr, handler: *const (), flags: gobject::GConnectFlags| {
-        let handler = std::mem::transmute::<*const (), unsafe extern "C" fn()>(handler);
-        gobject::g_signal_connect_object(buffer.cast(), signal.as_ptr(), Some(handler), view, flags);
-    };
-    object(c"notify::cursor-position", on_cursor_moved as *const (), 0);
+    let view = borrow_c((*tab).view).clone();
+    crate::gtk_glue::set_data_full(&view, VIEW_KEY, lv.cast(), Some(latex_view_free));
+    VIEWS.with(|v| v.borrow_mut().push((tab as usize, view.downgrade())));
+    // Disconnected once the view is disposed
+    let weak = view.downgrade();
+    let on_cursor = gtk4::glib::RustClosure::new_local(move |values| {
+        let lv = weak.upgrade().map_or(null_mut(), |view| get_data_ptr(&view, VIEW_KEY) as LV);
+        if let (Some(b), false) = (values.first().and_then(|v| v.get::<TextBuffer>().ok()), lv.is_null()) {
+            // SAFETY: the view's state, freed with its view or by editor_latex_detach()
+            on_cursor_moved(&b, unsafe { &mut *lv });
+        }
+        None
+    });
+    view.watch_closure(&on_cursor);
+    buffer.connect_closure("notify::cursor-position", false, on_cursor);
     // After the edit (the caller's iterators are made valid again), inside
     // its user action: one undo step for both names
-    object(c"insert-text", on_inserted as *const (), gobject::G_CONNECT_AFTER);
-    object(c"delete-range", on_deleted as *const (), gobject::G_CONNECT_AFTER);
-    if gobject::g_object_get_data(buffer, VIEW_KEY.as_ptr()).is_null() {
+    let handlers: [(&CStr, *const ()); 2] = [(c"insert-text", on_inserted as *const ()), (c"delete-range", on_deleted as *const ())];
+    for (signal, handler) in handlers {
+        let handler = std::mem::transmute::<*const (), unsafe extern "C" fn()>(handler);
+        gobject::g_signal_connect_object(buffer.as_ptr().cast(), signal.as_ptr(), Some(handler), view.as_ptr().cast(),
+                                         gobject::G_CONNECT_AFTER);
+    }
+    if get_data_ptr(&buffer, VIEW_KEY).is_null() {
         // Once per buffer: around GTK's undo and redo (Notepad, Emacs)
-        gobject::g_object_set_data(buffer, VIEW_KEY.as_ptr(), 1 as *mut c_void);
-        let b = buffer.cast::<c_void>();
-        let up = 1isize as *mut c_void;
-        let down = -1isize as *mut c_void;
-        connect(b, c"undo", on_replay as *const (), up, 0);
-        connect(b, c"undo", on_replay as *const (), down, gobject::G_CONNECT_AFTER);
-        connect(b, c"redo", on_replay as *const (), up, 0);
-        connect(b, c"redo", on_replay as *const (), down, gobject::G_CONNECT_AFTER);
+        set_data_ptr(&buffer, VIEW_KEY, 1 as *mut c_void);
+        for signal in ["undo", "redo"] {
+            for (after, step) in [(false, 1), (true, -1)] {
+                buffer.connect_local(signal, after, move |_| {
+                    REPLAYING.fetch_add(step, Ordering::Relaxed);
+                    None
+                });
+            }
+        }
     }
 }
