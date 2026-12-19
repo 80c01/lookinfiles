@@ -7,7 +7,7 @@ use crate::support::Suite;
 use gtk4::cairo;
 use lookin::theme::palette::*;
 use gtk4::prelude::*;
-use lookin::widgets::add_button::{self, add_button_draw};
+use lookin::widgets::add_button;
 
 pub const SUITE: Suite = Suite {
     name: "add_button",
@@ -26,8 +26,7 @@ fn pixel(hover: bool, w: i32, h: i32, x: i32, y: i32) -> u32 {
     let mut s = cairo::ImageSurface::create(cairo::Format::ARgb32, w, h).unwrap();
     {
         let cr = cairo::Context::new(&s).unwrap();
-        // SAFETY: a live cairo context
-        unsafe { add_button_draw(cr.to_raw_none(), 0.5, 0.5, w as f64 - 1.0, h as f64 - 1.0, hover.into()) };
+        add_button::draw(&cr, 0.5, 0.5, w as f64 - 1.0, h as f64 - 1.0, hover);
     }
     s.flush();
     let stride = s.stride() as usize;
@@ -115,8 +114,7 @@ fn draw_small() {
     set(PAL_BG_WINDOW, "#102030");
     let s = cairo::ImageSurface::create(cairo::Format::ARgb32, 3, 3).unwrap();
     let cr = cairo::Context::new(&s).unwrap();
-    // SAFETY: a live cairo context
-    unsafe { add_button_draw(cr.to_raw_none(), 0., 0., 3., 3., 0) };
+    add_button::draw(&cr, 0., 0., 3., 3., false);
     assert!(cr.status().is_ok());
     drop(cr);
     palette_reset();

@@ -2,6 +2,8 @@
 //! rounded box (window background, strong border; on hover a selected tint
 //! and an accent border) around a plus sign.
 
+#![forbid(unsafe_code)]
+
 use crate::theme::palette::{self, PAL_ACCENT, PAL_BG_BAR, PAL_BG_SELECTED, PAL_BG_WINDOW, PAL_BORDER_STRONG, PAL_FG_BRIGHT, PAL_FG_MUTED};
 use gtk4::cairo;
 use gtk4::prelude::*;
@@ -50,14 +52,6 @@ pub fn draw(cr: &cairo::Context, x: f64, y: f64, w: f64, h: f64, hover: bool) {
     cr.move_to(cx, cy - arm);
     cr.line_to(cx, cy + arm);
     let _ = cr.stroke();
-}
-
-/// Draw the button in the box x, y, w, h
-///
-/// # Safety
-/// `cr` is a live cairo context.
-pub unsafe extern "C" fn add_button_draw(cr: *mut cairo::ffi::cairo_t, x: f64, y: f64, w: f64, h: f64, hover: i32) {
-    draw(&cairo::Context::from_raw_none(cr), x, y, w, h, hover != 0);
 }
 
 /// A frameless button showing it, lit while the pointer is over it
