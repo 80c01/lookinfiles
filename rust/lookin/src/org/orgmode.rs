@@ -226,7 +226,7 @@ fn cursor_line_info(buffer: &gtk4::TextBuffer) -> Option<OrgLineInfo> {
 ///
 /// # Safety
 /// `app` is NULL or the AppData.
-pub unsafe extern "C" fn orgmode_handle_click(app: *mut AppData, x: f64, y: f64) -> Gboolean {
+pub unsafe fn orgmode_handle_click(app: *mut AppData, x: f64, y: f64) -> Gboolean {
     if app.is_null() {
         return 0;
     }
@@ -291,7 +291,7 @@ pub unsafe extern "C" fn orgmode_handle_click(app: *mut AppData, x: f64, y: f64)
 ///
 /// # Safety
 /// `app` is NULL or the AppData.
-pub unsafe extern "C" fn orgmode_handle_viewer_key(app: *mut AppData, keyval: c_uint, state: gdk::GdkModifierType) -> Gboolean {
+pub unsafe fn orgmode_handle_viewer_key(app: *mut AppData, keyval: c_uint, state: gdk::GdkModifierType) -> Gboolean {
     if app.is_null() || !org_preview(app) {
         return 0;
     }
