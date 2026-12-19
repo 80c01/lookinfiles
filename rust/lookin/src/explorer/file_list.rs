@@ -20,7 +20,7 @@ use crate::explorer::explorer_tree::ExplorerTreeObj;
 use crate::explorer::file_list_nav::refresh_listing;
 use crate::explorer::fs_watch::sync_directory_monitors;
 use crate::explorer::remote::remote_handle_row_toggled;
-use crate::explorer::tree_nav::{block_selection_handler, tree_nav_select_by_name, tree_nav_select_by_path,
+use crate::explorer::tree_nav::{block_selection_handler, cancel_dir_scan, tree_nav_select_by_name, tree_nav_select_by_path,
                                 tree_nav_select_first, tree_nav_selected_row, tree_nav_set_view, tree_nav_tree};
 use crate::formats::archive_extract::archive_extract_can_browse;
 use crate::gettext::tr;
@@ -32,7 +32,7 @@ use crate::git::git_utils::{find_git_root, git_read_ahead_behind, scan_git_statu
 use crate::glib::{self as g, Gboolean, FALSE};
 use crate::notes::notes::{notes_append_rows, notes_handle_row_toggled, notes_reexpand};
 use gtk4::glib::ffi as gffi;
-use gtk4::glib::translate::{from_glib_full, from_glib_none, ToGlibPtr};
+use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
 use std::cell::{Cell, RefCell};
@@ -158,21 +158,6 @@ fn git_badge(app: *mut AppData, path: &[u8]) -> Vec<u8> {
 fn app_widget(w: *mut gtk4::ffi::GtkWidget) -> Option<gtk4::Widget> {
     // SAFETY: NULL or a live widget of the window (not floating)
     unsafe { from_glib_none(w) }
-}
-
-/// app->dir_cancellable cancelled and dropped: the running directory scan's
-/// result is ignored
-pub(crate) fn cancel_dir_scan(app: *mut AppData) {
-    // SAFETY: the application's cancellable, NULL or a reference it owns
-    // (handed over here)
-    let c: Option<gio::Cancellable> = unsafe {
-        let c = (*app).dir_cancellable;
-        (*app).dir_cancellable = null_mut();
-        from_glib_full(c)
-    };
-    if let Some(c) = c {
-        c.cancel();
-    }
 }
 
 /// A new app->dir_cancellable (the previous one cancelled)

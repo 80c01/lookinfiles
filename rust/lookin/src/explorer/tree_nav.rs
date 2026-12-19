@@ -307,3 +307,18 @@ pub fn tree_nav_set_view(app: *mut AppData, view: c_int) -> bool {
     unsafe { (*app).sidebar_view = view };
     true
 }
+
+/// app->dir_cancellable cancelled and dropped: the running directory scan's
+/// result is ignored
+pub fn cancel_dir_scan(app: *mut AppData) {
+    // SAFETY: the application's cancellable, NULL or a reference it owns
+    // (handed over here)
+    let c: Option<gtk4::gio::Cancellable> = unsafe {
+        let c = (*app).dir_cancellable;
+        (*app).dir_cancellable = null_mut();
+        gtk4::glib::translate::from_glib_full(c)
+    };
+    if let Some(c) = c {
+        gtk4::gio::prelude::CancellableExt::cancel(&c);
+    }
+}

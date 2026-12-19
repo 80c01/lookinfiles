@@ -24,7 +24,8 @@ use crate::explorer::explorer_row::ExplorerRow;
 use crate::explorer::explorer_tree::explorer_tree_toggle_expanded;
 use crate::explorer::file_actions::{file_action_new_file, file_action_new_folder, file_action_rename_selected,
                                     file_action_trash_selected};
-use crate::explorer::file_list::{cancel_dir_scan, cancel_git_status_scan, same, start_async_dir_scan, toggle_sidebar_view,
+use crate::explorer::tree_nav::cancel_dir_scan;
+use crate::explorer::file_list::{cancel_git_status_scan, same, start_async_dir_scan, toggle_sidebar_view,
                                  SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_GAMES,
                                  SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE};
 use crate::explorer::file_moves::file_moves_undo;
