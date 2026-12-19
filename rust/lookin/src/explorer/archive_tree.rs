@@ -6,22 +6,16 @@
 //! thread and previews that copy. Read-only.
 
 use crate::core::app_types::AppData;
-use crate::explorer::explorer_row::{
-    explorer_row_append, explorer_row_append_container, explorer_row_child, explorer_row_get_parent, explorer_row_is,
-    explorer_row_n_children, explorer_row_remove, explorer_row_remove_children, explorer_row_set_glyph,
-    explorer_row_set_icon_name, explorer_row_set_label, explorer_row_set_loaded, ExplorerRow,
-};
-use crate::explorer::explorer_tree::{explorer_tree_get_selected, explorer_tree_is_expanded};
+use crate::explorer::explorer_row::{ExplorerRow, RowObj};
+use crate::explorer::tree_nav::tree_nav_tree;
 use crate::formats::archive_extract::{archive_extract_cache_path, archive_extract_clean_path, archive_extract_entry};
 use crate::formats::archive_listing::archive_list;
 use crate::gettext::tr;
 use crate::glib::{self as g, Gboolean, FALSE, TRUE};
-use gtk4::ffi as gtk;
-use gtk4::gio::ffi as gio;
-use gtk4::glib::ffi as gffi;
-use gtk4::glib::gobject_ffi as gobject;
+use gtk4::prelude::*;
+use gtk4::{gio, glib};
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_char, c_void, CStr, CString};
+use std::ffi::{c_char, CString};
 use std::ptr::null_mut;
 
 type Row = *mut ExplorerRow;
@@ -32,19 +26,45 @@ const MAX_EXTRACT: u64 = 128 * 1024 * 1024;
 /// ARCHIVE_ENTRY_DIR (archive_listing.rs)
 const ENTRY_DIR: i32 = 1;
 
-const LOADING_KEY: &CStr = c"arc-loading";
-const APP_KEY: &CStr = c"arc-app";
+thread_local! {
+    /// The archive rows being listed
+    static LOADING: std::cell::RefCell<Vec<glib::WeakRef<RowObj>>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn is_loading(row: &RowObj) -> bool {
+    LOADING.with_borrow(|l| l.iter().any(|w| w.upgrade().as_ref() == Some(row)))
+}
+
+fn set_loading(row: &RowObj, loading: bool) {
+    LOADING.with_borrow_mut(|l| {
+        l.retain(|w| w.upgrade().is_some_and(|r| r != *row));
+        if loading {
+            l.push(row.downgrade());
+        }
+    });
+}
+
+/// Whether the archive of row is being listed
+pub fn archive_tree_is_listing(row: &RowObj) -> bool {
+    is_loading(row)
+}
+
+/// The row behind a raw pointer of a caller
+fn row_of(row: Row) -> Option<RowObj> {
+    // SAFETY: NULL or a live row (the callers' contract)
+    unsafe { RowObj::from_raw(row) }
+}
 
 /// A file row that opens as a folder
 ///
 /// # Safety
 /// `row` NULL or a row.
 pub unsafe extern "C" fn archive_tree_row_is_archive(row: Row) -> Gboolean {
-    (!row.is_null() && explorer_row_is(row, c"file".as_ptr()) != FALSE && !(*row).children.is_null()) as Gboolean
+    row_of(row).is_some_and(|r| archive_tree_is_archive(&r)) as Gboolean
 }
 
 /// An archive file row (a file with children)
-pub fn archive_tree_is_archive(row: &crate::explorer::explorer_row::RowObj) -> bool {
+pub fn archive_tree_is_archive(row: &RowObj) -> bool {
     row.is("file") && row.is_container()
 }
 
@@ -53,20 +73,19 @@ pub fn archive_tree_is_archive(row: &crate::explorer::explorer_row::RowObj) -> b
 /// # Safety
 /// `row` NULL or a row.
 pub unsafe extern "C" fn archive_tree_is_entry(row: Row) -> Gboolean {
-    (explorer_row_is(row, c"arc_dir".as_ptr()) != FALSE || explorer_row_is(row, c"arc_file".as_ptr()) != FALSE)
-        as Gboolean
+    row_of(row).is_some_and(|r| r.is("arc_dir") || r.is("arc_file")) as Gboolean
 }
 
-/// The archive row above an entry, NULL if none
-unsafe fn archive_of(row: Row) -> Row {
-    let mut r = explorer_row_get_parent(row);
-    while !r.is_null() {
-        if archive_tree_row_is_archive(r) != FALSE {
-            return r;
+/// The archive row above an entry
+fn archive_of(row: &RowObj) -> Option<RowObj> {
+    let mut r = row.parent();
+    while let Some(p) = r {
+        if archive_tree_is_archive(&p) {
+            return Some(p);
         }
-        r = explorer_row_get_parent(r);
+        r = p.parent();
     }
-    null_mut()
+    None
 }
 
 // ---- Listing ----------------------------------------------------------
@@ -102,15 +121,7 @@ fn arc_node_sort(n: &mut ArcNode) {
         if x.is_dir != y.is_dir {
             return if x.is_dir { std::cmp::Ordering::Less } else { std::cmp::Ordering::Greater };
         }
-        // SAFETY: C strings
-        unsafe {
-            let fx = gffi::g_utf8_casefold(x.name.as_ptr(), -1);
-            let fy = gffi::g_utf8_casefold(y.name.as_ptr(), -1);
-            let r = gffi::g_utf8_collate(fx, fy);
-            gffi::g_free(fx.cast());
-            gffi::g_free(fy.cast());
-            r.cmp(&0)
-        }
+        g::utf8_collate(&g::casefold(x.name.to_bytes()), &g::casefold(y.name.to_bytes())).cmp(&0)
     });
     for k in &mut n.kids {
         arc_node_sort(k);
@@ -139,29 +150,22 @@ fn ensure_dir(root: &mut ArcNode, dirs: &mut HashMap<Vec<u8>, *mut ArcNode>, cle
     p
 }
 
+/// What a listing brings back
 struct ListData {
-    archive: CString,
     root: Option<Box<ArcNode>>,
     incomplete: bool,
     error: Option<CString>,
 }
 
-unsafe extern "C" fn list_data_free(data: *mut c_void) {
-    drop(Box::from_raw(data as *mut ListData));
-}
-
-unsafe extern "C" fn list_thread(task: *mut gio::GTask, _source: *mut gobject::GObject, task_data: *mut c_void,
-                                 cancellable: *mut gio::GCancellable) {
-    let d = &mut *(task_data as *mut ListData);
-    let cancellable: Option<gtk4::gio::Cancellable> = gtk4::glib::translate::from_glib_none(cancellable.cast::<gtk4::gio::ffi::GCancellable>());
-    let l = match archive_list(d.archive.to_bytes(), MAX_ENTRIES, cancellable.as_ref()) {
+fn list_thread(archive: &[u8]) -> ListData {
+    let mut d = ListData { root: None, incomplete: false, error: None };
+    let l = match archive_list(archive, MAX_ENTRIES, None) {
         Ok(l) => l,
         Err(e) => {
             // The message was a C string; none: no error was set
             let message = e.message();
             d.error = Some(if message.is_empty() { tr("cannot read the archive") } else { g::cstring(message.as_bytes()) });
-            gio::g_task_return_boolean(task, FALSE);
-            return;
+            return d;
         }
     };
     d.incomplete = l.incomplete || l.n_entries as usize > l.entries.len();
@@ -181,108 +185,106 @@ unsafe extern "C" fn list_thread(task: *mut gio::GTask, _source: *mut gobject::G
                 Some(i) => &clean[i + 1..],
                 None => &clean[..],
             };
-            (*parent).kids.push(ArcNode::new(name, &clean, Some(g::until_nul(&e.path)), false));
+            // SAFETY: parent is root or a boxed node of root's tree: boxes do
+            // not move
+            unsafe { (*parent).kids.push(ArcNode::new(name, &clean, Some(g::until_nul(&e.path)), false)) };
         }
     }
     arc_node_sort(&mut root);
     d.root = Some(root);
-    gio::g_task_return_boolean(task, TRUE);
+    d
 }
 
-unsafe fn append_note(parent: Row, label: *const c_char) {
-    explorer_row_append(parent, c"-".as_ptr(), c"".as_ptr(), label, c"".as_ptr());
+fn append_note(parent: &RowObj, label: &[u8]) {
+    parent.append("-", b"", label, b"");
 }
 
-unsafe fn entry_path(archive: *const c_char, entry: &CStr) -> CString {
-    let mut p = CStr::from_ptr(archive).to_bytes().to_vec();
+fn entry_path(archive: &[u8], entry: &[u8]) -> Vec<u8> {
+    let mut p = archive.to_vec();
     p.extend_from_slice(b"!/");
-    p.extend_from_slice(entry.to_bytes());
-    g::cstring(&p)
+    p.extend_from_slice(entry);
+    p
 }
 
-unsafe fn apply_node(parent: Row, archive: *const c_char, node: &ArcNode) {
+fn apply_node(parent: &RowObj, archive: &[u8], node: &ArcNode) {
     for k in &node.kids {
+        let name = k.name.to_bytes();
         if k.is_dir {
-            let path = entry_path(archive, &k.clean);
-            let row = explorer_row_append_container(parent, c"arc_dir".as_ptr(), k.name.as_ptr(), k.name.as_ptr(),
-                                                    path.as_ptr());
-            explorer_row_set_glyph(row, c"folder".as_ptr());
-            explorer_row_set_loaded(row, TRUE);
-            apply_node(row, archive, k);
+            let path = entry_path(archive, k.clean.to_bytes());
+            let Some(row) = parent.append_container("arc_dir", name, name, &path) else { continue };
+            row.set_glyph(b"folder");
+            row.set_loaded(true);
+            apply_node(&row, archive, k);
             if k.kids.is_empty() {
-                append_note(row, tr("  (empty)").as_ptr());
+                append_note(&row, tr("  (empty)").to_bytes());
             }
         } else {
-            let path = entry_path(archive, k.orig.as_deref().unwrap_or_default());
-            let row = explorer_row_append(parent, c"arc_file".as_ptr(), k.name.as_ptr(), k.name.as_ptr(),
-                                          path.as_ptr());
-            explorer_row_set_icon_name(row, k.name.as_ptr());
+            let path = entry_path(archive, k.orig.as_deref().map_or(&b""[..], |o| o.to_bytes()));
+            if let Some(row) = parent.append("arc_file", name, name, &path) {
+                row.set_icon_name(name);
+            }
         }
     }
 }
 
-unsafe extern "C" fn on_listed(_source: *mut gobject::GObject, result: *mut gio::GAsyncResult, user_data: *mut c_void) {
-    let row = user_data as Row;
-    let task = result as *mut gio::GTask;
-    let d = &*(gio::g_task_get_task_data(task) as *const ListData);
-    let ok = gio::g_task_propagate_boolean(task, null_mut()) != FALSE;
-    gobject::g_object_set_data(row.cast(), LOADING_KEY.as_ptr(), null_mut());
-    let app = gobject::g_object_get_data(row.cast(), APP_KEY.as_ptr()) as *mut AppData;
-    if !(*row).parent.is_null() && !app.is_null() && explorer_tree_is_expanded((*app).tree, row) != FALSE {
-        // Never leave the row without children: that collapses it
-        let note = if explorer_row_n_children(row) > 0 { explorer_row_child(row, 0) } else { null_mut() };
-        if !ok {
-            let unreadable = tr("cannot read the archive");
-            let reason = d.error.as_deref().unwrap_or(&unreadable);
-            let mut label = b"  (".to_vec();
-            label.extend_from_slice(reason.to_bytes());
-            label.push(b')');
-            explorer_row_set_label(note, g::cstring(&label).as_ptr());
-        } else {
-            let root = d.root.as_deref().expect("listed");
-            apply_node(row, (*row).path, root);
-            let mut more = !root.kids.is_empty();
-            if d.incomplete {
-                append_note(row, tr("  (more entries not shown)").as_ptr());
-                more = true;
-            }
-            if more {
-                explorer_row_remove(note);
-            } else {
-                explorer_row_set_label(note, tr("  (empty)").as_ptr());
-            }
-            explorer_row_set_loaded(row, TRUE);
-        }
-    }
-    gobject::g_object_unref(row.cast());
-}
-
-unsafe fn start_listing(app: *mut AppData, row: Row) {
-    if !gobject::g_object_get_data(row.cast(), LOADING_KEY.as_ptr()).is_null() {
+fn on_listed(app: *mut AppData, row: &RowObj, d: ListData) {
+    set_loading(row, false);
+    let expanded = tree_nav_tree(app).is_some_and(|t| t.is_expanded(row));
+    if row.parent_or_root().is_none() || !expanded {
         return;
     }
-    gobject::g_object_set_data(row.cast(), LOADING_KEY.as_ptr(), 1usize as *mut c_void);
-    gobject::g_object_set_data(row.cast(), APP_KEY.as_ptr(), app.cast());
-    // Reuse the placeholder: a row emptied while expanded collapses
-    let first = if explorer_row_n_children(row) == 1 { explorer_row_child(row, 0) } else { null_mut() };
-    if !first.is_null() && explorer_row_is(first, c"-".as_ptr()) != FALSE {
-        explorer_row_set_label(first, tr("  (reading...)").as_ptr());
-    } else {
-        append_note(row, tr("  (reading...)").as_ptr());
-        while explorer_row_n_children(row) > 1 {
-            explorer_row_remove(explorer_row_child(row, 0));
+    // Never leave the row without children: that collapses it
+    let note = row.child(0);
+    let Some(root) = d.root.as_deref() else {
+        let unreadable = tr("cannot read the archive");
+        let reason = d.error.as_deref().unwrap_or(&unreadable);
+        let mut label = b"  (".to_vec();
+        label.extend_from_slice(reason.to_bytes());
+        label.push(b')');
+        if let Some(note) = &note {
+            note.set_label(&label);
+        }
+        return;
+    };
+    apply_node(row, &row.path_bytes(), root);
+    let mut more = !root.kids.is_empty();
+    if d.incomplete {
+        append_note(row, tr("  (more entries not shown)").to_bytes());
+        more = true;
+    }
+    if let Some(note) = &note {
+        if more {
+            note.remove();
+        } else {
+            note.set_label(tr("  (empty)").to_bytes());
         }
     }
-    let d = Box::new(ListData {
-        archive: CStr::from_ptr((*row).path).to_owned(),
-        root: None,
-        incomplete: false,
-        error: None,
+    row.set_loaded(true);
+}
+
+fn start_listing(app: *mut AppData, row: &RowObj) {
+    if is_loading(row) {
+        return;
+    }
+    set_loading(row, true);
+    // Reuse the placeholder: a row emptied while expanded collapses
+    let first = if row.n_children() == 1 { row.child(0) } else { None };
+    match first.filter(|f| f.is("-")) {
+        Some(first) => first.set_label(tr("  (reading...)").to_bytes()),
+        None => {
+            append_note(row, tr("  (reading...)").to_bytes());
+            while row.n_children() > 1 {
+                row.remove_at(0);
+            }
+        }
+    }
+    let archive = row.path_bytes();
+    let row = row.clone();
+    glib::MainContext::default().spawn_local(async move {
+        if let Ok(d) = gio::spawn_blocking(move || list_thread(&archive)).await {
+            on_listed(app, &row, d);
+        }
     });
-    let task = gio::g_task_new(null_mut(), null_mut(), Some(on_listed), gobject::g_object_ref(row.cast()).cast());
-    gio::g_task_set_task_data(task, Box::into_raw(d).cast(), Some(list_data_free));
-    gio::g_task_run_in_thread(task, Some(list_thread));
-    gobject::g_object_unref(task.cast());
 }
 
 /// Row expanded or collapsed: lists the archive on first expansion. TRUE
@@ -291,21 +293,22 @@ unsafe fn start_listing(app: *mut AppData, row: Row) {
 /// # Safety
 /// `app` the application, `row` NULL or a row.
 pub unsafe extern "C" fn archive_tree_handle_row_toggled(app: *mut AppData, row: Row, expanded: Gboolean) -> Gboolean {
-    if explorer_row_is(row, c"arc_dir".as_ptr()) != FALSE {
+    let Some(row) = row_of(row) else { return FALSE };
+    if row.is("arc_dir") {
         return TRUE;
     }
-    if archive_tree_row_is_archive(row) == FALSE {
+    if !archive_tree_is_archive(&row) {
         return FALSE;
     }
     if expanded != FALSE {
-        if (*row).loaded == FALSE {
-            start_listing(app, row);
+        if !row.loaded() {
+            start_listing(app, &row);
         }
-    } else if gobject::g_object_get_data(row.cast(), LOADING_KEY.as_ptr()).is_null() {
+    } else if !is_loading(&row) {
         // Drop the entries: the next expansion reads the archive again
-        explorer_row_remove_children(row);
-        append_note(row, c"...".as_ptr());
-        explorer_row_set_loaded(row, FALSE);
+        row.remove_children();
+        append_note(&row, b"...");
+        row.set_loaded(false);
     }
     TRUE
 }
@@ -317,49 +320,22 @@ thread_local! {
     static IN_FLIGHT: std::cell::RefCell<HashSet<Vec<u8>>> = std::cell::RefCell::new(HashSet::new());
 }
 
-struct ExtractData {
-    app: *mut AppData,
-    row: Row,
-    archive: CString,
-    entry: CString,
-    dest: CString,
-    error: Option<CString>,
-}
-
-unsafe extern "C" fn extract_data_free(data: *mut c_void) {
-    let d = Box::from_raw(data as *mut ExtractData);
-    gobject::g_object_unref(d.row.cast());
-}
-
-unsafe extern "C" fn extract_thread(task: *mut gio::GTask, _source: *mut gobject::GObject, task_data: *mut c_void,
-                                    cancellable: *mut gio::GCancellable) {
-    let d = &mut *(task_data as *mut ExtractData);
-    let cancellable: Option<gtk4::gio::Cancellable> = gtk4::glib::translate::from_glib_none(cancellable);
-    let result = archive_extract_entry(d.archive.to_bytes(), d.entry.to_bytes(), d.dest.to_bytes(), MAX_EXTRACT, cancellable.as_ref());
-    if let Err(e) = &result {
-        // The message was a C string; none: no error was set
-        let message = e.message();
-        d.error = Some(if message.is_empty() { tr("cannot extract the entry") } else { g::cstring(message.as_bytes()) });
+fn on_extracted(app: *mut AppData, row: &RowObj, dest: &[u8], result: Result<(), CString>) {
+    IN_FLIGHT.with_borrow_mut(|set| set.remove(dest));
+    let Some(tree) = tree_nav_tree(app) else { return };
+    if tree.selected().as_ref() != Some(row) {
+        return;
     }
-    gio::g_task_return_boolean(task, result.is_ok() as Gboolean);
-}
-
-unsafe extern "C" fn on_extracted(_source: *mut gobject::GObject, result: *mut gio::GAsyncResult, _data: *mut c_void) {
-    let task = result as *mut gio::GTask;
-    let d = &*(gio::g_task_get_task_data(task) as *const ExtractData);
-    let ok = gio::g_task_propagate_boolean(task, null_mut()) != FALSE;
-    IN_FLIGHT.with_borrow_mut(|set| set.remove(d.dest.to_bytes()));
-    let app = d.app;
-    if explorer_tree_get_selected((*app).tree) == d.row {
-        if ok {
-            gobject::g_signal_emit_by_name((*app).tree.cast(), c"selection-changed".as_ptr());
-        } else if !(*app).buffer.is_null() {
-            let failed = tr("extraction failed");
-            let reason = d.error.as_deref().unwrap_or(&failed);
-            let format = tr("%1$s\n\nCannot show this entry: %2$s\n");
-            let text = gffi::g_strdup_printf(format.as_ptr(), (*d.row).name, reason.as_ptr());
-            gtk::gtk_text_buffer_set_text((*app).buffer, text, -1);
-            gffi::g_free(text.cast());
+    match result {
+        Ok(()) => tree.emit_by_name::<()>("selection-changed", &[]),
+        Err(reason) => {
+            // SAFETY: the application's data (step 6): its buffer NULL or live
+            let buffer: Option<gtk4::TextBuffer> = unsafe { glib::translate::from_glib_none((*app).buffer) };
+            if let Some(buffer) = buffer {
+                let text = g::printf_strs(&tr("%1$s\n\nCannot show this entry: %2$s\n"),
+                                          &[&row.name_bytes(), reason.to_bytes()]);
+                buffer.set_text(&String::from_utf8_lossy(&text));
+            }
         }
     }
 }
@@ -371,35 +347,31 @@ unsafe extern "C" fn on_extracted(_source: *mut gobject::GObject, result: *mut g
 /// # Safety
 /// `app` the application, `row` NULL or a row.
 pub unsafe extern "C" fn archive_tree_resolve(app: *mut AppData, row: Row) -> *mut c_char {
-    let arc = archive_of(row);
-    if arc.is_null() || explorer_row_is(row, c"arc_file".as_ptr()) == FALSE {
+    let Some(row) = row_of(row).filter(|r| r.is("arc_file")) else { return null_mut() };
+    let Some(arc) = archive_of(&row) else { return null_mut() };
+    let archive = arc.path_bytes();
+    let path = row.path_bytes();
+    let entry = path.get(archive.len() + 2..).unwrap_or_default().to_vec(); // skip "!/"
+    let Some(dest) = archive_extract_cache_path(&archive, &entry) else { return null_mut() };
+    if g::path_from_bytes(&dest).is_file() {
+        return g::strdup(&dest);
+    }
+    if !IN_FLIGHT.with_borrow_mut(|set| set.insert(dest.clone())) {
         return null_mut();
     }
-    let entry = (*row).path.add(libc::strlen((*arc).path) + 2); // skip "!/"
-    let Some(dest) = archive_extract_cache_path(CStr::from_ptr((*arc).path).to_bytes(), CStr::from_ptr(entry).to_bytes()) else {
-        return null_mut();
-    };
-    let dest = g::strdup(&dest);
-    if gffi::g_file_test(dest, gffi::G_FILE_TEST_IS_REGULAR) != FALSE {
-        return dest;
-    }
-    let key = CStr::from_ptr(dest).to_bytes().to_vec();
-    if !IN_FLIGHT.with_borrow_mut(|set| set.insert(key)) {
-        gffi::g_free(dest.cast());
-        return null_mut();
-    }
-    let d = Box::new(ExtractData {
-        app,
-        row: gobject::g_object_ref(row.cast()).cast(),
-        archive: CStr::from_ptr((*arc).path).to_owned(),
-        entry: CStr::from_ptr(entry).to_owned(),
-        dest: CStr::from_ptr(dest).to_owned(),
-        error: None,
+    glib::MainContext::default().spawn_local(async move {
+        let to = dest.clone();
+        let done = gio::spawn_blocking(move || {
+            archive_extract_entry(&archive, &entry, &to, MAX_EXTRACT, None).map_err(|e| {
+                // The message was a C string; none: no error was set
+                let message = e.message();
+                if message.is_empty() { tr("cannot extract the entry") } else { g::cstring(message.as_bytes()) }
+            })
+        })
+        .await;
+        if let Ok(result) = done {
+            on_extracted(app, &row, &dest, result.map(|_| ()));
+        }
     });
-    let task = gio::g_task_new(null_mut(), null_mut(), Some(on_extracted), null_mut());
-    gio::g_task_set_task_data(task, Box::into_raw(d).cast(), Some(extract_data_free));
-    gio::g_task_run_in_thread(task, Some(extract_thread));
-    gffi::g_free(dest.cast());
-    gobject::g_object_unref(task.cast());
     null_mut()
 }

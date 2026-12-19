@@ -95,7 +95,7 @@ fn wait_for(mut cond: impl FnMut() -> bool) {
 
 fn busy(row: Row) -> bool {
     // SAFETY: a live row
-    unsafe { !gobject::g_object_get_data(row.cast(), c"arc-loading".as_ptr()).is_null() }
+    archive_tree_is_listing(&unsafe { RowObj::from_raw(row) }.unwrap())
 }
 
 fn wait_listed(row: Row) {
