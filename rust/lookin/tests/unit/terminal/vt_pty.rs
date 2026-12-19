@@ -58,7 +58,7 @@ unsafe extern "C" fn on_child_exit(pid: glib::ffi::GPid, _status: i32, user_data
 unsafe extern "C" fn on_timeout(user_data: *mut c_void) -> glib::ffi::gboolean {
     // SAFETY: user_data is the case's Run
     unsafe { glib::ffi::g_main_loop_quit((*(user_data as *mut Run)).main_loop) };
-    glib::ffi::G_SOURCE_REMOVE
+    glib::ffi::G_SOURCE_CONTINUE // removed by its caller once the wait ends
 }
 
 /// Waits for text in the output (or the timeout)
