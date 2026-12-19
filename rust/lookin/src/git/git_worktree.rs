@@ -1,7 +1,9 @@
 //! The uncommitted changes of a work tree, read through libgit2 (see
 //! git/git_worktree.rs)
 
-use crate::gettext::tr_static;
+#![forbid(unsafe_code)]
+
+use crate::gettext::tr_static_cstr;
 use crate::git::git_lib::{git_lib_patch_text, git_lib_repo};
 use crate::glib;
 use git2::Delta;
@@ -46,13 +48,12 @@ const STATUS_CONFLICTED: u32 = 0x8000;
 pub fn git_change_group_title(group: c_int) -> &'static CStr {
     let title = match group {
         // TRANSLATORS: the groups of the Changes view of the Git tab
-        GIT_CHANGE_STAGED => tr_static("Staged"),
-        GIT_CHANGE_UNSTAGED => tr_static("Changes"),
-        GIT_CHANGE_UNTRACKED => tr_static("Untracked"),
-        _ => return c"",
+        GIT_CHANGE_STAGED => tr_static_cstr("Staged"),
+        GIT_CHANGE_UNSTAGED => tr_static_cstr("Changes"),
+        GIT_CHANGE_UNTRACKED => tr_static_cstr("Untracked"),
+        _ => c"",
     };
-    // SAFETY: tr_static() strings live until the process exits
-    unsafe { CStr::from_ptr(title) }
+    title
 }
 
 fn status_letter(status: Delta) -> u8 {

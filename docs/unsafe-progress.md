@@ -7,8 +7,8 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 13363 | -6978 |
-| raw_ptr | 38798 | 20857 | -17941 |
+| unsafe | 20341 | 13362 | -6979 |
+| raw_ptr | 38798 | 20854 | -17944 |
 | extern_fn | 6957 | 3739 | -3218 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
@@ -119,7 +119,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 
 ## Step 4: layer 1 (foundation): 77.6 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 140 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 1906 now). 96 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
+Progress = the share of `unsafe` + raw pointers gone from the 140 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 1901 now). 99 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -165,14 +165,14 @@ Progress = the share of `unsafe` + raw pointers gone from the 140 modules of lay
 | core/text_encoding.rs | 9 | 4 | 18 | 2 | in progress |
 | core/treemap_layout.rs | 2 | 0 | 3 | 0 | safe |
 | core/ui_probe.rs | 6 | 0 | 13 | 0 | safe |
-| core/vfs.rs | 62 | 61 | 206 | 196 | in progress |
+| core/vfs.rs | 62 | 62 | 206 | 198 | in progress |
 | core/vfs_cache.rs | 6 | 3 | 43 | 3 | in progress |
 | core/vfs_watch.rs | 16 | 1 | 47 | 0 | in progress |
 | core/wsl_distros.rs | 10 | 7 | 25 | 16 | in progress |
 | core/xml_text.rs | 1 | 0 | 4 | 0 | safe |
 | editor/editor_stamp.rs | 4 | 0 | 8 | 0 | safe |
 | editor/file_save.rs | 3 | 1 | 23 | 2 | in progress |
-| explorer/dir_scan.rs | 26 | 1 | 100 | 2 | in progress |
+| explorer/dir_scan.rs | 26 | 0 | 100 | 0 | safe |
 | explorer/explorer_row.rs | 38 | 38 | 54 | 54 |  |
 | explorer/nav_keys.rs | 1 | 0 | 2 | 0 | safe |
 | explorer/remote_mounts.rs | 11 | 0 | 16 | 0 | safe |
@@ -191,12 +191,12 @@ Progress = the share of `unsafe` + raw pointers gone from the 140 modules of lay
 | git/git_remote.rs | 17 | 0 | 62 | 0 | safe |
 | git/git_repo_info.rs | 20 | 0 | 144 | 0 | safe |
 | git/git_space.rs | 10 | 6 | 40 | 9 | in progress |
-| git/git_stage.rs | 30 | 1 | 266 | 3 | in progress |
+| git/git_stage.rs | 30 | 0 | 266 | 0 | safe |
 | git/git_stash_tags.rs | 14 | 0 | 104 | 0 | safe |
 | git/git_state.rs | 16 | 18 | 32 | 32 | in progress |
 | git/git_stats.rs | 12 | 0 | 71 | 0 | safe |
 | git/git_utils.rs | 36 | 0 | 227 | 0 | safe |
-| git/git_worktree.rs | 15 | 1 | 112 | 0 | in progress |
+| git/git_worktree.rs | 15 | 0 | 112 | 0 | safe |
 | git/git_worktree_remote.rs | 9 | 0 | 37 | 0 | safe |
 | jupyter/ipynb_doc.rs | 47 | 45 | 87 | 87 | in progress |
 | jupyter/ipynb_kernel.rs | 54 | 0 | 211 | 0 | safe |

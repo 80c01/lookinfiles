@@ -47,6 +47,12 @@ pub fn tr_static(msgid: &'static str) -> *const c_char {
     unsafe { g_dgettext(DOMAIN.as_ptr(), id.as_ptr()) }
 }
 
+/// tr_static() as a C string (`make pot` reads the keyword tr_static_cstr)
+pub fn tr_static_cstr(msgid: &'static str) -> &'static std::ffi::CStr {
+    // SAFETY: tr_static() gives a C string that lives as long as the program
+    unsafe { std::ffi::CStr::from_ptr(tr_static(msgid)) }
+}
+
 /// `C_("context", "...")` of C for a function that returns the translation
 /// as a `const gchar*`, as tr_static() (`make pot` reads the keyword
 /// ctr_static:1c,2)

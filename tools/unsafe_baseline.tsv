@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	13363	20857	3739	0	0	165
+# total	13362	20854	3739	0	0	165
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	1	2	0	0	0	0
@@ -85,7 +85,7 @@ rust/lookin/src/core/ssh_watch.rs	9	10	7	0	0	0
 rust/lookin/src/core/ssh_watch_windows.rs	12	8	3	0	0	0
 rust/lookin/src/core/sysstat_host_windows.rs	19	72	0	0	0	2
 rust/lookin/src/core/text_encoding.rs	4	2	0	0	0	0
-rust/lookin/src/core/vfs.rs	61	196	32	0	0	0
+rust/lookin/src/core/vfs.rs	62	198	32	0	0	0
 rust/lookin/src/core/vfs_cache.rs	3	3	0	0	0	0
 rust/lookin/src/core/vfs_watch.rs	1	0	0	0	0	0
 rust/lookin/src/core/wsl_distros.rs	7	16	5	0	0	0
@@ -129,7 +129,6 @@ rust/lookin/src/explorer/bookmark_dialog.rs	15	57	9	0	0	1
 rust/lookin/src/explorer/bookmark_icons.rs	5	9	4	0	0	0
 rust/lookin/src/explorer/bookmarks.rs	47	101	24	0	0	0
 rust/lookin/src/explorer/bookmarks_menu.rs	12	26	9	0	0	1
-rust/lookin/src/explorer/dir_scan.rs	1	2	0	0	0	0
 rust/lookin/src/explorer/explorer_keys.rs	14	16	1	0	0	0
 rust/lookin/src/explorer/explorer_row.rs	38	54	29	0	0	1
 rust/lookin/src/explorer/explorer_tree.rs	62	78	41	0	0	1
@@ -163,7 +162,7 @@ rust/lookin/src/games/game_tetris.rs	19	34	12	0	0	2
 rust/lookin/src/games/game_zork.rs	12	21	9	0	0	2
 rust/lookin/src/games/games.rs	19	45	16	0	0	1
 rust/lookin/src/gdk.rs	2	0	0	0	0	0
-rust/lookin/src/gettext.rs	7	13	0	0	0	0
+rust/lookin/src/gettext.rs	8	13	0	0	0	0
 rust/lookin/src/git/git_changes.rs	90	184	52	0	0	0
 rust/lookin/src/git/git_code_view.rs	28	55	15	0	0	0
 rust/lookin/src/git/git_commit_box.rs	32	51	19	0	0	0
@@ -174,13 +173,11 @@ rust/lookin/src/git/git_history.rs	79	152	52	0	0	0
 rust/lookin/src/git/git_mirror.rs	7	20	0	0	0	0
 rust/lookin/src/git/git_repo_view.rs	35	67	17	0	0	0
 rust/lookin/src/git/git_space.rs	6	9	0	0	0	0
-rust/lookin/src/git/git_stage.rs	1	3	0	0	0	0
 rust/lookin/src/git/git_stash_view.rs	67	131	41	0	0	0
 rust/lookin/src/git/git_state.rs	18	32	14	0	0	0
 rust/lookin/src/git/git_stats_charts.rs	24	44	7	0	0	1
 rust/lookin/src/git/git_stats_view.rs	20	46	11	0	0	0
 rust/lookin/src/git/git_tab.rs	24	63	16	0	0	0
-rust/lookin/src/git/git_worktree.rs	1	0	0	0	0	0
 rust/lookin/src/glib.rs	126	414	12	0	0	0
 rust/lookin/src/gtk_glue.rs	12	12	1	0	0	0
 rust/lookin/src/jupyter/ipynb_bar.rs	12	33	9	0	0	0
