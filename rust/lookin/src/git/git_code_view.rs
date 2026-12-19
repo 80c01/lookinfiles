@@ -5,37 +5,27 @@
 //! non-blank lines, size and share. Read on a worker thread while the
 //! section is on screen; read again on a reload only when the tree of HEAD
 //! changed.
-//!
-//! Written on the C API of GTK, as the C was.
+
+#![forbid(unsafe_code)]
 
 use crate::cmacros::{max, min};
-use crate::gettext::{ntr, tr, tr_static};
+use crate::gettext::{ntr, tr};
 use crate::git::git_code_stats::{git_code_stats_read, GitCodeRead, GitCodeStats, GitLangStats};
+use crate::glib::{printf, Arg};
 use crate::theme::palette::{palette_rgb, PAL_BG_BLOCK, PAL_ICON_BLUE, PAL_ICON_GREEN, PAL_ICON_GREY_LIGHT,
                             PAL_ICON_ORANGE, PAL_ICON_PINK, PAL_ICON_PURPLE, PAL_ICON_RED, PAL_ICON_YELLOW,
                             PAL_SYN_STRING, PAL_SYN_TYPE, PAL_SYN_VARIABLE};
-use crate::theme::theme::theme_add_css;
-use gtk4::cairo::ffi as cairo;
-use gtk4::ffi as gtk;
-use gtk4::gio::ffi as gio;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use gtk4::pango::ffi as pango;
-use std::cell::Cell;
-use std::ffi::{c_char, c_int, c_uint, c_ulong, c_void, CStr};
-use std::ptr::{null, null_mut};
-
-type Widget = gtk::GtkWidget;
-type Gboolean = glib::gboolean;
-const TRUE: Gboolean = 1;
-const FALSE: Gboolean = 0;
+use crate::theme::theme::theme_add_css_str;
+use gtk4::prelude::*;
+use gtk4::{cairo, gio, glib, pango};
+use std::cell::{Cell, RefCell};
+use std::ffi::{c_int, c_uint, c_ulong};
+use std::rc::{Rc, Weak};
 
 /// Languages listed at most (the others are summed in a last row)
 const LANGS_SHOWN: usize = 15;
 const BAR_H: f64 = 12.0;
 const SWATCH: c_int = 10;
-/// Data of the section's widget: the GitCodeView, freed with it
-const CODE_VIEW_KEY: &CStr = c"lookin-git-code-view";
 
 /// Colours of the languages, in their order (the others: the last one)
 const COLORS: [usize; 10] = [PAL_ICON_BLUE, PAL_ICON_ORANGE, PAL_ICON_GREEN, PAL_ICON_PURPLE, PAL_ICON_YELLOW,
@@ -44,7 +34,7 @@ const OTHER_COLOR: usize = PAL_ICON_GREY_LIGHT;
 
 /// A row of the table and a part of the bar
 struct Part {
-    name: *mut c_char,
+    name: String,
     files: c_uint,
     lines: u64,
     nonblank: u64,
@@ -52,32 +42,40 @@ struct Part {
     color: usize,
 }
 
-impl Drop for Part {
-    fn drop(&mut self) {
-        // SAFETY: a string of g_malloc(), owned
-        unsafe { glib::g_free(self.name.cast()) };
-    }
-}
-
-pub struct GitCodeView {
-    /// the section (owns this struct)
-    widget: *mut Widget,
-    summary: *mut Widget,
-    /// GtkDrawingArea
-    bar: *mut Widget,
-    /// GtkGrid
-    table: *mut Widget,
+#[derive(Default)]
+struct State {
     /// in the order of the table
     parts: Vec<Part>,
     /// of all the parts
     lines: u64,
     /// shown, or None
-    stats: Option<Box<GitCodeStats>>,
-    root: *mut c_char,
-    cancellable: *mut gio::GCancellable,
+    stats: Option<GitCodeStats>,
+    root: Option<Vec<u8>>,
+    cancellable: Option<gio::Cancellable>,
     /// read when the section is shown
     stale: bool,
 }
+
+struct Inner {
+    /// the section
+    widget: gtk4::Box,
+    summary: gtk4::Label,
+    bar: gtk4::DrawingArea,
+    table: gtk4::Grid,
+    state: RefCell<State>,
+}
+
+impl Drop for Inner {
+    fn drop(&mut self) {
+        if let Some(c) = self.state.get_mut().cancellable.take() {
+            c.cancel();
+        }
+    }
+}
+
+/// The Languages section (a handle: clones share it)
+#[derive(Clone)]
+pub struct GitCodeView(Rc<Inner>);
 
 thread_local! {
     static CSS_DONE: Cell<bool> = const { Cell::new(false) };
@@ -87,45 +85,39 @@ fn ensure_css() {
     if CSS_DONE.with(|d| d.replace(true)) {
         return;
     }
-    // SAFETY: a C string
-    unsafe {
-        theme_add_css(c".git-code-head { color: @fg_subtle; font-weight: 600; }.git-code-cell { color: @fg_text; font-feature-settings: \"tnum\"; }.git-code-dim { color: @fg_subtle; font-feature-settings: \"tnum\"; }".as_ptr());
+    theme_add_css_str(c".git-code-head { color: @fg_subtle; font-weight: 600; }.git-code-cell { color: @fg_text; font-feature-settings: \"tnum\"; }.git-code-dim { color: @fg_subtle; font-feature-settings: \"tnum\"; }");
+}
+
+fn text(bytes: Vec<u8>) -> String {
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+fn cancel_read(v: &Inner) {
+    let c = v.state.borrow_mut().cancellable.take();
+    if let Some(c) = c {
+        c.cancel();
     }
 }
 
-/// g_signal_connect() of a handler of any signature
-unsafe fn connect<F>(object: *mut c_void, signal: &CStr, handler: F, data: *mut c_void) {
-    let handler: unsafe extern "C" fn() = std::mem::transmute_copy(&handler);
-    gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(handler), data, None, 0);
-}
-
-unsafe fn cancel_read(v: &mut GitCodeView) {
-    if !v.cancellable.is_null() {
-        gio::g_cancellable_cancel(v.cancellable);
-        gobject::g_object_unref(v.cancellable.cast());
-        v.cancellable = null_mut();
-    }
-}
-
-fn share_of(v: &GitCodeView, lines: u64) -> f64 {
-    if v.lines > 0 {
-        100.0 * lines as f64 / v.lines as f64
+fn share_of(s: &State, lines: u64) -> f64 {
+    if s.lines > 0 {
+        100.0 * lines as f64 / s.lines as f64
     } else {
         0.0
     }
 }
 
-unsafe fn count_text(n: u64) -> *mut c_char {
-    glib::g_strdup_printf(c"%lu".as_ptr(), n as c_ulong)
+fn share_text(share: f64) -> String {
+    text(printf(c"%.1f %%", &[Arg::F(share)]))
 }
 
 /// The parts of stats: the first languages, then the others summed, the
 /// files of no known language last
-unsafe fn fill_parts(v: &mut GitCodeView) {
-    v.parts.clear();
-    v.lines = 0;
-    let Some(s) = v.stats.as_deref() else { return };
-    let mut rest = Part { name: null_mut(), files: 0, lines: 0, nonblank: 0, bytes: 0, color: OTHER_COLOR };
+fn fill_parts(st: &mut State) {
+    st.parts.clear();
+    st.lines = 0;
+    let Some(s) = st.stats.as_ref() else { return };
+    let mut rest = Part { name: String::new(), files: 0, lines: 0, nonblank: 0, bytes: 0, color: OTHER_COLOR };
     let mut rest_langs: c_uint = 0;
     let mut unknown: Option<&GitLangStats> = None;
     let mut parts = Vec::new();
@@ -136,8 +128,9 @@ unsafe fn fill_parts(v: &mut GitCodeView) {
         };
         if parts.len() < LANGS_SHOWN {
             let k = parts.len();
-            parts.push(Part { name: glib::g_strdup(name.as_ptr()), files: l.files, lines: l.lines, nonblank: l.nonblank,
-                                bytes: l.bytes, color: if k < COLORS.len() { COLORS[k] } else { OTHER_COLOR } });
+            parts.push(Part { name: name.to_string_lossy().into_owned(), files: l.files, lines: l.lines,
+                              nonblank: l.nonblank, bytes: l.bytes,
+                              color: if k < COLORS.len() { COLORS[k] } else { OTHER_COLOR } });
         } else {
             rest_langs += 1;
             rest.files = rest.files.wrapping_add(l.files);
@@ -148,344 +141,280 @@ unsafe fn fill_parts(v: &mut GitCodeView) {
     }
     if rest_langs > 0 {
         let format = ntr("%u other language", "%u other languages", rest_langs as u64);
-        rest.name = glib::g_strdup_printf(format.as_ptr(), rest_langs);
+        rest.name = text(printf(&format, &[Arg::U(rest_langs)]));
         parts.push(rest);
     }
     if let Some(u) = unknown {
-        parts.push(Part { name: glib::g_strdup(tr_static("Other files")), files: u.files, lines: u.lines,
-                            nonblank: u.nonblank, bytes: u.bytes, color: OTHER_COLOR });
+        parts.push(Part { name: tr("Other files").to_string_lossy().into_owned(), files: u.files, lines: u.lines,
+                          nonblank: u.nonblank, bytes: u.bytes, color: OTHER_COLOR });
     }
-    v.parts = parts;
-    for p in &v.parts {
-        v.lines = v.lines.wrapping_add(p.lines);
-    }
+    st.parts = parts;
+    st.lines = st.parts.iter().fold(0u64, |n, p| n.wrapping_add(p.lines));
 }
 
-unsafe fn set_color(cr: *mut cairo::cairo_t, role: usize) {
+fn set_color(cr: &cairo::Context, role: usize) {
     let (r, g, b) = palette_rgb(role as c_int);
-    cairo::cairo_set_source_rgb(cr, r, g, b);
+    cr.set_source_rgb(r, g, b);
 }
 
 /// Left edge and width of part i in a bar width wide
-fn part_span(v: &GitCodeView, i: usize, width: f64) -> (f64, f64) {
-    let mut before: u64 = 0;
-    for p in &v.parts[..i] {
-        before = before.wrapping_add(p.lines);
-    }
-    let total = max(v.lines, 1) as f64;
-    (width * before as f64 / total, width * v.parts[i].lines as f64 / total)
+fn part_span(s: &State, i: usize, width: f64) -> (f64, f64) {
+    let before = s.parts[..i].iter().fold(0u64, |n, p| n.wrapping_add(p.lines));
+    let total = max(s.lines, 1) as f64;
+    (width * before as f64 / total, width * s.parts[i].lines as f64 / total)
 }
 
-unsafe extern "C" fn draw_bar(_area: *mut gtk::GtkDrawingArea, cr: *mut cairo::cairo_t, width: c_int, height: c_int,
-                              data: *mut c_void) {
-    let v = &*(data as *const GitCodeView);
+fn draw_bar(s: &State, cr: &cairo::Context, width: c_int, height: c_int) {
     let y = (height as f64 - BAR_H) / 2.0;
-    if v.lines == 0 {
+    if s.lines == 0 {
         set_color(cr, PAL_BG_BLOCK);
-        cairo::cairo_rectangle(cr, 0.0, y, width as f64, BAR_H);
-        cairo::cairo_fill(cr);
+        cr.rectangle(0.0, y, width as f64, BAR_H);
+        let _ = cr.fill();
         return;
     }
-    for i in 0..v.parts.len() {
-        let (x, w) = part_span(v, i, width as f64);
+    for i in 0..s.parts.len() {
+        let (x, w) = part_span(s, i, width as f64);
         if w <= 0.0 {
             continue;
         }
-        set_color(cr, v.parts[i].color);
+        set_color(cr, s.parts[i].color);
         // A thin gap between parts wide enough to keep one
-        cairo::cairo_rectangle(cr, x, y, if w > 3.0 { w - 1.0 } else { w }, BAR_H);
-        cairo::cairo_fill(cr);
+        cr.rectangle(x, y, if w > 3.0 { w - 1.0 } else { w }, BAR_H);
+        let _ = cr.fill();
     }
 }
 
-unsafe extern "C" fn on_bar_tooltip(widget: *mut Widget, x: c_int, _y: c_int, keyboard: Gboolean,
-                                    tooltip: *mut gtk::GtkTooltip, data: *mut c_void) -> Gboolean {
-    let v = &*(data as *const GitCodeView);
-    if keyboard != FALSE || v.lines == 0 {
-        return FALSE;
+fn bar_tip(s: &State, width: f64, x: c_int) -> Option<String> {
+    if s.lines == 0 {
+        return None;
     }
-    let width = gtk::gtk_widget_get_width(widget) as f64;
-    for i in 0..v.parts.len() {
-        let (px, pw) = part_span(v, i, width);
-        let x = x as f64;
+    let x = x as f64;
+    (0..s.parts.len()).find_map(|i| {
+        let (px, pw) = part_span(s, i, width);
         if x < px || x >= px + pw {
-            continue;
+            return None;
         }
-        let p = &v.parts[i];
-        let lines = count_text(p.lines);
+        let p = &s.parts[i];
+        let lines = p.lines.to_string();
         // TRANSLATORS: tooltip of a part of the languages bar: "C: 1200 lines (85.2 %)"
         let format = tr("%s: %s lines (%.1f %%)");
-        let tip = glib::g_strdup_printf(format.as_ptr(), p.name, lines, share_of(v, p.lines));
-        gtk::gtk_tooltip_set_text(tooltip, tip);
-        glib::g_free(tip.cast());
-        glib::g_free(lines.cast());
-        return TRUE;
-    }
-    FALSE
+        Some(text(printf(&format, &[Arg::S(p.name.as_bytes()), Arg::S(lines.as_bytes()), Arg::F(share_of(s, p.lines))])))
+    })
 }
 
-unsafe extern "C" fn draw_swatch(_area: *mut gtk::GtkDrawingArea, cr: *mut cairo::cairo_t, width: c_int,
-                                 height: c_int, data: *mut c_void) {
-    set_color(cr, data as usize);
-    cairo::cairo_rectangle(cr, 0.0, (height - SWATCH) as f64 / 2.0, min(width, SWATCH) as f64, SWATCH as f64);
-    cairo::cairo_fill(cr);
-}
-
-unsafe fn cell(grid: *mut Widget, text: *const c_char, css_class: &CStr, col: c_int, row: c_int, right: bool)
-               -> *mut Widget {
-    let label = gtk::gtk_label_new(text);
-    gtk::gtk_label_set_xalign(label.cast(), if right { 1.0 } else { 0.0 });
-    gtk::gtk_widget_add_css_class(label, css_class.as_ptr());
-    gtk::gtk_grid_attach(grid.cast(), label, col, row, 1, 1);
+fn cell(grid: &gtk4::Grid, text: &str, css_class: &str, col: c_int, row: c_int, right: bool) -> gtk4::Label {
+    let label = gtk4::Label::new(Some(text));
+    label.set_xalign(if right { 1.0 } else { 0.0 });
+    label.add_css_class(css_class);
+    grid.attach(&label, col, row, 1, 1);
     label
 }
 
-unsafe fn count_cell(grid: *mut Widget, n: u64, css_class: &CStr, col: c_int, row: c_int) {
-    let text = count_text(n);
-    cell(grid, text, css_class, col, row, true);
-    glib::g_free(text.cast());
+fn count_cell(grid: &gtk4::Grid, n: u64, css_class: &str, col: c_int, row: c_int) {
+    cell(grid, &n.to_string(), css_class, col, row, true);
 }
 
-unsafe fn show_table(v: &GitCodeView) {
-    loop {
-        let child = gtk::gtk_widget_get_first_child(v.table);
-        if child.is_null() {
-            break;
-        }
-        gtk::gtk_grid_remove(v.table.cast(), child);
+fn show_table(v: &Inner) {
+    let table = &v.table;
+    while let Some(child) = table.first_child() {
+        table.remove(&child);
     }
-    if v.parts.is_empty() {
+    let s = v.state.borrow();
+    if s.parts.is_empty() {
         return;
     }
-    cell(v.table, tr_static("Language"), c"git-code-head", 1, 0, false);
-    cell(v.table, tr_static("Files"), c"git-code-head", 2, 0, true);
-    cell(v.table, tr_static("Lines"), c"git-code-head", 3, 0, true);
-    cell(v.table, tr_static("Non-Blank"), c"git-code-head", 4, 0, true);
-    cell(v.table, tr_static("Size"), c"git-code-head", 5, 0, true);
-    cell(v.table, tr_static("Share"), c"git-code-head", 6, 0, true);
-    for (i, p) in v.parts.iter().enumerate() {
+    let head = |t: &str, col: c_int, right: bool| {
+        cell(table, &t.to_owned(), "git-code-head", col, 0, right);
+    };
+    head(&tr("Language").to_string_lossy(), 1, false);
+    head(&tr("Files").to_string_lossy(), 2, true);
+    head(&tr("Lines").to_string_lossy(), 3, true);
+    head(&tr("Non-Blank").to_string_lossy(), 4, true);
+    head(&tr("Size").to_string_lossy(), 5, true);
+    head(&tr("Share").to_string_lossy(), 6, true);
+    for (i, p) in s.parts.iter().enumerate() {
         let row = i as c_int + 1;
-        let swatch = gtk::gtk_drawing_area_new();
-        gtk::gtk_widget_set_size_request(swatch, SWATCH, SWATCH);
-        gtk::gtk_drawing_area_set_draw_func(swatch.cast(), Some(draw_swatch), p.color as *mut c_void, None);
-        gtk::gtk_grid_attach(v.table.cast(), swatch, 0, row, 1, 1);
-        let name = cell(v.table, p.name, c"git-code-cell", 1, row, false);
-        gtk::gtk_label_set_ellipsize(name.cast(), pango::PANGO_ELLIPSIZE_END);
-        gtk::gtk_label_set_max_width_chars(name.cast(), 28);
-        count_cell(v.table, p.files as u64, c"git-code-cell", 2, row);
-        count_cell(v.table, p.lines, c"git-code-cell", 3, row);
-        count_cell(v.table, p.nonblank, c"git-code-dim", 4, row);
-        let size = glib::g_format_size(p.bytes);
-        cell(v.table, size, c"git-code-dim", 5, row, true);
-        glib::g_free(size.cast());
-        let share = glib::g_strdup_printf(c"%.1f %%".as_ptr(), share_of(v, p.lines));
-        cell(v.table, share, c"git-code-dim", 6, row, true);
-        glib::g_free(share.cast());
+        let swatch = gtk4::DrawingArea::new();
+        swatch.set_size_request(SWATCH, SWATCH);
+        let color = p.color;
+        swatch.set_draw_func(move |_, cr, width, height| {
+            set_color(cr, color);
+            cr.rectangle(0.0, (height - SWATCH) as f64 / 2.0, min(width, SWATCH) as f64, SWATCH as f64);
+            let _ = cr.fill();
+        });
+        table.attach(&swatch, 0, row, 1, 1);
+        let name = cell(table, &p.name, "git-code-cell", 1, row, false);
+        name.set_ellipsize(pango::EllipsizeMode::End);
+        name.set_max_width_chars(28);
+        count_cell(table, p.files as u64, "git-code-cell", 2, row);
+        count_cell(table, p.lines, "git-code-cell", 3, row);
+        count_cell(table, p.nonblank, "git-code-dim", 4, row);
+        cell(table, &glib::format_size(p.bytes), "git-code-dim", 5, row, true);
+        cell(table, &share_text(share_of(&s, p.lines)), "git-code-dim", 6, row, true);
     }
 }
 
-unsafe fn show_summary(v: &GitCodeView) {
-    let Some(s) = v.stats.as_deref() else { return };
+fn summary_text(s: &GitCodeStats) -> String {
     if s.tree.is_none() {
-        gtk::gtk_label_set_text(v.summary.cast(), tr_static("No commits in this repository."));
-        return;
+        return tr("No commits in this repository.").to_string_lossy().into_owned();
     }
     let format = ntr("%u file", "%u files", s.files as u64);
-    let files = glib::g_strdup_printf(format.as_ptr(), s.files);
-    let count = count_text(s.lines);
+    let files = printf(&format, &[Arg::U(s.files)]);
+    let count = s.lines.to_string();
     let format = ntr("%s line", "%s lines", min(s.lines, c_ulong::MAX as u64) as c_ulong as u64);
-    let lines = glib::g_strdup_printf(format.as_ptr(), count);
-    let size = glib::g_format_size(s.bytes);
+    let lines = printf(&format, &[Arg::S(count.as_bytes())]);
+    let size = glib::format_size(s.bytes);
     // TRANSLATORS: summary of the Languages section: "120 files", "4000 lines", a size
-    let text = glib::g_string_new(null());
     let format = tr("%s, %s, %s at HEAD");
-    glib::g_string_printf(text, format.as_ptr(), files, lines, size);
-    let out = s.binary.wrapping_add(s.generated).wrapping_add(s.large);
-    if out > 0 {
-        glib::g_string_append(text, c"\n".as_ptr());
+    let mut out = text(printf(&format, &[Arg::S(&files), Arg::S(&lines), Arg::S(size.as_bytes())]));
+    let left = s.binary.wrapping_add(s.generated).wrapping_add(s.large);
+    if left > 0 {
+        out.push('\n');
         let format = ntr("%u file left out (binary, generated, vendored or too large)",
-                         "%u files left out (binary, generated, vendored or too large)", out as u64);
-        glib::g_string_append_printf(text, format.as_ptr(), out);
+                         "%u files left out (binary, generated, vendored or too large)", left as u64);
+        out.push_str(&text(printf(&format, &[Arg::U(left)])));
     }
-    gtk::gtk_label_set_text(v.summary.cast(), (*text).str);
-    glib::g_string_free(text, TRUE);
-    glib::g_free(size.cast());
-    glib::g_free(lines.cast());
-    glib::g_free(count.cast());
-    glib::g_free(files.cast());
+    out
 }
 
-/// Show stats (taken; NULL: nothing)
-unsafe fn show_stats(v: &mut GitCodeView, stats: Option<Box<GitCodeStats>>) {
-    v.stats = stats;
-    fill_parts(v);
+/// Show stats (taken; None: nothing)
+fn show_stats(v: &Inner, stats: Option<GitCodeStats>) {
+    let (summary, has_lines) = {
+        let mut s = v.state.borrow_mut();
+        s.stats = stats;
+        fill_parts(&mut s);
+        (s.stats.as_ref().map(summary_text), s.lines > 0)
+    };
     show_table(v);
-    show_summary(v);
-    gtk::gtk_widget_set_visible(v.bar, (v.lines > 0) as Gboolean);
-    gtk::gtk_widget_queue_draw(v.bar);
-}
-
-struct ReadTask {
-    root: *mut c_char,
-    unless_tree: *mut c_char,
-    read: Option<GitCodeRead>,
-}
-
-unsafe extern "C" fn read_task_free(data: *mut c_void) {
-    let td = Box::from_raw(data as *mut ReadTask);
-    glib::g_free(td.root.cast());
-    glib::g_free(td.unless_tree.cast());
-}
-
-unsafe extern "C" fn read_thread(task: *mut gio::GTask, _source: *mut gobject::GObject, data: *mut c_void,
-                                 cancellable: *mut gio::GCancellable) {
-    let td = &mut *(data as *mut ReadTask);
-    let cancel: Option<gtk4::gio::Cancellable> = gtk4::glib::translate::from_glib_none(cancellable);
-    td.read = Some(git_code_stats_read(crate::glib::cstr(td.root).unwrap_or_default(), crate::glib::cstr(td.unless_tree),
-                                       cancel.as_ref()));
-    if gio::g_task_return_error_if_cancelled(task) != FALSE {
-        return;
+    if let Some(summary) = summary {
+        v.summary.set_text(&summary);
     }
-    gio::g_task_return_boolean(task, TRUE);
+    v.bar.set_visible(has_lines);
+    v.bar.queue_draw();
 }
 
-/// The task reaches its view through its callback data: it is cancelled
-/// before the view is freed, and a cancelled task's callback returns first
-unsafe extern "C" fn on_read_ready(_source: *mut gobject::GObject, res: *mut gio::GAsyncResult, data: *mut c_void) {
-    let task: *mut gio::GTask = res.cast();
-    if gio::g_task_propagate_boolean(task, null_mut()) == FALSE {
-        return; // cancelled: a newer read, or exit
-    }
-    let v = &mut *(data as *mut GitCodeView);
-    let td = &mut *(gio::g_task_get_task_data(task) as *mut ReadTask);
-    match td.read.take() {
-        Some(GitCodeRead::Unchanged) => {} // the tree shown
-        Some(GitCodeRead::Counted(stats)) => show_stats(v, Some(Box::new(stats))),
-        _ => {
-            show_stats(v, None);
-            gtk::gtk_label_set_text(v.summary.cast(), tr_static("The files of this repository cannot be read."));
-        }
-    }
-}
-
-unsafe fn start_read(v: &mut GitCodeView) {
+fn start_read(v: &Rc<Inner>) {
     cancel_read(v);
-    v.stale = false;
-    v.cancellable = gio::g_cancellable_new();
-    let td = Box::into_raw(Box::new(ReadTask {
-        root: glib::g_strdup(v.root),
-        unless_tree: v.stats.as_ref().and_then(|s| s.tree.as_ref()).map_or(null_mut(), |t| glib::g_strdup(t.as_ptr())),
-        read: None,
-    }));
-    if v.stats.is_none() {
-        gtk::gtk_label_set_text(v.summary.cast(), tr_static("Counting the files…"));
+    let cancel = gio::Cancellable::new();
+    let (root, unless_tree, empty) = {
+        let mut s = v.state.borrow_mut();
+        s.stale = false;
+        s.cancellable = Some(cancel.clone());
+        (s.root.clone().unwrap_or_default(),
+         s.stats.as_ref().and_then(|st| st.tree.as_ref()).map(|t| t.as_bytes().to_vec()),
+         s.stats.is_none())
+    };
+    if empty {
+        v.summary.set_text(&tr("Counting the files…").to_string_lossy());
     }
-    let task = gio::g_task_new(null_mut(), v.cancellable, Some(on_read_ready), (v as *mut GitCodeView).cast());
-    gio::g_task_set_task_data(task, td.cast(), Some(read_task_free));
-    gio::g_task_run_in_thread(task, Some(read_thread));
-    gobject::g_object_unref(task.cast());
+    let weak: Weak<Inner> = Rc::downgrade(v);
+    let thread_cancel = cancel.clone();
+    let job = gio::spawn_blocking(move || git_code_stats_read(&root, unless_tree.as_deref(), Some(&thread_cancel)));
+    glib::MainContext::default().spawn_local(async move {
+        let read = job.await.ok();
+        if cancel.is_cancelled() {
+            return; // cancelled: a newer read, or exit
+        }
+        let Some(v) = weak.upgrade() else { return };
+        match read {
+            Some(GitCodeRead::Unchanged) => {} // the tree shown
+            Some(GitCodeRead::Counted(stats)) => show_stats(&v, Some(stats)),
+            _ => {
+                show_stats(&v, None);
+                v.summary.set_text(&tr("The files of this repository cannot be read.").to_string_lossy());
+            }
+        }
+    });
 }
 
-/// Count the files of the repository at root (NULL: none); reload: again
+/// Count the files of the repository at root (None: none); reload: again
 /// even when root is the one shown (commits were made)
-///
-/// # Safety
-/// `v` is NULL or a section; `root` NULL or a C string.
-pub unsafe extern "C" fn git_code_view_set_root(v: *mut GitCodeView, root: *const c_char, reload: Gboolean) {
-    if v.is_null() {
-        return;
-    }
-    let v = &mut *v;
-    if glib::g_strcmp0(v.root, root) != 0 {
+pub fn git_code_view_set_root(v: &GitCodeView, root: Option<&[u8]>, reload: bool) {
+    let v = &v.0;
+    let same = v.state.borrow().root.as_deref() == root;
+    if !same {
         cancel_read(v);
-        glib::g_free(v.root.cast());
-        v.root = glib::g_strdup(root);
+        v.state.borrow_mut().root = root.map(<[u8]>::to_vec);
         show_stats(v, None);
-        gtk::gtk_label_set_text(v.summary.cast(), c"".as_ptr());
-    } else if reload == FALSE {
+        v.summary.set_text("");
+    } else if !reload {
         return;
     }
-    if v.root.is_null() {
+    if root.is_none() {
         return;
     }
-    v.stale = gtk::gtk_widget_get_mapped(v.widget) == FALSE;
-    if !v.stale {
-        start_read(v);
-    }
-}
-
-unsafe extern "C" fn on_view_map(_widget: *mut Widget, data: *mut c_void) {
-    let v = &mut *(data as *mut GitCodeView);
-    if v.stale && !v.root.is_null() {
+    let stale = !v.widget.is_mapped();
+    v.state.borrow_mut().stale = stale;
+    if !stale {
         start_read(v);
     }
 }
 
 /// Cancel the read running (at exit)
-///
-/// # Safety
-/// `v` is NULL or a section.
-pub unsafe extern "C" fn git_code_view_cancel(v: *mut GitCodeView) {
-    if !v.is_null() {
-        cancel_read(&mut *v);
-    }
+pub fn git_code_view_cancel(v: &GitCodeView) {
+    cancel_read(&v.0);
 }
 
-unsafe extern "C" fn git_code_view_free(data: *mut c_void) {
-    let mut v = Box::from_raw(data as *mut GitCodeView);
-    cancel_read(&mut v);
-    v.stats = None;
-    v.parts.clear();
-    glib::g_free(v.root.cast());
-}
-
-/// A new section; freed with its widget
-pub extern "C" fn git_code_view_new() -> *mut GitCodeView {
+/// A new section
+pub fn git_code_view_new() -> GitCodeView {
     ensure_css();
-    // SAFETY: GTK calls on new widgets; the view lives with its widget
-    unsafe {
-        let v = Box::into_raw(Box::new(GitCodeView { widget: null_mut(), summary: null_mut(), bar: null_mut(),
-                                                     table: null_mut(), parts: Vec::new(), lines: 0,
-                                                     stats: None, root: null_mut(),
-                                                     cancellable: null_mut(), stale: false }));
-        let vp: *mut c_void = v.cast();
-        let v = &mut *v;
+    let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
+    let summary = gtk4::Label::new(None);
+    summary.set_xalign(0.0);
+    summary.set_wrap(true);
+    summary.add_css_class("git-stats-summary");
+    bx.append(&summary);
 
-        let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 8);
-        v.summary = gtk::gtk_label_new(null());
-        gtk::gtk_label_set_xalign(v.summary.cast(), 0.0);
-        gtk::gtk_label_set_wrap(v.summary.cast(), TRUE);
-        gtk::gtk_widget_add_css_class(v.summary, c"git-stats-summary".as_ptr());
-        gtk::gtk_box_append(bx.cast(), v.summary);
+    let bar = gtk4::DrawingArea::new();
+    bar.set_content_height(BAR_H as c_int + 4);
+    bar.set_hexpand(true);
+    bar.set_has_tooltip(true);
+    bar.set_visible(false);
+    bx.append(&bar);
 
-        v.bar = gtk::gtk_drawing_area_new();
-        gtk::gtk_drawing_area_set_content_height(v.bar.cast(), BAR_H as c_int + 4);
-        gtk::gtk_widget_set_hexpand(v.bar, TRUE);
-        gtk::gtk_drawing_area_set_draw_func(v.bar.cast(), Some(draw_bar), vp, None);
-        gtk::gtk_widget_set_has_tooltip(v.bar, TRUE);
-        connect(v.bar.cast(), c"query-tooltip", on_bar_tooltip as unsafe extern "C" fn(_, _, _, _, _, _) -> _, vp);
-        gtk::gtk_widget_set_visible(v.bar, FALSE);
-        gtk::gtk_box_append(bx.cast(), v.bar);
+    let table = gtk4::Grid::new();
+    table.set_column_spacing(16);
+    table.set_row_spacing(2);
+    table.set_halign(gtk4::Align::Start);
+    bx.append(&table);
 
-        v.table = gtk::gtk_grid_new();
-        gtk::gtk_grid_set_column_spacing(v.table.cast(), 16);
-        gtk::gtk_grid_set_row_spacing(v.table.cast(), 2);
-        gtk::gtk_widget_set_halign(v.table, gtk::GTK_ALIGN_START);
-        gtk::gtk_box_append(bx.cast(), v.table);
-
-        v.widget = bx;
-        gobject::g_object_set_data_full(bx.cast(), CODE_VIEW_KEY.as_ptr(), vp, Some(git_code_view_free));
-        connect(bx.cast(), c"map", on_view_map as unsafe extern "C" fn(_, _), vp);
-        v
-    }
+    let v = Rc::new(Inner { widget: bx, summary, bar, table, state: RefCell::new(State::default()) });
+    let weak = Rc::downgrade(&v);
+    v.bar.set_draw_func(move |_, cr, width, height| {
+        if let Some(v) = weak.upgrade() {
+            draw_bar(&v.state.borrow(), cr, width, height);
+        }
+    });
+    let weak = Rc::downgrade(&v);
+    v.bar.connect_query_tooltip(move |bar, x, _y, keyboard, tooltip| {
+        let Some(v) = weak.upgrade() else { return false };
+        if keyboard {
+            return false;
+        }
+        let tip = bar_tip(&v.state.borrow(), bar.width() as f64, x);
+        match tip {
+            Some(tip) => {
+                tooltip.set_text(Some(&tip));
+                true
+            }
+            None => false,
+        }
+    });
+    let weak = Rc::downgrade(&v);
+    v.widget.connect_map(move |_| {
+        let Some(v) = weak.upgrade() else { return };
+        let go = {
+            let s = v.state.borrow();
+            s.stale && s.root.is_some()
+        };
+        if go {
+            start_read(&v);
+        }
+    });
+    GitCodeView(v)
 }
 
-/// # Safety
-/// `v` is NULL or a section.
-pub unsafe extern "C" fn git_code_view_widget(v: *mut GitCodeView) -> *mut Widget {
-    if v.is_null() {
-        null_mut()
-    } else {
-        (*v).widget
-    }
+/// The section's widget
+pub fn git_code_view_widget(v: &GitCodeView) -> gtk4::Widget {
+    v.0.widget.clone().upcast()
 }

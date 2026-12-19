@@ -47,7 +47,7 @@ pub struct GitStatsView {
     /// GtkGrid of the authors
     authors: *mut Widget,
     /// the Languages section
-    code: *mut GitCodeView,
+    code: Option<GitCodeView>,
     /// shown, or None
     stats: Option<Box<GitStats>>,
     root: *mut c_char,
@@ -243,7 +243,9 @@ pub unsafe extern "C" fn git_stats_view_set_root(v: *mut GitStatsView, root: *co
         return;
     }
     let v = &mut *v;
-    git_code_view_set_root(v.code, root, reload);
+    if let Some(code) = &v.code {
+        git_code_view_set_root(code, crate::glib::cstr(root), reload != FALSE);
+    }
     if glib::g_strcmp0(v.root, root) != 0 {
         cancel_read(v);
         glib::g_free(v.root.cast());
@@ -278,7 +280,9 @@ pub unsafe extern "C" fn git_stats_view_cancel(v: *mut GitStatsView) {
         return;
     }
     cancel_read(&mut *v);
-    git_code_view_cancel((*v).code);
+    if let Some(code) = &(*v).code {
+        git_code_view_cancel(code);
+    }
 }
 
 /// With the view's widget (the charts are gone first: they borrow stats)
@@ -304,7 +308,7 @@ unsafe fn add_section(bx: *mut Widget, title: *const c_char, content: *mut Widge
 pub unsafe extern "C" fn git_stats_view_new(app: *mut AppData) -> *mut GitStatsView {
     ensure_css();
     let v = Box::into_raw(Box::new(GitStatsView { _app: app, widget: null_mut(), summary: null_mut(),
-                                                  charts: [None, None, None], authors: null_mut(), code: null_mut(),
+                                                  charts: [None, None, None], authors: null_mut(), code: None,
                                                   stats: None, root: null_mut(), cancellable: null_mut(),
                                                   stale: false }));
     let vp: *mut c_void = v.cast();
@@ -329,8 +333,9 @@ pub unsafe extern "C" fn git_stats_view_new(app: *mut AppData) -> *mut GitStatsV
     gtk::gtk_grid_set_row_spacing(v.authors.cast(), 2);
     add_section(bx, tr_static("Authors"), v.authors);
 
-    v.code = git_code_view_new();
-    add_section(bx, tr_static("Languages"), git_code_view_widget(v.code));
+    let code = git_code_view_new();
+    add_section(bx, tr_static("Languages"), git_code_view_widget(&code).as_ptr());
+    v.code = Some(code);
 
     let scroll = gtk::gtk_scrolled_window_new();
     gtk::gtk_widget_set_hexpand(scroll, TRUE);

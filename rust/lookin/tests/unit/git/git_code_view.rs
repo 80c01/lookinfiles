@@ -1,17 +1,17 @@
 //! git_code_view: the files of HEAD counted on a worker thread when the
 //! section is on screen (summary, table header and rows, the bar and its
 //! tooltips), an empty repository, a folder that is no repository, nothing
-//! read while hidden, a reload after a commit, NULL calls. Needs a display
+//! read while hidden, a reload after a commit. Needs a display
 //! and git.
 
 use crate::support::display::{self, no_display};
 use crate::support::git_view as gv;
-use crate::support::{cstr, Suite};
+use crate::support::Suite;
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use lookin::git::git_code_view::*;
 use std::ffi::c_int;
-use std::ptr::{null, null_mut};
+use std::ptr::null;
 
 pub const SUITE: Suite = Suite {
     name: "git_code_view",
@@ -39,10 +39,12 @@ fn bar_tip(bar: *mut GtkWidget, x: i32, keyboard: bool) -> bool {
     }
 }
 
-fn set_root(v: *mut GitCodeView, root: Option<&std::path::Path>, reload: bool) {
-    let r = root.map(|r| cstr(r.to_str().unwrap()));
-    // SAFETY: v NULL or the view; NULL or a C string
-    unsafe { git_code_view_set_root(v, r.as_ref().map_or(null(), |r| r.as_ptr()), reload.into()) };
+fn set_root(v: &GitCodeView, root: Option<&std::path::Path>, reload: bool) {
+    git_code_view_set_root(&v, root.map(|r| r.to_str().unwrap().as_bytes()), reload);
+}
+
+fn widget_of(v: &GitCodeView) -> *mut GtkWidget {
+    glib::prelude::ObjectType::as_ptr(&git_code_view_widget(v))
 }
 
 fn view() {
@@ -55,15 +57,15 @@ fn view() {
     let empty = gv::repo("empty");
     let none = gv::tmp().join("none");
     std::fs::create_dir_all(&none).unwrap();
-    // SAFETY: GTK initialized; the view lives with its widget
+    // SAFETY: GTK initialized; the widgets live while v does
     unsafe {
         let v = git_code_view_new();
-        let w: *mut GtkWidget = git_code_view_widget(v).cast();
+        let w = widget_of(&v);
         g::gtk_widget_set_size_request(w, 500, -1);
         let holder = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         g::gtk_box_append(holder.cast(), w);
         let win = display::window(holder);
-        set_root(v, Some(&root), false);
+        set_root(&v, Some(&root), false);
         assert!(gv::wait_label(w, " at HEAD"));
         assert!(gv::has_label(w, "2 files, 5 lines, "));
         assert!(!gv::has_label(w, "left out"));
@@ -85,28 +87,25 @@ fn view() {
         gv::write(&root, "app.min.js", "var a;\n");
         gv::git(&root, &["add", "app.min.js"]);
         gv::commit(&root, "c.c", "int c;\n", "More C");
-        set_root(v, Some(&root), false);
+        set_root(&v, Some(&root), false);
         gv::spin(200);
         assert!(gv::has_label(w, "2 files, 5 lines, "));
-        set_root(v, Some(&root), true);
+        set_root(&v, Some(&root), true);
         assert!(gv::wait_label(w, "3 files, 6 lines, "));
         assert!(gv::has_label(w, "1 file left out (binary, generated, vendored or too large)"));
-        set_root(v, Some(&empty), false);
+        set_root(&v, Some(&empty), false);
         assert!(gv::wait_label(w, "No commits in this repository."));
-        set_root(v, Some(&none), false);
+        set_root(&v, Some(&none), false);
         assert!(gv::wait_label(w, "The files of this repository cannot be read."));
         // Hidden: nothing read until shown
         g::gtk_widget_set_visible(w, 0);
-        set_root(v, Some(&root), false);
+        set_root(&v, Some(&root), false);
         gv::spin(300);
         assert!(!gv::has_label(w, " at HEAD"));
         g::gtk_widget_set_visible(w, 1);
         assert!(gv::wait_label(w, "3 files, 6 lines, "));
-        set_root(v, None, false);
-        git_code_view_cancel(v);
-        set_root(null_mut(), Some(&root), true);
-        git_code_view_cancel(null_mut());
-        assert!(git_code_view_widget(null_mut()).is_null());
+        set_root(&v, None, false);
+        git_code_view_cancel(&v);
         g::gtk_window_destroy(win.cast());
     }
     gv::spin(50);
@@ -129,12 +128,12 @@ fn many() {
     gv::write(&root, "notes.zzzunknown", "x\n");
     gv::git(&root, &["add", "notes.zzzunknown"]);
     gv::git(&root, &["commit", "-q", "-m", "Many"]);
-    // SAFETY: GTK initialized; the view lives with its widget
+    // SAFETY: GTK initialized; the widgets live while v does
     unsafe {
         let v = git_code_view_new();
-        let w: *mut GtkWidget = git_code_view_widget(v).cast();
+        let w = widget_of(&v);
         let win = display::window(w);
-        set_root(v, Some(&root), false);
+        set_root(&v, Some(&root), false);
         assert!(gv::wait_label(w, " at HEAD"));
         assert!(gv::has_label(w, "other language"));
         assert!(gv::has_label(w, "|Other files|"));
