@@ -42,6 +42,7 @@ use crate::widgets::minimap::{minimap_update_visibility, minimap_view_enabled, m
                               minimap_view_update_visibility};
 use gtk4::ffi as gtk;
 use gtk4::ffi::{GtkNotebook, GtkTextBuffer, GtkWidget};
+use gtk4::glib::translate::IntoGlibPtr;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
@@ -75,16 +76,6 @@ static OPEN_HOOK: std::sync::Mutex<EditorOpenHook> = std::sync::Mutex::new(None)
 /// Pending status bar refresh after a page switch
 static STATUS_IDLE_ID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
-#[cfg(have_gsv)]
-extern "C" {
-    fn gtk_source_buffer_new(table: *mut gtk::GtkTextTagTable) -> *mut GtkTextBuffer;
-    fn gtk_source_buffer_set_language(buffer: *mut c_void, language: *mut c_void);
-    fn gtk_source_buffer_set_highlight_syntax(buffer: *mut c_void, highlight: c_int);
-    fn gtk_source_language_manager_get_default() -> *mut c_void;
-    fn gtk_source_language_manager_guess_language(mgr: *mut c_void, name: *const c_char, ctype: *const c_char)
-                                                  -> *mut c_void;
-}
-
 unsafe fn iter() -> gtk::GtkTextIter {
     std::mem::zeroed()
 }
@@ -107,16 +98,15 @@ unsafe fn has_suffix(s: *const c_char, suffix: &CStr) -> bool {
     !s.is_null() && glib::g_str_has_suffix(s, suffix.as_ptr()) != FALSE
 }
 
-/// A new text buffer, a GtkSourceBuffer with GtkSourceView
-unsafe fn new_buffer() -> *mut GtkTextBuffer {
+/// A new text buffer, a GtkSourceBuffer with GtkSourceView (its one
+/// reference handed over)
+fn new_buffer() -> *mut GtkTextBuffer {
+    crate::gtk_glue::adopt();
     #[cfg(have_gsv)]
-    {
-        gtk_source_buffer_new(null_mut())
-    }
+    let buffer = gtk4::prelude::Cast::upcast::<gtk4::TextBuffer>(sourceview5::Buffer::new(None));
     #[cfg(not(have_gsv))]
-    {
-        gtk::gtk_text_buffer_new(null_mut())
-    }
+    let buffer = gtk4::TextBuffer::new(None);
+    buffer.into_glib_ptr()
 }
 
 /// The tabs of app->editors
@@ -284,17 +274,27 @@ pub unsafe extern "C" fn on_editor_modified_changed(_buffer: *mut GtkTextBuffer,
 pub unsafe extern "C" fn editor_apply_language(buffer: *mut GtkTextBuffer, name: *const c_char) {
     #[cfg(have_gsv)]
     {
-        let mgr = gtk_source_language_manager_get_default();
-        let ctype = gtk4::gio::ffi::g_content_type_guess(name, null_mut(), 0, null_mut());
-        let lang = gtk_source_language_manager_guess_language(mgr, name, ctype);
-        glib::g_free(ctype.cast());
-        gtk_source_buffer_set_language(buffer.cast(), lang);
-        gtk_source_buffer_set_highlight_syntax(buffer.cast(), (!lang.is_null()) as c_int);
+        let buffer: gtk4::glib::translate::Borrowed<gtk4::TextBuffer> = gtk4::glib::translate::from_glib_borrow(buffer);
+        apply_language(&buffer, crate::glib::cstr(name));
     }
     #[cfg(not(have_gsv))]
     {
         let _ = (buffer, name);
     }
+}
+
+/// The language of a file named name (its content type guessed from the
+/// name) set on buffer, highlighted when one is found
+#[cfg(have_gsv)]
+fn apply_language(buffer: &gtk4::TextBuffer, name: Option<&[u8]>) {
+    use gtk4::prelude::*;
+    use sourceview5::prelude::*;
+    let Some(buffer) = buffer.downcast_ref::<sourceview5::Buffer>() else { return };
+    let name = name.map(|n| crate::glib::path_from_bytes(n));
+    let (ctype, _) = gtk4::gio::content_type_guess(name.as_deref(), None);
+    let lang = sourceview5::LanguageManager::default().guess_language(name.as_deref(), Some(ctype.as_str()));
+    buffer.set_language(lang.as_ref());
+    buffer.set_highlight_syntax(lang.is_some());
 }
 
 /// # Safety
