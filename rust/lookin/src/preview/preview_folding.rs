@@ -6,92 +6,114 @@
 //! everything open. Each change builds the preview again with the new state
 //! (APP_EVENT_PREVIEW_STALE) and keeps the cursor on the block, at the same
 //! height in the view.
-//!
-//! Written on the C API of GTK, as the C was.
 
-use crate::preview::preview_state::preview_state_path;
 use crate::core::app_events::app_emit;
-use crate::core::app_types::AppData;
-use crate::markup::html_tags::{tag_make, TagVal::S};
-use gtk4::glib::translate::from_glib_none;
-use gtk4::prelude::ObjectType;
-use crate::preview::preview_doc::{
-    preview_doc_add_fold, preview_doc_fold_at, preview_doc_fold_find, preview_doc_free, preview_doc_new,
-    preview_fold_copy, preview_fold_free, preview_fold_new, preview_fold_toggle, PreviewDoc, PreviewFold,
-    PreviewFoldPoint,
-};
-use gtk4::ffi as gtk;
-use gtk4::gdk::ffi as gdk;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, c_uint, c_void};
-use std::ptr::null_mut;
 use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
-
-type Gboolean = glib::gboolean;
-
+use crate::core::app_types::AppData;
+use crate::glib::cstr;
+use crate::markup::html_tags::{tag_make, TagVal::S};
 use crate::preview::preview_doc::PREVIEW_FOLD_AUTO;
+use crate::preview::preview_doc::{OwnedFold, PreviewDoc, PreviewFold, PreviewFoldPoint};
+use crate::preview::preview_state::preview_state_path;
+use gtk4::gdk;
+use gtk4::glib::translate::{from_glib_none, IntoGlib};
+use gtk4::prelude::*;
+use std::collections::HashMap;
+use std::ffi::{c_char, c_int, c_uint};
+use std::ptr::null_mut;
+
+type Gboolean = gtk4::glib::ffi::gboolean;
+
 const PREVIEW_FOLD_OPEN: c_int = c_int::MAX;
 /// PREVIEW_FOLD_MARK_OPEN (▾), PREVIEW_FOLD_MARK_CLOSED (▸)
-const MARK_OPEN: u32 = 0x25BE;
-const MARK_CLOSED: u32 = 0x25B8;
+const MARK_OPEN: char = '\u{25BE}';
+const MARK_CLOSED: char = '\u{25B8}';
 
+/// A fold point of the preview on screen
+struct Point {
+    start: c_int,
+    end: c_int,
+    id: Vec<u8>,
+}
+
+#[derive(Default)]
 struct PreviewFolding {
-    /// path -> PreviewFold* changed by hand
-    files: *mut glib::GHashTable,
+    /// The fold states changed by hand, by path
+    files: HashMap<Vec<u8>, OwnedFold>,
     /// File whose blocks are in shown
-    shown_path: *mut c_char,
-    /// Fold points of the preview on screen (no text)
-    shown: *mut PreviewDoc,
+    shown_path: Option<Vec<u8>>,
+    /// Fold points of the preview on screen
+    shown: Option<Vec<Point>>,
     /// File of the fold change being built
-    focus_path: *mut c_char,
+    focus_path: Option<Vec<u8>>,
     /// Ids of the blocks at the cursor, innermost first
-    focus: *mut glib::GPtrArray,
+    focus: Option<Vec<Vec<u8>>>,
     /// Height of the cursor line in the view, 0 (top) to 1
     focus_align: f64,
-    /// Buffer whose cursor is followed (a weak pointer)
-    tracked: *mut gtk::GtkTextBuffer,
+    /// Buffer whose cursor is followed, and its handler
+    tracked: Option<(gtk4::glib::WeakRef<gtk4::TextBuffer>, gtk4::glib::SignalHandlerId)>,
     /// The cursor line and its block are highlighted
     marked: bool,
 }
 
-unsafe extern "C" fn fold_free(data: *mut c_void) {
-    preview_fold_free(data.cast());
+impl PreviewFolding {
+    /// The innermost block holding offset (preview_doc_fold_at())
+    fn fold_at(&self, offset: c_int) -> Option<&Point> {
+        let mut best: Option<&Point> = None;
+        for p in self.shown.as_deref().unwrap_or_default() {
+            if offset >= p.start && offset <= p.end && best.is_none_or(|b| p.start > b.start) {
+                best = Some(p);
+            }
+        }
+        best
+    }
+
+    /// The fold state of the file shown, created on the first change
+    fn shown_fold(&mut self) -> &mut OwnedFold {
+        let path = self.shown_path.clone().unwrap_or_default();
+        self.files.entry(path).or_insert_with(|| OwnedFold::new(PREVIEW_FOLD_AUTO))
+    }
+
+    /// Stop following the cursor of the buffer
+    fn untrack(&mut self) {
+        if let Some((buffer, handler)) = self.tracked.take() {
+            if let Some(buffer) = buffer.upgrade() {
+                buffer.disconnect(handler);
+            }
+        }
+    }
 }
 
-unsafe fn folding_get(app: *mut AppData) -> *mut PreviewFolding {
+/// # Safety
+/// `app` the application's data.
+unsafe fn folding_get<'a>(app: *mut AppData) -> &'a mut PreviewFolding {
     if (*app).preview_folding.is_null() {
-        let files = glib::g_hash_table_new_full(Some(glib::g_str_hash), Some(glib::g_str_equal), Some(glib::g_free),
-                                                Some(fold_free));
-        (*app).preview_folding = Box::into_raw(Box::new(PreviewFolding {
-            files,
-            shown_path: null_mut(),
-            shown: null_mut(),
-            focus_path: null_mut(),
-            focus: null_mut(),
-            focus_align: 0.0,
-            tracked: null_mut(),
-            marked: false,
-        }))
-        .cast();
+        (*app).preview_folding = Box::into_raw(Box::<PreviewFolding>::default()).cast();
     }
-    (*app).preview_folding.cast()
+    &mut *(*app).preview_folding.cast::<PreviewFolding>()
 }
 
-unsafe fn folding_of(app: *mut AppData) -> *mut PreviewFolding {
+/// # Safety
+/// `app` NULL or the application's data.
+unsafe fn folding_of<'a>(app: *mut AppData) -> Option<&'a mut PreviewFolding> {
     if app.is_null() {
-        null_mut()
-    } else {
-        (*app).preview_folding.cast()
+        return None;
     }
+    (*app).preview_folding.cast::<PreviewFolding>().as_mut()
 }
 
-unsafe fn folds(doc: *const PreviewDoc) -> &'static [PreviewFoldPoint] {
-    let a = (*doc).folds as *mut glib::GArray;
-    if a.is_null() || (*a).len == 0 {
-        return &[];
-    }
-    std::slice::from_raw_parts((*a).data as *const PreviewFoldPoint, (*a).len as usize)
+/// The buffer and view of the preview
+///
+/// # Safety
+/// `app` the application's data.
+unsafe fn buffer_of(app: *mut AppData) -> gtk4::TextBuffer {
+    from_glib_none((*app).buffer.cast::<gtk4::ffi::GtkTextBuffer>())
+}
+
+/// # Safety
+/// `app` the application's data.
+unsafe fn view_of(app: *mut AppData) -> gtk4::TextView {
+    from_glib_none((*app).text_view.cast::<gtk4::ffi::GtkTextView>())
 }
 
 /// A copy of the fold state of a file for the preview worker (free with
@@ -100,83 +122,64 @@ unsafe fn folds(doc: *const PreviewDoc) -> &'static [PreviewFoldPoint] {
 /// # Safety
 /// `app` NULL or the application's data; path NULL or a string.
 pub unsafe extern "C" fn preview_folding_state(app: *mut AppData, path: *const c_char) -> *mut PreviewFold {
-    let f = folding_of(app);
-    if f.is_null() || path.is_null() {
-        return null_mut();
-    }
-    preview_fold_copy(glib::g_hash_table_lookup((*f).files, path.cast()).cast())
+    let (Some(f), Some(path)) = (folding_of(app), cstr(path)) else { return null_mut() };
+    f.files.get(path).map_or(null_mut(), OwnedFold::copy_raw)
 }
 
 /// Put the cursor on the first of the focus blocks still shown
-unsafe fn restore_focus(app: *mut AppData, f: *mut PreviewFolding) {
-    let focus = (*f).focus;
-    for i in 0..(*focus).len as usize {
-        let point = preview_doc_fold_find((*f).shown, *(*focus).pdata.add(i) as *const c_char);
-        if point.is_null() {
-            continue;
-        }
-        let mut iter = std::mem::zeroed::<gtk::GtkTextIter>();
-        gtk::gtk_text_buffer_get_iter_at_offset((*app).buffer, &mut iter, (*point).start);
-        gtk::gtk_text_buffer_place_cursor((*app).buffer, &iter);
-        gtk::gtk_text_view_scroll_to_mark((*app).text_view.cast(), gtk::gtk_text_buffer_get_insert((*app).buffer), 0.0,
-                                          1, 0.0, (*f).focus_align);
+fn restore_focus(buffer: &gtk4::TextBuffer, view: &gtk4::TextView, f: &PreviewFolding) {
+    let shown = f.shown.as_deref().unwrap_or_default();
+    for id in f.focus.as_deref().unwrap_or_default() {
+        let Some(point) = shown.iter().find(|p| p.id == *id) else { continue };
+        let iter = buffer.iter_at_offset(point.start);
+        buffer.place_cursor(&iter);
+        view.scroll_to_mark(&buffer.get_insert(), 0.0, true, 0.0, f.focus_align);
         return;
     }
 }
 
 /// Highlight the line of the cursor and the block Tab acts on from it
+///
+/// # Safety
+/// `app` NULL or the application's data.
 unsafe fn update_marks(app: *mut AppData) {
-    let f = folding_of(app);
-    if f.is_null() || ((*f).shown.is_null() && !(*f).marked) {
+    let Some(f) = folding_of(app) else { return };
+    if f.shown.is_none() && !f.marked {
         return;
     }
-    let buffer = (*app).buffer;
-    let scope = tag_make(&from_glib_none(buffer), c"fold_scope", true, &[(c"paragraph-background", S(c"@bg_block"))]).as_ptr();
-    let line = tag_make(&from_glib_none(buffer), c"fold_cursor_line", true, &[(c"paragraph-background", S(c"@bg_hover"))]).as_ptr();
-    let mut start = std::mem::zeroed::<gtk::GtkTextIter>();
-    let mut end = std::mem::zeroed::<gtk::GtkTextIter>();
-    gtk::gtk_text_buffer_get_bounds(buffer, &mut start, &mut end);
-    gtk::gtk_text_buffer_remove_tag(buffer, scope, &start, &end);
-    gtk::gtk_text_buffer_remove_tag(buffer, line, &start, &end);
-    (*f).marked = false;
-    if (*f).shown.is_null() {
+    let buffer = buffer_of(app);
+    let scope = tag_make(&buffer, c"fold_scope", true, &[(c"paragraph-background", S(c"@bg_block"))]);
+    let line = tag_make(&buffer, c"fold_cursor_line", true, &[(c"paragraph-background", S(c"@bg_hover"))]);
+    let (start, end) = buffer.bounds();
+    buffer.remove_tag(&scope, &start, &end);
+    buffer.remove_tag(&line, &start, &end);
+    f.marked = false;
+    if f.shown.is_none() {
         return;
     }
-    gtk::gtk_text_buffer_get_iter_at_mark(buffer, &mut start, gtk::gtk_text_buffer_get_insert(buffer));
-    gtk::gtk_text_iter_set_line_offset(&mut start, 0);
-    let point = preview_doc_fold_at((*f).shown, gtk::gtk_text_iter_get_offset(&start));
-    if !point.is_null() {
-        let mut first = std::mem::zeroed::<gtk::GtkTextIter>();
-        let mut last = std::mem::zeroed::<gtk::GtkTextIter>();
-        gtk::gtk_text_buffer_get_iter_at_offset(buffer, &mut first, (*point).start);
-        gtk::gtk_text_buffer_get_iter_at_offset(buffer, &mut last, (*point).end);
-        gtk::gtk_text_buffer_apply_tag(buffer, scope, &first, &last);
+    let mut start = buffer.iter_at_mark(&buffer.get_insert());
+    start.set_line_offset(0);
+    if let Some(point) = f.fold_at(start.offset()) {
+        let first = buffer.iter_at_offset(point.start);
+        let last = buffer.iter_at_offset(point.end);
+        buffer.apply_tag(&scope, &first, &last);
     }
-    end = start;
-    gtk::gtk_text_iter_forward_to_line_end(&mut end);
-    gtk::gtk_text_tag_set_priority(line, gtk::gtk_text_tag_table_get_size(gtk::gtk_text_buffer_get_tag_table(buffer)) - 1);
-    gtk::gtk_text_buffer_apply_tag(buffer, line, &start, &end);
-    (*f).marked = true;
+    let mut end = start;
+    end.forward_to_line_end();
+    line.set_priority(buffer.tag_table().size() - 1);
+    buffer.apply_tag(&line, &start, &end);
+    f.marked = true;
 }
 
-unsafe extern "C" fn on_cursor_moved(_buffer: *mut gobject::GObject, _pspec: *mut gobject::GParamSpec, data: *mut c_void) {
-    update_marks(data.cast());
-}
-
-unsafe fn untrack(app: *mut AppData, f: *mut PreviewFolding) {
-    if !(*f).tracked.is_null() {
-        gobject::g_signal_handlers_disconnect_matched(
-            (*f).tracked.cast(),
-            gobject::G_SIGNAL_MATCH_FUNC | gobject::G_SIGNAL_MATCH_DATA,
-            0,
-            0,
-            null_mut(),
-            on_cursor_moved as *mut c_void,
-            app.cast(),
-        );
-        gobject::g_object_remove_weak_pointer((*f).tracked.cast(), &mut (*f).tracked as *mut _ as *mut *mut c_void);
-        (*f).tracked = null_mut();
-    }
+/// The fold points of a document
+///
+/// # Safety
+/// `doc` a PreviewDoc.
+unsafe fn doc_folds(doc: *const PreviewDoc) -> Vec<Point> {
+    crate::glib::array_items::<PreviewFoldPoint>((*doc).folds.cast())
+        .iter()
+        .map(|p| Point { start: p.start, end: p.end, id: cstr(p.id).unwrap_or_default().to_vec() })
+        .collect()
 }
 
 /// The preview now shows doc, the preview of the file at path (NULL:
@@ -188,42 +191,31 @@ unsafe fn untrack(app: *mut AppData, f: *mut PreviewFolding) {
 /// string.
 pub unsafe extern "C" fn preview_folding_shown(app: *mut AppData, doc: *const PreviewDoc, path: *const c_char) {
     let f = folding_get(app);
-    if !(*f).shown.is_null() {
-        preview_doc_free((*f).shown);
-        (*f).shown = null_mut();
-    }
-    glib::g_free((*f).shown_path.cast());
-    (*f).shown_path = null_mut();
-    if doc.is_null() || folds(doc).is_empty() || path.is_null() {
+    f.shown = None;
+    f.shown_path = None;
+    let points = if doc.is_null() { Vec::new() } else { doc_folds(doc) };
+    let Some(path) = cstr(path).filter(|_| !points.is_empty()) else {
         if !(*app).buffer.is_null() {
             update_marks(app);
         }
         return;
+    };
+    f.shown_path = Some(path.to_vec());
+    f.shown = Some(points);
+    let (buffer, view) = (buffer_of(app), view_of(app));
+    if f.focus.is_some() && f.focus_path == f.shown_path {
+        restore_focus(&buffer, &view, f);
     }
-    (*f).shown_path = glib::g_strdup(path);
-    (*f).shown = preview_doc_new();
-    for point in folds(doc) {
-        preview_doc_add_fold((*f).shown, point.start, point.end, point.id, point.folded);
-    }
-    if !(*f).focus.is_null() && glib::g_strcmp0((*f).focus_path, (*f).shown_path) == 0 {
-        restore_focus(app, f);
-    }
-    if !(*f).focus.is_null() {
-        glib::g_ptr_array_unref((*f).focus);
-        (*f).focus = null_mut();
-    }
-    glib::g_free((*f).focus_path.cast());
-    (*f).focus_path = null_mut();
-    if (*f).tracked != (*app).buffer {
-        untrack(app, f);
-        (*f).tracked = (*app).buffer;
-        gobject::g_object_add_weak_pointer((*f).tracked.cast(), &mut (*f).tracked as *mut _ as *mut *mut c_void);
-        let handler = std::mem::transmute::<
-            unsafe extern "C" fn(*mut gobject::GObject, *mut gobject::GParamSpec, *mut c_void),
-            unsafe extern "C" fn(),
-        >(on_cursor_moved);
-        gobject::g_signal_connect_data((*app).buffer.cast(), c"notify::cursor-position".as_ptr(), Some(handler),
-                                       app.cast(), None, 0);
+    f.focus = None;
+    f.focus_path = None;
+    if f.tracked.as_ref().and_then(|(b, _)| b.upgrade()).as_ref() != Some(&buffer) {
+        f.untrack();
+        // (the application outlives its buffers)
+        let handler = buffer.connect_cursor_position_notify(move |_| {
+            // SAFETY: the application's data, alive while its buffer is
+            unsafe { update_marks(app) }
+        });
+        f.tracked = Some((buffer.downgrade(), handler));
     }
     update_marks(app);
 }
@@ -234,40 +226,33 @@ pub unsafe extern "C" fn preview_folding_shown(app: *mut AppData, doc: *const Pr
 /// # Safety
 /// `app` NULL or the application's data; path NULL or a string.
 pub unsafe extern "C" fn preview_folding_restoring(app: *mut AppData, path: *const c_char) -> Gboolean {
-    let f = folding_of(app);
-    (!f.is_null() && !(*f).focus.is_null() && glib::g_strcmp0((*f).focus_path, path) == 0) as Gboolean
+    folding_of(app).is_some_and(|f| f.focus.is_some() && f.focus_path.as_deref() == cstr(path)) as Gboolean
 }
 
 /// Remember the blocks at the cursor and its height, for after the rebuild
-unsafe fn keep_focus(app: *mut AppData, f: *mut PreviewFolding, offset: c_int) {
-    if !(*f).focus.is_null() {
-        glib::g_ptr_array_unref((*f).focus);
-    }
-    (*f).focus = glib::g_ptr_array_new_with_free_func(Some(glib::g_free));
-    let mut point = preview_doc_fold_at((*f).shown, offset);
-    while !point.is_null() {
-        glib::g_ptr_array_add((*f).focus, glib::g_strdup((*point).id).cast());
+fn keep_focus(buffer: &gtk4::TextBuffer, view: &gtk4::TextView, f: &mut PreviewFolding, offset: c_int) {
+    let mut focus = Vec::new();
+    let shown = f.shown.as_deref().unwrap_or_default();
+    let mut point = f.fold_at(offset);
+    while let Some(p) = point {
+        focus.push(p.id.clone());
         // The next enclosing block starts before this one
-        let mut outer: *const PreviewFoldPoint = std::ptr::null();
-        for p in folds((*f).shown) {
-            if p.start < (*point).start && p.end >= (*point).end && (outer.is_null() || p.start > (*outer).start) {
-                outer = p;
+        let mut outer: Option<&Point> = None;
+        for q in shown {
+            if q.start < p.start && q.end >= p.end && outer.is_none_or(|o| q.start > o.start) {
+                outer = Some(q);
             }
         }
         point = outer;
     }
-    glib::g_free((*f).focus_path.cast());
-    (*f).focus_path = glib::g_strdup((*f).shown_path);
+    f.focus = Some(focus);
+    f.focus_path = f.shown_path.clone();
 
-    let view = (*app).text_view as *mut gtk::GtkTextView;
-    let mut iter = std::mem::zeroed::<gtk::GtkTextIter>();
-    gtk::gtk_text_buffer_get_iter_at_offset((*app).buffer, &mut iter, offset);
-    let mut visible = std::mem::zeroed::<gdk::GdkRectangle>();
-    let mut line = std::mem::zeroed::<gdk::GdkRectangle>();
-    gtk::gtk_text_view_get_visible_rect(view, &mut visible);
-    gtk::gtk_text_view_get_iter_location(view, &iter, &mut line);
-    (*f).focus_align = if visible.height > 0 {
-        ((line.y - visible.y) as f64 / visible.height as f64).clamp(0.0, 1.0)
+    let iter = buffer.iter_at_offset(offset);
+    let visible = view.visible_rect();
+    let line = view.iter_location(&iter);
+    f.focus_align = if visible.height() > 0 {
+        ((line.y() - visible.y()) as f64 / visible.height() as f64).clamp(0.0, 1.0)
     } else {
         0.0
     };
@@ -282,30 +267,22 @@ fn next_level(level: c_int) -> c_int {
     }
 }
 
-/// The fold state of the file shown, created on the first change
-unsafe fn shown_fold(f: *mut PreviewFolding) -> *mut PreviewFold {
-    let mut fold = glib::g_hash_table_lookup((*f).files, (*f).shown_path.cast()) as *mut PreviewFold;
-    if fold.is_null() {
-        fold = preview_fold_new(PREVIEW_FOLD_AUTO);
-        glib::g_hash_table_insert((*f).files, glib::g_strdup((*f).shown_path).cast(), fold.cast());
-    }
-    fold
+/// The fold points of the preview on screen, if it is the file previewed
+///
+/// # Safety
+/// `app` NULL or the application's data.
+unsafe fn shown_folding<'a>(app: *mut AppData) -> Option<&'a mut PreviewFolding> {
+    let f = folding_of(app)?;
+    (f.shown.is_some() && f.shown_path.as_deref() == cstr(preview_state_path(app))).then_some(f)
 }
 
-/// The fold points of the preview on screen, or NULL
-unsafe fn shown_folding(app: *mut AppData) -> *mut PreviewFolding {
-    let f = folding_of(app);
-    if f.is_null() || (*f).shown.is_null() || glib::g_strcmp0((*f).shown_path, preview_state_path(app)) != 0 {
-        return null_mut();
-    }
-    f
-}
-
-/// Fold or open point, keeping the cursor on it
-unsafe fn toggle_point(app: *mut AppData, f: *mut PreviewFolding, point: *const PreviewFoldPoint) {
-    let start = (*point).start;
-    preview_fold_toggle(shown_fold(f), (*point).id);
-    keep_focus(app, f, start);
+/// Fold or open the block starting at start (id), keeping the cursor on it
+///
+/// # Safety
+/// `app` the application's data, its state f.
+unsafe fn toggle_point(app: *mut AppData, f: &mut PreviewFolding, start: c_int, id: &[u8]) {
+    f.shown_fold().toggle(id);
+    keep_focus(&buffer_of(app), &view_of(app), f, start);
     app_emit(app, APP_EVENT_PREVIEW_STALE);
 }
 
@@ -315,30 +292,21 @@ unsafe fn toggle_point(app: *mut AppData, f: *mut PreviewFolding, point: *const 
 /// # Safety
 /// `app` NULL or the application's data.
 pub unsafe extern "C" fn preview_folding_click(app: *mut AppData, x: f64, y: f64) -> Gboolean {
-    let f = shown_folding(app);
-    if f.is_null() {
-        return 0;
-    }
-    let view = (*app).text_view as *mut gtk::GtkTextView;
-    let mut bx = 0;
-    let mut by = 0;
-    gtk::gtk_text_view_window_to_buffer_coords(view, gtk::GTK_TEXT_WINDOW_WIDGET, x as c_int, y as c_int, &mut bx,
-                                               &mut by);
-    let mut iter = std::mem::zeroed::<gtk::GtkTextIter>();
-    if gtk::gtk_text_view_get_iter_at_location(view, &mut iter, bx, by) == 0 {
-        return 0;
-    }
-    let c = gtk::gtk_text_iter_get_char(&iter);
+    let Some(f) = shown_folding(app) else { return 0 };
+    let view = view_of(app);
+    let (bx, by) = view.window_to_buffer_coords(gtk4::TextWindowType::Widget, x as c_int, y as c_int);
+    let Some(mut iter) = view.iter_at_location(bx, by) else { return 0 };
+    let c = iter.char();
     if c != MARK_OPEN && c != MARK_CLOSED {
         return 0;
     }
-    gtk::gtk_text_iter_set_line_offset(&mut iter, 0);
-    let offset = gtk::gtk_text_iter_get_offset(&iter);
-    let point = preview_doc_fold_at((*f).shown, offset);
-    if point.is_null() || (*point).start != offset {
+    iter.set_line_offset(0);
+    let offset = iter.offset();
+    let Some(point) = f.fold_at(offset).filter(|p| p.start == offset) else {
         return 0; // a twisty in the text, not on the first line of a block
-    }
-    toggle_point(app, f, point);
+    };
+    let id = point.id.clone();
+    toggle_point(app, f, offset, &id);
     1
 }
 
@@ -347,34 +315,34 @@ pub unsafe extern "C" fn preview_folding_click(app: *mut AppData, x: f64, y: f64
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-pub unsafe extern "C" fn preview_folding_key(app: *mut AppData, keyval: c_uint, state: gdk::GdkModifierType)
+pub unsafe extern "C" fn preview_folding_key(app: *mut AppData, keyval: c_uint, state: gdk::ffi::GdkModifierType)
                                              -> Gboolean {
-    let f = shown_folding(app);
-    if f.is_null() || (state & (gdk::GDK_CONTROL_MASK | gdk::GDK_ALT_MASK)) != 0 {
+    let Some(f) = shown_folding(app) else { return 0 };
+    let state = gdk::ModifierType::from_bits_truncate(state);
+    if state.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK) {
         return 0;
     }
-    let tab = keyval == gdk::GDK_KEY_Tab as c_uint || keyval == gdk::GDK_KEY_KP_Tab as c_uint;
-    let back = keyval == gdk::GDK_KEY_ISO_Left_Tab as c_uint || (tab && (state & gdk::GDK_SHIFT_MASK) != 0);
+    let tab = keyval == gdk::Key::Tab.into_glib() || keyval == gdk::Key::KP_Tab.into_glib();
+    let back = keyval == gdk::Key::ISO_Left_Tab.into_glib() || (tab && state.contains(gdk::ModifierType::SHIFT_MASK));
     if !back && !tab {
         return 0;
     }
-    let buffer = (*app).buffer;
-    let mut iter = std::mem::zeroed::<gtk::GtkTextIter>();
-    gtk::gtk_text_buffer_get_iter_at_mark(buffer, &mut iter, gtk::gtk_text_buffer_get_insert(buffer));
-    gtk::gtk_text_iter_set_line_offset(&mut iter, 0); // blocks start at the start of their line
-    let offset = gtk::gtk_text_iter_get_offset(&iter);
-    let point = preview_doc_fold_at((*f).shown, offset);
-    if !back && point.is_null() {
-        return 1; // not in a block (the header line)
-    }
+    let buffer = buffer_of(app);
+    let mut iter = buffer.iter_at_mark(&buffer.get_insert());
+    iter.set_line_offset(0); // blocks start at the start of their line
+    let offset = iter.offset();
+    let point = f.fold_at(offset).map(|p| (p.start, p.id.clone()));
     if !back {
-        toggle_point(app, f, point);
+        // (not in a block: the header line)
+        if let Some((start, id)) = point {
+            toggle_point(app, f, start, &id);
+        }
         return 1;
     }
-    let fold = shown_fold(f);
-    (*fold).level = next_level((*fold).level);
-    glib::g_hash_table_remove_all((*fold).toggled.cast());
-    keep_focus(app, f, offset);
+    let fold = f.shown_fold();
+    let level = next_level(fold.get().level);
+    fold.set_level(level);
+    keep_focus(&buffer, &view_of(app), f, offset);
     app_emit(app, APP_EVENT_PREVIEW_STALE);
     1
 }
@@ -382,20 +350,10 @@ pub unsafe extern "C" fn preview_folding_key(app: *mut AppData, keyval: c_uint, 
 /// # Safety
 /// `app` NULL or the application's data.
 pub unsafe extern "C" fn preview_folding_free(app: *mut AppData) {
-    let f = folding_of(app);
-    if f.is_null() {
+    if folding_of(app).is_none() {
         return;
     }
-    untrack(app, f);
-    glib::g_hash_table_destroy((*f).files);
-    if !(*f).shown.is_null() {
-        preview_doc_free((*f).shown);
-    }
-    glib::g_free((*f).shown_path.cast());
-    glib::g_free((*f).focus_path.cast());
-    if !(*f).focus.is_null() {
-        glib::g_ptr_array_unref((*f).focus);
-    }
-    drop(Box::from_raw(f));
+    let mut f = Box::from_raw((*app).preview_folding.cast::<PreviewFolding>());
     (*app).preview_folding = null_mut();
+    f.untrack();
 }

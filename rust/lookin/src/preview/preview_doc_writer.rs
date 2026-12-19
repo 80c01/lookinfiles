@@ -359,6 +359,24 @@ impl OwnedFold {
         // SAFETY: a fold of preview_fold_new() and a C string
         unsafe { preview_fold_toggle(self.0, id.as_ptr()) }
     }
+
+    /// Folds to level, the blocks toggled by hand forgotten
+    pub fn set_level(&mut self, level: c_int) {
+        extern "C" {
+            fn g_hash_table_remove_all(table: *mut glib::GHashTable);
+        }
+        // SAFETY: a fold of preview_fold_new(), its toggled set a hash table
+        unsafe {
+            (*self.0).level = level;
+            g_hash_table_remove_all((*self.0).toggled);
+        }
+    }
+
+    /// A copy for the C-shaped callers (preview_fold_free())
+    pub fn copy_raw(&self) -> *mut PreviewFold {
+        // SAFETY: a fold of preview_fold_new()
+        unsafe { preview_fold_copy(self.0) }
+    }
 }
 
 impl Drop for OwnedFold {
