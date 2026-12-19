@@ -8,13 +8,11 @@
 use crate::core::app_events::app_emit;
 use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
 use crate::core::app_types::AppData;
-use crate::gettext::{ntr, tr, tr_static};
+use crate::gettext::{ntr, tr};
 use crate::glib::{format_size, printf, Arg};
-use crate::gtk_glue::{borrow_c, set_rust_data};
+use crate::gtk_glue::set_rust_data;
 use crate::preview::preview_doc::PreviewDoc;
-use crate::widgets::dialog::{app_dialog_add_button, app_dialog_destroy, app_dialog_get_content_area,
-                             app_dialog_get_widget_for_response, app_dialog_new_empty, app_dialog_run,
-                             app_dialog_set_default_response};
+use crate::widgets::dialog::{window_of, AppDialog};
 use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
@@ -105,20 +103,16 @@ fn confirm_large(pf: &PreviewFull) -> bool {
     label.set_margin_bottom(14);
     label.set_margin_start(16);
     label.set_margin_end(16);
-    // SAFETY: the application's window; the dialog lives until destroyed
-    // here, the label appended to its content area
-    unsafe {
-        let dlg = app_dialog_new_empty(tr_static("Load Whole File"), (*pf.app).window);
-        app_dialog_add_button(dlg.cast(), tr_static("_Cancel"), APP_RESPONSE_CANCEL);
-        app_dialog_add_button(dlg.cast(), tr_static("_Load"), APP_RESPONSE_OK);
-        let area = borrow_c(app_dialog_get_content_area(dlg.cast()));
-        area.downcast_ref::<gtk4::Box>().expect("a box").append(&label);
-        app_dialog_set_default_response(dlg.cast(), APP_RESPONSE_CANCEL);
-        let response =
-            app_dialog_run(dlg.cast(), app_dialog_get_widget_for_response(dlg.cast(), APP_RESPONSE_CANCEL));
-        app_dialog_destroy(dlg.cast());
-        response == APP_RESPONSE_OK
-    }
+    // SAFETY: the application's window, alive while the program runs
+    let window = unsafe { window_of((*pf.app).window) };
+    let dlg = AppDialog::new(Some(&tr("Load Whole File").to_string_lossy()), window.as_deref());
+    let cancel = dlg.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
+    dlg.add_button(&tr("_Load").to_string_lossy(), APP_RESPONSE_OK);
+    dlg.content_area().append(&label);
+    dlg.set_default_response(APP_RESPONSE_CANCEL);
+    let response = dlg.run(Some(&cancel));
+    dlg.destroy();
+    response == APP_RESPONSE_OK
 }
 
 fn on_load_clicked(pf: &PreviewFull) {

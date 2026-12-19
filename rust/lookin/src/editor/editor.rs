@@ -32,9 +32,8 @@ use crate::explorer::nav_history::nav_history_file_opened;
 use crate::gettext::tr;
 use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::theme::icons::file_type_label_new;
-use crate::widgets::dialog::{app_dialog_add_button, app_dialog_destroy, app_dialog_get_content_area,
-                             app_dialog_get_widget_for_response, app_dialog_new_empty, app_dialog_run,
-                             app_dialog_set_default_response};
+use crate::widgets::dialog::{window_of, AppDialog};
+use crate::gtk_glue::borrow_c;
 use crate::widgets::diff_gutter::{diff_gutter_get_line_numbers, diff_gutter_set_line_numbers};
 use crate::widgets::focus_route::{focus_route_focus_page, focus_route_get, focus_route_return,
                                   focus_route_return_target, FocusInfo};
@@ -917,12 +916,10 @@ pub unsafe extern "C" fn editor_confirm_discard(app: *mut AppData, tab: *mut Edi
     if !editor_view_twin(app, tab).is_null() {
         return TRUE; // another view of the file keeps the changes
     }
-    let title = tr("Unsaved Changes");
-    let dlg = app_dialog_new_empty(title.as_ptr(), if app.is_null() { null_mut() } else { (*app).window });
-    let cancel = tr("_Cancel");
-    app_dialog_add_button(dlg.cast(), cancel.as_ptr(), APP_RESPONSE_CANCEL);
-    let discard = tr("Close _Without Saving");
-    app_dialog_add_button(dlg.cast(), discard.as_ptr(), APP_RESPONSE_OK);
+    let window = if app.is_null() { None } else { window_of((*app).window) };
+    let dlg = AppDialog::new(Some(&tr("Unsaved Changes").to_string_lossy()), window.as_deref());
+    let cancel = dlg.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
+    dlg.add_button(&tr("Close _Without Saving").to_string_lossy(), APP_RESPONSE_OK);
     let message = glib::g_strdup_printf(tr("%s has unsaved changes. Close anyway?").as_ptr(), (*tab).name);
     let label = gtk::gtk_label_new(message);
     glib::g_free(message.cast());
@@ -933,12 +930,12 @@ pub unsafe extern "C" fn editor_confirm_discard(app: *mut AppData, tab: *mut Edi
     gtk::gtk_widget_set_margin_bottom(label, 14);
     gtk::gtk_widget_set_margin_start(label, 16);
     gtk::gtk_widget_set_margin_end(label, 16);
-    gtk::gtk_box_append(app_dialog_get_content_area(dlg.cast()).cast(), label);
+    gtk4::prelude::BoxExt::append(&dlg.content_area(), &*borrow_c(label));
     // Destructive choice: Enter keeps the changes
-    app_dialog_set_default_response(dlg.cast(), APP_RESPONSE_CANCEL);
+    dlg.set_default_response(APP_RESPONSE_CANCEL);
 
-    let response = app_dialog_run(dlg.cast(), app_dialog_get_widget_for_response(dlg.cast(), APP_RESPONSE_CANCEL));
-    app_dialog_destroy(dlg.cast());
+    let response = dlg.run(Some(&cancel));
+    dlg.destroy();
     (response == APP_RESPONSE_OK) as Gboolean
 }
 

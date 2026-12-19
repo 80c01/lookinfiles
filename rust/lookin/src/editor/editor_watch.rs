@@ -20,9 +20,7 @@ use crate::gtk_glue::{borrow_c, rust_data, set_rust_data};
 use gtk4::prelude::*;
 use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::widgets::diff_gutter::diff_gutter_set_file;
-use crate::widgets::dialog::{app_dialog_add_button, app_dialog_destroy, app_dialog_get_content_area,
-                             app_dialog_get_widget_for_response, app_dialog_new_empty, app_dialog_run,
-                             app_dialog_set_default_response};
+use crate::widgets::dialog::{window_of, AppDialog};
 use gtk4::ffi as gtk;
 use gtk4::ffi::GtkTextBuffer;
 use gtk4::glib::ffi as glib;
@@ -797,7 +795,7 @@ pub unsafe extern "C" fn editor_watch_check_all(app: *mut AppData) {
 
 // --- Notepad dialogs: overwrite confirmation & manual reload ---
 
-unsafe fn message_label(dlg: *mut gtk::GtkWidget, msg: *mut c_char) {
+unsafe fn message_label(dlg: &AppDialog, msg: *mut c_char) {
     let lbl = gtk4::Label::new(Some(&String::from_utf8_lossy(&crate::glib::take(msg).unwrap_or_default())));
     lbl.set_wrap(true);
     lbl.set_max_width_chars(58);
@@ -806,16 +804,21 @@ unsafe fn message_label(dlg: *mut gtk::GtkWidget, msg: *mut c_char) {
     lbl.set_margin_bottom(14);
     lbl.set_margin_start(16);
     lbl.set_margin_end(16);
-    let area = borrow_c(app_dialog_get_content_area(dlg.cast()).cast());
-    if let Some(b) = area.downcast_ref::<gtk4::Box>() {
-        b.append(&lbl);
-    }
+    dlg.content_area().append(&lbl);
 }
 
-unsafe fn run_dialog(dlg: *mut gtk::GtkWidget) -> c_int {
-    app_dialog_set_default_response(dlg.cast(), APP_RESPONSE_CANCEL);
-    let resp = app_dialog_run(dlg.cast(), app_dialog_get_widget_for_response(dlg.cast(), APP_RESPONSE_CANCEL));
-    app_dialog_destroy(dlg.cast());
+/// A new dialog for the application's window with a Cancel button
+unsafe fn new_dialog(app: *mut AppData, title: std::ffi::CString) -> AppDialog {
+    let window = window_of((*app).window);
+    let dlg = AppDialog::new(Some(&title.to_string_lossy()), window.as_deref());
+    dlg.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
+    dlg
+}
+
+fn run_dialog(dlg: AppDialog) -> c_int {
+    dlg.set_default_response(APP_RESPONSE_CANCEL);
+    let resp = dlg.run(dlg.widget_for_response(APP_RESPONSE_CANCEL).as_ref());
+    dlg.destroy();
     resp
 }
 
@@ -842,20 +845,18 @@ pub unsafe fn editor_watch_before_save(app: *mut AppData, tab: *mut EditorTab) -
     let name = name_of(tab);
     let (dlg, msg);
     if removed != 0 {
-        dlg = app_dialog_new_empty(tr_static("File Removed on Disk"), (*app).window);
-        app_dialog_add_button(dlg.cast(), tr_static("_Cancel"), APP_RESPONSE_CANCEL);
-        app_dialog_add_button(dlg.cast(), tr_static("_Save"), RESP_OVERWRITE);
+        dlg = new_dialog(app, tr("File Removed on Disk"));
+        dlg.add_button(&tr("_Save").to_string_lossy(), RESP_OVERWRITE);
         msg = glib::g_strdup_printf(tr_static("“%s” was removed from disk. Save the current buffer anyway?"), name);
     } else {
-        dlg = app_dialog_new_empty(tr_static("File Changed on Disk"), (*app).window);
-        app_dialog_add_button(dlg.cast(), tr_static("_Cancel"), APP_RESPONSE_CANCEL);
-        app_dialog_add_button(dlg.cast(), tr_static("_Reload"), RESP_RELOAD);
-        app_dialog_add_button(dlg.cast(), tr_static("_Overwrite"), RESP_OVERWRITE);
+        dlg = new_dialog(app, tr("File Changed on Disk"));
+        dlg.add_button(&tr("_Reload").to_string_lossy(), RESP_RELOAD);
+        dlg.add_button(&tr("_Overwrite").to_string_lossy(), RESP_OVERWRITE);
         msg = glib::g_strdup_printf(
             tr_static("“%s” has changed on disk since it was opened. Overwrite it with your changes, or reload from disk?"),
             name);
     }
-    message_label(dlg, msg);
+    message_label(&dlg, msg);
     let resp = run_dialog(dlg);
     if !bw.is_null() {
         (*bw).prompt_open = false;
@@ -884,11 +885,10 @@ pub unsafe fn editor_watch_reload_interactive(app: *mut AppData, tab: *mut Edito
     }
     if gtk::gtk_text_buffer_get_modified((*tab).buffer) != 0 && (*tab).is_buffer == 0 {
         let name = name_of(tab);
-        let dlg = app_dialog_new_empty(tr_static("Reload from Disk"), (*app).window);
-        app_dialog_add_button(dlg.cast(), tr_static("_Cancel"), APP_RESPONSE_CANCEL);
-        app_dialog_add_button(dlg.cast(), tr_static("_Reload"), APP_RESPONSE_OK);
+        let dlg = new_dialog(app, tr("Reload from Disk"));
+        dlg.add_button(&tr("_Reload").to_string_lossy(), APP_RESPONSE_OK);
         let msg = glib::g_strdup_printf(tr_static("Discard unsaved changes in “%s” and reload from disk?"), name);
-        message_label(dlg, msg);
+        message_label(&dlg, msg);
         if run_dialog(dlg) != APP_RESPONSE_OK {
             return;
         }

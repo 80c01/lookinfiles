@@ -2,7 +2,7 @@
 //! default button and its style, presenting over the window (the content
 //! then inert), Escape, stacked dialogs and the focus given back,
 //! app_dialog_run(), a window without an overlay, calls on what is not a
-//! dialog. Needs a display: skipped without one.
+//! dialog, the Rust API. Needs a display: skipped without one.
 
 use crate::support::display::{self, no_display};
 use crate::support::{borrowed, Suite};
@@ -19,7 +19,7 @@ use std::ptr::{null, null_mut};
 pub const SUITE: Suite = Suite {
     name: "dialog",
     display: true,
-    cases: &[("buttons", buttons), ("present", present), ("escape", escape), ("run", run), ("misuse", misuse)],
+    cases: &[("buttons", buttons), ("present", present), ("escape", escape), ("run", run), ("misuse", misuse), ("safe_api", safe_api)],
     ..Suite::BASE
 };
 
@@ -274,4 +274,76 @@ fn misuse() {
         assert_expected();
         gobject::g_object_unref(label.cast());
     }
+}
+
+/// The Rust API: new, buttons, the response closure, present, run, destroy
+fn safe_api() {
+    if no_display() {
+        return;
+    }
+    use gtk4::prelude::*;
+    let content = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    let entry = gtk4::Entry::new();
+    content.append(&entry);
+    let overlay = window_overlay_new(Some(content.upcast_ref()));
+    assert_eq!(overlay.widget_name(), "dialog-overlay");
+    let window = gtk4::Window::new();
+    window.set_child(Some(&overlay));
+    window.present();
+    entry.grab_focus();
+    assert!(!is_open(&window));
+
+    let d = AppDialog::new(Some("Safe"), Some(&window));
+    let ok = d.add_button("_OK", APP_RESPONSE_OK);
+    let cancel = d.add_button("_Cancel", APP_RESPONSE_CANCEL);
+    assert_eq!(ok.label().as_deref(), Some("_OK"));
+    assert!(ok.uses_underline());
+    assert!(d.widget_for_response(APP_RESPONSE_CANCEL).as_ref() == Some(cancel.upcast_ref()));
+    assert!(d.widget_for_response(99).is_none());
+    d.set_default_response(APP_RESPONSE_OK);
+    assert!(ok.has_css_class("suggested-action"));
+    d.set_default_response(APP_RESPONSE_CANCEL);
+    assert!(!ok.has_css_class("suggested-action"));
+    d.set_default_response(APP_RESPONSE_OK);
+    let label = gtk4::Label::new(Some("body"));
+    d.content_area().append(&label);
+    d.set_width(300);
+
+    let got = std::rc::Rc::new(Cell::new(0));
+    let id = {
+        let got = got.clone();
+        d.connect_response(move |_, r| got.set(r))
+    };
+    d.present();
+    assert!(is_open(&window));
+    assert!(!content.can_target());
+    assert!(window.default_widget().as_ref() == Some(ok.upcast_ref()));
+    ok.emit_clicked();
+    assert_eq!(got.get(), APP_RESPONSE_OK);
+    dismiss_top(&window);
+    assert_eq!(got.get(), APP_RESPONSE_DELETE_EVENT);
+    d.disconnect(id);
+
+    // run(): a response from an idle ends it
+    let c = cancel.clone();
+    glib::idle_add_local_once(move || c.emit_clicked());
+    assert_eq!(d.run(None::<&gtk4::Widget>), APP_RESPONSE_CANCEL);
+
+    // destroy(): the content is live again, the focus back on the entry
+    let weak = d.downgrade();
+    d.destroy();
+    assert!(!is_open(&window));
+    assert!(content.can_target());
+    assert!(window.default_widget().is_none());
+    let focus = GtkWindowExt::focus(&window);
+    assert!(focus.as_ref().is_some_and(|f| *f == *entry.upcast_ref::<gtk4::Widget>() || f.is_ancestor(&entry)));
+    drop(d);
+    assert!(weak.upgrade().is_none());
+    // Never presented: destroy() does nothing, dropping it frees it
+    let d = AppDialog::new(None, None::<&gtk4::Window>);
+    d.destroy();
+    let weak = d.downgrade();
+    drop(d);
+    assert!(weak.upgrade().is_none());
+    window.destroy();
 }

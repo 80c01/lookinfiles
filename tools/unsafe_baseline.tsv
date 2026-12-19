@@ -1,9 +1,8 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	12696	19324	3404	0	0	156
+# total	12688	19308	3403	0	0	156
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
-rust/lookin/src/canvas/canvas_crop.rs	4	1	0	0	0	0
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
 rust/lookin/src/canvas/canvas_page.rs	2	2	0	0	0	0
 rust/lookin/src/canvas/canvas_page_private.rs	0	1	0	0	0	0
@@ -84,7 +83,7 @@ rust/lookin/src/core/vfs_watch.rs	1	0	0	0	0	0
 rust/lookin/src/core/wsl_distros.rs	7	16	5	0	0	0
 rust/lookin/src/debug/debug_config_view.rs	11	17	4	0	0	0
 rust/lookin/src/debug/debug_session.rs	52	37	13	0	0	0
-rust/lookin/src/debug/debug_session_start.rs	19	5	1	0	0	0
+rust/lookin/src/debug/debug_session_start.rs	19	4	1	0	0	0
 rust/lookin/src/debug/debug_tab.rs	37	45	17	0	0	0
 rust/lookin/src/diskuse/disk_usage_charts.rs	10	43	7	0	0	0
 rust/lookin/src/diskuse/disk_usage_list.rs	51	109	34	0	0	1
@@ -115,7 +114,7 @@ rust/lookin/src/editor/editor_tab_menu.rs	19	28	0	0	0	0
 rust/lookin/src/editor/editor_tagbar.rs	35	45	8	0	0	0
 rust/lookin/src/editor/editor_view.rs	29	58	12	0	0	0
 rust/lookin/src/editor/editor_vim.rs	74	122	13	0	0	0
-rust/lookin/src/editor/editor_watch.rs	42	66	5	0	0	0
+rust/lookin/src/editor/editor_watch.rs	42	65	5	0	0	0
 rust/lookin/src/editor/file_save.rs	1	2	0	0	0	0
 rust/lookin/src/explorer/archive_tree.rs	17	41	10	0	0	0
 rust/lookin/src/explorer/bookmark_dialog.rs	15	57	9	0	0	1
@@ -228,7 +227,7 @@ rust/lookin/src/preview/web_engine.rs	39	63	36	0	0	0
 rust/lookin/src/preview/web_keys.rs	0	0	1	0	0	0
 rust/lookin/src/search/deep_query.rs	3	7	0	0	0	0
 rust/lookin/src/search/deep_search.rs	1	2	0	0	0	0
-rust/lookin/src/search/deep_search_bookmark.rs	3	3	2	0	0	0
+rust/lookin/src/search/deep_search_bookmark.rs	2	2	2	0	0	0
 rust/lookin/src/search/deep_search_date.rs	2	0	0	0	0	0
 rust/lookin/src/search/deep_search_list.rs	3	4	0	0	0	0
 rust/lookin/src/search/deep_search_preview.rs	11	5	0	0	0	0
@@ -270,7 +269,7 @@ rust/lookin/src/vim/vim_text.rs	12	5	0	0	0	0
 rust/lookin/src/widgets/add_button.rs	2	3	2	0	0	0
 rust/lookin/src/widgets/after_frame.rs	9	9	4	0	0	0
 rust/lookin/src/widgets/color_column.rs	7	10	5	0	0	0
-rust/lookin/src/widgets/dialog.rs	20	44	15	0	0	0
+rust/lookin/src/widgets/dialog.rs	17	32	14	0	0	0
 rust/lookin/src/widgets/diff_gutter.rs	39	40	13	0	0	0
 rust/lookin/src/widgets/filler_lines.rs	4	10	3	0	0	0
 rust/lookin/src/widgets/focus_route.rs	68	147	32	0	0	2

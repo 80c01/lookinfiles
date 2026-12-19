@@ -16,9 +16,7 @@ use crate::gettext::tr;
 use crate::glib::{cstring, Gboolean, FALSE, TRUE};
 use crate::gtk_glue::{borrow_c, get_data_ptr, set_data_ptr};
 use crate::latex::latex_edit;
-use crate::widgets::dialog::{app_dialog_add_button, app_dialog_destroy, app_dialog_get_content_area,
-                             app_dialog_new_empty, app_dialog_run, app_dialog_set_default_response,
-                             app_dialog_set_width};
+use crate::widgets::dialog::{window_of, AppDialog};
 use gtk4::ffi::{GtkTextBuffer, GtkTextIter, GtkWidget};
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib::gobject_ffi as gobject;
@@ -430,22 +428,19 @@ fn trs(msgid: &str) -> String {
 unsafe fn dialog_ask(tab: *mut EditorTab, env: bool) {
     let app = (*tab).app;
     let title = if env { tr("Insert Environment") } else { tr("Wrap in Command") };
-    let dlg = app_dialog_new_empty(title.as_ptr(), (*app).window);
-    app_dialog_add_button(dlg.cast(), tr("_Cancel").as_ptr(), APP_RESPONSE_CANCEL);
-    let ok = app_dialog_add_button(dlg.cast(), if env { tr("_Insert") } else { tr("_Wrap") }.as_ptr(), APP_RESPONSE_OK);
-    if let Some(ok) = borrow_opt(ok) {
-        ok.add_css_class("suggested-action");
-    }
-    app_dialog_set_default_response(dlg.cast(), APP_RESPONSE_OK);
-    app_dialog_set_width(dlg.cast(), 380);
+    let window = window_of((*app).window);
+    let dlg = AppDialog::new(Some(&title.to_string_lossy()), window.as_deref());
+    dlg.add_button(&trs("_Cancel"), APP_RESPONSE_CANCEL);
+    let ok = dlg.add_button(&if env { trs("_Insert") } else { trs("_Wrap") }, APP_RESPONSE_OK);
+    ok.add_css_class("suggested-action");
+    dlg.set_default_response(APP_RESPONSE_OK);
+    dlg.set_width(380);
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
     bx.set_margin_top(14);
     bx.set_margin_bottom(14);
     bx.set_margin_start(16);
     bx.set_margin_end(16);
-    if let Some(area) = borrow_opt(app_dialog_get_content_area(dlg.cast())).and_then(|w| w.downcast::<gtk4::Box>().ok()) {
-        area.append(&bx);
-    }
+    dlg.content_area().append(&bx);
     let label = gtk4::Label::new(Some(&if env {
         trs("Environment name (itemize, figure, align*...)")
     } else {
@@ -459,10 +454,10 @@ unsafe fn dialog_ask(tab: *mut EditorTab, env: bool) {
     entry.set_activates_default(true);
     bx.append(&entry);
     let mut answer = None;
-    if app_dialog_run(dlg.cast(), entry.upcast_ref::<gtk4::Widget>().as_ptr()) == APP_RESPONSE_OK {
+    if dlg.run(Some(&entry)) == APP_RESPONSE_OK {
         answer = Some(entry.text());
     }
-    app_dialog_destroy(dlg.cast());
+    dlg.destroy();
     if let Some(answer) = answer {
         take_answer(tab, answer.as_bytes(), env);
     }

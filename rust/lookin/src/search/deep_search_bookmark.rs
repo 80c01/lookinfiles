@@ -13,11 +13,7 @@ use crate::glib::{cstr, cstring, printf_s};
 use crate::search::deep_search_store::{deep_search_store_load, deep_search_store_new_id, deep_search_store_path,
                                        deep_search_store_save, deep_search_target_id, deep_search_target_make,
                                        saved_deep_search_default_name};
-use crate::widgets::dialog::{app_dialog_add_button, app_dialog_destroy, app_dialog_get_content_area,
-                             app_dialog_new_empty, app_dialog_run, app_dialog_set_default_response,
-                             app_dialog_set_width};
-use gtk4::ffi as gtk;
-use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
+use crate::widgets::dialog::{window_of, AppDialog};
 use gtk4::prelude::*;
 use std::ffi::{c_uint, CStr};
 use std::ptr::null_mut;
@@ -26,8 +22,7 @@ use std::ptr::null_mut;
 use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 
 fn tr_cstr(msgid: &'static str) -> &'static CStr {
-    // SAFETY: tr_static() gives a C string kept for the program's life
-    unsafe { CStr::from_ptr(tr_static(msgid)) }
+    crate::gettext::tr_static_cstr(msgid)
 }
 
 /// The hint under the check button: the folder searched
@@ -73,20 +68,20 @@ pub unsafe extern "C" fn deep_search_bookmark_save(app: *mut AppData) {
         crate::glib::strv_items(folders_v).iter().map(|f| String::from_utf8_lossy(f).into_owned()).collect();
     gtk4::glib::ffi::g_strfreev(folders_v);
 
-    let dlg = app_dialog_new_empty(tr_static("Save Search as Bookmark"), (*app).window);
-    app_dialog_add_button(dlg.cast(), tr_static("_Cancel"), APP_RESPONSE_CANCEL);
-    let ok: gtk4::Widget = from_glib_none(app_dialog_add_button(dlg.cast(), tr_static("_Save"), APP_RESPONSE_OK));
+    let window = window_of((*app).window);
+    let dlg = AppDialog::new(Some(&tr("Save Search as Bookmark").to_string_lossy()), window.as_deref());
+    dlg.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
+    let ok = dlg.add_button(&tr("_Save").to_string_lossy(), APP_RESPONSE_OK);
     ok.add_css_class("suggested-action");
-    app_dialog_set_default_response(dlg.cast(), APP_RESPONSE_OK);
-    app_dialog_set_width(dlg.cast(), 480);
+    dlg.set_default_response(APP_RESPONSE_OK);
+    dlg.set_width(480);
 
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
     bx.set_margin_top(14);
     bx.set_margin_bottom(14);
     bx.set_margin_start(16);
     bx.set_margin_end(16);
-    let content: gtk4::Box = from_glib_none(app_dialog_get_content_area(dlg.cast()).cast::<gtk::GtkBox>());
-    content.append(&bx);
+    dlg.content_area().append(&bx);
 
     bx.append(&field_label("Name"));
     let entry = gtk4::Entry::new();
@@ -124,14 +119,13 @@ pub unsafe extern "C" fn deep_search_bookmark_save(app: *mut AppData) {
     let mut name: Option<Vec<u8>> = None;
     let mut folder_idx = def_folder;
     let mut use_current = saved.use_current_folder;
-    let focus: *mut gtk::GtkWidget = entry.upcast_ref::<gtk4::Widget>().to_glib_none().0;
-    if app_dialog_run(dlg.cast(), focus) == APP_RESPONSE_OK {
+    if dlg.run(Some(&entry)) == APP_RESPONSE_OK {
         let typed = crate::glib::strip(entry.text().as_bytes()).to_vec();
         name = Some(if typed.is_empty() { initial.clone() } else { typed });
         folder_idx = folder_dd.selected();
         use_current = cur_check.is_active();
     }
-    app_dialog_destroy(dlg.cast());
+    dlg.destroy();
 
     if let Some(name) = name {
         saved.use_current_folder = use_current;

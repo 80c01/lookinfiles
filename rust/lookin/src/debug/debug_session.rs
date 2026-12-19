@@ -43,9 +43,6 @@ use crate::gettext::{tr, tr_static};
 use crate::jupyter::ipynb_python;
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use crate::glib::{cstr, cstring, printf, printf_strs, Arg};
-use crate::widgets::dialog::{app_dialog_add_button, app_dialog_destroy, app_dialog_get_content_area,
-                             app_dialog_new_empty, app_dialog_run, app_dialog_set_default_response,
-                             app_dialog_set_width};
 use crate::widgets::diff_gutter::{diff_gutter_queue_draw_all, diff_gutter_set_mark_funcs,
                                   DIFF_GUTTER_MARK_BREAKPOINT, DIFF_GUTTER_MARK_CURRENT, DIFF_GUTTER_MARK_UNVERIFIED};
 use gtk4::ffi as gtk;

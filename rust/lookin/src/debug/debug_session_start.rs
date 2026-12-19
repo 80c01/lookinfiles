@@ -3,6 +3,7 @@
 //! the program asked, the build first, Python.
 
 use super::*;
+use crate::widgets::dialog::{window_of, AppDialog};
 
 // --- Starting ---
 
@@ -238,11 +239,12 @@ pub(super) unsafe fn ask_program(s: S, root: &[u8]) -> Option<Program> {
         let found = debug_launch_programs(Some(root), 1);
         String::from_utf8_lossy(found.first().map_or(&b""[..], |p| p)).into_owned()
     };
-    let dlg = app_dialog_new_empty(tr_static("Debug a Program"), (*(*s).app).window);
-    app_dialog_add_button(dlg.cast(), tr_static("_Cancel"), APP_RESPONSE_CANCEL);
-    app_dialog_add_button(dlg.cast(), tr_static("_Debug"), APP_RESPONSE_OK);
-    app_dialog_set_width(dlg.cast(), 520);
-    app_dialog_set_default_response(dlg.cast(), APP_RESPONSE_OK);
+    let window = window_of((*(*s).app).window);
+    let dlg = AppDialog::new(Some(&tr("Debug a Program").to_string_lossy()), window.as_deref());
+    dlg.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
+    dlg.add_button(&tr("_Debug").to_string_lossy(), APP_RESPONSE_OK);
+    dlg.set_width(520);
+    dlg.set_default_response(APP_RESPONSE_OK);
     let grid = gtk4::Grid::new();
     grid.set_row_spacing(8);
     grid.set_column_spacing(10);
@@ -272,11 +274,9 @@ pub(super) unsafe fn ask_program(s: S, root: &[u8]) -> Option<Program> {
     grid.attach(&l2, 0, 1, 1, 1);
     grid.attach(&e2, 1, 1, 1, 1);
     grid.attach(&note, 0, 2, 2, 1);
-    let content: gtk4::Box = from_glib_none(app_dialog_get_content_area(dlg.cast()).cast::<gtk::GtkBox>());
-    content.append(&grid);
+    dlg.content_area().append(&grid);
     let mut chosen = None;
-    let focus: *mut gtk::GtkWidget = e1.upcast_ref::<gtk4::Widget>().to_glib_none().0;
-    while app_dialog_run(dlg.cast(), focus) == APP_RESPONSE_OK {
+    while dlg.run(Some(&e1)) == APP_RESPONSE_OK {
         let (p, a) = (e1.text().to_string(), e2.text().to_string());
         let full = debug_config_path(Some(root), &p);
         let mut argv = None;
@@ -300,7 +300,7 @@ pub(super) unsafe fn ask_program(s: S, root: &[u8]) -> Option<Program> {
             break;
         }
     }
-    app_dialog_destroy(dlg.cast());
+    dlg.destroy();
     chosen
 }
 

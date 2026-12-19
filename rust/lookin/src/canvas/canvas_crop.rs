@@ -4,18 +4,16 @@
 //! resizes the frame (the opposite corner stays), dragging inside it moves
 //! it.
 
+#![forbid(unsafe_code)]
+
 use crate::gettext::tr;
 use crate::gtk_glue::adopt;
 use crate::theme::palette::{palette_rgb, PAL_BG_VIEW, PAL_FOCUS_RING};
-use crate::widgets::dialog::{app_dialog_add_button, app_dialog_destroy, app_dialog_get_content_area,
-                             app_dialog_new_empty, app_dialog_present, app_dialog_set_default_response,
-                             app_dialog_set_width, APP_RESPONSE_APPLY, APP_RESPONSE_CANCEL, APP_RESPONSE_OK,
-                             APP_RESPONSE_REJECT};
+use crate::widgets::dialog::{AppDialog, APP_RESPONSE_APPLY, APP_RESPONSE_CANCEL, APP_RESPONSE_OK, APP_RESPONSE_REJECT};
 use gtk4 as gtk;
 use gtk4::cairo;
 use gtk4::gdk_pixbuf::{InterpType, Pixbuf};
 use gtk4::glib;
-use gtk4::glib::translate::{from_glib_borrow, from_glib_full, Borrowed, ToGlibPtr};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::f64::consts::PI;
@@ -300,7 +298,7 @@ fn with(weak: &Weak<CropState>, f: impl FnOnce(&CropState)) {
 
 // --- Dialog ----------------------------------------------------------------
 
-fn on_response(dialog: &glib::Object, st: &CropState, response: c_int) {
+fn on_response(dialog: &AppDialog, st: &CropState, response: c_int) {
     if response == APP_RESPONSE_REJECT {
         st.cx.set(0.0);
         st.cy.set(0.0);
@@ -312,25 +310,19 @@ fn on_response(dialog: &glib::Object, st: &CropState, response: c_int) {
     if response == APP_RESPONSE_APPLY || response == APP_RESPONSE_OK {
         (st.on_done)(st.cx.get(), st.cy.get(), st.cw.get(), st.ch.get());
     }
-    // SAFETY: the dialog emitting its response, alive during it
-    unsafe { app_dialog_destroy(dialog.as_ptr().cast()) };
+    dialog.destroy();
 }
 
-/// A new AppDialog for parent with the buttons of the Crop dialog, owned
-/// by the caller until presented, and its content area
-fn dialog_new(parent: &gtk::Window) -> (glib::Object, gtk::Box) {
-    // SAFETY: a live window; the new dialog's reference becomes the
-    // returned value's; its buttons get C strings
-    unsafe {
-        let dlg = app_dialog_new_empty(tr("Crop Image").as_ptr(), parent.to_glib_none().0);
-        app_dialog_add_button(dlg.cast(), tr("_Reset").as_ptr(), APP_RESPONSE_REJECT);
-        app_dialog_add_button(dlg.cast(), tr("_Cancel").as_ptr(), APP_RESPONSE_CANCEL);
-        app_dialog_add_button(dlg.cast(), tr("_Apply").as_ptr(), APP_RESPONSE_APPLY);
-        app_dialog_set_default_response(dlg.cast(), APP_RESPONSE_APPLY);
-        let content: Borrowed<gtk::Widget> = from_glib_borrow(app_dialog_get_content_area(dlg.cast()));
-        let content = content.clone().downcast::<gtk::Box>().expect("the content area is a box");
-        (from_glib_full(dlg.cast::<glib::gobject_ffi::GObject>()), content)
-    }
+/// A new AppDialog for parent with the buttons of the Crop dialog, and its
+/// content area
+fn dialog_new(parent: &gtk::Window) -> (AppDialog, gtk::Box) {
+    let dlg = AppDialog::new(Some(&tr("Crop Image").to_string_lossy()), Some(parent));
+    dlg.add_button(&tr("_Reset").to_string_lossy(), APP_RESPONSE_REJECT);
+    dlg.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
+    dlg.add_button(&tr("_Apply").to_string_lossy(), APP_RESPONSE_APPLY);
+    dlg.set_default_response(APP_RESPONSE_APPLY);
+    let content = dlg.content_area();
+    (dlg, content)
 }
 
 /// Show the Crop dialog (AppDialog) for the picture at full_path, starting
@@ -370,19 +362,13 @@ pub fn canvas_crop_dialog_show(parent_window: Option<&gtk::Window>, full_path: O
     // The dialog holds the state (its handler goes with it); the widgets in
     // it see it while it lives
     let held = st.clone();
-    dlg.connect_local("response", false, move |args| {
-        let dialog = args[0].get::<glib::Object>().ok()?;
-        let response = args[1].get::<c_int>().ok()?;
-        on_response(&dialog, &held, response);
-        None
-    });
+    dlg.connect_response(move |dialog, response| on_response(dialog, &held, response));
     let weak = Rc::downgrade(&st);
 
     // As large as the window allows, around the dialog's frame and buttons
     let area_w = 360.max((parent.width() as f64 * 0.85) as c_int - 48);
     let area_h = 240.max((parent.height() as f64 * 0.85) as c_int - 160);
-    // SAFETY: the new dialog
-    unsafe { app_dialog_set_width(dlg.as_ptr().cast(), area_w + 32) };
+    dlg.set_width(area_w + 32);
     content.set_spacing(8);
 
     let area = gtk::DrawingArea::new();
@@ -437,7 +423,6 @@ pub fn canvas_crop_dialog_show(parent_window: Option<&gtk::Window>, full_path: O
     st.update_size_label();
     drop(st);
 
-    // SAFETY: the new dialog; presented, the overlay takes the reference
-    // the value gives up
-    unsafe { app_dialog_present(glib::translate::IntoGlibPtr::<*mut glib::gobject_ffi::GObject>::into_glib_ptr(dlg).cast()) };
+    // Presented, the overlay holds the dialog
+    dlg.present();
 }
