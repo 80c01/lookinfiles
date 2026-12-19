@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	13073	20033	3541	0	0	158
+# total	13066	20005	3533	0	0	157
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	1	2	0	0	0	0
@@ -128,7 +128,7 @@ rust/lookin/src/explorer/archive_tree.rs	17	41	10	0	0	0
 rust/lookin/src/explorer/bookmark_dialog.rs	15	57	9	0	0	1
 rust/lookin/src/explorer/bookmark_icons.rs	5	9	4	0	0	0
 rust/lookin/src/explorer/bookmarks.rs	47	101	24	0	0	0
-rust/lookin/src/explorer/bookmarks_menu.rs	12	26	9	0	0	1
+rust/lookin/src/explorer/bookmarks_menu.rs	6	9	3	0	0	0
 rust/lookin/src/explorer/explorer_keys.rs	14	16	1	0	0	0
 rust/lookin/src/explorer/explorer_row.rs	38	54	29	0	0	1
 rust/lookin/src/explorer/explorer_tree.rs	62	78	41	0	0	1
@@ -145,7 +145,7 @@ rust/lookin/src/explorer/machine_disks.rs	23	46	16	0	0	0
 rust/lookin/src/explorer/machine_wsl.rs	19	35	15	0	0	0
 rust/lookin/src/explorer/nav_history.rs	12	28	9	0	0	0
 rust/lookin/src/explorer/remote.rs	43	99	20	0	0	1
-rust/lookin/src/explorer/remote_menu.rs	12	26	9	0	0	0
+rust/lookin/src/explorer/remote_menu.rs	11	15	7	0	0	0
 rust/lookin/src/explorer/remote_session.rs	30	85	15	0	0	1
 rust/lookin/src/explorer/remote_store.rs	38	117	24	0	0	0
 rust/lookin/src/explorer/tree_nav.rs	24	28	19	0	0	0

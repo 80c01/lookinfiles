@@ -1,8 +1,6 @@
 //! The Machines view's actions on the selected row, its keys and its
 //! right-click menu (explorer/remote.rs); the rows, the dialogs and the
 //! connection are in remote.rs.
-//!
-//! Written on the C API of GTK, as the C was.
 
 use crate::core::app_types::AppData;
 use crate::core::containers::Container;
@@ -27,18 +25,19 @@ use crate::explorer::machine_wsl::{
     machine_wsl_terminal_selected,
 };
 use crate::explorer::remote::{
-    connect, connect_machine, remote_add_dialog, remote_connect_machine, remote_delete_selected,
+    connect_machine, remote_add_dialog, remote_connect_machine, remote_delete_selected,
     remote_disconnect_machine, remote_edit_dialog, remote_get_selected, remote_get_selected_folder,
     remote_new_folder_dialog, remote_open_terminal, remote_rescan, remote_toggle_collapse_expand, SIDEBAR_VIEW_REMOTE,
 };
 use crate::explorer::remote_store::remote_find_by_id;
 use crate::explorer::tree_nav::{select_row, tree_nav_selected};
-use crate::gettext::tr_static;
+use crate::gettext::tr;
 use crate::glib::{Gboolean, FALSE, TRUE};
-use gtk4::ffi as gtk;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::{null, null_mut};
+use gtk4::glib;
+use gtk4::glib::translate::from_glib_none;
+use gtk4::prelude::*;
+use std::ffi::{c_int, c_uint, CStr};
+use std::ptr::null_mut;
 
 use crate::explorer::local_machine::LOCAL_DISKS_ROW;
 use crate::explorer::machine_disks::{MACHINE_DISKS_ROW, MACHINE_DISK_ROW};
@@ -211,164 +210,192 @@ const ACT_TOGGLE_CONNECT: c_int = 11;
 const ACT_WSL_STOP: c_int = 12;
 const ACT_CONTAINER_RESTART: c_int = 13;
 
-unsafe extern "C" fn on_remote_ctx_action(btn: *mut gtk::GtkButton, user_data: *mut c_void) {
-    let popover = gobject::g_object_get_data(btn.cast(), c"popover".as_ptr());
-    if !popover.is_null() {
-        gtk::gtk_popover_popdown(popover.cast());
-    }
-    let action = user_data as isize as c_int;
-    let app = gobject::g_object_get_data(btn.cast(), c"app".as_ptr()).cast::<AppData>();
-    if app.is_null() {
-        return;
-    }
-    match action {
-        ACT_CONNECT => remote_connect_selected(app),
-        ACT_DISCONNECT => remote_disconnect_selected(app),
-        ACT_TERMINAL => remote_open_terminal_selected(app),
-        ACT_EDIT => remote_edit_dialog(app),
-        ACT_DELETE => remote_delete_selected(app),
-        ACT_ADD => remote_add_dialog(app),
-        ACT_RESCAN => remote_rescan(app),
-        ACT_NEW_FOLDER => remote_new_folder_dialog(app),
-        ACT_ACTIVATE => remote_activate_selected(app),
-        ACT_COLLAPSE => remote_toggle_collapse_expand(app),
-        ACT_TOGGLE_CONNECT => remote_toggle_connect_selected(app),
-        ACT_WSL_STOP => machine_wsl_stop_selected(app),
-        ACT_CONTAINER_RESTART => machine_containers_action_selected(app, CONTAINER_RESTART),
-        _ => {}
+fn run_ctx_action(app: *mut AppData, action: c_int) {
+    // SAFETY: the application's data (step 6), alive while its window is
+    unsafe {
+        match action {
+            ACT_CONNECT => remote_connect_selected(app),
+            ACT_DISCONNECT => remote_disconnect_selected(app),
+            ACT_TERMINAL => remote_open_terminal_selected(app),
+            ACT_EDIT => remote_edit_dialog(app),
+            ACT_DELETE => remote_delete_selected(app),
+            ACT_ADD => remote_add_dialog(app),
+            ACT_RESCAN => remote_rescan(app),
+            ACT_NEW_FOLDER => remote_new_folder_dialog(app),
+            ACT_ACTIVATE => remote_activate_selected(app),
+            ACT_COLLAPSE => remote_toggle_collapse_expand(app),
+            ACT_TOGGLE_CONNECT => remote_toggle_connect_selected(app),
+            ACT_WSL_STOP => machine_wsl_stop_selected(app),
+            ACT_CONTAINER_RESTART => machine_containers_action_selected(app, CONTAINER_RESTART),
+            _ => {}
+        }
     }
 }
 
-unsafe fn add_menu_item(bx: *mut gtk::GtkWidget, popover: *mut gtk::GtkWidget, app: *mut AppData, label: *const c_char,
-                        shortcut: *const c_char, action: c_int) {
-    let btn = gtk::gtk_button_new();
-    gtk::gtk_button_set_has_frame(btn.cast(), FALSE);
-    gtk::gtk_widget_add_css_class(btn, c"context-menu-item".as_ptr());
-    let row = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 12);
-    let lbl = gtk::gtk_label_new(label);
-    gtk::gtk_label_set_xalign(lbl.cast(), 0.0);
-    gtk::gtk_widget_set_hexpand(lbl, TRUE);
-    gtk::gtk_box_append(row.cast(), lbl);
-    if !shortcut.is_null() {
-        let sc = gtk::gtk_label_new(shortcut);
-        gtk::gtk_widget_add_css_class(sc, c"shortcut".as_ptr());
-        gtk::gtk_box_append(row.cast(), sc);
+fn add_menu_item(bx: &gtk4::Box, popover: &gtk4::Popover, app: *mut AppData, label: &str, shortcut: Option<&str>,
+                 action: c_int) {
+    let btn = gtk4::Button::new();
+    btn.set_has_frame(false);
+    btn.add_css_class("context-menu-item");
+    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 12);
+    let lbl = gtk4::Label::new(Some(label));
+    lbl.set_xalign(0.0);
+    lbl.set_hexpand(true);
+    row.append(&lbl);
+    if let Some(shortcut) = shortcut {
+        let sc = gtk4::Label::new(Some(shortcut));
+        sc.add_css_class("shortcut");
+        row.append(&sc);
     }
-    gtk::gtk_button_set_child(btn.cast(), row);
-    gobject::g_object_set_data(btn.cast(), c"popover".as_ptr(), popover.cast());
-    gobject::g_object_set_data(btn.cast(), c"app".as_ptr(), app.cast());
-    connect(btn.cast(), c"clicked", on_remote_ctx_action as *const (), action as isize as *mut c_void);
-    gtk::gtk_box_append(bx.cast(), btn);
+    btn.set_child(Some(&row));
+    btn.connect_clicked(glib::clone!(
+        #[weak]
+        popover,
+        move |_| {
+            popover.popdown();
+            if !app.is_null() {
+                run_ctx_action(app, action);
+            }
+        }
+    ));
+    bx.append(&btn);
 }
 
-unsafe fn separator(bx: *mut gtk::GtkWidget) {
-    gtk::gtk_box_append(bx.cast(), gtk::gtk_separator_new(gtk::GTK_ORIENTATION_HORIZONTAL));
+/// An entry of the menu: an item (label, shortcut, action) or a separator
+enum Entry {
+    Item(String, Option<&'static str>, c_int),
+    Separator,
 }
 
-unsafe extern "C" fn on_remote_right_click(_gesture: *mut gtk::GtkGestureClick, _n_press: c_int, x: f64, y: f64,
-                                           user_data: *mut c_void) {
-    let app = user_data.cast::<AppData>();
-    if app.is_null() || (*app).sidebar_view != SIDEBAR_VIEW_REMOTE {
-        return;
-    }
-    let row = explorer_tree_row_at((*app).tree, x, y);
-    if !row.is_null() {
-        select_row(app, row);
-    }
+fn tr_text(msgid: &str) -> String {
+    tr(msgid).to_string_lossy().into_owned()
+}
 
+/// The entries of the menu for the row selected
+///
+/// # Safety
+/// `app` is the application.
+unsafe fn menu_entries(app: *mut AppData) -> Vec<Entry> {
+    let mut out = Vec::new();
     let rm = remote_get_selected(app);
     let folder = remote_get_selected_folder(app);
     let local = local_machine_selected(app) != FALSE;
     let disk: *const DiskVolume = local_machine_selected_disk(app);
     let disks = selected_is(app, LOCAL_DISKS_ROW);
-
-    let popover = gtk::gtk_popover_new();
-    gtk::gtk_widget_set_parent(popover, (*app).tree_view.cast());
-    let rect = gtk4::gdk::ffi::GdkRectangle { x: x as c_int, y: y as c_int, width: 1, height: 1 };
-    gtk::gtk_popover_set_pointing_to(popover.cast(), &rect);
-    let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 2);
-    gtk::gtk_widget_set_margin_top(bx, 4);
-    gtk::gtk_widget_set_margin_bottom(bx, 4);
-    gtk::gtk_widget_set_margin_start(bx, 4);
-    gtk::gtk_widget_set_margin_end(bx, 4);
-    let item = |label: *const c_char, shortcut: *const c_char, action: c_int| add_menu_item(bx, popover, app, label, shortcut, action);
-    let enter = c"Enter".as_ptr();
-    let t = c"t".as_ptr();
-    let c = c"c".as_ptr();
-
+    let (enter, t, c) = (Some("Enter"), Some("t"), Some("c"));
+    macro_rules! sep {
+        () => {
+            out.push(Entry::Separator)
+        };
+    }
+    macro_rules! it {
+        ($label:expr, $shortcut:expr, $action:expr) => {
+            out.push(Entry::Item($label, $shortcut, $action))
+        };
+    }
     if !rm.is_null() {
         if (*rm).is_connected == FALSE {
-            item(tr_static("Connect (Browse Files)"), enter, ACT_CONNECT);
-            item(tr_static("Connect"), c, ACT_TOGGLE_CONNECT);
+            it!(tr_text("Connect (Browse Files)"), enter, ACT_CONNECT);
+            it!(tr_text("Connect"), c, ACT_TOGGLE_CONNECT);
         } else {
-            item(tr_static("Open in Explorer"), enter, ACT_CONNECT);
-            item(tr_static("Disconnect"), c, ACT_DISCONNECT);
+            it!(tr_text("Open in Explorer"), enter, ACT_CONNECT);
+            it!(tr_text("Disconnect"), c, ACT_DISCONNECT);
         }
-        item(tr_static("Open SSH Terminal"), t, ACT_TERMINAL);
-        item(tr_static("Edit Machine…"), c"F2".as_ptr(), ACT_EDIT);
-        item(tr_static("Delete Machine"), c"Delete".as_ptr(), ACT_DELETE);
-        separator(bx);
+        it!(tr_text("Open SSH Terminal"), t, ACT_TERMINAL);
+        it!(tr_text("Edit Machine…"), Some("F2"), ACT_EDIT);
+        it!(tr_text("Delete Machine"), Some("Delete"), ACT_DELETE);
+        sep!();
     }
     if local {
-        item(tr_static("Open in Explorer"), enter, ACT_ACTIVATE);
-        item(tr_static("Open Terminal"), t, ACT_TERMINAL);
-        separator(bx);
+        it!(tr_text("Open in Explorer"), enter, ACT_ACTIVATE);
+        it!(tr_text("Open Terminal"), t, ACT_TERMINAL);
+        sep!();
     }
     if !disk.is_null() {
         let mounted = (*disk).path.is_some();
-        item(if mounted { tr_static("Open in Explorer") } else { tr_static("Mount and Open") }, enter, ACT_ACTIVATE);
+        it!(if mounted { tr_text("Open in Explorer") } else { tr_text("Mount and Open") }, enter, ACT_ACTIVATE);
         if mounted && (*disk).can_eject {
-            item(tr_static("Eject"), c, ACT_TOGGLE_CONNECT);
+            it!(tr_text("Eject"), c, ACT_TOGGLE_CONNECT);
         } else if mounted && (*disk).can_unmount {
-            item(tr_static("Unmount"), c, ACT_TOGGLE_CONNECT);
+            it!(tr_text("Unmount"), c, ACT_TOGGLE_CONNECT);
         } else if !mounted {
-            item(tr_static("Mount"), c, ACT_TOGGLE_CONNECT);
+            it!(tr_text("Mount"), c, ACT_TOGGLE_CONNECT);
         }
         if mounted {
-            item(tr_static("Open Terminal Here"), t, ACT_TERMINAL);
+            it!(tr_text("Open Terminal Here"), t, ACT_TERMINAL);
         }
-        separator(bx);
+        sep!();
     }
     if selected_is(app, MACHINE_DISK_ROW) {
-        item(tr_static("Open in Explorer"), enter, ACT_ACTIVATE);
-        item(tr_static("Open SSH Terminal Here"), t, ACT_TERMINAL);
-        separator(bx);
+        it!(tr_text("Open in Explorer"), enter, ACT_ACTIVATE);
+        it!(tr_text("Open SSH Terminal Here"), t, ACT_TERMINAL);
+        sep!();
     }
     let ctr: *const Container = machine_containers_selected(app, null_mut(), null_mut());
     if !ctr.is_null() {
-        item(tr_static("Open Terminal"), c"Enter / t".as_ptr(), ACT_TERMINAL);
-        item(if (*ctr).running { tr_static("Stop") } else { tr_static("Start") }, c, ACT_TOGGLE_CONNECT);
+        it!(tr_text("Open Terminal"), Some("Enter / t"), ACT_TERMINAL);
+        it!(if (*ctr).running { tr_text("Stop") } else { tr_text("Start") }, c, ACT_TOGGLE_CONNECT);
         if (*ctr).running {
-            item(tr_static("Restart"), null(), ACT_CONTAINER_RESTART);
+            it!(tr_text("Restart"), None, ACT_CONTAINER_RESTART);
         }
-        separator(bx);
+        sep!();
     }
     let distro: *const WslDistro = machine_wsl_selected(app);
     if !distro.is_null() {
-        item(tr_static("Open in Explorer"), enter, ACT_ACTIVATE);
-        item(tr_static("Open Terminal"), t, ACT_TERMINAL);
+        it!(tr_text("Open in Explorer"), enter, ACT_ACTIVATE);
+        it!(tr_text("Open Terminal"), t, ACT_TERMINAL);
         if (*distro).running != FALSE {
-            item(tr_static("Stop"), null(), ACT_WSL_STOP);
+            it!(tr_text("Stop"), None, ACT_WSL_STOP);
         }
-        separator(bx);
+        sep!();
     }
     if disks || selected_is(app, MACHINE_DISKS_ROW) || selected_is(app, MACHINE_WSL_ROW) || selected_is(app, CONTAINERS_ROW) {
-        item(tr_static("Expand / Collapse"), enter, ACT_ACTIVATE);
-        separator(bx);
+        it!(tr_text("Expand / Collapse"), enter, ACT_ACTIVATE);
+        sep!();
     }
     if !folder.is_null() {
-        item(tr_static("Expand / Collapse"), enter, ACT_ACTIVATE);
-        item(tr_static("Edit Folder…"), c"F2".as_ptr(), ACT_EDIT);
-        item(tr_static("Delete Folder"), c"Delete".as_ptr(), ACT_DELETE);
-        separator(bx);
+        it!(tr_text("Expand / Collapse"), enter, ACT_ACTIVATE);
+        it!(tr_text("Edit Folder…"), Some("F2"), ACT_EDIT);
+        it!(tr_text("Delete Folder"), Some("Delete"), ACT_DELETE);
+        sep!();
     }
-    item(if folder.is_null() { tr_static("Add Remote Machine…") } else { tr_static("Add Machine Here…") }, c"a".as_ptr(),
-         ACT_ADD);
-    item(tr_static("New Folder…"), c"Shift+A".as_ptr(), ACT_NEW_FOLDER);
-    item(tr_static("Re-scan ~/.ssh/config"), c"F5".as_ptr(), ACT_RESCAN);
-    item(tr_static("Collapse / Expand All"), null(), ACT_COLLAPSE);
-    gtk::gtk_popover_set_child(popover.cast(), bx);
-    gtk::gtk_popover_popup(popover.cast());
+    it!(if folder.is_null() { tr_text("Add Remote Machine…") } else { tr_text("Add Machine Here…") }, Some("a"), ACT_ADD);
+    it!(tr_text("New Folder…"), Some("Shift+A"), ACT_NEW_FOLDER);
+    it!(tr_text("Re-scan ~/.ssh/config"), Some("F5"), ACT_RESCAN);
+    it!(tr_text("Collapse / Expand All"), None, ACT_COLLAPSE);
+    out
+}
+
+fn on_remote_right_click(app: *mut AppData, x: f64, y: f64) {
+    // SAFETY: the application's data (step 6) and its tree, alive while its
+    // window is
+    let (tree_view, entries) = unsafe {
+        if app.is_null() || (*app).sidebar_view != SIDEBAR_VIEW_REMOTE {
+            return;
+        }
+        let row = explorer_tree_row_at((*app).tree, x, y);
+        if !row.is_null() {
+            select_row(app, row);
+        }
+        let tree_view: gtk4::Widget = from_glib_none((*app).tree_view);
+        (tree_view, menu_entries(app))
+    };
+    let popover = gtk4::Popover::new();
+    popover.set_parent(&tree_view);
+    popover.set_pointing_to(Some(&gtk4::gdk::Rectangle::new(x as c_int, y as c_int, 1, 1)));
+    let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
+    bx.set_margin_top(4);
+    bx.set_margin_bottom(4);
+    bx.set_margin_start(4);
+    bx.set_margin_end(4);
+    for e in entries {
+        match e {
+            Entry::Item(label, shortcut, action) => add_menu_item(&bx, &popover, app, &label, shortcut, action),
+            Entry::Separator => bx.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal)),
+        }
+    }
+    popover.set_child(Some(&bx));
+    popover.popup();
 }
 
 /// # Safety
@@ -377,9 +404,9 @@ pub unsafe extern "C" fn remote_attach_context_menu(app: *mut AppData) {
     if app.is_null() || (*app).tree_view.is_null() {
         return;
     }
-    let click = gtk::gtk_gesture_click_new();
-    gtk::gtk_gesture_single_set_button(click.cast(), 3); // GDK_BUTTON_SECONDARY
-    connect(click.cast(), c"pressed", on_remote_right_click as *const (), app.cast());
-    gtk::gtk_widget_add_controller((*app).tree_view.cast(), click.cast());
+    let click = gtk4::GestureClick::new();
+    click.set_button(3); // GDK_BUTTON_SECONDARY
+    click.connect_pressed(move |_, _n_press, x, y| on_remote_right_click(app, x, y));
+    let tree_view: gtk4::Widget = from_glib_none((*app).tree_view);
+    tree_view.add_controller(click);
 }
-
