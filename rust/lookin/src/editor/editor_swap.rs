@@ -7,8 +7,8 @@ use crate::core::app_events::{app_emit, app_layout_begin, APP_EVENT_CHROME_CHANG
 use crate::core::app_types::{AppData, VirtualLayout};
 use crate::editor::editor_defs::{EditorMoveDirection, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT};
 use crate::glib::Gboolean;
-use gtk4::ffi as gtk;
-use gtk4::glib::gobject_ffi as gobject;
+use crate::gtk_glue::borrow_c;
+use gtk4::prelude::*;
 
 unsafe fn current_ws(app: *mut AppData) -> *mut VirtualLayout {
     if app.is_null() || (*app).current_ws < 0 || (*app).current_ws >= (*app).num_workspaces {
@@ -35,21 +35,17 @@ pub unsafe extern "C" fn editor_swap_place(app: *mut AppData) {
     if app.is_null() || (*app).editor_paned.is_null() || (*app).viewer_box.is_null() || (*app).editor_box.is_null() {
         return;
     }
-    let paned = (*app).editor_paned as *mut gtk::GtkPaned;
-    let first = if editor_swap_active(app) != 0 { (*app).editor_box } else { (*app).viewer_box };
-    let second = if first == (*app).viewer_box { (*app).editor_box } else { (*app).viewer_box };
-    if gtk::gtk_paned_get_start_child(paned) == first {
+    let Some(paned) = borrow_c((*app).editor_paned).downcast_ref::<gtk4::Paned>().cloned() else { return };
+    let (viewer, editor) = (borrow_c((*app).viewer_box).clone(), borrow_c((*app).editor_box).clone());
+    let (first, second) = if editor_swap_active(app) != 0 { (editor, viewer) } else { (viewer, editor) };
+    if paned.start_child().as_ref() == Some(&first) {
         return;
     }
-    // Both leave the paned before either takes its new side
-    gobject::g_object_ref(first.cast());
-    gobject::g_object_ref(second.cast());
-    gtk::gtk_paned_set_start_child(paned, std::ptr::null_mut());
-    gtk::gtk_paned_set_end_child(paned, std::ptr::null_mut());
-    gtk::gtk_paned_set_start_child(paned, first);
-    gtk::gtk_paned_set_end_child(paned, second);
-    gobject::g_object_unref(first.cast());
-    gobject::g_object_unref(second.cast());
+    // Both leave the paned before either takes its new side (held meanwhile)
+    paned.set_start_child(None::<&gtk4::Widget>);
+    paned.set_end_child(None::<&gtk4::Widget>);
+    paned.set_start_child(Some(&first));
+    paned.set_end_child(Some(&second));
 }
 
 /// Swap the preview and the editor panel of the current workspace
