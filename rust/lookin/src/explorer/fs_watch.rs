@@ -3,139 +3,143 @@
 //! refresh (schedule_refresh()). Reports changes through app_events only;
 //! knows neither the tree nor the viewer. A remote machine's folders and
 //! file have their date polled over SFTP (vfs_watch).
+//!
+//! Written with gio-rs; its state is reached through app->fs_watch (step 6).
 
-use crate::preview::preview_state::preview_state_path;
 use crate::core::app_events::{app_emit, APP_EVENT_FILES_CHANGED};
+use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_PREVIEW_STALE};
 use crate::core::app_types::{AppData, EditorTab};
 use crate::core::vfs::vfs_is_remote;
 use crate::core::vfs_watch::{vfs_watch_new, VfsWatch};
 use crate::git::git_tab::{git_tab_reload, git_tab_update};
 use crate::git::git_utils::{find_git_root, git_resolve_dir};
-use crate::glib::{Gboolean, FALSE, TRUE};
-use gtk4::gio::ffi as gio;
-use gtk4::glib::ffi as gffi;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, c_uint, c_void};
-use std::ptr::{null, null_mut};
-use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_PREVIEW_STALE};
-
+use crate::glib::{path_bytes, path_from_bytes, FALSE, TRUE};
+use crate::preview::preview_state::preview_state_path;
+use gtk4::gio::prelude::*;
+use gtk4::{gio, glib};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::ffi::c_char;
+use std::ptr::null_mut;
 
 /// Private to this file (AppData.fs_watch)
+#[derive(Default)]
 struct FsWatch {
-    dir_monitors: *mut gffi::GHashTable,     // watched directories: full_path -> GFileMonitor*
-    remote_dirs: *mut gffi::GHashTable,      // a remote machine's ones: full_path -> VfsWatch* (polled)
-    file_monitor: *mut gio::GFileMonitor,    // file shown in the preview
-    remote_file: Option<VfsWatch>,              // the same for a remote file
-    git_monitor: *mut gio::GFileMonitor,     // .git directory of base_dir
-    git_ref_monitors: *mut gffi::GPtrArray,  // .git/refs, refs/heads, refs/tags, refs/remotes/<name>
-    git_refs_stale: bool,                    // a refs folder appeared: re-arm git_ref_monitors
-    git_monitored_path: *mut c_char,         // the .git directory git_monitor watches
-    dir_dirty: bool,                         // pending directory event
-    git_dirty: bool,                         // pending git status update
-    refresh_source: c_uint,                  // debounce timeout id, 0 = idle
+    /// watched directories: full_path -> its monitor
+    dir_monitors: HashMap<Vec<u8>, gio::FileMonitor>,
+    /// a remote machine's ones: full_path -> its watch (polled)
+    remote_dirs: HashMap<Vec<u8>, VfsWatch>,
+    /// file shown in the preview
+    file_monitor: Option<gio::FileMonitor>,
+    /// the same for a remote file
+    remote_file: Option<VfsWatch>,
+    /// .git directory of base_dir
+    git_monitor: Option<gio::FileMonitor>,
+    /// .git/refs, refs/heads, refs/tags, refs/remotes/<name>
+    git_ref_monitors: Vec<gio::FileMonitor>,
+    /// a refs folder appeared: re-arm git_ref_monitors
+    git_refs_stale: bool,
+    /// the .git directory git_monitor watches
+    git_monitored_path: Option<Vec<u8>>,
+    /// pending directory event
+    dir_dirty: bool,
+    /// pending git status update
+    git_dirty: bool,
+    /// debounce timeout, None = idle
+    refresh_source: Option<glib::SourceId>,
 }
 
-unsafe extern "C" fn object_unref(o: *mut c_void) {
-    gobject::g_object_unref(o.cast());
-}
-
-unsafe extern "C" fn vfs_watch_free_notify(w: *mut c_void) {
-    drop(Box::from_raw(w.cast::<VfsWatch>()));
-}
-
-unsafe fn watch_get<'a>(app: *mut AppData) -> &'a mut FsWatch {
-    if (*app).fs_watch.is_null() {
-        let w = Box::new(FsWatch {
-            dir_monitors: gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal),
-                                                      Some(gffi::g_free), Some(object_unref)),
-            remote_dirs: gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal),
-                                                     Some(gffi::g_free), Some(vfs_watch_free_notify)),
-            file_monitor: null_mut(),
-            remote_file: None,
-            git_monitor: null_mut(),
-            git_ref_monitors: null_mut(),
-            git_refs_stale: false,
-            git_monitored_path: null_mut(),
-            dir_dirty: false,
-            git_dirty: false,
-            refresh_source: 0,
-        });
-        (*app).fs_watch = Box::into_raw(w).cast();
-    }
-    &mut *((*app).fs_watch as *mut FsWatch)
-}
-
-unsafe fn cancel_monitor(monitor: &mut *mut gio::GFileMonitor) {
-    if !monitor.is_null() {
-        gio::g_file_monitor_cancel(*monitor);
-        gobject::g_object_unref((*monitor).cast());
-        *monitor = null_mut();
+fn watch_get<'a>(app: *mut AppData) -> &'a RefCell<FsWatch> {
+    // SAFETY: the application's data (step 6): app->fs_watch is NULL or the
+    // RefCell<FsWatch> made here, freed by fs_watch_free()
+    unsafe {
+        if (*app).fs_watch.is_null() {
+            (*app).fs_watch = Box::into_raw(Box::new(RefCell::new(FsWatch::default()))).cast();
+        }
+        &*((*app).fs_watch as *const RefCell<FsWatch>)
     }
 }
 
-unsafe fn editors(app: *mut AppData) -> Vec<*mut EditorTab> {
-    let mut out = Vec::new();
-    let mut l = (*app).editors;
-    while !l.is_null() {
-        out.push((*l).data.cast());
-        l = (*l).next;
-    }
-    out
+fn emit(app: *mut AppData, event: i32) {
+    // SAFETY: the application's data (step 6)
+    unsafe { app_emit(app, event) };
 }
 
-unsafe extern "C" fn deferred_refresh(data: *mut c_void) -> Gboolean {
-    let app = data as *mut AppData;
-    let w = watch_get(app);
-    w.refresh_source = 0;
-    if w.git_refs_stale {
-        w.git_refs_stale = false;
-        arm_git_ref_monitors(app, w);
-    }
+fn set_file_dirty(app: *mut AppData) {
+    // SAFETY: the application's data (step 6)
+    unsafe { (*app).file_dirty = TRUE };
+}
 
-    let dir_changed = w.dir_dirty;
-    let git_changed = w.git_dirty;
-    w.dir_dirty = false;
-    w.git_dirty = false;
+fn cancel_monitor(monitor: Option<gio::FileMonitor>) {
+    if let Some(m) = monitor {
+        m.cancel();
+    }
+}
+
+/// The path of the file shown in the preview
+fn preview_path(app: *mut AppData) -> Option<Vec<u8>> {
+    // SAFETY: the application's data (step 6); a C string or NULL
+    unsafe { crate::glib::cstr(preview_state_path(app)).map(<[u8]>::to_vec) }
+}
+
+/// Whether an editor tab has path open (paused: only one whose Update
+/// Preview is unchecked)
+fn editor_has(app: *mut AppData, path: &[u8], paused: bool) -> bool {
+    // SAFETY: the application's data (step 6): its editors, a GList of
+    // EditorTab
+    unsafe {
+        let mut l = (*app).editors;
+        while !l.is_null() {
+            let tab = (*l).data as *const EditorTab;
+            if !tab.is_null() && (!paused || (*tab).preview_paused != FALSE)
+                && crate::glib::cstr((*tab).path) == Some(path)
+            {
+                return true;
+            }
+            l = (*l).next;
+        }
+    }
+    false
+}
+
+fn deferred_refresh(app: *mut AppData) {
+    let (stale, dir_changed, git_changed) = {
+        let mut w = watch_get(app).borrow_mut();
+        w.refresh_source = None; // it ends with this call
+        let stale = std::mem::take(&mut w.git_refs_stale);
+        (stale, std::mem::take(&mut w.dir_dirty), std::mem::take(&mut w.git_dirty))
+    };
+    if stale {
+        arm_git_ref_monitors(app);
+    }
     if dir_changed {
-        app_emit(app, APP_EVENT_FILES_CHANGED); // rescans git badges too
+        emit(app, APP_EVENT_FILES_CHANGED); // rescans git badges too
     } else if git_changed {
-        app_emit(app, APP_EVENT_GIT_STATUS_CHANGED);
+        emit(app, APP_EVENT_GIT_STATUS_CHANGED);
     }
-    if git_changed {
-        git_tab_reload(app); // .git changed: commits may have been added
-    } else if dir_changed {
-        git_tab_update(app, (*app).base_dir);
-    }
-    if (*app).file_dirty != FALSE {
-        (*app).file_dirty = FALSE;
-        // Do not overwrite preview if the viewed file is an open buffer being edited
-        let mut keep_preview = false;
-        // Nor when its editor tab keeps it (tab menu: Update Preview unchecked)
-        for tab in editors(app) {
-            if preview_state_path(app).is_null() {
-                break;
-            }
-            if !tab.is_null() && (*tab).preview_paused != FALSE && gffi::g_strcmp0((*tab).path, preview_state_path(app)) == 0 {
-                keep_preview = true;
-                break;
-            }
-        }
-        if !preview_state_path(app).is_null() && !keep_preview {
-            let cfg = gffi::g_get_user_config_dir();
-            if !cfg.is_null() && gffi::g_str_has_prefix(preview_state_path(app), cfg) != FALSE {
-                for tab in editors(app) {
-                    if !tab.is_null() && gffi::g_strcmp0((*tab).path, preview_state_path(app)) == 0 {
-                        keep_preview = true;
-                        break;
-                    }
-                }
-            }
-        }
-        if !preview_state_path(app).is_null() && !keep_preview {
-            app_emit(app, APP_EVENT_PREVIEW_STALE);
+    // SAFETY: the application's data (step 6)
+    unsafe {
+        if git_changed {
+            git_tab_reload(app); // .git changed: commits may have been added
+        } else if dir_changed {
+            git_tab_update(app, (*app).base_dir);
         }
     }
-    gffi::G_SOURCE_REMOVE
+    // SAFETY: the application's data (step 6)
+    let file_dirty = unsafe { std::mem::replace(&mut (*app).file_dirty, FALSE) != FALSE };
+    if file_dirty {
+        let Some(shown) = preview_path(app) else { return };
+        // Do not overwrite preview if the viewed file is an open buffer being
+        // edited, nor when its editor tab keeps it (tab menu: Update Preview
+        // unchecked)
+        let mut keep_preview = editor_has(app, &shown, true);
+        if !keep_preview && shown.starts_with(&path_bytes(&glib::user_config_dir())) {
+            keep_preview = editor_has(app, &shown, false);
+        }
+        if !keep_preview {
+            emit(app, APP_EVENT_PREVIEW_STALE);
+        }
+    }
 }
 
 /// Run the debounced refresh of pending dir/file/git changes
@@ -143,251 +147,196 @@ unsafe extern "C" fn deferred_refresh(data: *mut c_void) -> Gboolean {
 /// # Safety
 /// `app` the application.
 pub unsafe extern "C" fn schedule_refresh(app: *mut AppData) {
-    let w = watch_get(app);
-    if w.refresh_source == 0 {
-        w.refresh_source = gffi::g_timeout_add(150, Some(deferred_refresh), app.cast());
+    refresh_soon(app);
+}
+
+fn refresh_soon(app: *mut AppData) {
+    let mut w = watch_get(app).borrow_mut();
+    if w.refresh_source.is_none() {
+        w.refresh_source = Some(glib::timeout_add_local_once(std::time::Duration::from_millis(150), move || {
+            deferred_refresh(app)
+        }));
     }
 }
 
-unsafe fn file_path(file: *mut gio::GFile) -> Option<Vec<u8>> {
-    crate::glib::take(gio::g_file_get_path(file))
+fn file_path(file: &gio::File) -> Option<Vec<u8>> {
+    file.path().map(|p| path_bytes(&p).into_owned())
+}
+
+fn file_name(file: &gio::File) -> Option<Vec<u8>> {
+    file.basename().map(|p| path_bytes(&p).into_owned())
 }
 
 fn in_git(path: &[u8]) -> bool {
     path.windows(6).any(|w| w == b"/.git/") || path.ends_with(b"/.git")
 }
 
-type ChangedHandler = unsafe extern "C" fn(*mut gio::GFileMonitor, *mut gio::GFile, *mut gio::GFile, c_int, *mut c_void);
-
-unsafe fn connect_changed(mon: *mut gio::GFileMonitor, handler: ChangedHandler, app: *mut AppData) {
-    gobject::g_signal_connect_data(mon.cast(), c"changed".as_ptr(),
-                                   Some(std::mem::transmute::<ChangedHandler, unsafe extern "C" fn()>(handler)),
-                                   app.cast(), None, 0);
-}
-
-unsafe extern "C" fn on_dir_changed(_monitor: *mut gio::GFileMonitor, file: *mut gio::GFile, _other: *mut gio::GFile,
-                                    event_type: c_int, data: *mut c_void) {
-    let app = data as *mut AppData;
-
+fn on_dir_changed(app: *mut AppData, file: &gio::File, event: gio::FileMonitorEvent) {
+    use gio::FileMonitorEvent as E;
     // Ignore events for .git directory, git internals, and temporary lock/swap files
-    if !file.is_null() {
-        if let Some(name) = crate::glib::take(gio::g_file_get_basename(file)) {
-            if name == b".git" || name.ends_with(b".lock") || name.ends_with(b".tmp") || name.ends_with(b"~") {
-                return;
-            }
-        }
-        if file_path(file).is_some_and(|p| in_git(&p)) {
+    if let Some(name) = file_name(file) {
+        if name == b".git" || name.ends_with(b".lock") || name.ends_with(b".tmp") || name.ends_with(b"~") {
             return;
         }
     }
-
-    match event_type {
-        gio::G_FILE_MONITOR_EVENT_CREATED
-        | gio::G_FILE_MONITOR_EVENT_DELETED
-        | gio::G_FILE_MONITOR_EVENT_MOVED
-        | gio::G_FILE_MONITOR_EVENT_RENAMED
-        | gio::G_FILE_MONITOR_EVENT_MOVED_IN
-        | gio::G_FILE_MONITOR_EVENT_MOVED_OUT => {
-            watch_get(app).dir_dirty = true;
-            schedule_refresh(app);
+    let path = file_path(file);
+    if path.as_deref().is_some_and(in_git) {
+        return;
+    }
+    match event {
+        E::Created | E::Deleted | E::Moved | E::Renamed | E::MovedIn | E::MovedOut => {
+            watch_get(app).borrow_mut().dir_dirty = true;
+            refresh_soon(app);
         }
-        gio::G_FILE_MONITOR_EVENT_CHANGED
-        | gio::G_FILE_MONITOR_EVENT_CHANGES_DONE_HINT
-        | gio::G_FILE_MONITOR_EVENT_ATTRIBUTE_CHANGED => {
-            watch_get(app).git_dirty = true;
-            if !file.is_null() && !preview_state_path(app).is_null() {
-                let p = gio::g_file_get_path(file);
-                if !p.is_null() && gffi::g_strcmp0(p, preview_state_path(app)) == 0 {
-                    (*app).file_dirty = TRUE;
-                }
-                gffi::g_free(p.cast());
+        E::Changed | E::ChangesDoneHint | E::AttributeChanged => {
+            watch_get(app).borrow_mut().git_dirty = true;
+            if path.is_some() && path == preview_path(app) {
+                set_file_dirty(app);
             }
-            schedule_refresh(app);
+            refresh_soon(app);
         }
         _ => {}
     }
 }
 
-unsafe extern "C" fn on_file_changed(_monitor: *mut gio::GFileMonitor, file: *mut gio::GFile, _other: *mut gio::GFile,
-                                     event_type: c_int, data: *mut c_void) {
-    let app = data as *mut AppData;
-    if !file.is_null() && file_path(file).is_some_and(|p| in_git(&p)) {
+fn on_file_changed(app: *mut AppData, file: &gio::File, event: gio::FileMonitorEvent) {
+    use gio::FileMonitorEvent as E;
+    if file_path(file).is_some_and(|p| in_git(&p)) {
         return;
     }
-    match event_type {
-        gio::G_FILE_MONITOR_EVENT_CHANGED
-        | gio::G_FILE_MONITOR_EVENT_CHANGES_DONE_HINT
-        | gio::G_FILE_MONITOR_EVENT_DELETED => {
-            (*app).file_dirty = TRUE;
-            watch_get(app).git_dirty = true;
-            schedule_refresh(app);
-        }
-        _ => {}
+    if matches!(event, E::Changed | E::ChangesDoneHint | E::Deleted) {
+        set_file_dirty(app);
+        watch_get(app).borrow_mut().git_dirty = true;
+        refresh_soon(app);
     }
 }
 
-unsafe extern "C" fn on_git_dir_changed(_monitor: *mut gio::GFileMonitor, file: *mut gio::GFile,
-                                        _other: *mut gio::GFile, event_type: c_int, data: *mut c_void) {
-    let app = data as *mut AppData;
-    if app.is_null() {
+fn on_git_dir_changed(app: *mut AppData, file: &gio::File, event: gio::FileMonitorEvent) {
+    use gio::FileMonitorEvent as E;
+    // Ignore temporary lock files created and destroyed during git commands
+    if file_name(file).is_some_and(|n| n.ends_with(b".lock")) {
         return;
     }
-    if !file.is_null() {
-        // Ignore temporary lock files created and destroyed during git commands
-        if crate::glib::take(gio::g_file_get_basename(file)).is_some_and(|n| n.ends_with(b".lock")) {
-            return;
-        }
-        // A new remote (first push or fetch) or refs folder: watch it too
-        if event_type == gio::G_FILE_MONITOR_EVENT_CREATED || event_type == gio::G_FILE_MONITOR_EVENT_MOVED_IN {
-            let path = gio::g_file_get_path(file);
-            if !path.is_null() && !libc::strstr(path, c"/refs".as_ptr()).is_null()
-                && gffi::g_file_test(path, gffi::G_FILE_TEST_IS_DIR) != FALSE
-            {
-                watch_get(app).git_refs_stale = true;
+    // A new remote (first push or fetch) or refs folder: watch it too
+    if event == E::Created || event == E::MovedIn {
+        if let Some(path) = file_path(file) {
+            if path.windows(5).any(|w| w == b"/refs") && path_from_bytes(&path).is_dir() {
+                watch_get(app).borrow_mut().git_refs_stale = true;
             }
-            gffi::g_free(path.cast());
         }
     }
-    watch_get(app).git_dirty = true;
-    schedule_refresh(app);
+    watch_get(app).borrow_mut().git_dirty = true;
+    refresh_soon(app);
 }
 
-unsafe fn monitor_dir(path: *const c_char) -> *mut gio::GFileMonitor {
-    let gf = gio::g_file_new_for_path(path);
-    let mut err: *mut gffi::GError = null_mut();
-    let mut mon = gio::g_file_monitor_directory(gf, gio::G_FILE_MONITOR_NONE, null_mut(), &mut err);
-    if !err.is_null() {
-        gffi::g_error_free(err);
-        mon = null_mut();
+type Handler = fn(*mut AppData, &gio::File, gio::FileMonitorEvent);
+
+fn connect_changed(mon: &gio::FileMonitor, handler: Handler, app: *mut AppData) {
+    mon.connect_changed(move |_, file, _, event| handler(app, file, event));
+}
+
+fn monitor_dir(path: &[u8]) -> Option<gio::FileMonitor> {
+    gio::File::for_path(path_from_bytes(path)).monitor_directory(gio::FileMonitorFlags::NONE, gio::Cancellable::NONE).ok()
+}
+
+fn watch_git_subdir(app: *mut AppData, git_dir: &[u8], sub: &[u8]) -> Option<gio::FileMonitor> {
+    let path = crate::glib::build_filename(git_dir, sub);
+    if !path_from_bytes(&path).is_dir() {
+        return None;
     }
-    gobject::g_object_unref(gf.cast());
-    mon
+    let mon = monitor_dir(&path)?;
+    connect_changed(&mon, on_git_dir_changed, app);
+    Some(mon)
 }
 
-unsafe fn watch_git_subdir(app: *mut AppData, git_dir: *const c_char, sub: *const c_char) -> *mut gio::GFileMonitor {
-    let path = gffi::g_build_filename(git_dir, sub, null::<c_char>());
-    let mut mon = null_mut();
-    if gffi::g_file_test(path, gffi::G_FILE_TEST_IS_DIR) != FALSE {
-        mon = monitor_dir(path);
-        if !mon.is_null() {
-            connect_changed(mon, on_git_dir_changed, app);
-        }
-    }
-    gffi::g_free(path.cast());
-    mon
-}
-
-unsafe extern "C" fn cancel_ref_monitor(data: *mut c_void) {
-    gio::g_file_monitor_cancel(data.cast());
-    gobject::g_object_unref(data.cast());
-}
-
-unsafe fn add_git_ref_monitor(app: *mut AppData, w: &mut FsWatch, git_dir: *const c_char, sub: *const c_char) {
-    let mon = watch_git_subdir(app, git_dir, sub);
-    if !mon.is_null() {
-        gffi::g_ptr_array_add(w.git_ref_monitors, mon.cast());
-    }
-}
-
-unsafe fn clear_ref_monitors(w: &mut FsWatch) {
-    let a = std::mem::replace(&mut w.git_ref_monitors, null_mut());
-    if !a.is_null() {
-        gffi::g_ptr_array_unref(a);
+fn clear_ref_monitors(w: &mut FsWatch) {
+    for m in w.git_ref_monitors.drain(..) {
+        m.cancel();
     }
 }
 
 /// A push only rewrites refs/remotes/<remote>/<branch>, a fetch too: watch every
 /// remote's folder, not only the local branches and tags.
-unsafe fn arm_git_ref_monitors(app: *mut AppData, w: &mut FsWatch) {
-    clear_ref_monitors(w);
-    if w.git_monitored_path.is_null() {
-        return;
-    }
-    w.git_ref_monitors = gffi::g_ptr_array_new_with_free_func(Some(cancel_ref_monitor));
-    let git_dir = w.git_monitored_path;
-    add_git_ref_monitor(app, w, git_dir, c"refs".as_ptr());
-    add_git_ref_monitor(app, w, git_dir, c"refs/heads".as_ptr());
-    add_git_ref_monitor(app, w, git_dir, c"refs/tags".as_ptr());
-    add_git_ref_monitor(app, w, git_dir, c"refs/remotes".as_ptr());
-    let remotes = gffi::g_build_filename(git_dir, c"refs".as_ptr(), c"remotes".as_ptr(), null::<c_char>());
-    let dir = gffi::g_dir_open(remotes, 0, null_mut());
-    if !dir.is_null() {
-        loop {
-            let name = gffi::g_dir_read_name(dir);
-            if name.is_null() {
-                break;
-            }
-            let sub = gffi::g_build_filename(c"refs".as_ptr(), c"remotes".as_ptr(), name, null::<c_char>());
-            add_git_ref_monitor(app, w, git_dir, sub);
-            gffi::g_free(sub.cast());
+fn arm_git_ref_monitors(app: *mut AppData) {
+    let git_dir = {
+        let mut w = watch_get(app).borrow_mut();
+        clear_ref_monitors(&mut w);
+        w.git_monitored_path.clone()
+    };
+    let Some(git_dir) = git_dir else { return };
+    let mut subs: Vec<Vec<u8>> = [&b"refs"[..], b"refs/heads", b"refs/tags", b"refs/remotes"]
+        .iter().map(|s| s.to_vec()).collect();
+    let remotes = crate::glib::build_filename(&crate::glib::build_filename(&git_dir, b"refs"), b"remotes");
+    if let Ok(dir) = std::fs::read_dir(path_from_bytes(&remotes)) {
+        for entry in dir.flatten() {
+            let name = entry.file_name();
+            let sub = crate::glib::build_filename(b"refs", b"remotes");
+            subs.push(crate::glib::build_filename(&sub, &path_bytes(std::path::Path::new(&name))));
         }
-        gffi::g_dir_close(dir);
     }
-    gffi::g_free(remotes.cast());
+    let monitors: Vec<gio::FileMonitor> = subs.iter().filter_map(|sub| watch_git_subdir(app, &git_dir, sub)).collect();
+    watch_get(app).borrow_mut().git_ref_monitors = monitors;
 }
 
-unsafe fn stop_git_monitor(w: &mut FsWatch) {
-    cancel_monitor(&mut w.git_monitor);
+fn stop_git_monitor(w: &mut FsWatch) {
+    cancel_monitor(w.git_monitor.take());
     clear_ref_monitors(w);
     w.git_refs_stale = false;
-    gffi::g_free(w.git_monitored_path.cast());
-    w.git_monitored_path = null_mut();
+    w.git_monitored_path = None;
 }
 
-unsafe fn sync_git_monitor(app: *mut AppData) {
-    if app.is_null() {
+fn sync_git_monitor(app: *mut AppData) {
+    // SAFETY: the application's data (step 6): base_dir NULL or a C string
+    let base = unsafe { crate::glib::cstr((*app).base_dir).map(<[u8]>::to_vec) };
+    let git_dir = base.and_then(|b| find_git_root(&b)).and_then(|root| git_resolve_dir(&root));
+    let cell = watch_get(app);
+    let Some(git_dir) = git_dir else {
+        stop_git_monitor(&mut cell.borrow_mut());
         return;
-    }
-    let w = watch_get(app);
-    let git_root = if (*app).base_dir.is_null() { null_mut() } else { find_git_root(crate::glib::cstr((*app).base_dir).unwrap_or_default()).map_or(std::ptr::null_mut(), |r| crate::glib::strdup(&r)) };
-    let git_dir = if git_root.is_null() { null_mut() } else { git_resolve_dir(crate::glib::cstr(git_root).unwrap_or_default()).map_or(std::ptr::null_mut(), |r| crate::glib::strdup(&r)) };
-    gffi::g_free(git_root.cast());
-    if git_dir.is_null() {
-        stop_git_monitor(w);
-        return;
-    }
-    if !w.git_monitor.is_null() && gffi::g_strcmp0(w.git_monitored_path, git_dir) == 0 {
-        gffi::g_free(git_dir.cast());
-        return;
-    }
-    stop_git_monitor(w);
-    w.git_monitored_path = git_dir;
-    w.git_monitor = monitor_dir(git_dir);
-    if !w.git_monitor.is_null() {
-        connect_changed(w.git_monitor, on_git_dir_changed, app);
-    }
-    arm_git_ref_monitors(app, w);
-}
-
-
-unsafe fn add_single_dir_monitor(app: *mut AppData, path: *const c_char) {
-    if app.is_null() || path.is_null() || *path == 0 {
-        return;
-    }
-    let w = watch_get(app);
-    if gffi::g_hash_table_contains(w.dir_monitors, path.cast()) != FALSE
-        || gffi::g_hash_table_contains(w.remote_dirs, path.cast()) != FALSE
+    };
     {
+        let mut w = cell.borrow_mut();
+        if w.git_monitor.is_some() && w.git_monitored_path.as_deref() == Some(git_dir.as_slice()) {
+            return;
+        }
+        stop_git_monitor(&mut w);
+        let mon = monitor_dir(&git_dir);
+        if let Some(mon) = &mon {
+            connect_changed(mon, on_git_dir_changed, app);
+        }
+        w.git_monitor = mon;
+        w.git_monitored_path = Some(git_dir);
+    }
+    arm_git_ref_monitors(app);
+}
+
+fn add_single_dir_monitor(app: *mut AppData, path: &[u8]) {
+    if path.is_empty() {
         return;
     }
-    if vfs_is_remote(crate::glib::cstr(path).unwrap_or_default()) {
+    let cell = watch_get(app);
+    {
+        let w = cell.borrow();
+        if w.dir_monitors.contains_key(path) || w.remote_dirs.contains_key(path) {
+            return;
+        }
+    }
+    if vfs_is_remote(path) {
         // no monitor sees a remote change: its date is polled
         // A remote folder's date changed: an entry came, went or was renamed
-        // SAFETY: the application outlives its watches
-        let watch = vfs_watch_new(crate::glib::cstr(path).unwrap_or_default(), Box::new(move || unsafe {
-            watch_get(app).dir_dirty = true;
-            schedule_refresh(app);
+        let watch = vfs_watch_new(path, Box::new(move || {
+            watch_get(app).borrow_mut().dir_dirty = true;
+            refresh_soon(app);
         }));
-        gffi::g_hash_table_insert(w.remote_dirs, gffi::g_strdup(path).cast(), Box::into_raw(Box::new(watch)).cast());
+        cell.borrow_mut().remote_dirs.insert(path.to_vec(), watch);
         return;
     }
-    if gffi::g_file_test(path, gffi::G_FILE_TEST_IS_DIR) == FALSE {
+    if !path_from_bytes(path).is_dir() {
         return;
     }
-    let mon = monitor_dir(path);
-    if !mon.is_null() {
-        connect_changed(mon, on_dir_changed, app);
-        gffi::g_hash_table_insert(w.dir_monitors, gffi::g_strdup(path).cast(), mon.cast());
+    if let Some(mon) = monitor_dir(path) {
+        connect_changed(&mon, on_dir_changed, app);
+        cell.borrow_mut().dir_monitors.insert(path.to_vec(), mon);
     }
 }
 
@@ -399,23 +348,19 @@ pub unsafe extern "C" fn fs_watch_free(app: *mut AppData) {
     if app.is_null() || (*app).fs_watch.is_null() {
         return;
     }
-    let w = &mut *((*app).fs_watch as *mut FsWatch);
-    if w.refresh_source != 0 {
-        gffi::g_source_remove(w.refresh_source);
-        w.refresh_source = 0;
-    }
-    stop_git_monitor(w);
-    cancel_monitor(&mut w.file_monitor);
-    w.remote_file = None;
-    gffi::g_hash_table_destroy(w.remote_dirs);
-    for (_, value) in crate::glib::hash_table_pairs(w.dir_monitors.cast()) {
-        if !value.is_null() {
-            gio::g_file_monitor_cancel(value.cast());
-        }
-    }
-    gffi::g_hash_table_destroy(w.dir_monitors);
-    drop(Box::from_raw((*app).fs_watch as *mut FsWatch));
+    let cell = Box::from_raw((*app).fs_watch as *mut RefCell<FsWatch>);
     (*app).fs_watch = null_mut();
+    let mut w = cell.into_inner();
+    if let Some(id) = w.refresh_source.take() {
+        id.remove();
+    }
+    stop_git_monitor(&mut w);
+    cancel_monitor(w.file_monitor.take());
+    w.remote_file = None;
+    w.remote_dirs.clear();
+    for (_, m) in w.dir_monitors.drain() {
+        m.cancel();
+    }
 }
 
 /// Rescan the git status soon, as if .git had changed (window focused again)
@@ -423,8 +368,8 @@ pub unsafe extern "C" fn fs_watch_free(app: *mut AppData) {
 /// # Safety
 /// `app` the application.
 pub unsafe extern "C" fn fs_watch_git_changed(app: *mut AppData) {
-    watch_get(app).git_dirty = true;
-    schedule_refresh(app);
+    watch_get(app).borrow_mut().git_dirty = true;
+    refresh_soon(app);
 }
 
 /// Drop a pending directory event (the explorer reloads the listing anyway)
@@ -432,11 +377,38 @@ pub unsafe extern "C" fn fs_watch_git_changed(app: *mut AppData) {
 /// # Safety
 /// `app` the application.
 pub unsafe extern "C" fn fs_watch_forget_dir_changes(app: *mut AppData) {
-    watch_get(app).dir_dirty = false;
+    watch_get(app).borrow_mut().dir_dirty = false;
 }
 
-unsafe fn is_dir_or_remote(p: *const c_char) -> bool {
-    vfs_is_remote(crate::glib::cstr(p).unwrap_or_default()) || gffi::g_file_test(p, gffi::G_FILE_TEST_IS_DIR) != FALSE
+fn is_dir_or_remote(p: &[u8]) -> bool {
+    vfs_is_remote(p) || path_from_bytes(p).is_dir()
+}
+
+/// The expanded directories (app->expanded_paths) still there; the others
+/// are pruned from it
+fn expanded_dirs(app: *mut AppData) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    // SAFETY: the application's data (step 6): expanded_paths NULL or a
+    // GHashTable of C strings, changed only by this iteration
+    unsafe {
+        let table = (*app).expanded_paths;
+        if table.is_null() {
+            return out;
+        }
+        let mut iter: glib::ffi::GHashTableIter = std::mem::zeroed();
+        glib::ffi::g_hash_table_iter_init(&mut iter, table.cast());
+        let mut key: glib::ffi::gpointer = null_mut();
+        while glib::ffi::g_hash_table_iter_next(&mut iter, &mut key, null_mut()) != FALSE {
+            let p = crate::glib::cstr(key as *const c_char).unwrap_or_default();
+            if is_dir_or_remote(p) {
+                out.push(p.to_vec());
+            } else {
+                // Prune non-existent directory path from expanded_paths
+                glib::ffi::g_hash_table_iter_remove(&mut iter);
+            }
+        }
+    }
+    out
 }
 
 /// Watch base_dir and every expanded directory (app->expanded_paths)
@@ -447,60 +419,45 @@ pub unsafe extern "C" fn sync_directory_monitors(app: *mut AppData) {
     if app.is_null() {
         return;
     }
-    let w = watch_get(app);
-
     // Collect all paths that should currently be monitored:
     // base_dir and all existing expanded subdirectories
-    let needed = gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free), None);
+    let mut needed: Vec<Vec<u8>> = Vec::new();
     // A remote folder is taken as there: no wait per folder (its watch tells)
-    if !(*app).base_dir.is_null() && is_dir_or_remote((*app).base_dir) {
-        gffi::g_hash_table_add(needed, gffi::g_strdup((*app).base_dir).cast());
+    if let Some(base) = crate::glib::cstr((*app).base_dir).filter(|b| is_dir_or_remote(b)) {
+        needed.push(base.to_vec());
     }
-
-    if !(*app).expanded_paths.is_null() {
-        let mut iter: gffi::GHashTableIter = std::mem::zeroed();
-        gffi::g_hash_table_iter_init(&mut iter, (*app).expanded_paths.cast());
-        let mut key: *mut c_void = null_mut();
-        while gffi::g_hash_table_iter_next(&mut iter, &mut key, null_mut()) != FALSE {
-            let p = key as *const c_char;
-            if is_dir_or_remote(p) {
-                gffi::g_hash_table_add(needed, gffi::g_strdup(p).cast());
-            } else {
-                // Prune non-existent directory path from expanded_paths
-                gffi::g_hash_table_iter_remove(&mut iter);
-            }
+    for p in expanded_dirs(app) {
+        if !needed.contains(&p) {
+            needed.push(p);
         }
     }
 
     // Remove monitors that are no longer needed
-    let mut miter: gffi::GHashTableIter = std::mem::zeroed();
-    let (mut mkey, mut mvalue): (*mut c_void, *mut c_void) = (null_mut(), null_mut());
-    gffi::g_hash_table_iter_init(&mut miter, w.dir_monitors);
-    while gffi::g_hash_table_iter_next(&mut miter, &mut mkey, &mut mvalue) != FALSE {
-        if gffi::g_hash_table_contains(needed, mkey) == FALSE {
-            if !mvalue.is_null() {
-                gio::g_file_monitor_cancel(mvalue.cast());
+    let (gone, _remote_gone) = {
+        let mut w = watch_get(app).borrow_mut();
+        let mut gone = Vec::new();
+        w.dir_monitors.retain(|path, m| {
+            let keep = needed.contains(path);
+            if !keep {
+                gone.push(m.clone());
             }
-            gffi::g_hash_table_iter_remove(&mut miter);
+            keep
+        });
+        let mut remote_gone = Vec::new();
+        let paths: Vec<Vec<u8>> = w.remote_dirs.keys().filter(|p| !needed.contains(p)).cloned().collect();
+        for p in paths {
+            remote_gone.extend(w.remote_dirs.remove(&p));
         }
-    }
-
-    gffi::g_hash_table_iter_init(&mut miter, w.remote_dirs);
-    while gffi::g_hash_table_iter_next(&mut miter, &mut mkey, null_mut()) != FALSE {
-        if gffi::g_hash_table_contains(needed, mkey) == FALSE {
-            gffi::g_hash_table_iter_remove(&mut miter);
-        }
+        (gone, remote_gone)
+    };
+    for m in gone {
+        m.cancel();
     }
 
     // Add monitors for any needed paths not yet monitored
-    let mut niter: gffi::GHashTableIter = std::mem::zeroed();
-    let mut nkey: *mut c_void = null_mut();
-    gffi::g_hash_table_iter_init(&mut niter, needed);
-    while gffi::g_hash_table_iter_next(&mut niter, &mut nkey, null_mut()) != FALSE {
-        add_single_dir_monitor(app, nkey as *const c_char);
+    for p in &needed {
+        add_single_dir_monitor(app, p);
     }
-
-    gffi::g_hash_table_destroy(needed);
     sync_git_monitor(app);
 }
 
@@ -515,25 +472,23 @@ pub unsafe extern "C" fn monitor_directory(app: *mut AppData) {
 /// # Safety
 /// `app` the application, `path` NULL or a C string.
 pub unsafe extern "C" fn monitor_file(app: *mut AppData, path: *const c_char) {
-    let w = watch_get(app);
-    cancel_monitor(&mut w.file_monitor);
-    w.remote_file = None;
-    if !path.is_null() && vfs_is_remote(crate::glib::cstr(path).unwrap_or_default()) {
-        // SAFETY: the application outlives its watches
-        w.remote_file = Some(vfs_watch_new(crate::glib::cstr(path).unwrap_or_default(), Box::new(move || unsafe {
-            (*app).file_dirty = TRUE;
-            schedule_refresh(app);
-        })));
-    } else if !path.is_null() {
-        let f = gio::g_file_new_for_path(path);
-        let mut err: *mut gffi::GError = null_mut();
-        w.file_monitor = gio::g_file_monitor(f, gio::G_FILE_MONITOR_NONE, null_mut(), &mut err);
-        if !err.is_null() {
-            gffi::g_error_free(err);
-            w.file_monitor = null_mut();
-        } else {
-            connect_changed(w.file_monitor, on_file_changed, app);
-        }
-        gobject::g_object_unref(f.cast());
+    let path = crate::glib::cstr(path);
+    let (old, old_remote) = {
+        let mut w = watch_get(app).borrow_mut();
+        (w.file_monitor.take(), w.remote_file.take())
+    };
+    cancel_monitor(old);
+    drop(old_remote);
+    let Some(path) = path else { return };
+    if vfs_is_remote(path) {
+        let watch = vfs_watch_new(path, Box::new(move || {
+            set_file_dirty(app);
+            refresh_soon(app);
+        }));
+        watch_get(app).borrow_mut().remote_file = Some(watch);
+    } else if let Ok(mon) = gio::File::for_path(path_from_bytes(path)).monitor(gio::FileMonitorFlags::NONE,
+                                                                                gio::Cancellable::NONE) {
+        connect_changed(&mon, on_file_changed, app);
+        watch_get(app).borrow_mut().file_monitor = Some(mon);
     }
 }
