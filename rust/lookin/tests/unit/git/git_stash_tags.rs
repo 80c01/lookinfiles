@@ -2,11 +2,10 @@
 //! repositories, tags and stashes are made with libgit2 (no git program
 //! needed).
 
-use crate::support::{borrowed, cstr, tmp_dir, Suite};
+use crate::support::{tmp_dir, Suite};
 use lookin::git::git_stash_tags::*;
-use std::ffi::{c_char, c_int, c_uint, c_void, CString};
-use std::path::PathBuf;
-use std::ptr::{null, null_mut};
+use std::ffi::CString;
+use std::path::{Path, PathBuf};
 
 pub const SUITE: Suite = Suite {
     name: "git_stash_tags",
@@ -15,61 +14,12 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// libgit2 (git2.h); a git_oid in a buffer large enough for any hash
-type Oid = [u8; 64];
-/// GIT_OBJECT_COMMIT (git2/types.h)
-const GIT_OBJECT_COMMIT: c_int = 1;
-/// GIT_STASH_DEFAULT, GIT_STASH_INCLUDE_UNTRACKED (git2/stash.h)
-const GIT_STASH_DEFAULT: c_uint = 0;
-const GIT_STASH_INCLUDE_UNTRACKED: c_uint = 1 << 1;
-extern "C" {
-    fn git_libgit2_init() -> c_int;
-    fn git_libgit2_shutdown() -> c_int;
-    fn git_repository_init(out: *mut *mut c_void, path: *const c_char, is_bare: c_uint) -> c_int;
-    fn git_repository_free(repo: *mut c_void);
-    fn git_repository_index(out: *mut *mut c_void, repo: *mut c_void) -> c_int;
-    fn git_index_add_bypath(index: *mut c_void, path: *const c_char) -> c_int;
-    fn git_index_write(index: *mut c_void) -> c_int;
-    fn git_index_write_tree(out: *mut Oid, index: *mut c_void) -> c_int;
-    fn git_index_free(index: *mut c_void);
-    fn git_tree_lookup(out: *mut *mut c_void, repo: *mut c_void, id: *const Oid) -> c_int;
-    fn git_tree_free(tree: *mut c_void);
-    fn git_signature_new(out: *mut *mut c_void, name: *const c_char, email: *const c_char, time: i64, offset: c_int) -> c_int;
-    fn git_signature_free(sig: *mut c_void);
-    fn git_revparse_single(out: *mut *mut c_void, repo: *mut c_void, spec: *const c_char) -> c_int;
-    fn git_object_lookup(out: *mut *mut c_void, repo: *mut c_void, id: *const Oid, kind: c_int) -> c_int;
-    fn git_object_free(obj: *mut c_void);
-    fn git_tag_create_lightweight(out: *mut Oid, repo: *mut c_void, name: *const c_char, target: *const c_void, force: c_int) -> c_int;
-    fn git_tag_create(
-        out: *mut Oid,
-        repo: *mut c_void,
-        name: *const c_char,
-        target: *const c_void,
-        tagger: *const c_void,
-        message: *const c_char,
-        force: c_int,
-    ) -> c_int;
-    fn git_oid_tostr_s(id: *const Oid) -> *mut c_char;
-    fn git_stash_save(out: *mut Oid, repo: *mut c_void, stasher: *const c_void, message: *const c_char, flags: c_uint) -> c_int;
-    #[allow(clippy::too_many_arguments)]
-    fn git_commit_create(
-        id: *mut Oid,
-        repo: *mut c_void,
-        update_ref: *const c_char,
-        author: *const c_void,
-        committer: *const c_void,
-        encoding: *const c_char,
-        message: *const c_char,
-        tree: *const c_void,
-        parent_count: usize,
-        parents: *const *const c_void,
-    ) -> c_int;
-}
+type Oid = git2::Oid;
 
 struct Fixture {
     /// the work tree
     dir: PathBuf,
-    repo: *mut c_void,
+    repo: git2::Repository,
 }
 
 impl Fixture {
@@ -83,61 +33,40 @@ fn put(fx: &Fixture, rel: &str, text: &str) {
 }
 
 fn stage(fx: &Fixture, rel: &str) {
-    let r = cstr(rel);
-    // SAFETY: the fixture's repository; the index freed here
-    unsafe {
-        let mut index = null_mut();
-        assert_eq!(git_repository_index(&mut index, fx.repo), 0);
-        assert_eq!(git_index_add_bypath(index, r.as_ptr()), 0);
-        assert_eq!(git_index_write(index), 0);
-        git_index_free(index);
-    }
+    let mut index = fx.repo.index().unwrap();
+    index.add_path(Path::new(rel)).unwrap();
+    index.write().unwrap();
+}
+
+fn sig(name: &str, email: &str, time: i64, offset: i32) -> git2::Signature<'static> {
+    git2::Signature::new(name, email, &git2::Time::new(time, offset)).unwrap()
 }
 
 /// Commit the index on HEAD at time, with message; its id in *id
 fn commit(fx: &Fixture, time: i64, message: &str, id: &mut Oid) {
-    let m = cstr(message);
-    // SAFETY: the fixture's repository; the objects made are freed here
-    unsafe {
-        let (mut index, mut tree, mut sig, mut parent) = (null_mut(), null_mut(), null_mut(), null_mut());
-        let mut tree_id: Oid = [0; 64];
-        assert_eq!(git_repository_index(&mut index, fx.repo), 0);
-        assert_eq!(git_index_write_tree(&mut tree_id, index), 0);
-        assert_eq!(git_tree_lookup(&mut tree, fx.repo, &tree_id), 0);
-        assert_eq!(git_signature_new(&mut sig, c"Test".as_ptr(), c"test@example.com".as_ptr(), time, 0), 0);
-        let n = if git_revparse_single(&mut parent, fx.repo, c"HEAD".as_ptr()) == 0 { 1 } else { 0 };
-        let parents = [parent as *const c_void];
-        assert_eq!(git_commit_create(id, fx.repo, c"HEAD".as_ptr(), sig, sig, null(), m.as_ptr(), tree, n, parents.as_ptr()), 0);
-        git_object_free(parent);
-        git_signature_free(sig);
-        git_tree_free(tree);
-        git_index_free(index);
-    }
+    let repo = &fx.repo;
+    let tree = repo.find_tree(repo.index().unwrap().write_tree().unwrap()).unwrap();
+    let sig = sig("Test", "test@example.com", time, 0);
+    let parent = repo.revparse_single("HEAD").ok().map(|p| p.peel_to_commit().unwrap());
+    let parents: Vec<&git2::Commit> = parent.iter().collect();
+    *id = repo.commit(Some("HEAD"), &sig, &sig, message, &tree, &parents).unwrap();
 }
 
 fn fixture_setup() -> Fixture {
-    // SAFETY: libgit2 initialized for the case
-    unsafe { git_libgit2_init() };
     let tmp = tmp_dir("git_stash_tags_test_XXXXXX");
     let dir = std::fs::canonicalize(&tmp).unwrap();
-    let d = cstr(dir.to_str().unwrap());
-    let mut repo = null_mut();
-    // SAFETY: a location, a C string
-    assert_eq!(unsafe { git_repository_init(&mut repo, d.as_ptr(), 0) }, 0);
+    let repo = git2::Repository::init(&dir).unwrap();
     Fixture { dir, repo }
 }
 
 fn fixture_teardown(fx: Fixture) {
-    // SAFETY: the fixture's repository, not used after
-    unsafe { git_repository_free(fx.repo) };
-    let _ = std::fs::remove_dir_all(&fx.dir);
-    // SAFETY: the init of fixture_setup()
-    unsafe { git_libgit2_shutdown() };
+    let Fixture { dir, repo } = fx;
+    drop(repo);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 fn oid_str(id: &Oid) -> String {
-    // SAFETY: an id; the string is libgit2's thread buffer, copied at once
-    unsafe { borrowed(git_oid_tostr_s(id)) }.unwrap().to_string()
+    id.to_string()
 }
 
 fn text(p: Option<&CString>) -> Option<&str> {
@@ -159,7 +88,7 @@ fn show_tag(root: &[u8], name: &str) -> Option<String> {
 /// Two commits: the first tagged lightly, the second with an annotated tag
 fn tags() {
     let fx = fixture_setup();
-    let (mut first, mut second, mut tag_id): (Oid, Oid, Oid) = ([0; 64], [0; 64], [0; 64]);
+    let (mut first, mut second) = (Oid::zero(), Oid::zero());
     put(&fx, "a.txt", "one\n");
     stage(&fx, "a.txt");
     commit(&fx, 1700000000, "First commit\n\nWith a body\n", &mut first);
@@ -167,18 +96,12 @@ fn tags() {
     stage(&fx, "a.txt");
     commit(&fx, 1700001000, "Second commit\n", &mut second);
 
-    // SAFETY: the fixture's repository; the objects made are freed here
-    unsafe {
-        let mut obj = null_mut();
-        assert_eq!(git_object_lookup(&mut obj, fx.repo, &first, GIT_OBJECT_COMMIT), 0);
-        assert_eq!(git_tag_create_lightweight(&mut tag_id, fx.repo, c"v0.1".as_ptr(), obj, 0), 0);
-        git_object_free(obj);
-        let mut sig = null_mut();
-        assert_eq!(git_signature_new(&mut sig, c"Tagger".as_ptr(), c"tagger@example.com".as_ptr(), 1700002000, 60), 0);
-        assert_eq!(git_object_lookup(&mut obj, fx.repo, &second, GIT_OBJECT_COMMIT), 0);
-        assert_eq!(git_tag_create(&mut tag_id, fx.repo, c"v1.0".as_ptr(), obj, sig, c"Release 1.0\n\nNotes\n".as_ptr(), 0), 0);
-        git_object_free(obj);
-        git_signature_free(sig);
+    {
+        let obj = fx.repo.find_object(first, Some(git2::ObjectType::Commit)).unwrap();
+        fx.repo.tag_lightweight("v0.1", &obj, false).unwrap();
+        let tagger = sig("Tagger", "tagger@example.com", 1700002000, 60);
+        let obj = fx.repo.find_object(second, Some(git2::ObjectType::Commit)).unwrap();
+        fx.repo.tag("v1.0", &obj, &tagger, "Release 1.0\n\nNotes\n", false).unwrap();
     }
 
     let root = fx.root();
@@ -222,23 +145,18 @@ fn show_stash(root: &[u8], s: &GitStashInfo) -> Option<String> {
 
 /// Two stashes, the newest with untracked files
 fn stashes() {
-    let fx = fixture_setup();
-    let mut id: Oid = [0; 64];
+    let mut fx = fixture_setup();
+    let mut id = Oid::zero();
     put(&fx, "a.txt", "one\n");
     stage(&fx, "a.txt");
     commit(&fx, 1700000000, "Base\n", &mut id);
 
-    // SAFETY: the fixture's repository; the signature freed here
-    unsafe {
-        let mut sig = null_mut();
-        assert_eq!(git_signature_new(&mut sig, c"Test".as_ptr(), c"test@example.com".as_ptr(), 1700003000, 0), 0);
-        put(&fx, "a.txt", "changed\n");
-        assert_eq!(git_stash_save(&mut id, fx.repo, sig, c"first try".as_ptr(), GIT_STASH_DEFAULT), 0);
-        put(&fx, "a.txt", "again\n");
-        put(&fx, "new.txt", "brand new\n");
-        assert_eq!(git_stash_save(&mut id, fx.repo, sig, c"second try".as_ptr(), GIT_STASH_INCLUDE_UNTRACKED), 0);
-        git_signature_free(sig);
-    }
+    let stasher = sig("Test", "test@example.com", 1700003000, 0);
+    put(&fx, "a.txt", "changed\n");
+    fx.repo.stash_save(&stasher, "first try", Some(git2::StashFlags::DEFAULT)).unwrap();
+    put(&fx, "a.txt", "again\n");
+    put(&fx, "new.txt", "brand new\n");
+    id = fx.repo.stash_save(&stasher, "second try", Some(git2::StashFlags::INCLUDE_UNTRACKED)).unwrap();
 
     let root = fx.root();
     let stashes = read_stashes(root);
@@ -270,7 +188,7 @@ fn stashes() {
 /// Nothing stashed or tagged: empty lists
 fn none() {
     let fx = fixture_setup();
-    let mut id: Oid = [0; 64];
+    let mut id = Oid::zero();
     put(&fx, "a.txt", "one\n");
     stage(&fx, "a.txt");
     commit(&fx, 1700000000, "Base\n", &mut id);
