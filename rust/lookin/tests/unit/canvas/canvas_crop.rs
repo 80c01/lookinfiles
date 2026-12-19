@@ -11,7 +11,7 @@ use gtk4::gdk_pixbuf::ffi as px;
 use lookin::canvas::canvas_crop::*;
 use lookin::widgets::dialog::{app_dialog_get_type, app_dialog_response, app_dialog_window_overlay_new};
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_void, CString};
+use std::ffi::{c_char, c_int};
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
 
@@ -42,12 +42,27 @@ fn calls_clear() {
     CALLS.with_borrow_mut(String::clear);
 }
 
-unsafe extern "C" fn on_done(x: f64, y: f64, w: f64, h: f64, data: *mut c_void) {
-    CALLS.with_borrow_mut(|c| c.push_str(&format!("done {x:.6} {y:.6} {w:.6} {h:.6} {};", data as isize)));
+/// Logs "destroy <id>" when dropped with the callback holding it
+struct Guard(isize);
+
+impl Drop for Guard {
+    fn drop(&mut self) {
+        CALLS.with_borrow_mut(|c| c.push_str(&format!("destroy {};", self.0)));
+    }
 }
 
-unsafe extern "C" fn on_destroy(data: *mut c_void) {
-    CALLS.with_borrow_mut(|c| c.push_str(&format!("destroy {};", data as isize)));
+/// A callback logging its rectangle and id, and its drop
+fn on_done(id: isize) -> CanvasCropCallback {
+    let guard = Guard(id);
+    Box::new(move |x, y, w, h| {
+        let guard = &guard; // (the whole guard held, not its field)
+        CALLS.with_borrow_mut(|c| c.push_str(&format!("done {x:.6} {y:.6} {w:.6} {h:.6} {};", guard.0)))
+    })
+}
+
+fn win_of(w: *mut GtkWidget) -> Option<gtk4::Window> {
+    // SAFETY: NULL or a live window
+    (!w.is_null()).then(|| unsafe { glib::translate::from_glib_none(w.cast::<g::GtkWindow>()) })
 }
 
 /// A picture w x h: its left half red, its right half blue, in a folder of
@@ -84,9 +99,12 @@ fn pixel(s: *mut cairo::cairo_surface_t, x: i32, y: i32) -> u32 {
 }
 
 fn draw_img(cr: *mut cairo::cairo_t, path: Option<&str>, x: f64, y: f64, w: f64, h: f64, dw: i32, dh: i32) {
-    let p = path.map(cstr);
-    // SAFETY: NULL or a cairo context, NULL or a C string
-    unsafe { canvas_draw_cropped_image(cr, p.as_ref().map_or(null(), |p| p.as_ptr()), x, y, w, h, dw, dh) };
+    let (Some(path), false) = (path, cr.is_null()) else {
+        return;
+    };
+    // SAFETY: a live cairo context
+    let cr = unsafe { gtk4::cairo::Context::from_raw_none(cr) };
+    canvas_draw_cropped_image(&cr, std::path::Path::new(path), x, y, w, h, dw, dh);
 }
 
 fn draw() {
@@ -174,13 +192,12 @@ fn dialog_type() -> glib::ffi::GType {
 }
 
 fn open_crop(c: &mut Crop, path: &str, x: f64, y: f64, w: f64, h: f64, id: isize) -> bool {
-    let p = cstr(path);
     // SAFETY: GTK started; the window lives until the end of the case
     unsafe {
         if c.win.is_null() {
             c.win = window(app_dialog_window_overlay_new(g::gtk_label_new(c"page".as_ptr())));
         }
-        canvas_crop_dialog_show(c.win.cast(), p.as_ptr(), x, y, w, h, Some(on_done), id as *mut c_void, Some(on_destroy));
+        canvas_crop_dialog_show(win_of(c.win).as_ref(), Some(std::path::Path::new(path)), x, y, w, h, on_done(id));
         let d = find(c.win, dialog_type(), None);
         c.dialog = d;
         if d.is_null() {
@@ -237,16 +254,12 @@ fn dialog() {
     calls_clear();
     let path = picture_new(40, 20);
     let p = path.to_str().unwrap();
-    let pc: CString = cstr(p);
     let mut c = Crop { win: null_mut(), dialog: null_mut(), area: null_mut(), size: null_mut(), drag: null_mut() };
     // No picture, no window: no dialog, the data freed
     assert!(!open_crop(&mut c, "/nonexistent/picture.png", 0.0, 0.0, 1.0, 1.0, 1));
-    // SAFETY: NULL or the window, NULL or a C string
-    unsafe {
-        canvas_crop_dialog_show(null_mut(), pc.as_ptr(), 0.0, 0.0, 1.0, 1.0, Some(on_done), 2 as *mut c_void, Some(on_destroy));
-        canvas_crop_dialog_show(c.win.cast(), null(), 0.0, 0.0, 1.0, 1.0, Some(on_done), 3 as *mut c_void, None);
-    }
-    assert_eq!(calls(), "destroy 1;destroy 2;");
+    canvas_crop_dialog_show(None, Some(&path), 0.0, 0.0, 1.0, 1.0, on_done(2));
+    canvas_crop_dialog_show(win_of(c.win).as_ref(), None, 0.0, 0.0, 1.0, 1.0, on_done(3));
+    assert_eq!(calls(), "destroy 1;destroy 2;destroy 3;");
     calls_clear();
 
     // A frame of a quarter of the picture, its size shown

@@ -528,13 +528,12 @@ fn draw_image(i: &CanvasItem, cr: &gtk::cairo::Context, width: c_int, height: c_
     let Some(dir) = &i.dir else {
         return;
     };
-    let full = crate::glib::cstring(&crate::glib::path_bytes(&dir.join(&i.src)));
+    let full = dir.join(&i.src);
     let cx = if i.crop_w > 0.0 { i.crop_x } else { 0.0 };
     let cy = if i.crop_h > 0.0 { i.crop_y } else { 0.0 };
     let cw = if i.crop_w > 0.0 { i.crop_w } else { 1.0 };
     let ch = if i.crop_h > 0.0 { i.crop_h } else { 1.0 };
-    // SAFETY: the draw function's context, a path
-    unsafe { canvas_draw_cropped_image(cr.to_raw_none().cast(), full.as_ptr(), cx, cy, cw, ch, width, height) };
+    canvas_draw_cropped_image(cr, &full, cx, cy, cw, ch, width, height);
 }
 
 fn add_image(p: *mut CanvasPage, surface: &gtk::Fixed, dir: Option<&std::path::Path>, b: &CanvasBlock,

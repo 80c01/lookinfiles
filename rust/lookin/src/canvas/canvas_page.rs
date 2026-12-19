@@ -1140,10 +1140,9 @@ pub unsafe extern "C" fn canvas_page_new_picture(p: *mut CanvasPage, src: *const
     it
 }
 
-/// user_data: a reference on the picture's frame, so the item stays alive
-/// while the dialog is open; ignored if the picture left the page meanwhile
-unsafe extern "C" fn on_crop_applied(x: f64, y: f64, w: f64, h: f64, user_data: *mut c_void) {
-    let frame = user_data as *mut Widget;
+/// frame: the picture's, held while the dialog is open, so the item stays
+/// alive; ignored if the picture left the page meanwhile
+unsafe fn on_crop_applied(x: f64, y: f64, w: f64, h: f64, frame: *mut Widget) {
     let it = canvas_item_of(frame);
     if it.is_null() || gtk::gtk_widget_get_parent(frame).is_null() {
         return;
@@ -1168,10 +1167,15 @@ pub unsafe extern "C" fn canvas_page_open_crop(p: *mut CanvasPage, it: *mut Canv
     if root.is_null() {
         return;
     }
-    let full = crate::glib::cstring(&crate::glib::path_bytes(&c_path((*p).dir).join(&(*it).src)));
-    canvas_crop_dialog_show(root.cast(), full.as_ptr(), (*it).crop_x, (*it).crop_y, (*it).crop_w, (*it).crop_h,
-                            Some(on_crop_applied), gobject::g_object_ref((*it).frame.cast()).cast(),
-                            Some(unref_object));
+    let full = c_path((*p).dir).join(&(*it).src);
+    let root: gtk4::Root = gtk4::glib::translate::from_glib_none(root);
+    let frame: gtk4::Widget = gtk4::glib::translate::from_glib_none((*it).frame);
+    // SAFETY: the frame, held by the callback, owns the item
+    let on_done = Box::new(move |x, y, w, h| unsafe {
+        on_crop_applied(x, y, w, h, gtk4::glib::object::ObjectType::as_ptr(&frame))
+    });
+    canvas_crop_dialog_show(gtk4::prelude::Cast::downcast_ref::<gtk4::Window>(&root), Some(&full), (*it).crop_x,
+                            (*it).crop_y, (*it).crop_w, (*it).crop_h, on_done);
 }
 
 // --- Tool and properties ---------------------------------------------------
