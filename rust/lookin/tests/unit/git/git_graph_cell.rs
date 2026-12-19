@@ -40,8 +40,9 @@ fn painted(cell: *mut GtkWidget) -> usize {
 }
 
 fn set_row(cell: *mut GtkWidget, row: Option<&GitGraphRow>) {
-    // SAFETY: a cell; the row is copied
-    unsafe { git_graph_cell_set_row(cell.cast(), row) };
+    // SAFETY: a live cell, borrowed for the call; the row is copied
+    let cell: glib::translate::Borrowed<gtk4::Widget> = unsafe { glib::translate::from_glib_borrow(cell) };
+    git_graph_cell_set_row(&cell, row);
 }
 
 fn draw() {
@@ -50,7 +51,8 @@ fn draw() {
     }
     // SAFETY: GTK initialized; the widgets live until the window goes
     unsafe {
-        let cell: *mut GtkWidget = git_graph_cell_new().cast();
+        let cell_obj = git_graph_cell_new();
+        let cell: *mut GtkWidget = glib::prelude::ObjectType::as_ptr(gtk4::prelude::Cast::upcast_ref::<gtk4::Widget>(&cell_obj));
         g::gtk_widget_set_size_request(cell, 60, 24);
         assert!(g::gtk_widget_get_hexpand(cell) != 0);
         assert!(g::gtk_widget_get_vexpand(cell) != 0);

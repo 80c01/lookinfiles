@@ -906,7 +906,8 @@ unsafe extern "C" fn on_cell_bind(factory: *mut gtk::GtkSignalListItemFactory, i
 /// Graph column: the lanes and the dot of the commit
 unsafe extern "C" fn on_graph_cell_setup(_factory: *mut gtk::GtkSignalListItemFactory, item: *mut gtk::GtkListItem,
                                          data: *mut c_void) {
-    let cell = git_graph_cell_new();
+    let graph_cell = git_graph_cell_new();
+    let cell: *mut Widget = glib::prelude::ObjectType::as_ptr(gtk4::prelude::Cast::upcast_ref::<gtk4::Widget>(&graph_cell)); // held until the item takes it
     attach_cell_menu(data, cell, item);
     gtk::gtk_list_item_set_child(item, cell);
 }
@@ -914,7 +915,7 @@ unsafe extern "C" fn on_graph_cell_setup(_factory: *mut gtk::GtkSignalListItemFa
 unsafe extern "C" fn on_graph_cell_bind(_factory: *mut gtk::GtkSignalListItemFactory, item: *mut gtk::GtkListItem,
                                         _data: *mut c_void) {
     let row = commit_data(gtk::gtk_list_item_get_item(item).cast()).and_then(|c| c.graph.as_ref());
-    git_graph_cell_set_row(gtk::gtk_list_item_get_child(item), row);
+    git_graph_cell_set_row(&from_glib_borrow(gtk::gtk_list_item_get_child(item)), row);
 }
 
 unsafe fn add_graph_column(h: &mut GitHistory, view: *mut Widget) {

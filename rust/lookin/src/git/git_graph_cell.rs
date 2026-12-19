@@ -1,21 +1,19 @@
 //! The cell of the Graph column of the History view
 //! (git/git_graph_cell.rs): the lanes and the dot of one commit's row
 //! (git_graph), drawn in the palette colours.
-//!
-//! Written on the C API of GTK, as the C was.
+
+#![forbid(unsafe_code)]
 
 use crate::git::git_graph::GitGraphRow;
 use crate::theme::palette::{palette_rgb, PAL_ACCENT_FG, PAL_DIFF_HUNK_FG, PAL_GIT_ADDED, PAL_GIT_MODIFIED,
                             PAL_ICON_ORANGE, PAL_ICON_PINK, PAL_ICON_PURPLE, PAL_ICON_YELLOW};
-use gtk4::cairo::ffi as cairo;
-use gtk4::ffi as gtk;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_int, c_uint, c_void, CStr};
-use std::ptr::null_mut;
+use gtk4::cairo;
+use gtk4::glib;
+use gtk4::prelude::*;
+use gtk4::subclass::prelude::*;
+use std::cell::RefCell;
+use std::ffi::{c_int, c_uint};
 
-type Widget = gtk::GtkWidget;
-
-const ROW_KEY: &CStr = c"lookin-git-graph-row";
 /// room of a lane
 const LANE_W: f64 = 14.0;
 /// thickness of its line
@@ -31,9 +29,37 @@ const MAX_LANES: c_uint = 12;
 const LANE_COLORS: [usize; 8] = [PAL_ACCENT_FG, PAL_GIT_ADDED, PAL_ICON_ORANGE, PAL_ICON_PURPLE, PAL_GIT_MODIFIED,
                                  PAL_ICON_PINK, PAL_DIFF_HUNK_FG, PAL_ICON_YELLOW];
 
-unsafe fn set_lane_color(cr: *mut cairo::cairo_t, color: c_uint) {
+mod imp {
+    use super::*;
+
+    /// The drawing area with the row it draws
+    #[derive(Default)]
+    pub struct GitGraphCell {
+        pub row: RefCell<Option<GitGraphRow>>,
+    }
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for GitGraphCell {
+        const NAME: &'static str = "LookinGitGraphCell";
+        type Type = super::GitGraphCell;
+        type ParentType = gtk4::DrawingArea;
+    }
+
+    impl ObjectImpl for GitGraphCell {}
+    impl WidgetImpl for GitGraphCell {}
+    impl DrawingAreaImpl for GitGraphCell {}
+}
+
+glib::wrapper! {
+    /// A cell of the Graph column
+    pub struct GitGraphCell(ObjectSubclass<imp::GitGraphCell>)
+        @extends gtk4::DrawingArea, gtk4::Widget,
+        @implements gtk4::Accessible, gtk4::Buildable, gtk4::ConstraintTarget;
+}
+
+fn set_lane_color(cr: &cairo::Context, color: c_uint) {
     let (r, g, b) = palette_rgb(LANE_COLORS[color as usize % LANE_COLORS.len()] as c_int);
-    cairo::cairo_set_source_rgb(cr, r, g, b);
+    cr.set_source_rgb(r, g, b);
 }
 
 fn lane_x(col: c_uint) -> f64 {
@@ -42,25 +68,25 @@ fn lane_x(col: c_uint) -> f64 {
 
 /// A line from (x1, y1) down to (x2, y2): straight in one lane, else a
 /// curve leaving and reaching its lanes upright
-unsafe fn draw_line(cr: *mut cairo::cairo_t, x1: f64, y1: f64, x2: f64, y2: f64) {
-    cairo::cairo_move_to(cr, x1, y1);
+fn draw_line(cr: &cairo::Context, x1: f64, y1: f64, x2: f64, y2: f64) {
+    cr.move_to(x1, y1);
     if x1 == x2 {
-        cairo::cairo_line_to(cr, x2, y2);
+        cr.line_to(x2, y2);
     } else {
         let ym = (y1 + y2) / 2.0;
-        cairo::cairo_curve_to(cr, x1, ym, x2, ym, x2, y2);
+        cr.curve_to(x1, ym, x2, ym, x2, y2);
     }
-    cairo::cairo_stroke(cr);
+    let _ = cr.stroke();
 }
 
-unsafe extern "C" fn on_draw(area: *mut gtk::GtkDrawingArea, cr: *mut cairo::cairo_t, _width: c_int, height: c_int,
-                             _data: *mut c_void) {
-    let Some(row) = (gobject::g_object_get_data(area.cast(), ROW_KEY.as_ptr()) as *const GitGraphRow).as_ref() else {
+fn on_draw(cell: &GitGraphCell, cr: &cairo::Context, height: c_int) {
+    let row = cell.imp().row.borrow();
+    let Some(row) = row.as_ref() else {
         return;
     };
     let mid = height as f64 / 2.0;
-    cairo::cairo_set_line_width(cr, LINE_W);
-    cairo::cairo_set_line_cap(cr, cairo::LINE_CAP_BUTT);
+    cr.set_line_width(LINE_W);
+    cr.set_line_cap(cairo::LineCap::Butt);
     for l in &row.lines {
         set_lane_color(cr, l.color as c_uint);
         if l.bottom {
@@ -70,43 +96,32 @@ unsafe extern "C" fn on_draw(area: *mut gtk::GtkDrawingArea, cr: *mut cairo::cai
         }
     }
     set_lane_color(cr, row.node_color);
-    cairo::cairo_arc(cr, lane_x(row.node), mid, DOT_R, 0.0, 2.0 * std::f64::consts::PI);
-    cairo::cairo_fill(cr);
+    cr.arc(lane_x(row.node), mid, DOT_R, 0.0, 2.0 * std::f64::consts::PI);
+    let _ = cr.fill();
 }
 
 /// A new, empty cell
-pub extern "C" fn git_graph_cell_new() -> *mut Widget {
-    // SAFETY: GTK calls on a new widget
-    unsafe {
-        let area = gtk::gtk_drawing_area_new();
-        gtk::gtk_widget_set_hexpand(area, 1);
-        gtk::gtk_widget_set_vexpand(area, 1);
-        gtk::gtk_drawing_area_set_draw_func(area.cast(), Some(on_draw), null_mut(), None);
-        area
-    }
-}
-
-unsafe extern "C" fn free_row(row: *mut c_void) {
-    drop(Box::from_raw(row as *mut GitGraphRow));
-}
-
-/// Draw row in cell (copied; None: nothing)
-///
-/// # Safety
-/// `cell` is a cell of git_graph_cell_new().
-pub unsafe fn git_graph_cell_set_row(cell: *mut Widget, row: Option<&GitGraphRow>) {
-    match row {
-        Some(row) => {
-            let copy = Box::into_raw(Box::new(row.clone()));
-            gobject::g_object_set_data_full(cell.cast(), ROW_KEY.as_ptr(), copy.cast(), Some(free_row));
+pub fn git_graph_cell_new() -> GitGraphCell {
+    let cell: GitGraphCell = glib::Object::new();
+    cell.set_hexpand(true);
+    cell.set_vexpand(true);
+    cell.set_draw_func(|area, cr, _width, height| {
+        if let Some(cell) = area.downcast_ref::<GitGraphCell>() {
+            on_draw(cell, cr, height);
         }
-        None => gobject::g_object_set_data_full(cell.cast(), ROW_KEY.as_ptr(), null_mut(), None),
-    }
-    gtk::gtk_widget_queue_draw(cell);
+    });
+    cell
+}
+
+/// Draw row in cell, a cell of git_graph_cell_new() (copied; None: nothing)
+pub fn git_graph_cell_set_row(cell: &gtk4::Widget, row: Option<&GitGraphRow>) {
+    let Some(cell) = cell.downcast_ref::<GitGraphCell>() else { return };
+    cell.imp().row.replace(row.cloned());
+    cell.queue_draw();
 }
 
 /// Width of the column for rows of lanes columns (with its padding)
-pub extern "C" fn git_graph_cell_column_width(lanes: c_uint) -> c_int {
+pub fn git_graph_cell_column_width(lanes: c_uint) -> c_int {
     let lanes = lanes.clamp(1, MAX_LANES);
     (LANE_W * lanes as f64).ceil() as c_int + CELL_PAD_X
 }
