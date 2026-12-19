@@ -224,7 +224,7 @@ unsafe fn refresh_editor_tabs(app: *mut AppData) {
 /// `app` is NULL or an AppData; main thread.
 pub unsafe extern "C" fn themes_refresh(app: *mut AppData, dark: Gboolean) {
     let icons = theme_store_icon_set();
-    icon_sets_use(icons.as_ref().map_or(null(), |s| s.as_ptr()));
+    icon_sets_use(icons.as_ref().map(|s| s.to_bytes()));
     let settings = gtk::gtk_settings_get_default();
     if !settings.is_null() {
         gobject::g_object_set(settings.cast(), c"gtk-application-prefer-dark-theme".as_ptr(), dark, null::<c_char>());

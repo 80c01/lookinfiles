@@ -6,7 +6,7 @@
 //! skipped without one. XDG_CONFIG_HOME is a folder of the test.
 
 use crate::support::display::no_display;
-use crate::support::{assert_expected_messages, borrowed, cstr, expect_message, owned, setenv, strv, tmp_dir, Suite};
+use crate::support::{assert_expected_messages, expect_message, setenv, strv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use lookin::theme::icon_sets::{icon_sets_current, icon_sets_list, icon_sets_use, icon_sets_user_dir};
 use std::cell::RefCell;
@@ -73,21 +73,16 @@ fn search_with(s: &str) -> usize {
 }
 
 fn use_set(name: &str) {
-    let n = cstr(name);
-    // SAFETY: a C string
-    unsafe { icon_sets_use(n.as_ptr()) };
+    icon_sets_use(Some(name.as_bytes()));
 }
 
-fn current() -> Option<&'static str> {
-    // SAFETY: the module keeps its string
-    unsafe { borrowed(icon_sets_current()) }
+fn current() -> Option<String> {
+    icon_sets_current().map(|c| String::from_utf8(c).unwrap())
 }
 
 fn user_dir() {
-    // SAFETY: a new path handed over
-    let d = unsafe { owned(icon_sets_user_dir()) };
     let want = config().join("lookinfiles").join("icons");
-    assert_eq!(d.as_deref(), want.to_str());
+    assert_eq!(icon_sets_user_dir(), want);
 }
 
 fn list() {
@@ -98,8 +93,7 @@ fn list() {
     make_set("desktop", true); // a built-in name: listed once
     make_set("bad name", true);
     std::fs::write(icons_dir("plain"), "x").unwrap();
-    // SAFETY: a new array handed over
-    let list = unsafe { strv(icon_sets_list()) };
+    let list: Vec<String> = icon_sets_list().into_iter().map(|n| String::from_utf8(n).unwrap()).collect();
     assert_eq!(list.join(","), "desktop,mine,phosphor,textmode");
 }
 
@@ -108,16 +102,19 @@ fn builtin() {
         return;
     }
     use_set("phosphor");
-    assert_eq!(current(), Some("phosphor"));
+    assert_eq!(current().as_deref(), Some("phosphor"));
     assert_eq!(resources_with("/org/lookin/iconsets/phosphor"), 1);
     // Another set takes its place
     use_set("textmode");
-    assert_eq!(current(), Some("textmode"));
+    assert_eq!(current().as_deref(), Some("textmode"));
     assert_eq!(resources_with("/org/lookin/iconsets/phosphor"), 0);
     assert_eq!(resources_with("/org/lookin/iconsets/textmode"), 1);
     use_set("textmode");
     assert_eq!(resources_with("/org/lookin/iconsets/textmode"), 1);
     use_set("default");
+    assert!(current().is_none());
+    icon_sets_use(Some(b"textmode"));
+    icon_sets_use(None);
     assert!(current().is_none());
     assert_eq!(resources_with("/org/lookin/iconsets/textmode"), 0);
 }
@@ -130,14 +127,14 @@ fn user_set() {
     let dir = icons_dir("mine");
     let dir = dir.to_str().unwrap();
     use_set("mine");
-    assert_eq!(current(), Some("mine"));
+    assert_eq!(current().as_deref(), Some("mine"));
     assert_eq!(search_with(dir), 1);
     // A user folder without icons: warned about, the built-in set used
     make_set("phosphor", false);
     expect_message(None, glib::ffi::G_LOG_LEVEL_WARNING, "icon set \"phosphor\": * has no lookin-set-<icon>.svg file, ignored");
     use_set("phosphor");
     assert_expected_messages();
-    assert_eq!(current(), Some("phosphor"));
+    assert_eq!(current().as_deref(), Some("phosphor"));
     assert_eq!(search_with(dir), 0);
     assert_eq!(resources_with("/org/lookin/iconsets/phosphor"), 1);
     // Unknown: warned about, the default icons

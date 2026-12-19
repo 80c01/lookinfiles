@@ -4,7 +4,6 @@
 //! (fonts.rs: @font_ui, @size_normal...). The global stylesheet is
 //! theme.css.
 //!
-//! Written on the C API of GTK, as the C was.
 
 use crate::theme::file_type_icons::FILE_TYPE_ICON_COLORS;
 use crate::theme::fonts::{fonts_expand, fonts_mark_base};
@@ -13,13 +12,10 @@ use crate::theme::palette::palette_css_defines;
 use crate::theme::theme_store::{theme_store_apply, theme_store_apply_fonts, theme_store_choice_path,
                                 theme_store_icon_set, theme_store_list, theme_store_load_choice, theme_store_load_fonts,
                                 theme_store_user_dir, FontChoice};
-use gtk4::ffi as gtk;
-use gtk4::gdk::ffi as gdk;
-use gtk4::glib::ffi as glib;
 use std::cell::RefCell;
-use std::ffi::{c_char, c_uint, CStr, CString};
+use std::ffi::{CStr, CString};
 
-type Gboolean = glib::gboolean;
+type Gboolean = gtk4::glib::ffi::gboolean;
 
 use crate::theme::theme_store::THEME_DEFAULT_NAME;
 
@@ -29,7 +25,7 @@ const DATA: &str = include_str!("theme.css");
 /// A stylesheet added with theme_add_css(), kept to be reloaded with the
 /// palette's current values by theme_reload()
 struct Sheet {
-    provider: *mut gtk::GtkCssProvider,
+    provider: gtk4::CssProvider,
     source: CString,
 }
 
@@ -40,44 +36,40 @@ thread_local! {
 }
 
 /// The palette's colours defined, then the source with its font roles expanded
-unsafe fn sheet_load(sheet: &Sheet) {
-    let css = crate::glib::cstring(&[palette_css_defines(), fonts_expand(sheet.source.to_bytes())].concat());
-    gtk::gtk_css_provider_load_from_string(sheet.provider, css.as_ptr());
+fn sheet_load(sheet: &Sheet) {
+    let css = [palette_css_defines(), fonts_expand(sheet.source.to_bytes())].concat();
+    sheet.provider.load_from_string(&String::from_utf8_lossy(crate::glib::until_nul(&css)));
 }
 
 /// The global stylesheet sits just below the others: with the same
 /// priority GTK lets the provider added last win whatever the selectors,
 /// so a module sheet added before apply_panel_borders() would lose to it
-const BASE_PRIORITY: c_uint = gtk::GTK_STYLE_PROVIDER_PRIORITY_APPLICATION as c_uint - 1;
+const BASE_PRIORITY: u32 = gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION - 1;
 
-unsafe fn add_sheet(css: &CStr, priority: c_uint) {
-    let display = gdk::gdk_display_get_default();
-    if display.is_null() {
-        return;
-    }
-    let sheet = Sheet { provider: gtk::gtk_css_provider_new(), source: css.to_owned() };
+fn add_sheet(css: &CStr, priority: u32) {
+    let Some(display) = gtk4::gdk::Display::default() else { return };
+    let sheet = Sheet { provider: gtk4::CssProvider::new(), source: css.to_owned() };
     sheet_load(&sheet);
-    gtk::gtk_style_context_add_provider_for_display(display, sheet.provider.cast(), priority);
+    gtk4::style_context_add_provider_for_display(&display, &sheet.provider, priority);
     SHEETS.with(|s| s.borrow_mut().push(sheet));
 }
 
 /// Add a stylesheet for the display, with the palette's named colours
 /// defined; it wins over the global stylesheet, even when added before it.
 /// css is copied: it is reloaded by theme_reload().
+pub fn theme_add_css_str(css: &CStr) {
+    add_sheet(css, gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION);
+}
+
+/// theme_add_css_str() of a C string, for the callers not converted yet
 ///
 /// # Safety
 /// `css` is NULL or a C string.
 #[no_mangle]
-pub unsafe extern "C" fn theme_add_css(css: *const c_char) {
+pub unsafe extern "C" fn theme_add_css(css: *const std::ffi::c_char) {
     if !css.is_null() {
-        add_sheet(CStr::from_ptr(css), gtk::GTK_STYLE_PROVIDER_PRIORITY_APPLICATION as c_uint);
+        theme_add_css_str(CStr::from_ptr(css));
     }
-}
-
-/// theme_add_css() of a Rust string
-pub fn theme_add_css_str(css: &CStr) {
-    // SAFETY: a C string
-    unsafe { add_sheet(css, gtk::GTK_STYLE_PROVIDER_PRIORITY_APPLICATION as c_uint) }
 }
 
 /// Reload every stylesheet with the palette's current values (after
@@ -85,8 +77,7 @@ pub fn theme_add_css_str(css: &CStr) {
 pub extern "C" fn theme_reload() {
     SHEETS.with(|s| {
         for sheet in s.borrow().iter() {
-            // SAFETY: a provider of ours, a C string
-            unsafe { sheet_load(sheet) };
+            sheet_load(sheet);
         }
     });
 }
@@ -116,8 +107,7 @@ pub extern "C" fn theme_apply_saved() -> Gboolean {
     theme_store_load_fonts(Some(&choice_path), &mut fonts);
     theme_store_apply_fonts(&fonts);
     let icons = theme_store_icon_set();
-    // SAFETY: NULL or a C string
-    unsafe { icon_sets_use(icons.as_ref().map_or(std::ptr::null(), |s| s.as_ptr())) };
+    icon_sets_use(icons.as_ref().map(|s| s.to_bytes()));
     dark as Gboolean
 }
 
@@ -129,8 +119,7 @@ fn printerr(text: &[u8]) {
 /// Install the global stylesheet (call once at startup); the sheets of
 /// theme_add_css() win over it, whenever they are added
 pub extern "C" fn apply_panel_borders() {
-    // SAFETY: the stylesheets are C strings of ours
-    unsafe {
+    {
         let data = CString::new(DATA).unwrap_or_default();
         add_sheet(&data, BASE_PRIORITY);
         // File-type icons (icons.rs): image.ft-<colour> takes the role
