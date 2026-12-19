@@ -10,27 +10,22 @@ use crate::core::app_types::AppData;
 use crate::theme::palette::{palette_rgb, PAL_ACCENT, PAL_BG_BLOCK, PAL_BG_VIEW, PAL_BORDER_STRONG, PAL_FG_MUTED,
                             PAL_ICON_GREEN, PAL_ICON_ORANGE, PAL_ICON_PURPLE, PAL_ICON_RED, PAL_ICON_YELLOW, PAL_LINK,
                             PAL_RULE};
-use gtk4::cairo::ffi as cairo;
-use gtk4::ffi as gtk;
-use gtk4::gdk::ffi as gdk;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_int, c_uint, c_void, CStr, CString};
+use crate::gtk_glue::{set_data_ptr, set_rust_data, to_c};
+use gtk4 as gtk;
+use gtk4::cairo;
+use gtk4::gdk;
+use gtk4::glib;
+use gtk4::prelude::*;
+use std::cell::RefCell;
+use std::ffi::c_int;
+use std::rc::{Rc, Weak};
 
-type Widget = gtk::GtkWidget;
-type Gboolean = glib::gboolean;
-const TRUE: Gboolean = 1;
-const FALSE: Gboolean = 0;
+type Widget = gtk::ffi::GtkWidget;
 
 const TET_COLS: usize = 10;
 const TET_ROWS: usize = 20;
 
 struct TetrisGame {
-    app: *mut AppData,
-    drawing_area: *mut Widget,
-    score_label: *mut Widget,
-    status_label: *mut Widget,
-    timer_id: c_uint,
     paused: bool,
     game_over: bool,
     score: i32,
@@ -228,22 +223,32 @@ impl TetrisGame {
     }
 }
 
-unsafe fn set_label(label: *mut Widget, text: &str) {
-    let text = CString::new(text).unwrap_or_default();
-    gtk::gtk_label_set_text(label.cast(), text.as_ptr());
+/// The tab: its widgets, its timer and the game
+struct TetrisTab {
+    app: *mut AppData,
+    area: gtk::DrawingArea,
+    score_label: gtk::Label,
+    status_label: gtk::Label,
+    timer: RefCell<Option<glib::SourceId>>,
+    game: RefCell<TetrisGame>,
 }
 
-unsafe extern "C" fn tet_tick(user_data: *mut c_void) -> Gboolean {
-    if user_data.is_null() {
-        return glib::G_SOURCE_CONTINUE;
+impl Drop for TetrisTab {
+    fn drop(&mut self) {
+        if let Some(timer) = self.timer.take() {
+            timer.remove();
+        }
     }
-    let g = &mut *(user_data as *mut TetrisGame);
+}
+
+fn tet_tick(tab: &TetrisTab) {
+    let mut g = tab.game.borrow_mut();
     if g.paused || g.game_over {
-        return glib::G_SOURCE_CONTINUE;
+        return;
     }
     // Wait while the tab is not shown (another tab or workspace)
-    if gtk::gtk_widget_get_mapped(g.drawing_area) == FALSE {
-        return glib::G_SOURCE_CONTINUE;
+    if !tab.area.is_mapped() {
+        return;
     }
 
     if g.fits(g.piece_type, g.piece_rot, g.piece_x, g.piece_y + 1) {
@@ -253,54 +258,52 @@ unsafe extern "C" fn tet_tick(user_data: *mut c_void) -> Gboolean {
     }
 
     // Update labels
-    set_label(g.score_label,
-              &format!("Score: {}   High: {}   Lines: {}   Level: {}", g.score, g.high_score, g.lines, g.level));
+    tab.score_label.set_text(&format!("Score: {}   High: {}   Lines: {}   Level: {}", g.score, g.high_score, g.lines, g.level));
 
     if g.game_over {
-        set_label(g.status_label, "GAME OVER - Press R to Restart");
+        tab.status_label.set_text("GAME OVER - Press R to Restart");
     } else if g.paused {
-        set_label(g.status_label, "PAUSED");
+        tab.status_label.set_text("PAUSED");
     } else {
-        set_label(g.status_label, "");
+        tab.status_label.set_text("");
     }
 
-    gtk::gtk_widget_queue_draw(g.drawing_area);
-    glib::G_SOURCE_CONTINUE
+    tab.area.queue_draw();
 }
 
-unsafe fn tet_draw_block(cr: *mut cairo::cairo_t, x: f32, y: f32, size: f32, role: usize, ghost: bool) {
+fn tet_draw_block(cr: &cairo::Context, x: f32, y: f32, size: f32, role: usize, ghost: bool) {
     let (r, g, b) = palette_rgb(role as c_int);
     if ghost {
-        cairo::cairo_set_source_rgba(cr, r, g, b, 0.35);
-        cairo::cairo_rectangle(cr, (x + 2.0) as f64, (y + 2.0) as f64, (size - 4.0) as f64, (size - 4.0) as f64);
-        cairo::cairo_set_line_width(cr, 1.5);
-        cairo::cairo_stroke(cr);
+        cr.set_source_rgba(r, g, b, 0.35);
+        cr.rectangle((x + 2.0) as f64, (y + 2.0) as f64, (size - 4.0) as f64, (size - 4.0) as f64);
+        cr.set_line_width(1.5);
+        let _ = cr.stroke();
     } else {
         // Beveled block
-        cairo::cairo_set_source_rgb(cr, r, g, b);
-        cairo::cairo_rectangle(cr, (x + 1.0) as f64, (y + 1.0) as f64, (size - 2.0) as f64, (size - 2.0) as f64);
-        cairo::cairo_fill(cr);
+        cr.set_source_rgb(r, g, b);
+        cr.rectangle((x + 1.0) as f64, (y + 1.0) as f64, (size - 2.0) as f64, (size - 2.0) as f64);
+        let _ = cr.fill();
 
         // Highlight
-        cairo::cairo_set_source_rgba(cr, 1.0, 1.0, 1.0, 0.3);
-        cairo::cairo_move_to(cr, (x + 1.0) as f64, (y + size - 1.0) as f64);
-        cairo::cairo_line_to(cr, (x + 1.0) as f64, (y + 1.0) as f64);
-        cairo::cairo_line_to(cr, (x + size - 1.0) as f64, (y + 1.0) as f64);
-        cairo::cairo_line_to(cr, (x + size - 3.0) as f64, (y + 3.0) as f64);
-        cairo::cairo_line_to(cr, (x + 3.0) as f64, (y + 3.0) as f64);
-        cairo::cairo_line_to(cr, (x + 3.0) as f64, (y + size - 3.0) as f64);
-        cairo::cairo_close_path(cr);
-        cairo::cairo_fill(cr);
+        cr.set_source_rgba(1.0, 1.0, 1.0, 0.3);
+        cr.move_to((x + 1.0) as f64, (y + size - 1.0) as f64);
+        cr.line_to((x + 1.0) as f64, (y + 1.0) as f64);
+        cr.line_to((x + size - 1.0) as f64, (y + 1.0) as f64);
+        cr.line_to((x + size - 3.0) as f64, (y + 3.0) as f64);
+        cr.line_to((x + 3.0) as f64, (y + 3.0) as f64);
+        cr.line_to((x + 3.0) as f64, (y + size - 3.0) as f64);
+        cr.close_path();
+        let _ = cr.fill();
     }
 }
 
-unsafe fn rgb_of(role: usize) -> (f64, f64, f64) {
+fn rgb_of(role: usize) -> (f64, f64, f64) {
     let (r, g, b) = palette_rgb(role as c_int);
     (r, g, b)
 }
 
 /// A piece shown in a side box (next, hold), its first rotation at 3/4 size
-unsafe fn draw_side_piece(cr: *mut cairo::cairo_t, piece: i32, bx: f32, by: f32, block: f32) {
+fn draw_side_piece(cr: &cairo::Context, piece: i32, bx: f32, by: f32, block: f32) {
     for r in 0..4 {
         for c in 0..4 {
             if shape(piece, 0, r, c) {
@@ -311,16 +314,11 @@ unsafe fn draw_side_piece(cr: *mut cairo::cairo_t, piece: i32, bx: f32, by: f32,
     }
 }
 
-unsafe extern "C" fn tet_draw_func(_area: *mut gtk::GtkDrawingArea, cr: *mut cairo::cairo_t, width: c_int, height: c_int,
-                                   user_data: *mut c_void) {
-    if user_data.is_null() {
-        return;
-    }
-    let g = &*(user_data as *const TetrisGame);
+fn tet_draw_func(g: &TetrisGame, cr: &cairo::Context, width: c_int, height: c_int) {
 
     let (bg_r, bg_g, bg_b) = rgb_of(PAL_BG_VIEW);
-    cairo::cairo_set_source_rgb(cr, bg_r, bg_g, bg_b);
-    cairo::cairo_paint(cr);
+    cr.set_source_rgb(bg_r, bg_g, bg_b);
+    let _ = cr.paint();
 
     let mut block = height as f32 / (TET_ROWS + 2) as f32;
     if block * (TET_COLS + 10) as f32 > width as f32 {
@@ -334,29 +332,29 @@ unsafe extern "C" fn tet_draw_func(_area: *mut gtk::GtkDrawingArea, cr: *mut cai
 
     // Draw Board Background & Grid
     let (block_r, block_g, block_b) = rgb_of(PAL_BG_BLOCK);
-    cairo::cairo_set_source_rgb(cr, block_r, block_g, block_b);
-    cairo::cairo_rectangle(cr, ox as f64, oy as f64, board_w as f64, board_h as f64);
-    cairo::cairo_fill(cr);
+    cr.set_source_rgb(block_r, block_g, block_b);
+    cr.rectangle(ox as f64, oy as f64, board_w as f64, board_h as f64);
+    let _ = cr.fill();
 
     let (border_r, border_g, border_b) = rgb_of(PAL_BORDER_STRONG);
-    cairo::cairo_set_source_rgb(cr, border_r, border_g, border_b);
-    cairo::cairo_rectangle(cr, ox as f64, oy as f64, board_w as f64, board_h as f64);
-    cairo::cairo_set_line_width(cr, 2.0);
-    cairo::cairo_stroke(cr);
+    cr.set_source_rgb(border_r, border_g, border_b);
+    cr.rectangle(ox as f64, oy as f64, board_w as f64, board_h as f64);
+    cr.set_line_width(2.0);
+    let _ = cr.stroke();
 
     // Grid lines
     let (rule_r, rule_g, rule_b) = rgb_of(PAL_RULE);
-    cairo::cairo_set_source_rgba(cr, rule_r, rule_g, rule_b, 0.4);
-    cairo::cairo_set_line_width(cr, 0.5);
+    cr.set_source_rgba(rule_r, rule_g, rule_b, 0.4);
+    cr.set_line_width(0.5);
     for c in 1..TET_COLS {
-        cairo::cairo_move_to(cr, (ox + c as f32 * block) as f64, oy as f64);
-        cairo::cairo_line_to(cr, (ox + c as f32 * block) as f64, (oy + board_h) as f64);
+        cr.move_to((ox + c as f32 * block) as f64, oy as f64);
+        cr.line_to((ox + c as f32 * block) as f64, (oy + board_h) as f64);
     }
     for r in 1..TET_ROWS {
-        cairo::cairo_move_to(cr, ox as f64, (oy + r as f32 * block) as f64);
-        cairo::cairo_line_to(cr, (ox + board_w) as f64, (oy + r as f32 * block) as f64);
+        cr.move_to(ox as f64, (oy + r as f32 * block) as f64);
+        cr.line_to((ox + board_w) as f64, (oy + r as f32 * block) as f64);
     }
-    cairo::cairo_stroke(cr);
+    let _ = cr.stroke();
 
     // Locked blocks
     for r in 0..TET_ROWS {
@@ -396,12 +394,12 @@ unsafe extern "C" fn tet_draw_func(_area: *mut gtk::GtkDrawingArea, cr: *mut cai
     let side_box_size = block * 4.0;
     let next_x = ox + board_w + block;
     let next_y = oy + block;
-    cairo::cairo_set_source_rgb(cr, block_r, block_g, block_b);
-    cairo::cairo_rectangle(cr, next_x as f64, next_y as f64, side_box_size as f64, side_box_size as f64);
-    cairo::cairo_fill(cr);
-    cairo::cairo_set_source_rgb(cr, border_r, border_g, border_b);
-    cairo::cairo_rectangle(cr, next_x as f64, next_y as f64, side_box_size as f64, side_box_size as f64);
-    cairo::cairo_stroke(cr);
+    cr.set_source_rgb(block_r, block_g, block_b);
+    cr.rectangle(next_x as f64, next_y as f64, side_box_size as f64, side_box_size as f64);
+    let _ = cr.fill();
+    cr.set_source_rgb(border_r, border_g, border_b);
+    cr.rectangle(next_x as f64, next_y as f64, side_box_size as f64, side_box_size as f64);
+    let _ = cr.stroke();
 
     if g.next_piece > 0 {
         draw_side_piece(cr, g.next_piece, next_x, next_y, block);
@@ -411,12 +409,12 @@ unsafe extern "C" fn tet_draw_func(_area: *mut gtk::GtkDrawingArea, cr: *mut cai
     let hold_x = ox - side_box_size - block;
     let hold_y = oy + block;
     if hold_x >= 4.0 {
-        cairo::cairo_set_source_rgb(cr, block_r, block_g, block_b);
-        cairo::cairo_rectangle(cr, hold_x as f64, hold_y as f64, side_box_size as f64, side_box_size as f64);
-        cairo::cairo_fill(cr);
-        cairo::cairo_set_source_rgb(cr, border_r, border_g, border_b);
-        cairo::cairo_rectangle(cr, hold_x as f64, hold_y as f64, side_box_size as f64, side_box_size as f64);
-        cairo::cairo_stroke(cr);
+        cr.set_source_rgb(block_r, block_g, block_b);
+        cr.rectangle(hold_x as f64, hold_y as f64, side_box_size as f64, side_box_size as f64);
+        let _ = cr.fill();
+        cr.set_source_rgb(border_r, border_g, border_b);
+        cr.rectangle(hold_x as f64, hold_y as f64, side_box_size as f64, side_box_size as f64);
+        let _ = cr.stroke();
 
         if g.hold_piece > 0 {
             draw_side_piece(cr, g.hold_piece, hold_x, hold_y, block);
@@ -424,41 +422,36 @@ unsafe extern "C" fn tet_draw_func(_area: *mut gtk::GtkDrawingArea, cr: *mut cai
     }
 }
 
-const fn key(k: c_int) -> c_uint {
-    k as c_uint
-}
-
-unsafe extern "C" fn on_tet_key_press(_controller: *mut gtk::GtkEventControllerKey, keyval: c_uint, _keycode: c_uint,
-                                      state: gdk::GdkModifierType, data: *mut c_void) -> Gboolean {
-    if data.is_null() {
-        return FALSE;
-    }
-    let g = &mut *(data as *mut TetrisGame);
-
-    if state & gdk::GDK_CONTROL_MASK != 0 && (keyval == key(gdk::GDK_KEY_q) || keyval == key(gdk::GDK_KEY_Q)) {
-        return FALSE; // Never swallow Ctrl+Q
+fn on_tet_key_press(tab: &TetrisTab, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
+    use glib::Propagation::{Proceed, Stop};
+    let ctrl = state.contains(gdk::ModifierType::CONTROL_MASK);
+    if ctrl && (keyval == gdk::Key::q || keyval == gdk::Key::Q) {
+        return Proceed; // Never swallow Ctrl+Q
     }
 
-    if state & gdk::GDK_CONTROL_MASK != 0 && (keyval == key(gdk::GDK_KEY_w) || keyval == key(gdk::GDK_KEY_W)) {
-        app_emit(g.app, APP_EVENT_CLOSE_TAB);
-        return TRUE;
+    if ctrl && (keyval == gdk::Key::w || keyval == gdk::Key::W) {
+        // SAFETY: the application, alive as long as the tab
+        unsafe { app_emit(tab.app, APP_EVENT_CLOSE_TAB) };
+        return Stop;
     }
 
-    let is = |keys: &[c_int]| keys.iter().any(|&k| keyval == key(k));
+    let mut game = tab.game.borrow_mut();
+    let g = &mut *game;
+    let is = |keys: &[gdk::Key]| keys.contains(&keyval);
     let playing = !g.paused && !g.game_over;
-    if is(&[gdk::GDK_KEY_Left, gdk::GDK_KEY_h, gdk::GDK_KEY_a, gdk::GDK_KEY_A]) {
+    if is(&[gdk::Key::Left, gdk::Key::h, gdk::Key::a, gdk::Key::A]) {
         if playing && g.fits(g.piece_type, g.piece_rot, g.piece_x - 1, g.piece_y) {
             g.piece_x -= 1;
-            gtk::gtk_widget_queue_draw(g.drawing_area);
+            tab.area.queue_draw();
         }
-        TRUE
-    } else if is(&[gdk::GDK_KEY_Right, gdk::GDK_KEY_l, gdk::GDK_KEY_d, gdk::GDK_KEY_D]) {
+        Stop
+    } else if is(&[gdk::Key::Right, gdk::Key::l, gdk::Key::d, gdk::Key::D]) {
         if playing && g.fits(g.piece_type, g.piece_rot, g.piece_x + 1, g.piece_y) {
             g.piece_x += 1;
-            gtk::gtk_widget_queue_draw(g.drawing_area);
+            tab.area.queue_draw();
         }
-        TRUE
-    } else if is(&[gdk::GDK_KEY_Up, gdk::GDK_KEY_k, gdk::GDK_KEY_w, gdk::GDK_KEY_W]) {
+        Stop
+    } else if is(&[gdk::Key::Up, gdk::Key::k, gdk::Key::w, gdk::Key::W]) {
         if playing {
             let new_rot = (g.piece_rot + 1) % 4;
             // Try wall kicks: 0, -1, +1, -2, +2
@@ -466,29 +459,29 @@ unsafe extern "C" fn on_tet_key_press(_controller: *mut gtk::GtkEventControllerK
                 if g.fits(g.piece_type, new_rot, g.piece_x + kick, g.piece_y) {
                     g.piece_rot = new_rot;
                     g.piece_x += kick;
-                    gtk::gtk_widget_queue_draw(g.drawing_area);
+                    tab.area.queue_draw();
                     break;
                 }
             }
         }
-        TRUE
-    } else if is(&[gdk::GDK_KEY_Down, gdk::GDK_KEY_j, gdk::GDK_KEY_s, gdk::GDK_KEY_S]) {
+        Stop
+    } else if is(&[gdk::Key::Down, gdk::Key::j, gdk::Key::s, gdk::Key::S]) {
         if playing && g.fits(g.piece_type, g.piece_rot, g.piece_x, g.piece_y + 1) {
             g.piece_y += 1;
             g.score += 1;
-            gtk::gtk_widget_queue_draw(g.drawing_area);
+            tab.area.queue_draw();
         }
-        TRUE
-    } else if keyval == key(gdk::GDK_KEY_space) {
+        Stop
+    } else if keyval == gdk::Key::space {
         if playing {
             let gy = g.ghost_y();
             g.score += (gy - g.piece_y) * 2;
             g.piece_y = gy;
             g.lock_piece();
-            gtk::gtk_widget_queue_draw(g.drawing_area);
+            tab.area.queue_draw();
         }
-        TRUE
-    } else if is(&[gdk::GDK_KEY_c, gdk::GDK_KEY_C, gdk::GDK_KEY_Shift_L, gdk::GDK_KEY_Shift_R]) {
+        Stop
+    } else if is(&[gdk::Key::c, gdk::Key::C, gdk::Key::Shift_L, gdk::Key::Shift_R]) {
         if playing && g.can_hold {
             if g.hold_piece == 0 {
                 g.hold_piece = g.piece_type;
@@ -500,128 +493,113 @@ unsafe extern "C" fn on_tet_key_press(_controller: *mut gtk::GtkEventControllerK
                 g.piece_y = 0;
             }
             g.can_hold = false;
-            gtk::gtk_widget_queue_draw(g.drawing_area);
+            tab.area.queue_draw();
         }
-        TRUE
-    } else if is(&[gdk::GDK_KEY_p, gdk::GDK_KEY_P]) {
+        Stop
+    } else if is(&[gdk::Key::p, gdk::Key::P]) {
         g.paused = !g.paused;
-        TRUE
-    } else if is(&[gdk::GDK_KEY_r, gdk::GDK_KEY_R]) {
+        Stop
+    } else if is(&[gdk::Key::r, gdk::Key::R]) {
         g.init_game();
-        TRUE
+        Stop
     } else {
-        FALSE
+        Proceed
     }
 }
 
-unsafe extern "C" fn on_tet_destroy(data: *mut c_void) {
-    if data.is_null() {
-        return;
-    }
-    let g = Box::from_raw(data as *mut TetrisGame);
-    if g.timer_id > 0 {
-        glib::g_source_remove(g.timer_id);
-    }
-}
-
-unsafe extern "C" fn on_tet_restart_clicked(_btn: *mut gtk::GtkButton, data: *mut c_void) {
-    if data.is_null() {
-        return;
-    }
-    let g = &mut *(data as *mut TetrisGame);
-    g.init_game();
-    gtk::gtk_widget_grab_focus(g.drawing_area);
-}
-
-unsafe extern "C" fn on_tet_pause_clicked(_btn: *mut gtk::GtkButton, data: *mut c_void) {
-    if data.is_null() {
-        return;
-    }
-    let g = &mut *(data as *mut TetrisGame);
-    g.paused = !g.paused;
-    gtk::gtk_widget_grab_focus(g.drawing_area);
-}
-
-type ClickedHandler = unsafe extern "C" fn(*mut gtk::GtkButton, *mut c_void);
-type KeyHandler =
-    unsafe extern "C" fn(*mut gtk::GtkEventControllerKey, c_uint, c_uint, gdk::GdkModifierType, *mut c_void) -> Gboolean;
-
-unsafe fn connect(object: *mut c_void, signal: &CStr, handler: unsafe extern "C" fn(), data: *mut c_void) {
-    gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(handler), data, None, 0);
-}
-
-unsafe fn header_button(label: &CStr, handler: ClickedHandler, g: *mut TetrisGame) -> *mut Widget {
-    let btn = gtk::gtk_button_new_with_label(label.as_ptr());
-    gtk::gtk_widget_set_focusable(btn, FALSE);
-    connect(btn.cast(), c"clicked", std::mem::transmute::<ClickedHandler, unsafe extern "C" fn()>(handler), g.cast());
+fn header_button(label: &str, tab: &Weak<TetrisTab>, f: fn(&mut TetrisGame)) -> gtk::Button {
+    let btn = gtk::Button::with_label(label);
+    btn.set_focusable(false);
+    let tab = tab.clone();
+    btn.connect_clicked(move |_| {
+        let Some(tab) = tab.upgrade() else { return };
+        f(&mut tab.game.borrow_mut());
+        tab.area.grab_focus();
+    });
     btn
 }
 
-/// The Tetris tab
-///
-/// # Safety
-/// `app` is the application's data (or NULL), alive as long as the tab.
-pub unsafe extern "C" fn game_tetris_create_tab(app: *mut AppData) -> *mut Widget {
-    let g = Box::into_raw(Box::new(TetrisGame { app, drawing_area: std::ptr::null_mut(), score_label: std::ptr::null_mut(),
-                                                status_label: std::ptr::null_mut(), timer_id: 0, paused: false,
-                                                game_over: false, score: 0, high_score: 5000, lines: 0, level: 0,
-                                                board: [[0; TET_COLS]; TET_ROWS], piece_type: 0, piece_rot: 0,
-                                                piece_x: 0, piece_y: 0, next_piece: 0, hold_piece: 0, can_hold: false }));
-    (*g).init_game();
+/// The Tetris tab (a floating widget); `app` is the application's data (or
+/// NULL), alive as long as the tab
+pub fn game_tetris_create_tab(app: *mut AppData) -> *mut Widget {
+    let mut game = TetrisGame { paused: false, game_over: false, score: 0, high_score: 5000, lines: 0, level: 0,
+                                board: [[0; TET_COLS]; TET_ROWS], piece_type: 0, piece_rot: 0, piece_x: 0, piece_y: 0,
+                                next_piece: 0, hold_piece: 0, can_hold: false };
+    game.init_game();
 
-    let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
-    gtk::gtk_widget_set_vexpand(bx, TRUE);
-    gtk::gtk_widget_set_hexpand(bx, TRUE);
+    let bx = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    bx.set_vexpand(true);
+    bx.set_hexpand(true);
 
     // Header
-    let header = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 12);
-    gtk::gtk_widget_set_margin_start(header, 12);
-    gtk::gtk_widget_set_margin_end(header, 12);
-    gtk::gtk_widget_set_margin_top(header, 8);
-    gtk::gtk_widget_set_margin_bottom(header, 8);
+    let header = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    header.set_margin_start(12);
+    header.set_margin_end(12);
+    header.set_margin_top(8);
+    header.set_margin_bottom(8);
 
-    let title = gtk::gtk_label_new(c"<b>TETRIS</b>".as_ptr());
-    gtk::gtk_label_set_use_markup(title.cast(), TRUE);
-    gtk::gtk_box_append(header.cast(), title);
+    let title = gtk::Label::new(Some("<b>TETRIS</b>"));
+    title.set_use_markup(true);
+    header.append(&title);
 
-    (*g).score_label = gtk::gtk_label_new(c"Score: 0   High: 5000   Lines: 0   Level: 1".as_ptr());
-    gtk::gtk_box_append(header.cast(), (*g).score_label);
+    let score_label = gtk::Label::new(Some("Score: 0   High: 5000   Lines: 0   Level: 1"));
+    header.append(&score_label);
 
-    (*g).status_label = gtk::gtk_label_new(c"".as_ptr());
-    gtk::gtk_widget_set_hexpand((*g).status_label, TRUE);
-    gtk::gtk_box_append(header.cast(), (*g).status_label);
-
-    gtk::gtk_box_append(header.cast(), header_button(c"Pause (P)", on_tet_pause_clicked, g));
-    gtk::gtk_box_append(header.cast(), header_button(c"Restart (R)", on_tet_restart_clicked, g));
-
-    gtk::gtk_box_append(bx.cast(), header);
+    let status_label = gtk::Label::new(Some(""));
+    status_label.set_hexpand(true);
+    header.append(&status_label);
 
     // Drawing area
-    let area = gtk::gtk_drawing_area_new();
-    (*g).drawing_area = area;
-    gtk::gtk_widget_set_vexpand(area, TRUE);
-    gtk::gtk_widget_set_hexpand(area, TRUE);
-    gtk::gtk_widget_set_focusable(area, TRUE);
-    gtk::gtk_drawing_area_set_draw_func(area.cast(), Some(tet_draw_func), g.cast(), None);
+    let area = gtk::DrawingArea::new();
+    area.set_vexpand(true);
+    area.set_hexpand(true);
+    area.set_focusable(true);
 
-    let key_ctrl = gtk::gtk_event_controller_key_new();
-    connect(key_ctrl.cast(), c"key-pressed",
-            std::mem::transmute::<KeyHandler, unsafe extern "C" fn()>(on_tet_key_press), g.cast());
-    gtk::gtk_widget_add_controller(area, key_ctrl);
+    let tab = Rc::new(TetrisTab { app, area: area.clone(), score_label, status_label, timer: RefCell::new(None),
+                                  game: RefCell::new(game) });
+    let weak = Rc::downgrade(&tab);
 
-    gtk::gtk_box_append(bx.cast(), area);
+    header.append(&header_button("Pause (P)", &weak, |g| g.paused = !g.paused));
+    header.append(&header_button("Restart (R)", &weak, TetrisGame::init_game));
+
+    bx.append(&header);
+
+    let w = weak.clone();
+    area.set_draw_func(move |_, cr, width, height| {
+        if let Some(tab) = w.upgrade() {
+            tet_draw_func(&tab.game.borrow(), cr, width, height);
+        }
+    });
+
+    let key_ctrl = gtk::EventControllerKey::new();
+    let w = weak.clone();
+    key_ctrl.connect_key_pressed(move |_, keyval, _, state| match w.upgrade() {
+        Some(tab) => on_tet_key_press(&tab, keyval, state),
+        None => glib::Propagation::Proceed,
+    });
+    area.add_controller(key_ctrl);
+
+    bx.append(&area);
 
     // Footer controls
-    let footer = gtk::gtk_label_new(
-        c"← / →: Move  |  ↑: Rotate  |  ↓: Soft Drop  |  Space: Hard Drop  |  C/Shift: Hold  |  P: Pause  |  R: Restart"
-            .as_ptr(),
-    );
-    gtk::gtk_widget_set_margin_bottom(footer, 6);
-    gtk::gtk_box_append(bx.cast(), footer);
+    let footer = gtk::Label::new(Some(
+        "← / →: Move  |  ↑: Rotate  |  ↓: Soft Drop  |  Space: Hard Drop  |  C/Shift: Hold  |  P: Pause  |  R: Restart",
+    ));
+    footer.set_margin_bottom(6);
+    bx.append(&footer);
 
-    (*g).timer_id = glib::g_timeout_add(500, Some(tet_tick), g.cast());
-    gobject::g_object_set_data_full(bx.cast(), c"tetris-data".as_ptr(), g.cast(), Some(on_tet_destroy));
-    gobject::g_object_set_data(bx.cast(), c"game-focus-widget".as_ptr(), area.cast());
+    // Removed with the tab (its Drop): the callback never stops it
+    let timer = glib::timeout_add_local(std::time::Duration::from_millis(500), move || {
+        if let Some(tab) = weak.upgrade() {
+            tet_tick(&tab);
+        }
+        glib::ControlFlow::Continue
+    });
+    // Its id, for the tests to fire it
+    set_data_ptr(&bx, c"game-timer", timer.as_raw() as usize as *mut std::ffi::c_void);
+    tab.timer.replace(Some(timer));
+    set_rust_data(&bx, "tetris-data", tab);
+    set_data_ptr(&bx, c"game-focus-widget", area.as_ptr().cast());
 
-    bx
+    to_c(bx)
 }
