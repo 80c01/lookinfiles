@@ -11,7 +11,7 @@ use gtk4::ffi::GtkWidget;
 use lookin::canvas::canvas_format_bar::*;
 use lookin::canvas::canvas_page_private::*;
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+use std::ffi::c_uint;
 use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
@@ -42,40 +42,17 @@ fn log(s: String) {
     CALLS.with_borrow_mut(|c| c.push_str(&s));
 }
 
-unsafe extern "C" fn on_style(flag: c_uint, d: *mut c_void) {
-    log(format!("style {flag} {};", d as isize));
+/// Callbacks logging what they get and tag
+fn cbs(tag: isize) -> CanvasFormatBarCallbacks {
+    CanvasFormatBarCallbacks {
+        on_style: Box::new(move |flag| log(format!("style {flag} {tag};"))),
+        on_preset: Box::new(move |preset: CanvasPreset| log(format!("preset {preset} {tag};"))),
+        on_list: Box::new(move |p| log(format!("list [{p}] {tag};"))),
+        on_indent: Box::new(move |step| log(format!("indent {step} {tag};"))),
+        on_checkbox: Box::new(move || log(format!("checkbox {tag};"))),
+        on_center: Box::new(move || log(format!("center {tag};"))),
+    }
 }
-
-unsafe extern "C" fn on_preset(preset: CanvasPreset, d: *mut c_void) {
-    log(format!("preset {preset} {};", d as isize));
-}
-
-unsafe extern "C" fn on_list(prefix: *const c_char, d: *mut c_void) {
-    // SAFETY: the module passes a C string
-    let p = unsafe { CStr::from_ptr(prefix) }.to_str().unwrap();
-    log(format!("list [{p}] {};", d as isize));
-}
-
-unsafe extern "C" fn on_indent(step: c_int, d: *mut c_void) {
-    log(format!("indent {step} {};", d as isize));
-}
-
-unsafe extern "C" fn on_checkbox(d: *mut c_void) {
-    log(format!("checkbox {};", d as isize));
-}
-
-unsafe extern "C" fn on_center(d: *mut c_void) {
-    log(format!("center {};", d as isize));
-}
-
-const CBS: CanvasFormatBarCallbacks = CanvasFormatBarCallbacks {
-    on_style: Some(on_style),
-    on_preset: Some(on_preset),
-    on_list: Some(on_list),
-    on_indent: Some(on_indent),
-    on_checkbox: Some(on_checkbox),
-    on_center: Some(on_center),
-};
 
 /// The child of w with tooltip tip (in the bar or in a menu)
 fn by_tip(w: *mut GtkWidget, tip: &str) -> *mut GtkWidget {
@@ -131,9 +108,8 @@ fn pressed(w: *mut GtkWidget) -> bool {
     unsafe { g::gtk_widget_get_state_flags(w) & g::GTK_STATE_FLAG_CHECKED != 0 }
 }
 
-fn bar_widget(bar: *mut CanvasFormatBarImpl) -> *mut GtkWidget {
-    // SAFETY: a live bar
-    sink(unsafe { canvas_format_bar_get_widget(bar) }.cast())
+fn bar_widget(bar: &CanvasFormatBar) -> *mut GtkWidget {
+    sink(glib::translate::ToGlibPtr::to_glib_none(bar.widget()).0)
 }
 
 fn layout() {
@@ -142,8 +118,8 @@ fn layout() {
     }
     // SAFETY: GTK started; the bar and its widget freed at the end
     unsafe {
-        let bar = canvas_format_bar_new(&CBS, 7 as *mut c_void);
-        let w = bar_widget(bar);
+        let bar = CanvasFormatBar::new(cbs(7));
+        let w = bar_widget(&bar);
         assert!(is_type(w, g::gtk_box_get_type()));
         assert_eq!(g::gtk_orientable_get_orientation(w.cast()), g::GTK_ORIENTATION_HORIZONTAL);
         assert_eq!(g::gtk_box_get_spacing(w.cast()), 1);
@@ -207,7 +183,7 @@ fn layout() {
         let dot = g::gtk_menu_button_get_child(by_tip(w, "Text Color").cast());
         assert!(has_class(dot, "canvas-fmt-c-accent"));
         assert!(has_class(g::gtk_button_get_child(by_tip(w, "Grey Text").cast()), "canvas-fmt-c-fg_subtle"));
-        canvas_format_bar_free(bar);
+        drop(bar);
         unref(w);
     }
 }
@@ -217,10 +193,9 @@ fn callbacks() {
         return;
     }
     calls_clear();
-    // SAFETY: GTK started; the bars and their widgets freed in the case
-    unsafe {
-        let bar = canvas_format_bar_new(&CBS, 7 as *mut c_void);
-        let w = bar_widget(bar);
+    {
+        let bar = CanvasFormatBar::new(cbs(7));
+        let w = bar_widget(&bar);
         click(by_tip(w, "Bold (Ctrl+B)"));
         click(by_tip(w, "Italic (Ctrl+I)"));
         click(by_tip(w, "Underline (Ctrl+U)"));
@@ -270,35 +245,29 @@ fn callbacks() {
         click(by_tip(w, "Decrease Indent"));
         click(by_tip(w, "Increase Indent"));
         assert_eq!(calls(), "center 7;list [- ] 7;list [1. ] 7;checkbox 7;indent -1 7;indent 1 7;");
-        canvas_format_bar_free(bar);
+        drop(bar);
         unref(w);
 
         // No callbacks: nothing called, nothing broken
         calls_clear();
-        let bar = canvas_format_bar_new(std::ptr::null(), null_mut());
-        let w = bar_widget(bar);
+        let bar = CanvasFormatBar::new(CanvasFormatBarCallbacks::default());
+        let w = bar_widget(&bar);
         click(by_tip(w, "Bold (Ctrl+B)"));
         click(by_tip(w, "Center Text"));
         click(by_tip(w, "Bullet List"));
         click(by_tip(w, "Task Checkbox (Ctrl+Space)"));
         click(by_tip(w, "Increase Indent"));
         click(item(w, "Paragraph Style (Ctrl+Alt+1, 2, 0, Q)", "Quote"));
-        canvas_format_bar_free(bar);
+        drop(bar);
         unref(w);
-        let some = CanvasFormatBarCallbacks {
-            on_style: None,
-            on_preset: None,
-            on_list: None,
-            on_indent: None,
-            on_checkbox: None,
-            on_center: Some(on_center),
-        };
-        let bar = canvas_format_bar_new(&some, 3 as *mut c_void);
-        let w = bar_widget(bar);
+        let some = CanvasFormatBarCallbacks { on_center: Box::new(|| log("center 3;".to_string())),
+                                              ..CanvasFormatBarCallbacks::default() };
+        let bar = CanvasFormatBar::new(some);
+        let w = bar_widget(&bar);
         click(by_tip(w, "Bold (Ctrl+B)"));
         click(by_tip(w, "Center Text"));
         assert_eq!(calls(), "center 3;");
-        canvas_format_bar_free(bar);
+        drop(bar);
         unref(w);
     }
 }
@@ -307,40 +276,35 @@ fn pressed_case() {
     if no_display() {
         return;
     }
-    // SAFETY: GTK started; the bar and its widget freed at the end
-    unsafe {
-        let bar = canvas_format_bar_new(&CBS, null_mut());
-        let w = bar_widget(bar);
+    {
+        let bar = CanvasFormatBar::new(cbs(0));
+        let w = bar_widget(&bar);
         let b = by_tip(w, "Bold (Ctrl+B)");
         let i = by_tip(w, "Italic (Ctrl+I)");
         let u = by_tip(w, "Underline (Ctrl+U)");
         let s = by_tip(w, "Strikethrough (Ctrl+Shift+S)");
         let red = by_tip(w, "Red Text");
         let center = by_tip(w, "Center Text");
-        canvas_format_bar_set_styles(bar, CANVAS_STYLE_BOLD | CANVAS_STYLE_STRIKE | CANVAS_STYLE_DANGER);
+        bar.set_styles(CANVAS_STYLE_BOLD | CANVAS_STYLE_STRIKE | CANVAS_STYLE_DANGER);
         assert!(pressed(b));
         assert!(!pressed(i));
         assert!(!pressed(u));
         assert!(pressed(s));
         assert!(!pressed(red)); // colours are not shown pressed
         assert!(!pressed(center));
-        canvas_format_bar_set_styles(bar, CANVAS_STYLE_ITALIC | CANVAS_STYLE_UNDERLINE);
+        bar.set_styles(CANVAS_STYLE_ITALIC | CANVAS_STYLE_UNDERLINE);
         assert!(!pressed(b));
         assert!(pressed(i));
         assert!(pressed(u));
         assert!(!pressed(s));
-        canvas_format_bar_set_centered(bar, 1);
+        bar.set_centered(true);
         assert!(pressed(center));
-        canvas_format_bar_set_centered(bar, 0);
-        canvas_format_bar_set_centered(bar, 2); // any true value
+        bar.set_centered(false);
+        bar.set_centered(true);
         assert!(pressed(center));
-        canvas_format_bar_set_centered(bar, 0);
+        bar.set_centered(false);
         assert!(!pressed(center));
-        canvas_format_bar_set_styles(null_mut(), 1);
-        canvas_format_bar_set_centered(null_mut(), 1);
-        canvas_format_bar_show_for(null_mut(), w.cast());
-        canvas_format_bar_free(bar);
-        canvas_format_bar_free(null_mut());
+        drop(bar);
         unref(w);
     }
 }
@@ -351,7 +315,7 @@ fn show() {
     }
     // SAFETY: GTK started; the window and bar freed at the end
     unsafe {
-        let bar = canvas_format_bar_new(&CBS, null_mut());
+        let bar = CanvasFormatBar::new(cbs(0));
         let overlay = g::gtk_overlay_new();
         g::gtk_widget_set_size_request(overlay, 900, 400);
         let page = g::gtk_fixed_new();
@@ -359,15 +323,15 @@ fn show() {
         let block = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         g::gtk_widget_set_size_request(block, 120, 60);
         g::gtk_fixed_put(page.cast(), block, 100.0, 200.0);
-        let w: *mut GtkWidget = canvas_format_bar_get_widget(bar).cast();
+        let w: *mut GtkWidget = glib::translate::ToGlibPtr::to_glib_none(bar.widget()).0;
         g::gtk_overlay_add_overlay(overlay.cast(), w);
         let win = window(overlay);
         assert_eq!(g::gtk_widget_get_visible(w), 0);
-        canvas_format_bar_show_for(bar, block.cast());
+        bar.show_for(Some(&lookin::gtk_glue::borrow_c(block)));
         assert_ne!(g::gtk_widget_get_visible(w), 0);
-        canvas_format_bar_show_for(bar, null_mut());
+        bar.show_for(None);
         assert_eq!(g::gtk_widget_get_visible(w), 0);
         g::gtk_window_destroy(win.cast());
-        canvas_format_bar_free(bar);
+        drop(bar);
     }
 }

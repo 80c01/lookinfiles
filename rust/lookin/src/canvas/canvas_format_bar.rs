@@ -4,6 +4,8 @@
 //! italic / underline / strikethrough, more styles, text colour, centred
 //! lines, lists, checkbox, indent.
 
+#![forbid(unsafe_code)]
+
 use crate::canvas::canvas_float::{canvas_float_add_separator, canvas_float_button, CanvasFloat};
 use crate::canvas::canvas_doc::{CANVAS_STYLE_ACCENT, CANVAS_STYLE_BOLD, CANVAS_STYLE_CODE, CANVAS_STYLE_DANGER,
                                 CANVAS_STYLE_HIGHLIGHT, CANVAS_STYLE_ITALIC, CANVAS_STYLE_LARGE, CANVAS_STYLE_MONO,
@@ -17,11 +19,9 @@ use crate::theme::theme::theme_add_css_str;
 use gtk4 as gtk;
 use gtk4::prelude::*;
 use std::cell::Cell;
-use std::ffi::{c_int, c_uint, c_void, CStr, CString};
-use std::ptr::null_mut;
+use std::ffi::{c_int, c_uint, CStr, CString};
+use std::rc::Rc;
 
-type Widget = gtk::ffi::GtkWidget;
-type Gboolean = gtk4::glib::ffi::gboolean;
 
 /// Text colours: style flags, and the palette role showing them
 const TEXT_COLORS: [(c_uint, &CStr, &CStr); 5] = [
@@ -32,24 +32,28 @@ const TEXT_COLORS: [(c_uint, &CStr, &CStr); 5] = [
     (CANVAS_STYLE_WARNING, c"warning", N_(c"Yellow Text")),
 ];
 
-/// What the buttons call, with the page's data
-#[repr(C)]
-#[derive(Clone, Copy)]
+/// What the buttons call: a style flag toggled, a paragraph preset, a list
+/// prefix, an indent step, the checkbox, centred lines
 pub struct CanvasFormatBarCallbacks {
-    pub on_style: Option<unsafe extern "C" fn(c_uint, *mut c_void)>,
-    pub on_preset: Option<unsafe extern "C" fn(c_int, *mut c_void)>,
-    pub on_list: Option<unsafe extern "C" fn(*const std::ffi::c_char, *mut c_void)>,
-    pub on_indent: Option<unsafe extern "C" fn(c_int, *mut c_void)>,
-    pub on_checkbox: Option<unsafe extern "C" fn(*mut c_void)>,
-    pub on_center: Option<unsafe extern "C" fn(*mut c_void)>,
+    pub on_style: Box<dyn Fn(c_uint)>,
+    pub on_preset: Box<dyn Fn(c_int)>,
+    pub on_list: Box<dyn Fn(&str)>,
+    pub on_indent: Box<dyn Fn(c_int)>,
+    pub on_checkbox: Box<dyn Fn()>,
+    pub on_center: Box<dyn Fn()>,
 }
 
-/// The callbacks and their data, as the page gave them
-#[derive(Clone, Copy)]
-struct Cbs {
-    cbs: CanvasFormatBarCallbacks,
-    user_data: *mut c_void,
+impl Default for CanvasFormatBarCallbacks {
+    /// Callbacks doing nothing
+    fn default() -> Self {
+        CanvasFormatBarCallbacks { on_style: Box::new(|_| {}), on_preset: Box::new(|_| {}), on_list: Box::new(|_| {}),
+                                   on_indent: Box::new(|_| {}), on_checkbox: Box::new(|| {}),
+                                   on_center: Box::new(|| {}) }
+    }
 }
+
+/// The callbacks, shared by the buttons
+type Cbs = Rc<CanvasFormatBarCallbacks>;
 
 pub struct CanvasFormatBar {
     bx: gtk::Box,
@@ -86,15 +90,6 @@ fn gettext(msgid: &CStr) -> String {
 fn popdown(item: &gtk::Widget) {
     if let Some(pop) = item.ancestor(gtk::Popover::static_type()).and_downcast::<gtk::Popover>() {
         pop.popdown();
-    }
-}
-
-impl Cbs {
-    fn style(&self, flag: c_uint) {
-        if let Some(f) = self.cbs.on_style {
-            // SAFETY: the page's callback with its own data
-            unsafe { f(flag, self.user_data) };
-        }
     }
 }
 
@@ -149,11 +144,9 @@ impl CanvasFormatBar {
             (N_(c"Quote"), CANVAS_PRESET_QUOTE),
         ];
         for (name, preset) in preset_items {
+            let c = c.clone();
             pop_item(&pop_box, name, move || {
-                if let Some(f) = c.cbs.on_preset {
-                    // SAFETY: the page's callback with its own data
-                    unsafe { f(preset, c.user_data) };
-                }
+                (c.on_preset)(preset);
             });
         }
         row.append(&presets);
@@ -165,16 +158,18 @@ impl CanvasFormatBar {
             (c"format-text-strikethrough", N_(c"Strikethrough (Ctrl+Shift+S)"), CANVAS_STYLE_STRIKE),
         ];
         for (icon, tip, flag) in styles {
-            let b = canvas_float_button(&icon_image(icon), tip, move |_| c.style(flag));
+            let c = c.clone();
+            let b = canvas_float_button(&icon_image(icon), tip, move |_| (c.on_style)(flag));
             self.style_buttons.push((b.clone().upcast(), flag));
             row.append(&b);
         }
 
         let (colors, pop_box) = menu_button(&swatch_new(c"accent"), N_(c"Text Color"), gtk::Orientation::Horizontal);
         for (flag, color, tip) in TEXT_COLORS {
+            let c = c.clone();
             let sw = canvas_float_button(&swatch_new(color), tip, move |b| {
                 popdown(b.upcast_ref());
-                c.style(flag);
+                (c.on_style)(flag);
             });
             pop_box.append(&sw);
         }
@@ -190,60 +185,51 @@ impl CanvasFormatBar {
             (N_(c"Large Size"), CANVAS_STYLE_LARGE),
         ];
         for (name, flag) in more_items {
-            pop_item(&pop_box, name, move || c.style(flag));
+            let c = c.clone();
+            pop_item(&pop_box, name, move || (c.on_style)(flag));
         }
         row.append(&more);
         canvas_float_add_separator(&row);
 
+        let c2 = c.clone();
         let center = canvas_float_button(&icon_image(c"format-justify-center"), N_(c"Center Text"), move |_| {
-            if let Some(f) = c.cbs.on_center {
-                // SAFETY: the page's callback with its own data
-                unsafe { f(c.user_data) };
-            }
+            (c2.on_center)();
         });
         row.append(&center);
         self.center_button = Some(center.upcast());
         canvas_float_add_separator(&row);
 
-        let lists: [(&CStr, &CStr, &'static CStr); 2] = [
-            (c"view-list-bullet", N_(c"Bullet List"), c"- "),
-            (c"view-list-ordered", N_(c"Numbered List"), c"1. "),
+        let lists: [(&CStr, &CStr, &'static str); 2] = [
+            (c"view-list-bullet", N_(c"Bullet List"), "- "),
+            (c"view-list-ordered", N_(c"Numbered List"), "1. "),
         ];
         for (icon, tip, prefix) in lists {
+            let c = c.clone();
             row.append(&canvas_float_button(&icon_image(icon), tip, move |_| {
-                if let Some(f) = c.cbs.on_list {
-                    // SAFETY: the page's callback with its own data
-                    unsafe { f(prefix.as_ptr(), c.user_data) };
-                }
+                (c.on_list)(prefix);
             }));
         }
+        let c2 = c.clone();
         row.append(&canvas_float_button(&icon_image(c"object-select"), N_(c"Task Checkbox (Ctrl+Space)"), move |_| {
-            if let Some(f) = c.cbs.on_checkbox {
-                // SAFETY: the page's callback with its own data
-                unsafe { f(c.user_data) };
-            }
+            (c2.on_checkbox)();
         }));
         let indents: [(&CStr, &CStr, c_int); 2] = [
             (c"format-indent-less", N_(c"Decrease Indent"), -1),
             (c"format-indent-more", N_(c"Increase Indent"), 1),
         ];
         for (icon, tip, step) in indents {
+            let c = c.clone();
             row.append(&canvas_float_button(&icon_image(icon), tip, move |_| {
-                if let Some(f) = c.cbs.on_indent {
-                    // SAFETY: the page's callback with its own data
-                    unsafe { f(step, c.user_data) };
-                }
+                (c.on_indent)(step);
             }));
         }
     }
 
-    /// A bar calling cbs with user_data
-    pub fn new(cbs: Option<&CanvasFormatBarCallbacks>, user_data: *mut c_void) -> CanvasFormatBar {
+    /// A bar calling cbs
+    pub fn new(cbs: CanvasFormatBarCallbacks) -> CanvasFormatBar {
         adopt();
         ensure_css();
-        let none = CanvasFormatBarCallbacks { on_style: None, on_preset: None, on_list: None, on_indent: None,
-                                              on_checkbox: None, on_center: None };
-        let c = Cbs { cbs: *cbs.unwrap_or(&none), user_data };
+        let c: Cbs = Rc::new(cbs);
         let bx = gtk::Box::new(gtk::Orientation::Horizontal, 1);
         let floating = CanvasFloat::new(&bx);
         let mut bar = CanvasFormatBar { bx, floating, style_buttons: Vec::new(), center_button: None };
@@ -289,56 +275,4 @@ fn set_pressed(b: &gtk::Widget, on: bool) {
     } else {
         gtk::AccessibleTristate::False
     })]);
-}
-
-/// Show the bar next to target (a block frame on the page); NULL hides it.
-///
-/// # Safety
-/// NULL or a bar; target NULL or a widget.
-pub unsafe fn canvas_format_bar_show_for(bar: *mut CanvasFormatBar, target: *mut Widget) {
-    if let Some(bar) = bar.as_ref() {
-        let target = (!target.is_null()).then(|| crate::gtk_glue::borrow_c(target));
-        bar.show_for(target.as_deref());
-    }
-}
-
-/// # Safety
-/// NULL or a bar.
-pub unsafe fn canvas_format_bar_set_styles(bar: *mut CanvasFormatBar, styles: c_uint) {
-    if let Some(bar) = bar.as_ref() {
-        bar.set_styles(styles);
-    }
-}
-
-/// # Safety
-/// NULL or a bar.
-pub unsafe fn canvas_format_bar_set_centered(bar: *mut CanvasFormatBar, centered: Gboolean) {
-    if let Some(bar) = bar.as_ref() {
-        bar.set_centered(centered != 0);
-    }
-}
-
-/// A bar of the page (free it with canvas_format_bar_free())
-///
-/// # Safety
-/// `cbs` NULL or callbacks, called with user_data.
-pub unsafe fn canvas_format_bar_new(cbs: *const CanvasFormatBarCallbacks, user_data: *mut c_void)
-                                    -> *mut CanvasFormatBar {
-    Box::into_raw(Box::new(CanvasFormatBar::new(cbs.as_ref(), user_data)))
-}
-
-/// The bar, to add as an overlay of the GtkOverlay over the page
-///
-/// # Safety
-/// NULL or a bar.
-pub unsafe fn canvas_format_bar_get_widget(bar: *mut CanvasFormatBar) -> *mut Widget {
-    bar.as_ref().map_or(null_mut(), |b| gtk4::glib::object::ObjectType::as_ptr(b.widget()))
-}
-
-/// # Safety
-/// NULL or a bar of canvas_format_bar_new(), not used after.
-pub unsafe fn canvas_format_bar_free(bar: *mut CanvasFormatBar) {
-    if !bar.is_null() {
-        drop(Box::from_raw(bar));
-    }
 }

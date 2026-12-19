@@ -12,8 +12,7 @@ use gtk4::gdk::ffi as gdk;
 use lookin::canvas::canvas_page_private::*;
 use lookin::canvas::canvas_toolbar::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_void};
-use std::ptr::{null, null_mut};
+use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "canvas_toolbar",
@@ -39,16 +38,17 @@ fn push(s: String) {
     CALLS.with_borrow_mut(|c| c.push_str(&s));
 }
 
-unsafe extern "C" fn on_tool(tool: c_int, data: *mut c_void) {
-    push(format!("tool {} {};", tool, data as isize));
+/// Callbacks logging what they get and tag
+fn cbs(tag: isize) -> CanvasToolbarCallbacks {
+    CanvasToolbarCallbacks {
+        on_tool: Box::new(move |tool| push(format!("tool {tool} {tag};"))),
+        on_toggle_grid: Box::new(move |on| push(format!("grid {} {tag};", on as i32))),
+        on_export: Box::new(move |svg| push(format!("export {} {tag};", svg as i32))),
+    }
 }
 
-unsafe extern "C" fn on_grid(on: c_int, data: *mut c_void) {
-    push(format!("grid {} {};", on, data as isize));
-}
-
-unsafe extern "C" fn on_export(svg: c_int, data: *mut c_void) {
-    push(format!("export {} {};", svg, data as isize));
+fn bar_of(tb: &CanvasToolbar) -> *mut GtkWidget {
+    glib::translate::ToGlibPtr::to_glib_none(tb.widget()).0
 }
 
 fn key(k: i32) -> c_int {
@@ -88,11 +88,10 @@ fn bar() {
         return;
     }
     CALLS.with_borrow_mut(String::clear);
-    let cbs = CanvasToolbarCallbacks { on_tool: Some(on_tool), on_toggle_grid: Some(on_grid), on_export: Some(on_export) };
-    // SAFETY: GTK started; the toolbar and its widgets live until freed below
+    // SAFETY: GTK started; the toolbar and its widgets live until dropped below
     unsafe {
-        let tb = canvas_toolbar_new(&cbs, 7 as *mut c_void);
-        let bar: *mut GtkWidget = canvas_toolbar_get_widget(tb).cast();
+        let tb = CanvasToolbar::new(cbs(7));
+        let bar = bar_of(&tb);
         assert!(has_class(bar, "canvas-island"));
         assert_eq!(g::gtk_widget_get_halign(bar), g::GTK_ALIGN_CENTER);
         // The tools, then the separators of the groups and the menu
@@ -115,11 +114,11 @@ fn bar() {
         assert_eq!(g::gtk_widget_get_focus_on_click(rect), 0);
         assert_eq!(calls(), "");
         // set_tool: shown, no callback; out of range: nothing
-        canvas_toolbar_set_tool(tb, CANVAS_TOOL_ERASER);
+        tb.set_tool(CANVAS_TOOL_ERASER);
         assert!(toggle_active(eraser));
         assert!(!toggle_active(select));
-        canvas_toolbar_set_tool(tb, CANVAS_TOOL_COUNT);
-        canvas_toolbar_set_tool(tb, -1);
+        tb.set_tool(CANVAS_TOOL_COUNT);
+        tb.set_tool(-1);
         assert!(toggle_active(eraser));
         assert_eq!(calls(), "");
         // A click: on_tool
@@ -144,13 +143,10 @@ fn bar() {
         assert_eq!(calls(), "grid 0 7;export 0 7;export 1 7;");
         sink(bar);
         unref(bar);
-        canvas_toolbar_free(tb);
-        // No callbacks: nothing called, nothing fails
-        let tb = canvas_toolbar_new(null(), null_mut());
-        g::gtk_toggle_button_set_active(find(canvas_toolbar_get_widget(tb).cast(), toggle, 3).cast(), 1);
-        sink(canvas_toolbar_get_widget(tb));
-        unref(canvas_toolbar_get_widget(tb));
-        canvas_toolbar_free(tb);
-        assert!(canvas_toolbar_get_widget(null_mut()).is_null());
+        drop(tb);
+        // Callbacks doing nothing: nothing called, nothing fails
+        let tb = CanvasToolbar::new(CanvasToolbarCallbacks::default());
+        g::gtk_toggle_button_set_active(find(bar_of(&tb), toggle, 3).cast(), 1);
+        drop(tb);
     }
 }

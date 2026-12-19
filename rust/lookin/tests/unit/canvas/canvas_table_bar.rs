@@ -11,7 +11,7 @@ use lookin::canvas::canvas_doc::CanvasDoc;
 use lookin::canvas::canvas_table::canvas_table_widget_new;
 use lookin::canvas::canvas_table_bar::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_void};
+use std::ffi::c_int;
 use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
@@ -34,8 +34,9 @@ fn calls() -> String {
     CALLS.with_borrow(String::clone)
 }
 
-unsafe extern "C" fn on_action(action: c_int, data: *mut c_void) {
-    CALLS.with_borrow_mut(|c| c.push_str(&format!("{} {};", action, data as isize)));
+/// A callback logging its action and tag
+fn on_action(tag: isize) -> CanvasTableBarAction {
+    Box::new(move |action: c_int| CALLS.with_borrow_mut(|c| c.push_str(&format!("{action} {tag};"))))
 }
 
 const TIPS: [Option<&str>; 7] = [
@@ -48,19 +49,17 @@ const TIPS: [Option<&str>; 7] = [
     Some("Delete Column"),
 ];
 
-fn bar_widget(bar: *mut CanvasTableBar) -> *mut GtkWidget {
-    // SAFETY: NULL or a live bar
-    unsafe { canvas_table_bar_get_widget(bar).cast() }
+fn bar_widget(bar: &CanvasTableBar) -> *mut GtkWidget {
+    glib::translate::ToGlibPtr::to_glib_none(bar.widget()).0
 }
 
-fn free(bar: *mut CanvasTableBar) {
-    // SAFETY: NULL or a bar freed once
-    unsafe { canvas_table_bar_free(bar) };
-}
-
-fn show_for(bar: *mut CanvasTableBar, target: *mut GtkWidget, table: *mut GtkWidget) {
-    // SAFETY: NULL or live objects
-    unsafe { canvas_table_bar_show_for(bar, target.cast(), table.cast()) };
+fn show_for(bar: &CanvasTableBar, target: *mut GtkWidget, table: *mut GtkWidget) {
+    // SAFETY: NULL or live widgets
+    let (target, table) = unsafe {
+        ((!target.is_null()).then(|| lookin::gtk_glue::borrow_c(target)),
+         (!table.is_null()).then(|| lookin::gtk_glue::borrow_c(table)))
+    };
+    bar.show_for(target.as_deref(), table.as_deref());
 }
 
 fn visible(w: *mut GtkWidget) -> bool {
@@ -78,9 +77,8 @@ fn buttons() {
         return;
     }
     CALLS.with_borrow_mut(String::clear);
-    // SAFETY: a callback taking any data
-    let bar = unsafe { canvas_table_bar_new(Some(on_action), 9 as *mut c_void) };
-    let w = sink(bar_widget(bar));
+    let bar = CanvasTableBar::new(on_action(9));
+    let w = sink(bar_widget(&bar));
     // SAFETY: w is a live widget
     unsafe {
         assert!(is_type(w, g::gtk_box_get_type()));
@@ -101,19 +99,15 @@ fn buttons() {
     }
     assert!(nth_child(w, TIPS.len()).is_null());
     assert_eq!(calls(), "0 9;1 9;2 9;3 9;4 9;5 9;");
-    free(bar);
+    drop(bar);
     unref(w);
-    // No callback
+    // A callback doing nothing
     CALLS.with_borrow_mut(String::clear);
-    // SAFETY: no callback
-    let bar = unsafe { canvas_table_bar_new(None, null_mut()) };
-    let w = sink(bar_widget(bar));
+    let bar = CanvasTableBar::new(Box::new(|_| {}));
+    let w = sink(bar_widget(&bar));
     emit(nth_child(w, 0), "clicked");
     assert_eq!(calls(), "");
-    free(bar);
-    free(null_mut());
-    assert!(bar_widget(null_mut()).is_null());
-    show_for(null_mut(), w, w);
+    drop(bar);
     unref(w);
 }
 
@@ -138,37 +132,37 @@ fn show() {
         let t1: *mut GtkWidget = sink(lookin::gtk_glue::to_c(canvas_table_widget_new(one, None)));
         let t2: *mut GtkWidget = sink(lookin::gtk_glue::to_c(canvas_table_widget_new(wide, None)));
         let t3: *mut GtkWidget = sink(lookin::gtk_glue::to_c(canvas_table_widget_new(big, None)));
-        let bar = canvas_table_bar_new(None, null_mut());
-        let w = bar_widget(bar);
+        let bar = CanvasTableBar::new(Box::new(|_| {}));
+        let w = bar_widget(&bar);
         g::gtk_overlay_add_overlay(overlay.cast(), w);
         let win = window(overlay);
         let del_row = nth_child(w, 2);
         let del_col = nth_child(w, 6);
         assert!(!visible(w));
         // One row: no Delete Row
-        show_for(bar, block, t1);
+        show_for(&bar, block, t1);
         assert!(visible(w));
         assert!(!sensitive(del_row));
         assert!(sensitive(del_col));
         // One column: no Delete Column
-        show_for(bar, block, t2);
+        show_for(&bar, block, t2);
         assert!(sensitive(del_row));
         assert!(!sensitive(del_col));
         // No table: hidden, the buttons left as they were
-        show_for(bar, block, null_mut());
+        show_for(&bar, block, null_mut());
         assert!(!visible(w));
         assert!(!sensitive(del_col));
-        show_for(bar, block, t3);
+        show_for(&bar, block, t3);
         assert!(visible(w));
         assert!(sensitive(del_row));
         assert!(sensitive(del_col));
         // No target: hidden, the buttons left as they were
-        show_for(bar, block, t1);
-        show_for(bar, null_mut(), t3);
+        show_for(&bar, block, t1);
+        show_for(&bar, null_mut(), t3);
         assert!(!visible(w));
         assert!(!sensitive(del_row));
         g::gtk_window_destroy(win.cast());
-        free(bar);
+        drop(bar);
         unref(t1);
         unref(t2);
         unref(t3);

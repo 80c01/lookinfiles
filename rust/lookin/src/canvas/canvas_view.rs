@@ -9,7 +9,7 @@ use crate::canvas::canvas_bind::canvas_bind_release;
 use crate::canvas::canvas_doc::canvas_doc_export_path;
 use crate::canvas::canvas_drag::canvas_drag_attach;
 use crate::canvas::canvas_export::canvas_export_picture;
-use crate::canvas::canvas_format_bar::{canvas_format_bar_get_widget, canvas_format_bar_new};
+use crate::canvas::canvas_format_bar::CanvasFormatBar;
 use crate::canvas::canvas_geometry::{canvas_align_grouped, CanvasRect};
 use crate::canvas::canvas_item::{canvas_item_centered, canvas_item_clear_text_selection, canvas_item_of,
                                  canvas_item_place, canvas_item_select, canvas_item_set_centered,
@@ -20,10 +20,10 @@ use crate::canvas::canvas_page::*;
 use crate::canvas::canvas_page_private::*;
 use crate::canvas::canvas_rotate::canvas_rotate_new;
 use crate::canvas::canvas_table::{canvas_table_widget_apply, canvas_table_widget_can};
-use crate::canvas::canvas_table_bar::{canvas_table_bar_get_widget, canvas_table_bar_new};
+use crate::canvas::canvas_table_bar::CanvasTableBar;
 use crate::canvas::canvas_text::{canvas_text_apply_preset, canvas_text_indent, canvas_text_insert_list,
                                  canvas_text_toggle_checkbox, canvas_text_toggle_style};
-use crate::canvas::canvas_toolbar::{canvas_tool_draws, canvas_toolbar_get_widget, canvas_toolbar_new};
+use crate::canvas::canvas_toolbar::canvas_tool_draws;
 use crate::canvas::canvas_viewport::CanvasViewport;
 use crate::editor::editor_notebooks::{editor_add_page_like_file, editor_remove_page};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
@@ -187,10 +187,10 @@ unsafe extern "C" fn on_format_preset(preset: CanvasPreset, udata: *mut c_void) 
     canvas_page_restore_focus(udata.cast());
 }
 
-unsafe extern "C" fn on_format_list(prefix: *const c_char, udata: *mut c_void) {
+unsafe fn on_format_list(prefix: &str, udata: *mut c_void) {
     let it = current_text_item(udata.cast());
-    if !it.is_null() && !prefix.is_null() {
-        canvas_text_insert_list(&(*it).buffer.clone().expect("a text box has a buffer"), &CStr::from_ptr(prefix).to_string_lossy());
+    if !it.is_null() {
+        canvas_text_insert_list(&(*it).buffer.clone().expect("a text box has a buffer"), prefix);
     }
     canvas_page_restore_focus(udata.cast());
 }
@@ -551,9 +551,13 @@ unsafe fn page_new(app: *mut AppData) -> *mut CanvasPage {
     (*p).root = root;
 
     // Floating tool bar (top) and properties panel (right) over the page
-    let cbs = CanvasToolbarCallbacks { on_tool: Some(on_toolbar_tool), on_toggle_grid: Some(on_toolbar_toggle_grid),
-                                       on_export: Some(on_toolbar_export) };
-    (*p).toolbar = canvas_toolbar_new(&cbs, pd).cast();
+    // SAFETY (each): the page outlives its bars
+    let cbs = CanvasToolbarCallbacks {
+        on_tool: Box::new(move |tool| unsafe { on_toolbar_tool(tool, pd) }),
+        on_toggle_grid: Box::new(move |on| unsafe { on_toolbar_toggle_grid(on as Gboolean, pd) }),
+        on_export: Box::new(move |svg| unsafe { on_toolbar_export(svg as Gboolean, pd) }),
+    };
+    (*p).toolbar = Box::into_raw(Box::new(CanvasToolbar::new(cbs)));
     // SAFETY (each): the page outlives its panel
     let pcbs = CanvasPropsCallbacks {
         on_shape_style: Box::new(move |style| unsafe { on_props_shape_style(style, p) }),
@@ -564,12 +568,18 @@ unsafe fn page_new(app: *mut AppData) -> *mut CanvasPage {
         on_crop: Box::new(move || unsafe { on_props_crop(pd) }),
     };
     (*p).props = Box::into_raw(Box::new(CanvasProps::new(pcbs)));
-    let fcbs = CanvasFormatBarCallbacks { on_style: Some(on_format_style), on_preset: Some(on_format_preset),
-                                          on_list: Some(on_format_list), on_indent: Some(on_format_indent),
-                                          on_checkbox: Some(on_format_checkbox),
-                                          on_center: Some(on_format_center) };
-    (*p).format_bar = canvas_format_bar_new(&fcbs, pd).cast();
-    (*p).table_bar = canvas_table_bar_new(Some(on_table_action), pd).cast();
+    let fcbs = CanvasFormatBarCallbacks {
+        on_style: Box::new(move |flag| unsafe { on_format_style(flag, pd) }),
+        on_preset: Box::new(move |preset| unsafe { on_format_preset(preset, pd) }),
+        on_list: Box::new(move |prefix| unsafe { on_format_list(prefix, pd) }),
+        on_indent: Box::new(move |step| unsafe { on_format_indent(step, pd) }),
+        on_checkbox: Box::new(move || unsafe { on_format_checkbox(pd) }),
+        on_center: Box::new(move || unsafe { on_format_center(pd) }),
+    };
+    (*p).format_bar = Box::into_raw(Box::new(CanvasFormatBar::new(fcbs)));
+    (*p).table_bar = Box::into_raw(Box::new(CanvasTableBar::new(Box::new(move |action| unsafe {
+        on_table_action(action, pd)
+    }))));
 
     (*p).surface = gtk::gtk_fixed_new();
     gtk::gtk_widget_add_css_class((*p).surface, c"canvas-surface".as_ptr());
@@ -586,7 +596,7 @@ unsafe fn page_new(app: *mut AppData) -> *mut CanvasPage {
     let overlay = gtk::gtk_overlay_new();
     gtk::gtk_widget_set_vexpand(overlay, TRUE);
     gtk::gtk_overlay_set_child(overlay.cast(), gtk4::glib::object::ObjectType::as_ptr(&(*(*p).viewport).widget()));
-    let bar_widget = canvas_toolbar_get_widget((*p).toolbar.cast());
+    let bar_widget = gtk4::glib::object::ObjectType::as_ptr((*(*p).toolbar).widget());
     gtk::gtk_widget_set_margin_top(bar_widget, 10);
     gtk::gtk_widget_set_margin_start(bar_widget, 12);
     gtk::gtk_widget_set_margin_end(bar_widget, 12);
@@ -595,8 +605,8 @@ unsafe fn page_new(app: *mut AppData) -> *mut CanvasPage {
     gtk::gtk_widget_set_margin_top(props_widget, 64);
     gtk::gtk_widget_set_margin_end(props_widget, 12);
     gtk::gtk_overlay_add_overlay(overlay.cast(), props_widget);
-    gtk::gtk_overlay_add_overlay(overlay.cast(), canvas_format_bar_get_widget((*p).format_bar.cast()));
-    gtk::gtk_overlay_add_overlay(overlay.cast(), canvas_table_bar_get_widget((*p).table_bar.cast()));
+    gtk::gtk_overlay_add_overlay(overlay.cast(), gtk4::glib::object::ObjectType::as_ptr((*(*p).format_bar).widget()));
+    gtk::gtk_overlay_add_overlay(overlay.cast(), gtk4::glib::object::ObjectType::as_ptr((*(*p).table_bar).widget()));
     gtk::gtk_box_append(root.cast(), overlay);
 
     // Status bar (bottom): canvas name and zoom

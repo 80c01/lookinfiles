@@ -17,7 +17,6 @@ use crate::support::{borrowed, cstr, owned, setenv, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use lookin::canvas::canvas_doc::*;
-use lookin::canvas::canvas_format_bar::canvas_format_bar_get_widget;
 use lookin::canvas::canvas_item::{canvas_item_edit, canvas_item_select, canvas_item_set_locked};
 use lookin::canvas::canvas_page::*;
 use lookin::canvas::canvas_page_private::*;
@@ -644,7 +643,7 @@ fn tool_props() {
         // The panel: shown for a shape, hidden for a text box; the format
         // bar over the text box
         let panel: *mut GtkWidget = glib::translate::ToGlibPtr::to_glib_none(&(*(*p).props).widget()).0;
-        let fbar = canvas_format_bar_get_widget((*p).format_bar.cast());
+        let fbar = glib::translate::ToGlibPtr::<*mut GtkWidget>::to_glib_none((*(*p).format_bar).widget()).0;
         canvas_item_select(item(&t, 0));
         canvas_page_update_props(p);
         page_test_run(50);

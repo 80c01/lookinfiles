@@ -13,12 +13,9 @@ use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
 use lookin::canvas::canvas_doc::*;
-use lookin::canvas::canvas_format_bar::canvas_format_bar_get_widget;
 use lookin::canvas::canvas_item::{canvas_item_centered, canvas_item_edit, canvas_item_select};
 use lookin::canvas::canvas_page::*;
 use lookin::canvas::canvas_page_private::*;
-use lookin::canvas::canvas_table_bar::canvas_table_bar_get_widget;
-use lookin::canvas::canvas_toolbar::canvas_toolbar_get_widget;
 use lookin::canvas::canvas_view::*;
 use lookin::glib::ptr_array_items;
 use std::ffi::c_uint;
@@ -348,7 +345,7 @@ fn actions() {
     // SAFETY: the test's page and AppData
     unsafe {
         // The tool bar picks the tool
-        let tb = canvas_toolbar_get_widget((*p).toolbar.cast());
+        let tb = glib::translate::ToGlibPtr::<*mut GtkWidget>::to_glib_none((*(*p).toolbar).widget()).0;
         click(tb, "Rectangle (R)");
         assert_eq!((*p).tool, CANVAS_TOOL_RECT);
         click(tb, "Select and Move (V)");
@@ -374,7 +371,7 @@ fn actions() {
         canvas_item_select(table);
         canvas_page_update_props(p);
         page_test_run(50);
-        let tbar = canvas_table_bar_get_widget((*p).table_bar.cast());
+        let tbar = glib::translate::ToGlibPtr::<*mut GtkWidget>::to_glib_none((*(*p).table_bar).widget()).0;
         assert!(!(*(*p).history).can_undo());
         click(tbar, "Insert Row Below");
         let doc = page_test_doc(&t);
@@ -384,7 +381,7 @@ fn actions() {
         let text = item(&t, 1);
         canvas_item_edit(text);
         page_test_run(50);
-        let fbar = canvas_format_bar_get_widget((*p).format_bar.cast());
+        let fbar = glib::translate::ToGlibPtr::<*mut GtkWidget>::to_glib_none((*(*p).format_bar).widget()).0;
         assert_eq!(canvas_item_centered(text), 0);
         let center = find_button(fbar, "Center Lines (Ctrl+E)");
         if !center.is_null() {

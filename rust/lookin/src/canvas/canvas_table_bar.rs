@@ -4,6 +4,8 @@
 //! delete the row, insert a column left / right, delete the column, at the
 //! current cell.
 
+#![forbid(unsafe_code)]
+
 use crate::canvas::canvas_float::{canvas_float_add_separator, canvas_float_button, CanvasFloat};
 use crate::canvas::canvas_table::canvas_table_widget_can;
 use crate::gettext::N_;
@@ -11,10 +13,7 @@ use crate::gtk_glue::adopt;
 use crate::theme::icons::icon_image;
 use gtk4 as gtk;
 use gtk4::prelude::*;
-use std::ffi::{c_int, c_void, CStr};
-use std::ptr::null_mut;
-
-type Widget = gtk::ffi::GtkWidget;
+use std::ffi::{c_int, CStr};
 
 // CanvasTableAction
 const ROW_ABOVE: c_int = 0;
@@ -24,7 +23,8 @@ const COL_LEFT: c_int = 3;
 const COL_RIGHT: c_int = 4;
 const COL_DELETE: c_int = 5;
 
-pub type CanvasTableBarAction = Option<unsafe extern "C" fn(c_int, *mut c_void)>;
+/// Called with the action of the button clicked (CanvasTableAction)
+pub type CanvasTableBarAction = Box<dyn Fn(c_int)>;
 
 pub struct CanvasTableBar {
     bx: gtk::Box,
@@ -34,18 +34,15 @@ pub struct CanvasTableBar {
 }
 
 impl CanvasTableBar {
-    /// A bar calling on_action with user_data
-    pub fn new(on_action: CanvasTableBarAction, user_data: *mut c_void) -> CanvasTableBar {
+    /// A bar calling on_action
+    pub fn new(on_action: CanvasTableBarAction) -> CanvasTableBar {
         adopt();
+        let on_action = std::rc::Rc::new(on_action);
         let bx = gtk::Box::new(gtk::Orientation::Horizontal, 1);
         let floating = CanvasFloat::new(&bx);
         let add = |icon: &CStr, tip: &CStr, action: c_int| {
-            let b = canvas_float_button(&icon_image(icon), tip, move |_| {
-                if let Some(f) = on_action {
-                    // SAFETY: the page's callback with its own data
-                    unsafe { f(action, user_data) };
-                }
-            });
+            let on_action = on_action.clone();
+            let b = canvas_float_button(&icon_image(icon), tip, move |_| on_action(action));
             bx.append(&b);
             b
         };
@@ -73,39 +70,5 @@ impl CanvasTableBar {
             self.del_col.set_sensitive(canvas_table_widget_can(t, COL_DELETE));
         }
         self.floating.show_for(if table.is_none() { None } else { target });
-    }
-}
-
-/// A bar of the page (free it with canvas_table_bar_free())
-///
-/// # Safety
-/// `user_data` is what on_action is called with.
-pub unsafe fn canvas_table_bar_new(on_action: CanvasTableBarAction, user_data: *mut c_void) -> *mut CanvasTableBar {
-    Box::into_raw(Box::new(CanvasTableBar::new(on_action, user_data)))
-}
-
-/// The bar, to add as an overlay of the GtkOverlay over the page
-///
-/// # Safety
-/// NULL or a bar.
-pub unsafe fn canvas_table_bar_get_widget(bar: *mut CanvasTableBar) -> *mut Widget {
-    bar.as_ref().map_or(null_mut(), |b| gtk4::glib::object::ObjectType::as_ptr(b.widget()))
-}
-
-/// # Safety
-/// NULL or a bar; target and table NULL or widgets.
-pub unsafe fn canvas_table_bar_show_for(bar: *mut CanvasTableBar, target: *mut Widget, table: *mut Widget) {
-    if let Some(bar) = bar.as_ref() {
-        let target = (!target.is_null()).then(|| crate::gtk_glue::borrow_c(target));
-        let table = (!table.is_null()).then(|| crate::gtk_glue::borrow_c(table));
-        bar.show_for(target.as_deref(), table.as_deref());
-    }
-}
-
-/// # Safety
-/// NULL or a bar of canvas_table_bar_new(), not used after.
-pub unsafe fn canvas_table_bar_free(bar: *mut CanvasTableBar) {
-    if !bar.is_null() {
-        drop(Box::from_raw(bar));
     }
 }

@@ -2,21 +2,21 @@
 //! row of tool icons (select, shapes, pencil, text, table, eraser) and a
 //! menu (snap to grid, export).
 
+#![forbid(unsafe_code)]
+
 use crate::canvas::canvas_doc::{CANVAS_SHAPE_ARROW, CANVAS_SHAPE_DIAMOND, CANVAS_SHAPE_ELLIPSE, CANVAS_SHAPE_FREEHAND,
                                 CANVAS_SHAPE_LINE, CANVAS_SHAPE_RECT};
 use crate::gettext::{tr, N_};
 use crate::gtk_glue::adopt;
-use crate::theme::icons::{icon_button_set_content, icon_image};
+use crate::theme::icons::icon_image;
 use crate::theme::theme::theme_add_css_str;
 use gtk4 as gtk;
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use std::cell::Cell;
-use std::ffi::{c_int, c_uint, c_void, CStr};
-use std::ptr::null_mut;
+use std::ffi::{c_int, c_uint, CStr};
 use std::rc::Rc;
 
-type Widget = gtk::ffi::GtkWidget;
 type Gboolean = gtk4::glib::ffi::gboolean;
 
 // canvas_toolbar.rs: CanvasTool
@@ -33,13 +33,20 @@ pub const CANVAS_TOOL_TABLE: CanvasTool = 8;
 pub const CANVAS_TOOL_ERASER: CanvasTool = 9;
 pub const CANVAS_TOOL_COUNT: CanvasTool = 10;
 
-/// What the tool bar calls, with the page's data
-#[repr(C)]
-#[derive(Clone, Copy)]
+/// What the tool bar calls: a tool picked, snap to grid toggled, export
+/// (true: SVG, false: PNG)
 pub struct CanvasToolbarCallbacks {
-    pub on_tool: Option<unsafe extern "C" fn(CanvasTool, *mut c_void)>,
-    pub on_toggle_grid: Option<unsafe extern "C" fn(Gboolean, *mut c_void)>,
-    pub on_export: Option<unsafe extern "C" fn(Gboolean, *mut c_void)>,
+    pub on_tool: Box<dyn Fn(CanvasTool)>,
+    pub on_toggle_grid: Box<dyn Fn(bool)>,
+    pub on_export: Box<dyn Fn(bool)>,
+}
+
+impl Default for CanvasToolbarCallbacks {
+    /// Callbacks doing nothing
+    fn default() -> Self {
+        CanvasToolbarCallbacks { on_tool: Box::new(|_| {}), on_toggle_grid: Box::new(|_| {}),
+                                 on_export: Box::new(|_| {}) }
+    }
 }
 
 pub struct CanvasToolbar {
@@ -82,9 +89,10 @@ fn gettext(msgid: &CStr) -> String {
 
 /// Tool of a key typed on the page (no modifier), or -1
 pub fn canvas_tool_for_key(keyval: c_uint) -> c_int {
-    use gtk4::glib::translate::{FromGlib, IntoGlib};
-    // SAFETY: any key value is a Key
-    let lower = unsafe { gtk::gdk::Key::from_glib(keyval) }.to_lower().into_glib();
+    use gtk4::glib::translate::IntoGlib;
+    // (any key value is a Key: read as one from a value holding it)
+    let key = gtk4::glib::Value::from(keyval).get::<gtk::gdk::Key>().ok();
+    let lower = key.map_or(keyval, |k| k.to_lower().into_glib());
     for (i, t) in TOOLS.iter().enumerate() {
         if t.2 == lower {
             return i as c_int;
@@ -130,7 +138,7 @@ fn menu_item(label: &CStr, pop: &gtk::Popover, on_clicked: impl Fn() + 'static) 
 }
 
 /// The menu at the end of the bar: snap to grid, export
-fn more_menu(cbs: CanvasToolbarCallbacks, user_data: *mut c_void) -> gtk::MenuButton {
+fn more_menu(cbs: &Rc<CanvasToolbarCallbacks>) -> gtk::MenuButton {
     let mb = gtk::MenuButton::new();
     mb.set_child(Some(&icon_image(c"view-more")));
     mb.set_has_frame(false);
@@ -142,21 +150,13 @@ fn more_menu(cbs: CanvasToolbarCallbacks, user_data: *mut c_void) -> gtk::MenuBu
     let grid = gtk::CheckButton::with_label(&gettext(c"Snap to Grid"));
     grid.add_css_class("canvas-pop-item");
     grid.set_active(true);
-    grid.connect_toggled(move |b| {
-        if let Some(f) = cbs.on_toggle_grid {
-            // SAFETY: the page's callback with its own data
-            unsafe { f(b.is_active() as Gboolean, user_data) };
-        }
-    });
+    let c = cbs.clone();
+    grid.connect_toggled(move |b| (c.on_toggle_grid)(b.is_active()));
     bx.append(&grid);
     bx.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
     for (label, svg) in [(N_(c"Export as PNG"), false), (N_(c"Export as SVG"), true)] {
-        bx.append(&menu_item(label, &pop, move || {
-            if let Some(f) = cbs.on_export {
-                // SAFETY: the page's callback with its own data
-                unsafe { f(svg as Gboolean, user_data) };
-            }
-        }));
+        let c = cbs.clone();
+        bx.append(&menu_item(label, &pop, move || (c.on_export)(svg)));
     }
     pop.set_child(Some(&bx));
     mb.set_popover(Some(&pop));
@@ -170,11 +170,11 @@ fn add_sep(bx: &gtk::Box) {
 }
 
 impl CanvasToolbar {
-    /// A tool bar calling cbs with user_data
-    pub fn new(cbs: Option<&CanvasToolbarCallbacks>, user_data: *mut c_void) -> CanvasToolbar {
+    /// A tool bar calling cbs
+    pub fn new(cbs: CanvasToolbarCallbacks) -> CanvasToolbar {
         adopt();
         ensure_css();
-        let cbs = cbs.copied().unwrap_or(CanvasToolbarCallbacks { on_tool: None, on_toggle_grid: None, on_export: None });
+        let cbs = Rc::new(cbs);
         let bx = gtk::Box::new(gtk::Orientation::Horizontal, 2);
         bx.add_css_class("canvas-island");
         bx.set_halign(gtk::Align::Center);
@@ -188,8 +188,7 @@ impl CanvasToolbar {
                 add_sep(&bx);
             }
             let b = gtk::ToggleButton::new();
-            // SAFETY: a button, a C string
-            unsafe { icon_button_set_content(gtk4::glib::object::ObjectType::as_ptr(&b).cast(), t.0.as_ptr(), std::ptr::null()) };
+            b.set_child(Some(&icon_image(t.0)));
             b.add_css_class("canvas-tool");
             b.set_focus_on_click(false);
             b.set_tooltip_text(Some(&gettext(t.1)));
@@ -197,14 +196,12 @@ impl CanvasToolbar {
                 b.set_group(Some(first));
             }
             let updating = updating.clone();
+            let c = cbs.clone();
             b.connect_toggled(move |b| {
                 if !b.is_active() || updating.get() {
                     return;
                 }
-                if let Some(f) = cbs.on_tool {
-                    // SAFETY: the page's callback with its own data
-                    unsafe { f(i, user_data) };
-                }
+                (c.on_tool)(i);
             });
             bx.append(&b);
             tools.push(b);
@@ -213,7 +210,7 @@ impl CanvasToolbar {
         // No on_tool call: the page is not built yet
         tb.set_tool(CANVAS_TOOL_SELECT);
         add_sep(&tb.bx);
-        tb.bx.append(&more_menu(cbs, user_data));
+        tb.bx.append(&more_menu(&cbs));
         tb
     }
 
@@ -229,35 +226,5 @@ impl CanvasToolbar {
         self.updating.set(true);
         b.set_active(true);
         self.updating.set(false);
-    }
-}
-
-/// # Safety
-/// `tb` NULL or a tool bar.
-pub unsafe fn canvas_toolbar_set_tool(tb: *mut CanvasToolbar, tool: CanvasTool) {
-    if let Some(tb) = tb.as_ref() {
-        tb.set_tool(tool);
-    }
-}
-
-/// A tool bar of the page (free it with canvas_toolbar_free())
-///
-/// # Safety
-/// `cbs` NULL or callbacks.
-pub unsafe fn canvas_toolbar_new(cbs: *const CanvasToolbarCallbacks, user_data: *mut c_void) -> *mut CanvasToolbar {
-    Box::into_raw(Box::new(CanvasToolbar::new(cbs.as_ref(), user_data)))
-}
-
-/// # Safety
-/// `tb` NULL or a tool bar.
-pub unsafe fn canvas_toolbar_get_widget(tb: *mut CanvasToolbar) -> *mut Widget {
-    tb.as_ref().map_or(null_mut(), |t| gtk4::glib::object::ObjectType::as_ptr(t.widget()))
-}
-
-/// # Safety
-/// `tb` NULL or a tool bar of canvas_toolbar_new(), not used after.
-pub unsafe fn canvas_toolbar_free(tb: *mut CanvasToolbar) {
-    if !tb.is_null() {
-        drop(Box::from_raw(tb));
     }
 }

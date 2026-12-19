@@ -6,8 +6,6 @@
 use crate::canvas::canvas_bind::{canvas_bind_follow, canvas_bind_forget, canvas_bind_release};
 use crate::canvas::canvas_crop::canvas_crop_dialog_show;
 use crate::canvas::canvas_doc::{canvas_doc_new_media_path, CanvasBlock, CanvasDoc};
-use crate::canvas::canvas_format_bar::{canvas_format_bar_free, canvas_format_bar_set_centered,
-                                       canvas_format_bar_set_styles, canvas_format_bar_show_for};
 use crate::canvas::canvas_geometry::CanvasRect;
 use crate::canvas::canvas_history::CanvasHistory;
 use crate::canvas::canvas_item::{canvas_item_add, canvas_item_bounds, canvas_item_centered, canvas_item_edit,
@@ -15,10 +13,8 @@ use crate::canvas::canvas_item::{canvas_item_add, canvas_item_bounds, canvas_ite
                                  canvas_items_to_doc};
 use crate::canvas::canvas_page_private::*;
 use crate::canvas::canvas_rotate::{canvas_rotate_free, canvas_rotate_hide, canvas_rotate_update};
-use crate::canvas::canvas_table_bar::{canvas_table_bar_free, canvas_table_bar_show_for};
 use crate::canvas::canvas_text::canvas_text_active_styles;
-use crate::canvas::canvas_toolbar::{canvas_tool_draws, canvas_tool_shape, canvas_toolbar_free,
-                                    canvas_toolbar_set_tool};
+use crate::canvas::canvas_toolbar::{canvas_tool_draws, canvas_tool_shape};
 use crate::explorer::tree_nav::tree_nav_selected;
 use crate::core::app_events::app_emit;
 use crate::core::app_types::AppData;
@@ -121,13 +117,17 @@ pub unsafe extern "C" fn canvas_page_free(p: *mut CanvasPage) {
     }
     clear_last_focus(p);
     if !(*p).toolbar.is_null() {
-        canvas_toolbar_free((*p).toolbar.cast());
+        drop(Box::from_raw((*p).toolbar));
     }
     if !(*p).props.is_null() {
         drop(Box::from_raw((*p).props));
     }
-    canvas_format_bar_free((*p).format_bar.cast());
-    canvas_table_bar_free((*p).table_bar.cast());
+    if !(*p).format_bar.is_null() {
+        drop(Box::from_raw((*p).format_bar));
+    }
+    if !(*p).table_bar.is_null() {
+        drop(Box::from_raw((*p).table_bar));
+    }
     canvas_rotate_free((*p).rotate.cast());
     if !(*p).history.is_null() {
         drop(Box::from_raw((*p).history));
@@ -1196,8 +1196,8 @@ pub unsafe extern "C" fn canvas_page_update_format(p: *mut CanvasPage) {
     let Some(buffer) = (*it).buffer.clone() else {
         return;
     };
-    canvas_format_bar_set_styles((*p).format_bar.cast(), canvas_text_active_styles(&buffer, (*it).pending));
-    canvas_format_bar_set_centered((*p).format_bar.cast(), canvas_item_centered(it));
+    (*(*p).format_bar).set_styles(canvas_text_active_styles(&buffer, (*it).pending));
+    (*(*p).format_bar).set_centered(canvas_item_centered(it) != 0);
 }
 
 /// The panel shows the style of the next shapes while drawing, or of the
@@ -1212,11 +1212,11 @@ pub unsafe extern "C" fn canvas_page_update_props(p: *mut CanvasPage) {
     }
     let it = if (*p).tool == CANVAS_TOOL_SELECT { canvas_page_current_item(p) } else { null_mut() };
     let text = !it.is_null() && (*it).kind == CANVAS_BLOCK_TEXT;
-    canvas_format_bar_show_for((*p).format_bar.cast(), if text { (*it).frame } else { null_mut() });
+    (*(*p).format_bar).show_for(if text { (*it).frame_widget() } else { None }.as_ref());
     canvas_page_update_format(p);
     let table = !it.is_null() && (*it).kind == CANVAS_BLOCK_TABLE;
-    canvas_table_bar_show_for((*p).table_bar.cast(), if table { (*it).frame } else { null_mut() },
-                              if table { (*it).content } else { null_mut() });
+    (*(*p).table_bar).show_for(if table { (*it).frame_widget() } else { None }.as_ref(),
+                               if table { (*it).content_widget() } else { None }.as_ref());
     canvas_rotate_update((*p).rotate.cast());
     if canvas_tool_draws((*p).tool) != 0 {
         (*(*p).props).show_shape(&(*p).style, closed_shape(canvas_tool_shape((*p).tool)));
@@ -1260,7 +1260,7 @@ pub unsafe extern "C" fn canvas_page_update_props(p: *mut CanvasPage) {
 /// `p` a page with its widgets.
 pub unsafe extern "C" fn canvas_page_set_tool(p: *mut CanvasPage, tool: CanvasTool) {
     (*p).tool = tool;
-    canvas_toolbar_set_tool((*p).toolbar.cast(), tool);
+    (*(*p).toolbar).set_tool(tool);
     let cursor: *const c_char =
         if canvas_tool_draws(tool) != 0 || tool == CANVAS_TOOL_ERASER || tool == CANVAS_TOOL_TABLE {
             c"crosshair".as_ptr()
