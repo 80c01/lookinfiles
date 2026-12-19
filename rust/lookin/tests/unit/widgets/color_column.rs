@@ -13,7 +13,7 @@ use std::ptr::null_mut;
 pub const SUITE: Suite = Suite {
     name: "color_column",
     display: true,
-    cases: &[("wrap", wrap), ("column", column), ("hide_on_change", hide_on_change), ("not_wrapped", not_wrapped)],
+    cases: &[("wrap", wrap), ("column", column), ("hide_on_change", hide_on_change), ("not_wrapped", not_wrapped), ("safe_api", safe_api)],
     ..Suite::BASE
 };
 
@@ -168,4 +168,30 @@ fn not_wrapped() {
         assert_eq!(get(null_mut()), 0);
         glib::gobject_ffi::g_object_unref(view.cast());
     }
+}
+
+/// The Rust API: wrap(), set(), get(), hide_on_change()
+fn safe_api() {
+    use gtk4::prelude::*;
+    use lookin::widgets::color_column as cc;
+    if no_display() {
+        return;
+    }
+    let view = gtk4::TextView::new();
+    let scroll = gtk4::ScrolledWindow::new();
+    scroll.set_child(Some(&view));
+    let overlay = cc::wrap(&scroll, &view);
+    assert!(overlay.child().as_ref() == Some(scroll.upcast_ref()));
+    assert_eq!(cc::get(&view), 0);
+    cc::set(&view, 80);
+    assert_eq!(cc::get(&view), 80);
+    cc::set(&view, -3);
+    assert_eq!(cc::get(&view), 0);
+    cc::set(&view, 80);
+    cc::hide_on_change(&view);
+    view.buffer().set_text("x");
+    assert_eq!(cc::get(&view), 0);
+    let other = gtk4::TextView::new();
+    cc::set(&other, 80);
+    assert_eq!(cc::get(&other), 0);
 }
