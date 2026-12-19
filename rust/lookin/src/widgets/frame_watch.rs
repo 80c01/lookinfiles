@@ -4,8 +4,10 @@
 //! marked "first frame", and the first idle moment after it ends the
 //! start-up. Does nothing without the variable.
 
+#![forbid(unsafe_code)]
+
 use crate::core::profile::{self, ProfileFramePhases};
-use crate::gtk_glue::{self, GtkWidget};
+use crate::gtk_glue;
 use gtk4::glib::{self, ControlFlow, Priority};
 use gtk4::prelude::*;
 use std::cell::Cell;
@@ -106,15 +108,4 @@ pub fn attach(window: &impl IsA<gtk4::Widget>) {
         clock.connect_paint(|_| on_phase(2));
         clock.connect_after_paint(|_| on_after_paint());
     });
-}
-
-/// attach() for C-shaped callers
-///
-/// # Safety
-/// `window` is a widget.
-pub unsafe extern "C" fn frame_watch_attach(window: *mut GtkWidget) {
-    if profile::enabled() {
-        gtk_glue::adopt();
-        attach(&*gtk_glue::borrow_c(window));
-    }
 }

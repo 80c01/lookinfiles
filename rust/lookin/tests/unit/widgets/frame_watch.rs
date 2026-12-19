@@ -6,7 +6,7 @@ use crate::support::display::no_display;
 use crate::support::{tmp_dir, Suite};
 use gtk4::ffi as g;
 use lookin::core::profile;
-use lookin::widgets::frame_watch::frame_watch_attach;
+use lookin::widgets::frame_watch;
 use std::cell::Cell;
 use std::ffi::{c_int, c_void};
 use std::time::{Duration, Instant};
@@ -70,7 +70,7 @@ fn frames() {
         g::gtk_drawing_area_set_content_height(area.cast(), 50);
         g::gtk_drawing_area_set_draw_func(area.cast(), Some(on_draw), std::ptr::null_mut(), None);
         g::gtk_window_set_child(win.cast(), area);
-        frame_watch_attach(win.cast());
+        frame_watch::attach(&*lookin::gtk_glue::borrow_c(win));
         g::gtk_window_present(win.cast());
         let cb: unsafe extern "C" fn(*mut gtk4::gdk::ffi::GdkFrameClock, *mut c_void) = on_frame;
         glib::gobject_ffi::g_signal_connect_data(

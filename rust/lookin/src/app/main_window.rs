@@ -77,7 +77,7 @@ use crate::widgets::color_column::{color_column_hide_on_change, color_column_wra
 use crate::widgets::dialog::app_dialog_window_overlay_new;
 use crate::widgets::diff_gutter::{diff_gutter_attach, diff_gutter_refresh_all};
 use crate::widgets::focus_route::{focus_route_attach_notebook, focus_route_mark_nav};
-use crate::widgets::frame_watch::frame_watch_attach;
+use crate::widgets::frame_watch;
 use crate::widgets::minimap::minimap_viewer_new;
 use crate::widgets::panels::{panels_size_popup_attach, wire_paned_controllers};
 use gtk4::ffi as gtk;
@@ -216,7 +216,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     let main_loop = gffi::g_main_loop_new(null_mut(), FALSE);
 
     let window = gtk::gtk_window_new();
-    frame_watch_attach(window); // LOOKIN_PROFILE: frame timings
+    frame_watch::attach(&*crate::gtk_glue::borrow_c(window)); // LOOKIN_PROFILE: frame timings
     connect(window.cast(), c"destroy", on_window_destroy as *const (), main_loop.cast());
     let title = crate::glib::cstring(format!("{} {APP_VERSION}", APP_NAME.to_string_lossy()).as_bytes());
     gtk::gtk_window_set_title(window.cast(), title.as_ptr());
