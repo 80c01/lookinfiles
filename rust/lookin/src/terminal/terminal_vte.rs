@@ -198,7 +198,9 @@ thread_local! {
     /// The machine terminal_open_remote() opens a shell on, in place of the
     /// workspace's one, for the terminal it opens
     static PENDING_REMOTE_ID: RefCell<Option<std::ffi::CString>> = const { RefCell::new(None) };
-    static CLOSE_IF_EMPTY_PENDING: Cell<bool> = const { Cell::new(false) };
+    /// The idle of on_term_page_removed() while it is pending: it holds the
+    /// app, removed by terminal_free()
+    static CLOSE_IF_EMPTY_PENDING: RefCell<Option<gtk4::glib::SourceId>> = const { RefCell::new(None) };
 }
 
 /// Colours and font of every terminal again, after a theme change

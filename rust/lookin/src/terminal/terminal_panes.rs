@@ -279,13 +279,14 @@ unsafe fn term_close_panel_if_empty(app: *mut AppData) {
 /// the editor area. The panel closes now, not when the tab drag ends: GTK may
 /// report that late or not at all.
 unsafe fn on_term_page_removed(app: *mut AppData, nb: &Notebook) {
-    if nb.n_pages() == 0 && !CLOSE_IF_EMPTY_PENDING.get() {
-        CLOSE_IF_EMPTY_PENDING.set(true);
-        glib::idle_add_local_once(move || {
-            CLOSE_IF_EMPTY_PENDING.set(false);
-            // SAFETY: the application outlives its main loop
+    if nb.n_pages() == 0 && CLOSE_IF_EMPTY_PENDING.with_borrow(Option::is_none) {
+        let id = glib::idle_add_local_once(move || {
+            CLOSE_IF_EMPTY_PENDING.set(None);
+            // SAFETY: the application outlives its main loop, or
+            // terminal_free() removed this idle
             unsafe { term_close_panel_if_empty(app) };
         });
+        CLOSE_IF_EMPTY_PENDING.set(Some(id));
     }
 }
 
@@ -755,6 +756,11 @@ pub unsafe fn terminal_free(app: *mut AppData) {
         let t = Box::from_raw((*app).terminal as *mut Terminal);
         (*app).terminal = null_mut();
         drop(t);
+    }
+    // The notebooks dropped above may have queued it: it would read the app
+    // after its end (a test frees it)
+    if let Some(id) = CLOSE_IF_EMPTY_PENDING.take() {
+        id.remove();
     }
 }
 
