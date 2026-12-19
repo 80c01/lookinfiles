@@ -41,14 +41,14 @@ fn assert_calls(expected: &str) {
 unsafe fn tagbar_tab() -> (*mut IpynbTab, *mut g::GtkWidget) {
     unsafe {
         let (t, win) = tab(Some(IPYNB_TEST_DOC));
-        go::g_object_ref((*t).scroll.cast());
-        g::gtk_box_remove((*t).root.cast(), (*t).scroll);
-        let paned = ipynb_tagbar_wrap(t, (*t).scroll);
-        go::g_object_unref((*t).scroll.cast());
+        go::g_object_ref((*t).scroll.get().cast());
+        g::gtk_box_remove((*t).root.get().cast(), (*t).scroll.get());
+        let paned = ipynb_tagbar_wrap(t, (*t).scroll.get());
+        go::g_object_unref((*t).scroll.get().cast());
         assert!(go::g_type_check_instance_is_a(paned.cast(), g::gtk_paned_get_type()) != 0);
         g::gtk_widget_set_vexpand(paned, 1);
-        g::gtk_box_prepend((*t).root.cast(), paned);
-        assert!(!(*t).tagbar.is_null());
+        g::gtk_box_prepend((*t).root.get().cast(), paned);
+        assert!(!(*t).tagbar.get().is_null());
         (t, win)
     }
 }
@@ -88,7 +88,7 @@ fn shown() {
         assert_eq!(ipynb_tagbar_has_focus(t), 0);
         assert_calls("");
         // Toggled: hidden, the focus back in the current cell; shown, the focus in the list
-        (*t).current = 3;
+        (*t).current.set(3);
         ipynb_tagbar_toggle(t);
         assert_eq!(ipynb_tagbar_shown(t), 0);
         assert_calls("focus(3,0)");
@@ -113,8 +113,8 @@ fn changed() {
         ipynb_tagbar_set_shown(t, 1);
         assert_eq!(rows(t), 2);
         // A heading added: read again after a pause, not at once
-        ipynb_doc_insert_cell((*t).doc.cast(), 4, IPYNB_CELL_MARKDOWN as i32);
-        ipynb_doc_set_source((*t).doc.cast(), 4, c"# End".as_ptr());
+        ipynb_doc_insert_cell((*t).doc.get().cast(), 4, IPYNB_CELL_MARKDOWN as i32);
+        ipynb_doc_set_source((*t).doc.get().cast(), 4, c"# End".as_ptr());
         build_cells(t);
         ipynb_tagbar_changed(t);
         spin(100);
@@ -127,14 +127,14 @@ fn changed() {
         assert_eq!(rows(t), 3);
         // Hidden: marked stale, read when shown again
         ipynb_tagbar_set_shown(t, 0);
-        ipynb_doc_remove_cell((*t).doc.cast(), 4);
-        ipynb_doc_remove_cell((*t).doc.cast(), 2);
+        ipynb_doc_remove_cell((*t).doc.get().cast(), 4);
+        ipynb_doc_remove_cell((*t).doc.get().cast(), 2);
         build_cells(t);
         ipynb_tagbar_changed(t);
         ipynb_tagbar_set_shown(t, 1);
         assert_eq!(rows(t), 1);
         // The cursor followed after a pause: the heading of the current cell selected
-        (*t).current = 1;
+        (*t).current.set(1);
         ipynb_tagbar_cursor_moved(t);
         let sel = g::gtk_list_view_get_model(ipynb_tagbar_list(t).cast()) as *mut g::GtkSingleSelection;
         g::gtk_single_selection_set_selected(sel, g::GTK_INVALID_LIST_POSITION);
@@ -163,13 +163,13 @@ fn go_to() {
         // ## Part (cell 2): focused, then at the top of the view
         go::g_signal_emit_by_name(ipynb_tagbar_list(t).cast(), c"activate".as_ptr(), 1 as c_uint);
         assert_calls("focus(2,0)");
-        assert_eq!((*t).current, 2);
+        assert_eq!((*t).current.get(), 2);
         spin(100);
-        let cell = g::gtk_widget_get_parent(*(*(*t).views).pdata.add(2) as *mut g::GtkWidget);
+        let cell = g::gtk_widget_get_parent(*(*(*t).views.get()).pdata.add(2) as *mut g::GtkWidget);
         let origin = gtk4::graphene::ffi::graphene_point_t { x: 0.0, y: 0.0 };
         let mut top = gtk4::graphene::ffi::graphene_point_t { x: 0.0, y: 0.0 };
-        assert!(g::gtk_widget_compute_point(cell, (*t).cells_box, &origin, &mut top) != 0);
-        let adj = g::gtk_scrolled_window_get_vadjustment((*t).scroll.cast());
+        assert!(g::gtk_widget_compute_point(cell, (*t).cells_box.get(), &origin, &mut top) != 0);
+        let adj = g::gtk_scrolled_window_get_vadjustment((*t).scroll.get().cast());
         let want = (top.y as f64).min(g::gtk_adjustment_get_upper(adj) - g::gtk_adjustment_get_page_size(adj));
         assert_eq!(g::gtk_adjustment_get_value(adj), want);
         assert!(want > 0.0);
@@ -188,12 +188,12 @@ fn release() {
         ipynb_tagbar_set_shown(t, 1);
         ipynb_tagbar_changed(t);
         ipynb_tagbar_cursor_moved(t);
-        let tagbar = (*t).tagbar;
+        let tagbar = (*t).tagbar.get();
         assert!(ipynb_tagbar_timers(tagbar));
         ipynb_tagbar_release(t);
         // Its timers removed (the tagbar is freed with the widget)
         assert!(!ipynb_tagbar_timers(tagbar));
-        assert!((*t).tagbar.is_null());
+        assert!((*t).tagbar.get().is_null());
         assert_eq!(ipynb_tagbar_shown(t), 0);
         assert!(ipynb_tagbar_list(t).is_null());
         assert_eq!(ipynb_tagbar_has_focus(t), 0);

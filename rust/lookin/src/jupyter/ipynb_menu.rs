@@ -23,12 +23,12 @@ struct Tab(*mut IpynbTab);
 impl Tab {
     fn closed(self) -> bool {
         // SAFETY: the tab is alive (Tab)
-        unsafe { (*self.0).closed != 0 }
+        unsafe { (*self.0).closed.get() != 0 }
     }
 
     fn root(self) -> gtk4::Widget {
         // SAFETY: the tab is alive (Tab), its root a live widget
-        unsafe { from_glib_borrow::<_, gtk4::Widget>((*self.0).root).clone() }
+        unsafe { from_glib_borrow::<_, gtk4::Widget>((*self.0).root.get()).clone() }
     }
 }
 
@@ -186,11 +186,11 @@ fn on_split_cell(t: Tab, index: c_uint, view: &gtk4::TextView) {
     // SAFETY: the tab is alive (Tab), its doc an IpynbDoc and editing its
     // table of cell keys
     unsafe {
-        let doc = &mut *(*t).doc.cast::<IpynbDoc>();
+        let doc = &mut *(*t).doc.get().cast::<IpynbDoc>();
         // Every part shows the same: the split ends the edit of a Markdown
         // cell (the parts inserted above are rendered, the cell kept is the
         // last)
-        gtk4::glib::ffi::g_hash_table_remove((*t).editing, doc.cell_key(index) as usize as *const c_void);
+        gtk4::glib::ffi::g_hash_table_remove((*t).editing.get(), doc.cell_key(index) as usize as *const c_void);
         let index = doc.split_cell(index, &parts);
         ipynb_tab_mark_changed(t);
         ipynb_tab_queue_rebuild(t, index);

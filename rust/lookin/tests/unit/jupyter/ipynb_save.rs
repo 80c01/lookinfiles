@@ -55,7 +55,7 @@ fn seen() -> String {
 /// The file name of t's page (editor_page_file()), or "-"
 unsafe fn assert_page_file(t: *mut IpynbTab, expected: &str) {
     // SAFETY: the page of a live tab
-    let path = unsafe { borrowed(editor_page_file((*t).root)) };
+    let path = unsafe { borrowed(editor_page_file((*t).root.get())) };
     let base = path.map_or("-".to_string(), |p| Path::new(p).file_name().unwrap().to_str().unwrap().to_string());
     assert_eq!(base, expected);
 }
@@ -168,23 +168,23 @@ unsafe fn save_tab() -> (*mut IpynbTab, *mut g::GtkWidget, PathBuf) {
     unsafe {
         let (t, win) = tab(Some(IPYNB_TEST_DOC));
         let dir = tmp_dir("test_ipynb_save-XXXXXX");
-        gl::g_free((*t).dir.cast());
+        gl::g_free((*t).dir.get().cast());
         let d = cstr(dir.to_str().unwrap());
-        (*t).dir = gl::g_strdup(d.as_ptr());
+        (*t).dir.set(gl::g_strdup(d.as_ptr()));
         let dialog_win = g::gtk_window_new();
         g::gtk_window_set_child(dialog_win.cast(), app_dialog_window_overlay_new(g::gtk_label_new(c"explorer".as_ptr())));
         g::gtk_window_present(dialog_win.cast());
         DIALOG_WIN.set(dialog_win);
-        (*(*t).app).window = dialog_win.cast();
+        (*(*t).app.get()).window = dialog_win.cast();
         // The tabs open: this one, another on Open.ipynb
         let (other, other_win) = tab(Some(IPYNB_TEST_DOC));
         OTHER_WIN.set(other_win);
         let open = cstr(dir.join("Open.ipynb").to_str().unwrap());
-        (*other).path = gl::g_strdup(open.as_ptr());
+        (*other).path.set(gl::g_strdup(open.as_ptr()));
         set_watched(t);
-        (*(*t).app).ipynb_pages = gl::g_ptr_array_new().cast();
-        gl::g_ptr_array_add((*(*t).app).ipynb_pages.cast(), (*t).root.cast());
-        gl::g_ptr_array_add((*(*t).app).ipynb_pages.cast(), (*other).root.cast());
+        (*(*t).app.get()).ipynb_pages = gl::g_ptr_array_new().cast();
+        gl::g_ptr_array_add((*(*t).app.get()).ipynb_pages.cast(), (*t).root.get().cast());
+        gl::g_ptr_array_add((*(*t).app.get()).ipynb_pages.cast(), (*other).root.get().cast());
         take_calls();
         (t, win, dir)
     }
@@ -215,13 +215,13 @@ unsafe fn close_all(win: *mut g::GtkWidget, dir: &Path) {
 unsafe fn set_path(t: *mut IpynbTab, path: &Path) {
     let c = cstr(path.to_str().unwrap());
     unsafe {
-        gl::g_free((*t).path.cast());
-        (*t).path = gl::g_strdup(c.as_ptr());
+        gl::g_free((*t).path.get().cast());
+        (*t).path.set(gl::g_strdup(c.as_ptr()));
     }
 }
 
 unsafe fn path_of(t: *mut IpynbTab) -> Option<String> {
-    unsafe { borrowed((*t).path).map(String::from) }
+    unsafe { borrowed((*t).path.get()).map(String::from) }
 }
 
 fn save_now() {
@@ -235,52 +235,52 @@ fn save_now() {
         ipynb_tab_save_now(t);
         assert_calls("");
         // No file yet: only said (not once closed)
-        (*t).dirty = 1;
+        (*t).dirty.set(1);
         ipynb_tab_save_now(t);
         assert_calls("status(Not saved yet (Ctrl+S to choose a file),0)");
-        (*t).closed = 1;
+        (*t).closed.set(1);
         ipynb_tab_save_now(t);
         assert_calls("");
-        (*t).closed = 0;
+        (*t).closed.set(0);
         // Written
         set_path(t, &dir.join("A.ipynb"));
         ipynb_tab_save_now(t);
         assert_calls("status(Saved,0)");
-        assert_eq!((*t).dirty, 0);
+        assert_eq!((*t).dirty.get(), 0);
         assert!(file_is_notebook(&dir.join("A.ipynb")));
         // A failure: said and logged
         set_path(t, &dir.join("missing").join("B.ipynb"));
-        (*t).dirty = 1;
+        (*t).dirty.set(1);
         gl::g_test_expect_message(std::ptr::null(), gl::G_LOG_LEVEL_WARNING, c"*missing/B.ipynb: Not saved: *".as_ptr());
         ipynb_tab_save_now(t);
         gl::g_test_assert_expected_messages_internal(c"lookin".as_ptr(), c"ipynb_save.rs".as_ptr(), line!() as c_int, c"".as_ptr());
         let calls = take_calls();
         assert!(calls.starts_with("status(Not saved: "), "{calls}");
         assert!(calls.ends_with(",1)"), "{calls}");
-        assert!((*t).dirty != 0);
+        assert!((*t).dirty.get() != 0);
         // Changed: Modified, saved after a pause
         let c_path = dir.join("C.ipynb");
         set_path(t, &c_path);
         ipynb_tab_mark_changed(t);
-        assert!((*t).dirty != 0);
-        assert_ne!((*t).save_source, 0);
+        assert!((*t).dirty.get() != 0);
+        assert_ne!((*t).save_source.get(), 0);
         assert_calls("status(Modified,0)");
         spin(300);
         assert!(!c_path.exists());
         let mut i = 0;
-        while i < 300 && (*t).dirty != 0 {
+        while i < 300 && (*t).dirty.get() != 0 {
             spin(10);
             i += 1;
         }
-        assert_eq!((*t).dirty, 0);
-        assert_eq!((*t).save_source, 0);
+        assert_eq!((*t).dirty.get(), 0);
+        assert_eq!((*t).save_source.get(), 0);
         assert!(file_is_notebook(&c_path));
         assert_calls("status(Saved,0)");
         // Saved now: the timer dropped
         ipynb_tab_mark_changed(t);
         assert_calls("status(Modified,0)");
         ipynb_tab_save_now(t);
-        assert_eq!((*t).save_source, 0);
+        assert_eq!((*t).save_source.get(), 0);
         assert_calls("status(Saved,0)");
         close_all(win, &dir);
     }
@@ -304,7 +304,7 @@ fn save_as() {
         drive_end(id);
         assert_page_file(t, "-");
         assert_eq!(seen(), "[Save Notebook;File name (from the notebook's folder):;entry Test.ipynb]");
-        assert!((*t).path.is_null());
+        assert!((*t).path.get().is_null());
         // Empty, a folder, open elsewhere, a file that exists (not replaced, then
         // replaced): asked again each time with the problem
         let id = drive_with(&[
@@ -329,18 +329,18 @@ fn save_as() {
         );
         assert_eq!(seen(), want);
         assert_eq!(path_of(t).as_deref(), Some(exists_s));
-        assert_eq!(borrowed((*t).name), Some("Exists.ipynb"));
-        assert_eq!(borrowed((*t).dir), Some(dir_s));
-        assert_eq!((*t).dirty, 0);
+        assert_eq!(borrowed((*t).name.get()), Some("Exists.ipynb"));
+        assert_eq!(borrowed((*t).dir.get()), Some(dir_s));
+        assert_eq!((*t).dirty.get(), 0);
         assert!(file_is_notebook(&exists));
-        assert_eq!(gtk_str(g::gtk_label_get_text((*t).label_text.cast())), Some("Exists.ipynb"));
-        assert_eq!(g::gtk_label_get_width_chars((*t).label_text.cast()), 12);
-        assert_eq!(gtk_str(g::gtk_widget_get_tooltip_text((*t).tab_label)), Some(exists_s));
+        assert_eq!(gtk_str(g::gtk_label_get_text((*t).label_text.get().cast())), Some("Exists.ipynb"));
+        assert_eq!(g::gtk_label_get_width_chars((*t).label_text.get().cast()), 12);
+        assert_eq!(gtk_str(g::gtk_widget_get_tooltip_text((*t).tab_label.get())), Some(exists_s));
         assert_page_file(t, "Exists.ipynb");
         assert_calls("status(Saved,0)");
         // Its own file: not open in another tab, replaced once confirmed (the
         // page's file cleared first, to see it set again)
-        editor_page_set_file((*t).root, null_mut());
+        editor_page_set_file((*t).root.get(), null_mut());
         let id = drive_with(&[(Some("Exists"), APP_RESPONSE_OK), (None, APP_RESPONSE_OK)]);
         assert!(ipynb_save_as(t) != 0);
         drive_end(id);
@@ -355,17 +355,17 @@ fn save_as() {
         let id = drive_with(&[(Some("A notebook with a long name.IPYNB"), APP_RESPONSE_OK)]);
         assert!(ipynb_save_as(t) != 0);
         drive_end(id);
-        assert_eq!(borrowed((*t).name), Some("A notebook with a long name.IPYNB"));
-        assert_eq!(g::gtk_label_get_width_chars((*t).label_text.cast()), IPYNB_TAB_MAX_CHARS as c_int);
+        assert_eq!(borrowed((*t).name.get()), Some("A notebook with a long name.IPYNB"));
+        assert_eq!(g::gtk_label_get_width_chars((*t).label_text.get().cast()), IPYNB_TAB_MAX_CHARS as c_int);
         assert_page_file(t, "A notebook with a long name.IPYNB");
         assert_calls("status(Saved,0)");
         // Dismissed (Escape); a closed tab or none: nothing asked
         let id = drive_with(&[(Some("X"), 0)]);
         assert_eq!(ipynb_save_as(t), 0);
         drive_end(id);
-        (*t).closed = 1;
+        (*t).closed.set(1);
         assert_eq!(ipynb_save_as(t), 0);
-        (*t).closed = 0;
+        (*t).closed.set(0);
         assert_eq!(ipynb_save_as(null_mut()), 0);
         assert_calls("");
         assert_page_file(t, "A notebook with a long name.IPYNB");
@@ -383,39 +383,39 @@ fn may_close() {
         // Not changed, or with a file: closes without asking
         assert!(ipynb_save_may_close(t) != 0);
         assert!(ipynb_save_may_close(null_mut()) != 0);
-        (*t).dirty = 1;
+        (*t).dirty.set(1);
         set_path(t, &dir.join("Test.ipynb"));
         assert!(ipynb_save_may_close(t) != 0);
-        gl::g_free((*t).path.cast());
-        (*t).path = null_mut();
+        gl::g_free((*t).path.get().cast());
+        (*t).path.set(null_mut());
         // Cancel: stays open
         let id = drive_with(&[(None, APP_RESPONSE_CANCEL)]);
         assert_eq!(ipynb_save_may_close(t), 0);
         drive_end(id);
         assert_eq!(seen(), "[Unsaved Notebook;Test.ipynb has never been saved. Save it before closing?;]");
-        assert!((*t).dirty != 0);
+        assert!((*t).dirty.get() != 0);
         // Dismissed (Escape): stays open
         let id = drive_with(&[(None, 0)]);
         assert_eq!(ipynb_save_may_close(t), 0);
         drive_end(id);
-        assert!((*t).dirty != 0);
+        assert!((*t).dirty.get() != 0);
         // Save…: Save As, cancelled: stays open
         let id = drive_with(&[(None, APP_RESPONSE_OK), (None, APP_RESPONSE_CANCEL)]);
         assert_eq!(ipynb_save_may_close(t), 0);
         drive_end(id);
         // confirm_quit asks the same of every notebook page
         let id = drive_with(&[(None, APP_RESPONSE_CANCEL)]);
-        assert_eq!(ipynb_tab_confirm_quit((*t).app), 0);
+        assert_eq!(ipynb_tab_confirm_quit((*t).app.get()), 0);
         drive_end(id);
         assert_eq!(seen(), "[Unsaved Notebook;Test.ipynb has never been saved. Save it before closing?;]");
         // Close Without Saving: given up
         let id = drive_with(&[(None, APP_RESPONSE_NO)]);
-        assert!(ipynb_tab_confirm_quit((*t).app) != 0);
+        assert!(ipynb_tab_confirm_quit((*t).app.get()) != 0);
         drive_end(id);
-        assert_eq!((*t).dirty, 0);
+        assert_eq!((*t).dirty.get(), 0);
         assert!(ipynb_tab_confirm_quit(null_mut()) != 0);
         // Save…: saved where typed
-        (*t).dirty = 1;
+        (*t).dirty.set(1);
         let id = drive_with(&[(None, APP_RESPONSE_OK), (Some("Kept"), APP_RESPONSE_OK)]);
         assert!(ipynb_save_may_close(t) != 0);
         drive_end(id);

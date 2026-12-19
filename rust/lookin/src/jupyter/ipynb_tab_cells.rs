@@ -52,7 +52,7 @@ extern "C" {
 }
 
 unsafe fn doc(t: *mut IpynbTab) -> *mut IpynbDoc {
-    (*t).doc.cast()
+    (*t).doc.get().cast()
 }
 
 fn key_ptr(key: c_uint) -> *const c_void {
@@ -61,8 +61,8 @@ fn key_ptr(key: c_uint) -> *const c_void {
 
 unsafe extern "C" fn on_rebuild_idle(data: *mut c_void) -> Gboolean {
     let t = data as *mut IpynbTab;
-    (*t).rebuild_source = 0;
-    if (*t).closed == 0 {
+    (*t).rebuild_source.set(0);
+    if (*t).closed.get() == 0 {
         rebuild(t);
     }
     0
@@ -74,9 +74,9 @@ unsafe extern "C" fn on_rebuild_idle(data: *mut c_void) -> Gboolean {
 /// # Safety
 /// `t` is a notebook tab.
 pub unsafe extern "C" fn ipynb_tab_queue_rebuild(t: *mut IpynbTab, focus: c_uint) {
-    (*t).focus_after = focus;
-    if (*t).rebuild_source == 0 {
-        (*t).rebuild_source = gl::g_idle_add(Some(on_rebuild_idle), t.cast());
+    (*t).focus_after.set(focus);
+    if (*t).rebuild_source.get() == 0 {
+        (*t).rebuild_source.set(gl::g_idle_add(Some(on_rebuild_idle), t.cast()));
     }
 }
 
@@ -85,7 +85,7 @@ pub unsafe extern "C" fn ipynb_tab_queue_rebuild(t: *mut IpynbTab, focus: c_uint
 /// # Safety
 /// `t` is a notebook tab.
 pub unsafe extern "C" fn ipynb_tab_rebuild_cells(t: *mut IpynbTab) {
-    ipynb_tab_queue_rebuild(t, (*t).current);
+    ipynb_tab_queue_rebuild(t, (*t).current.get());
 }
 
 /// The rendered view of the Markdown cell at index when it is shown, else NULL
@@ -151,10 +151,10 @@ unsafe fn show_markdown(t: *mut IpynbTab, index: c_uint, render: bool) {
         render = false;
     }
     if render {
-        gl::g_hash_table_remove((*t).editing, key_ptr(key));
+        gl::g_hash_table_remove((*t).editing.get(), key_ptr(key));
         let buffer = gtk::gtk_text_view_get_buffer(rendered.cast());
         render_markdown_to_buffer(&gtk4::glib::translate::from_glib_none(buffer), Option::as_ref(&*gtk4::glib::translate::from_glib_borrow::<_, Option<gtk4::TextView>>(rendered.cast::<gtk::GtkTextView>())),
-                                  crate::glib::cstr(valid).unwrap_or_default(), crate::glib::cstr((*t).path), false, None, 0);
+                                  crate::glib::cstr(valid).unwrap_or_default(), crate::glib::cstr((*t).path.get()), false, None, 0);
         // A heading on the first line: no space above it, under the cell bar
         let mut start = MaybeUninit::<gtk::GtkTextIter>::zeroed();
         gtk::gtk_text_buffer_get_start_iter(buffer, start.as_mut_ptr());
@@ -164,7 +164,7 @@ unsafe fn show_markdown(t: *mut IpynbTab, index: c_uint, render: bool) {
         gtk::gtk_text_buffer_apply_tag_by_name(buffer, c"ipynb_first_line".as_ptr(), &start, &end);
         ipynb_fold_apply(t); // its headings may have changed
     } else {
-        gl::g_hash_table_add((*t).editing, key_ptr(key) as *mut c_void);
+        gl::g_hash_table_add((*t).editing.get(), key_ptr(key) as *mut c_void);
     }
     gl::g_free(valid.cast());
     let had_focus = gtk::gtk_widget_has_focus(view) != 0 || gtk::gtk_widget_has_focus(rendered) != 0;
@@ -242,7 +242,7 @@ pub unsafe extern "C" fn ipynb_tab_insert_cell(t: *mut IpynbTab, at: c_uint, kin
 
 unsafe extern "C" fn on_source_changed(buffer: *mut gtk::GtkTextBuffer, data: *mut c_void) {
     let t = data as *mut IpynbTab;
-    if (*t).building != 0 || (*t).closed != 0 {
+    if (*t).building.get() != 0 || (*t).closed.get() != 0 {
         return;
     }
     let mut start = MaybeUninit::<gtk::GtkTextIter>::zeroed();
@@ -255,7 +255,7 @@ unsafe extern "C" fn on_source_changed(buffer: *mut gtk::GtkTextBuffer, data: *m
 }
 
 unsafe fn set_current(t: *mut IpynbTab, index: c_uint) {
-    (*t).current = index;
+    (*t).current.set(index);
     ipynb_select_show(t);
     for i in 0..n_views(t) {
         let cell = gtk::gtk_widget_get_parent(view_index(t, i));
@@ -272,8 +272,8 @@ unsafe extern "C" fn on_view_focus_enter(ctrl: *mut gtk::GtkEventControllerFocus
     let t = data as *mut IpynbTab;
     let index = cell_index(gtk::gtk_event_controller_get_widget(ctrl.cast()).cast());
     // Another cell focused, not to extend the selection: it is dropped
-    if (*t).extending == 0 && index != (*t).current {
-        (*t).anchor = 0;
+    if (*t).extending.get() == 0 && index != (*t).current.get() {
+        (*t).anchor.set(0);
     }
     set_current(t, index);
 }
@@ -301,10 +301,10 @@ unsafe extern "C" fn on_rendered_scroll(ctrl: *mut gtk::GtkEventControllerScroll
                                         data: *mut c_void) -> Gboolean {
     let t = data as *mut IpynbTab;
     let state = gtk::gtk_event_controller_get_current_event_state(ctrl.cast());
-    if dy == 0.0 || (*t).scroll.is_null() || (state & gdk::GDK_SHIFT_MASK) != 0 {
+    if dy == 0.0 || (*t).scroll.get().is_null() || (state & gdk::GDK_SHIFT_MASK) != 0 {
         return 0;
     }
-    let adj = gtk::gtk_scrolled_window_get_vadjustment((*t).scroll.cast());
+    let adj = gtk::gtk_scrolled_window_get_vadjustment((*t).scroll.get().cast());
     let page = gtk::gtk_adjustment_get_page_size(adj);
     // As GtkScrolledWindow does: a wheel step scrolls page^(2/3)
     let step = if gtk::gtk_event_controller_scroll_get_unit(ctrl) == gdk::GDK_SCROLL_UNIT_WHEEL {
@@ -492,7 +492,7 @@ unsafe fn fill_outputs(t: *mut IpynbTab, index: c_uint, bx: *mut Widget) {
     let n = (*outputs).len;
     for i in 0..n as usize {
         let o = *(*outputs).pdata.add(i) as *const IpynbOutput;
-        gtk::gtk_box_append(bx.cast(), gtk4::glib::object::ObjectType::as_ptr(&ipynb_output_new(o, (*t).root, (*t).path)).cast());
+        gtk::gtk_box_append(bx.cast(), gtk4::glib::object::ObjectType::as_ptr(&ipynb_output_new(o, (*t).root.get(), (*t).path.get())).cast());
     }
     ipynb_fold_refresh_outputs(t, index, n);
     gl::g_ptr_array_unref(outputs.cast());
@@ -501,7 +501,7 @@ unsafe fn fill_outputs(t: *mut IpynbTab, index: c_uint, bx: *mut Widget) {
 /// The In [n] prompt of the code cell at index: [*] while it runs or waits
 unsafe fn set_prompt(t: *mut IpynbTab, index: c_uint, label: *mut Widget) {
     let count = ipynb_doc_cell_execution_count(doc(t), index);
-    let prompt = if gl::g_hash_table_contains((*t).running, key_ptr(ipynb_doc_cell_key(doc(t), index))) != 0 {
+    let prompt = if gl::g_hash_table_contains((*t).running.get(), key_ptr(ipynb_doc_cell_key(doc(t), index))) != 0 {
         gl::g_strdup(c"In [*]:".as_ptr())
     } else if count >= 0 {
         g_strdup_printf(c"In [%d]:".as_ptr(), count)
@@ -662,9 +662,9 @@ unsafe fn build_cell(t: *mut IpynbTab, index: c_uint) -> *mut Widget {
     }
     let source = ipynb_doc_cell_markdown(doc(t), index);
     let valid = gl::g_utf8_make_valid(source, -1);
-    (*t).building = 1;
+    (*t).building.set(1);
     gtk::gtk_text_buffer_set_text(buffer, valid, -1);
-    (*t).building = 0;
+    (*t).building.set(0);
     gl::g_free(valid.cast());
     gl::g_free(source.cast());
     gtk::gtk_text_buffer_set_modified(buffer, 0);
@@ -690,14 +690,14 @@ unsafe fn build_cell(t: *mut IpynbTab, index: c_uint) -> *mut Widget {
     track_focus(t, view);
     ipynb_menu_add_text(t, index, view);
     gtk::gtk_box_append(cell.cast(), view);
-    gl::g_ptr_array_add((*t).views.cast(), view.cast());
+    gl::g_ptr_array_add((*t).views.get().cast(), view.cast());
 
     if kind == IPYNB_CELL_MARKDOWN {
         let rendered = rendered_view_new(t, index);
         gtk::gtk_box_append(cell.cast(), gtk::gtk_widget_get_parent(rendered));
         set_data(view.cast(), CELL_RENDERED_KEY, rendered.cast());
         ipynb_fold_add_heading(t, index, view, head, cell);
-        if gl::g_hash_table_contains((*t).editing, key_ptr(ipynb_doc_cell_key(doc(t), index))) == 0 {
+        if gl::g_hash_table_contains((*t).editing.get(), key_ptr(ipynb_doc_cell_key(doc(t), index))) == 0 {
             show_markdown(t, index, true);
         }
     }
@@ -719,16 +719,16 @@ unsafe fn build_cell(t: *mut IpynbTab, index: c_uint) -> *mut Widget {
 // --- The scroll position across a rebuild ---
 
 pub(crate) unsafe fn stop_keeping_scroll(t: *mut IpynbTab) {
-    if (*t).scroll_clock.is_null() {
+    if (*t).scroll_clock.get().is_null() {
         return;
     }
     // (gone already when the clock's window went: its handlers with it)
-    if gobject::g_signal_handler_is_connected((*t).scroll_clock.cast(), (*t).scroll_handler) != 0 {
-        gobject::g_signal_handler_disconnect((*t).scroll_clock.cast(), (*t).scroll_handler);
+    if gobject::g_signal_handler_is_connected((*t).scroll_clock.get().cast(), (*t).scroll_handler.get()) != 0 {
+        gobject::g_signal_handler_disconnect((*t).scroll_clock.get().cast(), (*t).scroll_handler.get());
     }
-    (*t).scroll_handler = 0;
-    gobject::g_object_unref((*t).scroll_clock.cast());
-    (*t).scroll_clock = null_mut();
+    (*t).scroll_handler.set(0);
+    gobject::g_object_unref((*t).scroll_clock.get().cast());
+    (*t).scroll_clock.set(null_mut());
 }
 
 /// The new cells laid out (before they are painted): the view back where it
@@ -739,21 +739,21 @@ pub(crate) unsafe fn stop_keeping_scroll(t: *mut IpynbTab) {
 /// lines a frame after it shows, on_view_map()).
 unsafe extern "C" fn on_rebuilt_layout(_clock: *mut gdk::GdkFrameClock, data: *mut c_void) {
     let t = data as *mut IpynbTab;
-    let adj = gtk::gtk_scrolled_window_get_vadjustment((*t).scroll.cast());
+    let adj = gtk::gtk_scrolled_window_get_vadjustment((*t).scroll.get().cast());
     let upper = gtk::gtk_adjustment_get_upper(adj);
-    (*t).scroll_layouts += 1;
-    if ((*t).scroll_layouts > 3 && upper == (*t).scroll_upper) || (*t).scroll_layouts > 30 {
+    (*t).scroll_layouts.set((*t).scroll_layouts.get() + 1);
+    if ((*t).scroll_layouts.get() > 3 && upper == (*t).scroll_upper.get()) || (*t).scroll_layouts.get() > 30 {
         stop_keeping_scroll(t);
         return;
     }
-    (*t).scroll_upper = upper;
-    let mut value = (*t).scroll_keep;
+    (*t).scroll_upper.set(upper);
+    let mut value = (*t).scroll_keep.get();
     let page = gtk::gtk_adjustment_get_page_size(adj);
-    let cell = if (*t).current < n_views(t) { gtk::gtk_widget_get_parent(view_index(t, (*t).current)) } else { null_mut() };
+    let cell = if (*t).current.get() < n_views(t) { gtk::gtk_widget_get_parent(view_index(t, (*t).current.get())) } else { null_mut() };
     let mut bounds = MaybeUninit::<gtk4::graphene::ffi::graphene_rect_t>::zeroed();
     if !cell.is_null()
         && gtk::gtk_widget_get_visible(cell) != 0
-        && gtk::gtk_widget_compute_bounds(cell, (*t).cells_box, bounds.as_mut_ptr()) != 0
+        && gtk::gtk_widget_compute_bounds(cell, (*t).cells_box.get(), bounds.as_mut_ptr()) != 0
     {
         let b = bounds.assume_init();
         let top = b.origin.y as f64;
@@ -770,53 +770,53 @@ unsafe extern "C" fn on_rebuilt_layout(_clock: *mut gdk::GdkFrameClock, data: *m
 
 unsafe fn keep_scroll(t: *mut IpynbTab) {
     stop_keeping_scroll(t);
-    let clock = gtk::gtk_widget_get_frame_clock((*t).scroll);
+    let clock = gtk::gtk_widget_get_frame_clock((*t).scroll.get());
     if clock.is_null() {
         return; // not shown yet: nothing to keep
     }
-    (*t).scroll_keep = gtk::gtk_adjustment_get_value(gtk::gtk_scrolled_window_get_vadjustment((*t).scroll.cast()));
-    (*t).scroll_clock = gobject::g_object_ref(clock.cast()).cast();
-    (*t).scroll_layouts = 0;
-    (*t).scroll_upper = -1.0;
+    (*t).scroll_keep.set(gtk::gtk_adjustment_get_value(gtk::gtk_scrolled_window_get_vadjustment((*t).scroll.get().cast())));
+    (*t).scroll_clock.set(gobject::g_object_ref(clock.cast()).cast());
+    (*t).scroll_layouts.set(0);
+    (*t).scroll_upper.set(-1.0);
     // After GtkWindow's own handler, which lays out the widgets
     type Layout = unsafe extern "C" fn(*mut gdk::GdkFrameClock, *mut c_void);
-    (*t).scroll_handler = connect(clock.cast(), c"layout", on_rebuilt_layout as Layout, t.cast());
+    (*t).scroll_handler.set(connect(clock.cast(), c"layout", on_rebuilt_layout as Layout, t.cast()));
 }
 
 pub(crate) unsafe fn rebuild(t: *mut IpynbTab) {
-    if (*t).rebuild_source != 0 {
-        gl::g_source_remove((*t).rebuild_source);
-        (*t).rebuild_source = 0;
+    if (*t).rebuild_source.get() != 0 {
+        gl::g_source_remove((*t).rebuild_source.get());
+        (*t).rebuild_source.set(0);
     }
     ipynb_complete_hide(t);
     keep_scroll(t);
     // A focused cell view must lose the focus before it goes: on Windows its
     // IME context otherwise keeps a message filter on the freed context
     // (Gtk-CRITICAL gtk_im_context_ime_message_filter, then a crash)
-    let root = gtk::gtk_widget_get_root((*t).cells_box);
+    let root = gtk::gtk_widget_get_root((*t).cells_box.get());
     let focused = if root.is_null() { null_mut() } else { gtk::gtk_root_get_focus(root) };
-    if !focused.is_null() && gtk::gtk_widget_is_ancestor(focused, (*t).cells_box) != 0 {
+    if !focused.is_null() && gtk::gtk_widget_is_ancestor(focused, (*t).cells_box.get()) != 0 {
         gtk::gtk_root_set_focus(root, null_mut());
     }
     loop {
-        let child = gtk::gtk_widget_get_first_child((*t).cells_box);
+        let child = gtk::gtk_widget_get_first_child((*t).cells_box.get());
         if child.is_null() {
             break;
         }
-        gtk::gtk_box_remove((*t).cells_box.cast(), child);
+        gtk::gtk_box_remove((*t).cells_box.get().cast(), child);
     }
-    gl::g_ptr_array_set_size((*t).views.cast(), 0);
+    gl::g_ptr_array_set_size((*t).views.get().cast(), 0);
     let mut i = 0;
     while i < ipynb_doc_n_cells(doc(t)) {
-        gtk::gtk_box_append((*t).cells_box.cast(), build_cell(t, i));
+        gtk::gtk_box_append((*t).cells_box.get().cast(), build_cell(t, i));
         i += 1;
     }
     ipynb_fold_apply(t);
     ipynb_tab_update_info(t);
     let n = n_views(t);
-    let focus = (*t).focus_after.min(if n > 0 { n - 1 } else { 0 });
+    let focus = (*t).focus_after.get().min(if n > 0 { n - 1 } else { 0 });
     set_current(t, focus);
-    if tab_shown(t) && gtk::gtk_widget_get_mapped((*t).root) != 0 {
+    if tab_shown(t) && gtk::gtk_widget_get_mapped((*t).root.get()) != 0 {
         ipynb_tab_focus_cell(t, focus);
     }
 }

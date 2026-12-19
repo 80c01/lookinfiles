@@ -17,7 +17,7 @@ use glib::gobject_ffi as go;
 use gtk4::ffi as g;
 use lookin::core::app_types::AppData;
 use lookin::jupyter::ipynb_doc::{ipynb_doc_cell_source, ipynb_doc_insert_cell, ipynb_doc_n_cells, ipynb_doc_new, ipynb_doc_parse};
-use lookin::jupyter::ipynb_tab_private::IpynbTab;
+use lookin::jupyter::ipynb_tab_private::{ipynb_page_new_floating, IpynbTab};
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_void, CStr};
 use std::ptr::null_mut;
@@ -67,7 +67,7 @@ fn flush_status() {
     let Some(status) = STATUS.take() else { return };
     let t = WATCHED.get();
     // SAFETY: the watched tab is live while its status is logged
-    let error = unsafe { g::gtk_widget_has_css_class((*t).status, c"ipynb-error".as_ptr()) };
+    let error = unsafe { g::gtk_widget_has_css_class((*t).status.get(), c"ipynb-error".as_ptr()) };
     CALLS.with_borrow_mut(|c| c.push_str(&format!("{status},{error}) ")));
 }
 
@@ -89,24 +89,24 @@ fn log_effects() {
     flush_status();
     // SAFETY: the watched tab is live; its widgets are GTK's
     unsafe {
-        go::g_signal_handlers_block_matched((*t).status.cast(), go::G_SIGNAL_MATCH_DATA, 0, 0, null_mut(), null_mut(), t.cast());
-        g::gtk_label_set_text((*t).status.cast(), c"".as_ptr());
-        go::g_signal_handlers_unblock_matched((*t).status.cast(), go::G_SIGNAL_MATCH_DATA, 0, 0, null_mut(), null_mut(), t.cast());
-        let views = (*t).views;
+        go::g_signal_handlers_block_matched((*t).status.get().cast(), go::G_SIGNAL_MATCH_DATA, 0, 0, null_mut(), null_mut(), t.cast());
+        g::gtk_label_set_text((*t).status.get().cast(), c"".as_ptr());
+        go::g_signal_handlers_unblock_matched((*t).status.get().cast(), go::G_SIGNAL_MATCH_DATA, 0, 0, null_mut(), null_mut(), t.cast());
+        let views = (*t).views.get();
         let first = if (*views).len > 0 { *(*views).pdata } else { null_mut() };
-        let rebuilt = first != go::g_object_get_data((*t).cells_box.cast(), c"ipynb-test-first-view".as_ptr());
+        let rebuilt = first != go::g_object_get_data((*t).cells_box.get().cast(), c"ipynb-test-first-view".as_ptr());
         // (built again for real: the count set with it, not logged)
-        if *g::gtk_label_get_text((*t).info.cast()) != 0 && !(rebuilt && (*t).rebuild_source == 0) {
+        if *g::gtk_label_get_text((*t).info.get().cast()) != 0 && !(rebuilt && (*t).rebuild_source.get() == 0) {
             log("info");
         }
-        g::gtk_label_set_text((*t).info.cast(), c"".as_ptr());
-        if (*t).rebuild_source != 0 || rebuilt {
-            if (*t).rebuild_source != 0 {
-                gl::g_source_remove((*t).rebuild_source);
+        g::gtk_label_set_text((*t).info.get().cast(), c"".as_ptr());
+        if (*t).rebuild_source.get() != 0 || rebuilt {
+            if (*t).rebuild_source.get() != 0 {
+                gl::g_source_remove((*t).rebuild_source.get());
             }
-            (*t).rebuild_source = 0;
-            log(&format!("rebuild({})", (*t).focus_after));
-            (*t).current = (*t).focus_after;
+            (*t).rebuild_source.set(0);
+            log(&format!("rebuild({})", (*t).focus_after.get()));
+            (*t).current.set((*t).focus_after.get());
             build_cells(t);
         }
     }
@@ -139,15 +139,15 @@ unsafe extern "C" fn on_focus(focus: *mut g::GtkEventControllerFocus, data: *mut
     // SAFETY: the controller of the signal; the watched tab is live
     unsafe {
         let view = g::gtk_event_controller_get_widget(focus.cast());
-        let views = (*t).views;
+        let views = (*t).views.get();
         for i in 0..(*views).len {
             if *(*views).pdata.add(i as usize) as *mut g::GtkWidget != view {
                 continue;
             }
             if !NO_FOCUS.get() {
-                log(&format!("focus({i},{})", (*t).extending));
+                log(&format!("focus({i},{})", (*t).extending.get()));
             }
-            (*t).current = i;
+            (*t).current.set(i);
         }
     }
 }
@@ -159,20 +159,20 @@ unsafe extern "C" fn on_focus(focus: *mut g::GtkEventControllerFocus, data: *mut
 pub unsafe fn build_cells(t: *mut IpynbTab) {
     unsafe {
         loop {
-            let c = g::gtk_widget_get_first_child((*t).cells_box);
+            let c = g::gtk_widget_get_first_child((*t).cells_box.get());
             if c.is_null() {
                 break;
             }
-            g::gtk_box_remove((*t).cells_box.cast(), c);
+            g::gtk_box_remove((*t).cells_box.get().cast(), c);
         }
-        gl::g_ptr_array_set_size((*t).views.cast(), 0);
-        for i in 0..ipynb_doc_n_cells((*t).doc.cast()) {
+        gl::g_ptr_array_set_size((*t).views.get().cast(), 0);
+        for i in 0..ipynb_doc_n_cells((*t).doc.get().cast()) {
             let cell = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
             g::gtk_widget_add_css_class(cell, c"ipynb-cell".as_ptr());
             let head = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 4);
             g::gtk_box_append(cell.cast(), head);
             let view = g::gtk_text_view_new();
-            let source = ipynb_doc_cell_source((*t).doc.cast(), i);
+            let source = ipynb_doc_cell_source((*t).doc.get().cast(), i);
             g::gtk_text_buffer_set_text(g::gtk_text_view_get_buffer(view.cast()), if source.is_null() { c"".as_ptr() } else { source }, -1);
             gl::g_free(source.cast());
             let focus = g::gtk_event_controller_focus_new();
@@ -180,12 +180,12 @@ pub unsafe fn build_cells(t: *mut IpynbTab) {
             go::g_signal_connect_data(focus.cast(), c"enter".as_ptr(), Some(std::mem::transmute::<_, unsafe extern "C" fn()>(handler)), t.cast(), None, 0);
             g::gtk_widget_add_controller(view, focus);
             g::gtk_box_append(cell.cast(), view);
-            g::gtk_box_append((*t).cells_box.cast(), cell);
-            gl::g_ptr_array_add((*t).views.cast(), view.cast());
+            g::gtk_box_append((*t).cells_box.get().cast(), cell);
+            gl::g_ptr_array_add((*t).views.get().cast(), view.cast());
         }
-        let views = (*t).views;
+        let views = (*t).views.get();
         let first = if (*views).len > 0 { *(*views).pdata } else { null_mut() };
-        go::g_object_set_data((*t).cells_box.cast(), c"ipynb-test-first-view".as_ptr(), first);
+        go::g_object_set_data((*t).cells_box.get().cast(), c"ipynb-test-first-view".as_ptr(), first);
         if let Some(f) = ON_BUILD.get() {
             f(t);
         }
@@ -199,50 +199,50 @@ pub unsafe fn build_cells(t: *mut IpynbTab) {
 /// GTK initialized (no_display() false)
 pub unsafe fn tab(json: Option<&str>) -> (*mut IpynbTab, *mut g::GtkWidget) {
     unsafe {
-        let t = gl::g_malloc0(std::mem::size_of::<IpynbTab>()) as *mut IpynbTab;
-        (*t).app = gl::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let tab = std::rc::Rc::new(IpynbTab::new());
+        let t = std::rc::Rc::as_ptr(&tab) as *mut IpynbTab;
+        (*t).app.set(gl::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData);
         let win = g::gtk_window_new();
-        (*(*t).app).window = win.cast();
-        (*(*t).app).editor_tagbar_width = 180;
-        (*t).doc = match json {
+        (*(*t).app.get()).window = win.cast();
+        (*(*t).app.get()).editor_tagbar_width = 180;
+        (*t).doc.set(match json {
             Some(j) => ipynb_doc_parse(j.as_ptr().cast(), j.len(), null_mut()).cast(),
             None => {
                 let d = ipynb_doc_new();
                 ipynb_doc_insert_cell(d, 0, IPYNB_CELL_CODE as i32);
                 d.cast()
             }
-        };
-        assert!(!(*t).doc.is_null());
-        (*t).root = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        (*t).tab_label = go::g_object_ref_sink(g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0).cast()).cast();
-        (*t).label_text = g::gtk_label_new(c"Test.ipynb".as_ptr());
-        g::gtk_box_append((*t).tab_label.cast(), (*t).label_text);
-        (*t).cells_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 6);
-        (*t).scroll = g::gtk_scrolled_window_new();
-        g::gtk_widget_set_vexpand((*t).scroll, 1);
-        g::gtk_scrolled_window_set_child((*t).scroll.cast(), (*t).cells_box);
-        g::gtk_box_append((*t).root.cast(), (*t).scroll);
-        go::g_object_set_data((*t).root.cast(), c"lookin-ipynb-tab".as_ptr(), t.cast());
-        (*t).kernel_button = go::g_object_ref_sink(g::gtk_menu_button_new().cast()).cast();
-        (*t).info = g::gtk_label_new(c"".as_ptr());
-        (*t).status = g::gtk_label_new(c"".as_ptr());
+        });
+        assert!(!(*t).doc.get().is_null());
+        ipynb_page_new_floating(tab); // owns the tab, sets t->root
+        (*t).tab_label.set(go::g_object_ref_sink(g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0).cast()).cast());
+        (*t).label_text.set(g::gtk_label_new(c"Test.ipynb".as_ptr()));
+        g::gtk_box_append((*t).tab_label.get().cast(), (*t).label_text.get());
+        (*t).cells_box.set(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 6));
+        (*t).scroll.set(g::gtk_scrolled_window_new());
+        g::gtk_widget_set_vexpand((*t).scroll.get(), 1);
+        g::gtk_scrolled_window_set_child((*t).scroll.get().cast(), (*t).cells_box.get());
+        g::gtk_box_append((*t).root.get().cast(), (*t).scroll.get());
+        (*t).kernel_button.set(go::g_object_ref_sink(g::gtk_menu_button_new().cast()).cast());
+        (*t).info.set(g::gtk_label_new(c"".as_ptr()));
+        (*t).status.set(g::gtk_label_new(c"".as_ptr()));
         let handler: unsafe extern "C" fn(*mut go::GObject, *mut go::GParamSpec, *mut c_void) = on_status;
-        go::g_signal_connect_data((*t).status.cast(), c"notify::label".as_ptr(), Some(std::mem::transmute::<_, unsafe extern "C" fn()>(handler)), t.cast(), None, 0);
-        g::gtk_box_append((*t).root.cast(), (*t).status);
-        g::gtk_box_append((*t).root.cast(), (*t).info);
-        (*t).undo_button = g::gtk_button_new_with_label(c"Undo".as_ptr());
-        g::gtk_widget_set_visible((*t).undo_button, 0);
-        g::gtk_box_append((*t).root.cast(), (*t).undo_button);
-        (*t).views = gl::g_ptr_array_new().cast();
-        (*t).running = gl::g_hash_table_new(None, None).cast();
-        (*t).editing = gl::g_hash_table_new(None, None).cast();
-        (*t).stale = gl::g_hash_table_new(None, None).cast();
-        (*t).deleted = gl::g_ptr_array_new().cast();
-        (*t).name = gl::g_strdup(c"Test.ipynb".as_ptr());
-        (*t).dir = gl::g_strdup(gl::g_get_tmp_dir());
+        go::g_signal_connect_data((*t).status.get().cast(), c"notify::label".as_ptr(), Some(std::mem::transmute::<_, unsafe extern "C" fn()>(handler)), t.cast(), None, 0);
+        g::gtk_box_append((*t).root.get().cast(), (*t).status.get());
+        g::gtk_box_append((*t).root.get().cast(), (*t).info.get());
+        (*t).undo_button.set(g::gtk_button_new_with_label(c"Undo".as_ptr()));
+        g::gtk_widget_set_visible((*t).undo_button.get(), 0);
+        g::gtk_box_append((*t).root.get().cast(), (*t).undo_button.get());
+        (*t).views.set(gl::g_ptr_array_new().cast());
+        (*t).running.set(gl::g_hash_table_new(None, None).cast());
+        (*t).editing.set(gl::g_hash_table_new(None, None).cast());
+        (*t).stale.set(gl::g_hash_table_new(None, None).cast());
+        (*t).deleted.set(gl::g_ptr_array_new().cast());
+        (*t).name.set(gl::g_strdup(c"Test.ipynb".as_ptr()));
+        (*t).dir.set(gl::g_strdup(gl::g_get_tmp_dir()));
         WATCHED.set(t);
         build_cells(t);
-        g::gtk_window_set_child(win.cast(), (*t).root);
+        g::gtk_window_set_child(win.cast(), (*t).root.get());
         g::gtk_window_present(win.cast());
         // Shown, no cell with the focus, nothing logged
         spin(20);

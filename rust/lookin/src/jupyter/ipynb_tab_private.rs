@@ -7,7 +7,13 @@ use crate::glib::{GPtrArray, Gboolean};
 use gtk4::ffi::GtkWidget;
 use gtk4::glib::ffi as gl;
 use gtk4::glib::gobject_ffi as gobject;
+use gtk4::glib::translate::ToGlibPtr;
+use gtk4::prelude::*;
+use gtk4::subclass::prelude::*;
+use std::cell::Cell;
+use std::rc::Rc;
 use std::ffi::{c_char, c_uint, c_ulong, c_void, CStr};
+use std::ptr::null_mut;
 
 /// IpynbRunState
 pub type IpynbRunState = std::ffi::c_int;
@@ -25,78 +31,141 @@ pub use crate::jupyter::ipynb_doc::{IPYNB_FLAG_HEADING_COLLAPSED, IPYNB_FLAG_OUT
 /// Of the name in the tab label
 pub const IPYNB_TAB_MAX_CHARS: c_uint = 24;
 
-/// IpynbTab (ipynb_tab_private.rs): field for field
-#[repr(C)]
+/// The state of a notebook tab, owned by its page (IpynbPage): an Rc the
+/// page keeps until it is finalized; its handlers hold a Weak
 pub struct IpynbTab {
-    pub app: *mut AppData,
-    pub root: *mut GtkWidget,
-    pub tab_label: *mut GtkWidget,
-    pub label_text: *mut GtkWidget,
-    pub cells_box: *mut GtkWidget,
-    pub scroll: *mut GtkWidget,
-    pub info: *mut GtkWidget,
-    pub status: *mut GtkWidget,
-    pub undo_button: *mut GtkWidget,
-    pub views: *mut GPtrArray,
-    pub running: *mut gl::GHashTable,
-    pub editing: *mut gl::GHashTable,
-    pub doc: *mut c_void, // IpynbDoc
-    pub path: *mut c_char,
-    pub name: *mut c_char,
-    pub dir: *mut c_char,
-    pub deleted: *mut GPtrArray,
-    pub deleted_at: c_uint,
-    pub deleted_merged: c_uint,
-    pub current: c_uint,
-    pub anchor: c_uint,
-    pub extending: Gboolean,
-    pub save_source: c_uint,
-    pub rebuild_source: c_uint,
-    pub focus_after: c_uint,
-    pub scroll_keep: f64,
-    pub scroll_clock: *mut c_void,
-    pub scroll_handler: c_ulong,
-    pub scroll_layouts: c_uint,
-    pub scroll_upper: f64,
-    pub dirty: Gboolean,
-    pub building: Gboolean,
-    pub closed: Gboolean,
+    pub app: Cell<*mut AppData>,
+    pub root: Cell<*mut GtkWidget>,
+    pub tab_label: Cell<*mut GtkWidget>,
+    pub label_text: Cell<*mut GtkWidget>,
+    pub cells_box: Cell<*mut GtkWidget>,
+    pub scroll: Cell<*mut GtkWidget>,
+    pub info: Cell<*mut GtkWidget>,
+    pub status: Cell<*mut GtkWidget>,
+    pub undo_button: Cell<*mut GtkWidget>,
+    pub views: Cell<*mut GPtrArray>,
+    pub running: Cell<*mut gl::GHashTable>,
+    pub editing: Cell<*mut gl::GHashTable>,
+    pub doc: Cell<*mut c_void>,
+    pub path: Cell<*mut c_char>,
+    pub name: Cell<*mut c_char>,
+    pub dir: Cell<*mut c_char>,
+    pub deleted: Cell<*mut GPtrArray>,
+    pub deleted_at: Cell<c_uint>,
+    pub deleted_merged: Cell<c_uint>,
+    pub current: Cell<c_uint>,
+    pub anchor: Cell<c_uint>,
+    pub extending: Cell<Gboolean>,
+    pub save_source: Cell<c_uint>,
+    pub rebuild_source: Cell<c_uint>,
+    pub focus_after: Cell<c_uint>,
+    pub scroll_keep: Cell<f64>,
+    pub scroll_clock: Cell<*mut c_void>,
+    pub scroll_handler: Cell<c_ulong>,
+    pub scroll_layouts: Cell<c_uint>,
+    pub scroll_upper: Cell<f64>,
+    pub dirty: Cell<Gboolean>,
+    pub building: Cell<Gboolean>,
+    pub closed: Cell<Gboolean>,
+    pub kernel: Cell<*mut c_void>,
+    pub kernel_host: Cell<*mut c_char>,
+    pub kernel_python: Cell<*mut c_char>,
+    pub kernel_env: Cell<*mut c_char>,
+    pub kernel_error: Cell<*mut c_char>,
+    pub kernel_details: Cell<*mut c_char>,
+    pub kernel_button: Cell<*mut GtkWidget>,
+    pub kernel_state: Cell<*mut GtkWidget>,
+    pub kernel_menu: Cell<*mut GtkWidget>,
+    pub list_cancel: Cell<*mut c_void>,
+    pub interrupt_button: Cell<*mut GtkWidget>,
+    pub restart_button: Cell<*mut GtkWidget>,
+    pub input_row: Cell<*mut GtkWidget>,
+    pub input_prompt: Cell<*mut GtkWidget>,
+    pub input_entry: Cell<*mut GtkWidget>,
+    pub input_password: Cell<*mut GtkWidget>,
+    pub clear_wait: Cell<c_uint>,
+    pub stale: Cell<*mut gl::GHashTable>,
+    pub refresh_source: Cell<c_uint>,
+    pub timings: Cell<*mut gl::GHashTable>,
+    pub timing_source: Cell<c_uint>,
+    pub complete: Cell<*mut c_void>,
+    pub tagbar: Cell<*mut c_void>,
+    pub chord_k: Cell<Gboolean>,
+}
 
-    pub kernel: *mut c_void, // IpynbKernel
-    pub kernel_host: *mut c_char,
-    pub kernel_python: *mut c_char,
-    pub kernel_env: *mut c_char,
-    pub kernel_error: *mut c_char,
-    pub kernel_details: *mut c_char,
-    pub kernel_button: *mut GtkWidget,
-    pub kernel_state: *mut GtkWidget,
-    pub kernel_menu: *mut GtkWidget,
-    pub list_cancel: *mut c_void,
-    pub interrupt_button: *mut GtkWidget,
-    pub restart_button: *mut GtkWidget,
-    pub input_row: *mut GtkWidget,
-    pub input_prompt: *mut GtkWidget,
-    pub input_entry: *mut GtkWidget,
-    pub input_password: *mut GtkWidget,
-    pub clear_wait: c_uint,
-    pub stale: *mut gl::GHashTable,
-    pub refresh_source: c_uint,
-    pub timings: *mut gl::GHashTable,
-    pub timing_source: c_uint,
-
-    pub complete: *mut c_void,
-
-    pub tagbar: *mut c_void,
-    pub chord_k: Gboolean,
+impl IpynbTab {
+    /// A tab with every field empty, in no page yet
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Self {
+        IpynbTab {
+            app: Cell::new(null_mut()),
+            root: Cell::new(null_mut()),
+            tab_label: Cell::new(null_mut()),
+            label_text: Cell::new(null_mut()),
+            cells_box: Cell::new(null_mut()),
+            scroll: Cell::new(null_mut()),
+            info: Cell::new(null_mut()),
+            status: Cell::new(null_mut()),
+            undo_button: Cell::new(null_mut()),
+            views: Cell::new(null_mut()),
+            running: Cell::new(null_mut()),
+            editing: Cell::new(null_mut()),
+            doc: Cell::new(null_mut()),
+            path: Cell::new(null_mut()),
+            name: Cell::new(null_mut()),
+            dir: Cell::new(null_mut()),
+            deleted: Cell::new(null_mut()),
+            deleted_at: Cell::new(0),
+            deleted_merged: Cell::new(0),
+            current: Cell::new(0),
+            anchor: Cell::new(0),
+            extending: Cell::new(0),
+            save_source: Cell::new(0),
+            rebuild_source: Cell::new(0),
+            focus_after: Cell::new(0),
+            scroll_keep: Cell::new(0.0),
+            scroll_clock: Cell::new(null_mut()),
+            scroll_handler: Cell::new(0),
+            scroll_layouts: Cell::new(0),
+            scroll_upper: Cell::new(0.0),
+            dirty: Cell::new(0),
+            building: Cell::new(0),
+            closed: Cell::new(0),
+            kernel: Cell::new(null_mut()),
+            kernel_host: Cell::new(null_mut()),
+            kernel_python: Cell::new(null_mut()),
+            kernel_env: Cell::new(null_mut()),
+            kernel_error: Cell::new(null_mut()),
+            kernel_details: Cell::new(null_mut()),
+            kernel_button: Cell::new(null_mut()),
+            kernel_state: Cell::new(null_mut()),
+            kernel_menu: Cell::new(null_mut()),
+            list_cancel: Cell::new(null_mut()),
+            interrupt_button: Cell::new(null_mut()),
+            restart_button: Cell::new(null_mut()),
+            input_row: Cell::new(null_mut()),
+            input_prompt: Cell::new(null_mut()),
+            input_entry: Cell::new(null_mut()),
+            input_password: Cell::new(null_mut()),
+            clear_wait: Cell::new(0),
+            stale: Cell::new(null_mut()),
+            refresh_source: Cell::new(0),
+            timings: Cell::new(null_mut()),
+            timing_source: Cell::new(0),
+            complete: Cell::new(null_mut()),
+            tagbar: Cell::new(null_mut()),
+            chord_k: Cell::new(0),
+        }
+    }
 }
 
 /// The view of the cell at index (t->views), not checked
 pub unsafe fn view_index(t: *const IpynbTab, index: c_uint) -> *mut GtkWidget {
-    *(*(*t).views).pdata.add(index as usize) as *mut GtkWidget
+    *(*(*t).views.get()).pdata.add(index as usize) as *mut GtkWidget
 }
 
 pub unsafe fn n_views(t: *const IpynbTab) -> c_uint {
-    (*(*t).views).len
+    (*(*t).views.get()).len
 }
 
 /// g_signal_connect() of a handler of any signature
@@ -140,3 +209,89 @@ pub use crate::jupyter::ipynb_tab_cells::{
 };
 
 pub use crate::jupyter::ipynb_run::{ipynb_run_bar, ipynb_run_from, ipynb_run_range};
+
+mod imp {
+    use super::IpynbTab;
+    use gtk4::glib;
+    use gtk4::subclass::prelude::*;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    /// The page of a notebook tab: a vertical box holding its tab's state
+    #[derive(Default)]
+    pub struct IpynbPage {
+        pub tab: RefCell<Option<Rc<IpynbTab>>>,
+    }
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for IpynbPage {
+        const NAME: &'static str = "LookinIpynbPage";
+        type Type = super::IpynbPage;
+        type ParentType = gtk4::Box;
+    }
+
+    impl ObjectImpl for IpynbPage {}
+    impl WidgetImpl for IpynbPage {}
+    impl BoxImpl for IpynbPage {}
+}
+
+gtk4::glib::wrapper! {
+    /// The root of a notebook tab (a vertical GtkBox), owner of its IpynbTab
+    pub struct IpynbPage(ObjectSubclass<imp::IpynbPage>)
+        @extends gtk4::Box, gtk4::Widget,
+        @implements gtk4::Accessible, gtk4::Buildable, gtk4::ConstraintTarget, gtk4::Orientable;
+}
+
+impl IpynbPage {
+    /// A new page owning tab (t->root set to it)
+    pub fn new(tab: Rc<IpynbTab>) -> Self {
+        let page: IpynbPage = gtk4::glib::Object::builder().property("orientation", gtk4::Orientation::Vertical).build();
+        tab.root.set(page.upcast_ref::<gtk4::Widget>().to_glib_none().0);
+        page.imp().tab.replace(Some(tab));
+        page
+    }
+
+    /// The tab of the page (None once finalizing)
+    pub fn tab(&self) -> Option<Rc<IpynbTab>> {
+        self.imp().tab.borrow().clone()
+    }
+}
+
+/// The tab of a notebook page, or None
+pub fn tab_of_widget(page: &gtk4::Widget) -> Option<Rc<IpynbTab>> {
+    page.downcast_ref::<IpynbPage>().and_then(IpynbPage::tab)
+}
+
+/// A new page owning tab, floating as gtk_box_new() returns it (for the
+/// callers still on raw widgets: its first parent sinks it)
+pub fn ipynb_page_new_floating(tab: Rc<IpynbTab>) -> *mut GtkWidget {
+    let page = IpynbPage::new(tab);
+    let ptr: *mut gobject::GObject = gtk4::glib::translate::IntoGlibPtr::into_glib_ptr(page.upcast::<gtk4::glib::Object>());
+    // SAFETY: the reference just taken from the page, given to its first
+    // parent (as the floating reference of gtk_box_new())
+    unsafe { gobject::g_object_force_floating(ptr) };
+    ptr.cast()
+}
+
+/// The tab of a notebook page, or NULL (raw callers)
+///
+/// # Safety
+/// `root` is NULL or a GObject.
+pub unsafe fn tab_of_raw(root: *mut GtkWidget) -> *mut IpynbTab {
+    if root.is_null() {
+        return null_mut();
+    }
+    let w: gtk4::glib::translate::Borrowed<gtk4::Widget> = gtk4::glib::translate::from_glib_borrow(root);
+    match tab_of_widget(&w) {
+        // Owned by the page, alive while it is
+        Some(t) => Rc::as_ptr(&t) as *mut IpynbTab,
+        None => null_mut(),
+    }
+}
+
+impl Drop for IpynbTab {
+    fn drop(&mut self) {
+        // SAFETY: the tab's last owner gone: its raw resources freed once
+        unsafe { crate::jupyter::ipynb_tab::tab_free(self) }
+    }
+}

@@ -22,7 +22,7 @@ struct Tab(*mut IpynbTab);
 fn on_clear_outputs(t: Tab) {
     // SAFETY: the tab is alive (Tab)
     unsafe {
-        if ipynb_doc_clear_outputs((*t.0).doc.cast(), u32::MAX) == 0 {
+        if ipynb_doc_clear_outputs((*t.0).doc.get().cast(), u32::MAX) == 0 {
             return;
         }
         ipynb_tab_mark_changed(t.0);
@@ -34,11 +34,11 @@ fn on_edit_json(t: Tab) {
     let t = t.0;
     // SAFETY: the tab is alive (Tab)
     unsafe {
-        if (*t).path.is_null() && ipynb_save_as(t) == 0 {
+        if (*t).path.get().is_null() && ipynb_save_as(t) == 0 {
             return; // a file to open first
         }
         ipynb_tab_save_now(t);
-        editor_open_text_file((*t).app, (*t).name, (*t).path);
+        editor_open_text_file((*t).app.get(), (*t).name.get(), (*t).path.get());
     }
 }
 
@@ -97,14 +97,14 @@ pub unsafe fn ipynb_bar_new(t: *mut IpynbTab) -> gtk4::Widget {
     // SAFETY: a live box; the kernel button returned floating, sunk here
     let kernel_button: gtk4::Widget = from_glib_none(ipynb_run_bar(t, actions.upcast_ref::<gtk4::Widget>().to_glib_none().0));
     actions.append(&bar_button(tab, c"cell-code", None, &tr("Insert Code Cell Below (Alt+Enter)"),
-                               |t| unsafe { ipynb_tab_insert_cell(t.0, (*t.0).current.wrapping_add(1), IPYNB_CELL_CODE) }));
+                               |t| unsafe { ipynb_tab_insert_cell(t.0, (*t.0).current.get().wrapping_add(1), IPYNB_CELL_CODE) }));
     actions.append(&bar_button(tab, c"cell-markdown", None, &tr("Insert Markdown Cell Below"),
-                               |t| unsafe { ipynb_tab_insert_cell(t.0, (*t.0).current.wrapping_add(1), IPYNB_CELL_MARKDOWN) }));
+                               |t| unsafe { ipynb_tab_insert_cell(t.0, (*t.0).current.get().wrapping_add(1), IPYNB_CELL_MARKDOWN) }));
     let undo = bar_button(tab, c"edit-undo", Some(&tr("Undo")), &tr("Undo the Last Delete, Cut or Merge"),
                           |t| unsafe { ipynb_select_undo_delete(t.0) });
     undo.set_visible(false);
     actions.append(&undo);
-    (*t).undo_button = undo.upcast_ref::<gtk4::Widget>().to_glib_none().0; // held by actions
+    (*t).undo_button.set(undo.upcast_ref::<gtk4::Widget>().to_glib_none().0); // held by actions
     // In a narrow pane only the actions are cut on the right, instead of
     // widening the tab past the pane: the kernel menu, the headings button
     // and the menu stay in sight at the right end

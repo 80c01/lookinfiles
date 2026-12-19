@@ -62,8 +62,8 @@ fn kernel_free(k: *mut std::ffi::c_void) {
 
 unsafe fn view_of(t: *mut IpynbTab, i: c_uint) -> *mut g::GtkWidget {
     unsafe {
-        assert!(i < (*(*t).views).len);
-        *(*(*t).views).pdata.add(i as usize) as *mut g::GtkWidget
+        assert!(i < (*(*t).views.get()).len);
+        *(*(*t).views.get()).pdata.add(i as usize) as *mut g::GtkWidget
     }
 }
 
@@ -73,8 +73,8 @@ unsafe fn setup(kernel: bool) -> (*mut IpynbTab, *mut g::GtkWidget) {
         let (t, win) = tab(Some(DOC));
         ipynb_complete_attach(t, view_of(t, 0));
         if kernel {
-            (*t).kernel = kernel_new(true).cast();
-            assert_eq!(kernel_state((*t).kernel), IPYNB_KERNEL_IDLE);
+            (*t).kernel.set(kernel_new(true).cast());
+            assert_eq!(kernel_state((*t).kernel.get()), IPYNB_KERNEL_IDLE);
         }
         spin(30);
         (t, win)
@@ -84,11 +84,11 @@ unsafe fn setup(kernel: bool) -> (*mut IpynbTab, *mut g::GtkWidget) {
 unsafe fn teardown(t: *mut IpynbTab, win: *mut g::GtkWidget) {
     unsafe {
         ipynb_complete_release(t);
-        assert!((*t).complete.is_null());
+        assert!((*t).complete.get().is_null());
         spin(10);
-        if !(*t).kernel.is_null() {
-            kernel_free((*t).kernel);
-            (*t).kernel = null_mut();
+        if !(*t).kernel.get().is_null() {
+            kernel_free((*t).kernel.get());
+            (*t).kernel.set(null_mut());
         }
         g::gtk_window_destroy(win.cast());
     }
@@ -139,7 +139,7 @@ fn is_a(w: *mut g::GtkWidget, t: glib::ffi::GType) -> bool {
 /// The list's popover on the tab's root, or NULL
 unsafe fn list_popover(t: *mut IpynbTab) -> *mut g::GtkWidget {
     unsafe {
-        let mut c = g::gtk_widget_get_first_child((*t).root);
+        let mut c = g::gtk_widget_get_first_child((*t).root.get());
         while !c.is_null() {
             if is_a(c, g::gtk_popover_get_type()) && g::gtk_widget_has_css_class(c, c"ipynb-complete".as_ptr()) != 0 {
                 return c;
@@ -198,7 +198,7 @@ unsafe fn key(t: *mut IpynbTab, keyval: i32, mods: gd::GdkModifierType) -> bool 
 }
 
 unsafe fn status(t: *mut IpynbTab) -> Option<String> {
-    unsafe { gtk_str(g::gtk_label_get_text((*t).status.cast())).map(String::from) }
+    unsafe { gtk_str(g::gtk_label_get_text((*t).status.get().cast())).map(String::from) }
 }
 
 fn list() {
@@ -330,12 +330,12 @@ fn where_it_asks() {
         assert!(key(t, gd::GDK_KEY_space, gd::GDK_CONTROL_MASK));
         assert_eq!(status(t).as_deref(), Some("Completion asks the kernel: run a cell to start it"));
         // A kernel starting: not yet
-        (*t).kernel = kernel_new(false).cast();
-        g::gtk_label_set_text((*t).status.cast(), c"".as_ptr());
+        (*t).kernel.set(kernel_new(false).cast());
+        g::gtk_label_set_text((*t).status.get().cast(), c"".as_ptr());
         assert!(key(t, gd::GDK_KEY_space, gd::GDK_CONTROL_MASK));
         assert_eq!(status(t).as_deref(), Some("Completion asks the kernel: run a cell to start it"));
-        kernel_free((*t).kernel);
-        (*t).kernel = kernel_new(true).cast();
+        kernel_free((*t).kernel.get());
+        (*t).kernel.set(kernel_new(true).cast());
         // Tab at the start of a line, after a space, with a selection: indents
         focus_at(t, 0, 0);
         assert!(!key(t, gd::GDK_KEY_Tab, 0));

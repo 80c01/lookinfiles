@@ -87,7 +87,7 @@ fn click(bar: *mut g::GtkWidget, tip: &str) {
 unsafe fn make_bar(t: *mut IpynbTab) -> *mut g::GtkWidget {
     unsafe {
         let bar = ipynb_bar_new(t);
-        g::gtk_box_append((*t).root.cast(), bar.as_ptr().cast());
+        g::gtk_box_append((*t).root.get().cast(), bar.as_ptr().cast());
         let bar = bar.as_ptr().cast(); // held by the root
         assert_calls("");
         bar
@@ -102,12 +102,12 @@ fn parts() {
     unsafe {
         let (t, win) = tab(Some(IPYNB_TEST_DOC));
         set_no_focus(true); // the focus given back by the popovers
-        let old_undo = (*t).undo_button;
+        let old_undo = (*t).undo_button.get();
         let bar = make_bar(t);
         assert!(g::gtk_widget_has_css_class(bar, c"ipynb-bar".as_ptr()) != 0);
-        assert!((*t).undo_button != old_undo);
-        assert!(g::gtk_widget_is_ancestor((*t).undo_button, bar) != 0);
-        assert_eq!(g::gtk_widget_get_visible((*t).undo_button), 0);
+        assert!((*t).undo_button.get() != old_undo);
+        assert!(g::gtk_widget_is_ancestor((*t).undo_button.get(), bar) != 0);
+        assert_eq!(g::gtk_widget_get_visible((*t).undo_button.get()), 0);
         // The actions clipped in a scrolled window, then the kernel button,
         // the headings button and the menu
         let clip = g::gtk_widget_get_first_child(bar);
@@ -118,7 +118,7 @@ fn parts() {
         assert_eq!(h, g::GTK_POLICY_EXTERNAL);
         assert_eq!(v, g::GTK_POLICY_NEVER);
         let kernel = g::gtk_widget_get_next_sibling(clip);
-        assert!(kernel == (*t).kernel_button);
+        assert!(kernel == (*t).kernel_button.get());
         assert_eq!(tooltip(kernel), Some("Choose the Kernel"));
         let headings = g::gtk_widget_get_next_sibling(kernel);
         assert_eq!(tooltip(headings), Some("Show / Hide the Headings (Ctrl+K Ctrl+O)"));
@@ -133,9 +133,9 @@ fn parts() {
         }
         let first = g::gtk_widget_get_first_child(actions);
         assert_eq!(tooltip(first), Some("Run Every Code Cell"));
-        assert!(g::gtk_widget_get_next_sibling(first) == (*t).interrupt_button);
-        assert!(g::gtk_widget_get_next_sibling((*t).interrupt_button) == (*t).restart_button);
-        assert!(g::gtk_widget_get_last_child(actions) == (*t).undo_button);
+        assert!(g::gtk_widget_get_next_sibling(first) == (*t).interrupt_button.get());
+        assert!(g::gtk_widget_get_next_sibling((*t).interrupt_button.get()) == (*t).restart_button.get());
+        assert!(g::gtk_widget_get_last_child(actions) == (*t).undo_button.get());
         g::gtk_window_destroy(win.cast());
     }
 }
@@ -149,36 +149,36 @@ fn buttons() {
         let (t, win) = tab(Some(IPYNB_TEST_DOC));
         set_no_focus(true); // the focus given back by the popovers
         let bar = make_bar(t);
-        (*t).current = 2;
+        (*t).current.set(2);
         click(bar, "Insert Code Cell Below (Alt+Enter)");
         assert_calls("status(Modified,0) rebuild(3)");
-        assert_eq!(ipynb_doc_cell_type((*t).doc.cast(), 3), (IPYNB_CELL_CODE as i32));
-        (*t).current = 2;
+        assert_eq!(ipynb_doc_cell_type((*t).doc.get().cast(), 3), (IPYNB_CELL_CODE as i32));
+        (*t).current.set(2);
         click(bar, "Insert Markdown Cell Below");
         assert_calls("status(Modified,0) rebuild(3)");
-        assert_eq!(ipynb_doc_cell_type((*t).doc.cast(), 3), (IPYNB_CELL_MARKDOWN as i32));
-        assert_eq!(ipynb_doc_n_cells((*t).doc.cast()), 6);
-        ipynb_doc_remove_cell((*t).doc.cast(), 3); // as it was
-        ipynb_doc_remove_cell((*t).doc.cast(), 3);
+        assert_eq!(ipynb_doc_cell_type((*t).doc.get().cast(), 3), (IPYNB_CELL_MARKDOWN as i32));
+        assert_eq!(ipynb_doc_n_cells((*t).doc.get().cast()), 6);
+        ipynb_doc_remove_cell((*t).doc.get().cast(), 3); // as it was
+        ipynb_doc_remove_cell((*t).doc.get().cast(), 3);
         build_cells(t);
         // Undo (ipynb_select.rs): the cell deleted put back, the button hidden
         click(bar, "Undo the Last Delete, Cut or Merge");
         assert_calls("");
-        gl::g_ptr_array_add((*t).deleted.cast(), ipynb_doc_take_cell((*t).doc.cast(), 1).cast());
-        (*t).deleted_at = 1;
-        g::gtk_widget_set_visible((*t).undo_button, 1);
+        gl::g_ptr_array_add((*t).deleted.get().cast(), ipynb_doc_take_cell((*t).doc.get().cast(), 1).cast());
+        (*t).deleted_at.set(1);
+        g::gtk_widget_set_visible((*t).undo_button.get(), 1);
         click(bar, "Undo the Last Delete, Cut or Merge");
         assert_calls("status(Modified,0) rebuild(1)");
-        assert_eq!(ipynb_doc_n_cells((*t).doc.cast()), 4);
-        assert_eq!((*(*t).deleted).len, 0);
-        assert_eq!(g::gtk_widget_get_visible((*t).undo_button), 0);
-        gl::g_source_remove((*t).save_source); // marked changed
-        (*t).save_source = 0;
+        assert_eq!(ipynb_doc_n_cells((*t).doc.get().cast()), 4);
+        assert_eq!((*(*t).deleted.get()).len, 0);
+        assert_eq!(g::gtk_widget_get_visible((*t).undo_button.get()), 0);
+        gl::g_source_remove((*t).save_source.replace(0)); // marked changed
+        (*t).save_source.set(0);
         // The headings: the tab's tagbar (ipynb_tagbar.rs) shown and hidden
-        go::g_object_ref((*t).scroll.cast());
-        g::gtk_box_remove((*t).root.cast(), (*t).scroll);
-        g::gtk_box_prepend((*t).root.cast(), ipynb_tagbar_wrap(t, (*t).scroll));
-        go::g_object_unref((*t).scroll.cast());
+        go::g_object_ref((*t).scroll.get().cast());
+        g::gtk_box_remove((*t).root.get().cast(), (*t).scroll.get());
+        g::gtk_box_prepend((*t).root.get().cast(), ipynb_tagbar_wrap(t, (*t).scroll.get()));
+        go::g_object_unref((*t).scroll.get().cast());
         click(bar, "Show / Hide the Headings (Ctrl+K Ctrl+O)");
         assert!(ipynb_tagbar_shown(t) != 0);
         click(bar, "Show / Hide the Headings (Ctrl+K Ctrl+O)");
@@ -207,34 +207,34 @@ fn menu() {
         click(popover, "Clear the Outputs of Every Cell");
         assert_calls("status(Modified,0) rebuild(0)");
         assert_eq!(g::gtk_widget_get_visible(popover), 0);
-        let outputs = ipynb_doc_cell_outputs((*t).doc.cast(), 1, 0);
+        let outputs = ipynb_doc_cell_outputs((*t).doc.get().cast(), 1, 0);
         assert_eq!((*outputs).len, 0);
         gl::g_ptr_array_unref(outputs.cast());
-        assert!((*t).dirty != 0);
-        assert_ne!((*t).save_source, 0);
+        assert!((*t).dirty.get() != 0);
+        assert_ne!((*t).save_source.get(), 0);
         click(popover, "Clear the Outputs of Every Cell");
         assert_calls("");
         // Edit as JSON: no file yet, Save As refused (the tab closing): nothing more
-        (*t).closed = 1;
+        (*t).closed.set(1);
         click(popover, "Open the File as Text in an Editor Tab");
         assert_calls("");
-        (*t).closed = 0;
+        (*t).closed.set(0);
         // With a file: saved first, then opened as text in an editor tab of the
         // preview notebook (the real editor_open_text_file()); again: the same
         // tab
         let preview_nb: *mut g::GtkWidget = go::g_object_ref_sink(g::gtk_notebook_new().cast()).cast();
         g::gtk_notebook_append_page(preview_nb.cast(), g::gtk_label_new(c"preview".as_ptr()), null_mut());
-        (*(*t).app).notebook = preview_nb;
+        (*(*t).app.get()).notebook = preview_nb;
         let dir = tmp_dir("test_ipynb_bar-XXXXXX");
         let path = dir.join("Saved.ipynb");
         let path_c = cstr(path.to_str().unwrap());
-        (*t).path = gl::g_strdup(path_c.as_ptr());
+        (*t).path.set(gl::g_strdup(path_c.as_ptr()));
         click(popover, "Open the File as Text in an Editor Tab");
         assert_calls("status(Saved,0)");
-        assert_eq!((*t).dirty, 0);
-        assert_eq!((*t).save_source, 0);
+        assert_eq!((*t).dirty.get(), 0);
+        assert_eq!((*t).save_source.get(), 0);
         assert!(path.is_file());
-        let (text, n_tabs) = text_tab((*t).app, (*t).path);
+        let (text, n_tabs) = text_tab((*t).app.get(), (*t).path.get());
         assert!(!text.is_null());
         assert_eq!(n_tabs, 1);
         assert_eq!(borrowed((*text).name), Some("Test.ipynb"));
@@ -242,13 +242,13 @@ fn menu() {
         g::gtk_notebook_set_current_page(preview_nb.cast(), 0);
         click(popover, "Open the File as Text in an Editor Tab");
         assert_calls("");
-        let (again, n_tabs) = text_tab((*t).app, (*t).path);
+        let (again, n_tabs) = text_tab((*t).app.get(), (*t).path.get());
         assert!(again == text);
         assert_eq!(n_tabs, 1);
         assert_eq!(g::gtk_notebook_get_current_page(preview_nb.cast()), 1);
-        editor_free_tabs((*t).app, (*(*t).app).editors, 1);
-        (*(*t).app).editors = null_mut();
-        (*(*t).app).notebook = null_mut();
+        editor_free_tabs((*t).app.get(), (*(*t).app.get()).editors, 1);
+        (*(*t).app.get()).editors = null_mut();
+        (*(*t).app.get()).notebook = null_mut();
         go::g_object_unref(preview_nb.cast());
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_dir(&dir);

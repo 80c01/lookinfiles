@@ -30,26 +30,26 @@ unsafe fn ensure_css() {
 }
 
 unsafe fn doc(t: *mut IpynbTab) -> *mut IpynbDoc {
-    (*t).doc.cast()
+    (*t).doc.get().cast()
 }
 
 unsafe fn deleted(t: *mut IpynbTab) -> *mut gl::GPtrArray {
-    (*t).deleted.cast()
+    (*t).deleted.get().cast()
 }
 
 /// The selected run, first..last (Some), or None without one (no anchor,
 /// or its cell deleted)
 unsafe fn selected_run(t: *mut IpynbTab) -> Option<(c_uint, c_uint)> {
-    if (*t).anchor == 0 {
+    if (*t).anchor.get() == 0 {
         return None;
     }
-    let anchor = ipynb_doc_find_cell(doc(t), (*t).anchor);
+    let anchor = ipynb_doc_find_cell(doc(t), (*t).anchor.get());
     if anchor < 0 {
-        (*t).anchor = 0;
+        (*t).anchor.set(0);
         return None;
     }
     let anchor = anchor as c_uint;
-    Some((anchor.min((*t).current), anchor.max((*t).current)))
+    Some((anchor.min((*t).current.get()), anchor.max((*t).current.get())))
 }
 
 /// How many cells an action on the cell at index takes
@@ -80,7 +80,7 @@ unsafe fn range(t: *mut IpynbTab, index: c_uint) -> (c_uint, c_uint) {
             return (first, last);
         }
     }
-    if (*t).anchor != 0 {
+    if (*t).anchor.get() != 0 {
         ipynb_select_clear(t); // an action on another cell
     }
     (index, index)
@@ -123,10 +123,10 @@ pub unsafe extern "C" fn ipynb_select_show(t: *mut IpynbTab) {
 /// # Safety
 /// `t` is a notebook tab.
 pub unsafe extern "C" fn ipynb_select_clear(t: *mut IpynbTab) {
-    if (*t).anchor == 0 {
+    if (*t).anchor.get() == 0 {
         return;
     }
-    (*t).anchor = 0;
+    (*t).anchor.set(0);
     ipynb_select_show(t);
 }
 
@@ -139,12 +139,12 @@ pub unsafe extern "C" fn ipynb_select_extend_to(t: *mut IpynbTab, index: c_uint)
     if index >= n_views(t) {
         return;
     }
-    if (*t).anchor == 0 {
-        (*t).anchor = ipynb_doc_cell_key(doc(t), (*t).current);
+    if (*t).anchor.get() == 0 {
+        (*t).anchor.set(ipynb_doc_cell_key(doc(t), (*t).current.get()));
     }
-    (*t).extending = 1;
+    (*t).extending.set(1);
     ipynb_tab_focus_cell(t, index);
-    (*t).extending = 0;
+    (*t).extending.set(0);
     ipynb_select_show(t);
 }
 
@@ -154,7 +154,7 @@ pub unsafe extern "C" fn ipynb_select_extend_to(t: *mut IpynbTab, index: c_uint)
 /// # Safety
 /// `t` is a notebook tab.
 pub unsafe extern "C" fn ipynb_select_extend(t: *mut IpynbTab, step: c_int) {
-    ipynb_select_extend_to(t, ipynb_fold_step(t, (*t).current, step));
+    ipynb_select_extend_to(t, ipynb_fold_step(t, (*t).current.get(), step));
 }
 
 /// A click on a cell's head (not on its buttons) focuses the cell;
@@ -205,7 +205,7 @@ pub unsafe extern "C" fn ipynb_select_move(t: *mut IpynbTab, index: c_uint, by: 
         ipynb_doc_move_cell(doc(t), last + 1, first);
     }
     ipynb_tab_mark_changed(t);
-    let focus = if first < last { (*t).current } else { index }; // the run kept as it is
+    let focus = if first < last { (*t).current.get() } else { index }; // the run kept as it is
     ipynb_tab_queue_rebuild(t, if by < 0 { focus.wrapping_sub(1) } else { focus.wrapping_add(1) });
 }
 
@@ -237,10 +237,10 @@ pub unsafe extern "C" fn ipynb_select_delete(t: *mut IpynbTab, index: c_uint) {
             gl::g_ptr_array_add(deleted(t), cell.cast());
         }
     }
-    (*t).deleted_at = first;
-    (*t).deleted_merged = 0;
-    (*t).anchor = 0;
-    gtk::gtk_widget_set_visible((*t).undo_button, 1);
+    (*t).deleted_at.set(first);
+    (*t).deleted_merged.set(0);
+    (*t).anchor.set(0);
+    gtk::gtk_widget_set_visible((*t).undo_button.get(), 1);
     // A notebook keeps one cell to type in
     if ipynb_doc_n_cells(doc(t)) == 0 {
         ipynb_doc_insert_cell(doc(t), 0, IPYNB_CELL_CODE);
@@ -259,15 +259,15 @@ pub unsafe extern "C" fn ipynb_select_undo_delete(t: *mut IpynbTab) {
     if (*d).len == 0 {
         return;
     }
-    let mut at = (*t).deleted_at;
-    if (*t).deleted_merged != 0 {
+    let mut at = (*t).deleted_at.get();
+    if (*t).deleted_merged.get() != 0 {
         // The merged cell gives way to the cells it was made of
-        let merged = ipynb_doc_find_cell(doc(t), (*t).deleted_merged);
+        let merged = ipynb_doc_find_cell(doc(t), (*t).deleted_merged.get());
         if merged >= 0 {
             at = merged as c_uint;
             ipynb_doc_remove_cell(doc(t), at);
         }
-        (*t).deleted_merged = 0;
+        (*t).deleted_merged.set(0);
     }
     let mut focus = at;
     for i in 0..(*d).len {
@@ -277,7 +277,7 @@ pub unsafe extern "C" fn ipynb_select_undo_delete(t: *mut IpynbTab) {
         }
     }
     gl::g_ptr_array_set_size(d, 0); // the notebook's again
-    gtk::gtk_widget_set_visible((*t).undo_button, 0);
+    gtk::gtk_widget_set_visible((*t).undo_button.get(), 0);
     ipynb_tab_mark_changed(t);
     ipynb_tab_queue_rebuild(t, focus);
 }
@@ -294,7 +294,7 @@ pub unsafe extern "C" fn ipynb_select_set_type(t: *mut IpynbTab, index: c_uint, 
         if ipynb_doc_cell_type(doc(t), i) != kind {
             ipynb_doc_set_type(doc(t), i, kind);
             // Made Markdown: still edited until run
-            gl::g_hash_table_add((*t).editing, ipynb_doc_cell_key(doc(t), i) as usize as *mut c_void);
+            gl::g_hash_table_add((*t).editing.get(), ipynb_doc_cell_key(doc(t), i) as usize as *mut c_void);
             changed = true;
         }
         i += 1;
@@ -303,7 +303,7 @@ pub unsafe extern "C" fn ipynb_select_set_type(t: *mut IpynbTab, index: c_uint, 
         return;
     }
     ipynb_tab_mark_changed(t);
-    ipynb_tab_queue_rebuild(t, if first < last { (*t).current } else { index });
+    ipynb_tab_queue_rebuild(t, if first < last { (*t).current.get() } else { index });
 }
 
 // --- Copy, cut, paste, merge ---
@@ -368,7 +368,7 @@ pub unsafe extern "C" fn ipynb_select_paste(t: *mut IpynbTab, index: c_uint) {
         ipynb_doc_paste_cell(doc(t), at.wrapping_add(i), *(*clipboard).pdata.add(i as usize) as *const IpynbCell);
     }
     // The pasted cells selected, the focus on the last
-    (*t).anchor = ipynb_doc_cell_key(doc(t), at);
+    (*t).anchor.set(ipynb_doc_cell_key(doc(t), at));
     ipynb_tab_mark_changed(t);
     ipynb_tab_queue_rebuild(t, at.wrapping_add((*clipboard).len).wrapping_sub(1));
 }
@@ -392,11 +392,11 @@ pub unsafe extern "C" fn ipynb_select_merge(t: *mut IpynbTab, index: c_uint) {
     for i in first..=last {
         gl::g_ptr_array_add(deleted(t), ipynb_doc_copy_cell(doc(t), i).cast());
     }
-    (*t).deleted_at = first;
-    (*t).deleted_merged = ipynb_doc_cell_key(doc(t), first);
+    (*t).deleted_at.set(first);
+    (*t).deleted_merged.set(ipynb_doc_cell_key(doc(t), first));
     ipynb_doc_merge_cells(doc(t), first, last);
-    gtk::gtk_widget_set_visible((*t).undo_button, 1);
-    (*t).anchor = 0;
+    gtk::gtk_widget_set_visible((*t).undo_button.get(), 1);
+    (*t).anchor.set(0);
     status_count(t, "%u cell merged", "%u cells merged", last - first + 1);
     ipynb_tab_mark_changed(t);
     ipynb_tab_queue_rebuild(t, first);
@@ -419,10 +419,10 @@ pub unsafe extern "C" fn ipynb_select_key(t: *mut IpynbTab, keyval: c_uint, mods
         gdk::GDK_KEY_Up | gdk::GDK_KEY_Down => {
             ipynb_select_extend(t, if keyval == gdk::GDK_KEY_Up as c_uint { -1 } else { 1 });
         }
-        gdk::GDK_KEY_c => ipynb_select_copy(t, (*t).current),
-        gdk::GDK_KEY_x => ipynb_select_cut(t, (*t).current),
-        gdk::GDK_KEY_v => ipynb_select_paste(t, (*t).current),
-        gdk::GDK_KEY_m => ipynb_select_merge(t, (*t).current),
+        gdk::GDK_KEY_c => ipynb_select_copy(t, (*t).current.get()),
+        gdk::GDK_KEY_x => ipynb_select_cut(t, (*t).current.get()),
+        gdk::GDK_KEY_v => ipynb_select_paste(t, (*t).current.get()),
+        gdk::GDK_KEY_m => ipynb_select_merge(t, (*t).current.get()),
         _ => return 0,
     }
     1

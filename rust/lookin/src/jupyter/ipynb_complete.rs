@@ -72,15 +72,15 @@ unsafe fn ensure_css() {
 }
 
 unsafe fn complete_ptr(t: *mut IpynbTab) -> *mut IpynbComplete {
-    (*t).complete.cast()
+    (*t).complete.get().cast()
 }
 
 unsafe fn complete_of(t: *mut IpynbTab) -> *mut IpynbComplete {
-    if (*t).complete.is_null() {
+    if (*t).complete.get().is_null() {
         let c = gl::g_malloc0(std::mem::size_of::<IpynbComplete>()) as *mut IpynbComplete;
         (*c).kinds = gl::g_hash_table_new_full(Some(gl::g_str_hash), Some(gl::g_str_equal), Some(gl::g_free),
                                                Some(gl::g_free));
-        (*t).complete = c.cast();
+        (*t).complete.set(c.cast());
     }
     complete_ptr(t)
 }
@@ -132,7 +132,7 @@ pub unsafe extern "C" fn ipynb_complete_release(t: *mut IpynbTab) {
     if c.is_null() {
         return;
     }
-    (*t).complete = null_mut();
+    (*t).complete.set(null_mut());
     set_view(c, null_mut());
     if !(*c).popover.is_null() {
         gtk::gtk_widget_unparent((*c).popover);
@@ -269,7 +269,7 @@ unsafe fn ensure_popover(t: *mut IpynbTab) {
     gtk::gtk_popover_set_position(popover.cast(), gtk::GTK_POS_BOTTOM);
     gtk::gtk_widget_set_halign(popover, gtk::GTK_ALIGN_START); // under the word, not centred on it
     gtk::gtk_widget_set_can_focus(popover, 0);
-    gtk::gtk_widget_set_parent(popover, (*t).root);
+    gtk::gtk_widget_set_parent(popover, (*t).root.get());
     (*c).shown = gtk::gtk_string_list_new(null());
     (*c).selection = gtk::gtk_single_selection_new((*c).shown.cast()); // takes it
     let factory = gtk::gtk_signal_list_item_factory_new();
@@ -303,7 +303,7 @@ unsafe fn place(t: *mut IpynbTab) {
                                                &mut wy);
     let point = gtk4::graphene::ffi::graphene_point_t { x: wx as f32, y: wy as f32 };
     let mut p = MaybeUninit::<gtk4::graphene::ffi::graphene_point_t>::zeroed();
-    if gtk::gtk_widget_compute_point((*c).view, (*t).root, &point, p.as_mut_ptr()) == 0 {
+    if gtk::gtk_widget_compute_point((*c).view, (*t).root.get(), &point, p.as_mut_ptr()) == 0 {
         ipynb_complete_hide(t);
         return;
     }
@@ -415,7 +415,7 @@ pub unsafe extern "C" fn ipynb_complete_reply(t: *mut IpynbTab, request: c_uint,
 
 /// The source view of a code cell with the focus, or NULL
 unsafe fn focused_code_view(t: *mut IpynbTab) -> *mut Widget {
-    let root = gtk::gtk_widget_get_root((*t).root);
+    let root = gtk::gtk_widget_get_root((*t).root.get());
     let focus = if root.is_null() { null_mut() } else { gtk::gtk_root_get_focus(root) };
     if focus.is_null() {
         return null_mut();
@@ -423,7 +423,7 @@ unsafe fn focused_code_view(t: *mut IpynbTab) -> *mut Widget {
     let Some(index) = (0..n_views(t)).find(|&i| view_index(t, i) == focus) else {
         return null_mut();
     };
-    if ipynb_doc_cell_type((*t).doc.cast(), index) == IPYNB_CELL_CODE {
+    if ipynb_doc_cell_type((*t).doc.get().cast(), index) == IPYNB_CELL_CODE {
         focus
     } else {
         null_mut()
@@ -431,7 +431,7 @@ unsafe fn focused_code_view(t: *mut IpynbTab) -> *mut Widget {
 }
 
 unsafe fn kernel_ready(t: *mut IpynbTab) -> bool {
-    let Some(k) = (*t).kernel.cast::<IpynbKernel>().as_ref() else { return false };
+    let Some(k) = (*t).kernel.get().cast::<IpynbKernel>().as_ref() else { return false };
     let state = k.state();
     state == KERNEL_IDLE || state == KERNEL_BUSY
 }
@@ -469,7 +469,7 @@ unsafe fn request(t: *mut IpynbTab, view: *mut Widget) {
         (*c).serial = 1;
         (*c).waiting = 1;
     }
-    if let Some(k) = (*t).kernel.cast::<IpynbKernel>().as_ref() {
+    if let Some(k) = (*t).kernel.get().cast::<IpynbKernel>().as_ref() {
         k.complete((*c).waiting, crate::glib::cstr(code).unwrap_or_default(), (*c).request_cursor);
     }
     gl::g_free(code.cast());

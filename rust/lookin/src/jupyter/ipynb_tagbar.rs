@@ -42,7 +42,7 @@ pub struct IpynbTagbar {
 type Tb = *mut IpynbTagbar;
 
 unsafe fn tagbar_of(t: *mut IpynbTab) -> Tb {
-    (*t).tagbar as Tb
+    (*t).tagbar.get() as Tb
 }
 
 fn clear_source(id: &mut Option<SourceId>) {
@@ -63,8 +63,8 @@ unsafe extern "C" fn tagbar_free(data: *mut c_void) {
     clear_entries(tb);
     // Gone before the tab let it go (its root destroyed after its children):
     // nothing left to release
-    if !(*tb).tab.is_null() && (*(*tb).tab).tagbar == tb.cast() {
-        (*(*tb).tab).tagbar = null_mut();
+    if !(*tb).tab.is_null() && (*(*tb).tab).tagbar.get() == tb.cast() {
+        (*(*tb).tab).tagbar.set(null_mut());
     }
     drop(Box::from_raw(tb));
 }
@@ -77,14 +77,14 @@ unsafe extern "C" fn tagbar_free(data: *mut c_void) {
 unsafe fn on_scroll_idle(tb: Tb) {
     (*tb).scroll_source = None;
     let t = (*tb).tab;
-    let index = if !t.is_null() { ipynb_doc_find_cell((*t).doc.cast(), (*tb).scroll_key) } else { -1 };
+    let index = if !t.is_null() { ipynb_doc_find_cell((*t).doc.get().cast(), (*tb).scroll_key) } else { -1 };
     if index < 0 || index as c_uint >= n_views(t) {
         return;
     }
     // SAFETY: the tab's live widgets
     let view = from_glib_borrow::<_, gtk4::Widget>(view_index(t, index as c_uint));
-    let cells_box = from_glib_borrow::<_, gtk4::Widget>((*t).cells_box);
-    let scroll = from_glib_borrow::<_, gtk4::ScrolledWindow>((*t).scroll.cast());
+    let cells_box = from_glib_borrow::<_, gtk4::Widget>((*t).cells_box.get());
+    let scroll = from_glib_borrow::<_, gtk4::ScrolledWindow>((*t).scroll.get().cast());
     if let Some(top) = view.parent().and_then(|cell| cell.compute_point(&*cells_box, &gtk4::graphene::Point::zero())) {
         scroll.vadjustment().set_value(top.y() as f64);
     }
@@ -98,7 +98,7 @@ unsafe extern "C" fn go_to(data: *mut c_void, entry: *const CodeOutlineEntry) {
         return;
     }
     ipynb_tab_focus_cell(t, (*entry).line as c_uint);
-    (*tb).scroll_key = ipynb_doc_cell_key((*t).doc.cast(), (*entry).line as c_uint);
+    (*tb).scroll_key = ipynb_doc_cell_key((*t).doc.get().cast(), (*entry).line as c_uint);
     clear_source(&mut (*tb).scroll_source);
     // SAFETY: the source goes with the tagbar (tagbar_free())
     (*tb).scroll_source = Some(glib::idle_add_local(move || {
@@ -109,13 +109,13 @@ unsafe extern "C" fn go_to(data: *mut c_void, entry: *const CodeOutlineEntry) {
 
 unsafe extern "C" fn cursor_line(data: *mut c_void) -> c_int {
     let tb = data as Tb;
-    if !(*tb).tab.is_null() { (*(*tb).tab).current as c_int } else { -1 }
+    if !(*tb).tab.is_null() { (*(*tb).tab).current.get() as c_int } else { -1 }
 }
 
 unsafe extern "C" fn escape(data: *mut c_void) {
     let tb = data as Tb;
     if !(*tb).tab.is_null() {
-        ipynb_tab_focus_cell((*tb).tab, (*(*tb).tab).current);
+        ipynb_tab_focus_cell((*tb).tab, (*(*tb).tab).current.get());
     }
 }
 
@@ -129,13 +129,13 @@ unsafe extern "C" fn close_tagbar(data: *mut c_void) {
 /// The cells have no editing mode: the keys of the global mode
 unsafe extern "C" fn nav_style(data: *mut c_void) -> c_int {
     let tb = data as Tb;
-    if !(*tb).tab.is_null() { app_nav_style((*(*tb).tab).app) } else { NAV_STYLE_NOTEPAD }
+    if !(*tb).tab.is_null() { app_nav_style((*(*tb).tab).app.get()) } else { NAV_STYLE_NOTEPAD }
 }
 
 unsafe extern "C" fn panel_action(data: *mut c_void, action: c_int) {
     let tb = data as Tb;
     if !(*tb).tab.is_null() {
-        focus_route_panel_action((*(*tb).tab).app, outline_pane_list((*tb).pane), action);
+        focus_route_panel_action((*(*tb).tab).app.get(), outline_pane_list((*tb).pane), action);
     }
 }
 
@@ -157,7 +157,7 @@ unsafe fn refresh_now(tb: Tb) {
         return;
     }
     (*tb).stale = false;
-    let entries = ipynb_outline_headings((*(*tb).tab).doc.cast::<crate::jupyter::ipynb_doc::IpynbDoc>().as_ref());
+    let entries = ipynb_outline_headings((*(*tb).tab).doc.get().cast::<crate::jupyter::ipynb_doc::IpynbDoc>().as_ref());
     // Outputs coming in change the notebook, not its headings
     if (*tb).entries.as_ref().is_some_and(|old| ipynb_outline_same(&entries, old) != 0) {
         return;
@@ -226,8 +226,8 @@ pub unsafe extern "C" fn ipynb_tagbar_wrap(t: *mut IpynbTab, content: *mut Widge
         scroll_key: 0,
         stale: false,
     }));
-    (*t).tagbar = tb.cast();
-    (*tb).pane = outline_pane_new(content, &mut (*(*t).app).editor_tagbar_width,
+    (*t).tagbar.set(tb.cast());
+    (*tb).pane = outline_pane_new(content, &mut (*(*t).app.get()).editor_tagbar_width,
                                   tr_static("Reading the headings…"), &CALLBACKS, tb.cast());
     let paned = outline_pane_widget((*tb).pane);
     gtk4::glib::gobject_ffi::g_object_set_data_full(paned.cast(), c"ipynb-tagbar".as_ptr(), tb.cast(),
@@ -250,7 +250,7 @@ pub unsafe extern "C" fn ipynb_tagbar_release(t: *mut IpynbTab) {
     clear_source(&mut (*tb).scroll_source);
     outline_pane_detach((*tb).pane);
     (*tb).tab = null_mut();
-    (*t).tagbar = null_mut();
+    (*t).tagbar.set(null_mut());
 }
 
 /// Show or hide the tagbar (focus unchanged)
@@ -295,7 +295,7 @@ pub unsafe extern "C" fn ipynb_tagbar_toggle(t: *mut IpynbTab) {
     if show != 0 {
         outline_pane_focus((*tagbar_of(t)).pane);
     } else {
-        ipynb_tab_focus_cell(t, (*t).current);
+        ipynb_tab_focus_cell(t, (*t).current.get());
     }
 }
 

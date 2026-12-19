@@ -36,7 +36,7 @@ extern "C" {
 use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_NO, APP_RESPONSE_OK};
 
 unsafe fn doc(t: *mut IpynbTab) -> *mut IpynbDoc {
-    (*t).doc.cast()
+    (*t).doc.get().cast()
 }
 
 /// g_strdup_printf(format, s) with one string
@@ -57,31 +57,31 @@ unsafe fn save_json(path: *const c_char, json: *const c_char) -> Result<(), CStr
 /// # Safety
 /// `t` is a notebook tab.
 pub unsafe extern "C" fn ipynb_tab_save_now(t: *mut IpynbTab) {
-    if (*t).save_source != 0 {
-        gl::g_source_remove((*t).save_source);
-        (*t).save_source = 0;
+    if (*t).save_source.get() != 0 {
+        gl::g_source_remove((*t).save_source.get());
+        (*t).save_source.set(0);
     }
-    if (*t).dirty == 0 {
+    if (*t).dirty.get() == 0 {
         return;
     }
-    if (*t).path.is_null() {
-        if (*t).closed == 0 {
+    if (*t).path.get().is_null() {
+        if (*t).closed.get() == 0 {
             ipynb_tab_set_status(t, tr_static("Not saved yet (Ctrl+S to choose a file)"), 0);
         }
         return;
     }
     let json = ipynb_doc_to_json(doc(t));
-    let saved = save_json((*t).path, json);
+    let saved = save_json((*t).path.get(), json);
     if let Err(message) = &saved {
         let msg = printf_s(tr_static("Not saved: %s"), message.as_ptr());
-        if (*t).closed == 0 {
+        if (*t).closed.get() == 0 {
             ipynb_tab_set_status(t, msg, 1);
         }
-        g_log(null(), LOG_LEVEL_WARNING, c"%s: %s".as_ptr(), (*t).path, msg);
+        g_log(null(), LOG_LEVEL_WARNING, c"%s: %s".as_ptr(), (*t).path.get(), msg);
         gl::g_free(msg.cast());
     } else {
-        (*t).dirty = 0;
-        if (*t).closed == 0 {
+        (*t).dirty.set(0);
+        if (*t).closed.get() == 0 {
             ipynb_tab_set_status(t, tr_static("Saved"), 0);
         }
     }
@@ -90,7 +90,7 @@ pub unsafe extern "C" fn ipynb_tab_save_now(t: *mut IpynbTab) {
 
 unsafe extern "C" fn on_save_timeout(data: *mut c_void) -> Gboolean {
     let t = data as *mut IpynbTab;
-    (*t).save_source = 0;
+    (*t).save_source.set(0);
     ipynb_tab_save_now(t);
     gl::G_SOURCE_REMOVE
 }
@@ -100,12 +100,12 @@ unsafe extern "C" fn on_save_timeout(data: *mut c_void) -> Gboolean {
 /// # Safety
 /// `t` is a notebook tab.
 pub unsafe extern "C" fn ipynb_tab_mark_changed(t: *mut IpynbTab) {
-    (*t).dirty = 1;
+    (*t).dirty.set(1);
     ipynb_tab_set_status(t, tr_static("Modified"), 0);
-    if (*t).save_source != 0 {
-        gl::g_source_remove((*t).save_source);
+    if (*t).save_source.get() != 0 {
+        gl::g_source_remove((*t).save_source.get());
     }
-    (*t).save_source = gl::g_timeout_add(SAVE_DELAY_MS, Some(on_save_timeout), t.cast());
+    (*t).save_source.set(gl::g_timeout_add(SAVE_DELAY_MS, Some(on_save_timeout), t.cast()));
     ipynb_tagbar_changed(t);
 }
 
@@ -158,7 +158,7 @@ unsafe fn typed_path(t: *mut IpynbTab, text: *const c_char, outside: &mut bool) 
         return null_mut();
     }
     let mut full: *mut c_char = null_mut();
-    if remote_path_parse((*t).app, name, &mut full) != 0 {
+    if remote_path_parse((*t).app.get(), name, &mut full) != 0 {
         gl::g_free(name.cast());
         if full.is_null() {
             *outside = true;
@@ -171,7 +171,7 @@ unsafe fn typed_path(t: *mut IpynbTab, text: *const c_char, outside: &mut bool) 
         } else if gl::g_path_is_absolute(name) != 0 {
             gl::g_strdup(name)
         } else {
-            gl::g_build_filename((*t).dir, name, null::<c_char>())
+            gl::g_build_filename((*t).dir.get(), name, null::<c_char>())
         };
         gl::g_free(name.cast());
     }
@@ -187,9 +187,9 @@ unsafe fn typed_path(t: *mut IpynbTab, text: *const c_char, outside: &mut bool) 
 
 /// Replace the file at path? (Enter: no)
 unsafe fn confirm_replace(t: *mut IpynbTab, path: *const c_char) -> bool {
-    let dlg = dialog_new(tr_static("Replace File"), (*(*t).app).window,
+    let dlg = dialog_new(tr_static("Replace File"), (*(*t).app.get()).window,
                          &[(tr_static("_Cancel"), APP_RESPONSE_CANCEL), (tr_static("_Replace"), APP_RESPONSE_OK)]);
-    let shown = remote_path_display((*t).app, path);
+    let shown = remote_path_display((*t).app.get(), path);
     let message = printf_s(tr_static("%s already exists. Replace it?"), shown);
     gl::g_free(shown.cast());
     ipynb_dialog_label(ipynb_dialog_body(dlg), message);
@@ -202,19 +202,19 @@ unsafe fn confirm_replace(t: *mut IpynbTab, path: *const c_char) -> bool {
 
 /// The tab edits the file at path from now on
 unsafe fn set_path(t: *mut IpynbTab, path: *const c_char) {
-    gl::g_free((*t).path.cast());
-    (*t).path = gl::g_strdup(path);
-    gl::g_free((*t).name.cast());
-    (*t).name = gl::g_path_get_basename(path);
-    gl::g_free((*t).dir.cast());
-    (*t).dir = gl::g_path_get_dirname(path);
-    gtk::gtk_label_set_text((*t).label_text.cast(), (*t).name);
-    let chars = gl::g_utf8_strlen((*t).name, -1).min(IPYNB_TAB_MAX_CHARS as std::ffi::c_long);
-    gtk::gtk_label_set_width_chars((*t).label_text.cast(), chars as c_int);
-    let shown = remote_path_display((*t).app, (*t).path);
-    gtk::gtk_widget_set_tooltip_text((*t).tab_label, shown);
+    gl::g_free((*t).path.get().cast());
+    (*t).path.set(gl::g_strdup(path));
+    gl::g_free((*t).name.get().cast());
+    (*t).name.set(gl::g_path_get_basename(path));
+    gl::g_free((*t).dir.get().cast());
+    (*t).dir.set(gl::g_path_get_dirname(path));
+    gtk::gtk_label_set_text((*t).label_text.get().cast(), (*t).name.get());
+    let chars = gl::g_utf8_strlen((*t).name.get(), -1).min(IPYNB_TAB_MAX_CHARS as std::ffi::c_long);
+    gtk::gtk_label_set_width_chars((*t).label_text.get().cast(), chars as c_int);
+    let shown = remote_path_display((*t).app.get(), (*t).path.get());
+    gtk::gtk_widget_set_tooltip_text((*t).tab_label.get(), shown);
     gl::g_free(shown.cast());
-    editor_page_set_file((*t).root, (*t).path);
+    editor_page_set_file((*t).root.get(), (*t).path.get());
 }
 
 /// Ask for a file name and write the notebook there; the tab edits that file
@@ -223,16 +223,16 @@ unsafe fn set_path(t: *mut IpynbTab, path: *const c_char) {
 /// # Safety
 /// `t` is NULL or a notebook tab.
 pub unsafe extern "C" fn ipynb_save_as(t: *mut IpynbTab) -> Gboolean {
-    if t.is_null() || (*t).closed != 0 {
+    if t.is_null() || (*t).closed.get() != 0 {
         return 0;
     }
-    let local = gl::g_build_filename((*t).dir, (*t).name, null::<c_char>());
-    let mut text = remote_path_display((*t).app, local);
+    let local = gl::g_build_filename((*t).dir.get(), (*t).name.get(), null::<c_char>());
+    let mut text = remote_path_display((*t).app.get(), local);
     gl::g_free(local.cast());
     let mut problem: *mut c_char = null_mut();
     let mut saved = false;
     loop {
-        let dlg = dialog_new(tr_static("Save Notebook"), (*(*t).app).window,
+        let dlg = dialog_new(tr_static("Save Notebook"), (*(*t).app.get()).window,
                              &[(tr_static("_Cancel"), APP_RESPONSE_CANCEL), (tr_static("_Save"), APP_RESPONSE_OK)]);
         app_dialog_set_default_response(dlg.cast(), APP_RESPONSE_OK);
         let bx = ipynb_dialog_body(dlg);
@@ -251,14 +251,14 @@ pub unsafe extern "C" fn ipynb_save_as(t: *mut IpynbTab) -> Gboolean {
         app_dialog_destroy(dlg.cast());
         gl::g_free(problem.cast());
         problem = null_mut();
-        if response != APP_RESPONSE_OK || (*t).closed != 0 {
+        if response != APP_RESPONSE_OK || (*t).closed.get() != 0 {
             break;
         }
 
         let mut outside = false;
         let path = typed_path(t, text, &mut outside);
-        let shown = if !path.is_null() { remote_path_display((*t).app, path) } else { null_mut() };
-        let open = if !path.is_null() { ipynb_tab_find((*t).app, path) } else { null_mut() };
+        let shown = if !path.is_null() { remote_path_display((*t).app.get(), path) } else { null_mut() };
+        let open = if !path.is_null() { ipynb_tab_find((*t).app.get(), path) } else { null_mut() };
         if outside {
             problem = gl::g_strdup(tr_static("Only the folder opened on the remote machine can be used."));
         } else if path.is_null() {
@@ -272,9 +272,9 @@ pub unsafe extern "C" fn ipynb_save_as(t: *mut IpynbTab) -> Gboolean {
             match save_json(path, json) {
                 Ok(()) => {
                     set_path(t, path);
-                    (*t).dirty = 0;
+                    (*t).dirty.set(0);
                     ipynb_tab_set_status(t, tr_static("Saved"), 0);
-                    app_emit((*t).app, APP_EVENT_FILES_CHANGED);
+                    app_emit((*t).app.get(), APP_EVENT_FILES_CHANGED);
                     saved = true;
                 }
                 Err(message) => problem = printf_s(tr_static("Not saved: %s"), message.as_ptr()),
@@ -299,14 +299,14 @@ pub unsafe extern "C" fn ipynb_save_as(t: *mut IpynbTab) -> Gboolean {
 /// # Safety
 /// `t` is NULL or a notebook tab.
 pub unsafe extern "C" fn ipynb_save_may_close(t: *mut IpynbTab) -> Gboolean {
-    if t.is_null() || (*t).closed != 0 || !(*t).path.is_null() || (*t).dirty == 0 {
+    if t.is_null() || (*t).closed.get() != 0 || !(*t).path.get().is_null() || (*t).dirty.get() == 0 {
         return 1;
     }
-    let dlg = dialog_new(tr_static("Unsaved Notebook"), (*(*t).app).window,
+    let dlg = dialog_new(tr_static("Unsaved Notebook"), (*(*t).app.get()).window,
                          &[(tr_static("_Cancel"), APP_RESPONSE_CANCEL),
                            (tr_static("Close _Without Saving"), APP_RESPONSE_NO),
                            (tr_static("_Save…"), APP_RESPONSE_OK)]);
-    let message = printf_s(tr_static("%s has never been saved. Save it before closing?"), (*t).name);
+    let message = printf_s(tr_static("%s has never been saved. Save it before closing?"), (*t).name.get());
     ipynb_dialog_label(ipynb_dialog_body(dlg), message);
     gl::g_free(message.cast());
     // Destructive choice: Enter keeps the notebook
@@ -319,7 +319,7 @@ pub unsafe extern "C" fn ipynb_save_may_close(t: *mut IpynbTab) -> Gboolean {
     if response != APP_RESPONSE_NO {
         return 0;
     }
-    (*t).dirty = 0; // given up
+    (*t).dirty.set(0); // given up
     1
 }
 
