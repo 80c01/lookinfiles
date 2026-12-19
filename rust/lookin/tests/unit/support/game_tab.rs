@@ -25,7 +25,7 @@ thread_local! {
 }
 
 /// The APP_EVENT_CLOSE_TAB handler counting closed()
-pub unsafe extern "C" fn on_close(_app: *mut AppData) {
+pub extern "C" fn on_close(_app: *mut AppData) {
     CLOSED.set(CLOSED.get() + 1);
 }
 
@@ -60,6 +60,12 @@ pub fn spin(ms: u64) {
 
 /// world_init(): the tab of create (its game data under data_key)
 pub fn world_init(create: unsafe extern "C" fn(*mut AppData) -> *mut GtkWidget, data_key: &CStr) -> World {
+    // SAFETY: the game's constructor, given a zeroed AppData
+    world_init_safe(|app| unsafe { create(app) }, data_key)
+}
+
+/// world_init() of a safe constructor
+pub fn world_init_safe(create: impl FnOnce(*mut AppData) -> *mut GtkWidget, data_key: &CStr) -> World {
     // SAFETY: a zeroed AppData (as g_new0); GTK initialized; the tab's
     // widgets and its timer
     unsafe {
@@ -67,22 +73,28 @@ pub fn world_init(create: unsafe extern "C" fn(*mut AppData) -> *mut GtkWidget, 
         app_events_subscribe(app, APP_EVENT_CLOSE_TAB, Some(on_close));
         libc::srand(7);
         let tab = create(app);
-        let area = gobject::g_object_get_data(tab.cast(), c"game-focus-widget".as_ptr()) as *mut GtkWidget;
+        let area = gobject::g_object_get_data(tab.cast(), c"game-focus-widget".as_ptr()).cast::<GtkWidget>();
         let header = g::gtk_widget_get_first_child(tab);
         let score = g::gtk_widget_get_next_sibling(g::gtk_widget_get_first_child(header));
         let status = g::gtk_widget_get_next_sibling(score);
         let mut keys = null_mut();
         let list = g::gtk_widget_observe_controllers(area);
         for i in 0..gio::g_list_model_get_n_items(list) {
-            let c = gio::g_list_model_get_item(list, i) as *mut GtkEventController;
+            let c = gio::g_list_model_get_item(list, i).cast::<GtkEventController>();
             if gobject::g_type_check_instance_is_a(c.cast(), g::gtk_event_controller_key_get_type()) != 0 {
                 keys = c;
             }
             gobject::g_object_unref(c.cast());
         }
         gobject::g_object_unref(list.cast());
-        // The game's timer, held: fired by fire()
-        let timer = gffi::g_main_context_find_source_by_user_data(null_mut(), gobject::g_object_get_data(tab.cast(), data_key.as_ptr()));
+        // The game's timer, held: fired by fire(); its id under
+        // "game-timer", else the game data its user data
+        let id = gobject::g_object_get_data(tab.cast(), c"game-timer".as_ptr()) as usize as u32;
+        let timer = if id != 0 {
+            gffi::g_main_context_find_source_by_id(null_mut(), id)
+        } else {
+            gffi::g_main_context_find_source_by_user_data(null_mut(), gobject::g_object_get_data(tab.cast(), data_key.as_ptr()))
+        };
         assert!(!timer.is_null());
         gffi::g_source_set_ready_time(timer, -1);
         g::gtk_widget_set_size_request(tab, 600, 500);

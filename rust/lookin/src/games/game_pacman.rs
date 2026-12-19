@@ -2,25 +2,24 @@
 //! its pellets and energizers, Pac-Man and four ghosts (chasing, frightened,
 //! eaten) drawn in a drawing area; a 33 ms tick while the tab is shown.
 //!
-//! Written on the C API of GTK, as the C was; positions in f32 as the C's
-//! gfloat.
+//! Positions in f32 as the C's gfloat.
 
 use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB};
+use crate::gtk_glue::{set_data_ptr, set_rust_data, to_c};
 use crate::core::app_types::AppData;
 use crate::theme::palette::{palette_rgb, PAL_BG_VIEW, PAL_FG_BRIGHT, PAL_ICON_ORANGE, PAL_ICON_PINK, PAL_ICON_RED,
                             PAL_ICON_YELLOW, PAL_LINK};
-use gtk4::cairo::ffi as cairo;
-use gtk4::ffi as gtk;
-use gtk4::gdk::ffi as gdk;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
+use gtk4 as gtk;
+use gtk4::cairo;
+use gtk4::gdk;
+use gtk4::glib;
+use gtk4::prelude::*;
+use std::cell::RefCell;
 use std::f64::consts::PI;
-use std::ffi::{c_int, c_uint, c_void, CStr, CString};
+use std::ffi::c_int;
+use std::rc::{Rc, Weak};
 
-type Widget = gtk::GtkWidget;
-type Gboolean = glib::gboolean;
-const TRUE: Gboolean = 1;
-const FALSE: Gboolean = 0;
+type Widget = gtk::ffi::GtkWidget;
 
 const PAC_COLS: usize = 19;
 const PAC_ROWS: usize = 21;
@@ -56,10 +55,10 @@ struct PacGhost {
 
 struct PacGame {
     app: *mut AppData,
-    drawing_area: *mut Widget,
-    score_label: *mut Widget,
-    status_label: *mut Widget,
-    timer_id: c_uint,
+    drawing_area: gtk::DrawingArea,
+    score_label: gtk::Label,
+    status_label: gtk::Label,
+    timer: Option<glib::SourceId>,
     paused: bool,
     game_over: bool,
     score: i32,
@@ -378,60 +377,54 @@ impl PacGame {
     }
 }
 
-unsafe fn set_label(label: *mut Widget, text: &str) {
-    let text = CString::new(text).unwrap_or_default();
-    gtk::gtk_label_set_text(label.cast(), text.as_ptr());
+impl Drop for PacGame {
+    fn drop(&mut self) {
+        if let Some(timer) = self.timer.take() {
+            timer.remove();
+        }
+    }
 }
 
-unsafe extern "C" fn pac_tick(user_data: *mut c_void) -> Gboolean {
-    if user_data.is_null() {
-        return glib::G_SOURCE_CONTINUE;
-    }
-    let g = &mut *(user_data as *mut PacGame);
+fn pac_tick(game: &RefCell<PacGame>) {
+    let mut g = game.borrow_mut();
     if g.paused || g.game_over {
-        return glib::G_SOURCE_CONTINUE;
+        return;
     }
     // Wait while the tab is not shown (another tab or workspace)
-    if gtk::gtk_widget_get_mapped(g.drawing_area) == FALSE {
-        return glib::G_SOURCE_CONTINUE;
+    if !g.drawing_area.is_mapped() {
+        return;
     }
 
     g.step();
 
     // Update labels
-    set_label(g.score_label, &format!("Score: {}   High: {}   Lives: {}", g.score, g.high_score, g.lives));
+    g.score_label.set_text(&format!("Score: {}   High: {}   Lives: {}", g.score, g.high_score, g.lives));
 
     if g.game_over {
-        set_label(g.status_label, "GAME OVER - Press R to Restart");
+        g.status_label.set_text("GAME OVER - Press R to Restart");
     } else if g.paused {
-        set_label(g.status_label, "PAUSED");
+        g.status_label.set_text("PAUSED");
     } else {
-        set_label(g.status_label, "");
+        g.status_label.set_text("");
     }
 
-    gtk::gtk_widget_queue_draw(g.drawing_area);
-    glib::G_SOURCE_CONTINUE
+    g.drawing_area.queue_draw();
 }
 
-unsafe fn rgb_of(role: usize) -> (f64, f64, f64) {
+fn rgb_of(role: usize) -> (f64, f64, f64) {
     let (r, g, b) = palette_rgb(role as c_int);
     (r, g, b)
 }
 
-unsafe fn circle(cr: *mut cairo::cairo_t, x: f32, y: f32, radius: f32) {
-    cairo::cairo_arc(cr, x as f64, y as f64, radius as f64, 0.0, 2.0 * PI);
+fn circle(cr: &cairo::Context, x: f32, y: f32, radius: f32) {
+    cr.arc(x as f64, y as f64, radius as f64, 0.0, 2.0 * PI);
 }
 
-unsafe extern "C" fn pac_draw_func(_area: *mut gtk::GtkDrawingArea, cr: *mut cairo::cairo_t, width: c_int, height: c_int,
-                                   user_data: *mut c_void) {
-    if user_data.is_null() {
-        return;
-    }
-    let g = &*(user_data as *const PacGame);
+fn pac_draw_func(g: &PacGame, cr: &cairo::Context, width: c_int, height: c_int) {
 
     let (bg_r, bg_g, bg_b) = rgb_of(PAL_BG_VIEW);
-    cairo::cairo_set_source_rgb(cr, bg_r, bg_g, bg_b);
-    cairo::cairo_paint(cr);
+    cr.set_source_rgb(bg_r, bg_g, bg_b);
+    let _ = cr.paint();
 
     let tile_w = width as f32 / PAC_COLS as f32;
     let tile_h = height as f32 / PAC_ROWS as f32;
@@ -449,25 +442,25 @@ unsafe extern "C" fn pac_draw_func(_area: *mut gtk::GtkDrawingArea, cr: *mut cai
             let y = oy + r as f32 * tile;
             match g.map[r][c] {
                 b'#' => {
-                    cairo::cairo_set_source_rgb(cr, wall_r * 0.8, wall_g * 0.8, wall_b * 0.8);
-                    cairo::cairo_rectangle(cr, (x + 1.0) as f64, (y + 1.0) as f64, (tile - 2.0) as f64,
+                    cr.set_source_rgb(wall_r * 0.8, wall_g * 0.8, wall_b * 0.8);
+                    cr.rectangle((x + 1.0) as f64, (y + 1.0) as f64, (tile - 2.0) as f64,
                                            (tile - 2.0) as f64);
-                    cairo::cairo_fill(cr);
+                    let _ = cr.fill();
                 }
                 b'=' => {
-                    cairo::cairo_set_source_rgb(cr, dot_r, dot_g, dot_b);
-                    cairo::cairo_rectangle(cr, x as f64, (y + tile * 0.4) as f64, tile as f64, (tile * 0.2) as f64);
-                    cairo::cairo_fill(cr);
+                    cr.set_source_rgb(dot_r, dot_g, dot_b);
+                    cr.rectangle(x as f64, (y + tile * 0.4) as f64, tile as f64, (tile * 0.2) as f64);
+                    let _ = cr.fill();
                 }
                 b'.' => {
-                    cairo::cairo_set_source_rgb(cr, dot_r, dot_g, dot_b);
+                    cr.set_source_rgb(dot_r, dot_g, dot_b);
                     circle(cr, x + tile * 0.5, y + tile * 0.5, tile * 0.12);
-                    cairo::cairo_fill(cr);
+                    let _ = cr.fill();
                 }
                 b'*' => {
-                    cairo::cairo_set_source_rgb(cr, dot_r, dot_g, dot_b);
+                    cr.set_source_rgb(dot_r, dot_g, dot_b);
                     circle(cr, x + tile * 0.5, y + tile * 0.5, tile * 0.32);
-                    cairo::cairo_fill(cr);
+                    let _ = cr.fill();
                 }
                 _ => {}
             }
@@ -487,12 +480,12 @@ unsafe extern "C" fn pac_draw_func(_area: *mut gtk::GtkDrawingArea, cr: *mut cai
         PacDir::None => 0.0,
     };
 
-    cairo::cairo_set_source_rgb(cr, dot_r, dot_g, dot_b);
-    cairo::cairo_move_to(cr, px as f64, py as f64);
-    cairo::cairo_arc(cr, px as f64, py as f64, pr as f64, angle_offset + g.mouth_angle as f64,
+    cr.set_source_rgb(dot_r, dot_g, dot_b);
+    cr.move_to(px as f64, py as f64);
+    cr.arc(px as f64, py as f64, pr as f64, angle_offset + g.mouth_angle as f64,
                      angle_offset + 2.0 * PI - g.mouth_angle as f64);
-    cairo::cairo_close_path(cr);
-    cairo::cairo_fill(cr);
+    cr.close_path();
+    let _ = cr.fill();
 
     // Draw Ghosts
     for gh in g.ghosts.iter() {
@@ -502,14 +495,14 @@ unsafe extern "C" fn pac_draw_func(_area: *mut gtk::GtkDrawingArea, cr: *mut cai
 
         if gh.state == GhostState::Eaten {
             // Only eyes
-            cairo::cairo_set_source_rgb(cr, 1.0, 1.0, 1.0);
+            cr.set_source_rgb(1.0, 1.0, 1.0);
             circle(cr, gx - gr * 0.35, gy - gr * 0.2, gr * 0.3);
             circle(cr, gx + gr * 0.35, gy - gr * 0.2, gr * 0.3);
-            cairo::cairo_fill(cr);
-            cairo::cairo_set_source_rgb(cr, 0.0, 0.2, 0.8);
+            let _ = cr.fill();
+            cr.set_source_rgb(0.0, 0.2, 0.8);
             circle(cr, gx - gr * 0.35, gy - gr * 0.2, gr * 0.15);
             circle(cr, gx + gr * 0.35, gy - gr * 0.2, gr * 0.15);
-            cairo::cairo_fill(cr);
+            let _ = cr.fill();
             continue;
         }
 
@@ -523,24 +516,24 @@ unsafe extern "C" fn pac_draw_func(_area: *mut gtk::GtkDrawingArea, cr: *mut cai
             rgb_of(gh.color_role)
         };
 
-        cairo::cairo_set_source_rgb(cr, gr_r, gr_g, gr_b);
-        cairo::cairo_arc(cr, gx as f64, (gy - gr * 0.1) as f64, gr as f64, PI, 2.0 * PI);
-        cairo::cairo_line_to(cr, (gx + gr) as f64, (gy + gr) as f64);
+        cr.set_source_rgb(gr_r, gr_g, gr_b);
+        cr.arc(gx as f64, (gy - gr * 0.1) as f64, gr as f64, PI, 2.0 * PI);
+        cr.line_to((gx + gr) as f64, (gy + gr) as f64);
         // Wavy bottom tentacles
-        cairo::cairo_line_to(cr, (gx + gr * 0.5) as f64, (gy + gr * 0.7) as f64);
-        cairo::cairo_line_to(cr, gx as f64, (gy + gr) as f64);
-        cairo::cairo_line_to(cr, (gx - gr * 0.5) as f64, (gy + gr * 0.7) as f64);
-        cairo::cairo_line_to(cr, (gx - gr) as f64, (gy + gr) as f64);
-        cairo::cairo_close_path(cr);
-        cairo::cairo_fill(cr);
+        cr.line_to((gx + gr * 0.5) as f64, (gy + gr * 0.7) as f64);
+        cr.line_to(gx as f64, (gy + gr) as f64);
+        cr.line_to((gx - gr * 0.5) as f64, (gy + gr * 0.7) as f64);
+        cr.line_to((gx - gr) as f64, (gy + gr) as f64);
+        cr.close_path();
+        let _ = cr.fill();
 
         // Eyes
-        cairo::cairo_set_source_rgb(cr, 1.0, 1.0, 1.0);
+        cr.set_source_rgb(1.0, 1.0, 1.0);
         circle(cr, gx - gr * 0.35, gy - gr * 0.2, gr * 0.28);
         circle(cr, gx + gr * 0.35, gy - gr * 0.2, gr * 0.28);
-        cairo::cairo_fill(cr);
+        let _ = cr.fill();
 
-        cairo::cairo_set_source_rgb(cr, 0.1, 0.1, 0.8);
+        cr.set_source_rgb(0.1, 0.1, 0.8);
         let ex: f32 = match gh.dir {
             PacDir::Left => -0.1,
             PacDir::Right => 0.1,
@@ -553,158 +546,142 @@ unsafe extern "C" fn pac_draw_func(_area: *mut gtk::GtkDrawingArea, cr: *mut cai
         };
         circle(cr, gx - gr * 0.35 + ex * gr, gy - gr * 0.2 + ey * gr, gr * 0.14);
         circle(cr, gx + gr * 0.35 + ex * gr, gy - gr * 0.2 + ey * gr, gr * 0.14);
-        cairo::cairo_fill(cr);
+        let _ = cr.fill();
     }
 }
 
-const fn key(k: c_int) -> c_uint {
-    k as c_uint
-}
+fn on_pac_key_press(game: &RefCell<PacGame>, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
+    use glib::Propagation::{Proceed, Stop};
+    let mut g = game.borrow_mut();
+    let ctrl = state.contains(gdk::ModifierType::CONTROL_MASK);
 
-unsafe extern "C" fn on_pac_key_press(_controller: *mut gtk::GtkEventControllerKey, keyval: c_uint, _keycode: c_uint,
-                                      state: gdk::GdkModifierType, data: *mut c_void) -> Gboolean {
-    if data.is_null() {
-        return FALSE;
-    }
-    let g = &mut *(data as *mut PacGame);
-
-    if state & gdk::GDK_CONTROL_MASK != 0 && (keyval == key(gdk::GDK_KEY_q) || keyval == key(gdk::GDK_KEY_Q)) {
-        return FALSE; // Ctrl+Q quit
+    if ctrl && (keyval == gdk::Key::q || keyval == gdk::Key::Q) {
+        return Proceed; // Ctrl+Q quit
     }
 
-    if state & gdk::GDK_CONTROL_MASK != 0 && (keyval == key(gdk::GDK_KEY_w) || keyval == key(gdk::GDK_KEY_W)) {
-        app_emit(g.app, APP_EVENT_CLOSE_TAB);
-        return TRUE;
+    if ctrl && (keyval == gdk::Key::w || keyval == gdk::Key::W) {
+        let app = g.app;
+        drop(g);
+        // SAFETY: the application, alive as long as the tab
+        unsafe { app_emit(app, APP_EVENT_CLOSE_TAB) };
+        return Stop;
     }
 
-    let is = |keys: &[c_int]| keys.iter().any(|&k| keyval == key(k));
-    if is(&[gdk::GDK_KEY_Up, gdk::GDK_KEY_w, gdk::GDK_KEY_W, gdk::GDK_KEY_k]) {
+    let is = |keys: &[gdk::Key]| keys.contains(&keyval);
+    use gdk::Key as K;
+    if is(&[K::Up, K::w, K::W, K::k]) {
         g.pac_next_dir = PacDir::Up;
-    } else if is(&[gdk::GDK_KEY_Down, gdk::GDK_KEY_s, gdk::GDK_KEY_S, gdk::GDK_KEY_j]) {
+    } else if is(&[K::Down, K::s, K::S, K::j]) {
         g.pac_next_dir = PacDir::Down;
-    } else if is(&[gdk::GDK_KEY_Left, gdk::GDK_KEY_a, gdk::GDK_KEY_A, gdk::GDK_KEY_h]) {
+    } else if is(&[K::Left, K::a, K::A, K::h]) {
         g.pac_next_dir = PacDir::Left;
-    } else if is(&[gdk::GDK_KEY_Right, gdk::GDK_KEY_d, gdk::GDK_KEY_D, gdk::GDK_KEY_l]) {
+    } else if is(&[K::Right, K::d, K::D, K::l]) {
         g.pac_next_dir = PacDir::Right;
-    } else if is(&[gdk::GDK_KEY_p, gdk::GDK_KEY_P, gdk::GDK_KEY_space]) {
+    } else if is(&[K::p, K::P, K::space]) {
         g.paused = !g.paused;
-    } else if is(&[gdk::GDK_KEY_r, gdk::GDK_KEY_R]) {
+    } else if is(&[K::r, K::R]) {
         g.restart();
     } else {
-        return FALSE;
+        return Proceed;
     }
-    TRUE
+    Stop
 }
 
-unsafe extern "C" fn on_pac_destroy(data: *mut c_void) {
-    if data.is_null() {
-        return;
-    }
-    let g = Box::from_raw(data as *mut PacGame);
-    if g.timer_id > 0 {
-        glib::g_source_remove(g.timer_id);
-    }
-}
-
-unsafe extern "C" fn on_pac_restart_clicked(_btn: *mut gtk::GtkButton, data: *mut c_void) {
-    if data.is_null() {
-        return;
-    }
-    let g = &mut *(data as *mut PacGame);
-    g.restart();
-    gtk::gtk_widget_grab_focus(g.drawing_area);
-}
-
-unsafe extern "C" fn on_pac_pause_clicked(_btn: *mut gtk::GtkButton, data: *mut c_void) {
-    if data.is_null() {
-        return;
-    }
-    let g = &mut *(data as *mut PacGame);
-    g.paused = !g.paused;
-    gtk::gtk_widget_grab_focus(g.drawing_area);
-}
-
-type ClickedHandler = unsafe extern "C" fn(*mut gtk::GtkButton, *mut c_void);
-type KeyHandler =
-    unsafe extern "C" fn(*mut gtk::GtkEventControllerKey, c_uint, c_uint, gdk::GdkModifierType, *mut c_void) -> Gboolean;
-
-unsafe fn connect(object: *mut c_void, signal: &CStr, handler: unsafe extern "C" fn(), data: *mut c_void) {
-    gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(handler), data, None, 0);
-}
-
-unsafe fn header_button(label: &CStr, handler: ClickedHandler, g: *mut PacGame) -> *mut Widget {
-    let btn = gtk::gtk_button_new_with_label(label.as_ptr());
-    gtk::gtk_widget_set_focusable(btn, FALSE);
-    connect(btn.cast(), c"clicked", std::mem::transmute::<ClickedHandler, unsafe extern "C" fn()>(handler), g.cast());
+fn header_button(label: &str, game: &Weak<RefCell<PacGame>>, f: fn(&mut PacGame)) -> gtk::Button {
+    let btn = gtk::Button::with_label(label);
+    btn.set_focusable(false);
+    let game = game.clone();
+    btn.connect_clicked(move |_| {
+        let Some(game) = game.upgrade() else { return };
+        let area = {
+            let mut g = game.borrow_mut();
+            f(&mut g);
+            g.drawing_area.clone()
+        };
+        area.grab_focus();
+    });
     btn
 }
 
-/// The Pac-Man tab
-///
-/// # Safety
-/// `app` is the application's data (or NULL), alive as long as the tab.
-pub unsafe extern "C" fn game_pacman_create_tab(app: *mut AppData) -> *mut Widget {
-    let g = Box::into_raw(Box::new(PacGame { app, drawing_area: std::ptr::null_mut(), score_label: std::ptr::null_mut(),
-                                             status_label: std::ptr::null_mut(), timer_id: 0, paused: false,
-                                             game_over: false, score: 0, high_score: 1000, lives: 3,
-                                             dots_remaining: 0, pac_x: 0.0, pac_y: 0.0, pac_dir: PacDir::None,
-                                             pac_next_dir: PacDir::None, mouth_angle: 0.0, mouth_opening: false,
-                                             ghosts: [PacGhost::default(); 4], frightened_timer: 0, ghost_combo: 0,
-                                             map: [[0; PAC_COLS]; PAC_ROWS] }));
-    (*g).init_level();
-
-    let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
-    gtk::gtk_widget_set_vexpand(bx, TRUE);
-    gtk::gtk_widget_set_hexpand(bx, TRUE);
+/// The Pac-Man tab (a floating widget); `app` is the application's data
+/// (or NULL), alive as long as the tab
+pub fn game_pacman_create_tab(app: *mut AppData) -> *mut Widget {
+    let bx = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    bx.set_vexpand(true);
+    bx.set_hexpand(true);
 
     // Header controls bar
-    let header = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 12);
-    gtk::gtk_widget_set_margin_start(header, 12);
-    gtk::gtk_widget_set_margin_end(header, 12);
-    gtk::gtk_widget_set_margin_top(header, 8);
-    gtk::gtk_widget_set_margin_bottom(header, 8);
+    let header = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    header.set_margin_start(12);
+    header.set_margin_end(12);
+    header.set_margin_top(8);
+    header.set_margin_bottom(8);
 
-    let title = gtk::gtk_label_new(c"<b>PAC-MAN</b>".as_ptr());
-    gtk::gtk_label_set_use_markup(title.cast(), TRUE);
-    gtk::gtk_box_append(header.cast(), title);
+    let title = gtk::Label::new(Some("<b>PAC-MAN</b>"));
+    title.set_use_markup(true);
+    header.append(&title);
 
-    (*g).score_label = gtk::gtk_label_new(c"Score: 0   High: 1000   Lives: 3".as_ptr());
-    gtk::gtk_box_append(header.cast(), (*g).score_label);
+    let score_label = gtk::Label::new(Some("Score: 0   High: 1000   Lives: 3"));
+    header.append(&score_label);
 
-    (*g).status_label = gtk::gtk_label_new(c"".as_ptr());
-    gtk::gtk_widget_set_hexpand((*g).status_label, TRUE);
-    gtk::gtk_box_append(header.cast(), (*g).status_label);
-
-    gtk::gtk_box_append(header.cast(), header_button(c"Pause (P)", on_pac_pause_clicked, g));
-    gtk::gtk_box_append(header.cast(), header_button(c"Restart (R)", on_pac_restart_clicked, g));
-
-    gtk::gtk_box_append(bx.cast(), header);
+    let status_label = gtk::Label::new(Some(""));
+    status_label.set_hexpand(true);
+    header.append(&status_label);
 
     // Drawing area
-    let area = gtk::gtk_drawing_area_new();
-    (*g).drawing_area = area;
-    gtk::gtk_widget_set_vexpand(area, TRUE);
-    gtk::gtk_widget_set_hexpand(area, TRUE);
-    gtk::gtk_widget_set_focusable(area, TRUE);
-    gtk::gtk_drawing_area_set_draw_func(area.cast(), Some(pac_draw_func), g.cast(), None);
+    let area = gtk::DrawingArea::new();
+    area.set_vexpand(true);
+    area.set_hexpand(true);
+    area.set_focusable(true);
 
-    let key_ctrl = gtk::gtk_event_controller_key_new();
-    connect(key_ctrl.cast(), c"key-pressed",
-            std::mem::transmute::<KeyHandler, unsafe extern "C" fn()>(on_pac_key_press), g.cast());
-    gtk::gtk_widget_add_controller(area, key_ctrl);
+    let game = Rc::new(RefCell::new(PacGame { app, drawing_area: area.clone(), score_label, status_label, timer: None,
+                                              paused: false, game_over: false, score: 0, high_score: 1000, lives: 3,
+                                              dots_remaining: 0, pac_x: 0.0, pac_y: 0.0, pac_dir: PacDir::None,
+                                              pac_next_dir: PacDir::None, mouth_angle: 0.0, mouth_opening: false,
+                                              ghosts: [PacGhost::default(); 4], frightened_timer: 0, ghost_combo: 0,
+                                              map: [[0; PAC_COLS]; PAC_ROWS] }));
+    game.borrow_mut().init_level();
+    let weak = Rc::downgrade(&game);
 
-    gtk::gtk_box_append(bx.cast(), area);
+    header.append(&header_button("Pause (P)", &weak, |g| g.paused = !g.paused));
+    header.append(&header_button("Restart (R)", &weak, PacGame::restart));
+
+    bx.append(&header);
+
+    let w = weak.clone();
+    area.set_draw_func(move |_, cr, width, height| {
+        if let Some(game) = w.upgrade() {
+            pac_draw_func(&game.borrow(), cr, width, height);
+        }
+    });
+
+    let key_ctrl = gtk::EventControllerKey::new();
+    let w = weak.clone();
+    key_ctrl.connect_key_pressed(move |_, keyval, _, state| match w.upgrade() {
+        Some(game) => on_pac_key_press(&game, keyval, state),
+        None => glib::Propagation::Proceed,
+    });
+    area.add_controller(key_ctrl);
+
+    bx.append(&area);
 
     // Bottom instructions
-    let footer = gtk::gtk_label_new(
-        c"Controls: Arrow Keys / WASD to Move  |  P: Pause  |  R: Restart  |  Ctrl+W: Close Tab".as_ptr(),
-    );
-    gtk::gtk_widget_set_margin_bottom(footer, 6);
-    gtk::gtk_box_append(bx.cast(), footer);
+    let footer = gtk::Label::new(Some("Controls: Arrow Keys / WASD to Move  |  P: Pause  |  R: Restart  |  Ctrl+W: Close Tab"));
+    footer.set_margin_bottom(6);
+    bx.append(&footer);
 
-    (*g).timer_id = glib::g_timeout_add(33, Some(pac_tick), g.cast());
-    gobject::g_object_set_data_full(bx.cast(), c"pac-data".as_ptr(), g.cast(), Some(on_pac_destroy));
-    gobject::g_object_set_data(bx.cast(), c"game-focus-widget".as_ptr(), area.cast());
+    // Removed with the game (its Drop): the callback never stops it
+    let timer = glib::timeout_add_local(std::time::Duration::from_millis(33), move || {
+        if let Some(game) = weak.upgrade() {
+            pac_tick(&game);
+        }
+        glib::ControlFlow::Continue
+    });
+    // Its id, for the tests to fire it
+    set_data_ptr(&bx, c"game-timer", timer.as_raw() as usize as *mut std::ffi::c_void);
+    game.borrow_mut().timer = Some(timer);
+    set_rust_data(&bx, "pac-data", game);
+    set_data_ptr(&bx, c"game-focus-widget", area.as_ptr().cast());
 
-    bx
+    to_c(bx)
 }

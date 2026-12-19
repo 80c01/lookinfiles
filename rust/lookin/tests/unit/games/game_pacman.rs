@@ -27,7 +27,7 @@ fn init() {
 }
 
 fn new_world() -> World {
-    world_init(game_pacman_create_tab, c"pac-data")
+    world_init_safe(game_pacman_create_tab, c"pac-data")
 }
 
 /// atoi()
