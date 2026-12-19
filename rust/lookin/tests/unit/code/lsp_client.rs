@@ -142,7 +142,7 @@ fn wait_for(mut cond: impl FnMut() -> bool) {
 }
 
 unsafe extern "C" fn wake(_data: *mut c_void) -> c_int {
-    glib::ffi::G_SOURCE_REMOVE
+    glib::ffi::G_SOURCE_CONTINUE // removed by wait_for() (a second removal is fatal)
 }
 
 fn python() -> Option<String> {
