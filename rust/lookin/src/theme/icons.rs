@@ -389,6 +389,25 @@ pub unsafe extern "C" fn icon_button_new(icon_name: *const c_char, tooltip: *con
     button
 }
 
+/// A frameless, non-focusable icon-only button, as icon_button_new()
+pub fn icon_button(icon_name: &CStr, tooltip: Option<&CStr>) -> gtk4::Button {
+    // SAFETY: C strings; the new button, floating, taken here
+    unsafe {
+        gtk4::glib::translate::from_glib_none(
+            icon_button_new(icon_name.as_ptr(), tooltip.map_or(null(), CStr::as_ptr)).cast::<gtk::GtkButton>())
+    }
+}
+
+/// The content of button: an icon and text, as icon_button_set_content()
+pub fn icon_button_content(button: &gtk4::Button, icon_name: &CStr, text: Option<&CStr>) {
+    use gtk4::glib::translate::ToGlibPtr;
+    // SAFETY: a live button; C strings
+    unsafe {
+        icon_button_set_content(button.upcast_ref::<gtk4::Widget>().to_glib_none().0, icon_name.as_ptr(),
+                                text.map_or(null(), CStr::as_ptr))
+    }
+}
+
 /// Bundled icon lookin-<bundled>-symbolic, cached by name (borrowed).
 /// Without SVG support, fallback-symbolic (an icon built into GTK).
 fn bundled_gicon(bundled: &[u8], fallback: &[u8]) -> *mut gio::GIcon {

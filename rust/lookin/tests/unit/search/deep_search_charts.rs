@@ -1,4 +1,4 @@
-//! Unit tests of deep_search_charts (rust/lookin/src/search/deep_search_charts.rs):
+//! Unit tests of deep_search_charts (rust/lookin/src/search/deep_searchcharts.rs):
 //! the charts built (hint, Show All hidden, two charts); a bar of the sizes
 //! chosen with the keyboard gives its bounds to the changed handler, the
 //! same bar again none; a bar of the dates its days (days, months, years;
@@ -15,8 +15,10 @@ use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::search::deep_search::DeepHit;
 use lookin::search::deep_search_charts::*;
-use std::ffi::{c_int, c_uint, c_void};
-use std::ptr::null_mut;
+use std::ffi::{c_int, c_uint};
+use std::cell::RefCell;
+use std::rc::Rc;
+use gtk4::glib::translate::ToGlibPtr;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -52,15 +54,6 @@ struct Seen {
 impl Seen {
     fn range(&self) -> DeepSearchRange {
         self.range.expect("a range seen")
-    }
-}
-
-unsafe extern "C" fn on_changed(data: *mut c_void, range: *const DeepSearchRange) {
-    let s = &mut *(data as *mut Seen);
-    s.calls += 1;
-    s.none = range.is_null();
-    if !range.is_null() {
-        s.range = Some(*range);
     }
 }
 
@@ -117,17 +110,25 @@ fn hits(list: &[DeepHit]) -> Vec<DeepHit> {
 
 struct World {
     win: W,
-    charts: W,
     sizes: W,
     dates: W,
     show_all: W,
-    seen: Box<Seen>,
+    seen: Rc<RefCell<Seen>>,
+    charts: DeepSearchCharts,
 }
 
 fn world_new() -> World {
-    let mut seen = Box::<Seen>::default();
-    // SAFETY: the seen box outlives the charts (in the world)
-    let charts = unsafe { deep_search_charts_new(Some(on_changed), (&mut *seen as *mut Seen).cast()) };
+    let seen: Rc<RefCell<Seen>> = Rc::default();
+    let s = seen.clone();
+    let handle = deep_search_charts_new(move |range| {
+        let mut s = s.borrow_mut();
+        s.calls += 1;
+        s.none = range.is_none();
+        if let Some(r) = range {
+            s.range = Some(*r);
+        }
+    });
+    let charts: W = handle.widget().to_glib_none().0;
     // SAFETY: a widget without a parent
     let win = unsafe { window(charts) };
     // SAFETY: a live window
@@ -140,22 +141,19 @@ fn world_new() -> World {
     // SAFETY: a GType getter
     collect(charts, unsafe { g::gtk_button_get_type() }, &mut buttons);
     assert_eq!(buttons.len(), 1);
-    World { win, charts, sizes: areas[0], dates: areas[1], show_all: buttons[0], seen }
+    World { win, sizes: areas[0], dates: areas[1], show_all: buttons[0], seen, charts: handle }
 }
 
 fn world_free(w: World) {
     // SAFETY: the world's window
     unsafe { g::gtk_window_destroy(w.win.cast()) };
     spin(20);
-    drop(w.seen);
+    drop(w);
 }
 
 fn add(w: &World, h: Vec<DeepHit>) {
-    // SAFETY: the charts
-    unsafe {
-        deep_search_charts_add(w.charts, &h);
-        deep_search_charts_refresh(w.charts);
-    }
+    w.charts.add(&h);
+    w.charts.refresh();
 }
 
 fn local_time(y: c_int, m: c_int, d: c_int) -> i64 {
@@ -189,38 +187,37 @@ fn sizes() {
                    hit(5000, local_time(2024, 3, 3), false)]));
     // Bar 2: 1k to under 10k
     assert!(activate(w.sizes, 2));
-    assert_eq!(w.seen.calls, 1);
-    assert!(!w.seen.none);
-    assert_eq!(w.seen.range().min_size, 1024);
-    assert_eq!(w.seen.range().max_size, 10 * 1024 - 1);
-    assert_eq!(w.seen.range().first_day, 0);
-    assert_eq!(w.seen.range().last_day, 0);
+    assert_eq!(w.seen.borrow().calls, 1);
+    assert!(!w.seen.borrow().none);
+    assert_eq!(w.seen.borrow().range().min_size, 1024);
+    assert_eq!(w.seen.borrow().range().max_size, 10 * 1024 - 1);
+    assert_eq!(w.seen.borrow().range().first_day, 0);
+    assert_eq!(w.seen.borrow().range().last_day, 0);
     assert!(visible(w.show_all));
     // The same bar again: none
     assert!(activate(w.sizes, 2));
-    assert_eq!(w.seen.calls, 2);
-    assert!(w.seen.none);
+    assert_eq!(w.seen.borrow().calls, 2);
+    assert!(w.seen.borrow().none);
     assert!(!visible(w.show_all));
     // Bar 0 (empty files), then Show All
     assert!(activate(w.sizes, 0));
-    assert_eq!(w.seen.range().min_size, 0);
-    assert_eq!(w.seen.range().max_size, 0);
+    assert_eq!(w.seen.borrow().range().min_size, 0);
+    assert_eq!(w.seen.borrow().range().max_size, 0);
     click(w.show_all);
-    assert!(w.seen.none);
+    assert!(w.seen.borrow().none);
     assert!(!visible(w.show_all));
     // A reset: the handler not called
     assert!(activate(w.sizes, 1));
-    let calls = w.seen.calls;
-    // SAFETY: the charts
-    unsafe { deep_search_charts_reset(w.charts) };
-    assert_eq!(w.seen.calls, calls);
+    let calls = w.seen.borrow().calls;
+    w.charts.reset();
+    assert_eq!(w.seen.borrow().calls, calls);
     assert!(!visible(w.show_all));
     assert!(!activate(w.sizes, 0));
     // Counted again: the bar chosen before the reset is not chosen
     add(&w, hits(&[hit(500, local_time(2024, 3, 2), false)]));
     assert!(activate(w.sizes, 1));
-    assert!(!w.seen.none);
-    assert_eq!(w.seen.range().min_size, 1);
+    assert!(!w.seen.borrow().none);
+    assert_eq!(w.seen.borrow().range().min_size, 1);
     world_free(w);
 }
 
@@ -233,29 +230,29 @@ fn dates() {
     add(&w, hits(&[hit(10, local_time(2024, 3, 1), false), hit(10, local_time(2024, 3, 5), false),
                    hit(10, local_time(2020, 1, 1), true) /* a folder: not counted */]));
     assert!(activate(w.dates, 4));
-    assert_eq!(w.seen.range().first_day, 20240305);
-    assert_eq!(w.seen.range().last_day, 20240305);
-    assert_eq!(w.seen.range().min_size, -1);
-    assert_eq!(w.seen.range().max_size, -1);
+    assert_eq!(w.seen.borrow().range().first_day, 20240305);
+    assert_eq!(w.seen.borrow().range().last_day, 20240305);
+    assert_eq!(w.seen.borrow().range().min_size, -1);
+    assert_eq!(w.seen.borrow().range().max_size, -1);
     // A size chosen too: both
     assert!(activate(w.sizes, 1));
-    assert_eq!(w.seen.range().first_day, 20240305);
-    assert_eq!(w.seen.range().min_size, 1);
+    assert_eq!(w.seen.borrow().range().first_day, 20240305);
+    assert_eq!(w.seen.borrow().range().min_size, 1);
     // More days: months; the day chosen goes (another unit)
-    let calls = w.seen.calls;
+    let calls = w.seen.borrow().calls;
     add(&w, hits(&[hit(10, local_time(2024, 11, 20), false)]));
-    assert_eq!(w.seen.calls, calls + 1);
-    assert_eq!(w.seen.range().first_day, 0);
-    assert_eq!(w.seen.range().min_size, 1);
+    assert_eq!(w.seen.borrow().calls, calls + 1);
+    assert_eq!(w.seen.borrow().range().first_day, 0);
+    assert_eq!(w.seen.borrow().range().min_size, 1);
     assert!(activate(w.dates, 0));
-    assert_eq!(w.seen.range().first_day, 20240301);
-    assert_eq!(w.seen.range().last_day, 20240331);
+    assert_eq!(w.seen.borrow().range().first_day, 20240301);
+    assert_eq!(w.seen.borrow().range().last_day, 20240331);
     // Only a month chosen, then years: nothing chosen any more
     click(w.show_all);
     assert!(activate(w.dates, 0));
-    assert!(!w.seen.none);
+    assert!(!w.seen.borrow().none);
     add(&w, hits(&[hit(10, local_time(1990, 5, 5), false)]));
-    assert!(w.seen.none);
+    assert!(w.seen.borrow().none);
     assert!(!visible(w.show_all));
     world_free(w);
 }
@@ -268,11 +265,11 @@ fn merged_years() {
     add(&w, hits(&[hit(10, local_time(1980, 6, 1), false), hit(10, local_time(2024, 6, 1), false)]));
     // 45 years: 24 bars, the first with the years before it
     assert!(activate(w.dates, 0));
-    assert_eq!(w.seen.range().first_day, 0);
-    assert_eq!(w.seen.range().last_day, 20011231);
+    assert_eq!(w.seen.borrow().range().first_day, 0);
+    assert_eq!(w.seen.borrow().range().last_day, 20011231);
     assert!(activate(w.dates, 30)); // past the end: the last bar
-    assert_eq!(w.seen.range().first_day, 20240101);
-    assert_eq!(w.seen.range().last_day, 20241231);
+    assert_eq!(w.seen.borrow().range().first_day, 20240101);
+    assert_eq!(w.seen.borrow().range().last_day, 20241231);
     world_free(w);
 }
 
@@ -280,15 +277,11 @@ fn null() {
     if no_display() {
         return;
     }
-    // SAFETY: NULL charts are accepted; a new charts widget sunk and released here
-    unsafe {
-        deep_search_charts_reset(null_mut());
-        deep_search_charts_add(null_mut(), &[]);
-        deep_search_charts_refresh(null_mut());
-        deep_search_charts_on_layout(null_mut(), None, null_mut());
-        let charts = gobject::g_object_ref_sink(deep_search_charts_new(None, null_mut()).cast()) as W;
-        deep_search_charts_add(charts, &[]);
-        deep_search_charts_refresh(charts);
-        gobject::g_object_unref(charts.cast());
-    }
+    // Charts never shown: counting nothing and a refresh are harmless
+    let charts = deep_search_charts_new(|_| {});
+    charts.add(&[]);
+    charts.refresh();
+    charts.reset();
+    charts.on_layout(|_| {});
+    drop(charts);
 }

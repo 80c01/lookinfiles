@@ -194,6 +194,18 @@ pub unsafe extern "C" fn disk_age_criteria(age: c_int, after: *mut *mut c_char, 
     *before = if a > 0 { glib::strdup(format!("{}d", DAYS[a - 1]).as_bytes()) } else { null_mut() };
 }
 
+/// disk_size_label() and disk_size_name() of a size group
+pub fn disk_size_texts(size: c_int) -> (&'static CStr, &'static CStr) {
+    // SAFETY: both give static C strings (literals or tr_static())
+    unsafe { (CStr::from_ptr(disk_size_label(size)), CStr::from_ptr(disk_size_name(size))) }
+}
+
+/// Tooltip of a group of a histogram, as disk_format_group()
+pub fn disk_group_tip(name: &CStr, t: &DiskTally, all_count: u64, all_size: u64) -> Vec<u8> {
+    // SAFETY: a C string and a tally; the new string taken here
+    unsafe { glib::take(disk_format_group(name.as_ptr(), t, all_count, all_size)).unwrap_or_default() }
+}
+
 /// Tooltip of a group of a histogram
 ///
 /// # Safety

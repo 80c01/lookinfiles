@@ -21,8 +21,7 @@ use crate::gettext::{ctr_static, ntr, tr};
 use crate::glib::{cstr, printf_s, printf_u, Gboolean, FALSE, TRUE};
 use crate::search::deep_query::DeepQuery;
 use crate::search::deep_search::{DeepSearch, DeepSearchProgress};
-use crate::search::deep_search_charts::{deep_search_charts_add, deep_search_charts_new, deep_search_charts_on_layout,
-                                        deep_search_charts_refresh, deep_search_charts_reset, DeepSearchRange};
+use crate::search::deep_search_charts::{deep_search_charts_new, DeepSearchCharts, DeepSearchRange};
 use crate::search::deep_search_list::{deep_search_list_new, DeepSearchList, Handlers};
 use crate::search::deep_search_preview::{deep_search_page_notebook, deep_search_show_preview_panel, DeepSearchPreview};
 use crate::search::deep_search_store::SavedDeepSearch;
@@ -97,7 +96,7 @@ pub(crate) struct DeepSearchTab {
     status: *mut Widget,  // counters, then the summary
     current: *mut Widget, // folder being read
     pub(crate) list: Option<DeepSearchList>, // set with the page
-    charts: *mut Widget,  // deep_search_charts, under the list
+    charts: Option<DeepSearchCharts>, // under the list, set with the page
     split: *mut Widget,   // GtkPaned of the list and the charts
     split_set: bool,      // its first position given
     status_text: *mut c_char, // the status without the rows listed
@@ -115,6 +114,11 @@ impl DeepSearchTab {
     /// The results list (made with the page)
     pub(crate) fn results(&self) -> &DeepSearchList {
         self.list.as_ref().expect("the results list")
+    }
+
+    /// Their charts (made with the page)
+    fn charts(&self) -> &DeepSearchCharts {
+        self.charts.as_ref().expect("the charts")
     }
 }
 
@@ -261,10 +265,10 @@ unsafe fn show_progress(dt: &mut DeepSearchTab, search: *mut DeepSearch, done: b
         None => (Vec::new(), DeepSearchProgress::default()),
     };
     if !hits.is_empty() {
-        deep_search_charts_add(dt.charts, &hits);
+        dt.charts().add(&hits);
         dt.results().add(hits);
     }
-    deep_search_charts_refresh(dt.charts);
+    dt.charts().refresh();
     let content = !field_text(dt.content).is_empty();
     let mut s = counters_text(&p, content);
     let time = format_duration(gffi::g_get_monotonic_time() - dt.started);
@@ -370,7 +374,7 @@ pub(crate) unsafe fn start_search(dt: &mut DeepSearchTab) {
     let job = Box::into_raw(Box::new(SearchJob { search }));
     let searched = (*job).search.as_ref().map_or(std::ptr::null(), |s| s.root().as_ptr());
     dt.results().reset(cstr(searched), q.content.is_some());
-    deep_search_charts_reset(dt.charts);
+    dt.charts().reset();
     dt.ranged = false;
     drop(q);
     gffi::g_free(root.cast());
@@ -406,22 +410,21 @@ unsafe extern "C" fn on_open(data: *mut c_void, path: *const c_char, line: c_int
 }
 
 /// The bars chosen in the charts: the rows listed
-unsafe extern "C" fn on_charts_changed(data: *mut c_void, range: *const DeepSearchRange) {
+unsafe fn on_charts_changed(data: *mut c_void, range: Option<&DeepSearchRange>) {
     let dt = &mut *(data as *mut DeepSearchTab);
-    dt.ranged = !range.is_null();
-    dt.results().set_range(range.as_ref());
+    dt.ranged = range.is_some();
+    dt.results().set_range(range);
     set_status(dt, None);
 }
 
 /// The charts at their natural height (twice as much one over the other)
 unsafe fn charts_natural_height(dt: &DeepSearchTab) {
     let width = gtk::gtk_widget_get_width(dt.split);
-    let (mut natural, mut max): (c_int, c_int) = (0, 0);
+    let mut max: c_int = 0;
     if width <= 0 {
         return;
     }
-    gtk::gtk_widget_measure(dt.charts, gtk::GTK_ORIENTATION_VERTICAL, width, null_mut(), &mut natural, null_mut(),
-                            null_mut());
+    let natural = gtk4::prelude::WidgetExt::measure(&dt.charts().widget(), gtk4::Orientation::Vertical, width).1;
     g_object_get(dt.split.cast(), c"max-position".as_ptr(), &mut max as *mut c_int, null::<c_char>());
     gtk::gtk_paned_set_position(dt.split.cast(), (max - natural).max(0));
 }
@@ -461,7 +464,7 @@ unsafe fn clear_results(dt: &mut DeepSearchTab) {
     sync_buttons(dt);
     clear_errors(dt);
     dt.results().reset(None, false);
-    deep_search_charts_reset(dt.charts);
+    dt.charts().reset();
     dt.ranged = false;
     set_status(dt, Some(ready_text()));
     set_label(dt.current, crate::glib::strdup(b""));
@@ -722,7 +725,7 @@ unsafe fn ensure_page(app: *mut AppData) -> *mut DeepSearchTab {
         status: null_mut(),
         current: null_mut(),
         list: None,
-        charts: null_mut(),
+        charts: None,
         split: null_mut(),
         split_set: false,
         status_text: null_mut(),
@@ -790,10 +793,12 @@ unsafe fn ensure_page(app: *mut AppData) -> *mut DeepSearchTab {
     d.preview = Some(DeepSearchPreview::new(app, &page_w, &list));
     let list_w = list.widget();
     d.list = Some(list);
-    d.charts = deep_search_charts_new(Some(on_charts_changed), data);
+    let charts = deep_search_charts_new(move |range| on_charts_changed(data, range));
     // The results over their charts, which keep their height (dragged to
     // nothing when not wanted)
-    deep_search_charts_on_layout(d.charts, Some(on_charts_layout), data);
+    charts.on_layout(move |side_by_side| on_charts_layout(data, side_by_side as Gboolean));
+    let charts_w = charts.widget();
+    d.charts = Some(charts);
     let split = gtk::gtk_paned_new(gtk::GTK_ORIENTATION_VERTICAL);
     d.split = split;
     paned_use_thin_handle(split);
@@ -801,7 +806,7 @@ unsafe fn ensure_page(app: *mut AppData) -> *mut DeepSearchTab {
     gtk::gtk_paned_set_start_child(split.cast(), gtk4::glib::translate::ToGlibPtr::to_glib_none(&list_w).0);
     gtk::gtk_paned_set_resize_start_child(split.cast(), TRUE);
     gtk::gtk_paned_set_shrink_start_child(split.cast(), FALSE);
-    gtk::gtk_paned_set_end_child(split.cast(), d.charts);
+    gtk::gtk_paned_set_end_child(split.cast(), gtk4::glib::translate::ToGlibPtr::to_glib_none(&charts_w).0);
     gtk::gtk_paned_set_resize_end_child(split.cast(), FALSE);
     gtk::gtk_paned_set_shrink_end_child(split.cast(), TRUE);
     connect(split.cast(), c"notify::max-position", on_split_sized as NotifyHandler as *const (), data, 0);

@@ -67,8 +67,7 @@ struct Histogram {
     selected: i32,
     /// Group with the keyboard focus
     cursor: i32,
-    activate: Option<Activate>,
-    data: *mut c_void,
+    activate: Option<Rc<dyn Fn(u32)>>,
 }
 
 type Shared = Rc<RefCell<Histogram>>;
@@ -246,17 +245,16 @@ fn set_hover(s: &Shared, area: &gtk4::DrawingArea, bin: i32) {
 fn activate_bin(s: &Shared, bin: i32) {
     let call = {
         let mut hg = s.borrow_mut();
-        match hg.activate {
+        match hg.activate.clone() {
             Some(f) if bin >= 0 && (bin as usize) < hg.bins.len() => {
                 hg.cursor = bin;
-                Some((f, hg.data))
+                Some(f)
             }
             _ => None,
         }
     };
-    if let Some((f, data)) = call {
-        // SAFETY: the handler and data the caller gave
-        unsafe { f(data, bin as c_uint) };
+    if let Some(f) = call {
+        f(bin as u32);
     }
 }
 
@@ -294,7 +292,6 @@ pub extern "C" fn histogram_new() -> *mut GtkWidget {
         selected: -1,
         cursor: 0,
         activate: None,
-        data: null_mut(),
     }));
     area.add_css_class("histogram");
     area.set_hexpand(true);
@@ -465,13 +462,90 @@ pub unsafe extern "C" fn histogram_set(chart: *mut GtkWidget, bins: *const Histo
 /// `chart` is NULL or a widget; activate takes data.
 pub unsafe extern "C" fn histogram_set_activate(chart: *mut GtkWidget, activate: Option<Activate>, data: *mut c_void) {
     let Some((s, area)) = of_chart(chart) else { return };
+    // SAFETY: the caller's handler takes data
+    let f = activate.map(|f| Rc::new(move |bin: u32| unsafe { f(data, bin as c_uint) }) as Rc<dyn Fn(u32)>);
+    set_activate(&s, &area, f);
+}
+
+fn set_activate(s: &Shared, area: &gtk4::DrawingArea, activate: Option<Rc<dyn Fn(u32)>>) {
+    let on = activate.is_some();
+    s.borrow_mut().activate = activate;
+    area.set_focusable(on);
+    area.set_cursor_from_name(if on { Some("pointer") } else { None });
+}
+
+/// The state of a chart of histogram_chart()
+fn shared_of(chart: &gtk4::Widget) -> Option<(Shared, gtk4::DrawingArea)> {
+    let p = crate::gtk_glue::get_data_ptr(chart, HISTOGRAM_KEY) as *const Shared;
+    // SAFETY: NULL or the state the chart holds (histogram_new()), alive as long as it
+    let s = unsafe { p.as_ref() }?.clone();
+    let area = s.borrow().area.upgrade()?;
+    Some((s, area))
+}
+
+/// A group of histogram_show(): its label, tooltip, number and room
+pub struct HistogramGroup {
+    pub label: Option<CString>,
+    pub tip: Option<CString>,
+    pub count: u64,
+    pub size: u64,
+}
+
+/// A chart, as histogram_new()
+pub fn histogram_chart() -> gtk4::Widget {
+    // SAFETY: the new chart, floating, taken here
+    unsafe { gtk4::glib::translate::from_glib_none(histogram_new()) }
+}
+
+/// Show groups, as histogram_set()
+pub fn histogram_show(chart: &gtk4::Widget, groups: Vec<HistogramGroup>) {
+    let Some((s, area)) = shared_of(chart) else { return };
     {
         let mut hg = s.borrow_mut();
-        hg.activate = activate;
-        hg.data = data;
+        let n = groups.len() as i32;
+        hg.bins = groups.into_iter()
+            .map(|g| Bin { label: g.label, tip: g.tip, count: g.count, size: g.size })
+            .collect();
+        hg.hover = -1;
+        if hg.selected >= n {
+            hg.selected = -1;
+        }
+        if hg.cursor >= n {
+            hg.cursor = if n > 0 { n - 1 } else { 0 };
+        }
     }
-    area.set_focusable(activate.is_some());
-    area.set_cursor_from_name(if activate.is_some() { Some("pointer") } else { None });
+    area.queue_draw();
+}
+
+/// activate(bin) on a click or a key, as histogram_set_activate()
+pub fn histogram_on_activate(chart: &gtk4::Widget, activate: impl Fn(u32) + 'static) {
+    if let Some((s, area)) = shared_of(chart) {
+        set_activate(&s, &area, Some(Rc::new(activate)));
+    }
+}
+
+/// Outline group bin; -1: none, as histogram_set_selected()
+pub fn histogram_select(chart: &gtk4::Widget, bin: i32) {
+    let p: *mut GtkWidget = chart.to_glib_none().0;
+    // SAFETY: a live widget
+    unsafe { histogram_set_selected(p, bin) };
+}
+
+/// Two widgets side by side or one over the other, as histogram_pair_new()
+pub fn histogram_pair(first: &gtk4::Widget, second: &gtk4::Widget) -> gtk4::Widget {
+    let (a, b): (*mut GtkWidget, *mut GtkWidget) = (first.to_glib_none().0, second.to_glib_none().0);
+    // SAFETY: live widgets; the new pair, floating, taken here
+    unsafe { gtk4::glib::translate::from_glib_none(histogram_pair_new(a, b)) }
+}
+
+/// changed(side_by_side) when the pair goes from one layout to the other,
+/// as histogram_pair_set_changed()
+pub fn histogram_pair_on_changed(pair: &gtk4::Widget, changed: impl Fn(bool) + 'static) {
+    let p = crate::gtk_glue::get_data_ptr(pair, PAIR_KEY) as *mut Pair;
+    // SAFETY: NULL or the state the pair holds (histogram_pair_new()), alive as long as it
+    if let Some(p) = unsafe { p.as_mut() } {
+        p.changed = Some(Rc::new(changed));
+    }
 }
 
 /// Outline group bin as the one chosen; -1: none
@@ -504,8 +578,7 @@ struct Pair {
     side: i32,
     /// The handler to call
     idle: c_uint,
-    changed: Option<Changed>,
-    data: *mut c_void,
+    changed: Option<Rc<dyn Fn(bool)>>,
 }
 
 fn pair_side_by_side(width: c_int) -> bool {
@@ -515,8 +588,8 @@ fn pair_side_by_side(width: c_int) -> bool {
 unsafe extern "C" fn pair_changed_idle(data: *mut c_void) -> c_int {
     let p = &mut *(data as *mut Pair);
     p.idle = 0;
-    if let Some(f) = p.changed {
-        f(p.data, (p.side == 1) as c_int);
+    if let Some(f) = p.changed.clone() {
+        f(p.side == 1);
     }
     0
 }
@@ -649,7 +722,7 @@ pub unsafe extern "C" fn histogram_pair_new(first: *mut GtkWidget, second: *mut 
     pair.set_hexpand(true);
     gtk4::ffi::gtk_box_append(pw.cast(), first);
     gtk4::ffi::gtk_box_append(pw.cast(), second);
-    let p = Box::new(Pair { side: -1, idle: 0, changed: None, data: null_mut() });
+    let p = Box::new(Pair { side: -1, idle: 0, changed: None });
     crate::gtk_glue::set_data_full(&pair, PAIR_KEY, Box::into_raw(p).cast(), Some(pair_free));
     to_c(pair)
 }
@@ -665,8 +738,8 @@ pub unsafe extern "C" fn histogram_pair_set_changed(pair: *mut GtkWidget, change
     }
     let p = gobject::g_object_get_data(pair.cast(), PAIR_KEY.as_ptr()) as *mut Pair;
     if let Some(p) = p.as_mut() {
-        p.changed = changed;
-        p.data = data;
+        // SAFETY: the caller's handler takes data
+        p.changed = changed.map(|f| Rc::new(move |side: bool| unsafe { f(data, side as c_int) }) as Rc<dyn Fn(bool)>);
     }
 }
 
