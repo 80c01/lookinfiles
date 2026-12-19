@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	15372	26179	5034	0	0	243
+# total	15361	26163	5028	0	0	243
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -130,7 +130,7 @@ rust/lookin/src/editor/editor_expand.rs	17	34	8	0	0	0
 rust/lookin/src/editor/editor_fold.rs	52	89	20	0	0	0
 rust/lookin/src/editor/editor_info.rs	6	10	0	0	0	0
 rust/lookin/src/editor/editor_latex.rs	41	98	11	0	0	1
-rust/lookin/src/editor/editor_lines.rs	12	12	4	0	0	0
+rust/lookin/src/editor/editor_lines.rs	6	6	0	0	0	0
 rust/lookin/src/editor/editor_modes.rs	55	90	33	0	0	0
 rust/lookin/src/editor/editor_modes_private.rs	7	66	4	0	0	1
 rust/lookin/src/editor/editor_mx.rs	3	5	3	0	0	0
@@ -147,7 +147,6 @@ rust/lookin/src/editor/editor_view.rs	30	70	17	0	0	0
 rust/lookin/src/editor/editor_vim.rs	73	155	40	0	0	0
 rust/lookin/src/editor/editor_watch.rs	43	107	21	0	0	1
 rust/lookin/src/editor/file_save.rs	1	2	0	0	0	0
-rust/lookin/src/editor/line_comment.rs	2	8	2	0	0	0
 rust/lookin/src/explorer/archive_tree.rs	17	41	10	0	0	0
 rust/lookin/src/explorer/bookmark_dialog.rs	15	57	9	0	0	1
 rust/lookin/src/explorer/bookmark_icons.rs	5	9	4	0	0	0
@@ -482,7 +481,6 @@ rust/lookin/tests/unit/editor/editor_view.rs	41	59	4	0	0	1
 rust/lookin/tests/unit/editor/editor_vim.rs	61	73	5	0	0	0
 rust/lookin/tests/unit/editor/editor_watch.rs	46	54	7	0	0	1
 rust/lookin/tests/unit/editor/file_save.rs	1	0	0	0	0	0
-rust/lookin/tests/unit/editor/line_comment.rs	3	2	0	0	0	0
 rust/lookin/tests/unit/explorer/archive_tree.rs	38	10	7	0	0	2
 rust/lookin/tests/unit/explorer/bookmark_dialog.rs	22	15	2	0	0	0
 rust/lookin/tests/unit/explorer/bookmark_icons.rs	28	10	4	0	0	1

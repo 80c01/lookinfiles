@@ -1,24 +1,24 @@
 //! Comments of source files for the editor's comment toggle
 //! (editor/line_comment.rs)
 
-use crate::glib::{self, cstr, strdup, Gboolean};
-use std::ffi::{c_char, CStr};
+#![forbid(unsafe_code)]
 
-/// LineCommentSyntax
-#[repr(C)]
-#[derive(Clone, Copy)]
+use crate::glib;
+
+/// The comment markers of a file: a line comment, else an open / close pair
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct LineCommentSyntax {
-    pub line: *const c_char,
-    pub open: *const c_char,
-    pub close: *const c_char,
+    pub line: Option<&'static str>,
+    pub open: Option<&'static str>,
+    pub close: Option<&'static str>,
 }
 
-const fn line(marker: &'static CStr) -> LineCommentSyntax {
-    LineCommentSyntax { line: marker.as_ptr(), open: std::ptr::null(), close: std::ptr::null() }
+const fn line(marker: &'static str) -> LineCommentSyntax {
+    LineCommentSyntax { line: Some(marker), open: None, close: None }
 }
 
-const fn block(open: &'static CStr, close: &'static CStr) -> LineCommentSyntax {
-    LineCommentSyntax { line: std::ptr::null(), open: open.as_ptr(), close: close.as_ptr() }
+const fn block(open: &'static str, close: &'static str) -> LineCommentSyntax {
+    LineCommentSyntax { line: None, open: Some(open), close: Some(close) }
 }
 
 const SLASH_EXTS: &[&str] = &[
@@ -42,16 +42,16 @@ const CSS_EXTS: &[&str] = &["css"];
 
 fn families() -> [(&'static [&'static str], LineCommentSyntax); 10] {
     [
-        (SLASH_EXTS, line(c"//")),
-        (HASH_EXTS, line(c"#")),
-        (DASH_EXTS, line(c"--")),
-        (SEMI_EXTS, line(c";")),
-        (PERCENT_EXTS, line(c"%")),
-        (QUOTE_EXTS, line(c"\"")),
-        (BANG_EXTS, line(c"!")),
-        (APOS_EXTS, line(c"'")),
-        (XML_EXTS, block(c"<!--", c"-->")),
-        (CSS_EXTS, block(c"/*", c"*/")),
+        (SLASH_EXTS, line("//")),
+        (HASH_EXTS, line("#")),
+        (DASH_EXTS, line("--")),
+        (SEMI_EXTS, line(";")),
+        (PERCENT_EXTS, line("%")),
+        (QUOTE_EXTS, line("\"")),
+        (BANG_EXTS, line("!")),
+        (APOS_EXTS, line("'")),
+        (XML_EXTS, block("<!--", "-->")),
+        (CSS_EXTS, block("/*", "*/")),
     ]
 }
 
@@ -64,10 +64,10 @@ const HASH_NAMES: &[&str] = &[
 pub fn syntax(name: &[u8]) -> Option<LineCommentSyntax> {
     let lower = glib::basename(name).to_ascii_lowercase();
     if lower == b".vimrc" || lower == b"_vimrc" {
-        return Some(line(c"\""));
+        return Some(line("\""));
     }
     if HASH_NAMES.iter().any(|n| n.as_bytes() == lower) {
-        return Some(line(c"#"));
+        return Some(line("#"));
     }
     let ext = &lower[lower.iter().rposition(|&c| c == b'.')? + 1..];
     families().into_iter().find(|(exts, _)| exts.iter().any(|e| e.as_bytes() == ext)).map(|(_, s)| s)
@@ -168,26 +168,16 @@ fn toggle(text: &[u8], s: &Markers) -> Vec<u8> {
     out
 }
 
-/// # Safety
-/// `name` is NULL or a C string; `out` is NULL or valid.
-pub unsafe extern "C" fn line_comment_syntax(name: *const c_char, out: *mut LineCommentSyntax) -> Gboolean {
-    match (cstr(name).and_then(syntax), out.is_null()) {
-        (Some(s), false) => {
-            *out = s;
-            1
-        }
-        _ => 0,
+/// text with its lines commented (at their smallest indentation), or
+/// uncommented when all are commented; unchanged without markers
+pub fn toggle_text(text: &[u8], syntax: &LineCommentSyntax) -> Vec<u8> {
+    if syntax.line.is_none() && (syntax.open.is_none() || syntax.close.is_none()) {
+        return text.to_vec();
     }
-}
-
-/// # Safety
-/// `text` is NULL or a C string; `syntax` is NULL or valid.
-pub unsafe extern "C" fn line_comment_toggle(text: *const c_char, syntax: *const LineCommentSyntax) -> *mut c_char {
-    let Some(text) = cstr(text) else { return strdup(b"") };
-    let Some(s) = syntax.as_ref() else { return strdup(text) };
-    if s.line.is_null() && (s.open.is_null() || s.close.is_null()) {
-        return strdup(text);
-    }
-    let markers = Markers { line: cstr(s.line), open: cstr(s.open).unwrap_or_default(), close: cstr(s.close).unwrap_or_default() };
-    strdup(&toggle(text, &markers))
+    let markers = Markers {
+        line: syntax.line.map(str::as_bytes),
+        open: syntax.open.unwrap_or_default().as_bytes(),
+        close: syntax.close.unwrap_or_default().as_bytes(),
+    };
+    toggle(text, &markers)
 }
