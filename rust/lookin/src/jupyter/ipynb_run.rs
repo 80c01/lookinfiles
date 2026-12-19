@@ -461,14 +461,6 @@ fn on_input_request(prompt: *const c_char, password: Gboolean, data: *mut c_void
     }
 }
 
-fn on_complete(request: c_uint, matches: *const *const c_char, kinds: *const *const c_char,
-                                 start: c_int, end: c_int, data: *mut c_void) {
-    // SAFETY: data is the tab of the kernel (callbacks()), alive while it is
-    unsafe {
-        ipynb_complete_reply(&*(data.cast()), request, matches, kinds, start, end);
-    }
-}
-
 /// A C string of a callback's text
 fn c_of(s: &[u8]) -> CString {
     crate::glib::cstring(s)
@@ -499,11 +491,8 @@ fn callbacks(t: *mut IpynbTab) -> IpynbKernelCallbacks {
             on_input_request(c_of(prompt).as_ptr(), password as Gboolean, d)
         })),
         complete: Some(Box::new(move |request, matches, kinds, start, end| {
-            let matches: Vec<CString> = matches.iter().map(|m| c_of(m)).collect();
-            let kinds: Vec<CString> = kinds.iter().map(|k| c_of(k)).collect();
-            let m: Vec<*const c_char> = matches.iter().map(|c| c.as_ptr()).chain([null()]).collect();
-            let k: Vec<*const c_char> = kinds.iter().map(|c| c.as_ptr()).chain([null()]).collect();
-            on_complete(request, m.as_ptr(), k.as_ptr(), start, end, d)
+            // SAFETY: d is the tab of the kernel, alive while it is
+            ipynb_complete_reply(unsafe { &*d.cast::<IpynbTab>() }, request, matches, kinds, start, end)
         })),
     }
 }

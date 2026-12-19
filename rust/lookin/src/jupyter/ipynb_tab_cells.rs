@@ -723,7 +723,7 @@ unsafe fn build_cell(t: &IpynbTab, index: c_uint) -> *mut Widget {
     }
 
     if kind == IPYNB_CELL_CODE {
-        ipynb_complete_attach(&*t, view);
+        ipynb_complete_attach(&*t, &gtk4::glib::translate::from_glib_borrow::<_, gtk4::TextView>(view.cast()));
         ipynb_fold_add_source(&*t, index, &gtk4::glib::translate::from_glib_borrow::<_, gtk4::Widget>(view), &gtk4::glib::translate::from_glib_borrow::<_, gtk4::Box>(head.cast()), &gtk4::glib::translate::from_glib_borrow::<_, gtk4::Box>(cell.cast()));
         let outputs = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 4);
         let area = ipynb_fold_outputs_wrap(&*t, index, &gtk4::glib::translate::from_glib_borrow::<_, gtk4::Widget>(outputs));

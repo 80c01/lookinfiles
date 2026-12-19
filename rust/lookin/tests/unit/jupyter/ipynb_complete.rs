@@ -8,7 +8,7 @@
 
 use crate::support::display::no_display;
 use crate::support::ipynb_test_tab::{gtk_str, spin, tab};
-use crate::support::{owned, setenv, CStrv, Suite};
+use crate::support::{owned, setenv, Suite};
 use glib::gobject_ffi as go;
 use gtk4::gdk::ffi as gd;
 use gtk4::ffi as g;
@@ -71,7 +71,7 @@ unsafe fn setup(kernel: bool) -> (*mut IpynbTab, *mut g::GtkWidget) {
     setenv("LANGUAGE", "C");
     unsafe {
         let (t, win) = tab(Some(DOC));
-        ipynb_complete_attach(&*t, view_of(t, 0));
+        ipynb_complete_attach(&*t, &glib::translate::from_glib_borrow::<_, gtk4::TextView>(view_of(t, 0).cast()));
         if kernel {
             (*t).kernel.set(kernel_new(true).cast());
             assert_eq!(kernel_state((*t).kernel.get()), IPYNB_KERNEL_IDLE);
@@ -84,7 +84,7 @@ unsafe fn setup(kernel: bool) -> (*mut IpynbTab, *mut g::GtkWidget) {
 unsafe fn teardown(t: *mut IpynbTab, win: *mut g::GtkWidget) {
     unsafe {
         ipynb_complete_release(&*t);
-        assert!((*t).complete.get().is_null());
+        assert!((*t).complete.borrow().is_none());
         spin(10);
         if !(*t).kernel.get().is_null() {
             kernel_free((*t).kernel.get());
@@ -181,20 +181,25 @@ unsafe fn assert_rows(t: *mut IpynbTab, klass: &std::ffi::CStr, expected: &str) 
     assert_eq!(s, expected);
 }
 
-fn matches() -> CStrv {
-    CStrv::new(&["print", "property", "Pr_x"])
+/// Strings as the kernel gives them
+fn strv(a: &[&str]) -> Vec<Vec<u8>> {
+    a.iter().map(|s| s.as_bytes().to_vec()).collect()
 }
 
-fn kinds() -> CStrv {
-    CStrv::new(&["function", "property", ""])
+fn matches() -> Vec<Vec<u8>> {
+    strv(&["print", "property", "Pr_x"])
 }
 
-unsafe fn reply(t: *mut IpynbTab, request: c_uint, m: &CStrv, k: &CStrv, start: c_int, end: c_int) {
-    unsafe { ipynb_complete_reply(&*t, request, m.as_ptr(), k.as_ptr(), start, end) };
+fn kinds() -> Vec<Vec<u8>> {
+    strv(&["function", "property", ""])
+}
+
+unsafe fn reply(t: *mut IpynbTab, request: c_uint, m: &[Vec<u8>], k: &[Vec<u8>], start: c_int, end: c_int) {
+    unsafe { ipynb_complete_reply(&*t, request, m, k, start, end) };
 }
 
 unsafe fn key(t: *mut IpynbTab, keyval: i32, mods: gd::GdkModifierType) -> bool {
-    unsafe { ipynb_complete_key(&*t, keyval as c_uint, mods) != 0 }
+    unsafe { ipynb_complete_key(&*t, glib::translate::from_glib(keyval as c_uint), gtk4::gdk::ModifierType::from_bits_truncate(mods)) }
 }
 
 unsafe fn status(t: *mut IpynbTab) -> Option<String> {
@@ -265,8 +270,8 @@ fn list() {
 
         // Capitals typed filter case folded too; a space ends the word even
         // when a match goes on with one
-        let spaced = CStrv::new(&["PRint", "pr all", "pr any"]);
-        let no_kinds = CStrv::new(&["", "", ""]);
+        let spaced = strv(&["PRint", "pr all", "pr any"]);
+        let no_kinds = strv(&["", "", ""]);
         set_text(t, 0, c"PR");
         focus_at(t, 0, -1);
         assert!(key(t, gd::GDK_KEY_space, gd::GDK_CONTROL_MASK));
@@ -296,8 +301,8 @@ fn one_match() {
     unsafe {
         let (t, win) = setup(true);
         focus_at(t, 0, -1);
-        let one = CStrv::new(&["print"]);
-        let one_kind = CStrv::new(&["function"]);
+        let one = strv(&["print"]);
+        let one_kind = strv(&["function"]);
         assert!(key(t, gd::GDK_KEY_Tab, 0));
         reply(t, 1, &one, &one_kind, 6, 8);
         assert!(!list_shown(t));
@@ -375,7 +380,7 @@ fn answers_dropped() {
         reply(t, 0, &m, &k, 6, 8);
         assert!(!list_shown(t));
         // No match: said so
-        let none = CStrv::new(&[]);
+        let none = strv(&[]);
         reply(t, 2, &none, &none, 6, 8);
         assert_eq!(status(t).as_deref(), Some("No completions"));
         // Answered once only

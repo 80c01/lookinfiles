@@ -90,7 +90,7 @@ pub struct IpynbTab {
     pub refresh_source: Cell<c_uint>,
     pub timings: std::cell::RefCell<std::collections::BTreeMap<c_uint, IpynbTiming>>,
     pub timing_source: Cell<c_uint>,
-    pub complete: Cell<*mut c_void>,
+    pub complete: std::cell::RefCell<Option<Rc<crate::jupyter::ipynb_complete::IpynbComplete>>>,
     pub tagbar: Cell<*mut c_void>,
     pub chord_k: Cell<Gboolean>,
 }
@@ -155,7 +155,7 @@ impl IpynbTab {
             refresh_source: Cell::new(0),
             timings: Default::default(),
             timing_source: Cell::new(0),
-            complete: Cell::new(null_mut()),
+            complete: Default::default(),
             tagbar: Cell::new(null_mut()),
             chord_k: Cell::new(0),
         }

@@ -220,7 +220,7 @@ unsafe extern "C" fn on_key(ctrl: *mut gtk::GtkEventControllerKey, keyval: c_uin
     if ipynb_tagbar_has_focus(&*t) != 0 {
         return 0;
     }
-    if ipynb_complete_key(&*t, keyval, mods) != 0 {
+    if ipynb_complete_key(&*t, gtk4::glib::translate::from_glib(keyval), gtk4::gdk::ModifierType::from_bits_truncate(mods)) {
         return 1;
     }
     if mods == gdk::GDK_CONTROL_MASK && (keyval == key(gdk::GDK_KEY_Up) || keyval == key(gdk::GDK_KEY_Down)) {
