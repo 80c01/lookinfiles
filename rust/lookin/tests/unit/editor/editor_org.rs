@@ -158,10 +158,10 @@ fn flush_prompt() {
         events_push(&format!("[prompt '{}' '{}' {}]", text,
                              borrowed(g::gtk_editable_get_text(st.emacs_mb_entry.cast())).unwrap_or(""),
                              borrowed(st.emacs_prompt_data).unwrap_or("-")));
-        if !st.emacs_completions.is_null() {
+        if let Some(completions) = &st.emacs_completions {
             events_push(&format!("[completions {}", st.emacs_complete_word));
-            for &c in lookin::glib::ptr_array_items::<c_char>(st.emacs_completions.cast()) {
-                events_push(&format!(" {}", borrowed(c).unwrap_or("")));
+            for c in completions {
+                events_push(&format!(" {c}"));
             }
             events_push("]");
         }
@@ -244,9 +244,7 @@ fn world_free(w: *mut World) {
         glib::ffi::g_free((*w).app.cast());
         glib::gobject_ffi::g_object_unref((*w).st.emacs_box.cast());
         glib::ffi::g_free((*w).st.emacs_prompt_data.cast());
-        if !(*w).st.emacs_completions.is_null() {
-            glib::ffi::g_ptr_array_unref((*w).st.emacs_completions.cast());
-        }
+        (*w).st.emacs_completions = None;
         drop(Box::from_raw(w));
     }
     CUR.set(null_mut());
@@ -405,17 +403,16 @@ fn is_org() {
         // Not Org: keys, commands and names are not taken
         assert!(!key(w, gdk::GDK_KEY_Tab, 0));
         assert!(!command(w, "org-cycle"));
-        let names = glib::ffi::g_ptr_array_new_with_free_func(Some(glib::ffi::g_free));
-        orgmode_editor_add_command_names(tabp(w), names.cast());
-        assert_eq!((*names).len, 0);
+        let mut names: Vec<String> = Vec::new();
+        orgmode_editor_add_command_names(tabp(w), &mut names);
+        assert_eq!(names.len(), 0);
         (*w).tab.mode = EDITOR_MODE_ORGMODE;
-        orgmode_editor_add_command_names(tabp(w), names.cast());
-        assert_eq!((*names).len, 44);
-        let name = |i: usize| borrowed(*(*names).pdata.add(i) as *const c_char);
+        orgmode_editor_add_command_names(tabp(w), &mut names);
+        assert_eq!(names.len(), 44);
+        let name = |i: usize| Some(names[i].as_str());
         assert_eq!(name(0), Some("org-cycle"));
         assert_eq!(name(2), Some("org-shifttab"));
         assert_eq!(name(43), Some("org-table-align"));
-        glib::ffi::g_ptr_array_unref(names);
         assert!(!command(w, "org-nothing"));
         // No mode state: no key
         (*w).tab.mode_state = null_mut();

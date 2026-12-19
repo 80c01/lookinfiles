@@ -1131,9 +1131,7 @@ pub unsafe extern "C" fn editor_modes_free_tab(tab: *mut EditorTab) {
     glib::g_free((*st).emacs_qr_rep.cast());
     vim_free(tab);
     glib::g_free((*st).emacs_prompt_data.cast());
-    if !(*st).emacs_completions.is_null() {
-        glib::g_ptr_array_unref((*st).emacs_completions);
-    }
+    (*st).emacs_completions = None;
     (*st).emacs_is_steps = None;
     glib::g_free(st.cast());
     (*tab).mode_state = null_mut();

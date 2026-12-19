@@ -13,7 +13,7 @@
 use crate::support::app::gstr;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, owned, setenv, set_contents, tmp_dir, Suite};
-use glib::ffi::{gboolean, gpointer, GList, GPtrArray};
+use glib::ffi::{gboolean, gpointer, GList};
 use glib::gobject_ffi as go;
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
@@ -238,9 +238,7 @@ fn world_free(w: *mut World) {
         glib::ffi::g_free((*st).emacs_qr_find.cast());
         glib::ffi::g_free((*st).emacs_qr_rep.cast());
         glib::ffi::g_free((*st).emacs_prompt_data.cast());
-        if !(*st).emacs_completions.is_null() {
-            glib::ffi::g_ptr_array_unref((*st).emacs_completions);
-        }
+        (*st).emacs_completions = None;
         (*st).emacs_is_steps = None;
         if let Some(dir) = &(*w).dir {
             let _ = std::fs::remove_dir_all(dir);
@@ -564,10 +562,8 @@ fn assert_tag(w: *mut World, name: &str, expected: &str) {
 }
 
 /// The strings of a GPtrArray of strings
-unsafe fn strings(a: *mut GPtrArray) -> Vec<String> {
-    (0..(*a).len as usize)
-        .map(|i| borrowed(*(*a).pdata.add(i) as *const c_char).unwrap_or("").to_string())
-        .collect()
+fn strings(a: &Option<Vec<String>>) -> Vec<String> {
+    a.clone().unwrap_or_default()
 }
 
 // ---------------------------------------------------------------------------
@@ -709,15 +705,8 @@ unsafe extern "C" fn on_answer(tab: *mut EditorTab, text: *const c_char, data: *
     }
 }
 
-fn names(items: &[&str]) -> *mut GPtrArray {
-    // SAFETY: a new array owning its g_malloc'd strings
-    unsafe {
-        let a = glib::ffi::g_ptr_array_new_with_free_func(Some(glib::ffi::g_free));
-        for s in items {
-            glib::ffi::g_ptr_array_add(a, gstr(s).cast());
-        }
-        a
-    }
+fn names(items: &[&str]) -> Vec<String> {
+    items.iter().map(|s| s.to_string()).collect()
 }
 
 fn prompt_(w: *mut World, prompt: &str, initial: Option<&str>, cb: EmacsPromptFunc, data: Option<&str>) {
@@ -729,9 +718,9 @@ fn prompt_(w: *mut World, prompt: &str, initial: Option<&str>, cb: EmacsPromptFu
     };
 }
 
-fn set_completions(w: *mut World, a: *mut GPtrArray, word: bool) {
-    // SAFETY: the world's tab; the array given over
-    unsafe { emacs_prompt_set_completions(tabp(w), a.cast(), word as c_int) };
+fn set_completions(w: *mut World, a: Vec<String>, word: bool) {
+    // SAFETY: the world's tab
+    unsafe { emacs_prompt_set_completions(tabp(w), a, word) };
 }
 
 fn close_mb(w: *mut World) {
@@ -760,7 +749,7 @@ fn prompt() {
             || g::gtk_widget_is_focus((*st).emacs_mb_entry) != 0
             || g::gtk_widget_is_ancestor(g::gtk_root_get_focus((*w).win.cast()), (*st).emacs_mb_entry) != 0);
         assert_eq!(borrowed((*st).emacs_prompt_data), Some("d1"));
-        assert!((*st).emacs_completions.is_null()); // none for a prompt
+        assert!((*st).emacs_completions.is_none()); // none for a prompt
         // another prompt replaces it (its data freed)
         prompt_(w, "Other: ", None, Some(on_answer), Some("again"));
         assert_eq!(entry(w), "");
@@ -878,10 +867,10 @@ fn completion() {
         assert_eq!(entry(w), "zeta");
         // a prompt drops the completions; closing too
         prompt_(w, "Again: ", Some(""), Some(on_answer), None);
-        assert!((*st).emacs_completions.is_null());
+        assert!((*st).emacs_completions.is_none());
         set_completions(w, names(&["a"]), true);
         close_mb(w);
-        assert!((*st).emacs_completions.is_null());
+        assert!((*st).emacs_completions.is_none());
         assert!((*st).emacs_prompt_cb.is_none());
         assert_eq!((*st).emacs_prefix, EMACS_PREFIX_NONE);
     }
@@ -905,10 +894,10 @@ fn mx_case() {
     unsafe {
         assert!(key(w, gdk::GDK_KEY_X, gdk::GDK_ALT_MASK));
         assert_eq!(label((*st).emacs_mb_prompt), "M-x ");
-        assert!(!(*st).emacs_completions.is_null());
-        assert_eq!((*(*st).emacs_completions).len, 29);
+        assert!((*st).emacs_completions.is_some());
+        assert_eq!(strings(&(*st).emacs_completions).len(), 29);
         assert_eq!((*st).emacs_complete_word, 0);
-        let names = strings((*st).emacs_completions);
+        let names = strings(&(*st).emacs_completions);
         assert_eq!(names[0], "auto-revert-mode");
         assert_eq!(names[28], "write-file");
         for i in 1..names.len() {
@@ -1079,8 +1068,8 @@ fn mx_case() {
     // SAFETY: the world's state
     unsafe {
         assert!(key(w, gdk::GDK_KEY_x, gdk::GDK_ALT_MASK));
-        assert!((*(*st).emacs_completions).len > 29);
-        let names = strings((*st).emacs_completions);
+        assert!(strings(&(*st).emacs_completions).len() > 29);
+        let names = strings(&(*st).emacs_completions);
         let mut found = false;
         for i in 0..names.len() {
             if names[i] == "org-cycle" {

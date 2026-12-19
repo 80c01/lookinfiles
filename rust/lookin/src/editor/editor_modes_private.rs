@@ -6,7 +6,6 @@
 use crate::core::app_types::{AppData, EditorTab};
 use crate::glib::Gboolean;
 use gtk4::ffi::{GtkTextMark, GtkWidget};
-use gtk4::glib::ffi::GPtrArray;
 use gtk4::prelude::Cast as _;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::mem::{offset_of, size_of};
@@ -122,7 +121,7 @@ pub struct EditorModeState {
     pub emacs_block_frames: c_int,
     pub emacs_prompt_cb: EmacsPromptFunc,
     pub emacs_prompt_data: *mut c_char,
-    pub emacs_completions: *mut GPtrArray,
+    pub emacs_completions: Option<Vec<String>>,
     pub emacs_complete_word: Gboolean,
     pub emacs_universal_arg: Gboolean,
     pub emacs_last_set_mark: Gboolean,

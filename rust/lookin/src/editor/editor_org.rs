@@ -809,7 +809,10 @@ unsafe fn prompt_tags(tab: *mut EditorTab) {
         gstrdup(if t.len() >= 2 { &t[1..t.len() - 1] } else { b"" })
     };
     emacs_prompt(tab, c"Tags (a:b or a b): ".as_ptr(), initial, prompt_cb(on_tags_answer), null_mut());
-    emacs_prompt_set_completions(tab, org_doc::org_collect_tags(lines, cfg).cast(), TRUE);
+    let tag_set = org_doc::org_collect_tags(lines, cfg);
+    let tag_names = crate::glib::ptr_array_items::<c_char>(tag_set).iter().map(|&t| String::from_utf8_lossy(cbytes(t)).into_owned()).collect();
+    crate::glib::g_ptr_array_unref(tag_set);
+    emacs_prompt_set_completions(tab, tag_names, true);
     glib::g_free(initial.cast());
     glib::g_free(tags.cast());
     org_doc::org_todo_config_free(cfg);
@@ -842,18 +845,18 @@ unsafe fn prompt_link(tab: *mut EditorTab) {
     // Tab completes internal links to the headings of the file
     let lines = buffer_lines(tab);
     let cfg = org_doc::org_todo_config_new(lines);
-    let targets = crate::glib::g_ptr_array_new_with_free_func(Some(glib::g_free));
+    let mut targets: Vec<String> = Vec::new();
     for i in 0..(*lines).len as c_int {
         let mut h: OrgHeading = std::mem::zeroed();
         if org_doc::org_heading_parse(org_doc::org_line(lines, i), cfg, &mut h) == FALSE {
             continue;
         }
         if !h.title.is_null() && *h.title != 0 {
-            crate::glib::g_ptr_array_add(targets, gstrdup(&[b"*", cbytes(h.title)].concat()).cast());
+            targets.push(format!("*{}", String::from_utf8_lossy(cbytes(h.title))));
         }
         org_doc::org_heading_clear(&mut h);
     }
-    emacs_prompt_set_completions(tab, targets.cast(), FALSE);
+    emacs_prompt_set_completions(tab, targets, false);
     org_doc::org_todo_config_free(cfg);
     crate::glib::g_ptr_array_unref(lines);
 }
@@ -1336,15 +1339,15 @@ unsafe fn do_action(tab: *mut EditorTab, act: Act) -> bool {
     }
 }
 
+/// Add the Org commands' names to names (M-x completion) in an Org tab
+///
 /// # Safety
-/// `tab` is NULL or an editor tab, `names` an array of strings (g_free).
-pub unsafe extern "C" fn orgmode_editor_add_command_names(tab: *mut EditorTab, names: *mut GPtrArray) {
+/// `tab` is NULL or an editor tab.
+pub unsafe fn orgmode_editor_add_command_names(tab: *mut EditorTab, names: &mut Vec<String>) {
     if orgmode_editor_is_org(tab) == FALSE {
         return;
     }
-    for (name, _) in COMMANDS {
-        crate::glib::g_ptr_array_add(names, glib::g_strdup(name.as_ptr()).cast());
-    }
+    names.extend(COMMANDS.iter().map(|(name, _)| name.to_string_lossy().into_owned()));
 }
 
 /// # Safety

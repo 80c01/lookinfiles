@@ -252,9 +252,7 @@ fn world_free(w: *mut World) {
         glib::ffi::g_free((*w).app.cast());
         glib::gobject_ffi::g_object_unref((*w).st.emacs_box.cast());
         glib::ffi::g_free((*w).st.emacs_prompt_data.cast());
-        if !(*w).st.emacs_completions.is_null() {
-            glib::ffi::g_ptr_array_unref((*w).st.emacs_completions.cast());
-        }
+        (*w).st.emacs_completions = None;
         drop(Box::from_raw(w));
     }
     CUR.set(null_mut());

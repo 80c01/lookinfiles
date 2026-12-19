@@ -43,7 +43,7 @@ use gtk4::pango::ffi as pango;
 use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use gtk4::Widget;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+use std::ffi::{c_char, c_int, c_uint, CStr};
 use std::ptr::null_mut;
 
 // Case conversion modes (editor_modes.rs)
@@ -423,10 +423,7 @@ pub unsafe extern "C" fn emacs_close_minibuffer(tab: *mut EditorTab) {
     (*st).emacs_prompt_cb = None;
     glib::g_free((*st).emacs_prompt_data.cast());
     (*st).emacs_prompt_data = null_mut();
-    if !(*st).emacs_completions.is_null() {
-        glib::g_ptr_array_unref((*st).emacs_completions);
-        (*st).emacs_completions = null_mut();
-    }
+    (*st).emacs_completions = None;
     gtk::gtk_widget_set_visible((*st).emacs_mb_prompt, FALSE);
     gtk::gtk_widget_set_visible((*st).emacs_mb_entry, FALSE);
     gtk::gtk_widget_set_visible((*st).emacs_mb_echo, TRUE);
@@ -446,39 +443,27 @@ const MX_COMMANDS: [&CStr; 29] = [
     c"vim-mode", c"visual-line-mode", c"write-file",
 ];
 
-unsafe extern "C" fn compare_names(a: *const c_void, b: *const c_void) -> c_int {
-    glib::g_strcmp0(*(a as *const *const c_char), *(b as *const *const c_char))
-}
-
+/// The candidates Tab completes the minibuffer's text to (of its last word
+/// with last_word)
+///
 /// # Safety
-/// `tab` is an editor tab; `candidates` NULL or an array of strings, owned
-/// from now on.
-pub unsafe extern "C" fn emacs_prompt_set_completions(tab: *mut EditorTab, candidates: *mut glib::GPtrArray,
-                                                      last_word: Gboolean) {
+/// `tab` is an editor tab.
+pub unsafe fn emacs_prompt_set_completions(tab: *mut EditorTab, candidates: Vec<String>, last_word: bool) {
     let st = state_of(tab);
-    if !(*st).emacs_completions.is_null() {
-        glib::g_ptr_array_unref((*st).emacs_completions);
-    }
-    (*st).emacs_completions = candidates;
-    (*st).emacs_complete_word = last_word;
+    (*st).emacs_completions = Some(candidates);
+    (*st).emacs_complete_word = last_word as Gboolean;
 }
 
 unsafe fn emacs_open_minibuffer(tab: *mut EditorTab, mode: EmacsMiniMode, prompt: *const c_char,
                                 default_val: *const c_char) {
     let st = state_of(tab);
     (*st).emacs_mini_mode = mode;
-    if !(*st).emacs_completions.is_null() {
-        glib::g_ptr_array_unref((*st).emacs_completions);
-        (*st).emacs_completions = null_mut();
-    }
+    (*st).emacs_completions = None;
     if mode == EMACS_MINI_MX {
-        let names = glib::g_ptr_array_new_with_free_func(Some(glib::g_free));
-        for c in MX_COMMANDS {
-            glib::g_ptr_array_add(names, glib::g_strdup(c.as_ptr()).cast());
-        }
-        orgmode_editor_add_command_names(tab, names.cast());
-        glib::g_ptr_array_sort(names, Some(compare_names));
-        emacs_prompt_set_completions(tab, names, FALSE);
+        let mut names: Vec<String> = MX_COMMANDS.iter().map(|c| c.to_string_lossy().into_owned()).collect();
+        orgmode_editor_add_command_names(tab, &mut names);
+        names.sort(); // byte order, as g_strcmp0()
+        emacs_prompt_set_completions(tab, names, false);
     }
     gtk::gtk_label_set_text((*st).emacs_mb_prompt.cast(), prompt);
     gtk::gtk_editable_set_text((*st).emacs_mb_entry.cast(), if default_val.is_null() { c"".as_ptr() } else { default_val });
@@ -768,13 +753,14 @@ unsafe fn emacs_minibuffer_hint(st: *mut EditorModeState, hint: *const c_char) {
 /// Tab in the minibuffer: complete to the longest common prefix of the
 /// candidates and list them when several remain
 unsafe fn emacs_complete(st: *mut EditorModeState) {
-    let all = (*st).emacs_completions;
-    if all.is_null() || (*all).len == 0 {
+    let all = (*st).emacs_completions.as_deref().unwrap_or_default();
+    if all.is_empty() {
         emacs_minibuffer_hint(st, c"[No completions]".as_ptr());
         return;
     }
-    let text = gtk::gtk_editable_get_text((*st).emacs_mb_entry.cast());
-    let bytes = CStr::from_ptr(text).to_bytes();
+    let Some(entry) = obj_ref::<gtk4::Editable>((*st).emacs_mb_entry.cast()) else { return };
+    let text = entry.text();
+    let bytes = text.as_bytes();
     let mut start = 0;
     if (*st).emacs_complete_word != FALSE {
         for (i, &c) in bytes.iter().enumerate() {
@@ -783,23 +769,16 @@ unsafe fn emacs_complete(st: *mut EditorModeState) {
             }
         }
     }
-    let prefix = text.add(start);
-    let mut matches: Vec<*const c_char> = Vec::new();
-    for i in 0..(*all).len as usize {
-        let c = *(*all).pdata.add(i) as *const c_char;
-        if glib::g_str_has_prefix(c, prefix) != FALSE {
-            matches.push(c);
-        }
-    }
+    let prefix = &bytes[start..];
+    let matches: Vec<&[u8]> = all.iter().map(|c| c.as_bytes()).filter(|c| c.starts_with(prefix)).collect();
     if matches.is_empty() {
         emacs_minibuffer_hint(st, c"[No match]".as_ptr());
         return;
     }
     // Longest common prefix of the matches
-    let first = CStr::from_ptr(matches[0]).to_bytes();
+    let first = matches[0];
     let mut common = first.len();
-    for &m in &matches[1..] {
-        let c = CStr::from_ptr(m).to_bytes();
+    for c in &matches[1..] {
         let mut k = 0;
         while k < common && k < c.len() && c[k] == first[k] {
             k += 1;
@@ -812,26 +791,24 @@ unsafe fn emacs_complete(st: *mut EditorModeState) {
     let mut completed: Vec<u8> = bytes[..start].to_vec();
     completed.extend_from_slice(&first[..common]);
     if completed.len() > bytes.len() {
-        completed.push(0);
-        gtk::gtk_editable_set_text((*st).emacs_mb_entry.cast(), completed.as_ptr().cast());
-        gtk::gtk_editable_set_position((*st).emacs_mb_entry.cast(), -1);
+        entry.set_text(&String::from_utf8_lossy(&completed));
+        entry.set_position(-1);
     }
     if matches.len() == 1 {
         emacs_minibuffer_hint(st, c"[Sole completion]".as_ptr());
     } else {
-        let list = glib::g_string_new(c"{".as_ptr());
-        for (i, &m) in matches.iter().enumerate().take(30) {
+        let mut list = b"{".to_vec();
+        for (i, m) in matches.iter().enumerate().take(30) {
             if i > 0 {
-                glib::g_string_append(list, c" | ".as_ptr());
+                list.extend_from_slice(b" | ");
             }
-            glib::g_string_append(list, m);
+            list.extend_from_slice(m);
         }
         if matches.len() > 30 {
-            glib::g_string_append(list, c" | ...".as_ptr());
+            list.extend_from_slice(b" | ...");
         }
-        glib::g_string_append_c(list, b'}' as c_char);
-        emacs_minibuffer_hint(st, (*list).str);
-        glib::g_string_free(list, TRUE);
+        list.push(b'}');
+        emacs_minibuffer_hint(st, crate::glib::cstring(&list).as_ptr());
     }
 }
 
