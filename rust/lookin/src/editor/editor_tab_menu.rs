@@ -12,72 +12,54 @@ use crate::core::app_types::{AppData, EditorTab};
 use crate::core::path_copy::{path_copy, path_copy_has_relative};
 use crate::core::vfs::vfs_is_remote;
 use crate::editor::editor_defs::*;
-use crate::editor::editor_modes_private::connect;
 use crate::editor::editor_remote::editor_remote_get_contents;
 use crate::editor::editor_swap::editor_swap_preview_side;
 use crate::editor::editor_tagbar::{editor_tagbar_available, editor_tagbar_shown, editor_tagbar_toggle};
 use crate::editor::editor_watch::editor_watch_reload_interactive;
-use crate::gettext::{ctr_static, tr, tr_static};
+use crate::gettext::{ctr_static_cstr, tr};
 use crate::git::git_state::git_state_covers;
-use crate::glib::{Gboolean, FALSE, TRUE};
+use crate::glib::{cstr, cstring, Gboolean, FALSE};
+use crate::gtk_glue::{borrow_c, take_c};
 use crate::theme::icons::icon_image_new;
 use crate::widgets::diff_gutter::diff_gutter_get_line_numbers;
 use crate::widgets::minimap::{minimap_view_enabled, minimap_view_set_enabled};
-use gtk4::ffi as gtk;
 use gtk4::ffi::{GtkNotebook, GtkWidget};
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_double, c_int, c_void, CStr};
+use gtk4::glib::translate::FromGlibPtrNone;
+use gtk4::prelude::*;
+use gtk4::Widget;
+use std::ffi::{c_char, c_int, c_void};
 use std::ptr::null_mut;
 
 use crate::core::path_copy::{PATH_COPY_ABSOLUTE, PATH_COPY_NAME, PATH_COPY_RELATIVE};
-use gtk4::glib::gobject_ffi::G_CONNECT_SWAPPED;
-
-struct TabMenuData {
-    app: *mut AppData,
-    tab: *mut EditorTab,
-    popover: *mut GtkWidget,
-}
-
-unsafe extern "C" fn tab_menu_data_free(p: *mut c_void) {
-    drop(Box::from_raw(p as *mut TabMenuData));
-}
 
 /// The text of the buffer (hidden text too)
-unsafe fn buffer_text(buffer: *mut gtk::GtkTextBuffer) -> *mut c_char {
-    let (mut s, mut e) = (std::mem::zeroed(), std::mem::zeroed());
-    gtk::gtk_text_buffer_get_bounds(buffer, &mut s, &mut e);
-    gtk::gtk_text_buffer_get_text(buffer, &s, &e, TRUE)
+fn buffer_text(buffer: &gtk4::TextBuffer) -> std::ffi::CString {
+    let (s, e) = buffer.bounds();
+    cstring(buffer.text(&s, &e, true).as_bytes())
 }
 
 /// format (translated) with its one %s replaced by arg
-unsafe fn format1(format: &str, arg: *const c_char) -> *mut c_char {
+fn format1(format: &str, arg: &[u8]) -> std::ffi::CString {
     let f = tr(format);
     let f = f.to_bytes();
     let mut out = Vec::with_capacity(f.len() + 16);
     match f.windows(2).position(|w| w == b"%s") {
         Some(i) => {
             out.extend_from_slice(&f[..i]);
-            out.extend_from_slice(CStr::from_ptr(arg).to_bytes());
+            out.extend_from_slice(arg);
             out.extend_from_slice(&f[i + 2..]);
         }
         None => out.extend_from_slice(f),
     }
-    glib::g_strndup(out.as_ptr().cast(), out.len())
+    cstring(&out)
 }
 
-unsafe extern "C" fn on_tab_menu_action(widget: *mut GtkWidget, data: *mut c_void) {
-    let action = data as isize as c_int;
-    let md = gobject::g_object_get_data(widget.cast(), c"tab-menu-data".as_ptr()) as *mut TabMenuData;
-    if md.is_null() || (*md).app.is_null() || (*md).tab.is_null() {
-        return;
-    }
-    let app = (*md).app;
-    let tab = (*md).tab;
-    let popover = (*md).popover;
-    if !popover.is_null() {
-        gtk::gtk_popover_popdown(popover.cast());
-    }
+/// The buffer of tab (NULL: None)
+unsafe fn tab_buffer(tab: *mut EditorTab) -> Option<gtk4::TextBuffer> {
+    (!(*tab).buffer.is_null()).then(|| gtk4::TextBuffer::from_glib_none((*tab).buffer))
+}
+
+unsafe fn on_tab_menu_action(app: *mut AppData, tab: *mut EditorTab, action: c_int) {
     match action {
         TAB_ACTION_MOVE_RIGHT => editor_move_tab_direction(app, tab, EDITOR_MOVE_RIGHT),
         TAB_ACTION_MOVE_LEFT => editor_move_tab_direction(app, tab, EDITOR_MOVE_LEFT),
@@ -103,32 +85,24 @@ unsafe extern "C" fn on_tab_menu_action(widget: *mut GtkWidget, data: *mut c_voi
         }
         TAB_ACTION_RELOAD => editor_watch_reload_interactive(app, tab),
         TAB_ACTION_COMPARE_SAVED => {
-            if !(*tab).path.is_null() && !(*tab).buffer.is_null() {
-                // over SFTP when remote
-                if let Ok(disk) = editor_remote_get_contents(crate::glib::cstr((*tab).path).unwrap_or_default()) {
-                    let disk = crate::glib::cstring(&disk);
-                    let buf_txt = buffer_text((*tab).buffer);
-                    let name = if (*tab).name.is_null() { (*tab).path } else { (*tab).name };
-                    let title = format1("%s (Saved ↔ Buffer)", name);
-                    let llabel = format1("%s (Saved)", name);
-                    let rlabel = format1("%s (Buffer)", name);
-                    diff_tab_open_texts(app, title, llabel, (*tab).path, disk.as_ptr(), rlabel, (*tab).path, buf_txt, name);
-                    for p in [rlabel, llabel, title, buf_txt] {
-                        glib::g_free(p.cast());
-                    }
-                }
+            let (Some(path), Some(buffer)) = (cstr((*tab).path), tab_buffer(tab)) else { return };
+            // over SFTP when remote
+            if let Ok(disk) = editor_remote_get_contents(path) {
+                let disk = cstring(&disk);
+                let buf_txt = buffer_text(&buffer);
+                let name = cstr((*tab).name).unwrap_or(path);
+                let title = format1("%s (Saved ↔ Buffer)", name);
+                let llabel = format1("%s (Saved)", name);
+                let rlabel = format1("%s (Buffer)", name);
+                let name = cstring(name);
+                diff_tab_open_texts(app, title.as_ptr(), llabel.as_ptr(), (*tab).path, disk.as_ptr(), rlabel.as_ptr(),
+                                    (*tab).path, buf_txt.as_ptr(), name.as_ptr());
             }
         }
         TAB_ACTION_COMPARE_HEAD => {
-            if !(*tab).path.is_null() && !(*tab).buffer.is_null() {
-                let buf_txt = if gtk::gtk_text_buffer_get_modified((*tab).buffer) != FALSE {
-                    buffer_text((*tab).buffer)
-                } else {
-                    null_mut()
-                };
-                diff_tab_open_head(app, (*tab).path, buf_txt);
-                glib::g_free(buf_txt.cast());
-            }
+            let Some(buffer) = tab_buffer(tab).filter(|_| !(*tab).path.is_null()) else { return };
+            let buf_txt = buffer.is_modified().then(|| buffer_text(&buffer));
+            diff_tab_open_head(app, (*tab).path, buf_txt.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()));
         }
         TAB_ACTION_COMPARE_SELECT => {
             if !(*tab).path.is_null() {
@@ -148,65 +122,84 @@ unsafe extern "C" fn on_tab_menu_action(widget: *mut GtkWidget, data: *mut c_voi
     }
 }
 
-/// A button of a menu: the label, and the shortcut's badge
-unsafe fn menu_button(label: *const c_char, shortcut: *const c_char) -> *mut GtkWidget {
-    let btn = gtk::gtk_button_new();
-    gtk::gtk_widget_set_name(btn, c"tab-context-btn".as_ptr());
-    gtk::gtk_button_set_has_frame(btn.cast(), FALSE);
-    let row = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 12);
-    gtk::gtk_widget_set_hexpand(row, TRUE);
-    let lbl = gtk::gtk_label_new(label);
-    gtk::gtk_label_set_xalign(lbl.cast(), 0.0);
-    gtk::gtk_widget_set_hexpand(lbl, TRUE);
-    gtk::gtk_box_append(row.cast(), lbl);
-    if !shortcut.is_null() {
-        let sc = gtk::gtk_label_new(shortcut);
-        gtk::gtk_widget_add_css_class(sc, c"shortcut-badge".as_ptr());
-        gtk::gtk_box_append(row.cast(), sc);
+/// A button of a menu: the label, and the shortcut's badge; returns its row too
+fn menu_button(label: &str, shortcut: Option<&str>) -> (gtk4::Button, gtk4::Box) {
+    let btn = gtk4::Button::new();
+    btn.set_widget_name("tab-context-btn");
+    btn.set_has_frame(false);
+    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 12);
+    row.set_hexpand(true);
+    let lbl = gtk4::Label::new(Some(label));
+    lbl.set_xalign(0.0);
+    lbl.set_hexpand(true);
+    row.append(&lbl);
+    if let Some(shortcut) = shortcut {
+        let sc = gtk4::Label::new(Some(shortcut));
+        sc.add_css_class("shortcut-badge");
+        row.append(&sc);
     }
-    gtk::gtk_button_set_child(btn.cast(), row);
-    btn
+    btn.set_child(Some(&row));
+    (btn, row)
 }
 
-unsafe fn tab_menu_item(bx: *mut GtkWidget, popover: *mut GtkWidget, app: *mut AppData, tab: *mut EditorTab,
-                        label: *const c_char, shortcut: *const c_char, action: c_int) {
-    let btn = menu_button(label, shortcut);
-    let md = Box::into_raw(Box::new(TabMenuData { app, tab, popover }));
-    gobject::g_object_set_data_full(btn.cast(), c"tab-menu-data".as_ptr(), md.cast(), Some(tab_menu_data_free));
-    connect(btn.cast(), c"clicked", on_tab_menu_action as *const (), action as isize as *mut c_void, 0);
-    gtk::gtk_box_append(bx.cast(), btn);
+/// A C string as text (NULL: None)
+unsafe fn text(s: *const c_char) -> Option<String> {
+    cstr(s).map(|b| String::from_utf8_lossy(b).into_owned())
 }
 
-/// A mode entry of the tab menu: a leading dot marks the tab's mode (the dot
-/// of the other entries is transparent so the names stay aligned)
-unsafe fn tab_menu_mode_item(bx: *mut GtkWidget, popover: *mut GtkWidget, app: *mut AppData, tab: *mut EditorTab,
-                             name: &CStr, current: bool, action: c_int) {
-    tab_menu_item(bx, popover, app, tab, name.as_ptr(), null_mut(), action);
-    let btn = gtk::gtk_widget_get_last_child(bx);
-    let row = gtk::gtk_button_get_child(btn.cast());
-    let dot = gtk::gtk_label_new(c"\u{25CF}".as_ptr());
-    gtk::gtk_widget_set_opacity(dot, if current { 1.0 } else { 0.0 });
-    gtk::gtk_box_prepend(row.cast(), dot);
-    gtk::gtk_box_set_spacing(row.cast(), 6);
-    if current {
-        gtk::gtk_widget_add_css_class(btn, c"menu-item-current".as_ptr());
+/// The menu being built: its box, popover, application and tab
+struct TabMenu {
+    bx: gtk4::Box,
+    popover: gtk4::Popover,
+    app: *mut AppData,
+    tab: *mut EditorTab,
+}
+
+impl TabMenu {
+    /// An item: closes the menu, then does action
+    fn item(&self, label: &str, shortcut: Option<&str>, action: c_int) -> (gtk4::Button, gtk4::Box) {
+        let (btn, row) = menu_button(label, shortcut);
+        let (app, tab, popover) = (self.app, self.tab, self.popover.downgrade());
+        btn.connect_clicked(move |_| {
+            if let Some(p) = popover.upgrade() {
+                p.popdown();
+            }
+            if !app.is_null() && !tab.is_null() {
+                // SAFETY: the menu lives while its tab is open (the tab's label holds it)
+                unsafe { on_tab_menu_action(app, tab, action) };
+            }
+        });
+        self.bx.append(&btn);
+        (btn, row)
     }
-}
 
-/// A toggle entry of the tab menu: a leading checkmark marks an enabled option
-/// (transparent when off so the labels stay aligned)
-#[allow(clippy::too_many_arguments)]
-unsafe fn tab_menu_toggle_item(bx: *mut GtkWidget, popover: *mut GtkWidget, app: *mut AppData, tab: *mut EditorTab,
-                               label: *const c_char, shortcut: *const c_char, active: bool, action: c_int) {
-    tab_menu_item(bx, popover, app, tab, label, shortcut, action);
-    let btn = gtk::gtk_widget_get_last_child(bx);
-    let row = gtk::gtk_button_get_child(btn.cast());
-    let check = icon_image_new(c"object-select".as_ptr());
-    gtk::gtk_widget_set_opacity(check, if active { 1.0 } else { 0.0 });
-    gtk::gtk_box_prepend(row.cast(), check);
-    gtk::gtk_box_set_spacing(row.cast(), 6);
-    if !shortcut.is_null() {
-        gtk::gtk_widget_set_margin_start(gtk::gtk_widget_get_last_child(row), 6);
+    /// A mode entry: a leading dot marks the tab's mode (the dot of the
+    /// other entries is transparent so the names stay aligned)
+    fn mode_item(&self, name: &str, current: bool, action: c_int) {
+        let (btn, row) = self.item(name, None, action);
+        let dot = gtk4::Label::new(Some("\u{25CF}"));
+        dot.set_opacity(if current { 1.0 } else { 0.0 });
+        row.prepend(&dot);
+        row.set_spacing(6);
+        if current {
+            btn.add_css_class("menu-item-current");
+        }
+    }
+
+    /// A toggle entry: a leading checkmark marks an enabled option
+    /// (transparent when off so the labels stay aligned)
+    fn toggle_item(&self, label: &str, shortcut: Option<&str>, active: bool, action: c_int) {
+        let (_, row) = self.item(label, shortcut, action);
+        // SAFETY: a C string; a new floating image
+        let check = unsafe { take_c(icon_image_new(c"object-select".as_ptr())) };
+        check.set_opacity(if active { 1.0 } else { 0.0 });
+        row.prepend(&check);
+        row.set_spacing(6);
+        if shortcut.is_some() {
+            if let Some(last) = row.last_child() {
+                last.set_margin_start(6);
+            }
+        }
     }
 }
 
@@ -224,68 +217,74 @@ unsafe fn notebook_can_move_tab(app: *mut AppData, cur_nb: *mut GtkNotebook, dir
         return true;
     }
     // Otherwise the move splits the notebook, which needs another tab to stay
-    gtk::gtk_notebook_get_n_pages(cur_nb) > 1
+    borrow_c(cur_nb.cast()).downcast_ref::<gtk4::Notebook>().is_some_and(|nb| nb.n_pages() > 1)
 }
 
 /// The move items of a tab menu, by direction
-const TAB_MOVES: [(&str, &CStr, EditorMoveDirection, c_int); 4] = [
-    ("Move Right", c"Ctrl+Alt+Right", EDITOR_MOVE_RIGHT, TAB_ACTION_MOVE_RIGHT),
-    ("Move Left", c"Ctrl+Alt+Left", EDITOR_MOVE_LEFT, TAB_ACTION_MOVE_LEFT),
-    ("Move Down", c"Ctrl+Alt+Down", EDITOR_MOVE_DOWN, TAB_ACTION_MOVE_DOWN),
-    ("Move Up", c"Ctrl+Alt+Up", EDITOR_MOVE_UP, TAB_ACTION_MOVE_UP),
+const TAB_MOVES: [(&str, &str, EditorMoveDirection, c_int); 4] = [
+    ("Move Right", "Ctrl+Alt+Right", EDITOR_MOVE_RIGHT, TAB_ACTION_MOVE_RIGHT),
+    ("Move Left", "Ctrl+Alt+Left", EDITOR_MOVE_LEFT, TAB_ACTION_MOVE_LEFT),
+    ("Move Down", "Ctrl+Alt+Down", EDITOR_MOVE_DOWN, TAB_ACTION_MOVE_DOWN),
+    ("Move Up", "Ctrl+Alt+Up", EDITOR_MOVE_UP, TAB_ACTION_MOVE_UP),
 ];
 
 /// The name of a move, translated (C_("editor tab", ...))
-fn move_name(i: usize) -> *const c_char {
-    match i {
-        0 => ctr_static("editor tab", "Move Right"),
-        1 => ctr_static("editor tab", "Move Left"),
-        2 => ctr_static("editor tab", "Move Down"),
-        _ => ctr_static("editor tab", "Move Up"),
-    }
+fn move_name(i: usize) -> String {
+    let name = match i {
+        0 => ctr_static_cstr("editor tab", "Move Right"),
+        1 => ctr_static_cstr("editor tab", "Move Left"),
+        2 => ctr_static_cstr("editor tab", "Move Down"),
+        _ => ctr_static_cstr("editor tab", "Move Up"),
+    };
+    name.to_string_lossy().into_owned()
 }
 
-unsafe fn separator(bx: *mut GtkWidget) {
-    let sep = gtk::gtk_separator_new(gtk::GTK_ORIENTATION_HORIZONTAL);
-    gtk::gtk_widget_set_margin_top(sep, 4);
-    gtk::gtk_widget_set_margin_bottom(sep, 4);
-    gtk::gtk_box_append(bx.cast(), sep);
+/// tr() as a Rust string
+fn trs(msgid: &str) -> String {
+    tr(msgid).to_string_lossy().into_owned()
+}
+
+fn separator(bx: &gtk4::Box) {
+    let sep = gtk4::Separator::new(gtk4::Orientation::Horizontal);
+    sep.set_margin_top(4);
+    sep.set_margin_bottom(4);
+    bx.append(&sep);
 }
 
 /// A popover under target_widget, and its box
-unsafe fn popover_new(target_widget: *mut GtkWidget) -> (*mut GtkWidget, *mut GtkWidget) {
-    let popover = gtk::gtk_popover_new();
+fn popover_new(target_widget: &Widget) -> (gtk4::Popover, gtk4::Box) {
+    let popover = gtk4::Popover::new();
     // The expanding menu rows must not make the tab expand to the strip width
-    gtk::gtk_widget_set_hexpand(popover, FALSE);
-    gtk::gtk_widget_set_vexpand(popover, FALSE);
-    gtk::gtk_widget_set_parent(popover, target_widget);
-    gtk::gtk_popover_set_has_arrow(popover.cast(), TRUE);
-    gtk::gtk_popover_set_position(popover.cast(), gtk::GTK_POS_BOTTOM);
-    let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 2);
-    gtk::gtk_widget_set_margin_start(bx, 4);
-    gtk::gtk_widget_set_margin_end(bx, 4);
-    gtk::gtk_widget_set_margin_top(bx, 4);
-    gtk::gtk_widget_set_margin_bottom(bx, 4);
+    popover.set_hexpand(false);
+    popover.set_vexpand(false);
+    popover.set_parent(target_widget);
+    popover.set_has_arrow(true);
+    popover.set_position(gtk4::PositionType::Bottom);
+    let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
+    bx.set_margin_start(4);
+    bx.set_margin_end(4);
+    bx.set_margin_top(4);
+    bx.set_margin_bottom(4);
     (popover, bx)
 }
 
 /// The box set in the popover, shown; unparented once closed
-unsafe fn popover_show(popover: *mut GtkWidget, bx: *mut GtkWidget) {
-    gtk::gtk_popover_set_child(popover.cast(), bx);
-    connect(popover.cast(), c"closed", gtk::gtk_widget_unparent as *const (), popover.cast(), G_CONNECT_SWAPPED);
-    gtk::gtk_popover_popup(popover.cast());
+fn popover_show(popover: &gtk4::Popover, bx: &gtk4::Box) {
+    popover.set_child(Some(bx));
+    popover.connect_closed(|p| p.unparent());
+    popover.popup();
 }
 
 /// The menu of an editor tab, under target_widget
 ///
 /// # Safety
 /// `app`, `tab` and `target_widget` are NULL or what they say.
-pub unsafe extern "C" fn editor_tab_show_context_menu(app: *mut AppData, tab: *mut EditorTab,
-                                                      target_widget: *mut GtkWidget) {
+pub unsafe fn editor_tab_show_context_menu(app: *mut AppData, tab: *mut EditorTab, target_widget: *mut GtkWidget) {
     if app.is_null() || tab.is_null() || target_widget.is_null() {
         return;
     }
-    let (popover, bx) = popover_new(target_widget);
+    let (popover, bx) = popover_new(&borrow_c(target_widget));
+    let m = TabMenu { bx, popover, app, tab };
 
     // Only the moves that would do something
     let cur_nb = editor_tab_notebook(app, tab);
@@ -294,211 +293,191 @@ pub unsafe extern "C" fn editor_tab_show_context_menu(app: *mut AppData, tab: *m
         if !notebook_can_move_tab(app, cur_nb, dir) {
             continue;
         }
-        tab_menu_item(bx, popover, app, tab, move_name(i), key.as_ptr(), action);
+        m.item(&move_name(i), Some(key), action);
         any_move = true;
     }
     if any_move {
-        separator(bx);
+        separator(&m.bx);
     }
 
     // The only place where a tab's mode changes: the current one is marked
     let mode = (*tab).mode;
     let org = mode == EDITOR_MODE_ORGMODE;
-    let mode_lbl = gtk::gtk_label_new(tr_static("Tab Mode"));
-    gtk::gtk_widget_add_css_class(mode_lbl, c"dim-label".as_ptr());
-    gtk::gtk_label_set_xalign(mode_lbl.cast(), 0.0);
-    gtk::gtk_widget_set_margin_start(mode_lbl, 8);
-    gtk::gtk_widget_set_margin_bottom(mode_lbl, 2);
-    gtk::gtk_box_append(bx.cast(), mode_lbl);
-    tab_menu_mode_item(bx, popover, app, tab, c"Notepad", mode == EDITOR_MODE_NOTEPAD, TAB_ACTION_MODE_NOTEPAD);
-    tab_menu_mode_item(bx, popover, app, tab, if org { c"Emacs (Org-mode)" } else { c"Emacs" },
-                       mode == EDITOR_MODE_EMACS || org, TAB_ACTION_MODE_EMACS);
-    tab_menu_mode_item(bx, popover, app, tab, c"Vim", mode == EDITOR_MODE_VIM, TAB_ACTION_MODE_VIM);
-    separator(bx);
+    let mode_lbl = gtk4::Label::new(Some(&trs("Tab Mode")));
+    mode_lbl.add_css_class("dim-label");
+    mode_lbl.set_xalign(0.0);
+    mode_lbl.set_margin_start(8);
+    mode_lbl.set_margin_bottom(2);
+    m.bx.append(&mode_lbl);
+    m.mode_item("Notepad", mode == EDITOR_MODE_NOTEPAD, TAB_ACTION_MODE_NOTEPAD);
+    m.mode_item(if org { "Emacs (Org-mode)" } else { "Emacs" }, mode == EDITOR_MODE_EMACS || org, TAB_ACTION_MODE_EMACS);
+    m.mode_item("Vim", mode == EDITOR_MODE_VIM, TAB_ACTION_MODE_VIM);
+    separator(&m.bx);
 
     let vim = mode == EDITOR_MODE_VIM;
     let emacs = mode == EDITOR_MODE_EMACS || org;
-    tab_menu_toggle_item(bx, popover, app, tab, tr_static("Line Numbers"), c"Ctrl+Alt+N".as_ptr(),
-                         diff_gutter_get_line_numbers((*tab).view) != FALSE, TAB_ACTION_LINE_NUMBERS);
-    tab_menu_toggle_item(bx, popover, app, tab, tr_static("Wrap Lines"), null_mut(), editor_mode_get_wrap(tab) != FALSE,
-                         TAB_ACTION_WRAP);
+    m.toggle_item(&trs("Line Numbers"), Some("Ctrl+Alt+N"), diff_gutter_get_line_numbers((*tab).view) != FALSE,
+                  TAB_ACTION_LINE_NUMBERS);
+    m.toggle_item(&trs("Wrap Lines"), None, editor_mode_get_wrap(tab) != FALSE, TAB_ACTION_WRAP);
     if editor_tagbar_available(tab) != FALSE {
         let key = if vim {
-            c":TagbarToggle"
+            ":TagbarToggle"
         } else if emacs {
-            c"M-x imenu-list"
+            "M-x imenu-list"
         } else {
-            c"Ctrl+K Ctrl+O"
+            "Ctrl+K Ctrl+O"
         };
-        tab_menu_toggle_item(bx, popover, app, tab, tr_static("Tagbar"), key.as_ptr(), editor_tagbar_shown(tab) != FALSE,
-                             TAB_ACTION_TAGBAR);
+        m.toggle_item(&trs("Tagbar"), Some(key), editor_tagbar_shown(tab) != FALSE, TAB_ACTION_TAGBAR);
     }
     if !(*tab).minimap.is_null() {
-        tab_menu_toggle_item(bx, popover, app, tab, tr_static("Minimap"), null_mut(),
-                             minimap_view_enabled((*tab).minimap) != FALSE, TAB_ACTION_MINIMAP);
+        m.toggle_item(&trs("Minimap"), None, minimap_view_enabled((*tab).minimap) != FALSE, TAB_ACTION_MINIMAP);
     }
     if editor_tab_updates_preview(tab) != FALSE {
-        tab_menu_toggle_item(bx, popover, app, tab, tr_static("Update Preview"), null_mut(),
-                             editor_preview_paused(app, (*tab).path) == FALSE, TAB_ACTION_PREVIEW_UPDATES);
+        m.toggle_item(&trs("Update Preview"), None, editor_preview_paused(app, (*tab).path) == FALSE,
+                      TAB_ACTION_PREVIEW_UPDATES);
     }
 
-    separator(bx);
+    separator(&m.bx);
     // The keys of the tab's mode (Notepad has none for the splits)
-    let split = |v: &'static CStr, e: &'static CStr| -> *const c_char {
+    let split = |v: &'static str, e: &'static str| -> Option<&'static str> {
         if vim {
-            v.as_ptr()
+            Some(v)
         } else if emacs {
-            e.as_ptr()
+            Some(e)
         } else {
-            null_mut()
+            None
         }
     };
-    tab_menu_item(bx, popover, app, tab, tr_static("Split Right"), split(c"Ctrl+W v", c"C-x 3"),
-                  TAB_ACTION_SPLIT_RIGHT);
-    tab_menu_item(bx, popover, app, tab, tr_static("Split Down"), split(c"Ctrl+W s", c"C-x 2"), TAB_ACTION_SPLIT_DOWN);
+    m.item(&trs("Split Right"), split("Ctrl+W v", "C-x 3"), TAB_ACTION_SPLIT_RIGHT);
+    m.item(&trs("Split Down"), split("Ctrl+W s", "C-x 2"), TAB_ACTION_SPLIT_DOWN);
 
     // The file's name and paths (not for a buffer without a file)
     let path = (*tab).path;
-    if !path.is_null() && (*tab).is_buffer == FALSE {
-        separator(bx);
-        tab_menu_item(bx, popover, app, tab, tr_static("Reload from Disk"), split(c":e!", c"M-x revert-buffer"),
-                      TAB_ACTION_RELOAD);
-        if gtk::gtk_text_buffer_get_modified((*tab).buffer) != FALSE {
-            tab_menu_item(bx, popover, app, tab, tr_static("Compare with Saved"), null_mut(), TAB_ACTION_COMPARE_SAVED);
+    if let Some(path_b) = cstr(path).filter(|_| (*tab).is_buffer == FALSE) {
+        separator(&m.bx);
+        m.item(&trs("Reload from Disk"), split(":e!", "M-x revert-buffer"), TAB_ACTION_RELOAD);
+        if tab_buffer(tab).is_some_and(|b| b.is_modified()) {
+            m.item(&trs("Compare with Saved"), None, TAB_ACTION_COMPARE_SAVED);
         }
         // A remote machine's file: in the repository the explorer's git status read there
         if path_copy_has_relative(path) != FALSE
-            || (vfs_is_remote(crate::glib::cstr(path).unwrap_or_default()) && git_state_covers((*app).git_state.cast(), path) != FALSE)
+            || (vfs_is_remote(path_b) && git_state_covers((*app).git_state.cast(), path) != FALSE)
         {
-            tab_menu_item(bx, popover, app, tab, tr_static("Compare with HEAD"), null_mut(), TAB_ACTION_COMPARE_HEAD);
+            m.item(&trs("Compare with HEAD"), None, TAB_ACTION_COMPARE_HEAD);
         }
-        tab_menu_item(bx, popover, app, tab, tr_static("Select for Compare"), null_mut(), TAB_ACTION_COMPARE_SELECT);
-        let sel = diff_tab_selected_for_compare(app);
-        if !sel.is_null() && glib::g_strcmp0(sel, path) != 0 {
-            let base = glib::g_path_get_basename(sel);
-            let lbl = format1("Compare with “%s”", base);
-            tab_menu_item(bx, popover, app, tab, lbl, null_mut(), TAB_ACTION_COMPARE_WITH);
-            glib::g_free(lbl.cast());
-            glib::g_free(base.cast());
+        m.item(&trs("Select for Compare"), None, TAB_ACTION_COMPARE_SELECT);
+        if let Some(sel) = cstr(diff_tab_selected_for_compare(app)).filter(|&s| s != path_b) {
+            let lbl = format1("Compare with “%s”", crate::glib::basename(sel));
+            m.item(&lbl.to_string_lossy(), None, TAB_ACTION_COMPARE_WITH);
         }
-        tab_menu_item(bx, popover, app, tab, tr_static("Copy Name"), null_mut(), TAB_ACTION_COPY_NAME);
+        m.item(&trs("Copy Name"), None, TAB_ACTION_COPY_NAME);
         if path_copy_has_relative(path) != FALSE {
-            tab_menu_item(bx, popover, app, tab, tr_static("Copy Git Relative Path"), null_mut(),
-                          TAB_ACTION_COPY_RELATIVE);
+            m.item(&trs("Copy Git Relative Path"), None, TAB_ACTION_COPY_RELATIVE);
         }
-        tab_menu_item(bx, popover, app, tab, tr_static("Copy Path"), null_mut(), TAB_ACTION_COPY_PATH);
+        m.item(&trs("Copy Path"), None, TAB_ACTION_COPY_PATH);
     }
 
-    separator(bx);
-    tab_menu_item(bx, popover, app, tab, tr_static("Close Tab"), c"Ctrl+W".as_ptr(), TAB_ACTION_CLOSE);
-    popover_show(popover, bx);
+    separator(&m.bx);
+    m.item(&trs("Close Tab"), Some("Ctrl+W"), TAB_ACTION_CLOSE);
+    popover_show(&m.popover, &m.bx);
 }
 
-unsafe extern "C" fn on_tab_label_right_click(_gesture: *mut c_void, _n_press: c_int, _x: c_double, _y: c_double,
-                                              user_data: *mut c_void) {
-    let tab = user_data as *mut EditorTab;
-    if !tab.is_null() && !(*tab).app.is_null() && !(*tab).tab_label.is_null() {
+/// A click gesture of button on label, calling handler with the tab
+unsafe fn click(label: &Widget, button: i32, released: bool, tab: *mut EditorTab, handler: unsafe fn(&gtk4::GestureClick, *mut EditorTab)) {
+    let g = gtk4::GestureClick::new();
+    g.set_button(button as u32);
+    // SAFETY (the closures): the tab owns its label, hence the gesture
+    if released {
+        g.connect_released(move |g, _, _, _| unsafe { handler(g, tab) });
+    } else {
+        g.connect_pressed(move |g, _, _, _| unsafe { handler(g, tab) });
+    }
+    label.add_controller(g);
+}
+
+unsafe fn on_tab_label_right_click(_g: &gtk4::GestureClick, tab: *mut EditorTab) {
+    if !(*tab).app.is_null() && !(*tab).tab_label.is_null() {
         editor_tab_show_context_menu((*tab).app, tab, (*tab).tab_label);
     }
 }
 
-unsafe extern "C" fn on_tab_label_left_click(_gesture: *mut c_void, _n_press: c_int, _x: c_double, _y: c_double,
-                                             user_data: *mut c_void) {
-    let tab = user_data as *mut EditorTab;
-    if !tab.is_null() && !(*tab).app.is_null() {
+unsafe fn on_tab_label_left_click(_g: &gtk4::GestureClick, tab: *mut EditorTab) {
+    if !(*tab).app.is_null() {
         (*(*tab).app).last_focused_editor = tab;
         if !(*tab).view.is_null() {
-            gtk::gtk_widget_grab_focus((*tab).view);
+            borrow_c((*tab).view).grab_focus();
         }
     }
 }
 
-unsafe extern "C" fn on_tab_label_middle_click(gesture: *mut gtk::GtkGesture, _n_press: c_int, _x: c_double,
-                                               _y: c_double, user_data: *mut c_void) {
-    let tab = user_data as *mut EditorTab;
-    gtk::gtk_gesture_set_state(gesture, gtk::GTK_EVENT_SEQUENCE_CLAIMED);
-    if !tab.is_null() && !(*tab).app.is_null() {
+unsafe fn on_tab_label_middle_click(g: &gtk4::GestureClick, tab: *mut EditorTab) {
+    g.set_state(gtk4::EventSequenceState::Claimed);
+    if !(*tab).app.is_null() {
         editor_close_tab((*tab).app, tab);
     }
-}
-
-unsafe fn click(label: *mut GtkWidget, button: u32, signal: &CStr, handler: *const (), tab: *mut EditorTab) {
-    let g = gtk::gtk_gesture_click_new();
-    gtk::gtk_gesture_single_set_button(g.cast(), button);
-    connect(g.cast(), signal, handler, tab.cast(), 0);
-    gtk::gtk_widget_add_controller(label, g.cast());
 }
 
 /// Right click: the tab menu; left click: focus the tab; middle click: close it
 ///
 /// # Safety
 /// `tab` is an editor tab with its label.
-pub unsafe extern "C" fn editor_tab_label_connect(tab: *mut EditorTab) {
-    let label = (*tab).tab_label;
-    click(label, gtk4::gdk::ffi::GDK_BUTTON_SECONDARY as u32, c"pressed", on_tab_label_right_click as *const (), tab);
-    click(label, gtk4::gdk::ffi::GDK_BUTTON_PRIMARY as u32, c"pressed", on_tab_label_left_click as *const (), tab);
-    click(label, gtk4::gdk::ffi::GDK_BUTTON_MIDDLE as u32, c"released", on_tab_label_middle_click as *const (), tab);
+pub unsafe fn editor_tab_label_connect(tab: *mut EditorTab) {
+    let label = borrow_c((*tab).tab_label);
+    click(&label, gtk4::gdk::BUTTON_SECONDARY as i32, false, tab, on_tab_label_right_click);
+    click(&label, gtk4::gdk::BUTTON_PRIMARY as i32, false, tab, on_tab_label_left_click);
+    click(&label, gtk4::gdk::BUTTON_MIDDLE as i32, true, tab, on_tab_label_middle_click);
 }
 
 /// The tab menu of a movable page
+#[derive(Clone)]
 struct PageMenu {
     app: *mut AppData,
-    child: *mut GtkWidget,
-    popover: *mut GtkWidget,
+    child: Widget,
+    popover: gtk4::glib::WeakRef<gtk4::Popover>,
     on_close: Option<EditorPageCloseFunc>,
     on_extra: Option<EditorPageCloseFunc>,
     data: *mut c_void,
 }
 
-unsafe extern "C" fn page_menu_free(data: *mut c_void) {
-    let pm = Box::from_raw(data as *mut PageMenu);
-    gobject::g_object_unref(pm.child.cast());
-}
-
-unsafe extern "C" fn on_page_menu_action(button: *mut GtkWidget, data: *mut c_void) {
-    let action = data as isize as c_int;
-    let pm = gobject::g_object_get_data(gtk::gtk_widget_get_parent(button).cast(), c"page-menu".as_ptr()) as *mut PageMenu;
-    if pm.is_null() {
-        return;
+unsafe fn on_page_menu_action(pm: &PageMenu, action: c_int) {
+    let child = pm.child.clone(); // held through the action
+    let c = child.as_ptr();
+    if let Some(p) = pm.popover.upgrade() {
+        p.popdown();
     }
-    let app = (*pm).app;
-    let child = gobject::g_object_ref((*pm).child.cast()) as *mut GtkWidget;
-    let on_close = (*pm).on_close;
-    let on_extra = (*pm).on_extra;
-    let close_data = (*pm).data;
-    gtk::gtk_popover_popdown((*pm).popover.cast());
     match action {
         TAB_ACTION_MOVE_RIGHT => {
-            editor_move_page_direction(app, child, EDITOR_MOVE_RIGHT);
+            editor_move_page_direction(pm.app, c, EDITOR_MOVE_RIGHT);
         }
         TAB_ACTION_MOVE_LEFT => {
-            editor_move_page_direction(app, child, EDITOR_MOVE_LEFT);
+            editor_move_page_direction(pm.app, c, EDITOR_MOVE_LEFT);
         }
         TAB_ACTION_MOVE_DOWN => {
-            editor_move_page_direction(app, child, EDITOR_MOVE_DOWN);
+            editor_move_page_direction(pm.app, c, EDITOR_MOVE_DOWN);
         }
         TAB_ACTION_MOVE_UP => {
-            editor_move_page_direction(app, child, EDITOR_MOVE_UP);
+            editor_move_page_direction(pm.app, c, EDITOR_MOVE_UP);
         }
         TAB_ACTION_CLOSE => {
-            if let Some(f) = on_close {
-                f(child, close_data);
+            if let Some(f) = pm.on_close {
+                f(c, pm.data);
             }
         }
         TAB_ACTION_PAGE_EXTRA => {
-            if let Some(f) = on_extra {
-                f(child, close_data);
+            if let Some(f) = pm.on_extra {
+                f(c, pm.data);
             }
         }
         _ => {}
     }
-    gobject::g_object_unref(child.cast());
 }
 
-unsafe fn page_menu_item(bx: *mut GtkWidget, label: *const c_char, shortcut: *const c_char, action: c_int) {
-    let btn = menu_button(label, shortcut);
-    connect(btn.cast(), c"clicked", on_page_menu_action as *const (), action as isize as *mut c_void, 0);
-    gtk::gtk_box_append(bx.cast(), btn);
+fn page_menu_item(bx: &gtk4::Box, pm: &PageMenu, label: &str, shortcut: Option<&str>, action: c_int) {
+    let (btn, _) = menu_button(label, shortcut);
+    let pm = pm.clone();
+    // SAFETY: the page's callbacks and data, valid while its menu is shown
+    btn.connect_clicked(move |_| unsafe { on_page_menu_action(&pm, action) });
+    bx.append(&btn);
 }
 
 /// The menu of a movable page: Move Right / Left / Down / Up, and Close Tab
@@ -506,9 +485,8 @@ unsafe fn page_menu_item(bx: *mut GtkWidget, label: *const c_char, shortcut: *co
 ///
 /// # Safety
 /// `app`, `child` and `target_widget` are NULL or what they say.
-pub unsafe extern "C" fn editor_page_show_context_menu(app: *mut AppData, child: *mut GtkWidget,
-                                                       target_widget: *mut GtkWidget,
-                                                       on_close: Option<EditorPageCloseFunc>, data: *mut c_void) {
+pub unsafe fn editor_page_show_context_menu(app: *mut AppData, child: *mut GtkWidget, target_widget: *mut GtkWidget,
+                                            on_close: Option<EditorPageCloseFunc>, data: *mut c_void) {
     editor_page_show_context_menu_extra(app, child, target_widget, on_close, data, null_mut(), None);
 }
 
@@ -517,34 +495,24 @@ pub unsafe extern "C" fn editor_page_show_context_menu(app: *mut AppData, child:
 ///
 /// # Safety
 /// As editor_page_show_context_menu(); `extra_label` NULL or a C string.
-pub unsafe extern "C" fn editor_page_show_context_menu_extra(app: *mut AppData, child: *mut GtkWidget,
-                                                             target_widget: *mut GtkWidget,
-                                                             on_close: Option<EditorPageCloseFunc>, data: *mut c_void,
-                                                             extra_label: *const c_char,
-                                                             on_extra: Option<EditorPageCloseFunc>) {
+pub unsafe fn editor_page_show_context_menu_extra(app: *mut AppData, child: *mut GtkWidget, target_widget: *mut GtkWidget,
+                                                  on_close: Option<EditorPageCloseFunc>, data: *mut c_void,
+                                                  extra_label: *const c_char, on_extra: Option<EditorPageCloseFunc>) {
     if app.is_null() || child.is_null() || target_widget.is_null() {
         return;
     }
-    let (popover, bx) = popover_new(target_widget);
-    let pm = Box::into_raw(Box::new(PageMenu {
-        app,
-        child: gobject::g_object_ref(child.cast()).cast(),
-        popover,
-        on_close,
-        on_extra,
-        data,
-    }));
-    gobject::g_object_set_data_full(bx.cast(), c"page-menu".as_ptr(), pm.cast(), Some(page_menu_free));
-    let has_extra = !extra_label.is_null() && on_extra.is_some();
-    if has_extra {
-        page_menu_item(bx, extra_label, null_mut(), TAB_ACTION_PAGE_EXTRA);
+    let (popover, bx) = popover_new(&borrow_c(target_widget));
+    let pm = PageMenu { app, child: borrow_c(child).clone(), popover: popover.downgrade(), on_close, on_extra, data };
+    let extra = text(extra_label).filter(|_| on_extra.is_some());
+    if let Some(extra) = &extra {
+        page_menu_item(&bx, &pm, extra, None, TAB_ACTION_PAGE_EXTRA);
     }
 
     // Only the moves that would do something (none in the terminal panel)
     let cur_nb = editor_notebook_of_page(child);
     let movable = !cur_nb.is_null()
         && (cur_nb.cast::<GtkWidget>() == (*app).notebook
-            || (!(*app).editor_box.is_null() && gtk::gtk_widget_is_ancestor(cur_nb.cast(), (*app).editor_box) != FALSE));
+            || (!(*app).editor_box.is_null() && borrow_c(cur_nb.cast()).is_ancestor(&*borrow_c((*app).editor_box))));
     let mut any_move = false;
     for (i, &(_, key, dir, action)) in TAB_MOVES.iter().enumerate() {
         if !movable {
@@ -553,17 +521,17 @@ pub unsafe extern "C" fn editor_page_show_context_menu_extra(app: *mut AppData, 
         if !notebook_can_move_tab(app, cur_nb, dir) {
             continue;
         }
-        if has_extra && !any_move {
-            separator(bx);
+        if extra.is_some() && !any_move {
+            separator(&bx);
         }
-        page_menu_item(bx, move_name(i), key.as_ptr(), action);
+        page_menu_item(&bx, &pm, &move_name(i), Some(key), action);
         any_move = true;
     }
     if on_close.is_some() {
-        if any_move || has_extra {
-            separator(bx);
+        if any_move || extra.is_some() {
+            separator(&bx);
         }
-        page_menu_item(bx, tr_static("Close Tab"), c"Ctrl+W".as_ptr(), TAB_ACTION_CLOSE);
+        page_menu_item(&bx, &pm, &trs("Close Tab"), Some("Ctrl+W"), TAB_ACTION_CLOSE);
     }
-    popover_show(popover, bx);
+    popover_show(&popover, &bx);
 }
