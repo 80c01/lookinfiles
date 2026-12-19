@@ -286,12 +286,13 @@ fn new_free() {
     if no_display() {
         return;
     }
-    // SAFETY: a page of zeros (C's `CanvasPage page = {0}`): pointers NULL
+    // SAFETY: a page without widgets, freed at the end
     unsafe {
-        let mut page: CanvasPage = std::mem::zeroed();
-        let r = canvas_rotate_new(&mut page);
+        let page = lookin::canvas::canvas_page::canvas_page_new(null_mut());
+        let r = canvas_rotate_new(page);
         assert!(!r.is_null());
         canvas_rotate_free(r);
         canvas_rotate_free(null_mut());
+        lookin::canvas::canvas_page::canvas_page_free(page);
     }
 }

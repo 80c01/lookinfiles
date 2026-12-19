@@ -14,8 +14,6 @@ use crate::canvas::canvas_item::{canvas_item_add, canvas_item_bounds, canvas_ite
                                  canvas_item_of, canvas_item_place, canvas_item_select, canvas_item_set_locked,
                                  canvas_items_to_doc};
 use crate::canvas::canvas_page_private::*;
-use crate::canvas::canvas_props::{canvas_props_free, canvas_props_get_widget, canvas_props_hide_shape,
-                                  canvas_props_show_selection, canvas_props_show_shape};
 use crate::canvas::canvas_rotate::{canvas_rotate_free, canvas_rotate_hide, canvas_rotate_update};
 use crate::canvas::canvas_table_bar::{canvas_table_bar_free, canvas_table_bar_show_for};
 use crate::canvas::canvas_text::canvas_text_active_styles;
@@ -111,6 +109,7 @@ pub unsafe extern "C" fn canvas_page_new(app: *mut AppData) -> *mut CanvasPage {
     (*p).snap_grid = TRUE;
     (*p).history = Box::into_raw(Box::new(CanvasHistory::new(HISTORY_LIMIT)));
     (*p).selection = gl::g_ptr_array_new_with_free_func(Some(unref_object)).cast();
+    std::ptr::addr_of_mut!((*p).style).write(CanvasShapeStyle::default());
     p
 }
 
@@ -125,7 +124,7 @@ pub unsafe extern "C" fn canvas_page_free(p: *mut CanvasPage) {
         canvas_toolbar_free((*p).toolbar.cast());
     }
     if !(*p).props.is_null() {
-        canvas_props_free((*p).props.cast());
+        drop(Box::from_raw((*p).props));
     }
     canvas_format_bar_free((*p).format_bar.cast());
     canvas_table_bar_free((*p).table_bar.cast());
@@ -1092,10 +1091,10 @@ pub unsafe extern "C" fn canvas_page_new_text_box(p: *mut CanvasPage, x: c_int, 
 /// # Safety
 /// `it` an item, `style` valid.
 pub unsafe extern "C" fn canvas_page_apply_style(it: *mut CanvasItem, style: *const CanvasShapeStyle) {
-    (*it).stroke_color = c_text((*style).stroke_color);
+    (*it).stroke_color = (*style).stroke_color.to_string();
     (*it).fill_style = (*style).fill;
     (*it).stroke_width = (*style).stroke_width;
-    (*it).rough = (*style).rough;
+    (*it).rough = (*style).rough as Gboolean;
     if !(*it).content.is_null() {
         gtk::gtk_widget_queue_draw((*it).content);
     }
@@ -1216,14 +1215,14 @@ pub unsafe extern "C" fn canvas_page_update_props(p: *mut CanvasPage) {
                               if table { (*it).content } else { null_mut() });
     canvas_rotate_update((*p).rotate.cast());
     if canvas_tool_draws((*p).tool) != 0 {
-        canvas_props_show_shape((*p).props.cast(), &(*p).style, closed_shape(canvas_tool_shape((*p).tool)) as Gboolean);
+        (*(*p).props).show_shape(&(*p).style, closed_shape(canvas_tool_shape((*p).tool)));
     } else if !it.is_null() && (*it).kind == CANVAS_BLOCK_SHAPE {
-        let color = crate::glib::cstring((*it).stroke_color.as_bytes());
-        let style = CanvasShapeStyle { stroke_color: color.as_ptr(), fill: (*it).fill_style,
-                                       stroke_width: (*it).stroke_width, rough: (*it).rough };
-        canvas_props_show_shape((*p).props.cast(), &style, closed_shape((*it).shape_type) as Gboolean);
+        let style = CanvasShapeStyle { stroke_color: crate::canvas::canvas_props::canvas_props_color_name(&(*it).stroke_color),
+                                       fill: (*it).fill_style, stroke_width: (*it).stroke_width,
+                                       rough: (*it).rough != 0 };
+        (*(*p).props).show_shape(&style, closed_shape((*it).shape_type));
     } else {
-        canvas_props_hide_shape((*p).props.cast());
+        (*(*p).props).hide_shape();
     }
     // Actions on the selection: not while a block is edited (its text or
     // label has the focus), unless others are selected with it
@@ -1232,23 +1231,21 @@ pub unsafe extern "C" fn canvas_page_update_props(p: *mut CanvasPage) {
         let a = canvas_page_selected(p);
         let all = ptrs(a);
         sel.selected = all.len() as c_uint;
-        sel.locked = (!all.is_empty() && all.iter().all(|&o| (*o).locked != 0)) as Gboolean;
+        sel.locked = !all.is_empty() && all.iter().all(|&o| (*o).locked != 0);
         let m = canvas_page_selected_movable(p);
         sel.movable = align_units(&ptrs(m));
         gl::g_ptr_array_unref(m.cast());
-        sel.picture = (all.len() == 1 && (*it).kind == CANVAS_BLOCK_IMAGE) as Gboolean;
-        sel.groupable = canvas_page_can_group(p);
-        sel.grouped = canvas_page_can_ungroup(p);
+        sel.picture = all.len() == 1 && (*it).kind == CANVAS_BLOCK_IMAGE;
+        sel.groupable = canvas_page_can_group(p) != 0;
+        sel.grouped = canvas_page_can_ungroup(p) != 0;
         gl::g_ptr_array_unref(a.cast());
     }
-    canvas_props_show_selection((*p).props.cast(), &sel);
+    (*(*p).props).show_selection(Some(&sel));
     // Room right of the page for the panel, with its margin on each side
-    let panel = canvas_props_get_widget((*p).props.cast());
-    if gtk::gtk_widget_get_visible(panel) != 0 {
-        let mut nat = 0;
-        gtk::gtk_widget_measure(panel, gtk::GTK_ORIENTATION_HORIZONTAL, -1, null_mut(), &mut nat, null_mut(),
-                                null_mut());
-        (*(*p).viewport).reserve_right(nat + 2 * gtk::gtk_widget_get_margin_end(panel));
+    let panel = (*(*p).props).widget();
+    if gtk4::prelude::WidgetExt::get_visible(&panel) {
+        let (_, nat, _, _) = gtk4::prelude::WidgetExt::measure(&panel, gtk4::Orientation::Horizontal, -1);
+        (*(*p).viewport).reserve_right(nat + 2 * gtk4::prelude::WidgetExt::margin_end(&panel));
     }
 }
 

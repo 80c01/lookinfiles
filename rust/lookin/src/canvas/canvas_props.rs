@@ -3,50 +3,39 @@
 //! is chosen or a shape is selected, and the actions on the selected
 //! blocks (align, distribute, drawing order, group, lock, crop) while
 //! blocks are selected and not edited; hidden otherwise.
-//!
-//! Written on the C API of GTK, as the C was.
 
-use crate::canvas::canvas_page_private::*;
+#![forbid(unsafe_code)]
+
+use crate::canvas::canvas_doc::{CANVAS_BLOCK_SHAPE, CANVAS_FILL_NONE, CANVAS_FILL_SKETCH, CANVAS_FILL_SOLID,
+                                CANVAS_SHAPE_RECT};
+use crate::canvas::canvas_geometry::{CANVAS_ALIGN_BOTTOM, CANVAS_ALIGN_CENTER_H, CANVAS_ALIGN_LEFT,
+                                     CANVAS_ALIGN_MIDDLE_V, CANVAS_ALIGN_RIGHT, CANVAS_ALIGN_TOP,
+                                     CANVAS_DISTRIBUTE_H, CANVAS_DISTRIBUTE_V};
 use crate::canvas::canvas_rough_draw::{canvas_rough_draw_shape, RoughShape};
-use crate::gettext::{nc, tr, N_};
+use crate::gettext::{ctr, nc, tr, N_};
 use crate::gtk_glue::adopt;
-use crate::theme::icons::icon_image_new;
+use crate::theme::icons::icon_image;
 use crate::theme::palette::{palette_rgb, PAL_FG};
-use crate::theme::theme::theme_add_css;
-use gtk4::cairo::ffi as cairo;
-use gtk4::ffi as gtk;
-use gtk4::glib::ffi as gl;
-use gtk4::glib::gobject_ffi as gobject;
+use crate::theme::theme::theme_add_css_str;
+use gtk4 as gtk;
+use gtk4::glib;
+use gtk4::prelude::*;
 use std::cell::Cell;
-use std::ffi::{c_char, c_int, c_void, CStr, CString};
-use std::ptr::null_mut;
-
-type Widget = gtk::GtkWidget;
-type Gboolean = gl::gboolean;
-const TRUE: Gboolean = 1;
-const FALSE: Gboolean = 0;
-
-extern "C" {
-    fn g_dgettext(domain: *const c_char, msgid: *const c_char) -> *const c_char;
-    fn g_dpgettext2(domain: *const c_char, context: *const c_char, msgid: *const c_char) -> *const c_char;
-}
-
-unsafe fn gettext(msgid: &CStr) -> *const c_char {
-    g_dgettext(c"lookinfiles".as_ptr(), msgid.as_ptr())
-}
+use std::ffi::{c_int, c_uint, CStr, CString};
+use std::rc::{Rc, Weak};
 
 const PREVIEW_W: c_int = 30;
 const PREVIEW_H: c_int = 22;
 
 /// Stroke colours: palette roles
-const COLORS: [(&CStr, &CStr); 7] = [
-    (c"fg", N_(c"Default")),
-    (c"fg_subtle", N_(c"Grey")),
-    (c"accent", N_(c"Accent")),
-    (c"error", N_(c"Red")),
-    (c"success", N_(c"Green")),
-    (c"warning", N_(c"Yellow")),
-    (c"icon_purple", N_(c"Purple")),
+const COLORS: [(&str, &CStr); 7] = [
+    ("fg", N_(c"Default")),
+    ("fg_subtle", N_(c"Grey")),
+    ("accent", N_(c"Accent")),
+    ("error", N_(c"Red")),
+    ("success", N_(c"Green")),
+    ("warning", N_(c"Yellow")),
+    ("icon_purple", N_(c"Purple")),
 ];
 
 const FILLS: [(c_int, &CStr); 3] = [
@@ -84,29 +73,74 @@ const ORDERS: [(c_int, &CStr, &CStr); 4] = [
     (-2, c"canvas-send-back", N_(c"Send to Back (Ctrl+Shift+[)")),
 ];
 
-#[repr(C)]
-pub struct CanvasPropsImpl {
-    box_: *mut Widget,
-    shape_box: *mut Widget,
-    selection_box: *mut Widget,
-    align_box: *mut Widget,
-    lock: *mut Widget,
-    group: *mut Widget,
-    ungroup: *mut Widget,
-    crop: *mut Widget,
-    distributes: [*mut Widget; DISTRIBUTES.len()],
-    fill_row: *mut Widget,
-    colors: [*mut Widget; COLORS.len()],
-    fills: [*mut Widget; FILLS.len()],
-    widths: [*mut Widget; WIDTHS.len()],
-    styles: [*mut Widget; 2], // hand-drawn, clean
-    style: CanvasShapeStyle,
-    updating: Gboolean, // showing a style: no callback
-    cbs: CanvasPropsCallbacks,
-    user_data: *mut c_void,
+/// The style of the shapes drawn next, or of a shape
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CanvasShapeStyle {
+    pub stroke_color: &'static str, // palette role name
+    pub fill: c_int,
+    pub stroke_width: c_int,
+    pub rough: bool,
 }
 
-type Props = CanvasPropsImpl;
+impl Default for CanvasShapeStyle {
+    /// The default shape style
+    fn default() -> Self {
+        CanvasShapeStyle { stroke_color: "fg", fill: CANVAS_FILL_NONE, stroke_width: 2, rough: true }
+    }
+}
+
+/// What the panel's choices and buttons call
+pub struct CanvasPropsCallbacks {
+    pub on_shape_style: Box<dyn Fn(&CanvasShapeStyle)>,
+    pub on_align: Box<dyn Fn(c_int)>,
+    pub on_order: Box<dyn Fn(c_int)>,
+    pub on_lock: Box<dyn Fn()>,
+    pub on_group: Box<dyn Fn(bool)>,
+    pub on_crop: Box<dyn Fn()>,
+}
+
+impl Default for CanvasPropsCallbacks {
+    /// Callbacks doing nothing
+    fn default() -> Self {
+        CanvasPropsCallbacks { on_shape_style: Box::new(|_| {}), on_align: Box::new(|_| {}),
+                               on_order: Box::new(|_| {}), on_lock: Box::new(|| {}), on_group: Box::new(|_| {}),
+                               on_crop: Box::new(|| {}) }
+    }
+}
+
+/// What the selection section shows
+#[derive(Clone, Copy, Default, Debug)]
+pub struct CanvasPropsSelection {
+    pub selected: c_uint,
+    pub movable: c_uint,
+    pub locked: bool,
+    pub groupable: bool,
+    pub grouped: bool,
+    pub picture: bool,
+}
+
+struct State {
+    bx: gtk::Box,
+    shape_box: gtk::Box,
+    selection_box: gtk::Box,
+    align_box: gtk::Box,
+    lock: gtk::Button,
+    group: gtk::Button,
+    ungroup: gtk::Button,
+    crop: gtk::Button,
+    distributes: Vec<gtk::Button>,
+    fill_row: gtk::Box,
+    colors: Vec<gtk::ToggleButton>,
+    fills: Vec<gtk::ToggleButton>,
+    widths: Vec<gtk::ToggleButton>,
+    styles: Vec<gtk::ToggleButton>, // hand-drawn, clean
+    style: Cell<CanvasShapeStyle>,
+    updating: Cell<bool>, // showing a style: no callback
+    cbs: CanvasPropsCallbacks,
+}
+
+/// The properties panel of a page
+pub struct CanvasProps(Rc<State>);
 
 thread_local! {
     static CSS_DONE: Cell<bool> = const { Cell::new(false) };
@@ -119,439 +153,327 @@ fn ensure_css() {
     let mut css = String::from(
         ".canvas-props { background-color: @bg_raised; border: 1px solid @border; border-radius: 10px; padding: 8px 10px 10px 10px; box-shadow: 0 2px 8px @shadow; }.canvas-props-title { color: @fg_subtle; font-size: @size_small; margin-top: 6px; }.canvas-prop { min-width: 28px; min-height: 26px; padding: 2px; border-radius: 6px; background: none; border: none; box-shadow: none; color: @fg; }.canvas-prop:hover { background-color: @bg_hover; }.canvas-prop:disabled { opacity: 0.4; }.canvas-prop:checked { background-color: @bg_selected; box-shadow: inset 0 0 0 1px @accent; }.canvas-swatch { min-width: 16px; min-height: 16px; border-radius: 50%; }",
     );
-    for (name, _) in COLORS {
-        let n = name.to_str().unwrap_or_default();
+    for (n, _) in COLORS {
         css.push_str(&format!(".canvas-c-{n} {{ background-color: @{n}; }}"));
     }
-    let css = CString::new(css).unwrap_or_default();
-    // SAFETY: a C string
-    unsafe { theme_add_css(css.as_ptr()) };
+    theme_add_css_str(&CString::new(css).unwrap_or_default());
 }
 
-/// Default shape style
-///
-/// # Safety
-/// `style` a writable style.
-pub unsafe extern "C" fn canvas_props_default_style(style: *mut CanvasShapeStyle) {
-    (*style).stroke_color = c"fg".as_ptr();
-    (*style).fill = CANVAS_FILL_NONE;
-    (*style).stroke_width = 2;
-    (*style).rough = TRUE;
+fn gettext(msgid: &CStr) -> String {
+    tr(&msgid.to_string_lossy()).to_string_lossy().into_owned()
 }
 
-/// The stroke colour name of the panel matching name (static), or "fg":
-/// colours of older notes ("danger", "muted") map to the panel's
-///
-/// # Safety
-/// `name` NULL or a C string.
-pub unsafe extern "C" fn canvas_props_color_name(name: *const c_char) -> *const c_char {
-    if name.is_null() {
-        return c"fg".as_ptr();
+/// The stroke colour name of the panel matching name, or "fg": colours of
+/// older notes ("danger", "muted") map to the panel's
+pub fn canvas_props_color_name(name: &str) -> &'static str {
+    match name {
+        "danger" => "error",
+        "muted" => "fg_subtle",
+        _ => COLORS.iter().map(|(c, _)| *c).find(|c| *c == name).unwrap_or("fg"),
     }
-    let n = CStr::from_ptr(name);
-    if n == c"danger" {
-        return c"error".as_ptr();
-    }
-    if n == c"muted" {
-        return c"fg_subtle".as_ptr();
-    }
-    for (c, _) in COLORS {
-        if n == c {
-            return c.as_ptr();
-        }
-    }
-    c"fg".as_ptr()
 }
 
 // --- Previews of the fill, width and style choices ------------------------
 
-const PREVIEW_FILL: c_int = 0;
-const PREVIEW_WIDTH: c_int = 1;
-const PREVIEW_STYLE: c_int = 2;
-
-unsafe fn get_int(object: *mut c_void, key: &CStr) -> c_int {
-    gobject::g_object_get_data(object.cast(), key.as_ptr()) as isize as c_int
+#[derive(Clone, Copy)]
+enum Preview {
+    Fill(c_int),
+    Width(c_int),
+    Style(bool),
 }
 
-unsafe fn set_int(object: *mut Widget, key: &CStr, v: c_int) {
-    gobject::g_object_set_data(object.cast(), key.as_ptr(), v as isize as *mut c_void);
-}
-
-unsafe extern "C" fn on_preview_draw(area: *mut gtk::GtkDrawingArea, cr: *mut cairo::cairo_t, width: c_int,
-                                     height: c_int, _data: *mut c_void) {
-    let kind = get_int(area.cast(), c"kind");
-    let value = get_int(area.cast(), c"value");
-    if kind == PREVIEW_WIDTH {
-        let (r, g, b) = palette_rgb(PAL_FG as c_int);
-        cairo::cairo_set_source_rgb(cr, r, g, b);
-        cairo::cairo_set_line_width(cr, value as f64);
-        cairo::cairo_set_line_cap(cr, cairo::LINE_CAP_ROUND);
-        cairo::cairo_move_to(cr, 6.0, height as f64 / 2.0);
-        cairo::cairo_line_to(cr, (width - 6) as f64, height as f64 / 2.0);
-        cairo::cairo_stroke(cr);
-        return;
-    }
-    let b = RoughShape {
-        kind: CANVAS_BLOCK_SHAPE,
-        shape_type: CANVAS_SHAPE_RECT,
-        stroke_color: b"fg",
-        stroke_width: 1,
-        fill_style: if kind == PREVIEW_FILL { value } else { CANVAS_FILL_NONE },
-        rough: kind == PREVIEW_STYLE && value != 0,
-        points: &[],
-    };
-    canvas_rough_draw_shape(&gtk4::cairo::Context::from_raw_none(cr.cast()), &b, width, height);
-}
-
-unsafe fn preview_new(kind: c_int, value: c_int) -> *mut Widget {
-    let area = gtk::gtk_drawing_area_new();
-    gtk::gtk_widget_set_size_request(area, PREVIEW_W, PREVIEW_H);
-    set_int(area, c"kind", kind);
-    set_int(area, c"value", value);
-    gtk::gtk_drawing_area_set_draw_func(area.cast(), Some(on_preview_draw), null_mut(), None);
-    area
-}
-
-// --- Shape section ---------------------------------------------------------
-
-unsafe fn emit_style(props: *mut Props) {
-    if (*props).updating == 0 {
-        if let Some(f) = (*props).cbs.on_shape_style {
-            f(&(*props).style, (*props).user_data);
+fn preview_new(kind: Preview) -> gtk::Widget {
+    let area = gtk::DrawingArea::new();
+    area.set_size_request(PREVIEW_W, PREVIEW_H);
+    area.set_draw_func(move |_, cr, width, height| {
+        if let Preview::Width(w) = kind {
+            let (r, g, b) = palette_rgb(PAL_FG as c_int);
+            cr.set_source_rgb(r, g, b);
+            cr.set_line_width(w as f64);
+            cr.set_line_cap(gtk::cairo::LineCap::Round);
+            cr.move_to(6.0, height as f64 / 2.0);
+            cr.line_to((width - 6) as f64, height as f64 / 2.0);
+            let _ = cr.stroke();
+            return;
         }
-    }
+        let b = RoughShape {
+            kind: CANVAS_BLOCK_SHAPE,
+            shape_type: CANVAS_SHAPE_RECT,
+            stroke_color: b"fg",
+            stroke_width: 1,
+            fill_style: if let Preview::Fill(f) = kind { f } else { CANVAS_FILL_NONE },
+            rough: matches!(kind, Preview::Style(true)),
+            points: &[],
+        };
+        canvas_rough_draw_shape(cr, &b, width, height);
+    });
+    area.upcast()
 }
 
-unsafe extern "C" fn on_choice_toggled(btn: *mut gtk::GtkToggleButton, data: *mut c_void) {
-    let props = data as *mut Props;
-    if gtk::gtk_toggle_button_get_active(btn) == 0 || (*props).updating != 0 {
-        return;
-    }
-    let what = CStr::from_ptr(gobject::g_object_get_data(btn.cast(), c"what".as_ptr()) as *const c_char);
-    let index = get_int(btn.cast(), c"index") as usize;
-    match what.to_bytes() {
-        b"color" => (*props).style.stroke_color = COLORS[index].0.as_ptr(),
-        b"fill" => (*props).style.fill = FILLS[index].0,
-        b"width" => (*props).style.stroke_width = WIDTHS[index].0,
-        _ => (*props).style.rough = (index == 0) as Gboolean,
-    }
-    emit_style(props);
+// --- Building the panel ------------------------------------------------------
+
+#[derive(Clone, Copy)]
+enum Choice {
+    Color(usize),
+    Fill(usize),
+    Width(usize),
+    Style(usize),
 }
 
-unsafe fn choice_new(props: *mut Props, what: &'static CStr, index: c_int, child: *mut Widget, tip: *const c_char,
-                     group: *mut Widget) -> *mut Widget {
-    let b = gtk::gtk_toggle_button_new();
-    gtk::gtk_button_set_child(b.cast(), child);
-    gtk::gtk_widget_add_css_class(b, c"canvas-prop".as_ptr());
-    gtk::gtk_widget_set_focus_on_click(b, FALSE);
-    gtk::gtk_widget_set_focusable(b, FALSE);
-    gtk::gtk_widget_set_tooltip_text(b, tip);
-    if !group.is_null() {
-        gtk::gtk_toggle_button_set_group(b.cast(), group.cast());
+fn on_choice_toggled(st: &State, choice: Choice) {
+    let mut style = st.style.get();
+    match choice {
+        Choice::Color(i) => style.stroke_color = COLORS[i].0,
+        Choice::Fill(i) => style.fill = FILLS[i].0,
+        Choice::Width(i) => style.stroke_width = WIDTHS[i].0,
+        Choice::Style(i) => style.rough = i == 0,
     }
-    gobject::g_object_set_data(b.cast(), c"what".as_ptr(), what.as_ptr() as *mut c_void);
-    set_int(b, c"index", index);
-    type Toggled = unsafe extern "C" fn(*mut gtk::GtkToggleButton, *mut c_void);
-    connect(b.cast(), c"toggled", on_choice_toggled as Toggled, props.cast());
+    st.style.set(style);
+    (st.cbs.on_shape_style)(&style);
+}
+
+fn choice_new(child: &gtk::Widget, tip: &str, group: Option<&gtk::ToggleButton>) -> gtk::ToggleButton {
+    let b = gtk::ToggleButton::new();
+    b.set_child(Some(child));
+    b.add_css_class("canvas-prop");
+    b.set_focus_on_click(false);
+    b.set_focusable(false);
+    b.set_tooltip_text(Some(tip));
+    if let Some(group) = group {
+        b.set_group(Some(group));
+    }
     b
 }
 
-unsafe fn swatch_new(color: &CStr) -> *mut Widget {
-    let dot = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 0);
-    gtk::gtk_widget_add_css_class(dot, c"canvas-swatch".as_ptr());
-    let cls = CString::new(format!("canvas-c-{}", color.to_str().unwrap_or_default())).unwrap_or_default();
-    gtk::gtk_widget_add_css_class(dot, cls.as_ptr());
-    gtk::gtk_widget_set_halign(dot, gtk::GTK_ALIGN_CENTER);
-    gtk::gtk_widget_set_valign(dot, gtk::GTK_ALIGN_CENTER);
-    dot
+fn swatch_new(color: &str) -> gtk::Widget {
+    let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    dot.add_css_class("canvas-swatch");
+    dot.add_css_class(&format!("canvas-c-{color}"));
+    dot.set_halign(gtk::Align::Center);
+    dot.set_valign(gtk::Align::Center);
+    dot.upcast()
 }
 
-unsafe fn section_title(text: &CStr) -> *mut Widget {
-    let l = gtk::gtk_label_new(gettext(text));
-    gtk::gtk_widget_add_css_class(l, c"canvas-props-title".as_ptr());
-    gtk::gtk_label_set_xalign(l.cast(), 0.0);
+fn section_title(text: &CStr) -> gtk::Label {
+    let l = gtk::Label::new(Some(&gettext(text)));
+    l.add_css_class("canvas-props-title");
+    l.set_xalign(0.0);
     l
 }
 
-unsafe fn row_new() -> *mut Widget {
-    gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 2)
+fn row_new() -> gtk::Box {
+    gtk::Box::new(gtk::Orientation::Horizontal, 2)
 }
 
-unsafe fn append(box_: *mut Widget, child: *mut Widget) {
-    gtk::gtk_box_append(box_.cast(), child);
+/// A group of choices in a row of box_
+fn choices(box_: &gtk::Box, items: impl Iterator<Item = (gtk::Widget, String)>) -> Vec<gtk::ToggleButton> {
+    let row = row_new();
+    let mut out: Vec<gtk::ToggleButton> = Vec::new();
+    for (child, tip) in items {
+        let b = choice_new(&child, &tip, out.first());
+        row.append(&b);
+        out.push(b);
+    }
+    box_.append(&row);
+    out
 }
 
-unsafe fn shape_section(props: *mut Props) -> *mut Widget {
-    let box_ = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 2);
-
-    append(box_, section_title(N_(c"Stroke")));
-    let mut row = row_new();
-    for (i, (name, tip)) in COLORS.iter().enumerate() {
-        let group = if i > 0 { (*props).colors[0] } else { null_mut() };
-        (*props).colors[i] = choice_new(props, c"color", i as c_int, swatch_new(name), gettext(tip), group);
-        append(row, (*props).colors[i]);
-    }
-    append(box_, row);
-
-    (*props).fill_row = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 2);
-    append((*props).fill_row, section_title(N_(c"Fill")));
-    row = row_new();
-    for (i, (fill, tip)) in FILLS.iter().enumerate() {
-        let group = if i > 0 { (*props).fills[0] } else { null_mut() };
-        (*props).fills[i] = choice_new(props, c"fill", i as c_int, preview_new(PREVIEW_FILL, *fill), gettext(tip), group);
-        append(row, (*props).fills[i]);
-    }
-    append((*props).fill_row, row);
-    append(box_, (*props).fill_row);
-
-    append(box_, section_title(N_(c"Stroke Width")));
-    row = row_new();
-    for (i, (width, tip)) in WIDTHS.iter().enumerate() {
-        let group = if i > 0 { (*props).widths[0] } else { null_mut() };
-        let text = g_dpgettext2(c"lookinfiles".as_ptr(), c"stroke width".as_ptr(), tip.as_ptr());
-        (*props).widths[i] = choice_new(props, c"width", i as c_int, preview_new(PREVIEW_WIDTH, *width), text, group);
-        append(row, (*props).widths[i]);
-    }
-    append(box_, row);
-
-    append(box_, section_title(N_(c"Style")));
-    row = row_new();
-    (*props).styles[0] = choice_new(props, c"style", 0, preview_new(PREVIEW_STYLE, 1), tr("Hand-Drawn").as_ptr(),
-                                    null_mut());
-    (*props).styles[1] = choice_new(props, c"style", 1, preview_new(PREVIEW_STYLE, 0), tr("Clean").as_ptr(),
-                                    (*props).styles[0]);
-    append(row, (*props).styles[0]);
-    append(row, (*props).styles[1]);
-    append(box_, row);
-    box_
-}
-
-/// The panel shows while one of its sections does
-unsafe fn update_visible(props: *mut Props) {
-    gtk::gtk_widget_set_visible((*props).box_,
-                                (gtk::gtk_widget_get_visible((*props).shape_box) != 0
-                                    || gtk::gtk_widget_get_visible((*props).selection_box) != 0)
-                                    as Gboolean);
-}
-
-/// Show the shape section with style selected; with_fill: the fill row
-/// (closed shapes)
-///
-/// # Safety
-/// `props` NULL or a panel, `style` NULL or a style.
-pub unsafe extern "C" fn canvas_props_show_shape(props: *mut Props, style: *const CanvasShapeStyle,
-                                                 with_fill: Gboolean) {
-    if props.is_null() || style.is_null() {
-        return;
-    }
-    (*props).updating = TRUE;
-    (*props).style = *style;
-    (*props).style.stroke_color = canvas_props_color_name((*style).stroke_color);
-    let current = CStr::from_ptr((*props).style.stroke_color);
-    for (i, (name, _)) in COLORS.iter().enumerate() {
-        if *name == current {
-            gtk::gtk_toggle_button_set_active((*props).colors[i].cast(), TRUE);
-        }
-    }
-    for (i, (fill, _)) in FILLS.iter().enumerate() {
-        if *fill == (*style).fill {
-            gtk::gtk_toggle_button_set_active((*props).fills[i].cast(), TRUE);
-        }
-    }
-    // The nearest width (notes may hold others)
-    let sw = (*style).stroke_width;
-    let mut best = 0;
-    for i in 1..WIDTHS.len() {
-        if (WIDTHS[i].0 - sw).abs() < (WIDTHS[best].0 - sw).abs() {
-            best = i;
-        }
-    }
-    gtk::gtk_toggle_button_set_active((*props).widths[best].cast(), TRUE);
-    gtk::gtk_toggle_button_set_active((*props).styles[if (*style).rough != 0 { 0 } else { 1 }].cast(), TRUE);
-    (*props).updating = FALSE;
-
-    gtk::gtk_widget_set_visible((*props).fill_row, with_fill);
-    gtk::gtk_widget_set_visible((*props).shape_box, TRUE);
-    update_visible(props);
-}
-
-/// Hide the shape section
-///
-/// # Safety
-/// `props` NULL or a panel.
-pub unsafe extern "C" fn canvas_props_hide_shape(props: *mut Props) {
-    if props.is_null() {
-        return;
-    }
-    gtk::gtk_widget_set_visible((*props).shape_box, FALSE);
-    update_visible(props);
-}
-
-// --- Selection section: align, layers, lock, group, crop ------------------
-
-unsafe extern "C" fn on_align_clicked(btn: *mut gtk::GtkButton, data: *mut c_void) {
-    let props = data as *mut Props;
-    let op = get_int(btn.cast(), c"value");
-    if let Some(f) = (*props).cbs.on_align {
-        f(op, (*props).user_data);
-    }
-}
-
-unsafe extern "C" fn on_order_clicked(btn: *mut gtk::GtkButton, data: *mut c_void) {
-    let props = data as *mut Props;
-    let where_ = get_int(btn.cast(), c"value");
-    if let Some(f) = (*props).cbs.on_order {
-        f(where_, (*props).user_data);
-    }
-}
-
-unsafe extern "C" fn on_lock_clicked(_btn: *mut gtk::GtkButton, data: *mut c_void) {
-    let props = data as *mut Props;
-    if let Some(f) = (*props).cbs.on_lock {
-        f((*props).user_data);
-    }
-}
-
-unsafe extern "C" fn on_group_clicked(btn: *mut gtk::GtkButton, data: *mut c_void) {
-    let props = data as *mut Props;
-    let group = (get_int(btn.cast(), c"value") != 0) as Gboolean;
-    if let Some(f) = (*props).cbs.on_group {
-        f(group, (*props).user_data);
-    }
-}
-
-unsafe extern "C" fn on_crop_clicked(_btn: *mut gtk::GtkButton, data: *mut c_void) {
-    let props = data as *mut Props;
-    if let Some(f) = (*props).cbs.on_crop {
-        f((*props).user_data);
-    }
-}
-
-type Clicked = unsafe extern "C" fn(*mut gtk::GtkButton, *mut c_void);
-
-/// Icon button (lookin-<icon>); value: what it applies, given to cb
-unsafe fn action_button(props: *mut Props, icon: &CStr, tip: &CStr, value: c_int, cb: Clicked) -> *mut Widget {
-    let b = gtk::gtk_button_new();
-    gtk::gtk_button_set_child(b.cast(), icon_image_new(icon.as_ptr()));
-    gtk::gtk_widget_add_css_class(b, c"canvas-prop".as_ptr());
-    gtk::gtk_widget_set_focus_on_click(b, FALSE);
-    gtk::gtk_widget_set_focusable(b, FALSE);
-    gtk::gtk_widget_set_tooltip_text(b, gettext(tip));
-    set_int(b, c"value", value);
-    connect(b.cast(), c"clicked", cb, props.cast());
+/// Icon button (lookin-<icon>)
+fn action_button(icon: &CStr, tip: &CStr) -> gtk::Button {
+    let b = gtk::Button::new();
+    b.set_child(Some(&icon_image(icon)));
+    b.add_css_class("canvas-prop");
+    b.set_focus_on_click(false);
+    b.set_focusable(false);
+    b.set_tooltip_text(Some(&gettext(tip)));
     b
 }
 
-unsafe fn align_section(props: *mut Props) -> *mut Widget {
-    let box_ = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 2);
-    append(box_, section_title(N_(c"Align")));
-    // Horizontal ones, then vertical ones
-    for chunk in ALIGNS.chunks(3) {
+/// Runs f on the panel while it lives
+fn with(weak: &Weak<State>, f: impl FnOnce(&State)) {
+    if let Some(st) = weak.upgrade() {
+        f(&st);
+    }
+}
+
+impl CanvasProps {
+    /// A panel calling cbs
+    pub fn new(cbs: CanvasPropsCallbacks) -> CanvasProps {
+        adopt();
+        ensure_css();
+        let bx = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        bx.add_css_class("canvas-props");
+        bx.set_halign(gtk::Align::End);
+        bx.set_valign(gtk::Align::Start);
+
+        // Shape section
+        let shape_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        shape_box.append(&section_title(N_(c"Stroke")));
+        let colors = choices(&shape_box, COLORS.iter().map(|(name, tip)| (swatch_new(name), gettext(tip))));
+        let fill_row = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        fill_row.append(&section_title(N_(c"Fill")));
+        let fills = choices(&fill_row, FILLS.iter().map(|(f, tip)| (preview_new(Preview::Fill(*f)), gettext(tip))));
+        shape_box.append(&fill_row);
+        shape_box.append(&section_title(N_(c"Stroke Width")));
+        let widths = choices(&shape_box, WIDTHS.iter().map(|(w, tip)| {
+            (preview_new(Preview::Width(*w)), ctr("stroke width", &tip.to_string_lossy()).to_string_lossy().into_owned())
+        }));
+        shape_box.append(&section_title(N_(c"Style")));
+        let styles = choices(&shape_box, [(preview_new(Preview::Style(true)), tr("Hand-Drawn")),
+                                          (preview_new(Preview::Style(false)), tr("Clean"))]
+                                         .into_iter()
+                                         .map(|(w, t)| (w, t.to_string_lossy().into_owned())));
+        bx.append(&shape_box);
+
+        // Selection section: align, layers, lock, group, crop
+        let selection_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        let align_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        align_box.append(&section_title(N_(c"Align")));
+        let mut aligns = Vec::new();
+        // Horizontal ones, then vertical ones
+        for chunk in ALIGNS.chunks(3) {
+            let row = row_new();
+            for (op, icon, tip) in chunk {
+                let b = action_button(icon, tip);
+                row.append(&b);
+                aligns.push((b, *op));
+            }
+            align_box.append(&row);
+        }
+        align_box.append(&section_title(N_(c"Distribute")));
         let row = row_new();
-        for (op, icon, tip) in chunk {
-            append(row, action_button(props, icon, tip, *op, on_align_clicked));
+        let mut distributes = Vec::new();
+        for (op, icon, tip) in DISTRIBUTES {
+            let b = action_button(icon, tip);
+            row.append(&b);
+            aligns.push((b.clone(), op));
+            distributes.push(b);
         }
-        append(box_, row);
-    }
-    append(box_, section_title(N_(c"Distribute")));
-    let row = row_new();
-    for (i, (op, icon, tip)) in DISTRIBUTES.iter().enumerate() {
-        (*props).distributes[i] = action_button(props, icon, tip, *op, on_align_clicked);
-        append(row, (*props).distributes[i]);
-    }
-    append(box_, row);
-    gtk::gtk_widget_set_visible(box_, FALSE);
-    box_
-}
+        align_box.append(&row);
+        align_box.set_visible(false);
+        selection_box.append(&align_box);
 
-unsafe fn selection_section(props: *mut Props) -> *mut Widget {
-    let box_ = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 2);
-    (*props).align_box = align_section(props);
-    append(box_, (*props).align_box);
-
-    append(box_, section_title(N_(c"Layers")));
-    let mut row = row_new();
-    for (where_, icon, tip) in ORDERS {
-        append(row, action_button(props, icon, tip, where_, on_order_clicked));
-    }
-    append(box_, row);
-
-    append(box_, section_title(N_(c"Actions")));
-    row = row_new();
-    (*props).lock = action_button(props, c"canvas-lock", N_(c"Lock (Ctrl+Shift+K)"), 0, on_lock_clicked);
-    append(row, (*props).lock);
-    (*props).group = action_button(props, c"canvas-group", N_(c"Group (Ctrl+G)"), 1, on_group_clicked);
-    append(row, (*props).group);
-    (*props).ungroup = action_button(props, c"canvas-ungroup", N_(c"Ungroup (Ctrl+Shift+G)"), 0, on_group_clicked);
-    append(row, (*props).ungroup);
-    (*props).crop = action_button(props, c"canvas-crop", N_(c"Crop Picture"), 0, on_crop_clicked);
-    append(row, (*props).crop);
-    append(box_, row);
-    gtk::gtk_widget_set_visible(box_, FALSE);
-    box_
-}
-
-/// # Safety
-/// `props` NULL or a panel, `sel` NULL or a selection.
-pub unsafe extern "C" fn canvas_props_show_selection(props: *mut Props, sel: *const CanvasPropsSelection) {
-    if props.is_null() {
-        return;
-    }
-    let shown = !sel.is_null() && (*sel).selected > 0;
-    if shown {
-        for d in (*props).distributes {
-            gtk::gtk_widget_set_sensitive(d, ((*sel).movable >= 3) as Gboolean);
+        selection_box.append(&section_title(N_(c"Layers")));
+        let row = row_new();
+        let mut orders = Vec::new();
+        for (where_, icon, tip) in ORDERS {
+            let b = action_button(icon, tip);
+            row.append(&b);
+            orders.push((b, where_));
         }
-        gtk::gtk_widget_set_visible((*props).align_box, ((*sel).movable >= 2) as Gboolean);
-        let locked = (*sel).locked != 0;
-        gtk::gtk_button_set_child((*props).lock.cast(),
-                                  icon_image_new(if locked { c"canvas-unlock" } else { c"canvas-lock" }.as_ptr()));
-        let tip = if locked { tr("Unlock (Ctrl+Shift+K)") } else { tr("Lock (Ctrl+Shift+K)") };
-        gtk::gtk_widget_set_tooltip_text((*props).lock, tip.as_ptr());
-        gtk::gtk_widget_set_visible((*props).group, (*sel).groupable);
-        gtk::gtk_widget_set_visible((*props).ungroup, (*sel).grouped);
-        gtk::gtk_widget_set_visible((*props).crop, (*sel).picture);
+        selection_box.append(&row);
+
+        selection_box.append(&section_title(N_(c"Actions")));
+        let row = row_new();
+        let lock = action_button(c"canvas-lock", N_(c"Lock (Ctrl+Shift+K)"));
+        let group = action_button(c"canvas-group", N_(c"Group (Ctrl+G)"));
+        let ungroup = action_button(c"canvas-ungroup", N_(c"Ungroup (Ctrl+Shift+G)"));
+        let crop = action_button(c"canvas-crop", N_(c"Crop Picture"));
+        for b in [&lock, &group, &ungroup, &crop] {
+            row.append(b);
+        }
+        selection_box.append(&row);
+        selection_box.set_visible(false);
+        bx.append(&selection_box);
+        bx.set_visible(false);
+
+        let st = Rc::new(State { bx, shape_box, selection_box, align_box, lock, group, ungroup, crop, distributes,
+                                 fill_row, colors, fills, widths, styles, style: Cell::new(CanvasShapeStyle::default()),
+                                 updating: Cell::new(false), cbs });
+        let weak = Rc::downgrade(&st);
+        let lists = [(&st.colors, Choice::Color as fn(usize) -> Choice), (&st.fills, Choice::Fill),
+                     (&st.widths, Choice::Width), (&st.styles, Choice::Style)];
+        for (list, make) in lists {
+            for (i, b) in list.iter().enumerate() {
+                b.connect_toggled(glib::clone!(#[strong] weak, move |b| with(&weak, |st| {
+                    if b.is_active() && !st.updating.get() {
+                        on_choice_toggled(st, make(i));
+                    }
+                })));
+            }
+        }
+        for (b, op) in aligns {
+            b.connect_clicked(glib::clone!(#[strong] weak, move |_| with(&weak, |st| (st.cbs.on_align)(op))));
+        }
+        for (b, where_) in orders {
+            b.connect_clicked(glib::clone!(#[strong] weak, move |_| with(&weak, |st| (st.cbs.on_order)(where_))));
+        }
+        st.lock.connect_clicked(glib::clone!(#[strong] weak, move |_| with(&weak, |st| (st.cbs.on_lock)())));
+        st.group.connect_clicked(glib::clone!(#[strong] weak, move |_| with(&weak, |st| (st.cbs.on_group)(true))));
+        st.ungroup.connect_clicked(glib::clone!(#[strong] weak, move |_| with(&weak, |st| (st.cbs.on_group)(false))));
+        st.crop.connect_clicked(move |_| with(&weak, |st| (st.cbs.on_crop)()));
+        CanvasProps(st)
     }
-    gtk::gtk_widget_set_visible((*props).selection_box, shown as Gboolean);
-    update_visible(props);
-}
 
-/// # Safety
-/// `cbs` NULL or callbacks.
-pub unsafe extern "C" fn canvas_props_new(cbs: *const CanvasPropsCallbacks, user_data: *mut c_void) -> *mut Props {
-    adopt();
-    ensure_css();
-    let props = gl::g_malloc0(std::mem::size_of::<Props>()) as *mut Props;
-    if !cbs.is_null() {
-        (*props).cbs = *cbs;
+    /// The panel, to add over the page
+    pub fn widget(&self) -> gtk::Widget {
+        self.0.bx.clone().upcast()
     }
-    (*props).user_data = user_data;
-    canvas_props_default_style(&mut (*props).style);
 
-    (*props).box_ = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
-    gtk::gtk_widget_add_css_class((*props).box_, c"canvas-props".as_ptr());
-    gtk::gtk_widget_set_halign((*props).box_, gtk::GTK_ALIGN_END);
-    gtk::gtk_widget_set_valign((*props).box_, gtk::GTK_ALIGN_START);
-    (*props).shape_box = shape_section(props);
-    append((*props).box_, (*props).shape_box);
-    (*props).selection_box = selection_section(props);
-    append((*props).box_, (*props).selection_box);
-    gtk::gtk_widget_set_visible((*props).box_, FALSE);
-    props
-}
-
-/// # Safety
-/// `props` NULL or a panel.
-pub unsafe extern "C" fn canvas_props_get_widget(props: *mut Props) -> *mut Widget {
-    if props.is_null() {
-        null_mut()
-    } else {
-        (*props).box_
+    /// The panel shows while one of its sections does
+    fn update_visible(&self) {
+        let st = &self.0;
+        st.bx.set_visible(st.shape_box.get_visible() || st.selection_box.get_visible());
     }
-}
 
-/// # Safety
-/// `props` NULL or a panel.
-pub unsafe extern "C" fn canvas_props_free(props: *mut Props) {
-    gl::g_free(props.cast());
+    /// Show the shape section with style selected; with_fill: the fill row
+    /// (closed shapes)
+    pub fn show_shape(&self, style: &CanvasShapeStyle, with_fill: bool) {
+        let st = &self.0;
+        st.updating.set(true);
+        let mut shown = *style;
+        shown.stroke_color = canvas_props_color_name(style.stroke_color);
+        st.style.set(shown);
+        for (i, (name, _)) in COLORS.iter().enumerate() {
+            if *name == shown.stroke_color {
+                st.colors[i].set_active(true);
+            }
+        }
+        for (i, (fill, _)) in FILLS.iter().enumerate() {
+            if *fill == style.fill {
+                st.fills[i].set_active(true);
+            }
+        }
+        // The nearest width (notes may hold others)
+        let sw = style.stroke_width;
+        let mut best = 0;
+        for i in 1..WIDTHS.len() {
+            if (WIDTHS[i].0 - sw).abs() < (WIDTHS[best].0 - sw).abs() {
+                best = i;
+            }
+        }
+        st.widths[best].set_active(true);
+        st.styles[if style.rough { 0 } else { 1 }].set_active(true);
+        st.updating.set(false);
+
+        st.fill_row.set_visible(with_fill);
+        st.shape_box.set_visible(true);
+        self.update_visible();
+    }
+
+    /// Hide the shape section
+    pub fn hide_shape(&self) {
+        self.0.shape_box.set_visible(false);
+        self.update_visible();
+    }
+
+    /// The selection section for sel (None or nothing selected: hidden)
+    pub fn show_selection(&self, sel: Option<&CanvasPropsSelection>) {
+        let st = &self.0;
+        let sel = sel.filter(|s| s.selected > 0);
+        if let Some(sel) = sel {
+            for d in &st.distributes {
+                d.set_sensitive(sel.movable >= 3);
+            }
+            st.align_box.set_visible(sel.movable >= 2);
+            st.lock.set_child(Some(&icon_image(if sel.locked { c"canvas-unlock" } else { c"canvas-lock" })));
+            let tip = if sel.locked { tr("Unlock (Ctrl+Shift+K)") } else { tr("Lock (Ctrl+Shift+K)") };
+            st.lock.set_tooltip_text(Some(&tip.to_string_lossy()));
+            st.group.set_visible(sel.groupable);
+            st.ungroup.set_visible(sel.grouped);
+            st.crop.set_visible(sel.picture);
+        }
+        st.selection_box.set_visible(sel.is_some());
+        self.update_visible();
+    }
 }

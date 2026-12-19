@@ -14,8 +14,7 @@ use lookin::canvas::canvas_page_private::*;
 use lookin::canvas::canvas_props::*;
 use lookin::theme::icons::icon_image_new;
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_void, CStr};
-use std::ptr::{null, null_mut};
+use std::ffi::{c_char, c_int, CStr};
 
 pub const SUITE: Suite = Suite {
     name: "canvas_props",
@@ -45,42 +44,24 @@ fn log(s: String) {
     CALLS.with_borrow_mut(|c| c.push_str(&s));
 }
 
-unsafe extern "C" fn on_shape_style(st: *const CanvasShapeStyle, d: *mut c_void) {
-    // SAFETY: the module passes its style
-    let st = unsafe { &*st };
-    // SAFETY: a static role name
-    let color = unsafe { CStr::from_ptr(st.stroke_color) }.to_str().unwrap();
-    log(format!("style {color} {} {} {} {};", st.fill, st.stroke_width, st.rough, d as isize));
+/// Callbacks logging what they are called with, and tag
+fn cbs(tag: isize) -> CanvasPropsCallbacks {
+    CanvasPropsCallbacks {
+        on_shape_style: Box::new(move |st| {
+            log(format!("style {} {} {} {} {tag};", st.stroke_color, st.fill, st.stroke_width, st.rough as i32))
+        }),
+        on_align: Box::new(move |op| log(format!("align {op} {tag};"))),
+        on_order: Box::new(move |w| log(format!("order {w} {tag};"))),
+        on_lock: Box::new(move || log(format!("lock {tag};"))),
+        on_group: Box::new(move |group| log(format!("group {} {tag};", group as i32))),
+        on_crop: Box::new(move || log(format!("crop {tag};"))),
+    }
 }
 
-unsafe extern "C" fn on_align(op: c_int, d: *mut c_void) {
-    log(format!("align {op} {};", d as isize));
+/// The panel's widget, a reference of its own (drop it with unref())
+fn panel_of(props: &CanvasProps) -> *mut GtkWidget {
+    sink(glib::translate::ToGlibPtr::to_glib_none(&props.widget()).0)
 }
-
-unsafe extern "C" fn on_order(w: c_int, d: *mut c_void) {
-    log(format!("order {w} {};", d as isize));
-}
-
-unsafe extern "C" fn on_lock(d: *mut c_void) {
-    log(format!("lock {};", d as isize));
-}
-
-unsafe extern "C" fn on_group(group: i32, d: *mut c_void) {
-    log(format!("group {group} {};", d as isize));
-}
-
-unsafe extern "C" fn on_crop(d: *mut c_void) {
-    log(format!("crop {};", d as isize));
-}
-
-const CBS: CanvasPropsCallbacks = CanvasPropsCallbacks {
-    on_shape_style: Some(on_shape_style),
-    on_align: Some(on_align),
-    on_order: Some(on_order),
-    on_lock: Some(on_lock),
-    on_group: Some(on_group),
-    on_crop: Some(on_crop),
-};
 
 fn collect(w: *mut GtkWidget, ty: glib::ffi::GType, exact: bool, out: &mut Vec<*mut GtkWidget>) {
     // SAFETY: a live widget tree
@@ -158,33 +139,29 @@ fn parent(w: *mut GtkWidget) -> *mut GtkWidget {
     unsafe { g::gtk_widget_get_parent(w) }
 }
 
-fn style(color: &'static CStr, fill: c_int, width: c_int, rough: bool) -> CanvasShapeStyle {
-    CanvasShapeStyle { stroke_color: color.as_ptr(), fill, stroke_width: width, rough: rough.into() }
+fn style(color: &'static str, fill: c_int, width: c_int, rough: bool) -> CanvasShapeStyle {
+    CanvasShapeStyle { stroke_color: color, fill, stroke_width: width, rough }
 }
 
-fn color_name(n: Option<&CStr>) -> &'static str {
-    // SAFETY: NULL or a C string; the result is static
-    unsafe { borrowed(canvas_props_color_name(n.map_or(null(), |n| n.as_ptr()))) }.unwrap()
+fn color_name(n: Option<&str>) -> &'static str {
+    canvas_props_color_name(n.unwrap_or(""))
 }
 
 fn names() {
     if no_display() {
         return;
     }
-    let mut st = style(c"x", CANVAS_FILL_SOLID, 9, false);
-    // SAFETY: a writable style
-    unsafe { canvas_props_default_style(&mut st) };
-    // SAFETY: a static role name
-    assert_eq!(unsafe { borrowed(st.stroke_color) }, Some("fg"));
+    let st = CanvasShapeStyle::default();
+    assert_eq!(st.stroke_color, "fg");
     assert_eq!(st.fill, CANVAS_FILL_NONE);
     assert_eq!(st.stroke_width, 2);
-    assert_ne!(st.rough, 0);
-    assert_eq!(color_name(Some(c"danger")), "error");
-    assert_eq!(color_name(Some(c"muted")), "fg_subtle");
-    assert_eq!(color_name(Some(c"icon_purple")), "icon_purple");
-    assert_eq!(color_name(Some(c"success")), "success");
-    assert_eq!(color_name(Some(c"purple")), "fg");
-    assert_eq!(color_name(Some(c"")), "fg");
+    assert!(st.rough);
+    assert_eq!(color_name(Some("danger")), "error");
+    assert_eq!(color_name(Some("muted")), "fg_subtle");
+    assert_eq!(color_name(Some("icon_purple")), "icon_purple");
+    assert_eq!(color_name(Some("success")), "success");
+    assert_eq!(color_name(Some("purple")), "fg");
+    assert_eq!(color_name(Some("")), "fg");
     assert_eq!(color_name(None), "fg");
 }
 
@@ -195,8 +172,8 @@ fn shape() {
     calls_clear();
     // SAFETY: GTK started; the panel and props freed at the end
     unsafe {
-        let props = canvas_props_new(&CBS, 5 as *mut c_void);
-        let panel: *mut GtkWidget = sink(canvas_props_get_widget(props).cast());
+        let props = CanvasProps::new(cbs(5));
+        let panel = panel_of(&props);
         assert!(has_class(panel, "canvas-props"));
         assert_eq!(g::gtk_widget_get_halign(panel), g::GTK_ALIGN_END);
         assert_eq!(g::gtk_widget_get_valign(panel), g::GTK_ALIGN_START);
@@ -211,28 +188,26 @@ fn shape() {
         assert_eq!(g::gtk_widget_get_focusable(c[0]), 0);
 
         // Shown: checked as the style, no callback
-        let mut st = style(c"danger", CANVAS_FILL_SKETCH, 3, false);
-        canvas_props_show_shape(props, &st, 1);
+        let mut st = style("danger", CANVAS_FILL_SKETCH, 3, false);
+        props.show_shape(&st, true);
         assert!(visible(panel));
         assert_eq!(active(&c), "0001000 010 010 01");
         assert_eq!(calls(), "");
         // A width between two: the first nearest
-        st.stroke_color = c"muted".as_ptr();
+        st.stroke_color = "muted";
         st.stroke_width = 0;
         st.fill = CANVAS_FILL_SOLID;
-        st.rough = 1;
-        canvas_props_show_shape(props, &st, 0);
+        st.rough = true;
+        props.show_shape(&st, false);
         assert_eq!(active(&c), "0100000 001 100 10");
         let fill_row = parent(parent(c[7]));
         assert!(!visible(fill_row));
-        st.stroke_color = c"unknown".as_ptr();
+        st.stroke_color = "unknown";
         st.stroke_width = 8;
-        canvas_props_show_shape(props, &st, 1);
+        props.show_shape(&st, true);
         assert_eq!(active(&c), "1000000 001 001 10");
         assert!(visible(fill_row));
         assert_eq!(calls(), "");
-        canvas_props_show_shape(props, null(), 1);
-        canvas_props_show_shape(null_mut(), &st, 1);
 
         // The user's choices: the style shown with each change
         set_active(c[2]);
@@ -259,11 +234,10 @@ fn shape() {
         calls_clear();
 
         // Hidden: the panel too
-        canvas_props_hide_shape(props);
+        props.hide_shape();
         assert!(!visible(panel));
-        canvas_props_hide_shape(null_mut());
         unref(panel);
-        canvas_props_free(props);
+        drop(props);
     }
 }
 
@@ -301,10 +275,9 @@ fn selection() {
         return;
     }
     calls_clear();
-    // SAFETY: GTK started; the panels and props freed at the end
-    unsafe {
-        let props = canvas_props_new(&CBS, 3 as *mut c_void);
-        let panel: *mut GtkWidget = sink(canvas_props_get_widget(props).cast());
+    {
+        let props = CanvasProps::new(cbs(3));
+        let panel = panel_of(&props);
         let a = actions(panel);
         let align_box = parent(parent(a[0]));
         let lock = a[12];
@@ -312,8 +285,9 @@ fn selection() {
         assert_eq!(tooltip(a[7]).as_deref(), Some("Distribute Vertically"));
         assert_eq!(tooltip(a[9]).as_deref(), Some("Bring Forward (Ctrl+])"));
 
-        let mut sel = CanvasPropsSelection { selected: 1, movable: 1, locked: 0, groupable: 0, grouped: 0, picture: 1 };
-        canvas_props_show_selection(props, &sel);
+        let mut sel = CanvasPropsSelection { selected: 1, movable: 1, locked: false, groupable: false, grouped: false,
+                                             picture: true };
+        props.show_selection(Some(&sel));
         assert!(visible(panel));
         assert!(!visible(align_box));
         assert!(visible(a[15]));
@@ -323,8 +297,9 @@ fn selection() {
         assert_eq!(icon_of(lock), icon_named(c"canvas-lock")); // "canvas-lock-symbolic" in C
 
         // Two boxes: align, not distribute; locked; group and ungroup
-        sel = CanvasPropsSelection { selected: 3, movable: 2, locked: 1, groupable: 1, grouped: 1, picture: 0 };
-        canvas_props_show_selection(props, &sel);
+        sel = CanvasPropsSelection { selected: 3, movable: 2, locked: true, groupable: true, grouped: true,
+                                    picture: false };
+        props.show_selection(Some(&sel));
         assert!(visible(align_box));
         assert!(!sensitive(a[6]));
         assert!(!sensitive(a[7]));
@@ -334,7 +309,7 @@ fn selection() {
         assert!(visible(a[14]));
         assert!(!visible(a[15]));
         sel.movable = 3;
-        canvas_props_show_selection(props, &sel);
+        props.show_selection(Some(&sel));
         assert!(sensitive(a[6]));
 
         // The buttons
@@ -350,27 +325,24 @@ fn selection() {
         );
 
         // With a shape shown, the panel stays when the selection goes
-        let mut st = style(c"x", 0, 0, false);
-        canvas_props_default_style(&mut st);
-        canvas_props_show_shape(props, &st, 1);
+        let st = CanvasShapeStyle::default();
+        props.show_shape(&st, true);
         sel.selected = 0;
-        canvas_props_show_selection(props, &sel);
+        props.show_selection(Some(&sel));
         assert!(visible(panel));
-        canvas_props_hide_shape(props);
+        props.hide_shape();
         assert!(!visible(panel));
         sel.selected = 1;
-        canvas_props_show_selection(props, &sel);
+        props.show_selection(Some(&sel));
         assert!(visible(panel));
-        canvas_props_show_selection(props, null());
+        props.show_selection(None);
         assert!(!visible(panel));
-        canvas_props_show_selection(null_mut(), &sel);
-        assert!(canvas_props_get_widget(null_mut()).is_null());
         unref(panel);
-        canvas_props_free(props);
+        drop(props);
 
         // No callbacks: clicks do nothing
-        let props = canvas_props_new(null(), null_mut());
-        let panel: *mut GtkWidget = sink(canvas_props_get_widget(props).cast());
+        let props = CanvasProps::new(CanvasPropsCallbacks::default());
+        let panel = panel_of(&props);
         let a = actions(panel);
         for i in 0..a.len() {
             click(&a, i);
@@ -378,6 +350,6 @@ fn selection() {
         let c = choices(panel);
         set_active(c[4]);
         unref(panel);
-        canvas_props_free(props);
+        drop(props);
     }
 }

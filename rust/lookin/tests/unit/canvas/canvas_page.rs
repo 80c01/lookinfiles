@@ -21,7 +21,6 @@ use lookin::canvas::canvas_format_bar::canvas_format_bar_get_widget;
 use lookin::canvas::canvas_item::{canvas_item_edit, canvas_item_select, canvas_item_set_locked};
 use lookin::canvas::canvas_page::*;
 use lookin::canvas::canvas_page_private::*;
-use lookin::canvas::canvas_props::canvas_props_get_widget;
 use lookin::glib::{ptr_array_items, GPtrArray};
 use std::ffi::c_char;
 use std::ptr::{null, null_mut};
@@ -532,7 +531,7 @@ fn order_style() {
         assert_eq!(item(&t, 0), a);
         assert_eq!(item(&t, 1), b);
         // A style
-        let st = CanvasShapeStyle { stroke_color: c"red".as_ptr(), fill: CANVAS_FILL_SOLID, stroke_width: 3, rough: 1 };
+        let st = CanvasShapeStyle { stroke_color: "red", fill: CANVAS_FILL_SOLID, stroke_width: 3, rough: true };
         canvas_page_apply_style(a, &st);
         assert_eq!((*a).stroke_color, "red");
         assert_eq!((*a).fill_style, CANVAS_FILL_SOLID);
@@ -644,7 +643,7 @@ fn tool_props() {
         assert!(g::gtk_widget_get_cursor((*p).surface).is_null());
         // The panel: shown for a shape, hidden for a text box; the format
         // bar over the text box
-        let panel = canvas_props_get_widget((*p).props.cast());
+        let panel: *mut GtkWidget = glib::translate::ToGlibPtr::to_glib_none(&(*(*p).props).widget()).0;
         let fbar = canvas_format_bar_get_widget((*p).format_bar.cast());
         canvas_item_select(item(&t, 0));
         canvas_page_update_props(p);

@@ -75,11 +75,8 @@ pub use crate::canvas::canvas_table::{CANVAS_TABLE_COL_DELETE, CANVAS_TABLE_COL_
                                       CANVAS_TABLE_ROW_ABOVE, CANVAS_TABLE_ROW_BELOW,
                                       CANVAS_TABLE_ROW_DELETE};
 
-/// Opaque structures of the page's parts
-#[repr(C)]
-pub struct CanvasProps {
-    _private: [u8; 0],
-}
+// The page's parts
+pub use crate::canvas::canvas_props::{CanvasProps, CanvasPropsCallbacks, CanvasPropsSelection, CanvasShapeStyle};
 pub use crate::canvas::canvas_format_bar::CanvasFormatBar;
 pub use crate::canvas::canvas_table_bar::CanvasTableBar;
 #[repr(C)]
@@ -88,41 +85,6 @@ pub struct CanvasRotate {
 }
 pub use crate::canvas::canvas_history::CanvasHistory;
 pub use crate::canvas::canvas_viewport::CanvasViewport;
-
-/// CanvasShapeStyle (canvas_props.rs)
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct CanvasShapeStyle {
-    pub stroke_color: *const c_char, // palette role name (static)
-    pub fill: c_int,
-    pub stroke_width: c_int,
-    pub rough: Gboolean,
-}
-
-/// CanvasPropsCallbacks (canvas_props.rs)
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct CanvasPropsCallbacks {
-    pub on_shape_style: Option<unsafe extern "C" fn(*const CanvasShapeStyle, *mut c_void)>,
-    pub on_align: Option<unsafe extern "C" fn(c_int, *mut c_void)>,
-    pub on_order: Option<unsafe extern "C" fn(c_int, *mut c_void)>,
-    pub on_lock: Option<unsafe extern "C" fn(*mut c_void)>,
-    pub on_group: Option<unsafe extern "C" fn(Gboolean, *mut c_void)>,
-    pub on_crop: Option<unsafe extern "C" fn(*mut c_void)>,
-}
-
-/// CanvasPropsSelection (canvas_props.rs)
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct CanvasPropsSelection {
-    pub selected: c_uint,
-    pub movable: c_uint,
-    pub locked: Gboolean,
-    pub groupable: Gboolean,
-    pub grouped: Gboolean,
-    pub picture: Gboolean,
-}
-
 
 pub use crate::canvas::canvas_format_bar::CanvasFormatBarCallbacks;
 

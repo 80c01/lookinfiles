@@ -18,7 +18,6 @@ use crate::canvas::canvas_keys::{canvas_keys_attach, canvas_keys_zoom_step};
 use crate::canvas::canvas_menu::canvas_menu_attach;
 use crate::canvas::canvas_page::*;
 use crate::canvas::canvas_page_private::*;
-use crate::canvas::canvas_props::{canvas_props_default_style, canvas_props_get_widget, canvas_props_new};
 use crate::canvas::canvas_rotate::canvas_rotate_new;
 use crate::canvas::canvas_table::{canvas_table_widget_apply, canvas_table_widget_can};
 use crate::canvas::canvas_table_bar::{canvas_table_bar_get_widget, canvas_table_bar_new};
@@ -257,8 +256,7 @@ unsafe fn items_of(a: *mut GPtrArray) -> Vec<*mut CanvasItem> {
 }
 
 /// A style picked in the panel: for the next shapes, and the selected ones
-unsafe extern "C" fn on_props_shape_style(style: *const CanvasShapeStyle, udata: *mut c_void) {
-    let p = udata as *mut CanvasPage;
+unsafe fn on_props_shape_style(style: *const CanvasShapeStyle, p: *mut CanvasPage) {
     (*p).style = *style;
     if canvas_tool_draws((*p).tool) != 0 {
         return;
@@ -287,8 +285,7 @@ unsafe extern "C" fn on_toolbar_toggle_grid(enabled: Gboolean, udata: *mut c_voi
 }
 
 /// Align or distribute the selected blocks
-unsafe extern "C" fn on_props_align(op: c_int, udata: *mut c_void) {
-    let p = udata as *mut CanvasPage;
+unsafe fn on_props_align(op: c_int, p: *mut CanvasPage) {
     let a = canvas_page_selected_movable(p);
     let sel = items_of(a);
     if sel.len() >= 2 {
@@ -557,17 +554,22 @@ unsafe fn page_new(app: *mut AppData) -> *mut CanvasPage {
     let cbs = CanvasToolbarCallbacks { on_tool: Some(on_toolbar_tool), on_toggle_grid: Some(on_toolbar_toggle_grid),
                                        on_export: Some(on_toolbar_export) };
     (*p).toolbar = canvas_toolbar_new(&cbs, pd).cast();
-    let pcbs = CanvasPropsCallbacks { on_shape_style: Some(on_props_shape_style), on_align: Some(on_props_align),
-                                      on_order: Some(on_props_order), on_lock: Some(on_props_lock),
-                                      on_group: Some(on_props_group), on_crop: Some(on_props_crop) };
-    (*p).props = canvas_props_new(&pcbs, pd).cast();
+    // SAFETY (each): the page outlives its panel
+    let pcbs = CanvasPropsCallbacks {
+        on_shape_style: Box::new(move |style| unsafe { on_props_shape_style(style, p) }),
+        on_align: Box::new(move |op| unsafe { on_props_align(op, p) }),
+        on_order: Box::new(move |where_| unsafe { on_props_order(where_, pd) }),
+        on_lock: Box::new(move || unsafe { on_props_lock(pd) }),
+        on_group: Box::new(move |group| unsafe { on_props_group(group as Gboolean, pd) }),
+        on_crop: Box::new(move || unsafe { on_props_crop(pd) }),
+    };
+    (*p).props = Box::into_raw(Box::new(CanvasProps::new(pcbs)));
     let fcbs = CanvasFormatBarCallbacks { on_style: Some(on_format_style), on_preset: Some(on_format_preset),
                                           on_list: Some(on_format_list), on_indent: Some(on_format_indent),
                                           on_checkbox: Some(on_format_checkbox),
                                           on_center: Some(on_format_center) };
     (*p).format_bar = canvas_format_bar_new(&fcbs, pd).cast();
     (*p).table_bar = canvas_table_bar_new(Some(on_table_action), pd).cast();
-    canvas_props_default_style(&mut (*p).style);
 
     (*p).surface = gtk::gtk_fixed_new();
     gtk::gtk_widget_add_css_class((*p).surface, c"canvas-surface".as_ptr());
@@ -589,7 +591,7 @@ unsafe fn page_new(app: *mut AppData) -> *mut CanvasPage {
     gtk::gtk_widget_set_margin_start(bar_widget, 12);
     gtk::gtk_widget_set_margin_end(bar_widget, 12);
     gtk::gtk_overlay_add_overlay(overlay.cast(), bar_widget);
-    let props_widget = canvas_props_get_widget((*p).props.cast());
+    let props_widget = gtk4::glib::object::ObjectType::as_ptr(&(*(*p).props).widget());
     gtk::gtk_widget_set_margin_top(props_widget, 64);
     gtk::gtk_widget_set_margin_end(props_widget, 12);
     gtk::gtk_overlay_add_overlay(overlay.cast(), props_widget);
