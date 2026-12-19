@@ -16,10 +16,10 @@ use crate::core::vfs::{vfs_file_test, vfs_is_remote};
 use crate::editor::editor_defs::{EditorMoveDirection, EDITOR_MODE_ORGMODE};
 use crate::editor::editor_modes::{editor_modes_apply_mode, editor_modes_free_tab, editor_modes_update_status,
                                   editor_tab_file_text, editor_tab_label_update};
-use crate::editor::editor_notebooks::{editor_after_current_removed, editor_cleanup_notebook, editor_get_all_notebooks,
-                                      editor_move_other_pages, editor_move_tab_dedicated, editor_notebook_of_page,
-                                      editor_page_is_movable, editor_page_set_draggable, editor_split_notebook,
-                                      editor_tab_notebook, editor_target_notebook, editor_update_panel_visibilities};
+use crate::editor::editor_notebooks::{after_current_removed, cleanup_notebook, editor_get_all_notebooks,
+                                      editor_move_other_pages, editor_move_tab_dedicated, editor_page_is_movable,
+                                      editor_update_panel_visibilities, nbk, notebook_of_page, page_set_draggable,
+                                      split_notebook, tab_notebook, target_notebook, wid};
 use crate::editor::editor_remote::editor_remote_open;
 use crate::editor::editor_tab_menu::editor_tab_label_connect;
 use crate::editor::editor_view::{editor_view_active, editor_view_build, editor_view_release, editor_view_twin};
@@ -43,6 +43,7 @@ use crate::widgets::minimap::{minimap_update_visibility, minimap_view_enabled, m
 use gtk4::ffi as gtk;
 use gtk4::ffi::{GtkNotebook, GtkTextBuffer, GtkWidget};
 use gtk4::glib::translate::IntoGlibPtr;
+use gtk4::prelude::ObjectType as _;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
@@ -165,7 +166,7 @@ unsafe fn show_target_panel(app: *mut AppData) {
 /// Switch to t, an open tab (its panel shown, focused)
 unsafe fn switch_to(app: *mut AppData, t: *mut EditorTab) -> *mut EditorTab {
     let t = editor_view_active(t); // split: the view in use
-    let t_nb = editor_tab_notebook(app, t);
+    let t_nb = tab_notebook(app, t).map_or(null_mut(), |n| n.as_ptr());
     if t_nb.cast() != (*app).notebook {
         show_box(app, (*app).editor_box, false);
     } else {
@@ -331,7 +332,7 @@ pub unsafe extern "C" fn editor_open_dedicated(app: *mut AppData, name: *const c
     if tab.is_null() {
         return null_mut(); // media, too large, unreadable: previewed only
     }
-    if editor_tab_notebook(app, tab).cast() == (*app).notebook {
+    if tab_notebook(app, tab).is_some_and(|n| n.as_ptr().cast::<GtkWidget>() == (*app).notebook) {
         editor_move_tab_dedicated(app, tab);
     }
     if !keep_focus.is_null() {
@@ -390,7 +391,9 @@ unsafe fn editor_tab_add_page(app: *mut AppData, tab: *mut EditorTab, target_nb:
     editor_tab_label_connect(tab);
 
     let page = gtk::gtk_notebook_append_page(target_nb, (*tab).container, (*tab).tab_label);
-    editor_page_set_draggable(target_nb, (*tab).container);
+    if let (Some(n), Some(c)) = (nbk(target_nb), wid((*tab).container)) {
+        page_set_draggable(&n, &c);
+    }
     gobject::g_object_ref((*tab).container.cast());
     gobject::g_object_ref((*tab).tab_label.cast());
     gtk::gtk_notebook_set_current_page(target_nb, page);
@@ -454,7 +457,7 @@ pub unsafe extern "C" fn editor_open_text_file(app: *mut AppData, name: *const c
         return;
     }
 
-    let target_nb = editor_target_notebook(app);
+    let target_nb = target_notebook(app).map_or(null_mut(), |n| n.as_ptr());
     if target_nb.is_null() {
         return;
     }
@@ -509,7 +512,7 @@ pub unsafe extern "C" fn editor_open_text_file(app: *mut AppData, name: *const c
 /// a NUL) allocated with g_malloc, taken.
 pub unsafe extern "C" fn editor_open_contents(app: *mut AppData, name: *const c_char, full: *const c_char,
                                               mut contents: *mut c_char, mut len: usize) {
-    let target_nb = editor_target_notebook(app);
+    let target_nb = target_notebook(app).map_or(null_mut(), |n| n.as_ptr());
     if target_nb.is_null() {
         glib::g_free(contents.cast());
         return;
@@ -588,7 +591,7 @@ pub unsafe extern "C" fn editor_open_buffer(app: *mut AppData, name: *const c_ch
     if app.is_null() || name.is_null() {
         return null_mut();
     }
-    let target_nb = editor_target_notebook(app);
+    let target_nb = target_notebook(app).map_or(null_mut(), |n| n.as_ptr());
     if target_nb.is_null() {
         return null_mut();
     }
@@ -680,10 +683,10 @@ pub unsafe extern "C" fn editor_split_tab(app: *mut AppData, tab: *mut EditorTab
         return;
     }
     // The preview notebook does not split: the dedicated panel does
-    if editor_tab_notebook(app, tab).cast() == (*app).notebook {
+    if tab_notebook(app, tab).is_some_and(|n| n.as_ptr().cast::<GtkWidget>() == (*app).notebook) {
         editor_move_tab_dedicated(app, tab);
     }
-    let nb = editor_tab_notebook(app, tab);
+    let nb = tab_notebook(app, tab).map_or(null_mut(), |n| n.as_ptr());
     if nb.is_null() || nb.cast() == (*app).notebook {
         return;
     }
@@ -696,9 +699,8 @@ pub unsafe extern "C" fn editor_split_tab(app: *mut AppData, tab: *mut EditorTab
     } else {
         PANE_ZONE_RIGHT
     };
-    let new_nb = editor_split_notebook(app, nb, side);
-    if !new_nb.is_null() {
-        editor_add_view(app, tab, new_nb.cast());
+    if let Some(new_nb) = nbk(nb).and_then(|nb| split_notebook(app, &nb, side)) {
+        editor_add_view(app, tab, new_nb.as_ptr());
     }
 }
 
@@ -972,14 +974,16 @@ pub unsafe extern "C" fn editor_close_tab(app: *mut AppData, tab: *mut EditorTab
     // The focus goes back to the pane used before this tab
     let focus_back = focus_route_return_target(app, (*tab).container);
 
-    let nb_widget: *mut GtkWidget = if !(*tab).nb.is_null() { (*tab).nb } else { editor_target_notebook(app).cast() };
+    let nb_widget: *mut GtkWidget = if !(*tab).nb.is_null() { (*tab).nb } else { target_notebook(app).map_or(null_mut(), |n| n.as_ptr()).cast() };
     let nb: *mut GtkNotebook = nb_widget.cast();
     if !nb.is_null() {
         let page_idx = gtk::gtk_notebook_page_num(nb, (*tab).container);
         if page_idx >= 0 {
             let was_current = (gtk::gtk_notebook_get_current_page(nb) == page_idx) as Gboolean;
             gtk::gtk_notebook_remove_page(nb, page_idx);
-            editor_after_current_removed(app, nb, was_current);
+            if let Some(n) = nbk(nb) {
+                after_current_removed(app, &n, was_current != FALSE);
+            }
         }
     }
 
@@ -989,7 +993,9 @@ pub unsafe extern "C" fn editor_close_tab(app: *mut AppData, tab: *mut EditorTab
     }
 
     if !nb_widget.is_null() && nb_widget != (*app).notebook && gtk::gtk_notebook_get_n_pages(nb) == 0 {
-        editor_cleanup_notebook(app, nb_widget);
+        if let Some(w) = wid(nb_widget) {
+            cleanup_notebook(app, &w);
+        }
     }
 
     editor_update_panel_visibilities(app);
@@ -1039,7 +1045,7 @@ pub unsafe extern "C" fn editor_close_page(app: *mut AppData, page: c_int) {
     if app.is_null() || page < 0 {
         return;
     }
-    let nb = editor_target_notebook(app);
+    let nb = target_notebook(app).map_or(null_mut(), |n| n.as_ptr());
     if nb.is_null() {
         return;
     }
@@ -1124,7 +1130,9 @@ pub unsafe extern "C" fn editor_attach_tabs(app: *mut AppData, editors: *mut gli
         for i in 0..(*nbs).len {
             let nb = *(*nbs).pdata.add(i as usize) as *mut GtkWidget;
             if gtk::gtk_notebook_get_n_pages(nb.cast()) == 0 {
-                editor_cleanup_notebook(app, nb);
+                if let Some(w) = wid(nb) {
+                    cleanup_notebook(app, &w);
+                }
             }
         }
         glib::g_ptr_array_unref(nbs);
@@ -1144,7 +1152,9 @@ pub unsafe extern "C" fn editor_attach_tabs(app: *mut AppData, editors: *mut gli
         {
             let nb: *mut GtkNotebook = (*app).notebook.cast();
             gtk::gtk_notebook_append_page(nb, (*tab).container, (*tab).tab_label);
-            editor_page_set_draggable(nb, (*tab).container);
+            if let (Some(n), Some(c)) = (nbk(nb), wid((*tab).container)) {
+                page_set_draggable(&n, &c);
+            }
         }
         if !tab.is_null() {
             minimap_view_update_visibility((*tab).minimap);
@@ -1294,7 +1304,7 @@ pub unsafe extern "C" fn editor_set_dedicated(app: *mut AppData, dedicated: Gboo
     // Canvas, terminal and video tabs go with them
     editor_move_other_pages(app, dedicated);
 
-    let keep_nb = if keep_page.is_null() { null_mut() } else { editor_notebook_of_page(keep_page) };
+    let keep_nb = wid(keep_page).and_then(|p| notebook_of_page(&p)).map_or(null_mut(), |n| n.as_ptr());
     if !keep_nb.is_null() {
         let page = gtk::gtk_notebook_page_num(keep_nb, keep_page);
         if page >= 0 {

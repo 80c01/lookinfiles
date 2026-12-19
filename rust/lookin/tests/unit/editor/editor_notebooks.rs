@@ -22,7 +22,8 @@ use gtk4::ffi::{GtkNotebook, GtkWidget};
 use lookin::core::app_events::{app_events_subscribe, app_layout_held, app_layout_release, APP_EVENT_CHROME_CHANGED,
                                APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT};
 use lookin::core::app_types::{AppData, EditorTab};
-use lookin::editor::editor_defs::{EDITOR_MOVE_DOWN, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT, EDITOR_MOVE_UP};
+use gtk4::prelude::*;
+use lookin::editor::editor_defs::{EditorMoveDirection, EDITOR_MOVE_DOWN, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT, EDITOR_MOVE_UP};
 use lookin::editor::editor_notebooks::*;
 use lookin::git::git_tab::{git_tab_init, git_tab_page};
 use std::cell::{Cell, RefCell};
@@ -315,6 +316,62 @@ fn focus(w: &World) -> *mut GtkWidget {
 
 fn nbw<T>(nb: *mut T) -> *mut GtkWidget {
     nb.cast()
+}
+
+// The calls of the safe API (gtk4 widgets) with the raw widgets of the
+// cases: a plain reference taken, a floating widget left floating
+
+fn w_of<T>(p: *mut T) -> Option<gtk4::Widget> {
+    // SAFETY: NULL or a live widget of the case
+    (!p.is_null()).then(|| unsafe { glib::translate::from_glib_full(glib::gobject_ffi::g_object_ref(p.cast()) as *mut GtkWidget) })
+}
+
+fn nb_of<T>(p: *mut T) -> Option<gtk4::Notebook> {
+    w_of(p).and_then(|w| w.downcast().ok())
+}
+
+fn raw_nb(nb: Option<gtk4::Notebook>) -> *mut GtkNotebook {
+    nb.map_or(null_mut(), |n| n.as_ptr())
+}
+
+fn editor_page_set_draggable(nb: *mut GtkNotebook, child: *mut GtkWidget) {
+    page_set_draggable(&nb_of(nb).unwrap(), &w_of(child).unwrap());
+}
+
+fn editor_notebook_of_page(child: *mut GtkWidget) -> *mut GtkNotebook {
+    raw_nb(w_of(child).and_then(|c| notebook_of_page(&c)))
+}
+
+fn editor_target_notebook(app: *mut AppData) -> *mut GtkNotebook {
+    // SAFETY: NULL or the case's app
+    raw_nb(unsafe { target_notebook(app) })
+}
+
+fn editor_tab_notebook(app: *mut AppData, tab: *mut EditorTab) -> *mut GtkNotebook {
+    // SAFETY: the case's app, NULL or one of its tabs
+    raw_nb(unsafe { tab_notebook(app, tab) })
+}
+
+fn editor_split_notebook(app: *mut AppData, nb: *mut GtkNotebook, side: c_int) -> *mut GtkWidget {
+    // SAFETY: the case's app
+    nbw(raw_nb(nb_of(nb).and_then(|nb| unsafe { split_notebook(app, &nb, side) })))
+}
+
+fn editor_cleanup_notebook(app: *mut AppData, nb: *mut GtkWidget) {
+    if let Some(nb) = w_of(nb) {
+        // SAFETY: NULL or the case's app
+        unsafe { cleanup_notebook(app, &nb) };
+    }
+}
+
+fn editor_after_current_removed(app: *mut AppData, nb: *mut GtkNotebook, was_current: c_int) {
+    // SAFETY: the case's app
+    unsafe { after_current_removed(app, &nb_of(nb).unwrap(), was_current != 0) };
+}
+
+fn editor_neighbor_notebook(app: *mut AppData, nb: *mut GtkNotebook, dir: EditorMoveDirection) -> *mut GtkWidget {
+    // SAFETY: the case's app
+    nbw(raw_nb(nb_of(nb).and_then(|nb| unsafe { neighbor_notebook(app, &nb, dir) })))
 }
 
 fn current(nb: *mut GtkWidget) -> c_int {

@@ -6,7 +6,7 @@
 use crate::preview::diff_tab::{diff_tab_open_files, diff_tab_open_head, diff_tab_open_texts, diff_tab_select_for_compare,
                             diff_tab_selected_for_compare};
 use crate::editor::editor::{editor_close_tab, editor_preview_paused, editor_set_preview_paused, editor_set_tab_mode, editor_split_tab, editor_tab_updates_preview, editor_toggle_line_numbers, EditorPageCloseFunc};
-use crate::editor::editor_notebooks::{editor_move_page_direction, editor_move_tab_direction, editor_neighbor_notebook, editor_notebook_of_page, editor_tab_notebook};
+use crate::editor::editor_notebooks::{editor_move_page_direction, editor_move_tab_direction, nbk, neighbor_notebook, notebook_of_page, tab_notebook, wid};
 use crate::editor::editor_modes::{editor_mode_get_wrap, editor_mode_toggle_wrap};
 use crate::core::app_types::{AppData, EditorTab};
 use crate::core::path_copy::{path_copy, path_copy_has_relative};
@@ -213,7 +213,7 @@ unsafe fn notebook_can_move_tab(app: *mut AppData, cur_nb: *mut GtkNotebook, dir
     if cur_nb.cast::<GtkWidget>() == (*app).notebook {
         return dir != to_preview;
     }
-    if dir == to_preview || !editor_neighbor_notebook(app, cur_nb, dir).is_null() {
+    if dir == to_preview || nbk(cur_nb).and_then(|nb| neighbor_notebook(app, &nb, dir)).is_some() {
         return true;
     }
     // Otherwise the move splits the notebook, which needs another tab to stay
@@ -287,7 +287,7 @@ pub unsafe fn editor_tab_show_context_menu(app: *mut AppData, tab: *mut EditorTa
     let m = TabMenu { bx, popover, app, tab };
 
     // Only the moves that would do something
-    let cur_nb = editor_tab_notebook(app, tab);
+    let cur_nb = tab_notebook(app, tab).map_or(null_mut(), |n| n.as_ptr());
     let mut any_move = false;
     for (i, &(_, key, dir, action)) in TAB_MOVES.iter().enumerate() {
         if !notebook_can_move_tab(app, cur_nb, dir) {
@@ -509,7 +509,7 @@ pub unsafe fn editor_page_show_context_menu_extra(app: *mut AppData, child: *mut
     }
 
     // Only the moves that would do something (none in the terminal panel)
-    let cur_nb = editor_notebook_of_page(child);
+    let cur_nb = wid(child).and_then(|c| notebook_of_page(&c)).map_or(null_mut(), |n| n.as_ptr());
     let movable = !cur_nb.is_null()
         && (cur_nb.cast::<GtkWidget>() == (*app).notebook
             || (!(*app).editor_box.is_null() && borrow_c(cur_nb.cast()).is_ancestor(&*borrow_c((*app).editor_box))));
