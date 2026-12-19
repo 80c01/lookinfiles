@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	15748	27184	5227	0	0	247
+# total	15727	27155	5223	0	0	246
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -249,7 +249,6 @@ rust/lookin/src/notes/notes_actions.rs	31	94	16	0	0	0
 rust/lookin/src/notes/notes_dialogs.rs	20	84	8	0	0	1
 rust/lookin/src/notes/notes_search.rs	6	26	5	0	0	0
 rust/lookin/src/office/doc_pages.rs	38	51	10	0	0	1
-rust/lookin/src/office/slide_render.rs	25	30	4	0	0	1
 rust/lookin/src/org/org_doc.rs	63	160	41	0	0	0
 rust/lookin/src/org/org_fold.rs	7	18	5	0	0	0
 rust/lookin/src/org/org_render.rs	7	20	2	0	0	0
@@ -265,7 +264,7 @@ rust/lookin/src/preview/preview_busy.rs	21	56	18	0	0	1
 rust/lookin/src/preview/preview_doc.rs	48	135	39	0	0	0
 rust/lookin/src/preview/preview_doc_table.rs	17	23	12	0	0	0
 rust/lookin/src/preview/preview_doc_view.rs	15	43	4	0	0	1
-rust/lookin/src/preview/preview_doc_writer.rs	45	13	0	0	0	0
+rust/lookin/src/preview/preview_doc_writer.rs	49	14	0	0	0	0
 rust/lookin/src/preview/preview_folding.rs	20	57	10	0	0	1
 rust/lookin/src/preview/preview_formats.rs	42	111	0	0	0	0
 rust/lookin/src/preview/preview_formats_docs.rs	29	127	0	0	0	0

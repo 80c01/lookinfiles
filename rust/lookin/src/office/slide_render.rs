@@ -3,17 +3,19 @@
 //! filled by the readers) and its drawing with cairo and Pango into a
 //! picture per slide, and the preview of a deck.
 
-use crate::formats::png_encode::png_encode_xrgb32;
+#![forbid(unsafe_code)]
+
+use crate::formats::png_encode::{png_encode_xrgb32, PNG_ENCODE_FAST};
 use crate::gettext::tr;
-use crate::glib::{self, Gboolean};
-use crate::preview::preview_doc::{
-    preview_doc_add_pixels, preview_doc_add_span, preview_doc_append, preview_doc_append_len, preview_doc_note, preview_doc_offset, preview_doc_title,
-    OwnedDoc,
-};
+use crate::glib;
+use crate::preview::preview_doc::OwnedDoc;
+use gtk4::cairo;
+use gtk4::gdk_pixbuf;
+use gtk4::pango;
+use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::null_mut;
+use std::ffi::{c_int, c_uint, CStr};
 
 pub const SLIDE_NO_COLOR: u32 = 0xFFFF_FFFF;
 
@@ -33,7 +35,6 @@ const DEFAULT_FONT: &CStr = c"sans"; // fallback family of Pango
 const ROUND_RECT_RATIO: f64 = 0.1667;
 const NO_COLOR: u32 = 0xFFFF_FFFF; // SLIDE_NO_COLOR
 const IMAGE_ZOOM_MAX: f64 = 3.0; // PREVIEW_DOC_IMAGE_ZOOM_MAX
-use crate::formats::png_encode::PNG_ENCODE_FAST;
 
 const ALIGN_CENTER: c_int = 1; // SlideAlign
 const ALIGN_RIGHT: c_int = 2;
@@ -69,24 +70,7 @@ const STYLE_DIM: c_int = 2; // PreviewStyle
 const STYLE_SECTION: c_int = 3;
 const STYLE_ITALIC: c_int = 5;
 
-const PANGO_SCALE: f64 = gtk4::pango::ffi::PANGO_SCALE as f64;
-use gtk4::pango::ffi::PANGO_WRAP_WORD_CHAR as WRAP_WORD_CHAR;
-use gtk4::pango::ffi::PANGO_ALIGN_LEFT;
-use gtk4::pango::ffi::PANGO_ALIGN_CENTER;
-use gtk4::pango::ffi::PANGO_ALIGN_RIGHT;
-use gtk4::pango::ffi::PANGO_TAB_LEFT;
-use gtk4::pango::ffi::PANGO_WEIGHT_NORMAL as WEIGHT_NORMAL;
-use gtk4::pango::ffi::PANGO_WEIGHT_BOLD as WEIGHT_BOLD;
-use gtk4::pango::ffi::PANGO_STYLE_NORMAL as STYLE_NORMAL;
-use gtk4::pango::ffi::PANGO_STYLE_ITALIC;
-use gtk4::pango::ffi::PANGO_UNDERLINE_SINGLE as UNDERLINE_SINGLE;
-const FORMAT_ARGB32: c_int = 0;
-const CAIRO_STATUS_SUCCESS: c_int = 0;
-use gtk4::cairo::ffi::FILTER_GOOD;
-use gtk4::cairo::ffi::EXTEND_REPEAT;
-
-type Ptr = *mut c_void;
-type DestroyFunc = unsafe extern "C" fn(*mut c_void);
+const PANGO_SCALE: f64 = pango::SCALE as f64;
 
 /// A step of a custom outline (SlidePathOp and its points)
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -210,101 +194,6 @@ pub struct SlideDeck {
     pub height: f64,
     pub font: Option<Vec<u8>>,
     pub slides: Vec<Slide>,
-}
-
-/// PangoAttribute
-#[repr(C)]
-struct Attribute {
-    klass: *const c_void,
-    start_index: c_uint,
-    end_index: c_uint,
-}
-
-extern "C" {
-    fn pango_attr_list_new() -> Ptr;
-    fn pango_attr_list_insert(list: Ptr, attr: *mut Attribute);
-    fn pango_attr_list_unref(list: Ptr);
-    fn pango_attr_foreground_new(r: u16, g: u16, b: u16) -> *mut Attribute;
-    fn pango_attr_rise_new(rise: c_int) -> *mut Attribute;
-    fn pango_attr_font_desc_new(desc: Ptr) -> *mut Attribute;
-    fn pango_attr_underline_new(underline: c_int) -> *mut Attribute;
-    fn pango_attr_strikethrough_new(strike: Gboolean) -> *mut Attribute;
-    fn pango_font_description_new() -> Ptr;
-    fn pango_font_description_free(desc: Ptr);
-    fn pango_font_description_set_family(desc: Ptr, family: *const c_char);
-    fn pango_font_description_set_absolute_size(desc: Ptr, size: f64);
-    fn pango_font_description_set_weight(desc: Ptr, weight: c_int);
-    fn pango_font_description_set_style(desc: Ptr, style: c_int);
-    fn pango_layout_set_font_description(layout: Ptr, desc: Ptr);
-    fn pango_layout_set_text(layout: Ptr, text: *const c_char, len: c_int);
-    fn pango_layout_set_attributes(layout: Ptr, attrs: Ptr);
-    fn pango_layout_set_tabs(layout: Ptr, tabs: Ptr);
-    fn pango_layout_set_width(layout: Ptr, width: c_int);
-    fn pango_layout_set_wrap(layout: Ptr, wrap: c_int);
-    fn pango_layout_set_indent(layout: Ptr, indent: c_int);
-    fn pango_layout_set_alignment(layout: Ptr, align: c_int);
-    fn pango_layout_set_justify(layout: Ptr, justify: Gboolean);
-    fn pango_layout_set_line_spacing(layout: Ptr, factor: f32);
-    fn pango_layout_get_pixel_size(layout: Ptr, width: *mut c_int, height: *mut c_int);
-    fn pango_tab_array_new_with_positions(size: c_int, pixels: Gboolean, first_alignment: c_int, first_position: c_int, ...) -> Ptr;
-    fn pango_tab_array_free(tabs: Ptr);
-    fn pango_cairo_create_layout(cr: Ptr) -> Ptr;
-    fn pango_cairo_show_layout(cr: Ptr, layout: Ptr);
-    fn cairo_image_surface_create(format: c_int, width: c_int, height: c_int) -> Ptr;
-    fn cairo_image_surface_get_data(surface: Ptr) -> *mut u8;
-    fn cairo_image_surface_get_stride(surface: Ptr) -> c_int;
-    fn cairo_image_surface_get_width(surface: Ptr) -> c_int;
-    fn cairo_image_surface_get_height(surface: Ptr) -> c_int;
-    fn cairo_surface_status(surface: Ptr) -> c_int;
-    fn cairo_surface_mark_dirty(surface: Ptr);
-    fn cairo_surface_flush(surface: Ptr);
-    fn cairo_surface_reference(surface: Ptr) -> Ptr;
-    fn cairo_surface_destroy(surface: Ptr);
-    fn cairo_create(surface: Ptr) -> Ptr;
-    fn cairo_destroy(cr: Ptr);
-    fn cairo_save(cr: Ptr);
-    fn cairo_restore(cr: Ptr);
-    fn cairo_translate(cr: Ptr, x: f64, y: f64);
-    fn cairo_scale(cr: Ptr, x: f64, y: f64);
-    fn cairo_rotate(cr: Ptr, angle: f64);
-    fn cairo_set_source_rgb(cr: Ptr, r: f64, g: f64, b: f64);
-    fn cairo_set_source_rgba(cr: Ptr, r: f64, g: f64, b: f64, a: f64);
-    fn cairo_set_source_surface(cr: Ptr, surface: Ptr, x: f64, y: f64);
-    fn cairo_set_source(cr: Ptr, pattern: Ptr);
-    fn cairo_get_source(cr: Ptr) -> Ptr;
-    fn cairo_pattern_create_linear(x0: f64, y0: f64, x1: f64, y1: f64) -> Ptr;
-    fn cairo_pattern_add_color_stop_rgb(pattern: Ptr, offset: f64, r: f64, g: f64, b: f64);
-    fn cairo_pattern_destroy(pattern: Ptr);
-    fn cairo_pattern_set_filter(pattern: Ptr, filter: c_int);
-    fn cairo_pattern_set_extend(pattern: Ptr, extend: c_int);
-    fn cairo_paint(cr: Ptr);
-    fn cairo_paint_with_alpha(cr: Ptr, alpha: f64);
-    fn cairo_move_to(cr: Ptr, x: f64, y: f64);
-    fn cairo_line_to(cr: Ptr, x: f64, y: f64);
-    fn cairo_curve_to(cr: Ptr, x1: f64, y1: f64, x2: f64, y2: f64, x3: f64, y3: f64);
-    fn cairo_arc(cr: Ptr, xc: f64, yc: f64, radius: f64, angle1: f64, angle2: f64);
-    fn cairo_new_sub_path(cr: Ptr);
-    fn cairo_close_path(cr: Ptr);
-    fn cairo_rectangle(cr: Ptr, x: f64, y: f64, w: f64, h: f64);
-    fn cairo_clip(cr: Ptr);
-    fn cairo_fill(cr: Ptr);
-    fn cairo_stroke(cr: Ptr);
-    fn cairo_set_line_width(cr: Ptr, width: f64);
-    fn cairo_set_dash(cr: Ptr, dashes: *const f64, n: c_int, offset: f64);
-    fn cairo_user_to_device_distance(cr: Ptr, dx: *mut f64, dy: *mut f64);
-    fn gdk_pixbuf_loader_new() -> Ptr;
-    fn gdk_pixbuf_loader_set_size(loader: Ptr, width: c_int, height: c_int);
-    fn gdk_pixbuf_loader_write(loader: Ptr, buf: *const u8, count: usize, error: *mut Ptr) -> Gboolean;
-    fn gdk_pixbuf_loader_close(loader: Ptr, error: *mut Ptr) -> Gboolean;
-    fn gdk_pixbuf_loader_get_pixbuf(loader: Ptr) -> Ptr;
-    fn gdk_pixbuf_get_width(pix: Ptr) -> c_int;
-    fn gdk_pixbuf_get_height(pix: Ptr) -> c_int;
-    fn gdk_pixbuf_get_n_channels(pix: Ptr) -> c_int;
-    fn gdk_pixbuf_get_rowstride(pix: Ptr) -> c_int;
-    fn gdk_pixbuf_get_has_alpha(pix: Ptr) -> Gboolean;
-    fn gdk_pixbuf_read_pixels(pix: Ptr) -> *const u8;
-    fn g_bytes_get_data(bytes: Ptr, size: *mut usize) -> *const c_void;
-    fn g_bytes_new_with_free_func(data: *const c_void, size: usize, free_func: Option<DestroyFunc>, user_data: Ptr) -> Ptr;
 }
 
 /// MAX() and MIN() of glib.h: the second when the comparison fails (NaN)
@@ -483,190 +372,165 @@ fn append_paragraphs_text(out: &mut Vec<u8>, paragraphs: &[SlideParagraph]) {
 }
 
 // ---- Drawing ----
+//
+// cairo latches its errors in the context (a failed fill or paint leaves it
+// in error, every later call does nothing): the results are not checked,
+// as the C did not check them.
 
 fn rgb_parts(rgb: u32) -> (f64, f64, f64) {
     (((rgb >> 16) & 0xFF) as f64 / 255.0, ((rgb >> 8) & 0xFF) as f64 / 255.0, (rgb & 0xFF) as f64 / 255.0)
 }
 
-unsafe fn set_color(cr: Ptr, rgb: u32) {
+fn set_color(cr: &cairo::Context, rgb: u32) {
     let (r, g, b) = rgb_parts(rgb);
-    cairo_set_source_rgb(cr, r, g, b);
+    cr.set_source_rgb(r, g, b);
 }
 
 /// Linear gradient over the box (x, y, w, h), angle in degrees
 #[allow(clippy::too_many_arguments)]
-unsafe fn set_gradient(cr: Ptr, from: u32, to: u32, angle: f64, x: f64, y: f64, w: f64, h: f64) {
+fn set_gradient(cr: &cairo::Context, from: u32, to: u32, angle: f64, x: f64, y: f64, w: f64, h: f64) {
     let a = angle * std::f64::consts::PI / 180.0;
     let (cx, cy) = (x + w / 2.0, y + h / 2.0);
     let (dx, dy) = (a.cos() * w / 2.0, a.sin() * h / 2.0);
-    let pat = cairo_pattern_create_linear(cx - dx, cy - dy, cx + dx, cy + dy);
+    let pat = cairo::LinearGradient::new(cx - dx, cy - dy, cx + dx, cy + dy);
     let (r, g, b) = rgb_parts(from);
-    cairo_pattern_add_color_stop_rgb(pat, 0.0, r, g, b);
+    pat.add_color_stop_rgb(0.0, r, g, b);
     let (r, g, b) = rgb_parts(to);
-    cairo_pattern_add_color_stop_rgb(pat, 1.0, r, g, b);
-    cairo_set_source(cr, pat);
-    cairo_pattern_destroy(pat);
+    pat.add_color_stop_rgb(1.0, r, g, b);
+    let _ = cr.set_source(&pat);
 }
 
 thread_local! {
     /// The pictures decoded while slide_deck_preview() draws a deck, on this
-    /// thread ((GBytes*, w, h) -> cairo_surface_t*): a background or a logo
-    /// on every slide is decoded once. None outside slide_deck_preview().
-    static PICTURE_CACHE: RefCell<Option<HashMap<(usize, c_int, c_int), usize>>> = const { RefCell::new(None) };
-}
-
-struct WantSize {
-    w: c_int, // pixels the picture is drawn at, 0: its own size
-    h: c_int,
-}
-
-/// Decode at most at the size drawn: JPEG then scales while decoding (much
-/// faster), and fewer pixels are converted
-unsafe extern "C" fn on_size_prepared(loader: Ptr, w: c_int, h: c_int, data: Ptr) {
-    let want = &*(data as *const WantSize);
-    let nw = if want.w > 0 && want.w < w { want.w } else { w };
-    let nh = if want.h > 0 && want.h < h { want.h } else { h };
-    if nw != w || nh != h {
-        gdk_pixbuf_loader_set_size(loader, nw, nh);
-    }
+    /// thread ((bytes, w, h) -> surface): a background or a logo on every
+    /// slide is decoded once. None outside slide_deck_preview().
+    static PICTURE_CACHE: RefCell<Option<HashMap<(usize, c_int, c_int), cairo::ImageSurface>>> = const { RefCell::new(None) };
 }
 
 /// Cairo surface of an encoded picture (premultiplied ARGB) for drawing it
-/// want_w x want_h pixels (decoded no larger; 0: its own size), NULL if the
-/// format cannot be decoded. New reference.
-unsafe fn picture_surface(picture: &::glib::Bytes, want_w: c_int, want_h: c_int) -> Ptr {
-    let data: *mut ::glib::ffi::GBytes = ::glib::translate::ToGlibPtr::to_glib_none(picture).0;
-    let data: Ptr = data.cast();
-    let key = (data as usize, want_w, want_h);
-    let cached = PICTURE_CACHE.with(|c| c.borrow().as_ref().and_then(|m| m.get(&key).copied()));
-    if let Some(s) = cached {
-        return cairo_surface_reference(s as Ptr);
+/// want_w x want_h pixels (decoded no larger; 0: its own size), None if the
+/// format cannot be decoded
+fn picture_surface(picture: &gtk4::glib::Bytes, want_w: c_int, want_h: c_int) -> Option<cairo::ImageSurface> {
+    let bytes: &[u8] = picture;
+    let key = (bytes.as_ptr() as usize, want_w, want_h);
+    let cached = PICTURE_CACHE.with_borrow(|c| c.as_ref().and_then(|m| m.get(&key).cloned()));
+    if cached.is_some() {
+        return cached;
     }
-    let want = WantSize { w: want_w, h: want_h };
-    let loader = gdk_pixbuf_loader_new();
-    let handler: unsafe extern "C" fn(Ptr, c_int, c_int, Ptr) = on_size_prepared;
-    // SAFETY of the transmute: GCallback is the generic handler type; the
-    // signal calls it with its own arguments
-    let callback: unsafe extern "C" fn() = std::mem::transmute(handler);
-    ::glib::gobject_ffi::g_signal_connect_data(loader.cast(), c"size-prepared".as_ptr(), Some(callback), &want as *const WantSize as Ptr, None, 0);
-    let mut len = 0usize;
-    let bytes = g_bytes_get_data(data, &mut len);
-    let ok = gdk_pixbuf_loader_write(loader, bytes.cast(), len, null_mut()) != 0;
-    let ok = gdk_pixbuf_loader_close(loader, null_mut()) != 0 && ok;
-    let pix = if ok { gdk_pixbuf_loader_get_pixbuf(loader) } else { null_mut() };
-    let mut surface = null_mut();
-    if !pix.is_null() {
-        let (w, h) = (gdk_pixbuf_get_width(pix), gdk_pixbuf_get_height(pix));
-        let n = gdk_pixbuf_get_n_channels(pix) as usize;
-        let stride = gdk_pixbuf_get_rowstride(pix) as usize;
-        let alpha = gdk_pixbuf_get_has_alpha(pix) != 0;
-        let src = gdk_pixbuf_read_pixels(pix);
-        surface = cairo_image_surface_create(FORMAT_ARGB32, w, h);
-        let dst = cairo_image_surface_get_data(surface);
-        if dst.is_null() {
-            // Over cairo's limits: not drawn (the C wrote to NULL)
-            cairo_surface_destroy(surface);
-            glib::g_object_unref(loader);
-            return null_mut();
+    let loader = gdk_pixbuf::PixbufLoader::new();
+    // Decode at most at the size drawn: JPEG then scales while decoding
+    // (much faster), and fewer pixels are converted
+    loader.connect_size_prepared(move |loader, w, h| {
+        let nw = if want_w > 0 && want_w < w { want_w } else { w };
+        let nh = if want_h > 0 && want_h < h { want_h } else { h };
+        if nw != w || nh != h {
+            loader.set_size(nw, nh);
         }
-        let dstride = cairo_image_surface_get_stride(surface) as usize;
+    });
+    let ok = loader.write(bytes).is_ok();
+    let ok = loader.close().is_ok() && ok;
+    let pix = if ok { loader.pixbuf()? } else { return None };
+    let (w, h) = (pix.width(), pix.height());
+    let n = pix.n_channels() as usize;
+    let stride = pix.rowstride() as usize;
+    let alpha = pix.has_alpha();
+    let src = pix.read_pixel_bytes();
+    let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, w, h).ok()?;
+    let dstride = surface.stride() as usize;
+    {
+        // Over cairo's limits: not drawn
+        let mut dst = surface.data().ok()?;
         for y in 0..h as usize {
-            let s = src.add(y * stride);
-            let d = dst.add(y * dstride) as *mut u32;
             for x in 0..w as usize {
-                let p = s.add(x * n);
-                let a = if alpha { *p.add(3) as u32 } else { 255 };
-                let (r, g, b) = (*p as u32 * a / 255, *p.add(1) as u32 * a / 255, *p.add(2) as u32 * a / 255);
-                *d.add(x) = (a << 24) | (r << 16) | (g << 8) | b;
+                let at = y * stride + x * n;
+                let Some(p) = src.get(at..at + n.min(4)) else { continue };
+                let a = if alpha { p[3] as u32 } else { 255 };
+                let (r, g, b) = (p[0] as u32 * a / 255, p[1] as u32 * a / 255, p[2] as u32 * a / 255);
+                let px = (a << 24) | (r << 16) | (g << 8) | b;
+                let d = y * dstride + x * 4;
+                dst[d..d + 4].copy_from_slice(&px.to_ne_bytes());
             }
         }
-        cairo_surface_mark_dirty(surface);
-    }
-    glib::g_object_unref(loader);
-    if !surface.is_null() {
-        PICTURE_CACHE.with(|c| {
-            if let Some(m) = c.borrow_mut().as_mut() {
-                m.insert(key, cairo_surface_reference(surface) as usize);
-            }
-        });
-    }
-    surface
+    } // marked dirty here
+    PICTURE_CACHE.with_borrow_mut(|c| {
+        if let Some(m) = c.as_mut() {
+            m.insert(key, surface.clone());
+        }
+    });
+    Some(surface)
 }
 
 /// Device pixels of a user-space length along x, and along y
-unsafe fn device_length(cr: Ptr, mut dx: f64, mut dy: f64) -> c_int {
-    cairo_user_to_device_distance(cr, &mut dx, &mut dy);
+fn device_length(cr: &cairo::Context, dx: f64, dy: f64) -> c_int {
+    let (dx, dy) = cr.user_to_device_distance(dx, dy).unwrap_or((dx, dy));
     dx.hypot(dy).ceil() as c_int
 }
 
 /// A picture stretched over the box, or repeated at tile_w x tile_h pixels
 /// when they are positive, with an opacity
 #[allow(clippy::too_many_arguments)]
-unsafe fn draw_picture(cr: Ptr, data: &::glib::Bytes, x: f64, y: f64, w: f64, h: f64, tile_w: f64, tile_h: f64, alpha: f64) {
+fn draw_picture(cr: &cairo::Context, data: &gtk4::glib::Bytes, x: f64, y: f64, w: f64, h: f64, tile_w: f64, tile_h: f64, alpha: f64) {
     let tiled = tile_w > 0.0 && tile_h > 0.0;
     let (box_w, box_h) = if tiled { (tile_w, tile_h) } else { (w, h) };
-    let surface = if w > 0.0 && h > 0.0 { picture_surface(data, device_length(cr, box_w, 0.0), device_length(cr, 0.0, box_h)) } else { null_mut() };
-    if surface.is_null() || !(w > 0.0) || !(h > 0.0) {
-        if !surface.is_null() {
-            cairo_surface_destroy(surface);
-        }
+    if !(w > 0.0) || !(h > 0.0) {
         return;
     }
-    let pw = cairo_image_surface_get_width(surface) as f64;
-    let ph = cairo_image_surface_get_height(surface) as f64;
-    cairo_save(cr);
-    cairo_rectangle(cr, x, y, w, h);
-    cairo_clip(cr);
-    cairo_translate(cr, x, y);
-    cairo_scale(cr, if tiled { tile_w / pw } else { w / pw }, if tiled { tile_h / ph } else { h / ph });
-    cairo_set_source_surface(cr, surface, 0.0, 0.0);
-    cairo_pattern_set_filter(cairo_get_source(cr), FILTER_GOOD);
+    let Some(surface) = picture_surface(data, device_length(cr, box_w, 0.0), device_length(cr, 0.0, box_h)) else { return };
+    let pw = surface.width() as f64;
+    let ph = surface.height() as f64;
+    let _ = cr.save();
+    cr.rectangle(x, y, w, h);
+    cr.clip();
+    cr.translate(x, y);
+    cr.scale(if tiled { tile_w / pw } else { w / pw }, if tiled { tile_h / ph } else { h / ph });
+    let _ = cr.set_source_surface(&surface, 0.0, 0.0);
+    let source = cr.source();
+    source.set_filter(cairo::Filter::Good);
     if tiled {
-        cairo_pattern_set_extend(cairo_get_source(cr), EXTEND_REPEAT);
+        source.set_extend(cairo::Extend::Repeat);
     }
-    cairo_paint_with_alpha(cr, clamp(alpha, 0.0, 1.0));
-    cairo_restore(cr);
-    cairo_surface_destroy(surface);
+    let _ = cr.paint_with_alpha(clamp(alpha, 0.0, 1.0));
+    let _ = cr.restore();
 }
 
-unsafe fn polygon(cr: Ptr, pts: &[(f64, f64)]) {
+fn polygon(cr: &cairo::Context, pts: &[(f64, f64)]) {
     for (i, &(x, y)) in pts.iter().enumerate() {
         if i == 0 {
-            cairo_move_to(cr, x, y);
+            cr.move_to(x, y);
         } else {
-            cairo_line_to(cr, x, y);
+            cr.line_to(x, y);
         }
     }
-    cairo_close_path(cr);
+    cr.close_path();
 }
 
 /// Outline of a geometry in the box (0, 0, w, h)
-unsafe fn geometry_path(cr: Ptr, s: &SlideShape, w: f64, h: f64) {
+fn geometry_path(cr: &cairo::Context, s: &SlideShape, w: f64, h: f64) {
     use std::f64::consts::PI;
     let m = cmin(w, h);
     match s.geometry {
         GEOM_ROUND_RECT => {
             let r = m * ROUND_RECT_RATIO;
-            cairo_new_sub_path(cr);
-            cairo_arc(cr, w - r, r, r, -PI / 2.0, 0.0);
-            cairo_arc(cr, w - r, h - r, r, 0.0, PI / 2.0);
-            cairo_arc(cr, r, h - r, r, PI / 2.0, PI);
-            cairo_arc(cr, r, r, r, PI, 3.0 * PI / 2.0);
-            cairo_close_path(cr);
+            cr.new_sub_path();
+            cr.arc(w - r, r, r, -PI / 2.0, 0.0);
+            cr.arc(w - r, h - r, r, 0.0, PI / 2.0);
+            cr.arc(r, h - r, r, PI / 2.0, PI);
+            cr.arc(r, r, r, PI, 3.0 * PI / 2.0);
+            cr.close_path();
         }
         GEOM_ELLIPSE => {
             if w > 0.0 && h > 0.0 {
-                cairo_save(cr);
-                cairo_translate(cr, w / 2.0, h / 2.0);
-                cairo_scale(cr, w / 2.0, h / 2.0);
-                cairo_new_sub_path(cr);
-                cairo_arc(cr, 0.0, 0.0, 1.0, 0.0, 2.0 * PI);
-                cairo_restore(cr);
+                let _ = cr.save();
+                cr.translate(w / 2.0, h / 2.0);
+                cr.scale(w / 2.0, h / 2.0);
+                cr.new_sub_path();
+                cr.arc(0.0, 0.0, 1.0, 0.0, 2.0 * PI);
+                let _ = cr.restore();
             }
         }
         GEOM_LINE => {
-            cairo_move_to(cr, 0.0, 0.0);
-            cairo_line_to(cr, w, h);
+            cr.move_to(0.0, 0.0);
+            cr.line_to(w, h);
         }
         GEOM_TRIANGLE => polygon(cr, &[(w / 2.0, 0.0), (w, h), (0.0, h)]),
         GEOM_RIGHT_TRIANGLE => polygon(cr, &[(0.0, 0.0), (w, h), (0.0, h)]),
@@ -700,56 +564,56 @@ unsafe fn geometry_path(cr: Ptr, s: &SlideShape, w: f64, h: f64) {
                 let (sx, sy) = (w / s.path_w, h / s.path_h);
                 for st in path {
                     match st.op {
-                        PATH_MOVE => cairo_move_to(cr, st.x[0] * sx, st.y[0] * sy),
-                        PATH_LINE => cairo_line_to(cr, st.x[0] * sx, st.y[0] * sy),
-                        PATH_CURVE => cairo_curve_to(cr, st.x[0] * sx, st.y[0] * sy, st.x[1] * sx, st.y[1] * sy, st.x[2] * sx, st.y[2] * sy),
-                        PATH_CLOSE => cairo_close_path(cr),
+                        PATH_MOVE => cr.move_to(st.x[0] * sx, st.y[0] * sy),
+                        PATH_LINE => cr.line_to(st.x[0] * sx, st.y[0] * sy),
+                        PATH_CURVE => cr.curve_to(st.x[0] * sx, st.y[0] * sy, st.x[1] * sx, st.y[1] * sy, st.x[2] * sx, st.y[2] * sy),
+                        PATH_CLOSE => cr.close_path(),
                         _ => {}
                     }
                 }
             }
         }
-        _ => cairo_rectangle(cr, 0.0, 0.0, w, h), // GEOM_RECT and unknown ones
+        _ => cr.rectangle(0.0, 0.0, w, h), // GEOM_RECT and unknown ones
     }
 }
 
 // ---- Text ----
 
-fn pango_align(a: c_int) -> c_int {
+fn pango_align(a: c_int) -> pango::Alignment {
     match a {
-        ALIGN_CENTER => PANGO_ALIGN_CENTER,
-        ALIGN_RIGHT => PANGO_ALIGN_RIGHT,
-        _ => PANGO_ALIGN_LEFT,
+        ALIGN_CENTER => pango::Alignment::Center,
+        ALIGN_RIGHT => pango::Alignment::Right,
+        _ => pango::Alignment::Left,
     }
 }
 
-unsafe fn add_attr(list: Ptr, attr: *mut Attribute, start: usize, end: usize) {
-    (*attr).start_index = start as c_uint;
-    (*attr).end_index = end as c_uint;
-    pango_attr_list_insert(list, attr);
+fn add_attr(list: &pango::AttrList, attr: impl Into<pango::Attribute>, start: usize, end: usize) {
+    let mut attr: pango::Attribute = attr.into();
+    attr.set_start_index(start as u32);
+    attr.set_end_index(end as u32);
+    list.insert(attr);
 }
 
-unsafe fn add_color_attr(list: Ptr, rgb: u32, start: usize, end: usize) {
+fn add_color_attr(list: &pango::AttrList, rgb: u32, start: usize, end: usize) {
     let c = |shift: u32| (((rgb >> shift) & 0xFF) * 257) as u16;
-    add_attr(list, pango_attr_foreground_new(c(16), c(8), c(0)), start, end);
+    add_attr(list, pango::AttrColor::new_foreground(c(16), c(8), c(0)), start, end);
 }
 
 /// A font description of a family at size pixels (at least 1)
-unsafe fn font_desc(family: &[u8], size: f64) -> Ptr {
-    let fd = pango_font_description_new();
-    let family = glib::cstring(family);
-    pango_font_description_set_family(fd, family.as_ptr());
-    pango_font_description_set_absolute_size(fd, cmax(size, 1.0) * PANGO_SCALE);
+fn font_desc(family: &[u8], size: f64) -> pango::FontDescription {
+    let mut fd = pango::FontDescription::new();
+    fd.set_family(&String::from_utf8_lossy(family));
+    fd.set_absolute_size(cmax(size, 1.0) * PANGO_SCALE);
     fd
 }
 
 /// Layout of a paragraph width wide (pixels); scale: pixels per point;
 /// with the x offset of its text
 #[allow(clippy::too_many_arguments)]
-unsafe fn paragraph_layout(cr: Ptr, deck: &SlideDeck, p: &SlideParagraph, width: f64, scale: f64, font_scale: f64, wrap: bool) -> (Ptr, f64) {
-    let layout = pango_cairo_create_layout(cr);
+fn paragraph_layout(cr: &cairo::Context, deck: &SlideDeck, p: &SlideParagraph, width: f64, scale: f64, font_scale: f64, wrap: bool) -> (pango::Layout, f64) {
+    let layout = pangocairo::functions::create_layout(cr);
     let mut text: Vec<u8> = Vec::new();
-    let attrs = pango_attr_list_new();
+    let attrs = pango::AttrList::new();
     let deck_font = deck.font.as_deref().unwrap_or(DEFAULT_FONT.to_bytes());
     let runs = &p.runs;
     let first = runs.first();
@@ -770,21 +634,19 @@ unsafe fn paragraph_layout(cr: Ptr, deck: &SlideDeck, p: &SlideParagraph, width:
         } else {
             deck_font
         };
-        let fd = font_desc(family, size);
-        add_attr(attrs, pango_attr_font_desc_new(fd), start, end);
-        pango_font_description_free(fd);
+        add_attr(&attrs, pango::AttrFontDesc::new(&font_desc(family, size)), start, end);
         let color = if p.bullet_color != NO_COLOR { p.bullet_color } else { first.map_or(0, |f| f.color) };
-        add_color_attr(attrs, color, start, end);
+        add_color_attr(&attrs, color, start, end);
         if p.bullet_scale > 0.0 && p.bullet_scale < 1.0 {
             // A smaller bullet is centred on the text, not on its baseline
             let rise = (1.0 - p.bullet_scale) * first_size * font_scale * scale * 0.25;
-            add_attr(attrs, pango_attr_rise_new((rise * PANGO_SCALE) as c_int), start, end);
+            add_attr(&attrs, pango::AttrInt::new_rise((rise * PANGO_SCALE) as c_int), start, end);
         }
         text.push(if indent < 0.0 { b'\t' } else { b' ' });
         if indent < 0.0 {
-            let tabs = pango_tab_array_new_with_positions(1, 0, PANGO_TAB_LEFT, (-indent * PANGO_SCALE) as c_int);
-            pango_layout_set_tabs(layout, tabs);
-            pango_tab_array_free(tabs);
+            let mut tabs = pango::TabArray::new(1, false);
+            tabs.set_tab(0, pango::TabAlign::Left, (-indent * PANGO_SCALE) as c_int);
+            layout.set_tabs(Some(&tabs));
         }
     }
     for r in runs {
@@ -795,51 +657,46 @@ unsafe fn paragraph_layout(cr: Ptr, deck: &SlideDeck, p: &SlideParagraph, width:
             continue;
         }
         let size = r.size * font_scale * scale * (if r.baseline != 0 { 0.7 } else { 1.0 });
-        let fd = font_desc(r.font.as_deref().unwrap_or(deck_font), size);
-        pango_font_description_set_weight(fd, if r.bold { WEIGHT_BOLD } else { WEIGHT_NORMAL });
-        pango_font_description_set_style(fd, if r.italic { PANGO_STYLE_ITALIC } else { STYLE_NORMAL });
-        add_attr(attrs, pango_attr_font_desc_new(fd), start, end);
-        pango_font_description_free(fd);
-        add_color_attr(attrs, r.color, start, end);
+        let mut fd = font_desc(r.font.as_deref().unwrap_or(deck_font), size);
+        fd.set_weight(if r.bold { pango::Weight::Bold } else { pango::Weight::Normal });
+        fd.set_style(if r.italic { pango::Style::Italic } else { pango::Style::Normal });
+        add_attr(&attrs, pango::AttrFontDesc::new(&fd), start, end);
+        add_color_attr(&attrs, r.color, start, end);
         if r.underline {
-            add_attr(attrs, pango_attr_underline_new(UNDERLINE_SINGLE), start, end);
+            add_attr(&attrs, pango::AttrInt::new_underline(pango::Underline::Single), start, end);
         }
         if r.strike {
-            add_attr(attrs, pango_attr_strikethrough_new(1), start, end);
+            add_attr(&attrs, pango::AttrInt::new_strikethrough(true), start, end);
         }
         if r.baseline != 0 {
             let rise = r.baseline as f64 * r.size * font_scale * scale * 0.33 * PANGO_SCALE;
-            add_attr(attrs, pango_attr_rise_new(rise as c_int), start, end);
+            add_attr(&attrs, pango::AttrInt::new_rise(rise as c_int), start, end);
         }
     }
     if text.is_empty() {
         // An empty paragraph keeps the height of a line
-        let fd = font_desc(deck_font, p.size * font_scale * scale);
-        pango_layout_set_font_description(layout, fd);
-        pango_font_description_free(fd);
+        layout.set_font_description(Some(&font_desc(deck_font, p.size * font_scale * scale)));
     }
-    pango_layout_set_text(layout, text.as_ptr().cast(), text.len() as c_int);
-    pango_layout_set_attributes(layout, attrs);
-    pango_attr_list_unref(attrs);
+    // (the runs are valid UTF-8: SlideParagraph::add_run() made them so)
+    layout.set_text(&String::from_utf8_lossy(&text));
+    layout.set_attributes(Some(&attrs));
 
     let start_x = if indent < 0.0 { cmax(left + indent, 0.0) } else { left };
     if wrap {
-        pango_layout_set_width(layout, (cmax(width - start_x, 1.0) * PANGO_SCALE) as c_int);
-        pango_layout_set_wrap(layout, WRAP_WORD_CHAR);
+        layout.set_width((cmax(width - start_x, 1.0) * PANGO_SCALE) as c_int);
+        layout.set_wrap(pango::WrapMode::WordChar);
     }
-    pango_layout_set_alignment(layout, pango_align(p.align));
-    pango_layout_set_justify(layout, (p.align == ALIGN_JUSTIFY) as Gboolean);
-    pango_layout_set_indent(layout, ((if indent < 0.0 { cmax(indent, -left) } else { indent }) * PANGO_SCALE) as c_int);
+    layout.set_alignment(pango_align(p.align));
+    layout.set_justify(p.align == ALIGN_JUSTIFY);
+    layout.set_indent(((if indent < 0.0 { cmax(indent, -left) } else { indent }) * PANGO_SCALE) as c_int);
     if p.line_spacing > 0.0 && (p.line_spacing - 1.0).abs() > 0.01 {
-        pango_layout_set_line_spacing(layout, p.line_spacing as f32);
+        layout.set_line_spacing(p.line_spacing as f32);
     }
     (layout, start_x)
 }
 
-unsafe fn pixel_height(layout: Ptr) -> c_int {
-    let mut lh = 0;
-    pango_layout_get_pixel_size(layout, null_mut(), &mut lh);
-    lh
+fn pixel_height(layout: &pango::Layout) -> c_int {
+    layout.pixel_size().1
 }
 
 /// Space around paragraph i of n: before it (not the first), after it (not
@@ -849,21 +706,19 @@ fn spacing(p: &SlideParagraph, i: usize, n: usize, scale: f64) -> (f64, f64) {
 }
 
 /// Height of paragraphs width wide (pixels)
-unsafe fn paragraphs_height(cr: Ptr, deck: &SlideDeck, paras: &[SlideParagraph], w: f64, scale: f64, font_scale: f64, wrap: bool) -> f64 {
+fn paragraphs_height(cr: &cairo::Context, deck: &SlideDeck, paras: &[SlideParagraph], w: f64, scale: f64, font_scale: f64, wrap: bool) -> f64 {
     let mut total = 0.0;
     for (i, p) in paras.iter().enumerate() {
         let (layout, _) = paragraph_layout(cr, deck, p, w, scale, font_scale, wrap);
-        let lh = pixel_height(layout);
-        glib::g_object_unref(layout);
         let (before, after) = spacing(p, i, paras.len(), scale);
-        total += lh as f64 + before + after;
+        total += pixel_height(&layout) as f64 + before + after;
     }
     total
 }
 
 /// Draw paragraphs in the box (pixels), anchored
 #[allow(clippy::too_many_arguments)]
-unsafe fn draw_paragraphs(cr: Ptr, deck: &SlideDeck, paras: &[SlideParagraph], x: f64, y: f64, w: f64, h: f64, anchor: c_int, scale: f64, font_scale: f64, wrap: bool) {
+fn draw_paragraphs(cr: &cairo::Context, deck: &SlideDeck, paras: &[SlideParagraph], x: f64, y: f64, w: f64, h: f64, anchor: c_int, scale: f64, font_scale: f64, wrap: bool) {
     if paras.is_empty() {
         return;
     }
@@ -872,7 +727,7 @@ unsafe fn draw_paragraphs(cr: Ptr, deck: &SlideDeck, paras: &[SlideParagraph], x
     for (i, p) in paras.iter().enumerate() {
         let (layout, off) = paragraph_layout(cr, deck, p, w, scale, font_scale, wrap);
         let (before, after) = spacing(p, i, paras.len(), scale);
-        total += pixel_height(layout) as f64 + before + after;
+        total += pixel_height(&layout) as f64 + before + after;
         layouts.push((layout, off));
     }
     let top = match anchor {
@@ -881,12 +736,11 @@ unsafe fn draw_paragraphs(cr: Ptr, deck: &SlideDeck, paras: &[SlideParagraph], x
         _ => y,
     };
     let mut cy = top;
-    for (i, (p, &(layout, off))) in paras.iter().zip(layouts.iter()).enumerate() {
+    for (i, (p, (layout, off))) in paras.iter().zip(layouts.iter()).enumerate() {
         if i > 0 {
             cy += p.space_before * scale;
         }
-        let (mut lw, mut lh) = (0, 0);
-        pango_layout_get_pixel_size(layout, &mut lw, &mut lh);
+        let (lw, lh) = layout.pixel_size();
         let mut lx = x + off;
         if !wrap {
             // Unwrapped text is aligned in the box by hand
@@ -897,14 +751,13 @@ unsafe fn draw_paragraphs(cr: Ptr, deck: &SlideDeck, paras: &[SlideParagraph], x
                 _ => 0.0,
             };
         }
-        cairo_move_to(cr, lx, cy);
-        pango_cairo_show_layout(cr, layout);
+        cr.move_to(lx, cy);
+        pangocairo::functions::show_layout(cr, layout);
         cy += lh as f64 + p.space_after * scale;
-        glib::g_object_unref(layout);
     }
 }
 
-unsafe fn draw_table(cr: Ptr, deck: &SlideDeck, t: &SlideTable, x: f64, y: f64, scale: f64) {
+fn draw_table(cr: &cairo::Context, deck: &SlideDeck, t: &SlideTable, x: f64, y: f64, scale: f64) {
     let (rows, cols) = (t.rows as usize, t.cols as usize);
     let mut xs = vec![0.0; cols + 1];
     let mut ys = vec![0.0; rows + 1];
@@ -928,8 +781,7 @@ unsafe fn draw_table(cr: Ptr, deck: &SlideDeck, t: &SlideTable, x: f64, y: f64, 
             let mut need = 7.2 * scale;
             for p in &cl.paragraphs {
                 let (l, _) = paragraph_layout(cr, deck, p, w, scale, 1.0, true);
-                need += pixel_height(l) as f64;
-                glib::g_object_unref(l);
+                need += pixel_height(&l) as f64;
             }
             height = cmax(height, need);
         }
@@ -945,60 +797,60 @@ unsafe fn draw_table(cr: Ptr, deck: &SlideDeck, t: &SlideTable, x: f64, y: f64, 
             let (cx, cy, cw, ch) = (xs[c], ys[r], xs[ce] - xs[c], ys[re] - ys[r]);
             if cl.fill != NO_COLOR {
                 set_color(cr, cl.fill);
-                cairo_rectangle(cr, cx, cy, cw, ch);
-                cairo_fill(cr);
+                cr.rectangle(cx, cy, cw, ch);
+                let _ = cr.fill();
             }
             if t.border != NO_COLOR {
                 set_color(cr, t.border);
-                cairo_set_line_width(cr, cmax(scale * 0.75, 1.0));
-                cairo_rectangle(cr, cx, cy, cw, ch);
-                cairo_stroke(cr);
+                cr.set_line_width(cmax(scale * 0.75, 1.0));
+                cr.rectangle(cx, cy, cw, ch);
+                let _ = cr.stroke();
             }
             draw_paragraphs(cr, deck, &cl.paragraphs, cx + 7.2 * scale, cy + 3.6 * scale, cw - 14.4 * scale, ch - 7.2 * scale, cl.anchor, scale, 1.0, true);
         }
     }
 }
 
-unsafe fn draw_shape(cr: Ptr, deck: &SlideDeck, s: &SlideShape, scale: f64) {
+fn draw_shape(cr: &cairo::Context, deck: &SlideDeck, s: &SlideShape, scale: f64) {
     let (x, y, w, h) = (s.x * scale, s.y * scale, s.w * scale, s.h * scale);
     let (flip_h, flip_v) = (s.flip_h, s.flip_v);
-    cairo_save(cr);
-    cairo_translate(cr, x + w / 2.0, y + h / 2.0);
+    let _ = cr.save();
+    cr.translate(x + w / 2.0, y + h / 2.0);
     if s.rotation != 0.0 {
-        cairo_rotate(cr, s.rotation * std::f64::consts::PI / 180.0);
+        cr.rotate(s.rotation * std::f64::consts::PI / 180.0);
     }
-    cairo_translate(cr, -w / 2.0, -h / 2.0);
+    cr.translate(-w / 2.0, -h / 2.0);
 
     // Geometry: flipped in its box, the text is not
-    cairo_save(cr);
+    let _ = cr.save();
     if flip_h || flip_v {
-        cairo_translate(cr, if flip_h { w } else { 0.0 }, if flip_v { h } else { 0.0 });
-        cairo_scale(cr, if flip_h { -1.0 } else { 1.0 }, if flip_v { -1.0 } else { 1.0 });
+        cr.translate(if flip_h { w } else { 0.0 }, if flip_v { h } else { 0.0 });
+        cr.scale(if flip_h { -1.0 } else { 1.0 }, if flip_v { -1.0 } else { 1.0 });
     }
     let has_fill = s.fill != NO_COLOR || s.picture.is_some();
     if s.shadow != NO_COLOR && (has_fill || s.line != NO_COLOR) {
-        cairo_save(cr);
-        cairo_translate(cr, s.shadow_dx * scale * (if flip_h { -1.0 } else { 1.0 }), s.shadow_dy * scale * (if flip_v { -1.0 } else { 1.0 }));
+        let _ = cr.save();
+        cr.translate(s.shadow_dx * scale * (if flip_h { -1.0 } else { 1.0 }), s.shadow_dy * scale * (if flip_v { -1.0 } else { 1.0 }));
         let (r, g, b) = rgb_parts(s.shadow);
-        cairo_set_source_rgba(cr, r, g, b, clamp(s.shadow_opacity, 0.0, 1.0));
+        cr.set_source_rgba(r, g, b, clamp(s.shadow_opacity, 0.0, 1.0));
         geometry_path(cr, s, w, h);
         if has_fill && s.geometry != GEOM_LINE {
-            cairo_fill(cr);
+            let _ = cr.fill();
         } else {
-            cairo_set_line_width(cr, cmax(s.line_width * scale, 1.0));
-            cairo_stroke(cr);
+            cr.set_line_width(cmax(s.line_width * scale, 1.0));
+            let _ = cr.stroke();
         }
-        cairo_restore(cr);
+        let _ = cr.restore();
     }
     if let Some(picture) = &s.picture {
         // A picture fills the geometry: clipped to anything but a rectangle
-        cairo_save(cr);
+        let _ = cr.save();
         if s.geometry != GEOM_RECT && s.geometry != GEOM_LINE {
             geometry_path(cr, s, w, h);
-            cairo_clip(cr);
+            cr.clip();
         }
         draw_picture(cr, picture, 0.0, 0.0, w, h, s.picture_tile_w * scale, s.picture_tile_h * scale, s.fill_opacity);
-        cairo_restore(cr);
+        let _ = cr.restore();
     }
     if s.fill != NO_COLOR && s.geometry != GEOM_LINE && s.fill_opacity > 0.0 {
         if s.fill_end != NO_COLOR {
@@ -1008,28 +860,27 @@ unsafe fn draw_shape(cr: Ptr, deck: &SlideDeck, s: &SlideShape, scale: f64) {
         }
         geometry_path(cr, s, w, h);
         if s.fill_opacity < 1.0 {
-            cairo_save(cr);
-            cairo_clip(cr);
-            cairo_paint_with_alpha(cr, s.fill_opacity);
-            cairo_restore(cr);
+            let _ = cr.save();
+            cr.clip();
+            let _ = cr.paint_with_alpha(s.fill_opacity);
+            let _ = cr.restore();
         } else {
-            cairo_fill(cr);
+            let _ = cr.fill();
         }
     }
     if s.line != NO_COLOR && s.line_opacity > 0.0 {
         geometry_path(cr, s, w, h);
         let (r, g, b) = rgb_parts(s.line);
-        cairo_set_source_rgba(cr, r, g, b, cmin(s.line_opacity, 1.0));
+        cr.set_source_rgba(r, g, b, cmin(s.line_opacity, 1.0));
         let lw = cmax(s.line_width * scale, 1.0);
-        cairo_set_line_width(cr, lw);
+        cr.set_line_width(lw);
         if s.line_dashed {
-            let dashes = [4.0 * lw, 3.0 * lw];
-            cairo_set_dash(cr, dashes.as_ptr(), 2, 0.0);
+            cr.set_dash(&[4.0 * lw, 3.0 * lw], 0.0);
         }
-        cairo_stroke(cr);
-        cairo_set_dash(cr, std::ptr::null(), 0, 0.0);
+        let _ = cr.stroke();
+        cr.set_dash(&[], 0.0);
     }
-    cairo_restore(cr);
+    let _ = cr.restore();
 
     if let Some(t) = &s.table {
         draw_table(cr, deck, t, 0.0, 0.0, scale);
@@ -1045,61 +896,50 @@ unsafe fn draw_shape(cr: Ptr, deck: &SlideDeck, s: &SlideShape, scale: f64) {
         }
         draw_paragraphs(cr, deck, &s.paragraphs, il, it, cmax(iw, 1.0), ih, s.anchor, scale, font_scale, !s.no_wrap);
     }
-    cairo_restore(cr);
+    let _ = cr.restore();
 }
 
 /// The slide drawn width pixels wide on an opaque ARGB32 surface (the
-/// background covers it), NULL if it cannot be
-unsafe fn draw_slide(deck: &SlideDeck, slide: &Slide, width: c_int) -> Ptr {
+/// background covers it), None if it cannot be
+fn draw_slide(deck: &SlideDeck, slide: &Slide, width: c_int) -> Option<cairo::ImageSurface> {
     let width = width.clamp(16, 4096);
     let scale = width as f64 / deck.width;
     let height = ((deck.height * scale + 0.5) as c_int).max(1);
-    let surface = cairo_image_surface_create(FORMAT_ARGB32, width, height);
-    if cairo_surface_status(surface) != CAIRO_STATUS_SUCCESS {
-        cairo_surface_destroy(surface);
-        return null_mut();
-    }
-    let cr = cairo_create(surface);
-    if slide.background_end != NO_COLOR {
-        set_gradient(cr, slide.background, slide.background_end, 90.0, 0.0, 0.0, width as f64, height as f64);
-    } else {
-        set_color(cr, slide.background);
-    }
-    cairo_paint(cr);
-    if let Some(picture) = &slide.background_picture {
-        draw_picture(cr, picture, 0.0, 0.0, width as f64, height as f64, slide.background_tile_w * scale, slide.background_tile_h * scale, 1.0);
-    }
-    for s in &slide.shapes {
-        draw_shape(cr, deck, s, scale);
-    }
-    cairo_destroy(cr);
-    cairo_surface_flush(surface);
-    surface
+    let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, width, height).ok()?;
+    {
+        let cr = cairo::Context::new(&surface).ok()?;
+        if slide.background_end != NO_COLOR {
+            set_gradient(&cr, slide.background, slide.background_end, 90.0, 0.0, 0.0, width as f64, height as f64);
+        } else {
+            set_color(&cr, slide.background);
+        }
+        let _ = cr.paint();
+        if let Some(picture) = &slide.background_picture {
+            draw_picture(&cr, picture, 0.0, 0.0, width as f64, height as f64, slide.background_tile_w * scale, slide.background_tile_h * scale, 1.0);
+        }
+        for s in &slide.shapes {
+            draw_shape(&cr, deck, s, scale);
+        }
+    } // the context gone: the surface is ours alone
+    surface.flush();
+    Some(surface)
 }
 
 /// The slide drawn width pixels wide, as a PNG (None if it cannot be)
 pub fn slide_render_png(deck: &SlideDeck, slide: &Slide, width: c_int) -> Option<Vec<u8>> {
-    // SAFETY: a surface of ours, read then destroyed
-    unsafe {
-        let surface = draw_slide(deck, slide, width);
-        if surface.is_null() {
-            return None;
-        }
-        let (w, h, stride) = (cairo_image_surface_get_width(surface), cairo_image_surface_get_height(surface), cairo_image_surface_get_stride(surface));
-        let data = cairo_image_surface_get_data(surface);
-        let png = if data.is_null() || h <= 0 || stride <= 0 {
-            None
-        } else {
-            png_encode_xrgb32(std::slice::from_raw_parts(data, h as usize * stride as usize), w, h, stride, PNG_ENCODE_FAST)
-        };
-        cairo_surface_destroy(surface);
-        png
+    let surface = draw_slide(deck, slide, width)?;
+    let (w, h, stride) = (surface.width(), surface.height(), surface.stride());
+    if h <= 0 || stride <= 0 {
+        return None;
     }
+    let mut png = None;
+    let _ = surface.with_data(|data| png = png_encode_xrgb32(data, w, h, stride, PNG_ENCODE_FAST));
+    png
 }
 
 /// The pixels of a slide drawn width pixels wide (premultiplied ARGB32)
 pub struct SlidePixels {
-    pub data: ::glib::Bytes,
+    pub data: gtk4::glib::Bytes,
     pub width: c_int,
     pub height: c_int,
     pub stride: c_int,
@@ -1107,19 +947,11 @@ pub struct SlidePixels {
 
 /// The slide drawn width pixels wide, as pixels (None if it cannot be)
 pub fn slide_render_pixels(deck: &SlideDeck, slide: &Slide, width: c_int) -> Option<SlidePixels> {
-    // SAFETY: a surface of ours, handed to the bytes that keep its memory
-    unsafe {
-        let surface = draw_slide(deck, slide, width);
-        if surface.is_null() {
-            return None;
-        }
-        let (width, height, stride) = (cairo_image_surface_get_width(surface), cairo_image_surface_get_height(surface), cairo_image_surface_get_stride(surface));
-        // The surface's own memory, freed with the bytes: no copy
-        let size = stride as usize * height as usize;
-        let bytes = g_bytes_new_with_free_func(cairo_image_surface_get_data(surface).cast(), size, Some(cairo_surface_destroy), surface);
-        let data: ::glib::Bytes = ::glib::translate::from_glib_full(bytes.cast::<::glib::ffi::GBytes>());
-        Some(SlidePixels { data, width, height, stride })
-    }
+    let surface = draw_slide(deck, slide, width)?;
+    let (width, height, stride) = (surface.width(), surface.height(), surface.stride());
+    // The surface's own memory, freed with the bytes: no copy
+    let data = gtk4::glib::Bytes::from_owned(surface.take_data().ok()?);
+    Some(SlidePixels { data, width, height, stride })
 }
 
 // ---- Preview ----
@@ -1127,21 +959,18 @@ pub fn slide_render_pixels(deck: &SlideDeck, slide: &Slide, width: c_int) -> Opt
 /// The preview of a deck: title and subtitle, then the first max_drawn
 /// slides drawn (at zoom, 0: 1), the others listed
 pub fn slide_deck_preview(deck: &SlideDeck, title: &[u8], subtitle: Option<&[u8]>, max_drawn: c_uint, zoom: f64) -> OwnedDoc {
-    let outer = PICTURE_CACHE.with(|c| c.borrow_mut().replace(HashMap::new()));
-    let out = OwnedDoc::new();
-    let doc = out.as_ptr();
-    // SAFETY: a document of ours; the pixels referenced by the document
-    unsafe {
-        (*doc).paged = 1;
-        (*doc).image_zoom = if zoom > 0.0 { cmin(zoom, IMAGE_ZOOM_MAX) } else { 1.0 };
-        let width = (RENDER_WIDTH * (*doc).image_zoom).round() as i64 as c_int;
-        let title = glib::cstring(title);
-        let subtitle = subtitle.map(glib::cstring);
-        preview_doc_title(doc, title.as_ptr(), subtitle.as_ref().map_or(std::ptr::null(), |s| s.as_ptr()));
+    let outer = PICTURE_CACHE.with_borrow_mut(|c| c.replace(HashMap::new()));
+    let mut out = OwnedDoc::new();
+    {
+        let mut doc = out.writer();
+        doc.set_paged(true);
+        let image_zoom = if zoom > 0.0 { cmin(zoom, IMAGE_ZOOM_MAX) } else { 1.0 };
+        doc.set_image_zoom(image_zoom);
+        let width = (RENDER_WIDTH * image_zoom).round() as i64 as c_int;
+        doc.title(title, subtitle);
         let slides = &deck.slides;
         let n = slides.len() as c_uint;
-        (*doc).parts_drawn = max_drawn.min(n);
-        (*doc).parts = n;
+        doc.set_parts(max_drawn.min(n), n);
         for (i, s) in slides.iter().enumerate() {
             let number = i as c_uint + 1;
             let mut label = match s.title.as_deref().map(glib::until_nul).filter(|t| !t.is_empty()) {
@@ -1155,41 +984,33 @@ pub fn slide_deck_preview(deck: &SlideDeck, title: &[u8], subtitle: Option<&[u8]
             }
             let i = i as c_uint;
             if i == max_drawn {
-                let note = glib::printf_u(&tr("The first %1$u of %2$u slides are drawn; the others are listed."), &[max_drawn, n]);
-                let note = glib::cstring(&note);
-                preview_doc_note(doc, note.as_ptr());
-                preview_doc_append_len(doc, c"\n".as_ptr(), 1);
+                doc.note(&glib::printf_u(&tr("The first %1$u of %2$u slides are drawn; the others are listed."), &[max_drawn, n]));
+                doc.append(b"\n");
             }
-            let label = glib::cstring(&label);
-            preview_doc_append(doc, if i < max_drawn { STYLE_SECTION } else { STYLE_DIM }, label.as_ptr());
-            preview_doc_append_len(doc, c"\n".as_ptr(), 1);
+            doc.append_styled(if i < max_drawn { STYLE_SECTION } else { STYLE_DIM }, &label);
+            doc.append(b"\n");
             if i >= max_drawn {
                 continue;
             }
             // Pixels, not PNG: nothing to compress here or to decode in the
             // view (on the main thread, through glycin on GTK 4.20+)
             if let Some(px) = slide_render_pixels(deck, s, width) {
-                let data: *mut ::glib::ffi::GBytes = ::glib::translate::ToGlibPtr::to_glib_none(&px.data).0;
-                preview_doc_add_pixels(doc, data.cast(), px.width, px.height, px.stride, width);
-                preview_doc_append_len(doc, c"\n".as_ptr(), 1);
+                doc.add_pixels(&px.data, px.width, px.height, px.stride, width);
+                doc.append(b"\n");
             }
             if let Some(notes) = s.notes.as_deref().map(glib::until_nul).filter(|n| !n.is_empty()) {
-                let start = preview_doc_offset(doc);
-                let notes = glib::cstring(notes);
-                preview_doc_append(doc, STYLE_DIM, notes.as_ptr());
-                preview_doc_add_span(doc, start, preview_doc_offset(doc), STYLE_ITALIC);
-                preview_doc_append_len(doc, c"\n".as_ptr(), 1);
+                let start = doc.offset();
+                doc.append_styled(STYLE_DIM, notes);
+                let end = doc.offset();
+                doc.add_span(start, end, STYLE_ITALIC);
+                doc.append(b"\n");
             }
-            preview_doc_append_len(doc, c"\n".as_ptr(), 1);
+            doc.append(b"\n");
         }
         if n == 0 {
-            preview_doc_note(doc, tr("(no slides)").as_ptr());
+            doc.note(tr("(no slides)").to_bytes());
         }
     }
-    let cache = PICTURE_CACHE.with(|c| std::mem::replace(&mut *c.borrow_mut(), outer));
-    for (_, s) in cache.into_iter().flatten() {
-        // SAFETY: the references the cache took
-        unsafe { cairo_surface_destroy(s as Ptr) };
-    }
+    PICTURE_CACHE.with_borrow_mut(|c| *c = outer);
     out
 }

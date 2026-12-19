@@ -7,12 +7,12 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 15748 | -4593 |
-| raw_ptr | 38798 | 27184 | -11614 |
-| extern_fn | 6957 | 5227 | -1730 |
+| unsafe | 20341 | 15727 | -4614 |
+| raw_ptr | 38798 | 27155 | -11643 |
+| extern_fn | 6957 | 5223 | -1734 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
-| transmute | 264 | 247 | -17 |
+| transmute | 264 | 246 | -18 |
 
 ## Step 2b: MainThreadCell statics: 100 %
 
@@ -30,9 +30,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 | fonts.rs | done |
 | palette.rs | done |
 
-## Step 3: file parsers: 92.4 %
+## Step 3: file parsers: 93.4 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules (5180 at the start, 395 now). 76 modules are fully safe (no `unsafe`, no raw pointer: `#![forbid(unsafe_code)]`).
+Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules (5180 at the start, 340 now). 77 modules are fully safe (no `unsafe`, no raw pointer: `#![forbid(unsafe_code)]`).
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -89,7 +89,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 | office/pptx_build.rs | 14 | 0 | 59 | 0 | safe |
 | office/pptx_shapes.rs | 26 | 0 | 62 | 0 | safe |
 | office/rtf.rs | 5 | 0 | 12 | 0 | safe |
-| office/slide_render.rs | 44 | 25 | 76 | 30 | in progress |
+| office/slide_render.rs | 44 | 0 | 76 | 0 | safe |
 | office/spreadsheet.rs | 32 | 0 | 147 | 0 | safe |
 | office/xls_reader.rs | 6 | 0 | 32 | 0 | safe |
 | markup/html.rs | 16 | 0 | 14 | 0 | safe |
@@ -117,9 +117,9 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 | org/org_table.rs | 21 | 0 | 42 | 0 | safe |
 | org/org_time.rs | 18 | 0 | 39 | 0 | safe |
 
-## Step 4: layer 1 (foundation): 65.2 %
+## Step 4: layer 1 (foundation): 65.9 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 140 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 2956 now). 86 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
+Progress = the share of `unsafe` + raw pointers gone from the 140 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 2901 now). 87 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -222,7 +222,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 140 modules of lay
 | office/odp_reader.rs | 0 | 0 | 0 | 0 | safe |
 | office/ole_reader.rs | 0 | 0 | 0 | 0 | safe |
 | office/pptx.rs | 0 | 0 | 0 | 0 | safe |
-| office/slide_render.rs | 25 | 25 | 30 | 30 |  |
+| office/slide_render.rs | 25 | 0 | 30 | 0 | safe |
 | org/org_doc.rs | 63 | 63 | 160 | 160 |  |
 | org/org_table.rs | 0 | 0 | 0 | 0 | safe |
 | org/org_time.rs | 0 | 0 | 0 | 0 | safe |
@@ -264,9 +264,9 @@ Progress = the share of `unsafe` + raw pointers gone from the 140 modules of lay
 | workspace/session_store.rs | 23 | 0 | 88 | 0 | safe |
 | workspace/tab_tree.rs | 13 | 0 | 24 | 0 | safe |
 
-## Step 5: widgets and features (layers 2 to 5): 3.6 %
+## Step 5: widgets and features (layers 2 to 5): 3.5 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 326 modules above layer 1 since the crates of step 5 came in (27689 then, 26704 now). 18 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 326 modules above layer 1 since the crates of step 5 came in (27689 then, 26709 now). 18 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
@@ -289,7 +289,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 326 modules above 
 | notes/ | 4 | 0 | 359 | 359 |
 | office/ | 2 | 2 | 0 | 0 |
 | org/ | 3 | 0 | 110 | 110 |
-| preview/ | 28 | 0 | 2357 | 2356 |
+| preview/ | 28 | 0 | 2357 | 2361 |
 | search/ | 11 | 0 | 1089 | 1089 |
 | sysmon/ | 3 | 0 | 310 | 310 |
 | tasks/ | 6 | 0 | 553 | 553 |

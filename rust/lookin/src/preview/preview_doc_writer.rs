@@ -118,6 +118,36 @@ impl DocWriter<'_> {
         // SAFETY: a document and a C string
         unsafe { preview_doc_note(self.doc, text.as_ptr()) }
     }
+
+    /// Pixels (premultiplied ARGB32, stride bytes a row) shown at most
+    /// max_width pixels wide; nothing when the bytes are too few
+    pub fn add_pixels(&mut self, data: &gtk4::glib::Bytes, width: c_int, height: c_int, stride: c_int, max_width: c_int) {
+        use gtk4::glib::translate::ToGlibPtr;
+        let data: *const gtk4::glib::ffi::GBytes = data.to_glib_none().0;
+        // SAFETY: a document and a GBytes (the document takes a reference)
+        unsafe { preview_doc_add_pixels(self.doc, data.cast_mut().cast(), width, height, stride, max_width) }
+    }
+
+    /// doc->paged: a document of pages (slides), each its own picture
+    pub fn set_paged(&mut self, paged: bool) {
+        // SAFETY: a document
+        unsafe { (*self.doc).paged = paged as Gboolean }
+    }
+
+    /// doc->image_zoom: the zoom the pictures were drawn at
+    pub fn set_image_zoom(&mut self, zoom: f64) {
+        // SAFETY: a document
+        unsafe { (*self.doc).image_zoom = zoom }
+    }
+
+    /// doc->parts_drawn and doc->parts: drawn pages of all of them
+    pub fn set_parts(&mut self, drawn: c_uint, parts: c_uint) {
+        // SAFETY: a document
+        unsafe {
+            (*self.doc).parts_drawn = drawn;
+            (*self.doc).parts = parts;
+        }
+    }
 }
 
 /// A document owned by Rust code: freed when dropped unless taken
