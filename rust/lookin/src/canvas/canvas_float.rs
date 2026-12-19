@@ -4,38 +4,31 @@
 //! scrolls or zooms. Shared by the text format bar and the table bar; also
 //! gives them the same look (.canvas-float-bar, and .canvas-fmt for their
 //! buttons).
-//!
-//! Written on the C API of GTK, as the C was.
 
+#![forbid(unsafe_code)]
 
+use crate::gettext::tr;
 use crate::gtk_glue::adopt;
-use crate::theme::theme::theme_add_css;
-use gtk4::ffi as gtk;
-use gtk4::glib::ffi as gl;
-use gtk4::glib::gobject_ffi as gobject;
-use gtk4::graphene::ffi as graphene;
-use std::cell::Cell;
-use std::ffi::{c_char, c_int, c_uint, c_void};
-use std::ptr::null_mut;
-
-type Widget = gtk::GtkWidget;
-type Gboolean = gl::gboolean;
-const TRUE: Gboolean = 1;
-const FALSE: Gboolean = 0;
+use crate::theme::theme::theme_add_css_str;
+use gtk4 as gtk;
+use gtk4::glib;
+use gtk4::prelude::*;
+use std::cell::{Cell, RefCell};
+use std::ffi::{c_int, CStr};
+use std::rc::{Rc, Weak};
 
 const BAR_GAP: c_int = 6; // between the bar and the block
 const EDGE: c_int = 8; // the bar keeps this far from the overlay sides
 
-#[repr(C)]
-pub struct CanvasFloat {
-    box_: *mut Widget,
-    target: *mut Widget, // weak
-    tick: c_uint,
+struct State {
+    bx: gtk::Widget,
+    target: glib::WeakRef<gtk::Widget>,
+    tick: RefCell<Option<gtk::TickCallbackId>>,
 }
 
-extern "C" {
-    fn g_dgettext(domain: *const c_char, msgid: *const c_char) -> *const c_char;
-}
+/// A floating bar (cheap to clone: the same bar)
+#[derive(Clone)]
+pub struct CanvasFloat(Rc<State>);
 
 thread_local! {
     static CSS_DONE: Cell<bool> = const { Cell::new(false) };
@@ -45,13 +38,9 @@ fn ensure_css() {
     if CSS_DONE.with(|d| d.replace(true)) {
         return;
     }
-    // SAFETY: a C string
-    unsafe {
-        theme_add_css(
-            c".canvas-float-bar { background-color: @bg_raised; border: 1px solid @border; border-radius: 8px; padding: 3px 4px; box-shadow: 0 2px 8px @shadow; }.canvas-fmt { min-width: 26px; min-height: 26px; padding: 2px; border-radius: 6px; background: none; border: none; box-shadow: none; color: @fg; }.canvas-fmt:hover { background-color: @bg_hover; }.canvas-fmt:checked { background-color: @accent; color: @accent_text; }.canvas-fmt:disabled { opacity: 0.4; }.canvas-fmt-sep { margin: 4px 3px; }"
-                .as_ptr(),
-        );
-    }
+    theme_add_css_str(
+        c".canvas-float-bar { background-color: @bg_raised; border: 1px solid @border; border-radius: 8px; padding: 3px 4px; box-shadow: 0 2px 8px @shadow; }.canvas-fmt { min-width: 26px; min-height: 26px; padding: 2px; border-radius: 6px; background: none; border: none; box-shadow: none; color: @fg; }.canvas-fmt:hover { background-color: @bg_hover; }.canvas-fmt:checked { background-color: @accent; color: @accent_text; }.canvas-fmt:disabled { opacity: 0.4; }.canvas-fmt-sep { margin: 4px 3px; }",
+    );
 }
 
 fn clamp(x: c_int, lo: c_int, hi: c_int) -> c_int {
@@ -65,43 +54,44 @@ fn clamp(x: c_int, lo: c_int, hi: c_int) -> c_int {
 }
 
 /// The first other visible overlay (tool bar, properties panel...) that the
-/// bar would cover at (x, y), or FALSE
-unsafe fn find_obstacle(f: *mut CanvasFloat, overlay: *mut Widget, x: c_int, y: c_int, bw: c_int, bh: c_int,
-                        hit: *mut graphene::graphene_rect_t) -> bool {
-    let mut bar: graphene::graphene_rect_t = std::mem::zeroed();
-    graphene::graphene_rect_init(&mut bar, x as f32, y as f32, bw as f32, bh as f32);
-    let mut w = gtk::gtk_widget_get_first_child(overlay);
-    while !w.is_null() {
-        let skip = w == (*f).box_ || w == gtk::gtk_overlay_get_child(overlay.cast()) || gtk::gtk_widget_get_visible(w) == FALSE;
-        if !skip && gtk::gtk_widget_compute_bounds(w, overlay, hit) != FALSE
-            && graphene::graphene_rect_intersection(&bar, hit, null_mut())
-        {
-            return true;
+/// bar would cover at (x, y), or None
+fn find_obstacle(bx: &gtk::Widget, overlay: &gtk::Widget, x: c_int, y: c_int, bw: c_int, bh: c_int)
+                 -> Option<gtk::graphene::Rect> {
+    let bar = gtk::graphene::Rect::new(x as f32, y as f32, bw as f32, bh as f32);
+    let child = overlay.downcast_ref::<gtk::Overlay>().and_then(|o| o.child());
+    let mut w = overlay.first_child();
+    while let Some(c) = w {
+        let skip = c == *bx || Some(&c) == child.as_ref() || !c.is_visible();
+        if !skip {
+            if let Some(hit) = c.compute_bounds(overlay) {
+                if bar.intersection(&hit).is_some() {
+                    return Some(hit);
+                }
+            }
         }
-        w = gtk::gtk_widget_get_next_sibling(w);
+        w = c.next_sibling();
     }
-    false
+    None
 }
 
 /// Clear of the other overlays at height y: moved right of them, or (when
-/// down is set) below them. FALSE when there is no room.
-unsafe fn clear_spot(f: *mut CanvasFloat, overlay: *mut Widget, x: &mut c_int, y: &mut c_int, bw: c_int, bh: c_int,
-                     down: bool) -> bool {
-    let ow = gtk::gtk_widget_get_width(overlay);
-    let oh = gtk::gtk_widget_get_height(overlay);
-    let mut hit: graphene::graphene_rect_t = std::mem::zeroed();
+/// down is set) below them. false when there is no room.
+fn clear_spot(bx: &gtk::Widget, overlay: &gtk::Widget, x: &mut c_int, y: &mut c_int, bw: c_int, bh: c_int,
+              down: bool) -> bool {
+    let ow = overlay.width();
+    let oh = overlay.height();
     for _ in 0..6 {
         if *y < EDGE || *y + bh > oh - EDGE {
             return false;
         }
-        if !find_obstacle(f, overlay, *x, *y, bw, bh, &mut hit) {
+        let Some(hit) = find_obstacle(bx, overlay, *x, *y, bw, bh) else {
             return true;
-        }
-        let right = (hit.origin.x + hit.size.width) as c_int + BAR_GAP;
+        };
+        let right = (hit.x() + hit.width()) as c_int + BAR_GAP;
         if right + bw <= ow - EDGE {
             *x = right;
         } else if down {
-            *y = (hit.origin.y + hit.size.height) as c_int + BAR_GAP;
+            *y = (hit.y() + hit.height()) as c_int + BAR_GAP;
         } else {
             return false;
         }
@@ -111,143 +101,113 @@ unsafe fn clear_spot(f: *mut CanvasFloat, overlay: *mut Widget, x: &mut c_int, y
 
 /// Above the block, at its left; else below it; clear of the tool bar and
 /// the properties panel; inside the overlay
-unsafe fn place(f: *mut CanvasFloat) {
-    let overlay = gtk::gtk_widget_get_parent((*f).box_);
-    if overlay.is_null() || (*f).target.is_null() {
+fn place(st: &State) {
+    let bx = &st.bx;
+    let (Some(overlay), Some(target)) = (bx.parent(), st.target.upgrade()) else {
         return;
-    }
+    };
     // Border boxes: gtk_widget_get_width() / _height() leave out the CSS
     // border and padding, and the bar would cover the block's grip
-    let mut target: graphene::graphene_rect_t = std::mem::zeroed();
-    let mut bar: graphene::graphene_rect_t = std::mem::zeroed();
-    if gtk::gtk_widget_compute_bounds((*f).target, overlay, &mut target) == FALSE
-        || gtk::gtk_widget_compute_bounds((*f).box_, (*f).box_, &mut bar) == FALSE
-    {
+    let (Some(target), Some(bar)) = (target.compute_bounds(&overlay), bx.compute_bounds(bx)) else {
         return;
-    }
-    let (top_x, top_y) = (target.origin.x, target.origin.y);
-    let bottom_y = target.origin.y + target.size.height;
-    let bw = bar.size.width.ceil() as c_int;
-    let bh = bar.size.height.ceil() as c_int;
-    let ow = gtk::gtk_widget_get_width(overlay);
-    let oh = gtk::gtk_widget_get_height(overlay);
+    };
+    let (top_x, top_y) = (target.x(), target.y());
+    let bottom_y = target.y() + target.height();
+    let bw = bar.width().ceil() as c_int;
+    let bh = bar.height().ceil() as c_int;
+    let ow = overlay.width();
+    let oh = overlay.height();
     let x0 = clamp(top_x as c_int, EDGE, (ow - bw - EDGE).max(EDGE));
     let mut x = x0;
     let mut y = top_y as c_int - bh - BAR_GAP;
-    if !clear_spot(f, overlay, &mut x, &mut y, bw, bh, false) {
+    if !clear_spot(bx, &overlay, &mut x, &mut y, bw, bh, false) {
         x = x0;
         y = (bottom_y as c_int + BAR_GAP).max(EDGE);
-        if !clear_spot(f, overlay, &mut x, &mut y, bw, bh, true) {
+        if !clear_spot(bx, &overlay, &mut x, &mut y, bw, bh, true) {
             x = x0; // no free spot: below the block, inside the overlay
             y = clamp(bottom_y as c_int + BAR_GAP, EDGE, (oh - bh - EDGE).max(EDGE));
         }
     }
-    if gtk::gtk_widget_get_margin_start((*f).box_) != x {
-        gtk::gtk_widget_set_margin_start((*f).box_, x);
+    if bx.margin_start() != x {
+        bx.set_margin_start(x);
     }
-    if gtk::gtk_widget_get_margin_top((*f).box_) != y {
-        gtk::gtk_widget_set_margin_top((*f).box_, y);
-    }
-}
-
-/// Each frame while shown: the block may move, the view scroll or zoom
-unsafe extern "C" fn on_tick(_widget: *mut Widget, _clock: *mut gtk4::gdk::ffi::GdkFrameClock, data: *mut c_void) -> Gboolean {
-    let f = data as *mut CanvasFloat;
-    if (*f).target.is_null() || gtk::gtk_widget_get_root((*f).target).is_null() {
-        (*f).tick = 0; // removed by returning G_SOURCE_REMOVE
-        canvas_float_show_for(f, null_mut());
-        return gl::G_SOURCE_REMOVE;
-    }
-    place(f);
-    gl::G_SOURCE_CONTINUE
-}
-
-unsafe fn clear_target(f: *mut CanvasFloat) {
-    if !(*f).target.is_null() {
-        gobject::g_object_remove_weak_pointer((*f).target.cast(), std::ptr::addr_of_mut!((*f).target).cast());
-        (*f).target = null_mut();
+    if bx.margin_top() != y {
+        bx.set_margin_top(y);
     }
 }
 
-/// Show the bar next to target (a block frame on the page); NULL hides it
-///
-/// # Safety
-/// `f` is NULL or a bar, `target` NULL or a widget.
-pub unsafe extern "C" fn canvas_float_show_for(f: *mut CanvasFloat, target: *mut Widget) {
-    if f.is_null() {
-        return;
+impl CanvasFloat {
+    /// box: the bar, hidden until shown; add it as an overlay of the
+    /// GtkOverlay over the page
+    pub fn new(bx: &impl IsA<gtk::Widget>) -> CanvasFloat {
+        adopt();
+        ensure_css();
+        let bx = bx.as_ref().clone();
+        bx.add_css_class("canvas-float-bar");
+        bx.set_halign(gtk::Align::Start);
+        bx.set_valign(gtk::Align::Start);
+        bx.set_visible(false);
+        CanvasFloat(Rc::new(State { bx, target: glib::WeakRef::new(), tick: RefCell::new(None) }))
     }
-    if target.is_null() {
-        clear_target(f);
-        if (*f).tick != 0 {
-            gtk::gtk_widget_remove_tick_callback((*f).box_, (*f).tick);
+
+    /// The bar's widget
+    pub fn widget(&self) -> &gtk::Widget {
+        &self.0.bx
+    }
+
+    /// Show the bar next to target (a block frame on the page); None hides it
+    pub fn show_for(&self, target: Option<&gtk::Widget>) {
+        let st = &self.0;
+        let Some(target) = target else {
+            st.target.set(None);
+            let tick = st.tick.borrow_mut().take();
+            if let Some(tick) = tick {
+                tick.remove();
+            }
+            st.bx.set_visible(false);
+            return;
+        };
+        st.target.set(Some(target));
+        st.bx.set_visible(true);
+        place(st);
+        if st.tick.borrow().is_none() {
+            let weak: Weak<State> = Rc::downgrade(st);
+            // Each frame while shown: the block may move, the view scroll or zoom
+            let id = st.bx.add_tick_callback(move |_, _| {
+                let Some(st) = weak.upgrade() else {
+                    return glib::ControlFlow::Break;
+                };
+                if st.target.upgrade().and_then(|t| t.root()).is_none() {
+                    // (removed by returning Break)
+                    let _ = st.tick.borrow_mut().take();
+                    CanvasFloat(st).show_for(None);
+                    return glib::ControlFlow::Break;
+                }
+                place(&st);
+                glib::ControlFlow::Continue
+            });
+            *st.tick.borrow_mut() = Some(id);
         }
-        (*f).tick = 0;
-        gtk::gtk_widget_set_visible((*f).box_, FALSE);
-        return;
-    }
-    // g_set_weak_pointer()
-    if (*f).target != target {
-        clear_target(f);
-        (*f).target = target;
-        gobject::g_object_add_weak_pointer(target.cast(), std::ptr::addr_of_mut!((*f).target).cast());
-    }
-    gtk::gtk_widget_set_visible((*f).box_, TRUE);
-    place(f);
-    if (*f).tick == 0 {
-        (*f).tick = gtk::gtk_widget_add_tick_callback((*f).box_, Some(on_tick), f.cast(), None);
     }
 }
 
 /// A button of the bar; it never takes the focus, the block keeps it.
 /// tip: an N_() string, translated here
-///
-/// # Safety
-/// `child` a widget, `tip` a C string, `cb` a "clicked" handler.
-pub unsafe extern "C" fn canvas_float_button(child: *mut Widget, tip: *const c_char,
-                                             cb: Option<unsafe extern "C" fn()>, data: *mut c_void) -> *mut Widget {
+pub fn canvas_float_button(child: &impl IsA<gtk::Widget>, tip: &CStr, on_clicked: impl Fn(&gtk::Button) + 'static)
+                           -> gtk::Button {
     adopt();
-    let b = gtk::gtk_button_new();
-    gtk::gtk_button_set_child(b.cast(), child);
-    gtk::gtk_widget_add_css_class(b, c"canvas-fmt".as_ptr());
-    gtk::gtk_widget_set_focus_on_click(b, FALSE);
-    gtk::gtk_widget_set_focusable(b, FALSE);
-    gtk::gtk_widget_set_tooltip_text(b, g_dgettext(c"lookinfiles".as_ptr(), tip));
-    gobject::g_signal_connect_data(b.cast(), c"clicked".as_ptr(), cb, data, None, 0);
+    let b = gtk::Button::new();
+    b.set_child(Some(child));
+    b.add_css_class("canvas-fmt");
+    b.set_focus_on_click(false);
+    b.set_focusable(false);
+    b.set_tooltip_text(Some(&tr(&tip.to_string_lossy()).to_string_lossy()));
+    b.connect_clicked(move |b| on_clicked(b));
     b
 }
 
-/// # Safety
-/// `bar` is a GtkBox.
-pub unsafe extern "C" fn canvas_float_add_separator(bar: *mut Widget) {
-    let sep = gtk::gtk_separator_new(gtk::GTK_ORIENTATION_VERTICAL);
-    gtk::gtk_widget_add_css_class(sep, c"canvas-fmt-sep".as_ptr());
-    gtk::gtk_box_append(bar.cast(), sep);
-}
-
-/// box: the bar, hidden until shown; add it as an overlay of the GtkOverlay
-/// over the page
-///
-/// # Safety
-/// `box_` is a widget.
-pub unsafe extern "C" fn canvas_float_new(box_: *mut Widget) -> *mut CanvasFloat {
-    adopt();
-    ensure_css();
-    let f = gl::g_malloc0(std::mem::size_of::<CanvasFloat>()) as *mut CanvasFloat;
-    (*f).box_ = box_;
-    gtk::gtk_widget_add_css_class(box_, c"canvas-float-bar".as_ptr());
-    gtk::gtk_widget_set_halign(box_, gtk::GTK_ALIGN_START);
-    gtk::gtk_widget_set_valign(box_, gtk::GTK_ALIGN_START);
-    gtk::gtk_widget_set_visible(box_, FALSE);
-    f
-}
-
-/// # Safety
-/// NULL or a bar of canvas_float_new(), not used after.
-pub unsafe extern "C" fn canvas_float_free(f: *mut CanvasFloat) {
-    if f.is_null() {
-        return;
-    }
-    clear_target(f);
-    gl::g_free(f.cast());
+pub fn canvas_float_add_separator(bar: &gtk::Box) {
+    let sep = gtk::Separator::new(gtk::Orientation::Vertical);
+    sep.add_css_class("canvas-fmt-sep");
+    bar.append(&sep);
 }

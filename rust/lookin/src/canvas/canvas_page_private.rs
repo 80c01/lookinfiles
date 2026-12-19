@@ -92,14 +92,8 @@ pub struct CanvasToolbar {
 pub struct CanvasProps {
     _private: [u8; 0],
 }
-#[repr(C)]
-pub struct CanvasFormatBar {
-    _private: [u8; 0],
-}
-#[repr(C)]
-pub struct CanvasTableBar {
-    _private: [u8; 0],
-}
+pub use crate::canvas::canvas_format_bar::CanvasFormatBar;
+pub use crate::canvas::canvas_table_bar::CanvasTableBar;
 #[repr(C)]
 pub struct CanvasRotate {
     _private: [u8; 0],
@@ -150,19 +144,9 @@ pub struct CanvasToolbarCallbacks {
     pub on_export: Option<unsafe extern "C" fn(Gboolean, *mut c_void)>,
 }
 
-/// CanvasFormatBarCallbacks (canvas_format_bar.rs)
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct CanvasFormatBarCallbacks {
-    pub on_style: Option<unsafe extern "C" fn(c_uint, *mut c_void)>,
-    pub on_preset: Option<unsafe extern "C" fn(CanvasPreset, *mut c_void)>,
-    pub on_list: Option<unsafe extern "C" fn(*const c_char, *mut c_void)>,
-    pub on_indent: Option<unsafe extern "C" fn(c_int, *mut c_void)>,
-    pub on_checkbox: Option<unsafe extern "C" fn(*mut c_void)>,
-    pub on_center: Option<unsafe extern "C" fn(*mut c_void)>,
-}
+pub use crate::canvas::canvas_format_bar::CanvasFormatBarCallbacks;
 
-pub type CanvasTableBarAction = Option<unsafe extern "C" fn(CanvasTableAction, *mut c_void)>;
+pub use crate::canvas::canvas_table_bar::CanvasTableBarAction;
 pub type CanvasItemNotify = Option<unsafe extern "C" fn(*mut CanvasPage)>;
 pub type CanvasNewPictureFunc =
     Option<unsafe extern "C" fn(*mut CanvasPage, *const c_char, c_int, c_int, c_int, c_int)>;

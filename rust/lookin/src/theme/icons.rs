@@ -331,6 +331,12 @@ pub unsafe extern "C" fn icon_image_new(icon_name: *const c_char) -> *mut gtk::G
     symbolic_image(name_of(icon_name))
 }
 
+/// Image of a theme icon, as icon_image_new()
+pub fn icon_image(icon_name: &std::ffi::CStr) -> gtk4::Widget {
+    // SAFETY: a C string; the new image, floating, taken here
+    unsafe { gtk4::glib::translate::from_glib_none(icon_image_new(icon_name.as_ptr())) }
+}
+
 /// Replace the content of a button with an icon followed by text (text may
 /// be NULL). The content is updated in place when it has the same shape: a
 /// new child under a still pointer would get the next click, which the

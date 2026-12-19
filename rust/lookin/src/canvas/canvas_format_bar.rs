@@ -3,34 +3,25 @@
 //! when there is no room), over the page overlay. Paragraph style, bold /
 //! italic / underline / strikethrough, more styles, text colour, centred
 //! lines, lists, checkbox, indent.
-//!
-//! Written on the C API of GTK, as the C was.
 
-use crate::canvas::canvas_float::{canvas_float_add_separator, canvas_float_button, canvas_float_free,
-                                  canvas_float_new, canvas_float_show_for, CanvasFloat};
-use crate::canvas::canvas_page_private::*;
-use crate::gettext::N_;
+use crate::canvas::canvas_float::{canvas_float_add_separator, canvas_float_button, CanvasFloat};
+use crate::canvas::canvas_doc::{CANVAS_STYLE_ACCENT, CANVAS_STYLE_BOLD, CANVAS_STYLE_CODE, CANVAS_STYLE_DANGER,
+                                CANVAS_STYLE_HIGHLIGHT, CANVAS_STYLE_ITALIC, CANVAS_STYLE_LARGE, CANVAS_STYLE_MONO,
+                                CANVAS_STYLE_MUTED, CANVAS_STYLE_SERIF, CANVAS_STYLE_SMALL, CANVAS_STYLE_STRIKE,
+                                CANVAS_STYLE_SUCCESS, CANVAS_STYLE_UNDERLINE, CANVAS_STYLE_WARNING};
+use crate::canvas::canvas_text::{CANVAS_PRESET_BODY, CANVAS_PRESET_H1, CANVAS_PRESET_H2, CANVAS_PRESET_QUOTE};
+use crate::gettext::{tr, N_};
 use crate::gtk_glue::adopt;
-use crate::theme::icons::icon_image_new;
-use crate::theme::theme::theme_add_css;
-use gtk4::ffi as gtk;
-use gtk4::glib::ffi as gl;
-use gtk4::glib::gobject_ffi as gobject;
+use crate::theme::icons::icon_image;
+use crate::theme::theme::theme_add_css_str;
+use gtk4 as gtk;
+use gtk4::prelude::*;
 use std::cell::Cell;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
+use std::ffi::{c_int, c_uint, c_void, CStr, CString};
 use std::ptr::null_mut;
 
-type Widget = gtk::GtkWidget;
-type Gboolean = gl::gboolean;
-type Clicked = unsafe extern "C" fn(*mut gtk::GtkButton, *mut c_void);
-
-extern "C" {
-    fn g_dgettext(domain: *const c_char, msgid: *const c_char) -> *const c_char;
-}
-
-unsafe fn gettext(msgid: &CStr) -> *const c_char {
-    g_dgettext(c"lookinfiles".as_ptr(), msgid.as_ptr())
-}
+type Widget = gtk::ffi::GtkWidget;
+type Gboolean = gtk4::glib::ffi::gboolean;
 
 /// Text colours: style flags, and the palette role showing them
 const TEXT_COLORS: [(c_uint, &CStr, &CStr); 5] = [
@@ -41,17 +32,34 @@ const TEXT_COLORS: [(c_uint, &CStr, &CStr); 5] = [
     (CANVAS_STYLE_WARNING, c"warning", N_(c"Yellow Text")),
 ];
 
+/// What the buttons call, with the page's data
 #[repr(C)]
-pub struct CanvasFormatBarImpl {
-    box_: *mut Widget,
-    floating: *mut CanvasFloat,
-    cbs: CanvasFormatBarCallbacks,
-    user_data: *mut c_void,
-    style_buttons: *mut gl::GPtrArray, // the buttons toggling one style flag
-    center_button: *mut Widget,
+#[derive(Clone, Copy)]
+pub struct CanvasFormatBarCallbacks {
+    pub on_style: Option<unsafe extern "C" fn(c_uint, *mut c_void)>,
+    pub on_preset: Option<unsafe extern "C" fn(c_int, *mut c_void)>,
+    pub on_list: Option<unsafe extern "C" fn(*const std::ffi::c_char, *mut c_void)>,
+    pub on_indent: Option<unsafe extern "C" fn(c_int, *mut c_void)>,
+    pub on_checkbox: Option<unsafe extern "C" fn(*mut c_void)>,
+    pub on_center: Option<unsafe extern "C" fn(*mut c_void)>,
 }
 
-type Bar = CanvasFormatBarImpl;
+/// The callbacks and their data, as the page gave them
+#[derive(Clone, Copy)]
+struct Cbs {
+    cbs: CanvasFormatBarCallbacks,
+    user_data: *mut c_void,
+}
+
+pub struct CanvasFormatBar {
+    bx: gtk::Box,
+    floating: CanvasFloat,
+    style_buttons: Vec<(gtk::Widget, c_uint)>, // the buttons toggling one style flag
+    center_button: Option<gtk::Widget>,
+}
+
+/// The type of the bar of older code
+pub type CanvasFormatBarImpl = CanvasFormatBar;
 
 thread_local! {
     static CSS_DONE: Cell<bool> = const { Cell::new(false) };
@@ -66,281 +74,271 @@ fn ensure_css() {
         let c = color.to_str().unwrap_or_default();
         css.push_str(&format!(".canvas-fmt-c-{c} {{ background-color: @{c}; }}"));
     }
-    let css = CString::new(css).unwrap_or_default();
-    // SAFETY: a C string
-    unsafe { theme_add_css(css.as_ptr()) };
+    theme_add_css_str(&CString::new(css).unwrap_or_default());
+}
+
+fn gettext(msgid: &CStr) -> String {
+    tr(&msgid.to_string_lossy()).to_string_lossy().into_owned()
 }
 
 // --- Buttons ---------------------------------------------------------------
 
-unsafe fn get_int(object: *mut c_void, key: &CStr) -> c_int {
-    gobject::g_object_get_data(object.cast(), key.as_ptr()) as isize as c_int
-}
-
-unsafe fn set_int(object: *mut Widget, key: &CStr, v: c_int) {
-    gobject::g_object_set_data(object.cast(), key.as_ptr(), v as isize as *mut c_void);
-}
-
-unsafe fn popdown(item: *mut Widget) {
-    let pop = gtk::gtk_widget_get_ancestor(item, gtk::gtk_popover_get_type());
-    if !pop.is_null() {
-        gtk::gtk_popover_popdown(pop.cast());
+fn popdown(item: &gtk::Widget) {
+    if let Some(pop) = item.ancestor(gtk::Popover::static_type()).and_downcast::<gtk::Popover>() {
+        pop.popdown();
     }
 }
 
-unsafe extern "C" fn on_style_clicked(btn: *mut gtk::GtkButton, data: *mut c_void) {
-    let bar = data as *mut Bar;
-    popdown(btn.cast());
-    let flag = get_int(btn.cast(), c"style-flag") as c_uint;
-    if let Some(f) = (*bar).cbs.on_style {
-        f(flag, (*bar).user_data);
+impl Cbs {
+    fn style(&self, flag: c_uint) {
+        if let Some(f) = self.cbs.on_style {
+            // SAFETY: the page's callback with its own data
+            unsafe { f(flag, self.user_data) };
+        }
     }
 }
 
-unsafe extern "C" fn on_preset_clicked(btn: *mut gtk::GtkButton, data: *mut c_void) {
-    let bar = data as *mut Bar;
-    popdown(btn.cast());
-    let preset = get_int(btn.cast(), c"preset");
-    if let Some(f) = (*bar).cbs.on_preset {
-        f(preset, (*bar).user_data);
-    }
-}
-
-unsafe extern "C" fn on_list_clicked(btn: *mut gtk::GtkButton, data: *mut c_void) {
-    let bar = data as *mut Bar;
-    let prefix = gobject::g_object_get_data(btn.cast(), c"list-prefix".as_ptr()) as *const c_char;
-    if let Some(f) = (*bar).cbs.on_list {
-        f(prefix, (*bar).user_data);
-    }
-}
-
-unsafe extern "C" fn on_checkbox_clicked(_btn: *mut gtk::GtkButton, data: *mut c_void) {
-    let bar = data as *mut Bar;
-    if let Some(f) = (*bar).cbs.on_checkbox {
-        f((*bar).user_data);
-    }
-}
-
-unsafe extern "C" fn on_center_clicked(_btn: *mut gtk::GtkButton, data: *mut c_void) {
-    let bar = data as *mut Bar;
-    if let Some(f) = (*bar).cbs.on_center {
-        f((*bar).user_data);
-    }
-}
-
-unsafe extern "C" fn on_indent_clicked(btn: *mut gtk::GtkButton, data: *mut c_void) {
-    let bar = data as *mut Bar;
-    let step = get_int(btn.cast(), c"indent-step");
-    if let Some(f) = (*bar).cbs.on_indent {
-        f(step, (*bar).user_data);
-    }
-}
-
-unsafe fn swatch_new(color: &CStr) -> *mut Widget {
-    let dot = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 0);
-    gtk::gtk_widget_add_css_class(dot, c"canvas-fmt-swatch".as_ptr());
-    let cls = CString::new(format!("canvas-fmt-c-{}", color.to_str().unwrap_or_default())).unwrap_or_default();
-    gtk::gtk_widget_add_css_class(dot, cls.as_ptr());
-    gtk::gtk_widget_set_halign(dot, gtk::GTK_ALIGN_CENTER);
-    gtk::gtk_widget_set_valign(dot, gtk::GTK_ALIGN_CENTER);
-    dot
-}
-
-/// Buttons never take the focus: the text keeps it
-unsafe fn action_button(child: *mut Widget, tip: &CStr, cb: Clicked, bar: *mut Bar) -> *mut Widget {
-    canvas_float_button(child, tip.as_ptr(), Some(std::mem::transmute::<Clicked, unsafe extern "C" fn()>(cb)),
-                        bar.cast())
-}
-
-unsafe fn style_button(icon: &CStr, tip: &CStr, flag: c_uint, bar: *mut Bar) -> *mut Widget {
-    let b = action_button(icon_image_new(icon.as_ptr()), tip, on_style_clicked, bar);
-    set_int(b, c"style-flag", flag as c_int);
-    gl::g_ptr_array_add((*bar).style_buttons, b.cast());
-    b
+fn swatch_new(color: &CStr) -> gtk::Widget {
+    let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    dot.add_css_class("canvas-fmt-swatch");
+    dot.add_css_class(&format!("canvas-fmt-c-{}", color.to_str().unwrap_or_default()));
+    dot.set_halign(gtk::Align::Center);
+    dot.set_valign(gtk::Align::Center);
+    dot.upcast()
 }
 
 /// Menu button; its popover box is filled by the caller
-unsafe fn menu_button(child: *mut Widget, tip: &CStr, pop_box: &mut *mut Widget, o: gtk::GtkOrientation)
-                      -> *mut Widget {
-    let mb = gtk::gtk_menu_button_new();
-    gtk::gtk_menu_button_set_child(mb.cast(), child);
-    gtk::gtk_menu_button_set_has_frame(mb.cast(), FALSE);
-    gtk::gtk_widget_add_css_class(mb, c"canvas-fmt".as_ptr());
-    gtk::gtk_widget_set_focus_on_click(mb, FALSE);
-    gtk::gtk_widget_set_tooltip_text(mb, gettext(tip));
-    let pop = gtk::gtk_popover_new();
-    *pop_box = gtk::gtk_box_new(o, 2);
-    gtk::gtk_popover_set_child(pop.cast(), *pop_box);
-    gtk::gtk_menu_button_set_popover(mb.cast(), pop.cast());
-    mb
+fn menu_button(child: &gtk::Widget, tip: &CStr, o: gtk::Orientation) -> (gtk::MenuButton, gtk::Box) {
+    let mb = gtk::MenuButton::new();
+    mb.set_child(Some(child));
+    mb.set_has_frame(false);
+    mb.add_css_class("canvas-fmt");
+    mb.set_focus_on_click(false);
+    mb.set_tooltip_text(Some(&gettext(tip)));
+    let pop = gtk::Popover::new();
+    let pop_box = gtk::Box::new(o, 2);
+    pop.set_child(Some(&pop_box));
+    mb.set_popover(Some(&pop));
+    (mb, pop_box)
 }
 
-unsafe fn pop_item(pop_box: *mut Widget, label: &CStr, cb: Clicked, bar: *mut Bar) -> *mut Widget {
-    let item = gtk::gtk_button_new_with_label(gettext(label));
-    gtk::gtk_button_set_has_frame(item.cast(), FALSE);
-    gtk::gtk_widget_add_css_class(item, c"canvas-pop-item".as_ptr());
-    gtk::gtk_label_set_xalign(gtk::gtk_button_get_child(item.cast()).cast(), 0.0);
-    connect(item.cast(), c"clicked", cb, bar.cast());
-    gtk::gtk_box_append(pop_box.cast(), item);
+fn pop_item(pop_box: &gtk::Box, label: &CStr, on_clicked: impl Fn() + 'static) -> gtk::Button {
+    let item = gtk::Button::with_label(&gettext(label));
+    item.set_has_frame(false);
+    item.add_css_class("canvas-pop-item");
+    if let Some(l) = item.child().and_downcast::<gtk::Label>() {
+        l.set_xalign(0.0);
+    }
+    item.connect_clicked(move |b| {
+        popdown(b.upcast_ref());
+        on_clicked();
+    });
+    pop_box.append(&item);
     item
 }
 
-unsafe fn build(bar: *mut Bar, row: *mut Widget) {
-    let mut pop_box: *mut Widget = null_mut();
-    let presets = menu_button(icon_image_new(c"format-text-rich".as_ptr()),
-                              N_(c"Paragraph Style (Ctrl+Alt+1, 2, 0, Q)"), &mut pop_box, gtk::GTK_ORIENTATION_VERTICAL);
-    let preset_items: [(&CStr, CanvasPreset); 4] = [
-        (N_(c"Heading 1"), CANVAS_PRESET_H1),
-        (N_(c"Heading 2"), CANVAS_PRESET_H2),
-        (N_(c"Body Text"), CANVAS_PRESET_BODY),
-        (N_(c"Quote"), CANVAS_PRESET_QUOTE),
-    ];
-    for (name, preset) in preset_items {
-        let item = pop_item(pop_box, name, on_preset_clicked, bar);
-        set_int(item, c"preset", preset);
+impl CanvasFormatBar {
+    fn build(&mut self, c: Cbs) {
+        let row = self.bx.clone();
+        let (presets, pop_box) = menu_button(&icon_image(c"format-text-rich"),
+                                             N_(c"Paragraph Style (Ctrl+Alt+1, 2, 0, Q)"), gtk::Orientation::Vertical);
+        let preset_items: [(&CStr, c_int); 4] = [
+            (N_(c"Heading 1"), CANVAS_PRESET_H1),
+            (N_(c"Heading 2"), CANVAS_PRESET_H2),
+            (N_(c"Body Text"), CANVAS_PRESET_BODY),
+            (N_(c"Quote"), CANVAS_PRESET_QUOTE),
+        ];
+        for (name, preset) in preset_items {
+            pop_item(&pop_box, name, move || {
+                if let Some(f) = c.cbs.on_preset {
+                    // SAFETY: the page's callback with its own data
+                    unsafe { f(preset, c.user_data) };
+                }
+            });
+        }
+        row.append(&presets);
+        canvas_float_add_separator(&row);
+        let styles: [(&CStr, &CStr, c_uint); 4] = [
+            (c"format-text-bold", N_(c"Bold (Ctrl+B)"), CANVAS_STYLE_BOLD),
+            (c"format-text-italic", N_(c"Italic (Ctrl+I)"), CANVAS_STYLE_ITALIC),
+            (c"format-text-underline", N_(c"Underline (Ctrl+U)"), CANVAS_STYLE_UNDERLINE),
+            (c"format-text-strikethrough", N_(c"Strikethrough (Ctrl+Shift+S)"), CANVAS_STYLE_STRIKE),
+        ];
+        for (icon, tip, flag) in styles {
+            let b = canvas_float_button(&icon_image(icon), tip, move |_| c.style(flag));
+            self.style_buttons.push((b.clone().upcast(), flag));
+            row.append(&b);
+        }
+
+        let (colors, pop_box) = menu_button(&swatch_new(c"accent"), N_(c"Text Color"), gtk::Orientation::Horizontal);
+        for (flag, color, tip) in TEXT_COLORS {
+            let sw = canvas_float_button(&swatch_new(color), tip, move |b| {
+                popdown(b.upcast_ref());
+                c.style(flag);
+            });
+            pop_box.append(&sw);
+        }
+        row.append(&colors);
+
+        let (more, pop_box) = menu_button(&icon_image(c"view-more"), N_(c"More Styles"), gtk::Orientation::Vertical);
+        let more_items: [(&CStr, c_uint); 6] = [
+            (N_(c"Highlight (Ctrl+H)"), CANVAS_STYLE_HIGHLIGHT),
+            (N_(c"Code (Ctrl+E)"), CANVAS_STYLE_CODE),
+            (N_(c"Serif Font"), CANVAS_STYLE_SERIF),
+            (N_(c"Monospace Font"), CANVAS_STYLE_MONO),
+            (N_(c"Small Size"), CANVAS_STYLE_SMALL),
+            (N_(c"Large Size"), CANVAS_STYLE_LARGE),
+        ];
+        for (name, flag) in more_items {
+            pop_item(&pop_box, name, move || c.style(flag));
+        }
+        row.append(&more);
+        canvas_float_add_separator(&row);
+
+        let center = canvas_float_button(&icon_image(c"format-justify-center"), N_(c"Center Text"), move |_| {
+            if let Some(f) = c.cbs.on_center {
+                // SAFETY: the page's callback with its own data
+                unsafe { f(c.user_data) };
+            }
+        });
+        row.append(&center);
+        self.center_button = Some(center.upcast());
+        canvas_float_add_separator(&row);
+
+        let lists: [(&CStr, &CStr, &'static CStr); 2] = [
+            (c"view-list-bullet", N_(c"Bullet List"), c"- "),
+            (c"view-list-ordered", N_(c"Numbered List"), c"1. "),
+        ];
+        for (icon, tip, prefix) in lists {
+            row.append(&canvas_float_button(&icon_image(icon), tip, move |_| {
+                if let Some(f) = c.cbs.on_list {
+                    // SAFETY: the page's callback with its own data
+                    unsafe { f(prefix.as_ptr(), c.user_data) };
+                }
+            }));
+        }
+        row.append(&canvas_float_button(&icon_image(c"object-select"), N_(c"Task Checkbox (Ctrl+Space)"), move |_| {
+            if let Some(f) = c.cbs.on_checkbox {
+                // SAFETY: the page's callback with its own data
+                unsafe { f(c.user_data) };
+            }
+        }));
+        let indents: [(&CStr, &CStr, c_int); 2] = [
+            (c"format-indent-less", N_(c"Decrease Indent"), -1),
+            (c"format-indent-more", N_(c"Increase Indent"), 1),
+        ];
+        for (icon, tip, step) in indents {
+            row.append(&canvas_float_button(&icon_image(icon), tip, move |_| {
+                if let Some(f) = c.cbs.on_indent {
+                    // SAFETY: the page's callback with its own data
+                    unsafe { f(step, c.user_data) };
+                }
+            }));
+        }
     }
-    gtk::gtk_box_append(row.cast(), presets);
-    canvas_float_add_separator(row);
-    gtk::gtk_box_append(row.cast(), style_button(c"format-text-bold", N_(c"Bold (Ctrl+B)"), CANVAS_STYLE_BOLD, bar));
-    gtk::gtk_box_append(row.cast(),
-                        style_button(c"format-text-italic", N_(c"Italic (Ctrl+I)"), CANVAS_STYLE_ITALIC, bar));
-    gtk::gtk_box_append(row.cast(), style_button(c"format-text-underline", N_(c"Underline (Ctrl+U)"),
-                                                 CANVAS_STYLE_UNDERLINE, bar));
-    gtk::gtk_box_append(row.cast(), style_button(c"format-text-strikethrough", N_(c"Strikethrough (Ctrl+Shift+S)"),
-                                                 CANVAS_STYLE_STRIKE, bar));
 
-    let colors = menu_button(swatch_new(c"accent"), N_(c"Text Color"), &mut pop_box, gtk::GTK_ORIENTATION_HORIZONTAL);
-    for (flag, color, tip) in TEXT_COLORS {
-        let sw = action_button(swatch_new(color), tip, on_style_clicked, bar);
-        set_int(sw, c"style-flag", flag as c_int);
-        gtk::gtk_box_append(pop_box.cast(), sw);
+    /// A bar calling cbs with user_data
+    pub fn new(cbs: Option<&CanvasFormatBarCallbacks>, user_data: *mut c_void) -> CanvasFormatBar {
+        adopt();
+        ensure_css();
+        let none = CanvasFormatBarCallbacks { on_style: None, on_preset: None, on_list: None, on_indent: None,
+                                              on_checkbox: None, on_center: None };
+        let c = Cbs { cbs: *cbs.unwrap_or(&none), user_data };
+        let bx = gtk::Box::new(gtk::Orientation::Horizontal, 1);
+        let floating = CanvasFloat::new(&bx);
+        let mut bar = CanvasFormatBar { bx, floating, style_buttons: Vec::new(), center_button: None };
+        bar.build(c);
+        bar
     }
-    gtk::gtk_box_append(row.cast(), colors);
 
-    let more = menu_button(icon_image_new(c"view-more".as_ptr()), N_(c"More Styles"), &mut pop_box,
-                           gtk::GTK_ORIENTATION_VERTICAL);
-    let more_items: [(&CStr, c_uint); 6] = [
-        (N_(c"Highlight (Ctrl+H)"), CANVAS_STYLE_HIGHLIGHT),
-        (N_(c"Code (Ctrl+E)"), CANVAS_STYLE_CODE),
-        (N_(c"Serif Font"), CANVAS_STYLE_SERIF),
-        (N_(c"Monospace Font"), CANVAS_STYLE_MONO),
-        (N_(c"Small Size"), CANVAS_STYLE_SMALL),
-        (N_(c"Large Size"), CANVAS_STYLE_LARGE),
-    ];
-    for (name, flag) in more_items {
-        let item = pop_item(pop_box, name, on_style_clicked, bar);
-        set_int(item, c"style-flag", flag as c_int);
+    /// The bar, to add as an overlay of the GtkOverlay over the page
+    pub fn widget(&self) -> &gtk::Widget {
+        self.bx.upcast_ref()
     }
-    gtk::gtk_box_append(row.cast(), more);
-    canvas_float_add_separator(row);
 
-    (*bar).center_button = action_button(icon_image_new(c"format-justify-center".as_ptr()), N_(c"Center Text"),
-                                         on_center_clicked, bar);
-    gtk::gtk_box_append(row.cast(), (*bar).center_button);
-    canvas_float_add_separator(row);
+    /// Show the bar next to target (a block frame on the page); it follows
+    /// the block while it moves, the view scrolls or zooms. None hides it.
+    pub fn show_for(&self, target: Option<&gtk::Widget>) {
+        self.floating.show_for(target);
+    }
 
-    let b = action_button(icon_image_new(c"view-list-bullet".as_ptr()), N_(c"Bullet List"), on_list_clicked, bar);
-    gobject::g_object_set_data(b.cast(), c"list-prefix".as_ptr(), c"- ".as_ptr() as *mut c_void);
-    gtk::gtk_box_append(row.cast(), b);
-    let b = action_button(icon_image_new(c"view-list-ordered".as_ptr()), N_(c"Numbered List"), on_list_clicked, bar);
-    gobject::g_object_set_data(b.cast(), c"list-prefix".as_ptr(), c"1. ".as_ptr() as *mut c_void);
-    gtk::gtk_box_append(row.cast(), b);
-    gtk::gtk_box_append(row.cast(), action_button(icon_image_new(c"object-select".as_ptr()),
-                                                  N_(c"Task Checkbox (Ctrl+Space)"), on_checkbox_clicked, bar));
-    let b = action_button(icon_image_new(c"format-indent-less".as_ptr()), N_(c"Decrease Indent"), on_indent_clicked,
-                          bar);
-    set_int(b, c"indent-step", -1);
-    gtk::gtk_box_append(row.cast(), b);
-    let b = action_button(icon_image_new(c"format-indent-more".as_ptr()), N_(c"Increase Indent"), on_indent_clicked,
-                          bar);
-    set_int(b, c"indent-step", 1);
-    gtk::gtk_box_append(row.cast(), b);
-}
+    /// Show the style buttons whose flag is in styles as pressed
+    pub fn set_styles(&self, styles: c_uint) {
+        for (b, flag) in &self.style_buttons {
+            set_pressed(b, styles & flag != 0);
+        }
+    }
 
-/// Show the bar next to target (a block frame on the page); it follows the
-/// block while it moves, the view scrolls or zooms. NULL hides it.
-///
-/// # Safety
-/// NULL or a bar; target NULL or a widget.
-pub unsafe extern "C" fn canvas_format_bar_show_for(bar: *mut Bar, target: *mut Widget) {
-    if !bar.is_null() {
-        canvas_float_show_for((*bar).floating, target);
+    /// Show the Center Text button as pressed when the text box is centred
+    pub fn set_centered(&self, centered: bool) {
+        if let Some(b) = &self.center_button {
+            set_pressed(b, centered);
+        }
     }
 }
 
 /// A button shown pressed (on) or not
-unsafe fn set_pressed(b: *mut Widget, on: bool) {
+fn set_pressed(b: &gtk::Widget, on: bool) {
     if on {
-        gtk::gtk_widget_set_state_flags(b, gtk::GTK_STATE_FLAG_CHECKED, FALSE);
+        b.set_state_flags(gtk::StateFlags::CHECKED, false);
     } else {
-        gtk::gtk_widget_unset_state_flags(b, gtk::GTK_STATE_FLAG_CHECKED);
+        b.unset_state_flags(gtk::StateFlags::CHECKED);
     }
-    let tristate = if on { gtk::GTK_ACCESSIBLE_TRISTATE_TRUE } else { gtk::GTK_ACCESSIBLE_TRISTATE_FALSE };
-    gtk::gtk_accessible_update_state(b.cast(), gtk::GTK_ACCESSIBLE_STATE_PRESSED, tristate, -1 as c_int);
+    b.update_state(&[gtk::accessible::State::Pressed(if on {
+        gtk::AccessibleTristate::True
+    } else {
+        gtk::AccessibleTristate::False
+    })]);
 }
 
-/// Show the style buttons whose flag is in styles as pressed
+/// Show the bar next to target (a block frame on the page); NULL hides it.
 ///
 /// # Safety
-/// NULL or a bar.
-pub unsafe extern "C" fn canvas_format_bar_set_styles(bar: *mut Bar, styles: c_uint) {
-    if bar.is_null() {
-        return;
-    }
-    for i in 0..(*(*bar).style_buttons).len {
-        let b = *(*(*bar).style_buttons).pdata.add(i as usize) as *mut Widget;
-        let flag = get_int(b.cast(), c"style-flag") as c_uint;
-        set_pressed(b, styles & flag != 0);
+/// NULL or a bar; target NULL or a widget.
+pub unsafe fn canvas_format_bar_show_for(bar: *mut CanvasFormatBar, target: *mut Widget) {
+    if let Some(bar) = bar.as_ref() {
+        let target = (!target.is_null()).then(|| crate::gtk_glue::borrow_c(target));
+        bar.show_for(target.as_deref());
     }
 }
 
-/// Show the Center Text button as pressed when the text box is centred
-///
 /// # Safety
 /// NULL or a bar.
-pub unsafe extern "C" fn canvas_format_bar_set_centered(bar: *mut Bar, centered: Gboolean) {
-    if !bar.is_null() {
-        set_pressed((*bar).center_button, centered != FALSE);
+pub unsafe fn canvas_format_bar_set_styles(bar: *mut CanvasFormatBar, styles: c_uint) {
+    if let Some(bar) = bar.as_ref() {
+        bar.set_styles(styles);
     }
 }
 
+/// # Safety
+/// NULL or a bar.
+pub unsafe fn canvas_format_bar_set_centered(bar: *mut CanvasFormatBar, centered: Gboolean) {
+    if let Some(bar) = bar.as_ref() {
+        bar.set_centered(centered != 0);
+    }
+}
+
+/// A bar of the page (free it with canvas_format_bar_free())
+///
 /// # Safety
 /// `cbs` NULL or callbacks, called with user_data.
-pub unsafe extern "C" fn canvas_format_bar_new(cbs: *const CanvasFormatBarCallbacks, user_data: *mut c_void)
-                                               -> *mut Bar {
-    adopt();
-    ensure_css();
-    let bar = gl::g_malloc0(std::mem::size_of::<Bar>()) as *mut Bar;
-    if !cbs.is_null() {
-        (*bar).cbs = *cbs;
-    }
-    (*bar).user_data = user_data;
-    (*bar).style_buttons = gl::g_ptr_array_new();
-    (*bar).box_ = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 1);
-    (*bar).floating = canvas_float_new((*bar).box_);
-    build(bar, (*bar).box_);
-    bar
+pub unsafe fn canvas_format_bar_new(cbs: *const CanvasFormatBarCallbacks, user_data: *mut c_void)
+                                    -> *mut CanvasFormatBar {
+    Box::into_raw(Box::new(CanvasFormatBar::new(cbs.as_ref(), user_data)))
 }
 
 /// The bar, to add as an overlay of the GtkOverlay over the page
 ///
 /// # Safety
 /// NULL or a bar.
-pub unsafe extern "C" fn canvas_format_bar_get_widget(bar: *mut Bar) -> *mut Widget {
-    if bar.is_null() {
-        null_mut()
-    } else {
-        (*bar).box_
-    }
+pub unsafe fn canvas_format_bar_get_widget(bar: *mut CanvasFormatBar) -> *mut Widget {
+    bar.as_ref().map_or(null_mut(), |b| gtk4::glib::object::ObjectType::as_ptr(b.widget()))
 }
 
 /// # Safety
 /// NULL or a bar of canvas_format_bar_new(), not used after.
-pub unsafe extern "C" fn canvas_format_bar_free(bar: *mut Bar) {
-    if bar.is_null() {
-        return;
+pub unsafe fn canvas_format_bar_free(bar: *mut CanvasFormatBar) {
+    if !bar.is_null() {
+        drop(Box::from_raw(bar));
     }
-    canvas_float_free((*bar).floating);
-    gl::g_ptr_array_unref((*bar).style_buttons);
-    gl::g_free(bar.cast());
 }

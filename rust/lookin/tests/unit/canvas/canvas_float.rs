@@ -10,9 +10,9 @@ use crate::support::widget_tree::{emit, has_class, is_type, sink, tooltip, unref
 use crate::support::{setenv, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
+use gtk4::prelude::*;
 use lookin::canvas::canvas_float::*;
 use std::cell::Cell;
-use std::ffi::c_void;
 use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
@@ -47,8 +47,14 @@ fn assert_at(b: *mut GtkWidget, start: i32, top: i32) {
     }
 }
 
-unsafe extern "C" fn on_click(_b: *mut g::GtkButton, data: *mut c_void) {
-    CLICKED.set(CLICKED.get() + data as isize);
+fn on_click(data: isize) {
+    CLICKED.set(CLICKED.get() + data);
+}
+
+/// The widget behind a pointer
+fn widget(w: *mut GtkWidget) -> gtk4::Widget {
+    // SAFETY: a live widget
+    unsafe { gtk4::glib::translate::from_glib_none(w) }
 }
 
 struct Fixture {
@@ -57,7 +63,7 @@ struct Fixture {
     block: *mut GtkWidget,
     obstacle: *mut GtkWidget,
     bar: *mut GtkWidget,
-    f: *mut CanvasFloat,
+    f: CanvasFloat,
 }
 
 fn visible(w: *mut GtkWidget) -> bool {
@@ -65,9 +71,8 @@ fn visible(w: *mut GtkWidget) -> bool {
     unsafe { g::gtk_widget_get_visible(w) != 0 }
 }
 
-fn show_for(f: *mut CanvasFloat, target: *mut GtkWidget) {
-    // SAFETY: NULL or live objects
-    unsafe { canvas_float_show_for(f, target.cast()) };
+fn show_for(f: &CanvasFloat, target: *mut GtkWidget) {
+    f.show_for((!target.is_null()).then(|| widget(target)).as_ref());
 }
 
 impl Fixture {
@@ -89,7 +94,7 @@ impl Fixture {
             g::gtk_overlay_add_overlay(overlay.cast(), obstacle);
             let bar = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 1);
             g::gtk_widget_set_size_request(bar, 100, 30);
-            let f = canvas_float_new(bar.cast());
+            let f = CanvasFloat::new(&widget(bar));
             g::gtk_overlay_add_overlay(overlay.cast(), bar);
             let win = window(overlay);
             spin(100);
@@ -103,12 +108,11 @@ impl Fixture {
     }
 
     fn teardown(self) {
-        show_for(self.f, null_mut());
+        show_for(&self.f, null_mut());
         // SAFETY: the fixture's window and bar, freed once
         unsafe {
             g::gtk_window_destroy(self.win.cast());
             spin(30);
-            canvas_float_free(self.f);
         }
     }
 }
@@ -120,14 +124,12 @@ fn new() {
     // SAFETY: GTK started
     unsafe {
         let b = sink(g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0));
-        let f = canvas_float_new(b.cast());
+        let f = CanvasFloat::new(&widget(b));
         assert!(has_class(b, "canvas-float-bar"));
         assert!(!visible(b));
         assert_eq!(g::gtk_widget_get_halign(b), g::GTK_ALIGN_START);
         assert_eq!(g::gtk_widget_get_valign(b), g::GTK_ALIGN_START);
-        show_for(null_mut(), b);
-        canvas_float_free(f);
-        canvas_float_free(null_mut());
+        drop(f);
         unref(b);
     }
 }
@@ -141,11 +143,10 @@ fn button() {
     unsafe {
         let bar = sink(g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0));
         let child = g::gtk_label_new(c"x".as_ptr());
-        type Clicked = unsafe extern "C" fn(*mut g::GtkButton, *mut c_void);
-        let cb = std::mem::transmute::<Clicked, unsafe extern "C" fn()>(on_click);
-        let b: *mut GtkWidget = canvas_float_button(child.cast(), c"Delete Row".as_ptr(), Some(cb), 3 as *mut c_void).cast();
+        let b = canvas_float_button(&widget(child), c"Delete Row", |_| on_click(3));
+        let b: *mut GtkWidget = gtk4::glib::object::ObjectType::as_ptr(&b).cast();
         g::gtk_box_append(bar.cast(), b);
-        canvas_float_add_separator(bar.cast());
+        canvas_float_add_separator(widget(bar).downcast_ref::<gtk4::Box>().unwrap());
         assert!(is_type(b, g::gtk_button_get_type()));
         assert_eq!(g::gtk_button_get_child(b.cast()), child);
         assert!(has_class(b, "canvas-fmt"));
@@ -168,7 +169,7 @@ fn place() {
         return;
     }
     let x = Fixture::setup();
-    show_for(x.f, x.block);
+    show_for(&x.f, x.block);
     spin(100);
     assert!(visible(x.bar));
     // Above the block (200 - 30 - 6), at its left
@@ -210,9 +211,9 @@ fn hide() {
         return;
     }
     let x = Fixture::setup();
-    show_for(x.f, x.block);
+    show_for(&x.f, x.block);
     spin(50);
-    show_for(x.f, null_mut());
+    show_for(&x.f, null_mut());
     assert!(!visible(x.bar));
     // SAFETY: the fixture's bar
     let m = unsafe { g::gtk_widget_get_margin_top(x.bar) };
