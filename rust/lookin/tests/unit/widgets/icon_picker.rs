@@ -12,7 +12,7 @@ use std::ffi::{c_char, c_void, CStr};
 pub const SUITE: Suite = Suite {
     name: "icon_picker",
     display: true,
-    cases: &[("layout", layout), ("none_selected", none_selected), ("choose", choose)],
+    cases: &[("layout", layout), ("none_selected", none_selected), ("choose", choose), ("safe_api", safe_api)],
     ..Suite::BASE
 };
 
@@ -152,4 +152,25 @@ fn choose() {
     assert_eq!(icon(grid), icons.item(1));
     unref(grid);
     assert_eq!(CALLS.with_borrow(String::clone), "note:d missing:d ");
+}
+
+/// The Rust API: new(), icon(), the closure on a change
+fn safe_api() {
+    use gtk4::prelude::*;
+    if no_display() {
+        return;
+    }
+    let names: [&'static CStr; 3] = [c"folder", c"note", c"tip"];
+    let chosen = std::rc::Rc::new(RefCell::new(Vec::new()));
+    let seen = chosen.clone();
+    let grid = lookin::widgets::icon_picker::new(&names, Some(c"note"), Some(Box::new(move |i| seen.borrow_mut().push(i))));
+    assert_eq!(lookin::widgets::icon_picker::icon(&grid), Some(c"note"));
+    let third = grid.first_child().and_then(|b| b.next_sibling()).and_then(|b| b.next_sibling());
+    let third = third.and_downcast::<gtk4::ToggleButton>().expect("a toggle button");
+    third.set_active(true);
+    assert_eq!(lookin::widgets::icon_picker::icon(&grid).map(CStr::as_ptr), Some(names[2].as_ptr()));
+    assert_eq!(*chosen.borrow(), vec![c"tip"]);
+    let none = lookin::widgets::icon_picker::new(&names, None, None);
+    assert!(lookin::widgets::icon_picker::icon(&none).is_none());
+    assert!(lookin::widgets::icon_picker::icon(&gtk4::Label::new(None)).is_none());
 }

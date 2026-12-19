@@ -15,7 +15,6 @@ use crate::gtk_glue::{adopt, borrow_c, get_data_ptr, set_data_full, set_data_ptr
 use crate::terminal::terminal::TERM_TABS_GROUP;
 use crate::theme::fonts::{fonts_family, fonts_size, FONT_CODE};
 use crate::theme::palette::{palette_color, PAL_ANSI_BLACK, PAL_BG_TERMINAL, PAL_EDITOR_SELECTION, PAL_TERM_CURSOR, PAL_TERM_FG};
-use crate::widgets::add_button::add_button_new;
 use crate::widgets::focus_route::focus_route_step_tab;
 use crate::widgets::pane_geometry::{PANE_ZONE_BOTTOM, PANE_ZONE_CENTER, PANE_ZONE_LEFT, PANE_ZONE_RIGHT};
 use crate::widgets::panels::{update_active_panel_highlight, wire_paned_controllers};

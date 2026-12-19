@@ -1,82 +1,104 @@
 //! The icon picker of dialogs (widgets/icon_picker.rs): a grid of toggle
 //! buttons, one per theme glyph (icons.rs), exactly one active.
+//!
+//! Rust API: `new()` and `icon()`; icon_picker_new() / icon_picker_get_icon()
+//! are thin C-shaped wrappers for the callers holding raw pointers.
 
 use crate::gtk_glue::{self, GtkWidget};
-use gtk4::prelude::*;
-use std::ffi::{c_char, c_void, CStr};
 use crate::theme::icons::glyph_image;
+use gtk4::prelude::*;
+use std::cell::Cell;
+use std::ffi::{c_char, c_void, CStr};
+use std::rc::Rc;
 
 const PER_ROW: i32 = 11;
 
-/// IconPickerChanged
-type Changed = unsafe extern "C" fn(icon: *const c_char, data: *mut c_void);
+/// The key of the picker's state on its grid
+const STATE_KEY: &str = "icon-picker";
 
-/// The callback of a picker, freed with its grid ("callback")
-#[repr(C)]
-struct PickerCallback {
-    on_changed: Option<Changed>,
-    data: *mut c_void,
+/// A callback of the picker: the icon chosen
+pub type IconPickerCallback = Box<dyn Fn(&'static CStr)>;
+
+/// The state of a picker, held by its grid
+struct PickerState {
+    /// The active icon, one of the names given
+    icon: Cell<Option<&'static CStr>>,
+    on_changed: Option<IconPickerCallback>,
 }
 
-unsafe extern "C" fn callback_free(p: *mut c_void) {
-    drop(Box::from_raw(p as *mut PickerCallback));
-}
-
-/// A grid of a toggle button per icon (`icons`: NULL-terminated static
-/// glyph names), `selected` active (none when absent); on_changed (may be
-/// NULL) runs when another icon is chosen
-///
-/// # Safety
-/// `icons` is a NULL-terminated array of static C strings, `selected` NULL
-/// or a C string.
-pub unsafe extern "C" fn icon_picker_new(icons: *const *const c_char, selected: *const c_char, on_changed: Option<Changed>, data: *mut c_void) -> *mut GtkWidget {
+/// A grid of a toggle button per icon (static glyph names), `selected`
+/// active (none when absent); on_changed runs when another icon is chosen
+pub fn new(icons: &[&'static CStr], selected: Option<&CStr>, on_changed: Option<IconPickerCallback>) -> gtk4::Grid {
     gtk_glue::adopt();
     let grid = gtk4::Grid::new();
     grid.set_row_spacing(4);
     grid.set_column_spacing(4);
-    let cb = Box::into_raw(Box::new(PickerCallback { on_changed, data }));
-    gtk_glue::set_data_full(&grid, c"callback", cb.cast(), Some(callback_free));
+    let state = Rc::new(PickerState { icon: Cell::new(None), on_changed });
+    gtk_glue::set_rust_data(&grid, STATE_KEY, state.clone());
 
-    let selected = if selected.is_null() { None } else { Some(CStr::from_ptr(selected)) };
     let mut group: Option<gtk4::ToggleButton> = None;
-    let mut i = 0;
-    while !(*icons.add(i)).is_null() {
-        let icon = *icons.add(i);
+    for (i, &icon) in icons.iter().enumerate() {
         let b = gtk4::ToggleButton::new();
-        b.set_child(Some(&glyph_image(Some(CStr::from_ptr(icon).to_bytes()))));
-        gtk_glue::set_data_ptr(&b, c"icon", icon as *mut c_void);
+        b.set_child(Some(&glyph_image(Some(icon.to_bytes()))));
         match &group {
             Some(g) => b.set_group(Some(g)),
             None => group = Some(b.clone()),
         }
-        if selected == Some(CStr::from_ptr(icon)) {
+        if selected == Some(icon) {
             b.set_active(true);
-            gtk_glue::set_data_ptr(&grid, c"icon", icon as *mut c_void);
+            state.icon.set(Some(icon));
         }
-        let picker = grid.downgrade();
+        let state = Rc::downgrade(&state);
         b.connect_toggled(move |b| {
             if !b.is_active() {
                 return;
             }
-            let Some(picker) = picker.upgrade() else { return };
-            let icon = gtk_glue::get_data_ptr(b, c"icon");
-            gtk_glue::set_data_ptr(&picker, c"icon", icon);
-            let cb = gtk_glue::get_data_ptr(&picker, c"callback") as *const PickerCallback;
-            // SAFETY: the callback of the picker lives as long as it
-            if let Some(f) = cb.as_ref().and_then(|cb| cb.on_changed) {
-                f(icon as *const c_char, (*cb).data);
+            let Some(state) = state.upgrade() else { return };
+            state.icon.set(Some(icon));
+            if let Some(f) = &state.on_changed {
+                f(icon);
             }
         });
         grid.attach(&b, i as i32 % PER_ROW, i as i32 / PER_ROW, 1, 1);
-        i += 1;
     }
-    gtk_glue::to_c(grid)
+    grid
 }
 
-/// The chosen icon (a string of the icons given), NULL when none is active
+/// The chosen icon (one of the names given), None when none is active or
+/// picker is not a picker
+pub fn icon(picker: &impl IsA<gtk4::Widget>) -> Option<&'static CStr> {
+    gtk_glue::rust_data::<_, PickerState>(picker.upcast_ref::<gtk4::Widget>(), STATE_KEY).and_then(|s| s.icon.get())
+}
+
+/// IconPickerChanged
+type Changed = unsafe extern "C" fn(icon: *const c_char, data: *mut c_void);
+
+/// new() for C-shaped callers: `icons` a NULL-terminated array of static
+/// glyph names; on_changed (may be NULL) gets the chosen name and data
+///
+/// # Safety
+/// `icons` is a NULL-terminated array of static C strings, `selected` NULL
+/// or a C string; data lives as long as the picker.
+pub unsafe extern "C" fn icon_picker_new(icons: *const *const c_char, selected: *const c_char, on_changed: Option<Changed>, data: *mut c_void) -> *mut GtkWidget {
+    let mut names: Vec<&'static CStr> = Vec::new();
+    let mut i = 0;
+    while !(*icons.add(i)).is_null() {
+        names.push(CStr::from_ptr(*icons.add(i)));
+        i += 1;
+    }
+    let selected = if selected.is_null() { None } else { Some(CStr::from_ptr(selected)) };
+    let callback = on_changed.map(|f| -> IconPickerCallback {
+        // SAFETY: the caller's function and data, alive with the picker
+        Box::new(move |icon: &'static CStr| unsafe { f(icon.as_ptr(), data) })
+    });
+    gtk_glue::to_c(new(&names, selected, callback))
+}
+
+/// icon() for C-shaped callers: a string of the icons given, NULL when none
+/// is active
 ///
 /// # Safety
 /// `picker` is a widget of icon_picker_new().
 pub unsafe extern "C" fn icon_picker_get_icon(picker: *mut GtkWidget) -> *const c_char {
-    gtk_glue::get_data_ptr(&*gtk_glue::borrow_c(picker), c"icon") as *const c_char
+    icon(&*gtk_glue::borrow_c(picker)).map_or(std::ptr::null(), CStr::as_ptr)
 }

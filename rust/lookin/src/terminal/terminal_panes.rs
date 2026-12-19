@@ -325,7 +325,7 @@ fn is_term_notebook(nb: &Notebook) -> bool {
 pub(crate) unsafe fn notebook_new(app: *mut AppData) -> Notebook {
     adopt();
     let nb = Notebook::new();
-    let plus = crate::gtk_glue::take_c(add_button_new(tr("New Terminal (Ctrl+T)").as_ptr()));
+    let plus: gtk4::Widget = crate::widgets::add_button::new(Some(&tr("New Terminal (Ctrl+T)").to_string_lossy())).upcast();
     plus.set_widget_name("tab-new-btn");
     plus.set_focusable(false);
     if let Some(button) = plus.downcast_ref::<gtk4::Button>() {
