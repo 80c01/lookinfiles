@@ -2,8 +2,7 @@
 //! screen (the count, the newest selected with its header and diff), the
 //! next page read at the end of the list, the filter, a path filter with
 //! its chip, All Branches (the a key), Ctrl+C copying the hash, an empty
-//! repository, a folder that is no repository, NULL calls. Needs a display
-//! and git.
+//! repository, a folder that is no repository. Needs a display and git.
 
 use crate::support::display::{self, no_display};
 use crate::support::git_view as gv;
@@ -15,7 +14,7 @@ use gtk4::gio::ffi as gio;
 use lookin::core::app_events::{app_events_free, app_notice_get};
 use lookin::core::app_types::AppData;
 use lookin::git::git_history::*;
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite { name: "git_history", display: true, cases: &[("view", view)], ..Suite::BASE };
 
@@ -56,16 +55,12 @@ fn filter(w: *mut GtkWidget, text: &str) {
     }
 }
 
-fn set_root(h: *mut GitHistory, root: Option<&std::path::Path>, reload: bool) {
-    let r = root.map(|r| cstr(r.to_str().unwrap()));
-    // SAFETY: h NULL or the view; NULL or a C string
-    unsafe { git_history_set_root(h, r.as_ref().map_or(null(), |r| r.as_ptr()), reload.into()) };
+fn set_root(h: &GitHistory, root: Option<&std::path::Path>, reload: bool) {
+    git_history_set_root(&h, root.map(|r| r.to_str().unwrap().as_bytes()), reload);
 }
 
-fn set_path(h: *mut GitHistory, path: &str) {
-    let p = cstr(path);
-    // SAFETY: h NULL or the view; a C string
-    unsafe { git_history_set_path(h, p.as_ptr()) };
+fn set_path(h: &GitHistory, path: &str) {
+    git_history_set_path(&h, Some(path.as_bytes()));
 }
 
 fn view() {
@@ -90,14 +85,14 @@ fn view() {
     unsafe {
         let app = glib::ffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
         let h = git_history_new(app);
-        let w: *mut GtkWidget = git_history_widget(h).cast();
+        let w: *mut GtkWidget = gtk4::prelude::ObjectType::as_ptr(&git_history_widget(&h));
         g::gtk_widget_set_size_request(w, 900, 600);
         let win = display::window(w);
         (*app).window = win.cast();
         let cv = gv::nth(w, g::gtk_column_view_get_type(), 0);
         let sel: *mut g::GtkSingleSelection = g::gtk_column_view_get_model(cv.cast()).cast();
         assert!(gv::has_label(w, "Select a commit to view diff"));
-        set_root(h, Some(&root), false);
+        set_root(&h, Some(&root), false);
         assert!(gv::wait_label(w, "|The last 100 commits|"));
         assert_eq!(g::gtk_single_selection_get_selected(sel), 0);
         assert!(gv::wait_label(w, "] Filler  •  Ann Lee  ("));
@@ -127,31 +122,27 @@ fn view() {
         assert!(gv::has_label(w, "No commit matches the filter."));
         filter(w, "");
         assert!(gv::wait_label(w, "|The last 100 commits|"));
-        set_path(h, "b.txt");
+        set_path(&h, "b.txt");
         assert!(gv::wait_label(w, "|1 matching commit|"));
         assert!(gv::has_label(w, "|History of|b.txt|"));
         glib::gobject_ffi::g_signal_emit_by_name(gv::nth(w, g::gtk_button_get_type(), 0).cast(), c"clicked".as_ptr()); // the chip's cross
         assert!(gv::wait_label(w, "|The last 100 commits|"));
         assert!(!gv::has_label(w, "|History of|"));
-        set_path(h, "missing.txt");
+        set_path(&h, "missing.txt");
         assert!(gv::wait_label(w, "No commit changed this file."));
-        set_path(h, "");
+        set_path(&h, "");
         assert!(gv::wait_label(w, "|The last 100 commits|"));
-        set_root(h, Some(&empty), false);
+        set_root(&h, Some(&empty), false);
         assert!(gv::wait_label(w, "No commits in this repository."));
-        set_root(h, Some(&none), false);
+        set_root(&h, Some(&none), false);
         assert!(gv::wait_label(w, "The history of this repository cannot be read."));
         // Hidden: read when shown
         g::gtk_widget_set_visible(w, 0);
-        set_root(h, Some(&root), false);
+        set_root(&h, Some(&root), false);
         g::gtk_widget_set_visible(w, 1);
         assert!(gv::wait_label(w, "|The last 100 commits|"));
-        set_root(h, None, false);
-        git_history_cancel(h);
-        set_root(null_mut(), Some(&root), true);
-        set_path(null_mut(), "x");
-        git_history_cancel(null_mut());
-        assert!(git_history_widget(null_mut()).is_null());
+        set_root(&h, None, false);
+        git_history_cancel(&h);
         g::gtk_window_destroy(win.cast());
         gv::spin(50);
         app_events_free(app);

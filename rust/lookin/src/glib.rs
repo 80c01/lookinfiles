@@ -1064,7 +1064,7 @@ pub fn printf_su(format: &std::ffi::CStr, s: &[u8], args: &[u32]) -> Vec<u8> {
     }
 }
 
-/// g_strdup_printf() of a format taking one to four strings (a
+/// g_strdup_printf() of a format taking one to five strings (a
 /// translated format may reorder them: "%2$s ... %1$s")
 pub fn printf_strs(format: &std::ffi::CStr, args: &[&[u8]]) -> Vec<u8> {
     let c: Vec<_> = args.iter().map(|a| cstring(a)).collect();
@@ -1076,6 +1076,7 @@ pub fn printf_strs(format: &std::ffi::CStr, args: &[&[u8]]) -> Vec<u8> {
             [a, b] => g_strdup_printf(format.as_ptr(), a.as_ptr(), b.as_ptr()),
             [a, b, d] => g_strdup_printf(format.as_ptr(), a.as_ptr(), b.as_ptr(), d.as_ptr()),
             [a, b, d, e] => g_strdup_printf(format.as_ptr(), a.as_ptr(), b.as_ptr(), d.as_ptr(), e.as_ptr()),
+            [a, b, d, e, g] => g_strdup_printf(format.as_ptr(), a.as_ptr(), b.as_ptr(), d.as_ptr(), e.as_ptr(), g.as_ptr()),
             _ => g_strdup_printf(format.as_ptr()),
         };
         take(p).unwrap_or_default()

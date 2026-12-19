@@ -6,90 +6,87 @@
 //! below the diff of the commit selected. Read on worker threads only while
 //! the view is on screen. Right click or Ctrl+C (y, M-w): copy.
 //!
-//! Written on the C API of GTK, as the C was; the rows are a GObject of
-//! glib-rs (GitHistoryRow).
+//! Written with gtk4-rs; the rows are `glib::BoxedAnyObject`s of
+//! `CommitRow`.
 
 use crate::core::app_events::app_notice;
 use crate::core::app_types::AppData;
-use crate::gettext::{ntr, tr, tr_static};
-use crate::git::git_diff_text::{git_diff_text_cut, git_diff_text_show};
+use crate::gettext::{ntr, tr};
+use crate::git::git_diff_text::{git_diff_text_cut, git_diff_text_show, GIT_DIFF_MAX_LINES};
 use crate::git::git_graph::{GitGraph, GitGraphRow};
 use crate::git::git_graph_cell::{git_graph_cell_column_width, git_graph_cell_new, git_graph_cell_set_row};
 use crate::git::git_log::{git_log_words, git_read_log};
 use crate::git::git_refs::{git_read_refs, git_ref_display_name, GitRefInfo};
+use crate::git::git_refs::{GIT_REF_BRANCH, GIT_REF_HEAD, GIT_REF_REMOTE, GIT_REF_TAG};
 use crate::git::git_utils::{git_show_commit, GitCommitInfo};
-use crate::theme::icons::icon_button_new;
+use crate::glib::{printf, printf_strs, Arg};
+use crate::theme::icons::icon_button;
 use crate::theme::text_style::{apply_viewer_background, set_view_monospace, set_view_text_padding};
 use crate::widgets::focus_route::{focus_route_attach_list, focus_route_list_search};
-use crate::widgets::panels::{app_nav_style, paned_use_thin_handle};
-use gtk4::ffi as gtk;
-use gtk4::gdk::ffi as gdk;
-use gtk4::gio::ffi as gio;
-use gtk4::glib;
-use gtk4::glib::ffi as gffi;
-use gtk4::glib::gobject_ffi as gobject;
-use gtk4::glib::subclass::prelude::*;
-use gtk4::glib::translate::{from_glib_borrow, Borrowed, IntoGlib, IntoGlibPtr};
-use gtk4::graphene::ffi as graphene;
-use gtk4::pango::ffi as pango;
-use std::cell::UnsafeCell;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::{null, null_mut};
+use crate::widgets::panels::{app_nav_style, paned_use_thin_handle, NAV_STYLE_EMACS, NAV_STYLE_VIM};
+use gtk4::glib::translate::ToGlibPtr;
+use gtk4::prelude::*;
+use gtk4::{gdk, gio, glib, graphene, pango};
+use std::cell::{Ref, RefCell};
+use std::collections::HashMap;
+use std::rc::{Rc, Weak};
 
-type Widget = gtk::GtkWidget;
-type Gboolean = gffi::gboolean;
-const TRUE: Gboolean = 1;
-const FALSE: Gboolean = 0;
-
-const GIT_ROW_MAX_REFS: c_uint = 6;
+const GIT_ROW_MAX_REFS: usize = 6;
 /// Commits read at a time (the newest, or the newest that match the filter);
 /// reaching the end of the list reads as many more
-const GIT_LOG_PAGE: c_uint = 100;
+const GIT_LOG_PAGE: u32 = 100;
 /// Rows from the end of the list that read the next page when scrolled to
 const GIT_MORE_MARGIN_ROWS: f64 = 10.0;
-/// Data of a commit cell: its GtkListItem
-const GIT_ITEM_KEY: &CStr = c"lookin-git-item";
-/// Data of the view's widget: the GitHistory, freed with it
-const GIT_HISTORY_KEY: &CStr = c"lookin-git-history";
-use crate::git::git_diff_text::GIT_DIFF_MAX_LINES;
-const INVALID: c_uint = gtk::GTK_INVALID_LIST_POSITION;
+const INVALID: u32 = gtk4::INVALID_LIST_POSITION;
 
-use crate::widgets::panels::{NAV_STYLE_EMACS, NAV_STYLE_VIM};
+/// One row of the commit list
+struct CommitRow {
+    info: GitCommitInfo,
+    /// its branches and tags
+    refs: Vec<GitRefInfo>,
+    /// row of the graph, or None (a filter)
+    graph: Option<GitGraphRow>,
+}
 
-use crate::git::git_refs::{GIT_REF_BRANCH, GIT_REF_HEAD, GIT_REF_REMOTE, GIT_REF_TAG};
+fn text(c: &std::ffi::CStr) -> String {
+    c.to_string_lossy().into_owned()
+}
 
-pub struct GitHistory {
-    app: *mut AppData,
-    /// the view (owns this struct)
-    widget: *mut Widget,
-    /// commit list (GitHistoryRow items)
-    store: *mut gio::GListStore,
-    /// selection over store
-    selection: *mut gtk::GtkSingleSelection,
-    /// how many commits are listed, beside the filter
-    count_label: *mut Widget,
+fn tr_text(msgid: &str) -> String {
+    tr(msgid).to_string_lossy().into_owned()
+}
+
+fn lossy(b: &[u8]) -> String {
+    String::from_utf8_lossy(b).into_owned()
+}
+
+fn commit_of(obj: Option<glib::Object>) -> Option<glib::BoxedAnyObject> {
+    obj.and_downcast::<glib::BoxedAnyObject>()
+}
+
+fn row_ref(b: &glib::BoxedAnyObject) -> Ref<'_, CommitRow> {
+    b.borrow::<CommitRow>()
+}
+
+fn nav_style(app: *mut AppData) -> i32 {
+    // SAFETY: the application (step 6)
+    unsafe { app_nav_style(app) }
+}
+
+/// What changes while the view lives
+struct State {
     /// filter words (git_log_words()), None: every commit
     words: Option<Vec<Vec<u8>>>,
-    /// only the commits that changed it (from the root), or NULL
-    path: *mut c_char,
-    /// "History of path ×" beside the filter, shown with a path
-    path_chip: *mut Widget,
-    /// its text
-    path_label: *mut Widget,
-    /// branch/tag pills of the selected commit
-    header_refs_box: *mut Widget,
-    /// summary of the selected commit
-    header_label: *mut Widget,
-    /// diff of the selected commit
-    detail_buf: *mut gtk::GtkTextBuffer,
-    /// repository shown, or NULL
-    current_root: *mut c_char,
-    /// selected commit, or NULL
-    selected_hash: *mut c_char,
-    /// log and show tasks of current_root
-    cancellable: *mut gio::GCancellable,
+    /// only the commits that changed it (from the root)
+    path: Option<Vec<u8>>,
+    /// repository shown
+    current_root: Option<Vec<u8>>,
+    /// selected commit
+    selected_hash: Option<Vec<u8>>,
+    /// log and show reads of current_root
+    cancellable: Option<gio::Cancellable>,
     /// diff of the selected commit being read
-    show_cancellable: *mut gio::GCancellable,
+    show_cancellable: Option<gio::Cancellable>,
     /// current_root's history is read when the view is shown
     log_stale: bool,
     /// a read of the whole list is running
@@ -99,1188 +96,1008 @@ pub struct GitHistory {
     /// the history goes on after the last commit listed
     more: bool,
     /// commits the next whole read lists (pages loaded)
-    wanted: c_uint,
+    wanted: u32,
     /// lanes after the commits listed, None: no graph (a filter)
     graph: Option<GitGraph>,
     /// widest row of the graph
-    graph_lanes: c_uint,
+    graph_lanes: u32,
+    /// the commits of every branch, not only HEAD's
+    all_branches: bool,
+}
+
+struct Inner {
+    app: *mut AppData,
+    /// the view
+    widget: gtk4::Paned,
+    /// commit list (CommitRow items)
+    store: gio::ListStore,
+    /// selection over store
+    selection: gtk4::SingleSelection,
+    selection_handler: RefCell<Option<glib::SignalHandlerId>>,
+    /// how many commits are listed, beside the filter
+    count_label: gtk4::Label,
+    /// "History of path ×" beside the filter, shown with a path
+    path_chip: gtk4::Box,
+    /// its text
+    path_label: gtk4::Label,
+    /// branch/tag pills of the selected commit
+    header_refs_box: gtk4::Box,
+    /// summary of the selected commit
+    header_label: gtk4::Label,
+    /// diff of the selected commit
+    detail_buf: gtk4::TextBuffer,
     /// the Graph column, shown without a filter
-    graph_column: *mut gtk::GtkColumnViewColumn,
+    graph_column: gtk4::ColumnViewColumn,
     /// toggle: the commits of every branch, not only HEAD's
-    all_button: *mut Widget,
-    /// its state
-    all_branches: bool,
+    all_button: gtk4::ToggleButton,
+    state: RefCell<State>,
 }
 
-// --- One row of the commit list
-
-pub struct CommitData {
-    info: Option<GitCommitInfo>,
-    /// its branches and tags
-    refs: Vec<GitRefInfo>,
-    /// row of the graph, or None (a filter)
-    graph: Option<GitGraphRow>,
-}
-
-impl Default for CommitData {
-    fn default() -> Self {
-        CommitData { info: None, refs: Vec::new(), graph: None }
+impl Drop for Inner {
+    fn drop(&mut self) {
+        self.cancel_reads();
     }
 }
 
-mod imp {
-    use super::*;
+/// The History view (a handle: clones share it)
+#[derive(Clone)]
+pub struct GitHistory(Rc<Inner>);
 
-    #[derive(Default)]
-    pub struct GitHistoryRow {
-        pub(super) d: UnsafeCell<CommitData>,
-    }
-
-    #[glib::object_subclass]
-    impl ObjectSubclass for GitHistoryRow {
-        const NAME: &'static str = "LookinGitHistoryRow";
-        type Type = super::GitHistoryRow;
-        type ParentType = glib::Object;
-    }
-
-    impl ObjectImpl for GitHistoryRow {}
-}
-
-glib::wrapper! {
-    pub struct GitHistoryRow(ObjectSubclass<imp::GitHistoryRow>);
-}
-
-type Commit = *mut gobject::GObject;
-
-/// The data of a commit row (alive as long as it); NULL: none
-unsafe fn commit_data<'a>(r: Commit) -> Option<&'a mut CommitData> {
-    if r.is_null() {
-        return None;
-    }
-    let obj: Borrowed<GitHistoryRow> = from_glib_borrow(r as *mut <GitHistoryRow as glib::object::ObjectType>::GlibType);
-    Some(&mut *obj.imp().d.get())
-}
-
-fn commit_type() -> gffi::GType {
-    use glib::prelude::StaticType;
-    GitHistoryRow::static_type().into_glib()
-}
-
-unsafe fn commit_new(info: GitCommitInfo, refs: Vec<GitRefInfo>) -> Commit {
-    let obj: GitHistoryRow = glib::Object::new();
-    let r: Commit = IntoGlibPtr::<*mut <GitHistoryRow as glib::object::ObjectType>::GlibType>::into_glib_ptr(obj).cast();
-    let d = commit_data(r).unwrap();
-    d.info = Some(info);
-    d.refs = refs;
-    r
-}
-
-/// Commit at position i of the list, NULL if out of range (borrowed)
-unsafe fn commit_at(h: &GitHistory, i: c_uint) -> *const GitCommitInfo {
-    let c: Commit = gio::g_list_model_get_item(h.store.cast(), i).cast();
-    let Some(d) = commit_data(c) else { return null() };
-    let info = d.info.as_ref().map_or(null(), |i| i as *const GitCommitInfo);
-    gobject::g_object_unref(c.cast()); // the store keeps it alive
-    info
-}
-
-unsafe fn clear_object<T>(p: &mut *mut T) {
-    if !p.is_null() {
-        gobject::g_object_unref((*p).cast());
-        *p = null_mut();
-    }
-}
-
-unsafe extern "C" fn unref(p: *mut c_void) {
-    gobject::g_object_unref(p.cast());
-}
-
-/// g_signal_connect() of a handler of any signature
-unsafe fn connect<F>(object: *mut c_void, signal: &CStr, handler: F, data: *mut c_void) {
-    let handler: unsafe extern "C" fn() = std::mem::transmute_copy(&handler);
-    gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(handler), data, None, 0);
-}
-
-unsafe fn or_empty(s: *const c_char) -> *const c_char {
-    if s.is_null() {
-        c"".as_ptr()
-    } else {
-        s
-    }
-}
-
-// --- The tasks reach their GitHistory through their callback data: a task
-// is cancelled before its view is freed, and a cancelled task's callback
-// returns before touching it (g_task_propagate_boolean() fails).
-
-struct LogTask {
-    git_root: *mut c_char,
-    /// filter, None: every commit
-    words: Option<Vec<Vec<u8>>>,
-    /// path filter, or NULL
-    path: *mut c_char,
-    /// every branch and tag, not only HEAD
-    all_branches: bool,
-    /// commits before the first one read (a next page)
-    skip: c_uint,
-    /// commits read
-    max: c_uint,
-    /// a next page: added to the list, not replacing it
-    append: bool,
-    /// the history goes on after the commits read
-    more: Gboolean,
-    /// the repository could not be read
-    failed: bool,
-    /// the commits read
+/// What a read of the history brings back
+struct LogRead {
+    /// None: the repository could not be read
     commits: Option<Vec<GitCommitInfo>>,
+    /// the history goes on after the commits read
+    more: bool,
     /// sha -> its refs
-    refs_map: Option<std::collections::HashMap<Vec<u8>, Vec<GitRefInfo>>>,
+    refs_map: Option<HashMap<Vec<u8>, Vec<GitRefInfo>>>,
 }
 
-unsafe extern "C" fn log_task_free(data: *mut c_void) {
-    let td = Box::from_raw(data as *mut LogTask);
-    gffi::g_free(td.git_root.cast());
-    gffi::g_free(td.path.cast());
-}
-
-unsafe extern "C" fn log_thread(task: *mut gio::GTask, _source: *mut gobject::GObject, data: *mut c_void,
-                                cancellable: *mut gio::GCancellable) {
-    let td = &mut *(data as *mut LogTask);
-    if gio::g_task_return_error_if_cancelled(task) != FALSE {
-        return;
-    }
-    let cancel: Option<gtk4::gio::Cancellable> = glib::translate::from_glib_none(cancellable);
-    let read = git_read_log(crate::glib::cstr(td.git_root).unwrap_or_default(), td.skip, td.max, td.words.as_deref(),
-                            crate::glib::cstr(td.path), td.all_branches, cancel.as_ref());
-    td.more = read.as_ref().is_some_and(|r| r.1) as Gboolean;
-    let commits = read.map(|r| r.0);
-    let mut refs_map = None;
-    if gio::g_cancellable_is_cancelled(cancellable) == FALSE && commits.as_ref().is_some_and(|c| !c.is_empty()) {
-        refs_map = crate::glib::cstr(td.git_root).and_then(git_read_refs);
-    }
-    if gio::g_cancellable_is_cancelled(cancellable) != FALSE {
-        gio::g_task_return_error_if_cancelled(task);
-        return;
-    }
-    td.failed = commits.is_none();
-    td.commits = Some(commits.unwrap_or_default());
-    td.refs_map = refs_map;
-    gio::g_task_return_boolean(task, TRUE);
-}
-
-struct ShowTask {
-    git_root: *mut c_char,
-    commit_hash: *mut c_char,
-    diff_output: *mut c_char,
-}
-
-unsafe extern "C" fn show_task_free(data: *mut c_void) {
-    let td = Box::from_raw(data as *mut ShowTask);
-    gffi::g_free(td.git_root.cast());
-    gffi::g_free(td.commit_hash.cast());
-    gffi::g_free(td.diff_output.cast());
-}
-
-unsafe extern "C" fn show_thread(task: *mut gio::GTask, _source: *mut gobject::GObject, data: *mut c_void,
-                                 cancellable: *mut gio::GCancellable) {
-    let td = &mut *(data as *mut ShowTask);
-    if gio::g_task_return_error_if_cancelled(task) != FALSE {
-        return;
-    }
-    let text = git_show_commit(crate::glib::cstr(td.git_root).unwrap_or_default(),
-                               crate::glib::cstr(td.commit_hash).unwrap_or_default());
-    if gio::g_cancellable_is_cancelled(cancellable) != FALSE {
-        gio::g_task_return_error_if_cancelled(task);
-        return;
-    }
-    td.diff_output = match text {
-        None => gffi::g_strdup(tr_static("(No diff available or git error)")),
-        Some(text) => crate::glib::strdup(&git_diff_text_cut(&text, GIT_DIFF_MAX_LINES)),
-    };
-    gio::g_task_return_boolean(task, TRUE);
-}
-
-unsafe extern "C" fn on_show_ready(_source: *mut gobject::GObject, res: *mut gio::GAsyncResult, data: *mut c_void) {
-    let task: *mut gio::GTask = res.cast();
-    let td = &*(gio::g_task_get_task_data(task) as *const ShowTask);
-    if gio::g_task_propagate_boolean(task, null_mut()) == FALSE {
-        return; // cancelled: another commit, repository or exit
-    }
-    let h = &*(data as *const GitHistory);
-    if !td.commit_hash.is_null() && gffi::g_strcmp0(td.commit_hash, h.selected_hash) == 0 {
-        git_diff_text_show(&gtk4::glib::translate::from_glib_borrow(h.detail_buf), crate::glib::cstr(td.diff_output).unwrap_or_default());
-    }
-}
-
-fn ref_css_class(kind: c_int) -> &'static CStr {
+fn ref_css_class(kind: i32) -> &'static str {
     match kind {
-        GIT_REF_HEAD => c"git-ref-head",
-        GIT_REF_BRANCH => c"git-ref-branch",
-        GIT_REF_TAG => c"git-ref-tag",
-        GIT_REF_REMOTE => c"git-ref-remote",
-        _ => c"git-ref-branch",
+        GIT_REF_HEAD => "git-ref-head",
+        GIT_REF_BRANCH => "git-ref-branch",
+        GIT_REF_TAG => "git-ref-tag",
+        GIT_REF_REMOTE => "git-ref-remote",
+        _ => "git-ref-branch",
     }
 }
 
-unsafe fn ref_tooltip(r: &GitRefInfo) -> *mut c_char {
-    let name = crate::glib::cstring(&r.name);
+fn ref_tooltip(r: &GitRefInfo) -> String {
     let format = match r.kind {
         GIT_REF_HEAD => {
             if r.detached {
-                return gffi::g_strdup(tr_static("Detached HEAD"));
+                return tr_text("Detached HEAD");
             }
             tr("Current branch: %s")
         }
         GIT_REF_BRANCH => tr("Branch: %s"),
         GIT_REF_TAG => tr("Tag: %s"),
         GIT_REF_REMOTE => tr("Remote branch: %s"),
-        _ => return gffi::g_strdup(name.as_ptr()),
+        _ => return lossy(&r.name),
     };
-    gffi::g_strdup_printf(format.as_ptr(), name.as_ptr())
+    lossy(&printf(&format, &[Arg::S(&r.name)]))
 }
 
 /// Fill bx with compact branch/tag pills (max_badges == 0 shows all)
-unsafe fn populate_refs_box(bx: *mut Widget, refs: &[GitRefInfo], max_badges: c_uint) {
-    if bx.is_null() {
-        return;
-    }
-    loop {
-        let ch = gtk::gtk_widget_get_first_child(bx);
-        if ch.is_null() {
-            break;
-        }
-        gtk::gtk_box_remove(bx.cast(), ch);
+fn populate_refs_box(bx: &gtk4::Box, refs: &[GitRefInfo], max_badges: usize) {
+    while let Some(ch) = bx.first_child() {
+        bx.remove(&ch);
     }
     if refs.is_empty() {
-        gtk::gtk_widget_set_visible(bx, FALSE);
+        bx.set_visible(false);
         return;
     }
-    gtk::gtk_widget_set_visible(bx, TRUE);
-    let len = refs.len() as c_uint;
+    bx.set_visible(true);
+    let len = refs.len();
     let limit = if max_badges > 0 && len > max_badges { max_badges } else { len };
-    let at = |i: c_uint| &refs[i as usize];
-    for i in 0..limit {
-        let r = at(i);
-        let text = crate::glib::cstring(&git_ref_display_name(r));
-        let pill = gtk::gtk_label_new(text.as_ptr());
-        gtk::gtk_widget_add_css_class(pill, c"git-ref".as_ptr());
-        gtk::gtk_widget_add_css_class(pill, ref_css_class(r.kind).as_ptr());
-        gtk::gtk_widget_set_valign(pill, gtk::GTK_ALIGN_CENTER);
-        let tip = ref_tooltip(r);
-        if !tip.is_null() {
-            gtk::gtk_widget_set_tooltip_text(pill, tip);
-            gffi::g_free(tip.cast());
-        }
-        gtk::gtk_box_append(bx.cast(), pill);
+    for r in &refs[..limit] {
+        let pill = gtk4::Label::new(Some(&lossy(&git_ref_display_name(r))));
+        pill.add_css_class("git-ref");
+        pill.add_css_class(ref_css_class(r.kind));
+        pill.set_valign(gtk4::Align::Center);
+        pill.set_tooltip_text(Some(&ref_tooltip(r)));
+        bx.append(&pill);
     }
     if len > limit {
-        let more = gffi::g_strdup_printf(c"+%u".as_ptr(), len - limit);
-        let pill = gtk::gtk_label_new(more);
-        gffi::g_free(more.cast());
-        gtk::gtk_widget_add_css_class(pill, c"git-ref".as_ptr());
-        gtk::gtk_widget_add_css_class(pill, c"git-ref-more".as_ptr());
-        gtk::gtk_widget_set_valign(pill, gtk::GTK_ALIGN_CENTER);
-        let tip = gffi::g_string_new(null());
-        for i in limit..len {
-            let d = crate::glib::cstring(&git_ref_display_name(at(i)));
-            if (*tip).len > 0 {
-                gffi::g_string_append_c(tip, b'\n' as c_char);
-            }
-            gffi::g_string_append(tip, d.as_ptr());
-        }
-        gtk::gtk_widget_set_tooltip_text(pill, (*tip).str);
-        gffi::g_string_free(tip, TRUE);
-        gtk::gtk_box_append(bx.cast(), pill);
-    }
-}
-
-/// Cancel the diff being read for the selected commit, if any
-unsafe fn cancel_show(h: &mut GitHistory) {
-    if !h.show_cancellable.is_null() {
-        gio::g_cancellable_cancel(h.show_cancellable);
-        clear_object(&mut h.show_cancellable);
-    }
-}
-
-/// Cancel every read of the view: the history and the diff
-unsafe fn cancel_reads(h: &mut GitHistory) {
-    cancel_show(h);
-    if !h.cancellable.is_null() {
-        gio::g_cancellable_cancel(h.cancellable);
-        clear_object(&mut h.cancellable);
+        let pill = gtk4::Label::new(Some(&format!("+{}", len - limit)));
+        pill.add_css_class("git-ref");
+        pill.add_css_class("git-ref-more");
+        pill.set_valign(gtk4::Align::Center);
+        let tip: Vec<String> = refs[limit..].iter().map(|r| lossy(&git_ref_display_name(r))).collect();
+        pill.set_tooltip_text(Some(&tip.join("\n")));
+        bx.append(&pill);
     }
 }
 
 /// The date of a commit in full, in the local time zone ("2026-11-21 08:19")
-unsafe fn exact_date(ci: &GitCommitInfo) -> *mut c_char {
-    let t = gffi::g_date_time_new_from_unix_local(ci.time);
-    if t.is_null() {
-        return gffi::g_strdup(c"".as_ptr());
+fn exact_date(ci: &GitCommitInfo) -> String {
+    glib::DateTime::from_unix_local(ci.time)
+        .ok()
+        .and_then(|t| t.format("%Y-%m-%d %H:%M").ok())
+        .map_or_else(String::new, |t| t.to_string())
+}
+
+impl Inner {
+    /// Cancel the diff being read for the selected commit, if any
+    fn cancel_show(&self) {
+        if let Some(c) = self.state.borrow_mut().show_cancellable.take() {
+            c.cancel();
+        }
     }
-    let text = gffi::g_date_time_format(t, c"%Y-%m-%d %H:%M".as_ptr());
-    gffi::g_date_time_unref(t);
-    if text.is_null() {
-        gffi::g_strdup(c"".as_ptr())
-    } else {
-        text
+
+    /// Cancel every read of the view: the history and the diff
+    fn cancel_reads(&self) {
+        self.cancel_show();
+        if let Some(c) = self.state.borrow_mut().cancellable.take() {
+            c.cancel();
+        }
+    }
+
+    fn block_selection(&self, block: bool) {
+        if let Some(id) = &*self.selection_handler.borrow() {
+            if block {
+                self.selection.block_signal(id);
+            } else {
+                self.selection.unblock_signal(id);
+            }
+        }
+    }
+
+    /// The hash of the commit at position i
+    fn hash_at(&self, i: u32) -> Option<Vec<u8>> {
+        commit_of(self.store.item(i)).map(|b| row_ref(&b).info.hash.to_bytes().to_vec())
+    }
+
+    /// Beside the filter: how many commits are listed (n, more when the
+    /// history goes on after them)
+    fn show_count(&self, n: u32, more: bool) {
+        let filtered = {
+            let st = self.state.borrow();
+            st.words.is_some() || st.path.is_some()
+        };
+        let t = if filtered {
+            if n == 0 {
+                tr_text("No commit matches")
+            } else if more {
+                lossy(&printf(&tr("The first %u matching commits"), &[Arg::U(n)]))
+            } else {
+                lossy(&printf(&ntr("%u matching commit", "%u matching commits", n as u64), &[Arg::U(n)]))
+            }
+        } else if more {
+            lossy(&printf(&tr("The last %u commits"), &[Arg::U(n)]))
+        } else {
+            lossy(&printf(&ntr("%u commit", "%u commits", n as u64), &[Arg::U(n)]))
+        };
+        self.count_label.set_text(&t);
+    }
+
+    /// Add the commits read to the end of the list
+    fn store_commits(&self, commits: Vec<GitCommitInfo>, refs_map: &mut Option<HashMap<Vec<u8>, Vec<GitRefInfo>>>) {
+        let (items, lanes) = {
+            let mut st = self.state.borrow_mut();
+            let mut items = Vec::with_capacity(commits.len());
+            for ci in commits {
+                let refs = refs_map.as_mut().and_then(|m| m.remove(ci.hash.to_bytes())).unwrap_or_default();
+                let graph = st.graph.as_mut().map(|graph| {
+                    let parents: Vec<&[u8]> = ci.parents.iter().map(Vec::as_slice).collect();
+                    graph.add(ci.hash.to_bytes(), &parents)
+                });
+                if let Some(row) = &graph {
+                    st.graph_lanes = st.graph_lanes.max(row.width);
+                }
+                items.push(glib::BoxedAnyObject::new(CommitRow { info: ci, refs, graph }));
+            }
+            (items, st.graph_lanes)
+        };
+        self.graph_column.set_fixed_width(git_graph_cell_column_width(lanes));
+        // One items-changed for the whole page
+        self.store.splice(self.store.n_items(), 0, &items);
     }
 }
 
-unsafe extern "C" fn on_selection_changed(selection: *mut gtk::GtkSingleSelection, _pspec: *mut c_void,
-                                          data: *mut c_void) {
-    let h = &mut *(data as *mut GitHistory);
-    if h.current_root.is_null() {
-        return;
-    }
-    let Some(item) = commit_data(gtk::gtk_single_selection_get_selected_item(selection).cast()) else { return };
-    let Some(ci) = item.info.as_ref() else { return };
-    gffi::g_free(h.selected_hash.cast());
-    h.selected_hash = gffi::g_strdup(ci.hash.as_ptr());
+fn on_selection_changed(inner: &Rc<Inner>) {
+    let Some(root) = inner.state.borrow().current_root.clone() else { return };
+    let Some(b) = commit_of(inner.selection.selected_item()) else { return };
+    let row = row_ref(&b);
+    let ci = &row.info;
+    let hash = ci.hash.to_bytes().to_vec();
+    inner.state.borrow_mut().selected_hash = Some(hash.clone());
     // The keyboard reached the last commit listed: the next page
-    if gtk::gtk_single_selection_get_selected(selection) + 1 >= gio::g_list_model_get_n_items(h.store.cast()) {
-        read_more(h);
+    if inner.selection.selected() + 1 >= inner.store.n_items() {
+        read_more(inner);
     }
 
-    populate_refs_box(h.header_refs_box, &item.refs, 0);
-    let when = exact_date(ci);
+    populate_refs_box(&inner.header_refs_box, &row.refs, 0);
     // TRANSLATORS: above the diff of a commit: short hash, subject, author,
     // relative date ("2 days ago") and full date ("2026-11-21 08:19"), in
     // this order
     let format = tr("[%s] %s  •  %s  (%s, %s)");
-    let header_text = gffi::g_strdup_printf(format.as_ptr(), ci.short_hash.as_ptr(), ci.subject.as_ptr(),
-                                            ci.author.as_ptr(), ci.date.as_ptr(), when);
-    gffi::g_free(when.cast());
-    gtk::gtk_label_set_text(h.header_label.cast(), header_text);
-    gffi::g_free(header_text.cast());
+    let when = exact_date(ci);
+    let header = printf_strs(&format, &[ci.short_hash.to_bytes(), ci.subject.to_bytes(), ci.author.to_bytes(),
+                                        ci.date.to_bytes(), when.as_bytes()]);
+    inner.header_label.set_text(&lossy(&header));
+    drop(row);
 
-    let td = Box::new(ShowTask { git_root: gffi::g_strdup(h.current_root), commit_hash: gffi::g_strdup(ci.hash.as_ptr()),
-                                 diff_output: null_mut() });
     // Moving fast in the list: the diff of the previous commit is not wanted
-    cancel_show(h);
-    h.show_cancellable = gio::g_cancellable_new();
-    let task = gio::g_task_new(null_mut(), h.show_cancellable, Some(on_show_ready), data);
-    gio::g_task_set_task_data(task, Box::into_raw(td).cast(), Some(show_task_free));
-    gio::g_task_run_in_thread(task, Some(show_thread));
-    gobject::g_object_unref(task.cast());
-}
-
-/// Beside the filter: how many commits are listed (n, more when the history
-/// goes on after them)
-unsafe fn show_count(h: &GitHistory, n: c_uint, more: bool) {
-    let text = if h.words.is_some() || !h.path.is_null() {
-        if n == 0 {
-            gffi::g_strdup(tr_static("No commit matches"))
-        } else if more {
-            let format = tr("The first %u matching commits");
-            gffi::g_strdup_printf(format.as_ptr(), n)
-        } else {
-            let format = ntr("%u matching commit", "%u matching commits", n as u64);
-            gffi::g_strdup_printf(format.as_ptr(), n)
+    inner.cancel_show();
+    let c = gio::Cancellable::new();
+    inner.state.borrow_mut().show_cancellable = Some(c.clone());
+    let weak = Rc::downgrade(inner);
+    let commit = hash.clone();
+    glib::MainContext::default().spawn_local(async move {
+        let cc = c.clone();
+        let shown = gio::spawn_blocking(move || {
+            if cc.is_cancelled() {
+                return None;
+            }
+            let text = git_show_commit(&root, &commit);
+            Some(match text {
+                None => tr_text("(No diff available or git error)").into_bytes(),
+                Some(text) => git_diff_text_cut(&text, GIT_DIFF_MAX_LINES),
+            })
+        })
+        .await;
+        // cancelled: another commit, repository or exit
+        let (Ok(Some(diff)), false, Some(inner)) = (shown, c.is_cancelled(), weak.upgrade()) else { return };
+        let current = inner.state.borrow().selected_hash.as_deref() == Some(hash.as_slice());
+        if current {
+            git_diff_text_show(&inner.detail_buf, &diff);
         }
-    } else if more {
-        let format = tr("The last %u commits");
-        gffi::g_strdup_printf(format.as_ptr(), n)
-    } else {
-        let format = ntr("%u commit", "%u commits", n as u64);
-        gffi::g_strdup_printf(format.as_ptr(), n)
-    };
-    gtk::gtk_label_set_text(h.count_label.cast(), text);
-    gffi::g_free(text.cast());
-}
-
-/// Add the commits read by td to the end of the list (the store takes them
-/// and their ref arrays over)
-unsafe fn store_commits(h: &mut GitHistory, td: &mut LogTask) {
-    let Some(commits) = td.commits.take() else { return };
-    let mut items: Vec<Commit> = Vec::new();
-    for ci in commits {
-        let refs = match td.refs_map.as_mut() {
-            Some(map) => map.remove(ci.hash.to_bytes()).unwrap_or_default(),
-            None => Vec::new(),
-        };
-        let row = h.graph.as_mut().map(|graph| {
-            let parents: Vec<&[u8]> = ci.parents.iter().map(Vec::as_slice).collect();
-            graph.add(ci.hash.to_bytes(), &parents)
-        });
-        let commit = commit_new(ci, refs);
-        if let Some(row) = row {
-            h.graph_lanes = h.graph_lanes.max(row.width);
-            commit_data(commit).unwrap().graph = Some(row);
-        }
-        items.push(commit);
-    }
-    gtk::gtk_column_view_column_set_fixed_width(h.graph_column, git_graph_cell_column_width(h.graph_lanes));
-    // One items-changed for the whole page
-    let n = gio::g_list_model_get_n_items(h.store.cast());
-    gio::g_list_store_splice(h.store, n, 0, items.as_mut_ptr().cast(), items.len() as c_uint);
-    for item in items {
-        gobject::g_object_unref(item.cast());
-    }
+    });
 }
 
 /// A next page was read: added after the commits listed
-unsafe fn append_page(h: &mut GitHistory, td: &mut LogTask) {
-    h.reading_more = false;
-    h.more = td.more != FALSE;
-    store_commits(h, td);
-    let n = gio::g_list_model_get_n_items(h.store.cast());
-    h.wanted = n.max(GIT_LOG_PAGE);
-    show_count(h, n, h.more);
+fn append_page(inner: &Inner, mut read: LogRead) {
+    {
+        let mut st = inner.state.borrow_mut();
+        st.reading_more = false;
+        st.more = read.more;
+    }
+    if let Some(commits) = read.commits.take() {
+        inner.store_commits(commits, &mut read.refs_map);
+    }
+    let n = inner.store.n_items();
+    let more = {
+        let mut st = inner.state.borrow_mut();
+        st.wanted = n.max(GIT_LOG_PAGE);
+        st.more
+    };
+    inner.show_count(n, more);
 }
 
-unsafe fn block_selection(h: &GitHistory, block: bool) {
-    let func = on_selection_changed as unsafe extern "C" fn(_, _, _) as *mut c_void;
-    let mask = gobject::G_SIGNAL_MATCH_FUNC | gobject::G_SIGNAL_MATCH_DATA;
-    let hp = h as *const GitHistory as *mut c_void;
-    if block {
-        gobject::g_signal_handlers_block_matched(h.selection.cast(), mask, 0, 0, null_mut(), func, hp);
-    } else {
-        gobject::g_signal_handlers_unblock_matched(h.selection.cast(), mask, 0, 0, null_mut(), func, hp);
+fn on_log_read(inner: &Rc<Inner>, mut read: LogRead, filtered: bool) {
+    let failed = read.commits.is_none();
+    {
+        let mut st = inner.state.borrow_mut();
+        st.reading = false;
+        st.more = read.more;
     }
-}
 
-unsafe extern "C" fn on_log_ready(_source: *mut gobject::GObject, res: *mut gio::GAsyncResult, data: *mut c_void) {
-    let task: *mut gio::GTask = res.cast();
-    let td = &mut *(gio::g_task_get_task_data(task) as *mut LogTask);
-    if gio::g_task_propagate_boolean(task, null_mut()) == FALSE {
-        return; // cancelled: a newer read follows, or exit
-    }
-    let h = &mut *(data as *mut GitHistory);
-    if td.append {
-        append_page(h, td);
-        return;
-    }
-    h.reading = false;
-    h.more = td.more != FALSE;
-
-    let sel = h.selection;
-    block_selection(h, true);
+    inner.block_selection(true);
 
     // Follow the newest commit unless an older one was selected on purpose
-    let mut follow_head = true;
-    let old_first = commit_at(h, 0);
-    if !h.selected_hash.is_null() && !old_first.is_null() {
-        follow_head = gffi::g_strcmp0((*old_first).hash.as_ptr(), h.selected_hash) == 0;
-    }
+    let selected = inner.state.borrow().selected_hash.clone();
+    let follow_head = match (&selected, inner.hash_at(0)) {
+        (Some(sel), Some(first)) => *sel == first,
+        _ => true,
+    };
 
-    gio::g_list_store_remove_all(h.store);
+    inner.store.remove_all();
     // The graph of the whole history only: a filter leaves out commits
-    h.graph = None;
-    h.graph_lanes = 0;
-    let graph = td.words.is_none() && td.path.is_null();
-    if graph {
-        h.graph = Some(GitGraph::new());
+    {
+        let mut st = inner.state.borrow_mut();
+        st.graph = (!filtered).then(GitGraph::new);
+        st.graph_lanes = 0;
     }
-    gtk::gtk_column_view_column_set_visible(h.graph_column, graph as Gboolean);
-    store_commits(h, td);
-    gtk::gtk_single_selection_set_selected(sel, INVALID);
+    inner.graph_column.set_visible(!filtered);
+    inner.store_commits(read.commits.take().unwrap_or_default(), &mut read.refs_map);
+    inner.selection.set_selected(INVALID);
 
-    block_selection(h, false);
+    inner.block_selection(false);
 
     // Select the newest commit, or keep an older commit the user selected
-    let n = gio::g_list_model_get_n_items(h.store.cast());
-    if td.failed {
-        gtk::gtk_label_set_text(h.count_label.cast(), c"".as_ptr());
+    let n = inner.store.n_items();
+    if failed {
+        inner.count_label.set_text("");
     } else {
-        show_count(h, n, td.more != FALSE);
+        inner.show_count(n, read.more);
     }
     if n > 0 {
         let mut target = 0;
-        if !follow_head && !h.selected_hash.is_null() {
-            for i in 0..n {
-                let ci = commit_at(h, i);
-                if !ci.is_null() && gffi::g_strcmp0((*ci).hash.as_ptr(), h.selected_hash) == 0 {
-                    target = i;
-                    break;
-                }
-            }
+        if let (false, Some(sel)) = (follow_head, &selected) {
+            target = (0..n).find(|&i| inner.hash_at(i).as_ref() == Some(sel)).unwrap_or(0);
         }
-        gtk::gtk_single_selection_set_selected(sel, target); // shows its diff
+        inner.selection.set_selected(target); // shows its diff
     } else {
-        populate_refs_box(h.header_refs_box, &[], 0);
-        let text = if td.failed {
-            tr_static("The history of this repository cannot be read.")
-        } else if !h.path.is_null() {
-            tr_static("No commit changed this file.")
-        } else if h.words.is_some() {
-            tr_static("No commit matches the filter.")
-        } else {
-            tr_static("No commits in this repository.")
+        populate_refs_box(&inner.header_refs_box, &[], 0);
+        let (has_path, has_words) = {
+            let st = inner.state.borrow();
+            (st.path.is_some(), st.words.is_some())
         };
-        gtk::gtk_label_set_text(h.header_label.cast(), text);
-        gtk::gtk_text_buffer_set_text(h.detail_buf, c"".as_ptr(), -1);
+        let t = if failed {
+            tr_text("The history of this repository cannot be read.")
+        } else if has_path {
+            tr_text("No commit changed this file.")
+        } else if has_words {
+            tr_text("No commit matches the filter.")
+        } else {
+            tr_text("No commits in this repository.")
+        };
+        inner.header_label.set_text(&t);
+        inner.detail_buf.set_text("");
     }
 }
 
-unsafe fn log_task(h: &GitHistory) -> Box<LogTask> {
-    Box::new(LogTask { git_root: gffi::g_strdup(h.current_root), words: h.words.clone(),
-                       path: gffi::g_strdup(h.path), all_branches: h.all_branches, skip: 0, max: 0,
-                       append: false, more: FALSE, failed: false, commits: None, refs_map: None })
+/// Read commits on a worker thread: max from skip, a next page (append)
+/// or the whole list
+fn run_log_read(inner: &Rc<Inner>, skip: u32, max: u32, append: bool) {
+    let (root, words, path, all, cancellable) = {
+        let st = inner.state.borrow();
+        let (Some(root), Some(c)) = (st.current_root.clone(), st.cancellable.clone()) else { return };
+        (root, st.words.clone(), st.path.clone(), st.all_branches, c)
+    };
+    let filtered = words.is_some() || path.is_some();
+    let weak = Rc::downgrade(inner);
+    glib::MainContext::default().spawn_local(async move {
+        let c = cancellable.clone();
+        let read = gio::spawn_blocking(move || {
+            if c.is_cancelled() {
+                return None;
+            }
+            let read = git_read_log(&root, skip, max, words.as_deref(), path.as_deref(), all, Some(&c));
+            let more = read.as_ref().is_some_and(|r| r.1);
+            let commits = read.map(|r| r.0);
+            let mut refs_map = None;
+            if !c.is_cancelled() && commits.as_ref().is_some_and(|c| !c.is_empty()) {
+                refs_map = git_read_refs(&root);
+            }
+            if c.is_cancelled() {
+                return None;
+            }
+            // None: the repository could not be read
+            Some(LogRead { commits, more, refs_map })
+        })
+        .await;
+        // cancelled: a newer read follows, or exit
+        let (Ok(Some(read)), false, Some(inner)) = (read, cancellable.is_cancelled(), weak.upgrade()) else { return };
+        if append {
+            append_page(&inner, read);
+        } else {
+            on_log_read(&inner, read, filtered);
+        }
+    });
 }
 
-unsafe fn run_log_task(h: &mut GitHistory, td: Box<LogTask>) {
-    let task = gio::g_task_new(null_mut(), h.cancellable, Some(on_log_ready), (h as *mut GitHistory).cast());
-    gio::g_task_set_task_data(task, Box::into_raw(td).cast(), Some(log_task_free));
-    gio::g_task_run_in_thread(task, Some(log_thread));
-    gobject::g_object_unref(task.cast());
-}
-
-/// Read the history of h.current_root on a worker thread: its first
-/// h.wanted commits, replacing the list
-unsafe fn start_log_read(h: &mut GitHistory) {
-    cancel_reads(h);
-    h.cancellable = gio::g_cancellable_new();
-    let mut td = log_task(h);
-    td.max = h.wanted.max(GIT_LOG_PAGE);
-    h.reading = true;
-    h.reading_more = false; // its read was cancelled with the cancellable
+/// Read the history of current_root on a worker thread: its first wanted
+/// commits, replacing the list
+fn start_log_read(inner: &Rc<Inner>) {
+    inner.cancel_reads();
+    let max = {
+        let mut st = inner.state.borrow_mut();
+        st.cancellable = Some(gio::Cancellable::new());
+        st.reading = true;
+        st.reading_more = false; // its read was cancelled with the cancellable
+        st.wanted.max(GIT_LOG_PAGE)
+    };
     // Filtered, the walk may go through the whole history
-    gtk::gtk_label_set_text(h.count_label.cast(), tr_static("Reading the history…"));
-    run_log_task(h, td);
+    inner.count_label.set_text(&tr_text("Reading the history…"));
+    run_log_read(inner, 0, max, false);
 }
 
 /// Read the history now if the view is on screen, else when it is shown
-/// (on_view_map): nothing to do at start-up or on each commit while nobody
+/// (on map): nothing to do at start-up or on each commit while nobody
 /// looks at it
-unsafe fn read_when_shown(h: &mut GitHistory) {
-    cancel_reads(h);
-    h.log_stale = gtk::gtk_widget_get_mapped(h.widget) == FALSE;
-    if !h.log_stale {
-        start_log_read(h);
+fn read_when_shown(inner: &Rc<Inner>) {
+    inner.cancel_reads();
+    let stale = !inner.widget.is_mapped();
+    inner.state.borrow_mut().log_stale = stale;
+    if !stale {
+        start_log_read(inner);
     }
 }
 
-/// Show the history of the repository at root (NULL: none); reload: read
+/// Show the history of the repository at root (None: none); reload: read
 /// again even when root is the one shown
-///
-/// # Safety
-/// `h` is NULL or a view; `root` NULL or a C string.
-pub unsafe extern "C" fn git_history_set_root(h: *mut GitHistory, root: *const c_char, reload: Gboolean) {
-    if h.is_null() {
+pub fn git_history_set_root(h: &GitHistory, root: Option<&[u8]>, reload: bool) {
+    let inner = &h.0;
+    let Some(root) = root else {
+        inner.cancel_reads();
+        inner.state.borrow_mut().current_root = None;
         return;
-    }
-    let h = &mut *h;
-    if root.is_null() {
-        cancel_reads(h);
-        gffi::g_free(h.current_root.cast());
-        h.current_root = null_mut();
-        return;
-    }
-    if gffi::g_strcmp0(h.current_root, root) == 0 {
-        if reload == FALSE {
+    };
+    let same = inner.state.borrow().current_root.as_deref() == Some(root);
+    if same {
+        if !reload {
             return;
         }
     } else {
-        gffi::g_free(h.current_root.cast());
-        h.current_root = gffi::g_strdup(root);
-        h.wanted = GIT_LOG_PAGE; // another repository: its first page
-        gffi::g_free(h.path.cast()); // a path of the other one
-        h.path = null_mut();
-        gtk::gtk_widget_set_visible(h.path_chip, FALSE);
+        {
+            let mut st = inner.state.borrow_mut();
+            st.current_root = Some(root.to_vec());
+            st.wanted = GIT_LOG_PAGE; // another repository: its first page
+            st.path = None; // a path of the other one
+        }
+        inner.path_chip.set_visible(false);
     }
-    read_when_shown(h);
+    read_when_shown(inner);
 }
 
 /// The end of the list is near: read the next page of the history, unless
 /// it is all listed or a read is running
-unsafe fn read_more(h: &mut GitHistory) {
-    if !h.more || h.reading || h.reading_more || h.current_root.is_null() || h.cancellable.is_null() {
-        return;
+fn read_more(inner: &Rc<Inner>) {
+    {
+        let mut st = inner.state.borrow_mut();
+        if !st.more || st.reading || st.reading_more || st.current_root.is_none() || st.cancellable.is_none() {
+            return;
+        }
+        st.reading_more = true;
     }
-    h.reading_more = true;
-    let mut td = log_task(h);
-    td.skip = gio::g_list_model_get_n_items(h.store.cast());
-    td.max = GIT_LOG_PAGE;
-    td.append = true;
-    gtk::gtk_label_set_text(h.count_label.cast(), tr_static("Reading more commits…"));
+    inner.count_label.set_text(&tr_text("Reading more commits…"));
     // Cancelled with the whole list (another repository, filter or reload)
-    run_log_task(h, td);
+    run_log_read(inner, inner.store.n_items(), GIT_LOG_PAGE, true);
 }
 
 /// The list scrolled near its end: the next page
-unsafe extern "C" fn on_list_scrolled(adj: *mut gtk::GtkAdjustment, data: *mut c_void) {
-    let h = &mut *(data as *mut GitHistory);
-    if !h.more {
+fn on_list_scrolled(inner: &Rc<Inner>, adj: &gtk4::Adjustment) {
+    if !inner.state.borrow().more {
         return;
     }
-    let n = gio::g_list_model_get_n_items(h.store.cast());
-    let upper = gtk::gtk_adjustment_get_upper(adj);
+    let n = inner.store.n_items();
+    let upper = adj.upper();
     if n == 0 || upper <= 0.0 {
         return;
     }
     let margin = upper / n as f64 * GIT_MORE_MARGIN_ROWS;
-    if gtk::gtk_adjustment_get_value(adj) + gtk::gtk_adjustment_get_page_size(adj) >= upper - margin {
-        read_more(h);
+    if adj.value() + adj.page_size() >= upper - margin {
+        read_more(inner);
     }
 }
 
-// What the menu of a commit copies
-const GIT_COPY_HASH: c_int = 0;
-const GIT_COPY_SHORT_HASH: c_int = 1;
-const GIT_COPY_MESSAGE: c_int = 2;
+/// What the menu of a commit copies
+#[derive(Clone, Copy, PartialEq)]
+enum Copy {
+    Hash,
+    ShortHash,
+    Message,
+}
 
 /// Copy a field of commit to the clipboard, with a notice
-unsafe fn copy_commit(app: *mut AppData, commit: Commit, kind: c_int) {
-    let Some(d) = commit_data(commit) else { return };
-    let Some(ci) = d.info.as_ref() else { return };
-    let text = if kind == GIT_COPY_HASH {
-        ci.hash.as_ptr()
-    } else if kind == GIT_COPY_SHORT_HASH {
-        ci.short_hash.as_ptr()
-    } else {
-        ci.message.as_ptr()
+fn copy_commit(app: *mut AppData, on: &gtk4::Widget, commit: &CommitRow, kind: Copy) {
+    let ci = &commit.info;
+    let copied = match kind {
+        Copy::Hash => &ci.hash,
+        Copy::ShortHash => &ci.short_hash,
+        Copy::Message => &ci.message,
     };
-    if *text == 0 {
+    if copied.is_empty() {
         return;
     }
-    gdk::gdk_clipboard_set_text(gtk::gtk_widget_get_clipboard((*app).window.cast()), text);
-    let msg = if kind == GIT_COPY_MESSAGE {
+    on.clipboard().set_text(&text(copied));
+    let msg = if kind == Copy::Message {
         // TRANSLATORS: %s is a short commit hash
-        let format = tr("Copied the message of %s");
-        gffi::g_strdup_printf(format.as_ptr(), ci.short_hash.as_ptr())
+        printf(&tr("Copied the message of %s"), &[Arg::S(ci.short_hash.to_bytes())])
     } else {
-        let format = tr("Copied “%s”");
-        gffi::g_strdup_printf(format.as_ptr(), text)
+        printf(&tr("Copied “%s”"), &[Arg::S(copied.to_bytes())])
     };
-    app_notice(app, msg, FALSE);
-    gffi::g_free(msg.cast());
+    let msg = crate::glib::cstring(&msg);
+    // SAFETY: the application (step 6), a C string
+    unsafe { app_notice(app, msg.as_ptr(), 0) };
 }
 
 /// The key that copies the hash in the current mode (shown in the menu)
-unsafe fn copy_hash_key(app: *mut AppData) -> &'static CStr {
-    match app_nav_style(app) {
-        NAV_STYLE_VIM => c"y",
-        NAV_STYLE_EMACS => c"M-w",
-        _ => c"Ctrl+C",
+fn copy_hash_key(app: *mut AppData) -> &'static str {
+    match nav_style(app) {
+        NAV_STYLE_VIM => "y",
+        NAV_STYLE_EMACS => "M-w",
+        _ => "Ctrl+C",
     }
 }
 
 /// Ctrl+C (Notepad), y (Vim), M-w (Emacs) in the list: copy the hash of the
 /// selected commit. After the navigation keys (focus_route_attach_list()),
 /// which let these through.
-unsafe extern "C" fn on_list_copy_key(_ctrl: *mut gtk::GtkEventControllerKey, keyval: c_uint, _keycode: c_uint,
-                                      state: gdk::GdkModifierType, data: *mut c_void) -> Gboolean {
-    let h = &*(data as *const GitHistory);
-    let mods = state & (gdk::GDK_CONTROL_MASK | gdk::GDK_ALT_MASK | gdk::GDK_SHIFT_MASK);
-    let key = gdk::gdk_keyval_to_lower(keyval);
-    let copy = match app_nav_style(h.app) {
-        NAV_STYLE_VIM => mods == 0 && keyval == gdk::GDK_KEY_y as c_uint,
-        NAV_STYLE_EMACS => mods == gdk::GDK_ALT_MASK && key == gdk::GDK_KEY_w as c_uint,
-        _ => mods == gdk::GDK_CONTROL_MASK && key == gdk::GDK_KEY_c as c_uint,
+fn on_list_copy_key(inner: &Inner, list: &gtk4::Widget, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
+    use gdk::ModifierType as M;
+    let mods = state & (M::CONTROL_MASK | M::ALT_MASK | M::SHIFT_MASK);
+    let key = keyval.to_lower();
+    let copy = match nav_style(inner.app) {
+        NAV_STYLE_VIM => mods.is_empty() && keyval == gdk::Key::y,
+        NAV_STYLE_EMACS => mods == M::ALT_MASK && key == gdk::Key::w,
+        _ => mods == M::CONTROL_MASK && key == gdk::Key::c,
     };
     if !copy {
-        return FALSE;
+        return glib::Propagation::Proceed;
     }
-    copy_commit(h.app, gtk::gtk_single_selection_get_selected_item(h.selection).cast(), GIT_COPY_HASH);
-    TRUE
+    if let Some(b) = commit_of(inner.selection.selected_item()) {
+        copy_commit(inner.app, list, &row_ref(&b), Copy::Hash);
+    }
+    glib::Propagation::Stop
 }
 
-unsafe extern "C" fn on_copy_item(button: *mut gtk::GtkButton, data: *mut c_void) {
-    let popover: *mut gobject::GObject = data.cast();
-    let app: *mut AppData = gobject::g_object_get_data(popover, c"app".as_ptr()).cast();
-    let commit: Commit = gobject::g_object_get_data(popover, GIT_ITEM_KEY.as_ptr()).cast();
-    let kind = gobject::g_object_get_data(button.cast(), c"copy-kind".as_ptr()) as isize as c_int;
-    copy_commit(app, commit, kind);
-    gtk::gtk_popover_popdown(data.cast());
-}
-
-unsafe fn menu_item(bx: *mut Widget, popover: *mut Widget, text: *const c_char, hint: Option<&CStr>, kind: c_int) {
-    let btn = gtk::gtk_button_new();
-    gtk::gtk_button_set_has_frame(btn.cast(), FALSE);
-    let row = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 24);
-    let label = gtk::gtk_label_new(text);
-    gtk::gtk_label_set_xalign(label.cast(), 0.0);
-    gtk::gtk_widget_set_hexpand(label, TRUE);
-    gtk::gtk_box_append(row.cast(), label);
+fn menu_item(menu: &gtk4::Box, popover: &gtk4::Popover, label: &str, hint: Option<&str>,
+             on_click: impl Fn() + 'static) {
+    let btn = gtk4::Button::new();
+    btn.set_has_frame(false);
+    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 24);
+    let l = gtk4::Label::new(Some(label));
+    l.set_xalign(0.0);
+    l.set_hexpand(true);
+    row.append(&l);
     if let Some(hint) = hint {
-        let key = gtk::gtk_label_new(hint.as_ptr());
-        gtk::gtk_widget_add_css_class(key, c"dim-label".as_ptr());
-        gtk::gtk_box_append(row.cast(), key);
+        let key = gtk4::Label::new(Some(hint));
+        key.add_css_class("dim-label");
+        row.append(&key);
     }
-    gtk::gtk_button_set_child(btn.cast(), row);
-    gobject::g_object_set_data(btn.cast(), c"copy-kind".as_ptr(), kind as isize as *mut c_void);
-    connect(btn.cast(), c"clicked", on_copy_item as unsafe extern "C" fn(_, _), popover.cast());
-    gtk::gtk_box_append(bx.cast(), btn);
-}
-
-unsafe extern "C" fn unparent_idle(data: *mut c_void) -> Gboolean {
-    gtk::gtk_widget_unparent(data.cast());
-    gobject::g_object_unref(data.cast());
-    gffi::G_SOURCE_REMOVE
-}
-
-unsafe extern "C" fn on_popover_closed(popover: *mut gtk::GtkPopover, _data: *mut c_void) {
-    gffi::g_idle_add(Some(unparent_idle), gobject::g_object_ref(popover.cast()).cast());
+    btn.set_child(Some(&row));
+    btn.connect_clicked(glib::clone!(#[weak] popover, move |_| {
+        on_click();
+        popover.popdown();
+    }));
+    menu.append(&btn);
 }
 
 /// A right click on a commit: select it, then its menu
-unsafe extern "C" fn on_cell_menu(gesture: *mut gtk::GtkGestureClick, _n_press: c_int, x: f64, y: f64,
-                                  data: *mut c_void) {
-    let h = &*(data as *const GitHistory);
-    let cell = gtk::gtk_event_controller_get_widget(gesture.cast());
-    let item: *mut gtk::GtkListItem = gobject::g_object_get_data(cell.cast(), GIT_ITEM_KEY.as_ptr()).cast();
-    let commit: Commit = if item.is_null() { null_mut() } else { gtk::gtk_list_item_get_item(item).cast() };
-    let view = gtk::gtk_widget_get_ancestor(cell, gtk::gtk_column_view_get_type());
-    gtk::gtk_gesture_set_state(gesture.cast(), gtk::GTK_EVENT_SEQUENCE_CLAIMED);
-    if commit.is_null() || view.is_null() {
-        return;
-    }
-    gtk::gtk_single_selection_set_selected(h.selection, gtk::gtk_list_item_get_position(item));
-    gtk::gtk_widget_grab_focus(view);
+fn on_cell_menu(inner: &Inner, gesture: &gtk4::GestureClick, li: &gtk4::ListItem, x: f64, y: f64) {
+    let Some(cell) = gesture.widget() else { return };
+    let commit = commit_of(li.item());
+    let view = cell.ancestor(gtk4::ColumnView::static_type());
+    gesture.set_state(gtk4::EventSequenceState::Claimed);
+    let (Some(commit), Some(view)) = (commit, view) else { return };
+    inner.selection.set_selected(li.position());
+    view.grab_focus();
 
-    let point = graphene::graphene_point_t { x: x as f32, y: y as f32 };
-    let mut at = graphene::graphene_point_t { x: 0.0, y: 0.0 };
-    if gtk::gtk_widget_compute_point(cell, view, &point, &mut at) == FALSE {
-        at = graphene::graphene_point_t { x: 0.0, y: 0.0 };
-    }
-    let popover = gtk::gtk_popover_new();
-    gtk::gtk_widget_set_parent(popover, view);
-    gtk::gtk_popover_set_has_arrow(popover.cast(), FALSE);
-    gtk::gtk_popover_set_position(popover.cast(), gtk::GTK_POS_BOTTOM);
-    let rect = gdk::GdkRectangle { x: at.x as c_int, y: at.y as c_int, width: 1, height: 1 };
-    gtk::gtk_popover_set_pointing_to(popover.cast(), &rect);
-    gtk::gtk_widget_set_halign(popover, gtk::GTK_ALIGN_START);
-    gobject::g_object_set_data(popover.cast(), c"app".as_ptr(), h.app.cast());
-    gobject::g_object_set_data_full(popover.cast(), GIT_ITEM_KEY.as_ptr(), gobject::g_object_ref(commit.cast()).cast(),
-                                    Some(unref));
+    let at = cell.compute_point(&view, &graphene::Point::new(x as f32, y as f32)).unwrap_or(graphene::Point::new(0.0, 0.0));
+    let popover = gtk4::Popover::new();
+    popover.set_parent(&view);
+    popover.set_has_arrow(false);
+    popover.set_position(gtk4::PositionType::Bottom);
+    popover.set_pointing_to(Some(&gdk::Rectangle::new(at.x() as i32, at.y() as i32, 1, 1)));
+    popover.set_halign(gtk4::Align::Start);
 
-    let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
-    menu_item(bx, popover, tr_static("Copy Hash"), Some(copy_hash_key(h.app)), GIT_COPY_HASH);
-    menu_item(bx, popover, tr_static("Copy Short Hash"), None, GIT_COPY_SHORT_HASH);
-    menu_item(bx, popover, tr_static("Copy Message"), None, GIT_COPY_MESSAGE);
-    gtk::gtk_popover_set_child(popover.cast(), bx);
-    connect(popover.cast(), c"closed", on_popover_closed as unsafe extern "C" fn(_, _), null_mut());
-    gtk::gtk_popover_popup(popover.cast());
+    let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    let app = inner.app;
+    let entries = [(tr_text("Copy Hash"), Some(copy_hash_key(app)), Copy::Hash),
+                   (tr_text("Copy Short Hash"), None, Copy::ShortHash), (tr_text("Copy Message"), None, Copy::Message)];
+    for (label, hint, kind) in entries {
+        let (commit, view) = (commit.clone(), view.clone());
+        menu_item(&bx, &popover, &label, hint, move || copy_commit(app, &view, &row_ref(&commit), kind));
+    }
+    popover.set_child(Some(&bx));
+    popover.connect_closed(|popover| {
+        let popover = popover.clone();
+        glib::idle_add_local_once(move || popover.unparent());
+    });
+    popover.popup();
 }
 
-/// Right click on the cell of a commit (child of item): its menu
-unsafe fn attach_cell_menu(h: *mut c_void, child: *mut Widget, item: *mut gtk::GtkListItem) {
-    gobject::g_object_set_data(child.cast(), GIT_ITEM_KEY.as_ptr(), item.cast());
-    let menu = gtk::gtk_gesture_click_new();
-    gtk::gtk_gesture_single_set_button(menu.cast(), gdk::GDK_BUTTON_SECONDARY as c_uint);
-    connect(menu.cast(), c"pressed", on_cell_menu as unsafe extern "C" fn(_, _, _, _, _), h);
-    gtk::gtk_widget_add_controller(child, menu.cast());
+/// Right click on the cell of a commit (child of li): its menu
+fn attach_cell_menu(weak: &Weak<Inner>, child: &gtk4::Widget, li: &gtk4::ListItem) {
+    let menu = gtk4::GestureClick::new();
+    menu.set_button(gdk::BUTTON_SECONDARY);
+    let (weak, li_weak) = (weak.clone(), li.downgrade());
+    menu.connect_pressed(move |gesture, _, x, y| {
+        if let (Some(inner), Some(li)) = (weak.upgrade(), li_weak.upgrade()) {
+            on_cell_menu(&inner, gesture, &li, x, y);
+        }
+    });
+    child.add_controller(menu);
 }
 
-// The text columns: which field of the commit they show
-const FIELD_SHORT_HASH: usize = 1;
-const FIELD_AUTHOR: usize = 2;
-const FIELD_DATE: usize = 3;
+/// The text columns: which field of the commit they show
+#[derive(Clone, Copy, PartialEq)]
+enum Field {
+    ShortHash,
+    Author,
+    Date,
+}
+
+/// A column of the list from its factory's setup and bind
+fn add_factory_column(view: &gtk4::ColumnView, title: &str, setup: impl Fn(&gtk4::ListItem) + 'static,
+                      bind: impl Fn(&gtk4::ListItem) + 'static, unbind: Option<Box<dyn Fn(&gtk4::ListItem)>>)
+                      -> gtk4::ColumnViewColumn {
+    let factory = gtk4::SignalListItemFactory::new();
+    factory.connect_setup(move |_, obj| {
+        if let Some(li) = obj.downcast_ref::<gtk4::ListItem>() {
+            setup(li);
+        }
+    });
+    factory.connect_bind(move |_, obj| {
+        if let Some(li) = obj.downcast_ref::<gtk4::ListItem>() {
+            bind(li);
+        }
+    });
+    if let Some(unbind) = unbind {
+        factory.connect_unbind(move |_, obj| {
+            if let Some(li) = obj.downcast_ref::<gtk4::ListItem>() {
+                unbind(li);
+            }
+        });
+    }
+    let column = gtk4::ColumnViewColumn::new(Some(title), Some(factory));
+    view.append_column(&column);
+    column
+}
 
 /// Column cells: a label showing one GitCommitInfo string field
-unsafe extern "C" fn on_cell_setup(factory: *mut gtk::GtkSignalListItemFactory, item: *mut gtk::GtkListItem,
-                                   data: *mut c_void) {
-    let label = gtk::gtk_label_new(null());
-    gtk::gtk_label_set_xalign(label.cast(), 0.0);
-    gtk::gtk_widget_add_css_class(label, data as *const c_char);
-    attach_cell_menu(gobject::g_object_get_data(factory.cast(), GIT_HISTORY_KEY.as_ptr()), label, item);
-    gtk::gtk_list_item_set_child(item, label);
-}
-
-unsafe extern "C" fn on_cell_bind(factory: *mut gtk::GtkSignalListItemFactory, item: *mut gtk::GtkListItem,
-                                  _data: *mut c_void) {
-    let commit = commit_data(gtk::gtk_list_item_get_item(item).cast());
-    let field = gobject::g_object_get_data(factory.cast(), c"field".as_ptr()) as usize;
-    let info = commit.and_then(|c| c.info.as_ref());
-    let text = match info {
-        Some(ci) => match field {
-            FIELD_SHORT_HASH => ci.short_hash.as_ptr(),
-            FIELD_AUTHOR => ci.author.as_ptr(),
-            _ => ci.date.as_ptr(),
-        },
-        None => null(),
-    };
-    let label = gtk::gtk_list_item_get_child(item);
-    gtk::gtk_label_set_text(label.cast(), or_empty(text));
-    // The Date column: the full date in its tooltip
-    if field == FIELD_DATE {
-        let when = match info {
-            Some(ci) => exact_date(ci),
-            None => null_mut(),
-        };
-        gtk::gtk_widget_set_tooltip_text(label, when);
-        gffi::g_free(when.cast());
-    }
-}
-
-/// Graph column: the lanes and the dot of the commit
-unsafe extern "C" fn on_graph_cell_setup(_factory: *mut gtk::GtkSignalListItemFactory, item: *mut gtk::GtkListItem,
-                                         data: *mut c_void) {
-    let graph_cell = git_graph_cell_new();
-    let cell: *mut Widget = glib::prelude::ObjectType::as_ptr(gtk4::prelude::Cast::upcast_ref::<gtk4::Widget>(&graph_cell)); // held until the item takes it
-    attach_cell_menu(data, cell, item);
-    gtk::gtk_list_item_set_child(item, cell);
-}
-
-unsafe extern "C" fn on_graph_cell_bind(_factory: *mut gtk::GtkSignalListItemFactory, item: *mut gtk::GtkListItem,
-                                        _data: *mut c_void) {
-    let row = commit_data(gtk::gtk_list_item_get_item(item).cast()).and_then(|c| c.graph.as_ref());
-    git_graph_cell_set_row(&from_glib_borrow(gtk::gtk_list_item_get_child(item)), row);
-}
-
-unsafe fn add_graph_column(h: &mut GitHistory, view: *mut Widget) {
-    let hp = (h as *mut GitHistory).cast();
-    let factory = gtk::gtk_signal_list_item_factory_new();
-    connect(factory.cast(), c"setup", on_graph_cell_setup as unsafe extern "C" fn(_, _, _), hp);
-    connect(factory.cast(), c"bind", on_graph_cell_bind as unsafe extern "C" fn(_, _, _), null_mut());
-    // TRANSLATORS: the column of the History view drawing the branches and merges
-    h.graph_column = gtk::gtk_column_view_column_new(tr_static("Graph"), factory);
-    gtk::gtk_column_view_column_set_fixed_width(h.graph_column, git_graph_cell_column_width(1));
-    gtk::gtk_column_view_append_column(view.cast(), h.graph_column);
-    gobject::g_object_unref(h.graph_column.cast()); // the view keeps it
-}
-
-unsafe fn add_column(h: &mut GitHistory, view: *mut Widget, title: *const c_char, field: usize,
-                     css_class: &'static CStr, expand: bool) {
-    let factory = gtk::gtk_signal_list_item_factory_new();
-    gobject::g_object_set_data(factory.cast(), GIT_HISTORY_KEY.as_ptr(), (h as *mut GitHistory).cast());
-    gobject::g_object_set_data(factory.cast(), c"field".as_ptr(), field as *mut c_void);
-    connect(factory.cast(), c"setup", on_cell_setup as unsafe extern "C" fn(_, _, _), css_class.as_ptr() as *mut c_void);
-    connect(factory.cast(), c"bind", on_cell_bind as unsafe extern "C" fn(_, _, _), null_mut());
-    let column = gtk::gtk_column_view_column_new(title, factory);
-    gtk::gtk_column_view_column_set_resizable(column, TRUE);
-    gtk::gtk_column_view_column_set_expand(column, expand as Gboolean);
-    gtk::gtk_column_view_append_column(view.cast(), column);
-    gobject::g_object_unref(column.cast());
+fn add_column(weak: &Weak<Inner>, view: &gtk4::ColumnView, title: &str, field: Field, css_class: &'static str) {
+    let w = weak.clone();
+    let column = add_factory_column(view, title, move |li| {
+        let label = gtk4::Label::new(None);
+        label.set_xalign(0.0);
+        label.add_css_class(css_class);
+        attach_cell_menu(&w, label.upcast_ref(), li);
+        li.set_child(Some(&label));
+    }, move |li| {
+        let Some(label) = li.child().and_downcast::<gtk4::Label>() else { return };
+        let commit = commit_of(li.item());
+        let row = commit.as_ref().map(row_ref);
+        let info = row.as_ref().map(|r| &r.info);
+        label.set_text(&info.map_or_else(String::new, |ci| text(match field {
+            Field::ShortHash => &ci.short_hash,
+            Field::Author => &ci.author,
+            Field::Date => &ci.date,
+        })));
+        // The Date column: the full date in its tooltip
+        if field == Field::Date {
+            label.set_tooltip_text(info.map(exact_date).as_deref());
+        }
+    }, None);
+    column.set_resizable(true);
+    column.set_expand(false);
 }
 
 /// Message column: branch/tag pills followed by the commit subject
-unsafe extern "C" fn on_msg_cell_setup(_factory: *mut gtk::GtkSignalListItemFactory, item: *mut gtk::GtkListItem,
-                                       data: *mut c_void) {
-    let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 6);
-    let refs = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 4);
-    gtk::gtk_widget_set_valign(refs, gtk::GTK_ALIGN_CENTER);
-    gtk::gtk_widget_set_visible(refs, FALSE);
-    gtk::gtk_box_append(bx.cast(), refs);
-
-    let subject = gtk::gtk_label_new(null());
-    gtk::gtk_label_set_xalign(subject.cast(), 0.0);
-    gtk::gtk_label_set_ellipsize(subject.cast(), pango::PANGO_ELLIPSIZE_END);
-    gtk::gtk_widget_set_hexpand(subject, TRUE);
-    gtk::gtk_widget_add_css_class(subject, c"git-subject".as_ptr());
-    gtk::gtk_box_append(bx.cast(), subject);
-
-    attach_cell_menu(data, bx, item);
-    gtk::gtk_list_item_set_child(item, bx);
+fn add_message_column(weak: &Weak<Inner>, view: &gtk4::ColumnView) {
+    let w = weak.clone();
+    let column = add_factory_column(view, &tr_text("Message"), move |li| {
+        let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+        let refs = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
+        refs.set_valign(gtk4::Align::Center);
+        refs.set_visible(false);
+        bx.append(&refs);
+        let subject = gtk4::Label::new(None);
+        subject.set_xalign(0.0);
+        subject.set_ellipsize(pango::EllipsizeMode::End);
+        subject.set_hexpand(true);
+        subject.add_css_class("git-subject");
+        bx.append(&subject);
+        attach_cell_menu(&w, bx.upcast_ref(), li);
+        li.set_child(Some(&bx));
+    }, |li| {
+        let Some(bx) = li.child() else { return };
+        let (Some(refs), Some(subject)) = (bx.first_child().and_downcast::<gtk4::Box>(),
+                                           bx.last_child().and_downcast::<gtk4::Label>()) else { return };
+        let commit = commit_of(li.item());
+        let row = commit.as_ref().map(row_ref);
+        populate_refs_box(&refs, row.as_ref().map_or(&[][..], |r| &r.refs[..]), GIT_ROW_MAX_REFS);
+        subject.set_text(&row.as_ref().map_or_else(String::new, |r| text(&r.info.subject)));
+    }, Some(Box::new(|li: &gtk4::ListItem| {
+        if let Some(refs) = li.child().and_then(|bx| bx.first_child()).and_downcast::<gtk4::Box>() {
+            populate_refs_box(&refs, &[], 0);
+        }
+    })));
+    column.set_resizable(true);
+    column.set_expand(true);
 }
 
-unsafe extern "C" fn on_msg_cell_bind(_factory: *mut gtk::GtkSignalListItemFactory, item: *mut gtk::GtkListItem,
-                                      _data: *mut c_void) {
-    let commit = commit_data(gtk::gtk_list_item_get_item(item).cast());
-    let bx = gtk::gtk_list_item_get_child(item);
-    let refs = gtk::gtk_widget_get_first_child(bx);
-    let subject = gtk::gtk_widget_get_last_child(bx);
-    populate_refs_box(refs, commit.as_ref().map_or(&[][..], |c| &c.refs[..]), GIT_ROW_MAX_REFS);
-    let text = match commit.and_then(|c| c.info.as_ref()) {
-        Some(ci) => ci.subject.as_ptr(),
-        None => null(),
-    };
-    gtk::gtk_label_set_text(subject.cast(), or_empty(text));
-}
-
-unsafe extern "C" fn on_msg_cell_unbind(_factory: *mut gtk::GtkSignalListItemFactory, item: *mut gtk::GtkListItem,
-                                        _data: *mut c_void) {
-    let bx = gtk::gtk_list_item_get_child(item);
-    if !bx.is_null() {
-        populate_refs_box(gtk::gtk_widget_get_first_child(bx), &[], 0);
-    }
-}
-
-unsafe fn add_message_column(view: *mut Widget) {
-    let factory = gtk::gtk_signal_list_item_factory_new();
-    let hp = gobject::g_object_get_data(view.cast(), GIT_HISTORY_KEY.as_ptr());
-    connect(factory.cast(), c"setup", on_msg_cell_setup as unsafe extern "C" fn(_, _, _), hp);
-    connect(factory.cast(), c"bind", on_msg_cell_bind as unsafe extern "C" fn(_, _, _), null_mut());
-    connect(factory.cast(), c"unbind", on_msg_cell_unbind as unsafe extern "C" fn(_, _, _), null_mut());
-    let column = gtk::gtk_column_view_column_new(tr_static("Message"), factory);
-    gtk::gtk_column_view_column_set_resizable(column, TRUE);
-    gtk::gtk_column_view_column_set_expand(column, TRUE);
-    gtk::gtk_column_view_append_column(view.cast(), column);
-    gobject::g_object_unref(column.cast());
-}
-
-/// The filter changed: read the history again with it (the whole history
-/// when needed, on a worker thread)
-unsafe extern "C" fn on_filter_changed(entry: *mut gtk::GtkSearchEntry, data: *mut c_void) {
-    let h = &mut *(data as *mut GitHistory);
-    let words = git_log_words(crate::glib::cstr(gtk::gtk_editable_get_text(entry.cast())).unwrap_or_default());
-    let same = words == h.words;
-    h.words = words;
-    if same || h.current_root.is_null() {
-        return;
-    }
-    h.wanted = GIT_LOG_PAGE;
-    read_when_shown(h);
-}
-
-/// The All Branches button: the history of every branch, or of HEAD only
-unsafe extern "C" fn on_all_toggled(button: *mut gtk::GtkToggleButton, data: *mut c_void) {
-    let h = &mut *(data as *mut GitHistory);
-    let all = gtk::gtk_toggle_button_get_active(button) != FALSE;
-    if all == h.all_branches {
-        return;
-    }
-    h.all_branches = all;
-    if h.current_root.is_null() {
-        return;
-    }
-    h.wanted = GIT_LOG_PAGE;
-    read_when_shown(h);
-}
-
-/// a in the view (not in the filter field): every branch or HEAD only
-unsafe extern "C" fn on_view_key(ctrl: *mut gtk::GtkEventControllerKey, keyval: c_uint, _keycode: c_uint,
-                                 state: gdk::GdkModifierType, data: *mut c_void) -> Gboolean {
-    let h = &*(data as *const GitHistory);
-    if (state & (gdk::GDK_CONTROL_MASK | gdk::GDK_ALT_MASK | gdk::GDK_SHIFT_MASK)) != 0
-        || keyval != gdk::GDK_KEY_a as c_uint
-    {
-        return FALSE;
-    }
-    let view = gtk::gtk_event_controller_get_widget(ctrl.cast());
-    let focus = gtk::gtk_root_get_focus(gtk::gtk_widget_get_root(view));
-    if !focus.is_null()
-        && (gobject::g_type_check_instance_is_a(focus.cast(), gtk::gtk_editable_get_type()) != FALSE
-            || gobject::g_type_check_instance_is_a(focus.cast(), gtk::gtk_text_view_get_type()) != FALSE)
-    {
-        return FALSE;
-    }
-    gtk::gtk_toggle_button_set_active(h.all_button.cast(), (!h.all_branches) as Gboolean);
-    TRUE
-}
-
-/// The view comes on screen: read the history it waits for
-unsafe extern "C" fn on_view_map(_widget: *mut Widget, data: *mut c_void) {
-    let h = &mut *(data as *mut GitHistory);
-    if h.log_stale && !h.current_root.is_null() {
-        h.log_stale = false;
-        start_log_read(h);
-    }
-}
-
-/// Only the commits that changed path (from the root; NULL or "": every
+/// Only the commits that changed path (from the root; None or "": every
 /// commit), with a chip beside the filter
-///
-/// # Safety
-/// `h` is NULL or a view; `path` NULL or a C string.
-pub unsafe extern "C" fn git_history_set_path(h: *mut GitHistory, mut path: *const c_char) {
-    if h.is_null() {
-        return;
-    }
-    let h = &mut *h;
-    if !path.is_null() && *path == 0 {
-        path = null();
-    }
-    gtk::gtk_widget_set_visible(h.path_chip, (!path.is_null()) as Gboolean);
-    if !path.is_null() {
-        gtk::gtk_label_set_text(h.path_label.cast(), path);
-        gtk::gtk_widget_set_tooltip_text(h.path_label, path);
-    }
-    if gffi::g_strcmp0(h.path, path) == 0 {
-        return;
-    }
-    gffi::g_free(h.path.cast());
-    h.path = gffi::g_strdup(path);
-    if h.current_root.is_null() {
-        return;
-    }
-    h.wanted = GIT_LOG_PAGE;
-    read_when_shown(h);
+pub fn git_history_set_path(h: &GitHistory, path: Option<&[u8]>) {
+    set_path(&h.0, path);
 }
 
-/// The cross of the path chip: every commit again
-unsafe extern "C" fn on_path_cleared(_button: *mut gtk::GtkButton, data: *mut c_void) {
-    git_history_set_path(data.cast(), null());
+fn set_path(inner: &Rc<Inner>, path: Option<&[u8]>) {
+    let path = path.filter(|p| !p.is_empty());
+    inner.path_chip.set_visible(path.is_some());
+    if let Some(p) = path {
+        let p = lossy(p);
+        inner.path_label.set_text(&p);
+        inner.path_label.set_tooltip_text(Some(&p));
+    }
+    {
+        let mut st = inner.state.borrow_mut();
+        if st.path.as_deref() == path {
+            return;
+        }
+        st.path = path.map(<[u8]>::to_vec);
+        if st.current_root.is_none() {
+            return;
+        }
+        st.wanted = GIT_LOG_PAGE;
+    }
+    read_when_shown(inner);
 }
 
 /// Cancel the reads running (at exit)
-///
-/// # Safety
-/// `h` is NULL or a view.
-pub unsafe extern "C" fn git_history_cancel(h: *mut GitHistory) {
-    if !h.is_null() {
-        cancel_reads(&mut *h);
-    }
+pub fn git_history_cancel(h: &GitHistory) {
+    h.0.cancel_reads();
 }
 
-/// With the view's widget
-unsafe extern "C" fn git_history_free(data: *mut c_void) {
-    let mut h = Box::from_raw(data as *mut GitHistory);
-    cancel_reads(&mut h);
-    clear_object(&mut h.store);
-    clear_object(&mut h.detail_buf);
-    gffi::g_free(h.current_root.cast());
-    gffi::g_free(h.selected_hash.cast());
-    h.words = None;
-    gffi::g_free(h.path.cast());
+/// The view's widget
+pub fn git_history_widget(h: &GitHistory) -> gtk4::Widget {
+    h.0.widget.clone().upcast()
 }
 
-/// A new view; freed with its widget
-///
-/// # Safety
-/// `app` is the application's data.
-pub unsafe extern "C" fn git_history_new(app: *mut AppData) -> *mut GitHistory {
-    let h = Box::into_raw(Box::new(GitHistory {
-        app, widget: null_mut(), store: null_mut(), selection: null_mut(), count_label: null_mut(),
-        words: None, path: null_mut(), path_chip: null_mut(), path_label: null_mut(),
-        header_refs_box: null_mut(), header_label: null_mut(), detail_buf: null_mut(), current_root: null_mut(),
-        selected_hash: null_mut(), cancellable: null_mut(), show_cancellable: null_mut(), log_stale: false,
-        reading: false, reading_more: false, more: false, wanted: GIT_LOG_PAGE, graph: None, graph_lanes: 0,
-        graph_column: null_mut(), all_button: null_mut(), all_branches: false,
-    }));
-    let hp: *mut c_void = h.cast();
-    let h = &mut *h;
-
+/// A new view (`app` the application's data)
+pub fn git_history_new(app: *mut AppData) -> GitHistory {
     // Commit list: newest first, one row per commit
-    h.store = gio::g_list_store_new(commit_type());
-    h.selection = gtk::gtk_single_selection_new(gobject::g_object_ref(h.store.cast()).cast());
-    gtk::gtk_single_selection_set_autoselect(h.selection, FALSE);
-    gtk::gtk_single_selection_set_selected(h.selection, INVALID);
-    connect(h.selection.cast(), c"notify::selected-item", on_selection_changed as unsafe extern "C" fn(_, _, _), hp);
+    let store = gio::ListStore::new::<glib::BoxedAnyObject>();
+    let selection = gtk4::SingleSelection::new(Some(store.clone()));
+    selection.set_autoselect(false);
+    selection.set_selected(INVALID);
 
-    let tree_view = gtk::gtk_column_view_new(h.selection.cast());
-    focus_route_attach_list(app, tree_view, h.selection);
-    let copy_keys = gtk::gtk_event_controller_key_new();
-    connect(copy_keys.cast(), c"key-pressed", on_list_copy_key as unsafe extern "C" fn(_, _, _, _, _) -> _, hp);
-    gtk::gtk_widget_add_controller(tree_view, copy_keys);
-    gtk::gtk_widget_set_name(tree_view, c"git-tree".as_ptr());
-    gtk::gtk_widget_add_css_class(tree_view, c"data-table".as_ptr());
-    gtk::gtk_column_view_set_show_column_separators(tree_view.cast(), FALSE);
-    gobject::g_object_set_data(tree_view.cast(), GIT_HISTORY_KEY.as_ptr(), hp);
-    add_graph_column(h, tree_view);
-    add_column(h, tree_view, tr_static("Commit"), FIELD_SHORT_HASH, c"git-hash", false);
-    add_message_column(tree_view);
-    add_column(h, tree_view, tr_static("Author"), FIELD_AUTHOR, c"git-author", false);
-    add_column(h, tree_view, tr_static("Date"), FIELD_DATE, c"cell-muted", false);
+    let tree_view = gtk4::ColumnView::new(Some(selection.clone()));
+    // SAFETY: the application (step 6); a live view and its selection
+    unsafe { focus_route_attach_list(app, tree_view.upcast_ref::<gtk4::Widget>().as_ptr(), selection.to_glib_none().0) };
+    let copy_keys = gtk4::EventControllerKey::new();
+    tree_view.add_controller(copy_keys.clone());
+    tree_view.set_widget_name("git-tree");
+    tree_view.add_css_class("data-table");
+    tree_view.set_show_column_separators(false);
 
-    let tree_scroll = gtk::gtk_scrolled_window_new();
-    gtk::gtk_widget_set_hexpand(tree_scroll, TRUE);
-    gtk::gtk_widget_set_vexpand(tree_scroll, TRUE);
-    gtk::gtk_scrolled_window_set_policy(tree_scroll.cast(), gtk::GTK_POLICY_AUTOMATIC, gtk::GTK_POLICY_AUTOMATIC);
-    gtk::gtk_scrolled_window_set_child(tree_scroll.cast(), tree_view);
-    gtk::gtk_widget_set_size_request(tree_scroll, -1, 120);
-    connect(gtk::gtk_scrolled_window_get_vadjustment(tree_scroll.cast()).cast(), c"value-changed",
-            on_list_scrolled as unsafe extern "C" fn(_, _), hp);
+    // TRANSLATORS: the column of the History view drawing the branches and merges
+    let graph_title = tr_text("Graph");
+    let graph_factory = gtk4::SignalListItemFactory::new();
+    let graph_column = gtk4::ColumnViewColumn::new(Some(&graph_title), Some(graph_factory.clone()));
+    graph_column.set_fixed_width(git_graph_cell_column_width(1));
+    tree_view.append_column(&graph_column);
+
+    let tree_scroll = gtk4::ScrolledWindow::new();
+    tree_scroll.set_hexpand(true);
+    tree_scroll.set_vexpand(true);
+    tree_scroll.set_policy(gtk4::PolicyType::Automatic, gtk4::PolicyType::Automatic);
+    tree_scroll.set_child(Some(&tree_view));
+    tree_scroll.set_size_request(-1, 120);
 
     // Above the list: how many commits, and the filter
-    let list_head = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 8);
-    h.count_label = gtk::gtk_label_new(null());
-    gtk::gtk_label_set_xalign(h.count_label.cast(), 0.0);
-    gtk::gtk_label_set_ellipsize(h.count_label.cast(), pango::PANGO_ELLIPSIZE_END);
-    gtk::gtk_widget_set_hexpand(h.count_label, TRUE);
-    gtk::gtk_widget_set_margin_start(h.count_label, 12);
-    gtk::gtk_widget_add_css_class(h.count_label, c"cell-muted".as_ptr());
-    gtk::gtk_box_append(list_head.cast(), h.count_label);
+    let list_head = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    let count_label = gtk4::Label::new(None);
+    count_label.set_xalign(0.0);
+    count_label.set_ellipsize(pango::EllipsizeMode::End);
+    count_label.set_hexpand(true);
+    count_label.set_margin_start(12);
+    count_label.add_css_class("cell-muted");
+    list_head.append(&count_label);
     // The path filter: only the commits that changed a file or a folder
-    h.path_chip = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 4);
-    gtk::gtk_widget_add_css_class(h.path_chip, c"git-path-chip".as_ptr());
-    gtk::gtk_widget_set_valign(h.path_chip, gtk::GTK_ALIGN_CENTER);
-    gtk::gtk_widget_set_visible(h.path_chip, FALSE);
+    let path_chip = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
+    path_chip.add_css_class("git-path-chip");
+    path_chip.set_valign(gtk4::Align::Center);
+    path_chip.set_visible(false);
     // TRANSLATORS: before the path whose history the Git tab shows
-    let chip_title = gtk::gtk_label_new(tr_static("History of"));
-    gtk::gtk_widget_add_css_class(chip_title, c"cell-muted".as_ptr());
-    gtk::gtk_box_append(h.path_chip.cast(), chip_title);
-    h.path_label = gtk::gtk_label_new(null());
-    gtk::gtk_label_set_ellipsize(h.path_label.cast(), pango::PANGO_ELLIPSIZE_START);
-    gtk::gtk_label_set_max_width_chars(h.path_label.cast(), 40);
-    gtk::gtk_box_append(h.path_chip.cast(), h.path_label);
-    let chip_clear = icon_button_new(c"edit-clear".as_ptr(), tr_static("Show Every Commit"));
-    gtk::gtk_button_set_has_frame(chip_clear.cast(), FALSE);
-    gtk::gtk_widget_set_focus_on_click(chip_clear, FALSE);
-    connect(chip_clear.cast(), c"clicked", on_path_cleared as unsafe extern "C" fn(_, _), hp);
-    gtk::gtk_box_append(h.path_chip.cast(), chip_clear);
-    gtk::gtk_box_append(list_head.cast(), h.path_chip);
+    let chip_title = gtk4::Label::new(Some(&tr_text("History of")));
+    chip_title.add_css_class("cell-muted");
+    path_chip.append(&chip_title);
+    let path_label = gtk4::Label::new(None);
+    path_label.set_ellipsize(pango::EllipsizeMode::Start);
+    path_label.set_max_width_chars(40);
+    path_chip.append(&path_label);
+    let chip_clear = icon_button(c"edit-clear", Some(&tr("Show Every Commit")));
+    chip_clear.set_has_frame(false);
+    chip_clear.set_focus_on_click(false);
+    path_chip.append(&chip_clear);
+    list_head.append(&path_chip);
 
     // TRANSLATORS: button of the History view; a toggles it
-    h.all_button = gtk::gtk_toggle_button_new_with_label(tr_static("All Branches"));
-    gtk::gtk_widget_set_tooltip_text(h.all_button,
-                                     tr_static("The commits of every branch and tag, not only those of the current branch (a)"));
-    gtk::gtk_widget_set_focus_on_click(h.all_button, FALSE);
-    gtk::gtk_widget_set_valign(h.all_button, gtk::GTK_ALIGN_CENTER);
-    connect(h.all_button.cast(), c"toggled", on_all_toggled as unsafe extern "C" fn(_, _), hp);
-    gtk::gtk_box_append(list_head.cast(), h.all_button);
+    let all_button = gtk4::ToggleButton::with_label(&tr_text("All Branches"));
+    all_button.set_tooltip_text(Some(&tr_text("The commits of every branch and tag, not only those of the current branch (a)")));
+    all_button.set_focus_on_click(false);
+    all_button.set_valign(gtk4::Align::Center);
+    list_head.append(&all_button);
 
-    let filter = gtk::gtk_search_entry_new();
-    gtk::gtk_search_entry_set_search_delay(filter.cast(), 250);
-    gtk::gtk_search_entry_set_placeholder_text(filter.cast(), tr_static("Filter the commits"));
-    gtk::gtk_widget_set_tooltip_text(filter,
-                                     tr_static("Only the commits whose message, author or hash hold every word, in the whole history"));
-    gtk::gtk_editable_set_width_chars(filter.cast(), 24);
-    gtk::gtk_widget_set_margin_top(filter, 4);
-    gtk::gtk_widget_set_margin_end(filter, 12);
-    gtk::gtk_widget_set_margin_bottom(filter, 4);
-    connect(filter.cast(), c"search-changed", on_filter_changed as unsafe extern "C" fn(_, _), hp);
-    focus_route_list_search(app, tree_view, filter);
-    gtk::gtk_box_append(list_head.cast(), filter);
+    let filter = gtk4::SearchEntry::new();
+    filter.set_search_delay(250);
+    filter.set_placeholder_text(Some(&tr_text("Filter the commits")));
+    filter.set_tooltip_text(Some(&tr_text("Only the commits whose message, author or hash hold every word, in the whole history")));
+    filter.set_width_chars(24);
+    filter.set_margin_top(4);
+    filter.set_margin_end(12);
+    filter.set_margin_bottom(4);
+    // SAFETY: the application (step 6); live widgets
+    unsafe {
+        focus_route_list_search(app, tree_view.upcast_ref::<gtk4::Widget>().as_ptr(),
+                                filter.upcast_ref::<gtk4::Widget>().as_ptr());
+    }
+    list_head.append(&filter);
 
-    let list_box = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
-    gtk::gtk_box_append(list_box.cast(), list_head);
-    gtk::gtk_box_append(list_box.cast(), tree_scroll);
+    let list_box = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    list_box.append(&list_head);
+    list_box.append(&tree_scroll);
 
     // Bottom: Commit header & diff viewer
-    let detail_box = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
-    gtk::gtk_widget_set_hexpand(detail_box, TRUE);
-    gtk::gtk_widget_set_vexpand(detail_box, TRUE);
+    let detail_box = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    detail_box.set_hexpand(true);
+    detail_box.set_vexpand(true);
 
-    let header_bar = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 6);
-    gtk::gtk_widget_set_name(header_bar, c"git-header-bar".as_ptr());
-    let header_refs = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 4);
-    gtk::gtk_widget_set_valign(header_refs, gtk::GTK_ALIGN_CENTER);
-    gtk::gtk_widget_set_visible(header_refs, FALSE);
-    gtk::gtk_box_append(header_bar.cast(), header_refs);
-    h.header_refs_box = header_refs;
-    let header_lbl = gtk::gtk_label_new(tr_static("Select a commit to view diff"));
-    gtk::gtk_label_set_xalign(header_lbl.cast(), 0.0);
-    gtk::gtk_label_set_ellipsize(header_lbl.cast(), pango::PANGO_ELLIPSIZE_END);
-    gtk::gtk_widget_set_hexpand(header_lbl, TRUE);
-    gtk::gtk_box_append(header_bar.cast(), header_lbl);
-    h.header_label = header_lbl;
+    let header_bar = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+    header_bar.set_widget_name("git-header-bar");
+    let header_refs_box = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
+    header_refs_box.set_valign(gtk4::Align::Center);
+    header_refs_box.set_visible(false);
+    header_bar.append(&header_refs_box);
+    let header_label = gtk4::Label::new(Some(&tr_text("Select a commit to view diff")));
+    header_label.set_xalign(0.0);
+    header_label.set_ellipsize(pango::EllipsizeMode::End);
+    header_label.set_hexpand(true);
+    header_bar.append(&header_label);
 
-    h.detail_buf = gtk::gtk_text_buffer_new(null_mut());
-    let detail_view = gtk::gtk_text_view_new_with_buffer(h.detail_buf);
-    gtk::gtk_text_view_set_editable(detail_view.cast(), FALSE);
-    gtk::gtk_text_view_set_cursor_visible(detail_view.cast(), FALSE);
-    set_view_text_padding(detail_view);
-    set_view_monospace(detail_view, TRUE);
-    apply_viewer_background(detail_view);
+    let detail_buf = gtk4::TextBuffer::new(None);
+    let detail_view = gtk4::TextView::with_buffer(&detail_buf);
+    detail_view.set_editable(false);
+    detail_view.set_cursor_visible(false);
+    let paned = gtk4::Paned::new(gtk4::Orientation::Vertical);
+    // SAFETY: live widgets
+    unsafe {
+        let view: *mut gtk4::ffi::GtkWidget = detail_view.upcast_ref::<gtk4::Widget>().as_ptr();
+        set_view_text_padding(view);
+        set_view_monospace(view, 1);
+        apply_viewer_background(view);
+        paned_use_thin_handle(paned.upcast_ref::<gtk4::Widget>().as_ptr());
+    }
 
-    let detail_scroll = gtk::gtk_scrolled_window_new();
-    gtk::gtk_widget_set_hexpand(detail_scroll, TRUE);
-    gtk::gtk_widget_set_vexpand(detail_scroll, TRUE);
-    gtk::gtk_scrolled_window_set_policy(detail_scroll.cast(), gtk::GTK_POLICY_AUTOMATIC, gtk::GTK_POLICY_AUTOMATIC);
-    gtk::gtk_scrolled_window_set_child(detail_scroll.cast(), detail_view);
+    let detail_scroll = gtk4::ScrolledWindow::new();
+    detail_scroll.set_hexpand(true);
+    detail_scroll.set_vexpand(true);
+    detail_scroll.set_policy(gtk4::PolicyType::Automatic, gtk4::PolicyType::Automatic);
+    detail_scroll.set_child(Some(&detail_view));
 
-    gtk::gtk_box_append(detail_box.cast(), header_bar);
-    gtk::gtk_box_append(detail_box.cast(), detail_scroll);
+    detail_box.append(&header_bar);
+    detail_box.append(&detail_scroll);
 
     // Paned dividing commits table and commit diff
-    let paned = gtk::gtk_paned_new(gtk::GTK_ORIENTATION_VERTICAL);
-    paned_use_thin_handle(paned);
-    gtk::gtk_widget_set_hexpand(paned, TRUE);
-    gtk::gtk_widget_set_vexpand(paned, TRUE);
-    gtk::gtk_paned_set_start_child(paned.cast(), list_box);
-    gtk::gtk_paned_set_resize_start_child(paned.cast(), TRUE);
-    gtk::gtk_paned_set_shrink_start_child(paned.cast(), FALSE);
-    gtk::gtk_paned_set_end_child(paned.cast(), detail_box);
-    gtk::gtk_paned_set_resize_end_child(paned.cast(), TRUE);
-    gtk::gtk_paned_set_shrink_end_child(paned.cast(), FALSE);
-    gtk::gtk_paned_set_position(paned.cast(), 220);
+    paned.set_hexpand(true);
+    paned.set_vexpand(true);
+    paned.set_start_child(Some(&list_box));
+    paned.set_resize_start_child(true);
+    paned.set_shrink_start_child(false);
+    paned.set_end_child(Some(&detail_box));
+    paned.set_resize_end_child(true);
+    paned.set_shrink_end_child(false);
+    paned.set_position(220);
 
-    h.widget = paned;
-    gobject::g_object_set_data_full(paned.cast(), GIT_HISTORY_KEY.as_ptr(), hp, Some(git_history_free));
-    connect(paned.cast(), c"map", on_view_map as unsafe extern "C" fn(_, _), hp);
-    let keys = gtk::gtk_event_controller_key_new();
-    connect(keys.cast(), c"key-pressed", on_view_key as unsafe extern "C" fn(_, _, _, _, _) -> _, hp);
-    gtk::gtk_widget_add_controller(paned, keys);
-    h
-}
+    let inner = Rc::new(Inner {
+        app,
+        widget: paned.clone(),
+        store,
+        selection: selection.clone(),
+        selection_handler: RefCell::new(None),
+        count_label,
+        path_chip,
+        path_label,
+        header_refs_box,
+        header_label,
+        detail_buf,
+        graph_column,
+        all_button: all_button.clone(),
+        state: RefCell::new(State {
+            words: None, path: None, current_root: None, selected_hash: None, cancellable: None,
+            show_cancellable: None, log_stale: false, reading: false, reading_more: false, more: false,
+            wanted: GIT_LOG_PAGE, graph: None, graph_lanes: 0, all_branches: false,
+        }),
+    });
+    let weak = Rc::downgrade(&inner);
 
-/// # Safety
-/// `h` is NULL or a view.
-pub unsafe extern "C" fn git_history_widget(h: *mut GitHistory) -> *mut Widget {
-    if h.is_null() {
-        null_mut()
-    } else {
-        (*h).widget
-    }
+    let w = weak.clone();
+    let id = selection.connect_selected_item_notify(move |_| {
+        if let Some(inner) = w.upgrade() {
+            on_selection_changed(&inner);
+        }
+    });
+    inner.selection_handler.replace(Some(id));
+
+    let w = weak.clone();
+    copy_keys.connect_key_pressed(move |ctrl, keyval, _, state| match (w.upgrade(), ctrl.widget()) {
+        (Some(inner), Some(list)) => on_list_copy_key(&inner, &list, keyval, state),
+        _ => glib::Propagation::Proceed,
+    });
+
+    // Graph column: the lanes and the dot of the commit
+    let w = weak.clone();
+    graph_factory.connect_setup(move |_, obj| {
+        if let Some(li) = obj.downcast_ref::<gtk4::ListItem>() {
+            let cell = git_graph_cell_new();
+            attach_cell_menu(&w, cell.upcast_ref(), li);
+            li.set_child(Some(&cell));
+        }
+    });
+    graph_factory.connect_bind(|_, obj| {
+        let Some(li) = obj.downcast_ref::<gtk4::ListItem>() else { return };
+        let Some(cell) = li.child() else { return };
+        let commit = commit_of(li.item());
+        let row = commit.as_ref().map(row_ref);
+        git_graph_cell_set_row(&cell, row.as_ref().and_then(|r| r.graph.as_ref()));
+    });
+    add_column(&weak, &tree_view, &tr_text("Commit"), Field::ShortHash, "git-hash");
+    add_message_column(&weak, &tree_view);
+    add_column(&weak, &tree_view, &tr_text("Author"), Field::Author, "git-author");
+    add_column(&weak, &tree_view, &tr_text("Date"), Field::Date, "cell-muted");
+
+    let w = weak.clone();
+    tree_scroll.vadjustment().connect_value_changed(move |adj| {
+        if let Some(inner) = w.upgrade() {
+            on_list_scrolled(&inner, adj);
+        }
+    });
+
+    // The cross of the path chip: every commit again
+    let w = weak.clone();
+    chip_clear.connect_clicked(move |_| {
+        if let Some(inner) = w.upgrade() {
+            set_path(&inner, None);
+        }
+    });
+
+    // The All Branches button: the history of every branch, or of HEAD only
+    let w = weak.clone();
+    all_button.connect_toggled(move |button| {
+        let Some(inner) = w.upgrade() else { return };
+        {
+            let mut st = inner.state.borrow_mut();
+            let all = button.is_active();
+            if all == st.all_branches {
+                return;
+            }
+            st.all_branches = all;
+            if st.current_root.is_none() {
+                return;
+            }
+            st.wanted = GIT_LOG_PAGE;
+        }
+        read_when_shown(&inner);
+    });
+
+    // The filter changed: read the history again with it (the whole history
+    // when needed, on a worker thread)
+    let w = weak.clone();
+    filter.connect_search_changed(move |entry| {
+        let Some(inner) = w.upgrade() else { return };
+        let words = git_log_words(entry.text().as_bytes());
+        {
+            let mut st = inner.state.borrow_mut();
+            let same = words == st.words;
+            st.words = words;
+            if same || st.current_root.is_none() {
+                return;
+            }
+            st.wanted = GIT_LOG_PAGE;
+        }
+        read_when_shown(&inner);
+    });
+
+    // The view comes on screen: read the history it waits for
+    let w = weak.clone();
+    paned.connect_map(move |_| {
+        let Some(inner) = w.upgrade() else { return };
+        let read = {
+            let mut st = inner.state.borrow_mut();
+            let read = st.log_stale && st.current_root.is_some();
+            if read {
+                st.log_stale = false;
+            }
+            read
+        };
+        if read {
+            start_log_read(&inner);
+        }
+    });
+
+    // a in the view (not in the filter field): every branch or HEAD only
+    let keys = gtk4::EventControllerKey::new();
+    let w = weak.clone();
+    keys.connect_key_pressed(move |ctrl, keyval, _, state| {
+        use gdk::ModifierType as M;
+        if state.intersects(M::CONTROL_MASK | M::ALT_MASK | M::SHIFT_MASK) || keyval != gdk::Key::a {
+            return glib::Propagation::Proceed;
+        }
+        let focus = ctrl.widget().and_then(|v| v.root()).and_then(|r| r.focus());
+        if focus.is_some_and(|f| f.is::<gtk4::Editable>() || f.is::<gtk4::TextView>()) {
+            return glib::Propagation::Proceed;
+        }
+        let Some(inner) = w.upgrade() else { return glib::Propagation::Proceed };
+        let all = inner.state.borrow().all_branches;
+        inner.all_button.set_active(!all);
+        glib::Propagation::Stop
+    });
+    paned.add_controller(keys);
+    GitHistory(inner)
 }
