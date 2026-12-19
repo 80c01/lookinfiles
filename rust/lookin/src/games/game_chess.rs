@@ -11,19 +11,19 @@ use crate::core::app_types::AppData;
 use crate::theme::fonts::fonts_family;
 use crate::theme::palette::{palette_rgb, PAL_ACCENT, PAL_ACCENT_TEXT, PAL_ANSI_BLACK, PAL_ANSI_WHITE, PAL_BADGE_GREEN,
                             PAL_BG_RAISED, PAL_BG_VIEW, PAL_BORDER_STRONG, PAL_ERROR, PAL_FG_MUTED, PAL_FOCUS_RING};
-use gtk4::cairo::ffi as cairo;
-use gtk4::ffi as gtk;
-use gtk4::gdk::ffi as gdk;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use gtk4::pango::ffi as pango;
+use crate::gtk_glue::{pango_cairo_show_layout, set_data_ptr, set_rust_data, to_c};
+use gtk4 as gtk;
+use gtk4::cairo;
+use gtk4::gdk;
+use gtk4::glib;
+use gtk4::pango;
+use gtk4::prelude::*;
+use std::cell::RefCell;
 use std::f64::consts::PI;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+use std::ffi::{c_int, CStr};
+use std::rc::{Rc, Weak};
 
-type Widget = gtk::GtkWidget;
-type Gboolean = glib::gboolean;
-const TRUE: Gboolean = 1;
-const FALSE: Gboolean = 0;
+type Widget = gtk::ffi::GtkWidget;
 
 use crate::theme::fonts::FONT_UI;
 
@@ -45,10 +45,6 @@ struct ChessMove {
 }
 
 struct ChessGame {
-    app: *mut AppData,
-    drawing_area: *mut Widget,
-    status_label: *mut Widget,
-    mode_btn: *mut Widget,
 
     // Board: positive = White, negative = Black
     board: Board,
@@ -451,11 +447,6 @@ impl ChessGame {
             self.sel_c = -1;
         }
     }
-
-    unsafe fn show_message(&self) {
-        gtk::gtk_label_set_text(self.status_label.cast(), self.message.as_ptr());
-        gtk::gtk_widget_queue_draw(self.drawing_area);
-    }
 }
 
 /// AI Minimax evaluation
@@ -505,35 +496,40 @@ fn board_geometry(width: c_int, height: c_int) -> (f32, f32, f32, f32) {
     (ox, oy, sq, pad)
 }
 
-unsafe fn rgb_of(role: usize) -> (f64, f64, f64) {
+fn rgb_of(role: usize) -> (f64, f64, f64) {
     let (r, g, b) = palette_rgb(role as c_int);
     (r, g, b)
 }
 
 // (untyped, as the other modules declare them)
 extern "C" {
-    fn pango_cairo_create_layout(cr: *mut c_void) -> *mut c_void;
-    fn pango_cairo_show_layout(cr: *mut c_void, layout: *mut c_void);
-    fn pango_cairo_layout_path(cr: *mut c_void, layout: *mut c_void);
+    fn pango_cairo_create_layout(cr: *mut std::ffi::c_void) -> *mut std::ffi::c_void;
+    fn pango_cairo_layout_path(cr: *mut std::ffi::c_void, layout: *mut std::ffi::c_void);
 }
 
-unsafe fn pixel_size(layout: *mut pango::PangoLayout, text: *const c_char) -> (c_int, c_int) {
-    pango::pango_layout_set_text(layout, text, -1);
-    let (mut pw, mut ph) = (0, 0);
-    pango::pango_layout_get_pixel_size(layout, &mut pw, &mut ph);
-    (pw, ph)
+/// pango_cairo_create_layout(): a new layout for drawing on cr (its
+/// context set up from cr's transformation and font options)
+fn create_layout(cr: &cairo::Context) -> pango::Layout {
+    // SAFETY: a live cairo context; the layout is new (one reference, ours)
+    unsafe { glib::translate::from_glib_full(pango_cairo_create_layout(cr.to_raw_none().cast()).cast::<pango::ffi::PangoLayout>()) }
 }
 
-unsafe extern "C" fn chess_draw_func(_area: *mut gtk::GtkDrawingArea, cr: *mut cairo::cairo_t, width: c_int,
-                                     height: c_int, user_data: *mut c_void) {
-    if user_data.is_null() {
-        return;
-    }
-    let g = &*(user_data as *const ChessGame);
+/// pango_cairo_layout_path(): the layout's outlines added to cr's path
+fn layout_path(cr: &cairo::Context, layout: &pango::Layout) {
+    // SAFETY: a live cairo context and layout
+    unsafe { pango_cairo_layout_path(cr.to_raw_none().cast(), layout.as_ptr().cast()) }
+}
+
+fn pixel_size(layout: &pango::Layout, text: &str) -> (c_int, c_int) {
+    layout.set_text(text);
+    layout.pixel_size()
+}
+
+fn chess_draw_func(g: &ChessGame, cr: &cairo::Context, width: c_int, height: c_int) {
 
     let (bg_r, bg_g, bg_b) = rgb_of(PAL_BG_VIEW);
-    cairo::cairo_set_source_rgb(cr, bg_r, bg_g, bg_b);
-    cairo::cairo_paint(cr);
+    cr.set_source_rgb(bg_r, bg_g, bg_b);
+    let _ = cr.paint();
 
     let (ox, oy, sq, pad) = board_geometry(width, height);
     let size = sq * 8.0;
@@ -551,58 +547,58 @@ unsafe extern "C" fn chess_draw_func(_area: *mut gtk::GtkDrawingArea, cr: *mut c
 
     // Draw Board Frame
     let frame = ((ox - pad) as f64, (oy - pad) as f64, (size + 2.0 * pad) as f64);
-    cairo::cairo_set_source_rgb(cr, frame_r, frame_g, frame_b);
-    cairo::cairo_rectangle(cr, frame.0, frame.1, frame.2, frame.2);
-    cairo::cairo_fill(cr);
+    cr.set_source_rgb(frame_r, frame_g, frame_b);
+    cr.rectangle(frame.0, frame.1, frame.2, frame.2);
+    let _ = cr.fill();
 
-    cairo::cairo_set_source_rgb(cr, border_r, border_g, border_b);
-    cairo::cairo_set_line_width(cr, 1.5);
-    cairo::cairo_rectangle(cr, frame.0, frame.1, frame.2, frame.2);
-    cairo::cairo_stroke(cr);
+    cr.set_source_rgb(border_r, border_g, border_b);
+    cr.set_line_width(1.5);
+    cr.rectangle(frame.0, frame.1, frame.2, frame.2);
+    let _ = cr.stroke();
 
-    let layout: *mut pango::PangoLayout = pango_cairo_create_layout(cr.cast()).cast();
-    let font_desc = pango::pango_font_description_from_string(crate::glib::cstring(fonts_family(FONT_UI).as_bytes()).as_ptr());
+    let layout = create_layout(cr);
+    let mut font_desc = pango::FontDescription::from_string(&fonts_family(FONT_UI));
 
     // Rank & file coordinate labels
-    pango::pango_font_description_set_size(font_desc, (pad * 0.55 * pango::PANGO_SCALE as f32) as c_int);
-    pango::pango_layout_set_font_description(layout, font_desc);
-    cairo::cairo_set_source_rgb(cr, coord_r, coord_g, coord_b);
+    font_desc.set_size((pad * 0.55 * pango::SCALE as f32) as c_int);
+    layout.set_font_description(Some(&font_desc));
+    cr.set_source_rgb(coord_r, coord_g, coord_b);
 
     // Ranks 1 to 8
     for r in 0..8 {
-        let rank = [b'8' - r as u8, 0];
-        let (pw, ph) = pixel_size(layout, rank.as_ptr().cast());
+        let rank = char::from(b'8' - r as u8).to_string();
+        let (pw, ph) = pixel_size(&layout, &rank);
 
         let cy = oy + (r as f32 + 0.5) * sq - ph as f32 * 0.5;
-        cairo::cairo_move_to(cr, (ox - pad * 0.5 - pw as f32 * 0.5) as f64, cy as f64);
-        pango_cairo_show_layout(cr.cast(), layout.cast());
+        cr.move_to((ox - pad * 0.5 - pw as f32 * 0.5) as f64, cy as f64);
+        pango_cairo_show_layout(cr, &layout);
 
-        cairo::cairo_move_to(cr, (ox + size + pad * 0.5 - pw as f32 * 0.5) as f64, cy as f64);
-        pango_cairo_show_layout(cr.cast(), layout.cast());
+        cr.move_to((ox + size + pad * 0.5 - pw as f32 * 0.5) as f64, cy as f64);
+        pango_cairo_show_layout(cr, &layout);
     }
 
     // Files a to h
     for c in 0..8 {
-        let file = [b'a' + c as u8, 0];
-        let (pw, ph) = pixel_size(layout, file.as_ptr().cast());
+        let file = char::from(b'a' + c as u8).to_string();
+        let (pw, ph) = pixel_size(&layout, &file);
 
         let cx = ox + (c as f32 + 0.5) * sq - pw as f32 * 0.5;
-        cairo::cairo_move_to(cr, cx as f64, (oy - pad * 0.5 - ph as f32 * 0.5) as f64);
-        pango_cairo_show_layout(cr.cast(), layout.cast());
+        cr.move_to(cx as f64, (oy - pad * 0.5 - ph as f32 * 0.5) as f64);
+        pango_cairo_show_layout(cr, &layout);
 
-        cairo::cairo_move_to(cr, cx as f64, (oy + size + pad * 0.5 - ph as f32 * 0.5) as f64);
-        pango_cairo_show_layout(cr.cast(), layout.cast());
+        cr.move_to(cx as f64, (oy + size + pad * 0.5 - ph as f32 * 0.5) as f64);
+        pango_cairo_show_layout(cr, &layout);
     }
 
     // Inner border dividing squares from frame
-    cairo::cairo_set_source_rgb(cr, border_r, border_g, border_b);
-    cairo::cairo_set_line_width(cr, 1.0);
-    cairo::cairo_rectangle(cr, (ox - 0.5) as f64, (oy - 0.5) as f64, (size + 1.0) as f64, (size + 1.0) as f64);
-    cairo::cairo_stroke(cr);
+    cr.set_source_rgb(border_r, border_g, border_b);
+    cr.set_line_width(1.0);
+    cr.rectangle((ox - 0.5) as f64, (oy - 0.5) as f64, (size + 1.0) as f64, (size + 1.0) as f64);
+    let _ = cr.stroke();
 
     // Setup font for pieces
-    pango::pango_font_description_set_size(font_desc, (sq * 0.65 * pango::PANGO_SCALE as f32) as c_int);
-    pango::pango_layout_set_font_description(layout, font_desc);
+    font_desc.set_size((sq * 0.65 * pango::SCALE as f32) as c_int);
+    layout.set_font_description(Some(&font_desc));
 
     // Draw Board Squares & Pieces
     for r in 0..8 {
@@ -613,55 +609,55 @@ unsafe extern "C" fn chess_draw_func(_area: *mut gtk::GtkDrawingArea, cr: *mut c
             let is_light = (r + c) % 2 == 0;
 
             if is_light {
-                cairo::cairo_set_source_rgb(cr, light_r, light_g, light_b);
+                cr.set_source_rgb(light_r, light_g, light_b);
             } else {
-                cairo::cairo_set_source_rgb(cr, dark_r, dark_g, dark_b);
+                cr.set_source_rgb(dark_r, dark_g, dark_b);
             }
-            cairo::cairo_rectangle(cr, xd, yd, sqd, sqd);
-            cairo::cairo_fill(cr);
+            cr.rectangle(xd, yd, sqd, sqd);
+            let _ = cr.fill();
 
             // In check highlight on King
             if g.in_check && at(&g.board, r, c) == g.turn * PIECE_KING {
-                cairo::cairo_set_source_rgba(cr, check_r, check_g, check_b, 0.65);
-                cairo::cairo_rectangle(cr, xd, yd, sqd, sqd);
-                cairo::cairo_fill(cr);
+                cr.set_source_rgba(check_r, check_g, check_b, 0.65);
+                cr.rectangle(xd, yd, sqd, sqd);
+                let _ = cr.fill();
             }
 
             // Selected square highlight
             if r == g.sel_r && c == g.sel_c {
-                cairo::cairo_set_source_rgba(cr, sel_r, sel_g, sel_b, 0.40);
-                cairo::cairo_rectangle(cr, xd, yd, sqd, sqd);
-                cairo::cairo_fill(cr);
+                cr.set_source_rgba(sel_r, sel_g, sel_b, 0.40);
+                cr.rectangle(xd, yd, sqd, sqd);
+                let _ = cr.fill();
 
-                cairo::cairo_set_source_rgb(cr, sel_r, sel_g, sel_b);
-                cairo::cairo_set_line_width(cr, 2.5);
-                cairo::cairo_rectangle(cr, (x + 1.25) as f64, (y + 1.25) as f64, (sq - 2.5) as f64, (sq - 2.5) as f64);
-                cairo::cairo_stroke(cr);
+                cr.set_source_rgb(sel_r, sel_g, sel_b);
+                cr.set_line_width(2.5);
+                cr.rectangle((x + 1.25) as f64, (y + 1.25) as f64, (sq - 2.5) as f64, (sq - 2.5) as f64);
+                let _ = cr.stroke();
             }
 
             // Keyboard cursor highlight
             if r == g.cur_r && c == g.cur_c {
-                cairo::cairo_set_source_rgb(cr, focus_r, focus_g, focus_b);
-                cairo::cairo_set_line_width(cr, 3.0);
-                cairo::cairo_rectangle(cr, (x + 1.5) as f64, (y + 1.5) as f64, (sq - 3.0) as f64, (sq - 3.0) as f64);
-                cairo::cairo_stroke(cr);
+                cr.set_source_rgb(focus_r, focus_g, focus_b);
+                cr.set_line_width(3.0);
+                cr.rectangle((x + 1.5) as f64, (y + 1.5) as f64, (sq - 3.0) as f64, (sq - 3.0) as f64);
+                let _ = cr.stroke();
             }
 
             let center = ((x + sq * 0.5) as f64, (y + sq * 0.5) as f64);
             // Legal destination move dot for empty square
             if g.sel_r >= 0 && g.is_legal_move(g.sel_r, g.sel_c, r, c) && at(&g.board, r, c) == 0 {
-                cairo::cairo_set_source_rgba(cr, sel_r, sel_g, sel_b, 0.60);
-                cairo::cairo_arc(cr, center.0, center.1, (sq * 0.16) as f64, 0.0, 2.0 * PI);
-                cairo::cairo_fill(cr);
+                cr.set_source_rgba(sel_r, sel_g, sel_b, 0.60);
+                cr.arc(center.0, center.1, (sq * 0.16) as f64, 0.0, 2.0 * PI);
+                let _ = cr.fill();
             }
 
             // Draw piece glyph
             let p = at(&g.board, r, c);
             if p != 0 {
-                let (pw, ph) = pixel_size(layout, chess_piece_glyph(p).as_ptr());
+                let (pw, ph) = pixel_size(&layout, chess_piece_glyph(p).to_str().unwrap_or(""));
 
-                cairo::cairo_move_to(cr, (x + (sq - pw as f32) * 0.5) as f64, (y + (sq - ph as f32) * 0.5) as f64);
-                pango_cairo_layout_path(cr.cast(), layout.cast());
+                cr.move_to((x + (sq - pw as f32) * 0.5) as f64, (y + (sq - ph as f32) * 0.5) as f64);
+                layout_path(cr, &layout);
 
                 let (outline, fill) = if p > 0 {
                     // White piece: Dark outline, bright white fill
@@ -670,39 +666,44 @@ unsafe extern "C" fn chess_draw_func(_area: *mut gtk::GtkDrawingArea, cr: *mut c
                     // Black piece: Bright outline, deep dark fill
                     ((piece_white_r, piece_white_g, piece_white_b), (piece_black_r, piece_black_g, piece_black_b))
                 };
-                cairo::cairo_set_source_rgb(cr, outline.0, outline.1, outline.2);
-                cairo::cairo_set_line_width(cr, (sq * 0.055) as f64);
-                cairo::cairo_stroke_preserve(cr);
-                cairo::cairo_set_source_rgb(cr, fill.0, fill.1, fill.2);
-                cairo::cairo_fill(cr);
+                cr.set_source_rgb(outline.0, outline.1, outline.2);
+                cr.set_line_width((sq * 0.055) as f64);
+                let _ = cr.stroke_preserve();
+                cr.set_source_rgb(fill.0, fill.1, fill.2);
+                let _ = cr.fill();
 
                 // Legal capture ring around enemy piece
                 if g.sel_r >= 0 && g.is_legal_move(g.sel_r, g.sel_c, r, c) {
-                    cairo::cairo_set_source_rgba(cr, sel_r, sel_g, sel_b, 0.85);
-                    cairo::cairo_set_line_width(cr, (sq * 0.075) as f64);
-                    cairo::cairo_arc(cr, center.0, center.1, (sq * 0.42) as f64, 0.0, 2.0 * PI);
-                    cairo::cairo_stroke(cr);
+                    cr.set_source_rgba(sel_r, sel_g, sel_b, 0.85);
+                    cr.set_line_width((sq * 0.075) as f64);
+                    cr.arc(center.0, center.1, (sq * 0.42) as f64, 0.0, 2.0 * PI);
+                    let _ = cr.stroke();
                 }
             }
         }
     }
-
-    pango::pango_font_description_free(font_desc);
-    gobject::g_object_unref(layout.cast());
 }
 
-unsafe extern "C" fn on_chess_click(_gesture: *mut gtk::GtkGestureClick, _n_press: c_int, x: f64, y: f64,
-                                    data: *mut c_void) {
-    if data.is_null() {
-        return;
-    }
-    let g = &mut *(data as *mut ChessGame);
+/// The tab: its widgets and the game
+struct ChessTab {
+    app: *mut AppData,
+    area: gtk::DrawingArea,
+    status_label: gtk::Label,
+    game: RefCell<ChessGame>,
+}
+
+fn show_message(tab: &ChessTab, g: &ChessGame) {
+    tab.status_label.set_text(&g.message.to_string_lossy());
+    tab.area.queue_draw();
+}
+
+fn on_chess_click(tab: &ChessTab, x: f64, y: f64) {
+    let mut g = tab.game.borrow_mut();
     if g.game_over || (g.vs_ai && g.turn < 0) {
         return;
     }
 
-    let w = g.drawing_area;
-    let (ox, oy, sq, _pad) = board_geometry(gtk::gtk_widget_get_width(w), gtk::gtk_widget_get_height(w));
+    let (ox, oy, sq, _pad) = board_geometry(tab.area.width(), tab.area.height());
 
     let c = ((x - ox as f64) / sq as f64) as i32;
     let r = ((y - oy as f64) / sq as f64) as i32;
@@ -714,172 +715,154 @@ unsafe extern "C" fn on_chess_click(_gesture: *mut gtk::GtkGestureClick, _n_pres
     g.cur_r = r;
     g.cur_c = c;
     g.move_or_select(r, c, true);
-    g.show_message();
+    show_message(tab, &g);
 }
 
-const fn key(k: c_int) -> c_uint {
-    k as c_uint
-}
-
-unsafe extern "C" fn on_chess_key_press(_controller: *mut gtk::GtkEventControllerKey, keyval: c_uint, _keycode: c_uint,
-                                        state: gdk::GdkModifierType, data: *mut c_void) -> Gboolean {
-    if data.is_null() {
-        return FALSE;
-    }
-    let g = &mut *(data as *mut ChessGame);
-
-    if state & gdk::GDK_CONTROL_MASK != 0 && (keyval == key(gdk::GDK_KEY_q) || keyval == key(gdk::GDK_KEY_Q)) {
-        return FALSE;
+fn on_chess_key_press(tab: &ChessTab, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
+    use glib::Propagation::{Proceed, Stop};
+    let ctrl = state.contains(gdk::ModifierType::CONTROL_MASK);
+    if ctrl && (keyval == gdk::Key::q || keyval == gdk::Key::Q) {
+        return Proceed;
     }
 
-    if state & gdk::GDK_CONTROL_MASK != 0 && (keyval == key(gdk::GDK_KEY_w) || keyval == key(gdk::GDK_KEY_W)) {
-        app_emit(g.app, APP_EVENT_CLOSE_TAB);
-        return TRUE;
+    if ctrl && (keyval == gdk::Key::w || keyval == gdk::Key::W) {
+        // SAFETY: the application, alive as long as the tab
+        unsafe { app_emit(tab.app, APP_EVENT_CLOSE_TAB) };
+        return Stop;
     }
 
-    let is = |a: c_int, b: c_int| keyval == key(a) || keyval == key(b);
-    if is(gdk::GDK_KEY_Left, gdk::GDK_KEY_h) {
+    let mut g = tab.game.borrow_mut();
+    let is = |a: gdk::Key, b: gdk::Key| keyval == a || keyval == b;
+    if is(gdk::Key::Left, gdk::Key::h) {
         if g.cur_c > 0 {
             g.cur_c -= 1;
         }
-        gtk::gtk_widget_queue_draw(g.drawing_area);
-    } else if is(gdk::GDK_KEY_Right, gdk::GDK_KEY_l) {
+        tab.area.queue_draw();
+    } else if is(gdk::Key::Right, gdk::Key::l) {
         if g.cur_c < 7 {
             g.cur_c += 1;
         }
-        gtk::gtk_widget_queue_draw(g.drawing_area);
-    } else if is(gdk::GDK_KEY_Up, gdk::GDK_KEY_k) {
+        tab.area.queue_draw();
+    } else if is(gdk::Key::Up, gdk::Key::k) {
         if g.cur_r > 0 {
             g.cur_r -= 1;
         }
-        gtk::gtk_widget_queue_draw(g.drawing_area);
-    } else if is(gdk::GDK_KEY_Down, gdk::GDK_KEY_j) {
+        tab.area.queue_draw();
+    } else if is(gdk::Key::Down, gdk::Key::j) {
         if g.cur_r < 7 {
             g.cur_r += 1;
         }
-        gtk::gtk_widget_queue_draw(g.drawing_area);
-    } else if is(gdk::GDK_KEY_Return, gdk::GDK_KEY_space) {
-        g.move_or_select(g.cur_r, g.cur_c, false);
-        g.show_message();
-    } else if is(gdk::GDK_KEY_r, gdk::GDK_KEY_R) {
+        tab.area.queue_draw();
+    } else if is(gdk::Key::Return, gdk::Key::space) {
+        let (r, c) = (g.cur_r, g.cur_c);
+        g.move_or_select(r, c, false);
+        show_message(tab, &g);
+    } else if is(gdk::Key::r, gdk::Key::R) {
         g.init_board();
-        g.show_message();
+        show_message(tab, &g);
     } else {
-        return FALSE;
+        return Proceed;
     }
-    TRUE
+    Stop
 }
 
-unsafe extern "C" fn on_chess_restart_clicked(_btn: *mut gtk::GtkButton, data: *mut c_void) {
-    if data.is_null() {
-        return;
-    }
-    let g = &mut *(data as *mut ChessGame);
-    g.init_board();
-    g.show_message();
-    gtk::gtk_widget_grab_focus(g.drawing_area);
-}
-
-unsafe extern "C" fn on_chess_mode_clicked(btn: *mut gtk::GtkButton, data: *mut c_void) {
-    if data.is_null() {
-        return;
-    }
-    let g = &mut *(data as *mut ChessGame);
-    g.vs_ai = !g.vs_ai;
-    gtk::gtk_button_set_label(btn, if g.vs_ai { c"Mode: vs AI" } else { c"Mode: 2 Player" }.as_ptr());
-    gtk::gtk_widget_grab_focus(g.drawing_area);
-}
-
-unsafe extern "C" fn on_chess_destroy(data: *mut c_void) {
-    if !data.is_null() {
-        drop(Box::from_raw(data as *mut ChessGame));
-    }
-}
-
-type ClickedHandler = unsafe extern "C" fn(*mut gtk::GtkButton, *mut c_void);
-type PressHandler = unsafe extern "C" fn(*mut gtk::GtkGestureClick, c_int, f64, f64, *mut c_void);
-type KeyHandler =
-    unsafe extern "C" fn(*mut gtk::GtkEventControllerKey, c_uint, c_uint, gdk::GdkModifierType, *mut c_void) -> Gboolean;
-
-unsafe fn connect(object: *mut c_void, signal: &CStr, handler: unsafe extern "C" fn(), data: *mut c_void) {
-    gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(handler), data, None, 0);
-}
-
-unsafe fn header_button(label: &CStr, handler: ClickedHandler, g: *mut ChessGame) -> *mut Widget {
-    let btn = gtk::gtk_button_new_with_label(label.as_ptr());
-    gtk::gtk_widget_set_focusable(btn, FALSE);
-    connect(btn.cast(), c"clicked", std::mem::transmute::<ClickedHandler, unsafe extern "C" fn()>(handler), g.cast());
+fn header_button(label: &str, tab: &Weak<ChessTab>, f: fn(&ChessTab, &gtk::Button)) -> gtk::Button {
+    let btn = gtk::Button::with_label(label);
+    btn.set_focusable(false);
+    let tab = tab.clone();
+    btn.connect_clicked(move |btn| {
+        let Some(tab) = tab.upgrade() else { return };
+        f(&tab, btn);
+        tab.area.grab_focus();
+    });
     btn
 }
 
-/// The Chess tab
-///
-/// # Safety
-/// `app` is the application's data (or NULL), alive as long as the tab.
-pub unsafe extern "C" fn game_chess_create_tab(app: *mut AppData) -> *mut Widget {
-    let g = Box::into_raw(Box::new(ChessGame { app, drawing_area: std::ptr::null_mut(),
-                                               status_label: std::ptr::null_mut(), mode_btn: std::ptr::null_mut(),
-                                               board: [[0; 8]; 8], turn: 0, vs_ai: true, game_over: false,
-                                               w_castle_k: false, w_castle_q: false, b_castle_k: false,
-                                               b_castle_q: false, ep_c: 0, sel_r: 0, sel_c: 0, cur_r: 0, cur_c: 0,
-                                               in_check: false, message: c"" }));
-    (*g).init_board();
+fn on_chess_restart_clicked(tab: &ChessTab, _btn: &gtk::Button) {
+    let mut g = tab.game.borrow_mut();
+    g.init_board();
+    show_message(tab, &g);
+}
 
-    let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
-    gtk::gtk_widget_set_vexpand(bx, TRUE);
-    gtk::gtk_widget_set_hexpand(bx, TRUE);
+fn on_chess_mode_clicked(tab: &ChessTab, btn: &gtk::Button) {
+    let mut g = tab.game.borrow_mut();
+    g.vs_ai = !g.vs_ai;
+    btn.set_label(if g.vs_ai { "Mode: vs AI" } else { "Mode: 2 Player" });
+}
+
+/// The Chess tab (a floating widget); `app` is the application's data (or
+/// NULL), alive as long as the tab
+pub fn game_chess_create_tab(app: *mut AppData) -> *mut Widget {
+    let mut game = ChessGame { board: [[0; 8]; 8], turn: 0, vs_ai: true, game_over: false, w_castle_k: false,
+                               w_castle_q: false, b_castle_k: false, b_castle_q: false, ep_c: 0, sel_r: 0, sel_c: 0,
+                               cur_r: 0, cur_c: 0, in_check: false, message: c"" };
+    game.init_board();
+
+    let bx = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    bx.set_vexpand(true);
+    bx.set_hexpand(true);
 
     // Header
-    let header = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 12);
-    gtk::gtk_widget_set_margin_start(header, 12);
-    gtk::gtk_widget_set_margin_end(header, 12);
-    gtk::gtk_widget_set_margin_top(header, 8);
-    gtk::gtk_widget_set_margin_bottom(header, 8);
+    let header = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    header.set_margin_start(12);
+    header.set_margin_end(12);
+    header.set_margin_top(8);
+    header.set_margin_bottom(8);
 
-    let title = gtk::gtk_label_new(c"<b>CHESS</b>".as_ptr());
-    gtk::gtk_label_set_use_markup(title.cast(), TRUE);
-    gtk::gtk_box_append(header.cast(), title);
+    let title = gtk::Label::new(Some("<b>CHESS</b>"));
+    title.set_use_markup(true);
+    header.append(&title);
 
-    (*g).status_label = gtk::gtk_label_new(c"White to move".as_ptr());
-    gtk::gtk_widget_set_hexpand((*g).status_label, TRUE);
-    gtk::gtk_box_append(header.cast(), (*g).status_label);
-
-    (*g).mode_btn = header_button(c"Mode: vs AI", on_chess_mode_clicked, g);
-    gtk::gtk_box_append(header.cast(), (*g).mode_btn);
-
-    gtk::gtk_box_append(header.cast(), header_button(c"New Game (R)", on_chess_restart_clicked, g));
-
-    gtk::gtk_box_append(bx.cast(), header);
+    let status_label = gtk::Label::new(Some("White to move"));
+    status_label.set_hexpand(true);
+    header.append(&status_label);
 
     // Drawing area
-    let area = gtk::gtk_drawing_area_new();
-    (*g).drawing_area = area;
-    gtk::gtk_widget_set_vexpand(area, TRUE);
-    gtk::gtk_widget_set_hexpand(area, TRUE);
-    gtk::gtk_widget_set_focusable(area, TRUE);
-    gtk::gtk_drawing_area_set_draw_func(area.cast(), Some(chess_draw_func), g.cast(), None);
+    let area = gtk::DrawingArea::new();
+    area.set_vexpand(true);
+    area.set_hexpand(true);
+    area.set_focusable(true);
 
-    let click = gtk::gtk_gesture_click_new();
-    connect(click.cast(), c"pressed", std::mem::transmute::<PressHandler, unsafe extern "C" fn()>(on_chess_click),
-            g.cast());
-    gtk::gtk_widget_add_controller(area, click.cast());
+    let tab = Rc::new(ChessTab { app, area: area.clone(), status_label, game: RefCell::new(game) });
+    let weak = Rc::downgrade(&tab);
 
-    let key_ctrl = gtk::gtk_event_controller_key_new();
-    connect(key_ctrl.cast(), c"key-pressed",
-            std::mem::transmute::<KeyHandler, unsafe extern "C" fn()>(on_chess_key_press), g.cast());
-    gtk::gtk_widget_add_controller(area, key_ctrl);
+    header.append(&header_button("Mode: vs AI", &weak, on_chess_mode_clicked));
+    header.append(&header_button("New Game (R)", &weak, on_chess_restart_clicked));
 
-    gtk::gtk_box_append(bx.cast(), area);
+    bx.append(&header);
+
+    let w = weak.clone();
+    area.set_draw_func(move |_, cr, width, height| {
+        if let Some(tab) = w.upgrade() {
+            chess_draw_func(&tab.game.borrow(), cr, width, height);
+        }
+    });
+
+    let click = gtk::GestureClick::new();
+    let w = weak.clone();
+    click.connect_pressed(move |_, _, x, y| {
+        if let Some(tab) = w.upgrade() {
+            on_chess_click(&tab, x, y);
+        }
+    });
+    area.add_controller(click);
+
+    let key_ctrl = gtk::EventControllerKey::new();
+    key_ctrl.connect_key_pressed(move |_, keyval, _, state| match weak.upgrade() {
+        Some(tab) => on_chess_key_press(&tab, keyval, state),
+        None => glib::Propagation::Proceed,
+    });
+    area.add_controller(key_ctrl);
+
+    bx.append(&area);
 
     // Footer
-    let footer = gtk::gtk_label_new(
-        c"Click or Arrows to select piece and target square  |  Space/Enter: Select/Move  |  R: New Game".as_ptr(),
-    );
-    gtk::gtk_widget_set_margin_bottom(footer, 6);
-    gtk::gtk_box_append(bx.cast(), footer);
+    let footer = gtk::Label::new(Some("Click or Arrows to select piece and target square  |  Space/Enter: Select/Move  |  R: New Game"));
+    footer.set_margin_bottom(6);
+    bx.append(&footer);
 
-    gobject::g_object_set_data_full(bx.cast(), c"chess-data".as_ptr(), g.cast(), Some(on_chess_destroy));
-    gobject::g_object_set_data(bx.cast(), c"game-focus-widget".as_ptr(), area.cast());
+    set_rust_data(&bx, "chess-data", tab);
+    set_data_ptr(&bx, c"game-focus-widget", area.as_ptr().cast());
 
-    bx
+    to_c(bx)
 }
