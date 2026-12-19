@@ -26,7 +26,7 @@ unsafe fn lines_text(e: E, l1: c_int, l2: c_int) -> Vec<u8> {
     let s = iter_line(e, l1);
     let mut t = iter_line(e, l2);
     line_end(&mut t);
-    vim_cat!(buf_slice((*e).buf, &s, &t), b"\n")
+    vim_cat!(buf_slice(&(*e).buf, &s, &t), b"\n")
 }
 
 pub unsafe fn delete_lines(e: E, l1: c_int, mut l2: c_int, reg: u32, to_register: bool) {
@@ -46,7 +46,7 @@ pub unsafe fn delete_lines(e: E, l1: c_int, mut l2: c_int, reg: u32, to_register
     if l2 < last {
         t = iter_line(e, l2 + 1);
     } else {
-        t = end_of((*e).buf);
+        t = end_of(&(*e).buf);
         if l1 > 0 {
             // Deleting the last lines: the newline before them goes too
             s = iter_line(e, l1 - 1);
@@ -63,7 +63,7 @@ pub unsafe fn delete_lines(e: E, l1: c_int, mut l2: c_int, reg: u32, to_register
 pub unsafe fn put_lines(e: E, after_line: c_int, text: &[u8]) {
     let last = last_line(e);
     if after_line >= last {
-        let mut it = end_of((*e).buf);
+        let mut it = end_of(&(*e).buf);
         let body = text.strip_suffix(b"\n").unwrap_or(text);
         insert_text(e, &mut it, &vim_cat!(b"\n", body));
     } else {
@@ -76,8 +76,8 @@ pub unsafe fn shift_lines(e: E, l1: c_int, l2: c_int, amount: c_int) {
     let sw = if (*e).opt.shiftwidth > 0 { (*e).opt.shiftwidth } else { (*e).opt.tabstop };
     let mut l = l1;
     while l <= l2 && l <= last_line(e) {
-        if !line_is_empty((*e).buf, l) {
-            let ind = line_indent((*e).buf, l, (*e).opt.tabstop);
+        if !line_is_empty(&(*e).buf, l) {
+            let ind = line_indent(&(*e).buf, l, (*e).opt.tabstop);
             let mut w = ind + amount * sw;
             if amount < 0 && w < 0 {
                 w = 0;
@@ -175,18 +175,18 @@ unsafe fn reindent_lines(e: E, l1: c_int, l2: c_int) {
     let sw = if (*e).opt.shiftwidth > 0 { (*e).opt.shiftwidth } else { (*e).opt.tabstop };
     let mut l = l1;
     while l <= l2 && l <= last_line(e) {
-        if line_is_blank((*e).buf, l) {
+        if line_is_blank(&(*e).buf, l) {
             set_line_indent(e, l, 0);
             l += 1;
             continue;
         }
         let mut p = l - 1;
-        while p >= 0 && line_is_blank((*e).buf, p) {
+        while p >= 0 && line_is_blank(&(*e).buf, p) {
             p -= 1;
         }
         let mut ind = 0;
         if p >= 0 {
-            ind = line_indent((*e).buf, p, (*e).opt.tabstop);
+            ind = line_indent(&(*e).buf, p, (*e).opt.tabstop);
             let prev_text = line_text(e, p);
             let prev = chomp(&prev_text);
             if let Some(&c) = prev.last() {
@@ -210,16 +210,16 @@ unsafe fn format_lines(e: E, l1: c_int, mut l2: c_int) -> c_int {
     let width = if (*e).opt.textwidth > 0 { (*e).opt.textwidth } else { 79 };
     let mut l = l1;
     while l <= l2 && l <= last_line(e) {
-        if line_is_blank((*e).buf, l) {
+        if line_is_blank(&(*e).buf, l) {
             l += 1;
             continue;
         }
         let mut pe = l;
-        while pe < l2 && !line_is_blank((*e).buf, pe + 1) {
+        while pe < l2 && !line_is_blank(&(*e).buf, pe + 1) {
             pe += 1;
         }
         let indent = line_indent_text(e, l);
-        let ind_w = line_indent((*e).buf, l, (*e).opt.tabstop);
+        let ind_w = line_indent(&(*e).buf, l, (*e).opt.tabstop);
         let mut words = Vec::new();
         for i in l..=pe {
             let t = line_text(e, i);
@@ -315,7 +315,7 @@ pub unsafe fn transform_span(e: E, a: c_int, b: c_int, how: u32) {
 pub unsafe fn range_iters(e: E, r: &VimRange) -> (It, It) {
     if r.ty == REG_LINE {
         let s = iter_line(e, r.line1);
-        let t = if r.line2 >= last_line(e) { end_of((*e).buf) } else { iter_line(e, r.line2 + 1) };
+        let t = if r.line2 >= last_line(e) { end_of(&(*e).buf) } else { iter_line(e, r.line2 + 1) };
         (s, t)
     } else {
         (iter_at(e, r.start), iter_at(e, r.end))

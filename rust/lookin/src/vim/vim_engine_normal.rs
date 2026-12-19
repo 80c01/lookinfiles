@@ -1,5 +1,6 @@
 //! Vim engine: put, and the Normal mode commands (vim_engine_normal.c)
 
+use gtk4::glib::object::ObjectType as _;
 use super::vim_engine::*;
 use super::vim_engine_ex::{cmdline_open, substitute_repeat, word_under_cursor};
 use super::vim_engine_ex_cmds::vim_engine_ex;
@@ -72,7 +73,7 @@ unsafe fn put_register(e: E, reg: u32, mut count: c_int, before: bool, gp: bool)
         for (i, row) in rows.iter().enumerate() {
             let l = line + i as c_int;
             if l > last_line(e) {
-                let mut end = super::vim_text::end_of((*e).buf);
+                let mut end = super::vim_text::end_of(&(*e).buf);
                 insert_text(e, &mut end, b"\n");
             }
             let mut it = iter_line(e, l);
@@ -158,7 +159,7 @@ pub unsafe fn put_over_selection(e: E, reg: u32, count: c_int, keep_register: bo
             all.extend_from_slice(&lines);
         }
         if char_count(e) == 0 {
-            let mut it = start_of((*e).buf);
+            let mut it = start_of(&(*e).buf);
             all.pop();
             insert_text(e, &mut it, &all);
         } else {
@@ -380,10 +381,10 @@ unsafe fn apply_undo_step(e: E, idx: usize, redo: bool) -> c_int {
         let insert = if redo { op_insert } else { !op_insert };
         let mut a = iter_at(e, offset);
         if insert {
-            gtk::gtk_text_buffer_insert((*e).buf, a.m(), text.as_ptr(), -1);
+            gtk::gtk_text_buffer_insert((*e).buf.as_ptr(), a.m(), text.as_ptr(), -1);
         } else {
             let mut b = iter_at(e, offset + chars);
-            gtk::gtk_text_buffer_delete((*e).buf, a.m(), b.m());
+            gtk::gtk_text_buffer_delete((*e).buf.as_ptr(), a.m(), b.m());
         }
         first = first.min(offset);
     }
@@ -410,7 +411,7 @@ unsafe fn undo_redo(e: E, count: c_int, redo: bool) {
     end_user_action(e);
     if done > 0 {
         (*e).undoing = true;
-        gtk::gtk_text_buffer_set_modified((*e).buf, ((*e).undo_pos != (*e).saved_pos) as Gboolean);
+        gtk::gtk_text_buffer_set_modified((*e).buf.as_ptr(), ((*e).undo_pos != (*e).saved_pos) as Gboolean);
         (*e).undoing = false;
         let mut it = iter_at(e, cur);
         clamp_normal(&mut it);

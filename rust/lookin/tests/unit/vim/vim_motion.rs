@@ -109,16 +109,13 @@ fn vcol() {
 
 fn lines() {
     let (buf, it) = buffer_with("  \tx|y\n\n \t\nab");
-    let b = buf.as_ptr();
-    // SAFETY: the live buffer
-    unsafe {
-        assert!(!line_is_empty(b, 0));
-        assert!(line_is_empty(b, 1));
-        assert!(line_is_blank(b, 2));
-        assert!(!line_is_empty(b, 2));
-        assert_eq!(line_indent(b, 0, 4), 4);
-        assert_eq!(line_indent(b, 3, 4), 0);
-    }
+    let b = &buf;
+    assert!(!line_is_empty(b, 0));
+    assert!(line_is_empty(b, 1));
+    assert!(line_is_blank(b, 2));
+    assert!(!line_is_empty(b, 2));
+    assert_eq!(line_indent(b, 0, 4), 4);
+    assert_eq!(line_indent(b, 3, 4), 0);
     let mut p = it;
     first_nonblank(&mut p);
     assert_eq!(p.off(), 3);

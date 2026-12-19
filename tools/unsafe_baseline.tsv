@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	14618	23834	4548	0	0	225
+# total	14609	23824	4548	0	0	225
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -298,7 +298,7 @@ rust/lookin/src/theme/text_style.rs	13	69	9	0	0	0
 rust/lookin/src/theme/text_tags.rs	1	2	0	0	0	0
 rust/lookin/src/theme/theme.rs	6	2	4	0	0	0
 rust/lookin/src/tools/bench_tool.rs	12	2	0	0	0	0
-rust/lookin/src/vim/vim_engine.rs	89	50	43	0	0	6
+rust/lookin/src/vim/vim_engine.rs	89	49	43	0	0	6
 rust/lookin/src/vim/vim_engine_ex.rs	22	9	5	0	0	0
 rust/lookin/src/vim/vim_engine_ex_cmds.rs	20	9	1	0	0	0
 rust/lookin/src/vim/vim_engine_insert.rs	13	0	0	0	0	0
@@ -307,8 +307,8 @@ rust/lookin/src/vim/vim_engine_normal.rs	19	0	2	0	0	0
 rust/lookin/src/vim/vim_engine_ops.rs	19	0	0	0	0	0
 rust/lookin/src/vim/vim_engine_state.rs	23	17	8	0	0	0
 rust/lookin/src/vim/vim_engine_visual.rs	15	4	2	0	0	0
-rust/lookin/src/vim/vim_motion.rs	5	3	0	0	0	0
-rust/lookin/src/vim/vim_text.rs	16	12	0	0	0	0
+rust/lookin/src/vim/vim_motion.rs	2	0	0	0	0	0
+rust/lookin/src/vim/vim_text.rs	11	6	0	0	0	0
 rust/lookin/src/widgets/add_button.rs	2	3	2	0	0	0
 rust/lookin/src/widgets/after_frame.rs	9	9	4	0	0	0
 rust/lookin/src/widgets/color_column.rs	7	10	5	0	0	0
@@ -630,7 +630,7 @@ rust/lookin/tests/unit/theme/text_style.rs	17	22	0	0	0	0
 rust/lookin/tests/unit/theme/text_tags.rs	10	15	0	0	0	0
 rust/lookin/tests/unit/theme/theme.rs	8	2	1	0	0	0
 rust/lookin/tests/unit/vim/vim_engine.rs	69	30	12	0	0	0
-rust/lookin/tests/unit/vim/vim_motion.rs	2	0	0	0	0	0
+rust/lookin/tests/unit/vim/vim_motion.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/vim/vim_regex.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/widgets/add_button.rs	3	2	0	0	0	0
 rust/lookin/tests/unit/widgets/after_frame.rs	22	18	8	0	0	1

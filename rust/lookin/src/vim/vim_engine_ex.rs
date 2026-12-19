@@ -1,6 +1,7 @@
 //! Vim engine: command line, search, Ex ranges, :substitute and :global
 //! (vim_engine_ex.c; the other Ex commands are in vim_engine_ex_cmds.rs)
 
+use gtk4::glib::object::ObjectType as _;
 use super::vim_engine::*;
 use super::vim_engine_ex_cmds::ex_line;
 use super::vim_engine_visual::update_visual;
@@ -288,7 +289,7 @@ pub unsafe extern "C" fn vim_engine_cmdline_changed(e: E, text: *const c_char) {
     let from = cursor(e);
     let mut wrapped = false;
     if let Some((ms, me)) = regex_search(&gbuf(e), &re, &from, (*e).cl_prompt == b'/' as u32, (*e).opt.wrapscan != 0, &mut wrapped) {
-        gtk::gtk_text_buffer_apply_tag((*e).buf, (*e).tag_incsearch, ms.p(), me.p());
+        gtk::gtk_text_buffer_apply_tag((*e).buf.as_ptr(), (*e).tag_incsearch, ms.p(), me.p());
         place_cursor(e, &ms);
     }
     if (*e).opt.hlsearch != 0 {
@@ -532,7 +533,7 @@ unsafe fn do_substitute(e: E, mut l1: c_int, mut l2: c_int, pattern: &[u8], rep:
             }
             insert_text(e, &mut a, &ed.text);
         }
-        let lm = super::vim_text::at_mark((*e).buf, last_mark);
+        let lm = super::vim_text::at_mark(&(*e).buf, last_mark);
         set_mark(e, b'.' as u32, &lm);
         set_cursor_line(e, lm.line(), true);
         delete_mark(e, last_mark);
@@ -663,7 +664,7 @@ pub unsafe fn ex_global(e: E, c: &Cmd, l1: c_int, l2: c_int, invert: bool) {
     let cmd: &[u8] = if rest.is_empty() { b"p" } else { &rest };
     (*e).global_depth += 1;
     for &m in &marks {
-        let mut it = super::vim_text::at_mark((*e).buf, m);
+        let mut it = super::vim_text::at_mark(&(*e).buf, m);
         it.set_line_off(0);
         place_cursor(e, &it);
         ex_line(e, cmd);

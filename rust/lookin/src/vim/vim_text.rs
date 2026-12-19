@@ -259,36 +259,26 @@ pub fn unichar_tolower(c: u32) -> u32 {
     unsafe { glib::g_unichar_tolower(c) }
 }
 
-/// Iterators of a buffer
-///
-/// # Safety (every function)
-/// `buf` is a live GtkTextBuffer.
-pub unsafe fn at_offset(buf: *mut gtk::GtkTextBuffer, off: i32) -> It {
-    let mut it = It::zero();
-    gtk::gtk_text_buffer_get_iter_at_offset(buf, it.m(), off);
-    it
+/// Iterators of a buffer (as their C functions: a line past the end
+/// gives the end)
+pub fn at_offset(buf: &gtk4::TextBuffer, off: i32) -> It {
+    It(buf.iter_at_offset(off))
 }
-pub unsafe fn at_line(buf: *mut gtk::GtkTextBuffer, line: i32) -> It {
-    let mut it = It::zero();
-    gtk::gtk_text_buffer_get_iter_at_line(buf, it.m(), line);
-    it
+pub fn at_line(buf: &gtk4::TextBuffer, line: i32) -> It {
+    It(buf.iter_at_line(line).unwrap_or_else(|| buf.end_iter()))
 }
-pub unsafe fn at_mark(buf: *mut gtk::GtkTextBuffer, mark: *mut gtk::GtkTextMark) -> It {
-    let mut it = It::zero();
-    gtk::gtk_text_buffer_get_iter_at_mark(buf, it.m(), mark);
-    it
+/// # Safety
+/// `mark` is a mark of buf.
+pub unsafe fn at_mark(buf: &gtk4::TextBuffer, mark: *mut gtk::GtkTextMark) -> It {
+    It(buf.iter_at_mark(&*gtk4::glib::translate::from_glib_borrow::<_, gtk4::TextMark>(mark)))
 }
-pub unsafe fn start_of(buf: *mut gtk::GtkTextBuffer) -> It {
-    let mut it = It::zero();
-    gtk::gtk_text_buffer_get_start_iter(buf, it.m());
-    it
+pub fn start_of(buf: &gtk4::TextBuffer) -> It {
+    It(buf.start_iter())
 }
-pub unsafe fn end_of(buf: *mut gtk::GtkTextBuffer) -> It {
-    let mut it = It::zero();
-    gtk::gtk_text_buffer_get_end_iter(buf, it.m());
-    it
+pub fn end_of(buf: &gtk4::TextBuffer) -> It {
+    It(buf.end_iter())
 }
 /// gtk_text_buffer_get_slice(buf, s, t, TRUE)
-pub unsafe fn buf_slice(buf: *mut gtk::GtkTextBuffer, s: &It, t: &It) -> Vec<u8> {
-    crate::glib::take(gtk::gtk_text_buffer_get_slice(buf, s.p(), t.p(), 1)).unwrap_or_default()
+pub fn buf_slice(buf: &gtk4::TextBuffer, s: &It, t: &It) -> Vec<u8> {
+    buf.slice(&s.0, &t.0, true).as_bytes().to_vec()
 }

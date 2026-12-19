@@ -1,5 +1,6 @@
 //! Vim engine: Visual mode selection and its commands (vim_engine_visual.c)
 
+use gtk4::glib::object::ObjectType as _;
 use super::vim_engine::*;
 use super::vim_engine_ex::cmdline_open;
 use super::vim_engine_insert::start_insert;
@@ -21,7 +22,7 @@ use std::ffi::c_int;
 /// # Safety (every function)
 /// `e` is a live engine (in Visual mode where an anchor is used).
 unsafe fn visual_anchor(e: E) -> It {
-    at_mark((*e).buf, (*e).vis_anchor)
+    at_mark(&(*e).buf, (*e).vis_anchor)
 }
 
 /// Block columns of the selection, inclusive: (l1, l2, c1, c2)
@@ -62,7 +63,7 @@ pub unsafe fn visual_bounds(e: E) -> (It, It) {
     if (*e).mode == MODE_VISUAL_LINE || (*e).mode == MODE_VISUAL_BLOCK {
         start.set_line_off(0);
         if !end.fwd_line() {
-            end = end_of((*e).buf);
+            end = end_of(&(*e).buf);
         }
     } else if !end.is_end() {
         end.fwd();
@@ -79,7 +80,7 @@ pub unsafe fn update_visual(e: E) {
     if is_visual((*e).mode) && !(*e).vis_anchor.is_null() {
         // Our highlight replaces GTK's selection
         let cur = cursor(e);
-        let bound = at_mark((*e).buf, gtk::gtk_text_buffer_get_selection_bound((*e).buf));
+        let bound = at_mark(&(*e).buf, gtk::gtk_text_buffer_get_selection_bound((*e).buf.as_ptr()));
         if !cur.same(&bound) {
             place_cursor(e, &cur);
         }
@@ -87,12 +88,12 @@ pub unsafe fn update_visual(e: E) {
             let (l1, l2, c1, c2) = block_cols(e);
             for l in l1..=l2 {
                 if let Some((a, b)) = block_line_span(e, l, c1, c2) {
-                    gtk::gtk_text_buffer_apply_tag((*e).buf, (*e).tag_visual, a.p(), b.p());
+                    gtk::gtk_text_buffer_apply_tag((*e).buf.as_ptr(), (*e).tag_visual, a.p(), b.p());
                 }
             }
         } else {
             let (s, t) = visual_bounds(e);
-            gtk::gtk_text_buffer_apply_tag((*e).buf, (*e).tag_visual, s.p(), t.p());
+            gtk::gtk_text_buffer_apply_tag((*e).buf.as_ptr(), (*e).tag_visual, s.p(), t.p());
         }
     }
     (*e).updating_visual = false;

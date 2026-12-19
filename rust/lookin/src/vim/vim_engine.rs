@@ -6,6 +6,7 @@
 //! The engine is reached through a raw pointer (E) everywhere, as the C
 //! did: the buffer's signals call back into it while it edits the buffer.
 
+use gtk4::glib::object::ObjectType as _;
 use super::vim_engine_ex::{highlight_search, word_under_cursor};
 use super::vim_engine_insert::{insert_key, leave_insert, start_insert};
 use super::vim_engine_motions::{do_motion, move_cursor, Motion};
@@ -20,6 +21,7 @@ use crate::glib::{cstr, cstring, strdup, until_nul, Gboolean};
 pub use super::vim_engine_state::*;
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4::ffi as gtk;
+use gtk4::prelude::*;
 use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::{null, null_mut};
@@ -173,7 +175,7 @@ pub struct VimRange {
 }
 
 pub struct VimEngine {
-    pub buf: *mut gtk::GtkTextBuffer,
+    pub buf: gtk4::TextBuffer, // held by the engine
     pub host: VimHost,
     pub hd: Gpointer,
     pub opt: VimOptions,
@@ -342,54 +344,53 @@ pub fn chars(s: &[u8]) -> Vec<u32> {
 /// # Safety (every function taking an E)
 /// `e` is a live engine.
 pub unsafe fn iter_at(e: E, offset: c_int) -> It {
-    at_offset((*e).buf, offset)
+    at_offset(&(*e).buf, offset)
 }
 
 pub unsafe fn iter_line(e: E, line: c_int) -> It {
-    at_line((*e).buf, line)
+    at_line(&(*e).buf, line)
 }
 
 pub unsafe fn place_cursor(e: E, it: &It) {
-    gtk::gtk_text_buffer_place_cursor((*e).buf, it.p());
+    (*e).buf.place_cursor(&it.0);
 }
 
 pub unsafe fn move_mark(e: E, mark: *mut gtk::GtkTextMark, it: &It) {
-    gtk::gtk_text_buffer_move_mark((*e).buf, mark, it.p());
+    gtk::gtk_text_buffer_move_mark((*e).buf.as_ptr(), mark, it.p());
 }
 
 pub unsafe fn create_mark(e: E, it: &It) -> *mut gtk::GtkTextMark {
-    gtk::gtk_text_buffer_create_mark((*e).buf, null(), it.p(), 1)
+    gtk::gtk_text_buffer_create_mark((*e).buf.as_ptr(), null(), it.p(), 1)
 }
 
 pub unsafe fn delete_mark(e: E, mark: *mut gtk::GtkTextMark) {
-    gtk::gtk_text_buffer_delete_mark((*e).buf, mark);
+    gtk::gtk_text_buffer_delete_mark((*e).buf.as_ptr(), mark);
 }
 
 pub unsafe fn char_count(e: E) -> c_int {
-    gtk::gtk_text_buffer_get_char_count((*e).buf)
+    (*e).buf.char_count()
 }
 
 pub unsafe fn bounds(e: E) -> (It, It) {
-    let (mut s, mut t) = (It::zero(), It::zero());
-    gtk::gtk_text_buffer_get_bounds((*e).buf, s.m(), t.m());
-    (s, t)
+    let (s, t) = (*e).buf.bounds();
+    (It(s), It(t))
 }
 
 pub unsafe fn remove_tag_everywhere(e: E, tag: *mut gtk::GtkTextTag) {
     let (s, t) = bounds(e);
-    gtk::gtk_text_buffer_remove_tag((*e).buf, tag, s.p(), t.p());
+    gtk::gtk_text_buffer_remove_tag((*e).buf.as_ptr(), tag, s.p(), t.p());
 }
 
 pub unsafe fn begin_user_action(e: E) {
-    gtk::gtk_text_buffer_begin_user_action((*e).buf);
+    (*e).buf.begin_user_action();
 }
 
 pub unsafe fn end_user_action(e: E) {
-    gtk::gtk_text_buffer_end_user_action((*e).buf);
+    (*e).buf.end_user_action();
 }
 
 pub unsafe fn modified(e: E) -> bool {
-    gtk::gtk_text_buffer_get_modified((*e).buf) != 0
+    (*e).buf.is_modified()
 }
 
 /// The host's file name ("%" register, Ctrl-G), None when it has none
@@ -442,8 +443,8 @@ pub unsafe fn beep(e: E) {
 }
 
 /// The engine's buffer, borrowed as a gtk4-rs object
-pub unsafe fn gbuf(e: E) -> gtk4::glib::translate::Borrowed<gtk4::TextBuffer> {
-    gtk4::glib::translate::from_glib_borrow((*e).buf)
+pub unsafe fn gbuf<'a>(e: E) -> &'a gtk4::TextBuffer {
+    &(*e).buf
 }
 
 /// A tag of the engine, borrowed as a gtk4-rs object
@@ -452,7 +453,7 @@ pub unsafe fn gtag(tag: *mut gtk::GtkTextTag) -> gtk4::glib::translate::Borrowed
 }
 
 pub unsafe fn cursor(e: E) -> It {
-    at_mark((*e).buf, gtk::gtk_text_buffer_get_insert((*e).buf))
+    It((*e).buf.iter_at_mark(&(*e).buf.get_insert()))
 }
 
 pub unsafe fn cursor_line(e: E) -> c_int {
@@ -460,7 +461,7 @@ pub unsafe fn cursor_line(e: E) -> c_int {
 }
 
 pub unsafe fn last_line(e: E) -> c_int {
-    gtk::gtk_text_buffer_get_line_count((*e).buf) - 1
+    (*e).buf.line_count() - 1
 }
 
 pub unsafe fn set_cursor(e: E, it: &It) {
@@ -507,13 +508,13 @@ pub unsafe fn line_text(e: E, line: c_int) -> Vec<u8> {
     let s = iter_line(e, line);
     let mut t = s;
     line_end(&mut t);
-    buf_slice((*e).buf, &s, &t)
+    buf_slice(&(*e).buf, &s, &t)
 }
 
 pub unsafe fn slice(e: E, a: c_int, b: c_int) -> Vec<u8> {
     let s = iter_at(e, a);
     let t = iter_at(e, b);
-    buf_slice((*e).buf, &s, &t)
+    buf_slice(&(*e).buf, &s, &t)
 }
 
 /// Insert text at `at` (moved after it), not recorded as typed
@@ -523,7 +524,7 @@ pub unsafe fn insert_text(e: E, at: &mut It, text: &[u8]) {
         return;
     }
     (*e).self_edit += 1;
-    gtk::gtk_text_buffer_insert((*e).buf, at.m(), text.as_ptr().cast(), text.len() as c_int);
+    gtk::gtk_text_buffer_insert((*e).buf.as_ptr(), at.m(), text.as_ptr().cast(), text.len() as c_int);
     (*e).self_edit -= 1;
 }
 
@@ -533,7 +534,7 @@ pub unsafe fn delete(e: E, s: &mut It, t: &mut It) {
         return;
     }
     (*e).self_edit += 1;
-    gtk::gtk_text_buffer_delete((*e).buf, s.m(), t.m());
+    (*e).buf.delete(&mut s.0, &mut t.0);
     (*e).self_edit -= 1;
 }
 
@@ -565,14 +566,14 @@ pub unsafe fn line_indent_text(e: E, line: c_int) -> Vec<u8> {
     let s = iter_line(e, line);
     let mut t = s;
     first_nonblank(&mut t);
-    buf_slice((*e).buf, &s, &t)
+    buf_slice(&(*e).buf, &s, &t)
 }
 
 pub unsafe fn set_line_indent(e: E, line: c_int, width: c_int) {
     let mut s = iter_line(e, line);
     let mut t = s;
     first_nonblank(&mut t);
-    let old = buf_slice((*e).buf, &s, &t);
+    let old = buf_slice(&(*e).buf, &s, &t);
     let ind = make_indent(e, width);
     if old != ind {
         delete(e, &mut s, &mut t);
@@ -604,9 +605,8 @@ type MarkH = unsafe extern "C" fn(*mut gtk::GtkTextBuffer, *mut gtk::GtkTextIter
 /// # Safety
 /// `buffer` is a GtkTextBuffer; `host` NULL or a VimHost.
 pub unsafe extern "C" fn vim_engine_new(buffer: *mut gtk::GtkTextBuffer, host: *const VimHost, host_data: Gpointer) -> E {
-    gobject::g_object_ref(buffer.cast());
     let e = Box::into_raw(Box::new(VimEngine {
-        buf: buffer,
+        buf: gtk4::glib::translate::from_glib_none(buffer),
         host: if host.is_null() { VimHost::default() } else { *host },
         hd: host_data,
         opt: VimOptions {
@@ -752,7 +752,7 @@ pub unsafe extern "C" fn vim_engine_free(e: E) {
         return;
     }
     end_change(e);
-    gobject::g_signal_handlers_disconnect_matched((*e).buf.cast(), gobject::G_SIGNAL_MATCH_DATA, 0, 0, null_mut(), null_mut(), e.cast());
+    gobject::g_signal_handlers_disconnect_matched((*e).buf.as_ptr().cast(), gobject::G_SIGNAL_MATCH_DATA, 0, 0, null_mut(), null_mut(), e.cast());
     remove_tag_everywhere(e, (*e).tag_visual);
     remove_tag_everywhere(e, (*e).tag_search);
     remove_tag_everywhere(e, (*e).tag_incsearch);
@@ -770,9 +770,7 @@ pub unsafe extern "C" fn vim_engine_free(e: E) {
     if !(*e).ins_start.is_null() {
         delete_mark(e, (*e).ins_start);
     }
-    let buf = (*e).buf;
-    drop(Box::from_raw(e));
-    gobject::g_object_unref(buf.cast());
+    drop(Box::from_raw(e)); // and its reference to the buffer
 }
 
 /// # Safety
@@ -859,7 +857,7 @@ unsafe fn sync_mouse_selection(e: E) {
         (*e).curswant = vcol(&ins, (*e).opt.tabstop);
         (*e).want_eol = false;
     }
-    let bound = at_mark((*e).buf, gtk::gtk_text_buffer_get_selection_bound((*e).buf));
+    let bound = at_mark(&(*e).buf, gtk::gtk_text_buffer_get_selection_bound((*e).buf.as_ptr()));
     if ins.same(&bound) {
         if (*e).mode == MODE_NORMAL {
             clamp_cursor(e);

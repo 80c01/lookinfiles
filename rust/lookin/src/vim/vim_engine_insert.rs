@@ -68,7 +68,7 @@ unsafe fn complete_word(e: E, next: bool) {
         let mut seen: HashSet<Vec<u8>> = HashSet::new();
         seen.insert(prefix.clone());
         let (s, t) = bounds(e);
-        let subject = super::vim_text::gstring(&super::vim_text::buf_slice((*e).buf, &s, &t));
+        let subject = super::vim_text::gstring(&super::vim_text::buf_slice(&(*e).buf, &s, &t));
         let text = subject.as_bytes();
         // Words after the cursor first, then from the start (like Vim)
         let mut before: Vec<Vec<u8>> = Vec::new();
@@ -126,7 +126,7 @@ unsafe fn complete_word(e: E, next: bool) {
 /// Copy of the text inserted on the first line, for block insert
 unsafe fn replicate_block_insert(e: E) {
     (*e).blk_active = false;
-    let s = at_mark((*e).buf, (*e).ins_start);
+    let s = at_mark(&(*e).buf, (*e).ins_start);
     let cur = cursor(e);
     if cur.cmp(&s) <= 0 || cur.line() != s.line() {
         return;
@@ -186,7 +186,7 @@ pub unsafe fn leave_insert(e: E, move_left: bool) {
         }
         (*e).ins_repeating = false;
     }
-    let s = at_mark((*e).buf, (*e).ins_start);
+    let s = at_mark(&(*e).buf, (*e).ins_start);
     let mut cur = cursor(e);
     if cur.cmp(&s) > 0 {
         let text = s.slice(&cur);

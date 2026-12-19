@@ -115,7 +115,7 @@ pub unsafe fn get_mark(e: E, name: u32) -> Option<It> {
     if name >= 128 || (*e).marks[name as usize].is_null() {
         return None;
     }
-    Some(at_mark((*e).buf, (*e).marks[name as usize]))
+    Some(at_mark(&(*e).buf, (*e).marks[name as usize]))
 }
 
 pub unsafe fn push_jump(e: E) {
@@ -128,7 +128,7 @@ pub unsafe fn push_jump(e: E) {
     }
     let mut i = 0;
     while i < (*e).jumps.len() {
-        let j = at_mark((*e).buf, (&(*e).jumps)[i]);
+        let j = at_mark(&(*e).buf, (&(*e).jumps)[i]);
         if j.line() == it.line() {
             let m = (*e).jumps.remove(i);
             delete_mark(e, m);
@@ -164,7 +164,7 @@ pub unsafe fn jump_older(e: E, count: c_int, older: bool) {
         return;
     }
     (*e).jump_pos = target;
-    let mut it = at_mark((*e).buf, (&(*e).jumps)[target as usize]);
+    let mut it = at_mark(&(*e).buf, (&(*e).jumps)[target as usize]);
     clamp_normal(&mut it);
     set_cursor(e, &it);
     remember_column(e);

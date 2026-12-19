@@ -2,7 +2,6 @@
 
 use super::vim_text::{at_line, It};
 use gtk4::prelude::*;
-use gtk4::ffi as gtk;
 use gtk4::glib::ffi as glib;
 use std::ffi::c_int;
 
@@ -117,27 +116,19 @@ pub fn clamp_normal(iter: &mut It) {
     }
 }
 
-/// # Safety
-/// `buf` is a GtkTextBuffer.
-pub unsafe fn line_is_empty(buf: *mut gtk::GtkTextBuffer, line: c_int) -> bool {
+pub fn line_is_empty(buf: &gtk4::TextBuffer, line: c_int) -> bool {
     at_line(buf, line).ends_line()
 }
 
 /// Only spaces / tabs
-///
-/// # Safety
-/// `buf` is a GtkTextBuffer.
-pub unsafe fn line_is_blank(buf: *mut gtk::GtkTextBuffer, line: c_int) -> bool {
+pub fn line_is_blank(buf: &gtk4::TextBuffer, line: c_int) -> bool {
     let mut it = at_line(buf, line);
     first_nonblank(&mut it);
     it.ends_line()
 }
 
 /// Width of the leading whitespace of a line, in columns
-///
-/// # Safety
-/// `buf` is a GtkTextBuffer.
-pub unsafe fn line_indent(buf: *mut gtk::GtkTextBuffer, line: c_int, tabstop: c_int) -> c_int {
+pub fn line_indent(buf: &gtk4::TextBuffer, line: c_int, tabstop: c_int) -> c_int {
     let mut it = at_line(buf, line);
     first_nonblank(&mut it);
     vcol(&it, tabstop)
