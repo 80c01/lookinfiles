@@ -10,9 +10,9 @@ use gtk4::ffi as g;
 use gtk4::glib::gobject_ffi as gobject;
 use gtk4::glib::translate::FromGlibPtrNone;
 use gtk4::prelude::*;
-use lookin::preview::preview_summary::PreviewSummaryLine;
+use lookin::preview::preview_summary::*;
 use lookin::preview::summary_view::summary_view_render;
-use std::ffi::{c_char, c_int, c_void};
+use std::ffi::c_int;
 use std::mem::MaybeUninit;
 use std::ptr::null_mut;
 
@@ -28,46 +28,14 @@ fn init() {
     setenv("LANGUAGE", "C");
 }
 
-// PreviewSummaryKind (preview/preview_summary.rs)
-const PREVIEW_SUMMARY_TITLE: c_int = 0;
-const PREVIEW_SUMMARY_FIELD: c_int = 1;
-const PREVIEW_SUMMARY_HEADING: c_int = 2;
-const PREVIEW_SUMMARY_ITEM: c_int = 3;
-const PREVIEW_SUMMARY_KEY: c_int = 4;
-const PREVIEW_SUMMARY_NOTE: c_int = 5;
-const PREVIEW_SUMMARY_TEXT: c_int = 6;
-
-unsafe extern "C" fn line_free(data: *mut c_void) {
-    // SAFETY: a line of add()
-    unsafe {
-        let l = data as *mut PreviewSummaryLine;
-        glib::ffi::g_free((*l).text.cast());
-        glib::ffi::g_free((*l).detail.cast());
-        glib::ffi::g_free((*l).glyph.cast());
-        glib::ffi::g_free((*l).file_icon.cast());
-        glib::ffi::g_free(l.cast());
-    }
-}
-
-fn dup(s: Option<&str>) -> *mut c_char {
-    match s {
-        // SAFETY: a C string copied
-        Some(s) => unsafe { glib::ffi::g_strdup(cstr(s).as_ptr()) },
-        None => null_mut(),
-    }
-}
-
-fn add(lines: *mut glib::ffi::GPtrArray, kind: c_int, text: &str, detail: Option<&str>, glyph: Option<&str>, file_icon: Option<&str>) {
-    // SAFETY: a new line owned by the array
-    unsafe {
-        let l = glib::ffi::g_malloc0(std::mem::size_of::<PreviewSummaryLine>()) as *mut PreviewSummaryLine;
-        (*l).kind = kind;
-        (*l).text = dup(Some(text));
-        (*l).detail = dup(detail);
-        (*l).glyph = dup(glyph);
-        (*l).file_icon = dup(file_icon);
-        glib::ffi::g_ptr_array_add(lines, l.cast());
-    }
+fn add(lines: &mut Vec<PreviewSummaryLine>, kind: c_int, text: &str, detail: Option<&str>, glyph: Option<&str>, file_icon: Option<&str>) {
+    lines.push(PreviewSummaryLine {
+        kind,
+        text: text.as_bytes().to_vec(),
+        detail: detail.map(|d| d.as_bytes().to_vec()),
+        glyph: glyph.map(cstr),
+        file_icon: file_icon.map(cstr),
+    });
 }
 
 fn buffer_text(buffer: *mut g::GtkTextBuffer) -> String {
@@ -129,9 +97,10 @@ fn width_of(view: *mut g::GtkWidget, text: &str) -> i32 {
     }
 }
 
-fn render_lines(view: *mut g::GtkWidget, lines: *mut glib::ffi::GPtrArray) {
-    // SAFETY: a live view, NULL or an array of lines
-    unsafe { summary_view_render(view, lines.cast()) };
+fn render_lines(view: *mut g::GtkWidget, lines: Option<&[PreviewSummaryLine]>) {
+    // SAFETY: a live view
+    let view: gtk4::TextView = unsafe { gtk4::TextView::from_glib_none(view.cast::<g::GtkTextView>()) };
+    summary_view_render(&view, lines);
 }
 
 fn render() {
@@ -146,20 +115,19 @@ fn render() {
     };
     // SAFETY: a live view
     let buffer = unsafe { g::gtk_text_view_get_buffer(view.cast()) };
-    // SAFETY: a new array freeing its lines
-    let lines = unsafe { glib::ffi::g_ptr_array_new_with_free_func(Some(line_free)) };
-    add(lines, PREVIEW_SUMMARY_TITLE, "My Notes", None, Some("notebook"), None);
-    add(lines, PREVIEW_SUMMARY_FIELD, "Kind", Some("Notebook"), None, None);
-    add(lines, PREVIEW_SUMMARY_FIELD, "Longer field", None, None, None);
-    add(lines, PREVIEW_SUMMARY_HEADING, "Notes", None, None, None);
-    add(lines, PREVIEW_SUMMARY_ITEM, "first.md", Some("Markdown"), None, Some("first.md"));
-    add(lines, PREVIEW_SUMMARY_ITEM, "second", None, Some("folder"), None);
-    add(lines, PREVIEW_SUMMARY_HEADING, "Shortcuts", None, None, None);
-    add(lines, PREVIEW_SUMMARY_KEY, "Enter", Some("Open"), None, None);
-    add(lines, PREVIEW_SUMMARY_KEY, "Ctrl+Shift+F", None, None, None);
-    add(lines, PREVIEW_SUMMARY_NOTE, "(empty)", None, None, None);
-    add(lines, PREVIEW_SUMMARY_TEXT, "Kept *as is*", None, None, None);
-    render_lines(view, lines);
+    let mut lines = Vec::new();
+    add(&mut lines, PREVIEW_SUMMARY_TITLE, "My Notes", None, Some("notebook"), None);
+    add(&mut lines, PREVIEW_SUMMARY_FIELD, "Kind", Some("Notebook"), None, None);
+    add(&mut lines, PREVIEW_SUMMARY_FIELD, "Longer field", None, None, None);
+    add(&mut lines, PREVIEW_SUMMARY_HEADING, "Notes", None, None, None);
+    add(&mut lines, PREVIEW_SUMMARY_ITEM, "first.md", Some("Markdown"), None, Some("first.md"));
+    add(&mut lines, PREVIEW_SUMMARY_ITEM, "second", None, Some("folder"), None);
+    add(&mut lines, PREVIEW_SUMMARY_HEADING, "Shortcuts", None, None, None);
+    add(&mut lines, PREVIEW_SUMMARY_KEY, "Enter", Some("Open"), None, None);
+    add(&mut lines, PREVIEW_SUMMARY_KEY, "Ctrl+Shift+F", None, None, None);
+    add(&mut lines, PREVIEW_SUMMARY_NOTE, "(empty)", None, None, None);
+    add(&mut lines, PREVIEW_SUMMARY_TEXT, "Kept *as is*", None, None, None);
+    render_lines(view, Some(&lines));
 
     // Icons are one U+FFFC each: the title's, two items'
     assert_eq!(
@@ -221,13 +189,12 @@ fn render() {
     assert!(keys > width_of(view, "  ") + width_of(view, "Ctrl+Shift+F") + gap); // bold
 
     // A second render replaces the text; NULL empties it
-    // SAFETY: the case's array
-    unsafe { glib::ffi::g_ptr_array_set_size(lines, 0) };
-    add(lines, PREVIEW_SUMMARY_FIELD, "Only", Some("field"), None, None);
-    add(lines, PREVIEW_SUMMARY_NOTE, "note", None, None, None);
-    add(lines, PREVIEW_SUMMARY_HEADING, "Head", None, None, None);
-    add(lines, PREVIEW_SUMMARY_ITEM, "a name longer than forty characters for the column, surely", None, None, None);
-    render_lines(view, lines);
+    lines.clear();
+    add(&mut lines, PREVIEW_SUMMARY_FIELD, "Only", Some("field"), None, None);
+    add(&mut lines, PREVIEW_SUMMARY_NOTE, "note", None, None, None);
+    add(&mut lines, PREVIEW_SUMMARY_HEADING, "Head", None, None, None);
+    add(&mut lines, PREVIEW_SUMMARY_ITEM, "a name longer than forty characters for the column, surely", None, None, None);
+    render_lines(view, Some(&lines));
     assert_eq!(buffer_text(buffer), "Only\tfield\n\n  note\n\nHead\n  a name longer than forty characters for the column, surely\n");
     // Long names: only their first 40 characters place the column
     let items = tab_of(buffer, "sum_tabs_items");
@@ -237,18 +204,16 @@ fn render() {
     assert!(items < gap_icon + 64); // the icon, not the whole name
 
     // A heading right under the title: no blank line
-    // SAFETY: the case's array
-    unsafe { glib::ffi::g_ptr_array_set_size(lines, 0) };
-    add(lines, PREVIEW_SUMMARY_TITLE, "Trash", None, None, None);
-    add(lines, PREVIEW_SUMMARY_HEADING, "Items", None, None, None);
-    render_lines(view, lines);
+    lines.clear();
+    add(&mut lines, PREVIEW_SUMMARY_TITLE, "Trash", None, None, None);
+    add(&mut lines, PREVIEW_SUMMARY_HEADING, "Items", None, None, None);
+    render_lines(view, Some(&lines));
     assert_eq!(buffer_text(buffer), "Trash\nItems\n");
 
-    render_lines(view, null_mut());
+    render_lines(view, None);
     // SAFETY: a live buffer; then the case's array and view
     unsafe {
         assert_eq!(g::gtk_text_buffer_get_char_count(buffer), 0);
-        glib::ffi::g_ptr_array_unref(lines);
         gobject::g_object_unref(view.cast());
     }
 }

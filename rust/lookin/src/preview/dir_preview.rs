@@ -39,13 +39,13 @@ use crate::preview::preview_source::{preview_source_stamp, PreviewSource};
 use crate::search::deep_search_tab::deep_search_tab_show;
 use crate::search::search::search_forget_viewer_match;
 use crate::theme::fonts::FONT_SCALE_TITLE;
-use crate::theme::icons::{icon_button_set_content, text_insert_file_icon, text_insert_glyph};
+use crate::theme::icons::{icon_button_set_content, text_insert_file_icon_at, text_insert_glyph_at};
 use crate::theme::text_style::{apply_viewer_language, set_view_monospace, set_view_text_padding};
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use crate::theme::theme::theme_add_css;
 use gtk4::gio;
 use gtk4::glib;
-use gtk4::glib::translate::{from_glib_full, from_glib_none, IntoGlibPtr, ToGlibPtr, ToGlibPtrMut};
+use gtk4::glib::translate::{from_glib_full, from_glib_none, IntoGlibPtr, ToGlibPtr};
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_long, c_uint, CStr};
@@ -350,9 +350,7 @@ fn insert_tagged(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, text: &[u8]
 
 /// The file-type icon of name at it, in tag
 fn insert_file_icon(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, name: &CStr, is_dir: bool, tag: &CStr) {
-    let raw: *mut gtk4::ffi::GtkTextBuffer = buffer.to_glib_none().0;
-    // SAFETY: a buffer, an iter of it, C strings
-    unsafe { text_insert_file_icon(raw, it.to_glib_none_mut().0, name.as_ptr(), is_dir as c_int, tag.as_ptr()) }
+    text_insert_file_icon_at(buffer, it, name.to_bytes(), is_dir, tag.to_str().ok());
 }
 
 /// "  <file-type icon> " in the table (folders get the folder glyph)
@@ -721,8 +719,7 @@ unsafe fn render_job(app: *mut AppData, job: &DirPreviewJob) {
     let Some(s) = job.summary.as_ref() else { return };
     let mut it = buffer.start_iter();
 
-    let raw: *mut gtk4::ffi::GtkTextBuffer = buffer.to_glib_none().0;
-    text_insert_glyph(raw, it.to_glib_none_mut().0, c"folder".as_ptr(), c"dir_title".as_ptr());
+    text_insert_glyph_at(&buffer, &mut it, b"folder", Some("dir_title"));
     let where_ = crate::glib::take(remote_path_display_parent(app, full.as_ptr()));
     let machine_root = where_.is_some_and(|w| w.is_empty()); // titled with the machine's name
     let title = if machine_root { crate::glib::take(remote_path_display_name(app, full.as_ptr())).unwrap_or_default() } else { job.name.clone() };

@@ -1,7 +1,7 @@
 //! preview_summary: summaries of remote machines, notebooks, bookmark
 //! folders and the notes trash, and their column alignment.
 
-use crate::support::{borrowed, cstr, owned, Suite};
+use crate::support::{cstr, Suite};
 use lookin::canvas::canvas_doc::{canvas_doc_add_image, canvas_doc_create, canvas_doc_free, canvas_doc_load, canvas_doc_save};
 use lookin::core::containers::Container;
 use lookin::core::disk_volumes::DiskVolume;
@@ -9,7 +9,6 @@ use lookin::core::remote_disks::Disk;
 use lookin::core::wsl_distros::WslDistro;
 use lookin::explorer::explorer_row::*;
 use lookin::explorer::remote_store::RemoteMachine;
-use lookin::glib::ptr_array_items;
 use lookin::preview::preview_summary::*;
 use lookin::search::deep_search_store::SavedDeepSearch;
 use std::ffi::{c_char, c_int, c_long};
@@ -38,11 +37,6 @@ pub const SUITE: Suite = Suite {
 // DiskVolumeKind (core/disk_volumes.rs)
 const DISK_VOLUME_FIXED: c_int = 1;
 const DISK_VOLUME_REMOVABLE: c_int = 2;
-// PreviewSummaryKind (preview/preview_summary.rs)
-const PREVIEW_SUMMARY_TITLE: c_int = 0;
-const PREVIEW_SUMMARY_FIELD: c_int = 1;
-const PREVIEW_SUMMARY_HEADING: c_int = 2;
-const PREVIEW_SUMMARY_ITEM: c_int = 3;
 /// FILE_FAMILY_CODE (core/file_types.rs)
 const FILE_FAMILY_CODE: c_int = 5;
 use lookin::search::deep_query::DEEP_KIND_FILES;
@@ -56,9 +50,8 @@ fn leak(s: &str) -> *mut c_char {
     cstr(s).into_raw()
 }
 
-fn text(p: *mut c_char) -> Option<String> {
-    // SAFETY: NULL or a g_malloc'd string
-    unsafe { owned(p) }
+fn text(t: Option<Vec<u8>>) -> Option<String> {
+    t.map(|t| String::from_utf8(t).unwrap())
 }
 
 /// Append a row with a badge; containers can have children
@@ -115,7 +108,7 @@ fn remote() {
     rm.identity_file = leak("");
     rm.from_ssh_config = 1;
     // SAFETY: a machine (the layout of remote_store.rs)
-    let s = text(unsafe { preview_summary_remote((&rm as *const RemoteMachine).cast()) }).unwrap();
+    let s = text(unsafe { preview_summary_remote(&rm) }).unwrap();
     assert!(s.contains("Remote Machine: web\n"));
     assert!(s.contains("(default)"));
     assert!(s.contains("Auto-discovered from ~/.ssh/config"));
@@ -127,14 +120,14 @@ fn remote() {
     // Shortcut descriptions aligned too
     assert_eq!(column_of(&s, "• t ", "Open SSH"), column_of(&s, "• F5", "Re-scan"));
     // SAFETY: NULL is allowed
-    assert!(unsafe { preview_summary_remote(null()) }.is_null());
+    assert!(unsafe { preview_summary_remote(null()) }.is_none());
 }
 
 fn summary_local(host: &str, user: Option<&str>, home: Option<&str>, system: Option<&str>, current: bool) -> String {
-    let (h, u, m, s) = (cstr(host), user.map(cstr), home.map(cstr), system.map(cstr));
-    let p = |c: &Option<std::ffi::CString>| c.as_ref().map_or(null(), |c| c.as_ptr());
-    // SAFETY: C strings or NULL
-    text(unsafe { preview_summary_local(h.as_ptr(), p(&u), p(&m), p(&s), current.into()) }).unwrap()
+    fn b(s: Option<&str>) -> Option<&[u8]> {
+        s.map(str::as_bytes)
+    }
+    text(Some(preview_summary_local(Some(host.as_bytes()), b(user), b(home), b(system), current))).unwrap()
 }
 
 fn local() {
@@ -165,21 +158,18 @@ fn disk() {
         mount: None,
         volume: None,
     };
-    // SAFETY: a volume
-    let s = text(unsafe { preview_summary_disk(&v) }).unwrap();
+    let s = text(preview_summary_disk(Some(&v))).unwrap();
     assert!(s.contains("Disk: USB KEY\n"));
     assert!(s.contains("Removable disk"));
     assert_eq!(column_of(&s, "Device:", "/dev/sdb1"), column_of(&s, "Kind:", "Removable"));
     v.path = None;
     v.device = None;
     v.can_eject = false;
-    // SAFETY: as above
-    let s = text(unsafe { preview_summary_disk(&v) }).unwrap();
+    let s = text(preview_summary_disk(Some(&v))).unwrap();
     assert!(s.contains("Not mounted"));
     assert!(!s.contains("Mount Folder:"));
     assert!(!s.contains("Device:"));
-    // SAFETY: NULL is allowed
-    assert!(unsafe { preview_summary_disk(null()) }.is_null());
+    assert!(preview_summary_disk(None).is_none());
 }
 
 fn remote_disk() {
@@ -192,20 +182,17 @@ fn remote_disk() {
         avail: 1000000000,
         kind: DISK_VOLUME_FIXED,
     };
-    // SAFETY: a C string and a disk
-    let s = text(unsafe { preview_summary_remote_disk(c"box".as_ptr(), &d) }).unwrap();
+    let s = text(preview_summary_remote_disk(Some(b"box"), Some(&d))).unwrap();
     assert!(s.contains("Disk: data\n"));
     assert!(s.contains("box"));
     assert!(s.contains("xfs"));
     assert_eq!(column_of(&s, "Mount Folder:", "/mnt/data"), column_of(&s, "Device:", "/dev/sdb1"));
     assert!(s.contains("Free:"));
     d.size = 0;
-    // SAFETY: NULL and a disk
-    let s = text(unsafe { preview_summary_remote_disk(null(), &d) }).unwrap();
+    let s = text(preview_summary_remote_disk(None, Some(&d))).unwrap();
     assert!(!s.contains("Free:"));
     assert!(!s.contains("Machine:"));
-    // SAFETY: NULL is allowed
-    assert!(unsafe { preview_summary_remote_disk(c"box".as_ptr(), null()) }.is_null());
+    assert!(preview_summary_remote_disk(Some(b"box"), None).is_none());
 }
 
 fn wsl() {
@@ -224,7 +211,7 @@ fn wsl() {
     assert!(!s.contains("Version:"));
     assert!(s.contains("Stopped"));
     // SAFETY: NULL is allowed
-    assert!(unsafe { preview_summary_wsl(null()) }.is_null());
+    assert!(unsafe { preview_summary_wsl(null()) }.is_none());
 }
 
 fn container() {
@@ -238,20 +225,17 @@ fn container() {
         ports: c"0.0.0.0:8080->80/tcp".into(),
         running: true,
     };
-    // SAFETY: C strings and a container
-    let s = text(unsafe { preview_summary_container_info(c"Docker".as_ptr(), c"box".as_ptr(), &c) }).unwrap();
+    let s = text(preview_summary_container_info(Some(b"Docker"), Some(b"box"), Some(&c))).unwrap();
     assert!(s.contains("Container: web\n"));
     assert!(s.contains("nginx:1.27"));
     assert!(s.contains("0.0.0.0:8080->80/tcp"));
     assert!(s.contains("Docker"));
     assert_eq!(column_of(&s, "Image:", "nginx"), column_of(&s, "Status:", "Up 3"));
     c.ports = c"".into();
-    // SAFETY: NULLs and a container
-    let s = text(unsafe { preview_summary_container_info(null(), null(), &c) }).unwrap();
+    let s = text(preview_summary_container_info(None, None, Some(&c))).unwrap();
     assert!(!s.contains("Ports:"));
     assert!(!s.contains("Machine:"));
-    // SAFETY: NULL is allowed
-    assert!(unsafe { preview_summary_container_info(c"Docker".as_ptr(), null(), null()) }.is_null());
+    assert!(preview_summary_container_info(Some(b"Docker"), None, None).is_none());
 }
 
 fn notebook() {
@@ -272,24 +256,17 @@ fn notebook() {
     unref(root);
 }
 
-fn str_of(p: *const c_char) -> Option<&'static str> {
-    // SAFETY: NULL or a C string alive while compared
-    unsafe { borrowed(p) }
+fn str_of(p: Option<&[u8]>) -> Option<&str> {
+    p.map(|p| std::str::from_utf8(p).unwrap())
 }
 
-fn container_lines(row: Row) -> *mut lookin::glib::GPtrArray {
+fn cstr_of(p: &Option<std::ffi::CString>) -> Option<&str> {
+    p.as_ref().map(|p| p.to_str().unwrap())
+}
+
+fn container_lines(row: Row) -> Option<PreviewSummaryLines> {
     // SAFETY: a live row
     unsafe { preview_summary_container_lines(row.cast()) }
-}
-
-fn line_items(lines: *mut lookin::glib::GPtrArray) -> Vec<&'static PreviewSummaryLine> {
-    // SAFETY: a GPtrArray of PreviewSummaryLine, read while it lives
-    unsafe { ptr_array_items::<PreviewSummaryLine>(lines).iter().map(|&l| &*l).collect() }
-}
-
-fn unref_lines(lines: *mut lookin::glib::GPtrArray) {
-    // SAFETY: the lines of preview_summary_container_lines()
-    unsafe { glib::ffi::g_ptr_array_unref(lines.cast()) };
 }
 
 /// The typed lines summary_view draws: icons come from the rows
@@ -301,38 +278,34 @@ fn lines() {
     let n = add_row(nb, "note", "plan", "/notes/General/plan.md", "md");
     // SAFETY: as above
     unsafe { explorer_row_set_icon_name(n, c"plan.md".as_ptr()) };
-    let lines = container_lines(nb);
-    let items = line_items(lines);
-    let title = items[0];
+    let lines = container_lines(nb).unwrap();
+    let items = &lines;
+    let title = &items[0];
     assert_eq!(title.kind, PREVIEW_SUMMARY_TITLE);
-    assert_eq!(str_of(title.glyph), Some("notebook"));
-    let field = items[1];
+    assert_eq!(cstr_of(&title.glyph), Some("notebook"));
+    let field = &items[1];
     assert_eq!(field.kind, PREVIEW_SUMMARY_FIELD);
-    assert_eq!(str_of(field.text), Some("Notes"));
-    assert_eq!(str_of(field.detail), Some("1"));
+    assert_eq!(str_of(Some(&field.text)), Some("Notes"));
+    assert_eq!(str_of(field.detail.as_deref()), Some("1"));
     let mut seen_item = false;
     for (i, line) in items.iter().enumerate() {
         if line.kind == PREVIEW_SUMMARY_ITEM {
-            assert_eq!(str_of(line.text), Some("plan"));
-            assert_eq!(str_of(line.detail), Some("Markdown"));
-            assert!(line.glyph.is_null());
-            assert_eq!(str_of(line.file_icon), Some("plan.md"));
-            // SAFETY: the live lines
-            assert_eq!(unsafe { preview_summary_item_width(lines, i as u32) }, 4);
+            assert_eq!(str_of(Some(&line.text)), Some("plan"));
+            assert_eq!(str_of(line.detail.as_deref()), Some("Markdown"));
+            assert!(line.glyph.is_none());
+            assert_eq!(cstr_of(&line.file_icon), Some("plan.md"));
+            assert_eq!(preview_summary_item_width(&lines, i), 4);
             seen_item = true;
         }
     }
     assert!(seen_item);
-    unref_lines(lines);
 
     // An empty notebook has no Notes heading, only a note
     let empty = add_row(root, "notebook", "Empty", "/notes/Empty", "");
-    let lines = container_lines(empty);
-    for line in line_items(lines) {
-        assert!(!(line.kind == PREVIEW_SUMMARY_HEADING && str_of(line.text) == Some("Notes")));
+    for line in container_lines(empty).unwrap() {
+        assert!(!(line.kind == PREVIEW_SUMMARY_HEADING && str_of(Some(&line.text)) == Some("Notes")));
     }
-    unref_lines(lines);
-    assert!(container_lines(n).is_null());
+    assert!(container_lines(n).is_none());
     unref(root);
 }
 
@@ -363,9 +336,7 @@ fn canvas() {
     let s = summary_container(nb).unwrap();
     assert!(s.contains("Canvas"));
     // Not a Canvas directory
-    let t = cstr(&tmp);
-    // SAFETY: C strings
-    assert!(unsafe { preview_summary_canvas(c"x".as_ptr(), t.as_ptr()) }.is_null());
+    assert!(preview_summary_canvas(Some(b"x"), Some(tmp.as_bytes())).is_none());
     unref(root);
     let _ = std::fs::remove_file(Path::new(&dir).join(CANVAS_PAGE_FILE));
     let _ = std::fs::remove_dir(&dir);
@@ -425,8 +396,7 @@ fn saved_search() {
     s.hidden = true;
     s.one_filesystem = false;
 
-    // SAFETY: a C string and a saved search
-    let t = text(unsafe { preview_summary_search(c"Recent TODOs".as_ptr(), Some(&s)) }).unwrap();
+    let t = text(preview_summary_search(Some(b"Recent TODOs"), Some(&s))).unwrap();
     assert!(t.contains("Saved Search: Recent TODOs\n"));
     assert!(t.contains("Current folder"));
     assert!(t.contains("*.c"));
@@ -438,8 +408,7 @@ fn saved_search() {
     assert!(t.contains("build/"));
     assert!(t.contains("Hidden entries:"));
     assert!(t.contains("Run this search in Deep Search"));
-    // SAFETY: a C string
-    assert!(unsafe { preview_summary_search(c"x".as_ptr(), None) }.is_null());
+    assert!(preview_summary_search(Some(b"x"), None).is_none());
 
     // Bookmark folder lists a saved search as "Saved search", not its raw URI
     let root = new_root();

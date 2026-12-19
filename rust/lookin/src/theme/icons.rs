@@ -717,3 +717,30 @@ pub unsafe extern "C" fn text_insert_file_icon(
     insert_paintable(buffer, it, file_type_paintable(name, is_dir), tag);
 }
 
+
+/// insert_paintable() for safe callers
+fn insert_paintable_at(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, paintable: &gdk::Paintable, tag: Option<&str>) {
+    let start = buffer.create_mark(None, it, true);
+    buffer.insert_paintable(it, paintable);
+    buffer.insert(it, " ");
+    if let Some(tag) = tag {
+        buffer.apply_tag_by_name(tag, &buffer.iter_at_mark(&start), it);
+    }
+    buffer.delete_mark(&start);
+}
+
+/// text_insert_glyph() for safe callers: glyph at it, then a space, all
+/// with tag
+pub fn text_insert_glyph_at(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, glyph: &[u8], tag: Option<&str>) {
+    insert_paintable_at(buffer, it, &glyph_paintable_new(Some(glyph)), tag);
+}
+
+/// text_insert_file_icon() for safe callers: the file-type icon of name at
+/// it, then a space, all with tag
+pub fn text_insert_file_icon_at(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, name: &[u8], is_dir: bool,
+                                tag: Option<&str>) {
+    let name = cstring(name);
+    // SAFETY: a C string; the paintable is a new reference
+    let paintable: gdk::Paintable = unsafe { glib::translate::from_glib_full(file_type_paintable(name.as_ptr(), is_dir as c_int)) };
+    insert_paintable_at(buffer, it, &paintable, tag);
+}

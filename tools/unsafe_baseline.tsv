@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	15100	25201	4804	0	0	229
+# total	15035	25038	4783	0	0	229
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -238,7 +238,7 @@ rust/lookin/src/org/orgmode.rs	17	41	10	0	0	0
 rust/lookin/src/preview/browser.rs	67	128	43	0	0	0
 rust/lookin/src/preview/diff_tab.rs	70	209	42	0	0	0
 rust/lookin/src/preview/diff_tab_render.rs	18	52	8	0	0	1
-rust/lookin/src/preview/dir_preview.rs	20	25	2	0	0	0
+rust/lookin/src/preview/dir_preview.rs	19	23	2	0	0	0
 rust/lookin/src/preview/image_prefetch.rs	2	2	1	0	0	0
 rust/lookin/src/preview/pdf.rs	37	67	20	0	0	2
 rust/lookin/src/preview/pdf_worker.rs	17	90	3	0	0	0
@@ -255,14 +255,13 @@ rust/lookin/src/preview/preview_menu.rs	14	25	10	0	0	3
 rust/lookin/src/preview/preview_show.rs	2	3	2	0	0	0
 rust/lookin/src/preview/preview_source.rs	2	6	0	0	0	0
 rust/lookin/src/preview/preview_state.rs	21	35	19	0	0	0
-rust/lookin/src/preview/preview_summary.rs	42	133	19	0	0	0
+rust/lookin/src/preview/preview_summary.rs	11	11	0	0	0	0
 rust/lookin/src/preview/preview_symbols.rs	5	21	5	0	0	0
 rust/lookin/src/preview/preview_sync.rs	32	83	16	0	0	3
 rust/lookin/src/preview/preview_tagbar.rs	38	65	23	0	0	1
 rust/lookin/src/preview/ps_convert.rs	5	61	4	0	0	0
-rust/lookin/src/preview/summary_view.rs	9	24	1	0	0	0
 rust/lookin/src/preview/text_chunks.rs	12	35	9	0	0	1
-rust/lookin/src/preview/viewer.rs	19	48	9	0	0	0
+rust/lookin/src/preview/viewer.rs	19	45	9	0	0	0
 rust/lookin/src/preview/viewer_text.rs	16	44	7	0	0	0
 rust/lookin/src/preview/web_address.rs	1	1	1	0	0	0
 rust/lookin/src/preview/web_engine.rs	39	63	36	0	0	0
@@ -303,7 +302,7 @@ rust/lookin/src/terminal/vt_pty.rs	12	22	2	0	0	0
 rust/lookin/src/terminal/vt_pty_windows.rs	16	61	2	0	0	0
 rust/lookin/src/test_hooks.rs	60	98	2	0	0	1
 rust/lookin/src/theme/icon_sets.rs	8	28	4	0	0	0
-rust/lookin/src/theme/icons.rs	40	78	15	0	0	0
+rust/lookin/src/theme/icons.rs	41	78	15	0	0	0
 rust/lookin/src/theme/text_style.rs	13	69	9	0	0	0
 rust/lookin/src/theme/text_tags.rs	1	2	0	0	0	0
 rust/lookin/src/theme/theme.rs	6	2	4	0	0	0
@@ -587,12 +586,12 @@ rust/lookin/tests/unit/preview/preview_menu.rs	19	8	0	0	0	0
 rust/lookin/tests/unit/preview/preview_show.rs	28	16	2	0	0	0
 rust/lookin/tests/unit/preview/preview_source.rs	7	0	0	0	0	0
 rust/lookin/tests/unit/preview/preview_state.rs	20	2	0	0	0	0
-rust/lookin/tests/unit/preview/preview_summary.rs	33	8	0	0	0	0
+rust/lookin/tests/unit/preview/preview_summary.rs	15	2	0	0	0	0
 rust/lookin/tests/unit/preview/preview_symbols.rs	12	10	0	0	0	0
 rust/lookin/tests/unit/preview/preview_sync.rs	28	10	0	0	0	0
 rust/lookin/tests/unit/preview/preview_tagbar.rs	38	12	1	0	0	0
 rust/lookin/tests/unit/preview/ps_convert.rs	3	0	0	0	0	0
-rust/lookin/tests/unit/preview/summary_view.rs	17	14	1	0	0	0
+rust/lookin/tests/unit/preview/summary_view.rs	10	8	0	0	0	0
 rust/lookin/tests/unit/preview/text_chunks.rs	20	4	0	0	0	0
 rust/lookin/tests/unit/preview/viewer.rs	58	14	5	0	0	1
 rust/lookin/tests/unit/preview/web_engine.rs	25	7	7	0	0	0

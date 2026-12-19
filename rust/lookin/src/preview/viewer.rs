@@ -51,7 +51,7 @@ use crate::preview::preview_state::{preview_state_from_editor, preview_state_kin
 use crate::preview::preview_summary::{preview_summary_container_info_lines, preview_summary_container_lines,
                                       preview_summary_disk_lines, preview_summary_local_lines,
                                       preview_summary_remote_disk_lines, preview_summary_remote_lines,
-                                      preview_summary_to_text, preview_summary_wsl_lines};
+                                      preview_summary_to_text, preview_summary_wsl_lines, PreviewSummaryLines};
 use crate::preview::preview_tagbar::preview_tagbar_key;
 use crate::preview::summary_view::summary_view_render;
 use crate::preview::text_chunks::text_chunks_stop;
@@ -545,16 +545,16 @@ unsafe fn cancel_preview(app: *mut AppData) {
 
 /// A row without file content: its summary lines (drawn by summary_view) or
 /// text summary in the preview
-unsafe fn show_summary(app: *mut AppData, summary: *const c_char, lines: *mut glib::GPtrArray, canvas: bool,
+unsafe fn show_summary(app: *mut AppData, summary: *const c_char, lines: Option<&PreviewSummaryLines>, canvas: bool,
                        full: *const c_char) {
     preview_media_leave_players(app);
     cancel_preview(app);
-    if !lines.is_null() && !(*app).buffer.is_null() {
+    if let Some(lines) = lines.filter(|_| !(*app).buffer.is_null()) {
         apply_viewer_language(app, null(), null());
         set_view_monospace((*app).text_view, FALSE);
         gtk::gtk_text_view_set_wrap_mode((*app).text_view.cast(), gtk::GTK_WRAP_WORD_CHAR);
         set_view_text_padding((*app).text_view);
-        summary_view_render((*app).text_view.cast(), lines);
+        summary_view_render(&gtk4::glib::translate::from_glib_none((*app).text_view.cast::<gtk::GtkTextView>()), Some(lines));
     } else if !summary.is_null() && !(*app).buffer.is_null() {
         apply_viewer_language(app, null(), null());
         gtk::gtk_text_view_set_wrap_mode((*app).text_view.cast(), gtk::GTK_WRAP_NONE);
@@ -581,23 +581,23 @@ unsafe fn show_summary(app: *mut AppData, summary: *const c_char, lines: *mut gl
 /// notebook, bookmark folder, notes trash...): (text, lines), both NULL for
 /// other rows
 unsafe fn row_summary(app: *mut AppData, row: *mut ExplorerRow, type_: *const c_char, name: *const c_char,
-                      full: *const c_char, canvas: bool) -> (*mut c_char, *mut glib::GPtrArray) {
+                      full: *const c_char, canvas: bool) -> (*mut c_char, Option<PreviewSummaryLines>) {
     let mut summary: *mut c_char = null_mut();
-    let mut lines: *mut glib::GPtrArray = null_mut();
+    let mut lines: Option<PreviewSummaryLines> = None;
     if is(type_, c"game") || is(type_, c"game_folder") || (*app).sidebar_view == SIDEBAR_VIEW_GAMES {
         summary = games_get_preview_summary(row.cast());
     } else if is(type_, c"remote") || is(type_, c"remote_hint") {
-        lines = preview_summary_remote_lines(remote_find_by_id(app, full).cast()).cast();
+        lines = preview_summary_remote_lines(remote_find_by_id(app, full));
     } else if is(type_, c"container") {
         let mut engine: *const c_char = null();
         let mut machine: *mut c_char = null_mut();
         let c = machine_containers_selected(app, &mut engine, &mut machine);
-        lines = preview_summary_container_info_lines(engine, machine, c.cast()).cast();
+        lines = preview_summary_container_info_lines(crate::glib::cstr(engine), crate::glib::cstr(machine), c.as_ref());
         glib::g_free(machine.cast());
     } else if is(type_, c"container_hint") {
         summary = glib::g_strdup_printf(c"%s\n".as_ptr(), name);
     } else if is(type_, c"wsl_distro") {
-        lines = preview_summary_wsl_lines(machine_wsl_find(full).cast()).cast();
+        lines = preview_summary_wsl_lines(machine_wsl_find(full));
     } else if is(type_, c"remote_disk") {
         let id = machine_disks_selected_machine(app);
         let rm = remote_find_by_id(app, id);
@@ -608,21 +608,22 @@ unsafe fn row_summary(app: *mut AppData, row: *mut ExplorerRow, type_: *const c_
         } else {
             (*rm).host
         };
-        lines = preview_summary_remote_disk_lines(machine, machine_disks_find(id, full).cast()).cast();
+        lines = preview_summary_remote_disk_lines(crate::glib::cstr(machine), machine_disks_find(id, full).as_ref());
     } else if is(type_, c"local_machine") {
         let system = g_get_os_info(c"PRETTY_NAME".as_ptr());
-        lines = preview_summary_local_lines(glib::g_get_host_name(), glib::g_get_user_name(), glib::g_get_home_dir(),
-                                            system, local_machine_is_current(app))
-            .cast();
+        lines = Some(preview_summary_local_lines(crate::glib::cstr(glib::g_get_host_name()),
+                                                 crate::glib::cstr(glib::g_get_user_name()),
+                                                 crate::glib::cstr(glib::g_get_home_dir()), crate::glib::cstr(system),
+                                                 local_machine_is_current(app) != FALSE));
         glib::g_free(system.cast());
     } else if is(type_, c"disk") {
-        lines = preview_summary_disk_lines(local_machine_disk(full).cast()).cast();
+        lines = preview_summary_disk_lines(local_machine_disk(full).as_ref());
     } else {
-        lines = preview_summary_container_lines(row.cast()).cast();
-        if !lines.is_null() && canvas {
-            summary = preview_summary_to_text(lines.cast());
-            glib::g_ptr_array_unref(lines);
-            lines = null_mut();
+        lines = preview_summary_container_lines(row.cast());
+        if canvas {
+            if let Some(l) = lines.take() {
+                summary = crate::glib::strdup(&preview_summary_to_text(&l));
+            }
         }
     }
     (summary, lines)
@@ -684,12 +685,9 @@ unsafe fn show_selected_row(app: *mut AppData) {
         glib::g_free(summary.cast());
         summary = glib::g_strdup_printf(tr("%s\n%s\n\n(waiting for the file system…)\n").as_ptr(), name, full);
     }
-    if no_content || !summary.is_null() || !lines.is_null() {
-        show_summary(app, summary, lines, canvas, full);
+    if no_content || !summary.is_null() || lines.is_some() {
+        show_summary(app, summary, lines.as_ref(), canvas, full);
         glib::g_free(summary.cast());
-        if !lines.is_null() {
-            glib::g_ptr_array_unref(lines);
-        }
         free_all(name, type_, full);
         return;
     }
