@@ -23,7 +23,7 @@ use lookin::explorer::remote_store::{remote_free, remote_machine_add, remote_mac
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, c_uint};
 use std::path::PathBuf;
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -284,19 +284,15 @@ fn world_free(w: World) {
 }
 
 fn show(app: *mut AppData, id: Option<&str>) {
-    let i = id.map(cstr);
-    // SAFETY: NULL or the world's AppData, NULL or a C string
-    unsafe { diagnostics_tab_show(app, i.as_ref().map_or(null(), |i| i.as_ptr())) };
+    diagnostics_tab_show(app, id.map(str::as_bytes));
 }
 
 fn is_open(app: *mut AppData) -> bool {
-    // SAFETY: the world's AppData
-    unsafe { diagnostics_tab_is_open(app) != 0 }
+    diagnostics_tab_is_open(app)
 }
 
 fn close_shown(app: *mut AppData) -> bool {
-    // SAFETY: the world's AppData
-    unsafe { diagnostics_tab_close_shown(app) != 0 }
+    diagnostics_tab_close_shown(app)
 }
 
 fn clicked(w: *mut GtkWidget) {

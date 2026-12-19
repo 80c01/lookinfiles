@@ -1,51 +1,46 @@
 //! The Diagnostics tab: what is missing on this computer
 //! (chrome/diagnostics_tab.rs).
 //!
-//! Written on the C API of GTK, as the C was; the rows of the list are a
-//! GObject subclass of the C type name (DiagRow).
+//! The rows of the list are a GObject subclass of the C type name (DiagRow).
 
 use crate::code::code_symbol::{code_lang_family, code_lang_from_name, code_lang_name};
+use crate::code::code_symbol::{CODE_LANG_C, CODE_LANG_LAST, CODE_LANG_NONE};
 use crate::code::lsp_config::{lsp_config_command_lines, lsp_config_key};
-use crate::core::app_events::{app_emit, app_layout_begin, app_notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
+use crate::core::app_events::{app_emit, app_layout_begin, notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
 use crate::core::app_types::{AppData, VirtualLayout};
 use crate::core::diagnostics::{
     diagnostics_add_info, diagnostics_add_lang_server, diagnostics_build_tool_of, diagnostics_check_local,
     diagnostics_family, diagnostics_find, diagnostics_find_mut, diagnostics_install_command, diagnostics_items,
     diagnostics_local_family, diagnostics_os_name, diagnostics_remote_apply, diagnostics_remote_command, DiagItem,
 };
-use crate::core::ssh_session::{ssh_exec_async, ssh_session_destination, ssh_session_transport, SshTarget};
+use crate::core::ssh_session::{ssh_exec_async, ssh_session_destination, ssh_session_transport};
 use crate::core::vfs::vfs_is_remote;
 use crate::explorer::remote_store::{
-    remote_find_by_id, remote_get_active_machine, remote_machine_list, remote_machine_target, RemoteMachine,
+    find_machine_ref, machine_ref, remote_get_active_machine, remote_machine_target, remote_machines, RemoteMachine,
 };
-use crate::gettext::{ntr, tr_static, N_};
+use crate::gettext::{ntr, tr, tr_found, tr_static_cstr, N_};
 use crate::git::git_tab::git_tab_page;
+use crate::glib::{path_bytes, printf_s, printf_strs, printf_u, shell_quote, strip};
+use crate::gtk_glue::{rust_data, set_rust_data};
 #[cfg(have_vte)]
 use crate::terminal::terminal::terminal_open_typed;
-use crate::theme::icons::{icon_button_new, icon_image_new, icon_label_new};
+use crate::theme::icons::{icon_button, icon_image, icon_label};
 use crate::theme::theme::theme_add_css_str;
-use crate::widgets::focus_route::{focus_route_return, focus_route_return_target};
-use gtk4::ffi as gtk;
-use gtk4::gdk::ffi as gdk;
-use gtk4::gio::ffi as gio;
-use gtk4::glib;
-use gtk4::glib::ffi as gffi;
-use gtk4::glib::gobject_ffi as gobject;
-use gtk4::glib::subclass::prelude::*;
-use gtk4::glib::translate::{from_glib_borrow, Borrowed, IntoGlib, IntoGlibPtr};
-use gtk4::pango::ffi as pango;
-use std::cell::UnsafeCell;
-use std::ffi::{c_char, c_double, c_int, c_uint, c_void, CStr};
-use std::ptr::{null, null_mut};
+use crate::widgets::focus_route;
+use gtk4 as gtk;
+use gtk4::gio;
+use gtk4::glib::{self, subclass::prelude::*, translate::from_glib_borrow, translate::IntoGlibPtr};
+use gtk4::pango;
+use gtk4::prelude::*;
+use std::cell::RefCell;
+use std::collections::HashSet;
+use std::ffi::{c_char, c_int, c_void, CStr};
+use std::ptr::null_mut;
+use std::rc::{Rc, Weak};
 
-type Widget = gtk::GtkWidget;
-type Gboolean = gffi::gboolean;
-const TRUE: Gboolean = 1;
-const FALSE: Gboolean = 0;
-
-const PAGE_KEY: &CStr = c"lookin-diagnostics-tab";
-const ROW_KEY: &CStr = c"lookin-diagnostics-row";
-const LANG_SCAN_MAX: c_uint = 2000; // entries of the folder read to find its languages
+const PAGE_KEY: &str = "lookin-diagnostics-tab";
+const ROW_WIDGETS_KEY: &str = "lookin-diagnostics-row-widgets";
+const LANG_SCAN_MAX: u32 = 2000; // entries of the folder read to find its languages
 
 // DiagSection
 const SECTION_CONNECTION: c_int = 0;
@@ -64,20 +59,6 @@ const FAMILY_BREW: c_int = 6;
 const TRANSPORT_OPENSSH: c_int = 0;
 const TRANSPORT_OPENSSH_MUX: c_int = 1;
 const TRANSPORT_LIBSSH: c_int = 2;
-// CodeLang
-use crate::code::code_symbol::{CODE_LANG_C, CODE_LANG_LAST, CODE_LANG_NONE};
-
-const DOMAIN: &CStr = c"lookinfiles";
-
-extern "C" {
-    fn g_dgettext(domain: *const c_char, msgid: *const c_char) -> *const c_char;
-    fn g_shell_quote(s: *const c_char) -> *mut c_char;
-}
-
-/// _() of a string marked elsewhere (N_)
-unsafe fn gettext_of(s: *const c_char) -> *const c_char {
-    g_dgettext(DOMAIN.as_ptr(), s)
-}
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 enum RowKind {
@@ -89,27 +70,18 @@ enum RowKind {
 
 /// A line of the list: a section title, a check, or the fold of a
 /// section's other checks (language servers, compilers)
+#[derive(Default)]
 struct RowData {
     kind: RowKind,
-    title: *mut c_char,    // section title, fold text
-    item: *mut DiagItem,   // the check (owned by the tab's items)
-    command: *mut c_char,  // install command, or NULL
-    section: c_int,        // the section folded (ROW_MORE)
+    title: Vec<u8>,                           // section title, fold text
+    item: Option<(Rc<Vec<DiagItem>>, usize)>, // the check: the tab's items and its index
+    command: Option<Vec<u8>>,                 // install command
+    section: c_int,                           // the section folded (RowKind::More)
 }
 
-impl Default for RowData {
-    fn default() -> Self {
-        RowData { kind: RowKind::Header, title: null_mut(), item: null_mut(), command: null_mut(), section: 0 }
-    }
-}
-
-impl Drop for RowData {
-    fn drop(&mut self) {
-        // SAFETY: strings of g_strdup(), owned
-        unsafe {
-            gffi::g_free(self.title.cast());
-            gffi::g_free(self.command.cast());
-        }
+impl RowData {
+    fn item(&self) -> Option<&DiagItem> {
+        self.item.as_ref().and_then(|(items, i)| items.get(*i))
     }
 }
 
@@ -118,7 +90,7 @@ mod imp {
 
     #[derive(Default)]
     pub struct DiagRow {
-        pub(super) d: UnsafeCell<RowData>,
+        pub(super) d: RefCell<RowData>,
     }
 
     #[glib::object_subclass]
@@ -135,62 +107,72 @@ glib::wrapper! {
     pub struct DiagRow(ObjectSubclass<imp::DiagRow>);
 }
 
-/// The data of a DiagRow (alive as long as it)
-unsafe fn row_of<'a>(row: *mut c_void) -> &'a mut RowData {
-    let obj: Borrowed<DiagRow> = from_glib_borrow(row as *mut <DiagRow as glib::object::ObjectType>::GlibType);
-    &mut *obj.imp().d.get()
-}
-
-fn row_type() -> gffi::GType {
-    use glib::prelude::StaticType;
-    DiagRow::static_type().into_glib()
-}
-
-/// A new row (one reference, the caller's)
-unsafe fn row_new(kind: RowKind, title: *const c_char, item: *mut DiagItem, family: c_int) -> *mut gobject::GObject {
+fn row_new(kind: RowKind, title: &[u8], item: Option<(Rc<Vec<DiagItem>>, usize)>, family: c_int) -> DiagRow {
     let obj: DiagRow = glib::Object::new();
-    let d = &mut *obj.imp().d.get();
-    d.kind = kind;
-    d.title = gffi::g_strdup(title);
-    d.item = item;
-    if let Some(item) = item.as_ref() {
-        d.command = diagnostics_install_command(item, family).map_or(null_mut(), |c| gffi::g_strdup(c.as_ptr()));
+    {
+        let mut d = obj.imp().d.borrow_mut();
+        d.kind = kind;
+        d.title = title.to_vec();
+        d.item = item;
+        let command = d.item().and_then(|it| diagnostics_install_command(it, family)).map(|c| c.into_bytes());
+        d.command = command;
     }
-    let p: *mut <DiagRow as glib::object::ObjectType>::GlibType = obj.into_glib_ptr();
-    p.cast()
+    obj
+}
+
+fn text(b: &[u8]) -> std::borrow::Cow<'_, str> {
+    String::from_utf8_lossy(b)
+}
+
+/// What the tab knows: the machine checked and the last checks
+#[derive(Default)]
+struct TabState {
+    machine_ids: Vec<Vec<u8>>,          // RemoteMachine ids of the dropdown after its first entry
+    machine_id: Option<Vec<u8>>,        // the machine checked, None: this computer
+    items: Option<Rc<Vec<DiagItem>>>,   // the last checks
+    relevant: Option<HashSet<Vec<u8>>>, // ids of the language servers and compilers of the folder's languages
+    family: c_int,
+    unfolded: u32, // bits (1 << DiagSection) of the sections whose other checks are shown
+    busy: bool,
+    select_id: Option<Vec<u8>>, // check to select once the checks are done
+    generation: u32,            // bumped by each check: older results are dropped
 }
 
 struct DiagTab {
     app: *mut AppData,
-    page: *mut Widget,     // the notebook page (app->diagnostics_page)
-    label: *mut Widget,    // tab label (owned ref: kept while the page is detached)
-    info: *mut Widget,     // header: the system and its package manager
-    machines: *mut Widget, // GtkDropDown: this computer, then the remote machines
-    machine_ids: *mut gffi::GPtrArray, // RemoteMachine ids of the dropdown after its first entry
-    machine_id: *mut c_char, // the machine checked, NULL: this computer
-    cancel: *mut gio::GCancellable, // cancelled with the tab
-    list: *mut Widget,     // GtkListView
-    store: *mut gio::GListStore, // DiagRow
-    items: Option<Vec<DiagItem>>, // the last checks
-    relevant: *mut gffi::GHashTable, // ids of the language servers and compilers of the folder's languages
-    family: c_int,
-    unfolded: c_uint,      // bits (1 << DiagSection) of the sections whose other checks are shown
-    busy: bool,
-    select_id: *mut c_char, // check to select once the checks are done, or NULL
-    generation: c_uint,    // bumped by each check: older results are dropped
+    page: glib::WeakRef<gtk::Widget>, // the notebook page (app->diagnostics_page)
+    label: gtk::Widget,               // tab label (kept while the page is detached)
+    info: gtk::Label,                 // header: the system and its package manager
+    machines: gtk::DropDown,          // this computer, then the remote machines
+    machines_handler: RefCell<Option<glib::SignalHandlerId>>,
+    cancel: gio::Cancellable, // cancelled with the tab
+    list: gtk::ListView,
+    store: gio::ListStore, // DiagRow
+    st: RefCell<TabState>,
 }
 
-unsafe fn connect(object: *mut c_void, signal: &CStr, handler: *const (), data: *mut c_void) -> std::ffi::c_ulong {
-    let handler = std::mem::transmute::<*const (), unsafe extern "C" fn()>(handler);
-    gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(handler), data, None, 0)
+impl Drop for DiagTab {
+    fn drop(&mut self) {
+        self.store.remove_all();
+        self.cancel.cancel();
+    }
 }
 
-type ClickedHandler = unsafe extern "C" fn(*mut gtk::GtkButton, *mut c_void);
-type FactoryHandler = unsafe extern "C" fn(*mut gtk::GtkSignalListItemFactory, *mut gtk::GtkListItem, *mut c_void);
-type NotifyHandler = unsafe extern "C" fn(*mut gobject::GObject, *mut gobject::GParamSpec, *mut c_void);
-type GestureHandler = unsafe extern "C" fn(*mut gtk::GtkGestureClick, c_int, c_double, c_double, *mut c_void);
+/// The widgets of a row of the list
+struct RowWidgets {
+    icon_wait: gtk::Widget,
+    icon_ok: gtk::Widget,
+    icon_missing: gtk::Widget,
+    feature: gtk::Label,
+    detail: gtk::Label,
+    command: gtk::Label,
+    copy: gtk::Button,
+    term: gtk::Button,
+    more: gtk::Button,
+    row: RefCell<Option<DiagRow>>, // the row bound
+}
 
-unsafe fn ensure_css() {
+fn ensure_css() {
     static DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     if DONE.swap(true, std::sync::atomic::Ordering::SeqCst) {
         return;
@@ -208,989 +190,915 @@ unsafe fn ensure_css() {
 .diagnostics listview row { padding: 3px 10px; }");
 }
 
-unsafe fn tab_state(app: *mut AppData) -> *mut DiagTab {
-    if !app.is_null() && !(*app).diagnostics_page.is_null() {
-        gobject::g_object_get_data((*app).diagnostics_page.cast(), PAGE_KEY.as_ptr()).cast()
-    } else {
-        null_mut()
-    }
+// --- The application's data (a raw pointer until step 6) ---
+
+fn widget_of(w: *mut gtk::ffi::GtkWidget) -> Option<gtk::Widget> {
+    // SAFETY: NULL or a live widget of the application (maybe floating:
+    // borrowed, then referenced)
+    (!w.is_null()).then(|| (*unsafe { from_glib_borrow::<_, gtk::Widget>(w) }).clone())
 }
 
+fn notebook(app: *mut AppData) -> Option<gtk::Notebook> {
+    // SAFETY: app is the application
+    widget_of(unsafe { (*app).notebook }).and_downcast::<gtk::Notebook>()
+}
+
+fn diag_page(app: *mut AppData) -> Option<gtk::Widget> {
+    // SAFETY: app is the application
+    widget_of(unsafe { (*app).diagnostics_page })
+}
+
+fn set_diag_page(app: *mut AppData, page: Option<&gtk::Widget>) {
+    // SAFETY: app is the application; the page is held by the notebook
+    unsafe { (*app).diagnostics_page = page.map_or(null_mut(), |p| p.as_ptr()) };
+}
+
+fn emit(app: *mut AppData, event: c_int) {
+    // SAFETY: app is NULL or the application
+    unsafe { app_emit(app, event) };
+}
+
+fn tab_state(app: *mut AppData) -> Option<Rc<DiagTab>> {
+    if app.is_null() {
+        return None;
+    }
+    diag_page(app).and_then(|p| rust_data::<_, DiagTab>(&p, PAGE_KEY))
+}
+
+/// The id of the machine of the workspace's terminals, None: this computer
+fn active_machine_id(app: *mut AppData) -> Option<Vec<u8>> {
+    // SAFETY: the application
+    machine_ref(unsafe { remote_get_active_machine(app) }).and_then(|rm| rm.id_bytes())
+}
+
+/// Its name, else its host
+fn machine_name(rm: &RemoteMachine) -> Vec<u8> {
+    rm.name_bytes().filter(|n| !n.is_empty()).or_else(|| rm.host_bytes()).unwrap_or_default()
+}
+
+// --- The rows ---
+
 /// "ctags / universal-ctags"
-fn programs_text(programs: &[std::ffi::CString]) -> *mut c_char {
+fn programs_text(programs: &[std::ffi::CString]) -> Vec<u8> {
     let names: Vec<&[u8]> = programs.iter().map(|p| p.to_bytes()).collect();
-    crate::glib::strdup(&names.join(&b" / "[..]))
+    names.join(&b" / "[..])
 }
 
 /// The second line of a check: what was found, or why it is missing
-unsafe fn detail_text(row: &RowData) -> *mut c_char {
-    let item = &*row.item;
+fn detail_text(row: &RowData, item: &DiagItem) -> Vec<u8> {
     if !item.checked {
-        return gffi::g_strdup(tr_static("Checking…"));
+        return tr("Checking…").into_bytes();
     }
     if let Some(found) = &item.found {
-        return gffi::g_strdup(found.as_ptr());
+        return found.to_bytes().to_vec();
     }
     if item.section == SECTION_BUILT_IN {
-        return gffi::g_strdup(if !row.command.is_null() {
-            tr_static("Not in this build: install the package below, then build again")
+        return if row.command.is_some() {
+            tr("Not in this build: install the package below, then build again").into_bytes()
         } else {
-            tr_static("Not in this build")
-        });
+            tr("Not in this build").into_bytes()
+        };
     }
     if item.id.to_bytes() == b"jupyter" {
-        return gffi::g_strdup(tr_static("Python cannot import jupyter_client and ipykernel (a project's virtual environment needs them too)"));
+        return tr("Python cannot import jupyter_client and ipykernel (a project's virtual environment needs them too)").into_bytes();
     }
     let programs = programs_text(&item.programs);
-    let text = if !row.command.is_null() {
-        crate::glib::g_strdup_printf(tr_static("Not found: %s"), programs)
+    if row.command.is_some() {
+        printf_s(&tr("Not found: %s"), &programs)
     } else {
-        crate::glib::g_strdup_printf(tr_static("Not found: %s (no install command known for this system)"), programs)
-    };
-    gffi::g_free(programs.cast());
-    text
+        printf_s(&tr("Not found: %s (no install command known for this system)"), &programs)
+    }
 }
 
-unsafe extern "C" fn on_copy_clicked(button: *mut gtk::GtkButton, data: *mut c_void) {
-    let st = data as *mut DiagTab;
-    let row = gobject::g_object_get_data(button.cast(), ROW_KEY.as_ptr());
-    if row.is_null() || row_of(row).command.is_null() {
-        return;
-    }
-    let command = row_of(row).command;
-    gdk::gdk_clipboard_set_text(gtk::gtk_widget_get_clipboard(button.cast()), command);
-    let text = crate::glib::g_strdup_printf(tr_static("Copied: %s"), command);
-    app_notice((*st).app, text, FALSE);
-    gffi::g_free(text.cast());
+fn bound_command(rw: &RowWidgets) -> Option<Vec<u8>> {
+    rw.row.borrow().as_ref().and_then(|r| r.imp().d.borrow().command.clone())
+}
+
+fn on_copy_clicked(tab: &DiagTab, rw: &RowWidgets) {
+    let Some(command) = bound_command(rw) else { return };
+    rw.copy.clipboard().set_text(&text(&command));
+    notice(tab.app, Some(&printf_s(&tr("Copied: %s"), &command)), false);
 }
 
 /// What to type in a new terminal of the workspace to run command on the
 /// machine checked: the command itself when the terminals open there, an ssh
-/// line from this computer; NULL when the terminals open on another machine
-unsafe fn typed_command(st: *mut DiagTab, command: *const c_char) -> *mut c_char {
-    let active = remote_get_active_machine((*st).app);
-    if gffi::g_strcmp0(if active.is_null() { null() } else { (*active).id }, (*st).machine_id) == 0 {
-        return gffi::g_strdup(command);
+/// line from this computer; None when the terminals open on another machine
+fn typed_command(tab: &DiagTab, command: &[u8]) -> Option<Vec<u8>> {
+    let active = active_machine_id(tab.app);
+    let machine_id = tab.st.borrow().machine_id.clone();
+    if active == machine_id {
+        return Some(command.to_vec());
     }
-    if !active.is_null() {
-        return null_mut();
+    if active.is_some() {
+        return None;
     }
-    let rm = remote_find_by_id((*st).app, (*st).machine_id);
-    if rm.is_null() {
-        return null_mut();
-    }
-    let target = remote_machine_target(rm);
+    let rm = find_machine_ref(tab.app, machine_id.as_deref()?)?;
     let mut s: Vec<u8> = b"ssh -t".to_vec();
-    if target.port > 0 && target.port != 22 {
-        s.extend_from_slice(format!(" -p {}", target.port).as_bytes());
+    if rm.port > 0 && rm.port != 22 {
+        s.extend_from_slice(format!(" -p {}", rm.port).as_bytes());
     }
-    if !target.identity_file.is_null() && *target.identity_file != 0 {
-        let q = crate::glib::take(g_shell_quote(target.identity_file)).unwrap_or_default();
+    if let Some(identity) = rm.identity_file_bytes().filter(|i| !i.is_empty()) {
         s.extend_from_slice(b" -i ");
-        s.extend_from_slice(&q);
+        s.extend_from_slice(&shell_quote(&identity));
     }
-    let dest = ssh_session_destination(&target);
-    let q_dest = crate::glib::take(g_shell_quote(dest)).unwrap_or_default();
-    let q_command = crate::glib::take(g_shell_quote(command)).unwrap_or_default();
+    // SAFETY: a machine of the store, its target used at once; the
+    // destination is a new string
+    let dest = unsafe {
+        let target = remote_machine_target(rm);
+        crate::glib::take(ssh_session_destination(&target)).unwrap_or_default()
+    };
     s.push(b' ');
-    s.extend_from_slice(&q_dest);
+    s.extend_from_slice(&shell_quote(&dest));
     s.push(b' ');
-    s.extend_from_slice(&q_command);
-    gffi::g_free(dest.cast());
-    crate::glib::strdup(&s)
+    s.extend_from_slice(&shell_quote(command));
+    Some(s)
 }
 
-unsafe extern "C" fn on_terminal_clicked(button: *mut gtk::GtkButton, data: *mut c_void) {
-    let st = data as *mut DiagTab;
-    let row = gobject::g_object_get_data(button.cast(), ROW_KEY.as_ptr());
-    if row.is_null() || row_of(row).command.is_null() {
-        return;
-    }
-    let text = typed_command(st, row_of(row).command);
+fn on_terminal_clicked(tab: &DiagTab, rw: &RowWidgets) {
+    let Some(command) = bound_command(rw) else { return };
+    let typed = typed_command(tab, &command);
     #[cfg(have_vte)]
-    if !text.is_null() {
-        terminal_open_typed((*st).app, crate::glib::cstr(text));
+    if let Some(typed) = typed {
+        // SAFETY: the application
+        unsafe { terminal_open_typed(tab.app, Some(&typed)) };
     }
-    gffi::g_free(text.cast());
+    #[cfg(not(have_vte))]
+    let _ = typed;
 }
 
-unsafe extern "C" fn on_more_clicked(button: *mut gtk::GtkButton, data: *mut c_void) {
-    let st = data as *mut DiagTab;
-    let row = gobject::g_object_get_data(button.cast(), ROW_KEY.as_ptr());
-    if row.is_null() {
-        return;
-    }
-    (*st).unfolded ^= 1u32 << row_of(row).section;
-    fill_store(st);
-}
-
-unsafe fn box_child(b: *mut Widget, key: &CStr) -> *mut Widget {
-    gobject::g_object_get_data(b.cast(), key.as_ptr()).cast()
+fn on_more_clicked(tab: &DiagTab, rw: &RowWidgets) {
+    let Some(section) = rw.row.borrow().as_ref().map(|r| r.imp().d.borrow().section) else { return };
+    tab.st.borrow_mut().unfolded ^= 1u32 << section;
+    fill_store(tab);
 }
 
 /// Row widget: [icon] feature / detail ... command [Copy]; a section title;
 /// or the fold button
-unsafe extern "C" fn on_setup(_f: *mut gtk::GtkSignalListItemFactory, li: *mut gtk::GtkListItem, data: *mut c_void) {
-    let b = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 8);
+fn on_setup(weak: &Weak<DiagTab>, li: &gtk::ListItem) {
+    let b = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     // One icon per state, the state's own shown
     const ICONS: [&CStr; 3] = [c"view-more", c"object-select", c"dialog-warning"];
-    const CLASSES: [&CStr; 3] = [c"diag-detail", c"diag-ok", c"diag-missing"];
-    for i in 0..ICONS.len() {
-        let icon = icon_image_new(ICONS[i].as_ptr());
-        gtk::gtk_widget_add_css_class(icon, CLASSES[i].as_ptr());
-        gtk::gtk_widget_set_valign(icon, gtk::GTK_ALIGN_CENTER);
-        gtk::gtk_box_append(b.cast(), icon);
-        gobject::g_object_set_data(b.cast(), ICONS[i].as_ptr(), icon.cast());
-    }
-    let texts = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
-    gtk::gtk_widget_set_hexpand(texts, TRUE);
-    let feature = gtk::gtk_label_new(null());
-    gtk::gtk_label_set_xalign(feature.cast(), 0.0);
-    gtk::gtk_label_set_ellipsize(feature.cast(), pango::PANGO_ELLIPSIZE_END);
-    gtk::gtk_box_append(texts.cast(), feature);
-    let detail = gtk::gtk_label_new(null());
-    gtk::gtk_widget_add_css_class(detail, c"diag-detail".as_ptr());
-    gtk::gtk_label_set_xalign(detail.cast(), 0.0);
-    gtk::gtk_label_set_ellipsize(detail.cast(), pango::PANGO_ELLIPSIZE_MIDDLE);
-    gtk::gtk_box_append(texts.cast(), detail);
-    gtk::gtk_box_append(b.cast(), texts);
-    let command = gtk::gtk_label_new(null());
-    gtk::gtk_widget_add_css_class(command, c"diag-command".as_ptr());
-    gtk::gtk_label_set_selectable(command.cast(), TRUE);
-    gtk::gtk_widget_set_focusable(command, FALSE);
-    gtk::gtk_label_set_ellipsize(command.cast(), pango::PANGO_ELLIPSIZE_END);
-    gtk::gtk_widget_set_valign(command, gtk::GTK_ALIGN_CENTER);
-    gtk::gtk_box_append(b.cast(), command);
-    let copy = gtk::gtk_button_new_with_label(tr_static("Copy"));
-    gtk::gtk_widget_set_tooltip_text(copy, tr_static("Copy the Install Command"));
-    gtk::gtk_widget_set_valign(copy, gtk::GTK_ALIGN_CENTER);
-    connect(copy.cast(), c"clicked", on_copy_clicked as ClickedHandler as *const (), data);
-    gtk::gtk_box_append(b.cast(), copy);
-    let term = gtk::gtk_button_new_with_label(tr_static("Open in Terminal"));
-    gtk::gtk_widget_set_valign(term, gtk::GTK_ALIGN_CENTER);
-    connect(term.cast(), c"clicked", on_terminal_clicked as ClickedHandler as *const (), data);
-    gtk::gtk_box_append(b.cast(), term);
-    gobject::g_object_set_data(b.cast(), c"terminal".as_ptr(), term.cast());
-    let more = gtk::gtk_button_new_with_label(c"".as_ptr());
-    gtk::gtk_button_set_has_frame(more.cast(), FALSE);
-    connect(more.cast(), c"clicked", on_more_clicked as ClickedHandler as *const (), data);
-    gtk::gtk_box_append(b.cast(), more);
-    gobject::g_object_set_data(b.cast(), c"feature".as_ptr(), feature.cast());
-    gobject::g_object_set_data(b.cast(), c"detail".as_ptr(), detail.cast());
-    gobject::g_object_set_data(b.cast(), c"command".as_ptr(), command.cast());
-    gobject::g_object_set_data(b.cast(), c"copy".as_ptr(), copy.cast());
-    gobject::g_object_set_data(b.cast(), c"more".as_ptr(), more.cast());
-    gtk::gtk_list_item_set_child(li, b);
+    const CLASSES: [&str; 3] = ["diag-detail", "diag-ok", "diag-missing"];
+    let icons: Vec<gtk::Widget> = ICONS
+        .iter()
+        .zip(CLASSES)
+        .map(|(name, class)| {
+            let icon = icon_image(name);
+            icon.add_css_class(class);
+            icon.set_valign(gtk::Align::Center);
+            b.append(&icon);
+            icon
+        })
+        .collect();
+    let texts = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    texts.set_hexpand(true);
+    let feature = gtk::Label::new(None);
+    feature.set_xalign(0.0);
+    feature.set_ellipsize(pango::EllipsizeMode::End);
+    texts.append(&feature);
+    let detail = gtk::Label::new(None);
+    detail.add_css_class("diag-detail");
+    detail.set_xalign(0.0);
+    detail.set_ellipsize(pango::EllipsizeMode::Middle);
+    texts.append(&detail);
+    b.append(&texts);
+    let command = gtk::Label::new(None);
+    command.add_css_class("diag-command");
+    command.set_selectable(true);
+    command.set_focusable(false);
+    command.set_ellipsize(pango::EllipsizeMode::End);
+    command.set_valign(gtk::Align::Center);
+    b.append(&command);
+    let copy = gtk::Button::with_label(&text(tr("Copy").to_bytes()));
+    copy.set_tooltip_text(Some(&text(tr("Copy the Install Command").to_bytes())));
+    copy.set_valign(gtk::Align::Center);
+    b.append(&copy);
+    let term = gtk::Button::with_label(&text(tr("Open in Terminal").to_bytes()));
+    term.set_valign(gtk::Align::Center);
+    b.append(&term);
+    let more = gtk::Button::with_label("");
+    more.set_has_frame(false);
+    b.append(&more);
+    let rw = Rc::new(RowWidgets {
+        icon_wait: icons[0].clone(),
+        icon_ok: icons[1].clone(),
+        icon_missing: icons[2].clone(),
+        feature,
+        detail,
+        command,
+        copy: copy.clone(),
+        term: term.clone(),
+        more: more.clone(),
+        row: RefCell::new(None),
+    });
+    let connect = |button: &gtk::Button, f: fn(&DiagTab, &RowWidgets)| {
+        let (weak, rw) = (weak.clone(), Rc::downgrade(&rw));
+        button.connect_clicked(move |_| {
+            if let (Some(tab), Some(rw)) = (weak.upgrade(), rw.upgrade()) {
+                f(&tab, &rw);
+            }
+        });
+    };
+    connect(&copy, on_copy_clicked);
+    connect(&term, on_terminal_clicked);
+    connect(&more, on_more_clicked);
+    set_rust_data(&b, ROW_WIDGETS_KEY, rw);
+    li.set_child(Some(&b));
 }
 
-unsafe extern "C" fn on_bind(_f: *mut gtk::GtkSignalListItemFactory, li: *mut gtk::GtkListItem, data: *mut c_void) {
-    let rowp = gtk::gtk_list_item_get_item(li);
-    let row = row_of(rowp.cast());
-    let b = gtk::gtk_list_item_get_child(li);
-    let icon_wait = box_child(b, c"view-more");
-    let icon_ok = box_child(b, c"object-select");
-    let icon_missing = box_child(b, c"dialog-warning");
-    let feature = box_child(b, c"feature");
-    let detail = box_child(b, c"detail");
-    let command = box_child(b, c"command");
-    let copy = box_child(b, c"copy");
-    let term = box_child(b, c"terminal");
-    let more = box_child(b, c"more");
+fn on_bind(tab: &DiagTab, li: &gtk::ListItem) {
+    let (Some(rowobj), Some(b)) = (li.item().and_downcast::<DiagRow>(), li.child()) else { return };
+    let Some(rw) = rust_data::<_, RowWidgets>(&b, ROW_WIDGETS_KEY) else { return };
+    rw.row.replace(Some(rowobj.clone()));
+    let row = rowobj.imp().d.borrow();
     let is_item = row.kind == RowKind::Item;
-    gtk::gtk_list_item_set_selectable(li, is_item as Gboolean);
-    gtk::gtk_list_item_set_activatable(li, FALSE);
-    let item = row.item;
-    let checked = is_item && (*item).checked;
-    gtk::gtk_widget_set_visible(icon_wait, (is_item && !(*item).checked) as Gboolean);
-    gtk::gtk_widget_set_visible(icon_ok, (checked && (*item).found.is_some()) as Gboolean);
-    gtk::gtk_widget_set_visible(icon_missing, (checked && (*item).found.is_none()) as Gboolean);
-    gtk::gtk_widget_set_visible(detail, is_item as Gboolean);
-    gtk::gtk_widget_set_visible(feature, (row.kind != RowKind::More) as Gboolean);
-    gtk::gtk_widget_set_visible(more, (row.kind == RowKind::More) as Gboolean);
-    let has_command = is_item && !row.command.is_null();
-    gtk::gtk_widget_set_visible(command, has_command as Gboolean);
-    gtk::gtk_widget_set_visible(copy, has_command as Gboolean);
-    gobject::g_object_set_data(copy.cast(), ROW_KEY.as_ptr(), rowp.cast());
-    #[cfg(have_vte)]
-    gtk::gtk_widget_set_visible(term, has_command as Gboolean);
-    #[cfg(not(have_vte))]
-    gtk::gtk_widget_set_visible(term, FALSE);
-    gobject::g_object_set_data(term.cast(), ROW_KEY.as_ptr(), rowp.cast());
-    gobject::g_object_set_data(more.cast(), ROW_KEY.as_ptr(), rowp.cast());
-    if has_command {
-        let typed = typed_command(data.cast(), row.command);
-        gtk::gtk_widget_set_sensitive(term, (!typed.is_null()) as Gboolean);
-        gtk::gtk_widget_set_tooltip_text(
-            term,
-            if !typed.is_null() {
-                tr_static("Type the Install Command in a New Terminal (Not Run)")
-            } else {
-                tr_static("The terminals of this workspace open on another machine")
-            },
-        );
-        gffi::g_free(typed.cast());
+    li.set_selectable(is_item);
+    li.set_activatable(false);
+    let item = row.item().filter(|_| is_item);
+    let checked = item.is_some_and(|it| it.checked);
+    rw.icon_wait.set_visible(item.is_some_and(|it| !it.checked));
+    rw.icon_ok.set_visible(checked && item.is_some_and(|it| it.found.is_some()));
+    rw.icon_missing.set_visible(checked && item.is_some_and(|it| it.found.is_none()));
+    rw.detail.set_visible(is_item);
+    rw.feature.set_visible(row.kind != RowKind::More);
+    rw.more.set_visible(row.kind == RowKind::More);
+    let has_command = is_item && row.command.is_some();
+    rw.command.set_visible(has_command);
+    rw.copy.set_visible(has_command);
+    rw.term.set_visible(cfg!(have_vte) && has_command);
+    if let Some(command) = row.command.as_deref().filter(|_| has_command) {
+        let typed = typed_command(tab, command);
+        rw.term.set_sensitive(typed.is_some());
+        let tip = if typed.is_some() {
+            tr("Type the Install Command in a New Terminal (Not Run)")
+        } else {
+            tr("The terminals of this workspace open on another machine")
+        };
+        rw.term.set_tooltip_text(Some(&text(tip.to_bytes())));
     }
-    gtk::gtk_widget_remove_css_class(feature, c"diag-section".as_ptr());
-    gtk::gtk_widget_remove_css_class(feature, c"diag-feature".as_ptr());
+    rw.feature.remove_css_class("diag-section");
+    rw.feature.remove_css_class("diag-feature");
     if row.kind == RowKind::Header {
-        gtk::gtk_widget_add_css_class(feature, c"diag-section".as_ptr());
-        gtk::gtk_label_set_text(feature.cast(), row.title);
+        rw.feature.add_css_class("diag-section");
+        rw.feature.set_text(&text(&row.title));
         return;
     }
     if row.kind == RowKind::More {
-        gtk::gtk_button_set_label(more.cast(), row.title);
+        rw.more.set_label(&text(&row.title));
         return;
     }
-    gtk::gtk_widget_add_css_class(feature, c"diag-feature".as_ptr());
-    gtk::gtk_label_set_text(
-        feature.cast(),
-        if (*item).section == SECTION_LANG_SERVERS { (*item).feature.as_ptr() } else { gettext_of((*item).feature.as_ptr()) },
-    );
-    let text = detail_text(row);
-    gtk::gtk_label_set_text(detail.cast(), text);
-    gtk::gtk_widget_set_tooltip_text(detail, text);
-    gffi::g_free(text.cast());
-    gtk::gtk_label_set_text(command.cast(), if !row.command.is_null() { row.command } else { c"".as_ptr() });
-    gtk::gtk_widget_set_tooltip_text(command, row.command);
+    let Some(item) = item else { return };
+    rw.feature.add_css_class("diag-feature");
+    let feature = if item.section == SECTION_LANG_SERVERS {
+        item.feature.clone()
+    } else {
+        tr_found(item.feature.to_bytes()).unwrap_or_else(|| item.feature.clone())
+    };
+    rw.feature.set_text(&text(feature.to_bytes()));
+    let detail = detail_text(&row, item);
+    rw.detail.set_text(&text(&detail));
+    rw.detail.set_tooltip_text(Some(&text(&detail)));
+    let command = row.command.as_deref().map(text);
+    rw.command.set_text(command.as_deref().unwrap_or(""));
+    rw.command.set_tooltip_text(command.as_deref());
 }
 
-fn section_title(section: c_int) -> *const c_char {
+fn section_title(section: c_int) -> &'static CStr {
     match section {
-        0 => tr_static("Connection"),
-        1 => tr_static("Built In"),
-        2 => tr_static("Programs"),
-        3 => tr_static("Compilers and Build Tools"),
-        4 => tr_static("Language Servers"),
-        _ => c"".as_ptr(),
+        0 => tr_static_cstr("Connection"),
+        1 => tr_static_cstr("Built In"),
+        2 => tr_static_cstr("Programs"),
+        3 => tr_static_cstr("Compilers and Build Tools"),
+        4 => tr_static_cstr("Language Servers"),
+        _ => c"",
     }
 }
 
 /// A check shown without unfolding its section: any but a missing language
 /// server or compiler that the folder's languages do not need
-unsafe fn item_shown(st: *mut DiagTab, item: &DiagItem) -> bool {
+fn item_shown(st: &TabState, item: &DiagItem) -> bool {
     if item.section != SECTION_LANG_SERVERS && item.section != SECTION_COMPILERS {
         return true;
     }
-    item.found.is_some()
-        || !item.checked
-        || (!(*st).relevant.is_null() && gffi::g_hash_table_contains((*st).relevant, item.id.as_ptr().cast()) != 0)
+    item.found.is_some() || !item.checked || st.relevant.as_ref().is_some_and(|r| r.contains(item.id.to_bytes()))
 }
 
 /// The fold of a section: "Show 3 other languages" / "Hide the other tools"
-unsafe fn fold_text(section: c_int, unfolded: bool, hidden: c_uint) -> *mut c_char {
+fn fold_text(section: c_int, unfolded: bool, hidden: u32) -> Vec<u8> {
     if section == SECTION_COMPILERS {
         return if unfolded {
-            gffi::g_strdup(tr_static("Hide the other tools"))
+            tr("Hide the other tools").into_bytes()
         } else {
-            crate::glib::g_strdup_printf(ntr("Show %u other tool", "Show %u other tools", hidden as u64).as_ptr(), hidden)
+            printf_u(&ntr("Show %u other tool", "Show %u other tools", hidden as u64), &[hidden])
         };
     }
     if unfolded {
-        gffi::g_strdup(tr_static("Hide the other languages"))
+        tr("Hide the other languages").into_bytes()
     } else {
-        crate::glib::g_strdup_printf(ntr("Show %u other language", "Show %u other languages", hidden as u64).as_ptr(), hidden)
+        printf_u(&ntr("Show %u other language", "Show %u other languages", hidden as u64), &[hidden])
     }
 }
 
-unsafe fn select_row(st: *mut DiagTab) {
-    if (*st).select_id.is_null() {
-        return;
-    }
-    let model: *mut gio::GListModel = (*st).store.cast();
-    let n = gio::g_list_model_get_n_items(model);
-    for i in 0..n {
-        let row = gio::g_list_model_get_item(model, i);
-        let r = row_of(row.cast());
-        let matched = !r.item.is_null() && gffi::g_strcmp0((*r.item).id.as_ptr(), (*st).select_id) == 0;
-        gobject::g_object_unref(row.cast());
+fn select_row(tab: &DiagTab) {
+    let Some(select_id) = tab.st.borrow().select_id.clone() else { return };
+    for i in 0..tab.store.n_items() {
+        let matched = tab
+            .store
+            .item(i)
+            .and_downcast::<DiagRow>()
+            .is_some_and(|r| r.imp().d.borrow().item().is_some_and(|it| it.id.to_bytes() == select_id));
         if matched {
-            gtk::gtk_list_view_scroll_to((*st).list.cast(), i, gtk::GTK_LIST_SCROLL_SELECT | gtk::GTK_LIST_SCROLL_FOCUS,
-                                         null_mut());
-            gffi::g_free((*st).select_id.cast());
-            (*st).select_id = null_mut();
+            tab.st.borrow_mut().select_id = None;
+            tab.list.scroll_to(i, gtk::ListScrollFlags::SELECT | gtk::ListScrollFlags::FOCUS, None);
             return;
         }
     }
 }
 
-unsafe fn append(st: *mut DiagTab, row: *mut gobject::GObject) {
-    gio::g_list_store_append((*st).store, row.cast());
-    gobject::g_object_unref(row.cast());
-}
-
-/// The rows of st->items: sections in order, the other language servers and
+/// The rows of the items: sections in order, the other language servers and
 /// compilers folded
-unsafe fn fill_store(st: *mut DiagTab) {
-    gio::g_list_store_remove_all((*st).store);
-    // The rows point into the items, kept until the rows are removed
-    let Some(items) = (*st).items.as_ref() else { return };
-    // A folded check to select is unfolded to be seen
-    let wanted = crate::glib::cstr((*st).select_id).and_then(|id| diagnostics_find(items, id));
-    if let Some(wanted) = wanted.filter(|w| !item_shown(st, w)) {
-        (*st).unfolded |= 1u32 << wanted.section;
-    }
-    for section in SECTION_CONNECTION..=SECTION_LANG_SERVERS {
-        let mut titled = false;
-        let mut hidden: c_uint = 0;
-        for item in items {
-            if item.section != section {
-                continue;
+fn fill_store(tab: &DiagTab) {
+    tab.store.remove_all();
+    let rows = {
+        let mut st = tab.st.borrow_mut();
+        let Some(items) = st.items.clone() else { return };
+        // A folded check to select is unfolded to be seen
+        let wanted = st.select_id.as_deref().and_then(|id| diagnostics_find(&items, id));
+        if let Some(section) = wanted.filter(|w| !item_shown(&st, w)).map(|w| w.section) {
+            st.unfolded |= 1u32 << section;
+        }
+        let family = st.family;
+        let item_row = |i: usize| row_new(RowKind::Item, b"", Some((items.clone(), i)), family);
+        let mut rows: Vec<DiagRow> = Vec::new();
+        for section in SECTION_CONNECTION..=SECTION_LANG_SERVERS {
+            let header = || row_new(RowKind::Header, section_title(section).to_bytes(), None, family);
+            let mut titled = false;
+            let mut hidden: u32 = 0;
+            for (i, item) in items.iter().enumerate() {
+                if item.section != section {
+                    continue;
+                }
+                if !item_shown(&st, item) {
+                    hidden += 1;
+                    continue;
+                }
+                if !titled {
+                    rows.push(header());
+                    titled = true;
+                }
+                rows.push(item_row(i));
             }
-            if !item_shown(st, item) {
-                hidden += 1;
+            if hidden == 0 {
                 continue;
             }
             if !titled {
-                append(st, row_new(RowKind::Header, section_title(section), null_mut(), (*st).family));
-                titled = true;
+                rows.push(header());
             }
-            append(st, row_new(RowKind::Item, null(), std::ptr::from_ref(item).cast_mut(), (*st).family));
-        }
-        if hidden == 0 {
-            continue;
-        }
-        if !titled {
-            append(st, row_new(RowKind::Header, section_title(section), null_mut(), (*st).family));
-        }
-        let unfolded = (*st).unfolded & (1u32 << section) != 0;
-        let text = fold_text(section, unfolded, hidden);
-        let more = row_new(RowKind::More, text, null_mut(), (*st).family);
-        row_of(more.cast()).section = section;
-        gffi::g_free(text.cast());
-        append(st, more);
-        if !unfolded {
-            continue;
-        }
-        for item in items {
-            if item.section != section || item_shown(st, item) {
+            let unfolded = st.unfolded & (1u32 << section) != 0;
+            let more = row_new(RowKind::More, &fold_text(section, unfolded, hidden), None, family);
+            more.imp().d.borrow_mut().section = section;
+            rows.push(more);
+            if !unfolded {
                 continue;
             }
-            append(st, row_new(RowKind::Item, null(), std::ptr::from_ref(item).cast_mut(), (*st).family));
+            for (i, item) in items.iter().enumerate() {
+                if item.section == section && !item_shown(&st, item) {
+                    rows.push(item_row(i));
+                }
+            }
         }
-    }
-    select_row(st);
+        rows
+    };
+    tab.store.extend_from_slice(&rows);
+    select_row(tab);
 }
 
 // --- Checks, in a worker thread ---
 
-struct CheckJob {
-    page: *mut Widget, // owned ref
-    generation: c_uint,
-    config_ini: *mut c_char, // lsp.ini
-    folder: *mut c_char,     // folder whose languages come first, or NULL
-    items: Vec<DiagItem>,    // result
-    relevant: *mut gffi::GHashTable,
-    family: c_int,
-    os_name: *mut c_char,
-}
-
-unsafe extern "C" fn job_free(data: *mut c_void) {
-    let job = Box::from_raw(data as *mut CheckJob);
-    if !job.page.is_null() {
-        gobject::g_object_unref(job.page.cast());
-    }
-    gffi::g_free(job.config_ini.cast());
-    gffi::g_free(job.folder.cast());
-    if !job.relevant.is_null() {
-        gffi::g_hash_table_unref(job.relevant);
-    }
-    gffi::g_free(job.os_name.cast());
-}
-
 /// The language servers of every language (the C family once)
-unsafe fn add_lang_servers(items: &mut Vec<DiagItem>, ini: *const c_char) {
+fn add_lang_servers(items: &mut Vec<DiagItem>, ini: &[u8]) {
     for lang in CODE_LANG_NONE + 1..=CODE_LANG_LAST {
         if code_lang_family(lang) == CODE_LANG_C && lang != CODE_LANG_C {
             continue;
         }
         let Some(key) = lsp_config_key(lang) else { continue };
-        let commands = lsp_config_command_lines(lang, crate::glib::cstr(ini)).unwrap_or_default();
+        let commands = lsp_config_command_lines(lang, Some(ini)).unwrap_or_default();
         diagnostics_add_lang_server(items, key.to_bytes(), code_lang_name(lang), &commands);
     }
 }
 
 /// Ids of the language servers and compilers of the languages of dir's files
 /// (dir and its subfolders, a bounded number of entries)
-unsafe fn folder_languages(dir: *const c_char) -> *mut gffi::GHashTable {
-    let ids = gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free), None);
-    if dir.is_null() {
-        return ids;
-    }
-    let dirs = gffi::g_ptr_array_new_with_free_func(Some(gffi::g_free));
-    gffi::g_ptr_array_add(dirs, gffi::g_strdup(dir).cast());
-    let mut seen: c_uint = 0;
-    let mut d: c_uint = 0;
-    while d < (*dirs).len && seen < LANG_SCAN_MAX {
-        let gd = gffi::g_dir_open(*(*dirs).pdata.add(d as usize) as *const c_char, 0, null_mut());
-        if gd.is_null() {
+fn folder_languages(dir: Option<&[u8]>) -> HashSet<Vec<u8>> {
+    let mut ids = HashSet::new();
+    let Some(dir) = dir else { return ids };
+    let mut dirs: Vec<std::path::PathBuf> = vec![crate::glib::path_from_bytes(dir)];
+    let mut seen: u32 = 0;
+    let mut d = 0;
+    while d < dirs.len() && seen < LANG_SCAN_MAX {
+        let Ok(entries) = std::fs::read_dir(&dirs[d]) else {
             d += 1;
             continue;
-        }
-        loop {
+        };
+        for entry in entries {
             if seen >= LANG_SCAN_MAX {
                 break;
             }
-            let name = gffi::g_dir_read_name(gd);
-            if name.is_null() {
-                break;
-            }
+            let Ok(entry) = entry else { break };
             seen += 1;
-            if *name == b'.' as c_char {
+            let file_name = entry.file_name();
+            let name = path_bytes(std::path::Path::new(&file_name)).into_owned();
+            if name.first() == Some(&b'.') {
                 continue;
             }
             if d == 0 {
-                let path = gffi::g_build_filename(dir, name, null::<c_char>());
-                if gffi::g_file_test(path, gffi::G_FILE_TEST_IS_DIR) != 0 {
-                    gffi::g_ptr_array_add(dirs, path.cast());
+                let path = dirs[0].join(&file_name);
+                if path.is_dir() {
+                    dirs.push(path);
                     continue;
                 }
-                gffi::g_free(path.cast());
             }
-            let lang = code_lang_family(code_lang_from_name(crate::glib::cstr(name).unwrap_or_default()));
+            let lang = code_lang_family(code_lang_from_name(&name));
             let key = if lang != CODE_LANG_NONE { lsp_config_key(lang) } else { None };
             if let Some(key) = key {
-                gffi::g_hash_table_add(ids, gffi::g_strconcat(c"lsp-".as_ptr(), key.as_ptr(), null::<c_char>()).cast());
+                ids.insert([&b"lsp-"[..], key.to_bytes()].concat());
             }
-            if let Some(tool) = diagnostics_build_tool_of(CStr::from_ptr(name).to_bytes()) {
-                gffi::g_hash_table_add(ids, gffi::g_strdup(tool.as_ptr()).cast());
+            if let Some(tool) = diagnostics_build_tool_of(&name) {
+                ids.insert(tool.to_bytes().to_vec());
             }
         }
-        gffi::g_dir_close(gd);
         d += 1;
     }
-    gffi::g_ptr_array_unref(dirs);
     ids
 }
 
-unsafe extern "C" fn check_thread(task: *mut gio::GTask, _source: *mut gobject::GObject, data: *mut c_void,
-                                  _cancel: *mut gio::GCancellable) {
-    let job = data as *mut CheckJob;
-    (*job).items = diagnostics_items(false);
-    add_lang_servers(&mut (*job).items, (*job).config_ini);
-    diagnostics_check_local(&mut (*job).items);
-    (*job).relevant = folder_languages((*job).folder);
-    (*job).family = diagnostics_local_family();
-    let mut text: *mut c_char = null_mut();
-    if gffi::g_file_get_contents(c"/etc/os-release".as_ptr(), (&mut text as *mut *mut c_char).cast(), null_mut(), null_mut()) != 0
-        || gffi::g_file_get_contents(c"/usr/lib/os-release".as_ptr(), (&mut text as *mut *mut c_char).cast(), null_mut(), null_mut()) != 0
-    {
-        (*job).os_name = diagnostics_os_name(CStr::from_ptr(text).to_bytes()).map_or(null_mut(), |n| crate::glib::strdup(&n));
-    }
-    gffi::g_free(text.cast());
-    gio::g_task_return_boolean(task, TRUE);
+/// The result of the checks of this computer
+struct LocalChecks {
+    items: Vec<DiagItem>,
+    relevant: HashSet<Vec<u8>>,
+    family: c_int,
+    os_name: Option<Vec<u8>>,
 }
 
-fn family_name(family: c_int) -> *const c_char {
+fn check_local(config_ini: &[u8], folder: Option<&[u8]>) -> LocalChecks {
+    let mut items = diagnostics_items(false);
+    add_lang_servers(&mut items, config_ini);
+    diagnostics_check_local(&mut items);
+    let relevant = folder_languages(folder);
+    let family = diagnostics_local_family();
+    let os_release = std::fs::read("/etc/os-release").or_else(|_| std::fs::read("/usr/lib/os-release"));
+    let os_name = os_release.ok().and_then(|text| diagnostics_os_name(crate::glib::until_nul(&text)));
+    LocalChecks { items, relevant, family, os_name }
+}
+
+fn family_name(family: c_int) -> Option<&'static str> {
     match family {
-        FAMILY_APT => c"apt".as_ptr(),
-        FAMILY_DNF => c"dnf".as_ptr(),
-        FAMILY_PACMAN => c"pacman".as_ptr(),
-        FAMILY_ZYPPER => c"zypper".as_ptr(),
-        FAMILY_APK => c"apk".as_ptr(),
-        FAMILY_BREW => c"Homebrew".as_ptr(),
-        _ => null(),
+        FAMILY_APT => Some("apt"),
+        FAMILY_DNF => Some("dnf"),
+        FAMILY_PACMAN => Some("pacman"),
+        FAMILY_ZYPPER => Some("zypper"),
+        FAMILY_APK => Some("apk"),
+        FAMILY_BREW => Some("Homebrew"),
+        _ => None,
     }
 }
 
-unsafe fn set_info(st: *mut DiagTab, text: *const c_char) {
-    gtk::gtk_label_set_text((*st).info.cast(), text);
-    gtk::gtk_widget_set_tooltip_text((*st).info, text);
+fn set_info(tab: &DiagTab, info: &[u8]) {
+    let info = text(info);
+    tab.info.set_text(&info);
+    tab.info.set_tooltip_text(Some(&info));
 }
 
 /// Header: "Ubuntu 24.04 LTS · apt · 3 missing"
-unsafe fn show_info(st: *mut DiagTab, os_name: *const c_char) {
-    let mut missing: c_uint = 0;
-    for item in (*st).items.iter().flatten() {
-        if item.found.is_none() && item_shown(st, item) {
-            missing += 1;
+fn show_info(tab: &DiagTab, os_name: Option<&[u8]>) {
+    let s = {
+        let st = tab.st.borrow();
+        let missing =
+            st.items.iter().flat_map(|v| v.iter()).filter(|it| it.found.is_none() && item_shown(&st, it)).count() as u32;
+        let mut s: Vec<u8> = match os_name {
+            Some(n) => n.to_vec(),
+            None if st.machine_id.is_none() => tr("This computer").into_bytes(),
+            None => tr("unknown system").into_bytes(),
+        };
+        if let Some(manager) = family_name(st.family) {
+            s.extend_from_slice(" · ".as_bytes());
+            s.extend_from_slice(manager.as_bytes());
         }
-    }
-    let first = if !os_name.is_null() {
-        os_name
-    } else if (*st).machine_id.is_null() {
-        tr_static("This computer")
-    } else {
-        tr_static("unknown system")
-    };
-    let mut s: Vec<u8> = CStr::from_ptr(first).to_bytes().to_vec();
-    let manager = family_name((*st).family);
-    if !manager.is_null() {
         s.extend_from_slice(" · ".as_bytes());
-        s.extend_from_slice(CStr::from_ptr(manager).to_bytes());
-    }
-    s.extend_from_slice(" · ".as_bytes());
-    if missing == 0 {
-        s.extend_from_slice(CStr::from_ptr(tr_static("nothing missing")).to_bytes());
-    } else {
-        s.extend_from_slice(&crate::glib::printf_u(&ntr("%u missing", "%u missing", missing as u64), &[missing]));
-    }
-    let text = crate::glib::cstring(&s);
-    set_info(st, text.as_ptr());
+        if missing == 0 {
+            s.extend_from_slice(tr("nothing missing").to_bytes());
+        } else {
+            s.extend_from_slice(&printf_u(&ntr("%u missing", "%u missing", missing as u64), &[missing]));
+        }
+        s
+    };
+    set_info(tab, &s);
 }
 
-/// Show the results of the checks (the tab takes items and relevant)
-unsafe fn show_results(st: *mut DiagTab, items: Vec<DiagItem>, relevant: *mut gffi::GHashTable, family: c_int,
-                       os_name: *const c_char) {
-    (*st).busy = false;
-    gio::g_list_store_remove_all((*st).store); // the rows point into the old items
-    (*st).items = Some(items);
-    if !(*st).relevant.is_null() {
-        gffi::g_hash_table_unref((*st).relevant);
+/// Show the results of the checks
+fn show_results(tab: &DiagTab, items: Vec<DiagItem>, relevant: Option<HashSet<Vec<u8>>>, family: c_int,
+                os_name: Option<&[u8]>) {
+    tab.store.remove_all();
+    {
+        let mut st = tab.st.borrow_mut();
+        st.busy = false;
+        st.items = Some(Rc::new(items));
+        st.relevant = relevant;
+        st.family = family;
     }
-    (*st).relevant = relevant;
-    (*st).family = family;
-    fill_store(st);
-    show_info(st, os_name);
+    fill_store(tab);
+    show_info(tab, os_name);
 }
 
-unsafe extern "C" fn on_checked(_source: *mut gobject::GObject, res: *mut gio::GAsyncResult, _data: *mut c_void) {
-    let job = gio::g_task_get_task_data(res.cast()) as *mut CheckJob;
-    let st = gobject::g_object_get_data((*job).page.cast(), PAGE_KEY.as_ptr()) as *mut DiagTab;
-    if st.is_null() || (*job).generation != (*st).generation {
-        return;
-    }
+fn on_checked(tab: &DiagTab, mut r: LocalChecks) {
     // With libssh the ssh program is not used: not missing
-    let ssh = diagnostics_find_mut(&mut (*job).items, b"ssh");
+    let ssh = diagnostics_find_mut(&mut r.items, b"ssh");
     if let Some(ssh) = ssh.filter(|s| s.found.is_none() && ssh_session_transport() == TRANSPORT_LIBSSH) {
-        ssh.found = Some(CStr::from_ptr(tr_static("Not needed: remote machines use the built-in libssh")).to_owned());
+        ssh.found = Some(tr("Not needed: remote machines use the built-in libssh"));
     }
-    let items = std::mem::take(&mut (*job).items);
-    let relevant = std::mem::replace(&mut (*job).relevant, null_mut());
-    show_results(st, items, relevant, (*job).family, (*job).os_name);
+    show_results(tab, r.items, Some(r.relevant), r.family, r.os_name.as_deref());
 }
 
 // --- Checks of a remote machine: one command over its shared connection ---
 
-fn transport_short(transport: c_int) -> *const c_char {
+fn transport_short(transport: c_int) -> Vec<u8> {
     match transport {
-        TRANSPORT_LIBSSH => c"libssh".as_ptr(),
-        TRANSPORT_OPENSSH_MUX => tr_static("OpenSSH (shared)"),
-        TRANSPORT_OPENSSH => c"OpenSSH".as_ptr(),
-        _ => c"OpenSSH".as_ptr(),
+        TRANSPORT_LIBSSH => b"libssh".to_vec(),
+        TRANSPORT_OPENSSH_MUX => tr("OpenSSH (shared)").into_bytes(),
+        TRANSPORT_OPENSSH => b"OpenSSH".to_vec(),
+        _ => b"OpenSSH".to_vec(),
     }
 }
 
-fn transport_detail(transport: c_int) -> *const c_char {
+fn transport_detail(transport: c_int) -> Vec<u8> {
     match transport {
-        TRANSPORT_LIBSSH => tr_static("libssh (shared connection)"),
-        TRANSPORT_OPENSSH_MUX => tr_static("OpenSSH (shared master connection)"),
-        _ => tr_static("OpenSSH (separate connections)"),
+        TRANSPORT_LIBSSH => tr("libssh (shared connection)").into_bytes(),
+        TRANSPORT_OPENSSH_MUX => tr("OpenSSH (shared master connection)").into_bytes(),
+        _ => tr("OpenSSH (separate connections)").into_bytes(),
     }
 }
 
-unsafe fn add_transport_item(items: &mut Vec<DiagItem>, transport: c_int) {
-    diagnostics_add_info(items, SECTION_CONNECTION, b"ssh-transport", N_(c"SSH transport"),
-                         CStr::from_ptr(transport_detail(transport)).to_bytes());
+fn add_transport_item(items: &mut Vec<DiagItem>, transport: c_int) {
+    diagnostics_add_info(items, SECTION_CONNECTION, b"ssh-transport", N_(c"SSH transport"), &transport_detail(transport));
 }
 
 struct RemoteJob {
-    page: *mut Widget, // owned ref
-    generation: c_uint,
+    tab: Weak<DiagTab>,
+    generation: u32,
     items: Vec<DiagItem>,
-    name: *mut c_char, // the machine's name
+    name: Vec<u8>, // the machine's name
     transport: c_int,
 }
 
-unsafe fn remote_job_free(job: *mut RemoteJob) {
-    let job = Box::from_raw(job);
-    if !job.page.is_null() {
-        gobject::g_object_unref(job.page.cast());
-    }
-    gffi::g_free(job.name.cast());
-}
-
+/// The reply of the checks' command (an SshExecFunc)
 unsafe extern "C" fn on_remote_checked(_status: c_int, out: *const c_char, err: *const c_char, error: *const c_void,
                                        data: *mut c_void) {
-    let job = data as *mut RemoteJob;
-    let st = gobject::g_object_get_data((*job).page.cast(), PAGE_KEY.as_ptr()) as *mut DiagTab;
-    if st.is_null() || (*job).generation != (*st).generation || gio::g_cancellable_is_cancelled((*st).cancel) != 0 {
-        remote_job_free(job);
+    let job = Box::from_raw(data as *mut RemoteJob);
+    let out = crate::glib::cstr(out);
+    let reason = if !error.is_null() {
+        crate::glib::cstr((*(error as *const glib::ffi::GError)).message).map(<[u8]>::to_vec)
+    } else {
+        crate::glib::cstr(err).filter(|e| !e.is_empty()).map(<[u8]>::to_vec)
+    };
+    remote_checked(*job, out, reason);
+}
+
+fn remote_checked(mut job: RemoteJob, out: Option<&[u8]>, reason: Option<Vec<u8>>) {
+    let Some(tab) = job.tab.upgrade() else { return };
+    if job.generation != tab.st.borrow().generation || tab.cancel.is_cancelled() {
         return;
     }
-    if out.is_null() || gffi::g_strstr_len(out, -1, c"@@end".as_ptr()).is_null() {
+    let Some(out) = out.filter(|o| o.windows(5).any(|w| w == b"@@end")) else {
         let mut info_items = Vec::new();
-        add_transport_item(&mut info_items, (*job).transport);
-        show_results(st, info_items, null_mut(), FAMILY_UNKNOWN, null());
-        let reason = if !error.is_null() {
-            (*(error as *const gffi::GError)).message as *const c_char
-        } else if !err.is_null() && *err != 0 {
-            err
-        } else {
-            tr_static("no reply")
-        };
-        let why = gffi::g_strchomp(gffi::g_strchug(gffi::g_strdup(reason)));
-        let text = crate::glib::g_strdup_printf(tr_static("Cannot check %1$s: %2$s"), (*job).name, why);
-        set_info(st, text);
-        gffi::g_free(text.cast());
-        gffi::g_free(why.cast());
-        remote_job_free(job);
+        add_transport_item(&mut info_items, job.transport);
+        show_results(&tab, info_items, None, FAMILY_UNKNOWN, None);
+        let reason = reason.unwrap_or_else(|| tr("no reply").into_bytes());
+        set_info(&tab, &printf_strs(&tr("Cannot check %1$s: %2$s"), &[&job.name, strip(&reason)]));
         return;
-    }
-    let os_release = diagnostics_remote_apply(&mut (*job).items, CStr::from_ptr(out).to_bytes());
-    let os_name = os_release.as_deref().and_then(diagnostics_os_name).map(|n| crate::glib::cstring(&n));
-    let shown = crate::glib::g_strdup_printf(
-        c"%s · %s · %s".as_ptr(),
-        (*job).name,
-        transport_short((*job).transport),
-        os_name.as_ref().map_or(tr_static("unknown system"), |n| n.as_ptr()),
-    );
-    let items = std::mem::take(&mut (*job).items);
-    show_results(st, items, null_mut(), diagnostics_family(os_release.as_deref().unwrap_or_default()), shown);
-    gffi::g_free(shown.cast());
-    remote_job_free(job);
+    };
+    let os_release = diagnostics_remote_apply(&mut job.items, out);
+    let os_name = os_release.as_deref().and_then(diagnostics_os_name);
+    let unknown = tr("unknown system");
+    let transport = transport_short(job.transport);
+    let shown = printf_strs(c"%s · %s · %s", &[&job.name, &transport, os_name.as_deref().unwrap_or(unknown.to_bytes())]);
+    let family = diagnostics_family(os_release.as_deref().unwrap_or_default());
+    show_results(&tab, std::mem::take(&mut job.items), None, family, Some(&shown));
+}
+
+fn config_ini() -> Vec<u8> {
+    path_bytes(&crate::core::app_paths::app_config_path().join("lsp.ini")).into_owned()
 }
 
 /// Check rm: the items with the language servers, the command sent
-unsafe fn run_remote_checks(st: *mut DiagTab, rm: *mut RemoteMachine) {
-    let name = if !(*rm).name.is_null() && *(*rm).name != 0 { (*rm).name } else { (*rm).host };
-    let target: SshTarget = remote_machine_target(rm);
+fn run_remote_checks(tab: &Rc<DiagTab>, rm: &RemoteMachine) {
+    let name = machine_name(rm);
     let transport = ssh_session_transport();
-    if (*rm).is_connected == 0 {
+    if rm.is_connected == 0 {
         let mut info_items = Vec::new();
         add_transport_item(&mut info_items, transport);
-        show_results(st, info_items, null_mut(), FAMILY_UNKNOWN, null());
-        let text = crate::glib::g_strdup_printf(
-            tr_static("%s is not connected: connect to it in the remote view, then Check Again"),
-            name,
-        );
-        set_info(st, text);
-        gffi::g_free(text.cast());
+        show_results(tab, info_items, None, FAMILY_UNKNOWN, None);
+        set_info(tab, &printf_s(&tr("%s is not connected: connect to it in the remote view, then Check Again"), &name));
         return;
     }
-    let job = Box::into_raw(Box::new(RemoteJob {
-        page: gobject::g_object_ref((*st).page.cast()).cast(),
-        generation: (*st).generation,
-        items: diagnostics_items(true),
-        name: gffi::g_strdup(name),
-        transport,
-    }));
-    add_transport_item(&mut (*job).items, transport);
-    let dir = crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_config_path()));
-    let ini = gffi::g_build_filename(dir, c"lsp.ini".as_ptr(), null::<c_char>());
-    add_lang_servers(&mut (*job).items, ini);
-    gffi::g_free(ini.cast());
-    gffi::g_free(dir.cast());
-    let command = crate::glib::cstring(&diagnostics_remote_command(&(*job).items));
-    ssh_exec_async(&target, command.as_ptr(), null(), (*st).cancel.cast(), Some(on_remote_checked), job.cast());
+    let mut items = diagnostics_items(true);
+    add_transport_item(&mut items, transport);
+    add_lang_servers(&mut items, &config_ini());
+    let command = crate::glib::cstring(&diagnostics_remote_command(&items));
+    let generation = tab.st.borrow().generation;
+    let job = Box::new(RemoteJob { tab: Rc::downgrade(tab), generation, items, name, transport });
+    // SAFETY: a machine of the store, its target used at once; the job is
+    // given to the callback, called once
+    unsafe {
+        let target = remote_machine_target(rm);
+        ssh_exec_async(&target, command.as_ptr(), std::ptr::null(), tab.cancel.as_ptr().cast(), Some(on_remote_checked),
+                       Box::into_raw(job).cast());
+    }
 }
 
-unsafe fn run_checks(st: *mut DiagTab) {
-    (*st).generation = (*st).generation.wrapping_add(1);
-    (*st).busy = true;
-    gtk::gtk_label_set_text((*st).info.cast(), tr_static("Checking…"));
-    let rm = if !(*st).machine_id.is_null() { remote_find_by_id((*st).app, (*st).machine_id) } else { null_mut() };
-    if !rm.is_null() {
-        run_remote_checks(st, rm);
-        return;
-    }
-    let dir = crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_config_path()));
-    let config_ini = gffi::g_build_filename(dir, c"lsp.ini".as_ptr(), null::<c_char>());
-    gffi::g_free(dir.cast());
-    let base = (*(*st).app).base_dir;
-    let folder = if !base.is_null() && gffi::g_path_is_absolute(base) != 0 && !vfs_is_remote(crate::glib::cstr(base).unwrap_or_default()) {
-        gffi::g_strdup(base)
-    } else {
-        null_mut()
+fn run_checks(tab: &Rc<DiagTab>) {
+    let (generation, machine_id) = {
+        let mut st = tab.st.borrow_mut();
+        st.generation = st.generation.wrapping_add(1);
+        st.busy = true;
+        (st.generation, st.machine_id.clone())
     };
-    let job = Box::into_raw(Box::new(CheckJob {
-        page: gobject::g_object_ref((*st).page.cast()).cast(),
-        generation: (*st).generation,
-        config_ini,
-        folder,
-        items: Vec::new(),
-        relevant: null_mut(),
-        family: FAMILY_UNKNOWN,
-        os_name: null_mut(),
-    }));
-    let task = gio::g_task_new(null_mut(), null_mut(), Some(on_checked), null_mut());
-    gio::g_task_set_task_data(task, job.cast(), Some(job_free));
-    gio::g_task_run_in_thread(task, Some(check_thread));
-    gobject::g_object_unref(task.cast());
-}
-
-unsafe extern "C" fn on_refresh_clicked(_button: *mut gtk::GtkButton, data: *mut c_void) {
-    let st = data as *mut DiagTab;
-    fill_machines(st);
-    if !(*st).busy || !(*st).machine_id.is_null() {
-        run_checks(st); // a reply that does not come is dropped
-    }
-}
-
-unsafe extern "C" fn on_machine_selected(dropdown: *mut gobject::GObject, _pspec: *mut gobject::GParamSpec,
-                                         data: *mut c_void) {
-    let st = data as *mut DiagTab;
-    let i = gtk::gtk_drop_down_get_selected(dropdown.cast());
-    let ids = (*st).machine_ids;
-    let id: *const c_char = if i > 0 && i - 1 < (*ids).len {
-        *(*ids).pdata.add((i - 1) as usize) as *const c_char
-    } else {
-        null()
-    };
-    if gffi::g_strcmp0(id, (*st).machine_id) == 0 {
+    tab.info.set_text(&text(tr("Checking…").to_bytes()));
+    if let Some(rm) = machine_id.and_then(|id| find_machine_ref(tab.app, &id)) {
+        run_remote_checks(tab, rm);
         return;
     }
-    gffi::g_free((*st).machine_id.cast());
-    (*st).machine_id = gffi::g_strdup(id);
-    run_checks(st);
+    let config_ini = config_ini();
+    // SAFETY: the application
+    let base = unsafe { crate::glib::cstr((*tab.app).base_dir) }.map(<[u8]>::to_vec);
+    let folder = base.filter(|b| crate::glib::path_is_absolute(b) && !vfs_is_remote(b));
+    let weak = Rc::downgrade(tab);
+    let handle = gio::spawn_blocking(move || check_local(&config_ini, folder.as_deref()));
+    glib::spawn_future_local(async move {
+        let Ok(r) = handle.await else { return };
+        let Some(tab) = weak.upgrade() else { return };
+        if tab.st.borrow().generation != generation {
+            return;
+        }
+        on_checked(&tab, r);
+    });
+}
+
+fn on_refresh_clicked(tab: &Rc<DiagTab>) {
+    fill_machines(tab);
+    let (busy, remote) = {
+        let st = tab.st.borrow();
+        (st.busy, st.machine_id.is_some())
+    };
+    if !busy || remote {
+        run_checks(tab); // a reply that does not come is dropped
+    }
+}
+
+fn on_machine_selected(tab: &Rc<DiagTab>) {
+    let i = tab.machines.selected();
+    {
+        let mut st = tab.st.borrow_mut();
+        let id = if i > 0 { st.machine_ids.get(i as usize - 1).cloned() } else { None };
+        if id == st.machine_id {
+            return;
+        }
+        st.machine_id = id;
+    }
+    run_checks(tab);
 }
 
 /// The machines of the dropdown again (the list may have changed); the one
 /// checked stays selected, or this computer when it is gone
-unsafe fn fill_machines(st: *mut DiagTab) {
-    let names = gtk::gtk_string_list_new(null());
-    gtk::gtk_string_list_append(names, tr_static("This computer"));
-    gffi::g_ptr_array_set_size((*st).machine_ids, 0);
-    let mut selected: c_uint = 0;
-    let mut l = remote_machine_list((*st).app);
-    while !l.is_null() {
-        let rm = (*l).data as *mut RemoteMachine;
-        gtk::gtk_string_list_append(
-            names,
-            if !(*rm).name.is_null() && *(*rm).name != 0 { (*rm).name } else { (*rm).host },
-        );
-        gffi::g_ptr_array_add((*st).machine_ids, gffi::g_strdup((*rm).id).cast());
-        if gffi::g_strcmp0((*rm).id, (*st).machine_id) == 0 {
-            selected = (*(*st).machine_ids).len;
+fn fill_machines(tab: &DiagTab) {
+    let names = gtk::StringList::new(&[] as &[&str]);
+    names.append(&text(tr("This computer").to_bytes()));
+    let (selected, any) = {
+        let mut st = tab.st.borrow_mut();
+        st.machine_ids.clear();
+        let mut selected: u32 = 0;
+        for rm in remote_machines(tab.app).into_iter().filter_map(machine_ref) {
+            names.append(&text(&machine_name(rm)));
+            let id = rm.id_bytes();
+            st.machine_ids.push(id.clone().unwrap_or_default());
+            if id.is_some() && id == st.machine_id {
+                selected = st.machine_ids.len() as u32;
+            }
         }
-        l = (*l).next;
+        if selected == 0 {
+            st.machine_id = None;
+        }
+        (selected, !st.machine_ids.is_empty())
+    };
+    let handler = tab.machines_handler.borrow();
+    if let Some(h) = handler.as_ref() {
+        tab.machines.block_signal(h);
     }
-    if selected == 0 {
-        gffi::g_free((*st).machine_id.cast());
-        (*st).machine_id = null_mut();
+    tab.machines.set_model(Some(&names));
+    tab.machines.set_selected(selected);
+    if let Some(h) = handler.as_ref() {
+        tab.machines.unblock_signal(h);
     }
-    let handler = on_machine_selected as NotifyHandler as *mut c_void;
-    let match_flags = gobject::G_SIGNAL_MATCH_FUNC | gobject::G_SIGNAL_MATCH_DATA;
-    gobject::g_signal_handlers_block_matched((*st).machines.cast(), match_flags, 0, 0, null_mut(), handler, st.cast());
-    gtk::gtk_drop_down_set_model((*st).machines.cast(), names.cast());
-    gtk::gtk_drop_down_set_selected((*st).machines.cast(), selected);
-    gobject::g_signal_handlers_unblock_matched((*st).machines.cast(), match_flags, 0, 0, null_mut(), handler, st.cast());
-    gtk::gtk_widget_set_visible((*st).machines, ((*(*st).machine_ids).len > 0) as Gboolean);
-    gobject::g_object_unref(names.cast());
+    tab.machines.set_visible(any);
 }
 
 // --- The page ---
 
-unsafe extern "C" fn tab_free(data: *mut c_void) {
-    let st = Box::from_raw(data as *mut DiagTab);
-    gio::g_list_store_remove_all(st.store);
-    gobject::g_object_unref(st.store.cast());
-    if !st.relevant.is_null() {
-        gffi::g_hash_table_unref(st.relevant);
+fn close_page(app: *mut AppData) {
+    let (Some(closed), Some(nb)) = (diag_page(app), notebook(app)) else { return };
+    let focus_back = focus_route::return_target(app, &closed);
+    let num = nb.page_num(&closed);
+    set_diag_page(app, None);
+    if num.is_some() {
+        nb.remove_page(num);
     }
-    gffi::g_free(st.select_id.cast());
-    gffi::g_free(st.machine_id.cast());
-    gffi::g_ptr_array_unref(st.machine_ids);
-    gio::g_cancellable_cancel(st.cancel);
-    gobject::g_object_unref(st.cancel.cast());
-    if !st.label.is_null() {
-        gobject::g_object_unref(st.label.cast());
-    }
-}
-
-unsafe fn close_page(app: *mut AppData) {
-    if (*app).diagnostics_page.is_null() || (*app).notebook.is_null() {
-        return;
-    }
-    let nb: *mut gtk::GtkNotebook = (*app).notebook.cast();
-    let closed = (*app).diagnostics_page;
-    let focus_back = focus_route_return_target(app, closed);
-    gobject::g_object_ref(closed.cast());
-    let num = gtk::gtk_notebook_page_num(nb, closed);
-    (*app).diagnostics_page = null_mut();
-    if num >= 0 {
-        gtk::gtk_notebook_remove_page(nb, num);
-    }
-    focus_route_return(app, focus_back, closed);
-    gobject::g_object_unref(closed.cast()); // frees the state, once a check still running is done
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
-}
-
-unsafe extern "C" fn on_close_clicked(_button: *mut gtk::GtkButton, data: *mut c_void) {
-    close_page((*(data as *mut DiagTab)).app);
-}
-
-unsafe extern "C" fn on_label_middle_click(gesture: *mut gtk::GtkGestureClick, _n: c_int, _x: c_double, _y: c_double,
-                                           data: *mut c_void) {
-    gtk::gtk_gesture_set_state(gesture.cast(), gtk::GTK_EVENT_SEQUENCE_CLAIMED);
-    close_page((*(data as *mut DiagTab)).app);
+    focus_route::return_focus(app, focus_back, &closed);
+    drop(closed); // frees the state, once a check still running is done
+    emit(app, APP_EVENT_CHROME_CHANGED);
 }
 
 /// Put the page in the notebook: after the Git tab and the result pages
-unsafe fn insert_page(app: *mut AppData, st: *mut DiagTab) {
-    let nb: *mut gtk::GtkNotebook = (*app).notebook.cast();
-    let git_page = git_tab_page(app);
-    let mut after = if !git_page.is_null() { gtk::gtk_notebook_page_num(nb, git_page) } else { 0 };
-    let pages = [(*app).refs_page, (*app).search_page, (*app).help_page, (*app).sysmon_page];
-    for p in pages {
-        if !p.is_null() {
-            after = after.max(gtk::gtk_notebook_page_num(nb, p));
+fn insert_page(app: *mut AppData, tab: &DiagTab) {
+    let (Some(nb), Some(page)) = (notebook(app), tab.page.upgrade()) else { return };
+    let num = |w: Option<gtk::Widget>| w.and_then(|w| nb.page_num(&w)).map_or(-1, |n| n as i32);
+    // SAFETY: the application
+    let git_page = widget_of(unsafe { git_tab_page(app) });
+    let mut after = if git_page.is_some() { num(git_page) } else { 0 };
+    // SAFETY: the application
+    let pages = unsafe { [(*app).refs_page, (*app).search_page, (*app).help_page, (*app).sysmon_page] };
+    for p in pages.into_iter().filter_map(widget_of) {
+        after = after.max(num(Some(p)));
+    }
+    nb.insert_page(&page, Some(&tab.label), u32::try_from(after + 1).ok());
+    set_diag_page(app, Some(&page));
+    emit(app, APP_EVENT_CHROME_CHANGED);
+}
+
+/// Take the page out of the notebook with its tab (held by the value)
+fn detach_page(app: *mut AppData) -> Option<gtk::Widget> {
+    let page = diag_page(app)?;
+    let nb = notebook(app)?;
+    if let Some(root) = page.root() {
+        if root.focus().is_some_and(|f| f.is_ancestor(&page)) {
+            root.set_focus(None::<&gtk::Widget>);
         }
     }
-    gtk::gtk_notebook_insert_page(nb, (*st).page, (*st).label, after + 1);
-    (*app).diagnostics_page = (*st).page;
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    let n = nb.page_num(&page);
+    set_diag_page(app, None);
+    if n.is_some() {
+        nb.remove_page(n);
+    }
+    emit(app, APP_EVENT_CHROME_CHANGED);
+    Some(page)
 }
 
-/// Take the page out of the notebook with its tab: an owned ref, or NULL
-unsafe fn detach_page(app: *mut AppData) -> *mut Widget {
-    let page = (*app).diagnostics_page;
-    if page.is_null() || (*app).notebook.is_null() {
-        return null_mut();
+fn ensure_page(app: *mut AppData) -> Option<Rc<DiagTab>> {
+    let tab = tab_state(app);
+    if tab.is_some() {
+        return tab;
     }
-    let root = gtk::gtk_widget_get_root(page);
-    let focus = if !root.is_null() { gtk::gtk_root_get_focus(root) } else { null_mut() };
-    if !focus.is_null() && gtk::gtk_widget_is_ancestor(focus, page) != 0 {
-        gtk::gtk_root_set_focus(root, null_mut());
-    }
-    gobject::g_object_ref(page.cast());
-    let nb: *mut gtk::GtkNotebook = (*app).notebook.cast();
-    let n = gtk::gtk_notebook_page_num(nb, page);
-    (*app).diagnostics_page = null_mut();
-    if n >= 0 {
-        gtk::gtk_notebook_remove_page(nb, n);
-    }
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
-    page
-}
-
-unsafe fn ensure_page(app: *mut AppData) -> *mut DiagTab {
-    let st = tab_state(app);
-    if !st.is_null() || (*app).notebook.is_null() {
-        return st;
-    }
+    notebook(app)?;
     ensure_css();
-    let active = remote_get_active_machine(app);
-    let st = Box::into_raw(Box::new(DiagTab {
-        app,
-        page: null_mut(),
-        label: null_mut(),
-        info: null_mut(),
-        machines: null_mut(),
-        machine_ids: gffi::g_ptr_array_new_with_free_func(Some(gffi::g_free)),
-        machine_id: if !active.is_null() { gffi::g_strdup((*active).id) } else { null_mut() },
-        cancel: gio::g_cancellable_new(),
-        list: null_mut(),
-        store: gio::g_list_store_new(row_type()),
-        items: None,
-        relevant: null_mut(),
-        family: FAMILY_UNKNOWN,
-        unfolded: 0,
-        busy: false,
-        select_id: null_mut(),
-        generation: 0,
-    }));
 
-    let page = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
-    gtk::gtk_widget_add_css_class(page, c"diagnostics".as_ptr());
-    gtk::gtk_widget_set_hexpand(page, TRUE);
-    gtk::gtk_widget_set_vexpand(page, TRUE);
-    (*st).page = page;
+    let page = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    page.add_css_class("diagnostics");
+    page.set_hexpand(true);
+    page.set_vexpand(true);
 
     // Header: title, system, Check Again, close button
-    let bar = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 8);
-    gtk::gtk_widget_add_css_class(bar, c"diag-header".as_ptr());
-    gtk::gtk_box_append(bar.cast(), icon_label_new(c"applications-system".as_ptr(), tr_static("Diagnostics")));
-    let info = gtk::gtk_label_new(null());
-    (*st).info = info;
-    gtk::gtk_widget_add_css_class(info, c"diag-info".as_ptr());
-    gtk::gtk_label_set_xalign(info.cast(), 0.0);
-    gtk::gtk_label_set_ellipsize(info.cast(), pango::PANGO_ELLIPSIZE_END);
-    gtk::gtk_widget_set_hexpand(info, TRUE);
-    gtk::gtk_box_append(bar.cast(), info);
-    let machines = gtk::gtk_drop_down_new(null_mut(), null_mut());
-    (*st).machines = machines;
-    gtk::gtk_widget_set_tooltip_text(machines, tr_static("Machine to Check"));
-    gtk::gtk_widget_set_valign(machines, gtk::GTK_ALIGN_CENTER);
-    connect(machines.cast(), c"notify::selected", on_machine_selected as NotifyHandler as *const (), st.cast());
-    gtk::gtk_box_append(bar.cast(), machines);
-    fill_machines(st);
-    let refresh = icon_button_new(c"view-refresh".as_ptr(), tr_static("Check Again"));
-    connect(refresh.cast(), c"clicked", on_refresh_clicked as ClickedHandler as *const (), st.cast());
-    gtk::gtk_box_append(bar.cast(), refresh);
-    let close = icon_button_new(c"window-close".as_ptr(), tr_static("Close Diagnostics"));
-    connect(close.cast(), c"clicked", on_close_clicked as ClickedHandler as *const (), st.cast());
-    gtk::gtk_box_append(bar.cast(), close);
-    gtk::gtk_box_append(page.cast(), bar);
+    let bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    bar.add_css_class("diag-header");
+    bar.append(&icon_label(c"applications-system", Some(tr_static_cstr("Diagnostics"))));
+    let info = gtk::Label::new(None);
+    info.add_css_class("diag-info");
+    info.set_xalign(0.0);
+    info.set_ellipsize(pango::EllipsizeMode::End);
+    info.set_hexpand(true);
+    bar.append(&info);
+    let machines = gtk::DropDown::new(None::<gio::ListModel>, None::<gtk::Expression>);
+    machines.set_tooltip_text(Some(&text(tr("Machine to Check").to_bytes())));
+    machines.set_valign(gtk::Align::Center);
+    bar.append(&machines);
+    let refresh = icon_button(c"view-refresh", Some(tr_static_cstr("Check Again")));
+    bar.append(&refresh);
+    let close = icon_button(c"window-close", Some(tr_static_cstr("Close Diagnostics")));
+    bar.append(&close);
+    page.append(&bar);
 
-    let factory = gtk::gtk_signal_list_item_factory_new();
-    connect(factory.cast(), c"setup", on_setup as FactoryHandler as *const (), st.cast());
-    connect(factory.cast(), c"bind", on_bind as FactoryHandler as *const (), st.cast());
-    let sel = gtk::gtk_single_selection_new(gobject::g_object_ref((*st).store.cast()).cast());
-    gtk::gtk_single_selection_set_autoselect(sel, FALSE);
-    gtk::gtk_single_selection_set_can_unselect(sel, TRUE);
-    (*st).list = gtk::gtk_list_view_new(sel.cast(), factory);
-    let scroll = gtk::gtk_scrolled_window_new();
-    gtk::gtk_scrolled_window_set_policy(scroll.cast(), gtk::GTK_POLICY_NEVER, gtk::GTK_POLICY_AUTOMATIC);
-    gtk::gtk_scrolled_window_set_child(scroll.cast(), (*st).list);
-    gtk::gtk_widget_set_vexpand(scroll, TRUE);
-    gtk::gtk_box_append(page.cast(), scroll);
+    let store = gio::ListStore::new::<DiagRow>();
+    let factory = gtk::SignalListItemFactory::new();
+    let sel = gtk::SingleSelection::new(Some(store.clone()));
+    sel.set_autoselect(false);
+    sel.set_can_unselect(true);
+    let list = gtk::ListView::new(Some(sel), Some(factory.clone()));
+    let scroll = gtk::ScrolledWindow::new();
+    scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    scroll.set_child(Some(&list));
+    scroll.set_vexpand(true);
+    page.append(&scroll);
 
-    gobject::g_object_set_data_full(page.cast(), PAGE_KEY.as_ptr(), st.cast(), Some(tab_free));
+    let label = icon_label(c"applications-system", Some(tr_static_cstr("Diagnostics")));
+    let mclick = gtk::GestureClick::new();
+    mclick.set_button(gtk::gdk::BUTTON_MIDDLE);
+    mclick.connect_released(move |g, _, _, _| {
+        g.set_state(gtk::EventSequenceState::Claimed);
+        close_page(app);
+    });
+    label.add_controller(mclick);
 
-    (*st).label = gobject::g_object_ref(
-        icon_label_new(c"applications-system".as_ptr(), tr_static("Diagnostics")).cast(),
-    )
-    .cast();
-    let mclick = gtk::gtk_gesture_click_new();
-    gtk::gtk_gesture_single_set_button(mclick.cast(), gdk::GDK_BUTTON_MIDDLE as c_uint);
-    connect(mclick.cast(), c"released", on_label_middle_click as GestureHandler as *const (), st.cast());
-    gtk::gtk_widget_add_controller((*st).label, mclick.cast());
+    let page_w: gtk::Widget = page.clone().upcast();
+    let tab = Rc::new(DiagTab {
+        app,
+        page: page_w.downgrade(),
+        label: label.upcast(),
+        info,
+        machines: machines.clone(),
+        machines_handler: RefCell::new(None),
+        cancel: gio::Cancellable::new(),
+        list,
+        store,
+        st: RefCell::new(TabState { machine_id: active_machine_id(app), family: FAMILY_UNKNOWN, ..Default::default() }),
+    });
+    let weak = Rc::downgrade(&tab);
+    let w = weak.clone();
+    let h = machines.connect_selected_notify(move |_| {
+        if let Some(tab) = w.upgrade() {
+            on_machine_selected(&tab);
+        }
+    });
+    tab.machines_handler.replace(Some(h));
+    fill_machines(&tab);
+    let w = weak.clone();
+    refresh.connect_clicked(move |_| {
+        if let Some(tab) = w.upgrade() {
+            on_refresh_clicked(&tab);
+        }
+    });
+    close.connect_clicked(move |_| close_page(app));
+    let w = weak.clone();
+    factory.connect_setup(move |_, li| {
+        if let Some(li) = li.downcast_ref::<gtk::ListItem>() {
+            on_setup(&w, li);
+        }
+    });
+    factory.connect_bind(move |_, li| {
+        if let (Some(tab), Some(li)) = (weak.upgrade(), li.downcast_ref::<gtk::ListItem>()) {
+            on_bind(&tab, li);
+        }
+    });
 
-    insert_page(app, st);
-    run_checks(st);
-    st
+    set_rust_data(&page, PAGE_KEY, tab.clone());
+    insert_page(app, &tab);
+    run_checks(&tab);
+    Some(tab)
 }
 
-/// # Safety
-/// `app` NULL or the application; `id` NULL or a C string.
-pub unsafe extern "C" fn diagnostics_tab_show(app: *mut AppData, id: *const c_char) {
+/// Show the Diagnostics tab (made when missing), the check id selected
+pub fn diagnostics_tab_show(app: *mut AppData, id: Option<&[u8]>) {
     if app.is_null() {
         return;
     }
-    let st = ensure_page(app);
-    if st.is_null() {
-        return;
-    }
-    if !id.is_null() {
-        gffi::g_free((*st).select_id.cast());
-        (*st).select_id = gffi::g_strdup(id);
-        if !(*st).busy {
-            fill_store(st);
+    let Some(tab) = ensure_page(app) else { return };
+    if let Some(id) = id {
+        let busy = {
+            let mut st = tab.st.borrow_mut();
+            st.select_id = Some(id.to_vec());
+            st.busy
+        };
+        if !busy {
+            fill_store(&tab);
         }
     }
     // The preview panel holds the tab: show it when hidden
-    if !(*app).viewer_box.is_null() && gtk::gtk_widget_get_visible((*app).viewer_box) == 0 {
-        app_layout_begin(app);
-        gtk::gtk_widget_set_visible((*app).viewer_box, TRUE);
-        app_emit(app, APP_EVENT_CHROME_CHANGED);
-        app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+    // SAFETY: the application
+    if let Some(viewer) = widget_of(unsafe { (*app).viewer_box }).filter(|v| !v.is_visible()) {
+        // SAFETY: the application
+        unsafe { app_layout_begin(app) };
+        viewer.set_visible(true);
+        emit(app, APP_EVENT_CHROME_CHANGED);
+        emit(app, APP_EVENT_LAYOUT_REBUILT);
     }
-    let nb: *mut gtk::GtkNotebook = (*app).notebook.cast();
-    gtk::gtk_notebook_set_current_page(nb, gtk::gtk_notebook_page_num(nb, (*st).page));
-    gtk::gtk_widget_grab_focus((*st).list);
+    if let (Some(nb), Some(page)) = (notebook(app), tab.page.upgrade()) {
+        nb.set_current_page(nb.page_num(&page));
+    }
+    tab.list.grab_focus();
 }
 
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn diagnostics_tab_is_open(app: *mut AppData) -> Gboolean {
-    (!tab_state(app).is_null()) as Gboolean
+/// Whether the Diagnostics tab is open
+pub fn diagnostics_tab_is_open(app: *mut AppData) -> bool {
+    tab_state(app).is_some()
 }
 
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn diagnostics_tab_close_shown(app: *mut AppData) -> Gboolean {
-    if app.is_null() || (*app).diagnostics_page.is_null() || (*app).notebook.is_null() {
-        return FALSE;
+/// Close the Diagnostics tab when it is the page shown
+pub fn diagnostics_tab_close_shown(app: *mut AppData) -> bool {
+    if app.is_null() {
+        return false;
     }
-    let nb: *mut gtk::GtkNotebook = (*app).notebook.cast();
-    if gtk::gtk_notebook_get_current_page(nb) != gtk::gtk_notebook_page_num(nb, (*app).diagnostics_page) {
-        return FALSE;
-    }
-    if gtk::gtk_widget_get_mapped((*app).diagnostics_page) == 0 {
-        return FALSE;
+    let (Some(page), Some(nb)) = (diag_page(app), notebook(app)) else { return false };
+    if nb.current_page() != nb.page_num(&page) || !page.is_mapped() {
+        return false;
     }
     close_page(app);
-    TRUE
+    true
 }
 
 /// # Safety
@@ -1199,14 +1107,12 @@ pub unsafe extern "C" fn diagnostics_tab_workspace_hidden(app: *mut AppData, ws:
     if app.is_null() || ws.is_null() {
         return;
     }
-    let page = detach_page(app);
-    if page.is_null() {
-        return;
-    }
+    let Some(page) = detach_page(app) else { return };
+    // The workspace holds the page (an owned reference)
     if !(*ws).diagnostics_page.is_null() {
-        gobject::g_object_unref((*ws).diagnostics_page.cast());
+        glib::gobject_ffi::g_object_unref((*ws).diagnostics_page.cast());
     }
-    (*ws).diagnostics_page = page;
+    (*ws).diagnostics_page = page.into_glib_ptr();
 }
 
 /// # Safety
@@ -1215,13 +1121,13 @@ pub unsafe extern "C" fn diagnostics_tab_workspace_shown(app: *mut AppData, ws: 
     if app.is_null() || ws.is_null() || (*ws).diagnostics_page.is_null() {
         return;
     }
-    let page = (*ws).diagnostics_page;
-    (*ws).diagnostics_page = null_mut();
-    let st = gobject::g_object_get_data(page.cast(), PAGE_KEY.as_ptr()) as *mut DiagTab;
-    if !st.is_null() && !(*app).notebook.is_null() && (*app).diagnostics_page.is_null() {
-        insert_page(app, st);
+    // The workspace's reference, taken over
+    let page: gtk::Widget = glib::translate::from_glib_full(std::mem::replace(&mut (*ws).diagnostics_page, null_mut()));
+    if let Some(tab) = rust_data::<_, DiagTab>(&page, PAGE_KEY) {
+        if notebook(app).is_some() && (*app).diagnostics_page.is_null() {
+            insert_page(app, &tab);
+        }
     }
-    gobject::g_object_unref(page.cast());
 }
 
 /// # Safety
@@ -1234,14 +1140,10 @@ pub unsafe extern "C" fn diagnostics_tab_workspace_removed(app: *mut AppData, ws
         && (*app).current_ws < (*app).num_workspaces
         && ws == std::ptr::addr_of_mut!((&mut (*app).workspaces)[(*app).current_ws as usize])
     {
-        let page = detach_page(app);
-        if !page.is_null() {
-            gobject::g_object_unref(page.cast());
-        }
+        drop(detach_page(app));
     }
     if !(*ws).diagnostics_page.is_null() {
-        let p = (*ws).diagnostics_page;
-        (*ws).diagnostics_page = null_mut();
-        gobject::g_object_unref(p.cast());
+        let p = std::mem::replace(&mut (*ws).diagnostics_page, null_mut());
+        glib::gobject_ffi::g_object_unref(p.cast());
     }
 }

@@ -379,9 +379,7 @@ fn on_link(hg: &HelpGuide, url: &[u8]) {
             if page.as_deref() == Some(ACTION_WELCOME) {
                 emit(hg.app, APP_EVENT_SHOW_WELCOME); // welcome_tab.rs uses help_guide.rs: the guide cannot call it back
             } else {
-                let a = anchor.as_deref().map(crate::glib::cstring);
-                // SAFETY: the application, NULL or a C string
-                unsafe { diagnostics_tab_show(hg.app, a.as_ref().map_or(std::ptr::null(), |a| a.as_ptr())) };
+                diagnostics_tab_show(hg.app, anchor.as_deref().map(crate::glib::until_nul));
             }
         }
         _ => {

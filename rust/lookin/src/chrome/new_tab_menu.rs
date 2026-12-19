@@ -13,7 +13,6 @@ use crate::widgets::add_button;
 use gtk4 as gtk;
 use gtk4::glib::{self, translate::from_glib_borrow, translate::Borrowed};
 use gtk4::prelude::*;
-use std::ptr::null;
 
 // NewTabKind
 const NEW_TAB_APPLICATION: usize = 0;
@@ -36,7 +35,7 @@ fn open_new_tab(app: *mut AppData, nb: &gtk::Notebook, kind: usize) {
                 #[cfg(have_vte)]
                 gtk::ffi::gtk_widget_grab_focus(terminal_add_tab(app, nb_ptr.cast()));
             }
-            NEW_TAB_DIAGNOSTICS => diagnostics_tab_show(app, null()),
+            NEW_TAB_DIAGNOSTICS => diagnostics_tab_show(app, None),
             _ => {}
         }
     }
