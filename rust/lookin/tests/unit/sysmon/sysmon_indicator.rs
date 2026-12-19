@@ -7,13 +7,13 @@
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, iterate, setenv, skip, unsetenv, Suite};
 use glib::ffi::{g_free, g_malloc0, g_usleep};
-use glib::gobject_ffi::{g_object_ref_sink, g_object_unref, g_signal_emit_by_name};
+use glib::gobject_ffi::g_signal_emit_by_name;
+use gtk4::prelude::ObjectType;
 use gtk4::ffi as g;
 use lookin::core::app_types::AppData;
 use lookin::core::sysstat_host::sysstat_host_available;
 use lookin::sysmon::sysmon_indicator::{sysmon_indicator_new, sysmon_indicator_sync};
 use lookin::sysmon::sysmon_tab::sysmon_tab_is_open;
-use std::ptr::null_mut;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -77,10 +77,8 @@ fn built() {
     }
     setenv("LOOKIN_SYSMON_FROZEN", "1");
     let app = new_app();
-    // SAFETY: the zeroed AppData; the indicator sunk, unreffed at the end
-    let ind = unsafe { sysmon_indicator_new(app) };
-    // SAFETY: a floating widget of ours
-    unsafe { g_object_ref_sink(ind.cast()) };
+    let ind_w = sysmon_indicator_new(app); // ours, dropped at the end
+    let ind = ind_w.as_ptr();
     assert!(has_class(ind, c"status-pill"));
     assert!(has_class(ind, c"sysmon-indicator"));
     // SAFETY: a live widget
@@ -97,12 +95,10 @@ fn built() {
     // Frozen: nothing read
     spin(2200);
     assert_eq!(label_text(value), "–");
-    // SAFETY: NULL indicator allowed; the AppData; then ours freed
-    unsafe {
-        sysmon_indicator_sync(null_mut(), app);
-        g_object_unref(ind.cast());
-        g_free(app.cast());
-    }
+    sysmon_indicator_sync(None, app);
+    drop(ind_w);
+    // SAFETY: the AppData of ours
+    unsafe { g_free(app.cast()) };
 }
 
 fn reading() {
@@ -115,10 +111,8 @@ fn reading() {
     }
     unsetenv("LOOKIN_SYSMON_FROZEN");
     let app = new_app();
-    // SAFETY: the zeroed AppData; the indicator sunk, unreffed at the end
-    let ind = unsafe { sysmon_indicator_new(app) };
-    // SAFETY: a floating widget of ours
-    unsafe { g_object_ref_sink(ind.cast()) };
+    let ind_w = sysmon_indicator_new(app); // ours, dropped at the end
+    let ind = ind_w.as_ptr();
     let value = value_label(ind);
     assert_eq!(label_text(value), "–");
     // The first reading, 2 s after it is made (later on a loaded machine)
@@ -131,8 +125,7 @@ fn reading() {
     assert!(tip.starts_with("CPU "));
     assert!(tip.ends_with("\nClick: System Monitor"));
     assert!(tip.contains(" CPUs) · "));
-    // SAFETY: ours: its timer goes with it
-    unsafe { g_object_unref(ind.cast()) };
+    drop(ind_w); // its timer goes with it
     spin(2100);
     // SAFETY: the AppData of ours
     unsafe { g_free(app.cast()) };
@@ -158,7 +151,8 @@ fn click() {
     // window's widgets may point at it)
     unsafe {
         let outer = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        let ind = sysmon_indicator_new(app);
+        let ind_w = sysmon_indicator_new(app);
+        let ind = ind_w.as_ptr();
         g::gtk_box_append(outer.cast(), ind);
         (*app).notebook = g::gtk_notebook_new();
         g::gtk_widget_set_vexpand((*app).notebook, 1);
@@ -166,19 +160,19 @@ fn click() {
         g::gtk_box_append(outer.cast(), (*app).notebook);
         let win = window(outer);
         (*app).window = win.cast();
-        sysmon_indicator_sync(ind, app);
+        sysmon_indicator_sync(Some(&ind_w), app);
         assert!(!has_class(ind, c"pill-active"));
         emit_clicked(ind);
         spin(100);
         assert!(tab_open(app));
         assert_eq!(g::gtk_notebook_get_n_pages(notebook(app)), 2);
-        sysmon_indicator_sync(ind, app);
+        sysmon_indicator_sync(Some(&ind_w), app);
         assert!(has_class(ind, c"pill-active"));
         // Shown: a click closes it
         emit_clicked(ind);
         spin(100);
         assert!(!tab_open(app));
-        sysmon_indicator_sync(ind, app);
+        sysmon_indicator_sync(Some(&ind_w), app);
         assert!(!has_class(ind, c"pill-active"));
         // Open but not shown: a click shows it
         emit_clicked(ind);

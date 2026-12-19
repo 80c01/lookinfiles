@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	10503	14550	2209	0	0	110
+# total	10493	14537	2202	0	0	109
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -19,7 +19,7 @@ rust/lookin/src/chrome/preferences.rs	8	9	4	0	0	0
 rust/lookin/src/chrome/sidebar.rs	12	26	5	0	0	0
 rust/lookin/src/chrome/status_bar.rs	25	25	2	0	0	0
 rust/lookin/src/chrome/themes.rs	5	16	1	0	0	0
-rust/lookin/src/chrome/topbar.rs	37	45	1	0	0	0
+rust/lookin/src/chrome/topbar.rs	36	45	1	0	0	0
 rust/lookin/src/chrome/ui.rs	17	26	11	0	0	0
 rust/lookin/src/chrome/welcome_tab.rs	12	19	5	0	0	0
 rust/lookin/src/clock/clock_pill.rs	70	128	36	0	0	7
@@ -228,7 +228,7 @@ rust/lookin/src/search/project_search.rs	16	33	5	0	0	0
 rust/lookin/src/search/quick_open.rs	9	6	2	0	0	0
 rust/lookin/src/search/search.rs	30	35	11	0	0	0
 rust/lookin/src/search/text_search.rs	4	27	0	0	0	0
-rust/lookin/src/sysmon/sysmon_indicator.rs	7	17	7	0	0	1
+rust/lookin/src/sysmon/sysmon_indicator.rs	3	4	0	0	0	0
 rust/lookin/src/sysmon/sysmon_procs.rs	32	73	17	0	0	2
 rust/lookin/src/sysmon/sysmon_tab.rs	55	124	27	0	0	4
 rust/lookin/src/tasks/task_config.rs	1	10	0	0	0	0
@@ -532,7 +532,7 @@ rust/lookin/tests/unit/support/terminal_spy.rs	4	2	0	0	0	0
 rust/lookin/tests/unit/support/text.rs	14	14	0	0	0	0
 rust/lookin/tests/unit/support/widget_tree.rs	8	15	0	0	0	0
 rust/lookin/tests/unit/support/zip_builder.rs	2	2	0	0	0	0
-rust/lookin/tests/unit/sysmon/sysmon_indicator.rs	19	11	0	0	0	0
+rust/lookin/tests/unit/sysmon/sysmon_indicator.rs	14	11	0	0	0	0
 rust/lookin/tests/unit/sysmon/sysmon_procs.rs	27	24	0	0	0	0
 rust/lookin/tests/unit/sysmon/sysmon_tab.rs	20	29	0	0	0	0
 rust/lookin/tests/unit/tasks/task_detect.rs	1	0	0	0	0	0

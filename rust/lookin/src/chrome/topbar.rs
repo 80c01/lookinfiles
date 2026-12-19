@@ -852,9 +852,7 @@ pub extern "C" fn update_path_label(app: *mut AppData) {
         set_class(b, "pill-active", help_vis);
     }
 
-    let sysmon = t.sysmon_btn.as_ref().map_or(null_mut(), |w| w.as_ptr());
-    // SAFETY: NULL or the indicator, the application
-    unsafe { sysmon_indicator_sync(sysmon, app) };
+    sysmon_indicator_sync(t.sysmon_btn.as_ref(), app);
 
     // Explorer panel header (VS Code style): view title + current folder section
     // SAFETY: the application; base_dir NULL or a C string of it
@@ -901,10 +899,9 @@ pub fn topbar_new(app: *mut AppData, ws_minimap: &gtk::Widget, layouts_btn: &gtk
     });
     help_btn.add_controller(help_right);
 
-    // SAFETY: the application and its settings; new floating widgets
-    let (sysmon_btn, clock) = unsafe {
-        (widget_of(sysmon_indicator_new(app)), widget_of(clock_pill_new(&(*app).settings)))
-    };
+    let sysmon_btn = Some(sysmon_indicator_new(app));
+    // SAFETY: the application and its settings; a new floating widget
+    let clock = unsafe { widget_of(clock_pill_new(&(*app).settings)) };
 
     // Pushes the rest of the row to the right
     let spacer = gtk::Label::new(Some(" "));
