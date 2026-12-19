@@ -1,16 +1,16 @@
 //! Built-in syntax diagnostics for structured formats (JSON, TOML, YAML,
 //! XML) (code/code_lint.rs)
+#![forbid(unsafe_code)]
 
-use crate::preview::preview_doc::preview_doc_new;
-use crate::glib::{self, cstr};
-use std::ffi::{c_char, c_int, CStr};
+use crate::glib;
+use crate::preview::preview_doc::OwnedDoc;
+use std::ffi::{c_int, CStr};
 use crate::code::lsp_protocol::LspDiagnostic;
 use crate::core::file_types::file_kind_from_name;
 use crate::formats::json_view::json_view_append;
 use crate::formats::toml_view::toml_view_append;
 use crate::formats::xml_view::xml_view_append;
 use crate::formats::yaml_view::yaml_view_append;
-use crate::preview::preview_doc::preview_doc_free;
 
 const MAX_BYTES: usize = 512 * 1024;
 // FileKind
@@ -22,7 +22,7 @@ const KIND_YAML: c_int = 22;
 const SEVERITY_ERROR: c_int = 1;
 
 
-fn source_name(kind: c_int) -> Option<&'static std::ffi::CStr> {
+fn source_name(kind: c_int) -> Option<&'static CStr> {
     match kind {
         KIND_JSON => Some(c"json"),
         KIND_TOML => Some(c"toml"),
@@ -32,13 +32,12 @@ fn source_name(kind: c_int) -> Option<&'static std::ffi::CStr> {
     }
 }
 
-/// # Safety
-/// `path` is NULL or a C string.
-pub unsafe extern "C" fn code_lint_source_name(path: *const c_char) -> *const c_char {
-    if cstr(path).map_or(true, <[u8]>::is_empty) {
-        return std::ptr::null();
+/// The source of the diagnostics of a file ("json"...), None when it has none
+pub fn code_lint_source_name(path: &[u8]) -> Option<&'static CStr> {
+    if path.is_empty() {
+        return None;
     }
-    source_name(file_kind_from_name(cstr(path).unwrap_or_default())).map_or(std::ptr::null(), |s| s.as_ptr())
+    source_name(file_kind_from_name(path))
 }
 
 /// Parse "line 3, column 5: msg" (or any localized variant with two
@@ -129,44 +128,44 @@ fn resolve_span(text: &[u8], line: c_int, char_col: c_int) -> (c_int, c_int) {
     (p as c_int, q.min(end) as c_int)
 }
 
-/// # Safety
-/// `path` is NULL or a C string; `text` NULL or len bytes.
-pub unsafe fn code_lint_check(path: *const c_char, text: *const c_char, len: usize) -> Vec<LspDiagnostic> {
+/// The diagnostics of a file's text (at most one: the first syntax error)
+pub fn code_lint_check(path: &[u8], t: &[u8]) -> Vec<LspDiagnostic> {
     let mut out = Vec::new();
-    let src = code_lint_source_name(path);
-    if src.is_null() || text.is_null() || len == 0 || len > MAX_BYTES {
+    let Some(src) = code_lint_source_name(path) else {
+        return out;
+    };
+    if t.is_empty() || t.len() > MAX_BYTES {
         return out;
     }
-    let t = std::slice::from_raw_parts(text as *const u8, len);
     if t.iter().all(u8::is_ascii_whitespace) {
         return out;
     }
-    let doc = preview_doc_new();
+    let mut doc = OwnedDoc::new();
     // The error of the safe parsers ("line 3, column 7: missing >")
     let mut message: Option<Vec<u8>> = None;
-    let ok = match file_kind_from_name(cstr(path).unwrap_or_default()) {
-        KIND_JSON => match json_view_append(&mut crate::preview::preview_doc::DocWriter::from_raw(doc), t) {
+    let ok = match file_kind_from_name(path) {
+        KIND_JSON => match json_view_append(&mut doc.writer(), t) {
             Ok(_) => 1,
             Err(m) => {
                 message = Some(m).filter(|m| !m.is_empty());
                 0
             }
         },
-        KIND_TOML => match toml_view_append(&mut crate::preview::preview_doc::DocWriter::from_raw(doc), t, false, None) {
+        KIND_TOML => match toml_view_append(&mut doc.writer(), t, false, None) {
             Ok(_) => 1,
             Err(m) => {
                 message = Some(m).filter(|m| !m.is_empty());
                 0
             }
         },
-        KIND_YAML => match yaml_view_append(&mut crate::preview::preview_doc::DocWriter::from_raw(doc), t, false, None) {
+        KIND_YAML => match yaml_view_append(&mut doc.writer(), t, false, None) {
             Ok(_) => 1,
             Err(m) => {
                 message = Some(m).filter(|m| !m.is_empty());
                 0
             }
         },
-        KIND_XML => match xml_view_append(&mut crate::preview::preview_doc::DocWriter::from_raw(doc), t, false, None) {
+        KIND_XML => match xml_view_append(&mut doc.writer(), t, false, None) {
             Ok(_) => 1,
             Err(m) => {
                 message = Some(m).filter(|m| !m.is_empty());
@@ -175,7 +174,7 @@ pub unsafe fn code_lint_check(path: *const c_char, text: *const c_char, len: usi
         },
         _ => 1,
     };
-    preview_doc_free(doc);
+    drop(doc);
     if ok == 0 && message.is_some() {
         let (line, char_col, msg) = match message.as_deref() {
             Some(r) => parse_error_location(r),
@@ -183,7 +182,7 @@ pub unsafe fn code_lint_check(path: *const c_char, text: *const c_char, len: usi
         };
         let (col, end_col) = resolve_span(t, line, char_col);
         out.push(LspDiagnostic { line, column: col, end_line: line, end_column: end_col, severity: SEVERITY_ERROR,
-                                 message: glib::cstring(&msg), source: Some(CStr::from_ptr(src).to_owned()) });
+                                 message: glib::cstring(&msg), source: Some(src.to_owned()) });
     }
     out
 }

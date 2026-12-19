@@ -1,9 +1,8 @@
 //! code_lint: the built-in diagnostics of JSON, TOML, YAML and XML.
 
-use crate::support::{borrowed, cstr, Suite};
+use crate::support::Suite;
 use lookin::code::code_lint::{code_lint_check, code_lint_source_name};
 use lookin::code::lsp_protocol::LspDiagnostic;
-use std::ptr::null;
 
 pub const SUITE: Suite = Suite {
     name: "code_lint",
@@ -16,16 +15,12 @@ pub const SUITE: Suite = Suite {
 use lookin::code::lsp_protocol::LSP_SEVERITY_ERROR;
 
 fn source_name(path: Option<&str>) -> Option<&'static str> {
-    let p = path.map(cstr);
-    // SAFETY: NULL or a C string; the names are static
-    unsafe { borrowed(code_lint_source_name(p.as_ref().map_or(null(), |p| p.as_ptr()))) }
+    code_lint_source_name(path.unwrap_or_default().as_bytes()).map(|s| s.to_str().unwrap())
 }
 
 /// The diagnostics of text
 fn check(path: &str, text: &str) -> Vec<LspDiagnostic> {
-    let p = cstr(path);
-    // SAFETY: a C string, text holding text.len() bytes
-    unsafe { code_lint_check(p.as_ptr(), text.as_ptr().cast(), text.len()) }
+    code_lint_check(path.as_bytes(), text.as_bytes())
 }
 
 fn diags(d: &[LspDiagnostic]) -> Vec<&LspDiagnostic> {

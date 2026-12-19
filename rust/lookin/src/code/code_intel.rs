@@ -1088,7 +1088,7 @@ unsafe fn server_status(app: *mut AppData, tab: *mut EditorTab, errors: &mut c_u
             _ => {}
         }
     }
-    if !tab.is_null() && !(*tab).path.is_null() && !code_lint_source_name((*tab).path).is_null() {
+    if !tab.is_null() && !(*tab).path.is_null() && code_lint_source_name(crate::glib::cstr((*tab).path).unwrap_or_default()).is_some() {
         code_diag_count(app, tab, errors, warnings);
         return gffi::g_strdup(tr_static("built-in"));
     }
@@ -1192,7 +1192,6 @@ struct LintJob {
     buffer: *mut gtk::GtkTextBuffer, // checked through the open tabs on completion
     canon_path: *mut c_char,
     text: *mut c_char,
-    len: usize,
     serial: c_uint,
     diags: Vec<LspDiagnostic>,
 }
@@ -1223,7 +1222,8 @@ unsafe extern "C" fn lint_worker(task: *mut gio::GTask, _src: *mut gobject::GObj
         gio::g_task_return_boolean(task, FALSE);
         return;
     }
-    (*j).diags = code_lint_check((*j).canon_path, (*j).text, (*j).len);
+    (*j).diags = code_lint_check(crate::glib::cstr((*j).canon_path).unwrap_or_default(),
+                                  crate::glib::cstr((*j).text).unwrap_or_default());
     gio::g_task_return_boolean(task, (gio::g_cancellable_is_cancelled(canc) == 0) as Gboolean);
 }
 
@@ -1270,7 +1270,6 @@ unsafe fn start_builtin_lint(ss: *mut SyncState, tab: *mut EditorTab) {
         buffer: (*ss).buffer,
         canon_path: canonical((*tab).path),
         text,
-        len: CStr::from_ptr(text).to_bytes().len(),
         serial: (*ss).lint_serial,
         diags: Vec::new(),
     });
@@ -1290,7 +1289,7 @@ unsafe extern "C" fn on_sync_timer(data: *mut c_void) -> Gboolean {
     let s = server_for((*ss).app, tab, true);
     if !s.is_null() {
         sync_documents((*ss).app, s, tab);
-    } else if !(*tab).path.is_null() && !code_lint_source_name((*tab).path).is_null() {
+    } else if !(*tab).path.is_null() && code_lint_source_name(crate::glib::cstr((*tab).path).unwrap_or_default()).is_some() {
         start_builtin_lint(ss, tab);
     }
     FALSE
@@ -1311,7 +1310,7 @@ unsafe extern "C" fn on_buffer_changed(_buffer: *mut gtk::GtkTextBuffer, data: *
         return;
     }
     if !server_for((*ss).app, tab, false).is_null()
-        || (!(*tab).path.is_null() && !code_lint_source_name((*tab).path).is_null())
+        || (!(*tab).path.is_null() && code_lint_source_name(crate::glib::cstr((*tab).path).unwrap_or_default()).is_some())
     {
         schedule_sync(ss, SYNC_DELAY_MS);
     }
@@ -1351,7 +1350,7 @@ pub unsafe extern "C" fn code_intel_attach(app: *mut AppData, tab: *mut EditorTa
     }
     gffi::g_free(canon.cast());
     // Start LSP server if configured, else run built-in JSON/TOML/YAML/XML checker
-    if !commands_for(intel_of(app), tab).is_null() || !code_lint_source_name((*tab).path).is_null() {
+    if !commands_for(intel_of(app), tab).is_null() || code_lint_source_name(crate::glib::cstr((*tab).path).unwrap_or_default()).is_some() {
         schedule_sync(ss, 50);
     }
 }

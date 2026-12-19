@@ -711,7 +711,7 @@ unsafe extern "C" fn on_hover_timer(data: *mut c_void) -> Gboolean {
     let hp: *mut CodeHelp = data.cast();
     let h = &mut *hp;
     h.hover_timer = 0;
-    if (code_nav_is_code(h.tab) == FALSE && code_lint_source_name((*h.tab).path).is_null())
+    if (code_nav_is_code(h.tab) == FALSE && code_lint_source_name(crate::glib::cstr((*h.tab).path).unwrap_or_default()).is_none())
        || h.showing == CardKind::Signature
     {
         return gffi::G_SOURCE_REMOVE;
