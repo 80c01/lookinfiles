@@ -1,19 +1,10 @@
 //! Saving edited text in place (editor/file_save.rs)
 
 use crate::core::vfs;
-use crate::glib::{self, Gboolean};
-use gtk4::glib::translate::from_glib_full;
-use std::ffi::{c_char, c_int, c_void, CStr, CString};
+use crate::glib;
+use gtk4::glib::translate::{from_glib_full, ToGlibPtr};
+use std::ffi::{c_int, CStr};
 use std::path::{Path, PathBuf};
-
-const W_OK: c_int = 2;
-const SET_CONTENTS_CONSISTENT: c_int = 1;
-
-extern "C" {
-    fn g_access(filename: *const c_char, mode: c_int) -> c_int;
-    fn g_file_set_contents_full(filename: *const c_char, contents: *const c_char, length: isize, flags: c_int, mode: c_int, error: *mut *mut c_void) -> Gboolean;
-    fn g_bytes_unref(bytes: *mut c_void);
-}
 
 /// The file a chain of symbolic links ends at (path itself when it is not
 /// a link); gives up after a few hops (a loop then fails at the write)
@@ -41,15 +32,14 @@ fn failure(error: Option<gtk4::glib::Error>) -> gtk4::glib::Error {
 /// at); None for a local path
 fn save_remote(path: &CStr, text: &[u8]) -> Option<Result<(), gtk4::glib::Error>> {
     let mut err = std::ptr::null_mut();
-    // SAFETY: a C string, a GBytes of ours unreffed once, an error location
+    // SAFETY: a C string, a GBytes of ours (vfs_write() takes its own ref), an error location
     // whose GError is taken over
     let (ok, error): (bool, Option<gtk4::glib::Error>) = unsafe {
         if !vfs::vfs_is_remote(path.to_bytes()) {
             return None;
         }
-        let bytes = glib::bytes_new(text);
-        let ok = vfs::vfs_write(path.as_ptr(), bytes, 0o644, &mut err); // links followed, mode kept, atomic
-        g_bytes_unref(bytes);
+        let bytes = gtk4::glib::Bytes::from(text);
+        let ok = vfs::vfs_write(path.as_ptr(), ToGlibPtr::<*const gtk4::glib::ffi::GBytes>::to_glib_none(&bytes).0 as *mut std::ffi::c_void, 0o644, &mut err); // links followed, mode kept, atomic
         (ok != 0, from_glib_full(err.cast::<gtk4::glib::ffi::GError>()))
     };
     if ok {
@@ -62,24 +52,26 @@ fn save_remote(path: &CStr, text: &[u8]) -> Option<Result<(), gtk4::glib::Error>
     Some(Err(error))
 }
 
-/// g_file_set_contents_full(), G_FILE_SET_CONTENTS_CONSISTENT, of a file
-/// that exists (refused when it cannot be written: g_access() W_OK) or not
-fn write_local(path: &CStr, text: &[u8], exists: bool, mode: c_int) -> Result<(), gtk4::glib::Error> {
-    let mut err = std::ptr::null_mut();
-    // SAFETY: a C string, text and its length, an error location whose
-    // GError is taken over
-    let (ok, error): (bool, Option<gtk4::glib::Error>) = unsafe {
-        if exists && g_access(path.as_ptr(), W_OK) != 0 {
-            return Err(read_only(path.to_bytes()));
-        }
-        let ok = g_file_set_contents_full(path.as_ptr(), text.as_ptr().cast(), text.len() as isize, SET_CONTENTS_CONSISTENT, mode, &mut err);
-        (ok != 0, from_glib_full(err.cast::<gtk4::glib::ffi::GError>()))
-    };
-    if ok {
-        Ok(())
-    } else {
-        Err(failure(error))
+/// The file at path cannot be written (g_access() W_OK: access() on Unix,
+/// the read-only attribute on Windows)
+fn not_writable(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        nix::unistd::access(path, nix::unistd::AccessFlags::W_OK).is_err()
     }
+    #[cfg(not(unix))]
+    {
+        std::fs::metadata(path).map_or(true, |m| m.permissions().readonly())
+    }
+}
+
+/// g_file_set_contents_full(), G_FILE_SET_CONTENTS_CONSISTENT, of a file
+/// that exists (refused when it cannot be written) or not
+fn write_local(path: &Path, text: &[u8], exists: bool, mode: c_int) -> Result<(), gtk4::glib::Error> {
+    if exists && not_writable(path) {
+        return Err(read_only(&glib::path_bytes(path)));
+    }
+    gtk4::glib::file_set_contents_full(path, text, gtk4::glib::FileSetContentsFlags::CONSISTENT, mode)
 }
 
 /// Write text into the file at path, in place: a remote machine's file over
@@ -90,8 +82,6 @@ pub fn file_save_text(path: &[u8], text: &[u8]) -> Result<(), gtk4::glib::Error>
         return saved;
     }
     let target: PathBuf = resolve_links(path);
-    let target_bytes = glib::path_bytes(Path::new(&target)).into_owned();
-    let t = CString::new(target_bytes.clone()).unwrap_or_default();
     #[cfg_attr(not(unix), allow(unused_mut))]
     let mut mode: c_int = 0o666;
     let meta = std::fs::metadata(&target);
@@ -104,5 +94,5 @@ pub fn file_save_text(path: &[u8], text: &[u8]) -> Result<(), gtk4::glib::Error>
         #[cfg(not(unix))]
         let _ = m;
     }
-    write_local(&t, text, meta.is_ok(), mode)
+    write_local(&target, text, meta.is_ok(), mode)
 }
