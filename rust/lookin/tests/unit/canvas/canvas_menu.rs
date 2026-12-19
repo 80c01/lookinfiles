@@ -12,7 +12,6 @@ use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::graphene::ffi::graphene_point_t;
 use lookin::canvas::canvas_doc::*;
-use lookin::canvas::canvas_viewport::canvas_viewport_zoom_step;
 use lookin::test_hooks;
 use std::cell::Cell;
 use std::ffi::c_void;
@@ -241,7 +240,7 @@ fn menu() {
         assert_eq!(n, 2);
         assert_eq!(b[1], (CANVAS_BLOCK_TEXT, 300, 220, Some("from the menu".to_string())));
         // Zoomed: the place on the root follows the scale
-        canvas_viewport_zoom_step((*p).viewport, 2);
+        (*(*p).viewport).zoom_step(2);
         page_test_run(100);
         press(&t, 100.0, 80.0);
         let pop = popover(&t);

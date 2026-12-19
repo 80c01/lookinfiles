@@ -12,8 +12,9 @@ use crate::support::{borrowed, setenv, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use lookin::canvas::canvas_viewport::*;
-use std::ffi::c_void;
+use std::cell::Cell;
 use std::ptr::null_mut;
+use std::rc::Rc;
 
 pub const SUITE: Suite = Suite {
     name: "canvas_viewport",
@@ -38,17 +39,10 @@ struct Fixture {
     surface: *mut GtkWidget,
     far: *mut GtkWidget,  // a block far down and right
     near: *mut GtkWidget, // a block at the top-left corner
-    v: *mut CanvasViewport,
+    v: Option<CanvasViewport>,
     scroll: *mut GtkWidget,
-    zooms: i32,
-    last: f64,
-}
-
-unsafe extern "C" fn on_zoom(scale: f64, data: *mut c_void) {
-    // SAFETY: the fixture given to canvas_viewport_new(), boxed
-    let f = unsafe { &mut *(data as *mut Fixture) };
-    f.zooms += 1;
-    f.last = scale;
+    zooms: Rc<Cell<i32>>,
+    last: Rc<Cell<f64>>,
 }
 
 fn approx(a: f64, b: f64, eps: f64) {
@@ -62,12 +56,12 @@ impl Fixture {
             surface: null_mut(),
             far: null_mut(),
             near: null_mut(),
-            v: null_mut(),
+            v: None,
             scroll: null_mut(),
-            zooms: 0,
-            last: 0.0,
+            zooms: Rc::new(Cell::new(0)),
+            last: Rc::new(Cell::new(0.0)),
         });
-        // SAFETY: GTK started; the fixture boxed, so its address holds
+        // SAFETY: GTK started
         unsafe {
             f.surface = g::gtk_fixed_new();
             g::gtk_widget_set_focusable(f.surface, 1);
@@ -76,9 +70,14 @@ impl Fixture {
             g::gtk_fixed_put(f.surface.cast(), f.near, 10.0, 10.0);
             f.far = g::gtk_button_new_with_label(c"far".as_ptr());
             g::gtk_fixed_put(f.surface.cast(), f.far, 1800.0, 1400.0);
-            let data = &mut *f as *mut Fixture as *mut c_void;
-            f.v = canvas_viewport_new(f.surface.cast(), Some(on_zoom), data);
-            f.scroll = canvas_viewport_get_widget(f.v).cast();
+            let (zooms, last) = (f.zooms.clone(), f.last.clone());
+            let surface = lookin::gtk_glue::borrow_c(f.surface);
+            let v = CanvasViewport::new(&*surface, Some(Box::new(move |scale| {
+                zooms.set(zooms.get() + 1);
+                last.set(scale);
+            })));
+            f.scroll = glib::translate::ToGlibPtr::to_glib_none(&v.widget()).0;
+            f.v = Some(v);
             assert!(is_type(f.scroll, g::gtk_scrolled_window_get_type()));
             f.win = g::gtk_window_new();
             g::gtk_window_set_default_size(f.win.cast(), 400, 300);
@@ -93,13 +92,15 @@ impl Fixture {
         f
     }
 
-    fn teardown(self: Box<Self>) {
-        // SAFETY: the fixture's window and viewport, freed once
-        unsafe {
-            g::gtk_window_destroy(self.win.cast());
-            spin(30);
-            canvas_viewport_free(self.v);
-        }
+    fn teardown(mut self: Box<Self>) {
+        // SAFETY: the fixture's window, destroyed once
+        unsafe { g::gtk_window_destroy(self.win.cast()) };
+        spin(30);
+        drop(self.v.take());
+    }
+
+    fn v(&self) -> &CanvasViewport {
+        self.v.as_ref().unwrap()
     }
 
     fn hadj(&self) -> *mut g::GtkAdjustment {
@@ -122,13 +123,11 @@ impl Fixture {
     }
 
     fn scale(&self) -> f64 {
-        // SAFETY: the live viewport
-        unsafe { canvas_viewport_get_scale(self.v) }
+        self.v().scale()
     }
 
     fn step(&self, n: i32) {
-        // SAFETY: the live viewport
-        unsafe { canvas_viewport_zoom_step(self.v, n) };
+        self.v().zoom_step(n);
     }
 }
 
@@ -152,8 +151,8 @@ fn zoom_steps() {
     approx(f.scale(), 1.0, 1e-9);
     f.step(1);
     approx(f.scale(), 1.25, 1e-9);
-    assert_eq!(f.zooms, 1);
-    approx(f.last, 1.25, 1e-9);
+    assert_eq!(f.zooms.get(), 1);
+    approx(f.last.get(), 1.25, 1e-9);
     // Two steps down from 125 %: stops at 100 %
     f.step(-2);
     approx(f.scale(), 1.0, 1e-9);
@@ -164,9 +163,9 @@ fn zoom_steps() {
         f.step(-1);
     }
     approx(f.scale(), CANVAS_ZOOM_MIN, 1e-9);
-    let before = f.zooms;
+    let before = f.zooms.get();
     f.step(-1); // no change: no callback
-    assert_eq!(f.zooms, before);
+    assert_eq!(f.zooms.get(), before);
     for _ in 0..30 {
         f.step(1);
     }
@@ -208,31 +207,30 @@ fn insets_origin() {
     let z = f.zoom_box();
     // SAFETY: the live viewport, its widgets and adjustments
     unsafe {
-        canvas_viewport_set_top_inset(f.v, 40);
+        f.v().set_top_inset(40);
         assert_eq!(g::gtk_widget_get_margin_top(z), 40);
-        canvas_viewport_set_top_inset(f.v, -5);
+        f.v().set_top_inset(-5);
         assert_eq!(g::gtk_widget_get_margin_top(z), 0);
-        canvas_viewport_reserve_right(f.v, 120);
+        f.v().reserve_right(120);
         assert_eq!(g::gtk_widget_get_margin_end(z), 120);
-        canvas_viewport_reserve_right(f.v, 60); // only grows
+        f.v().reserve_right(60); // only grows
         assert_eq!(g::gtk_widget_get_margin_end(z), 120);
         spin(100);
         g::gtk_adjustment_set_value(f.hadj(), 300.0);
         g::gtk_adjustment_set_value(f.vadj(), 200.0);
-        let (mut x, mut y) = (-1, -1);
-        canvas_viewport_origin(f.v, &mut x, &mut y);
+        let (x, y) = f.v().origin();
         assert_eq!(x, 300);
         assert_eq!(y, 200);
         f.step(3); // 1.953
         spin(100);
         let s = f.scale();
-        canvas_viewport_origin(f.v, &mut x, &mut y);
+        let (x, y) = f.v().origin();
         assert_eq!(x, (value(f.hadj()) / s) as i32);
         assert_eq!(y, (value(f.vadj()) / s) as i32);
         // Zoomed around the centre: the page point there stays
         let page = g::gtk_adjustment_get_page_size(f.hadj());
         approx((value(f.hadj()) + page / 2.0) / s, 300.0 + page / 2.0, 1.0);
-        canvas_viewport_reset(f.v);
+        f.v().reset();
     }
     spin(50);
     approx(f.scale(), 1.0, 1e-9);
@@ -258,15 +256,15 @@ fn pan_cursor() {
     // SAFETY: the live viewport and page
     unsafe {
         g::gtk_widget_set_cursor_from_name(f.surface, c"crosshair".as_ptr());
-        canvas_viewport_set_pan_key(f.v, 1);
+        f.v().set_pan_key(true);
         assert_eq!(cursor_name(f.surface), Some("grab"));
-        canvas_viewport_set_pan_key(f.v, 1);
+        f.v().set_pan_key(true);
         assert_eq!(cursor_name(f.surface), Some("grab"));
-        canvas_viewport_set_pan_key(f.v, 0);
+        f.v().set_pan_key(false);
         assert_eq!(cursor_name(f.surface), Some("crosshair"));
         g::gtk_widget_set_cursor(f.surface, null_mut());
-        canvas_viewport_set_pan_key(f.v, 1);
-        canvas_viewport_set_pan_key(f.v, 0);
+        f.v().set_pan_key(true);
+        f.v().set_pan_key(false);
         assert!(g::gtk_widget_get_cursor(f.surface).is_null());
     }
     f.teardown();

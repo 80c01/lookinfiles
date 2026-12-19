@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	13977	21811	4082	0	0	204
+# total	13925	21711	4050	0	0	204
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	1	3	0	0	0	0
@@ -14,13 +14,12 @@ rust/lookin/src/canvas/canvas_keys.rs	7	7	0	0	0	0
 rust/lookin/src/canvas/canvas_menu.rs	4	2	0	0	0	0
 rust/lookin/src/canvas/canvas_page.rs	83	154	58	0	0	0
 rust/lookin/src/canvas/canvas_page_private.rs	21	53	12	0	0	0
-rust/lookin/src/canvas/canvas_preview.rs	4	2	0	0	0	0
+rust/lookin/src/canvas/canvas_preview.rs	2	2	0	0	0	0
 rust/lookin/src/canvas/canvas_props.rs	33	89	17	0	0	0
 rust/lookin/src/canvas/canvas_rotate.rs	9	11	0	0	0	0
 rust/lookin/src/canvas/canvas_table_bar.rs	6	10	1	0	0	0
 rust/lookin/src/canvas/canvas_toolbar.rs	12	12	3	0	0	0
-rust/lookin/src/canvas/canvas_view.rs	56	117	43	0	0	1
-rust/lookin/src/canvas/canvas_viewport.rs	47	94	30	0	0	0
+rust/lookin/src/canvas/canvas_view.rs	57	116	42	0	0	1
 rust/lookin/src/capi.rs	0	21	0	0	0	0
 rust/lookin/src/chrome/command_palette.rs	72	150	10	0	0	1
 rust/lookin/src/chrome/diagnostics_tab.rs	54	176	25	0	0	1
@@ -355,7 +354,7 @@ rust/lookin/tests/unit/canvas/canvas_table_bar.rs	11	13	1	0	0	0
 rust/lookin/tests/unit/canvas/canvas_text.rs	11	21	0	0	0	0
 rust/lookin/tests/unit/canvas/canvas_toolbar.rs	5	7	3	0	0	0
 rust/lookin/tests/unit/canvas/canvas_view.rs	13	16	0	0	0	0
-rust/lookin/tests/unit/canvas/canvas_viewport.rs	17	17	1	0	0	0
+rust/lookin/tests/unit/canvas/canvas_viewport.rs	13	12	0	0	0	0
 rust/lookin/tests/unit/chrome/command_palette.rs	31	21	6	0	0	1
 rust/lookin/tests/unit/chrome/diagnostics_tab.rs	28	36	1	0	0	0
 rust/lookin/tests/unit/chrome/help.rs	19	18	2	0	0	0

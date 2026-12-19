@@ -21,7 +21,6 @@ use lookin::canvas::canvas_item::{canvas_item_edit, canvas_item_select};
 use lookin::canvas::canvas_keys::canvas_keys_zoom_step;
 use lookin::canvas::canvas_page::*;
 use lookin::canvas::canvas_page_private::*;
-use lookin::canvas::canvas_viewport::canvas_viewport_get_scale;
 use std::ffi::c_uint;
 
 pub const SUITE: Suite = Suite {
@@ -187,11 +186,11 @@ fn page_keys() {
         assert!(!k!(&t, GDK_KEY_q, 0));
         // Zoom
         assert!(k!(&t, GDK_KEY_equal, CTRL));
-        assert!(canvas_viewport_get_scale((*p).viewport) > 1.0);
+        assert!((*(*p).viewport).scale() > 1.0);
         assert!(k!(&t, GDK_KEY_0, CTRL));
-        assert!((canvas_viewport_get_scale((*p).viewport) - 1.0).abs() <= 1e-9);
+        assert!(((*(*p).viewport).scale() - 1.0).abs() <= 1e-9);
         assert!(k!(&t, GDK_KEY_minus, CTRL));
-        assert!(canvas_viewport_get_scale((*p).viewport) < 1.0);
+        assert!((*(*p).viewport).scale() < 1.0);
         k!(&t, GDK_KEY_0, CTRL);
         // Space held: the view moves with a drag (grab cursor), until
         // released

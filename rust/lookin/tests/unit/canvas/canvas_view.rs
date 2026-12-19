@@ -20,7 +20,6 @@ use lookin::canvas::canvas_page_private::*;
 use lookin::canvas::canvas_table_bar::canvas_table_bar_get_widget;
 use lookin::canvas::canvas_toolbar::canvas_toolbar_get_widget;
 use lookin::canvas::canvas_view::*;
-use lookin::canvas::canvas_viewport::canvas_viewport_zoom_step;
 use lookin::glib::ptr_array_items;
 use std::ffi::c_uint;
 use std::path::PathBuf;
@@ -355,7 +354,7 @@ fn actions() {
         click(tb, "Select and Move (V)");
         assert_eq!((*p).tool, CANVAS_TOOL_SELECT);
         // The zoom button: back to 100 %, its label follows the zoom
-        canvas_viewport_zoom_step((*p).viewport, 1);
+        (*(*p).viewport).zoom_step(1);
         page_test_run(30);
         assert_eq!(button_label((*p).zoom_button), Some("125%"));
         emit((*p).zoom_button, "clicked");
@@ -364,7 +363,7 @@ fn actions() {
         assert_eq!(focus(&t), (*p).surface);
         // (rounded: 1.25^-4 is 40.96 %)
         for _ in 0..4 {
-            canvas_viewport_zoom_step((*p).viewport, -1);
+            (*(*p).viewport).zoom_step(-1);
         }
         page_test_run(30);
         assert_eq!(button_label((*p).zoom_button), Some("41%"));

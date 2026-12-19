@@ -8,12 +8,12 @@ use crate::canvas::canvas_doc::CanvasDoc;
 use crate::canvas::canvas_item::{canvas_item_bounds_of, canvas_item_new};
 use crate::canvas::canvas_page_private::{c_path, FALSE, TRUE};
 use crate::canvas::canvas_view::canvas_view_ensure_css;
-use crate::canvas::canvas_viewport::{canvas_viewport_free, canvas_viewport_get_widget, canvas_viewport_new};
+use crate::canvas::canvas_viewport::CanvasViewport;
 use crate::core::app_types::AppData;
 use crate::glib::Gboolean;
 use crate::gtk_glue::adopt;
 use gtk4 as gtk;
-use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
+use gtk4::glib::translate::from_glib_none;
 use gtk4::prelude::*;
 use std::ffi::{c_char, c_int};
 use std::ptr::null_mut;
@@ -69,17 +69,14 @@ pub fn canvas_preview_show_dir(stack: &gtk::Stack, dir: &std::path::Path) -> boo
     surface.set_can_focus(false);
     surface.set_size_request(w + PAGE_MARGIN, h + PAGE_MARGIN);
 
-    // SAFETY: the surface, without a parent; the viewport freed with its page
-    let (viewport, view) = unsafe {
-        let viewport = canvas_viewport_new(surface.upcast_ref::<gtk::Widget>().to_glib_none().0, None, null_mut());
-        let view: gtk::Widget = from_glib_none(canvas_viewport_get_widget(viewport));
-        (viewport, view)
-    };
+    let viewport = CanvasViewport::new(&surface, None);
+    let view = viewport.widget();
     let page = gtk::Box::new(gtk::Orientation::Vertical, 0);
     page.add_css_class("canvas-page");
     page.append(&view);
-    // SAFETY: the viewport of this page only, freed once
-    page.connect_destroy(move |_| unsafe { canvas_viewport_free(viewport) });
+    // The viewport goes with its page
+    let viewport = std::cell::RefCell::new(Some(viewport));
+    page.connect_destroy(move |_| drop(viewport.borrow_mut().take()));
 
     // The new page shown before the previous one goes (the stack never
     // falls back to another page meanwhile), then named in its place

@@ -21,8 +21,6 @@ use crate::canvas::canvas_table_bar::{canvas_table_bar_free, canvas_table_bar_sh
 use crate::canvas::canvas_text::canvas_text_active_styles;
 use crate::canvas::canvas_toolbar::{canvas_tool_draws, canvas_tool_shape, canvas_toolbar_free,
                                     canvas_toolbar_set_tool};
-use crate::canvas::canvas_viewport::{canvas_viewport_free, canvas_viewport_origin, canvas_viewport_reserve_right,
-                                     canvas_viewport_reset};
 use crate::explorer::tree_nav::tree_nav_selected;
 use crate::core::app_events::app_emit;
 use crate::core::app_types::AppData;
@@ -136,7 +134,7 @@ pub unsafe extern "C" fn canvas_page_free(p: *mut CanvasPage) {
         drop(Box::from_raw((*p).history));
     }
     if !(*p).viewport.is_null() {
-        canvas_viewport_free((*p).viewport);
+        drop(Box::from_raw((*p).viewport));
     }
     gl::g_free((*p).drag_before.cast());
     if !(*p).drag_group.is_null() {
@@ -783,7 +781,7 @@ pub unsafe extern "C" fn canvas_page_load(p: *mut CanvasPage, dir: *const c_char
     (*p).loading = FALSE;
     (*p).dirty = FALSE;
     canvas_page_update_extent(p);
-    canvas_viewport_reset((*p).viewport);
+    (*(*p).viewport).reset();
     canvas_page_set_tool(p, CANVAS_TOOL_SELECT);
 }
 
@@ -1067,7 +1065,7 @@ pub unsafe extern "C" fn canvas_page_new_position(p: *mut CanvasPage, at_pointer
         *x = (*sel).x;
         *y = (*sel).y + (*sel).h.max(gtk::gtk_widget_get_height((*sel).frame)) + CANVAS_NEW_OFFSET;
     } else {
-        canvas_viewport_origin((*p).viewport, x, y);
+        (*x, *y) = (*(*p).viewport).origin();
         *x += CANVAS_NEW_OFFSET;
         *y += CANVAS_NEW_OFFSET;
     }
@@ -1250,7 +1248,7 @@ pub unsafe extern "C" fn canvas_page_update_props(p: *mut CanvasPage) {
         let mut nat = 0;
         gtk::gtk_widget_measure(panel, gtk::GTK_ORIENTATION_HORIZONTAL, -1, null_mut(), &mut nat, null_mut(),
                                 null_mut());
-        canvas_viewport_reserve_right((*p).viewport, nat + 2 * gtk::gtk_widget_get_margin_end(panel));
+        (*(*p).viewport).reserve_right(nat + 2 * gtk::gtk_widget_get_margin_end(panel));
     }
 }
 

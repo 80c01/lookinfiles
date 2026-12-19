@@ -9,7 +9,6 @@ use crate::canvas::canvas_media::{canvas_media_clipboard_has_picture, canvas_med
 use crate::canvas::canvas_page_private::*;
 use crate::canvas::canvas_text::canvas_text_key;
 use crate::canvas::canvas_toolbar::canvas_tool_for_key;
-use crate::canvas::canvas_viewport::{canvas_viewport_set_pan_key, canvas_viewport_zoom_step};
 use crate::canvas::canvas_page::*;
 use crate::glib::Gboolean;
 use crate::gtk_glue::adopt;
@@ -212,7 +211,7 @@ unsafe fn on_key_inner(p: *mut CanvasPage, keyval: c_uint, state: Mods) -> bool 
     }
     let zoom = canvas_keys_zoom_step(keyval, state);
     if zoom != c_int::MIN {
-        canvas_viewport_zoom_step((*p).viewport, zoom);
+        (*(*p).viewport).zoom_step(zoom);
         return true;
     }
     // Space held on the page or a block: drag to move the view
@@ -220,7 +219,7 @@ unsafe fn on_key_inner(p: *mut CanvasPage, keyval: c_uint, state: Mods) -> bool 
         && state & (CTRL | ALT | SHIFT) == 0
         && (f == (*p).surface || (!it.is_null() && f == (*it).frame))
     {
-        canvas_viewport_set_pan_key((*p).viewport, TRUE);
+        (*(*p).viewport).set_pan_key(true);
         return true;
     }
     // Not typing (the page or a block focused): a letter picks a tool, Esc
@@ -273,7 +272,7 @@ pub unsafe fn canvas_keys_attach(p: *mut CanvasPage, root: *mut Widget) {
     keys.connect_key_released(move |_, keyval, _, _| {
         if keyval == gtk4::gdk::Key::space {
             // SAFETY: as above
-            unsafe { canvas_viewport_set_pan_key((*p).viewport, FALSE) };
+            unsafe { (*(*p).viewport).set_pan_key(false) };
         }
     });
     crate::gtk_glue::borrow_c(root).add_controller(keys);

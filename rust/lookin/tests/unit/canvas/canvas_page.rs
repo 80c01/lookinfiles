@@ -22,7 +22,6 @@ use lookin::canvas::canvas_item::{canvas_item_edit, canvas_item_select, canvas_i
 use lookin::canvas::canvas_page::*;
 use lookin::canvas::canvas_page_private::*;
 use lookin::canvas::canvas_props::canvas_props_get_widget;
-use lookin::canvas::canvas_viewport::canvas_viewport_origin;
 use lookin::glib::{ptr_array_items, GPtrArray};
 use std::ffi::c_char;
 use std::ptr::{null, null_mut};
@@ -575,8 +574,7 @@ fn new_blocks() {
         canvas_page_deselect(p);
         (*p).pointer_in = 0;
         canvas_page_new_position(p, 1, &mut x, &mut y);
-        let (mut ox, mut oy) = (0, 0);
-        canvas_viewport_origin((*p).viewport, &mut ox, &mut oy);
+        let (ox, oy) = (*(*p).viewport).origin();
         assert_eq!(x, ox + CANVAS_NEW_OFFSET);
         assert_eq!(y, oy + CANVAS_NEW_OFFSET);
         // A text box: typed in

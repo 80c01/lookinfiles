@@ -25,8 +25,7 @@ use crate::canvas::canvas_table_bar::{canvas_table_bar_get_widget, canvas_table_
 use crate::canvas::canvas_text::{canvas_text_apply_preset, canvas_text_indent, canvas_text_insert_list,
                                  canvas_text_toggle_checkbox, canvas_text_toggle_style};
 use crate::canvas::canvas_toolbar::{canvas_tool_draws, canvas_toolbar_get_widget, canvas_toolbar_new};
-use crate::canvas::canvas_viewport::{canvas_viewport_get_widget, canvas_viewport_new, canvas_viewport_set_pan_key,
-                                     canvas_viewport_set_top_inset, canvas_viewport_zoom_step};
+use crate::canvas::canvas_viewport::CanvasViewport;
 use crate::editor::editor_notebooks::{editor_add_page_like_file, editor_remove_page};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::core::app_events::app_notice;
@@ -126,7 +125,7 @@ unsafe extern "C" fn on_window_focus(window: *mut gobject::GObject, _pspec: *mut
     let before = canvas_page_current_item(p);
     canvas_page_focus_changed(p, f);
     if f.is_null() || gtk::gtk_widget_is_ancestor(f, (*p).root) == 0 {
-        canvas_viewport_set_pan_key((*p).viewport, FALSE);
+        (*(*p).viewport).set_pan_key(false);
     }
     if f == (*p).surface {
         set_last_focus(p, null_mut());
@@ -489,15 +488,14 @@ unsafe fn close_page(p: *mut CanvasPage) {
     gobject::g_object_unref(root.cast());
 }
 
-unsafe extern "C" fn on_zoom_changed(scale: f64, data: *mut c_void) {
-    let p = data as *mut CanvasPage;
+unsafe fn on_zoom_changed(scale: f64, p: *mut CanvasPage) {
     let text = std::ffi::CString::new(format!("{}%", (scale * 100.0 + 0.5) as c_int)).unwrap_or_default();
     gtk::gtk_button_set_label((*p).zoom_button.cast(), text.as_ptr());
 }
 
 unsafe extern "C" fn on_zoom_clicked(_button: *mut gtk::GtkButton, data: *mut c_void) {
     let p = data as *mut CanvasPage;
-    canvas_viewport_zoom_step((*p).viewport, 0);
+    (*(*p).viewport).zoom_step(0);
     gtk::gtk_widget_grab_focus((*p).surface);
 }
 
@@ -577,12 +575,15 @@ unsafe fn page_new(app: *mut AppData) -> *mut CanvasPage {
     gtk::gtk_widget_set_hexpand((*p).surface, TRUE);
     gtk::gtk_widget_set_vexpand((*p).surface, TRUE);
     (*p).rotate = canvas_rotate_new(p).cast();
-    (*p).viewport = canvas_viewport_new((*p).surface, Some(on_zoom_changed), pd);
+    // SAFETY: the page outlives its viewport
+    let viewport = CanvasViewport::new(&*crate::gtk_glue::borrow_c((*p).surface),
+                                       Some(Box::new(move |scale| unsafe { on_zoom_changed(scale, p) })));
     // The top of the page starts below the floating tool bar
-    canvas_viewport_set_top_inset((*p).viewport, 56);
+    viewport.set_top_inset(56);
+    (*p).viewport = Box::into_raw(Box::new(viewport));
     let overlay = gtk::gtk_overlay_new();
     gtk::gtk_widget_set_vexpand(overlay, TRUE);
-    gtk::gtk_overlay_set_child(overlay.cast(), canvas_viewport_get_widget((*p).viewport));
+    gtk::gtk_overlay_set_child(overlay.cast(), gtk4::glib::object::ObjectType::as_ptr(&(*(*p).viewport).widget()));
     let bar_widget = canvas_toolbar_get_widget((*p).toolbar.cast());
     gtk::gtk_widget_set_margin_top(bar_widget, 10);
     gtk::gtk_widget_set_margin_start(bar_widget, 12);
