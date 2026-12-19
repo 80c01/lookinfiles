@@ -215,7 +215,8 @@ unsafe fn signal_run(r: *mut Run, kill_now: bool) {
     {
         let id = gio::g_subprocess_get_identifier((*r).proc_);
         let pid = if id.is_null() { 0 } else { gffi::g_ascii_strtoll(id, null_mut(), 10) as libc::pid_t };
-        if pid > 0 && libc::kill(-pid, if kill_now { libc::SIGKILL } else { libc::SIGTERM }) == 0 {
+        use nix::sys::signal::{killpg, Signal};
+        if pid > 0 && killpg(nix::unistd::Pid::from_raw(pid), if kill_now { Signal::SIGKILL } else { Signal::SIGTERM }).is_ok() {
             return;
         }
         if kill_now {
@@ -616,7 +617,7 @@ unsafe extern "C" fn on_exited(source: *mut gobject::GObject, result: *mut gio::
 /// compilers and tests it started
 #[cfg(unix)]
 unsafe extern "C" fn child_setup(_data: *mut c_void) {
-    libc::setpgid(0, 0);
+    let _ = nix::unistd::setpgid(nix::unistd::Pid::from_raw(0), nix::unistd::Pid::from_raw(0));
 }
 
 /// tab edits a file under dir and is not saved
