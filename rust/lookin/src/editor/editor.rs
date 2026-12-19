@@ -361,21 +361,18 @@ unsafe fn show_tab_in_preview(app: *mut AppData, tab: *mut EditorTab) {
     }
 }
 
-unsafe extern "C" fn on_view_focus_enter(_ctrl: *mut gtk::GtkEventControllerFocus, data: *mut c_void) {
-    let tab = data as *mut EditorTab;
-    show_tab_in_preview((*tab).app, tab);
-}
-
 /// tab's view, which shows its file in the preview when focused (from the
 /// explorer: no tab switch)
 unsafe fn build_view(app: *mut AppData, tab: *mut EditorTab, buffer: *mut GtkTextBuffer) {
     editor_view_build(app, tab, buffer);
     (*tab).preview_paused = ((*app).settings.update_preview == FALSE) as Gboolean; // Preferences → Editor
-    let focus = gtk::gtk_event_controller_focus_new();
-    let cb: unsafe extern "C" fn(*mut gtk::GtkEventControllerFocus, *mut c_void) = on_view_focus_enter;
-    gobject::g_signal_connect_data(focus.cast(), c"enter".as_ptr(), Some(std::mem::transmute::<_, unsafe extern "C" fn()>(cb)),
-                                   tab.cast(), None, 0);
-    gtk::gtk_widget_add_controller((*tab).view, focus);
+    let focus = gtk4::EventControllerFocus::new();
+    // SAFETY: the tab of the view, which it outlives (the controller goes
+    // with the view)
+    focus.connect_enter(move |_| unsafe { show_tab_in_preview((*tab).app, tab) });
+    // SAFETY: the tab's view, a live widget (not floating)
+    let view: gtk4::Widget = gtk4::glib::translate::from_glib_none((*tab).view);
+    gtk4::prelude::WidgetExt::add_controller(&view, focus);
 }
 
 unsafe extern "C" fn on_modified_changed_cb(buffer: *mut GtkTextBuffer, data: *mut c_void) {
@@ -778,22 +775,6 @@ pub unsafe extern "C" fn editor_find_tab(app: *mut AppData, path: *const c_char)
     found
 }
 
-/// Centre again once the current event is handled: a later
-/// scroll_mark_onscreen() (the Vim mode after a command) would otherwise
-/// replace the pending scroll and leave the line at the bottom.
-unsafe extern "C" fn center_cursor_idle(data: *mut c_void) -> Gboolean {
-    let view = data as *mut gtk::GtkTextView;
-    let buffer = gtk::gtk_text_view_get_buffer(view);
-    if !buffer.is_null() {
-        gtk::gtk_text_view_scroll_to_mark(view, gtk::gtk_text_buffer_get_insert(buffer), 0.0, TRUE, 0.0, 0.5);
-    }
-    FALSE
-}
-
-unsafe extern "C" fn unref(data: *mut c_void) {
-    gobject::g_object_unref(data.cast());
-}
-
 /// # Safety
 /// `tab` NULL or a tab.
 pub unsafe extern "C" fn editor_center_cursor(tab: *mut EditorTab) {
@@ -803,9 +784,18 @@ pub unsafe extern "C" fn editor_center_cursor(tab: *mut EditorTab) {
     // scroll_to_mark waits for line validation: works for a tab just opened
     gtk::gtk_text_view_scroll_to_mark((*tab).view.cast(), gtk::gtk_text_buffer_get_insert((*tab).buffer), 0.0, TRUE,
                                       0.0, 0.5);
-    // Before the next layout (GDK_PRIORITY_REDRAW)
-    glib::g_idle_add_full(glib::G_PRIORITY_HIGH_IDLE, Some(center_cursor_idle),
-                          gobject::g_object_ref((*tab).view.cast()).cast(), Some(unref));
+    // Centre again once the current event is handled: a later
+    // scroll_mark_onscreen() (the Vim mode after a command) would otherwise
+    // replace the pending scroll and leave the line at the bottom. Before
+    // the next layout (GDK_PRIORITY_REDRAW).
+    // SAFETY: the tab's view, a GtkTextView (not floating)
+    let view: gtk4::TextView = gtk4::glib::translate::from_glib_none((*tab).view.cast::<gtk::GtkTextView>());
+    gtk4::glib::idle_add_local_full(gtk4::glib::Priority::HIGH_IDLE, move || {
+        use gtk4::prelude::*;
+        let buffer = view.buffer();
+        view.scroll_to_mark(&buffer.get_insert(), 0.0, true, 0.0, 0.5);
+        gtk4::glib::ControlFlow::Break
+    });
 }
 
 /// # Safety
