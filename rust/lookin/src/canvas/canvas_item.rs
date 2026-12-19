@@ -166,7 +166,7 @@ pub unsafe extern "C" fn canvas_item_bounds(it: *const CanvasItem, out: *mut Can
         b.w = b.w.max(gtk::gtk_widget_get_width((*it).frame));
         b.h = b.h.max(gtk::gtk_widget_get_height((*it).frame));
     }
-    canvas_rotated_bounds(&b, if canvas_item_rotatable(it) != 0 { (*it).angle } else { 0.0 }, out);
+    *out = canvas_rotated_bounds(&b, if canvas_item_rotatable(it) != 0 { (*it).angle } else { 0.0 });
 }
 
 /// Its frame put at (x, y) with its size, turned by angle around its centre

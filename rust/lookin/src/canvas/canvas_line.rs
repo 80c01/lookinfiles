@@ -3,7 +3,7 @@
 //! on each point to drag it and one in the middle of each segment to add a
 //! point there.
 
-use crate::canvas::canvas_doc::CanvasPoint;
+use crate::canvas::canvas_doc::{canvas_points_xy, CanvasPoint};
 use crate::canvas::canvas_draw::{canvas_draw_get_points, canvas_draw_is_line, canvas_draw_set_points};
 use crate::canvas::canvas_geometry::{canvas_curve_distance, canvas_curve_point};
 use crate::canvas::canvas_page_private::*;
@@ -27,7 +27,7 @@ pub unsafe extern "C" fn canvas_line_hits(it: *const CanvasItem, x: f64, y: f64)
     if pts.is_null() {
         return FALSE;
     }
-    let d = canvas_curve_distance((*pts).data as *const f64, (*pts).len, x, y);
+    let d = canvas_curve_distance(&canvas_points_xy(pts.cast()), x, y);
     gl::g_array_unref(pts.cast());
     let slack = (*it).stroke_width as f64 / 2.0 + HIT_SLACK;
     (d <= slack.max(CANVAS_LINE_HANDLE as f64)) as Gboolean
@@ -88,8 +88,7 @@ pub unsafe extern "C" fn canvas_line_handle_at(it: *const CanvasItem, x: f64, y:
             if (xy[2 * i + 2] - xy[2 * i]).hypot(xy[2 * i + 3] - xy[2 * i + 1]) < CANVAS_LINE_MID_MIN as f64 {
                 continue;
             }
-            let (mut mx, mut my) = (0.0, 0.0);
-            canvas_curve_point(xy.as_ptr(), n, i as c_uint, 0.5, &mut mx, &mut my);
+            let (mx, my) = canvas_curve_point(xy, i as c_uint, 0.5).unwrap_or((0.0, 0.0));
             let d = (x - mx).hypot(y - my);
             if d <= best_d {
                 best = i as c_int;
@@ -118,8 +117,8 @@ pub unsafe extern "C" fn canvas_line_insert_point(it: *mut CanvasItem, segment: 
         gl::g_array_unref(pts.cast());
         return -1;
     }
-    let mut mid = CanvasPoint { x: 0.0, y: 0.0 };
-    canvas_curve_point((*pts).data as *const f64, (*pts).len, segment, 0.5, &mut mid.x, &mut mid.y);
+    let (x, y) = canvas_curve_point(&canvas_points_xy(pts.cast()), segment, 0.5).unwrap_or((0.0, 0.0));
+    let mid = CanvasPoint { x, y };
     gl::g_array_insert_vals(pts.cast(), segment + 1, (&mid as *const CanvasPoint).cast(), 1);
     canvas_draw_set_points(it, pts);
     gl::g_array_unref(pts.cast());

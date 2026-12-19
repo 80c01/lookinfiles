@@ -98,6 +98,14 @@ pub struct CanvasPoint {
     pub y: f64,
 }
 
+/// The points of a GArray of CanvasPoint as x0, y0, x1, y1...
+///
+/// # Safety
+/// `pts` NULL or a GArray of CanvasPoint.
+pub unsafe fn canvas_points_xy(pts: *const GArray) -> Vec<f64> {
+    crate::glib::array_items::<CanvasPoint>(pts).iter().flat_map(|p| [p.x, p.y]).collect()
+}
+
 /// CanvasRun (canvas_doc.rs): [start, end) in characters
 #[repr(C)]
 #[derive(Clone, Copy)]

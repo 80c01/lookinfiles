@@ -199,7 +199,7 @@ pub unsafe extern "C" fn canvas_rotate_drag(it: *mut CanvasItem, x: f64, y: f64,
         return;
     }
     (*it).angle =
-        canvas_handle_angle((*it).x as f64 + (*it).w as f64 / 2.0, (*it).y as f64 + (*it).h as f64 / 2.0, x, y, snap);
+        canvas_handle_angle((*it).x as f64 + (*it).w as f64 / 2.0, (*it).y as f64 + (*it).h as f64 / 2.0, x, y, snap != 0);
     canvas_item_place(it);
 }
 

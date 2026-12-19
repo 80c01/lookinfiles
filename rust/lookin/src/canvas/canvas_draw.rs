@@ -2,9 +2,8 @@
 //! the shape block follows the pointer while the button is held, then gets
 //! its final geometry.
 
-use crate::canvas::canvas_doc::CanvasPoint;
-use crate::canvas::canvas_geometry::{canvas_curve_bounds, canvas_drag_box, canvas_map_coord, canvas_snap_angle,
-                                     CanvasRect};
+use crate::canvas::canvas_doc::{canvas_points_xy, CanvasPoint};
+use crate::canvas::canvas_geometry::{canvas_curve_bounds, canvas_drag_box, canvas_map_coord, canvas_snap_angle};
 use crate::canvas::canvas_page_private::*;
 use crate::canvas::canvas_item::canvas_item_place;
 use crate::glib::{GArray, Gboolean};
@@ -50,9 +49,9 @@ unsafe fn fit_points(it: *mut CanvasItem) {
     if pts.is_null() || (*pts).len == 0 {
         return;
     }
-    let (mut x0, mut y0, mut x1, mut y1) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    let (mut x0, mut y0, mut x1, mut y1);
     if (*it).shape_type != CANVAS_SHAPE_FREEHAND {
-        canvas_curve_bounds((*pts).data as *const f64, (*pts).len, &mut x0, &mut y0, &mut x1, &mut y1);
+        (x0, y0, x1, y1) = canvas_curve_bounds(&canvas_points_xy(pts.cast()));
     } else {
         let p0 = *point(pts, 0);
         x0 = p0.x;
@@ -108,8 +107,7 @@ pub unsafe extern "C" fn canvas_draw_update(it: *mut CanvasItem, x0: f64, y0: f6
         append((*it).points, CanvasPoint { x: x1, y: y1 });
         fit_points(it);
     } else {
-        let mut r = CanvasRect { x: 0, y: 0, w: 0, h: 0 };
-        canvas_drag_box(x0, y0, x1, y1, shift, &mut r);
+        let r = canvas_drag_box(x0, y0, x1, y1, shift != 0);
         (*it).x = r.x;
         (*it).y = r.y;
         (*it).w = r.w.max(1);
@@ -207,8 +205,7 @@ pub unsafe extern "C" fn canvas_draw_get_points(it: *const CanvasItem) -> *mut G
         return null_mut();
     }
     let n = (*pts).len;
-    let (mut bx0, mut by0, mut bx1, mut by1) = (0.0, 0.0, 0.0, 0.0);
-    canvas_curve_bounds((*pts).data as *const f64, n, &mut bx0, &mut by0, &mut bx1, &mut by1);
+    let (bx0, by0, bx1, by1) = canvas_curve_bounds(&canvas_points_xy(pts.cast()));
     let pad = CANVAS_LINE_PAD as f64;
     let tw = max0((*it).w as f64 - 2.0 * pad);
     let th = max0((*it).h as f64 - 2.0 * pad);

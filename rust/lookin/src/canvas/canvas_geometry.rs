@@ -1,7 +1,8 @@
 //! Canvas geometry: snapping, alignment, turned boxes, arrow ends and
 //! curves (canvas/canvas_geometry.rs)
 
-use crate::glib::Gboolean;
+#![forbid(unsafe_code)]
+
 use std::f64::consts::PI;
 use std::ffi::{c_int, c_uint};
 
@@ -57,13 +58,13 @@ pub struct CanvasRect {
     pub h: c_int,
 }
 
-/// CanvasGuides
-#[repr(C)]
+/// The guides a snapped box shows: the edge or centre each axis snapped to
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct CanvasGuides {
-    active_x: Gboolean,
-    guide_x: c_int,
-    active_y: Gboolean,
-    guide_y: c_int,
+    pub active_x: bool,
+    pub guide_x: c_int,
+    pub active_y: bool,
+    pub guide_y: c_int,
 }
 
 /// MIN() and MAX() of GLib (not f64::min: NaN and -0 as in C)
@@ -88,7 +89,7 @@ fn lround(v: f64) -> c_int {
     v.round() as i64 as c_int
 }
 
-pub extern "C" fn canvas_snap_coord(val: c_int, grid: c_int) -> c_int {
+pub fn canvas_snap_coord(val: c_int, grid: c_int) -> c_int {
     if grid <= 1 {
         return val;
     }
@@ -124,44 +125,33 @@ impl Snap {
     }
 }
 
-/// # Safety
-/// `x`, `y` and `guides` are NULL or locations; `others` holds count rects.
-pub unsafe extern "C" fn canvas_snap_box(x: *mut c_int, y: *mut c_int, w: c_int, h: c_int, others: *const CanvasRect, count: c_uint, snap_grid: Gboolean, grid: c_int, guides: *mut CanvasGuides) {
-    let guides = guides.as_mut();
-    let guides = guides.map(|g| {
-        *g = CanvasGuides { active_x: 0, guide_x: 0, active_y: 0, guide_y: 0 };
-        g
-    });
-    if x.is_null() || y.is_null() {
-        return;
-    }
+/// Snap the box at x, y (w x h) to the edges and centres of others, else to
+/// the grid when snap_grid; the guides to show
+#[allow(clippy::too_many_arguments)]
+pub fn canvas_snap_box(x: &mut c_int, y: &mut c_int, w: c_int, h: c_int, others: &[CanvasRect], snap_grid: bool, grid: c_int) -> CanvasGuides {
+    let mut guides = CanvasGuides::default();
     let mut sx = Snap { best: SNAP_THRESHOLD + 1, pos: *x, guide: 0 };
     let mut sy = Snap { best: SNAP_THRESHOLD + 1, pos: *y, guide: 0 };
     // Smart alignment against other blocks
-    let others = if count == 0 { &[][..] } else { std::slice::from_raw_parts(others, count as usize) };
     for o in others {
         sx.edges(*x, w, o.x, o.w);
         sy.edges(*y, h, o.y, o.h);
     }
-    let mut guides = guides;
     if sx.best <= SNAP_THRESHOLD {
         *x = sx.pos;
-        if let Some(g) = guides.as_deref_mut() {
-            g.active_x = 1;
-            g.guide_x = sx.guide;
-        }
-    } else if snap_grid != 0 && grid > 1 {
+        guides.active_x = true;
+        guides.guide_x = sx.guide;
+    } else if snap_grid && grid > 1 {
         *x = canvas_snap_coord(*x, grid);
     }
     if sy.best <= SNAP_THRESHOLD {
         *y = sy.pos;
-        if let Some(g) = guides {
-            g.active_y = 1;
-            g.guide_y = sy.guide;
-        }
-    } else if snap_grid != 0 && grid > 1 {
+        guides.active_y = true;
+        guides.guide_y = sy.guide;
+    } else if snap_grid && grid > 1 {
         *y = canvas_snap_coord(*y, grid);
     }
+    guides
 }
 
 /// Spread the rects between the leftmost and rightmost edges (vertical: top
@@ -217,23 +207,18 @@ fn align(rects: &mut [CanvasRect], op: c_int) {
     }
 }
 
-/// # Safety
-/// `rects` is NULL or holds count rects.
-pub unsafe extern "C" fn canvas_align_boxes(rects: *mut CanvasRect, count: c_uint, op: c_int) {
-    if rects.is_null() || count < 2 {
-        return;
-    }
-    align(std::slice::from_raw_parts_mut(rects, count as usize), op);
+/// Align (or distribute) the rects by op (CanvasAlignOp)
+pub fn canvas_align_boxes(rects: &mut [CanvasRect], op: c_int) {
+    align(rects, op);
 }
 
-/// # Safety
-/// `rects` and `groups` are NULL or hold count items.
-pub unsafe extern "C" fn canvas_align_grouped(rects: *mut CanvasRect, groups: *const c_int, count: c_uint, op: c_int) {
-    if rects.is_null() || groups.is_null() || count < 2 {
+/// Align the rects by op, those of a group (groups[i] > 0) moved as one box
+pub fn canvas_align_grouped(rects: &mut [CanvasRect], groups: &[c_int], op: c_int) {
+    let count = rects.len().min(groups.len());
+    if count < 2 {
         return;
     }
-    let rects = std::slice::from_raw_parts_mut(rects, count as usize);
-    let groups = std::slice::from_raw_parts(groups, count as usize);
+    let (rects, groups) = (&mut rects[..count], &groups[..count]);
     // unit[i]: the box of rects[i] among the boxes aligned
     let mut unit = vec![0usize; rects.len()];
     let mut boxes: Vec<CanvasRect> = Vec::new();
@@ -263,25 +248,19 @@ pub unsafe extern "C" fn canvas_align_grouped(rects: *mut CanvasRect, groups: *c
     }
 }
 
-/// # Safety
-/// `out` is NULL or a CanvasRect.
-pub unsafe extern "C" fn canvas_drag_box(x0: f64, y0: f64, x1: f64, y1: f64, square: Gboolean, out: *mut CanvasRect) {
-    let Some(out) = out.as_mut() else { return };
+/// The box dragged from (x0, y0) to (x1, y1), a square when square
+pub fn canvas_drag_box(x0: f64, y0: f64, x1: f64, y1: f64, square: bool) -> CanvasRect {
     let (mut dx, mut dy) = (x1 - x0, y1 - y0);
-    if square != 0 {
+    if square {
         let side = mx(dx.abs(), dy.abs());
         dx = if dx < 0.0 { -side } else { side };
         dy = if dy < 0.0 { -side } else { side };
     }
-    *out = CanvasRect { x: lround(mn(x0, x0 + dx)), y: lround(mn(y0, y0 + dy)), w: lround(dx.abs()), h: lround(dy.abs()) };
+    CanvasRect { x: lround(mn(x0, x0 + dx)), y: lround(mn(y0, y0 + dy)), w: lround(dx.abs()), h: lround(dy.abs()) }
 }
 
-/// # Safety
-/// `x1` and `y1` are NULL or locations.
-pub unsafe extern "C" fn canvas_snap_angle(x0: f64, y0: f64, x1: *mut f64, y1: *mut f64) {
-    if x1.is_null() || y1.is_null() {
-        return;
-    }
+/// (x1, y1) turned around (x0, y0) to the nearest multiple of 45 degrees
+pub fn canvas_snap_angle(x0: f64, y0: f64, x1: &mut f64, y1: &mut f64) {
     let (dx, dy) = (*x1 - x0, *y1 - y0);
     let len = dx.hypot(dy);
     if len == 0.0 {
@@ -301,7 +280,7 @@ pub unsafe extern "C" fn canvas_snap_angle(x0: f64, y0: f64, x1: *mut f64, y1: *
     *y1 = y0 + len * s;
 }
 
-pub extern "C" fn canvas_angle_normalize(a: f64) -> f64 {
+pub fn canvas_angle_normalize(a: f64) -> f64 {
     let mut a = a % 360.0;
     if a < 0.0 {
         a += 360.0;
@@ -324,21 +303,15 @@ fn rotate(cx: f64, cy: f64, angle: f64, x: &mut f64, y: &mut f64) {
     *y = cy + dx * s + dy * c;
 }
 
-/// # Safety
-/// `x` and `y` are NULL or locations.
-pub unsafe extern "C" fn canvas_rotate_point(cx: f64, cy: f64, angle: f64, x: *mut f64, y: *mut f64) {
-    if let (Some(x), Some(y)) = (x.as_mut(), y.as_mut()) {
-        rotate(cx, cy, angle, x, y);
-    }
+/// (x, y) turned by angle degrees around (cx, cy)
+pub fn canvas_rotate_point(cx: f64, cy: f64, angle: f64, x: &mut f64, y: &mut f64) {
+    rotate(cx, cy, angle, x, y);
 }
 
-/// # Safety
-/// `box_` and `out` are NULL or CanvasRects.
-pub unsafe extern "C" fn canvas_rotated_bounds(box_: *const CanvasRect, angle: f64, out: *mut CanvasRect) {
-    let (Some(b), Some(out)) = (box_.as_ref(), out.as_mut()) else { return };
+/// The bounding box of b turned by angle degrees around its centre
+pub fn canvas_rotated_bounds(b: &CanvasRect, angle: f64) -> CanvasRect {
     if canvas_angle_normalize(angle) == 0.0 {
-        *out = *b;
-        return;
+        return *b;
     }
     let (cx, cy) = (b.x as f64 + b.w as f64 / 2.0, b.y as f64 + b.h as f64 / 2.0);
     let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, -f64::MAX, -f64::MAX);
@@ -352,37 +325,34 @@ pub unsafe extern "C" fn canvas_rotated_bounds(box_: *const CanvasRect, angle: f
         y1 = mx(y1, y);
     }
     // Rounding errors (1e-12) do not grow the box by a pixel
-    out.x = (x0 + 1e-6).floor() as c_int;
-    out.y = (y0 + 1e-6).floor() as c_int;
-    out.w = ((x1 - 1e-6).ceil() as c_int).wrapping_sub(out.x);
-    out.h = ((y1 - 1e-6).ceil() as c_int).wrapping_sub(out.y);
+    let (x, y) = ((x0 + 1e-6).floor() as c_int, (y0 + 1e-6).floor() as c_int);
+    CanvasRect { x, y, w: ((x1 - 1e-6).ceil() as c_int).wrapping_sub(x), h: ((y1 - 1e-6).ceil() as c_int).wrapping_sub(y) }
 }
 
-pub extern "C" fn canvas_handle_angle(cx: f64, cy: f64, x: f64, y: f64, snap: Gboolean) -> f64 {
+pub fn canvas_handle_angle(cx: f64, cy: f64, x: f64, y: f64, snap: bool) -> f64 {
     let (dx, dy) = (x - cx, y - cy);
     if dx == 0.0 && dy == 0.0 {
         return 0.0;
     }
     // The handle is straight above the centre at angle 0
     let mut a = dx.atan2(-dy) * 180.0 / PI;
-    if snap != 0 {
+    if snap {
         a = (a / 15.0).round() * 15.0;
     }
     canvas_angle_normalize(a)
 }
 
-/// # Safety
-/// `box_` and `out` are NULL or CanvasRects.
+/// The box b (turned by angle) resized by the handle on side (sx, sy)
+/// moved by (dx, dy), at least min, its ratio kept when keep
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn canvas_resize_box(box_: *const CanvasRect, angle: f64, sx: c_int, sy: c_int, dx: f64, dy: f64, min: c_int, keep: Gboolean, out: *mut CanvasRect) {
-    let (Some(b), Some(out)) = (box_.as_ref(), out.as_mut()) else { return };
+pub fn canvas_resize_box(b: &CanvasRect, angle: f64, sx: c_int, sy: c_int, dx: f64, dy: f64, min: c_int, keep: bool) -> CanvasRect {
     let (sx, sy) = (sx.clamp(-1, 1), sy.clamp(-1, 1));
     // The pointer move along the sides of the turned box
     let (mut lx, mut ly) = (dx, dy);
     rotate(0.0, 0.0, -angle, &mut lx, &mut ly);
     let mut w = b.w.wrapping_add(sx.wrapping_mul(lround(lx))).max(min);
     let mut h = b.h.wrapping_add(sy.wrapping_mul(lround(ly))).max(min);
-    if keep != 0 && b.w > 0 && b.h > 0 {
+    if keep && b.w > 0 && b.h > 0 {
         // A side handle stretches the other side along
         if sx == 0 {
             w = lround(b.w as f64 * h as f64 / b.h as f64);
@@ -398,26 +368,25 @@ pub unsafe extern "C" fn canvas_resize_box(box_: *const CanvasRect, angle: f64, 
     rotate(cx, cy, angle, &mut ax, &mut ay);
     let (mut ox, mut oy) = (sx.wrapping_mul(w) as f64 / 2.0, sy.wrapping_mul(h) as f64 / 2.0);
     rotate(0.0, 0.0, angle, &mut ox, &mut oy);
-    *out = CanvasRect { x: lround(ax + ox - w as f64 / 2.0), y: lround(ay + oy - h as f64 / 2.0), w, h };
+    CanvasRect { x: lround(ax + ox - w as f64 / 2.0), y: lround(ay + oy - h as f64 / 2.0), w, h }
 }
 
-pub extern "C" fn canvas_map_coord(v: f64, from: f64, from_len: f64, to: f64, to_len: f64) -> f64 {
+pub fn canvas_map_coord(v: f64, from: f64, from_len: f64, to: f64, to_len: f64) -> f64 {
     if from_len <= 0.0 {
         return to + to_len / 2.0;
     }
     to + (v - from) * to_len / from_len
 }
 
-/// # Safety
-/// `box_` is a CanvasRect; `x` and `y` are locations.
-pub unsafe extern "C" fn canvas_edge_point(outline: c_int, box_: *const CanvasRect, tx: f64, ty: f64, gap: f64, x: *mut f64, y: *mut f64) -> Gboolean {
-    let b = &*box_;
+/// Where the line from the centre of b to (tx, ty) leaves its outline
+/// (CanvasOutline), gap further; None when (tx, ty) is the centre
+pub fn canvas_edge_point(outline: c_int, b: &CanvasRect, tx: f64, ty: f64, gap: f64) -> Option<(f64, f64)> {
     let (hw, hh) = (mx(b.w as f64 / 2.0, 1.0), mx(b.h as f64 / 2.0, 1.0));
     let (cx, cy) = (b.x as f64 + b.w as f64 / 2.0, b.y as f64 + b.h as f64 / 2.0);
     let (dx, dy) = (tx - cx, ty - cy);
     let len = (dx * dx + dy * dy).sqrt();
     if len < 1e-9 {
-        return 0;
+        return None;
     }
     // t: the part of (dx, dy) from the centre to the outline
     let t = match outline {
@@ -429,87 +398,77 @@ pub unsafe extern "C" fn canvas_edge_point(outline: c_int, box_: *const CanvasRe
             mn(tx_, ty_)
         }
     };
-    *x = cx + dx * t + dx / len * gap;
-    *y = cy + dy * t + dy / len * gap;
-    1
+    Some((cx + dx * t + dx / len * gap, cy + dy * t + dy / len * gap))
+}
+
+/// Points of xy (x0, y0, x1, y1...)
+fn n_points(xy: &[f64]) -> c_uint {
+    (xy.len() / 2) as c_uint
 }
 
 /// Point i of xy, i clamped to the n points
-unsafe fn curve_pt(xy: *const f64, n: c_uint, i: c_int) -> (f64, f64) {
+fn curve_pt(xy: &[f64], n: c_uint, i: c_int) -> (f64, f64) {
     let last = n as c_int - 1;
-    let i = if i > last { last } else { i.max(0) };
-    (*xy.offset(2 * i as isize), *xy.offset(2 * i as isize + 1))
+    let i = if i > last { last } else { i.max(0) } as usize;
+    (xy[2 * i], xy[2 * i + 1])
 }
 
-/// # Safety
-/// `xy` holds 2n doubles (n > 0); `c` 4 doubles.
-pub unsafe extern "C" fn canvas_curve_controls(xy: *const f64, n: c_uint, i: c_uint, c: *mut f64) {
+/// The two control points of the curve's segment i (from point i to point
+/// i + 1) through the points xy (at least one), x, y, x, y
+pub fn canvas_curve_controls(xy: &[f64], i: c_uint) -> [f64; 4] {
+    let n = n_points(xy);
     let i = i as c_int;
     let (x0, y0) = curve_pt(xy, n, i - 1);
     let (x1, y1) = curve_pt(xy, n, i);
     let (x2, y2) = curve_pt(xy, n, i + 1);
     let (x3, y3) = curve_pt(xy, n, i + 2);
-    let c = std::slice::from_raw_parts_mut(c, 4);
     if n <= 2 {
         // A straight segment
-        c[0] = x1 + (x2 - x1) / 3.0;
-        c[1] = y1 + (y2 - y1) / 3.0;
-        c[2] = x1 + 2.0 * (x2 - x1) / 3.0;
-        c[3] = y1 + 2.0 * (y2 - y1) / 3.0;
-        return;
+        return [x1 + (x2 - x1) / 3.0, y1 + (y2 - y1) / 3.0, x1 + 2.0 * (x2 - x1) / 3.0, y1 + 2.0 * (y2 - y1) / 3.0];
     }
-    c[0] = x1 + (x2 - x0) / 6.0;
-    c[1] = y1 + (y2 - y0) / 6.0;
-    c[2] = x2 - (x3 - x1) / 6.0;
-    c[3] = y2 - (y3 - y1) / 6.0;
+    [x1 + (x2 - x0) / 6.0, y1 + (y2 - y0) / 6.0, x2 - (x3 - x1) / 6.0, y2 - (y3 - y1) / 6.0]
 }
 
-/// # Safety
-/// `xy` holds 2n doubles; `x` and `y` are locations.
-pub unsafe extern "C" fn canvas_curve_point(xy: *const f64, n: c_uint, i: c_uint, t: f64, x: *mut f64, y: *mut f64) {
+/// The point at t (0..1) of segment i of the curve through xy (the last
+/// point past the end); None without points
+pub fn canvas_curve_point(xy: &[f64], i: c_uint, t: f64) -> Option<(f64, f64)> {
+    let n = n_points(xy);
     if n == 0 {
-        return;
+        return None;
     }
     if n == 1 || i + 1 >= n {
-        (*x, *y) = curve_pt(xy, n, i.min(n - 1) as c_int);
-        return;
+        return Some(curve_pt(xy, n, i.min(n - 1) as c_int));
     }
-    let mut c = [0.0; 4];
-    canvas_curve_controls(xy, n, i, c.as_mut_ptr());
-    let p = std::slice::from_raw_parts(xy.add(2 * i as usize), 4);
+    let c = canvas_curve_controls(xy, i);
+    let p = &xy[2 * i as usize..2 * i as usize + 4];
     let u = 1.0 - t;
     let (k0, k1, k2, k3) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
-    *x = k0 * p[0] + k1 * c[0] + k2 * c[2] + k3 * p[2];
-    *y = k0 * p[1] + k1 * c[1] + k2 * c[3] + k3 * p[3];
+    Some((k0 * p[0] + k1 * c[0] + k2 * c[2] + k3 * p[2], k0 * p[1] + k1 * c[1] + k2 * c[3] + k3 * p[3]))
 }
 
 /// The sampled points of segment i (t = 1/24 .. 1)
-unsafe fn samples(xy: *const f64, n: c_uint, i: c_uint) -> impl Iterator<Item = (f64, f64)> {
-    (1..=CURVE_SAMPLES).map(move |s| {
-        let (mut x, mut y) = (0.0, 0.0);
-        canvas_curve_point(xy, n, i, s as f64 / CURVE_SAMPLES as f64, &mut x, &mut y);
-        (x, y)
-    })
+fn samples(xy: &[f64], i: c_uint) -> impl Iterator<Item = (f64, f64)> + '_ {
+    (1..=CURVE_SAMPLES).map(move |s| canvas_curve_point(xy, i, s as f64 / CURVE_SAMPLES as f64).unwrap_or((0.0, 0.0)))
 }
 
-/// # Safety
-/// `xy` holds 2n doubles; the four others are locations.
-pub unsafe extern "C" fn canvas_curve_bounds(xy: *const f64, n: c_uint, x0: *mut f64, y0: *mut f64, x1: *mut f64, y1: *mut f64) {
+/// The bounding box of the curve through xy: x0, y0, x1, y1 (zeros without
+/// points)
+pub fn canvas_curve_bounds(xy: &[f64]) -> (f64, f64, f64, f64) {
+    let n = n_points(xy);
     if n == 0 {
-        (*x0, *y0, *x1, *y1) = (0.0, 0.0, 0.0, 0.0);
-        return;
+        return (0.0, 0.0, 0.0, 0.0);
     }
-    let (mut ax, mut ay) = (*xy, *xy.add(1));
+    let (mut ax, mut ay) = (xy[0], xy[1]);
     let (mut bx, mut by) = (ax, ay);
     for i in 0..n - 1 {
-        for (x, y) in samples(xy, n, i) {
+        for (x, y) in samples(xy, i) {
             ax = mn(ax, x);
             ay = mn(ay, y);
             bx = mx(bx, x);
             by = mx(by, y);
         }
     }
-    (*x0, *y0, *x1, *y1) = (ax, ay, bx, by);
+    (ax, ay, bx, by)
 }
 
 /// Distance from (px, py) to the segment (ax, ay) - (bx, by)
@@ -527,16 +486,16 @@ fn segment_distance(ax: f64, ay: f64, bx: f64, by: f64, px: f64, py: f64) -> f64
     (px - (ax + t * dx)).hypot(py - (ay + t * dy))
 }
 
-/// # Safety
-/// `xy` holds 2n doubles.
-pub unsafe extern "C" fn canvas_curve_distance(xy: *const f64, n: c_uint, px: f64, py: f64) -> f64 {
+/// Distance from (px, py) to the curve through xy (f64::MAX without points)
+pub fn canvas_curve_distance(xy: &[f64], px: f64, py: f64) -> f64 {
+    let n = n_points(xy);
     if n == 0 {
         return f64::MAX;
     }
-    let mut best = (px - *xy).hypot(py - *xy.add(1));
+    let mut best = (px - xy[0]).hypot(py - xy[1]);
     for i in 0..n - 1 {
-        let (mut ax, mut ay) = (*xy.add(2 * i as usize), *xy.add(2 * i as usize + 1));
-        for (x, y) in samples(xy, n, i) {
+        let (mut ax, mut ay) = (xy[2 * i as usize], xy[2 * i as usize + 1]);
+        for (x, y) in samples(xy, i) {
             best = mn(best, segment_distance(ax, ay, x, y, px, py));
             (ax, ay) = (x, y);
         }
@@ -544,10 +503,8 @@ pub unsafe extern "C" fn canvas_curve_distance(xy: *const f64, n: c_uint, px: f6
     best
 }
 
-/// # Safety
-/// `w` and `h` are NULL or locations.
-pub unsafe extern "C" fn canvas_keep_ratio(w0: c_int, h0: c_int, min: c_int, w: *mut c_int, h: *mut c_int) {
-    let (Some(w), Some(h)) = (w.as_mut(), h.as_mut()) else { return };
+/// w x h grown to the ratio of w0 x h0 (each at least min)
+pub fn canvas_keep_ratio(w0: c_int, h0: c_int, min: c_int, w: &mut c_int, h: &mut c_int) {
     if w0 <= 0 || h0 <= 0 {
         return;
     }

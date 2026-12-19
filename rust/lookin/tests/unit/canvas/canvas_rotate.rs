@@ -217,7 +217,7 @@ fn not_shown() {
 
 /// The handle's centre for it, on the page
 fn handle_centre(it: *const CanvasItem) -> (f64, f64) {
-    // SAFETY: a live item; valid locations
+    // SAFETY: a live item
     unsafe {
         let it = &*it;
         let mut x = it.x as f64 + it.w as f64 / 2.0;

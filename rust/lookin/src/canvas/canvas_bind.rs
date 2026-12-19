@@ -116,7 +116,8 @@ unsafe fn on_outline(block: *const CanvasItem, mut tx: f64, mut ty: f64, x: &mut
     let cy = r.y as f64 + r.h as f64 / 2.0;
     let angle = block_angle(block);
     canvas_rotate_point(cx, cy, -angle, &mut tx, &mut ty);
-    if canvas_edge_point(block_outline(block), &r, tx, ty, BIND_GAP, x, y) != 0 {
+    if let Some((ex, ey)) = canvas_edge_point(block_outline(block), &r, tx, ty, BIND_GAP) {
+        (*x, *y) = (ex, ey);
         canvas_rotate_point(cx, cy, angle, x, y);
     }
 }

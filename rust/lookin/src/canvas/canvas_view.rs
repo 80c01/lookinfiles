@@ -301,7 +301,7 @@ unsafe extern "C" fn on_props_align(op: c_int, udata: *mut c_void) {
         let groups: Vec<c_int> = sel.iter().map(|&it| (*it).group).collect();
         canvas_page_remember(p);
         // A group aligns as one box, its blocks kept in place in it
-        canvas_align_grouped(rects.as_mut_ptr(), groups.as_ptr(), rects.len() as c_uint, op);
+        canvas_align_grouped(&mut rects, &groups, op);
         for (&it, r) in sel.iter().zip(&rects) {
             (*it).x = r.x;
             (*it).y = r.y;

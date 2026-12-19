@@ -129,9 +129,9 @@ unsafe fn point_map_init(pts: *const GArray, curve: bool, width: c_int, height: 
         return None;
     }
     let points = std::slice::from_raw_parts((*pts).data as *const CanvasPoint, (*pts).len as usize);
-    let (mut x0, mut y0, mut x1, mut y1) = (0.0, 0.0, 0.0, 0.0);
+    let (mut x0, mut y0, mut x1, mut y1);
     if curve {
-        canvas_curve_bounds((*pts).data as *const f64, (*pts).len, &mut x0, &mut y0, &mut x1, &mut y1);
+        (x0, y0, x1, y1) = canvas_curve_bounds(&points.iter().flat_map(|p| [p.x, p.y]).collect::<Vec<f64>>());
     } else {
         x0 = points[0].x;
         x1 = x0;
@@ -195,8 +195,7 @@ unsafe fn draw_arrow_head(cr: *mut cairo::cairo_t, fx: f64, fy: f64, tx: f64, ty
 unsafe fn curve_path(cr: *mut cairo::cairo_t, xy: &[f64], n: u32, dx: f64, dy: f64) {
     cairo::cairo_move_to(cr, xy[0] + dx, xy[1] + dy);
     for i in 0..n.saturating_sub(1) {
-        let mut c = [0.0f64; 4];
-        canvas_curve_controls(xy.as_ptr(), n, i, c.as_mut_ptr());
+        let c = canvas_curve_controls(&xy[..2 * n as usize], i);
         let i = i as usize;
         cairo::cairo_curve_to(cr, c[0] + dx, c[1] + dy, c[2] + dx, c[3] + dy, xy[2 * i + 2] + dx, xy[2 * i + 3] + dy);
     }
@@ -219,8 +218,7 @@ unsafe fn draw_point_line(cr: *mut cairo::cairo_t, m: &PointMap, arrow: bool, st
     }
     if arrow {
         // Aimed along the last control (the point before when they meet)
-        let mut c = [0.0f64; 4];
-        canvas_curve_controls(xy.as_ptr(), n as u32, n as u32 - 2, c.as_mut_ptr());
+        let c = canvas_curve_controls(&xy, n as u32 - 2);
         let (mut fx, mut fy) = (c[2], c[3]);
         if (x1 - fx).hypot(y1 - fy) < 1e-6 {
             fx = xy[2 * n - 4];
@@ -395,8 +393,7 @@ pub unsafe extern "C" fn canvas_rough_draw_line_handles(cr: *mut cairo::cairo_t,
         if (xy[2 * i + 2] - xy[2 * i]).hypot(xy[2 * i + 3] - xy[2 * i + 1]) < CANVAS_LINE_MID_MIN as f64 {
             continue;
         }
-        let (mut x, mut y) = (0.0, 0.0);
-        canvas_curve_point(xy.as_ptr(), n as u32, i as u32, 0.5, &mut x, &mut y);
+        let (x, y) = canvas_curve_point(&xy, i as u32, 0.5).unwrap_or((0.0, 0.0));
         cairo::cairo_new_sub_path(cr);
         cairo::cairo_arc(cr, x, y, MID_HANDLE_R, 0.0, 2.0 * PI);
         cairo::cairo_set_source_rgba(cr, fr, fg, fb, 0.45);

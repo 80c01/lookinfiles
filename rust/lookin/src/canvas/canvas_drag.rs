@@ -11,7 +11,7 @@ use crate::canvas::canvas_doc::CanvasPoint;
 use crate::canvas::canvas_draw::{canvas_draw_add_point, canvas_draw_finish, canvas_draw_get_points,
                                  canvas_draw_is_line, canvas_draw_set_points, canvas_draw_update};
 use crate::canvas::canvas_geometry::{canvas_drag_box, canvas_resize_box, canvas_snap_angle, canvas_snap_box,
-                                     CanvasGuides, CanvasRect};
+                                     CanvasRect};
 use crate::canvas::canvas_item::{canvas_item_edit, canvas_item_in_label, canvas_item_of, canvas_item_place,
                                  canvas_item_resize_side, canvas_item_select};
 use crate::canvas::canvas_line::{canvas_line_handle_at, canvas_line_insert_point, canvas_line_pick,
@@ -135,8 +135,7 @@ unsafe fn band_update(p: *mut CanvasPage, x: f64, y: f64) {
     }
     (*p).band_x1 = if x > 0.0 { x } else { 0.0 };
     (*p).band_y1 = if y > 0.0 { y } else { 0.0 };
-    let mut r = CanvasRect { x: 0, y: 0, w: 0, h: 0 };
-    canvas_drag_box((*p).band_x0, (*p).band_y0, (*p).band_x1, (*p).band_y1, FALSE, &mut r);
+    let r = canvas_drag_box((*p).band_x0, (*p).band_y0, (*p).band_x1, (*p).band_y1, false);
     gtk::gtk_fixed_move((*p).surface.cast(), (*p).band, r.x as f64, r.y as f64);
     gtk::gtk_widget_set_size_request((*p).band, r.w.max(1), r.h.max(1));
 }
@@ -147,8 +146,7 @@ unsafe fn band_end(p: *mut CanvasPage, select: bool) {
     if (*p).band.is_null() {
         return;
     }
-    let mut r = CanvasRect { x: 0, y: 0, w: 0, h: 0 };
-    canvas_drag_box((*p).band_x0, (*p).band_y0, (*p).band_x1, (*p).band_y1, FALSE, &mut r);
+    let r = canvas_drag_box((*p).band_x0, (*p).band_y0, (*p).band_x1, (*p).band_y1, false);
     gtk::gtk_fixed_remove((*p).surface.cast(), (*p).band);
     (*p).band = null_mut();
     if select {
@@ -481,9 +479,7 @@ unsafe fn group_move(p: *mut CanvasPage, dx: f64, dy: f64) {
         }
         c = gtk::gtk_widget_get_next_sibling(c);
     }
-    let mut guides: CanvasGuides = std::mem::zeroed();
-    canvas_snap_box(&mut new_x, &mut new_y, x1 - x0, y1 - y0, others.as_ptr(), others.len() as c_uint,
-                    (*p).snap_grid, CANVAS_DEFAULT_GRID, &mut guides);
+    canvas_snap_box(&mut new_x, &mut new_y, x1 - x0, y1 - y0, &others, (*p).snap_grid != 0, CANVAS_DEFAULT_GRID);
 
     // The blocks keep their places relative to each other at the page edge
     new_x = new_x.max(0);
@@ -544,9 +540,7 @@ unsafe extern "C" fn on_drag_update(gesture: *mut gtk::GtkGestureDrag, dx: f64, 
         // By any corner or side, the opposite one kept in place (turned:
         // the pointer moves along its sides)
         let start = CanvasRect { x: (*p).drag_x, y: (*p).drag_y, w: (*p).drag_w, h: (*p).drag_h };
-        let mut r = CanvasRect { x: 0, y: 0, w: 0, h: 0 };
-        canvas_resize_box(&start, (*it).angle, (*p).drag_sx, (*p).drag_sy, dx, dy, MIN_SHAPE_SIZE,
-                          keep as Gboolean, &mut r);
+        let mut r = canvas_resize_box(&start, (*it).angle, (*p).drag_sx, (*p).drag_sy, dx, dy, MIN_SHAPE_SIZE, keep);
         if (*it).angle == 0.0 {
             // Stopped at the page edge, the opposite side still in place
             if r.x < 0 {

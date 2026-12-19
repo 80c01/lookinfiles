@@ -3,7 +3,6 @@
 use crate::support::Suite;
 use lookin::canvas::canvas_geometry::*;
 use std::ffi::c_int;
-use std::ptr::null;
 
 pub const SUITE: Suite = Suite {
     name: "canvas_geometry",
@@ -25,18 +24,6 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// CanvasGuides (canvas/canvas_geometry.rs): its fields are private in
-/// the Rust
-#[repr(C)]
-#[derive(Default)]
-#[allow(dead_code)] // guide_x and guide_y: the layout of the C
-struct Guides {
-    active_x: c_int,
-    guide_x: c_int,
-    active_y: c_int,
-    guide_y: c_int,
-}
-
 fn r(x: i32, y: i32, w: i32, h: i32) -> CanvasRect {
     CanvasRect { x, y, w, h }
 }
@@ -57,22 +44,20 @@ fn snap_coord() {
     assert_eq!(canvas_snap_coord(25, 1), 25);
 }
 
-fn snap(x: &mut i32, y: &mut i32, w: i32, h: i32, targets: &[CanvasRect], grid_on: bool, grid: i32, g: &mut Guides) {
-    // SAFETY: valid locations, an array of targets.len() rects
-    unsafe {
-        canvas_snap_box(x, y, w, h, targets.as_ptr(), targets.len() as u32, grid_on.into(), grid, (g as *mut Guides).cast())
-    };
+fn snap(x: &mut i32, y: &mut i32, w: i32, h: i32, targets: &[CanvasRect], grid_on: bool, grid: i32, g: &mut CanvasGuides) {
+    *g = canvas_snap_box(x, y, w, h, targets, grid_on, grid);
 }
 
 fn snap_box() {
     let targets = [r(100, 100, 50, 50), r(300, 200, 100, 100)];
     let (mut x, mut y) = (102, 10);
-    let mut guides = Guides::default();
+    let mut guides = CanvasGuides::default();
 
     // Near target 0's left edge (100)
     snap(&mut x, &mut y, 50, 50, &targets, false, 0, &mut guides);
     assert_eq!(x, 100);
-    assert_ne!(guides.active_x, 0);
+    assert!(guides.active_x);
+    assert_eq!(guides.guide_x, 100);
 
     // Grid snap fallback when no guide
     x = 17;
@@ -80,13 +65,12 @@ fn snap_box() {
     snap(&mut x, &mut y, 50, 50, &targets, true, 16, &mut guides);
     assert_eq!(x, 16);
     assert_eq!(y, 32);
-    assert_eq!(guides.active_x, 0);
-    assert_eq!(guides.active_y, 0);
+    assert!(!guides.active_x);
+    assert!(!guides.active_y);
 }
 
 fn align(boxes: &mut [CanvasRect], op: c_int) {
-    // SAFETY: an array of boxes.len() rects
-    unsafe { canvas_align_boxes(boxes.as_mut_ptr(), boxes.len() as u32, op) };
+    canvas_align_boxes(boxes, op);
 }
 
 fn align_boxes() {
@@ -124,8 +108,7 @@ fn align_boxes() {
 
 fn grouped(boxes: &mut [CanvasRect], groups: &[c_int], op: c_int) {
     assert_eq!(boxes.len(), groups.len());
-    // SAFETY: arrays of boxes.len() items
-    unsafe { canvas_align_grouped(boxes.as_mut_ptr(), groups.as_ptr(), boxes.len() as u32, op) };
+    canvas_align_grouped(boxes, groups, op);
 }
 
 fn align_grouped() {
@@ -147,10 +130,7 @@ fn align_grouped() {
 }
 
 fn drag(x0: f64, y0: f64, x1: f64, y1: f64, square: bool) -> CanvasRect {
-    let mut out = CanvasRect::default();
-    // SAFETY: a writable rect
-    unsafe { canvas_drag_box(x0, y0, x1, y1, square.into(), &mut out) };
-    out
+    canvas_drag_box(x0, y0, x1, y1, square)
 }
 
 fn drag_box() {
@@ -165,8 +145,7 @@ fn drag_box() {
 }
 
 fn snap_ang(x0: f64, y0: f64, x: &mut f64, y: &mut f64) {
-    // SAFETY: valid locations
-    unsafe { canvas_snap_angle(x0, y0, x, y) };
+    canvas_snap_angle(x0, y0, x, y);
 }
 
 fn snap_angle() {
@@ -193,8 +172,7 @@ fn map_coord() {
 }
 
 fn edge(o: c_int, b: &CanvasRect, tx: f64, ty: f64, gap: f64, x: &mut f64, y: &mut f64) -> bool {
-    // SAFETY: a rect, valid locations
-    unsafe { canvas_edge_point(o, b, tx, ty, gap, x, y) != 0 }
+    canvas_edge_point(o, b, tx, ty, gap).map(|(ex, ey)| (*x, *y) = (ex, ey)).is_some()
 }
 
 fn edge_point() {
@@ -230,15 +208,11 @@ fn edge_point() {
 }
 
 fn curve_point(xy: &[f64], i: u32, t: f64) -> (f64, f64) {
-    let (mut x, mut y) = (0.0, 0.0);
-    // SAFETY: xy holds xy.len() / 2 points
-    unsafe { canvas_curve_point(xy.as_ptr(), (xy.len() / 2) as u32, i, t, &mut x, &mut y) };
-    (x, y)
+    canvas_curve_point(xy, i, t).unwrap()
 }
 
 fn curve_distance(xy: &[f64], px: f64, py: f64) -> f64 {
-    // SAFETY: xy holds xy.len() / 2 points
-    unsafe { canvas_curve_distance(xy.as_ptr(), (xy.len() / 2) as u32, px, py) }
+    canvas_curve_distance(xy, px, py)
 }
 
 fn curve() {
@@ -260,28 +234,23 @@ fn curve() {
     approx(curve_distance(&bend, 50.0, 50.0), 0.0, 1e-6);
 
     // The bounds hold the points; a sharp bend goes a little past them
-    let (mut x0, mut y0, mut x1, mut y1) = (0.0, 0.0, 0.0, 0.0);
-    // SAFETY: 3 points, valid locations
-    unsafe { canvas_curve_bounds(bend.as_ptr(), 3, &mut x0, &mut y0, &mut x1, &mut y1) };
+    let (x0, y0, x1, y1) = canvas_curve_bounds(&bend);
     assert!(x0 <= 0.0);
     assert!(x1 >= 100.0);
     approx(y0, 0.0, 1e-9);
     assert!(y1 >= 50.0);
     assert!(y1 < 60.0);
-    // SAFETY: no points
-    assert_eq!(unsafe { canvas_curve_distance(null(), 0, 0.0, 0.0) }, f64::MAX);
+    assert_eq!(canvas_curve_distance(&[], 0.0, 0.0), f64::MAX);
+    assert_eq!(canvas_curve_point(&[], 0, 0.5), None);
+    assert_eq!(canvas_curve_bounds(&[]), (0.0, 0.0, 0.0, 0.0));
 }
 
 fn rotate(cx: f64, cy: f64, a: f64, x: &mut f64, y: &mut f64) {
-    // SAFETY: valid locations
-    unsafe { canvas_rotate_point(cx, cy, a, x, y) };
+    canvas_rotate_point(cx, cy, a, x, y);
 }
 
 fn resize(b: &CanvasRect, a: f64, sx: i32, sy: i32, dx: f64, dy: f64, min: i32, keep: bool) -> CanvasRect {
-    let mut out = CanvasRect::default();
-    // SAFETY: a rect, a writable rect
-    unsafe { canvas_resize_box(b, a, sx, sy, dx, dy, min, keep.into(), &mut out) };
-    out
+    canvas_resize_box(b, a, sx, sy, dx, dy, min, keep)
 }
 
 fn rotation() {
@@ -294,23 +263,20 @@ fn rotation() {
     approx(y, 10.0, 1e-9);
 
     let b = r(0, 0, 100, 40);
-    let mut out = CanvasRect::default();
-    // SAFETY: rects
-    unsafe { canvas_rotated_bounds(&b, 90.0, &mut out) };
+    let out = canvas_rotated_bounds(&b, 90.0);
     assert_eq!(out.x, 30);
     assert_eq!(out.y, -30);
     assert_eq!(out.w, 40);
     assert_eq!(out.h, 100);
-    // SAFETY: rects
-    unsafe { canvas_rotated_bounds(&b, 0.0, &mut out) };
+    let out = canvas_rotated_bounds(&b, 0.0);
     assert_eq!(out.w, 100);
 
     // The handle above, to the right, below; Shift snaps to 15 degrees
-    approx(canvas_handle_angle(0.0, 0.0, 0.0, -10.0, 0), 0.0, 1e-9);
-    approx(canvas_handle_angle(0.0, 0.0, 10.0, 0.0, 0), 90.0, 1e-9);
-    approx(canvas_handle_angle(0.0, 0.0, 0.0, 10.0, 0), 180.0, 1e-9);
-    approx(canvas_handle_angle(0.0, 0.0, -10.0, -10.0, 1), 315.0, 1e-9);
-    approx(canvas_handle_angle(0.0, 0.0, 10.0, -9.0, 1), 45.0, 1e-9);
+    approx(canvas_handle_angle(0.0, 0.0, 0.0, -10.0, false), 0.0, 1e-9);
+    approx(canvas_handle_angle(0.0, 0.0, 10.0, 0.0, false), 90.0, 1e-9);
+    approx(canvas_handle_angle(0.0, 0.0, 0.0, 10.0, false), 180.0, 1e-9);
+    approx(canvas_handle_angle(0.0, 0.0, -10.0, -10.0, true), 315.0, 1e-9);
+    approx(canvas_handle_angle(0.0, 0.0, 10.0, -9.0, true), 45.0, 1e-9);
 
     // Resized at 90 degrees by the bottom-right handle: the turned
     // top-left corner stays put
@@ -350,8 +316,7 @@ fn resize_box() {
 }
 
 fn ratio(w0: i32, h0: i32, min: i32, w: &mut i32, h: &mut i32) {
-    // SAFETY: valid locations
-    unsafe { canvas_keep_ratio(w0, h0, min, w, h) };
+    canvas_keep_ratio(w0, h0, min, w, h);
 }
 
 fn keep_ratio() {
