@@ -83,8 +83,7 @@ fn s(p: &Option<std::ffi::CString>) -> Option<&str> {
 }
 
 fn read_saved(app: *mut AppData) -> SavedDeepSearch {
-    // SAFETY: app is the world's
-    unsafe { deep_search_tab_read_saved(app) }.expect("criteria")
+    deep_search_tab_read_saved(app).expect("criteria")
 }
 
 fn run() {

@@ -466,8 +466,7 @@ fn assert_error(w: &World, f: i32, prefix: &str) {
 }
 
 fn read_saved(app: *mut AppData, s: &mut SavedDeepSearch) -> bool {
-    // SAFETY: the app
-    match unsafe { deep_search_tab_read_saved(app) } {
+    match deep_search_tab_read_saved(app) {
         Some(read) => {
             *s = read;
             true

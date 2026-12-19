@@ -325,8 +325,7 @@ fn current_folder() {
     assert_eq!(a.seen, 1);
     assert!(a.hint_after.as_deref().unwrap().contains("current folder"));
     assert_ne!(a.hint_before, a.hint_after);
-    // SAFETY: the app
-    let cur = unsafe { deep_search_tab_read_saved(w.app) }.expect("criteria");
+    let cur = deep_search_tab_read_saved(w.app).expect("criteria");
     let def = String::from_utf8(saved_deep_search_default_name(Some(&cur))).unwrap();
     assert_eq!(a.initial.as_deref(), Some(def.as_str()));
     assert_eq!(notice(w.app), Some(format!("Saved search “{def}” to bookmarks")));
