@@ -4,14 +4,14 @@
 use crate::core::ssh_session::ssh_session_quote;
 use crate::core::vfs::{vfs_exec, vfs_is_remote};
 use crate::gettext::tr;
-use crate::git::git_lib::{git_lib_open, git_lib_ready, git_lib_short_id, GitRepo};
-use crate::glib::{self, cstr};
+use crate::git::git_lib::{git_lib_object_short_id, git_lib_repo};
+use crate::glib;
 use gtk4::gio;
-use gtk4::glib::translate::from_glib_full;
+use gtk4::glib::translate::{from_glib_full, ToGlibPtr};
 use gtk4::glib::Error;
 use gtk4::prelude::CancellableExtManual;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
-use std::ptr::{null, null_mut};
+use std::ffi::{c_int, c_void, CStr, CString};
+use std::ptr::null_mut;
 
 /// GitWriteOp
 pub const GIT_WRITE_STAGE: c_int = 0;
@@ -29,129 +29,23 @@ const WRITE_COMMIT: c_int = 3;
 const WRITE_AMEND: c_int = 4;
 const WRITE_HEAD_MESSAGE: c_int = 5;
 
-// libgit2 (git2.h, checked against libgit2 1.9 with offsetof)
-type Repo = c_void;
-type Index = c_void;
-type Object = c_void;
-type Tree = c_void;
-type Signature = c_void;
-
-#[repr(C)]
-struct Oid {
-    id: [u8; 20],
-}
-
-#[repr(C)]
-struct StrArray {
-    strings: *mut *mut c_char,
-    count: usize,
-}
-
-#[repr(C)]
-struct GitBuf {
-    ptr: *mut c_char,
-    reserved: usize,
-    size: usize,
-}
-
-#[repr(C)]
-struct GitError {
-    message: *mut c_char,
-    klass: c_int,
-}
-
-#[repr(C)]
-struct CheckoutOptions {
-    version: c_uint,
-    checkout_strategy: c_uint,
-    disable_filters: c_int,
-    dir_mode: c_uint,
-    file_mode: c_uint,
-    file_open_flags: c_int,
-    notify_flags: c_uint,
-    notify_cb: *mut c_void,
-    notify_payload: *mut c_void,
-    progress_cb: *mut c_void,
-    progress_payload: *mut c_void,
-    paths: StrArray,
-    baseline: *mut Tree,
-    baseline_index: *mut Index,
-    target_directory: *const c_char,
-    ancestor_label: *const c_char,
-    our_label: *const c_char,
-    their_label: *const c_char,
-    perfdata_cb: *mut c_void,
-    perfdata_payload: *mut c_void,
-}
-
-const INDEX_ADD_DISABLE_PATHSPEC_MATCH: c_uint = 0x2;
-const CHECKOUT_FORCE: c_uint = 0x2;
-const CHECKOUT_DISABLE_PATHSPEC_MATCH: c_uint = 0x2000;
-const REPOSITORY_STATE_MERGE: c_int = 1;
-const OBJECT_COMMIT: c_int = 1;
-
-type MergeHeadCb = unsafe extern "C" fn(*const Oid, *mut c_void) -> c_int;
-
-extern "C" {
-    fn git_error_last() -> *const GitError;
-    fn git_repository_index(out: *mut *mut Index, repo: *mut Repo) -> c_int;
-    fn git_repository_state(repo: *mut Repo) -> c_int;
-    fn git_repository_state_cleanup(repo: *mut Repo) -> c_int;
-    fn git_repository_mergehead_foreach(repo: *mut Repo, callback: MergeHeadCb, payload: *mut c_void) -> c_int;
-    fn git_index_free(index: *mut Index);
-    fn git_index_remove_bypath(index: *mut Index, path: *const c_char) -> c_int;
-    fn git_index_add_bypath(index: *mut Index, path: *const c_char) -> c_int;
-    fn git_index_add_all(index: *mut Index, pathspec: *const StrArray, flags: c_uint, callback: *mut c_void, payload: *mut c_void) -> c_int;
-    fn git_index_write(index: *mut Index) -> c_int;
-    fn git_index_has_conflicts(index: *const Index) -> c_int;
-    fn git_index_write_tree(out: *mut Oid, index: *mut Index) -> c_int;
-    fn git_index_entrycount(index: *const Index) -> usize;
-    fn git_revparse_single(out: *mut *mut c_void, repo: *mut Repo, spec: *const c_char) -> c_int;
-    fn git_object_free(object: *mut c_void);
-    fn git_object_lookup(out: *mut *mut Object, repo: *mut Repo, id: *const Oid, type_: c_int) -> c_int;
-    fn git_reset_default(repo: *mut Repo, target: *const Object, pathspecs: *const StrArray) -> c_int;
-    fn git_checkout_options_init(opts: *mut CheckoutOptions, version: c_uint) -> c_int;
-    fn git_checkout_index(repo: *mut Repo, index: *mut Index, opts: *const CheckoutOptions) -> c_int;
-    fn git_message_prettify(out: *mut GitBuf, message: *const c_char, strip_comments: c_int, comment_char: c_char) -> c_int;
-    fn git_buf_dispose(buffer: *mut GitBuf);
-    fn git_commit_lookup(out: *mut *mut Object, repo: *mut Repo, id: *const Oid) -> c_int;
-    fn git_commit_free(commit: *mut Object);
-    fn git_commit_dup(out: *mut *mut Object, source: *mut Object) -> c_int;
-    fn git_commit_tree_id(commit: *const Object) -> *const Oid;
-    fn git_commit_message(commit: *const Object) -> *const c_char;
-    fn git_commit_amend(id: *mut Oid, commit_to_amend: *const Object, update_ref: *const c_char, author: *const Signature, committer: *const Signature, message_encoding: *const c_char, message: *const c_char, tree: *const Tree) -> c_int;
-    fn git_commit_create(id: *mut Oid, repo: *mut Repo, update_ref: *const c_char, author: *const Signature, committer: *const Signature, message_encoding: *const c_char, message: *const c_char, tree: *const Tree, parent_count: usize, parents: *const *const Object) -> c_int;
-    fn git_tree_lookup(out: *mut *mut Tree, repo: *mut Repo, id: *const Oid) -> c_int;
-    fn git_tree_free(tree: *mut Tree);
-    fn git_signature_default(out: *mut *mut Signature, repo: *mut Repo) -> c_int;
-    fn git_signature_free(sig: *mut Signature);
-    fn git_oid_equal(a: *const Oid, b: *const Oid) -> c_int;
-    fn git_oid_tostr(out: *mut c_char, n: usize, id: *const Oid) -> *mut c_char;
-    fn g_bytes_new(data: *const c_void, size: usize) -> *mut c_void;
-    fn g_bytes_get_data(bytes: *mut c_void, size: *mut usize) -> *const c_void;
-    fn g_bytes_unref(bytes: *mut c_void);
-}
-
 /// An error of GIO's domain
 fn io_error(code: gio::IOErrorEnum, message: &[u8]) -> Error {
     Error::new(code, &String::from_utf8_lossy(message))
 }
 
-/// libgit2's last error, prefixed by what failed
-fn git_error(what: &CStr) -> Error {
-    // SAFETY: NULL or libgit2's error of this thread, read at once
-    let detail = unsafe {
-        let e = git_error_last();
-        if e.is_null() { None } else { cstr((*e).message).filter(|m| !m.is_empty()).map(<[u8]>::to_vec) }
-    };
-    match detail {
-        Some(m) => io_error(gio::IOErrorEnum::Failed, &[what.to_bytes(), b": ", &m].concat()),
-        None => io_error(gio::IOErrorEnum::Failed, what.to_bytes()),
+/// libgit2's error, prefixed by what failed
+fn git_error(what: &CStr, e: &git2::Error) -> Error {
+    let m = e.message();
+    if m.is_empty() {
+        io_error(gio::IOErrorEnum::Failed, what.to_bytes())
+    } else {
+        io_error(gio::IOErrorEnum::Failed, &[what.to_bytes(), b": ", m.as_bytes()].concat())
     }
 }
 
-fn open_repo(root: &[u8]) -> Result<GitRepo, Error> {
-    git_lib_open(root).ok_or_else(|| io_error(gio::IOErrorEnum::NotFound, tr("Not a git work tree").to_bytes()))
+fn open_repo(root: &[u8]) -> Result<git2::Repository, Error> {
+    git_lib_repo(root).ok_or_else(|| io_error(gio::IOErrorEnum::NotFound, tr("Not a git work tree").to_bytes()))
 }
 
 /// vfs_is_remote() of root
@@ -205,39 +99,34 @@ pub fn git_commit_remote_command(amend: bool) -> Vec<u8> {
 }
 
 
-/// Run command at the remote root, input on its standard input: its output
-/// (valid UTF-8, stripped), else git's own message
-fn run_remote(root: &[u8], command: &[u8], input: Option<&[u8]>) -> Result<Vec<u8>, Error> {
+/// vfs_exec() of command at the remote root, input on its standard
+/// input: its exit status and output; Err(None) when it failed without
+/// an error
+fn exec(root: &[u8], command: &[u8], input: Option<&[u8]>) -> Result<(c_int, Vec<u8>), Option<Error>> {
     let (root, command) = (glib::cstring(root), glib::cstring(command));
+    let bytes_in = input.map(gtk4::glib::Bytes::from);
+    let input: *const gtk4::glib::ffi::GBytes = bytes_in.as_ref().map_or(std::ptr::null(), |b| b.to_glib_none().0);
     let mut status: c_int = 0;
     let mut out: *mut c_void = null_mut();
     let mut error: *mut c_void = null_mut();
-    // SAFETY: C strings, NULL or new bytes, the locations written; the
-    // bytes and the error taken over
-    let output = unsafe {
-        let bytes_in = match input {
-            Some(i) => g_bytes_new(i.as_ptr().cast(), i.len()),
-            None => null_mut(),
-        };
-        let ran = vfs_exec(root.as_ptr(), command.as_ptr(), bytes_in, null_mut(), &mut status, &mut out, &mut error) != 0;
-        if !bytes_in.is_null() {
-            g_bytes_unref(bytes_in);
-        }
+    // SAFETY: C strings, NULL or bytes kept alive by bytes_in, the
+    // locations written; the output bytes and the error taken over
+    unsafe {
+        let ran = vfs_exec(root.as_ptr(), command.as_ptr(), input.cast_mut().cast(), null_mut(), &mut status, &mut out, &mut error) != 0;
+        let out: Option<gtk4::glib::Bytes> = from_glib_full(out.cast::<gtk4::glib::ffi::GBytes>());
         if !ran {
-            return Err(if error.is_null() {
-                io_error(gio::IOErrorEnum::Failed, tr("git failed").to_bytes())
-            } else {
-                from_glib_full(error.cast::<gtk4::glib::ffi::GError>())
-            });
+            let error: Option<Error> = from_glib_full(error.cast::<gtk4::glib::ffi::GError>());
+            return Err(error);
         }
-        let mut len = 0usize;
-        let data = if out.is_null() { null() } else { g_bytes_get_data(out, &mut len) };
-        let output = if data.is_null() || len == 0 { Vec::new() } else { std::slice::from_raw_parts(data.cast::<u8>(), len).to_vec() };
-        if !out.is_null() {
-            g_bytes_unref(out);
-        }
-        output
-    };
+        Ok((status, out.map(|b| b.to_vec()).unwrap_or_default()))
+    }
+}
+
+/// Run command at the remote root, input on its standard input: its output
+/// (valid UTF-8, stripped), else git's own message
+fn run_remote(root: &[u8], command: &[u8], input: Option<&[u8]>) -> Result<Vec<u8>, Error> {
+    let (status, output) = exec(root, command, input)
+        .map_err(|e| e.unwrap_or_else(|| io_error(gio::IOErrorEnum::Failed, tr("git failed").to_bytes())))?;
     let text = glib::strip(&glib::make_valid(&output)).to_vec();
     if status != 0 {
         if !text.is_empty() {
@@ -250,9 +139,9 @@ fn run_remote(root: &[u8], command: &[u8], input: Option<&[u8]>) -> Result<Vec<u
 
 // ---- Local work trees: libgit2 ----
 
-/// The paths as C strings
-fn c_paths(paths: &[Vec<u8>]) -> Vec<CString> {
-    paths.iter().map(|p| glib::cstring(p)).collect()
+/// The paths as libgit2 reads them (each cut at a NUL)
+fn c_paths(paths: &[Vec<u8>]) -> Vec<&[u8]> {
+    paths.iter().map(|p| glib::until_nul(p)).collect()
 }
 
 /// Stage paths (relative to root; a folder: its files) in the work tree at
@@ -265,35 +154,24 @@ pub fn git_stage_paths(root: &[u8], paths: &[Vec<u8>]) -> Result<(), Error> {
         return run_remote(root, &git_stage_remote_command(paths), None).map(|_| ());
     }
     let repo = open_repo(root)?;
-    let found: Vec<(CString, Option<bool>)> = paths.iter().map(|p| {
+    let found: Vec<(&[u8], Option<bool>)> = paths.iter().map(|p| {
         let full = glib::build_filename(root, p);
         let is_dir = std::fs::symlink_metadata(glib::path_from_bytes(&full)).ok().map(|m| m.is_dir());
-        (glib::cstring(p), is_dir)
+        (glib::until_nul(p), is_dir)
     }).collect();
-    // SAFETY: the repository opened; C strings; the index freed here
-    unsafe {
-        let mut index: *mut Index = null_mut();
-        let mut ok = git_repository_index(&mut index, repo.as_raw()) == 0;
-        for (p, is_dir) in &found {
-            if !ok {
-                break;
-            }
+    let staged = (|| -> Result<(), git2::Error> {
+        let mut index = repo.index()?;
+        for &(p, is_dir) in &found {
             match is_dir {
                 // Gone from the work tree: gone from the index (no entry is fine)
-                None => ok = git_index_remove_bypath(index, p.as_ptr()) == 0,
-                Some(true) => {
-                    let mut spec = p.as_ptr().cast_mut();
-                    let arr = StrArray { strings: &mut spec, count: 1 };
-                    ok = git_index_add_all(index, &arr, INDEX_ADD_DISABLE_PATHSPEC_MATCH, null_mut(), null_mut()) == 0;
-                }
-                Some(false) => ok = git_index_add_bypath(index, p.as_ptr()) == 0,
+                None => index.remove_path(&glib::path_from_bytes(p))?,
+                Some(true) => index.add_all([p], git2::IndexAddOption::DISABLE_PATHSPEC_MATCH, None)?,
+                Some(false) => index.add_path(&glib::path_from_bytes(p))?,
             }
         }
-        ok = ok && git_index_write(index) == 0;
-        let result = if ok { Ok(()) } else { Err(git_error(&tr("Could not stage the files"))) };
-        git_index_free(index);
-        result
-    }
+        index.write()
+    })();
+    staged.map_err(|e| git_error(&tr("Could not stage the files"), &e))
 }
 
 /// Unstage paths in the work tree at root, local or remote
@@ -305,20 +183,9 @@ pub fn git_unstage_paths(root: &[u8], paths: &[Vec<u8>]) -> Result<(), Error> {
         return run_remote(root, &git_unstage_remote_command(paths), None).map(|_| ());
     }
     let repo = open_repo(root)?;
-    let c = c_paths(paths);
-    let mut ptrs: Vec<*mut c_char> = c.iter().map(|p| p.as_ptr().cast_mut()).collect();
-    // SAFETY: the repository opened; C strings, read only; HEAD freed here
-    unsafe {
-        let mut head: *mut Object = null_mut();
-        if git_revparse_single(&mut head, repo.as_raw(), c"HEAD^{commit}".as_ptr()) != 0 {
-            head = null_mut(); // no commit: out of the index
-        }
-        let arr = StrArray { strings: ptrs.as_mut_ptr(), count: ptrs.len() };
-        let ok = git_reset_default(repo.as_raw(), head, &arr) == 0;
-        let result = if ok { Ok(()) } else { Err(git_error(&tr("Could not unstage the files"))) };
-        git_object_free(head);
-        result
-    }
+    // No commit: out of the index
+    let head = repo.revparse_single("HEAD^{commit}").ok();
+    repo.reset_default(head.as_ref(), c_paths(paths)).map_err(|e| git_error(&tr("Could not unstage the files"), &e))
 }
 
 /// Discard the changes of paths not staged in the work tree at root, local
@@ -331,157 +198,92 @@ pub fn git_discard_paths(root: &[u8], paths: &[Vec<u8>]) -> Result<(), Error> {
         return run_remote(root, &git_discard_remote_command(paths), None).map(|_| ());
     }
     let repo = open_repo(root)?;
-    let c = c_paths(paths);
-    let mut ptrs: Vec<*mut c_char> = c.iter().map(|p| p.as_ptr().cast_mut()).collect();
-    // SAFETY: the repository opened; options of libgit2's layout; C
-    // strings, read only
-    unsafe {
-        let mut opts: CheckoutOptions = std::mem::zeroed();
-        git_checkout_options_init(&mut opts, 1);
-        opts.checkout_strategy = CHECKOUT_FORCE | CHECKOUT_DISABLE_PATHSPEC_MATCH;
-        opts.paths.strings = ptrs.as_mut_ptr();
-        opts.paths.count = ptrs.len();
-        if git_checkout_index(repo.as_raw(), null_mut(), &opts) == 0 {
-            Ok(())
-        } else {
-            Err(git_error(&tr("Could not discard the changes")))
-        }
+    let mut opts = git2::build::CheckoutBuilder::new();
+    opts.force().disable_pathspec_match(true);
+    for p in c_paths(paths) {
+        opts.path(p);
     }
+    repo.checkout_index(None, Some(&mut opts)).map_err(|e| git_error(&tr("Could not discard the changes"), &e))
 }
 
 /// A commit message as git keeps it: comments and trailing blanks out
+/// (a message not valid UTF-8 made valid first)
 pub fn git_stage_clean_message(text: &[u8]) -> Vec<u8> {
-    let text = glib::cstring(text);
-    git_lib_ready(); // it may be the first libgit2 call (it fails before the set-up)
-    let mut buf = GitBuf { ptr: null_mut(), reserved: 0, size: 0 };
-    // SAFETY: a C string, a buffer of libgit2 disposed here
-    unsafe {
-        if git_message_prettify(&mut buf, text.as_ptr(), 1, b'#' as c_char) != 0 {
-            return Vec::new();
-        }
-        let out = cstr(buf.ptr).unwrap_or_default().to_vec();
-        git_buf_dispose(&mut buf);
-        out
-    }
-}
-
-struct MergeParents {
-    repo: *mut Repo,
-    parents: Vec<*mut Object>, // owned
-}
-
-unsafe extern "C" fn add_merge_head(oid: *const Oid, data: *mut c_void) -> c_int {
-    let mp = &mut *data.cast::<MergeParents>();
-    let mut c: *mut Object = null_mut();
-    if git_commit_lookup(&mut c, mp.repo, oid) != 0 {
-        return -1;
-    }
-    mp.parents.push(c);
-    0
-}
-
-/// The objects of a commit, freed by Drop
-struct CommitParts {
-    index: *mut Index,
-    tree: *mut Tree,
-    sig: *mut Signature,
-    head_obj: *mut Object,
-    mp: MergeParents,
-}
-
-impl Drop for CommitParts {
-    fn drop(&mut self) {
-        // SAFETY: NULL or objects of libgit2 owned here
-        unsafe {
-            for &p in &self.mp.parents {
-                git_commit_free(p);
-            }
-            git_signature_free(self.sig);
-            git_tree_free(self.tree);
-            git_object_free(self.head_obj);
-            git_index_free(self.index);
-        }
-    }
+    let text = glib::until_nul(text);
+    // git2 gives the message back as a String
+    let valid = if glib::utf8_valid(text) { text.to_vec() } else { glib::make_valid(text) };
+    git2::message_prettify(valid, git2::DEFAULT_COMMENT_CHAR).map(String::into_bytes).unwrap_or_default()
 }
 
 fn fail(message: CString) -> Result<Vec<u8>, Error> {
     Err(io_error(gio::IOErrorEnum::Failed, message.to_bytes()))
 }
 
-/// What commit_local() made: the short hash
-unsafe fn commit_in(repo: *mut Repo, message: &CStr, amend: bool, cp: &mut CommitParts) -> Result<Vec<u8>, Error> {
-    if git_repository_index(&mut cp.index, repo) != 0 {
-        return Err(git_error(&tr("Could not read the index")));
-    }
-    if git_index_has_conflicts(cp.index) != 0 {
+/// The commits of MERGE_HEAD
+fn merge_head_ids(repo: &mut git2::Repository) -> Vec<git2::Oid> {
+    let mut ids = Vec::new();
+    let _ = repo.mergehead_foreach(|id| {
+        ids.push(*id);
+        true
+    });
+    ids
+}
+
+/// What commit_local() made: the short hash; merging: a merge is under
+/// way, its MERGE_HEAD commits in merge_ids
+fn commit_in(repo: &git2::Repository, message: &str, amend: bool, merging: bool, merge_ids: &[git2::Oid]) -> Result<Vec<u8>, Error> {
+    let mut index = repo.index().map_err(|e| git_error(&tr("Could not read the index"), &e))?;
+    if index.has_conflicts() {
         return fail(tr("Some files still have conflicts: stage them once resolved"));
     }
-    let mut head: *mut Object = null_mut();
-    if git_revparse_single(&mut cp.head_obj, repo, c"HEAD^{commit}".as_ptr()) == 0 {
-        head = cp.head_obj;
-    }
-    if amend && head.is_null() {
+    let head = repo.revparse_single("HEAD^{commit}").ok().and_then(|o| o.into_commit().ok());
+    if amend && head.is_none() {
         return fail(tr("There is no commit to amend"));
     }
-    let mut tree_id = Oid { id: [0; 20] };
-    if git_index_write_tree(&mut tree_id, cp.index) != 0 || git_tree_lookup(&mut cp.tree, repo, &tree_id) != 0 {
-        return Err(git_error(&tr("Could not write the tree")));
-    }
-    let merging = git_repository_state(repo) == REPOSITORY_STATE_MERGE;
-    let unchanged = if head.is_null() { git_index_entrycount(cp.index) == 0 } else { git_oid_equal(&tree_id, git_commit_tree_id(head)) != 0 };
+    let tree_id = index.write_tree().map_err(|e| git_error(&tr("Could not write the tree"), &e))?;
+    let tree = repo.find_tree(tree_id).map_err(|e| git_error(&tr("Could not write the tree"), &e))?;
+    let unchanged = match &head {
+        None => index.is_empty(),
+        Some(h) => tree_id == h.tree_id(),
+    };
     if !amend && !merging && unchanged {
         return fail(tr("Nothing is staged to commit"));
     }
-    if git_signature_default(&mut cp.sig, repo) != 0 {
+    let Ok(sig) = repo.signature() else {
         return fail(tr("No identity: set user.name and user.email in the git configuration"));
-    }
-    let mut id = Oid { id: [0; 20] };
-    if amend {
+    };
+    let id = if let (true, Some(head)) = (amend, &head) {
         // The author and the parents of the commit amended are kept
-        if git_commit_amend(&mut id, head, c"HEAD".as_ptr(), null(), cp.sig, null(), message.as_ptr(), cp.tree) != 0 {
-            return Err(git_error(&tr("Could not amend the commit")));
-        }
+        head.amend(Some("HEAD"), None, Some(&sig), None, Some(message), Some(&tree))
+            .map_err(|e| git_error(&tr("Could not amend the commit"), &e))?
     } else {
-        if !head.is_null() {
-            let mut own: *mut Object = null_mut();
-            git_commit_dup(&mut own, head);
-            cp.mp.parents.push(own);
-        }
+        // The commits of MERGE_HEAD up to the first one not found
+        let merged: Vec<git2::Commit> = merge_ids.iter().map_while(|&id| repo.find_commit(id).ok()).collect();
+        let parents: Vec<&git2::Commit> = head.iter().chain(merged.iter()).collect();
+        let id = repo.commit(Some("HEAD"), &sig, &sig, message, &tree, &parents)
+            .map_err(|e| git_error(&tr("Could not commit"), &e))?;
         if merging {
-            git_repository_mergehead_foreach(repo, add_merge_head, (&mut cp.mp as *mut MergeParents).cast());
+            let _ = repo.cleanup_state();
         }
-        let parents: Vec<*const Object> = cp.mp.parents.iter().map(|&p| p.cast_const()).collect();
-        if git_commit_create(&mut id, repo, c"HEAD".as_ptr(), cp.sig, cp.sig, null(), message.as_ptr(), cp.tree,
-                             parents.len(), parents.as_ptr()) != 0 {
-            return Err(git_error(&tr("Could not commit")));
+        id
+    };
+    Ok(match repo.find_object(id, Some(git2::ObjectType::Commit)) {
+        Ok(made) => git_lib_object_short_id(&made),
+        Err(_) => {
+            let hex = id.to_string();
+            hex.as_bytes()[..hex.len().min(7)].to_vec()
         }
-        if merging {
-            git_repository_state_cleanup(repo);
-        }
-    }
-    let mut made: *mut Object = null_mut();
-    if git_object_lookup(&mut made, repo, &id, OBJECT_COMMIT) == 0 {
-        let result = git_lib_short_id(made);
-        git_object_free(made);
-        Ok(result)
-    } else {
-        let mut hex = [0 as c_char; 41];
-        git_oid_tostr(hex.as_mut_ptr(), hex.len(), &id);
-        let hex = CStr::from_ptr(hex.as_ptr()).to_bytes();
-        Ok(hex[..hex.len().min(7)].to_vec())
-    }
+    })
 }
 
 /// The local commit of git_commit_staged()
 fn commit_local(root: &[u8], message: &[u8], amend: bool) -> Result<Vec<u8>, Error> {
-    let repo = open_repo(root)?;
-    let message = glib::cstring(message);
-    let mut cp = CommitParts { index: null_mut(), tree: null_mut(), sig: null_mut(), head_obj: null_mut(),
-                               mp: MergeParents { repo: repo.as_raw(), parents: Vec::new() } };
-    // SAFETY: the repository opened, kept until the parts are freed
-    let result = unsafe { commit_in(repo.as_raw(), &message, amend, &mut cp) };
-    drop(cp);
-    result
+    let mut repo = open_repo(root)?;
+    // A message of git_stage_clean_message(): valid UTF-8
+    let message = String::from_utf8_lossy(message);
+    let merging = repo.state() == git2::RepositoryState::Merge;
+    let merge_ids = if merging && !amend { merge_head_ids(&mut repo) } else { Vec::new() };
+    commit_in(&repo, &message, amend, merging, &merge_ids)
 }
 
 /// Commit what is staged in the work tree at root (local or remote) with
@@ -509,19 +311,11 @@ pub fn git_head_message(root: &[u8]) -> Option<Vec<u8>> {
     if is_remote(root) {
         return run_remote(root, b"git log -1 --format=%B 2>/dev/null", None).ok().filter(|m| !m.is_empty());
     }
-    let repo = git_lib_open(root)?;
-    // SAFETY: the repository opened; HEAD freed here
-    unsafe {
-        let mut head: *mut Object = null_mut();
-        if git_revparse_single(&mut head, repo.as_raw(), c"HEAD^{commit}".as_ptr()) != 0 {
-            return None;
-        }
-        let msg = cstr(git_commit_message(head)).unwrap_or_default();
-        let end = msg.iter().rposition(|&c| !glib::is_space(c)).map_or(0, |e| e + 1);
-        let msg = msg[..end].to_vec();
-        git_object_free(head);
-        Some(msg)
-    }
+    let repo = git_lib_repo(root)?;
+    let head = repo.revparse_single("HEAD^{commit}").ok()?.into_commit().ok()?;
+    let msg = head.message_bytes();
+    let end = msg.iter().rposition(|&c| !glib::is_space(c)).map_or(0, |e| e + 1);
+    Some(msg[..end].to_vec())
 }
 
 // ---- On a worker thread ----

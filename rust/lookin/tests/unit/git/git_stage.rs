@@ -2,11 +2,11 @@
 //! libgit2 (no git program needed); the changes are checked with
 //! git_worktree.
 
-use crate::support::{borrowed, cstr, owned, tmp_dir, Suite};
+use crate::support::{cstr, owned, tmp_dir, Suite};
 use glib::ffi as gffi;
 use lookin::git::git_stage::*;
 use lookin::git::git_worktree::{git_count_changes, git_read_changes, GitChange};
-use std::ffi::{c_char, c_int, c_uint, c_void};
+use std::ffi::c_int;
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
 
@@ -32,33 +32,12 @@ use lookin::git::git_worktree::{GIT_CHANGE_STAGED, GIT_CHANGE_UNSTAGED, GIT_CHAN
 // GitWriteOp (git_stage.rs)
 use lookin::git::git_stage::{GIT_WRITE_COMMIT, GIT_WRITE_HEAD_MESSAGE, GIT_WRITE_STAGE};
 
-// libgit2 (git2.h)
-const GIT_OPT_SET_SEARCH_PATH: c_int = 5;
-const GIT_CONFIG_LEVEL_SYSTEM: c_int = 2;
-const GIT_CONFIG_LEVEL_XDG: c_int = 3;
-const GIT_CONFIG_LEVEL_GLOBAL: c_int = 4;
-const GIT_CONFIG_LEVEL_LOCAL: c_int = 5;
-extern "C" {
-    fn git_libgit2_init() -> c_int;
-    fn git_libgit2_shutdown() -> c_int;
-    fn git_libgit2_opts(option: c_int, ...) -> c_int;
-    fn git_repository_init(out: *mut *mut c_void, path: *const c_char, is_bare: c_uint) -> c_int;
-    fn git_repository_free(repo: *mut c_void);
-    fn git_repository_config(out: *mut *mut c_void, repo: *mut c_void) -> c_int;
-    fn git_config_open_level(out: *mut *mut c_void, parent: *const c_void, level: c_int) -> c_int;
-    fn git_config_set_string(cfg: *mut c_void, name: *const c_char, value: *const c_char) -> c_int;
-    fn git_config_free(cfg: *mut c_void);
-    fn git_revparse_single(out: *mut *mut c_void, repo: *mut c_void, spec: *const c_char) -> c_int;
-    fn git_object_free(object: *mut c_void);
-    fn git_commit_parentcount(commit: *const c_void) -> c_uint;
-    fn git_commit_parent(out: *mut *mut c_void, commit: *const c_void, n: c_uint) -> c_int;
-    fn git_commit_message(commit: *const c_void) -> *const c_char;
-    fn git_commit_free(commit: *mut c_void);
-}
+/// The levels whose files libgit2 looks for in its search path
+const SEARCHED: [git2::ConfigLevel; 3] = [git2::ConfigLevel::Global, git2::ConfigLevel::XDG, git2::ConfigLevel::System];
 
 struct Fixture {
     dir: PathBuf,
-    repo: *mut c_void,
+    repo: git2::Repository,
 }
 
 impl Fixture {
@@ -84,37 +63,23 @@ impl Fixture {
 /// The setup; identity: the user named in the repository's configuration
 /// (the C test's data NULL)
 fn fixture_setup(identity: bool) -> Fixture {
-    // SAFETY: no precondition
-    unsafe { git_libgit2_init() };
     let tmp = tmp_dir("git_stage_test_XXXXXX");
     let t = cstr(tmp.to_str().unwrap());
     // SAFETY: a C string; the path owned
     let dir = PathBuf::from(unsafe { owned(gffi::g_canonicalize_filename(t.as_ptr(), null())) }.unwrap());
-    let d = cstr(dir.to_str().unwrap());
-    let mut repo = null_mut();
-    // SAFETY: libgit2 initialized, a C string; the configurations freed here
-    unsafe {
-        assert_eq!(git_repository_init(&mut repo, d.as_ptr(), 0), 0);
-        if identity {
-            let mut cfg = null_mut();
-            assert_eq!(git_repository_config(&mut cfg, repo), 0);
-            let mut local = null_mut();
-            assert_eq!(git_config_open_level(&mut local, cfg, GIT_CONFIG_LEVEL_LOCAL), 0);
-            assert_eq!(git_config_set_string(local, c"user.name".as_ptr(), c"Tester".as_ptr()), 0);
-            assert_eq!(git_config_set_string(local, c"user.email".as_ptr(), c"tester@example.com".as_ptr()), 0);
-            git_config_free(local);
-            git_config_free(cfg);
-        }
+    let repo = git2::Repository::init(&dir).unwrap();
+    if identity {
+        let cfg = repo.config().unwrap();
+        let mut local = cfg.open_level(git2::ConfigLevel::Local).unwrap();
+        local.set_str("user.name", "Tester").unwrap();
+        local.set_str("user.email", "tester@example.com").unwrap();
     }
     Fixture { dir, repo }
 }
 
 fn fixture_teardown(fx: Fixture) {
-    // SAFETY: the fixture's repository, not used after
-    unsafe { git_repository_free(fx.repo) };
+    drop(fx.repo);
     let _ = std::fs::remove_dir_all(&fx.dir);
-    // SAFETY: paired with the init of the setup
-    unsafe { git_libgit2_shutdown() };
 }
 
 /// How many changes of group path has (0 or 1)
@@ -309,12 +274,9 @@ fn commit_errors() {
 fn no_identity() {
     let fx = fixture_setup(false);
     // The test's own configuration may name someone: hide it
-    let d = fx.root();
-    // SAFETY: libgit2 initialized; the option takes (int level, const char* path)
-    unsafe {
-        git_libgit2_opts(GIT_OPT_SET_SEARCH_PATH, GIT_CONFIG_LEVEL_GLOBAL, d.as_ptr());
-        git_libgit2_opts(GIT_OPT_SET_SEARCH_PATH, GIT_CONFIG_LEVEL_XDG, d.as_ptr());
-        git_libgit2_opts(GIT_OPT_SET_SEARCH_PATH, GIT_CONFIG_LEVEL_SYSTEM, d.as_ptr());
+    for level in SEARCHED {
+        // SAFETY: no other thread uses libgit2 now
+        unsafe { git2::opts::set_search_path(level, &fx.dir) }.unwrap();
     }
     fx.put("a.txt", "a\n");
     let one = ["a.txt"];
@@ -325,6 +287,10 @@ fn no_identity() {
     assert!(error.message().contains("user.name"));
     error.clear();
     fixture_teardown(fx);
+    for level in SEARCHED {
+        // SAFETY: no other thread uses libgit2 now
+        unsafe { git2::opts::reset_search_path(level) }.unwrap();
+    }
 }
 
 fn amend() {
@@ -344,17 +310,12 @@ fn amend() {
     assert_eq!(n_changes(&fx), 0);
 
     // Two commits still: the amended one's parent is the first
-    // SAFETY: the fixture's repository; the objects freed here
-    unsafe {
-        let mut head = null_mut();
-        assert_eq!(git_revparse_single(&mut head, fx.repo, c"HEAD^{commit}".as_ptr()), 0);
-        assert_eq!(git_commit_parentcount(head), 1);
-        let mut parent = null_mut();
-        assert_eq!(git_commit_parent(&mut parent, head, 0), 0);
-        assert_eq!(borrowed(git_commit_message(parent)), Some("first\n"));
-        assert_eq!(git_commit_parentcount(parent), 0);
-        git_commit_free(parent);
-        git_object_free(head);
+    {
+        let head = fx.repo.revparse_single("HEAD^{commit}").unwrap().into_commit().unwrap();
+        assert_eq!(head.parent_count(), 1);
+        let parent = head.parent(0).unwrap();
+        assert_eq!(parent.message_bytes(), b"first\n");
+        assert_eq!(parent.parent_count(), 0);
     }
     fixture_teardown(fx);
 }
