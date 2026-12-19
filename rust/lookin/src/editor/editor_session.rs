@@ -12,7 +12,7 @@ use crate::editor::editor::{editor_add_view, editor_find_tab, editor_open_file};
 use crate::editor::editor_notebooks::{editor_get_all_notebooks, editor_move_page_to, editor_move_tab_to, editor_notebook_new, editor_notebook_split, editor_page_file, editor_remove_empty_notebooks};
 use crate::editor::editor_view::editor_view_watch_scroll;
 #[cfg(have_vte)]
-use crate::terminal::terminal::{terminal_add_tab, terminal_workspace_preview_tab_count};
+use crate::terminal::terminal::{terminal_add_tab_to, terminal_workspace_preview_tab_count};
 use crate::core::app_types::{AppData, EditorTab, VirtualLayout};
 use crate::glib::{cstr, cstring, Gboolean, FALSE, TRUE};
 use crate::gtk_glue::{get_data_ptr, set_data_full};
@@ -390,7 +390,7 @@ unsafe fn restore_notebook(r: &mut Restore, node: &TabTreeNode, nb: &Notebook) {
         if index == TAB_TREE_TERMINAL {
             #[cfg(have_vte)]
             {
-                let vte = widget(terminal_add_tab(r.app, nb.to_glib_none().0));
+                let vte = Some(terminal_add_tab_to(r.app, nb));
                 if is_current {
                     current = vte;
                 }

@@ -130,15 +130,6 @@ pub(crate) fn notebook_add(nb: &Notebook, vte: &Widget, label: Option<Widget>, p
     }
 }
 
-/// Put vte in nb at pos (-1: append) as the current tab; label NULL: a new one
-///
-/// # Safety
-/// `nb` a notebook, `vte` a widget, `label` NULL or a widget.
-pub unsafe fn term_notebook_add(nb: *mut CNotebook, vte: *mut CWidget, label: *mut CWidget, pos: c_int) {
-    let nb: Borrowed<Notebook> = from_glib_borrow(nb);
-    notebook_add(&nb, &borrow_c(vte), widget(label).map(|l| l.clone()), pos);
-}
-
 /// Move vte, a tab of from, into to at index (-1: append)
 fn term_move_page(from: &Notebook, to: &Notebook, vte: &Widget, index: c_int) {
     let label = from.tab_label(vte);
@@ -369,14 +360,6 @@ pub(crate) unsafe fn notebook_new(app: *mut AppData) -> Notebook {
     nb
 }
 
-/// New empty terminal notebook (a pane of the panel), floating as C makes it
-///
-/// # Safety
-/// `app` is the application's data.
-pub unsafe fn term_notebook_new(app: *mut AppData) -> *mut CWidget {
-    to_c(notebook_new(app))
-}
-
 /// A terminal tab dragged with the mouse was dropped on target (tab_drop.rs)
 unsafe extern "C" fn on_term_tab_dropped(target: *mut CNotebook, child: *mut CWidget, zone: c_int, index: c_int,
                                          data: *mut c_void) {
@@ -579,6 +562,14 @@ unsafe fn add_tab(app: *mut AppData, nb: &Notebook) -> Widget {
 /// `app` is the application's data, `nb` a notebook.
 pub unsafe fn terminal_add_tab(app: *mut AppData, nb: *mut CNotebook) -> *mut CWidget {
     raw(&add_tab(app, &from_glib_borrow(nb)))
+}
+
+/// terminal_add_tab() for Rust callers: the new shell, the last tab of nb
+///
+/// # Safety
+/// `app` is the application's data.
+pub unsafe fn terminal_add_tab_to(app: *mut AppData, nb: &Notebook) -> Widget {
+    add_tab(app, nb)
 }
 
 /// Move vte, a terminal tab of a notebook, to the end of nb (keeping its tab label)
