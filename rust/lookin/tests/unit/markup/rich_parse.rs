@@ -2,7 +2,7 @@
 //! src/org/org_render.c): text, tags, objects and Org preview lines.
 
 use crate::support::md_out::Out;
-use crate::support::{borrowed, cstr, Suite};
+use crate::support::Suite;
 use lookin::markup::html::html_parse;
 use lookin::markup::md_out::{md_source_line, md_source_offset};
 use lookin::org::org_render::{org_render_parse, OrgLineInfo};
@@ -35,36 +35,9 @@ fn html() {
     assert!(out.from_char(glyph.offset).starts_with(MD_OUT_OBJECT_CHAR));
 }
 
-/// The OrgLineInfo items of a line map (unreferenced when dropped)
-struct Lines(*mut glib::ffi::GPtrArray);
-
-impl Drop for Lines {
-    fn drop(&mut self) {
-        // SAFETY: the array org_render_parse() handed over
-        unsafe { glib::ffi::g_ptr_array_unref(self.0) };
-    }
-}
-
-impl Lines {
-    fn len(&self) -> usize {
-        // SAFETY: a live array
-        unsafe { (*self.0).len as usize }
-    }
-    fn get(&self, i: usize) -> &OrgLineInfo {
-        assert!(i < self.len());
-        // SAFETY: an item of a live array of OrgLineInfo
-        unsafe { &*(*(*self.0).pdata.add(i) as *const OrgLineInfo) }
-    }
-}
-
-fn parse_org(org: &str, folded: Option<&std::collections::HashSet<c_int>>, global: c_int) -> (Out, Lines) {
-    let text = cstr(org);
-    let mut lines: *mut glib::ffi::GPtrArray = std::ptr::null_mut();
-    // SAFETY: a C string, an out pointer
-    let out = unsafe {
-        org_render_parse(text.as_ptr(), std::ptr::null(), 0, std::ptr::null(), 0, folded, global, (&mut lines as *mut *mut glib::ffi::GPtrArray).cast())
-    };
-    (Out(out), Lines(lines))
+fn parse_org(org: &str, folded: Option<&std::collections::HashSet<c_int>>, global: c_int) -> (Out, Vec<OrgLineInfo>) {
+    let (out, lines) = org_render_parse(org.as_bytes(), None, false, None, 0, folded, global);
+    (Out(out), lines)
 }
 
 fn org_lines() {
@@ -85,7 +58,7 @@ fn org_lines() {
     let expected_files = [1, 2, 3, 4, 5, 6]; // 6: the empty last line
     assert_eq!(lines.len(), expected_files.len());
     for (i, f) in expected_files.iter().enumerate() {
-        let info = lines.get(i);
+        let info = &lines[i];
         assert_eq!(info.file_line, *f);
         assert!(info.buffer_line < shown.len() as c_int);
     }
@@ -94,13 +67,12 @@ fn org_lines() {
     let body = md_source_offset(out.sources(), 5);
     assert!(out.from_char(body).starts_with("  corps"));
     assert_eq!(md_source_line(out.sources(), body + 3), 5);
-    let heading = lines.get(0);
+    let heading = &lines[0];
     assert_eq!(heading.heading_level, 1);
-    // SAFETY: the info's string
-    assert_eq!(unsafe { borrowed(heading.todo_state) }, Some("TODO"));
+    assert_eq!(heading.todo_state.as_deref(), Some("TODO"));
     assert!(shown[heading.buffer_line as usize].starts_with("▼  TODO  [#A] Tâche  :work:"));
-    let item = lines.get(2);
-    assert!(item.is_checkbox != 0 && item.checkbox_done != 0);
+    let item = &lines[2];
+    assert!(item.is_checkbox && item.checkbox_done);
     assert!(shown[item.buffer_line as usize].starts_with("  ☑ fait"));
 }
 
@@ -112,7 +84,7 @@ fn org_fold() {
         assert_eq!(out.text(), "▶ Un ...\n▼ Trois\n  \n"); // last: the empty end line
         assert!(out.has_span("org_fold_cookie", " ..."));
         assert_eq!(lines.len(), 3);
-        assert_eq!(lines.get(1).buffer_line, 1);
-        assert_eq!(lines.get(1).file_line, 3);
+        assert_eq!(lines[1].buffer_line, 1);
+        assert_eq!(lines[1].file_line, 3);
     }
 }

@@ -24,7 +24,7 @@ use crate::markup::markdown::ensure_markdown_tags;
 use crate::markup::markdown_parse::markdown_parse;
 use crate::markup::md_out::MdOut;
 use crate::markup::md_show::md_out_show;
-use crate::org::org_render::org_render_parse;
+use crate::org::org_render::{org_render_parse, OrgLineInfo};
 use crate::org::org_render::ORG_GLOBAL_SHOW_ALL;
 use crate::org::orgmode::orgmode_show;
 use crate::preview::dir_summary::DIR_SUMMARY_SCAN_LIMIT;
@@ -61,18 +61,6 @@ const DIR_PREVIEW_ROWS: c_uint = 200;
 const DIR_PREVIEW_NAME_MIN: c_long = 8;
 const DIR_PREVIEW_NAME_MAX: c_long = 40;
 
-/// An Org README's line maps (a GPtrArray of OrgLineInfo), freed with it
-struct OrgLines(*mut glib::ffi::GPtrArray);
-
-impl Drop for OrgLines {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            // SAFETY: the array of org_render_parse(), owned
-            unsafe { glib::ffi::g_ptr_array_unref(self.0) }
-        }
-    }
-}
-
 struct DirPreviewJob {
     name: Vec<u8>,
     full: Vec<u8>,
@@ -91,7 +79,7 @@ struct DirPreviewJob {
     /// a Markdown or Org README, parsed by the worker (its pictures read there)
     readme_md: Option<Box<MdOut>>,
     /// an Org README's line maps
-    readme_lines: OrgLines,
+    readme_lines: Vec<OrgLineInfo>,
     /// Maildir / MH folder: its message table instead
     mail: Option<OwnedDoc>,
     /// the cached overview was shown at the selection
@@ -103,7 +91,7 @@ struct DirPreviewJob {
 /// A job handed to the worker thread and back
 struct SendJob(Box<DirPreviewJob>);
 
-// SAFETY: the job's GLib data (a PreviewDoc, a GPtrArray of OrgLineInfo) is
+// SAFETY: the job's GLib data (a PreviewDoc, an MdOut's objects) is
 // its own, made by the worker and used by the interface thread once it is
 // back: one thread at a time, nothing shared (as the GTask passed it)
 unsafe impl Send for SendJob {}
@@ -146,15 +134,10 @@ fn read_readme(job: &mut DirPreviewJob) {
             job.readme_md = Some(markdown_parse(&text, Some(&path), truncated, Some(readme.to_bytes()), job.readme_size, true));
         }
         FILE_KIND_ORG => {
-            let (ctext, cpath) = (cstring(&text), cstring(&path));
-            let mut lines = null_mut();
-            // SAFETY: C strings; the line maps returned are ours
-            let md = unsafe {
-                org_render_parse(ctext.as_ptr(), cpath.as_ptr(), truncated as c_int, readme.as_ptr(), job.readme_size,
-                                 None, ORG_GLOBAL_SHOW_ALL, &mut lines)
-            };
+            let (md, lines) = org_render_parse(&text, Some(&path), truncated, Some(readme.to_bytes()), job.readme_size,
+                                               None, ORG_GLOBAL_SHOW_ALL);
             job.readme_md = Some(md);
-            job.readme_lines = OrgLines(lines);
+            job.readme_lines = lines;
         }
         _ => {}
     }
@@ -511,7 +494,7 @@ unsafe fn render_readme(app: *mut AppData, job: &DirPreviewJob) {
             md_out_show(&buffer, Some(&view_of(app)), md);
         }
         (FILE_KIND_ORG, Some(md)) => {
-            orgmode_show((*app).buffer.cast(), (*app).text_view.cast(), md, job.readme_lines.0);
+            orgmode_show(&buffer, Some(&view_of(app)), md, &job.readme_lines);
         }
         _ => {
             buffer.set_text("");
@@ -812,7 +795,7 @@ pub unsafe extern "C" fn dir_preview_show(app: *mut AppData, name: *const c_char
         readme_text: None,
         readme_size: 0,
         readme_md: None,
-        readme_lines: OrgLines(null_mut()),
+        readme_lines: Vec::new(),
         mail: None,
         cached_shown: false,
         start_us: profile::start(),

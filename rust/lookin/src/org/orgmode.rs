@@ -2,8 +2,6 @@
 //! GtkSourceView language spec, an Org document (org_render) shown in a
 //! text buffer (md_show), and clicks and keys on the preview (TODO cycle,
 //! checkbox, folding, links) written back to the file on disk.
-//!
-//! Written on the C API of GTK, as the C was.
 
 use crate::editor::editor::editor_open_file;
 use crate::preview::preview_state::{preview_state_name, preview_state_path, preview_state_raw};
@@ -15,8 +13,9 @@ use crate::markup::html_tags::{tag_make, TagVal, FONT_SCALE_SMALL, STYLE_ITALIC,
 use gtk4::glib::translate::from_glib_none;
 use crate::markup::md_out::MdOut;
 use crate::markup::md_show::md_out_show;
+use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::org::org_doc::{
-    org_heading_level, org_line, org_lines_edit, org_lines_join, org_lines_new, org_todo_config_free, org_todo_config_new,
+    heading_level, org_heading_level, org_line, org_lines_edit, org_lines_join, org_lines_new, org_todo_config_free, org_todo_config_new,
     org_todo_cycle, OrgPos, OrgTodoConfig,
 };
 use crate::org::org_fold::{orgmode_cycle_global_fold, orgmode_toggle_heading_fold};
@@ -25,9 +24,10 @@ use crate::org::org_render::{org_render_parse, OrgLineInfo};
 use gtk4::ffi as gtk;
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib::ffi as gffi;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, c_uint, CStr};
+use gtk4::prelude::*;
+use std::ffi::{c_int, c_uint, CStr};
 use std::ptr::null_mut;
+use std::rc::Rc;
 
 use TagVal::{D, I, S};
 use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
@@ -48,13 +48,10 @@ pub fn orgmode_install_gtksourceview_spec() {
 }
 
 /// Register tags for rich Orgmode rendering in GtkTextBuffer
-///
-/// # Safety
-/// `buffer` is a GtkTextBuffer.
-pub unsafe extern "C" fn ensure_orgmode_tags(buffer: *mut gtk::GtkTextBuffer) {
+pub fn ensure_orgmode_tags(buffer: &gtk4::TextBuffer) {
     // Colours and fonts as roles ("@accent"): they follow theme changes
     let create = |name: &CStr, props: &[(&CStr, TagVal)]| {
-        tag_make(&from_glib_none(buffer), name, true, props);
+        tag_make(buffer, name, true, props);
     };
     let bold = (c"weight", I(WEIGHT_BOLD));
     let fg = |role: &'static CStr| (c"foreground", S(role));
@@ -109,95 +106,56 @@ pub unsafe extern "C" fn ensure_orgmode_tags(buffer: *mut gtk::GtkTextBuffer) {
 }
 
 /// Heading level of an Org line ("** Title" -> 2), 0 if not a heading
-///
-/// # Safety
-/// `line` is NULL or a C string.
-pub unsafe extern "C" fn orgmode_heading_level(line: *const c_char) -> c_int {
-    org_heading_level(line)
+pub fn orgmode_heading_level(line: &[u8]) -> c_int {
+    heading_level(line)
 }
 
-unsafe extern "C" fn ptr_array_unref(data: gffi::gpointer) {
-    gffi::g_ptr_array_unref(data.cast());
-}
+/// The key of the line maps on the preview buffer
+pub const LINE_MAPS_KEY: &str = "org_line_maps";
 
-/// Show a parsed Org document in buffer; line_maps: its lines (kept by the
-/// buffer, for clicks and keys)
-///
-/// # Safety
-/// `buffer` is a GtkTextBuffer, `view` NULL or a GtkTextView, `out` from
-/// org_render_parse(), `line_maps` its GPtrArray of OrgLineInfo.
-pub unsafe extern "C" fn orgmode_show(
-    buffer: *mut gtk::GtkTextBuffer,
-    view: *mut gtk::GtkTextView,
-    out: &MdOut,
-    line_maps: *mut gffi::GPtrArray,
-) {
+/// Show a parsed Org document in buffer; line_maps: its lines (a copy kept
+/// by the buffer, for clicks and keys)
+pub fn orgmode_show(buffer: &gtk4::TextBuffer, view: Option<&gtk4::TextView>, out: &MdOut, line_maps: &[OrgLineInfo]) {
     ensure_orgmode_tags(buffer);
-    md_out_show(&gtk4::glib::translate::from_glib_none(buffer),
-                    Option::as_ref(&*gtk4::glib::translate::from_glib_borrow::<_, Option<gtk4::TextView>>(view)), out);
+    md_out_show(buffer, view, out);
     // Line of each heading, item and text line, for clicks and keys
-    gobject::g_object_set_data_full(
-        buffer.cast(),
-        c"org_line_maps".as_ptr(),
-        gffi::g_ptr_array_ref(line_maps).cast(),
-        Some(ptr_array_unref),
-    );
+    set_rust_data(buffer, LINE_MAPS_KEY, Rc::new(line_maps.to_vec()));
 }
 
 /// Render an Orgmode document to a GtkTextBuffer (view: where images fit
-/// their width, NULL: natural size)
-///
-/// # Safety
-/// `buffer` NULL or a GtkTextBuffer, `view` NULL or a GtkTextView; the
-/// strings NULL or C strings.
-pub unsafe fn render_orgmode_to_buffer(
-    buffer: *mut gtk::GtkTextBuffer,
-    view: *mut gtk::GtkTextView,
-    org_text: *const c_char,
-    doc_path: *const c_char,
-    is_preview: Gboolean,
-    file_name: *const c_char,
+/// their width, None: natural size)
+pub fn render_orgmode_to_buffer(
+    buffer: &gtk4::TextBuffer,
+    view: Option<&gtk4::TextView>,
+    org_text: &[u8],
+    doc_path: Option<&[u8]>,
+    is_preview: bool,
+    file_name: Option<&[u8]>,
     total_size: i64,
     folded_lines: Option<&std::collections::HashSet<c_int>>,
     global_fold: c_int,
 ) {
-    if buffer.is_null() || org_text.is_null() {
-        return;
-    }
-    let mut line_maps: *mut gffi::GPtrArray = null_mut();
-    let out =
-        org_render_parse(org_text, doc_path, is_preview, file_name, total_size, folded_lines, global_fold, &mut line_maps);
-    orgmode_show(buffer, view, &out, line_maps);
-    gffi::g_ptr_array_unref(line_maps);
+    let (out, line_maps) =
+        org_render_parse(org_text, doc_path, is_preview, file_name, total_size, folded_lines, global_fold);
+    orgmode_show(buffer, view, &out, &line_maps);
 }
 
-/// The line info of the preview line target_buf_line, NULL if none
-unsafe fn find_line_info(buffer: *mut gtk::GtkTextBuffer, target_buf_line: c_int) -> *mut OrgLineInfo {
-    if buffer.is_null() {
-        return null_mut();
-    }
-    let line_maps = gobject::g_object_get_data(buffer.cast(), c"org_line_maps".as_ptr()) as *mut gffi::GPtrArray;
-    if line_maps.is_null() {
-        return null_mut();
-    }
-    g::ptr_array_items::<OrgLineInfo>(line_maps.cast())
-        .iter()
-        .copied()
-        .find(|&info| !info.is_null() && (*info).buffer_line == target_buf_line)
-        .unwrap_or(null_mut())
+/// The line info of the preview line target_buf_line, None if none
+fn find_line_info(buffer: &gtk4::TextBuffer, target_buf_line: c_int) -> Option<OrgLineInfo> {
+    let line_maps = rust_data::<_, Vec<OrgLineInfo>>(buffer, LINE_MAPS_KEY)?;
+    line_maps.iter().find(|info| info.buffer_line == target_buf_line).cloned()
 }
 
 /// An org_doc command on a line of the Org file
 type FileLineOp = unsafe fn(*mut g::GPtrArray, *mut OrgPos, *mut OrgTodoConfig, *mut GDateTime) -> bool;
 
 /// Run an org_doc command on line file_line of the Org file on disk and save it
-unsafe fn edit_file_line(file_path: *const c_char, file_line: c_int, op: FileLineOp) -> bool {
-    let mut contents: *mut c_char = null_mut();
-    if file_path.is_null() || gffi::g_file_get_contents(file_path, (&mut contents as *mut *mut c_char).cast(), null_mut(), null_mut()) == 0 {
-        return false;
-    }
-    let lines = org_lines_new(contents);
-    g::g_free(contents.cast());
+unsafe fn edit_file_line(file_path: Option<&[u8]>, file_line: c_int, op: FileLineOp) -> bool {
+    let Some(path) = file_path.map(|p| String::from_utf8_lossy(p).into_owned()) else { return false };
+    let Ok(contents) = std::fs::read(&path) else { return false };
+    // up to a NUL, as the C string it was
+    let contents = g::cstring(g::until_nul(&contents));
+    let lines = org_lines_new(contents.as_ptr());
     let mut ok = false;
     if file_line >= 0 && (file_line as c_uint) < (*lines).len {
         let cfg = org_todo_config_new(lines);
@@ -205,9 +163,8 @@ unsafe fn edit_file_line(file_path: *const c_char, file_line: c_int, op: FileLin
         let mut pos = OrgPos { line: file_line, col: 0 };
         ok = op(lines, &mut pos, cfg, now.cast());
         if ok {
-            let text = org_lines_join(lines);
-            ok = gffi::g_file_set_contents(file_path, text.cast(), -1, null_mut()) != 0;
-            g::g_free(text.cast());
+            let text = g::take(org_lines_join(lines)).unwrap_or_default();
+            ok = gtk4::glib::file_set_contents(&path, &text).is_ok();
         }
         gffi::g_date_time_unref(now);
         org_todo_config_free(cfg);
@@ -233,19 +190,15 @@ unsafe fn op_toggle_checkbox(lines: *mut g::GPtrArray, pos: *mut OrgPos, cfg: *m
 
 /// Cycle the TODO keyword on file_line of an Org file on disk (same rules
 /// as the editor: #+TODO keywords, cookies, logdone)
-///
-/// # Safety
-/// `file_path` is NULL or a C string.
-pub unsafe extern "C" fn orgmode_cycle_todo_at_line(file_path: *const c_char, file_line: c_int) -> Gboolean {
-    edit_file_line(file_path, file_line, op_cycle_todo) as Gboolean
+pub fn orgmode_cycle_todo_at_line(file_path: Option<&[u8]>, file_line: c_int) -> bool {
+    // SAFETY: the lines, config and time edit_file_line() makes
+    unsafe { edit_file_line(file_path, file_line, op_cycle_todo) }
 }
 
 /// Toggle the checkbox on file_line of an Org file on disk
-///
-/// # Safety
-/// `file_path` is NULL or a C string.
-pub unsafe extern "C" fn orgmode_toggle_checkbox_at_line(file_path: *const c_char, file_line: c_int) -> Gboolean {
-    edit_file_line(file_path, file_line, op_toggle_checkbox) as Gboolean
+pub fn orgmode_toggle_checkbox_at_line(file_path: Option<&[u8]>, file_line: c_int) -> bool {
+    // SAFETY: the lines and config edit_file_line() makes
+    unsafe { edit_file_line(file_path, file_line, op_toggle_checkbox) }
 }
 
 /// The preview shows an Org file, rendered (not raw)
@@ -254,12 +207,30 @@ unsafe fn org_preview(app: *mut AppData) -> bool {
     is_org_file(crate::glib::cstr(name).unwrap_or_default()) && preview_state_raw(app) == 0
 }
 
+/// The preview's text view and buffer, None if not built
+unsafe fn preview_view(app: *mut AppData) -> Option<(gtk4::TextView, gtk4::TextBuffer)> {
+    if (*app).text_view.is_null() {
+        return None;
+    }
+    // SAFETY: the preview's live text view (AppData still raw: step 6)
+    Some((from_glib_none((*app).text_view.cast::<gtk::GtkTextView>()), preview_buffer(app)?))
+}
+
+/// The preview's buffer, None if not built
+unsafe fn preview_buffer(app: *mut AppData) -> Option<gtk4::TextBuffer> {
+    // SAFETY: NULL or the preview's live buffer (AppData still raw: step 6)
+    (!(*app).buffer.is_null()).then(|| from_glib_none((*app).buffer))
+}
+
+/// The path of the previewed file
+unsafe fn preview_path(app: *mut AppData) -> Option<Vec<u8>> {
+    crate::glib::cstr(preview_state_path(app)).map(<[u8]>::to_vec)
+}
+
 /// The line info of the cursor's line
-unsafe fn cursor_line_info(app: *mut AppData) -> *mut OrgLineInfo {
-    let buffer = (*app).buffer;
-    let mut iter: gtk::GtkTextIter = std::mem::zeroed();
-    gtk::gtk_text_buffer_get_iter_at_mark(buffer, &mut iter, gtk::gtk_text_buffer_get_insert(buffer));
-    find_line_info(buffer, gtk::gtk_text_iter_get_line(&iter))
+fn cursor_line_info(buffer: &gtk4::TextBuffer) -> Option<OrgLineInfo> {
+    let iter = buffer.iter_at_mark(&buffer.get_insert());
+    find_line_info(buffer, iter.line())
 }
 
 /// Handle a click on an Org document in the preview (cycles TODOs,
@@ -268,55 +239,59 @@ unsafe fn cursor_line_info(app: *mut AppData) -> *mut OrgLineInfo {
 /// # Safety
 /// `app` is NULL or the AppData.
 pub unsafe extern "C" fn orgmode_handle_click(app: *mut AppData, x: f64, y: f64) -> Gboolean {
-    if app.is_null() || (*app).text_view.is_null() || (*app).buffer.is_null() {
+    if app.is_null() {
         return 0;
     }
+    let Some((view, buffer)) = preview_view(app) else { return 0 };
     if !org_preview(app) {
         return 0;
     }
-    let buffer = (*app).buffer;
-    let mut iter: gtk::GtkTextIter = std::mem::zeroed();
-    gtk::gtk_text_view_get_iter_at_location((*app).text_view.cast(), &mut iter, x as c_int, y as c_int);
-    let info = find_line_info(buffer, gtk::gtk_text_iter_get_line(&iter));
-    if info.is_null() {
-        return 0;
-    }
+    // Past the end of a line: its end (GTK fills the iter there too)
+    let iter = view.iter_at_location(x as c_int, y as c_int).unwrap_or_else(|| {
+        let (mut iter, _) = view.line_at_y(y as c_int);
+        if !iter.ends_line() {
+            iter.forward_to_line_end();
+        }
+        iter
+    });
+    let Some(info) = find_line_info(&buffer, iter.line()) else { return 0 };
 
     // 1. If clicked on link, open it
-    let target = (*info).link_target;
-    if let Some(t) = g::cstr(target) {
-        if t.windows(3).any(|w| w == b"://") {
-            let launcher = gtk::gtk_uri_launcher_new(target);
-            gtk::gtk_uri_launcher_launch(launcher, (*app).window, null_mut(), None, null_mut());
-            gobject::g_object_unref(launcher.cast());
+    if let Some(target) = &info.link_target {
+        if target.contains("://") {
+            let launcher = gtk4::UriLauncher::new(target);
+            // SAFETY: the main window, NULL or live (AppData still raw: step 6)
+            let window: Option<gtk4::Window> = (!(*app).window.is_null()).then(|| from_glib_none((*app).window));
+            launcher.launch(window.as_ref(), gtk4::gio::Cancellable::NONE, |_| {});
             return 1;
-        } else if gffi::g_file_test(target, gffi::G_FILE_TEST_EXISTS) != 0 {
-            editor_open_file(app, target, target);
+        } else if std::path::Path::new(target).exists() {
+            let t = crate::glib::cstring(target.as_bytes());
+            editor_open_file(app, t.as_ptr(), t.as_ptr());
             return 1;
         }
     }
 
     // Check if click was on TODO tag
-    let table = gtk::gtk_text_buffer_get_tag_table(buffer);
-    let on_todo = [c"org_todo", c"org_done", c"org_next", c"org_running", c"org_waiting"]
+    let table = buffer.tag_table();
+    let on_todo = ["org_todo", "org_done", "org_next", "org_running", "org_waiting"]
         .iter()
-        .any(|name| gtk::gtk_text_iter_has_tag(&iter, gtk::gtk_text_tag_table_lookup(table, name.as_ptr())) != 0);
+        .any(|name| table.lookup(name).is_some_and(|tag| iter.has_tag(&tag)));
 
     if on_todo {
         // Cycle TODO state
-        orgmode_cycle_todo_at_line(preview_state_path(app), (*info).file_line);
+        orgmode_cycle_todo_at_line(preview_path(app).as_deref(), info.file_line);
         app_emit(app, APP_EVENT_PREVIEW_STALE);
         return 1;
     }
-    if (*info).heading_level > 0 {
+    if info.heading_level > 0 {
         // Toggle heading folding
-        orgmode_toggle_heading_fold(app, (*info).file_line);
+        orgmode_toggle_heading_fold(app, info.file_line);
         return 1;
     }
 
     // 2. If line has checkbox, toggle it
-    if (*info).is_checkbox != 0 {
-        orgmode_toggle_checkbox_at_line(preview_state_path(app), (*info).file_line);
+    if info.is_checkbox {
+        orgmode_toggle_checkbox_at_line(preview_path(app).as_deref(), info.file_line);
         app_emit(app, APP_EVENT_PREVIEW_STALE);
         return 1;
     }
@@ -333,6 +308,7 @@ pub unsafe extern "C" fn orgmode_handle_viewer_key(app: *mut AppData, keyval: c_
         return 0;
     }
     let plain = state & (gdk::GDK_CONTROL_MASK | gdk::GDK_ALT_MASK) == 0;
+    let cursor_info = || preview_buffer(app).and_then(|buffer| cursor_line_info(&buffer));
 
     // Shift+Tab: Global Visibility Cycling
     if keyval == gdk::GDK_KEY_ISO_Left_Tab as c_uint || (keyval == gdk::GDK_KEY_Tab as c_uint && state & gdk::GDK_SHIFT_MASK != 0) {
@@ -342,9 +318,8 @@ pub unsafe extern "C" fn orgmode_handle_viewer_key(app: *mut AppData, keyval: c_
 
     // Tab: Fold / Unfold heading at the cursor
     if keyval == gdk::GDK_KEY_Tab as c_uint {
-        let info = cursor_line_info(app);
-        if !info.is_null() && (*info).heading_level > 0 {
-            orgmode_toggle_heading_fold(app, (*info).file_line);
+        if let Some(info) = cursor_info().filter(|i| i.heading_level > 0) {
+            orgmode_toggle_heading_fold(app, info.file_line);
             return 1;
         }
         // Not on a heading: global cycle
@@ -354,9 +329,8 @@ pub unsafe extern "C" fn orgmode_handle_viewer_key(app: *mut AppData, keyval: c_
 
     // 't': Cycle TODO state of current heading
     if keyval == gdk::GDK_KEY_t as c_uint && plain {
-        let info = cursor_line_info(app);
-        if !info.is_null() && (*info).heading_level > 0 {
-            orgmode_cycle_todo_at_line(preview_state_path(app), (*info).file_line);
+        if let Some(info) = cursor_info().filter(|i| i.heading_level > 0) {
+            orgmode_cycle_todo_at_line(preview_path(app).as_deref(), info.file_line);
             app_emit(app, APP_EVENT_PREVIEW_STALE);
             return 1;
         }
@@ -364,9 +338,8 @@ pub unsafe extern "C" fn orgmode_handle_viewer_key(app: *mut AppData, keyval: c_
 
     // Space or Return on checkbox: toggle
     if (keyval == gdk::GDK_KEY_space as c_uint || keyval == gdk::GDK_KEY_Return as c_uint) && plain {
-        let info = cursor_line_info(app);
-        if !info.is_null() && (*info).is_checkbox != 0 {
-            orgmode_toggle_checkbox_at_line(preview_state_path(app), (*info).file_line);
+        if let Some(info) = cursor_info().filter(|i| i.is_checkbox) {
+            orgmode_toggle_checkbox_at_line(preview_path(app).as_deref(), info.file_line);
             app_emit(app, APP_EVENT_PREVIEW_STALE);
             return 1;
         }

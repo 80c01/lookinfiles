@@ -21,7 +21,7 @@ use crate::markup::markdown_parse::markdown_parse;
 use crate::markup::md_out::MdOut;
 use crate::markup::md_show::md_out_show;
 use crate::org::org_fold::org_fold_state;
-use crate::org::org_render::org_render_parse;
+use crate::org::org_render::{org_render_parse, OrgLineInfo};
 use crate::org::orgmode::orgmode_show;
 use crate::preview::preview_busy::{preview_busy_expect_slow, preview_busy_learn, preview_busy_show_then,
                                    preview_busy_start, preview_busy_stop};
@@ -50,7 +50,6 @@ use crate::widgets::color_column::color_column_set;
 use crate::widgets::diff_gutter::{diff_gutter_set_file, diff_gutter_set_line_numbers};
 use gtk4::ffi as gtk;
 use gtk4::gio::ffi as gio;
-use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_uint, CStr, CString};
 use std::rc::Rc;
@@ -66,28 +65,12 @@ use crate::preview::preview_busy::{PREVIEW_DISPLAY_DOC, PREVIEW_DISPLAY_RENDERED
 const UTF8: &CStr = c"UTF-8";
 const UTF8_BOM: &CStr = c"UTF-8 BOM";
 
-/// GLib data owned by a preview, freed with it (NULL: none)
-struct Owned<T>(*mut T, unsafe extern "C" fn(*mut T));
-
-impl<T> Drop for Owned<T> {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            // SAFETY: owned, freed by its function
-            unsafe { (self.1)(self.0) }
-        }
-    }
-}
-
-/// An Org preview's line maps (a GPtrArray of OrgLineInfo)
-type OrgLines = Owned<glib::GPtrArray>;
+/// An Org preview's line maps
+type OrgLines = Vec<OrgLineInfo>;
 /// A copy of the Org fold state (the lines folded by hand)
 type OrgFolded = Option<std::collections::HashSet<c_int>>;
 /// A copy of the fold state of the file (preview_folding_state())
 type Fold = Option<PreviewFold>;
-
-fn org_lines(p: *mut glib::GPtrArray) -> OrgLines {
-    Owned(p, glib::g_ptr_array_unref)
-}
 
 struct TextPreviewTaskData {
     name: CString,
@@ -346,14 +329,11 @@ fn text_preview_work(td: &mut TextPreviewTaskData, cancel: &gtk4::gio::Cancellab
                 td.md = Some(html_parse(text.to_bytes(), Some(full), td.preview, Some(name), td.fsize));
             }
             FILE_KIND_ORG => {
-                let mut lines = null_mut();
-                // SAFETY: C strings, NULL or the fold state copy; the line
-                // maps returned are ours
-                td.md = Some(unsafe {
-                    org_render_parse(text.as_ptr(), td.full.as_ptr(), td.preview as c_int, td.name.as_ptr(), td.fsize,
-                                     td.org_folded.as_ref(), td.org_global_fold, &mut lines)
-                });
-                td.org_lines = org_lines(lines);
+                let (md, lines) = org_render_parse(text.to_bytes(), Some(td.full.to_bytes()), td.preview,
+                                                   Some(td.name.to_bytes()), td.fsize, td.org_folded.as_ref(),
+                                                   td.org_global_fold);
+                td.md = Some(md);
+                td.org_lines = lines;
             }
             _ => {}
         }
@@ -601,7 +581,7 @@ unsafe fn show_text_preview(app: *mut AppData, td: &TextPreviewTaskData) {
         }
     } else if is_org {
         if let Some(md) = td.md.as_deref() {
-            orgmode_show((*app).buffer, (*app).text_view.cast(), md, td.org_lines.0);
+            orgmode_show(&buffer, Some(&view), md, &td.org_lines);
         }
     } else {
         show_plain_text(app, td, code);
@@ -645,7 +625,7 @@ pub unsafe extern "C" fn load_file_content(app: *mut AppData, name: *const c_cha
         utf8_text: None,
         doc: None,
         md: None,
-        org_lines: org_lines(null_mut()),
+        org_lines: Vec::new(),
         org_folded,
         org_global_fold,
         fold: preview_folding_state(app, full),

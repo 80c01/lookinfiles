@@ -8,13 +8,13 @@
 
 use crate::support::display::no_display;
 use crate::support::{cstr, setenv, tmp_dir, Suite};
-use glib::ffi::{g_free, g_malloc0, GPtrArray};
-use glib::gobject_ffi::{g_object_get, g_object_get_data, g_object_set_data, g_object_unref, GObject};
-use gtk4::ffi::{
-    gtk_text_buffer_get_bounds, gtk_text_buffer_get_iter_at_line, gtk_text_buffer_get_tag_table, gtk_text_buffer_get_text,
-    gtk_text_buffer_new, gtk_text_buffer_place_cursor, gtk_text_buffer_set_text, gtk_text_tag_table_get_size,
-    gtk_text_tag_table_lookup, GtkTextBuffer, GtkTextIter,
-};
+use glib::ffi::{g_free, g_malloc0};
+use glib::gobject_ffi::g_object_unref;
+use glib::translate::{from_glib_none, IntoGlib};
+use gtk4::prelude::*;
+use lookin::gtk_glue::{rust_data, set_rust_data};
+use lookin::org::org_render::OrgLineInfo;
+use gtk4::ffi::gtk_text_buffer_new;
 use gtk4::gdk::ffi::{
     GDK_ALT_MASK, GDK_CONTROL_MASK, GDK_KEY_ISO_Left_Tab, GDK_KEY_Return, GDK_KEY_Tab, GDK_KEY_a, GDK_KEY_space, GDK_KEY_t,
     GDK_SHIFT_MASK,
@@ -25,13 +25,13 @@ use lookin::core::app_types::AppData;
 use lookin::org::org_fold::{org_fold_free, org_fold_state};
 use lookin::org::orgmode::{
     ensure_orgmode_tags, orgmode_cycle_todo_at_line, orgmode_handle_click, orgmode_handle_viewer_key, orgmode_heading_level,
-    orgmode_install_gtksourceview_spec, orgmode_toggle_checkbox_at_line, render_orgmode_to_buffer,
+    orgmode_install_gtksourceview_spec, orgmode_toggle_checkbox_at_line, render_orgmode_to_buffer, LINE_MAPS_KEY,
 };
 use lookin::preview::preview_state::{preview_state_set_file, preview_state_set_raw};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_uint, CStr};
+use std::ffi::{c_int, c_uint, CStr};
 use std::path::PathBuf;
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 use lookin::core::app_events::APP_EVENT_PREVIEW_STALE;
 
 pub const SUITE: Suite = Suite {
@@ -83,9 +83,7 @@ fn read_file(path: &PathBuf) -> String {
 }
 
 fn level(line: Option<&str>) -> c_int {
-    let l = line.map(cstr);
-    // SAFETY: a C string or NULL
-    unsafe { orgmode_heading_level(l.as_ref().map_or(null(), |c| c.as_ptr())) }
+    orgmode_heading_level(line.unwrap_or_default().as_bytes())
 }
 
 fn heading_level() {
@@ -97,15 +95,11 @@ fn heading_level() {
 }
 
 fn cycle_todo(path: Option<&str>, line: c_int) -> bool {
-    let p = path.map(cstr);
-    // SAFETY: a C string or NULL
-    unsafe { orgmode_cycle_todo_at_line(p.as_ref().map_or(null(), |c| c.as_ptr()), line) != 0 }
+    orgmode_cycle_todo_at_line(path.map(str::as_bytes), line)
 }
 
 fn toggle_checkbox(path: Option<&str>, line: c_int) -> bool {
-    let p = path.map(cstr);
-    // SAFETY: a C string or NULL
-    unsafe { orgmode_toggle_checkbox_at_line(p.as_ref().map_or(null(), |c| c.as_ptr()), line) != 0 }
+    orgmode_toggle_checkbox_at_line(path.map(str::as_bytes), line)
 }
 
 fn file_edits() {
@@ -157,90 +151,61 @@ fn tags() {
     if no_display() {
         return;
     }
-    // SAFETY: a buffer of ours, freed at the end; properties read into
-    // values of their types (gdouble, gint/enum, gboolean)
-    unsafe {
-        let buf = gtk_text_buffer_new(null_mut());
-        ensure_orgmode_tags(buf.cast());
-        let table = gtk_text_buffer_get_tag_table(buf);
-        assert_eq!(gtk_text_tag_table_get_size(table), 42);
-        let mut scale: f64 = 0.0;
-        let (mut weight, mut left, mut right, mut underline): (c_int, c_int, c_int, c_int) = (0, 0, 0, 0);
-        let mut strike: c_int = 0;
-        let lookup = |name: &CStr| -> *mut GObject { gtk_text_tag_table_lookup(table, name.as_ptr()).cast() };
-        g_object_get(lookup(c"org_h1"), c"scale".as_ptr(), &mut scale as *mut f64, c"weight".as_ptr(), &mut weight as *mut c_int, null::<c_char>());
-        assert_eq!(scale, 1.35);
-        assert_eq!(weight, PANGO_WEIGHT_BOLD);
-        g_object_get(lookup(c"org_cancelled"), c"strikethrough".as_ptr(), &mut strike as *mut c_int, null::<c_char>());
-        assert!(strike != 0);
-        g_object_get(lookup(c"org_timestamp"), c"underline".as_ptr(), &mut underline as *mut c_int, null::<c_char>());
-        assert_eq!(underline, PANGO_UNDERLINE_SINGLE);
-        g_object_get(
-            lookup(c"org_src_block"),
-            c"left-margin".as_ptr(),
-            &mut left as *mut c_int,
-            c"right-margin".as_ptr(),
-            &mut right as *mut c_int,
-            null::<c_char>(),
-        );
-        assert_eq!(left, 24);
-        assert_eq!(right, 24);
-        g_object_get(lookup(c"org_tag"), c"scale".as_ptr(), &mut scale as *mut f64, null::<c_char>());
-        assert_eq!(scale, 0.85);
-        ensure_orgmode_tags(buf.cast());
-        assert_eq!(gtk_text_tag_table_get_size(table), 42);
-        g_object_unref(buf.cast());
-    }
+    let buf = gtk4::TextBuffer::new(None);
+    ensure_orgmode_tags(&buf);
+    let table = buf.tag_table();
+    assert_eq!(table.size(), 42);
+    let lookup = |name: &str| table.lookup(name).expect("a tag");
+    let h1 = lookup("org_h1");
+    assert_eq!(h1.property::<f64>("scale"), 1.35);
+    assert_eq!(h1.property::<c_int>("weight"), PANGO_WEIGHT_BOLD);
+    assert!(lookup("org_cancelled").property::<bool>("strikethrough"));
+    assert_eq!(lookup("org_timestamp").property::<gtk4::pango::Underline>("underline").into_glib(), PANGO_UNDERLINE_SINGLE);
+    let src = lookup("org_src_block");
+    assert_eq!(src.property::<c_int>("left-margin"), 24);
+    assert_eq!(src.property::<c_int>("right-margin"), 24);
+    assert_eq!(lookup("org_tag").property::<f64>("scale"), 0.85);
+    ensure_orgmode_tags(&buf);
+    assert_eq!(table.size(), 42);
 }
 
-fn buffer_text(buf: *mut GtkTextBuffer) -> String {
-    // SAFETY: a live buffer; iterators of ours; the text handed over
-    unsafe {
-        let mut a: GtkTextIter = std::mem::zeroed();
-        let mut b: GtkTextIter = std::mem::zeroed();
-        gtk_text_buffer_get_bounds(buf, &mut a, &mut b);
-        crate::support::owned(gtk_text_buffer_get_text(buf, &a, &b, 1)).unwrap()
-    }
+fn buffer_text(buf: &gtk4::TextBuffer) -> String {
+    let (a, b) = buf.bounds();
+    buf.text(&a, &b, true).to_string()
 }
 
-fn line_maps(buf: *mut GtkTextBuffer) -> *mut GPtrArray {
-    // SAFETY: a live buffer; the data is NULL or the GPtrArray of the maps
-    unsafe { g_object_get_data(buf.cast(), c"org_line_maps".as_ptr()).cast() }
+fn line_maps(buf: &gtk4::TextBuffer) -> Option<std::rc::Rc<Vec<OrgLineInfo>>> {
+    rust_data(buf, LINE_MAPS_KEY)
 }
 
-fn render_to(buf: *mut GtkTextBuffer, text: Option<&str>, path: Option<&str>, name: Option<&str>, folded: Option<&std::collections::HashSet<c_int>>, global: c_int) {
-    let (t, p, n) = (text.map(cstr), path.map(cstr), name.map(cstr));
-    let ptr = |c: &Option<std::ffi::CString>| c.as_ref().map_or(null(), |c| c.as_ptr());
-    // SAFETY: NULL or a live buffer; C strings or NULL
-    unsafe { render_orgmode_to_buffer(buf.cast(), null_mut(), ptr(&t), ptr(&p), 0, ptr(&n), 0, folded, global) };
+fn render_to(buf: &gtk4::TextBuffer, text: &str, path: Option<&str>, name: Option<&str>, folded: Option<&std::collections::HashSet<c_int>>, global: c_int) {
+    render_orgmode_to_buffer(buf, None, text.as_bytes(), path.map(str::as_bytes), false,
+                             name.map(str::as_bytes), 0, folded, global);
 }
 
 fn render() {
     if no_display() {
         return;
     }
-    // SAFETY: a buffer of ours, freed at the end
-    let buf = unsafe { gtk_text_buffer_new(null_mut()) };
-    render_to(buf, Some("* TODO a\n- [ ] x"), None, None, None, 0);
-    assert_eq!(buffer_text(buf), "▼  TODO  a\n  ☐ x\n");
-    let maps = line_maps(buf);
-    assert!(!maps.is_null());
-    // SAFETY: the live maps of the buffer
-    assert_eq!(unsafe { (*maps).len }, 2);
-    render_to(buf, None, None, None, None, 0);
-    assert_eq!(buffer_text(buf), "▼  TODO  a\n  ☐ x\n");
-    render_to(null_mut(), Some("* a"), None, None, None, 0);
-    // SAFETY: the buffer of ours, freed once
-    unsafe { g_object_unref(buf.cast()) };
+    let buf = gtk4::TextBuffer::new(None);
+    render_to(&buf, "* TODO a\n- [ ] x", None, None, None, 0);
+    assert_eq!(buffer_text(&buf), "▼  TODO  a\n  ☐ x\n");
+    let maps = line_maps(&buf).expect("line maps");
+    assert_eq!(maps.len(), 2);
+    assert_eq!(maps[0].todo_state.as_deref(), Some("TODO"));
+    assert!(maps[1].is_checkbox);
+}
+
+/// The buffer of the app
+fn app_buffer(app: *mut AppData) -> gtk4::TextBuffer {
+    // SAFETY: an AppData of ours, with a live buffer
+    unsafe { from_glib_none((*app).buffer.cast::<gtk4::ffi::GtkTextBuffer>()) }
 }
 
 fn cursor_at(app: *mut AppData, line: c_int) {
-    // SAFETY: the live buffer of the app; an iterator of ours
-    unsafe {
-        let mut it: GtkTextIter = std::mem::zeroed();
-        gtk_text_buffer_get_iter_at_line((*app).buffer.cast(), &mut it, line);
-        gtk_text_buffer_place_cursor((*app).buffer.cast(), &it);
-    }
+    let buf = app_buffer(app);
+    let it = buf.iter_at_line(line).expect("a line");
+    buf.place_cursor(&it);
 }
 
 fn fold_state(app: *mut AppData) -> (Option<std::collections::HashSet<c_int>>, c_int) {
@@ -251,9 +216,7 @@ fn fold_state(app: *mut AppData) -> (Option<std::collections::HashSet<c_int>>, c
 fn show(app: *mut AppData, path: &PathBuf) {
     let text = read_file(path);
     let (folded, global) = fold_state(app);
-    // SAFETY: the app's buffer
-    let buf = unsafe { (*app).buffer.cast() };
-    render_to(buf, Some(&text), path.to_str(), Some("doc.org"), folded.as_ref(), global);
+    render_to(&app_buffer(app), &text, path.to_str(), Some("doc.org"), folded.as_ref(), global);
 }
 
 fn key(app: *mut AppData, keyval: c_int, state: c_uint) -> bool {
@@ -312,11 +275,8 @@ fn keys() {
     assert!(key(app, GDK_KEY_ISO_Left_Tab, 0));
     global = fold_state(app).1;
     assert_eq!(global, 2);
-    // SAFETY: the app's buffer; NULL data
-    unsafe {
-        gtk_text_buffer_set_text((*app).buffer.cast(), c"plain".as_ptr(), -1);
-        g_object_set_data((*app).buffer.cast(), c"org_line_maps".as_ptr(), null_mut()); // no line known
-    }
+    app_buffer(app).set_text("plain");
+    set_rust_data(&app_buffer(app), LINE_MAPS_KEY, std::rc::Rc::new(Vec::<OrgLineInfo>::new())); // no line known
     assert!(key(app, GDK_KEY_Tab, 0));
     global = fold_state(app).1;
     assert_eq!(global, 0);

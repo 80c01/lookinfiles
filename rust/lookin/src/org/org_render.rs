@@ -8,47 +8,34 @@
 //! in a truncated UTF-8 lead byte made the C step past the NUL
 //! (g_utf8_next_char()): here the step stops at the end.
 
+#![forbid(unsafe_code)]
+
 use crate::core::file_types::file_extension;
-use crate::glib::{self as g, c_isspace, cstring, strip};
+use crate::glib::{self as g, c_isspace, strip};
 use crate::markup::md_out::*;
 use crate::media::image_utils::{image_from_file, image_local_file, FIT_IMAGE_MAX_WIDTH};
 use crate::org::org_doc::heading_level;
-use gtk4::glib::ffi as gffi;
-use std::ffi::{c_char, c_int, c_void, CStr, CString};
+use std::ffi::{c_int, CStr};
 
 pub const ORG_GLOBAL_SHOW_ALL: c_int = 0;
-
-extern "C" {
-    fn g_path_is_absolute(file_name: *const c_char) -> c_int;
-    fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
-}
 
 /// ORG_GLOBAL_OVERVIEW, ORG_GLOBAL_CONTENTS of org_render.rs
 const ORG_GLOBAL_OVERVIEW: c_int = 1;
 const ORG_GLOBAL_CONTENTS: c_int = 2;
 
-/// A line of the rendered preview (OrgLineInfo of org_render.rs)
-#[repr(C)]
+/// A line of the rendered preview: the Org line it shows and what a click
+/// or a key does on it
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct OrgLineInfo {
     pub buffer_line: c_int,
     pub file_line: c_int,
     pub heading_level: c_int,
-    pub todo_state: *mut c_char,
-    pub is_checkbox: c_int,
-    pub checkbox_done: c_int,
-    pub link_target: *mut c_char,
-}
-
-/// # Safety
-/// `data` is NULL or an OrgLineInfo of org_render_parse().
-pub unsafe extern "C" fn org_line_info_free(data: *mut c_void) {
-    let info = data as *mut OrgLineInfo;
-    if info.is_null() {
-        return;
-    }
-    g::g_free((*info).todo_state.cast());
-    g::g_free((*info).link_target.cast());
-    g::g_free(info.cast());
+    /// the TODO keyword of a heading
+    pub todo_state: Option<String>,
+    pub is_checkbox: bool,
+    pub checkbox_done: bool,
+    /// the first link of the line (not a picture), "file:" removed
+    pub link_target: Option<String>,
 }
 
 /// The byte at i (0 past the end, as the C's NUL)
@@ -92,7 +79,7 @@ fn utf8_skip(c: u8) -> usize {
 
 struct Render {
     out: std::cell::RefCell<Box<MdOut>>,
-    doc_dir: Option<CString>,
+    doc_dir: Option<String>,
 }
 
 impl Render {
@@ -118,28 +105,23 @@ impl Render {
     }
 
     /// New line info for the next preview line
-    unsafe fn line_info_new(&self, line_maps: *mut gffi::GPtrArray, file_line: usize) -> *mut OrgLineInfo {
-        let info = g::g_malloc0(std::mem::size_of::<OrgLineInfo>()) as *mut OrgLineInfo;
-        (*info).buffer_line = md_out_line(&self.out.borrow());
-        (*info).file_line = file_line as c_int;
-        gffi::g_ptr_array_add(line_maps, info.cast());
-        info
+    fn line_info_new(&self, file_line: usize) -> OrgLineInfo {
+        OrgLineInfo { buffer_line: md_out_line(&self.out.borrow()), file_line: file_line as c_int, ..Default::default() }
     }
 
     /// [[target][label]] whose target is a picture: the picture (read now),
     /// else its label with a glyph
-    unsafe fn image_link(&self, target: &[u8], label: &[u8]) {
-        let ctarget = cstring(target);
-        let img_path = if g_path_is_absolute(ctarget.as_ptr()) != 0 {
-            Some(ctarget)
+    fn image_link(&self, target: &[u8], label: &[u8]) {
+        let target = String::from_utf8_lossy(target).into_owned();
+        // g_path_is_absolute(): a root ("/", "\\") or a drive
+        let path = std::path::Path::new(&target);
+        let img_path = if path.is_absolute() || path.has_root() {
+            Some(target.clone())
         } else {
-            self.doc_dir.as_ref().map(|dir| {
-                let p = g_build_filename(dir.as_ptr(), ctarget.as_ptr(), std::ptr::null::<c_char>());
-                cstring(&g::take(p).unwrap_or_default())
-            })
+            self.doc_dir.as_ref().map(|dir| std::path::Path::new(dir).join(path).to_string_lossy().into_owned())
         };
         // a copy for a remote machine's file
-        let local = img_path.as_ref().and_then(|p| image_local_file(p.to_bytes()));
+        let local = img_path.as_ref().and_then(|p| image_local_file(p.as_bytes()));
         // Natural size, shrunk to the view width
         if let Some(pix) = local.and_then(|l| image_from_file(&l, FIT_IMAGE_MAX_WIDTH)) {
             md_out_add_image(&mut self.out.borrow_mut(), gtk4::prelude::Cast::upcast_ref(&pix));
@@ -157,7 +139,7 @@ impl Render {
     /// Inline markup: *bold*, /italic/, _underline_, =verbatim=, ~code~,
     /// +strike+, [[link][desc]], timestamps. dim_done: the text of a done
     /// item.
-    unsafe fn inline(&self, t: &[u8], dim_done: bool, info: *mut OrgLineInfo) {
+    fn inline(&self, t: &[u8], dim_done: bool, info: &mut OrgLineInfo) {
         let mut p = 0;
         while p < t.len() {
             let c = t[p];
@@ -175,8 +157,8 @@ impl Render {
                     } else {
                         // Regular link: styled text, as in Markdown
                         self.tagged(if label.is_empty() { target } else { label }, Some(c"org_link"));
-                        if !info.is_null() && (*info).link_target.is_null() {
-                            (*info).link_target = g::strdup(clean);
+                        if info.link_target.is_none() {
+                            info.link_target = Some(String::from_utf8_lossy(clean).into_owned());
                         }
                     }
                     p = link_end + 2;
@@ -236,20 +218,20 @@ impl Render {
     }
 
     /// Heading line: fold arrow, TODO badge, priority, title, tags, fold cookie
-    unsafe fn heading(&self, info: *mut OrgLineInfo, raw: &[u8], hlevel: c_int, is_folded: bool) {
-        (*info).heading_level = hlevel;
+    fn heading(&self, info: &mut OrgLineInfo, raw: &[u8], hlevel: c_int, is_folded: bool) {
+        info.heading_level = hlevel;
         let start = self.offset();
         self.append(if is_folded { "▶ " } else { "▼ " }.as_bytes());
 
         // [TODO/DONE] [#A] Title [:tag1:tag2:]
         let mut rest = skip_spaces(raw, hlevel as usize + 1);
         let mut todo_kw: Option<&[u8]> = None;
-        for (kw, tag) in TODO_KEYWORDS {
-            let kw = kw.as_bytes();
+        for (kw_str, tag) in TODO_KEYWORDS {
+            let kw = kw_str.as_bytes();
             let n = kw.len();
             if raw.get(rest..rest + n) == Some(kw) && (at(raw, rest + n) == b' ' || at(raw, rest + n) == 0) {
                 todo_kw = Some(kw);
-                (*info).todo_state = g::strdup(kw);
+                info.todo_state = Some(kw_str.to_owned());
                 let mut badge = b" ".to_vec();
                 badge.extend_from_slice(kw);
                 badge.push(b' ');
@@ -346,7 +328,7 @@ impl Render {
     }
 
     /// List item from lead (after the indentation): bullet or checkbox, text
-    unsafe fn list_item(&self, info: *mut OrgLineInfo, raw: &[u8], lead: usize) {
+    fn list_item(&self, info: &mut OrgLineInfo, raw: &[u8], lead: usize) {
         self.append(&vec![b' '; lead + 2]);
         let mut l = lead;
         // Past the bullet
@@ -363,8 +345,8 @@ impl Render {
         let mark = at(raw, l + 1);
         if at(raw, l) == b'[' && matches!(mark, b' ' | b'X' | b'x' | b'-') && at(raw, l + 2) == b']' {
             let done = mark == b'X' || mark == b'x';
-            (*info).is_checkbox = 1;
-            (*info).checkbox_done = done as c_int;
+            info.is_checkbox = true;
+            info.checkbox_done = done;
             let (glyph, tag) = if done {
                 ("☑ ", c"org_checkbox_checked")
             } else if mark == b'-' {
@@ -377,7 +359,8 @@ impl Render {
         } else {
             self.append("• ".as_bytes());
         }
-        self.inline(raw.get(l..).unwrap_or_default(), (*info).checkbox_done != 0, info);
+        let done = info.checkbox_done;
+        self.inline(raw.get(l..).unwrap_or_default(), done, info);
         self.append(b"\n");
     }
 
@@ -453,32 +436,27 @@ fn is_image_path(path: &[u8]) -> bool {
 /// Parse org_text (doc_path: the file, for relative pictures; is_preview:
 /// cut before the end, a banner says so with file_name and total_size).
 /// folded_lines: file lines of the headings folded by hand, if any;
-/// global_fold: ORG_GLOBAL_*. *line_maps gets a
-/// GPtrArray of OrgLineInfo (free with g_ptr_array_unref()).
-///
-/// # Safety
-/// `org_text`, `doc_path`, `file_name` are NULL or C strings;
-/// `line_maps_out` a pointer to fill.
-pub unsafe fn org_render_parse(
-    org_text: *const c_char,
-    doc_path: *const c_char,
-    is_preview: c_int,
-    file_name: *const c_char,
+/// global_fold: ORG_GLOBAL_*. Returns the parsed document and the line
+/// maps (the Org line of each heading, item and text line). The texts end
+/// at a NUL, if any.
+pub fn org_render_parse(
+    org_text: &[u8],
+    doc_path: Option<&[u8]>,
+    is_preview: bool,
+    file_name: Option<&[u8]>,
     total_size: i64,
     folded_lines: Option<&std::collections::HashSet<c_int>>,
     global_fold: c_int,
-    line_maps_out: *mut *mut gffi::GPtrArray,
-) -> Box<MdOut> {
-    let out = md_out_new();
-    let line_maps = gffi::g_ptr_array_new_with_free_func(Some(org_line_info_free));
-    *line_maps_out = line_maps;
-    let Some(text) = g::cstr(org_text) else { return out };
-    let r = Render { out: std::cell::RefCell::new(out), doc_dir: g::cstr(doc_path).map(|p| cstring(&g::dirname(p))) };
+) -> (Box<MdOut>, Vec<OrgLineInfo>) {
+    let mut line_maps = Vec::new();
+    let text = g::until_nul(org_text);
+    let doc_dir = doc_path.map(|p| String::from_utf8_lossy(&g::dirname(g::until_nul(p))).into_owned());
+    let r = Render { out: std::cell::RefCell::new(md_out_new()), doc_dir };
     // g_strsplit(): no line in an empty text
     let lines: Vec<&[u8]> = if text.is_empty() { Vec::new() } else { text.split(|&c| c == b'\n').collect() };
 
-    if is_preview != 0 {
-        if let Some(name) = g::cstr(file_name) {
+    if is_preview {
+        if let Some(name) = file_name.map(g::until_nul) {
             let mut banner = b"  [ PREVIEW ] ".to_vec();
             banner.extend_from_slice(name);
             banner.extend_from_slice(format!(" ({total_size} bytes total)  •  Org-mode\n\n").as_bytes());
@@ -508,7 +486,9 @@ pub unsafe fn org_render_parse(
                 || global_fold == ORG_GLOBAL_CONTENTS
                 || folded_lines.is_some_and(|f| f.contains(&(i as c_int)));
             md_out_mark_source(&mut r.out.borrow_mut(), i as c_int);
-            r.heading(r.line_info_new(line_maps, i), raw, hlevel, is_folded);
+            let mut info = r.line_info_new(i);
+            r.heading(&mut info, raw, hlevel, is_folded);
+            line_maps.push(info);
             if is_folded {
                 skip_until_heading_level = hlevel;
             }
@@ -549,17 +529,20 @@ pub unsafe fn org_render_parse(
             let c = at(raw, lead);
             let is_list = c == b'-' || c == b'+' || (c == b'*' && lead > 0) || c.is_ascii_digit();
             if is_list {
-                r.list_item(r.line_info_new(line_maps, i), raw, lead);
+                let mut info = r.line_info_new(i);
+                r.list_item(&mut info, raw, lead);
+                line_maps.push(info);
             } else if trimmed.first() == Some(&b'|') {
                 let rule = contains(trimmed, b"|-") || contains(trimmed, b"|=");
                 r.block_line(trimmed, if rule { c"org_drawer" } else { c"org_table" });
             } else {
-                let info = r.line_info_new(line_maps, i);
+                let mut info = r.line_info_new(i);
                 r.append(b"  ");
-                r.inline(raw, false, info);
+                r.inline(raw, false, &mut info);
                 r.append(b"\n");
+                line_maps.push(info);
             }
         }
     }
-    r.out.into_inner()
+    (r.out.into_inner(), line_maps)
 }
