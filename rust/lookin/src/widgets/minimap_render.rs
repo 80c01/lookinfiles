@@ -13,7 +13,10 @@ use crate::core::app_types::AppData;
 use crate::core::line_diff;
 use crate::theme::palette::{self, PAL_BG_VIEW, PAL_BORDER, PAL_FG, PAL_GUTTER_ADDED, PAL_GUTTER_DELETED,
                             PAL_GUTTER_MODIFIED, PAL_RULE, PAL_SCROLLBAR};
-use crate::widgets::diff_gutter::diff_gutter_get_marks;
+use crate::widgets::diff_gutter;
+use crate::gtk_glue::get_data_ptr;
+use gtk4::glib::translate::{from_glib_borrow, Borrowed};
+use gtk4::prelude::*;
 use crate::widgets::minimap_geometry::{minimap_geometry_compute, minimap_geometry_compute_fixed, MinimapGeometry};
 use gtk4::cairo::ffi as cairo;
 use gtk4::ffi as gtk;
@@ -131,56 +134,44 @@ fn now() -> i64 {
 // --- Geometry --------------------------------------------------------------
 
 /// A view of pages (PDF, slides): a fixed scale, the width of the minimap
-unsafe fn is_paged_view(view: *mut gtk::GtkTextView) -> bool {
-    if view.is_null() {
-        return false;
-    }
-    let buffer = gtk::gtk_text_view_get_buffer(view);
-    if !buffer.is_null() && !gobject::g_object_get_data(buffer.cast(), c"minimap_paged".as_ptr()).is_null() {
+fn is_paged_view(view: &gtk4::TextView) -> bool {
+    let buffer = view.buffer();
+    if !get_data_ptr(&buffer, c"minimap_paged").is_null() || buffer.tag_table().lookup("pdf_page_badge").is_some() {
         return true;
     }
-    if !buffer.is_null() {
-        let tags = gtk::gtk_text_buffer_get_tag_table(buffer);
-        if !tags.is_null() && !gtk::gtk_text_tag_table_lookup(tags, c"pdf_page_badge".as_ptr()).is_null() {
-            return true;
-        }
+    let app = get_data_ptr(view, c"app") as *const AppData;
+    // SAFETY: "app" of a view is the application's data, alive with it
+    !app.is_null() && unsafe {
+        preview_state_raw(app) == FALSE && matches!(preview_state_kind(app), FILE_KIND_PDF | FILE_KIND_PRESENTATION)
     }
-    let app = gobject::g_object_get_data(view.cast(), c"app".as_ptr()) as *const AppData;
-    if !app.is_null() && preview_state_raw(app) == FALSE {
-        let kind = preview_state_kind(app);
-        if kind == FILE_KIND_PDF || kind == FILE_KIND_PRESENTATION {
-            return true;
-        }
-    }
-    false
 }
 
-/// Scale, minimap scroll and slider for the view's current position
-pub unsafe fn geometry(minimap: *mut gtk::GtkWidget, view: *mut gtk::GtkTextView, g: &mut MinimapGeometry) -> bool {
-    let vadj = gtk::gtk_scrollable_get_vadjustment(view.cast());
-    if vadj.is_null() {
-        *g = MinimapGeometry::default();
-        return false;
-    }
-    let lower = gtk::gtk_adjustment_get_lower(vadj);
-    let upper = gtk::gtk_adjustment_get_upper(vadj) - lower;
-    let page = gtk::gtk_adjustment_get_page_size(vadj);
-    let value = gtk::gtk_adjustment_get_value(vadj) - lower;
-    let height = gtk::gtk_widget_get_height(minimap) as f64;
+/// Scale, minimap scroll and slider for the view's current position (false
+/// when the view has no adjustment or nothing to show)
+pub fn geometry(minimap: &gtk4::Widget, view: &gtk4::TextView) -> (bool, MinimapGeometry) {
+    let mut g = MinimapGeometry::default();
+    let Some(vadj) = view.vadjustment() else { return (false, g) };
+    let lower = vadj.lower();
+    let upper = vadj.upper() - lower;
+    let page = vadj.page_size();
+    let value = vadj.value() - lower;
+    let height = minimap.height() as f64;
     if is_paged_view(view) {
-        let view_w = gtk::gtk_widget_get_width(view.cast());
-        let mut mm_w = gtk::gtk_widget_get_width(minimap);
+        let view_w = view.width();
+        let mut mm_w = minimap.width();
         if mm_w <= 0 {
             mm_w = MINIMAP_WIDTH;
         }
         if view_w > 0 {
             let sx = ((mm_w - 4) as f64 / view_w as f64).min(MINIMAP_MAX_SCALE);
             if sx > 0.0 {
-                return minimap_geometry_compute_fixed(upper, page, value, height, sx, &mut *g);
+                let ok = minimap_geometry_compute_fixed(upper, page, value, height, sx, &mut g);
+                return (ok, g);
             }
         }
     }
-    minimap_geometry_compute(upper, page, value, height, &mut *g)
+    let ok = minimap_geometry_compute(upper, page, value, height, &mut g);
+    (ok, g)
 }
 
 // --- Drawing one run, one line ---------------------------------------------
@@ -423,21 +414,26 @@ unsafe fn cache_stop_fill(cache: &mut MinimapCache) {
     }
 }
 
-pub unsafe fn cache_clear(cache: &mut MinimapCache) {
-    cache_stop_fill(cache);
-    if cache.resize_source != 0 {
-        glib::g_source_remove(cache.resize_source);
-    }
-    if !cache.surface.is_null() {
-        cairo::cairo_surface_destroy(cache.surface);
+/// Drop the render: its surface, its sources, the view it holds
+pub fn cache_clear(cache: &mut MinimapCache) {
+    // SAFETY: the cache's own sources, reference and surface
+    unsafe {
+        cache_stop_fill(cache);
+        if cache.resize_source != 0 {
+            glib::g_source_remove(cache.resize_source);
+        }
+        if !cache.surface.is_null() {
+            cairo::cairo_surface_destroy(cache.surface);
+        }
     }
     *cache = MinimapCache::default();
 }
 
 /// The text changed: the render is redrawn on the next draw, but stays
 /// available to stand in while the new layout is incomplete
-pub unsafe fn cache_mark_stale(cache: &mut MinimapCache) {
-    cache_stop_fill(cache);
+pub fn cache_mark_stale(cache: &mut MinimapCache) {
+    // SAFETY: the cache's own source and reference
+    unsafe { cache_stop_fill(cache) };
     cache.stale = true;
 }
 
@@ -714,14 +710,13 @@ unsafe fn build_cache(buffer: *mut gtk::GtkTextBuffer, view: *mut gtk::GtkTextVi
 unsafe fn draw_change_marks(cr: *mut cairo::cairo_t, view: *mut gtk::GtkTextView, g: &MinimapGeometry, height: c_int) {
     let sy = g.scale;
     let shown_end = g.offset + height as f64;
-    let mut n: c_uint = 0;
-    let marks = diff_gutter_get_marks(view.cast(), &mut n);
-    if marks.is_null() || sy <= 0.0 {
+    let view_ref: Borrowed<gtk4::TextView> = from_glib_borrow(view);
+    let marks = diff_gutter::marks(&*view_ref);
+    if marks.is_empty() || sy <= 0.0 {
         return;
     }
     let buffer = gtk::gtk_text_view_get_buffer(view);
-    let n = n.min(gtk::gtk_text_buffer_get_line_count(buffer) as c_uint) as usize;
-    let marks = std::slice::from_raw_parts(marks, n);
+    let n = marks.len().min(gtk::gtk_text_buffer_get_line_count(buffer).max(0) as usize);
     const X: f64 = 1.0;
     const W: f64 = 3.0;
     const CHANGE: u8 = line_diff::ADDED | line_diff::MODIFIED;
@@ -812,6 +807,10 @@ unsafe extern "C" fn on_resize_settled(data: *mut c_void) -> Gboolean {
 /// The view's size or layout changed: the render stands in (scaled to the
 /// new content scale) while it keeps changing, and is drawn again once it
 /// settles
+///
+/// # Safety
+/// `widget` is a live widget; cache stays at this address until
+/// cache_clear() (its sources keep a pointer to it).
 pub unsafe fn cache_mark_resized(widget: *mut gtk::GtkWidget, cache: &mut MinimapCache) {
     if cache.surface.is_null() {
         return;
@@ -844,13 +843,18 @@ unsafe fn paint_resize_stand_in(cr: *mut cairo::cairo_t, cache: &MinimapCache, g
 /// Scaled drawing of text_view as displayed (wrapped lines, sizes,
 /// backgrounds, tables, images) with the visible range; scrolls over long
 /// documents, as in VS Code. The drawn part is cached in cache.
+///
+/// # Safety
+/// `widget`, `cr`, `buffer` and `text_view` are live (buffer and view may
+/// be NULL); cache stays at this address until cache_clear() (its sources
+/// keep a pointer to it).
 pub unsafe fn draw_content(widget: *mut gtk::GtkWidget, cr: *mut cairo::cairo_t, width: c_int, height: c_int,
                            buffer: *mut gtk::GtkTextBuffer, text_view: *mut gtk::GtkTextView, cache: &mut MinimapCache) {
     if width <= 0 || height <= 0 || buffer.is_null() || text_view.is_null() {
         return;
     }
-    let mut g = MinimapGeometry::default();
-    if geometry(widget, text_view, &mut g) {
+    let (ok, g) = geometry(&from_glib_borrow(widget), &from_glib_borrow(text_view));
+    if ok {
         // Rebuilt on resize, rescale, or when scrolled out of the render.
         // While GtkTextView is still laying out changed text, the previous
         // render stands in (at most LAYOUT_WAIT_US), checked again next frame.

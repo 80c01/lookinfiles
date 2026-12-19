@@ -4,28 +4,26 @@
 //! Code. The preview has one (app->viewer_minimap), as do the Help tab and
 //! editor tabs.
 //!
-//! Written on the C API of GTK, as the C was.
+//! Written on gtk4-rs; the raw minimap_* functions are kept for the callers
+//! still written on the C API.
 
 use super::minimap_render::{cache_clear, cache_mark_resized, cache_mark_stale, draw_content, geometry, MinimapCache,
                             MINIMAP_WIDTH, SETTLE_MS};
 use crate::core::app_types::AppData;
-use crate::widgets::diff_gutter::diff_gutter_add_companion;
-use crate::widgets::minimap_geometry::{minimap_geometry_value_centered, minimap_geometry_value_for_slider,
-                                       MinimapGeometry};
-use gtk4::cairo::ffi as cairo;
-use gtk4::ffi as gtk;
-use gtk4::gdk::ffi as gdk;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::null_mut;
+use crate::gtk_glue::{rust_data, set_rust_data, to_c};
+use crate::widgets::diff_gutter::add_companion;
+use crate::widgets::minimap_geometry::{minimap_geometry_value_centered, minimap_geometry_value_for_slider};
+use gtk4::glib::{self, translate::*, SignalHandlerId, SourceId};
+use gtk4::prelude::*;
+use std::cell::{Cell, RefCell, UnsafeCell};
+use std::ffi::{c_char, c_uint, c_void, CStr};
+use std::rc::{Rc, Weak};
+use std::time::Duration;
 
 pub use crate::widgets::minimap_render::MINIMAP_TEXTURE_SOURCE;
 
-type Widget = gtk::GtkWidget;
-type Gboolean = glib::gboolean;
-const TRUE: Gboolean = 1;
+type Widget = gtk4::ffi::GtkWidget;
+type Gboolean = glib::ffi::gboolean;
 const FALSE: Gboolean = 0;
 
 /// A visibility change that may come from a height estimate is checked
@@ -33,51 +31,123 @@ const FALSE: Gboolean = 0;
 /// 100 ms)
 const MAX_WAITS: c_uint = 6;
 const MIN_LINE_PX: f64 = 10.0;
-
-/// An extern "C" callback of any signature as the GCallback g_signal_connect_data() takes
-macro_rules! callback {
-    ($f:expr, $t:ty) => {
-        std::mem::transmute::<$t, unsafe extern "C" fn()>($f)
-    };
-}
+/// The key of the minimap's state on its widget
+const KEY: &str = "view-minimap";
 
 // --- The scrollbar ---------------------------------------------------------
 
 /// While the minimap is shown it is the vertical scrollbar (click / drag),
 /// as in VS Code: hide GTK's overlay scrollbar, which would be drawn over
 /// the end of long lines. Wheel and keyboard scrolling are unchanged.
-unsafe fn sync_vertical_scrollbar(view: *mut Widget, minimap_shown: bool) {
-    let sw = if view.is_null() { null_mut() } else { gtk::gtk_widget_get_ancestor(view, gtk::gtk_scrolled_window_get_type()) };
-    if sw.is_null() {
+fn sync_vertical_scrollbar(view: Option<&gtk4::TextView>, minimap_shown: bool) {
+    let Some(sw) = view.and_then(|v| v.ancestor(gtk4::ScrolledWindow::static_type()))
+                       .and_then(|w| w.downcast::<gtk4::ScrolledWindow>().ok())
+    else {
         return;
-    }
-    let (mut h, mut v) = (0, 0);
-    gtk::gtk_scrolled_window_get_policy(sw.cast(), &mut h, &mut v);
-    let want = if minimap_shown { gtk::GTK_POLICY_EXTERNAL } else { gtk::GTK_POLICY_AUTOMATIC };
+    };
+    let (h, v) = sw.policy();
+    let want = if minimap_shown { gtk4::PolicyType::External } else { gtk4::PolicyType::Automatic };
     if v != want {
-        gtk::gtk_scrolled_window_set_policy(sw.cast(), h, want);
+        sw.set_policy(h, want);
     }
 }
 
 /// Whether the text has enough lines to fill more than the viewer even
 /// with the smallest line height: a short text hides the minimap at once
-unsafe fn may_need_bar(view: *mut Widget, page: f64) -> bool {
-    let buffer = gtk::gtk_text_view_get_buffer(view.cast());
-    !buffer.is_null() && gtk::gtk_text_buffer_get_line_count(buffer) as f64 * MIN_LINE_PX > page
+fn may_need_bar(view: &gtk4::TextView, page: f64) -> bool {
+    view.buffer().line_count() as f64 * MIN_LINE_PX > page
 }
 
-/// What the last visibility check saw, kept on the minimap widget
+/// What the last visibility check saw
 #[derive(Default)]
 struct VisState {
-    view_w: c_int,
-    view_h: c_int,
+    view_w: i32,
+    view_h: i32,
     upper: f64,
     page: f64,
     waits: c_uint,
 }
 
-unsafe extern "C" fn vis_state_free(data: *mut c_void) {
-    drop(Box::from_raw(data as *mut VisState));
+thread_local! {
+    static DEBUG: Cell<i8> = const { Cell::new(-1) };
+}
+
+/// LOOKIN_DEBUG_MINIMAP=1: print each show / hide (and each wait) with its
+/// time, to spot flicker that lasts too little to be seen on a screenshot
+fn debug_minimap() -> bool {
+    DEBUG.with(|d| {
+        if d.get() < 0 {
+            d.set(glib::getenv("LOOKIN_DEBUG_MINIMAP").is_some() as i8);
+        }
+        d.get() != 0
+    })
+}
+
+fn debug_minimap_log(who: &str, what: &str, view: &gtk4::TextView) {
+    let adj = view.vadjustment();
+    glib::g_printerr!("minimap {} {}: {:.1} ms (view {}x{}, upper {:.0}, page {:.0})\n", who, what,
+                      glib::monotonic_time() as f64 / 1000.0, view.width(), view.height(),
+                      adj.as_ref().map_or(0.0, |a| a.upper()), adj.as_ref().map_or(0.0, |a| a.page_size()));
+}
+
+// --- Minimap of a text view (the preview, the Help tab, editor tabs) -------
+
+/// MinimapShownIf: extra condition to show a minimap
+pub type ShownIf = Option<unsafe extern "C" fn(*mut c_void) -> Gboolean>;
+
+/// The extra condition of set_shown_if()
+pub type ShownIfFn = Rc<dyn Fn() -> bool>;
+
+struct ViewMinimap {
+    minimap: glib::WeakRef<gtk4::DrawingArea>,
+    view: glib::WeakRef<gtk4::TextView>,
+    /// The render; minimap_render keeps pointers to it in its sources, so
+    /// it stays at this address (in the Rc) until cache_clear() on drop
+    cache: UnsafeCell<MinimapCache>,
+    dragging: Cell<bool>,
+    grab: Cell<f64>,
+    vis_source: RefCell<Option<SourceId>>,
+    vis: RefCell<VisState>,
+    shown_if: RefCell<Option<ShownIfFn>>, // extra condition to show it
+    enabled: Cell<bool>,                  // false: hidden by its tab (set_view_enabled())
+    who: String,                          // its name in the LOOKIN_DEBUG_MINIMAP log
+    /// Handlers on longer-lived objects (buffer, tag table, adjustment),
+    /// disconnected with the minimap
+    handlers: RefCell<Vec<(glib::WeakRef<glib::Object>, SignalHandlerId)>>,
+}
+
+impl ViewMinimap {
+    /// The render, for one call into minimap_render
+    #[allow(clippy::mut_from_ref)]
+    fn cache(&self) -> &mut MinimapCache {
+        // SAFETY: main thread only; each use is one call that does not
+        // come back here, and the render's own sources (fill, resize)
+        // run from the main loop, never during such a call
+        unsafe { &mut *self.cache.get() }
+    }
+}
+
+impl Drop for ViewMinimap {
+    fn drop(&mut self) {
+        if let Some(id) = self.vis_source.take() {
+            id.remove();
+        }
+        cache_clear(self.cache.get_mut());
+        for (object, id) in self.handlers.take() {
+            if let Some(object) = object.upgrade() {
+                object.disconnect(id);
+            }
+        }
+    }
+}
+
+thread_local! {
+    /// Preferences → Editor → minimap (settings.ini: minimap): the choice
+    /// of the minimaps made next
+    static ENABLED: Cell<bool> = const { Cell::new(true) };
+    /// Every minimap made by new_for_view(), newest first, to apply a
+    /// change of it at once
+    static ALL: RefCell<Vec<Weak<ViewMinimap>>> = const { RefCell::new(Vec::new()) };
 }
 
 /// While a text is laid out or its viewer resized, GtkTextView may report
@@ -86,18 +156,13 @@ unsafe extern "C" fn vis_state_free(data: *mut c_void) {
 /// and hiding while the size or height is still moving for a text long
 /// enough to need the minimap. Everything else applies at once, as does any
 /// change while the view is off screen (nothing can be seen flickering).
-unsafe fn vis_must_wait(minimap: *mut Widget, view: *mut Widget, useful: bool) -> bool {
-    let mut st = gobject::g_object_get_data(minimap.cast(), c"minimap-vis".as_ptr()) as *mut VisState;
-    if st.is_null() {
-        st = Box::into_raw(Box::default());
-        gobject::g_object_set_data_full(minimap.cast(), c"minimap-vis".as_ptr(), st.cast(), Some(vis_state_free));
-    }
-    let st = &mut *st;
-    let adj = gtk::gtk_scrollable_get_vadjustment(view.cast());
-    let w = gtk::gtk_widget_get_width(view);
-    let h = gtk::gtk_widget_get_height(view);
-    let upper = if adj.is_null() { 0.0 } else { gtk::gtk_adjustment_get_upper(adj) };
-    let page = if adj.is_null() { 0.0 } else { gtk::gtk_adjustment_get_page_size(adj) };
+fn vis_must_wait(vm: &ViewMinimap, minimap: &gtk4::DrawingArea, view: &gtk4::TextView, useful: bool) -> bool {
+    let mut st = vm.vis.borrow_mut();
+    let adj = view.vadjustment();
+    let w = view.width();
+    let h = view.height();
+    let upper = adj.as_ref().map_or(0.0, |a| a.upper());
+    let page = adj.as_ref().map_or(0.0, |a| a.page_size());
     let resized = w != st.view_w || h != st.view_h;
     let settled = upper == st.upper && page == st.page;
     st.view_w = w;
@@ -105,9 +170,8 @@ unsafe fn vis_must_wait(minimap: *mut Widget, view: *mut Widget, useful: bool) -
     st.upper = upper;
     st.page = page;
 
-    let shown = gtk::gtk_widget_get_visible(minimap) != FALSE;
     let mut wait = false;
-    if shown != useful && gtk::gtk_widget_get_mapped(view) != FALSE {
+    if minimap.is_visible() != useful && view.is_mapped() {
         wait = if useful { resized } else { (resized || !settled) && may_need_bar(view, page) };
     }
     // Content that keeps moving (panel drag, loading) gets its answer anyway
@@ -123,425 +187,427 @@ unsafe fn vis_must_wait(minimap: *mut Widget, view: *mut Widget, useful: bool) -
     wait
 }
 
-thread_local! {
-    static DEBUG: Cell<i8> = const { Cell::new(-1) };
-}
-
-/// LOOKIN_DEBUG_MINIMAP=1: print each show / hide (and each wait) with its
-/// time, to spot flicker that lasts too little to be seen on a screenshot
-fn debug_minimap() -> bool {
-    DEBUG.with(|d| {
-        if d.get() < 0 {
-            // SAFETY: a C string
-            d.set(unsafe { !glib::g_getenv(c"LOOKIN_DEBUG_MINIMAP".as_ptr()).is_null() } as i8);
-        }
-        d.get() != 0
-    })
-}
-
-unsafe fn debug_minimap_log(who: *const c_char, what: &CStr, view: *mut Widget) {
-    let adj = gtk::gtk_scrollable_get_vadjustment(view.cast());
-    glib::g_printerr(c"minimap %s %s: %.1f ms (view %dx%d, upper %.0f, page %.0f)\n".as_ptr(), who, what.as_ptr(),
-                     glib::g_get_monotonic_time() as f64 / 1000.0, gtk::gtk_widget_get_width(view),
-                     gtk::gtk_widget_get_height(view),
-                     if adj.is_null() { 0.0 } else { gtk::gtk_adjustment_get_upper(adj) },
-                     if adj.is_null() { 0.0 } else { gtk::gtk_adjustment_get_page_size(adj) });
-}
-
-// --- Minimap of a text view (the preview, the Help tab, editor tabs) -------
-
-/// MinimapShownIf: extra condition to show a minimap
-pub type ShownIf = Option<unsafe extern "C" fn(*mut c_void) -> Gboolean>;
-
-struct ViewMinimap {
-    minimap: *mut Widget,
-    view: *mut Widget,
-    cache: MinimapCache,
-    dragging: bool,
-    grab: f64,
-    vis_source: c_uint,
-    shown_if: ShownIf, // extra condition to show it, or NULL
-    enabled: bool,     // FALSE: hidden by its tab (minimap_view_set_enabled())
-    shown_data: *mut c_void,
-    who: *const c_char, // its name in the LOOKIN_DEBUG_MINIMAP log
-}
-
-type Vm = *mut ViewMinimap;
-
-thread_local! {
-    /// Preferences → Editor → minimap (settings.ini: minimap): the choice
-    /// of the minimaps made next
-    static ENABLED: Cell<bool> = const { Cell::new(true) };
-    /// Every minimap made by minimap_new_for_view(), newest first, to apply
-    /// a change of it at once
-    static ALL: RefCell<Vec<Vm>> = const { RefCell::new(Vec::new()) };
-}
-
 /// Show or hide the minimap now, or check again next frame
-unsafe fn vis_update(vm: Vm, useful: bool) {
-    let v = &mut *vm;
-    if vis_must_wait(v.minimap, v.view, useful) {
+fn vis_update(vm: &Rc<ViewMinimap>, useful: bool) {
+    let (Some(minimap), Some(view)) = (vm.minimap.upgrade(), vm.view.upgrade()) else { return };
+    if vis_must_wait(vm, &minimap, &view, useful) {
         if debug_minimap() {
-            debug_minimap_log(v.who, if useful { c"wait-show" } else { c"wait-hide" }, v.view);
+            debug_minimap_log(&vm.who, if useful { "wait-show" } else { "wait-hide" }, &view);
         }
-        v.vis_source = glib::g_timeout_add(SETTLE_MS, Some(view_minimap_vis_idle), vm.cast());
+        let weak = Rc::downgrade(vm);
+        let id = glib::timeout_add_local_once(Duration::from_millis(SETTLE_MS as u64), move || {
+            if let Some(vm) = weak.upgrade() {
+                vis_idle(&vm);
+            }
+        });
+        vm.vis_source.replace(Some(id));
         return;
     }
-    if (gtk::gtk_widget_get_visible(v.minimap) != FALSE) != useful {
+    if minimap.is_visible() != useful {
         if !useful {
-            cache_clear(&mut v.cache);
+            cache_clear(vm.cache());
         }
-        gtk::gtk_widget_set_visible(v.minimap, useful as Gboolean);
+        minimap.set_visible(useful);
         if debug_minimap() {
-            debug_minimap_log(v.who, if useful { c"show" } else { c"hide" }, v.view);
+            debug_minimap_log(&vm.who, if useful { "show" } else { "hide" }, &view);
         }
     }
-    sync_vertical_scrollbar(v.view, useful);
+    sync_vertical_scrollbar(Some(&view), useful);
 }
 
-unsafe extern "C" fn view_minimap_free(data: *mut c_void) {
-    let vm = data as Vm;
-    ALL.with(|a| a.borrow_mut().retain(|x| *x != vm));
-    if (*vm).vis_source != 0 {
-        glib::g_source_remove((*vm).vis_source);
-    }
-    cache_clear(&mut (*vm).cache);
-    drop(Box::from_raw(vm));
-}
-
-unsafe fn view_minimap_invalidate(vm: Vm) {
-    cache_mark_stale(&mut (*vm).cache);
-    if gtk::gtk_widget_get_visible((*vm).minimap) != FALSE {
-        gtk::gtk_widget_queue_draw((*vm).minimap);
+fn invalidate_vm(vm: &ViewMinimap) {
+    cache_mark_stale(vm.cache());
+    if let Some(m) = vm.minimap.upgrade().filter(|m| m.is_visible()) {
+        m.queue_draw();
     }
 }
 
-unsafe extern "C" fn view_minimap_vis_idle(data: *mut c_void) -> Gboolean {
-    let vm = data as Vm;
-    let v = &mut *vm;
-    v.vis_source = 0;
-    if !v.enabled {
+/// The idle or timeout check of the visibility (its source is done)
+fn vis_idle(vm: &Rc<ViewMinimap>) {
+    vm.vis_source.replace(None);
+    let view = vm.view.upgrade();
+    if !vm.enabled.get() {
         // Turned off: hide now, nothing to confirm on the next frame
-        if gtk::gtk_widget_get_visible(v.minimap) != FALSE {
-            cache_clear(&mut v.cache);
-            gtk::gtk_widget_set_visible(v.minimap, FALSE);
+        if let Some(m) = vm.minimap.upgrade().filter(|m| m.is_visible()) {
+            cache_clear(vm.cache());
+            m.set_visible(false);
         }
-        sync_vertical_scrollbar(v.view, false);
-        return glib::G_SOURCE_REMOVE;
+        sync_vertical_scrollbar(view.as_ref(), false);
+        return;
     }
-    let adj = gtk::gtk_scrollable_get_vadjustment(v.view.cast());
-    let useful = !adj.is_null()
-                 && gtk::gtk_adjustment_get_upper(adj) > gtk::gtk_adjustment_get_page_size(adj) + 1.5
-                 && v.shown_if.map_or(true, |f| f(v.shown_data) != FALSE);
+    let adj = view.as_ref().and_then(|v| v.vadjustment());
+    let shown_if = vm.shown_if.borrow().clone();
+    let useful = adj.is_some_and(|a| a.upper() > a.page_size() + 1.5) && shown_if.is_none_or(|f| f());
     vis_update(vm, useful);
-    glib::G_SOURCE_REMOVE
 }
 
-unsafe fn view_minimap_update_visibility(vm: Vm) {
-    if (*vm).vis_source == 0 {
-        (*vm).vis_source = glib::g_idle_add(Some(view_minimap_vis_idle), vm.cast());
+fn update_visibility_vm(vm: &Rc<ViewMinimap>) {
+    if vm.vis_source.borrow().is_some() {
+        return;
     }
+    let weak = Rc::downgrade(vm);
+    let id = glib::idle_add_local_once(move || {
+        if let Some(vm) = weak.upgrade() {
+            vis_idle(&vm);
+        }
+    });
+    vm.vis_source.replace(Some(id));
 }
 
-unsafe extern "C" fn on_draw(area: *mut gtk::GtkDrawingArea, cr: *mut cairo::cairo_t, width: c_int, height: c_int,
-                             data: *mut c_void) {
-    let vm = &mut *(data as Vm);
-    let view = vm.view as *mut gtk::GtkTextView;
-    draw_content(area.cast(), cr, width, height, gtk::gtk_text_view_get_buffer(view), view, &mut vm.cache);
-}
-
-unsafe fn set_scroll(minimap: *mut Widget, text_view: *mut Widget, value: f64) {
+fn set_scroll(minimap: &gtk4::DrawingArea, view: &gtk4::TextView, value: f64) {
     // Keep horizontal scroll locked to origin so left padding is never scrolled away
-    let hadj = gtk::gtk_scrollable_get_hadjustment(text_view.cast());
-    if !hadj.is_null() {
-        let min_h = gtk::gtk_adjustment_get_lower(hadj);
-        if gtk::gtk_adjustment_get_value(hadj) != min_h {
-            gtk::gtk_adjustment_set_value(hadj, min_h);
+    if let Some(hadj) = view.hadjustment() {
+        if hadj.value() != hadj.lower() {
+            hadj.set_value(hadj.lower());
         }
     }
-    let vadj = gtk::gtk_scrollable_get_vadjustment(text_view.cast());
-    gtk::gtk_adjustment_set_value(vadj, gtk::gtk_adjustment_get_lower(vadj) + value);
-    gtk::gtk_widget_queue_draw(minimap);
+    if let Some(vadj) = view.vadjustment() {
+        vadj.set_value(vadj.lower() + value);
+    }
+    minimap.queue_draw();
 }
 
 /// Button press at y, as in VS Code: on the slider, start dragging it;
 /// elsewhere, center the view on the line under the pointer, then drag from
-/// there. grab is the pointer's distance to the slider top, kept while
+/// there. Returns the pointer's distance to the slider top, kept while
 /// dragging.
-unsafe fn press_view(minimap: *mut Widget, text_view: *mut Widget, y: f64, grab: &mut f64) {
-    let mut g = MinimapGeometry::default();
-    if minimap.is_null() || text_view.is_null() || !geometry(minimap, text_view.cast(), &mut g) {
-        return;
+fn press_view(minimap: &gtk4::DrawingArea, view: &gtk4::TextView, y: f64) -> Option<f64> {
+    let (ok, mut g) = geometry(minimap.upcast_ref(), view);
+    if !ok {
+        return None;
     }
     if y < g.slider_top || y > g.slider_top + g.slider_height {
-        let vadj = gtk::gtk_scrollable_get_vadjustment(text_view.cast());
-        let lower = gtk::gtk_adjustment_get_lower(vadj);
-        set_scroll(minimap, text_view,
-                   minimap_geometry_value_centered(&g, gtk::gtk_adjustment_get_upper(vadj) - lower,
-                                                   gtk::gtk_adjustment_get_page_size(vadj), y));
-        geometry(minimap, text_view.cast(), &mut g);
+        let vadj = view.vadjustment()?;
+        let lower = vadj.lower();
+        set_scroll(minimap, view, minimap_geometry_value_centered(&g, vadj.upper() - lower, vadj.page_size(), y));
+        g = geometry(minimap.upcast_ref(), view).1;
     }
-    *grab = y - g.slider_top;
+    Some(y - g.slider_top)
 }
 
 /// Pointer moved to y while dragging: move the slider with it
-unsafe fn drag_view(minimap: *mut Widget, text_view: *mut Widget, y: f64, grab: f64) {
-    let mut g = MinimapGeometry::default();
-    if minimap.is_null() || text_view.is_null() || !geometry(minimap, text_view.cast(), &mut g) {
-        return;
-    }
-    let vadj = gtk::gtk_scrollable_get_vadjustment(text_view.cast());
-    let lower = gtk::gtk_adjustment_get_lower(vadj);
-    set_scroll(minimap, text_view,
-               minimap_geometry_value_for_slider(&g, gtk::gtk_adjustment_get_upper(vadj) - lower,
-                                                 gtk::gtk_adjustment_get_page_size(vadj),
-                                                 gtk::gtk_widget_get_height(minimap) as f64, y - grab));
+fn drag_view(minimap: &gtk4::DrawingArea, view: &gtk4::TextView, y: f64, grab: f64) {
+    let (ok, g) = geometry(minimap.upcast_ref(), view);
+    let Some(vadj) = view.vadjustment().filter(|_| ok) else { return };
+    let lower = vadj.lower();
+    set_scroll(minimap, view,
+               minimap_geometry_value_for_slider(&g, vadj.upper() - lower, vadj.page_size(), minimap.height() as f64,
+                                                 y - grab));
 }
 
 /// Mouse wheel over the minimap scrolls the text view: one notch moves a
 /// tenth of a page (at least 3 lines' worth), touchpads by pixels
-unsafe extern "C" fn on_wheel(ctrl: *mut gtk::GtkEventControllerScroll, _dx: f64, dy: f64, data: *mut c_void)
-                              -> Gboolean {
-    let vadj = gtk::gtk_scrollable_get_vadjustment(data.cast());
-    if vadj.is_null() || dy == 0.0 {
-        return FALSE;
-    }
-    let page = gtk::gtk_adjustment_get_page_size(vadj);
+fn on_wheel(ctrl: &gtk4::EventControllerScroll, dy: f64, view: &gtk4::TextView) -> glib::Propagation {
+    let Some(vadj) = view.vadjustment().filter(|_| dy != 0.0) else { return glib::Propagation::Proceed };
+    let page = vadj.page_size();
     let mut step = dy;
-    if gtk::gtk_event_controller_scroll_get_unit(ctrl) == gdk::GDK_SCROLL_UNIT_WHEEL {
+    if ctrl.unit() == gtk4::gdk::ScrollUnit::Wheel {
         step = dy * (page / 10.0).max(48.0);
     }
-    let min_v = gtk::gtk_adjustment_get_lower(vadj);
-    let max_v = min_v.max(gtk::gtk_adjustment_get_upper(vadj) - page);
-    let v = gtk::gtk_adjustment_get_value(vadj) + step;
+    let min_v = vadj.lower();
+    let max_v = min_v.max(vadj.upper() - page);
+    let v = vadj.value() + step;
     // CLAMP(v, min_v, max_v)
-    gtk::gtk_adjustment_set_value(vadj, if v > max_v { max_v } else if v < min_v { min_v } else { v });
-    TRUE
+    vadj.set_value(if v > max_v { max_v } else if v < min_v { min_v } else { v });
+    glib::Propagation::Stop
 }
 
-unsafe extern "C" fn on_pressed(_g: *mut gtk::GtkGestureClick, _n: c_int, _x: f64, y: f64, data: *mut c_void) {
-    let vm = &mut *(data as Vm);
-    vm.dragging = true;
-    press_view(vm.minimap, vm.view, y, &mut vm.grab);
-}
-
-unsafe extern "C" fn on_motion(_c: *mut gtk::GtkEventControllerMotion, _x: f64, y: f64, data: *mut c_void) {
-    let vm = &mut *(data as Vm);
-    if vm.dragging {
-        drag_view(vm.minimap, vm.view, y, vm.grab);
-    }
-}
-
-unsafe extern "C" fn on_released(_g: *mut gtk::GtkGestureClick, _n: c_int, _x: f64, _y: f64, data: *mut c_void) {
-    (*(data as Vm)).dragging = false;
-}
-
-unsafe fn vm_of(minimap: *mut Widget) -> Vm {
-    if minimap.is_null() {
-        null_mut()
-    } else {
-        gobject::g_object_get_data(minimap.cast(), c"view-minimap".as_ptr()) as Vm
-    }
+fn vm_of(minimap: &impl IsA<gtk4::Widget>) -> Option<Rc<ViewMinimap>> {
+    rust_data(minimap.upcast_ref::<gtk4::Widget>(), KEY)
 }
 
 /// Text, layout or tag colours (theme) changed: redraw from scratch
-unsafe extern "C" fn on_stale(data: *mut c_void) {
-    let vm = vm_of(data.cast());
-    if !vm.is_null() {
-        view_minimap_invalidate(vm);
-        view_minimap_update_visibility(vm);
-    }
+fn on_stale(vm: &Rc<ViewMinimap>) {
+    invalidate_vm(vm);
+    update_visibility_vm(vm);
 }
 
 /// Size of the view or of the minimap changed
-unsafe extern "C" fn on_geometry(data: *mut c_void) {
-    let vm = vm_of(data.cast());
-    if !vm.is_null() {
-        cache_mark_resized((*vm).minimap, &mut (*vm).cache);
-        if gtk::gtk_widget_get_visible((*vm).minimap) != FALSE {
-            gtk::gtk_widget_queue_draw((*vm).minimap);
-        }
-        view_minimap_update_visibility(vm);
+fn on_geometry(vm: &Rc<ViewMinimap>) {
+    let Some(minimap) = vm.minimap.upgrade() else { return };
+    // SAFETY: the render stays in the Rc until cache_clear() on drop
+    unsafe { cache_mark_resized(minimap.upcast_ref::<gtk4::Widget>().as_ptr(), vm.cache()) };
+    if minimap.is_visible() {
+        minimap.queue_draw();
+    }
+    update_visibility_vm(vm);
+}
+
+/// A handler of vm on the minimap (weak: the state lives on the widget)
+fn with_vm(weak: &Weak<ViewMinimap>, f: impl FnOnce(&Rc<ViewMinimap>)) {
+    if let Some(vm) = weak.upgrade() {
+        f(&vm);
     }
 }
-
-unsafe extern "C" fn on_scroll(_adjustment: *mut gtk::GtkAdjustment, data: *mut c_void) {
-    if gtk::gtk_widget_get_visible(data.cast()) != FALSE {
-        gtk::gtk_widget_queue_draw(data.cast());
-    }
-}
-
-unsafe extern "C" fn on_realize(_widget: *mut Widget, data: *mut c_void) {
-    view_minimap_update_visibility(data as Vm);
-}
-
-unsafe fn connect(object: *mut c_void, signal: &CStr, handler: unsafe extern "C" fn(), data: *mut c_void) {
-    gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(handler), data, None, 0);
-}
-
-type ClickHandler = unsafe extern "C" fn(*mut gtk::GtkGestureClick, c_int, f64, f64, *mut c_void);
-type DataHandler = unsafe extern "C" fn(*mut c_void);
 
 /// A minimap beside text_view (already in its GtkScrolledWindow), shown
-/// while the text is taller than the view; it frees its state with the
+/// while the text is taller than the view; it drops its state with the
 /// widget. who names it in the LOOKIN_DEBUG_MINIMAP log ("preview",
 /// "help", "editor").
-///
-/// # Safety
-/// `text_view` is a GtkTextView, `who` a static C string.
-pub unsafe extern "C" fn minimap_new_for_view(text_view: *mut Widget, who: *const c_char) -> *mut Widget {
-    let minimap = gtk::gtk_drawing_area_new();
-    let vm = Box::into_raw(Box::new(ViewMinimap {
-        minimap,
-        view: text_view,
-        cache: MinimapCache::default(),
-        dragging: false,
-        grab: 0.0,
-        vis_source: 0,
-        shown_if: None,
-        enabled: ENABLED.with(Cell::get),
-        shown_data: null_mut(),
-        who,
-    }));
-    gtk::gtk_drawing_area_set_content_width(minimap.cast(), MINIMAP_WIDTH);
-    gtk::gtk_widget_set_size_request(minimap, MINIMAP_WIDTH, -1);
-    gtk::gtk_widget_set_vexpand(minimap, TRUE);
-    gtk::gtk_widget_set_visible(minimap, FALSE);
-    gobject::g_object_set_data_full(minimap.cast(), c"view-minimap".as_ptr(), vm.cast(), Some(view_minimap_free));
-    ALL.with(|a| a.borrow_mut().insert(0, vm));
-    gtk::gtk_drawing_area_set_draw_func(minimap.cast(), Some(on_draw), vm.cast(), None);
+pub fn new_for_view(text_view: &gtk4::TextView, who: &str) -> gtk4::DrawingArea {
+    let minimap = gtk4::DrawingArea::new();
+    let vm = Rc::new(ViewMinimap {
+        minimap: minimap.downgrade(),
+        view: text_view.downgrade(),
+        cache: UnsafeCell::new(MinimapCache::default()),
+        dragging: Cell::new(false),
+        grab: Cell::new(0.0),
+        vis_source: RefCell::new(None),
+        vis: RefCell::new(VisState::default()),
+        shown_if: RefCell::new(None),
+        enabled: Cell::new(ENABLED.with(Cell::get)),
+        who: who.to_owned(),
+        handlers: RefCell::new(Vec::new()),
+    });
+    minimap.set_content_width(MINIMAP_WIDTH);
+    minimap.set_size_request(MINIMAP_WIDTH, -1);
+    minimap.set_vexpand(true);
+    minimap.set_visible(false);
+    set_rust_data(&minimap, KEY, vm.clone());
+    ALL.with(|a| a.borrow_mut().insert(0, Rc::downgrade(&vm)));
+    let weak = Rc::downgrade(&vm);
+    minimap.set_draw_func(move |area, cr, width, height| {
+        with_vm(&weak, |vm| {
+            let Some(view) = vm.view.upgrade() else { return };
+            let buffer = view.buffer();
+            // SAFETY: live widgets and context; the render stays in the Rc
+            // until cache_clear() on drop
+            unsafe {
+                draw_content(area.upcast_ref::<gtk4::Widget>().as_ptr(), cr.to_raw_none(), width, height,
+                             buffer.as_ptr(), view.as_ptr(), vm.cache())
+            }
+        })
+    });
 
-    let click = gtk::gtk_gesture_click_new();
-    gtk::gtk_gesture_single_set_button(click.cast(), gdk::GDK_BUTTON_PRIMARY as c_uint);
-    connect(click.cast(), c"pressed", callback!(on_pressed, ClickHandler), vm.cast());
-    connect(click.cast(), c"released", callback!(on_released, ClickHandler), vm.cast());
-    gtk::gtk_widget_add_controller(minimap, click.cast());
-    let motion = gtk::gtk_event_controller_motion_new();
-    type MotionHandler = unsafe extern "C" fn(*mut gtk::GtkEventControllerMotion, f64, f64, *mut c_void);
-    connect(motion.cast(), c"motion", callback!(on_motion, MotionHandler), vm.cast());
-    gtk::gtk_widget_add_controller(minimap, motion);
+    let click = gtk4::GestureClick::new();
+    click.set_button(gtk4::gdk::BUTTON_PRIMARY);
+    let weak = Rc::downgrade(&vm);
+    click.connect_pressed(move |_, _, _, y| {
+        with_vm(&weak, |vm| {
+            vm.dragging.set(true);
+            if let (Some(m), Some(v)) = (vm.minimap.upgrade(), vm.view.upgrade()) {
+                if let Some(grab) = press_view(&m, &v, y) {
+                    vm.grab.set(grab);
+                }
+            }
+        })
+    });
+    let weak = Rc::downgrade(&vm);
+    click.connect_released(move |_, _, _, _| with_vm(&weak, |vm| vm.dragging.set(false)));
+    minimap.add_controller(click);
+    let motion = gtk4::EventControllerMotion::new();
+    let weak = Rc::downgrade(&vm);
+    motion.connect_motion(move |_, _, y| {
+        with_vm(&weak, |vm| {
+            if vm.dragging.get() {
+                if let (Some(m), Some(v)) = (vm.minimap.upgrade(), vm.view.upgrade()) {
+                    drag_view(&m, &v, y, vm.grab.get());
+                }
+            }
+        })
+    });
+    minimap.add_controller(motion);
     // Mouse wheel over the minimap scrolls text_view
-    let scroll = gtk::gtk_event_controller_scroll_new(gtk::GTK_EVENT_CONTROLLER_SCROLL_VERTICAL);
-    type WheelHandler = unsafe extern "C" fn(*mut gtk::GtkEventControllerScroll, f64, f64, *mut c_void) -> Gboolean;
-    connect(scroll.cast(), c"scroll", callback!(on_wheel, WheelHandler), text_view.cast());
-    gtk::gtk_widget_add_controller(minimap, scroll);
-    type RealizeHandler = unsafe extern "C" fn(*mut Widget, *mut c_void);
-    connect(minimap.cast(), c"realize", callback!(on_realize, RealizeHandler), vm.cast());
-    gobject::g_signal_connect_data(minimap.cast(), c"resize".as_ptr(), Some(callback!(on_geometry, DataHandler)),
-                                   minimap.cast(), None, gobject::G_CONNECT_SWAPPED);
+    let scroll = gtk4::EventControllerScroll::new(gtk4::EventControllerScrollFlags::VERTICAL);
+    let view_weak = text_view.downgrade();
+    scroll.connect_scroll(move |ctrl, _dx, dy| match view_weak.upgrade() {
+        Some(view) => on_wheel(ctrl, dy, &view),
+        None => glib::Propagation::Proceed,
+    });
+    minimap.add_controller(scroll);
+    let weak = Rc::downgrade(&vm);
+    minimap.connect_realize(move |_| with_vm(&weak, update_visibility_vm));
+    let weak = Rc::downgrade(&vm);
+    minimap.connect_resize(move |_, _, _| with_vm(&weak, on_geometry));
 
     // Signals of longer-lived objects: disconnected with the minimap
-    let buffer = gtk::gtk_text_view_get_buffer(text_view.cast());
-    gobject::g_signal_connect_object(buffer.cast(), c"changed".as_ptr(), Some(callback!(on_stale, DataHandler)),
-                                     minimap.cast(), gobject::G_CONNECT_SWAPPED);
-    gobject::g_signal_connect_object(gtk::gtk_text_buffer_get_tag_table(buffer).cast(), c"tag-changed".as_ptr(),
-                                     Some(callback!(on_stale, DataHandler)), minimap.cast(), gobject::G_CONNECT_SWAPPED);
-    let vadj = gtk::gtk_scrollable_get_vadjustment(text_view.cast());
-    if !vadj.is_null() {
-        type ScrollHandler = unsafe extern "C" fn(*mut gtk::GtkAdjustment, *mut c_void);
-        gobject::g_signal_connect_object(vadj.cast(), c"value-changed".as_ptr(),
-                                         Some(callback!(on_scroll, ScrollHandler)), minimap.cast(), 0);
-        gobject::g_signal_connect_object(vadj.cast(), c"changed".as_ptr(), Some(callback!(on_geometry, DataHandler)),
-                                         minimap.cast(), gobject::G_CONNECT_SWAPPED);
+    let buffer = text_view.buffer();
+    let mut handlers = Vec::new();
+    let weak = Rc::downgrade(&vm);
+    handlers.push((buffer.upcast_ref::<glib::Object>().downgrade(),
+                   buffer.connect_changed(move |_| with_vm(&weak, on_stale))));
+    let tags = buffer.tag_table();
+    let weak = Rc::downgrade(&vm);
+    handlers.push((tags.upcast_ref::<glib::Object>().downgrade(),
+                   tags.connect_tag_changed(move |_, _, _| with_vm(&weak, on_stale))));
+    if let Some(vadj) = text_view.vadjustment() {
+        let mm = minimap.downgrade();
+        handlers.push((vadj.upcast_ref::<glib::Object>().downgrade(),
+                       vadj.connect_value_changed(move |_| {
+                           if let Some(m) = mm.upgrade().filter(|m| m.is_visible()) {
+                               m.queue_draw();
+                           }
+                       })));
+        let weak = Rc::downgrade(&vm);
+        handlers.push((vadj.upcast_ref::<glib::Object>().downgrade(),
+                       vadj.connect_changed(move |_| with_vm(&weak, on_geometry))));
     }
+    vm.handlers.replace(handlers);
     minimap
 }
 
-/// Extra condition to show a minimap_new_for_view() (checked with the text
-/// height)
-///
-/// # Safety
-/// `minimap` is NULL or a widget.
-pub unsafe extern "C" fn minimap_view_set_shown_if(minimap: *mut Widget, shown_if: ShownIf, data: *mut c_void) {
-    let vm = vm_of(minimap);
-    if !vm.is_null() {
-        (*vm).shown_if = shown_if;
-        (*vm).shown_data = data;
+/// Extra condition to show a new_for_view() (checked with the text height)
+pub fn set_shown_if(minimap: &impl IsA<gtk4::Widget>, shown_if: Option<ShownIfFn>) {
+    if let Some(vm) = vm_of(minimap) {
+        vm.shown_if.replace(shown_if);
     }
 }
 
-unsafe fn minimap_view_invalidate(minimap: *mut Widget) {
-    let vm = vm_of(minimap);
-    if !vm.is_null() {
-        view_minimap_invalidate(vm);
+/// Redraw a new_for_view() from scratch
+pub fn invalidate(minimap: &impl IsA<gtk4::Widget>) {
+    if let Some(vm) = vm_of(minimap) {
+        invalidate_vm(&vm);
     }
 }
 
-/// Check whether to show a minimap_new_for_view()
-///
-/// # Safety
-/// `minimap` is NULL or a widget.
-pub unsafe extern "C" fn minimap_view_update_visibility(minimap: *mut Widget) {
-    let vm = vm_of(minimap);
-    if !vm.is_null() {
-        view_minimap_update_visibility(vm);
+/// Check whether to show a new_for_view()
+pub fn update_visibility(minimap: &impl IsA<gtk4::Widget>) {
+    if let Some(vm) = vm_of(minimap) {
+        update_visibility_vm(&vm);
     }
 }
 
-/// Show (TRUE, the default) or hide every minimap, the ones already made
+/// Show (true, the default) or hide every minimap, the ones already made
 /// too, and the ones made next (settings.ini: minimap); a hidden minimap
 /// gives back the scrollbar
-pub extern "C" fn minimap_set_enabled(enabled: Gboolean) {
-    ENABLED.with(|e| e.set(enabled != FALSE));
-    let all = ALL.with(|a| a.borrow().clone());
+pub fn set_all_enabled(enabled: bool) {
+    ENABLED.with(|e| e.set(enabled));
+    let all: Vec<Rc<ViewMinimap>> = ALL.with(|a| {
+        let mut a = a.borrow_mut();
+        a.retain(|w| w.strong_count() > 0);
+        a.iter().filter_map(Weak::upgrade).collect()
+    });
     for vm in all {
-        // SAFETY: a live minimap's state (removed from the list when freed)
-        unsafe {
-            (*vm).enabled = enabled != FALSE;
-            view_minimap_update_visibility(vm);
-        }
+        vm.enabled.set(enabled);
+        update_visibility_vm(&vm);
     }
 }
 
-/// Show or hide one minimap_new_for_view() (an editor tab's own choice)
-///
-/// # Safety
-/// `minimap` is NULL or a widget.
-pub unsafe extern "C" fn minimap_view_set_enabled(minimap: *mut Widget, enabled: Gboolean) {
-    let vm = vm_of(minimap);
-    if !vm.is_null() && (*vm).enabled != (enabled != FALSE) {
-        (*vm).enabled = enabled != FALSE;
-        view_minimap_update_visibility(vm);
+/// Show or hide one new_for_view() (an editor tab's own choice)
+pub fn set_view_enabled(minimap: &impl IsA<gtk4::Widget>, enabled: bool) {
+    if let Some(vm) = vm_of(minimap).filter(|vm| vm.enabled.get() != enabled) {
+        vm.enabled.set(enabled);
+        update_visibility_vm(&vm);
     }
 }
 
-/// # Safety
-/// `minimap` is NULL or a widget.
-pub unsafe extern "C" fn minimap_view_enabled(minimap: *mut Widget) -> Gboolean {
-    let vm = vm_of(minimap);
-    (!vm.is_null() && (*vm).enabled) as Gboolean
+/// Whether a new_for_view() is enabled (false for another widget)
+pub fn view_enabled(minimap: &impl IsA<gtk4::Widget>) -> bool {
+    vm_of(minimap).is_some_and(|vm| vm.enabled.get())
 }
 
-/// Drop the render of a minimap_new_for_view()
+/// Drop the render of a new_for_view()
+pub fn view_cache_clear(minimap: &impl IsA<gtk4::Widget>) {
+    if let Some(vm) = vm_of(minimap) {
+        cache_clear(vm.cache());
+    }
+}
+
+// --- The raw API (callers on the C API of GTK) -----------------------------
+
+/// The widget C passes in, borrowed then held; None for NULL
+unsafe fn widget(w: *mut Widget) -> Option<gtk4::Widget> {
+    (!w.is_null()).then(|| from_glib_borrow::<_, gtk4::Widget>(w).clone())
+}
+
+/// new_for_view(), returned floating
+///
+/// # Safety
+/// `text_view` is a GtkTextView, `who` a C string.
+pub unsafe fn minimap_new_for_view(text_view: *mut Widget, who: *const c_char) -> *mut Widget {
+    crate::gtk_glue::adopt();
+    let view = from_glib_borrow::<_, gtk4::Widget>(text_view).clone().unsafe_cast::<gtk4::TextView>();
+    to_c(new_for_view(&view, &CStr::from_ptr(who).to_string_lossy()))
+}
+
+/// set_shown_if() of a C callback
+///
+/// # Safety
+/// `minimap` is NULL or a widget; shown_if takes data, alive while the
+/// minimap is.
+pub unsafe fn minimap_view_set_shown_if(minimap: *mut Widget, shown_if: ShownIf, data: *mut c_void) {
+    if let Some(m) = widget(minimap) {
+        let f = shown_if.map(|f| -> ShownIfFn {
+            // SAFETY: the caller keeps data alive with the minimap
+            Rc::new(move || unsafe { f(data) } != FALSE)
+        });
+        set_shown_if(&m, f);
+    }
+}
+
+/// update_visibility()
 ///
 /// # Safety
 /// `minimap` is NULL or a widget.
-pub unsafe extern "C" fn minimap_view_cache_clear(minimap: *mut Widget) {
-    let vm = vm_of(minimap);
-    if !vm.is_null() {
-        cache_clear(&mut (*vm).cache);
+pub unsafe fn minimap_view_update_visibility(minimap: *mut Widget) {
+    if let Some(m) = widget(minimap) {
+        update_visibility(&m);
+    }
+}
+
+/// set_all_enabled()
+pub fn minimap_set_enabled(enabled: Gboolean) {
+    set_all_enabled(enabled != FALSE);
+}
+
+/// set_view_enabled()
+///
+/// # Safety
+/// `minimap` is NULL or a widget.
+pub unsafe fn minimap_view_set_enabled(minimap: *mut Widget, enabled: Gboolean) {
+    if let Some(m) = widget(minimap) {
+        set_view_enabled(&m, enabled != FALSE);
+    }
+}
+
+/// view_enabled()
+///
+/// # Safety
+/// `minimap` is NULL or a widget.
+pub unsafe fn minimap_view_enabled(minimap: *mut Widget) -> Gboolean {
+    widget(minimap).is_some_and(|m| view_enabled(&m)) as Gboolean
+}
+
+/// view_cache_clear()
+///
+/// # Safety
+/// `minimap` is NULL or a widget.
+pub unsafe fn minimap_view_cache_clear(minimap: *mut Widget) {
+    if let Some(m) = widget(minimap) {
+        view_cache_clear(&m);
     }
 }
 
 // --- The preview's minimap (app->viewer_minimap) ---------------------------
 
-/// Only on the Preview page: Git, References or an editor tab may share
-/// the notebook, even while editors live in the dedicated panel
-unsafe extern "C" fn preview_page_shown(data: *mut c_void) -> Gboolean {
-    let app = data as *const AppData;
-    ((*app).notebook.is_null() || gtk::gtk_notebook_get_current_page((*app).notebook.cast()) == 0) as Gboolean
-}
-
-/// The preview's minimap: a minimap_new_for_view() of app->text_view
-/// (already in its GtkScrolledWindow) shown only on the Preview page (once,
-/// when the window is built); the calls below do nothing before it exists
+/// The preview's minimap, None before it exists
 ///
 /// # Safety
 /// `app` is the application's data.
-pub unsafe extern "C" fn minimap_viewer_new(app: *mut AppData) -> *mut Widget {
-    let minimap = minimap_new_for_view((*app).text_view, c"preview".as_ptr());
-    minimap_view_set_shown_if(minimap, Some(preview_page_shown), app.cast());
-    diff_gutter_add_companion((*app).text_view, minimap);
+unsafe fn viewer_minimap(app: *mut AppData) -> Option<gtk4::Widget> {
+    widget((*app).viewer_minimap)
+}
+
+/// The preview's minimap: a new_for_view() of app->text_view (already in
+/// its GtkScrolledWindow) shown only on the Preview page (once, when the
+/// window is built); the calls below do nothing before it exists
+///
+/// # Safety
+/// `app` is the application's data.
+pub unsafe fn minimap_viewer_new(app: *mut AppData) -> *mut Widget {
+    crate::gtk_glue::adopt();
+    let text_view = from_glib_borrow::<_, gtk4::Widget>((*app).text_view).clone();
+    let minimap = new_for_view(text_view.unsafe_cast_ref::<gtk4::TextView>(), "preview");
+    // Only on the Preview page: Git, References or an editor tab may share
+    // the notebook, even while editors live in the dedicated panel
+    set_shown_if(&minimap, Some(Rc::new(move || {
+        // SAFETY: the application outlives its minimap
+        let notebook = unsafe { (*app).notebook };
+        // SAFETY: the application's notebook, alive with it
+        notebook.is_null() || unsafe { gtk4::ffi::gtk_notebook_get_current_page(notebook.cast()) } == 0
+    })));
+    add_companion(&text_view, Some(minimap.upcast_ref()));
+    let minimap = to_c(minimap);
     (*app).viewer_minimap = minimap;
     minimap
 }
@@ -551,46 +617,52 @@ pub unsafe extern "C" fn minimap_viewer_new(app: *mut AppData) -> *mut Widget {
 ///
 /// # Safety
 /// `app` is the application's data.
-pub unsafe extern "C" fn minimap_viewer_is_hidden(app: *mut AppData) -> Gboolean {
-    let m = (*app).viewer_minimap;
-    (!m.is_null() && minimap_view_enabled(m) != FALSE && gtk::gtk_widget_get_visible(m) == FALSE) as Gboolean
+pub unsafe fn minimap_viewer_is_hidden(app: *mut AppData) -> Gboolean {
+    viewer_minimap(app).is_some_and(|m| view_enabled(&m) && !m.is_visible()) as Gboolean
 }
 
 /// Show or hide the preview's minimap (its workspace's choice)
 ///
 /// # Safety
 /// `app` is the application's data.
-pub unsafe extern "C" fn minimap_viewer_set_enabled(app: *mut AppData, enabled: Gboolean) {
-    minimap_view_set_enabled((*app).viewer_minimap, enabled);
+pub unsafe fn minimap_viewer_set_enabled(app: *mut AppData, enabled: Gboolean) {
+    if let Some(m) = viewer_minimap(app) {
+        set_view_enabled(&m, enabled != FALSE);
+    }
 }
 
 /// # Safety
 /// `app` is the application's data.
-pub unsafe extern "C" fn minimap_viewer_enabled(app: *mut AppData) -> Gboolean {
-    minimap_view_enabled((*app).viewer_minimap)
+pub unsafe fn minimap_viewer_enabled(app: *mut AppData) -> Gboolean {
+    viewer_minimap(app).is_some_and(|m| view_enabled(&m)) as Gboolean
 }
 
 /// Drop the preview minimap's render (theme changed)
 ///
 /// # Safety
 /// `app` is the application's data.
-pub unsafe extern "C" fn minimap_viewer_cache_clear(app: *mut AppData) {
-    minimap_view_cache_clear((*app).viewer_minimap);
+pub unsafe fn minimap_viewer_cache_clear(app: *mut AppData) {
+    if let Some(m) = viewer_minimap(app) {
+        view_cache_clear(&m);
+    }
 }
 
 /// Redraw the preview's minimap
 ///
 /// # Safety
 /// `app` is the application's data.
-pub unsafe extern "C" fn minimap_invalidate(app: *mut AppData) {
-    minimap_view_invalidate((*app).viewer_minimap);
+pub unsafe fn minimap_invalidate(app: *mut AppData) {
+    if let Some(m) = viewer_minimap(app) {
+        invalidate(&m);
+    }
 }
 
 /// Hide the minimap when the whole file is visible in the viewer
 ///
 /// # Safety
 /// `app` is the application's data.
-pub unsafe extern "C" fn minimap_update_visibility(app: *mut AppData) {
-    minimap_view_update_visibility((*app).viewer_minimap);
+pub unsafe fn minimap_update_visibility(app: *mut AppData) {
+    if let Some(m) = viewer_minimap(app) {
+        update_visibility(&m);
+    }
 }
-
