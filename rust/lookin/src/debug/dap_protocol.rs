@@ -1,554 +1,396 @@
 //! The Debug Adapter Protocol (debug/dap_protocol.rs)
+#![forbid(unsafe_code)]
 
+use crate::code::lsp_protocol::json_string;
 use crate::formats::json_view::{self as jv, JsonValue};
-use crate::glib::{self, c_i64_of, cstr, g_array_append_vals, g_array_new, strdup, Gboolean, GArray, GPtrArray};
-use std::ffi::{c_char, c_int, c_void, CStr};
-use std::ptr::{null, null_mut};
-use crate::code::lsp_protocol::lsp_json_append_string;
+use crate::glib::{c_i64_of, until_nul};
 
-// DapMessageType
-const MSG_RESPONSE: c_int = 0;
-const MSG_EVENT: c_int = 1;
-const MSG_REQUEST: c_int = 2;
+/// DapMessageType
+pub const DAP_MSG_RESPONSE: i32 = 0;
+pub const DAP_MSG_EVENT: i32 = 1;
+pub const DAP_MSG_REQUEST: i32 = 2;
 
-/// DapMessage
-#[repr(C)]
+/// A message from the adapter: its fields, and its body or arguments in
+/// the parsed JSON it keeps
 pub struct DapMessage {
-    pub(crate) text: *mut c_char,
-    pub(crate) root: *mut JsonValue,
-    pub(crate) kind: c_int,
-    pub(crate) seq: i64,
-    pub(crate) request_seq: i64,
-    pub(crate) success: Gboolean,
-    pub(crate) command: *mut c_char,
-    pub(crate) event: *mut c_char,
-    pub(crate) message: *mut c_char,
-    pub(crate) body: *const JsonValue,
-    pub(crate) arguments: *const JsonValue,
+    root: Box<JsonValue>,
+    pub kind: i32,
+    pub seq: i64,
+    pub request_seq: i64,
+    pub success: bool,
+    pub command: Option<String>,
+    pub event: Option<String>,
+    pub message: Option<String>,
+}
+
+impl DapMessage {
+    /// The body of a response or event
+    pub fn body(&self) -> Option<&JsonValue> {
+        if self.kind == DAP_MSG_REQUEST {
+            return None;
+        }
+        self.root.get(b"body")
+    }
+
+    /// The arguments of a request
+    pub fn arguments(&self) -> Option<&JsonValue> {
+        if self.kind != DAP_MSG_REQUEST {
+            return None;
+        }
+        self.root.get(b"arguments")
+    }
 }
 
 /// DapCapabilities
-#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DapCapabilities {
-    pub(crate) configuration_done: Gboolean,
-    pub(crate) conditional_breakpoints: Gboolean,
-    pub(crate) terminate: Gboolean,
-    pub(crate) evaluate_for_hovers: Gboolean,
+    pub configuration_done: bool,
+    pub conditional_breakpoints: bool,
+    pub terminate: bool,
+    pub evaluate_for_hovers: bool,
 }
 
 /// DapThread
-#[repr(C)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DapThread {
-    pub(crate) id: i64,
-    pub(crate) name: *mut c_char,
+    pub id: i64,
+    pub name: String,
 }
 
 /// DapFrame
-#[repr(C)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DapFrame {
-    pub(crate) id: i64,
-    pub(crate) name: *mut c_char,
-    pub(crate) path: *mut c_char,
-    pub(crate) line: c_int,
-    pub(crate) column: c_int,
+    pub id: i64,
+    pub name: String,
+    pub path: Option<String>,
+    pub line: i32,
+    pub column: i32,
 }
 
 /// DapScope
-#[repr(C)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DapScope {
-    pub(crate) name: *mut c_char,
-    pub(crate) reference: i64,
-    pub(crate) expensive: Gboolean,
+    pub name: String,
+    pub reference: i64,
+    pub expensive: bool,
 }
 
 /// DapVariable
-#[repr(C)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DapVariable {
-    pub(crate) name: *mut c_char,
-    pub(crate) value: *mut c_char,
-    pub(crate) kind: *mut c_char,
-    pub(crate) reference: i64,
+    pub name: String,
+    pub value: String,
+    pub kind: Option<String>,
+    pub reference: i64,
 }
 
 /// DapStopped
-#[repr(C)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DapStopped {
-    pub(crate) reason: *mut c_char,
-    pub(crate) text: *mut c_char,
-    pub(crate) thread_id: i64,
-    pub(crate) all_threads: Gboolean,
+    pub reason: String,
+    pub text: Option<String>,
+    pub thread_id: i64,
+    pub all_threads: bool,
 }
 
-extern "C" {
-    fn g_path_get_basename(file_name: *const c_char) -> *mut c_char;
+/// A breakpoint event: whether it is verified, its line and file
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DapBreakpointEvent {
+    pub verified: bool,
+    pub line: i32,
+    pub path: Option<String>,
 }
 
 // --- Outgoing ---
 
-/// s as a JSON string (lsp_json_append_string()), "" for NULL
-unsafe fn json_string(s: *const c_char) -> Vec<u8> {
-    let g = glib::g_string_new(c"".as_ptr());
-    lsp_json_append_string(g, if s.is_null() { c"".as_ptr() } else { s });
-    glib::take(glib::g_string_free(g, 0)).unwrap_or_default()
+/// s as a JSON string
+fn quoted(s: &str) -> String {
+    let mut v = Vec::new();
+    json_string(&mut v, s.as_bytes());
+    String::from_utf8_lossy(&v).into_owned()
 }
 
-/// # Safety
-/// `command` and `arguments` are NULL or C strings.
-pub unsafe extern "C" fn dap_request(seq: i64, command: *const c_char, arguments: *const c_char) -> *mut c_char {
-    let mut s = format!("{{\"seq\":{seq},\"type\":\"request\",\"command\":").into_bytes();
-    s.extend(json_string(command));
-    if let Some(a) = cstr(arguments) {
-        s.extend_from_slice(b",\"arguments\":");
-        s.extend_from_slice(a);
+/// A request; arguments is JSON text
+pub fn dap_request(seq: i64, command: &str, arguments: Option<&str>) -> String {
+    let mut s = format!("{{\"seq\":{seq},\"type\":\"request\",\"command\":{}", quoted(command));
+    if let Some(a) = arguments {
+        s.push_str(",\"arguments\":");
+        s.push_str(a);
     }
-    s.push(b'}');
-    strdup(&s)
+    s.push('}');
+    s
 }
 
-/// # Safety
-/// `command` and `message` are NULL or C strings.
-pub unsafe extern "C" fn dap_response_error(seq: i64, request_seq: i64, command: *const c_char, message: *const c_char) -> *mut c_char {
-    let mut s = format!("{{\"seq\":{seq},\"type\":\"response\",\"request_seq\":{request_seq},\"success\":false,\"command\":").into_bytes();
-    s.extend(json_string(command));
-    s.extend_from_slice(b",\"message\":");
-    s.extend(json_string(message));
-    s.push(b'}');
-    strdup(&s)
+/// The answer to a request not done here
+pub fn dap_response_error(seq: i64, request_seq: i64, command: &str, message: &str) -> String {
+    format!(
+        "{{\"seq\":{seq},\"type\":\"response\",\"request_seq\":{request_seq},\"success\":false,\"command\":{},\"message\":{}}}",
+        quoted(command),
+        quoted(message)
+    )
 }
 
-/// # Safety
-/// `adapter_id` is NULL or a C string.
-pub unsafe extern "C" fn dap_args_initialize(adapter_id: *const c_char) -> *mut c_char {
-    let mut s = b"{\"clientID\":\"lookinfiles\",\"clientName\":\"LookinFiles\",\"adapterID\":".to_vec();
-    s.extend(json_string(adapter_id));
-    s.extend_from_slice(
-        b",\"locale\":\"en\",\"linesStartAt1\":true,\"columnsStartAt1\":true,\"pathFormat\":\"path\",\
-          \"supportsVariableType\":true,\"supportsVariablePaging\":false,\
-          \"supportsRunInTerminalRequest\":false,\"supportsProgressReporting\":false}",
-    );
-    strdup(&s)
+pub fn dap_args_initialize(adapter_id: &str) -> String {
+    format!(
+        "{{\"clientID\":\"lookinfiles\",\"clientName\":\"LookinFiles\",\"adapterID\":{},\
+         \"locale\":\"en\",\"linesStartAt1\":true,\"columnsStartAt1\":true,\"pathFormat\":\"path\",\
+         \"supportsVariableType\":true,\"supportsVariablePaging\":false,\
+         \"supportsRunInTerminalRequest\":false,\"supportsProgressReporting\":false}}",
+        quoted(adapter_id)
+    )
 }
 
-/// # Safety
-/// `path` is NULL or a C string; `lines` holds n numbers; `conditions` is
-/// NULL or holds n strings (each NULL or a C string).
-pub unsafe extern "C" fn dap_args_set_breakpoints(path: *const c_char, lines: *const c_int, conditions: *const *const c_char, n: u32) -> *mut c_char {
-    let mut s = b"{\"source\":{\"path\":".to_vec();
-    s.extend(json_string(path));
-    let name = if path.is_null() { strdup(b"") } else { g_path_get_basename(path) };
-    s.extend_from_slice(b",\"name\":");
-    s.extend(json_string(name));
-    glib::g_free(name.cast());
-    s.extend_from_slice(b"},\"breakpoints\":[");
-    for i in 0..n as usize {
+/// The last component of path, as g_path_get_basename()
+pub fn dap_path_basename(path: &str) -> &str {
+    let trimmed = path.trim_end_matches('/');
+    if path.is_empty() {
+        "."
+    } else if trimmed.is_empty() {
+        "/"
+    } else {
+        trimmed.rsplit('/').next().unwrap_or(trimmed)
+    }
+}
+
+/// The breakpoints of a file: their lines and conditions (None or "": none)
+pub fn dap_args_set_breakpoints(path: &str, lines: &[i32], conditions: &[Option<&str>]) -> String {
+    let mut s = format!("{{\"source\":{{\"path\":{},\"name\":{}}},\"breakpoints\":[", quoted(path), quoted(dap_path_basename(path)));
+    for (i, line) in lines.iter().enumerate() {
         if i > 0 {
-            s.push(b',');
+            s.push(',');
         }
-        s.extend_from_slice(format!("{{\"line\":{}", *lines.add(i)).as_bytes());
-        if !conditions.is_null() {
-            let c = *conditions.add(i);
-            if cstr(c).is_some_and(|c| !c.is_empty()) {
-                s.extend_from_slice(b",\"condition\":");
-                s.extend(json_string(c));
-            }
+        s.push_str(&format!("{{\"line\":{line}"));
+        if let Some(c) = conditions.get(i).copied().flatten().filter(|c| !c.is_empty()) {
+            s.push_str(",\"condition\":");
+            s.push_str(&quoted(c));
         }
-        s.push(b'}');
+        s.push('}');
     }
-    s.extend_from_slice(b"],\"sourceModified\":false}");
-    strdup(&s)
+    s.push_str("],\"sourceModified\":false}");
+    s
 }
 
-pub extern "C" fn dap_args_thread(thread_id: i64) -> *mut c_char {
-    strdup(format!("{{\"threadId\":{thread_id}}}").as_bytes())
+pub fn dap_args_thread(thread_id: i64) -> String {
+    format!("{{\"threadId\":{thread_id}}}")
 }
 
-pub extern "C" fn dap_args_stack_trace(thread_id: i64, levels: c_int) -> *mut c_char {
+pub fn dap_args_stack_trace(thread_id: i64, levels: i32) -> String {
     let levels = if levels > 0 { levels } else { 64 };
-    strdup(format!("{{\"threadId\":{thread_id},\"startFrame\":0,\"levels\":{levels}}}").as_bytes())
+    format!("{{\"threadId\":{thread_id},\"startFrame\":0,\"levels\":{levels}}}")
 }
 
-pub extern "C" fn dap_args_scopes(frame_id: i64) -> *mut c_char {
-    strdup(format!("{{\"frameId\":{frame_id}}}").as_bytes())
+pub fn dap_args_scopes(frame_id: i64) -> String {
+    format!("{{\"frameId\":{frame_id}}}")
 }
 
-pub extern "C" fn dap_args_variables(reference: i64) -> *mut c_char {
-    strdup(format!("{{\"variablesReference\":{reference}}}").as_bytes())
+pub fn dap_args_variables(reference: i64) -> String {
+    format!("{{\"variablesReference\":{reference}}}")
 }
 
-/// # Safety
-/// `expression` and `context` are NULL or C strings.
-pub unsafe extern "C" fn dap_args_evaluate(expression: *const c_char, frame_id: i64, context: *const c_char) -> *mut c_char {
-    let mut s = b"{\"expression\":".to_vec();
-    s.extend(json_string(expression));
+/// An evaluation in a frame (frame_id < 0: none); context None is "repl"
+pub fn dap_args_evaluate(expression: &str, frame_id: i64, context: Option<&str>) -> String {
+    let mut s = format!("{{\"expression\":{}", quoted(expression));
     if frame_id >= 0 {
-        s.extend_from_slice(format!(",\"frameId\":{frame_id}").as_bytes());
+        s.push_str(&format!(",\"frameId\":{frame_id}"));
     }
-    s.extend_from_slice(b",\"context\":");
-    s.extend(json_string(if context.is_null() { c"repl".as_ptr() } else { context }));
-    s.push(b'}');
-    strdup(&s)
+    s.push_str(",\"context\":");
+    s.push_str(&quoted(context.unwrap_or("repl")));
+    s.push('}');
+    s
 }
 
-pub extern "C" fn dap_args_disconnect(terminate: Gboolean) -> *mut c_char {
-    let t = if terminate != 0 { "true" } else { "false" };
-    strdup(format!("{{\"restart\":false,\"terminateDebuggee\":{t}}}").as_bytes())
+pub fn dap_args_disconnect(terminate: bool) -> String {
+    format!("{{\"restart\":false,\"terminateDebuggee\":{terminate}}}")
 }
 
 // --- Incoming ---
 
 type J<'a> = Option<&'a JsonValue>;
 
-fn is_type(v: J, kind: c_int) -> bool {
+fn is_type(v: J, kind: i32) -> bool {
     v.is_some_and(|v| v.kind() == kind)
 }
 
 /// obj.key (None when obj is None or not an object)
-fn get<'a>(obj: J<'a>, key: &CStr) -> J<'a> {
-    obj.and_then(|o| o.get(key.to_bytes()))
+fn get<'a>(obj: J<'a>, key: &str) -> J<'a> {
+    obj.and_then(|o| o.get(key.as_bytes()))
 }
 
-fn dup_string(obj: J, key: &CStr) -> *mut c_char {
-    match get(obj, key) {
-        Some(v) if v.kind() == jv::STRING => v.string().map_or(null_mut(), |s| strdup(&s)),
-        _ => null_mut(),
-    }
+/// The text of a JSON string, up to a NUL as the C strings were
+fn text_of(s: Vec<u8>) -> String {
+    String::from_utf8_lossy(until_nul(&s)).into_owned()
+}
+
+fn dup_string(obj: J, key: &str) -> Option<String> {
+    get(obj, key).filter(|v| v.kind() == jv::STRING).and_then(JsonValue::string).map(text_of)
 }
 
 /// A string, or the raw text of a number or keyword (a value printed by
 /// some adapters as a number)
-fn dup_text(obj: J, key: &CStr) -> *mut c_char {
-    match get(obj, key) {
-        Some(v) if v.kind() != jv::OBJECT && v.kind() != jv::ARRAY => v.string().map_or(null_mut(), |s| strdup(&s)),
-        _ => null_mut(),
-    }
+fn dup_text(obj: J, key: &str) -> Option<String> {
+    get(obj, key).filter(|v| v.kind() != jv::OBJECT && v.kind() != jv::ARRAY).and_then(JsonValue::string).map(text_of)
 }
 
-fn get_int(obj: J, key: &CStr, fallback: i64) -> i64 {
+fn get_int(obj: J, key: &str, fallback: i64) -> i64 {
     match get(obj, key) {
         Some(v) if v.kind() == jv::NUMBER => c_i64_of(v.number()),
         _ => fallback,
     }
 }
 
-fn get_bool(obj: J, key: &CStr) -> Gboolean {
+fn get_bool(obj: J, key: &str) -> bool {
     let v = get(obj, key);
-    (is_type(v, jv::KEYWORD) && v.and_then(JsonValue::string).as_deref() == Some(b"true")) as Gboolean
+    is_type(v, jv::KEYWORD) && v.and_then(JsonValue::string).as_deref() == Some(b"true")
 }
 
-/// # Safety
-/// `body` is NULL or a g_malloc'd buffer of len bytes, taken.
-pub unsafe extern "C" fn dap_message_parse(body: *mut c_char, len: usize) -> *mut DapMessage {
-    if body.is_null() {
-        return null_mut();
-    }
-    let parsed = JsonValue::parse(std::slice::from_raw_parts(body.cast::<u8>(), len)).ok();
-    let Some(root_box) = parsed.filter(|r| r.kind() == jv::OBJECT) else {
-        glib::g_free(body.cast());
-        return null_mut();
-    };
-    let root = Box::into_raw(root_box);
-    let rootj: J = root.as_ref();
-    let kind = glib::take(dup_string(rootj, c"type"));
-    let m = glib::g_malloc0(std::mem::size_of::<DapMessage>()) as *mut DapMessage;
-    let msg = &mut *m;
-    msg.text = body;
-    msg.root = root;
-    let root = rootj;
-    msg.seq = get_int(root, c"seq", 0);
-    match kind.as_deref() {
-        Some(b"response") => {
-            msg.kind = MSG_RESPONSE;
-            msg.request_seq = get_int(root, c"request_seq", -1);
-            msg.success = get_bool(root, c"success");
-            msg.command = dup_string(root, c"command");
-            msg.message = dup_string(root, c"message");
-            let err = get(get(root, c"body"), c"error");
-            if msg.success == 0 && err.is_some() {
+/// A message of the adapter, None when it is not one
+pub fn dap_message_parse(body: &[u8]) -> Option<DapMessage> {
+    let root = JsonValue::parse(body).ok().filter(|r| r.kind() == jv::OBJECT)?;
+    let r: J = Some(&root);
+    let seq = get_int(r, "seq", 0);
+    let (mut request_seq, mut success, mut command, mut event, mut message) = (0, false, None, None, None);
+    let kind = match dup_string(r, "type").as_deref() {
+        Some("response") => {
+            request_seq = get_int(r, "request_seq", -1);
+            success = get_bool(r, "success");
+            command = dup_string(r, "command");
+            message = dup_string(r, "message");
+            let err = get(get(r, "body"), "error");
+            if !success && err.is_some() {
                 // A richer message: body.error.format
-                let format = dup_string(err, c"format");
-                if !format.is_null() {
-                    glib::g_free(msg.message.cast());
-                    msg.message = format;
+                if let Some(format) = dup_string(err, "format") {
+                    message = Some(format);
                 }
             }
-            msg.body = get(root, c"body").map_or(null(), |v| v);
+            DAP_MSG_RESPONSE
         }
-        Some(b"event") => {
-            msg.kind = MSG_EVENT;
-            msg.event = dup_string(root, c"event");
-            msg.body = get(root, c"body").map_or(null(), |v| v);
+        Some("event") => {
+            event = dup_string(r, "event");
+            DAP_MSG_EVENT
         }
-        Some(b"request") => {
-            msg.kind = MSG_REQUEST;
-            msg.command = dup_string(root, c"command");
-            msg.arguments = get(root, c"arguments").map_or(null(), |v| v);
+        Some("request") => {
+            command = dup_string(r, "command");
+            DAP_MSG_REQUEST
         }
-        _ => {
-            dap_message_free(m);
-            return null_mut();
-        }
+        _ => return None,
+    };
+    Some(DapMessage { root, kind, seq, request_seq, success, command, event, message })
+}
+
+pub fn dap_parse_capabilities(body: Option<&JsonValue>) -> DapCapabilities {
+    DapCapabilities {
+        configuration_done: get_bool(body, "supportsConfigurationDoneRequest"),
+        conditional_breakpoints: get_bool(body, "supportsConditionalBreakpoints"),
+        terminate: get_bool(body, "supportsTerminateRequest"),
+        evaluate_for_hovers: get_bool(body, "supportsEvaluateForHovers"),
     }
-    m
-}
-
-/// # Safety
-/// `msg` is NULL or a message of dap_message_parse().
-pub unsafe extern "C" fn dap_message_free(msg: *mut DapMessage) {
-    let Some(m) = msg.as_ref() else { return };
-    if !m.root.is_null() {
-        drop(Box::from_raw(m.root));
-    }
-    for p in [m.text, m.command, m.event, m.message] {
-        glib::g_free(p.cast());
-    }
-    glib::g_free(msg.cast());
-}
-
-/// # Safety
-/// `body` is NULL or a JsonValue; `out` a DapCapabilities.
-pub unsafe extern "C" fn dap_parse_capabilities(body: *const JsonValue, out: *mut DapCapabilities) {
-    let body: J = body.as_ref();
-    let out = &mut *out;
-    out.configuration_done = get_bool(body, c"supportsConfigurationDoneRequest");
-    out.conditional_breakpoints = get_bool(body, c"supportsConditionalBreakpoints");
-    out.terminate = get_bool(body, c"supportsTerminateRequest");
-    out.evaluate_for_hovers = get_bool(body, c"supportsEvaluateForHovers");
-}
-
-/// # Safety
-/// `t` is NULL or a DapThread of this module.
-pub unsafe extern "C" fn dap_thread_free(t: *mut DapThread) {
-    let Some(x) = t.as_ref() else { return };
-    glib::g_free(x.name.cast());
-    glib::g_free(t.cast());
-}
-
-/// # Safety
-/// `f` is NULL or a DapFrame of this module.
-pub unsafe extern "C" fn dap_frame_free(f: *mut DapFrame) {
-    let Some(x) = f.as_ref() else { return };
-    glib::g_free(x.name.cast());
-    glib::g_free(x.path.cast());
-    glib::g_free(f.cast());
-}
-
-/// # Safety
-/// `s` is NULL or a DapScope of this module.
-pub unsafe extern "C" fn dap_scope_free(s: *mut DapScope) {
-    let Some(x) = s.as_ref() else { return };
-    glib::g_free(x.name.cast());
-    glib::g_free(s.cast());
-}
-
-/// # Safety
-/// `v` is NULL or a DapVariable of this module.
-pub unsafe extern "C" fn dap_variable_free(v: *mut DapVariable) {
-    let Some(x) = v.as_ref() else { return };
-    for p in [x.name, x.value, x.kind] {
-        glib::g_free(p.cast());
-    }
-    glib::g_free(v.cast());
-}
-
-/// # Safety
-/// `s` is a DapStopped.
-pub unsafe extern "C" fn dap_stopped_clear(s: *mut DapStopped) {
-    let s = &mut *s;
-    glib::g_free(s.reason.cast());
-    s.reason = null_mut();
-    glib::g_free(s.text.cast());
-    s.text = null_mut();
 }
 
 /// The items of body.key, an array (empty when none), or None when there
 /// is no such array
-fn list_of<'a>(body: J<'a>, key: &CStr) -> Option<Vec<J<'a>>> {
+fn list_of<'a>(body: J<'a>, key: &str) -> Option<Vec<J<'a>>> {
     let v = get(body, key).filter(|v| v.kind() == jv::ARRAY)?;
     Some((0..v.len()).map(|i| v.item(i)).collect())
 }
 
-/// A zeroed T from g_malloc0()
-unsafe fn new0<T>() -> *mut T {
-    glib::g_malloc0(std::mem::size_of::<T>()) as *mut T
+pub fn dap_parse_threads(body: Option<&JsonValue>) -> Option<Vec<DapThread>> {
+    let list = list_of(body, "threads")?;
+    Some(
+        list.into_iter()
+            .map(|t| {
+                let id = get_int(t, "id", 0);
+                DapThread { id, name: dup_text(t, "name").unwrap_or_else(|| id.to_string()) }
+            })
+            .collect(),
+    )
 }
 
-/// The string p, else a new copy of fallback
-unsafe fn or(p: *mut c_char, fallback: &[u8]) -> *mut c_char {
-    if p.is_null() {
-        strdup(fallback)
-    } else {
-        p
-    }
+pub fn dap_parse_stack(body: Option<&JsonValue>) -> Option<Vec<DapFrame>> {
+    let list = list_of(body, "stackFrames")?;
+    Some(
+        list.into_iter()
+            .map(|f| DapFrame {
+                id: get_int(f, "id", 0),
+                name: dup_text(f, "name").unwrap_or_else(|| "?".into()),
+                path: dup_string(get(f, "source"), "path"),
+                line: get_int(f, "line", 0) as i32,
+                column: get_int(f, "column", 0) as i32,
+            })
+            .collect(),
+    )
 }
 
-unsafe extern "C" fn thread_free_notify(p: *mut c_void) {
-    dap_thread_free(p.cast());
-}
-unsafe extern "C" fn frame_free_notify(p: *mut c_void) {
-    dap_frame_free(p.cast());
-}
-unsafe extern "C" fn scope_free_notify(p: *mut c_void) {
-    dap_scope_free(p.cast());
-}
-unsafe extern "C" fn variable_free_notify(p: *mut c_void) {
-    dap_variable_free(p.cast());
-}
-
-/// # Safety
-/// `body` is NULL or a JsonValue.
-pub unsafe extern "C" fn dap_parse_threads(body: *const JsonValue) -> *mut GPtrArray {
-    let body: J = body.as_ref();
-    let Some(list) = list_of(body, c"threads") else { return null_mut() };
-    let items: Vec<*mut DapThread> = list
-        .into_iter()
-        .map(|t| {
-            let th = new0::<DapThread>();
-            (*th).id = get_int(t, c"id", 0);
-            (*th).name = dup_text(t, c"name");
-            if (*th).name.is_null() {
-                (*th).name = strdup((*th).id.to_string().as_bytes());
-            }
-            th
-        })
-        .collect();
-    glib::ptr_array_from(&items, thread_free_notify)
+pub fn dap_parse_scopes(body: Option<&JsonValue>) -> Option<Vec<DapScope>> {
+    let list = list_of(body, "scopes")?;
+    Some(
+        list.into_iter()
+            .map(|sc| DapScope {
+                name: dup_text(sc, "name").unwrap_or_else(|| "?".into()),
+                reference: get_int(sc, "variablesReference", 0),
+                expensive: get_bool(sc, "expensive"),
+            })
+            .collect(),
+    )
 }
 
-/// # Safety
-/// `body` is NULL or a JsonValue.
-pub unsafe extern "C" fn dap_parse_stack(body: *const JsonValue) -> *mut GPtrArray {
-    let body: J = body.as_ref();
-    let Some(list) = list_of(body, c"stackFrames") else { return null_mut() };
-    let items: Vec<*mut DapFrame> = list
-        .into_iter()
-        .map(|f| {
-            let fr = new0::<DapFrame>();
-            (*fr).id = get_int(f, c"id", 0);
-            (*fr).name = or(dup_text(f, c"name"), b"?");
-            (*fr).path = dup_string(get(f, c"source"), c"path");
-            (*fr).line = get_int(f, c"line", 0) as c_int;
-            (*fr).column = get_int(f, c"column", 0) as c_int;
-            fr
-        })
-        .collect();
-    glib::ptr_array_from(&items, frame_free_notify)
+pub fn dap_parse_variables(body: Option<&JsonValue>) -> Option<Vec<DapVariable>> {
+    let list = list_of(body, "variables")?;
+    Some(
+        list.into_iter()
+            .map(|va| DapVariable {
+                name: dup_text(va, "name").unwrap_or_else(|| "?".into()),
+                value: dup_text(va, "value").unwrap_or_default(),
+                kind: dup_text(va, "type"),
+                reference: get_int(va, "variablesReference", 0),
+            })
+            .collect(),
+    )
 }
 
-/// # Safety
-/// `body` is NULL or a JsonValue.
-pub unsafe extern "C" fn dap_parse_scopes(body: *const JsonValue) -> *mut GPtrArray {
-    let body: J = body.as_ref();
-    let Some(list) = list_of(body, c"scopes") else { return null_mut() };
-    let items: Vec<*mut DapScope> = list
-        .into_iter()
-        .map(|sc| {
-            let s = new0::<DapScope>();
-            (*s).name = or(dup_text(sc, c"name"), b"?");
-            (*s).reference = get_int(sc, c"variablesReference", 0);
-            (*s).expensive = get_bool(sc, c"expensive");
-            s
-        })
-        .collect();
-    glib::ptr_array_from(&items, scope_free_notify)
+/// The breakpoints of a setBreakpoints answer: (verified, line) each
+pub fn dap_parse_breakpoints(body: Option<&JsonValue>) -> Vec<(bool, i32)> {
+    let list = list_of(body, "breakpoints").unwrap_or_default();
+    list.into_iter().map(|b| (get_bool(b, "verified"), get_int(b, "line", 0) as i32)).collect()
 }
 
-/// # Safety
-/// `body` is NULL or a JsonValue.
-pub unsafe extern "C" fn dap_parse_variables(body: *const JsonValue) -> *mut GPtrArray {
-    let body: J = body.as_ref();
-    let Some(list) = list_of(body, c"variables") else { return null_mut() };
-    let items: Vec<*mut DapVariable> = list
-        .into_iter()
-        .map(|va| {
-            let v = new0::<DapVariable>();
-            (*v).name = or(dup_text(va, c"name"), b"?");
-            (*v).value = or(dup_text(va, c"value"), b"");
-            (*v).kind = dup_text(va, c"type");
-            (*v).reference = get_int(va, c"variablesReference", 0);
-            v
-        })
-        .collect();
-    glib::ptr_array_from(&items, variable_free_notify)
+/// The result of an evaluation and its variables reference
+pub fn dap_parse_evaluate(body: Option<&JsonValue>) -> (Option<String>, i64) {
+    (dup_text(body, "result"), get_int(body, "variablesReference", 0))
 }
 
-/// # Safety
-/// `body` is NULL or a JsonValue; `lines` NULL or a GArray location.
-pub unsafe extern "C" fn dap_parse_breakpoints(body: *const JsonValue, lines: *mut *mut GArray) -> *mut GArray {
-    let body: J = body.as_ref();
-    let list = list_of(body, c"breakpoints").unwrap_or_default();
-    if !lines.is_null() {
-        *lines = g_array_new(0, 1, std::mem::size_of::<c_int>() as u32);
-    }
-    let out = g_array_new(0, 1, std::mem::size_of::<Gboolean>() as u32);
-    for b in list {
-        let verified = get_bool(b, c"verified");
-        g_array_append_vals(out, (&verified as *const Gboolean).cast(), 1);
-        if !lines.is_null() {
-            let line = get_int(b, c"line", 0) as c_int;
-            g_array_append_vals(*lines, (&line as *const c_int).cast(), 1);
-        }
-    }
-    out
-}
-
-/// # Safety
-/// `body` is NULL or a JsonValue; `reference` NULL or a number location.
-pub unsafe extern "C" fn dap_parse_evaluate(body: *const JsonValue, reference: *mut i64) -> *mut c_char {
-    let body: J = body.as_ref();
-    if !reference.is_null() {
-        *reference = get_int(body, c"variablesReference", 0);
-    }
-    dup_text(body, c"result")
-}
-
-/// # Safety
-/// `body` is NULL or a JsonValue; `out` a DapStopped.
-pub unsafe extern "C" fn dap_parse_stopped(body: *const JsonValue, out: *mut DapStopped) -> Gboolean {
-    let body: J = body.as_ref();
-    let out = &mut *out;
-    *out = DapStopped { reason: null_mut(), text: null_mut(), thread_id: 0, all_threads: 0 };
+/// A stopped event, None when its body is no object
+pub fn dap_parse_stopped(body: Option<&JsonValue>) -> Option<DapStopped> {
     if !is_type(body, jv::OBJECT) {
-        return 0;
+        return None;
     }
-    out.reason = or(dup_string(body, c"reason"), b"pause");
-    out.text = dup_string(body, c"text");
-    if out.text.is_null() {
-        out.text = dup_string(body, c"description");
-    }
-    out.thread_id = get_int(body, c"threadId", 0);
-    out.all_threads = get_bool(body, c"allThreadsStopped");
-    1
+    Some(DapStopped {
+        reason: dup_string(body, "reason").unwrap_or_else(|| "pause".into()),
+        text: dup_string(body, "text").or_else(|| dup_string(body, "description")),
+        thread_id: get_int(body, "threadId", 0),
+        all_threads: get_bool(body, "allThreadsStopped"),
+    })
 }
 
-/// # Safety
-/// `body` is NULL or a JsonValue; `category` NULL or a string location.
-pub unsafe extern "C" fn dap_parse_output(body: *const JsonValue, category: *mut *mut c_char) -> *mut c_char {
-    let body: J = body.as_ref();
-    if !category.is_null() {
-        *category = dup_string(body, c"category");
-    }
-    dup_string(body, c"output")
+/// An output event: its text and category
+pub fn dap_parse_output(body: Option<&JsonValue>) -> (Option<String>, Option<String>) {
+    (dup_string(body, "output"), dup_string(body, "category"))
 }
 
-/// # Safety
-/// `body` is NULL or a JsonValue.
-pub unsafe extern "C" fn dap_parse_exited(body: *const JsonValue) -> c_int {
-    let body: J = body.as_ref();
-    get_int(body, c"exitCode", -1) as c_int
+pub fn dap_parse_exited(body: Option<&JsonValue>) -> i32 {
+    get_int(body, "exitCode", -1) as i32
 }
 
-/// # Safety
-/// `body` is NULL or a JsonValue; the others are locations.
-pub unsafe extern "C" fn dap_parse_breakpoint_event(body: *const JsonValue, verified: *mut Gboolean, line: *mut c_int, path: *mut *mut c_char) -> Gboolean {
-    let body: J = body.as_ref();
-    let bp = get(body, c"breakpoint");
+/// A breakpoint event, None without its breakpoint
+pub fn dap_parse_breakpoint_event(body: Option<&JsonValue>) -> Option<DapBreakpointEvent> {
+    let bp = get(body, "breakpoint");
     if !is_type(bp, jv::OBJECT) {
-        return 0;
+        return None;
     }
-    *verified = get_bool(bp, c"verified");
-    *line = get_int(bp, c"line", 0) as c_int;
-    *path = dup_string(get(bp, c"source"), c"path");
-    1
+    Some(DapBreakpointEvent {
+        verified: get_bool(bp, "verified"),
+        line: get_int(bp, "line", 0) as i32,
+        path: dup_string(get(bp, "source"), "path"),
+    })
 }
 
 #[cfg(test)]
@@ -562,5 +404,13 @@ mod tests {
         assert_eq!(c_i64_of(f64::NAN), i64::MIN);
         assert_eq!(c_i64_of(-3.9), -3);
         assert_eq!(c_i64_of(9223372036854775807.0), i64::MIN);
+    }
+
+    #[test]
+    fn basenames() {
+        assert_eq!(dap_path_basename("/p/a b.c"), "a b.c");
+        assert_eq!(dap_path_basename("x/"), "x");
+        assert_eq!(dap_path_basename("//"), "/");
+        assert_eq!(dap_path_basename(""), ".");
     }
 }

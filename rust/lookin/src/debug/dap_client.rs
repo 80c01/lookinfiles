@@ -1,403 +1,304 @@
 //! One debug adapter process (debug/dap_client.rs): GSubprocess pipes
 //! read and written asynchronously with GIO on the thread-default main
 //! context, framed as the LSP does (lsp_protocol), messages of dap_protocol.
+#![forbid(unsafe_code)]
 
-use crate::code::lsp_protocol::{lsp_frame, lsp_reader_feed, lsp_reader_free, lsp_reader_new, lsp_reader_next, LspReader};
-use crate::debug::dap_protocol::{dap_message_free, dap_message_parse, dap_request, dap_response_error, DapMessage};
-use crate::glib::{self, g_hash_table_destroy, g_hash_table_insert, g_hash_table_new_full, hash_table_pairs, Gboolean, GDestroyNotify, GHashTable};
-use std::collections::VecDeque;
-use std::ffi::{c_char, c_int, c_void};
-use std::ptr::{null, null_mut};
+use crate::code::lsp_protocol::{lsp_frame_bytes, LspReader};
+use crate::debug::dap_protocol::{dap_message_parse, dap_request, dap_response_error, DapMessage, DAP_MSG_EVENT,
+                                 DAP_MSG_REQUEST, DAP_MSG_RESPONSE};
+use gtk4::gio::prelude::*;
+use gtk4::{gio, glib};
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, VecDeque};
+use std::ffi::OsStr;
+use std::path::Path;
+use std::rc::Rc;
+use std::time::Duration;
 
 const READ_CHUNK: usize = 65536;
-const EXIT_DELAY_MS: u32 = 2000;
+const EXIT_DELAY_MS: u64 = 2000;
 
-// G_SUBPROCESS_FLAGS_STDIN_PIPE | STDOUT_PIPE | STDERR_PIPE
-const SUBPROCESS_PIPES: c_int = 1 | (1 << 2) | (1 << 4);
-/// G_IO_ERROR_CANCELLED
-use gtk4::gio::ffi::G_IO_ERROR_CANCELLED as IO_ERROR_CANCELLED;
-/// G_IO_ERROR_INVALID_ARGUMENT
-use gtk4::gio::ffi::G_IO_ERROR_INVALID_ARGUMENT as IO_ERROR_INVALID_ARGUMENT;
-// DapMessageType
-const MSG_RESPONSE: c_int = 0;
-const MSG_EVENT: c_int = 1;
-const MSG_REQUEST: c_int = 2;
+/// The answer to a request: None when the adapter went first
+pub type DapResponseFunc = Box<dyn FnOnce(&DapClient, Option<&DapMessage>)>;
+/// An event of the adapter
+pub type DapEventFunc = Box<dyn Fn(&DapClient, &DapMessage)>;
+/// Text the adapter wrote to its standard error
+pub type DapErrorTextFunc = Box<dyn Fn(&DapClient, &str)>;
+/// The adapter is gone (its output ended, or a write failed)
+pub type DapGoneFunc = Box<dyn Fn(&DapClient)>;
 
-type AsyncReady = unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void);
-/// DapResponseFunc
-pub type DapResponseFunc = unsafe extern "C" fn(*mut DapClient, *const DapMessage, *mut c_void);
-/// DapEventFunc
-pub type DapEventFunc = unsafe extern "C" fn(*mut DapClient, *const DapMessage, *mut c_void);
-/// DapErrorTextFunc
-pub type DapErrorTextFunc = unsafe extern "C" fn(*mut DapClient, *const c_char, *mut c_void);
-/// DapGoneFunc
-pub type DapGoneFunc = unsafe extern "C" fn(*mut DapClient, *mut c_void);
-
-extern "C" {
-    fn g_subprocess_launcher_new(flags: c_int) -> *mut c_void;
-    fn g_subprocess_launcher_set_cwd(launcher: *mut c_void, cwd: *const c_char);
-    fn g_subprocess_launcher_spawnv(launcher: *mut c_void, argv: *const *const c_char, error: *mut *mut c_void) -> *mut c_void;
-    fn g_subprocess_get_stdin_pipe(proc_: *mut c_void) -> *mut c_void;
-    fn g_subprocess_get_stdout_pipe(proc_: *mut c_void) -> *mut c_void;
-    fn g_subprocess_get_stderr_pipe(proc_: *mut c_void) -> *mut c_void;
-    fn g_subprocess_force_exit(proc_: *mut c_void);
-    fn g_subprocess_wait_async(proc_: *mut c_void, cancellable: *mut c_void, callback: AsyncReady, data: *mut c_void);
-    fn g_subprocess_wait_finish(proc_: *mut c_void, res: *mut c_void, error: *mut *mut c_void) -> Gboolean;
-    fn g_cancellable_new() -> *mut c_void;
-    fn g_cancellable_cancel(cancellable: *mut c_void);
-    fn g_output_stream_write_bytes_async(stream: *mut c_void, bytes: *mut c_void, priority: c_int, cancellable: *mut c_void, callback: AsyncReady, data: *mut c_void);
-    fn g_output_stream_write_bytes_finish(stream: *mut c_void, res: *mut c_void, error: *mut *mut c_void) -> isize;
-    fn g_output_stream_close(stream: *mut c_void, cancellable: *mut c_void, error: *mut *mut c_void) -> Gboolean;
-    fn g_input_stream_read_bytes_async(stream: *mut c_void, count: usize, priority: c_int, cancellable: *mut c_void, callback: AsyncReady, data: *mut c_void);
-    fn g_input_stream_read_bytes_finish(stream: *mut c_void, res: *mut c_void, error: *mut *mut c_void) -> *mut c_void;
-    fn g_bytes_get_data(bytes: *mut c_void, size: *mut usize) -> *const c_void;
-    fn g_bytes_get_size(bytes: *mut c_void) -> usize;
-    fn g_bytes_new_from_bytes(bytes: *mut c_void, offset: usize, length: usize) -> *mut c_void;
-    fn g_bytes_unref(bytes: *mut c_void);
-    fn g_object_unref(object: *mut c_void);
-    fn g_object_get_data(object: *mut c_void, key: *const c_char) -> *mut c_void;
-    fn g_object_set_data(object: *mut c_void, key: *const c_char, data: *mut c_void);
-    fn g_timeout_add(interval: u32, function: unsafe extern "C" fn(*mut c_void) -> Gboolean, data: *mut c_void) -> u32;
-    fn g_source_remove(tag: u32) -> Gboolean;
-    fn g_int64_hash(v: *const c_void) -> u32;
-    fn g_int64_equal(a: *const c_void, b: *const c_void) -> Gboolean;
-    fn g_hash_table_steal_extended(table: *mut GHashTable, key: *const c_void, orig_key: *mut *mut c_void, value: *mut *mut c_void) -> Gboolean;
-    fn g_malloc(n: usize) -> *mut c_void;
-    fn g_io_error_quark() -> u32;
-    fn g_error_matches(error: *const c_void, domain: u32, code: c_int) -> Gboolean;
-    fn g_clear_error(error: *mut *mut c_void);
-    fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
-}
-
-struct Pending {
-    func: Option<DapResponseFunc>,
-    data: *mut c_void,
-    destroy: Option<GDestroyNotify>,
-}
-
-/// DapClient (opaque to C)
-pub struct DapClient {
-    proc_: *mut c_void,
-    input: *mut c_void,  // adapter stdin
-    output: *mut c_void, // adapter stdout
-    err: *mut c_void,    // adapter stderr
-    cancellable: *mut c_void,
-    reader: *mut LspReader, // the framing is the LSP's
+struct State {
+    reader: LspReader, // the framing is the LSP's
     gone: bool,
     next_seq: i64,
-    /// seq (g_malloc'd i64) -> Box<Pending>: a GHashTable, so that the
-    /// answers dropped when the adapter goes come in the same order as before
-    pending: *mut GHashTable,
-    writes: VecDeque<*mut c_void>, // framed messages to write (GBytes)
+    pending: BTreeMap<i64, Option<DapResponseFunc>>,
+    writes: VecDeque<glib::Bytes>, // framed messages to write
     writing: bool,
+}
+
+struct Inner {
+    proc_: gio::Subprocess,
+    input: gio::OutputStream, // adapter stdin
+    output: gio::InputStream, // adapter stdout
+    err: gio::InputStream,    // adapter stderr
+    cancellable: gio::Cancellable,
+    state: RefCell<State>,
     on_event: Option<DapEventFunc>,
     on_error_text: Option<DapErrorTextFunc>,
     on_gone: Option<DapGoneFunc>,
-    data: *mut c_void,
 }
 
-unsafe extern "C" fn pending_free(p: *mut c_void) {
-    let pd = Box::from_raw(p.cast::<Pending>());
-    if let Some(destroy) = pd.destroy {
-        destroy(pd.data);
-    }
+/// A debug adapter: the owner keeps it, the callbacks get a handle; it
+/// ends (its input closed, killed 2 s later if still there) when the last
+/// handle goes
+#[derive(Clone)]
+pub struct DapClient {
+    inner: Rc<Inner>,
 }
 
-unsafe fn pending_table() -> *mut GHashTable {
-    g_hash_table_new_full(g_int64_hash, g_int64_equal, Some(glib::g_free), Some(pending_free))
-}
+impl DapClient {
+    /// Whether two handles are of the same adapter
+    pub fn is(&self, other: &DapClient) -> bool {
+        Rc::ptr_eq(&self.inner, &other.inner)
+    }
 
-/// Whether a finished operation was cancelled (the client is then freed):
-/// clears the error
-unsafe fn cancelled(err: &mut *mut c_void) -> bool {
-    let yes = !err.is_null() && g_error_matches(*err, g_io_error_quark(), IO_ERROR_CANCELLED) != 0;
-    if yes {
-        g_clear_error(err);
-    }
-    yes
-}
-
-unsafe fn go(c: *mut DapClient) {
-    if (*c).gone {
-        return;
-    }
-    (*c).gone = true;
-    g_cancellable_cancel((*c).cancellable);
-    let pending = (*c).pending;
-    (*c).pending = pending_table();
-    for (_, value) in hash_table_pairs(pending) {
-        let pd = value.cast::<Pending>();
-        if let Some(func) = (*pd).func {
-            func(c, null(), (*pd).data);
-        }
-    }
-    g_hash_table_destroy(pending);
-    if let Some(on_gone) = (*c).on_gone {
-        on_gone(c, (*c).data);
+    /// Whether the adapter still runs
+    pub fn alive(&self) -> bool {
+        !self.inner.state.borrow().gone
     }
 }
 
-unsafe extern "C" fn on_written(source: *mut c_void, res: *mut c_void, data: *mut c_void) {
-    let mut err = null_mut();
-    let n = g_output_stream_write_bytes_finish(source, res, &mut err);
-    if cancelled(&mut err) {
-        return; // the client is gone
-    }
-    let c = data.cast::<DapClient>();
-    (*c).writing = false;
-    if n < 0 {
-        g_clear_error(&mut err);
-        go(c);
-        return;
-    }
-    if let Some(head) = (*c).writes.pop_front() {
-        let size = g_bytes_get_size(head);
-        if (n as usize) < size {
-            (*c).writes.push_front(g_bytes_new_from_bytes(head, n as usize, size - n as usize));
-        }
-        g_bytes_unref(head);
-    }
-    write_next(c);
+fn handle(inner: &Rc<Inner>) -> DapClient {
+    DapClient { inner: inner.clone() }
 }
 
-unsafe fn write_next(c: *mut DapClient) {
-    if (*c).writing || (*c).gone {
-        return;
-    }
-    let Some(&head) = (*c).writes.front() else { return };
-    (*c).writing = true;
-    g_output_stream_write_bytes_async((*c).input, head, 0, (*c).cancellable, on_written, c.cast());
-}
-
-/// Frame and write a message (taken)
-unsafe fn send(c: *mut DapClient, body: *mut c_char) {
-    if (*c).gone {
-        glib::g_free(body.cast());
-        return;
-    }
-    let mut len = 0usize;
-    let framed = lsp_frame(body, &mut len);
-    glib::g_free(body.cast());
-    (*c).writes.push_back(glib::g_bytes_new_take(framed.cast(), len));
-    write_next(c);
-}
-
-unsafe fn handle(c: *mut DapClient, msg: *mut DapMessage) {
-    let m = &*msg;
-    match m.kind {
-        MSG_RESPONSE => {
-            let (mut key, mut pd) = (null_mut(), null_mut());
-            if g_hash_table_steal_extended((*c).pending, (&m.request_seq as *const i64).cast(), &mut key, &mut pd) == 0 {
-                return;
+impl Drop for Inner {
+    fn drop(&mut self) {
+        self.cancellable.cancel();
+        let _ = self.input.close(None::<&gio::Cancellable>);
+        let timeout: Rc<Cell<Option<glib::SourceId>>> = Rc::new(Cell::new(None));
+        let (t, p) = (timeout.clone(), self.proc_.clone());
+        timeout.set(Some(glib::timeout_add_local_once(Duration::from_millis(EXIT_DELAY_MS), move || {
+            t.set(None); // fired: nothing to remove
+            p.force_exit();
+        })));
+        // The wait keeps the process
+        self.proc_.wait_async(None::<&gio::Cancellable>, move |_| {
+            if let Some(id) = timeout.take() {
+                id.remove();
             }
-            glib::g_free(key);
-            let p = pd.cast::<Pending>();
-            if let Some(func) = (*p).func {
-                func(c, msg, (*p).data);
-            }
-            pending_free(pd);
+        });
+    }
+}
+
+/// The adapter is gone: the pending answers get None, then on_gone
+fn go(inner: &Rc<Inner>) {
+    let pending = {
+        let mut st = inner.state.borrow_mut();
+        if st.gone {
+            return;
         }
-        MSG_EVENT => {
-            if let Some(on_event) = (*c).on_event {
-                on_event(c, msg, (*c).data);
+        st.gone = true;
+        std::mem::take(&mut st.pending)
+    };
+    inner.cancellable.cancel();
+    let c = handle(inner);
+    for (_, func) in pending {
+        if let Some(func) = func {
+            func(&c, None);
+        }
+    }
+    if let Some(on_gone) = &inner.on_gone {
+        on_gone(&c);
+    }
+}
+
+fn is_cancelled(err: &glib::Error) -> bool {
+    err.matches(gio::IOErrorEnum::Cancelled)
+}
+
+fn write_next(inner: &Rc<Inner>) {
+    let head = {
+        let mut st = inner.state.borrow_mut();
+        if st.writing || st.gone {
+            return;
+        }
+        let Some(head) = st.writes.front().cloned() else { return };
+        st.writing = true;
+        head
+    };
+    let weak = Rc::downgrade(inner);
+    inner.input.write_bytes_async(&head, glib::Priority::DEFAULT, Some(&inner.cancellable), move |res| {
+        if res.as_ref().is_err_and(is_cancelled) {
+            return; // the client is gone
+        }
+        let Some(inner) = weak.upgrade() else { return };
+        inner.state.borrow_mut().writing = false;
+        let Ok(n) = res else {
+            go(&inner);
+            return;
+        };
+        {
+            let mut st = inner.state.borrow_mut();
+            if let Some(head) = st.writes.pop_front() {
+                let size = head.len();
+                if (n as usize) < size {
+                    st.writes.push_front(glib::Bytes::from_bytes(&head, n as usize..size));
+                }
             }
         }
-        MSG_REQUEST => {
+        write_next(&inner);
+    });
+}
+
+/// Frame and write a message
+fn send(inner: &Rc<Inner>, body: &str) {
+    {
+        let mut st = inner.state.borrow_mut();
+        if st.gone {
+            return;
+        }
+        st.writes.push_back(glib::Bytes::from_owned(lsp_frame_bytes(body.as_bytes())));
+    }
+    write_next(inner);
+}
+
+fn dispatch(inner: &Rc<Inner>, msg: &DapMessage) {
+    match msg.kind {
+        DAP_MSG_RESPONSE => {
+            let func = inner.state.borrow_mut().pending.remove(&msg.request_seq);
+            if let Some(Some(func)) = func {
+                func(&handle(inner), Some(msg));
+            }
+        }
+        DAP_MSG_EVENT => {
+            if let Some(on_event) = &inner.on_event {
+                on_event(&handle(inner), msg);
+            }
+        }
+        DAP_MSG_REQUEST => {
             // runInTerminal, startDebugging: not done here
-            let seq = (*c).next_seq;
-            (*c).next_seq += 1;
-            send(c, dap_response_error(seq, m.seq, m.command, c"not supported by LookinFiles".as_ptr()));
+            let seq = {
+                let mut st = inner.state.borrow_mut();
+                st.next_seq += 1;
+                st.next_seq - 1
+            };
+            let command = msg.command.as_deref().unwrap_or("");
+            send(inner, &dap_response_error(seq, msg.seq, command, "not supported by LookinFiles"));
         }
         _ => {}
     }
 }
 
-unsafe extern "C" fn on_read(source: *mut c_void, res: *mut c_void, data: *mut c_void) {
-    let mut err = null_mut();
-    let bytes = g_input_stream_read_bytes_finish(source, res, &mut err);
-    if cancelled(&mut err) {
-        if !bytes.is_null() {
-            g_bytes_unref(bytes);
+fn read_next(inner: &Rc<Inner>) {
+    let weak = Rc::downgrade(inner);
+    inner.output.read_bytes_async(READ_CHUNK, glib::Priority::DEFAULT, Some(&inner.cancellable), move |res| {
+        if res.as_ref().is_err_and(is_cancelled) {
+            return;
         }
-        return;
-    }
-    let c = data.cast::<DapClient>();
-    if bytes.is_null() || g_bytes_get_size(bytes) == 0 {
-        g_clear_error(&mut err);
-        if !bytes.is_null() {
-            g_bytes_unref(bytes);
+        let Some(inner) = weak.upgrade() else { return };
+        let bytes = match res {
+            Ok(b) if !b.is_empty() => b,
+            _ => {
+                go(&inner);
+                return;
+            }
+        };
+        inner.state.borrow_mut().reader.feed(&bytes);
+        loop {
+            let next = {
+                let mut st = inner.state.borrow_mut();
+                if st.gone {
+                    break;
+                }
+                st.reader.next_message()
+            };
+            let Some((body, _)) = next else { break };
+            if let Some(msg) = dap_message_parse(&body) {
+                dispatch(&inner, &msg);
+            }
         }
-        go(c);
-        return;
-    }
-    let mut len = 0usize;
-    let chunk = g_bytes_get_data(bytes, &mut len);
-    lsp_reader_feed((*c).reader, chunk.cast(), len);
-    g_bytes_unref(bytes);
-    while !(*c).gone {
-        let mut body_len = 0usize;
-        let body = lsp_reader_next((*c).reader, &mut body_len);
-        if body.is_null() {
-            break;
+        if !inner.state.borrow().gone {
+            read_next(&inner);
         }
-        let msg = dap_message_parse(body, body_len);
-        if !msg.is_null() {
-            handle(c, msg);
-            dap_message_free(msg);
-        }
-    }
-    if !(*c).gone {
-        read_next(c);
-    }
+    });
 }
 
-unsafe fn read_next(c: *mut DapClient) {
-    g_input_stream_read_bytes_async((*c).output, READ_CHUNK, 0, (*c).cancellable, on_read, c.cast());
-}
-
-unsafe extern "C" fn on_err_read(source: *mut c_void, res: *mut c_void, data: *mut c_void) {
-    let mut err = null_mut();
-    let bytes = g_input_stream_read_bytes_finish(source, res, &mut err);
-    if cancelled(&mut err) {
-        if !bytes.is_null() {
-            g_bytes_unref(bytes);
+fn read_err_next(inner: &Rc<Inner>) {
+    let weak = Rc::downgrade(inner);
+    inner.err.read_bytes_async(READ_CHUNK, glib::Priority::DEFAULT, Some(&inner.cancellable), move |res| {
+        if res.as_ref().is_err_and(is_cancelled) {
+            return;
         }
-        return;
-    }
-    g_clear_error(&mut err);
-    let c = data.cast::<DapClient>();
-    if bytes.is_null() || g_bytes_get_size(bytes) == 0 {
-        if !bytes.is_null() {
-            g_bytes_unref(bytes);
+        let Some(inner) = weak.upgrade() else { return };
+        let bytes = match res {
+            Ok(b) if !b.is_empty() => b,
+            _ => return, // stdout's end says when the adapter is gone
+        };
+        let valid = crate::glib::make_valid(&bytes);
+        let text = String::from_utf8_lossy(crate::glib::until_nul(&valid));
+        if let Some(on_error_text) = &inner.on_error_text {
+            on_error_text(&handle(&inner), &text);
         }
-        return; // stdout's end says when the adapter is gone
-    }
-    let mut len = 0usize;
-    let chunk = g_bytes_get_data(bytes, &mut len);
-    let text = glib::g_utf8_make_valid(chunk.cast(), len as isize);
-    g_bytes_unref(bytes);
-    if let Some(on_error_text) = (*c).on_error_text {
-        on_error_text(c, text, (*c).data);
-    }
-    glib::g_free(text.cast());
-    read_err_next(c);
+        read_err_next(&inner);
+    });
 }
 
-unsafe fn read_err_next(c: *mut DapClient) {
-    g_input_stream_read_bytes_async((*c).err, READ_CHUNK, 0, (*c).cancellable, on_err_read, c.cast());
-}
-
-/// # Safety
-/// `argv` is NULL or a NULL-terminated vector of C strings, `cwd` NULL or a
-/// C string, `error` NULL or a GError location.
-pub unsafe extern "C" fn dap_client_new(
-    argv: *mut *mut c_char,
-    cwd: *const c_char,
-    on_event: Option<DapEventFunc>,
-    on_error_text: Option<DapErrorTextFunc>,
-    on_gone: Option<DapGoneFunc>,
-    data: *mut c_void,
-    error: *mut *mut c_void,
-) -> *mut DapClient {
-    if argv.is_null() || (*argv).is_null() {
-        g_set_error_literal(error, g_io_error_quark(), IO_ERROR_INVALID_ARGUMENT, c"No debug adapter command".as_ptr());
-        return null_mut();
+/// Start an adapter: argv in cwd (None: here)
+pub fn dap_client_new(argv: &[&OsStr], cwd: Option<&Path>, on_event: Option<DapEventFunc>,
+                      on_error_text: Option<DapErrorTextFunc>, on_gone: Option<DapGoneFunc>)
+                      -> Result<DapClient, glib::Error> {
+    if argv.is_empty() {
+        return Err(glib::Error::new(gio::IOErrorEnum::InvalidArgument, "No debug adapter command"));
     }
-    let launcher = g_subprocess_launcher_new(SUBPROCESS_PIPES);
-    if !cwd.is_null() {
-        g_subprocess_launcher_set_cwd(launcher, cwd);
+    let launcher = gio::SubprocessLauncher::new(gio::SubprocessFlags::STDIN_PIPE | gio::SubprocessFlags::STDOUT_PIPE
+                                                | gio::SubprocessFlags::STDERR_PIPE);
+    if let Some(cwd) = cwd {
+        launcher.set_cwd(cwd);
     }
-    let proc_ = g_subprocess_launcher_spawnv(launcher, argv as *const *const c_char, error);
-    g_object_unref(launcher);
-    if proc_.is_null() {
-        return null_mut();
-    }
-    let c = Box::into_raw(Box::new(DapClient {
+    let proc_ = launcher.spawn(argv)?;
+    let (Some(input), Some(output), Some(err)) = (proc_.stdin_pipe(), proc_.stdout_pipe(), proc_.stderr_pipe()) else {
+        return Err(glib::Error::new(gio::IOErrorEnum::Failed, "No debug adapter pipes"));
+    };
+    let inner = Rc::new(Inner {
         proc_,
-        input: g_subprocess_get_stdin_pipe(proc_),
-        output: g_subprocess_get_stdout_pipe(proc_),
-        err: g_subprocess_get_stderr_pipe(proc_),
-        cancellable: g_cancellable_new(),
-        reader: lsp_reader_new(),
-        gone: false,
-        next_seq: 1,
-        pending: pending_table(),
-        writes: VecDeque::new(),
-        writing: false,
+        input,
+        output,
+        err,
+        cancellable: gio::Cancellable::new(),
+        state: RefCell::new(State {
+            reader: LspReader::new(),
+            gone: false,
+            next_seq: 1,
+            pending: BTreeMap::new(),
+            writes: VecDeque::new(),
+            writing: false,
+        }),
         on_event,
         on_error_text,
         on_gone,
-        data,
-    }));
-    read_next(c);
-    read_err_next(c);
-    c
+    });
+    read_next(&inner);
+    read_err_next(&inner);
+    Ok(DapClient { inner })
 }
 
-/// # Safety
-/// `client` is NULL or a live client, `command` a C string, `arguments`
-/// NULL or a C string.
-pub unsafe extern "C" fn dap_client_request(
-    client: *mut DapClient,
-    command: *const c_char,
-    arguments: *const c_char,
-    func: Option<DapResponseFunc>,
-    data: *mut c_void,
-    destroy: Option<GDestroyNotify>,
-) -> i64 {
-    if client.is_null() || (*client).gone {
-        if let Some(destroy) = destroy {
-            destroy(data);
+/// Send a request; func gets its answer. Returns its seq, 0 when the
+/// adapter is gone (func is then dropped)
+pub fn dap_client_request(client: &DapClient, command: &str, arguments: Option<&str>, func: Option<DapResponseFunc>)
+                          -> i64 {
+    let inner = &client.inner;
+    let seq = {
+        let mut st = inner.state.borrow_mut();
+        if st.gone {
+            return 0;
         }
-        return 0;
-    }
-    let seq = (*client).next_seq;
-    (*client).next_seq += 1;
-    let key = g_malloc(std::mem::size_of::<i64>()).cast::<i64>();
-    key.write(seq);
-    let pd = Box::into_raw(Box::new(Pending { func, data, destroy }));
-    g_hash_table_insert((*client).pending, key.cast(), pd.cast());
-    send(client, dap_request(seq, command, arguments));
+        let seq = st.next_seq;
+        st.next_seq += 1;
+        st.pending.insert(seq, func);
+        seq
+    };
+    send(inner, &dap_request(seq, command, arguments));
     seq
 }
 
-/// # Safety
-/// `client` is NULL or a live client.
-pub unsafe extern "C" fn dap_client_alive(client: *mut DapClient) -> Gboolean {
-    (!client.is_null() && !(*client).gone) as Gboolean
-}
-
-unsafe extern "C" fn force_exit(data: *mut c_void) -> Gboolean {
-    g_object_set_data(data, c"dap-exit-timeout".as_ptr(), null_mut()); // fired: nothing to remove
-    g_subprocess_force_exit(data);
-    0 // G_SOURCE_REMOVE
-}
-
-unsafe extern "C" fn on_exited(source: *mut c_void, res: *mut c_void, _data: *mut c_void) {
-    g_subprocess_wait_finish(source, res, null_mut());
-    let timeout = g_object_get_data(source, c"dap-exit-timeout".as_ptr()) as usize as u32;
-    if timeout != 0 {
-        g_source_remove(timeout);
-    }
-    g_object_unref(source);
-}
-
-/// # Safety
-/// `client` is NULL or a live client, not used afterwards.
-pub unsafe extern "C" fn dap_client_free(client: *mut DapClient) {
-    if client.is_null() {
-        return;
-    }
-    let c = Box::from_raw(client);
-    g_cancellable_cancel(c.cancellable);
-    g_output_stream_close(c.input, null_mut(), null_mut());
-    let timeout = g_timeout_add(EXIT_DELAY_MS, force_exit, c.proc_);
-    g_object_set_data(c.proc_, c"dap-exit-timeout".as_ptr(), timeout as usize as *mut c_void);
-    g_subprocess_wait_async(c.proc_, null_mut(), on_exited, null_mut()); // the wait owns proc_
-    g_hash_table_destroy(c.pending);
-    for bytes in c.writes {
-        g_bytes_unref(bytes);
-    }
-    lsp_reader_free(c.reader);
-    g_object_unref(c.cancellable);
-}

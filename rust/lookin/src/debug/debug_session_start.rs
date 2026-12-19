@@ -6,32 +6,27 @@ use super::*;
 
 // --- Starting ---
 
-pub(super) unsafe extern "C" fn on_breakpoints_set(_c: *mut DapClient, msg: *const DapMessage, data: *mut c_void) {
-    let r = data as *mut Req;
+pub(super) unsafe fn on_breakpoints_set(msg: Option<&DapMessage>, r: *mut Req) {
     if !req_current(r) {
         return;
     }
     let s = (*r).s;
     let path = (*r).data as *const c_char;
-    if msg.is_null() || (*msg).success == FALSE {
+    if !msg.is_some_and(|m| m.success) {
         report_failure(s, msg, tr_static("The breakpoints could not be set"));
         return;
     }
-    let mut lines: *mut GArray = null_mut();
-    let verified = dap_parse_breakpoints((*msg).body, &mut lines);
-    let flags = array_items::<Gboolean>(verified);
+    let flags = dap_parse_breakpoints(msg.and_then(|m| m.body()));
     let mut k = 0usize;
     for &bp in &(*s).breakpoints {
         if libc::strcmp((*bp).path, path) != 0 {
             continue;
         }
-        if k < flags.len() {
-            (*bp).verified = flags[k] != FALSE;
+        if let Some(&(verified, _)) = flags.get(k) {
+            (*bp).verified = verified;
         }
         k += 1;
     }
-    gffi::g_array_unref(verified.cast());
-    gffi::g_array_unref(lines.cast());
     diff_gutter_queue_draw_all();
 }
 
@@ -44,16 +39,16 @@ pub(super) unsafe fn send_breakpoints(s: S, path: *const c_char) {
         lines.push(line_of(bp));
         (*bp).verified = false;
     }
-    request(s, c"setBreakpoints", dap_args_set_breakpoints(path, lines.as_ptr(), null(), lines.len() as u32),
+    let p = String::from_utf8_lossy(crate::glib::cstr(path).unwrap_or_default()).into_owned();
+    request(s, "setBreakpoints", Some(dap_args_set_breakpoints(&p, &lines, &[])),
             on_breakpoints_set, gffi::g_strdup(path).cast(), Some(free_g));
 }
 
-pub(super) unsafe extern "C" fn on_configured(_c: *mut DapClient, msg: *const DapMessage, data: *mut c_void) {
-    let r = data as *mut Req;
+pub(super) unsafe fn on_configured(msg: Option<&DapMessage>, r: *mut Req) {
     if !req_current(r) {
         return;
     }
-    if msg.is_null() || (*msg).success == FALSE {
+    if !msg.is_some_and(|m| m.success) {
         report_failure((*r).s, msg, tr_static("The debug adapter refused the configuration"));
     }
 }
@@ -69,8 +64,8 @@ pub(super) unsafe fn configure(s: S) {
             send_breakpoints(s, (*bp).path);
         }
     }
-    if (*s).caps.configuration_done != FALSE {
-        request(s, c"configurationDone", null_mut(), on_configured, null_mut(), None);
+    if (*s).caps.configuration_done {
+        request(s, "configurationDone", None, on_configured, null_mut(), None);
     }
     if (*s).state == DEBUG_STATE_STARTING {
         set_state(s, DEBUG_STATE_RUNNING, (*s).program);
@@ -81,131 +76,142 @@ pub(super) fn is(ev: &[u8], name: &[u8]) -> bool {
     ev == name
 }
 
-pub(super) unsafe extern "C" fn on_event(c: *mut DapClient, msg: *const DapMessage, data: *mut c_void) {
-    let s = data as S;
-    if (*s).client != c {
-        return;
-    }
-    let ev = if (*msg).event.is_null() { &b""[..] } else { CStr::from_ptr((*msg).event).to_bytes() };
-    if is(ev, b"initialized") {
-        configure(s);
-    } else if is(ev, b"stopped") {
-        on_stopped(s, (*msg).body);
-    } else if is(ev, b"continued") {
-        if (*s).state == DEBUG_STATE_STOPPED {
-            set_state(s, DEBUG_STATE_RUNNING, (*s).program);
-            clear_current(s);
+/// An event of the session's adapter (the session outlives its client)
+pub(super) fn on_event(s: S, c: &DapClient, msg: &DapMessage) {
+    // SAFETY: the session of the client, alive while it runs
+    unsafe {
+        if !(*s).client.as_ref().is_some_and(|own| own.is(c)) {
+            return;
         }
-    } else if is(ev, b"output") {
-        let mut category: *mut c_char = null_mut();
-        let text = dap_parse_output((*msg).body, &mut category);
-        if !text.is_null() && gffi::g_strcmp0(category, c"telemetry".as_ptr()) != 0 {
-            let kind = if gffi::g_strcmp0(category, c"stderr".as_ptr()) == 0 {
-                DEBUG_OUT_ERROR
-            } else if gffi::g_strcmp0(category, c"console".as_ptr()) == 0
-                || gffi::g_strcmp0(category, c"important".as_ptr()) == 0
-            {
-                DEBUG_OUT_INFO
-            } else {
-                DEBUG_OUT_PROGRAM
-            };
-            debug_tab_append((*s).app, text, kind);
-        }
-        gffi::g_free(text.cast());
-        gffi::g_free(category.cast());
-    } else if is(ev, b"exited") {
-        let format = tr("The program exited with code %d\n");
-        let text = gffi::g_strdup_printf(format.as_ptr(), dap_parse_exited((*msg).body));
-        debug_tab_append((*s).app, text, DEBUG_OUT_INFO);
-        gffi::g_free(text.cast());
-    } else if is(ev, b"breakpoint") {
-        // A breakpoint resolved later (GDB: once the program's symbols load)
-        let mut verified: Gboolean = FALSE;
-        let mut line: c_int = 0;
-        let mut path: *mut c_char = null_mut();
-        if dap_parse_breakpoint_event((*msg).body, &mut verified, &mut line, &mut path) != FALSE && !path.is_null()
-            && line > 0
-        {
-            let canon = gffi::g_canonicalize_filename(path, null());
-            for &bp in &(*s).breakpoints {
-                if libc::strcmp((*bp).path, canon) == 0 && line_of(bp) == line {
-                    (*bp).verified = verified != FALSE;
+        let ev = msg.event.as_deref().unwrap_or("").as_bytes();
+        if is(ev, b"initialized") {
+            configure(s);
+        } else if is(ev, b"stopped") {
+            on_stopped(s, msg.body());
+        } else if is(ev, b"continued") {
+            if (*s).state == DEBUG_STATE_STOPPED {
+                set_state(s, DEBUG_STATE_RUNNING, (*s).program);
+                clear_current(s);
+            }
+        } else if is(ev, b"output") {
+            let (text, category) = dap_parse_output(msg.body());
+            let category = category.as_deref();
+            if let Some(text) = text.filter(|_| category != Some("telemetry")) {
+                let kind = match category {
+                    Some("stderr") => DEBUG_OUT_ERROR,
+                    Some("console" | "important") => DEBUG_OUT_INFO,
+                    _ => DEBUG_OUT_PROGRAM,
+                };
+                let text = crate::glib::cstring(text.as_bytes());
+                debug_tab_append((*s).app, text.as_ptr(), kind);
+            }
+        } else if is(ev, b"exited") {
+            let format = tr("The program exited with code %d\n");
+            let text = gffi::g_strdup_printf(format.as_ptr(), dap_parse_exited(msg.body()));
+            debug_tab_append((*s).app, text, DEBUG_OUT_INFO);
+            gffi::g_free(text.cast());
+        } else if is(ev, b"breakpoint") {
+            // A breakpoint resolved later (GDB: once the program's symbols load)
+            if let Some(ev) = dap_parse_breakpoint_event(msg.body()).filter(|e| e.line > 0) {
+                if let Some(path) = &ev.path {
+                    let path = crate::glib::cstring(path.as_bytes());
+                    let canon = gffi::g_canonicalize_filename(path.as_ptr(), null());
+                    for &bp in &(*s).breakpoints {
+                        if libc::strcmp((*bp).path, canon) == 0 && line_of(bp) == ev.line {
+                            (*bp).verified = ev.verified;
+                        }
+                    }
+                    gffi::g_free(canon.cast());
+                    diff_gutter_queue_draw_all();
                 }
             }
-            gffi::g_free(canon.cast());
-            diff_gutter_queue_draw_all();
+        } else if is(ev, b"terminated") {
+            end_session(s, tr_static("The debug session ended"));
         }
-        gffi::g_free(path.cast());
-    } else if is(ev, b"terminated") {
-        end_session(s, tr_static("The debug session ended"));
     }
 }
 
-pub(super) unsafe extern "C" fn on_error_text(c: *mut DapClient, text: *const c_char, data: *mut c_void) {
-    let s = data as S;
-    if (*s).client == c {
-        debug_tab_append((*s).app, text, DEBUG_OUT_ERROR);
+pub(super) fn on_error_text(s: S, c: &DapClient, text: &str) {
+    // SAFETY: as on_event()
+    unsafe {
+        if (*s).client.as_ref().is_some_and(|own| own.is(c)) {
+            let text = crate::glib::cstring(text.as_bytes());
+            debug_tab_append((*s).app, text.as_ptr(), DEBUG_OUT_ERROR);
+        }
     }
 }
 
-pub(super) unsafe extern "C" fn on_gone(c: *mut DapClient, data: *mut c_void) {
-    let s = data as S;
-    if (*s).client == c {
-        end_session(s, tr_static("The debug adapter ended"));
+pub(super) fn on_gone(s: S, c: &DapClient) {
+    // SAFETY: as on_event()
+    unsafe {
+        if (*s).client.as_ref().is_some_and(|own| own.is(c)) {
+            end_session(s, tr_static("The debug adapter ended"));
+        }
     }
 }
 
-pub(super) unsafe extern "C" fn on_launched(_c: *mut DapClient, msg: *const DapMessage, data: *mut c_void) {
-    let r = data as *mut Req;
+pub(super) unsafe fn on_launched(msg: Option<&DapMessage>, r: *mut Req) {
     if !req_current(r) {
         return;
     }
-    if msg.is_null() || (*msg).success == FALSE {
+    if !msg.is_some_and(|m| m.success) {
         report_failure((*r).s, msg, tr_static("The program could not be started"));
         debug_stop((*(*r).s).app);
     }
 }
 
-pub(super) unsafe extern "C" fn on_initialized(_c: *mut DapClient, msg: *const DapMessage, data: *mut c_void) {
-    let r = data as *mut Req;
+pub(super) unsafe fn on_initialized(msg: Option<&DapMessage>, r: *mut Req) {
     if !req_current(r) {
         return;
     }
     let s = (*r).s;
-    if msg.is_null() || (*msg).success == FALSE {
+    if !msg.is_some_and(|m| m.success) {
         report_failure(s, msg, tr_static("The debug adapter did not start"));
         debug_stop((*s).app);
         return;
     }
-    dap_parse_capabilities((*msg).body, &mut (*s).caps);
-    request(s, c"launch", gffi::g_strdup((*s).launch_args), on_launched, null_mut(), None);
+    (*s).caps = dap_parse_capabilities(msg.and_then(|m| m.body()));
+    let args = crate::glib::cstr((*s).launch_args).map(|a| String::from_utf8_lossy(a).into_owned());
+    request(s, "launch", args, on_launched, null_mut(), None);
 }
 
 /// Start the adapter of the session's argv with its launch arguments
 pub(super) unsafe fn launch(s: S) {
     debug_tab_show((*s).app, TRUE);
     debug_tab_clear((*s).app);
-    let mut err: *mut gffi::GError = null_mut();
     (*s).generation = (*s).generation.wrapping_add(1);
-    (*s).client = dap_client_new((*s).adapter_argv, (*s).cwd, Some(on_event), Some(on_error_text), Some(on_gone),
-                                 s.cast(), (&mut err as *mut *mut gffi::GError).cast());
-    if (*s).client.is_null() {
-        let format = tr("%s could not start: %s\n");
-        let text = gffi::g_strdup_printf(format.as_ptr(), (*s).adapter_name, (*err).message);
-        debug_tab_append((*s).app, text, DEBUG_OUT_ERROR);
-        gffi::g_free(text.cast());
-        gffi::g_error_free(err);
-        set_state(s, DEBUG_STATE_IDLE, null());
-        return;
+    let mut argv: Vec<&std::ffi::OsStr> = Vec::new();
+    let mut p = (*s).adapter_argv as *const *mut c_char;
+    while !p.is_null() && !(*p).is_null() {
+        argv.push(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(CStr::from_ptr(*p).to_bytes()));
+        p = p.add(1);
     }
-    (*s).caps = std::mem::zeroed();
+    let cwd = crate::glib::cstr((*s).cwd).map(|c| std::path::Path::new(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(c)));
+    let started = dap_client_new(&argv, cwd,
+                                 Some(Box::new(move |c: &DapClient, msg: &DapMessage| on_event(s, c, msg))),
+                                 Some(Box::new(move |c: &DapClient, text: &str| on_error_text(s, c, text))),
+                                 Some(Box::new(move |c: &DapClient| on_gone(s, c))));
+    match started {
+        Ok(c) => (*s).client = Some(c),
+        Err(err) => {
+            let format = tr("%s could not start: %s\n");
+            let message = crate::glib::cstring(err.message().as_bytes());
+            let text = gffi::g_strdup_printf(format.as_ptr(), (*s).adapter_name, message.as_ptr());
+            debug_tab_append((*s).app, text, DEBUG_OUT_ERROR);
+            gffi::g_free(text.cast());
+            set_state(s, DEBUG_STATE_IDLE, null());
+            return;
+        }
+    }
+    (*s).caps = DapCapabilities::default();
     (*s).thread_id = 0;
     let format = tr("Debugging %s with %s\n");
     let text = gffi::g_strdup_printf(format.as_ptr(), (*s).program, (*s).adapter_name);
     debug_tab_append((*s).app, text, DEBUG_OUT_INFO);
     gffi::g_free(text.cast());
     set_state(s, DEBUG_STATE_STARTING, (*s).program);
-    request(s, c"initialize", dap_args_initialize((*s).adapter_name), on_initialized, null_mut(), None);
+    let name = String::from_utf8_lossy(crate::glib::cstr((*s).adapter_name).unwrap_or_default()).into_owned();
+    request(s, "initialize", Some(dap_args_initialize(&name)), on_initialized, null_mut(), None);
 }
 
 /// A file of the configuration folder. Caller frees.

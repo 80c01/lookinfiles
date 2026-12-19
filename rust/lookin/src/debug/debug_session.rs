@@ -21,14 +21,13 @@ use crate::code::code_index::code_index_project_root;
 use crate::core::app_events::app_notice;
 use crate::core::app_types::{AppData, EditorTab};
 use crate::core::vfs::vfs_is_remote;
-use crate::debug::dap_client::{dap_client_free, dap_client_new, dap_client_request, DapClient, DapResponseFunc};
+use crate::debug::dap_client::{dap_client_new, dap_client_request, DapClient};
 use crate::debug::dap_protocol::{dap_args_disconnect, dap_args_evaluate, dap_args_initialize, dap_args_scopes,
                                  dap_args_set_breakpoints, dap_args_stack_trace, dap_args_thread, dap_args_variables,
                                  dap_parse_breakpoint_event, dap_parse_breakpoints, dap_parse_capabilities,
                                  dap_parse_evaluate, dap_parse_exited, dap_parse_output, dap_parse_scopes,
                                  dap_parse_stack, dap_parse_stopped, dap_parse_threads, dap_parse_variables,
-                                 dap_stopped_clear, DapCapabilities, DapFrame, DapMessage, DapScope, DapStopped,
-                                 DapThread, DapVariable};
+                                 dap_path_basename, DapCapabilities, DapFrame, DapMessage};
 use crate::debug::debug_config::{debug_config_merge_env, debug_config_path, debug_config_split_args,
                                  debug_config_split_env, debug_config_store_free, debug_config_store_get,
                                  debug_config_store_new, debug_config_store_save, DebugConfig, DebugConfigStore};
@@ -44,7 +43,7 @@ use crate::debug::debug_tab::{debug_tab_append, debug_tab_clear, debug_tab_reope
                               DEBUG_OUT_INFO, DEBUG_OUT_PROGRAM, DEBUG_OUT_RESULT, DEBUG_STATE_IDLE,
                               DEBUG_STATE_RUNNING, DEBUG_STATE_STARTING, DEBUG_STATE_STOPPED};
 use crate::gettext::{tr, tr_static};
-use crate::glib::{array_items, ptr_array_items, GArray, GPtrArray};
+use crate::glib::ptr_array_items;
 use crate::jupyter::ipynb_python;
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use crate::widgets::dialog::{app_dialog_add_button, app_dialog_destroy, app_dialog_get_content_area,
@@ -75,7 +74,6 @@ use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 const FILE_TEST_IS_REGULAR: gffi::GFileTest = gffi::G_FILE_TEST_IS_REGULAR;
 const FILE_TEST_IS_DIR: gffi::GFileTest = gffi::G_FILE_TEST_IS_DIR;
 const FILE_TEST_IS_EXECUTABLE: gffi::GFileTest = gffi::G_FILE_TEST_IS_EXECUTABLE;
-const FILE_TEST_EXISTS: gffi::GFileTest = gffi::G_FILE_TEST_EXISTS;
 
 #[path = "debug_session_start.rs"]
 mod start;
@@ -104,7 +102,7 @@ struct DebugSession {
     pending_adapter: c_int,
     pending_ask: bool,
     // The session
-    client: *mut DapClient,
+    client: Option<DapClient>,
     generation: c_uint, // bumped at each start and end: older answers dropped
     state: c_int,
     adapter: c_int,
@@ -117,7 +115,7 @@ struct DebugSession {
     restart: bool, // start again once ended
     stop_timeout: c_uint,
     thread_id: i64,
-    frames: *mut GPtrArray, // DapFrame* of the last stop
+    frames: Vec<DapFrame>, // of the last stop
     frame: c_uint,          // the frame shown
     cur_buffer: *mut gtk::GtkTextBuffer, // weak: where the current line is shown
     cur_line: c_int,        // 1-based, 0: none
@@ -285,14 +283,14 @@ unsafe fn toggle_at(s: S, path: *const c_char, buffer: *mut gtk::GtkTextBuffer, 
             line,
             buffer: null_mut(),
             mark: null_mut(),
-            verified: (*s).client.is_null(),
+            verified: (*s).client.is_none(),
         }));
         if !buffer.is_null() {
             place_mark(bp, buffer);
         }
         (*s).breakpoints.push(bp);
     }
-    if !(*s).client.is_null() {
+    if !(*s).client.is_none() {
         send_breakpoints(s, canon);
     }
     diff_gutter_queue_draw_all();
@@ -387,14 +385,35 @@ unsafe extern "C" fn req_free(p: *mut c_void) {
 }
 
 unsafe fn req_current(r: *const Req) -> bool {
-    !(*(*r).s).client.is_null() && (*r).generation == (*(*r).s).generation
+    (*(*r).s).client.is_some() && (*r).generation == (*(*r).s).generation
 }
 
-unsafe fn request(s: S, command: &CStr, args: *mut c_char, func: DapResponseFunc, data: *mut c_void,
+/// A request's answer handler: the answer (None: the adapter went), its Req
+type Answer = unsafe fn(Option<&DapMessage>, *mut Req);
+
+unsafe fn request(s: S, command: &str, args: Option<String>, func: Answer, data: *mut c_void,
                   destroy: Option<unsafe extern "C" fn(*mut c_void)>) {
+    let Some(client) = &(*s).client else {
+        if let Some(destroy) = destroy.filter(|_| !data.is_null()) {
+            destroy(data);
+        }
+        return;
+    };
     let r = Box::into_raw(Box::new(Req { s, generation: (*s).generation, data, destroy }));
-    dap_client_request((*s).client, command.as_ptr(), args, Some(func), r.cast(), Some(req_free));
-    gffi::g_free(args.cast());
+    struct Owned(*mut Req);
+    impl Drop for Owned {
+        fn drop(&mut self) {
+            // SAFETY: the Req of this request, freed once
+            unsafe { req_free(self.0.cast()) };
+        }
+    }
+    let owned = Owned(r);
+    dap_client_request(client, command, args.as_deref(),
+                       Some(Box::new(move |_c: &DapClient, msg: Option<&DapMessage>| {
+                           let owned = owned; // the whole guard, not its field
+                           // SAFETY: the Req lives until owned goes (after the call)
+                           unsafe { func(msg, owned.0) };
+                       })));
 }
 
 unsafe extern "C" fn free_g(p: *mut c_void) {
@@ -410,11 +429,12 @@ unsafe fn set_state(s: S, state: c_int, text: *const c_char) {
     debug_tab_set_state((*s).app, state, text);
 }
 
-unsafe fn report_failure(s: S, msg: *const DapMessage, what: *const c_char) {
-    let why = if msg.is_null() {
+unsafe fn report_failure(s: S, msg: Option<&DapMessage>, what: *const c_char) {
+    let message = msg.and_then(|m| m.message.as_deref()).filter(|m| !m.is_empty()).map(|m| crate::glib::cstring(m.as_bytes()));
+    let why = if msg.is_none() {
         tr_static("the debug adapter ended")
-    } else if !(*msg).message.is_null() && *(*msg).message != 0 {
-        (*msg).message as *const c_char
+    } else if let Some(m) = &message {
+        m.as_ptr()
     } else {
         tr_static("failed")
     };
@@ -425,27 +445,16 @@ unsafe fn report_failure(s: S, msg: *const DapMessage, what: *const c_char) {
 
 // --- Ending ---
 
-unsafe extern "C" fn free_client_idle(data: *mut c_void) -> Gboolean {
-    dap_client_free(data.cast());
-    gffi::G_SOURCE_REMOVE
-}
-
 unsafe fn end_session(s: S, why: *const c_char) {
-    if (*s).client.is_null() {
-        return;
-    }
+    let Some(client) = (*s).client.take() else { return };
     (*s).generation = (*s).generation.wrapping_add(1);
-    gffi::g_idle_add(Some(free_client_idle), (*s).client.cast()); // never from its own callback
-    (*s).client = null_mut();
+    gtk4::glib::idle_add_local_once(move || drop(client)); // never from its own callback
     if (*s).stop_timeout != 0 {
         gffi::g_source_remove((*s).stop_timeout);
         (*s).stop_timeout = 0;
     }
     clear_current(s);
-    if !(*s).frames.is_null() {
-        gffi::g_ptr_array_unref((*s).frames.cast());
-        (*s).frames = null_mut();
-    }
+    (*s).frames.clear();
     (*s).thread_id = 0;
     for &bp in &(*s).breakpoints {
         (*bp).verified = true;
@@ -470,8 +479,7 @@ unsafe extern "C" fn on_stop_timeout(data: *mut c_void) -> Gboolean {
     gffi::G_SOURCE_REMOVE
 }
 
-unsafe extern "C" fn on_disconnected(_c: *mut DapClient, _msg: *const DapMessage, data: *mut c_void) {
-    let r = data as *mut Req;
+unsafe fn on_disconnected(_msg: Option<&DapMessage>, r: *mut Req) {
     if req_current(r) {
         end_session((*r).s, tr_static("The debug session ended"));
     }
@@ -481,10 +489,10 @@ unsafe extern "C" fn on_disconnected(_c: *mut DapClient, _msg: *const DapMessage
 /// `app` is NULL or the application's data.
 pub unsafe extern "C" fn debug_stop(app: *mut AppData) {
     let s = session_of(app);
-    if s.is_null() || (*s).client.is_null() {
+    if s.is_null() || (*s).client.is_none() {
         return;
     }
-    request(s, c"disconnect", dap_args_disconnect(TRUE), on_disconnected, null_mut(), None);
+    request(s, "disconnect", Some(dap_args_disconnect(true)), on_disconnected, null_mut(), None);
     if (*s).stop_timeout == 0 {
         (*s).stop_timeout = gffi::g_timeout_add(STOP_WAIT_MS, Some(on_stop_timeout), s.cast());
     }
@@ -492,77 +500,70 @@ pub unsafe extern "C" fn debug_stop(app: *mut AppData) {
 
 // --- Stops: frames, scopes, variables ---
 
-unsafe extern "C" fn on_variables(_c: *mut DapClient, msg: *const DapMessage, data: *mut c_void) {
-    let r = data as *mut Req;
+unsafe fn on_variables(msg: Option<&DapMessage>, r: *mut Req) {
     if !req_current(r) {
         return;
     }
     let store = (*r).data as *mut gio::GListStore;
-    let ok = !msg.is_null() && (*msg).success != FALSE;
-    let vars = if ok { dap_parse_variables((*msg).body) } else { null_mut() };
-    for &v in ptr_array_items::<DapVariable>(vars) {
-        let item = debug_var_new((*v).name, (*v).value, (*v).kind, (*v).reference);
+    let ok = msg.is_some_and(|m| m.success);
+    let vars = if ok { msg.and_then(|m| dap_parse_variables(m.body())).unwrap_or_default() } else { Vec::new() };
+    for v in &vars {
+        let (name, value) = (crate::glib::cstring(v.name.as_bytes()), crate::glib::cstring(v.value.as_bytes()));
+        let kind = v.kind.as_ref().map(|k| crate::glib::cstring(k.as_bytes()));
+        let item = debug_var_new(name.as_ptr(), value.as_ptr(), kind.as_ref().map_or(null(), |k| k.as_ptr()), v.reference);
         gio::g_list_store_append(store, item.cast());
         gobject::g_object_unref(item.cast());
     }
-    if vars.is_null() || (*vars).len == 0 {
-        let text = if !msg.is_null() && (*msg).success == FALSE { tr_static("(not available)") } else { tr_static("(empty)") };
+    if vars.is_empty() {
+        let text = if msg.is_some_and(|m| !m.success) { tr_static("(not available)") } else { tr_static("(empty)") };
         let none = debug_var_new(text, null(), null(), 0);
         gio::g_list_store_append(store, none.cast());
         gobject::g_object_unref(none.cast());
-    }
-    if !vars.is_null() {
-        gffi::g_ptr_array_unref(vars.cast());
     }
 }
 
 unsafe extern "C" fn fetch(app: *mut AppData, reference: i64, store: *mut gio::GListStore) {
     let s = session_of(app);
-    if s.is_null() || (*s).client.is_null() || (*s).state != DEBUG_STATE_STOPPED {
+    if s.is_null() || (*s).client.is_none() || (*s).state != DEBUG_STATE_STOPPED {
         return;
     }
     let data = gobject::g_object_ref(store.cast());
-    request(s, c"variables", dap_args_variables(reference), on_variables, data.cast(), Some(unref_object));
+    request(s, "variables", Some(dap_args_variables(reference)), on_variables, data.cast(), Some(unref_object));
 }
 
-unsafe extern "C" fn on_scopes(_c: *mut DapClient, msg: *const DapMessage, data: *mut c_void) {
-    let r = data as *mut Req;
+unsafe fn on_scopes(msg: Option<&DapMessage>, r: *mut Req) {
     if !req_current(r) {
         return;
     }
-    let scopes = if !msg.is_null() && (*msg).success != FALSE { dap_parse_scopes((*msg).body) } else { null_mut() };
+    let scopes = msg.filter(|m| m.success).and_then(|m| dap_parse_scopes(m.body())).unwrap_or_default();
     let store = gio::g_list_store_new(debug_var_get_type());
-    for &sc in ptr_array_items::<DapScope>(scopes) {
-        let item = debug_var_new((*sc).name, null(), null(), (*sc).reference);
-        debug_var_set_unfold(item,
-                             ((*sc).expensive == FALSE && gffi::g_ascii_strcasecmp((*sc).name, c"registers".as_ptr()) != 0)
-                                 as Gboolean);
+    for sc in &scopes {
+        let name = crate::glib::cstring(sc.name.as_bytes());
+        let item = debug_var_new(name.as_ptr(), null(), null(), sc.reference);
+        debug_var_set_unfold(item, (!sc.expensive && !sc.name.eq_ignore_ascii_case("registers")) as Gboolean);
         gio::g_list_store_append(store, item.cast());
         gobject::g_object_unref(item.cast());
-    }
-    if !scopes.is_null() {
-        gffi::g_ptr_array_unref(scopes.cast());
     }
     debug_tab_set_scopes((*(*r).s).app, store);
 }
 
-unsafe fn frame_at(s: S, index: c_uint) -> *mut DapFrame {
-    *(*(*s).frames).pdata.add(index as usize) as *mut DapFrame
+/// A frame's file when it has one that exists
+fn frame_file(f: &DapFrame) -> Option<&str> {
+    f.path.as_deref().filter(|p| std::path::Path::new(p).exists())
 }
 
 unsafe fn show_frame(s: S, index: c_uint) {
-    if (*s).frames.is_null() || index >= (*(*s).frames).len {
-        return;
-    }
+    let Some(f) = (*s).frames.get(index as usize).cloned() else { return };
     (*s).frame = index;
-    let f = frame_at(s, index);
-    if !(*f).path.is_null() && (*f).line > 0 && gffi::g_file_test((*f).path, FILE_TEST_EXISTS) != FALSE {
-        let tab = editor_open_at((*s).app, (*f).path, (*f).line - 1, 0);
-        show_current(s, tab, (*f).line);
-    } else {
-        clear_current(s);
+    match frame_file(&f).filter(|_| f.line > 0) {
+        Some(path) => {
+            let path = crate::glib::cstring(path.as_bytes());
+            let tab = editor_open_at((*s).app, path.as_ptr(), f.line - 1, 0);
+            show_current(s, tab, f.line);
+        }
+        None => clear_current(s),
     }
-    request(s, c"scopes", dap_args_scopes((*f).id), on_scopes, null_mut(), None);
+    request(s, "scopes", Some(dap_args_scopes(f.id)), on_scopes, null_mut(), None);
 }
 
 unsafe extern "C" fn select_frame(app: *mut AppData, index: c_uint) {
@@ -573,160 +574,138 @@ unsafe extern "C" fn select_frame(app: *mut AppData, index: c_uint) {
 }
 
 /// "name  file:line", or the name for a frame without a source (caller frees)
-unsafe fn frame_text(f: *const DapFrame) -> *mut c_char {
-    let base = if (*f).path.is_null() { null_mut() } else { gffi::g_path_get_basename((*f).path) };
-    let text = if base.is_null() {
-        gffi::g_strdup((*f).name)
-    } else {
-        gffi::g_strdup_printf(c"%s  %s:%d".as_ptr(), (*f).name, base, (*f).line)
-    };
-    gffi::g_free(base.cast());
-    text
+fn frame_text(f: &DapFrame) -> String {
+    match &f.path {
+        None => f.name.clone(),
+        Some(path) => {
+            format!("{}  {}:{}", f.name, dap_path_basename(path), f.line)
+        }
+    }
 }
 
-unsafe extern "C" fn on_stack(_c: *mut DapClient, msg: *const DapMessage, data: *mut c_void) {
-    let r = data as *mut Req;
+unsafe fn on_stack(msg: Option<&DapMessage>, r: *mut Req) {
     if !req_current(r) {
         return;
     }
     let s = (*r).s;
-    if !(*s).frames.is_null() {
-        gffi::g_ptr_array_unref((*s).frames.cast());
-    }
-    (*s).frames = if !msg.is_null() && (*msg).success != FALSE { dap_parse_stack((*msg).body) } else { null_mut() };
-    if (*s).frames.is_null() || (*(*s).frames).len == 0 {
+    (*s).frames = msg.filter(|m| m.success).and_then(|m| dap_parse_stack(m.body())).unwrap_or_default();
+    if (*s).frames.is_empty() {
         report_failure(s, msg, tr_static("The call stack could not be read"));
         debug_tab_set_frames((*s).app, null(), 0);
         return;
     }
-    let mut rows: Vec<*mut c_char> = Vec::new();
+    let mut rows: Vec<std::ffi::CString> = Vec::new();
     let mut first_source = c_uint::MAX; // the first frame with a source shown (not a library)
-    for (i, &f) in ptr_array_items::<DapFrame>((*s).frames).iter().enumerate() {
-        rows.push(frame_text(f));
-        if first_source == c_uint::MAX && !(*f).path.is_null() && gffi::g_file_test((*f).path, FILE_TEST_EXISTS) != FALSE {
+    for (i, f) in (*s).frames.iter().enumerate() {
+        rows.push(crate::glib::cstring(frame_text(f).as_bytes()));
+        if first_source == c_uint::MAX && frame_file(f).is_some() {
             first_source = i as c_uint;
         }
     }
-    rows.push(null_mut());
+    let mut ptrs: Vec<*const c_char> = rows.iter().map(|r| r.as_ptr()).collect();
+    ptrs.push(null());
     let shown = if first_source != c_uint::MAX { first_source } else { 0 };
-    debug_tab_set_frames((*s).app, rows.as_ptr() as *const *const c_char, shown);
-    for &row in &rows {
-        gffi::g_free(row.cast());
-    }
+    debug_tab_set_frames((*s).app, ptrs.as_ptr(), shown);
     show_frame(s, shown);
-    let f = frame_at(s, shown);
-    let where_ = frame_text(f);
-    let reason = if (*r).data.is_null() {
-        gffi::g_strdup(where_)
-    } else {
-        gffi::g_strdup_printf(c"%s (%s)".as_ptr(), where_, (*r).data as *const c_char)
+    let where_ = (*s).frames.get(shown as usize).map(frame_text).unwrap_or_default();
+    let reason = match crate::glib::cstr((*r).data as *const c_char) {
+        None => where_,
+        Some(why) => format!("{where_} ({})", String::from_utf8_lossy(why)),
     };
-    set_state(s, DEBUG_STATE_STOPPED, reason);
-    gffi::g_free(reason.cast());
-    gffi::g_free(where_.cast());
+    let reason = crate::glib::cstring(reason.as_bytes());
+    set_state(s, DEBUG_STATE_STOPPED, reason.as_ptr());
 }
 
 unsafe fn ask_stack(s: S, reason: *const c_char) {
-    request(s, c"stackTrace", dap_args_stack_trace((*s).thread_id, 64), on_stack, gffi::g_strdup(reason).cast(),
+    request(s, "stackTrace", Some(dap_args_stack_trace((*s).thread_id, 64)), on_stack, gffi::g_strdup(reason).cast(),
             Some(free_g));
 }
 
-unsafe extern "C" fn on_threads(_c: *mut DapClient, msg: *const DapMessage, data: *mut c_void) {
-    let r = data as *mut Req;
+unsafe fn on_threads(msg: Option<&DapMessage>, r: *mut Req) {
     if !req_current(r) {
         return;
     }
-    let threads = if !msg.is_null() && (*msg).success != FALSE { dap_parse_threads((*msg).body) } else { null_mut() };
-    if let Some(&first) = ptr_array_items::<DapThread>(threads).first() {
-        (*(*r).s).thread_id = (*first).id;
+    let threads = msg.filter(|m| m.success).and_then(|m| dap_parse_threads(m.body())).unwrap_or_default();
+    if let Some(first) = threads.first() {
+        (*(*r).s).thread_id = first.id;
         ask_stack((*r).s, (*r).data as *const c_char);
-    }
-    if !threads.is_null() {
-        gffi::g_ptr_array_unref(threads.cast());
     }
 }
 
-unsafe fn on_stopped(s: S, body: *const JsonValue) {
-    let mut st: DapStopped = std::mem::zeroed();
-    if dap_parse_stopped(body, &mut st) == FALSE {
-        return;
-    }
+unsafe fn on_stopped(s: S, body: Option<&JsonValue>) {
+    let Some(st) = dap_parse_stopped(body) else { return };
     (*s).state = DEBUG_STATE_STOPPED;
     debug_tab_reopen_closed((*s).app); // its tab back when it was closed
-    let reason = if st.text.is_null() { st.reason } else { st.text };
+    let reason = crate::glib::cstring(st.text.as_deref().unwrap_or(&st.reason).as_bytes());
     if st.thread_id > 0 {
         (*s).thread_id = st.thread_id;
-        ask_stack(s, reason);
+        ask_stack(s, reason.as_ptr());
     } else {
-        request(s, c"threads", null_mut(), on_threads, gffi::g_strdup(reason).cast(), Some(free_g));
+        request(s, "threads", None, on_threads, gffi::g_strdup(reason.as_ptr()).cast(), Some(free_g));
     }
-    dap_stopped_clear(&mut st);
 }
 
 // --- Running ---
 
-unsafe extern "C" fn on_resumed(_c: *mut DapClient, msg: *const DapMessage, data: *mut c_void) {
-    let r = data as *mut Req;
+unsafe fn on_resumed(msg: Option<&DapMessage>, r: *mut Req) {
     if !req_current(r) {
         return;
     }
-    if msg.is_null() || (*msg).success == FALSE {
+    if !msg.is_some_and(|m| m.success) {
         report_failure((*r).s, msg, tr_static("The program could not go on"));
     }
 }
 
-unsafe fn resume(s: S, command: &CStr) {
-    if (*s).client.is_null() || (*s).state != DEBUG_STATE_STOPPED {
+unsafe fn resume(s: S, command: &str) {
+    if (*s).client.is_none() || (*s).state != DEBUG_STATE_STOPPED {
         return;
     }
-    request(s, command, dap_args_thread((*s).thread_id), on_resumed, null_mut(), None);
+    request(s, command, Some(dap_args_thread((*s).thread_id)), on_resumed, null_mut(), None);
     set_state(s, DEBUG_STATE_RUNNING, (*s).program);
     clear_current(s);
     debug_tab_set_scopes((*s).app, null_mut());
 }
 
-unsafe extern "C" fn on_paused(c: *mut DapClient, msg: *const DapMessage, data: *mut c_void) {
-    on_resumed(c, msg, data);
+unsafe fn on_paused(msg: Option<&DapMessage>, r: *mut Req) {
+    on_resumed(msg, r);
 }
 
 unsafe fn pause_program(s: S) {
-    if (*s).client.is_null() || (*s).state != DEBUG_STATE_RUNNING {
+    if (*s).client.is_none() || (*s).state != DEBUG_STATE_RUNNING {
         return;
     }
     let thread = if (*s).thread_id > 0 { (*s).thread_id } else { 1 };
-    request(s, c"pause", dap_args_thread(thread), on_paused, null_mut(), None);
+    request(s, "pause", Some(dap_args_thread(thread)), on_paused, null_mut(), None);
 }
 
-unsafe extern "C" fn on_evaluated(_c: *mut DapClient, msg: *const DapMessage, data: *mut c_void) {
-    let r = data as *mut Req;
+unsafe fn on_evaluated(msg: Option<&DapMessage>, r: *mut Req) {
     if !req_current(r) {
         return;
     }
-    if msg.is_null() || (*msg).success == FALSE {
+    let Some(msg) = msg.filter(|m| m.success) else {
         report_failure((*r).s, msg, tr_static("Not evaluated"));
         return;
-    }
-    let result = dap_parse_evaluate((*msg).body, null_mut());
-    let line = gffi::g_strdup_printf(c"%s\n".as_ptr(), if result.is_null() { c"".as_ptr() } else { result });
-    debug_tab_append((*(*r).s).app, line, DEBUG_OUT_RESULT);
-    gffi::g_free(line.cast());
-    gffi::g_free(result.cast());
+    };
+    let (result, _) = dap_parse_evaluate(msg.body());
+    let line = crate::glib::cstring(format!("{}\n", result.unwrap_or_default()).as_bytes());
+    debug_tab_append((*(*r).s).app, line.as_ptr(), DEBUG_OUT_RESULT);
 }
 
 unsafe extern "C" fn evaluate(app: *mut AppData, expression: *const c_char) {
     let s = session_of(app);
-    if s.is_null() || (*s).client.is_null() {
+    if s.is_null() || (*s).client.is_none() {
         return;
     }
     let mut frame: i64 = -1;
-    if !(*s).frames.is_null() && (*s).frame < (*(*s).frames).len {
-        frame = (*frame_at(s, (*s).frame)).id;
+    if let Some(f) = (*s).frames.get((*s).frame as usize) {
+        frame = f.id;
     }
     // GDB runs a "repl" expression as one of its commands, lldb-dap tries it
     // as one first: an expression is asked for ("watch"); debugpy's "repl"
     // also runs statements
-    let context = if (*s).adapter == DEBUG_ADAPTER_DEBUGPY { c"repl" } else { c"watch" };
-    request(s, c"evaluate", dap_args_evaluate(expression, frame, context.as_ptr()), on_evaluated, null_mut(), None);
+    let context = if (*s).adapter == DEBUG_ADAPTER_DEBUGPY { "repl" } else { "watch" };
+    let expression = String::from_utf8_lossy(crate::glib::cstr(expression).unwrap_or_default()).into_owned();
+    request(s, "evaluate", Some(dap_args_evaluate(&expression, frame, Some(context))), on_evaluated, null_mut(), None);
 }
 
 /// Start debugging the program of tab's file; ask: choose its program again
@@ -735,10 +714,10 @@ unsafe fn start(app: *mut AppData, tab: *mut EditorTab, ask: bool) {
     if s.is_null() {
         return;
     }
-    if !(*s).client.is_null() {
+    if !(*s).client.is_none() {
         debug_tab_show(app, TRUE); // reopened when it was closed
         if (*s).state == DEBUG_STATE_STOPPED && !ask {
-            resume(s, c"continue");
+            resume(s, "continue");
         }
         return;
     }
@@ -810,11 +789,11 @@ unsafe extern "C" fn act(app: *mut AppData, action: c_int) {
     match action {
         DEBUG_ACT_CONTINUE => debug_start_or_continue(app, editor_current_tab(app)),
         DEBUG_ACT_PAUSE => pause_program(s),
-        DEBUG_ACT_STEP_OVER => resume(s, c"next"),
-        DEBUG_ACT_STEP_INTO => resume(s, c"stepIn"),
-        DEBUG_ACT_STEP_OUT => resume(s, c"stepOut"),
+        DEBUG_ACT_STEP_OVER => resume(s, "next"),
+        DEBUG_ACT_STEP_INTO => resume(s, "stepIn"),
+        DEBUG_ACT_STEP_OUT => resume(s, "stepOut"),
         DEBUG_ACT_RESTART => {
-            if !(*s).client.is_null() {
+            if !(*s).client.is_none() {
                 (*s).restart = true;
                 debug_stop(app);
             }
@@ -830,7 +809,7 @@ unsafe extern "C" fn act(app: *mut AppData, action: c_int) {
 /// `app` is NULL or the application's data.
 pub unsafe extern "C" fn debug_active(app: *mut AppData) -> Gboolean {
     let s = session_of(app);
-    (!s.is_null() && !(*s).client.is_null()) as Gboolean
+    (!s.is_null() && !(*s).client.is_none()) as Gboolean
 }
 
 const KEY_F5: c_uint = gtk4::gdk::ffi::GDK_KEY_F5 as c_uint;
@@ -869,7 +848,7 @@ pub unsafe extern "C" fn debug_handle_key(app: *mut AppData, tab: *mut EditorTab
             TRUE
         }
         KEY_F6 => {
-            if mods != 0 || (*s).client.is_null() {
+            if mods != 0 || (*s).client.is_none() {
                 return FALSE;
             }
             pause_program(s);
@@ -883,20 +862,20 @@ pub unsafe extern "C" fn debug_handle_key(app: *mut AppData, tab: *mut EditorTab
             TRUE
         }
         KEY_F10 => {
-            if mods != 0 || (*s).client.is_null() {
+            if mods != 0 || (*s).client.is_none() {
                 return FALSE;
             }
-            resume(s, c"next");
+            resume(s, "next");
             TRUE
         }
         KEY_F11 => {
-            if (*s).client.is_null() {
+            if (*s).client.is_none() {
                 return FALSE;
             }
             if mods == 0 {
-                resume(s, c"stepIn");
+                resume(s, "stepIn");
             } else if mods == SHIFT_MASK {
-                resume(s, c"stepOut");
+                resume(s, "stepOut");
             } else {
                 return FALSE;
             }
@@ -926,7 +905,7 @@ pub unsafe extern "C" fn debug_init(app: *mut AppData) {
         pending_root: null_mut(),
         pending_adapter: DEBUG_ADAPTER_NONE,
         pending_ask: false,
-        client: null_mut(),
+        client: None,
         generation: 0,
         state: DEBUG_STATE_IDLE,
         adapter: DEBUG_ADAPTER_NONE,
@@ -935,11 +914,11 @@ pub unsafe extern "C" fn debug_init(app: *mut AppData) {
         cwd: null_mut(),
         launch_args: null_mut(),
         program: null_mut(),
-        caps: std::mem::zeroed(),
+        caps: DapCapabilities::default(),
         restart: false,
         stop_timeout: 0,
         thread_id: 0,
-        frames: null_mut(),
+        frames: Vec::new(),
         frame: 0,
         cur_buffer: null_mut(),
         cur_line: 0,
@@ -962,19 +941,14 @@ pub unsafe extern "C" fn debug_free(app: *mut AppData) {
         return;
     }
     diff_gutter_set_mark_funcs(None, None, null_mut());
-    if !(*s).client.is_null() {
-        dap_client_free((*s).client); // closes its input: the adapter ends
-        (*s).client = null_mut();
-    }
+    drop((*s).client.take()); // closes its input: the adapter ends
     if (*s).stop_timeout != 0 {
         gffi::g_source_remove((*s).stop_timeout);
     }
     if !(*s).cur_buffer.is_null() {
         remove_weak((*s).cur_buffer, &mut (*s).cur_buffer);
     }
-    if !(*s).frames.is_null() {
-        gffi::g_ptr_array_unref((*s).frames.cast());
-    }
+    (*s).frames.clear();
     for bp in std::mem::take(&mut (*s).breakpoints) {
         breakpoint_free(bp);
     }

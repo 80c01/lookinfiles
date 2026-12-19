@@ -22,7 +22,6 @@ use crate::code::code_symbol::code_lang_from_name;
 extern "C" {
     fn g_filename_from_uri(uri: *const c_char, hostname: *mut *mut c_char, error: *mut *mut c_void) -> *mut c_char;
     fn g_path_get_basename(file_name: *const c_char) -> *mut c_char;
-    fn g_ascii_strtoll(nptr: *const c_char, endptr: *mut *mut c_char, base: u32) -> i64;
     fn g_utf8_get_char_validated(p: *const c_char, max_len: isize) -> u32;
 }
 
@@ -38,12 +37,17 @@ fn gstr(v: &[u8]) -> *mut c_char {
 
 // --- Framing ---
 
+/// body with its Content-Length header
+pub fn lsp_frame_bytes(body: &[u8]) -> Vec<u8> {
+    let mut msg = format!("Content-Length: {}\r\n\r\n", body.len()).into_bytes();
+    msg.extend_from_slice(body);
+    msg
+}
+
 /// # Safety
 /// `body` is a C string, `out_len` NULL or writable.
 pub unsafe extern "C" fn lsp_frame(body: *const c_char, out_len: *mut usize) -> *mut c_char {
-    let body = bytes(body);
-    let mut msg = format!("Content-Length: {}\r\n\r\n", body.len()).into_bytes();
-    msg.extend_from_slice(body);
+    let msg = lsp_frame_bytes(bytes(body));
     if !out_len.is_null() {
         *out_len = msg.len();
     }
@@ -56,7 +60,7 @@ pub struct LspReader {
 }
 
 pub extern "C" fn lsp_reader_new() -> *mut LspReader {
-    Box::into_raw(Box::new(LspReader { buf: Vec::new() }))
+    Box::into_raw(Box::new(LspReader::new()))
 }
 
 /// # Safety
@@ -81,36 +85,81 @@ fn until_nul(s: &[u8]) -> &[u8] {
     &s[..s.iter().position(|&c| c == 0).unwrap_or(s.len())]
 }
 
+impl LspReader {
+    pub fn new() -> LspReader {
+        LspReader { buf: Vec::new() }
+    }
+
+    /// Bytes read from the other side
+    pub fn feed(&mut self, data: &[u8]) {
+        self.buf.extend_from_slice(data);
+    }
+
+    /// The body of the next whole message (up to a NUL), and its length as
+    /// its header says; None until one is whole
+    pub fn next_message(&mut self) -> Option<(Vec<u8>, usize)> {
+        let buf = &mut self.buf;
+        loop {
+            let end = buf.windows(4).position(|w| w == b"\r\n\r\n")?;
+            let header_len = end + 4;
+            let mut body_len: i64 = -1;
+            for line in split_crlf(until_nul(&buf[..end])) {
+                if line.len() >= 15 && line[..15].eq_ignore_ascii_case(b"Content-Length:") {
+                    body_len = ascii_strtoll(&line[15..]);
+                }
+            }
+            if body_len < 0 {
+                // Broken header: drop it and look for the next message
+                buf.drain(..header_len);
+                continue;
+            }
+            let body_len = body_len as usize;
+            if buf.len() < header_len.saturating_add(body_len) {
+                return None;
+            }
+            let body = until_nul(&buf[header_len..header_len + body_len]).to_vec();
+            buf.drain(..header_len + body_len);
+            return Some((body, body_len));
+        }
+    }
+}
+
+impl Default for LspReader {
+    fn default() -> Self {
+        LspReader::new()
+    }
+}
+
+/// g_ascii_strtoll(s, NULL, 10): leading blanks, a sign, digits (clamped)
+fn ascii_strtoll(s: &[u8]) -> i64 {
+    let mut i = s.iter().take_while(|&&c| glib::c_isspace(c)).count();
+    let neg = match s.get(i) {
+        Some(b'-') => {
+            i += 1;
+            true
+        }
+        Some(b'+') => {
+            i += 1;
+            false
+        }
+        _ => false,
+    };
+    let mut v: i128 = 0;
+    for &c in s[i..].iter().take_while(|c| c.is_ascii_digit()) {
+        v = (v * 10 + (c - b'0') as i128).min(i64::MAX as i128 + 1);
+    }
+    let v = if neg { -v } else { v };
+    v.clamp(i64::MIN as i128, i64::MAX as i128) as i64
+}
+
 /// # Safety
 /// `reader` is a reader, `len` NULL or writable.
 pub unsafe extern "C" fn lsp_reader_next(reader: *mut LspReader, len: *mut usize) -> *mut c_char {
-    let buf = &mut (*reader).buf;
-    loop {
-        let Some(end) = buf.windows(4).position(|w| w == b"\r\n\r\n") else { return null_mut() };
-        let header_len = end + 4;
-        let mut body_len: i64 = -1;
-        for line in split_crlf(until_nul(&buf[..end])) {
-            if line.len() >= 15 && line[..15].eq_ignore_ascii_case(b"Content-Length:") {
-                let v = glib::cstring(&line[15..]);
-                body_len = g_ascii_strtoll(v.as_ptr(), null_mut(), 10);
-            }
-        }
-        if body_len < 0 {
-            // Broken header: drop it and look for the next message
-            buf.drain(..header_len);
-            continue;
-        }
-        let body_len = body_len as usize;
-        if buf.len() < header_len.saturating_add(body_len) {
-            return null_mut();
-        }
-        let body = gstr(until_nul(&buf[header_len..header_len + body_len]));
-        buf.drain(..header_len + body_len);
-        if !len.is_null() {
-            *len = body_len;
-        }
-        return body;
+    let Some((body, body_len)) = (*reader).next_message() else { return null_mut() };
+    if !len.is_null() {
+        *len = body_len;
     }
+    gstr(&body)
 }
 
 /// g_strsplit(s, "\r\n", -1)
