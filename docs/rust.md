@@ -107,6 +107,15 @@ lower case in `rust/lookin/Cargo.toml`, which brings its crates
 options found (`LOOKIN_HAVE`), and `build.rs` stops when the two disagree.
 These crates link the system's library (pkg-config), never a copy of
 their own: `rusqlite` (0.37, without default features, with `hooks`).
+`nix` (0.30, Unix only, the features named in Cargo.toml): the Unix system
+calls (pty, fork, signals, poll, termios, users, file systems) without
+`libc`'s raw pointers.
+
+Not taken: `zstd-sys` (it links libzstd statically whenever `libzstd.a`
+is installed: a copy of its own; parquet_codec keeps its two calls in a
+small wrapper) and `pcre2` (another engine than GRegex: the regular
+expressions stay GRegex, through the safe `glib::Regex` of the glib
+crate).
 
 They are not in git: `rust/Cargo.lock` pins each version and checksum, the
 build passes `--locked`, and cargo downloads them once into `~/.cargo`. The
