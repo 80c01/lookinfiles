@@ -48,8 +48,7 @@ impl Job {
     fn say(&self, text: &CStr) {
         if let Some(message) = self.message {
             if self.alive() {
-                // SAFETY: an open tab and a C string
-                unsafe { message(self.tab, text.as_ptr()) };
+                message(self.tab, &text);
             }
         }
     }
@@ -117,7 +116,7 @@ fn on_formatted(j: Job, answered: bool, edits: Option<&[LspTextEdit]>, utf8: boo
 ///
 /// # Safety
 /// `app` and `tab` are NULL or the application's data and one of its tabs.
-pub unsafe extern "C" fn code_actions_format(app: *mut AppData, tab: *mut EditorTab, whole: Gboolean,
+pub unsafe fn code_actions_format(app: *mut AppData, tab: *mut EditorTab, whole: Gboolean,
                                              message: CodeNavMessageFunc) {
     if app.is_null() || tab.is_null() || (*tab).buffer.is_null() {
         return;
@@ -135,7 +134,7 @@ pub unsafe extern "C" fn code_actions_format(app: *mut AppData, tab: *mut Editor
             } else {
                 cannot()
             };
-            message(tab, text.as_ptr());
+            message(tab, &text);
         }
         return;
     }
@@ -151,7 +150,7 @@ pub unsafe extern "C" fn code_actions_format(app: *mut AppData, tab: *mut Editor
     };
     if !sent {
         if let Some(message) = message {
-            message(tab, cannot().as_ptr());
+            message(tab, &cannot());
         }
     }
 }
@@ -322,14 +321,14 @@ fn show_menu(job: Job, utf8: bool, actions: Vec<LspCodeAction>) {
 ///
 /// # Safety
 /// `app` and `tab` are NULL or the application's data and one of its tabs.
-pub unsafe extern "C" fn code_actions_show(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) {
+pub unsafe fn code_actions_show(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) {
     if app.is_null() || tab.is_null() || (*tab).buffer.is_null() || (*tab).view.is_null() || (*tab).container.is_null() {
         return;
     }
     let cannot = || tr("Code actions require a running language server");
     if !code_intel_supports(app, tab, CODE_INTEL_CODE_ACTIONS) {
         if let Some(message) = message {
-            message(tab, cannot().as_ptr());
+            message(tab, &cannot());
         }
         return;
     }
@@ -347,7 +346,7 @@ pub unsafe extern "C" fn code_actions_show(app: *mut AppData, tab: *mut EditorTa
     });
     if !code_intel_code_actions(app, tab, s.line(), s.line_index(), e.line(), e.line_index(), answer) {
         if let Some(message) = message {
-            message(tab, cannot().as_ptr());
+            message(tab, &cannot());
         }
     }
 }

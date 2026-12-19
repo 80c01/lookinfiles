@@ -14,7 +14,7 @@ use crate::code::code_diag::{code_diag_all, code_diag_step, CodeDiagEntry};
 use crate::code::code_index::code_index_project_root;
 
 use crate::core::app_types::{AppData, EditorTab, VirtualLayout};
-use crate::gettext::{ntr, tr, tr_static};
+use crate::gettext::{ntr, tr};
 use crate::glib as g;
 use crate::glib::Arg;
 use crate::theme::icons::{file_type_image, file_type_image_update, icon_button, icon_label};
@@ -741,7 +741,7 @@ pub unsafe extern "C" fn code_problems_close_shown(app: *mut AppData) -> Gboolea
 ///
 /// # Safety
 /// `app` and `tab` are NULL or the application's data and an editor tab.
-pub unsafe extern "C" fn code_problems_step(app: *mut AppData, tab: *mut EditorTab, forward: Gboolean,
+pub unsafe fn code_problems_step(app: *mut AppData, tab: *mut EditorTab, forward: Gboolean,
                                             message: CodeNavMessageFunc) -> Gboolean {
     if app.is_null() || tab.is_null() || (*tab).buffer.is_null() || (*tab).view.is_null() {
         return FALSE;
@@ -752,7 +752,7 @@ pub unsafe extern "C" fn code_problems_step(app: *mut AppData, tab: *mut EditorT
 
     let Some((target_line, target_idx, diag)) = code_diag_step(app, tab, line, idx, forward != FALSE) else {
         if let Some(m) = message {
-            m(tab, tr_static("No diagnostics in this file"));
+            m(tab, &tr("No diagnostics in this file"));
         }
         return FALSE;
     };
@@ -772,7 +772,7 @@ pub unsafe extern "C" fn code_problems_step(app: *mut AppData, tab: *mut EditorT
         let (tag, _) = sev_tag(diag.severity);
         let flat = one_line_message(diag.message.to_bytes());
         let msg = g::cstring(format!("[{tag}] {flat} ({}:{})", target_line + 1, target_idx + 1).as_bytes());
-        m(tab, msg.as_ptr());
+        m(tab, &msg);
     }
     TRUE
 }

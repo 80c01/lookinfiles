@@ -14,7 +14,7 @@ use crate::code::code_outline_tree::CodeOutlineEntry;
 use crate::core::app_events::{app_emit, APP_EVENT_LAYOUT_CHANGED};
 use crate::core::app_types::{AppData, EditorTab, VirtualLayout};
 use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
-use crate::gettext::{tr, tr_static};
+use crate::gettext::tr;
 use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::gtk_glue::{borrow_c, get_data_ptr, set_data_full};
 use crate::widgets::focus_route;
@@ -471,7 +471,7 @@ pub unsafe fn editor_tagbar_toggle(app: *mut AppData, tab: *mut EditorTab, messa
     let shown = (*tb).pane().shown();
     if !shown && code_outline_supported(tab) == 0 {
         if let Some(message) = message {
-            message(tab, tr_static("No tagbar for this file type (code and Markdown files)"));
+            message(tab, &tr("No tagbar for this file type (code and Markdown files)"));
         }
         return;
     }

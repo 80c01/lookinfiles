@@ -402,14 +402,14 @@ fn factory() -> gtk4::SignalListItemFactory {
 ///
 /// # Safety
 /// `app` and `tab` are NULL or the application's data and one of its tabs.
-pub unsafe extern "C" fn code_workspace_symbols_show(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) {
+pub unsafe fn code_workspace_symbols_show(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) {
     if app.is_null() || (*app).window.is_null() || window_of((*app).window).is_some_and(|w| is_open(&*w)) {
         return;
     }
     let tab_path = if tab.is_null() { None } else { cstr((*tab).path) };
     let Some(root) = code_index_project_root(tab_path.or(cstr((*app).base_dir)).unwrap_or_default()) else {
         if let (Some(message), false) = (message, tab.is_null()) {
-            message(tab, tr("No project folder open").as_ptr());
+            message(tab, &tr("No project folder open"));
         }
         return;
     };

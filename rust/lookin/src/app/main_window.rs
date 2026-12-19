@@ -24,7 +24,7 @@ use crate::core::settings_store::Settings;
 use crate::debug::debug_session::debug_init;
 use crate::editor::editor::{editor_set_open_hook, on_editor_switch_page_changed};
 use crate::editor::editor_modes::{
-    editor_mode_message, editor_modes_init_watch_hooks, editor_modes_refresh_bars, editor_modes_refresh_git,
+    editor_modes_init_watch_hooks, editor_modes_refresh_bars, editor_modes_refresh_git,
 };
 use crate::editor::editor_notebooks::{
     editor_notebook_enable_tab_drop, on_notebook_page_reordered,
@@ -411,7 +411,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     profile::mark("tree");
     (*app).text_view = text_view;
     gobject::g_object_set_data(text_view.cast(), c"app".as_ptr(), app.cast());
-    code_nav_attach_preview(app, Some(editor_mode_message)); // Ctrl+Click in source previews
+    code_nav_attach_preview(app, Some(crate::editor::editor_modes::mode_message)); // Ctrl+Click in source previews
     latex_sync_attach_preview(app); // Ctrl+Click in a LaTeX PDF
     let top_row_w = topbar::topbar_new(app, gtk4::prelude::Cast::upcast_ref(&ws_minimap_obj),
                                        &gtk4::glib::translate::from_glib_borrow::<_, gtk4::Widget>(layouts_btn),

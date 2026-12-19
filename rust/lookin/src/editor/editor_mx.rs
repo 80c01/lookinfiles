@@ -6,7 +6,6 @@
 //! :TagbarToggle, :References, :Problems, :Rename, :Format, :CodeAction,
 //! :Implementation, :TypeDefinition).
 
-use crate::editor::editor_modes::editor_mode_message;
 use crate::code::code_actions::{code_actions_format, code_actions_show};
 use crate::code::code_goto::code_goto_implementation;
 use crate::code::code_nav::CodeNavMessageFunc;
@@ -32,7 +31,7 @@ const CODE_COMMANDS: [&[u8]; 9] = [
     b"lsp-find-type-definition",
 ];
 
-const MESSAGE: CodeNavMessageFunc = Some(editor_mode_message);
+const MESSAGE: CodeNavMessageFunc = Some(crate::editor::editor_modes::mode_message);
 
 /// Whether cmd (lower case, trimmed) is one of them
 pub fn editor_mx_is_code(cmd: &[u8]) -> bool {

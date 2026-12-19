@@ -21,7 +21,7 @@ use lookin::core::app_types::{AppData, EditorTab};
 use lookin::editor::editor_notebooks::{editor_move_page_to, editor_page_is_movable, editor_page_layout_key};
 use lookin::git::git_tab::{git_tab_init, git_tab_page};
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int};
+use std::ffi::{CStr, c_char, c_int};
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
 
@@ -42,7 +42,12 @@ fn log_clear() {
     LOG.with_borrow_mut(String::clear);
 }
 
-unsafe extern "C" fn on_message(_tab: *mut EditorTab, message: *const c_char) {
+fn on_message(_tab: *mut EditorTab, message: &CStr) {
+    // SAFETY: a live tab; a C string
+    unsafe { on_message_c(_tab, message.as_ptr()) }
+}
+
+unsafe fn on_message_c(_tab: *mut EditorTab, message: *const c_char) {
     let m = borrowed(message).unwrap_or("(null)");
     LOG.with_borrow_mut(|l| l.push_str(&format!("message {m};")));
 }

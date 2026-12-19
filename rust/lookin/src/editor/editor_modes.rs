@@ -1045,7 +1045,7 @@ fn on_view_ctrl_click(tab: *mut EditorTab, gesture: &gtk4::GestureClick, n_press
         gesture.set_state(gtk4::EventSequenceState::Claimed);
         buffer.place_cursor(&it);
         view.grab_focus();
-        code_nav_goto_definition((*tab).app, tab, FALSE, Some(editor_mode_message));
+        code_nav_goto_definition((*tab).app, tab, FALSE, Some(crate::editor::editor_modes::mode_message));
     }
 }
 
@@ -1111,7 +1111,7 @@ pub unsafe extern "C" fn editor_modes_init_tab(app: *mut AppData, tab: *mut Edit
     if let Some(view) = tab_view(tab) {
         view.add_controller(ctrl_click);
     }
-    code_help_attach(app, tab, Some(editor_mode_message));
+    code_help_attach(app, tab, Some(crate::editor::editor_modes::mode_message));
     code_complete_attach(app, tab, Some(can_auto_complete));
     editor_latex_attach(tab);
     code_intel_attach(app, tab);

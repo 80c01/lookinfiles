@@ -96,7 +96,12 @@ fn markdown(text: &str) -> String {
     format!("{{\"contents\":{{\"kind\":\"markdown\",\"value\":\"{text}\"}}}}")
 }
 
-unsafe extern "C" fn on_message(_tab: *mut EditorTab, message: *const c_char) {
+fn on_message(_tab: *mut EditorTab, message: &CStr) {
+    // SAFETY: a live tab; a C string
+    unsafe { on_message_c(_tab, message.as_ptr()) }
+}
+
+unsafe fn on_message_c(_tab: *mut EditorTab, message: *const c_char) {
     let m = borrowed(message).unwrap();
     LOG.with_borrow_mut(|l| l.push_str(&format!("message {m};")));
 }

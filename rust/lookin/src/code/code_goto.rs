@@ -44,7 +44,7 @@ thread_local! {
 /// message(tab, text), when there is one
 unsafe fn tell(message: CodeNavMessageFunc, tab: *mut EditorTab, text: &CStr) {
     if let Some(f) = message {
-        f(tab, text.as_ptr());
+        f(tab, &text);
     }
 }
 
@@ -113,7 +113,7 @@ unsafe fn on_locations(app: *mut AppData, mut tab: *mut EditorTab, result: Optio
 ///
 /// # Safety
 /// `app` and `tab` are NULL or the application's data and an editor tab.
-pub unsafe extern "C" fn code_goto_implementation(app: *mut AppData, tab: *mut EditorTab, type_definition: Gboolean,
+pub unsafe fn code_goto_implementation(app: *mut AppData, tab: *mut EditorTab, type_definition: Gboolean,
                                                   message: CodeNavMessageFunc) -> Gboolean {
     if app.is_null() || tab.is_null() || (*tab).buffer.is_null() {
         return FALSE;

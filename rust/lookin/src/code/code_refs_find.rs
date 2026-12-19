@@ -45,7 +45,7 @@ fn buffer_text(b: &TextBuffer) -> Vec<u8> {
 /// As message: `tab` a tab.
 unsafe fn say(message: CodeNavMessageFunc, tab: *mut EditorTab, text: &CStr) {
     if let Some(m) = message {
-        m(tab, text.as_ptr());
+        m(tab, &text);
     }
 }
 
@@ -201,7 +201,7 @@ pub unsafe fn code_refs_show_implementations(app: *mut AppData, tab: *mut Editor
 ///
 /// # Safety
 /// `app` and `tab` are NULL or the application's data and a tab.
-pub unsafe extern "C" fn code_refs_find(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) -> Gboolean {
+pub unsafe fn code_refs_find(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) -> Gboolean {
     if app.is_null() || tab.is_null() || (*tab).buffer.is_null() {
         return FALSE;
     }

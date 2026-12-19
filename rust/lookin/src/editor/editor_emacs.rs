@@ -2,7 +2,6 @@
 //! modeline, minibuffer, prefix keys and commands.
 
 use crate::editor::editor::{editor_close_other_views, editor_close_tab, editor_save_current_force, editor_set_tab_mode, editor_split_tab, editor_toggle_line_numbers};
-use crate::editor::editor_modes::editor_mode_message;
 use crate::editor::editor_modes::{editor_bar_clip, editor_bar_label_shrinkable, editor_mode_align_text,
                                 editor_mode_change_case, editor_mode_format_paragraph, editor_mode_goto_line,
                                 editor_mode_replace, editor_mode_toggle_wrap, editor_modes_step_tab,
@@ -59,7 +58,7 @@ fn key(k: c_int) -> c_uint {
 }
 
 fn message_fn() -> CodeNavMessageFunc {
-    Some(editor_mode_message)
+    Some(crate::editor::editor_modes::mode_message)
 }
 
 unsafe fn iter() -> GtkTextIter {

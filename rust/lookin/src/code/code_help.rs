@@ -22,7 +22,7 @@ use crate::code::code_scan::{code_scan_call_at, code_scan_parameter_range};
 use crate::code::code_symbol::{code_lang_from_name, code_symbol_kind_name, code_word_at};
 use crate::code::lsp_protocol::LspSignature;
 use crate::core::app_types::{AppData, EditorTab};
-use crate::gettext::{tr, tr_static};
+use crate::gettext::tr;
 use crate::glib as g;
 use crate::glib::Arg;
 use crate::theme::theme::theme_add_css_str;
@@ -33,7 +33,7 @@ use gtk4::glib::translate::from_glib_none;
 use gtk4::graphene;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_uint, CStr, CString};
+use std::ffi::{c_int, c_uint, CStr, CString};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
@@ -150,15 +150,7 @@ fn line_text(it: &gtk4::TextIter) -> glib::GString {
 impl CodeHelp {
     fn say(&self, text: &CStr) {
         if let Some(f) = self.message {
-            // SAFETY: the help's tab, as message wants it
-            unsafe { f(self.tab, text.as_ptr()) };
-        }
-    }
-
-    fn say_static(&self, text: *const c_char) {
-        if let Some(f) = self.message {
-            // SAFETY: the help's tab; a translated string
-            unsafe { f(self.tab, text) };
+            f(self.tab, text);
         }
     }
 
@@ -532,7 +524,7 @@ fn index_lookup(hp: &H, name: &CStr) {
     // SAFETY: the help's application and tab; a C string
     let found = unsafe { code_nav_find(hp.app, hp.tab, name.as_ptr(), Some(func)) } != 0;
     if !found && hp.asked.get() == CardKind::Help {
-        hp.say_static(tr_static("No code information for this file type"));
+        hp.say(&tr("No code information for this file type"));
     }
 }
 
@@ -553,7 +545,7 @@ fn request_help(hp: &H, it: &gtk4::TextIter, kind: CardKind) {
         if let Some(d) = diagnostics {
             show_diagnostics(hp, it, kind, d);
         } else if kind == CardKind::Help {
-            hp.say_static(tr_static("No code information for this file type"));
+            hp.say(&tr("No code information for this file type"));
         }
         return;
     }
@@ -563,7 +555,7 @@ fn request_help(hp: &H, it: &gtk4::TextIter, kind: CardKind) {
             // Only a problem here (punctuation, end of line)
             show_diagnostics(hp, it, kind, d);
         } else if kind == CardKind::Help {
-            hp.say_static(tr_static("No identifier under the cursor"));
+            hp.say(&tr("No identifier under the cursor"));
         }
         return;
     };
@@ -637,7 +629,7 @@ fn on_signature(hp: &H, sig: Option<&LspSignature>) {
 fn request_signature(hp: &H, explicit: bool) {
     if !hp.is_code() {
         if explicit {
-            hp.say_static(tr_static("No code information for this file type"));
+            hp.say(&tr("No code information for this file type"));
         }
         return;
     }
@@ -647,7 +639,7 @@ fn request_signature(hp: &H, explicit: bool) {
     let Some((ns, ne, arg)) = code_scan_call_at(line.as_bytes(), index, hp.lang()) else {
         hp.hide_kind(CardKind::Signature);
         if explicit {
-            hp.say_static(tr_static("The cursor is not in a function call"));
+            hp.say(&tr("The cursor is not in a function call"));
         }
         return;
     };
@@ -823,7 +815,7 @@ pub unsafe extern "C" fn code_help_detach(tab: *mut EditorTab) {
 ///
 /// # Safety
 /// `app` is the application's data; `tab` NULL or an editor tab.
-pub unsafe extern "C" fn code_help_attach(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) {
+pub unsafe fn code_help_attach(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) {
     let Some(view) = view_of(tab) else { return };
     if help_of_view(&view).is_some() {
         return;

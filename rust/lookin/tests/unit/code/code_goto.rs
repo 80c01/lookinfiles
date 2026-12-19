@@ -20,7 +20,7 @@ use lookin::code::code_intel::code_intel_shutdown;
 use lookin::core::app_types::{AppData, EditorTab};
 use lookin::editor::editor::editor_set_open_hook;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_char;
+use std::ffi::{c_char, CStr};
 use std::path::PathBuf;
 use std::ptr::null_mut;
 
@@ -161,7 +161,12 @@ fn labels(s: &mut String, w: *mut GtkWidget) {
     }
 }
 
-unsafe extern "C" fn on_message(tab: *mut EditorTab, message: *const c_char) {
+fn on_message(tab: *mut EditorTab, message: &CStr) {
+    // SAFETY: a live tab; a C string
+    unsafe { on_message_c(tab, message.as_ptr()) }
+}
+
+unsafe fn on_message_c(tab: *mut EditorTab, message: *const c_char) {
     log_jump();
     log_push(&format!("message {}: {};", borrowed((*tab).name).unwrap(), borrowed(message).unwrap()));
 }

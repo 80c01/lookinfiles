@@ -46,7 +46,7 @@ use crate::core::app_types::EDITOR_MODE_ORGMODE;
 use crate::core::file_types::FILE_KIND_TEXT;
 
 /// CodeNavMessageFunc
-pub type CodeNavMessageFunc = Option<unsafe extern "C" fn(tab: *mut EditorTab, message: *const c_char)>;
+pub type CodeNavMessageFunc = Option<fn(tab: *mut EditorTab, message: &CStr)>;
 /// CodeNavFoundFunc: answer of code_nav_find(): the best symbol named so
 /// (NULL when none), its documentation comment (or NULL) and the project
 /// root
@@ -108,10 +108,7 @@ unsafe fn nav_of<'a>(app: *mut AppData) -> &'a mut CodeNav {
 }
 
 /// Say text to tab through message
-///
-/// # Safety
-/// `tab` is NULL or a tab, as message wants it.
-unsafe fn say(message: CodeNavMessageFunc, tab: *mut EditorTab, text: *const c_char) {
+fn say(message: CodeNavMessageFunc, tab: *mut EditorTab, text: &CStr) {
     if let Some(m) = message {
         if !tab.is_null() {
             m(tab, text);
@@ -311,7 +308,7 @@ unsafe fn on_preview_click(app: *mut AppData, gesture: &gtk4::GestureClick, n_pr
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-pub unsafe extern "C" fn code_nav_attach_preview(app: *mut AppData, message: CodeNavMessageFunc) {
+pub unsafe fn code_nav_attach_preview(app: *mut AppData, message: CodeNavMessageFunc) {
     if app.is_null() || (*app).text_view.is_null() {
         return;
     }
@@ -416,7 +413,7 @@ unsafe fn lookup_done(k: &Asker, lk: &LookupInfo, a: &Answer) {
             gffi::g_free(msg.cast());
             msg = full;
         }
-        say(k.message, if dest.is_null() { k.tab } else { dest }, msg);
+        say(k.message, if dest.is_null() { k.tab } else { dest }, CStr::from_ptr(msg));
         gffi::g_free(msg.cast());
         return;
     }
@@ -430,7 +427,7 @@ unsafe fn lookup_done(k: &Asker, lk: &LookupInfo, a: &Answer) {
         let origin = g::cstring(&lk.origin);
         let dest = jump(app, k.tab, origin.as_ptr(), l, c);
         let msg = g::cstring(&g::printf(&tr("No definition of %s found: first use in this scope"), &[Arg::S(lk.name.as_bytes())]));
-        say(k.message, if dest.is_null() { k.tab } else { dest }, msg.as_ptr());
+        say(k.message, if dest.is_null() { k.tab } else { dest }, &msg);
         return;
     } else if a.truncated {
         tr("No definition found for %s (partial search: project too large)")
@@ -438,7 +435,7 @@ unsafe fn lookup_done(k: &Asker, lk: &LookupInfo, a: &Answer) {
         tr("No definition found for %s")
     };
     let msg = g::cstring(&g::printf(&format, &[Arg::S(lk.name.as_bytes())]));
-    say(k.message, k.tab, msg.as_ptr());
+    say(k.message, k.tab, &msg);
 }
 
 /// What the answer needs of the request
@@ -613,7 +610,7 @@ unsafe fn on_server_definition(app: *mut AppData, tab: *mut EditorTab, locations
                               },
                               name, path, target.line + 1, by)
     };
-    say(sl.message, if dest.is_null() { tab } else { dest }, msg);
+    say(sl.message, if dest.is_null() { tab } else { dest }, CStr::from_ptr(msg));
     gffi::g_free(msg.cast());
 }
 
@@ -623,13 +620,13 @@ unsafe fn on_server_definition(app: *mut AppData, tab: *mut EditorTab, locations
 ///
 /// # Safety
 /// `app` and `tab` are NULL or the application's data and a tab.
-pub unsafe extern "C" fn code_nav_goto_definition(app: *mut AppData, tab: *mut EditorTab, declaration: Gboolean,
+pub unsafe fn code_nav_goto_definition(app: *mut AppData, tab: *mut EditorTab, declaration: Gboolean,
                                                   message: CodeNavMessageFunc) -> Gboolean {
     if app.is_null() || tab.is_null() || (*tab).buffer.is_null() {
         return FALSE;
     }
     if code_nav_is_code(tab) == FALSE {
-        say(message, tab, tr_static("No code navigation for this file type"));
+        say(message, tab, &tr("No code navigation for this file type"));
         return FALSE;
     }
     let buffer = tab_buffer(tab);
@@ -642,7 +639,7 @@ pub unsafe extern "C" fn code_nav_goto_definition(app: *mut AppData, tab: *mut E
     }
     let text = start.slice(&end);
     let Some((ws, we)) = code_word_at(text.as_bytes(), it.line_index(), tab_lang(tab)) else {
-        say(message, tab, tr_static("No identifier under the cursor"));
+        say(message, tab, &tr("No identifier under the cursor"));
         return FALSE;
     };
     let name = g::cstring(&text.as_bytes()[ws as usize..we as usize]);
@@ -668,18 +665,18 @@ pub unsafe extern "C" fn code_nav_goto_definition(app: *mut AppData, tab: *mut E
 /// # Safety
 /// `app` and `tab` are NULL or the application's data and a tab; `name`
 /// NULL or a C string.
-pub unsafe extern "C" fn code_nav_goto_symbol(app: *mut AppData, tab: *mut EditorTab, name: *const c_char,
+pub unsafe fn code_nav_goto_symbol(app: *mut AppData, tab: *mut EditorTab, name: *const c_char,
                                               declaration: Gboolean, message: CodeNavMessageFunc) -> Gboolean {
     if app.is_null() || tab.is_null() || (*tab).buffer.is_null() {
         return FALSE;
     }
     let clean = g::cstring(g::strip(g::cstr(name).unwrap_or_default()));
     if clean.is_empty() {
-        say(message, tab, tr_static("Argument required: the name to look up"));
+        say(message, tab, &tr("Argument required: the name to look up"));
         return FALSE;
     }
     if code_nav_is_code(tab) == FALSE {
-        say(message, tab, tr_static("No code navigation for this file type"));
+        say(message, tab, &tr("No code navigation for this file type"));
         return FALSE;
     }
     let (line, col) = cursor_of(&tab_buffer(tab));
@@ -698,7 +695,7 @@ unsafe fn walk_history(app: *mut AppData, tab: *mut EditorTab, back: bool, messa
         let jumps = &mut nav_of(app).jumps;
         let loc: Option<JumpLocation> = if back { jumps.back(path.as_deref(), line, col) } else { jumps.forward() }.cloned();
         let Some(loc) = loc else {
-            say(message, tab, if back { tr_static("No previous location") } else { tr_static("No next location") });
+            say(message, tab, &if back { tr("No previous location") } else { tr("No next location") });
             return FALSE;
         };
         let where_ = g::cstring(&loc.path);
@@ -708,7 +705,7 @@ unsafe fn walk_history(app: *mut AppData, tab: *mut EditorTab, back: bool, messa
             let base = g::basename(&loc.path);
             let format = if back { tr("Back to %1$s:%2$d") } else { tr("Forward to %1$s:%2$d") };
             let msg = g::cstring(&g::printf(&format, &[Arg::S(base), Arg::D(loc.line + 1)]));
-            say(message, dest, msg.as_ptr());
+            say(message, dest, &msg);
             return TRUE;
         }
         // The file is gone: forget it and try the next location
@@ -721,7 +718,7 @@ unsafe fn walk_history(app: *mut AppData, tab: *mut EditorTab, back: bool, messa
 ///
 /// # Safety
 /// `app` is NULL or the application's data; `tab` NULL or a tab.
-pub unsafe extern "C" fn code_nav_back(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) -> Gboolean {
+pub unsafe fn code_nav_back(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) -> Gboolean {
     if app.is_null() {
         return FALSE;
     }
@@ -732,7 +729,7 @@ pub unsafe extern "C" fn code_nav_back(app: *mut AppData, tab: *mut EditorTab, m
 ///
 /// # Safety
 /// `app` is NULL or the application's data; `tab` NULL or a tab.
-pub unsafe extern "C" fn code_nav_forward(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc)
+pub unsafe fn code_nav_forward(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc)
                                           -> Gboolean {
     if app.is_null() {
         return FALSE;

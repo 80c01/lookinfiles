@@ -48,7 +48,7 @@ unsafe fn tab_alive(app: *mut AppData, tab: *mut EditorTab) -> bool {
 unsafe fn say(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc, msg: &CStr) {
     if let Some(message) = message {
         if tab_alive(app, tab) {
-            message(tab, msg.as_ptr());
+            message(tab, &msg);
         }
     }
 }
@@ -204,13 +204,13 @@ fn on_prepare_done(tab: *mut EditorTab, mut ctx: RenameCtx, p: PrepareRenameAnsw
 ///
 /// # Safety
 /// `app` and `tab` are NULL or the application's data and one of its tabs.
-pub unsafe extern "C" fn code_rename_start(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) {
+pub unsafe fn code_rename_start(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) {
     if app.is_null() || tab.is_null() || (*tab).buffer.is_null() {
         return;
     }
     let tell = |text: &str| {
         if let Some(message) = message {
-            message(tab, tr(text).as_ptr());
+            message(tab, &tr(text));
         }
     };
     if code_nav_is_code(tab) == 0 {

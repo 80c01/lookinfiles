@@ -54,7 +54,7 @@ fn key(k: c_int) -> c_uint {
 }
 
 fn message_fn() -> CodeNavMessageFunc {
-    Some(editor_mode_message)
+    Some(crate::editor::editor_modes::mode_message)
 }
 
 /// A translated string

@@ -338,7 +338,7 @@ unsafe fn on_outline(app: *mut AppData, tab: *mut EditorTab, entries: &[CodeOutl
         if let Some(message) = message {
             let scanned = code_nav_is_code(tab) != 0 && !code_scan_supported(code_lang_from_name(cstr((*tab).path).unwrap_or_default()));
             let text = if scanned { tr("No symbol scanner for this language") } else { tr("No symbols found in this file") };
-            message(tab, text.as_ptr());
+            message(tab, &text);
         }
         return;
     }
@@ -373,13 +373,13 @@ unsafe fn on_outline(app: *mut AppData, tab: *mut EditorTab, entries: &[CodeOutl
 
 /// # Safety
 /// `app` and `tab` are NULL or the application's data and one of its tabs.
-pub unsafe extern "C" fn code_symbols_show(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) {
+pub unsafe fn code_symbols_show(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) {
     if app.is_null() || tab.is_null() || (*tab).buffer.is_null() || (*app).window.is_null() {
         return;
     }
     if code_outline_supported(tab) == 0 {
         if let Some(message) = message {
-            message(tab, tr("No code navigation for this file type").as_ptr());
+            message(tab, &tr("No code navigation for this file type"));
         }
         return;
     }

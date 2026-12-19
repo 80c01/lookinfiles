@@ -201,7 +201,12 @@ fn logged() -> String {
     log_str()
 }
 
-unsafe extern "C" fn on_message(t: *mut EditorTab, message: *const c_char) {
+fn on_message(t: *mut EditorTab, message: &CStr) {
+    // SAFETY: a live tab; a C string
+    unsafe { on_message_c(t, message.as_ptr()) }
+}
+
+unsafe fn on_message_c(t: *mut EditorTab, message: *const c_char) {
     assert!(!glib::ffi::g_list_find((*app()).editors.cast(), t.cast()).is_null());
     log_opened();
     log_push("message ");

@@ -20,7 +20,7 @@ use lookin::code::code_actions::*;
 use lookin::code::code_intel::code_intel_shutdown;
 use lookin::core::app_types::{AppData, EditorTab};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_uint};
+use std::ffi::{CStr, c_char, c_uint};
 use std::path::PathBuf;
 use std::ptr::null_mut;
 use std::time::{Duration, Instant};
@@ -64,7 +64,12 @@ fn log_clear() {
     LOG.with_borrow_mut(String::clear);
 }
 
-unsafe extern "C" fn on_message(tab: *mut EditorTab, message: *const c_char) {
+fn on_message(tab: *mut EditorTab, message: &CStr) {
+    // SAFETY: a live tab; a C string
+    unsafe { on_message_c(tab, message.as_ptr()) }
+}
+
+unsafe fn on_message_c(tab: *mut EditorTab, message: *const c_char) {
     let s = format!("message {}: {};", borrowed((*tab).name).unwrap(), borrowed(message).unwrap());
     LOG.with_borrow_mut(|l| l.push_str(&s));
 }

@@ -3,7 +3,7 @@
 //! does the editing itself.
 
 use crate::editor::editor::{editor_close_other_views, editor_close_tab, editor_open_file, editor_save_current_force, editor_split_tab, editor_toggle_line_numbers};
-use crate::editor::editor_modes::{editor_mode_message, editor_modes_update_status};
+use crate::editor::editor_modes::editor_modes_update_status;
 use crate::editor::editor_modes::{editor_bar_label_shrinkable, editor_modes_step_tab, editor_save_tab_as};
 use crate::code::code_complete::{code_complete_hide, code_complete_trigger};
 use crate::code::code_goto::code_goto_implementation;
@@ -69,7 +69,7 @@ fn key(k: c_int) -> c_uint {
 }
 
 fn message_fn() -> CodeNavMessageFunc {
-    Some(editor_mode_message)
+    Some(crate::editor::editor_modes::mode_message)
 }
 
 unsafe fn iter() -> GtkTextIter {

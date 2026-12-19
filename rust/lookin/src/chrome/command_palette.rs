@@ -25,7 +25,7 @@ use crate::editor::editor_lines::{
     editor_lines_delete, editor_lines_duplicate, editor_lines_move, editor_lines_toggle_comment,
 };
 use crate::editor::editor_modes::{
-    editor_mode_change_case, editor_mode_indent_selection, editor_mode_message, editor_mode_toggle_wrap,
+    editor_mode_change_case, editor_mode_indent_selection, editor_mode_toggle_wrap,
 };
 use crate::editor::editor_tagbar::editor_tagbar_toggle;
 use crate::gettext::{tr, tr_found, tr_static, N_};
@@ -42,7 +42,7 @@ use gtk4::gdk;
 use gtk4::glib::{self, translate::from_glib_borrow};
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, CStr};
+use std::ffi::{c_int, CStr};
 use std::ptr::null;
 use std::rc::Rc;
 use crate::core::app_events::APP_EVENT_QUIT;
@@ -73,8 +73,8 @@ struct Command {
     run: CommandFunc,
 }
 
-unsafe extern "C" fn msg(tab: *mut EditorTab, text: *const c_char) {
-    editor_mode_message(tab, text);
+fn msg(tab: *mut EditorTab, text: &CStr) {
+    crate::editor::editor_modes::mode_message(tab, text);
 }
 
 const MSG: CodeNavMessageFunc = Some(msg);
@@ -102,12 +102,12 @@ unsafe fn c_references(a: *mut AppData, t: *mut EditorTab) {
 }
 unsafe fn c_expand(_a: *mut AppData, t: *mut EditorTab) {
     if editor_expand_run(t, TRUE, 1) == FALSE {
-        msg(t, tr_static("No larger selection"));
+        msg(t, &tr("No larger selection"));
     }
 }
 unsafe fn c_shrink(_a: *mut AppData, t: *mut EditorTab) {
     if editor_expand_run(t, FALSE, 1) == FALSE {
-        msg(t, tr_static("No smaller selection"));
+        msg(t, &tr("No smaller selection"));
     }
 }
 unsafe fn c_implementation(a: *mut AppData, t: *mut EditorTab) {
@@ -118,7 +118,7 @@ unsafe fn c_type_definition(a: *mut AppData, t: *mut EditorTab) {
 }
 unsafe fn fold(t: *mut EditorTab, action: c_int) {
     if editor_fold_run(t, action) == FALSE {
-        msg(t, tr_static("No fold here"));
+        msg(t, &tr("No fold here"));
     }
 }
 unsafe fn c_fold(_a: *mut AppData, t: *mut EditorTab) {
@@ -165,7 +165,7 @@ unsafe fn c_tagbar(a: *mut AppData, t: *mut EditorTab) {
 }
 unsafe fn c_comment(_a: *mut AppData, t: *mut EditorTab) {
     if editor_lines_toggle_comment(t) == FALSE {
-        msg(t, tr_static("No comments known for this file type"));
+        msg(t, &tr("No comments known for this file type"));
     }
 }
 unsafe fn c_move_up(_a: *mut AppData, t: *mut EditorTab) {

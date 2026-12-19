@@ -22,7 +22,7 @@ use lookin::code::code_symbols::code_symbols_show;
 use lookin::core::app_types::{AppData, EditorTab};
 use lookin::widgets::dialog::{app_dialog_dismiss_top, app_dialog_get_type, app_dialog_window_overlay_new};
 use std::cell::RefCell;
-use std::ffi::{c_char, c_uint};
+use std::ffi::{CStr, c_char, c_uint};
 use std::ptr::null_mut;
 use std::time::{Duration, Instant};
 
@@ -68,7 +68,12 @@ fn jumped(w: &World) -> String {
     }
 }
 
-unsafe extern "C" fn on_message(tab: *mut EditorTab, message: *const c_char) {
+fn on_message(tab: *mut EditorTab, message: &CStr) {
+    // SAFETY: a live tab; a C string
+    unsafe { on_message_c(tab, message.as_ptr()) }
+}
+
+unsafe fn on_message_c(tab: *mut EditorTab, message: *const c_char) {
     let s = format!("{}: {};", borrowed((*tab).name).unwrap(), borrowed(message).unwrap());
     MESSAGES.with_borrow_mut(|m| m.push_str(&s));
 }

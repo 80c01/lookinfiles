@@ -36,7 +36,7 @@ use lookin::editor::editor_notebooks::{editor_page_is_movable, editor_page_layou
 use lookin::git::git_tab::{git_tab_init, git_tab_page};
 use lookin::search::project_search::SearchArea;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_uint, c_void};
+use std::ffi::{CStr, c_char, c_int, c_uint, c_void};
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
@@ -132,7 +132,12 @@ fn logged() -> String {
     LOG.with_borrow(String::clone)
 }
 
-unsafe extern "C" fn on_message(_tab: *mut EditorTab, message: *const c_char) {
+fn on_message(_tab: *mut EditorTab, message: &CStr) {
+    // SAFETY: a live tab; a C string
+    unsafe { on_message_c(_tab, message.as_ptr()) }
+}
+
+unsafe fn on_message_c(_tab: *mut EditorTab, message: *const c_char) {
     log_opened();
     log_push("message ");
     log_rooted(borrowed(message));

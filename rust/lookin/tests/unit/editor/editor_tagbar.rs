@@ -31,7 +31,7 @@ use lookin::editor::editor_tagbar::{
     editor_tagbar_wrap,
 };
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_uint, c_void};
+use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::path::PathBuf;
 use std::ptr::null_mut;
 use std::time::{Duration, Instant};
@@ -85,9 +85,10 @@ fn path_of(path: Option<&str>) -> *mut c_char {
     }
 }
 
-unsafe extern "C" fn message(tab: *mut EditorTab, text: *const c_char) {
-    // SAFETY: a tab with its name, a message
-    let (name, text) = unsafe { (borrowed((*tab).name).unwrap_or(""), borrowed(text).unwrap_or("")) };
+fn message(tab: *mut EditorTab, text: &CStr) {
+    // SAFETY: a tab with its name
+    let name = unsafe { borrowed((*tab).name).unwrap_or("") };
+    let text = text.to_str().unwrap_or("");
     calls_push(&format!("[message {name}: {text}]"));
 }
 

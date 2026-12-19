@@ -677,7 +677,7 @@ pub(crate) unsafe fn show_references(app: *mut AppData, tab: *mut EditorTab, mes
                 ntr("%1$u reference to %2$s (References tab)", "%1$u references to %2$s (References tab)", n as u64)
             };
             let msg = g::cstring(&g::printf(&format, &[Arg::U(n), Arg::S(name)]));
-            message(tab, msg.as_ptr());
+            message(tab, &msg);
         }
     }
 }
