@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	10354	14140	2078	0	0	102
+# total	10351	14137	2078	0	0	102
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -26,16 +26,16 @@ rust/lookin/src/clock/clock_pill.rs	70	128	36	0	0	7
 rust/lookin/src/code/code_actions.rs	8	6	2	0	0	0
 rust/lookin/src/code/code_complete.rs	21	12	6	0	0	0
 rust/lookin/src/code/code_diag.rs	17	37	7	0	0	0
-rust/lookin/src/code/code_edits.rs	2	3	0	0	0	0
+rust/lookin/src/code/code_edits.rs	1	2	0	0	0	0
 rust/lookin/src/code/code_goto.rs	4	5	1	0	0	0
 rust/lookin/src/code/code_help.rs	26	15	6	0	0	0
 rust/lookin/src/code/code_highlight.rs	17	9	2	0	0	0
 rust/lookin/src/code/code_intel.rs	67	170	20	0	0	0
-rust/lookin/src/code/code_nav.rs	28	51	10	0	0	0
+rust/lookin/src/code/code_nav.rs	27	50	10	0	0	0
 rust/lookin/src/code/code_outline.rs	9	9	1	0	0	0
 rust/lookin/src/code/code_problems.rs	26	36	11	0	0	0
 rust/lookin/src/code/code_refs.rs	37	84	14	0	0	2
-rust/lookin/src/code/code_refs_find.rs	10	16	1	0	0	0
+rust/lookin/src/code/code_refs_find.rs	9	15	1	0	0	0
 rust/lookin/src/code/code_rename.rs	11	10	1	0	0	0
 rust/lookin/src/code/code_symbols.rs	5	8	1	0	0	0
 rust/lookin/src/code/code_workspace_symbols.rs	9	7	1	0	0	0

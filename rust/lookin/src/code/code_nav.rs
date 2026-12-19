@@ -21,7 +21,7 @@ use crate::code::code_tags::{code_tags_program, CodeTagsIndex};
 use crate::code::jump_list::{JumpList, JumpLocation};
 use crate::code::lsp_protocol::LspLocation;
 use crate::core::app_types::{AppData, EditorTab};
-use crate::core::vfs::vfs_file_get_contents;
+use crate::core::vfs::vfs_file_contents;
 use crate::gettext::{tr, tr_static};
 use crate::glib as g;
 use crate::glib::Arg;
@@ -248,16 +248,7 @@ fn file_text<'a>(texts: &'a CodeTexts, path: &CStr) -> Option<std::borrow::Cow<'
     if let Some(t) = texts.get(path.to_bytes()) {
         return Some(g::until_nul(t).into());
     }
-    let (mut owned, mut len): (*mut c_char, usize) = (null_mut(), 0);
-    // SAFETY: a C string; the contents taken back below (len bytes)
-    unsafe {
-        if vfs_file_get_contents(path.as_ptr(), 64 * 1024 * 1024, &mut owned, &mut len, null_mut()) == FALSE || owned.is_null() {
-            return None;
-        }
-        let bytes = std::slice::from_raw_parts(owned.cast::<u8>(), len).to_vec();
-        gffi::g_free(owned.cast());
-        Some(bytes.into())
-    }
+    vfs_file_contents(path.to_bytes(), 64 * 1024 * 1024).ok().map(Into::into)
 }
 
 /// The worker of a lookup

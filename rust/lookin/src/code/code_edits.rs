@@ -8,14 +8,13 @@ use crate::code::lsp_edit::lsp_edit_apply;
 use crate::code::lsp_protocol::lsp_column_to_byte;
 use crate::code::lsp_protocol::{LspFileEdits, LspTextEdit, LspWorkspaceEdit};
 use crate::core::app_types::AppData;
-use crate::core::vfs::vfs_file_get_contents;
+use crate::core::vfs::vfs_file_contents;
 use crate::editor::editor::editor_find_tab;
 use crate::editor::file_save::file_save_text;
 use gtk4::glib::translate::from_glib_none;
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
-use std::ffi::{c_char, c_int, c_uint, CStr};
-use std::ptr::null_mut;
+use std::ffi::{c_int, c_uint, CStr};
 
 /// Called once the edits are applied: how many edits, in how many files,
 /// and the files that could not be read or written
@@ -78,17 +77,8 @@ pub fn code_edits_apply_buffer(buf: &gtk4::TextBuffer, edits: &[LspTextEdit], ut
 /// The contents of a file (vfs: remote files too), up to a NUL byte as the
 /// C code read them
 fn read_file(path: &CStr) -> Option<Vec<u8>> {
-    let mut content: *mut c_char = null_mut();
-    let mut len: usize = 0;
-    // SAFETY: a C string and locations; the contents are copied, then freed
-    unsafe {
-        if vfs_file_get_contents(path.as_ptr(), 64 * 1024 * 1024, &mut content, &mut len, null_mut()) == 0 {
-            return None;
-        }
-        let text = crate::glib::cstr(content).unwrap_or_default().to_vec();
-        glib::ffi::g_free(content.cast());
-        Some(text)
-    }
+    let content = vfs_file_contents(path.to_bytes(), 64 * 1024 * 1024).ok()?;
+    Some(crate::glib::until_nul(&content).to_vec())
 }
 
 /// Rewrite files (on a worker): (edits, files) applied, files failed

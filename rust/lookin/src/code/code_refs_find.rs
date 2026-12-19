@@ -11,7 +11,7 @@ use crate::code::code_nav::{code_nav_is_code, CodeNavMessageFunc};
 use crate::code::code_symbol::{code_lang_family, code_lang_from_name, code_word_at};
 use crate::code::lsp_protocol::LspLocation;
 use crate::core::app_types::{AppData, EditorTab};
-use crate::core::vfs::vfs_file_get_contents;
+use crate::core::vfs::vfs_file_contents;
 use crate::editor::editor::editor_find_tab;
 use crate::gettext::{tr, tr_static};
 use crate::glib::{canonicalize_filename, cstr, cstring, make_valid, printf, take, utf8_valid, Arg};
@@ -20,7 +20,7 @@ use gtk4::prelude::*;
 use gtk4::TextBuffer;
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, CStr, CString};
-use std::ptr::{null, null_mut};
+use std::ptr::null;
 
 type Gboolean = gtk4::glib::ffi::gboolean;
 const TRUE: Gboolean = 1;
@@ -131,13 +131,8 @@ unsafe fn read_line(app: *mut AppData, path: &CStr, line: c_int) -> Option<Vec<u
 
 /// The lines of path (over SFTP for a remote file; none when unreadable)
 fn file_lines(path: &CStr) -> Vec<Vec<u8>> {
-    let mut data_text: *mut c_char = null_mut();
-    // SAFETY: a C string; the contents taken back below
-    let data = unsafe {
-        vfs_file_get_contents(path.as_ptr(), 64 * 1024 * 1024, &mut data_text, null_mut(), null_mut());
-        take(data_text).unwrap_or_default()
-    };
-    data.split(|&c| c == b'\n').map(<[u8]>::to_vec).collect()
+    let data = vfs_file_contents(path.to_bytes(), 64 * 1024 * 1024).unwrap_or_default();
+    crate::glib::until_nul(&data).split(|&c| c == b'\n').map(<[u8]>::to_vec).collect()
 }
 
 fn compare_refs(x: &CodeReference, y: &CodeReference, origin: &[u8]) -> std::cmp::Ordering {
