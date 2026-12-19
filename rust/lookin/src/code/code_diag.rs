@@ -6,21 +6,23 @@
 //! Each change emits APP_EVENT_STATUS_CHANGED and
 //! APP_EVENT_DIAGNOSTICS_CHANGED.
 //!
-//! The tables are GHashTables and the sorts g_ptr_array_sort(), as in the
-//! C: the order of the entries (equal ones too) stays the same.
+//! The order of the entries (equal ones too) stays the one of the C
+//! (stable sorts).
 
-use crate::editor::editor::editor_find_tab;
 use crate::code::lsp_protocol::LspDiagnostic;
-use crate::core::app_events::{app_emit, APP_EVENT_STATUS_CHANGED};
+use crate::core::app_events::{app_emit, APP_EVENT_DIAGNOSTICS_CHANGED, APP_EVENT_STATUS_CHANGED};
 use crate::core::app_types::{AppData, EditorTab};
+use crate::editor::editor::editor_find_tab;
+use crate::glib::{canonicalize_filename, cstr, cstring, strdup};
 use crate::theme::text_tags::{text_tag_create, TagVal};
-use gtk4::ffi as gtk;
-use gtk4::glib::ffi as gffi;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
-use std::ptr::{null, null_mut};
-use crate::core::app_events::APP_EVENT_DIAGNOSTICS_CHANGED;
+use gtk4::glib::translate::from_glib_none;
+use gtk4::prelude::*;
+use gtk4::{TextBuffer, TextIter};
+use std::collections::{BTreeSet, HashMap};
+use std::ffi::{c_char, c_int, c_uint, CString};
+use std::ptr::null_mut;
 
-type Gboolean = gffi::gboolean;
+type Gboolean = gtk4::glib::ffi::gboolean;
 
 const FALSE: Gboolean = 0;
 
@@ -36,26 +38,29 @@ pub struct CodeDiagEntry {
     pub diag: LspDiagnostic,
 }
 
+/// Canonical path -> its diagnostics (byte columns)
+type Table = HashMap<Vec<u8>, Vec<LspDiagnostic>>;
+
+#[derive(Default)]
 struct CodeDiag {
-    diagnostics: *mut gffi::GHashTable,      // canonical path -> Box<Vec<LspDiagnostic>> (byte columns)
-    task_diagnostics: *mut gffi::GHashTable, // the same, of the last build or test task (code_diag_set_task())
+    diagnostics: Table,      // published by a server or the built-in checker
+    task_diagnostics: Table, // of the last build or test task (code_diag_set_task())
 }
 
-unsafe extern "C" fn ptr_array_unref(p: *mut c_void) {
-    drop(Box::from_raw(p.cast::<Vec<LspDiagnostic>>()));
-}
-
-unsafe fn diag_of(app: *mut AppData) -> *mut CodeDiag {
+/// The tables of app, made on first use
+unsafe fn diag_of<'a>(app: *mut AppData) -> &'a mut CodeDiag {
     if (*app).code_diag.is_null() {
-        let cd = Box::new(CodeDiag {
-            diagnostics: gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free),
-                                                     Some(ptr_array_unref)),
-            task_diagnostics: gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal),
-                                                          Some(gffi::g_free), Some(ptr_array_unref)),
-        });
-        (*app).code_diag = Box::into_raw(cd).cast();
+        (*app).code_diag = Box::into_raw(Box::<CodeDiag>::default()).cast();
     }
-    (*app).code_diag.cast()
+    &mut *(*app).code_diag.cast::<CodeDiag>()
+}
+
+/// The tables of app, None before any diagnostic
+unsafe fn tables<'a>(app: *mut AppData) -> Option<&'a CodeDiag> {
+    if app.is_null() {
+        return None;
+    }
+    (*app).code_diag.cast::<CodeDiag>().as_ref()
 }
 
 /// Free everything (application exit)
@@ -66,82 +71,67 @@ pub unsafe extern "C" fn code_diag_shutdown(app: *mut AppData) {
     if app.is_null() || (*app).code_diag.is_null() {
         return;
     }
-    let cd = Box::from_raw((*app).code_diag as *mut CodeDiag);
-    gffi::g_hash_table_destroy(cd.diagnostics);
-    gffi::g_hash_table_destroy(cd.task_diagnostics);
+    drop(Box::from_raw((*app).code_diag.cast::<CodeDiag>()));
     (*app).code_diag = null_mut();
 }
 
-const DIAG_TAGS: [&CStr; 5] = [c"", c"lsp-error", c"lsp-warning", c"lsp-info", c"lsp-hint"];
-const DIAG_ERROR_LINE_TAG: &CStr = c"lsp-error-line";
+const DIAG_TAGS: [&str; 5] = ["", "lsp-error", "lsp-warning", "lsp-info", "lsp-hint"];
+const DIAG_ERROR_LINE_TAG: &str = "lsp-error-line";
 
-/// A value of text_tag_create()
-enum TagValue {
-    Str(&'static CStr),
-    Int(c_int),
-}
-
-/// text_tag_create() of the properties
-unsafe fn tag_create(buf: *mut gtk::GtkTextBuffer, name: &CStr, props: &[(&CStr, TagValue)]) -> *mut gtk::GtkTextTag {
-    // An int: PangoUnderline, an enum property set from its type
-    let props: Vec<(&CStr, TagVal)> = props
-        .iter()
-        .map(|(n, v)| (*n, match v {
-            TagValue::Str(s) => TagVal::S(s),
-            TagValue::Int(i) => TagVal::I(*i),
-        }))
-        .collect();
-    gtk4::glib::object::ObjectType::as_ptr(&text_tag_create(&gtk4::glib::translate::from_glib_none(buf), Some(name), false, &props))
-}
-
-unsafe fn ensure_diag_tags(buf: *mut gtk::GtkTextBuffer) {
-    let table = gtk::gtk_text_buffer_get_tag_table(buf);
-    let mut line_tag = gtk::gtk_text_tag_table_lookup(table, DIAG_ERROR_LINE_TAG.as_ptr());
-    if line_tag.is_null() {
-        line_tag = tag_create(buf, DIAG_ERROR_LINE_TAG, &[(c"paragraph-background", TagValue::Str(c"@diff_removed_bg"))]);
-    }
-    if gtk::gtk_text_tag_table_lookup(table, c"lsp-error".as_ptr()).is_null() {
+fn ensure_diag_tags(buf: &TextBuffer) {
+    let table = buf.tag_table();
+    let line_tag = table.lookup(DIAG_ERROR_LINE_TAG).unwrap_or_else(|| {
+        text_tag_create(buf, Some(c"lsp-error-line"), false, &[(c"paragraph-background", TagVal::S(c"@diff_removed_bg"))])
+    });
+    if table.lookup("lsp-error").is_none() {
+        // An int: PangoUnderline, an enum property set from its type
         use gtk4::pango::ffi::{PANGO_UNDERLINE_DOUBLE, PANGO_UNDERLINE_SINGLE};
-        tag_create(buf, c"lsp-error",
-                   &[(c"underline", TagValue::Int(PANGO_UNDERLINE_DOUBLE)), (c"underline-rgba", TagValue::Str(c"@error"))]);
-        tag_create(buf, c"lsp-warning",
-                   &[(c"underline", TagValue::Int(PANGO_UNDERLINE_DOUBLE)),
-                     (c"underline-rgba", TagValue::Str(c"@warning")),
-                     (c"background", TagValue::Str(c"@bg_code_inline"))]);
-        tag_create(buf, c"lsp-info",
-                   &[(c"underline", TagValue::Int(PANGO_UNDERLINE_SINGLE)), (c"underline-rgba", TagValue::Str(c"@link"))]);
-        tag_create(buf, c"lsp-hint",
-                   &[(c"underline", TagValue::Int(PANGO_UNDERLINE_SINGLE)), (c"underline-rgba", TagValue::Str(c"@link"))]);
+        text_tag_create(buf, Some(c"lsp-error"), false,
+                        &[(c"underline", TagVal::I(PANGO_UNDERLINE_DOUBLE)), (c"underline-rgba", TagVal::S(c"@error"))]);
+        text_tag_create(buf, Some(c"lsp-warning"), false,
+                        &[(c"underline", TagVal::I(PANGO_UNDERLINE_DOUBLE)),
+                          (c"underline-rgba", TagVal::S(c"@warning")),
+                          (c"background", TagVal::S(c"@bg_code_inline"))]);
+        text_tag_create(buf, Some(c"lsp-info"), false,
+                        &[(c"underline", TagVal::I(PANGO_UNDERLINE_SINGLE)), (c"underline-rgba", TagVal::S(c"@link"))]);
+        text_tag_create(buf, Some(c"lsp-hint"), false,
+                        &[(c"underline", TagVal::I(PANGO_UNDERLINE_SINGLE)), (c"underline-rgba", TagVal::S(c"@link"))]);
     }
     // Keep diagnostic tags above GtkSourceBuffer syntax tags
-    let top = gtk::gtk_text_tag_table_get_size(table) - 1;
+    let top = table.size() - 1;
     if top > 0 {
-        gtk::gtk_text_tag_set_priority(line_tag, top);
-        for i in (1..=4).rev() {
-            let t = gtk::gtk_text_tag_table_lookup(table, DIAG_TAGS[i].as_ptr());
-            if !t.is_null() {
-                gtk::gtk_text_tag_set_priority(t, top);
+        line_tag.set_priority(top);
+        for name in DIAG_TAGS[1..=4].iter().rev() {
+            if let Some(t) = table.lookup(name) {
+                t.set_priority(top);
             }
         }
     }
 }
 
-unsafe fn iter_at(buf: *mut gtk::GtkTextBuffer, it: &mut gtk::GtkTextIter, line: c_int, index: c_int) {
-    let lines = gtk::gtk_text_buffer_get_line_count(buf);
-    gtk::gtk_text_buffer_get_iter_at_line(buf, it, line.clamp(0, lines - 1));
-    let mut eol = *it;
-    if gtk::gtk_text_iter_ends_line(&eol) == FALSE {
-        gtk::gtk_text_iter_forward_to_line_end(&mut eol);
+fn iter_at(buf: &TextBuffer, line: c_int, index: c_int) -> TextIter {
+    let lines = buf.line_count();
+    let mut it = buf.iter_at_line(line.clamp(0, lines - 1)).unwrap_or_else(|| buf.end_iter());
+    let mut eol = it;
+    if !eol.ends_line() {
+        eol.forward_to_line_end();
     }
-    gtk::gtk_text_iter_set_line_index(it, index.clamp(0, gtk::gtk_text_iter_get_line_index(&eol)));
+    it.set_line_index(index.clamp(0, eol.line_index()));
+    it
 }
 
-/// The diagnostics of a table value (none for NULL)
-unsafe fn items<'a>(a: *mut c_void) -> &'a [LspDiagnostic] {
-    match a.cast::<Vec<LspDiagnostic>>().as_ref() {
-        Some(v) => v,
-        None => &[],
+/// The diagnostics of path (canonical) in the tables
+fn file_of<'a>(cd: &'a CodeDiag, path: &[u8]) -> Vec<&'a LspDiagnostic> {
+    let own: &[LspDiagnostic] = cd.diagnostics.get(path).map_or(&[], Vec::as_slice);
+    let task: &[LspDiagnostic] = cd.task_diagnostics.get(path).map_or(&[], Vec::as_slice);
+    let mut out: Vec<&LspDiagnostic> = own.iter().collect();
+    for t in task {
+        let same = own.iter().any(|d| d.line == t.line && d.severity == t.severity);
+        if !same {
+            out.push(t);
+        }
     }
+    out
 }
 
 /// The diagnostics of path (canonical): the server's (or the built-in
@@ -154,20 +144,10 @@ unsafe fn items<'a>(a: *mut c_void) -> &'a [LspDiagnostic] {
 /// `app` is NULL or the application's data; `path` NULL or a C string;
 /// the diagnostics are not used after the tables change.
 pub unsafe fn code_diag_file<'a>(app: *mut AppData, path: *const c_char) -> Vec<&'a LspDiagnostic> {
-    if app.is_null() || (*app).code_diag.is_null() || path.is_null() {
-        return Vec::new();
+    match (tables(app), cstr(path)) {
+        (Some(cd), Some(path)) => file_of(cd, path),
+        _ => Vec::new(),
     }
-    let cd = &*diag_of(app);
-    let own = items(gffi::g_hash_table_lookup(cd.diagnostics, path.cast()));
-    let task = items(gffi::g_hash_table_lookup(cd.task_diagnostics, path.cast()));
-    let mut out: Vec<&LspDiagnostic> = own.iter().collect();
-    for t in task {
-        let same = own.iter().any(|d| d.line == t.line && d.severity == t.severity);
-        if !same {
-            out.push(t);
-        }
-    }
-    out
 }
 
 /// Underline the diagnostics of path in buf again
@@ -175,69 +155,66 @@ pub unsafe fn code_diag_file<'a>(app: *mut AppData, path: *const c_char) -> Vec<
 /// # Safety
 /// `app` is NULL or the application's data; `buf` NULL or a GtkTextBuffer;
 /// `path` NULL or a C string.
-pub unsafe extern "C" fn code_diag_apply_buffer(app: *mut AppData, buf: *mut gtk::GtkTextBuffer, path: *const c_char) {
+pub unsafe extern "C" fn code_diag_apply_buffer(app: *mut AppData, buf: *mut gtk4::ffi::GtkTextBuffer, path: *const c_char) {
     if app.is_null() || buf.is_null() || path.is_null() {
         return;
     }
-    ensure_diag_tags(buf);
-    let mut s: gtk::GtkTextIter = std::mem::zeroed();
-    let mut e: gtk::GtkTextIter = std::mem::zeroed();
-    gtk::gtk_text_buffer_get_bounds(buf, &mut s, &mut e);
-    gtk::gtk_text_buffer_remove_tag_by_name(buf, DIAG_ERROR_LINE_TAG.as_ptr(), &s, &e);
-    for tag in &DIAG_TAGS[1..=4] {
-        gtk::gtk_text_buffer_remove_tag_by_name(buf, tag.as_ptr(), &s, &e);
-    }
-    let lines = gtk::gtk_text_buffer_get_line_count(buf);
-    let diags = code_diag_file(app, path);
-    for &d in &diags {
-        if d.severity == SEVERITY_ERROR && lines > 0 {
-            let mut ls: gtk::GtkTextIter = std::mem::zeroed();
-            gtk::gtk_text_buffer_get_iter_at_line(buf, &mut ls, d.line.clamp(0, lines - 1));
-            let mut le = ls;
-            if gtk::gtk_text_iter_ends_line(&le) == FALSE {
-                gtk::gtk_text_iter_forward_to_line_end(&mut le);
-            }
-            if gtk::gtk_text_iter_is_end(&le) == FALSE {
-                gtk::gtk_text_iter_forward_char(&mut le);
-            }
-            gtk::gtk_text_buffer_apply_tag_by_name(buf, DIAG_ERROR_LINE_TAG.as_ptr(), &ls, &le);
-        }
-        let mut a: gtk::GtkTextIter = std::mem::zeroed();
-        let mut b: gtk::GtkTextIter = std::mem::zeroed();
-        iter_at(buf, &mut a, d.line, d.column);
-        iter_at(buf, &mut b, d.end_line, d.end_column);
-        if gtk::gtk_text_iter_equal(&a, &b) != FALSE {
-            // Empty range: if at end-of-line (e.g. missing ';'), cover the
-            // preceding visible word/char instead of an invisible newline
-            if gtk::gtk_text_iter_ends_line(&a) != FALSE {
-                if gtk::gtk_text_iter_get_line_offset(&a) > 0 {
-                    gtk::gtk_text_iter_backward_char(&mut a);
-                    if gtk::gtk_text_iter_inside_word(&a) != FALSE {
-                        gtk::gtk_text_iter_backward_word_start(&mut a);
-                    }
-                }
-            } else if gtk::gtk_text_iter_inside_word(&b) != FALSE || gtk::gtk_text_iter_starts_word(&b) != FALSE {
-                gtk::gtk_text_iter_forward_word_end(&mut b);
-            } else {
-                gtk::gtk_text_iter_forward_char(&mut b);
-            }
-        }
-        if gtk::gtk_text_iter_equal(&a, &b) == FALSE {
-            // Severity 0: the NULL name of the C (GTK's warning); past 4: none
-            match d.severity {
-                0 => gtk::gtk_text_buffer_apply_tag_by_name(buf, null(), &a, &b),
-                1..=4 => gtk::gtk_text_buffer_apply_tag_by_name(buf, DIAG_TAGS[d.severity as usize].as_ptr(), &a, &b),
-                _ => {}
-            }
-        }
-    }
+    let buffer: TextBuffer = from_glib_none(buf);
+    apply_buffer(&buffer, &code_diag_file(app, path));
     let mut l = (*app).editors;
     while !l.is_null() {
         let t = (*l).data as *mut EditorTab;
         if !t.is_null() && (*t).buffer == buf && !(*t).minimap.is_null() {
-            gtk::gtk_widget_queue_draw((*t).minimap);
+            gtk4::ffi::gtk_widget_queue_draw((*t).minimap);
         }
         l = (*l).next;
+    }
+}
+
+/// Underline diags in buf (the previous ones removed)
+fn apply_buffer(buf: &TextBuffer, diags: &[&LspDiagnostic]) {
+    ensure_diag_tags(buf);
+    let (s, e) = buf.bounds();
+    buf.remove_tag_by_name(DIAG_ERROR_LINE_TAG, &s, &e);
+    for tag in &DIAG_TAGS[1..=4] {
+        buf.remove_tag_by_name(tag, &s, &e);
+    }
+    let lines = buf.line_count();
+    for &d in diags {
+        if d.severity == SEVERITY_ERROR && lines > 0 {
+            let ls = buf.iter_at_line(d.line.clamp(0, lines - 1)).unwrap_or_else(|| buf.end_iter());
+            let mut le = ls;
+            if !le.ends_line() {
+                le.forward_to_line_end();
+            }
+            if !le.is_end() {
+                le.forward_char();
+            }
+            buf.apply_tag_by_name(DIAG_ERROR_LINE_TAG, &ls, &le);
+        }
+        let mut a = iter_at(buf, d.line, d.column);
+        let mut b = iter_at(buf, d.end_line, d.end_column);
+        if a == b {
+            // Empty range: if at end-of-line (e.g. missing ';'), cover the
+            // preceding visible word/char instead of an invisible newline
+            if a.ends_line() {
+                if a.line_offset() > 0 {
+                    a.backward_char();
+                    if a.inside_word() {
+                        a.backward_word_start();
+                    }
+                }
+            } else if b.inside_word() || b.starts_word() {
+                b.forward_word_end();
+            } else {
+                b.forward_char();
+            }
+        }
+        // Severity 0 (the NULL tag name of the C: nothing applied) or past
+        // 4: none
+        if a != b && (1..=4).contains(&d.severity) {
+            buf.apply_tag_by_name(DIAG_TAGS[d.severity as usize], &a, &b);
+        }
     }
 }
 
@@ -269,32 +246,26 @@ fn cmp_diag_entry(da: &CodeDiagEntry, db: &CodeDiagEntry) -> c_int {
 /// # Safety
 /// `app` is NULL or the application's data.
 pub unsafe fn code_diag_all(app: *mut AppData) -> Vec<CodeDiagEntry> {
+    let Some(cd) = tables(app) else { return Vec::new() };
+    let paths: BTreeSet<&Vec<u8>> = cd.diagnostics.keys().chain(cd.task_diagnostics.keys()).collect();
     let mut out = Vec::new();
-    if app.is_null() || (*app).code_diag.is_null() {
-        return out;
-    }
-    let paths = gffi::g_hash_table_new(Some(gffi::g_str_hash), Some(gffi::g_str_equal));
-    let cd = &*diag_of(app);
-    for table in [cd.diagnostics, cd.task_diagnostics] {
-        let mut pit: gffi::GHashTableIter = std::mem::zeroed();
-        let mut path_key: gffi::gpointer = null_mut();
-        gffi::g_hash_table_iter_init(&mut pit, table);
-        while gffi::g_hash_table_iter_next(&mut pit, &mut path_key, null_mut()) != FALSE {
-            gffi::g_hash_table_add(paths, path_key);
+    for path in paths {
+        for d in file_of(cd, path) {
+            out.push(CodeDiagEntry { path: cstring(path), diag: d.clone() });
         }
     }
-    let mut it: gffi::GHashTableIter = std::mem::zeroed();
-    let mut key: gffi::gpointer = null_mut();
-    gffi::g_hash_table_iter_init(&mut it, paths);
-    while gffi::g_hash_table_iter_next(&mut it, &mut key, null_mut()) != FALSE {
-        let path = key as *const c_char;
-        for d in code_diag_file(app, path) {
-            out.push(CodeDiagEntry { path: CStr::from_ptr(path).to_owned(), diag: d.clone() });
-        }
-    }
-    gffi::g_hash_table_unref(paths);
     out.sort_by(|a, b| order(cmp_diag_entry(a, b)));
     out
+}
+
+/// The diagnostics of the file of tab
+unsafe fn tab_diags<'a>(app: *mut AppData, tab: *mut EditorTab) -> Vec<&'a LspDiagnostic> {
+    match tables(app) {
+        Some(cd) if !tab.is_null() && !(*tab).path.is_null() => {
+            file_of(cd, &canonicalize_filename(cstr((*tab).path).unwrap_or_default(), None))
+        }
+        _ => Vec::new(),
+    }
 }
 
 fn cmp_diag_pos(da: &LspDiagnostic, db: &LspDiagnostic) -> c_int {
@@ -314,12 +285,7 @@ fn cmp_diag_pos(da: &LspDiagnostic, db: &LspDiagnostic) -> c_int {
 /// `app` and `tab` are NULL or the application's data and a tab.
 pub unsafe fn code_diag_step(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int, forward: bool)
                              -> Option<(c_int, c_int, LspDiagnostic)> {
-    if app.is_null() || (*app).code_diag.is_null() || tab.is_null() || (*tab).path.is_null() {
-        return None;
-    }
-    let path = gffi::g_canonicalize_filename((*tab).path, null());
-    let mut list = code_diag_file(app, path);
-    gffi::g_free(path.cast());
+    let mut list = tab_diags(app, tab);
     if list.is_empty() {
         return None;
     }
@@ -345,12 +311,7 @@ const SEVERITY_NAMES: [&str; 5] = ["(null)", "error", "warning", "info", "hint"]
 /// # Safety
 /// `app` and `tab` are NULL or the application's data and a tab.
 pub unsafe extern "C" fn code_diag_at(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int) -> *mut c_char {
-    if app.is_null() || (*app).code_diag.is_null() || tab.is_null() || (*tab).path.is_null() {
-        return null_mut();
-    }
-    let path = gffi::g_canonicalize_filename((*tab).path, null());
-    let diags = code_diag_file(app, path);
-    gffi::g_free(path.cast());
+    let diags = tab_diags(app, tab);
     let mut out: Option<Vec<u8>> = None;
     for &d in &diags {
         let after_start = line > d.line || (line == d.line && index >= d.column);
@@ -383,7 +344,7 @@ pub unsafe extern "C" fn code_diag_at(app: *mut AppData, tab: *mut EditorTab, li
         }
     }
     match out {
-        Some(o) => crate::glib::strdup(&o),
+        Some(o) => strdup(&o),
         None => null_mut(),
     }
 }
@@ -400,12 +361,10 @@ pub unsafe extern "C" fn code_diag_line(app: *mut AppData, tab: *mut EditorTab, 
     if !out_severity.is_null() {
         *out_severity = SEVERITY_ERROR;
     }
-    if app.is_null() || (*app).code_diag.is_null() || tab.is_null() || (*tab).path.is_null() || line < 0 {
+    if line < 0 {
         return null_mut();
     }
-    let path = gffi::g_canonicalize_filename((*tab).path, null());
-    let diags = code_diag_file(app, path);
-    gffi::g_free(path.cast());
+    let diags = tab_diags(app, tab);
     let mut best: Option<&LspDiagnostic> = None;
     for &d in &diags {
         if line < d.line || line > d.end_line {
@@ -437,7 +396,7 @@ pub unsafe extern "C" fn code_diag_line(app: *mut AppData, tab: *mut EditorTab, 
         s.extend_from_slice(source.as_bytes());
         s.push(b']');
     }
-    crate::glib::strdup(&s)
+    strdup(&s)
 }
 
 /// The errors and warnings of tab's file
@@ -449,13 +408,7 @@ pub unsafe extern "C" fn code_diag_count(app: *mut AppData, tab: *mut EditorTab,
                                          warnings: *mut c_uint) {
     *errors = 0;
     *warnings = 0;
-    if (*app).code_diag.is_null() || tab.is_null() || (*tab).path.is_null() {
-        return;
-    }
-    let path = gffi::g_canonicalize_filename((*tab).path, null());
-    let diags = code_diag_file(app, path);
-    gffi::g_free(path.cast());
-    for d in diags {
+    for d in tab_diags(app, tab) {
         if d.severity == SEVERITY_ERROR {
             *errors += 1;
         } else if d.severity == SEVERITY_WARNING {
@@ -471,14 +424,14 @@ unsafe fn task_column_to_byte(app: *mut AppData, path: *const c_char, line: c_in
     if t.is_null() || (*t).buffer.is_null() || column <= 0 {
         return column.max(0);
     }
-    if line < 0 || line >= gtk::gtk_text_buffer_get_line_count((*t).buffer) {
+    let buf: TextBuffer = from_glib_none((*t).buffer);
+    if line < 0 || line >= buf.line_count() {
         return column;
     }
-    let mut it: gtk::GtkTextIter = std::mem::zeroed();
-    gtk::gtk_text_buffer_get_iter_at_line((*t).buffer, &mut it, line);
-    let chars = gtk::gtk_text_iter_get_chars_in_line(&it);
-    gtk::gtk_text_iter_set_line_offset(&mut it, column.min((chars - 1).max(0)));
-    gtk::gtk_text_iter_get_line_index(&it)
+    let Some(mut it) = buf.iter_at_line(line) else { return column };
+    let chars = it.chars_in_line();
+    it.set_line_offset(column.min((chars - 1).max(0)));
+    it.line_index()
 }
 
 /// The messages of the last build or test task, replacing the previous
@@ -490,37 +443,29 @@ pub unsafe fn code_diag_set_task(app: *mut AppData, entries: &[CodeDiagEntry]) {
     if app.is_null() {
         return;
     }
-    let ci = &*diag_of(app);
-    if gffi::g_hash_table_size(ci.task_diagnostics) == 0 && entries.is_empty() {
+    if diag_of(app).task_diagnostics.is_empty() && entries.is_empty() {
         return;
     }
     // The files to underline again: those of the last task and of this one
-    let touched = gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free), None);
-    let mut it: gffi::GHashTableIter = std::mem::zeroed();
-    let mut key: gffi::gpointer = null_mut();
-    gffi::g_hash_table_iter_init(&mut it, ci.task_diagnostics);
-    while gffi::g_hash_table_iter_next(&mut it, &mut key, null_mut()) != FALSE {
-        gffi::g_hash_table_add(touched, gffi::g_strdup(key as *const c_char).cast());
-    }
-    gffi::g_hash_table_remove_all(ci.task_diagnostics);
+    let old = std::mem::take(&mut diag_of(app).task_diagnostics);
+    let mut touched: BTreeSet<Vec<u8>> = old.into_keys().collect();
     for e in entries {
-        let canon = gffi::g_canonicalize_filename(e.path.as_ptr(), null());
-        let mut list = gffi::g_hash_table_lookup(ci.task_diagnostics, canon.cast()) as *mut Vec<LspDiagnostic>;
-        if list.is_null() {
-            list = Box::into_raw(Box::default());
-            gffi::g_hash_table_insert(ci.task_diagnostics, gffi::g_strdup(canon).cast(), list.cast());
-        }
-        let column = task_column_to_byte(app, canon, e.diag.line, e.diag.column);
-        (*list).push(LspDiagnostic { line: e.diag.line, column, end_line: e.diag.line, end_column: column,
-                                     severity: e.diag.severity, message: e.diag.message.clone(),
-                                     source: e.diag.source.clone() });
-        gffi::g_hash_table_add(touched, canon.cast());
+        let canon = canonicalize_filename(e.path.to_bytes(), None);
+        let column = task_column_to_byte(app, cstring(&canon).as_ptr(), e.diag.line, e.diag.column);
+        diag_of(app).task_diagnostics.entry(canon.clone()).or_default().push(LspDiagnostic {
+            line: e.diag.line,
+            column,
+            end_line: e.diag.line,
+            end_column: column,
+            severity: e.diag.severity,
+            message: e.diag.message.clone(),
+            source: e.diag.source.clone(),
+        });
+        touched.insert(canon);
     }
-    gffi::g_hash_table_iter_init(&mut it, touched);
-    while gffi::g_hash_table_iter_next(&mut it, &mut key, null_mut()) != FALSE {
-        apply_diagnostics(app, key as *const c_char);
+    for path in &touched {
+        apply_diagnostics(app, cstring(path).as_ptr());
     }
-    gffi::g_hash_table_unref(touched);
     app_emit(app, APP_EVENT_STATUS_CHANGED);
     app_emit(app, APP_EVENT_DIAGNOSTICS_CHANGED);
 }
@@ -532,13 +477,10 @@ pub unsafe fn code_diag_set_task(app: *mut AppData, entries: &[CodeDiagEntry]) {
 /// # Safety
 /// `app` is NULL or the application's data; `path` NULL or a C string;
 /// `buffer` NULL or a GtkTextBuffer.
-pub unsafe fn code_diag_store(app: *mut AppData, path: *const c_char, buffer: *mut gtk::GtkTextBuffer,
+pub unsafe fn code_diag_store(app: *mut AppData, path: *const c_char, buffer: *mut gtk4::ffi::GtkTextBuffer,
                               diags: Vec<LspDiagnostic>) {
-    if app.is_null() || path.is_null() {
-        return;
-    }
-    let diags = Box::into_raw(Box::new(diags));
-    gffi::g_hash_table_replace((*diag_of(app)).diagnostics, gffi::g_strdup(path).cast(), diags.cast());
+    let Some(p) = cstr(path).filter(|_| !app.is_null()) else { return };
+    diag_of(app).diagnostics.insert(p.to_vec(), diags);
     if !buffer.is_null() {
         code_diag_apply_buffer(app, buffer, path);
     } else {
@@ -553,10 +495,8 @@ pub unsafe fn code_diag_store(app: *mut AppData, path: *const c_char, buffer: *m
 /// # Safety
 /// `app` is NULL or the application's data; `path` NULL or a C string.
 pub unsafe extern "C" fn code_diag_forget(app: *mut AppData, path: *const c_char) {
-    if app.is_null() || (*app).code_diag.is_null() || path.is_null() {
-        return;
-    }
-    if gffi::g_hash_table_remove((*diag_of(app)).diagnostics, path.cast()) != FALSE {
+    let (Some(_), Some(p)) = (tables(app), cstr(path)) else { return };
+    if diag_of(app).diagnostics.remove(p).is_some() {
         app_emit(app, APP_EVENT_STATUS_CHANGED);
         app_emit(app, APP_EVENT_DIAGNOSTICS_CHANGED);
     }
@@ -567,10 +507,6 @@ pub unsafe extern "C" fn code_diag_forget(app: *mut AppData, path: *const c_char
 /// # Safety
 /// `app` is NULL or the application's data; `path` NULL or a C string.
 pub unsafe extern "C" fn code_diag_known(app: *mut AppData, path: *const c_char) -> Gboolean {
-    if app.is_null() || (*app).code_diag.is_null() || path.is_null() {
-        return FALSE;
-    }
-    let cd = &*diag_of(app);
-    (gffi::g_hash_table_contains(cd.diagnostics, path.cast()) != FALSE
-     || gffi::g_hash_table_contains(cd.task_diagnostics, path.cast()) != FALSE) as Gboolean
+    let (Some(cd), Some(p)) = (tables(app), cstr(path)) else { return FALSE };
+    (cd.diagnostics.contains_key(p) || cd.task_diagnostics.contains_key(p)) as Gboolean
 }
