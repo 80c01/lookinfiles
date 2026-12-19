@@ -65,7 +65,7 @@ pub struct GitTab {
     /// the views (freed with their widgets)
     changes: *mut GitChanges,
     history: *mut GitHistory,
-    stats: *mut GitStatsView,
+    stats: Option<GitStatsView>,
     repo: *mut GitRepoView,
     stash_tags: *mut GitStashView,
     /// repository shown, or NULL
@@ -188,7 +188,9 @@ unsafe fn set_views(g: &mut GitTab, root: *const c_char, reload: Gboolean) {
     };
     git_changes_set_root(g.changes, changes_root);
     git_history_set_root(g.history, root, reload);
-    git_stats_view_set_root(g.stats, root, reload);
+    if let Some(stats) = &g.stats {
+        git_stats_view_set_root(stats, crate::glib::cstr(root), reload != FALSE);
+    }
     git_repo_view_set_root(g.repo, root, reload);
     git_stash_view_set_root(g.stash_tags, root);
 }
@@ -320,7 +322,7 @@ pub unsafe extern "C" fn git_tab_init(app: *mut AppData) {
     }
     let g = Box::into_raw(Box::new(GitTab {
         app, page: null_mut(), stack: null_mut(), buttons: [null_mut(); GIT_VIEW_COUNT], changes: null_mut(),
-        history: null_mut(), stats: null_mut(), repo: null_mut(), stash_tags: null_mut(), current_root: null_mut(),
+        history: null_mut(), stats: None, repo: null_mut(), stash_tags: null_mut(), current_root: null_mut(),
         remote_dir: null_mut(), remote_top: null_mut(), remote_serial: 0,
     }));
     (*app).git = g.cast();
@@ -329,7 +331,7 @@ pub unsafe extern "C" fn git_tab_init(app: *mut AppData) {
     g.changes = git_changes_new(app, Some(on_changes_counted), gp);
     git_changes_set_written(g.changes, Some(on_changes_written), gp);
     g.history = git_history_new(app);
-    g.stats = git_stats_view_new(app);
+    g.stats = Some(git_stats_view_new());
     g.repo = git_repo_view_new(app);
     g.stash_tags = git_stash_view_new(app);
     theme_add_css(c".git-switcher { margin: 4px 8px 2px 8px; }".as_ptr());
@@ -357,7 +359,7 @@ pub unsafe extern "C" fn git_tab_init(app: *mut AppData) {
 
     g.stack = gtk::gtk_stack_new();
     gtk::gtk_widget_set_vexpand(g.stack, TRUE);
-    let views = [git_changes_widget(g.changes), git_history_widget(g.history), git_stats_view_widget(g.stats),
+    let views = [git_changes_widget(g.changes), git_history_widget(g.history), g.stats.as_ref().map_or(null_mut(), |s| gtk4::glib::prelude::ObjectType::as_ptr(&git_stats_view_widget(s))),
                  git_repo_view_widget(g.repo), git_stash_view_widget(g.stash_tags)];
     for (i, w) in views.into_iter().enumerate() {
         gtk::gtk_stack_add_named(g.stack.cast(), w, VIEW_NAMES[i].as_ptr());
@@ -468,7 +470,9 @@ pub unsafe extern "C" fn git_tab_cleanup(app: *mut AppData) {
     // stop now
     git_changes_cancel(g.changes);
     git_history_cancel(g.history);
-    git_stats_view_cancel(g.stats);
+    if let Some(stats) = &g.stats {
+        git_stats_view_cancel(stats);
+    }
     git_repo_view_cancel(g.repo);
     git_stash_view_cancel(g.stash_tags);
     let g = Box::from_raw((*app).git as *mut GitTab);

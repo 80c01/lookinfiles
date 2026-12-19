@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	13185	20298	3608	0	0	160
+# total	13163	20254	3597	0	0	160
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	1	2	0	0	0	0
@@ -172,8 +172,7 @@ rust/lookin/src/git/git_repo_view.rs	35	67	17	0	0	0
 rust/lookin/src/git/git_space.rs	6	9	0	0	0	0
 rust/lookin/src/git/git_stash_view.rs	67	131	41	0	0	0
 rust/lookin/src/git/git_state.rs	18	32	14	0	0	0
-rust/lookin/src/git/git_stats_view.rs	20	43	11	0	0	0
-rust/lookin/src/git/git_tab.rs	24	63	16	0	0	0
+rust/lookin/src/git/git_tab.rs	24	62	16	0	0	0
 rust/lookin/src/glib.rs	126	414	12	0	0	0
 rust/lookin/src/gtk_glue.rs	12	12	1	0	0	0
 rust/lookin/src/jupyter/ipynb_bar.rs	7	2	0	0	0	0
@@ -282,7 +281,7 @@ rust/lookin/src/widgets/color_column.rs	7	10	5	0	0	0
 rust/lookin/src/widgets/dialog.rs	20	44	15	0	0	0
 rust/lookin/src/widgets/diff_gutter.rs	39	40	13	0	0	0
 rust/lookin/src/widgets/filler_lines.rs	4	10	3	0	0	0
-rust/lookin/src/widgets/focus_route.rs	66	145	32	0	0	2
+rust/lookin/src/widgets/focus_route.rs	68	147	32	0	0	2
 rust/lookin/src/widgets/frame_watch.rs	1	1	1	0	0	0
 rust/lookin/src/widgets/histogram.rs	29	52	16	0	0	0
 rust/lookin/src/widgets/icon_picker.rs	4	17	4	0	0	0
@@ -465,7 +464,7 @@ rust/lookin/tests/unit/git/git_stage.rs	6	0	0	0	0	0
 rust/lookin/tests/unit/git/git_stash_view.rs	5	8	0	0	0	0
 rust/lookin/tests/unit/git/git_state.rs	8	5	0	0	0	0
 rust/lookin/tests/unit/git/git_stats_charts.rs	4	5	0	0	0	0
-rust/lookin/tests/unit/git/git_stats_view.rs	10	3	0	0	0	0
+rust/lookin/tests/unit/git/git_stats_view.rs	6	1	0	0	0	0
 rust/lookin/tests/unit/git/git_tab.rs	4	7	0	0	0	0
 rust/lookin/tests/unit/jupyter/ipynb_bar.rs	11	12	0	0	0	0
 rust/lookin/tests/unit/jupyter/ipynb_complete.rs	37	25	0	0	0	0

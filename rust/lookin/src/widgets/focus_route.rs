@@ -118,6 +118,18 @@ pub unsafe extern "C" fn focus_route_mark_focus(widget: *mut Widget) {
     }
 }
 
+/// focus_route_mark_focus() of a gtk4-rs widget
+pub fn focus_route_mark_focus_on(widget: &gtk4::Widget) {
+    // SAFETY: a live widget
+    unsafe { focus_route_mark_focus(gtk4::glib::translate::ToGlibPtr::<*mut gtk::GtkWidget>::to_glib_none(widget).0) }
+}
+
+/// focus_route_mark_nav() of a gtk4-rs widget
+pub fn focus_route_mark_nav_on(widget: &gtk4::Widget) {
+    // SAFETY: a live widget
+    unsafe { focus_route_mark_nav(gtk4::glib::translate::ToGlibPtr::<*mut gtk::GtkWidget>::to_glib_none(widget).0) }
+}
+
 /// The editor tab shown in page, or NULL
 ///
 /// # Safety
