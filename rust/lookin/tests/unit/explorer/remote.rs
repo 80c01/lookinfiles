@@ -978,5 +978,11 @@ fn keys_and_menu() {
     assert_eq!(menu_text(), "Add Remote Machine… (a)|New Folder… (Shift+A)|Re-scan ~/.ssh/config (F5)|Collapse / Expand All");
     click_menu(3);
     assert!(!any_expanded(app));
+    // The menus closed go away (one popover left per right-click before)
+    spin(50);
+    // SAFETY: the suite's app and its view; a type function
+    let (view, pt) = unsafe { ((*app).tree_view, g::gtk_popover_get_type()) };
+    let left = children(view).into_iter().filter(|&c| is_a(c, pt)).count();
+    assert_eq!(left, 0);
     set_script("");
 }

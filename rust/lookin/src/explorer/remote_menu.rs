@@ -395,6 +395,10 @@ fn on_remote_right_click(app: *mut AppData, x: f64, y: f64) {
         }
     }
     popover.set_child(Some(&bx));
+    popover.connect_closed(|popover| {
+        let popover = popover.clone();
+        glib::idle_add_local_once(move || popover.unparent());
+    });
     popover.popup();
 }
 
