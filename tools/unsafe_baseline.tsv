@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	12335	18457	3159	0	0	155
+# total	12330	18449	3157	0	0	155
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -266,7 +266,7 @@ rust/lookin/src/vim/vim_motion.rs	2	0	0	0	0	0
 rust/lookin/src/vim/vim_text.rs	12	5	0	0	0	0
 rust/lookin/src/widgets/add_button.rs	2	3	2	0	0	0
 rust/lookin/src/widgets/after_frame.rs	9	9	4	0	0	0
-rust/lookin/src/widgets/color_column.rs	7	10	5	0	0	0
+rust/lookin/src/widgets/color_column.rs	4	6	4	0	0	0
 rust/lookin/src/widgets/dialog.rs	17	32	14	0	0	0
 rust/lookin/src/widgets/diff_gutter.rs	39	40	13	0	0	0
 rust/lookin/src/widgets/filler_lines.rs	2	4	2	0	0	0
@@ -280,7 +280,7 @@ rust/lookin/src/widgets/outline_keys.rs	20	12	4	0	0	0
 rust/lookin/src/widgets/outline_pane.rs	74	123	46	0	0	1
 rust/lookin/src/widgets/panels.rs	30	62	18	0	0	0
 rust/lookin/src/widgets/path_suggest.rs	18	23	5	0	0	0
-rust/lookin/src/widgets/sparkline.rs	9	12	8	0	0	0
+rust/lookin/src/widgets/sparkline.rs	7	8	7	0	0	0
 rust/lookin/src/widgets/split_menu.rs	67	111	32	0	0	1
 rust/lookin/src/widgets/tab_drop.rs	64	126	33	0	0	1
 rust/lookin/src/workspace/editor_layout.rs	31	75	9	0	0	0

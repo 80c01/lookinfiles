@@ -14,7 +14,7 @@ use std::ptr::null_mut;
 pub const SUITE: Suite = Suite {
     name: "sparkline",
     display: true,
-    cases: &[("series", series), ("capacity", capacity), ("not_chart", not_chart), ("draw", draw)],
+    cases: &[("series", series), ("capacity", capacity), ("not_chart", not_chart), ("draw", draw), ("safe_api", safe_api)],
     ..Suite::BASE
 };
 
@@ -169,4 +169,28 @@ fn draw() {
         assert!(column_painted(&mut s, 10) >= 3);
         g::gtk_window_destroy(win.cast());
     }
+}
+
+/// The Rust API on a gtk4-rs chart
+fn safe_api() {
+    use lookin::widgets::sparkline as sl;
+    if no_display() {
+        return;
+    }
+    let chart = sl::new(4);
+    let a = sl::add_series(&chart, 0);
+    let b = sl::add_series(&chart, 1);
+    assert_eq!((a, b), (0, 1));
+    sl::push(&chart, a, 10.0);
+    sl::push(&chart, b, 30.0);
+    sl::push(&chart, 7, 99.0); // no such series
+    assert!((sl::get_max(&chart) - 33.0).abs() < 1e-9);
+    sl::set_max(&chart, 100.0);
+    assert_eq!(sl::get_max(&chart), 100.0);
+    sl::set_grid(&chart, true);
+    sl::set_max(&chart, 0.0);
+    sl::clear(&chart);
+    let label = gtk4::Label::new(None);
+    assert_eq!(sl::add_series(&label, 0), 0);
+    assert_eq!(sl::get_max(&label), 1.0);
 }

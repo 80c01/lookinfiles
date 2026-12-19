@@ -2,16 +2,19 @@
 //! (widgets/sparkline.rs): the newest value at the right edge, each
 //! series a line over a translucent fill in its palette colour; the scale
 //! fixed or following the largest value shown.
+//!
+//! Rust API: `new()`, `add_series()`, `push()`, `set_max()`, `get_max()`,
+//! `set_grid()`, `clear()`; the sparkline_* functions are thin wrappers for
+//! the callers holding raw pointers.
 
 use crate::gtk_glue::{self, GtkWidget};
 use crate::theme::palette::{self, PAL_BORDER};
 use gtk4::cairo;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::c_void;
 use std::rc::Rc;
 
-const KEY: &std::ffi::CStr = c"lookin-sparkline";
+const KEY: &str = "lookin-sparkline";
 const LINE_WIDTH: f64 = 1.5;
 const FILL_ALPHA: f64 = 0.22;
 
@@ -34,10 +37,6 @@ struct Sparkline {
 }
 
 type Shared = Rc<RefCell<Sparkline>>;
-
-unsafe extern "C" fn free_chart(p: *mut c_void) {
-    drop(Box::from_raw(p as *mut Shared));
-}
 
 /// MAX() and CLAMP() of GLib, NaN going through as there
 fn max(a: f64, b: f64) -> f64 {
@@ -133,40 +132,30 @@ impl Sparkline {
 }
 
 /// The chart's state, None for a widget that is not one
-///
-/// # Safety
-/// `chart` is NULL or a widget.
-unsafe fn of_chart(chart: *mut GtkWidget) -> Option<Shared> {
-    if chart.is_null() {
-        return None;
-    }
-    (gtk_glue::get_data_ptr(&*gtk_glue::borrow_c(chart), KEY) as *const Shared).as_ref().cloned()
+fn of_chart(chart: &impl IsA<gtk4::Widget>) -> Option<Shared> {
+    gtk_glue::rust_data::<_, RefCell<Sparkline>>(chart.upcast_ref::<gtk4::Widget>(), KEY)
 }
 
-/// # Safety
-/// `chart` is a widget.
-unsafe fn redraw(chart: *mut GtkWidget) {
+fn redraw(chart: &impl IsA<gtk4::Widget>) {
     gtk_glue::adopt();
-    gtk_glue::borrow_c(chart).queue_draw();
+    chart.queue_draw();
 }
 
 /// A chart keeping the last capacity values (at least 2) of each series
-pub extern "C" fn sparkline_new(capacity: u32) -> *mut GtkWidget {
+pub fn new(capacity: u32) -> gtk4::DrawingArea {
     gtk_glue::adopt();
     let s: Shared = Rc::new(RefCell::new(Sparkline { capacity: capacity.max(2) as usize, series: Vec::new(), max: 0.0, grid: false }));
     let area = gtk4::DrawingArea::new();
     area.add_css_class("sparkline");
     let d = s.clone();
     area.set_draw_func(move |_, cr, w, h| d.borrow().draw(cr, w, h));
-    gtk_glue::set_data_full(&area, KEY, Box::into_raw(Box::new(s)).cast(), Some(free_chart));
-    gtk_glue::to_c(area)
+    gtk_glue::set_rust_data(&area, KEY, s);
+    area
 }
 
-/// Add a series drawn in role's colour; returns its index
-///
-/// # Safety
-/// `chart` is NULL or a widget.
-pub unsafe extern "C" fn sparkline_add_series(chart: *mut GtkWidget, role: i32) -> u32 {
+/// Add a series drawn in role's colour; returns its index (0 for a widget
+/// that is not a chart)
+pub fn add_series(chart: &impl IsA<gtk4::Widget>, role: i32) -> u32 {
     let Some(s) = of_chart(chart) else { return 0 };
     let mut s = s.borrow_mut();
     let capacity = s.capacity;
@@ -175,10 +164,7 @@ pub unsafe extern "C" fn sparkline_add_series(chart: *mut GtkWidget, role: i32) 
 }
 
 /// Append a value to a series (the oldest one goes) and redraw
-///
-/// # Safety
-/// `chart` is NULL or a widget.
-pub unsafe extern "C" fn sparkline_push(chart: *mut GtkWidget, series: u32, value: f64) {
+pub fn push(chart: &impl IsA<gtk4::Widget>, series: u32, value: f64) {
     let Some(s) = of_chart(chart) else { return };
     {
         let mut s = s.borrow_mut();
@@ -194,42 +180,98 @@ pub unsafe extern "C" fn sparkline_push(chart: *mut GtkWidget, series: u32, valu
 }
 
 /// Fixed top of the scale; 0: the largest value shown
-///
-/// # Safety
-/// `chart` is NULL or a widget.
-pub unsafe extern "C" fn sparkline_set_max(chart: *mut GtkWidget, max: f64) {
+pub fn set_max(chart: &impl IsA<gtk4::Widget>, max: f64) {
     let Some(s) = of_chart(chart) else { return };
     s.borrow_mut().max = if max > 0.0 { max } else { 0.0 };
     redraw(chart);
 }
 
-/// Top of the scale in use
-///
-/// # Safety
-/// `chart` is NULL or a widget.
-pub unsafe extern "C" fn sparkline_get_max(chart: *mut GtkWidget) -> f64 {
+/// Top of the scale in use (1 for a widget that is not a chart)
+pub fn get_max(chart: &impl IsA<gtk4::Widget>) -> f64 {
     of_chart(chart).map_or(1.0, |s| s.borrow().scale_max())
 }
 
 /// Horizontal lines at the quarters of the scale
-///
-/// # Safety
-/// `chart` is NULL or a widget.
-pub unsafe extern "C" fn sparkline_set_grid(chart: *mut GtkWidget, grid: i32) {
+pub fn set_grid(chart: &impl IsA<gtk4::Widget>, grid: bool) {
     let Some(s) = of_chart(chart) else { return };
-    s.borrow_mut().grid = grid != 0;
+    s.borrow_mut().grid = grid;
     redraw(chart);
 }
 
 /// Forget the values of every series
-///
-/// # Safety
-/// `chart` is NULL or a widget.
-pub unsafe extern "C" fn sparkline_clear(chart: *mut GtkWidget) {
+pub fn clear(chart: &impl IsA<gtk4::Widget>) {
     let Some(s) = of_chart(chart) else { return };
     for se in s.borrow_mut().series.iter_mut() {
         se.count = 0;
         se.next = 0;
     }
     redraw(chart);
+}
+
+// --- C-shaped wrappers ------------------------------------------------------
+
+/// The chart of a caller, None for NULL
+unsafe fn chart_of(chart: *mut GtkWidget) -> Option<gtk4::glib::translate::Borrowed<gtk4::Widget>> {
+    (!chart.is_null()).then(|| gtk_glue::borrow_c(chart))
+}
+
+/// new() for C-shaped callers (floating)
+pub extern "C" fn sparkline_new(capacity: u32) -> *mut GtkWidget {
+    gtk_glue::to_c(new(capacity))
+}
+
+/// add_series()
+///
+/// # Safety
+/// `chart` is NULL or a widget.
+pub unsafe extern "C" fn sparkline_add_series(chart: *mut GtkWidget, role: i32) -> u32 {
+    chart_of(chart).map_or(0, |c| add_series(&*c, role))
+}
+
+/// push()
+///
+/// # Safety
+/// `chart` is NULL or a widget.
+pub unsafe extern "C" fn sparkline_push(chart: *mut GtkWidget, series: u32, value: f64) {
+    if let Some(c) = chart_of(chart) {
+        push(&*c, series, value);
+    }
+}
+
+/// set_max()
+///
+/// # Safety
+/// `chart` is NULL or a widget.
+pub unsafe extern "C" fn sparkline_set_max(chart: *mut GtkWidget, max: f64) {
+    if let Some(c) = chart_of(chart) {
+        set_max(&*c, max);
+    }
+}
+
+/// get_max()
+///
+/// # Safety
+/// `chart` is NULL or a widget.
+pub unsafe extern "C" fn sparkline_get_max(chart: *mut GtkWidget) -> f64 {
+    chart_of(chart).map_or(1.0, |c| get_max(&*c))
+}
+
+/// set_grid()
+///
+/// # Safety
+/// `chart` is NULL or a widget.
+pub unsafe extern "C" fn sparkline_set_grid(chart: *mut GtkWidget, grid: i32) {
+    if let Some(c) = chart_of(chart) {
+        set_grid(&*c, grid != 0);
+    }
+}
+
+/// clear()
+///
+/// # Safety
+/// `chart` is NULL or a widget.
+pub unsafe extern "C" fn sparkline_clear(chart: *mut GtkWidget) {
+    if let Some(c) = chart_of(chart) {
+        clear(&*c);
+    }
 }
