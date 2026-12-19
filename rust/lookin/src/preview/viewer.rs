@@ -417,8 +417,9 @@ unsafe fn render_canvas_summary(app: *mut AppData, summary: *const c_char, canva
                     pix = image_from_data_uri(CStr::from_ptr(url).to_bytes(), FIT_IMAGE_MAX_WIDTH);
                 }
                 if let Some(pix) = pix {
-                    let view: gtk4::TextView = gtk4::glib::translate::from_glib_none((*app).text_view.cast::<gtk::GtkTextView>());
-                    let fit = inline_image(&pix, Some(&view));
+                    let view: gtk4::glib::translate::Borrowed<gtk4::TextView> =
+                        gtk4::glib::translate::from_glib_borrow((*app).text_view.cast::<gtk::GtkTextView>());
+                    let fit = inline_image(&pix, Some(&*view));
                     gtk::gtk_text_buffer_insert_paintable(buffer, &mut iter, gtk4::glib::object::ObjectType::as_ptr(&fit));
                 } else {
                     insert(&mut iter, img, url_end.add(1).offset_from(img) as c_int);

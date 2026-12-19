@@ -2,225 +2,200 @@
 //! media_player stream, its title, a metadata line and the track menus; in
 //! the raw view, the file's details and a hex dump of its header.
 
-use crate::preview::preview_state::{preview_state_kind, preview_state_raw};
 use crate::core::app_types::AppData;
 use crate::core::file_types::file_extension;
-use crate::gettext::tr_static;
+use crate::core::file_types::FILE_KIND_VIDEO;
+use crate::gettext::{tr, tr_static};
+use crate::glib::{cstr, printf, Arg};
 use crate::media::audio::{cancel_preview, header_dump, new_preview_cancellable, raw_header, raw_show};
 use crate::media::media_player::media_player_new;
 use crate::media::media_tags::{media_tags_read_file, media_tags_technical_line, MediaTags};
 use crate::media::track_menu::track_menu_new;
-use gtk4::ffi as gtk;
-use gtk4::gio::ffi as gio;
-use gtk4::glib::ffi as gl;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+use crate::preview::preview_state::{preview_state_kind, preview_state_raw};
+use gtk4::gdk;
+use gtk4::glib;
+use gtk4::glib::translate::from_glib_borrow;
+use gtk4::prelude::*;
+use std::cell::RefCell;
+use std::ffi::{c_char, c_uint, CStr};
 use std::ptr::null_mut;
 
-const TRUE: gl::gboolean = 1;
-const FALSE: gl::gboolean = 0;
-const USEC_PER_SEC: i64 = gtk4::glib::ffi::G_USEC_PER_SEC as i64;
+const TRUE: glib::ffi::gboolean = 1;
+const FALSE: glib::ffi::gboolean = 0;
+const USEC_PER_SEC: i64 = glib::ffi::G_USEC_PER_SEC as i64;
 const SEEK_STEP_US: i64 = 5 * USEC_PER_SEC;
-use crate::core::file_types::FILE_KIND_VIDEO;
-const GDK_KEY_LEFT: c_uint = 0xff51;
-const GDK_KEY_RIGHT: c_uint = 0xff53;
 
 /// Video player state (app->video), created by video_preview_init()
 struct VideoPreview {
-    widget: *mut gtk::GtkWidget, // GtkVideo, holding the session's media stream
-    title: *mut gtk::GtkWidget,  // title label
-    meta: *mut gtk::GtkWidget,   // format, size, duration and tracks label
-    status: *mut gtk::GtkWidget, // warning / error label
-    details: *mut c_char,        // technical line (size, codecs, duration), or NULL
-    current_path: *mut c_char,   // file loaded in the player, or NULL
+    widget: gtk4::Video,  // holding the session's media stream
+    title: gtk4::Label,   // title label
+    meta: gtk4::Label,    // format, size, duration and tracks label
+    status: gtk4::Label,  // warning / error label
+    details: RefCell<Option<Vec<u8>>>,      // technical line (size, codecs, duration)
+    current_path: RefCell<Option<Vec<u8>>>, // file loaded in the player
 }
 
-unsafe fn video_of<'a>(app: *mut AppData) -> Option<&'a mut VideoPreview> {
+unsafe fn video_of<'a>(app: *mut AppData) -> Option<&'a VideoPreview> {
     if app.is_null() || (*app).video.is_null() {
         return None;
     }
-    Some(&mut *((*app).video as *mut VideoPreview))
+    Some(&*((*app).video as *const VideoPreview))
 }
 
-/// The session's media stream (never NULL once initialized)
-unsafe fn video_stream(v: &VideoPreview) -> *mut gtk::GtkMediaStream {
-    gtk::gtk_video_get_media_stream(v.widget.cast())
-}
-
-unsafe fn bytes_of<'a>(p: *const c_char) -> &'a [u8] {
-    if p.is_null() {
-        b""
-    } else {
-        CStr::from_ptr(p).to_bytes()
+impl VideoPreview {
+    /// The session's media stream (never None once initialized)
+    fn stream(&self) -> Option<gtk4::MediaStream> {
+        self.widget.media_stream()
     }
-}
 
-unsafe fn update_video_metadata_label(app: *mut AppData, stream: *mut gtk::GtkMediaStream) {
-    let Some(v) = video_of(app) else { return };
-    if v.current_path.is_null() {
-        return;
+    fn current_path(&self) -> Option<Vec<u8>> {
+        self.current_path.borrow().clone()
     }
-    let mut st: libc::stat = std::mem::zeroed();
-    let fsize: i64 = if libc::stat(v.current_path, &mut st) == 0 { st.st_size } else { 0 };
-    let size_str = gl::g_format_size(fsize as u64);
-    let ext_upper = crate::glib::strdup(&file_extension(crate::glib::cstr(v.current_path).unwrap_or_default()).to_ascii_uppercase());
 
-    let mut info: Vec<u8> = bytes_of(if v.details.is_null() { ext_upper } else { v.details }).to_vec();
-    info.extend_from_slice("  •  ".as_bytes());
-    info.extend_from_slice(bytes_of(size_str));
+    fn update_metadata_label(&self, stream: Option<&gtk4::MediaStream>) {
+        let Some(path) = self.current_path() else { return };
+        let fsize = std::fs::metadata(crate::glib::path_from_bytes(&path)).map_or(0, |m| m.len());
+        let size_str = glib::format_size(fsize);
+        let details = self.details.borrow().clone();
+        let mut info: Vec<u8> = details.clone().unwrap_or_else(|| file_extension(&path).to_ascii_uppercase());
+        info.extend_from_slice("  •  ".as_bytes());
+        info.extend_from_slice(size_str.as_bytes());
 
-    if !stream.is_null() {
-        let dur_us = gtk::gtk_media_stream_get_duration(stream);
-        if dur_us > 0 && (v.details.is_null() || !bytes_of(v.details).contains(&b':')) {
-            let total_secs = dur_us / USEC_PER_SEC;
-            let hours = (total_secs / 3600) as c_int;
-            let mins = ((total_secs % 3600) / 60) as c_int;
-            let secs = (total_secs % 60) as c_int;
-            if hours > 0 {
-                info.extend_from_slice(format!("  •  {}:{:02}:{:02}", hours, mins, secs).as_bytes());
-            } else {
-                info.extend_from_slice(format!("  •  {:02}:{:02}", mins, secs).as_bytes());
+        if let Some(stream) = stream {
+            let dur_us = stream.duration();
+            if dur_us > 0 && !details.as_ref().is_some_and(|d| d.contains(&b':')) {
+                let total_secs = dur_us / USEC_PER_SEC;
+                let hours = total_secs / 3600;
+                let mins = (total_secs % 3600) / 60;
+                let secs = total_secs % 60;
+                if hours > 0 {
+                    info.extend_from_slice(format!("  •  {}:{:02}:{:02}", hours, mins, secs).as_bytes());
+                } else {
+                    info.extend_from_slice(format!("  •  {:02}:{:02}", mins, secs).as_bytes());
+                }
+            }
+
+            let (has_v, has_a) = (stream.has_video(), stream.has_audio());
+            if has_v && has_a {
+                info.extend_from_slice(tr("  •  Video / Audio").as_bytes());
+            } else if has_v {
+                info.extend_from_slice(tr("  •  Video only").as_bytes());
+            } else if has_a {
+                info.extend_from_slice(tr("  •  Audio only").as_bytes());
             }
         }
 
-        let has_v = gtk::gtk_media_stream_has_video(stream) != FALSE;
-        let has_a = gtk::gtk_media_stream_has_audio(stream) != FALSE;
-        if has_v && has_a {
-            info.extend_from_slice(bytes_of(tr_static("  •  Video / Audio")));
-        } else if has_v {
-            info.extend_from_slice(bytes_of(tr_static("  •  Video only")));
-        } else if has_a {
-            info.extend_from_slice(bytes_of(tr_static("  •  Audio only")));
+        info.extend_from_slice(tr("  •  [press m for details]").as_bytes());
+        self.meta.set_text(&String::from_utf8_lossy(&info));
+    }
+
+    fn on_error(&self, stream: &gtk4::MediaStream) {
+        if let Some(err) = stream.error() {
+            let default = tr("Video playback error");
+            let m = err.message();
+            let err_msg = if m.is_empty() { default.as_bytes() } else { m.as_bytes() };
+            let msg = printf(&tr("Media playback warning: %s (press 'm' to inspect raw file details)"),
+                             &[Arg::S(err_msg)]);
+            self.status.set_text(&String::from_utf8_lossy(&msg));
+            self.status.set_visible(true);
         }
     }
-
-    info.extend_from_slice(bytes_of(tr_static("  •  [press m for details]")));
-    let text = crate::glib::cstring(&info);
-    gtk::gtk_label_set_text(v.meta.cast(), text.as_ptr());
-    gl::g_free(ext_upper.cast());
-    gl::g_free(size_str.cast());
 }
 
-unsafe extern "C" fn on_video_duration_notify(stream: *mut gtk::GtkMediaStream, _pspec: *mut gobject::GParamSpec,
-                                              user_data: *mut c_void) {
-    update_video_metadata_label(user_data.cast(), stream);
-}
-
-unsafe extern "C" fn on_video_prepared_notify(stream: *mut gtk::GtkMediaStream, _pspec: *mut gobject::GParamSpec,
-                                              user_data: *mut c_void) {
-    update_video_metadata_label(user_data.cast(), stream);
-}
-
-unsafe extern "C" fn on_video_error_notify(stream: *mut gtk::GtkMediaStream, _pspec: *mut gobject::GParamSpec,
-                                           user_data: *mut c_void) {
-    let app = user_data as *mut AppData;
-    let Some(v) = video_of(app) else { return };
-    if stream.is_null() {
-        return;
+unsafe fn update_video_metadata_label(app: *mut AppData, stream: Option<&gtk4::MediaStream>) {
+    if let Some(v) = video_of(app) {
+        v.update_metadata_label(stream);
     }
-    let err = gtk::gtk_media_stream_get_error(stream);
-    if !err.is_null() {
-        let m = (*err).message;
-        let err_msg = if !m.is_null() && *m != 0 { m as *const c_char } else { tr_static("Video playback error") };
-        let msg = gl::g_strdup_printf(tr_static("Media playback warning: %s (press 'm' to inspect raw file details)"),
-                                      err_msg);
-        gtk::gtk_label_set_text(v.status.cast(), msg);
-        gtk::gtk_widget_set_visible(v.status, TRUE);
-        gl::g_free(msg.cast());
-    }
-}
-
-type NotifyHandler = unsafe extern "C" fn(*mut gtk::GtkMediaStream, *mut gobject::GParamSpec, *mut c_void);
-
-unsafe fn connect_notify(stream: *mut gtk::GtkMediaStream, signal: &CStr, handler: NotifyHandler, data: *mut c_void) {
-    gobject::g_signal_connect_data(stream.cast(), signal.as_ptr(),
-                                   Some(std::mem::transmute::<NotifyHandler, unsafe extern "C" fn()>(handler)), data,
-                                   None, 0);
 }
 
 /// Initialize video preview widgets inside app->preview_stack
 ///
 /// # Safety
 /// app: NULL or an AppData.
-pub unsafe extern "C" fn video_preview_init(app: *mut AppData) {
+pub unsafe fn video_preview_init(app: *mut AppData) {
     if app.is_null() || (*app).preview_stack.is_null() {
         return;
     }
     crate::gtk_glue::adopt();
 
-    let video_scroll = gtk::gtk_scrolled_window_new();
-    gtk::gtk_widget_set_name(video_scroll, c"video-scroll".as_ptr());
-    gtk::gtk_widget_set_vexpand(video_scroll, TRUE);
-    gtk::gtk_widget_set_hexpand(video_scroll, TRUE);
-    gtk::gtk_scrolled_window_set_policy(video_scroll.cast(), gtk::GTK_POLICY_AUTOMATIC, gtk::GTK_POLICY_AUTOMATIC);
+    let video_scroll = gtk4::ScrolledWindow::new();
+    video_scroll.set_widget_name("video-scroll");
+    video_scroll.set_vexpand(true);
+    video_scroll.set_hexpand(true);
+    video_scroll.set_policy(gtk4::PolicyType::Automatic, gtk4::PolicyType::Automatic);
 
-    let video_box = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 12);
-    gtk::gtk_widget_set_name(video_box, c"video-box".as_ptr());
-    gtk::gtk_widget_set_hexpand(video_box, TRUE);
-    gtk::gtk_widget_set_vexpand(video_box, TRUE);
-    gtk::gtk_widget_set_margin_start(video_box, 16);
-    gtk::gtk_widget_set_margin_end(video_box, 16);
-    gtk::gtk_widget_set_margin_top(video_box, 16);
-    gtk::gtk_widget_set_margin_bottom(video_box, 16);
+    let video_box = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
+    video_box.set_widget_name("video-box");
+    video_box.set_hexpand(true);
+    video_box.set_vexpand(true);
+    video_box.set_margin_start(16);
+    video_box.set_margin_end(16);
+    video_box.set_margin_top(16);
+    video_box.set_margin_bottom(16);
 
     // Header banner
-    let header_box = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 4);
-    gtk::gtk_widget_set_hexpand(header_box, TRUE);
+    let header_box = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
+    header_box.set_hexpand(true);
 
-    let video_title = gtk::gtk_label_new(tr_static("Video Preview"));
-    gtk::gtk_widget_set_name(video_title, c"video-title".as_ptr());
-    gtk::gtk_label_set_selectable(video_title.cast(), TRUE);
-    gtk::gtk_label_set_xalign(video_title.cast(), 0.5);
-    gtk::gtk_box_append(header_box.cast(), video_title);
+    let video_title = gtk4::Label::new(Some(&tr("Video Preview").to_string_lossy()));
+    video_title.set_widget_name("video-title");
+    video_title.set_selectable(true);
+    video_title.set_xalign(0.5);
+    header_box.append(&video_title);
 
-    let video_meta = gtk::gtk_label_new(c"".as_ptr());
-    gtk::gtk_widget_set_name(video_meta, c"video-meta".as_ptr());
-    gtk::gtk_label_set_selectable(video_meta.cast(), TRUE);
-    gtk::gtk_label_set_xalign(video_meta.cast(), 0.5);
-    gtk::gtk_box_append(header_box.cast(), video_meta);
+    let video_meta = gtk4::Label::new(Some(""));
+    video_meta.set_widget_name("video-meta");
+    video_meta.set_selectable(true);
+    video_meta.set_xalign(0.5);
+    header_box.append(&video_meta);
 
-    let video_status = gtk::gtk_label_new(c"".as_ptr());
-    gtk::gtk_widget_set_name(video_status, c"video-status".as_ptr());
-    gtk::gtk_label_set_xalign(video_status.cast(), 0.5);
-    gtk::gtk_widget_set_visible(video_status, FALSE);
-    gtk::gtk_box_append(header_box.cast(), video_status);
+    let video_status = gtk4::Label::new(Some(""));
+    video_status.set_widget_name("video-status");
+    video_status.set_xalign(0.5);
+    video_status.set_visible(false);
+    header_box.append(&video_status);
 
-    gtk::gtk_box_append(video_box.cast(), header_box);
+    video_box.append(&header_box);
 
     // Video player widget
-    let video_widget = gtk::gtk_video_new();
-    gtk::gtk_widget_set_name(video_widget, c"video-player".as_ptr());
-    gtk::gtk_widget_set_hexpand(video_widget, TRUE);
-    gtk::gtk_widget_set_vexpand(video_widget, TRUE);
-    gtk::gtk_widget_set_size_request(video_widget, 200, 160);
-    gtk::gtk_video_set_autoplay(video_widget.cast(), FALSE);
-    gtk::gtk_video_set_loop(video_widget.cast(), FALSE);
-    gtk::gtk_box_append(video_box.cast(), video_widget);
+    let video_widget = gtk4::Video::new();
+    video_widget.set_widget_name("video-player");
+    video_widget.set_hexpand(true);
+    video_widget.set_vexpand(true);
+    video_widget.set_size_request(200, 160);
+    video_widget.set_autoplay(false);
+    video_widget.set_loop(false);
+    video_box.append(&video_widget);
 
     // One media stream for the whole session: previews swap its file. A new
     // stream per file (gtk_video_set_file()) is never freed by the GStreamer
     // backend, so each previewed video leaked its pipeline's threads and file
     // descriptors until the process ran out of them. Swapping the file shuts
     // the previous pipeline down.
-    // (a new reference, for the raw code below)
-    let stream: *mut gtk::GtkMediaStream = gtk4::glib::translate::IntoGlibPtr::into_glib_ptr(media_player_new());
-    connect_notify(stream, c"notify::duration", on_video_duration_notify, app.cast());
-    connect_notify(stream, c"notify::prepared", on_video_prepared_notify, app.cast());
-    connect_notify(stream, c"notify::error", on_video_error_notify, app.cast());
-    gtk::gtk_video_set_media_stream(video_widget.cast(), stream);
+    let stream = media_player_new();
+    // The handlers reach the state through app->video (NULL once freed)
+    stream.connect_duration_notify(move |stream| update_video_metadata_label(app, Some(stream)));
+    stream.connect_prepared_notify(move |stream| update_video_metadata_label(app, Some(stream)));
+    stream.connect_error_notify(move |stream| {
+        if let Some(v) = video_of(app) {
+            v.on_error(stream);
+        }
+    });
+    video_widget.set_media_stream(Some(&stream));
 
     // Audio and subtitle tracks, under the title
-    // SAFETY: stream is a live media stream
-    let tracks = track_menu_new(&gtk4::glib::translate::from_glib_none(stream), false);
-    gtk::gtk_widget_set_halign(gtk4::glib::object::ObjectType::as_ptr(&tracks), gtk::GTK_ALIGN_CENTER);
-    gtk::gtk_box_append(header_box.cast(), gtk4::glib::object::ObjectType::as_ptr(&tracks));
-    gobject::g_object_unref(stream.cast());
+    let tracks = track_menu_new(&stream, false);
+    tracks.set_halign(gtk4::Align::Center);
+    header_box.append(&tracks);
 
-    gtk::gtk_scrolled_window_set_child(video_scroll.cast(), video_box);
-    gtk::gtk_stack_add_named((*app).preview_stack.cast(), video_scroll, c"video".as_ptr());
+    video_scroll.set_child(Some(&video_box));
+    // Borrowed: the stack may still be floating (a test's)
+    let stack: glib::translate::Borrowed<gtk4::Stack> = from_glib_borrow((*app).preview_stack.cast::<gtk4::ffi::GtkStack>());
+    stack.add_named(&video_scroll, Some("video"));
 
     let v = Box::new(VideoPreview { widget: video_widget, title: video_title, meta: video_meta,
-                                    status: video_status, details: null_mut(), current_path: null_mut() });
+                                    status: video_status, details: RefCell::new(None),
+                                    current_path: RefCell::new(None) });
     (*app).video = Box::into_raw(v).cast();
 }
 
@@ -228,21 +203,22 @@ pub unsafe extern "C" fn video_preview_init(app: *mut AppData) {
 ///
 /// # Safety
 /// app: NULL or an AppData.
-pub unsafe extern "C" fn video_preview_stop(app: *mut AppData) {
+pub unsafe fn video_preview_stop(app: *mut AppData) {
     let Some(v) = video_of(app) else { return };
-    if v.current_path.is_null() {
+    if v.current_path.borrow().is_none() {
         return;
     }
     // Cleared first: the notifications emitted while closing see no file
-    gl::g_free(std::mem::replace(&mut v.current_path, null_mut()).cast());
-    gl::g_free(std::mem::replace(&mut v.details, null_mut()).cast());
+    v.current_path.replace(None);
+    v.details.replace(None);
 
-    let stream = video_stream(v);
-    if !stream.is_null() {
-        if gtk::gtk_media_stream_get_playing(stream) != FALSE {
-            gtk::gtk_media_stream_pause(stream);
+    if let Some(stream) = v.stream() {
+        if stream.is_playing() {
+            stream.pause();
         }
-        gtk::gtk_media_file_clear(stream.cast());
+        if let Some(file) = stream.downcast_ref::<gtk4::MediaFile>() {
+            file.clear();
+        }
     }
 }
 
@@ -250,7 +226,7 @@ pub unsafe extern "C" fn video_preview_stop(app: *mut AppData) {
 ///
 /// # Safety
 /// app: NULL or an AppData.
-pub unsafe extern "C" fn video_preview_free(app: *mut AppData) {
+pub unsafe fn video_preview_free(app: *mut AppData) {
     if video_of(app).is_none() {
         return;
     }
@@ -265,11 +241,10 @@ pub unsafe extern "C" fn video_preview_free(app: *mut AppData) {
 ///
 /// # Safety
 /// app: NULL or an AppData.
-pub unsafe extern "C" fn video_preview_pause(app: *mut AppData) {
+pub unsafe fn video_preview_pause(app: *mut AppData) {
     let Some(v) = video_of(app) else { return };
-    let stream = video_stream(v);
-    if !stream.is_null() && gtk::gtk_media_stream_get_playing(stream) != FALSE {
-        gtk::gtk_media_stream_pause(stream);
+    if let Some(stream) = v.stream().filter(|s| s.is_playing()) {
+        stream.pause();
     }
 }
 
@@ -277,14 +252,13 @@ pub unsafe extern "C" fn video_preview_pause(app: *mut AppData) {
 ///
 /// # Safety
 /// app: NULL or an AppData.
-pub unsafe extern "C" fn video_preview_toggle_play(app: *mut AppData) {
+pub unsafe fn video_preview_toggle_play(app: *mut AppData) {
     let Some(v) = video_of(app) else { return };
-    let stream = video_stream(v);
-    if !stream.is_null() {
-        if gtk::gtk_media_stream_get_playing(stream) != FALSE {
-            gtk::gtk_media_stream_pause(stream);
+    if let Some(stream) = v.stream() {
+        if stream.is_playing() {
+            stream.pause();
         } else {
-            gtk::gtk_media_stream_play(stream);
+            stream.play();
         }
     }
 }
@@ -294,34 +268,26 @@ pub unsafe extern "C" fn video_preview_toggle_play(app: *mut AppData) {
 ///
 /// # Safety
 /// app: NULL or an AppData.
-pub unsafe extern "C" fn video_preview_seek_key(app: *mut AppData, keyval: c_uint, state: gdk4_mods::Type)
-                                                -> gl::gboolean {
+pub unsafe fn video_preview_seek_key(app: *mut AppData, keyval: c_uint, state: gdk::ffi::GdkModifierType)
+                                     -> glib::ffi::gboolean {
     let Some(v) = video_of(app) else { return FALSE };
-    if v.current_path.is_null() || preview_state_raw(app) != FALSE || preview_state_kind(app) != FILE_KIND_VIDEO ||
-       (keyval != GDK_KEY_LEFT && keyval != GDK_KEY_RIGHT) || (state & gdk4_mods::PLAIN_MASK) != 0
+    let plain = gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SHIFT_MASK |
+                gdk::ModifierType::SUPER_MASK;
+    let key = gtk4::glib::translate::from_glib::<c_uint, gdk::Key>(keyval);
+    if v.current_path.borrow().is_none() || preview_state_raw(app) != FALSE ||
+       preview_state_kind(app) != FILE_KIND_VIDEO || (key != gdk::Key::Left && key != gdk::Key::Right) ||
+       (state & plain.bits()) != 0
     {
         return FALSE;
     }
-    let stream = video_stream(v);
-    if stream.is_null() || gtk::gtk_media_stream_is_seekable(stream) == FALSE {
-        return TRUE;
-    }
-    let mut to = gtk::gtk_media_stream_get_timestamp(stream) +
-                 if keyval == GDK_KEY_RIGHT { SEEK_STEP_US } else { -SEEK_STEP_US };
-    let duration = gtk::gtk_media_stream_get_duration(stream);
+    let Some(stream) = v.stream().filter(|s| s.is_seekable()) else { return TRUE };
+    let mut to = stream.timestamp() + if key == gdk::Key::Right { SEEK_STEP_US } else { -SEEK_STEP_US };
+    let duration = stream.duration();
     if duration > 0 && to > duration {
         to = duration;
     }
-    gtk::gtk_media_stream_seek(stream, to.max(0));
+    stream.seek(to.max(0));
     TRUE
-}
-
-/// GdkModifierType bits the seek keys refuse
-mod gdk4_mods {
-    use gtk4::gdk::ffi as gdkffi;
-    pub type Type = gdkffi::GdkModifierType;
-    pub const PLAIN_MASK: Type =
-        gdkffi::GDK_CONTROL_MASK | gdkffi::GDK_ALT_MASK | gdkffi::GDK_SHIFT_MASK | gdkffi::GDK_SUPER_MASK;
 }
 
 unsafe fn render_video_raw(app: *mut AppData, name: *const c_char, full: *const c_char) {
@@ -338,19 +304,16 @@ unsafe fn render_video_raw(app: *mut AppData, name: *const c_char, full: *const 
 
 unsafe fn on_video_tags_ready(app: *mut AppData, path: &[u8], cancellable: &gtk4::gio::Cancellable,
                               tags: Option<MediaTags>) {
-    use gtk4::prelude::*;
     let Some(v) = video_of(app) else { return };
     let Some(tags) = tags else { return };
-    if cancellable.is_cancelled() || crate::glib::cstr(v.current_path) != Some(path) {
+    if cancellable.is_cancelled() || v.current_path().as_deref() != Some(path) {
         return;
     }
     if let Some(title) = &tags.title {
-        let title = crate::glib::cstring(title);
-        gtk::gtk_label_set_text(v.title.cast(), title.as_ptr());
+        v.title.set_text(&String::from_utf8_lossy(title));
     }
-    gl::g_free(v.details.cast());
-    v.details = crate::glib::strdup(&media_tags_technical_line(&tags));
-    update_video_metadata_label(app, video_stream(v));
+    v.details.replace(Some(media_tags_technical_line(&tags)));
+    v.update_metadata_label(v.stream().as_ref());
 }
 
 unsafe fn read_video_tags(app: *mut AppData, full: *const c_char) {
@@ -369,7 +332,7 @@ unsafe fn read_video_tags(app: *mut AppData, full: *const c_char) {
 ///
 /// # Safety
 /// app: NULL or an AppData; name, full: NULL or strings.
-pub unsafe extern "C" fn render_video_preview(app: *mut AppData, name: *const c_char, full: *const c_char) {
+pub unsafe fn render_video_preview(app: *mut AppData, name: *const c_char, full: *const c_char) {
     if app.is_null() || name.is_null() || full.is_null() {
         return;
     }
@@ -383,29 +346,31 @@ pub unsafe extern "C" fn render_video_preview(app: *mut AppData, name: *const c_
     }
 
     let Some(v) = video_of(app) else { return };
-    gtk::gtk_stack_set_visible_child_name((*app).preview_stack.cast(), c"video".as_ptr());
+    // Borrowed: the stack may still be floating (a test's)
+    let stack: glib::translate::Borrowed<gtk4::Stack> = from_glib_borrow((*app).preview_stack.cast::<gtk4::ffi::GtkStack>());
+    stack.set_visible_child_name("video");
 
-    if !v.current_path.is_null() && gl::g_strcmp0(v.current_path, full) == 0 {
+    let path = cstr(full).unwrap_or_default();
+    if v.current_path.borrow().as_deref() == Some(path) {
         return;
     }
 
     video_preview_stop(app);
-    v.current_path = gl::g_strdup(full);
+    v.current_path.replace(Some(path.to_vec()));
 
-    gtk::gtk_label_set_text(v.title.cast(), name);
-    gtk::gtk_label_set_text(v.status.cast(), c"".as_ptr());
-    gtk::gtk_widget_set_visible(v.status, FALSE);
+    v.title.set_text(&CStr::from_ptr(name).to_string_lossy());
+    v.status.set_text("");
+    v.status.set_visible(false);
 
-    update_video_metadata_label(app, null_mut());
+    v.update_metadata_label(None);
     read_video_tags(app, full);
 
-    let stream = video_stream(v);
-    if !stream.is_null() {
-        let file = gio::g_file_new_for_path(full);
-        gtk::gtk_media_file_set_file(stream.cast(), file);
-        gobject::g_object_unref(file.cast());
-        if gtk::gtk_media_stream_is_prepared(stream) != FALSE {
-            update_video_metadata_label(app, stream);
+    if let Some(stream) = v.stream() {
+        if let Some(file) = stream.downcast_ref::<gtk4::MediaFile>() {
+            file.set_file(Some(&gtk4::gio::File::for_path(crate::glib::path_from_bytes(path))));
+        }
+        if stream.is_prepared() {
+            v.update_metadata_label(Some(&stream));
         }
     }
 }

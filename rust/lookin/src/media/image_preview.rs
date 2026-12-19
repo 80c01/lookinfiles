@@ -13,7 +13,7 @@ use crate::glib::{printf, Arg};
 use crate::media::animation::lookin_animation_new;
 use crate::media::image_decode::{image_decode_async, image_decode_prefetch, image_decode_whole, ImageDecodeSize,
                                  ImageDecoded};
-use gtk4::glib::translate::{from_glib_none, FromGlibPtrNone, IntoGlibPtr, ToGlibPtrMut};
+use gtk4::glib::translate::{from_glib_none, IntoGlibPtr, ToGlibPtrMut};
 use gtk4::prelude::*;
 use crate::theme::icons::text_insert_file_icon;
 use crate::theme::text_style::{apply_viewer_language, set_view_monospace, set_view_text_padding};
@@ -121,7 +121,9 @@ unsafe fn on_image_preview_ready(rq: &ImageRequest, d: ImageDecoded) {
 
     apply_viewer_language(app, null(), null());
     set_view_monospace((*app).text_view, FALSE);
-    let view: gtk4::TextView = from_glib_none((*app).text_view.cast::<gtk::GtkTextView>());
+    // Borrowed (no reference taken: the view may be floating in a test)
+    let view: gtk4::glib::translate::Borrowed<gtk4::TextView> =
+        gtk4::glib::translate::from_glib_borrow((*app).text_view.cast::<gtk::GtkTextView>());
     view.set_wrap_mode(gtk4::WrapMode::None);
     set_view_text_padding((*app).text_view);
     if let Some(hadj) = view.hadjustment() {
@@ -293,8 +295,9 @@ unsafe extern "C" fn on_copy_image(_action: *mut gio::GSimpleAction, _param: *mu
         let texture = work.await.ok().flatten();
         let msg = match texture {
             Some(texture) => {
-                gtk4::gdk::Clipboard::set_texture(&gtk4::Widget::from_glib_none((*app).text_view).clipboard(),
-                                                  &texture);
+                let view: gtk4::glib::translate::Borrowed<gtk4::Widget> =
+                    gtk4::glib::translate::from_glib_borrow((*app).text_view);
+                view.clipboard().set_texture(&texture);
                 printf(&tr("Copied image “%s”"), &[Arg::S(&name)])
             }
             None => printf(&tr("Cannot copy image “%s”"), &[Arg::S(&name)]),
