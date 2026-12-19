@@ -15,11 +15,6 @@ use std::cmp::Ordering;
 use std::ffi::{c_char, c_int};
 use std::ptr::{null, null_mut};
 
-extern "C" {
-    fn g_spawn_check_wait_status(status: c_int, error: *mut *mut std::ffi::c_void) -> crate::glib::Gboolean;
-    fn g_spawn_exit_error_quark() -> glib::GQuark;
-}
-
 /// # Safety (every function)
 /// `e` is a live engine.
 unsafe fn feed_one(e: E, key: u32) {
@@ -483,10 +478,6 @@ fn dirname(p: &[u8]) -> Vec<u8> {
     unsafe { take(glib::g_path_get_dirname(c.as_ptr())).unwrap_or_default() }
 }
 
-unsafe fn gerror_message(err: *mut glib::GError) -> Vec<u8> {
-    cstr((*err).message).unwrap_or_default().to_vec()
-}
-
 /// Output of a shell command for :r !cmd (None: an error was shown)
 unsafe fn run_shell(e: E, arg: &[u8]) -> Option<Vec<u8>> {
     let cmd = match expand_file_wildcards(e, arg) {
@@ -496,46 +487,41 @@ unsafe fn run_shell(e: E, arg: &[u8]) -> Option<Vec<u8>> {
             return None;
         }
     };
-    let dir = host_file_name(e).filter(|f| path_is_absolute(f)).map(|f| cstring(&dirname(&f)));
+    let dir = host_file_name(e).filter(|f| path_is_absolute(f)).map(|f| dirname(&f));
     let (shell, flag) = if cfg!(windows) {
         // No /bin/sh: a POSIX sh on PATH (Git for Windows, MSYS2), else cmd
-        match take(glib::g_find_program_in_path(c"sh".as_ptr())) {
-            Some(sh) => (sh, c"-c"),
-            None => (cstr(glib::g_getenv(c"COMSPEC".as_ptr())).unwrap_or(b"cmd.exe").to_vec(), c"/c"),
+        match gtk4::glib::find_program_in_path("sh") {
+            Some(sh) => (sh.into_os_string(), "-c"),
+            None => (std::env::var_os("COMSPEC").unwrap_or_else(|| "cmd.exe".into()), "/c"),
         }
     } else {
-        (b"/bin/sh".to_vec(), c"-c")
+        ("/bin/sh".into(), "-c")
     };
-    let (shell, cmd) = (cstring(&shell), cstring(&cmd));
-    let mut argv = [shell.as_ptr() as *mut c_char, flag.as_ptr() as *mut c_char, cmd.as_ptr() as *mut c_char, null_mut()];
-    let mut out: *mut c_char = null_mut();
-    let mut err_out: *mut c_char = null_mut();
-    let mut status = 0;
-    let mut gerr: *mut glib::GError = null_mut();
-    let ok = glib::g_spawn_sync(
-        dir.as_ref().map_or(null(), |d| d.as_ptr()),
-        argv.as_mut_ptr(),
-        null_mut(),
-        glib::G_SPAWN_SEARCH_PATH,
-        None,
-        null_mut(),
-        (&mut out as *mut *mut c_char).cast(),
-        (&mut err_out as *mut *mut c_char).cast(),
-        &mut status,
-        &mut gerr,
-    ) != 0;
-    let out = take(out);
-    let err_out = take(err_out);
-    if !ok {
-        let why = if gerr.is_null() { b"unknown error".to_vec() } else { gerror_message(gerr) };
-        message(e, true, &vim_cat!(b"Cannot execute shell: ", why));
-        if !gerr.is_null() {
-            glib::g_error_free(gerr);
-        }
-        return None;
+    // g_spawn_sync() as the C: the program searched in PATH, stdin from
+    // /dev/null, both outputs read, in the file's folder
+    let cmd = crate::glib::path_from_bytes(&cmd).into_os_string();
+    let launcher = gtk4::gio::SubprocessLauncher::new(gtk4::gio::SubprocessFlags::STDOUT_PIPE | gtk4::gio::SubprocessFlags::STDERR_PIPE);
+    if let Some(dir) = &dir {
+        launcher.set_cwd(crate::glib::path_from_bytes(dir));
     }
-    let mut wait_err: *mut glib::GError = null_mut();
-    if g_spawn_check_wait_status(status, (&mut wait_err as *mut *mut glib::GError).cast()) == 0 {
+    let argv: [&std::ffi::OsStr; 3] = [&shell, flag.as_ref(), &cmd];
+    let run = launcher.spawn(&argv).and_then(|child| {
+        let (out, err) = child.communicate(None, gtk4::gio::Cancellable::NONE)?;
+        Ok((child, out, err))
+    });
+    let (child, out, err_out) = match run {
+        Ok(r) => r,
+        Err(err) => {
+            message(e, true, &vim_cat!(b"Cannot execute shell: ", err.message().as_bytes()));
+            return None;
+        }
+    };
+    // The outputs as strings: up to a NUL, as g_spawn_sync() gave them
+    let text = |b: Option<gtk4::glib::Bytes>| b.map(|b| until_nul(&b).to_vec());
+    let (out, err_out) = (text(out), text(err_out));
+    // g_spawn_check_wait_status(): a failure unless it exited with 0
+    let failed = !child.has_exited() || child.exit_status() != 0;
+    if failed {
         match &err_out {
             Some(eo) if !eo.is_empty() => {
                 let trimmed = strip(eo);
@@ -545,17 +531,14 @@ unsafe fn run_shell(e: E, arg: &[u8]) -> Option<Vec<u8>> {
                 }
             }
             _ => {
-                if !wait_err.is_null() {
-                    if (*wait_err).domain == g_spawn_exit_error_quark() {
-                        message(e, true, &vim_cat!(b"shell returned ", (*wait_err).code.to_string()));
-                    } else {
-                        message(e, true, &gerror_message(wait_err));
-                    }
+                if child.has_exited() {
+                    message(e, true, &vim_cat!(b"shell returned ", child.exit_status().to_string()));
+                } else if child.has_signaled() {
+                    message(e, true, format!("Child process killed by signal {}", child.term_sig()).as_bytes());
+                } else {
+                    message(e, true, b"Child process exited abnormally");
                 }
             }
-        }
-        if !wait_err.is_null() {
-            glib::g_error_free(wait_err);
         }
     }
     Some(out.unwrap_or_default())

@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	16055	27928	5387	0	0	262
+# total	16054	27912	5387	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -340,7 +340,7 @@ rust/lookin/src/theme/theme.rs	6	2	4	0	0	0
 rust/lookin/src/tools/bench_tool.rs	12	2	0	0	0	0
 rust/lookin/src/vim/vim_engine.rs	89	50	43	0	0	6
 rust/lookin/src/vim/vim_engine_ex.rs	22	9	5	0	0	0
-rust/lookin/src/vim/vim_engine_ex_cmds.rs	21	25	1	0	0	0
+rust/lookin/src/vim/vim_engine_ex_cmds.rs	20	9	1	0	0	0
 rust/lookin/src/vim/vim_engine_insert.rs	13	0	0	0	0	0
 rust/lookin/src/vim/vim_engine_motions.rs	7	0	0	0	0	0
 rust/lookin/src/vim/vim_engine_normal.rs	19	0	2	0	0	0

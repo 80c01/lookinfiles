@@ -395,6 +395,18 @@ fn ex_errors_and_host() {
     assert!(messages(&f).contains("E486"));
     fx_type(&f, ":r!<CR>");
     assert!(messages(&f).contains("E471"));
+    #[cfg(unix)]
+    {
+        // :r !cmd: its output below the line; its error output, else its
+        // exit status, on failure
+        fx_type(&f, ":r !echo hi<CR>");
+        assert_eq!(fx_text(&f, false), "abc\nhi");
+        fx_type(&f, ":r !echo oops >&2; exit 3<CR>");
+        assert!(messages(&f).contains("oops"));
+        fx_type(&f, ":r !exit 4<CR>");
+        assert!(messages(&f).contains("shell returned 4"));
+        fx_type(&f, "u");
+    }
     f.host.messages.borrow_mut().clear();
     fx_type(&f, ":w<CR>:q!<CR>:wq<CR>ZZ");
     assert_eq!(ex_log(&f), "write ;quit! ;wq ;xit ;");
