@@ -13,7 +13,7 @@
 use crate::support::app::{app_new, gstr};
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
-use glib::ffi::{g_hash_table_add, g_hash_table_new_full, g_hash_table_size, GError, GHashTable};
+use glib::ffi::{g_hash_table_add, g_hash_table_new_full, g_hash_table_size, GHashTable};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_LAYOUT_CHANGED};
@@ -204,8 +204,7 @@ unsafe extern "C" fn on_print(text: *const c_char) {
 }
 
 fn save_now_of(app: *mut AppData) {
-    // SAFETY: NULL or the live AppData
-    unsafe { session_save_now(app) };
+    session_save_now(app);
 }
 
 fn save_now() {
@@ -287,23 +286,29 @@ fn save_now() {
     teardown();
 }
 
-fn err_ptr(e: &mut *mut GError) -> *mut *mut GError {
-    e as *mut *mut GError
-}
-
-/// The error's domain is G_IO_ERROR and its code code
-fn assert_io_error(e: *mut GError, code: c_int) {
-    assert!(!e.is_null());
-    // SAFETY: a live error
-    unsafe {
-        assert_eq!((*e).domain, gio::ffi::g_io_error_quark());
-        assert_eq!((*e).code, code);
+/// The error of a call kept in e (the first one stays, as in a GError
+/// location); true when it is Ok
+fn keep(e: &mut Option<glib::Error>, result: Result<(), Option<glib::Error>>) -> bool {
+    match result {
+        Ok(()) => true,
+        Err(err) => {
+            if e.is_none() {
+                *e = err;
+            }
+            false
+        }
     }
 }
 
-fn message(e: *mut GError) -> String {
-    // SAFETY: a live error
-    unsafe { borrowed((*e).message) }.unwrap().to_string()
+/// The error's domain is G_IO_ERROR and its code code
+fn assert_io_error(e: &Option<glib::Error>, code: c_int) {
+    use glib::translate::IntoGlib;
+    // kind() is None for another domain
+    assert_eq!(e.as_ref().expect("an error").kind::<gio::IOErrorEnum>().map(|k| k.into_glib()), Some(code));
+}
+
+fn message(e: &Option<glib::Error>) -> String {
+    e.as_ref().unwrap().message().to_string()
 }
 
 fn save_workspace() {
@@ -313,24 +318,21 @@ fn save_workspace() {
     setup(2);
     let app = app();
     let out = cstr(path_in("saved.ini").to_str().unwrap());
-    let mut err: *mut GError = null_mut();
-    // SAFETY: NULL or the live AppData, C strings, an error location
-    unsafe {
-        assert!(session_save_workspace(null_mut(), 0, out.as_ptr(), err_ptr(&mut err)) == 0);
-        assert!(session_save_workspace(app, -1, out.as_ptr(), err_ptr(&mut err)) == 0);
-        assert!(session_save_workspace(app, 2, out.as_ptr(), err_ptr(&mut err)) == 0);
-        assert!(session_save_workspace(app, 0, std::ptr::null(), err_ptr(&mut err)) == 0);
-        assert!(err.is_null());
-        assert_eq!(CHANGED.get(), 0);
-        assert!(session_save_workspace(app, 1, out.as_ptr(), err_ptr(&mut err)) == 0);
-        assert_io_error(err, G_IO_ERROR_NOT_FOUND);
-        assert_eq!(message(err), "This workspace has no folder");
-        glib::ffi::g_clear_error(&mut err);
-        assert!(session_save_workspace(app, 1, out.as_ptr(), null_mut()) == 0);
-        (*app).workspaces[1].base_dir = gpath("b");
-        assert!(session_save_workspace(app, 1, out.as_ptr(), err_ptr(&mut err)) != 0);
-        assert!(err.is_null());
-    }
+    let mut err: Option<glib::Error> = None;
+    assert!(!keep(&mut err, session_save_workspace(null_mut(), 0, &out)));
+    assert!(!keep(&mut err, session_save_workspace(app, -1, &out)));
+    assert!(!keep(&mut err, session_save_workspace(app, 2, &out)));
+    assert!(err.is_none());
+    assert_eq!(CHANGED.get(), 0);
+    assert!(!keep(&mut err, session_save_workspace(app, 1, &out)));
+    assert_io_error(&err, G_IO_ERROR_NOT_FOUND);
+    assert_eq!(message(&err), "This workspace has no folder");
+    err = None;
+    assert!(session_save_workspace(app, 1, &out).is_err());
+    // SAFETY: the live AppData
+    unsafe { (*app).workspaces[1].base_dir = gpath("b") };
+    assert!(keep(&mut err, session_save_workspace(app, 1, &out)));
+    assert!(err.is_none());
     assert_eq!(CHANGED.get(), 3);
     let text = std::fs::read_to_string(path_in("saved.ini")).unwrap();
     assert!(text.contains("workspaces=1\n"));
@@ -348,11 +350,11 @@ fn write_file(rel: &str, fmt: &str) {
     std::fs::write(path_in(rel), fill(fmt)).unwrap();
 }
 
-fn open(app: *mut AppData, path: Option<&Path>, err: *mut *mut GError) -> bool {
-    let p = path.map(|p| cstr(p.to_str().unwrap()));
-    // SAFETY: NULL or the live AppData, NULL or a C string, NULL or an
-    // error location
-    unsafe { session_open_workspace(app, p.as_ref().map_or(std::ptr::null(), |p| p.as_ptr()), err) != 0 }
+/// session_open_workspace(), its error kept in err; a path None is
+/// refused as the C refused NULL
+fn open(app: *mut AppData, path: Option<&Path>, err: &mut Option<glib::Error>) -> bool {
+    let Some(p) = path.map(|p| cstr(p.to_str().unwrap())) else { return false };
+    keep(err, session_open_workspace(app, &p))
 }
 
 fn open_workspace() {
@@ -364,23 +366,21 @@ fn open_workspace() {
     // SAFETY: the live AppData
     unsafe { (*app).workspaces[0].base_dir = gpath("a") };
     let missing = path_in("missing.ini");
-    let mut err: *mut GError = null_mut();
-    assert!(!open(null_mut(), Some(&missing), err_ptr(&mut err)));
-    assert!(!open(app, None, err_ptr(&mut err)));
-    assert!(err.is_null());
-    assert!(!open(app, Some(&missing), err_ptr(&mut err)));
-    assert_io_error(err, G_IO_ERROR_NOT_FOUND);
-    assert_eq!(message(err), "The saved workspace is missing or unreadable");
-    // SAFETY: an error location
-    unsafe { glib::ffi::g_clear_error(&mut err) };
+    let mut err: Option<glib::Error> = None;
+    assert!(!open(null_mut(), Some(&missing), &mut err));
+    assert!(!open(app, None, &mut err));
+    assert!(err.is_none());
+    assert!(!open(app, Some(&missing), &mut err));
+    assert_io_error(&err, G_IO_ERROR_NOT_FOUND);
+    assert_eq!(message(&err), "The saved workspace is missing or unreadable");
+    err = None;
     write_file("garbage.ini", "not a [key file");
-    assert!(!open(app, Some(&path_in("garbage.ini")), null_mut()));
+    assert!(!open(app, Some(&path_in("garbage.ini")), &mut None));
     write_file("gone.ini", "[Session]\nworkspaces=1\n\n[Workspace 1]\ndir=%s/gone\n");
-    assert!(!open(app, Some(&path_in("gone.ini")), err_ptr(&mut err)));
-    assert_io_error(err, G_IO_ERROR_NOT_FOUND);
-    assert_eq!(message(err), format!("Folder not found: {}/gone", d()));
-    // SAFETY: an error location
-    unsafe { glib::ffi::g_clear_error(&mut err) };
+    assert!(!open(app, Some(&path_in("gone.ini")), &mut err));
+    assert_io_error(&err, G_IO_ERROR_NOT_FOUND);
+    assert_eq!(message(&err), format!("Folder not found: {}/gone", d()));
+    err = None;
     // SAFETY: the live AppData
     let num = || unsafe { (*app).num_workspaces };
     let current = || unsafe { (*app).current_ws };
@@ -393,8 +393,8 @@ fn open_workspace() {
          EditorPanel=false\nPreviewShare=0.4\n",
     );
     let ok = path_in("ok.ini");
-    assert!(open(app, Some(&ok), err_ptr(&mut err)));
-    assert!(err.is_null());
+    assert!(open(app, Some(&ok), &mut err));
+    assert!(err.is_none());
     assert_eq!(num(), 2);
     assert_eq!(current(), 1);
     assert_ws(1, "b 1 two.c 1 3 2");
@@ -408,14 +408,14 @@ fn open_workspace() {
     }
     // A missing selection is not given
     write_file("nosel.ini", "[Session]\nworkspaces=1\n\n[Workspace 1]\ndir=%s/a\nselected=%s/a/none\n");
-    assert!(open(app, Some(&path_in("nosel.ini")), null_mut()));
+    assert!(open(app, Some(&path_in("nosel.ini")), &mut None));
     assert_eq!(num(), 3);
     assert_eq!(current(), 2);
     assert_ws(2, "a 0 - 0 0 0");
     // A machine unknown: added, not restored
     write_file("remote.ini", "[Session]\nworkspaces=1\n\n[Workspace 1]\ndir=/remote/x\nremote=m1\n");
-    assert!(!open(app, Some(&path_in("remote.ini")), err_ptr(&mut err)));
-    assert!(err.is_null());
+    assert!(!open(app, Some(&path_in("remote.ini")), &mut err));
+    assert!(err.is_none());
     assert_eq!(num(), 4); // added in the start folder
     // SAFETY: the live AppData
     assert_eq!(unsafe { borrowed((*app).workspaces[3].base_dir) }, Some(d().as_str()));
@@ -425,11 +425,9 @@ fn open_workspace() {
         unsafe { workspace_add(app) };
     }
     let cur = current();
-    assert!(!open(app, Some(&ok), err_ptr(&mut err)));
-    assert_io_error(err, G_IO_ERROR_FAILED);
-    assert_eq!(message(err), format!("All {MAX_VIRTUAL_LAYOUTS} workspaces are in use"));
-    // SAFETY: an error location
-    unsafe { glib::ffi::g_clear_error(&mut err) };
+    assert!(!open(app, Some(&ok), &mut err));
+    assert_io_error(&err, G_IO_ERROR_FAILED);
+    assert_eq!(message(&err), format!("All {MAX_VIRTUAL_LAYOUTS} workspaces are in use"));
     assert_eq!(num(), MAX_VIRTUAL_LAYOUTS as c_int);
     assert_eq!(current(), cur);
     teardown();
@@ -442,8 +440,7 @@ fn write_session(fmt: &str) {
 }
 
 fn restore_of(app: *mut AppData) -> bool {
-    // SAFETY: NULL or the live AppData
-    unsafe { session_restore(app) != 0 }
+    session_restore(app)
 }
 
 fn focus() -> *mut GtkWidget {

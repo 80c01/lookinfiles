@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	11109	16264	2536	0	0	132
+# total	11097	16238	2532	0	0	132
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -278,8 +278,8 @@ rust/lookin/src/workspace/layout_history.rs	23	32	11	0	0	0
 rust/lookin/src/workspace/layout_switcher.rs	27	49	22	0	0	7
 rust/lookin/src/workspace/layouts.rs	28	46	9	0	0	0
 rust/lookin/src/workspace/layouts_dialog.rs	17	35	8	0	0	2
-rust/lookin/src/workspace/session.rs	11	26	4	0	0	0
-rust/lookin/src/workspace/session_bookmark.rs	4	9	2	0	0	0
+rust/lookin/src/workspace/session.rs	8	16	0	0	0	0
+rust/lookin/src/workspace/session_bookmark.rs	3	4	2	0	0	0
 rust/lookin/src/workspace/workspace.rs	29	48	14	0	0	0
 rust/lookin/src/workspace/workspace_menu.rs	3	6	0	0	0	0
 rust/lookin/src/workspace/workspace_minimap.rs	17	30	7	0	0	1
@@ -583,7 +583,7 @@ rust/lookin/tests/unit/workspace/layout_history.rs	17	10	2	0	0	0
 rust/lookin/tests/unit/workspace/layout_store.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/workspace/layout_switcher.rs	32	17	4	0	0	0
 rust/lookin/tests/unit/workspace/layouts.rs	25	24	4	0	0	0
-rust/lookin/tests/unit/workspace/session.rs	36	24	2	0	0	0
+rust/lookin/tests/unit/workspace/session.rs	28	13	2	0	0	0
 rust/lookin/tests/unit/workspace/session_bookmark.rs	15	6	1	0	0	0
 rust/lookin/tests/unit/workspace/workspace.rs	8	8	0	0	0	0
 rust/lookin/tests/unit/workspace/workspace_menu.rs	18	14	1	0	0	0
