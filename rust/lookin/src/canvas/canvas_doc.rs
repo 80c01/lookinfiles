@@ -2,203 +2,137 @@
 //! shapes and tables placed freely, read from and written to page.xml, with
 //! its media files and its Markdown export.
 
-use crate::glib::{self, cstr, cstring, GArray, GMarkupParser, GPtrArray, Gboolean};
-use std::ffi::{c_char, c_int, c_long, c_uint, c_void, CStr};
-use std::ptr::{null, null_mut};
+#![forbid(unsafe_code)]
 
-pub const CANVAS_PAGE_FILE: &CStr = c"page.xml";
-pub const CANVAS_MEDIA_DIR: &CStr = c"media";
-pub const CANVAS_EXT: &CStr = c".canvas";
+use crate::glib::{self, MarkupFlow, MarkupHandler};
+use gtk4::glib::{Error, FileError, MarkupError};
+use std::path::Path;
+
+pub const CANVAS_PAGE_FILE: &str = "page.xml";
+pub const CANVAS_MEDIA_DIR: &str = "media";
+pub const CANVAS_EXT: &str = ".canvas";
 
 /// CanvasBlockKind
-pub const CANVAS_BLOCK_TEXT: c_int = 0;
-pub const CANVAS_BLOCK_IMAGE: c_int = 1;
-pub const CANVAS_BLOCK_SHAPE: c_int = 2;
-pub const CANVAS_BLOCK_TABLE: c_int = 3;
+pub const CANVAS_BLOCK_TEXT: i32 = 0;
+pub const CANVAS_BLOCK_IMAGE: i32 = 1;
+pub const CANVAS_BLOCK_SHAPE: i32 = 2;
+pub const CANVAS_BLOCK_TABLE: i32 = 3;
 
 /// CanvasStyle
-pub const CANVAS_STYLE_BOLD: c_uint = 1 << 0;
-pub const CANVAS_STYLE_ITALIC: c_uint = 1 << 1;
-pub const CANVAS_STYLE_UNDERLINE: c_uint = 1 << 2;
-pub const CANVAS_STYLE_STRIKE: c_uint = 1 << 3;
-pub const CANVAS_STYLE_CODE: c_uint = 1 << 4;
-pub const CANVAS_STYLE_HEADING: c_uint = 1 << 5;
-pub const CANVAS_STYLE_SUBHEADING: c_uint = 1 << 6;
-pub const CANVAS_STYLE_HIGHLIGHT: c_uint = 1 << 7;
-pub const CANVAS_STYLE_SERIF: c_uint = 1 << 8;
-pub const CANVAS_STYLE_MONO: c_uint = 1 << 9;
-pub const CANVAS_STYLE_SMALL: c_uint = 1 << 10;
-pub const CANVAS_STYLE_LARGE: c_uint = 1 << 11;
-pub const CANVAS_STYLE_MUTED: c_uint = 1 << 12;
-pub const CANVAS_STYLE_ACCENT: c_uint = 1 << 13;
-pub const CANVAS_STYLE_DANGER: c_uint = 1 << 14;
-pub const CANVAS_STYLE_SUCCESS: c_uint = 1 << 15;
-pub const CANVAS_STYLE_WARNING: c_uint = 1 << 16;
+pub const CANVAS_STYLE_BOLD: u32 = 1 << 0;
+pub const CANVAS_STYLE_ITALIC: u32 = 1 << 1;
+pub const CANVAS_STYLE_UNDERLINE: u32 = 1 << 2;
+pub const CANVAS_STYLE_STRIKE: u32 = 1 << 3;
+pub const CANVAS_STYLE_CODE: u32 = 1 << 4;
+pub const CANVAS_STYLE_HEADING: u32 = 1 << 5;
+pub const CANVAS_STYLE_SUBHEADING: u32 = 1 << 6;
+pub const CANVAS_STYLE_HIGHLIGHT: u32 = 1 << 7;
+pub const CANVAS_STYLE_SERIF: u32 = 1 << 8;
+pub const CANVAS_STYLE_MONO: u32 = 1 << 9;
+pub const CANVAS_STYLE_SMALL: u32 = 1 << 10;
+pub const CANVAS_STYLE_LARGE: u32 = 1 << 11;
+pub const CANVAS_STYLE_MUTED: u32 = 1 << 12;
+pub const CANVAS_STYLE_ACCENT: u32 = 1 << 13;
+pub const CANVAS_STYLE_DANGER: u32 = 1 << 14;
+pub const CANVAS_STYLE_SUCCESS: u32 = 1 << 15;
+pub const CANVAS_STYLE_WARNING: u32 = 1 << 16;
 
 /// CanvasShapeType
-pub const CANVAS_SHAPE_RECT: c_int = 0;
-pub const CANVAS_SHAPE_ROUND_RECT: c_int = 1;
-pub const CANVAS_SHAPE_ELLIPSE: c_int = 2;
-pub const CANVAS_SHAPE_DIAMOND: c_int = 3;
-pub const CANVAS_SHAPE_LINE: c_int = 4;
-pub const CANVAS_SHAPE_ARROW: c_int = 5;
-pub const CANVAS_SHAPE_FREEHAND: c_int = 6;
+pub const CANVAS_SHAPE_RECT: i32 = 0;
+pub const CANVAS_SHAPE_ROUND_RECT: i32 = 1;
+pub const CANVAS_SHAPE_ELLIPSE: i32 = 2;
+pub const CANVAS_SHAPE_DIAMOND: i32 = 3;
+pub const CANVAS_SHAPE_LINE: i32 = 4;
+pub const CANVAS_SHAPE_ARROW: i32 = 5;
+pub const CANVAS_SHAPE_FREEHAND: i32 = 6;
 
 /// CanvasFillStyle
-pub const CANVAS_FILL_NONE: c_int = 0;
-pub const CANVAS_FILL_SOLID: c_int = 1;
-pub const CANVAS_FILL_SKETCH: c_int = 2;
+pub const CANVAS_FILL_NONE: i32 = 0;
+pub const CANVAS_FILL_SOLID: i32 = 1;
+pub const CANVAS_FILL_SKETCH: i32 = 2;
 
 #[path = "canvas_doc_export.rs"]
 mod export;
-pub use export::{canvas_doc_export_markdown, canvas_doc_export_path, canvas_doc_to_markdown};
+pub use export::{canvas_doc_export_markdown, canvas_doc_export_path};
 
-const DEFAULT_TEXT_WIDTH: c_int = 300;
-const PAGE_FILE: &CStr = c"page.xml"; // CANVAS_PAGE_FILE
-const MEDIA_DIR: &CStr = c"media"; // CANVAS_MEDIA_DIR
-const EXT: &[u8] = b".canvas"; // CANVAS_EXT
-const STARTER_X: c_int = 40;
-const STARTER_Y: c_int = 32;
-const STARTER_WIDTH: c_int = 480;
-
-// CanvasBlockKind
-pub(crate) const BLOCK_TEXT: c_int = 0;
-pub(crate) const BLOCK_IMAGE: c_int = 1;
-pub(crate) const BLOCK_SHAPE: c_int = 2;
-pub(crate) const BLOCK_TABLE: c_int = 3;
-// CanvasStyle bits used here
-const STYLE_BOLD: c_uint = 1 << 0;
-const STYLE_ITALIC: c_uint = 1 << 1;
-const STYLE_STRIKE: c_uint = 1 << 3;
-const STYLE_CODE: c_uint = 1 << 4;
-const STYLE_HEADING: c_uint = 1 << 5;
-const STYLE_SUBHEADING: c_uint = 1 << 6;
-const STYLE_HIGHLIGHT: c_uint = 1 << 7;
-
-// GMarkupError, GFileError codes
-use gtk4::glib::ffi::G_MARKUP_ERROR_EMPTY as MARKUP_ERROR_EMPTY;
-use gtk4::glib::ffi::G_MARKUP_ERROR_INVALID_CONTENT as MARKUP_ERROR_INVALID_CONTENT;
-use gtk4::glib::ffi::G_FILE_ERROR_NOENT as FILE_ERROR_NOENT;
-use gtk4::glib::ffi::G_FILE_ERROR_FAILED as FILE_ERROR_FAILED;
-// GFileTest
-const FILE_TEST_IS_REGULAR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_REGULAR as c_int;
-const FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
-const FILE_TEST_EXISTS: c_int = gtk4::glib::ffi::G_FILE_TEST_EXISTS as c_int;
+const DEFAULT_TEXT_WIDTH: i32 = 300;
+const STARTER_X: i32 = 40;
+const STARTER_Y: i32 = 32;
+const STARTER_WIDTH: i32 = 480;
+/// Width of a new table column
+const COL_WIDTH: i32 = 120;
 
 /// Style names of the "s" attribute of <span>, in CanvasStyle bit order
-const STYLE_NAMES: [&[u8]; 17] = [b"b", b"i", b"u", b"s", b"code", b"h", b"h2", b"mark", b"serif", b"mono", b"sm", b"lg", b"c-muted", b"c-accent", b"c-danger", b"c-success", b"c-warning"];
-const SHAPE_NAMES: [&[u8]; 7] = [b"rect", b"round_rect", b"ellipse", b"diamond", b"line", b"arrow", b"freehand"];
-const FILL_NAMES: [&[u8]; 3] = [b"none", b"solid", b"sketch"];
+const STYLE_NAMES: [&str; 17] = ["b", "i", "u", "s", "code", "h", "h2", "mark", "serif", "mono", "sm", "lg", "c-muted", "c-accent", "c-danger", "c-success", "c-warning"];
+const SHAPE_NAMES: [&str; 7] = ["rect", "round_rect", "ellipse", "diamond", "line", "arrow", "freehand"];
+const FILL_NAMES: [&str; 3] = ["none", "solid", "sketch"];
 
 /// CanvasPoint (canvas_doc.rs)
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct CanvasPoint {
     pub x: f64,
     pub y: f64,
 }
 
-/// The points of a GArray of CanvasPoint as x0, y0, x1, y1...
-///
-/// # Safety
-/// `pts` NULL or a GArray of CanvasPoint.
-pub unsafe fn canvas_points_xy(pts: *const GArray) -> Vec<f64> {
-    crate::glib::array_items::<CanvasPoint>(pts).iter().flat_map(|p| [p.x, p.y]).collect()
+/// The points as x0, y0, x1, y1...
+pub fn canvas_points_xy(pts: &[CanvasPoint]) -> Vec<f64> {
+    pts.iter().flat_map(|p| [p.x, p.y]).collect()
 }
 
 /// CanvasRun (canvas_doc.rs): [start, end) in characters
-#[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CanvasRun {
-    pub start: c_int,
-    pub end: c_int,
-    pub styles: c_uint,
+    pub start: i32,
+    pub end: i32,
+    pub styles: u32,
 }
 
-/// CanvasBlock (canvas_doc.rs)
-#[repr(C)]
+/// CanvasBlock (canvas_doc.rs): a block of the page; the fields of the
+/// other kinds stay empty
+#[derive(Clone, Debug, Default)]
 pub struct CanvasBlock {
-    pub kind: c_int,
-    pub id: c_int,
-    pub locked: Gboolean,
-    pub group: c_int,
-    pub x: c_int,
-    pub y: c_int,
-    pub w: c_int,
-    pub h: c_int,
+    pub kind: i32,
+    pub id: i32,
+    pub locked: bool,
+    pub group: i32,
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
     pub angle: f64,
-    pub text: *mut c_char,
-    pub runs: *mut GArray, // CanvasRun
-    pub centered: Gboolean,
-    pub src: *mut c_char,
+    /// The text of a text box, the label of a shape ("" when none)
+    pub text: String,
+    pub runs: Vec<CanvasRun>,
+    pub centered: bool,
+    pub src: String,
     pub crop_x: f64,
     pub crop_y: f64,
     pub crop_w: f64,
     pub crop_h: f64,
-    pub shape_type: c_int,
-    pub stroke_color: *mut c_char,
-    pub fill_style: c_int,
-    pub stroke_width: c_int,
-    pub rough: Gboolean,
-    pub points: *mut GArray, // CanvasPoint
-    pub start_id: c_int,
-    pub end_id: c_int,
-    pub table_rows: c_int,
-    pub table_cols: c_int,
-    pub cells: *mut GPtrArray,   // gchar*, table_rows * table_cols
-    pub col_widths: *mut GArray, // gint
+    pub shape_type: i32,
+    pub stroke_color: String,
+    pub fill_style: i32,
+    pub stroke_width: i32,
+    pub rough: bool,
+    pub points: Vec<CanvasPoint>,
+    pub start_id: i32,
+    pub end_id: i32,
+    pub table_rows: i32,
+    pub table_cols: i32,
+    /// table_rows * table_cols cells, row by row
+    pub cells: Vec<String>,
+    pub col_widths: Vec<i32>,
 }
 
-/// CanvasDoc (canvas_doc.rs)
-#[repr(C)]
+/// CanvasDoc (canvas_doc.rs): the blocks in drawing order
+#[derive(Clone, Debug, Default)]
 pub struct CanvasDoc {
-    pub blocks: *mut GPtrArray, // CanvasBlock*, drawing order
-}
-
-extern "C" {
-    fn g_array_new(zero_terminated: Gboolean, clear: Gboolean, element_size: c_uint) -> *mut GArray;
-    fn g_array_set_size(array: *mut GArray, length: c_uint) -> *mut GArray;
-    fn g_array_append_vals(array: *mut GArray, data: *const c_void, len: c_uint) -> *mut GArray;
-    fn g_array_insert_vals(array: *mut GArray, index: c_uint, data: *const c_void, len: c_uint) -> *mut GArray;
-    fn g_array_remove_index(array: *mut GArray, index: c_uint) -> *mut GArray;
-    fn g_array_unref(array: *mut GArray);
-    fn g_ptr_array_unref(array: *mut GPtrArray);
-    fn g_ptr_array_insert(array: *mut GPtrArray, index: c_int, data: *mut c_void);
-    fn g_ptr_array_remove_index(array: *mut GPtrArray, index: c_uint) -> *mut c_void;
-    fn g_ptr_array_steal_index(array: *mut GPtrArray, index: c_uint) -> *mut c_void;
-    fn g_ptr_array_remove(array: *mut GPtrArray, data: *mut c_void) -> Gboolean;
-    fn g_utf8_make_valid(s: *const c_char, len: isize) -> *mut c_char;
-    fn g_utf8_strlen(p: *const c_char, max: isize) -> c_long;
-    fn g_utf8_offset_to_pointer(s: *const c_char, offset: c_long) -> *const c_char;
-    fn g_markup_escape_text(text: *const c_char, len: isize) -> *mut c_char;
-    fn g_markup_error_quark() -> u32;
-    fn g_file_error_quark() -> u32;
-    fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
-    fn g_file_test(filename: *const c_char, test: c_int) -> Gboolean;
-    fn g_file_get_contents(path: *const c_char, contents: *mut *mut c_char, len: *mut usize, error: *mut *mut c_void) -> Gboolean;
-    fn g_file_set_contents(path: *const c_char, contents: *const c_char, length: isize, error: *mut *mut c_void) -> Gboolean;
-    fn g_mkdir_with_parents(pathname: *const c_char, mode: c_int) -> c_int;
-    fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
-    fn g_dir_open(path: *const c_char, flags: c_uint, error: *mut *mut c_void) -> *mut c_void;
-    fn g_dir_read_name(dir: *mut c_void) -> *const c_char;
-    fn g_dir_close(dir: *mut c_void);
-    fn g_remove(filename: *const c_char) -> c_int;
-    fn g_rmdir(filename: *const c_char) -> c_int;
-    fn g_path_get_basename(file_name: *const c_char) -> *mut c_char;
-    fn g_path_get_dirname(file_name: *const c_char) -> *mut c_char;
-}
-
-unsafe fn set_error(error: *mut *mut c_void, domain: u32, code: c_int, message: &[u8]) {
-    let m = cstring(message);
-    g_set_error_literal(error, domain, code, m.as_ptr());
-}
-
-unsafe fn build(dir: *const c_char, name: *const c_char) -> *mut c_char {
-    g_build_filename(dir, name, null::<c_char>())
+    pub blocks: Vec<CanvasBlock>,
 }
 
 /// CLAMP() of ints as the C macro writes it
-fn clamp(x: c_int, low: c_int, high: c_int) -> c_int {
+fn clamp(x: i32, low: i32, high: i32) -> i32 {
     if x > high {
         high
     } else if x < low {
@@ -208,369 +142,234 @@ fn clamp(x: c_int, low: c_int, high: c_int) -> c_int {
     }
 }
 
-/// g_utf8_strlen(s, -1)
-unsafe fn char_len(s: *const c_char) -> c_int {
-    g_utf8_strlen(s, -1) as c_int
+/// Length of s in characters
+fn char_len(s: &str) -> i32 {
+    s.chars().count() as i32
 }
 
-/// Pointer to character n of s
-unsafe fn at_char(s: *const c_char, n: c_int) -> *const c_char {
-    g_utf8_offset_to_pointer(s, n as c_long)
+/// Byte index of character n of s (its length past the end)
+fn at_char(s: &str, n: i32) -> usize {
+    s.char_indices().nth(n.max(0) as usize).map_or(s.len(), |(i, _)| i)
 }
 
-/// g_markup_escape_text() of [start, end)
-unsafe fn escape_range(start: *const c_char, end: *const c_char) -> Vec<u8> {
-    glib::take(g_markup_escape_text(start, end.offset_from(start))).unwrap_or_default()
-}
-
-fn escape(s: &[u8]) -> Vec<u8> {
-    // SAFETY: s holds s.len() bytes
-    unsafe { glib::take(g_markup_escape_text(s.as_ptr().cast(), s.len() as isize)).unwrap_or_default() }
-}
-
-unsafe fn make_valid(s: *const c_char) -> *mut c_char {
-    g_utf8_make_valid(s, -1)
+fn escape(s: &str) -> String {
+    gtk4::glib::markup_escape_text(s).to_string()
 }
 
 // ---- Blocks ----
 
-unsafe fn block_new(kind: c_int, x: c_int, y: c_int, w: c_int, h: c_int) -> *mut CanvasBlock {
-    let bp = glib::g_malloc0(std::mem::size_of::<CanvasBlock>()).cast::<CanvasBlock>();
-    let b = &mut *bp;
-    b.kind = kind;
-    b.x = x;
-    b.y = y;
-    b.w = w;
-    b.h = h;
-    match kind {
-        BLOCK_TEXT => {
-            b.text = glib::strdup(b"");
-            b.runs = g_array_new(0, 0, std::mem::size_of::<CanvasRun>() as c_uint);
+impl CanvasBlock {
+    /// A block of a kind, with that kind's defaults
+    pub fn new(kind: i32, x: i32, y: i32, w: i32, h: i32) -> CanvasBlock {
+        let mut b = CanvasBlock { kind, x, y, w, h, ..CanvasBlock::default() };
+        match kind {
+            CANVAS_BLOCK_IMAGE => {
+                b.crop_w = 1.0;
+                b.crop_h = 1.0;
+            }
+            CANVAS_BLOCK_SHAPE => {
+                b.stroke_color = "fg".to_string();
+                b.stroke_width = 2;
+                b.rough = true;
+            }
+            _ => {}
         }
-        BLOCK_IMAGE => {
-            b.crop_w = 1.0;
-            b.crop_h = 1.0;
-        }
-        BLOCK_SHAPE => {
-            b.stroke_color = glib::strdup(b"fg");
-            b.stroke_width = 2;
-            b.rough = 1;
-            b.points = g_array_new(0, 0, std::mem::size_of::<CanvasPoint>() as c_uint);
-        }
-        BLOCK_TABLE => {
-            b.cells = glib::g_ptr_array_new_with_free_func(Some(glib::g_free));
-            b.col_widths = g_array_new(0, 1, std::mem::size_of::<c_int>() as c_uint);
-        }
-        _ => {}
+        b
     }
-    bp
-}
 
-unsafe extern "C" fn block_free(data: *mut c_void) {
-    let b = data.cast::<CanvasBlock>();
-    if b.is_null() {
-        return;
+    /// Index of a cell in cells, None when outside the table
+    fn cell_index(&self, row: i32, col: i32) -> Option<usize> {
+        if self.kind != CANVAS_BLOCK_TABLE || row < 0 || row >= self.table_rows || col < 0 || col >= self.table_cols {
+            return None;
+        }
+        let idx = row.wrapping_mul(self.table_cols).wrapping_add(col) as usize;
+        (idx < self.cells.len()).then_some(idx)
     }
-    let b = &*b;
-    for p in [b.text, b.src, b.stroke_color] {
-        glib::g_free(p.cast());
+
+    /// The text of a cell ("" outside the table)
+    pub fn cell(&self, row: i32, col: i32) -> &str {
+        self.cell_index(row, col).map_or("", |i| self.cells[i].as_str())
     }
-    for a in [b.runs, b.points, b.col_widths] {
-        if !a.is_null() {
-            g_array_unref(a);
+
+    pub fn set_cell(&mut self, row: i32, col: i32, text: &str) {
+        if let Some(i) = self.cell_index(row, col) {
+            self.cells[i] = text.to_string();
         }
     }
-    if !b.cells.is_null() {
-        g_ptr_array_unref(b.cells);
+
+    /// Width of a column (120 outside the table)
+    pub fn col_width(&self, col: i32) -> i32 {
+        match usize::try_from(col).ok().and_then(|c| self.col_widths.get(c)) {
+            Some(&w) if self.kind == CANVAS_BLOCK_TABLE => w,
+            _ => COL_WIDTH,
+        }
     }
-    glib::g_free(data);
-}
 
-pub extern "C" fn canvas_doc_new() -> *mut CanvasDoc {
-    // SAFETY: a new allocation, set before it is returned
-    unsafe {
-        let doc = glib::g_malloc0(std::mem::size_of::<CanvasDoc>()).cast::<CanvasDoc>();
-        (*doc).blocks = glib::g_ptr_array_new_with_free_func(Some(block_free));
-        doc
+    /// Sets a column's width (40 at least); the table's width follows
+    pub fn set_col_width(&mut self, col: i32, width: i32) {
+        if self.kind != CANVAS_BLOCK_TABLE || col < 0 || col as usize >= self.col_widths.len() {
+            return;
+        }
+        self.col_widths[col as usize] = width.max(40);
+        self.w = self.col_widths.iter().fold(0i32, |t, &x| t.wrapping_add(x));
     }
-}
 
-/// # Safety
-/// `doc` is NULL or a CanvasDoc.
-pub unsafe extern "C" fn canvas_doc_free(doc: *mut CanvasDoc) {
-    if doc.is_null() {
-        return;
+    pub fn insert_row(&mut self, at_row: i32) {
+        if self.kind != CANVAS_BLOCK_TABLE {
+            return;
+        }
+        let at = ((clamp(at_row, 0, self.table_rows) * self.table_cols) as usize).min(self.cells.len());
+        self.cells.splice(at..at, (0..self.table_cols).map(|_| String::new()));
+        self.table_rows += 1;
+        self.h = self.table_rows * 32;
     }
-    g_ptr_array_unref((*doc).blocks);
-    glib::g_free(doc.cast());
-}
 
-pub(crate) unsafe fn blocks<'a>(doc: *const CanvasDoc) -> &'a [*mut CanvasBlock] {
-    glib::ptr_array_items::<CanvasBlock>((*doc).blocks)
-}
-
-/// The id after the highest one in the document
-unsafe fn next_id(doc: *const CanvasDoc) -> c_int {
-    blocks(doc).iter().fold(0, |id, &b| id.max((*b).id)).wrapping_add(1)
-}
-
-unsafe fn add_block(doc: *mut CanvasDoc, b: *mut CanvasBlock) {
-    (*b).id = next_id(doc);
-    glib::g_ptr_array_add((*doc).blocks, b.cast());
-}
-
-/// # Safety
-/// `doc` is a CanvasDoc; `text` NULL or a C string.
-pub unsafe extern "C" fn canvas_doc_add_text(doc: *mut CanvasDoc, x: c_int, y: c_int, w: c_int, text: *const c_char) -> *mut CanvasBlock {
-    let b = block_new(BLOCK_TEXT, x, y, if w > 0 { w } else { DEFAULT_TEXT_WIDTH }, 0);
-    if !text.is_null() {
-        glib::g_free((*b).text.cast());
-        (*b).text = make_valid(text);
+    pub fn insert_col(&mut self, at_col: i32) {
+        if self.kind != CANVAS_BLOCK_TABLE {
+            return;
+        }
+        let at_col = clamp(at_col, 0, self.table_cols);
+        for r in (0..self.table_rows).rev() {
+            let at = ((r * self.table_cols + at_col) as usize).min(self.cells.len());
+            self.cells.insert(at, String::new());
+        }
+        self.table_cols += 1;
+        let at = (at_col as usize).min(self.col_widths.len());
+        self.col_widths.insert(at, COL_WIDTH);
+        self.w = self.w.wrapping_add(COL_WIDTH);
     }
-    add_block(doc, b);
-    b
-}
 
-/// # Safety
-/// `doc` is a CanvasDoc; `src` NULL or a C string.
-pub unsafe extern "C" fn canvas_doc_add_image(doc: *mut CanvasDoc, x: c_int, y: c_int, w: c_int, h: c_int, src: *const c_char) -> *mut CanvasBlock {
-    let b = block_new(BLOCK_IMAGE, x, y, w, h);
-    (*b).src = if src.is_null() { glib::strdup(b"") } else { glib::g_strdup(src) };
-    add_block(doc, b);
-    b
-}
-
-/// # Safety
-/// `doc` is a CanvasDoc.
-pub unsafe extern "C" fn canvas_doc_add_shape(doc: *mut CanvasDoc, x: c_int, y: c_int, w: c_int, h: c_int, shape_type: c_int) -> *mut CanvasBlock {
-    let b = block_new(BLOCK_SHAPE, x, y, w.max(16), h.max(16));
-    (*b).shape_type = shape_type;
-    add_block(doc, b);
-    b
-}
-
-/// # Safety
-/// `doc` is a CanvasDoc.
-pub unsafe extern "C" fn canvas_doc_add_table(doc: *mut CanvasDoc, x: c_int, y: c_int, rows: c_int, cols: c_int) -> *mut CanvasBlock {
-    let rows = clamp(rows, 1, 50);
-    let cols = clamp(cols, 1, 20);
-    let b = block_new(BLOCK_TABLE, x, y, cols * 120, rows * 32);
-    (*b).table_rows = rows;
-    (*b).table_cols = cols;
-    for _ in 0..rows * cols {
-        glib::g_ptr_array_add((*b).cells, glib::strdup(b"").cast());
+    pub fn delete_row(&mut self, row: i32) {
+        if self.kind != CANVAS_BLOCK_TABLE || self.table_rows <= 1 || row < 0 || row >= self.table_rows {
+            return;
+        }
+        let end = ((row + 1) * self.table_cols) as usize;
+        let end = end.min(self.cells.len());
+        let start = ((row * self.table_cols) as usize).min(end);
+        self.cells.drain(start..end);
+        self.table_rows -= 1;
+        self.h = self.table_rows * 32;
     }
-    let width: c_int = 120;
-    for _ in 0..cols {
-        g_array_append_vals((*b).col_widths, (&width as *const c_int).cast(), 1);
-    }
-    add_block(doc, b);
-    b
-}
 
-/// Index of a cell in cells, None when outside the table
-unsafe fn cell_index(b: *const CanvasBlock, row: c_int, col: c_int) -> Option<usize> {
-    let b = b.as_ref()?;
-    if b.kind != BLOCK_TABLE || b.cells.is_null() || row < 0 || row >= b.table_rows || col < 0 || col >= b.table_cols {
-        return None;
-    }
-    let idx = row.wrapping_mul(b.table_cols).wrapping_add(col) as c_uint;
-    (idx < (*b.cells).len).then_some(idx as usize)
-}
-
-/// # Safety
-/// `b` is NULL or a CanvasBlock.
-pub unsafe extern "C" fn canvas_table_get_cell(b: *const CanvasBlock, row: c_int, col: c_int) -> *const c_char {
-    match cell_index(b, row, col) {
-        Some(i) => {
-            let txt = *(*(*b).cells).pdata.add(i) as *const c_char;
-            if txt.is_null() {
-                c"".as_ptr()
-            } else {
-                txt
+    pub fn delete_col(&mut self, col: i32) {
+        if self.kind != CANVAS_BLOCK_TABLE || self.table_cols <= 1 || col < 0 || col >= self.table_cols {
+            return;
+        }
+        for r in (0..self.table_rows).rev() {
+            let i = (r * self.table_cols + col) as usize;
+            if i < self.cells.len() {
+                self.cells.remove(i);
             }
         }
-        None => c"".as_ptr(),
+        let w = if (col as usize) < self.col_widths.len() { self.col_widths.remove(col as usize) } else { 0 };
+        self.table_cols -= 1;
+        self.w = self.w.wrapping_sub(w).max(40);
+    }
+
+    /// Adds styles to the characters [start, end) of a text box, its runs
+    /// merged again
+    pub fn add_run(&mut self, start: i32, end: i32, styles: u32) {
+        if self.kind != CANVAS_BLOCK_TEXT {
+            return;
+        }
+        let len = char_len(&self.text);
+        let start = clamp(start, 0, len);
+        let end = clamp(end, 0, len);
+        if start >= end || styles == 0 {
+            return;
+        }
+        // Styles of each character, then runs of equal styles again
+        let mut flags = vec![0u32; len as usize];
+        for r in &self.runs {
+            for c in r.start.max(0)..r.end.min(len) {
+                flags[c as usize] |= r.styles;
+            }
+        }
+        for f in &mut flags[start as usize..end as usize] {
+            *f |= styles;
+        }
+        let mut out = Vec::new();
+        let mut c = 0;
+        while c < flags.len() {
+            let s = c;
+            while c < flags.len() && flags[c] == flags[s] {
+                c += 1;
+            }
+            if flags[s] != 0 {
+                out.push(CanvasRun { start: s as i32, end: c as i32, styles: flags[s] });
+            }
+        }
+        self.runs = out;
     }
 }
 
-/// # Safety
-/// `b` is NULL or a CanvasBlock; `text` NULL or a C string.
-pub unsafe extern "C" fn canvas_table_set_cell(b: *mut CanvasBlock, row: c_int, col: c_int, text: *const c_char) {
-    if let Some(i) = cell_index(b, row, col) {
-        let slot = (*(*b).cells).pdata.add(i);
-        let valid = make_valid(if text.is_null() { c"".as_ptr() } else { text });
-        glib::g_free(*slot);
-        *slot = valid.cast();
+impl CanvasDoc {
+    pub fn new() -> CanvasDoc {
+        CanvasDoc::default()
     }
-}
 
-unsafe fn widths<'a>(b: &CanvasBlock) -> &'a mut [c_int] {
-    let a = &*b.col_widths;
-    if a.len == 0 {
-        &mut []
-    } else {
-        std::slice::from_raw_parts_mut(a.data.cast::<c_int>(), a.len as usize)
+    /// The id after the highest one in the document
+    fn next_id(&self) -> i32 {
+        self.blocks.iter().fold(0, |id, b| id.max(b.id)).wrapping_add(1)
     }
-}
 
-/// # Safety
-/// `b` is NULL or a CanvasBlock.
-pub unsafe extern "C" fn canvas_table_get_col_width(b: *const CanvasBlock, col: c_int) -> c_int {
-    match b.as_ref() {
-        Some(b) if b.kind == BLOCK_TABLE && !b.col_widths.is_null() && col >= 0 && (col as c_uint) < (*b.col_widths).len => widths(b)[col as usize],
-        _ => 120,
+    /// Adds a block with a new id; the block back
+    pub fn push(&mut self, mut b: CanvasBlock) -> &mut CanvasBlock {
+        b.id = self.next_id();
+        self.blocks.push(b);
+        self.blocks.last_mut().expect("a block was just added")
     }
-}
 
-/// # Safety
-/// `b` is NULL or a CanvasBlock.
-pub unsafe extern "C" fn canvas_table_set_col_width(b: *mut CanvasBlock, col: c_int, width: c_int) {
-    let Some(b) = b.as_mut() else {
-        return;
-    };
-    if b.kind != BLOCK_TABLE || b.col_widths.is_null() || col < 0 || col as c_uint >= (*b.col_widths).len {
-        return;
+    pub fn add_text(&mut self, x: i32, y: i32, w: i32, text: &str) -> &mut CanvasBlock {
+        let mut b = CanvasBlock::new(CANVAS_BLOCK_TEXT, x, y, if w > 0 { w } else { DEFAULT_TEXT_WIDTH }, 0);
+        b.text = text.to_string();
+        self.push(b)
     }
-    let w = widths(b);
-    w[col as usize] = width.max(40);
-    b.w = w.iter().fold(0 as c_int, |t, &x| t.wrapping_add(x));
-}
 
-/// # Safety
-/// `b` is NULL or a CanvasBlock.
-pub unsafe extern "C" fn canvas_table_insert_row(b: *mut CanvasBlock, at_row: c_int) {
-    let Some(b) = b.as_mut() else {
-        return;
-    };
-    if b.kind != BLOCK_TABLE || b.cells.is_null() {
-        return;
+    pub fn add_image(&mut self, x: i32, y: i32, w: i32, h: i32, src: &str) -> &mut CanvasBlock {
+        let mut b = CanvasBlock::new(CANVAS_BLOCK_IMAGE, x, y, w, h);
+        b.src = src.to_string();
+        self.push(b)
     }
-    let at_row = clamp(at_row, 0, b.table_rows);
-    let insert_idx = at_row * b.table_cols;
-    for c in 0..b.table_cols {
-        g_ptr_array_insert(b.cells, insert_idx + c, glib::strdup(b"").cast());
-    }
-    b.table_rows += 1;
-    b.h = b.table_rows * 32;
-}
 
-/// # Safety
-/// `b` is NULL or a CanvasBlock.
-pub unsafe extern "C" fn canvas_table_insert_col(b: *mut CanvasBlock, at_col: c_int) {
-    let Some(b) = b.as_mut() else {
-        return;
-    };
-    if b.kind != BLOCK_TABLE || b.cells.is_null() {
-        return;
+    pub fn add_shape(&mut self, x: i32, y: i32, w: i32, h: i32, shape_type: i32) -> &mut CanvasBlock {
+        let mut b = CanvasBlock::new(CANVAS_BLOCK_SHAPE, x, y, w.max(16), h.max(16));
+        b.shape_type = shape_type;
+        self.push(b)
     }
-    let at_col = clamp(at_col, 0, b.table_cols);
-    for r in (0..b.table_rows).rev() {
-        g_ptr_array_insert(b.cells, r * b.table_cols + at_col, glib::strdup(b"").cast());
-    }
-    b.table_cols += 1;
-    let default_w: c_int = 120;
-    g_array_insert_vals(b.col_widths, at_col as c_uint, (&default_w as *const c_int).cast(), 1);
-    b.w = b.w.wrapping_add(default_w);
-}
 
-/// # Safety
-/// `b` is NULL or a CanvasBlock.
-pub unsafe extern "C" fn canvas_table_delete_row(b: *mut CanvasBlock, row: c_int) {
-    let Some(b) = b.as_mut() else {
-        return;
-    };
-    if b.kind != BLOCK_TABLE || b.table_rows <= 1 || row < 0 || row >= b.table_rows {
-        return;
+    /// A table of empty cells (1 to 50 rows, 1 to 20 columns)
+    pub fn add_table(&mut self, x: i32, y: i32, rows: i32, cols: i32) -> &mut CanvasBlock {
+        let rows = clamp(rows, 1, 50);
+        let cols = clamp(cols, 1, 20);
+        let mut b = CanvasBlock::new(CANVAS_BLOCK_TABLE, x, y, cols * COL_WIDTH, rows * 32);
+        b.table_rows = rows;
+        b.table_cols = cols;
+        b.cells = vec![String::new(); (rows * cols) as usize];
+        b.col_widths = vec![COL_WIDTH; cols as usize];
+        self.push(b)
     }
-    let start_idx = row * b.table_cols;
-    for _ in 0..b.table_cols {
-        g_ptr_array_remove_index(b.cells, start_idx as c_uint);
-    }
-    b.table_rows -= 1;
-    b.h = b.table_rows * 32;
-}
 
-/// # Safety
-/// `b` is NULL or a CanvasBlock.
-pub unsafe extern "C" fn canvas_table_delete_col(b: *mut CanvasBlock, col: c_int) {
-    let Some(b) = b.as_mut() else {
-        return;
-    };
-    if b.kind != BLOCK_TABLE || b.table_cols <= 1 || col < 0 || col >= b.table_cols {
-        return;
-    }
-    for r in (0..b.table_rows).rev() {
-        g_ptr_array_remove_index(b.cells, (r * b.table_cols + col) as c_uint);
-    }
-    let w = *(*b.col_widths).data.cast::<c_int>().add(col as usize);
-    g_array_remove_index(b.col_widths, col as c_uint);
-    b.table_cols -= 1;
-    b.w = b.w.wrapping_sub(w).max(40);
-}
-
-/// # Safety
-/// `doc` is a CanvasDoc; `block` any pointer.
-pub unsafe extern "C" fn canvas_doc_remove(doc: *mut CanvasDoc, block: *mut CanvasBlock) -> Gboolean {
-    g_ptr_array_remove((*doc).blocks, block.cast())
-}
-
-/// # Safety
-/// `doc` is a CanvasDoc; `block` any pointer.
-pub unsafe extern "C" fn canvas_doc_raise(doc: *mut CanvasDoc, block: *mut CanvasBlock) {
-    if let Some(i) = blocks(doc).iter().position(|&b| b == block) {
-        g_ptr_array_steal_index((*doc).blocks, i as c_uint);
-        glib::g_ptr_array_add((*doc).blocks, block.cast());
-    }
-}
-
-unsafe fn runs<'a>(b: &CanvasBlock) -> &'a [CanvasRun] {
-    glib::array_items::<CanvasRun>(b.runs)
-}
-
-/// # Safety
-/// `block` is NULL or a CanvasBlock.
-pub unsafe extern "C" fn canvas_block_add_run(block: *mut CanvasBlock, start: c_int, end: c_int, styles: c_uint) {
-    let Some(b) = block.as_mut() else {
-        return;
-    };
-    if b.kind != BLOCK_TEXT {
-        return;
-    }
-    let len = char_len(b.text);
-    let start = clamp(start, 0, len);
-    let end = clamp(end, 0, len);
-    if start >= end || styles == 0 {
-        return;
-    }
-    // Styles of each character, then runs of equal styles again
-    let mut flags = vec![0 as c_uint; len as usize];
-    for r in runs(b) {
-        for c in r.start.max(0)..r.end.min(len) {
-            flags[c as usize] |= r.styles;
+    /// Removes block i; false when there is none
+    pub fn remove(&mut self, i: usize) -> bool {
+        if i < self.blocks.len() {
+            self.blocks.remove(i);
+            true
+        } else {
+            false
         }
     }
-    for f in &mut flags[start as usize..end as usize] {
-        *f |= styles;
-    }
-    let mut out = Vec::new();
-    let mut c = 0;
-    while c < flags.len() {
-        let s = c;
-        while c < flags.len() && flags[c] == flags[s] {
-            c += 1;
+
+    /// Moves block i on top of the others
+    pub fn raise(&mut self, i: usize) {
+        if i < self.blocks.len() {
+            let b = self.blocks.remove(i);
+            self.blocks.push(b);
         }
-        if flags[s] != 0 {
-            out.push(CanvasRun { start: s as c_int, end: c as c_int, styles: flags[s] });
-        }
-    }
-    g_array_set_size(b.runs, 0);
-    if !out.is_empty() {
-        g_array_append_vals(b.runs, out.as_ptr().cast(), out.len() as c_uint);
     }
 }
 
-pub extern "C" fn canvas_doc_angle(a: f64) -> f64 {
+pub fn canvas_doc_angle(a: f64) -> f64 {
     if !a.is_finite() {
         return 0.0;
     }
@@ -588,35 +387,36 @@ pub extern "C" fn canvas_doc_angle(a: f64) -> f64 {
 
 // ---- page.xml ----
 
+#[derive(Default)]
 struct ParseState {
-    doc: *mut CanvasDoc,
+    doc: CanvasDoc,
     in_canvas: bool,
-    text_block: *mut CanvasBlock,  // <text> being read
-    table_block: *mut CanvasBlock, // <table> being read
-    cell_row: c_int,
-    cell_col: c_int,
-    text: Vec<u8>,
-    n_chars: c_int,
+    not_canvas: bool,
+    text_block: Option<usize>,  // <text> being read
+    table_block: Option<usize>, // <table> being read
+    cell_row: i32,
+    cell_col: i32,
+    text: String,
+    n_chars: i32,
     spans: Vec<CanvasRun>, // open <span>s, end unused
 }
 
-unsafe fn attr(names: *mut *const c_char, values: *mut *const c_char, name: &CStr) -> *const c_char {
-    let mut i = 0;
-    while !(*names.add(i)).is_null() {
-        if CStr::from_ptr(*names.add(i)) == name {
-            return *values.add(i);
-        }
-        i += 1;
-    }
-    null()
+type Attrs<'a, 'b> = &'a [(&'b [u8], &'b [u8])];
+
+fn attr<'a>(attrs: Attrs<'_, 'a>, name: &str) -> Option<&'a [u8]> {
+    attrs.iter().find(|(n, _)| *n == name.as_bytes()).map(|&(_, v)| v)
 }
 
-unsafe fn attr_int(names: *mut *const c_char, values: *mut *const c_char, name: &CStr) -> c_int {
-    cstr(attr(names, values, name)).map_or(0, |v| glib::ascii_strtoll(v).0 as c_int)
+fn attr_int(attrs: Attrs, name: &str) -> i32 {
+    attr(attrs, name).map_or(0, |v| glib::ascii_strtoll(v).0 as i32)
+}
+
+fn attr_str(attrs: Attrs, name: &str) -> Option<String> {
+    attr(attrs, name).map(|v| String::from_utf8_lossy(v).into_owned())
 }
 
 /// g_strsplit(s, sep, -1): no piece for ""
-fn split<'a>(s: &'a [u8], sep: u8) -> Vec<&'a [u8]> {
+fn split(s: &[u8], sep: u8) -> Vec<&[u8]> {
     if s.is_empty() {
         Vec::new()
     } else {
@@ -644,14 +444,14 @@ fn parse_numbers(s: &[u8], out: &mut [f64]) -> bool {
     true
 }
 
-fn parse_styles(s: Option<&[u8]>) -> c_uint {
+fn parse_styles(s: Option<&[u8]>) -> u32 {
     let Some(s) = s.filter(|s| !s.is_empty()) else {
         return 0;
     };
     let mut styles = 0;
     for word in s.split(|&c| c == b' ' || c == b',') {
         for (k, name) in STYLE_NAMES.iter().enumerate() {
-            if word == *name {
+            if word == name.as_bytes() {
                 styles |= 1 << k;
             }
         }
@@ -659,250 +459,239 @@ fn parse_styles(s: Option<&[u8]>) -> c_uint {
     styles
 }
 
-unsafe fn id_taken(doc: *const CanvasDoc, own: *const CanvasBlock, id: c_int) -> bool {
-    blocks(doc).iter().any(|&o| o as *const CanvasBlock != own && (*o).id == id)
-}
+impl ParseState {
+    /// The id and the bound ends of the block just read; a missing or
+    /// repeated id keeps the new one it was given
+    fn read_ids(&mut self, attrs: Attrs) {
+        let last = self.doc.blocks.len() - 1;
+        let id = attr_int(attrs, "id");
+        if id > 0 && !self.doc.blocks.iter().enumerate().any(|(i, o)| i != last && o.id == id) {
+            self.doc.blocks[last].id = id;
+        }
+        let b = &mut self.doc.blocks[last];
+        b.locked = attr_int(attrs, "locked") != 0;
+        b.group = attr_int(attrs, "group").max(0);
+        if b.kind == CANVAS_BLOCK_SHAPE {
+            b.start_id = attr_int(attrs, "start").max(0);
+            b.end_id = attr_int(attrs, "end").max(0);
+            if let Some(angle) = attr(attrs, "angle") {
+                b.angle = canvas_doc_angle(strtod(angle));
+            }
+        }
+    }
 
-/// The id and the bound ends of the block just read; a missing or repeated
-/// id keeps the new one it was given
-unsafe fn read_ids(doc: *mut CanvasDoc, names: *mut *const c_char, values: *mut *const c_char) {
-    let bp = *blocks(doc).last().expect("a block was just added");
-    let b = &mut *bp;
-    let id = attr_int(names, values, c"id");
-    if id > 0 && !id_taken(doc, bp, id) {
-        b.id = id;
+    /// The text read so far as the text of block i
+    fn set_block_text(&mut self, i: usize) {
+        self.doc.blocks[i].text = self.text.clone();
     }
-    b.locked = (attr_int(names, values, c"locked") != 0) as Gboolean;
-    b.group = attr_int(names, values, c"group").max(0);
-    if b.kind == BLOCK_SHAPE {
-        b.start_id = attr_int(names, values, c"start").max(0);
-        b.end_id = attr_int(names, values, c"end").max(0);
-        if let Some(angle) = cstr(attr(names, values, c"angle")) {
-            b.angle = canvas_doc_angle(strtod(angle));
-        }
-    }
-}
 
-unsafe extern "C" fn on_start(_: *mut c_void, element: *const c_char, names: *mut *const c_char, values: *mut *const c_char, data: *mut c_void, error: *mut *mut c_void) {
-    let st = &mut *data.cast::<ParseState>();
-    let element = CStr::from_ptr(element).to_bytes();
-    if !st.in_canvas {
-        if element != b"canvas" {
-            set_error(error, g_markup_error_quark(), MARKUP_ERROR_INVALID_CONTENT, b"not a canvas page");
-            return;
-        }
-        st.in_canvas = true;
-        return;
-    }
-    if !st.table_block.is_null() {
-        if element == b"cell" {
-            st.cell_row = attr_int(names, values, c"row");
-            st.cell_col = attr_int(names, values, c"col");
-            st.text.clear();
-        }
-        return;
-    }
-    if !st.text_block.is_null() {
-        if element == b"span" {
-            st.spans.push(CanvasRun { start: st.n_chars, end: 0, styles: parse_styles(cstr(attr(names, values, c"s"))) });
-        }
-        return;
-    }
-    let x = attr_int(names, values, c"x");
-    let y = attr_int(names, values, c"y");
-    let w = attr_int(names, values, c"w");
-    let h = attr_int(names, values, c"h");
-    let doc = st.doc;
-    let before = (*(*doc).blocks).len;
-    match element {
-        b"text" => {
-            let b = canvas_doc_add_text(doc, x, y, w, null());
-            st.text_block = b;
-            (*b).h = h.max(0);
-            (*b).centered = (cstr(attr(names, values, c"align")) == Some(b"center")) as Gboolean;
-            st.text.clear();
-            st.n_chars = 0;
-        }
-        b"image" => {
-            let src = attr(names, values, c"src");
-            if cstr(src).is_some_and(|s| !s.is_empty()) {
-                let b = canvas_doc_add_image(doc, x, y, w, h, src);
-                if let Some(crop) = cstr(attr(names, values, c"crop")) {
-                    let mut v = [0.0; 4];
-                    if parse_numbers(crop, &mut v) {
-                        (*b).crop_x = v[0];
-                        (*b).crop_y = v[1];
-                        (*b).crop_w = v[2];
-                        (*b).crop_h = v[3];
+    /// A block element at the top of the page
+    fn start_block(&mut self, element: &[u8], attrs: Attrs) {
+        let x = attr_int(attrs, "x");
+        let y = attr_int(attrs, "y");
+        let w = attr_int(attrs, "w");
+        let h = attr_int(attrs, "h");
+        let before = self.doc.blocks.len();
+        let doc = &mut self.doc;
+        match element {
+            b"text" => {
+                let b = doc.add_text(x, y, w, "");
+                b.h = h.max(0);
+                b.centered = attr(attrs, "align") == Some(b"center");
+                self.text_block = Some(before);
+                self.text.clear();
+                self.n_chars = 0;
+            }
+            b"image" => {
+                if let Some(src) = attr_str(attrs, "src").filter(|s| !s.is_empty()) {
+                    let b = doc.add_image(x, y, w, h, &src);
+                    if let Some(crop) = attr(attrs, "crop") {
+                        let mut v = [0.0; 4];
+                        if parse_numbers(crop, &mut v) {
+                            [b.crop_x, b.crop_y, b.crop_w, b.crop_h] = v;
+                        }
                     }
                 }
             }
-        }
-        b"shape" => {
-            let kind = cstr(attr(names, values, c"type"));
-            let stype = SHAPE_NAMES.iter().position(|n| kind == Some(n)).unwrap_or(0) as c_int;
-            let b = &mut *canvas_doc_add_shape(doc, x, y, w, h, stype);
-            let stroke = attr(names, values, c"stroke");
-            if !stroke.is_null() {
-                glib::g_free(b.stroke_color.cast());
-                b.stroke_color = glib::g_strdup(stroke);
-            }
-            if let Some(fill) = cstr(attr(names, values, c"fill")) {
-                if let Some(k) = FILL_NAMES.iter().position(|n| fill == *n) {
-                    b.fill_style = k as c_int;
+            b"shape" => {
+                let kind = attr(attrs, "type");
+                let stype = SHAPE_NAMES.iter().position(|n| kind == Some(n.as_bytes())).unwrap_or(0) as i32;
+                let b = doc.add_shape(x, y, w, h, stype);
+                if let Some(stroke) = attr_str(attrs, "stroke") {
+                    b.stroke_color = stroke;
                 }
-            }
-            let label = attr(names, values, c"label");
-            if cstr(label).is_some_and(|l| !l.is_empty()) {
-                b.text = make_valid(label);
-            }
-            b.stroke_width = attr_int(names, values, c"stroke_width").max(1);
-            b.rough = (attr_int(names, values, c"rough") != 0) as Gboolean;
-            if let Some(pts) = cstr(attr(names, values, c"points")).filter(|p| !p.is_empty()) {
-                for pair in split(pts, b' ') {
-                    let mut v = [0.0; 2];
-                    if parse_numbers(pair, &mut v) {
-                        let pt = CanvasPoint { x: v[0], y: v[1] };
-                        g_array_append_vals(b.points, (&pt as *const CanvasPoint).cast(), 1);
+                if let Some(fill) = attr(attrs, "fill") {
+                    if let Some(k) = FILL_NAMES.iter().position(|n| fill == n.as_bytes()) {
+                        b.fill_style = k as i32;
+                    }
+                }
+                if let Some(label) = attr_str(attrs, "label").filter(|l| !l.is_empty()) {
+                    b.text = label;
+                }
+                b.stroke_width = attr_int(attrs, "stroke_width").max(1);
+                b.rough = attr_int(attrs, "rough") != 0;
+                if let Some(pts) = attr(attrs, "points").filter(|p| !p.is_empty()) {
+                    for pair in split(pts, b' ') {
+                        let mut v = [0.0; 2];
+                        if parse_numbers(pair, &mut v) {
+                            b.points.push(CanvasPoint { x: v[0], y: v[1] });
+                        }
                     }
                 }
             }
-        }
-        b"table" => {
-            let rows = attr_int(names, values, c"rows").max(1);
-            let cols = attr_int(names, values, c"cols").max(1);
-            let b = canvas_doc_add_table(doc, x, y, rows, cols);
-            st.table_block = b;
-            if w > 0 {
-                (*b).w = w;
-            }
-            if h > 0 {
-                (*b).h = h;
-            }
-            if let Some(cw) = cstr(attr(names, values, c"col_widths")) {
-                for (i, part) in split(cw, b',').into_iter().enumerate().take(cols.max(0) as usize) {
-                    let colw = glib::ascii_strtoll(part).0 as c_int;
-                    if colw > 0 {
-                        canvas_table_set_col_width(b, i as c_int, colw);
+            b"table" => {
+                let rows = attr_int(attrs, "rows").max(1);
+                let cols = attr_int(attrs, "cols").max(1);
+                let b = doc.add_table(x, y, rows, cols);
+                if w > 0 {
+                    b.w = w;
+                }
+                if h > 0 {
+                    b.h = h;
+                }
+                if let Some(cw) = attr(attrs, "col_widths") {
+                    for (i, part) in split(cw, b',').into_iter().enumerate().take(cols.max(0) as usize) {
+                        let colw = glib::ascii_strtoll(part).0 as i32;
+                        if colw > 0 {
+                            b.set_col_width(i as i32, colw);
+                        }
                     }
                 }
+                self.table_block = Some(before);
             }
+            _ => {}
         }
-        _ => {}
-    }
-    if (*(*doc).blocks).len > before {
-        read_ids(doc, names, values);
-    }
-}
-
-/// The text read so far as the text of the block being read
-unsafe fn set_block_text(st: &ParseState) {
-    let b = &mut *st.text_block;
-    glib::g_free(b.text.cast());
-    b.text = glib::strdup(&st.text);
-}
-
-unsafe extern "C" fn on_end(_: *mut c_void, element: *const c_char, data: *mut c_void, _: *mut *mut c_void) {
-    let st = &mut *data.cast::<ParseState>();
-    let element = CStr::from_ptr(element).to_bytes();
-    if !st.table_block.is_null() {
-        if element == b"cell" {
-            let text = cstring(&st.text);
-            canvas_table_set_cell(st.table_block, st.cell_row, st.cell_col, text.as_ptr());
-        } else if element == b"table" {
-            st.table_block = null_mut();
+        if self.doc.blocks.len() > before {
+            self.read_ids(attrs);
         }
-        return;
-    }
-    if st.text_block.is_null() {
-        return;
-    }
-    if element == b"span" && !st.spans.is_empty() {
-        let r = st.spans.pop().expect("an open span");
-        // The runs refer to the text read so far
-        set_block_text(st);
-        canvas_block_add_run(st.text_block, r.start, st.n_chars, r.styles);
-    } else if element == b"text" {
-        set_block_text(st);
-        st.text_block = null_mut();
-        st.spans.clear();
     }
 }
 
-unsafe extern "C" fn on_text(_: *mut c_void, text: *const c_char, len: usize, data: *mut c_void, _: *mut *mut c_void) {
-    let st = &mut *data.cast::<ParseState>();
-    if st.text_block.is_null() && st.table_block.is_null() {
-        return;
+impl MarkupHandler for ParseState {
+    fn start(&mut self, element: &[u8], attrs: Attrs) -> MarkupFlow {
+        if !self.in_canvas {
+            if element != b"canvas" {
+                self.not_canvas = true;
+                return MarkupFlow::Stop;
+            }
+            self.in_canvas = true;
+        } else if self.table_block.is_some() {
+            if element == b"cell" {
+                self.cell_row = attr_int(attrs, "row");
+                self.cell_col = attr_int(attrs, "col");
+                self.text.clear();
+            }
+        } else if self.text_block.is_some() {
+            if element == b"span" {
+                self.spans.push(CanvasRun { start: self.n_chars, end: 0, styles: parse_styles(attr(attrs, "s")) });
+            }
+        } else {
+            self.start_block(element, attrs);
+        }
+        MarkupFlow::Go
     }
-    let valid = g_utf8_make_valid(text, len as isize);
-    st.n_chars = st.n_chars.wrapping_add(char_len(valid));
-    st.text.extend_from_slice(glib::take(valid).unwrap_or_default().as_slice());
+
+    fn end(&mut self, element: &[u8]) -> MarkupFlow {
+        if let Some(t) = self.table_block {
+            if element == b"cell" {
+                let (r, c) = (self.cell_row, self.cell_col);
+                self.doc.blocks[t].set_cell(r, c, &self.text);
+            } else if element == b"table" {
+                self.table_block = None;
+            }
+            return MarkupFlow::Go;
+        }
+        let Some(t) = self.text_block else {
+            return MarkupFlow::Go;
+        };
+        if element == b"span" && !self.spans.is_empty() {
+            let r = self.spans.pop().expect("an open span");
+            // The runs refer to the text read so far
+            self.set_block_text(t);
+            let n = self.n_chars;
+            self.doc.blocks[t].add_run(r.start, n, r.styles);
+        } else if element == b"text" {
+            self.set_block_text(t);
+            self.text_block = None;
+            self.spans.clear();
+        }
+        MarkupFlow::Go
+    }
+
+    fn text(&mut self, text: &[u8], _element: &[u8]) -> MarkupFlow {
+        if self.text_block.is_none() && self.table_block.is_none() {
+            return MarkupFlow::Go;
+        }
+        let valid = String::from_utf8_lossy(text);
+        self.n_chars = self.n_chars.wrapping_add(char_len(&valid));
+        self.text.push_str(&valid);
+        MarkupFlow::Go
+    }
 }
 
-static PARSER: GMarkupParser = GMarkupParser { start_element: Some(on_start), end_element: Some(on_end), text: Some(on_text), ..GMarkupParser::NONE };
+impl CanvasDoc {
+    /// Reads a page.xml
+    pub fn parse(xml: &[u8]) -> Result<CanvasDoc, Error> {
+        let mut st = ParseState::default();
+        glib::markup_parse(xml, 0, &mut st)?;
+        if st.not_canvas {
+            return Err(Error::new(MarkupError::InvalidContent, "not a canvas page"));
+        }
+        if !st.in_canvas {
+            return Err(Error::new(MarkupError::Empty, "empty canvas page"));
+        }
+        Ok(st.doc)
+    }
 
-/// # Safety
-/// `xml` is NULL or length bytes (a C string when length < 0); `error` NULL
-/// or a GError location.
-pub unsafe extern "C" fn canvas_doc_parse(xml: *const c_char, length: isize, error: *mut *mut c_void) -> *mut CanvasDoc {
-    if xml.is_null() {
-        set_error(error, g_markup_error_quark(), MARKUP_ERROR_EMPTY, b"empty canvas page");
-        return null_mut();
+    /// The page.xml of the document
+    pub fn to_xml(&self) -> String {
+        let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<canvas version=\"1\">\n");
+        for b in &self.blocks {
+            append_block(&mut out, b);
+        }
+        out.push_str("</canvas>\n");
+        out
     }
-    let mut st = ParseState { doc: canvas_doc_new(), in_canvas: false, text_block: null_mut(), table_block: null_mut(), cell_row: 0, cell_col: 0, text: Vec::new(), n_chars: 0, spans: Vec::new() };
-    let ctx = glib::g_markup_parse_context_new(&PARSER, 0, (&mut st as *mut ParseState).cast(), null_mut());
-    let mut ok = glib::g_markup_parse_context_parse(ctx, xml, length, error) != 0 && glib::g_markup_parse_context_end_parse(ctx, error) != 0;
-    glib::g_markup_parse_context_free(ctx);
-    if ok && !st.in_canvas {
-        set_error(error, g_markup_error_quark(), MARKUP_ERROR_EMPTY, b"empty canvas page");
-        ok = false;
-    }
-    if !ok {
-        canvas_doc_free(st.doc);
-        return null_mut();
-    }
-    st.doc
 }
 
-fn append_styles(out: &mut Vec<u8>, styles: c_uint) {
+fn append_styles(out: &mut String, styles: u32) {
     let mut first = true;
     for (k, name) in STYLE_NAMES.iter().enumerate() {
         if styles & (1 << k) == 0 {
             continue;
         }
         if !first {
-            out.push(b' ');
+            out.push(' ');
         }
-        out.extend_from_slice(name);
+        out.push_str(name);
         first = false;
     }
 }
 
-unsafe fn append_text_body(out: &mut Vec<u8>, b: &CanvasBlock) {
-    let text = b.text;
+fn append_text_body(out: &mut String, b: &CanvasBlock) {
+    let text = b.text.as_str();
     let len = char_len(text);
     let mut pos = 0;
-    for r in runs(b) {
+    for r in &b.runs {
         let start = clamp(r.start, pos, len);
         let end = clamp(r.end, start, len);
         if start == end {
             continue;
         }
-        out.extend(escape_range(at_char(text, pos), at_char(text, start)));
-        out.extend_from_slice(b"<span s=\"");
+        out.push_str(&escape(&text[at_char(text, pos)..at_char(text, start)]));
+        out.push_str("<span s=\"");
         append_styles(out, r.styles);
-        out.extend_from_slice(b"\">");
-        out.extend(escape_range(at_char(text, start), at_char(text, end)));
-        out.extend_from_slice(b"</span>");
+        out.push_str("\">");
+        out.push_str(&escape(&text[at_char(text, start)..at_char(text, end)]));
+        out.push_str("</span>");
         pos = end;
     }
-    let all = CStr::from_ptr(text).to_bytes().len();
-    out.extend(escape_range(at_char(text, pos), text.add(all)));
+    out.push_str(&escape(&text[at_char(text, pos)..]));
 }
 
 /// The id (the bound ends, the lock, the group) of b, written after the tag
 /// name of its element
-fn ids(b: &CanvasBlock) -> Vec<u8> {
+fn ids(b: &CanvasBlock) -> String {
     let mut s = format!(" id=\"{}\"", b.id);
     if b.start_id > 0 {
         s += &format!(" start=\"{}\"", b.start_id);
@@ -910,245 +699,180 @@ fn ids(b: &CanvasBlock) -> Vec<u8> {
     if b.end_id > 0 {
         s += &format!(" end=\"{}\"", b.end_id);
     }
-    if b.locked != 0 {
+    if b.locked {
         s += " locked=\"1\"";
     }
     if b.group > 0 {
         s += &format!(" group=\"{}\"", b.group);
     }
-    if b.kind == BLOCK_SHAPE && canvas_doc_angle(b.angle) != 0.0 {
+    if b.kind == CANVAS_BLOCK_SHAPE && canvas_doc_angle(b.angle) != 0.0 {
         s += &format!(" angle=\"{}\"", glib::ascii_formatd(c"%.1f", canvas_doc_angle(b.angle)));
     }
-    s.into_bytes()
+    s
 }
 
 /// A number with a '.' decimal point whatever the locale (printf would
 /// write "16,3" in a French locale, read back as two numbers)
-fn number(format: &CStr, v: f64) -> String {
+fn number(format: &std::ffi::CStr, v: f64) -> String {
     glib::ascii_formatd(format, v)
 }
 
-unsafe fn str_or<'a>(p: *const c_char, fallback: &'a [u8]) -> &'a [u8] {
-    cstr(p).unwrap_or(fallback)
-}
-
-unsafe fn append_block(out: &mut Vec<u8>, b: &CanvasBlock) {
+fn append_block(out: &mut String, b: &CanvasBlock) {
     match b.kind {
-        BLOCK_TEXT => {
-            out.extend_from_slice(b"  <text");
-            out.extend(ids(b));
-            out.extend_from_slice(format!(" x=\"{}\" y=\"{}\" w=\"{}\"", b.x, b.y, b.w).as_bytes());
+        CANVAS_BLOCK_TEXT => {
+            out.push_str("  <text");
+            out.push_str(&ids(b));
+            out.push_str(&format!(" x=\"{}\" y=\"{}\" w=\"{}\"", b.x, b.y, b.w));
             if b.h > 0 {
-                out.extend_from_slice(format!(" h=\"{}\"", b.h).as_bytes());
+                out.push_str(&format!(" h=\"{}\"", b.h));
             }
-            if b.centered != 0 {
-                out.extend_from_slice(b" align=\"center\"");
+            if b.centered {
+                out.push_str(" align=\"center\"");
             }
-            out.push(b'>');
+            out.push('>');
             append_text_body(out, b);
-            out.extend_from_slice(b"</text>\n");
+            out.push_str("</text>\n");
         }
-        BLOCK_IMAGE => {
-            out.extend_from_slice(b"  <image");
-            out.extend(ids(b));
-            out.extend_from_slice(format!(" x=\"{}\" y=\"{}\" w=\"{}\" h=\"{}\" src=\"", b.x, b.y, b.w, b.h).as_bytes());
-            out.extend(escape(str_or(b.src, b"(null)")));
-            out.push(b'"');
+        CANVAS_BLOCK_IMAGE => {
+            out.push_str("  <image");
+            out.push_str(&ids(b));
+            out.push_str(&format!(" x=\"{}\" y=\"{}\" w=\"{}\" h=\"{}\" src=\"", b.x, b.y, b.w, b.h));
+            out.push_str(&escape(&b.src));
+            out.push('"');
             if b.crop_w > 0.0 && b.crop_h > 0.0 && (b.crop_x > 0.001 || b.crop_y > 0.001 || b.crop_w < 0.999 || b.crop_h < 0.999) {
                 let crop = [b.crop_x, b.crop_y, b.crop_w, b.crop_h].map(|v| number(c"%.4f", v)).join(",");
-                out.extend_from_slice(b" crop=\"");
-                out.extend(escape(crop.as_bytes()));
-                out.push(b'"');
+                out.push_str(" crop=\"");
+                out.push_str(&escape(&crop));
+                out.push('"');
             }
-            out.extend_from_slice(b"/>\n");
+            out.push_str("/>\n");
         }
-        BLOCK_SHAPE => {
-            let points: Vec<String> = if b.points.is_null() { Vec::new() } else { glib::array_items::<CanvasPoint>(b.points).iter().map(|p| format!("{},{}", number(c"%.1f", p.x), number(c"%.1f", p.y))).collect() };
-            out.extend_from_slice(b"  <shape");
-            out.extend(ids(b));
-            out.extend_from_slice(b" type=\"");
-            out.extend(escape(SHAPE_NAMES[b.shape_type as usize]));
-            out.extend_from_slice(format!("\" x=\"{}\" y=\"{}\" w=\"{}\" h=\"{}\" stroke=\"", b.x, b.y, b.w, b.h).as_bytes());
-            out.extend(escape(str_or(b.stroke_color, b"fg")));
-            out.extend_from_slice(b"\" fill=\"");
-            out.extend(escape(FILL_NAMES[b.fill_style as usize]));
-            out.extend_from_slice(format!("\" stroke_width=\"{}\" rough=\"{}\" points=\"", b.stroke_width, (b.rough != 0) as c_int).as_bytes());
-            out.extend(escape(points.join(" ").as_bytes()));
-            out.push(b'"');
-            if let Some(label) = cstr(b.text).filter(|t| !t.is_empty()) {
+        CANVAS_BLOCK_SHAPE => {
+            let points: Vec<String> = b.points.iter().map(|p| format!("{},{}", number(c"%.1f", p.x), number(c"%.1f", p.y))).collect();
+            out.push_str("  <shape");
+            out.push_str(&ids(b));
+            out.push_str(" type=\"");
+            out.push_str(&escape(SHAPE_NAMES.get(b.shape_type as usize).copied().unwrap_or("rect")));
+            out.push_str(&format!("\" x=\"{}\" y=\"{}\" w=\"{}\" h=\"{}\" stroke=\"", b.x, b.y, b.w, b.h));
+            out.push_str(&escape(&b.stroke_color));
+            out.push_str("\" fill=\"");
+            out.push_str(&escape(FILL_NAMES.get(b.fill_style as usize).copied().unwrap_or("none")));
+            out.push_str(&format!("\" stroke_width=\"{}\" rough=\"{}\" points=\"", b.stroke_width, b.rough as i32));
+            out.push_str(&escape(&points.join(" ")));
+            out.push('"');
+            if !b.text.is_empty() {
                 // The label, its line breaks kept as character references
-                let esc = escape(label);
-                out.extend_from_slice(b" label=\"");
-                for &c in &esc {
-                    if c == b'\n' {
-                        out.extend_from_slice(b"&#10;");
-                    } else {
-                        out.push(c);
-                    }
-                }
-                out.push(b'"');
+                out.push_str(" label=\"");
+                out.push_str(&escape(&b.text).replace('\n', "&#10;"));
+                out.push('"');
             }
-            out.extend_from_slice(b"/>\n");
+            out.push_str("/>\n");
         }
-        BLOCK_TABLE => {
-            let cw: Vec<String> = if b.col_widths.is_null() { Vec::new() } else { widths(b).iter().map(|w| w.to_string()).collect() };
-            out.extend_from_slice(b"  <table");
-            out.extend(ids(b));
-            out.extend_from_slice(format!(" x=\"{}\" y=\"{}\" w=\"{}\" h=\"{}\" rows=\"{}\" cols=\"{}\" col_widths=\"{}\">\n", b.x, b.y, b.w, b.h, b.table_rows, b.table_cols, cw.join(",")).as_bytes());
+        CANVAS_BLOCK_TABLE => {
+            let cw: Vec<String> = b.col_widths.iter().map(|w| w.to_string()).collect();
+            out.push_str("  <table");
+            out.push_str(&ids(b));
+            out.push_str(&format!(" x=\"{}\" y=\"{}\" w=\"{}\" h=\"{}\" rows=\"{}\" cols=\"{}\" col_widths=\"{}\">\n", b.x, b.y, b.w, b.h, b.table_rows, b.table_cols, cw.join(",")));
             for r in 0..b.table_rows {
                 for c in 0..b.table_cols {
-                    let cell = CStr::from_ptr(canvas_table_get_cell(b, r, c)).to_bytes();
-                    out.extend_from_slice(format!("    <cell row=\"{r}\" col=\"{c}\">").as_bytes());
-                    out.extend(escape(cell));
-                    out.extend_from_slice(b"</cell>\n");
+                    out.push_str(&format!("    <cell row=\"{r}\" col=\"{c}\">"));
+                    out.push_str(&escape(b.cell(r, c)));
+                    out.push_str("</cell>\n");
                 }
             }
-            out.extend_from_slice(b"  </table>\n");
+            out.push_str("  </table>\n");
         }
         _ => {}
     }
 }
 
-/// # Safety
-/// `doc` is NULL or a CanvasDoc.
-pub unsafe extern "C" fn canvas_doc_to_xml(doc: *const CanvasDoc) -> *mut c_char {
-    let mut out = b"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<canvas version=\"1\">\n".to_vec();
-    if !doc.is_null() {
-        for &b in blocks(doc) {
-            append_block(&mut out, &*b);
+impl CanvasDoc {
+    /// The page of the note at dir (an empty page when it has no page.xml)
+    pub fn load(dir: &Path) -> Result<CanvasDoc, Error> {
+        if !dir.is_dir() {
+            return Err(Error::new(FileError::Noent, &format!("no canvas note at {}", dir.display())));
         }
+        let path = dir.join(CANVAS_PAGE_FILE);
+        if !path.exists() {
+            return Ok(CanvasDoc::new());
+        }
+        let xml = gtk4::glib::file_get_contents(&path)?;
+        CanvasDoc::parse(&xml)
     }
-    out.extend_from_slice(b"</canvas>\n");
-    glib::strdup(&out)
+
+    /// Writes page.xml into dir, made if missing
+    pub fn save(&self, dir: &Path) -> Result<(), Error> {
+        if gtk4::glib::mkdir_with_parents(dir, 0o755) != 0 {
+            return Err(Error::new(FileError::Failed, &format!("cannot create {}", dir.display())));
+        }
+        gtk4::glib::file_set_contents(dir.join(CANVAS_PAGE_FILE), self.to_xml().as_bytes())
+    }
+
+    /// The media files of the note at dir no block shows, removed: how many
+    pub fn prune_media(&self, dir: &Path) -> u32 {
+        let media = dir.join(CANVAS_MEDIA_DIR);
+        let mut removed = 0;
+        let used: Vec<&str> = self.blocks.iter().filter(|b| b.kind == CANVAS_BLOCK_IMAGE).map(|b| b.src.as_str()).collect();
+        for name in dir_names(&media) {
+            let rel = format!("{CANVAS_MEDIA_DIR}/{}", name.to_string_lossy());
+            if !used.contains(&rel.as_str()) {
+                let full = media.join(&name);
+                if full.is_file() && std::fs::remove_file(&full).is_ok() {
+                    removed += 1;
+                }
+            }
+        }
+        removed
+    }
 }
 
-/// # Safety
-/// `dir` is a C string; `error` NULL or a GError location.
-pub unsafe extern "C" fn canvas_doc_load(dir: *const c_char, error: *mut *mut c_void) -> *mut CanvasDoc {
-    if g_file_test(dir, FILE_TEST_IS_DIR) == 0 {
-        set_error(error, g_file_error_quark(), FILE_ERROR_NOENT, &[&b"no canvas note at "[..], str_or(dir, b"(null)")].concat());
-        return null_mut();
+/// Makes a note at dir, its title (if any) as a heading
+pub fn canvas_doc_create(dir: &Path, title: Option<&str>) -> Result<(), Error> {
+    let mut doc = CanvasDoc::new();
+    if let Some(title) = title.filter(|t| !t.is_empty()) {
+        let b = doc.add_text(STARTER_X, STARTER_Y, STARTER_WIDTH, title);
+        let n = char_len(&b.text);
+        b.add_run(0, n, CANVAS_STYLE_HEADING);
     }
-    let path = build(dir, PAGE_FILE.as_ptr());
-    let mut xml: *mut c_char = null_mut();
-    let mut len = 0usize;
-    let mut doc = null_mut();
-    if g_file_test(path, FILE_TEST_EXISTS) == 0 {
-        doc = canvas_doc_new();
-    } else if g_file_get_contents(path, &mut xml, &mut len, error) != 0 {
-        doc = canvas_doc_parse(xml, len as isize, error);
-    }
-    glib::g_free(xml.cast());
-    glib::g_free(path.cast());
-    doc
-}
-
-/// # Safety
-/// `doc` is a CanvasDoc; `dir` a C string; `error` NULL or a GError
-/// location.
-pub unsafe extern "C" fn canvas_doc_save(doc: *const CanvasDoc, dir: *const c_char, error: *mut *mut c_void) -> Gboolean {
-    if g_mkdir_with_parents(dir, 0o755) != 0 {
-        set_error(error, g_file_error_quark(), FILE_ERROR_FAILED, &[&b"cannot create "[..], str_or(dir, b"(null)")].concat());
-        return 0;
-    }
-    let path = build(dir, PAGE_FILE.as_ptr());
-    let xml = canvas_doc_to_xml(doc);
-    let ok = g_file_set_contents(path, xml, -1, error);
-    glib::g_free(xml.cast());
-    glib::g_free(path.cast());
-    ok
-}
-
-/// # Safety
-/// `dir` is a C string; `title` NULL or a C string; `error` NULL or a
-/// GError location.
-pub unsafe extern "C" fn canvas_doc_create(dir: *const c_char, title: *const c_char, error: *mut *mut c_void) -> Gboolean {
-    let doc = canvas_doc_new();
-    if cstr(title).is_some_and(|t| !t.is_empty()) {
-        let b = canvas_doc_add_text(doc, STARTER_X, STARTER_Y, STARTER_WIDTH, title);
-        canvas_block_add_run(b, 0, char_len((*b).text), STYLE_HEADING);
-    }
-    let ok = canvas_doc_save(doc, dir, error);
-    canvas_doc_free(doc);
-    ok
+    doc.save(dir)
 }
 
 /// Names in a directory (none if it does not open)
-unsafe fn dir_names(dir: *const c_char) -> Option<Vec<std::ffi::CString>> {
-    let d = g_dir_open(dir, 0, null_mut());
-    if d.is_null() {
-        return None;
-    }
-    let mut names = Vec::new();
-    while let Some(n) = cstr(g_dir_read_name(d)) {
-        names.push(cstring(n));
-    }
-    g_dir_close(d);
-    Some(names)
+fn dir_names(dir: &Path) -> Vec<std::ffi::OsString> {
+    std::fs::read_dir(dir).map(|rd| rd.filter_map(|e| e.ok()).map(|e| e.file_name()).collect()).unwrap_or_default()
 }
 
-/// # Safety
-/// `dir` is a C string.
-pub unsafe extern "C" fn canvas_doc_delete(dir: *const c_char) -> Gboolean {
-    let media = build(dir, MEDIA_DIR.as_ptr());
-    for name in dir_names(media).unwrap_or_default() {
-        let full = build(media, name.as_ptr());
-        if g_file_test(full, FILE_TEST_IS_REGULAR) != 0 {
-            g_remove(full);
+/// Removes the note at dir: its media, its page, then the directory if
+/// empty; true when it is gone
+pub fn canvas_doc_delete(dir: &Path) -> bool {
+    let media = dir.join(CANVAS_MEDIA_DIR);
+    for name in dir_names(&media) {
+        let full = media.join(name);
+        if full.is_file() {
+            let _ = std::fs::remove_file(&full);
         }
-        glib::g_free(full.cast());
     }
-    g_rmdir(media);
-    glib::g_free(media.cast());
-    let page = build(dir, PAGE_FILE.as_ptr());
-    g_remove(page);
-    glib::g_free(page.cast());
-    g_rmdir(dir);
-    (g_file_test(dir, FILE_TEST_EXISTS) == 0) as Gboolean
+    let _ = std::fs::remove_dir(&media);
+    let _ = std::fs::remove_file(dir.join(CANVAS_PAGE_FILE));
+    let _ = std::fs::remove_dir(dir);
+    !dir.exists()
 }
 
 // ---- Media ----
 
-/// # Safety
-/// `doc` is a CanvasDoc; `dir` a C string.
-pub unsafe extern "C" fn canvas_doc_prune_media(doc: *const CanvasDoc, dir: *const c_char) -> c_uint {
-    let media = build(dir, MEDIA_DIR.as_ptr());
-    let mut removed: c_uint = 0;
-    if let Some(names) = dir_names(media) {
-        let used: Vec<&[u8]> = blocks(doc).iter().filter(|&&b| (*b).kind == BLOCK_IMAGE).filter_map(|&b| cstr((*b).src)).collect();
-        for name in names {
-            let rel = [MEDIA_DIR.to_bytes(), b"/", name.as_bytes()].concat();
-            if !used.contains(&rel.as_slice()) {
-                let full = build(media, name.as_ptr());
-                if g_file_test(full, FILE_TEST_IS_REGULAR) != 0 && g_remove(full) == 0 {
-                    removed += 1;
-                }
-                glib::g_free(full.cast());
-            }
-        }
-    }
-    glib::g_free(media.cast());
-    removed
-}
-
-/// # Safety
-/// `dir` is a C string; `ext` NULL or a C string.
-pub unsafe extern "C" fn canvas_doc_new_media_path(dir: *const c_char, ext: *const c_char) -> *mut c_char {
-    let media = build(dir, MEDIA_DIR.as_ptr());
+/// A new media path relative to the note at dir ("media/0008.png"), after
+/// the highest number there; ext with or without its dot, "png" when empty
+pub fn canvas_doc_new_media_path(dir: &Path, ext: &str) -> String {
     let mut max: u64 = 0;
-    for name in dir_names(media).unwrap_or_default() {
-        let (n, read) = glib::ascii_strtoull(name.as_bytes(), 10);
+    for name in dir_names(&dir.join(CANVAS_MEDIA_DIR)) {
+        let (n, read) = glib::ascii_strtoull(name.to_string_lossy().as_bytes(), 10);
         if read != 0 && n > max {
             max = n;
         }
     }
-    glib::g_free(media.cast());
-    let mut e = cstr(ext).filter(|e| !e.is_empty()).unwrap_or(b"png");
-    if e[0] == b'.' {
-        e = &e[1..];
-    }
-    let path = [format!("media/{:04}.", max.wrapping_add(1)).as_bytes(), e].concat();
-    glib::strdup(&path)
+    let e = if ext.is_empty() { "png" } else { ext };
+    let e = e.strip_prefix('.').unwrap_or(e);
+    format!("media/{:04}.{e}", max.wrapping_add(1))
 }
 
 #[cfg(test)]

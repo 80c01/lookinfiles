@@ -13,7 +13,6 @@ use gtk4::ffi::GtkWidget;
 use gtk4::graphene::ffi::graphene_point_t;
 use lookin::canvas::canvas_doc::*;
 use lookin::canvas::canvas_viewport::canvas_viewport_zoom_step;
-use lookin::glib::ptr_array_items;
 use lookin::test_hooks;
 use std::cell::Cell;
 use std::ffi::c_void;
@@ -165,24 +164,20 @@ fn pointing(t: &PageTest, pop: *mut GtkWidget, x: f32, y: f32) -> (graphene_poin
 
 fn doc_blocks(t: &PageTest) -> (usize, Vec<(i32, i32, i32, Option<String>)>) {
     let doc = page_test_doc(t);
-    // SAFETY: a document handed over, freed here
-    unsafe {
-        let b: Vec<_> = ptr_array_items::<CanvasBlock>((*doc).blocks)
-            .iter()
-            .map(|&b| ((*b).kind, (*b).x, (*b).y, borrowed((*b).text).map(str::to_string)))
-            .collect();
-        canvas_doc_free(doc);
-        (b.len(), b)
-    }
+    // (a shape without a label has no text)
+    let b: Vec<_> = doc.blocks
+        .iter()
+        .map(|b| (b.kind, b.x, b.y, (b.kind == CANVAS_BLOCK_TEXT || !b.text.is_empty()).then(|| b.text.clone())))
+        .collect();
+    (b.len(), b)
 }
 
 fn menu() {
     if no_display() {
         return;
     }
-    let doc = canvas_doc_new();
-    // SAFETY: a new document
-    unsafe { canvas_doc_add_shape(doc, 100, 100, 50, 50, CANVAS_SHAPE_RECT) };
+    let mut doc = CanvasDoc::new();
+    doc.add_shape(100, 100, 50, 50, CANVAS_SHAPE_RECT);
     let t = page_test_open(doc);
     // GTK 4.14 under Xvfb (GitHub CI) lays this popover out on no monitor
     // and fails a GDK assertion; 4.18 does not

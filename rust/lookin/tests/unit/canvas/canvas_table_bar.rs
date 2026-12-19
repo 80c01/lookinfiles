@@ -7,7 +7,7 @@ use crate::support::widget_tree::{emit, has_class, is_type, nth_child, sink, too
 use crate::support::{setenv, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
-use lookin::canvas::canvas_doc::{canvas_doc_add_table, canvas_doc_free, canvas_doc_new};
+use lookin::canvas::canvas_doc::{CanvasBlock, CanvasDoc};
 use lookin::canvas::canvas_table::canvas_table_widget_new;
 use lookin::canvas::canvas_table_bar::*;
 use std::cell::RefCell;
@@ -123,10 +123,12 @@ fn show() {
     }
     // SAFETY: GTK started; the objects of the case live until its end
     unsafe {
-        let doc = canvas_doc_new();
-        let one = canvas_doc_add_table(doc, 0, 0, 1, 3);
-        let wide = canvas_doc_add_table(doc, 0, 0, 3, 1);
-        let big = canvas_doc_add_table(doc, 0, 0, 2, 2);
+        let mut doc = CanvasDoc::new();
+        doc.add_table(0, 0, 1, 3);
+        doc.add_table(0, 0, 3, 1);
+        doc.add_table(0, 0, 2, 2);
+        let blocks: Vec<*mut CanvasBlock> = doc.blocks.iter_mut().map(|b| b as *mut CanvasBlock).collect();
+        let (one, wide, big) = (blocks[0], blocks[1], blocks[2]);
         let overlay = g::gtk_overlay_new();
         g::gtk_widget_set_size_request(overlay, 700, 500);
         let page = g::gtk_fixed_new();
@@ -171,6 +173,5 @@ fn show() {
         unref(t1);
         unref(t2);
         unref(t3);
-        canvas_doc_free(doc);
     }
 }

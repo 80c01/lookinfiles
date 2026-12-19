@@ -23,15 +23,10 @@ fn init() {
     setenv("LANGUAGE", "C");
 }
 
-fn note(base: &Path, name: &str, doc: *mut CanvasDoc) -> PathBuf {
+fn note(base: &Path, name: &str, doc: CanvasDoc) -> PathBuf {
     let dir = base.join(name);
     std::fs::create_dir_all(&dir).unwrap();
-    let d = cstr(dir.to_str().unwrap());
-    // SAFETY: a document handed over, a C string
-    unsafe {
-        assert!(canvas_doc_save(doc, d.as_ptr(), null_mut()) != 0);
-        canvas_doc_free(doc);
-    }
+    doc.save(&dir).unwrap();
     dir
 }
 
@@ -68,16 +63,16 @@ fn show() {
     let base = tmp_dir("canvas-preview-XXXXXX");
     // SAFETY: GTK started; the objects live until the end of the case
     unsafe {
-        let doc = canvas_doc_new();
-        canvas_doc_add_text(doc, 100, 50, 200, c"Hello".as_ptr());
-        canvas_doc_add_shape(doc, 300, 200, 80, 60, CANVAS_SHAPE_RECT);
-        let t = canvas_doc_add_table(doc, 10, 400, 2, 2);
-        canvas_table_set_cell(t, 0, 0, c"cell".as_ptr());
+        let mut doc = CanvasDoc::new();
+        doc.add_text(100, 50, 200, "Hello");
+        doc.add_shape(300, 200, 80, 60, CANVAS_SHAPE_RECT);
+        let t = doc.add_table(10, 400, 2, 2);
+        (*t).set_cell(0, 0, "cell");
         let a = note(&base, "a", doc);
-        let doc = canvas_doc_new();
-        canvas_doc_add_shape(doc, 0, 0, 40, 40, CANVAS_SHAPE_ELLIPSE);
+        let mut doc = CanvasDoc::new();
+        doc.add_shape(0, 0, 40, 40, CANVAS_SHAPE_ELLIPSE);
         let b = note(&base, "b", doc);
-        let empty = note(&base, "empty", canvas_doc_new());
+        let empty = note(&base, "empty", CanvasDoc::new());
         let broken = base.join("broken");
         std::fs::create_dir_all(&broken).unwrap();
         set_contents(broken.join("page.xml"), "<canvas><text");

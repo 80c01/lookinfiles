@@ -101,7 +101,8 @@ unsafe fn note_starter(type_: c_int, title: *const c_char) -> *mut c_char {
 /// Write a new note: a file, or the directory of a Canvas
 unsafe fn note_create_on_disk(type_: c_int, path: *const c_char, title: *const c_char) -> bool {
     if type_ == NOTE_TYPE_CANVAS {
-        return canvas_doc_create(path, title, null_mut()) != 0;
+        let title = crate::glib::cstr(title).map(String::from_utf8_lossy);
+        return canvas_doc_create(&crate::glib::path_from_bytes(crate::glib::cstr(path).unwrap_or_default()), title.as_deref()).is_ok();
     }
     let starter = note_starter(type_, title);
     let ok = gffi::g_file_set_contents(path, starter.cast(), -1, null_mut()) != 0;
@@ -113,7 +114,7 @@ unsafe fn note_create_on_disk(type_: c_int, path: *const c_char, title: *const c
 unsafe fn note_delete_on_disk(app: *mut AppData, type_: c_int, path: *const c_char) {
     if type_ == NOTE_TYPE_CANVAS {
         canvas_view_close_path(app, path);
-        canvas_doc_delete(path);
+        canvas_doc_delete(&crate::glib::path_from_bytes(crate::glib::cstr(path).unwrap_or_default()));
     } else {
         g_unlink(path);
     }
@@ -414,16 +415,15 @@ pub unsafe extern "C" fn notes_export_selected_markdown(app: *mut AppData) {
         return;
     }
     canvas_view_save(app); // the last changes too
-    let mut error: *mut gffi::GError = null_mut();
-    let path = canvas_doc_export_markdown((*note).path.as_ptr(), (&mut error as *mut *mut gffi::GError).cast());
-    if path.is_null() {
-        notes_notice(app, tr_static("Export Failed"),
-                     if error.is_null() { tr_static("The canvas cannot be read.") } else { (*error).message });
-        if !error.is_null() {
-            gffi::g_error_free(error);
+    let path = match canvas_doc_export_markdown(&crate::glib::path_from_bytes((*note).path.as_bytes())) {
+        Ok(path) => crate::glib::cstring(&crate::glib::path_bytes(&path)),
+        Err(error) => {
+            let message = crate::glib::cstring(error.message().as_bytes());
+            notes_notice(app, tr_static("Export Failed"), message.as_ptr());
+            return;
         }
-        return;
-    }
+    };
+    let path = path.as_ptr();
     let filename = gffi::g_path_get_basename(path);
     let title = gffi::g_strndup(filename, libc::strlen(filename) - ".md".len());
     let md = NoteItem::new(b(filename), b(title), b(path), NOTE_TYPE_MARKDOWN);
@@ -435,10 +435,6 @@ pub unsafe extern "C" fn notes_export_selected_markdown(app: *mut AppData) {
     notes_select_path(app, path);
     gffi::g_free(title.cast());
     gffi::g_free(filename.cast());
-    gffi::g_free(path.cast());
-    if !error.is_null() {
-        gffi::g_error_free(error);
-    }
 }
 
 /// Edit dialog of a note: title, format and notebook (a new notebook moves it)

@@ -123,19 +123,18 @@ fn grab(w: *mut GtkWidget) {
 
 /// A rectangle, an ellipse, a text box, a line of three points
 fn open_page() -> PageTest {
-    // SAFETY: a new document and its blocks
-    unsafe {
-        let doc = canvas_doc_new();
-        canvas_doc_add_shape(doc, 100, 100, 80, 60, CANVAS_SHAPE_RECT);
-        canvas_doc_add_shape(doc, 300, 100, 60, 60, CANVAS_SHAPE_ELLIPSE);
-        canvas_doc_add_text(doc, 100, 300, 200, c"Hello".as_ptr());
-        let line = canvas_doc_add_shape(doc, 400, 300, 100, 100, CANVAS_SHAPE_LINE);
+    {
+        let mut doc = CanvasDoc::new();
+        doc.add_shape(100, 100, 80, 60, CANVAS_SHAPE_RECT);
+        doc.add_shape(300, 100, 60, 60, CANVAS_SHAPE_ELLIPSE);
+        doc.add_text(100, 300, 200, "Hello");
+        let line = doc.add_shape(400, 300, 100, 100, CANVAS_SHAPE_LINE);
         let pts = [
             CanvasPoint { x: 10.0, y: 10.0 },
             CanvasPoint { x: 50.0, y: 80.0 },
             CanvasPoint { x: 90.0, y: 20.0 },
         ];
-        glib::ffi::g_array_append_vals((*line).points.cast(), pts.as_ptr().cast(), 3);
+        line.points.extend_from_slice(&pts[..3]);
         page_test_open(doc)
     }
 }
@@ -475,13 +474,13 @@ fn more() {
         return;
     }
     // SAFETY: a new document and its blocks
-    let t = unsafe {
-        let doc = canvas_doc_new();
-        canvas_doc_add_shape(doc, 100, 100, 80, 60, CANVAS_SHAPE_RECT);
-        canvas_doc_add_shape(doc, 300, 100, 60, 60, CANVAS_SHAPE_ELLIPSE);
-        canvas_doc_add_text(doc, 100, 300, 200, c"Hello".as_ptr());
-        let tb = canvas_doc_add_table(doc, 400, 300, 2, 2);
-        canvas_table_set_cell(tb, 0, 0, c"cell".as_ptr());
+    let t = {
+        let mut doc = CanvasDoc::new();
+        doc.add_shape(100, 100, 80, 60, CANVAS_SHAPE_RECT);
+        doc.add_shape(300, 100, 60, 60, CANVAS_SHAPE_ELLIPSE);
+        doc.add_text(100, 300, 200, "Hello");
+        let tb = doc.add_table(400, 300, 2, 2);
+        (*tb).set_cell(0, 0, "cell");
         page_test_open(doc)
     };
     let p = t.page;

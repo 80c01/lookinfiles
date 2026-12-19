@@ -37,10 +37,10 @@ fn init() {
 fn open_page(x: i32, y: i32) -> PageTest {
     // SAFETY: a new document handed to page_test_open()
     unsafe {
-        let doc = canvas_doc_new();
-        let b = canvas_doc_add_shape(doc, x, y, 80, 60, CANVAS_SHAPE_RECT);
+        let mut doc = CanvasDoc::new();
+        let b = doc.add_shape(x, y, 80, 60, CANVAS_SHAPE_RECT);
         (*b).fill_style = CANVAS_FILL_SOLID;
-        canvas_doc_add_shape(doc, x + 200, y + 100, 40, 40, CANVAS_SHAPE_ELLIPSE);
+        doc.add_shape(x + 200, y + 100, 40, 40, CANVAS_SHAPE_ELLIPSE);
         let t = page_test_open(doc);
         canvas_page_deselect(t.page);
         page_test_run(100);
@@ -183,8 +183,8 @@ fn bare() {
         let fixed = g::gtk_fixed_new();
         g::gtk_window_set_child(win.cast(), fixed);
         g::gtk_fixed_put(fixed.cast(), g::gtk_label_new(c"not a block".as_ptr()), 0.0, 0.0);
-        let doc = canvas_doc_new();
-        let blk = canvas_doc_add_shape(doc, 100, 80, 60, 40, CANVAS_SHAPE_RECT);
+        let mut doc = CanvasDoc::new();
+        let blk = doc.add_shape(100, 80, 60, 40, CANVAS_SHAPE_RECT);
         (*blk).fill_style = CANVAS_FILL_SOLID;
         let it = canvas_item_add(null_mut(), fixed.cast(), null(), blk, None, 0);
         g::gtk_window_present(win.cast());
@@ -214,6 +214,5 @@ fn bare() {
         std::fs::remove_dir(&base).unwrap();
         g::gtk_window_destroy(win.cast());
         page_test_run(20);
-        canvas_doc_free(doc);
     }
 }

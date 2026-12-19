@@ -7,7 +7,6 @@
 //! folder of pictures, and the items back as a document (crops, angles,
 //! ids).
 
-use crate::support::app::gstr;
 use crate::support::display::no_display;
 use crate::support::text::{iter, iter_at, iter_at_line, select_range};
 use crate::support::widget_tree::{has_class, tooltip};
@@ -21,7 +20,6 @@ use lookin::canvas::canvas_item::*;
 use lookin::canvas::canvas_page_private::*;
 use glib::translate::{from_glib_borrow, from_glib_none};
 use lookin::canvas::canvas_text::{canvas_text_apply_styles, canvas_text_styles_at};
-use lookin::glib::{array_items, ptr_array_items};
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int};
 use std::ptr::{null, null_mut};
@@ -73,7 +71,7 @@ fn page_init() -> Page {
         g::gtk_widget_set_vexpand(fixed, 1);
         g::gtk_box_append(bx.cast(), fixed);
         g::gtk_window_set_child(win.cast(), bx);
-        Page { win, fixed, other, doc: canvas_doc_new() }
+        Page { win, fixed, other, doc: Box::into_raw(Box::new(CanvasDoc::new())) }
     }
 }
 
@@ -97,7 +95,7 @@ fn page_clear(p: Page) {
     // SAFETY: the page's window and document, freed once
     unsafe {
         g::gtk_window_destroy(p.win.cast());
-        canvas_doc_free(p.doc);
+        drop(Box::from_raw(p.doc));
     }
 }
 
@@ -108,7 +106,7 @@ fn m(it: *mut CanvasItem) -> &'static mut CanvasItem {
     unsafe { &mut *it }
 }
 
-fn add(p: &Page, b: *mut CanvasBlock, n: isize) -> *mut CanvasItem {
+fn add(p: &Page, b: &CanvasBlock, n: isize) -> *mut CanvasItem {
     // SAFETY: the page's surface, a block of its document
     unsafe { canvas_item_add(n as *mut CanvasPage, p.fixed, c"/nonexistent".as_ptr(), b, Some(on_change), 1) }
 }
@@ -196,19 +194,13 @@ fn focus_of(p: &Page) -> *mut GtkWidget {
     unsafe { g::gtk_root_get_focus(p.win.cast()) }
 }
 
-fn to_doc(p: &Page) -> *mut CanvasDoc {
+fn to_doc(p: &Page) -> CanvasDoc {
     // SAFETY: the page's surface
     unsafe { canvas_items_to_doc(p.fixed) }
 }
 
-fn blocks<'a>(doc: *mut CanvasDoc) -> Vec<&'a mut CanvasBlock> {
-    // SAFETY: the document's blocks, alive until it is freed
-    unsafe { ptr_array_items::<CanvasBlock>((*doc).blocks).iter().map(|&b| &mut *b).collect() }
-}
-
-fn doc_free(doc: *mut CanvasDoc) {
-    // SAFETY: a document freed once
-    unsafe { canvas_doc_free(doc) };
+fn blocks(doc: &mut CanvasDoc) -> Vec<&mut CanvasBlock> {
+    doc.blocks.iter_mut().collect()
 }
 
 fn bounds(it: *mut CanvasItem) -> CanvasRect {
@@ -236,11 +228,11 @@ fn text() {
     let p = page_init();
     // SAFETY: the page's document, its blocks, items and widgets
     unsafe {
-        let b = canvas_doc_add_text(p.doc, 30, -5, 40, c"Hello world\nnext".as_ptr());
-        (*b).centered = 1;
+        let b = (*p.doc).add_text(30, -5, 40, "Hello world\nnext");
+        (*b).centered = true;
         (*b).id = 7;
         (*b).group = 2;
-        canvas_block_add_run(b, 0, 5, CANVAS_STYLE_BOLD);
+        (*b).add_run(0, 5, CANVAS_STYLE_BOLD);
         let it = add(&p, b, 1);
         assert!(!it.is_null());
         let i = m(it);
@@ -319,21 +311,20 @@ fn text() {
 
         // Back as a document: the runs and the centring
         canvas_item_set_centered(it, 1);
-        let doc = to_doc(&p);
-        let bs = blocks(doc);
+        let mut doc = to_doc(&p);
+        let bs = blocks(&mut doc);
         assert_eq!(bs.len(), 1);
         let back = &bs[0];
-        assert_eq!(s(back.text), Some("HelloXYz world\nqnext"));
-        assert_ne!(back.centered, 0);
+        assert_eq!(Some(back.text.as_str()), Some("HelloXYz world\nqnext"));
+        assert!(back.centered);
         assert_eq!(back.id, 7);
         assert_eq!(back.group, 2);
         assert_eq!(back.w, MIN_TEXT_WIDTH);
-        assert!(!back.runs.is_null());
-        let r0 = array_items::<CanvasRun>(back.runs)[0];
+        assert!(!back.runs.is_empty());
+        let r0 = back.runs[0];
         assert_eq!(r0.start, 0);
         assert_eq!(r0.end, 2);
         assert_eq!(r0.styles, CANVAS_STYLE_BOLD | CANVAS_STYLE_UNDERLINE);
-        doc_free(doc);
 
         // A selection cleared
         select_range(buf, 4, 1);
@@ -381,13 +372,12 @@ fn shapes() {
     // SAFETY: the page's document, its blocks, items and widgets
     unsafe {
         // A rectangle with a label, turned
-        let b = canvas_doc_add_shape(p.doc, 100, 80, 120, 10, CANVAS_SHAPE_RECT);
-        glib::ffi::g_free((*b).stroke_color.cast());
-        (*b).stroke_color = null_mut();
+        let b = (*p.doc).add_shape(100, 80, 120, 10, CANVAS_SHAPE_RECT);
+        (*b).stroke_color = String::new();
         (*b).stroke_width = 0;
         (*b).angle = 450.0;
-        (*b).text = gstr("Label");
-        (*b).locked = 1;
+        (*b).text = "Label".to_string();
+        (*b).locked = true;
         let rect = add(&p, b, 2);
         let r = m(rect);
         assert_eq!(s(r.stroke_color), Some("fg"));
@@ -443,16 +433,16 @@ fn shapes() {
         assert_eq!(label_text(null()), None);
 
         // An ellipse without a label: hidden until edited
-        let b = canvas_doc_add_shape(p.doc, 300, 300, 100, 60, CANVAS_SHAPE_ELLIPSE);
+        let b = (*p.doc).add_shape(300, 300, 100, 60, CANVAS_SHAPE_ELLIPSE);
         let ell = add(&p, b, 3);
         let e = m(ell);
         assert!(!e.label.is_null());
         assert!(!visible(e.label));
         assert_eq!(label_text(ell), None);
         // A line: no label, handles hidden, its cursor left to canvas_line
-        let b = canvas_doc_add_shape(p.doc, 10, 300, 100, 60, CANVAS_SHAPE_ARROW);
+        let b = (*p.doc).add_shape(10, 300, 100, 60, CANVAS_SHAPE_ARROW);
         let pts = [CanvasPoint { x: 0.0, y: 0.0 }, CanvasPoint { x: 100.0, y: 60.0 }];
-        glib::ffi::g_array_append_vals((*b).points.cast(), pts.as_ptr().cast(), 2);
+        b.points.extend_from_slice(&pts[..2]);
         (*b).angle = 30.0;
         let line = add(&p, b, 4);
         let l = m(line);
@@ -467,7 +457,7 @@ fn shapes() {
         canvas_item_set_locked(line, 0);
         assert_eq!(cursor_name(l.content), None);
         // A pencil stroke: no label either
-        let b = canvas_doc_add_shape(p.doc, 10, 10, 50, 50, CANVAS_SHAPE_FREEHAND);
+        let b = (*p.doc).add_shape(10, 10, 50, 50, CANVAS_SHAPE_FREEHAND);
         let pencil = add(&p, b, 5);
         assert!(m(pencil).label.is_null());
         page_show(&p);
@@ -537,23 +527,22 @@ fn shapes() {
 
         // Back as a document
         r.angle = 45.0;
-        let doc = to_doc(&p);
-        let bs = blocks(doc);
+        let mut doc = to_doc(&p);
+        let bs = blocks(&mut doc);
         assert_eq!(bs.len(), 4);
         let br = &bs[0];
         assert_eq!(br.shape_type, CANVAS_SHAPE_RECT);
-        assert_eq!(s(br.stroke_color), Some("fg"));
+        assert_eq!(Some(br.stroke_color.as_str()), Some("fg"));
         assert_eq!(br.angle, 45.0);
-        assert_eq!(s(br.text), Some("Label"));
+        assert_eq!(Some(br.text.as_str()), Some("Label"));
         assert_eq!(br.x, 0);
-        assert_eq!(br.locked, 0);
-        assert_eq!(s(bs[1].text), Some("Hi"));
+        assert!(!br.locked);
+        assert_eq!(Some(bs[1].text.as_str()), Some("Hi"));
         let bl = &bs[2];
         assert_eq!(bl.shape_type, CANVAS_SHAPE_ARROW);
-        assert_eq!((*bl.points).len, 2);
+        assert_eq!(bl.points.len(), 2);
         assert_eq!(bl.angle, 0.0);
-        assert!(bl.text.is_null());
-        doc_free(doc);
+        assert!(bl.text.is_empty());
     }
     page_clear(p);
 }
@@ -567,7 +556,7 @@ fn others() {
     // SAFETY: the page's document, its blocks, items and widgets
     unsafe {
         // A picture: minimum size, crop of the whole picture by default
-        let b = canvas_doc_add_image(p.doc, 5, 6, 10, 200, c"media/0001.png".as_ptr());
+        let b = (*p.doc).add_image(5, 6, 10, 200, "media/0001.png");
         (*b).crop_x = 0.25;
         (*b).crop_w = 0.0;
         (*b).start_id = 3;
@@ -589,9 +578,9 @@ fn others() {
         canvas_item_set_dir(pic, c"/elsewhere".as_ptr());
         canvas_item_set_dir(null_mut(), c"/elsewhere".as_ptr());
         // A table: its minimum size, its cells
-        let b = canvas_doc_add_table(p.doc, 50, 60, 2, 3);
-        canvas_table_set_cell(b, 1, 2, c"cell".as_ptr());
-        canvas_table_set_col_width(b, 1, 77);
+        let b = (*p.doc).add_table(50, 60, 2, 3);
+        (*b).set_cell(1, 2, "cell");
+        (*b).set_col_width(1, 77);
         let cols_w = (*b).w; // the columns' widths with the borders
         (*b).w = 10;
         (*b).h = 300;
@@ -600,38 +589,36 @@ fn others() {
         assert_eq!(t.w, 80);
         assert_eq!(t.h, 300);
         assert!(!t.table_block.is_null());
-        assert_eq!(s(canvas_table_get_cell(t.table_block, 1, 2)), Some("cell"));
+        assert_eq!((*t.table_block).cell(1, 2), "cell");
         let (mut rw, mut rh) = (0, 0);
         g::gtk_widget_get_size_request(t.frame, &mut rw, &mut rh);
         assert_eq!(rw, 80);
         assert_eq!(rh, 300);
         // An unknown kind, no block, no surface: nothing
-        let b = canvas_doc_add_text(p.doc, 0, 0, 100, c"x".as_ptr());
+        let b = (*p.doc).add_text(0, 0, 100, "x");
         (*b).kind = 9;
         assert!(add(&p, b, 8).is_null());
-        assert!(canvas_item_add(null_mut(), p.fixed, null(), null(), None, 0).is_null());
         assert!(canvas_item_add(null_mut(), null_mut(), null(), b, None, 0).is_null());
         page_show(&p);
         assert_eq!(calls(), "");
 
-        let doc = to_doc(&p);
-        let bs = blocks(doc);
+        let mut doc = to_doc(&p);
+        let bs = blocks(&mut doc);
         assert_eq!(bs.len(), 2);
         let bp = &bs[0];
         assert_eq!(bp.kind, CANVAS_BLOCK_IMAGE);
-        assert_eq!(s(bp.src), Some("media/0001.png"));
+        assert_eq!(Some(bp.src.as_str()), Some("media/0001.png"));
         assert_eq!(bp.crop_x, 0.25);
         assert_eq!(bp.crop_w, 1.0);
-        assert_ne!(bp.locked, 0);
+        assert!(bp.locked);
         assert_eq!(bp.start_id, 3);
         let bt = &bs[1];
         assert_eq!(bt.kind, CANVAS_BLOCK_TABLE);
         assert_eq!(bt.table_rows, 2);
         assert_eq!(bt.table_cols, 3);
         assert_eq!(bt.w, cols_w); // set by the columns' widths
-        assert_eq!(s(canvas_table_get_cell(&**bt, 1, 2)), Some("cell"));
-        assert_eq!(canvas_table_get_col_width(&**bt, 1), 77);
-        doc_free(doc);
+        assert_eq!(Some(bt.cell(1, 2)), Some("cell"));
+        assert_eq!(bt.col_width(1), 77);
     }
     page_clear(p);
 }
@@ -683,7 +670,7 @@ fn more() {
         assert_ne!(px::gdk_pixbuf_save(pb, png_c.as_ptr(), c"png".as_ptr(), null_mut(), null::<c_char>()), 0);
         glib::gobject_ffi::g_object_unref(pb.cast());
         // Its right half cropped: blue all over; its height at least 24
-        let b = canvas_doc_add_image(p.doc, 10, 10, 60, 10, c"media/two.png".as_ptr());
+        let b = (*p.doc).add_image(10, 10, 60, 10, "media/two.png");
         (*b).crop_x = 0.5;
         (*b).crop_w = 0.5;
         (*b).crop_y = 0.0;
@@ -692,23 +679,23 @@ fn more() {
         let pi = m(pic);
         assert_eq!(pi.h, MIN_IMAGE_SIZE);
         // A shape narrower than 16, a diamond: turned
-        let b = canvas_doc_add_shape(p.doc, 200, 10, 40, 40, CANVAS_SHAPE_DIAMOND);
+        let b = (*p.doc).add_shape(200, 10, 40, 40, CANVAS_SHAPE_DIAMOND);
         (*b).w = 4; // (canvas_doc_add_shape() keeps 16 too)
         let dia = add(&p, b, 2);
         assert_eq!(m(dia).w, MIN_SHAPE_SIZE);
         assert_ne!(canvas_item_rotatable(dia), 0);
         // A table lower than 40
-        let b = canvas_doc_add_table(p.doc, 300, 10, 1, 1);
+        let b = (*p.doc).add_table(300, 10, 1, 1);
         (*b).h = 10;
         let tbl = add(&p, b, 3);
         assert_eq!(m(tbl).h, 40);
         // A text box (no id: the document gives one) and a line
-        let b = canvas_doc_add_text(p.doc, 10, 200, 120, c"one\ntwo\nthree".as_ptr());
+        let b = (*p.doc).add_text(10, 200, 120, "one\ntwo\nthree");
         (*b).id = 0;
         let text = add(&p, b, 4);
-        let b = canvas_doc_add_shape(p.doc, 300, 200, 100, 60, CANVAS_SHAPE_LINE);
+        let b = (*p.doc).add_shape(300, 200, 100, 60, CANVAS_SHAPE_LINE);
         let pts = [CanvasPoint { x: 0.0, y: 0.0 }, CanvasPoint { x: 100.0, y: 60.0 }];
-        glib::ffi::g_array_append_vals((*b).points.cast(), pts.as_ptr().cast(), 2);
+        b.points.extend_from_slice(&pts[..2]);
         let line = add(&p, b, 5);
         page_show(&p);
         let end = glib::ffi::g_get_monotonic_time() + 3 * glib::ffi::G_USEC_PER_SEC as i64;
@@ -735,18 +722,16 @@ fn more() {
         assert_eq!(r.x, m(line).x);
         assert_eq!(r.y, m(line).y);
         // Back as a document: the crop, no angle for the line, an id
-        let doc = to_doc(&p);
-        let bs = blocks(doc);
+        let mut doc = to_doc(&p);
+        let bs = blocks(&mut doc);
         assert_eq!(bs[0].crop_x, 0.5);
         assert_eq!(bs[0].crop_h, 1.0);
         assert_eq!(bs[3].kind, CANVAS_BLOCK_TEXT);
         assert!(bs[3].id > 0);
         assert_eq!(bs[4].angle, 0.0);
-        doc_free(doc);
         pi.crop_h = 0.5;
-        let doc = to_doc(&p);
-        assert_eq!(blocks(doc)[0].crop_h, 0.5);
-        doc_free(doc);
+        let mut doc = to_doc(&p);
+        assert_eq!(blocks(&mut doc)[0].crop_h, 0.5);
     }
     page_clear(p);
     let _ = std::fs::remove_file(&png);

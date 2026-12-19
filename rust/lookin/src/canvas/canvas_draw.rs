@@ -51,7 +51,7 @@ unsafe fn fit_points(it: *mut CanvasItem) {
     }
     let (mut x0, mut y0, mut x1, mut y1);
     if (*it).shape_type != CANVAS_SHAPE_FREEHAND {
-        (x0, y0, x1, y1) = canvas_curve_bounds(&canvas_points_xy(pts.cast()));
+        (x0, y0, x1, y1) = canvas_curve_bounds(&canvas_points_xy(crate::glib::array_items::<CanvasPoint>(pts.cast())));
     } else {
         let p0 = *point(pts, 0);
         x0 = p0.x;
@@ -205,7 +205,7 @@ pub unsafe extern "C" fn canvas_draw_get_points(it: *const CanvasItem) -> *mut G
         return null_mut();
     }
     let n = (*pts).len;
-    let (bx0, by0, bx1, by1) = canvas_curve_bounds(&canvas_points_xy(pts.cast()));
+    let (bx0, by0, bx1, by1) = canvas_curve_bounds(&canvas_points_xy(crate::glib::array_items::<CanvasPoint>(pts.cast())));
     let pad = CANVAS_LINE_PAD as f64;
     let tw = max0((*it).w as f64 - 2.0 * pad);
     let th = max0((*it).h as f64 - 2.0 * pad);

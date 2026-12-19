@@ -6,8 +6,7 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::canvas::canvas_doc::{canvas_doc_free, canvas_doc_parse, canvas_doc_to_markdown, canvas_doc_to_xml,
-                                CanvasBlock, CanvasDoc};
+use crate::canvas::canvas_doc::CanvasDoc;
 use crate::canvas::canvas_media::{canvas_media_clipboard_has_picture, canvas_media_clipboard_has_text,
                                   canvas_media_save_texture};
 use crate::canvas::canvas_page_private::*;
@@ -35,14 +34,8 @@ unsafe fn root_page(root: *mut gtk::GtkWidget) -> *mut CanvasPage {
 }
 
 /// Top-left corner of the blocks of doc
-unsafe fn doc_origin(doc: *const CanvasDoc) -> (c_int, c_int) {
-    let (mut x, mut y) = (c_int::MAX, c_int::MAX);
-    for i in 0..(*(*doc).blocks).len {
-        let b = ptr_index::<CanvasBlock>((*doc).blocks, i);
-        x = x.min((*b).x);
-        y = y.min((*b).y);
-    }
-    (x, y)
+fn doc_origin(doc: &CanvasDoc) -> (c_int, c_int) {
+    doc.blocks.iter().fold((c_int::MAX, c_int::MAX), |(x, y), b| (x.min(b.x), y.min(b.y)))
 }
 
 /// Ctrl+D: copies of the selected blocks, a little lower right, selected
@@ -54,8 +47,7 @@ pub unsafe extern "C" fn canvas_clip_duplicate(p: *mut CanvasPage) {
         return;
     }
     let doc = canvas_page_selected_doc(p);
-    canvas_page_add_copies(p, doc, COPY_OFFSET, COPY_OFFSET, (*p).dir);
-    canvas_doc_free(doc);
+    canvas_page_add_copies(p, &doc, COPY_OFFSET, COPY_OFFSET, (*p).dir);
 }
 
 /// Ctrl+C / Ctrl+X: the selected blocks to the clipboard (cut: then
@@ -68,15 +60,13 @@ pub unsafe extern "C" fn canvas_clip_copy(p: *mut CanvasPage, cut: Gboolean) -> 
         return FALSE;
     }
     let doc = canvas_page_selected_doc(p);
-    if (*(*doc).blocks).len == 0 {
-        canvas_doc_free(doc);
+    if doc.blocks.is_empty() {
         return FALSE;
     }
     // The note directory on the first line, then the blocks
-    let xml = canvas_doc_to_xml(doc);
-    let data = gl::g_strconcat((*p).dir, c"\n".as_ptr(), xml, std::ptr::null::<c_char>());
-    let bytes = gl::g_bytes_new_take(data.cast(), libc::strlen(data));
-    let md = canvas_doc_to_markdown(doc, std::ptr::null());
+    let data = [crate::glib::cstr((*p).dir).unwrap_or_default(), b"\n", doc.to_xml().as_bytes()].concat();
+    let bytes = gl::g_bytes_new(data.as_ptr().cast(), data.len());
+    let md = crate::glib::strdup(doc.to_markdown("").as_bytes());
     let mut providers = [gdk::gdk_content_provider_new_for_bytes(CLIP_MIME.as_ptr(), bytes),
                          gdk::gdk_content_provider_new_typed(gobject::G_TYPE_STRING, md)];
     let provider = gdk::gdk_content_provider_new_union(providers.as_mut_ptr(), providers.len());
@@ -84,8 +74,6 @@ pub unsafe extern "C" fn canvas_clip_copy(p: *mut CanvasPage, cut: Gboolean) -> 
     gobject::g_object_unref(provider.cast());
     gl::g_bytes_unref(bytes);
     gl::g_free(md.cast());
-    gl::g_free(xml.cast());
-    canvas_doc_free(doc);
     if cut != 0 {
         canvas_page_remove_selected(p);
     }
@@ -125,22 +113,18 @@ unsafe fn paste_data(p: *mut CanvasPage, job: *const PasteJob, data: *const c_ch
         return;
     }
     let from_dir = gl::g_strndup(data, nl.offset_from(data) as usize);
-    let mut error: *mut gl::GError = null_mut();
     let rest = len - (nl.add(1).offset_from(data) as usize);
-    let doc = canvas_doc_parse(nl.add(1), rest as isize, std::ptr::addr_of_mut!(error).cast());
-    if doc.is_null() {
-        g_log(std::ptr::null(), LOG_LEVEL_WARNING, c"canvas: cannot paste the blocks: %s".as_ptr(),
-              error_message(error));
-        if !error.is_null() {
-            gl::g_error_free(error);
+    let doc = match CanvasDoc::parse(std::slice::from_raw_parts(nl.add(1).cast::<u8>(), rest)) {
+        Ok(doc) => doc,
+        Err(error) => {
+            let message = crate::glib::cstring(error.message().as_bytes());
+            g_log(std::ptr::null(), LOG_LEVEL_WARNING, c"canvas: cannot paste the blocks: %s".as_ptr(),
+                  message.as_ptr());
+            gl::g_free(from_dir.cast());
+            return;
         }
-        gl::g_free(from_dir.cast());
-        return;
-    }
-    if !error.is_null() {
-        gl::g_error_free(error);
-    }
-    let (x0, y0) = doc_origin(doc);
+    };
+    let (x0, y0) = doc_origin(&doc);
     let (mut dx, mut dy) = (COPY_OFFSET, COPY_OFFSET);
     if (*job).at {
         dx = (*job).x.wrapping_sub(x0);
@@ -149,8 +133,7 @@ unsafe fn paste_data(p: *mut CanvasPage, job: *const PasteJob, data: *const c_ch
         dx = ((*p).pointer_x as c_int).wrapping_sub(x0);
         dy = ((*p).pointer_y as c_int).wrapping_sub(y0);
     }
-    canvas_page_add_copies(p, doc, dx, dy, from_dir);
-    canvas_doc_free(doc);
+    canvas_page_add_copies(p, &doc, dx, dy, from_dir);
     gl::g_free(from_dir.cast());
 }
 

@@ -117,7 +117,7 @@ fn handle_at(x: *const CanvasItem, px: f64, py: f64, mid: Option<&mut i32>) -> c
 /// The middle of segment i of the points
 fn curve_mid(pts: *mut GArray, i: u32) -> (f64, f64) {
     // SAFETY: an array of CanvasPoint
-    let xy = unsafe { lookin::canvas::canvas_doc::canvas_points_xy(pts.cast()) };
+    let xy = lookin::canvas::canvas_doc::canvas_points_xy(unsafe { lookin::glib::array_items(pts.cast()) });
     canvas_curve_point(&xy, i, 0.5).unwrap()
 }
 

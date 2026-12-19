@@ -197,20 +197,19 @@ fn n_points(it: *mut CanvasItem) -> u32 {
 fn open_page() -> PageTest {
     // SAFETY: a new document and its blocks
     unsafe {
-        let doc = canvas_doc_new();
-        canvas_doc_add_shape(doc, 100, 100, 80, 60, CANVAS_SHAPE_RECT);
-        canvas_doc_add_shape(doc, 500, 100, 60, 60, CANVAS_SHAPE_ELLIPSE);
-        canvas_doc_add_text(doc, 100, 400, 200, c"Hello".as_ptr());
-        let line = canvas_doc_add_shape(doc, 400, 300, 120, 120, CANVAS_SHAPE_LINE);
+        let mut doc = CanvasDoc::new();
+        doc.add_shape(100, 100, 80, 60, CANVAS_SHAPE_RECT);
+        doc.add_shape(500, 100, 60, 60, CANVAS_SHAPE_ELLIPSE);
+        doc.add_text(100, 400, 200, "Hello");
+        let line = doc.add_shape(400, 300, 120, 120, CANVAS_SHAPE_LINE);
         let pts = [
             CanvasPoint { x: 16.0, y: 16.0 },
             CanvasPoint { x: 40.0, y: 100.0 },
             CanvasPoint { x: 80.0, y: 20.0 },
             CanvasPoint { x: 104.0, y: 104.0 },
         ];
-        glib::ffi::g_array_append_vals((*line).points.cast(), pts.as_ptr().cast(), 4);
-        let locked = canvas_doc_add_shape(doc, 600, 400, 50, 50, CANVAS_SHAPE_RECT);
-        (*locked).locked = 1;
+        line.points.extend_from_slice(&pts[..4]);
+        doc.add_shape(600, 400, 50, 50, CANVAS_SHAPE_RECT).locked = true;
         let t = page_test_open(doc);
         (*t.page).snap_grid = 0;
         t
@@ -321,10 +320,9 @@ fn tools() {
         assert_eq!((*it).kind, CANVAS_BLOCK_TABLE);
         assert_eq!((*it).x, 700);
         let doc = page_test_doc(&t);
-        let table = &*ptr_array_items::<CanvasBlock>((*doc).blocks)[n + 1];
+        let table = &doc.blocks[n + 1];
         assert_eq!(table.table_rows, 3);
         assert_eq!(table.table_cols, 3);
-        canvas_doc_free(doc);
         end(&t, 0.0, 0.0);
         // The eraser: the block under the press; not a locked one
         let n = n_items(&t);

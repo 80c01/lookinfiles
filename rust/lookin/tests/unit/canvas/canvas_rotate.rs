@@ -71,16 +71,15 @@ fn close(a: f64, b: f64, eps: f64) -> bool {
 
 /// 0: a rectangle, 1: a text box, 2: a line, 3: a locked ellipse, 4: a diamond
 fn open_page() -> PageTest {
-    // SAFETY: a new document and its blocks
-    unsafe {
-        let doc = canvas_doc_new();
-        canvas_doc_add_shape(doc, 100, 100, 80, 60, CANVAS_SHAPE_RECT);
-        canvas_doc_add_text(doc, 100, 300, 200, c"Hello".as_ptr());
-        let line = canvas_doc_add_shape(doc, 400, 300, 100, 100, CANVAS_SHAPE_LINE);
+    {
+        let mut doc = CanvasDoc::new();
+        doc.add_shape(100, 100, 80, 60, CANVAS_SHAPE_RECT);
+        doc.add_text(100, 300, 200, "Hello");
+        let line = doc.add_shape(400, 300, 100, 100, CANVAS_SHAPE_LINE);
         let pts = [CanvasPoint { x: 16.0, y: 16.0 }, CanvasPoint { x: 84.0, y: 84.0 }];
-        glib::ffi::g_array_append_vals((*line).points.cast(), pts.as_ptr().cast(), 2);
-        (*canvas_doc_add_shape(doc, 500, 100, 60, 60, CANVAS_SHAPE_ELLIPSE)).locked = 1;
-        canvas_doc_add_shape(doc, 300, 100, 40, 40, CANVAS_SHAPE_DIAMOND);
+        line.points.extend_from_slice(&pts[..2]);
+        doc.add_shape(500, 100, 60, 60, CANVAS_SHAPE_ELLIPSE).locked = true;
+        doc.add_shape(300, 100, 40, 40, CANVAS_SHAPE_DIAMOND);
         page_test_open(doc)
     }
 }

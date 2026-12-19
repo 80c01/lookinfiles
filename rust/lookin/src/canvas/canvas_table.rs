@@ -4,9 +4,7 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::canvas::canvas_doc::{canvas_table_delete_col, canvas_table_delete_row, canvas_table_get_cell,
-                                canvas_table_get_col_width, canvas_table_insert_col, canvas_table_insert_row,
-                                canvas_table_set_cell, CanvasBlock};
+use crate::canvas::canvas_doc::CanvasBlock;
 use crate::gtk_glue::adopt;
 use crate::theme::theme::theme_add_css;
 use gtk4::ffi as gtk;
@@ -91,7 +89,8 @@ unsafe extern "C" fn on_cell_changed(editable: *mut gtk::GtkEditable, _user_data
     let row = get_int(editable.cast(), c"row");
     let col = get_int(editable.cast(), c"col");
     let text = gtk::gtk_editable_get_text(editable);
-    canvas_table_set_cell((*st).block, row, col, text);
+    let text = String::from_utf8_lossy(crate::glib::cstr(text).unwrap_or_default()).into_owned();
+    (*(*st).block).set_cell(row, col, &text);
     if let Some(f) = (*st).on_change {
         f((*st).block, (*st).user_data);
     }
@@ -133,11 +132,11 @@ pub unsafe extern "C" fn canvas_table_widget_rebuild(table_widget: *mut Widget) 
             if r == 0 {
                 gtk::gtk_widget_add_css_class(entry, c"canvas-table-header".as_ptr());
             }
-            let col_w = canvas_table_get_col_width(b, c);
+            let col_w = (*b).col_width(c);
             gtk::gtk_widget_set_size_request(entry, col_w.max(60), 28);
             gtk::gtk_widget_set_hexpand(entry, TRUE); // widened by the resize corner
-            let txt = canvas_table_get_cell(b, r, c);
-            gtk::gtk_editable_set_text(entry.cast(), if txt.is_null() { c"".as_ptr() } else { txt });
+            let txt = crate::glib::cstring((*b).cell(r, c).as_bytes());
+            gtk::gtk_editable_set_text(entry.cast(), txt.as_ptr());
 
             gobject::g_object_set_data(entry.cast(), TABLE_STATE_KEY.as_ptr(), st.cast());
             gobject::g_object_set_data(entry.cast(), c"row".as_ptr(), r as isize as *mut c_void);
@@ -207,18 +206,18 @@ pub unsafe extern "C" fn canvas_table_widget_apply(table_widget: *mut Widget, ac
     let (mut row, mut col) = current_cell(st);
     let b = (*st).block;
     match action {
-        ROW_ABOVE => canvas_table_insert_row(b, row),
+        ROW_ABOVE => (*b).insert_row(row),
         ROW_BELOW => {
             row += 1;
-            canvas_table_insert_row(b, row)
+            (*b).insert_row(row)
         }
-        ROW_DELETE => canvas_table_delete_row(b, row),
-        COL_LEFT => canvas_table_insert_col(b, col),
+        ROW_DELETE => (*b).delete_row(row),
+        COL_LEFT => (*b).insert_col(col),
         COL_RIGHT => {
             col += 1;
-            canvas_table_insert_col(b, col)
+            (*b).insert_col(col)
         }
-        COL_DELETE => canvas_table_delete_col(b, col),
+        COL_DELETE => (*b).delete_col(col),
         _ => {}
     }
     row = row.min((*b).table_rows - 1);

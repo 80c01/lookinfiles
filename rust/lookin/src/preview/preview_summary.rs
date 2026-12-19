@@ -3,7 +3,7 @@
 //! WSL distributions, containers, notebooks, bookmark folders, the notes
 //! trash, saved searches and Canvas notes, as typed lines and as plain text.
 
-use crate::canvas::canvas_doc::{self, canvas_doc_free, canvas_doc_load, canvas_doc_to_markdown, BLOCK_IMAGE, BLOCK_SHAPE, BLOCK_TABLE, BLOCK_TEXT};
+use crate::canvas::canvas_doc::{CanvasDoc, CANVAS_BLOCK_IMAGE as BLOCK_IMAGE, CANVAS_BLOCK_SHAPE as BLOCK_SHAPE, CANVAS_BLOCK_TABLE as BLOCK_TABLE, CANVAS_BLOCK_TEXT as BLOCK_TEXT};
 use crate::core::app_types::PREVIEW_BYTES;
 use crate::core::containers::Container;
 use crate::core::disk_volumes::{disk_volume_glyph, disk_volume_kind_name, DiskVolume};
@@ -21,7 +21,6 @@ use crate::notes::note_types::{note_type_from_badge, note_type_from_filename, no
 use crate::search::deep_query::{DEEP_KIND_FILES, DEEP_KIND_FOLDERS};
 use crate::search::deep_search_store::{deep_search_store_load, deep_search_store_path, deep_search_target_id, SavedDeepSearch, TextSearchOptions};
 use std::ffi::{c_int, c_long, CStr, CString};
-use std::ptr::null_mut;
 
 /// Item name column (longer names are not padded)
 pub const PREVIEW_SUMMARY_NAME_MAX: c_long = 40;
@@ -294,18 +293,9 @@ fn add_count(lines: &mut PreviewSummaryLines, label: &CStr, n: usize) {
 /// The block kinds and Markdown text of the Canvas page in dir, None when
 /// it cannot be read
 fn canvas_page(dir: &[u8]) -> Option<(Vec<c_int>, Vec<u8>)> {
-    let dir = cstring(dir);
-    // SAFETY: a C string; the document loaded is read, then freed here
-    unsafe {
-        let doc = canvas_doc_load(dir.as_ptr(), null_mut());
-        if doc.is_null() {
-            return None;
-        }
-        let kinds: Vec<c_int> = canvas_doc::blocks(doc).iter().map(|&b| (*b).kind).collect();
-        let md = glib::take(canvas_doc_to_markdown(doc, std::ptr::null())).unwrap_or_default();
-        canvas_doc_free(doc);
-        Some((kinds, md))
-    }
+    let doc = CanvasDoc::load(&glib::path_from_bytes(dir)).ok()?;
+    let kinds: Vec<c_int> = doc.blocks.iter().map(|b| b.kind).collect();
+    Some((kinds, doc.to_markdown("").into_bytes()))
 }
 
 pub fn preview_summary_canvas_lines(name: Option<&[u8]>, path: Option<&[u8]>) -> Option<PreviewSummaryLines> {

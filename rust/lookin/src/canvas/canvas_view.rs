@@ -327,8 +327,8 @@ unsafe extern "C" fn on_export_idle(data: gl::gpointer) -> gl::gboolean {
     let job = Box::from_raw(data as *mut ExportJob);
     let p = gobject::g_object_get_data(job.root.cast(), CANVAS_PAGE_KEY.as_ptr()) as *mut CanvasPage;
     if !p.is_null() && (*p).closed == 0 && !(*p).dir.is_null() && (*p).generation == job.generation {
-        let ext = if job.svg { c"svg" } else { c"png" };
-        let path = canvas_doc_export_path((*p).dir, gl::g_get_home_dir(), ext.as_ptr());
+        let ext = if job.svg { "svg" } else { "png" };
+        let path = path_dup(&canvas_doc_export_path(&c_path((*p).dir), Some(&gtk4::glib::home_dir()), ext));
         let mut error: *mut gl::GError = null_mut();
         let name = gl::g_path_get_basename(path);
         let text = if canvas_export_picture((*p).surface, path, job.svg as Gboolean, &mut error) != 0 {

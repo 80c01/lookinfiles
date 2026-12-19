@@ -5,10 +5,7 @@
 
 use crate::canvas::canvas_bind::{canvas_bind_follow, canvas_bind_forget, canvas_bind_release};
 use crate::canvas::canvas_crop::canvas_crop_dialog_show;
-use crate::canvas::canvas_doc::{canvas_doc_add_image, canvas_doc_add_shape, canvas_doc_add_table,
-                                canvas_doc_add_text, canvas_doc_free, canvas_doc_load, canvas_doc_new,
-                                canvas_doc_new_media_path, canvas_doc_parse, canvas_doc_prune_media,
-                                canvas_doc_save, canvas_doc_to_xml, CanvasBlock, CanvasDoc};
+use crate::canvas::canvas_doc::{canvas_doc_new_media_path, CanvasBlock, CanvasDoc};
 use crate::canvas::canvas_format_bar::{canvas_format_bar_free, canvas_format_bar_set_centered,
                                        canvas_format_bar_set_styles, canvas_format_bar_show_for};
 use crate::canvas::canvas_geometry::CanvasRect;
@@ -604,10 +601,7 @@ pub unsafe extern "C" fn canvas_page_update_extent(p: *mut CanvasPage) {
 /// # Safety
 /// `p` a page with its widgets.
 pub unsafe extern "C" fn canvas_page_state(p: *mut CanvasPage) -> *mut c_char {
-    let doc = canvas_items_to_doc((*p).surface);
-    let xml = canvas_doc_to_xml(doc);
-    canvas_doc_free(doc);
-    xml
+    crate::glib::strdup(canvas_items_to_doc((*p).surface).to_xml().as_bytes())
 }
 
 /// # Safety
@@ -634,12 +628,9 @@ pub unsafe extern "C" fn canvas_page_save_now(p: *mut CanvasPage) -> Gboolean {
         return TRUE;
     }
     let doc = canvas_items_to_doc((*p).surface);
-    let mut error: *mut gl::GError = null_mut();
-    let saved = canvas_doc_save(doc, (*p).dir, (&mut error as *mut *mut gl::GError).cast());
-    canvas_doc_free(doc);
-    if saved == 0 {
-        g_log(null(), LOG_LEVEL_WARNING, c"canvas: cannot save %s: %s".as_ptr(), (*p).dir, error_message(error));
-        clear_error(&mut error);
+    if let Err(error) = doc.save(&c_path((*p).dir)) {
+        let message = crate::glib::cstring(error.message().as_bytes());
+        g_log(null(), LOG_LEVEL_WARNING, c"canvas: cannot save %s: %s".as_ptr(), (*p).dir, message.as_ptr());
         return FALSE;
     }
     (*p).dirty = FALSE;
@@ -681,9 +672,7 @@ pub unsafe extern "C" fn canvas_page_prune_media(p: *mut CanvasPage) {
     if (*p).dir.is_null() || (*p).closed != 0 {
         return;
     }
-    let doc = canvas_items_to_doc((*p).surface);
-    canvas_doc_prune_media(doc, (*p).dir);
-    canvas_doc_free(doc);
+    canvas_items_to_doc((*p).surface).prune_media(&c_path((*p).dir));
 }
 
 /// Text typed or a table cell edited: their own widgets undo it
@@ -728,7 +717,7 @@ unsafe fn connect_object<F: Copy>(object: *mut c_void, signal: &CStr, handler: F
 }
 
 /// A block of the note (loading), or a new one: given a new id
-unsafe fn add_item(p: *mut CanvasPage, b: *const CanvasBlock) -> *mut CanvasItem {
+unsafe fn add_item(p: *mut CanvasPage, b: &CanvasBlock) -> *mut CanvasItem {
     let id = if (*p).loading != 0 { 0 } else { next_id(p) };
     let it = canvas_item_add(p, (*p).surface, (*p).dir, b, Some(on_item_changed_notify), (*p).loading);
     if !it.is_null() && id > 0 {
@@ -765,12 +754,9 @@ unsafe fn clear_surface(p: *mut CanvasPage) {
     }
 }
 
-unsafe fn add_blocks(p: *mut CanvasPage, doc: *mut CanvasDoc) {
-    if doc.is_null() {
-        return;
-    }
-    for i in 0..(*(*doc).blocks).len {
-        add_item(p, ptr_index::<CanvasBlock>((*doc).blocks, i));
+unsafe fn add_blocks(p: *mut CanvasPage, doc: &CanvasDoc) {
+    for b in &doc.blocks {
+        add_item(p, b);
     }
 }
 
@@ -787,15 +773,12 @@ pub unsafe extern "C" fn canvas_page_load(p: *mut CanvasPage, dir: *const c_char
     (*p).dir = gl::g_strdup(dir);
     gtk::gtk_label_set_text((*p).title.cast(), if title.is_null() { c"".as_ptr() } else { title });
 
-    let mut error: *mut gl::GError = null_mut();
-    let doc = canvas_doc_load(dir, (&mut error as *mut *mut gl::GError).cast());
-    if doc.is_null() {
-        g_log(null(), LOG_LEVEL_WARNING, c"canvas: cannot read %s: %s".as_ptr(), dir, error_message(error));
-    }
-    clear_error(&mut error);
-    add_blocks(p, doc);
-    if !doc.is_null() {
-        canvas_doc_free(doc);
+    match CanvasDoc::load(&c_path(dir)) {
+        Ok(doc) => add_blocks(p, &doc),
+        Err(error) => {
+            let message = crate::glib::cstring(error.message().as_bytes());
+            g_log(null(), LOG_LEVEL_WARNING, c"canvas: cannot read %s: %s".as_ptr(), dir, message.as_ptr());
+        }
     }
     (*p).loading = FALSE;
     (*p).dirty = FALSE;
@@ -809,19 +792,19 @@ unsafe fn restore(p: *mut CanvasPage, state: *mut c_char) {
     if state.is_null() {
         return;
     }
-    let mut error: *mut gl::GError = null_mut();
-    let doc = canvas_doc_parse(state, -1, (&mut error as *mut *mut gl::GError).cast());
+    let parsed = CanvasDoc::parse(cstr(state).unwrap_or_default());
     gl::g_free(state.cast());
-    if doc.is_null() {
-        g_log(null(), LOG_LEVEL_WARNING, c"canvas: cannot restore the page: %s".as_ptr(), error_message(error));
-        clear_error(&mut error);
-        return;
-    }
-    clear_error(&mut error);
+    let doc = match parsed {
+        Ok(doc) => doc,
+        Err(error) => {
+            let message = crate::glib::cstring(error.message().as_bytes());
+            g_log(null(), LOG_LEVEL_WARNING, c"canvas: cannot restore the page: %s".as_ptr(), message.as_ptr());
+            return;
+        }
+    };
     (*p).loading = TRUE;
     clear_surface(p);
-    add_blocks(p, doc);
-    canvas_doc_free(doc);
+    add_blocks(p, &doc);
     (*p).loading = FALSE;
     canvas_page_update_extent(p);
     canvas_page_schedule_save(p);
@@ -866,32 +849,22 @@ pub unsafe extern "C" fn canvas_page_remove_item(it: *mut CanvasItem) {
 ///
 /// # Safety
 /// `p` a page with its widgets.
-pub unsafe extern "C" fn canvas_page_selected_doc(p: *mut CanvasPage) -> *mut CanvasDoc {
+pub unsafe fn canvas_page_selected_doc(p: *mut CanvasPage) -> CanvasDoc {
     let a = canvas_page_selected(p);
     let sel = ptrs(a);
     let all = canvas_items_to_doc((*p).surface);
-    let doc = canvas_doc_new();
     // The blocks of the page document, taken in its order
-    let mut i = 0;
-    while i < (*(*all).blocks).len {
-        let b = ptr_index::<CanvasBlock>((*all).blocks, i);
-        if sel.iter().any(|&it| (*it).id == (*b).id) {
-            gl::g_ptr_array_add((*doc).blocks.cast(), gl::g_ptr_array_steal_index((*all).blocks.cast(), i));
-        } else {
-            i += 1;
-        }
-    }
-    canvas_doc_free(all);
+    let blocks = all.blocks.into_iter().filter(|b| sel.iter().any(|&it| (*it).id == b.id)).collect();
     gl::g_ptr_array_unref(a.cast());
-    doc
+    CanvasDoc { blocks }
 }
 
 /// A picture of the note in from_dir copied into this one: the new src
 /// (free it), or NULL if it cannot be copied
 unsafe fn copy_picture(p: *mut CanvasPage, from_dir: *const c_char, src: *const c_char) -> *mut c_char {
     let dot = libc::strrchr(src, b'.' as c_int);
-    let ext = if dot.is_null() { c"png".as_ptr() } else { dot.add(1).cast_const() };
-    let mut dest_src = canvas_doc_new_media_path((*p).dir, ext);
+    let ext = if dot.is_null() { "png".to_string() } else { c_text(dot.add(1)) };
+    let mut dest_src = crate::glib::strdup(canvas_doc_new_media_path(&c_path((*p).dir), &ext).as_bytes());
     let from = gl::g_build_filename(from_dir, src, null::<c_char>());
     let to = gl::g_build_filename((*p).dir, dest_src, null::<c_char>());
     let media = gl::g_path_get_dirname(to);
@@ -920,9 +893,9 @@ unsafe fn copy_picture(p: *mut CanvasPage, from_dir: *const c_char, src: *const 
 /// # Safety
 /// `p` a page with its widgets, `doc` NULL or a document, `from_dir` NULL
 /// or a folder.
-pub unsafe extern "C" fn canvas_page_add_copies(p: *mut CanvasPage, doc: *mut CanvasDoc, dx: c_int, dy: c_int,
-                                                from_dir: *const c_char) -> c_uint {
-    if (*p).dir.is_null() || doc.is_null() || (*(*doc).blocks).len == 0 {
+pub unsafe fn canvas_page_add_copies(p: *mut CanvasPage, doc: &CanvasDoc, dx: c_int, dy: c_int,
+                                     from_dir: *const c_char) -> c_uint {
+    if (*p).dir.is_null() || doc.blocks.is_empty() {
         return 0;
     }
     let other_note = !from_dir.is_null() && gl::g_strcmp0(from_dir, (*p).dir) != 0;
@@ -930,23 +903,24 @@ pub unsafe extern "C" fn canvas_page_add_copies(p: *mut CanvasPage, doc: *mut Ca
     canvas_page_selection_clear(p);
     let mut ids: HashMap<c_int, c_int> = HashMap::new(); // old id -> new id
     let mut added = Vec::new();
-    for i in 0..(*(*doc).blocks).len {
-        let b = ptr_index::<CanvasBlock>((*doc).blocks, i);
-        if (*b).kind == CANVAS_BLOCK_IMAGE && other_note {
-            let src = copy_picture(p, from_dir, (*b).src);
+    for b in &doc.blocks {
+        let mut b = b.clone();
+        if b.kind == CANVAS_BLOCK_IMAGE && other_note {
+            let src_c = crate::glib::cstring(b.src.as_bytes());
+            let src = copy_picture(p, from_dir, src_c.as_ptr());
             if src.is_null() {
                 continue;
             }
-            gl::g_free((*b).src.cast());
-            (*b).src = src;
+            b.src = c_text(src);
+            gl::g_free(src.cast());
         }
-        (*b).x = ((*b).x + dx).max(0);
-        (*b).y = ((*b).y + dy).max(0);
-        let it = add_item(p, b);
+        b.x = (b.x + dx).max(0);
+        b.y = (b.y + dy).max(0);
+        let it = add_item(p, &b);
         if it.is_null() {
             continue;
         }
-        ids.insert((*b).id, (*it).id);
+        ids.insert(b.id, (*it).id);
         added.push(it);
     }
     // Lines keep only the bindings to blocks copied with them; the copies
@@ -1100,7 +1074,7 @@ pub unsafe extern "C" fn canvas_page_new_position(p: *mut CanvasPage, at_pointer
 }
 
 /// A new block (from a temporary document) added to the page
-unsafe fn add_new(p: *mut CanvasPage, b: *const CanvasBlock) -> *mut CanvasItem {
+unsafe fn add_new(p: *mut CanvasPage, b: &CanvasBlock) -> *mut CanvasItem {
     let it = add_item(p, b);
     canvas_page_update_extent(p);
     canvas_page_schedule_save(p);
@@ -1112,9 +1086,7 @@ unsafe fn add_new(p: *mut CanvasPage, b: *const CanvasBlock) -> *mut CanvasItem 
 pub unsafe extern "C" fn canvas_page_new_text_box(p: *mut CanvasPage, x: c_int, y: c_int, text: *const c_char)
                                                   -> *mut CanvasItem {
     canvas_page_remember(p);
-    let tmp = canvas_doc_new();
-    let it = add_new(p, canvas_doc_add_text(tmp, x, y, 0, text));
-    canvas_doc_free(tmp);
+    let it = add_new(p, CanvasDoc::new().add_text(x, y, 0, &c_text(text)));
     canvas_item_edit(it);
     it
 }
@@ -1137,9 +1109,7 @@ pub unsafe extern "C" fn canvas_page_apply_style(it: *mut CanvasItem, style: *co
 pub unsafe extern "C" fn canvas_page_new_shape(p: *mut CanvasPage, x: c_int, y: c_int, w: c_int, h: c_int,
                                                shape_type: c_int) -> *mut CanvasItem {
     canvas_page_remember(p);
-    let tmp = canvas_doc_new();
-    let it = add_item(p, canvas_doc_add_shape(tmp, x, y, w, h, shape_type));
-    canvas_doc_free(tmp);
+    let it = add_item(p, CanvasDoc::new().add_shape(x, y, w, h, shape_type));
     canvas_page_apply_style(it, &(*p).style);
     canvas_page_update_extent(p);
     canvas_page_schedule_save(p);
@@ -1152,9 +1122,7 @@ pub unsafe extern "C" fn canvas_page_new_shape(p: *mut CanvasPage, x: c_int, y: 
 pub unsafe extern "C" fn canvas_page_new_table(p: *mut CanvasPage, x: c_int, y: c_int, rows: c_int, cols: c_int)
                                                -> *mut CanvasItem {
     canvas_page_remember(p);
-    let tmp = canvas_doc_new();
-    let it = add_new(p, canvas_doc_add_table(tmp, x, y, rows, cols));
-    canvas_doc_free(tmp);
+    let it = add_new(p, CanvasDoc::new().add_table(x, y, rows, cols));
     canvas_item_select(it);
     it
 }
@@ -1171,9 +1139,7 @@ pub unsafe extern "C" fn canvas_page_new_picture(p: *mut CanvasPage, src: *const
         width = MAX_NEW_IMAGE_WIDTH;
     }
     canvas_page_remember(p);
-    let tmp = canvas_doc_new();
-    let it = add_new(p, canvas_doc_add_image(tmp, x, y, width, height, src));
-    canvas_doc_free(tmp);
+    let it = add_new(p, CanvasDoc::new().add_image(x, y, width, height, &c_text(src)));
     canvas_item_select(it);
     it
 }

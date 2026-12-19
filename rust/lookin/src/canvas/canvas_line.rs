@@ -27,7 +27,7 @@ pub unsafe extern "C" fn canvas_line_hits(it: *const CanvasItem, x: f64, y: f64)
     if pts.is_null() {
         return FALSE;
     }
-    let d = canvas_curve_distance(&canvas_points_xy(pts.cast()), x, y);
+    let d = canvas_curve_distance(&canvas_points_xy(crate::glib::array_items::<CanvasPoint>(pts.cast())), x, y);
     gl::g_array_unref(pts.cast());
     let slack = (*it).stroke_width as f64 / 2.0 + HIT_SLACK;
     (d <= slack.max(CANVAS_LINE_HANDLE as f64)) as Gboolean
@@ -117,7 +117,7 @@ pub unsafe extern "C" fn canvas_line_insert_point(it: *mut CanvasItem, segment: 
         gl::g_array_unref(pts.cast());
         return -1;
     }
-    let (x, y) = canvas_curve_point(&canvas_points_xy(pts.cast()), segment, 0.5).unwrap_or((0.0, 0.0));
+    let (x, y) = canvas_curve_point(&canvas_points_xy(crate::glib::array_items::<CanvasPoint>(pts.cast())), segment, 0.5).unwrap_or((0.0, 0.0));
     let mid = CanvasPoint { x, y };
     gl::g_array_insert_vals(pts.cast(), segment + 1, (&mid as *const CanvasPoint).cast(), 1);
     canvas_draw_set_points(it, pts);

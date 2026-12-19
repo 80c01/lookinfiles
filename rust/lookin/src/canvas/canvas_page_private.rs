@@ -269,6 +269,27 @@ pub struct CanvasPage {
     pub pointer_y: f64,
 }
 
+/// The path of a C string (NULL: an empty path)
+///
+/// # Safety
+/// `p` NULL or a C string.
+pub unsafe fn c_path(p: *const c_char) -> std::path::PathBuf {
+    crate::glib::path_from_bytes(crate::glib::cstr(p).unwrap_or_default())
+}
+
+/// The text of a C string (NULL: "")
+///
+/// # Safety
+/// `p` NULL or a C string.
+pub unsafe fn c_text(p: *const c_char) -> String {
+    String::from_utf8_lossy(crate::glib::cstr(p).unwrap_or_default()).into_owned()
+}
+
+/// A g_malloc'd copy of a path (free it with g_free)
+pub fn path_dup(p: &std::path::Path) -> *mut c_char {
+    crate::glib::strdup(&crate::glib::path_bytes(p))
+}
+
 /// The i-th element of a GArray of T, not checked
 ///
 /// # Safety

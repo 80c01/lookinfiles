@@ -88,25 +88,19 @@ fn pages_len(p: *mut lookin::glib::GPtrArray) -> u32 {
 fn note(t: &PageTest, name: &str, x: i32) -> PathBuf {
     let dir = t.base.join(name);
     std::fs::create_dir_all(&dir).unwrap();
-    let d = cstr(dir.to_str().unwrap());
-    // SAFETY: a new document, saved and freed
-    unsafe {
-        let doc = canvas_doc_new();
-        canvas_doc_add_shape(doc, x, 10, 30, 30, CANVAS_SHAPE_RECT);
-        assert_ne!(canvas_doc_save(doc, d.as_ptr(), null_mut()), 0);
-        canvas_doc_free(doc);
-    }
+    let mut doc = CanvasDoc::new();
+    doc.add_shape(x, 10, 30, 30, CANVAS_SHAPE_RECT);
+    doc.save(&dir).unwrap();
     dir
 }
 
 /// A rectangle, a text box, a table
 fn open_page() -> PageTest {
-    // SAFETY: a new document and its blocks
-    unsafe {
-        let doc = canvas_doc_new();
-        canvas_doc_add_shape(doc, 100, 100, 80, 60, CANVAS_SHAPE_RECT);
-        canvas_doc_add_text(doc, 100, 300, 200, c"Hello".as_ptr());
-        canvas_doc_add_table(doc, 400, 100, 2, 2);
+    {
+        let mut doc = CanvasDoc::new();
+        doc.add_shape(100, 100, 80, 60, CANVAS_SHAPE_RECT);
+        doc.add_text(100, 300, 200, "Hello");
+        doc.add_table(400, 100, 2, 2);
         page_test_open(doc)
     }
 }
@@ -300,9 +294,8 @@ fn workspaces() {
         assert_eq!(pages_len((*ws).canvas_pages.cast()), 0);
         let p2 = glib::gobject_ffi::g_object_get_data(root.cast(), CANVAS_PAGE_KEY.as_ptr()) as *mut CanvasPage;
         // (saved on the way)
-        let doc = canvas_doc_load(dir.as_ptr(), null_mut());
-        assert_eq!((*ptr_array_items::<CanvasBlock>((*doc).blocks)[0]).x, 108);
-        canvas_doc_free(doc);
+        let doc = CanvasDoc::load(&lookin::glib::path_from_bytes(dir.as_bytes())).unwrap();
+        assert_eq!(doc.blocks[0].x, 108);
         if g::gtk_notebook_page_num(nb, root) < 0 {
             g::gtk_notebook_append_page(nb, root, (*p2).tab_label);
         }
@@ -386,8 +379,7 @@ fn actions() {
         assert!(!(*(*p).history).can_undo());
         click(tbar, "Insert Row Below");
         let doc = page_test_doc(&t);
-        assert_eq!((*ptr_array_items::<CanvasBlock>((*doc).blocks)[2]).table_rows, 3);
-        canvas_doc_free(doc);
+        assert_eq!(doc.blocks[2].table_rows, 3);
         assert!((*(*p).history).can_undo());
         // The format bar on the text box: bold pending, centred
         let text = item(&t, 1);

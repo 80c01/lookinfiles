@@ -4,17 +4,14 @@
 //! leaves, and the handles of a selected line. Run with the display tests
 //! (palette from the theme).
 
-use crate::support::app::gstr;
 use crate::support::display::no_display;
 use crate::support::{setenv, Suite};
 use gtk4::cairo::ffi as cairo;
 use lookin::canvas::canvas_doc::*;
 use lookin::canvas::canvas_rough_draw::*;
-use lookin::glib::{array_from, g_array_unref};
 use lookin::theme::palette::palette_rgb;
 use std::f64::consts::PI;
 use std::ffi::c_int;
-use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "canvas_rough_draw",
@@ -104,22 +101,17 @@ impl Pic {
         unsafe { gtk4::cairo::Context::from_raw_none(self.cr) }
     }
 
-    fn draw(&self, b: *const CanvasBlock, w: i32, h: i32) {
-        // SAFETY: a live block, its colour a C string, its points CanvasPoints
-        unsafe {
-            let b = &*b;
-            let color = b.stroke_color;
-            let shape = RoughShape {
-                kind: b.kind,
-                shape_type: b.shape_type,
-                stroke_color: if color.is_null() { b"" } else { std::ffi::CStr::from_ptr(color).to_bytes() },
-                fill_style: b.fill_style,
-                stroke_width: b.stroke_width,
-                rough: b.rough != 0,
-                points: lookin::glib::array_items(b.points),
-            };
-            canvas_rough_draw_shape(&self.context(), &shape, w, h);
-        }
+    fn draw(&self, b: &CanvasBlock, w: i32, h: i32) {
+        let shape = RoughShape {
+            kind: b.kind,
+            shape_type: b.shape_type,
+            stroke_color: b.stroke_color.as_bytes(),
+            fill_style: b.fill_style,
+            stroke_width: b.stroke_width,
+            rough: b.rough,
+            points: &b.points,
+        };
+        canvas_rough_draw_shape(&self.context(), &shape, w, h);
     }
 }
 
@@ -147,54 +139,34 @@ fn rgb(role: c_int) -> (f64, f64, f64) {
     palette_rgb(role)
 }
 
-fn shape(doc: *mut CanvasDoc, ty: c_int, fill: c_int, rough: bool) -> *mut CanvasBlock {
-    // SAFETY: a live document; the block's strings g_malloc'd
-    unsafe {
-        let b = canvas_doc_add_shape(doc, 0, 0, SIZE, SIZE, ty);
-        (*b).fill_style = fill;
-        (*b).rough = rough.into();
-        (*b).stroke_width = 2;
-        glib::ffi::g_free((*b).stroke_color.cast());
-        (*b).stroke_color = gstr("fg");
-        if !(*b).points.is_null() {
-            glib::ffi::g_array_set_size((*b).points.cast(), 0);
-        }
-        b
-    }
+/// A shape block of the case (kept to the end of the run)
+fn shape(_doc: &mut CanvasDoc, ty: c_int, fill: c_int, rough: bool) -> &'static mut CanvasBlock {
+    let b = Box::leak(Box::new(CanvasDoc::new().add_shape(0, 0, SIZE, SIZE, ty).clone()));
+    b.fill_style = fill;
+    b.rough = rough;
+    b.stroke_width = 2;
+    b.stroke_color = "fg".to_string();
+    b.points.clear();
+    b
 }
 
-fn set_points(b: *mut CanvasBlock, xy: &[f64], n: usize) {
-    let pts: Vec<CanvasPoint> = xy.chunks(2).take(n).map(|p| CanvasPoint { x: p[0], y: p[1] }).collect();
-    // SAFETY: the block's array replaced by one of CanvasPoint
-    unsafe {
-        if !(*b).points.is_null() {
-            g_array_unref((*b).points);
-        }
-        (*b).points = array_from(&pts);
-    }
+fn set_points(b: &mut CanvasBlock, xy: &[f64], n: usize) {
+    b.points = xy.chunks(2).take(n).map(|p| CanvasPoint { x: p[0], y: p[1] }).collect();
 }
 
-fn handles_of(p: &Pic, b: *const CanvasBlock, w: i32, h: i32, active: i32) {
-    // SAFETY: a live block, its points CanvasPoints
-    let points = unsafe { lookin::glib::array_items((*b).points) };
-    canvas_rough_draw_line_handles(&p.context(), points, w, h, active);
-}
-
-fn doc_free(doc: *mut CanvasDoc) {
-    // SAFETY: a document freed once
-    unsafe { canvas_doc_free(doc) };
+fn handles_of(p: &Pic, b: &CanvasBlock, w: i32, h: i32, active: i32) {
+    canvas_rough_draw_line_handles(&p.context(), &b.points, w, h, active);
 }
 
 fn nothing() {
     if no_display() {
         return;
     }
-    let doc = canvas_doc_new();
+    let mut doc = CanvasDoc::new();
     let p = Pic::new();
-    // SAFETY: a live document, a C string
-    let text = unsafe { canvas_doc_add_text(doc, 0, 0, SIZE, c"text".as_ptr()) };
+    let text = doc.add_text(0, 0, SIZE, "text");
     p.draw(text, SIZE, SIZE);
-    let b = shape(doc, CANVAS_SHAPE_RECT, CANVAS_FILL_SOLID, false);
+    let b = shape(&mut doc, CANVAS_SHAPE_RECT, CANVAS_FILL_SOLID, false);
     // No points: no handles
     canvas_rough_draw_line_handles(&p.context(), &[], SIZE, SIZE, 0);
     // Too small inside its padding of 6 on each side: 14 wide is 2 inside
@@ -204,18 +176,17 @@ fn nothing() {
     p.draw(b, 15, SIZE);
     assert!(!p.empty());
     drop(p);
-    doc_free(doc);
 }
 
 fn rect() {
     if no_display() {
         return;
     }
-    let doc = canvas_doc_new();
+    let mut doc = CanvasDoc::new();
     let (r, _, _) = rgb(PAL_FG);
     // Clean, no fill: a stroke 6 in from the sides, the inside empty
     let p = Pic::new();
-    let b = shape(doc, CANVAS_SHAPE_RECT, CANVAS_FILL_NONE, false);
+    let b = shape(&mut doc, CANVAS_SHAPE_RECT, CANVAS_FILL_NONE, false);
     p.draw(b, SIZE, SIZE);
     assert_near(p.alpha(6, 50), red_of(1.0, 0.95));
     assert_near(p.alpha(50, 93), red_of(1.0, 0.95));
@@ -230,27 +201,25 @@ fn rect() {
         assert_eq!(cairo::cairo_get_line_join(p.cr), cairo::LINE_JOIN_ROUND);
     }
     drop(p);
-    // SAFETY: the document's block
-    let bm = unsafe { &mut *b };
     // No stroke width: 2; a width of 5
     let p = Pic::new();
-    bm.stroke_width = 0;
+    b.stroke_width = 0;
     p.draw(b, SIZE, SIZE);
     assert_eq!(p.line_width(), 2.0);
-    bm.stroke_width = 5;
+    b.stroke_width = 5;
     p.draw(b, SIZE, SIZE);
     assert_eq!(p.line_width(), 5.0);
     drop(p);
     // Solid fill: the inside at 0.20
     let p = Pic::new();
-    bm.stroke_width = 2;
-    bm.fill_style = CANVAS_FILL_SOLID;
+    b.stroke_width = 2;
+    b.fill_style = CANVAS_FILL_SOLID;
     p.draw(b, SIZE, SIZE);
     assert_near(p.alpha(50, 50), red_of(1.0, 0.20));
     drop(p);
     // Sketch fill: lines 8 apart at 0.45, some of the inside left empty
     let p = Pic::new();
-    bm.fill_style = CANVAS_FILL_SKETCH;
+    b.fill_style = CANVAS_FILL_SKETCH;
     p.draw(b, SIZE, SIZE);
     let (mut drawn, mut blank) = (0, 0);
     for x in 20..80 {
@@ -267,7 +236,6 @@ fn rect() {
         assert_eq!(p.alpha(x, 50), p.alpha(x + 8, 50));
     }
     drop(p);
-    doc_free(doc);
 }
 
 fn colors() {
@@ -287,14 +255,10 @@ fn colors() {
         (Some(""), PAL_FG),
         (None, PAL_FG),
     ];
-    let doc = canvas_doc_new();
-    let b = shape(doc, CANVAS_SHAPE_RECT, CANVAS_FILL_NONE, false);
+    let mut doc = CanvasDoc::new();
+    let b = shape(&mut doc, CANVAS_SHAPE_RECT, CANVAS_FILL_NONE, false);
     for (name, role) in cases {
-        // SAFETY: the block's string field, g_malloc'd
-        unsafe {
-            glib::ffi::g_free((*b).stroke_color.cast());
-            (*b).stroke_color = name.map_or(null_mut(), gstr);
-        }
+        b.stroke_color = name.unwrap_or_default().to_string();
         let p = Pic::new();
         p.draw(b, SIZE, SIZE);
         let (r, g, bl) = rgb(role);
@@ -306,17 +270,16 @@ fn colors() {
         assert!((sb - bl).abs() <= 1e-9);
         assert!((sa - 0.95).abs() <= 1e-9);
     }
-    doc_free(doc);
 }
 
 fn shapes() {
     if no_display() {
         return;
     }
-    let doc = canvas_doc_new();
+    let mut doc = CanvasDoc::new();
     // Ellipse: through the middles of the sides, not the corners
     let p = Pic::new();
-    let b = shape(doc, CANVAS_SHAPE_ELLIPSE, CANVAS_FILL_NONE, false);
+    let b = shape(&mut doc, CANVAS_SHAPE_ELLIPSE, CANVAS_FILL_NONE, false);
     p.draw(b, SIZE, SIZE);
     assert!(p.alpha(50, 6) > 100);
     assert!(p.alpha(6, 50) > 100);
@@ -335,18 +298,16 @@ fn shapes() {
     assert_eq!(m.x0, 10.0);
     assert_eq!(m.y0, 5.0);
     assert_eq!(m.yy, 1.0);
-    // SAFETY: the document's block
-    unsafe { (*b).rough = 1 };
+    b.rough = true;
     p.draw(b, SIZE - 10, SIZE - 5);
     let m = p.matrix();
     assert_eq!(m.x0, 10.0);
     assert_eq!(m.xx, 1.0);
-    // SAFETY: the document's block
-    unsafe { (*b).rough = 0 };
+    b.rough = false;
     drop(p);
     // Diamond: closed (its last side drawn up to the top)
     let p = Pic::new();
-    let b = shape(doc, CANVAS_SHAPE_DIAMOND, CANVAS_FILL_NONE, false);
+    let b = shape(&mut doc, CANVAS_SHAPE_DIAMOND, CANVAS_FILL_NONE, false);
     p.draw(b, SIZE, SIZE);
     assert!(p.alpha(28, 28) > 100);
     assert!(p.alpha(72, 72) > 100);
@@ -354,10 +315,9 @@ fn shapes() {
     drop(p);
     // Line without points: the diagonal of the block; an arrow, its head
     let (line, arrow) = (Pic::new(), Pic::new());
-    let b = shape(doc, CANVAS_SHAPE_LINE, CANVAS_FILL_NONE, false);
+    let b = shape(&mut doc, CANVAS_SHAPE_LINE, CANVAS_FILL_NONE, false);
     line.draw(b, SIZE, SIZE);
-    // SAFETY: the document's block
-    unsafe { (*b).shape_type = CANVAS_SHAPE_ARROW };
+    b.shape_type = CANVAS_SHAPE_ARROW;
     arrow.draw(b, SIZE, SIZE);
     assert!(line.alpha(50, 50) > 100);
     assert!(arrow.alpha(50, 50) > 100);
@@ -366,10 +326,9 @@ fn shapes() {
     drop(arrow);
     // Rough: not the clean drawing
     let (clean, rough) = (Pic::new(), Pic::new());
-    let b = shape(doc, CANVAS_SHAPE_RECT, CANVAS_FILL_NONE, false);
+    let b = shape(&mut doc, CANVAS_SHAPE_RECT, CANVAS_FILL_NONE, false);
     clean.draw(b, SIZE, SIZE);
-    // SAFETY: the document's block
-    unsafe { (*b).rough = 1 };
+    b.rough = true;
     rough.draw(b, SIZE, SIZE);
     // SAFETY: two surfaces of the same size
     unsafe {
@@ -382,7 +341,6 @@ fn shapes() {
     }
     drop(clean);
     drop(rough);
-    doc_free(doc);
 }
 
 fn at(r: f64, a: f64, sign: f64) -> (i32, i32) {
@@ -393,12 +351,12 @@ fn points() {
     if no_display() {
         return;
     }
-    let doc = canvas_doc_new();
+    let mut doc = CanvasDoc::new();
     // Two points on a row: a level line through the middle, 16 in from the
     // sides (the box of the points fills the block)
     const FLAT: [f64; 4] = [0.0, 10.0, 10.0, 10.0];
     let p = Pic::new();
-    let b = shape(doc, CANVAS_SHAPE_LINE, CANVAS_FILL_NONE, false);
+    let b = shape(&mut doc, CANVAS_SHAPE_LINE, CANVAS_FILL_NONE, false);
     set_points(b, &FLAT, 2);
     p.draw(b, SIZE, SIZE);
     assert!(p.alpha(20, 50) > 100);
@@ -417,9 +375,7 @@ fn points() {
     // 10 at least, 24 at most), 0.85 half-turn back from it
     let p = Pic::new();
     set_points(b, &FLAT, 2);
-    // SAFETY: the document's block
-    let bm = unsafe { &mut *b };
-    bm.shape_type = CANVAS_SHAPE_ARROW;
+    b.shape_type = CANVAS_SHAPE_ARROW;
     p.draw(b, SIZE, SIZE);
     let a = PI * 0.85;
     let (hx, hy1) = at(9.0, a, 1.0);
@@ -430,7 +386,7 @@ fn points() {
     assert_eq!(p.alpha(x, y), 0);
     drop(p);
     let p = Pic::new();
-    bm.stroke_width = 8; // 48: 24
+    b.stroke_width = 8; // 48: 24
     p.draw(b, SIZE, SIZE);
     let (x, y) = at(22.0, a, 1.0);
     assert!(p.alpha(x, y) > 60);
@@ -438,7 +394,7 @@ fn points() {
     assert_eq!(p.alpha(x, y), 0);
     drop(p);
     let p = Pic::new();
-    bm.stroke_width = 4; // 24: 24
+    b.stroke_width = 4; // 24: 24
     p.draw(b, SIZE, SIZE);
     let round = |r: f64| ((84.0 + r * a.cos()).round() as i32, (50.0 + r * a.sin()).round() as i32);
     let (x, y) = round(23.5);
@@ -446,11 +402,11 @@ fn points() {
     let (x, y) = round(28.0);
     assert_eq!(p.alpha(x, y), 0);
     drop(p);
-    bm.stroke_width = 2;
+    b.stroke_width = 2;
     // Pencil stroke: from its first point to its last, through the middles
     const PENCIL: [f64; 6] = [0.0, 0.0, 10.0, 0.0, 10.0, 10.0];
     let p = Pic::new();
-    bm.shape_type = CANVAS_SHAPE_FREEHAND;
+    b.shape_type = CANVAS_SHAPE_FREEHAND;
     set_points(b, &PENCIL, 3);
     p.draw(b, SIZE, SIZE);
     assert!(p.alpha(17, 16) > 100);
@@ -458,18 +414,17 @@ fn points() {
     assert!(p.alpha(50, 16) > 100);
     assert_eq!(p.alpha(16, 83), 0);
     drop(p);
-    doc_free(doc);
 }
 
 fn handles() {
     if no_display() {
         return;
     }
-    let doc = canvas_doc_new();
+    let mut doc = CanvasDoc::new();
     let (fr, _, _) = rgb(PAL_FOCUS_RING);
     let (br, _, _) = rgb(PAL_BG_VIEW);
     const FLAT: [f64; 4] = [0.0, 10.0, 10.0, 10.0];
-    let b = shape(doc, CANVAS_SHAPE_LINE, CANVAS_FILL_NONE, false);
+    let b = shape(&mut doc, CANVAS_SHAPE_LINE, CANVAS_FILL_NONE, false);
     // Fewer than two points: none
     let p = Pic::new();
     set_points(b, &FLAT, 1);
@@ -494,5 +449,4 @@ fn handles() {
     assert_near(p.red(44, 50), red_of(br, 1.0));
     assert_eq!(p.alpha(30, 50), 0);
     drop(p);
-    doc_free(doc);
 }

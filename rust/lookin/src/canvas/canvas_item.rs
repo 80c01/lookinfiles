@@ -5,10 +5,8 @@
 //! Written on the C API of GTK, as the C was.
 
 use crate::canvas::canvas_crop::canvas_draw_cropped_image;
-use crate::canvas::canvas_doc::{canvas_block_add_run, canvas_doc_add_image, canvas_doc_add_shape,
-                                canvas_doc_add_table, canvas_doc_add_text, canvas_doc_angle, canvas_doc_new,
-                                canvas_table_get_cell, canvas_table_get_col_width, canvas_table_set_cell,
-                                canvas_table_set_col_width, CanvasBlock, CanvasDoc, CanvasRun};
+use crate::canvas::canvas_doc::{canvas_doc_angle, CanvasBlock, CanvasDoc};
+use gtk4::prelude::*;
 use crate::canvas::canvas_geometry::{canvas_rotated_bounds, CanvasRect};
 use crate::canvas::canvas_page_private::*;
 use crate::canvas::canvas_rough_draw::{canvas_rough_draw_line_handles, canvas_rough_draw_shape, RoughShape};
@@ -67,13 +65,7 @@ unsafe extern "C" fn item_free(p: *mut c_void) {
     }
     let tb = (*it).table_block;
     if !tb.is_null() {
-        if !(*tb).cells.is_null() {
-            gl::g_ptr_array_unref((*tb).cells.cast());
-        }
-        if !(*tb).col_widths.is_null() {
-            gl::g_array_unref((*tb).col_widths.cast());
-        }
-        gl::g_free(tb.cast());
+        drop(Box::from_raw(tb));
     }
     gl::g_free(it.cast());
 }
@@ -451,30 +443,25 @@ unsafe fn connect_after<F: Copy>(object: *mut c_void, signal: &CStr, handler: F,
     gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(h), data, None, gobject::G_CONNECT_AFTER);
 }
 
-unsafe fn add_text(p: *mut CanvasPage, surface: *mut Widget, b: *const CanvasBlock, on_change: CanvasItemNotify)
+unsafe fn add_text(p: *mut CanvasPage, surface: *mut Widget, b: &CanvasBlock, on_change: CanvasItemNotify)
                    -> *mut CanvasItem {
     let view = gtk::gtk_text_view_new();
     gtk::gtk_widget_add_css_class(view, c"canvas-text".as_ptr());
     gtk::gtk_text_view_set_wrap_mode(view.cast(), gtk::GTK_WRAP_WORD_CHAR);
     gtk::gtk_text_view_set_accepts_tab(view.cast(), FALSE);
-    set_view_centered(view, (*b).centered);
+    set_view_centered(view, b.centered as Gboolean);
     let it = item_base_new(p, surface, CANVAS_BLOCK_TEXT, view);
     set_notify(it, on_change);
     (*it).buffer = gtk::gtk_text_view_get_buffer(view.cast());
-    (*it).x = (*b).x;
-    (*it).y = (*b).y;
-    (*it).w = (*b).w.max(MIN_TEXT_WIDTH);
+    (*it).x = b.x;
+    (*it).y = b.y;
+    (*it).w = b.w.max(MIN_TEXT_WIDTH);
     canvas_text_ensure_tags(&*gtk4::glib::translate::from_glib_borrow::<_, gtk4::TextBuffer>((*it).buffer));
 
-    let valid = gl::g_utf8_make_valid(if (*b).text.is_null() { c"".as_ptr() } else { (*b).text }, -1);
-    gtk::gtk_text_buffer_set_text((*it).buffer, valid, -1);
-    gl::g_free(valid.cast());
-    let runs = (*b).runs;
-    if !runs.is_null() {
-        for i in 0..(*runs).len {
-            let r = index::<CanvasRun>(runs, i);
-            canvas_text_apply_styles(&*gtk4::glib::translate::from_glib_borrow::<_, gtk4::TextBuffer>((*it).buffer), (*r).start, (*r).end, (*r).styles);
-        }
+    let buffer = gtk4::glib::translate::from_glib_borrow::<_, gtk4::TextBuffer>((*it).buffer);
+    buffer.set_text(&b.text);
+    for r in &b.runs {
+        canvas_text_apply_styles(&buffer, r.start, r.end, r.styles);
     }
 
     let buf = (*it).buffer.cast::<c_void>();
@@ -512,22 +499,22 @@ unsafe extern "C" fn on_img_draw(_area: *mut gtk::GtkDrawingArea, cr: *mut cairo
     gl::g_free(full.cast());
 }
 
-unsafe fn add_image(p: *mut CanvasPage, surface: *mut Widget, dir: *const c_char, b: *const CanvasBlock,
+unsafe fn add_image(p: *mut CanvasPage, surface: *mut Widget, dir: *const c_char, b: &CanvasBlock,
                     on_change: CanvasItemNotify) -> *mut CanvasItem {
     let area = gtk::gtk_drawing_area_new();
     gtk::gtk_widget_set_cursor_from_name(area, c"move".as_ptr());
     let it = item_base_new(p, surface, CANVAS_BLOCK_IMAGE, area);
     set_notify(it, on_change);
     canvas_item_set_dir(it, dir);
-    (*it).src = gl::g_strdup((*b).src);
-    (*it).crop_x = (*b).crop_x;
-    (*it).crop_y = (*b).crop_y;
-    (*it).crop_w = if (*b).crop_w > 0.0 { (*b).crop_w } else { 1.0 };
-    (*it).crop_h = if (*b).crop_h > 0.0 { (*b).crop_h } else { 1.0 };
-    (*it).x = (*b).x;
-    (*it).y = (*b).y;
-    (*it).w = (*b).w.max(MIN_IMAGE_SIZE);
-    (*it).h = (*b).h.max(MIN_IMAGE_SIZE);
+    (*it).src = crate::glib::strdup(b.src.as_bytes());
+    (*it).crop_x = b.crop_x;
+    (*it).crop_y = b.crop_y;
+    (*it).crop_w = if b.crop_w > 0.0 { b.crop_w } else { 1.0 };
+    (*it).crop_h = if b.crop_h > 0.0 { b.crop_h } else { 1.0 };
+    (*it).x = b.x;
+    (*it).y = b.y;
+    (*it).w = b.w.max(MIN_IMAGE_SIZE);
+    (*it).h = b.h.max(MIN_IMAGE_SIZE);
     (*it).aspect = (*it).w as f64 / (*it).h as f64;
     gtk::gtk_drawing_area_set_draw_func(area.cast(), Some(on_img_draw), it.cast(), None);
     canvas_item_place(it);
@@ -672,7 +659,7 @@ unsafe extern "C" fn on_label_map(view: *mut Widget, _data: *mut c_void) {
 }
 
 /// The label of a shape, centred over it (shown once it has text)
-unsafe fn add_label(it: *mut CanvasItem, text: *const c_char) {
+unsafe fn add_label(it: *mut CanvasItem, text: &str) {
     let view = gtk::gtk_text_view_new();
     gtk::gtk_widget_add_css_class(view, c"canvas-shape-label".as_ptr());
     gtk::gtk_text_view_set_wrap_mode(view.cast(), gtk::GTK_WRAP_WORD_CHAR);
@@ -684,10 +671,8 @@ unsafe fn add_label(it: *mut CanvasItem, text: *const c_char) {
     gtk::gtk_widget_set_margin_end(view, 8);
     gtk::gtk_widget_set_can_target(view, FALSE);
     let buf = gtk::gtk_text_view_get_buffer(view.cast());
-    let valid = gl::g_utf8_make_valid(if text.is_null() { c"".as_ptr() } else { text }, -1);
-    gtk::gtk_text_buffer_set_text(buf, valid, -1);
-    gtk::gtk_widget_set_visible(view, (*valid != 0) as Gboolean);
-    gl::g_free(valid.cast());
+    gtk4::glib::translate::from_glib_borrow::<_, gtk4::TextBuffer>(buf).set_text(text);
+    gtk::gtk_widget_set_visible(view, (!text.is_empty()) as Gboolean);
     type Changed = unsafe extern "C" fn(*mut Buffer, *mut c_void);
     connect(buf.cast(), c"changed", on_buffer_changed as Changed, it.cast());
     type Map = unsafe extern "C" fn(*mut Widget, *mut c_void);
@@ -702,36 +687,36 @@ unsafe fn add_label(it: *mut CanvasItem, text: *const c_char) {
     (*it).label = view;
 }
 
-unsafe fn add_shape(p: *mut CanvasPage, surface: *mut Widget, b: *const CanvasBlock, on_change: CanvasItemNotify)
+unsafe fn add_shape(p: *mut CanvasPage, surface: *mut Widget, b: &CanvasBlock, on_change: CanvasItemNotify)
                     -> *mut CanvasItem {
     let area = gtk::gtk_drawing_area_new();
     gtk::gtk_widget_set_cursor_from_name(area, c"move".as_ptr());
     let it = item_base_new(p, surface, CANVAS_BLOCK_SHAPE, area);
     set_notify(it, on_change);
-    (*it).shape_type = (*b).shape_type;
-    (*it).stroke_color = gl::g_strdup(if (*b).stroke_color.is_null() { c"fg".as_ptr() } else { (*b).stroke_color });
-    (*it).fill_style = (*b).fill_style;
-    (*it).stroke_width = if (*b).stroke_width > 0 { (*b).stroke_width } else { 2 };
-    (*it).rough = (*b).rough;
-    let pts = (*b).points;
-    if !pts.is_null() {
-        (*it).points = gl::g_array_sized_new(FALSE, FALSE, std::mem::size_of::<[f64; 2]>() as c_uint, (*pts).len)
-            .cast();
-        gl::g_array_append_vals((*it).points.cast(), (*pts).data.cast(), (*pts).len);
+    (*it).shape_type = b.shape_type;
+    let color = if b.stroke_color.is_empty() { "fg" } else { b.stroke_color.as_str() };
+    (*it).stroke_color = crate::glib::strdup(color.as_bytes());
+    (*it).fill_style = b.fill_style;
+    (*it).stroke_width = if b.stroke_width > 0 { b.stroke_width } else { 2 };
+    (*it).rough = b.rough as Gboolean;
+    let n = b.points.len() as c_uint;
+    (*it).points = gl::g_array_sized_new(FALSE, FALSE, std::mem::size_of::<[f64; 2]>() as c_uint, n).cast();
+    if n > 0 {
+        gl::g_array_append_vals((*it).points.cast(), b.points.as_ptr().cast(), n);
     }
-    (*it).x = (*b).x;
-    (*it).y = (*b).y;
-    (*it).w = (*b).w.max(MIN_SHAPE_SIZE);
-    (*it).h = (*b).h.max(MIN_SHAPE_SIZE);
+    (*it).x = b.x;
+    (*it).y = b.y;
+    (*it).w = b.w.max(MIN_SHAPE_SIZE);
+    (*it).h = b.h.max(MIN_SHAPE_SIZE);
     (*it).aspect = (*it).w as f64 / (*it).h as f64;
     if canvas_item_rotatable(it) != 0 {
-        (*it).angle = canvas_doc_angle((*b).angle);
+        (*it).angle = canvas_doc_angle(b.angle);
     }
     gtk::gtk_drawing_area_set_draw_func(area.cast(), Some(on_shape_draw), it.cast(), None);
     if is_line(it) {
         make_line(it);
-    } else if (*b).shape_type != CANVAS_SHAPE_FREEHAND {
-        add_label(it, (*b).text);
+    } else if b.shape_type != CANVAS_SHAPE_FREEHAND {
+        add_label(it, &b.text);
     }
     canvas_item_place(it);
     it
@@ -743,38 +728,23 @@ unsafe extern "C" fn on_tbl_change(_b: *mut CanvasBlock, user_data: *mut c_void)
     trigger_notify(it);
 }
 
-unsafe fn add_table(p: *mut CanvasPage, surface: *mut Widget, b: *const CanvasBlock, on_change: CanvasItemNotify)
+unsafe fn add_table(p: *mut CanvasPage, surface: *mut Widget, b: &CanvasBlock, on_change: CanvasItemNotify)
                     -> *mut CanvasItem {
     let it = item_base_new(p, surface, CANVAS_BLOCK_TABLE, null_mut());
     set_notify(it, on_change);
-    let tb = gl::g_malloc0(std::mem::size_of::<CanvasBlock>()) as *mut CanvasBlock;
+    // The table's own copy of its cells, edited by its widget
+    let tb = Box::into_raw(Box::new(CanvasBlock { kind: CANVAS_BLOCK_TABLE, table_rows: b.table_rows,
+                                                  table_cols: b.table_cols, cells: b.cells.clone(),
+                                                  col_widths: b.col_widths.clone(), ..CanvasBlock::default() }));
     (*it).table_block = tb;
-    (*tb).kind = CANVAS_BLOCK_TABLE;
-    (*tb).table_rows = (*b).table_rows;
-    (*tb).table_cols = (*b).table_cols;
-    (*tb).cells = gl::g_ptr_array_new_with_free_func(Some(gl::g_free)).cast();
-    let cells = (*b).cells;
-    if !cells.is_null() {
-        for i in 0..(*cells).len {
-            gl::g_ptr_array_add((*tb).cells.cast(), gl::g_strdup(ptr_index::<c_char>(cells, i)).cast());
-        }
-    }
-    (*tb).col_widths = gl::g_array_new(FALSE, TRUE, std::mem::size_of::<c_int>() as c_uint).cast();
-    let widths = (*b).col_widths;
-    if !widths.is_null() {
-        for i in 0..(*widths).len {
-            let cw = *index::<c_int>(widths, i);
-            gl::g_array_append_vals((*tb).col_widths.cast(), (&cw as *const c_int).cast(), 1);
-        }
-    }
     let tbl = canvas_table_widget_new(tb, Some(on_tbl_change), it.cast());
     (*it).content = tbl;
     // Under the resize corner, like the content of the other blocks
     gtk::gtk_overlay_set_child(gtk::gtk_widget_get_last_child((*it).frame).cast(), tbl);
-    (*it).x = (*b).x;
-    (*it).y = (*b).y;
-    (*it).w = (*b).w.max(80);
-    (*it).h = (*b).h.max(40);
+    (*it).x = b.x;
+    (*it).y = b.y;
+    (*it).w = b.w.max(80);
+    (*it).h = b.h.max(40);
     canvas_item_place(it);
     it
 }
@@ -783,13 +753,13 @@ unsafe fn add_table(p: *mut CanvasPage, surface: *mut Widget, b: *const CanvasBl
 /// `p` NULL or the page, `surface` NULL or a GtkFixed, `dir` NULL or a C
 /// string, `b` NULL or a block.
 pub unsafe extern "C" fn canvas_item_add(p: *mut CanvasPage, surface: *mut Widget, dir: *const c_char,
-                                         b: *const CanvasBlock, on_change: CanvasItemNotify, _loading: Gboolean)
+                                         b: &CanvasBlock, on_change: CanvasItemNotify, _loading: Gboolean)
                                          -> *mut CanvasItem {
     adopt();
-    if b.is_null() || surface.is_null() {
+    if surface.is_null() {
         return null_mut();
     }
-    let it = match (*b).kind {
+    let it = match b.kind {
         CANVAS_BLOCK_TEXT => add_text(p, surface, b, on_change),
         CANVAS_BLOCK_IMAGE => add_image(p, surface, dir, b, on_change),
         CANVAS_BLOCK_SHAPE => add_shape(p, surface, b, on_change),
@@ -797,91 +767,90 @@ pub unsafe extern "C" fn canvas_item_add(p: *mut CanvasPage, surface: *mut Widge
         _ => return null_mut(),
     };
     if !it.is_null() {
-        (*it).id = (*b).id;
-        (*it).start_id = (*b).start_id;
-        (*it).end_id = (*b).end_id;
-        (*it).group = (*b).group;
-        canvas_item_set_locked(it, (*b).locked);
+        (*it).id = b.id;
+        (*it).start_id = b.start_id;
+        (*it).end_id = b.end_id;
+        (*it).group = b.group;
+        canvas_item_set_locked(it, b.locked as Gboolean);
     }
     it
 }
 
 /// The block of it, added to doc
-unsafe fn item_to_block(doc: *mut CanvasDoc, it: *const CanvasItem) -> *mut CanvasBlock {
+unsafe fn item_to_block(doc: &mut CanvasDoc, it: *const CanvasItem) -> &mut CanvasBlock {
     if (*it).kind == CANVAS_BLOCK_IMAGE {
-        let b = canvas_doc_add_image(doc, (*it).x, (*it).y, (*it).w, (*it).h, (*it).src);
-        (*b).crop_x = (*it).crop_x;
-        (*b).crop_y = (*it).crop_y;
-        (*b).crop_w = (*it).crop_w;
-        (*b).crop_h = (*it).crop_h;
+        let b = doc.add_image((*it).x, (*it).y, (*it).w, (*it).h, &c_text((*it).src));
+        b.crop_x = (*it).crop_x;
+        b.crop_y = (*it).crop_y;
+        b.crop_w = (*it).crop_w;
+        b.crop_h = (*it).crop_h;
         return b;
     }
     if (*it).kind == CANVAS_BLOCK_SHAPE {
-        let b = canvas_doc_add_shape(doc, (*it).x, (*it).y, (*it).w, (*it).h, (*it).shape_type);
-        gl::g_free((*b).stroke_color.cast());
-        (*b).stroke_color = gl::g_strdup((*it).stroke_color);
-        (*b).fill_style = (*it).fill_style;
-        (*b).stroke_width = (*it).stroke_width;
-        (*b).rough = (*it).rough;
-        (*b).angle = if canvas_item_rotatable(it) != 0 { (*it).angle } else { 0.0 };
+        let label = canvas_item_label_text(it);
+        let rotatable = canvas_item_rotatable(it) != 0;
+        let b = doc.add_shape((*it).x, (*it).y, (*it).w, (*it).h, (*it).shape_type);
+        b.stroke_color = c_text((*it).stroke_color);
+        b.fill_style = (*it).fill_style;
+        b.stroke_width = (*it).stroke_width;
+        b.rough = (*it).rough != 0;
+        b.angle = if rotatable { (*it).angle } else { 0.0 };
         if !(*it).points.is_null() {
-            gl::g_array_append_vals((*b).points.cast(), (*(*it).points).data.cast(), (*(*it).points).len);
+            b.points = crate::glib::array_items((*it).points.cast()).to_vec();
         }
-        (*b).text = canvas_item_label_text(it);
+        b.text = c_text(label);
+        gl::g_free(label.cast());
         return b;
     }
     let tb = (*it).table_block;
     if (*it).kind == CANVAS_BLOCK_TABLE && !tb.is_null() {
-        let b = canvas_doc_add_table(doc, (*it).x, (*it).y, (*tb).table_rows, (*tb).table_cols);
-        (*b).w = (*it).w;
-        (*b).h = (*it).h;
-        for r in 0..(*b).table_rows {
-            for col in 0..(*b).table_cols {
-                canvas_table_set_cell(b, r, col, canvas_table_get_cell(tb, r, col));
+        let tb = &*tb;
+        let b = doc.add_table((*it).x, (*it).y, tb.table_rows, tb.table_cols);
+        b.w = (*it).w;
+        b.h = (*it).h;
+        for r in 0..b.table_rows {
+            for col in 0..b.table_cols {
+                b.set_cell(r, col, tb.cell(r, col));
             }
         }
-        for col in 0..(*b).table_cols {
-            canvas_table_set_col_width(b, col, canvas_table_get_col_width(tb, col));
+        for col in 0..b.table_cols {
+            b.set_col_width(col, tb.col_width(col));
         }
         return b;
     }
-    let mut s: Iter = std::mem::zeroed();
-    let mut e: Iter = std::mem::zeroed();
-    gtk::gtk_text_buffer_get_bounds((*it).buffer, &mut s, &mut e);
-    let text = gtk::gtk_text_buffer_get_text((*it).buffer, &s, &e, TRUE);
-    let b = canvas_doc_add_text(doc, (*it).x, (*it).y, (*it).w, text);
-    gl::g_free(text.cast());
-    (*b).centered = canvas_item_centered(it);
+    let buffer = gtk4::glib::translate::from_glib_borrow::<_, gtk4::TextBuffer>((*it).buffer);
+    let (s, e) = buffer.bounds();
+    let centered = canvas_item_centered(it) != 0;
+    let b = doc.add_text((*it).x, (*it).y, (*it).w, &buffer.text(&s, &e, true));
+    b.centered = centered;
     let mut i = s;
-    while gtk::gtk_text_iter_is_end(&i) == 0 {
+    while !i.is_end() {
         let mut next = i;
-        gtk::gtk_text_iter_forward_to_tag_toggle(&mut next, null_mut());
-        canvas_block_add_run(b, gtk::gtk_text_iter_get_offset(&i), gtk::gtk_text_iter_get_offset(&next),
-                             canvas_text_styles_at(&*gtk4::glib::translate::from_glib_borrow::<_, gtk4::TextBuffer>((*it).buffer),
-                                                   &gtk4::glib::translate::from_glib_none(&i as *const Iter)));
+        next.forward_to_tag_toggle(None::<&gtk4::TextTag>);
+        b.add_run(i.offset(), next.offset(), canvas_text_styles_at(&buffer, &i));
         i = next;
     }
     b
 }
 
-/// The document of the blocks on surface, in drawing order (free it)
+/// The document of the blocks on surface, in drawing order
 ///
 /// # Safety
 /// `surface` a widget.
-pub unsafe extern "C" fn canvas_items_to_doc(surface: *mut Widget) -> *mut CanvasDoc {
-    let doc = canvas_doc_new();
+pub unsafe fn canvas_items_to_doc(surface: *mut Widget) -> CanvasDoc {
+    let mut doc = CanvasDoc::new();
     let mut c = gtk::gtk_widget_get_first_child(surface);
     while !c.is_null() {
         let it = canvas_item_of(c);
         if !it.is_null() {
-            let b = item_to_block(doc, it);
+            let b = item_to_block(&mut doc, it);
             if (*it).id > 0 {
-                (*b).id = (*it).id;
+                b.id = (*it).id;
             }
-            (*b).start_id = (*it).start_id;
-            (*b).end_id = (*it).end_id;
-            (*b).locked = (*it).locked;
-            (*b).group = (*it).group;
+            b.start_id = (*it).start_id;
+            b.end_id = (*it).end_id;
+            b.locked = (*it).locked != 0;
+            b.group = (*it).group;
         }
         c = gtk::gtk_widget_get_next_sibling(c);
     }

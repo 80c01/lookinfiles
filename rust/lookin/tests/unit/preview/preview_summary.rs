@@ -2,7 +2,7 @@
 //! folders and the notes trash, and their column alignment.
 
 use crate::support::{cstr, Suite};
-use lookin::canvas::canvas_doc::{canvas_doc_add_image, canvas_doc_create, canvas_doc_free, canvas_doc_load, canvas_doc_save};
+use lookin::canvas::canvas_doc::{canvas_doc_create, CanvasDoc};
 use lookin::core::containers::Container;
 use lookin::core::disk_volumes::DiskVolume;
 use lookin::core::remote_disks::Disk;
@@ -312,9 +312,7 @@ fn lines() {
 fn canvas() {
     let tmp = crate::support::tmp_dir("summary-XXXXXX").to_str().unwrap().to_owned();
     let dir = Path::new(&tmp).join("Board.canvas").to_str().unwrap().to_owned();
-    let d = cstr(&dir);
-    // SAFETY: C strings
-    assert!(unsafe { canvas_doc_create(d.as_ptr(), c"Board".as_ptr(), null_mut()) } != 0);
+    assert!(canvas_doc_create(Path::new(&dir), Some("Board")).is_ok());
     let root = new_root();
     let nb = add_row(root, "notebook", "General", &tmp, "");
     let note = add_row(nb, "note", "Board", &dir, "canvas");
@@ -322,13 +320,9 @@ fn canvas() {
     assert!(s.contains("Canvas: Board\n"));
     assert!(s.contains("Text boxes:"));
     assert!(s.contains("# Board\n"));
-    // SAFETY: the canvas made above, loaded, changed, saved and freed
-    unsafe {
-        let doc = canvas_doc_load(d.as_ptr(), null_mut());
-        canvas_doc_add_image(doc, 10, 10, 100, 100, c"media/0001.png".as_ptr());
-        canvas_doc_save(doc, d.as_ptr(), null_mut());
-        canvas_doc_free(doc);
-    }
+    let mut doc = CanvasDoc::load(Path::new(&dir)).unwrap();
+    doc.add_image(10, 10, 100, 100, "media/0001.png");
+    doc.save(Path::new(&dir)).unwrap();
     let s = summary_container(note).unwrap();
     assert!(s.contains("Pictures:"));
     assert!(s.contains("![](media/0001.png)"));

@@ -9,6 +9,18 @@ use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::null_mut;
 
+/// # Safety
+/// `p` NULL or a C string.
+unsafe fn c_path(p: *const c_char) -> std::path::PathBuf {
+    crate::glib::path_from_bytes(crate::glib::cstr(p).unwrap_or_default())
+}
+
+/// # Safety
+/// `p` NULL or a C string.
+unsafe fn c_text(p: *const c_char) -> String {
+    String::from_utf8_lossy(crate::glib::cstr(p).unwrap_or_default()).into_owned()
+}
+
 type Gboolean = gl::gboolean;
 
 /// typedef void (*CanvasNewPictureFunc)(CanvasPage*, const gchar* src, x, y, w, h)
@@ -52,7 +64,8 @@ unsafe fn add_typed_file(file: *mut gio::GFile, type_: *const c_char, dir: *cons
     }
     let base = gio::g_file_get_basename(file);
     let dot = libc::strrchr(base, b'.' as c_int);
-    let src = canvas_doc_new_media_path(dir, if dot.is_null() { c"png".as_ptr() } else { dot.add(1) });
+    let ext = if dot.is_null() { "png".to_string() } else { c_text(dot.add(1)) };
+    let src = crate::glib::strdup(canvas_doc_new_media_path(&c_path(dir), &ext).as_bytes());
     let full = gl::g_build_filename(dir, src, std::ptr::null::<c_char>());
     let media = gl::g_path_get_dirname(full);
     gl::g_mkdir_with_parents(media, 0o755);
@@ -103,7 +116,7 @@ pub unsafe extern "C" fn canvas_media_save_texture(texture: *mut gdk::GdkTexture
     if texture.is_null() || dir.is_null() {
         return null_mut();
     }
-    let mut src = canvas_doc_new_media_path(dir, c"png".as_ptr());
+    let mut src = crate::glib::strdup(canvas_doc_new_media_path(&c_path(dir), "png").as_bytes());
     let full = gl::g_build_filename(dir, src, std::ptr::null::<c_char>());
     let media = gl::g_path_get_dirname(full);
     gl::g_mkdir_with_parents(media, 0o755);

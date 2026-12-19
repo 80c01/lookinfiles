@@ -115,25 +115,24 @@ fn assert_selected(t: &PageTest, want: &str) {
 /// 4 and 5: grouped shapes, 6: a picture
 fn open_page() -> PageTest {
     // SAFETY: a new document and its blocks
-    let t = unsafe {
-        let doc = canvas_doc_new();
-        canvas_doc_add_shape(doc, 100, 100, 80, 60, CANVAS_SHAPE_RECT);
-        canvas_doc_add_shape(doc, 300, 100, 60, 60, CANVAS_SHAPE_ELLIPSE);
-        canvas_doc_add_text(doc, 100, 300, 200, c"Hello".as_ptr());
-        let locked = canvas_doc_add_shape(doc, 500, 300, 50, 50, CANVAS_SHAPE_RECT);
-        (*locked).locked = 1;
-        (*canvas_doc_add_shape(doc, 600, 100, 40, 40, CANVAS_SHAPE_DIAMOND)).group = 3;
-        (*canvas_doc_add_shape(doc, 700, 100, 40, 40, CANVAS_SHAPE_DIAMOND)).group = 3;
-        canvas_doc_add_image(doc, 50, 500, 60, 40, c"media/0001.png".as_ptr());
+    let t = {
+        let mut doc = CanvasDoc::new();
+        doc.add_shape(100, 100, 80, 60, CANVAS_SHAPE_RECT);
+        doc.add_shape(300, 100, 60, 60, CANVAS_SHAPE_ELLIPSE);
+        doc.add_text(100, 300, 200, "Hello");
+        doc.add_shape(500, 300, 50, 50, CANVAS_SHAPE_RECT).locked = true;
+        (*doc.add_shape(600, 100, 40, 40, CANVAS_SHAPE_DIAMOND)).group = 3;
+        (*doc.add_shape(700, 100, 40, 40, CANVAS_SHAPE_DIAMOND)).group = 3;
+        doc.add_image(50, 500, 60, 40, "media/0001.png");
         page_test_open(doc)
     };
     page_test_png(&t.dir.join("media").join("0001.png"), 6, 4, 0xff0000ff);
     t
 }
 
-fn block<'a>(doc: *mut CanvasDoc, i: usize) -> &'a CanvasBlock {
-    // SAFETY: the document's blocks, alive until it is freed
-    unsafe { &*ptr_array_items::<CanvasBlock>((*doc).blocks)[i] }
+fn block(doc: &CanvasDoc, i: usize) -> &CanvasBlock {
+    assert!(i < doc.blocks.len());
+    &doc.blocks[i]
 }
 
 fn new_free() {
@@ -350,9 +349,8 @@ fn changes() {
         assert_ne!((*p).save_source, 0);
         page_test_run(1000);
         assert_eq!((*p).dirty, 0);
-        let saved = canvas_doc_load(dir_c.as_ptr(), null_mut());
-        assert_eq!(block(saved, 0).x, 110);
-        canvas_doc_free(saved);
+        let saved = CanvasDoc::load(&t.dir).unwrap();
+        assert_eq!(block(&saved, 0).x, 110);
         // Moved at the page edge: kept together
         canvas_page_select_toggle(p, item(&t, 1));
         canvas_page_move_selected(p, -200, 0);
@@ -437,44 +435,42 @@ fn blocks() {
         canvas_item_select(item(&t, 2));
         canvas_page_select_toggle(p, item(&t, 0));
         let doc = canvas_page_selected_doc(p);
-        assert_eq!((*(*doc).blocks).len, 2);
-        assert_eq!(block(doc, 0).kind, CANVAS_BLOCK_SHAPE);
-        assert_eq!(block(doc, 1).kind, CANVAS_BLOCK_TEXT);
+        assert_eq!(doc.blocks.len(), 2);
+        assert_eq!(block(&doc, 0).kind, CANVAS_BLOCK_SHAPE);
+        assert_eq!(block(&doc, 1).kind, CANVAS_BLOCK_TEXT);
         // Copies: new ids, offset, kept on the page, selected
         let top = (*item(&t, 6)).id;
-        assert_eq!(canvas_page_add_copies(p, doc, -150, 10, dir_c.as_ptr()), 2);
-        canvas_doc_free(doc);
+        assert_eq!(canvas_page_add_copies(p, &doc, -150, 10, dir_c.as_ptr()), 2);
         assert_eq!(n_items(&t), 9);
         assert_eq!((*item(&t, 7)).x, 0);
         assert_eq!((*item(&t, 7)).y, 110);
         assert_eq!((*item(&t, 7)).id, top + 1);
         assert_eq!((*item(&t, 8)).id, top + 2);
         assert_selected(&t, "7 8");
-        assert_eq!(canvas_page_add_copies(p, null_mut(), 0, 0, null()), 0);
+        assert_eq!(canvas_page_add_copies(p, &CanvasDoc::new(), 0, 0, null()), 0);
         // From another note: its picture copied over; a line bound to a
         // block copied with it stays bound, else lets go; a group a new
         // number
         let other = t.base.join("other");
         page_test_png(&other.join("media").join("0001.png"), 4, 4, 0x00ff00ff);
         let other_c = cstr(other.to_str().unwrap());
-        let doc = canvas_doc_new();
-        let img = canvas_doc_add_image(doc, 10, 10, 30, 30, c"media/0001.png".as_ptr());
+        let mut doc = CanvasDoc::new();
+        let img = doc.add_image(10, 10, 30, 30, "media/0001.png");
         (*img).id = 50;
         (*img).group = 3;
-        let sh = canvas_doc_add_shape(doc, 60, 10, 30, 30, CANVAS_SHAPE_RECT);
+        let sh = doc.add_shape(60, 10, 30, 30, CANVAS_SHAPE_RECT);
         (*sh).id = 51;
         (*sh).group = 3;
-        let line = canvas_doc_add_shape(doc, 10, 60, 100, 100, CANVAS_SHAPE_ARROW);
+        let line = doc.add_shape(10, 60, 100, 100, CANVAS_SHAPE_ARROW);
         (*line).id = 52;
         (*line).start_id = 50;
         (*line).end_id = 77;
         let pts = [CanvasPoint { x: 10.0, y: 10.0 }, CanvasPoint { x: 90.0, y: 90.0 }];
-        glib::ffi::g_array_append_vals((*line).points.cast(), pts.as_ptr().cast(), 2);
-        canvas_doc_add_image(doc, 10, 10, 30, 30, c"media/0404.png".as_ptr()); // missing: skipped
+        line.points.extend_from_slice(&pts[..2]);
+        doc.add_image(10, 10, 30, 30, "media/0404.png"); // missing: skipped
         glib::ffi::g_test_expect_message(null(), glib::ffi::G_LOG_LEVEL_WARNING, c"canvas: cannot copy the picture*".as_ptr());
-        assert_eq!(canvas_page_add_copies(p, doc, 0, 0, other_c.as_ptr()), 3);
+        assert_eq!(canvas_page_add_copies(p, &doc, 0, 0, other_c.as_ptr()), 3);
         glib::ffi::g_test_assert_expected_messages_internal(null(), c"canvas_page.rs".as_ptr(), line!() as i32, null());
-        canvas_doc_free(doc);
         let ci = item(&t, 9);
         assert_ne!(borrowed((*ci).src), Some("media/0001.png"));
         assert!(t.dir.join(borrowed((*ci).src).unwrap()).is_file());
@@ -492,12 +488,11 @@ fn blocks() {
         canvas_page_undo(p, 0);
         assert_eq!(n_items(&t), 12);
         // Two groups copied: a new number each
-        let doc = canvas_doc_new();
+        let mut doc = CanvasDoc::new();
         for i in 0..4 {
-            (*canvas_doc_add_shape(doc, 10 + 50 * i, 10, 30, 30, CANVAS_SHAPE_RECT)).group = 1 + i / 2;
+            (*doc.add_shape(10 + 50 * i, 10, 30, 30, CANVAS_SHAPE_RECT)).group = 1 + i / 2;
         }
-        assert_eq!(canvas_page_add_copies(p, doc, 0, 0, null()), 4);
-        canvas_doc_free(doc);
+        assert_eq!(canvas_page_add_copies(p, &doc, 0, 0, null()), 4);
         assert_eq!((*item(&t, 12)).group, 5);
         assert_eq!((*item(&t, 13)).group, 5);
         assert_eq!((*item(&t, 14)).group, 6);
@@ -602,10 +597,9 @@ fn new_blocks() {
         assert_eq!((*it).kind, CANVAS_BLOCK_TABLE);
         assert_eq!(focus(&t), (*it).frame);
         let doc = page_test_doc(&t);
-        let tb = block(doc, (*(*doc).blocks).len as usize - 1);
+        let tb = block(&doc, doc.blocks.len() - 1);
         assert_eq!(tb.table_rows, 2);
         assert_eq!(tb.table_cols, 4);
-        canvas_doc_free(doc);
         // A picture: scaled down to 640 wide; none of no size
         let src: *const c_char = c"media/0001.png".as_ptr();
         let it = canvas_page_new_picture(p, src, 5, 6, 1280, 400);

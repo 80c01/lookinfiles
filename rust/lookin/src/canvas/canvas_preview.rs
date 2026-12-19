@@ -4,7 +4,7 @@
 //! drag moves the view. Shown as the "canvas" page of the preview stack.
 
 use crate::canvas::canvas_bind::canvas_bind_follow;
-use crate::canvas::canvas_doc::{canvas_doc_free, canvas_doc_load, CanvasBlock};
+use crate::canvas::canvas_doc::CanvasDoc;
 use crate::canvas::canvas_geometry::CanvasRect;
 use crate::canvas::canvas_item::{canvas_item_add, canvas_item_bounds};
 use crate::canvas::canvas_page_private::*;
@@ -14,7 +14,6 @@ use crate::core::app_types::AppData;
 use crate::glib::Gboolean;
 use crate::gtk_glue::adopt;
 use gtk4::ffi as gtk;
-use gtk4::glib::ffi as gl;
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::null_mut;
 
@@ -52,16 +51,10 @@ pub unsafe extern "C" fn canvas_preview_show(app: *mut AppData, dir: *const c_ch
     if app.is_null() || (*app).preview_stack.is_null() || dir.is_null() {
         return FALSE;
     }
-    let mut error: *mut gl::GError = null_mut();
-    let doc = canvas_doc_load(dir, std::ptr::addr_of_mut!(error).cast());
-    if !error.is_null() {
-        gl::g_error_free(error);
-    }
-    if doc.is_null() {
+    let Ok(doc) = CanvasDoc::load(&c_path(dir)) else {
         return FALSE;
-    }
-    if (*(*doc).blocks).len == 0 {
-        canvas_doc_free(doc);
+    };
+    if doc.blocks.is_empty() {
         return FALSE;
     }
 
@@ -71,8 +64,8 @@ pub unsafe extern "C" fn canvas_preview_show(app: *mut AppData, dir: *const c_ch
     gtk::gtk_widget_set_hexpand(surface, TRUE);
     gtk::gtk_widget_set_vexpand(surface, TRUE);
     let (mut w, mut h) = (0, 0);
-    for i in 0..(*(*doc).blocks).len {
-        let it = canvas_item_add(null_mut(), surface, dir, ptr_index::<CanvasBlock>((*doc).blocks, i), None, TRUE);
+    for b in &doc.blocks {
+        let it = canvas_item_add(null_mut(), surface, dir, b, None, TRUE);
         if it.is_null() {
             continue;
         }
@@ -104,6 +97,5 @@ pub unsafe extern "C" fn canvas_preview_show(app: *mut AppData, dir: *const c_ch
         gtk::gtk_stack_remove(stack, old);
     }
     gtk::gtk_stack_page_set_name(gtk::gtk_stack_get_page(stack, page), STACK_NAME.as_ptr());
-    canvas_doc_free(doc);
     TRUE
 }

@@ -8,7 +8,7 @@ use super::app::app_new;
 use super::{borrowed, cstr, iterate, tmp_dir};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
-use lookin::canvas::canvas_doc::{canvas_doc_free, canvas_doc_save, CanvasDoc};
+use lookin::canvas::canvas_doc::CanvasDoc;
 use lookin::canvas::canvas_item::{canvas_item_of, canvas_items_to_doc};
 use lookin::canvas::canvas_page_private::{CanvasItem, CanvasPage, CANVAS_PAGE_KEY};
 use lookin::canvas::canvas_view::canvas_view_open;
@@ -59,16 +59,15 @@ pub fn page_test_has_monitor(t: &PageTest) -> bool {
     }
 }
 
-/// The note of doc (freed) in a temporary folder, opened and shown
-pub fn page_test_open(doc: *mut CanvasDoc) -> PageTest {
+/// The note of doc in a temporary folder, opened and shown
+pub fn page_test_open(doc: CanvasDoc) -> PageTest {
     let base = tmp_dir("canvas-test-XXXXXX");
     let dir = base.join("note");
     std::fs::create_dir_all(&dir).unwrap();
     let d = cstr(dir.to_str().unwrap());
-    // SAFETY: doc is a document handed over; GTK started
+    doc.save(&dir).expect("saved");
+    // SAFETY: GTK started
     unsafe {
-        assert!(canvas_doc_save(doc, d.as_ptr(), null_mut()) != 0);
-        canvas_doc_free(doc);
         let app = app_new();
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 800, 600);
@@ -161,8 +160,8 @@ pub fn page_test_button(w: *mut GtkWidget, label: &str) -> *mut GtkWidget {
     null_mut()
 }
 
-/// The page's blocks as a document (free it)
-pub fn page_test_doc(t: &PageTest) -> *mut CanvasDoc {
+/// The page's blocks as a document
+pub fn page_test_doc(t: &PageTest) -> CanvasDoc {
     // SAFETY: the test's page
     unsafe { canvas_items_to_doc((*t.page).surface.cast()) }
 }

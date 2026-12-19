@@ -7,7 +7,7 @@
 use crate::support::app::spin;
 use crate::support::display::{no_display, window};
 use crate::support::widget_tree::{has_class, is_type, sink, unref};
-use crate::support::{borrowed, cstr, setenv, Suite};
+use crate::support::{borrowed, setenv, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use lookin::canvas::canvas_doc::*;
@@ -47,25 +47,22 @@ fn cell(table: *mut GtkWidget, row: i32, col: i32) -> *mut GtkWidget {
     unsafe { g::gtk_grid_get_child_at(grid_of(table).cast(), col, row) }
 }
 
-fn new_table(doc: *mut CanvasDoc, rows: i32, cols: i32) -> *mut CanvasBlock {
-    // SAFETY: a live document
-    unsafe {
-        let b = canvas_doc_add_table(doc, 0, 0, rows, cols);
-        for r in 0..rows {
-            for c in 0..cols {
-                let t = cstr(&format!("{r}.{c}"));
-                canvas_table_set_cell(b, r, c, t.as_ptr());
-            }
+/// A table block of doc, as long as doc gets no other block
+fn new_table(doc: &mut CanvasDoc, rows: i32, cols: i32) -> *mut CanvasBlock {
+    let b = doc.add_table(0, 0, rows, cols);
+    for r in 0..rows {
+        for c in 0..cols {
+            b.set_cell(r, c, &format!("{r}.{c}"));
         }
-        canvas_table_set_col_width(b, 0, 150);
-        canvas_table_set_col_width(b, 1, 45); // under the entries' minimum
-        b
     }
+    b.set_col_width(0, 150);
+    b.set_col_width(1, 45); // under the entries' minimum
+    b
 }
 
 fn get_cell(b: *mut CanvasBlock, r: i32, c: i32) -> Option<String> {
     // SAFETY: a live table block
-    unsafe { borrowed(canvas_table_get_cell(b, r, c)).map(str::to_string) }
+    Some(unsafe { (*b).cell(r, c) }.to_string())
 }
 
 fn can(t: *mut GtkWidget, action: i32) -> bool {
@@ -84,8 +81,8 @@ fn build() {
     }
     // SAFETY: GTK started; the objects live until the end of the case
     unsafe {
-        let doc = canvas_doc_new();
-        let b = new_table(doc, 2, 3);
+        let mut doc = CanvasDoc::new();
+        let b = new_table(&mut doc, 2, 3);
         let t: *mut GtkWidget = sink(canvas_table_widget_new(b, Some(on_change), null_mut()).cast());
         assert!(has_class(t, "canvas-table-box"));
         let grid = grid_of(t);
@@ -101,7 +98,7 @@ fn build() {
                 assert_eq!(has_class(e, "canvas-table-header"), r == 0);
                 let (mut w, mut h) = (0, 0);
                 g::gtk_widget_get_size_request(e, &mut w, &mut h);
-                assert_eq!(w, canvas_table_get_col_width(b, c).max(60));
+                assert_eq!(w, (*b).col_width(c).max(60));
                 assert_eq!(h, 28);
                 assert_ne!(g::gtk_widget_get_hexpand(e), 0);
             }
@@ -113,7 +110,6 @@ fn build() {
         assert_eq!(get_cell(b, 1, 2).as_deref(), Some("new"));
         assert!(CHANGES.get() >= 1);
         unref(t);
-        canvas_doc_free(doc);
     }
 }
 
@@ -131,8 +127,8 @@ fn actions() {
     }
     // SAFETY: GTK started; the objects live until the end of the case
     unsafe {
-        let doc = canvas_doc_new();
-        let b = new_table(doc, 2, 2);
+        let mut doc = CanvasDoc::new();
+        let b = new_table(&mut doc, 2, 2);
         let t: *mut GtkWidget = canvas_table_widget_new(b, Some(on_change), null_mut()).cast();
         assert!(can(t, CANVAS_TABLE_ROW_DELETE));
         assert!(can(t, CANVAS_TABLE_COL_DELETE));
@@ -181,6 +177,5 @@ fn actions() {
         assert_eq!((*b).table_rows, 2);
         g::gtk_window_destroy(win.cast());
         spin(30);
-        canvas_doc_free(doc);
     }
 }
