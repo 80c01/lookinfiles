@@ -100,23 +100,19 @@ impl Drop for Fixture {
 }
 
 fn is_active(app: *mut AppData) -> bool {
-    // SAFETY: NULL or a live AppData
-    unsafe { editor_swap_active(app) != 0 }
+    editor_swap_active(app) != 0
 }
 
 fn side(app: *mut AppData) -> i32 {
-    // SAFETY: NULL or a live AppData
-    unsafe { editor_swap_preview_side(app) }
+    editor_swap_preview_side(app)
 }
 
 fn place_(app: *mut AppData) {
-    // SAFETY: NULL or a live AppData
-    unsafe { editor_swap_place(app) };
+    editor_swap_place(app);
 }
 
 fn toggle_(app: *mut AppData) {
-    // SAFETY: NULL or a live AppData
-    unsafe { editor_swap_toggle(app) };
+    editor_swap_flip(app);
 }
 
 fn held(app: *mut AppData) -> bool {
