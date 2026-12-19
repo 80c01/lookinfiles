@@ -6,54 +6,57 @@
 //! .git/config and the global config in an editor tab
 //! (APP_EVENT_EDIT_PATH). Read on a worker thread each time the view comes
 //! on screen, and on a reload while shown.
-//!
-//! Written on the C API of GTK, as the C was.
 
-use crate::core::app_events::app_emit;
+use crate::core::app_events::{app_emit, APP_EVENT_EDIT_PATH};
 use crate::core::app_types::AppData;
-use crate::gettext::{ntr, tr, tr_static};
+use crate::gettext::{ntr, tr};
 use crate::git::git_repo_info::{git_config_level_title, git_repo_info_read, GitConfigItem, GitRepoInfo};
-use crate::theme::icons::{icon_button_new, icon_button_set_content};
-use crate::theme::theme::theme_add_css;
-use crate::widgets::focus_route::focus_route_mark_focus;
-use gtk4::ffi as gtk;
-use gtk4::gio::ffi as gio;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use gtk4::pango::ffi as pango;
-use std::cell::Cell;
-use std::ffi::{c_char, c_int, c_void, CStr};
-use std::ptr::{null, null_mut};
-use crate::core::app_events::APP_EVENT_EDIT_PATH;
+use crate::glib::{printf, Arg};
+use crate::theme::icons::{icon_button, icon_button_content};
+use crate::theme::theme::theme_add_css_str;
+use crate::widgets::focus_route::focus_route_mark_focus_on;
+use gtk4::prelude::*;
+use gtk4::{gio, glib, pango};
+use std::cell::{Cell, RefCell};
+use std::ffi::{c_int, CStr};
+use std::rc::{Rc, Weak};
 
-type Widget = gtk::GtkWidget;
-type Gboolean = glib::gboolean;
-const TRUE: Gboolean = 1;
-const FALSE: Gboolean = 0;
-
-/// Data of the view's widget: the GitRepoView, freed with it
-const REPO_VIEW_KEY: &CStr = c"lookin-git-repo-view";
-
-pub struct GitRepoView {
-    app: *mut AppData,
-    /// the view (owns this struct)
-    widget: *mut Widget,
-    /// reading, unreadable
-    status: *mut Widget,
-    /// GtkGrid
-    identity: *mut Widget,
-    remotes: *mut Widget,
-    branches: *mut Widget,
-    config: *mut Widget,
-    /// search entry over the configuration
-    filter: *mut Widget,
-    /// button opening the global config file
-    edit_global: *mut Widget,
-    /// shown, or NULL
-    info: Option<Box<GitRepoInfo>>,
-    root: *mut c_char,
-    cancellable: *mut gio::GCancellable,
+#[derive(Default)]
+struct State {
+    /// shown, or None
+    info: Option<GitRepoInfo>,
+    root: Option<Vec<u8>>,
+    cancellable: Option<gio::Cancellable>,
 }
+
+struct Inner {
+    app: *mut AppData,
+    /// the view
+    widget: gtk4::ScrolledWindow,
+    /// reading, unreadable
+    status: gtk4::Label,
+    identity: gtk4::Grid,
+    remotes: gtk4::Grid,
+    branches: gtk4::Grid,
+    config: gtk4::Grid,
+    /// search entry over the configuration
+    filter: gtk4::SearchEntry,
+    /// button opening the global config file
+    edit_global: gtk4::Button,
+    state: RefCell<State>,
+}
+
+impl Drop for Inner {
+    fn drop(&mut self) {
+        if let Some(c) = self.state.get_mut().cancellable.take() {
+            c.cancel();
+        }
+    }
+}
+
+/// The Repository view (a handle: clones share it)
+#[derive(Clone)]
+pub struct GitRepoView(Rc<Inner>);
 
 thread_local! {
     static CSS_DONE: Cell<bool> = const { Cell::new(false) };
@@ -63,454 +66,371 @@ fn ensure_css() {
     if CSS_DONE.with(|d| d.replace(true)) {
         return;
     }
-    // SAFETY: a C string
-    unsafe {
-        theme_add_css(c".git-repo { padding: 6px 14px 14px 14px; }.git-repo .git-repo-title { color: @fg_strong; font-weight: 600; margin-top: 14px; }.git-repo .git-repo-key { color: @fg_subtle; }.git-repo .git-repo-value { color: @fg_text; }.git-repo .git-repo-code { color: @fg_text; font-family: @font_code; }.git-repo .git-repo-level { color: @fg_subtle; }.git-repo .git-repo-head { color: @fg_strong; font-weight: 600; }.git-repo .git-repo-ahead { color: @git_added; }.git-repo .git-repo-behind { color: @git_modified; }.git-repo .git-repo-warn { color: @git_deleted; }.git-repo .git-repo-dim, .git-repo .git-repo-dim label { color: @fg_subtle; }.git-repo .git-repo-overridden { color: @fg_subtle; text-decoration-line: line-through; }".as_ptr());
-    }
+    theme_add_css_str(c".git-repo { padding: 6px 14px 14px 14px; }.git-repo .git-repo-title { color: @fg_strong; font-weight: 600; margin-top: 14px; }.git-repo .git-repo-key { color: @fg_subtle; }.git-repo .git-repo-value { color: @fg_text; }.git-repo .git-repo-code { color: @fg_text; font-family: @font_code; }.git-repo .git-repo-level { color: @fg_subtle; }.git-repo .git-repo-head { color: @fg_strong; font-weight: 600; }.git-repo .git-repo-ahead { color: @git_added; }.git-repo .git-repo-behind { color: @git_modified; }.git-repo .git-repo-warn { color: @git_deleted; }.git-repo .git-repo-dim, .git-repo .git-repo-dim label { color: @fg_subtle; }.git-repo .git-repo-overridden { color: @fg_subtle; text-decoration-line: line-through; }");
 }
 
-/// g_signal_connect() of a handler of any signature
-unsafe fn connect<F>(object: *mut c_void, signal: &CStr, handler: F, data: *mut c_void) {
-    let handler: unsafe extern "C" fn() = std::mem::transmute_copy(&handler);
-    gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(handler), data, None, 0);
+fn tr_text(msgid: &str) -> String {
+    tr(msgid).to_string_lossy().into_owned()
 }
 
-unsafe fn clear_grid(grid: *mut Widget) {
-    loop {
-        let child = gtk::gtk_widget_get_first_child(grid);
-        if child.is_null() {
-            break;
-        }
-        gtk::gtk_grid_remove(grid.cast(), child);
+fn lossy(s: &CStr) -> String {
+    s.to_string_lossy().into_owned()
+}
+
+fn clear_grid(grid: &gtk4::Grid) {
+    while let Some(child) = grid.first_child() {
+        grid.remove(&child);
     }
 }
 
 /// A label in grid at col, row; selectable values can be copied
-unsafe fn cell(grid: *mut Widget, text: *const c_char, css_class: Option<&CStr>, col: c_int, row: c_int,
-               selectable: bool) -> *mut Widget {
-    let label = gtk::gtk_label_new(text);
-    gtk::gtk_label_set_xalign(label.cast(), 0.0);
-    gtk::gtk_label_set_selectable(label.cast(), selectable as Gboolean);
+fn cell(grid: &gtk4::Grid, text: &str, css_class: Option<&str>, col: c_int, row: c_int, selectable: bool) -> gtk4::Label {
+    let label = gtk4::Label::new(Some(text));
+    label.set_xalign(0.0);
+    label.set_selectable(selectable);
     // Wrapped: a long setting or message never widens the preview panel (a
     // notebook is as wide as its widest page)
-    gtk::gtk_label_set_wrap(label.cast(), TRUE);
-    gtk::gtk_label_set_wrap_mode(label.cast(), pango::PANGO_WRAP_WORD_CHAR);
-    gtk::gtk_widget_set_focusable(label, FALSE); // selectable labels would take the Tab key
+    label.set_wrap(true);
+    label.set_wrap_mode(pango::WrapMode::WordChar);
+    label.set_focusable(false); // selectable labels would take the Tab key
     if let Some(css_class) = css_class {
-        gtk::gtk_widget_add_css_class(label, css_class.as_ptr());
+        label.add_css_class(css_class);
     }
-    gtk::gtk_grid_attach(grid.cast(), label, col, row, 1, 1);
+    grid.attach(&label, col, row, 1, 1);
     label
 }
 
-unsafe fn new_grid() -> *mut Widget {
-    let grid = gtk::gtk_grid_new();
-    gtk::gtk_grid_set_column_spacing(grid.cast(), 16);
-    gtk::gtk_grid_set_row_spacing(grid.cast(), 3);
+fn new_grid() -> gtk4::Grid {
+    let grid = gtk4::Grid::new();
+    grid.set_column_spacing(16);
+    grid.set_row_spacing(3);
     grid
 }
 
 /// "(Global)": where a setting comes from
-unsafe fn level_note(level: c_int) -> *mut c_char {
-    glib::g_strdup_printf(c"(%s)".as_ptr(), git_config_level_title(level).as_ptr())
+fn level_note(level: c_int) -> String {
+    format!("({})", lossy(git_config_level_title(level)))
 }
 
-unsafe fn identity_row(v: &GitRepoView, row: c_int, key: *const c_char, value: *const c_char, level: c_int) {
-    cell(v.identity, key, Some(c"git-repo-key"), 0, row, false);
-    if value.is_null() {
+fn identity_row(v: &Inner, row: c_int, key: &str, value: Option<&CStr>, level: c_int) {
+    cell(&v.identity, key, Some("git-repo-key"), 0, row, false);
+    let Some(value) = value else {
         // TRANSLATORS: an identity setting of Git (user.name, user.email) missing
-        cell(v.identity, tr_static("Not set"), Some(c"git-repo-warn"), 1, row, false);
+        cell(&v.identity, &tr_text("Not set"), Some("git-repo-warn"), 1, row, false);
         return;
-    }
-    cell(v.identity, value, Some(c"git-repo-value"), 1, row, true);
-    let note = level_note(level);
-    cell(v.identity, note, Some(c"git-repo-level"), 2, row, false);
-    glib::g_free(note.cast());
+    };
+    cell(&v.identity, &lossy(value), Some("git-repo-value"), 1, row, true);
+    cell(&v.identity, &level_note(level), Some("git-repo-level"), 2, row, false);
 }
 
-unsafe fn show_identity(v: &GitRepoView) {
-    clear_grid(v.identity);
-    let Some(info) = v.info.as_deref() else { return };
-    let opt = |s: &Option<std::ffi::CString>| s.as_ref().map_or(null(), |s| s.as_ptr());
-    identity_row(v, 0, tr_static("Name"), opt(&info.user_name), info.user_name_level);
-    identity_row(v, 1, tr_static("Email"), opt(&info.user_email), info.user_email_level);
+fn show_identity(v: &Inner, info: Option<&GitRepoInfo>) {
+    clear_grid(&v.identity);
+    let Some(info) = info else { return };
+    identity_row(v, 0, &tr_text("Name"), info.user_name.as_deref(), info.user_name_level);
+    identity_row(v, 1, &tr_text("Email"), info.user_email.as_deref(), info.user_email_level);
     if info.signs {
-        cell(v.identity, tr_static("Signing"), Some(c"git-repo-key"), 0, 2, false);
+        cell(&v.identity, &tr_text("Signing"), Some("git-repo-key"), 0, 2, false);
         let text = if let Some(key) = &info.signing_key {
             let format = tr("Commits are signed with %s");
-            glib::g_strdup_printf(format.as_ptr(), key.as_ptr())
+            String::from_utf8_lossy(&printf(&format, &[Arg::S(key.to_bytes())])).into_owned()
         } else {
-            glib::g_strdup(tr_static("Commits are signed"))
+            tr_text("Commits are signed")
         };
-        cell(v.identity, text, Some(c"git-repo-value"), 1, 2, true);
-        glib::g_free(text.cast());
+        cell(&v.identity, &text, Some("git-repo-value"), 1, 2, true);
     }
 }
 
-unsafe fn show_remotes(v: &GitRepoView) {
-    clear_grid(v.remotes);
-    let Some(info) = v.info.as_deref() else { return };
+fn show_remotes(v: &Inner, info: Option<&GitRepoInfo>) {
+    let grid = &v.remotes;
+    clear_grid(grid);
+    let Some(info) = info else { return };
     let remotes = &info.remotes;
     if remotes.is_empty() {
-        cell(v.remotes, tr_static("No remote: this repository is not pushed anywhere."), Some(c"git-repo-dim"), 0, 0,
-             false);
+        cell(grid, &tr_text("No remote: this repository is not pushed anywhere."), Some("git-repo-dim"), 0, 0, false);
         return;
     }
     let mut row = 0;
     for r in remotes {
-        cell(v.remotes, r.name.as_ptr(), Some(c"git-repo-head"), 0, row, true);
-        cell(v.remotes, r.url.as_ptr(), Some(c"git-repo-code"), 1, row, true);
+        cell(grid, &lossy(&r.name), Some("git-repo-head"), 0, row, true);
+        cell(grid, &lossy(&r.url), Some("git-repo-code"), 1, row, true);
         if let Some(push_url) = &r.push_url {
             // TRANSLATORS: the URL this remote fetches from
-            cell(v.remotes, tr_static("fetch"), Some(c"git-repo-level"), 2, row, false);
+            cell(grid, &tr_text("fetch"), Some("git-repo-level"), 2, row, false);
             row += 1;
-            cell(v.remotes, push_url.as_ptr(), Some(c"git-repo-code"), 1, row, true);
+            cell(grid, &lossy(push_url), Some("git-repo-code"), 1, row, true);
             // TRANSLATORS: the URL this remote pushes to, when it differs
-            cell(v.remotes, tr_static("push"), Some(c"git-repo-level"), 2, row, false);
+            cell(grid, &tr_text("push"), Some("git-repo-level"), 2, row, false);
         }
         row += 1;
     }
 }
 
 /// "↑3" or "↓3" with its tooltip, in bx
-unsafe fn count_label(bx: *mut Widget, arrow: &CStr, n: u32, css_class: &CStr, tip_format: std::ffi::CString) {
-    let fmt = [arrow.to_bytes(), b"%u\0"].concat();
-    let text = glib::g_strdup_printf(fmt.as_ptr() as *const c_char, n);
-    let l = gtk::gtk_label_new(text);
-    glib::g_free(text.cast());
-    gtk::gtk_widget_add_css_class(l, css_class.as_ptr());
-    let tip = glib::g_strdup_printf(tip_format.as_ptr(), n);
-    gtk::gtk_widget_set_tooltip_text(l, tip);
-    glib::g_free(tip.cast());
-    gtk::gtk_box_append(bx.cast(), l);
+fn count_label(bx: &gtk4::Box, arrow: &str, n: u32, css_class: &str, tip_format: std::ffi::CString) {
+    let l = gtk4::Label::new(Some(&format!("{arrow}{n}")));
+    l.add_css_class(css_class);
+    l.set_tooltip_text(Some(&String::from_utf8_lossy(&printf(&tip_format, &[Arg::U(n)]))));
+    bx.append(&l);
 }
 
-unsafe fn show_branches(v: &GitRepoView) {
-    clear_grid(v.branches);
-    let Some(info) = v.info.as_deref() else { return };
+fn show_branches(v: &Inner, info: Option<&GitRepoInfo>) {
+    let grid = &v.branches;
+    clear_grid(grid);
+    let Some(info) = info else { return };
     let branches = &info.branches;
     if branches.is_empty() {
-        cell(v.branches, tr_static("No branch yet: nothing is committed."), Some(c"git-repo-dim"), 0, 0, false);
+        cell(grid, &tr_text("No branch yet: nothing is committed."), Some("git-repo-dim"), 0, 0, false);
         return;
     }
     for (i, b) in branches.iter().enumerate() {
         let row = i as c_int;
         let head = b.is_head;
-        let name = cell(v.branches, b.name.as_ptr(), Some(if head { c"git-repo-head" } else { c"git-repo-value" }), 0, row, true);
+        let name = cell(grid, &lossy(&b.name), Some(if head { "git-repo-head" } else { "git-repo-value" }), 0, row, true);
         if head {
-            gtk::gtk_widget_set_tooltip_text(name, tr_static("Checked out"));
+            name.set_tooltip_text(Some(&tr_text("Checked out")));
         }
         let Some(upstream) = &b.upstream else {
-            cell(v.branches, tr_static("no upstream"), Some(c"git-repo-dim"), 1, row, false);
+            cell(grid, &tr_text("no upstream"), Some("git-repo-dim"), 1, row, false);
             continue;
         };
-        cell(v.branches, upstream.as_ptr(), Some(c"git-repo-code"), 1, row, true);
+        cell(grid, &lossy(upstream), Some("git-repo-code"), 1, row, true);
         if b.gone {
-            cell(v.branches, tr_static("upstream gone"), Some(c"git-repo-warn"), 2, row, false);
+            cell(grid, &tr_text("upstream gone"), Some("git-repo-warn"), 2, row, false);
         } else if b.ahead == 0 && b.behind == 0 {
-            cell(v.branches, tr_static("up to date"), Some(c"git-repo-dim"), 2, row, false);
+            cell(grid, &tr_text("up to date"), Some("git-repo-dim"), 2, row, false);
         } else {
-            let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 8);
+            let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
             if b.ahead > 0 {
-                count_label(bx, c"↑", b.ahead, c"git-repo-ahead",
-                            ntr("%u commit to push", "%u commits to push", b.ahead as u64));
+                count_label(&bx, "↑", b.ahead, "git-repo-ahead", ntr("%u commit to push", "%u commits to push", b.ahead as u64));
             }
             if b.behind > 0 {
-                count_label(bx, c"↓", b.behind, c"git-repo-behind",
+                count_label(&bx, "↓", b.behind, "git-repo-behind",
                             ntr("%u commit to pull", "%u commits to pull", b.behind as u64));
             }
-            gtk::gtk_grid_attach(v.branches.cast(), bx, 2, row, 1, 1);
+            grid.attach(&bx, 2, row, 1, 1);
         }
     }
 }
 
 /// item matches every word of the filter (key or value, any case)
-unsafe fn config_matches(item: &GitConfigItem, words: *mut *mut c_char) -> bool {
-    if words.is_null() {
+fn config_matches(item: &GitConfigItem, words: &[&str]) -> bool {
+    if words.is_empty() {
         return true;
     }
-    let text = glib::g_strdup_printf(c"%s %s".as_ptr(), item.key.as_ptr(), item.value.as_ptr());
-    let folded = glib::g_utf8_casefold(text, -1);
-    let mut all = true;
-    let mut w = words;
-    while !(*w).is_null() && all {
-        all = !libc::strstr(folded, *w).is_null();
-        w = w.add(1);
-    }
-    glib::g_free(folded.cast());
-    glib::g_free(text.cast());
-    all
+    let text = glib::casefold(format!("{} {}", lossy(&item.key), lossy(&item.value)));
+    words.iter().all(|w| text.contains(w))
 }
 
-unsafe fn show_config(v: &GitRepoView) {
-    clear_grid(v.config);
-    let Some(info) = v.info.as_deref() else { return };
-    let folded = glib::g_utf8_casefold(gtk::gtk_editable_get_text(v.filter.cast()), -1);
-    let mut words = glib::g_strsplit_set(glib::g_strchomp(glib::g_strchug(folded)), c" \t".as_ptr(), -1);
-    if (*words).is_null() || **words == 0 {
-        glib::g_strfreev(words);
-        words = null_mut();
-    }
+fn show_config(v: &Inner) {
+    let grid = &v.config;
+    clear_grid(grid);
+    let state = v.state.borrow();
+    let Some(info) = state.info.as_ref() else { return };
+    let folded = glib::casefold(v.filter.text());
+    let words: Vec<&str> = folded
+        .trim_matches(|c: char| c.is_ascii_whitespace() || c == '\x0b')
+        .split([' ', '\t'])
+        .filter(|w| !w.is_empty())
+        .collect();
     let mut row = 0;
     for item in &info.config {
-        if !config_matches(item, words) {
+        if !config_matches(item, &words) {
             continue;
         }
-        let look = if item.overridden { c"git-repo-overridden" } else { c"git-repo-code" };
-        let key = cell(v.config, item.key.as_ptr(), Some(look), 0, row, true);
-        let value = cell(v.config, item.value.as_ptr(), Some(look), 1, row, true);
-        gtk::gtk_widget_set_hexpand(value, TRUE);
-        cell(v.config, git_config_level_title(item.level).as_ptr(), Some(c"git-repo-level"), 2, row, false);
+        let look = if item.overridden { "git-repo-overridden" } else { "git-repo-code" };
+        let key = cell(grid, &lossy(&item.key), Some(look), 0, row, true);
+        let value = cell(grid, &lossy(&item.value), Some(look), 1, row, true);
+        value.set_hexpand(true);
+        cell(grid, &lossy(git_config_level_title(item.level)), Some("git-repo-level"), 2, row, false);
         if item.overridden {
-            let tip = tr_static("Not in effect: set again at a closer level");
-            gtk::gtk_widget_set_tooltip_text(key, tip);
-            gtk::gtk_widget_set_tooltip_text(value, tip);
+            let tip = tr_text("Not in effect: set again at a closer level");
+            key.set_tooltip_text(Some(&tip));
+            value.set_tooltip_text(Some(&tip));
         }
         row += 1;
     }
     if row == 0 {
-        cell(v.config,
-             if words.is_null() { tr_static("No setting.") } else { tr_static("No setting matches the filter.") },
-             Some(c"git-repo-dim"), 0, 0, false);
+        let text = if words.is_empty() { tr_text("No setting.") } else { tr_text("No setting matches the filter.") };
+        cell(grid, &text, Some("git-repo-dim"), 0, 0, false);
     }
-    glib::g_strfreev(words);
-    glib::g_free(folded.cast());
 }
 
-unsafe fn show_info(v: &mut GitRepoView, info: Option<Box<GitRepoInfo>>) {
-    v.info = info;
-    gtk::gtk_widget_set_visible(v.status, FALSE);
-    gtk::gtk_widget_set_sensitive(v.edit_global, v.info.as_ref().is_some_and(|i| i.global_config.is_some()) as Gboolean);
-    show_identity(v);
-    show_remotes(v);
-    show_branches(v);
+fn show_info(v: &Inner, info: Option<GitRepoInfo>) {
+    v.status.set_visible(false);
+    v.edit_global.set_sensitive(info.as_ref().is_some_and(|i| i.global_config.is_some()));
+    show_identity(v, info.as_ref());
+    show_remotes(v, info.as_ref());
+    show_branches(v, info.as_ref());
+    v.state.borrow_mut().info = info;
     show_config(v);
 }
 
-unsafe extern "C" fn on_filter_changed(_entry: *mut gtk::GtkSearchEntry, data: *mut c_void) {
-    show_config(&*(data as *const GitRepoView));
-}
-
 /// Open a config file in an editor tab, through the event bus
-unsafe fn edit_file(v: &GitRepoView, path: *const c_char) {
-    if path.is_null() {
-        return;
-    }
-    let app = &mut *v.app;
-    glib::g_free(app.edit_request_path.cast());
-    app.edit_request_path = glib::g_strdup(path);
-    app_emit(app, APP_EVENT_EDIT_PATH);
-    let app = &mut *v.app;
-    glib::g_free(app.edit_request_path.cast()); // not taken: nothing subscribed
-    app.edit_request_path = null_mut();
-}
-
-unsafe extern "C" fn on_edit_repo(_button: *mut gtk::GtkButton, data: *mut c_void) {
-    let v = &*(data as *const GitRepoView);
-    if let Some(info) = &v.info {
-        edit_file(v, info.repo_config.as_ptr());
-    }
-}
-
-unsafe extern "C" fn on_edit_global(_button: *mut gtk::GtkButton, data: *mut c_void) {
-    let v = &*(data as *const GitRepoView);
-    if let Some(info) = &v.info {
-        edit_file(v, info.global_config.as_ref().map_or(null(), |p| p.as_ptr()));
+fn edit_file(v: &Inner, path: &[u8]) {
+    // SAFETY: the application's data (AppData, step 6), alive while the
+    // window is
+    unsafe {
+        let app = &mut *v.app;
+        crate::glib::g_free(app.edit_request_path.cast());
+        app.edit_request_path = crate::glib::strdup(path);
+        app_emit(v.app, APP_EVENT_EDIT_PATH);
+        let app = &mut *v.app;
+        crate::glib::g_free(app.edit_request_path.cast()); // not taken: nothing subscribed
+        app.edit_request_path = std::ptr::null_mut();
     }
 }
 
 // --- Reading
 
-struct ReadTask {
-    root: *mut c_char,
-    info: Option<Box<GitRepoInfo>>,
-}
-
-unsafe extern "C" fn read_task_free(data: *mut c_void) {
-    let td = Box::from_raw(data as *mut ReadTask);
-    glib::g_free(td.root.cast());
-}
-
-unsafe extern "C" fn read_thread(task: *mut gio::GTask, _source: *mut gobject::GObject, data: *mut c_void,
-                                 _cancellable: *mut gio::GCancellable) {
-    let td = &mut *(data as *mut ReadTask);
-    td.info = git_repo_info_read(crate::glib::cstr(td.root).unwrap_or_default()).map(Box::new);
-    if gio::g_task_return_error_if_cancelled(task) != FALSE {
-        return;
-    }
-    gio::g_task_return_boolean(task, TRUE);
-}
-
-/// The task reaches its view through its callback data: it is cancelled
-/// before the view is freed, and a cancelled task's callback returns first
-unsafe extern "C" fn on_read_ready(_source: *mut gobject::GObject, res: *mut gio::GAsyncResult, data: *mut c_void) {
-    let task: *mut gio::GTask = res.cast();
-    if gio::g_task_propagate_boolean(task, null_mut()) == FALSE {
-        return; // cancelled: a newer read, or exit
-    }
-    let v = &mut *(data as *mut GitRepoView);
-    let td = &mut *(gio::g_task_get_task_data(task) as *mut ReadTask);
-    if td.info.is_none() {
-        show_info(v, None);
-        gtk::gtk_label_set_text(v.status.cast(), tr_static("This repository cannot be read."));
-        gtk::gtk_widget_set_visible(v.status, TRUE);
-        return;
-    }
-    let info = td.info.take();
-    show_info(v, info);
-}
-
-unsafe fn cancel_read(v: &mut GitRepoView) {
-    if !v.cancellable.is_null() {
-        gio::g_cancellable_cancel(v.cancellable);
-        gobject::g_object_unref(v.cancellable.cast());
-        v.cancellable = null_mut();
+fn cancel_read(v: &Inner) {
+    let c = v.state.borrow_mut().cancellable.take();
+    if let Some(c) = c {
+        c.cancel();
     }
 }
 
-unsafe fn start_read(v: &mut GitRepoView) {
+fn start_read(v: &Rc<Inner>) {
     cancel_read(v);
-    v.cancellable = gio::g_cancellable_new();
-    let td = Box::into_raw(Box::new(ReadTask { root: glib::g_strdup(v.root), info: None }));
-    if v.info.is_none() {
-        gtk::gtk_label_set_text(v.status.cast(), tr_static("Reading the repository…"));
-        gtk::gtk_widget_set_visible(v.status, TRUE);
+    let cancel = gio::Cancellable::new();
+    let (root, empty) = {
+        let mut s = v.state.borrow_mut();
+        s.cancellable = Some(cancel.clone());
+        (s.root.clone().unwrap_or_default(), s.info.is_none())
+    };
+    if empty {
+        v.status.set_text(&tr_text("Reading the repository…"));
+        v.status.set_visible(true);
     }
-    let task = gio::g_task_new(null_mut(), v.cancellable, Some(on_read_ready), (v as *mut GitRepoView).cast());
-    gio::g_task_set_task_data(task, td.cast(), Some(read_task_free));
-    gio::g_task_run_in_thread(task, Some(read_thread));
-    gobject::g_object_unref(task.cast());
+    let weak: Weak<Inner> = Rc::downgrade(v);
+    let job = gio::spawn_blocking(move || git_repo_info_read(&root));
+    glib::MainContext::default().spawn_local(async move {
+        let info = job.await.ok().flatten();
+        if cancel.is_cancelled() {
+            return; // cancelled: a newer read, or exit
+        }
+        let Some(v) = weak.upgrade() else { return };
+        if info.is_none() {
+            show_info(&v, None);
+            v.status.set_text(&tr_text("This repository cannot be read."));
+            v.status.set_visible(true);
+            return;
+        }
+        show_info(&v, info);
+    });
 }
 
-/// Show the repository at root (NULL: none); reload: read again even when
+/// Show the repository at root (None: none); reload: read again even when
 /// root is the one shown (.git changed)
-///
-/// # Safety
-/// `v` is NULL or a view; `root` NULL or a C string.
-pub unsafe extern "C" fn git_repo_view_set_root(v: *mut GitRepoView, root: *const c_char, reload: Gboolean) {
-    if v.is_null() {
-        return;
-    }
-    let v = &mut *v;
-    if glib::g_strcmp0(v.root, root) != 0 {
+pub fn git_repo_view_set_root(v: &GitRepoView, root: Option<&[u8]>, reload: bool) {
+    let v = &v.0;
+    let same = v.state.borrow().root.as_deref() == root;
+    if !same {
         cancel_read(v);
-        glib::g_free(v.root.cast());
-        v.root = glib::g_strdup(root);
+        v.state.borrow_mut().root = root.map(<[u8]>::to_vec);
         show_info(v, None);
-    } else if reload == FALSE {
+    } else if !reload {
         return;
     }
-    if !v.root.is_null() && gtk::gtk_widget_get_mapped(v.widget) != FALSE {
-        start_read(v);
-    }
-}
-
-/// The view comes on screen: read again (the global config is not watched)
-unsafe extern "C" fn on_view_map(_widget: *mut Widget, data: *mut c_void) {
-    let v = &mut *(data as *mut GitRepoView);
-    if !v.root.is_null() {
+    if root.is_some() && v.widget.is_mapped() {
         start_read(v);
     }
 }
 
 /// Cancel the read running (at exit)
-///
-/// # Safety
-/// `v` is NULL or a view.
-pub unsafe extern "C" fn git_repo_view_cancel(v: *mut GitRepoView) {
-    if !v.is_null() {
-        cancel_read(&mut *v);
+pub fn git_repo_view_cancel(v: &GitRepoView) {
+    cancel_read(&v.0);
+}
+
+fn section(bx: &gtk4::Box, title: &str, content: Option<&gtk4::Grid>) {
+    let label = gtk4::Label::new(Some(title));
+    label.set_xalign(0.0);
+    label.add_css_class("git-repo-title");
+    bx.append(&label);
+    if let Some(content) = content {
+        bx.append(content);
     }
 }
 
-unsafe extern "C" fn git_repo_view_free(data: *mut c_void) {
-    let mut v = Box::from_raw(data as *mut GitRepoView);
-    cancel_read(&mut v);
-    glib::g_free(v.root.cast());
-}
-
-unsafe fn section(bx: *mut Widget, title: *const c_char, content: *mut Widget) -> *mut Widget {
-    let label = gtk::gtk_label_new(title);
-    gtk::gtk_label_set_xalign(label.cast(), 0.0);
-    gtk::gtk_widget_add_css_class(label, c"git-repo-title".as_ptr());
-    gtk::gtk_box_append(bx.cast(), label);
-    if !content.is_null() {
-        gtk::gtk_box_append(bx.cast(), content);
-    }
-    label
-}
-
-/// A new view; freed with its widget
-///
-/// # Safety
-/// `app` is the application's data.
-pub unsafe extern "C" fn git_repo_view_new(app: *mut AppData) -> *mut GitRepoView {
+/// A new view; app is the application's data
+pub fn git_repo_view_new(app: *mut AppData) -> GitRepoView {
     ensure_css();
-    let v = Box::into_raw(Box::new(GitRepoView { app, widget: null_mut(), status: null_mut(), identity: null_mut(),
-                                                 remotes: null_mut(), branches: null_mut(), config: null_mut(),
-                                                 filter: null_mut(), edit_global: null_mut(), info: None,
-                                                 root: null_mut(), cancellable: null_mut() }));
-    let vp: *mut c_void = v.cast();
-    let v = &mut *v;
+    let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
+    bx.add_css_class("git-repo");
+    let status = gtk4::Label::new(None);
+    status.set_xalign(0.0);
+    status.add_css_class("git-repo-dim");
+    status.set_visible(false);
+    bx.append(&status);
 
-    let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 6);
-    gtk::gtk_widget_add_css_class(bx, c"git-repo".as_ptr());
-    v.status = gtk::gtk_label_new(null());
-    gtk::gtk_label_set_xalign(v.status.cast(), 0.0);
-    gtk::gtk_widget_add_css_class(v.status, c"git-repo-dim".as_ptr());
-    gtk::gtk_widget_set_visible(v.status, FALSE);
-    gtk::gtk_box_append(bx.cast(), v.status);
-
-    v.identity = new_grid();
-    v.remotes = new_grid();
-    v.branches = new_grid();
-    v.config = new_grid();
+    let (identity, remotes, branches, config) = (new_grid(), new_grid(), new_grid(), new_grid());
     // TRANSLATORS: the name and email commits are made with
-    section(bx, tr_static("Identity"), v.identity);
-    section(bx, tr_static("Remotes"), v.remotes);
-    section(bx, tr_static("Branches"), v.branches);
-    section(bx, tr_static("Configuration"), null_mut());
+    section(&bx, &tr_text("Identity"), Some(&identity));
+    section(&bx, &tr_text("Remotes"), Some(&remotes));
+    section(&bx, &tr_text("Branches"), Some(&branches));
+    section(&bx, &tr_text("Configuration"), None);
 
     // Above the configuration: its filter, then the files to edit (on two
     // rows: on one, they would make the preview panel wide)
-    let bar = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 8);
-    v.filter = gtk::gtk_search_entry_new();
-    gtk::gtk_search_entry_set_placeholder_text(v.filter.cast(), tr_static("Filter the settings"));
-    gtk::gtk_widget_set_tooltip_text(v.filter, tr_static("Only the settings whose name or value hold every word"));
-    gtk::gtk_editable_set_width_chars(v.filter.cast(), 24);
-    gtk::gtk_widget_set_halign(v.filter, gtk::GTK_ALIGN_START);
-    connect(v.filter.cast(), c"search-changed", on_filter_changed as unsafe extern "C" fn(_, _), vp);
-    gtk::gtk_box_append(bx.cast(), v.filter);
-    let edit_repo = icon_button_new(c"document-edit".as_ptr(), tr_static("Open .git/config in an Editor Tab"));
-    icon_button_set_content(edit_repo, c"document-edit".as_ptr(), tr_static("Edit .git/config"));
-    connect(edit_repo.cast(), c"clicked", on_edit_repo as unsafe extern "C" fn(_, _), vp);
-    gtk::gtk_box_append(bar.cast(), edit_repo);
-    v.edit_global = icon_button_new(c"document-edit".as_ptr(), tr_static("Open the Global Config File in an Editor Tab"));
-    icon_button_set_content(v.edit_global, c"document-edit".as_ptr(), tr_static("Edit Global Config"));
-    connect(v.edit_global.cast(), c"clicked", on_edit_global as unsafe extern "C" fn(_, _), vp);
-    gtk::gtk_box_append(bar.cast(), v.edit_global);
-    gtk::gtk_box_append(bx.cast(), bar);
-    gtk::gtk_box_append(bx.cast(), v.config);
+    let bar = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    let filter = gtk4::SearchEntry::new();
+    filter.set_placeholder_text(Some(&tr_text("Filter the settings")));
+    filter.set_tooltip_text(Some(&tr_text("Only the settings whose name or value hold every word")));
+    filter.set_width_chars(24);
+    filter.set_halign(gtk4::Align::Start);
+    bx.append(&filter);
+    let edit_repo = icon_button(c"document-edit", Some(tr("Open .git/config in an Editor Tab").as_c_str()));
+    icon_button_content(&edit_repo, c"document-edit", Some(tr("Edit .git/config").as_c_str()));
+    bar.append(&edit_repo);
+    let edit_global = icon_button(c"document-edit", Some(tr("Open the Global Config File in an Editor Tab").as_c_str()));
+    icon_button_content(&edit_global, c"document-edit", Some(tr("Edit Global Config").as_c_str()));
+    bar.append(&edit_global);
+    bx.append(&bar);
+    bx.append(&config);
 
-    let scroll = gtk::gtk_scrolled_window_new();
-    gtk::gtk_widget_set_hexpand(scroll, TRUE);
-    gtk::gtk_widget_set_vexpand(scroll, TRUE);
-    gtk::gtk_scrolled_window_set_policy(scroll.cast(), gtk::GTK_POLICY_NEVER, gtk::GTK_POLICY_AUTOMATIC);
-    gtk::gtk_scrolled_window_set_child(scroll.cast(), bx);
-    focus_route_mark_focus(scroll);
+    let scroll = gtk4::ScrolledWindow::new();
+    scroll.set_hexpand(true);
+    scroll.set_vexpand(true);
+    scroll.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
+    scroll.set_child(Some(&bx));
+    focus_route_mark_focus_on(scroll.upcast_ref());
 
-    v.widget = scroll;
-    gobject::g_object_set_data_full(scroll.cast(), REPO_VIEW_KEY.as_ptr(), vp, Some(git_repo_view_free));
-    connect(scroll.cast(), c"map", on_view_map as unsafe extern "C" fn(_, _), vp);
-    v
+    let v = Rc::new(Inner { app, widget: scroll, status, identity, remotes, branches, config, filter, edit_global,
+                            state: RefCell::new(State::default()) });
+    let weak = Rc::downgrade(&v);
+    v.filter.connect_search_changed(move |_| {
+        if let Some(v) = weak.upgrade() {
+            show_config(&v);
+        }
+    });
+    let weak = Rc::downgrade(&v);
+    edit_repo.connect_clicked(move |_| {
+        let Some(v) = weak.upgrade() else { return };
+        let path = v.state.borrow().info.as_ref().map(|i| i.repo_config.as_bytes().to_vec());
+        if let Some(path) = path {
+            edit_file(&v, &path);
+        }
+    });
+    let weak = Rc::downgrade(&v);
+    v.edit_global.connect_clicked(move |_| {
+        let Some(v) = weak.upgrade() else { return };
+        let path = v.state.borrow().info.as_ref().and_then(|i| i.global_config.as_ref()).map(|p| p.as_bytes().to_vec());
+        if let Some(path) = path {
+            edit_file(&v, &path);
+        }
+    });
+    // The view comes on screen: read again (the global config is not watched)
+    let weak = Rc::downgrade(&v);
+    v.widget.connect_map(move |_| {
+        let Some(v) = weak.upgrade() else { return };
+        let has_root = v.state.borrow().root.is_some();
+        if has_root {
+            start_read(&v);
+        }
+    });
+    GitRepoView(v)
 }
 
-/// # Safety
-/// `v` is NULL or a view.
-pub unsafe extern "C" fn git_repo_view_widget(v: *mut GitRepoView) -> *mut Widget {
-    if v.is_null() {
-        null_mut()
-    } else {
-        (*v).widget
-    }
+/// The view's widget
+pub fn git_repo_view_widget(v: &GitRepoView) -> gtk4::Widget {
+    v.0.widget.clone().upcast()
 }

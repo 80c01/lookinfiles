@@ -2,7 +2,7 @@
 //! branches (head, no upstream) and configuration read on a worker thread
 //! when the view is on screen; the filter (words, none matching); the Edit
 //! button asking for .git/config (APP_EVENT_EDIT_PATH); an empty
-//! repository; a folder that is no repository; NULL calls. Needs a display
+//! repository; a folder that is no repository. Needs a display
 //! and git.
 
 use crate::support::display::{self, no_display};
@@ -15,7 +15,6 @@ use lookin::core::app_types::AppData;
 use lookin::git::git_repo_view::*;
 use std::cell::RefCell;
 use std::path::PathBuf;
-use std::ptr::null_mut;
 use lookin::core::app_events::APP_EVENT_EDIT_PATH;
 
 pub const SUITE: Suite = Suite {
@@ -63,10 +62,8 @@ fn filter(w: *mut GtkWidget, text: &str) {
     }
 }
 
-fn set_root(v: *mut GitRepoView, root: &std::path::Path, reload: bool) {
-    let r = cstr(root.to_str().unwrap());
-    // SAFETY: v NULL or the view; a C string
-    unsafe { git_repo_view_set_root(v, r.as_ptr(), reload.into()) };
+fn set_root(v: &GitRepoView, root: &std::path::Path, reload: bool) {
+    git_repo_view_set_root(&v, Some(root.to_str().unwrap().as_bytes()), reload);
 }
 
 fn view() {
@@ -88,12 +85,12 @@ fn view() {
     unsafe {
         app_events_subscribe(app, APP_EVENT_EDIT_PATH, Some(on_edit));
         let v = git_repo_view_new(app);
-        let w: *mut GtkWidget = git_repo_view_widget(v).cast();
+        let w: *mut GtkWidget = glib::prelude::ObjectType::as_ptr(&git_repo_view_widget(&v)).cast();
         g::gtk_widget_set_size_request(w, 700, 600);
         let win = display::window(w);
         assert!(gv::has_label(w, "|Identity|"));
         assert!(gv::has_label(w, "|Configuration|"));
-        set_root(v, &root, false);
+        set_root(&v, &root, false);
         assert!(gv::wait_label(w, "|Name|Ann Lee|(Repository)|"));
         assert!(gv::has_label(w, "|Email|ann@example.com|(Repository)|"));
         assert!(gv::has_label(w, "|origin|"));
@@ -122,22 +119,19 @@ fn view() {
 
         // A setting changed: read again on a reload only
         gv::git(&root, &["config", "user.name", "Bob"]);
-        set_root(v, &root, false);
+        set_root(&v, &root, false);
         gv::spin(200);
         assert!(gv::has_label(w, "|Ann Lee|"));
-        set_root(v, &root, true);
+        set_root(&v, &root, true);
         assert!(gv::wait_label(w, "|Name|Bob|"));
 
-        set_root(v, &empty, false);
+        set_root(&v, &empty, false);
         assert!(gv::wait_label(w, "No branch yet: nothing is committed."));
         assert!(gv::has_label(w, "No remote: this repository is not pushed anywhere."));
-        set_root(v, &none, false);
+        set_root(&v, &none, false);
         assert!(gv::wait_label(w, "This repository cannot be read."));
 
-        git_repo_view_cancel(v);
-        set_root(null_mut(), &root, true);
-        git_repo_view_cancel(null_mut());
-        assert!(git_repo_view_widget(null_mut()).is_null());
+        git_repo_view_cancel(&v);
         g::gtk_window_destroy(win.cast());
         gv::spin(50);
         app_events_free(app);
