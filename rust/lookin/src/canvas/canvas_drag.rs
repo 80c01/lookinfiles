@@ -7,7 +7,6 @@
 
 use crate::canvas::canvas_bind::{canvas_bind_attach, canvas_bind_attach_end, canvas_bind_follow,
                                  canvas_bind_release};
-use crate::canvas::canvas_doc::CanvasPoint;
 use crate::canvas::canvas_draw::{canvas_draw_add_point, canvas_draw_finish, canvas_draw_get_points,
                                  canvas_draw_is_line, canvas_draw_set_points, canvas_draw_update};
 use crate::canvas::canvas_geometry::{canvas_drag_box, canvas_resize_box, canvas_snap_angle, canvas_snap_box,
@@ -26,9 +25,8 @@ use crate::glib::Gboolean;
 use crate::gtk_glue::{adopt, borrow_c};
 use gtk4::ffi as gtk;
 use gtk4::gdk::ffi as gdk;
-use gtk4::glib::ffi as gl;
 use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, c_uint, c_void};
+use std::ffi::{c_int, c_uint, c_void};
 use std::ptr::null_mut;
 
 type Widget = gtk::GtkWidget;
@@ -36,7 +34,6 @@ type Gesture = gtk::GtkGesture;
 
 const BAND_THRESHOLD: f64 = 4.0; // pointer moves before a press on the page draws a band
 use crate::canvas::canvas_geometry::CANVAS_DEFAULT_GRID;
-const RECT_SIZE: c_uint = std::mem::size_of::<CanvasRect>() as c_uint;
 
 unsafe fn shift_held(gesture: *mut Gesture) -> bool {
     gtk::gtk_event_controller_get_current_event_state(gesture.cast()) & gdk::GDK_SHIFT_MASK != 0
@@ -48,11 +45,6 @@ unsafe fn claim(gesture: *mut Gesture) {
 
 unsafe fn deny(gesture: *mut Gesture) {
     gtk::gtk_gesture_set_state(gesture, gtk::GTK_EVENT_SEQUENCE_DENIED);
-}
-
-unsafe fn clear_string(s: &mut *mut c_char) {
-    gl::g_free((*s).cast());
-    *s = null_mut();
 }
 
 /// The page's surface
@@ -176,45 +168,30 @@ unsafe fn band_end(p: *mut CanvasPage, select: bool) {
 }
 
 unsafe fn group_clear(p: *mut CanvasPage) {
-    if !(*p).drag_group.is_null() {
-        gl::g_ptr_array_unref((*p).drag_group.cast());
-        (*p).drag_group = null_mut();
-    }
-    if !(*p).drag_starts.is_null() {
-        gl::g_array_unref((*p).drag_starts.cast());
-        (*p).drag_starts = null_mut();
-    }
+    (*p).drag_group.clear();
+    (*p).drag_starts.clear();
 }
 
 /// A move of a selected block takes the other selected blocks along
 unsafe fn group_begin(p: *mut CanvasPage, it: *mut CanvasItem) {
     group_clear(p);
-    (*p).drag_group = if canvas_page_is_selected(p, it) != 0 {
-        canvas_page_selected_movable(p)
-    } else {
-        gl::g_ptr_array_new().cast()
-    };
+    (*p).drag_group = if canvas_page_is_selected(p, it) != 0 { canvas_page_selected_movable(p) } else { Vec::new() };
     // A block of a group holding a locked block does not move
-    if (*(*p).drag_group).len == 0 && (*it).group <= 0 {
-        gl::g_ptr_array_add((*p).drag_group.cast(), it.cast());
+    if (*p).drag_group.is_empty() && (*it).group <= 0 {
+        (*p).drag_group.push(it);
     }
-    (*p).drag_starts = gl::g_array_new(FALSE, FALSE, RECT_SIZE).cast();
-    for i in 0..(*(*p).drag_group).len {
-        let m = ptr_index::<CanvasItem>((*p).drag_group, i);
+    (*p).drag_starts = (*p).drag_group.iter().map(|&m| {
         let mut r = CanvasRect { x: 0, y: 0, w: 0, h: 0 };
         canvas_page_item_box(m, &mut r.x, &mut r.y, &mut r.w, &mut r.h);
-        gl::g_array_append_vals((*p).drag_starts.cast(), (&r as *const CanvasRect).cast(), 1);
-    }
+        r
+    }).collect();
 }
 
 // --- Points of a line ------------------------------------------------------
 
 /// it is the only block selected: its points can be dragged
 unsafe fn selected_alone(p: *mut CanvasPage, it: *mut CanvasItem) -> bool {
-    let sel = canvas_page_selected(p);
-    let alone = (*sel).len == 1 && ptr_index::<CanvasItem>(sel, 0) == it;
-    gl::g_ptr_array_unref(sel.cast());
-    alone
+    canvas_page_selected(p) == [it]
 }
 
 /// A press on a handle of the selected line it: drag that point, or a new
@@ -227,8 +204,7 @@ unsafe fn point_begin(p: *mut CanvasPage, it: *mut CanvasItem, x: f64, y: f64) -
     if index < 0 {
         return false;
     }
-    gl::g_free((*p).drag_before.cast());
-    (*p).drag_before = canvas_page_state(p);
+    (*p).drag_before = Some(canvas_page_state(p));
     if middle {
         index = canvas_line_insert_point(it.as_mut(), index as c_uint);
     }
@@ -239,13 +215,13 @@ unsafe fn point_begin(p: *mut CanvasPage, it: *mut CanvasItem, x: f64, y: f64) -
     (*p).drag_resize = FALSE;
     (*p).drag_point = index;
     (*p).drag_point_added = middle as Gboolean;
-    (*p).drag_points = canvas_draw_get_points(it.as_ref()).map_or(null_mut(), |v| crate::glib::array_from(&v));
-    !(*p).drag_points.is_null()
+    (*p).drag_points = canvas_draw_get_points(it.as_ref());
+    (*p).drag_points.is_some()
 }
 
 unsafe fn point_update(p: *mut CanvasPage, gesture: *mut Gesture, dx: f64, dy: f64) {
     let it = (*p).drag_item;
-    let mut pts = crate::glib::array_items::<CanvasPoint>((*p).drag_points).to_vec();
+    let mut pts = (*p).drag_points.clone().unwrap_or_default();
     let n = pts.len() as c_uint;
     let i = (*p).drag_point as c_uint;
     let mut pt = pts[i as usize];
@@ -275,7 +251,7 @@ unsafe fn point_update(p: *mut CanvasPage, gesture: *mut Gesture, dx: f64, dy: f
 
 unsafe fn point_end(p: *mut CanvasPage, dx: f64, dy: f64) {
     let it = (*p).drag_item;
-    let n = (*(*p).drag_points).len;
+    let n = (*p).drag_points.as_ref().map_or(0, Vec::len) as c_uint;
     let i = (*p).drag_point as c_uint;
     // The point clicked or dragged becomes the active one (Delete removes it)
     (*it).active_point = if (*p).drag_point_added != 0 && dx == 0.0 && dy == 0.0 { -1 } else { i as c_int };
@@ -284,8 +260,8 @@ unsafe fn point_end(p: *mut CanvasPage, dx: f64, dy: f64) {
         if i == 0 || i == n - 1 {
             canvas_bind_attach_end(&surface(p), &mut *it, i == n - 1);
         }
-        if let Some(s) = crate::glib::cstr((*p).drag_before) {
-        (*(*p).history).push(s);
+        if let Some(s) = (*p).drag_before.as_deref().map(str::as_bytes) {
+        (*p).history.push(s);
     }
         canvas_page_update_extent(p);
         canvas_page_schedule_save(p);
@@ -293,10 +269,9 @@ unsafe fn point_end(p: *mut CanvasPage, dx: f64, dy: f64) {
         // A click on a segment middle, no drag: no new point
         canvas_line_remove_point(it.as_mut(), i);
     }
-    gl::g_array_unref((*p).drag_points.cast());
-    (*p).drag_points = null_mut();
+    (*p).drag_points = None;
     (*p).drag_item = null_mut();
-    clear_string(&mut (*p).drag_before);
+    (*p).drag_before = None;
 }
 
 /// Remove point index (not an end) of the line or arrow it, selected
@@ -311,22 +286,18 @@ pub unsafe extern "C" fn canvas_drag_remove_point(p: *mut CanvasPage, it: *mut C
     }
     let before = canvas_page_state(p);
     if !canvas_line_remove_point(it.as_mut(), index) {
-        gl::g_free(before.cast());
         return FALSE;
     }
     // The drag of the point the press began ends here: moved a little
     // further, it would bring the old points back
-    if (*p).drag_item == it && !(*p).drag_points.is_null() {
-        gl::g_array_unref((*p).drag_points.cast());
-        (*p).drag_points = null_mut();
-        clear_string(&mut (*p).drag_before);
+    if (*p).drag_item == it && (*p).drag_points.is_some() {
+        (*p).drag_points = None;
+        (*p).drag_before = None;
         (*p).drag_item = null_mut();
     }
     (*it).active_point = -1;
     gtk::gtk_widget_queue_draw((*it).content);
-    if let Some(s) = crate::glib::cstr(before) {
-        (*(*p).history).push(s);
-    }
+    (*p).history.push(before.as_bytes());
     canvas_bind_follow(&surface(p));
     canvas_page_update_extent(p);
     canvas_page_schedule_save(p);
@@ -366,8 +337,7 @@ unsafe extern "C" fn on_drag_begin(gesture: *mut gtk::GtkGestureDrag, x: f64, y:
     let turned = canvas_rotate_handle_at((*p).rotate.cast(), x, y);
     if !turned.is_null() {
         claim(gesture);
-        gl::g_free((*p).drag_before.cast());
-        (*p).drag_before = canvas_page_state(p);
+        (*p).drag_before = Some(canvas_page_state(p));
         (*p).drag_item = turned;
         (*p).drag_resize = FALSE;
         (*p).drag_rotate = TRUE;
@@ -444,8 +414,7 @@ unsafe extern "C" fn on_drag_begin(gesture: *mut gtk::GtkGestureDrag, x: f64, y:
         return;
     }
     claim(gesture);
-    gl::g_free((*p).drag_before.cast());
-    (*p).drag_before = canvas_page_state(p);
+    (*p).drag_before = Some(canvas_page_state(p));
     (*p).drag_item = it;
     (*p).drag_resize = corner as Gboolean;
     (*p).drag_sx = sx;
@@ -468,14 +437,13 @@ unsafe extern "C" fn on_drag_begin(gesture: *mut gtk::GtkGestureDrag, x: f64, y:
 /// Move the dragged blocks by (dx, dy), their box snapped to the grid and
 /// to the other blocks
 unsafe fn group_move(p: *mut CanvasPage, dx: f64, dy: f64) {
-    let group = (*p).drag_group;
-    let starts = (*p).drag_starts;
-    if (*group).len == 0 {
+    let group = (*p).drag_group.clone();
+    let starts = (*p).drag_starts.clone();
+    if group.is_empty() {
         return;
     }
     let (mut x0, mut y0, mut x1, mut y1) = (c_int::MAX, c_int::MAX, c_int::MIN, c_int::MIN);
-    for i in 0..(*starts).len {
-        let r = *index::<CanvasRect>(starts, i);
+    for &r in &starts {
         x0 = x0.min(r.x);
         y0 = y0.min(r.y);
         x1 = x1.max(r.x + r.w);
@@ -488,7 +456,7 @@ unsafe fn group_move(p: *mut CanvasPage, dx: f64, dy: f64) {
     let mut c = gtk::gtk_widget_get_first_child((*p).surface);
     while !c.is_null() {
         let o = canvas_item_of(c);
-        let in_group = !o.is_null() && (0..(*group).len).any(|i| ptr_index::<CanvasItem>(group, i) == o);
+        let in_group = !o.is_null() && group.contains(&o);
         if !o.is_null() && !in_group {
             others.push(CanvasRect { x: (*o).x, y: (*o).y, w: (*o).w, h: (*o).h.max(gtk::gtk_widget_get_height((*o).frame)) });
         }
@@ -499,16 +467,14 @@ unsafe fn group_move(p: *mut CanvasPage, dx: f64, dy: f64) {
     // The blocks keep their places relative to each other at the page edge
     new_x = new_x.max(0);
     new_y = new_y.max(0);
-    for i in 0..(*group).len {
-        let m = ptr_index::<CanvasItem>(group, i);
-        let r = *index::<CanvasRect>(starts, i);
+    for (&m, &r) in group.iter().zip(&starts) {
         (*m).x = r.x + new_x - x0;
         (*m).y = r.y + new_y - y0;
         canvas_item_place(m);
     }
     // Lines moved without their blocks let go of them; the others follow
     if dx != 0.0 || dy != 0.0 {
-        canvas_bind_release(group);
+        canvas_bind_release(&group);
     }
     canvas_bind_follow(&surface(p));
 }
@@ -534,7 +500,7 @@ unsafe extern "C" fn on_drag_update(gesture: *mut gtk::GtkGestureDrag, dx: f64, 
     if it.is_null() {
         return;
     }
-    if !(*p).drag_points.is_null() {
+    if (*p).drag_points.is_some() {
         point_update(p, gesture, dx, dy);
         return;
     }
@@ -596,7 +562,7 @@ unsafe extern "C" fn on_drag_end(_gesture: *mut gtk::GtkGestureDrag, dx: f64, dy
     if (*p).drag_item.is_null() {
         return;
     }
-    if !(*p).drag_points.is_null() {
+    if (*p).drag_points.is_some() {
         point_end(p, dx, dy);
         return;
     }
@@ -605,18 +571,18 @@ unsafe extern "C" fn on_drag_end(_gesture: *mut gtk::GtkGestureDrag, dx: f64, dy
         (*p).drag_rotate = FALSE;
         (*p).drag_item = null_mut();
         if (*it).angle != (*p).drag_angle {
-            if let Some(s) = crate::glib::cstr((*p).drag_before) {
-        (*(*p).history).push(s);
+            if let Some(s) = (*p).drag_before.as_deref().map(str::as_bytes) {
+        (*p).history.push(s);
     }
             canvas_page_update_extent(p);
             canvas_page_schedule_save(p);
         }
-        clear_string(&mut (*p).drag_before);
+        (*p).drag_before = None;
         return;
     }
     if dx != 0.0 || dy != 0.0 {
-        if let Some(s) = crate::glib::cstr((*p).drag_before) {
-        (*(*p).history).push(s);
+        if let Some(s) = (*p).drag_before.as_deref().map(str::as_bytes) {
+        (*p).history.push(s);
     }
         canvas_page_update_extent(p);
         canvas_page_schedule_save(p);
@@ -627,7 +593,7 @@ unsafe extern "C" fn on_drag_end(_gesture: *mut gtk::GtkGestureDrag, dx: f64, dy
     }
     (*p).drag_item = null_mut();
     group_clear(p);
-    clear_string(&mut (*p).drag_before);
+    (*p).drag_before = None;
 }
 
 /// Another gesture took the press (a double click): no band

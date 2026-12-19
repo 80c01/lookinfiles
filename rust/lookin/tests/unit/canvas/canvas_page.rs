@@ -13,14 +13,13 @@ use crate::support::canvas_page_test::{
 };
 use crate::support::display::no_display;
 use crate::support::widget_tree::{emit, has_class};
-use crate::support::{borrowed, cstr, owned, setenv, Suite};
+use crate::support::{borrowed, cstr, setenv, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use lookin::canvas::canvas_doc::*;
 use lookin::canvas::canvas_item::{canvas_item_edit, canvas_item_select, canvas_item_set_locked};
 use lookin::canvas::canvas_page::*;
 use lookin::canvas::canvas_page_private::*;
-use lookin::glib::{ptr_array_items, GPtrArray};
 use std::ffi::c_char;
 use std::ptr::{null, null_mut};
 
@@ -82,12 +81,11 @@ fn tooltip_from(w: *mut GtkWidget, start: &str) -> Option<String> {
     None
 }
 
-/// The indexes of the selected blocks, "0 2" (the array unreffed)
-fn selected(t: &PageTest, items: *mut GPtrArray) -> String {
+/// The indexes of the selected blocks, "0 2"
+fn selected(t: &PageTest, items: Vec<*mut CanvasItem>) -> String {
     let mut s = String::new();
-    // SAFETY: an array handed over, of items of the page
-    unsafe {
-        for &it in ptr_array_items::<CanvasItem>(items) {
+    {
+        for it in items {
             for k in 0..n_items(t) {
                 if item(t, k) == it {
                     if !s.is_empty() {
@@ -97,7 +95,6 @@ fn selected(t: &PageTest, items: *mut GPtrArray) -> String {
                 }
             }
         }
-        glib::ffi::g_ptr_array_unref(items.cast());
     }
     s
 }
@@ -143,9 +140,8 @@ fn new_free() {
         let p = canvas_page_new(app);
         assert_eq!((*p).app, app);
         assert_ne!((*p).snap_grid, 0);
-        assert!(!(*p).history.is_null());
-        assert!(!(*p).selection.is_null());
-        assert_eq!((*(*p).selection).len, 0);
+        assert!(!(*p).history.can_undo());
+        assert!((*p).selection.is_empty());
         assert!((*p).dir.is_null());
         assert_eq!((*p).tool, CANVAS_TOOL_SELECT);
         canvas_page_free(p);
@@ -239,21 +235,21 @@ fn selection() {
         // (an empty box clears the set; the focused block stays current)
         canvas_page_select_box(p, 480, 280, 100, 100, 0);
         assert_selected(&t, "0");
-        assert_eq!((*(*p).selection).len, 0);
+        assert_eq!((*p).selection.len(), 0);
         canvas_item_select(item(&t, 2));
         canvas_page_select_box(p, 590, 90, 60, 60, 1);
         assert_selected(&t, "2 4 5");
         // focus_changed: a block outside the selection, alone (with its
         // group)
         canvas_page_focus_changed(p, (*item(&t, 1)).frame);
-        assert_eq!((*(*p).selection).len, 0);
+        assert_eq!((*p).selection.len(), 0);
         canvas_page_focus_changed(p, (*item(&t, 4)).frame);
-        assert_eq!((*(*p).selection).len, 2);
+        assert_eq!((*p).selection.len(), 2);
         canvas_page_focus_changed(p, null_mut());
         canvas_page_focus_changed(p, (*p).zoom_button);
-        assert_eq!((*(*p).selection).len, 2);
+        assert_eq!((*p).selection.len(), 2);
         canvas_page_selection_clear(p);
-        assert_eq!((*(*p).selection).len, 0);
+        assert_eq!((*p).selection.len(), 0);
         assert!(!has_class((*item(&t, 4)).frame, "canvas-selected"));
         // The box of a block: its frame at least
         let (mut bx, mut by, mut bw, mut bh) = (0, 0, 0, 0);
@@ -286,7 +282,7 @@ fn groups_locks() {
         assert_eq!((*item(&t, 1)).group, 4);
         assert_eq!(canvas_page_can_group(p), 0);
         assert_ne!(canvas_page_can_ungroup(p), 0);
-        assert!((*(*p).history).can_undo());
+        assert!((*p).history.can_undo());
         // Ungrouped: both stay selected
         canvas_page_ungroup_selected(p);
         assert_eq!((*item(&t, 0)).group, 0);
@@ -335,7 +331,7 @@ fn changes() {
     // SAFETY: the test's page and its items
     unsafe {
         assert_eq!((*p).dirty, 0);
-        assert!(!(*(*p).history).can_undo());
+        assert!(!(*p).history.can_undo());
         // A change: undoable, saved shortly after
         canvas_page_select_alone(p, item(&t, 0));
         canvas_item_select(item(&t, 0));
@@ -374,7 +370,7 @@ fn changes() {
         assert_eq!((*p).save_source, 0);
         // remember: a state pushed; state: the page as XML
         canvas_page_remember(p);
-        let state = owned(canvas_page_state(p)).unwrap();
+        let state = canvas_page_state(p);
         assert!(state.starts_with("<?xml"));
         assert!(state.contains("Hello"));
         // The extent: the blocks with a margin
@@ -388,7 +384,7 @@ fn changes() {
         let gen = (*p).generation;
         canvas_page_load(p, dir_c.as_ptr(), c"Again".as_ptr());
         assert_eq!((*p).generation, gen + 1);
-        assert!(!(*(*p).history).can_undo());
+        assert!(!(*p).history.can_undo());
         assert_eq!((*p).tool, CANVAS_TOOL_SELECT);
         assert_eq!(label_text((*p).title), Some("Again"));
         assert_eq!(n_items(&t), 7);
@@ -411,7 +407,7 @@ fn changes() {
         (*p).dir = null_mut();
         canvas_page_remember(p);
         canvas_page_schedule_save(p);
-        assert!(!(*(*p).history).can_undo());
+        assert!(!(*p).history.can_undo());
         assert_eq!((*p).dirty, 0);
         (*p).dir = dir;
     }
@@ -580,7 +576,7 @@ fn new_blocks() {
         assert_eq!((*it).kind, CANVAS_BLOCK_TEXT);
         assert_eq!(focus(&t), (*it).content);
         assert_eq!((*it).id, 8);
-        assert!((*(*p).history).can_undo());
+        assert!((*p).history.can_undo());
         // A shape in the page's style, selected
         (*p).style.stroke_width = 4;
         let it = canvas_page_new_shape(p, 40, 50, 70, 80, CANVAS_SHAPE_ELLIPSE);
@@ -695,7 +691,7 @@ fn crop() {
         canvas_page_open_crop(p, pic);
         page_test_run(100);
         assert_eq!(page_test_count_class(t.win, "dialog-scrim"), 1);
-        assert!(!(*(*p).history).can_undo());
+        assert!(!(*p).history.can_undo());
         let apply = page_test_button(t.win, "_Apply");
         assert!(!apply.is_null());
         emit(apply, "clicked");
@@ -704,7 +700,7 @@ fn crop() {
         assert!(((*pic).crop_x - 0.25).abs() <= 1e-9);
         assert!(((*pic).crop_w - 0.5).abs() <= 1e-9);
         assert!(((*pic).crop_h - 1.0).abs() <= 1e-9);
-        assert!((*(*p).history).can_undo());
+        assert!((*p).history.can_undo());
         assert_ne!((*p).dirty, 0);
         // The picture gone while the dialog is open: nothing
         canvas_page_save_now(p);

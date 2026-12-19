@@ -206,8 +206,7 @@ fn page_keys() {
         // Ctrl+A: every block
         assert!(k!(&t, GDK_KEY_a, CTRL));
         let sel = canvas_page_selected(p);
-        assert_eq!((*sel).len, 4);
-        glib::ffi::g_ptr_array_unref(sel.cast());
+        assert_eq!(sel.len(), 4);
         assert!(!k!(&t, GDK_KEY_a, CTRL | SHIFT));
         // Ctrl+Enter: a new text box
         canvas_page_selection_clear(p);

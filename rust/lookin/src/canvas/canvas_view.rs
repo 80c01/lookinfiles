@@ -30,7 +30,7 @@ use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::core::app_events::app_notice;
 use crate::core::app_types::{AppData, VirtualLayout};
 use crate::gettext::tr_static;
-use crate::glib::{GPtrArray, Gboolean};
+use crate::glib::Gboolean;
 use crate::gtk_glue::adopt;
 use crate::theme::icons::icon_label_new;
 use crate::theme::theme::theme_add_css;
@@ -251,10 +251,6 @@ unsafe extern "C" fn on_table_action(action: CanvasTableAction, udata: *mut c_vo
     canvas_page_update_props(p);
 }
 
-unsafe fn items_of(a: *mut GPtrArray) -> Vec<*mut CanvasItem> {
-    (0..(*a).len).map(|i| ptr_index::<CanvasItem>(a, i)).collect()
-}
-
 /// A style picked in the panel: for the next shapes, and the selected ones
 unsafe fn on_props_shape_style(style: *const CanvasShapeStyle, p: *mut CanvasPage) {
     (*p).style = *style;
@@ -263,7 +259,7 @@ unsafe fn on_props_shape_style(style: *const CanvasShapeStyle, p: *mut CanvasPag
     }
     let a = canvas_page_selected(p);
     let mut changed = false;
-    for it in items_of(a) {
+    for it in a {
         if (*it).kind != CANVAS_BLOCK_SHAPE {
             continue;
         }
@@ -273,7 +269,6 @@ unsafe fn on_props_shape_style(style: *const CanvasShapeStyle, p: *mut CanvasPag
         changed = true;
         canvas_page_apply_style(it, style);
     }
-    gl::g_ptr_array_unref(a.cast());
     if changed {
         canvas_page_schedule_save(p);
     }
@@ -286,8 +281,7 @@ unsafe extern "C" fn on_toolbar_toggle_grid(enabled: Gboolean, udata: *mut c_voi
 
 /// Align or distribute the selected blocks
 unsafe fn on_props_align(op: c_int, p: *mut CanvasPage) {
-    let a = canvas_page_selected_movable(p);
-    let sel = items_of(a);
+    let sel = canvas_page_selected_movable(p);
     if sel.len() >= 2 {
         let mut rects: Vec<CanvasRect> = sel
             .iter()
@@ -303,11 +297,10 @@ unsafe fn on_props_align(op: c_int, p: *mut CanvasPage) {
             (*it).y = r.y;
             canvas_item_place(it);
         }
-        canvas_bind_release(a);
+        canvas_bind_release(&sel);
         canvas_page_update_extent(p);
         canvas_page_schedule_save(p);
     }
-    gl::g_ptr_array_unref(a.cast());
     canvas_page_restore_focus(p);
 }
 

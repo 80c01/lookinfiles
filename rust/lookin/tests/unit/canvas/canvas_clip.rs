@@ -254,11 +254,10 @@ fn duplicate() {
         assert_eq!(block(&doc, 4).y, 216);
         // The copies are selected
         let sel = canvas_page_selected(p);
-        assert_eq!((*sel).len, 2);
+        assert_eq!(sel.len(), 2);
         let items = page_test_items(&t);
         assert_ne!(canvas_page_is_selected(p, items[3]), 0);
         assert_ne!(canvas_page_is_selected(p, items[4]), 0);
-        glib::ffi::g_ptr_array_unref(sel.cast());
         // Nothing selected: nothing
         canvas_page_selection_clear(p);
         canvas_page_deselect(p);

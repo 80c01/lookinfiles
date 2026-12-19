@@ -11,7 +11,6 @@ use crate::canvas::canvas_item::canvas_item_find;
 use crate::canvas::canvas_page_private::{CanvasItem, CANVAS_BLOCK_SHAPE, CANVAS_SHAPE_ARROW, CANVAS_SHAPE_DIAMOND,
                                          CANVAS_SHAPE_ELLIPSE, CANVAS_SHAPE_FREEHAND, CANVAS_SHAPE_LINE,
                                          CANVAS_SHAPE_RECT, CANVAS_SHAPE_ROUND_RECT};
-use crate::glib::GPtrArray;
 use gtk4 as gtk;
 use gtk4::prelude::*;
 use std::ffi::c_int;
@@ -240,16 +239,12 @@ pub fn canvas_bind_release_items(moved: &mut [&mut CanvasItem]) {
     }
 }
 
-/// canvas_bind_release_items() of a GPtrArray of items
+/// canvas_bind_release_items() of items
 ///
 /// # Safety
-/// `moved` NULL or a GPtrArray of distinct items.
-pub unsafe fn canvas_bind_release(moved: *mut GPtrArray) {
-    let Some(a) = moved.as_ref() else {
-        return;
-    };
-    let mut items: Vec<&mut CanvasItem> =
-        (0..a.len as usize).filter_map(|i| (*a.pdata.add(i) as *mut CanvasItem).as_mut()).collect();
+/// `moved` distinct live items.
+pub unsafe fn canvas_bind_release(moved: &[*mut CanvasItem]) {
+    let mut items: Vec<&mut CanvasItem> = moved.iter().filter_map(|&it| it.as_mut()).collect();
     canvas_bind_release_items(&mut items);
 }
 

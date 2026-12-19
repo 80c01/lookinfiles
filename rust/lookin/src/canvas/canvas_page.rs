@@ -18,7 +18,9 @@ use crate::canvas::canvas_toolbar::{canvas_tool_draws, canvas_tool_shape};
 use crate::explorer::tree_nav::tree_nav_selected;
 use crate::core::app_events::app_emit;
 use crate::core::app_types::AppData;
-use crate::glib::{cstr, GPtrArray, Gboolean};
+use crate::glib::Gboolean;
+use gtk4::glib::object::ObjectType;
+use gtk4::prelude::WidgetExt;
 use gtk4::ffi as gtk;
 use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as gl;
@@ -35,11 +37,6 @@ const PAGE_MARGIN: c_int = 400; // room around blocks
 const MAX_NEW_IMAGE_WIDTH: c_int = 640;
 const HISTORY_LIMIT: c_uint = 100; // undo steps kept
 const LOG_LEVEL_WARNING: c_int = gtk4::glib::ffi::G_LOG_LEVEL_WARNING as c_int;
-
-/// The free function of an array of widgets it holds a reference on
-unsafe extern "C" fn unref_object(o: gl::gpointer) {
-    gobject::g_object_unref(o.cast());
-}
 
 extern "C" {
     fn g_log(domain: *const c_char, level: c_int, format: *const c_char, ...);
@@ -83,30 +80,69 @@ unsafe fn items(p: *mut CanvasPage) -> Vec<*mut CanvasItem> {
     out
 }
 
-unsafe fn ptrs(a: *mut GPtrArray) -> Vec<*mut CanvasItem> {
-    (0..(*a).len).map(|i| ptr_index::<CanvasItem>(a, i)).collect()
-}
-
-unsafe fn ptr_array_of(v: &[*mut CanvasItem]) -> *mut GPtrArray {
-    let a = gl::g_ptr_array_new();
-    for &it in v {
-        gl::g_ptr_array_add(a, it.cast());
-    }
-    a.cast()
-}
-
 /// A new page (no widgets yet: canvas_view.c builds them)
 ///
 /// # Safety
 /// `app` NULL or the application.
 pub unsafe extern "C" fn canvas_page_new(app: *mut AppData) -> *mut CanvasPage {
-    let p = gl::g_malloc0(std::mem::size_of::<CanvasPage>()) as *mut CanvasPage;
-    (*p).app = app;
-    (*p).snap_grid = TRUE;
-    (*p).history = Box::into_raw(Box::new(CanvasHistory::new(HISTORY_LIMIT)));
-    (*p).selection = gl::g_ptr_array_new_with_free_func(Some(unref_object)).cast();
-    std::ptr::addr_of_mut!((*p).style).write(CanvasShapeStyle::default());
-    p
+    Box::into_raw(Box::new(CanvasPage {
+        app,
+        dir: null_mut(),
+        root: null_mut(),
+        title: null_mut(),
+        tab_label: null_mut(),
+        toolbar: null_mut(),
+        props: null_mut(),
+        format_bar: null_mut(),
+        table_bar: null_mut(),
+        rotate: null_mut(),
+        viewport: null_mut(),
+        zoom_button: null_mut(),
+        surface: null_mut(),
+        snap_grid: TRUE,
+        save_source: 0,
+        generation: 0,
+        dirty: FALSE,
+        loading: FALSE,
+        closed: FALSE,
+        tool: CANVAS_TOOL_SELECT,
+        style: CanvasShapeStyle::default(),
+        draw_item: null_mut(),
+        draw_x0: 0.0,
+        draw_y0: 0.0,
+        erasing: FALSE,
+        drag_item: null_mut(),
+        drag_resize: FALSE,
+        drag_sx: 0,
+        drag_sy: 0,
+        drag_rotate: FALSE,
+        drag_angle: 0.0,
+        drag_x: 0,
+        drag_y: 0,
+        drag_w: 0,
+        drag_h: 0,
+        drag_before: None,
+        drag_group: Vec::new(),
+        drag_starts: Vec::new(),
+        drag_point: 0,
+        drag_points: None,
+        drag_point_added: FALSE,
+        press_taken: FALSE,
+        selection: Vec::new(),
+        band_pending: FALSE,
+        band_extend: FALSE,
+        band: null_mut(),
+        band_x0: 0.0,
+        band_y0: 0.0,
+        band_x1: 0.0,
+        band_y1: 0.0,
+        history: CanvasHistory::new(HISTORY_LIMIT),
+        last_focus: null_mut(),
+        focus_watched: FALSE,
+        pointer_in: FALSE,
+        pointer_x: 0.0,
+        pointer_y: 0.0,
+    }))
 }
 
 /// # Safety
@@ -129,29 +165,15 @@ pub unsafe extern "C" fn canvas_page_free(p: *mut CanvasPage) {
         drop(Box::from_raw((*p).table_bar));
     }
     canvas_rotate_free((*p).rotate.cast());
-    if !(*p).history.is_null() {
-        drop(Box::from_raw((*p).history));
-    }
     if !(*p).viewport.is_null() {
         drop(Box::from_raw((*p).viewport));
     }
-    gl::g_free((*p).drag_before.cast());
-    if !(*p).drag_group.is_null() {
-        gl::g_ptr_array_unref((*p).drag_group.cast());
-    }
-    if !(*p).drag_starts.is_null() {
-        gl::g_array_unref((*p).drag_starts.cast());
-    }
-    if !(*p).drag_points.is_null() {
-        gl::g_array_unref((*p).drag_points.cast());
-    }
-    gl::g_ptr_array_unref((*p).selection.cast());
     if !(*p).tab_label.is_null() {
         gobject::g_object_unref((*p).tab_label.cast());
         (*p).tab_label = null_mut();
     }
     gl::g_free((*p).dir.cast());
-    gl::g_free(p.cast());
+    drop(Box::from_raw(p));
 }
 
 // --- Focus -----------------------------------------------------------------
@@ -243,14 +265,16 @@ pub unsafe extern "C" fn canvas_page_focus_next(p: *mut CanvasPage, from: *mut C
 // --- Selection -------------------------------------------------------------
 
 unsafe fn in_set(p: *mut CanvasPage, it: *mut CanvasItem) -> bool {
-    !it.is_null() && gl::g_ptr_array_find((*p).selection.cast(), (*it).frame.cast(), null_mut()) != 0
+    !it.is_null() && (*p).selection.iter().any(|w| ObjectType::as_ptr(w) == (*it).frame)
 }
 
 unsafe fn set_add(p: *mut CanvasPage, it: *mut CanvasItem) {
     if it.is_null() || in_set(p, it) {
         return;
     }
-    gl::g_ptr_array_add((*p).selection.cast(), gobject::g_object_ref((*it).frame.cast()).cast());
+    if let Some(frame) = (*it).frame_widget() {
+        (*p).selection.push(frame);
+    }
     gtk::gtk_widget_add_css_class((*it).frame, CANVAS_SELECTED_CLASS.as_ptr());
 }
 
@@ -259,16 +283,18 @@ unsafe fn set_remove(p: *mut CanvasPage, it: *mut CanvasItem) {
         return;
     }
     gtk::gtk_widget_remove_css_class((*it).frame, CANVAS_SELECTED_CLASS.as_ptr());
-    gl::g_ptr_array_remove((*p).selection.cast(), (*it).frame.cast());
+    let frame = (*it).frame;
+    if let Some(i) = (*p).selection.iter().position(|w| ObjectType::as_ptr(w) == frame) {
+        (*p).selection.remove(i);
+    }
 }
 
 /// # Safety
 /// `p` a page.
 pub unsafe extern "C" fn canvas_page_selection_clear(p: *mut CanvasPage) {
-    for i in 0..(*(*p).selection).len {
-        gtk::gtk_widget_remove_css_class(ptr_index::<Widget>((*p).selection, i), CANVAS_SELECTED_CLASS.as_ptr());
+    for w in std::mem::take(&mut (*p).selection) {
+        w.remove_css_class(&CANVAS_SELECTED_CLASS.to_string_lossy());
     }
-    gl::g_ptr_array_set_size((*p).selection.cast(), 0);
 }
 
 /// # Safety
@@ -277,35 +303,26 @@ pub unsafe extern "C" fn canvas_page_is_selected(p: *mut CanvasPage, it: *mut Ca
     (!it.is_null() && (in_set(p, it) || it == canvas_page_current_item(p))) as Gboolean
 }
 
-/// The selected blocks, in drawing order (free with g_ptr_array_unref)
+/// The selected blocks, in drawing order
 ///
 /// # Safety
 /// `p` a page with its widgets.
-pub unsafe extern "C" fn canvas_page_selected(p: *mut CanvasPage) -> *mut GPtrArray {
+pub unsafe fn canvas_page_selected(p: *mut CanvasPage) -> Vec<*mut CanvasItem> {
     let current = canvas_page_current_item(p);
-    let sel: Vec<_> = items(p).into_iter().filter(|&it| it == current || in_set(p, it)).collect();
-    ptr_array_of(&sel)
+    items(p).into_iter().filter(|&it| it == current || in_set(p, it)).collect()
 }
 
 /// # Safety
 /// `p` a page with its widgets.
-pub unsafe extern "C" fn canvas_page_selected_unlocked(p: *mut CanvasPage) -> *mut GPtrArray {
-    let a = canvas_page_selected(p);
-    let mut i = (*a).len;
-    while i > 0 {
-        if (*ptr_index::<CanvasItem>(a, i - 1)).locked != 0 {
-            gl::g_ptr_array_remove_index(a.cast(), i - 1);
-        }
-        i -= 1;
-    }
-    a
+pub unsafe fn canvas_page_selected_unlocked(p: *mut CanvasPage) -> Vec<*mut CanvasItem> {
+    canvas_page_selected(p).into_iter().filter(|&it| (*it).locked == 0).collect()
 }
 
 /// # Safety
 /// `p` a page with its widgets.
 pub unsafe extern "C" fn canvas_page_toggle_lock(p: *mut CanvasPage) {
     let a = canvas_page_selected(p);
-    let sel = ptrs(a);
+    let sel = a.clone();
     let lock = sel.iter().any(|&it| (*it).locked == 0);
     if !sel.is_empty() {
         canvas_page_remember(p);
@@ -313,7 +330,6 @@ pub unsafe extern "C" fn canvas_page_toggle_lock(p: *mut CanvasPage) {
     for &it in &sel {
         canvas_item_set_locked(it, lock as Gboolean);
     }
-    gl::g_ptr_array_unref(a.cast());
     canvas_page_schedule_save(p);
     canvas_page_update_props(p);
 }
@@ -326,8 +342,8 @@ unsafe fn group_of(p: *mut CanvasPage, it: *mut CanvasItem) -> Vec<*mut CanvasIt
 /// The blocks of every group with a block selected join the selection
 unsafe fn select_whole_groups(p: *mut CanvasPage) {
     let mut groups = HashSet::new();
-    for i in 0..(*(*p).selection).len {
-        let it = canvas_item_of(ptr_index::<Widget>((*p).selection, i));
+    for w in (*p).selection.clone() {
+        let it = canvas_item_of(ObjectType::as_ptr(&w));
         if !it.is_null() && (*it).group > 0 {
             groups.insert((*it).group);
         }
@@ -362,20 +378,12 @@ unsafe fn next_group(p: *mut CanvasPage) -> c_int {
 
 /// # Safety
 /// `p` a page with its widgets.
-pub unsafe extern "C" fn canvas_page_selected_movable(p: *mut CanvasPage) -> *mut GPtrArray {
-    let a = canvas_page_selected_unlocked(p);
+pub unsafe fn canvas_page_selected_movable(p: *mut CanvasPage) -> Vec<*mut CanvasItem> {
     // A group with a locked block stays where it is, all of it
     let held: HashSet<c_int> =
         items(p).iter().filter(|&&it| (*it).locked != 0 && (*it).group > 0).map(|&it| (*it).group).collect();
-    let mut i = (*a).len;
-    while i > 0 {
-        let it = ptr_index::<CanvasItem>(a, i - 1);
-        if (*it).group > 0 && held.contains(&(*it).group) {
-            gl::g_ptr_array_remove_index(a.cast(), i - 1);
-        }
-        i -= 1;
-    }
-    a
+    canvas_page_selected_unlocked(p).into_iter().filter(|&it| (*it).group <= 0 || !held.contains(&(*it).group))
+                                    .collect()
 }
 
 /// # Safety
@@ -405,8 +413,7 @@ unsafe fn align_units(sel: &[*mut CanvasItem]) -> c_uint {
 /// `p` a page with its widgets.
 pub unsafe extern "C" fn canvas_page_can_group(p: *mut CanvasPage) -> Gboolean {
     let a = canvas_page_selected(p);
-    let sel = ptrs(a);
-    gl::g_ptr_array_unref(a.cast());
+    let sel = a.clone();
     sel.iter().skip(1).any(|&b| (*sel[0]).group <= 0 || (*b).group != (*sel[0]).group) as Gboolean
 }
 
@@ -414,8 +421,7 @@ pub unsafe extern "C" fn canvas_page_can_group(p: *mut CanvasPage) -> Gboolean {
 /// `p` a page with its widgets.
 pub unsafe extern "C" fn canvas_page_can_ungroup(p: *mut CanvasPage) -> Gboolean {
     let a = canvas_page_selected(p);
-    let sel = ptrs(a);
-    gl::g_ptr_array_unref(a.cast());
+    let sel = a.clone();
     sel.iter().any(|&it| (*it).group > 0) as Gboolean
 }
 
@@ -428,11 +434,10 @@ pub unsafe extern "C" fn canvas_page_group_selected(p: *mut CanvasPage) {
     let a = canvas_page_selected(p);
     canvas_page_remember(p);
     let group = next_group(p);
-    for it in ptrs(a) {
+    for it in a.clone() {
         (*it).group = group;
         set_add(p, it);
     }
-    gl::g_ptr_array_unref(a.cast());
     canvas_page_schedule_save(p);
     canvas_page_update_props(p);
 }
@@ -446,14 +451,13 @@ pub unsafe extern "C" fn canvas_page_ungroup_selected(p: *mut CanvasPage) {
     let a = canvas_page_selected(p);
     canvas_page_remember(p);
     // The blocks stay selected, each on its own now
-    let sel = ptrs(a);
+    let sel = a.clone();
     for &it in &sel {
         (*it).group = 0;
         if sel.len() > 1 {
             set_add(p, it);
         }
     }
-    gl::g_ptr_array_unref(a.cast());
     canvas_page_schedule_save(p);
     canvas_page_update_props(p);
 }
@@ -486,9 +490,8 @@ pub unsafe extern "C" fn canvas_page_select_toggle(p: *mut CanvasPage, it: *mut 
     }
     // The focused block left the selection: focus another one
     clear_last_focus(p);
-    let n = (*(*p).selection).len;
-    if n > 0 {
-        canvas_item_select(canvas_item_of(ptr_index::<Widget>((*p).selection, n - 1)));
+    if let Some(top) = (*p).selection.last().map(ObjectType::as_ptr) {
+        canvas_item_select(canvas_item_of(top));
     } else {
         let root = gtk::gtk_widget_get_root((*p).surface);
         if !root.is_null() {
@@ -530,11 +533,11 @@ pub unsafe extern "C" fn canvas_page_select_box(p: *mut CanvasPage, x: c_int, y:
     }
     select_whole_groups(p);
     // Focus the top block, so the keys act on the selection
-    let n = (*(*p).selection).len;
+    let top = (*p).selection.last().map(ObjectType::as_ptr);
     if !last.is_null() {
         canvas_item_select(last);
-    } else if n > 0 {
-        canvas_item_select(canvas_item_of(ptr_index::<Widget>((*p).selection, n - 1)));
+    } else if let Some(top) = top {
+        canvas_item_select(canvas_item_of(top));
     }
     canvas_page_update_props(p);
 }
@@ -597,8 +600,8 @@ pub unsafe extern "C" fn canvas_page_update_extent(p: *mut CanvasPage) {
 ///
 /// # Safety
 /// `p` a page with its widgets.
-pub unsafe extern "C" fn canvas_page_state(p: *mut CanvasPage) -> *mut c_char {
-    crate::glib::strdup(canvas_items_to_doc((*p).surface).to_xml().as_bytes())
+pub unsafe fn canvas_page_state(p: *mut CanvasPage) -> String {
+    canvas_items_to_doc((*p).surface).to_xml()
 }
 
 /// # Safety
@@ -608,10 +611,7 @@ pub unsafe extern "C" fn canvas_page_remember(p: *mut CanvasPage) {
         return;
     }
     let state = canvas_page_state(p);
-    if let Some(state) = cstr(state) {
-        (*(*p).history).push(state);
-    }
-    gl::g_free(state.cast());
+    (*p).history.push(state.as_bytes());
 }
 
 /// # Safety
@@ -675,7 +675,7 @@ pub unsafe extern "C" fn canvas_page_prune_media(p: *mut CanvasPage) {
 /// Text typed or a table cell edited: their own widgets undo it
 unsafe extern "C" fn on_item_changed_notify(p: *mut CanvasPage) {
     if (*p).loading == 0 {
-        (*(*p).history).clear_redo();
+        (*p).history.clear_redo();
     }
     canvas_page_update_extent(p);
     canvas_page_schedule_save(p);
@@ -762,7 +762,7 @@ unsafe fn add_blocks(p: *mut CanvasPage, doc: &CanvasDoc) {
 pub unsafe extern "C" fn canvas_page_load(p: *mut CanvasPage, dir: *const c_char, title: *const c_char) {
     canvas_page_save_now(p);
     canvas_page_prune_media(p);
-    (*(*p).history).clear();
+    (*p).history.clear();
     (*p).generation = (*p).generation.wrapping_add(1);
     (*p).loading = TRUE;
     clear_surface(p);
@@ -785,12 +785,11 @@ pub unsafe extern "C" fn canvas_page_load(p: *mut CanvasPage, dir: *const c_char
 }
 
 /// Put the page back in a state from the history (state freed)
-unsafe fn restore(p: *mut CanvasPage, state: *mut c_char) {
-    if state.is_null() {
+unsafe fn restore(p: *mut CanvasPage, state: Option<Vec<u8>>) {
+    let Some(state) = state else {
         return;
-    }
-    let parsed = CanvasDoc::parse(cstr(state).unwrap_or_default());
-    gl::g_free(state.cast());
+    };
+    let parsed = CanvasDoc::parse(&state);
     let doc = match parsed {
         Ok(doc) => doc,
         Err(error) => {
@@ -817,15 +816,14 @@ pub unsafe extern "C" fn canvas_page_undo(p: *mut CanvasPage, redo: Gboolean) {
     if !(*p).drag_item.is_null() || !(*p).draw_item.is_null() || (*p).erasing != 0 || !(*p).band.is_null() {
         return;
     }
-    let h = &mut *(*p).history;
+    let h = &mut (*p).history;
     let can = if redo != 0 { h.can_redo() } else { h.can_undo() };
     if !can {
         return;
     }
     let now = canvas_page_state(p);
-    let state = cstr(now).and_then(|now| if redo != 0 { h.redo(now) } else { h.undo(now) });
-    gl::g_free(now.cast());
-    restore(p, state.map_or(null_mut(), |s| crate::glib::strdup(&s)));
+    let state = if redo != 0 { h.redo(now.as_bytes()) } else { h.undo(now.as_bytes()) };
+    restore(p, state);
 }
 
 // --- Blocks ----------------------------------------------------------------
@@ -848,11 +846,10 @@ pub unsafe extern "C" fn canvas_page_remove_item(it: *mut CanvasItem) {
 /// `p` a page with its widgets.
 pub unsafe fn canvas_page_selected_doc(p: *mut CanvasPage) -> CanvasDoc {
     let a = canvas_page_selected(p);
-    let sel = ptrs(a);
+    let sel = a.clone();
     let all = canvas_items_to_doc((*p).surface);
     // The blocks of the page document, taken in its order
     let blocks = all.blocks.into_iter().filter(|b| sel.iter().any(|&it| (*it).id == b.id)).collect();
-    gl::g_ptr_array_unref(a.cast());
     CanvasDoc { blocks }
 }
 
@@ -957,8 +954,7 @@ pub unsafe fn canvas_page_add_copies(p: *mut CanvasPage, doc: &CanvasDoc, dx: c_
 /// `p` a page with its widgets.
 pub unsafe extern "C" fn canvas_page_remove_selected(p: *mut CanvasPage) {
     let a = canvas_page_selected_unlocked(p);
-    let sel = ptrs(a);
-    gl::g_ptr_array_unref(a.cast());
+    let sel = a.clone();
     if sel.is_empty() {
         return;
     }
@@ -991,8 +987,7 @@ unsafe fn sibling_block(mut w: *mut Widget, step: c_int) -> *mut Widget {
 /// `p` a page with its widgets.
 pub unsafe extern "C" fn canvas_page_reorder_selected(p: *mut CanvasPage, where_: c_int) {
     let a = canvas_page_selected(p);
-    let sel = ptrs(a);
-    gl::g_ptr_array_unref(a.cast());
+    let sel = a.clone();
     if !sel.is_empty() {
         canvas_page_remember(p);
     }
@@ -1029,7 +1024,7 @@ pub unsafe extern "C" fn canvas_page_reorder_selected(p: *mut CanvasPage, where_
 /// `p` a page with its widgets.
 pub unsafe extern "C" fn canvas_page_move_selected(p: *mut CanvasPage, mut dx: c_int, mut dy: c_int) {
     let a = canvas_page_selected_movable(p);
-    let sel = ptrs(a);
+    let sel = a.clone();
     if !sel.is_empty() {
         canvas_page_remember(p);
     }
@@ -1043,8 +1038,7 @@ pub unsafe extern "C" fn canvas_page_move_selected(p: *mut CanvasPage, mut dx: c
         (*it).y += dy;
         canvas_item_place(it);
     }
-    canvas_bind_release(a);
-    gl::g_ptr_array_unref(a.cast());
+    canvas_bind_release(&a);
     canvas_page_update_extent(p);
     canvas_page_schedule_save(p);
 }
@@ -1231,18 +1225,16 @@ pub unsafe extern "C" fn canvas_page_update_props(p: *mut CanvasPage) {
     // Actions on the selection: not while a block is edited (its text or
     // label has the focus), unless others are selected with it
     let mut sel = CanvasPropsSelection::default();
-    if !it.is_null() && ((*p).last_focus == (*it).frame || (*(*p).selection).len > 1) {
+    if !it.is_null() && ((*p).last_focus == (*it).frame || (*p).selection.len() > 1) {
         let a = canvas_page_selected(p);
-        let all = ptrs(a);
+        let all = a.clone();
         sel.selected = all.len() as c_uint;
         sel.locked = !all.is_empty() && all.iter().all(|&o| (*o).locked != 0);
         let m = canvas_page_selected_movable(p);
-        sel.movable = align_units(&ptrs(m));
-        gl::g_ptr_array_unref(m.cast());
+        sel.movable = align_units(&m.clone());
         sel.picture = all.len() == 1 && (*it).kind == CANVAS_BLOCK_IMAGE;
         sel.groupable = canvas_page_can_group(p) != 0;
         sel.grouped = canvas_page_can_ungroup(p) != 0;
-        gl::g_ptr_array_unref(a.cast());
     }
     (*(*p).props).show_selection(Some(&sel));
     // Room right of the page for the panel, with its margin on each side

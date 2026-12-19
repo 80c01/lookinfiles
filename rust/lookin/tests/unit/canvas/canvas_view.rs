@@ -372,11 +372,11 @@ fn actions() {
         canvas_page_update_props(p);
         page_test_run(50);
         let tbar = glib::translate::ToGlibPtr::<*mut GtkWidget>::to_glib_none((*(*p).table_bar).widget()).0;
-        assert!(!(*(*p).history).can_undo());
+        assert!(!(*p).history.can_undo());
         click(tbar, "Insert Row Below");
         let doc = page_test_doc(&t);
         assert_eq!(doc.blocks[2].table_rows, 3);
-        assert!((*(*p).history).can_undo());
+        assert!((*p).history.can_undo());
         // The format bar on the text box: bold pending, centred
         let text = item(&t, 1);
         canvas_item_edit(text);

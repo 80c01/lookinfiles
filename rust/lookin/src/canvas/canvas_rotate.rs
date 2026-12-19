@@ -58,8 +58,8 @@ fn wanted(st: &State) -> *mut CanvasItem {
         if canvas_item_rotatable(it) == 0 || (*it).locked != 0 {
             return null_mut();
         }
-        let sel = (*p).selection;
-        if (*sel).len > 1 || ((*sel).len == 1 && ptr_index::<gtk::ffi::GtkWidget>(sel, 0) != (*it).frame) {
+        let sel = &(*p).selection;
+        if sel.len() > 1 || (sel.len() == 1 && gtk::glib::object::ObjectType::as_ptr(&sel[0]) != (*it).frame) {
             return null_mut();
         }
         it

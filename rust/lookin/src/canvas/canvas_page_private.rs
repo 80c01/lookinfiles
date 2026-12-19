@@ -157,8 +157,7 @@ impl CanvasItem {
     }
 }
 
-/// CanvasPage (canvas_page_private.rs): field for field
-#[repr(C)]
+/// The state of a Canvas page
 pub struct CanvasPage {
     pub app: *mut AppData,
     pub dir: *mut c_char,
@@ -195,14 +194,15 @@ pub struct CanvasPage {
     pub drag_y: c_int,
     pub drag_w: c_int,
     pub drag_h: c_int,
-    pub drag_before: *mut c_char,
-    pub drag_group: *mut GPtrArray,
-    pub drag_starts: *mut GArray,
+    pub drag_before: Option<String>,
+    pub drag_group: Vec<*mut CanvasItem>,
+    pub drag_starts: Vec<crate::canvas::canvas_geometry::CanvasRect>,
     pub drag_point: c_int,
-    pub drag_points: *mut GArray,
+    pub drag_points: Option<Vec<crate::canvas::canvas_doc::CanvasPoint>>,
     pub drag_point_added: Gboolean,
     pub press_taken: Gboolean,
-    pub selection: *mut GPtrArray,
+    /// The frames of the blocks selected with others
+    pub selection: Vec<gtk4::Widget>,
     pub band_pending: Gboolean,
     pub band_extend: Gboolean,
     pub band: *mut GtkWidget,
@@ -210,7 +210,7 @@ pub struct CanvasPage {
     pub band_y0: f64,
     pub band_x1: f64,
     pub band_y1: f64,
-    pub history: *mut CanvasHistory,
+    pub history: CanvasHistory,
     pub last_focus: *mut GtkWidget,
     pub focus_watched: Gboolean,
     pub pointer_in: Gboolean,

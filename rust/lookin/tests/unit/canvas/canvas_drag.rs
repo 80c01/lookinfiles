@@ -19,7 +19,6 @@ use lookin::canvas::canvas_draw::canvas_draw_get_points;
 use lookin::canvas::canvas_item::{canvas_item_resize_side, canvas_item_select, canvas_item_set_locked};
 use lookin::canvas::canvas_page::*;
 use lookin::canvas::canvas_page_private::*;
-use lookin::glib::ptr_array_items;
 use std::ffi::c_int;
 use std::ptr::null_mut;
 
@@ -229,11 +228,11 @@ fn remove_point() {
         // Alone: a middle point goes, with undo
         select_only(p, line);
         (*line).active_point = 2;
-        assert!(!(*(*p).history).can_undo());
+        assert!(!(*p).history.can_undo());
         assert_ne!(canvas_drag_remove_point(p, line, 1), 0);
         assert_eq!(n_points(line), 3);
         assert_eq!((*line).active_point, -1);
-        assert!((*(*p).history).can_undo());
+        assert!((*p).history.can_undo());
         assert_ne!((*p).dirty, 0);
         // Not the ends, not past them
         assert_eq!(canvas_drag_remove_point(p, line, 0), 0);
@@ -375,7 +374,7 @@ fn move_case() {
         update(&t, 30.0, -20.0);
         end(&t, 30.0, -20.0);
         assert!((*p).drag_item.is_null());
-        assert!((*(*p).history).can_undo());
+        assert!((*p).history.can_undo());
         canvas_page_undo(p, 0);
         page_test_run(50);
         let rect = item(&t, 0);
@@ -397,9 +396,7 @@ fn move_case() {
         begin(&t, ((*ell).x + 30) as f64, ((*ell).y + 30) as f64);
         end(&t, 0.0, 0.0);
         let sel = canvas_page_selected(p);
-        assert_eq!((*sel).len, 1);
-        assert_eq!(ptr_array_items::<CanvasItem>(sel)[0], ell);
-        glib::ffi::g_ptr_array_unref(sel.cast());
+        assert_eq!(sel, [ell]);
         // A text box: by its grip, not its text
         let text = item(&t, 2);
         let (gx, gy) = centre(&t, grip_of((*text).frame));
@@ -445,7 +442,7 @@ fn resize() {
         assert_eq!((*rect).w, 100);
         assert_eq!((*rect).h, 70);
         end(&t, 20.0, 10.0);
-        assert!((*(*p).history).can_undo());
+        assert!((*p).history.can_undo());
         // The top-left one: the bottom-right kept, stopped at the page edge
         let (hx, hy) = centre(&t, side_handle((*rect).frame, -1, -1));
         begin(&t, hx, hy);
@@ -500,7 +497,7 @@ fn points_and_turn() {
         end(&t, 10.0, 30.0);
         assert_eq!((*line).active_point, 2);
         assert!((*p).drag_item.is_null());
-        assert!((*(*p).history).can_undo());
+        assert!((*p).history.can_undo());
         // A segment middle clicked, no drag: no new point
         let now = points(line);
         let (a, b) = (now[0], now[1]);
@@ -559,8 +556,7 @@ fn page_clicks() {
         canvas_item_select(item(&t, 0));
         pressed(&t, 1, 300.0, 30.0);
         let sel = canvas_page_selected(p);
-        assert_eq!((*sel).len, 0);
-        glib::ffi::g_ptr_array_unref(sel.cast());
+        assert!(sel.is_empty());
         begin(&t, 300.0, 30.0);
         assert_ne!((*p).band_pending, 0);
         assert_eq!((*p).band_x0, 300.0);

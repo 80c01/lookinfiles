@@ -236,14 +236,13 @@ fn more() {
     let dia = item(&t, 4);
     // SAFETY: the test's page, its items and widgets
     unsafe {
-        let sel: *mut glib::ffi::GPtrArray = (*p).selection.cast();
         // The current block, but another one alone in the selection: none
         canvas_item_select(rect);
-        glib::ffi::g_ptr_array_set_size(sel, 0);
-        glib::ffi::g_ptr_array_add(sel, glib::gobject_ffi::g_object_ref((*dia).frame.cast()).cast());
+        (*p).selection.clear();
+        (*p).selection.push((*dia).frame_widget().unwrap());
         canvas_rotate_update((*p).rotate.cast());
         assert!(handle(&t).is_null());
-        glib::ffi::g_ptr_array_set_size(sel, 0);
+        (*p).selection.clear();
         // Turned by a drag: placed at once
         canvas_rotate_update((*p).rotate.cast());
         assert!(!handle(&t).is_null());

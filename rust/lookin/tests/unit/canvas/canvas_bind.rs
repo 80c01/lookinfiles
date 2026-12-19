@@ -347,15 +347,8 @@ fn one_block() {
 }
 
 fn release(moved: &[Item]) {
-    // SAFETY: an array of items, not owning them
-    unsafe {
-        let a = glib::ffi::g_ptr_array_new();
-        for &it in moved {
-            glib::ffi::g_ptr_array_add(a, it.cast());
-        }
-        canvas_bind_release(a.cast());
-        glib::ffi::g_ptr_array_unref(a);
-    }
+    // SAFETY: distinct live items
+    unsafe { canvas_bind_release(moved) };
 }
 
 fn release_forget() {
@@ -386,8 +379,7 @@ fn release_forget() {
     assert_eq!(m(l2).end_id, 2);
     release(&[l1, l2, a]);
     assert_eq!(m(a).start_id, 2);
-    // SAFETY: a NULL array
-    unsafe { canvas_bind_release(null_mut()) };
+    release(&[]);
 
     assert_eq!(m(l2).end_id, 0); // b stayed behind
     m(l1).end_id = 1;
