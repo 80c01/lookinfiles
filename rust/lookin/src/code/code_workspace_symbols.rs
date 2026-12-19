@@ -1,50 +1,38 @@
 //! Project-wide symbol search dialog (code/code_workspace_symbols.rs,
 //! docs/code-nav.md): LSP workspace/symbol when supported by a running
-//! server, else ctags or the built-in scanners in a worker thread.
-//!
-//! Written on the C API of GTK, as the C was; a symbol is a GObject type of
-//! its own (CodeWsSym), its data read through a raw pointer. A worker's
-//! answer for a picker closed meanwhile is dropped by its cancelled
-//! cancellable before the picker is looked at (the C read the freed
-//! picker).
+//! server, else ctags or the built-in scanners in a worker thread. A
+//! worker's answer for a picker closed meanwhile is dropped by its
+//! cancelled cancellable.
 
-use crate::code::code_intel::{code_intel_cancel, code_intel_server_label, code_intel_workspace_symbols};
-use crate::code::code_nav::{code_nav_jump, CodeNavMessageFunc};
 use crate::code::code_index::{code_index_all_files, code_index_project_files, code_index_project_root,
                               code_index_search_symbols, CodeMatch, CodeTexts};
+use crate::code::code_intel::{code_intel_cancel, code_intel_server_label, code_intel_workspace_symbols};
 use crate::code::code_kind_drop::{code_kind_drop_hint_new, code_kind_drop_new, CodeKindDrop};
-use gtk4::glib::translate::ToGlibPtr;
+use crate::code::code_nav::{code_nav_jump, CodeNavMessageFunc};
 use crate::code::code_scan::code_scan_preferred;
 use crate::code::code_symbol::{code_lang_family, code_lang_from_name, code_symbol_kind_in, code_symbol_kind_name};
 use crate::code::code_tags::{code_tags_program, CodeTagsIndex};
 use crate::code::lsp_protocol::LspSymbol;
 use crate::core::app_types::{AppData, EditorTab};
-use crate::gettext::{ntr, tr_static};
+use crate::gettext::{ntr, tr};
+use crate::glib::{build_filename, canonicalize_filename, cstr, cstring, path_bytes, printf, take, Arg};
 use crate::theme::palette::{palette_color, PAL_FG_SUBTLE};
 use crate::widgets::dialog::{app_dialog_add_button, app_dialog_destroy, app_dialog_get_content_area, app_dialog_is_open,
                              app_dialog_new_empty, app_dialog_present, app_dialog_response, app_dialog_set_default_response,
-                             app_dialog_set_width};
-use gtk4::ffi as gtk;
-use gtk4::gdk::ffi as gdk;
-use gtk4::gio::ffi as gio;
+                             app_dialog_set_width, APP_RESPONSE_CANCEL};
+use gtk4::gdk;
+use gtk4::gio;
 use gtk4::glib;
-use gtk4::glib::ffi as gffi;
-use gtk4::glib::gobject_ffi as gobject;
-use gtk4::glib::prelude::*;
-use gtk4::glib::subclass::prelude::*;
-use gtk4::glib::translate::{from_glib_borrow, Borrowed, IntoGlib, IntoGlibPtr};
-use std::cell::{Cell, UnsafeCell};
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::{null, null_mut};
+use gtk4::glib::translate::{from_glib_none, IntoGlib};
+use gtk4::prelude::*;
+use std::cell::{Cell, Ref, RefCell};
+use std::ffi::{c_int, c_uint, CStr};
+use std::rc::{Rc, Weak};
 
-type Widget = gtk::GtkWidget;
-type Gboolean = gffi::gboolean;
-const TRUE: Gboolean = 1;
-const FALSE: Gboolean = 0;
+type Widget = gtk4::ffi::GtkWidget;
 
 const RESPONSE_GO: c_int = 1;
-use crate::widgets::dialog::APP_RESPONSE_CANCEL;
-const DEBOUNCE_MS: c_uint = 120;
+const DEBOUNCE_MS: u64 = 120;
 const MAX_RESULTS: c_uint = 200;
 /// CODE_SYM_N_KINDS
 const N_KINDS: usize = 12;
@@ -53,330 +41,248 @@ const LANG_NONE: c_int = 0;
 
 thread_local! {
     /// Kind chosen last, kept for the next picker
-    static LAST_KIND_ROW: std::rc::Rc<Cell<c_uint>> = std::rc::Rc::new(Cell::new(0));
+    static LAST_KIND_ROW: Rc<Cell<c_uint>> = Rc::new(Cell::new(0));
 }
 
 // --- One symbol ---
 
-struct SymData {
-    name: *mut c_char,
-    detail: *mut c_char,
-    kind: *const c_char,
-    path: *mut c_char,
-    rel_path: *mut c_char,
+struct Sym {
+    name: String,
+    detail: Option<String>,
+    kind: String,
+    path: Vec<u8>,
+    rel_path: String,
     line: c_int,
     column: c_int,
 }
 
-impl Default for SymData {
-    fn default() -> Self {
-        SymData { name: null_mut(), detail: null_mut(), kind: null(), path: null_mut(), rel_path: null_mut(), line: 0,
-                  column: 0 }
-    }
-}
-
-impl Drop for SymData {
-    fn drop(&mut self) {
-        // SAFETY: strings of g_strdup()
-        unsafe {
-            gffi::g_free(self.name.cast());
-            gffi::g_free(self.detail.cast());
-            gffi::g_free(self.path.cast());
-            gffi::g_free(self.rel_path.cast());
-        }
-    }
-}
-
-mod imp {
-    use super::*;
-
-    #[derive(Default)]
-    pub struct CodeWsSym {
-        pub(super) d: UnsafeCell<SymData>,
-    }
-
-    #[glib::object_subclass]
-    impl ObjectSubclass for CodeWsSym {
-        const NAME: &'static str = "CodeWsSym";
-        type Type = super::CodeWsSym;
-        type ParentType = glib::Object;
-    }
-
-    impl ObjectImpl for CodeWsSym {}
-}
-
-glib::wrapper! {
-    pub struct CodeWsSym(ObjectSubclass<imp::CodeWsSym>);
-}
-
-/// The data of an item (alive as long as it)
-unsafe fn sym_of<'a>(v: *mut c_void) -> &'a mut SymData {
-    let obj: Borrowed<CodeWsSym> = from_glib_borrow(v as *mut <CodeWsSym as ObjectType>::GlibType);
-    &mut *obj.imp().d.get()
+/// The symbol of a row of the store
+fn sym_of(obj: &glib::Object) -> Ref<'_, Sym> {
+    obj.downcast_ref::<glib::BoxedAnyObject>().expect("a symbol").borrow::<Sym>()
 }
 
 struct WsPicker {
     app: *mut AppData,
     tab: *mut EditorTab,
-    root: *mut c_char,
+    root: Vec<u8>,
     lang: c_int,
     dialog: *mut Widget,
-    entry: *mut Widget,
-    kinds: Option<CodeKindDrop>,
-    list: *mut Widget,
-    note: *mut Widget,
-    store: *mut gio::GListStore,
-    selection: *mut gtk::GtkSingleSelection,
-    debounce_id: c_uint,
-    serial: c_uint,
-    lsp_req_id: i64,
-    cancellable: *mut gio::GCancellable,
-    closed: bool,
+    entry: gtk4::SearchEntry,
+    kinds: CodeKindDrop,
+    list: gtk4::ListView,
+    note: gtk4::Label,
+    store: gio::ListStore,
+    selection: gtk4::SingleSelection,
+    debounce: RefCell<Option<glib::SourceId>>,
+    serial: Cell<c_uint>,
+    lsp_req_id: Cell<i64>,
+    cancellable: RefCell<Option<gio::Cancellable>>,
 }
 
-unsafe fn rel_of(root: *const c_char, path: *const c_char) -> *const c_char {
-    if path.is_null() {
-        return c"".as_ptr();
-    }
-    if root.is_null() {
-        return path;
-    }
-    let r = CStr::from_ptr(root).to_bytes();
-    let mut n = r.len();
-    while n > 1 && r[n - 1] == b'/' {
+/// path relative to root when inside it
+fn rel_of<'a>(root: &[u8], path: &'a [u8]) -> &'a [u8] {
+    let mut n = root.len();
+    while n > 1 && root[n - 1] == b'/' {
         n -= 1;
     }
-    let p = CStr::from_ptr(path).to_bytes();
-    if n > 0 && p.len() > n && &p[..n] == &r[..n] && p[n] == b'/' {
-        return path.add(n + 1);
+    if n > 0 && path.len() > n && path[..n] == root[..n] && path[n] == b'/' {
+        return &path[n + 1..];
     }
     path
 }
 
-unsafe fn tab_open(app: *mut AppData, tab: *mut EditorTab) -> bool {
-    !gffi::g_list_find((*app).editors, tab.cast()).is_null()
+impl WsPicker {
+    /// Whether the picker's tab is still open
+    fn tab_open(&self) -> bool {
+        // SAFETY: the application's data outlives its dialogs
+        !self.tab.is_null() && unsafe { !glib::ffi::g_list_find((*self.app).editors, self.tab.cast()).is_null() }
+    }
+
+    /// The search waiting or running dropped
+    fn cancel_pending(&self) {
+        if let Some(id) = self.debounce.take() {
+            id.remove();
+        }
+        let id = self.lsp_req_id.replace(0);
+        if id > 0 && self.tab_open() {
+            // SAFETY: an open tab of the application
+            unsafe { code_intel_cancel(self.app, self.tab, id) };
+        }
+        if let Some(c) = self.cancellable.take() {
+            c.cancel();
+        }
+    }
+
+    fn add_row(&self, name: &CStr, detail: Option<&[u8]>, kind: &CStr, path: &[u8], line: c_int, column: c_int) {
+        let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+        self.store.append(&glib::BoxedAnyObject::new(Sym {
+            name: name.to_string_lossy().into_owned(),
+            detail: detail.filter(|d| !d.is_empty()).map(text),
+            kind: kind.to_string_lossy().into_owned(),
+            path: path.to_vec(),
+            rel_path: text(rel_of(&self.root, path)),
+            line,
+            column,
+        }));
+    }
+
+    fn update_note(&self, source: &[u8], truncated: bool) {
+        let n = self.store.n_items();
+        let format = ntr("%1$u symbol (%2$s)", "%1$u symbols (%2$s)", n as u64);
+        let base = printf(&format, &[Arg::U(n), Arg::S(source)]);
+        let text = if truncated { printf(&tr("%s — partial search"), &[Arg::S(&base)]) } else { base };
+        self.note.set_text(&String::from_utf8_lossy(&text));
+        if n > 0 {
+            self.selection.set_selected(0);
+        }
+    }
+
+    /// The worker's matches in the list
+    fn show_matches(&self, matches: &[CodeMatch], counts: &[c_uint; N_KINDS], source: &[u8], truncated: bool) {
+        self.store.remove_all();
+        for m in matches {
+            let s = &m.symbol;
+            let declaration = tr("declaration");
+            let detail = if s.declaration { Some(declaration.as_bytes()) } else { s.signature.as_deref().map(CStr::to_bytes) };
+            self.add_row(&s.name, detail, code_symbol_kind_name(s.kind), m.path.as_bytes(), s.line, s.column);
+        }
+        self.kinds.set_counts(counts);
+        self.update_note(source, truncated);
+    }
+
+    fn go_to_selected(&self) {
+        let Some(obj) = self.selection.selected_item() else { return };
+        let (path, line, col) = {
+            let it = sym_of(&obj);
+            if it.path.is_empty() {
+                return;
+            }
+            (cstring(&it.path), it.line, it.column)
+        };
+        let (app, tab) = (self.app, self.tab);
+        // SAFETY: the picker's dialog, destroyed (the picker with it), then
+        // the jump made from the tab (code_nav_jump() checks it)
+        unsafe {
+            app_dialog_destroy(self.dialog.cast());
+            code_nav_jump(app, tab, path.as_ptr(), line, col);
+        }
+    }
 }
 
-unsafe fn cancel_pending(p: &mut WsPicker) {
-    if p.debounce_id != 0 {
-        gffi::g_source_remove(p.debounce_id);
-        p.debounce_id = 0;
-    }
-    if p.lsp_req_id > 0 && !p.tab.is_null() && tab_open(p.app, p.tab) {
-        code_intel_cancel(p.app, p.tab, p.lsp_req_id);
-    }
-    p.lsp_req_id = 0;
-    if !p.cancellable.is_null() {
-        gio::g_cancellable_cancel(p.cancellable);
-        gobject::g_object_unref(p.cancellable.cast());
-        p.cancellable = null_mut();
-    }
-}
-
-unsafe extern "C" fn picker_free(data: *mut c_void) {
-    let p = &mut *(data as *mut WsPicker);
-    p.closed = true;
-    cancel_pending(p);
-    if !p.store.is_null() {
-        gobject::g_object_unref(p.store.cast());
-        p.store = null_mut();
-    }
-    gffi::g_free(p.root.cast());
-    drop(Box::from_raw(data as *mut WsPicker));
-}
-
-unsafe fn add_row(p: &WsPicker, name: *const c_char, detail: *const c_char, kind: *const c_char, path: *const c_char,
-                  line: c_int, col: c_int) {
-    let obj: CodeWsSym = glib::Object::new();
-    let v: *mut c_void = IntoGlibPtr::<*mut <CodeWsSym as ObjectType>::GlibType>::into_glib_ptr(obj).cast();
-    let it = sym_of(v);
-    it.name = gffi::g_strdup(if name.is_null() { c"".as_ptr() } else { name });
-    it.detail = if !detail.is_null() && *detail != 0 { gffi::g_strdup(detail) } else { null_mut() };
-    it.kind = if kind.is_null() { c"".as_ptr() } else { kind };
-    it.path = gffi::g_strdup(if path.is_null() { c"".as_ptr() } else { path });
-    it.rel_path = gffi::g_strdup(rel_of(p.root, path));
-    it.line = line;
-    it.column = col;
-    gio::g_list_store_append(p.store, v.cast());
-    gobject::g_object_unref(v.cast());
-}
-
-unsafe fn update_note(p: &WsPicker, source: *const c_char, truncated: bool) {
-    let n = gio::g_list_model_get_n_items(p.store.cast());
-    let format = ntr("%1$u symbol (%2$s)", "%1$u symbols (%2$s)", n as u64);
-    let base = gffi::g_strdup_printf(format.as_ptr(), n, source);
-    if truncated {
-        let full = gffi::g_strdup_printf(tr_static("%s — partial search"), base);
-        gtk::gtk_label_set_text(p.note.cast(), full);
-        gffi::g_free(full.cast());
-    } else {
-        gtk::gtk_label_set_text(p.note.cast(), base);
-    }
-    gffi::g_free(base.cast());
-    if n > 0 {
-        gtk::gtk_single_selection_set_selected(p.selection, 0);
+impl Drop for WsPicker {
+    fn drop(&mut self) {
+        self.cancel_pending();
     }
 }
 
 // --- Worker fallback: ctags (when installed) or built-in scanners ---
 
+/// What the worker finds
+struct Found {
+    matches: Vec<CodeMatch>,
+    counts: [c_uint; N_KINDS],
+    tags: bool,
+    truncated: bool,
+}
+
 struct SearchJob {
-    picker: *mut WsPicker,
-    serial: c_uint,
-    root: *mut c_char,
-    query: *mut c_char,
+    root: Vec<u8>,
+    query: Vec<u8>,
     kinds: c_uint,
     lang: c_int,
     texts: CodeTexts, // open buffer snapshots
-    cache_path: *mut c_char,
-    matches: Vec<CodeMatch>,
-    counts: [c_uint; N_KINDS],
-    source: *mut c_char,
-    truncated: Gboolean,
+    cache_path: Vec<u8>,
 }
 
-unsafe extern "C" fn search_job_free(data: *mut c_void) {
-    let j = Box::from_raw(data as *mut SearchJob);
-    gffi::g_free(j.root.cast());
-    gffi::g_free(j.query.cast());
-    gffi::g_free(j.cache_path.cast());
-    gffi::g_free(j.source.cast());
-}
-
-unsafe extern "C" fn search_worker(task: *mut gio::GTask, _source: *mut gobject::GObject, task_data: *mut c_void,
-                                   cancellable: *mut gio::GCancellable) {
-    let j = &mut *(task_data as *mut SearchJob);
-    if gio::g_cancellable_is_cancelled(cancellable) != FALSE {
-        gio::g_task_return_boolean(task, FALSE);
-        return;
+fn search_worker(j: SearchJob, cancel: &gio::Cancellable) -> Option<Found> {
+    if cancel.is_cancelled() {
+        return None;
     }
-    let cancel: Option<gtk4::gio::Cancellable> = gtk4::glib::translate::from_glib_none(cancellable);
     let family = code_lang_family(j.lang);
-    let root = crate::glib::cstr(j.root);
     let (files, files_truncated) = if family != LANG_NONE {
-        code_index_project_files(root, family, cancel.as_ref())
+        code_index_project_files(Some(&j.root), family, Some(cancel))
     } else {
-        code_index_all_files(root, cancel.as_ref())
+        code_index_all_files(Some(&j.root), Some(cancel))
     };
     let prog = code_tags_program();
-    let tags = (prog.is_some() && !code_scan_preferred(j.lang))
-        .then(|| CodeTagsIndex::new(prog, crate::glib::cstr(j.cache_path)));
-    let (matches, scan_trunc) =
-        code_index_search_symbols(crate::glib::cstr(j.query).unwrap_or_default(), j.kinds, j.lang, tags.as_ref(),
-                                  Some(&j.texts), Some(&files), MAX_RESULTS, cancel.as_ref(), Some(&mut j.counts));
-    j.matches = matches;
-    j.truncated = (files_truncated || scan_trunc) as Gboolean;
-    j.source = gffi::g_strdup(if tags.is_some() { c"ctags".as_ptr() } else { tr_static("built-in index") });
-    drop(tags);
-    gio::g_task_return_boolean(task, (gio::g_cancellable_is_cancelled(cancellable) == FALSE) as Gboolean);
+    let tags = (prog.is_some() && !code_scan_preferred(j.lang)).then(|| CodeTagsIndex::new(prog, Some(&j.cache_path)));
+    let mut counts = [0; N_KINDS];
+    let (matches, scan_trunc) = code_index_search_symbols(&j.query, j.kinds, j.lang, tags.as_ref(), Some(&j.texts),
+                                                          Some(&files), MAX_RESULTS, Some(cancel), Some(&mut counts));
+    let found = Found { matches, counts, tags: tags.is_some(), truncated: files_truncated || scan_trunc };
+    (!cancel.is_cancelled()).then_some(found)
 }
 
-unsafe extern "C" fn on_worker_done(_src: *mut gobject::GObject, res: *mut gio::GAsyncResult, _data: *mut c_void) {
-    let task = res as *mut gio::GTask;
-    let j = gio::g_task_get_task_data(task) as *mut SearchJob;
-    // A picker closed or searching again cancelled the job: it may be gone
-    let cancellable = gio::g_task_get_cancellable(task);
-    if !cancellable.is_null() && gio::g_cancellable_is_cancelled(cancellable) != FALSE {
-        return;
-    }
-    if j.is_null() || (*j).picker.is_null() || (*(*j).picker).closed {
-        return;
-    }
-    let j = &*j;
-    let p = &*j.picker;
-    if j.serial != p.serial {
-        return;
-    }
-    if gio::g_task_propagate_boolean(task, null_mut()) == FALSE {
-        return;
-    }
-    gio::g_list_store_remove_all(p.store);
-    for m in &j.matches {
-        let s = &m.symbol;
-        let detail = if s.declaration { tr_static("declaration") } else { s.signature.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()) };
-        add_row(p, s.name.as_ptr(), detail, code_symbol_kind_name(s.kind).as_ptr(), m.path.as_ptr(), s.line, s.column);
-    }
-    if let Some(kinds) = &p.kinds {
-        kinds.set_counts(&j.counts);
-    }
-    update_note(p, if !j.source.is_null() { j.source } else { tr_static("built-in index") }, j.truncated != FALSE);
-}
-
+/// The texts of the open files
+///
+/// # Safety
+/// `app` is the application's data.
 unsafe fn snapshot_open_buffers(app: *mut AppData) -> CodeTexts {
     let mut texts = CodeTexts::new();
     let mut l = (*app).editors;
     while !l.is_null() {
         let t = (*l).data as *mut EditorTab;
         l = (*l).next;
-        if t.is_null() || (*t).path.is_null() || (*t).buffer.is_null() || (*t).is_buffer != FALSE {
+        if t.is_null() || (*t).path.is_null() || (*t).buffer.is_null() || (*t).is_buffer != 0 {
             continue;
         }
-        let mut s: gtk::GtkTextIter = std::mem::zeroed();
-        let mut e: gtk::GtkTextIter = std::mem::zeroed();
-        gtk::gtk_text_buffer_get_bounds((*t).buffer, &mut s, &mut e);
-        texts.insert(crate::glib::canonicalize_filename(crate::glib::cstr((*t).path).unwrap_or_default(), None),
-                     crate::glib::take(gtk::gtk_text_buffer_get_text((*t).buffer, &s, &e, TRUE)).unwrap_or_default());
+        let buffer: gtk4::TextBuffer = from_glib_none((*t).buffer);
+        let (s, e) = buffer.bounds();
+        texts.insert(canonicalize_filename(cstr((*t).path).unwrap_or_default(), None),
+                     buffer.text(&s, &e, true).as_bytes().to_vec());
     }
     texts
 }
 
-unsafe fn start_worker_search(pp: *mut WsPicker, query: *const c_char) {
-    let p = &mut *pp;
-    let cdir = crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_cache_path()));
-    let sum = gffi::g_compute_checksum_for_string(gffi::G_CHECKSUM_SHA256, p.root, -1);
-    let cache_path = gffi::g_build_filename(cdir, c"tags".as_ptr(), sum, null::<c_char>());
-    gffi::g_free(sum.cast());
-    gffi::g_free(cdir.cast());
-    let j = Box::into_raw(Box::new(SearchJob { picker: pp,
-                                               serial: p.serial,
-                                               root: gffi::g_strdup(p.root),
-                                               query: gffi::g_strdup(query),
-                                               kinds: p.kinds.as_ref().map_or(0, CodeKindDrop::kinds),
-                                               lang: p.lang,
-                                               texts: snapshot_open_buffers(p.app),
-                                               cache_path,
-                                               matches: Vec::new(),
-                                               counts: [0; N_KINDS],
-                                               source: null_mut(),
-                                               truncated: FALSE }));
-    p.cancellable = gio::g_cancellable_new();
-    let task = gio::g_task_new(null_mut(), p.cancellable, Some(on_worker_done), null_mut());
-    gio::g_task_set_task_data(task, j.cast(), Some(search_job_free));
-    gio::g_task_run_in_thread(task, Some(search_worker));
-    gobject::g_object_unref(task.cast());
+fn start_worker_search(pp: &Rc<WsPicker>, query: &[u8]) {
+    let sum = glib::Checksum::new(glib::ChecksumType::Sha256).and_then(|mut c| {
+        c.update(&pp.root);
+        c.string()
+    });
+    let cache_dir = path_bytes(&crate::core::app_paths::app_cache_path()).into_owned();
+    let cache_path = build_filename(&build_filename(&cache_dir, b"tags"), sum.unwrap_or_default().as_bytes());
+    let job = SearchJob { root: pp.root.clone(),
+                          query: query.to_vec(),
+                          kinds: pp.kinds.kinds(),
+                          lang: pp.lang,
+                          // SAFETY: the picker's application
+                          texts: unsafe { snapshot_open_buffers(pp.app) },
+                          cache_path };
+    let cancel = gio::Cancellable::new();
+    pp.cancellable.replace(Some(cancel.clone()));
+    let (weak, serial) = (Rc::downgrade(pp), pp.serial.get());
+    glib::MainContext::default().spawn_local(async move {
+        let worker_cancel = cancel.clone();
+        let found = gio::spawn_blocking(move || search_worker(job, &worker_cancel)).await;
+        // A picker closed or searching again cancelled the job
+        if cancel.is_cancelled() {
+            return;
+        }
+        let (Some(p), Ok(Some(found))) = (weak.upgrade(), found) else { return };
+        if serial != p.serial.get() {
+            return;
+        }
+        let source = if found.tags { c"ctags".to_owned() } else { tr("built-in index") };
+        p.show_matches(&found.matches, &found.counts, source.to_bytes(), found.truncated);
+    });
 }
 
-struct LspQuery {
-    picker: *mut WsPicker,
-    serial: c_uint,
-    query: std::ffi::CString,
-}
-
-unsafe fn on_lsp_symbols(app: *mut AppData, tab: *mut EditorTab, symbols: Option<&[LspSymbol]>, lq: LspQuery) {
-    let pp = lq.picker;
-    if pp.is_null() || (*pp).closed || lq.serial != (*pp).serial {
-        return;
-    }
-    let p = &mut *pp;
-    p.lsp_req_id = 0;
+fn on_lsp_symbols(p: &Rc<WsPicker>, tab: *mut EditorTab, symbols: Option<&[LspSymbol]>, query: &[u8]) {
+    p.lsp_req_id.set(0);
     let Some(syms) = symbols else {
         // Server failed or gave no answer: fall back to index
-        start_worker_search(pp, lq.query.as_ptr());
+        start_worker_search(p, query);
         return;
     };
-    drop(lq);
-
-    gio::g_list_store_remove_all(p.store);
+    p.store.remove_all();
     let mut counts = [0 as c_uint; N_KINDS];
     for s in syms {
         if (s.kind as c_uint as usize) < N_KINDS {
             counts[s.kind as usize] += 1;
         }
     }
-    if let Some(kinds) = &p.kinds {
-        kinds.set_counts(&counts);
-    }
-    let kinds = p.kinds.as_ref().map_or(0, CodeKindDrop::kinds);
+    p.kinds.set_counts(&counts);
+    let kinds = p.kinds.kinds();
     let mut taken: c_uint = 0;
     let mut more = false;
     for s in syms {
@@ -388,181 +294,110 @@ unsafe fn on_lsp_symbols(app: *mut AppData, tab: *mut EditorTab, symbols: Option
             break;
         }
         taken += 1;
-        let path: *const c_char = if let Some(p) = &s.path {
-            p.as_ptr()
-        } else if !tab.is_null() {
-            (*tab).path
-        } else {
-            null()
-        };
+        // SAFETY: NULL or the answering tab
+        let tab_path = if tab.is_null() { None } else { unsafe { cstr((*tab).path) } };
+        let path = s.path.as_deref().map(CStr::to_bytes).or(tab_path).unwrap_or_default();
         let detail = match (&s.detail, &s.container) {
-            (Some(d), Some(c)) => gffi::g_strdup_printf(tr_static("%1$s · in %2$s"), d.as_ptr(), c.as_ptr()),
-            (None, Some(c)) => gffi::g_strdup_printf(tr_static("in %s"), c.as_ptr()),
-            (d, None) => d.as_ref().map_or(null_mut(), |d| gffi::g_strdup(d.as_ptr())),
+            (Some(d), Some(c)) => Some(printf(&tr("%1$s · in %2$s"), &[Arg::S(d.as_bytes()), Arg::S(c.as_bytes())])),
+            (None, Some(c)) => Some(printf(&tr("in %s"), &[Arg::S(c.as_bytes())])),
+            (d, None) => d.as_ref().map(|d| d.as_bytes().to_vec()),
         };
-        add_row(p, s.name.as_ptr(), detail, code_symbol_kind_name(s.kind).as_ptr(), path, s.line, s.column);
-        gffi::g_free(detail.cast());
+        p.add_row(&s.name, detail.as_deref(), code_symbol_kind_name(s.kind), path, s.line, s.column);
     }
-    let srv = code_intel_server_label(app, tab);
-    update_note(p, if srv.is_null() { c"LSP".as_ptr() } else { srv }, more);
-    gffi::g_free(srv.cast());
+    // SAFETY: the answering application and tab
+    let srv = unsafe { take(code_intel_server_label(p.app, tab)) };
+    p.update_note(srv.as_deref().unwrap_or(b"LSP"), more);
 }
 
-unsafe extern "C" fn run_search(data: *mut c_void) -> Gboolean {
-    let pp = data as *mut WsPicker;
-    let p = &mut *pp;
-    p.debounce_id = 0;
-    if p.closed {
-        return gffi::G_SOURCE_REMOVE;
-    }
-    cancel_pending(p);
-    p.serial = p.serial.wrapping_add(1);
+fn run_search(pp: &Rc<WsPicker>) {
+    pp.cancel_pending();
+    pp.serial.set(pp.serial.get().wrapping_add(1));
 
-    let query = gtk::gtk_editable_get_text(p.entry.cast());
-    gtk::gtk_label_set_text(p.note.cast(), tr_static("Searching…"));
+    let query = pp.entry.text().as_bytes().to_vec();
+    pp.note.set_text(&tr("Searching…").to_string_lossy());
 
-    if !p.tab.is_null() && tab_open(p.app, p.tab) {
-        let lq = LspQuery { picker: pp, serial: p.serial, query: CStr::from_ptr(query).to_owned() };
-        // SAFETY: the picker cancels its request when it is freed
-        let func = Box::new(move |app, tab, symbols: Option<&[LspSymbol]>| unsafe { on_lsp_symbols(app, tab, symbols, lq) });
-        let id = code_intel_workspace_symbols(p.app, p.tab, query, func);
+    if pp.tab_open() {
+        let (weak, serial, q) = (Rc::downgrade(pp), pp.serial.get(), query.clone());
+        let func = Box::new(move |_app, tab, symbols: Option<&[LspSymbol]>| {
+            if let Some(p) = weak.upgrade().filter(|p| p.serial.get() == serial) {
+                on_lsp_symbols(&p, tab, symbols, &q);
+            }
+        });
+        let query_c = cstring(&query);
+        // SAFETY: an open tab of the application; a C string
+        let id = unsafe { code_intel_workspace_symbols(pp.app, pp.tab, query_c.as_ptr(), func) };
         if id > 0 {
-            p.lsp_req_id = id;
-            return gffi::G_SOURCE_REMOVE;
+            pp.lsp_req_id.set(id);
+            return;
         }
     }
-
-    start_worker_search(pp, query);
-    gffi::G_SOURCE_REMOVE
-}
-
-unsafe extern "C" fn on_search_changed(_entry: *mut gtk::GtkSearchEntry, data: *mut c_void) {
-    let p = &mut *(data as *mut WsPicker);
-    if p.debounce_id != 0 {
-        gffi::g_source_remove(p.debounce_id);
-    }
-    p.debounce_id = gffi::g_timeout_add(DEBOUNCE_MS, Some(run_search), data);
-}
-
-unsafe fn go_to_selected(p: *mut WsPicker) {
-    let obj = gtk::gtk_single_selection_get_selected_item((*p).selection);
-    if obj.is_null() {
-        return;
-    }
-    let it = sym_of(obj.cast());
-    if it.path.is_null() || *it.path == 0 {
-        return;
-    }
-    let path = gffi::g_strdup(it.path);
-    let (line, col) = (it.line, it.column);
-    let app = (*p).app;
-    let tab = (*p).tab;
-    app_dialog_destroy((*p).dialog.cast());
-    code_nav_jump(app, tab, path, line, col);
-    gffi::g_free(path.cast());
-}
-
-unsafe extern "C" fn on_response(dialog: *mut Widget, response: c_int, data: *mut c_void) {
-    if response == RESPONSE_GO {
-        go_to_selected(data as *mut WsPicker);
-        return;
-    }
-    app_dialog_destroy(dialog.cast());
-}
-
-unsafe extern "C" fn on_activate_row(_view: *mut gtk::GtkListView, position: c_uint, data: *mut c_void) {
-    let p = data as *mut WsPicker;
-    gtk::gtk_single_selection_set_selected((*p).selection, position);
-    go_to_selected(p);
-}
-
-unsafe extern "C" fn on_entry_activate(_entry: *mut gtk::GtkSearchEntry, data: *mut c_void) {
-    go_to_selected(data as *mut WsPicker);
+    start_worker_search(pp, &query);
 }
 
 /// Rows a key of the entry moves in the list: Up / Down one, Page Up /
 /// Page Down ten (as in Quick Open); 0 for the entry's own keys
-fn list_key_delta(keyval: c_uint) -> c_int {
-    match keyval as c_int {
-        gdk::GDK_KEY_Down | gdk::GDK_KEY_KP_Down => 1,
-        gdk::GDK_KEY_Up | gdk::GDK_KEY_KP_Up => -1,
-        gdk::GDK_KEY_Page_Down | gdk::GDK_KEY_KP_Page_Down => 10,
-        gdk::GDK_KEY_Page_Up | gdk::GDK_KEY_KP_Page_Up => -10,
+fn list_key_delta(keyval: gdk::Key) -> c_int {
+    match keyval {
+        gdk::Key::Down | gdk::Key::KP_Down => 1,
+        gdk::Key::Up | gdk::Key::KP_Up => -1,
+        gdk::Key::Page_Down | gdk::Key::KP_Page_Down => 10,
+        gdk::Key::Page_Up | gdk::Key::KP_Page_Up => -10,
         _ => 0,
     }
 }
 
-unsafe extern "C" fn on_entry_key(_ctrl: *mut gtk::GtkEventControllerKey, keyval: c_uint, _keycode: c_uint,
-                                  state: gdk::GdkModifierType, data: *mut c_void) -> Gboolean {
-    let p = &*(data as *const WsPicker);
+fn on_entry_key(p: &WsPicker, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
     // Alt+K / Alt+Shift+K: next / previous kind
-    if p.kinds.as_ref().is_some_and(|k| k.key(keyval, gtk4::gdk::ModifierType::from_bits_truncate(state))) {
-        return TRUE;
+    if p.kinds.key(keyval.into_glib(), state) {
+        return glib::Propagation::Stop;
     }
     // Escape closes the picker (the search entry would only clear its text)
-    if keyval == gdk::GDK_KEY_Escape as c_uint {
-        app_dialog_response(p.dialog.cast(), APP_RESPONSE_CANCEL);
-        return TRUE;
+    if keyval == gdk::Key::Escape {
+        // SAFETY: the picker's dialog, alive while its entry is
+        unsafe { app_dialog_response(p.dialog.cast(), APP_RESPONSE_CANCEL) };
+        return glib::Propagation::Stop;
     }
     let delta = list_key_delta(keyval);
     if delta == 0 {
-        return FALSE;
+        return glib::Propagation::Proceed;
     }
-    let n = gio::g_list_model_get_n_items(p.store.cast());
+    let n = p.store.n_items();
     if n == 0 {
-        return TRUE;
+        return glib::Propagation::Stop;
     }
-    let cur = gtk::gtk_single_selection_get_selected(p.selection);
-    let next = if cur == gtk::GTK_INVALID_LIST_POSITION { 0 } else { (cur as c_int + delta).clamp(0, n as c_int - 1) };
-    gtk::gtk_single_selection_set_selected(p.selection, next as c_uint);
-    gtk::gtk_list_view_scroll_to(p.list.cast(), next as c_uint, gtk::GTK_LIST_SCROLL_NONE, null_mut());
-    TRUE
+    let cur = p.selection.selected();
+    let next = if cur == gtk4::INVALID_LIST_POSITION { 0 } else { (cur as c_int + delta).clamp(0, n as c_int - 1) };
+    p.selection.set_selected(next as c_uint);
+    p.list.scroll_to(next as c_uint, gtk4::ListScrollFlags::NONE, None);
+    glib::Propagation::Stop
 }
 
-unsafe extern "C" fn on_kind_changed(data: *mut c_void) {
-    let p = &mut *(data as *mut WsPicker);
-    if p.debounce_id != 0 {
-        gffi::g_source_remove(p.debounce_id);
-        p.debounce_id = 0;
-    }
-    run_search(data);
+/// The rows: the name in bold, then the kind, the detail and the place
+fn factory() -> gtk4::SignalListItemFactory {
+    let factory = gtk4::SignalListItemFactory::new();
+    factory.connect_setup(|_, item| {
+        let label = gtk4::Label::new(None);
+        label.set_xalign(0.0);
+        label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+        label.set_margin_start(6);
+        label.set_margin_end(6);
+        item.downcast_ref::<gtk4::ListItem>().expect("a list item").set_child(Some(&label));
+    });
+    factory.connect_bind(|_, item| {
+        let item = item.downcast_ref::<gtk4::ListItem>().expect("a list item");
+        let Some(obj) = item.item() else { return };
+        let it = sym_of(&obj);
+        let esc = |s: &str| glib::markup_escape_text(s);
+        let color = palette_color(PAL_FG_SUBTLE as c_int);
+        let markup = format!("<b>{}</b>  <span foreground=\"{}\">{}{}{} · {}:{}</span>", esc(&it.name),
+                             esc(&color.to_string_lossy()), esc(&it.kind), if it.detail.is_some() { " · " } else { "" },
+                             esc(it.detail.as_deref().unwrap_or_default()), esc(&it.rel_path), it.line + 1);
+        if let Some(label) = item.child().and_downcast::<gtk4::Label>() {
+            label.set_markup(&markup);
+        }
+    });
+    factory
 }
-
-unsafe extern "C" fn on_setup(_f: *mut gtk::GtkSignalListItemFactory, item: *mut gtk::GtkListItem, _data: *mut c_void) {
-    let label = gtk::gtk_label_new(null());
-    gtk::gtk_label_set_xalign(label.cast(), 0.0);
-    gtk::gtk_label_set_ellipsize(label.cast(), gtk4::pango::ffi::PANGO_ELLIPSIZE_END);
-    gtk::gtk_widget_set_margin_start(label, 6);
-    gtk::gtk_widget_set_margin_end(label, 6);
-    gtk::gtk_list_item_set_child(item, label);
-}
-
-unsafe extern "C" fn on_bind(_f: *mut gtk::GtkSignalListItemFactory, item: *mut gtk::GtkListItem, _data: *mut c_void) {
-    let it = sym_of(gtk::gtk_list_item_get_item(item).cast());
-    let has_detail = !it.detail.is_null();
-    let markup = gffi::g_markup_printf_escaped(c"<b>%s</b>  <span foreground=\"%s\">%s%s%s · %s:%d</span>".as_ptr(),
-                                               it.name,
-                                               palette_color(PAL_FG_SUBTLE as c_int).as_ptr(),
-                                               it.kind,
-                                               if has_detail { c" · ".as_ptr() } else { c"".as_ptr() },
-                                               if has_detail { it.detail as *const c_char } else { c"".as_ptr() },
-                                               it.rel_path,
-                                               it.line + 1);
-    gtk::gtk_label_set_markup(gtk::gtk_list_item_get_child(item).cast(), markup);
-    gffi::g_free(markup.cast());
-}
-
-unsafe fn connect(object: *mut c_void, signal: &CStr, handler: *const (), data: *mut c_void) {
-    let handler = std::mem::transmute::<*const (), unsafe extern "C" fn()>(handler);
-    gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(handler), data, None, 0);
-}
-
-type EntryHandler = unsafe extern "C" fn(*mut gtk::GtkSearchEntry, *mut c_void);
-type KeyHandler = unsafe extern "C" fn(*mut gtk::GtkEventControllerKey, c_uint, c_uint, gdk::GdkModifierType, *mut c_void)
-                                       -> Gboolean;
-type FactoryHandler = unsafe extern "C" fn(*mut gtk::GtkSignalListItemFactory, *mut gtk::GtkListItem, *mut c_void);
-type ActivateHandler = unsafe extern "C" fn(*mut gtk::GtkListView, c_uint, *mut c_void);
-type ResponseHandler = unsafe extern "C" fn(*mut Widget, c_int, *mut c_void);
 
 /// Open the Workspace Symbols picker for the project (git root, else the
 /// folder) of tab's file, or of app->base_dir when tab is NULL or has no
@@ -571,101 +406,135 @@ type ResponseHandler = unsafe extern "C" fn(*mut Widget, c_int, *mut c_void);
 /// # Safety
 /// `app` and `tab` are NULL or the application's data and one of its tabs.
 pub unsafe extern "C" fn code_workspace_symbols_show(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) {
-    if app.is_null() || (*app).window.is_null() || app_dialog_is_open((*app).window) != FALSE {
+    if app.is_null() || (*app).window.is_null() || app_dialog_is_open((*app).window) != 0 {
         return;
     }
-    let root = code_index_project_root(crate::glib::cstr(if !tab.is_null() && !(*tab).path.is_null() { (*tab).path } else { (*app).base_dir }).unwrap_or_default()).map_or(std::ptr::null_mut(), |r| crate::glib::strdup(&r));
-    if root.is_null() {
+    let tab_path = if tab.is_null() { None } else { cstr((*tab).path) };
+    let Some(root) = code_index_project_root(tab_path.or(cstr((*app).base_dir)).unwrap_or_default()) else {
         if let (Some(message), false) = (message, tab.is_null()) {
-            message(tab, tr_static("No project folder open"));
+            message(tab, tr("No project folder open").as_ptr());
         }
         return;
-    }
+    };
 
-    let pp = Box::into_raw(Box::new(WsPicker {
-        app,
-        tab,
-        root,
-        lang: if !tab.is_null() && !(*tab).path.is_null() { code_lang_from_name(crate::glib::cstr((*tab).path).unwrap_or_default()) } else { LANG_NONE },
-        dialog: null_mut(),
-        entry: null_mut(),
-        kinds: None,
-        list: null_mut(),
-        note: null_mut(),
-        store: gio::g_list_store_new(CodeWsSym::static_type().into_glib()),
-        selection: null_mut(),
-        debounce_id: 0,
-        serial: 0,
-        lsp_req_id: 0,
-        cancellable: null_mut(),
-        closed: false,
+    let dialog = app_dialog_new_empty(tr("Workspace Symbols").as_ptr(), (*app).window);
+    app_dialog_add_button(dialog.cast(), tr("_Cancel").as_ptr(), APP_RESPONSE_CANCEL);
+    app_dialog_add_button(dialog.cast(), tr("_Go To").as_ptr(), RESPONSE_GO);
+    app_dialog_set_width(dialog.cast(), 620);
+    app_dialog_set_default_response(dialog.cast(), RESPONSE_GO);
+
+    let area = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    area.set_margin_top(14);
+    area.set_margin_bottom(14);
+    area.set_margin_start(16);
+    area.set_margin_end(16);
+    let content: gtk4::Box = from_glib_none(app_dialog_get_content_area(dialog.cast()).cast::<gtk4::ffi::GtkBox>());
+    content.append(&area);
+
+    let entry = gtk4::SearchEntry::new();
+    entry.set_placeholder_text(Some(&tr("Search project symbols by name…").to_string_lossy()));
+    entry.set_hexpand(true);
+    let note = gtk4::Label::new(Some(&tr("Searching…").to_string_lossy()));
+    let store = gio::ListStore::new::<glib::BoxedAnyObject>();
+    let selection = gtk4::SingleSelection::new(Some(store.clone()));
+    let list = gtk4::ListView::new(Some(selection.clone()), Some(factory()));
+
+    let pp = Rc::new_cyclic(|weak: &Weak<WsPicker>| {
+        let weak = weak.clone();
+        let kinds = code_kind_drop_new(Some(LAST_KIND_ROW.with(Rc::clone)), Some(Box::new(move || {
+            if let Some(p) = weak.upgrade() {
+                if let Some(id) = p.debounce.take() {
+                    id.remove();
+                }
+                run_search(&p);
+            }
+        })));
+        WsPicker { app,
+                   tab,
+                   root,
+                   lang: tab_path.map_or(LANG_NONE, code_lang_from_name),
+                   dialog,
+                   entry: entry.clone(),
+                   kinds,
+                   list: list.clone(),
+                   note: note.clone(),
+                   store,
+                   selection,
+                   debounce: RefCell::new(None),
+                   serial: Cell::new(0),
+                   lsp_req_id: Cell::new(0),
+                   cancellable: RefCell::new(None) }
+    });
+    let weak = Rc::downgrade(&pp);
+
+    entry.connect_search_changed(glib::clone!(#[strong] weak, move |_| {
+        let Some(p) = weak.upgrade() else { return };
+        if let Some(id) = p.debounce.take() {
+            id.remove();
+        }
+        let id = glib::timeout_add_local_once(std::time::Duration::from_millis(DEBOUNCE_MS), glib::clone!(#[strong] weak, move || {
+            if let Some(p) = weak.upgrade() {
+                p.debounce.take();
+                run_search(&p);
+            }
+        }));
+        p.debounce.replace(Some(id));
     }));
-    let p = &mut *pp;
+    entry.connect_activate(glib::clone!(#[strong] weak, move |_| {
+        if let Some(p) = weak.upgrade() {
+            p.go_to_selected();
+        }
+    }));
+    let keys = gtk4::EventControllerKey::new();
+    keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
+    keys.connect_key_pressed(glib::clone!(#[strong] weak, move |_, keyval, _, state| {
+        weak.upgrade().map_or(glib::Propagation::Proceed, |p| on_entry_key(&p, keyval, state))
+    }));
+    entry.add_controller(keys);
 
-    p.dialog = app_dialog_new_empty(tr_static("Workspace Symbols"), (*app).window);
-    app_dialog_add_button(p.dialog.cast(), tr_static("_Cancel"), APP_RESPONSE_CANCEL);
-    app_dialog_add_button(p.dialog.cast(), tr_static("_Go To"), RESPONSE_GO);
-    app_dialog_set_width(p.dialog.cast(), 620);
-    app_dialog_set_default_response(p.dialog.cast(), RESPONSE_GO);
+    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+    row.append(&entry);
+    row.append(pp.kinds.widget());
+    area.append(&row);
 
-    let area = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
-    gtk::gtk_widget_set_margin_top(area, 14);
-    gtk::gtk_widget_set_margin_bottom(area, 14);
-    gtk::gtk_widget_set_margin_start(area, 16);
-    gtk::gtk_widget_set_margin_end(area, 16);
-    gtk::gtk_box_append(app_dialog_get_content_area(p.dialog.cast()).cast(), area);
+    list.connect_activate(glib::clone!(#[strong] weak, move |_, position| {
+        if let Some(p) = weak.upgrade() {
+            p.selection.set_selected(position);
+            p.go_to_selected();
+        }
+    }));
+    let scroll = gtk4::ScrolledWindow::new();
+    scroll.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
+    scroll.set_size_request(-1, 340);
+    scroll.set_child(Some(&list));
+    scroll.add_css_class("dialog-list");
+    scroll.set_margin_top(6);
+    area.append(&scroll);
 
-    p.entry = gtk::gtk_search_entry_new();
-    gtk::gtk_search_entry_set_placeholder_text(p.entry.cast(), tr_static("Search project symbols by name…"));
-    connect(p.entry.cast(), c"search-changed", on_search_changed as EntryHandler as *const (), pp.cast());
-    connect(p.entry.cast(), c"activate", on_entry_activate as EntryHandler as *const (), pp.cast());
-    let keys = gtk::gtk_event_controller_key_new();
-    gtk::gtk_event_controller_set_propagation_phase(keys, gtk::GTK_PHASE_CAPTURE);
-    connect(keys.cast(), c"key-pressed", on_entry_key as KeyHandler as *const (), pp.cast());
-    gtk::gtk_widget_add_controller(p.entry, keys);
-    gtk::gtk_widget_set_hexpand(p.entry, TRUE);
+    note.add_css_class("dim-label");
+    note.set_xalign(0.0);
+    note.set_hexpand(true);
+    note.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    let foot = gtk4::Box::new(gtk4::Orientation::Horizontal, 12);
+    foot.set_margin_top(4);
+    foot.append(&note);
+    foot.append(&code_kind_drop_hint_new());
+    area.append(&foot);
 
-    // SAFETY: the picker owns the drop-down
-    let kinds = code_kind_drop_new(Some(LAST_KIND_ROW.with(std::rc::Rc::clone)),
-                                   Some(Box::new(move || unsafe { on_kind_changed(pp.cast()) })));
-    let row = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 6);
-    gtk::gtk_box_append(row.cast(), p.entry);
-    gtk::gtk_box_append(row.cast(), kinds.widget().upcast_ref::<gtk4::Widget>().to_glib_none().0);
-    p.kinds = Some(kinds);
-    gtk::gtk_box_append(area.cast(), row);
-
-    gobject::g_object_ref(p.store.cast());
-    p.selection = gtk::gtk_single_selection_new(p.store.cast());
-    let factory = gtk::gtk_signal_list_item_factory_new();
-    connect(factory.cast(), c"setup", on_setup as FactoryHandler as *const (), null_mut());
-    connect(factory.cast(), c"bind", on_bind as FactoryHandler as *const (), null_mut());
-    p.list = gtk::gtk_list_view_new(p.selection.cast(), factory);
-    connect(p.list.cast(), c"activate", on_activate_row as ActivateHandler as *const (), pp.cast());
-
-    let scroll = gtk::gtk_scrolled_window_new();
-    gtk::gtk_scrolled_window_set_policy(scroll.cast(), gtk::GTK_POLICY_NEVER, gtk::GTK_POLICY_AUTOMATIC);
-    gtk::gtk_widget_set_size_request(scroll, -1, 340);
-    gtk::gtk_scrolled_window_set_child(scroll.cast(), p.list);
-    gtk::gtk_widget_add_css_class(scroll, c"dialog-list".as_ptr());
-    gtk::gtk_widget_set_margin_top(scroll, 6);
-    gtk::gtk_box_append(area.cast(), scroll);
-
-    p.note = gtk::gtk_label_new(tr_static("Searching…"));
-    gtk::gtk_widget_add_css_class(p.note, c"dim-label".as_ptr());
-    gtk::gtk_label_set_xalign(p.note.cast(), 0.0);
-    gtk::gtk_widget_set_hexpand(p.note, TRUE);
-    gtk::gtk_label_set_ellipsize(p.note.cast(), gtk4::pango::ffi::PANGO_ELLIPSIZE_END);
-    let hint_label = code_kind_drop_hint_new();
-    let hint: *mut gtk::GtkWidget = hint_label.upcast_ref::<gtk4::Widget>().to_glib_none().0;
-    let foot = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 12);
-    gtk::gtk_widget_set_margin_top(foot, 4);
-    gtk::gtk_box_append(foot.cast(), p.note);
-    gtk::gtk_box_append(foot.cast(), hint);
-    gtk::gtk_box_append(area.cast(), foot);
-
-    connect(p.dialog.cast(), c"response", on_response as ResponseHandler as *const (), pp.cast());
-    gobject::g_object_set_data_full(p.dialog.cast(), c"ws-picker".as_ptr(), pp.cast(), Some(picker_free));
-    app_dialog_present(p.dialog.cast());
-    gtk::gtk_widget_grab_focus(p.entry);
-    run_search(pp.cast());
+    // The dialog owns the picker
+    let widget: gtk4::Widget = from_glib_none(dialog);
+    widget.connect_local("response", false, glib::clone!(#[strong] pp, move |args| {
+        let response = args.get(1).and_then(|v| v.get::<c_int>().ok()).unwrap_or(0);
+        if response == RESPONSE_GO {
+            pp.go_to_selected();
+        } else {
+            // SAFETY: the dialog emitting the signal
+            unsafe { app_dialog_destroy(pp.dialog.cast()) };
+        }
+        None
+    }));
+    app_dialog_present(dialog.cast());
+    entry.grab_focus();
+    run_search(&pp);
 }
+
