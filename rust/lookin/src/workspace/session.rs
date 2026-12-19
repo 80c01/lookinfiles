@@ -40,10 +40,7 @@ fn tr_text(msgid: &str) -> String {
 
 /// The keys of a set of strings (NULL: none), sorted
 fn set_keys(set: *mut glib::ffi::GHashTable) -> Vec<Vec<u8>> {
-    if set.is_null() {
-        return Vec::new();
-    }
-    // SAFETY: a table of a workspace whose keys are C strings
+    // SAFETY: NULL or a table of a workspace whose keys are C strings
     let mut keys: Vec<Vec<u8>> = unsafe {
         g::hash_table_pairs(set.cast())
             .into_iter()

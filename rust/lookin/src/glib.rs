@@ -501,12 +501,15 @@ extern "C" {
     pub fn g_hash_table_iter_next(iter: *mut GHashTableIter, key: *mut *mut c_void, value: *mut *mut c_void) -> Gboolean;
 }
 
-/// The (key, value) pairs of a GHashTable
+/// The (key, value) pairs of a GHashTable (NULL: none)
 ///
 /// # Safety
-/// `table` is a GHashTable not changed while the result is in use.
+/// `table` is NULL or a GHashTable not changed while the result is in use.
 pub unsafe fn hash_table_pairs(table: *mut GHashTable) -> Vec<(*mut c_void, *mut c_void)> {
     let mut out = Vec::new();
+    if table.is_null() {
+        return out;
+    }
     let mut iter = GHashTableIter { _private: [std::ptr::null_mut(); 6] };
     g_hash_table_iter_init(&mut iter, table);
     let (mut k, mut v) = (std::ptr::null_mut(), std::ptr::null_mut());
