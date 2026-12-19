@@ -7,7 +7,7 @@ use crate::media::video::{render_video_preview, video_preview_stop};
 use crate::core::app_types::AppData;
 use crate::media::image_preview::render_image_preview;
 use crate::preview::image_prefetch::image_prefetch_neighbours;
-use gtk4::ffi as gtk;
+use gtk4::glib::translate::from_glib_none;
 use std::ffi::{c_char, c_int};
 
 use crate::core::file_types::{FILE_KIND_AUDIO, FILE_KIND_PDF, FILE_KIND_VIDEO};
@@ -20,7 +20,8 @@ pub unsafe fn preview_media_leave_players(app: *mut AppData) {
     // Leave the player page before stopping it (its controls must not be
     // redrawn unallocated)
     if !(*app).preview_stack.is_null() {
-        gtk::gtk_stack_set_visible_child_name((*app).preview_stack.cast(), c"text".as_ptr());
+        let stack: gtk4::Stack = from_glib_none((*app).preview_stack.cast::<gtk4::ffi::GtkStack>());
+        stack.set_visible_child_name("text");
     }
     audio_preview_stop(app);
     video_preview_stop(app);
