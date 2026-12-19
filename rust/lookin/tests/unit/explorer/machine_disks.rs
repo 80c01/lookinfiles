@@ -264,20 +264,16 @@ fn files_redrawn() -> bool {
     calls().contains("[files]")
 }
 
-fn find(id: Option<&str>, target: Option<&str>) -> *const Disk {
-    let (i, t) = (id.map(cstr), target.map(cstr));
-    // SAFETY: NULL or C strings
-    unsafe {
-        machine_disks_find(i.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()), t.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()))
-    }
+fn find(id: Option<&str>, target: Option<&str>) -> Option<Disk> {
+    machine_disks_find(id?.as_bytes(), target?.as_bytes())
 }
 
 fn a_listed() -> bool {
-    !find(Some("rem_a"), Some("/")).is_null()
+    find(Some("rem_a"), Some("/")).is_some()
 }
 
 fn b_listed() -> bool {
-    !find(Some("rem_b"), Some("/")).is_null()
+    find(Some("rem_b"), Some("/")).is_some()
 }
 
 fn both_listed() -> bool {
@@ -285,7 +281,7 @@ fn both_listed() -> bool {
 }
 
 fn nas_listed() -> bool {
-    !find(Some("rem_a"), Some("/mnt/nas")).is_null()
+    find(Some("rem_a"), Some("/mnt/nas")).is_some()
 }
 
 fn gs(v: &str) -> *mut c_char {
@@ -356,8 +352,8 @@ fn setup() {
     let app = app();
     // SAFETY: the suite's app and tree
     unsafe {
-        machine_disks_set_expanded(app, 0);
-        machine_disks_forget(std::ptr::null());
+        machine_disks_set_expanded(app, false);
+        machine_disks_forget(None);
         spin(300); // no listing left running
         explorer_row_remove_children(explorer_tree_get_root(tree()));
         (*app).sidebar_view = SIDEBAR_VIEW_REMOTE;
@@ -411,16 +407,16 @@ fn rebuild(folder_open: bool) -> String {
         let root = explorer_tree_get_root(tree());
         explorer_row_remove_children(root);
         let a = container(root, "remote", "a", "rem_a");
-        machine_disks_append(a, app, MA.get());
+        machine_disks_append(&RowObj::from_raw(a).unwrap(), app, &*MA.get());
         let off = container(root, "remote", "off", "rem_off");
-        machine_disks_append(off, app, MOFF.get());
+        machine_disks_append(&RowObj::from_raw(off).unwrap(), app, &*MOFF.get());
         let folder = container(root, "remote_folder", "F", "rfold_1");
         let b = container(folder, "remote", "b", "rem_b");
-        machine_disks_append(b, app, MB.get());
+        machine_disks_append(&RowObj::from_raw(b).unwrap(), app, &*MB.get());
         if folder_open {
             explorer_tree_set_expanded(tree(), folder, 1);
         }
-        machine_disks_restore_expanded(app, root);
+        machine_disks_restore_expanded(app, &RowObj::from_raw(root).unwrap());
         let mut out = String::new();
         rows_text(&mut out, root);
         out
@@ -467,17 +463,15 @@ fn find_disk(id: &str, target: &str) -> Row {
 
 fn toggled(row: Row, expanded: bool) -> bool {
     // SAFETY: the suite's app, NULL or a live row
-    unsafe { machine_disks_row_toggled(app(), row, expanded as c_int) != 0 }
+    unsafe { RowObj::from_raw(row) }.is_some_and(|r| machine_disks_row_toggled(app(), &r, expanded))
 }
 
 fn is_expanded(id: Option<&str>) -> bool {
-    let c = id.map(cstr);
-    // SAFETY: NULL or a C string
-    unsafe { machine_disks_is_expanded(c.as_ref().map_or(std::ptr::null(), |c| c.as_ptr())) != 0 }
+    id.is_some_and(|id| machine_disks_is_expanded(id.as_bytes()))
 }
 
 fn any_expanded() -> bool {
-    machine_disks_any_expanded() != 0
+    machine_disks_any_expanded()
 }
 
 fn glyph(row: Row) -> Option<&'static str> {
@@ -517,36 +511,26 @@ fn rows() {
     for i in 0..2 {
         let target = if i == 0 { "/".to_string() } else { U("/data") };
         let d = find(Some("rem_a"), Some(&target));
-        assert!(!d.is_null());
-        // SAFETY: a disk of the listing
-        assert_eq!(glyph(find_disk("rem_a", &target)), s(disk_volume_glyph(unsafe { (*d).kind }).as_ptr()));
+        let d = d.expect("disk");
+        assert_eq!(glyph(find_disk("rem_a", &target)), s(disk_volume_glyph(d.kind).as_ptr()));
     }
     // Found by their whole folder only
-    assert!(find(Some("rem_a"), Some(&U(""))).is_null());
-    assert!(find(Some("rem_a"), Some(&U("/data/x"))).is_null());
-    assert!(find(Some("rem_a"), None).is_null());
-    assert!(find(None, Some("/")).is_null());
+    assert!(find(Some("rem_a"), Some(&U(""))).is_none());
+    assert!(find(Some("rem_a"), Some(&U("/data/x"))).is_none());
+    assert!(find(Some("rem_a"), None).is_none());
+    assert!(find(None, Some("/")).is_none());
     spin(200);
     assert_eq!(take_log(), ""); // kept
-    // NULL rows or machines: nothing
-    // SAFETY: the suite's app and tree
-    unsafe {
-        machine_disks_append(null_mut(), app(), MA.get());
-        machine_disks_append(explorer_tree_get_root(tree()), app(), null_mut());
-    }
     // find
     let d = find(Some("rem_a"), Some(&U("/data")));
-    assert!(!d.is_null());
-    // SAFETY: a disk of the listing
-    assert_eq!(unsafe { &(*d).source }, b"/dev/sdb1");
-    assert!(find(Some("rem_a"), Some("/proc")).is_null());
-    assert!(find(Some("rem_b"), Some("/")).is_null());
-    assert!(find(None, Some("/")).is_null());
-    assert!(find(Some("rem_a"), None).is_null());
+    assert_eq!(&d.expect("disk").source, b"/dev/sdb1");
+    assert!(find(Some("rem_a"), Some("/proc")).is_none());
+    assert!(find(Some("rem_b"), Some("/")).is_none());
+    assert!(find(None, Some("/")).is_none());
+    assert!(find(Some("rem_a"), None).is_none());
     // Forgotten: listed again at the next redraw
-    // SAFETY: a C string
-    unsafe { machine_disks_forget(c"rem_a".as_ptr()) };
-    assert!(find(Some("rem_a"), Some("/")).is_null());
+    machine_disks_forget(Some(b"rem_a"));
+    assert!(find(Some("rem_a"), Some("/")).is_none());
     answer(&format!("{PREFIX}a"), "garbage\n");
     calls_clear();
     let text = rebuild(true);
@@ -566,25 +550,21 @@ fn rows() {
     rebuild(true);
     spin(200);
     assert_eq!(take_log(), "");
-    // SAFETY: NULL: every machine
-    unsafe { machine_disks_forget(std::ptr::null()) };
+    machine_disks_forget(None);
     answer(&format!("{PREFIX}a"), &findmnt());
     rebuild(true);
     wait_until(a_listed);
     assert_eq!(take_log(), pa);
-    assert!(!find(Some("rem_a"), Some("/")).is_null());
+    assert!(find(Some("rem_a"), Some("/")).is_some());
     // A network disk: its own glyph
-    // SAFETY: a C string
-    unsafe { machine_disks_forget(c"rem_a".as_ptr()) };
+    machine_disks_forget(Some(b"rem_a"));
     answer(&format!("{PREFIX}a"), "TARGET=\"/mnt/nas\" SOURCE=\"nas:/export\" FSTYPE=\"nfs4\" SIZE=\"\" AVAIL=\"\"\n");
     rebuild(true);
     wait_until(nas_listed);
     rebuild(true);
     take_log();
     let d = find(Some("rem_a"), Some("/mnt/nas"));
-    assert!(!d.is_null());
-    // SAFETY: a disk of the listing
-    let kind = unsafe { (*d).kind };
+    let kind = d.expect("disk").kind;
     assert_ne!(kind, 0);
     assert_eq!(glyph(find_disk("rem_a", "/mnt/nas")), s(disk_volume_glyph(kind).as_ptr()));
 }
@@ -599,7 +579,7 @@ fn disconnected_meanwhile() {
     set_connected(MB.get(), false); // before the answer
     spin(400);
     assert_eq!(calls(), "");
-    assert!(find(Some("rem_b"), Some("/")).is_null());
+    assert!(find(Some("rem_b"), Some("/")).is_none());
     // Not shown: no redraw
     set_connected(MB.get(), true);
     // SAFETY: the suite's app
@@ -607,7 +587,7 @@ fn disconnected_meanwhile() {
     rebuild(true);
     wait_until(b_listed);
     assert_eq!(calls(), "");
-    assert!(!find(Some("rem_b"), Some("/")).is_null());
+    assert!(find(Some("rem_b"), Some("/")).is_some());
     // Not connected or without a mount point: never listed
     toggled(find_row("remote", Some("rem_off")), true);
     spin(300);
@@ -625,7 +605,7 @@ fn disconnected_meanwhile() {
     let row = container(unsafe { explorer_tree_get_root(tree()) }, "remote", "n", "rem_nomp");
     toggled(row, true);
     // SAFETY: the suite's app, a live row and machine
-    unsafe { machine_disks_append(row, app(), nomp) };
+    unsafe { machine_disks_append(&RowObj::from_raw(row).unwrap(), app(), &*nomp) };
     spin(300);
     set_connected(nomp, false); // left out of the next tests
     toggled(row, false);
@@ -669,21 +649,18 @@ fn expanded() {
     assert!(!toggled(null_mut(), true));
     // Everything: the connected machines, their Disks rows reset
     toggled(find_row(MACHINE_DISKS_ROW, Some("rem_b")), false);
-    // SAFETY: the suite's app
-    unsafe { machine_disks_set_expanded(app(), 1) };
+    machine_disks_set_expanded(app(), true);
     assert!(is_expanded(Some("rem_a")));
     assert!(is_expanded(Some("rem_b")));
     assert!(!is_expanded(Some("rem_off")));
     let text = rebuild(true);
     assert!(text.contains(" remote b +{ remote_disks Disks [2] +{"), "{text}");
-    // SAFETY: the suite's app and tree
-    unsafe {
-        machine_disks_set_expanded(app(), 0);
-        assert!(!any_expanded());
-        // restore_expanded with nothing to do
-        machine_disks_restore_expanded(null_mut(), explorer_tree_get_root(tree()));
-        machine_disks_restore_expanded(app(), null_mut());
-    }
+    machine_disks_set_expanded(app(), false);
+    assert!(!any_expanded());
+    // restore_expanded with nothing to do
+    // SAFETY: the suite's tree
+    let root = unsafe { RowObj::from_raw(explorer_tree_get_root(tree())) }.unwrap();
+    machine_disks_restore_expanded(null_mut(), &root);
 }
 
 fn select(row: Row) -> bool {
@@ -692,18 +669,15 @@ fn select(row: Row) -> bool {
 }
 
 fn owns(app: *mut AppData) -> bool {
-    // SAFETY: NULL or the suite's app
-    unsafe { machine_disks_owns_selected(app) != 0 }
+    machine_disks_owns_selected(app)
 }
 
-fn selected_machine() -> Option<&'static str> {
-    // SAFETY: the suite's app
-    s(unsafe { machine_disks_selected_machine(app()) })
+fn selected_machine() -> Option<String> {
+    machine_disks_selected_machine(app()).map(|m| String::from_utf8(m).unwrap())
 }
 
 fn activate() -> bool {
-    // SAFETY: the suite's app
-    unsafe { machine_disks_activate_selected(app()) != 0 }
+    machine_disks_activate_selected(app())
 }
 
 fn selection_and_keys() {
@@ -712,8 +686,7 @@ fn selection_and_keys() {
     }
     setup();
     let app = app();
-    // SAFETY: the suite's app
-    unsafe { machine_disks_set_expanded(app, 1) };
+    machine_disks_set_expanded(app, true);
     wait_until(both_listed);
     rebuild(true);
     calls_clear();
@@ -734,7 +707,7 @@ fn selection_and_keys() {
     let disks = find_row(MACHINE_DISKS_ROW, Some("rem_a"));
     assert!(select(disks));
     assert!(owns(app));
-    assert_eq!(selected_machine(), Some("rem_a"));
+    assert_eq!(selected_machine().as_deref(), Some("rem_a"));
     // SAFETY: the suite's tree, a live row
     unsafe {
         assert!(explorer_tree_is_expanded(tree(), disks) != 0);
@@ -745,7 +718,7 @@ fn selection_and_keys() {
     // A disk inside the machine's folder: below its mount
     assert!(select(find_disk("rem_a", &U("/data"))));
     assert!(owns(app));
-    assert_eq!(selected_machine(), Some("rem_a"));
+    assert_eq!(selected_machine().as_deref(), Some("rem_a"));
     assert!(activate());
     // SAFETY: the suite's app
     unsafe { cancel_listing_scans(app) };
@@ -759,8 +732,7 @@ fn selection_and_keys() {
     }
     // Its terminal: through the machine's ssh, in the disk's folder
     calls_clear();
-    // SAFETY: the suite's app
-    unsafe { machine_disks_terminal_selected(app) };
+    machine_disks_terminal_selected(app);
     assert!(calls().starts_with("[chrome][chrome]"), "{}", calls()); // the module's, the terminal's
     #[cfg(have_vte)]
     {
@@ -789,16 +761,14 @@ fn selection_and_keys() {
     #[cfg(have_vte)]
     {
         // Its terminal: at the machine's root
-        // SAFETY: the suite's app
-        unsafe { machine_disks_terminal_selected(app) };
+        machine_disks_terminal_selected(app);
         assert_eq!(took_terminal().as_deref(), Some("cd '/' 2>/dev/null; exec $SHELL -l"));
     }
     // Disconnected: nothing
     calls_clear();
     set_connected(MA.get(), false);
     assert!(activate());
-    // SAFETY: the suite's app
-    unsafe { machine_disks_terminal_selected(app) };
+    machine_disks_terminal_selected(app);
     assert_eq!(calls(), "");
     set_connected(MA.get(), true);
     // No private folder for it (no mount point)
@@ -811,14 +781,13 @@ fn selection_and_keys() {
     // SAFETY: machine a of the app
     unsafe { (*MA.get()).mount_point = mount };
     // A hint row
-    // SAFETY: a C string
-    unsafe { machine_disks_forget(c"rem_b".as_ptr()) };
+    machine_disks_forget(Some(b"rem_b"));
     answer(&format!("{PREFIX}b"), "");
     rebuild(true);
     let hint = find_row(MACHINE_HINT_ROW, Some("rem_b"));
     assert!(select(hint));
     assert!(owns(app));
-    assert_eq!(selected_machine(), Some("rem_b"));
+    assert_eq!(selected_machine().as_deref(), Some("rem_b"));
     assert!(!activate());
     spin(400);
 }

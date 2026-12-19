@@ -26,7 +26,7 @@ use crate::explorer::machine_containers::machine_containers_selected;
 use crate::explorer::machine_disks::{machine_disks_find, machine_disks_selected_machine};
 use crate::explorer::machine_wsl::machine_wsl_find;
 use crate::explorer::nav_keys::{self, nav_keys_lookup};
-use crate::explorer::remote_store::remote_find_by_id;
+use crate::explorer::remote_store::{find_machine_ref, remote_find_by_id};
 use crate::explorer::tree_nav::tree_nav_selected;
 use crate::games::games::games_get_preview_summary;
 use crate::gettext::tr;
@@ -599,16 +599,10 @@ unsafe fn row_summary(app: *mut AppData, row: *mut ExplorerRow, type_: *const c_
     } else if is(type_, c"wsl_distro") {
         lines = preview_summary_wsl_lines(machine_wsl_find(full));
     } else if is(type_, c"remote_disk") {
-        let id = machine_disks_selected_machine(app);
-        let rm = remote_find_by_id(app, id);
-        let machine = if rm.is_null() {
-            null()
-        } else if !(*rm).name.is_null() {
-            (*rm).name as *const c_char
-        } else {
-            (*rm).host
-        };
-        lines = preview_summary_remote_disk_lines(crate::glib::cstr(machine), machine_disks_find(id, full).as_ref());
+        let id = machine_disks_selected_machine(app).unwrap_or_default();
+        let machine = find_machine_ref(app, &id).and_then(|m| m.name_bytes().or_else(|| m.host_bytes()));
+        let disk = machine_disks_find(&id, crate::glib::cstr(full).unwrap_or_default());
+        lines = preview_summary_remote_disk_lines(machine.as_deref(), disk.as_ref());
     } else if is(type_, c"local_machine") {
         let system = g_get_os_info(c"PRETTY_NAME".as_ptr());
         lines = Some(preview_summary_local_lines(crate::glib::cstr(glib::g_get_host_name()),

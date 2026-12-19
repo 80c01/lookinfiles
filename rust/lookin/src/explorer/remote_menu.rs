@@ -29,7 +29,7 @@ use crate::explorer::remote::{
     remote_disconnect_machine, remote_edit_dialog, remote_get_selected, remote_get_selected_folder,
     remote_new_folder_dialog, remote_open_terminal, remote_rescan, remote_toggle_collapse_expand, SIDEBAR_VIEW_REMOTE,
 };
-use crate::explorer::remote_store::remote_find_by_id;
+use crate::explorer::remote_store::find_machine;
 use crate::explorer::tree_nav::{select_row, tree_nav_selected};
 use crate::gettext::tr;
 use crate::glib::{Gboolean, FALSE, TRUE};
@@ -95,7 +95,7 @@ pub unsafe extern "C" fn remote_toggle_connect_selected(app: *mut AppData) {
         local_machine_toggle_selected(app);
         return;
     }
-    if machine_disks_owns_selected(app) != FALSE {
+    if machine_disks_owns_selected(app) {
         remote_activate_selected(app);
         return;
     }
@@ -127,10 +127,11 @@ pub unsafe extern "C" fn remote_activate_selected(app: *mut AppData) {
         local_machine_activate_selected(app);
         return;
     }
-    if machine_disks_owns_selected(app) != FALSE {
-        if machine_disks_activate_selected(app) == FALSE {
+    if machine_disks_owns_selected(app) {
+        if !machine_disks_activate_selected(app) {
             // A hint row: connect its machine
-            remote_connect_machine(app, remote_find_by_id(app, machine_disks_selected_machine(app)));
+            let id = machine_disks_selected_machine(app).unwrap_or_default();
+            remote_connect_machine(app, find_machine(app, &id));
         }
         return;
     }

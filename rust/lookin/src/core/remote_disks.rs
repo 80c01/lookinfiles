@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::ffi::c_int;
 
 /// A disk as read
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Disk {
     pub target: Vec<u8>,
     pub name: Vec<u8>,

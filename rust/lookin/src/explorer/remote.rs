@@ -180,12 +180,10 @@ fn remote_append_machine_row(parent: &RowObj, app: *mut AppData, rm: *mut Remote
     let Some(row) = parent.append_container(REMOTE, &name, &name, &id) else { return };
     row.set_glyph(if connected { &b"remote-connected"[..] } else { b"remote" });
     row.set_badge(status_markup.as_bytes());
-    let cid = g::cstring(&id);
+    machine_disks_append(&row, app, m);
+    let expanded = machine_disks_is_expanded(&id) as Gboolean;
     // SAFETY: a live row, the application and one of its machines
-    unsafe {
-        machine_disks_append(row.as_raw(), app, rm);
-        machine_containers_append(row.as_raw(), app, rm, machine_disks_is_expanded(cid.as_ptr()));
-    }
+    unsafe { machine_containers_append(row.as_raw(), app, rm, expanded) };
 }
 
 /// The local machine, then the folders (their machines inside), then the
@@ -250,7 +248,7 @@ pub unsafe extern "C" fn remote_rescan(app: *mut AppData) {
         return;
     }
     remote_reload_ssh_config(app);
-    machine_disks_forget(std::ptr::null());
+    machine_disks_forget(None);
     machine_wsl_forget();
     machine_containers_forget(std::ptr::null());
     refresh(app);
@@ -282,9 +280,9 @@ pub(crate) fn remote_refresh_select(app: *mut AppData, select: Option<(&str, &[u
     unsafe {
         local_machine_restore_expanded(app, root.as_raw());
         machine_wsl_restore_expanded(app, root.as_raw());
-        machine_disks_restore_expanded(app, root.as_raw());
         machine_containers_restore_expanded(app, root.as_raw());
     }
+    machine_disks_restore_expanded(app, &root);
     block_selection_handler(app, false);
 
     let row = select.and_then(|(type_, id)| root.find(&mut |r| r.is(type_) && r.path_is(id)));
@@ -316,7 +314,7 @@ pub unsafe extern "C" fn remote_handle_row_toggled(app: *mut AppData, row: Row, 
     if machine_containers_row_toggled(app, row, expanded) != FALSE
         || local_machine_row_toggled(row, expanded) != FALSE
         || machine_wsl_row_toggled(row, expanded) != FALSE
-        || machine_disks_row_toggled(app, row, expanded) != FALSE
+        || RowObj::from_raw(row).is_some_and(|r| machine_disks_row_toggled(app, &r, expanded != FALSE))
     {
         return TRUE;
     }
@@ -329,7 +327,7 @@ pub unsafe extern "C" fn remote_handle_row_toggled(app: *mut AppData, row: Row, 
 }
 
 fn any_expanded(app: *mut AppData) -> bool {
-    if local_machine_any_expanded() != FALSE || machine_disks_any_expanded() != FALSE {
+    if local_machine_any_expanded() != FALSE || machine_disks_any_expanded() {
         return true;
     }
     remote_folders(app).into_iter().filter_map(folder).any(|f| f.expanded != FALSE)
@@ -356,7 +354,7 @@ pub unsafe extern "C" fn remote_toggle_collapse_expand(app: *mut AppData) {
     local_machine_set_expanded(e);
     machine_wsl_set_expanded(e);
     machine_containers_set_expanded(e);
-    machine_disks_set_expanded(app, e);
+    machine_disks_set_expanded(app, expand);
     for f in remote_folders(app).into_iter().filter_map(folder) {
         f.expanded = e;
     }
@@ -364,7 +362,7 @@ pub unsafe extern "C" fn remote_toggle_collapse_expand(app: *mut AppData) {
 
     // Keep a visible row selected when collapsing
     let parent = folder_of(app, selected_machine(app));
-    let disk_machine = g::cstr(machine_disks_selected_machine(app)).map(<[u8]>::to_vec);
+    let disk_machine = machine_disks_selected_machine(app);
     let ctr_machine = RowObj::from_raw(machine_containers_selected_machine_row(app));
     if !expand {
         if let Some(r) = ctr_machine {
@@ -789,11 +787,9 @@ pub(crate) fn connect_machine(app: *mut AppData, rm: *mut RemoteMachine, open: b
 
     m.is_connected = TRUE;
     let cid = g::cstring(&id);
-    // SAFETY: a C string; one of the application's machines
-    unsafe {
-        machine_disks_forget(cid.as_ptr());
-        machine_containers_forget(cid.as_ptr());
-    }
+    machine_disks_forget(Some(&id));
+    // SAFETY: a C string
+    unsafe { machine_containers_forget(cid.as_ptr()) };
     m.set_mount_point(Some(&mount_dir));
     remote_session_files_open(m);
 
@@ -826,7 +822,7 @@ pub unsafe extern "C" fn remote_disconnect_machine(app: *mut AppData, rm: *mut R
     let id = m.id_bytes();
     let cid = id.as_deref().map(g::cstring);
     let idp = cid.as_ref().map_or(std::ptr::null(), |c| c.as_ptr());
-    machine_disks_forget(idp);
+    machine_disks_forget(id.as_deref());
     machine_containers_forget(idp);
     m.is_connected = FALSE;
 
