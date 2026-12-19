@@ -2,12 +2,12 @@
 //! is on screen (two groups, their counts, annotated and lightweight tags),
 //! the content of the entry selected, folding (Enter, Left, Right; a read
 //! folds the groups again, as the C does), Ctrl+C copying the name with a
-//! notice, no stash and no tag, a folder that is no repository, NULL calls.
+//! notice, no stash and no tag, a folder that is no repository.
 //! Needs a display and git.
 
 use crate::support::display::{self, no_display};
 use crate::support::git_view as gv;
-use crate::support::{borrowed, cstr, owned, Suite};
+use crate::support::{borrowed, owned, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
@@ -49,10 +49,8 @@ fn key(list: *mut GtkWidget, keyval: u32, mods: u32) -> bool {
     handled != 0
 }
 
-fn set_root(v: *mut GitStashView, root: &std::path::Path) {
-    let r = cstr(root.to_str().unwrap());
-    // SAFETY: v NULL or the view; a C string
-    unsafe { git_stash_view_set_root(v, r.as_ptr()) };
+fn set_root(v: &GitStashView, root: &std::path::Path) {
+    git_stash_view_set_root(v, Some(root.to_str().unwrap().as_bytes()));
 }
 
 fn n_items(sel: *mut g::GtkSingleSelection) -> u32 {
@@ -84,13 +82,13 @@ fn view() {
     unsafe {
         let app = glib::ffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
         let v = git_stash_view_new(app);
-        let w: *mut GtkWidget = git_stash_view_widget(v).cast();
+        let w: *mut GtkWidget = gtk4::prelude::ObjectType::as_ptr(&git_stash_view_widget(&v));
         g::gtk_widget_set_size_request(w, 700, 600);
         let win = display::window(w);
         (*app).window = win.cast();
         let list = gv::nth(w, g::gtk_list_view_get_type(), 0);
         let sel: *mut g::GtkSingleSelection = g::gtk_list_view_get_model(list.cast()).cast();
-        set_root(v, &root);
+        set_root(&v, &root);
         assert!(gv::wait_label(w, "|Stashes (1)|"));
         assert!(gv::has_label(w, "|Tags (2)|"));
         assert!(gv::has_label(w, "|stash@{0}|On main: Work kept|"));
@@ -127,18 +125,15 @@ fn view() {
         // Read again: the groups' rows replaced, whose removal GTK notifies
         // as folding: the unfolded Tags group comes back folded (as in the C)
         g::gtk_single_selection_set_selected(sel, 3);
-        set_root(v, &root);
+        set_root(&v, &root);
         gv::spin(300);
         assert_eq!(n_items(sel), 2);
         assert_eq!(selected(sel), 0);
-        set_root(v, &bare);
+        set_root(&v, &bare);
         assert!(gv::wait_label(w, "No stash and no tag in this repository"));
-        set_root(v, &none);
+        set_root(&v, &none);
         assert!(gv::wait_label(w, "The stashes and tags of this repository cannot be read."));
-        git_stash_view_cancel(v);
-        set_root(null_mut(), &root);
-        git_stash_view_cancel(null_mut());
-        assert!(git_stash_view_widget(null_mut()).is_null());
+        git_stash_view_cancel(&v);
         g::gtk_window_destroy(win.cast());
         gv::spin(50);
         app_events_free(app);
