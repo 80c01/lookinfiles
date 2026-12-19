@@ -1,63 +1,22 @@
 //! Git repository helpers: root and dir discovery, branch, work tree
 //! status, history, file lists (see git/git_utils.rs). Everything but the
-//! root and branch lookups goes through libgit2 (no git program); each call
-//! opens its own repository, so worker threads may call them.
+//! root and branch lookups goes through libgit2 (the git2 crate, no git
+//! program); each call opens its own repository, so worker threads may
+//! call them.
 
 use crate::gettext::{ntr, tr};
-use crate::glib::{self, cstr, strdup, GHashTable, Gboolean};
+use crate::glib;
 use crate::theme::palette::palette_color;
+use git2::{BranchType, ObjectType, Repository, Status, StatusOptions, StatusShow};
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
-use std::ptr::{null, null_mut};
+use std::ffi::{c_char, c_int, c_uint, CStr, CString};
 
 #[path = "git_utils_show.rs"]
 mod show;
 pub use show::git_show_commit;
-use crate::git::git_lib::{git_lib_open, git_lib_open_raw};
+use crate::git::git_lib::git_lib_repo;
 
-type Repo = c_void;
-type Reference = c_void;
-type Object = c_void;
-type StatusList = c_void;
-
-#[repr(C)]
-struct Oid {
-    id: [u8; 20],
-}
-
-/// git_oid as git_repo_info declares it (any build)
-#[repr(C, align(8))]
-struct OidAny([u8; 64]);
-
-#[repr(C)]
-struct StrArray {
-    strings: *mut *mut c_char,
-    count: usize,
-}
-
-#[repr(C)]
-struct GitError {
-    message: *mut c_char,
-    klass: c_int,
-}
-
-#[repr(C)]
-struct StatusOptions {
-    version: c_uint,
-    show: c_int,
-    flags: c_uint,
-    pathspec: StrArray,
-    baseline: *mut c_void,
-    rename_threshold: u16,
-}
-
-#[repr(C)]
-struct StatusEntry {
-    status: c_uint,
-    head_to_index: *mut c_void,
-    index_to_workdir: *mut c_void,
-}
-
+// git_diff_delta and its files, for git_utils_show until it moves to git2
 #[repr(C)]
 pub(crate) struct DiffFile {
     id: [u8; 20],
@@ -78,81 +37,18 @@ pub(crate) struct DiffDelta {
     new_file: DiffFile,
 }
 
-#[repr(C)]
-struct CheckoutOptions {
-    version: c_uint,
-    checkout_strategy: c_uint,
-    disable_filters: c_int,
-    dir_mode: c_uint,
-    file_mode: c_uint,
-    file_open_flags: c_int,
-    notify_flags: c_uint,
-    notify_cb: *mut c_void,
-    notify_payload: *mut c_void,
-    progress_cb: *mut c_void,
-    progress_payload: *mut c_void,
-    paths: StrArray,
-    baseline: *mut c_void,
-    baseline_index: *mut c_void,
-    target_directory: *const c_char,
-    ancestor_label: *const c_char,
-    our_label: *const c_char,
-    their_label: *const c_char,
-    perfdata_cb: *mut c_void,
-    perfdata_payload: *mut c_void,
-}
 
-/// git_index_entry, up to its path
-#[repr(C)]
-struct IndexEntry {
-    times: [u32; 4],
-    dev: u32,
-    ino: u32,
-    mode: u32,
-    uid: u32,
-    gid: u32,
-    file_size: u32,
-    id: [u8; 20],
-    flags: u16,
-    flags_extended: u16,
-    path: *const c_char,
-}
-const _: () = assert!(std::mem::offset_of!(IndexEntry, path) == 64 && std::mem::size_of::<IndexEntry>() == 72);
-
-// git_status_t
-const STATUS_CURRENT: c_uint = 0;
-const STATUS_INDEX_NEW: c_uint = 1;
-const STATUS_INDEX_MODIFIED: c_uint = 2;
-const STATUS_INDEX_DELETED: c_uint = 4;
-const STATUS_INDEX_RENAMED: c_uint = 8;
-const STATUS_INDEX_TYPECHANGE: c_uint = 16;
-const STATUS_WT_NEW: c_uint = 128;
-const STATUS_WT_MODIFIED: c_uint = 256;
-const STATUS_WT_DELETED: c_uint = 512;
-const STATUS_WT_TYPECHANGE: c_uint = 1024;
-const STATUS_WT_RENAMED: c_uint = 2048;
-const STATUS_WT_UNREADABLE: c_uint = 4096;
-const STATUS_IGNORED: c_uint = 16384;
-const STATUS_CONFLICTED: c_uint = 32768;
 /// Changes of the work tree, as `git status -uall` lists them
-const WT_CHANGES: c_uint = STATUS_WT_MODIFIED | STATUS_WT_DELETED | STATUS_WT_TYPECHANGE | STATUS_WT_RENAMED | STATUS_WT_UNREADABLE;
-const INDEX_CHANGES: c_uint = STATUS_INDEX_NEW | STATUS_INDEX_MODIFIED | STATUS_INDEX_DELETED | STATUS_INDEX_RENAMED | STATUS_INDEX_TYPECHANGE;
-
-const STATUS_SHOW_INDEX_AND_WORKDIR: c_int = 0;
-const STATUS_SHOW_WORKDIR_ONLY: c_int = 2;
-const STATUS_OPT_INCLUDE_UNTRACKED: c_uint = 1;
-const STATUS_OPT_INCLUDE_IGNORED: c_uint = 2;
-const STATUS_OPT_EXCLUDE_SUBMODULES: c_uint = 8;
-const STATUS_OPT_RECURSE_UNTRACKED_DIRS: c_uint = 16;
-const STATUS_OPT_RECURSE_IGNORED_DIRS: c_uint = 64;
-const STATUS_OPT_RENAMES_HEAD_TO_INDEX: c_uint = 128;
-
-const BRANCH_LOCAL: c_int = 1;
-const BRANCH_REMOTE: c_int = 2;
-const BRANCH_ALL: c_int = 3;
-const OBJECT_COMMIT: c_int = 1;
-const OBJECT_BLOB: c_int = 3;
-const CHECKOUT_SAFE: c_uint = 0;
+const WT_CHANGES: Status = Status::WT_MODIFIED
+    .union(Status::WT_DELETED)
+    .union(Status::WT_TYPECHANGE)
+    .union(Status::WT_RENAMED)
+    .union(Status::WT_UNREADABLE);
+const INDEX_CHANGES: Status = Status::INDEX_NEW
+    .union(Status::INDEX_MODIFIED)
+    .union(Status::INDEX_DELETED)
+    .union(Status::INDEX_RENAMED)
+    .union(Status::INDEX_TYPECHANGE);
 
 // PaletteRole
 const PAL_GIT_MODIFIED: c_int = 40;
@@ -165,66 +61,6 @@ const PAL_GIT_RENAMED: c_int = 44;
 const FILE_TRACKED: c_int = 0;
 const FILE_UNTRACKED: c_int = 1;
 const FILE_IGNORED: c_int = 2;
-
-const G_FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
-const G_FILE_TEST_EXISTS: c_int = gtk4::glib::ffi::G_FILE_TEST_EXISTS as c_int;
-
-type GitFileFunc = unsafe extern "C" fn(*const c_char, *mut c_void) -> Gboolean;
-
-extern "C" {
-    fn g_canonicalize_filename(filename: *const c_char, relative_to: *const c_char) -> *mut c_char;
-    fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
-    fn g_file_test(filename: *const c_char, test: c_int) -> Gboolean;
-    fn g_path_is_absolute(file_name: *const c_char) -> Gboolean;
-    fn g_file_get_contents(filename: *const c_char, contents: *mut *mut c_char, length: *mut usize, error: *mut *mut c_void) -> Gboolean;
-    fn g_dir_open(path: *const c_char, flags: c_uint, error: *mut *mut c_void) -> *mut c_void;
-    fn g_dir_read_name(dir: *mut c_void) -> *const c_char;
-    fn g_dir_close(dir: *mut c_void);
-    // git/git_lib.rs
-    fn git_error_last() -> *const GitError;
-    fn git_repository_free(repo: *mut Repo);
-    fn git_repository_index(out: *mut *mut c_void, repo: *mut Repo) -> c_int;
-    fn git_repository_head(out: *mut *mut Reference, repo: *mut Repo) -> c_int;
-    fn git_repository_head_detached(repo: *mut Repo) -> c_int;
-    fn git_repository_set_head(repo: *mut Repo, refname: *const c_char) -> c_int;
-    fn git_index_free(index: *mut c_void);
-    fn git_index_entrycount(index: *const c_void) -> usize;
-    fn git_index_get_byindex(index: *mut c_void, n: usize) -> *const IndexEntry;
-    fn git_status_options_init(opts: *mut StatusOptions, version: c_uint) -> c_int;
-    fn git_status_list_new(out: *mut *mut StatusList, repo: *mut Repo, opts: *const StatusOptions) -> c_int;
-    fn git_status_list_entrycount(list: *mut StatusList) -> usize;
-    fn git_status_byindex(list: *mut StatusList, idx: usize) -> *const StatusEntry;
-    fn git_status_list_free(list: *mut StatusList);
-    fn git_branch_iterator_new(out: *mut *mut c_void, repo: *mut Repo, flags: c_int) -> c_int;
-    fn git_branch_next(out: *mut *mut Reference, out_type: *mut c_int, iter: *mut c_void) -> c_int;
-    fn git_branch_iterator_free(iter: *mut c_void);
-    fn git_branch_name(out: *mut *const c_char, r: *const Reference) -> c_int;
-    fn git_branch_is_head(r: *const Reference) -> c_int;
-    fn git_branch_lookup(out: *mut *mut Reference, repo: *mut Repo, name: *const c_char, branch_type: c_int) -> c_int;
-    fn git_branch_create(out: *mut *mut Reference, repo: *mut Repo, name: *const c_char, target: *const Object, force: c_int) -> c_int;
-    fn git_branch_set_upstream(branch: *mut Reference, upstream_name: *const c_char) -> c_int;
-    fn git_branch_upstream(out: *mut *mut Reference, branch: *const Reference) -> c_int;
-    fn git_reference_target(r: *const Reference) -> *const Oid;
-    fn git_reference_resolve(out: *mut *mut Reference, r: *const Reference) -> c_int;
-    fn git_reference_is_branch(r: *const Reference) -> c_int;
-    fn git_reference_name(r: *const Reference) -> *const c_char;
-    fn git_reference_peel(out: *mut *mut Object, r: *const Reference, kind: c_int) -> c_int;
-    fn git_reference_free(r: *mut Reference);
-    fn git_object_free(object: *mut c_void);
-    fn git_oid_tostr(out: *mut c_char, n: usize, id: *const Oid) -> *mut c_char;
-    fn git_checkout_options_init(opts: *mut CheckoutOptions, version: c_uint) -> c_int;
-    fn git_checkout_tree(repo: *mut Repo, treeish: *const Object, opts: *const CheckoutOptions) -> c_int;
-    fn git_graph_ahead_behind(ahead: *mut usize, behind: *mut usize, repo: *mut Repo, local: *const OidAny, upstream: *const OidAny) -> c_int;
-    fn git_revparse_single(out: *mut *mut c_void, repo: *mut Repo, spec: *const c_char) -> c_int;
-    fn git_tree_entry_bypath(out: *mut *mut c_void, root: *const c_void, path: *const c_char) -> c_int;
-    fn git_tree_entry_type(entry: *const c_void) -> c_int;
-    fn git_tree_entry_id(entry: *const c_void) -> *const c_void;
-    fn git_tree_entry_free(entry: *mut c_void);
-    fn git_blob_lookup(out: *mut *mut c_void, repo: *mut Repo, id: *const c_void) -> c_int;
-    fn git_blob_rawcontent(blob: *const c_void) -> *const c_void;
-    fn git_blob_rawsize(blob: *const c_void) -> u64;
-    fn git_blob_free(blob: *mut c_void);
-}
 
 #[cfg(not(windows))]
 fn is_sep(c: u8) -> bool {
@@ -239,21 +75,19 @@ fn is_sep(c: u8) -> bool {
 /// G_DIR_SEPARATOR
 const SEP: u8 = if cfg!(windows) { b'\\' } else { b'/' };
 
-unsafe fn build2(a: *const c_char, b: *const c_char) -> *mut c_char {
-    g_build_filename(a, b, null::<c_char>())
+/// g_file_test(G_FILE_TEST_EXISTS)
+fn exists(path: &[u8]) -> bool {
+    glib::path_from_bytes(path).exists()
 }
 
-fn file_test(path: &[u8], test: c_int) -> bool {
-    let c = glib::cstring(path);
-    // SAFETY: a C string
-    unsafe { g_file_test(c.as_ptr(), test) != 0 }
+/// g_file_test(G_FILE_TEST_IS_DIR)
+fn is_dir(path: &[u8]) -> bool {
+    glib::path_from_bytes(path).is_dir()
 }
 
 /// g_canonicalize_filename() of path (relative to the current directory)
 pub(crate) fn canonical(path: &[u8]) -> Vec<u8> {
-    let c = glib::cstring(path);
-    // SAFETY: a C string; the result is a new string
-    unsafe { glib::take(g_canonicalize_filename(c.as_ptr(), null())) }.unwrap_or_default()
+    glib::canonicalize_filename(path, None)
 }
 
 fn dirname(path: &[u8]) -> Vec<u8> {
@@ -261,9 +95,7 @@ fn dirname(path: &[u8]) -> Vec<u8> {
 }
 
 fn build(a: &[u8], b: &[u8]) -> Vec<u8> {
-    let (a, b) = (glib::cstring(a), glib::cstring(b));
-    // SAFETY: C strings; the result is a new string
-    unsafe { glib::take(build2(a.as_ptr(), b.as_ptr())) }.unwrap_or_default()
+    glib::build_filename(a, b)
 }
 
 /// full relative to root with '/' separators, None when it is not below
@@ -285,13 +117,16 @@ fn has_dot_git_component(path: &[u8]) -> bool {
     path.split(|&c| is_sep(c)).any(|part| part == b".git")
 }
 
-pub(crate) fn find_root(start_dir: &[u8]) -> Option<Vec<u8>> {
+/// The top of the work tree start_dir is in (the first folder upwards
+/// holding a ".git"), None outside one or inside a ".git"
+pub fn find_git_root(start_dir: &[u8]) -> Option<Vec<u8>> {
+    let start_dir = glib::until_nul(start_dir);
     if start_dir.is_empty() || has_dot_git_component(start_dir) {
         return None;
     }
     let mut curr = canonical(start_dir);
     while !curr.is_empty() {
-        if file_test(&build(&curr, b".git"), G_FILE_TEST_EXISTS) {
+        if exists(&build(&curr, b".git")) {
             return Some(curr); // found git root
         }
         let parent = dirname(&curr);
@@ -301,22 +136,6 @@ pub(crate) fn find_root(start_dir: &[u8]) -> Option<Vec<u8>> {
         curr = parent;
     }
     None
-}
-
-fn out(v: Option<Vec<u8>>) -> *mut c_char {
-    v.map_or(null_mut(), |v| strdup(&v))
-}
-
-/// # Safety
-/// `start_dir` is NULL or a C string
-pub unsafe extern "C" fn find_git_root(start_dir: *const c_char) -> *mut c_char {
-    out(cstr(start_dir).and_then(find_root))
-}
-
-/// # Safety
-/// `top` and `path` are C strings
-pub unsafe extern "C" fn git_path_prefix(top: *const c_char, path: *const c_char) -> *mut c_char {
-    strdup(&path_prefix(cstr(top).unwrap_or_default(), cstr(path).unwrap_or_default()))
 }
 
 /// The path of path in the work tree of top, '/'-separated and ending in
@@ -340,16 +159,17 @@ pub fn path_prefix(top: &[u8], path: &[u8]) -> Vec<u8> {
     prefix
 }
 
-/// # Safety
-/// `path` is NULL or a C string
-pub unsafe extern "C" fn git_relative_path(path: *const c_char) -> *mut c_char {
-    if path.is_null() || g_path_is_absolute(path) == 0 {
-        return null_mut();
+/// The path of an absolute path in its work tree, '/'-separated ("." for
+/// the top itself; a file not saved yet: its folder decides); None for a
+/// relative path or one in no work tree
+pub fn git_relative_path(path: &[u8]) -> Option<Vec<u8>> {
+    let path = glib::until_nul(path);
+    if !glib::path_is_absolute(path) {
+        return None;
     }
-    let full = glib::take(g_canonicalize_filename(path, null())).unwrap_or_default();
-    let start = if file_test(&full, G_FILE_TEST_IS_DIR) { full.clone() } else { dirname(&full) };
-    let rel = find_root(&start).and_then(|root| if full == root { Some(b".".to_vec()) } else { path_below(&root, &full) });
-    out(rel)
+    let full = canonical(path);
+    let start = if is_dir(&full) { full.clone() } else { dirname(&full) };
+    find_git_root(&start).and_then(|root| if full == root { Some(b".".to_vec()) } else { path_below(&root, &full) })
 }
 
 /// Explorer badge: the status letter in bold, in the role's colour
@@ -395,45 +215,37 @@ fn add_status(statuses: &mut Statuses, git_root: &[u8], rel: &[u8], role: c_int,
 }
 
 /// Scan a single git repository root and record full_path -> badge markup in statuses
-unsafe fn scan_git_repo_into(statuses: &mut Statuses, raw_root: &[u8]) {
+fn scan_git_repo_into(statuses: &mut Statuses, raw_root: &[u8]) {
     let git_root = canonical(raw_root);
-    let c_root = glib::cstring(&git_root);
-    let repo = git_lib_open_raw(c_root.as_ptr());
-    let mut list: *mut StatusList = null_mut();
-    let mut opts: StatusOptions = std::mem::zeroed();
-    git_status_options_init(&mut opts, 1);
-    opts.show = STATUS_SHOW_INDEX_AND_WORKDIR;
-    opts.flags = STATUS_OPT_INCLUDE_UNTRACKED | STATUS_OPT_RECURSE_UNTRACKED_DIRS | STATUS_OPT_RENAMES_HEAD_TO_INDEX;
-    if repo.is_null() || git_status_list_new(&mut list, repo, &opts) != 0 {
-        git_repository_free(repo);
-        return;
-    }
-    for i in 0..git_status_list_entrycount(list) {
-        let e = &*git_status_byindex(list, i);
-        let st = e.status;
-        if st == STATUS_CURRENT || st & STATUS_IGNORED != 0 {
+    let Some(repo) = git_lib_repo(&git_root) else { return };
+    let mut opts = StatusOptions::new();
+    opts.show(StatusShow::IndexAndWorkdir)
+        .include_untracked(true)
+        .recurse_untracked_dirs(true)
+        .renames_head_to_index(true);
+    let Ok(list) = repo.statuses(Some(&mut opts)) else { return };
+    for e in list.iter() {
+        let st = e.status();
+        if st.is_empty() || st.contains(Status::IGNORED) {
             continue;
         }
         // The new name of a renamed file
-        let delta = if !e.index_to_workdir.is_null() { e.index_to_workdir } else { e.head_to_index }.cast::<DiffDelta>();
-        let rel = if delta.is_null() { None } else { cstr((*delta).new_file.path) };
-        let Some(rel) = rel.filter(|r| !r.is_empty()) else { continue };
+        let delta = e.index_to_workdir().or_else(|| e.head_to_index());
+        let Some(rel) = delta.as_ref().and_then(|d| d.new_file().path_bytes()).filter(|r| !r.is_empty()) else { continue };
         let (mut role, mut letter, mut is_untracked) = (PAL_GIT_MODIFIED, &b"M"[..], false);
-        if st & STATUS_CONFLICTED != 0 {
+        if st.contains(Status::CONFLICTED) {
             (role, letter) = (PAL_GIT_CONFLICT, b"!");
-        } else if st & STATUS_WT_NEW != 0 && st & INDEX_CHANGES == 0 {
+        } else if st.contains(Status::WT_NEW) && !st.intersects(INDEX_CHANGES) {
             (role, letter, is_untracked) = (PAL_GIT_ADDED, b"U", true);
-        } else if st & STATUS_INDEX_NEW != 0 && st & WT_CHANGES == 0 {
+        } else if st.contains(Status::INDEX_NEW) && !st.intersects(WT_CHANGES) {
             (role, letter) = (PAL_GIT_ADDED, b"A"); // added to the index, unchanged since
-        } else if st & (STATUS_INDEX_DELETED | STATUS_WT_DELETED) != 0 {
+        } else if st.intersects(Status::INDEX_DELETED | Status::WT_DELETED) {
             (role, letter) = (PAL_GIT_DELETED, b"D");
-        } else if st & (STATUS_INDEX_RENAMED | STATUS_WT_RENAMED) != 0 {
+        } else if st.intersects(Status::INDEX_RENAMED | Status::WT_RENAMED) {
             (role, letter) = (PAL_GIT_RENAMED, b"R");
         }
         add_status(statuses, &git_root, rel, role, letter, !is_untracked, is_untracked);
     }
-    git_status_list_free(list);
-    git_repository_free(repo);
 }
 
 /// The branch line of `git status --branch`: "## main...origin/main [ahead 1,
@@ -522,60 +334,35 @@ pub fn git_parse_porcelain(git_root: &[u8], data: &[u8]) -> GitPorcelain {
     out
 }
 
-/// A new table of strings holding statuses (NULL when empty)
-fn table_of(statuses: Statuses) -> *mut GHashTable {
-    if statuses.is_empty() {
-        return null_mut();
-    }
-    // SAFETY: a new table of new strings, which it frees
-    unsafe {
-        let t = glib::g_hash_table_new_full(glib::g_str_hash, glib::g_str_equal, Some(glib::g_free), Some(glib::g_free));
-        for (k, v) in statuses {
-            glib::g_hash_table_replace(t, strdup(&k).cast(), strdup(&v).cast());
-        }
-        t
-    }
-}
-
-/// # Safety
-/// `dir` is NULL or a C string
-pub unsafe extern "C" fn scan_git_statuses(dir: *const c_char) -> *mut GHashTable {
-    let Some(d) = cstr(dir).filter(|d| !d.is_empty()) else { return null_mut() };
+/// The badges of the work tree dir is in (full path -> badge markup,
+/// rolled up to the folders), or, in none, of the repositories just below
+/// dir; empty when none
+pub fn scan_git_statuses(dir: &[u8]) -> HashMap<Vec<u8>, Vec<u8>> {
     let mut statuses = Statuses::new();
-    if let Some(root) = find_root(d) {
+    let d = glib::until_nul(dir);
+    if d.is_empty() {
+        return statuses;
+    }
+    if let Some(root) = find_git_root(d) {
         scan_git_repo_into(&mut statuses, &root);
-    } else if g_file_test(dir, G_FILE_TEST_IS_DIR) != 0 {
+    } else if is_dir(d) {
         // dir is in no repository: the repositories just below it
-        let gdir = g_dir_open(dir, 0, null_mut());
-        if !gdir.is_null() {
-            loop {
-                let name = g_dir_read_name(gdir);
-                if name.is_null() {
-                    break;
-                }
-                let sub = glib::take(build2(dir, name)).unwrap_or_default();
-                if file_test(&build(&sub, b".git"), G_FILE_TEST_EXISTS) {
+        if let Ok(entries) = std::fs::read_dir(glib::path_from_bytes(d)) {
+            for entry in entries.map_while(Result::ok) {
+                let sub = build(d, &glib::path_bytes(std::path::Path::new(&entry.file_name())));
+                if exists(&build(&sub, b".git")) {
                     scan_git_repo_into(&mut statuses, &sub);
                 }
             }
-            g_dir_close(gdir);
         }
     }
-    table_of(statuses)
+    statuses
 }
 
 /// The contents of a file, up to its first NUL (as C reads them)
 fn contents(path: &[u8]) -> Option<Vec<u8>> {
-    let c = glib::cstring(path);
-    let mut text: *mut c_char = null_mut();
-    // SAFETY: a C string and an output; the contents are a new string
-    unsafe {
-        if g_file_get_contents(c.as_ptr(), &mut text, null_mut(), null_mut()) == 0 {
-            return None;
-        }
-        glib::take(text)
-    }
-    .map(|t| glib::until_nul(&t).to_vec())
+    let text = gtk4::glib::file_get_contents(glib::path_from_bytes(path)).ok()?;
+    Some(glib::until_nul(&text).to_vec())
 }
 
 /// g_strstrip()
@@ -583,32 +370,28 @@ fn strip(s: &[u8]) -> &[u8] {
     glib::strip(s)
 }
 
-fn resolve_dir(git_root: &[u8]) -> Option<Vec<u8>> {
+/// The git folder of the work tree at git_root: its ".git" folder, or the
+/// one its ".git" file names ("gitdir: ..."); None if none (or no root
+/// given: empty)
+pub fn git_resolve_dir(git_root: &[u8]) -> Option<Vec<u8>> {
+    let git_root = Some(glib::until_nul(git_root)).filter(|r| !r.is_empty())?;
     let dot_git = build(git_root, b".git");
-    if file_test(&dot_git, G_FILE_TEST_IS_DIR) {
+    if is_dir(&dot_git) {
         return Some(dot_git);
     }
     let text = contents(&dot_git)?;
     let p = strip(text.strip_prefix(b"gitdir:")?);
-    let c = glib::cstring(p);
-    // SAFETY: a C string
-    if unsafe { g_path_is_absolute(c.as_ptr()) } != 0 {
+    if glib::path_is_absolute(p) {
         Some(p.to_vec())
     } else {
         Some(build(git_root, p))
     }
 }
 
-/// # Safety
-/// `git_root` is NULL or a C string
-pub unsafe extern "C" fn git_resolve_dir(git_root: *const c_char) -> *mut c_char {
-    out(cstr(git_root).and_then(resolve_dir))
-}
-
 /// The branch checked out in the repository dir is in (from .git/HEAD,
 /// no subprocess), the short hash of a detached HEAD; None outside one
 pub fn git_read_branch(dir: &[u8]) -> Option<Vec<u8>> {
-    let git_dir = find_root(glib::until_nul(dir)).and_then(|root| resolve_dir(&root))?;
+    let git_dir = find_git_root(dir).and_then(|root| git_resolve_dir(&root))?;
     let head = contents(&build(&git_dir, b"HEAD"))?;
     let head = strip(&head);
     let branch = if let Some(b) = head.strip_prefix(b"ref: refs/heads/") {
@@ -649,74 +432,49 @@ fn branch_info(name: &[u8], is_head: bool, is_remote: bool) -> GitBranchInfo {
     GitBranchInfo { name: glib::cstring(name), is_head, is_remote }
 }
 
-unsafe fn open_repo_of(dir: &[u8]) -> *mut Repo {
-    match find_root(dir) {
-        Some(root) => {
-            let c = glib::cstring(&root);
-            git_lib_open_raw(c.as_ptr())
-        }
-        None => null_mut(),
-    }
+/// The repository of the work tree dir is in
+fn open_repo_of(dir: &[u8]) -> Option<Repository> {
+    find_git_root(dir).and_then(|root| git_lib_repo(&root))
 }
 
 /// The branches of the repository dir is in, the current one first; None
 /// outside a repository
 pub fn git_list_branches(dir: &[u8]) -> Option<Vec<GitBranchInfo>> {
-    let d = Some(dir).filter(|d| !d.is_empty())?;
-    // SAFETY: the repository opened, freed at the end
-    unsafe {
-        let repo = open_repo_of(d);
-        if repo.is_null() {
-            return None;
-        }
-        let mut branches = list_branches(repo);
-        git_repository_free(repo);
-        branches.sort_by(compare_branches);
-        Some(branches)
-    }
+    let d = Some(glib::until_nul(dir)).filter(|d| !d.is_empty())?;
+    let repo = open_repo_of(d)?;
+    let mut branches = list_branches(&repo);
+    branches.sort_by(compare_branches);
+    Some(branches)
 }
 
 /// The branches of repo, and HEAD when detached
-unsafe fn list_branches(repo: *mut Repo) -> Vec<GitBranchInfo> {
+fn list_branches(repo: &Repository) -> Vec<GitBranchInfo> {
     let mut branches = Vec::new();
-    let mut iter: *mut c_void = null_mut();
-    if git_branch_iterator_new(&mut iter, repo, BRANCH_ALL) == 0 {
-        let mut r: *mut Reference = null_mut();
-        let mut kind: c_int = 0;
-        while git_branch_next(&mut r, &mut kind, iter) == 0 {
-            let mut name: *const c_char = null();
-            if git_branch_name(&mut name, r) == 0 {
-                if let Some(n) = cstr(name) {
-                    if kind != BRANCH_REMOTE || !n.ends_with(b"/HEAD") {
-                        branches.push(branch_info(n, git_branch_is_head(r) == 1, kind == BRANCH_REMOTE));
-                    }
+    if let Ok(iter) = repo.branches(None) {
+        // (git_branch_next() until its first error)
+        for (branch, kind) in iter.map_while(Result::ok) {
+            if let Ok(n) = branch.name_bytes() {
+                let remote = kind == BranchType::Remote;
+                if !remote || !n.ends_with(b"/HEAD") {
+                    branches.push(branch_info(n, branch.is_head(), remote));
                 }
             }
-            git_reference_free(r);
         }
-        git_branch_iterator_free(iter);
     }
-    if git_repository_head_detached(repo) == 1 {
-        let mut head: *mut Reference = null_mut();
-        if git_repository_head(&mut head, repo) == 0 {
-            let oid = git_reference_target(head);
-            let mut short = [0 as c_char; 8];
-            if !oid.is_null() {
-                git_oid_tostr(short.as_mut_ptr(), short.len(), oid);
-            }
-            let sha = CStr::from_ptr(short.as_ptr()).to_bytes();
+    if repo.head_detached().unwrap_or(false) {
+        if let Ok(head) = repo.head() {
+            let full = head.target().map(|oid| oid.to_string()).unwrap_or_default();
+            let sha = &full.as_bytes()[..full.len().min(7)];
             branches.push(branch_info(&[b"(HEAD detached at ", sha, b")"].concat(), true, false));
-            git_reference_free(head);
         }
     }
     branches
 }
 
-/// The message of libgit2's last error, or fallback
-unsafe fn last_error(fallback: &[u8]) -> Vec<u8> {
-    let e = git_error_last();
-    match e.as_ref().and_then(|e| cstr(e.message)) {
-        Some(m) => m.to_vec(),
+/// The message of a libgit2 error, or fallback when it has none
+fn error_text(e: Option<&git2::Error>, fallback: &[u8]) -> Vec<u8> {
+    match e.map(git2::Error::message).filter(|m| !m.is_empty()) {
+        Some(m) => m.as_bytes().to_vec(),
         None => fallback.to_vec(),
     }
 }
@@ -728,121 +486,69 @@ pub fn git_checkout_branch(dir: &[u8], branch_name: &[u8]) -> Result<(), Vec<u8>
     if name.is_empty() {
         return Err(b"Invalid argument".to_vec());
     }
-    let Some(root) = find_root(glib::until_nul(dir)) else { return Err(b"Not in a Git repository".to_vec()) };
-    let Some(repo) = git_lib_open(&root) else { return Err(b"Failed to open repository".to_vec()) };
-    let branch = glib::cstring(name);
-    // SAFETY: the repository opened, kept until the end; a C string
-    unsafe { checkout(repo.as_raw(), &branch) }
+    let Some(root) = find_git_root(dir) else { return Err(b"Not in a Git repository".to_vec()) };
+    let Some(repo) = git_lib_repo(&root) else { return Err(b"Failed to open repository".to_vec()) };
+    checkout(&repo, name)
 }
 
-unsafe fn checkout(repo: *mut Repo, branch: &CStr) -> Result<(), Vec<u8>> {
-    let (branch_name, name) = (branch.as_ptr(), branch.to_bytes());
+/// The branch of a lookup, None after recording its error in last
+fn keep<'r>(r: Result<git2::Branch<'r>, git2::Error>, last: &mut Option<git2::Error>) -> Option<git2::Branch<'r>> {
+    r.map_err(|e| *last = Some(e)).ok()
+}
 
-    let mut branch_ref: *mut Reference = null_mut();
-    if git_branch_lookup(&mut branch_ref, repo, branch_name, BRANCH_LOCAL) != 0 {
-        let mut remote_ref: *mut Reference = null_mut();
-        if git_branch_lookup(&mut remote_ref, repo, branch_name, BRANCH_REMOTE) == 0 {
-            let local = match name.iter().position(|&c| c == b'/') {
-                Some(i) => &name[i + 1..],
-                None => name,
+fn checkout(repo: &Repository, name: &[u8]) -> Result<(), Vec<u8>> {
+    // git2 takes branch names as &str: a name that is not UTF-8 is found nowhere
+    let utf8 = std::str::from_utf8(name).map_err(|_| b"Branch not found".to_vec())?;
+    // The last libgit2 error, as git_error_last() would give it
+    let mut last: Option<git2::Error> = None;
+
+    let mut branch_ref = keep(repo.find_branch(utf8, BranchType::Local), &mut last);
+    if branch_ref.is_none() {
+        if let Some(remote_ref) = keep(repo.find_branch(utf8, BranchType::Remote), &mut last) {
+            let local = match utf8.find('/') {
+                Some(i) => &utf8[i + 1..],
+                None => utf8,
             };
-            let c_local = glib::cstring(local);
-            if git_branch_lookup(&mut branch_ref, repo, c_local.as_ptr(), BRANCH_LOCAL) != 0 {
-                let mut commit: *mut Object = null_mut();
-                if git_reference_peel(&mut commit, remote_ref, OBJECT_COMMIT) == 0 {
-                    git_branch_create(&mut branch_ref, repo, c_local.as_ptr(), commit, 0);
-                    if !branch_ref.is_null() {
-                        git_branch_set_upstream(branch_ref, branch_name);
+            branch_ref = keep(repo.find_branch(local, BranchType::Local), &mut last);
+            if branch_ref.is_none() {
+                match remote_ref.get().peel(ObjectType::Commit).and_then(|o| o.peel_to_commit()) {
+                    Ok(commit) => {
+                        branch_ref = keep(repo.branch(local, &commit, false), &mut last);
+                        if let Some(b) = branch_ref.as_mut() {
+                            let _ = b.set_upstream(Some(utf8)); // as the C code: not checked
+                        }
                     }
-                    git_object_free(commit);
+                    Err(e) => last = Some(e),
                 }
             }
-            git_reference_free(remote_ref);
         }
     }
-    if branch_ref.is_null() {
-        return Err(last_error(b"Branch not found"));
-    }
+    let Some(branch_ref) = branch_ref else { return Err(error_text(last.as_ref(), b"Branch not found")) };
 
-    let mut treeish: *mut Object = null_mut();
-    if git_reference_peel(&mut treeish, branch_ref, OBJECT_COMMIT) != 0 {
-        let msg = last_error(b"Failed to resolve commit");
-        git_reference_free(branch_ref);
-        return Err(msg);
-    }
-    let mut opts: CheckoutOptions = std::mem::zeroed();
-    git_checkout_options_init(&mut opts, 1);
-    opts.checkout_strategy = CHECKOUT_SAFE;
-    let err = git_checkout_tree(repo, treeish, &opts);
-    git_object_free(treeish);
-    if err != 0 {
-        let msg = last_error(b"Conflict prevents checkout");
-        git_reference_free(branch_ref);
-        return Err(msg);
-    }
-    let err = git_repository_set_head(repo, git_reference_name(branch_ref));
-    git_reference_free(branch_ref);
-    if err != 0 {
-        return Err(last_error(b"Failed to set HEAD"));
-    }
-    Ok(())
+    let treeish = branch_ref.get().peel(ObjectType::Commit).map_err(|e| error_text(Some(&e), b"Failed to resolve commit"))?;
+    let mut opts = git2::build::CheckoutBuilder::new();
+    opts.safe();
+    repo.checkout_tree(&treeish, Some(&mut opts)).map_err(|e| error_text(Some(&e), b"Conflict prevents checkout"))?;
+    let refname = branch_ref.get().name_bytes();
+    repo.set_head_bytes(refname).map_err(|e| error_text(Some(&e), b"Failed to set HEAD"))
 }
 
-/// # Safety
-/// `dir` is NULL or a C string; `ahead` and `behind` NULL or writable
-pub unsafe extern "C" fn git_read_ahead_behind(dir: *const c_char, ahead: *mut c_uint, behind: *mut c_uint) -> Gboolean {
-    if !ahead.is_null() {
-        *ahead = 0;
+/// How far HEAD is ahead of and behind its upstream in the repository dir
+/// is in; None outside one, on no branch or with no upstream
+pub fn git_read_ahead_behind(dir: &[u8]) -> Option<(c_uint, c_uint)> {
+    let d = Some(glib::until_nul(dir)).filter(|d| !d.is_empty())?;
+    let repo = open_repo_of(d)?;
+    let head = repo.head().ok()?;
+    if !head.is_branch() {
+        return None;
     }
-    if !behind.is_null() {
-        *behind = 0;
-    }
-    let Some(d) = cstr(dir).filter(|d| !d.is_empty()) else { return 0 };
-    let repo = open_repo_of(d);
-    if repo.is_null() {
-        return 0;
-    }
-    let mut head: *mut Reference = null_mut();
-    if git_repository_head(&mut head, repo) != 0 {
-        git_repository_free(repo);
-        return 0;
-    }
-    let mut upstream: *mut Reference = null_mut();
-    if git_reference_is_branch(head) == 0 || git_branch_upstream(&mut upstream, head) != 0 {
-        git_reference_free(head);
-        git_repository_free(repo);
-        return 0;
-    }
-    let target = |r: *mut Reference, resolved: &mut *mut Reference| {
-        let mut oid = git_reference_target(r);
-        if oid.is_null() && git_reference_resolve(resolved, r) == 0 {
-            oid = git_reference_target(*resolved);
-        }
-        oid
-    };
-    let (mut resolved_head, mut resolved_upstream) = (null_mut(), null_mut());
-    let local_oid = target(head, &mut resolved_head);
-    let upstream_oid = target(upstream, &mut resolved_upstream);
-    let mut ok = 0;
-    if !local_oid.is_null() && !upstream_oid.is_null() {
-        let (mut a, mut b) = (0usize, 0usize);
-        if git_graph_ahead_behind(&mut a, &mut b, repo, local_oid.cast(), upstream_oid.cast()) == 0 {
-            if !ahead.is_null() {
-                *ahead = a as c_uint;
-            }
-            if !behind.is_null() {
-                *behind = b as c_uint;
-            }
-            ok = 1;
-        }
-    }
-    for r in [resolved_upstream, resolved_head, upstream, head] {
-        if !r.is_null() {
-            git_reference_free(r);
-        }
-    }
-    git_repository_free(repo);
-    ok
+    let head = git2::Branch::wrap(head);
+    let upstream = head.upstream().ok()?;
+    let target = |r: &git2::Reference| r.target().or_else(|| r.resolve().ok().and_then(|r| r.target()));
+    let local = target(head.get())?;
+    let up = target(upstream.get())?;
+    let (a, b) = repo.graph_ahead_behind(local, up).ok()?;
+    Some((a as c_uint, b as c_uint))
 }
 
 /// The content of path at HEAD (up to its first NUL), None if it is not
@@ -850,30 +556,16 @@ pub unsafe extern "C" fn git_read_ahead_behind(dir: *const c_char, ahead: *mut c
 pub fn git_read_head_blob(path: &[u8]) -> Option<Vec<u8>> {
     let path = Some(glib::until_nul(path)).filter(|p| !p.is_empty())?;
     let full = canonical(path);
-    let root = find_root(&dirname(&full))?;
+    let root = find_git_root(&dirname(&full))?;
     let rel = path_below(&root, &full)?;
-    let repo = git_lib_open(&root)?;
-    let rel = glib::cstring(&rel);
-    // SAFETY: the repository opened, kept until the end; a C string
-    unsafe { head_blob(repo.as_raw(), &rel) }
-}
-
-unsafe fn head_blob(repo: *mut Repo, c_rel: &CStr) -> Option<Vec<u8>> {
-    let mut result = None;
-    let (mut tree, mut entry, mut blob) = (null_mut(), null_mut(), null_mut());
-    if git_revparse_single(&mut tree, repo, c"HEAD^{tree}".as_ptr()) == 0
-        && git_tree_entry_bypath(&mut entry, tree, c_rel.as_ptr()) == 0
-        && git_tree_entry_type(entry) == OBJECT_BLOB
-        && git_blob_lookup(&mut blob, repo, git_tree_entry_id(entry)) == 0
-    {
-        let size = git_blob_rawsize(blob) as usize;
-        let raw = if size == 0 { &[][..] } else { std::slice::from_raw_parts(git_blob_rawcontent(blob).cast::<u8>(), size) };
-        result = Some(glib::until_nul(raw).to_vec());
+    let repo = git_lib_repo(&root)?;
+    let tree = repo.revparse_single("HEAD^{tree}").ok()?;
+    let entry = tree.as_tree()?.get_path(&glib::path_from_bytes(&rel)).ok()?;
+    if entry.kind() != Some(ObjectType::Blob) {
+        return None;
     }
-    git_blob_free(blob);
-    git_tree_entry_free(entry);
-    git_object_free(tree);
-    result
+    let blob = repo.find_blob(entry.id()).ok()?;
+    Some(glib::until_nul(blob.content()).to_vec())
 }
 
 /// A commit of the history (git_log.rs), its text valid UTF-8
@@ -968,75 +660,45 @@ pub fn git_relative_date(seconds: i64) -> CString {
 /// paths with their kind (FILE_TRACKED, FILE_UNTRACKED, FILE_IGNORED with
 /// with_ignored) until it returns false; false when root is no repository
 pub fn list_files_by_kind(root: &[u8], with_ignored: bool, func: &mut dyn FnMut(&[u8], c_int) -> bool) -> bool {
-    let root = glib::cstring(root);
-    // SAFETY: libgit2 calls on a repository and lists opened and freed
-    // here; the entries are read before their list is freed
-    unsafe { list_files_by_kind_git(root.as_ptr(), with_ignored, func) }
-}
-
-unsafe fn list_files_by_kind_git(root: *const c_char, with_ignored: bool, func: &mut dyn FnMut(&[u8], c_int) -> bool) -> bool {
-    let repo = git_lib_open_raw(root);
-    if repo.is_null() {
-        return false;
-    }
-    let mut index: *mut c_void = null_mut();
-    if git_repository_index(&mut index, repo) != 0 {
-        git_repository_free(repo);
-        return false;
-    }
+    let Some(repo) = git_lib_repo(glib::until_nul(root)) else { return false };
+    let Ok(index) = repo.index() else { return false };
     // A file in conflict has an index entry per side: listed once
     let mut seen: HashSet<Vec<u8>> = HashSet::new();
     let mut go_on = true;
-    let count = git_index_entrycount(index);
-    let mut i = 0;
-    while go_on && i < count {
-        let e = git_index_get_byindex(index, i);
-        if let Some(e) = e.as_ref() {
-            let path = cstr(e.path).unwrap_or_default();
-            if seen.insert(path.to_vec()) {
-                go_on = func(path, FILE_TRACKED);
-            }
+    for e in index.iter() {
+        if !go_on {
+            break;
         }
-        i += 1;
+        if seen.insert(e.path.clone()) {
+            go_on = func(&e.path, FILE_TRACKED);
+        }
     }
-    git_index_free(index);
+    drop(index);
 
-    let mut list: *mut StatusList = null_mut();
-    let mut opts: StatusOptions = std::mem::zeroed();
-    git_status_options_init(&mut opts, 1);
-    opts.show = STATUS_SHOW_WORKDIR_ONLY;
-    opts.flags = STATUS_OPT_INCLUDE_UNTRACKED | STATUS_OPT_RECURSE_UNTRACKED_DIRS | STATUS_OPT_EXCLUDE_SUBMODULES;
+    let mut opts = StatusOptions::new();
+    opts.show(StatusShow::Workdir).include_untracked(true).recurse_untracked_dirs(true).exclude_submodules(true);
     if with_ignored {
-        opts.flags |= STATUS_OPT_INCLUDE_IGNORED | STATUS_OPT_RECURSE_IGNORED_DIRS;
+        opts.include_ignored(true).recurse_ignored_dirs(true);
     }
-    if go_on && git_status_list_new(&mut list, repo, &opts) == 0 {
-        let count = git_status_list_entrycount(list);
-        let mut i = 0;
-        while go_on && i < count {
-            let e = &*git_status_byindex(list, i);
-            i += 1;
-            if e.status & (STATUS_WT_NEW | STATUS_IGNORED) == 0 || e.index_to_workdir.is_null() {
+    if !go_on {
+        return true;
+    }
+    if let Ok(list) = repo.statuses(Some(&mut opts)) {
+        for e in list.iter() {
+            if !go_on {
+                break;
+            }
+            let st = e.status();
+            if !st.intersects(Status::WT_NEW | Status::IGNORED) {
                 continue;
             }
-            let rel = (*e.index_to_workdir.cast::<DiffDelta>()).new_file.path;
-            if let Some(r) = cstr(rel) {
+            let Some(delta) = e.index_to_workdir() else { continue };
+            if let Some(r) = delta.new_file().path_bytes() {
                 if seen.insert(r.to_vec()) {
-                    go_on = func(r, if e.status & STATUS_IGNORED != 0 { FILE_IGNORED } else { FILE_UNTRACKED });
+                    go_on = func(r, if st.contains(Status::IGNORED) { FILE_IGNORED } else { FILE_UNTRACKED });
                 }
             }
         }
-        git_status_list_free(list);
     }
-    git_repository_free(repo);
     true
-}
-
-/// # Safety
-/// `root` is a C string; `func` is called with `data`
-pub unsafe extern "C" fn git_list_files(root: *const c_char, with_ignored: Gboolean, func: GitFileFunc, data: *mut c_void) -> Gboolean {
-    let mut each = |rel: &[u8], _kind: c_int| {
-        let rel = glib::cstring(rel);
-        func(rel.as_ptr(), data) != 0
-    };
-    list_files_by_kind(cstr(root).unwrap_or_default(), with_ignored != 0, &mut each) as Gboolean
 }

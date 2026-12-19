@@ -27,7 +27,7 @@ use crate::explorer::file_list_nav::refresh_listing;
 use crate::formats::archive_extract::archive_extract_can_browse;
 use crate::gettext::tr_static;
 use crate::git::git_remote::git_remote_scan;
-use crate::git::git_state::{git_state_badge, git_state_free, git_state_new, git_state_same_badges, git_state_same_counts,
+use crate::git::git_state::{git_state_badge, git_state_free, git_state_make, git_state_same_badges, git_state_same_counts,
                             GitState};
 use crate::git::git_tab::git_tab_update;
 use crate::git::git_utils::{find_git_root, git_read_ahead_behind, scan_git_statuses};
@@ -117,13 +117,12 @@ unsafe extern "C" fn git_scan_thread_func(task: *mut gio::GTask, _source: *mut g
         return;
     }
     let dir = gffi::g_canonicalize_filename(td.base_dir, null());
-    let statuses = scan_git_statuses(dir);
-    let (mut ahead, mut behind): (c_uint, c_uint) = (0, 0);
-    let has_upstream = git_read_ahead_behind(dir, &mut ahead, &mut behind);
-    let root = find_git_root(td.base_dir);
-    td.state = git_state_new(statuses.cast(), root, has_upstream, ahead, behind);
+    let statuses = scan_git_statuses(bytes(dir));
+    let upstream = git_read_ahead_behind(bytes(dir));
+    let (ahead, behind) = upstream.unwrap_or((0, 0));
+    let root = find_git_root(bytes(td.base_dir));
+    td.state = Box::into_raw(git_state_make(statuses, root.as_deref(), upstream.is_some(), ahead, behind, None));
     profile::done(start, || [b"git status ", bytes(dir), b" (worker)"].concat());
-    gffi::g_free(root.cast());
     gffi::g_free(dir.cast());
     gio::g_task_return_boolean(task, TRUE);
 }

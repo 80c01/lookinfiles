@@ -3,7 +3,7 @@
 //! libgit2 (no git program needed).
 
 use crate::support::git_repo_fixture::{drop_repo, make_repo, put, scan_of, tmp_dir};
-use crate::support::{cstr, owned, Suite};
+use crate::support::{cstr, Suite};
 use lookin::core::disk_scan::{disk_scan_free, disk_scan_root, DiskNode, DiskScan};
 use lookin::core::disk_scan::disk_scan_find;
 use lookin::git::git_space::{git_space_compute, GitSpace, GitSpaceEntry};
@@ -124,9 +124,7 @@ fn excluded() {
 
 fn not_a_repo() {
     put("plain/a.txt", 10);
-    let plain = cstr(tmp_dir().join("plain").to_str().unwrap());
-    // SAFETY: a C string; the result is handed over
-    let top = unsafe { owned(find_git_root(plain.as_ptr())) };
+    let top = find_git_root(tmp_dir().join("plain").to_str().unwrap().as_bytes());
     let scan = scan_of("plain", &[]);
     let sp = compute(scan);
     // The temporary folder may itself be in a repository on some machines

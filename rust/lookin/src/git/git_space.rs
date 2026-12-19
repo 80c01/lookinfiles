@@ -8,7 +8,7 @@ use gtk4::prelude::*;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{c_char, c_int, CString};
 use crate::core::vfs::vfs_is_remote;
-use crate::git::git_utils::{canonical, find_root, list_files_by_kind, path_prefix};
+use crate::git::git_utils::{canonical, find_git_root, list_files_by_kind, path_prefix};
 
 /// GIT_SPACE_TOP
 const TOP: usize = 10;
@@ -250,7 +250,7 @@ pub unsafe fn git_space_compute(scan: *mut DiskScan, cancel: Option<&gio::Cancel
     let canon = canonical(cstr(root).unwrap_or_default());
     // git run on the machine, the sizes from the scan's listing
     let remote = vfs_is_remote(&canon);
-    let top = if remote { git_remote_top(&canon, cancel) } else { find_root(&canon) }?;
+    let top = if remote { git_remote_top(&canon, cancel) } else { find_git_root(&canon) }?;
     let mut c = Ctx {
         scan,
         root,

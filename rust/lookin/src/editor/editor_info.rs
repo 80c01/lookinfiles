@@ -70,7 +70,7 @@ unsafe fn file_place_new(app: *mut AppData, tab: *mut EditorTab) -> *mut FilePla
         return p;
     }
     let dir = glib::g_path_get_dirname((*tab).path);
-    let root = find_git_root(dir);
+    let root = find_git_root(crate::glib::cstr(dir).unwrap_or_default()).map_or(std::ptr::null_mut(), |r| crate::glib::strdup(&r));
     (*p).branch = git_read_branch(crate::glib::cstr(dir).unwrap_or_default()).map_or(null_mut(), |b| crate::glib::strdup(&b));
     glib::g_free(dir.cast());
     (*p).relpath = path_below((*tab).path, root);

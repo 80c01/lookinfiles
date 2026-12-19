@@ -1,7 +1,7 @@
 //! A filter of a disk scan by git (git/git_filter.rs)
 
 use crate::core::disk_scan::{disk_scan_set_filter, DiskScan};
-use crate::git::git_utils::{canonical, find_root, list_files_by_kind, path_prefix};
+use crate::git::git_utils::{canonical, find_git_root, list_files_by_kind, path_prefix};
 use crate::glib::{cstr, Gboolean};
 use gio::prelude::*;
 use std::collections::HashSet;
@@ -66,7 +66,7 @@ impl GitFilter {
         }
         let cancelled = || cancel.is_some_and(|c| c.is_cancelled());
         let canon = canonical(root);
-        let top = find_root(&canon)?;
+        let top = find_git_root(&canon)?;
         let prefix = path_prefix(&top, &canon);
         let mut f = GitFilter { mode, top: canon == top, prefix, listed: HashSet::new(), holders: HashSet::new() };
         let listed = list_files_by_kind(&top, false, &mut |rel, _kind| {

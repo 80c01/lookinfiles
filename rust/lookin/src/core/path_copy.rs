@@ -23,10 +23,7 @@ pub const PATH_COPY_ABSOLUTE: c_int = 2;
 /// # Safety
 /// `path` is NULL or a C string.
 pub unsafe extern "C" fn path_copy_has_relative(path: *const c_char) -> Gboolean {
-    let rel = git_relative_path(path);
-    let found = !rel.is_null();
-    gffi::g_free(rel.cast());
-    found as Gboolean
+    git_relative_path(crate::glib::cstr(path).unwrap_or_default()).is_some() as Gboolean
 }
 
 /// Copy that form of path to the clipboard, with a notice
@@ -40,7 +37,7 @@ pub unsafe extern "C" fn path_copy(app: *mut AppData, path: *const c_char, kind:
     }
     let text: *mut c_char = match kind {
         PATH_COPY_NAME => gffi::g_path_get_basename(path),
-        PATH_COPY_RELATIVE => git_relative_path(path),
+        PATH_COPY_RELATIVE => git_relative_path(crate::glib::cstr(path).unwrap_or_default()).map_or(std::ptr::null_mut(), |r| crate::glib::strdup(&r)),
         PATH_COPY_ABSOLUTE => gffi::g_strdup(path),
         _ => std::ptr::null_mut(),
     };

@@ -339,8 +339,8 @@ unsafe fn sync_git_monitor(app: *mut AppData) {
         return;
     }
     let w = watch_get(app);
-    let git_root = if (*app).base_dir.is_null() { null_mut() } else { find_git_root((*app).base_dir) };
-    let git_dir = if git_root.is_null() { null_mut() } else { git_resolve_dir(git_root) };
+    let git_root = if (*app).base_dir.is_null() { null_mut() } else { find_git_root(crate::glib::cstr((*app).base_dir).unwrap_or_default()).map_or(std::ptr::null_mut(), |r| crate::glib::strdup(&r)) };
+    let git_dir = if git_root.is_null() { null_mut() } else { git_resolve_dir(crate::glib::cstr(git_root).unwrap_or_default()).map_or(std::ptr::null_mut(), |r| crate::glib::strdup(&r)) };
     gffi::g_free(git_root.cast());
     if git_dir.is_null() {
         stop_git_monitor(w);

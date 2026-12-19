@@ -11,7 +11,7 @@ use crate::code::code_symbol::{
     code_is_word_char, code_lang_family, code_lang_from_name, code_symbol_kind_in,
     code_text_has_word,
 };
-use crate::git::git_utils::{find_git_root, git_list_files};
+use crate::git::git_utils::{find_git_root, list_files_by_kind};
 
 pub const CODE_INDEX_MAX_FILES: c_uint = 20000;
 
@@ -108,10 +108,9 @@ pub unsafe extern "C" fn code_index_project_root(path: *const c_char) -> *mut c_
     let canon = g_canonicalize_filename(path, std::ptr::null());
     let dir = if g_file_test(canon, TEST_IS_DIR) != 0 { glib::g_strdup(canon) } else { g_path_get_dirname(canon) };
     glib::g_free(canon.cast());
-    let root = find_git_root(dir);
-    if !root.is_null() {
+    if let Some(root) = find_git_root(cstr(dir).unwrap_or_default()) {
         glib::g_free(dir.cast());
-        return root;
+        return glib::strdup(&root);
     }
     dir
 }
@@ -137,7 +136,7 @@ unsafe fn kept(l: &Listing, rel: *const c_char) -> bool {
     l.keep.map_or(true, |keep| keep(rel, l.keep_data) != 0)
 }
 
-/// Where the files of git_list_files() go
+/// Where the files of list_files_by_kind() go
 struct GitTarget<'a> {
     root: *const c_char,
     l: &'a Listing,
@@ -146,22 +145,21 @@ struct GitTarget<'a> {
     truncated: *mut Gboolean,
 }
 
-/// Add root/rel when it is kept; FALSE when the file limit is hit
-unsafe extern "C" fn on_git_file(rel: *const c_char, data: *mut c_void) -> Gboolean {
-    let t = &*data.cast::<GitTarget>();
+/// Add root/rel when it is kept; false when the file limit is hit
+unsafe fn on_git_file(t: &GitTarget, rel: *const c_char) -> bool {
     if cancelled(t.cancellable) {
-        return 0;
+        return false;
     }
     if kept(t.l, rel) {
         if (*t.out).len >= t.l.max_files {
             if !t.truncated.is_null() {
                 *t.truncated = 1;
             }
-            return 0;
+            return false;
         }
         glib::g_ptr_array_add(t.out, g_build_filename(t.root, rel, std::ptr::null::<c_char>()).cast());
     }
-    1
+    true
 }
 
 fn skipped_dir(name: &[u8], ignored: bool) -> bool {
@@ -230,12 +228,15 @@ unsafe fn list_files(root: *const c_char, l: &Listing, cancellable: *mut c_void,
     let Some(root_b) = cstr(root) else {
         return out;
     };
-    let git_root = glib::take(find_git_root(root));
+    let git_root = find_git_root(root_b);
     let in_git = git_root.as_deref() == Some(root_b);
     let mut listed = false;
     if in_git {
-        let mut t = GitTarget { root, l, out, cancellable, truncated };
-        listed = git_list_files(root, l.ignored as Gboolean, on_git_file, (&mut t as *mut GitTarget).cast()) != 0;
+        let t = GitTarget { root, l, out, cancellable, truncated };
+        listed = list_files_by_kind(root_b, l.ignored, &mut |rel, _kind| {
+            let rel = glib::cstring(rel);
+            on_git_file(&t, rel.as_ptr())
+        });
     }
     if !listed {
         g_ptr_array_set_size(out, 0);

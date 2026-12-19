@@ -751,7 +751,7 @@ unsafe fn update_branch(app: *mut AppData, b: &mut StatusBars, files_view: bool)
         git_read_branch(crate::glib::cstr((*app).base_dir).unwrap_or_default()).map_or(null_mut(), |b| crate::glib::strdup(&b))
     };
     if !branch.is_null() {
-        let root = if remote { null_mut() } else { find_git_root((*app).base_dir) };
+        let root = if remote { null_mut() } else { find_git_root(crate::glib::cstr((*app).base_dir).unwrap_or_default()).map_or(std::ptr::null_mut(), |r| crate::glib::strdup(&r)) };
         let in_scanned_repo = remote || (!root.is_null() && glib::g_strcmp0(root, git_state_root(git)) == 0);
         glib::g_free(root.cast());
 

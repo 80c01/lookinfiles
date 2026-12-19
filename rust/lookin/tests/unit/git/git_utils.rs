@@ -1,13 +1,12 @@
 //! git_utils. Each case works in a fresh temporary directory; repositories
-//! are made with libgit2 (no git program needed).
+//! are made with libgit2 (the git2 crate, no git program needed).
 
-use crate::support::{borrowed, cstr, owned, tmp_dir, Suite};
-use glib::ffi as gffi;
+use crate::support::{tmp_dir, Suite};
+use git2::{Branch, Commit, Repository, Signature, Time};
 use lookin::git::git_log::{git_log_words, git_read_log};
 use lookin::git::git_utils::*;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+use std::ffi::c_uint;
 use std::path::{Path, PathBuf};
-use std::ptr::{null, null_mut};
 
 pub const SUITE: Suite = Suite {
     name: "git_utils",
@@ -31,57 +30,8 @@ pub const SUITE: Suite = Suite {
         ("list_branches", || with_fixture(list_branches)),
         ("checkout_branch", || with_fixture(checkout_branch)),
     ],
-    init: Some(init),
     ..Suite::BASE
 };
-
-// libgit2 (git2.h); a git_oid in a buffer large enough for any hash
-type Oid = [u8; 64];
-
-extern "C" {
-    fn git_libgit2_init() -> c_int;
-    fn git_repository_init(out: *mut *mut c_void, path: *const c_char, is_bare: c_uint) -> c_int;
-    fn git_repository_free(repo: *mut c_void);
-    fn git_repository_index(out: *mut *mut c_void, repo: *mut c_void) -> c_int;
-    fn git_repository_head(out: *mut *mut c_void, repo: *mut c_void) -> c_int;
-    fn git_repository_set_head(repo: *mut c_void, refname: *const c_char) -> c_int;
-    fn git_index_add_bypath(index: *mut c_void, path: *const c_char) -> c_int;
-    fn git_index_write(index: *mut c_void) -> c_int;
-    fn git_index_write_tree(out: *mut Oid, index: *mut c_void) -> c_int;
-    fn git_index_free(index: *mut c_void);
-    fn git_tree_lookup(out: *mut *mut c_void, repo: *mut c_void, id: *const Oid) -> c_int;
-    fn git_tree_free(tree: *mut c_void);
-    fn git_signature_new(out: *mut *mut c_void, name: *const c_char, email: *const c_char, time: i64, offset: c_int) -> c_int;
-    fn git_signature_free(sig: *mut c_void);
-    fn git_reference_name_to_id(out: *mut Oid, repo: *mut c_void, name: *const c_char) -> c_int;
-    fn git_reference_target(r: *const c_void) -> *const Oid;
-    fn git_reference_name(r: *const c_void) -> *const c_char;
-    fn git_reference_create(out: *mut *mut c_void, repo: *mut c_void, name: *const c_char, id: *const Oid, force: c_int, log_message: *const c_char) -> c_int;
-    fn git_reference_free(r: *mut c_void);
-    fn git_commit_lookup(out: *mut *mut c_void, repo: *mut c_void, id: *const Oid) -> c_int;
-    fn git_commit_create(
-        id: *mut Oid,
-        repo: *mut c_void,
-        update_ref: *const c_char,
-        author: *const c_void,
-        committer: *const c_void,
-        message_encoding: *const c_char,
-        message: *const c_char,
-        tree: *const c_void,
-        parent_count: usize,
-        parents: *const *const c_void,
-    ) -> c_int;
-    fn git_commit_free(commit: *mut c_void);
-    fn git_remote_create(out: *mut *mut c_void, repo: *mut c_void, name: *const c_char, url: *const c_char) -> c_int;
-    fn git_remote_free(remote: *mut c_void);
-    fn git_branch_set_upstream(branch: *mut c_void, upstream_name: *const c_char) -> c_int;
-    fn git_branch_create(out: *mut *mut c_void, repo: *mut c_void, name: *const c_char, target: *const c_void, force: c_int) -> c_int;
-}
-
-fn init() {
-    // SAFETY: plain libgit2 call (main() of the C test)
-    unsafe { git_libgit2_init() };
-}
 
 struct Fixture {
     /// canonical temporary directory
@@ -89,9 +39,7 @@ struct Fixture {
 }
 
 fn canonicalize(rel: &str, base: Option<&str>) -> String {
-    let (r, b) = (cstr(rel), base.map(cstr));
-    // SAFETY: C strings; the path owned
-    unsafe { owned(gffi::g_canonicalize_filename(r.as_ptr(), b.as_ref().map_or(null(), |b| b.as_ptr()))) }.unwrap()
+    String::from_utf8(lookin::glib::canonicalize_filename(rel.as_bytes(), base.map(str::as_bytes))).unwrap()
 }
 
 fn with_fixture(f: fn(&Fixture)) {
@@ -137,10 +85,9 @@ fn build(parts: &[&str]) -> String {
     p.to_str().unwrap().to_owned()
 }
 
-fn call(f: unsafe extern "C" fn(*const c_char) -> *mut c_char, arg: Option<&str>) -> Option<String> {
-    let c = arg.map(cstr);
-    // SAFETY: NULL or a C string; the result owned
-    unsafe { owned(f(c.as_ref().map_or(null(), |c| c.as_ptr()))) }
+/// f of arg (None: no path), as a string
+fn call(f: fn(&[u8]) -> Option<Vec<u8>>, arg: Option<&str>) -> Option<String> {
+    f(arg.unwrap_or_default().as_bytes()).map(|r| String::from_utf8(r).unwrap())
 }
 
 fn root_outside_repo(fx: &Fixture) {
@@ -222,64 +169,32 @@ fn read_branch(fx: &Fixture) {
 }
 
 /// A new repository with a work tree at dir
-fn repo_init(dir: &str) -> *mut c_void {
-    let d = cstr(dir);
-    let mut repo = null_mut();
-    // SAFETY: libgit2 initialized, a C string
-    assert_eq!(unsafe { git_repository_init(&mut repo, d.as_ptr(), 0) }, 0);
-    repo
+fn repo_init(dir: &str) -> Repository {
+    Repository::init(dir).unwrap()
 }
 
 /// Stage rel (relative to the work tree)
-fn repo_add(repo: *mut c_void, rel: &str) {
-    let r = cstr(rel);
-    // SAFETY: a repository; the index is freed
-    unsafe {
-        let mut index = null_mut();
-        assert_eq!(git_repository_index(&mut index, repo), 0);
-        assert_eq!(git_index_add_bypath(index, r.as_ptr()), 0);
-        assert_eq!(git_index_write(index), 0);
-        git_index_free(index);
-    }
+fn repo_add(repo: &Repository, rel: &str) {
+    let mut index = repo.index().unwrap();
+    index.add_path(Path::new(rel)).unwrap();
+    index.write().unwrap();
 }
 
 /// Commit the index on HEAD, made seconds_ago before now
-fn repo_commit(repo: *mut c_void, message: &str, seconds_ago: i64) {
-    let m = cstr(message);
-    // SAFETY: a repository; the objects looked up are freed here
-    unsafe {
-        let mut index = null_mut();
-        let mut tree_id = [0u8; 64];
-        let mut commit_id = [0u8; 64];
-        let mut parent_id = [0u8; 64];
-        let mut tree = null_mut();
-        let mut parent: *mut c_void = null_mut();
-        let mut sig = null_mut();
-        assert_eq!(git_repository_index(&mut index, repo), 0);
-        assert_eq!(git_index_write_tree(&mut tree_id, index), 0);
-        git_index_free(index);
-        assert_eq!(git_tree_lookup(&mut tree, repo, &tree_id), 0);
-        let when = gffi::g_get_real_time() / 1_000_000 - seconds_ago;
-        assert_eq!(git_signature_new(&mut sig, c"Ada".as_ptr(), c"ada@example.org".as_ptr(), when, 60), 0);
-        if git_reference_name_to_id(&mut parent_id, repo, c"HEAD".as_ptr()) == 0 {
-            assert_eq!(git_commit_lookup(&mut parent, repo, &parent_id), 0);
-        }
-        let parents: [*const c_void; 1] = [parent];
-        let n = if parent.is_null() { 0 } else { 1 };
-        assert_eq!(
-            git_commit_create(&mut commit_id, repo, c"HEAD".as_ptr(), sig, sig, null(), m.as_ptr(), tree, n, parents.as_ptr()),
-            0
-        );
-        git_commit_free(parent);
-        git_signature_free(sig);
-        git_tree_free(tree);
-    }
+fn repo_commit(repo: &Repository, message: &str, seconds_ago: i64) {
+    let tree_id = repo.index().unwrap().write_tree().unwrap();
+    let tree = repo.find_tree(tree_id).unwrap();
+    let when = glib::real_time() / 1_000_000 - seconds_ago;
+    let sig = Signature::new("Ada", "ada@example.org", &Time::new(when, 60)).unwrap();
+    let parent = repo.refname_to_id("HEAD").ok().map(|id| repo.find_commit(id).unwrap());
+    let parents: Vec<&Commit> = parent.iter().collect();
+    repo.commit(Some("HEAD"), &sig, &sig, message, &tree, &parents).unwrap();
 }
 
 fn ahead_behind(dir: Option<&str>, ahead: &mut c_uint, behind: &mut c_uint) -> bool {
-    let d = dir.map(cstr);
-    // SAFETY: NULL or a C string, the counts written
-    unsafe { git_read_ahead_behind(d.as_ref().map_or(null(), |d| d.as_ptr()), ahead, behind) != 0 }
+    let read = git_read_ahead_behind(dir.unwrap_or_default().as_bytes());
+    (*ahead, *behind) = read.unwrap_or((0, 0));
+    read.is_some()
 }
 
 fn read_ahead_behind(fx: &Fixture) {
@@ -295,7 +210,7 @@ fn read_ahead_behind(fx: &Fixture) {
 
     // Repo without upstream
     let repo_dir = make_path(fx, "repo", None);
-    let repo = repo_init(&repo_dir);
+    let repo = &repo_init(&repo_dir);
     make_path(fx, "repo/file.txt", Some("initial\n"));
     repo_add(repo, "file.txt");
     repo_commit(repo, "commit 1", 100);
@@ -305,26 +220,11 @@ fn read_ahead_behind(fx: &Fixture) {
     assert_eq!(behind, 0);
 
     // Set up an upstream tracking branch
-    // SAFETY: the repository; the objects made are freed
-    unsafe {
-        let mut head_ref = null_mut();
-        assert_eq!(git_repository_head(&mut head_ref, repo), 0);
-        let head_oid = git_reference_target(head_ref);
-
-        let mut remote = null_mut();
-        assert_eq!(git_remote_create(&mut remote, repo, c"origin".as_ptr(), c"https://example.invalid/repo.git".as_ptr()), 0);
-        git_remote_free(remote);
-
-        let mut upstream_ref = null_mut();
-        assert_eq!(
-            git_reference_create(&mut upstream_ref, repo, c"refs/remotes/origin/main".as_ptr(), head_oid, 1, c"create remote ref".as_ptr()),
-            0
-        );
-        git_reference_free(upstream_ref);
-
-        assert_eq!(git_branch_set_upstream(head_ref, c"origin/main".as_ptr()), 0);
-        git_reference_free(head_ref);
-    }
+    let head_ref = repo.head().unwrap();
+    let head_oid = head_ref.target().unwrap();
+    repo.remote("origin", "https://example.invalid/repo.git").unwrap();
+    repo.reference("refs/remotes/origin/main", head_oid, true, "create remote ref").unwrap();
+    Branch::wrap(head_ref).set_upstream(Some("origin/main")).unwrap();
 
     // Clean and in sync with upstream
     assert!(ahead_behind(Some(&repo_dir), &mut ahead, &mut behind));
@@ -346,13 +246,11 @@ fn read_ahead_behind(fx: &Fixture) {
     assert_eq!(ahead, 1);
     assert_eq!(behind, 0);
 
-    // SAFETY: the repository opened above
-    unsafe { git_repository_free(repo) };
 }
 
 fn scan_statuses(fx: &Fixture) {
     let repo_dir = make_path(fx, "repo", None);
-    let repo = repo_init(&repo_dir);
+    let repo = &repo_init(&repo_dir);
     make_path(fx, "repo/kept.txt", Some("a\n"));
     make_path(fx, "repo/staged.txt", Some("b\n"));
     repo_add(repo, "kept.txt");
@@ -361,26 +259,17 @@ fn scan_statuses(fx: &Fixture) {
     let file = make_path(fx, "repo/dir/new.txt", Some("hello\n"));
     let kept = make_path(fx, "repo/kept.txt", Some("changed\n"));
 
-    let d = cstr(&repo_dir);
-    // SAFETY: a C string; the table destroyed here
-    unsafe {
-        let st: *mut gffi::GHashTable = scan_git_statuses(d.as_ptr()).cast();
-        assert!(!st.is_null());
-        let lookup = |k: &str| {
-            let c = cstr(k);
-            borrowed(gffi::g_hash_table_lookup(st, c.as_ptr().cast()) as *const c_char)
-        };
-        let badge = lookup(&file);
-        assert!(badge.is_some());
-        assert!(badge.unwrap().contains(">U<")); // untracked
-        let dir = build(&[&repo_dir, "dir"]);
-        assert!(lookup(&dir).unwrap().contains(">U<")); // rolled up
-        assert!(lookup(&kept).unwrap().contains(">M<"));
-        let staged = build(&[&repo_dir, "staged.txt"]);
-        assert!(lookup(&staged).unwrap().contains(">A<"));
-        gffi::g_hash_table_destroy(st);
-        git_repository_free(repo);
-    }
+    let st = scan_git_statuses(repo_dir.as_bytes());
+    assert!(!st.is_empty());
+    let lookup = |k: &str| st.get(k.as_bytes()).map(|v| std::str::from_utf8(v).unwrap());
+    let badge = lookup(&file);
+    assert!(badge.is_some());
+    assert!(badge.unwrap().contains(">U<")); // untracked
+    let dir = build(&[&repo_dir, "dir"]);
+    assert!(lookup(&dir).unwrap().contains(">U<")); // rolled up
+    assert!(lookup(&kept).unwrap().contains(">M<"));
+    let staged = build(&[&repo_dir, "staged.txt"]);
+    assert!(lookup(&staged).unwrap().contains(">A<"));
 }
 
 fn head_blob(path: &str, len: &mut usize) -> Option<Vec<u8>> {
@@ -391,7 +280,7 @@ fn head_blob(path: &str, len: &mut usize) -> Option<Vec<u8>> {
 
 fn read_head_blob(fx: &Fixture) {
     let repo_dir = make_path(fx, "repo", None);
-    let repo = repo_init(&repo_dir);
+    let repo = &repo_init(&repo_dir);
     let file = make_path(fx, "repo/dir/a.txt", Some("one\n"));
     let mut len: usize = 99;
     assert!(head_blob(&file, &mut len).is_none()); // no commit yet
@@ -411,8 +300,6 @@ fn read_head_blob(fx: &Fixture) {
     let outside = make_path(fx, "c.txt", Some("x\n"));
     assert!(head_blob(&outside, &mut len).is_none());
 
-    // SAFETY: the repository opened above
-    unsafe { git_repository_free(repo) };
 }
 
 type Log = Option<Vec<GitCommitInfo>>;
@@ -429,10 +316,10 @@ fn txt(s: &std::ffi::CString) -> &str {
 }
 
 /// git_read_log() on dir: skip, max, words, path, all branches, more
-fn read_log_of(dir: &str, skip: c_uint, max: c_uint, words: &Words, path: Option<&str>, all: bool, more: Option<&mut gffi::gboolean>) -> Log {
+fn read_log_of(dir: &str, skip: c_uint, max: c_uint, words: &Words, path: Option<&str>, all: bool, more: Option<&mut bool>) -> Log {
     let read = git_read_log(dir.as_bytes(), skip, max, words.as_deref(), path.map(str::as_bytes), all, None);
     if let Some(m) = more {
-        *m = read.as_ref().is_some_and(|r| r.1) as gffi::gboolean;
+        *m = read.as_ref().is_some_and(|r| r.1);
     }
     read.map(|r| r.0)
 }
@@ -447,7 +334,7 @@ fn unref(log: Log) {
 
 fn read_log(fx: &Fixture) {
     let repo_dir = make_path(fx, "repo", None);
-    let repo = repo_init(&repo_dir);
+    let repo = &repo_init(&repo_dir);
 
     let log = read_log_of(&repo_dir, 0, 10, &None, None, false, None);
     assert!(log.is_some());
@@ -467,8 +354,7 @@ fn read_log(fx: &Fixture) {
     assert_eq!(txt(&newest.subject), "Second commit"); // first paragraph on one line
     assert_eq!(txt(&newest.author), "Ada");
     assert_eq!(txt(&newest.date), "2 minutes ago");
-    // SAFETY: plain GLib call
-    let now = unsafe { gffi::g_get_real_time() } / 1_000_000;
+    let now = glib::real_time() / 1_000_000;
     assert!(newest.time >= now - 125); // committed 120 s ago
     assert!(newest.time <= now - 115);
     assert_eq!(txt(&newest.hash).len(), 40);
@@ -487,19 +373,13 @@ fn read_log(fx: &Fixture) {
     unref(log);
 
     // A commit on another branch: only with all_branches, newest first
-    // SAFETY: the repository; the references are freed
-    unsafe {
-        let mut head = null_mut();
-        assert_eq!(git_repository_head(&mut head, repo), 0);
-        let main_ref = std::ffi::CString::from(CStr::from_ptr(git_reference_name(head)));
-        let mut side = null_mut();
-        assert_eq!(git_reference_create(&mut side, repo, c"refs/heads/side".as_ptr(), git_reference_target(head), 0, null()), 0);
-        git_reference_free(side);
-        git_reference_free(head);
-        assert_eq!(git_repository_set_head(repo, c"refs/heads/side".as_ptr()), 0);
-        repo_commit(repo, "On the side", 60);
-        assert_eq!(git_repository_set_head(repo, main_ref.as_ptr()), 0);
-    }
+    let head = repo.head().unwrap();
+    let main_ref = head.name().unwrap().to_owned();
+    repo.reference("refs/heads/side", head.target().unwrap(), false, "").unwrap();
+    drop(head);
+    repo.set_head("refs/heads/side").unwrap();
+    repo_commit(repo, "On the side", 60);
+    repo.set_head(&main_ref).unwrap();
     let log = read_log_of(&repo_dir, 0, 10, &None, None, false, None);
     assert_eq!(len(&log), 2);
     unref(log);
@@ -510,8 +390,6 @@ fn read_log(fx: &Fixture) {
 
     let plain = make_path(fx, "plain", None);
     assert!(read_log_of(&plain, 0, 10, &None, None, false, None).is_none());
-    // SAFETY: the repository opened above
-    unsafe { git_repository_free(repo) };
 }
 
 fn words_of(t: Option<&str>) -> Words {
@@ -539,7 +417,7 @@ fn log_subjects(log: &Log) -> String {
 
 fn read_log_filtered(fx: &Fixture) {
     let repo_dir = make_path(fx, "repo", None);
-    let repo = repo_init(&repo_dir);
+    let repo = &repo_init(&repo_dir);
     let messages = ["Add the parser", "Fix a crash\n\nIn the Parser body", "Speed up the lexer", "Fix the lexer"];
     for (i, m) in messages.iter().enumerate() {
         make_path(fx, "repo/a.txt", Some(&format!("{i}\n")));
@@ -547,11 +425,11 @@ fn read_log_filtered(fx: &Fixture) {
         repo_commit(repo, m, (10 - i as i64) * 60);
     }
 
-    let mut more: gffi::gboolean = 1;
+    let mut more = true;
     let words = words_of(Some("PARSER"));
     let log = read_log_of(&repo_dir, 0, 10, &words, None, false, Some(&mut more));
     assert_eq!(log_subjects(&log), "Fix a crash|Add the parser"); // the body counts, any case
-    assert_eq!(more, 0);
+    assert!(!more);
     unref(log);
     strfreev(words);
 
@@ -564,7 +442,7 @@ fn read_log_filtered(fx: &Fixture) {
     let words = words_of(Some("ada@example"));
     let log = read_log_of(&repo_dir, 0, 2, &words, None, false, Some(&mut more));
     assert_eq!(len(&log), 2); // the author's email, limited to max
-    assert!(more != 0);
+    assert!(more);
     let by_hash = words_of(Some(txt(&info(&log, 1).short_hash)));
     unref(log);
     strfreev(words);
@@ -576,11 +454,11 @@ fn read_log_filtered(fx: &Fixture) {
     // Page by page: skip counts the commits kept, not those walked
     let log = read_log_of(&repo_dir, 1, 2, &None, None, false, Some(&mut more));
     assert_eq!(log_subjects(&log), "Speed up the lexer|Fix a crash");
-    assert!(more != 0);
+    assert!(more);
     unref(log);
     let log = read_log_of(&repo_dir, 3, 2, &None, None, false, Some(&mut more));
     assert_eq!(log_subjects(&log), "Add the parser");
-    assert_eq!(more, 0);
+    assert!(!more);
     unref(log);
     let words = words_of(Some("fix"));
     let log = read_log_of(&repo_dir, 1, 10, &words, None, false, None);
@@ -591,18 +469,16 @@ fn read_log_filtered(fx: &Fixture) {
     let words = words_of(Some("nothing-like-this"));
     let log = read_log_of(&repo_dir, 0, 10, &words, None, false, Some(&mut more));
     assert_eq!(len(&log), 0);
-    assert_eq!(more, 0);
+    assert!(!more);
     unref(log);
     strfreev(words);
 
-    // SAFETY: the repository opened above
-    unsafe { git_repository_free(repo) };
 }
 
 /// With a path, only the commits that changed it (a file or a folder)
 fn read_log_path(fx: &Fixture) {
     let repo_dir = make_path(fx, "repo", None);
-    let repo = repo_init(&repo_dir);
+    let repo = &repo_init(&repo_dir);
     make_path(fx, "repo/a.txt", Some("1\n"));
     make_path(fx, "repo/src/b.c", Some("1\n"));
     repo_add(repo, "a.txt");
@@ -624,10 +500,10 @@ fn read_log_path(fx: &Fixture) {
     unref(log);
 
     let words = words_of(Some("only"));
-    let mut more: gffi::gboolean = 1;
+    let mut more = true;
     let log = read_log_of(&repo_dir, 0, 10, &words, Some("src/b.c"), false, Some(&mut more));
     assert_eq!(log_subjects(&log), "b only");
-    assert_eq!(more, 0);
+    assert!(!more);
     unref(log);
     strfreev(words);
 
@@ -635,8 +511,6 @@ fn read_log_path(fx: &Fixture) {
     assert_eq!(len(&log), 0);
     unref(log);
 
-    // SAFETY: the repository opened above
-    unsafe { git_repository_free(repo) };
 }
 
 fn show(dir: &str, rev: &str) -> Option<String> {
@@ -645,7 +519,7 @@ fn show(dir: &str, rev: &str) -> Option<String> {
 
 fn show_commit(fx: &Fixture) {
     let repo_dir = make_path(fx, "repo", None);
-    let repo = repo_init(&repo_dir);
+    let repo = &repo_init(&repo_dir);
     make_path(fx, "repo/a.txt", Some("one\ntwo\n"));
     repo_add(repo, "a.txt");
     repo_commit(repo, "Add a", 0);
@@ -668,20 +542,6 @@ fn show_commit(fx: &Fixture) {
 
     assert!(show(&repo_dir, "0000000000000000000000000000000000000000").is_none());
     unref(log);
-    // SAFETY: the repository opened above
-    unsafe { git_repository_free(repo) };
-}
-
-unsafe extern "C" fn collect(rel: *const c_char, data: *mut c_void) -> gffi::gboolean {
-    // SAFETY: the Vec given, alive during the call; a C string
-    unsafe { (*(data as *mut Vec<String>)).push(borrowed(rel).unwrap().to_owned()) };
-    gffi::GTRUE
-}
-
-unsafe extern "C" fn stop_at_first(_rel: *const c_char, data: *mut c_void) -> gffi::gboolean {
-    // SAFETY: the counter given
-    unsafe { *(data as *mut c_uint) += 1 };
-    gffi::GFALSE
 }
 
 fn has(files: &[String], rel: &str) -> bool {
@@ -690,7 +550,7 @@ fn has(files: &[String], rel: &str) -> bool {
 
 fn list_files(fx: &Fixture) {
     let repo_dir = make_path(fx, "repo", None);
-    let repo = repo_init(&repo_dir);
+    let repo = &repo_init(&repo_dir);
     make_path(fx, "repo/.gitignore", Some("*.o\n"));
     make_path(fx, "repo/src/main.c", Some("int main;\n"));
     repo_add(repo, ".gitignore");
@@ -699,27 +559,33 @@ fn list_files(fx: &Fixture) {
     make_path(fx, "repo/src/util.c", Some("\n")); // untracked
     make_path(fx, "repo/src/main.o", Some("\n")); // ignored
 
-    let d = cstr(&repo_dir);
+    let d = repo_dir.as_bytes();
     let mut files: Vec<String> = Vec::new();
-    // SAFETY: a C string; the callbacks' data alive during the calls
-    unsafe {
-        assert!(git_list_files(d.as_ptr(), 0, collect, (&mut files as *mut Vec<String>).cast()) != 0);
-        assert_eq!(files.len(), 3);
-        assert!(has(&files, ".gitignore") && has(&files, "src/main.c") && has(&files, "src/util.c"));
-        files.clear();
+    let collect = |files: &mut Vec<String>, with_ignored: bool, root: &[u8]| {
+        list_files_by_kind(root, with_ignored, &mut |rel, _kind| {
+            files.push(String::from_utf8(rel.to_vec()).unwrap());
+            true
+        })
+    };
+    assert!(collect(&mut files, false, d));
+    assert_eq!(files.len(), 3);
+    assert!(has(&files, ".gitignore") && has(&files, "src/main.c") && has(&files, "src/util.c"));
+    files.clear();
 
-        assert!(git_list_files(d.as_ptr(), 1, collect, (&mut files as *mut Vec<String>).cast()) != 0);
-        assert_eq!(files.len(), 4);
-        assert!(has(&files, "src/main.o"));
+    assert!(collect(&mut files, true, d));
+    assert_eq!(files.len(), 4);
+    assert!(has(&files, "src/main.o"));
 
-        let mut calls: c_uint = 0;
-        assert!(git_list_files(d.as_ptr(), 0, stop_at_first, (&mut calls as *mut c_uint).cast()) != 0);
-        assert_eq!(calls, 1);
+    let mut calls: c_uint = 0;
+    let stop_at_first = &mut |_rel: &[u8], _kind| {
+        calls += 1;
+        false
+    };
+    assert!(list_files_by_kind(d, false, stop_at_first));
+    assert_eq!(calls, 1);
 
-        let sub = cstr(&build(&[&repo_dir, "src"]));
-        assert!(git_list_files(sub.as_ptr(), 0, collect, null_mut()) == 0); // not the top of the work tree
-        git_repository_free(repo);
-    }
+    let sub = build(&[&repo_dir, "src"]);
+    assert!(!collect(&mut files, false, sub.as_bytes())); // not the top of the work tree
 }
 
 fn relative_date() {
@@ -744,21 +610,10 @@ fn relative_date() {
 }
 
 /// Branches feature-b, feature-a... made at HEAD
-fn branches_at_head(repo: *mut c_void, names: &[&CStr]) {
-    // SAFETY: the repository; the objects are freed
-    unsafe {
-        let mut head_ref = null_mut();
-        assert_eq!(git_repository_head(&mut head_ref, repo), 0);
-        let head_oid = git_reference_target(head_ref);
-        let mut target_commit = null_mut();
-        assert_eq!(git_commit_lookup(&mut target_commit, repo, head_oid), 0);
-        for n in names {
-            let mut b = null_mut();
-            assert_eq!(git_branch_create(&mut b, repo, n.as_ptr(), target_commit, 0), 0);
-            git_reference_free(b);
-        }
-        git_commit_free(target_commit);
-        git_reference_free(head_ref);
+fn branches_at_head(repo: &Repository, names: &[&str]) {
+    let target_commit = repo.head().unwrap().peel_to_commit().unwrap();
+    for n in names {
+        repo.branch(n, &target_commit, false).unwrap();
     }
 }
 
@@ -773,13 +628,13 @@ fn list_branches(fx: &Fixture) {
     assert!(branches_of(Some(&plain)).is_none());
 
     let repo_dir = make_path(fx, "repo", None);
-    let repo = repo_init(&repo_dir);
+    let repo = &repo_init(&repo_dir);
     make_path(fx, "repo/f.txt", Some("content\n"));
     repo_add(repo, "f.txt");
     repo_commit(repo, "commit 1", 100);
 
     // Create branches: feature-b, feature-a
-    branches_at_head(repo, &[c"feature-b", c"feature-a"]);
+    branches_at_head(repo, &["feature-b", "feature-a"]);
 
     let branches = branches_of(Some(&repo_dir));
     assert!(branches.is_some());
@@ -798,8 +653,6 @@ fn list_branches(fx: &Fixture) {
     assert!(!b_next2.is_head);
     assert_eq!(txt(&b_next1.name), "feature-a");
     assert_eq!(txt(&b_next2.name), "feature-b");
-    // SAFETY: the repository opened above
-    unsafe { git_repository_free(repo) };
 }
 
 fn checkout(dir: Option<&str>, branch: &str, err: &mut Option<String>) -> bool {
@@ -821,12 +674,12 @@ fn checkout_branch(fx: &Fixture) {
     assert!(err.is_some());
 
     let repo_dir = make_path(fx, "repo", None);
-    let repo = repo_init(&repo_dir);
+    let repo = &repo_init(&repo_dir);
     make_path(fx, "repo/f.txt", Some("v1\n"));
     repo_add(repo, "f.txt");
     repo_commit(repo, "commit 1", 100);
 
-    branches_at_head(repo, &[c"feature-x"]);
+    branches_at_head(repo, &["feature-x"]);
 
     // Checkout feature-x
     assert!(checkout(Some(&repo_dir), "feature-x", &mut err));
@@ -838,6 +691,4 @@ fn checkout_branch(fx: &Fixture) {
     assert!(!checkout(Some(&repo_dir), "nonexistent", &mut err));
     assert!(err.is_some());
 
-    // SAFETY: the repository opened above
-    unsafe { git_repository_free(repo) };
 }

@@ -212,7 +212,7 @@ unsafe fn update_root(app: *mut AppData, dir: *const c_char, reload: Gboolean) {
     set_str(&mut g.remote_dir, null());
     set_str(&mut g.remote_top, null());
     g.remote_serial = g.remote_serial.wrapping_add(1); // a remote sync running is for another folder
-    let root = find_git_root(dir);
+    let root = find_git_root(crate::glib::cstr(dir).unwrap_or_default()).map_or(std::ptr::null_mut(), |r| crate::glib::strdup(&r));
     gtk::gtk_widget_set_visible(g.page, (!root.is_null()) as Gboolean);
     set_views(g, root, reload);
     glib::g_free(root.cast());
@@ -430,8 +430,8 @@ pub unsafe extern "C" fn git_tab_show_history(app: *mut AppData, path: *const c_
     } else {
         glib::g_path_get_dirname(full)
     };
-    let root = find_git_root(start);
-    let rel = git_relative_path(full);
+    let root = find_git_root(crate::glib::cstr(start).unwrap_or_default()).map_or(std::ptr::null_mut(), |r| crate::glib::strdup(&r));
+    let rel = git_relative_path(crate::glib::cstr(full).unwrap_or_default()).map_or(std::ptr::null_mut(), |r| crate::glib::strdup(&r));
     if root.is_null() || rel.is_null() || gtk::gtk_widget_get_visible(g.page) == FALSE
         || glib::g_strcmp0(root, g.current_root) != 0
     {

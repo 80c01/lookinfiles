@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	16245	29013	5438	0	0	262
+# total	16191	28741	5426	0	0	262
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -55,7 +55,7 @@ rust/lookin/src/code/code_edits.rs	12	36	9	0	0	0
 rust/lookin/src/code/code_goto.rs	7	28	4	0	0	0
 rust/lookin/src/code/code_help.rs	48	132	31	0	0	1
 rust/lookin/src/code/code_highlight.rs	26	72	16	0	0	1
-rust/lookin/src/code/code_index.rs	34	126	13	0	0	0
+rust/lookin/src/code/code_index.rs	34	124	12	0	0	0
 rust/lookin/src/code/code_intel.rs	87	313	57	0	0	1
 rust/lookin/src/code/code_kind_drop.rs	12	28	11	0	0	1
 rust/lookin/src/code/code_lint.rs	3	10	3	0	0	0
@@ -213,7 +213,7 @@ rust/lookin/src/git/git_diff_text.rs	4	7	2	0	0	0
 rust/lookin/src/git/git_filter.rs	2	6	1	0	0	0
 rust/lookin/src/git/git_graph_cell.rs	6	10	4	0	0	0
 rust/lookin/src/git/git_history.rs	79	152	52	0	0	0
-rust/lookin/src/git/git_lib.rs	6	25	1	0	0	0
+rust/lookin/src/git/git_lib.rs	5	22	1	0	0	0
 rust/lookin/src/git/git_log.rs	7	57	0	0	0	0
 rust/lookin/src/git/git_mirror.rs	7	20	0	0	0	0
 rust/lookin/src/git/git_repo_view.rs	35	67	17	0	0	0
@@ -225,7 +225,7 @@ rust/lookin/src/git/git_state.rs	18	32	14	0	0	0
 rust/lookin/src/git/git_stats_charts.rs	24	44	7	0	0	1
 rust/lookin/src/git/git_stats_view.rs	20	46	11	0	0	0
 rust/lookin/src/git/git_tab.rs	24	63	16	0	0	0
-rust/lookin/src/git/git_utils.rs	26	179	8	0	0	0
+rust/lookin/src/git/git_utils.rs	0	1	0	0	0	0
 rust/lookin/src/git/git_utils_show.rs	8	74	1	0	0	0
 rust/lookin/src/git/git_worktree.rs	15	92	2	0	0	0
 rust/lookin/src/glib.rs	126	414	12	0	0	0
@@ -571,7 +571,7 @@ rust/lookin/tests/unit/git/git_lib.rs	1	4	0	0	0	0
 rust/lookin/tests/unit/git/git_remote.rs	6	3	0	0	0	0
 rust/lookin/tests/unit/git/git_repo_info.rs	2	0	0	0	0	0
 rust/lookin/tests/unit/git/git_repo_view.rs	6	5	1	0	0	0
-rust/lookin/tests/unit/git/git_space.rs	6	4	0	0	0	0
+rust/lookin/tests/unit/git/git_space.rs	5	4	0	0	0	0
 rust/lookin/tests/unit/git/git_stage.rs	6	0	0	0	0	0
 rust/lookin/tests/unit/git/git_stash_tags.rs	9	60	0	0	0	0
 rust/lookin/tests/unit/git/git_stash_view.rs	5	8	0	0	0	0
@@ -579,7 +579,6 @@ rust/lookin/tests/unit/git/git_state.rs	8	5	0	0	0	0
 rust/lookin/tests/unit/git/git_stats_charts.rs	4	9	0	0	0	0
 rust/lookin/tests/unit/git/git_stats_view.rs	10	3	0	0	0	0
 rust/lookin/tests/unit/git/git_tab.rs	4	7	0	0	0	0
-rust/lookin/tests/unit/git/git_utils.rs	26	89	3	0	0	0
 rust/lookin/tests/unit/git/git_worktree.rs	8	42	0	0	0	0
 rust/lookin/tests/unit/jupyter/ipynb_bar.rs	11	12	0	0	0	0
 rust/lookin/tests/unit/jupyter/ipynb_complete.rs	37	25	0	0	0	0

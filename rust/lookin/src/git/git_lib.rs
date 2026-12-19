@@ -82,13 +82,6 @@ impl GitRepo {
     pub(crate) fn as_raw(&self) -> *mut c_void {
         self.0.as_ptr()
     }
-
-    /// The git_repository, handed over (git_repository_free() it)
-    pub(crate) fn into_raw(self) -> *mut c_void {
-        let p = self.0.as_ptr();
-        std::mem::forget(self);
-        p
-    }
 }
 
 impl Drop for GitRepo {
@@ -113,15 +106,6 @@ pub fn git_lib_open(root: &[u8]) -> Option<GitRepo> {
         let repo = GitRepo(NonNull::new(repo)?);
         (git_repository_is_bare(repo.as_raw()) == 0).then_some(repo)
     }
-}
-
-/// git_lib_open() of a C string (NULL: none), the repository handed over
-/// (NULL if none), for the libgit2 code of the git/ modules
-///
-/// # Safety
-/// `root` NULL or a C string.
-pub(crate) unsafe fn git_lib_open_raw(root: *const c_char) -> *mut c_void {
-    glib::cstr(root).and_then(git_lib_open).map_or(null_mut(), GitRepo::into_raw)
 }
 
 /// A line of a patch appended to out as git prints it: origin is libgit2's
