@@ -128,7 +128,7 @@ impl Picker {
         unsafe {
             let path = cstring(cstr((*tab).path).unwrap_or_default());
             self.destroy_dialog();
-            code_nav_jump(app, tab, path.as_ptr(), line, col);
+            code_nav_jump(app, tab, path.to_bytes(), line, col);
         }
     }
 }
@@ -336,7 +336,7 @@ unsafe fn on_outline(app: *mut AppData, tab: *mut EditorTab, entries: &[CodeOutl
     }
     if entries.is_empty() {
         if let Some(message) = message {
-            let scanned = code_nav_is_code(tab) != 0 && !code_scan_supported(code_lang_from_name(cstr((*tab).path).unwrap_or_default()));
+            let scanned = code_nav_is_code(tab) && !code_scan_supported(code_lang_from_name(cstr((*tab).path).unwrap_or_default()));
             let text = if scanned { tr("No symbol scanner for this language") } else { tr("No symbols found in this file") };
             message(tab, &text);
         }

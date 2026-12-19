@@ -205,7 +205,7 @@ pub unsafe fn code_refs_find(app: *mut AppData, tab: *mut EditorTab, message: Co
     if app.is_null() || tab.is_null() || (*tab).buffer.is_null() {
         return FALSE;
     }
-    if code_nav_is_code(tab) == FALSE {
+    if !code_nav_is_code(tab) {
         say(message, tab, &tr("No code navigation for this file type"));
         return FALSE;
     }

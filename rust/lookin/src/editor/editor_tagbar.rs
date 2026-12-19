@@ -113,7 +113,7 @@ unsafe fn go_to(tb: T, entry: &CodeOutlineEntry) {
         return;
     }
     let dest = if !(*tab).path.is_null() && *(*tab).path != 0 {
-        code_nav_jump((*tb).app, tab, (*tab).path, entry.line, entry.column)
+        code_nav_jump((*tb).app, tab, &crate::editor::editor_defs::tab_path(tab).unwrap_or_default(), entry.line, entry.column)
     } else {
         let mut where_: gtk::GtkTextIter = std::mem::zeroed();
         gtk::gtk_text_buffer_get_iter_at_line_index((*tab).buffer, &mut where_, entry.line, entry.column);

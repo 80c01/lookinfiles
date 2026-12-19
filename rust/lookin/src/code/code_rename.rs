@@ -213,7 +213,7 @@ pub unsafe fn code_rename_start(app: *mut AppData, tab: *mut EditorTab, message:
             message(tab, &tr(text));
         }
     };
-    if code_nav_is_code(tab) == 0 {
+    if !code_nav_is_code(tab) {
         tell("No code navigation for this file type");
         return;
     }

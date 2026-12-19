@@ -163,7 +163,7 @@ impl CodeHelp {
     /// Whether the tab is code the index knows
     fn is_code(&self) -> bool {
         // SAFETY: the help's tab
-        unsafe { code_nav_is_code(self.tab) != 0 }
+        code_nav_is_code(self.tab)
     }
 
     fn lang(&self) -> c_int {
@@ -522,7 +522,7 @@ fn index_lookup(hp: &H, name: &CStr) {
         }
     });
     // SAFETY: the help's application and tab; a C string
-    let found = unsafe { code_nav_find(hp.app, hp.tab, name.as_ptr(), Some(func)) } != 0;
+    let found = code_nav_find(hp.app, hp.tab, name.to_bytes(), Some(func));
     if !found && hp.asked.get() == CardKind::Help {
         hp.say(&tr("No code information for this file type"));
     }

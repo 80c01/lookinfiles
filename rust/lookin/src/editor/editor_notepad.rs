@@ -919,7 +919,7 @@ pub unsafe fn notepad_handle_key(tab: *mut EditorTab, st: *mut EditorModeState, 
         return TRUE;
     }
     if keyval == key(gdk::GDK_KEY_F12) && !shift && !alt {
-        code_nav_goto_definition(app, tab, ctrl as Gboolean, message_fn());
+        code_nav_goto_definition(app, tab, ctrl, message_fn());
         return TRUE;
     }
     if keyval == key(gdk::GDK_KEY_F12) && shift && ctrl && !alt {

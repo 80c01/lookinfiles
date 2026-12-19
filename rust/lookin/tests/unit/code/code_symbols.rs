@@ -369,7 +369,7 @@ fn markdown() {
         let it = iter_at_line((*w.tab).buffer, 4, 0);
         g::gtk_text_buffer_place_cursor((*w.tab).buffer, &it);
         MESSAGES.with_borrow_mut(String::clear);
-        assert_ne!(code_nav_back(w.app, w.tab, Some(on_message)), 0);
+        assert!(code_nav_back(w.app, w.tab, Some(on_message)));
         assert_eq!(jumped(&w), "0:0");
         assert_eq!(messages(), "notes.md: Back to notes.md:1;");
     }

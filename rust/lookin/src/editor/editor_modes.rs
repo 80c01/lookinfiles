@@ -1034,7 +1034,7 @@ fn on_view_ctrl_click(tab: *mut EditorTab, gesture: &gtk4::GestureClick, n_press
         if n_press != 1
            || !mods.contains(gtk4::gdk::ModifierType::CONTROL_MASK)
            || mods.intersects(gtk4::gdk::ModifierType::SHIFT_MASK | gtk4::gdk::ModifierType::ALT_MASK)
-           || code_nav_is_code(tab) == FALSE
+           || !code_nav_is_code(tab)
         {
             return;
         }
@@ -1045,7 +1045,7 @@ fn on_view_ctrl_click(tab: *mut EditorTab, gesture: &gtk4::GestureClick, n_press
         gesture.set_state(gtk4::EventSequenceState::Claimed);
         buffer.place_cursor(&it);
         view.grab_focus();
-        code_nav_goto_definition((*tab).app, tab, FALSE, Some(crate::editor::editor_modes::mode_message));
+        code_nav_goto_definition((*tab).app, tab, false, Some(crate::editor::editor_modes::mode_message));
     }
 }
 

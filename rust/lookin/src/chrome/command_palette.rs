@@ -92,10 +92,10 @@ unsafe fn c_rename(a: *mut AppData, t: *mut EditorTab) {
     code_rename_start(a, t, MSG);
 }
 unsafe fn c_definition(a: *mut AppData, t: *mut EditorTab) {
-    code_nav_goto_definition(a, t, FALSE, MSG);
+    code_nav_goto_definition(a, t, false, MSG);
 }
 unsafe fn c_declaration(a: *mut AppData, t: *mut EditorTab) {
-    code_nav_goto_definition(a, t, TRUE, MSG);
+    code_nav_goto_definition(a, t, true, MSG);
 }
 unsafe fn c_references(a: *mut AppData, t: *mut EditorTab) {
     code_refs_find(a, t, MSG);

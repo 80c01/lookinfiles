@@ -148,8 +148,7 @@ pub fn editor_info_get(app: *mut AppData, tab: *mut EditorTab) -> EditorInfo {
     (info.backend, info.errors, info.warnings) = code_intel_server_status(app, tab);
     info.server = info.backend.is_some();
     if info.backend.is_none() {
-        // SAFETY: the label NULL or a static string
-        info.backend = unsafe { cstr(code_nav_backend_label(tab)) }.map(<[u8]>::to_vec);
+        info.backend = code_nav_backend_label(tab);
     }
     info
 }

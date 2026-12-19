@@ -703,7 +703,7 @@ fn on_insert_text_after(cc: &C, text: &[u8]) {
         return;
     }
     // SAFETY: the state's tab
-    if mode == MODE_ORGMODE || unsafe { code_nav_is_code(cc.tab) } == FALSE {
+    if mode == MODE_ORGMODE || !code_nav_is_code(cc.tab) {
         return;
     }
     if !cc.auto_allowed() {

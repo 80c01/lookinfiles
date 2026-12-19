@@ -161,10 +161,7 @@ impl WsPicker {
         if let Some(d) = self.dialog.upgrade() {
             d.destroy();
         }
-        // SAFETY: code_nav_jump() checks the tab
-        unsafe {
-            code_nav_jump(app, tab, path.as_ptr(), line, col);
-        }
+        code_nav_jump(app, tab, path.to_bytes(), line, col);
     }
 }
 

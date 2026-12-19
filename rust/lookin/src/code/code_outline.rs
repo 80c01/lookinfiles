@@ -64,7 +64,7 @@ unsafe fn is_markdown(tab: *mut EditorTab) -> bool {
 /// # Safety
 /// `tab` is NULL or an editor tab.
 pub unsafe extern "C" fn code_outline_supported(tab: *mut EditorTab) -> Gboolean {
-    (!tab.is_null() && !(*tab).buffer.is_null() && (is_markdown(tab) || code_nav_is_code(tab) != FALSE)) as Gboolean
+    (!tab.is_null() && !(*tab).buffer.is_null() && (is_markdown(tab) || code_nav_is_code(tab))) as Gboolean
 }
 
 /// Is tab open, in the current workspace or another one

@@ -366,7 +366,7 @@ fn server() {
         g::gtk_text_buffer_get_start_iter((*w.tab).buffer, &mut start);
         g::gtk_text_buffer_place_cursor((*w.tab).buffer, &start);
         log_clear();
-        assert_ne!(code_nav_back(w.app, w.tab, Some(on_message)), 0);
+        assert!(code_nav_back(w.app, w.tab, Some(on_message)));
         assert_eq!(logged(), "open <p>/a.c 1:23;message Back to a.c:2;");
         g::gtk_text_buffer_get_iter_at_line_index((*w.tab).buffer, &mut start, 1, 23);
         g::gtk_text_buffer_place_cursor((*w.tab).buffer, &start);

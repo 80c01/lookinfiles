@@ -161,7 +161,7 @@ unsafe fn on_server_highlights(app: *mut AppData, tab: *mut EditorTab, result: O
 unsafe fn word_at_cursor(h: &Highlight) -> Option<(c_int, c_int, c_int, String)> {
     let buf = &h.buffer;
     let it = buf.iter_at_mark(&buf.get_insert());
-    if buf.has_selection() || buf.char_count() >= HIGHLIGHT_MAX_CHARS || code_nav_is_code(h.tab) == 0 {
+    if buf.has_selection() || buf.char_count() >= HIGHLIGHT_MAX_CHARS || !code_nav_is_code(h.tab) {
         return None;
     }
     let mut s = it;

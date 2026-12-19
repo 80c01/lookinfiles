@@ -80,7 +80,7 @@ unsafe fn on_locations(app: *mut AppData, mut tab: *mut EditorTab, result: Optio
         None
     } else {
         let loc = &locs[0];
-        let dest = code_nav_jump(app, tab, loc.path.as_ptr(), loc.line, loc.column);
+        let dest = code_nav_jump(app, tab, loc.path.to_bytes(), loc.line, loc.column);
         let root = code_index_project_root(&g.origin);
         let server = code_intel_server_label(app, tab).map(|s| cstring(s.as_bytes()));
         let path = shown_path(loc.path.to_bytes(), root.as_deref()).to_vec();
@@ -118,7 +118,7 @@ pub unsafe fn code_goto_implementation(app: *mut AppData, tab: *mut EditorTab, t
     if app.is_null() || tab.is_null() || (*tab).buffer.is_null() {
         return FALSE;
     }
-    if code_nav_is_code(tab) == FALSE {
+    if !code_nav_is_code(tab) {
         tell(message, tab, &tr("No code navigation for this file type"));
         return FALSE;
     }

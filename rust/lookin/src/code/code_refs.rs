@@ -326,7 +326,7 @@ impl RefsPage {
             // The jump starts where the lookup did: back (Ctrl-O...) returns there
             if !editor_open_at(self.app, path.as_ptr(), line, column).is_null() {
                 if let Some(origin) = self.origin.borrow().as_ref() {
-                    code_nav_remember(self.app, origin.as_ptr(), self.origin_line.get(), self.origin_column.get());
+                    code_nav_remember(self.app, origin.to_bytes(), self.origin_line.get(), self.origin_column.get());
                 }
             }
         }

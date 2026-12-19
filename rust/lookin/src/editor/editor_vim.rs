@@ -595,7 +595,7 @@ fn on_ex_command(data: *mut c_void, name: *const c_char, bang: Gboolean, args: *
         }
         if eq(name, c"tag") {
             // :tag {name}: its definition; :tag! {name}: its declaration
-            code_nav_goto_symbol(app, tab, args, bang as Gboolean, message_fn());
+            code_nav_goto_symbol(app, tab, crate::glib::cstr(args).unwrap_or_default(), bang, message_fn());
             return TRUE;
         }
         if eq_any(name, &[c"write", c"update", c"wall"]) {
@@ -683,10 +683,10 @@ fn on_goto_definition(data: *mut c_void, declaration: Gboolean) -> Gboolean {
     unsafe {
         // code_nav reads the identifier at the cursor itself
         let tab: *mut EditorTab = data.cast();
-        if code_nav_is_code(tab) == FALSE {
+        if !code_nav_is_code(tab) {
             return FALSE;
         }
-        code_nav_goto_definition((*tab).app, tab, declaration, message_fn())
+        code_nav_goto_definition((*tab).app, tab, declaration != 0, message_fn()) as Gboolean
     }
 }
 
@@ -695,7 +695,7 @@ fn on_goto_implementation(data: *mut c_void, type_definition: Gboolean) -> Gbool
     // SAFETY: data is the hosting tab (TabHost), open while it hosts
     unsafe {
         let tab: *mut EditorTab = data.cast();
-        (code_nav_is_code(tab) != FALSE
+        (code_nav_is_code(tab)
          && code_goto_implementation((*tab).app, tab, type_definition, message_fn()) != FALSE) as Gboolean
     }
 }
@@ -705,7 +705,7 @@ fn on_keyword_help(data: *mut c_void) -> Gboolean {
     // SAFETY: data is the hosting tab (TabHost), open while it hosts
     unsafe {
         let tab: *mut EditorTab = data.cast();
-        if code_nav_is_code(tab) == FALSE {
+        if !code_nav_is_code(tab) {
             return FALSE;
         }
         code_help_show((*tab).app, tab);
@@ -761,9 +761,9 @@ fn on_jump_history(data: *mut c_void, older: Gboolean) -> Gboolean {
         let tab: *mut EditorTab = data.cast();
         let app = (*tab).app;
         if older != FALSE {
-            code_nav_back(app, tab, message_fn())
+            code_nav_back(app, tab, message_fn()) as Gboolean
         } else {
-            code_nav_forward(app, tab, message_fn())
+            code_nav_forward(app, tab, message_fn()) as Gboolean
         }
     }
 }

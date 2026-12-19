@@ -1366,7 +1366,7 @@ pub unsafe extern "C" fn emacs_handle_key(tab: *mut EditorTab, st: *mut EditorMo
     }
     // xref: M-. definition (C-u M-. declaration), M-, back, C-M-, forward
     if alt && keyval == key(gdk::GDK_KEY_period) {
-        code_nav_goto_definition(app, tab, (*st).emacs_universal_arg, message_fn());
+        code_nav_goto_definition(app, tab, (*st).emacs_universal_arg != 0, message_fn());
         return TRUE;
     }
     if alt && keyval == key(gdk::GDK_KEY_question) {

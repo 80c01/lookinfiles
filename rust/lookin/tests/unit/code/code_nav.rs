@@ -319,19 +319,15 @@ fn buffer_text(text: &str) {
 }
 
 fn is_code_of(t: *mut EditorTab) -> bool {
-    // SAFETY: NULL or a tab
-    unsafe { code_nav_is_code(t) != 0 }
+    code_nav_is_code(t)
 }
 
 fn goto_definition(declaration: bool) -> bool {
-    // SAFETY: the world's app and tab
-    unsafe { code_nav_goto_definition(app(), tab(), declaration as c_int, Some(on_message)) != 0 }
+    code_nav_goto_definition(app(), tab(), declaration, Some(on_message))
 }
 
 fn goto_symbol(name: &str) -> bool {
-    let n = cstr(name);
-    // SAFETY: the world's app and tab, a C string
-    unsafe { code_nav_goto_symbol(app(), tab(), n.as_ptr(), 0, Some(on_message)) != 0 }
+    code_nav_goto_symbol(app(), tab(), name.as_bytes(), false, Some(on_message))
 }
 
 fn is_code() {
@@ -344,10 +340,10 @@ fn is_code() {
     let ctags = !unsafe { glib::ffi::g_find_program_in_path(c"ctags".as_ptr()) }.is_null();
     // SAFETY: the world's tab
     unsafe {
-        assert_eq!(borrowed(code_nav_backend_label(tab())), Some(if ctags { "ctags" } else { "built-in index" }));
+        assert_eq!(code_nav_backend_label(tab()).as_deref(), Some(if ctags { &b"ctags"[..] } else { &b"built-in index"[..] }));
         (*tab()).mode = EDITOR_MODE_ORGMODE;
         assert!(!is_code_of(tab()));
-        assert!(code_nav_backend_label(tab()).is_null());
+        assert!(code_nav_backend_label(tab()).is_none());
         (*tab()).mode = EDITOR_MODE_NOTEPAD;
     }
     set_path(Some("run")); // no extension: the #! line
@@ -487,12 +483,10 @@ fn server() {
 }
 
 fn nav_find(name: &str, with_found: bool, data: usize) -> bool {
-    let n = cstr(name);
-    // SAFETY: the world's app and tab, a C string
     let func: Option<CodeNavFoundFunc> = with_found.then(|| -> CodeNavFoundFunc {
         Box::new(move |_a, t, m, doc, root| on_found(t, m, doc, root, data))
     });
-    unsafe { code_nav_find(app(), tab(), n.as_ptr(), func) != 0 }
+    code_nav_find(app(), tab(), name.as_bytes(), func)
 }
 
 fn find() {
@@ -523,19 +517,15 @@ fn find() {
 }
 
 fn back() -> bool {
-    // SAFETY: the world's app and tab
-    unsafe { code_nav_back(app(), tab(), Some(on_message)) != 0 }
+    code_nav_back(app(), tab(), Some(on_message))
 }
 
 fn forward() -> bool {
-    // SAFETY: the world's app and tab
-    unsafe { code_nav_forward(app(), tab(), Some(on_message)) != 0 }
+    code_nav_forward(app(), tab(), Some(on_message))
 }
 
 fn remember(path: &str, line: i32, index: i32) {
-    let p = cstr(path);
-    // SAFETY: the world's app, a C string
-    unsafe { code_nav_remember(app(), p.as_ptr(), line, index) };
+    code_nav_remember(app(), path.as_bytes(), line, index);
 }
 
 fn history() {
@@ -549,16 +539,15 @@ fn history() {
     // Two jumps, from main.c:1:4 then gone.c:5:0
     log_clear();
     let list = format!("{}/src/list.c", project());
-    let l = cstr(&list);
     // SAFETY: the world's app and tab, a C string
     unsafe {
-        let list_tab = code_nav_jump(app(), tab(), l.as_ptr(), 3, 4);
+        let list_tab = code_nav_jump(app(), tab(), list.as_bytes(), 3, 4);
         assert!(!list_tab.is_null());
         assert_eq!(borrowed((*list_tab).path), Some(list.as_str()));
         remember("/nonexistent/gone.c", 5, 0);
         cursor_at(4, 2);
-        assert!(code_nav_jump(null_mut(), tab(), l.as_ptr(), 3, 4).is_null());
-        assert!(code_nav_jump(app(), tab(), std::ptr::null(), 3, 4).is_null());
+        assert!(code_nav_jump(null_mut(), tab(), list.as_bytes(), 3, 4).is_null());
+        assert!(code_nav_jump(app(), tab(), b"", 3, 4).is_null());
     }
     assert_eq!(logged(), "open <p>/src/list.c:3:4;");
     // Back: gone.c cannot be opened, forgotten; then main.c; then nothing
