@@ -23,7 +23,7 @@ use crate::theme::text_style::{view_monospace, view_text_padding};
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use crate::theme::theme::theme_add_css_str;
 use crate::widgets::focus_route::{focus_route_attach_list, focus_route_focus_page};
-use crate::widgets::panels::paned_use_thin_handle;
+use crate::widgets::panels::use_thin_handle;
 use gtk4::ffi as gtk;
 use gtk4::prelude::*;
 use gtk4::glib::subclass::prelude::*;
@@ -453,7 +453,7 @@ unsafe fn ensure_tab(app: *mut AppData) -> Option<Rc<DebugTab>> {
                             vsel.to_glib_none().0);
 
     let left = gtk4::Paned::new(gtk4::Orientation::Vertical);
-    paned_use_thin_handle(left.upcast_ref::<gtk4::Widget>().to_glib_none().0);
+    use_thin_handle(&left);
     left.set_start_child(Some(&titled(tr_cstr("Call Stack"), &scrolled(&frame_list))));
     left.set_end_child(Some(&titled(tr_cstr("Variables"), &scrolled(&var_list))));
     left.set_shrink_start_child(false);
@@ -477,7 +477,7 @@ unsafe fn ensure_tab(app: *mut AppData) -> Option<Rc<DebugTab>> {
     right.append(&entry);
 
     let paned = gtk4::Paned::new(gtk4::Orientation::Horizontal);
-    paned_use_thin_handle(paned.upcast_ref::<gtk4::Widget>().to_glib_none().0);
+    use_thin_handle(&paned);
     paned.set_vexpand(true);
     paned.set_start_child(Some(&left));
     paned.set_end_child(Some(&titled(tr_cstr("Console"), &right)));

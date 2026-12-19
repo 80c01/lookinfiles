@@ -600,8 +600,13 @@ pub unsafe extern "C" fn paned_use_thin_handle(paned: *mut GtkWidget) {
     }
     adopt();
     if let Some(p) = widget(paned).downcast_ref::<gtk4::Paned>() {
-        p.set_wide_handle(true);
+        use_thin_handle(p);
     }
+}
+
+/// paned_use_thin_handle() for a gtk4-rs paned
+pub fn use_thin_handle(paned: &gtk4::Paned) {
+    paned.set_wide_handle(true);
 }
 
 /// The size badge while a handle is dragged, the fractions recorded, the

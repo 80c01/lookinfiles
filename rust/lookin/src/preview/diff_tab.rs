@@ -30,7 +30,7 @@ use crate::theme::text_style::vscode_scheme;
 use crate::theme::text_style::{buffer_language, view_monospace, view_text_padding};
 use crate::widgets::focus_route::{focus_route_mark_focus_on, focus_route_panel_action, focus_route_return,
                                   focus_route_return_target};
-use crate::widgets::panels::{app_nav_style, paned_use_thin_handle};
+use crate::widgets::panels::{app_nav_style, use_thin_handle};
 use gtk4 as gtk;
 use gtk4::gdk;
 use gtk4::glib;
@@ -859,8 +859,7 @@ fn diff_tab_create(app: *mut AppData, title: &str, src: DiffSource) {
 
     // Split page
     let paned = gtk::Paned::new(gtk::Orientation::Horizontal);
-    // SAFETY: a live paned
-    unsafe { paned_use_thin_handle(raw(&paned)) };
+    use_thin_handle(&paned);
     paned.set_resize_start_child(true);
     paned.set_resize_end_child(true);
     paned.set_shrink_start_child(true);
