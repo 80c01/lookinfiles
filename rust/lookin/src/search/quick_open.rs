@@ -5,8 +5,6 @@
 //! nothing typed, the recently opened files come first. Enter shows the
 //! file in the explorer (preview), Ctrl+Enter opens it in an editor tab.
 //! Alt+R: the recent folders, then the recent files, in the same dialog.
-//!
-//! Written on the C API of GTK, as the C was.
 
 use crate::editor::editor::editor_open_file;
 use crate::explorer::file_list_nav::{reload_directory, reveal_path_in_tree};
@@ -20,7 +18,7 @@ use crate::core::app_events::{app_emit, app_layout_begin, app_notice, APP_EVENT_
 use crate::core::app_types::AppData;
 use crate::core::vfs::{vfs_file_test, vfs_is_remote};
 use crate::gettext::tr_static;
-use crate::glib::{cstr, printf_s, printf_u, strdup};
+use crate::glib::{cstr, cstring, printf_s, printf_u};
 use crate::search::fuzzy_match::{fuzzy_match_positions, fuzzy_match_score};
 use crate::search::remote_search::remote_search_all_files;
 use crate::theme::icons::{file_type_image_new, file_type_image_set};
@@ -30,18 +28,16 @@ use crate::widgets::dialog::{app_dialog_add_button, app_dialog_destroy, app_dial
                              app_dialog_set_default_response, app_dialog_set_width};
 use crate::widgets::focus_route::focus_route_focus_page;
 use gtk4::ffi as gtk;
-use gtk4::gdk::ffi as gdk;
-use gtk4::gio::ffi as gio;
-use gtk4::glib::ffi as gffi;
-use gtk4::glib::gobject_ffi as gobject;
+use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
+use gtk4::prelude::*;
+use gtk4::{gdk, gio, glib};
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
-use std::ptr::null_mut;
+use std::ffi::{c_char, c_int, c_uint, CStr, CString};
+use std::rc::{Rc, Weak};
 
 type Widget = gtk::GtkWidget;
-type Gboolean = gffi::gboolean;
-const TRUE: Gboolean = 1;
-const FALSE: Gboolean = 0;
+const FALSE: gtk4::glib::ffi::gboolean = 0;
 
 const RESPONSE_SHOW: c_int = 1;
 const RESPONSE_EDIT: c_int = 2;
@@ -54,20 +50,26 @@ use crate::code::code_index::CODE_INDEX_MAX_FILES;
 
 struct Picker {
     app: *mut AppData,
-    dialog: *mut Widget,
-    entry: *mut Widget,
-    list: *mut Widget,
-    note: *mut Widget,
-    shown: *mut gtk::GtkStringList, // relative paths of the best matches
-    selection: *mut gtk::GtkSingleSelection,
-    cancellable: *mut gio::GCancellable,
-    root: *mut c_char,
-    files: Option<Vec<CString>>, // relative paths (recent: absolute), None while loading
-    truncated: bool,
-    query: CString,
-    recent_mode: bool,                   // Alt+R: recent folders and files
-    folders: Option<HashSet<Vec<u8>>>,   // recent mode: the entries that are folders
-    recent_rank: Option<HashMap<Vec<u8>, c_int>>, // project mode: relative path -> 1 + rank in the recent files
+    dialog: *mut Widget, // owns the picker (its response handler)
+    list: gtk4::ListView,
+    note: gtk4::Label,
+    shown: gtk4::StringList, // relative paths of the best matches
+    shown_files: RefCell<Vec<usize>>, // their indexes in files
+    selection: gtk4::SingleSelection,
+    cancellable: gio::Cancellable,
+    root: RefCell<Option<Vec<u8>>>,
+    files: RefCell<Option<Vec<CString>>>, // relative paths (recent: absolute), None while loading
+    truncated: Cell<bool>,
+    query: RefCell<CString>,
+    recent_mode: Cell<bool>,                       // Alt+R: recent folders and files
+    folders: RefCell<Option<HashSet<Vec<u8>>>>,    // recent mode: the entries that are folders
+    recent_rank: RefCell<Option<HashMap<Vec<u8>, c_int>>>, // project mode: relative path -> 1 + rank in the recent files
+}
+
+impl Drop for Picker {
+    fn drop(&mut self) {
+        self.cancellable.cancel();
+    }
 }
 
 /// A C string of bytes taken from a C string (no NUL inside)
@@ -75,116 +77,109 @@ fn cs(b: &[u8]) -> CString {
     CString::new(b).unwrap_or_default()
 }
 
-unsafe extern "C" fn picker_free(data: *mut c_void) {
-    let p = Box::from_raw(data as *mut Picker);
-    gio::g_cancellable_cancel(p.cancellable);
-    gobject::g_object_unref(p.cancellable.cast());
-    gffi::g_free(p.root.cast());
+fn tr_cstr(msgid: &'static str) -> &'static CStr {
+    // SAFETY: tr_static() gives a C string kept for the program's life
+    unsafe { CStr::from_ptr(tr_static(msgid)) }
 }
 
-unsafe fn update_note(p: &Picker, matches: c_uint) {
-    let text: Vec<u8> = match &p.files {
-        None => cstr(tr_static("Listing the project files…")).unwrap_or_default().to_vec(),
-        Some(files) if p.recent_mode => printf_u(
-            CStr::from_ptr(tr_static("%1$u of %2$u recent places · Enter opens a folder or shows a file, \
-                                      Ctrl+Enter edits a file")),
+fn update_note(p: &Picker, matches: c_uint) {
+    let text: Vec<u8> = match &*p.files.borrow() {
+        None => tr_cstr("Listing the project files…").to_bytes().to_vec(),
+        Some(files) if p.recent_mode.get() => printf_u(
+            tr_cstr("%1$u of %2$u recent places · Enter opens a folder or shows a file, \
+                     Ctrl+Enter edits a file"),
             &[matches, files.len() as u32],
         ),
         Some(files) => printf_u(
-            CStr::from_ptr(if p.truncated {
-                tr_static("%1$u of %2$u files (list cut) · Enter shows it, Ctrl+Enter edits it")
+            if p.truncated.get() {
+                tr_cstr("%1$u of %2$u files (list cut) · Enter shows it, Ctrl+Enter edits it")
             } else {
-                tr_static("%1$u of %2$u files · Enter shows it, Ctrl+Enter edits it")
-            }),
+                tr_cstr("%1$u of %2$u files · Enter shows it, Ctrl+Enter edits it")
+            },
             &[matches, files.len() as u32],
         ),
     };
-    let text = strdup(&text);
-    gtk::gtk_label_set_text(p.note.cast(), text);
-    gffi::g_free(text.cast());
+    p.note.set_text(&String::from_utf8_lossy(&text));
+}
+
+/// gtk_string_list_splice() of byte strings (file names, not always UTF-8,
+/// kept as they are, as the C did)
+fn splice_bytes(list: &gtk4::StringList, position: u32, removed: u32, added: &[&CStr]) {
+    let mut ptrs: Vec<*const c_char> = added.iter().map(|a| a.as_ptr()).collect();
+    ptrs.push(std::ptr::null());
+    // SAFETY: a string list; a NULL-ended vector of C strings, copied
+    unsafe { gtk::gtk_string_list_splice(list.to_glib_none().0, position, removed, ptrs.as_ptr()) };
 }
 
 /// Best matches of the query, best first
-unsafe fn refilter(p: &mut Picker) {
-    let Some(files) = &p.files else {
-        update_note(p, 0);
-        return;
-    };
-    let empty = p.query.as_bytes().is_empty();
-    let mut scored: Vec<(c_int, usize)> = Vec::new();
-    for (i, path) in files.iter().enumerate() {
-        let mut score = fuzzy_match_score(p.query.as_bytes(), path.as_bytes());
-        if score < 0 {
-            continue;
-        }
-        if empty && p.recent_mode {
-            score = 0; // most recent first: the list order
-        } else if empty {
-            if let Some(ranks) = &p.recent_rank {
-                // Nothing typed: the recently opened files first
-                let rank = ranks.get(path.as_bytes()).copied().unwrap_or(0);
-                if rank > 0 {
-                    score = c_int::MAX / 2 - rank;
+fn refilter(p: &Picker) {
+    let (paths, matches) = {
+        let files = p.files.borrow();
+        let Some(files) = &*files else {
+            drop(files);
+            update_note(p, 0);
+            return;
+        };
+        let query = p.query.borrow();
+        let empty = query.as_bytes().is_empty();
+        let ranks = p.recent_rank.borrow();
+        let mut scored: Vec<(c_int, usize)> = Vec::new();
+        for (i, path) in files.iter().enumerate() {
+            let mut score = fuzzy_match_score(query.as_bytes(), path.as_bytes());
+            if score < 0 {
+                continue;
+            }
+            if empty && p.recent_mode.get() {
+                score = 0; // most recent first: the list order
+            } else if empty {
+                if let Some(ranks) = &*ranks {
+                    // Nothing typed: the recently opened files first
+                    let rank = ranks.get(path.as_bytes()).copied().unwrap_or(0);
+                    if rank > 0 {
+                        score = c_int::MAX / 2 - rank;
+                    }
                 }
             }
+            scored.push((score, i));
         }
-        scored.push((score, i));
+        // compare_scored: the best score first, then the order of the list (a total order: stable)
+        scored.sort_by(|x, y| y.0.cmp(&x.0).then(x.1.cmp(&y.1)));
+        let n = scored.len().min(MAX_SHOWN);
+        let shown: Vec<usize> = scored[..n].iter().map(|&(_, i)| i).collect();
+        let paths: Vec<CString> = shown.iter().map(|&i| files[i].clone()).collect();
+        p.shown_files.replace(shown);
+        (paths, scored.len())
+    };
+    // No borrow held: the list binds its rows now
+    let refs: Vec<&CStr> = paths.iter().map(CString::as_c_str).collect();
+    splice_bytes(&p.shown, 0, p.shown.n_items(), &refs);
+    if !paths.is_empty() {
+        p.selection.set_selected(0);
+        p.list.scroll_to(0, gtk4::ListScrollFlags::NONE, None);
     }
-    // compare_scored: the best score first, then the order of the list (a total order: stable)
-    scored.sort_by(|x, y| y.0.cmp(&x.0).then(x.1.cmp(&y.1)));
-    let n = scored.len().min(MAX_SHOWN);
-    let mut paths: Vec<*const c_char> = scored[..n].iter().map(|&(_, i)| files[i].as_ptr()).collect();
-    paths.push(std::ptr::null());
-    let old = gio::g_list_model_get_n_items(p.shown.cast());
-    gtk::gtk_string_list_splice(p.shown, 0, old, paths.as_ptr());
-    if n > 0 {
-        gtk::gtk_single_selection_set_selected(p.selection, 0);
-        gtk::gtk_list_view_scroll_to(p.list.cast(), 0, gtk::GTK_LIST_SCROLL_NONE, null_mut());
-    }
-    update_note(p, scored.len() as c_uint);
+    update_note(p, matches as c_uint);
 }
 
-unsafe extern "C" fn on_search_changed(entry: *mut gtk::GtkSearchEntry, data: *mut c_void) {
-    let p = &mut *(data as *mut Picker);
-    p.query = cs(cstr(gtk::gtk_editable_get_text(entry.cast())).unwrap_or_default());
-    refilter(p);
+/// The file shown at position (relative, recent: absolute)
+fn shown_file(p: &Picker, position: u32) -> Option<CString> {
+    let i = *p.shown_files.borrow().get(position as usize)?;
+    p.files.borrow().as_ref()?.get(i).cloned()
 }
 
 // Listing the project in a worker
 
-struct Listing {
-    picker: *mut Picker, // only touched when not cancelled
-    cancellable: *mut gio::GCancellable,
-    root: *mut c_char,
-    files: Option<Vec<CString>>,
-    truncated: Gboolean,
-}
-
-unsafe extern "C" fn listing_free(data: *mut c_void) {
-    let l = Box::from_raw(data as *mut Listing);
-    gobject::g_object_unref(l.cancellable.cast());
-    gffi::g_free(l.root.cast());
-}
-
-unsafe extern "C" fn listing_thread(_task: *mut gio::GTask, _source: *mut gobject::GObject, data: *mut c_void,
-                                    cancellable: *mut gio::GCancellable) {
-    let l = &mut *(data as *mut Listing);
+/// The files of root, relative to it, and whether the list was cut
+fn list_files(root_opt: Option<&[u8]>, cancel: &gio::Cancellable) -> (Vec<CString>, bool) {
+    let root = root_opt.unwrap_or_default();
     // A remote machine's files: listed there (git ls-files or find)
-    let cancel: Option<gtk4::gio::Cancellable> = gtk4::glib::translate::from_glib_none(cancellable);
-    let abs = if vfs_is_remote(cstr(l.root).unwrap_or_default()) {
-        match remote_search_all_files(cstr(l.root).unwrap_or_default(), CODE_INDEX_MAX_FILES, cancel.as_ref()) {
-            Ok((paths, truncated)) => {
-                l.truncated = truncated as Gboolean;
-                paths
-            }
-            Err(_) => Vec::new(), // could not run: nothing to pick
+    let (abs, truncated) = if vfs_is_remote(root) {
+        match remote_search_all_files(root, CODE_INDEX_MAX_FILES, Some(cancel)) {
+            Ok((paths, truncated)) => (paths, truncated),
+            Err(_) => (Vec::new(), false), // could not run: nothing to pick
         }
     } else {
-        let (paths, truncated) = code_index_all_files(cstr(l.root), cancel.as_ref());
-        l.truncated = truncated as Gboolean;
-        paths
+        code_index_all_files(root_opt, Some(cancel))
     };
-    let root = cstr(l.root).unwrap_or_default();
     let n = root.len();
     let mut files = Vec::with_capacity(abs.len());
     for path in &abs {
@@ -192,36 +187,31 @@ unsafe extern "C" fn listing_thread(_task: *mut gio::GTask, _source: *mut gobjec
         let under = path.len() > n && path.starts_with(root) && path[n] == b'/';
         files.push(cs(if under { &path[n + 1..] } else { path }));
     }
-    l.files = Some(files);
+    (files, truncated)
 }
 
-unsafe extern "C" fn listing_done(_source: *mut gobject::GObject, res: *mut gio::GAsyncResult, _data: *mut c_void) {
-    let l = &mut *(gio::g_task_get_task_data(res.cast()) as *mut Listing);
-    if gio::g_cancellable_is_cancelled(l.cancellable) != 0 {
-        return; // the dialog is gone
-    }
-    let p = &mut *l.picker;
-    p.files = l.files.take();
-    p.truncated = l.truncated != 0;
+fn listing_done(p: &Picker, files: Vec<CString>, truncated: bool) {
+    p.files.replace(Some(files));
+    p.truncated.set(truncated);
     // Recent files of this project, by rank
     let mut ranks = HashMap::new();
     let recent = nav_history_recent(p.app);
-    let root = cstr(p.root).unwrap_or_default();
+    let root = p.root.borrow().clone().unwrap_or_default();
     let n = root.len();
     for (i, path) in recent.files.iter().enumerate() {
         let path = path.to_bytes();
-        if path.len() > n && path.starts_with(root) && path[n] == b'/' {
+        if path.len() > n && path.starts_with(&root) && path[n] == b'/' {
             ranks.insert(path[n + 1..].to_vec(), i as c_int + 1);
         }
     }
-    p.recent_rank = Some(ranks);
+    p.recent_rank.replace(Some(ranks));
     refilter(p);
 }
 
 // Rows
 
 /// text[from..to) as markup, the bytes at positions in bold accent
-unsafe fn append_highlighted(out: &mut Vec<u8>, text: &[u8], from: usize, to: usize, positions: Option<&[usize]>) {
+fn append_highlighted(out: &mut Vec<u8>, text: &[u8], from: usize, to: usize, positions: Option<&[usize]>) {
     let accent = color_bytes(PAL_ACCENT_FG);
     let mut c = from;
     while c < to {
@@ -231,49 +221,53 @@ unsafe fn append_highlighted(out: &mut Vec<u8>, text: &[u8], from: usize, to: us
             next += 1;
         }
         let hit = positions.unwrap_or_default().iter().any(|&q| q >= c && q < next);
-        let esc = gffi::g_markup_escape_text(text.as_ptr().add(c).cast(), (next - c) as isize);
-        let esc_b = cstr(esc).unwrap_or_default();
+        let esc = glib::markup_escape_text(&String::from_utf8_lossy(&text[c..next]));
         if hit {
             out.extend_from_slice(b"<span foreground=\"");
             out.extend_from_slice(&accent);
             out.extend_from_slice(b"\"><b>");
-            out.extend_from_slice(esc_b);
+            out.extend_from_slice(esc.as_bytes());
             out.extend_from_slice(b"</b></span>");
         } else {
-            out.extend_from_slice(esc_b);
+            out.extend_from_slice(esc.as_bytes());
         }
-        gffi::g_free(esc.cast());
         c = next;
     }
 }
 
-unsafe extern "C" fn on_setup(_f: *mut gtk::GtkSignalListItemFactory, item: *mut gtk::GtkListItem, _data: *mut c_void) {
-    let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 6);
-    gtk::gtk_widget_set_margin_start(bx, 6);
-    gtk::gtk_widget_set_margin_end(bx, 6);
-    gtk::gtk_box_append(bx.cast(), file_type_image_new());
-    let label = gtk::gtk_label_new(std::ptr::null());
-    gtk::gtk_label_set_xalign(label.cast(), 0.0);
-    gtk::gtk_label_set_ellipsize(label.cast(), gtk4::pango::ffi::PANGO_ELLIPSIZE_START);
-    gtk::gtk_widget_set_hexpand(label, TRUE);
-    gtk::gtk_box_append(bx.cast(), label);
-    gtk::gtk_list_item_set_child(item, bx);
+fn on_setup(item: &gtk4::ListItem) {
+    let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+    bx.set_margin_start(6);
+    bx.set_margin_end(6);
+    // SAFETY: a new widget, floating
+    let image: gtk4::Widget = unsafe { from_glib_none(file_type_image_new()) };
+    bx.append(&image);
+    let label = gtk4::Label::new(None);
+    label.set_xalign(0.0);
+    label.set_ellipsize(gtk4::pango::EllipsizeMode::Start);
+    label.set_hexpand(true);
+    bx.append(&label);
+    item.set_child(Some(&bx));
 }
 
 /// File-type icon, then "name  folder", the matched characters
 /// highlighted. Folders get the folder glyph: in this flat list they need
 /// one.
-unsafe extern "C" fn on_bind(_f: *mut gtk::GtkSignalListItemFactory, item: *mut gtk::GtkListItem, data: *mut c_void) {
-    let p = &*(data as *const Picker);
-    let rel_p = gtk::gtk_string_object_get_string(gtk::gtk_list_item_get_item(item).cast());
-    let rel = cstr(rel_p).unwrap_or_default();
-    let pos = if !p.query.as_bytes().is_empty() { fuzzy_match_positions(p.query.as_bytes(), rel) } else { None };
+fn on_bind(p: &Picker, item: &gtk4::ListItem) {
+    let Some(rel_c) = shown_file(p, item.position()) else { return };
+    let rel = rel_c.as_bytes();
+    let query = p.query.borrow().clone();
+    let pos = if !query.as_bytes().is_empty() { fuzzy_match_positions(query.as_bytes(), rel) } else { None };
     let base = rel.iter().rposition(|&c| c == b'/').map_or(0, |i| i + 1);
     let len = rel.len();
 
-    let row = gtk::gtk_list_item_get_child(item);
-    let is_folder = p.folders.as_ref().is_some_and(|f| f.contains(rel));
-    file_type_image_set(gtk::gtk_widget_get_first_child(row), rel_p.add(base), is_folder as c_int);
+    let Some(row) = item.child() else { return };
+    let is_folder = p.folders.borrow().as_ref().is_some_and(|f| f.contains(rel));
+    if let Some(image) = row.first_child() {
+        let name = cs(&rel[base..]);
+        // SAFETY: the row's image; a C string
+        unsafe { file_type_image_set(image.to_glib_none().0, name.as_ptr(), is_folder as c_int) };
+    }
     let mut markup = Vec::new();
     append_highlighted(&mut markup, rel, base, len, pos.as_deref());
     if base > 0 {
@@ -283,9 +277,9 @@ unsafe extern "C" fn on_bind(_f: *mut gtk::GtkSignalListItemFactory, item: *mut 
         append_highlighted(&mut markup, rel, 0, base - 1, pos.as_deref());
         markup.extend_from_slice(b"</span>");
     }
-    let m = strdup(&markup);
-    gtk::gtk_label_set_markup(gtk::gtk_widget_get_last_child(row).cast(), m);
-    gffi::g_free(m.cast());
+    if let Some(label) = row.last_child().and_downcast::<gtk4::Label>() {
+        label.set_markup(&String::from_utf8_lossy(&markup));
+    }
 }
 
 // Choosing
@@ -293,261 +287,263 @@ unsafe extern "C" fn on_bind(_f: *mut gtk::GtkSignalListItemFactory, item: *mut 
 /// Show the preview panel if hidden, switch to its Preview tab and focus it
 unsafe fn focus_preview_tab(app: *mut AppData) {
     let a = &mut *app;
-    if !a.viewer_box.is_null() && gtk::gtk_widget_get_visible(a.viewer_box) == 0 {
-        app_layout_begin(app);
-        gtk::gtk_widget_set_visible(a.viewer_box, TRUE);
-        app_emit(app, APP_EVENT_CHROME_CHANGED);
-        app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+    if !a.viewer_box.is_null() {
+        let viewer: gtk4::Widget = from_glib_none(a.viewer_box);
+        if !viewer.is_visible() {
+            app_layout_begin(app);
+            viewer.set_visible(true);
+            app_emit(app, APP_EVENT_CHROME_CHANGED);
+            app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+        }
     }
     if a.notebook.is_null() {
         return;
     }
-    gtk::gtk_notebook_set_current_page(a.notebook.cast(), 0);
-    focus_route_focus_page(app, gtk::gtk_notebook_get_nth_page(a.notebook.cast(), 0));
+    let nb: gtk4::Notebook = from_glib_none(a.notebook.cast::<gtk::GtkNotebook>());
+    nb.set_current_page(Some(0));
+    let page = nb.nth_page(Some(0));
+    focus_route_focus_page(app, page.as_ref().map_or(std::ptr::null_mut(), |w| w.to_glib_none().0));
 }
 
-unsafe fn choose(pp: *mut Picker, edit: bool) {
-    let p = &*pp;
-    let obj = gtk::gtk_single_selection_get_selected_item(p.selection);
-    if obj.is_null() {
+unsafe fn choose(p: &Picker, edit: bool) {
+    let pos = p.selection.selected();
+    if pos == gtk4::INVALID_LIST_POSITION {
         return;
     }
-    let rel_p = gtk::gtk_string_object_get_string(obj.cast());
-    let path = if gffi::g_path_is_absolute(rel_p) != 0 || p.root.is_null() {
-        gffi::g_strdup(rel_p)
-    } else {
-        gffi::g_build_filename(p.root, rel_p, std::ptr::null::<c_char>())
+    let Some(rel) = shown_file(p, pos) else { return };
+    let root = p.root.borrow().clone();
+    let path = match root {
+        Some(root) if !crate::glib::path_is_absolute(rel.as_bytes()) => crate::glib::build_filename(&root, rel.as_bytes()),
+        _ => rel.as_bytes().to_vec(),
     };
     let app = p.app;
-    let is_folder = p.folders.as_ref().is_some_and(|f| f.contains(cstr(rel_p).unwrap_or_default()));
-    app_dialog_destroy(p.dialog.cast()); // frees p, and rel
-    if !vfs_file_test(crate::glib::cstr(path).unwrap_or_default(), G_FILE_TEST_EXISTS) {
-        let msg = strdup(&printf_s(CStr::from_ptr(tr_static("“%s” no longer exists")), cstr(path).unwrap_or_default()));
-        app_notice(app, msg, FALSE);
-        gffi::g_free(msg.cast());
-        gffi::g_free(path.cast());
+    let is_folder = p.folders.borrow().as_ref().is_some_and(|f| f.contains(rel.as_bytes()));
+    app_dialog_destroy(p.dialog.cast()); // drops the picker once its handlers return
+    if !vfs_file_test(&path, G_FILE_TEST_EXISTS) {
+        let msg = cstring(&printf_s(tr_cstr("“%s” no longer exists"), &path));
+        app_notice(app, msg.as_ptr(), FALSE);
         return;
     }
+    let path_c = cstring(&path);
     if is_folder {
         // A recent folder becomes the explorer's folder
         explorer_set_view(app, SIDEBAR_VIEW_FILES);
-        reload_directory(app, path);
+        reload_directory(app, path_c.as_ptr());
         if !(*app).tree_view.is_null() {
-            gtk::gtk_widget_grab_focus((*app).tree_view);
+            from_glib_none::<_, gtk4::Widget>((*app).tree_view).grab_focus();
         }
-        gffi::g_free(path.cast());
         return;
     }
-    nav_history_file_opened(app, path);
-    reveal_path_in_tree(app, path);
+    nav_history_file_opened(app, path_c.as_ptr());
+    reveal_path_in_tree(app, path_c.as_ptr());
     if edit {
-        let name = gffi::g_path_get_basename(path);
-        editor_open_file(app, name, path);
-        gffi::g_free(name.cast());
+        let name = cstring(crate::glib::basename(&path));
+        editor_open_file(app, name.as_ptr(), path_c.as_ptr());
     } else {
         focus_preview_tab(app);
     }
-    gffi::g_free(path.cast());
 }
 
-unsafe extern "C" fn on_response(dialog: *mut c_void, response: c_int, data: *mut c_void) {
-    if response == RESPONSE_SHOW || response == RESPONSE_EDIT {
-        choose(data as *mut Picker, response == RESPONSE_EDIT);
-        return;
-    }
-    app_dialog_destroy(dialog);
-}
-
-unsafe extern "C" fn on_activate_row(_view: *mut gtk::GtkListView, position: c_uint, data: *mut c_void) {
-    let p = data as *mut Picker;
-    gtk::gtk_single_selection_set_selected((*p).selection, position);
-    choose(p, false);
-}
-
-unsafe fn move_selection(p: &Picker, delta: c_int) {
-    let n = gio::g_list_model_get_n_items(p.shown.cast());
+fn move_selection(p: &Picker, delta: c_int) {
+    let n = p.shown.n_items();
     if n == 0 {
         return;
     }
-    let cur = gtk::gtk_single_selection_get_selected(p.selection);
-    let next = if cur == gtk::GTK_INVALID_LIST_POSITION { 0 } else { (cur as c_int).wrapping_add(delta) };
+    let cur = p.selection.selected();
+    let next = if cur == gtk4::INVALID_LIST_POSITION { 0 } else { (cur as c_int).wrapping_add(delta) };
     let next = next.clamp(0, n as c_int - 1);
-    gtk::gtk_single_selection_set_selected(p.selection, next as c_uint);
-    gtk::gtk_list_view_scroll_to(p.list.cast(), next as c_uint, gtk::GTK_LIST_SCROLL_NONE, null_mut());
+    p.selection.set_selected(next as c_uint);
+    p.list.scroll_to(next as c_uint, gtk4::ListScrollFlags::NONE, None);
 }
 
 /// Keys of the entry: Up / Down (also Ctrl+N / Ctrl+P, Ctrl+J / Ctrl+K),
 /// Page Up / Down move in the list; Enter shows, Ctrl+Enter edits; Escape
 /// cancels (the search entry would otherwise swallow it)
-unsafe extern "C" fn on_entry_key(_ctrl: *mut gtk::GtkEventControllerKey, keyval: c_uint, _keycode: c_uint,
-                                  state: gdk::GdkModifierType, data: *mut c_void) -> Gboolean {
-    let pp = data as *mut Picker;
-    let p = &*pp;
-    let ctrl_down = (state & gdk::GDK_CONTROL_MASK) != 0;
-    match keyval as c_int {
-        gdk::GDK_KEY_Down | gdk::GDK_KEY_KP_Down => {
-            move_selection(p, 1);
-            return TRUE;
+fn on_entry_key(p: &Picker, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
+    let ctrl_down = state.contains(gdk::ModifierType::CONTROL_MASK);
+    use gdk::Key;
+    let delta = match keyval {
+        Key::Down | Key::KP_Down => Some(1),
+        Key::Up | Key::KP_Up => Some(-1),
+        Key::Page_Down | Key::KP_Page_Down => Some(10),
+        Key::Page_Up | Key::KP_Page_Up => Some(-10),
+        _ => None,
+    };
+    if let Some(delta) = delta {
+        move_selection(p, delta);
+        return glib::Propagation::Stop;
+    }
+    match keyval {
+        Key::Return | Key::KP_Enter | Key::ISO_Enter => {
+            // SAFETY: the picker's application
+            unsafe { choose(p, ctrl_down) };
+            return glib::Propagation::Stop;
         }
-        gdk::GDK_KEY_Up | gdk::GDK_KEY_KP_Up => {
-            move_selection(p, -1);
-            return TRUE;
-        }
-        gdk::GDK_KEY_Page_Down | gdk::GDK_KEY_KP_Page_Down => {
-            move_selection(p, 10);
-            return TRUE;
-        }
-        gdk::GDK_KEY_Page_Up | gdk::GDK_KEY_KP_Page_Up => {
-            move_selection(p, -10);
-            return TRUE;
-        }
-        gdk::GDK_KEY_Return | gdk::GDK_KEY_KP_Enter | gdk::GDK_KEY_ISO_Enter => {
-            choose(pp, ctrl_down);
-            return TRUE;
-        }
-        gdk::GDK_KEY_Escape => {
-            app_dialog_response(p.dialog.cast(), APP_RESPONSE_CANCEL);
-            return TRUE;
+        Key::Escape => {
+            // SAFETY: the picker's dialog
+            unsafe { app_dialog_response(p.dialog.cast(), APP_RESPONSE_CANCEL) };
+            return glib::Propagation::Stop;
         }
         _ => {}
     }
     if ctrl_down {
-        match gdk::gdk_keyval_to_lower(keyval) as c_int {
-            gdk::GDK_KEY_n | gdk::GDK_KEY_j => {
+        match keyval.to_lower() {
+            Key::n | Key::j => {
                 move_selection(p, 1);
-                return TRUE;
+                return glib::Propagation::Stop;
             }
-            gdk::GDK_KEY_p | gdk::GDK_KEY_k => {
+            Key::p | Key::k => {
                 move_selection(p, -1);
-                return TRUE;
+                return glib::Propagation::Stop;
             }
             _ => {}
         }
     }
-    FALSE
+    glib::Propagation::Proceed
 }
-
-unsafe fn connect(object: *mut c_void, signal: &CStr, handler: unsafe extern "C" fn(), data: *mut c_void) {
-    gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(handler), data, None, 0);
-}
-
-type SearchHandler = unsafe extern "C" fn(*mut gtk::GtkSearchEntry, *mut c_void);
-type KeyHandler = unsafe extern "C" fn(*mut gtk::GtkEventControllerKey, c_uint, c_uint, gdk::GdkModifierType,
-                                       *mut c_void) -> Gboolean;
-type FactoryHandler = unsafe extern "C" fn(*mut gtk::GtkSignalListItemFactory, *mut gtk::GtkListItem, *mut c_void);
-type ActivateHandler = unsafe extern "C" fn(*mut gtk::GtkListView, c_uint, *mut c_void);
-type ResponseHandler = unsafe extern "C" fn(*mut c_void, c_int, *mut c_void);
 
 /// The dialog, its list empty
-unsafe fn picker_new(app: *mut AppData, title: *const c_char, placeholder: *const c_char) -> *mut Picker {
-    let pp = Box::into_raw(Box::new(Picker {
+unsafe fn picker_new(app: *mut AppData, title: *const c_char, placeholder: &CStr) -> Rc<Picker> {
+    let dialog = app_dialog_new_empty(title, (*app).window);
+    app_dialog_add_button(dialog.cast(), tr_static("_Cancel"), APP_RESPONSE_CANCEL);
+    app_dialog_add_button(dialog.cast(), tr_static("_Edit"), RESPONSE_EDIT);
+    app_dialog_add_button(dialog.cast(), tr_static("_Open"), RESPONSE_SHOW);
+    app_dialog_set_width(dialog.cast(), 640);
+    app_dialog_set_default_response(dialog.cast(), RESPONSE_SHOW);
+    let area = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    area.set_margin_top(14);
+    area.set_margin_bottom(14);
+    area.set_margin_start(16);
+    area.set_margin_end(16);
+    let content: gtk4::Box = from_glib_none(app_dialog_get_content_area(dialog.cast()).cast::<gtk::GtkBox>());
+    content.append(&area);
+
+    let entry = gtk4::SearchEntry::new();
+    entry.set_placeholder_text(Some(&placeholder.to_string_lossy()));
+    entry.set_search_delay(60);
+    area.append(&entry);
+
+    let shown = gtk4::StringList::new(&[]);
+    let selection = gtk4::SingleSelection::new(Some(shown.clone()));
+    let factory = gtk4::SignalListItemFactory::new();
+    let list = gtk4::ListView::new(Some(selection.clone()), Some(factory.clone()));
+    let scroll = gtk4::ScrolledWindow::new();
+    scroll.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
+    scroll.set_size_request(-1, 340);
+    scroll.set_child(Some(&list));
+    scroll.add_css_class("dialog-list");
+    scroll.set_margin_top(6);
+    area.append(&scroll);
+
+    let note = gtk4::Label::new(None);
+    note.add_css_class("dim-label");
+    note.set_xalign(0.0);
+    note.set_margin_top(4);
+    area.append(&note);
+
+    let p = Rc::new(Picker {
         app,
-        dialog: null_mut(),
-        entry: null_mut(),
-        list: null_mut(),
-        note: null_mut(),
-        shown: null_mut(),
-        selection: null_mut(),
-        cancellable: gio::g_cancellable_new(),
-        root: null_mut(),
-        files: None,
-        truncated: false,
-        query: CString::default(),
-        recent_mode: false,
-        folders: None,
-        recent_rank: None,
+        dialog,
+        list: list.clone(),
+        note,
+        shown,
+        shown_files: RefCell::new(Vec::new()),
+        selection,
+        cancellable: gio::Cancellable::new(),
+        root: RefCell::new(None),
+        files: RefCell::new(None),
+        truncated: Cell::new(false),
+        query: RefCell::new(CString::default()),
+        recent_mode: Cell::new(false),
+        folders: RefCell::new(None),
+        recent_rank: RefCell::new(None),
+    });
+    let weak: Weak<Picker> = Rc::downgrade(&p);
+    entry.connect_search_changed(glib::clone!(#[strong] weak, move |entry| {
+        let Some(p) = weak.upgrade() else { return };
+        p.query.replace(cs(entry.text().as_bytes()));
+        refilter(&p);
     }));
-    let p = &mut *pp;
-    p.dialog = app_dialog_new_empty(title, (*app).window);
-    app_dialog_add_button(p.dialog.cast(), tr_static("_Cancel"), APP_RESPONSE_CANCEL);
-    app_dialog_add_button(p.dialog.cast(), tr_static("_Edit"), RESPONSE_EDIT);
-    app_dialog_add_button(p.dialog.cast(), tr_static("_Open"), RESPONSE_SHOW);
-    app_dialog_set_width(p.dialog.cast(), 640);
-    app_dialog_set_default_response(p.dialog.cast(), RESPONSE_SHOW);
-    let area = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
-    gtk::gtk_widget_set_margin_top(area, 14);
-    gtk::gtk_widget_set_margin_bottom(area, 14);
-    gtk::gtk_widget_set_margin_start(area, 16);
-    gtk::gtk_widget_set_margin_end(area, 16);
-    gtk::gtk_box_append(app_dialog_get_content_area(p.dialog.cast()).cast(), area);
+    let keys = gtk4::EventControllerKey::new();
+    keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
+    keys.connect_key_pressed(glib::clone!(#[strong] weak, move |_, keyval, _, state| {
+        weak.upgrade().map_or(glib::Propagation::Proceed, |p| on_entry_key(&p, keyval, state))
+    }));
+    entry.add_controller(keys);
+    factory.connect_setup(|_, item| {
+        if let Some(item) = item.downcast_ref::<gtk4::ListItem>() {
+            on_setup(item);
+        }
+    });
+    factory.connect_bind(glib::clone!(#[strong] weak, move |_, item| {
+        if let (Some(p), Some(item)) = (weak.upgrade(), item.downcast_ref::<gtk4::ListItem>()) {
+            on_bind(&p, item);
+        }
+    }));
+    list.connect_activate(glib::clone!(#[strong] weak, move |_, position| {
+        let Some(p) = weak.upgrade() else { return };
+        p.selection.set_selected(position);
+        // SAFETY: the picker's application
+        unsafe { choose(&p, false) };
+    }));
+    update_note(&p, 0);
 
-    p.entry = gtk::gtk_search_entry_new();
-    gtk::gtk_search_entry_set_placeholder_text(p.entry.cast(), placeholder);
-    gtk::gtk_search_entry_set_search_delay(p.entry.cast(), 60);
-    connect(p.entry.cast(), c"search-changed",
-            std::mem::transmute::<SearchHandler, unsafe extern "C" fn()>(on_search_changed), pp.cast());
-    let keys = gtk::gtk_event_controller_key_new();
-    gtk::gtk_event_controller_set_propagation_phase(keys, gtk::GTK_PHASE_CAPTURE);
-    connect(keys.cast(), c"key-pressed", std::mem::transmute::<KeyHandler, unsafe extern "C" fn()>(on_entry_key),
-            pp.cast());
-    gtk::gtk_widget_add_controller(p.entry, keys);
-    gtk::gtk_box_append(area.cast(), p.entry);
-
-    p.shown = gtk::gtk_string_list_new(std::ptr::null());
-    p.selection = gtk::gtk_single_selection_new(p.shown.cast()); // takes p.shown
-    let factory = gtk::gtk_signal_list_item_factory_new();
-    connect(factory.cast(), c"setup", std::mem::transmute::<FactoryHandler, unsafe extern "C" fn()>(on_setup),
-            pp.cast());
-    connect(factory.cast(), c"bind", std::mem::transmute::<FactoryHandler, unsafe extern "C" fn()>(on_bind),
-            pp.cast());
-    p.list = gtk::gtk_list_view_new(p.selection.cast(), factory);
-    connect(p.list.cast(), c"activate",
-            std::mem::transmute::<ActivateHandler, unsafe extern "C" fn()>(on_activate_row), pp.cast());
-    let scroll = gtk::gtk_scrolled_window_new();
-    gtk::gtk_scrolled_window_set_policy(scroll.cast(), gtk::GTK_POLICY_NEVER, gtk::GTK_POLICY_AUTOMATIC);
-    gtk::gtk_widget_set_size_request(scroll, -1, 340);
-    gtk::gtk_scrolled_window_set_child(scroll.cast(), p.list);
-    gtk::gtk_widget_add_css_class(scroll, c"dialog-list".as_ptr());
-    gtk::gtk_widget_set_margin_top(scroll, 6);
-    gtk::gtk_box_append(area.cast(), scroll);
-
-    p.note = gtk::gtk_label_new(std::ptr::null());
-    gtk::gtk_widget_add_css_class(p.note, c"dim-label".as_ptr());
-    gtk::gtk_label_set_xalign(p.note.cast(), 0.0);
-    gtk::gtk_widget_set_margin_top(p.note, 4);
-    gtk::gtk_box_append(area.cast(), p.note);
-    update_note(p, 0);
-
-    connect(p.dialog.cast(), c"response",
-            std::mem::transmute::<ResponseHandler, unsafe extern "C" fn()>(on_response), pp.cast());
-    gobject::g_object_set_data_full(p.dialog.cast(), c"picker".as_ptr(), pp.cast(), Some(picker_free));
-    app_dialog_present(p.dialog.cast());
-    gtk::gtk_widget_grab_focus(p.entry);
-    pp
+    // The dialog owns the picker: its handler goes with it
+    let dialog_obj: glib::Object = from_glib_none(dialog.cast::<glib::gobject_ffi::GObject>());
+    let owner = p.clone();
+    dialog_obj.connect_local("response", false, move |args| {
+        let response = args.get(1).and_then(|v| v.get::<i32>().ok()).unwrap_or(APP_RESPONSE_CANCEL);
+        // SAFETY: the picker's application and dialog
+        unsafe {
+            if response == RESPONSE_SHOW || response == RESPONSE_EDIT {
+                choose(&owner, response == RESPONSE_EDIT);
+            } else {
+                app_dialog_destroy(owner.dialog.cast());
+            }
+        }
+        None
+    });
+    app_dialog_present(dialog.cast());
+    entry.grab_focus();
+    p
 }
 
+/// # Safety
+/// `app` is NULL or the application's data.
 pub unsafe extern "C" fn quick_open_show(app: *mut AppData) {
     if app.is_null() || (*app).window.is_null() || (*app).base_dir.is_null() || app_dialog_is_open((*app).window) != 0 {
         return;
     }
-    let root = code_index_project_root(crate::glib::cstr((*app).base_dir).unwrap_or_default()).map_or(std::ptr::null_mut(), |r| crate::glib::strdup(&r));
-    let root_name = remote_path_display_name(app, root); // the machine's name for its folder
-    let title = strdup(&printf_s(CStr::from_ptr(tr_static("Go to File in %s")), cstr(root_name).unwrap_or_default()));
-    let pp = picker_new(app, title, tr_static("Type part of a file name or path"));
-    (*pp).root = root;
-    gffi::g_free(title.cast());
-    gffi::g_free(root_name.cast());
+    let root = code_index_project_root(cstr((*app).base_dir).unwrap_or_default());
+    let root_c = root.as_deref().map(cstring);
+    // the machine's name for its folder
+    let root_name = crate::glib::take(remote_path_display_name(app, root_c.as_ref().map_or(std::ptr::null(), |r| r.as_ptr())));
+    let title = cstring(&printf_s(tr_cstr("Go to File in %s"), &root_name.unwrap_or_else(|| b"(null)".to_vec())));
+    let p = picker_new(app, title.as_ptr(), tr_cstr("Type part of a file name or path"));
+    p.root.replace(root.clone());
 
-    let l = Box::into_raw(Box::new(Listing {
-        picker: pp,
-        cancellable: gobject::g_object_ref((*pp).cancellable.cast()).cast(),
-        root: gffi::g_strdup((*pp).root),
-        files: None,
-        truncated: FALSE,
-    }));
-    let task = gio::g_task_new(null_mut(), (*pp).cancellable, Some(listing_done), null_mut());
-    gio::g_task_set_task_data(task, l.cast(), Some(listing_free));
-    gio::g_task_run_in_thread(task, Some(listing_thread));
-    gobject::g_object_unref(task.cast());
+    let cancel = p.cancellable.clone();
+    let weak = Rc::downgrade(&p);
+    glib::MainContext::default().spawn_local(async move {
+        let worker_cancel = cancel.clone();
+        let listed = gio::spawn_blocking(move || list_files(root.as_deref(), &worker_cancel)).await;
+        if cancel.is_cancelled() {
+            return; // the dialog is gone
+        }
+        if let (Some(p), Ok((files, truncated))) = (weak.upgrade(), listed) {
+            listing_done(&p, files, truncated);
+        }
+    });
 }
 
+/// # Safety
+/// `app` is NULL or the application's data.
 pub unsafe extern "C" fn quick_open_show_recent(app: *mut AppData) {
     if app.is_null() || (*app).window.is_null() || app_dialog_is_open((*app).window) != 0 {
         return;
     }
-    let pp = picker_new(app, tr_static("Recent Folders and Files"), tr_static("Type part of a folder or file name"));
-    let p = &mut *pp;
-    p.recent_mode = true;
+    let p = picker_new(app, tr_static("Recent Folders and Files"), tr_cstr("Type part of a folder or file name"));
+    p.recent_mode.set(true);
     let mut folders = HashSet::new();
     let mut files = Vec::new();
     let recent: RecentList = nav_history_recent(app);
@@ -563,7 +559,7 @@ pub unsafe extern "C" fn quick_open_show_recent(app: *mut AppData) {
     for f in &recent.files {
         files.push(f.clone());
     }
-    p.folders = Some(folders);
-    p.files = Some(files);
-    refilter(p);
+    p.folders.replace(Some(folders));
+    p.files.replace(Some(files));
+    refilter(&p);
 }
