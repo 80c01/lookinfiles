@@ -165,7 +165,7 @@ fn go_to() {
         assert_calls("focus(2,0)");
         assert_eq!((*t).current.get(), 2);
         spin(100);
-        let cell = g::gtk_widget_get_parent(*(*(*t).views.get()).pdata.add(2) as *mut g::GtkWidget);
+        let cell = g::gtk_widget_get_parent((*t).views.raw(2));
         let origin = gtk4::graphene::ffi::graphene_point_t { x: 0.0, y: 0.0 };
         let mut top = gtk4::graphene::ffi::graphene_point_t { x: 0.0, y: 0.0 };
         assert!(g::gtk_widget_compute_point(cell, (*t).cells_box.get(), &origin, &mut top) != 0);

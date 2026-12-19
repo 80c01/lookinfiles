@@ -64,15 +64,15 @@ unsafe fn assert_sources(t: *mut IpynbTab, expected: &str) {
 
 unsafe fn view_of(t: *mut IpynbTab, i: c_uint) -> *mut g::GtkWidget {
     unsafe {
-        assert!(i < (*(*t).views.get()).len);
-        *(*(*t).views.get()).pdata.add(i as usize) as *mut g::GtkWidget
+        assert!(i < (*t).views.len());
+        (*t).views.raw(i as usize)
     }
 }
 
 /// Which cells have the class ipynb-selected, as 0 / 1
 unsafe fn selected(t: *mut IpynbTab) -> String {
     unsafe {
-        (0..(*(*t).views.get()).len)
+        (0..(*t).views.len())
             .map(|i| {
                 let cell = g::gtk_widget_get_parent(view_of(t, i));
                 if g::gtk_widget_has_css_class(cell, c"ipynb-selected".as_ptr()) != 0 {
@@ -270,7 +270,7 @@ fn move_type() {
         ipynb_select_set_type(t, 0, IPYNB_CELL_MARKDOWN as i32);
         assert_calls("status(Modified,0) rebuild(0)");
         assert_eq!(ipynb_doc_cell_type((*t).doc.get().cast(), 0), (IPYNB_CELL_MARKDOWN as i32));
-        assert!(gl::g_hash_table_contains((*t).editing.get().cast(), key(t, 0) as usize as *mut c_void) != 0);
+        assert!((*t).editing.contains(key(t, 0)));
         done(t, win);
     }
 }

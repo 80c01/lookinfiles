@@ -159,8 +159,8 @@ unsafe fn label_of<'a>(view: *mut g::GtkWidget, key: &std::ffi::CStr) -> Option<
 
 unsafe fn view_of(t: *mut IpynbTab, i: c_uint) -> *mut g::GtkWidget {
     unsafe {
-        assert!(i < (*(*t).views.get()).len);
-        *(*(*t).views.get()).pdata.add(i as usize) as *mut g::GtkWidget
+        assert!(i < (*t).views.len());
+        (*t).views.raw(i as usize)
     }
 }
 
@@ -241,7 +241,7 @@ fn open() {
         assert_calls("");
         assert_page_in(t, (*app).notebook.cast()); // the editor panel is hidden
         assert!(ipynb_tab_of(g::gtk_notebook_get_nth_page((*app).notebook.cast(), 0)) == t);
-        assert_eq!((*(*t).views.get()).len, 4);
+        assert_eq!((*t).views.len(), 4);
         assert_eq!(label((*t).status.get()), Some("Saved"));
         assert_eq!(label((*t).info.get()), Some("4 cells"));
         assert_eq!(label((*t).label_text.get()), Some("doc.ipynb"));
@@ -273,7 +273,7 @@ fn open() {
         assert!(g::gtk_widget_get_parent((*app).editor_notebook) == (*app).editor_box);
         assert!(visible((*app).editor_box));
         assert!((*app).editor_dedicated != 0);
-        assert_eq!((*(*e).views.get()).len, 1); // one empty code cell
+        assert_eq!((*e).views.len(), 1); // one empty code cell
         assert_eq!(label((*e).info.get()), Some("1 cell"));
         assert_eq!(n_pages((*app).notebook), 1);
         // Another one like a file: now the editor panel shows, there
@@ -298,14 +298,14 @@ fn cells() {
         ipynb_doc_set_execution_count((*t).doc.get().cast(), 3, 7);
         ipynb_tab_refresh_cell(t, 3);
         assert_eq!(label_of(view_of(t, 3), c"lookin-ipynb-prompt"), Some("In [7]:"));
-        gl::g_hash_table_add((*t).running.get().cast(), key_of(t, 3));
+        (*t).running.add(key_of(t, 3) as usize as u32);
         ipynb_tab_refresh_cell(t, 3);
         assert_eq!(label_of(view_of(t, 3), c"lookin-ipynb-prompt"), Some("In [*]:"));
         let time = go::g_object_get_data(view_of(t, 3).cast(), c"lookin-ipynb-time".as_ptr()) as *mut g::GtkWidget;
         assert!(visible(time));
         assert_eq!(label(time), Some("waiting"));
         assert!(has_class(time, c"ipynb-run-waiting"));
-        gl::g_hash_table_remove_all((*t).running.get().cast());
+        (*t).running.clear();
         ipynb_tab_refresh_time(t, 3);
         assert!(!visible(time));
         assert!(!has_class(time, c"ipynb-run-waiting"));
@@ -314,7 +314,7 @@ fn cells() {
         assert!(send_key(rendered_of(t, 2), false, gd::GDK_KEY_Return, 0));
         assert!(visible(view_of(t, 2)));
         assert!(!visible(rendered_of(t, 2)));
-        assert!(gl::g_hash_table_contains((*t).editing.get().cast(), key_of(t, 2)) != 0);
+        assert!((*t).editing.contains(key_of(t, 2) as usize as u32));
         spin(30);
         assert!(has_focus(view_of(t, 2)));
         assert_eq!((*t).current.get(), 2);
@@ -322,7 +322,7 @@ fn cells() {
         ipynb_tab_render_cell(t, 2);
         assert!(!visible(view_of(t, 2)));
         assert!(visible(rendered_of(t, 2)));
-        assert_eq!(gl::g_hash_table_size((*t).editing.get().cast()), 0);
+        assert_eq!((*t).editing.len() as u32, 0);
         // Typing: the notebook changed
         let b = g::gtk_text_view_get_buffer(view_of(t, 3).cast());
         let mut start: g::GtkTextIter = std::mem::zeroed();
@@ -335,10 +335,10 @@ fn cells() {
         ipynb_tab_insert_cell(t, 1, IPYNB_CELL_MARKDOWN as i32);
         assert_eq!(ipynb_doc_n_cells((*t).doc.get().cast()), 5);
         assert_ne!((*t).rebuild_source.get(), 0);
-        assert_eq!((*(*t).views.get()).len, 4);
+        assert_eq!((*t).views.len(), 4);
         spin(60);
         assert_eq!((*t).rebuild_source.get(), 0);
-        assert_eq!((*(*t).views.get()).len, 5);
+        assert_eq!((*t).views.len(), 5);
         assert_eq!((*t).current.get(), 1);
         assert_eq!(label((*t).info.get()), Some("5 cells"));
         // An empty Markdown cell stays as its source
@@ -367,18 +367,18 @@ fn keys() {
         // Alt+Enter: a code cell below
         assert!(send_key((*t).root.get(), true, gd::GDK_KEY_Return, gd::GDK_ALT_MASK));
         spin(60);
-        assert_eq!((*(*t).views.get()).len, 5);
+        assert_eq!((*t).views.len(), 5);
         assert_eq!(ipynb_doc_cell_type((*t).doc.get().cast(), 2), (IPYNB_CELL_CODE as i32));
         assert_eq!((*t).current.get(), 2);
         // Alt+Shift+Enter: above
         assert!(send_key((*t).root.get(), true, gd::GDK_KEY_KP_Enter, gd::GDK_ALT_MASK | gd::GDK_SHIFT_MASK));
         spin(60);
-        assert_eq!((*(*t).views.get()).len, 6);
+        assert_eq!((*t).views.len(), 6);
         assert_eq!((*t).current.get(), 2);
         // Alt+Delete: the cell goes
         assert!(send_key((*t).root.get(), true, gd::GDK_KEY_Delete, gd::GDK_ALT_MASK));
         spin(60);
-        assert_eq!((*(*t).views.get()).len, 5);
+        assert_eq!((*t).views.len(), 5);
         // Ctrl+Down: the next cell
         ipynb_tab_focus_cell(t, 0);
         spin(30);
@@ -438,7 +438,7 @@ fn untitled() {
         assert_eq!(borrowed((*t).dir.get()), folder().to_str());
         assert_eq!(label((*t).status.get()), Some("Not saved yet (Ctrl+S to choose a file)"));
         assert!(g::gtk_widget_get_tooltip_text((*t).tab_label.get()).is_null());
-        assert_eq!((*(*t).views.get()).len, 1);
+        assert_eq!((*t).views.len(), 1);
         // Workspaces: the tabs kept while another shows
         let ws = std::ptr::addr_of_mut!((*app).workspaces[0]);
         ipynb_tab_workspace_hidden(app, ws);

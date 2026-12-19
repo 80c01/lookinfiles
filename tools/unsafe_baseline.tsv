@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	12709	19379	3411	0	0	156
+# total	12708	19351	3411	0	0	156
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_crop.rs	4	1	0	0	0	0
@@ -171,15 +171,15 @@ rust/lookin/src/jupyter/ipynb_bar.rs	7	2	0	0	0	0
 rust/lookin/src/jupyter/ipynb_complete.rs	32	79	16	0	0	0
 rust/lookin/src/jupyter/ipynb_doc.rs	45	84	36	0	0	0
 rust/lookin/src/jupyter/ipynb_fold.rs	30	56	15	0	0	0
-rust/lookin/src/jupyter/ipynb_menu.rs	14	12	6	0	0	0
+rust/lookin/src/jupyter/ipynb_menu.rs	14	11	6	0	0	0
 rust/lookin/src/jupyter/ipynb_output.rs	2	6	0	0	0	0
 rust/lookin/src/jupyter/ipynb_python.rs	2	3	0	0	0	0
-rust/lookin/src/jupyter/ipynb_run.rs	67	186	23	0	0	0
+rust/lookin/src/jupyter/ipynb_run.rs	66	174	23	0	0	0
 rust/lookin/src/jupyter/ipynb_save.rs	15	35	8	0	0	0
-rust/lookin/src/jupyter/ipynb_select.rs	27	40	21	0	0	0
+rust/lookin/src/jupyter/ipynb_select.rs	27	39	21	0	0	0
 rust/lookin/src/jupyter/ipynb_tab.rs	35	82	21	0	0	0
-rust/lookin/src/jupyter/ipynb_tab_cells.rs	54	113	36	0	0	0
-rust/lookin/src/jupyter/ipynb_tab_private.rs	15	42	4	0	0	0
+rust/lookin/src/jupyter/ipynb_tab_cells.rs	54	110	36	0	0	0
+rust/lookin/src/jupyter/ipynb_tab_private.rs	15	37	4	0	0	0
 rust/lookin/src/jupyter/ipynb_tagbar.rs	21	26	16	0	0	0
 rust/lookin/src/latex/latex_build.rs	9	28	7	0	0	0
 rust/lookin/src/latex/latex_sync.rs	28	83	14	0	0	1
@@ -456,17 +456,17 @@ rust/lookin/tests/unit/git/git_stats_charts.rs	4	5	0	0	0	0
 rust/lookin/tests/unit/git/git_stats_view.rs	6	1	0	0	0	0
 rust/lookin/tests/unit/git/git_tab.rs	4	7	0	0	0	0
 rust/lookin/tests/unit/jupyter/ipynb_bar.rs	11	12	0	0	0	0
-rust/lookin/tests/unit/jupyter/ipynb_complete.rs	37	25	0	0	0	0
+rust/lookin/tests/unit/jupyter/ipynb_complete.rs	37	24	0	0	0	0
 rust/lookin/tests/unit/jupyter/ipynb_doc.rs	37	18	0	0	0	0
-rust/lookin/tests/unit/jupyter/ipynb_fold.rs	26	24	0	0	0	0
-rust/lookin/tests/unit/jupyter/ipynb_menu.rs	32	26	0	0	0	0
+rust/lookin/tests/unit/jupyter/ipynb_fold.rs	26	23	0	0	0	0
+rust/lookin/tests/unit/jupyter/ipynb_menu.rs	32	25	0	0	0	0
 rust/lookin/tests/unit/jupyter/ipynb_outline.rs	10	1	0	0	0	0
 rust/lookin/tests/unit/jupyter/ipynb_output.rs	28	25	0	0	0	0
 rust/lookin/tests/unit/jupyter/ipynb_run.rs	17	12	0	0	0	0
 rust/lookin/tests/unit/jupyter/ipynb_save.rs	24	13	1	0	0	0
-rust/lookin/tests/unit/jupyter/ipynb_select.rs	23	14	0	0	0	0
-rust/lookin/tests/unit/jupyter/ipynb_tab.rs	32	34	0	0	0	0
-rust/lookin/tests/unit/jupyter/ipynb_tagbar.rs	9	6	0	0	0	0
+rust/lookin/tests/unit/jupyter/ipynb_select.rs	23	12	0	0	0	0
+rust/lookin/tests/unit/jupyter/ipynb_tab.rs	32	33	0	0	0	0
+rust/lookin/tests/unit/jupyter/ipynb_tagbar.rs	9	5	0	0	0	0
 rust/lookin/tests/unit/latex/latex_build.rs	15	12	3	0	0	0
 rust/lookin/tests/unit/latex/latex_sync.rs	37	13	0	0	0	0
 rust/lookin/tests/unit/mail/mail.rs	1	1	0	0	0	0
@@ -543,7 +543,7 @@ rust/lookin/tests/unit/support/game_tab.rs	11	19	2	0	0	0
 rust/lookin/tests/unit/support/garray.rs	11	9	0	0	0	0
 rust/lookin/tests/unit/support/git_repo_fixture.rs	1	1	0	0	0	0
 rust/lookin/tests/unit/support/git_view.rs	2	8	0	0	0	0
-rust/lookin/tests/unit/support/ipynb_test_tab.rs	19	25	6	0	0	2
+rust/lookin/tests/unit/support/ipynb_test_tab.rs	19	26	6	0	0	2
 rust/lookin/tests/unit/support/media_test_files.rs	5	9	2	0	0	2
 rust/lookin/tests/unit/support/mod.rs	21	11	0	0	0	0
 rust/lookin/tests/unit/support/msg_builder.rs	0	1	0	0	0	0

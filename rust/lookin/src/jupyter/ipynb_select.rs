@@ -294,7 +294,7 @@ pub unsafe extern "C" fn ipynb_select_set_type(t: *mut IpynbTab, index: c_uint, 
         if ipynb_doc_cell_type(doc(t), i) != kind {
             ipynb_doc_set_type(doc(t), i, kind);
             // Made Markdown: still edited until run
-            gl::g_hash_table_add((*t).editing.get(), ipynb_doc_cell_key(doc(t), i) as usize as *mut c_void);
+            (*t).editing.add(ipynb_doc_cell_key(doc(t), i));
             changed = true;
         }
         i += 1;

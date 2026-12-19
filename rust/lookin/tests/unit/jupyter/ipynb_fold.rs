@@ -62,8 +62,8 @@ fn outputs_of(i: usize) -> *mut g::GtkWidget {
 
 unsafe fn view_of(t: *mut IpynbTab, i: c_uint) -> *mut g::GtkWidget {
     unsafe {
-        assert!(i < (*(*t).views.get()).len);
-        *(*(*t).views.get()).pdata.add(i as usize) as *mut g::GtkWidget
+        assert!(i < (*t).views.len());
+        (*t).views.raw(i as usize)
     }
 }
 
@@ -71,7 +71,7 @@ unsafe fn view_of(t: *mut IpynbTab, i: c_uint) -> *mut g::GtkWidget {
 unsafe fn fold_tab() -> (*mut IpynbTab, *mut g::GtkWidget) {
     unsafe {
         let (t, win) = tab(Some(DOC));
-        for i in 0..(*(*t).views.get()).len {
+        for i in 0..(*t).views.len() {
             let view = view_of(t, i);
             let cell = g::gtk_widget_get_parent(view);
             let head = g::gtk_widget_get_first_child(cell);
@@ -170,7 +170,7 @@ fn emit_clicked(w: *mut g::GtkWidget) {
 
 /// Which cells show, as 0 / 1
 unsafe fn shown(t: *mut IpynbTab) -> String {
-    unsafe { (0..(*(*t).views.get()).len).map(|i| if visible(cell_of(t, i)) { '1' } else { '0' }).collect() }
+    unsafe { (0..(*t).views.len()).map(|i| if visible(cell_of(t, i)) { '1' } else { '0' }).collect() }
 }
 
 unsafe fn assert_shown(t: *mut IpynbTab, expected: &str) {

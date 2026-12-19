@@ -43,9 +43,9 @@ pub struct IpynbTab {
     pub info: W<gtk4::Label>,
     pub status: W<gtk4::Label>,
     pub undo_button: W<gtk4::Button>,
-    pub views: Cell<*mut GPtrArray>,
-    pub running: Cell<*mut gl::GHashTable>,
-    pub editing: Cell<*mut gl::GHashTable>,
+    pub views: Views,
+    pub running: KeySet,
+    pub editing: KeySet,
     pub doc: Cell<*mut c_void>,
     pub path: Cell<*mut c_char>,
     pub name: Cell<*mut c_char>,
@@ -84,9 +84,9 @@ pub struct IpynbTab {
     pub input_entry: W<gtk4::Entry>,
     pub input_password: W<gtk4::PasswordEntry>,
     pub clear_wait: Cell<c_uint>,
-    pub stale: Cell<*mut gl::GHashTable>,
+    pub stale: KeySet,
     pub refresh_source: Cell<c_uint>,
-    pub timings: Cell<*mut gl::GHashTable>,
+    pub timings: std::cell::RefCell<std::collections::BTreeMap<c_uint, IpynbTiming>>,
     pub timing_source: Cell<c_uint>,
     pub complete: Cell<*mut c_void>,
     pub tagbar: Cell<*mut c_void>,
@@ -107,9 +107,9 @@ impl IpynbTab {
             info: W::default(),
             status: W::default(),
             undo_button: W::default(),
-            views: Cell::new(null_mut()),
-            running: Cell::new(null_mut()),
-            editing: Cell::new(null_mut()),
+            views: Views::default(),
+            running: KeySet::default(),
+            editing: KeySet::default(),
             doc: Cell::new(null_mut()),
             path: Cell::new(null_mut()),
             name: Cell::new(null_mut()),
@@ -148,9 +148,9 @@ impl IpynbTab {
             input_entry: W::default(),
             input_password: W::default(),
             clear_wait: Cell::new(0),
-            stale: Cell::new(null_mut()),
+            stale: KeySet::default(),
             refresh_source: Cell::new(0),
-            timings: Cell::new(null_mut()),
+            timings: Default::default(),
             timing_source: Cell::new(0),
             complete: Cell::new(null_mut()),
             tagbar: Cell::new(null_mut()),
@@ -200,13 +200,99 @@ impl<T: IsA<gtk4::Widget>> W<T> {
     }
 }
 
-/// The view of the cell at index (t->views), not checked
+/// The last run of a cell (t->timings)
+#[derive(Clone, Copy, Default)]
+pub struct IpynbTiming {
+    pub start: i64,    // monotonic, microseconds
+    pub took: i64,     // microseconds, or -1 while it runs
+    pub failed: bool,  // ended with an error (or the kernel stopped)
+}
+
+/// Cells by ipynb_doc_cell_key()
+#[derive(Default)]
+pub struct KeySet(std::cell::RefCell<std::collections::BTreeSet<c_uint>>);
+
+impl KeySet {
+    pub fn contains(&self, key: c_uint) -> bool {
+        self.0.borrow().contains(&key)
+    }
+
+    pub fn add(&self, key: c_uint) {
+        self.0.borrow_mut().insert(key);
+    }
+
+    pub fn remove(&self, key: c_uint) {
+        self.0.borrow_mut().remove(&key);
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.borrow().len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.borrow().is_empty()
+    }
+
+    pub fn clear(&self) {
+        self.0.borrow_mut().clear();
+    }
+
+    /// The keys, emptied (taken)
+    pub fn take(&self) -> Vec<c_uint> {
+        std::mem::take(&mut *self.0.borrow_mut()).into_iter().collect()
+    }
+
+    pub fn keys(&self) -> Vec<c_uint> {
+        self.0.borrow().iter().copied().collect()
+    }
+}
+
+/// The source views of the cells (or their rendered views), by index
+#[derive(Default)]
+pub struct Views(std::cell::RefCell<Vec<gtk4::Widget>>);
+
+impl Views {
+    pub fn len(&self) -> c_uint {
+        self.0.borrow().len() as c_uint
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.borrow().is_empty()
+    }
+
+    /// The view at index, None past the end
+    pub fn at(&self, index: usize) -> Option<gtk4::Widget> {
+        self.0.borrow().get(index).cloned()
+    }
+
+    /// The view at index for the callers still on raw widgets (held by the
+    /// tab), NULL past the end
+    pub fn raw(&self, index: usize) -> *mut GtkWidget {
+        self.0.borrow().get(index).map_or(null_mut(), |w| w.to_glib_none().0)
+    }
+
+    /// The index of view, if it is one
+    pub fn index_of(&self, view: &gtk4::Widget) -> Option<usize> {
+        self.0.borrow().iter().position(|v| v == view)
+    }
+
+    pub fn push(&self, view: &gtk4::Widget) {
+        self.0.borrow_mut().push(view.clone());
+    }
+
+    pub fn clear(&self) {
+        let old = std::mem::take(&mut *self.0.borrow_mut());
+        drop(old); // let go once not borrowed
+    }
+}
+
+/// The view of the cell at index (t->views), NULL past the end
 pub unsafe fn view_index(t: *const IpynbTab, index: c_uint) -> *mut GtkWidget {
-    *(*(*t).views.get()).pdata.add(index as usize) as *mut GtkWidget
+    (*t).views.raw(index as usize)
 }
 
 pub unsafe fn n_views(t: *const IpynbTab) -> c_uint {
-    (*(*t).views.get()).len
+    (*t).views.len()
 }
 
 /// g_signal_connect() of a handler of any signature

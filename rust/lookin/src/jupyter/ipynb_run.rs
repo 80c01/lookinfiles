@@ -46,13 +46,6 @@ const KERNEL_DEAD: c_int = 4;
 use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 use crate::widgets::path_suggest::PATH_SUGGEST_PROGRAMS;
 
-/// The last run of a cell (t->timings)
-#[repr(C)]
-struct IpynbTiming {
-    start: i64,        // monotonic, microseconds
-    took: i64,         // microseconds, or -1 while it runs
-    failed: Gboolean,  // ended with an error (or the kernel stopped)
-}
 
 unsafe fn doc(t: *mut IpynbTab) -> *mut IpynbDoc {
     (*t).doc.get().cast()
@@ -66,10 +59,6 @@ unsafe fn kernel<'a>(t: *mut IpynbTab) -> Option<&'a IpynbKernel> {
 /// A kernel that runs (or starts)
 unsafe fn kernel_on(t: *mut IpynbTab) -> bool {
     kernel(t).is_some_and(|k| k.state() != KERNEL_OFF)
-}
-
-fn key_ptr(key: c_uint) -> *const c_void {
-    key as usize as *const c_void
 }
 
 /// g_strcmp0(s, literal) == 0
@@ -92,25 +81,16 @@ unsafe fn clear_string(s: &std::cell::Cell<*mut c_char>) {
 
 // --- Run times ---
 
-unsafe fn timing_of(t: *mut IpynbTab, key: c_uint) -> *mut IpynbTiming {
-    if (*t).timings.get().is_null() {
-        (*t).timings.set(gl::g_hash_table_new_full(None, None, None, Some(gl::g_free)));
-    }
-    gl::g_hash_table_lookup((*t).timings.get(), key_ptr(key)).cast()
+fn timing_of(t: &IpynbTab, key: c_uint) -> Option<IpynbTiming> {
+    t.timings.borrow().get(&key).copied()
 }
 
 unsafe extern "C" fn on_timing_tick(data: *mut c_void) -> Gboolean {
     let t = data as *mut IpynbTab;
     let mut any = false;
-    let mut it = MaybeUninit::<gl::GHashTableIter>::zeroed();
-    gl::g_hash_table_iter_init(it.as_mut_ptr(), (*t).timings.get());
-    let mut key: *mut c_void = null_mut();
-    let mut value: *mut c_void = null_mut();
-    while gl::g_hash_table_iter_next(it.as_mut_ptr(), &mut key, &mut value) != 0 {
-        if (*(value as *mut IpynbTiming)).took >= 0 {
-            continue;
-        }
-        let index = ipynb_doc_find_cell(doc(t), key as usize as c_uint);
+    let running: Vec<c_uint> = (*t).timings.borrow().iter().filter(|(_, v)| v.took < 0).map(|(k, _)| *k).collect();
+    for key in running {
+        let index = ipynb_doc_find_cell(doc(t), key);
         if index >= 0 {
             ipynb_tab_refresh_time(t, index as c_uint);
         }
@@ -124,14 +104,7 @@ unsafe extern "C" fn on_timing_tick(data: *mut c_void) -> Gboolean {
 
 /// The kernel starts running the cell with key (not when it is queued)
 unsafe fn timing_start(t: *mut IpynbTab, key: c_uint) {
-    let mut timing = timing_of(t, key);
-    if timing.is_null() {
-        timing = gl::g_malloc0(std::mem::size_of::<IpynbTiming>()).cast();
-        gl::g_hash_table_insert((*t).timings.get(), key_ptr(key) as *mut c_void, timing.cast());
-    }
-    (*timing).start = gl::g_get_monotonic_time();
-    (*timing).took = -1;
-    (*timing).failed = 0;
+    (*t).timings.borrow_mut().insert(key, IpynbTiming { start: gtk4::glib::monotonic_time(), took: -1, failed: false });
     if (*t).timing_source.get() == 0 {
         (*t).timing_source.set(gl::g_timeout_add(TIMING_TICK_MS, Some(on_timing_tick), t.cast()));
     }
@@ -141,16 +114,17 @@ unsafe fn timing_start(t: *mut IpynbTab, key: c_uint) {
 /// after an error: shown as not run), or NULL when the kernel stopped (an
 /// error): keeps the time it took
 unsafe fn timing_stop(t: *mut IpynbTab, key: c_uint, status: *const c_char) {
-    let timing = timing_of(t, key);
-    if timing.is_null() || (*timing).took >= 0 {
+    let mut timings = (*t).timings.borrow_mut();
+    let Some(timing) = timings.get_mut(&key) else { return };
+    if timing.took >= 0 {
         return;
     }
     if is(status, c"aborted") {
-        gl::g_hash_table_remove((*t).timings.get(), key_ptr(key));
+        timings.remove(&key);
         return;
     }
-    (*timing).took = gl::g_get_monotonic_time() - (*timing).start;
-    (*timing).failed = (!is(status, c"ok")) as Gboolean;
+    timing.took = gtk4::glib::monotonic_time() - timing.start;
+    timing.failed = !is(status, c"ok");
 }
 
 /// Where the code cell at index is in its last run since the tab opened,
@@ -160,23 +134,23 @@ unsafe fn timing_stop(t: *mut IpynbTab, key: c_uint, status: *const c_char) {
 /// `t` is a notebook tab, `text` a string location.
 pub unsafe extern "C" fn ipynb_run_state(t: *mut IpynbTab, index: c_uint, text: *mut *mut c_char) -> IpynbRunState {
     let key = ipynb_doc_cell_key(doc(t), index);
-    let timing = timing_of(t, key);
+    let timing = timing_of(&*t, key);
     *text = null_mut();
-    if timing.is_null() {
-        if gl::g_hash_table_contains((*t).running.get(), key_ptr(key)) == 0 {
+    let Some(timing) = timing else {
+        if !(*t).running.contains(key) {
             return IPYNB_RUN_NONE;
         }
         *text = gl::g_strdup(tr_static("waiting"));
         return IPYNB_RUN_WAITING;
-    }
-    let took = crate::glib::strdup(crate::core::run_time::format(if (*timing).took >= 0 {
-        (*timing).took
+    };
+    let took = crate::glib::strdup(crate::core::run_time::format(if timing.took >= 0 {
+        timing.took
     } else {
-        gl::g_get_monotonic_time() - (*timing).start
+        gtk4::glib::monotonic_time() - timing.start
     }).as_bytes());
-    let state = if (*timing).took < 0 {
+    let state = if timing.took < 0 {
         IPYNB_RUN_RUNNING
-    } else if (*timing).failed != 0 {
+    } else if timing.failed {
         IPYNB_RUN_ERROR
     } else {
         IPYNB_RUN_OK
@@ -253,23 +227,19 @@ unsafe fn update_kernel_label(t: *mut IpynbTab) {
 unsafe extern "C" fn on_refresh_idle(data: *mut c_void) -> Gboolean {
     let t = data as *mut IpynbTab;
     (*t).refresh_source.set(0);
-    let mut it = MaybeUninit::<gl::GHashTableIter>::zeroed();
-    gl::g_hash_table_iter_init(it.as_mut_ptr(), (*t).stale.get());
-    let mut key: *mut c_void = null_mut();
-    while gl::g_hash_table_iter_next(it.as_mut_ptr(), &mut key, null_mut()) != 0 {
-        let index = ipynb_doc_find_cell(doc(t), key as usize as c_uint);
+    for key in (*t).stale.take() {
+        let index = ipynb_doc_find_cell(doc(t), key);
         if index >= 0 {
             ipynb_tab_refresh_cell(t, index as c_uint);
         }
     }
-    gl::g_hash_table_remove_all((*t).stale.get());
     0
 }
 
 /// Show the cell with key again soon: outputs written in many pieces are
 /// drawn once per main loop turn
 unsafe fn queue_refresh(t: *mut IpynbTab, key: c_uint) {
-    gl::g_hash_table_add((*t).stale.get(), key_ptr(key) as *mut c_void);
+    (*t).stale.add(key);
     if (*t).refresh_source.get() == 0 {
         (*t).refresh_source.set(gl::g_idle_add(Some(on_refresh_idle), t.cast()));
     }
@@ -277,14 +247,10 @@ unsafe fn queue_refresh(t: *mut IpynbTab, key: c_uint) {
 
 /// No cell runs any more (the kernel stopped or restarted)
 unsafe fn forget_running(t: *mut IpynbTab) {
-    let mut it = MaybeUninit::<gl::GHashTableIter>::zeroed();
-    gl::g_hash_table_iter_init(it.as_mut_ptr(), (*t).running.get());
-    let mut key: *mut c_void = null_mut();
-    while gl::g_hash_table_iter_next(it.as_mut_ptr(), &mut key, null_mut()) != 0 {
-        timing_stop(t, key as usize as c_uint, null());
-        queue_refresh(t, key as usize as c_uint);
+    for key in (*t).running.take() {
+        timing_stop(t, key, null());
+        queue_refresh(t, key);
     }
-    gl::g_hash_table_remove_all((*t).running.get());
     (*t).clear_wait.set(0);
     gtk::gtk_widget_set_visible((*t).input_row.get(), 0);
 }
@@ -463,7 +429,7 @@ fn on_done(key: c_uint, status: *const c_char, data: *mut c_void) {
     // SAFETY: data is the tab of the kernel (callbacks()), alive while it is
     unsafe {
         let t = data as *mut IpynbTab;
-        gl::g_hash_table_remove((*t).running.get(), key_ptr(key));
+        (*t).running.remove(key);
         timing_stop(t, key, status);
         if (*t).clear_wait.get() == key {
             (*t).clear_wait.set(0);
@@ -1012,14 +978,12 @@ pub unsafe extern "C" fn ipynb_run_cell(t: *mut IpynbTab, index: c_uint) {
         return;
     }
     let key = ipynb_doc_cell_key(doc(t), index);
-    if gl::g_hash_table_contains((*t).running.get(), key_ptr(key)) != 0 || !ensure_kernel(t) {
+    if (*t).running.contains(key) || !ensure_kernel(t) {
         return;
     }
     ipynb_doc_clear_outputs(doc(t), index);
-    if !timing_of(t, key).is_null() {
-        gl::g_hash_table_remove((*t).timings.get(), key_ptr(key)); // until it starts
-    }
-    gl::g_hash_table_add((*t).running.get(), key_ptr(key) as *mut c_void);
+    (*t).timings.borrow_mut().remove(&key); // until it starts
+    (*t).running.add(key);
     ipynb_tab_refresh_cell(t, index);
     ipynb_tab_mark_changed(t);
     let source = ipynb_doc_cell_source(doc(t), index);
@@ -1124,7 +1088,6 @@ unsafe fn run_button(t: *mut IpynbTab, icon: &CStr, text: *const c_char, tooltip
 /// # Safety
 /// `t` is a notebook tab, `bar` a GtkBox.
 pub unsafe extern "C" fn ipynb_run_bar(t: *mut IpynbTab, bar: *mut Widget) -> *mut Widget {
-    (*t).stale.set(gl::g_hash_table_new(None, None));
     gtk::gtk_box_append(
         bar.cast(),
         run_button(t, c"go-next", tr_static("Run All"), tr_static("Run Every Code Cell"), on_run_all),
@@ -1200,12 +1163,7 @@ pub unsafe extern "C" fn ipynb_run_stop(t: *mut IpynbTab) {
         gl::g_source_remove((*t).timing_source.get());
         (*t).timing_source.set(0);
     }
-    gl::g_hash_table_remove_all((*t).running.get());
-    if !(*t).stale.get().is_null() {
-        gl::g_hash_table_remove_all((*t).stale.get());
-    }
-    if !(*t).timings.get().is_null() {
-        gl::g_hash_table_unref((*t).timings.get());
-        (*t).timings.set(null_mut());
-    }
+    (*t).running.clear();
+    (*t).stale.clear();
+    (*t).timings.borrow_mut().clear();
 }

@@ -10,7 +10,7 @@ use crate::jupyter::ipynb_tab_private::*;
 use gtk4::gio;
 use gtk4::glib::translate::{from_glib_borrow, Borrowed};
 use gtk4::prelude::*;
-use std::ffi::{c_uint, c_void};
+use std::ffi::c_uint;
 
 type Widget = gtk4::ffi::GtkWidget;
 type CellAction = unsafe extern "C" fn(*mut IpynbTab, c_uint);
@@ -190,7 +190,7 @@ fn on_split_cell(t: Tab, index: c_uint, view: &gtk4::TextView) {
         // Every part shows the same: the split ends the edit of a Markdown
         // cell (the parts inserted above are rendered, the cell kept is the
         // last)
-        gtk4::glib::ffi::g_hash_table_remove((*t).editing.get(), doc.cell_key(index) as usize as *const c_void);
+        (*t).editing.remove(doc.cell_key(index));
         let index = doc.split_cell(index, &parts);
         ipynb_tab_mark_changed(t);
         ipynb_tab_queue_rebuild(t, index);

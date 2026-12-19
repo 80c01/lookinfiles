@@ -354,12 +354,6 @@ pub(crate) unsafe fn tab_free(t: *mut IpynbTab) {
     ipynb_select_drop_deleted(t);
     gl::g_ptr_array_unref((*t).deleted.get().cast());
     ipynb_doc_free(doc(t));
-    gl::g_ptr_array_unref((*t).views.get().cast());
-    gl::g_hash_table_unref((*t).running.get());
-    gl::g_hash_table_unref((*t).editing.get());
-    if !(*t).stale.get().is_null() {
-        gl::g_hash_table_unref((*t).stale.get());
-    }
     for s in [(*t).path.get(), (*t).name.get(), (*t).dir.get(), (*t).kernel_host.get(), (*t).kernel_python.get(), (*t).kernel_env.get(), (*t).kernel_error.get(),
               (*t).kernel_details.get()] {
         gl::g_free(s.cast());
@@ -407,10 +401,7 @@ unsafe fn tab_new(app: *mut AppData, name: *const c_char, path: *const c_char, d
     (*t).name.set(gl::g_strdup(name));
     (*t).dir.set(if !path.is_null() { gl::g_path_get_dirname(path) } else { gl::g_strdup(dir) });
     (*t).doc.set(d.cast());
-    (*t).views.set(gl::g_ptr_array_new().cast());
     (*t).deleted.set(gl::g_ptr_array_new().cast());
-    (*t).running.set(gl::g_hash_table_new(None, None));
-    (*t).editing.set(gl::g_hash_table_new(None, None));
 
     let weak = std::rc::Rc::downgrade(&tab);
     let root = ipynb_page_new_floating(tab); // owns the tab from now on

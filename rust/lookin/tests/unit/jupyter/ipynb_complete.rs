@@ -62,8 +62,8 @@ fn kernel_free(k: *mut std::ffi::c_void) {
 
 unsafe fn view_of(t: *mut IpynbTab, i: c_uint) -> *mut g::GtkWidget {
     unsafe {
-        assert!(i < (*(*t).views.get()).len);
-        *(*(*t).views.get()).pdata.add(i as usize) as *mut g::GtkWidget
+        assert!(i < (*t).views.len());
+        (*t).views.raw(i as usize)
     }
 }
 

@@ -44,8 +44,8 @@ fn assert_calls(expected: &str) {
 
 unsafe fn view_of(t: *mut IpynbTab, i: c_uint) -> *mut g::GtkWidget {
     unsafe {
-        assert!(i < (*(*t).views.get()).len);
-        *(*(*t).views.get()).pdata.add(i as usize) as *mut g::GtkWidget
+        assert!(i < (*t).views.len());
+        (*t).views.raw(i as usize)
     }
 }
 
@@ -56,7 +56,7 @@ unsafe fn head_of(t: *mut IpynbTab, i: c_uint) -> *mut g::GtkWidget {
 /// The cells made again (support/ipynb_test_tab.rs): their menu and extra menu
 unsafe fn attach_menus(t: *mut IpynbTab) {
     unsafe {
-        for i in 0..(*(*t).views.get()).len {
+        for i in 0..(*t).views.len() {
             ipynb_menu_attach(t, i, head_of(t, i));
             ipynb_menu_add_text(t, i, view_of(t, i));
         }
@@ -229,11 +229,11 @@ fn cell_menu() {
         assert!(k.start(&[b"sh", b"-c", b"cat > /dev/null"], None, b"", tmp.to_str().unwrap().as_bytes()).is_ok());
         (*t).kernel.set(Box::into_raw(Box::new(k)).cast());
         choose(t, 3, "Run Cell");
-        assert_eq!(gl::g_hash_table_size((*t).running.get().cast()), 1);
-        assert!(gl::g_hash_table_contains((*t).running.get().cast(), key(t, 3)) != 0);
+        assert_eq!((*t).running.len() as u32, 1);
+        assert!((*t).running.contains(key(t, 3) as usize as u32));
         choose(t, 0, "Run This Cell and the Ones Below");
-        assert_eq!(gl::g_hash_table_size((*t).running.get().cast()), 2);
-        assert!(gl::g_hash_table_contains((*t).running.get().cast(), key(t, 1)) != 0);
+        assert_eq!((*t).running.len() as u32, 2);
+        assert!((*t).running.contains(key(t, 1) as usize as u32));
         ipynb_run_stop(t);
         take_calls(); // the cells marked changed
         // The commands of ipynb_select.rs on the cell clicked
@@ -330,12 +330,12 @@ fn split() {
         assert_calls("status(Modified,0) rebuild(4)");
         assert!((*t).dirty.get() != 0);
         // A Markdown cell being edited: no longer once split
-        gl::g_hash_table_add((*t).editing.get().cast(), key(t, 0));
+        (*t).editing.add(key(t, 0) as usize as u32);
         let view = view_of(t, 0);
         place_cursor(view, Some(8));
         split_at(view);
-        assert_eq!(gl::g_hash_table_contains((*t).editing.get().cast(), key(t, 1)), 0);
-        assert_eq!(gl::g_hash_table_size((*t).editing.get().cast()), 0);
+        assert_eq!((*t).editing.contains(key(t, 1) as usize as u32), false);
+        assert_eq!((*t).editing.len() as u32, 0);
         assert_calls("status(Modified,0) rebuild(1)");
         // At the very start: nothing to split
         let view = view_of(t, 2);

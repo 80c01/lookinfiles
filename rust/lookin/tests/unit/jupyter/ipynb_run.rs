@@ -120,7 +120,7 @@ unsafe fn teardown(t: *mut IpynbTab, win: *mut g::GtkWidget) {
         ipynb_run_stop(t);
         assert!((*t).kernel.get().is_null());
         assert_eq!((*t).timing_source.get(), 0);
-        assert_eq!(gl::g_hash_table_size((*t).running.get().cast()), 0);
+        assert_eq!((*t).running.len() as u32, 0);
         if (*t).save_source.get() != 0 {
             gl::g_source_remove((*t).save_source.replace(0));
         }
@@ -141,7 +141,7 @@ fn iterate_blocking() {
 unsafe fn wait_idle(t: *mut IpynbTab) {
     let end = Instant::now() + Duration::from_secs(10);
     unsafe {
-        while (gl::g_hash_table_size((*t).running.get().cast()) > 0 || (*t).kernel.get().is_null() || (*(*t).kernel.get().cast::<IpynbKernel>()).state() != IPYNB_KERNEL_IDLE)
+        while ((*t).running.len() as u32 > 0 || (*t).kernel.get().is_null() || (*(*t).kernel.get().cast::<IpynbKernel>()).state() != IPYNB_KERNEL_IDLE)
             && Instant::now() < end
         {
             iterate_blocking();
@@ -221,7 +221,7 @@ fn run() {
         // A Markdown cell is not sent; out of range: nothing
         ipynb_run_cell(t, 2);
         ipynb_run_cell(t, 9);
-        assert_eq!(gl::g_hash_table_size((*t).running.get().cast()), 0);
+        assert_eq!((*t).running.len() as u32, 0);
         assert_eq!(state_of(t, 2, None), IPYNB_RUN_NONE);
 
         // A line asked: the input row, then Enter sends it
@@ -271,7 +271,7 @@ fn run_from() {
         ipynb_doc_set_source((*t).doc.get().cast(), 0, c"slow".as_ptr());
         ipynb_run_cell(t, 0);
         spin(300);
-        assert_eq!(gl::g_hash_table_size((*t).running.get().cast()), 1);
+        assert_eq!((*t).running.len() as u32, 1);
         assert_eq!(label((*t).kernel_state.get()), Some("Kernel busy (x/.venv)"));
         assert!(sensitive((*t).interrupt_button.get()));
         go::g_signal_emit_by_name((*t).interrupt_button.get().cast(), c"clicked".as_ptr());
@@ -281,7 +281,7 @@ fn run_from() {
         spin(300);
         ipynb_run_stop(t);
         assert!((*t).kernel.get().is_null());
-        assert_eq!(gl::g_hash_table_size((*t).running.get().cast()), 0);
+        assert_eq!((*t).running.len() as u32, 0);
         assert_eq!(state_of(t, 0, None), IPYNB_RUN_NONE);
         teardown(t, win);
     }
@@ -334,7 +334,7 @@ fn kernels() {
         ipynb_run_cell(t, 0);
         setenv("PATH", &path);
         assert!((*t).kernel.get().is_null());
-        assert_eq!(gl::g_hash_table_size((*t).running.get().cast()), 0);
+        assert_eq!((*t).running.len() as u32, 0);
         assert!(g::gtk_widget_has_css_class((*t).kernel_state.get(), c"ipynb-error".as_ptr()) != 0);
         assert_eq!(label((*t).kernel_state.get()), Some("Running cells needs Python 3"));
         assert!(!sensitive((*t).restart_button.get()));
