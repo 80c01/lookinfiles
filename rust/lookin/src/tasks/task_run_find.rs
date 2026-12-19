@@ -3,162 +3,144 @@
 
 use super::*;
 
+/// What a search for the project's tasks found
+#[derive(Default)]
+struct Found {
+    /// the main document of the .tex file searched from, or None
+    tex_root: Option<Vec<u8>>,
+    /// the LaTeX tasks among tasks (first)
+    n_latex: usize,
+    /// the project's folder, or None
+    project: Option<Vec<u8>>,
+    tasks: Vec<TaskDef>,
+    /// what is wrong with its tasks file
+    problem: Option<Vec<u8>>,
+}
+
+/// A search for the project's tasks
 struct FindJob {
-    app: *mut AppData,
-    cancellable: *mut gio::GCancellable,
     /// the folder searched from
-    start: *mut c_char,
-    /// the .tex file of the focused tab, or NULL
-    start_file: *mut c_char,
+    start: Vec<u8>,
+    /// the .tex file of the focused tab, or None
+    start_file: Option<Vec<u8>>,
     /// Shift+F7: ask which task
     choose: bool,
     /// start_file was saved: compile it, quietly
     quiet: bool,
-    /// found: the main document of start_file, or NULL
-    tex_root: *mut c_char,
-    /// the LaTeX tasks among tasks (first)
-    n_latex: c_uint,
-    /// found: the project's folder, or NULL
-    project: *mut c_char,
-    tasks: Vec<TaskDef>,
-    /// what is wrong with its tasks file
-    problem: Option<std::ffi::CString>,
 }
 
-unsafe extern "C" fn find_job_free(data: *mut c_void) {
-    let mut job = Box::from_raw(data as *mut FindJob);
-    clear_object(&mut job.cancellable);
-    gffi::g_free(job.start.cast());
-    gffi::g_free(job.start_file.cast());
-    gffi::g_free(job.tex_root.cast());
-    gffi::g_free(job.project.cast());
+/// g_ascii_strtoll() in base 10 of text, 0 when it holds no number
+fn leading_number(text: &[u8]) -> i64 {
+    let start = text.iter().position(|c| !matches!(*c, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')).unwrap_or(text.len());
+    let text = &text[start..];
+    let (negative, digits) = match text.first() {
+        Some(b'-') => (true, &text[1..]),
+        Some(b'+') => (false, &text[1..]),
+        _ => (false, text),
+    };
+    let n = digits.iter().take_while(|c| c.is_ascii_digit())
+        .fold(0i64, |n, &c| n.saturating_mul(10).saturating_add((c - b'0') as i64));
+    if negative { -n } else { n }
 }
 
 /// The processors of the remote machine of dir, 0 for this computer's (or
 /// when the machine does not say)
-unsafe fn remote_processors(dir: *const c_char) -> c_uint {
-    if !vfs_is_remote(crate::glib::cstr(dir).unwrap_or_default()) {
+fn remote_processors(dir: &[u8]) -> c_uint {
+    if !vfs_is_remote(dir) {
         return 0;
     }
-    let mut status: c_int = 0;
-    let mut out: *mut c_void = null_mut();
-    let mut n = 0;
-    if vfs_exec(dir, c"nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null".as_ptr(), null_mut(),
-                null_mut(), &mut status, &mut out, null_mut())
-        != 0
-        && status == 0
-    {
-        let mut len: usize = 0;
-        let data = gffi::g_bytes_get_data(out.cast(), &mut len);
-        let text = gffi::g_strndup(data.cast(), len);
-        let v = gffi::g_ascii_strtoll(text, null_mut(), 10);
-        n = if v > 0 && v < 4096 { v as c_uint } else { 0 };
-        gffi::g_free(text.cast());
+    match vfs_exec_bytes(dir, b"nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null", None, None) {
+        Ok((out, 0)) => {
+            let v = out.map_or(0, |out| leading_number(&out));
+            if v > 0 && v < 4096 { v as c_uint } else { 0 }
+        }
+        _ => 0,
     }
-    if !out.is_null() {
-        gffi::g_bytes_unref(out.cast());
-    }
-    n
 }
 
-unsafe extern "C" fn find_thread(task: *mut gio::GTask, _source: *mut gobject::GObject, data: *mut c_void,
-                                 _cancellable: *mut gio::GCancellable) {
-    let job = &mut *(data as *mut FindJob);
+/// The search, on a worker thread
+fn find_thread(job: &FindJob) -> Found {
+    let mut found = Found::default();
     // A .tex file: the tasks of its document first
-    job.tex_root = if job.start_file.is_null() { null_mut() } else { task_latex_root(CStr::from_ptr(job.start_file).to_bytes()).map_or(null_mut(), |r| crate::glib::strdup(&r)) };
-    let latex = task_latex_tasks((!job.tex_root.is_null()).then(|| CStr::from_ptr(job.tex_root)));
+    found.tex_root = job.start_file.as_deref().and_then(task_latex_root);
+    let root = found.tex_root.as_deref().map(cstring);
+    let latex = task_latex_tasks(root.as_deref());
     if !job.quiet {
-        if let Some(project) = task_detect_project_dir(CStr::from_ptr(job.start).to_bytes()) {
-            job.project = crate::glib::strdup(&project);
-            let (tasks, problem) = task_detect(&project, remote_processors(job.project));
-            job.tasks = tasks;
-            job.problem = problem.map(|p| crate::glib::cstring(&p));
+        if let Some(project) = task_detect_project_dir(&job.start) {
+            let (tasks, problem) = task_detect(&project, remote_processors(&project));
+            found.project = Some(project);
+            found.tasks = tasks;
+            found.problem = problem;
         }
     }
     if !latex.is_empty() {
-        if job.project.is_null() {
-            job.project = gffi::g_path_get_dirname(job.tex_root);
+        if found.project.is_none() {
+            found.project = found.tex_root.as_deref().map(dirname);
         }
-        job.n_latex = latex.len() as c_uint;
-        job.tasks.splice(0..0, latex);
+        found.n_latex = latex.len();
+        found.tasks.splice(0..0, latex);
     }
-    gio::g_task_return_boolean(task, 1);
+    found
 }
 
-unsafe extern "C" fn on_found(_source: *mut gobject::GObject, result: *mut gio::GAsyncResult, _data: *mut c_void) {
-    let job = gio::g_task_get_task_data(result.cast()) as *mut FindJob;
-    if gio::g_cancellable_is_cancelled((*job).cancellable) != 0 {
-        return; // another search, or at exit
-    }
-    found(&mut *job);
-    // No run started for the one waiting (task_run_build_then()): no task
-    if !(*job).choose && !(*job).quiet {
-        tell_pending((*job).app, TASK_RUN_NO_TASK);
-    }
-}
-
-unsafe fn found(job: &mut FindJob) {
-    let app = job.app;
-    let st = run_state(app);
-    clear_object(&mut (*st).finding);
-    let tasks: &[TaskDef] = &job.tasks;
-    if !job.start_file.is_null() && job.n_latex == 0 && (job.quiet || tasks.is_empty()) {
-        if job.tex_root.is_null() {
-            let name = gffi::g_path_get_basename(job.start_file);
-            let msg = gffi::g_strdup_printf(
-                tr("%s: no main document found (add a “%% !TEX root = main.tex” line)").as_ptr(), name);
-            notice(app, msg);
-            gffi::g_free(msg.cast());
-            gffi::g_free(name.cast());
-        } else if !(*st).told_no_tex || !job.quiet {
-            (*st).told_no_tex = true;
-            notice(app, tr("No LaTeX compiler found: install latexmk (TeX Live) or Tectonic (the Diagnostics tab of the + menu gives the command)").as_ptr());
+fn found(app: *mut AppData, job: &FindJob, f: Found) {
+    run_state(app).borrow_mut().finding = None;
+    let tasks: &[TaskDef] = &f.tasks;
+    if let Some(start_file) = job.start_file.as_deref().filter(|_| f.n_latex == 0 && (job.quiet || tasks.is_empty())) {
+        if f.tex_root.is_none() {
+            notice(app, &printf_s(&tr("%s: no main document found (add a “%% !TEX root = main.tex” line)"),
+                                  basename(start_file)));
+        } else {
+            let tell = {
+                let mut st = run_state(app).borrow_mut();
+                let tell = !st.told_no_tex || !job.quiet;
+                st.told_no_tex |= tell;
+                tell
+            };
+            if tell {
+                notice(app, tr("No LaTeX compiler found: install latexmk (TeX Live) or Tectonic (the Diagnostics tab of the + menu gives the command)").to_bytes());
+            }
         }
         return;
     }
+    let project = f.project.clone().unwrap_or_default();
     if job.quiet {
         // A save compiles the document: the LaTeX task chosen in the project,
         // else its first; never in place of another task running
-        let cur = (*st).current;
-        if !cur.is_null() && (*cur).def.tex_root.is_none() {
-            let msg = gffi::g_strdup_printf(tr("%s is running: the document is compiled with F7 once it ends").as_ptr(),
-                                            (*cur).def.label.as_ptr());
-            notice(app, msg);
-            gffi::g_free(msg.cast());
+        let running = run_state(app).borrow().current.as_ref().filter(|c| c.def.tex_root.is_none())
+            .map(|c| c.def.label.to_bytes().to_vec());
+        if let Some(label) = running {
+            notice(app, &printf_s(&tr("%s is running: the document is compiled with F7 once it ends"), &label));
             return;
         }
-        let chosen = (*st).chosen.get(CStr::from_ptr(job.project).to_bytes()).cloned();
+        let chosen = run_state(app).borrow().chosen.get(&project).cloned();
         let mut def = &tasks[0];
         if chosen.is_some() {
-            for t in &tasks[..job.n_latex as usize] {
+            for t in &tasks[..f.n_latex] {
                 if t.tex_root.is_some() && task_def_equal(Some(t), chosen.as_ref()) {
                     def = t;
                 }
             }
         }
-        start_run(app, def, job.project, true);
+        start_run(app, def, &project, true);
         return;
     }
-    if let Some(problem) = &job.problem {
+    if let Some(problem) = &f.problem {
         // Said, and the other tasks still offered
-        let msg = gffi::g_strdup_printf(tr("Tasks file left out: %s").as_ptr(), problem.as_ptr());
-        notice(app, msg);
-        gffi::g_free(msg.cast());
+        notice(app, &printf_s(&tr("Tasks file left out: %s"), problem));
         if tasks.is_empty() {
             return;
         }
     }
-    if job.project.is_null() || tasks.is_empty() {
-        let msg = gffi::g_strdup_printf(
-            tr("No build file in %s or above (Makefile, Cargo.toml, package.json, go.mod…)").as_ptr(), job.start);
-        notice(app, msg);
-        gffi::g_free(msg.cast());
+    if f.project.is_none() || tasks.is_empty() {
+        notice(app, &printf_s(&tr("No build file in %s or above (Makefile, Cargo.toml, package.json, go.mod…)"),
+                              &job.start));
         return;
     }
-    let chosen = (*st).chosen.get(CStr::from_ptr(job.project).to_bytes()).cloned();
+    let chosen = run_state(app).borrow().chosen.get(&project).cloned();
     if job.choose {
-        let run = |app: *mut AppData, def: &TaskDef, project: &CStr| run_chosen(app, def, project.as_ptr());
-        task_picker_show(app, CStr::from_ptr(job.project), tasks, chosen.as_ref(), run);
+        let run = |app: *mut AppData, def: &TaskDef, project: &CStr| run_chosen(app, def, project.to_bytes());
+        task_picker_show(app, &cstring(&project), tasks, chosen.as_ref(), run);
         return;
     }
     // The task chosen last in this project when it is still there, else the
@@ -172,66 +154,69 @@ unsafe fn found(job: &mut FindJob) {
             }
         }
     }
-    start_run(app, def, job.project, false);
+    start_run(app, def, &project, false);
 }
 
 /// The folder whose project F7 builds: the focused editor tab's file's, else
-/// the explorer's; *tex: the tab's file when it is a .tex file
-unsafe fn start_dir(app: *mut AppData, tex: &mut *mut c_char) -> *mut c_char {
-    *tex = null_mut();
-    let mut info: FocusInfo = std::mem::zeroed();
-    focus_route_get(app, &mut info);
-    if info.area == FOCUS_AREA_EDITOR && !info.tab.is_null() && !(*info.tab).path.is_null()
-       && (*info.tab).is_buffer == 0
-    {
-        let path = (*info.tab).path;
-        if gffi::g_str_has_suffix(path, c".tex".as_ptr()) != 0 {
-            *tex = gffi::g_strdup(path);
+/// the explorer's; and the tab's file when it is a .tex file
+fn start_dir(app: *mut AppData) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
+    // SAFETY: the application's data; the focused tab one of its tabs
+    unsafe {
+        let mut info: FocusInfo = std::mem::zeroed();
+        focus_route_get(app, &mut info);
+        if info.area == FOCUS_AREA_EDITOR && !info.tab.is_null() && (*info.tab).is_buffer == 0 {
+            if let Some(path) = cstr((*info.tab).path) {
+                let tex = path.ends_with(b".tex").then(|| path.to_vec());
+                return (Some(dirname(path)), tex);
+            }
         }
-        return gffi::g_path_get_dirname(path);
+        (cstr((*app).base_dir).map(<[u8]>::to_vec), None)
     }
-    gffi::g_strdup((*app).base_dir)
 }
 
-/// Find the tasks from the folder start (taken) and the .tex file tex
-/// (taken, may be NULL), then run one or (choose) ask which
-unsafe fn find_tasks_from(app: *mut AppData, start: *mut c_char, tex: *mut c_char, choose: bool, quiet: bool) {
-    let st = run_state(app);
-    if start.is_null() {
-        gffi::g_free(tex.cast());
-        return;
+/// Find the tasks from the folder start and the .tex file tex (may be
+/// None), then run one or (choose) ask which
+fn find_tasks_from(app: *mut AppData, start: Option<Vec<u8>>, tex: Option<Vec<u8>>, choose: bool, quiet: bool) {
+    let Some(start) = start else { return };
+    let older = run_state(app).borrow_mut().finding.take();
+    if let Some(older) = older {
+        older.cancel();
     }
-    if !(*st).finding.is_null() {
-        gio::g_cancellable_cancel((*st).finding);
-        clear_object(&mut (*st).finding);
-    }
-    let cancellable = gio::g_cancellable_new();
-    let job = Box::into_raw(Box::new(FindJob { app, cancellable, start, start_file: tex, choose, quiet,
-                                               tex_root: null_mut(), n_latex: 0, project: null_mut(),
-                                               tasks: Vec::new(), problem: None }));
-    (*st).finding = gobject::g_object_ref(cancellable.cast()).cast();
-    let task = gio::g_task_new(null_mut(), cancellable, Some(on_found), null_mut());
-    gio::g_task_set_task_data(task, job.cast(), Some(find_job_free));
-    gio::g_task_run_in_thread(task, Some(find_thread));
-    gobject::g_object_unref(task.cast());
+    let cancellable = gio::Cancellable::new();
+    run_state(app).borrow_mut().finding = Some(cancellable.clone());
+    let job = std::sync::Arc::new(FindJob { start, start_file: tex, choose, quiet });
+    let worker_job = job.clone();
+    let handle = gio::spawn_blocking(move || find_thread(&worker_job));
+    glib::MainContext::default().spawn_local(async move {
+        let result = handle.await;
+        if cancellable.is_cancelled() {
+            return; // another search, or at exit
+        }
+        if let Ok(f) = result {
+            found(app, &job, f);
+        }
+        // No run started for the one waiting (task_run_build_then()): no task
+        if !job.choose && !job.quiet {
+            tell_pending(app, TASK_RUN_NO_TASK);
+        }
+    });
 }
 
-unsafe fn find_tasks(app: *mut AppData, choose: bool) {
-    let mut tex = null_mut();
-    let start = start_dir(app, &mut tex);
+fn find_tasks(app: *mut AppData, choose: bool) {
+    let (start, tex) = start_dir(app);
     find_tasks_from(app, start, tex, choose, false);
 }
 
 /// The header's Run Again button: the task run last, wherever it was
 unsafe extern "C" fn run_last(app: *mut AppData) {
-    let st = run_state(app);
-    let Some(def) = (*st).last.clone() else {
-        find_tasks(app, false);
-        return;
+    let (last, project) = {
+        let st = run_state(app).borrow();
+        (st.last.clone(), st.last_project.clone().unwrap_or_default())
     };
-    let project = gffi::g_strdup((*st).last_project);
-    start_run(app, &def, project, false);
-    gffi::g_free(project.cast());
+    match last {
+        Some(def) => start_run(app, &def, &project, false),
+        None => find_tasks(app, false),
+    }
 }
 
 unsafe extern "C" fn stop_action(app: *mut AppData) {
@@ -243,9 +228,18 @@ fn ensure_actions() {
 }
 
 /// The focus is in the Build page
-unsafe fn in_build_page(app: *mut AppData) -> bool {
-    let focus = if (*app).window.is_null() { null_mut() } else { gtk::gtk_window_get_focus((*app).window.cast()) };
-    !(*app).build_page.is_null() && !focus.is_null() && gtk::gtk_widget_is_ancestor(focus, (*app).build_page) != 0
+fn in_build_page(app: *mut AppData) -> bool {
+    // SAFETY: the application's data, its widgets NULL or live
+    let (window, page) = unsafe { ((*app).window, (*app).build_page) };
+    if window.is_null() || page.is_null() {
+        return false;
+    }
+    // SAFETY: live widgets of the application (plain references)
+    let (window, page): (Widget, Widget) = unsafe {
+        (glib::translate::from_glib_none(window.cast::<gtk4::ffi::GtkWidget>()), glib::translate::from_glib_none(page))
+    };
+    let focus = window.downcast_ref::<gtk4::Window>().and_then(GtkWindowExt::focus);
+    focus.is_some_and(|f| f.is_ancestor(&page))
 }
 
 /// F7: run the task chosen last in the current project, or its default one
@@ -269,17 +263,20 @@ pub unsafe extern "C" fn task_run_again(app: *mut AppData) {
 /// main loop
 ///
 /// # Safety
-/// `app` is NULL or the application's data.
+/// `app` is NULL or the application's data; `done` takes data.
 pub unsafe extern "C" fn task_run_build_then(app: *mut AppData, done: TaskRunDoneFunc, data: *mut c_void) {
     if app.is_null() {
         return;
     }
     ensure_actions();
-    let st = run_state(app);
     tell_pending(app, TASK_RUN_FAILED); // an older wait, replaced
-    (*st).then = done;
-    (*st).then_data = data;
-    if in_build_page(app) && (*st).last.is_some() {
+    let has_last = {
+        let mut st = run_state(app).borrow_mut();
+        st.then = done;
+        st.then_data = data;
+        st.last.is_some()
+    };
+    if in_build_page(app) && has_last {
         run_last(app);
         return;
     }
@@ -296,8 +293,8 @@ pub unsafe extern "C" fn task_run_latex_saved(app: *mut AppData) {
         return;
     }
     ensure_actions();
-    let path = std::mem::replace(&mut (*app).latex_saved_path, null_mut());
-    find_tasks_from(app, gffi::g_path_get_dirname(path), path, false, true);
+    let Some(path) = crate::glib::take(std::mem::replace(&mut (*app).latex_saved_path, null_mut())) else { return };
+    find_tasks_from(app, Some(dirname(&path)), Some(path), false, true);
 }
 
 /// Shift+F7: choose the task to run among the project's
@@ -318,17 +315,18 @@ pub unsafe extern "C" fn task_run_choose(app: *mut AppData) {
 /// `app` is NULL or the application's data.
 #[no_mangle]
 pub unsafe extern "C" fn task_run_free(app: *mut AppData) {
-    if app.is_null() || (*app).task_run.is_null() {
+    if !has_state(app) {
         return;
     }
-    let st: *mut TaskRun = (*app).task_run.cast();
-    if !(*st).finding.is_null() {
-        gio::g_cancellable_cancel((*st).finding);
-        gobject::g_object_unref((*st).finding.cast());
+    let finding = {
+        let mut st = run_state(app).borrow_mut();
+        st.then = None; // at exit: nobody waits any more
+        st.finding.take()
+    };
+    if let Some(finding) = finding {
+        finding.cancel();
     }
-    (*st).then = None; // at exit: nobody waits any more
     drop_current(app, true);
-    let st = Box::from_raw(st);
-    gffi::g_free(st.last_project.cast());
+    drop(Box::from_raw((*app).task_run.cast::<RefCell<TaskRun>>()));
     (*app).task_run = null_mut();
 }
