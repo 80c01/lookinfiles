@@ -206,7 +206,7 @@ fn build() {
         assert!(!(*t).mode_state.is_null());
         assert!(g::gtk_widget_get_parent((*st(t)).np_box) == (*t).container);
         assert_ne!(g::gtk_widget_get_visible((*st(t)).np_box), 0);
-        assert!(!glib::gobject_ffi::g_object_get_data(b.cast(), c"editor-fold".as_ptr()).is_null()); // folding attached
+        assert!(lookin::editor::editor_fold::editor_fold_attached(&gtk4::glib::translate::from_glib_none::<_, gtk4::TextBuffer>(b))); // folding attached
         assert!((*t).buffer == b);
         let view: *mut g::GtkTextView = (*t).view.cast();
         assert!(g::gtk_text_view_get_buffer(view) == b);

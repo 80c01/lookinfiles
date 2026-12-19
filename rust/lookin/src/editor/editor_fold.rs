@@ -140,6 +140,11 @@ fn folds_of_buffer(buffer: &TextBuffer) -> Option<F> {
     rust_data::<_, Folds>(buffer, FOLD_KEY)
 }
 
+/// Whether folding is attached to this buffer (editor_fold_attach())
+pub fn editor_fold_attached(buffer: &TextBuffer) -> bool {
+    folds_of_buffer(buffer).is_some()
+}
+
 /// The folds of the job's buffer while the job is the last reading
 fn job_folds(buffer: &glib::WeakRef<TextBuffer>, serial: c_uint) -> Option<F> {
     folds_of_buffer(&buffer.upgrade()?).filter(|f| f.serial.get() == serial)
