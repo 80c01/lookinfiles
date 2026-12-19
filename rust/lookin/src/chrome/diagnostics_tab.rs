@@ -23,7 +23,7 @@ use crate::git::git_tab::git_tab_page;
 #[cfg(have_vte)]
 use crate::terminal::terminal::terminal_open_typed;
 use crate::theme::icons::{icon_button_new, icon_image_new, icon_label_new};
-use crate::theme::theme::theme_add_css;
+use crate::theme::theme::theme_add_css_str;
 use crate::widgets::focus_route::{focus_route_return, focus_route_return_target};
 use gtk4::ffi as gtk;
 use gtk4::gdk::ffi as gdk;
@@ -195,8 +195,7 @@ unsafe fn ensure_css() {
     if DONE.swap(true, std::sync::atomic::Ordering::SeqCst) {
         return;
     }
-    theme_add_css(
-        c".diagnostics { background-color: @bg_view; }\
+    theme_add_css_str(c".diagnostics { background-color: @bg_view; }\
 .diagnostics .diag-header { padding: 4px 10px; color: @fg; }\
 .diagnostics .diag-info { color: @fg_subtle; font-size: @size_small; }\
 .diagnostics .diag-section { color: @fg_strong; font-weight: bold; padding: 10px 2px 2px 2px; }\
@@ -206,9 +205,7 @@ unsafe fn ensure_css() {
 .diagnostics .diag-ok { color: @success; }\
 .diagnostics .diag-missing { color: @warning; }\
 .diagnostics listview { background: none; }\
-.diagnostics listview row { padding: 3px 10px; }"
-            .as_ptr(),
-    );
+.diagnostics listview row { padding: 3px 10px; }");
 }
 
 unsafe fn tab_state(app: *mut AppData) -> *mut DiagTab {

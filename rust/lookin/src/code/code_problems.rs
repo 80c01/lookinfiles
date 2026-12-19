@@ -20,7 +20,7 @@ use crate::glib::Arg;
 use crate::theme::icons::{file_type_image, file_type_image_update, icon_button, icon_label};
 use crate::gettext::tr_static_cstr;
 use crate::theme::palette::{palette_color, PAL_ERROR, PAL_FG_MUTED, PAL_FG_SUBTLE, PAL_LINK, PAL_WARNING};
-use crate::theme::theme::theme_add_css;
+use crate::theme::theme::theme_add_css_str;
 use crate::widgets::focus_route::{self, focus_route_return, focus_route_return_target};
 use gtk4::ffi as gtk;
 use gtk4::gdk;
@@ -408,9 +408,7 @@ fn ensure_css() {
     if CSS_DONE.with(|d| d.replace(true)) {
         return;
     }
-    // SAFETY: a C string
-    unsafe {
-        theme_add_css(c".code-problems { background-color: @bg_view; }
+    theme_add_css_str(c".code-problems { background-color: @bg_view; }
 .code-problems listview { background-color: @bg_view; }
 .code-problems-bar {
   background-color: @bg_bar;
@@ -420,8 +418,7 @@ fn ensure_css() {
 .code-problems-bar label {
   font-size: @size_bar;
 }
-".as_ptr());
-    }
+");
 }
 
 /// Put the page in app->notebook, after the Git, References and Search

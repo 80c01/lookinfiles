@@ -14,7 +14,7 @@ use crate::code::lsp_protocol::LspCompletionList;
 use crate::core::app_types::{AppData, EditorTab};
 use crate::glib as g;
 use crate::theme::palette::{palette_color, PAL_FG_SUBTLE};
-use crate::theme::theme::theme_add_css;
+use crate::theme::theme::theme_add_css_str;
 use gtk4::gdk;
 use gtk4::gdk::ffi as gdkffi;
 use gtk4::gio;
@@ -184,7 +184,7 @@ fn ensure_css() {
 }
 ";
     // SAFETY: a C string
-    unsafe { theme_add_css(CSS.as_ptr()) };
+    theme_add_css_str(CSS);
 }
 
 /// The word before the cursor: its line, its start and the cursor (byte

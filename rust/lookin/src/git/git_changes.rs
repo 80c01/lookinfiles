@@ -32,7 +32,7 @@ use crate::theme::text_style::{view_monospace, view_text_padding, viewer_backgro
 use crate::widgets::dialog::AppDialog;
 use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 use crate::widgets::focus_route;
-use crate::widgets::panels::{nav_style, paned_use_thin_handle, NAV_STYLE_EMACS, NAV_STYLE_VIM};
+use crate::widgets::panels::{nav_style, use_thin_handle, NAV_STYLE_EMACS, NAV_STYLE_VIM};
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib, graphene, pango};
 use std::cell::{Ref, RefCell};
@@ -995,8 +995,7 @@ pub fn git_changes_new(app: *mut AppData, counted: impl Fn(u32) + 'static) -> Gi
     detail_box.append(&detail_scroll);
 
     let paned = gtk4::Paned::new(gtk4::Orientation::Vertical);
-    // SAFETY: a live widget
-    unsafe { paned_use_thin_handle(paned.upcast_ref::<gtk4::Widget>().as_ptr()) };
+    use_thin_handle(&paned);
     paned.set_hexpand(true);
     paned.set_vexpand(true);
     paned.set_start_child(Some(&list_box));

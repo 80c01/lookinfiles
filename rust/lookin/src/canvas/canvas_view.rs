@@ -26,7 +26,6 @@ use crate::canvas::canvas_text::{canvas_text_apply_preset, canvas_text_indent, c
                                  canvas_text_toggle_checkbox, canvas_text_toggle_style};
 use crate::canvas::canvas_toolbar::canvas_tool_draws;
 use crate::canvas::canvas_viewport::CanvasViewport;
-use crate::core::app_events::app_notice;
 use crate::core::app_types::{AppData, VirtualLayout};
 use crate::editor::editor_notebooks::{add_page_like_file, remove_page};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
@@ -280,9 +279,7 @@ fn on_props_align(p: &CanvasPage, op: c_int) {
 
 /// A notice of the application
 fn notice(app: *mut AppData, text: &str) {
-    let text = crate::glib::cstring(text.as_bytes());
-    // SAFETY: the application (AppData stays raw until step 6), a C string
-    unsafe { app_notice(app, text.as_ptr(), 0) };
+    crate::core::app_events::notice(app, Some(text.as_bytes()), false);
 }
 
 /// An export, once the page is drawn without the selection: the page root

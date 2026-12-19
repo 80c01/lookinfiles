@@ -26,7 +26,7 @@ use crate::preview::web_engine::{
     web_engine_reload, web_engine_stop, web_engine_title, web_engine_uri,
 };
 use crate::theme::icons::{icon_button, icon_button_content, icon_label};
-use crate::theme::theme::theme_add_css;
+use crate::theme::theme::theme_add_css_str;
 use crate::widgets::focus_route;
 use gtk4::ffi as gtk;
 use gtk4::ffi::GtkWidget;
@@ -160,13 +160,7 @@ fn ensure_css() {
     if DONE.swap(true, std::sync::atomic::Ordering::Relaxed) {
         return;
     }
-    // SAFETY: a C string
-    unsafe {
-        theme_add_css(
-            c".browser-page { background-color: @bg_view; }.browser-page .browser-bar { padding: 3px 8px; background-color: @bg_bar; border-bottom: 1px solid @border; font-size: @size_bar; color: @fg; }.browser-page .browser-bar button { padding: 0 6px; border: none; min-height: 23px; }.browser-page .browser-bar entry { min-height: 22px; padding-top: 0; padding-bottom: 0; font-size: @size_normal; }"
-                .as_ptr(),
-        )
-    };
+    theme_add_css_str(c".browser-page { background-color: @bg_view; }.browser-page .browser-bar { padding: 3px 8px; background-color: @bg_bar; border-bottom: 1px solid @border; font-size: @size_bar; color: @fg; }.browser-page .browser-bar button { padding: 0 6px; border: none; min-height: 23px; }.browser-page .browser-bar entry { min-height: 22px; padding-top: 0; padding-bottom: 0; font-size: @size_normal; }");
 }
 
 /// The notebook holding page, if any

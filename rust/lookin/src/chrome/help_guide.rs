@@ -20,7 +20,7 @@ use crate::preview::browser::browser_open;
 use crate::theme::icons::{icon_button_new, icon_label_new};
 use crate::theme::text_style::{apply_viewer_background, set_view_monospace, set_view_text_padding};
 use crate::theme::text_tags::{text_tag_create, TagVal};
-use crate::theme::theme::theme_add_css;
+use crate::theme::theme::theme_add_css_str;
 use crate::widgets::focus_route::{focus_route_mark_nav, focus_route_return, focus_route_return_target,
                                   focus_route_step_tab};
 use crate::widgets::minimap::minimap_new_for_view;
@@ -83,10 +83,7 @@ unsafe fn ensure_css() {
     if DONE.swap(true, std::sync::atomic::Ordering::SeqCst) {
         return;
     }
-    theme_add_css(
-        c".help-guide { background-color: @bg_view; }.help-guide .help-guide-header { padding: 4px 10px; color: @fg; }"
-            .as_ptr(),
-    );
+    theme_add_css_str(c".help-guide { background-color: @bg_view; }.help-guide .help-guide-header { padding: 4px 10px; color: @fg; }");
 }
 
 unsafe fn guide_state(app: *mut AppData) -> *mut HelpGuide {

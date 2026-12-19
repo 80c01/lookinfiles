@@ -14,7 +14,7 @@ use crate::core::sysstat::{sysstat_cpu_percent, sysstat_mem_used, SysCpuTimes, S
 use crate::core::sysstat_host::{sysstat_host_available, sysstat_host_cpu, sysstat_host_load, sysstat_host_mem};
 use crate::gettext::{tr, tr_static};
 use crate::theme::palette::PAL_ACCENT_FG;
-use crate::theme::theme::theme_add_css;
+use crate::theme::theme::theme_add_css_str;
 use crate::widgets::sparkline::{sparkline_add_series, sparkline_new, sparkline_push, sparkline_set_max};
 use gtk4::ffi as gtk;
 use gtk4::glib::ffi as glib;
@@ -47,11 +47,7 @@ fn ensure_css() {
     if CSS_DONE.with(|d| d.replace(true)) {
         return;
     }
-    // SAFETY: a C string
-    unsafe {
-        theme_add_css(c".sysmon-indicator .sysmon-indicator-value { font-size: @size_small;  font-feature-settings: \"tnum\"; }"
-                          .as_ptr());
-    }
+    theme_add_css_str(c".sysmon-indicator .sysmon-indicator-value { font-size: @size_small;  font-feature-settings: \"tnum\"; }");
 }
 
 /// Quick readings (tiny procfs files on Linux): on the main loop

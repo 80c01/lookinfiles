@@ -17,7 +17,7 @@ use crate::core::countdown::{self, Countdown, OVERTIME, RESTART, SECOND, STOP};
 use crate::core::settings_store::Settings;
 use crate::gettext::tr_static;
 use crate::theme::icons::icon_image_new;
-use crate::theme::theme::theme_add_css;
+use crate::theme::theme::theme_add_css_str;
 use gtk4::ffi as gtk;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
@@ -107,10 +107,7 @@ fn ensure_css() {
     if CSS_DONE.with(|d| d.replace(true)) {
         return;
     }
-    // SAFETY: a C string
-    unsafe {
-        theme_add_css(c".clock-pill label { font-feature-settings: \"tnum\"; }button.status-pill.clock-clock { padding: 2px 4px; }label.clock-time { color: @fg_muted; font-size: @size_bar; }button.status-pill.clock-timer-paused > label { color: @fg_faint; }button.status-pill.clock-timer-inverse,button.status-pill.clock-timer-inverse:hover { background-color: @fg_bright; }button.status-pill.clock-timer-inverse > label,button.status-pill.clock-timer-inverse:hover > label { color: @bg_bar; }.clock-popover label.clock-status { font-feature-settings: \"tnum\"; }".as_ptr());
-    }
+    theme_add_css_str(c".clock-pill label { font-feature-settings: \"tnum\"; }button.status-pill.clock-clock { padding: 2px 4px; }label.clock-time { color: @fg_muted; font-size: @size_bar; }button.status-pill.clock-timer-paused > label { color: @fg_faint; }button.status-pill.clock-timer-inverse,button.status-pill.clock-timer-inverse:hover { background-color: @fg_bright; }button.status-pill.clock-timer-inverse > label,button.status-pill.clock-timer-inverse:hover > label { color: @bg_bar; }.clock-popover label.clock-status { font-feature-settings: \"tnum\"; }");
 }
 
 unsafe fn connect(object: *mut c_void, signal: &CStr, handler: unsafe extern "C" fn(), data: *mut c_void) {

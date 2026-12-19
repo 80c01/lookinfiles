@@ -7,7 +7,6 @@
 //!
 //! Written with gtk4-rs; its state is reached through app->git (step 6).
 
-use crate::core::app_events::app_notice;
 use crate::core::app_types::AppData;
 use crate::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE};
 use crate::core::vfs::vfs_is_remote;
@@ -91,9 +90,7 @@ fn tab_of<'a>(app: *mut AppData) -> Option<&'a GitTab> {
 }
 
 fn notice(app: *mut AppData, text: &[u8]) {
-    let msg = crate::glib::cstring(text);
-    // SAFETY: the application (step 6), a C string
-    unsafe { app_notice(app, msg.as_ptr(), 0) };
+    crate::core::app_events::notice(app, Some(text), false);
 }
 
 fn focus_page(app: *mut AppData, page: &gtk4::Box) {

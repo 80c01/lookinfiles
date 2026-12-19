@@ -26,7 +26,7 @@ use crate::glib::Arg;
 use crate::search::project_search::SearchArea;
 use crate::theme::icons::{file_type_image, file_type_image_update, icon_button, icon_label};
 use crate::theme::palette::{palette_color, PAL_EDITOR_MATCH, PAL_FG_SUBTLE, PAL_WARNING};
-use crate::theme::theme::theme_add_css;
+use crate::theme::theme::theme_add_css_str;
 use crate::widgets::focus_route::{self, focus_route_return, focus_route_return_target};
 use crate::widgets::panels::app_nav_style;
 use gtk4::ffi as gtk;
@@ -214,10 +214,7 @@ fn ensure_css() {
     if CSS_DONE.with(|d| d.replace(true)) {
         return;
     }
-    // SAFETY: a C string
-    unsafe {
-        theme_add_css(c".code-refs { background-color: @bg_view; }.code-refs listview { background-color: @bg_view; }.code-refs .refs-header { padding: 6px 10px; color: @fg; }.code-refs .ref-line { font-family: @font_code; padding: 1px 10px 1px 28px; }.code-refs .ref-file { padding: 4px 10px 1px 10px; }".as_ptr());
-    }
+    theme_add_css_str(c".code-refs { background-color: @bg_view; }.code-refs listview { background-color: @bg_view; }.code-refs .refs-header { padding: 6px 10px; color: @fg; }.code-refs .ref-line { font-family: @font_code; padding: 1px 10px 1px 28px; }.code-refs .ref-file { padding: 4px 10px 1px 10px; }");
 }
 
 /// Bytes of a result's line shown around the match

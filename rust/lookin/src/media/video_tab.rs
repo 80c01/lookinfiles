@@ -14,7 +14,7 @@ use crate::media::media_player::{media_player_cycle_track, media_player_new, MED
 use crate::media::track_menu::track_menu_new;
 use crate::media::video::video_preview_pause;
 use crate::theme::icons::{file_type_image_new, file_type_image_set};
-use crate::theme::theme::theme_add_css;
+use crate::theme::theme::theme_add_css_str;
 use gtk4::ffi as gtk;
 use gtk4::gdk;
 use gtk4::glib;
@@ -76,10 +76,7 @@ fn ensure_css() {
     if DONE.swap(true, std::sync::atomic::Ordering::Relaxed) {
         return;
     }
-    // SAFETY: a C string
-    unsafe {
-        theme_add_css(c".video-tab { background-color: @bg_view; }.video-tab .video-tab-bar { padding: 2px 12px; color: @fg_muted; background-color: @bg_bar; border-top: 1px solid @border; font-size: @size_bar; }.video-tab .video-tab-bar menubutton > button { padding: 0 6px; min-height: 0; }".as_ptr());
-    }
+    theme_add_css_str(c".video-tab { background-color: @bg_view; }.video-tab .video-tab-bar { padding: 2px 12px; color: @fg_muted; background-color: @bg_bar; border-top: 1px solid @border; font-size: @size_bar; }.video-tab .video-tab-bar menubutton > button { padding: 0 6px; min-height: 0; }");
 }
 
 /// The tab whose page is root

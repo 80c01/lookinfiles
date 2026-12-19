@@ -7,8 +7,8 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 11886 | -8455 |
-| raw_ptr | 38798 | 17700 | -21098 |
+| unsafe | 20341 | 11867 | -8474 |
+| raw_ptr | 38798 | 17699 | -21099 |
 | extern_fn | 6957 | 2954 | -4003 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
@@ -265,35 +265,35 @@ Progress = the share of `unsafe` + raw pointers gone from the 141 modules of lay
 | workspace/session_store.rs | 23 | 0 | 88 | 0 | safe |
 | workspace/tab_tree.rs | 13 | 0 | 24 | 0 | safe |
 
-## Step 5: widgets and features (layers 2 to 5): 42.7 %
+## Step 5: widgets and features (layers 2 to 5): 42.8 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 327 modules above layer 1 since the crates of step 5 came in (27689 then, 15861 now). 85 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 327 modules above layer 1 since the crates of step 5 came in (27689 then, 15841 now). 85 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
 | app/ | 2 | 0 | 109 | 110 |
-| canvas/ | 26 | 21 | 1874 | 76 |
+| canvas/ | 26 | 21 | 1874 | 75 |
 | chrome/ | 13 | 0 | 1817 | 1816 |
-| clock/ | 1 | 0 | 199 | 199 |
-| code/ | 32 | 15 | 2978 | 906 |
-| core/ | 23 | 1 | 2028 | 2036 |
-| debug/ | 8 | 4 | 1160 | 205 |
-| diskuse/ | 7 | 0 | 761 | 761 |
+| clock/ | 1 | 0 | 199 | 198 |
+| code/ | 32 | 15 | 2978 | 901 |
+| core/ | 23 | 1 | 2028 | 2038 |
+| debug/ | 8 | 4 | 1160 | 204 |
+| diskuse/ | 7 | 0 | 761 | 760 |
 | editor/ | 25 | 2 | 2646 | 1887 |
 | explorer/ | 24 | 0 | 1914 | 1463 |
 | formats/ | 2 | 0 | 42 | 42 |
 | games/ | 11 | 2 | 468 | 468 |
-| git/ | 13 | 8 | 1219 | 52 |
+| git/ | 13 | 8 | 1219 | 44 |
 | jupyter/ | 12 | 1 | 1122 | 381 |
 | latex/ | 2 | 0 | 148 | 148 |
-| media/ | 12 | 6 | 893 | 145 |
+| media/ | 12 | 6 | 893 | 144 |
 | notes/ | 4 | 0 | 359 | 356 |
 | office/ | 2 | 2 | 0 | 0 |
 | org/ | 3 | 0 | 110 | 110 |
-| preview/ | 28 | 5 | 2357 | 1272 |
+| preview/ | 28 | 5 | 2357 | 1271 |
 | search/ | 11 | 2 | 1089 | 241 |
-| sysmon/ | 3 | 0 | 310 | 310 |
-| tasks/ | 6 | 0 | 553 | 550 |
+| sysmon/ | 3 | 0 | 310 | 308 |
+| tasks/ | 6 | 0 | 553 | 549 |
 | terminal/ | 6 | 0 | 741 | 526 |
 | theme/ | 5 | 2 | 244 | 90 |
 | tools/ | 2 | 1 | 14 | 14 |

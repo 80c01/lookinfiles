@@ -17,7 +17,7 @@ use crate::gettext::tr;
 use crate::glib as g;
 use crate::glib::Arg;
 use crate::jupyter::ipynb_python;
-use crate::theme::theme::theme_add_css;
+use crate::theme::theme::theme_add_css_str;
 use crate::widgets::path_suggest;
 use gtk4::glib;
 use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
@@ -413,11 +413,7 @@ fn ensure_css() {
     if CSS_DONE.with(|d| d.replace(true)) {
         return;
     }
-    // SAFETY: a C string
-    unsafe {
-        theme_add_css(c".debug-config { padding: 2px 8px 6px 8px; }.debug-config entry { font-family: @font_code; }"
-                          .as_ptr());
-    }
+    theme_add_css_str(c".debug-config { padding: 2px 8px 6px 8px; }.debug-config entry { font-family: @font_code; }");
 }
 
 /// A field's label and entry (no mnemonic: Alt+letter is the window's)

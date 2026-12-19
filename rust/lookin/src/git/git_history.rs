@@ -9,7 +9,6 @@
 //! Written with gtk4-rs; the rows are `glib::BoxedAnyObject`s of
 //! `CommitRow`.
 
-use crate::core::app_events::app_notice;
 use crate::core::app_types::AppData;
 use crate::gettext::{ntr, tr};
 use crate::git::git_diff_text::{git_diff_text_cut, git_diff_text_show, GIT_DIFF_MAX_LINES};
@@ -21,9 +20,9 @@ use crate::git::git_refs::{GIT_REF_BRANCH, GIT_REF_HEAD, GIT_REF_REMOTE, GIT_REF
 use crate::git::git_utils::{git_show_commit, GitCommitInfo};
 use crate::glib::{printf, printf_strs, Arg};
 use crate::theme::icons::icon_button;
-use crate::theme::text_style::{apply_viewer_background, set_view_monospace, set_view_text_padding};
+use crate::theme::text_style::{view_monospace, view_text_padding, viewer_background};
 use crate::widgets::focus_route;
-use crate::widgets::panels::{nav_style, paned_use_thin_handle, NAV_STYLE_EMACS, NAV_STYLE_VIM};
+use crate::widgets::panels::{nav_style, use_thin_handle, NAV_STYLE_EMACS, NAV_STYLE_VIM};
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib, graphene, pango};
 use std::cell::{Ref, RefCell};
@@ -575,9 +574,7 @@ fn copy_commit(app: *mut AppData, on: &gtk4::Widget, commit: &CommitRow, kind: C
     } else {
         printf(&tr("Copied “%s”"), &[Arg::S(copied.to_bytes())])
     };
-    let msg = crate::glib::cstring(&msg);
-    // SAFETY: the application (step 6), a C string
-    unsafe { app_notice(app, msg.as_ptr(), 0) };
+    crate::core::app_events::notice(app, Some(&msg), false);
 }
 
 /// The key that copies the hash in the current mode (shown in the menu)
@@ -916,14 +913,10 @@ pub fn git_history_new(app: *mut AppData) -> GitHistory {
     detail_view.set_editable(false);
     detail_view.set_cursor_visible(false);
     let paned = gtk4::Paned::new(gtk4::Orientation::Vertical);
-    // SAFETY: live widgets
-    unsafe {
-        let view: *mut gtk4::ffi::GtkWidget = detail_view.upcast_ref::<gtk4::Widget>().as_ptr();
-        set_view_text_padding(view);
-        set_view_monospace(view, 1);
-        apply_viewer_background(view);
-        paned_use_thin_handle(paned.upcast_ref::<gtk4::Widget>().as_ptr());
-    }
+    view_text_padding(&detail_view);
+    view_monospace(&detail_view, true);
+    viewer_background(&detail_view);
+    use_thin_handle(&paned);
 
     let detail_scroll = gtk4::ScrolledWindow::new();
     detail_scroll.set_hexpand(true);

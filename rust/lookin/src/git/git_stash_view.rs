@@ -8,7 +8,6 @@
 //!
 //! Written with gtk4-rs; the rows are `glib::BoxedAnyObject`s of `Item`.
 
-use crate::core::app_events::app_notice;
 use crate::core::app_types::AppData;
 use crate::gettext::tr;
 use crate::git::git_diff_text::{git_diff_text_cut, git_diff_text_show, GIT_DIFF_MAX_LINES};
@@ -16,10 +15,10 @@ use crate::git::git_stash_tags::{git_read_stashes, git_read_tags, git_show_stash
                                  GitTagInfo};
 use crate::git::git_utils::git_relative_date;
 use crate::glib::printf_strs;
-use crate::theme::text_style::{apply_viewer_background, set_view_monospace, set_view_text_padding};
+use crate::theme::text_style::{view_monospace, view_text_padding, viewer_background};
 use crate::theme::theme::theme_add_css_str;
 use crate::widgets::focus_route;
-use crate::widgets::panels::{nav_style, paned_use_thin_handle, NAV_STYLE_EMACS, NAV_STYLE_VIM};
+use crate::widgets::panels::{nav_style, use_thin_handle, NAV_STYLE_EMACS, NAV_STYLE_VIM};
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib, graphene, pango};
 use std::cell::{Cell, Ref, RefCell};
@@ -428,9 +427,7 @@ fn copy_item(app: *mut AppData, on: &gtk4::Widget, item: &Item, kind: Copy) {
         let format = tr("Copied “%s”");
         printf_strs(&format, &[copied.as_bytes()])
     };
-    let msg = crate::glib::cstring(&msg);
-    // SAFETY: the application (step 6), a C string
-    unsafe { app_notice(app, msg.as_ptr(), 0) };
+    crate::core::app_events::notice(app, Some(&msg), false);
 }
 
 /// The key that copies the name in the current mode (shown in the menu)
@@ -779,14 +776,10 @@ pub fn git_stash_view_new(app: *mut AppData) -> GitStashView {
     detail_box.append(&detail_scroll);
 
     let paned = gtk4::Paned::new(gtk4::Orientation::Vertical);
-    // SAFETY: live widgets
-    unsafe {
-        let view: *mut gtk4::ffi::GtkWidget = detail_view.upcast_ref::<gtk4::Widget>().as_ptr();
-        set_view_text_padding(view);
-        set_view_monospace(view, 1);
-        apply_viewer_background(view);
-        paned_use_thin_handle(paned.upcast_ref::<gtk4::Widget>().as_ptr());
-    }
+    view_text_padding(&detail_view);
+    view_monospace(&detail_view, true);
+    viewer_background(&detail_view);
+    use_thin_handle(&paned);
     paned.set_hexpand(true);
     paned.set_vexpand(true);
     paned.set_start_child(Some(&list_box));

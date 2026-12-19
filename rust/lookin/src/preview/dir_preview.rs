@@ -42,7 +42,7 @@ use crate::theme::fonts::FONT_SCALE_TITLE;
 use crate::theme::icons::{icon_button_content, text_insert_file_icon_at, text_insert_glyph_at};
 use crate::theme::text_style::{apply_viewer_language, set_view_monospace, set_view_text_padding};
 use crate::theme::text_tags::{text_tag_create, TagVal};
-use crate::theme::theme::theme_add_css;
+use crate::theme::theme::theme_add_css_str;
 use gtk4::gio;
 use gtk4::glib;
 use gtk4::glib::translate::{from_glib_full, from_glib_none, IntoGlibPtr, ToGlibPtr};
@@ -615,7 +615,7 @@ fn hide_on_change(buffer: &gtk4::TextBuffer, bx: &gtk4::Box) {
 /// # Safety
 /// `app` the application's data.
 pub unsafe fn dir_preview_wrap(app: *mut AppData, content: &gtk4::Widget) -> gtk4::Overlay {
-    theme_add_css(c".dir-tool { background-color: @bg_raised; border: 1px solid @border; }.dir-tool:hover { background-color: @bg_hover; }".as_ptr());
+    theme_add_css_str(c".dir-tool { background-color: @bg_raised; border: 1px solid @border; }.dir-tool:hover { background-color: @bg_hover; }");
     let folder = Rc::new(RefCell::new(None));
     let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
     bx.append(&folder_button(c"edit-find", &ctr("action", "Search"), &tr("Search in This Folder (Shift+F)"), &folder,

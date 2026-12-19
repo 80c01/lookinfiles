@@ -28,7 +28,7 @@ use crate::gettext::{ntr, tr};
 use crate::git::git_filter::{git_filter_apply, GitFilter};
 use crate::git::git_space::{git_space_compute, GitSpace};
 use crate::theme::icons::{icon_button_new, icon_button_set_content, icon_label_new};
-use crate::theme::theme::theme_add_css;
+use crate::theme::theme::theme_add_css_str;
 use crate::widgets::focus_route::{focus_route_return, focus_route_return_target};
 use crate::widgets::panels::paned_use_thin_handle;
 use gtk4::ffi as gtk;
@@ -146,9 +146,7 @@ type ReleasedHandler = unsafe extern "C" fn(*mut gtk::GtkGestureClick, c_int, f6
 fn ensure_css() {
     static DONE: std::sync::Once = std::sync::Once::new();
     DONE.call_once(|| {
-        // SAFETY: a C string
-        unsafe {
-            theme_add_css(c".disk-usage { background-color: @bg_view; }\
+        theme_add_css_str(c".disk-usage { background-color: @bg_view; }\
 .disk-usage .du-header { padding: 4px 10px; color: @fg; }\
 .disk-usage .du-title { color: @fg_strong; }\
 .disk-usage .du-status { color: @fg_text; padding: 2px 12px 0 12px; }\
@@ -170,9 +168,7 @@ fn ensure_css() {
 .disk-usage .du-map { font-size: @size_small; }\
 .disk-usage .du-histogram { font-size: @size_small; margin-top: 4px; }\
 .disk-usage .du-switcher { margin: 4px 8px 2px 8px; }\
-.disk-usage .du-charts { padding: 0 12px 8px 12px; }"
-                .as_ptr());
-        }
+.disk-usage .du-charts { padding: 0 12px 8px 12px; }");
     });
 }
 

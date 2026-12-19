@@ -191,6 +191,14 @@ pub unsafe extern "C" fn app_notice(app: *mut AppData, text: *const c_char, undo
     app_emit(app, APP_EVENT_STATUS_CHANGED);
 }
 
+/// app_notice() of Rust text (None clears it); app NULL or the
+/// application (AppData stays raw until step 6)
+pub fn notice(app: *mut AppData, text: Option<&[u8]>, undo: bool) {
+    let text = text.map(crate::glib::cstring);
+    // SAFETY: app is NULL or the application; text NULL or a C string
+    unsafe { app_notice(app, text.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()), undo as Gboolean) }
+}
+
 /// The current app_notice() message, NULL if none; undo and serial may be
 /// NULL
 ///

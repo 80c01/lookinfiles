@@ -14,7 +14,7 @@ use crate::code::lsp_protocol::LspTextEdit;
 use crate::core::app_types::{AppData, EditorTab};
 use crate::gettext::{ntr, tr};
 use crate::glib::{cstring, printf, Arg};
-use crate::theme::theme::theme_add_css;
+use crate::theme::theme::theme_add_css_str;
 use gtk4::gdk;
 use gtk4::glib;
 use gtk4::glib::translate::{from_glib_none, IntoGlib};
@@ -227,10 +227,7 @@ fn ensure_css() {
     if CSS_DONE.with(|d| d.replace(true)) {
         return;
     }
-    // SAFETY: a C string
-    unsafe {
-        theme_add_css(c"popover.code-actions label.code-action-key { color: @fg_subtle; font-family: @font_code; }popover.code-actions label.code-action-kind { color: @fg_subtle; }popover.code-actions button.code-action-preferred label.code-action-title { font-weight: bold; }".as_ptr());
-    }
+    theme_add_css_str(c"popover.code-actions label.code-action-key { color: @fg_subtle; font-family: @font_code; }popover.code-actions label.code-action-kind { color: @fg_subtle; }popover.code-actions button.code-action-preferred label.code-action-title { font-weight: bold; }");
 }
 
 /// The rectangle of the cursor of the view in container

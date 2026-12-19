@@ -17,7 +17,7 @@ use crate::gettext::{ntr, tr};
 use crate::tasks::task_parse::{Message, MSG_ERROR, MSG_NOTE, MSG_WARNING};
 use crate::theme::icons::{icon_button_new, icon_image_new, icon_label_new};
 use crate::theme::palette::{palette_color, PAL_FG_SUBTLE};
-use crate::theme::theme::theme_add_css;
+use crate::theme::theme::theme_add_css_str;
 use crate::widgets::focus_route::{focus_route_attach_list, focus_route_return, focus_route_return_target};
 use crate::widgets::panels::paned_use_thin_handle;
 use gtk4::ffi as gtk;
@@ -167,18 +167,14 @@ unsafe fn page_state(page: *mut Widget) -> *mut BuildPage {
 fn ensure_css() {
     static DONE: std::sync::Once = std::sync::Once::new();
     DONE.call_once(|| {
-        // SAFETY: a C string
-        unsafe {
-            theme_add_css(c".task-build { background-color: @bg_view; }\
+        theme_add_css_str(c".task-build { background-color: @bg_view; }\
 .task-build listview { background-color: @bg_view; }\
 .task-build .task-header { padding: 4px 10px; color: @fg; }\
 .task-build .task-row { padding: 3px 10px; }\
 .task-build .task-error { color: @error; }\
 .task-build .task-warning { color: @warning; }\
 .task-build .task-note { color: @fg_subtle; }\
-.task-build .task-output, .task-build .task-output text {  font-family: @font_code; background-color: @bg_view; color: @fg; }"
-                .as_ptr());
-        }
+.task-build .task-output, .task-build .task-output text {  font-family: @font_code; background-color: @bg_view; color: @fg; }");
     });
 }
 

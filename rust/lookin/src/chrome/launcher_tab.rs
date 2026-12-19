@@ -11,7 +11,7 @@ use crate::jupyter::ipynb_tab::ipynb_tab_new_untitled;
 use crate::notes::notes_actions::notes_new_canvas;
 use crate::preview::browser::{browser_available, browser_new_tab_in};
 use crate::theme::icons::{file_type_image_new, file_type_image_set, glyph_image_new, glyph_image_set, glyph_label_new};
-use crate::theme::theme::theme_add_css;
+use crate::theme::theme::theme_add_css_str;
 use crate::widgets::focus_route::{focus_route_mark_focus, focus_route_return, focus_route_return_target};
 use gtk4::ffi as gtk;
 use gtk4::gdk::ffi as gdk;
@@ -141,15 +141,12 @@ unsafe fn ensure_css() {
     if DONE.swap(true, std::sync::atomic::Ordering::SeqCst) {
         return;
     }
-    theme_add_css(
-        c".launcher { background-color: @bg_view; }\
+    theme_add_css_str(c".launcher { background-color: @bg_view; }\
 .launcher listview { background: none; }\
 .launcher row { padding: 6px 10px; border-radius: 6px; }\
 .launcher .launcher-title { color: @fg_strong; }\
 .launcher .launcher-desc { color: @fg_subtle; font-size: @size_small; }\
-.launcher .launcher-empty { color: @fg_subtle; }"
-            .as_ptr(),
-    );
+.launcher .launcher-empty { color: @fg_subtle; }");
 }
 
 unsafe fn connect(object: *mut c_void, signal: &CStr, handler: *const (), data: *mut c_void) {

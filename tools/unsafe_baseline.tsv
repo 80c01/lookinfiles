@@ -1,13 +1,13 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	11886	17700	2954	0	0	150
+# total	11867	17699	2954	0	0	150
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
 rust/lookin/src/canvas/canvas_page.rs	2	2	0	0	0	0
 rust/lookin/src/canvas/canvas_page_private.rs	0	1	0	0	0	0
 rust/lookin/src/canvas/canvas_preview.rs	1	2	0	0	0	0
-rust/lookin/src/canvas/canvas_view.rs	26	40	12	0	0	0
+rust/lookin/src/canvas/canvas_view.rs	25	40	12	0	0	0
 rust/lookin/src/capi.rs	0	21	0	0	0	0
 rust/lookin/src/chrome/command_palette.rs	72	150	10	0	0	1
 rust/lookin/src/chrome/diagnostics_tab.rs	54	176	25	0	0	1
@@ -24,25 +24,25 @@ rust/lookin/src/chrome/ui.rs	20	35	14	0	0	1
 rust/lookin/src/chrome/user_guide.rs	2	0	0	0	0	0
 rust/lookin/src/chrome/user_guide_search.rs	3	1	0	0	0	0
 rust/lookin/src/chrome/welcome_tab.rs	30	75	13	0	0	1
-rust/lookin/src/clock/clock_pill.rs	71	128	36	0	0	7
-rust/lookin/src/code/code_actions.rs	9	6	2	0	0	0
-rust/lookin/src/code/code_complete.rs	22	12	6	0	0	0
+rust/lookin/src/clock/clock_pill.rs	70	128	36	0	0	7
+rust/lookin/src/code/code_actions.rs	8	6	2	0	0	0
+rust/lookin/src/code/code_complete.rs	21	12	6	0	0	0
 rust/lookin/src/code/code_diag.rs	17	37	7	0	0	0
 rust/lookin/src/code/code_edits.rs	2	3	0	0	0	0
 rust/lookin/src/code/code_goto.rs	4	5	1	0	0	0
-rust/lookin/src/code/code_help.rs	27	15	6	0	0	0
+rust/lookin/src/code/code_help.rs	26	15	6	0	0	0
 rust/lookin/src/code/code_highlight.rs	17	9	2	0	0	0
 rust/lookin/src/code/code_intel.rs	67	170	20	0	0	0
 rust/lookin/src/code/code_nav.rs	28	51	10	0	0	0
 rust/lookin/src/code/code_outline.rs	9	9	1	0	0	0
-rust/lookin/src/code/code_problems.rs	27	36	11	0	0	0
-rust/lookin/src/code/code_refs.rs	38	84	14	0	0	2
+rust/lookin/src/code/code_problems.rs	26	36	11	0	0	0
+rust/lookin/src/code/code_refs.rs	37	84	14	0	0	2
 rust/lookin/src/code/code_refs_find.rs	10	16	1	0	0	0
 rust/lookin/src/code/code_rename.rs	11	10	1	0	0	0
 rust/lookin/src/code/code_symbols.rs	5	8	1	0	0	0
 rust/lookin/src/code/code_workspace_symbols.rs	9	7	1	0	0	0
 rust/lookin/src/code/lsp_client.rs	33	93	21	0	0	0
-rust/lookin/src/core/app_events.rs	12	20	10	0	0	0
+rust/lookin/src/core/app_events.rs	13	21	10	0	0	0
 rust/lookin/src/core/app_paths.rs	0	1	1	0	0	0
 rust/lookin/src/core/app_types.rs	0	136	0	0	0	0
 rust/lookin/src/core/diagnostics.rs	1	2	0	0	0	0
@@ -81,7 +81,7 @@ rust/lookin/src/core/vfs.rs	63	198	32	0	0	0
 rust/lookin/src/core/vfs_cache.rs	3	3	0	0	0	0
 rust/lookin/src/core/vfs_watch.rs	1	0	0	0	0	0
 rust/lookin/src/core/wsl_distros.rs	7	16	5	0	0	0
-rust/lookin/src/debug/debug_config_view.rs	7	6	2	0	0	0
+rust/lookin/src/debug/debug_config_view.rs	6	6	2	0	0	0
 rust/lookin/src/debug/debug_session.rs	52	37	13	0	0	0
 rust/lookin/src/debug/debug_session_start.rs	19	4	1	0	0	0
 rust/lookin/src/debug/debug_tab.rs	36	44	17	0	0	0
@@ -89,7 +89,7 @@ rust/lookin/src/diskuse/disk_usage_charts.rs	10	43	7	0	0	0
 rust/lookin/src/diskuse/disk_usage_list.rs	51	109	34	0	0	1
 rust/lookin/src/diskuse/disk_usage_map.rs	24	59	15	0	0	1
 rust/lookin/src/diskuse/disk_usage_stats.rs	40	91	11	0	0	1
-rust/lookin/src/diskuse/disk_usage_tab.rs	58	151	34	0	0	1
+rust/lookin/src/diskuse/disk_usage_tab.rs	57	151	34	0	0	1
 rust/lookin/src/diskuse/disk_usage_views.rs	14	32	12	0	0	1
 rust/lookin/src/diskuse/disk_usage_wheel.rs	24	55	14	0	0	1
 rust/lookin/src/editor/editor.rs	64	160	44	0	0	1
@@ -155,15 +155,15 @@ rust/lookin/src/games/game_zork.rs	12	21	9	0	0	2
 rust/lookin/src/games/games.rs	19	45	16	0	0	1
 rust/lookin/src/gdk.rs	2	0	0	0	0	0
 rust/lookin/src/gettext.rs	8	13	0	0	0	0
-rust/lookin/src/git/git_changes.rs	4	3	0	0	0	0
+rust/lookin/src/git/git_changes.rs	3	3	0	0	0	0
 rust/lookin/src/git/git_filter.rs	2	6	1	0	0	0
-rust/lookin/src/git/git_history.rs	2	5	0	0	0	0
+rust/lookin/src/git/git_history.rs	0	4	0	0	0	0
 rust/lookin/src/git/git_mirror.rs	5	6	0	0	0	0
 rust/lookin/src/git/git_repo_view.rs	1	2	0	0	0	0
 rust/lookin/src/git/git_space.rs	6	9	0	0	0	0
-rust/lookin/src/git/git_stash_view.rs	2	5	0	0	0	0
+rust/lookin/src/git/git_stash_view.rs	0	4	0	0	0	0
 rust/lookin/src/git/git_state.rs	18	32	14	0	0	0
-rust/lookin/src/git/git_tab.rs	10	18	6	0	0	0
+rust/lookin/src/git/git_tab.rs	9	18	6	0	0	0
 rust/lookin/src/glib.rs	126	414	12	0	0	0
 rust/lookin/src/gtk_glue.rs	13	12	1	0	0	0
 rust/lookin/src/jupyter/ipynb_bar.rs	7	1	0	0	0	0
@@ -188,7 +188,7 @@ rust/lookin/src/media/image_decode.rs	1	0	0	0	0	0
 rust/lookin/src/media/image_preview.rs	13	17	0	0	0	0
 rust/lookin/src/media/media_player.rs	1	2	0	0	0	0
 rust/lookin/src/media/video.rs	12	19	0	0	0	0
-rust/lookin/src/media/video_tab.rs	19	27	3	0	0	0
+rust/lookin/src/media/video_tab.rs	18	27	3	0	0	0
 rust/lookin/src/media/webp_decoder.rs	6	16	0	0	0	0
 rust/lookin/src/notes/notes.rs	28	70	15	0	0	0
 rust/lookin/src/notes/notes_actions.rs	31	91	16	0	0	0
@@ -198,7 +198,7 @@ rust/lookin/src/org/org_doc.rs	63	160	41	0	0	0
 rust/lookin/src/org/org_fold.rs	7	18	5	0	0	0
 rust/lookin/src/org/org_render.rs	7	20	2	0	0	0
 rust/lookin/src/org/orgmode.rs	17	41	10	0	0	0
-rust/lookin/src/preview/browser.rs	53	71	24	0	0	0
+rust/lookin/src/preview/browser.rs	52	71	24	0	0	0
 rust/lookin/src/preview/diff_tab.rs	23	43	12	0	0	0
 rust/lookin/src/preview/dir_preview.rs	18	22	2	0	0	0
 rust/lookin/src/preview/image_prefetch.rs	2	2	1	0	0	0
@@ -237,14 +237,14 @@ rust/lookin/src/search/project_search.rs	16	33	5	0	0	0
 rust/lookin/src/search/quick_open.rs	9	6	2	0	0	0
 rust/lookin/src/search/search.rs	30	35	11	0	0	0
 rust/lookin/src/search/text_search.rs	4	27	0	0	0	0
-rust/lookin/src/sysmon/sysmon_indicator.rs	8	17	7	0	0	1
+rust/lookin/src/sysmon/sysmon_indicator.rs	7	17	7	0	0	1
 rust/lookin/src/sysmon/sysmon_procs.rs	32	73	17	0	0	2
-rust/lookin/src/sysmon/sysmon_tab.rs	56	124	27	0	0	4
+rust/lookin/src/sysmon/sysmon_tab.rs	55	124	27	0	0	4
 rust/lookin/src/tasks/task_choice.rs	2	1	0	0	0	0
 rust/lookin/src/tasks/task_config.rs	1	10	0	0	0	0
 rust/lookin/src/tasks/task_detect.rs	4	2	0	0	0	0
 rust/lookin/src/tasks/task_latex.rs	10	31	2	0	0	0
-rust/lookin/src/tasks/task_page.rs	51	105	30	0	0	1
+rust/lookin/src/tasks/task_page.rs	50	105	30	0	0	1
 rust/lookin/src/tasks/task_picker.rs	22	61	16	0	0	1
 rust/lookin/src/tasks/task_remote.rs	22	48	12	0	0	0
 rust/lookin/src/tasks/task_run.rs	44	104	12	0	0	0

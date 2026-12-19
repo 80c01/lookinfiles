@@ -26,7 +26,7 @@ use crate::sysmon::sysmon_procs::{sysmon_procs_counts, sysmon_procs_filtered, sy
 use crate::theme::icons::{icon_button_new, icon_label_new};
 use crate::theme::palette::{palette_rgb, PAL_ACCENT_FG, PAL_BG_INPUT, PAL_DIFF_HUNK_FG, PAL_GIT_MODIFIED, PAL_LINK,
                             PAL_SUCCESS, PAL_SYN_CONTROL, PAL_WARNING};
-use crate::theme::theme::theme_add_css;
+use crate::theme::theme::theme_add_css_str;
 use crate::widgets::focus_route::{focus_route_list_search, focus_route_return, focus_route_return_target};
 use crate::widgets::panels::paned_use_thin_handle;
 use crate::widgets::sparkline::{sparkline_add_series, sparkline_new, sparkline_push, sparkline_set_grid,
@@ -110,10 +110,7 @@ fn ensure_css() {
     if CSS_DONE.with(|d| d.replace(true)) {
         return;
     }
-    // SAFETY: a C string
-    unsafe {
-        theme_add_css(c".sysmon { background-color: @bg_view; }.sysmon .sysmon-header { padding: 4px 10px; color: @fg; }.sysmon .sysmon-info { color: @fg_subtle; font-size: @size_small; }.sysmon .sysmon-card { background-color: @bg_block; border: 1px solid @border;  border-radius: 6px; padding: 8px 10px; }.sysmon .sysmon-card-title { color: @fg_muted; font-size: @size_small; font-weight: bold; }.sysmon .sysmon-card-value { color: @fg_strong; font-size: @size_title; }.sysmon .sysmon-detail { color: @fg_subtle; font-size: @size_small; }.sysmon .sysmon-section { color: @fg_strong; font-weight: bold; padding: 10px 12px 4px 12px; }.sysmon .sysmon-mount { color: @fg_text; }.sysmon .sysmon-num { font-feature-settings: \"tnum\"; }.sysmon flowbox, .sysmon flowboxchild { background: none; padding: 0; }.sysmon levelbar trough { background-color: @bg_input; border: none; border-radius: 3px;  min-height: 6px; padding: 0; }.sysmon levelbar block { min-height: 6px; border: none; border-radius: 3px; }.sysmon levelbar block.filled { background-color: @accent; }.sysmon levelbar block.empty { background-color: transparent; }.sysmon levelbar.sysmon-warn block.filled { background-color: @warning; }.sysmon levelbar.sysmon-crit block.filled { background-color: @error; }".as_ptr());
-    }
+    theme_add_css_str(c".sysmon { background-color: @bg_view; }.sysmon .sysmon-header { padding: 4px 10px; color: @fg; }.sysmon .sysmon-info { color: @fg_subtle; font-size: @size_small; }.sysmon .sysmon-card { background-color: @bg_block; border: 1px solid @border;  border-radius: 6px; padding: 8px 10px; }.sysmon .sysmon-card-title { color: @fg_muted; font-size: @size_small; font-weight: bold; }.sysmon .sysmon-card-value { color: @fg_strong; font-size: @size_title; }.sysmon .sysmon-detail { color: @fg_subtle; font-size: @size_small; }.sysmon .sysmon-section { color: @fg_strong; font-weight: bold; padding: 10px 12px 4px 12px; }.sysmon .sysmon-mount { color: @fg_text; }.sysmon .sysmon-num { font-feature-settings: \"tnum\"; }.sysmon flowbox, .sysmon flowboxchild { background: none; padding: 0; }.sysmon levelbar trough { background-color: @bg_input; border: none; border-radius: 3px;  min-height: 6px; padding: 0; }.sysmon levelbar block { min-height: 6px; border: none; border-radius: 3px; }.sysmon levelbar block.filled { background-color: @accent; }.sysmon levelbar block.empty { background-color: transparent; }.sysmon levelbar.sysmon-warn block.filled { background-color: @warning; }.sysmon levelbar.sysmon-crit block.filled { background-color: @error; }");
 }
 
 unsafe fn tab_state(app: *mut AppData) -> *mut SysmonTab {

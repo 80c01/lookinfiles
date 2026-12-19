@@ -25,7 +25,7 @@ use crate::core::app_types::{AppData, EditorTab};
 use crate::gettext::{tr, tr_static};
 use crate::glib as g;
 use crate::glib::Arg;
-use crate::theme::theme::theme_add_css;
+use crate::theme::theme::theme_add_css_str;
 use gtk4::gdk;
 use gtk4::gdk::ffi as gdkffi;
 use gtk4::glib;
@@ -127,10 +127,7 @@ fn ensure_css() {
     if CSS_DONE.with(|d| d.replace(true)) {
         return;
     }
-    // SAFETY: a C string
-    unsafe {
-        theme_add_css(c"popover.code-help > contents { background-color: @bg_raised; padding: 0; border: 1px solid @border_strong; border-radius: 4px; }popover.code-help textview, popover.code-help textview text { background-color: @bg_raised; color: @fg; }".as_ptr());
-    }
+    theme_add_css_str(c"popover.code-help > contents { background-color: @bg_raised; padding: 0; border: 1px solid @border_strong; border-radius: 4px; }popover.code-help textview, popover.code-help textview text { background-color: @bg_raised; color: @fg; }");
 }
 
 /// g_unichar_isspace()

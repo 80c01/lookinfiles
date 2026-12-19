@@ -7,7 +7,7 @@ use crate::core::app_types::{AppData, VirtualLayout};
 use crate::gettext::{tr_static, N_};
 use crate::git::git_tab::git_tab_page;
 use crate::theme::icons::{icon_button_new, icon_button_set_content, icon_image_new, icon_label_new};
-use crate::theme::theme::theme_add_css;
+use crate::theme::theme::theme_add_css_str;
 use crate::widgets::add_button::add_button_new;
 use crate::widgets::focus_route::{focus_route_focus_page, focus_route_mark_focus, focus_route_return,
                                   focus_route_return_target};
@@ -85,16 +85,13 @@ unsafe fn ensure_css() {
     if DONE.swap(true, std::sync::atomic::Ordering::SeqCst) {
         return;
     }
-    theme_add_css(
-        c".welcome { background-color: @bg_view; }\
+    theme_add_css_str(c".welcome { background-color: @bg_view; }\
 .welcome .welcome-header { padding: 4px 10px; color: @fg; }\
 .welcome .welcome-title { color: @fg_strong; font-size: @size_title; font-weight: bold; }\
 .welcome .welcome-text { color: @fg_text; }\
 .welcome .welcome-section { color: @fg_strong; font-weight: bold; margin-top: 14px; }\
 .welcome .welcome-hint { color: @fg_subtle; font-size: @size_small; }\
-.welcome .welcome-key { font-family: @font_code; font-size: @size_code; color: @fg_text;  background-color: @bg_block; border-radius: 4px; padding: 1px 6px; }"
-            .as_ptr(),
-    );
+.welcome .welcome-key { font-family: @font_code; font-size: @size_code; color: @fg_text;  background-color: @bg_block; border-radius: 4px; padding: 1px 6px; }");
 }
 
 unsafe fn tab_state(app: *mut AppData) -> *mut WelcomeTab {
