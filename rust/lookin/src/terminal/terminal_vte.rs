@@ -142,7 +142,7 @@ unsafe fn cur_term<'a>(app: *mut AppData) -> Option<&'a mut TermWorkspace> {
 }
 
 /// Box of the shown workspace's panes, None before its first workspace
-unsafe fn cur_box(app: *mut AppData) -> Option<gtk4::Box> {
+pub(crate) unsafe fn cur_box(app: *mut AppData) -> Option<gtk4::Box> {
     cur_term(app).and_then(|t| t.box_.clone())
 }
 

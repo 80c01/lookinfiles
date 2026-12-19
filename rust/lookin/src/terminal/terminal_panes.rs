@@ -70,7 +70,7 @@ pub unsafe fn term_visible_panes(app: *mut AppData) -> Vec<Widget> {
 }
 
 /// The notebook holding vte as a page
-fn notebook_of(vte: &Widget) -> Option<Notebook> {
+pub(crate) fn notebook_of(vte: &Widget) -> Option<Notebook> {
     let nb = vte.parent()?.ancestor(Notebook::static_type())?.downcast::<Notebook>().ok()?;
     nb.page_num(vte).is_some().then_some(nb)
 }
@@ -119,7 +119,7 @@ fn term_tab_label_new() -> Widget {
 }
 
 /// Put vte in nb at pos (-1: append) as the current tab; label None: a new one
-fn notebook_add(nb: &Notebook, vte: &Widget, label: Option<Widget>, pos: c_int) {
+pub(crate) fn notebook_add(nb: &Notebook, vte: &Widget, label: Option<Widget>, pos: c_int) {
     let label = label.unwrap_or_else(term_tab_label_new);
     let page = nb.insert_page(vte, Some(&label), (pos >= 0).then_some(pos as u32));
     nb.set_tab_reorderable(vte, true);
@@ -330,7 +330,7 @@ fn is_term_notebook(nb: &Notebook) -> bool {
 }
 
 /// New empty terminal notebook (a pane of the panel)
-unsafe fn notebook_new(app: *mut AppData) -> Notebook {
+pub(crate) unsafe fn notebook_new(app: *mut AppData) -> Notebook {
     adopt();
     let nb = Notebook::new();
     let plus = crate::gtk_glue::take_c(add_button_new(tr("New Terminal (Ctrl+T)").as_ptr()));
@@ -467,7 +467,7 @@ unsafe fn on_term_copy_paste_key(app: *mut AppData, term: &Term, keyval: gdk::Ke
 }
 
 /// New terminal widget running a shell (not placed yet)
-unsafe fn new_pane(app: *mut AppData, cwd: Option<&[u8]>) -> Term {
+pub(crate) unsafe fn new_pane(app: *mut AppData, cwd: Option<&[u8]>) -> Term {
     adopt();
     let term = Term::new();
     term.set_hexpand(true);
@@ -807,7 +807,7 @@ pub unsafe fn terminal_last_focused(app: *mut AppData) -> *mut CWidget {
     cur_focus(app).map_or(null_mut(), |w| raw(&w))
 }
 
-unsafe fn forget(app: *mut AppData, vte: &Widget) {
+pub(crate) unsafe fn forget(app: *mut AppData, vte: &Widget) {
     for i in 0..(*app).num_workspaces.max(0) as usize {
         if let Some(t) = ws_term(&(&(*app).workspaces)[i]) {
             if t.last_focused.upgrade().as_ref() == Some(vte) {
