@@ -18,7 +18,7 @@ use lookin::tasks::task_picker::task_picker_show;
 use lookin::theme::palette::{palette_color, PAL_FG_SUBTLE};
 use lookin::widgets::dialog::*;
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_uint};
+use std::ffi::{c_int, c_uint};
 use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
@@ -43,9 +43,8 @@ fn calls() -> String {
     CALLS.with(|c| c.borrow().clone())
 }
 
-unsafe fn on_run(app: *mut AppData, def: &TaskDef, project: *const c_char) {
-    // SAFETY: a C string
-    let (label, dir, project) = (def.label.to_str().ok(), def.dir.to_str().ok(), unsafe { borrowed(project) });
+fn on_run(app: *mut AppData, def: &TaskDef, project: &std::ffi::CStr) {
+    let (label, dir, project) = (def.label.to_str().ok(), def.dir.to_str().ok(), project.to_str().ok());
     let s = format!("[run {} {} {} {}]", !app.is_null() as i32, label.unwrap(), dir.unwrap(), project.unwrap());
     CALLS.with(|c| c.borrow_mut().push_str(&s));
 }
@@ -175,9 +174,7 @@ fn selected(sel: *mut g::GtkSingleSelection) -> c_uint {
 }
 
 fn picker(w: &World, project: &str, chosen: Option<&TaskDef>) {
-    let p = cstr(project);
-    // SAFETY: the world's AppData, a C string
-    unsafe { task_picker_show(w.app, p.as_ptr(), &w.tasks, chosen, Some(on_run)) };
+    task_picker_show(w.app, &cstr(project), &w.tasks, chosen, on_run);
 }
 
 fn is_open(w: &World) -> bool {

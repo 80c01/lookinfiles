@@ -157,7 +157,8 @@ unsafe fn found(job: &mut FindJob) {
     }
     let chosen = (*st).chosen.get(CStr::from_ptr(job.project).to_bytes()).cloned();
     if job.choose {
-        task_picker_show(app, job.project, tasks, chosen.as_ref(), Some(run_chosen));
+        let run = |app: *mut AppData, def: &TaskDef, project: &CStr| run_chosen(app, def, project.as_ptr());
+        task_picker_show(app, CStr::from_ptr(job.project), tasks, chosen.as_ref(), run);
         return;
     }
     // The task chosen last in this project when it is still there, else the
