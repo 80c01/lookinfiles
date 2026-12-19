@@ -283,10 +283,9 @@ pub unsafe extern "C" fn machine_wsl_activate_selected(app: *mut AppData) {
         return;
     }
     // Reading its folder starts the distribution
-    let path = g::strdup(&wsl_distros::distro_path(g::cstr((*d).name).unwrap_or_default()));
+    let path = wsl_distros::distro_path(g::cstr((*d).name).unwrap_or_default());
     (*d).running = TRUE;
-    local_machine_open_dir(app, path);
-    gffi::g_free(path.cast());
+    local_machine_open_dir(app, &path);
 }
 
 /// t: a terminal in it

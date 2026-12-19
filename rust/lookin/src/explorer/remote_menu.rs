@@ -4,7 +4,6 @@
 
 use crate::core::app_types::AppData;
 use crate::core::containers::Container;
-use crate::core::disk_volumes::DiskVolume;
 use crate::core::wsl_distros::WslDistro;
 use crate::explorer::explorer_row::explorer_row_is;
 use crate::explorer::explorer_tree::{explorer_tree_row_at, explorer_tree_toggle_expanded};
@@ -91,7 +90,7 @@ pub unsafe extern "C" fn remote_toggle_connect_selected(app: *mut AppData) {
         machine_wsl_activate_selected(app);
         return;
     }
-    if local_machine_owns_selected(app) != FALSE {
+    if local_machine_owns_selected(app) {
         local_machine_toggle_selected(app);
         return;
     }
@@ -123,7 +122,7 @@ pub unsafe extern "C" fn remote_activate_selected(app: *mut AppData) {
         machine_wsl_activate_selected(app);
         return;
     }
-    if local_machine_owns_selected(app) != FALSE {
+    if local_machine_owns_selected(app) {
         local_machine_activate_selected(app);
         return;
     }
@@ -158,7 +157,7 @@ pub unsafe extern "C" fn remote_open_terminal_selected(app: *mut AppData) {
         machine_wsl_terminal_selected(app);
         return;
     }
-    if local_machine_owns_selected(app) != FALSE {
+    if local_machine_owns_selected(app) {
         local_machine_terminal_selected(app);
         return;
     }
@@ -280,8 +279,8 @@ unsafe fn menu_entries(app: *mut AppData) -> Vec<Entry> {
     let mut out = Vec::new();
     let rm = remote_get_selected(app);
     let folder = remote_get_selected_folder(app);
-    let local = local_machine_selected(app) != FALSE;
-    let disk: *const DiskVolume = local_machine_selected_disk(app);
+    let local = local_machine_selected(app);
+    let disk = local_machine_selected_disk(app);
     let disks = selected_is(app, LOCAL_DISKS_ROW);
     let (enter, t, c) = (Some("Enter"), Some("t"), Some("c"));
     macro_rules! sep {
@@ -312,12 +311,12 @@ unsafe fn menu_entries(app: *mut AppData) -> Vec<Entry> {
         it!(tr_text("Open Terminal"), t, ACT_TERMINAL);
         sep!();
     }
-    if !disk.is_null() {
-        let mounted = (*disk).path.is_some();
+    if let Some(disk) = &disk {
+        let mounted = disk.path.is_some();
         it!(if mounted { tr_text("Open in Explorer") } else { tr_text("Mount and Open") }, enter, ACT_ACTIVATE);
-        if mounted && (*disk).can_eject {
+        if mounted && disk.can_eject {
             it!(tr_text("Eject"), c, ACT_TOGGLE_CONNECT);
-        } else if mounted && (*disk).can_unmount {
+        } else if mounted && disk.can_unmount {
             it!(tr_text("Unmount"), c, ACT_TOGGLE_CONNECT);
         } else if !mounted {
             it!(tr_text("Mount"), c, ACT_TOGGLE_CONNECT);

@@ -17,7 +17,7 @@ use crate::support::{borrowed, cstr, iterate, setenv, terminal_spy, tmp_dir, Sui
 use gtk4::ffi as g;
 use lookin::core::app_events::{app_events_subscribe, app_notice, app_notice_get, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
 use lookin::core::app_types::AppData;
-use lookin::explorer::explorer_row::{explorer_row_child, explorer_row_is, explorer_row_n_children, explorer_row_remove_children, ExplorerRow};
+use lookin::explorer::explorer_row::{RowObj, explorer_row_child, explorer_row_is, explorer_row_n_children, explorer_row_remove_children, ExplorerRow};
 use lookin::explorer::explorer_tree::{
     explorer_tree_get_root, explorer_tree_get_widget, explorer_tree_is_expanded, explorer_tree_new, explorer_tree_select,
     explorer_tree_unselect_all, Tree,
@@ -225,7 +225,7 @@ fn setup() {
         (*app).current_ws = 0;
         set_str(&mut (*app).workspaces[0].remote_id, None);
         notice_clear();
-        local_machine_set_expanded(1);
+        local_machine_set_expanded(true);
         clear_calls();
     }
 }
@@ -261,9 +261,9 @@ fn rebuild() -> String {
     unsafe {
         let root = explorer_tree_get_root(tree());
         explorer_row_remove_children(root);
-        let row = local_machine_append_row(root, app());
-        assert!(!row.is_null());
-        local_machine_restore_expanded(app(), root);
+        let root_obj = RowObj::from_raw(root).unwrap();
+        assert!(local_machine_append_row(&root_obj, app()).is_some());
+        local_machine_restore_expanded(app(), &root_obj);
         let mut s = String::new();
         rows_text(&mut s, root);
         s
@@ -292,15 +292,8 @@ fn select_row_of(kind: &std::ffi::CStr, name: Option<&str>) {
     assert!(unsafe { explorer_tree_select(tree(), find(kind, name)) } != 0);
 }
 
-fn disk_name(v: *const lookin::core::disk_volumes::DiskVolume) -> Option<String> {
-    // SAFETY: NULL or a DiskVolume of local_machine
-    unsafe { v.as_ref() }.map(|v| v.name.to_str().unwrap().to_string())
-}
-
 fn disk(id: Option<&str>) -> Option<String> {
-    let c = id.map(cstr);
-    // SAFETY: NULL or a C string
-    disk_name(unsafe { local_machine_disk(c.as_ref().map_or(null(), |c| c.as_ptr())) })
+    local_machine_disk(id?.as_bytes()).map(|v| v.name.to_str().unwrap().to_string())
 }
 
 fn rows() {
@@ -320,16 +313,10 @@ fn rows() {
     );
     // A remote workspace: the badge without the dot
     // SAFETY: the suite's AppData
-    unsafe {
-        set_str(&mut (*app()).current_remote_id, Some("rem_1"));
-        assert_eq!(local_machine_is_current(app()), 0);
-    }
+    unsafe { set_str(&mut (*app()).current_remote_id, Some("rem_1")) };
+    assert!(!local_machine_is_current(app()));
     assert!(rebuild().starts_with(" local_machine <host> [This computer (<user>)] +{"));
-    // SAFETY: NULL is allowed
-    unsafe {
-        assert!(local_machine_is_current(null_mut()) != 0);
-        assert!(local_machine_append_row(null_mut(), app()).is_null());
-    }
+    assert!(local_machine_is_current(null_mut()));
     // The disks found by id
     assert_eq!(disk(Some(&data)).as_deref(), Some("Data"));
     assert_eq!(disk(Some("volume:12-34")).as_deref(), Some("KEY"));
@@ -339,7 +326,7 @@ fn rows() {
 
 fn toggled(kind: &std::ffi::CStr, expanded: bool) -> bool {
     // SAFETY: a row of the suite's tree
-    unsafe { local_machine_row_toggled(find(kind, None), expanded.into()) != 0 }
+    local_machine_row_toggled(&unsafe { RowObj::from_raw(find(kind, None)) }.unwrap(), expanded)
 }
 
 fn expanded() {
@@ -348,22 +335,20 @@ fn expanded() {
     }
     setup();
     assert!(rebuild().contains("local_machine <host> [● This computer  (<user>)] +{ machine_disks Disks [1] +{"));
-    assert!(local_machine_any_expanded() != 0);
+    assert!(local_machine_any_expanded());
     // Disks collapsed: kept at the next redraw
     assert!(toggled(LOCAL_DISKS_ROW as &std::ffi::CStr, false));
     assert!(rebuild().contains("+{ machine_disks Disks [1] -{"));
-    assert!(local_machine_any_expanded() != 0);
+    assert!(local_machine_any_expanded());
     // The machine collapsed
     assert!(toggled(LOCAL_MACHINE_ROW as &std::ffi::CStr, false));
-    assert_eq!(local_machine_any_expanded(), 0);
+    assert!(!local_machine_any_expanded());
     assert!(rebuild().contains("(<user>)] -{"));
     // Another row: not the module's
     assert!(!toggled(LOCAL_DISK_ROW, true));
-    // SAFETY: NULL is allowed
-    assert_eq!(unsafe { local_machine_row_toggled(null_mut(), 1) }, 0);
-    local_machine_set_expanded(1);
+    local_machine_set_expanded(true);
     assert!(rebuild().contains("+{ machine_disks Disks [1] +{"));
-    local_machine_set_expanded(0);
+    local_machine_set_expanded(false);
     assert!(rebuild().contains("(<user>)] -{ machine_disks Disks [1] -{"));
     // Then the machine expanded alone: its Disks row stays collapsed
     assert!(toggled(LOCAL_MACHINE_ROW as &std::ffi::CStr, true));
@@ -381,20 +366,20 @@ fn selection() {
     // SAFETY: the suite's AppData and tree; NULL is allowed
     unsafe {
         select_row_of(LOCAL_MACHINE_ROW as &std::ffi::CStr, None);
-        assert!(local_machine_selected(app()) != 0);
-        assert!(local_machine_owns_selected(app()) != 0);
-        assert!(local_machine_selected_disk(app()).is_null());
+        assert!(local_machine_selected(app()));
+        assert!(local_machine_owns_selected(app()));
+        assert!(local_machine_selected_disk(app()).is_none());
         select_row_of(LOCAL_DISKS_ROW as &std::ffi::CStr, None);
-        assert_eq!(local_machine_selected(app()), 0);
-        assert!(local_machine_owns_selected(app()) != 0);
+        assert!(!local_machine_selected(app()));
+        assert!(local_machine_owns_selected(app()));
         select_row_of(LOCAL_DISK_ROW, Some("Data"));
-        assert!(local_machine_owns_selected(app()) != 0);
-        assert_eq!((*local_machine_selected_disk(app())).path.as_deref().and_then(|p| p.to_str().ok()), Some(data.as_str()));
+        assert!(local_machine_owns_selected(app()));
+        assert_eq!(local_machine_selected_disk(app()).unwrap().path.as_deref().and_then(|p| p.to_str().ok()), Some(data.as_str()));
         explorer_tree_unselect_all(tree());
-        assert_eq!(local_machine_owns_selected(app()), 0);
-        assert_eq!(local_machine_selected(null_mut()), 0);
-        assert_eq!(local_machine_owns_selected(null_mut()), 0);
-        assert!(local_machine_selected_disk(null_mut()).is_null());
+        assert!(!local_machine_owns_selected(app()));
+        assert!(!local_machine_selected(null_mut()));
+        assert!(!local_machine_owns_selected(null_mut()));
+        assert!(local_machine_selected_disk(null_mut()).is_none());
     }
 }
 
@@ -424,7 +409,6 @@ fn open() {
         took_terminal();
         assert_eq!(calls(), "[chrome][chrome][terminal /work]"); // the module's, the terminal's
         clear_calls();
-        local_machine_open_dir(app, null());
         local_machine_open(null_mut());
         local_machine_open_terminal(null_mut());
         local_machine_make_current(null_mut());
@@ -541,17 +525,14 @@ fn mount_errors() {
     fake::disk_add_mount("Data", Some(&data), "drive-harddisk", true, false, None);
     rebuild();
     fake::set_fail(1);
-    // SAFETY: the suite's AppData and tree
-    unsafe {
-        select_row_of(LOCAL_DISK_ROW, Some("KEY"));
-        local_machine_toggle_selected(app);
-        wait_for(|| notice().as_deref() == Some("Could not mount KEY: mount: target is busy"));
-        assert_eq!(notice().as_deref(), Some("Could not mount KEY: mount: target is busy"));
-        select_row_of(LOCAL_DISK_ROW, Some("Data"));
-        local_machine_toggle_selected(app);
-        wait_for(|| notice().as_deref() == Some("Could not unmount Data: unmount: target is busy"));
-        assert_eq!(notice().as_deref(), Some("Could not unmount Data: unmount: target is busy"));
-    }
+    select_row_of(LOCAL_DISK_ROW, Some("KEY"));
+    local_machine_toggle_selected(app);
+    wait_for(|| notice().as_deref() == Some("Could not mount KEY: mount: target is busy"));
+    assert_eq!(notice().as_deref(), Some("Could not mount KEY: mount: target is busy"));
+    select_row_of(LOCAL_DISK_ROW, Some("Data"));
+    local_machine_toggle_selected(app);
+    wait_for(|| notice().as_deref() == Some("Could not unmount Data: unmount: target is busy"));
+    assert_eq!(notice().as_deref(), Some("Could not unmount Data: unmount: target is busy"));
 }
 
 fn monitor() {

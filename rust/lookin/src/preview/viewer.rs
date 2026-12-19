@@ -608,10 +608,10 @@ unsafe fn row_summary(app: *mut AppData, row: *mut ExplorerRow, type_: *const c_
         lines = Some(preview_summary_local_lines(crate::glib::cstr(glib::g_get_host_name()),
                                                  crate::glib::cstr(glib::g_get_user_name()),
                                                  crate::glib::cstr(glib::g_get_home_dir()), crate::glib::cstr(system),
-                                                 local_machine_is_current(app) != FALSE));
+                                                 local_machine_is_current(app)));
         glib::g_free(system.cast());
     } else if is(type_, c"disk") {
-        lines = preview_summary_disk_lines(local_machine_disk(full).as_ref());
+        lines = preview_summary_disk_lines(local_machine_disk(crate::glib::cstr(full).unwrap_or_default()).as_ref());
     } else {
         lines = preview_summary_container_lines(row.cast());
         if canvas {
