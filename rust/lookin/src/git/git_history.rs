@@ -22,9 +22,8 @@ use crate::git::git_utils::{git_show_commit, GitCommitInfo};
 use crate::glib::{printf, printf_strs, Arg};
 use crate::theme::icons::icon_button;
 use crate::theme::text_style::{apply_viewer_background, set_view_monospace, set_view_text_padding};
-use crate::widgets::focus_route::{focus_route_attach_list, focus_route_list_search};
+use crate::widgets::focus_route;
 use crate::widgets::panels::{app_nav_style, paned_use_thin_handle, NAV_STYLE_EMACS, NAV_STYLE_VIM};
-use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib, graphene, pango};
 use std::cell::{Ref, RefCell};
@@ -595,7 +594,7 @@ fn copy_hash_key(app: *mut AppData) -> &'static str {
 }
 
 /// Ctrl+C (Notepad), y (Vim), M-w (Emacs) in the list: copy the hash of the
-/// selected commit. After the navigation keys (focus_route_attach_list()),
+/// selected commit. After the navigation keys (focus_route::attach_list()),
 /// which let these through.
 fn on_list_copy_key(inner: &Inner, list: &gtk4::Widget, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
     use gdk::ModifierType as M;
@@ -828,8 +827,7 @@ pub fn git_history_new(app: *mut AppData) -> GitHistory {
     selection.set_selected(INVALID);
 
     let tree_view = gtk4::ColumnView::new(Some(selection.clone()));
-    // SAFETY: the application (step 6); a live view and its selection
-    unsafe { focus_route_attach_list(app, tree_view.upcast_ref::<gtk4::Widget>().as_ptr(), selection.to_glib_none().0) };
+    focus_route::attach_list(app, &tree_view, &selection);
     let copy_keys = gtk4::EventControllerKey::new();
     tree_view.add_controller(copy_keys.clone());
     tree_view.set_widget_name("git-tree");
@@ -893,11 +891,7 @@ pub fn git_history_new(app: *mut AppData) -> GitHistory {
     filter.set_margin_top(4);
     filter.set_margin_end(12);
     filter.set_margin_bottom(4);
-    // SAFETY: the application (step 6); live widgets
-    unsafe {
-        focus_route_list_search(app, tree_view.upcast_ref::<gtk4::Widget>().as_ptr(),
-                                filter.upcast_ref::<gtk4::Widget>().as_ptr());
-    }
+    focus_route::list_search(app, &tree_view, Some(filter.upcast_ref()));
     list_head.append(&filter);
 
     let list_box = gtk4::Box::new(gtk4::Orientation::Vertical, 0);

@@ -31,9 +31,8 @@ use crate::glib::{printf, printf_strs, Arg};
 use crate::theme::text_style::{view_monospace, view_text_padding, viewer_background};
 use crate::widgets::dialog::AppDialog;
 use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
-use crate::widgets::focus_route::focus_route_attach_list;
+use crate::widgets::focus_route;
 use crate::widgets::panels::{app_nav_style, paned_use_thin_handle, NAV_STYLE_EMACS, NAV_STYLE_VIM};
-use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib, graphene, pango};
 use std::cell::{Ref, RefCell};
@@ -776,7 +775,7 @@ pub fn git_changes_set_written(c: &GitChanges, written: impl Fn() + 'static) {
 
 /// Left folds the group (on a file: goes to its group), Right unfolds it;
 /// h / l in Vim mode, C-b / C-f in Emacs mode. After the navigation keys
-/// (focus_route_attach_list()), which leave these to the list.
+/// (focus_route::attach_list()), which leave these to the list.
 fn on_list_key(inner: &Rc<Inner>, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
     use gdk::ModifierType as M;
     let mods = state & (M::CONTROL_MASK | M::ALT_MASK | M::SHIFT_MASK);
@@ -953,8 +952,7 @@ pub fn git_changes_new(app: *mut AppData, counted: impl Fn(u32) + 'static) -> Gi
     list.add_controller(keys.clone());
     list.set_widget_name("git-changes");
     list.set_tooltip_text(Some(&tr_text("Enter: preview the file, fold or unfold the group; s: stage, u: unstage, d: discard changes, c: commit")));
-    // SAFETY: the application (step 6); a live view and its selection
-    unsafe { focus_route_attach_list(app, list.upcast_ref::<gtk4::Widget>().as_ptr(), selection.to_glib_none().0) };
+    focus_route::attach_list(app, &list, &selection);
 
     let scroll = gtk4::ScrolledWindow::new();
     scroll.set_vexpand(true);

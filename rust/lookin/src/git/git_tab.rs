@@ -28,7 +28,7 @@ use crate::git::git_utils::{find_git_root, git_relative_path};
 use crate::glib::{printf, Arg};
 use crate::theme::icons::icon_label;
 use crate::theme::theme::theme_add_css_str;
-use crate::widgets::focus_route::focus_route_focus_page;
+use crate::widgets::focus_route;
 use gtk4::glib::translate::from_glib_borrow;
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib};
@@ -97,8 +97,7 @@ fn notice(app: *mut AppData, text: &[u8]) {
 }
 
 fn focus_page(app: *mut AppData, page: &gtk4::Box) {
-    // SAFETY: the application (step 6), a live widget
-    unsafe { focus_route_focus_page(app, page.upcast_ref::<gtk4::Widget>().as_ptr()) };
+    focus_route::focus_page(app, page.upcast_ref());
 }
 
 /// What the sync of a remote machine's repository found off the interface

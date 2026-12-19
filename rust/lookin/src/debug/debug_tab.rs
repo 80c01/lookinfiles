@@ -22,7 +22,7 @@ use crate::gettext::tr_static_cstr;
 use crate::theme::text_style::{view_monospace, view_text_padding};
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use crate::theme::theme::theme_add_css_str;
-use crate::widgets::focus_route::{focus_route_attach_list, focus_route_focus_page};
+use crate::widgets::focus_route;
 use crate::widgets::panels::use_thin_handle;
 use gtk4::ffi as gtk;
 use gtk4::prelude::*;
@@ -447,10 +447,8 @@ unsafe fn ensure_tab(app: *mut AppData) -> Option<Rc<DebugTab>> {
     vsel.set_can_unselect(true);
     let var_list = gtk4::ListView::new(Some(vsel.clone()), Some(var_factory()));
     // The global mode's keys (j / k, gt / gT, Ctrl+W w...) in both lists
-    focus_route_attach_list(app, frame_list.upcast_ref::<gtk4::Widget>().to_glib_none().0,
-                            frame_sel.to_glib_none().0);
-    focus_route_attach_list(app, var_list.upcast_ref::<gtk4::Widget>().to_glib_none().0,
-                            vsel.to_glib_none().0);
+    focus_route::attach_list(app, &frame_list, &frame_sel);
+    focus_route::attach_list(app, &var_list, &vsel);
 
     let left = gtk4::Paned::new(gtk4::Orientation::Vertical);
     use_thin_handle(&left);
@@ -572,7 +570,7 @@ pub unsafe extern "C" fn debug_tab_show(app: *mut AppData, front: Gboolean) {
     // The keys of the global mode work there at once: the call stack once
     // it has frames, the console before
     if t.frames.n_items() > 0 {
-        focus_route_focus_page(app, t.page);
+        focus_route::focus_page(app, &page);
     } else {
         t.console_view.grab_focus();
     }

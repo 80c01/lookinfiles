@@ -30,7 +30,7 @@ use crate::search::deep_search_tab_form::{apply_form, build_form, clear_errors, 
                                           OPT_CASE, OPT_FUZZY, OPT_REGEX, OPT_WORD};
 use crate::theme::icons::{icon_button, icon_button_content};
 use crate::theme::theme::theme_add_css_str;
-use crate::widgets::focus_route::{focus_route_return, focus_route_return_target};
+use crate::widgets::focus_route;
 use crate::widgets::panels::use_thin_handle;
 use gtk4::gio;
 use gtk4::glib::translate::{from_glib_borrow, from_glib_full, IntoGlibPtr};
@@ -472,14 +472,13 @@ fn close_page(app: *mut AppData) {
         stop_search(&dt);
         dt.preview.cancel();
     }
-    let raw: *mut Widget = closed.as_ptr().cast();
+    let focus_back = focus_route::return_target(app, &closed);
     // SAFETY: the application's data, alive; closed is kept alive here
     unsafe {
-        let focus_back = focus_route_return_target(app, raw);
         (*app).deep_search_page = null_mut();
         remove_page(app, &closed);
-        focus_route_return(app, focus_back, raw);
     }
+    focus_route::return_focus(app, focus_back, &closed);
     drop(closed); // frees the state, once a search still running is done
     // SAFETY: the application's data
     unsafe { app_emit(app, APP_EVENT_CHROME_CHANGED) };

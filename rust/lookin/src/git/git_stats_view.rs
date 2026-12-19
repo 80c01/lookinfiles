@@ -15,7 +15,7 @@ use crate::git::git_stats_charts::{git_stats_chart_new, git_stats_chart_set, Git
                                    GIT_CHART_MONTHS, GIT_CHART_PUNCH};
 use crate::glib::{printf, Arg};
 use crate::theme::theme::theme_add_css_str;
-use crate::widgets::focus_route::focus_route_mark_focus_on;
+use crate::widgets::focus_route;
 use gtk4::prelude::*;
 use gtk4::{gio, glib, pango};
 use std::cell::{Cell, RefCell};
@@ -258,7 +258,7 @@ pub fn git_stats_view_new() -> GitStatsView {
     scroll.set_vexpand(true);
     scroll.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
     scroll.set_child(Some(&bx));
-    focus_route_mark_focus_on(scroll.upcast_ref());
+    focus_route::mark_focus(&scroll);
 
     let v = Rc::new(Inner { widget: scroll, summary, charts, authors, code, state: RefCell::new(State::default()) });
     let weak = Rc::downgrade(&v);

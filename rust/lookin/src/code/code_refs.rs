@@ -27,7 +27,7 @@ use crate::search::project_search::SearchArea;
 use crate::theme::icons::{file_type_image, file_type_image_update, icon_button, icon_label};
 use crate::theme::palette::{palette_color, PAL_EDITOR_MATCH, PAL_FG_SUBTLE, PAL_WARNING};
 use crate::theme::theme::theme_add_css;
-use crate::widgets::focus_route::{focus_route_attach_list, focus_route_return, focus_route_return_target};
+use crate::widgets::focus_route::{self, focus_route_return, focus_route_return_target};
 use crate::widgets::panels::app_nav_style;
 use gtk4::ffi as gtk;
 use gtk4::gdk;
@@ -517,7 +517,7 @@ unsafe fn ensure_page(app: *mut AppData, slot: Slot, title: &CStr) -> Option<Rc<
         glib::Propagation::Stop
     }));
     list.add_controller(keys);
-    focus_route_attach_list(app, list.upcast_ref::<gtk4::Widget>().to_glib_none().0, selection.to_glib_none().0);
+    focus_route::attach_list(app, &list, &selection);
     let scroll = gtk4::ScrolledWindow::new();
     scroll.set_policy(gtk4::PolicyType::Automatic, gtk4::PolicyType::Automatic);
     scroll.set_vexpand(true);

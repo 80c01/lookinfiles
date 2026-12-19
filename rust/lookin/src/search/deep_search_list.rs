@@ -14,9 +14,8 @@ use crate::gettext::tr;
 use crate::search::deep_search::DeepHit;
 use crate::search::deep_search_charts::DeepSearchRange;
 use crate::theme::icons::{file_type_image, file_type_image_update};
-use crate::widgets::focus_route::focus_route_attach_list;
+use crate::widgets::focus_route;
 use gtk4::glib::subclass::prelude::*;
-use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib};
 use std::cell::{Cell, OnceCell, RefCell};
@@ -467,10 +466,7 @@ pub unsafe fn deep_search_list_new(app: *mut AppData, handlers: Handlers) -> Dee
             dl.preview_row(&r, false);
         }
     }));
-    let view: *mut gtk4::ffi::GtkWidget = inner.view.upcast_ref::<gtk4::Widget>().to_glib_none().0;
-    let selection: *mut gtk4::ffi::GtkSingleSelection = inner.selection.to_glib_none().0;
-    // SAFETY: the application's data; the view and its selection, alive as long as the handlers
-    unsafe { focus_route_attach_list(app, view, selection) };
+    focus_route::attach_list(app, &inner.view, &inner.selection);
     // Ctrl+Enter: open in an editor tab (Enter is the activation); Space: preview
     let keys = gtk4::EventControllerKey::new();
     keys.set_propagation_phase(gtk4::PropagationPhase::Capture);

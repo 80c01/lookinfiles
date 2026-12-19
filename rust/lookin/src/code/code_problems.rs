@@ -21,7 +21,7 @@ use crate::theme::icons::{file_type_image, file_type_image_update, icon_button, 
 use crate::gettext::tr_static_cstr;
 use crate::theme::palette::{palette_color, PAL_ERROR, PAL_FG_MUTED, PAL_FG_SUBTLE, PAL_LINK, PAL_WARNING};
 use crate::theme::theme::theme_add_css;
-use crate::widgets::focus_route::{focus_route_attach_list, focus_route_return, focus_route_return_target};
+use crate::widgets::focus_route::{self, focus_route_return, focus_route_return_target};
 use gtk4::ffi as gtk;
 use gtk4::gdk;
 use gtk4::gio;
@@ -545,7 +545,7 @@ unsafe fn ensure_page(app: *mut AppData) -> Option<Rc<ProblemsPage>> {
         // SAFETY: the application outlives its pages; a C string
         unsafe { editor_open_at(p.app, path.as_ptr(), line, column) };
     }));
-    focus_route_attach_list(app, list.upcast_ref::<gtk4::Widget>().to_glib_none().0, selection.to_glib_none().0);
+    focus_route::attach_list(app, &list, &selection);
 
     let scroll = gtk4::ScrolledWindow::new();
     scroll.set_policy(gtk4::PolicyType::Automatic, gtk4::PolicyType::Automatic);

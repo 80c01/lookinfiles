@@ -596,7 +596,7 @@ pub unsafe fn terminal_step_tab(app: *mut AppData, step: c_int) -> Gboolean {
     let focus = window_focus(app);
     let nb = focus.and_then(|f| f.ancestor(Term::static_type())).and_then(|v| notebook_of(&v));
     // In the editor area too: the next tab may be an editor tab
-    nb.is_some_and(|nb| focus_route_step_tab(app, nb.as_ptr(), step, TRUE) != 0) as Gboolean
+    nb.is_some_and(|nb| crate::widgets::focus_route::step_tab(app, &nb, step, true)) as Gboolean
 }
 
 unsafe fn term_close_pane(app: *mut AppData, term_w: &Widget) {

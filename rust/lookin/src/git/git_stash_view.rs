@@ -18,7 +18,7 @@ use crate::git::git_utils::git_relative_date;
 use crate::glib::printf_strs;
 use crate::theme::text_style::{apply_viewer_background, set_view_monospace, set_view_text_padding};
 use crate::theme::theme::theme_add_css_str;
-use crate::widgets::focus_route::focus_route_attach_list;
+use crate::widgets::focus_route;
 use crate::widgets::panels::{app_nav_style, paned_use_thin_handle, NAV_STYLE_EMACS, NAV_STYLE_VIM};
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib, graphene, pango};
@@ -453,7 +453,7 @@ fn selected_entry(inner: &Inner) -> Option<glib::BoxedAnyObject> {
     (!group).then_some(b)
 }
 
-/// In the list, after the navigation keys (focus_route_attach_list()), which
+/// In the list, after the navigation keys (focus_route::attach_list()), which
 /// leave these to it: Left folds the group (on an entry: goes to its group),
 /// Right unfolds it (h / l in Vim mode, C-b / C-f in Emacs mode); Ctrl+C
 /// (y, M-w) copies the name of the entry
@@ -863,11 +863,7 @@ pub fn git_stash_view_new(app: *mut AppData) -> GitStashView {
             fold(&row, -1);
         }
     });
-    // SAFETY: the application (step 6); a live list and its selection
-    unsafe {
-        use gtk4::glib::translate::ToGlibPtr;
-        focus_route_attach_list(app, list.upcast_ref::<gtk4::Widget>().as_ptr(), selection.to_glib_none().0);
-    }
+    focus_route::attach_list(app, &list, &selection);
 
     // The view comes on screen: a stash or a tag may have been made in a
     // terminal, read again

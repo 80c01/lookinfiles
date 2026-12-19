@@ -27,7 +27,7 @@ use crate::preview::web_engine::{
 };
 use crate::theme::icons::{icon_button, icon_button_content, icon_label};
 use crate::theme::theme::theme_add_css;
-use crate::widgets::focus_route::{focus_route_mark_focus, focus_route_return, focus_route_return_target, focus_route_step_tab};
+use crate::widgets::focus_route;
 use gtk4::ffi as gtk;
 use gtk4::ffi::GtkWidget;
 use gtk4::gdk;
@@ -389,9 +389,9 @@ fn close_tab(bt: &BrowserTab) {
             let r: *mut gtk::GtkRoot = r.to_glib_none().0;
             r.cast::<c_void>() == window.cast()
         }) {
-            let focus_back = focus_route_return_target(app, raw);
+            let focus_back = focus_route::return_target(app, &closed);
             editor_remove_page(app, raw); // an editor notebook left empty goes
-            focus_route_return(app, focus_back, raw);
+            focus_route::return_focus(app, focus_back, &closed);
         } else if let Some(nb) = nb {
             // In the editor panel of a hidden workspace: a notebook left empty
             // goes when the workspace shows again
@@ -573,15 +573,13 @@ fn on_key(bt: &BrowserTab, keyval: gdk::Key, state: gdk::ModifierType) -> glib::
     if mods - M::SHIFT_MASK == M::CONTROL_MASK && (keyval == gdk::Key::Tab || keyval == gdk::Key::ISO_Left_Tab) {
         let step = if keyval == gdk::Key::ISO_Left_Tab || mods.contains(M::SHIFT_MASK) { -1 } else { 1 };
         if let Some(nb) = page_nb() {
-            // SAFETY: the application's data, a notebook
-            unsafe { focus_route_step_tab(app, notebook_ptr(&nb), step, 1) };
+            focus_route::step_tab(app, &nb, step, true);
         }
         return glib::Propagation::Stop;
     }
     if mods == M::CONTROL_MASK && (keyval == gdk::Key::Page_Down || keyval == gdk::Key::Page_Up) {
         if let Some(nb) = page_nb() {
-            // SAFETY: the application's data, a notebook
-            unsafe { focus_route_step_tab(app, notebook_ptr(&nb), if keyval == gdk::Key::Page_Down { 1 } else { -1 }, 1) };
+            focus_route::step_tab(app, &nb, if keyval == gdk::Key::Page_Down { 1 } else { -1 }, true);
         }
         return glib::Propagation::Stop;
     }
@@ -671,7 +669,7 @@ unsafe fn tab_new(app: *mut AppData, related: *mut GtkWidget) -> (Rc<BrowserTab>
     bt.view.set(Some(&view));
     view.set_hexpand(true);
     view.set_vexpand(true);
-    focus_route_mark_focus(view_raw);
+    focus_route::mark_focus(&view);
     // The mouse's back / forward buttons
     let side = gtk4::GestureClick::new();
     side.set_button(0);

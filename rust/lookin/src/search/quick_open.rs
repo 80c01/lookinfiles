@@ -24,7 +24,7 @@ use crate::search::remote_search::remote_search_all_files;
 use crate::theme::icons::{file_type_image, file_type_image_update};
 use crate::theme::palette::{color_bytes, PAL_ACCENT_FG, PAL_FG_SUBTLE};
 use crate::widgets::dialog::{is_open, window_of, AppDialog};
-use crate::widgets::focus_route::focus_route_focus_page;
+use crate::widgets::focus_route;
 use gtk4::ffi as gtk;
 use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
 use gtk4::prelude::*;
@@ -298,7 +298,9 @@ unsafe fn focus_preview_tab(app: *mut AppData) {
     let nb: gtk4::Notebook = from_glib_none(a.notebook.cast::<gtk::GtkNotebook>());
     nb.set_current_page(Some(0));
     let page = nb.nth_page(Some(0));
-    focus_route_focus_page(app, page.as_ref().map_or(std::ptr::null_mut(), |w| w.to_glib_none().0));
+    if let Some(page) = page {
+        focus_route::focus_page(app, &page);
+    }
 }
 
 unsafe fn choose(p: &Picker, edit: bool) {

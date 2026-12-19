@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	12124	18117	3088	0	0	154
+# total	12078	18053	3056	0	0	152
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -155,15 +155,15 @@ rust/lookin/src/games/game_zork.rs	12	21	9	0	0	2
 rust/lookin/src/games/games.rs	19	45	16	0	0	1
 rust/lookin/src/gdk.rs	2	0	0	0	0	0
 rust/lookin/src/gettext.rs	8	13	0	0	0	0
-rust/lookin/src/git/git_changes.rs	6	4	0	0	0	0
+rust/lookin/src/git/git_changes.rs	5	4	0	0	0	0
 rust/lookin/src/git/git_filter.rs	2	6	1	0	0	0
-rust/lookin/src/git/git_history.rs	5	6	0	0	0	0
+rust/lookin/src/git/git_history.rs	3	6	0	0	0	0
 rust/lookin/src/git/git_mirror.rs	5	6	0	0	0	0
 rust/lookin/src/git/git_repo_view.rs	1	2	0	0	0	0
 rust/lookin/src/git/git_space.rs	6	9	0	0	0	0
-rust/lookin/src/git/git_stash_view.rs	4	6	0	0	0	0
+rust/lookin/src/git/git_stash_view.rs	3	6	0	0	0	0
 rust/lookin/src/git/git_state.rs	18	32	14	0	0	0
-rust/lookin/src/git/git_tab.rs	11	18	6	0	0	0
+rust/lookin/src/git/git_tab.rs	10	18	6	0	0	0
 rust/lookin/src/glib.rs	126	414	12	0	0	0
 rust/lookin/src/gtk_glue.rs	13	12	1	0	0	0
 rust/lookin/src/jupyter/ipynb_bar.rs	7	1	0	0	0	0
@@ -199,8 +199,8 @@ rust/lookin/src/org/org_doc.rs	63	160	41	0	0	0
 rust/lookin/src/org/org_fold.rs	7	18	5	0	0	0
 rust/lookin/src/org/org_render.rs	7	20	2	0	0	0
 rust/lookin/src/org/orgmode.rs	17	41	10	0	0	0
-rust/lookin/src/preview/browser.rs	55	71	24	0	0	0
-rust/lookin/src/preview/diff_tab.rs	25	43	12	0	0	0
+rust/lookin/src/preview/browser.rs	53	71	24	0	0	0
+rust/lookin/src/preview/diff_tab.rs	24	43	12	0	0	0
 rust/lookin/src/preview/dir_preview.rs	18	22	2	0	0	0
 rust/lookin/src/preview/image_prefetch.rs	2	2	1	0	0	0
 rust/lookin/src/preview/pdf.rs	37	67	20	0	0	2
@@ -229,10 +229,10 @@ rust/lookin/src/preview/web_keys.rs	0	0	1	0	0	0
 rust/lookin/src/search/deep_query.rs	3	7	0	0	0	0
 rust/lookin/src/search/deep_search.rs	1	2	0	0	0	0
 rust/lookin/src/search/deep_search_bookmark.rs	2	2	2	0	0	0
-rust/lookin/src/search/deep_search_list.rs	3	4	0	0	0	0
+rust/lookin/src/search/deep_search_list.rs	2	2	0	0	0	0
 rust/lookin/src/search/deep_search_preview.rs	11	5	0	0	0	0
 rust/lookin/src/search/deep_search_request.rs	1	10	1	0	0	0
-rust/lookin/src/search/deep_search_tab.rs	34	36	10	0	0	0
+rust/lookin/src/search/deep_search_tab.rs	34	35	10	0	0	0
 rust/lookin/src/search/deep_search_tab_form.rs	3	5	0	0	0	0
 rust/lookin/src/search/project_search.rs	16	33	5	0	0	0
 rust/lookin/src/search/quick_open.rs	9	6	2	0	0	0
@@ -270,7 +270,7 @@ rust/lookin/src/widgets/color_column.rs	4	6	4	0	0	0
 rust/lookin/src/widgets/dialog.rs	17	32	14	0	0	0
 rust/lookin/src/widgets/diff_gutter.rs	39	40	13	0	0	0
 rust/lookin/src/widgets/filler_lines.rs	2	4	2	0	0	0
-rust/lookin/src/widgets/focus_route.rs	68	147	32	0	0	2
+rust/lookin/src/widgets/focus_route.rs	31	86	0	0	0	0
 rust/lookin/src/widgets/frame_watch.rs	1	1	1	0	0	0
 rust/lookin/src/widgets/histogram.rs	10	17	8	0	0	0
 rust/lookin/src/widgets/icon_picker.rs	4	9	3	0	0	0

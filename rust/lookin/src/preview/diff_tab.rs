@@ -28,8 +28,7 @@ use crate::theme::palette::{palette_color, PAL_DIFF_ADDED_FG, PAL_DIFF_REMOVED_F
 #[cfg(have_gsv)]
 use crate::theme::text_style::vscode_scheme;
 use crate::theme::text_style::{buffer_language, view_monospace, view_text_padding};
-use crate::widgets::focus_route::{focus_route_mark_focus_on, focus_route_panel_action, focus_route_return,
-                                  focus_route_return_target};
+use crate::widgets::focus_route;
 use crate::widgets::panels::{app_nav_style, use_thin_handle};
 use gtk4 as gtk;
 use gtk4::gdk;
@@ -216,12 +215,10 @@ fn close_tab(dt: &DiffTab) {
     let Some(root) = dt.root.upgrade() else {
         return;
     };
+    let focus_back = focus_route::return_target(app, root.upcast_ref());
     // SAFETY: the application and the page root (held here while it goes)
-    unsafe {
-        let focus_back = focus_route_return_target(app, raw(&root));
-        remove_page(app, &root);
-        focus_route_return(app, focus_back, raw(&root));
-    }
+    unsafe { remove_page(app, &root) };
+    focus_route::return_focus(app, focus_back, &root);
 }
 
 /// The tab menu closes the page
@@ -677,8 +674,7 @@ fn on_key_pressed(dt: &Rc<DiffTab>, keyval: gdk::Key, state: gdk::ModifierType) 
     }
     if act == PANEL_NEXT || act == PANEL_PREV || act == TAB_CLOSE || act == TAB_NEXT || act == TAB_PREV {
         if let Some(root) = dt.root.upgrade() {
-            // SAFETY: the application and the page root
-            unsafe { focus_route_panel_action(dt.app, raw(&root), act) };
+            focus_route::panel_action(dt.app, Some(root.upcast_ref()), act);
         }
         return glib::Propagation::Stop;
     }
@@ -894,7 +890,7 @@ fn diff_tab_create(app: *mut AppData, title: &str, src: DiffSource) {
     stack.set_visible_child_name("split");
     root.append(&stack);
 
-    focus_route_mark_focus_on(right_view.upcast_ref());
+    focus_route::mark_focus(&right_view);
     page_set_movable(root.upcast_ref());
 
     let root_w: gtk::Widget = root.clone().upcast();
