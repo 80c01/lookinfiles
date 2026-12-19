@@ -6,21 +6,19 @@
 //! and the pair of charts side by side or one over the other.
 
 use crate::gettext::tr;
-use crate::gtk_glue::{adopt, to_c};
+use crate::gtk_glue::{self, adopt, to_c};
 use crate::theme::palette::{self, PAL_BG_HOVER, PAL_BG_SELECTED, PAL_BORDER, PAL_FG_MUTED, PAL_FG_STRONG, PAL_FOCUS_RING};
 use crate::theme::palette::{PAL_ICON_BLUE, PAL_ICON_ORANGE};
 use gtk4::glib;
-use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
-use std::cell::RefCell;
+use gtk4::subclass::prelude::*;
+use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
-use std::ptr::null_mut;
 use std::rc::Rc;
 
 use gtk4::ffi::GtkWidget;
-use gtk4::glib::gobject_ffi as gobject;
 
-const HISTOGRAM_KEY: &CStr = c"lookin-histogram";
+const HISTOGRAM_KEY: &str = "lookin-histogram";
 /// Strip of the legend, at the top
 const LEGEND_H: f64 = 18.0;
 /// Strip of the labels, at the bottom
@@ -35,10 +33,6 @@ const SWATCH: f64 = 9.0;
 const COUNT_ROLE: usize = PAL_ICON_BLUE;
 const SIZE_ROLE: usize = PAL_ICON_ORANGE;
 const PANGO_SCALE: f64 = gtk4::pango::ffi::PANGO_SCALE as f64;
-
-extern "C" {
-    fn pango_cairo_show_layout(cr: *mut c_void, layout: *mut c_void);
-}
 
 /// HistogramBin of histogram.rs
 #[repr(C)]
@@ -95,25 +89,12 @@ fn set_color(cr: &gtk4::cairo::Context, role: usize, alpha: f64) {
 }
 
 fn show_layout(cr: &gtk4::cairo::Context, layout: &gtk4::pango::Layout) {
-    // SAFETY: a live context and layout
-    unsafe {
-        pango_cairo_show_layout(
-            cr.to_raw_none().cast(),
-            ToGlibPtr::<*mut gtk4::pango::ffi::PangoLayout>::to_glib_none(layout).0.cast(),
-        )
-    };
+    gtk_glue::pango_cairo_show_layout(cr, layout);
 }
 
-/// pango_layout_set_text() with a C string (NULL as C passes it)
+/// The layout's text, none as empty
 fn set_text(layout: &gtk4::pango::Layout, text: Option<&CString>) {
-    // SAFETY: a live layout, a C string
-    unsafe {
-        gtk4::pango::ffi::pango_layout_set_text(
-            layout.to_glib_none().0,
-            text.map_or(std::ptr::null(), |t| t.as_ptr()),
-            -1,
-        )
-    };
+    layout.set_text(&text.map_or(std::borrow::Cow::Borrowed(""), |t| t.to_string_lossy()));
 }
 
 /// Text in one line, centred on x (cut to width) or from x when not
@@ -258,31 +239,76 @@ fn activate_bin(s: &Shared, bin: i32) {
     }
 }
 
-/// Its height: squeezed to MIN_HEIGHT, NATURAL_HEIGHT when there is room
-unsafe extern "C" fn chart_measure(
-    _widget: *mut GtkWidget,
-    orientation: gtk4::ffi::GtkOrientation,
-    _for_size: c_int,
-    minimum: *mut c_int,
-    natural: *mut c_int,
-    minimum_baseline: *mut c_int,
-    natural_baseline: *mut c_int,
-) {
-    let vertical = orientation == gtk4::ffi::GTK_ORIENTATION_VERTICAL;
-    *minimum = if vertical { MIN_HEIGHT } else { 0 };
-    *natural = if vertical { NATURAL_HEIGHT } else { 0 };
-    *minimum_baseline = -1;
-    *natural_baseline = -1;
+mod imp {
+    use super::*;
+
+    /// The chart's layout: its height squeezed to MIN_HEIGHT,
+    /// NATURAL_HEIGHT when there is room; no child
+    #[derive(Default)]
+    pub struct ChartLayout;
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for ChartLayout {
+        const NAME: &'static str = "LookinHistogramChartLayout";
+        type Type = super::ChartLayout;
+        type ParentType = gtk4::LayoutManager;
+    }
+
+    impl ObjectImpl for ChartLayout {}
+
+    impl LayoutManagerImpl for ChartLayout {
+        fn request_mode(&self, _widget: &gtk4::Widget) -> gtk4::SizeRequestMode {
+            gtk4::SizeRequestMode::ConstantSize
+        }
+
+        fn measure(&self, _widget: &gtk4::Widget, orientation: gtk4::Orientation, _for_size: i32) -> (i32, i32, i32, i32) {
+            let vertical = orientation == gtk4::Orientation::Vertical;
+            (if vertical { MIN_HEIGHT } else { 0 }, if vertical { NATURAL_HEIGHT } else { 0 }, -1, -1)
+        }
+
+        fn allocate(&self, _widget: &gtk4::Widget, _width: i32, _height: i32, _baseline: i32) {}
+    }
+
+    /// The pair's layout (pair_measure(), pair_allocate())
+    #[derive(Default)]
+    pub struct PairLayout;
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for PairLayout {
+        const NAME: &'static str = "LookinHistogramPairLayout";
+        type Type = super::PairLayout;
+        type ParentType = gtk4::LayoutManager;
+    }
+
+    impl ObjectImpl for PairLayout {}
+
+    impl LayoutManagerImpl for PairLayout {
+        fn request_mode(&self, _widget: &gtk4::Widget) -> gtk4::SizeRequestMode {
+            gtk4::SizeRequestMode::HeightForWidth
+        }
+
+        fn measure(&self, widget: &gtk4::Widget, orientation: gtk4::Orientation, for_size: i32) -> (i32, i32, i32, i32) {
+            pair_measure(widget, orientation, for_size)
+        }
+
+        fn allocate(&self, widget: &gtk4::Widget, width: i32, height: i32, _baseline: i32) {
+            pair_allocate(widget, width, height);
+        }
+    }
 }
 
-/// No child
-unsafe extern "C" fn chart_allocate(_widget: *mut GtkWidget, _width: c_int, _height: c_int, _baseline: c_int) {}
-
-unsafe extern "C" fn histogram_free(p: *mut c_void) {
-    drop(Box::from_raw(p as *mut Shared));
+glib::wrapper! {
+    /// The layout manager of a chart
+    pub struct ChartLayout(ObjectSubclass<imp::ChartLayout>) @extends gtk4::LayoutManager;
 }
 
-pub extern "C" fn histogram_new() -> *mut GtkWidget {
+glib::wrapper! {
+    /// The layout manager of a pair
+    pub struct PairLayout(ObjectSubclass<imp::PairLayout>) @extends gtk4::LayoutManager;
+}
+
+/// A chart (histogram.rs): a drawing area with its state
+pub fn chart_new() -> gtk4::DrawingArea {
     adopt();
     let area = gtk4::DrawingArea::new();
     let s: Shared = Rc::new(RefCell::new(Histogram {
@@ -295,11 +321,7 @@ pub extern "C" fn histogram_new() -> *mut GtkWidget {
     }));
     area.add_css_class("histogram");
     area.set_hexpand(true);
-    // SAFETY: a new layout manager for the area (it takes the reference)
-    unsafe {
-        let layout = gtk4::ffi::gtk_custom_layout_new(None, Some(chart_measure), Some(chart_allocate));
-        gtk4::ffi::gtk_widget_set_layout_manager(area.upcast_ref::<gtk4::Widget>().to_glib_none().0, layout);
-    }
+    area.set_layout_manager(Some(glib::Object::new::<ChartLayout>()));
     {
         let s = s.clone();
         area.set_draw_func(move |area, cr, w, h| draw(&s.borrow(), area, cr, w, h));
@@ -321,8 +343,7 @@ pub extern "C" fn histogram_new() -> *mut GtkWidget {
                 return false;
             }
             let Some(tip) = &hg.bins[bin as usize].tip else { return false };
-            // SAFETY: a live tooltip, a C string
-            unsafe { gtk4::ffi::gtk_tooltip_set_text(tooltip.to_glib_none().0, tip.as_ptr()) };
+            tooltip.set_text(Some(&tip.to_string_lossy()));
             true
         });
     }
@@ -413,8 +434,13 @@ pub extern "C" fn histogram_new() -> *mut GtkWidget {
         });
     }
     area.add_controller(focus);
-    crate::gtk_glue::set_data_full(&area, HISTOGRAM_KEY, Box::into_raw(Box::new(s)).cast(), Some(histogram_free));
-    to_c(area)
+    gtk_glue::set_rust_data(&area, HISTOGRAM_KEY, s);
+    area
+}
+
+/// chart_new() for C-shaped callers (floating)
+pub extern "C" fn histogram_new() -> *mut GtkWidget {
+    to_c(chart_new())
 }
 
 /// The chart's state, None when chart is NULL or not a chart
@@ -423,10 +449,7 @@ unsafe fn of_chart(chart: *mut GtkWidget) -> Option<(Shared, gtk4::DrawingArea)>
     if chart.is_null() {
         return None;
     }
-    let p = gobject::g_object_get_data(chart.cast(), HISTOGRAM_KEY.as_ptr()) as *const Shared;
-    let s = p.as_ref()?.clone();
-    let area = s.borrow().area.upgrade()?;
-    Some((s, area))
+    shared_of(&gtk_glue::borrow_c(chart))
 }
 
 /// Show n groups (copied)
@@ -476,9 +499,7 @@ fn set_activate(s: &Shared, area: &gtk4::DrawingArea, activate: Option<Rc<dyn Fn
 
 /// The state of a chart of histogram_chart()
 fn shared_of(chart: &gtk4::Widget) -> Option<(Shared, gtk4::DrawingArea)> {
-    let p = crate::gtk_glue::get_data_ptr(chart, HISTOGRAM_KEY) as *const Shared;
-    // SAFETY: NULL or the state the chart holds (histogram_new()), alive as long as it
-    let s = unsafe { p.as_ref() }?.clone();
+    let s = gtk_glue::rust_data::<_, RefCell<Histogram>>(chart, HISTOGRAM_KEY)?;
     let area = s.borrow().area.upgrade()?;
     Some((s, area))
 }
@@ -493,8 +514,7 @@ pub struct HistogramGroup {
 
 /// A chart, as histogram_new()
 pub fn histogram_chart() -> gtk4::Widget {
-    // SAFETY: the new chart, floating, taken here
-    unsafe { gtk4::glib::translate::from_glib_none(histogram_new()) }
+    chart_new().upcast()
 }
 
 /// Show groups, as histogram_set()
@@ -526,34 +546,8 @@ pub fn histogram_on_activate(chart: &gtk4::Widget, activate: impl Fn(u32) + 'sta
 
 /// Outline group bin; -1: none, as histogram_set_selected()
 pub fn histogram_select(chart: &gtk4::Widget, bin: i32) {
-    let p: *mut GtkWidget = chart.to_glib_none().0;
-    // SAFETY: a live widget
-    unsafe { histogram_set_selected(p, bin) };
-}
-
-/// Two widgets side by side or one over the other, as histogram_pair_new()
-pub fn histogram_pair(first: &gtk4::Widget, second: &gtk4::Widget) -> gtk4::Widget {
-    let (a, b): (*mut GtkWidget, *mut GtkWidget) = (first.to_glib_none().0, second.to_glib_none().0);
-    // SAFETY: live widgets; the new pair, floating, taken here
-    unsafe { gtk4::glib::translate::from_glib_none(histogram_pair_new(a, b)) }
-}
-
-/// changed(side_by_side) when the pair goes from one layout to the other,
-/// as histogram_pair_set_changed()
-pub fn histogram_pair_on_changed(pair: &gtk4::Widget, changed: impl Fn(bool) + 'static) {
-    let p = crate::gtk_glue::get_data_ptr(pair, PAIR_KEY) as *mut Pair;
-    // SAFETY: NULL or the state the pair holds (histogram_pair_new()), alive as long as it
-    if let Some(p) = unsafe { p.as_mut() } {
-        p.changed = Some(Rc::new(changed));
-    }
-}
-
-/// Outline group bin as the one chosen; -1: none
-///
-/// # Safety
-/// `chart` is NULL or a widget.
-pub unsafe extern "C" fn histogram_set_selected(chart: *mut GtkWidget, bin: c_int) {
-    let Some((s, area)) = of_chart(chart) else { return };
+    adopt();
+    let Some((s, area)) = shared_of(chart) else { return };
     {
         let mut hg = s.borrow_mut();
         hg.selected = if bin >= 0 && (bin as usize) < hg.bins.len() { bin } else { -1 };
@@ -564,10 +558,42 @@ pub unsafe extern "C" fn histogram_set_selected(chart: *mut GtkWidget, bin: c_in
     area.queue_draw();
 }
 
+/// Two widgets side by side or one over the other, as histogram_pair_new()
+pub fn histogram_pair(first: &gtk4::Widget, second: &gtk4::Widget) -> gtk4::Widget {
+    adopt();
+    // A box for its children, laid out by the pair (no box setters used)
+    let pair = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    pair.set_layout_manager(Some(glib::Object::new::<PairLayout>()));
+    pair.add_css_class("histogram-pair");
+    pair.set_hexpand(true);
+    pair.append(first);
+    pair.append(second);
+    gtk_glue::set_rust_data(&pair, PAIR_KEY, Rc::new(Pair { side: Cell::new(-1), idle: RefCell::new(None), changed: RefCell::new(None) }));
+    pair.upcast()
+}
+
+/// changed(side_by_side) when the pair goes from one layout to the other,
+/// as histogram_pair_set_changed()
+pub fn histogram_pair_on_changed(pair: &gtk4::Widget, changed: impl Fn(bool) + 'static) {
+    if let Some(p) = pair_of(pair) {
+        p.changed.replace(Some(Rc::new(changed)));
+    }
+}
+
+/// Outline group bin as the one chosen; -1: none
+///
+/// # Safety
+/// `chart` is NULL or a widget.
+pub unsafe extern "C" fn histogram_set_selected(chart: *mut GtkWidget, bin: c_int) {
+    if !chart.is_null() {
+        histogram_select(&gtk_glue::borrow_c(chart), bin);
+    }
+}
+
 // The pair
 
 const PAIR_SPACING: c_int = 16;
-const PAIR_KEY: &CStr = c"lookin-histogram-pair";
+const PAIR_KEY: &str = "lookin-histogram-pair";
 /// HISTOGRAM_PAIR_MIN_WIDTH
 const PAIR_MIN_WIDTH: c_int = 280;
 
@@ -575,122 +601,99 @@ type Changed = unsafe extern "C" fn(data: *mut c_void, side_by_side: c_int);
 
 struct Pair {
     /// Last layout: 1 side by side, 0 one over the other, -1 none yet
-    side: i32,
+    side: Cell<i32>,
     /// The handler to call
-    idle: c_uint,
-    changed: Option<Rc<dyn Fn(bool)>>,
+    idle: RefCell<Option<glib::SourceId>>,
+    changed: RefCell<Option<Rc<dyn Fn(bool)>>>,
+}
+
+impl Drop for Pair {
+    fn drop(&mut self) {
+        if let Some(id) = self.idle.take() {
+            id.remove();
+        }
+    }
+}
+
+fn pair_of(pair: &gtk4::Widget) -> Option<Rc<Pair>> {
+    gtk_glue::rust_data::<_, Pair>(pair, PAIR_KEY)
 }
 
 fn pair_side_by_side(width: c_int) -> bool {
     width < 0 || width >= 2 * PAIR_MIN_WIDTH + PAIR_SPACING
 }
 
-unsafe extern "C" fn pair_changed_idle(data: *mut c_void) -> c_int {
-    let p = &mut *(data as *mut Pair);
-    p.idle = 0;
-    if let Some(f) = p.changed.clone() {
-        f(p.side == 1);
-    }
-    0
+fn kids(widget: &gtk4::Widget) -> [Option<gtk4::Widget>; 2] {
+    [widget.first_child(), widget.last_child()]
 }
 
-unsafe extern "C" fn pair_free(data: *mut c_void) {
-    let p = Box::from_raw(data as *mut Pair);
-    if p.idle != 0 {
-        glib::ffi::g_source_remove(p.idle);
-    }
+fn laid_out(w: &Option<gtk4::Widget>) -> Option<&gtk4::Widget> {
+    w.as_ref().filter(|w| w.should_layout())
 }
 
-unsafe extern "C" fn pair_request_mode(_widget: *mut GtkWidget) -> gtk4::ffi::GtkSizeRequestMode {
-    gtk4::ffi::GTK_SIZE_REQUEST_HEIGHT_FOR_WIDTH
-}
-
-unsafe fn kids(widget: *mut GtkWidget) -> [*mut GtkWidget; 2] {
-    [gtk4::ffi::gtk_widget_get_first_child(widget), gtk4::ffi::gtk_widget_get_last_child(widget)]
-}
-
-unsafe fn laid_out(w: *mut GtkWidget) -> bool {
-    !w.is_null() && gtk4::ffi::gtk_widget_should_layout(w) != 0
-}
-
-unsafe extern "C" fn pair_measure(
-    widget: *mut GtkWidget,
-    orientation: gtk4::ffi::GtkOrientation,
-    for_size: c_int,
-    minimum: *mut c_int,
-    natural: *mut c_int,
-    minimum_baseline: *mut c_int,
-    natural_baseline: *mut c_int,
-) {
+fn pair_measure(widget: &gtk4::Widget, orientation: gtk4::Orientation, for_size: c_int) -> (i32, i32, i32, i32) {
     let kids = kids(widget);
     let mut mins = [0; 2];
     let mut nats = [0; 2];
-    let vertical = orientation == gtk4::ffi::GTK_ORIENTATION_VERTICAL;
+    let vertical = orientation == gtk4::Orientation::Vertical;
     let side = vertical && pair_side_by_side(for_size);
     for i in 0..2 {
-        if !laid_out(kids[i]) {
-            continue;
-        }
+        let Some(k) = laid_out(&kids[i]) else { continue };
         let each = if vertical && for_size >= 0 && side { ((for_size - PAIR_SPACING) / 2).max(0) } else { for_size };
-        gtk4::ffi::gtk_widget_measure(kids[i], orientation, each, &mut mins[i], &mut nats[i], null_mut(), null_mut());
+        (mins[i], nats[i], _, _) = k.measure(orientation, each);
     }
-    if !vertical {
+    let (minimum, natural) = if !vertical {
         // Narrow: one over the other; natural: side by side (the width
         // taken from the panel, never asked for)
-        *minimum = mins[0].max(mins[1]);
-        *natural = nats[0] + nats[1] + PAIR_SPACING;
+        (mins[0].max(mins[1]), nats[0] + nats[1] + PAIR_SPACING)
     } else if side {
-        *minimum = mins[0].max(mins[1]);
-        *natural = nats[0].max(nats[1]);
+        (mins[0].max(mins[1]), nats[0].max(nats[1]))
     } else {
-        *minimum = mins[0] + mins[1] + PAIR_SPACING;
-        *natural = nats[0] + nats[1] + PAIR_SPACING;
-    }
-    *minimum_baseline = -1;
-    *natural_baseline = -1;
+        (mins[0] + mins[1] + PAIR_SPACING, nats[0] + nats[1] + PAIR_SPACING)
+    };
+    (minimum, natural, -1, -1)
 }
 
-unsafe extern "C" fn pair_allocate(widget: *mut GtkWidget, width: c_int, height: c_int, _baseline: c_int) {
+fn pair_allocate(widget: &gtk4::Widget, width: c_int, height: c_int) {
     let kids = kids(widget);
     let mut side = pair_side_by_side(width);
     if !side {
         // Not tall enough for one over the other: side by side, squeezed,
         // rather than cut
         let mut need = PAIR_SPACING;
-        for k in kids {
-            let mut min = 0;
-            if laid_out(k) {
-                gtk4::ffi::gtk_widget_measure(
-                    k,
-                    gtk4::ffi::GTK_ORIENTATION_VERTICAL,
-                    width,
-                    &mut min,
-                    null_mut(),
-                    null_mut(),
-                    null_mut(),
-                );
+        for k in &kids {
+            if let Some(k) = laid_out(k) {
+                need += k.measure(gtk4::Orientation::Vertical, width).0;
             }
-            need += min;
         }
         side = height < need;
     }
-    let p = gobject::g_object_get_data(widget.cast(), PAIR_KEY.as_ptr()) as *mut Pair;
-    if let Some(p) = p.as_mut() {
-        if p.side != side as i32 {
-            let first = p.side < 0;
-            p.side = side as i32;
+    if let Some(p) = pair_of(widget) {
+        if p.side.get() != side as i32 {
+            let first = p.side.get() < 0;
+            p.side.set(side as i32);
             // Told once the layout is over (the handler may move a pane)
-            if !first && p.changed.is_some() && p.idle == 0 {
-                p.idle = glib::ffi::g_idle_add(Some(pair_changed_idle), (p as *mut Pair).cast());
+            if !first && p.changed.borrow().is_some() && p.idle.borrow().is_none() {
+                let weak = Rc::downgrade(&p);
+                let id = glib::idle_add_local_full(glib::Priority::DEFAULT_IDLE, move || {
+                    if let Some(p) = weak.upgrade() {
+                        // The source ends with this run
+                        p.idle.take();
+                        let f = p.changed.borrow().clone();
+                        if let Some(f) = f {
+                            f(p.side.get() == 1);
+                        }
+                    }
+                    glib::ControlFlow::Break
+                });
+                p.idle.replace(Some(id));
             }
         }
     }
     let mut w = if side { ((width - PAIR_SPACING) / 2).max(0) } else { width };
     let mut h = if side { height } else { ((height - PAIR_SPACING) / 2).max(0) };
-    for (i, &k) in kids.iter().enumerate() {
-        if !laid_out(k) {
-            continue;
-        }
+    for (i, k) in kids.iter().enumerate() {
+        let Some(k) = laid_out(k) else { continue };
         let i = i as c_int;
         let x = if side { i * (w + PAIR_SPACING) } else { 0 };
         let y = if side { 0 } else { i * (h + PAIR_SPACING) };
@@ -702,8 +705,7 @@ unsafe extern "C" fn pair_allocate(widget: *mut GtkWidget, width: c_int, height:
                 h = height - y;
             }
         }
-        let a = gtk4::gdk::ffi::GdkRectangle { x, y, width: w.max(0), height: h.max(0) };
-        gtk4::ffi::gtk_widget_size_allocate(k, &a, -1);
+        k.size_allocate(&gtk4::Allocation::new(x, y, w.max(0), h.max(0)), -1);
     }
 }
 
@@ -713,18 +715,7 @@ unsafe extern "C" fn pair_allocate(widget: *mut GtkWidget, width: c_int, height:
 /// `first` and `second` are widgets.
 pub unsafe extern "C" fn histogram_pair_new(first: *mut GtkWidget, second: *mut GtkWidget) -> *mut GtkWidget {
     adopt();
-    // A box for its children, laid out by the pair (no box setters used)
-    let pair = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-    let pw: *mut GtkWidget = pair.upcast_ref::<gtk4::Widget>().to_glib_none().0;
-    let layout = gtk4::ffi::gtk_custom_layout_new(Some(pair_request_mode), Some(pair_measure), Some(pair_allocate));
-    gtk4::ffi::gtk_widget_set_layout_manager(pw, layout);
-    pair.add_css_class("histogram-pair");
-    pair.set_hexpand(true);
-    gtk4::ffi::gtk_box_append(pw.cast(), first);
-    gtk4::ffi::gtk_box_append(pw.cast(), second);
-    let p = Box::new(Pair { side: -1, idle: 0, changed: None });
-    crate::gtk_glue::set_data_full(&pair, PAIR_KEY, Box::into_raw(p).cast(), Some(pair_free));
-    to_c(pair)
+    to_c(histogram_pair(&gtk_glue::borrow_c(first), &gtk_glue::borrow_c(second)))
 }
 
 /// changed(data, side_by_side) is called when the pair goes from one
@@ -736,10 +727,8 @@ pub unsafe extern "C" fn histogram_pair_set_changed(pair: *mut GtkWidget, change
     if pair.is_null() {
         return;
     }
-    let p = gobject::g_object_get_data(pair.cast(), PAIR_KEY.as_ptr()) as *mut Pair;
-    if let Some(p) = p.as_mut() {
+    if let Some(p) = pair_of(&gtk_glue::borrow_c(pair)) {
         // SAFETY: the caller's handler takes data
-        p.changed = changed.map(|f| Rc::new(move |side: bool| unsafe { f(data, side as c_int) }) as Rc<dyn Fn(bool)>);
+        p.changed.replace(changed.map(|f| Rc::new(move |side: bool| unsafe { f(data, side as c_int) }) as Rc<dyn Fn(bool)>));
     }
 }
-

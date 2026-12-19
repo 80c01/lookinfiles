@@ -20,7 +20,7 @@ use std::ptr::{null, null_mut};
 pub const SUITE: Suite = Suite {
     name: "histogram",
     display: true,
-    cases: &[("size", size), ("activate", activate), ("draw", draw), ("pair", pair)],
+    cases: &[("size", size), ("activate", activate), ("draw", draw), ("pair", pair), ("safe_api", safe_api)],
     ..Suite::BASE
 };
 
@@ -281,4 +281,50 @@ fn pair() {
         g::gtk_window_destroy(win.cast());
         drop(changes);
     }
+}
+
+/// The Rust API: a chart with groups, activation, the pair and its changes
+fn safe_api() {
+    use gtk4::prelude::*;
+    use lookin::widgets::histogram::*;
+    if no_display() {
+        return;
+    }
+    let a = histogram_chart();
+    let b = histogram_chart();
+    assert!(a.has_css_class("histogram"));
+    assert_eq!(a.measure(gtk4::Orientation::Vertical, -1).0, 48);
+    assert_eq!(a.measure(gtk4::Orientation::Vertical, -1).1, 120);
+    histogram_show(&a, vec![HistogramGroup { label: Some(c"one".into()), tip: None, count: 2, size: 10 },
+                            HistogramGroup { label: None, tip: Some(c"two".into()), count: 1, size: 30 }]);
+    histogram_select(&a, 1);
+    histogram_select(&a, 7); // out of range: none
+    assert!(!a.is_focusable());
+    histogram_on_activate(&a, |_| {});
+    assert!(a.is_focusable());
+    histogram_select(&gtk4::Label::new(None).upcast(), 0); // not a chart: ignored
+    let pair = histogram_pair(&a, &b);
+    assert!(pair.has_css_class("histogram-pair"));
+    assert_eq!(pair.request_mode(), gtk4::SizeRequestMode::HeightForWidth);
+    let changes = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
+    let seen = changes.clone();
+    histogram_pair_on_changed(&pair, move |side| seen.borrow_mut().push_str(if side { "1 " } else { "0 " }));
+    let fixed = gtk4::Fixed::new();
+    fixed.put(&pair, 0.0, 0.0);
+    pair.set_size_request(2 * HISTOGRAM_PAIR_MIN_WIDTH + 16, 120);
+    let win = gtk4::Window::new();
+    win.set_child(Some(&fixed));
+    win.present();
+    crate::support::wait_for(std::time::Duration::from_secs(2), || fixed.is_mapped());
+    settle(fixed.upcast_ref::<gtk4::Widget>().as_ptr());
+    let r = b.compute_bounds(&pair).expect("bounds");
+    assert!(r.x() > 0.0 && r.y() == 0.0);
+    pair.set_size_request(300, 300);
+    settle(fixed.upcast_ref::<gtk4::Widget>().as_ptr());
+    let r = b.compute_bounds(&pair).expect("bounds");
+    assert!(r.x() == 0.0 && r.y() > 0.0);
+    assert_eq!(*changes.borrow(), "0 ");
+    pair.set_size_request(-1, -1);
+    assert_eq!(pair.measure(gtk4::Orientation::Vertical, 300).0, 48 + 48 + 16);
+    win.destroy();
 }
