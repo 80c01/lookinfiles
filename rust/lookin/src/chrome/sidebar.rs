@@ -1,7 +1,5 @@
 //! Explorer panel header (chrome/sidebar.rs): view switcher buttons
 //! (files, bookmarks, notes, remote, games) and per-view action toolbars.
-//!
-//! Written on the C API of GTK, as the C was.
 
 use crate::core::app_events::{app_emit, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
 use crate::core::app_types::AppData;
@@ -21,164 +19,109 @@ use crate::explorer::remote::{
 };
 use crate::explorer::remote_menu::{remote_open_terminal_selected, remote_toggle_connect_selected};
 use crate::explorer::tree_nav::explorer_set_view;
-use crate::gettext::tr_static;
+use crate::gettext::tr;
+use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::notes::notes_actions::{
     notes_any_expanded, notes_delete_selected, notes_edit_selected, notes_new_note, notes_new_notebook,
     notes_toggle_collapse_expand,
 };
-use crate::theme::icons::{icon_button_new, icon_button_set_content};
-use gtk4::ffi as gtk;
-use gtk4::gio::ffi as gio_ffi;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, c_uint, c_ulong, c_void, CStr};
+use crate::theme::icons::{icon_button, icon_button_content};
+use gtk4 as gtk;
+use gtk4::ffi::GtkWidget;
+use gtk4::gio;
+use gtk4::glib::{self, translate::from_glib_borrow, SignalHandlerId, SourceId};
+use gtk4::prelude::*;
+use std::cell::{Cell, RefCell};
+use std::ffi::{c_char, c_int, CStr};
 use std::ptr::null_mut;
+use std::rc::Rc;
 
-type Widget = gtk::GtkWidget;
-type Gboolean = glib::gboolean;
+type Gboolean = glib::ffi::gboolean;
 const TRUE: Gboolean = 1;
 const FALSE: Gboolean = 0;
 
 use crate::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_GAMES,
                              SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE};
 
-/// Private to this file: the header's widgets updated by sidebar_header_update()
-#[repr(C)]
+/// Private to this file: the header's widgets updated by
+/// sidebar_header_update() (app->sidebar_header, a Box of it)
 struct SidebarHeader {
-    title: *mut Widget,   // "EXPLORER" / "BOOKMARKS" / ...
-    section: *mut Widget, // current folder (files view)
-    files_btn: *mut Widget, // view switches
-    bm_btn: *mut Widget,
-    notes_btn: *mut Widget,
-    remote_btn: *mut Widget,
-    games_btn: *mut Widget,
-    files_toolbar: *mut Widget, // action bar of each view
-    bm_toolbar: *mut Widget,
-    notes_toolbar: *mut Widget,
-    remote_toolbar: *mut Widget,
-    games_toolbar: *mut Widget,
-    files_hidden_btn: *mut Widget, // hidden files toggle of the files view
+    title: gtk::Label,   // "EXPLORER" / "BOOKMARKS" / ...
+    section: gtk::Label, // current folder (files view)
+    files_btn: gtk::Button, // view switches
+    bm_btn: gtk::Button,
+    notes_btn: gtk::Button,
+    remote_btn: gtk::Button,
+    games_btn: gtk::Button,
+    files_toolbar: gtk::Box, // action bar of each view
+    bm_toolbar: gtk::Box,
+    notes_toolbar: gtk::Box,
+    remote_toolbar: gtk::Box,
+    games_toolbar: gtk::Box,
+    files_hidden_btn: gtk::Button, // hidden files toggle of the files view
 }
 
-unsafe fn connect(object: *mut c_void, signal: &CStr, handler: *const (), data: *mut c_void) -> c_ulong {
-    let handler = std::mem::transmute::<*const (), unsafe extern "C" fn()>(handler);
-    gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(handler), data, None, 0)
+/// The application's state, read (None for NULL)
+fn app_ref<'a>(app: *mut AppData) -> Option<&'a AppData> {
+    // SAFETY: NULL or the application, alive as long as its widgets
+    unsafe { app.as_ref() }
 }
 
-unsafe fn grab_tree(app: *mut AppData) {
-    if !(*app).tree_view.is_null() {
-        gtk::gtk_widget_grab_focus((*app).tree_view);
+/// An explorer action of the application as a closure
+fn raw(f: unsafe extern "C" fn(*mut AppData)) -> impl Fn(*mut AppData) {
+    // SAFETY: the actions take NULL or the application, alive as long as
+    // the header (create_sidebar_header())
+    move |app| unsafe { f(app) }
+}
+
+/// A Gboolean query of the application as a closure
+fn raw_query(f: unsafe extern "C" fn(*mut AppData) -> Gboolean) -> impl Fn(*mut AppData) -> bool {
+    // SAFETY: as raw()
+    move |app| unsafe { f(app) != FALSE }
+}
+
+fn tree_view(app: *mut AppData) -> Option<gtk::Widget> {
+    let w = app_ref(app).map_or(null_mut(), |a| a.tree_view);
+    // SAFETY: NULL or the explorer's list view, alive for the call
+    (!w.is_null()).then(|| (*unsafe { from_glib_borrow::<_, gtk::Widget>(w) }).clone())
+}
+
+fn grab_tree(app: *mut AppData) {
+    if let Some(tree) = tree_view(app) {
+        tree.grab_focus();
     }
 }
 
-unsafe extern "C" fn on_sidebar_files_clicked(_btn: *mut gtk::GtkButton, data: *mut c_void) {
-    let app = data as *mut AppData;
+fn view_is(app: *mut AppData, view: c_int) -> bool {
+    app_ref(app).is_some_and(|a| a.sidebar_view == view)
+}
+
+fn on_files_clicked(app: *mut AppData) {
     if app.is_null() {
         return;
     }
-    if explorer_set_view(app, SIDEBAR_VIEW_FILES) != FALSE {
-        app_emit(app, APP_EVENT_CHROME_CHANGED);
-        app_emit(app, APP_EVENT_FILES_CHANGED);
-    } else {
-        grab_tree(app);
-    }
-}
-
-unsafe extern "C" fn on_sidebar_bm_clicked(_btn: *mut gtk::GtkButton, data: *mut c_void) {
-    let app = data as *mut AppData;
-    if app.is_null() {
-        return;
-    }
-    if (*app).sidebar_view != SIDEBAR_VIEW_BOOKMARKS {
-        toggle_bookmarks_view(app);
-    } else {
-        grab_tree(app);
-    }
-}
-
-unsafe extern "C" fn on_sidebar_notes_clicked(_btn: *mut gtk::GtkButton, data: *mut c_void) {
-    let app = data as *mut AppData;
-    if app.is_null() {
-        return;
-    }
-    if (*app).sidebar_view != SIDEBAR_VIEW_NOTES {
-        toggle_notes_view(app);
-    } else {
-        grab_tree(app);
-    }
-}
-
-unsafe extern "C" fn on_sidebar_remote_clicked(_btn: *mut gtk::GtkButton, data: *mut c_void) {
-    let app = data as *mut AppData;
-    if app.is_null() {
-        return;
-    }
-    if (*app).sidebar_view != SIDEBAR_VIEW_REMOTE {
-        toggle_remote_view(app);
-    } else {
-        grab_tree(app);
-    }
-}
-
-unsafe extern "C" fn on_sidebar_games_clicked(_btn: *mut gtk::GtkButton, data: *mut c_void) {
-    let app = data as *mut AppData;
-    if app.is_null() {
-        return;
-    }
-    if (*app).sidebar_view != SIDEBAR_VIEW_GAMES {
-        toggle_games_view(app);
-    } else {
-        grab_tree(app);
-    }
-}
-
-/// Clicking the view title ("EXPLORER", "BOOKMARKS"...) focuses the view's list
-unsafe extern "C" fn on_sidebar_title_pressed(_gesture: *mut gtk::GtkGestureClick, _n_press: c_int, _x: f64, _y: f64,
-                                              data: *mut c_void) {
-    let app = data as *mut AppData;
-    if !app.is_null() {
-        grab_tree(app);
-    }
-}
-
-unsafe extern "C" fn on_sidebar_games_play_clicked(_btn: *mut gtk::GtkButton, data: *mut c_void) {
-    let app = data as *mut AppData;
-    if !app.is_null() {
-        activate_selected_entry(app);
-    }
-}
-
-/// A button's "clicked" handler calling `f(app)`
-macro_rules! clicked {
-    ($name:ident, $f:expr) => {
-        unsafe extern "C" fn $name(_btn: *mut gtk::GtkButton, data: *mut c_void) {
-            $f(data as *mut AppData);
+    // SAFETY: the application
+    unsafe {
+        if explorer_set_view(app, SIDEBAR_VIEW_FILES) != FALSE {
+            app_emit(app, APP_EVENT_CHROME_CHANGED);
+            app_emit(app, APP_EVENT_FILES_CHANGED);
+        } else {
+            grab_tree(app);
         }
-    };
+    }
 }
 
-clicked!(on_sidebar_remote_add_clicked, remote_add_dialog);
-clicked!(on_sidebar_remote_new_folder_clicked, remote_new_folder_dialog);
-clicked!(on_sidebar_remote_connect_clicked, remote_toggle_connect_selected);
-clicked!(on_sidebar_remote_term_clicked, remote_open_terminal_selected);
-clicked!(on_sidebar_remote_edit_clicked, remote_edit_dialog);
-clicked!(on_sidebar_remote_delete_clicked, remote_delete_selected);
-clicked!(on_sidebar_remote_refresh_clicked, remote_rescan);
-clicked!(on_sidebar_files_new_file_clicked, create_new_file_in_tree);
-clicked!(on_sidebar_files_new_folder_clicked, create_new_folder_in_tree);
-clicked!(on_sidebar_files_hidden_clicked, toggle_hidden_files);
-clicked!(on_sidebar_files_collapse_clicked, toggle_collapse_expand_files);
-clicked!(on_sidebar_bm_add_clicked, bookmarks_add);
-clicked!(on_sidebar_bm_new_folder_clicked, bookmarks_new_folder);
-clicked!(on_sidebar_bm_edit_clicked, bookmarks_edit_selected);
-clicked!(on_sidebar_bm_delete_clicked, bookmarks_delete_selected);
-clicked!(on_sidebar_bm_collapse_clicked, bookmarks_toggle_collapse_expand);
-clicked!(on_sidebar_notes_new_clicked, notes_new_note);
-clicked!(on_sidebar_notes_new_notebook_clicked, notes_new_notebook);
-clicked!(on_sidebar_notes_edit_clicked, notes_edit_selected);
-clicked!(on_sidebar_notes_delete_clicked, notes_delete_selected);
-clicked!(on_sidebar_remote_collapse_clicked, remote_toggle_collapse_expand);
-clicked!(on_sidebar_notes_collapse_clicked, notes_toggle_collapse_expand);
+/// A view switch: to view (toggle), or the focus in it when shown
+fn switch_to(app: *mut AppData, view: c_int, toggle: impl Fn(*mut AppData)) {
+    if app.is_null() {
+        return;
+    }
+    if !view_is(app, view) {
+        toggle(app);
+    } else {
+        grab_tree(app);
+    }
+}
 
 // Collapse / expand toggles of the four toolbars. Each shows what a click
 // does: pan-up "Collapse All" while something is expanded, else pan-down
@@ -186,328 +129,357 @@ clicked!(on_sidebar_notes_collapse_clicked, notes_toggle_collapse_expand);
 const CB_FILES: usize = 0;
 const CB_BOOKMARKS: usize = 1;
 const CB_NOTES: usize = 2;
-const CB_REMOTE: usize = 3;
 const CB_COUNT: usize = 4;
 
+/// Held by the header
 struct CollapseButtons {
     app: *mut AppData,
-    btn: [*mut Widget; CB_COUNT],
-    collapse: [Gboolean; CB_COUNT], // state shown, valid once shown is TRUE
-    shown: bool,
-    model: *mut gio_ffi::GListModel, // watched list view model (ref)
-    items_handler: c_ulong,
-    idle_id: c_uint,
+    btn: RefCell<Vec<gtk::Button>>,
+    collapse: [Cell<bool>; CB_COUNT], // state shown, valid once shown is true
+    shown: Cell<bool>,
+    model: RefCell<Option<(gio::ListModel, SignalHandlerId)>>, // watched list view model
+    idle: RefCell<Option<SourceId>>,
 }
 
-
-fn cb_tip(which: usize, collapse: bool) -> *const c_char {
-    match (which, collapse) {
-        (CB_BOOKMARKS, true) => tr_static("Collapse All Bookmark Folders"),
-        (CB_BOOKMARKS, false) => tr_static("Expand All Bookmark Folders"),
-        (CB_NOTES, true) => tr_static("Collapse All Notebooks"),
-        (CB_NOTES, false) => tr_static("Expand All Notebooks"),
-        (_, true) => tr_static("Collapse All Folders"),
-        (_, false) => tr_static("Expand All Folders"),
+impl Drop for CollapseButtons {
+    fn drop(&mut self) {
+        self.unwatch_model();
+        if let Some(id) = self.idle.take() {
+            id.remove();
+        }
     }
 }
 
-unsafe fn cb_any_expanded(app: *mut AppData, which: usize) -> Gboolean {
+impl CollapseButtons {
+    fn unwatch_model(&self) {
+        if let Some((model, id)) = self.model.take() {
+            model.disconnect(id);
+        }
+    }
+}
+
+fn cb_tip(which: usize, collapse: bool) -> String {
+    let t = match (which, collapse) {
+        (CB_BOOKMARKS, true) => tr("Collapse All Bookmark Folders"),
+        (CB_BOOKMARKS, false) => tr("Expand All Bookmark Folders"),
+        (CB_NOTES, true) => tr("Collapse All Notebooks"),
+        (CB_NOTES, false) => tr("Expand All Notebooks"),
+        (_, true) => tr("Collapse All Folders"),
+        (_, false) => tr("Expand All Folders"),
+    };
+    t.to_string_lossy().into_owned()
+}
+
+fn cb_any_expanded(app: *mut AppData, which: usize) -> bool {
     match which {
-        CB_FILES => files_any_expanded(app),
-        CB_BOOKMARKS => bookmarks_any_expanded(app) as Gboolean,
-        CB_NOTES => notes_any_expanded(app),
-        _ => remote_any_expanded(app),
+        CB_FILES => raw_query(files_any_expanded)(app),
+        CB_BOOKMARKS => bookmarks_any_expanded(app),
+        CB_NOTES => raw_query(notes_any_expanded)(app),
+        _ => raw_query(remote_any_expanded)(app), // the Machines view (3)
     }
 }
 
-unsafe fn cb_update(cb: *mut CollapseButtons) {
-    for i in 0..CB_COUNT {
-        let collapse = cb_any_expanded((*cb).app, i);
-        if (*cb).shown && (&(*cb).collapse)[i] == collapse {
+fn cb_update(cb: &CollapseButtons) {
+    let buttons = cb.btn.borrow().clone();
+    for (i, btn) in buttons.iter().enumerate() {
+        let collapse = cb_any_expanded(cb.app, i);
+        if cb.shown.get() && cb.collapse[i].get() == collapse {
             continue;
         }
-        (&mut (*cb).collapse)[i] = collapse;
-        let btn = (&(*cb).btn)[i];
-        icon_button_set_content(btn, if collapse != FALSE { c"pan-up".as_ptr() } else { c"pan-down".as_ptr() },
-                                null_mut());
-        gtk::gtk_widget_set_tooltip_text(btn, cb_tip(i, collapse != FALSE));
+        cb.collapse[i].set(collapse);
+        icon_button_content(btn, if collapse { c"pan-up" } else { c"pan-down" }, None);
+        btn.set_tooltip_text(Some(&cb_tip(i, collapse)));
     }
-    (*cb).shown = true;
+    cb.shown.set(true);
 }
 
-unsafe extern "C" fn cb_update_idle(data: *mut c_void) -> Gboolean {
-    let cb = data as *mut CollapseButtons;
-    (*cb).idle_id = 0;
-    cb_update(cb);
-    glib::G_SOURCE_REMOVE
-}
-
-unsafe extern "C" fn cb_on_items_changed(_model: *mut gio_ffi::GListModel, _pos: c_uint, _removed: c_uint,
-                                         _added: c_uint, data: *mut c_void) {
-    let cb = data as *mut CollapseButtons;
-    if (*cb).idle_id == 0 {
-        (*cb).idle_id = glib::g_idle_add(Some(cb_update_idle), cb.cast());
-    }
-}
-
-unsafe fn cb_unwatch_model(cb: *mut CollapseButtons) {
-    if !(*cb).model.is_null() {
-        gobject::g_signal_handler_disconnect((*cb).model.cast(), (*cb).items_handler);
-        gobject::g_object_unref((*cb).model.cast());
-        (*cb).model = null_mut();
-        (*cb).items_handler = 0;
-    }
-}
-
-/// The list view gets a new model when the workspace changes (data: the header)
-unsafe extern "C" fn cb_on_model_changed(view: *mut gobject::GObject, _pspec: *mut gobject::GParamSpec,
-                                         data: *mut c_void) {
-    let cb = gobject::g_object_get_data(data.cast(), c"collapse-buttons".as_ptr()) as *mut CollapseButtons;
-    if cb.is_null() {
+fn cb_on_items_changed(cb: &Rc<CollapseButtons>) {
+    if cb.idle.borrow().is_some() {
         return;
     }
-    cb_unwatch_model(cb);
-    let model = gtk::gtk_list_view_get_model(view.cast());
-    if !model.is_null() {
-        // NULL while the view is destroyed
-        (*cb).model = gobject::g_object_ref(model.cast()).cast();
-        type ItemsHandler = unsafe extern "C" fn(*mut gio_ffi::GListModel, c_uint, c_uint, c_uint, *mut c_void);
-        (*cb).items_handler = connect((*cb).model.cast(), c"items-changed",
-                                      cb_on_items_changed as ItemsHandler as *const (), cb.cast());
-        cb_on_items_changed(null_mut(), 0, 0, 0, cb.cast());
-    }
+    let weak = Rc::downgrade(cb);
+    let id = glib::idle_add_local(move || {
+        if let Some(cb) = weak.upgrade() {
+            cb.idle.take();
+            cb_update(&cb);
+        }
+        glib::ControlFlow::Break
+    });
+    cb.idle.replace(Some(id));
 }
 
-unsafe extern "C" fn cb_free(data: *mut c_void) {
-    let cb = data as *mut CollapseButtons;
-    cb_unwatch_model(cb);
-    if (*cb).idle_id != 0 {
-        glib::g_source_remove((*cb).idle_id);
-    }
-    drop(Box::from_raw(cb));
+/// The list view gets a new model when the workspace changes
+fn cb_on_model_changed(cb: &Rc<CollapseButtons>, view: &gtk::Widget) {
+    cb.unwatch_model();
+    // None while the view is destroyed
+    let Some(model) = view.downcast_ref::<gtk::ListView>().and_then(|v| v.model()) else { return };
+    let model = model.upcast::<gio::ListModel>();
+    let weak = Rc::downgrade(cb);
+    let id = model.connect_items_changed(move |_, _, _, _| {
+        if let Some(cb) = weak.upgrade() {
+            cb_on_items_changed(&cb);
+        }
+    });
+    cb.model.replace(Some((model, id)));
+    cb_on_items_changed(cb);
 }
-
-type ClickedHandler = unsafe extern "C" fn(*mut gtk::GtkButton, *mut c_void);
 
 /// A frameless icon button of the header (sidebar-icon-btn), unfocusable
-unsafe fn header_button(icon: &CStr) -> *mut Widget {
-    let btn = icon_button_new(icon.as_ptr(), null_mut());
-    gtk::gtk_button_set_has_frame(btn.cast(), FALSE);
-    gtk::gtk_widget_set_focusable(btn, FALSE);
-    gtk::gtk_widget_add_css_class(btn, c"sidebar-icon-btn".as_ptr());
+fn header_button(icon: &CStr) -> gtk::Button {
+    let btn = icon_button(icon, None);
+    btn.set_has_frame(false);
+    btn.set_focusable(false);
+    btn.add_css_class("sidebar-icon-btn");
     btn
 }
 
-/// A header button with its tooltip and click handler, appended to row
-unsafe fn action_button(row: *mut Widget, icon: &CStr, tip: *const c_char, on_clicked: ClickedHandler,
-                        app: *mut AppData) -> *mut Widget {
+/// A header button with its tooltip and click action, appended to row
+fn action_button(row: &gtk::Box, icon: &CStr, tip: &str, app: *mut AppData, action: impl Fn(*mut AppData) + 'static)
+                 -> gtk::Button {
     let btn = header_button(icon);
-    gtk::gtk_widget_set_tooltip_text(btn, tip);
-    connect(btn.cast(), c"clicked", on_clicked as *const (), app.cast());
-    gtk::gtk_box_append(row.cast(), btn);
+    btn.set_tooltip_text(Some(tip));
+    btn.connect_clicked(move |_| action(app));
+    row.append(&btn);
     btn
 }
 
-unsafe fn collapse_button_new(cb: *mut CollapseButtons, which: usize, on_clicked: ClickedHandler) -> *mut Widget {
+fn collapse_button_new(cb: &CollapseButtons, action: impl Fn(*mut AppData) + 'static) -> gtk::Button {
     let btn = header_button(c"pan-up");
-    connect(btn.cast(), c"clicked", on_clicked as *const (), (*cb).app.cast());
-    (&mut (*cb).btn)[which] = btn;
+    let app = cb.app;
+    btn.connect_clicked(move |_| action(app));
+    cb.btn.borrow_mut().push(btn.clone());
     btn
 }
 
 /// A toolbar's section label (hidden), the first of its row
-unsafe fn section_label(row: *mut Widget, name: Option<&CStr>) -> *mut Widget {
-    let section = gtk::gtk_label_new(c"".as_ptr());
+fn section_label(row: &gtk::Box, name: Option<&str>) -> gtk::Label {
+    let section = gtk::Label::new(Some(""));
     match name {
-        Some(n) => gtk::gtk_widget_set_name(section, n.as_ptr()),
-        None => gtk::gtk_widget_add_css_class(section, c"sidebar-section-title".as_ptr()),
+        Some(n) => section.set_widget_name(n),
+        None => section.add_css_class("sidebar-section-title"),
     }
-    gtk::gtk_label_set_xalign(section.cast(), 0.0);
-    gtk::gtk_label_set_ellipsize(section.cast(), gtk4::pango::ffi::PANGO_ELLIPSIZE_END);
-    gtk::gtk_widget_set_hexpand(section, TRUE);
-    gtk::gtk_widget_set_visible(section, FALSE);
-    gtk::gtk_box_append(row.cast(), section);
+    section.set_xalign(0.0);
+    section.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    section.set_hexpand(true);
+    section.set_visible(false);
+    row.append(&section);
     section
 }
 
-unsafe fn toolbar(name: &CStr) -> *mut Widget {
-    let bar = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 2);
-    gtk::gtk_widget_set_name(bar, name.as_ptr());
+fn toolbar(name: &str) -> gtk::Box {
+    let bar = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+    bar.set_widget_name(name);
     bar
 }
 
-unsafe fn view_is(app: *mut AppData, view: c_int) -> bool {
-    !app.is_null() && (*app).sidebar_view == view
+fn t(msgid_translated: std::ffi::CString) -> String {
+    msgid_translated.to_string_lossy().into_owned()
 }
 
-/// VS Code-style explorer panel header: "EXPLORER" title + mini view icons + action bars
-///
-/// # Safety
-/// `app` is NULL or the application's data, alive as long as the header.
-pub unsafe extern "C" fn create_sidebar_header(app: *mut AppData) -> *mut Widget {
-    let header = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
-    gtk::gtk_widget_set_name(header, c"sidebar-header".as_ptr());
-    let cb = Box::into_raw(Box::new(CollapseButtons { app, btn: [null_mut(); CB_COUNT], collapse: [FALSE; CB_COUNT],
-                                                      shown: false, model: null_mut(), items_handler: 0,
-                                                      idle_id: 0 }));
+/// The header (see create_sidebar_header())
+pub fn sidebar_header_new(app: *mut AppData) -> gtk::Box {
+    let header = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    header.set_widget_name("sidebar-header");
+    let cb = Rc::new(CollapseButtons {
+        app,
+        btn: RefCell::new(Vec::new()),
+        collapse: Default::default(),
+        shown: Cell::new(false),
+        model: RefCell::new(None),
+        idle: RefCell::new(None),
+    });
 
-    let title_row = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 2);
-    gtk::gtk_widget_set_name(title_row, c"sidebar-title-row".as_ptr());
+    let title_row = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+    title_row.set_widget_name("sidebar-title-row");
 
-    let title = gtk::gtk_label_new(c"".as_ptr());
-    gtk::gtk_widget_set_name(title, c"sidebar-title".as_ptr());
-    gtk::gtk_label_set_xalign(title.cast(), 0.0);
-    gtk::gtk_label_set_ellipsize(title.cast(), gtk4::pango::ffi::PANGO_ELLIPSIZE_END);
-    gtk::gtk_widget_set_hexpand(title, TRUE);
-    let title_click = gtk::gtk_gesture_click_new();
-    type PressedHandler = unsafe extern "C" fn(*mut gtk::GtkGestureClick, c_int, f64, f64, *mut c_void);
-    connect(title_click.cast(), c"pressed", on_sidebar_title_pressed as PressedHandler as *const (), app.cast());
-    gtk::gtk_widget_add_controller(title, title_click.cast());
-    gtk::gtk_box_append(title_row.cast(), title);
+    let title = gtk::Label::new(Some(""));
+    title.set_widget_name("sidebar-title");
+    title.set_xalign(0.0);
+    title.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    title.set_hexpand(true);
+    // Clicking the view title ("EXPLORER", "BOOKMARKS"...) focuses the view's list
+    let title_click = gtk::GestureClick::new();
+    title_click.connect_pressed(move |_, _, _, _| {
+        if !app.is_null() {
+            grab_tree(app);
+        }
+    });
+    title.add_controller(title_click);
+    title_row.append(&title);
 
-    let files_btn = action_button(title_row, c"folder", tr_static("Explorer (Ctrl+A)"), on_sidebar_files_clicked, app);
-    let bm_btn = action_button(title_row, c"user-bookmarks", tr_static("Bookmarks (Ctrl+A)"), on_sidebar_bm_clicked,
-                               app);
-    let buf_btn = action_button(title_row, c"text-x-generic", tr_static("Notes (Ctrl+U)"), on_sidebar_notes_clicked,
-                                app);
-    let remote_btn = action_button(title_row, c"network-server", tr_static("Machines (Ctrl+Shift+R)"),
-                                   on_sidebar_remote_clicked, app);
-    let games_btn = action_button(title_row, c"applications-games", tr_static("Games (Game Mode)"),
-                                  on_sidebar_games_clicked, app);
-    gtk::gtk_widget_set_visible(games_btn, (!app.is_null() && (*app).game_mode_unlocked != FALSE) as Gboolean);
+    let files_btn = action_button(&title_row, c"folder", &t(tr("Explorer (Ctrl+A)")), app, on_files_clicked);
+    let bm_btn = action_button(&title_row, c"user-bookmarks", &t(tr("Bookmarks (Ctrl+A)")), app, |app| {
+        switch_to(app, SIDEBAR_VIEW_BOOKMARKS, raw(toggle_bookmarks_view))
+    });
+    let buf_btn = action_button(&title_row, c"text-x-generic", &t(tr("Notes (Ctrl+U)")), app, |app| {
+        switch_to(app, SIDEBAR_VIEW_NOTES, raw(toggle_notes_view))
+    });
+    let remote_btn = action_button(&title_row, c"network-server", &t(tr("Machines (Ctrl+Shift+R)")), app, |app| {
+        switch_to(app, SIDEBAR_VIEW_REMOTE, raw(toggle_remote_view))
+    });
+    let games_btn = action_button(&title_row, c"applications-games", &t(tr("Games (Game Mode)")), app, |app| {
+        switch_to(app, SIDEBAR_VIEW_GAMES, raw(toggle_games_view))
+    });
+    games_btn.set_visible(app_ref(app).is_some_and(|a| a.game_mode_unlocked != FALSE));
 
-    let active = c"sidebar-icon-active".as_ptr();
+    let active = "sidebar-icon-active";
     if view_is(app, SIDEBAR_VIEW_GAMES) {
-        gtk::gtk_widget_add_css_class(games_btn, active);
+        games_btn.add_css_class(active);
     } else if view_is(app, SIDEBAR_VIEW_REMOTE) {
-        gtk::gtk_widget_add_css_class(remote_btn, active);
+        remote_btn.add_css_class(active);
     } else if view_is(app, SIDEBAR_VIEW_NOTES) {
-        gtk::gtk_widget_add_css_class(buf_btn, active);
+        buf_btn.add_css_class(active);
     } else if view_is(app, SIDEBAR_VIEW_BOOKMARKS) {
-        gtk::gtk_widget_add_css_class(bm_btn, active);
+        bm_btn.add_css_class(active);
     } else {
-        gtk::gtk_widget_add_css_class(files_btn, active);
+        files_btn.add_css_class(active);
     }
 
-    gtk::gtk_box_append(header.cast(), title_row);
+    header.append(&title_row);
 
     // 1. Files Explorer Toolbar: mini action icons
-    let files_toolbar = toolbar(c"sidebar-files-toolbar");
-    let section = section_label(files_toolbar, Some(c"sidebar-section"));
-    action_button(files_toolbar, c"document-new", tr_static("New File (a)"), on_sidebar_files_new_file_clicked, app);
-    action_button(files_toolbar, c"folder-new", tr_static("New Folder (Shift+A)"),
-                  on_sidebar_files_new_folder_clicked, app);
+    let files_toolbar = toolbar("sidebar-files-toolbar");
+    let section = section_label(&files_toolbar, Some("sidebar-section"));
+    action_button(&files_toolbar, c"document-new", &t(tr("New File (a)")), app, raw(create_new_file_in_tree));
+    action_button(&files_toolbar, c"folder-new", &t(tr("New Folder (Shift+A)")), app, raw(create_new_folder_in_tree));
     let files_hidden_btn = header_button(c"view-reveal");
-    if !app.is_null() && (*app).show_hidden != FALSE {
-        gtk::gtk_widget_add_css_class(files_hidden_btn, active);
+    if app_ref(app).is_some_and(|a| a.show_hidden != FALSE) {
+        files_hidden_btn.add_css_class(active);
     }
-    gtk::gtk_widget_set_tooltip_text(files_hidden_btn, tr_static("Toggle Hidden Files (i / I)"));
-    connect(files_hidden_btn.cast(), c"clicked", on_sidebar_files_hidden_clicked as ClickedHandler as *const (),
-            app.cast());
-    gtk::gtk_box_append(files_toolbar.cast(), files_hidden_btn);
-    let files_collapse_btn = collapse_button_new(cb, CB_FILES, on_sidebar_files_collapse_clicked);
-    gtk::gtk_box_append(files_toolbar.cast(), files_collapse_btn);
-    gtk::gtk_widget_set_visible(files_toolbar, (app.is_null() || (*app).sidebar_view == SIDEBAR_VIEW_FILES) as Gboolean);
-    gtk::gtk_box_append(header.cast(), files_toolbar);
+    files_hidden_btn.set_tooltip_text(Some(&t(tr("Toggle Hidden Files (i / I)"))));
+    let hidden = raw(toggle_hidden_files);
+    files_hidden_btn.connect_clicked(move |_| hidden(app));
+    files_toolbar.append(&files_hidden_btn);
+    files_toolbar.append(&collapse_button_new(&cb, raw(toggle_collapse_expand_files)));
+    files_toolbar.set_visible(app_ref(app).is_none_or(|a| a.sidebar_view == SIDEBAR_VIEW_FILES));
+    header.append(&files_toolbar);
 
     // 2. Bookmarks Toolbar: mini action icons
-    let bm_toolbar = toolbar(c"sidebar-bm-toolbar");
-    section_label(bm_toolbar, None);
-    action_button(bm_toolbar, c"bookmark-new", tr_static("Add Bookmark (a)"), on_sidebar_bm_add_clicked, app);
-    action_button(bm_toolbar, c"folder-new", tr_static("New Bookmark Folder (Shift+A)"),
-                  on_sidebar_bm_new_folder_clicked, app);
-    action_button(bm_toolbar, c"document-edit", tr_static("Edit Selected (F2 / r)"), on_sidebar_bm_edit_clicked, app);
-    action_button(bm_toolbar, c"user-trash", tr_static("Delete Selected (d / Delete)"), on_sidebar_bm_delete_clicked,
-                  app);
-    let bm_collapse_btn = collapse_button_new(cb, CB_BOOKMARKS, on_sidebar_bm_collapse_clicked);
-    gtk::gtk_box_append(bm_toolbar.cast(), bm_collapse_btn);
-    gtk::gtk_widget_set_visible(bm_toolbar, view_is(app, SIDEBAR_VIEW_BOOKMARKS) as Gboolean);
-    gtk::gtk_box_append(header.cast(), bm_toolbar);
+    let bm_toolbar = toolbar("sidebar-bm-toolbar");
+    section_label(&bm_toolbar, None);
+    action_button(&bm_toolbar, c"bookmark-new", &t(tr("Add Bookmark (a)")), app, bookmarks_add);
+    action_button(&bm_toolbar, c"folder-new", &t(tr("New Bookmark Folder (Shift+A)")), app, bookmarks_new_folder);
+    action_button(&bm_toolbar, c"document-edit", &t(tr("Edit Selected (F2 / r)")), app, bookmarks_edit_selected);
+    action_button(&bm_toolbar, c"user-trash", &t(tr("Delete Selected (d / Delete)")), app, bookmarks_delete_selected);
+    bm_toolbar.append(&collapse_button_new(&cb, bookmarks_toggle_collapse_expand));
+    bm_toolbar.set_visible(view_is(app, SIDEBAR_VIEW_BOOKMARKS));
+    header.append(&bm_toolbar);
 
     // 3. Buffers Toolbar: mini action icons
-    let buf_toolbar = toolbar(c"sidebar-buf-toolbar");
-    section_label(buf_toolbar, None);
-    action_button(buf_toolbar, c"document-new", tr_static("New Note (a)"), on_sidebar_notes_new_clicked, app);
-    action_button(buf_toolbar, c"folder-new", tr_static("New Notebook (Shift+A)"),
-                  on_sidebar_notes_new_notebook_clicked, app);
-    action_button(buf_toolbar, c"document-edit", tr_static("Edit Selected (F2 / r)"), on_sidebar_notes_edit_clicked,
-                  app);
-    action_button(buf_toolbar, c"user-trash", tr_static("Move to Trash / Delete (d / Delete)"),
-                  on_sidebar_notes_delete_clicked, app);
-    let collapse_note_btn = collapse_button_new(cb, CB_NOTES, on_sidebar_notes_collapse_clicked);
-    gtk::gtk_box_append(buf_toolbar.cast(), collapse_note_btn);
-    gtk::gtk_widget_set_visible(buf_toolbar, view_is(app, SIDEBAR_VIEW_NOTES) as Gboolean);
-    gtk::gtk_box_append(header.cast(), buf_toolbar);
+    let buf_toolbar = toolbar("sidebar-buf-toolbar");
+    section_label(&buf_toolbar, None);
+    action_button(&buf_toolbar, c"document-new", &t(tr("New Note (a)")), app, raw(notes_new_note));
+    action_button(&buf_toolbar, c"folder-new", &t(tr("New Notebook (Shift+A)")), app, raw(notes_new_notebook));
+    action_button(&buf_toolbar, c"document-edit", &t(tr("Edit Selected (F2 / r)")), app, raw(notes_edit_selected));
+    action_button(&buf_toolbar, c"user-trash", &t(tr("Move to Trash / Delete (d / Delete)")), app,
+                  raw(notes_delete_selected));
+    buf_toolbar.append(&collapse_button_new(&cb, raw(notes_toggle_collapse_expand)));
+    buf_toolbar.set_visible(view_is(app, SIDEBAR_VIEW_NOTES));
+    header.append(&buf_toolbar);
 
     // 4. Remote SSH Toolbar: mini action icons
-    let remote_toolbar = toolbar(c"sidebar-remote-toolbar");
-    section_label(remote_toolbar, None);
-    action_button(remote_toolbar, c"list-add", tr_static("Add Remote Machine (a)"), on_sidebar_remote_add_clicked,
-                  app);
-    action_button(remote_toolbar, c"folder-new", tr_static("New Remote Folder (Shift+A)"),
-                  on_sidebar_remote_new_folder_clicked, app);
-    action_button(remote_toolbar, c"document-edit", tr_static("Edit Remote Machine (F2 / r)"),
-                  on_sidebar_remote_edit_clicked, app);
-    action_button(remote_toolbar, c"user-trash", tr_static("Delete Remote Machine (d / Delete)"),
-                  on_sidebar_remote_delete_clicked, app);
-    action_button(remote_toolbar, c"network-transmit-receive", tr_static("Connect / Disconnect Selected (c)"),
-                  on_sidebar_remote_connect_clicked, app);
-    action_button(remote_toolbar, c"utilities-terminal", tr_static("Open Remote SSH Terminal (t)"),
-                  on_sidebar_remote_term_clicked, app);
-    action_button(remote_toolbar, c"view-refresh", tr_static("Re-scan ~/.ssh/config (F5)"),
-                  on_sidebar_remote_refresh_clicked, app);
-    let remote_collapse_btn = collapse_button_new(cb, CB_REMOTE, on_sidebar_remote_collapse_clicked);
-    gtk::gtk_box_append(remote_toolbar.cast(), remote_collapse_btn);
-    gtk::gtk_widget_set_visible(remote_toolbar, view_is(app, SIDEBAR_VIEW_REMOTE) as Gboolean);
-    gtk::gtk_box_append(header.cast(), remote_toolbar);
+    let remote_toolbar = toolbar("sidebar-remote-toolbar");
+    section_label(&remote_toolbar, None);
+    action_button(&remote_toolbar, c"list-add", &t(tr("Add Remote Machine (a)")), app, raw(remote_add_dialog));
+    action_button(&remote_toolbar, c"folder-new", &t(tr("New Remote Folder (Shift+A)")), app,
+                  raw(remote_new_folder_dialog));
+    action_button(&remote_toolbar, c"document-edit", &t(tr("Edit Remote Machine (F2 / r)")), app,
+                  raw(remote_edit_dialog));
+    action_button(&remote_toolbar, c"user-trash", &t(tr("Delete Remote Machine (d / Delete)")), app,
+                  raw(remote_delete_selected));
+    action_button(&remote_toolbar, c"network-transmit-receive", &t(tr("Connect / Disconnect Selected (c)")), app,
+                  raw(remote_toggle_connect_selected));
+    action_button(&remote_toolbar, c"utilities-terminal", &t(tr("Open Remote SSH Terminal (t)")), app,
+                  raw(remote_open_terminal_selected));
+    action_button(&remote_toolbar, c"view-refresh", &t(tr("Re-scan ~/.ssh/config (F5)")), app, raw(remote_rescan));
+    remote_toolbar.append(&collapse_button_new(&cb, raw(remote_toggle_collapse_expand)));
+    remote_toolbar.set_visible(view_is(app, SIDEBAR_VIEW_REMOTE));
+    header.append(&remote_toolbar);
 
     // 5. Games Toolbar
-    let games_toolbar = toolbar(c"sidebar-games-toolbar");
-    action_button(games_toolbar, c"media-playback-start", tr_static("Play Selected Game (Enter)"),
-                  on_sidebar_games_play_clicked, app);
-    gtk::gtk_widget_set_visible(games_toolbar, view_is(app, SIDEBAR_VIEW_GAMES) as Gboolean);
-    gtk::gtk_box_append(header.cast(), games_toolbar);
+    let games_toolbar = toolbar("sidebar-games-toolbar");
+    action_button(&games_toolbar, c"media-playback-start", &t(tr("Play Selected Game (Enter)")), app, |app| {
+        if !app.is_null() {
+            raw(activate_selected_entry)(app);
+        }
+    });
+    games_toolbar.set_visible(view_is(app, SIDEBAR_VIEW_GAMES));
+    header.append(&games_toolbar);
 
     if !app.is_null() {
-        let mut h = (*app).sidebar_header as *mut SidebarHeader;
-        if h.is_null() {
-            h = glib::g_malloc0(std::mem::size_of::<SidebarHeader>()) as *mut SidebarHeader;
-            (*app).sidebar_header = h.cast();
+        let h = Box::new(SidebarHeader {
+            title,
+            section,
+            files_btn,
+            bm_btn,
+            notes_btn: buf_btn,
+            remote_btn,
+            games_btn,
+            files_toolbar,
+            bm_toolbar,
+            notes_toolbar: buf_toolbar,
+            remote_toolbar,
+            games_toolbar,
+            files_hidden_btn,
+        });
+        // SAFETY: the application; its header (a Box of this file, or NULL)
+        // replaced
+        unsafe {
+            let old = std::mem::replace(&mut (*app).sidebar_header, Box::into_raw(h).cast());
+            if !old.is_null() {
+                drop(Box::from_raw(old as *mut SidebarHeader));
+            }
         }
-        let h = &mut *h;
-        h.title = title;
-        h.section = section;
-        h.files_btn = files_btn;
-        h.bm_btn = bm_btn;
-        h.notes_btn = buf_btn;
-        h.remote_btn = remote_btn;
-        h.games_btn = games_btn;
-        h.files_toolbar = files_toolbar;
-        h.bm_toolbar = bm_toolbar;
-        h.notes_toolbar = buf_toolbar;
-        h.remote_toolbar = remote_toolbar;
-        h.games_toolbar = games_toolbar;
-        h.files_hidden_btn = files_hidden_btn;
     }
-    gobject::g_object_set_data_full(header.cast(), c"collapse-buttons".as_ptr(), cb.cast(), Some(cb_free));
-    if !app.is_null() && !(*app).tree_view.is_null() {
-        // Disconnected when the header goes (it owns cb)
-        type NotifyHandler = unsafe extern "C" fn(*mut gobject::GObject, *mut gobject::GParamSpec, *mut c_void);
-        let handler = std::mem::transmute::<NotifyHandler, unsafe extern "C" fn()>(cb_on_model_changed);
-        gobject::g_signal_connect_object((*app).tree_view.cast(), c"notify::model".as_ptr(), Some(handler),
-                                         header.cast(), 0);
-        cb_on_model_changed((*app).tree_view.cast(), null_mut(), header.cast());
+    set_rust_data(&header, "collapse-buttons", cb.clone());
+    if let Some(tree) = tree_view(app) {
+        // Disconnected when the header goes (it holds cb)
+        let weak_header = header.downgrade();
+        let id = tree.connect_notify_local(Some("model"), move |view, _| {
+            if let Some(cb) = weak_header.upgrade().and_then(|h| rust_data::<_, CollapseButtons>(&h, "collapse-buttons")) {
+                cb_on_model_changed(&cb, view);
+            }
+        });
+        let handler = Cell::new(Some(id));
+        let weak_tree = tree.downgrade();
+        header.connect_destroy(move |_| {
+            if let (Some(tree), Some(id)) = (weak_tree.upgrade(), handler.take()) {
+                tree.disconnect(id);
+            }
+        });
+        cb_on_model_changed(&cb, &tree);
     }
-    cb_update(cb);
+    cb_update(&cb);
     header
 }
 
-unsafe fn set_active(button: *mut Widget, active: bool) {
+/// VS Code-style explorer panel header: "EXPLORER" title + mini view icons
+/// + action bars (floating, as gtk_box_new() returns it)
+///
+/// # Safety
+/// `app` is NULL or the application's data, alive as long as the header.
+pub unsafe extern "C" fn create_sidebar_header(app: *mut AppData) -> *mut GtkWidget {
+    crate::gtk_glue::adopt();
+    crate::gtk_glue::to_c(sidebar_header_new(app))
+}
+
+fn set_active(button: &gtk::Button, active: bool) {
     if active {
-        gtk::gtk_widget_add_css_class(button, c"sidebar-icon-active".as_ptr());
+        button.add_css_class("sidebar-icon-active");
     } else {
-        gtk::gtk_widget_remove_css_class(button, c"sidebar-icon-active".as_ptr());
+        button.remove_css_class("sidebar-icon-active");
     }
+}
+
+/// The folder section's text and tooltip: "▾ NAME", the full path
+fn section_texts(app: *mut AppData, base_dir: *const c_char) -> (String, String) {
+    // SAFETY: the application, a path of it; the strings returned are ours
+    let (base, shown) = unsafe {
+        (crate::glib::take(remote_path_display_name(app, base_dir)).unwrap_or_default(),
+         crate::glib::take(remote_path_display(app, base_dir)).unwrap_or_default())
+    };
+    let upper = crate::glib::utf8_strup(&base);
+    (format!("▾ {}", String::from_utf8_lossy(&upper)), String::from_utf8_lossy(&shown).into_owned())
 }
 
 /// Show the current view in the header (title, active switch, its action
@@ -516,12 +488,9 @@ unsafe fn set_active(button: *mut Widget, active: bool) {
 /// # Safety
 /// `app` is NULL or the application's data.
 pub unsafe extern "C" fn sidebar_header_update(app: *mut AppData) -> Gboolean {
-    let h = if app.is_null() { null_mut() } else { (*app).sidebar_header as *mut SidebarHeader };
-    if h.is_null() {
-        return FALSE;
-    }
-    let h = &*h;
-    let view = (*app).sidebar_view;
+    let Some(a) = app_ref(app) else { return FALSE };
+    let Some(h) = (a.sidebar_header as *const SidebarHeader).as_ref() else { return FALSE };
+    let view = a.sidebar_view;
     let files = view == SIDEBAR_VIEW_FILES;
     let bookmarks = view == SIDEBAR_VIEW_BOOKMARKS;
     let notes = view == SIDEBAR_VIEW_NOTES;
@@ -529,42 +498,35 @@ pub unsafe extern "C" fn sidebar_header_update(app: *mut AppData) -> Gboolean {
     let games = view == SIDEBAR_VIEW_GAMES;
 
     let title = if notes {
-        tr_static("NOTES")
+        tr("NOTES")
     } else if bookmarks {
-        tr_static("BOOKMARKS")
+        tr("BOOKMARKS")
     } else if remote {
-        tr_static("MACHINES")
+        tr("MACHINES")
     } else if games {
-        tr_static("GAMES")
+        tr("GAMES")
     } else {
-        tr_static("EXPLORER")
+        tr("EXPLORER")
     };
-    gtk::gtk_label_set_text(h.title.cast(), title);
+    h.title.set_text(&title.to_string_lossy());
 
-    set_active(h.files_btn, files);
-    set_active(h.bm_btn, bookmarks);
-    set_active(h.notes_btn, notes);
-    set_active(h.remote_btn, remote);
-    gtk::gtk_widget_set_visible(h.games_btn, (*app).game_mode_unlocked);
-    set_active(h.games_btn, games);
-    gtk::gtk_widget_set_visible(h.files_toolbar, files as Gboolean);
-    gtk::gtk_widget_set_visible(h.bm_toolbar, bookmarks as Gboolean);
-    gtk::gtk_widget_set_visible(h.notes_toolbar, notes as Gboolean);
-    gtk::gtk_widget_set_visible(h.remote_toolbar, remote as Gboolean);
-    gtk::gtk_widget_set_visible(h.games_toolbar, games as Gboolean);
-    set_active(h.files_hidden_btn, (*app).show_hidden != FALSE);
+    set_active(&h.files_btn, files);
+    set_active(&h.bm_btn, bookmarks);
+    set_active(&h.notes_btn, notes);
+    set_active(&h.remote_btn, remote);
+    h.games_btn.set_visible(a.game_mode_unlocked != FALSE);
+    set_active(&h.games_btn, games);
+    h.files_toolbar.set_visible(files);
+    h.bm_toolbar.set_visible(bookmarks);
+    h.notes_toolbar.set_visible(notes);
+    h.remote_toolbar.set_visible(remote);
+    h.games_toolbar.set_visible(games);
+    set_active(&h.files_hidden_btn, a.show_hidden != FALSE);
 
-    if !(*app).base_dir.is_null() {
-        let base = remote_path_display_name(app, (*app).base_dir);
-        let upper = glib::g_utf8_strup(base, -1);
-        let section = glib::g_strdup_printf(c"▾ %s".as_ptr(), upper);
-        gtk::gtk_label_set_text(h.section.cast(), section);
-        let shown = remote_path_display(app, (*app).base_dir);
-        gtk::gtk_widget_set_tooltip_text(h.section, shown);
-        glib::g_free(shown.cast());
-        glib::g_free(section.cast());
-        glib::g_free(upper.cast());
-        glib::g_free(base.cast());
+    if !a.base_dir.is_null() {
+        let (section, shown) = section_texts(app, a.base_dir);
+        h.section.set_text(&section);
+        h.section.set_tooltip_text(Some(&shown));
     }
     TRUE
 }
@@ -574,6 +536,8 @@ pub unsafe extern "C" fn sidebar_header_update(app: *mut AppData) -> Gboolean {
 /// # Safety
 /// `app` is the application's data.
 pub unsafe extern "C" fn sidebar_free(app: *mut AppData) {
-    glib::g_free((*app).sidebar_header);
-    (*app).sidebar_header = null_mut();
+    let h = std::mem::replace(&mut (*app).sidebar_header, null_mut());
+    if !h.is_null() {
+        drop(Box::from_raw(h as *mut SidebarHeader));
+    }
 }
