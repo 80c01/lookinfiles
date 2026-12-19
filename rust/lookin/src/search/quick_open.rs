@@ -17,15 +17,13 @@ use crate::core::app_events::{app_emit, app_layout_begin, app_notice, APP_EVENT_
                               APP_EVENT_LAYOUT_REBUILT};
 use crate::core::app_types::AppData;
 use crate::core::vfs::{vfs_file_test, vfs_is_remote};
-use crate::gettext::tr_static;
+use crate::gettext::tr;
 use crate::glib::{cstr, cstring, printf_s, printf_u};
 use crate::search::fuzzy_match::{fuzzy_match_positions, fuzzy_match_score};
 use crate::search::remote_search::remote_search_all_files;
 use crate::theme::icons::{file_type_image_new, file_type_image_set};
 use crate::theme::palette::{color_bytes, PAL_ACCENT_FG, PAL_FG_SUBTLE};
-use crate::widgets::dialog::{app_dialog_add_button, app_dialog_destroy, app_dialog_get_content_area,
-                             app_dialog_is_open, app_dialog_new_empty, app_dialog_present, app_dialog_response,
-                             app_dialog_set_default_response, app_dialog_set_width};
+use crate::widgets::dialog::{is_open, window_of, AppDialog};
 use crate::widgets::focus_route::focus_route_focus_page;
 use gtk4::ffi as gtk;
 use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
@@ -36,7 +34,6 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::{c_char, c_int, c_uint, CStr, CString};
 use std::rc::{Rc, Weak};
 
-type Widget = gtk::GtkWidget;
 const FALSE: gtk4::glib::ffi::gboolean = 0;
 
 const RESPONSE_SHOW: c_int = 1;
@@ -50,7 +47,7 @@ use crate::code::code_index::CODE_INDEX_MAX_FILES;
 
 struct Picker {
     app: *mut AppData,
-    dialog: *mut Widget, // owns the picker (its response handler)
+    dialog: glib::WeakRef<AppDialog>, // owns the picker (its response handler)
     list: gtk4::ListView,
     note: gtk4::Label,
     shown: gtk4::StringList, // relative paths of the best matches
@@ -78,8 +75,7 @@ fn cs(b: &[u8]) -> CString {
 }
 
 fn tr_cstr(msgid: &'static str) -> &'static CStr {
-    // SAFETY: tr_static() gives a C string kept for the program's life
-    unsafe { CStr::from_ptr(tr_static(msgid)) }
+    crate::gettext::tr_static_cstr(msgid)
 }
 
 fn update_note(p: &Picker, matches: c_uint) {
@@ -318,7 +314,7 @@ unsafe fn choose(p: &Picker, edit: bool) {
     };
     let app = p.app;
     let is_folder = p.folders.borrow().as_ref().is_some_and(|f| f.contains(rel.as_bytes()));
-    app_dialog_destroy(p.dialog.cast()); // drops the picker once its handlers return
+    destroy_dialog(p); // drops the picker once its handlers return
     if !vfs_file_test(&path, G_FILE_TEST_EXISTS) {
         let msg = cstring(&printf_s(tr_cstr("“%s” no longer exists"), &path));
         app_notice(app, msg.as_ptr(), FALSE);
@@ -380,8 +376,9 @@ fn on_entry_key(p: &Picker, keyval: gdk::Key, state: gdk::ModifierType) -> glib:
             return glib::Propagation::Stop;
         }
         Key::Escape => {
-            // SAFETY: the picker's dialog
-            unsafe { app_dialog_response(p.dialog.cast(), APP_RESPONSE_CANCEL) };
+            if let Some(d) = p.dialog.upgrade() {
+                d.response(APP_RESPONSE_CANCEL);
+            }
             return glib::Propagation::Stop;
         }
         _ => {}
@@ -402,21 +399,28 @@ fn on_entry_key(p: &Picker, keyval: gdk::Key, state: gdk::ModifierType) -> glib:
     glib::Propagation::Proceed
 }
 
+/// Remove the picker's dialog
+fn destroy_dialog(p: &Picker) {
+    if let Some(d) = p.dialog.upgrade() {
+        d.destroy();
+    }
+}
+
 /// The dialog, its list empty
-unsafe fn picker_new(app: *mut AppData, title: *const c_char, placeholder: &CStr) -> Rc<Picker> {
-    let dialog = app_dialog_new_empty(title, (*app).window);
-    app_dialog_add_button(dialog.cast(), tr_static("_Cancel"), APP_RESPONSE_CANCEL);
-    app_dialog_add_button(dialog.cast(), tr_static("_Edit"), RESPONSE_EDIT);
-    app_dialog_add_button(dialog.cast(), tr_static("_Open"), RESPONSE_SHOW);
-    app_dialog_set_width(dialog.cast(), 640);
-    app_dialog_set_default_response(dialog.cast(), RESPONSE_SHOW);
+unsafe fn picker_new(app: *mut AppData, title: &CStr, placeholder: &CStr) -> Rc<Picker> {
+    let window = window_of((*app).window);
+    let dialog = AppDialog::new(Some(&title.to_string_lossy()), window.as_deref());
+    dialog.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
+    dialog.add_button(&tr("_Edit").to_string_lossy(), RESPONSE_EDIT);
+    dialog.add_button(&tr("_Open").to_string_lossy(), RESPONSE_SHOW);
+    dialog.set_width(640);
+    dialog.set_default_response(RESPONSE_SHOW);
     let area = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     area.set_margin_top(14);
     area.set_margin_bottom(14);
     area.set_margin_start(16);
     area.set_margin_end(16);
-    let content: gtk4::Box = from_glib_none(app_dialog_get_content_area(dialog.cast()).cast::<gtk::GtkBox>());
-    content.append(&area);
+    dialog.content_area().append(&area);
 
     let entry = gtk4::SearchEntry::new();
     entry.set_placeholder_text(Some(&placeholder.to_string_lossy()));
@@ -443,7 +447,7 @@ unsafe fn picker_new(app: *mut AppData, title: *const c_char, placeholder: &CStr
 
     let p = Rc::new(Picker {
         app,
-        dialog,
+        dialog: dialog.downgrade(),
         list: list.clone(),
         note,
         shown,
@@ -489,21 +493,16 @@ unsafe fn picker_new(app: *mut AppData, title: *const c_char, placeholder: &CStr
     update_note(&p, 0);
 
     // The dialog owns the picker: its handler goes with it
-    let dialog_obj: glib::Object = from_glib_none(dialog.cast::<glib::gobject_ffi::GObject>());
     let owner = p.clone();
-    dialog_obj.connect_local("response", false, move |args| {
-        let response = args.get(1).and_then(|v| v.get::<i32>().ok()).unwrap_or(APP_RESPONSE_CANCEL);
-        // SAFETY: the picker's application and dialog
-        unsafe {
-            if response == RESPONSE_SHOW || response == RESPONSE_EDIT {
-                choose(&owner, response == RESPONSE_EDIT);
-            } else {
-                app_dialog_destroy(owner.dialog.cast());
-            }
+    dialog.connect_response(move |dialog, response| {
+        if response == RESPONSE_SHOW || response == RESPONSE_EDIT {
+            // SAFETY: the picker's application
+            unsafe { choose(&owner, response == RESPONSE_EDIT) };
+        } else {
+            dialog.destroy();
         }
-        None
     });
-    app_dialog_present(dialog.cast());
+    dialog.present();
     entry.grab_focus();
     p
 }
@@ -511,7 +510,7 @@ unsafe fn picker_new(app: *mut AppData, title: *const c_char, placeholder: &CStr
 /// # Safety
 /// `app` is NULL or the application's data.
 pub unsafe extern "C" fn quick_open_show(app: *mut AppData) {
-    if app.is_null() || (*app).window.is_null() || (*app).base_dir.is_null() || app_dialog_is_open((*app).window) != 0 {
+    if app.is_null() || (*app).window.is_null() || (*app).base_dir.is_null() || window_of((*app).window).is_some_and(|w| is_open(&*w)) {
         return;
     }
     let root = code_index_project_root(cstr((*app).base_dir).unwrap_or_default());
@@ -519,7 +518,7 @@ pub unsafe extern "C" fn quick_open_show(app: *mut AppData) {
     // the machine's name for its folder
     let root_name = crate::glib::take(remote_path_display_name(app, root_c.as_ref().map_or(std::ptr::null(), |r| r.as_ptr())));
     let title = cstring(&printf_s(tr_cstr("Go to File in %s"), &root_name.unwrap_or_else(|| b"(null)".to_vec())));
-    let p = picker_new(app, title.as_ptr(), tr_cstr("Type part of a file name or path"));
+    let p = picker_new(app, &title, tr_cstr("Type part of a file name or path"));
     p.root.replace(root.clone());
 
     let cancel = p.cancellable.clone();
@@ -539,10 +538,10 @@ pub unsafe extern "C" fn quick_open_show(app: *mut AppData) {
 /// # Safety
 /// `app` is NULL or the application's data.
 pub unsafe extern "C" fn quick_open_show_recent(app: *mut AppData) {
-    if app.is_null() || (*app).window.is_null() || app_dialog_is_open((*app).window) != 0 {
+    if app.is_null() || (*app).window.is_null() || window_of((*app).window).is_some_and(|w| is_open(&*w)) {
         return;
     }
-    let p = picker_new(app, tr_static("Recent Folders and Files"), tr_cstr("Type part of a folder or file name"));
+    let p = picker_new(app, crate::gettext::tr_static_cstr("Recent Folders and Files"), tr_cstr("Type part of a folder or file name"));
     p.recent_mode.set(true);
     let mut folders = HashSet::new();
     let mut files = Vec::new();

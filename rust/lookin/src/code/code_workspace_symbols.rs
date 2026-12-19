@@ -17,9 +17,7 @@ use crate::core::app_types::{AppData, EditorTab};
 use crate::gettext::{ntr, tr};
 use crate::glib::{build_filename, canonicalize_filename, cstr, cstring, path_bytes, printf, take, Arg};
 use crate::theme::palette::{palette_color, PAL_FG_SUBTLE};
-use crate::widgets::dialog::{app_dialog_add_button, app_dialog_destroy, app_dialog_get_content_area, app_dialog_is_open,
-                             app_dialog_new_empty, app_dialog_present, app_dialog_response, app_dialog_set_default_response,
-                             app_dialog_set_width, APP_RESPONSE_CANCEL};
+use crate::widgets::dialog::{is_open, window_of, AppDialog, APP_RESPONSE_CANCEL};
 use gtk4::gdk;
 use gtk4::gio;
 use gtk4::glib;
@@ -29,7 +27,6 @@ use std::cell::{Cell, Ref, RefCell};
 use std::ffi::{c_int, c_uint, CStr};
 use std::rc::{Rc, Weak};
 
-type Widget = gtk4::ffi::GtkWidget;
 
 const RESPONSE_GO: c_int = 1;
 const DEBOUNCE_MS: u64 = 120;
@@ -66,7 +63,7 @@ struct WsPicker {
     tab: *mut EditorTab,
     root: Vec<u8>,
     lang: c_int,
-    dialog: *mut Widget,
+    dialog: glib::WeakRef<AppDialog>, // owns the picker (its response handler)
     entry: gtk4::SearchEntry,
     kinds: CodeKindDrop,
     list: gtk4::ListView,
@@ -160,10 +157,13 @@ impl WsPicker {
             (cstring(&it.path), it.line, it.column)
         };
         let (app, tab) = (self.app, self.tab);
-        // SAFETY: the picker's dialog, destroyed (the picker with it), then
-        // the jump made from the tab (code_nav_jump() checks it)
+        // The picker's dialog destroyed (the picker with it), then the jump
+        // made from the tab
+        if let Some(d) = self.dialog.upgrade() {
+            d.destroy();
+        }
+        // SAFETY: code_nav_jump() checks the tab
         unsafe {
-            app_dialog_destroy(self.dialog.cast());
             code_nav_jump(app, tab, path.as_ptr(), line, col);
         }
     }
@@ -353,8 +353,9 @@ fn on_entry_key(p: &WsPicker, keyval: gdk::Key, state: gdk::ModifierType) -> gli
     }
     // Escape closes the picker (the search entry would only clear its text)
     if keyval == gdk::Key::Escape {
-        // SAFETY: the picker's dialog, alive while its entry is
-        unsafe { app_dialog_response(p.dialog.cast(), APP_RESPONSE_CANCEL) };
+        if let Some(d) = p.dialog.upgrade() {
+            d.response(APP_RESPONSE_CANCEL);
+        }
         return glib::Propagation::Stop;
     }
     let delta = list_key_delta(keyval);
@@ -406,7 +407,7 @@ fn factory() -> gtk4::SignalListItemFactory {
 /// # Safety
 /// `app` and `tab` are NULL or the application's data and one of its tabs.
 pub unsafe extern "C" fn code_workspace_symbols_show(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) {
-    if app.is_null() || (*app).window.is_null() || app_dialog_is_open((*app).window) != 0 {
+    if app.is_null() || (*app).window.is_null() || window_of((*app).window).is_some_and(|w| is_open(&*w)) {
         return;
     }
     let tab_path = if tab.is_null() { None } else { cstr((*tab).path) };
@@ -417,19 +418,19 @@ pub unsafe extern "C" fn code_workspace_symbols_show(app: *mut AppData, tab: *mu
         return;
     };
 
-    let dialog = app_dialog_new_empty(tr("Workspace Symbols").as_ptr(), (*app).window);
-    app_dialog_add_button(dialog.cast(), tr("_Cancel").as_ptr(), APP_RESPONSE_CANCEL);
-    app_dialog_add_button(dialog.cast(), tr("_Go To").as_ptr(), RESPONSE_GO);
-    app_dialog_set_width(dialog.cast(), 620);
-    app_dialog_set_default_response(dialog.cast(), RESPONSE_GO);
+    let window = window_of((*app).window);
+    let dialog = AppDialog::new(Some(&tr("Workspace Symbols").to_string_lossy()), window.as_deref());
+    dialog.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
+    dialog.add_button(&tr("_Go To").to_string_lossy(), RESPONSE_GO);
+    dialog.set_width(620);
+    dialog.set_default_response(RESPONSE_GO);
 
     let area = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     area.set_margin_top(14);
     area.set_margin_bottom(14);
     area.set_margin_start(16);
     area.set_margin_end(16);
-    let content: gtk4::Box = from_glib_none(app_dialog_get_content_area(dialog.cast()).cast::<gtk4::ffi::GtkBox>());
-    content.append(&area);
+    dialog.content_area().append(&area);
 
     let entry = gtk4::SearchEntry::new();
     entry.set_placeholder_text(Some(&tr("Search project symbols by name…").to_string_lossy()));
@@ -453,7 +454,7 @@ pub unsafe extern "C" fn code_workspace_symbols_show(app: *mut AppData, tab: *mu
                    tab,
                    root,
                    lang: tab_path.map_or(LANG_NONE, code_lang_from_name),
-                   dialog,
+                   dialog: dialog.downgrade(),
                    entry: entry.clone(),
                    kinds,
                    list: list.clone(),
@@ -522,18 +523,14 @@ pub unsafe extern "C" fn code_workspace_symbols_show(app: *mut AppData, tab: *mu
     area.append(&foot);
 
     // The dialog owns the picker
-    let widget: gtk4::Widget = from_glib_none(dialog);
-    widget.connect_local("response", false, glib::clone!(#[strong] pp, move |args| {
-        let response = args.get(1).and_then(|v| v.get::<c_int>().ok()).unwrap_or(0);
+    dialog.connect_response(glib::clone!(#[strong] pp, move |dialog, response| {
         if response == RESPONSE_GO {
             pp.go_to_selected();
         } else {
-            // SAFETY: the dialog emitting the signal
-            unsafe { app_dialog_destroy(pp.dialog.cast()) };
+            dialog.destroy();
         }
-        None
     }));
-    app_dialog_present(dialog.cast());
+    dialog.present();
     entry.grab_focus();
     run_search(&pp);
 }

@@ -13,9 +13,7 @@ use crate::core::app_events::{app_emit, app_notice, APP_EVENT_FILES_CHANGED, APP
 use crate::core::app_types::{AppData, EditorTab};
 use crate::gettext::{ntr, tr};
 use crate::glib::{cstr, cstring, printf, strip, Arg};
-use crate::widgets::dialog::{app_dialog_add_button, app_dialog_destroy, app_dialog_get_content_area, app_dialog_is_open,
-                             app_dialog_new_empty, app_dialog_present, app_dialog_set_default_response,
-                             app_dialog_set_width, APP_RESPONSE_CANCEL};
+use crate::widgets::dialog::{is_open, window_of, AppDialog, APP_RESPONSE_CANCEL};
 use gtk4::glib;
 use gtk4::glib::translate::from_glib_none;
 use gtk4::prelude::*;
@@ -99,15 +97,15 @@ fn on_rename_edits(app: *mut AppData, ctx: RenameCtx, new_name: Vec<u8>, edit: O
 /// The name of the entry, sent to the server; the dialog closed
 ///
 /// # Safety
-/// `dialog` is the dialog of the entry.
-unsafe fn submit_rename(dialog: *mut gtk4::ffi::GtkWidget, entry: &gtk4::Entry, slot: &RefCell<Option<RenameCtx>>) {
+/// The context's application and tab are valid or the tab is closed.
+unsafe fn submit_rename(dialog: &AppDialog, entry: &gtk4::Entry, slot: &RefCell<Option<RenameCtx>>) {
     let text = entry.text();
     let next = strip(text.as_bytes()).to_vec();
     let Some(ctx) = slot.borrow_mut().take_if(|ctx| !next.is_empty() && next != ctx.old_name) else {
-        app_dialog_destroy(dialog.cast());
+        dialog.destroy();
         return;
     };
-    app_dialog_destroy(dialog.cast());
+    dialog.destroy();
     let (app, tab) = (ctx.app, ctx.tab);
     if !tab_alive(app, tab) {
         report_msg(&ctx, &tr("Could not send rename request to language server"));
@@ -136,22 +134,22 @@ unsafe fn submit_rename(dialog: *mut gtk4::ffi::GtkWidget, entry: &gtk4::Entry, 
 /// The context's application and tab are valid or the tab is closed.
 unsafe fn show_rename_dialog(ctx: RenameCtx) {
     let app = ctx.app;
-    if !tab_alive(app, ctx.tab) || (*app).window.is_null() || app_dialog_is_open((*app).window) != 0 {
+    if !tab_alive(app, ctx.tab) || (*app).window.is_null() || window_of((*app).window).is_some_and(|w| is_open(&*w)) {
         return;
     }
-    let dialog = app_dialog_new_empty(tr("Rename Symbol").as_ptr(), (*app).window);
-    app_dialog_add_button(dialog.cast(), tr("_Cancel").as_ptr(), APP_RESPONSE_CANCEL);
-    app_dialog_add_button(dialog.cast(), tr("_Rename").as_ptr(), RESPONSE_RENAME);
-    app_dialog_set_width(dialog.cast(), 420);
-    app_dialog_set_default_response(dialog.cast(), RESPONSE_RENAME);
+    let window = window_of((*app).window);
+    let dialog = AppDialog::new(Some(&tr("Rename Symbol").to_string_lossy()), window.as_deref());
+    dialog.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
+    dialog.add_button(&tr("_Rename").to_string_lossy(), RESPONSE_RENAME);
+    dialog.set_width(420);
+    dialog.set_default_response(RESPONSE_RENAME);
 
     let area = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
     area.set_margin_top(14);
     area.set_margin_bottom(14);
     area.set_margin_start(16);
     area.set_margin_end(16);
-    let content: gtk4::Box = from_glib_none(app_dialog_get_content_area(dialog.cast()).cast::<gtk4::ffi::GtkBox>());
-    content.append(&area);
+    dialog.content_area().append(&area);
 
     let prompt = printf(&tr("New name for “%s”:"), &[Arg::S(&ctx.old_name)]);
     let lbl = gtk4::Label::new(Some(&String::from_utf8_lossy(&prompt)));
@@ -162,26 +160,21 @@ unsafe fn show_rename_dialog(ctx: RenameCtx) {
     entry.set_text(&String::from_utf8_lossy(&ctx.old_name));
     entry.select_region(0, -1);
     let slot = Rc::new(RefCell::new(Some(ctx)));
-    entry.connect_activate(glib::clone!(#[strong] slot, move |entry| {
-        // SAFETY: the entry lives in the dialog
-        unsafe { submit_rename(dialog, entry, &slot) };
+    entry.connect_activate(glib::clone!(#[strong] slot, #[weak] dialog, move |entry| {
+        // SAFETY: the slot's context: its application, its tab valid or closed
+        unsafe { submit_rename(&dialog, entry, &slot) };
     }));
     area.append(&entry);
 
-    let widget: gtk4::Widget = from_glib_none(dialog);
-    widget.connect_local("response", false, glib::clone!(#[weak] entry, #[upgrade_or] None, move |args| {
-        let response = args.get(1).and_then(|v| v.get::<c_int>().ok()).unwrap_or(0);
-        // SAFETY: the dialog emitting the signal, with its entry
-        unsafe {
-            if response == RESPONSE_RENAME {
-                submit_rename(dialog, &entry, &slot);
-            } else {
-                app_dialog_destroy(dialog.cast());
-            }
+    dialog.connect_response(glib::clone!(#[weak] entry, move |dialog, response| {
+        if response == RESPONSE_RENAME {
+            // SAFETY: the slot's context: its application, its tab valid or closed
+            unsafe { submit_rename(dialog, &entry, &slot) };
+        } else {
+            dialog.destroy();
         }
-        None
     }));
-    app_dialog_present(dialog.cast());
+    dialog.present();
     entry.grab_focus();
 }
 

@@ -14,9 +14,7 @@ use crate::core::app_types::{AppData, EditorTab};
 use crate::gettext::{ctr, ntr, tr};
 use crate::glib::{cstr, cstring, printf, utf8_strdown, Arg};
 use crate::theme::palette::{palette_color, PAL_FG_SUBTLE};
-use crate::widgets::dialog::{app_dialog_add_button, app_dialog_destroy, app_dialog_get_content_area, app_dialog_is_open,
-                             app_dialog_new_empty, app_dialog_present, app_dialog_response, app_dialog_set_default_response,
-                             app_dialog_set_width, APP_RESPONSE_CANCEL};
+use crate::widgets::dialog::{is_open, window_of, AppDialog, APP_RESPONSE_CANCEL};
 use gtk4::gdk;
 use gtk4::gio;
 use gtk4::glib;
@@ -26,7 +24,6 @@ use std::cell::{Cell, Ref, RefCell};
 use std::ffi::{c_int, c_uint, CStr};
 use std::rc::{Rc, Weak};
 
-type Widget = gtk4::ffi::GtkWidget;
 
 const RESPONSE_GO: c_int = 1;
 /// CODE_SYM_N_KINDS
@@ -68,7 +65,7 @@ fn items(model: &impl IsA<gio::ListModel>) -> impl Iterator<Item = glib::Object>
 struct Picker {
     app: *mut AppData,
     tab: *mut EditorTab,
-    dialog: *mut Widget,
+    dialog: glib::WeakRef<AppDialog>, // owns the picker (its response handler)
     list: gtk4::ListView,
     store: gio::ListStore,
     kinds: Option<CodeKindDrop>, // None when the file has only headings
@@ -113,6 +110,12 @@ impl Picker {
         }
     }
 
+    fn destroy_dialog(&self) {
+        if let Some(d) = self.dialog.upgrade() {
+            d.destroy();
+        }
+    }
+
     fn go_to_selected(&self) {
         let Some(obj) = self.selection.selected_item() else { return };
         let (line, col) = {
@@ -124,7 +127,7 @@ impl Picker {
         // is destroyed (the picker with it), then the jump made
         unsafe {
             let path = cstring(cstr((*tab).path).unwrap_or_default());
-            app_dialog_destroy(self.dialog.cast());
+            self.destroy_dialog();
             code_nav_jump(app, tab, path.as_ptr(), line, col);
         }
     }
@@ -149,8 +152,9 @@ fn on_entry_key(p: &Picker, keyval: gdk::Key, state: gdk::ModifierType) -> glib:
     }
     // Escape closes the picker (the search entry would only clear its text)
     if keyval == gdk::Key::Escape {
-        // SAFETY: the picker's dialog, alive while its entry is
-        unsafe { app_dialog_response(p.dialog.cast(), APP_RESPONSE_CANCEL) };
+        if let Some(d) = p.dialog.upgrade() {
+            d.response(APP_RESPONSE_CANCEL);
+        }
         return glib::Propagation::Stop;
     }
     let delta = list_key_delta(keyval);
@@ -201,19 +205,19 @@ fn factory() -> gtk4::SignalListItemFactory {
 /// `app` is the application's data, with a window; `tab` an open tab.
 unsafe fn show_picker(app: *mut AppData, tab: *mut EditorTab, store: gio::ListStore, source: &CStr) {
     let title = printf(&tr("Symbols of %s"), &[Arg::S(cstr((*tab).name).unwrap_or(b"(null)"))]);
-    let dialog = app_dialog_new_empty(cstring(&title).as_ptr(), (*app).window);
-    app_dialog_add_button(dialog.cast(), tr("_Cancel").as_ptr(), APP_RESPONSE_CANCEL);
-    app_dialog_add_button(dialog.cast(), tr("_Go To").as_ptr(), RESPONSE_GO);
-    app_dialog_set_width(dialog.cast(), 560);
-    app_dialog_set_default_response(dialog.cast(), RESPONSE_GO);
+    let window = window_of((*app).window);
+    let dialog = AppDialog::new(Some(&String::from_utf8_lossy(crate::glib::until_nul(&title))), window.as_deref());
+    dialog.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
+    dialog.add_button(&tr("_Go To").to_string_lossy(), RESPONSE_GO);
+    dialog.set_width(560);
+    dialog.set_default_response(RESPONSE_GO);
     // Same margins as the other dialogs
     let area = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     area.set_margin_top(14);
     area.set_margin_bottom(14);
     area.set_margin_start(16);
     area.set_margin_end(16);
-    let content: gtk4::Box = from_glib_none(app_dialog_get_content_area(dialog.cast()).cast::<gtk4::ffi::GtkBox>());
-    content.append(&area);
+    dialog.content_area().append(&area);
 
     let entry = gtk4::SearchEntry::new();
     entry.set_placeholder_text(Some(&tr("Filter the symbols by name").to_string_lossy()));
@@ -241,7 +245,7 @@ unsafe fn show_picker(app: *mut AppData, tab: *mut EditorTab, store: gio::ListSt
         let filtered = gtk4::FilterListModel::new(Some(store.clone()), Some(filter.clone()));
         let selection = gtk4::SingleSelection::new(Some(filtered.clone()));
         let list = gtk4::ListView::new(Some(selection.clone()), Some(factory()));
-        Picker { app, tab, dialog, list, store: store.clone(), kinds, filter, filtered, selection, needle: RefCell::default() }
+        Picker { app, tab, dialog: dialog.downgrade(), list, store: store.clone(), kinds, filter, filtered, selection, needle: RefCell::default() }
     });
     if let Some(kinds) = &p.kinds {
         row.append(kinds.widget());
@@ -309,18 +313,14 @@ unsafe fn show_picker(app: *mut AppData, tab: *mut EditorTab, store: gio::ListSt
     p.selection.set_selected(best);
 
     // The dialog owns the picker
-    let widget: gtk4::Widget = from_glib_none(dialog);
-    widget.connect_local("response", false, glib::clone!(#[strong] p, move |args| {
-        let response = args.get(1).and_then(|v| v.get::<c_int>().ok()).unwrap_or(0);
+    dialog.connect_response(glib::clone!(#[strong] p, move |dialog, response| {
         if response == RESPONSE_GO {
             p.go_to_selected();
         } else {
-            // SAFETY: the dialog emitting the signal
-            unsafe { app_dialog_destroy(p.dialog.cast()) };
+            dialog.destroy();
         }
-        None
     }));
-    app_dialog_present(dialog.cast());
+    dialog.present();
     entry.grab_focus();
     p.list.scroll_to(best, gtk4::ListScrollFlags::NONE, None);
 }
@@ -331,7 +331,7 @@ unsafe fn show_picker(app: *mut AppData, tab: *mut EditorTab, store: gio::ListSt
 /// `app` is the application's data; `tab` an open tab of it.
 unsafe fn on_outline(app: *mut AppData, tab: *mut EditorTab, entries: &[CodeOutlineEntry], source: &CStr,
                      message: CodeNavMessageFunc) {
-    if app_dialog_is_open((*app).window) != 0 {
+    if window_of((*app).window).is_some_and(|w| is_open(&*w)) {
         return;
     }
     if entries.is_empty() {

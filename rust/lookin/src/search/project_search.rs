@@ -19,9 +19,7 @@ use crate::glib::{cstr, cstring, printf_s, printf_u};
 use crate::search::remote_search::remote_search_files;
 use crate::search::text_search::{text_search_check, text_search_describe, text_search_files, TextMatch,
                                  TextSearchOptions, TextSearchStats};
-use crate::widgets::dialog::{app_dialog_add_button, app_dialog_destroy, app_dialog_get_content_area,
-                             app_dialog_is_open, app_dialog_new_empty, app_dialog_present,
-                             app_dialog_set_default_response, app_dialog_set_width};
+use crate::widgets::dialog::{is_open, window_of, AppDialog};
 use gtk4::ffi as gtk;
 use gtk4::glib::translate::{from_glib_full, from_glib_none};
 use gtk4::prelude::*;
@@ -342,7 +340,7 @@ const OPTION_KEYS: [gdk::Key; OPT_COUNT] = [gdk::Key::m, gdk::Key::w, gdk::Key::
 
 struct Prompt {
     app: *mut AppData,
-    dialog: *mut Widget, // owns the prompt (its response handler)
+    dialog: glib::WeakRef<AppDialog>, // owns the prompt (its response handler)
     entry: gtk4::Entry,
     options: Vec<gtk4::ToggleButton>,
     error: gtk4::Label, // why the regular expression is invalid
@@ -436,7 +434,9 @@ unsafe fn on_response(p: &Prompt, response: c_int) {
     };
     let app = p.app;
     let root = p.root.clone();
-    app_dialog_destroy(p.dialog.cast()); // drops the prompt once its handlers return
+    if let Some(d) = p.dialog.upgrade() {
+        d.destroy(); // drops the prompt once its handlers return
+    }
     if let Some(q) = query.filter(|q| !q.is_empty()) {
         start_search(app, root, &q, &opts, &scope, area);
     }
@@ -476,21 +476,21 @@ fn globs_tooltip() -> &'static CStr {
 unsafe fn show_prompt(app: *mut AppData, root: Option<Vec<u8>>, area: *const SearchArea) {
     let notes = !area.is_null();
     let last = &*ws_search(current_ws(app));
-    let dlg = app_dialog_new_empty(if notes { tr_static("Search in Notes") } else { tr_static("Search in Files") },
-                                   (*app).window);
-    app_dialog_add_button(dlg.cast(), tr_static("_Cancel"), APP_RESPONSE_CANCEL);
-    let search: gtk4::Widget = from_glib_none(app_dialog_add_button(dlg.cast(), tr_static("_Search"), RESPONSE_SEARCH));
+    let window = window_of((*app).window);
+    let title = if notes { tr("Search in Notes") } else { tr("Search in Files") };
+    let dialog = AppDialog::new(Some(&title.to_string_lossy()), window.as_deref());
+    dialog.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
+    let search: gtk4::Widget = dialog.add_button(&tr("_Search").to_string_lossy(), RESPONSE_SEARCH).upcast();
     search.add_css_class("suggested-action");
-    app_dialog_set_default_response(dlg.cast(), RESPONSE_SEARCH);
-    app_dialog_set_width(dlg.cast(), 560);
+    dialog.set_default_response(RESPONSE_SEARCH);
+    dialog.set_width(560);
 
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
     bx.set_margin_top(14);
     bx.set_margin_bottom(14);
     bx.set_margin_start(16);
     bx.set_margin_end(16);
-    let content: gtk4::Box = from_glib_none(app_dialog_get_content_area(dlg.cast()).cast::<gtk::GtkBox>());
-    content.append(&bx);
+    dialog.content_area().append(&bx);
 
     // The text and the option buttons on its right
     let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
@@ -553,7 +553,7 @@ unsafe fn show_prompt(app: *mut AppData, root: Option<Vec<u8>>, area: *const Sea
     note.set_wrap(true);
     bx.append(&note);
 
-    let p = Rc::new(Prompt { app, dialog: dlg, entry: entry.clone(), options: options.clone(), error, include, exclude,
+    let p = Rc::new(Prompt { app, dialog: dialog.downgrade(), entry: entry.clone(), options: options.clone(), error, include, exclude,
                              ignored, search, root, area });
     let weak: Weak<Prompt> = Rc::downgrade(&p);
     for b in &options {
@@ -563,7 +563,6 @@ unsafe fn show_prompt(app: *mut AppData, root: Option<Vec<u8>>, area: *const Sea
             }
         }));
     }
-    let dialog: gtk4::Widget = from_glib_none(dlg);
     let keys = gtk4::EventControllerKey::new();
     keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
     keys.connect_key_pressed(glib::clone!(#[strong] weak, move |_, keyval, _, state| {
@@ -577,20 +576,18 @@ unsafe fn show_prompt(app: *mut AppData, root: Option<Vec<u8>>, area: *const Sea
     }));
     // The dialog owns the prompt: its handler goes with it
     let owner = p.clone();
-    dialog.connect_local("response", false, move |args| {
-        let response = args.get(1).and_then(|v| v.get::<i32>().ok()).unwrap_or(APP_RESPONSE_CANCEL);
-        // SAFETY: the prompt's application and dialog
+    dialog.connect_response(move |_, response| {
+        // SAFETY: the prompt's application
         unsafe { on_response(&owner, response) };
-        None
     });
     update_prompt(&p);
-    app_dialog_present(dlg.cast());
+    dialog.present();
     entry.grab_focus();
     entry.select_region(0, -1);
 }
 
 unsafe fn can_prompt(app: *mut AppData) -> bool {
-    !app.is_null() && !(*app).window.is_null() && app_dialog_is_open((*app).window) == 0 && !current_ws(app).is_null()
+    !app.is_null() && !(*app).window.is_null() && !window_of((*app).window).is_some_and(|w| is_open(&*w)) && !current_ws(app).is_null()
 }
 
 /// # Safety
