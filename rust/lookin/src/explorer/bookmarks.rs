@@ -13,23 +13,21 @@ use crate::explorer::bookmark_dialog::{bookmark_default_name, bookmark_display_l
                                        bookmark_message, BookmarkDialogSpec};
 use crate::explorer::bookmark_icons::{bookmark_icon_apply, bookmark_icon_check};
 use crate::explorer::explorer_row::RowObj;
-use crate::explorer::explorer_row::{explorer_row_append, explorer_row_append_container, explorer_row_child,
-                                    explorer_row_find, explorer_row_is, explorer_row_n_children, explorer_row_set_badge,
-                                    explorer_row_set_bm_id, explorer_row_set_glyph, ExplorerRow};
-use crate::explorer::explorer_tree::{explorer_tree_clear, explorer_tree_get_root, explorer_tree_set_expanded};
+use crate::explorer::explorer_row::{explorer_row_is, ExplorerRow};
 use crate::explorer::file_list::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES};
-use crate::explorer::tree_nav::{reveal_row, reveal_row_quietly, select_first_row,
-                                tree_nav_block_selection_handler, tree_nav_selected, tree_nav_unblock_selection_handler};
+use crate::explorer::explorer_tree::ExplorerTreeObj;
+use crate::explorer::tree_nav::{block_selection_handler, cancel_dir_scan, explorer_view, tree_nav_reveal,
+                                tree_nav_reveal_quietly, tree_nav_select_first, tree_nav_selected_row, tree_nav_tree};
+use crate::gettext::tr_static_cstr;
+use gtk4::glib;
 use crate::gettext::{ntr, tr_static};
 use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::notes::notebook_icons::bookmark_folder_icon_normalize;
 use crate::search::deep_search_store::{deep_search_store_remove, deep_search_target_id};
 use crate::theme::palette::{palette_color, PAL_FG_FAINT};
 use crate::workspace::session_store::{session_snapshot_remove, session_target_id};
-use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as gffi;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
+use std::ffi::{c_char, c_int, c_uint, CStr, CString};
 use std::ptr::{null, null_mut};
 use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
 
@@ -377,52 +375,64 @@ pub unsafe extern "C" fn bookmarks_free(app: *mut AppData) {
 
 // ---- Explorer panel rendering --------------------------------------------
 
-unsafe fn bm_append_placeholder(parent: *mut ExplorerRow, label: *const c_char) {
-    explorer_row_append(parent, c"-".as_ptr(), c"".as_ptr(), label, c"".as_ptr());
+fn bm_append_placeholder(parent: &RowObj, label: &CStr) {
+    parent.append("-", b"", label.to_bytes(), b"");
+}
+
+/// The bookmarks of the application, None before bookmarks_init()
+fn bm_opt<'a>(app: *mut AppData) -> Option<&'a mut Bookmarks> {
+    // SAFETY: NULL or the application (step 6); its bookmarks NULL or
+    // live; the reference is used at once
+    unsafe { app.as_ref().and_then(|a| a.bm.cast::<Bookmarks>().as_mut()) }
+}
+
+fn emit(app: *mut AppData, event: c_int) {
+    // SAFETY: the application (step 6)
+    unsafe { app_emit(app, event) };
+}
+
+/// The view shows the bookmarks (with its tree)
+fn bm_view_shown(app: *mut AppData) -> bool {
+    tree_nav_tree(app).is_some() && explorer_view(app) == Some(SIDEBAR_VIEW_BOOKMARKS)
 }
 
 /// The rows of the items under pos, under parent
-unsafe fn bm_append_children(app: *mut AppData, parent: *mut ExplorerRow, pos: &[usize]) {
-    let n = bm(app).children(pos).len();
+fn bm_append_children(app: *mut AppData, parent: &RowObj, pos: &[usize]) {
+    let n = bm_opt(app).map_or(0, |b| b.children(pos).len());
     for i in 0..n {
-        if i >= bm(app).children(pos).len() {
-            break; // changed meanwhile
-        }
         let mut at = pos.to_vec();
         at.push(i);
-        let (folder, id, name, target, icon, count) = {
-            let it = bm(app).item(&at);
+        let Some((folder, id, name, target, icon, count)) = bm_opt(app).filter(|b| i < b.children(pos).len()).map(|b| {
+            let it = b.item(&at);
             (it.folder, it.id, it.name.clone(), it.target.clone(), it.icon, it.children.len())
+        }) else {
+            break; // changed meanwhile
         };
+        let name = name.as_bytes();
+        let faint = palette_color(PAL_FG_FAINT as c_int);
         if folder {
-            let row = explorer_row_append_container(parent, c"bm_folder".as_ptr(), name.as_ptr(), name.as_ptr(),
-                                                    c"".as_ptr());
-            explorer_row_set_glyph(row, icon);
+            let Some(row) = parent.append_container("bm_folder", name, name, b"") else { continue };
+            // SAFETY: a folder's icon is a static string of NOTEBOOK_ICONS
+            row.set_glyph(unsafe { crate::glib::cstr(icon) }.unwrap_or_default());
             if count > 0 {
-                let badge = gffi::g_strdup_printf(c"<span foreground=\"%s\">%u</span>".as_ptr(),
-                                                  palette_color(PAL_FG_FAINT as c_int).as_ptr(), count as c_uint);
-                explorer_row_set_badge(row, badge);
-                gffi::g_free(badge.cast());
+                row.set_badge(format!("<span foreground=\"{}\">{count}</span>", faint.as_str()));
             }
-            explorer_row_set_bm_id(row, id);
+            row.set_bm_id(id);
             if count > 0 {
-                bm_append_children(app, row, &at);
+                bm_append_children(app, &row, &at);
             } else {
-                bm_append_placeholder(row, tr_static("  (empty)"));
+                bm_append_placeholder(&row, tr_static_cstr("  (empty)"));
             }
         } else {
             bookmark_icon_check(app, target.as_bytes());
-            let loc = bookmark_display_location(target.as_ptr());
-            let badge = gffi::g_markup_printf_escaped(c"<span foreground=\"%s\" size=\"small\">%s</span>".as_ptr(),
-                                                      palette_color(PAL_FG_FAINT as c_int).as_ptr(), loc);
-            let row = explorer_row_append(parent, c"bookmark".as_ptr(), name.as_ptr(), name.as_ptr(), target.as_ptr());
-            if let Some(r) = RowObj::from_raw(row) {
-                bookmark_icon_apply(&r);
-            }
-            explorer_row_set_badge(row, badge);
-            explorer_row_set_bm_id(row, id);
-            gffi::g_free(badge.cast());
-            gffi::g_free(loc.cast());
+            // SAFETY: a C string; the location is a new string
+            let loc = unsafe { crate::glib::take(bookmark_display_location(target.as_ptr())) }.unwrap_or_default();
+            let badge = format!("<span foreground=\"{}\" size=\"small\">{}</span>", faint.as_str(),
+                                glib::markup_escape_text(&String::from_utf8_lossy(&loc)));
+            let Some(row) = parent.append("bookmark", name, name, target.as_bytes()) else { continue };
+            bookmark_icon_apply(&row);
+            row.set_badge(badge.as_bytes());
+            row.set_bm_id(id);
         }
     }
 }
@@ -430,27 +440,29 @@ unsafe fn bm_append_children(app: *mut AppData, parent: *mut ExplorerRow, pos: &
 /// # Safety
 /// `root` NULL or a row, `app` NULL or the application.
 pub unsafe extern "C" fn bookmarks_append_rows(root: *mut ExplorerRow, app: *mut AppData) {
-    if root.is_null() || app.is_null() || (*app).bm.is_null() {
-        return;
+    if let Some(root) = RowObj::from_raw(root) {
+        append_rows(&root, app);
     }
-    if bm(app).top.is_empty() {
-        bm_append_placeholder(root, tr_static("No bookmarks yet — press a or Ctrl+D to add one"));
+}
+
+fn append_rows(root: &RowObj, app: *mut AppData) {
+    let Some(b) = bm_opt(app) else { return };
+    if b.top.is_empty() {
+        bm_append_placeholder(root, tr_static_cstr("No bookmarks yet — press a or Ctrl+D to add one"));
         return;
     }
     bm_append_children(app, root, &[]);
 }
 
-unsafe fn bm_reexpand_level(app: *mut AppData, parent: *mut ExplorerRow) {
+fn bm_reexpand_level(app: *mut AppData, tree: &ExplorerTreeObj, parent: &RowObj) {
     let mut i = 0;
-    while i < explorer_row_n_children(parent) {
-        let child = explorer_row_child(parent, i);
-        let expanded = {
-            let b = bm(app);
-            b.find_by_id((*child).bm_id).is_some_and(|at| b.item(&at).folder && b.item(&at).expanded)
-        };
+    while let Some(child) = parent.child(i) {
+        let expanded = bm_opt(app).is_some_and(|b| {
+            b.find_by_id(child.bm_id()).is_some_and(|at| b.item(&at).folder && b.item(&at).expanded)
+        });
         if expanded {
-            explorer_tree_set_expanded((*app).tree, child, TRUE);
-            bm_reexpand_level(app, child);
+            tree.set_expanded(&child, true);
+            bm_reexpand_level(app, tree, &child);
         }
         i += 1;
     }
@@ -459,84 +471,77 @@ unsafe fn bm_reexpand_level(app: *mut AppData, parent: *mut ExplorerRow) {
 /// # Safety
 /// `app` NULL or the application.
 pub unsafe extern "C" fn bookmarks_reexpand(app: *mut AppData) {
-    if app.is_null() || (*app).tree.is_null() || (*app).sidebar_view != SIDEBAR_VIEW_BOOKMARKS || (*app).bm.is_null() {
+    if !bm_view_shown(app) || bm_opt(app).is_none() {
         return;
     }
-    bm_reexpand_level(app, explorer_tree_get_root((*app).tree));
+    if let Some(tree) = tree_nav_tree(app) {
+        bm_reexpand_level(app, &tree, &tree.root());
+    }
 }
 
-unsafe extern "C" fn bm_match_id(row: *mut ExplorerRow, data: *mut c_void) -> Gboolean {
-    ((*row).bm_id == data as usize as c_uint) as Gboolean
+fn find_row_by_id(app: *mut AppData, id: c_uint) -> Option<RowObj> {
+    if id == 0 {
+        return None;
+    }
+    tree_nav_tree(app)?.root().find(&mut |r| r.bm_id() == id)
 }
 
 pub(crate) unsafe fn bm_find_row_by_id(app: *mut AppData, id: c_uint) -> *mut ExplorerRow {
-    if id == 0 {
-        return null_mut();
-    }
-    explorer_row_find(explorer_tree_get_root((*app).tree), bm_match_id, id as usize as *mut c_void)
+    // the row stays held by the tree
+    find_row_by_id(app, id).map_or(null_mut(), |r| r.as_raw())
 }
 
-/// prev_path: path of the row selected before the rebuild (NULL if none)
-unsafe fn bm_select_id(app: *mut AppData, id: c_uint, prev_path: *const c_char) -> bool {
-    let row = bm_find_row_by_id(app, id);
-    if row.is_null() {
-        return false;
-    }
-    if prev_path.is_null() || gffi::g_strcmp0((*row).path, prev_path) != 0 {
-        return reveal_row(app, row) != FALSE;
+/// prev_path: path of the row selected before the rebuild (None if none)
+fn bm_select_id(app: *mut AppData, id: c_uint, prev_path: Option<&[u8]>) -> bool {
+    let Some(row) = find_row_by_id(app, id) else { return false };
+    if prev_path.is_none_or(|p| !row.path_is(p)) {
+        return tree_nav_reveal(app, &row);
     }
     // The same row again (e.g. a file saved): its preview is re-rendered
     // without bringing the preview tab in front of the editor
-    if reveal_row_quietly(app, row) == FALSE {
+    if !tree_nav_reveal_quietly(app, &row) {
         return false;
     }
-    app_emit(app, APP_EVENT_PREVIEW_STALE);
+    emit(app, APP_EVENT_PREVIEW_STALE);
     true
 }
 
 /// The item of the row selected in the bookmarks view
-pub(crate) unsafe fn bm_selected_node(app: *mut AppData) -> Option<Pos> {
-    if app.is_null() || (*app).tree.is_null() || (*app).sidebar_view != SIDEBAR_VIEW_BOOKMARKS || (*app).bm.is_null() {
+pub(crate) fn bm_selected_node(app: *mut AppData) -> Option<Pos> {
+    if !bm_view_shown(app) {
         return None;
     }
-    let row = tree_nav_selected(app);
-    if row.is_null() {
-        None
-    } else {
-        bm(app).find_by_id((*row).bm_id)
-    }
+    let row = tree_nav_selected_row(app)?;
+    bm_opt(app)?.find_by_id(row.bm_id())
 }
 
 /// Rebuild the bookmarks view synchronously and select the given item
-unsafe fn bm_refresh_select(app: *mut AppData, select_id: c_uint) {
-    if app.is_null() || (*app).tree.is_null() || (*app).sidebar_view != SIDEBAR_VIEW_BOOKMARKS {
-        if !app.is_null() {
-            app_emit(app, APP_EVENT_CHROME_CHANGED);
-        }
+fn bm_refresh_select(app: *mut AppData, select_id: c_uint) {
+    if app.is_null() {
         return;
     }
+    let Some(tree) = tree_nav_tree(app).filter(|_| bm_view_shown(app)) else {
+        emit(app, APP_EVENT_CHROME_CHANGED);
+        return;
+    };
     // A pending directory scan would overwrite the bookmarks listing
-    if !(*app).dir_cancellable.is_null() {
-        gio::g_cancellable_cancel((*app).dir_cancellable);
-        gobject::g_object_unref((*app).dir_cancellable.cast());
-        (*app).dir_cancellable = null_mut();
-    }
-    (*app).dir_scan_pending = FALSE;
+    cancel_dir_scan(app);
+    // SAFETY: the application (step 6)
+    unsafe { (*app).dir_scan_pending = FALSE };
 
-    let prev = tree_nav_selected(app);
-    let prev_path = if !prev.is_null() && (*prev).bm_id == select_id { gffi::g_strdup((*prev).path) } else { null_mut() };
-    tree_nav_block_selection_handler(app);
-    explorer_tree_clear((*app).tree);
-    bookmarks_append_rows(explorer_tree_get_root((*app).tree), app);
-    if !(*app).bm.is_null() {
-        bm_reexpand_level(app, explorer_tree_get_root((*app).tree));
+    let prev_path = tree_nav_selected_row(app).filter(|p| p.bm_id() == select_id).map(|p| p.path_bytes());
+    block_selection_handler(app, true);
+    tree.clear();
+    let root = tree.root();
+    append_rows(&root, app);
+    if bm_opt(app).is_some() {
+        bm_reexpand_level(app, &tree, &root);
     }
-    tree_nav_unblock_selection_handler(app);
-    if !bm_select_id(app, select_id, prev_path) {
-        select_first_row(app);
+    block_selection_handler(app, false);
+    if !bm_select_id(app, select_id, prev_path.as_deref()) {
+        tree_nav_select_first(app);
     }
-    gffi::g_free(prev_path.cast());
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    emit(app, APP_EVENT_CHROME_CHANGED);
 }
 
 /// # Safety
@@ -922,11 +927,9 @@ pub unsafe extern "C" fn bookmarks_add_from_context(app: *mut AppData) {
     }
     let mut target: *mut c_char = null_mut();
     if (*app).sidebar_view == SIDEBAR_VIEW_FILES {
-        let row = tree_nav_selected(app);
-        if (explorer_row_is(row, c"dir".as_ptr()) != FALSE || explorer_row_is(row, c"file".as_ptr()) != FALSE)
-            && *(*row).path != 0
-        {
-            target = gffi::g_strdup((*row).path);
+        let path = tree_nav_selected_row(app).filter(|r| r.is("dir") || r.is("file")).map(|r| r.path_bytes());
+        if let Some(path) = path.filter(|p| !p.is_empty()) {
+            target = crate::glib::strdup(&path);
         }
     }
     if target.is_null() {
