@@ -280,17 +280,11 @@ unsafe extern "C" fn on_banner_compare_clicked(_button: *mut gtk::GtkButton, dat
     if (*tab).app.is_null() || (*tab).path.is_null() || (*tab).buffer.is_null() {
         return;
     }
-    let mut disk: *mut c_char = null_mut();
-    let mut dlen: usize = 0;
-    if editor_remote_get_contents((*tab).path, &mut disk, &mut dlen, null_mut()) == 0 {
-        return;
+    let Ok(mut disk) = editor_remote_get_contents(crate::glib::cstr((*tab).path).unwrap_or_default()) else { return };
+    if std::str::from_utf8(&disk).is_err() {
+        disk = text_encoding::to_utf8(&disk).0.as_bytes().to_vec();
     }
-    if glib::g_utf8_validate(disk.cast(), dlen as isize, null_mut()) == 0 {
-        let utf8 = text_encoding::to_utf8(std::slice::from_raw_parts(disk.cast(), dlen)).0;
-        let utf8 = gtk4::glib::translate::IntoGlibPtr::into_glib_ptr(utf8);
-        glib::g_free(disk.cast());
-        disk = utf8;
-    }
+    let disk = crate::glib::cstring(&disk);
     let (mut s, mut e): (gtk::GtkTextIter, gtk::GtkTextIter) = (std::mem::zeroed(), std::mem::zeroed());
     gtk::gtk_text_buffer_get_bounds((*tab).buffer, &mut s, &mut e);
     let buf_txt = gtk::gtk_text_buffer_get_text((*tab).buffer, &s, &e, TRUE);
@@ -298,8 +292,8 @@ unsafe extern "C" fn on_banner_compare_clicked(_button: *mut gtk::GtkButton, dat
     let title = glib::g_strdup_printf(tr_static("%s (Disk ↔ Buffer)"), name);
     let llabel = glib::g_strdup_printf(tr_static("%s (On Disk)"), name);
     let rlabel = glib::g_strdup_printf(tr_static("%s (Current Buffer)"), name);
-    diff_tab_open_texts((*tab).app, title, llabel, (*tab).path, disk, rlabel, (*tab).path, buf_txt, name);
-    for p in [rlabel, llabel, title, buf_txt, disk] {
+    diff_tab_open_texts((*tab).app, title, llabel, (*tab).path, disk.as_ptr(), rlabel, (*tab).path, buf_txt, name);
+    for p in [rlabel, llabel, title, buf_txt] {
         glib::g_free(p.cast());
     }
 }
@@ -452,20 +446,15 @@ unsafe fn disk_matches_buffer(tab: *mut EditorTab, cur: &EditorStamp) -> bool {
     if cur.file.size > EDIT_MAX_BYTES {
         return false;
     }
-    let mut disk: *mut c_char = null_mut();
-    let mut disk_len: usize = 0;
-    if editor_remote_get_contents((*tab).path, &mut disk, &mut disk_len, null_mut()) == 0 {
-        return false;
-    }
+    let Ok(d) = editor_remote_get_contents(crate::glib::cstr((*tab).path).unwrap_or_default()) else { return false };
+    let disk_len = d.len();
     let (mut s, mut e): (gtk::GtkTextIter, gtk::GtkTextIter) = (std::mem::zeroed(), std::mem::zeroed());
     gtk::gtk_text_buffer_get_bounds((*tab).buffer, &mut s, &mut e);
     let lines = gtk::gtk_text_buffer_get_text((*tab).buffer, &s, &e, TRUE);
     let fb: &[u8] = if (*tab).final_break.is_null() { b"" } else { CStr::from_ptr((*tab).final_break).to_bytes() };
     let l = CStr::from_ptr(lines).to_bytes();
-    let d = std::slice::from_raw_parts(disk as *const u8, disk_len);
     let same = disk_len == l.len() + fb.len() && &d[..l.len()] == l && &d[l.len()..] == fb;
     glib::g_free(lines.cast());
-    glib::g_free(disk.cast());
     same
 }
 
@@ -584,38 +573,30 @@ pub unsafe extern "C" fn editor_watch_reload_tab(app: *mut AppData, tab: *mut Ed
         }
         return FALSE;
     }
-    let mut contents: *mut c_char = null_mut();
-    let mut len: usize = 0;
-    let mut gerr: *mut glib::GError = null_mut();
-    if editor_remote_get_contents((*tab).path, &mut contents, &mut len, &mut gerr) == 0 {
-        if !error_out.is_null() {
-            let why = if gerr.is_null() { tr_static("error") } else { (*gerr).message as *const c_char };
-            *error_out = glib::g_strdup_printf(tr_static("Cannot read %s: %s"), name, why);
+    let mut data = match editor_remote_get_contents(crate::glib::cstr((*tab).path).unwrap_or_default()) {
+        Ok(d) => d,
+        Err(gerr) => {
+            if !error_out.is_null() {
+                let why = crate::glib::cstring(gerr.message().as_bytes());
+                *error_out = glib::g_strdup_printf(tr_static("Cannot read %s: %s"), name, why.as_ptr());
+            }
+            return FALSE;
         }
-        if !gerr.is_null() {
-            glib::g_error_free(gerr);
-        }
-        return FALSE;
-    }
-    if glib::g_utf8_validate(contents.cast(), len as isize, null_mut()) == 0 {
-        if !file_content_is_text(std::slice::from_raw_parts(contents as *const u8, len.min(FILE_SNIFF_BYTES))) {
-            glib::g_free(contents.cast());
+    };
+    if std::str::from_utf8(&data).is_err() {
+        if !file_content_is_text(&data[..data.len().min(FILE_SNIFF_BYTES)]) {
             if !error_out.is_null() {
                 *error_out = glib::g_strdup_printf(tr_static("%s is now a binary file: not reloaded"), name);
             }
             return FALSE;
         }
-        let utf8 = text_encoding::to_utf8(std::slice::from_raw_parts(contents.cast(), len)).0;
-        let utf8 = gtk4::glib::translate::IntoGlibPtr::into_glib_ptr(utf8);
-        glib::g_free(contents.cast());
-        contents = utf8;
-        len = libc::strlen(contents);
+        // (as a C string: up to a NUL, as the C read it)
+        data = crate::glib::until_nul(text_encoding::to_utf8(&data).0.as_bytes()).to_vec();
     }
-
-    let text = std::slice::from_raw_parts(contents.cast(), len);
-    let line_ending = text_encoding::line_ending_detect(text).as_ptr();
-    let final_break = text_encoding::final_break(text).as_ptr();
-    *contents.add(len - libc::strlen(final_break)) = 0;
+    let line_ending = text_encoding::line_ending_detect(&data).as_ptr();
+    let final_break = text_encoding::final_break(&data).as_ptr();
+    let contents = crate::glib::cstring(&data[..data.len() - libc::strlen(final_break)]);
+    let contents = contents.as_ptr();
 
     let buf = (*tab).buffer;
     // Remember cursor (line, char offset) and vertical scroll per view
@@ -660,7 +641,6 @@ pub unsafe extern "C" fn editor_watch_reload_tab(app: *mut AppData, tab: *mut Ed
     gtk::gtk_text_buffer_end_user_action(buf);
     gtk::gtk_text_buffer_set_modified(buf, FALSE);
     (*bw).reloading = false;
-    glib::g_free(contents.cast());
 
     // Restore cursor clamped to the new buffer dimensions
     let n_lines = gtk::gtk_text_buffer_get_line_count(buf);

@@ -104,17 +104,16 @@ unsafe extern "C" fn on_tab_menu_action(widget: *mut GtkWidget, data: *mut c_voi
         TAB_ACTION_RELOAD => editor_watch_reload_interactive(app, tab),
         TAB_ACTION_COMPARE_SAVED => {
             if !(*tab).path.is_null() && !(*tab).buffer.is_null() {
-                let mut disk: *mut c_char = null_mut();
-                let mut dlen = 0usize;
                 // over SFTP when remote
-                if editor_remote_get_contents((*tab).path, &mut disk, &mut dlen, null_mut()) != FALSE {
+                if let Ok(disk) = editor_remote_get_contents(crate::glib::cstr((*tab).path).unwrap_or_default()) {
+                    let disk = crate::glib::cstring(&disk);
                     let buf_txt = buffer_text((*tab).buffer);
                     let name = if (*tab).name.is_null() { (*tab).path } else { (*tab).name };
                     let title = format1("%s (Saved ↔ Buffer)", name);
                     let llabel = format1("%s (Saved)", name);
                     let rlabel = format1("%s (Buffer)", name);
-                    diff_tab_open_texts(app, title, llabel, (*tab).path, disk, rlabel, (*tab).path, buf_txt, name);
-                    for p in [rlabel, llabel, title, buf_txt, disk] {
+                    diff_tab_open_texts(app, title, llabel, (*tab).path, disk.as_ptr(), rlabel, (*tab).path, buf_txt, name);
+                    for p in [rlabel, llabel, title, buf_txt] {
                         glib::g_free(p.cast());
                     }
                 }

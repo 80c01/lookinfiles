@@ -470,7 +470,7 @@ pub unsafe extern "C" fn editor_open_text_file(app: *mut AppData, name: *const c
 
     if vfs_is_remote(crate::glib::cstr(full).unwrap_or_default()) {
         // read over SFTP, off the interface thread
-        editor_remote_open(app, name, full);
+        editor_remote_open(app, crate::glib::cstr(name).unwrap_or_default(), crate::glib::cstr(full).unwrap_or_default());
         return;
     }
     let mut st: libc::stat = std::mem::zeroed();

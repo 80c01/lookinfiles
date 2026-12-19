@@ -2,7 +2,7 @@
 //! script that adds the suite's -p), serving SFTP on its standard input and
 //! output (support/sftp_test_server.rs) over a temporary folder; its master
 //! socket is a plain file. editor_remote_get_contents() of remote and local
-//! files (NUL ended, length optional, errors), editor_remote_open() opening
+//! files (their bytes, errors), editor_remote_open() opening
 //! a real editor tab with the text, the messages in the preview buffer for
 //! a missing file, a dead machine and a file over the editing cap, and the
 //! tab already open shown again. Needs a display: skipped without one.
@@ -18,7 +18,7 @@ use lookin::core::vfs::{vfs_mount, vfs_shutdown};
 use lookin::editor::editor::editor_find_tab;
 use lookin::editor::editor_defs::EDIT_MAX_BYTES;
 use lookin::editor::editor_remote::{editor_remote_get_contents, editor_remote_open};
-use std::ffi::{c_char, CStr};
+use std::ffi::CStr;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
@@ -34,7 +34,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // GFileError (glib/gfileutils.h)
-use gtk4::glib::ffi::G_FILE_ERROR_NOENT;
 
 static ROOT: OnceLock<PathBuf> = OnceLock::new();
 static RUNTIME: OnceLock<PathBuf> = OnceLock::new();
@@ -124,55 +123,19 @@ fn put(name: &str, data: &[u8]) {
     std::fs::write(root().join(name), data).unwrap();
 }
 
-/// The bytes of a g_malloc'd result, freed (len bytes, plus the NUL end)
-unsafe fn take(p: *mut c_char, len: usize) -> Vec<u8> {
-    // SAFETY: p holds len + 1 bytes
-    let v = unsafe { std::slice::from_raw_parts(p as *const u8, len + 1) }.to_vec();
-    unsafe { glib::ffi::g_free(p.cast()) };
-    v
-}
-
 fn get_contents() {
     put("a.txt", b"hello\nworld");
     put("bin.dat", b"a\0b");
-    let mut contents: *mut c_char = null_mut();
-    let mut len: usize = 0;
-    let mut error: *mut glib::ffi::GError = null_mut();
-    // SAFETY: valid paths and out-pointers; results g_malloc'd
-    unsafe {
-        assert!(editor_remote_get_contents(c"/virtual/er/a.txt".as_ptr(), &mut contents, &mut len, (&mut error as *mut *mut glib::ffi::GError).cast()) != 0);
-        assert!(error.is_null());
-        assert_eq!(len, 11);
-        assert_eq!(CStr::from_ptr(contents).to_bytes(), b"hello\nworld");
-        glib::ffi::g_free(contents.cast());
-        assert!(editor_remote_get_contents(c"/virtual/er/bin.dat".as_ptr(), &mut contents, &mut len, null_mut()) != 0);
-        assert_eq!(len, 3);
-        assert_eq!(take(contents, 3), b"a\0b\0");
-        contents = null_mut();
-        assert!(editor_remote_get_contents(c"/virtual/er/a.txt".as_ptr(), &mut contents, null_mut(), null_mut()) != 0);
-        assert_eq!(CStr::from_ptr(contents).to_bytes(), b"hello\nworld");
-        glib::ffi::g_free(contents.cast());
-        contents = null_mut();
-        assert!(editor_remote_get_contents(c"/virtual/er/none.txt".as_ptr(), &mut contents, &mut len, (&mut error as *mut *mut glib::ffi::GError).cast()) == 0);
-        assert!(!error.is_null());
-        assert_eq!((*error).domain, gio::ffi::g_io_error_quark());
-        glib::ffi::g_clear_error(&mut error);
-        assert!(contents.is_null());
-        assert!(editor_remote_get_contents(c"/virtual/er/none.txt".as_ptr(), &mut contents, null_mut(), null_mut()) == 0);
-        assert!(editor_remote_get_contents(c"/virtual/dead/x".as_ptr(), &mut contents, null_mut(), (&mut error as *mut *mut glib::ffi::GError).cast()) == 0);
-        assert!(!error.is_null());
-        glib::ffi::g_clear_error(&mut error);
-        // Local: g_file_get_contents()
-        let local = cstr(root().join("a.txt").to_str().unwrap());
-        assert!(editor_remote_get_contents(local.as_ptr(), &mut contents, &mut len, null_mut()) != 0);
-        assert_eq!(len, 11);
-        glib::ffi::g_free(contents.cast());
-        assert!(editor_remote_get_contents(c"/no/such/file".as_ptr(), &mut contents, &mut len, (&mut error as *mut *mut glib::ffi::GError).cast()) == 0);
-        assert!(!error.is_null());
-        assert_eq!((*error).domain, glib::ffi::g_file_error_quark());
-        assert_eq!((*error).code, G_FILE_ERROR_NOENT);
-        glib::ffi::g_clear_error(&mut error);
-    }
+    let get = |p: &str| editor_remote_get_contents(p.as_bytes());
+    assert_eq!(get("/virtual/er/a.txt").unwrap(), b"hello\nworld");
+    assert_eq!(get("/virtual/er/bin.dat").unwrap(), b"a\0b");
+    let error = get("/virtual/er/none.txt").unwrap_err();
+    assert!(error.is::<gio::IOErrorEnum>());
+    assert!(get("/virtual/dead/x").is_err());
+    // Local: g_file_get_contents()
+    assert_eq!(get(root().join("a.txt").to_str().unwrap()).unwrap().len(), 11);
+    let error = get("/no/such/file").unwrap_err();
+    assert!(error.matches(glib::FileError::Noent));
 }
 
 fn set_text(buffer: *mut GtkTextBuffer, text: &str) {
@@ -183,7 +146,7 @@ fn set_text(buffer: *mut GtkTextBuffer, text: &str) {
 
 fn remote_open(app: *mut AppData, name: &CStr, full: &CStr) {
     // SAFETY: a live AppData, C strings
-    unsafe { editor_remote_open(app, name.as_ptr(), full.as_ptr()) };
+    unsafe { editor_remote_open(app, name.to_bytes(), full.to_bytes()) };
 }
 
 fn open() {

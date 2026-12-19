@@ -2,139 +2,95 @@
 //! (editor/editor_remote.rs): read over SFTP on a worker thread, the tab
 //! opened once the text is there.
 
-use crate::editor::editor::{editor_open_contents, editor_open_text_file};
 use crate::core::app_types::{AppData, EditorTab};
 use crate::core::vfs::{vfs_is_remote, vfs_read};
+use crate::editor::editor::{editor_open_contents, editor_open_text_file};
 use crate::editor::editor_defs::EDIT_MAX_BYTES;
-use crate::glib::{Gboolean, FALSE, TRUE};
-use gtk4::ffi as gtk;
-use gtk4::gio::ffi as gio;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_void};
-use std::ptr::{null_mut, copy_nonoverlapping};
+use crate::glib::{cstr, cstring};
+use gtk4::glib;
+use gtk4::glib::translate::{from_glib_full, FromGlibPtrNone};
+use gtk4::prelude::*;
+use std::ffi::c_void;
+use std::ptr::null_mut;
 
-struct RemoteOpen {
-    app: *mut AppData,
-    name: *mut c_char,
-    full: *mut c_char,
-    contents: *mut c_char, // NUL-terminated
-    len: usize,
-    size: u64, // the file's
-    failed: bool,
-}
-
-unsafe extern "C" fn remote_open_free(data: *mut c_void) {
-    let ro = Box::from_raw(data as *mut RemoteOpen);
-    glib::g_free(ro.name.cast());
-    glib::g_free(ro.full.cast());
-    glib::g_free(ro.contents.cast());
-}
-
-/// The bytes as a NUL-terminated block of g_malloc()
-unsafe fn terminated(bytes: *mut glib::GBytes, len: &mut usize) -> *mut c_char {
-    let mut n: usize = 0;
-    let d = glib::g_bytes_get_data(bytes, &mut n) as *const u8;
-    let out = glib::g_malloc(n + 1) as *mut u8;
-    if n > 0 {
-        copy_nonoverlapping(d, out, n);
-    }
-    *out.add(n) = 0;
-    *len = n;
-    out.cast()
-}
-
-unsafe extern "C" fn read_thread(task: *mut gio::GTask, _source: *mut gobject::GObject, data: *mut c_void,
-                                 cancel: *mut gio::GCancellable) {
-    let ro = &mut *(data as *mut RemoteOpen);
-    let mut error: *mut glib::GError = null_mut();
-    let bytes = vfs_read(ro.full, EDIT_MAX_BYTES as u64 + 1, &mut ro.size, cancel.cast(), (&mut error as *mut *mut glib::GError).cast())
-        as *mut glib::GBytes;
-    if !bytes.is_null() {
-        ro.contents = terminated(bytes, &mut ro.len);
-        glib::g_bytes_unref(bytes);
-    } else {
-        ro.failed = true;
-    }
-    if !error.is_null() {
-        glib::g_error_free(error);
-    }
-    gio::g_task_return_boolean(task, TRUE);
-}
-
-unsafe extern "C" fn on_read(_source: *mut gobject::GObject, res: *mut gio::GAsyncResult, _data: *mut c_void) {
-    let ro = &mut *(gio::g_task_get_task_data(res as *mut gio::GTask) as *mut RemoteOpen);
-    let app = ro.app;
-    let mut l = (*app).editors;
-    while !l.is_null() {
-        // opened meanwhile: show that tab
-        if glib::g_strcmp0((*((*l).data as *mut EditorTab)).path, ro.full) == 0 {
-            editor_open_text_file(app, ro.name, ro.full);
-            return;
+/// The bytes of a remote file (at most max: None for no limit), with the
+/// file's size
+fn read_remote(path: &[u8], max: Option<u64>) -> (Result<Vec<u8>, glib::Error>, u64) {
+    let path = cstring(path);
+    let mut size: u64 = 0;
+    let mut error: *mut c_void = null_mut();
+    // SAFETY: a C string, a size location, no cancellable, an error
+    // location whose GError is taken over; the GBytes copied, then dropped
+    unsafe {
+        let bytes = vfs_read(path.as_ptr(), max.unwrap_or(u64::MAX), &mut size, null_mut(), &mut error);
+        if bytes.is_null() {
+            let error: Option<glib::Error> = from_glib_full(error.cast::<glib::ffi::GError>());
+            return (Err(error.unwrap_or_else(|| glib::Error::new(gtk4::gio::IOErrorEnum::Failed, "error"))), size);
         }
-        l = (*l).next;
+        let bytes: glib::Bytes = from_glib_full(bytes.cast::<glib::ffi::GBytes>());
+        (Ok(bytes.to_vec()), size)
     }
-    let mut msg: *mut c_char = null_mut();
-    if ro.size > EDIT_MAX_BYTES as u64 {
-        msg = glib::g_strdup_printf(c"[ %s is too large to edit (%lu bytes, limit %d) ]".as_ptr(), ro.name, ro.size,
-                                    EDIT_MAX_BYTES);
-    } else if ro.failed || ro.contents.is_null() {
-        msg = glib::g_strdup_printf(c"[ Cannot read: %s ]".as_ptr(), ro.name);
-    }
-    if !msg.is_null() {
-        gtk::gtk_text_buffer_set_text((*app).buffer, msg, -1);
-        glib::g_free(msg.cast());
-        return;
-    }
-    let contents = std::mem::replace(&mut ro.contents, null_mut());
-    editor_open_contents(app, ro.name, ro.full, contents, ro.len);
 }
 
 /// g_file_get_contents() of path, over SFTP for a remote machine's file;
 /// waits for it (reload, compare: asked for by the user or after a change
 /// was seen)
+pub fn editor_remote_get_contents(path: &[u8]) -> Result<Vec<u8>, glib::Error> {
+    if vfs_is_remote(path) {
+        return read_remote(path, None).0;
+    }
+    glib::file_get_contents(crate::glib::path_from_bytes(path)).map(|s| s.to_vec())
+}
+
+/// The read is done: the tab, or a message in the preview
 ///
 /// # Safety
-/// `path` is a C string, `contents` a location, `len` NULL or a location,
-/// `error` NULL or a GError location.
-pub unsafe extern "C" fn editor_remote_get_contents(path: *const c_char, contents: *mut *mut c_char, len: *mut usize,
-                                                    error: *mut *mut glib::GError) -> Gboolean {
-    if vfs_is_remote(crate::glib::cstr(path).unwrap_or_default()) {
-        let mut err: *mut glib::GError = null_mut();
-        let bytes = vfs_read(path, u64::MAX, null_mut(), null_mut(), (&mut err as *mut *mut glib::GError).cast())
-            as *mut glib::GBytes;
-        if !bytes.is_null() {
-            let mut n = 0;
-            *contents = terminated(bytes, &mut n);
-            if !len.is_null() {
-                *len = n;
-            }
-            glib::g_bytes_unref(bytes);
-            return TRUE;
+/// `app` is the application's data.
+unsafe fn on_read(app: *mut AppData, name: &[u8], full: &[u8], read: Result<Vec<u8>, glib::Error>, size: u64) {
+    let mut l = (*app).editors;
+    while !l.is_null() {
+        // opened meanwhile: show that tab
+        if cstr((*((*l).data as *mut EditorTab)).path) == Some(full) {
+            editor_open_text_file(app, cstring(name).as_ptr(), cstring(full).as_ptr());
+            return;
         }
-        glib::g_propagate_error(error, err);
-        return FALSE;
+        l = (*l).next;
     }
-    glib::g_file_get_contents(path, contents.cast(), len, error)
+    let name_s = String::from_utf8_lossy(name);
+    let msg = if size > EDIT_MAX_BYTES as u64 {
+        Some(format!("[ {name_s} is too large to edit ({size} bytes, limit {EDIT_MAX_BYTES}) ]"))
+    } else if read.is_err() {
+        Some(format!("[ Cannot read: {name_s} ]"))
+    } else {
+        None
+    };
+    if let Some(msg) = msg {
+        if !(*app).buffer.is_null() {
+            gtk4::TextBuffer::from_glib_none((*app).buffer).set_text(&msg);
+        }
+        return;
+    }
+    let contents = read.unwrap_or_default();
+    let len = contents.len();
+    // A NUL-terminated block of g_malloc(), handed over
+    let block = glib::ffi::g_malloc(len + 1) as *mut u8;
+    std::ptr::copy_nonoverlapping(contents.as_ptr(), block, len);
+    *block.add(len) = 0;
+    editor_open_contents(app, cstring(name).as_ptr(), cstring(full).as_ptr(), block.cast(), len);
 }
 
 /// Open the remote file full in an editor tab once read
 ///
 /// # Safety
-/// `app` is the application's data, `name` and `full` C strings.
-pub unsafe extern "C" fn editor_remote_open(app: *mut AppData, name: *const c_char, full: *const c_char) {
-    let ro = Box::into_raw(Box::new(RemoteOpen {
-        app,
-        name: glib::g_strdup(name),
-        full: glib::g_strdup(full),
-        contents: null_mut(),
-        len: 0,
-        size: 0,
-        failed: false,
-    }));
-    let task = gio::g_task_new(null_mut(), null_mut(), Some(on_read), null_mut());
-    gio::g_task_set_task_data(task, ro.cast(), Some(remote_open_free));
-    gio::g_task_run_in_thread(task, Some(read_thread));
-    gobject::g_object_unref(task.cast());
+/// `app` is the application's data, alive until the read ends.
+pub unsafe fn editor_remote_open(app: *mut AppData, name: &[u8], full: &[u8]) {
+    let (name, full) = (name.to_vec(), full.to_vec());
+    let path = full.clone();
+    let read = gtk4::gio::spawn_blocking(move || read_remote(&path, Some(EDIT_MAX_BYTES as u64 + 1)));
+    glib::MainContext::default().spawn_local(async move {
+        if let Ok((read, size)) = read.await {
+            // SAFETY: the application outlives its main loop
+            unsafe { on_read(app, &name, &full, read, size) };
+        }
+    });
 }
-

@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	15136	25381	4860	0	0	233
+# total	15130	25327	4855	0	0	233
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -133,15 +133,15 @@ rust/lookin/src/editor/editor_mx.rs	3	5	3	0	0	0
 rust/lookin/src/editor/editor_notebooks.rs	64	156	40	0	0	1
 rust/lookin/src/editor/editor_notepad.rs	40	107	20	0	0	0
 rust/lookin/src/editor/editor_org.rs	90	204	14	0	0	0
-rust/lookin/src/editor/editor_remote.rs	6	39	5	0	0	0
+rust/lookin/src/editor/editor_remote.rs	4	5	0	0	0	0
 rust/lookin/src/editor/editor_request.rs	1	1	1	0	0	0
 rust/lookin/src/editor/editor_session.rs	24	76	5	0	0	0
 rust/lookin/src/editor/editor_swap.rs	5	6	4	0	0	0
-rust/lookin/src/editor/editor_tab_menu.rs	23	88	11	0	0	0
+rust/lookin/src/editor/editor_tab_menu.rs	23	87	11	0	0	0
 rust/lookin/src/editor/editor_tagbar.rs	42	76	27	0	0	0
 rust/lookin/src/editor/editor_view.rs	30	70	17	0	0	0
 rust/lookin/src/editor/editor_vim.rs	73	155	40	0	0	0
-rust/lookin/src/editor/editor_watch.rs	43	107	21	0	0	1
+rust/lookin/src/editor/editor_watch.rs	43	100	21	0	0	1
 rust/lookin/src/editor/file_save.rs	1	2	0	0	0	0
 rust/lookin/src/explorer/archive_tree.rs	17	41	10	0	0	0
 rust/lookin/src/explorer/bookmark_dialog.rs	15	57	9	0	0	1
@@ -460,7 +460,7 @@ rust/lookin/tests/unit/editor/editor_mx.rs	12	11	0	0	0	0
 rust/lookin/tests/unit/editor/editor_notebooks.rs	42	56	4	0	0	0
 rust/lookin/tests/unit/editor/editor_notepad.rs	35	37	2	0	0	0
 rust/lookin/tests/unit/editor/editor_org.rs	44	39	1	0	0	0
-rust/lookin/tests/unit/editor/editor_remote.rs	12	20	0	0	0	0
+rust/lookin/tests/unit/editor/editor_remote.rs	8	8	0	0	0	0
 rust/lookin/tests/unit/editor/editor_request.rs	6	6	0	0	0	0
 rust/lookin/tests/unit/editor/editor_session.rs	35	73	5	0	0	1
 rust/lookin/tests/unit/editor/editor_stamp.rs	1	0	0	0	0	0
