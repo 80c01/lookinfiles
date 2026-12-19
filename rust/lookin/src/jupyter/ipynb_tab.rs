@@ -416,8 +416,7 @@ fn tab_new(app: *mut AppData, name: &[u8], path: Option<&[u8]>, dir: &[u8], d: B
     page.set_hexpand(true);
     page.set_vexpand(true);
 
-    // SAFETY: the tab being built, alive (held)
-    page.append(&unsafe { ipynb_bar_new(t) }); // top: actions, kernel, headings
+    page.append(&ipynb_bar_new(t)); // top: actions, kernel, headings
     page.append(&ipynb_run_input_row_new(t));
 
     let cells = gtk4::Box::new(gtk4::Orientation::Vertical, 10);

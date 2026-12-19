@@ -9,51 +9,52 @@ use crate::gettext::tr;
 use crate::jupyter::ipynb_tab_private::*;
 use crate::jupyter::ipynb_tagbar::ipynb_tagbar_toggle;
 use crate::theme::icons::{icon_button, icon_button_content, icon_image};
-use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
 use std::ffi::CStr;
+use std::rc::Weak;
 
-/// The tab the bar's handlers act on: the bar lives inside the tab's root,
-/// so the tab is alive whenever one of its buttons is clicked
-#[derive(Clone, Copy)]
-struct Tab(*mut IpynbTab);
+/// The tab the bar's handlers act on (the bar lives inside the tab's root)
+type Tab = Weak<IpynbTab>;
 
-fn on_clear_outputs(t: Tab) {
-    // SAFETY: the tab is alive (Tab)
-    unsafe {
-        if !(*t.0).doc.borrow_mut().clear_outputs(u32::MAX) {
-            return;
-        }
-        ipynb_tab_mark_changed(&*t.0);
-        ipynb_tab_rebuild_cells(&*t.0);
+fn on_clear_outputs(t: &IpynbTab) {
+    if !t.doc.borrow_mut().clear_outputs(u32::MAX) {
+        return;
     }
+    ipynb_tab_mark_changed(t);
+    ipynb_tab_rebuild_cells(t);
 }
 
-fn on_edit_json(t: Tab) {
-    let t = t.0;
-    // SAFETY: the tab is alive (Tab)
-    unsafe {
-        if (*t).path.get().is_null() && !ipynb_save_as(&*t) {
-            return; // a file to open first
-        }
-        ipynb_tab_save_now(&*t);
-        editor_open_text_file((*t).app.get(), (*t).name.get(), (*t).path.get());
+fn on_edit_json(t: &IpynbTab) {
+    if t.path.is_none() && !ipynb_save_as(t) {
+        return; // a file to open first
+    }
+    ipynb_tab_save_now(t);
+    // SAFETY: the application (step 6: still raw); the tab's strings, alive
+    // during the call
+    unsafe { editor_open_text_file(t.app(), t.name.get(), t.path.get()) };
+}
+
+/// The tab of a handler, while it lives
+fn with_tab(t: &Tab, cb: fn(&IpynbTab)) {
+    if let Some(t) = t.upgrade() {
+        cb(&t);
     }
 }
 
 /// An icon button, with a text after the icon unless None
-fn bar_button(t: Tab, icon: &CStr, text: Option<&CStr>, tooltip: &CStr, cb: fn(Tab)) -> gtk4::Button {
+fn bar_button(t: &Tab, icon: &CStr, text: Option<&CStr>, tooltip: &CStr, cb: fn(&IpynbTab)) -> gtk4::Button {
     let b = icon_button(icon, Some(tooltip));
     if text.is_some() {
         icon_button_content(&b, icon, text);
     }
-    b.connect_clicked(move |_| cb(t));
+    let t = t.clone();
+    b.connect_clicked(move |_| with_tab(&t, cb));
     b
 }
 
 // --- The menu of the rarer actions ---
 
-fn add_item(menu: &gtk4::Box, t: Tab, text: &str, tooltip: &str, cb: fn(Tab)) {
+fn add_item(menu: &gtk4::Box, t: &Tab, text: &str, tooltip: &str, cb: fn(&IpynbTab)) {
     let item = gtk4::Button::with_label(text);
     item.add_css_class("flat");
     item.set_tooltip_text(Some(tooltip));
@@ -66,11 +67,12 @@ fn add_item(menu: &gtk4::Box, t: Tab, text: &str, tooltip: &str, cb: fn(Tab)) {
             popover.popdown();
         }
     });
-    item.connect_clicked(move |_| cb(t));
+    let t = t.clone();
+    item.connect_clicked(move |_| with_tab(&t, cb));
     menu.append(&item);
 }
 
-fn more_menu_new(t: Tab) -> gtk4::MenuButton {
+fn more_menu_new(t: &Tab) -> gtk4::MenuButton {
     let button = gtk4::MenuButton::new();
     button.set_child(Some(&icon_image(c"view-more")));
     button.set_has_frame(false);
@@ -87,23 +89,18 @@ fn more_menu_new(t: Tab) -> gtk4::MenuButton {
 
 /// The bar at the top of the tab: run buttons, new cells, Undo (creates
 /// t->undo_button), kernel menu, headings and a menu of the rarer actions
-///
-/// # Safety
-/// `t` is a notebook tab being built; the bar goes into its root.
-pub unsafe fn ipynb_bar_new(t: &IpynbTab) -> gtk4::Widget {
-    let t = std::ptr::from_ref(t).cast_mut();
-    let tab = Tab(t);
+pub fn ipynb_bar_new(t: &IpynbTab) -> gtk4::Widget {
+    let tab = t.weak();
     let actions = gtk4::Box::new(gtk4::Orientation::Horizontal, 2);
-    let kernel_button = ipynb_run_bar(&*t, &actions);
-    actions.append(&bar_button(tab, c"cell-code", None, &tr("Insert Code Cell Below (Alt+Enter)"),
-                               |t| unsafe { ipynb_tab_insert_cell(&*t.0, (*t.0).current.get().wrapping_add(1), IPYNB_CELL_CODE) }));
-    actions.append(&bar_button(tab, c"cell-markdown", None, &tr("Insert Markdown Cell Below"),
-                               |t| unsafe { ipynb_tab_insert_cell(&*t.0, (*t.0).current.get().wrapping_add(1), IPYNB_CELL_MARKDOWN) }));
-    let undo = bar_button(tab, c"edit-undo", Some(&tr("Undo")), &tr("Undo the Last Delete, Cut or Merge"),
-                          |t| unsafe { ipynb_select_undo_delete(&*t.0) });
+    let kernel_button = ipynb_run_bar(t, &actions);
+    actions.append(&bar_button(&tab, c"cell-code", None, &tr("Insert Code Cell Below (Alt+Enter)"),
+                               |t| ipynb_tab_insert_cell(t, t.current.get().wrapping_add(1), IPYNB_CELL_CODE)));
+    actions.append(&bar_button(&tab, c"cell-markdown", None, &tr("Insert Markdown Cell Below"),
+                               |t| ipynb_tab_insert_cell(t, t.current.get().wrapping_add(1), IPYNB_CELL_MARKDOWN)));
+    let undo = bar_button(&tab, c"edit-undo", Some(&tr("Undo")), &tr("Undo the Last Delete, Cut or Merge"), ipynb_select_undo_delete);
     undo.set_visible(false);
     actions.append(&undo);
-    (*t).undo_button.set(undo.upcast_ref::<gtk4::Widget>().to_glib_none().0); // held by actions
+    t.undo_button.put(&undo);
     // In a narrow pane only the actions are cut on the right, instead of
     // widening the tab past the pane: the kernel menu, the headings button
     // and the menu stay in sight at the right end
@@ -117,8 +114,9 @@ pub unsafe fn ipynb_bar_new(t: &IpynbTab) -> gtk4::Widget {
     bar.append(&actions_clip);
     bar.append(&kernel_button);
     let tagbar = icon_button(c"view-list-bullet", Some(&tr("Show / Hide the Headings (Ctrl+K Ctrl+O)")));
-    tagbar.connect_clicked(move |_| unsafe { ipynb_tagbar_toggle(&*tab.0) });
+    let weak = tab.clone();
+    tagbar.connect_clicked(move |_| with_tab(&weak, ipynb_tagbar_toggle));
     bar.append(&tagbar);
-    bar.append(&more_menu_new(tab));
+    bar.append(&more_menu_new(&tab));
     bar.upcast()
 }
