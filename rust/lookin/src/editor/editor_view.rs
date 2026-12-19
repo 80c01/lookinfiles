@@ -12,7 +12,7 @@ use crate::core::app_events::{app_emit, APP_EVENT_STATUS_CHANGED};
 use crate::core::app_types::{AppData, EditorTab};
 use crate::core::file_types::is_org_file;
 use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
-use crate::editor::editor_modes_private::connect;
+use crate::editor::editor_modes_private::{connect, tab_release_handlers};
 use crate::editor::editor_tagbar::{editor_tagbar_release, editor_tagbar_wrap};
 use crate::gettext::tr_static;
 use crate::glib::{Gboolean, FALSE, TRUE};
@@ -545,6 +545,7 @@ pub unsafe extern "C" fn editor_view_release(tab: *mut EditorTab) {
     editor_tagbar_release(tab);
     editor_fold_release(tab);
     disconnect_by_data((*tab).buffer.cast(), tab.cast());
+    tab_release_handlers(tab);
     if !(*tab).view.is_null() {
         disconnect_by_data((*tab).buffer.cast(), (*tab).view.cast());
     }

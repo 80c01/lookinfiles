@@ -7,6 +7,7 @@ use crate::core::app_types::{AppData, EditorTab};
 use crate::glib::Gboolean;
 use gtk4::ffi::{GtkTextMark, GtkWidget};
 use gtk4::glib::ffi::{GArray, GPtrArray};
+use gtk4::prelude::Cast as _;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::mem::{offset_of, size_of};
 
@@ -213,6 +214,47 @@ pub extern "C" fn editor_mode_state_rust_fields() -> usize {
 }
 
 // ---- Helpers of the Rust editor modules ----
+
+/// The object of a raw pointer of the C-shaped structures (EditorTab,
+/// EditorModeState), None for NULL or another type. A plain reference: a
+/// floating widget stays floating, where from_glib_none() would sink it
+///
+/// # Safety
+/// `p` is NULL or a live GObject.
+pub unsafe fn obj_ref<T: gtk4::glib::object::ObjectType + gtk4::prelude::IsA<gtk4::glib::Object>>(p: *mut c_void) -> Option<T> {
+    if p.is_null() {
+        return None;
+    }
+    let o: gtk4::glib::Object = gtk4::glib::translate::from_glib_full(gtk4::glib::gobject_ffi::g_object_ref(p.cast()));
+    gtk4::prelude::Cast::downcast(o).ok()
+}
+
+thread_local! {
+    /// The handlers (closures) of each tab on its buffer and other objects,
+    /// disconnected when the tab is released (editor_view_release())
+    static TAB_HANDLERS: std::cell::RefCell<Vec<(*mut EditorTab, gtk4::glib::WeakRef<gtk4::glib::Object>, gtk4::glib::SignalHandlerId)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Keep a handler of tab on object, disconnected when the tab is released
+pub fn tab_keep_handler<O: gtk4::prelude::IsA<gtk4::glib::Object>>(tab: *mut EditorTab, object: &O, id: gtk4::glib::SignalHandlerId) {
+    let weak = gtk4::prelude::ObjectExt::downgrade(object.upcast_ref::<gtk4::glib::Object>());
+    TAB_HANDLERS.with_borrow_mut(|v| v.push((tab, weak, id)));
+}
+
+/// Disconnect the handlers tab_keep_handler() kept for tab
+pub fn tab_release_handlers(tab: *mut EditorTab) {
+    let mine: Vec<_> = TAB_HANDLERS.with_borrow_mut(|v| {
+        let (mine, rest) = std::mem::take(v).into_iter().partition(|(t, ..)| *t == tab);
+        *v = rest;
+        mine
+    });
+    for (_, weak, id) in mine {
+        if let Some(o) = weak.upgrade() {
+            gtk4::prelude::ObjectExt::disconnect(&o, id);
+        }
+    }
+}
 
 /// g_signal_connect_data() of a handler of any signature (cast to a plain
 /// function pointer, as G_CALLBACK() does); flags: G_CONNECT_AFTER...

@@ -22,7 +22,7 @@ use crate::editor::editor_fold::{editor_fold_claims_key, editor_fold_handle_key}
 use crate::editor::editor_info::{editor_info_clear_diag_classes, editor_info_forget, editor_info_get, editor_info_update_line_diag,
                                  EditorInfo};
 use crate::editor::editor_latex::{editor_latex_attach, editor_latex_detach, editor_latex_handle_key};
-use crate::editor::editor_modes_private::{connect, EditorModeState, EMACS_MINI_NONE, EMACS_PREFIX_NONE,
+use crate::editor::editor_modes_private::{obj_ref, tab_keep_handler, EditorModeState, EMACS_MINI_NONE, EMACS_PREFIX_NONE,
                                           ORG_PREFIX_NONE};
 use crate::editor::editor_notepad::{notepad_build_ui, notepad_handle_key, notepad_reset};
 use crate::editor::editor_org::{orgmode_editor_claims_key, orgmode_editor_handle_key, orgmode_editor_init,
@@ -39,23 +39,23 @@ use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::theme::fonts::fonts_zoom_percent;
 use crate::theme::icons::file_type_image_set;
 use crate::theme::text_style::{apply_buffer_language, set_view_monospace};
-use crate::theme::theme::theme_add_css;
+use crate::theme::theme::theme_add_css_str;
 use crate::widgets::diff_gutter::diff_gutter_set_file;
 use crate::widgets::focus_route::focus_route_step_tab;
+use crate::gtk_glue::to_c;
 use gtk4::ffi as gtk;
-use gtk4::ffi::{GtkTextIter, GtkWidget};
+use gtk4::ffi::GtkWidget;
+use gtk4::glib::translate::{from_glib, ToGlibPtrMut};
+use gtk4::prelude::*;
+use gtk4::{Justification, TextBuffer, TextIter, TextView, WrapMode};
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib::ffi as glib;
 use gtk4::pango::ffi::PangoEllipsizeMode;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+use std::ffi::{c_char, c_int, c_uint, CStr};
 use std::ptr::{null, null_mut};
 
 // Case changes (editor_modes.rs)
 pub use crate::editor::editor_defs::{CASE_CAPITALIZE, CASE_LOWER, CASE_TOGGLE, CASE_UPPER};
-
-unsafe fn iter() -> GtkTextIter {
-    std::mem::zeroed()
-}
 
 unsafe fn state_of(tab: *mut EditorTab) -> *mut EditorModeState {
     (*tab).mode_state.cast()
@@ -63,11 +63,6 @@ unsafe fn state_of(tab: *mut EditorTab) -> *mut EditorModeState {
 
 fn is_emacs_like(mode: EditorMode) -> bool {
     mode == EDITOR_MODE_EMACS || mode == EDITOR_MODE_ORGMODE
-}
-
-/// g_strstrip() on a copy of s, freed with g_free
-unsafe fn stripped_copy(s: *const c_char) -> *mut c_char {
-    glib::g_strchomp(glib::g_strchug(glib::g_strdup(s)))
 }
 
 /// The bytes of a C string
@@ -86,11 +81,8 @@ fn cstring(b: Vec<u8>) -> std::ffi::CString {
 
 static CSS_LOADED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// CSS for visual clones
-///
-/// # Safety
-/// GTK initialized.
-pub unsafe extern "C" fn editor_modes_load_css() {
+/// CSS for visual clones (GTK initialized)
+pub fn editor_modes_load_css() {
     if CSS_LOADED.swap(true, std::sync::atomic::Ordering::Relaxed) {
         return;
     }
@@ -185,7 +177,7 @@ pub unsafe extern "C" fn editor_modes_load_css() {
 ";
     // (The C's section comments, "--- Emacs ---" and the others, were C
     // comments between the literals: not in the CSS)
-    theme_add_css(CSS_DATA.as_ptr());
+    theme_add_css_str(CSS_DATA);
 }
 
 // Mode bars must never impose a minimum width on the editor tab: a label
@@ -197,39 +189,65 @@ pub unsafe extern "C" fn editor_modes_load_css() {
 /// # Safety
 /// `label` a GtkLabel.
 pub unsafe extern "C" fn editor_bar_label_shrinkable(label: *mut GtkWidget, mode: PangoEllipsizeMode) {
-    gtk::gtk_label_set_ellipsize(label.cast(), mode);
+    if let Some(l) = obj_ref::<gtk4::Label>(label.cast()) {
+        l.set_ellipsize(from_glib(mode));
+    }
 }
 
 /// Wrap filler content (e.g. Emacs modeline dashes) so it is clipped
 /// instead of requesting its full width
-///
-/// # Safety
-/// `child` a widget without a parent.
-pub unsafe extern "C" fn editor_bar_clip(child: *mut GtkWidget) -> *mut GtkWidget {
-    let clip = gtk::gtk_scrolled_window_new();
-    gtk::gtk_scrolled_window_set_policy(clip.cast(), gtk::GTK_POLICY_EXTERNAL, gtk::GTK_POLICY_NEVER);
-    gtk::gtk_scrolled_window_set_propagate_natural_height(clip.cast(), TRUE);
-    gtk::gtk_widget_set_hexpand(clip, gtk::gtk_widget_get_hexpand(child));
-    gtk::gtk_widget_set_can_target(clip, FALSE);
-    gtk::gtk_scrolled_window_set_child(clip.cast(), child);
+pub fn bar_clip(child: &gtk4::Widget) -> gtk4::ScrolledWindow {
+    let clip = gtk4::ScrolledWindow::new();
+    clip.set_policy(gtk4::PolicyType::External, gtk4::PolicyType::Never);
+    clip.set_propagate_natural_height(true);
+    clip.set_hexpand(child.hexpands());
+    clip.set_can_target(false);
+    clip.set_child(Some(child));
     clip
 }
 
-unsafe fn init_buffer_tags(tab: *mut EditorTab) {
-    if tab.is_null() || (*tab).buffer.is_null() {
-        return;
+/// # Safety
+/// `child` a widget without a parent.
+pub unsafe extern "C" fn editor_bar_clip(child: *mut GtkWidget) -> *mut GtkWidget {
+    match obj_ref::<gtk4::Widget>(child.cast()) {
+        Some(c) => to_c(bar_clip(&c)),
+        None => null_mut(),
     }
-    let buffer = (*tab).buffer;
-    let table = gtk::gtk_text_buffer_get_tag_table(buffer);
-    if gtk::gtk_text_tag_table_lookup(table, c"align-left".as_ptr()).is_null() {
+}
+
+/// The buffer of tab
+///
+/// # Safety
+/// `tab` is NULL or a tab.
+unsafe fn tab_buffer(tab: *mut EditorTab) -> Option<TextBuffer> {
+    if tab.is_null() {
+        None
+    } else {
+        obj_ref((*tab).buffer.cast())
+    }
+}
+
+/// The text view of tab
+///
+/// # Safety
+/// `tab` is NULL or a tab.
+unsafe fn tab_view(tab: *mut EditorTab) -> Option<TextView> {
+    if tab.is_null() {
+        None
+    } else {
+        obj_ref((*tab).view.cast())
+    }
+}
+
+fn init_buffer_tags(buffer: &TextBuffer) {
+    if buffer.tag_table().lookup("align-left").is_none() {
         for (name, just) in [
-            (c"align-left", gtk::GTK_JUSTIFY_LEFT),
-            (c"align-center", gtk::GTK_JUSTIFY_CENTER),
-            (c"align-right", gtk::GTK_JUSTIFY_RIGHT),
-            (c"align-fill", gtk::GTK_JUSTIFY_FILL),
+            ("align-left", Justification::Left),
+            ("align-center", Justification::Center),
+            ("align-right", Justification::Right),
+            ("align-fill", Justification::Fill),
         ] {
-            gtk::gtk_text_buffer_create_tag(buffer, name.as_ptr(), c"justification".as_ptr(), just as c_int,
-                                            null::<c_char>());
+            buffer.create_tag(Some(name), &[("justification", &just)]);
         }
     }
 }
@@ -238,65 +256,57 @@ unsafe fn init_buffer_tags(tab: *mut EditorTab) {
 // Status Reporting & Helpers
 
 /// The cursor of tab (the passive view's, the Vim cursor, else the insert mark)
-unsafe fn cursor_iter(tab: *mut EditorTab) -> GtkTextIter {
-    let mut it = iter();
+unsafe fn cursor_iter(tab: *mut EditorTab, buffer: &TextBuffer) -> TextIter {
     if (*tab).view_passive != FALSE && !(*tab).view_insert.is_null() {
         // Another view of the split file has the buffer's cursor
-        gtk::gtk_text_buffer_get_iter_at_mark((*tab).buffer, &mut it, (*tab).view_insert);
-    } else if (*tab).mode == EDITOR_MODE_VIM && !(*tab).mode_state.is_null() {
-        vim_cursor_get(tab, &mut it); // not the selection end in visual mode
-    } else {
-        gtk::gtk_text_buffer_get_iter_at_mark((*tab).buffer, &mut it, gtk::gtk_text_buffer_get_insert((*tab).buffer));
+        if let Some(mark) = obj_ref::<gtk4::TextMark>((*tab).view_insert.cast()) {
+            return buffer.iter_at_mark(&mark);
+        }
+    }
+    let mut it = buffer.iter_at_mark(&buffer.get_insert());
+    if (*tab).mode == EDITOR_MODE_VIM && !(*tab).mode_state.is_null() {
+        vim_cursor_get(tab, it.to_glib_none_mut().0); // not the selection end in visual mode
     }
     it
 }
 
 /// (line, column, percent, total lines) of the cursor
 unsafe fn get_cursor_position(tab: *mut EditorTab) -> (c_int, c_int, c_int, c_int) {
-    if tab.is_null() || (*tab).buffer.is_null() {
-        return (1, 1, 0, 1);
-    }
-    let it = cursor_iter(tab);
-    let line = gtk::gtk_text_iter_get_line(&it) + 1;
-    let col = gtk::gtk_text_iter_get_line_offset(&it) + 1;
-    let mut total_lines = gtk::gtk_text_buffer_get_line_count((*tab).buffer);
-    if total_lines <= 1 {
-        total_lines = 1;
-    }
+    let Some(buffer) = tab_buffer(tab) else { return (1, 1, 0, 1) };
+    let it = cursor_iter(tab, &buffer);
+    let line = it.line() + 1;
+    let col = it.line_offset() + 1;
+    let total_lines = buffer.line_count().max(1);
     let percent = ((line * 100) / total_lines).min(100);
     (line, col, percent, total_lines)
 }
 
-fn is_word_char(c: u32) -> bool {
+/// A letter, a digit or '_' (GLib's classes)
+fn is_word_char(c: char) -> bool {
     // SAFETY: a pure GLib function
-    c == '_' as u32 || unsafe { glib::g_unichar_isalnum(c) } != FALSE
+    c == '_' || unsafe { glib::g_unichar_isalnum(c as u32) } != FALSE
 }
 
-/// The identifier under the cursor, or NULL (free with g_free)
-unsafe fn cursor_word(tab: *mut EditorTab) -> *mut c_char {
-    if tab.is_null() || (*tab).buffer.is_null() {
-        return null_mut();
-    }
-    let mut start = cursor_iter(tab);
-    let mut end = start;
-    while gtk::gtk_text_iter_starts_line(&start) == FALSE {
-        let mut prev = start;
-        gtk::gtk_text_iter_backward_char(&mut prev);
-        if !is_word_char(gtk::gtk_text_iter_get_char(&prev)) {
+/// The identifier under the cursor
+unsafe fn cursor_word(tab: *mut EditorTab) -> Option<String> {
+    let buffer = tab_buffer(tab)?;
+    let mut start = cursor_iter(tab, &buffer);
+    let mut end = start.clone();
+    while !start.starts_line() {
+        let mut prev = start.clone();
+        prev.backward_char();
+        if !is_word_char(prev.char()) {
             break;
         }
         start = prev;
     }
-    while gtk::gtk_text_iter_ends_line(&end) == FALSE {
-        if !is_word_char(gtk::gtk_text_iter_get_char(&end)) {
+    while !end.ends_line() {
+        if !is_word_char(end.char()) {
             break;
         }
-        gtk::gtk_text_iter_forward_char(&mut end);
+        end.forward_char();
     }
-    if gtk::gtk_text_iter_equal(&start, &end) != FALSE {
-        return null_mut();
-    }
-    gtk::gtk_text_buffer_get_text((*tab).buffer, &start, &end, FALSE)
+    (start != end).then(|| buffer.text(&start, &end, false).to_string())
 }
 
 // ---------------------------------------------------------------------------
@@ -372,10 +382,7 @@ pub unsafe extern "C" fn editor_save_tab_as(app: *mut AppData, tab: *mut EditorT
         app_emit(app, APP_EVENT_STATUS_CHANGED);
     }
 
-    let line_count = gtk::gtk_text_buffer_get_line_count((*tab).buffer);
-    let (mut b_start, mut b_end) = (iter(), iter());
-    gtk::gtk_text_buffer_get_bounds((*tab).buffer, &mut b_start, &mut b_end);
-    let char_count = gtk::gtk_text_iter_get_offset(&b_end);
+    let (line_count, char_count) = tab_buffer(tab).map_or((0, 0), |b| (b.line_count(), b.end_iter().offset()));
 
     editor_modes_update_status(tab);
     if is_emacs_like((*tab).mode) {
@@ -400,69 +407,71 @@ pub unsafe extern "C" fn editor_save_tab_as(app: *mut AppData, tab: *mut EditorT
 // ---------------------------------------------------------------------------
 // Operations: Alignment, Formatting, Case, Indent, Search/Replace
 
-/// The selection, else the cursor (both bounds there); TRUE with a selection
-unsafe fn selection_or_cursor(tab: *mut EditorTab, start: &mut GtkTextIter, end: &mut GtkTextIter) -> bool {
-    let has_sel = gtk::gtk_text_buffer_get_selection_bounds((*tab).buffer, start, end) != FALSE;
-    if !has_sel {
-        gtk::gtk_text_buffer_get_iter_at_mark((*tab).buffer, start, gtk::gtk_text_buffer_get_insert((*tab).buffer));
-        *end = *start;
+/// The selection, else the cursor (both bounds there); true with a selection
+fn selection_or_cursor(buffer: &TextBuffer) -> (TextIter, TextIter, bool) {
+    match buffer.selection_bounds() {
+        Some((a, b)) => (a, b, true),
+        None => {
+            let it = buffer.iter_at_mark(&buffer.get_insert());
+            (it.clone(), it, false)
+        }
     }
-    has_sel
+}
+
+/// g_strstrip(): without the ASCII white space at both ends
+fn stripped(s: &str) -> &str {
+    s.trim_matches(|c: char| matches!(c, ' ' | '\t' | '\n' | '\x0B' | '\x0C' | '\r'))
+}
+
+/// The iterator at the start of line (the end past the last line)
+fn line_iter(buffer: &TextBuffer, line: c_int) -> TextIter {
+    buffer.iter_at_line(line).unwrap_or_else(|| buffer.end_iter())
 }
 
 /// # Safety
 /// `tab` NULL or a tab.
 pub unsafe extern "C" fn editor_mode_align_text(tab: *mut EditorTab, just: gtk::GtkJustification, target_width: c_int) {
-    if tab.is_null() || (*tab).buffer.is_null() {
-        return;
-    }
-    init_buffer_tags(tab);
-    let buffer = (*tab).buffer;
+    let Some(buffer) = tab_buffer(tab) else { return };
+    init_buffer_tags(&buffer);
 
-    let (mut start, mut end) = (iter(), iter());
-    let has_sel = selection_or_cursor(tab, &mut start, &mut end);
-    gtk::gtk_text_iter_set_line_offset(&mut start, 0);
+    let (mut start, mut end, has_sel) = selection_or_cursor(&buffer);
+    start.set_line_offset(0);
     if !has_sel {
-        end = start;
-        gtk::gtk_text_iter_forward_to_line_end(&mut end);
-    } else if gtk::gtk_text_iter_ends_line(&end) == FALSE {
-        gtk::gtk_text_iter_forward_to_line_end(&mut end);
+        end = start.clone();
+        end.forward_to_line_end();
+    } else if !end.ends_line() {
+        end.forward_to_line_end();
     }
 
     // Remove previous alignment tags
-    for name in [c"align-left", c"align-center", c"align-right", c"align-fill"] {
-        gtk::gtk_text_buffer_remove_tag_by_name(buffer, name.as_ptr(), &start, &end);
+    for name in ["align-left", "align-center", "align-right", "align-fill"] {
+        buffer.remove_tag_by_name(name, &start, &end);
     }
 
     let tag_name = if just == gtk::GTK_JUSTIFY_CENTER {
-        c"align-center"
+        "align-center"
     } else if just == gtk::GTK_JUSTIFY_RIGHT {
-        c"align-right"
+        "align-right"
     } else if just == gtk::GTK_JUSTIFY_FILL {
-        c"align-fill"
+        "align-fill"
     } else {
-        c"align-left"
+        "align-left"
     };
-    gtk::gtk_text_buffer_apply_tag_by_name(buffer, tag_name.as_ptr(), &start, &end);
+    buffer.apply_tag_by_name(tag_name, &start, &end);
 
     // Text-level formatting for center & right alignment
     if target_width > 0
        && (just == gtk::GTK_JUSTIFY_CENTER || just == gtk::GTK_JUSTIFY_RIGHT || just == gtk::GTK_JUSTIFY_LEFT)
     {
-        gtk::gtk_text_buffer_begin_user_action(buffer);
-        let start_line = gtk::gtk_text_iter_get_line(&start);
-        let end_line = gtk::gtk_text_iter_get_line(&end);
-        for l in start_line..=end_line {
-            let mut l_start = iter();
-            gtk::gtk_text_buffer_get_iter_at_line(buffer, &mut l_start, l);
-            let mut l_end = l_start;
-            gtk::gtk_text_iter_forward_to_line_end(&mut l_end);
+        buffer.begin_user_action();
+        for l in start.line()..=end.line() {
+            let mut l_start = line_iter(&buffer, l);
+            let mut l_end = l_start.clone();
+            l_end.forward_to_line_end();
 
-            let raw = gtk::gtk_text_buffer_get_text(buffer, &l_start, &l_end, FALSE);
-            let stripped = stripped_copy(raw);
-            glib::g_free(raw.cast());
-
-            let len = glib::g_utf8_strlen(stripped, -1) as c_int;
+            let raw = buffer.text(&l_start, &l_end, false);
+            let text = stripped(&raw);
+            let len = text.chars().count() as c_int;
             if len > 0 {
                 let pad = if just == gtk::GTK_JUSTIFY_CENTER {
                     if target_width > len { (target_width - len) / 2 } else { 0 }
@@ -471,346 +480,301 @@ pub unsafe extern "C" fn editor_mode_align_text(tab: *mut EditorTab, just: gtk::
                 } else {
                     0
                 };
-                let mut line_buf = vec![b' '; pad as usize];
-                line_buf.extend_from_slice(bytes(stripped));
-                gtk::gtk_text_buffer_delete(buffer, &mut l_start, &mut l_end);
-                gtk::gtk_text_buffer_insert(buffer, &mut l_start, line_buf.as_ptr().cast(), line_buf.len() as c_int);
+                let line_buf = format!("{}{text}", " ".repeat(pad as usize));
+                buffer.delete(&mut l_start, &mut l_end);
+                buffer.insert(&mut l_start, &line_buf);
             }
-            glib::g_free(stripped.cast());
         }
-        gtk::gtk_text_buffer_end_user_action(buffer);
+        buffer.end_user_action();
     }
 }
 
-/// TRUE when the text from a to b is only white space
-unsafe fn blank_between(buffer: *mut gtk::GtkTextBuffer, a: &GtkTextIter, b: &GtkTextIter) -> bool {
-    let line = gtk::gtk_text_buffer_get_text(buffer, a, b, FALSE);
-    let s = stripped_copy(line);
-    glib::g_free(line.cast());
-    let blank = *s == 0;
-    glib::g_free(s.cast());
-    blank
+/// true when the text from a to b is only white space
+fn blank_between(buffer: &TextBuffer, a: &TextIter, b: &TextIter) -> bool {
+    stripped(&buffer.text(a, b, false)).is_empty()
 }
 
 /// # Safety
 /// `tab` NULL or a tab.
 pub unsafe extern "C" fn editor_mode_format_paragraph(tab: *mut EditorTab, target_width: c_int) {
-    if tab.is_null() || (*tab).buffer.is_null() {
-        return;
-    }
-    let buffer = (*tab).buffer;
+    let Some(buffer) = tab_buffer(tab) else { return };
     let target_width = if target_width <= 20 { 72 } else { target_width };
 
-    let (mut start, mut end) = (iter(), iter());
-    if !selection_or_cursor(tab, &mut start, &mut end) {
+    let (mut start, mut end, has_sel) = selection_or_cursor(&buffer);
+    if !has_sel {
         // Find paragraph bounds
-        while gtk::gtk_text_iter_is_start(&start) == FALSE {
-            let prev = start;
-            gtk::gtk_text_iter_backward_line(&mut start);
-            if blank_between(buffer, &start, &prev) {
+        while !start.is_start() {
+            let prev = start.clone();
+            start.backward_line();
+            if blank_between(&buffer, &start, &prev) {
                 start = prev;
                 break;
             }
         }
-        end = start;
-        while gtk::gtk_text_iter_is_end(&end) == FALSE {
-            let mut next = end;
-            gtk::gtk_text_iter_forward_line(&mut next);
-            if blank_between(buffer, &end, &next) {
+        end = start.clone();
+        while !end.is_end() {
+            let mut next = end.clone();
+            next.forward_line();
+            if blank_between(&buffer, &end, &next) {
                 break;
             }
             end = next;
         }
     }
 
-    let text = gtk::gtk_text_buffer_get_text(buffer, &start, &end, TRUE);
-    let words = glib::g_strsplit_set(text, c" \t\r\n".as_ptr(), -1);
-    glib::g_free(text.cast());
-
-    let mut result: Vec<u8> = Vec::new();
+    let text = buffer.text(&start, &end, true);
+    let mut result = String::new();
     let mut cur_line_len: c_int = 0;
-    let mut i = 0;
-    while !(*words.add(i)).is_null() {
-        let w = *words.add(i);
-        i += 1;
-        if *w == 0 {
-            continue;
-        }
-        let wlen = glib::g_utf8_strlen(w, -1) as c_int;
+    for w in text.split([' ', '\t', '\r', '\n']).filter(|w| !w.is_empty()) {
+        let wlen = w.chars().count() as c_int;
         if cur_line_len == 0 {
-            result.extend_from_slice(bytes(w));
+            result.push_str(w);
             cur_line_len = wlen;
         } else if cur_line_len + 1 + wlen <= target_width {
-            result.push(b' ');
-            result.extend_from_slice(bytes(w));
+            result.push(' ');
+            result.push_str(w);
             cur_line_len += 1 + wlen;
         } else {
-            result.push(b'\n');
-            result.extend_from_slice(bytes(w));
+            result.push('\n');
+            result.push_str(w);
             cur_line_len = wlen;
         }
     }
-    glib::g_strfreev(words);
 
-    gtk::gtk_text_buffer_begin_user_action(buffer);
-    gtk::gtk_text_buffer_delete(buffer, &mut start, &mut end);
-    gtk::gtk_text_buffer_insert(buffer, &mut start, result.as_ptr().cast(), result.len() as c_int);
-    gtk::gtk_text_buffer_end_user_action(buffer);
+    buffer.begin_user_action();
+    buffer.delete(&mut start, &mut end);
+    buffer.insert(&mut start, &result);
+    buffer.end_user_action();
+}
+
+/// A character through one of GLib's case functions
+fn g_case(c: char, f: unsafe extern "C" fn(u32) -> u32) -> char {
+    // SAFETY: a pure GLib function of a character
+    char::from_u32(unsafe { f(c as u32) }).unwrap_or(c)
+}
+
+/// A test of GLib's character classes
+fn g_class(c: char, f: unsafe extern "C" fn(u32) -> glib::gboolean) -> bool {
+    // SAFETY: a pure GLib function of a character
+    unsafe { f(c as u32) != FALSE }
 }
 
 /// # Safety
 /// `tab` NULL or a tab.
 pub unsafe extern "C" fn editor_mode_change_case(tab: *mut EditorTab, mode: c_int) {
-    if tab.is_null() || (*tab).buffer.is_null() {
-        return;
-    }
-    let buffer = (*tab).buffer;
+    let Some(buffer) = tab_buffer(tab) else { return };
 
-    let (mut start, mut end) = (iter(), iter());
-    if !selection_or_cursor(tab, &mut start, &mut end) {
-        gtk::gtk_text_iter_forward_word_end(&mut end);
+    let (mut start, mut end, has_sel) = selection_or_cursor(&buffer);
+    if !has_sel {
+        end.forward_word_end();
     }
 
-    let text = gtk::gtk_text_buffer_get_text(buffer, &start, &end, TRUE);
-    if text.is_null() || *text == 0 {
-        glib::g_free(text.cast());
+    let text = buffer.text(&start, &end, true);
+    if text.is_empty() {
         return;
     }
 
-    let mut out: Vec<u8> = Vec::new();
+    let mut out = String::new();
     let mut first_word = true;
-    let mut p: *const c_char = text;
-    while *p != 0 {
-        let mut c = glib::g_utf8_get_char(p);
+    for c in text.chars() {
+        let mut c = c;
         if mode == CASE_LOWER {
-            c = glib::g_unichar_tolower(c);
+            c = g_case(c, glib::g_unichar_tolower);
         } else if mode == CASE_UPPER {
-            c = glib::g_unichar_toupper(c);
+            c = g_case(c, glib::g_unichar_toupper);
         } else if mode == CASE_TOGGLE {
-            if glib::g_unichar_islower(c) != FALSE {
-                c = glib::g_unichar_toupper(c);
-            } else if glib::g_unichar_isupper(c) != FALSE {
-                c = glib::g_unichar_tolower(c);
+            if g_class(c, glib::g_unichar_islower) {
+                c = g_case(c, glib::g_unichar_toupper);
+            } else if g_class(c, glib::g_unichar_isupper) {
+                c = g_case(c, glib::g_unichar_tolower);
             }
         } else if mode == CASE_CAPITALIZE {
-            if glib::g_unichar_isalpha(c) != FALSE {
-                c = if first_word { glib::g_unichar_toupper(c) } else { glib::g_unichar_tolower(c) };
+            if g_class(c, glib::g_unichar_isalpha) {
+                c = if first_word { g_case(c, glib::g_unichar_toupper) } else { g_case(c, glib::g_unichar_tolower) };
                 first_word = false;
             } else {
                 first_word = true;
             }
         }
-        let mut buf = [0u8; 6];
-        let n = glib::g_unichar_to_utf8(c, buf.as_mut_ptr().cast()) as usize;
-        out.extend_from_slice(&buf[..n]);
-        p = glib::g_utf8_find_next_char(p, null()); // (valid UTF-8: g_utf8_next_char)
+        out.push(c);
     }
 
-    gtk::gtk_text_buffer_begin_user_action(buffer);
-    gtk::gtk_text_buffer_delete(buffer, &mut start, &mut end);
-    gtk::gtk_text_buffer_insert(buffer, &mut start, out.as_ptr().cast(), out.len() as c_int);
-    gtk::gtk_text_buffer_end_user_action(buffer);
-    glib::g_free(text.cast());
+    buffer.begin_user_action();
+    buffer.delete(&mut start, &mut end);
+    buffer.insert(&mut start, &out);
+    buffer.end_user_action();
 }
 
 /// # Safety
 /// `tab` NULL or a tab.
 pub unsafe extern "C" fn editor_mode_indent_selection(tab: *mut EditorTab, unindent: Gboolean) {
-    if tab.is_null() || (*tab).buffer.is_null() {
-        return;
-    }
-    let buffer = (*tab).buffer;
+    let Some(buffer) = tab_buffer(tab) else { return };
 
-    let (mut start, mut end) = (iter(), iter());
-    selection_or_cursor(tab, &mut start, &mut end);
-    let mut s_line = gtk::gtk_text_iter_get_line(&start);
-    let mut e_line = gtk::gtk_text_iter_get_line(&end);
+    let (start, end, _) = selection_or_cursor(&buffer);
+    let mut s_line = start.line();
+    let mut e_line = end.line();
     if e_line < s_line {
         std::mem::swap(&mut s_line, &mut e_line);
     }
 
-    gtk::gtk_text_buffer_begin_user_action(buffer);
+    buffer.begin_user_action();
     for l in s_line..=e_line {
-        let mut it = iter();
-        gtk::gtk_text_buffer_get_iter_at_line(buffer, &mut it, l);
+        let mut it = line_iter(&buffer, l);
         if unindent != FALSE {
-            let mut cut_end = it;
+            let mut cut_end = it.clone();
             let mut count = 0;
-            while count < 4 && gtk::gtk_text_iter_ends_line(&cut_end) == FALSE {
-                let c = gtk::gtk_text_iter_get_char(&cut_end);
-                if c == ' ' as u32 {
-                    gtk::gtk_text_iter_forward_char(&mut cut_end);
+            while count < 4 && !cut_end.ends_line() {
+                let c = cut_end.char();
+                if c == ' ' {
+                    cut_end.forward_char();
                     count += 1;
-                } else if c == '\t' as u32 {
-                    gtk::gtk_text_iter_forward_char(&mut cut_end);
+                } else if c == '\t' {
+                    cut_end.forward_char();
                     break;
                 } else {
                     break;
                 }
             }
-            if count > 0 || gtk::gtk_text_iter_equal(&it, &cut_end) == FALSE {
-                gtk::gtk_text_buffer_delete(buffer, &mut it, &mut cut_end);
+            if count > 0 || it != cut_end {
+                buffer.delete(&mut it, &mut cut_end);
             }
         } else {
-            gtk::gtk_text_buffer_insert(buffer, &mut it, c"    ".as_ptr(), 4);
+            buffer.insert(&mut it, "    ");
         }
     }
-    gtk::gtk_text_buffer_end_user_action(buffer);
+    buffer.end_user_action();
 }
 
 /// Select the match and scroll to it
-unsafe fn show_match(tab: *mut EditorTab, ms: &GtkTextIter, me: &GtkTextIter) {
-    gtk::gtk_text_buffer_select_range((*tab).buffer, ms, me);
-    let mut at = *ms;
-    gtk::gtk_text_view_scroll_to_iter((*tab).view.cast(), &mut at, 0.1, TRUE, 0.0, 0.5);
+unsafe fn show_match(tab: *mut EditorTab, buffer: &TextBuffer, ms: &TextIter, me: &TextIter) {
+    buffer.select_range(ms, me);
+    if let Some(view) = tab_view(tab) {
+        let mut at = ms.clone();
+        view.scroll_to_iter(&mut at, 0.1, true, 0.0, 0.5);
+    }
+}
+
+/// Find query from the cursor (forward or backward), wrapping around when
+/// wrap; the match selected
+///
+/// # Safety
+/// `tab` NULL or a tab.
+pub unsafe fn mode_find_next(tab: *mut EditorTab, query: &str, forward: bool, wrap: bool) -> bool {
+    let Some(buffer) = tab_buffer(tab) else { return false };
+    if query.is_empty() {
+        return false;
+    }
+    let sel = buffer.selection_bounds();
+    let flags = gtk4::TextSearchFlags::TEXT_ONLY;
+    let insert = || buffer.iter_at_mark(&buffer.get_insert());
+
+    let found = if forward {
+        let cursor = sel.as_ref().map_or_else(insert, |(_, e)| e.clone());
+        cursor.forward_search(query, flags, None).or_else(|| {
+            if wrap { buffer.start_iter().forward_search(query, flags, Some(&cursor)) } else { None }
+        })
+    } else {
+        let cursor = sel.as_ref().map_or_else(insert, |(s, _)| s.clone());
+        cursor.backward_search(query, flags, None).or_else(|| {
+            if wrap { buffer.end_iter().backward_search(query, flags, Some(&cursor)) } else { None }
+        })
+    };
+    match found {
+        Some((ms, me)) => {
+            show_match(tab, &buffer, &ms, &me);
+            true
+        }
+        None => false,
+    }
 }
 
 /// # Safety
 /// `tab` NULL or a tab, `query` NULL or a string.
 pub unsafe extern "C" fn editor_mode_find_next(tab: *mut EditorTab, query: *const c_char, forward: Gboolean,
                                                wrap: Gboolean) -> Gboolean {
-    if tab.is_null() || (*tab).buffer.is_null() || query.is_null() || *query == 0 {
-        return FALSE;
-    }
-    let buffer = (*tab).buffer;
-    let (mut ms, mut me) = (iter(), iter());
-    let (mut sel_start, mut sel_end) = (iter(), iter());
-    let has_sel = gtk::gtk_text_buffer_get_selection_bounds(buffer, &mut sel_start, &mut sel_end) != FALSE;
-    let flags = gtk::GTK_TEXT_SEARCH_TEXT_ONLY;
-
-    if forward != FALSE {
-        let mut cursor = if has_sel { sel_end } else { sel_start };
-        if !has_sel {
-            gtk::gtk_text_buffer_get_iter_at_mark(buffer, &mut cursor, gtk::gtk_text_buffer_get_insert(buffer));
-        }
-        if gtk::gtk_text_iter_forward_search(&cursor, query, flags, &mut ms, &mut me, null()) != FALSE {
-            show_match(tab, &ms, &me);
-            return TRUE;
-        }
-        if wrap != FALSE {
-            let mut start = iter();
-            gtk::gtk_text_buffer_get_start_iter(buffer, &mut start);
-            if gtk::gtk_text_iter_forward_search(&start, query, flags, &mut ms, &mut me, &cursor) != FALSE {
-                show_match(tab, &ms, &me);
-                return TRUE;
-            }
-        }
-    } else {
-        let mut cursor = if has_sel { sel_start } else { sel_end };
-        if !has_sel {
-            gtk::gtk_text_buffer_get_iter_at_mark(buffer, &mut cursor, gtk::gtk_text_buffer_get_insert(buffer));
-        }
-        if gtk::gtk_text_iter_backward_search(&cursor, query, flags, &mut ms, &mut me, null()) != FALSE {
-            show_match(tab, &ms, &me);
-            return TRUE;
-        }
-        if wrap != FALSE {
-            let mut end = iter();
-            gtk::gtk_text_buffer_get_end_iter(buffer, &mut end);
-            if gtk::gtk_text_iter_backward_search(&end, query, flags, &mut ms, &mut me, &cursor) != FALSE {
-                show_match(tab, &ms, &me);
-                return TRUE;
-            }
-        }
-    }
-    FALSE
+    let Some(query) = crate::glib::cstr(query).map(String::from_utf8_lossy) else { return FALSE };
+    mode_find_next(tab, &query, forward != FALSE, wrap != FALSE) as Gboolean
 }
 
 /// Replace the text from a to b with replacement, as one user action
-unsafe fn replace_range(tab: *mut EditorTab, a: &mut GtkTextIter, b: &mut GtkTextIter, replacement: *const c_char) {
-    let buffer = (*tab).buffer;
-    gtk::gtk_text_buffer_begin_user_action(buffer);
-    gtk::gtk_text_buffer_delete(buffer, a, b);
-    gtk::gtk_text_buffer_insert(buffer, a, replacement, -1);
-    gtk::gtk_text_buffer_end_user_action(buffer);
+fn replace_range(buffer: &TextBuffer, a: &mut TextIter, b: &mut TextIter, replacement: &str) {
+    buffer.begin_user_action();
+    buffer.delete(a, b);
+    buffer.insert(a, replacement);
+    buffer.end_user_action();
 }
 
 /// # Safety
 /// `tab` NULL or a tab, `query` and `replacement` NULL or strings.
 pub unsafe extern "C" fn editor_mode_replace(tab: *mut EditorTab, query: *const c_char, replacement: *const c_char,
                                              replace_all: Gboolean) -> c_int {
-    if tab.is_null() || (*tab).buffer.is_null() || query.is_null() || *query == 0 {
-        return 0;
-    }
-    let replacement = if replacement.is_null() { c"".as_ptr() } else { replacement };
-    let buffer = (*tab).buffer;
+    let Some(buffer) = tab_buffer(tab) else { return 0 };
+    let Some(query) = crate::glib::cstr(query).map(String::from_utf8_lossy).filter(|q| !q.is_empty()) else { return 0 };
+    let query = query.as_ref();
+    let replacement = crate::glib::cstr(replacement).map(String::from_utf8_lossy).unwrap_or_default();
+    let replacement = replacement.as_ref();
 
     if replace_all == FALSE {
-        let (mut sel_start, mut sel_end) = (iter(), iter());
-        if gtk::gtk_text_buffer_get_selection_bounds(buffer, &mut sel_start, &mut sel_end) != FALSE {
-            let sel_text = gtk::gtk_text_buffer_get_text(buffer, &sel_start, &sel_end, FALSE);
-            let same = glib::g_strcmp0(sel_text, query) == 0;
-            glib::g_free(sel_text.cast());
-            if same {
-                replace_range(tab, &mut sel_start, &mut sel_end, replacement);
-                editor_mode_find_next(tab, query, TRUE, TRUE);
+        if let Some((mut a, mut b)) = buffer.selection_bounds() {
+            if buffer.text(&a, &b, false) == query {
+                replace_range(&buffer, &mut a, &mut b, replacement);
+                mode_find_next(tab, query, true, true);
                 return 1;
             }
         }
-        if editor_mode_find_next(tab, query, TRUE, TRUE) != FALSE
-           && gtk::gtk_text_buffer_get_selection_bounds(buffer, &mut sel_start, &mut sel_end) != FALSE
-        {
-            replace_range(tab, &mut sel_start, &mut sel_end, replacement);
-            editor_mode_find_next(tab, query, TRUE, TRUE);
-            return 1;
+        if mode_find_next(tab, query, true, true) {
+            if let Some((mut a, mut b)) = buffer.selection_bounds() {
+                replace_range(&buffer, &mut a, &mut b, replacement);
+                mode_find_next(tab, query, true, true);
+                return 1;
+            }
         }
         return 0;
     }
 
     // Replace all occurrences
     let mut count = 0;
-    gtk::gtk_text_buffer_begin_user_action(buffer);
-    let mut it = iter();
-    gtk::gtk_text_buffer_get_start_iter(buffer, &mut it);
-    let (mut m_start, mut m_end) = (iter(), iter());
-    while gtk::gtk_text_iter_forward_search(&it, query, gtk::GTK_TEXT_SEARCH_TEXT_ONLY, &mut m_start, &mut m_end,
-                                            null())
-          != FALSE
-    {
-        gtk::gtk_text_buffer_delete(buffer, &mut m_start, &mut m_end);
-        gtk::gtk_text_buffer_insert(buffer, &mut m_start, replacement, -1);
+    buffer.begin_user_action();
+    let mut it = buffer.start_iter();
+    while let Some((mut m_start, mut m_end)) = it.forward_search(query, gtk4::TextSearchFlags::TEXT_ONLY, None) {
+        buffer.delete(&mut m_start, &mut m_end);
+        buffer.insert(&mut m_start, replacement);
         count += 1;
         it = m_start;
-        if gtk::gtk_text_iter_is_end(&it) != FALSE {
+        if it.is_end() {
             break;
         }
     }
-    gtk::gtk_text_buffer_end_user_action(buffer);
+    buffer.end_user_action();
     count
 }
 
 /// # Safety
 /// `tab` NULL or a tab.
 pub unsafe extern "C" fn editor_mode_goto_line(tab: *mut EditorTab, line: c_int) {
-    if tab.is_null() || (*tab).buffer.is_null() {
-        return;
-    }
-    let total = gtk::gtk_text_buffer_get_line_count((*tab).buffer);
+    let Some(buffer) = tab_buffer(tab) else { return };
+    let total = buffer.line_count();
     let line = line.max(1).min(total);
-    let mut it = iter();
-    gtk::gtk_text_buffer_get_iter_at_line((*tab).buffer, &mut it, line - 1);
-    gtk::gtk_text_buffer_place_cursor((*tab).buffer, &it);
-    gtk::gtk_text_view_scroll_to_iter((*tab).view.cast(), &mut it, 0.2, TRUE, 0.0, 0.5);
+    let mut it = line_iter(&buffer, line - 1);
+    buffer.place_cursor(&it);
+    if let Some(view) = tab_view(tab) {
+        view.scroll_to_iter(&mut it, 0.2, true, 0.0, 0.5);
+    }
     editor_modes_update_status(tab);
 }
 
 /// # Safety
 /// `tab` NULL or a tab.
 pub unsafe extern "C" fn editor_mode_get_wrap(tab: *mut EditorTab) -> Gboolean {
-    if tab.is_null() || (*tab).view.is_null() {
-        return FALSE;
-    }
-    (gtk::gtk_text_view_get_wrap_mode((*tab).view.cast()) != gtk::GTK_WRAP_NONE) as Gboolean
+    tab_view(tab).is_some_and(|v| v.wrap_mode() != WrapMode::None) as Gboolean
 }
 
 /// # Safety
 /// `tab` NULL or a tab.
 pub unsafe extern "C" fn editor_mode_toggle_wrap(tab: *mut EditorTab) -> Gboolean {
-    if tab.is_null() || (*tab).view.is_null() {
-        return FALSE;
-    }
-    let wrap = editor_mode_get_wrap(tab) == FALSE;
-    gtk::gtk_text_view_set_wrap_mode((*tab).view.cast(), if wrap { gtk::GTK_WRAP_WORD_CHAR } else { gtk::GTK_WRAP_NONE });
+    let Some(view) = tab_view(tab) else { return FALSE };
+    let wrap = view.wrap_mode() == WrapMode::None;
+    view.set_wrap_mode(if wrap { WrapMode::WordChar } else { WrapMode::None });
     wrap as Gboolean
 }
 
@@ -965,11 +929,9 @@ unsafe fn vim_update_status(tab: *mut EditorTab, st: *mut EditorModeState, info:
     if info.errors > 0 || info.warnings > 0 {
         text.extend_from_slice(format!("E:{} W:{}  ", info.errors, info.warnings).as_bytes());
     }
-    let word = cursor_word(tab);
-    if !word.is_null() {
-        text.extend_from_slice(bytes(word));
+    if let Some(word) = cursor_word(tab) {
+        text.extend_from_slice(word.as_bytes());
         text.extend_from_slice(b"  ");
-        glib::g_free(word.cast());
     }
     // "%s" of a NULL: "(null)", as GLib's printf
     text.extend_from_slice(match info.language_id.as_deref() {
@@ -1057,42 +1019,30 @@ pub unsafe extern "C" fn editor_modes_refresh_git(app: *mut AppData) {
     editor_modes_refresh_bars(app);
 }
 
-unsafe extern "C" fn on_tab_buffer_changed(_buffer: *mut gtk::GtkTextBuffer, user_data: *mut c_void) {
-    editor_modes_update_status(user_data.cast());
-}
-
-unsafe extern "C" fn on_tab_cursor_moved(_object: *mut c_void, _pspec: *mut c_void, user_data: *mut c_void) {
-    editor_modes_update_status(user_data.cast());
-}
-
 // ---------------------------------------------------------------------------
 // Tab Initialization & Mode Setup
 
 /// Ctrl+Click: go to the definition of the identifier clicked (all modes)
-unsafe extern "C" fn on_view_ctrl_click(gesture: *mut gtk::GtkGestureClick, n_press: c_int, x: f64, y: f64,
-                                        data: *mut c_void) {
-    let tab: *mut EditorTab = data.cast();
-    let mods = gtk::gtk_event_controller_get_current_event_state(gesture.cast());
-    if n_press != 1
-       || (mods & gdk::GDK_CONTROL_MASK) == 0
-       || (mods & (gdk::GDK_SHIFT_MASK | gdk::GDK_ALT_MASK)) != 0
-       || code_nav_is_code(tab) == FALSE
-    {
-        return;
+fn on_view_ctrl_click(tab: *mut EditorTab, gesture: &gtk4::GestureClick, n_press: c_int, x: f64, y: f64) {
+    // SAFETY: the tab outlives its view and the view's controllers
+    unsafe {
+        let mods = gesture.current_event_state();
+        if n_press != 1
+           || !mods.contains(gtk4::gdk::ModifierType::CONTROL_MASK)
+           || mods.intersects(gtk4::gdk::ModifierType::SHIFT_MASK | gtk4::gdk::ModifierType::ALT_MASK)
+           || code_nav_is_code(tab) == FALSE
+        {
+            return;
+        }
+        let (Some(view), Some(buffer)) = (tab_view(tab), tab_buffer(tab)) else { return };
+        let (bx, by) = view.window_to_buffer_coords(gtk4::TextWindowType::Widget, x as c_int, y as c_int);
+        let Some(it) = view.iter_at_location(bx, by) else { return };
+        // The text view must not start a selection
+        gesture.set_state(gtk4::EventSequenceState::Claimed);
+        buffer.place_cursor(&it);
+        view.grab_focus();
+        code_nav_goto_definition((*tab).app, tab, FALSE, Some(editor_mode_message));
     }
-    let view: *mut gtk::GtkTextView = (*tab).view.cast();
-    let (mut bx, mut by) = (0, 0);
-    gtk::gtk_text_view_window_to_buffer_coords(view, gtk::GTK_TEXT_WINDOW_WIDGET, x as c_int, y as c_int, &mut bx,
-                                               &mut by);
-    let mut it = iter();
-    if gtk::gtk_text_view_get_iter_at_location(view, &mut it, bx, by) == FALSE {
-        return;
-    }
-    // The text view must not start a selection
-    gtk::gtk_gesture_set_state(gesture.cast(), gtk::GTK_EVENT_SEQUENCE_CLAIMED);
-    gtk::gtk_text_buffer_place_cursor((*tab).buffer, &it);
-    gtk::gtk_widget_grab_focus((*tab).view);
-    code_nav_goto_definition((*tab).app, tab, FALSE, Some(editor_mode_message));
 }
 
 unsafe extern "C" fn can_auto_complete(tab: *mut EditorTab) -> Gboolean {
@@ -1119,7 +1069,9 @@ pub unsafe extern "C" fn editor_modes_init_tab(app: *mut AppData, tab: *mut Edit
     (*st).app = app;
     (*tab).mode_state = st.cast();
 
-    init_buffer_tags(tab);
+    if let Some(buffer) = tab_buffer(tab) {
+        init_buffer_tags(&buffer);
+    }
 
     notepad_build_ui(tab, st);
     emacs_build_ui(tab, st);
@@ -1134,18 +1086,27 @@ pub unsafe extern "C" fn editor_modes_init_tab(app: *mut AppData, tab: *mut Edit
         gtk::gtk_widget_set_visible((*tab).status_bar, FALSE);
     }
 
-    // Connect text buffer changes for live status update
-    let buffer: *mut c_void = (*tab).buffer.cast();
-    connect(buffer, c"changed", on_tab_buffer_changed as *const (), tab.cast(), 0);
-    connect(buffer, c"notify::cursor-position", on_tab_cursor_moved as *const (), tab.cast(), 0);
-    connect(buffer, c"modified-changed", on_tab_buffer_changed as *const (), tab.cast(), 0);
+    // Connect text buffer changes for live status update (disconnected when
+    // the tab is released: editor_view_release())
+    // SAFETY (the closures): the tab outlives these handlers
+    if let Some(buffer) = tab_buffer(tab) {
+        let update = move || unsafe { editor_modes_update_status(tab) };
+        let id = buffer.connect_changed(move |_| update());
+        tab_keep_handler(tab, &buffer, id);
+        let id = buffer.connect_notify_local(Some("cursor-position"), move |_, _| update());
+        tab_keep_handler(tab, &buffer, id);
+        let id = buffer.connect_modified_changed(move |_| update());
+        tab_keep_handler(tab, &buffer, id);
+    }
     orgmode_editor_init(tab);
 
-    let ctrl_click = gtk::gtk_gesture_click_new();
-    gtk::gtk_gesture_single_set_button(ctrl_click.cast(), gdk::GDK_BUTTON_PRIMARY as c_uint);
-    gtk::gtk_event_controller_set_propagation_phase(ctrl_click.cast(), gtk::GTK_PHASE_CAPTURE);
-    connect(ctrl_click.cast(), c"pressed", on_view_ctrl_click as *const (), tab.cast(), 0);
-    gtk::gtk_widget_add_controller((*tab).view, ctrl_click.cast());
+    let ctrl_click = gtk4::GestureClick::new();
+    ctrl_click.set_button(gtk4::gdk::BUTTON_PRIMARY);
+    ctrl_click.set_propagation_phase(gtk4::PropagationPhase::Capture);
+    ctrl_click.connect_pressed(move |g, n, x, y| on_view_ctrl_click(tab, g, n, x, y));
+    if let Some(view) = tab_view(tab) {
+        view.add_controller(ctrl_click);
+    }
     code_help_attach(app, tab, Some(editor_mode_message));
     code_complete_attach(app, tab, Some(can_auto_complete));
     editor_latex_attach(tab);
@@ -1228,19 +1189,18 @@ pub unsafe extern "C" fn editor_modes_apply_mode(app: *mut AppData, tab: *mut Ed
     }
 }
 
-/// A write of tab ends its last line with a break the file did not have
-unsafe fn fixes_final_break(tab: *mut EditorTab) -> bool {
-    !tab.is_null() && (*tab).mode == EDITOR_MODE_VIM && vim_fixeol_enabled(tab) != FALSE
-}
-
+/// The text written to tab's file (a Vim tab with 'fixeol' ends its last
+/// line with a break the file did not have), g_malloc'd
+///
 /// # Safety
 /// `tab` a tab.
 pub unsafe extern "C" fn editor_tab_file_text(tab: *mut EditorTab) -> *mut c_char {
-    let (mut start, mut end) = (iter(), iter());
-    gtk::gtk_text_buffer_get_bounds((*tab).buffer, &mut start, &mut end);
-    let lines = gtk::gtk_text_buffer_get_text((*tab).buffer, &start, &end, TRUE);
+    let lines = tab_buffer(tab).map(|b| {
+        let (start, end) = b.bounds();
+        crate::glib::strdup(b.text(&start, &end, true).as_bytes())
+    }).unwrap_or_else(|| crate::glib::strdup(b""));
     let mut fb: *const c_char = if (*tab).final_break.is_null() { c"".as_ptr() } else { (*tab).final_break };
-    if *fb == 0 && *lines != 0 && fixes_final_break(tab) {
+    if *fb == 0 && *lines != 0 && (*tab).mode == EDITOR_MODE_VIM && vim_fixeol_enabled(tab) != FALSE {
         // From now on the file ends with a break, for every view of it
         fb = text_encoding::line_break(crate::glib::cstr((*tab).line_ending)).as_ptr();
         (*tab).final_break = fb;
