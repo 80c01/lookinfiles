@@ -3,42 +3,37 @@
 //! around its centre while dragged; Shift keeps the angle to multiples of
 //! 15 degrees. The handle is a child of the page surface, on top of the
 //! blocks, turned with the shape; it follows it each frame while shown.
-//!
-//! Written on the C API of GTK, as the C was.
 
 use crate::canvas::canvas_geometry::{canvas_handle_angle, canvas_rotate_point};
-use crate::canvas::canvas_item::{canvas_item_of, canvas_item_place, canvas_item_rotatable};
-use crate::canvas::canvas_page_private::*;
+use crate::canvas::canvas_item::{canvas_item_find, canvas_item_place_of, canvas_item_rotatable};
 use crate::canvas::canvas_page::canvas_page_current_item;
+use crate::canvas::canvas_page_private::*;
 use crate::gettext::tr;
 use crate::glib::Gboolean;
 use crate::gtk_glue::adopt;
-use crate::theme::theme::theme_add_css;
-use gtk4::ffi as gtk;
-use gtk4::glib::ffi as gl;
-use gtk4::glib::gobject_ffi as gobject;
-use gtk4::graphene::ffi::graphene_point_t;
-use gtk4::gsk::ffi as gsk;
-use std::cell::Cell;
-use std::ffi::{c_uint, c_void};
+use crate::theme::theme::theme_add_css_str;
+use gtk4 as gtk;
+use gtk4::glib;
+use gtk4::glib::translate::from_glib_none;
+use gtk4::prelude::*;
+use std::cell::{Cell, RefCell};
 use std::ptr::null_mut;
-
-type Widget = gtk::GtkWidget;
+use std::rc::{Rc, Weak};
 
 const HANDLE_SIZE: i32 = 10; // the round handle
 const HANDLE_GAP: f64 = 18.0; // from the top of the shape to the handle centre
 const HANDLE_GRAB: f64 = 9.0; // the pointer this close to the centre grabs it
 
-#[repr(C)]
-pub struct CanvasRotateImpl {
+struct State {
     page: *mut CanvasPage,
-    handle: *mut Widget, // referenced; on the surface while shown
-    target: *mut Widget, // weak: the frame of the shape
-    tick: c_uint,
-    idle_hide: c_uint,
+    handle: gtk::Box,                  // on the surface while shown
+    target: glib::WeakRef<gtk::Widget>, // the frame of the shape
+    tick: RefCell<Option<gtk::TickCallbackId>>,
+    idle_hide: RefCell<Option<glib::SourceId>>,
 }
 
-type Rotate = CanvasRotateImpl;
+/// The rotate handle of a page (the page holds it as a CanvasRotate)
+pub struct CanvasRotateImpl(Rc<State>);
 
 thread_local! {
     static CSS_DONE: Cell<bool> = const { Cell::new(false) };
@@ -48,141 +43,150 @@ fn ensure_css() {
     if CSS_DONE.with(|d| d.replace(true)) {
         return;
     }
-    // SAFETY: a C string
+    theme_add_css_str(c".canvas-rotate { border-radius: 50%; border: 1px solid @focus_ring; background-color: @bg_view; }.canvas-rotate:hover { background-color: @focus_ring; }");
+}
+
+/// The shape the handle is for: rotatable, unlocked, selected alone
+fn wanted(st: &State) -> *mut CanvasItem {
+    let p = st.page;
+    // SAFETY: the page outlives its handle; its selection holds frames
     unsafe {
-        theme_add_css(c".canvas-rotate { border-radius: 50%; border: 1px solid @focus_ring; background-color: @bg_view; }.canvas-rotate:hover { background-color: @focus_ring; }".as_ptr());
+        if (*p).closed != 0 || (*p).dir.is_null() || (*p).tool != CANVAS_TOOL_SELECT {
+            return null_mut();
+        }
+        let it = canvas_page_current_item(p);
+        if canvas_item_rotatable(it) == 0 || (*it).locked != 0 {
+            return null_mut();
+        }
+        let sel = (*p).selection;
+        if (*sel).len > 1 || ((*sel).len == 1 && ptr_index::<gtk::ffi::GtkWidget>(sel, 0) != (*it).frame) {
+            return null_mut();
+        }
+        it
     }
 }
 
-/// The block that shows the handle: the current one, selected alone, not
-/// locked, with the Select tool
-unsafe fn wanted(r: *mut Rotate) -> *mut CanvasItem {
-    let p = (*r).page;
-    if (*p).closed != 0 || (*p).dir.is_null() || (*p).tool != CANVAS_TOOL_SELECT {
-        return null_mut();
-    }
-    let it = canvas_page_current_item(p);
-    if canvas_item_rotatable(it) == 0 || (*it).locked != 0 {
-        return null_mut();
-    }
-    let sel = (*p).selection;
-    if (*sel).len > 1 || ((*sel).len == 1 && ptr_index::<Widget>(sel, 0) != (*it).frame) {
-        return null_mut();
-    }
-    it
-}
-
-/// Centre of the handle of it on the page
-unsafe fn handle_point(it: *const CanvasItem) -> (f64, f64) {
-    let mut x = (*it).x as f64 + (*it).w as f64 / 2.0;
-    let mut y = (*it).y as f64 - HANDLE_GAP;
-    canvas_rotate_point((*it).x as f64 + (*it).w as f64 / 2.0, (*it).y as f64 + (*it).h as f64 / 2.0, (*it).angle,
-                        &mut x, &mut y);
+fn handle_point(it: &CanvasItem) -> (f64, f64) {
+    let mut x = it.x as f64 + it.w as f64 / 2.0;
+    let mut y = it.y as f64 - HANDLE_GAP;
+    canvas_rotate_point(it.x as f64 + it.w as f64 / 2.0, it.y as f64 + it.h as f64 / 2.0, it.angle, &mut x, &mut y);
     (x, y)
 }
 
-unsafe fn place(r: *mut Rotate, it: *const CanvasItem) {
-    let surface = (*(*r).page).surface;
-    if gtk::gtk_widget_get_parent((*r).handle) != surface {
-        gtk::gtk_fixed_put(surface.cast(), (*r).handle, 0.0, 0.0);
-    } else if !gtk::gtk_widget_get_next_sibling((*r).handle).is_null() {
-        gtk::gtk_widget_insert_before((*r).handle, surface, null_mut()); // above the blocks
+fn place(st: &State, it: &CanvasItem) {
+    // SAFETY: the page outlives its handle, its surface a GtkFixed
+    let surface: gtk::Widget = unsafe { from_glib_none((*st.page).surface) };
+    let Some(fixed) = surface.downcast_ref::<gtk::Fixed>() else {
+        return;
+    };
+    if st.handle.parent().as_ref() != Some(&surface) {
+        fixed.put(&st.handle, 0.0, 0.0);
+    } else if st.handle.next_sibling().is_some() {
+        st.handle.insert_before(&surface, None::<&gtk::Widget>); // above the blocks
     }
     let (x, y) = handle_point(it);
     let half = HANDLE_SIZE as f64 / 2.0;
-    let t = gsk::gsk_transform_translate(null_mut(), &graphene_point_t { x: (x - half) as f32, y: (y - half) as f32 });
-    gtk::gtk_fixed_set_child_transform(surface.cast(), (*r).handle, t);
-    gsk::gsk_transform_unref(t);
+    let t = gtk::gsk::Transform::new().translate(&gtk::graphene::Point::new((x - half) as f32, (y - half) as f32));
+    fixed.set_child_transform(&st.handle, Some(&t));
 }
 
-unsafe extern "C" fn on_idle_hide(data: *mut c_void) -> gl::gboolean {
-    let r = data as *mut Rotate;
-    (*r).idle_hide = 0;
-    canvas_rotate_update(r);
-    gl::G_SOURCE_REMOVE
-}
-
-/// Each frame while shown: the shape may move, turn, grow or be locked
-unsafe extern "C" fn on_tick(_widget: *mut Widget, _clock: *mut gtk4::gdk::ffi::GdkFrameClock, data: *mut c_void)
-                             -> gl::gboolean {
-    let r = data as *mut Rotate;
-    let it = wanted(r);
-    if it.is_null() || (*r).target.is_null() || (*it).frame != (*r).target {
-        // Not removed from the surface inside its own tick
-        (*r).tick = 0;
-        if (*r).idle_hide == 0 {
-            (*r).idle_hide = gl::g_idle_add(Some(on_idle_hide), r.cast());
-        }
-        return gl::G_SOURCE_REMOVE;
+fn hide(st: &State) {
+    st.target.set(None);
+    let tick = st.tick.borrow_mut().take();
+    if let Some(tick) = tick {
+        tick.remove();
     }
-    place(r, it);
-    gl::G_SOURCE_CONTINUE
-}
-
-unsafe fn clear_target(r: *mut Rotate) {
-    if !(*r).target.is_null() {
-        gobject::g_object_remove_weak_pointer((*r).target.cast(), std::ptr::addr_of_mut!((*r).target).cast());
-        (*r).target = null_mut();
+    if let Some(parent) = st.handle.parent().and_downcast::<gtk::Fixed>() {
+        parent.remove(&st.handle);
     }
 }
 
-/// Hide the handle (the blocks are about to be removed)
+fn update(st: &Rc<State>) {
+    // SAFETY: the item of a frame on the page
+    let Some(it) = (unsafe { wanted(st).as_ref() }) else {
+        hide(st);
+        return;
+    };
+    let frame = it.frame_widget();
+    if st.target.upgrade() != frame {
+        st.target.set(frame.as_ref());
+    }
+    place(st, it);
+    if st.tick.borrow().is_none() {
+        let weak: Weak<State> = Rc::downgrade(st);
+        let id = st.handle.add_tick_callback(move |_, _| {
+            let Some(st) = weak.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            // SAFETY: as above
+            let it = unsafe { wanted(&st).as_ref() };
+            let target = st.target.upgrade();
+            match it {
+                Some(it) if target.is_some() && it.frame_widget() == target => {
+                    place(&st, it);
+                    glib::ControlFlow::Continue
+                }
+                _ => {
+                    // (removed by returning Break)
+                    let _ = st.tick.borrow_mut().take();
+                    if st.idle_hide.borrow().is_none() {
+                        let weak = Rc::downgrade(&st);
+                        let id = glib::idle_add_local_once(move || {
+                            if let Some(st) = weak.upgrade() {
+                                let _ = st.idle_hide.borrow_mut().take();
+                                update(&st);
+                            }
+                        });
+                        *st.idle_hide.borrow_mut() = Some(id);
+                    }
+                    glib::ControlFlow::Break
+                }
+            }
+        });
+        *st.tick.borrow_mut() = Some(id);
+    }
+}
+
+/// # Safety
+/// `r` NULL or a handle of canvas_rotate_new().
+pub unsafe fn canvas_rotate_hide(r: *mut CanvasRotateImpl) {
+    if let Some(r) = r.as_ref() {
+        hide(&r.0);
+    }
+}
+
+/// The handle shown above the shape selected alone, else hidden
 ///
 /// # Safety
-/// `r` NULL or a handle.
-pub unsafe extern "C" fn canvas_rotate_hide(r: *mut Rotate) {
-    if r.is_null() {
-        return;
-    }
-    clear_target(r);
-    if (*r).tick != 0 {
-        gtk::gtk_widget_remove_tick_callback((*r).handle, (*r).tick);
-    }
-    (*r).tick = 0;
-    let parent = gtk::gtk_widget_get_parent((*r).handle);
-    if !parent.is_null() {
-        gtk::gtk_fixed_remove(parent.cast(), (*r).handle);
+/// `r` NULL or a handle of canvas_rotate_new().
+pub unsafe fn canvas_rotate_update(r: *mut CanvasRotateImpl) {
+    if let Some(r) = r.as_ref() {
+        update(&r.0);
     }
 }
 
-/// Show the handle over the current block if it can be turned, or hide it
+/// The shape whose handle is at (x, y), page coordinates; NULL when none
 ///
 /// # Safety
-/// `r` NULL or a handle.
-pub unsafe extern "C" fn canvas_rotate_update(r: *mut Rotate) {
-    if r.is_null() {
-        return;
-    }
-    let it = wanted(r);
-    if it.is_null() {
-        canvas_rotate_hide(r);
-        return;
-    }
-    // g_set_weak_pointer()
-    if (*r).target != (*it).frame {
-        clear_target(r);
-        (*r).target = (*it).frame;
-        gobject::g_object_add_weak_pointer((*r).target.cast(), std::ptr::addr_of_mut!((*r).target).cast());
-    }
-    place(r, it);
-    if (*r).tick == 0 {
-        (*r).tick = gtk::gtk_widget_add_tick_callback((*r).handle, Some(on_tick), r.cast(), None);
-    }
-}
-
-/// The block whose handle is at (x, y) on the page, NULL if none
-///
-/// # Safety
-/// `r` NULL or a handle.
-pub unsafe extern "C" fn canvas_rotate_handle_at(r: *mut Rotate, x: f64, y: f64) -> *mut CanvasItem {
-    if r.is_null() || (*r).target.is_null() || gtk::gtk_widget_get_parent((*r).handle).is_null() {
+/// `r` NULL or a handle of canvas_rotate_new().
+pub unsafe fn canvas_rotate_handle_at(r: *mut CanvasRotateImpl, x: f64, y: f64) -> *mut CanvasItem {
+    let Some(st) = r.as_ref().map(|r| &r.0) else {
+        return null_mut();
+    };
+    let Some(target) = st.target.upgrade() else {
+        return null_mut();
+    };
+    if st.handle.parent().is_none() {
         return null_mut();
     }
-    let it = canvas_item_of((*r).target);
-    if it.is_null() || it != wanted(r) {
+    let Some(it) = canvas_item_find(&target) else {
+        return null_mut();
+    };
+    let it: *mut CanvasItem = it;
+    if it != wanted(st) {
         return null_mut();
     }
-    let (hx, hy) = handle_point(it);
+    let (hx, hy) = handle_point(&*it);
     if (x - hx).hypot(y - hy) <= HANDLE_GRAB {
         it
     } else {
@@ -190,44 +194,43 @@ pub unsafe extern "C" fn canvas_rotate_handle_at(r: *mut Rotate, x: f64, y: f64)
     }
 }
 
-/// Turn it so its handle points at (x, y); snap: multiples of 15 degrees
+/// Turn it towards (x, y), page coordinates; snap: 15 degree steps
 ///
 /// # Safety
 /// `it` NULL or an item.
-pub unsafe extern "C" fn canvas_rotate_drag(it: *mut CanvasItem, x: f64, y: f64, snap: Gboolean) {
+pub unsafe fn canvas_rotate_drag(it: *mut CanvasItem, x: f64, y: f64, snap: Gboolean) {
     if canvas_item_rotatable(it) == 0 {
         return;
     }
-    (*it).angle =
-        canvas_handle_angle((*it).x as f64 + (*it).w as f64 / 2.0, (*it).y as f64 + (*it).h as f64 / 2.0, x, y, snap != 0);
-    canvas_item_place(it);
+    let it = &mut *it;
+    it.angle = canvas_handle_angle(it.x as f64 + it.w as f64 / 2.0, it.y as f64 + it.h as f64 / 2.0, x, y, snap != 0);
+    canvas_item_place_of(it);
 }
 
-/// # Safety
-/// `p` the page.
-pub unsafe extern "C" fn canvas_rotate_new(p: *mut CanvasPage) -> *mut Rotate {
+/// The handle of page p (free it with canvas_rotate_free())
+pub fn canvas_rotate_new(p: *mut CanvasPage) -> *mut CanvasRotateImpl {
     adopt();
     ensure_css();
-    let r = gl::g_malloc0(std::mem::size_of::<Rotate>()) as *mut Rotate;
-    (*r).page = p;
-    (*r).handle = gobject::g_object_ref_sink(gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 0).cast()).cast();
-    gtk::gtk_widget_add_css_class((*r).handle, c"canvas-rotate".as_ptr());
-    gtk::gtk_widget_set_size_request((*r).handle, HANDLE_SIZE, HANDLE_SIZE);
-    gtk::gtk_widget_set_cursor_from_name((*r).handle, c"grab".as_ptr());
-    gtk::gtk_widget_set_tooltip_text((*r).handle, tr("Drag to Rotate (Shift: 15° Steps)").as_ptr());
-    r
+    let handle = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    handle.add_css_class("canvas-rotate");
+    handle.set_size_request(HANDLE_SIZE, HANDLE_SIZE);
+    handle.set_cursor_from_name(Some("grab"));
+    handle.set_tooltip_text(Some(&tr("Drag to Rotate (Shift: 15° Steps)").to_string_lossy()));
+    let st = State { page: p, handle, target: glib::WeakRef::new(), tick: RefCell::new(None),
+                      idle_hide: RefCell::new(None) };
+    Box::into_raw(Box::new(CanvasRotateImpl(Rc::new(st))))
 }
 
 /// # Safety
-/// `r` NULL or a handle, not used after.
-pub unsafe extern "C" fn canvas_rotate_free(r: *mut Rotate) {
+/// NULL or a handle of canvas_rotate_new(), not used after.
+pub unsafe fn canvas_rotate_free(r: *mut CanvasRotateImpl) {
     if r.is_null() {
         return;
     }
-    if (*r).idle_hide != 0 {
-        gl::g_source_remove((*r).idle_hide);
+    let r = Box::from_raw(r);
+    let idle = r.0.idle_hide.borrow_mut().take();
+    if let Some(id) = idle {
+        id.remove();
     }
-    canvas_rotate_hide(r);
-    gobject::g_object_unref((*r).handle.cast());
-    gl::g_free(r.cast());
+    hide(&r.0);
 }
