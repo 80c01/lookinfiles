@@ -9,7 +9,6 @@ Build-Depends:
  cargo (>= 1.83),
  gettext,
  libgtk-4-dev (>= 4.12),
- libgit2-dev (>= 1.1),
  libvte-2.91-gtk4-dev,
  libgtksourceview-5-dev,
  libpoppler-glib-dev,

@@ -35,16 +35,6 @@ gzip -9 -n "${PKG_DIR}/usr/share/doc/lookinfiles/changelog.Debian"
 
 INSTALLED_SIZE=$(du -ks "${PKG_DIR}" | cut -f1)
 
-# The libgit2 package name carries its soname (libgit2-1.9, libgit2-1.5...):
-# take the one the binary was linked with. ldd prints /lib/... while dpkg
-# knows /usr/lib/... on merged-/usr systems, so resolve the path first.
-LIBGIT2_LINE=$(ldd "${ROOT_DIR}/lookinfiles" | awk '/libgit2/ {print $1, $3; exit}')
-LIBGIT2_SONAME=${LIBGIT2_LINE%% *}
-LIBGIT2_SO=$(readlink -f "${LIBGIT2_LINE##* }" || true)
-LIBGIT2_PKG=$(dpkg -S "${LIBGIT2_SO}" 2>/dev/null | head -n1 | cut -d: -f1 || true)
-# Fallback: libgit2.so.1.7 -> libgit2-1.7
-LIBGIT2_PKG=${LIBGIT2_PKG:-$(echo "${LIBGIT2_SONAME}" | sed 's/^libgit2\.so\./libgit2-/')}
-
 cat <<EOF > "${PKG_DIR}/DEBIAN/control"
 Package: lookinfiles
 Version: ${VERSION}-1
@@ -53,7 +43,7 @@ Priority: optional
 Architecture: ${ARCH}
 Installed-Size: ${INSTALLED_SIZE}
 Maintainer: 80c01 <noreply@github.com>
-Depends: libgtk-4-1 (>= 4.12.0), libglib2.0-0 (>= 2.74.0), libc6 (>= 2.34), ${LIBGIT2_PKG}
+Depends: libgtk-4-1 (>= 4.12.0), libglib2.0-0 (>= 2.74.0), libc6 (>= 2.34)
 Recommends: openssh-client, libvte-2.91-gtk4-0, libgtksourceview-5-0, libpoppler-glib8, libsqlite3-0, libarchive13, libzstd1, libwebp7, libwebpdemux2, libwebkitgtk-6.0-4, libgstreamer-plugins-base1.0-0, gstreamer1.0-plugins-base
 Description: Fast, keyboard-driven GTK 4 file explorer
  LookinFiles ("look in your files") is a keyboard-driven file explorer in C with

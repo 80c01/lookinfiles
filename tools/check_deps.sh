@@ -1,6 +1,6 @@
 #!/bin/sh
 # Lists the libraries LookinFiles builds with (see the README requirements):
-# GTK 4, libgit2 and Rust are required, the others enable optional features. Exits 1 when a
+# GTK 4 and Rust are required (libgit2 is built in), the others enable optional features. Exits 1 when a
 # required library is missing. Used by `make deps` and after each build.
 
 PKG_CONFIG=${PKG_CONFIG:-pkg-config}
@@ -25,7 +25,6 @@ check() {
 
 echo "Required:"
 check gtk4            4.12 "GTK 4"                  libgtk-4-dev            required
-check libgit2         1.1  "Git (libgit2)"          libgit2-dev             required
 # Rust: its minimum version is rust-version of rust/Cargo.toml (docs/rust.md)
 rust_min=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' rust/Cargo.toml 2>/dev/null)
 rust_ver=$(${RUSTC:-rustc} --version 2>/dev/null | cut -d' ' -f2)

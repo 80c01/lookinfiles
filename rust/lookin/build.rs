@@ -1,6 +1,6 @@
-//! The ported modules call GLib, GIO, GDK, Pango, cairo, gdk-pixbuf and
-//! libgit2: `cargo test` links them (the program and the C tests link them
-//! already).
+//! The ported modules call GLib, GIO, GDK, Pango, cairo and gdk-pixbuf:
+//! `cargo test` links them (the program and the C tests link them already).
+//! libgit2 comes built in with the git2 crate (vendored-libgit2).
 //!
 //! Tables defined by a C header stay defined there: they are generated
 //! from it into OUT_DIR (palette.h's PALETTE_ROLES).
@@ -171,7 +171,6 @@ fn main() {
     println!("cargo:rustc-link-lib=pangocairo-1.0");
     println!("cargo:rustc-link-lib=cairo");
     println!("cargo:rustc-link-lib=gdk_pixbuf-2.0");
-    println!("cargo:rustc-link-lib=git2");
     palette_roles();
     build_options();
 }

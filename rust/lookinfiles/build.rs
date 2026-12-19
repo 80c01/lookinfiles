@@ -1,6 +1,6 @@
 //! Links the program with the C modules not ported yet and their libraries.
 //! The Makefile sets LOOKIN_C_LIB_DIR (the folder of liblookin_c.a) and
-//! LOOKIN_LINK (the linker flags of pkg-config: GTK, libgit2...).
+//! LOOKIN_LINK (the linker flags of pkg-config: GTK, VTE...).
 
 use std::env;
 use std::path::Path;

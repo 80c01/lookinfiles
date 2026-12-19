@@ -26,7 +26,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential pkg-config libgtk-4-dev libgit2-dev \
+          sudo apt-get install -y build-essential pkg-config libgtk-4-dev \
             libvte-2.91-gtk4-dev libgtksourceview-5-dev libpoppler-glib-dev \
             libsqlite3-dev libarchive-dev libzstd-dev libwebp-dev libwebkitgtk-6.0-dev libgstreamer-plugins-base1.0-dev
 
@@ -50,7 +50,7 @@ jobs:
     steps:
       - name: Install build tools & dependencies
         run: |
-          pacman -Syu --noconfirm --needed base-devel git rust gtk4 libgit2 vte4 gtksourceview5 poppler-glib sqlite webkitgtk-6.0 libarchive zstd libwebp
+          pacman -Syu --noconfirm --needed base-devel git rust gtk4 vte4 gtksourceview5 poppler-glib sqlite webkitgtk-6.0 libarchive zstd libwebp
 
       - uses: actions/checkout@v7
         with:
@@ -91,7 +91,7 @@ jobs:
       - name: Install build tools & dependencies
         run: |
           dnf install -y gcc make rust cargo pkgconfig desktop-file-utils libappstream-glib rpmdevtools \
-            gtk4-devel libgit2-devel vte291-gtk4-devel gtksourceview5-devel poppler-glib-devel sqlite-devel \
+            gtk4-devel vte291-gtk4-devel gtksourceview5-devel poppler-glib-devel sqlite-devel \
             webkitgtk6.0-devel libarchive-devel libzstd-devel libwebp-devel gstreamer1-plugins-base-devel git
 
       - uses: actions/checkout@v7
@@ -127,7 +127,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential pkg-config libgtk-4-dev libgit2-dev \
+          sudo apt-get install -y build-essential pkg-config libgtk-4-dev \
             libvte-2.91-gtk4-dev libgtksourceview-5-dev libpoppler-glib-dev \
             libsqlite3-dev libarchive-dev libzstd-dev libwebp-dev libwebkitgtk-6.0-dev curl file appstream
           sudo apt-get install -y libfuse2t64 || sudo apt-get install -y libfuse2 || true
@@ -163,7 +163,6 @@ jobs:
             mingw-w64-ucrt-x86_64-rust
             mingw-w64-ucrt-x86_64-pkg-config
             mingw-w64-ucrt-x86_64-gtk4
-            mingw-w64-ucrt-x86_64-libgit2
             mingw-w64-ucrt-x86_64-gtksourceview5
             mingw-w64-ucrt-x86_64-poppler
             mingw-w64-ucrt-x86_64-sqlite3

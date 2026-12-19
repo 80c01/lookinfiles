@@ -2,6 +2,10 @@
 //! interface of its header in src/ (same names, same types), so the C modules
 //! that call it and its unit test in tests/ are unchanged.
 
+// The built-in libgit2 (vendored by libgit2-sys): linked even where only the
+// extern "C" blocks of git/ call it
+extern crate git2;
+
 pub mod capi;
 pub mod cmacros;
 pub mod gdk;
