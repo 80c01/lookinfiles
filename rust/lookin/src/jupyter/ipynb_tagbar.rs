@@ -7,7 +7,6 @@
 use crate::code::code_outline_tree::CodeOutlineEntry;
 use crate::gettext::tr_static;
 use crate::glib::Gboolean;
-use crate::jupyter::ipynb_doc::{ipynb_doc_cell_key, ipynb_doc_find_cell};
 use crate::jupyter::ipynb_outline::{ipynb_outline_headings, ipynb_outline_same};
 use crate::jupyter::ipynb_tab_private::*;
 use crate::widgets::focus_route::focus_route_panel_action;
@@ -77,7 +76,7 @@ unsafe extern "C" fn tagbar_free(data: *mut c_void) {
 unsafe fn on_scroll_idle(tb: Tb) {
     (*tb).scroll_source = None;
     let t = (*tb).tab;
-    let index = if !t.is_null() { ipynb_doc_find_cell((*t).doc.get().cast(), (*tb).scroll_key) } else { -1 };
+    let index = if !t.is_null() { (*t).doc.borrow().find_cell((*tb).scroll_key) } else { -1 };
     if index < 0 || index as c_uint >= n_views(t) {
         return;
     }
@@ -98,7 +97,7 @@ unsafe extern "C" fn go_to(data: *mut c_void, entry: *const CodeOutlineEntry) {
         return;
     }
     ipynb_tab_focus_cell(t, (*entry).line as c_uint);
-    (*tb).scroll_key = ipynb_doc_cell_key((*t).doc.get().cast(), (*entry).line as c_uint);
+    (*tb).scroll_key = (*t).doc.borrow().cell_key((*entry).line as c_uint);
     clear_source(&mut (*tb).scroll_source);
     // SAFETY: the source goes with the tagbar (tagbar_free())
     (*tb).scroll_source = Some(glib::idle_add_local(move || {

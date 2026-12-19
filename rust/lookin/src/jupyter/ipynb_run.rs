@@ -90,7 +90,7 @@ unsafe extern "C" fn on_timing_tick(data: *mut c_void) -> Gboolean {
     let mut any = false;
     let running: Vec<c_uint> = (*t).timings.borrow().iter().filter(|(_, v)| v.took < 0).map(|(k, _)| *k).collect();
     for key in running {
-        let index = ipynb_doc_find_cell(doc(t), key);
+        let index = (*t).doc.borrow().find_cell(key);
         if index >= 0 {
             ipynb_tab_refresh_time(t, index as c_uint);
         }
@@ -133,7 +133,7 @@ unsafe fn timing_stop(t: *mut IpynbTab, key: c_uint, status: *const c_char) {
 /// # Safety
 /// `t` is a notebook tab, `text` a string location.
 pub unsafe extern "C" fn ipynb_run_state(t: *mut IpynbTab, index: c_uint, text: *mut *mut c_char) -> IpynbRunState {
-    let key = ipynb_doc_cell_key(doc(t), index);
+    let key = (*t).doc.borrow().cell_key(index);
     let timing = timing_of(&*t, key);
     *text = null_mut();
     let Some(timing) = timing else {
@@ -226,7 +226,7 @@ unsafe extern "C" fn on_refresh_idle(data: *mut c_void) -> Gboolean {
     let t = data as *mut IpynbTab;
     (*t).refresh_source.set(0);
     for key in (*t).stale.take() {
-        let index = ipynb_doc_find_cell(doc(t), key);
+        let index = (*t).doc.borrow().find_cell(key);
         if index >= 0 {
             ipynb_tab_refresh_cell(t, index as c_uint);
         }
@@ -365,11 +365,11 @@ fn on_execute_input(key: c_uint, count: c_int, data: *mut c_void) {
     // SAFETY: data is the tab of the kernel (callbacks()), alive while it is
     unsafe {
         let t = data as *mut IpynbTab;
-        let index = ipynb_doc_find_cell(doc(t), key);
+        let index = (*t).doc.borrow().find_cell(key);
         if index < 0 {
             return;
         }
-        ipynb_doc_set_execution_count(doc(t), index as c_uint, count);
+        (*t).doc.borrow_mut().set_execution_count(index as c_uint, count);
         ipynb_tab_mark_changed(&*t);
         timing_start(t, key);
         queue_refresh(t, key);
@@ -378,16 +378,16 @@ fn on_execute_input(key: c_uint, count: c_int, data: *mut c_void) {
 
 /// Remove the outputs of a cell, keeping its execution count
 unsafe fn clear_outputs(t: *mut IpynbTab, index: c_uint) {
-    let count = ipynb_doc_cell_execution_count(doc(t), index);
-    ipynb_doc_clear_outputs(doc(t), index);
-    ipynb_doc_set_execution_count(doc(t), index, count);
+    let count = (*t).doc.borrow().execution_count(index);
+    (*t).doc.borrow_mut().clear_outputs(index);
+    (*t).doc.borrow_mut().set_execution_count(index, count);
 }
 
 fn on_output(key: c_uint, json: *const c_char, data: *mut c_void) {
     // SAFETY: data is the tab of the kernel (callbacks()), alive while it is
     unsafe {
         let t = data as *mut IpynbTab;
-        let index = ipynb_doc_find_cell(doc(t), key);
+        let index = (*t).doc.borrow().find_cell(key);
         if index < 0 {
             return; // deleted while it runs
         }
@@ -407,7 +407,7 @@ fn on_clear_output(key: c_uint, wait: Gboolean, data: *mut c_void) {
     // SAFETY: data is the tab of the kernel (callbacks()), alive while it is
     unsafe {
         let t = data as *mut IpynbTab;
-        let index = ipynb_doc_find_cell(doc(t), key);
+        let index = (*t).doc.borrow().find_cell(key);
         if index < 0 {
             return;
         }
@@ -962,21 +962,21 @@ unsafe extern "C" fn on_kernel_menu_show(_popover: *mut Widget, data: *mut c_voi
 /// # Safety
 /// `t` is a notebook tab.
 pub unsafe extern "C" fn ipynb_run_cell(t: *mut IpynbTab, index: c_uint) {
-    if index >= ipynb_doc_n_cells(doc(t)) {
+    if index >= ((*t).doc.borrow().n_cells() as c_uint) {
         return;
     }
-    if ipynb_doc_cell_type(doc(t), index) == IPYNB_CELL_MARKDOWN {
+    if (*t).doc.borrow().cell_type(index) == IPYNB_CELL_MARKDOWN {
         ipynb_tab_render_cell(t, index); // running a Markdown cell renders it
         return;
     }
-    if ipynb_doc_cell_type(doc(t), index) != IPYNB_CELL_CODE {
+    if (*t).doc.borrow().cell_type(index) != IPYNB_CELL_CODE {
         return;
     }
-    let key = ipynb_doc_cell_key(doc(t), index);
+    let key = (*t).doc.borrow().cell_key(index);
     if (*t).running.contains(key) || !ensure_kernel(t) {
         return;
     }
-    ipynb_doc_clear_outputs(doc(t), index);
+    (*t).doc.borrow_mut().clear_outputs(index);
     (*t).timings.borrow_mut().remove(&key); // until it starts
     (*t).running.add(key);
     ipynb_tab_refresh_cell(t, index);
@@ -1019,7 +1019,8 @@ pub unsafe extern "C" fn ipynb_run_advance(t: *mut IpynbTab) {
     // The next cell shown: past a folded section
     let next = ipynb_fold_step(t, last, 1);
     if next == last {
-        ipynb_tab_insert_cell(t, ipynb_doc_n_cells(doc(t)), IPYNB_CELL_CODE);
+        let n = (*t).doc.borrow().n_cells() as c_uint;
+        ipynb_tab_insert_cell(t, n, IPYNB_CELL_CODE);
     } else {
         ipynb_tab_focus_cell(t, next);
     }
@@ -1031,7 +1032,7 @@ pub unsafe extern "C" fn ipynb_run_advance(t: *mut IpynbTab) {
 /// `t` is a notebook tab.
 pub unsafe extern "C" fn ipynb_run_from(t: *mut IpynbTab, index: c_uint) {
     let mut i = index;
-    while i < ipynb_doc_n_cells(doc(t)) {
+    while i < ((*t).doc.borrow().n_cells() as c_uint) {
         ipynb_run_cell(t, i);
         i += 1;
     }

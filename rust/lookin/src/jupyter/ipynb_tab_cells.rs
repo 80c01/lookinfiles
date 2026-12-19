@@ -138,7 +138,7 @@ unsafe fn show_markdown(t: *mut IpynbTab, index: c_uint, render: bool) {
         return;
     }
     let mut render = render;
-    let key = ipynb_doc_cell_key(doc(t), index);
+    let key = (*t).doc.borrow().cell_key(index);
     let source = ipynb_doc_cell_markdown(doc(t), index);
     let valid = gl::g_utf8_make_valid(source, -1);
     gl::g_free(source.cast());
@@ -232,7 +232,7 @@ unsafe extern "C" fn on_rendered_key(ctrl: *mut gtk::GtkEventControllerKey, keyv
 /// # Safety
 /// `t` is a notebook tab.
 pub unsafe extern "C" fn ipynb_tab_insert_cell(t: *mut IpynbTab, at: c_uint, kind: c_int) {
-    let index = ipynb_doc_insert_cell(doc(t), at, kind);
+    let index = (*t).doc.borrow_mut().insert_cell(at, kind);
     ipynb_tab_mark_changed(&*t);
     ipynb_tab_queue_rebuild(t, index);
 }
@@ -497,8 +497,8 @@ unsafe fn fill_outputs(t: *mut IpynbTab, index: c_uint, bx: *mut Widget) {
 
 /// The In [n] prompt of the code cell at index: [*] while it runs or waits
 unsafe fn set_prompt(t: *mut IpynbTab, index: c_uint, label: *mut Widget) {
-    let count = ipynb_doc_cell_execution_count(doc(t), index);
-    let prompt = if (*t).running.contains(ipynb_doc_cell_key(doc(t), index)) {
+    let count = (*t).doc.borrow().execution_count(index);
+    let prompt = if (*t).running.contains((*t).doc.borrow().cell_key(index)) {
         gl::g_strdup(c"In [*]:".as_ptr())
     } else if count >= 0 {
         g_strdup_printf(c"In [%d]:".as_ptr(), count)
@@ -588,7 +588,7 @@ unsafe extern "C" fn queue_resize(view: *mut Widget) {
 }
 
 unsafe fn build_cell(t: *mut IpynbTab, index: c_uint) -> *mut Widget {
-    let kind = ipynb_doc_cell_type(doc(t), index);
+    let kind = (*t).doc.borrow().cell_type(index);
     let cell = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
     gtk::gtk_widget_add_css_class(cell, c"ipynb-cell".as_ptr());
 
@@ -694,7 +694,7 @@ unsafe fn build_cell(t: *mut IpynbTab, index: c_uint) -> *mut Widget {
         gtk::gtk_box_append(cell.cast(), gtk::gtk_widget_get_parent(rendered));
         set_data(view.cast(), CELL_RENDERED_KEY, rendered.cast());
         ipynb_fold_add_heading(t, index, view, head, cell);
-        if !(*t).editing.contains(ipynb_doc_cell_key(doc(t), index)) {
+        if !(*t).editing.contains((*t).doc.borrow().cell_key(index)) {
             show_markdown(t, index, true);
         }
     }
@@ -804,7 +804,7 @@ pub(crate) unsafe fn rebuild(t: *mut IpynbTab) {
     }
     (*t).views.clear();
     let mut i = 0;
-    while i < ipynb_doc_n_cells(doc(t)) {
+    while i < ((*t).doc.borrow().n_cells() as c_uint) {
         gtk::gtk_box_append((*t).cells_box.get().cast(), build_cell(t, i));
         i += 1;
     }

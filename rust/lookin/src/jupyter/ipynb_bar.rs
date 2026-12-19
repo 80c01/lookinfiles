@@ -6,7 +6,6 @@
 
 use crate::editor::editor::editor_open_text_file;
 use crate::gettext::tr;
-use crate::jupyter::ipynb_doc::ipynb_doc_clear_outputs;
 use crate::jupyter::ipynb_tab_private::*;
 use crate::jupyter::ipynb_tagbar::ipynb_tagbar_toggle;
 use crate::theme::icons::{icon_button, icon_button_content, icon_image};
@@ -22,7 +21,7 @@ struct Tab(*mut IpynbTab);
 fn on_clear_outputs(t: Tab) {
     // SAFETY: the tab is alive (Tab)
     unsafe {
-        if ipynb_doc_clear_outputs((*t.0).doc.get().cast(), u32::MAX) == 0 {
+        if !(*t.0).doc.borrow_mut().clear_outputs(u32::MAX) {
             return;
         }
         ipynb_tab_mark_changed(&*t.0);

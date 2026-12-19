@@ -10,7 +10,6 @@
 
 use crate::gettext::tr_static;
 use crate::glib::Gboolean;
-use crate::jupyter::ipynb_doc::ipynb_doc_cell_type;
 use crate::jupyter::ipynb_kernel::IpynbKernel;
 use crate::jupyter::ipynb_tab_private::*;
 use crate::theme::theme::theme_add_css;
@@ -423,7 +422,7 @@ unsafe fn focused_code_view(t: *mut IpynbTab) -> *mut Widget {
     let Some(index) = (0..n_views(t)).find(|&i| view_index(t, i) == focus) else {
         return null_mut();
     };
-    if ipynb_doc_cell_type((*t).doc.get().cast(), index) == IPYNB_CELL_CODE {
+    if (*t).doc.borrow().cell_type(index) == IPYNB_CELL_CODE {
         focus
     } else {
         null_mut()

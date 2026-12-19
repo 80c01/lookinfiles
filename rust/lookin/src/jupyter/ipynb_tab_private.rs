@@ -48,7 +48,7 @@ pub struct IpynbTab {
     pub views: Views,
     pub running: KeySet,
     pub editing: KeySet,
-    pub doc: Cell<*mut c_void>,
+    pub doc: DocCell,
     pub path: Str,
     pub name: Str,
     pub dir: Str,
@@ -113,7 +113,7 @@ impl IpynbTab {
             views: Views::default(),
             running: KeySet::default(),
             editing: KeySet::default(),
-            doc: Cell::new(null_mut()),
+            doc: DocCell::default(),
             path: Str::default(),
             name: Str::default(),
             dir: Str::default(),
@@ -273,6 +273,42 @@ impl IpynbTab {
     /// The tab for the handlers, which must not keep it alive
     pub fn weak(&self) -> std::rc::Weak<IpynbTab> {
         self.me.get().cloned().unwrap_or_default()
+    }
+}
+
+/// The notebook of the tab, owned by it
+#[derive(Default)]
+pub struct DocCell(std::cell::RefCell<Option<Box<crate::jupyter::ipynb_doc::IpynbDoc>>>);
+
+impl DocCell {
+    /// The notebook for the callers still on the C API of ipynb_doc (NULL
+    /// before it is set); not used while borrowed
+    pub fn get(&self) -> *mut c_void {
+        // SAFETY: only a pointer to the boxed notebook is made, no reference
+        unsafe { (*self.0.as_ptr()).as_deref_mut().map_or(null_mut(), |d| std::ptr::from_mut(d).cast()) }
+    }
+
+    /// Set to the notebook d (taken; NULL: none)
+    ///
+    /// # Safety
+    /// `d` is NULL or an IpynbDoc of ipynb_doc_parse() or ipynb_doc_new().
+    pub unsafe fn set(&self, d: *mut c_void) {
+        let doc = if d.is_null() { None } else { Some(Box::from_raw(d.cast())) };
+        drop(self.0.replace(doc));
+    }
+
+    pub fn put(&self, d: Box<crate::jupyter::ipynb_doc::IpynbDoc>) {
+        drop(self.0.replace(Some(d)));
+    }
+
+    /// The notebook, borrowed for reading (never across a call into GTK)
+    pub fn borrow(&self) -> std::cell::Ref<'_, crate::jupyter::ipynb_doc::IpynbDoc> {
+        std::cell::Ref::map(self.0.borrow(), |d| &**d.as_ref().expect("the tab has a notebook"))
+    }
+
+    /// The notebook, borrowed for a change (never across a call into GTK)
+    pub fn borrow_mut(&self) -> std::cell::RefMut<'_, crate::jupyter::ipynb_doc::IpynbDoc> {
+        std::cell::RefMut::map(self.0.borrow_mut(), |d| &mut **d.as_mut().expect("the tab has a notebook"))
     }
 }
 

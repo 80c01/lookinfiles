@@ -127,14 +127,14 @@ unsafe fn set_arrow(arrow: *mut Widget, folded: bool) {
 
 /// The level of each cell and which cells are hidden (n_cells of each)
 unsafe fn section_state(t: *mut IpynbTab) -> (Vec<c_uint>, Vec<Gboolean>) {
-    let n = ipynb_doc_n_cells(doc(t));
+    let n = (*t).doc.borrow().n_cells() as c_uint;
     let size = n.max(1) as usize;
     let mut levels = vec![0 as c_uint; size];
     let mut collapsed = vec![0 as Gboolean; size];
     let mut hidden = vec![0 as Gboolean; size];
     for i in 0..n {
         levels[i as usize] = ipynb_outline_cell_level((*t).doc.get().cast::<crate::jupyter::ipynb_doc::IpynbDoc>().as_ref(), i);
-        collapsed[i as usize] = ipynb_doc_cell_flag(doc(t), i, IPYNB_FLAG_HEADING_COLLAPSED);
+        collapsed[i as usize] = (*t).doc.borrow().cell_flag(i, IPYNB_FLAG_HEADING_COLLAPSED) as Gboolean;
     }
     let n = n as usize;
     ipynb_outline_hidden(&levels[..n], &collapsed[..n], &mut hidden[..n]);
@@ -147,7 +147,7 @@ unsafe fn section_state(t: *mut IpynbTab) -> (Vec<c_uint>, Vec<Gboolean>) {
 /// # Safety
 /// `t` is a notebook tab.
 pub unsafe extern "C" fn ipynb_fold_apply(t: *mut IpynbTab) {
-    let n = ipynb_doc_n_cells(doc(t));
+    let n = (*t).doc.borrow().n_cells() as c_uint;
     if n_views(t) != n {
         return; // being built
     }
@@ -161,7 +161,7 @@ pub unsafe extern "C" fn ipynb_fold_apply(t: *mut IpynbTab) {
             continue;
         }
         let level = levels[i as usize];
-        let folded = level > 0 && ipynb_doc_cell_flag(doc(t), i, IPYNB_FLAG_HEADING_COLLAPSED) != 0;
+        let folded = level > 0 && (*t).doc.borrow().cell_flag(i, IPYNB_FLAG_HEADING_COLLAPSED);
         gtk::gtk_widget_set_visible(arrow, (level > 0) as Gboolean);
         set_arrow(arrow, folded);
         gtk::gtk_widget_set_tooltip_text(arrow, if folded { tr_static("Unfold Section (Tab)") } else { tr_static("Fold Section (Tab)") });
@@ -179,7 +179,7 @@ unsafe fn cell_hidden(t: *mut IpynbTab, index: c_uint) -> bool {
 }
 
 unsafe fn set_collapsed(t: *mut IpynbTab, index: c_uint, on: bool) {
-    if ipynb_doc_set_cell_flag(doc(t), index, IPYNB_FLAG_HEADING_COLLAPSED, on as Gboolean) != 0 {
+    if (*t).doc.borrow_mut().set_cell_flag(index, IPYNB_FLAG_HEADING_COLLAPSED, on) {
         ipynb_tab_mark_changed(&*t);
     }
 }
@@ -192,7 +192,8 @@ pub unsafe extern "C" fn ipynb_fold_toggle_section(t: *mut IpynbTab, index: c_ui
     if ipynb_outline_cell_level((*t).doc.get().cast::<crate::jupyter::ipynb_doc::IpynbDoc>().as_ref(), index) == 0 {
         return;
     }
-    set_collapsed(t, index, ipynb_doc_cell_flag(doc(t), index, IPYNB_FLAG_HEADING_COLLAPSED) == 0);
+    let collapsed = (*t).doc.borrow().cell_flag(index, IPYNB_FLAG_HEADING_COLLAPSED);
+    set_collapsed(t, index, !collapsed);
     ipynb_fold_apply(t);
     // The current cell folded away: the heading takes the focus
     if cell_hidden(t, (*t).current.get()) {
@@ -205,7 +206,7 @@ pub unsafe extern "C" fn ipynb_fold_toggle_section(t: *mut IpynbTab, index: c_ui
 /// # Safety
 /// `t` is a notebook tab.
 pub unsafe extern "C" fn ipynb_fold_cycle_all(t: *mut IpynbTab) {
-    let n = ipynb_doc_n_cells(doc(t));
+    let n = (*t).doc.borrow().n_cells() as c_uint;
     let mut all = true;
     let mut any = false;
     for i in 0..n {
@@ -213,7 +214,7 @@ pub unsafe extern "C" fn ipynb_fold_cycle_all(t: *mut IpynbTab) {
             continue;
         }
         any = true;
-        if ipynb_doc_cell_flag(doc(t), i, IPYNB_FLAG_HEADING_COLLAPSED) == 0 {
+        if !(*t).doc.borrow().cell_flag(i, IPYNB_FLAG_HEADING_COLLAPSED) {
             all = false;
         }
     }
@@ -241,7 +242,7 @@ pub unsafe extern "C" fn ipynb_fold_cycle_all(t: *mut IpynbTab) {
 /// # Safety
 /// `t` is a notebook tab.
 pub unsafe extern "C" fn ipynb_fold_reveal(t: *mut IpynbTab, index: c_uint) -> Gboolean {
-    let n = ipynb_doc_n_cells(doc(t));
+    let n = (*t).doc.borrow().n_cells() as c_uint;
     if index >= n || !cell_hidden(t, index) {
         return 0;
     }
@@ -318,7 +319,7 @@ pub unsafe extern "C" fn ipynb_fold_refresh_source(t: *mut IpynbTab, index: c_ui
     if note.is_null() {
         return;
     }
-    let folded = ipynb_doc_cell_flag(doc(t), index, IPYNB_FLAG_SOURCE_HIDDEN) != 0;
+    let folded = (*t).doc.borrow().cell_flag(index, IPYNB_FLAG_SOURCE_HIDDEN);
     let arrow = data_widget(view, SRC_ARROW_KEY);
     set_arrow(arrow, folded);
     gtk::gtk_widget_set_tooltip_text(arrow, if folded { tr_static("Show Code") } else { tr_static("Hide Code") });
@@ -373,8 +374,8 @@ unsafe extern "C" fn on_source_clicked(button: *mut gtk::GtkButton, data: *mut c
     let index = fold_index(button.cast());
     let view = view_at(t, index);
     let note = data_widget(view, SRC_NOTE_KEY);
-    let folded = ipynb_doc_cell_flag(doc(t), index, IPYNB_FLAG_SOURCE_HIDDEN) != 0;
-    if ipynb_doc_set_cell_flag(doc(t), index, IPYNB_FLAG_SOURCE_HIDDEN, (!folded) as Gboolean) == 0 {
+    let folded = (*t).doc.borrow().cell_flag(index, IPYNB_FLAG_SOURCE_HIDDEN);
+    if !(*t).doc.borrow_mut().set_cell_flag(index, IPYNB_FLAG_SOURCE_HIDDEN, !folded) {
         return;
     }
     ipynb_tab_mark_changed(&*t);
@@ -442,7 +443,7 @@ pub unsafe extern "C" fn ipynb_fold_refresh_outputs(t: *mut IpynbTab, index: c_u
     let prompt = data_widget(view, OUT_PROMPT_KEY);
     let bx = data_widget(view, OUT_BOX_KEY);
     let note = data_widget(view, OUT_NOTE_KEY);
-    let folded = ipynb_doc_cell_flag(doc(t), index, IPYNB_FLAG_OUTPUTS_HIDDEN) != 0;
+    let folded = (*t).doc.borrow().cell_flag(index, IPYNB_FLAG_OUTPUTS_HIDDEN);
     gtk::gtk_widget_set_visible(area, (n_outputs > 0) as Gboolean);
     gtk::gtk_widget_set_visible(bx, (!folded) as Gboolean);
     gtk::gtk_widget_set_visible(note, folded as Gboolean);
@@ -453,7 +454,7 @@ pub unsafe extern "C" fn ipynb_fold_refresh_outputs(t: *mut IpynbTab, index: c_u
     }
     set_arrow(arrow, folded);
     gtk::gtk_widget_set_tooltip_text(head, if folded { tr_static("Show Outputs") } else { tr_static("Hide Outputs") });
-    let count = ipynb_doc_cell_execution_count(doc(t), index);
+    let count = (*t).doc.borrow().execution_count(index);
     let text = if count >= 0 { CString::new(format!("Out [{count}]:")).unwrap_or_default() } else { c"Out:".into() };
     gtk::gtk_label_set_text(prompt.cast(), text.as_ptr());
     if folded {
@@ -465,8 +466,8 @@ pub unsafe extern "C" fn ipynb_fold_refresh_outputs(t: *mut IpynbTab, index: c_u
 unsafe extern "C" fn on_outputs_clicked(button: *mut gtk::GtkButton, data: *mut c_void) {
     let t = data as *mut IpynbTab;
     let index = fold_index(button.cast());
-    let folded = ipynb_doc_cell_flag(doc(t), index, IPYNB_FLAG_OUTPUTS_HIDDEN) != 0;
-    if ipynb_doc_set_cell_flag(doc(t), index, IPYNB_FLAG_OUTPUTS_HIDDEN, (!folded) as Gboolean) == 0 {
+    let folded = (*t).doc.borrow().cell_flag(index, IPYNB_FLAG_OUTPUTS_HIDDEN);
+    if !(*t).doc.borrow_mut().set_cell_flag(index, IPYNB_FLAG_OUTPUTS_HIDDEN, !folded) {
         return;
     }
     ipynb_tab_mark_changed(&*t);

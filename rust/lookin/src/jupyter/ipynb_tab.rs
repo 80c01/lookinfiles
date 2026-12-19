@@ -166,7 +166,7 @@ pub unsafe extern "C" fn ipynb_tab_set_status(t: *mut IpynbTab, text: *const c_c
 /// # Safety
 /// `t` is a notebook tab.
 pub unsafe extern "C" fn ipynb_tab_update_info(t: *mut IpynbTab) {
-    let n = ipynb_doc_n_cells(doc(t));
+    let n = (*t).doc.borrow().n_cells() as c_uint;
     let selected = ipynb_select_count(t);
     let mut cells = g_strdup_printf(ntr("%u cell", "%u cells", n as u64).as_ptr(), n);
     if selected > 1 {
@@ -347,7 +347,6 @@ pub(crate) unsafe fn tab_free(t: *mut IpynbTab) {
     stop_keeping_scroll(t);
     ipynb_select_drop_deleted(t);
     gl::g_ptr_array_unref((*t).deleted.get().cast());
-    ipynb_doc_free(doc(t));
 }
 
 unsafe fn tab_label_new(t: *mut IpynbTab) -> *mut Widget {

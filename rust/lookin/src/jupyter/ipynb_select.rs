@@ -43,7 +43,7 @@ unsafe fn selected_run(t: *mut IpynbTab) -> Option<(c_uint, c_uint)> {
     if (*t).anchor.get() == 0 {
         return None;
     }
-    let anchor = ipynb_doc_find_cell(doc(t), (*t).anchor.get());
+    let anchor = (*t).doc.borrow().find_cell((*t).anchor.get());
     if anchor < 0 {
         (*t).anchor.set(0);
         return None;
@@ -140,7 +140,7 @@ pub unsafe extern "C" fn ipynb_select_extend_to(t: *mut IpynbTab, index: c_uint)
         return;
     }
     if (*t).anchor.get() == 0 {
-        (*t).anchor.set(ipynb_doc_cell_key(doc(t), (*t).current.get()));
+        (*t).anchor.set((*t).doc.borrow().cell_key((*t).current.get()));
     }
     (*t).extending.set(1);
     ipynb_tab_focus_cell(t, index);
@@ -193,16 +193,16 @@ pub unsafe extern "C" fn ipynb_select_add_head(t: *mut IpynbTab, index: c_uint, 
 /// # Safety
 /// `t` is a notebook tab.
 pub unsafe extern "C" fn ipynb_select_move(t: *mut IpynbTab, index: c_uint, by: c_int) {
-    let n = ipynb_doc_n_cells(doc(t));
+    let n = (*t).doc.borrow().n_cells() as c_uint;
     let (first, last) = range(t, index);
     if last >= n || (by < 0 && first == 0) || (by > 0 && last.wrapping_add(1) >= n) {
         return;
     }
     // The cell next to the run goes to its other side
     if by < 0 {
-        ipynb_doc_move_cell(doc(t), first - 1, last);
+        (*t).doc.borrow_mut().move_cell(first - 1, last);
     } else {
-        ipynb_doc_move_cell(doc(t), last + 1, first);
+        (*t).doc.borrow_mut().move_cell(last + 1, first);
     }
     ipynb_tab_mark_changed(&*t);
     let focus = if first < last { (*t).current.get() } else { index }; // the run kept as it is
@@ -227,7 +227,7 @@ pub unsafe extern "C" fn ipynb_select_drop_deleted(t: *mut IpynbTab) {
 /// `t` is a notebook tab.
 pub unsafe extern "C" fn ipynb_select_delete(t: *mut IpynbTab, index: c_uint) {
     let (first, last) = range(t, index);
-    if last >= ipynb_doc_n_cells(doc(t)) {
+    if last >= ((*t).doc.borrow().n_cells() as c_uint) {
         return;
     }
     ipynb_select_drop_deleted(t);
@@ -242,11 +242,11 @@ pub unsafe extern "C" fn ipynb_select_delete(t: *mut IpynbTab, index: c_uint) {
     (*t).anchor.set(0);
     gtk::gtk_widget_set_visible((*t).undo_button.get(), 1);
     // A notebook keeps one cell to type in
-    if ipynb_doc_n_cells(doc(t)) == 0 {
-        ipynb_doc_insert_cell(doc(t), 0, IPYNB_CELL_CODE);
+    if ((*t).doc.borrow().n_cells() as c_uint) == 0 {
+        (*t).doc.borrow_mut().insert_cell(0, IPYNB_CELL_CODE);
     }
     ipynb_tab_mark_changed(&*t);
-    let n = ipynb_doc_n_cells(doc(t));
+    let n = (*t).doc.borrow().n_cells() as c_uint;
     ipynb_tab_queue_rebuild(t, if first > 0 && first >= n { first - 1 } else { first });
 }
 
@@ -262,10 +262,10 @@ pub unsafe extern "C" fn ipynb_select_undo_delete(t: *mut IpynbTab) {
     let mut at = (*t).deleted_at.get();
     if (*t).deleted_merged.get() != 0 {
         // The merged cell gives way to the cells it was made of
-        let merged = ipynb_doc_find_cell(doc(t), (*t).deleted_merged.get());
+        let merged = (*t).doc.borrow().find_cell((*t).deleted_merged.get());
         if merged >= 0 {
             at = merged as c_uint;
-            ipynb_doc_remove_cell(doc(t), at);
+            (*t).doc.borrow_mut().remove_cell(at);
         }
         (*t).deleted_merged.set(0);
     }
@@ -290,11 +290,11 @@ pub unsafe extern "C" fn ipynb_select_set_type(t: *mut IpynbTab, index: c_uint, 
     let (first, last) = range(t, index);
     let mut changed = false;
     let mut i = first;
-    while i <= last && i < ipynb_doc_n_cells(doc(t)) {
-        if ipynb_doc_cell_type(doc(t), i) != kind {
-            ipynb_doc_set_type(doc(t), i, kind);
+    while i <= last && i < ((*t).doc.borrow().n_cells() as c_uint) {
+        if (*t).doc.borrow().cell_type(i) != kind {
+            (*t).doc.borrow_mut().set_type(i, kind);
             // Made Markdown: still edited until run
-            (*t).editing.add(ipynb_doc_cell_key(doc(t), i));
+            (*t).editing.add((*t).doc.borrow().cell_key(i));
             changed = true;
         }
         i += 1;
@@ -329,7 +329,7 @@ unsafe fn status_count(t: *mut IpynbTab, one: &str, more: &str, n: c_uint) {
 /// `t` is a notebook tab.
 pub unsafe extern "C" fn ipynb_select_copy(t: *mut IpynbTab, index: c_uint) {
     let (first, last) = range(t, index);
-    if last >= ipynb_doc_n_cells(doc(t)) {
+    if last >= ((*t).doc.borrow().n_cells() as c_uint) {
         return;
     }
     if CLIPBOARD.get().is_null() {
@@ -363,12 +363,12 @@ pub unsafe extern "C" fn ipynb_select_paste(t: *mut IpynbTab, index: c_uint) {
         return;
     }
     let (_, last) = range(t, index);
-    let at = last.wrapping_add(1).min(ipynb_doc_n_cells(doc(t)));
+    let at = last.wrapping_add(1).min((*t).doc.borrow().n_cells() as c_uint);
     for i in 0..(*clipboard).len {
         ipynb_doc_paste_cell(doc(t), at.wrapping_add(i), *(*clipboard).pdata.add(i as usize) as *const IpynbCell);
     }
     // The pasted cells selected, the focus on the last
-    (*t).anchor.set(ipynb_doc_cell_key(doc(t), at));
+    (*t).anchor.set((*t).doc.borrow().cell_key(at));
     ipynb_tab_mark_changed(&*t);
     ipynb_tab_queue_rebuild(t, at.wrapping_add((*clipboard).len).wrapping_sub(1));
 }
@@ -383,7 +383,7 @@ pub unsafe extern "C" fn ipynb_select_merge(t: *mut IpynbTab, index: c_uint) {
     if first == last {
         last = first.wrapping_add(1); // a cell alone: with the next one
     }
-    if last >= ipynb_doc_n_cells(doc(t)) {
+    if last >= ((*t).doc.borrow().n_cells() as c_uint) {
         ipynb_tab_set_status(t, tr_static("No cell below to merge with"), 0);
         return;
     }
@@ -393,8 +393,8 @@ pub unsafe extern "C" fn ipynb_select_merge(t: *mut IpynbTab, index: c_uint) {
         gl::g_ptr_array_add(deleted(t), ipynb_doc_copy_cell(doc(t), i).cast());
     }
     (*t).deleted_at.set(first);
-    (*t).deleted_merged.set(ipynb_doc_cell_key(doc(t), first));
-    ipynb_doc_merge_cells(doc(t), first, last);
+    (*t).deleted_merged.set((*t).doc.borrow().cell_key(first));
+    (*t).doc.borrow_mut().merge_cells(first, last);
     gtk::gtk_widget_set_visible((*t).undo_button.get(), 1);
     (*t).anchor.set(0);
     status_count(t, "%u cell merged", "%u cells merged", last - first + 1);
