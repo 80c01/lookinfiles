@@ -4,8 +4,6 @@
 //! open a terminal in a folder; on an empty area, new file / folder and
 //! undo. Same labels and keys as the toolbar tooltips and the README
 //! tables. Also the mouse's back / forward buttons (folder history).
-//!
-//! Written on the C API of GTK, as the C was.
 
 use crate::preview::browser::{browser_available, browser_open};
 use crate::search::deep_search_tab::deep_search_tab_show;
@@ -32,14 +30,18 @@ use crate::explorer::file_moves::file_moves_can_undo;
 use crate::explorer::tree_nav::select_row;
 use crate::git::git_state::git_state_covers;
 use crate::git::git_tab::git_tab_show_history;
-use crate::gettext::tr_static;
-use crate::glib::{Gboolean, FALSE};
+use crate::gettext::{tr, tr_static};
+use crate::glib::FALSE;
 use crate::widgets::panels::app_nav_style;
 use gtk4::ffi as gtk;
 use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+use gtk4::glib;
+use gtk4::glib::translate::from_glib_none;
+use gtk4::prelude::*;
+use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
+use std::rc::Rc;
 use std::ptr::{null, null_mut};
 
 use crate::core::app_types::SIDEBAR_VIEW_FILES;
@@ -49,7 +51,6 @@ use crate::explorer::nav_keys::{NAV_STYLE_EMACS, NAV_STYLE_VIM};
 const GDK_BUTTON_SECONDARY: c_uint = gtk4::gdk::ffi::GDK_BUTTON_SECONDARY as c_uint;
 
 #[derive(Clone, Copy, PartialEq)]
-#[repr(C)]
 enum Action {
     Open,
     OpenSide,
@@ -71,25 +72,6 @@ enum Action {
     CompareWith,
     CompareHead,
     GitHistory,
-}
-
-const ACTIONS: [Action; 20] = [
-    Action::Open, Action::OpenSide, Action::OpenDefaultApp, Action::OpenBrowser, Action::Rename, Action::Trash,
-    Action::CopyName, Action::CopyRelative, Action::CopyPath, Action::Bookmark, Action::Terminal, Action::DiskUsage,
-    Action::DeepSearch, Action::NewFile, Action::NewFolder, Action::Undo, Action::CompareSelect, Action::CompareWith,
-    Action::CompareHead, Action::GitHistory,
-];
-
-struct Run {
-    app: *mut AppData,
-    action: Action,
-    /// the entry the menu was opened on (or the folder shown)
-    path: *mut c_char,
-}
-
-unsafe fn connect(object: *mut c_void, signal: &CStr, handler: *const (), data: *mut c_void) {
-    let handler = std::mem::transmute::<*const (), unsafe extern "C" fn()>(handler);
-    gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(handler), data, None, 0);
 }
 
 unsafe extern "C" fn on_launch_done(source: *mut gobject::GObject, res: *mut gio::GAsyncResult, data: *mut c_void) {
@@ -134,108 +116,108 @@ unsafe fn open_browser(app: *mut AppData, path: *const c_char) {
     gffi::g_free(uri.cast());
 }
 
-unsafe extern "C" fn run_action(data: *mut c_void) -> Gboolean {
-    let r = Box::from_raw(data.cast::<Run>());
-    let (app, path) = (r.app, r.path);
-    match r.action {
-        Action::Open => activate_selected_entry(app),
-        Action::OpenSide => open_side(app, path),
-        Action::OpenDefaultApp => open_default_app(app, path),
-        Action::OpenBrowser => open_browser(app, path),
-        Action::Rename => rename_selected_in_tree(app),
-        Action::Trash => trash_selected_in_tree(app),
-        Action::CopyName => path_copy(app, path, PATH_COPY_NAME),
-        Action::CopyRelative => path_copy(app, path, PATH_COPY_RELATIVE),
-        Action::CopyPath => path_copy(app, path, PATH_COPY_ABSOLUTE),
-        Action::Bookmark => bookmarks_add_from_context(app),
-        Action::Terminal => terminal_open(app, false, crate::glib::cstr(path)),
-        Action::DiskUsage => disk_usage_tab_show(app, path),
-        Action::DeepSearch => deep_search_tab_show(app, path),
-        Action::NewFile => create_new_file_in_tree(app),
-        Action::NewFolder => create_new_folder_in_tree(app),
-        Action::Undo => undo_last_file_move(app),
-        Action::CompareSelect => diff_tab_select_for_compare(app, path),
-        Action::CompareWith => {
-            let sel = diff_tab_selected_for_compare(app);
-            if !sel.is_null() {
-                diff_tab_open_files(app, sel, path);
+/// Run a menu action on path (after the popover is gone: actions may open
+/// modal dialogs)
+fn run_action(app: *mut AppData, action: Action, path: &CStr) {
+    let path = path.as_ptr();
+    // SAFETY: the application's data (step 6), alive while its window is; a
+    // C string
+    unsafe {
+        match action {
+            Action::Open => activate_selected_entry(app),
+            Action::OpenSide => open_side(app, path),
+            Action::OpenDefaultApp => open_default_app(app, path),
+            Action::OpenBrowser => open_browser(app, path),
+            Action::Rename => rename_selected_in_tree(app),
+            Action::Trash => trash_selected_in_tree(app),
+            Action::CopyName => path_copy(app, path, PATH_COPY_NAME),
+            Action::CopyRelative => path_copy(app, path, PATH_COPY_RELATIVE),
+            Action::CopyPath => path_copy(app, path, PATH_COPY_ABSOLUTE),
+            Action::Bookmark => bookmarks_add_from_context(app),
+            Action::Terminal => terminal_open(app, false, crate::glib::cstr(path)),
+            Action::DiskUsage => disk_usage_tab_show(app, path),
+            Action::DeepSearch => deep_search_tab_show(app, path),
+            Action::NewFile => create_new_file_in_tree(app),
+            Action::NewFolder => create_new_folder_in_tree(app),
+            Action::Undo => undo_last_file_move(app),
+            Action::CompareSelect => diff_tab_select_for_compare(app, path),
+            Action::CompareWith => {
+                let sel = diff_tab_selected_for_compare(app);
+                if !sel.is_null() {
+                    diff_tab_open_files(app, sel, path);
+                }
             }
+            Action::CompareHead => diff_tab_open_head(app, path, null()),
+            Action::GitHistory => git_tab_show_history(app, path),
         }
-        Action::CompareHead => diff_tab_open_head(app, path, null()),
-        Action::GitHistory => git_tab_show_history(app, path),
     }
-    gffi::g_free(path.cast());
-    FALSE // G_SOURCE_REMOVE
 }
 
-unsafe extern "C" fn on_item_clicked(btn: *mut gtk::GtkButton, data: *mut c_void) {
-    let popover = data.cast::<gtk::GtkWidget>();
-    let index = gobject::g_object_get_data(btn.cast(), c"action".as_ptr()) as usize;
-    let r = Box::new(Run {
-        app: gobject::g_object_get_data(btn.cast(), c"app".as_ptr()).cast(),
-        action: ACTIONS[index.min(ACTIONS.len() - 1)],
-        path: gffi::g_strdup(gobject::g_object_get_data(popover.cast(), c"path".as_ptr()).cast()),
-    });
-    gtk::gtk_popover_popdown(popover.cast());
-    // Run after the popover is gone: actions may open modal dialogs
-    gffi::g_idle_add(Some(run_action), Box::into_raw(r).cast());
+/// The menu being filled: its box, its popover, the application and the
+/// path it was opened on (an entry, or the folder shown)
+struct Menu {
+    bx: gtk4::Box,
+    popover: gtk4::Popover,
+    app: *mut AppData,
+    path: Rc<CString>,
 }
 
-unsafe fn menu_item(bx: *mut gtk::GtkWidget, popover: *mut gtk::GtkWidget, app: *mut AppData, text: *const c_char,
-                    hint: *const c_char, action: Action) {
-    let btn = gtk::gtk_button_new();
-    gtk::gtk_button_set_has_frame(btn.cast(), FALSE);
-    let row = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 24);
-    let label = gtk::gtk_label_new(text);
-    gtk::gtk_label_set_xalign(label.cast(), 0.0);
-    gtk::gtk_widget_set_hexpand(label, gffi::GTRUE);
-    gtk::gtk_box_append(row.cast(), label);
-    if !hint.is_null() {
-        let key = gtk::gtk_label_new(hint);
-        gtk::gtk_widget_add_css_class(key, c"dim-label".as_ptr());
-        gtk::gtk_box_append(row.cast(), key);
+fn tr_text(msgid: &str) -> String {
+    tr(msgid).to_string_lossy().into_owned()
+}
+
+fn menu_item(m: &Menu, text: &str, hint: Option<&str>, action: Action) {
+    let btn = gtk4::Button::new();
+    btn.set_has_frame(false);
+    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 24);
+    let label = gtk4::Label::new(Some(text));
+    label.set_xalign(0.0);
+    label.set_hexpand(true);
+    row.append(&label);
+    if let Some(hint) = hint {
+        let key = gtk4::Label::new(Some(hint));
+        key.add_css_class("dim-label");
+        row.append(&key);
     }
-    gtk::gtk_button_set_child(btn.cast(), row);
-    gobject::g_object_set_data(btn.cast(), c"app".as_ptr(), app.cast());
-    let index = ACTIONS.iter().position(|&a| a == action).unwrap_or(0);
-    gobject::g_object_set_data(btn.cast(), c"action".as_ptr(), index as *mut c_void);
-    connect(btn.cast(), c"clicked", on_item_clicked as *const (), popover.cast());
-    gtk::gtk_box_append(bx.cast(), btn);
+    btn.set_child(Some(&row));
+    let (app, path) = (m.app, m.path.clone());
+    btn.connect_clicked(glib::clone!(
+        #[weak(rename_to = popover)]
+        m.popover,
+        move |_| {
+            let path = (*path).clone();
+            popover.popdown();
+            glib::idle_add_local_once(move || run_action(app, action, &path));
+        }
+    ));
+    m.bx.append(&btn);
 }
 
-unsafe fn menu_separator(bx: *mut gtk::GtkWidget) {
-    let sep = gtk::gtk_separator_new(gtk::GTK_ORIENTATION_HORIZONTAL);
-    gtk::gtk_widget_set_margin_top(sep, 3);
-    gtk::gtk_widget_set_margin_bottom(sep, 3);
-    gtk::gtk_box_append(bx.cast(), sep);
-}
-
-unsafe extern "C" fn unparent_idle(data: *mut c_void) -> Gboolean {
-    gtk::gtk_widget_unparent(data.cast());
-    gobject::g_object_unref(data.cast());
-    FALSE // G_SOURCE_REMOVE
-}
-
-unsafe extern "C" fn on_popover_closed(popover: *mut gtk::GtkPopover, _data: *mut c_void) {
-    gffi::g_idle_add(Some(unparent_idle), gobject::g_object_ref(popover.cast()).cast());
+fn menu_separator(m: &Menu) {
+    let sep = gtk4::Separator::new(gtk4::Orientation::Horizontal);
+    sep.set_margin_top(3);
+    sep.set_margin_bottom(3);
+    m.bx.append(&sep);
 }
 
 /// Key of "open in the side panel" in the global mode (Vim t, Emacs C-o)
-unsafe fn side_panel_key(app: *mut AppData) -> *const c_char {
-    match app_nav_style(app) {
-        NAV_STYLE_VIM => c"t".as_ptr(),
-        NAV_STYLE_EMACS => c"C-o".as_ptr(),
-        _ => null(),
+fn side_panel_key(app: *mut AppData) -> Option<&'static str> {
+    // SAFETY: the application's data (step 6)
+    match unsafe { app_nav_style(app) } {
+        NAV_STYLE_VIM => Some("t"),
+        NAV_STYLE_EMACS => Some("C-o"),
+        _ => None,
     }
 }
 
 /// Copy Name, Copy Git Relative Path (in a git repository) and Copy Path
-unsafe fn copy_items(bx: *mut gtk::GtkWidget, popover: *mut gtk::GtkWidget, app: *mut AppData, path: *const c_char) {
-    menu_item(bx, popover, app, tr_static("Copy Name"), null(), Action::CopyName);
-    if path_copy_has_relative(path) != FALSE {
-        menu_item(bx, popover, app, tr_static("Copy Git Relative Path"), null(), Action::CopyRelative);
+fn copy_items(m: &Menu, path: &CStr) {
+    menu_item(m, &tr_text("Copy Name"), None, Action::CopyName);
+    // SAFETY: a C string
+    if unsafe { path_copy_has_relative(path.as_ptr()) } != FALSE {
+        menu_item(m, &tr_text("Copy Git Relative Path"), None, Action::CopyRelative);
     }
-    menu_item(bx, popover, app, tr_static("Copy Path"), null(), Action::CopyPath);
+    menu_item(m, &tr_text("Copy Path"), None, Action::CopyPath);
 }
 
 /// path is in the repository of a remote machine's folder shown (its root
@@ -253,128 +235,133 @@ unsafe fn kind_of(app: *mut AppData, row: *mut ExplorerRow) -> c_int {
     }
 }
 
-unsafe fn fill_entry_menu(bx: *mut gtk::GtkWidget, popover: *mut gtk::GtkWidget, app: *mut AppData, row: *mut ExplorerRow) {
+/// # Safety
+/// `row` a row of the files view.
+unsafe fn fill_entry_menu(m: &Menu, row: *mut ExplorerRow) {
+    let app = m.app;
     let is_dir = explorer_row_is(row, c"dir".as_ptr()) != FALSE;
     let kind = if is_dir { FILE_KIND_BINARY } else { kind_of(app, row) };
     let text = file_kind_is_text(kind);
     // e opens text files in the editor only: not shown for media or binaries
-    menu_item(bx, popover, app, tr_static("Open"), if !is_dir && text { c"Enter / e" } else { c"Enter" }.as_ptr(),
-              Action::Open);
+    menu_item(m, &tr_text("Open"), Some(if !is_dir && text { "Enter / e" } else { "Enter" }), Action::Open);
     if !is_dir {
         if text {
-            menu_item(bx, popover, app, tr_static("Open in Side Panel"), side_panel_key(app), Action::OpenSide);
+            menu_item(m, &tr_text("Open in Side Panel"), side_panel_key(app), Action::OpenSide);
         } else {
-            menu_item(bx, popover, app, tr_static("Open With Default App"), null(), Action::OpenDefaultApp);
+            menu_item(m, &tr_text("Open With Default App"), None, Action::OpenDefaultApp);
         }
         if browser_available() != FALSE && is_html_file(crate::glib::cstr((*row).name).unwrap_or_default()) {
-            menu_item(bx, popover, app, tr_static("Open in Browser Tab"), null(), Action::OpenBrowser);
+            menu_item(m, &tr_text("Open in Browser Tab"), None, Action::OpenBrowser);
         }
     } else {
-        menu_item(bx, popover, app, tr_static("Open Terminal Here"), null(), Action::Terminal);
-        menu_item(bx, popover, app, tr_static("Disk Usage"), c"Shift+S".as_ptr(), Action::DiskUsage);
-        menu_item(bx, popover, app, tr_static("Search Here"), c"Shift+F".as_ptr(), Action::DeepSearch);
+        menu_item(m, &tr_text("Open Terminal Here"), None, Action::Terminal);
+        menu_item(m, &tr_text("Disk Usage"), Some("Shift+S"), Action::DiskUsage);
+        menu_item(m, &tr_text("Search Here"), Some("Shift+F"), Action::DeepSearch);
     }
-    menu_separator(bx);
-    menu_item(bx, popover, app, tr_static("Rename…"), c"F2".as_ptr(), Action::Rename);
-    menu_item(bx, popover, app, tr_static("Move to Trash…"), c"Delete".as_ptr(), Action::Trash);
-    menu_separator(bx);
-    copy_items(bx, popover, app, (*row).path);
+    menu_separator(m);
+    menu_item(m, &tr_text("Rename…"), Some("F2"), Action::Rename);
+    menu_item(m, &tr_text("Move to Trash…"), Some("Delete"), Action::Trash);
+    menu_separator(m);
+    copy_items(m, CStr::from_ptr((*row).path));
     let in_repo = |app, path| path_copy_has_relative(path) != FALSE || in_remote_repository(app, path);
     // The kind looked at again, as the C did (the preview may have changed it)
     if !is_dir && file_kind_is_text(kind_of(app, row)) {
-        menu_separator(bx);
-        menu_item(bx, popover, app, tr_static("Select for Compare"), null(), Action::CompareSelect);
+        menu_separator(m);
+        menu_item(m, &tr_text("Select for Compare"), None, Action::CompareSelect);
         let sel = diff_tab_selected_for_compare(app);
         if !sel.is_null() && gffi::g_strcmp0(sel, (*row).path) != 0 {
-            let base = gffi::g_path_get_basename(sel);
-            let lbl = gffi::g_strdup_printf(tr_static("Compare with “%s”"), base);
-            menu_item(bx, popover, app, lbl, null(), Action::CompareWith);
-            gffi::g_free(lbl.cast());
-            gffi::g_free(base.cast());
+            let base = crate::glib::basename(crate::glib::cstr(sel).unwrap_or_default());
+            let lbl = crate::glib::printf_s(&tr("Compare with “%s”"), &base);
+            menu_item(m, &String::from_utf8_lossy(&lbl), None, Action::CompareWith);
         }
         if in_repo(app, (*row).path) {
-            menu_item(bx, popover, app, tr_static("Compare with HEAD"), null(), Action::CompareHead);
+            menu_item(m, &tr_text("Compare with HEAD"), None, Action::CompareHead);
         }
     }
     if in_repo(app, (*row).path) {
-        menu_separator(bx);
-        menu_item(bx, popover, app, tr_static("Git History"), null(), Action::GitHistory);
+        menu_separator(m);
+        menu_item(m, &tr_text("Git History"), None, Action::GitHistory);
     }
-    menu_separator(bx);
-    menu_item(bx, popover, app, tr_static("Bookmark…"), c"Ctrl+D".as_ptr(), Action::Bookmark);
+    menu_separator(m);
+    menu_item(m, &tr_text("Bookmark…"), Some("Ctrl+D"), Action::Bookmark);
 }
 
-unsafe fn fill_folder_menu(bx: *mut gtk::GtkWidget, popover: *mut gtk::GtkWidget, app: *mut AppData) {
-    menu_item(bx, popover, app, tr_static("New File…"), c"a".as_ptr(), Action::NewFile);
-    menu_item(bx, popover, app, tr_static("New Folder…"), c"Shift+A".as_ptr(), Action::NewFolder);
-    menu_separator(bx);
-    menu_item(bx, popover, app, tr_static("Open Terminal Here"), null(), Action::Terminal);
-    menu_item(bx, popover, app, tr_static("Disk Usage"), c"Shift+S".as_ptr(), Action::DiskUsage);
-    menu_item(bx, popover, app, tr_static("Search Here"), c"Shift+F".as_ptr(), Action::DeepSearch);
-    menu_item(bx, popover, app, tr_static("Bookmark…"), c"Ctrl+D".as_ptr(), Action::Bookmark);
-    menu_separator(bx);
-    copy_items(bx, popover, app, (*app).base_dir);
+fn fill_folder_menu(m: &Menu, base_dir: &CStr) {
+    menu_item(m, &tr_text("New File…"), Some("a"), Action::NewFile);
+    menu_item(m, &tr_text("New Folder…"), Some("Shift+A"), Action::NewFolder);
+    menu_separator(m);
+    menu_item(m, &tr_text("Open Terminal Here"), None, Action::Terminal);
+    menu_item(m, &tr_text("Disk Usage"), Some("Shift+S"), Action::DiskUsage);
+    menu_item(m, &tr_text("Search Here"), Some("Shift+F"), Action::DeepSearch);
+    menu_item(m, &tr_text("Bookmark…"), Some("Ctrl+D"), Action::Bookmark);
+    menu_separator(m);
+    copy_items(m, base_dir);
 }
 
-unsafe extern "C" fn on_right_click(gesture: *mut gtk::GtkGestureClick, _n_press: c_int, x: f64, y: f64,
-                                    data: *mut c_void) {
-    let app = data.cast::<AppData>();
-    if app.is_null() || (*app).sidebar_view != SIDEBAR_VIEW_FILES {
-        return;
-    }
-    gtk::gtk_gesture_set_state(gesture.cast(), gtk::GTK_EVENT_SEQUENCE_CLAIMED);
+fn on_right_click(app: *mut AppData, gesture: &gtk4::GestureClick, x: f64, y: f64) {
+    // SAFETY: the application's data (step 6) and its tree, alive while its
+    // window is
+    unsafe {
+        if app.is_null() || (*app).sidebar_view != SIDEBAR_VIEW_FILES {
+            return;
+        }
+        gesture.set_state(gtk4::EventSequenceState::Claimed);
 
-    let row = explorer_tree_row_at((*app).tree, x, y);
-    let mut entry = (explorer_row_is(row, c"dir".as_ptr()) != FALSE || explorer_row_is(row, c"file".as_ptr()) != FALSE)
-        && *(*row).path != 0;
-    // The "." row is the folder shown: its menu, not an entry's
-    let is_self = entry && gffi::g_strcmp0((*row).path, (*app).base_dir) == 0;
-    if entry {
-        select_row(app, row);
-        entry = !is_self;
-    } else {
-        explorer_tree_unselect_all((*app).tree);
-    }
+        let row = explorer_tree_row_at((*app).tree, x, y);
+        let mut entry = (explorer_row_is(row, c"dir".as_ptr()) != FALSE || explorer_row_is(row, c"file".as_ptr()) != FALSE)
+            && *(*row).path != 0;
+        // The "." row is the folder shown: its menu, not an entry's
+        let is_self = entry && gffi::g_strcmp0((*row).path, (*app).base_dir) == 0;
+        if entry {
+            select_row(app, row);
+            entry = !is_self;
+        } else {
+            explorer_tree_unselect_all((*app).tree);
+        }
 
-    let popover = gtk::gtk_popover_new();
-    gtk::gtk_widget_set_parent(popover, (*app).tree_view.cast());
-    gtk::gtk_popover_set_has_arrow(popover.cast(), FALSE);
-    gtk::gtk_popover_set_position(popover.cast(), gtk::GTK_POS_BOTTOM);
-    let rect = gtk4::gdk::ffi::GdkRectangle { x: x as c_int, y: y as c_int, width: 1, height: 1 };
-    gtk::gtk_popover_set_pointing_to(popover.cast(), &rect);
-    gtk::gtk_widget_set_halign(popover, gtk::GTK_ALIGN_START);
-    let path = gffi::g_strdup(if entry { (*row).path } else { (*app).base_dir });
-    gobject::g_object_set_data_full(popover.cast(), c"path".as_ptr(), path.cast(), Some(gffi::g_free));
-
-    let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
-    if entry {
-        fill_entry_menu(bx, popover, app, row);
-    } else {
-        fill_folder_menu(bx, popover, app);
+        let popover = gtk4::Popover::new();
+        let tree_view: gtk4::Widget = from_glib_none((*app).tree_view);
+        popover.set_parent(&tree_view);
+        popover.set_has_arrow(false);
+        popover.set_position(gtk4::PositionType::Bottom);
+        popover.set_pointing_to(Some(&gtk4::gdk::Rectangle::new(x as c_int, y as c_int, 1, 1)));
+        popover.set_halign(gtk4::Align::Start);
+        let base_dir = CStr::from_ptr(if (*app).base_dir.is_null() { c"".as_ptr() } else { (*app).base_dir }).to_owned();
+        let path = if entry { CStr::from_ptr((*row).path).to_owned() } else { base_dir.clone() };
+        let m = Menu { bx: gtk4::Box::new(gtk4::Orientation::Vertical, 0), popover, app, path: Rc::new(path) };
+        if entry {
+            fill_entry_menu(&m, row);
+        } else {
+            fill_folder_menu(&m, &base_dir);
+        }
+        if file_moves_can_undo(app) != FALSE {
+            menu_separator(&m);
+            menu_item(&m, &tr_text("Undo"), Some("u"), Action::Undo);
+        }
+        m.popover.set_child(Some(&m.bx));
+        m.popover.connect_closed(|popover| {
+            let popover = popover.clone();
+            glib::idle_add_local_once(move || popover.unparent());
+        });
+        m.popover.popup();
     }
-    if file_moves_can_undo(app) != FALSE {
-        menu_separator(bx);
-        menu_item(bx, popover, app, tr_static("Undo"), c"u".as_ptr(), Action::Undo);
-    }
-    gtk::gtk_popover_set_child(popover.cast(), bx);
-    connect(popover.cast(), c"closed", on_popover_closed as *const (), null_mut());
-    gtk::gtk_popover_popup(popover.cast());
 }
 
 /// The mouse's back / forward buttons: the folder shown before / after
-unsafe extern "C" fn on_side_button(gesture: *mut gtk::GtkGestureClick, _n_press: c_int, _x: f64, _y: f64,
-                                    data: *mut c_void) {
-    let app = data.cast::<AppData>();
-    let button = crate::test_hooks::gtk_gesture_single_get_current_button(gesture.cast());
-    if button != 8 && button != 9 {
-        gtk::gtk_gesture_set_state(gesture.cast(), gtk::GTK_EVENT_SEQUENCE_DENIED); // left to the others
-        return;
-    }
-    gtk::gtk_gesture_set_state(gesture.cast(), gtk::GTK_EVENT_SEQUENCE_CLAIMED);
-    if button == 8 {
-        go_back_directory(app);
-    } else {
-        go_forward_directory(app);
+fn on_side_button(app: *mut AppData, gesture: &gtk4::GestureClick) {
+    // SAFETY: a live gesture; the application's data (step 6)
+    unsafe {
+        let button = crate::test_hooks::gtk_gesture_single_get_current_button(gesture.as_ptr().cast());
+        if button != 8 && button != 9 {
+            gesture.set_state(gtk4::EventSequenceState::Denied); // left to the others
+            return;
+        }
+        gesture.set_state(gtk4::EventSequenceState::Claimed);
+        if button == 8 {
+            go_back_directory(app);
+        } else {
+            go_forward_directory(app);
+        }
     }
 }
 
@@ -384,13 +371,14 @@ pub unsafe extern "C" fn files_menu_attach(app: *mut AppData) {
     if app.is_null() || (*app).tree_view.is_null() {
         return;
     }
-    let click = gtk::gtk_gesture_click_new();
-    gtk::gtk_gesture_single_set_button(click.cast(), GDK_BUTTON_SECONDARY);
-    connect(click.cast(), c"pressed", on_right_click as *const (), app.cast());
-    gtk::gtk_widget_add_controller((*app).tree_view.cast(), click.cast());
+    let tree_view: gtk4::Widget = from_glib_none((*app).tree_view);
+    let click = gtk4::GestureClick::new();
+    click.set_button(GDK_BUTTON_SECONDARY);
+    click.connect_pressed(move |gesture, _n_press, x, y| on_right_click(app, gesture, x, y));
+    tree_view.add_controller(click);
 
-    let side = gtk::gtk_gesture_click_new();
-    gtk::gtk_gesture_single_set_button(side.cast(), 0); // any button: 8 and 9 kept
-    connect(side.cast(), c"pressed", on_side_button as *const (), app.cast());
-    gtk::gtk_widget_add_controller((*app).tree_view.cast(), side.cast());
+    let side = gtk4::GestureClick::new();
+    side.set_button(0); // any button: 8 and 9 kept
+    side.connect_pressed(move |gesture, _n_press, _x, _y| on_side_button(app, gesture));
+    tree_view.add_controller(side);
 }
