@@ -24,7 +24,7 @@ use crate::explorer::explorer_row::ExplorerRow;
 use crate::explorer::explorer_tree::explorer_tree_toggle_expanded;
 use crate::explorer::file_actions::{file_action_new_file, file_action_new_folder, file_action_rename_selected,
                                     file_action_trash_selected};
-use crate::explorer::file_list::{cancel_git_status_scan, same, start_async_dir_scan, toggle_sidebar_view,
+use crate::explorer::file_list::{cancel_dir_scan, cancel_git_status_scan, same, start_async_dir_scan, toggle_sidebar_view,
                                  SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_GAMES,
                                  SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE};
 use crate::explorer::file_moves::file_moves_undo;
@@ -115,7 +115,7 @@ unsafe fn reload_directory_with_selection(app: *mut AppData, new_dir: *const c_c
     monitor_directory(app);
 
     // Scan directory asynchronously off the UI thread
-    start_async_dir_scan(app, new_dir, null(), select_name, false, false, false);
+    start_async_dir_scan(app, CStr::from_ptr(new_dir).to_bytes(), None, crate::glib::cstr(select_name), false, false, false);
     gffi::g_free(new_dir.cast());
 }
 
@@ -161,7 +161,7 @@ pub unsafe extern "C" fn refresh_listing_with_path(app: *mut AppData, select_pat
         SIDEBAR_VIEW_REMOTE => remote_refresh(app),
         SIDEBAR_VIEW_GAMES => games_refresh(app),
         _ => {
-            start_async_dir_scan(app, (*app).base_dir, select_path, null(), false, false, false);
+            start_async_dir_scan(app, crate::glib::cstr((*app).base_dir).unwrap_or_default(), crate::glib::cstr(select_path), None, false, false, false);
             app_emit(app, APP_EVENT_CHROME_CHANGED);
         }
     }
@@ -203,7 +203,7 @@ pub unsafe extern "C" fn reveal_path_in_tree(app: *mut AppData, path: *const c_c
     }
     gffi::g_free(dir.cast());
     // Unlike a plain refresh, the revealed entry is previewed
-    start_async_dir_scan(app, (*app).base_dir, path, null(), false, true, false);
+    start_async_dir_scan(app, base, Some(p), None, false, true, false);
     app_emit(app, APP_EVENT_CHROME_CHANGED);
 }
 
@@ -213,11 +213,7 @@ pub unsafe extern "C" fn reveal_path_in_tree(app: *mut AppData, path: *const c_c
 /// # Safety
 /// `app` the application.
 pub unsafe extern "C" fn cancel_listing_scans(app: *mut AppData) {
-    if !(*app).dir_cancellable.is_null() {
-        gio::g_cancellable_cancel((*app).dir_cancellable);
-        gobject::g_object_unref((*app).dir_cancellable.cast());
-        (*app).dir_cancellable = null_mut();
-    }
+    cancel_dir_scan(app);
     (*app).dir_scan_pending = FALSE;
     cancel_git_status_scan(app);
 }
@@ -232,7 +228,7 @@ pub unsafe extern "C" fn check_listing(app: *mut AppData) {
     if app.is_null() || (*app).sidebar_view != SIDEBAR_VIEW_FILES || (*app).base_dir.is_null() {
         return;
     }
-    start_async_dir_scan(app, (*app).base_dir, null(), null(), true, false, false);
+    start_async_dir_scan(app, CStr::from_ptr((*app).base_dir).to_bytes(), None, None, true, false, false);
 }
 
 /// # Safety

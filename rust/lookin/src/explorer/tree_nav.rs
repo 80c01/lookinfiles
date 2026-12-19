@@ -5,7 +5,7 @@
 use crate::core::app_types::AppData;
 use crate::explorer::explorer_row::{ExplorerRow, RowObj};
 use crate::explorer::explorer_tree::ExplorerTreeObj;
-use crate::glib::{Gboolean, FALSE, TRUE};
+use crate::glib::{Gboolean, FALSE};
 use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, CStr};
 use std::ptr::null_mut;
@@ -83,10 +83,15 @@ fn page_rows(app: *mut AppData) -> c_int {
     tree_nav_tree(app).map_or(0, |t| t.page_rows())
 }
 
+/// Select the first visible row (`app` NULL or the application)
+pub fn tree_nav_select_first(app: *mut AppData) {
+    select_position(app, 0);
+}
+
 /// # Safety
 /// `app` the application.
 pub unsafe extern "C" fn select_first_row(app: *mut AppData) {
-    select_position(app, 0);
+    tree_nav_select_first(app);
 }
 
 /// # Safety
@@ -289,9 +294,16 @@ pub fn explorer_view(app: *mut AppData) -> Option<c_int> {
 /// # Safety
 /// `app` NULL or the application.
 pub unsafe extern "C" fn explorer_set_view(app: *mut AppData, view: c_int) -> Gboolean {
-    if app.is_null() || (*app).sidebar_view == view {
-        return FALSE;
+    tree_nav_set_view(app, view) as Gboolean
+}
+
+/// Switch the explorer panel to view (SIDEBAR_VIEW_...); true when it
+/// changed (`app` NULL or the application)
+pub fn tree_nav_set_view(app: *mut AppData, view: c_int) -> bool {
+    if explorer_view(app).is_none_or(|v| v == view) {
+        return false;
     }
-    (*app).sidebar_view = view;
-    TRUE
+    // SAFETY: app is the application (step 6)
+    unsafe { (*app).sidebar_view = view };
+    true
 }

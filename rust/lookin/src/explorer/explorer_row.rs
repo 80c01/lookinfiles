@@ -700,6 +700,45 @@ impl RowObj {
     pub fn insert(&self, position: c_uint, container: bool, type_: &str, name: impl AsRef<[u8]>, label: impl AsRef<[u8]>, path: impl AsRef<[u8]>) -> Option<RowObj> {
         self.insert_child(position, container, type_, name.as_ref(), label.as_ref(), path.as_ref())
     }
+    /// A new row made for `self` but not added to it (see insert_rows());
+    /// None when `self` is not a container
+    pub fn new_child(&self, container: bool, type_: &str, name: impl AsRef<[u8]>, label: impl AsRef<[u8]>, path: impl AsRef<[u8]>) -> Option<RowObj> {
+        if !self.is_container() {
+            return None;
+        }
+        let (t, n, l, p) = (glib::cstring(type_.as_bytes()), glib::cstring(name.as_ref()), glib::cstring(label.as_ref()),
+                            glib::cstring(path.as_ref()));
+        // SAFETY: a live container row, C strings; the new row's reference
+        // is handed over
+        unsafe {
+            let row = explorer_row_new_child(self.as_raw(), container as Gboolean, t.as_ptr(), n.as_ptr(), l.as_ptr(), p.as_ptr());
+            (!row.is_null()).then(|| ::glib::translate::from_glib_full(row))
+        }
+    }
+    /// Insert rows made by new_child() at `position` (clamped: c_uint::MAX
+    /// appends), in one model change
+    pub fn insert_rows(&self, position: c_uint, rows: &[RowObj]) {
+        if rows.is_empty() {
+            return;
+        }
+        use ::gio::prelude::*;
+        const F: &CStr = c"explorer_row_insert_rows";
+        let Some(store) = self.children_model() else {
+            check(false, F, c"parent->children != NULL");
+            return;
+        };
+        let parent = self.as_raw();
+        if !check(rows.iter().all(|r| r.data().parent == parent), F,
+                  c"((ExplorerRow*)g_ptr_array_index(rows, i))->parent == parent") {
+            return;
+        }
+        let at = position.min(store.n_items());
+        for (i, r) in rows.iter().enumerate() {
+            // SAFETY: a field of a live row, written on the main thread
+            unsafe { (*r.as_raw()).index_hint = at + i as c_uint };
+        }
+        store.splice(at, 0, rows);
+    }
     /// Remove the child at `position`
     pub fn remove_at(&self, position: c_uint) {
         // SAFETY: a live row
