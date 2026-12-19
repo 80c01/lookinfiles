@@ -107,6 +107,10 @@ lower case in `rust/lookin/Cargo.toml`, which brings its crates
 options found (`LOOKIN_HAVE`), and `build.rs` stops when the two disagree.
 These crates link the system's library (pkg-config), never a copy of
 their own: `rusqlite` (0.37, without default features, with `hooks`).
+`pangocairo` (0.21, always: Pango text on cairo), and with their build
+option `sourceview5` (0.10, `gsv`), `vte4` (0.9, `vte`), `gstreamer`,
+`gstreamer-app` and `gstreamer-video` (0.24, `gstreamer`): the gtk-rs
+bindings of the same glib 0.21, never two versions of glib.
 `nix` (0.30, Unix only, the features named in Cargo.toml): the Unix system
 calls (pty, fork, signals, poll, termios, users, file systems) without
 `libc`'s raw pointers.

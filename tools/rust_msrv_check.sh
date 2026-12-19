@@ -46,6 +46,13 @@ if rustup +stable target list --installed 2>/dev/null | grep -qx "$WIN"; then
                CAIRO_GOBJECT:cairo-gobject GDK_PIXBUF_2_0:gdk_pixbuf-2.0; do
         sys="$sys SYSTEM_DEPS_${dep%%:*}_NO_PKG_CONFIG=1 SYSTEM_DEPS_${dep%%:*}_LIB=${dep#*:}"
     done
+    # The gtk-rs crates of the other libraries (pangocairo, GtkSourceView,
+    # VTE, GStreamer)
+    for dep in PANGOCAIRO:pangocairo-1.0 GTKSOURCEVIEW_5:gtksourceview-5 VTE_2_91_GTK4:vte-2.91-gtk4 \
+               GSTREAMER_1_0:gstreamer-1.0 GSTREAMER_BASE_1_0:gstbase-1.0 GSTREAMER_APP_1_0:gstapp-1.0 \
+               GSTREAMER_VIDEO_1_0:gstvideo-1.0; do
+        sys="$sys SYSTEM_DEPS_${dep%%:*}_NO_PKG_CONFIG=1 SYSTEM_DEPS_${dep%%:*}_LIB=${dep#*:}"
+    done
     # The -sys crates of the optional libraries: their folder, no pkg-config
     sys="$sys SQLITE3_LIB_DIR=/nonexistent"
     out=$(env $sys LOOKIN_HAVE="$ALL" LOOKIN_C_LIB_DIR=/nonexistent cargo +stable check --locked --release --workspace --all-targets \

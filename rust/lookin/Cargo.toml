@@ -27,9 +27,16 @@ libc = "0.2"
 # libgit2 built in (no HTTPS or SSH: fetch and push run the git command), so
 # every distribution gets the same version (docs/rust.md)
 git2 = { version = "0.20", default-features = false, features = ["vendored-libgit2"] }
+# Text drawn with Pango on cairo (pango-cairo, linked by every build)
+pangocairo = "0.21"
 # The crates of the optional libraries, each taken with its build option
 # (the system's library, never a copy of their own)
 rusqlite = { version = "0.37", optional = true, default-features = false, features = ["hooks"] }
+sourceview5 = { version = "0.10", optional = true }
+vte4 = { version = "0.9", optional = true }
+gstreamer = { version = "0.24", optional = true }
+gstreamer-app = { version = "0.24", optional = true }
+gstreamer-video = { version = "0.24", optional = true }
 
 # Unix system calls (terminal pty, signals, poll, termios, users, file systems)
 [target.'cfg(unix)'.dependencies]
@@ -38,9 +45,9 @@ nix = { version = "0.30", default-features = false, features = ["fs", "ioctl", "
 # One feature per build option of rust/lookin/build.rs (OPTIONS): the
 # Makefile turns LOOKIN_HAVE into them, and build.rs checks both agree
 [features]
-vte = []
+vte = ["dep:vte4"]
 builtin_term = []
-gsv = []
+gsv = ["dep:sourceview5"]
 poppler = []
 sqlite = ["dep:rusqlite"]
 zstd = []
@@ -49,5 +56,5 @@ webp = []
 webkit = []
 webview2 = []
 libarchive = []
-gstreamer = []
+gstreamer = ["dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-video"]
 libssh = []
