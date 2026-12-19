@@ -204,7 +204,7 @@ pub unsafe extern "C" fn ipynb_select_move(t: *mut IpynbTab, index: c_uint, by: 
     } else {
         ipynb_doc_move_cell(doc(t), last + 1, first);
     }
-    ipynb_tab_mark_changed(t);
+    ipynb_tab_mark_changed(&*t);
     let focus = if first < last { (*t).current.get() } else { index }; // the run kept as it is
     ipynb_tab_queue_rebuild(t, if by < 0 { focus.wrapping_sub(1) } else { focus.wrapping_add(1) });
 }
@@ -245,7 +245,7 @@ pub unsafe extern "C" fn ipynb_select_delete(t: *mut IpynbTab, index: c_uint) {
     if ipynb_doc_n_cells(doc(t)) == 0 {
         ipynb_doc_insert_cell(doc(t), 0, IPYNB_CELL_CODE);
     }
-    ipynb_tab_mark_changed(t);
+    ipynb_tab_mark_changed(&*t);
     let n = ipynb_doc_n_cells(doc(t));
     ipynb_tab_queue_rebuild(t, if first > 0 && first >= n { first - 1 } else { first });
 }
@@ -278,7 +278,7 @@ pub unsafe extern "C" fn ipynb_select_undo_delete(t: *mut IpynbTab) {
     }
     gl::g_ptr_array_set_size(d, 0); // the notebook's again
     gtk::gtk_widget_set_visible((*t).undo_button.get(), 0);
-    ipynb_tab_mark_changed(t);
+    ipynb_tab_mark_changed(&*t);
     ipynb_tab_queue_rebuild(t, focus);
 }
 
@@ -302,7 +302,7 @@ pub unsafe extern "C" fn ipynb_select_set_type(t: *mut IpynbTab, index: c_uint, 
     if !changed {
         return;
     }
-    ipynb_tab_mark_changed(t);
+    ipynb_tab_mark_changed(&*t);
     ipynb_tab_queue_rebuild(t, if first < last { (*t).current.get() } else { index });
 }
 
@@ -369,7 +369,7 @@ pub unsafe extern "C" fn ipynb_select_paste(t: *mut IpynbTab, index: c_uint) {
     }
     // The pasted cells selected, the focus on the last
     (*t).anchor.set(ipynb_doc_cell_key(doc(t), at));
-    ipynb_tab_mark_changed(t);
+    ipynb_tab_mark_changed(&*t);
     ipynb_tab_queue_rebuild(t, at.wrapping_add((*clipboard).len).wrapping_sub(1));
 }
 
@@ -398,7 +398,7 @@ pub unsafe extern "C" fn ipynb_select_merge(t: *mut IpynbTab, index: c_uint) {
     gtk::gtk_widget_set_visible((*t).undo_button.get(), 1);
     (*t).anchor.set(0);
     status_count(t, "%u cell merged", "%u cells merged", last - first + 1);
-    ipynb_tab_mark_changed(t);
+    ipynb_tab_mark_changed(&*t);
     ipynb_tab_queue_rebuild(t, first);
 }
 

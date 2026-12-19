@@ -232,7 +232,7 @@ unsafe extern "C" fn on_rendered_key(ctrl: *mut gtk::GtkEventControllerKey, keyv
 /// `t` is a notebook tab.
 pub unsafe extern "C" fn ipynb_tab_insert_cell(t: *mut IpynbTab, at: c_uint, kind: c_int) {
     let index = ipynb_doc_insert_cell(doc(t), at, kind);
-    ipynb_tab_mark_changed(t);
+    ipynb_tab_mark_changed(&*t);
     ipynb_tab_queue_rebuild(t, index);
 }
 
@@ -247,7 +247,7 @@ unsafe extern "C" fn on_source_changed(buffer: *mut gtk::GtkTextBuffer, data: *m
     let text = gtk::gtk_text_buffer_get_text(buffer, start.as_ptr(), end.as_ptr(), 0);
     ipynb_doc_set_source(doc(t), cell_index(buffer.cast()), text);
     gl::g_free(text.cast());
-    ipynb_tab_mark_changed(t);
+    ipynb_tab_mark_changed(&*t);
 }
 
 unsafe fn set_current(t: *mut IpynbTab, index: c_uint) {

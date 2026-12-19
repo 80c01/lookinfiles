@@ -172,8 +172,7 @@ fn buttons() {
         assert_eq!(ipynb_doc_n_cells((*t).doc.get().cast()), 4);
         assert_eq!((*(*t).deleted.get()).len, 0);
         assert_eq!(g::gtk_widget_get_visible((*t).undo_button.get()), 0);
-        gl::g_source_remove((*t).save_source.replace(0)); // marked changed
-        (*t).save_source.set(0);
+        (*t).save_source.remove(); // marked changed
         // The headings: the tab's tagbar (ipynb_tagbar.rs) shown and hidden
         go::g_object_ref((*t).scroll.get().cast());
         g::gtk_box_remove((*t).root.get().cast(), (*t).scroll.get());

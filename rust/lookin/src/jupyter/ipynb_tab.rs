@@ -119,7 +119,8 @@ unsafe fn notebook_of(page: *mut Widget) -> *mut gtk::GtkNotebook {
 /// In the window: a tab of the workspace shown
 pub(crate) unsafe fn tab_shown(t: *mut IpynbTab) -> bool {
     let window = (*(*t).app.get()).window;
-    !window.is_null() && gtk::gtk_widget_get_root((*t).root.get()) == window.cast()
+    let root = (*t).root.get(); // NULL once disposed
+    !window.is_null() && !root.is_null() && gtk::gtk_widget_get_root(root) == window.cast()
 }
 
 /// The open tab of the notebook at path (any workspace), or NULL
@@ -159,12 +160,7 @@ unsafe fn focused_tab(app: *mut AppData) -> *mut IpynbTab {
 /// # Safety
 /// `t` is a notebook tab, `text` a C string.
 pub unsafe extern "C" fn ipynb_tab_set_status(t: *mut IpynbTab, text: *const c_char, error: Gboolean) {
-    gtk::gtk_label_set_text((*t).status.get().cast(), text);
-    if error != 0 {
-        gtk::gtk_widget_add_css_class((*t).status.get(), c"ipynb-error".as_ptr());
-    } else {
-        gtk::gtk_widget_remove_css_class((*t).status.get(), c"ipynb-error".as_ptr());
-    }
+    (*t).set_status(&String::from_utf8_lossy(crate::glib::cstr(text).unwrap_or_default()), error != 0);
 }
 
 /// # Safety
@@ -275,7 +271,7 @@ unsafe fn close_tab(t: *mut IpynbTab) {
     let app = (*t).app.get();
     ipynb_run_stop(t);
     ipynb_tagbar_release(t);
-    ipynb_tab_save_now(t);
+    ipynb_tab_save_now(&*t);
     (*t).closed.set(1);
     let root = gobject::g_object_ref((*t).root.get().cast()) as *mut Widget;
     if !pages(app).is_null() {
@@ -303,14 +299,14 @@ unsafe extern "C" fn on_label_middle_click(gesture: *mut gtk::GtkGestureClick, _
                                            _y: c_double, data: *mut c_void) {
     gtk::gtk_gesture_set_state(gesture.cast(), gtk::GTK_EVENT_SEQUENCE_CLAIMED);
     let t = data as *mut IpynbTab;
-    if (*t).closed.get() == 0 && ipynb_save_may_close(t) != 0 {
+    if (*t).closed.get() == 0 && ipynb_save_may_close(&*t) {
         close_tab(t);
     }
 }
 
 unsafe extern "C" fn on_menu_close(child: *mut Widget, _data: *mut c_void) {
     let t = ipynb_tab_of(child);
-    if !t.is_null() && (*t).closed.get() == 0 && ipynb_save_may_close(t) != 0 {
+    if !t.is_null() && (*t).closed.get() == 0 && ipynb_save_may_close(&*t) {
         close_tab(t);
     }
 }
@@ -332,7 +328,7 @@ unsafe fn on_root_destroy(widget: *mut Widget, t: *mut IpynbTab) {
     // Closed first: its bar and labels may be gone already (a root destroyed
     // after its children), nothing shown
     (*t).closed.set(1);
-    ipynb_tab_save_now(t); // destroyed with its window or workspace: the last changes
+    ipynb_tab_save_now(&*t); // destroyed with its window or workspace: the last changes
     if (*t).rebuild_source.get() != 0 {
         gl::g_source_remove((*t).rebuild_source.get());
         (*t).rebuild_source.set(0);
@@ -344,9 +340,7 @@ unsafe fn on_root_destroy(widget: *mut Widget, t: *mut IpynbTab) {
 
 /// The tab's raw resources freed (its Drop)
 pub(crate) unsafe fn tab_free(t: *mut IpynbTab) {
-    if (*t).save_source.get() != 0 {
-        gl::g_source_remove((*t).save_source.get());
-    }
+    (*t).save_source.remove();
     if (*t).rebuild_source.get() != 0 {
         gl::g_source_remove((*t).rebuild_source.get());
     }
@@ -607,14 +601,14 @@ pub unsafe extern "C" fn ipynb_tab_save_focused(app: *mut AppData) -> Gboolean {
         return 0;
     }
     if (*t).path.get().is_null() {
-        ipynb_save_as(t);
+        ipynb_save_as(&*t);
         return 1;
     }
     if (*t).dirty.get() == 0 {
         // Nothing new: written again all the same, as editors do
         (*t).dirty.set(1);
     }
-    ipynb_tab_save_now(t);
+    ipynb_tab_save_now(&*t);
     1
 }
 
@@ -628,7 +622,7 @@ pub unsafe extern "C" fn ipynb_tab_save_all(app: *mut AppData) {
     while !pages(app).is_null() && i < (*pages(app)).len {
         let t = ipynb_tab_of(page_at(pages(app), i));
         if !t.is_null() && (*t).closed.get() == 0 {
-            ipynb_tab_save_now(t);
+            ipynb_tab_save_now(&*t);
         }
         i += 1;
     }
@@ -653,7 +647,7 @@ pub unsafe extern "C" fn ipynb_tab_close_shown(app: *mut AppData) -> Gboolean {
     if t.is_null() || (*t).closed.get() != 0 {
         return 0;
     }
-    if ipynb_save_may_close(t) != 0 {
+    if ipynb_save_may_close(&*t) {
         close_tab(t);
     }
     1

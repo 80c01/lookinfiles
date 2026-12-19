@@ -121,9 +121,8 @@ unsafe fn teardown(t: *mut IpynbTab, win: *mut g::GtkWidget) {
         assert_eq!((*t).timing_source.get(), 0);
         assert_eq!((*t).running.len() as u32, 0);
         if (*t).save_source.get() != 0 {
-            gl::g_source_remove((*t).save_source.replace(0));
+            (*t).save_source.remove();
         }
-        (*t).save_source.set(0);
         g::gtk_window_destroy(win.cast());
     }
     spin(20);

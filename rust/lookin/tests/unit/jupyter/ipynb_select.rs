@@ -9,7 +9,6 @@ use crate::support::display::no_display;
 use crate::support::ipynb_test_tab::{tab, take_calls};
 use crate::support::{owned, setenv, Suite};
 use gio::ffi as gi;
-use glib::ffi as gl;
 use glib::gobject_ffi as go;
 use gtk4::gdk::ffi as gd;
 use gtk4::ffi as g;
@@ -108,9 +107,8 @@ unsafe fn select_tab() -> (*mut IpynbTab, *mut g::GtkWidget) {
 unsafe fn done(t: *mut IpynbTab, win: *mut g::GtkWidget) {
     unsafe {
         if (*t).save_source.get() != 0 {
-            gl::g_source_remove((*t).save_source.replace(0));
+            (*t).save_source.remove();
         }
-        (*t).save_source.set(0);
         ipynb_select_drop_deleted(t);
         g::gtk_window_destroy(win.cast());
     }

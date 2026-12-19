@@ -276,7 +276,7 @@ fn on_started(kernelspec: *const c_char, language_info: *const c_char, _display:
         (*t).kernel_env.set_c(env);
         update_kernel_label(t);
         if ipynb_doc_set_kernel_info(doc(t), kernelspec, language_info) != 0 {
-            ipynb_tab_mark_changed(t);
+            ipynb_tab_mark_changed(&*t);
             ipynb_tab_update_info(t);
         }
     }
@@ -370,7 +370,7 @@ fn on_execute_input(key: c_uint, count: c_int, data: *mut c_void) {
             return;
         }
         ipynb_doc_set_execution_count(doc(t), index as c_uint, count);
-        ipynb_tab_mark_changed(t);
+        ipynb_tab_mark_changed(&*t);
         timing_start(t, key);
         queue_refresh(t, key);
     }
@@ -398,7 +398,7 @@ fn on_output(key: c_uint, json: *const c_char, data: *mut c_void) {
         if ipynb_doc_append_output(doc(t), index as c_uint, json, libc::strlen(json), null_mut()) == 0 {
             return;
         }
-        ipynb_tab_mark_changed(t);
+        ipynb_tab_mark_changed(&*t);
         queue_refresh(t, key);
     }
 }
@@ -416,7 +416,7 @@ fn on_clear_output(key: c_uint, wait: Gboolean, data: *mut c_void) {
             return;
         }
         clear_outputs(t, index as c_uint);
-        ipynb_tab_mark_changed(t);
+        ipynb_tab_mark_changed(&*t);
         queue_refresh(t, key);
     }
 }
@@ -687,7 +687,7 @@ unsafe extern "C" fn on_kernel_chosen(item: *mut gtk::GtkButton, data: *mut c_vo
     let kernelspec = c_of(&spec.to_json());
     let language_info = spec.language_info().map(|l| c_of(&l));
     if ipynb_doc_set_kernel_info(doc(t), kernelspec.as_ptr(), ptr_of(&language_info)) != 0 {
-        ipynb_tab_mark_changed(t);
+        ipynb_tab_mark_changed(&*t);
         ipynb_tab_update_info(t);
         ipynb_tab_rebuild_cells(t); // highlighted with its language
     }
@@ -980,7 +980,7 @@ pub unsafe extern "C" fn ipynb_run_cell(t: *mut IpynbTab, index: c_uint) {
     (*t).timings.borrow_mut().remove(&key); // until it starts
     (*t).running.add(key);
     ipynb_tab_refresh_cell(t, index);
-    ipynb_tab_mark_changed(t);
+    ipynb_tab_mark_changed(&*t);
     let source = ipynb_doc_cell_source(doc(t), index);
     if let Some(k) = kernel(t) {
         k.execute(key, crate::glib::cstr(source).unwrap_or_default());

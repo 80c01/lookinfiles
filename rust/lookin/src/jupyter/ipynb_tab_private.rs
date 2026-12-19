@@ -35,7 +35,9 @@ pub const IPYNB_TAB_MAX_CHARS: c_uint = 24;
 /// page keeps until it is finalized; its handlers hold a Weak
 pub struct IpynbTab {
     pub app: Cell<*mut AppData>,
-    pub root: Cell<*mut GtkWidget>,
+    /// The page (IpynbPage), gone once it is disposed
+    pub root: Root,
+    me: std::cell::OnceCell<std::rc::Weak<IpynbTab>>,
     pub tab_label: W<gtk4::Box>,
     pub label_text: W<gtk4::Label>,
     pub cells_box: W<gtk4::Box>,
@@ -56,7 +58,7 @@ pub struct IpynbTab {
     pub current: Cell<c_uint>,
     pub anchor: Cell<c_uint>,
     pub extending: Cell<Gboolean>,
-    pub save_source: Cell<c_uint>,
+    pub save_source: Source,
     pub rebuild_source: Cell<c_uint>,
     pub focus_after: Cell<c_uint>,
     pub scroll_keep: Cell<f64>,
@@ -99,7 +101,8 @@ impl IpynbTab {
     pub fn new() -> Self {
         IpynbTab {
             app: Cell::new(null_mut()),
-            root: Cell::new(null_mut()),
+            root: Root::default(),
+            me: std::cell::OnceCell::new(),
             tab_label: W::default(),
             label_text: W::default(),
             cells_box: W::default(),
@@ -120,7 +123,7 @@ impl IpynbTab {
             current: Cell::new(0),
             anchor: Cell::new(0),
             extending: Cell::new(0),
-            save_source: Cell::new(0),
+            save_source: Source::default(),
             rebuild_source: Cell::new(0),
             focus_after: Cell::new(0),
             scroll_keep: Cell::new(0.0),
@@ -197,6 +200,79 @@ impl<T: IsA<gtk4::Widget>> W<T> {
     pub unsafe fn set(&self, w: *mut GtkWidget) {
         let widget: gtk4::Widget = gtk4::glib::translate::from_glib_none(w);
         self.put(&widget.downcast::<T>().expect("widget of the tab of another type"));
+    }
+}
+
+/// The page of the tab, not held (it holds the tab)
+#[derive(Default)]
+pub struct Root(gtk4::glib::WeakRef<gtk4::Widget>);
+
+impl Root {
+    pub fn widget(&self) -> Option<gtk4::Widget> {
+        self.0.upgrade()
+    }
+
+    /// The page for the callers still on raw widgets (NULL once disposed),
+    /// alive as long as the tab is used from it
+    pub fn get(&self) -> *mut GtkWidget {
+        self.0.upgrade().map_or(null_mut(), |w| w.to_glib_none().0)
+    }
+}
+
+/// A main loop source of the tab (a timeout, an idle), or none
+#[derive(Default)]
+pub struct Source(std::cell::RefCell<Option<gtk4::glib::SourceId>>);
+
+impl Source {
+    /// Its id, 0 for none
+    pub fn get(&self) -> c_uint {
+        self.0.borrow().as_ref().map_or(0, |id| id.as_raw())
+    }
+
+    pub fn is_set(&self) -> bool {
+        self.0.borrow().is_some()
+    }
+
+    /// The source to remove when it is replaced or the tab goes
+    pub fn set(&self, id: gtk4::glib::SourceId) {
+        self.remove();
+        self.0.replace(Some(id));
+    }
+
+    /// Removed from the main loop
+    pub fn remove(&self) {
+        let id = self.0.take();
+        if let Some(id) = id {
+            id.remove();
+        }
+    }
+
+    /// Forgotten: the source is ending (its callback returns Break)
+    pub fn forget(&self) {
+        self.0.take();
+    }
+}
+
+impl IpynbTab {
+    /// The status bar's message, as an error or not
+    pub fn set_status(&self, text: &str, error: bool) {
+        let Some(status) = self.status.opt() else { return };
+        status.set_text(text);
+        if error {
+            status.add_css_class("ipynb-error");
+        } else {
+            status.remove_css_class("ipynb-error");
+        }
+    }
+
+    /// The application (step 6: still a raw AppData)
+    pub fn app(&self) -> *mut AppData {
+        self.app.get()
+    }
+
+    /// The tab for the handlers, which must not keep it alive
+    pub fn weak(&self) -> std::rc::Weak<IpynbTab> {
+        self.me.get().cloned().unwrap_or_default()
     }
 }
 
@@ -414,7 +490,8 @@ impl IpynbPage {
     /// A new page owning tab (t->root set to it)
     pub fn new(tab: Rc<IpynbTab>) -> Self {
         let page: IpynbPage = gtk4::glib::Object::builder().property("orientation", gtk4::Orientation::Vertical).build();
-        tab.root.set(page.upcast_ref::<gtk4::Widget>().to_glib_none().0);
+        tab.root.0.set(Some(page.upcast_ref::<gtk4::Widget>()));
+        let _ = tab.me.set(Rc::downgrade(&tab));
         page.imp().tab.replace(Some(tab));
         page
     }

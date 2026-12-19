@@ -180,7 +180,7 @@ unsafe fn cell_hidden(t: *mut IpynbTab, index: c_uint) -> bool {
 
 unsafe fn set_collapsed(t: *mut IpynbTab, index: c_uint, on: bool) {
     if ipynb_doc_set_cell_flag(doc(t), index, IPYNB_FLAG_HEADING_COLLAPSED, on as Gboolean) != 0 {
-        ipynb_tab_mark_changed(t);
+        ipynb_tab_mark_changed(&*t);
     }
 }
 
@@ -377,7 +377,7 @@ unsafe extern "C" fn on_source_clicked(button: *mut gtk::GtkButton, data: *mut c
     if ipynb_doc_set_cell_flag(doc(t), index, IPYNB_FLAG_SOURCE_HIDDEN, (!folded) as Gboolean) == 0 {
         return;
     }
-    ipynb_tab_mark_changed(t);
+    ipynb_tab_mark_changed(&*t);
     let to_code = folded && (button as *mut Widget == note || gtk::gtk_widget_has_focus(note) != 0);
     ipynb_fold_refresh_source(t, index);
     // Unfolded from its note (a click, Enter): typing goes on in the code
@@ -469,7 +469,7 @@ unsafe extern "C" fn on_outputs_clicked(button: *mut gtk::GtkButton, data: *mut 
     if ipynb_doc_set_cell_flag(doc(t), index, IPYNB_FLAG_OUTPUTS_HIDDEN, (!folded) as Gboolean) == 0 {
         return;
     }
-    ipynb_tab_mark_changed(t);
+    ipynb_tab_mark_changed(&*t);
     let count = get_data(view_at(t, index).cast(), OUT_COUNT_KEY) as usize as c_uint;
     ipynb_fold_refresh_outputs(t, index, count);
 }

@@ -1,323 +1,358 @@
 //! Saving the Jupyter notebook tabs (see ipynb_tab.rs): written to their file
 //! shortly after each change; a notebook made in memory (no file yet) is
 //! written once a file name is chosen (Ctrl+S, or when it is closed)
-//!
-//! Written on the C API of GTK, as the C was.
 
-use crate::editor::editor_notebooks::editor_page_set_file;
-use crate::core::remote_path::{remote_path_display, remote_path_parse};
 use crate::core::app_events::{app_emit, APP_EVENT_FILES_CHANGED};
 use crate::core::app_types::AppData;
+use crate::core::remote_path::{remote_path_display, remote_path_parse};
 use crate::core::vfs::vfs_file_test;
+use crate::editor::editor_notebooks::editor_page_set_file;
 use crate::editor::file_save::file_save_text;
-use crate::gettext::tr_static;
+use crate::gettext::tr_static_cstr;
 use crate::glib::Gboolean;
-use crate::jupyter::ipynb_doc::{ipynb_doc_to_json, IpynbDoc};
+use crate::jupyter::ipynb_doc::ipynb_doc_to_json;
 use crate::jupyter::ipynb_tab_private::*;
 use crate::jupyter::ipynb_tagbar::ipynb_tagbar_changed;
 use crate::widgets::dialog::{app_dialog_add_button, app_dialog_destroy, app_dialog_get_content_area,
                              app_dialog_get_widget_for_response, app_dialog_new_empty, app_dialog_run,
                              app_dialog_set_default_response};
-use gtk4::ffi as gtk;
-use gtk4::glib::ffi as gl;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
-use std::ptr::{null, null_mut};
+use gtk4::glib;
+use gtk4::glib::translate::{from_glib_borrow, from_glib_none, Borrowed, ToGlibPtr};
+use gtk4::prelude::*;
+use std::ffi::{c_char, c_int};
+use std::ptr::null_mut;
+use std::time::Duration;
 
-type Widget = gtk::GtkWidget;
+type RawWidget = gtk4::ffi::GtkWidget;
 
-const SAVE_DELAY_MS: c_uint = 1000;
-const LOG_LEVEL_WARNING: c_int = gtk4::glib::ffi::G_LOG_LEVEL_WARNING as c_int;
-
-extern "C" {
-    fn g_log(domain: *const c_char, level: c_int, format: *const c_char, ...);
-}
+const SAVE_DELAY_MS: u64 = 1000;
 
 // AppResponse (dialog.h)
 use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_NO, APP_RESPONSE_OK};
 
-unsafe fn doc(t: *mut IpynbTab) -> *mut IpynbDoc {
-    (*t).doc.get().cast()
+fn tr_s(msgid: &'static str) -> String {
+    tr_static_cstr(msgid).to_string_lossy().into_owned()
 }
 
-/// g_strdup_printf(format, s) with one string
-unsafe fn printf_s(format: *const c_char, s: *const c_char) -> *mut c_char {
-    crate::glib::g_strdup_printf(format, s)
+/// The translated format with its one %s replaced by s
+fn printf_s(msgid: &'static str, s: &str) -> String {
+    String::from_utf8_lossy(&crate::glib::printf_s(tr_static_cstr(msgid), s.as_bytes())).into_owned()
 }
 
-/// file_save_text() of a C path and text; the error's message
-unsafe fn save_json(path: *const c_char, json: *const c_char) -> Result<(), CString> {
-    match crate::glib::cstr(path).zip(crate::glib::cstr(json)) {
-        Some((p, t)) => file_save_text(p, t).map_err(|e| crate::glib::cstring(e.message().as_bytes())),
-        None => Err(CString::default()),
+/// A string of GLib (NULL: empty), freed
+///
+/// # Safety
+/// `s` is NULL or a string of g_malloc().
+unsafe fn take_string(s: *mut c_char) -> String {
+    let text = String::from_utf8_lossy(crate::glib::cstr(s).unwrap_or_default()).into_owned();
+    glib::ffi::g_free(s.cast());
+    text
+}
+
+/// The notebook as JSON
+fn doc_json(t: &IpynbTab) -> Vec<u8> {
+    // SAFETY: the tab's notebook, alive as long as the tab; the JSON freed
+    unsafe {
+        let json = ipynb_doc_to_json(t.doc.get().cast());
+        let bytes = crate::glib::cstr(json).unwrap_or_default().to_vec();
+        glib::ffi::g_free(json.cast());
+        bytes
     }
+}
+
+/// A path as shown to the user (a remote one as "<machine>:<path>")
+pub(crate) fn path_display(app: *mut AppData, path: &str) -> String {
+    let c = crate::glib::cstring(path.as_bytes());
+    // SAFETY: app is the application (or NULL), c a C string; the copy freed
+    unsafe { take_string(remote_path_display(app, c.as_ptr())) }
 }
 
 /// Write the changes now (a notebook without a file: only says so)
-///
-/// # Safety
-/// `t` is a notebook tab.
-pub unsafe extern "C" fn ipynb_tab_save_now(t: *mut IpynbTab) {
-    if (*t).save_source.get() != 0 {
-        gl::g_source_remove((*t).save_source.get());
-        (*t).save_source.set(0);
-    }
-    if (*t).dirty.get() == 0 {
+pub fn ipynb_tab_save_now(t: &IpynbTab) {
+    t.save_source.remove();
+    if t.dirty.get() == 0 {
         return;
     }
-    if (*t).path.get().is_null() {
-        if (*t).closed.get() == 0 {
-            ipynb_tab_set_status(t, tr_static("Not saved yet (Ctrl+S to choose a file)"), 0);
+    let Some(path) = t.path.string() else {
+        if t.closed.get() == 0 {
+            t.set_status(&tr_s("Not saved yet (Ctrl+S to choose a file)"), false);
         }
         return;
-    }
-    let json = ipynb_doc_to_json(doc(t));
-    let saved = save_json((*t).path.get(), json);
-    if let Err(message) = &saved {
-        let msg = printf_s(tr_static("Not saved: %s"), message.as_ptr());
-        if (*t).closed.get() == 0 {
-            ipynb_tab_set_status(t, msg, 1);
+    };
+    match file_save_text(path.as_bytes(), &doc_json(t)) {
+        Err(e) => {
+            let msg = printf_s("Not saved: %s", e.message());
+            if t.closed.get() == 0 {
+                t.set_status(&msg, true);
+            }
+            glib::g_log!(glib::LogLevel::Warning, "{}: {}", path, msg);
         }
-        g_log(null(), LOG_LEVEL_WARNING, c"%s: %s".as_ptr(), (*t).path.get(), msg);
-        gl::g_free(msg.cast());
-    } else {
-        (*t).dirty.set(0);
-        if (*t).closed.get() == 0 {
-            ipynb_tab_set_status(t, tr_static("Saved"), 0);
+        Ok(()) => {
+            t.dirty.set(0);
+            if t.closed.get() == 0 {
+                t.set_status(&tr_s("Saved"), false);
+            }
         }
     }
-    gl::g_free(json.cast());
-}
-
-unsafe extern "C" fn on_save_timeout(data: *mut c_void) -> Gboolean {
-    let t = data as *mut IpynbTab;
-    (*t).save_source.set(0);
-    ipynb_tab_save_now(t);
-    gl::G_SOURCE_REMOVE
 }
 
 /// The notebook changed: saved shortly
-///
-/// # Safety
-/// `t` is a notebook tab.
-pub unsafe extern "C" fn ipynb_tab_mark_changed(t: *mut IpynbTab) {
-    (*t).dirty.set(1);
-    ipynb_tab_set_status(t, tr_static("Modified"), 0);
-    if (*t).save_source.get() != 0 {
-        gl::g_source_remove((*t).save_source.get());
-    }
-    (*t).save_source.set(gl::g_timeout_add(SAVE_DELAY_MS, Some(on_save_timeout), t.cast()));
-    ipynb_tagbar_changed(t);
+pub fn ipynb_tab_mark_changed(t: &IpynbTab) {
+    t.dirty.set(1);
+    t.set_status(&tr_s("Modified"), false);
+    let weak = t.weak();
+    t.save_source.set(glib::timeout_add_local_once(Duration::from_millis(SAVE_DELAY_MS), move || {
+        if let Some(t) = weak.upgrade() {
+            t.save_source.forget();
+            ipynb_tab_save_now(&t);
+        }
+    }));
+    // SAFETY: the tab, alive (borrowed)
+    unsafe { ipynb_tagbar_changed(std::ptr::from_ref(t).cast_mut()) };
 }
 
 // --- A notebook without a file ---
 
-/// A wrapped label added to box
+/// A wrapped label added to bx
+pub fn dialog_label(bx: &gtk4::Box, text: &str) -> gtk4::Label {
+    let label = gtk4::Label::new(Some(text));
+    label.set_wrap(true);
+    label.set_max_width_chars(60);
+    label.set_xalign(0.0);
+    bx.append(&label);
+    label
+}
+
+/// A wrapped label added to box (the callers still on raw widgets)
 ///
 /// # Safety
 /// `bx` is a GtkBox, `text` a C string.
-pub unsafe extern "C" fn ipynb_dialog_label(bx: *mut Widget, text: *const c_char) -> *mut Widget {
-    let label = gtk::gtk_label_new(text);
-    gtk::gtk_label_set_wrap(label.cast(), 1);
-    gtk::gtk_label_set_max_width_chars(label.cast(), 60);
-    gtk::gtk_label_set_xalign(label.cast(), 0.0);
-    gtk::gtk_box_append(bx.cast(), label);
-    label
+pub unsafe extern "C" fn ipynb_dialog_label(bx: *mut RawWidget, text: *const c_char) -> *mut RawWidget {
+    let bx: Borrowed<gtk4::Box> = from_glib_borrow(bx.cast::<gtk4::ffi::GtkBox>());
+    let text = String::from_utf8_lossy(crate::glib::cstr(text).unwrap_or_default()).into_owned();
+    dialog_label(&bx, &text).upcast_ref::<gtk4::Widget>().to_glib_none().0
 }
 
 /// The margined box of an AppDialog's content area, for its widgets
 ///
 /// # Safety
 /// `dlg` is an AppDialog.
-pub unsafe extern "C" fn ipynb_dialog_body(dlg: *mut Widget) -> *mut Widget {
-    let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 6);
-    gtk::gtk_widget_set_margin_top(bx, 14);
-    gtk::gtk_widget_set_margin_bottom(bx, 14);
-    gtk::gtk_widget_set_margin_start(bx, 16);
-    gtk::gtk_widget_set_margin_end(bx, 16);
-    gtk::gtk_box_append(app_dialog_get_content_area(dlg.cast()).cast(), bx);
-    bx
+pub unsafe extern "C" fn ipynb_dialog_body(dlg: *mut RawWidget) -> *mut RawWidget {
+    let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
+    bx.set_margin_top(14);
+    bx.set_margin_bottom(14);
+    bx.set_margin_start(16);
+    bx.set_margin_end(16);
+    let area: Borrowed<gtk4::Box> = from_glib_borrow(app_dialog_get_content_area(dlg.cast()).cast::<gtk4::ffi::GtkBox>());
+    area.append(&bx);
+    bx.upcast_ref::<gtk4::Widget>().to_glib_none().0
 }
 
-/// app_dialog_new() with its buttons
-unsafe fn dialog_new(title: *const c_char, parent: *mut gtk::GtkWindow, buttons: &[(*const c_char, c_int)]) -> *mut Widget {
-    let dlg = app_dialog_new_empty(title, parent);
-    for &(label, response) in buttons {
-        app_dialog_add_button(dlg.cast(), label, response);
+/// An AppDialog of the tab's window, with its buttons and the response to
+/// Enter: shown by run(), destroyed when dropped
+struct Dialog(*mut RawWidget);
+
+impl Dialog {
+    fn new(t: &IpynbTab, title: &str, buttons: &[(&str, c_int)], default: c_int) -> Dialog {
+        let title = crate::glib::cstring(title.as_bytes());
+        // SAFETY: the application's window; C strings
+        unsafe {
+            let dlg = app_dialog_new_empty(title.as_ptr(), (*t.app()).window);
+            for &(label, response) in buttons {
+                let label = crate::glib::cstring(label.as_bytes());
+                app_dialog_add_button(dlg.cast(), label.as_ptr(), response);
+            }
+            app_dialog_set_default_response(dlg.cast(), default);
+            Dialog(dlg)
+        }
     }
-    dlg
+
+    /// The box for its widgets
+    fn body(&self) -> gtk4::Box {
+        // SAFETY: a live AppDialog; the box held by it
+        unsafe { from_glib_none(ipynb_dialog_body(self.0).cast::<gtk4::ffi::GtkBox>()) }
+    }
+
+    /// Shown until a response, focus (else the button of response) focused
+    fn run(&self, focus: Option<&gtk4::Widget>, button: c_int) -> c_int {
+        // SAFETY: a live AppDialog; a widget of it
+        unsafe {
+            let focus = match focus {
+                Some(w) => w.to_glib_none().0,
+                None => app_dialog_get_widget_for_response(self.0.cast(), button),
+            };
+            app_dialog_run(self.0.cast(), focus)
+        }
+    }
+}
+
+impl Drop for Dialog {
+    fn drop(&mut self) {
+        // SAFETY: the AppDialog made by new(), destroyed once
+        unsafe { app_dialog_destroy(self.0.cast()) }
+    }
 }
 
 /// The file typed for the notebook: ~ and a relative name from its
 /// directory, "<machine>:<path>" on a connected machine, .ipynb added when
-/// missing; NULL when empty or (*outside TRUE) out of a machine's mounted folder
-unsafe fn typed_path(t: *mut IpynbTab, text: *const c_char, outside: &mut bool) -> *mut c_char {
-    *outside = false;
-    let name = gl::g_strchomp(gl::g_strchug(gl::g_strdup(text)));
-    if *name == 0 {
-        gl::g_free(name.cast());
-        return null_mut();
+/// missing; None when empty, Err when out of a machine's mounted folder
+fn typed_path(t: &IpynbTab, text: &str) -> Result<Option<String>, ()> {
+    let name = text.trim_matches(|c: char| c.is_ascii_whitespace());
+    if name.is_empty() {
+        return Ok(None);
     }
-    let mut full: *mut c_char = null_mut();
-    if remote_path_parse((*t).app.get(), name, &mut full) != 0 {
-        gl::g_free(name.cast());
-        if full.is_null() {
-            *outside = true;
-            return null_mut();
-        }
-    } else {
-        let bytes = CStr::from_ptr(name).to_bytes();
-        full = if bytes[0] == b'~' && (bytes.len() == 1 || bytes[1] == b'/') {
-            gl::g_build_filename(gl::g_get_home_dir(), name.add(1), null::<c_char>())
-        } else if gl::g_path_is_absolute(name) != 0 {
-            gl::g_strdup(name)
+    let c = crate::glib::cstring(name.as_bytes());
+    // SAFETY: the application, a C string, a string location; the string
+    // of GLib taken
+    let remote = unsafe {
+        let mut full: *mut c_char = null_mut();
+        if remote_path_parse(t.app(), c.as_ptr(), &mut full) == 0 {
+            None
+        } else if full.is_null() {
+            Some(None)
         } else {
-            gl::g_build_filename((*t).dir.get(), name, null::<c_char>())
-        };
-        gl::g_free(name.cast());
+            Some(Some(take_string(full)))
+        }
+    };
+    let mut full = if let Some(remote) = remote {
+        remote.ok_or(())?
+    } else if name == "~" || name.starts_with("~/") {
+        let home = glib::home_dir();
+        let rest = name[1..].trim_start_matches('/');
+        if rest.is_empty() { home } else { home.join(rest) }.to_string_lossy().into_owned()
+    } else if std::path::Path::new(name).is_absolute() {
+        name.to_string()
+    } else {
+        std::path::Path::new(&t.dir.string().unwrap_or_default()).join(name).to_string_lossy().into_owned()
+    };
+    if !full.to_ascii_lowercase().ends_with(".ipynb") {
+        full.push_str(".ipynb");
     }
-    let lower = gl::g_ascii_strdown(full, -1);
-    if gl::g_str_has_suffix(lower, c".ipynb".as_ptr()) == 0 {
-        let with_ext = gl::g_strconcat(full, c".ipynb".as_ptr(), null::<c_char>());
-        gl::g_free(full.cast());
-        full = with_ext;
-    }
-    gl::g_free(lower.cast());
-    full
+    Ok(Some(full))
 }
 
 /// Replace the file at path? (Enter: no)
-unsafe fn confirm_replace(t: *mut IpynbTab, path: *const c_char) -> bool {
-    let dlg = dialog_new(tr_static("Replace File"), (*(*t).app.get()).window,
-                         &[(tr_static("_Cancel"), APP_RESPONSE_CANCEL), (tr_static("_Replace"), APP_RESPONSE_OK)]);
-    let shown = remote_path_display((*t).app.get(), path);
-    let message = printf_s(tr_static("%s already exists. Replace it?"), shown);
-    gl::g_free(shown.cast());
-    ipynb_dialog_label(ipynb_dialog_body(dlg), message);
-    gl::g_free(message.cast());
-    app_dialog_set_default_response(dlg.cast(), APP_RESPONSE_CANCEL);
-    let response = app_dialog_run(dlg.cast(), app_dialog_get_widget_for_response(dlg.cast(), APP_RESPONSE_CANCEL));
-    app_dialog_destroy(dlg.cast());
-    response == APP_RESPONSE_OK
+fn confirm_replace(t: &IpynbTab, path: &str) -> bool {
+    let dlg = Dialog::new(t, &tr_s("Replace File"),
+                          &[(&tr_s("_Cancel"), APP_RESPONSE_CANCEL), (&tr_s("_Replace"), APP_RESPONSE_OK)], APP_RESPONSE_CANCEL);
+    dialog_label(&dlg.body(), &printf_s("%s already exists. Replace it?", &path_display(t.app(), path)));
+    dlg.run(None, APP_RESPONSE_CANCEL) == APP_RESPONSE_OK
 }
 
 /// The tab edits the file at path from now on
-unsafe fn set_path(t: *mut IpynbTab, path: *const c_char) {
-    (*t).name.set(gl::g_path_get_basename(path));
-    (*t).dir.set(gl::g_path_get_dirname(path));
-    (*t).path.set_c(path);
-    gtk::gtk_label_set_text((*t).label_text.get().cast(), (*t).name.get());
-    let chars = gl::g_utf8_strlen((*t).name.get(), -1).min(IPYNB_TAB_MAX_CHARS as std::ffi::c_long);
-    gtk::gtk_label_set_width_chars((*t).label_text.get().cast(), chars as c_int);
-    let shown = remote_path_display((*t).app.get(), (*t).path.get());
-    gtk::gtk_widget_set_tooltip_text((*t).tab_label.get(), shown);
-    gl::g_free(shown.cast());
-    editor_page_set_file((*t).root.get(), (*t).path.get());
+fn set_path(t: &IpynbTab, path: &str) {
+    let p = std::path::Path::new(path);
+    // As g_path_get_basename() and g_path_get_dirname()
+    let name = p.file_name().map_or_else(|| path.to_string(), |n| n.to_string_lossy().into_owned());
+    let dir = match p.parent() {
+        Some(d) if !d.as_os_str().is_empty() => d.to_string_lossy().into_owned(),
+        _ if path.starts_with('/') => "/".to_string(),
+        _ => ".".to_string(),
+    };
+    t.name.put(Some(&name));
+    t.dir.put(Some(&dir));
+    t.path.put(Some(path));
+    if let Some(label) = t.label_text.opt() {
+        label.set_text(&name);
+        label.set_width_chars(name.chars().count().min(IPYNB_TAB_MAX_CHARS as usize) as i32);
+    }
+    if let Some(tab_label) = t.tab_label.opt() {
+        tab_label.set_tooltip_text(Some(&path_display(t.app(), path)));
+    }
+    let c = crate::glib::cstring(path.as_bytes());
+    // SAFETY: the page (live while the tab saves), a C string
+    unsafe { editor_page_set_file(t.root.get(), c.as_ptr()) };
 }
 
 /// Ask for a file name and write the notebook there; the tab edits that file
-/// from then on. FALSE when cancelled.
-///
-/// # Safety
-/// `t` is NULL or a notebook tab.
-pub unsafe extern "C" fn ipynb_save_as(t: *mut IpynbTab) -> Gboolean {
-    if t.is_null() || (*t).closed.get() != 0 {
-        return 0;
+/// from then on. False when cancelled.
+pub fn ipynb_save_as(t: &IpynbTab) -> bool {
+    if t.closed.get() != 0 {
+        return false;
     }
-    let local = gl::g_build_filename((*t).dir.get(), (*t).name.get(), null::<c_char>());
-    let mut text = remote_path_display((*t).app.get(), local);
-    gl::g_free(local.cast());
-    let mut problem: *mut c_char = null_mut();
-    let mut saved = false;
+    let local = std::path::Path::new(&t.dir.string().unwrap_or_default())
+        .join(t.name.string().unwrap_or_default())
+        .to_string_lossy()
+        .into_owned();
+    let mut text = path_display(t.app(), &local);
+    let mut problem: Option<String> = None;
     loop {
-        let dlg = dialog_new(tr_static("Save Notebook"), (*(*t).app.get()).window,
-                             &[(tr_static("_Cancel"), APP_RESPONSE_CANCEL), (tr_static("_Save"), APP_RESPONSE_OK)]);
-        app_dialog_set_default_response(dlg.cast(), APP_RESPONSE_OK);
-        let bx = ipynb_dialog_body(dlg);
-        ipynb_dialog_label(bx, tr_static("File name (from the notebook's folder):"));
-        let entry = gtk::gtk_entry_new();
-        gtk::gtk_editable_set_text(entry.cast(), text);
-        gtk::gtk_entry_set_activates_default(entry.cast(), 1);
-        gtk::gtk_widget_set_size_request(entry, 360, -1);
-        gtk::gtk_box_append(bx.cast(), entry);
-        if !problem.is_null() {
-            gtk::gtk_widget_add_css_class(ipynb_dialog_label(bx, problem), c"error".as_ptr());
+        let dlg = Dialog::new(t, &tr_s("Save Notebook"),
+                              &[(&tr_s("_Cancel"), APP_RESPONSE_CANCEL), (&tr_s("_Save"), APP_RESPONSE_OK)], APP_RESPONSE_OK);
+        let bx = dlg.body();
+        dialog_label(&bx, &tr_s("File name (from the notebook's folder):"));
+        let entry = gtk4::Entry::new();
+        entry.set_text(&text);
+        entry.set_activates_default(true);
+        entry.set_size_request(360, -1);
+        bx.append(&entry);
+        if let Some(p) = problem.take() {
+            dialog_label(&bx, &p).add_css_class("error");
         }
-        let response = app_dialog_run(dlg.cast(), entry);
-        gl::g_free(text.cast());
-        text = gl::g_strdup(gtk::gtk_editable_get_text(entry.cast()));
-        app_dialog_destroy(dlg.cast());
-        gl::g_free(problem.cast());
-        problem = null_mut();
-        if response != APP_RESPONSE_OK || (*t).closed.get() != 0 {
-            break;
+        let response = dlg.run(Some(entry.upcast_ref()), APP_RESPONSE_OK);
+        text = entry.text().to_string();
+        drop(dlg);
+        if response != APP_RESPONSE_OK || t.closed.get() != 0 {
+            return false;
         }
 
-        let mut outside = false;
-        let path = typed_path(t, text, &mut outside);
-        let shown = if !path.is_null() { remote_path_display((*t).app.get(), path) } else { null_mut() };
-        let open = if !path.is_null() { ipynb_tab_find((*t).app.get(), path) } else { null_mut() };
-        if outside {
-            problem = gl::g_strdup(tr_static("Only the folder opened on the remote machine can be used."));
-        } else if path.is_null() {
-            problem = gl::g_strdup(tr_static("Type a file name."));
-        } else if !open.is_null() && open != t {
-            problem = printf_s(tr_static("%s is open in another tab."), shown);
-        } else if vfs_file_test(crate::glib::cstr(path).unwrap_or_default(), gl::G_FILE_TEST_IS_DIR as c_int) {
-            problem = printf_s(tr_static("%s is a folder."), shown);
-        } else if !vfs_file_test(crate::glib::cstr(path).unwrap_or_default(), gl::G_FILE_TEST_EXISTS as c_int) || confirm_replace(t, path) {
-            let json = ipynb_doc_to_json(doc(t));
-            match save_json(path, json) {
+        let typed = typed_path(t, &text);
+        let Ok(path) = typed else {
+            problem = Some(tr_s("Only the folder opened on the remote machine can be used."));
+            continue;
+        };
+        let Some(path) = path else {
+            problem = Some(tr_s("Type a file name."));
+            continue;
+        };
+        let shown = path_display(t.app(), &path);
+        let c = crate::glib::cstring(path.as_bytes());
+        // SAFETY: the application, a C string
+        let open = unsafe { ipynb_tab_find(t.app(), c.as_ptr()) };
+        if !open.is_null() && !std::ptr::eq(open, t) {
+            problem = Some(printf_s("%s is open in another tab.", &shown));
+        } else if vfs_file_test(path.as_bytes(), glib::ffi::G_FILE_TEST_IS_DIR as c_int) {
+            problem = Some(printf_s("%s is a folder.", &shown));
+        } else if !vfs_file_test(path.as_bytes(), glib::ffi::G_FILE_TEST_EXISTS as c_int) || confirm_replace(t, &path) {
+            match file_save_text(path.as_bytes(), &doc_json(t)) {
                 Ok(()) => {
-                    set_path(t, path);
-                    (*t).dirty.set(0);
-                    ipynb_tab_set_status(t, tr_static("Saved"), 0);
-                    app_emit((*t).app.get(), APP_EVENT_FILES_CHANGED);
-                    saved = true;
+                    set_path(t, &path);
+                    t.dirty.set(0);
+                    t.set_status(&tr_s("Saved"), false);
+                    // SAFETY: the application
+                    unsafe { app_emit(t.app(), APP_EVENT_FILES_CHANGED) };
+                    return true;
                 }
-                Err(message) => problem = printf_s(tr_static("Not saved: %s"), message.as_ptr()),
+                Err(e) => problem = Some(printf_s("Not saved: %s", e.message())),
             }
-            gl::g_free(json.cast());
         }
-        gl::g_free(shown.cast());
-        gl::g_free(path.cast());
-        if saved {
-            break;
-        }
-        // problem NULL: not replaced, asked again
+        // problem None: not replaced, asked again
     }
-    gl::g_free(text.cast());
-    gl::g_free(problem.cast());
-    saved as Gboolean
 }
 
 /// Before closing: a notebook without a file and with changes asks to save
-/// them (Save As), drop them, or stay open (FALSE)
-///
-/// # Safety
-/// `t` is NULL or a notebook tab.
-pub unsafe extern "C" fn ipynb_save_may_close(t: *mut IpynbTab) -> Gboolean {
-    if t.is_null() || (*t).closed.get() != 0 || !(*t).path.get().is_null() || (*t).dirty.get() == 0 {
-        return 1;
+/// them (Save As), drop them, or stay open (false)
+pub fn ipynb_save_may_close(t: &IpynbTab) -> bool {
+    if t.closed.get() != 0 || !t.path.is_none() || t.dirty.get() == 0 {
+        return true;
     }
-    let dlg = dialog_new(tr_static("Unsaved Notebook"), (*(*t).app.get()).window,
-                         &[(tr_static("_Cancel"), APP_RESPONSE_CANCEL),
-                           (tr_static("Close _Without Saving"), APP_RESPONSE_NO),
-                           (tr_static("_Save…"), APP_RESPONSE_OK)]);
-    let message = printf_s(tr_static("%s has never been saved. Save it before closing?"), (*t).name.get());
-    ipynb_dialog_label(ipynb_dialog_body(dlg), message);
-    gl::g_free(message.cast());
-    // Destructive choice: Enter keeps the notebook
-    app_dialog_set_default_response(dlg.cast(), APP_RESPONSE_CANCEL);
-    let response = app_dialog_run(dlg.cast(), app_dialog_get_widget_for_response(dlg.cast(), APP_RESPONSE_CANCEL));
-    app_dialog_destroy(dlg.cast());
+    let dlg = Dialog::new(t, &tr_s("Unsaved Notebook"),
+                          &[(&tr_s("_Cancel"), APP_RESPONSE_CANCEL),
+                            (&tr_s("Close _Without Saving"), APP_RESPONSE_NO),
+                            (&tr_s("_Save…"), APP_RESPONSE_OK)],
+                          // Destructive choice: Enter keeps the notebook
+                          APP_RESPONSE_CANCEL);
+    dialog_label(&dlg.body(), &printf_s("%s has never been saved. Save it before closing?", &t.name.string().unwrap_or_default()));
+    let response = dlg.run(None, APP_RESPONSE_CANCEL);
+    drop(dlg);
     if response == APP_RESPONSE_OK {
         return ipynb_save_as(t);
     }
     if response != APP_RESPONSE_NO {
-        return 0;
+        return false;
     }
-    (*t).dirty.set(0); // given up
-    1
+    t.dirty.set(0); // given up
+    true
 }
 
 /// Whether the app may quit: every notebook without a file asked first
@@ -327,9 +362,11 @@ pub unsafe extern "C" fn ipynb_save_may_close(t: *mut IpynbTab) -> Gboolean {
 pub unsafe extern "C" fn ipynb_tab_confirm_quit(app: *mut AppData) -> Gboolean {
     let mut i = 0;
     while !app.is_null() && !(*app).ipynb_pages.is_null() && i < (*(*app).ipynb_pages).len {
-        let page = *(*(*app).ipynb_pages).pdata.add(i as usize) as *mut Widget;
-        if ipynb_save_may_close(ipynb_tab_of(page)) == 0 {
-            return 0;
+        let page: Borrowed<gtk4::Widget> = from_glib_borrow(*(*(*app).ipynb_pages).pdata.add(i as usize) as *mut RawWidget);
+        if let Some(t) = tab_of_widget(&page) {
+            if !ipynb_save_may_close(&t) {
+                return 0;
+            }
         }
         i += 1;
     }

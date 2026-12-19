@@ -25,7 +25,7 @@ fn on_clear_outputs(t: Tab) {
         if ipynb_doc_clear_outputs((*t.0).doc.get().cast(), u32::MAX) == 0 {
             return;
         }
-        ipynb_tab_mark_changed(t.0);
+        ipynb_tab_mark_changed(&*t.0);
         ipynb_tab_rebuild_cells(t.0);
     }
 }
@@ -34,10 +34,10 @@ fn on_edit_json(t: Tab) {
     let t = t.0;
     // SAFETY: the tab is alive (Tab)
     unsafe {
-        if (*t).path.get().is_null() && ipynb_save_as(t) == 0 {
+        if (*t).path.get().is_null() && !ipynb_save_as(&*t) {
             return; // a file to open first
         }
-        ipynb_tab_save_now(t);
+        ipynb_tab_save_now(&*t);
         editor_open_text_file((*t).app.get(), (*t).name.get(), (*t).path.get());
     }
 }

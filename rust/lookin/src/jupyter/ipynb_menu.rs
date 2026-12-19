@@ -192,7 +192,7 @@ fn on_split_cell(t: Tab, index: c_uint, view: &gtk4::TextView) {
         // last)
         (*t).editing.remove(doc.cell_key(index));
         let index = doc.split_cell(index, &parts);
-        ipynb_tab_mark_changed(t);
+        ipynb_tab_mark_changed(&*t);
         ipynb_tab_queue_rebuild(t, index);
     }
 }

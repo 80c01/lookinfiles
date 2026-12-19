@@ -12,7 +12,6 @@ use crate::support::display::no_display;
 use crate::support::ipynb_test_tab::{build_cells, gtk_str, set_no_focus, set_on_build, spin, tab, take_calls, IPYNB_TEST_DOC};
 use crate::support::{owned, setenv, Suite};
 use gio::ffi as gi;
-use glib::ffi as gl;
 use glib::gobject_ffi as go;
 use gtk4::ffi as g;
 use lookin::jupyter::ipynb_doc::{ipynb_doc_cell_key, ipynb_doc_cell_source, ipynb_doc_cell_type, ipynb_doc_n_cells, ipynb_doc_remove_cell};
@@ -269,7 +268,7 @@ fn cell_menu() {
         assert_calls("");
         assert!(popover_of(t).is_null());
         assert_eq!(n_cells(t), 2);
-        gl::g_source_remove((*t).save_source.replace(0)); // marked changed
+        (*t).save_source.remove(); // marked changed
         g::gtk_window_destroy(win.cast());
     }
 }
@@ -348,7 +347,7 @@ fn split() {
         (*t).closed.set(1);
         split_at(view);
         assert_calls("");
-        gl::g_source_remove((*t).save_source.replace(0)); // the save after the splits
+        (*t).save_source.remove(); // the save after the splits
         g::gtk_window_destroy(win.cast());
     }
 }
