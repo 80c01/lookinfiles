@@ -106,9 +106,12 @@ fn parent(exe: &str, names: &[String], suites: &[&'static Suite]) -> ExitCode {
     let root = repo_root();
     let logs = std::env::temp_dir().join(format!("lookin-unit-{}", std::process::id()));
     std::fs::create_dir_all(&logs).expect("log directory");
-    let headless = std::env::var_os("DISPLAY").is_none_or(|d| d.is_empty())
-        && std::env::var_os("WAYLAND_DISPLAY").is_none_or(|d| d.is_empty());
-    let xvfb = headless && Command::new("sh").args(["-c", "command -v xvfb-run"]).stdout(Stdio::null()).status().is_ok_and(|s| s.success());
+    // The display suites run on X servers of their own whenever xvfb-run is
+    // there, even with a display (a desktop, an outer `xvfb-run make unit`):
+    // suites run in parallel on one display take each other's focus and
+    // active window, so what a window draws (its :backdrop state, the focus
+    // ring) changes under a suite
+    let xvfb = Command::new("sh").args(["-c", "command -v xvfb-run"]).stdout(Stdio::null()).status().is_ok_and(|s| s.success());
     let jobs = std::thread::available_parallelism().map_or(4, |n| n.get());
     let mut running: Vec<Running> = Vec::new();
     let mut free: Vec<usize> = (0..jobs).rev().collect();

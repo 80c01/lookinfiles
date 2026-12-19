@@ -48,9 +48,11 @@ make clean        # remove binary, build/ and build-asan/
   runs each mutant (one text replacement) against a suite, puts the file
   back after each, and says whether the suite caught it.
 - The unit tests of widget modules need a display: the `display: true`
-  suites. Without a display, they run under `xvfb-run` (one X server per
-  parallel slot, its number claimed by a file in /tmp so that two runs at
-  once never share one); they skip without one (`no_display()` of
+  suites. They run under `xvfb-run` whenever it is installed, even with a
+  display (one X server per parallel slot, its number claimed by a file in
+  /tmp so that two runs at once never share one): suites in parallel on one
+  display would take each other's focus and active window. Without
+  `xvfb-run` they use the display, and skip without one (`no_display()` of
   `support::display`).
 - There is no real display in the sandbox (`Gtk-WARNING: cannot open display`
   is expected when running the binary directly). Logic that can be tested
