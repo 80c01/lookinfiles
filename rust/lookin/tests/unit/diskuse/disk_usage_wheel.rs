@@ -4,8 +4,8 @@
 //! folder for a point in its file), a double click opening a folder or
 //! revealing a file by its full path, a click in the hole going up (not
 //! from the root, not a double click); the tooltips (the hole's only below
-//! the root); nothing before a folder, nor for an empty one; calls on NULL
-//! and on another widget. Needs a display: skipped without one.
+//! the root); nothing before a folder, nor for an empty one; calls on
+//! another widget. Needs a display: skipped without one.
 
 use crate::support::display::{self, no_display};
 use crate::support::{borrowed, cstr, setenv, Suite};
@@ -17,8 +17,11 @@ use gtk4::ffi::GtkWidget;
 use lookin::core::disk_scan::{DiskFile, DiskNode};
 use lookin::diskuse::disk_usage_wheel::*;
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_void};
+use glib::translate::{from_glib_none, ToGlibPtr};
+use gtk4::prelude::*;
+use std::ffi::{c_int, CStr};
 use std::ptr::{null, null_mut};
+use std::rc::Rc;
 
 pub const SUITE: Suite = Suite {
     name: "disk_usage_wheel",
@@ -48,23 +51,15 @@ fn call(s: String) {
     CALLS.with(|c| c.borrow_mut().push_str(&s));
 }
 
-unsafe extern "C" fn on_selected(_data: *mut c_void, name: *const c_char) {
-    // SAFETY: a C string
-    call(format!("[selected {}]", unsafe { borrowed(name) }.unwrap()));
-}
-
-unsafe extern "C" fn on_open(_data: *mut c_void, folder: *mut DiskNode) {
-    // SAFETY: a node with its name
-    call(format!("[open {}]", unsafe { borrowed((*folder).name) }.unwrap()));
-}
-
-unsafe extern "C" fn on_reveal(_data: *mut c_void, path: *const c_char) {
-    // SAFETY: a C string
-    call(format!("[reveal {}]", unsafe { borrowed(path) }.unwrap()));
-}
-
-unsafe extern "C" fn on_up(_data: *mut c_void) {
-    call("[up]".to_string());
+/// Handlers logging their calls
+fn handlers() -> DiskUsageWheelHandlers {
+    DiskUsageWheelHandlers {
+        selected: Some(Rc::new(|name: &CStr| call(format!("[selected {}]", name.to_str().unwrap())))),
+        // SAFETY: a node with its name
+        open: Some(Rc::new(|folder: *mut DiskNode| call(format!("[open {}]", unsafe { borrowed((*folder).name) }.unwrap())))),
+        reveal: Some(Rc::new(|path: &CStr| call(format!("[reveal {}]", path.to_str().unwrap())))),
+        up: Some(Rc::new(|| call("[up]".to_string()))),
+    }
 }
 
 fn click_of(w: *mut GtkWidget) -> *mut gobject::GObject {
@@ -157,14 +152,23 @@ fn render(w: *mut GtkWidget) {
 }
 
 fn show(wheel: *mut GtkWidget, node: *mut DiskNode) {
-    // SAFETY: NULL or a widget, NULL or a node
-    unsafe { disk_usage_wheel_show(wheel.cast(), node) };
+    // SAFETY: a live widget, NULL or a node alive until the next call
+    unsafe { disk_usage_wheel_show(&from_glib_none(wheel), node) };
 }
 
 fn select(wheel: *mut GtkWidget, name: &str) {
     let n = cstr(name);
-    // SAFETY: NULL or a widget, a C string
-    unsafe { disk_usage_wheel_select(wheel.cast(), n.as_ptr()) };
+    // SAFETY: a live widget
+    disk_usage_wheel_select(&unsafe { from_glib_none(wheel) }, Some(&n));
+}
+
+/// A wheel in a window, which keeps it
+fn wheel_new(handlers: DiskUsageWheelHandlers) -> (*mut GtkWidget, *mut GtkWidget) {
+    let w = disk_usage_wheel_new(handlers);
+    w.set_size_request(400, 400);
+    let wheel: *mut GtkWidget = w.to_glib_none().0;
+    // SAFETY: GTK initialized; the window takes the wheel
+    unsafe { (wheel, display::window(wheel)) }
 }
 
 /// 400 x 400: the hole within 52 px of the centre, the first ring from 53
@@ -175,17 +179,12 @@ fn wheel() {
         return;
     }
     calls_clear();
-    let h = DiskUsageWheelHandlers { selected: Some(on_selected), open: Some(on_open), reveal: Some(on_reveal), up: Some(on_up), data: null_mut() };
-    // SAFETY: handlers copied by the wheel; GTK initialized
-    let wheel: *mut GtkWidget = unsafe { disk_usage_wheel_new(&h) }.cast();
+    let (wheel, win) = wheel_new(handlers());
     // SAFETY: live widgets of the case
     unsafe {
         assert!(gobject::g_type_check_instance_is_a(wheel.cast(), g::gtk_drawing_area_get_type()) != 0);
         assert!(g::gtk_widget_get_has_tooltip(wheel) != 0);
-        g::gtk_widget_set_size_request(wheel, 400, 400);
     }
-    // SAFETY: the wheel, floating
-    let win = unsafe { display::window(wheel) };
     render(wheel);
     // Nothing shown
     press(wheel, 1, 200.0, 200.0);
@@ -251,8 +250,6 @@ fn wheel() {
     press(wheel, 2, 270.0, 200.0);
     assert_eq!(calls(), "");
 
-    show(null_mut(), a);
-    select(null_mut(), "x");
     // SAFETY: a label of the case, unreferenced after
     unsafe {
         let label = gobject::g_object_ref_sink(g::gtk_label_new(c"x".as_ptr()).cast()) as *mut GtkWidget;
@@ -269,12 +266,7 @@ fn no_handlers() {
     if no_display() {
         return;
     }
-    // SAFETY: GTK initialized; no handlers
-    let wheel: *mut GtkWidget = unsafe { disk_usage_wheel_new(null()) }.cast();
-    // SAFETY: a live widget
-    unsafe { g::gtk_widget_set_size_request(wheel, 400, 400) };
-    // SAFETY: the wheel, floating
-    let win = unsafe { display::window(wheel) };
+    let (wheel, win) = wheel_new(DiskUsageWheelHandlers::default());
     let a = tree_new();
     show(wheel, a);
     render(wheel);
