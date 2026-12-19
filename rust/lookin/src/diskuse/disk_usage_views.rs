@@ -8,7 +8,7 @@
 
 use super::disk_usage_charts::{disk_usage_charts_new, disk_usage_charts_show, disk_usage_search_fn, DiskUsageSearch};
 use gtk4::glib::translate::ToGlibPtr;
-use super::disk_usage_map::{disk_usage_map_new, disk_usage_map_select, disk_usage_map_show, DiskUsageMapHandlers};
+use super::disk_usage_map::{disk_usage_map_c_handlers, disk_usage_map_new, disk_usage_map_select, disk_usage_map_show};
 use super::disk_usage_wheel::{disk_usage_wheel_new, disk_usage_wheel_select, disk_usage_wheel_show,
                               DiskUsageWheelHandlers};
 use crate::core::disk_scan::DiskNode;
@@ -52,7 +52,7 @@ pub struct DiskUsageViewsHandlers {
 struct Views {
     stack: *mut Widget,
     buttons: [*mut Widget; VIEW_COUNT],
-    map: *mut Widget,
+    map: Option<gtk4::Widget>,
     wheel: *mut Widget,
     charts: Option<gtk4::Widget>,
 }
@@ -107,14 +107,14 @@ unsafe extern "C" fn views_free(data: *mut c_void) {
 /// # Safety
 /// `handlers` is NULL or valid; its functions take its data.
 pub unsafe extern "C" fn disk_usage_views_new(handlers: *const DiskUsageViewsHandlers) -> *mut Widget {
-    let v = Box::into_raw(Box::new(Views { stack: null_mut(), buttons: [null_mut(); VIEW_COUNT], map: null_mut(),
+    let v = Box::into_raw(Box::new(Views { stack: null_mut(), buttons: [null_mut(); VIEW_COUNT], map: None,
                                            wheel: null_mut(), charts: None }));
     let h = handlers.as_ref().copied().unwrap_or(DiskUsageViewsHandlers { selected: None, open: None, reveal: None,
                                                                           up: None, search: None, data: null_mut() });
-    let map_handlers = DiskUsageMapHandlers { selected: h.selected, open: h.open, reveal: h.reveal, data: h.data };
+    let map_handlers = disk_usage_map_c_handlers(h.selected, h.open, h.reveal, h.data);
     let wheel_handlers = DiskUsageWheelHandlers { selected: h.selected, open: h.open, reveal: h.reveal, up: h.up,
                                                   data: h.data };
-    (*v).map = disk_usage_map_new(&map_handlers);
+    let map = disk_usage_map_new(map_handlers);
     (*v).wheel = disk_usage_wheel_new(&wheel_handlers);
     let charts = disk_usage_charts_new(disk_usage_search_fn(h.search, h.data));
 
@@ -136,7 +136,8 @@ pub unsafe extern "C" fn disk_usage_views_new(handlers: *const DiskUsageViewsHan
     let stack = gtk::gtk_stack_new();
     (*v).stack = stack;
     gtk::gtk_widget_set_vexpand(stack, 1);
-    gtk::gtk_stack_add_named(stack.cast(), (*v).map, VIEW_NAMES[VIEW_MAP].as_ptr());
+    gtk::gtk_stack_add_named(stack.cast(), map.to_glib_none().0, VIEW_NAMES[VIEW_MAP].as_ptr());
+    (*v).map = Some(map);
     gtk::gtk_stack_add_named(stack.cast(), (*v).wheel, VIEW_NAMES[VIEW_WHEEL].as_ptr());
     gtk::gtk_stack_add_named(stack.cast(), charts.to_glib_none().0, VIEW_NAMES[VIEW_CHARTS].as_ptr());
     (*v).charts = Some(charts);
@@ -153,7 +154,9 @@ pub unsafe extern "C" fn disk_usage_views_new(handlers: *const DiskUsageViewsHan
 /// `views` is NULL or a widget, `node` NULL or a node alive until the next call.
 pub unsafe extern "C" fn disk_usage_views_show(views: *mut Widget, node: *mut DiskNode, searchable: Gboolean) {
     let Some(v) = views_state(views).as_ref() else { return };
-    disk_usage_map_show(v.map, node);
+    if let Some(map) = &v.map {
+        disk_usage_map_show(map, node);
+    }
     disk_usage_wheel_show(v.wheel, node);
     if let Some(charts) = &v.charts {
         disk_usage_charts_show(charts, node, searchable != 0);
@@ -166,7 +169,9 @@ pub unsafe extern "C" fn disk_usage_views_show(views: *mut Widget, node: *mut Di
 /// `views` is NULL or a widget, `name` NULL or a C string.
 pub unsafe extern "C" fn disk_usage_views_select(views: *mut Widget, name: *const c_char) {
     let Some(v) = views_state(views).as_ref() else { return };
-    disk_usage_map_select(v.map, name);
+    if let Some(map) = &v.map {
+        disk_usage_map_select(map, (!name.is_null()).then(|| CStr::from_ptr(name)));
+    }
     disk_usage_wheel_select(v.wheel, name);
 }
 

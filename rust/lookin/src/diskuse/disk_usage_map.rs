@@ -13,25 +13,20 @@ use crate::core::disk_stats::{disk_format_percent, disk_kind_of_extension};
 use crate::core::treemap_layout::{squarify, TreemapRect};
 use crate::gettext::{ntr, tr};
 use crate::glib::array_items;
+use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::theme::palette::{rgb, PAL_ACCENT, PAL_BADGE_FG, PAL_BG_BLOCK, PAL_BG_VIEW, PAL_BORDER, PAL_FG_SUBTLE,
                             PAL_FG_TEXT, PAL_ICON_BLUE, PAL_ICON_GREEN, PAL_ICON_GREY, PAL_ICON_GREY_LIGHT,
                             PAL_ICON_ORANGE, PAL_ICON_PINK, PAL_ICON_PURPLE, PAL_ICON_RED, PAL_ICON_YELLOW};
-use gtk4::cairo::ffi as cairo;
-use gtk4::ffi as gtk;
+use gtk4::cairo;
 use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use gtk4::pango::ffi as pango;
-use std::ffi::{c_char, c_int, c_void, CStr};
+use gtk4::pango;
+use gtk4::prelude::*;
+use std::cell::RefCell;
+use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::ptr::{null, null_mut};
+use std::rc::Rc;
 
-type Widget = gtk::GtkWidget;
-type Gboolean = glib::gboolean;
-
-extern "C" {
-    fn pango_cairo_show_layout(cr: *mut c_void, layout: *mut c_void);
-}
-
-const MAP_KEY: &CStr = c"lookin-disk-usage-map";
+const MAP_KEY: &str = "lookin-disk-usage-map";
 /// folder levels drawn inside the folder shown
 const MAX_DEPTH: u32 = 3;
 /// rectangles per folder; the smallest others are summed up
@@ -41,7 +36,7 @@ const HEADER: f64 = 16.0;
 /// smallest rectangle that gets a name
 const MIN_LABEL_W: f64 = 44.0;
 const MIN_LABEL_H: f64 = 15.0;
-const PANGO_SCALE: f64 = gtk4::pango::ffi::PANGO_SCALE as f64;
+const PANGO_SCALE: f64 = pango::SCALE as f64;
 
 // DiskKind
 const KIND_DOCUMENTS: c_int = 0;
@@ -52,17 +47,34 @@ const KIND_ARCHIVES: c_int = 4;
 const KIND_CODE: c_int = 5;
 const KIND_PROGRAMS: c_int = 6;
 
-/// DiskUsageMapHandlers
-#[repr(C)]
-#[derive(Clone, Copy)]
+/// What a click on the map asks
+#[derive(Clone, Default)]
 pub struct DiskUsageMapHandlers {
     /// A click: name of the entry of the folder shown that holds the point
-    pub selected: Option<unsafe extern "C" fn(data: *mut c_void, name: *const c_char)>,
+    pub selected: Option<Rc<dyn Fn(&CStr)>>,
     /// A double click on a folder (any depth)
-    pub open: Option<unsafe extern "C" fn(data: *mut c_void, folder: *mut DiskNode)>,
+    pub open: Option<Rc<dyn Fn(*mut DiskNode)>>,
     /// A double click on a file: its full path
-    pub reveal: Option<unsafe extern "C" fn(data: *mut c_void, path: *const c_char)>,
-    pub data: *mut c_void,
+    pub reveal: Option<Rc<dyn Fn(&CStr)>>,
+}
+
+/// A C-shaped handler of a name (selected, reveal)
+pub type NameHandler = unsafe extern "C" fn(data: *mut c_void, name: *const c_char);
+/// A C-shaped handler of a folder (open)
+pub type FolderHandler = unsafe extern "C" fn(data: *mut c_void, folder: *mut DiskNode);
+
+/// The handlers of C-shaped functions taking data
+///
+/// # Safety
+/// The functions take data, alive as long as the map.
+pub unsafe fn disk_usage_map_c_handlers(selected: Option<NameHandler>, open: Option<FolderHandler>,
+                                        reveal: Option<NameHandler>, data: *mut c_void) -> DiskUsageMapHandlers {
+    let name = |f: NameHandler| Rc::new(move |name: &CStr| unsafe { f(data, name.as_ptr()) }) as Rc<dyn Fn(&CStr)>;
+    DiskUsageMapHandlers {
+        selected: selected.map(name),
+        open: open.map(|f| Rc::new(move |folder: *mut DiskNode| unsafe { f(data, folder) }) as Rc<dyn Fn(*mut DiskNode)>),
+        reveal: reveal.map(name),
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -98,17 +110,22 @@ struct Tile {
 }
 
 struct Map {
-    area: *mut Widget,
-    handlers: DiskUsageMapHandlers,
     /// folder drawn (borrowed), NULL: none
     node: *mut DiskNode,
     /// entry outlined
-    selected: *mut c_char,
+    selected: Option<CString>,
     /// parents before their content
     tiles: Vec<Tile>,
     /// size the tiles were laid out for, -1: to do
     laid_w: c_int,
     laid_h: c_int,
+}
+
+/// The state of a map widget
+struct MapState {
+    area: gtk4::glib::WeakRef<gtk4::DrawingArea>,
+    handlers: DiskUsageMapHandlers,
+    map: RefCell<Map>,
 }
 
 unsafe fn kind_of_name(name: *const c_char) -> c_int {
@@ -189,75 +206,70 @@ fn kind_role(kind: c_int) -> usize {
     }
 }
 
-unsafe fn set_color(cr: *mut cairo::cairo_t, role: usize, alpha: f64) {
+fn set_color(cr: &cairo::Context, role: usize, alpha: f64) {
     let (r, g, b) = rgb(role);
-    cairo::cairo_set_source_rgba(cr, r, g, b, alpha);
+    cr.set_source_rgba(r, g, b, alpha);
 }
 
 /// "12 other files", or "34 more" for the smallest entries summed up
-unsafe fn other_text(t: &Tile) -> *mut c_char {
-    let num = glib::g_strdup_printf(c"%lu".as_ptr(), t.count as std::ffi::c_ulong);
-    let format = if !t.parent.is_null() && t.count == disk_node_other_files_count(t.parent) {
-        ntr("%s other file", "%s other files", t.count)
-    } else {
-        ntr("%s more", "%s more", t.count)
-    };
-    let text = glib::g_strdup_printf(format.as_ptr(), num);
-    glib::g_free(num.cast());
-    text
+fn other_text(t: &Tile) -> String {
+    // SAFETY: the parent of a tile is a live node of the folder shown
+    let others = !t.parent.is_null() && t.count == unsafe { disk_node_other_files_count(t.parent) };
+    let format = if others { ntr("%s other file", "%s other files", t.count) } else { ntr("%s more", "%s more", t.count) };
+    format.to_string_lossy().replacen("%s", &t.count.to_string(), 1)
+}
+
+/// A string of the tree as text
+fn text_of(p: *const c_char) -> String {
+    if p.is_null() {
+        return String::new();
+    }
+    // SAFETY: a C string of the tree, alive with it
+    unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()
 }
 
 /// text in one line from (x, y), cut to width
-unsafe fn draw_text(cr: *mut cairo::cairo_t, layout: *mut pango::PangoLayout, text: *const c_char, x: f64, y: f64,
-                    width: f64, role: usize) {
-    pango::pango_layout_set_text(layout, text, -1);
-    pango::pango_layout_set_width(layout, (width * PANGO_SCALE) as c_int);
+fn draw_text(cr: &cairo::Context, layout: &pango::Layout, text: &str, x: f64, y: f64, width: f64, role: usize) {
+    layout.set_text(text);
+    layout.set_width((width * PANGO_SCALE) as c_int);
     set_color(cr, role, 1.0);
-    cairo::cairo_move_to(cr, x, y);
-    pango_cairo_show_layout(cr.cast(), layout.cast());
+    cr.move_to(x, y);
+    pangocairo::functions::show_layout(cr, layout);
 }
 
 /// The name of a rectangle (and its size when there is room)
-unsafe fn draw_label(cr: *mut cairo::cairo_t, layout: *mut pango::PangoLayout, t: &Tile, role: usize) {
+fn draw_label(cr: &cairo::Context, layout: &pango::Layout, t: &Tile, role: usize) {
     if t.r.w < MIN_LABEL_W || t.r.h < MIN_LABEL_H {
         return;
     }
-    let name = if t.kind == TileKind::Other { other_text(t) } else { glib::g_strdup(t.name) };
-    let size = glib::g_format_size(t.size);
-    let text = if t.r.w >= 120.0 {
-        glib::g_strdup_printf(c"%s · %s".as_ptr(), name, size)
-    } else {
-        glib::g_strdup(name)
-    };
-    draw_text(cr, layout, text, t.r.x + 4.0, t.r.y + 1.0, t.r.w - 8.0, role);
-    glib::g_free(text.cast());
-    glib::g_free(size.cast());
-    glib::g_free(name.cast());
+    let name = if t.kind == TileKind::Other { other_text(t) } else { text_of(t.name) };
+    let text = if t.r.w >= 120.0 { format!("{} · {}", name, gtk4::glib::format_size(t.size)) } else { name };
+    draw_text(cr, layout, &text, t.r.x + 4.0, t.r.y + 1.0, t.r.w - 8.0, role);
 }
 
-unsafe extern "C" fn on_draw(area: *mut gtk::GtkDrawingArea, cr: *mut cairo::cairo_t, width: c_int, height: c_int,
-                             data: *mut c_void) {
-    let m = &mut *(data as *mut Map);
+fn draw(area: &gtk4::DrawingArea, cr: &cairo::Context, width: c_int, height: c_int, m: &mut Map) {
     set_color(cr, PAL_BG_VIEW, 1.0);
-    cairo::cairo_paint(cr);
-    let layout = gtk::gtk_widget_create_pango_layout(area.cast(), null());
-    pango::pango_layout_set_ellipsize(layout, pango::PANGO_ELLIPSIZE_END);
-    pango::pango_layout_set_single_paragraph_mode(layout, 1);
-    if m.node.is_null() || (*m.node).size == 0 {
-        let text = if m.node.is_null() { tr("The map comes once the folder is read") } else { tr("(empty)") };
-        draw_text(cr, layout, text.as_ptr(), 12.0, 10.0, width as f64 - 24.0, PAL_FG_SUBTLE);
-        gobject::g_object_unref(layout.cast());
+    let _ = cr.paint();
+    let layout = area.create_pango_layout(None);
+    layout.set_ellipsize(pango::EllipsizeMode::End);
+    layout.set_single_paragraph_mode(true);
+    // SAFETY: NULL or the node shown, alive until the next show
+    let size = unsafe { m.node.as_ref() }.map(|n| n.size);
+    if size.unwrap_or(0) == 0 {
+        let text = if size.is_none() { tr("The map comes once the folder is read") } else { tr("(empty)") };
+        draw_text(cr, &layout, &text.to_string_lossy(), 12.0, 10.0, width as f64 - 24.0, PAL_FG_SUBTLE);
         return;
     }
-    ensure_layout(m, width, height);
-    cairo::cairo_set_line_width(cr, 1.0);
+    // SAFETY: the node shown, alive until the next show
+    unsafe { ensure_layout(m, width, height) };
+    cr.set_line_width(1.0);
     for t in &m.tiles {
         // A pixel between neighbours
         let (x, y, w, h) = (t.r.x + 0.5, t.r.y + 0.5, t.r.w - 1.0, t.r.h - 1.0);
         if w <= 0.0 || h <= 0.0 {
             continue;
         }
-        cairo::cairo_rectangle(cr, x, y, w, h);
+        cr.rectangle(x, y, w, h);
         match t.kind {
             TileKind::Dir => {
                 if t.nested {
@@ -265,39 +277,39 @@ unsafe extern "C" fn on_draw(area: *mut gtk::GtkDrawingArea, cr: *mut cairo::cai
                 } else {
                     set_color(cr, PAL_ICON_GREY_LIGHT, 0.35);
                 }
-                cairo::cairo_fill_preserve(cr);
+                let _ = cr.fill_preserve();
                 set_color(cr, PAL_BORDER, 1.0);
-                cairo::cairo_stroke(cr);
+                let _ = cr.stroke();
             }
             TileKind::File => {
                 set_color(cr, kind_role(t.file_kind), 0.8);
-                cairo::cairo_fill(cr);
+                let _ = cr.fill();
             }
             TileKind::Other => {
                 set_color(cr, PAL_ICON_GREY, 0.45);
-                cairo::cairo_fill(cr);
+                let _ = cr.fill();
             }
         }
-        cairo::cairo_save(cr);
-        cairo::cairo_rectangle(cr, t.r.x, t.r.y, t.r.w, t.r.h);
-        cairo::cairo_clip(cr);
-        draw_label(cr, layout, t, if t.kind == TileKind::File { PAL_BADGE_FG } else { PAL_FG_TEXT });
-        cairo::cairo_restore(cr);
+        let _ = cr.save();
+        cr.rectangle(t.r.x, t.r.y, t.r.w, t.r.h);
+        cr.clip();
+        draw_label(cr, &layout, t, if t.kind == TileKind::File { PAL_BADGE_FG } else { PAL_FG_TEXT });
+        let _ = cr.restore();
     }
     // The entry selected in the breakdown
-    if !m.selected.is_null() {
+    if let Some(selected) = &m.selected {
         for t in &m.tiles {
-            if t.depth != 0 || glib::g_strcmp0(t.name, m.selected) != 0 {
+            // SAFETY: NULL or a name of the tree
+            if t.depth != 0 || t.name.is_null() || unsafe { CStr::from_ptr(t.name) } != selected.as_c_str() {
                 continue;
             }
             set_color(cr, PAL_ACCENT, 1.0);
-            cairo::cairo_set_line_width(cr, 2.0);
-            cairo::cairo_rectangle(cr, t.r.x + 1.0, t.r.y + 1.0, f64::max(t.r.w - 2.0, 0.0), f64::max(t.r.h - 2.0, 0.0));
-            cairo::cairo_stroke(cr);
+            cr.set_line_width(2.0);
+            cr.rectangle(t.r.x + 1.0, t.r.y + 1.0, f64::max(t.r.w - 2.0, 0.0), f64::max(t.r.h - 2.0, 0.0));
+            let _ = cr.stroke();
             break;
         }
     }
-    gobject::g_object_unref(layout.cast());
 }
 
 fn contains(r: &TreemapRect, x: f64, y: f64) -> bool {
@@ -309,148 +321,134 @@ fn tile_at(m: &Map, x: f64, y: f64) -> Option<Tile> {
     m.tiles.iter().rev().find(|t| contains(&t.r, x, y)).copied()
 }
 
-/// Full path of a rectangle, NULL for TileKind::Other
-unsafe fn tile_path(t: &Tile) -> *mut c_char {
+/// The full path of a node of the tree
+fn node_path(node: *const DiskNode) -> Vec<u8> {
+    // SAFETY: a live node of the folder shown; the new string taken here
+    unsafe { crate::glib::take(disk_node_path(node)) }.unwrap_or_default()
+}
+
+/// Full path of a rectangle, None for TileKind::Other
+fn tile_path(t: &Tile) -> Option<Vec<u8>> {
     match t.kind {
-        TileKind::Dir => disk_node_path(t.dir),
+        TileKind::Dir => Some(node_path(t.dir)),
         TileKind::File => {
-            let dir = disk_node_path(t.parent);
-            let path = glib::g_build_filename(dir, t.name, null::<c_char>());
-            glib::g_free(dir.cast());
-            path
+            let dir = node_path(t.parent);
+            // SAFETY: the name of a file of the tree
+            let name = unsafe { CStr::from_ptr(t.name) }.to_bytes();
+            let path = std::path::Path::new(&crate::glib::path_from_bytes(&dir)).join(crate::glib::path_from_bytes(name));
+            Some(path.into_os_string().into_encoded_bytes())
         }
-        TileKind::Other => null_mut(),
+        TileKind::Other => None,
     }
 }
 
-unsafe extern "C" fn on_query_tooltip(_widget: *mut Widget, x: c_int, y: c_int, _keyboard: Gboolean,
-                                      tooltip: *mut gtk::GtkTooltip, data: *mut c_void) -> Gboolean {
-    let m = &*(data as *const Map);
-    let Some(t) = tile_at(m, x as f64, y as f64) else { return 0 };
-    if m.node.is_null() {
-        return 0;
-    }
-    let path = tile_path(&t);
-    let what = if !path.is_null() {
-        glib::g_strdup(path)
-    } else {
-        let parent = disk_node_path(t.parent);
-        let other = other_text(&t);
-        let what = glib::g_strdup_printf(c"%s (%s)".as_ptr(), other, parent);
-        glib::g_free(other.cast());
-        glib::g_free(parent.cast());
-        what
+fn query_tooltip(m: &Map, x: c_int, y: c_int, tooltip: &gtk4::Tooltip) -> bool {
+    let Some(t) = tile_at(m, x as f64, y as f64) else { return false };
+    // SAFETY: NULL or the node shown, alive until the next show
+    let Some(node) = (unsafe { m.node.as_ref() }) else { return false };
+    let what = match tile_path(&t) {
+        Some(path) => String::from_utf8_lossy(&path).into_owned(),
+        None => format!("{} ({})", other_text(&t), String::from_utf8_lossy(&node_path(t.parent))),
     };
-    let size = glib::g_format_size(t.size);
-    let pct = disk_format_percent(t.size, (*m.node).size);
-    let text = glib::g_strdup_printf(c"%s\n%s · %s".as_ptr(), what, size, pct);
-    gtk::gtk_tooltip_set_text(tooltip, text);
-    for p in [text, pct, size, what, path] {
-        glib::g_free(p.cast());
-    }
-    1
+    // SAFETY: the new string taken here
+    let pct = unsafe { crate::glib::take(disk_format_percent(t.size, node.size)) }.unwrap_or_default();
+    tooltip.set_text(Some(&format!("{}\n{} · {}", what, gtk4::glib::format_size(t.size), String::from_utf8_lossy(&pct))));
+    true
 }
 
-unsafe extern "C" fn on_pressed(gesture: *mut gtk::GtkGestureClick, n_press: c_int, x: f64, y: f64, data: *mut c_void) {
-    let m = &*(data as *const Map);
-    let Some(t) = tile_at(m, x, y) else { return };
-    gtk::gtk_gesture_set_state(gesture.cast(), gtk::GTK_EVENT_SEQUENCE_CLAIMED);
-    let h = m.handlers;
+fn pressed(st: &MapState, gesture: &gtk4::GestureClick, n_press: c_int, x: f64, y: f64) {
+    let Some(t) = tile_at(&st.map.borrow(), x, y) else { return };
+    gesture.set_state(gtk4::EventSequenceState::Claimed);
+    let h = &st.handlers;
     if n_press == 1 {
-        if let (false, Some(selected)) = (t.top.is_null(), h.selected) {
-            selected(h.data, t.top);
+        if let (false, Some(selected)) = (t.top.is_null(), &h.selected) {
+            // SAFETY: a name of the tree
+            selected(unsafe { CStr::from_ptr(t.top) });
         }
         return;
     }
     if n_press != 2 {
         return;
     }
-    if let (TileKind::Dir, Some(open)) = (t.kind, h.open) {
-        open(h.data, t.dir);
-    } else if let (TileKind::File, Some(reveal)) = (t.kind, h.reveal) {
-        let path = tile_path(&t);
-        reveal(h.data, path);
-        glib::g_free(path.cast());
+    if let (TileKind::Dir, Some(open)) = (t.kind, &h.open) {
+        open(t.dir);
+    } else if let (TileKind::File, Some(reveal)) = (t.kind, &h.reveal) {
+        let path = crate::glib::cstring(&tile_path(&t).unwrap_or_default());
+        reveal(&path);
     }
 }
 
-unsafe extern "C" fn on_resize(_area: *mut gtk::GtkDrawingArea, _width: c_int, _height: c_int, data: *mut c_void) {
-    (*(data as *mut Map)).laid_w = -1;
-}
-
-unsafe extern "C" fn map_free(data: *mut c_void) {
-    let m = Box::from_raw(data as *mut Map);
-    glib::g_free(m.selected.cast());
-}
-
-/// An extern "C" callback of any signature as the GCallback g_signal_connect_data() takes
-macro_rules! callback {
-    ($f:expr, $t:ty) => {
-        Some(std::mem::transmute::<$t, unsafe extern "C" fn()>($f))
-    };
-}
-
-type PressedHandler = unsafe extern "C" fn(*mut gtk::GtkGestureClick, c_int, f64, f64, *mut c_void);
-type TooltipHandler = unsafe extern "C" fn(*mut Widget, c_int, c_int, Gboolean, *mut gtk::GtkTooltip, *mut c_void) -> Gboolean;
-type ResizeHandler = unsafe extern "C" fn(*mut gtk::GtkDrawingArea, c_int, c_int, *mut c_void);
-
-/// # Safety
-/// `handlers` is NULL or valid; its functions take its data.
-pub unsafe extern "C" fn disk_usage_map_new(handlers: *const DiskUsageMapHandlers) -> *mut Widget {
-    let area = gtk::gtk_drawing_area_new();
-    let handlers = handlers.as_ref().copied().unwrap_or(DiskUsageMapHandlers { selected: None, open: None,
-                                                                                reveal: None, data: null_mut() });
-    let m = Box::into_raw(Box::new(Map { area, handlers, node: null_mut(), selected: null_mut(), tiles: Vec::new(),
-                                         laid_w: -1, laid_h: 0 }));
-    gtk::gtk_widget_add_css_class(area, c"du-map".as_ptr());
-    gtk::gtk_widget_set_hexpand(area, 1);
-    gtk::gtk_widget_set_vexpand(area, 1);
-    gtk::gtk_widget_set_size_request(area, -1, 80);
-    gtk::gtk_drawing_area_set_draw_func(area.cast(), Some(on_draw), m.cast(), None);
-    gobject::g_signal_connect_data(area.cast(), c"resize".as_ptr(), callback!(on_resize, ResizeHandler), m.cast(), None, 0);
-    gtk::gtk_widget_set_has_tooltip(area, 1);
-    gobject::g_signal_connect_data(area.cast(), c"query-tooltip".as_ptr(), callback!(on_query_tooltip, TooltipHandler),
-                                   m.cast(), None, 0);
-    let click = gtk::gtk_gesture_click_new();
-    gtk::gtk_gesture_single_set_button(click.cast(), gtk4::gdk::ffi::GDK_BUTTON_PRIMARY as u32);
-    gobject::g_signal_connect_data(click.cast(), c"pressed".as_ptr(), callback!(on_pressed, PressedHandler), m.cast(),
-                                   None, 0);
-    gtk::gtk_widget_add_controller(area, click.cast());
-    gobject::g_object_set_data_full(area.cast(), MAP_KEY.as_ptr(), m.cast(), Some(map_free));
-    area
-}
-
-unsafe fn map_state(map: *mut Widget) -> *mut Map {
-    if map.is_null() {
-        null_mut()
-    } else {
-        gobject::g_object_get_data(map.cast(), MAP_KEY.as_ptr()) as *mut Map
-    }
+/// The treemap; handlers: what a click asks
+pub fn disk_usage_map_new(handlers: DiskUsageMapHandlers) -> gtk4::Widget {
+    let area = gtk4::DrawingArea::new();
+    let st = Rc::new(MapState {
+        area: area.downgrade(),
+        handlers,
+        map: RefCell::new(Map { node: null_mut(), selected: None, tiles: Vec::new(), laid_w: -1, laid_h: 0 }),
+    });
+    area.add_css_class("du-map");
+    area.set_hexpand(true);
+    area.set_vexpand(true);
+    area.set_size_request(-1, 80);
+    let weak = Rc::downgrade(&st);
+    area.set_draw_func(move |area, cr, width, height| {
+        if let Some(st) = weak.upgrade() {
+            draw(area, cr, width, height, &mut st.map.borrow_mut());
+        }
+    });
+    let weak = Rc::downgrade(&st);
+    area.connect_resize(move |_, _, _| {
+        if let Some(st) = weak.upgrade() {
+            st.map.borrow_mut().laid_w = -1;
+        }
+    });
+    area.set_has_tooltip(true);
+    let weak = Rc::downgrade(&st);
+    area.connect_query_tooltip(move |_, x, y, _, tooltip| {
+        weak.upgrade().is_some_and(|st| query_tooltip(&st.map.borrow(), x, y, tooltip))
+    });
+    let click = gtk4::GestureClick::new();
+    click.set_button(gtk4::gdk::BUTTON_PRIMARY);
+    let weak = Rc::downgrade(&st);
+    click.connect_pressed(move |gesture, n_press, x, y| {
+        if let Some(st) = weak.upgrade() {
+            pressed(&st, gesture, n_press, x, y);
+        }
+    });
+    area.add_controller(click);
+    set_rust_data(&area, MAP_KEY, st);
+    area.upcast()
 }
 
 /// Draw node (borrowed until the next call); NULL: a note that the map
 /// comes once the folder is read
 ///
 /// # Safety
-/// `map` is NULL or a widget, `node` NULL or a node alive until the next call.
-pub unsafe extern "C" fn disk_usage_map_show(map: *mut Widget, node: *mut DiskNode) {
-    let Some(m) = map_state(map).as_mut() else { return };
-    m.node = node;
-    m.laid_w = -1;
-    m.tiles.clear();
-    gtk::gtk_widget_queue_draw(m.area);
+/// `node` is NULL or a node alive until the next call.
+pub unsafe fn disk_usage_map_show(map: &gtk4::Widget, node: *mut DiskNode) {
+    let Some(st) = rust_data::<_, MapState>(map, MAP_KEY) else { return };
+    {
+        let mut m = st.map.borrow_mut();
+        m.node = node;
+        m.laid_w = -1;
+        m.tiles.clear();
+    }
+    if let Some(area) = st.area.upgrade() {
+        area.queue_draw();
+    }
 }
 
-/// Outline the entry of the folder shown named name (NULL: none)
-///
-/// # Safety
-/// `map` is NULL or a widget, `name` NULL or a C string.
-pub unsafe extern "C" fn disk_usage_map_select(map: *mut Widget, name: *const c_char) {
-    let Some(m) = map_state(map).as_mut() else { return };
-    if glib::g_strcmp0(m.selected, name) == 0 {
-        return;
+/// Outline the entry of the folder shown named name (None: none)
+pub fn disk_usage_map_select(map: &gtk4::Widget, name: Option<&CStr>) {
+    let Some(st) = rust_data::<_, MapState>(map, MAP_KEY) else { return };
+    {
+        let mut m = st.map.borrow_mut();
+        if m.selected.as_deref() == name {
+            return;
+        }
+        m.selected = name.map(CStr::to_owned);
     }
-    glib::g_free(m.selected.cast());
-    m.selected = glib::g_strdup(name);
-    gtk::gtk_widget_queue_draw(m.area);
+    if let Some(area) = st.area.upgrade() {
+        area.queue_draw();
+    }
 }

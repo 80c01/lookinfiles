@@ -4,7 +4,7 @@
 //! point (the folder for a point in its nested file), a double click
 //! opening a folder or revealing a file by its full path; the tooltip over
 //! a rectangle only; nothing before a folder, nor for an empty one; calls
-//! on NULL and on another widget. Needs a display: skipped without one.
+//! on another widget. Needs a display: skipped without one.
 
 use crate::support::display::{self, no_display};
 use crate::support::{borrowed, cstr, setenv, Suite};
@@ -16,8 +16,11 @@ use gtk4::ffi::GtkWidget;
 use lookin::core::disk_scan::{DiskFile, DiskNode};
 use lookin::diskuse::disk_usage_map::*;
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_void};
+use glib::translate::{from_glib_none, ToGlibPtr};
+use gtk4::prelude::*;
+use std::ffi::{c_int, CStr};
 use std::ptr::{null, null_mut};
+use std::rc::Rc;
 
 pub const SUITE: Suite = Suite {
     name: "disk_usage_map",
@@ -47,19 +50,14 @@ fn call(s: String) {
     CALLS.with(|c| c.borrow_mut().push_str(&s));
 }
 
-unsafe extern "C" fn on_selected(_data: *mut c_void, name: *const c_char) {
-    // SAFETY: a C string
-    call(format!("[selected {}]", unsafe { borrowed(name) }.unwrap()));
-}
-
-unsafe extern "C" fn on_open(_data: *mut c_void, folder: *mut DiskNode) {
-    // SAFETY: a node with its name
-    call(format!("[open {}]", unsafe { borrowed((*folder).name) }.unwrap()));
-}
-
-unsafe extern "C" fn on_reveal(_data: *mut c_void, path: *const c_char) {
-    // SAFETY: a C string
-    call(format!("[reveal {}]", unsafe { borrowed(path) }.unwrap()));
+/// Handlers logging their calls
+fn handlers() -> DiskUsageMapHandlers {
+    DiskUsageMapHandlers {
+        selected: Some(Rc::new(|name: &CStr| call(format!("[selected {}]", name.to_str().unwrap())))),
+        // SAFETY: a node with its name
+        open: Some(Rc::new(|folder: *mut DiskNode| call(format!("[open {}]", unsafe { borrowed((*folder).name) }.unwrap())))),
+        reveal: Some(Rc::new(|path: &CStr| call(format!("[reveal {}]", path.to_str().unwrap())))),
+    }
 }
 
 fn click_of(w: *mut GtkWidget) -> *mut gobject::GObject {
@@ -145,14 +143,23 @@ fn render(w: *mut GtkWidget) {
 }
 
 fn show(map: *mut GtkWidget, node: *mut DiskNode) {
-    // SAFETY: NULL or a widget, NULL or a node
-    unsafe { disk_usage_map_show(map.cast(), node) };
+    // SAFETY: a live widget, NULL or a node alive until the next call
+    unsafe { disk_usage_map_show(&from_glib_none(map), node) };
 }
 
 fn select(map: *mut GtkWidget, name: &str) {
     let n = cstr(name);
-    // SAFETY: NULL or a widget, a C string
-    unsafe { disk_usage_map_select(map.cast(), n.as_ptr()) };
+    // SAFETY: a live widget
+    disk_usage_map_select(&unsafe { from_glib_none(map) }, Some(&n));
+}
+
+/// A map in a window, which keeps it
+fn map_new(handlers: DiskUsageMapHandlers) -> (*mut GtkWidget, *mut GtkWidget) {
+    let w = disk_usage_map_new(handlers);
+    w.set_size_request(400, 200);
+    let map: *mut GtkWidget = w.to_glib_none().0;
+    // SAFETY: GTK initialized; the window takes the map
+    unsafe { (map, display::window(map)) }
 }
 
 /// 400 x 200: big takes x < 240 (its file nested below its 16 px header),
@@ -162,18 +169,13 @@ fn map() {
         return;
     }
     calls_clear();
-    let h = DiskUsageMapHandlers { selected: Some(on_selected), open: Some(on_open), reveal: Some(on_reveal), data: null_mut() };
-    // SAFETY: handlers copied by the map; GTK initialized
-    let map: *mut GtkWidget = unsafe { disk_usage_map_new(&h) }.cast();
+    let (map, win) = map_new(handlers());
     // SAFETY: live widgets of the case
     unsafe {
         assert!(gobject::g_type_check_instance_is_a(map.cast(), g::gtk_drawing_area_get_type()) != 0);
         assert!(g::gtk_widget_has_css_class(map, c"du-map".as_ptr()) != 0);
         assert!(g::gtk_widget_get_has_tooltip(map) != 0);
-        g::gtk_widget_set_size_request(map, 400, 200);
     }
-    // SAFETY: the map, floating
-    let win = unsafe { display::window(map) };
     render(map);
     // Nothing shown: no rectangle
     press(map, 1, 100.0, 100.0);
@@ -217,9 +219,7 @@ fn map() {
     assert!(!tooltip_at(map, 300, 100));
     assert_eq!(calls(), "");
 
-    // Calls on NULL and on another widget
-    show(null_mut(), root);
-    select(null_mut(), "x");
+    // Calls on another widget
     // SAFETY: a label of the case, unreferenced at the end
     unsafe {
         let label = gobject::g_object_ref_sink(g::gtk_label_new(c"x".as_ptr()).cast()) as *mut GtkWidget;
@@ -236,12 +236,7 @@ fn no_handlers() {
     if no_display() {
         return;
     }
-    // SAFETY: GTK initialized; no handlers
-    let map: *mut GtkWidget = unsafe { disk_usage_map_new(null()) }.cast();
-    // SAFETY: a live widget
-    unsafe { g::gtk_widget_set_size_request(map, 400, 200) };
-    // SAFETY: the map, floating
-    let win = unsafe { display::window(map) };
+    let (map, win) = map_new(DiskUsageMapHandlers::default());
     let root = tree_new();
     show(map, root);
     render(map);
