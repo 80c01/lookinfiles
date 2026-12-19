@@ -294,7 +294,7 @@ unsafe fn rel_path_for(app: *mut AppData, path: *const c_char) -> *mut c_char {
             return gffi::g_strdup(rel);
         }
     }
-    let root = code_index_project_root(path);
+    let root = code_index_project_root(crate::glib::cstr(path).unwrap_or_default()).map_or(std::ptr::null_mut(), |r| crate::glib::strdup(&r));
     if !root.is_null() {
         let rel = after_dir(path, root);
         let out = if rel.is_null() { null_mut() } else { gffi::g_strdup(rel) };

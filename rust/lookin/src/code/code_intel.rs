@@ -257,7 +257,7 @@ unsafe fn server_key(ci: *mut CodeIntel, tab: *mut EditorTab, argv_out: Option<&
     if argv.is_null() {
         return null_mut();
     }
-    let root = if vfs_is_remote(crate::glib::cstr((*tab).path).unwrap_or_default()) { remote_project_root(tab) } else { code_index_project_root((*tab).path) };
+    let root = if vfs_is_remote(crate::glib::cstr((*tab).path).unwrap_or_default()) { remote_project_root(tab) } else { code_index_project_root(crate::glib::cstr((*tab).path).unwrap_or_default()).map_or(std::ptr::null_mut(), |r| crate::glib::strdup(&r)) };
     if root.is_null() {
         return null_mut();
     }

@@ -170,31 +170,28 @@ unsafe extern "C" fn listing_thread(_task: *mut gio::GTask, _source: *mut gobjec
                                     cancellable: *mut gio::GCancellable) {
     let l = &mut *(data as *mut Listing);
     // A remote machine's files: listed there (git ls-files or find)
-    let mut abs = if vfs_is_remote(cstr(l.root).unwrap_or_default()) {
-        let cancel: Option<gtk4::gio::Cancellable> = gtk4::glib::translate::from_glib_none(cancellable);
+    let cancel: Option<gtk4::gio::Cancellable> = gtk4::glib::translate::from_glib_none(cancellable);
+    let abs = if vfs_is_remote(cstr(l.root).unwrap_or_default()) {
         match remote_search_all_files(cstr(l.root).unwrap_or_default(), CODE_INDEX_MAX_FILES, cancel.as_ref()) {
             Ok((paths, truncated)) => {
                 l.truncated = truncated as Gboolean;
-                crate::glib::ptr_array_from(&paths.iter().map(|p| strdup(p)).collect::<Vec<_>>(), gffi::g_free)
-                    .cast::<gffi::GPtrArray>()
+                paths
             }
-            Err(_) => null_mut(),
+            Err(_) => Vec::new(), // could not run: nothing to pick
         }
     } else {
-        code_index_all_files(l.root, cancellable.cast(), &mut l.truncated) as *mut gffi::GPtrArray
+        let (paths, truncated) = code_index_all_files(cstr(l.root), cancel.as_ref());
+        l.truncated = truncated as Gboolean;
+        paths
     };
-    if abs.is_null() {
-        abs = gffi::g_ptr_array_new_with_free_func(Some(gffi::g_free)); // could not run: nothing to pick
-    }
     let root = cstr(l.root).unwrap_or_default();
     let n = root.len();
-    let mut files = Vec::with_capacity((*abs).len as usize);
-    for i in 0..(*abs).len as usize {
-        let path = cstr(*(*abs).pdata.add(i) as *const c_char).unwrap_or_default();
+    let mut files = Vec::with_capacity(abs.len());
+    for path in &abs {
+        let path = crate::glib::until_nul(path);
         let under = path.len() > n && path.starts_with(root) && path[n] == b'/';
         files.push(cs(if under { &path[n + 1..] } else { path }));
     }
-    gffi::g_ptr_array_unref(abs);
     l.files = Some(files);
 }
 
@@ -523,7 +520,7 @@ pub unsafe extern "C" fn quick_open_show(app: *mut AppData) {
     if app.is_null() || (*app).window.is_null() || (*app).base_dir.is_null() || app_dialog_is_open((*app).window) != 0 {
         return;
     }
-    let root = code_index_project_root((*app).base_dir);
+    let root = code_index_project_root(crate::glib::cstr((*app).base_dir).unwrap_or_default()).map_or(std::ptr::null_mut(), |r| crate::glib::strdup(&r));
     let root_name = remote_path_display_name(app, root); // the machine's name for its folder
     let title = strdup(&printf_s(CStr::from_ptr(tr_static("Go to File in %s")), cstr(root_name).unwrap_or_default()));
     let pp = picker_new(app, title, tr_static("Type part of a file name or path"));

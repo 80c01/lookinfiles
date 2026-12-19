@@ -758,7 +758,7 @@ unsafe fn start(app: *mut AppData, tab: *mut EditorTab, ask: bool) {
         msg_tab(app, tab, tr_static("No debugger for this kind of file"));
         return;
     }
-    let root = code_index_project_root((*tab).path);
+    let root = code_index_project_root(crate::glib::cstr((*tab).path).unwrap_or_default()).map_or(std::ptr::null_mut(), |r| crate::glib::strdup(&r));
     if kind == DEBUG_KIND_PYTHON {
         start_python(s, tab, root);
         return;

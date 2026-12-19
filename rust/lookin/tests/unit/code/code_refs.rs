@@ -21,7 +21,7 @@ use crate::support::{borrowed, cstr, fake_lsp, set_contents, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
-use lookin::code::code_index::{code_reference_free, CodeReference};
+use lookin::code::code_index::CodeReference;
 use lookin::code::code_intel::code_intel_shutdown;
 use lookin::code::code_nav::code_nav_back;
 use lookin::code::code_refs::{
@@ -451,29 +451,12 @@ fn area() -> SearchArea {
     }
 }
 
-fn reference(name: &str, line: i32, column: i32, length: i32, text: &str) -> *mut CodeReference {
-    // SAFETY: a zeroed CodeReference, its strings g_malloc'd
-    unsafe {
-        let r = glib::ffi::g_malloc0(std::mem::size_of::<CodeReference>()) as *mut CodeReference;
-        (*r).path = gstr(PathBuf::from(root()).join(name).to_str().unwrap());
-        (*r).line = line;
-        (*r).column = column;
-        (*r).length = length;
-        (*r).text = gstr(text);
-        r
-    }
+fn reference(name: &str, line: i32, column: i32, length: i32, text: &str) -> CodeReference {
+    CodeReference { path: cstr(PathBuf::from(root()).join(name).to_str().unwrap()), line, column, length, text: cstr(text) }
 }
 
-fn some_refs() -> *mut glib::ffi::GPtrArray {
-    // SAFETY: code_reference_free frees a CodeReference
-    unsafe {
-        let free: unsafe extern "C" fn(glib::ffi::gpointer) =
-            std::mem::transmute(code_reference_free as unsafe extern "C" fn(*mut CodeReference));
-        let refs = glib::ffi::g_ptr_array_new_with_free_func(Some(free));
-        glib::ffi::g_ptr_array_add(refs, reference("b.c", 1, 4, 5, "int counter = 1;").cast());
-        glib::ffi::g_ptr_array_add(refs, reference("c.h", 0, 4, 5, "int count(void);").cast());
-        refs
-    }
+fn some_refs() -> Vec<CodeReference> {
+    vec![reference("b.c", 1, 4, 5, "int counter = 1;"), reference("c.h", 0, 4, 5, "int count(void);")]
 }
 
 fn search() {
@@ -490,8 +473,8 @@ fn search() {
         assert!(!page.is_null());
         assert_labels(page, "Searching for count in <name>…|");
         let refs = some_refs();
-        code_refs_show_search(w.app, c"count".as_ptr(), refs.cast(), r.as_ptr(), c"any case".as_ptr(), c"stopped at 2".as_ptr(), &a);
-        glib::ffi::g_ptr_array_unref(refs);
+        code_refs_show_search(w.app, c"count".as_ptr(), &refs, r.as_ptr(), c"any case".as_ptr(), c"stopped at 2".as_ptr(), &a);
+        drop(refs);
         assert_labels(
             page,
             concat!(
@@ -509,8 +492,8 @@ fn search() {
         assert!(aside == page);
         assert!(code_refs_search_page(w.app).is_null());
         let refs = some_refs();
-        code_refs_set_search(aside, c"counter".as_ptr(), refs.cast(), r.as_ptr(), c"whole words".as_ptr(), null(), null());
-        glib::ffi::g_ptr_array_unref(refs);
+        code_refs_set_search(aside, c"counter".as_ptr(), &refs, r.as_ptr(), c"whole words".as_ptr(), null(), null());
+        drop(refs);
         code_refs_attach_search(w.app, aside);
         assert!(code_refs_search_page(w.app) == page);
         assert_labels(

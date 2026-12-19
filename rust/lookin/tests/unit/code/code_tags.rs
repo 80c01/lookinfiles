@@ -3,13 +3,11 @@
 
 use crate::support::code_types::*;
 use crate::support::{cstr, set_contents, skip, tmp_dir, Suite};
-use lookin::code::code_index::code_index_find;
+use lookin::code::code_index::{code_index_find, CodeQuery, CodeTexts};
 use lookin::code::code_symbol::LANG_C;
 use lookin::code::code_tags::{code_tags_parse_line, code_tags_program, CodeTagsHit, CodeTagsIndex};
-use lookin::glib::ptr_array_items;
-use std::ffi::{c_char, CStr, CString};
+use std::ffi::{CStr, CString};
 use std::path::Path;
-use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "code_tags",
@@ -21,11 +19,6 @@ pub const SUITE: Suite = Suite {
 /// The file and the symbol of a line (None when none)
 fn parse(line: &str) -> Option<(String, CodeSymbol)> {
     code_tags_parse_line(line.as_bytes()).map(|(p, sym)| (String::from_utf8(p).unwrap(), sym))
-}
-
-fn s(p: *const c_char) -> Option<&'static str> {
-    // SAFETY: NULL or a string alive while the case reads it
-    unsafe { crate::support::borrowed(p) }
 }
 
 fn parse_function() {
@@ -150,52 +143,37 @@ fn index_with(program: &CStr) {
     drop(idx);
 
     // The cache brings the tags back in a new session
-    let idx = Box::into_raw(Box::new(CodeTagsIndex::new(Some(program), Some(cache_c.to_bytes()))));
-    // SAFETY: the index made above, freed at the end; the arrays and
-    // strings live until the end of the case
-    unsafe {
-        let (nf, _) = (*idx).stats();
-        assert_eq!(nf, 2);
-        assert_eq!((*idx).lookup(b"grand_total").len(), 1);
-        let files = glib::ffi::g_ptr_array_new();
-        glib::ffi::g_ptr_array_add(files, a_c.as_ptr() as *mut _);
-        glib::ffi::g_ptr_array_add(files, h_c.as_ptr() as *mut _);
+    let idx = CodeTagsIndex::new(Some(program), Some(cache_c.to_bytes()));
+    let (nf, _) = idx.stats();
+    assert_eq!(nf, 2);
+    assert_eq!(idx.lookup(b"grand_total").len(), 1);
+    let files = vec![a_c.to_bytes().to_vec(), h_c.to_bytes().to_vec()];
 
-        // code_index with the tags: same ranking as the scanners; an unsaved
-        // buffer is scanned instead of its file
-        let mut q = CodeQuery {
-            name: c"total".as_ptr(),
-            lang: LANG_C,
-            declaration: 0,
-            origin_path: a_c.as_ptr(),
-            texts: null_mut(),
-            tags: idx,
-        };
-        let qp = &q as *const CodeQuery;
-        let m = code_index_find(qp.cast(), files.cast(), null_mut(), null_mut());
-        let ms: Vec<&CodeMatch> = ptr_array_items::<CodeMatch>(m).iter().map(|&x| &*x).collect();
-        assert_eq!(ms.len(), 2);
-        assert_eq!(s(ms[0].path), a.to_str());
-        assert!(!(*ms[0].symbol).declaration);
-        glib::ffi::g_ptr_array_unref(m.cast());
-        let texts = glib::ffi::g_hash_table_new(Some(glib::ffi::g_str_hash), Some(glib::ffi::g_str_equal));
-        glib::ffi::g_hash_table_insert(texts, a_c.as_ptr() as *mut _, c"\n\nint total(int n) { return 0; }\n".as_ptr() as *mut _);
-        q.texts = texts;
-        let qp = &q as *const CodeQuery;
-        let m = code_index_find(qp.cast(), files.cast(), null_mut(), null_mut());
-        let ms: Vec<&CodeMatch> = ptr_array_items::<CodeMatch>(m).iter().map(|&x| &*x).collect();
-        assert_eq!(ms.len(), 2);
-        assert_eq!((*ms[0].symbol).line, 2);
-        glib::ffi::g_ptr_array_unref(m.cast());
-        glib::ffi::g_hash_table_destroy(texts);
+    // code_index with the tags: same ranking as the scanners; an unsaved
+    // buffer is scanned instead of its file
+    let mut q = CodeQuery {
+        name: b"total",
+        lang: LANG_C,
+        declaration: false,
+        origin_path: Some(a_c.to_bytes()),
+        texts: None,
+        tags: Some(&idx),
+    };
+    let (ms, _) = code_index_find(&q, Some(&files), None);
+    assert_eq!(ms.len(), 2);
+    assert_eq!(ms[0].path.to_str().ok(), a.to_str());
+    assert!(!ms[0].symbol.declaration);
+    let mut texts = CodeTexts::new();
+    texts.insert(a_c.to_bytes().to_vec(), b"\n\nint total(int n) { return 0; }\n".to_vec());
+    q.texts = Some(&texts);
+    let (ms, _) = code_index_find(&q, Some(&files), None);
+    assert_eq!(ms.len(), 2);
+    assert_eq!(ms[0].symbol.line, 2);
 
-        // A removed file leaves the index
-        glib::ffi::g_ptr_array_remove(files, h_c.as_ptr() as *mut _);
-        assert!((*idx).update(&[a_c.to_bytes()], None));
-        let (nf, _) = (*idx).stats();
-        assert_eq!(nf, 1);
-        drop(Box::from_raw(idx));
-        glib::ffi::g_ptr_array_free(files, 1);
-    }
+    // A removed file leaves the index
+    assert!(idx.update(&[a_c.to_bytes()], None));
+    let (nf, _) = idx.stats();
+    assert_eq!(nf, 1);
+    drop(idx);
     let _ = std::fs::remove_dir_all(&root);
 }

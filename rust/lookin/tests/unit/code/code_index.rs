@@ -2,18 +2,17 @@
 //! code index, on temporary projects.
 
 use crate::support::code_types::{
-    kind_bit, CodeMatch, CodeQuery, CODE_LANG_C, CODE_LANG_PYTHON, CODE_SYM_FUNCTION, CODE_SYM_KINDS_ALL,
-    CODE_SYM_MACRO, CODE_SYM_N_KINDS, CODE_SYM_TYPE,
+    kind_bit, CODE_LANG_C, CODE_LANG_PYTHON, CODE_SYM_FUNCTION, CODE_SYM_KINDS_ALL, CODE_SYM_MACRO, CODE_SYM_N_KINDS,
+    CODE_SYM_TYPE,
 };
-use crate::support::{borrowed, cstr, owned, set_contents, tmp_dir, Suite};
+use crate::support::{set_contents, tmp_dir, Suite};
 use lookin::code::code_index::{
     code_index_all_files, code_index_find, code_index_project_files, code_index_project_root, code_index_references,
-    code_index_search_symbols, CodeReference,
+    code_index_search_symbols, CodeMatch, CodeQuery, CodeTexts,
 };
-use lookin::glib::{ptr_array_items, GPtrArray};
-use std::ffi::{c_char, c_int, c_uint, CString};
+use std::ffi::{c_int, c_uint};
+use gtk4::gio::prelude::*;
 use std::path::Path;
-use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "code_index",
@@ -63,61 +62,46 @@ fn rel_path(root: &str, path: &str) -> String {
     path[root.len() + 1..].replace(std::path::MAIN_SEPARATOR, "/")
 }
 
-fn paths(files: *mut GPtrArray) -> Vec<String> {
-    // SAFETY: an array of C strings
-    unsafe { ptr_array_items::<c_char>(files).iter().map(|&p| borrowed(p).unwrap().to_string()).collect() }
-}
-
 /// Relative paths of a file list, sorted, joined by spaces
-fn list_of(root: &str, files: *mut GPtrArray) -> String {
-    let mut rel: Vec<String> = paths(files).iter().map(|p| rel_path(root, p)).collect();
+fn list_of(root: &str, files: &[Vec<u8>]) -> String {
+    let mut rel: Vec<String> = files.iter().map(|p| rel_path(root, std::str::from_utf8(p).unwrap())).collect();
     rel.sort();
     rel.join(" ")
 }
 
-fn matches(m: *mut GPtrArray) -> &'static [*mut CodeMatch] {
-    // SAFETY: an array of CodeMatch, alive while the caller uses it
-    unsafe { ptr_array_items::<CodeMatch>(m) }
-}
-
 /// Matches as "relpath:line" (1-based, "!" for a declaration)
-fn matches_of(root: &str, m: *mut GPtrArray) -> String {
+fn matches_of(root: &str, m: &[CodeMatch]) -> String {
     let mut s = String::new();
-    for &cm in matches(m) {
-        // SAFETY: a CodeMatch and its symbol
-        unsafe {
-            let rel = rel_path(root, borrowed((*cm).path).unwrap());
-            if !s.is_empty() {
-                s.push(' ');
-            }
-            let sym = (*cm).symbol;
-            s.push_str(&format!("{rel}:{}{}", (*sym).line + 1, if (*sym).declaration { "!" } else { "" }));
+    for cm in m {
+        let rel = rel_path(root, cm.path.to_str().unwrap());
+        if !s.is_empty() {
+            s.push(' ');
         }
+        let sym = &cm.symbol;
+        s.push_str(&format!("{rel}:{}{}", sym.line + 1, if sym.declaration { "!" } else { "" }));
     }
     s
 }
 
-fn unref(a: *mut GPtrArray) {
-    // SAFETY: an array owned by the caller
-    unsafe { glib::ffi::g_ptr_array_unref(a.cast()) };
+fn project_files(root: &str, lang: c_int, truncated: Option<&mut bool>) -> Vec<Vec<u8>> {
+    let (files, cut) = code_index_project_files(Some(root.as_bytes()), lang, None);
+    if let Some(t) = truncated {
+        *t = cut;
+    }
+    files
 }
 
-fn project_files(root: &str, lang: c_int, truncated: Option<&mut c_int>) -> *mut GPtrArray {
-    let r = cstr(root);
-    // SAFETY: a C string; a gboolean or NULL
-    unsafe { code_index_project_files(r.as_ptr(), lang, null_mut(), truncated.map_or(null_mut(), |t| t as *mut c_int)) }
+fn find(q: &CodeQuery, files: &[Vec<u8>]) -> Vec<CodeMatch> {
+    code_index_find(q, Some(files), None).0
 }
 
-fn find(q: &CodeQuery, files: *mut GPtrArray) -> *mut GPtrArray {
-    // SAFETY: a CodeQuery (the layout of code_index.rs) and a file list
-    unsafe { code_index_find((q as *const CodeQuery).cast(), files, null_mut(), null_mut()) }
+fn root_of(path: &str) -> Option<String> {
+    code_index_project_root(path.as_bytes()).map(|r| String::from_utf8(r).unwrap())
 }
 
 fn project_root() {
     let root = make_project();
-    let file = cstr(&format!("{root}/src/main.c"));
-    // SAFETY: a C string
-    let got = unsafe { owned(code_index_project_root(file.as_ptr())) };
+    let got = root_of(&format!("{root}/src/main.c"));
     // Not a repository: the directory of the file
     assert_eq!(got.as_deref(), Some(format!("{root}/src").as_str()));
     remove_tree(Path::new(&root));
@@ -125,21 +109,16 @@ fn project_root() {
 
 fn walk_files() {
     let root = make_project();
-    let mut truncated = 1;
+    let mut truncated = true;
     let files = project_files(&root, CODE_LANG_C, Some(&mut truncated));
     // Hidden and build directories are skipped, Python is another family
-    assert_eq!(list_of(&root, files), "include/shop.h src/extra/other.c src/main.c src/shop.c");
-    assert_eq!(truncated, 0);
-    unref(files);
+    assert_eq!(list_of(&root, &files), "include/shop.h src/extra/other.c src/main.c src/shop.c");
+    assert!(!truncated);
     let files = project_files(&root, CODE_LANG_PYTHON, None);
-    assert_eq!(list_of(&root, files), "tools/gen.py");
-    unref(files);
+    assert_eq!(list_of(&root, &files), "tools/gen.py");
     // Every language (quick open, text search), still without hidden and build directories
-    let r = cstr(&root);
-    // SAFETY: a C string
-    let files = unsafe { code_index_all_files(r.as_ptr(), null_mut(), null_mut()) };
-    assert_eq!(list_of(&root, files), "include/shop.h src/extra/other.c src/main.c src/shop.c tools/gen.py");
-    unref(files);
+    let (files, _) = code_index_all_files(Some(root.as_bytes()), None);
+    assert_eq!(list_of(&root, &files), "include/shop.h src/extra/other.c src/main.c src/shop.c tools/gen.py");
     remove_tree(Path::new(&root));
 }
 
@@ -147,221 +126,155 @@ fn git_files() {
     let root = make_project();
     write_file(Path::new(&root), ".gitignore", "src/extra/\n");
     git2::Repository::init(&root).unwrap();
-    let r = cstr(&root);
-    let file = cstr(&format!("{root}/src/main.c"));
-    // SAFETY: C strings
-    let (project, canon) = unsafe {
-        (
-            owned(code_index_project_root(file.as_ptr())).unwrap(),
-            owned(glib::ffi::g_canonicalize_filename(r.as_ptr(), std::ptr::null())).unwrap(),
-        )
-    };
+    let project = root_of(&format!("{root}/src/main.c")).unwrap();
+    let canon = String::from_utf8(lookin::glib::canonicalize_filename(root.as_bytes(), None)).unwrap();
     assert_eq!(project, canon);
     let files = project_files(&project, CODE_LANG_C, None);
     // Untracked files are listed, ignored ones are not; build/ is listed
     // (not ignored by this repository)
-    assert_eq!(list_of(&project, files), ".cache/hidden.c build/generated.c include/shop.h src/main.c src/shop.c");
-    unref(files);
+    assert_eq!(list_of(&project, &files), ".cache/hidden.c build/generated.c include/shop.h src/main.c src/shop.c");
     remove_tree(Path::new(&root));
 }
 
-fn query(name: &CString, origin: *const c_char, texts: *mut glib::ffi::GHashTable) -> CodeQuery {
-    CodeQuery { name: name.as_ptr(), lang: CODE_LANG_C, declaration: 0, origin_path: origin, texts, tags: null_mut() }
+fn query<'a>(name: &'a str, origin: Option<&'a str>, texts: Option<&'a CodeTexts>) -> CodeQuery<'a> {
+    CodeQuery { name: name.as_bytes(), lang: CODE_LANG_C, declaration: false, origin_path: origin.map(str::as_bytes), texts,
+                tags: None }
 }
 
 fn find_ranking() {
     let root = make_project();
     let files = project_files(&root, CODE_LANG_C, None);
-    let origin = cstr(&format!("{root}/src/main.c"));
-    let name = cstr("shop_total");
-    let mut q = query(&name, origin.as_ptr(), null_mut());
-    let m = find(&q, files);
+    let origin = format!("{root}/src/main.c");
+    let mut q = query("shop_total", Some(&origin), None);
+    let m = find(&q, &files);
     // Definitions first: same directory, then elsewhere; then the prototype
-    assert_eq!(matches_of(&root, m), "src/shop.c:2 src/extra/other.c:1 include/shop.h:3!");
-    unref(m);
+    assert_eq!(matches_of(&root, &m), "src/shop.c:2 src/extra/other.c:1 include/shop.h:3!");
     // Declaration wanted: the prototype first
-    q.declaration = 1;
-    let m = find(&q, files);
-    assert_eq!(matches_of(&root, m), "include/shop.h:3! src/shop.c:2 src/extra/other.c:1");
-    unref(m);
+    q.declaration = true;
+    let m = find(&q, &files);
+    assert_eq!(matches_of(&root, &m), "include/shop.h:3! src/shop.c:2 src/extra/other.c:1");
     // Fields and types
-    let count = cstr("count");
-    let q2 = query(&count, origin.as_ptr(), null_mut());
-    let m = find(&q2, files);
-    assert_eq!(matches_of(&root, m), "include/shop.h:4");
-    unref(m);
-    unref(files);
+    let q2 = query("count", Some(&origin), None);
+    let m = find(&q2, &files);
+    assert_eq!(matches_of(&root, &m), "include/shop.h:4");
     remove_tree(Path::new(&root));
 }
 
 fn find_open_buffers() {
     let root = make_project();
     let files = project_files(&root, CODE_LANG_C, None);
-    let origin = cstr(&format!("{root}/src/main.c"));
-    let shop = cstr(&format!("{root}/src/shop.c"));
-    let fresh = cstr(&format!("{root}/notes/draft.c"));
-    let t1 = cstr("static int helper(void) { return 1; }\nint main(void) { return helper(); }\n");
-    let t2 = cstr("/* moved */\n\n\nint shop_total(int n) { return n; }\n");
-    let t3 = cstr("int draft_value = 3;\n");
-    // SAFETY: a hash table of borrowed C strings, alive over the lookups
-    unsafe {
-        // Unsaved buffers are used instead of the files on disk
-        let texts = glib::ffi::g_hash_table_new(Some(glib::ffi::g_str_hash), Some(glib::ffi::g_str_equal));
-        glib::ffi::g_hash_table_insert(texts, origin.as_ptr() as *mut _, t1.as_ptr() as *mut _);
-        glib::ffi::g_hash_table_insert(texts, shop.as_ptr() as *mut _, t2.as_ptr() as *mut _);
-        let helper = cstr("helper");
-        let mut q = query(&helper, origin.as_ptr(), texts);
-        let m = find(&q, files);
-        assert_eq!(matches_of(&root, m), "src/main.c:1");
-        unref(m);
-        let shop_total = cstr("shop_total");
-        q.name = shop_total.as_ptr();
-        let m = find(&q, files);
-        assert_eq!(matches_of(&root, m), "src/shop.c:4 src/extra/other.c:1 include/shop.h:3!");
-        unref(m);
-        // An origin outside the list (new file) is scanned too
-        glib::ffi::g_hash_table_insert(texts, fresh.as_ptr() as *mut _, t3.as_ptr() as *mut _);
-        let draft = cstr("draft_value");
-        let q3 = query(&draft, fresh.as_ptr(), texts);
-        let m = find(&q3, files);
-        assert_eq!(matches(m).len(), 1);
-        unref(m);
-        glib::ffi::g_hash_table_destroy(texts);
-    }
-    unref(files);
+    let origin = format!("{root}/src/main.c");
+    let shop = format!("{root}/src/shop.c");
+    let fresh = format!("{root}/notes/draft.c");
+    let t1 = "static int helper(void) { return 1; }\nint main(void) { return helper(); }\n";
+    let t2 = "/* moved */\n\n\nint shop_total(int n) { return n; }\n";
+    let t3 = "int draft_value = 3;\n";
+    // Unsaved buffers are used instead of the files on disk
+    let mut texts = CodeTexts::new();
+    texts.insert(origin.clone().into_bytes(), t1.as_bytes().to_vec());
+    texts.insert(shop.clone().into_bytes(), t2.as_bytes().to_vec());
+    let mut q = query("helper", Some(&origin), Some(&texts));
+    let m = find(&q, &files);
+    assert_eq!(matches_of(&root, &m), "src/main.c:1");
+    q.name = b"shop_total";
+    let m = find(&q, &files);
+    assert_eq!(matches_of(&root, &m), "src/shop.c:4 src/extra/other.c:1 include/shop.h:3!");
+    // An origin outside the list (new file) is scanned too
+    texts.insert(fresh.clone().into_bytes(), t3.as_bytes().to_vec());
+    let q3 = query("draft_value", Some(&fresh), Some(&texts));
+    let m = find(&q3, &files);
+    assert_eq!(m.len(), 1);
     remove_tree(Path::new(&root));
 }
 
 fn find_cancelled() {
     let root = make_project();
     let files = project_files(&root, CODE_LANG_C, None);
-    let name = cstr("shop_total");
-    let q = query(&name, std::ptr::null(), null_mut());
-    // SAFETY: a cancelled GCancellable; the query and files
-    unsafe {
-        let c = gtk4::gio::ffi::g_cancellable_new();
-        gtk4::gio::ffi::g_cancellable_cancel(c);
-        let m = code_index_find((&q as *const CodeQuery).cast(), files, c.cast(), null_mut());
-        assert_eq!(matches(m).len(), 0);
-        unref(m);
-        glib::gobject_ffi::g_object_unref(c.cast());
-    }
-    unref(files);
+    let q = query("shop_total", None, None);
+    let c = gtk4::gio::Cancellable::new();
+    c.cancel();
+    let (m, _) = code_index_find(&q, Some(&files), Some(&c));
+    assert_eq!(m.len(), 0);
     remove_tree(Path::new(&root));
-}
-
-fn refs_items(refs: *mut GPtrArray) -> &'static [*mut CodeReference] {
-    // SAFETY: an array of CodeReference, alive while the caller uses it
-    unsafe { ptr_array_items::<CodeReference>(refs) }
 }
 
 fn references() {
     let root = make_project();
     let files = project_files(&root, CODE_LANG_C, None);
-    let origin = cstr(&format!("{root}/src/main.c"));
-    let name = cstr("shop_total");
-    let mut truncated = 1;
-    // SAFETY: C strings, the file list, a gboolean
-    let refs = unsafe { code_index_references(name.as_ptr(), CODE_LANG_C, origin.as_ptr(), null_mut(), files, null_mut(), &mut truncated) };
-    assert_eq!(truncated, 0);
+    let origin = format!("{root}/src/main.c");
+    let (refs, truncated) =
+        code_index_references(b"shop_total", CODE_LANG_C, Some(origin.as_bytes()), None, &files, None);
+    assert!(!truncated);
     let mut s = String::new();
-    for &r in refs_items(refs) {
-        // SAFETY: a CodeReference
-        unsafe {
-            let rel = rel_path(&root, borrowed((*r).path).unwrap());
-            s.push_str(&format!("{rel}:{}:{} ", (*r).line + 1, (*r).column));
-        }
+    for r in &refs {
+        let rel = rel_path(&root, r.path.to_str().unwrap());
+        s.push_str(&format!("{rel}:{}:{} ", r.line + 1, r.column));
     }
     // The origin first, then by path
     assert_eq!(s, "src/main.c:4:11 include/shop.h:3:4 src/extra/other.c:1:11 src/shop.c:2:4 ");
-    let first = refs_items(refs)[0];
-    // SAFETY: a CodeReference
-    assert_eq!(unsafe { borrowed((*first).text) }, Some("    return shop_total(3);"));
-    unref(refs);
+    assert_eq!(refs[0].text.to_str(), Ok("    return shop_total(3);"));
     // Whole words only; open buffers instead of files
-    let text = cstr("int shop_total_x;\nshop_total();\tshop_total;\n");
-    // SAFETY: a hash table of borrowed C strings, alive over the lookup
-    unsafe {
-        let texts = glib::ffi::g_hash_table_new(Some(glib::ffi::g_str_hash), Some(glib::ffi::g_str_equal));
-        glib::ffi::g_hash_table_insert(texts, origin.as_ptr() as *mut _, text.as_ptr() as *mut _);
-        let refs = code_index_references(name.as_ptr(), CODE_LANG_C, origin.as_ptr(), texts.cast(), null_mut(), null_mut(), null_mut());
-        assert_eq!(refs_items(refs).len(), 2);
-        let first = refs_items(refs)[1];
-        assert_eq!((*first).line, 1);
-        assert_eq!((*first).column, 14);
-        assert_eq!(borrowed((*first).text), Some("shop_total(); shop_total;"));
-        unref(refs);
-        glib::ffi::g_hash_table_destroy(texts);
-    }
-    unref(files);
+    let mut texts = CodeTexts::new();
+    texts.insert(origin.clone().into_bytes(), b"int shop_total_x;\nshop_total();\tshop_total;\n".to_vec());
+    let (refs, _) = code_index_references(b"shop_total", CODE_LANG_C, Some(origin.as_bytes()), Some(&texts), &[], None);
+    assert_eq!(refs.len(), 2);
+    let first = &refs[1];
+    assert_eq!(first.line, 1);
+    assert_eq!(first.column, 14);
+    assert_eq!(first.text.to_str(), Ok("shop_total(); shop_total;"));
     remove_tree(Path::new(&root));
 }
 
-fn search(q: &str, kinds: c_uint, files: *mut GPtrArray, limit: c_uint, counts: Option<&mut [c_uint; CODE_SYM_N_KINDS]>) -> *mut GPtrArray {
-    let q = cstr(q);
-    // SAFETY: a C string, the file list, NULL or CODE_SYM_N_KINDS counts
-    unsafe {
-        code_index_search_symbols(q.as_ptr(), kinds, CODE_LANG_C, null_mut(), null_mut(), files, limit, null_mut(), null_mut(),
-                                  counts.map_or(null_mut(), |c| c.as_mut_ptr()))
-    }
+fn search(q: &str, kinds: c_uint, files: &[Vec<u8>], limit: c_uint, counts: Option<&mut [c_uint; CODE_SYM_N_KINDS]>) -> Vec<CodeMatch> {
+    code_index_search_symbols(q.as_bytes(), kinds, CODE_LANG_C, None, None, Some(files), limit, None, counts).0
 }
 
-fn symbol_name(m: *mut CodeMatch) -> String {
-    // SAFETY: a CodeMatch and its symbol
-    unsafe { (*(*m).symbol).name.to_str().unwrap().to_string() }
+fn symbol_name(m: &CodeMatch) -> String {
+    m.symbol.name.to_str().unwrap().to_string()
 }
 
-fn symbol_kind(m: *mut CodeMatch) -> c_int {
-    // SAFETY: a CodeMatch and its symbol
-    unsafe { (*(*m).symbol).kind }
+fn symbol_kind(m: &CodeMatch) -> c_int {
+    m.symbol.kind
 }
 
 fn search_symbols() {
     let root = make_project();
     let files = project_files(&root, CODE_LANG_C, None);
-    let hits = search("shop", CODE_SYM_KINDS_ALL, files, 50, None);
-    assert!(matches(hits).len() >= 2);
+    let hits = search("shop", CODE_SYM_KINDS_ALL, &files, 50, None);
+    assert!(hits.len() >= 2);
     // Exact/prefix definitions appear before declarations
-    let first = matches(hits)[0];
+    let first = &hits[0];
     assert!(symbol_name(first).to_ascii_lowercase().starts_with("shop"));
-    unref(hits);
 
     // Substring match ("total" -> "shop_total")
-    let hits = search("TOTAL", CODE_SYM_KINDS_ALL, files, 50, None);
-    assert!(!matches(hits).is_empty());
-    let first = matches(hits)[0];
+    let hits = search("TOTAL", CODE_SYM_KINDS_ALL, &files, 50, None);
+    assert!(!hits.is_empty());
+    let first = &hits[0];
     assert_eq!(symbol_name(first), "shop_total");
-    // SAFETY: a CodeMatch and its symbol
-    assert!(!unsafe { (*(*first).symbol).declaration });
-    unref(hits);
+    assert!(!first.symbol.declaration);
 
     // Counts per kind: every match, whatever the kinds asked for and the limit
     let mut counts = [0; CODE_SYM_N_KINDS];
-    let hits = search("shop", kind_bit(CODE_SYM_MACRO), files, 1, Some(&mut counts));
-    assert_eq!(matches(hits).len(), 1);
-    assert_eq!(symbol_name(matches(hits)[0]), "SHOP_H");
+    let hits = search("shop", kind_bit(CODE_SYM_MACRO), &files, 1, Some(&mut counts));
+    assert_eq!(hits.len(), 1);
+    assert_eq!(symbol_name(&hits[0]), "SHOP_H");
     assert_eq!(counts[CODE_SYM_MACRO as usize], 1); // SHOP_H (any case)
     assert!(counts[CODE_SYM_FUNCTION as usize] >= 2); // shop_total, not in the result
     assert!(counts[CODE_SYM_TYPE as usize] >= 1); // Shop
-    unref(hits);
     // Kinds: only those asked for, the limit counted after the filter
-    let hits = search("", kind_bit(CODE_SYM_MACRO), files, 50, None);
-    assert!(!matches(hits).is_empty());
-    for &m in matches(hits) {
+    let hits = search("", kind_bit(CODE_SYM_MACRO), &files, 50, None);
+    assert!(!hits.is_empty());
+    for m in &hits {
         assert_eq!(symbol_kind(m), CODE_SYM_MACRO);
     }
-    unref(hits);
-    let hits = search("shop", kind_bit(CODE_SYM_FUNCTION) | kind_bit(CODE_SYM_MACRO), files, 50, None);
-    for &m in matches(hits) {
+    let hits = search("shop", kind_bit(CODE_SYM_FUNCTION) | kind_bit(CODE_SYM_MACRO), &files, 50, None);
+    for m in &hits {
         assert!(symbol_kind(m) == CODE_SYM_FUNCTION || symbol_kind(m) == CODE_SYM_MACRO);
     }
-    unref(hits);
 
     // Limit honoured
-    let hits = search("", CODE_SYM_KINDS_ALL, files, 2, None);
-    assert_eq!(matches(hits).len(), 2);
-    unref(hits);
+    let hits = search("", CODE_SYM_KINDS_ALL, &files, 2, None);
+    assert_eq!(hits.len(), 2);
 
-    unref(files);
     remove_tree(Path::new(&root));
 }

@@ -81,10 +81,9 @@ unsafe fn on_locations(app: *mut AppData, mut tab: *mut EditorTab, result: Optio
     } else {
         let loc = &locs[0];
         let dest = code_nav_jump(app, tab, loc.path.as_ptr(), loc.line, loc.column);
-        let origin = cstring(&g.origin);
-        let root = code_index_project_root(origin.as_ptr());
+        let root = code_index_project_root(&g.origin);
         let server = code_intel_server_label(app, tab);
-        let path = shown_path(loc.path.to_bytes(), crate::glib::cstr(root)).to_vec();
+        let path = shown_path(loc.path.to_bytes(), root.as_deref()).to_vec();
         let text = if dest.is_null() {
             printf(&tr("%1$s:%2$d cannot be opened in an editor tab"), &[Arg::S(&path), Arg::D(loc.line + 1)])
         } else {
@@ -101,7 +100,6 @@ unsafe fn on_locations(app: *mut AppData, mut tab: *mut EditorTab, result: Optio
             crate::glib::take(text).unwrap_or_default()
         };
         glib::ffi::g_free(server.cast());
-        glib::ffi::g_free(root.cast());
         Some(text)
     };
     if let Some(msg) = msg {

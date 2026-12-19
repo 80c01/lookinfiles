@@ -13,7 +13,6 @@
 //! forward, a file that cannot be opened any more is forgotten.
 
 use crate::support::app::{app_new, gstr};
-use crate::support::code_types::CodeMatch;
 use crate::support::display::no_display;
 use crate::support::text::{iter, set_text};
 use crate::support::widget_tree::unref;
@@ -214,11 +213,10 @@ unsafe extern "C" fn on_found(_a: *mut AppData, t: *mut EditorTab, m: *const loo
                               doc: *const c_char, root: *const c_char, data: *mut c_void) {
     assert!(t == tab());
     log_push(&format!("found {} ", data as usize as i32));
-    let m: *const CodeMatch = m.cast();
-    if !m.is_null() {
-        log_rooted(borrowed((*m).path).unwrap());
-        let s = (*m).symbol;
-        log_push(&format!(":{} {} decl {}", (*s).line, (*s).name.to_str().unwrap(), (*s).declaration as i32));
+    if let Some(m) = m.as_ref() {
+        log_rooted(m.path.to_str().unwrap());
+        let s = &m.symbol;
+        log_push(&format!(":{} {} decl {}", s.line, s.name.to_str().unwrap(), s.declaration as i32));
     } else {
         log_push("nothing");
     }

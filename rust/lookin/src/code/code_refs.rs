@@ -557,51 +557,43 @@ unsafe fn ensure_page(app: *mut AppData, slot: *mut *mut Widget, title: *const c
     rpp
 }
 
-unsafe fn refs_of<'a>(refs: *const gffi::GPtrArray) -> &'a [*mut CodeReference] {
-    if refs.is_null() || (*refs).len == 0 {
-        &[]
-    } else {
-        std::slice::from_raw_parts((*refs).pdata as *const *mut CodeReference, (*refs).len as usize)
-    }
-}
-
 /// Fill the page: a header row per file then the occurrences
 /// (CodeReference*, grouped by file), their length (else length) bytes
 /// highlighted. Returns the files.
-unsafe fn fill_page(rp: &mut RefsPage, refs: *mut gffi::GPtrArray, root: *const c_char, length: usize,
+unsafe fn fill_page(rp: &mut RefsPage, list: &[CodeReference], root: *const c_char, length: usize,
                     area: *const SearchArea) -> c_uint {
     gio::g_list_store_remove_all(rp.store);
     rp.area = area;
     let mut files = 0;
-    let mut header_path: *const c_char = null();
-    let list = refs_of(refs);
-    for (i, &r) in list.iter().enumerate() {
-        let r = &*r;
-        if header_path.is_null() || libc::strcmp(header_path, r.path) != 0 {
+    let mut header_path: Option<&CStr> = None;
+    for (i, r) in list.iter().enumerate() {
+        if header_path != Some(r.path.as_c_str()) {
             // Count first: rows are drawn as soon as they are added
-            let count = list[i..].iter().take_while(|&&x| libc::strcmp((*x).path, r.path) == 0).count() as c_uint;
-            let mut d = RefData { header: true, path: gffi::g_strdup(r.path), count, ..Default::default() };
+            let count = list[i..].iter().take_while(|x| x.path == r.path).count() as c_uint;
+            let mut d = RefData { header: true, path: gffi::g_strdup(r.path.as_ptr()), count, ..Default::default() };
             let n = if root.is_null() { 0 } else { libc::strlen(root) };
             let mut detail: *mut c_char = null_mut();
             let described = !area.is_null() && !(*area).describe.is_null() && {
                 let describe = std::mem::transmute::<*const c_void, DescribeFunc>((*area).describe);
-                describe(rp.app, r.path, &mut d.title, &mut detail, &mut d.icon_name) != FALSE
+                describe(rp.app, r.path.as_ptr(), &mut d.title, &mut detail, &mut d.icon_name) != FALSE
             };
             if described {
                 d.shown = if detail.is_null() { gffi::g_strdup(c"".as_ptr()) } else { detail };
             } else {
-                let rel = n > 0 && libc::strncmp(r.path, root, n) == 0 && *r.path.add(n) == b'/' as c_char;
-                d.shown = gffi::g_strdup(if rel { r.path.add(n + 1) } else { r.path });
+                let path = r.path.as_bytes();
+                let root = std::slice::from_raw_parts(root.cast::<u8>(), n);
+                let rel = n > 0 && path.starts_with(root) && path.get(n) == Some(&b'/');
+                d.shown = crate::glib::strdup(if rel { &path[n + 1..] } else { path });
             }
             let header = item_new(d);
             gio::g_list_store_append(rp.store, header.cast());
             gobject::g_object_unref(header);
-            header_path = r.path;
+            header_path = Some(&r.path);
             files += 1;
         }
-        let it = item_new(RefData { path: gffi::g_strdup(r.path), line: r.line, column: r.column,
+        let it = item_new(RefData { path: gffi::g_strdup(r.path.as_ptr()), line: r.line, column: r.column,
                                     length: if r.length > 0 { r.length } else { length as c_int },
-                                    text: gffi::g_strdup(r.text), ..Default::default() });
+                                    text: gffi::g_strdup(r.text.as_ptr()), ..Default::default() });
         gio::g_list_store_append(rp.store, it.cast());
         gobject::g_object_unref(it.cast());
     }
@@ -634,7 +626,7 @@ unsafe fn tab_listed(app: *mut AppData, tab: *mut EditorTab) -> bool {
 /// Show the references (CodeReference*) of name
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn show_references(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc, name: *const c_char,
-                          refs: *mut gffi::GPtrArray, root: *const c_char, source: *const c_char, truncated: bool,
+                          refs: &[CodeReference], root: *const c_char, source: *const c_char, truncated: bool,
                           implementations: bool) {
     let rpp = ensure_page(app, &mut (*app).refs_page, tr_static("References"));
     if rpp.is_null() {
@@ -651,7 +643,7 @@ pub(crate) unsafe fn show_references(app: *mut AppData, tab: *mut EditorTab, mes
         rp.origin_column = gtk::gtk_text_iter_get_line_index(&it);
     }
     let files = fill_page(rp, refs, root, libc::strlen(name), null());
-    let n = (*refs).len;
+    let n = refs.len() as c_uint;
     let bold = gffi::g_markup_printf_escaped(c"<b>%s</b>".as_ptr(), name);
     let (mut sentence, hint);
     if n == 0 {
@@ -725,10 +717,10 @@ pub unsafe extern "C" fn code_refs_show_searching(app: *mut AppData, query: *con
 }
 
 /// Fill the Search page with the results, without showing it
-unsafe fn set_search(rp: &mut RefsPage, query: *const c_char, refs: *mut gffi::GPtrArray, root: *const c_char,
+unsafe fn set_search(rp: &mut RefsPage, query: *const c_char, refs: &[CodeReference], root: *const c_char,
                      how: *const c_char, note: *const c_char, area: *const SearchArea) {
     let files = fill_page(rp, refs, root, libc::strlen(query), area);
-    let n = (*refs).len;
+    let n = refs.len() as c_uint;
     // Why the search stopped early first: the header is ellipsized
     let warn = if note.is_null() {
         gffi::g_strdup(c"".as_ptr())
@@ -765,8 +757,8 @@ unsafe fn set_search(rp: &mut RefsPage, query: *const c_char, refs: *mut gffi::G
 ///
 /// # Safety
 /// `app` is the application's data; the strings C strings (note may be
-/// NULL); `refs` an array of CodeReference; `area` NULL or a static table.
-pub unsafe extern "C" fn code_refs_show_search(app: *mut AppData, query: *const c_char, refs: *mut gffi::GPtrArray,
+/// NULL); `area` NULL or a static table.
+pub unsafe fn code_refs_show_search(app: *mut AppData, query: *const c_char, refs: &[CodeReference],
                                                root: *const c_char, how: *const c_char, note: *const c_char,
                                                area: *const SearchArea) {
     let rpp = ensure_page(app, &mut (*app).search_page, tr_static("Search"));
@@ -774,14 +766,14 @@ pub unsafe extern "C" fn code_refs_show_search(app: *mut AppData, query: *const 
         return;
     }
     set_search(&mut *rpp, query, refs, root, how, note, area);
-    present_page(app, &*rpp, (*refs).len > 0);
+    present_page(app, &*rpp, !refs.is_empty());
 }
 
 /// The same results put in a Search page that is not shown
 ///
 /// # Safety
 /// As code_refs_show_search(), `page` NULL or a Search page.
-pub unsafe extern "C" fn code_refs_set_search(page: *mut Widget, query: *const c_char, refs: *mut gffi::GPtrArray,
+pub unsafe fn code_refs_set_search(page: *mut Widget, query: *const c_char, refs: &[CodeReference],
                                               root: *const c_char, how: *const c_char, note: *const c_char,
                                               area: *const SearchArea) {
     let rp = page_state(page);

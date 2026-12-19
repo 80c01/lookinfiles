@@ -378,7 +378,7 @@ unsafe extern "C" fn on_found(_app: *mut AppData, tab: *mut EditorTab, m: *const
             hide_kind(hp, CardKind::Signature);
             return;
         }
-        let sym = &*(*m).symbol;
+        let sym = &(*m).symbol;
         let sig = match &sym.signature {
             Some(s) => s.as_bytes().to_vec(),
             None => clean_declaration(sym.text.as_bytes()),
@@ -417,7 +417,7 @@ unsafe extern "C" fn on_found(_app: *mut AppData, tab: *mut EditorTab, m: *const
         return;
     }
     // Like VS Code: the declaration, its documentation, then what and where
-    let sym = &*(*m).symbol;
+    let sym = &(*m).symbol;
     let mut md = b"```\n".to_vec();
     match &sym.signature {
         Some(s) => md.extend_from_slice(s.as_bytes()),
@@ -436,7 +436,7 @@ unsafe extern "C" fn on_found(_app: *mut AppData, tab: *mut EditorTab, m: *const
         gffi::g_strdup(kind_name)
     };
     let tail = gffi::g_strdup_printf(c"*%s* · %s:%d".as_ptr(), what,
-                                     cstring(shown_path(bytes((*m).path), root).to_vec()).as_ptr(), sym.line + 1);
+                                     cstring(shown_path((*m).path.as_bytes(), root).to_vec()).as_ptr(), sym.line + 1);
     md.extend_from_slice(bytes(tail));
     gffi::g_free(tail.cast());
     gffi::g_free(what.cast());

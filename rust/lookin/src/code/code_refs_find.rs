@@ -7,8 +7,8 @@ use super::code_refs::{next_refs_serial, refs_serial, show_references};
 use crate::code::code_intel::{code_intel_references, code_intel_server_label};
 use crate::code::code_nav::{code_nav_is_code, CodeNavMessageFunc};
 use crate::editor::editor::editor_find_tab;
-use crate::code::code_index::{code_index_project_files, code_index_project_root, code_index_references,
-                              code_reference_free, CodeReference};
+use crate::code::code_index::{code_index_project_files, code_index_project_root, code_index_references, CodeReference,
+                              CodeTexts};
 use crate::code::code_symbol::{code_lang_family, code_lang_from_name, code_word_at};
 use crate::code::lsp_protocol::LspLocation;
 use crate::core::app_types::{AppData, EditorTab};
@@ -36,9 +36,9 @@ struct RefsLookup {
     name: *mut c_char,
     origin: *mut c_char,
     lang: c_int,
-    texts: *mut gffi::GHashTable,
-    root: *mut c_char,
-    refs: *mut gffi::GPtrArray,
+    texts: CodeTexts,
+    root: Option<std::ffi::CString>,
+    refs: Vec<CodeReference>,
     truncated: bool,
     message: CodeNavMessageFunc,
 }
@@ -47,25 +47,20 @@ unsafe extern "C" fn lookup_free(p: *mut c_void) {
     let rl = Box::from_raw(p as *mut RefsLookup);
     gffi::g_free(rl.name.cast());
     gffi::g_free(rl.origin.cast());
-    if !rl.texts.is_null() {
-        gffi::g_hash_table_destroy(rl.texts);
-    }
-    gffi::g_free(rl.root.cast());
-    if !rl.refs.is_null() {
-        gffi::g_ptr_array_unref(rl.refs);
-    }
 }
 
 unsafe extern "C" fn refs_thread(task: *mut gio::GTask, _source: *mut gobject::GObject, data: *mut c_void,
                                  cancellable: *mut gio::GCancellable) {
     let rl = &mut *(data as *mut RefsLookup);
-    rl.root = code_index_project_root(rl.origin);
-    let (mut t1, mut t2) = (FALSE, FALSE);
-    let files = code_index_project_files(rl.root, code_lang_family(rl.lang), cancellable.cast(), &mut t1);
-    rl.refs = code_index_references(rl.name, rl.lang, rl.origin, rl.texts.cast(), files, cancellable.cast(), &mut t2)
-        .cast();
-    rl.truncated = t1 != FALSE || t2 != FALSE;
-    gffi::g_ptr_array_unref(files.cast());
+    let cancel: Option<gtk4::gio::Cancellable> = gtk4::glib::translate::from_glib_none(cancellable);
+    let origin = crate::glib::cstr(rl.origin);
+    let root = code_index_project_root(origin.unwrap_or_default());
+    let (files, t1) = code_index_project_files(root.as_deref(), code_lang_family(rl.lang), cancel.as_ref());
+    let (refs, t2) = code_index_references(crate::glib::cstr(rl.name).unwrap_or_default(), rl.lang, origin, Some(&rl.texts),
+                                           &files, cancel.as_ref());
+    rl.root = root.map(|r| crate::glib::cstring(&r));
+    rl.refs = refs;
+    rl.truncated = t1 || t2;
     gio::g_task_return_boolean(task, TRUE);
 }
 
@@ -74,7 +69,7 @@ unsafe extern "C" fn refs_done(_source: *mut gobject::GObject, res: *mut gio::GA
     if rl.serial != refs_serial() || gio::g_task_had_error(res.cast()) != FALSE {
         return;
     }
-    show_references(rl.app, rl.tab, rl.message, rl.name, rl.refs, rl.root, tr_static("whole words in the project"),
+    show_references(rl.app, rl.tab, rl.message, rl.name, &rl.refs, rl.root.as_ref().map_or(null(), |r| r.as_ptr()), tr_static("whole words in the project"),
                     rl.truncated, false);
 }
 
@@ -93,10 +88,9 @@ unsafe fn start_index_lookup(app: *mut AppData, tab: *mut EditorTab, name: *cons
         name: gffi::g_strdup(name),
         origin: gffi::g_canonicalize_filename((*tab).path, null()),
         lang: code_lang_from_name(crate::glib::cstr((*tab).path).unwrap_or_default()),
-        texts: gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free),
-                                           Some(gffi::g_free)),
-        root: null_mut(),
-        refs: null_mut(),
+        texts: CodeTexts::new(),
+        root: None,
+        refs: Vec::new(),
         truncated: false,
         message,
     }));
@@ -109,8 +103,8 @@ unsafe fn start_index_lookup(app: *mut AppData, tab: *mut EditorTab, name: *cons
         {
             continue;
         }
-        gffi::g_hash_table_insert((*rl).texts, gffi::g_canonicalize_filename((*t).path, null()).cast(),
-                                  buffer_text((*t).buffer).cast());
+        let text = crate::glib::take(buffer_text((*t).buffer)).unwrap_or_default();
+        (*rl).texts.insert(crate::glib::canonicalize_filename(crate::glib::cstr((*t).path).unwrap_or_default(), None), text);
     }
     let task = gio::g_task_new(null_mut(), null_mut(), Some(refs_done), null_mut());
     gio::g_task_set_task_data(task, rl.cast(), Some(lookup_free));
@@ -139,82 +133,48 @@ unsafe fn read_line(app: *mut AppData, path: *const c_char, line: c_int) -> *mut
     null_mut()
 }
 
-unsafe extern "C" fn compare_refs(a: gffi::gconstpointer, b: gffi::gconstpointer, origin: gffi::gpointer) -> c_int {
-    let x = &**(a as *const *const CodeReference);
-    let y = &**(b as *const *const CodeReference);
-    let origin = origin as *const c_char;
-    let xo = libc::strcmp(x.path, origin) == 0;
-    let yo = libc::strcmp(y.path, origin) == 0;
+fn compare_refs(x: &CodeReference, y: &CodeReference, origin: &[u8]) -> std::cmp::Ordering {
+    let (xp, yp) = (x.path.as_bytes(), y.path.as_bytes());
+    let xo = xp == origin;
+    let yo = yp == origin;
     if xo != yo {
-        return if xo { -1 } else { 1 };
+        return if xo { std::cmp::Ordering::Less } else { std::cmp::Ordering::Greater };
     }
-    let c = libc::strcmp(x.path, y.path);
-    if c != 0 {
-        return c;
-    }
-    if x.line != y.line {
-        x.line.wrapping_sub(y.line)
-    } else {
-        x.column.wrapping_sub(y.column)
-    }
-}
-
-unsafe extern "C" fn reference_free(p: *mut c_void) {
-    code_reference_free(p.cast());
-}
-
-unsafe extern "C" fn strfreev(p: *mut c_void) {
-    gffi::g_strfreev(p.cast());
+    xp.cmp(yp).then(x.line.wrapping_sub(y.line).cmp(&0)).then(x.column.wrapping_sub(y.column).cmp(&0))
 }
 
 /// The rows of server locations (LspLocation*, byte columns), this file
 /// first, then by path and line
-unsafe fn refs_of_locations(app: *mut AppData, tab: *mut EditorTab, locations: &[LspLocation]) -> *mut gffi::GPtrArray {
-    let refs = gffi::g_ptr_array_new_with_free_func(Some(reference_free));
-    let file_lines = gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free),
-                                                 Some(strfreev));
+unsafe fn refs_of_locations(app: *mut AppData, tab: *mut EditorTab, locations: &[LspLocation]) -> Vec<CodeReference> {
+    let mut refs = Vec::new();
+    let mut file_lines: std::collections::HashMap<Vec<u8>, Vec<Vec<u8>>> = std::collections::HashMap::new();
     for loc in locations {
-        let r = gffi::g_malloc0(std::mem::size_of::<CodeReference>()) as *mut CodeReference;
-        let r = &mut *r;
-        r.path = gffi::g_canonicalize_filename(loc.path.as_ptr(), null());
-        r.line = loc.line;
-        r.column = loc.column;
-        r.text = read_line(app, r.path, r.line);
-        if r.text.is_null() {
-            let mut lines = gffi::g_hash_table_lookup(file_lines, r.path.cast()) as *mut *mut c_char;
-            if lines.is_null() {
+        let path = crate::glib::canonicalize_filename(loc.path.as_bytes(), None);
+        let cpath = crate::glib::cstring(&path);
+        let mut text = crate::glib::take(read_line(app, cpath.as_ptr(), loc.line)).unwrap_or_else(|| {
+            let lines = file_lines.entry(path.clone()).or_insert_with(|| {
                 let mut data_text: *mut c_char = null_mut();
                 // over SFTP for a remote file
-                vfs_file_get_contents(r.path, 64 * 1024 * 1024, &mut data_text, null_mut(), null_mut());
-                lines = gffi::g_strsplit(if data_text.is_null() { c"".as_ptr() } else { data_text }, c"\n".as_ptr(), -1);
-                gffi::g_free(data_text.cast());
-                gffi::g_hash_table_insert(file_lines, gffi::g_strdup(r.path).cast(), lines.cast());
+                vfs_file_get_contents(cpath.as_ptr(), 64 * 1024 * 1024, &mut data_text, null_mut(), null_mut());
+                let data = crate::glib::take(data_text).unwrap_or_default();
+                data.split(|&c| c == b'\n').map(<[u8]>::to_vec).collect()
+            });
+            usize::try_from(loc.line).ok().and_then(|l| lines.get(l)).cloned().unwrap_or_default()
+        });
+        for c in text.iter_mut() {
+            if *c == b'\t' || *c == b'\r' {
+                *c = b' ';
             }
-            r.text = if r.line < gffi::g_strv_length(lines) as c_int {
-                gffi::g_strdup(*lines.add(r.line as usize))
-            } else {
-                gffi::g_strdup(c"".as_ptr())
-            };
         }
-        let mut c = r.text;
-        while *c != 0 {
-            if *c == b'\t' as c_char || *c == b'\r' as c_char {
-                *c = b' ' as c_char;
-            }
-            c = c.add(1);
+        if !crate::glib::utf8_valid(&text) {
+            text = crate::glib::make_valid(&text);
         }
-        if gffi::g_utf8_validate(r.text.cast(), -1, null_mut()) == FALSE {
-            let valid = gffi::g_utf8_make_valid(r.text, -1);
-            gffi::g_free(r.text.cast());
-            r.text = valid;
-        }
-        gffi::g_ptr_array_add(refs, (r as *mut CodeReference).cast());
+        refs.push(CodeReference { path: cpath, line: loc.line, column: loc.column, length: 0,
+                                  text: crate::glib::cstring(&text) });
     }
-    gffi::g_hash_table_destroy(file_lines);
-    let origin = gffi::g_canonicalize_filename((*tab).path, null());
+    let origin = crate::glib::canonicalize_filename(crate::glib::cstr((*tab).path).unwrap_or_default(), None);
     // Same order as the index: this file first, then by path and line
-    gffi::g_ptr_array_sort_with_data(refs, Some(compare_refs), origin.cast());
-    gffi::g_free(origin.cast());
+    refs.sort_by(|a, b| compare_refs(a, b, &origin));
     refs
 }
 
@@ -222,15 +182,12 @@ unsafe fn refs_of_locations(app: *mut AppData, tab: *mut EditorTab, locations: &
 unsafe fn show_locations(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc, name: *const c_char,
                          locations: &[LspLocation], implementations: bool) {
     let refs = refs_of_locations(app, tab, locations);
-    let origin = gffi::g_canonicalize_filename((*tab).path, null());
-    let root = code_index_project_root(origin);
+    let origin = crate::glib::canonicalize_filename(crate::glib::cstr((*tab).path).unwrap_or_default(), None);
+    let root = code_index_project_root(&origin).map(|r| crate::glib::cstring(&r));
     let server = code_intel_server_label(app, tab);
-    show_references(app, tab, message, name, refs, root,
+    show_references(app, tab, message, name, &refs, root.as_ref().map_or(null(), |r| r.as_ptr()),
                     if server.is_null() { tr_static("language server") } else { server }, false, implementations);
     gffi::g_free(server.cast());
-    gffi::g_free(root.cast());
-    gffi::g_free(origin.cast());
-    gffi::g_ptr_array_unref(refs);
 }
 
 unsafe fn on_server_refs(app: *mut AppData, tab: *mut EditorTab, locations: Option<&[LspLocation]>, data: *mut c_void) {

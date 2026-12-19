@@ -2,8 +2,7 @@
 //! mirrored to read what the modules return (same layout, #[repr(C)]), and
 //! the constants of the headers the suites name.
 
-use lookin::code::code_tags::CodeTagsIndex;
-use std::ffi::{c_char, c_int, c_uint};
+use std::ffi::{c_int, c_uint};
 
 // CodeLang (code/code_symbol.rs)
 pub use lookin::code::code_symbol::{CODE_LANG_C, CODE_LANG_NONE};
@@ -44,20 +43,3 @@ pub const fn kind_bit(kind: c_int) -> c_uint {
 
 pub use lookin::code::code_symbol::CodeSymbol;
 
-/// CodeMatch (code/code_index.rs)
-#[repr(C)]
-pub struct CodeMatch {
-    pub path: *mut c_char,
-    pub symbol: *mut CodeSymbol,
-}
-
-/// CodeQuery (code/code_index.rs)
-#[repr(C)]
-pub struct CodeQuery {
-    pub name: *const c_char,
-    pub lang: c_int,
-    pub declaration: c_int,
-    pub origin_path: *const c_char,
-    pub texts: *mut glib::ffi::GHashTable,
-    pub tags: *mut CodeTagsIndex,
-}

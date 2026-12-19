@@ -11,7 +11,7 @@
 use crate::code::code_refs::{code_refs_attach_search, code_refs_detach_search, code_refs_set_search,
                              code_refs_show_search, code_refs_show_searching};
 use crate::editor::editor::editor_current_tab;
-use crate::code::code_index::{code_index_project_root, code_index_some_files, code_reference_free, CodeReference};
+use crate::code::code_index::{code_index_project_root, code_index_some_files, CodeReference};
 use crate::core::app_types::{AppData, VirtualLayout};
 use crate::core::path_globs::PathGlobs;
 use crate::core::vfs::vfs_is_remote;
@@ -46,16 +46,6 @@ use crate::search::text_search::{TEXT_SEARCH_MAX_BYTES_HIT, TEXT_SEARCH_MAX_RESU
 use crate::search::text_search::{TEXT_SEARCH_MAX_BYTES, TEXT_SEARCH_MAX_FILES, TEXT_SEARCH_MAX_FILE_BYTES,
                                  TEXT_SEARCH_MAX_RESULTS};
 
-
-/// The fields of a CodeReference (code_index.rs) read here
-#[repr(C)]
-struct Ref {
-    path: *mut c_char,
-    line: c_int,
-    column: c_int,
-    length: c_int,
-    text: *mut c_char,
-}
 
 /// SearchArea of app_types.rs: a folder searched in its own way (the notes)
 #[repr(C)]
@@ -121,7 +111,7 @@ struct Search {
     scope: Scope,
     root: *mut c_char,
     area: *const SearchArea, // the notes (NULL: the project)
-    refs: *mut gffi::GPtrArray,
+    refs: Vec<CodeReference>,
     cut_files: Gboolean,  // TEXT_SEARCH_MAX_FILES listed
     cut_remote: Gboolean, // a remote machine found more lines than read
     failed: Option<Vec<u8>>, // why a remote machine could not be searched
@@ -133,9 +123,6 @@ unsafe extern "C" fn search_free(data: *mut c_void) {
     gobject::g_object_unref(s.cancellable.cast());
     gffi::g_free(s.query.cast());
     gffi::g_free(s.root.cast());
-    if !s.refs.is_null() {
-        gffi::g_ptr_array_unref(s.refs);
-    }
 }
 
 struct Filter {
@@ -152,32 +139,24 @@ unsafe extern "C" fn keep_file(rel: *const c_char, data: *mut c_void) -> Gboolea
 
 /// In the files named xml_name, the occurrences in the text only, shown
 /// without the markup
-unsafe fn only_xml_text(refs: *mut gffi::GPtrArray, xml_name: *const c_char) {
-    if refs.is_null() {
-        return;
-    }
+unsafe fn only_xml_text(refs: &mut Vec<CodeReference>, xml_name: *const c_char) {
     let name = cstr(xml_name).unwrap_or_default();
-    let mut i = (*refs).len;
-    while i > 0 {
-        i -= 1;
-        let r = *(*refs).pdata.add(i as usize) as *mut Ref;
-        let path = cstr((*r).path).unwrap_or_default();
+    refs.retain_mut(|r| {
+        let path = r.path.as_bytes();
         let base = path.iter().rposition(|&c| c == b'/').map_or(path, |k| &path[k + 1..]);
         if base != name {
-            continue;
+            return true;
         }
-        match cstr((*r).text).and_then(|t| text_line(t, (*r).column, (*r).length)) {
-            None => {
-                gffi::g_ptr_array_remove_index(refs, i); // keeps the order
-            }
+        match text_line(r.text.as_bytes(), r.column, r.length) {
+            None => false, // keeps the order
             Some((text, column, length)) => {
-                (*r).column = column;
-                (*r).length = length;
-                gffi::g_free((*r).text.cast());
-                (*r).text = strdup(&text);
+                r.column = column;
+                r.length = length;
+                r.text = crate::glib::cstring(&text);
+                true
             }
         }
-    }
+    });
 }
 
 /// The patterns of list (up to a NUL, as a C string)
@@ -213,38 +192,35 @@ unsafe extern "C" fn search_thread(_task: *mut gio::GTask, _source: *mut gobject
         }
         drop(f);
         if !xml_name.is_null() {
-            only_xml_text(s.refs, xml_name);
+            only_xml_text(&mut s.refs, xml_name);
         }
         return;
     }
-    let files = code_index_some_files(s.root, s.scope.ignored as Gboolean, Some(keep_file), fp.cast(),
-                                      TEXT_SEARCH_MAX_FILES, cancellable.cast(), &mut s.cut_files);
-    drop(f);
-    let paths: Vec<&[u8]> = crate::glib::ptr_array_items::<c_char>(files.cast())
-        .iter()
-        .map(|&p| cstr(p).unwrap_or_default())
-        .collect();
     let cancel: Option<gtk4::gio::Cancellable> = gtk4::glib::translate::from_glib_none(cancellable);
+    let keep = |rel: &[u8]| {
+        let rel = crate::glib::cstring(rel);
+        keep_file(rel.as_ptr(), fp.cast()) != 0
+    };
+    let (files, cut) = code_index_some_files(cstr(s.root), s.scope.ignored, Some(&keep), TEXT_SEARCH_MAX_FILES,
+                                             cancel.as_ref());
+    s.cut_files = cut as Gboolean;
+    drop(f);
+    let paths: Vec<&[u8]> = files.iter().map(|p| crate::glib::until_nul(p)).collect();
     let matches = text_search_files(cstr(s.query).unwrap_or_default(), &s.opts, &paths, cancel.as_ref(), &mut s.stats);
     s.refs = refs_array(matches);
-    gffi::g_ptr_array_unref(files.cast());
     if !xml_name.is_null() {
-        only_xml_text(s.refs, xml_name);
+        only_xml_text(&mut s.refs, xml_name);
     }
 }
 
-/// The matches as a GPtrArray of CodeReference (code_reference_free())
-unsafe fn refs_array(matches: Vec<TextMatch>) -> *mut gffi::GPtrArray {
-    let refs = gffi::g_ptr_array_new_with_free_func(Some(std::mem::transmute::<
-        unsafe extern "C" fn(*mut CodeReference),
-        unsafe extern "C" fn(gffi::gpointer),
-    >(code_reference_free)));
-    for m in matches {
-        let r = gffi::g_malloc0(std::mem::size_of::<CodeReference>()) as *mut CodeReference;
-        *r = CodeReference { path: strdup(&m.path), line: m.line, column: m.column, length: m.length, text: strdup(&m.text) };
-        gffi::g_ptr_array_add(refs, r.cast());
-    }
-    refs
+/// The matches as references
+fn refs_array(matches: Vec<TextMatch>) -> Vec<CodeReference> {
+    use crate::glib::cstring;
+    matches
+        .into_iter()
+        .map(|m| CodeReference { path: cstring(&m.path), line: m.line, column: m.column, length: m.length,
+                                 text: cstring(&m.text) })
+        .collect()
 }
 
 fn add_note(n: &mut Vec<u8>, note: &[u8]) {
@@ -323,9 +299,9 @@ unsafe extern "C" fn search_done(_source: *mut gobject::GObject, res: *mut gio::
     let note = stop_note(s);
     let cur = current_ws(s.app);
     if !cur.is_null() && (*cur).search_state == (st as *mut WsSearch).cast() {
-        code_refs_show_search(s.app, s.query, s.refs, s.root, how, note, s.area.cast());
+        code_refs_show_search(s.app, s.query, &s.refs, s.root, how, note, s.area.cast());
     } else if !st.page.is_null() {
-        code_refs_set_search(st.page, s.query, s.refs, s.root, how, note, s.area.cast()); // seen on return
+        code_refs_set_search(st.page, s.query, &s.refs, s.root, how, note, s.area.cast()); // seen on return
     }
     gffi::g_free(note.cast());
     gffi::g_free(how.cast());
@@ -360,7 +336,7 @@ unsafe fn start_search(app: *mut AppData, root: *const c_char, query: &[u8], opt
         scope: Scope { include: scope.include.clone(), exclude: scope.exclude.clone(), ignored: scope.ignored },
         root: gffi::g_strdup(root),
         area,
-        refs: null_mut(),
+        refs: Vec::new(),
         cut_files: FALSE,
         cut_remote: FALSE,
         failed: None,
@@ -698,7 +674,7 @@ pub unsafe extern "C" fn project_search_show(app: *mut AppData) {
     if !can_prompt(app) || (*app).base_dir.is_null() {
         return;
     }
-    show_prompt(app, code_index_project_root((*app).base_dir), std::ptr::null());
+    show_prompt(app, code_index_project_root(crate::glib::cstr((*app).base_dir).unwrap_or_default()).map_or(std::ptr::null_mut(), |r| crate::glib::strdup(&r)), std::ptr::null());
 }
 
 pub unsafe extern "C" fn project_search_show_notes(app: *mut AppData, notes_root: *const c_char, area: *const SearchArea) {

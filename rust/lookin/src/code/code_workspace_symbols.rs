@@ -11,7 +11,7 @@
 use crate::code::code_intel::{code_intel_cancel, code_intel_server_label, code_intel_workspace_symbols};
 use crate::code::code_nav::{code_nav_jump, CodeNavMessageFunc};
 use crate::code::code_index::{code_index_all_files, code_index_project_files, code_index_project_root,
-                              code_index_search_symbols, CodeMatch};
+                              code_index_search_symbols, CodeMatch, CodeTexts};
 use crate::code::code_kind_drop::{code_kind_drop_hint_new, code_kind_drop_new, CodeKindDrop};
 use gtk4::glib::translate::ToGlibPtr;
 use crate::code::code_scan::code_scan_preferred;
@@ -227,9 +227,9 @@ struct SearchJob {
     query: *mut c_char,
     kinds: c_uint,
     lang: c_int,
-    texts: *mut gffi::GHashTable, // open buffer snapshots
+    texts: CodeTexts, // open buffer snapshots
     cache_path: *mut c_char,
-    matches: *mut gffi::GPtrArray, // CodeMatch*
+    matches: Vec<CodeMatch>,
     counts: [c_uint; N_KINDS],
     source: *mut c_char,
     truncated: Gboolean,
@@ -239,13 +239,7 @@ unsafe extern "C" fn search_job_free(data: *mut c_void) {
     let j = Box::from_raw(data as *mut SearchJob);
     gffi::g_free(j.root.cast());
     gffi::g_free(j.query.cast());
-    if !j.texts.is_null() {
-        gffi::g_hash_table_destroy(j.texts);
-    }
     gffi::g_free(j.cache_path.cast());
-    if !j.matches.is_null() {
-        gffi::g_ptr_array_unref(j.matches);
-    }
     gffi::g_free(j.source.cast());
 }
 
@@ -256,31 +250,24 @@ unsafe extern "C" fn search_worker(task: *mut gio::GTask, _source: *mut gobject:
         gio::g_task_return_boolean(task, FALSE);
         return;
     }
+    let cancel: Option<gtk4::gio::Cancellable> = gtk4::glib::translate::from_glib_none(cancellable);
     let family = code_lang_family(j.lang);
-    let files = if family != LANG_NONE {
-        code_index_project_files(j.root, family, cancellable.cast(), &mut j.truncated)
+    let root = crate::glib::cstr(j.root);
+    let (files, files_truncated) = if family != LANG_NONE {
+        code_index_project_files(root, family, cancel.as_ref())
     } else {
-        code_index_all_files(j.root, cancellable.cast(), &mut j.truncated)
+        code_index_all_files(root, cancel.as_ref())
     };
-    let mut tags: *mut CodeTagsIndex = null_mut();
     let prog = code_tags_program();
-    if prog.is_some() && !code_scan_preferred(j.lang) {
-        tags = Box::into_raw(Box::new(CodeTagsIndex::new(prog, crate::glib::cstr(j.cache_path))));
-    }
-    let mut scan_trunc: Gboolean = FALSE;
-    j.matches = code_index_search_symbols(j.query, j.kinds, j.lang, tags, j.texts.cast(), files, MAX_RESULTS,
-                                          cancellable.cast(), &mut scan_trunc, j.counts.as_mut_ptr())
-                    .cast();
-    if scan_trunc != FALSE {
-        j.truncated = TRUE;
-    }
-    j.source = gffi::g_strdup(if !tags.is_null() { c"ctags".as_ptr() } else { tr_static("built-in index") });
-    if !tags.is_null() {
-        drop(Box::from_raw(tags));
-    }
-    if !files.is_null() {
-        gffi::g_ptr_array_unref(files.cast());
-    }
+    let tags = (prog.is_some() && !code_scan_preferred(j.lang))
+        .then(|| CodeTagsIndex::new(prog, crate::glib::cstr(j.cache_path)));
+    let (matches, scan_trunc) =
+        code_index_search_symbols(crate::glib::cstr(j.query).unwrap_or_default(), j.kinds, j.lang, tags.as_ref(),
+                                  Some(&j.texts), Some(&files), MAX_RESULTS, cancel.as_ref(), Some(&mut j.counts));
+    j.matches = matches;
+    j.truncated = (files_truncated || scan_trunc) as Gboolean;
+    j.source = gffi::g_strdup(if tags.is_some() { c"ctags".as_ptr() } else { tr_static("built-in index") });
+    drop(tags);
     gio::g_task_return_boolean(task, (gio::g_cancellable_is_cancelled(cancellable) == FALSE) as Gboolean);
 }
 
@@ -304,13 +291,10 @@ unsafe extern "C" fn on_worker_done(_src: *mut gobject::GObject, res: *mut gio::
         return;
     }
     gio::g_list_store_remove_all(p.store);
-    if !j.matches.is_null() {
-        for i in 0..(*j.matches).len as usize {
-            let m = &*(*(*j.matches).pdata.add(i) as *const CodeMatch);
-            let s = &*m.symbol;
-            let detail = if s.declaration { tr_static("declaration") } else { s.signature.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()) };
-            add_row(p, s.name.as_ptr(), detail, code_symbol_kind_name(s.kind).as_ptr(), m.path, s.line, s.column);
-        }
+    for m in &j.matches {
+        let s = &m.symbol;
+        let detail = if s.declaration { tr_static("declaration") } else { s.signature.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()) };
+        add_row(p, s.name.as_ptr(), detail, code_symbol_kind_name(s.kind).as_ptr(), m.path.as_ptr(), s.line, s.column);
     }
     if let Some(kinds) = &p.kinds {
         kinds.set_counts(&j.counts);
@@ -318,9 +302,8 @@ unsafe extern "C" fn on_worker_done(_src: *mut gobject::GObject, res: *mut gio::
     update_note(p, if !j.source.is_null() { j.source } else { tr_static("built-in index") }, j.truncated != FALSE);
 }
 
-unsafe fn snapshot_open_buffers(app: *mut AppData) -> *mut gffi::GHashTable {
-    let texts = gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free),
-                                            Some(gffi::g_free));
+unsafe fn snapshot_open_buffers(app: *mut AppData) -> CodeTexts {
+    let mut texts = CodeTexts::new();
     let mut l = (*app).editors;
     while !l.is_null() {
         let t = (*l).data as *mut EditorTab;
@@ -331,8 +314,8 @@ unsafe fn snapshot_open_buffers(app: *mut AppData) -> *mut gffi::GHashTable {
         let mut s: gtk::GtkTextIter = std::mem::zeroed();
         let mut e: gtk::GtkTextIter = std::mem::zeroed();
         gtk::gtk_text_buffer_get_bounds((*t).buffer, &mut s, &mut e);
-        gffi::g_hash_table_replace(texts, gffi::g_canonicalize_filename((*t).path, null()).cast(),
-                                   gtk::gtk_text_buffer_get_text((*t).buffer, &s, &e, TRUE).cast());
+        texts.insert(crate::glib::canonicalize_filename(crate::glib::cstr((*t).path).unwrap_or_default(), None),
+                     crate::glib::take(gtk::gtk_text_buffer_get_text((*t).buffer, &s, &e, TRUE)).unwrap_or_default());
     }
     texts
 }
@@ -352,7 +335,7 @@ unsafe fn start_worker_search(pp: *mut WsPicker, query: *const c_char) {
                                                lang: p.lang,
                                                texts: snapshot_open_buffers(p.app),
                                                cache_path,
-                                               matches: null_mut(),
+                                               matches: Vec::new(),
                                                counts: [0; N_KINDS],
                                                source: null_mut(),
                                                truncated: FALSE }));
@@ -591,7 +574,7 @@ pub unsafe extern "C" fn code_workspace_symbols_show(app: *mut AppData, tab: *mu
     if app.is_null() || (*app).window.is_null() || app_dialog_is_open((*app).window) != FALSE {
         return;
     }
-    let root = code_index_project_root(if !tab.is_null() && !(*tab).path.is_null() { (*tab).path } else { (*app).base_dir });
+    let root = code_index_project_root(crate::glib::cstr(if !tab.is_null() && !(*tab).path.is_null() { (*tab).path } else { (*app).base_dir }).unwrap_or_default()).map_or(std::ptr::null_mut(), |r| crate::glib::strdup(&r));
     if root.is_null() {
         if let (Some(message), false) = (message, tab.is_null()) {
             message(tab, tr_static("No project folder open"));

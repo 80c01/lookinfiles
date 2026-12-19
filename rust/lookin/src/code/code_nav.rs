@@ -12,7 +12,8 @@
 use crate::code::code_intel::{code_intel_definition, code_intel_server_label};
 use crate::editor::editor::{editor_find_tab, editor_open_at};
 use crate::preview::preview_state::{preview_state_kind, preview_state_path};
-use crate::code::code_index::{code_index_find, code_index_project_files, code_index_project_root, CodeMatch, CodeQuery};
+use crate::code::code_index::{code_index_find, code_index_project_files, code_index_project_root, CodeMatch, CodeQuery,
+                              CodeTexts};
 use crate::code::code_scan::{code_scan_doc_comment, code_scan_local_definition, code_scan_preferred};
 use crate::code::code_symbol::{code_lang_detect, code_lang_family, code_lang_from_name, code_symbol_kind_name,
                                code_word_at};
@@ -73,13 +74,13 @@ struct Lookup {
     line: c_int,          // cursor: line and byte index of the word start
     column: c_int,
     text: *mut c_char,    // origin buffer
-    texts: *mut gffi::GHashTable, // path -> text of modified open buffers, origin included
+    texts: CodeTexts, // path -> text of modified open buffers, origin included
     message: CodeNavMessageFunc,
     found: CodeNavFoundFunc, // code_nav_find(): report instead of jumping
     found_data: *mut c_void,
     // Answer
-    root: *mut c_char,
-    matches: *mut gffi::GPtrArray,
+    root: Option<std::ffi::CString>,
+    matches: Vec<CodeMatch>,
     truncated: bool,
     local_found: bool,
     local_line: c_int,
@@ -113,14 +114,7 @@ unsafe extern "C" fn lookup_free(p: *mut c_void) {
     gffi::g_free(lk.origin.cast());
     gffi::g_free(lk.name.cast());
     gffi::g_free(lk.text.cast());
-    if !lk.texts.is_null() {
-        gffi::g_hash_table_destroy(lk.texts);
-    }
-    gffi::g_free(lk.root.cast());
     gffi::g_free(lk.doc.cast());
-    if !lk.matches.is_null() {
-        gffi::g_ptr_array_unref(lk.matches);
-    }
 }
 
 unsafe fn say(message: CodeNavMessageFunc, tab: *mut EditorTab, text: *const c_char) {
@@ -333,29 +327,33 @@ pub unsafe extern "C" fn code_nav_remember(app: *mut AppData, path: *const c_cha
 unsafe extern "C" fn lookup_thread(task: *mut gio::GTask, _source: *mut gobject::GObject, data: *mut c_void,
                                    cancellable: *mut gio::GCancellable) {
     let lk = &mut *(data as *mut Lookup);
-    lk.root = code_index_project_root(lk.origin);
-    let (mut files_truncated, mut find_truncated) = (FALSE, FALSE);
-    let files = code_index_project_files(lk.root, code_lang_family(lk.lang), cancellable.cast(), &mut files_truncated);
-    let q = CodeQuery { name: lk.name, lang: lk.lang, declaration: lk.declaration, origin_path: lk.origin,
-                        texts: lk.texts.cast(),
-                        tags: if code_scan_preferred(lk.lang) { null_mut() } else { tags_for(lk.nav, lk.root) } };
-    lk.matches = code_index_find(&q, files, cancellable.cast(), &mut find_truncated).cast();
-    lk.truncated = files_truncated != FALSE || find_truncated != FALSE;
-    if lk.found.is_some() && (*lk.matches).len > 0 {
+    let cancel: Option<gtk4::gio::Cancellable> = gtk4::glib::translate::from_glib_none(cancellable);
+    let root = code_index_project_root(g::cstr(lk.origin).unwrap_or_default());
+    lk.root = root.map(|r| g::cstring(&r));
+    let root_ptr = lk.root.as_ref().map_or(null(), |r| r.as_ptr());
+    let (files, files_truncated) = code_index_project_files(g::cstr(root_ptr), code_lang_family(lk.lang), cancel.as_ref());
+    let tags = if code_scan_preferred(lk.lang) { null_mut() } else { tags_for(lk.nav, root_ptr) };
+    let q = CodeQuery { name: g::cstr(lk.name).unwrap_or_default(), lang: lk.lang, declaration: lk.declaration != FALSE,
+                        origin_path: g::cstr(lk.origin), texts: Some(&lk.texts), tags: tags.as_ref() };
+    let (matches, find_truncated) = code_index_find(&q, Some(&files), cancel.as_ref());
+    lk.matches = matches;
+    lk.truncated = files_truncated || find_truncated;
+    if lk.found.is_some() && !lk.matches.is_empty() {
         // Documentation comment of the best match, from its buffer or file
-        let best = &*(*(*lk.matches).pdata as *const CodeMatch);
-        let mut text = gffi::g_hash_table_lookup(lk.texts, best.path.cast()) as *const c_char;
+        let best = &lk.matches[0];
+        let mut text: *const c_char = null();
         let mut owned: *mut c_char = null_mut();
         let mut len: usize = 0;
-        if !text.is_null() {
-            len = libc::strlen(text);
-        } else if vfs_file_get_contents(best.path, 64 * 1024 * 1024, &mut owned, &mut len, null_mut()) != FALSE {
+        if let Some(t) = lk.texts.get(best.path.as_bytes()) {
+            text = t.as_ptr().cast();
+            len = g::until_nul(t).len();
+        } else if vfs_file_get_contents(best.path.as_ptr(), 64 * 1024 * 1024, &mut owned, &mut len, null_mut()) != FALSE {
             text = owned;
         }
         if !text.is_null() {
-            let lang = code_lang_from_name(crate::glib::cstr(best.path).unwrap_or_default());
+            let lang = code_lang_from_name(best.path.as_bytes());
             let doc = code_scan_doc_comment(std::slice::from_raw_parts(text.cast(), len), if lang != LANG_NONE { lang } else { lk.lang },
-                                            (*best.symbol).line);
+                                            best.symbol.line);
             lk.doc = doc.map_or(null_mut(), |d| crate::glib::strdup(&d));
         }
         gffi::g_free(owned.cast());
@@ -371,7 +369,6 @@ unsafe extern "C" fn lookup_thread(task: *mut gio::GTask, _source: *mut gobject:
             lk.local_column = c;
         }
     }
-    gffi::g_ptr_array_unref(files.cast());
     gio::g_task_return_boolean(task, TRUE);
 }
 
@@ -392,8 +389,8 @@ unsafe extern "C" fn lookup_done(_source: *mut gobject::GObject, res: *mut gio::
             return;
         }
         clear_object(&mut nav.find_cancellable);
-        let best = if (*lk.matches).len > 0 { *(*lk.matches).pdata as *const CodeMatch } else { null() };
-        found(app, lk.tab, best, lk.doc, lk.root, lk.found_data);
+        let best = lk.matches.first().map_or(null(), |m| m as *const CodeMatch);
+        found(app, lk.tab, best, lk.doc, lk.root.as_ref().map_or(null(), |r| r.as_ptr()), lk.found_data);
         return;
     }
     // A newer lookup replaced this one, or the tab is gone
@@ -403,29 +400,27 @@ unsafe extern "C" fn lookup_done(_source: *mut gobject::GObject, res: *mut gio::
     clear_object(&mut nav.cancellable);
 
     // The symbol under the cursor itself is not a destination
-    let mut target: *const CodeMatch = null();
+    let mut target: Option<&CodeMatch> = None;
     let mut count: c_uint = 0;
     let mut on_symbol = false;
-    for i in 0..(*lk.matches).len as usize {
-        let m = *(*lk.matches).pdata.add(i) as *const CodeMatch;
-        if lk.at_cursor && libc::strcmp((*m).path, lk.origin) == 0 && (*(*m).symbol).line == lk.line
-           && (*(*m).symbol).column == lk.column
+    for m in &lk.matches {
+        if lk.at_cursor && Some(m.path.as_bytes()) == g::cstr(lk.origin) && m.symbol.line == lk.line
+           && m.symbol.column == lk.column
         {
             on_symbol = true;
             continue;
         }
-        if target.is_null() {
-            target = m;
+        if target.is_none() {
+            target = Some(m);
         }
         count += 1;
     }
 
-    if !target.is_null() {
-        let target = &*target;
-        let sym = &*target.symbol;
-        let dest = jump(app, lk.tab, target.path, sym.line, sym.column);
+    if let Some(target) = target {
+        let sym = &target.symbol;
+        let dest = jump(app, lk.tab, target.path.as_ptr(), sym.line, sym.column);
         let decl = sym.declaration;
-        let path = shown_path(target.path, lk.root);
+        let path = shown_path(target.path.as_ptr(), lk.root.as_ref().map_or(null(), |r| r.as_ptr()));
         let kind = code_symbol_kind_name(sym.kind).as_ptr();
         let line = sym.line + 1;
         let mut msg = if dest.is_null() {
@@ -509,9 +504,8 @@ unsafe fn run_lookup(app: *mut AppData, tab: *mut EditorTab, name: *const c_char
     let text = buffer_text((*tab).buffer);
     let origin = gffi::g_canonicalize_filename((*tab).path, null());
     // Unsaved buffers are searched as edited
-    let texts = gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free),
-                                            Some(gffi::g_free));
-    gffi::g_hash_table_insert(texts, gffi::g_strdup(origin).cast(), gffi::g_strdup(text).cast());
+    let mut texts = CodeTexts::new();
+    texts.insert(g::cstr(origin).unwrap_or_default().to_vec(), g::cstr(text).unwrap_or_default().to_vec());
     let mut l = (*app).editors;
     while !l.is_null() {
         let t = (*l).data as *mut EditorTab;
@@ -519,8 +513,8 @@ unsafe fn run_lookup(app: *mut AppData, tab: *mut EditorTab, name: *const c_char
         if t == tab || (*t).path.is_null() || (*t).buffer.is_null() || gtk::gtk_text_buffer_get_modified((*t).buffer) == FALSE {
             continue;
         }
-        gffi::g_hash_table_insert(texts, gffi::g_canonicalize_filename((*t).path, null()).cast(),
-                                  buffer_text((*t).buffer).cast());
+        texts.insert(g::canonicalize_filename(g::cstr((*t).path).unwrap_or_default(), None),
+                     g::take(buffer_text((*t).buffer)).unwrap_or_default());
     }
     let lk = Box::into_raw(Box::new(Lookup {
         app,
@@ -539,8 +533,8 @@ unsafe fn run_lookup(app: *mut AppData, tab: *mut EditorTab, name: *const c_char
         message,
         found,
         found_data,
-        root: null_mut(),
-        matches: null_mut(),
+        root: None,
+        matches: Vec::new(),
         truncated: false,
         local_found: false,
         local_line: 0,
@@ -628,7 +622,7 @@ unsafe fn on_server_definition(app: *mut AppData, tab: *mut EditorTab, locations
         start_lookup(app, tab, sl.name, sl.declaration, true, sl.line, sl.start, sl.message);
         return;
     };
-    let root = code_index_project_root(sl.origin);
+    let root = code_index_project_root(crate::glib::cstr(sl.origin).unwrap_or_default()).map_or(std::ptr::null_mut(), |r| crate::glib::strdup(&r));
     let server = code_intel_server_label(app, tab);
     let dest = jump(app, tab, target.path.as_ptr(), target.line, target.column);
     let decl = sl.declaration != FALSE;
