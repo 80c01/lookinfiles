@@ -9,13 +9,12 @@
 
 use crate::support::display::no_display;
 use crate::support::ipynb_test_tab::{gtk_str, spin, tab};
-use crate::support::{borrowed, cstr, owned, setenv, tmp_dir, Suite};
+use crate::support::{cstr, setenv, tmp_dir, Suite};
 use glib::ffi as gl;
 use glib::gobject_ffi as go;
 use gtk4::ffi as g;
 use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
 use gtk4::prelude::*;
-use lookin::jupyter::ipynb_doc::{ipynb_doc_cell_execution_count, ipynb_doc_kernel, ipynb_doc_kernel_name, ipynb_doc_set_source, ipynb_doc_to_json};
 use lookin::jupyter::ipynb_run::{ipynb_run_bar, ipynb_run_cell, ipynb_run_from, ipynb_run_input_row_new, ipynb_run_state, ipynb_run_stop};
 use lookin::jupyter::ipynb_tab_private::{IpynbRunState, IpynbTab, IPYNB_RUN_ERROR, IPYNB_RUN_NONE, IPYNB_RUN_OK, IPYNB_RUN_RUNNING, IPYNB_RUN_WAITING};
 use std::cell::RefCell;
@@ -185,7 +184,7 @@ fn visible(w: *mut g::GtkWidget) -> bool {
 }
 
 unsafe fn json_of(t: *mut IpynbTab) -> Option<String> {
-    unsafe { owned(ipynb_doc_to_json((*t).doc.get().cast())) }
+    unsafe { Some(String::from_utf8((*t).doc.borrow().to_json()).unwrap()) }
 }
 
 fn run() {
@@ -212,13 +211,13 @@ fn run() {
         assert_eq!(label((*t).kernel_state.get()), Some("Kernel idle (x/.venv)"));
         assert_eq!(gtk_str(g::gtk_widget_get_tooltip_text((*t).kernel_state.get())), Some("/x/.venv/bin/python"));
         assert!(sensitive((*t).restart_button.get()));
-        assert_eq!(borrowed(ipynb_doc_kernel((*t).doc.get().cast())), Some("Python 3"));
+        assert_eq!((*t).doc.borrow().kernel().map(|k| k.to_str().unwrap()), Some("Python 3"));
 
         // An error: its mark; the count of the cell given by the kernel
         ipynb_run_cell(&*t, 1);
         wait_idle(t);
         assert_eq!(state_of(t, 1, Some("✗")), IPYNB_RUN_ERROR);
-        assert_eq!(ipynb_doc_cell_execution_count((*t).doc.get().cast(), 1), 2);
+        assert_eq!((*t).doc.borrow().execution_count(1), 2);
         // A Markdown cell is not sent; out of range: nothing
         ipynb_run_cell(&*t, 2);
         ipynb_run_cell(&*t, 9);
@@ -253,23 +252,23 @@ fn run_from() {
     // SAFETY: as in run()
     unsafe {
         let (t, win, kernel_button) = setup();
-        ipynb_doc_set_source((*t).doc.get().cast(), 3, c"fine".as_ptr());
+        (*t).doc.borrow_mut().set_source(3, b"fine");
         // Run All: every code cell, in order
         go::g_signal_emit_by_name(g::gtk_widget_get_first_child(g::gtk_widget_get_parent(kernel_button)).cast(), c"clicked".as_ptr());
         wait_idle(t);
-        assert_eq!(ipynb_doc_cell_execution_count((*t).doc.get().cast(), 0), 1);
-        assert_eq!(ipynb_doc_cell_execution_count((*t).doc.get().cast(), 1), 2);
-        assert_eq!(ipynb_doc_cell_execution_count((*t).doc.get().cast(), 3), 3);
+        assert_eq!((*t).doc.borrow().execution_count(0), 1);
+        assert_eq!((*t).doc.borrow().execution_count(1), 2);
+        assert_eq!((*t).doc.borrow().execution_count(3), 3);
         // From the second: its outputs cleared first, the first left
         ipynb_run_from(&*t, 3);
         wait_idle(t);
-        assert_eq!(ipynb_doc_cell_execution_count((*t).doc.get().cast(), 0), 1);
-        assert_eq!(ipynb_doc_cell_execution_count((*t).doc.get().cast(), 3), 4);
+        assert_eq!((*t).doc.borrow().execution_count(0), 1);
+        assert_eq!((*t).doc.borrow().execution_count(3), 4);
         let json = json_of(t);
         assert!(!has(json.as_deref(), "out 3"));
         assert!(has(json.as_deref(), "out 4"));
         // A cell running until interrupted, run_stop while it runs
-        ipynb_doc_set_source((*t).doc.get().cast(), 0, c"slow".as_ptr());
+        (*t).doc.borrow_mut().set_source(0, b"slow");
         ipynb_run_cell(&*t, 0);
         spin(300);
         assert_eq!((*t).running.len() as u32, 1);
@@ -316,14 +315,14 @@ fn kernels() {
         // R chosen: the notebook's kernel, started at once
         let r = g::gtk_widget_get_next_sibling(g::gtk_widget_get_first_child((*t).kernel_menu.get()));
         go::g_signal_emit_by_name(r.cast(), c"clicked".as_ptr());
-        assert_eq!(borrowed(ipynb_doc_kernel_name((*t).doc.get().cast())), Some("ir"));
+        assert_eq!((*t).doc.borrow().kernel_name().map(|k| std::str::from_utf8(k).unwrap()), Some("ir"));
         assert!((*t).dirty.get() != 0);
         assert!((*t).kernel.borrow().is_some());
         assert_eq!(label((*t).kernel_state.get()), Some("Kernel starting…"));
         assert!(!visible(g::gtk_widget_get_ancestor((*t).kernel_menu.get(), g::gtk_popover_get_type())));
         // The bridge says which kernel started
         wait_idle(t);
-        assert_eq!(borrowed(ipynb_doc_kernel_name((*t).doc.get().cast())), Some("python3"));
+        assert_eq!((*t).doc.borrow().kernel_name().map(|k| std::str::from_utf8(k).unwrap()), Some("python3"));
         ipynb_run_stop(&*t);
 
         // No Python at all: the kernel cannot start, the label says why

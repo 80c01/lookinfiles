@@ -1,11 +1,11 @@
 //! ipynb_outline: the tagbar of a notebook tab.
 
-use crate::support::{cstr, owned, Suite};
+use crate::support::Suite;
 use lookin::code::code_outline_tree::{code_outline_entry_at_line, CodeOutlineEntry};
 use lookin::jupyter::ipynb_doc::*;
 use lookin::jupyter::ipynb_outline::*;
 use std::ffi::{c_int, c_uint};
-use std::ptr::null_mut;
+use std::cell::RefCell;
 
 pub const SUITE: Suite = Suite {
     name: "ipynb_outline",
@@ -27,53 +27,35 @@ use lookin::jupyter::ipynb_doc::{IPYNB_CELL_CODE, IPYNB_CELL_MARKDOWN, IPYNB_CEL
                                  IPYNB_FLAG_HEADING_COLLAPSED, IPYNB_FLAG_OUTPUTS_HIDDEN,
                                  IPYNB_FLAG_SOURCE_HIDDEN};
 
-/// A notebook, freed with it
-struct Nb(*mut IpynbDoc);
-
-impl Drop for Nb {
-    fn drop(&mut self) {
-        // SAFETY: a notebook of ours, freed once
-        unsafe { ipynb_doc_free(self.0) };
-    }
-}
+/// A notebook
+struct Nb(RefCell<Box<IpynbDoc>>);
 
 impl Nb {
     fn set_source(&self, i: c_uint, s: &str) {
-        let c = cstr(s);
-        // SAFETY: a live notebook; a C string
-        unsafe { ipynb_doc_set_source(self.0, i, c.as_ptr()) };
+        self.0.borrow_mut().set_source(i, s.as_bytes());
     }
     fn insert(&self, i: c_uint, t: c_int) -> c_uint {
-        // SAFETY: a live notebook
-        unsafe { ipynb_doc_insert_cell(self.0, i, t) }
+        self.0.borrow_mut().insert_cell(i, t)
     }
     fn headings(&self) -> Headings {
-        // SAFETY: a live notebook
-        Headings(ipynb_outline_headings(unsafe { self.0.as_ref() }))
+        Headings(ipynb_outline_headings(Some(&self.0.borrow())))
     }
     fn level(&self, i: c_uint) -> c_uint {
-        // SAFETY: a live notebook
-        ipynb_outline_cell_level(unsafe { self.0.as_ref() }, i)
+        ipynb_outline_cell_level(Some(&self.0.borrow()), i)
     }
     fn flag(&self, i: c_uint, flag: c_int) -> bool {
-        // SAFETY: a live notebook
-        unsafe { ipynb_doc_cell_flag(self.0, i, flag) != 0 }
+        self.0.borrow().cell_flag(i, flag)
     }
     fn set_flag(&self, i: c_uint, flag: c_int, on: bool) -> bool {
-        // SAFETY: a live notebook
-        unsafe { ipynb_doc_set_cell_flag(self.0, i, flag, on as i32) != 0 }
+        self.0.borrow_mut().set_cell_flag(i, flag, on)
     }
     fn json(&self) -> String {
-        // SAFETY: a live notebook; the text handed over
-        unsafe { owned(ipynb_doc_to_json(self.0)) }.unwrap()
+        String::from_utf8(self.0.borrow().to_json()).unwrap()
     }
 }
 
 fn parse(text: &str) -> Nb {
-    // SAFETY: len bytes; the notebook handed over
-    let d = unsafe { ipynb_doc_parse(text.as_ptr().cast(), text.len(), null_mut()) };
-    assert!(!d.is_null());
-    Nb(d)
+    Nb(RefCell::new(IpynbDoc::parse(text.as_bytes()).expect("a notebook")))
 }
 
 /// Headings (CodeOutlineEntry)
@@ -98,7 +80,7 @@ fn same_as(a: Option<&Headings>, b: Option<&Headings>) -> bool {
 }
 
 fn sample() -> Nb {
-    let doc = Nb(ipynb_doc_new()); // one empty code cell
+    let doc = Nb(RefCell::new(IpynbDoc::new())); // one empty code cell
     doc.set_source(0, "# Not a heading: code");
     let md = doc.insert(1, IPYNB_CELL_MARKDOWN as c_int);
     doc.set_source(md, "# Intro\nSome text\n\n## Data\n");
@@ -146,8 +128,7 @@ fn same() {
     assert!(same_as(Some(&a), Some(&b)));
     drop(b);
     // Moving a cell moves its headings
-    // SAFETY: a live notebook
-    unsafe { ipynb_doc_move_cell(doc.0, 2, 0) };
+    doc.0.borrow_mut().move_cell(2, 0);
     let b = doc.headings();
     assert!(!same_as(Some(&a), Some(&b)));
     drop(b);

@@ -15,7 +15,7 @@ use glib::ffi as gl;
 use glib::gobject_ffi as go;
 use gtk4::ffi as g;
 use lookin::editor::editor_notebooks::{editor_page_file, editor_page_set_file};
-use lookin::jupyter::ipynb_doc::{ipynb_doc_free, ipynb_doc_n_cells, ipynb_doc_parse};
+use lookin::jupyter::ipynb_doc::IpynbDoc;
 use lookin::jupyter::ipynb_save::{ipynb_save_as, ipynb_save_may_close, ipynb_tab_confirm_quit, ipynb_tab_mark_changed, ipynb_tab_save_now};
 use lookin::jupyter::ipynb_tab_private::{IpynbTab, IPYNB_TAB_MAX_CHARS};
 use lookin::widgets::dialog::{app_dialog_dismiss_top, app_dialog_get_type, app_dialog_response, app_dialog_window_overlay_new};
@@ -191,15 +191,7 @@ unsafe fn save_tab() -> (*mut IpynbTab, *mut g::GtkWidget, PathBuf) {
 
 fn file_is_notebook(path: &Path) -> bool {
     let Ok(text) = std::fs::read(path) else { return false };
-    // SAFETY: the bytes and their length; the notebook freed
-    unsafe {
-        let doc = ipynb_doc_parse(text.as_ptr().cast(), text.len(), null_mut());
-        let ok = !doc.is_null() && ipynb_doc_n_cells(doc) == 4;
-        if !doc.is_null() {
-            ipynb_doc_free(doc);
-        }
-        ok
-    }
+    IpynbDoc::parse(&text).is_ok_and(|doc| doc.n_cells() == 4)
 }
 
 unsafe fn close_all(win: *mut g::GtkWidget, dir: &Path) {

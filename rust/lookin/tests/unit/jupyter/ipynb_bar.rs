@@ -18,7 +18,6 @@ use lookin::editor::editor::{editor_find_tab, editor_free_tabs};
 use glib::prelude::ObjectType;
 use lookin::jupyter::ipynb_bar::ipynb_bar_new;
 use lookin::jupyter::ipynb_doc_outputs::ipynb_doc_cell_outputs;
-use lookin::jupyter::ipynb_doc::{ipynb_doc_cell_type, ipynb_doc_n_cells, ipynb_doc_remove_cell};
 use lookin::jupyter::ipynb_tab_private::IpynbTab;
 use lookin::jupyter::ipynb_tagbar::{ipynb_tagbar_release, ipynb_tagbar_shown, ipynb_tagbar_wrap};
 use std::ffi::c_char;
@@ -153,14 +152,14 @@ fn buttons() {
         (*t).current.set(2);
         click(bar, "Insert Code Cell Below (Alt+Enter)");
         assert_calls("status(Modified,0) rebuild(3)");
-        assert_eq!(ipynb_doc_cell_type((*t).doc.get().cast(), 3), (IPYNB_CELL_CODE as i32));
+        assert_eq!((*t).doc.borrow().cell_type(3), (IPYNB_CELL_CODE as i32));
         (*t).current.set(2);
         click(bar, "Insert Markdown Cell Below");
         assert_calls("status(Modified,0) rebuild(3)");
-        assert_eq!(ipynb_doc_cell_type((*t).doc.get().cast(), 3), (IPYNB_CELL_MARKDOWN as i32));
-        assert_eq!(ipynb_doc_n_cells((*t).doc.get().cast()), 6);
-        ipynb_doc_remove_cell((*t).doc.get().cast(), 3); // as it was
-        ipynb_doc_remove_cell((*t).doc.get().cast(), 3);
+        assert_eq!((*t).doc.borrow().cell_type(3), (IPYNB_CELL_MARKDOWN as i32));
+        assert_eq!(((*t).doc.borrow().n_cells() as u32), 6);
+        (*t).doc.borrow_mut().remove_cell(3); // as it was
+        (*t).doc.borrow_mut().remove_cell(3);
         build_cells(t);
         // Undo (ipynb_select.rs): the cell deleted put back, the button hidden
         click(bar, "Undo the Last Delete, Cut or Merge");
@@ -171,7 +170,7 @@ fn buttons() {
         g::gtk_widget_set_visible((*t).undo_button.get(), 1);
         click(bar, "Undo the Last Delete, Cut or Merge");
         assert_calls("status(Modified,0) rebuild(1)");
-        assert_eq!(ipynb_doc_n_cells((*t).doc.get().cast()), 4);
+        assert_eq!(((*t).doc.borrow().n_cells() as u32), 4);
         assert_eq!((*t).deleted.borrow().len(), 0);
         assert_eq!(g::gtk_widget_get_visible((*t).undo_button.get()), 0);
         (*t).save_source.remove(); // marked changed

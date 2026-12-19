@@ -16,7 +16,7 @@ use glib::ffi as gl;
 use glib::gobject_ffi as go;
 use gtk4::ffi as g;
 use lookin::core::app_types::AppData;
-use lookin::jupyter::ipynb_doc::{ipynb_doc_cell_source, ipynb_doc_insert_cell, ipynb_doc_n_cells, ipynb_doc_new, ipynb_doc_parse};
+use lookin::jupyter::ipynb_doc::IpynbDoc;
 use lookin::jupyter::ipynb_tab_private::{ipynb_page_new_floating, IpynbTab};
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_void, CStr};
@@ -161,15 +161,14 @@ pub unsafe fn build_cells(t: *mut IpynbTab) {
             g::gtk_box_remove((*t).cells_box.get().cast(), c);
         }
         (*t).views.clear();
-        for i in 0..ipynb_doc_n_cells((*t).doc.get().cast()) {
+        for i in 0..((*t).doc.borrow().n_cells() as u32) {
             let cell = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
             g::gtk_widget_add_css_class(cell, c"ipynb-cell".as_ptr());
             let head = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 4);
             g::gtk_box_append(cell.cast(), head);
             let view = g::gtk_text_view_new();
-            let source = ipynb_doc_cell_source((*t).doc.get().cast(), i);
-            g::gtk_text_buffer_set_text(g::gtk_text_view_get_buffer(view.cast()), if source.is_null() { c"".as_ptr() } else { source }, -1);
-            gl::g_free(source.cast());
+            let source = std::ffi::CString::new((*t).doc.borrow().source(i)).unwrap();
+            g::gtk_text_buffer_set_text(g::gtk_text_view_get_buffer(view.cast()), source.as_ptr(), -1);
             let focus = g::gtk_event_controller_focus_new();
             let handler: unsafe extern "C" fn(*mut g::GtkEventControllerFocus, *mut c_void) = on_focus;
             go::g_signal_connect_data(focus.cast(), c"enter".as_ptr(), Some(std::mem::transmute::<_, unsafe extern "C" fn()>(handler)), t.cast(), None, 0);
@@ -199,15 +198,14 @@ pub unsafe fn tab(json: Option<&str>) -> (*mut IpynbTab, *mut g::GtkWidget) {
         let win = g::gtk_window_new();
         (*(*t).app.get()).window = win.cast();
         (*(*t).app.get()).editor_tagbar_width = 180;
-        (*t).doc.set(match json {
-            Some(j) => ipynb_doc_parse(j.as_ptr().cast(), j.len(), null_mut()).cast(),
+        (*t).doc.put(match json {
+            Some(j) => IpynbDoc::parse(j.as_bytes()).expect("a notebook"),
             None => {
-                let d = ipynb_doc_new();
-                ipynb_doc_insert_cell(d, 0, IPYNB_CELL_CODE as i32);
-                d.cast()
+                let mut d = IpynbDoc::new();
+                d.insert_cell(0, IPYNB_CELL_CODE as i32);
+                d
             }
         });
-        assert!(!(*t).doc.get().is_null());
         ipynb_page_new_floating(tab); // owns the tab, sets t->root
         (*t).tab_label.set(g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0));
         (*t).label_text.set(g::gtk_label_new(c"Test.ipynb".as_ptr()));

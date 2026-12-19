@@ -11,7 +11,6 @@ use crate::support::ipynb_test_tab::{gtk_str, spin, tab, take_calls};
 use crate::support::{setenv, Suite};
 use glib::gobject_ffi as go;
 use gtk4::ffi as g;
-use lookin::jupyter::ipynb_doc::{ipynb_doc_cell_flag, ipynb_doc_cell_type, ipynb_doc_set_cell_flag, ipynb_doc_set_execution_count, ipynb_doc_set_source};
 use lookin::jupyter::ipynb_fold::{
     ipynb_fold_add_heading, ipynb_fold_add_source, ipynb_fold_apply, ipynb_fold_cycle_all, ipynb_fold_outputs_wrap, ipynb_fold_refresh_outputs,
     ipynb_fold_refresh_source, ipynb_fold_reveal, ipynb_fold_source_note, ipynb_fold_step, ipynb_fold_toggle_section,
@@ -74,7 +73,7 @@ unsafe fn fold_tab() -> (*mut IpynbTab, *mut g::GtkWidget) {
             let view = view_of(t, i);
             let cell = g::gtk_widget_get_parent(view);
             let head = g::gtk_widget_get_first_child(cell);
-            if ipynb_doc_cell_type((*t).doc.get().cast(), i) == (IPYNB_CELL_MARKDOWN as i32) {
+            if (*t).doc.borrow().cell_type(i) == (IPYNB_CELL_MARKDOWN as i32) {
                 ipynb_fold_add_heading(&*t, i, &glib::translate::from_glib_borrow::<_, gtk4::Box>(head.cast()), &glib::translate::from_glib_borrow::<_, gtk4::Box>(cell.cast()));
             } else {
                 ipynb_fold_add_source(&*t, i, &glib::translate::from_glib_borrow::<_, gtk4::Widget>(view), &glib::translate::from_glib_borrow::<_, gtk4::Box>(head.cast()), &glib::translate::from_glib_borrow::<_, gtk4::Box>(cell.cast()));
@@ -177,7 +176,7 @@ unsafe fn assert_shown(t: *mut IpynbTab, expected: &str) {
 }
 
 unsafe fn flag(t: *mut IpynbTab, i: c_uint, f: i32) -> bool {
-    unsafe { ipynb_doc_cell_flag((*t).doc.get().cast(), i, f) != 0 }
+    unsafe { (*t).doc.borrow().cell_flag(i, f) }
 }
 
 fn sections() {
@@ -302,11 +301,11 @@ fn source() {
         assert_eq!(label(first), Some("first"));
         assert_eq!(label(more), Some("… 2 more lines"));
         // One line, none
-        ipynb_doc_set_source((*t).doc.get().cast(), 1, c"\n  only\n\n".as_ptr());
+        (*t).doc.borrow_mut().set_source(1, b"\n  only\n\n");
         ipynb_fold_refresh_source(&*t, 1);
         assert_eq!(label(first), Some("  only"));
         assert_eq!(label(more), Some("…"));
-        ipynb_doc_set_source((*t).doc.get().cast(), 1, c" \n".as_ptr());
+        (*t).doc.borrow_mut().set_source(1, b" \n");
         ipynb_fold_refresh_source(&*t, 1);
         assert_eq!(label(first), Some(""));
         assert_eq!(label(more), Some("(empty)"));
@@ -317,7 +316,7 @@ fn source() {
         assert!(!visible(note));
         assert!(g::gtk_widget_has_focus(view) != 0);
         // Folded by the notebook (as read): shown folded once refreshed
-        ipynb_doc_set_cell_flag((*t).doc.get().cast(), 3, IPYNB_FLAG_SOURCE_HIDDEN as i32, 1);
+        (*t).doc.borrow_mut().set_cell_flag(3, IPYNB_FLAG_SOURCE_HIDDEN as i32, true);
         ipynb_fold_refresh_source(&*t, 3);
         assert!(ipynb_fold_source_note(&*t, 3).is_some());
         assert!(ipynb_fold_source_note(&*t, 0).is_none()); // a heading
@@ -369,7 +368,7 @@ fn outputs() {
         let head3 = find_class(g::gtk_widget_get_parent(outputs_of(3)), c"ipynb-out-head");
         let prompt3 = g::gtk_widget_get_next_sibling(g::gtk_widget_get_first_child(g::gtk_button_get_child(head3.cast())));
         assert_eq!(label(prompt3), Some("Out:"));
-        ipynb_doc_set_execution_count((*t).doc.get().cast(), 3, 0);
+        (*t).doc.borrow_mut().set_execution_count(3, 0);
         ipynb_fold_refresh_outputs(&*t, 3, 2);
         assert_eq!(label(prompt3), Some("Out [0]:"));
         take_calls();

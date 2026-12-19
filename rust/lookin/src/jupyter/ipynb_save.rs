@@ -10,7 +10,6 @@ use crate::editor::editor_notebooks::editor_page_set_file;
 use crate::editor::file_save::file_save_text;
 use crate::gettext::tr_static_cstr;
 use crate::glib::Gboolean;
-use crate::jupyter::ipynb_doc::ipynb_doc_to_json;
 use crate::jupyter::ipynb_tab_private::*;
 use crate::jupyter::ipynb_tagbar::ipynb_tagbar_changed;
 use crate::widgets::dialog::{app_dialog_add_button, app_dialog_destroy, app_dialog_get_content_area,
@@ -52,13 +51,7 @@ unsafe fn take_string(s: *mut c_char) -> String {
 
 /// The notebook as JSON
 fn doc_json(t: &IpynbTab) -> Vec<u8> {
-    // SAFETY: the tab's notebook, alive as long as the tab; the JSON freed
-    unsafe {
-        let json = ipynb_doc_to_json(t.doc.get().cast());
-        let bytes = crate::glib::cstr(json).unwrap_or_default().to_vec();
-        glib::ffi::g_free(json.cast());
-        bytes
-    }
+    t.doc.borrow().to_json()
 }
 
 /// A path as shown to the user (a remote one as "<machine>:<path>")

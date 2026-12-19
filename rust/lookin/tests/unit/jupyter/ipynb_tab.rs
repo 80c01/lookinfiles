@@ -10,7 +10,7 @@
 
 use crate::support::display::no_display;
 use crate::support::ipynb_test_tab::{gtk_str, spin, take_calls, IPYNB_TEST_DOC};
-use crate::support::{borrowed, cstr, owned, setenv, tmp_dir, Suite};
+use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
 use gio::ffi as gi;
 use glib::ffi as gl;
 use glib::gobject_ffi as go;
@@ -18,7 +18,6 @@ use gtk4::gdk::ffi as gd;
 use gtk4::ffi as g;
 use lookin::core::app_types::AppData;
 use lookin::editor::editor_notebooks::editor_page_is_movable;
-use lookin::jupyter::ipynb_doc::{ipynb_doc_cell_key, ipynb_doc_cell_source, ipynb_doc_cell_type, ipynb_doc_n_cells, ipynb_doc_set_execution_count};
 use lookin::jupyter::ipynb_tab::*;
 use lookin::jupyter::ipynb_tab_cells::{ipynb_tab_focus_cell, ipynb_tab_insert_cell, ipynb_tab_refresh_cell, ipynb_tab_refresh_time, ipynb_tab_render_cell};
 use lookin::jupyter::ipynb_tab_private::IpynbTab;
@@ -218,7 +217,7 @@ unsafe fn n_pages(nb: *mut g::GtkWidget) -> i32 {
 }
 
 unsafe fn key_of(t: *mut IpynbTab, i: c_uint) -> *mut c_void {
-    unsafe { ipynb_doc_cell_key((*t).doc.get().cast(), i) as usize as *mut c_void }
+    unsafe { (*t).doc.borrow().cell_key(i) as usize as *mut c_void }
 }
 
 fn open() {
@@ -297,7 +296,7 @@ fn cells() {
         setup();
         let t = open_file("doc.ipynb", None, false, true);
         // Shown again after a run: count, running
-        ipynb_doc_set_execution_count((*t).doc.get().cast(), 3, 7);
+        (*t).doc.borrow_mut().set_execution_count(3, 7);
         ipynb_tab_refresh_cell(&*t, 3);
         assert_eq!(prompt_of(t, 3).as_deref(), Some("In [7]:"));
         (*t).running.add(key_of(t, 3) as usize as u32);
@@ -330,12 +329,12 @@ fn cells() {
         let mut start: g::GtkTextIter = std::mem::zeroed();
         g::gtk_text_buffer_get_start_iter(b, &mut start);
         g::gtk_text_buffer_insert(b, &mut start, c"z = 3\n".as_ptr(), -1);
-        assert_eq!(owned(ipynb_doc_cell_source((*t).doc.get().cast(), 3)).as_deref(), Some("z = 3\nx = 1\ny = 2"));
+        assert_eq!(Some(String::from_utf8((*t).doc.borrow().source(3)).unwrap()).as_deref(), Some("z = 3\nx = 1\ny = 2"));
         assert!((*t).dirty.get() != 0);
         assert_eq!(label((*t).status.get()), Some("Modified"));
         // A cell inserted: built again once idle, the new cell current
         ipynb_tab_insert_cell(&*t, 1, IPYNB_CELL_MARKDOWN as i32);
-        assert_eq!(ipynb_doc_n_cells((*t).doc.get().cast()), 5);
+        assert_eq!(((*t).doc.borrow().n_cells() as u32), 5);
         assert_ne!((*t).rebuild_source.get(), 0);
         assert_eq!((*t).views.len(), 4);
         spin(60);
@@ -370,7 +369,7 @@ fn keys() {
         assert!(send_key((*t).root.get(), true, gd::GDK_KEY_Return, gd::GDK_ALT_MASK));
         spin(60);
         assert_eq!((*t).views.len(), 5);
-        assert_eq!(ipynb_doc_cell_type((*t).doc.get().cast(), 2), (IPYNB_CELL_CODE as i32));
+        assert_eq!((*t).doc.borrow().cell_type(2), (IPYNB_CELL_CODE as i32));
         assert_eq!((*t).current.get(), 2);
         // Alt+Shift+Enter: above
         assert!(send_key((*t).root.get(), true, gd::GDK_KEY_KP_Enter, gd::GDK_ALT_MASK | gd::GDK_SHIFT_MASK));

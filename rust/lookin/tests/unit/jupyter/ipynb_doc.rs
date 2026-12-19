@@ -1,11 +1,10 @@
 //! ipynb_doc: notebooks held for editing.
 
-use crate::support::{borrowed, cstr, owned, Suite};
-use glib::ffi::{g_error_free, g_regex_split_simple, g_strfreev, g_strv_length, GError};
+use crate::support::Suite;
+use std::cell::RefCell;
 use lookin::jupyter::ipynb_doc::*;
 use lookin::jupyter::ipynb_doc_outputs::*;
-use std::ffi::{c_char, c_int, c_uint};
-use std::ptr::null_mut;
+use std::ffi::{c_int, c_uint};
 
 pub const SUITE: Suite = Suite {
     name: "ipynb_doc",
@@ -47,93 +46,76 @@ impl OutputText for IpynbOutput {
     }
 }
 
-/// A notebook, freed with it
-struct Nb(*mut IpynbDoc);
+/// A notebook
+struct Nb(RefCell<Box<IpynbDoc>>);
 
-impl Drop for Nb {
-    fn drop(&mut self) {
-        // SAFETY: a notebook of ours, freed once
-        unsafe { ipynb_doc_free(self.0) };
-    }
-}
-
-fn parse(text: &[u8], error: Option<&mut *mut GError>) -> Option<Nb> {
-    // SAFETY: len bytes; NULL or an error slot of ours; the notebook handed over
-    let d = unsafe { ipynb_doc_parse(text.as_ptr().cast(), text.len(), error.map_or(null_mut(), |e| (e as *mut *mut GError).cast())) };
-    (!d.is_null()).then(|| Nb(d))
-}
-
-fn clear_error(e: &mut *mut GError) {
-    assert!(!e.is_null());
-    // SAFETY: the error of ours
-    unsafe { g_error_free(*e) };
-    *e = null_mut();
+fn parse(text: &[u8]) -> Result<Nb, glib::Error> {
+    IpynbDoc::parse(text).map(|d| Nb(RefCell::new(d)))
 }
 
 impl Nb {
     fn new() -> Self {
-        Nb(ipynb_doc_new())
+        Nb(RefCell::new(IpynbDoc::new()))
+    }
+    fn doc(&self) -> std::cell::Ref<'_, Box<IpynbDoc>> {
+        self.0.borrow()
+    }
+    fn doc_mut(&self) -> std::cell::RefMut<'_, Box<IpynbDoc>> {
+        self.0.borrow_mut()
     }
     fn json(&self) -> String {
-        // SAFETY: a live notebook; the text handed over
-        unsafe { owned(ipynb_doc_to_json(self.0)) }.unwrap()
+        String::from_utf8(self.doc().to_json()).unwrap()
     }
     fn n_cells(&self) -> c_uint {
-        // SAFETY: a live notebook
-        unsafe { ipynb_doc_n_cells(self.0) }
+        self.doc().n_cells() as c_uint
     }
     fn cell_type(&self, i: c_uint) -> c_int {
-        // SAFETY: a live notebook
-        unsafe { ipynb_doc_cell_type(self.0, i) }
+        self.doc().cell_type(i)
     }
     fn source(&self, i: c_uint) -> Option<String> {
-        // SAFETY: a live notebook; the text handed over
-        unsafe { owned(ipynb_doc_cell_source(self.0, i)) }
+        Some(String::from_utf8(self.doc().source(i)).unwrap())
     }
     fn set_source(&self, i: c_uint, s: &str) {
-        let c = cstr(s);
-        // SAFETY: a live notebook; a C string
-        unsafe { ipynb_doc_set_source(self.0, i, c.as_ptr()) };
+        self.doc_mut().set_source(i, s.as_bytes());
     }
     fn set_type(&self, i: c_uint, t: c_int) {
-        // SAFETY: a live notebook
-        unsafe { ipynb_doc_set_type(self.0, i, t) };
+        self.doc_mut().set_type(i, t);
     }
     fn count(&self, i: c_uint) -> c_int {
-        // SAFETY: a live notebook
-        unsafe { ipynb_doc_cell_execution_count(self.0, i) }
+        self.doc().execution_count(i)
     }
     fn set_count(&self, i: c_uint, n: c_int) {
-        // SAFETY: a live notebook
-        unsafe { ipynb_doc_set_execution_count(self.0, i, n) };
+        self.doc_mut().set_execution_count(i, n);
     }
     fn outputs(&self, i: c_uint, max_lines: c_uint) -> Outputs {
-        // SAFETY: a live notebook
-        Outputs(ipynb_doc_cell_outputs(unsafe { &*self.0 }, i, max_lines))
+        Outputs(ipynb_doc_cell_outputs(&self.doc(), i, max_lines))
     }
     fn insert(&self, i: c_uint, t: c_int) -> c_uint {
-        // SAFETY: a live notebook
-        unsafe { ipynb_doc_insert_cell(self.0, i, t) }
+        self.doc_mut().insert_cell(i, t)
     }
     fn key(&self, i: c_uint) -> c_uint {
-        // SAFETY: a live notebook
-        unsafe { ipynb_doc_cell_key(self.0, i) }
+        self.doc().cell_key(i)
     }
     fn find(&self, key: c_uint) -> c_int {
-        // SAFETY: a live notebook
-        unsafe { ipynb_doc_find_cell(self.0, key) }
+        self.doc().find_cell(key)
     }
     fn move_cell(&self, from: c_uint, to: c_uint) {
-        // SAFETY: a live notebook
-        unsafe { ipynb_doc_move_cell(self.0, from, to) };
+        self.doc_mut().move_cell(from, to);
     }
-    fn str_of<'a>(&self, p: *const c_char) -> Option<&'a str> {
-        // SAFETY: NULL or a string the notebook keeps
-        unsafe { borrowed(p) }
+    fn append_output(&self, i: c_uint, json: &str) -> bool {
+        self.doc_mut().append_output(i, json.as_bytes()).is_ok()
     }
-    fn append_output(&self, i: c_uint, json: &str, error: Option<&mut *mut GError>) -> bool {
-        // SAFETY: a live notebook; len bytes; NULL or an error slot of ours
-        unsafe { ipynb_doc_append_output(self.0, i, json.as_ptr().cast(), json.len(), error.map_or(null_mut(), |e| (e as *mut *mut GError).cast())) != 0 }
+    fn take(&self, i: c_uint) -> Option<IpynbCell> {
+        self.doc_mut().take_cell(i)
+    }
+    fn put(&self, i: c_uint, cell: IpynbCell) -> c_uint {
+        self.doc_mut().put_cell(i, cell)
+    }
+    fn copy(&self, i: c_uint) -> Option<IpynbCell> {
+        self.doc().copy_cell(i)
+    }
+    fn paste(&self, i: c_uint, cell: &IpynbCell) -> c_uint {
+        self.doc_mut().paste_cell(i, cell)
     }
 }
 
@@ -151,10 +133,7 @@ impl Outputs {
 
 fn load_fixture() -> (Nb, Vec<u8>) {
     let text = std::fs::read(FIXTURE).unwrap();
-    let mut error = null_mut();
-    let doc = parse(&text, Some(&mut error));
-    assert!(error.is_null());
-    (doc.expect("a notebook"), text)
+    (parse(&text).expect("a notebook"), text)
 }
 
 /// A notebook written by Jupyter is written back byte for byte
@@ -165,12 +144,9 @@ fn roundtrip() {
 
 fn read_cells() {
     let (doc, _text) = load_fixture();
-    // SAFETY: a live notebook
-    unsafe {
-        assert_eq!(doc.str_of(ipynb_doc_language(doc.0)), Some("python"));
-        assert_eq!(doc.str_of(ipynb_doc_file_extension(doc.0)), Some(".py"));
-        assert_eq!(doc.str_of(ipynb_doc_kernel(doc.0)), Some("Python 3"));
-    }
+    assert_eq!(doc.doc().language().map(|s| s.to_str().unwrap()), Some("python"));
+    assert_eq!(doc.doc().file_extension().map(|s| s.to_str().unwrap()), Some(".py"));
+    assert_eq!(doc.doc().kernel().map(|s| s.to_str().unwrap()), Some("Python 3"));
     assert_eq!(doc.n_cells(), 2);
     assert_eq!(doc.cell_type(0), (IPYNB_CELL_MARKDOWN as c_int));
     assert_eq!(doc.cell_type(1), (IPYNB_CELL_CODE as c_int));
@@ -216,10 +192,9 @@ fn edit() {
 
 fn cells_and_outputs() {
     let (doc, _text) = load_fixture();
-    // SAFETY: a live notebook; cells taken out handed over, freed or put back
-    unsafe {
-        assert!(ipynb_doc_clear_outputs(doc.0, u32::MAX) != 0);
-        assert!(ipynb_doc_clear_outputs(doc.0, 1) == 0);
+    {
+        assert!(doc.doc_mut().clear_outputs(u32::MAX));
+        assert!(!doc.doc_mut().clear_outputs(1));
         assert_eq!(doc.count(1), -1);
         assert_eq!(doc.outputs(1, 0).len(), 0);
 
@@ -230,13 +205,12 @@ fn cells_and_outputs() {
         doc.move_cell(2, 0);
         assert_eq!(doc.source(0).as_deref(), Some("raw"));
         // Taken out and put back: the same cell
-        let cell = ipynb_doc_take_cell(doc.0, 0);
-        assert!(!cell.is_null());
+        let cell = doc.take(0).expect("a cell");
         assert_eq!(doc.n_cells(), 2);
-        assert_eq!(ipynb_doc_put_cell(doc.0, 1, cell), 1);
+        assert_eq!(doc.put(1, cell), 1);
         assert_eq!(doc.source(1).as_deref(), Some("raw"));
-        assert!(ipynb_doc_take_cell(doc.0, 9).is_null());
-        ipynb_cell_free(ipynb_doc_take_cell(doc.0, 1));
+        assert!(doc.take(9).is_none());
+        drop(doc.take(1));
         assert_eq!(doc.n_cells(), 2);
         assert_eq!(doc.cell_type(0), (IPYNB_CELL_MARKDOWN as c_int));
     }
@@ -252,17 +226,14 @@ fn new_and_invalid() {
     ));
     assert!(out.ends_with("\"metadata\": {},\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n"));
     // What it writes reads back
-    let again = parse(out.as_bytes(), None).expect("read back");
+    let again = parse(out.as_bytes()).expect("read back");
     assert_eq!(again.cell_type(0), (IPYNB_CELL_CODE as c_int));
     drop(again);
     drop(doc);
 
-    let mut error = null_mut();
     let v3 = b"{\"nbformat\": 3, \"worksheets\": []}";
-    assert!(parse(v3, Some(&mut error)).is_none());
-    clear_error(&mut error);
-    assert!(parse(b"[1, 2", Some(&mut error)).is_none());
-    clear_error(&mut error);
+    assert!(parse(v3).is_err());
+    assert!(parse(b"[1, 2").is_err());
 }
 
 fn long_output_and_image() {
@@ -283,7 +254,7 @@ fn long_output_and_image() {
          {\"output_type\": \"display_data\", \"data\": {\"text/latex\": \"\\\\begin{tabular}{l}\\\\end{tabular}\", \
          \"text/plain\": \"a table\"}}]}]}",
     );
-    let doc = parse(nb.as_bytes(), None).expect("a notebook");
+    let doc = parse(nb.as_bytes()).expect("a notebook");
     {
         let outs = doc.outputs(0, 3);
         assert_eq!(outs.len(), 5);
@@ -327,7 +298,7 @@ fn rich_outputs() {
         {\"output_type\": \"display_data\", \"data\": {\"text/html\": \"<script>x()</script>\"}}, \
         {\"output_type\": \"display_data\", \"data\": {\"text/markdown\": \"**b**\", \
         \"text/plain\": \"<Markdown>\"}}]}]}";
-    let doc = parse(NB.as_bytes(), None).expect("a notebook");
+    let doc = parse(NB.as_bytes()).expect("a notebook");
     let outs = doc.outputs(0, 0);
     assert_eq!(outs.len(), 4);
     let o = outs.get(0); // a DataFrame
@@ -357,47 +328,29 @@ fn keys() {
     doc.move_cell(2, 0);
     assert_eq!(doc.find(k1), 0);
     assert_eq!(doc.find(k2), 1);
-    // SAFETY: a live notebook; the cell taken out put back
-    unsafe {
-        let cell = ipynb_doc_take_cell(doc.0, 0);
-        assert_eq!(doc.find(k1), -1);
-        ipynb_doc_put_cell(doc.0, 2, cell);
-    }
+    let cell = doc.take(0).expect("a cell");
+    assert_eq!(doc.find(k1), -1);
+    doc.put(2, cell);
     assert_eq!(doc.find(k1), 2);
     assert_eq!(doc.find(0), -1);
 }
 
-/// ipynb_split_source: None or its parts (the vector kept for split_cell)
-struct Parts(*mut *mut c_char);
-
-impl Drop for Parts {
-    fn drop(&mut self) {
-        // SAFETY: NULL or a vector of ours
-        unsafe { g_strfreev(self.0) };
-    }
+fn split_source(s: &str, start: i64, end: i64) -> Option<Vec<Vec<u8>>> {
+    lookin::jupyter::ipynb_doc::split_source(s.as_bytes(), start, end)
 }
 
-impl Parts {
-    fn list(&self) -> Vec<&str> {
-        // SAFETY: a NULL-terminated vector
-        unsafe { (0..g_strv_length(self.0) as usize).map(|i| borrowed(*self.0.add(i)).unwrap()).collect() }
-    }
-}
-
-fn split_source(s: &str, start: i64, end: i64) -> Option<Parts> {
-    let c = cstr(s);
-    // SAFETY: a C string; the vector handed over
-    let p = unsafe { ipynb_split_source(c.as_ptr(), start as _, end as _) };
-    (!p.is_null()).then(|| Parts(p))
+/// The parts as text
+fn list(parts: &[Vec<u8>]) -> Vec<&str> {
+    parts.iter().map(|p| std::str::from_utf8(p).unwrap()).collect()
 }
 
 fn split() {
     // At the cursor, end newlines dropped; around a selection; nothing to split
     let p = split_source("a = 1\n\nb = 2\n", 6, 6).expect("parts");
-    assert_eq!(p.list(), ["a = 1", "b = 2"]);
+    assert_eq!(list(&p), ["a = 1", "b = 2"]);
     drop(p);
     let p = split_source("é1\né2\né3", 3, 5).expect("parts");
-    assert_eq!(p.list(), ["é1", "é2", "é3"]);
+    assert_eq!(list(&p), ["é1", "é2", "é3"]);
     drop(p);
     assert!(split_source("abc", 0, 0).is_none());
     assert!(split_source("abc\n", 3, 3).is_none());
@@ -409,8 +362,7 @@ fn split() {
     doc.set_count(0, 3);
     let key = doc.key(0);
     let p = split_source("x = 1\ny = 2", 6, 6).expect("parts");
-    // SAFETY: a live notebook; the parts of ours
-    assert_eq!(unsafe { ipynb_doc_split_cell(doc.0, 0, p.0) }, 1);
+    assert_eq!(doc.doc_mut().split_cell(0, &p), 1);
     drop(p);
     assert_eq!(doc.n_cells(), 2);
     assert_eq!(doc.source(0).as_deref(), Some("x = 1"));
@@ -431,15 +383,12 @@ fn copy_paste() {
     doc.set_source(0, "x = 1");
     doc.set_count(0, 4);
     let key = doc.key(0);
-    // SAFETY: a live notebook; the copies of ours, freed or put back
-    unsafe {
-        let copy = ipynb_doc_copy_cell(doc.0, 0);
-        assert!(!copy.is_null());
-        assert!(ipynb_doc_copy_cell(doc.0, 5).is_null());
+    {
+        let copy = doc.copy(0).expect("a copy");
+        assert!(doc.copy(5).is_none());
         // Pasted twice: two new cells, each its own key and id, outputs kept
-        assert_eq!(ipynb_doc_paste_cell(doc.0, 1, copy), 1);
-        assert_eq!(ipynb_doc_paste_cell(doc.0, 9, copy), 2);
-        ipynb_cell_free(copy);
+        assert_eq!(doc.paste(1, &copy), 1);
+        assert_eq!(doc.paste(9, &copy), 2);
     }
     assert_eq!(doc.n_cells(), 3);
     assert_source(&doc, 2, "x = 1");
@@ -447,27 +396,25 @@ fn copy_paste() {
     assert_eq!(doc.key(0), key);
     assert_ne!(doc.key(1), key);
     assert_ne!(doc.key(2), doc.key(1));
-    let json = cstr(&doc.json());
-    // SAFETY: C strings; the vector freed
-    let ids = Parts(unsafe { g_regex_split_simple(c"\"id\": \"".as_ptr(), json.as_ptr(), 0, 0) });
-    let ids = ids.list().into_iter().map(String::from).collect::<Vec<_>>();
+    let ids = glib::Regex::split_simple("\"id\": \"", &doc.json(), glib::RegexCompileFlags::empty(), glib::RegexMatchFlags::empty())
+        .iter()
+        .map(|s| s.to_string())
+        .collect::<Vec<_>>();
     assert_eq!(ids.len(), 4); // three ids
     assert_ne!(ids[1], ids[2]);
     let head = |s: &str| s.as_bytes()[..s.len().min(8)].to_vec();
     assert!(!(head(&ids[1]) == head(&ids[2]) || head(&ids[2]) == head(&ids[3]) || head(&ids[1]) == head(&ids[3])));
     // A copy put back in place of its cell keeps the key
-    // SAFETY: as above
-    unsafe {
-        let copy = ipynb_doc_copy_cell(doc.0, 0);
-        ipynb_doc_remove_cell(doc.0, 0);
-        ipynb_doc_put_cell(doc.0, 0, copy);
+    {
+        let copy = doc.copy(0).expect("a copy");
+        doc.doc_mut().remove_cell(0);
+        doc.put(0, copy);
     }
     assert_eq!(doc.find(key), 0);
 }
 
 fn merge_cells(doc: &Nb, first: c_uint, last: c_uint) -> bool {
-    // SAFETY: a live notebook
-    unsafe { ipynb_doc_merge_cells(doc.0, first, last) != 0 }
+    doc.doc_mut().merge_cells(first, last)
 }
 
 fn merge() {
@@ -495,16 +442,14 @@ fn merge() {
         {\"attachments\": {\"p.png\": {\"image/png\": \"iVBO\"}},\
         \x20\"cell_type\": \"markdown\", \"metadata\": {}, \"source\": [\"![](attachment:p.png)\"]}],\
         \x20\"metadata\": {}, \"nbformat\": 4, \"nbformat_minor\": 4}";
-    let doc = parse(text.as_bytes(), None).expect("a notebook");
+    let doc = parse(text.as_bytes()).expect("a notebook");
     assert!(merge_cells(&doc, 0, 1));
     assert_source(&doc, 0, "# A\n\n![](attachment:p.png)");
     assert!(doc.json().contains("\"p.png\""));
     // Pasted in a notebook without ids: none added
-    // SAFETY: a live notebook; the copy of ours, freed
-    unsafe {
-        let copy = ipynb_doc_copy_cell(doc.0, 0);
-        ipynb_doc_paste_cell(doc.0, 1, copy);
-        ipynb_cell_free(copy);
+    {
+        let copy = doc.copy(0).expect("a copy");
+        doc.paste(1, &copy);
     }
     assert!(!doc.json().contains("\"id\""));
 }
@@ -516,9 +461,9 @@ fn append_outputs() {
     let s2 = "{\"name\": \"stdout\", \"output_type\": \"stream\", \"text\": \"c\\n\"}";
     let r = "{\"data\": {\"image/png\": \"iVBORw==\", \"text/plain\": \"<Figure>\\nsize\"}, \
              \"execution_count\": 4, \"metadata\": {}, \"output_type\": \"execute_result\"}";
-    assert!(doc.append_output(0, s1, None));
-    assert!(doc.append_output(0, s2, None));
-    assert!(doc.append_output(0, r, None));
+    assert!(doc.append_output(0, s1));
+    assert!(doc.append_output(0, s2));
+    assert!(doc.append_output(0, r));
     doc.set_count(0, 4);
     assert_eq!(doc.count(0), 4);
     {
@@ -540,26 +485,22 @@ fn append_outputs() {
     ));
     assert!(out.contains("   \"execution_count\": 4,\n"));
 
-    let mut error = null_mut();
-    assert!(!doc.append_output(0, "[1]", Some(&mut error)));
-    clear_error(&mut error);
+    assert!(doc.doc_mut().append_output(0, b"[1]").is_err());
     doc.set_type(0, IPYNB_CELL_MARKDOWN as c_int);
-    assert!(!doc.append_output(0, s1, Some(&mut error)));
-    clear_error(&mut error);
+    assert!(doc.doc_mut().append_output(0, s1.as_bytes()).is_err());
 }
 
 fn kernel_info() {
     let doc = Nb::new();
-    // SAFETY: a live notebook; C strings
-    unsafe {
-        assert!(ipynb_doc_kernel_name(doc.0).is_null());
-        let spec = c"{\"display_name\": \"Python 3 (ipykernel)\", \"language\": \"python\", \"name\": \"python3\"}";
-        let info = c"{\"file_extension\": \".py\", \"name\": \"python\", \"version\": \"3.12.1\"}";
-        assert!(ipynb_doc_set_kernel_info(doc.0, spec.as_ptr(), info.as_ptr()) != 0);
-        assert!(ipynb_doc_set_kernel_info(doc.0, spec.as_ptr(), info.as_ptr()) == 0);
-        assert_eq!(doc.str_of(ipynb_doc_kernel_name(doc.0)), Some("python3"));
-        assert_eq!(doc.str_of(ipynb_doc_kernel(doc.0)), Some("Python 3 (ipykernel)"));
-        assert_eq!(doc.str_of(ipynb_doc_file_extension(doc.0)), Some(".py"));
+    {
+        assert!(doc.doc().kernel_name().is_none());
+        let spec = b"{\"display_name\": \"Python 3 (ipykernel)\", \"language\": \"python\", \"name\": \"python3\"}";
+        let info = b"{\"file_extension\": \".py\", \"name\": \"python\", \"version\": \"3.12.1\"}";
+        assert!(doc.doc_mut().set_kernel_info(Some(spec), Some(info)));
+        assert!(!doc.doc_mut().set_kernel_info(Some(spec), Some(info)));
+        assert_eq!(doc.doc().kernel_name(), Some(&b"python3"[..]));
+        assert_eq!(doc.doc().kernel().map(|s| s.to_str().unwrap()), Some("Python 3 (ipykernel)"));
+        assert_eq!(doc.doc().file_extension().map(|s| s.to_str().unwrap()), Some(".py"));
     }
     assert!(doc.json().contains(" \"metadata\": {\n  \"kernelspec\": {\n   \"display_name\": \"Python 3 (ipykernel)\",\n"));
 }
@@ -568,9 +509,8 @@ fn cell_markdown() {
     let nb = "{\"cells\": [{\"cell_type\": \"markdown\", \"metadata\": {}, \"source\": [\"![p](attachment:shot.png)\"], \
               \"attachments\": {\"shot.png\": {\"image/png\": \"iVBORw==\\n\"}}}], \
               \"metadata\": {}, \"nbformat\": 4, \"nbformat_minor\": 5}";
-    let doc = parse(nb.as_bytes(), None).expect("a notebook");
-    // SAFETY: a live notebook; the text handed over
-    let md = unsafe { owned(ipynb_doc_cell_markdown(doc.0, 0)) };
+    let doc = parse(nb.as_bytes()).expect("a notebook");
+    let md = Some(String::from_utf8(doc.doc().cell_markdown(0)).unwrap());
     assert_eq!(md.as_deref(), Some("![p](data:image/png;base64,iVBORw==)"));
     assert_eq!(doc.source(0).as_deref(), Some("![p](attachment:shot.png)"));
 }

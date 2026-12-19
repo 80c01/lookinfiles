@@ -7,12 +7,11 @@
 
 use crate::support::display::no_display;
 use crate::support::ipynb_test_tab::{tab, take_calls};
-use crate::support::{owned, setenv, Suite};
+use crate::support::{setenv, Suite};
 use gio::ffi as gi;
 use glib::gobject_ffi as go;
 use gtk4::gdk::ffi as gd;
 use gtk4::ffi as g;
-use lookin::jupyter::ipynb_doc::{ipynb_doc_cell_key, ipynb_doc_cell_source, ipynb_doc_cell_type, ipynb_doc_n_cells};
 use lookin::jupyter::ipynb_select::*;
 use lookin::jupyter::ipynb_tab_private::IpynbTab;
 use std::ffi::c_uint;
@@ -56,8 +55,8 @@ fn assert_calls(expected: &str) {
 /// The sources of the cells, joined by |
 unsafe fn sources(t: *mut IpynbTab) -> String {
     unsafe {
-        (0..ipynb_doc_n_cells((*t).doc.get().cast()))
-            .map(|i| owned(ipynb_doc_cell_source((*t).doc.get().cast(), i)).unwrap_or_else(|| "(null)".into()))
+        (0..((*t).doc.borrow().n_cells() as u32))
+            .map(|i| Some(String::from_utf8((*t).doc.borrow().source(i)).unwrap()).unwrap_or_else(|| "(null)".into()))
             .collect::<Vec<_>>()
             .join("|")
     }
@@ -121,7 +120,7 @@ unsafe fn done(t: *mut IpynbTab, win: *mut g::GtkWidget) {
 }
 
 unsafe fn key(t: *mut IpynbTab, i: c_uint) -> c_uint {
-    unsafe { ipynb_doc_cell_key((*t).doc.get().cast(), i) }
+    unsafe { (*t).doc.borrow().cell_key(i) }
 }
 
 fn run() {
@@ -272,7 +271,7 @@ fn move_type() {
         assert_calls("");
         ipynb_select_set_type(&*t, 0, IPYNB_CELL_MARKDOWN as i32);
         assert_calls("status(Modified,0) rebuild(0)");
-        assert_eq!(ipynb_doc_cell_type((*t).doc.get().cast(), 0), (IPYNB_CELL_MARKDOWN as i32));
+        assert_eq!((*t).doc.borrow().cell_type(0), (IPYNB_CELL_MARKDOWN as i32));
         assert!((*t).editing.contains(key(t, 0)));
         done(t, win);
     }
@@ -322,20 +321,20 @@ fn merge() {
         assert_calls("status(No cell below to merge with,0)");
         assert!(select_key(t, gd::GDK_KEY_m as c_uint, CTRL_SHIFT)); // cell 0 with cell 1
         assert_calls("status(2 cells merged,0) status(Modified,0) rebuild(0)");
-        assert_eq!(ipynb_doc_n_cells((*t).doc.get().cast()), 3);
+        assert_eq!(((*t).doc.borrow().n_cells() as u32), 3);
         assert!(g::gtk_widget_get_visible((*t).undo_button.get()) != 0);
         // A run of three
         (*t).anchor.set(key(t, 0));
         (*t).current.set(2);
         ipynb_select_merge(&*t, 1);
         assert_calls("status(3 cells merged,0) status(Modified,0) rebuild(0)");
-        assert_eq!(ipynb_doc_n_cells((*t).doc.get().cast()), 1);
+        assert_eq!(((*t).doc.borrow().n_cells() as u32), 1);
         assert_eq!((*t).anchor.get(), 0);
         // Undo: the merged cell gives way to the cells it was made of
         ipynb_select_undo_delete(&*t);
         assert_calls("status(Modified,0) rebuild(0)");
-        assert_eq!(ipynb_doc_n_cells((*t).doc.get().cast()), 3);
-        assert_eq!(owned(ipynb_doc_cell_source((*t).doc.get().cast(), 2)).as_deref(), Some("d"));
+        assert_eq!(((*t).doc.borrow().n_cells() as u32), 3);
+        assert_eq!(Some(String::from_utf8((*t).doc.borrow().source(2)).unwrap()).as_deref(), Some("d"));
         done(t, win);
     }
 }

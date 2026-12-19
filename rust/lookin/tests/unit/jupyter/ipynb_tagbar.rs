@@ -10,7 +10,6 @@ use crate::support::ipynb_test_tab::{build_cells, spin, tab, take_calls, IPYNB_T
 use crate::support::{setenv, Suite};
 use glib::gobject_ffi as go;
 use gtk4::ffi as g;
-use lookin::jupyter::ipynb_doc::{ipynb_doc_insert_cell, ipynb_doc_remove_cell, ipynb_doc_set_source};
 use lookin::jupyter::ipynb_tab_private::IpynbTab;
 use lookin::jupyter::ipynb_tagbar::{ipynb_tagbar_timers, 
     ipynb_tagbar_changed, ipynb_tagbar_cursor_moved, ipynb_tagbar_has_focus, ipynb_tagbar_list, ipynb_tagbar_release, ipynb_tagbar_set_shown,
@@ -115,8 +114,8 @@ fn changed() {
         ipynb_tagbar_set_shown(&*t, 1);
         assert_eq!(rows(t), 2);
         // A heading added: read again after a pause, not at once
-        ipynb_doc_insert_cell((*t).doc.get().cast(), 4, IPYNB_CELL_MARKDOWN as i32);
-        ipynb_doc_set_source((*t).doc.get().cast(), 4, c"# End".as_ptr());
+        (*t).doc.borrow_mut().insert_cell(4, IPYNB_CELL_MARKDOWN as i32);
+        (*t).doc.borrow_mut().set_source(4, b"# End");
         build_cells(t);
         ipynb_tagbar_changed(&*t);
         spin(100);
@@ -129,8 +128,8 @@ fn changed() {
         assert_eq!(rows(t), 3);
         // Hidden: marked stale, read when shown again
         ipynb_tagbar_set_shown(&*t, 0);
-        ipynb_doc_remove_cell((*t).doc.get().cast(), 4);
-        ipynb_doc_remove_cell((*t).doc.get().cast(), 2);
+        (*t).doc.borrow_mut().remove_cell(4);
+        (*t).doc.borrow_mut().remove_cell(2);
         build_cells(t);
         ipynb_tagbar_changed(&*t);
         ipynb_tagbar_set_shown(&*t, 1);

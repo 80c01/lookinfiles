@@ -14,7 +14,6 @@ use crate::support::{owned, setenv, Suite};
 use gio::ffi as gi;
 use glib::gobject_ffi as go;
 use gtk4::ffi as g;
-use lookin::jupyter::ipynb_doc::{ipynb_doc_cell_key, ipynb_doc_cell_source, ipynb_doc_cell_type, ipynb_doc_n_cells, ipynb_doc_remove_cell};
 use lookin::jupyter::ipynb_kernel::{IpynbKernel, IpynbKernelCallbacks};
 use lookin::jupyter::ipynb_menu::{ipynb_menu_add_text, ipynb_menu_attach};
 use lookin::jupyter::ipynb_run::ipynb_run_stop;
@@ -156,15 +155,15 @@ unsafe fn choose(t: *mut IpynbTab, index: c_uint, name: &str) {
 }
 
 unsafe fn source_of(t: *mut IpynbTab, i: c_uint) -> Option<String> {
-    unsafe { owned(ipynb_doc_cell_source((*t).doc.get().cast(), i)) }
+    unsafe { Some(String::from_utf8((*t).doc.borrow().source(i)).unwrap()) }
 }
 
 unsafe fn n_cells(t: *mut IpynbTab) -> c_uint {
-    unsafe { ipynb_doc_n_cells((*t).doc.get().cast()) }
+    unsafe { (*t).doc.borrow().n_cells() as u32 }
 }
 
 unsafe fn key(t: *mut IpynbTab, i: c_uint) -> *mut c_void {
-    unsafe { ipynb_doc_cell_key((*t).doc.get().cast(), i) as usize as *mut c_void }
+    unsafe { (*t).doc.borrow().cell_key(i) as usize as *mut c_void }
 }
 
 fn cell_menu() {
@@ -195,7 +194,7 @@ fn cell_menu() {
         spin(20);
         assert!(popover_of(t).is_null());
         // Cells 1 to 3 selected (ipynb_select.rs): the menu of cell 2 is theirs
-        (*t).anchor.set(ipynb_doc_cell_key((*t).doc.get().cast(), 1));
+        (*t).anchor.set((*t).doc.borrow().cell_key(1));
         (*t).current.set(3);
         right_click(t, 2);
         assert_eq!(
@@ -214,12 +213,12 @@ fn cell_menu() {
         assert_calls("status(Modified,0) rebuild(2)");
         assert_eq!((*t).anchor.get(), 0);
         assert_eq!(n_cells(t), n + 1);
-        assert_eq!(ipynb_doc_cell_type((*t).doc.get().cast(), 2), (IPYNB_CELL_CODE as i32));
+        assert_eq!((*t).doc.borrow().cell_type(2), (IPYNB_CELL_CODE as i32));
         choose(t, 2, "Insert Code Cell Below");
         assert_calls("status(Modified,0) rebuild(3)");
         assert_eq!(n_cells(t), n + 2);
         for _ in 2..4 {
-            ipynb_doc_remove_cell((*t).doc.get().cast(), 2); // as it was
+            (*t).doc.borrow_mut().remove_cell(2); // as it was
         }
         build_cells(t);
         // Run: the code cells sent to a kernel (one that starts and stays silent)
