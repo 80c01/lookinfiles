@@ -4,35 +4,39 @@
 //! the folded lines hidden by an invisible tag; the fold column of the
 //! gutter; the commands of each mode.
 
-use crate::code::code_intel::{code_intel_cancel, code_intel_provides, code_intel_request, CODE_INTEL_RUNNING};
+use crate::code::code_intel::{code_intel_cancel, code_intel_request_with, CODE_INTEL_RUNNING};
 use crate::editor::editor_modes::editor_mode_message;
-use crate::formats::json_view::JsonValue;
 use crate::code::code_symbol::code_lang_from_name;
 use crate::code::fold_ranges::{fold_ranges_compute, fold_ranges_normalize, fold_ranges_starting, fold_style_for_name,
                                FoldRange};
 use crate::code::lsp_fold::{lsp_fold_params, lsp_fold_parse};
 use crate::core::app_types::{AppData, EditorTab};
 use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE};
-use crate::editor::editor_modes_private::{connect, EditorModeState, EMACS_MINI_NONE, EMACS_PREFIX_NONE};
+use crate::editor::editor_modes_private::{EditorModeState, EMACS_MINI_NONE, EMACS_PREFIX_NONE};
 use crate::gettext::tr_static;
-use crate::glib::{Gboolean, FALSE, TRUE};
+use crate::glib::{cstr, Gboolean, FALSE};
+use crate::gtk_glue::{get_data_ptr, rust_data, set_data_ptr, set_rust_data};
 use crate::widgets::diff_gutter::{diff_gutter_queue_draw_all, diff_gutter_set_fold_funcs, DIFF_GUTTER_FOLD_CLOSED,
                                   DIFF_GUTTER_FOLD_NONE, DIFF_GUTTER_FOLD_OPEN};
 use gtk4::ffi as gtk;
-use gtk4::ffi::{GtkTextBuffer, GtkTextIter};
 use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+use gtk4::glib;
+use gtk4::glib::translate::{FromGlibPtrNone, ToGlibPtr};
+use gtk4::prelude::*;
+use gtk4::{TextBuffer, TextIter, TextMark, TextTag};
+use std::cell::{Cell, RefCell};
+use std::ffi::{c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
+use std::rc::{Rc, Weak};
+use std::time::Duration;
 
-const FOLD_KEY: &CStr = c"editor-fold";
+const FOLD_KEY: &str = "editor-fold";
 const PREFIX_KEY: &CStr = c"editor-fold-prefix";
-const FOLD_DELAY_MS: c_uint = 600;
-const FOLD_FIRST_DELAY_MS: c_uint = 200; // the tab's server is started by then
+const FOLD_DELAY_MS: u64 = 600;
+const FOLD_FIRST_DELAY_MS: u64 = 200; // the tab's server is started by then
 /// A server that has not answered by then (starting, indexing) is not waited for
-const SERVER_WAIT_MS: c_uint = 2500;
+const SERVER_WAIT_MS: u64 = 2500;
 /// Larger texts are not scanned
 const FOLD_MAX_CHARS: c_int = 4 * 1024 * 1024;
 /// CODE_LANG_LATEX (code_symbol.rs)
@@ -52,241 +56,237 @@ pub const EDITOR_FOLD_PREVIOUS: c_int = 9;
 
 /// A folded range
 struct Folded {
-    mark: *mut gtk::GtkTextMark, // start of its shown line; right gravity
-    lines: c_int,                // lines hidden after it
+    mark: TextMark, // start of its shown line; right gravity
+    lines: c_int,   // lines hidden after it
 }
 
+/// The folds of a buffer, its data (FOLD_KEY): no RefCell borrow is held
+/// across a call into GTK (a mark moved or deleted runs handlers)
 struct Folds {
     app: *mut AppData,
-    buffer: *mut GtkTextBuffer,
-    tag: *mut gtk::GtkTextTag,      // invisible
-    ranges: *mut glib::GArray,      // FoldRange: the lines as they are (moved by edits)
-    folded: Vec<Box<Folded>>,
-    timer: c_uint,                  // read the ranges again
-    wait_timer: c_uint,             // the server's answer awaited
-    serial: c_uint,                 // of the last reading: older answers are dropped
-    server_serial: c_uint,          // the reading the server answered
-    request: i64,                   // the server's request, 0 when none
-    cancel: *mut gio::GCancellable, // the built-in scan
-    cursor_line: c_int,             // where the cursor was before its last move
-    adjusting: bool,                // the cursor moved here
-    orphaned: bool,                 // timers stopped: no tab showed the buffer
+    buffer: glib::WeakRef<TextBuffer>,
+    tag: TextTag,                       // invisible
+    ranges: RefCell<Vec<FoldRange>>,    // the lines as they are (moved by edits)
+    folded: RefCell<Vec<Folded>>,
+    timer: RefCell<Option<glib::SourceId>>,      // read the ranges again
+    wait_timer: RefCell<Option<glib::SourceId>>, // the server's answer awaited
+    serial: Cell<c_uint>,               // of the last reading: older answers are dropped
+    server_serial: Cell<c_uint>,        // the reading the server answered
+    request: Cell<i64>,                 // the server's request, 0 when none
+    cancel: RefCell<Option<gtk4::gio::Cancellable>>, // the built-in scan
+    cursor_line: Cell<c_int>,           // where the cursor was before its last move
+    adjusting: Cell<bool>,              // the cursor moved here
+    orphaned: Cell<bool>,               // timers stopped: no tab showed the buffer
 }
 
-type F = *mut Folds;
+impl Drop for Folds {
+    fn drop(&mut self) {
+        for timer in [&self.timer, &self.wait_timer] {
+            if let Some(t) = timer.take() {
+                t.remove();
+            }
+        }
+        if let Some(c) = self.cancel.take() {
+            c.cancel();
+        }
+        // the marks go with the buffer
+    }
+}
+
+type F = Rc<Folds>;
+
+/// Stop a timer if it runs; whether it ran
+fn stop(timer: &RefCell<Option<glib::SourceId>>) -> bool {
+    let t = timer.take();
+    let ran = t.is_some();
+    if let Some(t) = t {
+        t.remove();
+    }
+    ran
+}
+
+impl Folds {
+    fn buffer(&self) -> Option<TextBuffer> {
+        self.buffer.upgrade()
+    }
+
+    fn ranges(&self) -> Vec<FoldRange> {
+        self.ranges.borrow().clone()
+    }
+
+    fn n_folded(&self) -> usize {
+        self.folded.borrow().len()
+    }
+
+    fn folded_lines(&self, i: usize) -> c_int {
+        self.folded.borrow()[i].lines
+    }
+}
 
 /// A reading of the ranges: answers find their buffer again (if still there)
 struct Job {
-    buffer: gobject::GWeakRef,
+    buffer: glib::WeakRef<TextBuffer>,
     serial: c_uint,
-    text: *mut c_char, // built-in scan
+    text: String, // built-in scan
     style: c_int,
-    ranges: *mut glib::GArray, // its result
+    ranges: Option<Vec<FoldRange>>, // its result
 }
 
-unsafe extern "C" fn job_free(p: *mut c_void) {
-    let mut j = Box::from_raw(p as *mut Job);
-    gobject::g_weak_ref_clear(&mut j.buffer);
-    glib::g_free(j.text.cast());
-    if !j.ranges.is_null() {
-        glib::g_array_unref(j.ranges);
-    }
+fn job_new(f: &Folds) -> Job {
+    Job { buffer: f.buffer.clone(), serial: f.serial.get(), text: String::new(), style: 0, ranges: None }
 }
 
-unsafe fn job_new(f: F) -> *mut Job {
-    let j = Box::into_raw(Box::new(Job {
-        buffer: std::mem::zeroed(),
-        serial: (*f).serial,
-        text: null_mut(),
-        style: 0,
-        ranges: null_mut(),
-    }));
-    gobject::g_weak_ref_init(&mut (*j).buffer, (*f).buffer.cast());
-    j
+fn folds_of_buffer(buffer: &TextBuffer) -> Option<F> {
+    rust_data::<_, Folds>(buffer, FOLD_KEY)
 }
 
 /// The folds of the job's buffer while the job is the last reading
-unsafe fn job_folds(j: *mut Job) -> F {
-    let buffer = gobject::g_weak_ref_get(&mut (*j).buffer);
-    if buffer.is_null() {
-        return null_mut();
-    }
-    let f = gobject::g_object_get_data(buffer, FOLD_KEY.as_ptr()) as F;
-    gobject::g_object_unref(buffer);
-    if !f.is_null() && (*f).serial == (*j).serial {
-        f
-    } else {
-        null_mut()
-    }
+fn job_folds(buffer: &glib::WeakRef<TextBuffer>, serial: c_uint) -> Option<F> {
+    folds_of_buffer(&buffer.upgrade()?).filter(|f| f.serial.get() == serial)
 }
 
-unsafe fn folds_of(tab: *mut EditorTab) -> F {
+unsafe fn folds_of(tab: *mut EditorTab) -> Option<F> {
     if tab.is_null() || (*tab).buffer.is_null() || (*tab).mode == EDITOR_MODE_ORGMODE {
-        return null_mut();
+        return None;
     }
-    gobject::g_object_get_data((*tab).buffer.cast(), FOLD_KEY.as_ptr()) as F
+    folds_of_buffer(&TextBuffer::from_glib_none((*tab).buffer))
 }
 
 /// A tab showing the buffer
-unsafe fn tab_of(f: F) -> *mut EditorTab {
-    let mut l = (*(*f).app).editors;
-    while !l.is_null() {
-        let t = (*l).data as *mut EditorTab;
-        if !t.is_null() && (*t).buffer == (*f).buffer {
-            return t;
+fn tab_of(f: &Folds) -> *mut EditorTab {
+    let Some(b) = f.buffer() else { return null_mut() };
+    let b: *mut gtk::GtkTextBuffer = b.to_glib_none().0;
+    // SAFETY: f.app is the application (its list of tabs); the timers of
+    // its folds stop with the buffer's last view (editor_fold_release())
+    unsafe {
+        let mut l = (*f.app).editors;
+        while !l.is_null() {
+            let t = (*l).data as *mut EditorTab;
+            if !t.is_null() && (*t).buffer == b {
+                return t;
+            }
+            l = (*l).next;
         }
-        l = (*l).next;
     }
     null_mut()
 }
 
-unsafe fn iter() -> GtkTextIter {
-    std::mem::zeroed()
-}
-
-unsafe fn ranges<'a>(f: F) -> &'a mut [FoldRange] {
-    let a = (*f).ranges;
-    if (*a).len == 0 {
-        &mut []
-    } else {
-        std::slice::from_raw_parts_mut((*a).data as *mut FoldRange, (*a).len as usize)
-    }
-}
-
 // --- Folded ranges ---
 
-unsafe fn folded_line(f: F, fd: &Folded) -> c_int {
-    let mut it = iter();
-    gtk::gtk_text_buffer_get_iter_at_mark((*f).buffer, &mut it, fd.mark);
-    gtk::gtk_text_iter_get_line(&it)
+fn mark_line(b: &TextBuffer, mark: &TextMark) -> c_int {
+    b.iter_at_mark(mark).line()
 }
 
 /// The hidden text of a fold: its lines after the shown one, with their breaks
-unsafe fn folded_region(f: F, fd: &Folded, a: &mut GtkTextIter, b: &mut GtkTextIter) -> bool {
-    let line = folded_line(f, fd);
-    let n = gtk::gtk_text_buffer_get_line_count((*f).buffer);
+fn region(b: &TextBuffer, line: c_int, lines: c_int) -> Option<(TextIter, TextIter)> {
+    let n = b.line_count();
     if line + 1 >= n {
-        return false;
+        return None;
     }
-    gtk::gtk_text_buffer_get_iter_at_line((*f).buffer, a, line + 1);
-    if line + fd.lines + 1 < n {
-        gtk::gtk_text_buffer_get_iter_at_line((*f).buffer, b, line + fd.lines + 1);
-    } else {
-        gtk::gtk_text_buffer_get_end_iter((*f).buffer, b);
-    }
-    true
+    let a = b.iter_at_line(line + 1)?;
+    let e = if line + lines + 1 < n { b.iter_at_line(line + lines + 1)? } else { b.end_iter() };
+    Some((a, e))
 }
 
-unsafe fn folded_index_at(f: F, line: c_int) -> c_int {
-    for (i, fd) in (*f).folded.iter().enumerate() {
-        if folded_line(f, fd) == line {
-            return i as c_int;
-        }
-    }
-    -1
+/// The start lines and lengths of the folds
+fn folded_list(f: &Folds, b: &TextBuffer) -> Vec<(c_int, c_int)> {
+    f.folded.borrow().iter().map(|fd| (mark_line(b, &fd.mark), fd.lines)).collect()
 }
 
-unsafe fn folded_remove(f: F, i: usize) {
-    let fd = (*f).folded.remove(i);
-    gtk::gtk_text_buffer_delete_mark((*f).buffer, fd.mark);
+fn folded_index_at(f: &Folds, b: &TextBuffer, line: c_int) -> Option<usize> {
+    folded_list(f, b).iter().position(|&(s, _)| s == line)
 }
 
-/// The outermost fold hiding line (its index), or None
-unsafe fn folded_hiding(f: F, line: c_int, start: &mut c_int) -> Option<usize> {
+fn folded_remove(f: &Folds, b: &TextBuffer, i: usize) {
+    let fd = f.folded.borrow_mut().remove(i);
+    b.delete_mark(&fd.mark);
+}
+
+/// The outermost fold hiding line (its index and start line), or None
+fn folded_hiding(f: &Folds, b: &TextBuffer, line: c_int) -> Option<(usize, c_int)> {
     let mut best = None;
     let mut best_lines = -1;
-    for (i, fd) in (*f).folded.iter().enumerate() {
-        let s = folded_line(f, fd);
-        if line > s && line <= s + fd.lines && fd.lines > best_lines {
-            best = Some(i);
-            best_lines = fd.lines;
-            *start = s;
+    for (i, (s, lines)) in folded_list(f, b).into_iter().enumerate() {
+        if line > s && line <= s + lines && lines > best_lines {
+            best = Some((i, s));
+            best_lines = lines;
         }
     }
     best
 }
 
-unsafe fn place_cursor_line(f: F, line: c_int, offset: c_int) {
-    let mut it = iter();
-    gtk::gtk_text_buffer_get_iter_at_line((*f).buffer, &mut it, line);
+fn place_cursor_line(f: &Folds, b: &TextBuffer, line: c_int, offset: c_int) {
+    let Some(mut it) = b.iter_at_line(line) else { return };
     let mut end = it;
-    if gtk::gtk_text_iter_ends_line(&end) == 0 {
-        gtk::gtk_text_iter_forward_to_line_end(&mut end);
+    if !end.ends_line() {
+        end.forward_to_line_end();
     }
-    gtk::gtk_text_iter_set_line_offset(&mut it, offset.min(gtk::gtk_text_iter_get_line_offset(&end)));
-    (*f).adjusting = true;
-    gtk::gtk_text_buffer_place_cursor((*f).buffer, &it);
-    (*f).adjusting = false;
-    (*f).cursor_line = line;
+    it.set_line_offset(offset.min(end.line_offset()));
+    f.adjusting.set(true);
+    b.place_cursor(&it);
+    f.adjusting.set(false);
+    f.cursor_line.set(line);
 }
 
-unsafe fn cursor(f: F) -> (c_int, c_int) {
-    let mut it = iter();
-    gtk::gtk_text_buffer_get_iter_at_mark((*f).buffer, &mut it, gtk::gtk_text_buffer_get_insert((*f).buffer));
-    (gtk::gtk_text_iter_get_line(&it), gtk::gtk_text_iter_get_line_offset(&it))
+fn cursor(b: &TextBuffer) -> (c_int, c_int) {
+    let it = b.iter_at_mark(&b.get_insert());
+    (it.line(), it.line_offset())
 }
 
 /// Hide the folded lines (and nothing else); a hidden cursor goes to the
 /// shown line of its fold
-unsafe fn refresh(f: F) {
-    let (mut a, mut b) = (iter(), iter());
-    gtk::gtk_text_buffer_get_bounds((*f).buffer, &mut a, &mut b);
-    gtk::gtk_text_buffer_remove_tag((*f).buffer, (*f).tag, &a, &b);
-    for i in 0..(*f).folded.len() {
-        let fd: *const Folded = &*(&(*f).folded)[i];
-        if folded_region(f, &*fd, &mut a, &mut b) {
-            gtk::gtk_text_buffer_apply_tag((*f).buffer, (*f).tag, &a, &b);
+fn refresh(f: &Folds, b: &TextBuffer) {
+    let (a, e) = b.bounds();
+    b.remove_tag(&f.tag, &a, &e);
+    for (line, lines) in folded_list(f, b) {
+        if let Some((a, e)) = region(b, line, lines) {
+            b.apply_tag(&f.tag, &a, &e);
         }
     }
-    let (line, offset) = cursor(f);
-    let mut start = 0;
-    if folded_hiding(f, line, &mut start).is_some() {
-        place_cursor_line(f, start, offset);
+    let (line, offset) = cursor(b);
+    if let Some((_, start)) = folded_hiding(f, b, line) {
+        place_cursor_line(f, b, start, offset);
     }
     diff_gutter_queue_draw_all();
 }
 
-unsafe fn fold_range(f: F, r: FoldRange) {
-    if folded_index_at(f, r.start) >= 0 {
+fn fold_range(f: &Folds, b: &TextBuffer, r: FoldRange) {
+    if folded_index_at(f, b, r.start).is_some() {
         return;
     }
-    let mut it = iter();
-    gtk::gtk_text_buffer_get_iter_at_line((*f).buffer, &mut it, r.start);
-    let mark = gtk::gtk_text_buffer_create_mark((*f).buffer, std::ptr::null(), &it, FALSE);
-    (*f).folded.push(Box::new(Folded { mark, lines: r.end - r.start }));
+    let Some(it) = b.iter_at_line(r.start) else { return };
+    let mark = b.create_mark(None, &it, false);
+    f.folded.borrow_mut().push(Folded { mark, lines: r.end - r.start });
+}
+
+/// Remove the folds (from the last) whose hidden region satisfies hit;
+/// whether any went
+fn open_where(f: &Folds, b: &TextBuffer, hit: impl Fn(&TextIter, &TextIter) -> bool) -> bool {
+    let mut opened = false;
+    for i in (0..f.n_folded()).rev() {
+        let (line, lines) = folded_list(f, b)[i];
+        if region(b, line, lines).is_some_and(|(a, e)| hit(&a, &e)) {
+            folded_remove(f, b, i);
+            opened = true;
+        }
+    }
+    opened
 }
 
 // --- Edits ---
 
 /// An edit inside a fold opens it (and the line breaks it adds or removes
 /// move the ranges until they are read again)
-unsafe extern "C" fn on_insert_text(_buffer: *mut GtkTextBuffer, pos: *mut GtkTextIter, text: *mut c_char, len: c_int,
-                                    data: *mut c_void) {
-    let f = data as F;
-    let mut opened = false;
-    let mut i = (*f).folded.len() as isize - 1;
-    while i >= 0 {
-        let (mut a, mut b) = (iter(), iter());
-        let fd: *const Folded = &*(&(*f).folded)[i as usize];
-        if folded_region(f, &*fd, &mut a, &mut b)
-            && gtk::gtk_text_iter_compare(pos, &a) >= 0
-            && gtk::gtk_text_iter_compare(pos, &b) < 0
-        {
-            folded_remove(f, i as usize);
-            opened = true;
-        }
-        i -= 1;
+fn on_insert_text(f: &Folds, b: &TextBuffer, pos: &TextIter, text: &str) {
+    if open_where(f, b, |a, e| pos >= a && pos < e) {
+        refresh(f, b);
     }
-    if opened {
-        refresh(f);
-    }
-    let bytes = std::slice::from_raw_parts(text as *const u8, len.max(0) as usize);
-    let added = bytes.iter().filter(|&&c| c == b'\n').count() as c_int;
+    let added = text.bytes().filter(|&c| c == b'\n').count() as c_int;
     if added == 0 {
         return;
     }
-    let line = gtk::gtk_text_iter_get_line(pos);
-    for r in ranges(f) {
+    let line = pos.line();
+    for r in f.ranges.borrow_mut().iter_mut() {
         if r.start > line {
             r.start += added;
         }
@@ -296,33 +296,18 @@ unsafe extern "C" fn on_insert_text(_buffer: *mut GtkTextBuffer, pos: *mut GtkTe
     }
 }
 
-unsafe extern "C" fn on_delete_range(_buffer: *mut GtkTextBuffer, start: *mut GtkTextIter, end: *mut GtkTextIter,
-                                     data: *mut c_void) {
-    let f = data as F;
-    let mut opened = false;
-    let mut i = (*f).folded.len() as isize - 1;
-    while i >= 0 {
-        let (mut a, mut b) = (iter(), iter());
-        let fd: *const Folded = &*(&(*f).folded)[i as usize];
-        // The hidden lines, or the break before them
-        if folded_region(f, &*fd, &mut a, &mut b)
-            && gtk::gtk_text_iter_compare(start, &b) < 0
-            && gtk::gtk_text_iter_compare(end, &a) >= 0
-        {
-            folded_remove(f, i as usize);
-            opened = true;
-        }
-        i -= 1;
+fn on_delete_range(f: &Folds, b: &TextBuffer, start: &TextIter, end: &TextIter) {
+    // The hidden lines, or the break before them
+    if open_where(f, b, |a, e| start < e && end >= a) {
+        refresh(f, b);
     }
-    if opened {
-        refresh(f);
-    }
-    let first = gtk::gtk_text_iter_get_line(start);
-    let removed = gtk::gtk_text_iter_get_line(end) - first;
+    let first = start.line();
+    let removed = end.line() - first;
     if removed == 0 {
         return;
     }
-    for r in ranges(f) {
+    let mut ranges = f.ranges.borrow_mut();
+    for r in ranges.iter_mut() {
         if r.start > first + removed {
             r.start -= removed;
         } else if r.start > first {
@@ -334,242 +319,223 @@ unsafe extern "C" fn on_delete_range(_buffer: *mut GtkTextBuffer, start: *mut Gt
             r.end = (r.end - removed).max(first);
         }
     }
-    let mut v = ranges(f).to_vec();
-    fold_ranges_normalize(&mut v, -1);
-    glib::g_array_unref((*f).ranges);
-    (*f).ranges = crate::glib::array_from(&v).cast();
+    fold_ranges_normalize(&mut ranges, -1);
 }
 
 // --- The cursor ---
 
 /// A line-by-line move steps over a fold; any other move into one opens it
-unsafe extern "C" fn on_mark_set(buffer: *mut GtkTextBuffer, where_: *const GtkTextIter, mark: *mut gtk::GtkTextMark,
-                                 data: *mut c_void) {
-    let f = data as F;
-    if mark != gtk::gtk_text_buffer_get_insert(buffer) || (*f).adjusting {
+fn on_mark_set(f: &Folds, b: &TextBuffer, where_: &TextIter, mark: &TextMark) {
+    if *mark != b.get_insert() || f.adjusting.get() {
         return;
     }
-    let line = gtk::gtk_text_iter_get_line(where_);
-    let from = (*f).cursor_line;
-    (*f).cursor_line = line;
-    let mut start = 0;
-    let fd = if (*f).folded.is_empty() { None } else { folded_hiding(f, line, &mut start) };
-    let Some(fd) = fd else { return };
-    let end = start + (&(*f).folded)[fd].lines;
-    let offset = gtk::gtk_text_iter_get_line_offset(where_);
+    let line = where_.line();
+    let from = f.cursor_line.replace(line);
+    if f.n_folded() == 0 {
+        return;
+    }
+    let Some((fd, start)) = folded_hiding(f, b, line) else { return };
+    let end = start + f.folded_lines(fd);
+    let offset = where_.line_offset();
     if from == start && line == start + 1 {
-        place_cursor_line(f, if end + 1 < gtk::gtk_text_buffer_get_line_count(buffer) { end + 1 } else { start }, offset);
+        place_cursor_line(f, b, if end + 1 < b.line_count() { end + 1 } else { start }, offset);
         return;
     }
     if from == end + 1 && line == end {
-        place_cursor_line(f, start, offset);
+        place_cursor_line(f, b, start, offset);
         return;
     }
-    while let Some(i) = folded_hiding(f, line, &mut start) {
-        folded_remove(f, i);
+    while let Some((i, _)) = folded_hiding(f, b, line) {
+        folded_remove(f, b, i);
     }
-    refresh(f);
+    refresh(f, b);
 }
 
 // --- Reading the ranges ---
 
-unsafe fn apply_ranges(f: F, new_ranges: *mut glib::GArray) {
-    glib::g_array_unref((*f).ranges);
-    (*f).ranges = new_ranges;
+fn apply_ranges(f: &Folds, new_ranges: Vec<FoldRange>) {
+    let Some(b) = f.buffer() else { return };
+    *f.ranges.borrow_mut() = new_ranges;
     // A fold stays while a range still starts on its line
-    let mut i = (*f).folded.len() as isize - 1;
-    while i >= 0 {
-        let line = folded_line(f, &(&(*f).folded)[i as usize]);
-        let k = fold_ranges_starting(ranges(f), line);
+    for i in (0..f.n_folded()).rev() {
+        let line = folded_list(f, &b)[i].0;
+        let ranges = f.ranges();
+        let k = fold_ranges_starting(&ranges, line);
         if k < 0 {
-            folded_remove(f, i as usize);
+            folded_remove(f, &b, i);
         } else {
-            let r = ranges(f)[k as usize];
-            (&mut (*f).folded)[i as usize].lines = r.end - r.start;
+            let r = ranges[k as usize];
+            f.folded.borrow_mut()[i].lines = r.end - r.start;
         }
-        i -= 1;
     }
-    refresh(f);
+    refresh(f, &b);
 }
 
-unsafe extern "C" fn scan_worker(task: *mut gio::GTask, _src: *mut gobject::GObject, task_data: *mut c_void,
+/// The built-in scan of a job (a GTaskThreadFunc: the tests see it start
+/// through test_hooks::g_task_run_in_thread())
+///
+/// SAFETY: task_data is the Job of start_scan(), used by this thread only
+/// until the task returns
+unsafe extern "C" fn scan_worker(task: *mut gio::GTask, _src: *mut glib::gobject_ffi::GObject, task_data: *mut c_void,
                                  cancel: *mut gio::GCancellable) {
-    let j = task_data as *mut Job;
-    if gio::g_cancellable_is_cancelled(cancel) == 0 {
-        (*j).ranges = crate::glib::array_from(&fold_ranges_compute(crate::glib::cstr((*j).text).unwrap_or_default(), (*j).style)).cast();
+    let j = &mut *(task_data as *mut Job);
+    let go = gio::g_cancellable_is_cancelled(cancel) == 0;
+    if go {
+        j.ranges = Some(fold_ranges_compute(j.text.as_bytes(), j.style));
     }
-    gio::g_task_return_boolean(task, (gio::g_cancellable_is_cancelled(cancel) == 0) as Gboolean);
+    gio::g_task_return_boolean(task, (go && gio::g_cancellable_is_cancelled(cancel) == 0) as Gboolean);
 }
 
-unsafe extern "C" fn on_scanned(_src: *mut gobject::GObject, res: *mut gio::GAsyncResult, _data: *mut c_void) {
+/// SAFETY: the callback of start_scan()'s task, whose data is a Job
+unsafe extern "C" fn on_scanned(_src: *mut glib::gobject_ffi::GObject, res: *mut gio::GAsyncResult, _data: *mut c_void) {
     let task = res as *mut gio::GTask;
     if gio::g_task_propagate_boolean(task, null_mut()) == 0 {
         return;
     }
-    let j = gio::g_task_get_task_data(task) as *mut Job;
-    let f = job_folds(j);
-    if f.is_null() || (*f).server_serial == (*j).serial || (*j).ranges.is_null() {
+    let j = &mut *(gio::g_task_get_task_data(task) as *mut Job);
+    let Some(f) = job_folds(&j.buffer, j.serial) else { return };
+    if f.server_serial.get() == j.serial {
         return;
     }
-    let r = std::mem::replace(&mut (*j).ranges, null_mut());
-    apply_ranges(f, r);
+    if let Some(r) = j.ranges.take() {
+        apply_ranges(&f, r);
+    }
 }
 
-unsafe fn start_scan(f: F, tab: *mut EditorTab) {
-    if !(*f).cancel.is_null() {
-        gio::g_cancellable_cancel((*f).cancel);
-        gobject::g_object_unref((*f).cancel.cast());
-        (*f).cancel = null_mut();
+unsafe extern "C" fn job_free(p: *mut c_void) {
+    drop(Box::from_raw(p as *mut Job));
+}
+
+unsafe fn start_scan(f: &Folds, tab: *mut EditorTab) {
+    if let Some(c) = f.cancel.take() {
+        c.cancel();
     }
-    if gtk::gtk_text_buffer_get_char_count((*f).buffer) > FOLD_MAX_CHARS {
-        apply_ranges(f, glib::g_array_new(FALSE, FALSE, std::mem::size_of::<FoldRange>() as c_uint));
+    let Some(b) = f.buffer() else { return };
+    if b.char_count() > FOLD_MAX_CHARS {
+        apply_ranges(f, Vec::new());
         return;
     }
-    let j = job_new(f);
-    let (mut a, mut b) = (iter(), iter());
-    gtk::gtk_text_buffer_get_bounds((*f).buffer, &mut a, &mut b);
-    (*j).text = gtk::gtk_text_buffer_get_text((*f).buffer, &a, &b, TRUE);
-    (*j).style = fold_style_for_name(crate::glib::cstr((*tab).path));
-    (*f).cancel = gio::g_cancellable_new();
-    let task = gio::g_task_new(null_mut(), (*f).cancel, Some(on_scanned), null_mut());
-    gio::g_task_set_task_data(task, j.cast(), Some(job_free));
-    crate::test_hooks::g_task_run_in_thread(task.cast(), scan_worker as *mut std::ffi::c_void);
-    gobject::g_object_unref(task.cast());
+    let mut j = job_new(f);
+    let (s, e) = b.bounds();
+    j.text = b.text(&s, &e, true).to_string();
+    j.style = fold_style_for_name(cstr((*tab).path));
+    let cancel = gtk4::gio::Cancellable::new();
+    let task = gio::g_task_new(null_mut(), cancel.to_glib_none().0, Some(on_scanned), null_mut());
+    *f.cancel.borrow_mut() = Some(cancel);
+    gio::g_task_set_task_data(task, Box::into_raw(Box::new(j)).cast(), Some(job_free));
+    crate::test_hooks::g_task_run_in_thread(task.cast(), scan_worker as *mut c_void);
+    glib::gobject_ffi::g_object_unref(task.cast());
 }
 
-unsafe extern "C" fn on_server_late(data: *mut c_void) -> Gboolean {
-    let f = data as F;
-    (*f).wait_timer = 0;
+fn on_server_late(f: &Folds) {
+    f.wait_timer.take();
     let tab = tab_of(f);
     if !tab.is_null() {
-        start_scan(f, tab);
+        // SAFETY: a tab of the application
+        unsafe { start_scan(f, tab) };
     }
-    glib::G_SOURCE_REMOVE
 }
 
-unsafe extern "C" fn server_params(_app: *mut AppData, _tab: *mut EditorTab, path: *const c_char, _utf8: Gboolean,
-                                   _data: *mut c_void) -> *mut c_char {
-    crate::glib::strdup(&lsp_fold_params(crate::glib::cstr(path).unwrap_or_default()))
-}
-
-unsafe extern "C" fn on_server_ranges(_app: *mut AppData, _tab: *mut EditorTab, result: *const JsonValue,
-                                      _utf8: Gboolean, data: *mut c_void) {
-    let f = job_folds(data as *mut Job);
-    if f.is_null() {
-        return;
-    }
-    (*f).request = 0;
-    let r = lsp_fold_parse(result.as_ref(), gtk::gtk_text_buffer_get_line_count((*f).buffer));
-    let Some(r) = r else {
+fn on_server_ranges(job: Job, result: Option<&crate::formats::json_view::JsonValue>) {
+    let Some(f) = job_folds(&job.buffer, job.serial) else { return };
+    let Some(b) = f.buffer() else { return };
+    f.request.set(0);
+    let Some(r) = lsp_fold_parse(result, b.line_count()) else {
         // Failed: the built-in scan, unless it already runs
-        if (*f).wait_timer != 0 {
-            glib::g_source_remove((*f).wait_timer);
-            on_server_late(f.cast());
+        if stop(&f.wait_timer) {
+            on_server_late(&f);
         }
         return;
     };
-    if (*f).wait_timer != 0 {
-        glib::g_source_remove((*f).wait_timer);
-        (*f).wait_timer = 0;
-    }
-    (*f).server_serial = (*f).serial;
-    apply_ranges(f, crate::glib::array_from(&r).cast());
+    stop(&f.wait_timer);
+    f.server_serial.set(f.serial.get());
+    apply_ranges(&f, r);
 }
 
-unsafe extern "C" fn on_timer(data: *mut c_void) -> Gboolean {
-    let f = data as F;
-    (*f).timer = 0;
+fn on_timer(f: &F) {
+    f.timer.take();
     let tab = tab_of(f);
     if tab.is_null() {
-        return glib::G_SOURCE_REMOVE;
+        return;
     }
-    (*f).serial += 1;
-    if (*f).wait_timer != 0 {
-        glib::g_source_remove((*f).wait_timer);
-        (*f).wait_timer = 0;
-    }
-    if (*f).request > 0 {
-        code_intel_cancel((*f).app, tab, (*f).request);
-        (*f).request = 0;
-    }
-    let provider = c"foldingRangeProvider".as_ptr();
-    if code_intel_provides((*f).app, tab, CODE_INTEL_RUNNING, provider) != 0 {
-        (*f).request = code_intel_request((*f).app, tab, CODE_INTEL_RUNNING, provider,
-                                          c"textDocument/foldingRange".as_ptr(), Some(server_params),
-                                          Some(on_server_ranges), job_new(f).cast(), Some(job_free));
-        if (*f).request > 0 {
-            (*f).wait_timer = glib::g_timeout_add(SERVER_WAIT_MS, Some(on_server_late), f.cast());
-            return glib::G_SOURCE_REMOVE;
+    f.serial.set(f.serial.get() + 1);
+    stop(&f.wait_timer);
+    // SAFETY: tab is a tab of the application f.app
+    unsafe {
+        if f.request.get() > 0 {
+            code_intel_cancel(f.app, tab, f.request.get());
+            f.request.set(0);
         }
+        let job = job_new(f);
+        let request = code_intel_request_with(f.app, tab, CODE_INTEL_RUNNING, Some(c"foldingRangeProvider"),
+                                              c"textDocument/foldingRange",
+                                              |path, _utf8| Some(lsp_fold_params(path.to_bytes())),
+                                              Box::new(move |_app, _tab, result, _utf8| on_server_ranges(job, result)));
+        f.request.set(request);
+        if request > 0 {
+            let weak = Rc::downgrade(f);
+            let id = glib::timeout_add_local_once(Duration::from_millis(SERVER_WAIT_MS), move || {
+                if let Some(f) = weak.upgrade() {
+                    on_server_late(&f);
+                }
+            });
+            *f.wait_timer.borrow_mut() = Some(id);
+            return;
+        }
+        start_scan(f, tab);
     }
-    start_scan(f, tab);
-    glib::G_SOURCE_REMOVE
 }
 
-unsafe fn schedule(f: F, delay: c_uint) {
-    if (*f).timer != 0 {
-        glib::g_source_remove((*f).timer);
-    }
-    (*f).timer = glib::g_timeout_add(delay, Some(on_timer), f.cast());
+fn schedule(f: &F, delay: u64) {
+    stop(&f.timer);
+    let weak: Weak<Folds> = Rc::downgrade(f);
+    let id = glib::timeout_add_local_once(Duration::from_millis(delay), move || {
+        if let Some(f) = weak.upgrade() {
+            on_timer(&f);
+        }
+    });
+    *f.timer.borrow_mut() = Some(id);
 }
 
-unsafe extern "C" fn on_changed(_buffer: *mut GtkTextBuffer, data: *mut c_void) {
-    let f = data as F;
-    (*f).serial += 1; // answers for the text before are dropped
+fn on_changed(f: &F) {
+    f.serial.set(f.serial.get() + 1); // answers for the text before are dropped
     schedule(f, FOLD_DELAY_MS);
     diff_gutter_queue_draw_all();
 }
 
-unsafe extern "C" fn folds_free(p: *mut c_void) {
-    let f = Box::from_raw(p as F);
-    if f.timer != 0 {
-        glib::g_source_remove(f.timer);
-    }
-    if f.wait_timer != 0 {
-        glib::g_source_remove(f.wait_timer);
-    }
-    if !f.cancel.is_null() {
-        gio::g_cancellable_cancel(f.cancel);
-        gobject::g_object_unref(f.cancel.cast());
-    }
-    glib::g_array_unref(f.ranges);
-    // the marks go with the buffer
-}
-
 // --- The gutter ---
 
+/// SAFETY: data is the tab given to diff_gutter_set_fold_funcs(), alive
+/// until editor_fold_release() takes the functions back
 unsafe extern "C" fn gutter_state(_view: *mut gtk::GtkTextView, line: c_int, data: *mut c_void) -> c_uint {
-    let f = folds_of(data.cast());
-    if f.is_null() {
-        return DIFF_GUTTER_FOLD_NONE;
-    }
-    if folded_index_at(f, line) >= 0 {
+    let Some(f) = folds_of(data.cast()) else { return DIFF_GUTTER_FOLD_NONE };
+    let Some(b) = f.buffer() else { return DIFF_GUTTER_FOLD_NONE };
+    if folded_index_at(&f, &b, line).is_some() {
         return DIFF_GUTTER_FOLD_CLOSED;
     }
-    if fold_ranges_starting(ranges(f), line) >= 0 {
+    if fold_ranges_starting(&f.ranges.borrow(), line) >= 0 {
         DIFF_GUTTER_FOLD_OPEN
     } else {
         DIFF_GUTTER_FOLD_NONE
     }
 }
 
+/// SAFETY: as gutter_state(); view is the tab's text view
 unsafe extern "C" fn gutter_click(view: *mut gtk::GtkTextView, line: c_int, data: *mut c_void) {
-    let f = folds_of(data.cast());
-    if f.is_null() {
-        return;
-    }
-    let i = folded_index_at(f, line);
-    if i >= 0 {
-        folded_remove(f, i as usize);
+    let Some(f) = folds_of(data.cast()) else { return };
+    let Some(b) = f.buffer() else { return };
+    if let Some(i) = folded_index_at(&f, &b, line) {
+        folded_remove(&f, &b, i);
     } else {
-        let k = fold_ranges_starting(ranges(f), line);
+        let ranges = f.ranges();
+        let k = fold_ranges_starting(&ranges, line);
         if k < 0 {
             return;
         }
-        fold_range(f, ranges(f)[k as usize]);
+        fold_range(&f, &b, ranges[k as usize]);
     }
-    refresh(f);
-    gtk::gtk_widget_grab_focus(view.cast());
+    refresh(&f, &b);
+    gtk4::Widget::from_glib_none(view.cast::<gtk::GtkWidget>()).grab_focus();
 }
 
 /// Fold tab's buffer (once per buffer: the views of a split file share it)
@@ -577,52 +543,71 @@ unsafe extern "C" fn gutter_click(view: *mut gtk::GtkTextView, line: c_int, data
 ///
 /// # Safety
 /// `app` and `tab` are NULL or the application and one of its tabs.
-pub unsafe extern "C" fn editor_fold_attach(app: *mut AppData, tab: *mut EditorTab) {
+pub unsafe fn editor_fold_attach(app: *mut AppData, tab: *mut EditorTab) {
     if app.is_null() || tab.is_null() || (*tab).buffer.is_null() || (*tab).view.is_null() {
         return;
     }
     diff_gutter_set_fold_funcs((*tab).view, Some(gutter_state), Some(gutter_click), tab.cast());
-    let known = gobject::g_object_get_data((*tab).buffer.cast(), FOLD_KEY.as_ptr()) as F;
-    if !known.is_null() {
-        if (*known).orphaned {
+    let buffer = TextBuffer::from_glib_none((*tab).buffer);
+    if let Some(known) = folds_of_buffer(&buffer) {
+        if known.orphaned.get() {
             // Shown again after its last view went: read it again
-            (*known).orphaned = false;
-            schedule(known, FOLD_FIRST_DELAY_MS);
+            known.orphaned.set(false);
+            schedule(&known, FOLD_FIRST_DELAY_MS);
         }
         return;
     }
-    let tag = gtk::gtk_text_buffer_create_tag((*tab).buffer, std::ptr::null(), c"invisible".as_ptr(), TRUE,
-                                              std::ptr::null::<c_char>());
-    let f = Box::into_raw(Box::new(Folds {
+    let tag = buffer.create_tag(None, &[("invisible", &true)]).expect("an anonymous tag");
+    let f = Rc::new(Folds {
         app,
-        buffer: (*tab).buffer,
+        buffer: buffer.downgrade(),
         tag,
-        ranges: glib::g_array_new(FALSE, FALSE, std::mem::size_of::<FoldRange>() as c_uint),
-        folded: Vec::new(),
-        timer: 0,
-        wait_timer: 0,
-        serial: 0,
-        server_serial: 0,
-        request: 0,
-        cancel: null_mut(),
-        cursor_line: 0,
-        adjusting: false,
-        orphaned: false,
-    }));
-    (*f).cursor_line = cursor(f).0;
-    gobject::g_object_set_data_full((*tab).buffer.cast(), FOLD_KEY.as_ptr(), f.cast(), Some(folds_free));
-    connect((*tab).buffer.cast(), c"insert-text", on_insert_text as *const (), f.cast(), 0);
-    connect((*tab).buffer.cast(), c"delete-range", on_delete_range as *const (), f.cast(), 0);
-    connect((*tab).buffer.cast(), c"mark-set", on_mark_set as *const (), f.cast(), 0);
-    connect((*tab).buffer.cast(), c"changed", on_changed as *const (), f.cast(), 0);
-    schedule(f, FOLD_FIRST_DELAY_MS);
+        ranges: RefCell::new(Vec::new()),
+        folded: RefCell::new(Vec::new()),
+        timer: RefCell::new(None),
+        wait_timer: RefCell::new(None),
+        serial: Cell::new(0),
+        server_serial: Cell::new(0),
+        request: Cell::new(0),
+        cancel: RefCell::new(None),
+        cursor_line: Cell::new(cursor(&buffer).0),
+        adjusting: Cell::new(false),
+        orphaned: Cell::new(false),
+    });
+    set_rust_data(&buffer, FOLD_KEY, f.clone());
+    // The handlers hold weak references: the buffer's data owns the folds
+    let w = Rc::downgrade(&f);
+    buffer.connect_insert_text(move |b, pos, text| {
+        if let Some(f) = w.upgrade() {
+            on_insert_text(&f, b, pos, text);
+        }
+    });
+    let w = Rc::downgrade(&f);
+    buffer.connect_delete_range(move |b, start, end| {
+        if let Some(f) = w.upgrade() {
+            on_delete_range(&f, b, start, end);
+        }
+    });
+    let w = Rc::downgrade(&f);
+    buffer.connect_mark_set(move |b, where_, mark| {
+        if let Some(f) = w.upgrade() {
+            on_mark_set(&f, b, where_, mark);
+        }
+    });
+    let w = Rc::downgrade(&f);
+    buffer.connect_changed(move |_| {
+        if let Some(f) = w.upgrade() {
+            on_changed(&f);
+        }
+    });
+    schedule(&f, FOLD_FIRST_DELAY_MS);
 }
 
 /// The view of tab is closing: its gutter forgets it
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-pub unsafe extern "C" fn editor_fold_release(tab: *mut EditorTab) {
+pub unsafe fn editor_fold_release(tab: *mut EditorTab) {
     if tab.is_null() || (*tab).view.is_null() {
         return;
     }
@@ -630,98 +615,88 @@ pub unsafe extern "C" fn editor_fold_release(tab: *mut EditorTab) {
     // The last view of the buffer: its timers would find no tab (and do
     // nothing), but they read f.app, which may be gone by then (the buffer
     // can outlive it, held by a pending idle of its view)
-    let f = if (*tab).buffer.is_null() {
-        null_mut()
-    } else {
-        gobject::g_object_get_data((*tab).buffer.cast(), FOLD_KEY.as_ptr()) as F
-    };
-    if f.is_null() || (*f).app.is_null() {
+    if (*tab).buffer.is_null() {
         return;
     }
-    let mut l = (*(*f).app).editors;
+    let Some(f) = folds_of_buffer(&TextBuffer::from_glib_none((*tab).buffer)) else { return };
+    if f.app.is_null() {
+        return;
+    }
+    let mut l = (*f.app).editors;
     while !l.is_null() {
         let t = (*l).data as *mut EditorTab;
-        if !t.is_null() && t != tab && (*t).buffer == (*f).buffer {
+        if !t.is_null() && t != tab && (*t).buffer == (*tab).buffer {
             return; // another view (a split) keeps it
         }
         l = (*l).next;
     }
-    for timer in [&mut (*f).timer, &mut (*f).wait_timer] {
-        if *timer != 0 {
-            glib::g_source_remove(*timer);
-            *timer = 0;
-            (*f).orphaned = true;
+    for timer in [&f.timer, &f.wait_timer] {
+        if stop(timer) {
+            f.orphaned.set(true);
         }
     }
 }
 
 // --- Commands ---
 
-/// The ranges holding line, innermost first (indexes)
-unsafe fn ranges_holding(f: F, line: c_int) -> Vec<usize> {
+/// The ranges holding line, innermost first
+fn ranges_holding(f: &Folds, line: c_int) -> Vec<FoldRange> {
     let mut out = Vec::new();
-    for (i, r) in ranges(f).iter().enumerate() {
+    for r in f.ranges().into_iter() {
         if r.start > line {
             break;
         }
         if line <= r.end {
-            out.insert(0, i);
+            out.insert(0, r);
         }
     }
     out
 }
 
 /// Open the folds starting in [first, last]
-unsafe fn open_between(f: F, first: c_int, last: c_int) -> bool {
+fn open_between(f: &Folds, b: &TextBuffer, first: c_int, last: c_int) -> bool {
     let mut any = false;
-    let mut i = (*f).folded.len() as isize - 1;
-    while i >= 0 {
-        let s = folded_line(f, &(&(*f).folded)[i as usize]);
+    for i in (0..f.n_folded()).rev() {
+        let s = folded_list(f, b)[i].0;
         if s >= first && s <= last {
-            folded_remove(f, i as usize);
+            folded_remove(f, b, i);
             any = true;
         }
-        i -= 1;
     }
     any
 }
 
-unsafe fn close_one(f: F, line: c_int) -> bool {
-    for k in ranges_holding(f, line) {
-        let r = ranges(f)[k];
-        if folded_index_at(f, r.start) >= 0 {
+fn close_one(f: &Folds, b: &TextBuffer, line: c_int) -> bool {
+    for r in ranges_holding(f, line) {
+        if folded_index_at(f, b, r.start).is_some() {
             continue;
         }
-        fold_range(f, r);
+        fold_range(f, b, r);
         return true;
     }
     false
 }
 
-unsafe fn close_levels(f: F, line: c_int) -> bool {
+fn close_levels(f: &Folds, b: &TextBuffer, line: c_int) -> bool {
     let holding = ranges_holding(f, line);
-    for &k in &holding {
-        fold_range(f, ranges(f)[k]);
+    for &r in &holding {
+        fold_range(f, b, r);
     }
     !holding.is_empty()
 }
 
 /// zO: the fold on the cursor line and every fold inside it
-unsafe fn open_levels(f: F, line: c_int) -> bool {
-    let i = folded_index_at(f, line);
-    if i < 0 {
-        return false;
-    }
-    let lines = (&(*f).folded)[i as usize].lines;
-    open_between(f, line, line + lines)
+fn open_levels(f: &Folds, b: &TextBuffer, line: c_int) -> bool {
+    let Some(i) = folded_index_at(f, b, line) else { return false };
+    let lines = f.folded_lines(i);
+    open_between(f, b, line, line + lines)
 }
 
-unsafe fn step(f: F, line: c_int, forward: bool) -> bool {
+fn step(f: &Folds, b: &TextBuffer, line: c_int, forward: bool) -> bool {
     let mut target = -1;
-    let mut s = 0;
-    for r in ranges(f).iter() {
+    for r in f.ranges().iter() {
         if forward && r.start > line {
-            if folded_hiding(f, r.start, &mut s).is_some() {
+            if folded_hiding(f, b, r.start).is_some() {
                 continue;
             }
             target = r.start;
@@ -734,13 +709,15 @@ unsafe fn step(f: F, line: c_int, forward: bool) -> bool {
     if target < 0 {
         return false;
     }
-    if !forward && folded_hiding(f, target, &mut s).is_some() {
-        target = s;
+    if !forward {
+        if let Some((_, s)) = folded_hiding(f, b, target) {
+            target = s;
+        }
     }
     if target == line {
         return false;
     }
-    place_cursor_line(f, target, 0);
+    place_cursor_line(f, b, target, 0);
     true
 }
 
@@ -749,54 +726,52 @@ unsafe fn step(f: F, line: c_int, forward: bool) -> bool {
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-pub unsafe extern "C" fn editor_fold_run(tab: *mut EditorTab, action: c_int) -> Gboolean {
-    let f = folds_of(tab);
-    if f.is_null() {
-        return FALSE;
-    }
-    let line = cursor(f).0;
+pub unsafe fn editor_fold_run(tab: *mut EditorTab, action: c_int) -> Gboolean {
+    let Some(f) = folds_of(tab) else { return FALSE };
+    let Some(b) = f.buffer() else { return FALSE };
+    fold_run(&f, &b, action) as Gboolean
+}
+
+fn fold_run(f: &Folds, b: &TextBuffer, action: c_int) -> bool {
+    let line = cursor(b).0;
+    let open_here = || {
+        let i = folded_index_at(f, b, line);
+        if let Some(i) = i {
+            folded_remove(f, b, i);
+        }
+        i.is_some()
+    };
     let done = match action {
-        EDITOR_FOLD_TOGGLE => {
-            let i = folded_index_at(f, line);
-            if i >= 0 {
-                folded_remove(f, i as usize);
-            }
-            i >= 0 || close_one(f, line)
-        }
-        EDITOR_FOLD_CLOSE => close_one(f, line),
-        EDITOR_FOLD_OPEN => {
-            let i = folded_index_at(f, line);
-            if i >= 0 {
-                folded_remove(f, i as usize);
-            }
-            i >= 0
-        }
+        EDITOR_FOLD_TOGGLE => open_here() || close_one(f, b, line),
+        EDITOR_FOLD_CLOSE => close_one(f, b, line),
+        EDITOR_FOLD_OPEN => open_here(),
         EDITOR_FOLD_TOGGLE_ALL_LEVELS => {
-            if folded_index_at(f, line) >= 0 {
-                open_levels(f, line)
+            if folded_index_at(f, b, line).is_some() {
+                open_levels(f, b, line)
             } else {
-                close_levels(f, line)
+                close_levels(f, b, line)
             }
         }
-        EDITOR_FOLD_CLOSE_ALL_LEVELS => close_levels(f, line),
-        EDITOR_FOLD_OPEN_ALL_LEVELS => open_levels(f, line),
+        EDITOR_FOLD_CLOSE_ALL_LEVELS => close_levels(f, b, line),
+        EDITOR_FOLD_OPEN_ALL_LEVELS => open_levels(f, b, line),
         EDITOR_FOLD_CLOSE_EVERYTHING => {
-            for k in 0..ranges(f).len() {
-                fold_range(f, ranges(f)[k]);
+            let ranges = f.ranges();
+            for &r in &ranges {
+                fold_range(f, b, r);
             }
-            !ranges(f).is_empty()
+            !ranges.is_empty()
         }
         EDITOR_FOLD_OPEN_EVERYTHING => {
-            let done = !(*f).folded.is_empty() || !ranges(f).is_empty();
-            open_between(f, 0, c_int::MAX);
+            let done = f.n_folded() > 0 || !f.ranges.borrow().is_empty();
+            open_between(f, b, 0, c_int::MAX);
             done
         }
-        EDITOR_FOLD_NEXT => return step(f, line, true) as Gboolean,
-        EDITOR_FOLD_PREVIOUS => return step(f, line, false) as Gboolean,
+        EDITOR_FOLD_NEXT => return step(f, b, line, true),
+        EDITOR_FOLD_PREVIOUS => return step(f, b, line, false),
         _ => false,
     };
-    refresh(f);
-    done as Gboolean
+    refresh(f, b);
+    done
 }
 
 // --- Notepad and Emacs keys ---
@@ -805,12 +780,13 @@ const PREFIX_NONE: isize = 0;
 const PREFIX_C_C: isize = 1;
 const PREFIX_C_C_AT: isize = 2;
 
+/// The prefix typed in tab's view (its data PREFIX_KEY, read by the tests)
 unsafe fn prefix_of(tab: *mut EditorTab) -> isize {
-    gobject::g_object_get_data((*tab).view.cast(), PREFIX_KEY.as_ptr()) as isize
+    get_data_ptr(&gtk4::Widget::from_glib_none((*tab).view), PREFIX_KEY) as isize
 }
 
 unsafe fn set_prefix(tab: *mut EditorTab, p: isize) {
-    gobject::g_object_set_data((*tab).view.cast(), PREFIX_KEY.as_ptr(), p as *mut c_void);
+    set_data_ptr(&gtk4::Widget::from_glib_none((*tab).view), PREFIX_KEY, p as *mut c_void);
 }
 
 unsafe fn run_key(tab: *mut EditorTab, action: c_int) {
@@ -819,16 +795,17 @@ unsafe fn run_key(tab: *mut EditorTab, action: c_int) {
     }
 }
 
-unsafe fn is_letter(keyval: c_uint, lower: c_uint) -> bool {
-    gdk::gdk_keyval_to_lower(keyval) == lower
+fn is_letter(keyval: c_uint, lower: c_uint) -> bool {
+    // SAFETY: a pure function of GDK
+    unsafe { gdk::gdk_keyval_to_lower(keyval) == lower }
 }
 
 /// LaTeX tabs have their own C-c prefix, which hands C-c @ over
 unsafe fn latex_owns_c_c(tab: *mut EditorTab) -> bool {
-    if (*tab).path.is_null() || code_lang_from_name(crate::glib::cstr((*tab).path).unwrap_or_default()) != CODE_LANG_LATEX {
+    let Some(p) = cstr((*tab).path) else { return false };
+    if code_lang_from_name(p) != CODE_LANG_LATEX {
         return false;
     }
-    let p = CStr::from_ptr((*tab).path).to_bytes();
     match p.iter().rposition(|&c| c == b'.') {
         None => true,
         Some(i) => !p[i..].eq_ignore_ascii_case(b".bib"),
@@ -839,7 +816,7 @@ unsafe fn latex_owns_c_c(tab: *mut EditorTab) -> bool {
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-pub unsafe extern "C" fn editor_fold_emacs_prefix(tab: *mut EditorTab) {
+pub unsafe fn editor_fold_emacs_prefix(tab: *mut EditorTab) {
     if tab.is_null() || (*tab).view.is_null() {
         return;
     }
@@ -948,8 +925,8 @@ unsafe fn notepad_key(tab: *mut EditorTab, st: *mut EditorModeState, keyval: c_u
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-pub unsafe extern "C" fn editor_fold_claims_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> Gboolean {
-    if tab.is_null() || (*tab).mode_state.is_null() || folds_of(tab).is_null() {
+pub unsafe fn editor_fold_claims_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> Gboolean {
+    if tab.is_null() || (*tab).mode_state.is_null() || folds_of(tab).is_none() {
         return FALSE;
     }
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
@@ -975,8 +952,8 @@ pub unsafe extern "C" fn editor_fold_claims_key(tab: *mut EditorTab, keyval: c_u
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-pub unsafe extern "C" fn editor_fold_handle_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> Gboolean {
-    if tab.is_null() || (*tab).mode_state.is_null() || folds_of(tab).is_null() {
+pub unsafe fn editor_fold_handle_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> Gboolean {
+    if tab.is_null() || (*tab).mode_state.is_null() || folds_of(tab).is_none() {
         return FALSE;
     }
     if (keyval >= gdk::GDK_KEY_Shift_L as c_uint && keyval <= gdk::GDK_KEY_Hyper_R as c_uint)
