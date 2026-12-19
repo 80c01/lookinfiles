@@ -5,14 +5,14 @@
 use crate::core::app_types::PREVIEW_BYTES;
 use crate::core::vfs::{vfs_is_remote, vfs_read, vfs_stat, VfsEntry};
 use crate::core::vfs_cache::{vfs_cache_copy, vfs_cache_trim};
-use crate::glib::{cstr, cstring, path_from_bytes};
+use crate::glib::{cstring, path_from_bytes};
 use crate::media::image_utils::image_file_set_func;
 use crate::preview::preview_cache::{stamp_of, FileStamp};
 use gtk4::gio;
 use gtk4::glib;
 use gtk4::glib::translate::from_glib_full;
 use gtk4::prelude::*;
-use std::ffi::{c_char, c_void, CStr};
+use std::ffi::{c_void, CStr};
 use std::io::Read;
 use std::ptr::null_mut;
 
@@ -148,16 +148,10 @@ pub fn preview_source_image_file(path: &[u8]) -> Option<Vec<u8>> {
     Some(local)
 }
 
-/// image_file_set_func()'s function
-unsafe extern "C" fn image_file(path: *const c_char) -> *mut c_char {
-    cstr(path).and_then(preview_source_image_file).map_or(null_mut(), |p| crate::glib::strdup(&p))
-}
-
 /// The pictures of documents through preview_source_image_file() (copies of
 /// a remote machine's pictures)
 pub fn preview_source_use_for_images() {
-    // SAFETY: a function taking a C string and returning a new one or NULL
-    unsafe { image_file_set_func(Some(image_file)) };
+    image_file_set_func(Some(preview_source_image_file));
 }
 
 /// A local copy of a remote machine's file (up to 64 MB, 512 MB for a

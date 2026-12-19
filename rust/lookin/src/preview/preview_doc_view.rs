@@ -298,13 +298,9 @@ unsafe fn add_font_file(map: *mut pango_ffi::PangoFontMap, path: *const c_char,
 unsafe fn decode_image(data: *mut c_void, max_width: c_int) -> *mut gdk::GdkTexture {
     let mut len = 0usize;
     let bytes = glib::g_bytes_get_data(data.cast(), &mut len) as *const u8;
-    let pix = pixbuf_from_bytes(bytes, len, max_width);
-    if pix.is_null() {
-        return null_mut();
-    }
-    let texture = texture_new_for_pixbuf(pix);
-    gobject::g_object_unref(pix.cast());
-    texture.cast()
+    let data = if bytes.is_null() { &[][..] } else { std::slice::from_raw_parts(bytes, len) };
+    let Some(pix) = pixbuf_from_bytes(data, max_width) else { return null_mut() };
+    gtk4::glib::translate::IntoGlibPtr::into_glib_ptr(texture_new_for_pixbuf(&pix))
 }
 
 /// Texture of an image drawn as pixels (PreviewImage.width > 0), scaled

@@ -33,8 +33,8 @@ use crate::gettext::tr;
 use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::media::audio::audio_preview_toggle_play;
 use crate::media::image_preview::image_preview_zoom_key;
-use crate::media::image_utils::{pixbuf_from_data_uri, pixbuf_from_file};
-use crate::media::inline_animation::inline_image_new;
+use crate::media::image_utils::{image_from_data_uri, image_from_file};
+use crate::media::inline_animation::inline_image;
 use crate::media::video::{video_preview_seek_key, video_preview_toggle_play};
 use crate::notes::note_types::note_type_from_filename;
 use crate::org::orgmode::orgmode_handle_viewer_key;
@@ -410,17 +410,16 @@ unsafe fn render_canvas_summary(app: *mut AppData, summary: *const c_char, canva
                 } else {
                     null_mut()
                 };
-                let mut pix = null_mut();
+                let mut pix = None;
                 if !img_path.is_null() && !data && glib::g_file_test(img_path, glib::G_FILE_TEST_EXISTS) != FALSE {
-                    pix = pixbuf_from_file(img_path, FIT_IMAGE_MAX_WIDTH);
+                    pix = image_from_file(CStr::from_ptr(img_path).to_bytes(), FIT_IMAGE_MAX_WIDTH);
                 } else if data {
-                    pix = pixbuf_from_data_uri(url, FIT_IMAGE_MAX_WIDTH);
+                    pix = image_from_data_uri(CStr::from_ptr(url).to_bytes(), FIT_IMAGE_MAX_WIDTH);
                 }
-                if !pix.is_null() {
-                    let fit = inline_image_new(pix.cast(), (*app).text_view.cast());
-                    gtk::gtk_text_buffer_insert_paintable(buffer, &mut iter, fit.cast());
-                    gobject::g_object_unref(fit.cast());
-                    gobject::g_object_unref(pix.cast());
+                if let Some(pix) = pix {
+                    let view: gtk4::TextView = gtk4::glib::translate::from_glib_none((*app).text_view.cast::<gtk::GtkTextView>());
+                    let fit = inline_image(&pix, Some(&view));
+                    gtk::gtk_text_buffer_insert_paintable(buffer, &mut iter, gtk4::glib::object::ObjectType::as_ptr(&fit));
                 } else {
                     insert(&mut iter, img, url_end.add(1).offset_from(img) as c_int);
                 }

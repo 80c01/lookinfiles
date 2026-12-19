@@ -12,8 +12,7 @@ use crate::explorer::explorer_tree::{explorer_tree_get_selected, explorer_tree_n
                                      explorer_tree_visible_row};
 use crate::media::image_preview::image_preview_prefetch;
 use gtk4::glib::ffi as glib;
-use std::ffi::{c_char, c_int};
-use std::ptr::null;
+use std::ffi::c_int;
 
 use crate::core::file_types::FILE_KIND_IMAGE;
 
@@ -37,17 +36,16 @@ pub unsafe extern "C" fn image_prefetch_neighbours(app: *mut AppData) {
     let tree = (*app).tree;
     let sel = if tree.is_null() { std::ptr::null_mut() } else { explorer_tree_get_selected(tree) };
     let pos = if sel.is_null() { -1 } else { explorer_tree_position(tree, sel) };
-    let mut paths: Vec<*const c_char> = Vec::with_capacity(NEIGHBOUR_OFFSETS.len() + 1);
+    let mut paths: Vec<&[u8]> = Vec::with_capacity(NEIGHBOUR_OFFSETS.len());
     if pos >= 0 {
         let n = explorer_tree_n_visible(tree) as c_int;
         for offset in NEIGHBOUR_OFFSETS {
             let p = pos + offset;
             let row = if p >= 0 && p < n { explorer_tree_visible_row(tree, p as u32) } else { std::ptr::null_mut() };
             if prefetchable(row) {
-                paths.push((*row).path);
+                paths.push(crate::glib::cstr((*row).path).unwrap_or_default());
             }
         }
     }
-    paths.push(null());
-    image_preview_prefetch(app, paths.as_ptr());
+    image_preview_prefetch(app, &paths);
 }

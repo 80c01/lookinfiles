@@ -7,15 +7,15 @@
 //! again, a prefetch, image_decode_whole().
 
 use crate::support::gif_writer::{gif_begin, gif_finish, gif_frame};
-use crate::support::{borrowed, cstr, iterate, setenv, tmp_dir, Suite};
-use gtk4::gdk::ffi as gdk;
+use crate::support::{cstr, iterate, setenv, tmp_dir, Suite};
 use gtk4::gdk_pixbuf::ffi as pixbuf;
-use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::media::image_decode::*;
+use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_void};
+use std::rc::Rc;
+use std::ffi::{c_char, c_int};
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
@@ -41,49 +41,45 @@ fn fini() {
     let _ = std::fs::remove_dir_all(DIR.with_borrow(PathBuf::clone));
 }
 
-#[repr(C)]
-struct Request {
-    got: *mut ImageDecoded,
+#[derive(Default)]
+struct State {
+    got: Option<ImageDecoded>,
     answered: c_int,
     destroyed: c_int,
 }
 
+struct Request(Rc<RefCell<State>>);
+
 impl Request {
-    fn new() -> Box<Request> {
-        Box::new(Request { got: null_mut(), answered: 0, destroyed: 0 })
+    fn new() -> Request {
+        Request(Rc::new(RefCell::new(State::default())))
     }
 
-    fn got(&self) -> &ImageDecoded {
-        // SAFETY: the answer, kept until clear()
-        unsafe { &*self.got }
+    fn got(&self) -> std::cell::Ref<'_, ImageDecoded> {
+        std::cell::Ref::map(self.0.borrow(), |s| s.got.as_ref().expect("an answer"))
+    }
+
+    fn answered(&self) -> c_int {
+        self.0.borrow().answered
     }
 
     fn clear(&mut self) {
-        // SAFETY: NULL or the answer, ours
-        unsafe { image_decoded_free(self.got) };
-        self.got = null_mut();
-        self.answered = 0;
-        self.destroyed = 0;
+        *self.0.borrow_mut() = State::default();
     }
 }
 
-unsafe extern "C" fn on_ready(d: *mut ImageDecoded, data: *mut c_void) {
-    // SAFETY: the Request of the call
-    let rq = unsafe { &mut *(data as *mut Request) };
-    rq.got = d;
-    rq.answered += 1;
+/// Counts the end of a request (its callback dropped)
+struct Destroyed(Rc<RefCell<State>>);
+
+impl Drop for Destroyed {
+    fn drop(&mut self) {
+        self.0.borrow_mut().destroyed += 1;
+    }
 }
 
-unsafe extern "C" fn on_destroy(data: *mut c_void) {
-    // SAFETY: the Request of the call
-    unsafe { (*(data as *mut Request)).destroyed += 1 };
-}
-
-/// rq: written by the callbacks while the loop runs, read through the pointer
-fn wait_for(rq: *const Request) {
+fn wait_for(rq: &Request) {
     let end = Instant::now() + Duration::from_secs(20);
-    // SAFETY: a live Request; the volatile reads see the callbacks' writes (same thread)
-    let destroyed = || unsafe { std::ptr::read_volatile(std::ptr::addr_of!((*rq).destroyed)) };
+    let destroyed = || rq.0.borrow().destroyed;
     while destroyed() == 0 && Instant::now() < end {
         if !iterate(false) {
             std::thread::sleep(Duration::from_micros(500));
@@ -93,24 +89,25 @@ fn wait_for(rq: *const Request) {
 }
 
 fn size(raw: bool, zoom: f64, box_w: c_int, box_h: c_int) -> ImageDecodeSize {
-    ImageDecodeSize { render_raw: raw as glib::gboolean, zoom, box_w, box_h }
+    ImageDecodeSize { render_raw: raw, zoom, box_w, box_h }
 }
 
-fn start(path: &PathBuf, name: &str, size: &ImageDecodeSize, cancellable: *mut gio::GCancellable, rq: &mut Request) {
-    let (p, n) = (cstr(path.to_str().unwrap()), cstr(name));
-    // SAFETY: C strings, a size, NULL or a cancellable; rq outlives the request (waited for)
-    unsafe {
-        image_decode_async(p.as_ptr(), n.as_ptr(), size, cancellable, on_ready, (rq as *mut Request).cast(),
-                           Some(on_destroy))
-    };
+fn start(path: &PathBuf, name: &str, size: &ImageDecodeSize, cancellable: Option<&gtk4::gio::Cancellable>,
+         rq: &mut Request) {
+    let guard = Destroyed(rq.0.clone());
+    image_decode_async(path.to_str().unwrap().as_bytes(), name.as_bytes(), size, cancellable, move |d| {
+        let mut s = guard.0.borrow_mut();
+        s.got = Some(d);
+        s.answered += 1;
+    });
 }
 
 fn decode(path: &PathBuf, size: ImageDecodeSize, rq: &mut Request) {
     let name = path.file_name().unwrap().to_str().unwrap().to_owned();
-    start(path, &name, &size, null_mut(), rq);
-    wait_for(&*rq);
-    assert_eq!(rq.answered, 1);
-    assert!(!rq.got.is_null());
+    start(path, &name, &size, None, rq);
+    wait_for(rq);
+    assert_eq!(rq.answered(), 1);
+    assert!(rq.0.borrow().got.is_some());
 }
 
 fn write_file(name: &str, data: &[u8]) -> PathBuf {
@@ -193,12 +190,11 @@ fn tiff(orientation: u32, jpeg_len: usize) -> Vec<u8> {
 }
 
 /// The pixel at x, y of a texture: 'r', 'b' or '?'
-fn color_at(t: *mut gdk::GdkTexture, x: usize, y: usize) -> char {
-    // SAFETY: a live texture, downloaded into a buffer of its size
-    unsafe {
-        let w = gdk::gdk_texture_get_width(t) as usize;
-        let mut px = vec![0u8; w * gdk::gdk_texture_get_height(t) as usize * 4];
-        gdk::gdk_texture_download(t, px.as_mut_ptr(), w * 4);
+fn color_at(t: &gtk4::gdk::Texture, x: usize, y: usize) -> char {
+    {
+        let w = t.width() as usize;
+        let mut px = vec![0u8; w * t.height() as usize * 4];
+        t.download(&mut px, w * 4);
         let p = &px[(y * w + x) * 4..]; // BGRA
         if p[2] > 200 && p[0] < 60 {
             'r'
@@ -210,9 +206,8 @@ fn color_at(t: *mut gdk::GdkTexture, x: usize, y: usize) -> char {
     }
 }
 
-fn tex_w(t: *mut gdk::GdkTexture) -> c_int {
-    // SAFETY: a live texture
-    unsafe { gdk::gdk_texture_get_width(t) }
+fn tex_w(t: &gtk4::gdk::Texture) -> c_int {
+    t.width()
 }
 
 fn unref<T>(p: *mut T) {
@@ -220,10 +215,8 @@ fn unref<T>(p: *mut T) {
     unsafe { gobject::g_object_unref(p.cast()) }
 }
 
-fn whole(path: &PathBuf) -> *mut gdk::GdkTexture {
-    let p = cstr(path.to_str().unwrap());
-    // SAFETY: a C string
-    unsafe { image_decode_whole(p.as_ptr()) }
+fn whole(path: &PathBuf) -> Option<gtk4::gdk::Texture> {
+    image_decode_whole(path.to_str().unwrap().as_bytes())
 }
 
 fn png() {
@@ -233,15 +226,14 @@ fn png() {
     let mut rq = Request::new();
     // Smaller than the box: as it is
     decode(&path, size(false, 1.0, 800, 600), &mut rq);
-    assert!(rq.got().error_msg.is_null());
-    // SAFETY: the answer's strings
-    assert_eq!(unsafe { borrowed(rq.got().fmt_upper) }, Some("PNG"));
+    assert!(rq.got().error_msg.is_none());
+    assert_eq!(rq.got().fmt_upper.as_deref(), Some("PNG"));
     assert_eq!(rq.got().orig_w, 40);
     assert_eq!(rq.got().target_w, 40);
-    assert_eq!(rq.got().is_fitted, 0);
-    assert!(rq.got().details.is_null());
-    assert_eq!(tex_w(rq.got().texture), 40);
-    assert_eq!(color_at(rq.got().texture, 2, 2), 'r');
+    assert_eq!(rq.got().is_fitted, false);
+    assert!(rq.got().details.is_empty());
+    assert_eq!(tex_w(rq.got().texture.as_ref().unwrap()), 40);
+    assert_eq!(color_at(rq.got().texture.as_ref().unwrap(), 2, 2), 'r');
     rq.clear();
     // 400 x 200 in a box of 240 x 170: at most 200 x 50 (the box less 40
     // and 120), so a quarter: 100 x 50
@@ -249,24 +241,24 @@ fn png() {
     let big_png = saved(big_pix, "png");
     let big = write_file("big.png", &big_png);
     decode(&big, size(false, 1.0, 240, 170), &mut rq);
-    assert!(rq.got().is_fitted != 0);
+    assert!(rq.got().is_fitted);
     assert_eq!(rq.got().target_w, 100);
     assert_eq!(rq.got().target_h, 50);
     rq.clear();
     // A narrow box (100 and less) is taken as 700 wide: 40 x 20 is as it is
     decode(&path, size(false, 1.0, 60, 150), &mut rq);
-    assert_eq!(rq.got().is_fitted, 0);
+    assert_eq!(rq.got().is_fitted, false);
     rq.clear();
     unref(big_pix);
     // A small box (100 and less): fitted to 700 x 500, so 1:1 here
     decode(&path, size(false, 1.0, 100, 100), &mut rq);
-    assert_eq!(rq.got().is_fitted, 0);
+    assert_eq!(rq.got().is_fitted, false);
     rq.clear();
     // Zoomed twice: decoded whole and kept, then scaled from it
     decode(&path, size(true, 2.0, 60, 150), &mut rq);
     assert_eq!(rq.got().target_w, 80);
     assert_eq!(rq.got().target_h, 40);
-    assert_eq!(color_at(rq.got().texture, 70, 5), 'b');
+    assert_eq!(color_at(rq.got().texture.as_ref().unwrap(), 70, 5), 'b');
     rq.clear();
     decode(&path, size(true, 0.5, 60, 150), &mut rq);
     assert_eq!(rq.got().target_w, 20);
@@ -279,7 +271,7 @@ fn png() {
     let b = saved(flipped, "png");
     write_file("a.png", &b);
     decode(&path, size(false, 1.0, 800, 600), &mut rq);
-    assert_eq!(color_at(rq.got().texture, 2, 2), 'b');
+    assert_eq!(color_at(rq.got().texture.as_ref().unwrap(), 2, 2), 'b');
     rq.clear();
     unref(flipped);
     unref(pix);
@@ -299,45 +291,37 @@ fn orientation() {
     let path = write_file("o.jpg", &a);
     let mut rq = Request::new();
     decode(&path, size(false, 1.0, 800, 600), &mut rq);
-    // SAFETY: the answer's strings
-    unsafe {
-        assert_eq!(borrowed(rq.got().fmt_upper), Some("JPEG"));
-    }
+    assert_eq!(rq.got().fmt_upper.as_deref(), Some("JPEG"));
     assert_eq!(rq.got().orig_w, 20);
     assert_eq!(rq.got().orig_h, 40);
-    assert_eq!(tex_w(rq.got().texture), 20);
-    assert_eq!(color_at(rq.got().texture, 10, 3), 'r');
-    assert_eq!(color_at(rq.got().texture, 10, 36), 'b');
-    assert!(!rq.got().details.is_null());
-    // SAFETY: a NULL-terminated vector with a first string
-    assert!(unsafe { borrowed(*rq.got().details) }.unwrap().contains("Canon"));
+    assert_eq!(tex_w(rq.got().texture.as_ref().unwrap()), 20);
+    assert_eq!(color_at(rq.got().texture.as_ref().unwrap(), 10, 3), 'r');
+    assert_eq!(color_at(rq.got().texture.as_ref().unwrap(), 10, 36), 'b');
+    assert!(!rq.got().details.is_empty());
+    assert!(rq.got().details[0].contains("Canon"));
     rq.clear();
     // Fitted to the upright size: a box of 50 x 141 gives at most 700 x 21
     // (a narrow box is taken as 700 wide), so 20 x 40 times 21/40: 11 x 21
     decode(&path, size(false, 1.0, 50, 141), &mut rq);
-    assert!(rq.got().is_fitted != 0);
+    assert!(rq.got().is_fitted);
     assert_eq!(rq.got().target_w, 11);
     assert_eq!(rq.got().target_h, 21);
     rq.clear();
-    let mut w = whole(&path);
-    assert_eq!(tex_w(w), 20);
-    assert_eq!(color_at(w, 10, 3), 'r');
-    unref(w);
+    let mut w = whole(&path).expect("a texture");
+    assert_eq!(tex_w(&w), 20);
+    assert_eq!(color_at(&w, 10, 3), 'r');
 
     // A camera RAW: its embedded preview, turned upright
     let mut raw = tiff(6, jpeg.len());
     raw.extend_from_slice(&jpeg);
     let raw_path = write_file("r.cr2", &raw);
     decode(&raw_path, size(false, 1.0, 800, 600), &mut rq);
-    // SAFETY: the answer's strings
-    assert_eq!(unsafe { borrowed(rq.got().fmt_upper) }, Some("CR2 RAW (embedded preview)"));
+    assert_eq!(rq.got().fmt_upper.as_deref(), Some("CR2 RAW (embedded preview)"));
     assert_eq!(rq.got().orig_w, 20);
-    assert_eq!(color_at(rq.got().texture, 10, 3), 'r');
+    assert_eq!(color_at(rq.got().texture.as_ref().unwrap(), 10, 3), 'r');
     rq.clear();
-    w = whole(&raw_path);
-    // SAFETY: a live texture
-    assert_eq!(unsafe { gdk::gdk_texture_get_height(w) }, 40);
-    unref(w);
+    w = whole(&raw_path).expect("a texture");
+    assert_eq!(w.height(), 40);
     unref(pix);
 }
 
@@ -347,17 +331,15 @@ fn errors() {
     let path = write_file("x.avif", &avif);
     let mut rq = Request::new();
     decode(&path, size(false, 1.0, 800, 600), &mut rq);
-    // SAFETY: the answer's strings
-    assert_eq!(unsafe { borrowed(rq.got().error_msg) },
+    assert_eq!(rq.got().error_msg.as_deref(),
                Some("[ x.avif: no image loader for AVIF is installed (package libavif-gdk-pixbuf) ]"));
-    assert!(rq.got().texture.is_null());
+    assert!(rq.got().texture.is_none());
     rq.clear();
     let path = write_file("t.png", b"plain text");
     decode(&path, size(false, 1.0, 800, 600), &mut rq);
-    // SAFETY: as above
-    assert_eq!(unsafe { borrowed(rq.got().error_msg) }, Some("[ Cannot decode image: t.png ]"));
+    assert_eq!(rq.got().error_msg.as_deref(), Some("[ Cannot decode image: t.png ]"));
     rq.clear();
-    assert!(whole(&path).is_null());
+    assert!(whole(&path).is_none());
 }
 
 fn requests() {
@@ -371,40 +353,30 @@ fn requests() {
     let path = write_file("a.gif", &gif_finish(gif));
     let sz = size(false, 1.0, 800, 600);
     let (mut first, mut second, mut cancelled) = (Request::new(), Request::new(), Request::new());
-    // SAFETY: a new cancellable, released below
-    let cancellable = unsafe {
-        let c = gio::g_cancellable_new();
-        gio::g_cancellable_cancel(c);
-        c
-    };
-    start(&path, "a.gif", &sz, null_mut(), &mut first);
-    start(&path, "a.gif", &sz, cancellable, &mut cancelled);
-    start(&path, "a.gif", &sz, null_mut(), &mut second);
-    wait_for(&*first);
-    wait_for(&*second);
-    wait_for(&*cancelled);
-    assert_eq!(cancelled.answered, 0);
-    assert!(first.got().animation.is_null());
-    assert!(!second.got().animation.is_null());
-    // SAFETY: the answer's strings
-    assert_eq!(unsafe { borrowed(first.got().fmt_upper) }, Some("GIF"));
+    let cancellable = gtk4::gio::Cancellable::new();
+    cancellable.cancel();
+    start(&path, "a.gif", &sz, None, &mut first);
+    start(&path, "a.gif", &sz, Some(&cancellable), &mut cancelled);
+    start(&path, "a.gif", &sz, None, &mut second);
+    wait_for(&first);
+    wait_for(&second);
+    wait_for(&cancelled);
+    assert_eq!(cancelled.answered(), 0);
+    assert!(first.got().animation.is_none());
+    assert!(second.got().animation.is_some());
+    assert_eq!(first.got().fmt_upper.as_deref(), Some("GIF"));
     first.clear();
     second.clear();
     cancelled.clear();
-    unref(cancellable);
 
     // A prefetch, then the same image asked for
     let pix = halves(30, 10);
     let a = saved(pix, "png");
     let png = write_file("b.png", &a);
-    let png_c = cstr(png.to_str().unwrap());
-    let paths = [png_c.as_ptr(), null()];
-    // SAFETY: a NULL-terminated array of C strings, a size
-    unsafe { image_decode_prefetch(paths.as_ptr(), &sz) };
+    image_decode_prefetch(&[png.to_str().unwrap().as_bytes()], &sz);
     decode(&png, size(false, 1.0, 800, 600), &mut first);
     assert_eq!(first.got().target_w, 30);
     first.clear();
-    // SAFETY: NULL, a size
-    unsafe { image_decode_prefetch(null(), &sz) };
+    image_decode_prefetch(&[], &sz);
     unref(pix);
 }

@@ -2,30 +2,23 @@
 //! media/animation.rs): the frames are decoded and scaled in a worker
 //! thread (animation_frames_load()), then played by a GdkPaintable on a
 //! timer while it exists; it stops when it is released.
+#![forbid(unsafe_code)]
 
-use crate::glib::return_if_fail_warning;
 use crate::gtk_glue::adopt;
 use crate::media::gif_decoder::GifDecoder;
-use crate::media::image_utils::texture_new_for_pixbuf;
+use crate::media::image_utils::{pixbuf_from_rgba, texture_new_for_pixbuf};
 use crate::media::webp_decoder::WebpDecoder;
 use gtk4::gdk;
-use gtk4::gdk::ffi as gdkffi;
-use gtk4::gdk_pixbuf::ffi as pixbuf;
-use gtk4::gio::ffi as gio;
+use gtk4::gdk_pixbuf::InterpType;
+use gtk4::gio;
 use gtk4::glib;
-use gtk4::glib::ffi as gl;
-use gtk4::glib::gobject_ffi as gobject;
 use gtk4::glib::subclass::prelude::*;
-use gtk4::glib::translate::{FromGlibPtrFull, IntoGlibPtr};
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_uint};
-use std::ptr::null_mut;
+use std::ffi::{c_int, c_uint};
 use std::sync::Mutex;
 use std::time::Duration;
-
-const FALSE: gl::gboolean = 0;
 
 // Largest file read, memory budget of the frames of an animation and of all
 const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
@@ -64,14 +57,6 @@ impl Drop for AnimationFrames {
     }
 }
 
-/// # Safety
-/// NULL or frames of animation_frames_load(), not used after.
-pub unsafe extern "C" fn animation_frames_free(frames: *mut AnimationFrames) {
-    if !frames.is_null() {
-        drop(Box::from_raw(frames));
-    }
-}
-
 /// A GIF or a WebP decoder: one of them is set
 struct Source {
     gif: Option<GifDecoder>,
@@ -79,18 +64,11 @@ struct Source {
 }
 
 impl Source {
-    unsafe fn open(path: *const c_char) -> Option<Source> {
-        let mapped = gl::g_mapped_file_new(path, FALSE, null_mut());
-        if mapped.is_null() {
+    fn open(path: &[u8]) -> Option<Source> {
+        let data = crate::glib::map_file(&crate::glib::cstring(path)).ok()?;
+        if data.len() > MAX_FILE_BYTES {
             return None;
         }
-        if gl::g_mapped_file_get_length(mapped) > MAX_FILE_BYTES {
-            gl::g_mapped_file_unref(mapped);
-            return None;
-        }
-        let bytes = gl::g_mapped_file_get_bytes(mapped);
-        gl::g_mapped_file_unref(mapped);
-        let data: glib::Bytes = gtk4::glib::translate::from_glib_full(bytes);
         let webp = WebpDecoder::new(&data);
         let gif = if webp.is_none() { GifDecoder::new(&data).ok() } else { None };
         if webp.is_none() && gif.is_none() {
@@ -100,69 +78,57 @@ impl Source {
         }
     }
 
-    unsafe fn frame_count(&self) -> c_uint {
+    fn frame_count(&self) -> c_uint {
         match &self.gif {
             Some(gif) => gif.frame_count(),
             None => self.webp.as_ref().map_or(0, WebpDecoder::frame_count),
         }
     }
 
-    unsafe fn play_count(&self) -> c_uint {
+    fn play_count(&self) -> c_uint {
         match &self.gif {
             Some(gif) => gif.play_count(),
             None => self.webp.as_ref().map_or(0, WebpDecoder::play_count),
         }
     }
 
-    unsafe fn next_frame(&mut self, delay: &mut c_uint) -> bool {
+    /// The next frame on the canvas: its delay
+    fn next_frame(&mut self) -> Option<c_uint> {
         match &mut self.gif {
-            Some(gif) => gif.next_frame().map(|d| *delay = d).is_some(),
-            None => self.webp.as_mut().and_then(WebpDecoder::next_frame).map(|d| *delay = d).is_some(),
+            Some(gif) => gif.next_frame(),
+            None => self.webp.as_mut().and_then(WebpDecoder::next_frame),
         }
     }
 
     /// Texture of the decoder's canvas scaled to width x height
-    unsafe fn canvas_texture(&self, width: c_int, height: c_int) -> *mut gdkffi::GdkTexture {
-        let (w, h, pixels) = match &self.gif {
-            Some(gif) => (gif.width(), gif.height(), gif.canvas().as_ptr()),
-            None => match &self.webp {
-                Some(webp) => (webp.width(), webp.height(), webp.canvas().as_ptr()),
-                None => return null_mut(),
-            },
+    fn canvas_texture(&self, width: c_int, height: c_int) -> Option<gdk::Texture> {
+        let (w, h, pixels) = match (&self.gif, &self.webp) {
+            (Some(gif), _) => (gif.width(), gif.height(), gif.canvas()),
+            (None, Some(webp)) => (webp.width(), webp.height(), webp.canvas()),
+            (None, None) => return None,
         };
-        let canvas =
-            pixbuf::gdk_pixbuf_new_from_data(pixels, pixbuf::GDK_COLORSPACE_RGB, 1, 8, w, h, w * 4, None, null_mut());
-        // Both calls copy the pixels: the canvas changes with the next frame
+        // A copy of the pixels: the canvas changes with the next frame
+        let canvas = pixbuf_from_rgba(pixels, w, h);
         let frame = if w == width && h == height {
-            pixbuf::gdk_pixbuf_copy(canvas)
+            canvas
         } else {
-            pixbuf::gdk_pixbuf_scale_simple(canvas, width, height, pixbuf::GDK_INTERP_BILINEAR)
+            canvas.scale_simple(width, height, InterpType::Bilinear)?
         };
-        gobject::g_object_unref(canvas.cast());
-        if frame.is_null() {
-            return null_mut();
-        }
-        let texture = texture_new_for_pixbuf(frame);
-        gobject::g_object_unref(frame.cast());
-        texture
+        Some(texture_new_for_pixbuf(&frame))
     }
 }
 
 /// Frames of the GIF or WebP file at path, shown at width x height pixels.
-/// NULL if the file is not animated (one image or less) or cannot be read.
+/// None if the file is not animated (one image or less) or cannot be read.
 /// A long animation is decoded smaller, and drawn scaled up, to stay in a
-/// memory budget shared by all of them; NULL when that would be too small to
+/// memory budget shared by all of them; None when that would be too small to
 /// be of use, or when cancelled. Blocking: worker thread only.
-///
-/// # Safety
-/// A C string; NULL or a cancellable.
-pub unsafe extern "C" fn animation_frames_load(path: *const c_char, width: c_int, height: c_int,
-                                               cancellable: *mut gio::GCancellable)
-                                               -> *mut AnimationFrames {
-    let Some(mut src) = Source::open(path) else { return null_mut() };
+pub fn animation_frames_load(path: &[u8], width: c_int, height: c_int, cancellable: Option<&gio::Cancellable>)
+                             -> Option<Box<AnimationFrames>> {
+    let mut src = Source::open(path)?;
     let count = src.frame_count();
     if count < 2 {
-        return null_mut();
+        return None;
     }
     let width = width.max(1);
     let height = height.max(1);
@@ -171,28 +137,25 @@ pub unsafe extern "C" fn animation_frames_load(path: *const c_char, width: c_int
     let scale = 1.0f64.min((given as f64 / need).sqrt());
     if scale < MIN_FRAME_SCALE {
         budget_release(given);
-        return null_mut();
+        return None;
     }
     let frame_w = 1.max((width as f64 * scale) as c_int);
     let frame_h = 1.max((height as f64 * scale) as c_int);
 
     let mut frames = Box::new(AnimationFrames { textures: Vec::new(), delays: Vec::new(),
                                                 play_count: src.play_count(), width, height, reserved: given });
-    let cancelled = || gio::g_cancellable_is_cancelled(cancellable) != FALSE;
-    let mut delay: c_uint = 0;
-    while (frames.textures.len() as c_uint) < count && !cancelled() && src.next_frame(&mut delay) {
-        let texture = src.canvas_texture(frame_w, frame_h);
-        if texture.is_null() {
-            break;
-        }
-        frames.textures.push(gdk::Texture::from_glib_full(texture));
+    let cancelled = || cancellable.is_some_and(|c| c.is_cancelled());
+    while (frames.textures.len() as c_uint) < count && !cancelled() {
+        let Some(delay) = src.next_frame() else { break };
+        let Some(texture) = src.canvas_texture(frame_w, frame_h) else { break };
+        frames.textures.push(texture);
         frames.delays.push(delay);
     }
     drop(src);
     if frames.textures.len() < 2 || cancelled() {
-        return null_mut(); // frames dropped: the budget given back
+        return None; // frames dropped: the budget given back
     }
-    Box::into_raw(frames)
+    Some(frames)
 }
 
 mod imp {
@@ -244,12 +207,6 @@ glib::wrapper! {
     pub struct LookinAnimation(ObjectSubclass<imp::LookinAnimation>) @implements gdk::Paintable;
 }
 
-/// The GType of LookinAnimation (G_DECLARE_FINAL_TYPE)
-pub extern "C" fn lookin_animation_get_type() -> glib::ffi::GType {
-    use glib::translate::IntoGlib;
-    LookinAnimation::static_type().into_glib()
-}
-
 fn schedule(anim: &LookinAnimation) {
     let imp = anim.imp();
     let delay = imp.frames.borrow().as_ref().map_or(0, |f| f.delays[imp.current.get()]);
@@ -283,17 +240,10 @@ fn on_tick(anim: &LookinAnimation) {
 }
 
 /// Paintable playing frames (takes ownership of them); main thread
-///
-/// # Safety
-/// NULL or frames of animation_frames_load().
-pub unsafe extern "C" fn lookin_animation_new(frames: *mut AnimationFrames) -> *mut gdkffi::GdkPaintable {
-    if frames.is_null() || (*frames).textures.is_empty() {
-        return_if_fail_warning(c"lookin_animation_new", c"frames != NULL && frames->textures->len > 0");
-        return null_mut();
-    }
+pub fn lookin_animation_new(frames: Box<AnimationFrames>) -> gdk::Paintable {
     adopt();
     let anim: LookinAnimation = glib::Object::new();
-    anim.imp().frames.replace(Some(Box::from_raw(frames)));
+    anim.imp().frames.replace(Some(frames));
     schedule(&anim);
-    anim.upcast::<gdk::Paintable>().into_glib_ptr()
+    anim.upcast()
 }

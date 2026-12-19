@@ -11,7 +11,7 @@ use crate::editor::editor::editor_open_file;
 use crate::editor::editor_modes::editor_modes_update_status;
 use crate::explorer::tree_nav::tree_nav_selected;
 use crate::gettext::{tr, tr_static};
-use crate::media::image_utils::pixbuf_from_file;
+use crate::media::image_utils::image_from_file;
 use crate::theme::fonts::{fonts_family, fonts_mark_base, fonts_size, fonts_valid_family};
 use crate::theme::icon_sets::icon_sets_use;
 use crate::theme::image_theme::{image_theme_derive, ImageTheme};
@@ -877,10 +877,8 @@ unsafe fn prompt_image(app: *mut AppData) -> Option<(*mut c_char, *mut c_char)> 
 
 /// Colours of an image file (scaled down: the main colours are enough)
 unsafe fn derive_from_file(path: *const c_char) -> Option<ImageTheme> {
-    let pix = pixbuf_from_file(path, 512);
-    if pix.is_null() {
-        return None;
-    }
+    let Some(pix_ref) = image_from_file(CStr::from_ptr(path).to_bytes(), 512) else { return None };
+    let pix = gtk4::glib::object::ObjectType::as_ptr(&pix_ref);
     let theme = if pixbuf::gdk_pixbuf_get_bits_per_sample(pix) == 8 {
         let pixels = pixbuf::gdk_pixbuf_read_pixels(pix);
         let pixels = std::slice::from_raw_parts(pixels, pixbuf::gdk_pixbuf_get_byte_length(pix));
@@ -889,7 +887,7 @@ unsafe fn derive_from_file(path: *const c_char) -> Option<ImageTheme> {
     } else {
         None
     };
-    gobject::g_object_unref(pix.cast());
+    drop(pix_ref);
     theme
 }
 

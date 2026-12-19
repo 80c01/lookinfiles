@@ -1,252 +1,163 @@
 //! Image helpers shared by the previews and rich renderers (see
 //! media/image_utils.rs). No AppData.
+#![forbid(unsafe_code)]
 
-use crate::glib::return_if_fail_warning;
+use crate::glib::{cstring, map_file, path_from_bytes};
 use crate::gtk_glue::adopt;
 use crate::media::webp_decoder::{webp_is_webp, WebpDecoder};
 use gtk4::gdk;
-use gtk4::gdk::ffi as gdkffi;
-use gtk4::gdk_pixbuf::ffi as pixbuf;
+use gtk4::gdk_pixbuf::{Colorspace, InterpType, Pixbuf, PixbufLoader};
 use gtk4::glib;
-use gtk4::glib::ffi as gl;
-use gtk4::glib::gobject_ffi as gobject;
 use gtk4::glib::subclass::prelude::*;
-use gtk4::glib::translate::{FromGlibPtrFull, FromGlibPtrNone, IntoGlibPtr, ToGlibPtr};
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_void};
-use std::ptr::null_mut;
-use std::sync::atomic::{AtomicPtr, Ordering};
-
-type GdkPixbuf = pixbuf::GdkPixbuf;
-type Gboolean = gl::gboolean;
-const FALSE: Gboolean = 0;
+use std::ffi::c_int;
+use std::io::Read;
+use std::sync::Mutex;
 
 /// Images shown with fit_image_new() are decoded at most this wide (memory
 /// bound), then drawn at the width of the view (FIT_IMAGE_MAX_WIDTH)
 pub const FIT_IMAGE_MAX_WIDTH: c_int = 2560;
 
-unsafe fn is_pixbuf(p: *mut GdkPixbuf) -> bool {
-    !p.is_null() && gobject::g_type_check_instance_is_a(p.cast(), pixbuf::gdk_pixbuf_get_type()) != FALSE
-}
-
 /// Texture with the pixels of a pixbuf (replaces gdk_texture_new_for_pixbuf(),
 /// deprecated in GTK 4.20). Safe to call from a worker thread.
-///
-/// # Safety
-/// A pixbuf.
-pub unsafe extern "C" fn texture_new_for_pixbuf(pixbuf: *mut GdkPixbuf) -> *mut gdkffi::GdkTexture {
-    if !is_pixbuf(pixbuf) {
-        return_if_fail_warning(c"texture_new_for_pixbuf", c"GDK_IS_PIXBUF(pixbuf)");
-        return null_mut();
-    }
+pub fn texture_new_for_pixbuf(pixbuf: &Pixbuf) -> gdk::Texture {
     // GdkPixbuf stores 8-bit RGB or RGBA (not premultiplied) rows
-    let format = if pixbuf::gdk_pixbuf_get_has_alpha(pixbuf) != FALSE {
-        gdkffi::GDK_MEMORY_R8G8B8A8
-    } else {
-        gdkffi::GDK_MEMORY_R8G8B8
-    };
-    let bytes = pixbuf::gdk_pixbuf_read_pixel_bytes(pixbuf);
-    let texture = gdkffi::gdk_memory_texture_new(pixbuf::gdk_pixbuf_get_width(pixbuf),
-                                                 pixbuf::gdk_pixbuf_get_height(pixbuf), format, bytes,
-                                                 pixbuf::gdk_pixbuf_get_rowstride(pixbuf) as usize);
-    gl::g_bytes_unref(bytes);
-    texture.cast()
+    let format = if pixbuf.has_alpha() { gdk::MemoryFormat::R8g8b8a8 } else { gdk::MemoryFormat::R8g8b8 };
+    gdk::MemoryTexture::new(pixbuf.width(), pixbuf.height(), format, &pixbuf.read_pixel_bytes(),
+                            pixbuf.rowstride() as usize)
+    .upcast()
+}
+
+/// A pixbuf with a copy of RGBA pixels (w x h, rows of w * 4 bytes)
+pub fn pixbuf_from_rgba(pixels: &[u8], w: c_int, h: c_int) -> Pixbuf {
+    Pixbuf::from_bytes(&glib::Bytes::from(pixels), Colorspace::Rgb, true, 8, w, h, w * 4)
 }
 
 /// Decode an encoded image (PNG, JPEG...) scaled down to max_width pixels
-/// (0: full size); NULL if it cannot be decoded
-///
-/// # Safety
-/// NULL or len bytes.
-pub unsafe extern "C" fn pixbuf_from_bytes(data: *const u8, len: usize, max_width: c_int) -> *mut GdkPixbuf {
-    if data.is_null() || len == 0 {
-        return null_mut();
+/// (0: full size); None if it cannot be decoded
+pub fn pixbuf_from_bytes(data: &[u8], max_width: c_int) -> Option<Pixbuf> {
+    if data.is_empty() {
+        return None;
     }
-    let loader = pixbuf::gdk_pixbuf_loader_new();
-    let mut pix = null_mut();
-    if pixbuf::gdk_pixbuf_loader_write(loader, data, len, null_mut()) != FALSE
-        && pixbuf::gdk_pixbuf_loader_close(loader, null_mut()) != FALSE
-    {
-        let orig = pixbuf::gdk_pixbuf_loader_get_pixbuf(loader);
-        if !orig.is_null() {
-            let w = pixbuf::gdk_pixbuf_get_width(orig);
-            let h = pixbuf::gdk_pixbuf_get_height(orig);
-            if max_width > 0 && w > max_width {
-                let new_h = 1.max((h as f64 * max_width as f64 / w as f64) as c_int);
-                pix = pixbuf::gdk_pixbuf_scale_simple(orig, max_width, new_h, pixbuf::GDK_INTERP_BILINEAR);
-            } else {
-                pix = gobject::g_object_ref(orig.cast()).cast();
-            }
-        }
+    let loader = PixbufLoader::new();
+    if loader.write(data).is_err() {
+        let _ = loader.close();
+        return None;
+    }
+    if loader.close().is_err() {
+        return None;
+    }
+    let orig = loader.pixbuf()?;
+    let (w, h) = (orig.width(), orig.height());
+    if max_width > 0 && w > max_width {
+        let new_h = 1.max((h as f64 * max_width as f64 / w as f64) as c_int);
+        orig.scale_simple(max_width, new_h, InterpType::Bilinear)
     } else {
-        pixbuf::gdk_pixbuf_loader_close(loader, null_mut());
+        Some(orig)
     }
-    gobject::g_object_unref(loader.cast());
-    pix
 }
 
-/// Image of a "data:image/...;base64," URI (pixbuf_from_bytes()); NULL if
-/// the URI is not a base64 image
-///
-/// # Safety
-/// NULL or a C string.
-pub unsafe extern "C" fn pixbuf_from_data_uri(uri: *const c_char, max_width: c_int) -> *mut GdkPixbuf {
-    if uri.is_null() || gl::g_str_has_prefix(uri, c"data:image/".as_ptr()) == FALSE {
-        return null_mut();
+/// Image of a "data:image/...;base64," URI (pixbuf_from_bytes()); None if
+/// the URI is not a base64 image (uri cut at a NUL)
+pub fn image_from_data_uri(uri: &[u8], max_width: c_int) -> Option<Pixbuf> {
+    let uri = crate::glib::until_nul(uri);
+    if !uri.starts_with(b"data:image/") {
+        return None;
     }
-    let comma = libc::strchr(uri, b',' as c_int);
-    if comma.is_null() || gl::g_strstr_len(uri, comma.offset_from(uri), c";base64".as_ptr()).is_null() {
-        return null_mut();
-    }
-    let mut len = 0usize;
-    let decoded = gl::g_base64_decode(comma.add(1), &mut len);
-    let pix = pixbuf_from_bytes(decoded, len, max_width);
-    gl::g_free(decoded.cast());
-    pix
+    let comma = uri.iter().position(|&c| c == b',')?;
+    uri[..comma].windows(7).position(|w| w == b";base64")?;
+    let decoded = glib::base64_decode(&String::from_utf8_lossy(&uri[comma + 1..]));
+    pixbuf_from_bytes(&decoded, max_width)
 }
 
-/// pixbuf_from_data_uri() of uri (cut at a NUL), for safe callers
-pub fn image_from_data_uri(uri: &[u8], max_width: c_int) -> Option<gtk4::gdk_pixbuf::Pixbuf> {
-    let c = crate::glib::cstring(uri);
-    // SAFETY: a C string; the result is a new reference or NULL
-    unsafe { Option::from_glib_full(pixbuf_from_data_uri(c.as_ptr(), max_width)) }
+/// What image_local_file() asks (None: the plain test); set once at start
+pub type ImageFileFunc = fn(&[u8]) -> Option<Vec<u8>>;
+
+static IMAGE_FILE_FUNC: Mutex<Option<ImageFileFunc>> = Mutex::new(None);
+
+pub fn image_file_set_func(func: Option<ImageFileFunc>) {
+    *IMAGE_FILE_FUNC.lock().unwrap_or_else(|e| e.into_inner()) = func;
 }
 
-/// image_file_local() of path (cut at a NUL), for safe callers
+/// The local file to decode for the picture file a document names at path
+/// (cut at a NUL), None when there is none: path itself when it is a
+/// regular file, unless a function was set (a copy of a remote machine's
+/// file)
 pub fn image_local_file(path: &[u8]) -> Option<Vec<u8>> {
-    let c = crate::glib::cstring(path);
-    // SAFETY: a C string; the result is a new string or NULL
-    unsafe { crate::glib::take(image_file_local(c.as_ptr())) }
-}
-
-/// pixbuf_from_file() of path (cut at a NUL), for safe callers
-pub fn image_from_file(path: &[u8], max_width: c_int) -> Option<gtk4::gdk_pixbuf::Pixbuf> {
-    let c = crate::glib::cstring(path);
-    // SAFETY: a C string; the result is a new reference or NULL
-    unsafe { Option::from_glib_full(pixbuf_from_file(c.as_ptr(), max_width)) }
-}
-
-/// What image_file_local() asks (NULL: the plain test); set once at start
-pub type ImageFileFunc = Option<unsafe extern "C" fn(*const c_char) -> *mut c_char>;
-
-static IMAGE_FILE_FUNC: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
-
-/// # Safety
-/// NULL or a function taking a C string and returning a new one or NULL.
-pub unsafe extern "C" fn image_file_set_func(func: ImageFileFunc) {
-    IMAGE_FILE_FUNC.store(func.map_or(null_mut(), |f| f as *mut c_void), Ordering::Relaxed);
-}
-
-/// The local file to decode for the picture file a document names at path,
-/// NULL when there is none: path itself when it is a regular file, unless a
-/// function was set (a copy of a remote machine's file). Caller frees.
-///
-/// # Safety
-/// NULL or a C string.
-pub unsafe extern "C" fn image_file_local(path: *const c_char) -> *mut c_char {
-    if path.is_null() {
-        return null_mut();
-    }
-    let func = IMAGE_FILE_FUNC.load(Ordering::Relaxed);
-    if !func.is_null() {
-        let f: unsafe extern "C" fn(*const c_char) -> *mut c_char = std::mem::transmute(func);
+    let path = crate::glib::until_nul(path);
+    let func = *IMAGE_FILE_FUNC.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(f) = func {
         return f(path);
     }
-    if gl::g_file_test(path, gl::G_FILE_TEST_IS_REGULAR) != FALSE {
-        gl::g_strdup(path)
-    } else {
-        null_mut()
-    }
+    std::fs::metadata(path_from_bytes(path)).is_ok_and(|m| m.is_file()).then(|| path.to_vec())
 }
 
 /// First frame of a WebP file, decoded by libwebp
-unsafe fn webp_still(path: *const c_char, max_width: c_int) -> *mut GdkPixbuf {
-    let mapped = gl::g_mapped_file_new(path, FALSE, null_mut());
-    if mapped.is_null() {
-        return null_mut();
+fn webp_still(path: &[u8], max_width: c_int) -> Option<Pixbuf> {
+    let data = map_file(&cstring(path)).ok()?;
+    let mut webp = WebpDecoder::new(&data)?;
+    webp.next_frame()?;
+    let (w, h) = (webp.width(), webp.height());
+    let canvas = pixbuf_from_rgba(webp.canvas(), w, h);
+    if max_width > 0 && w > max_width {
+        let scaled_h = 1.max((h as f64 * max_width as f64 / w as f64 + 0.5) as c_int);
+        canvas.scale_simple(max_width, scaled_h, InterpType::Bilinear)
+    } else {
+        Some(canvas)
     }
-    let bytes = gl::g_mapped_file_get_bytes(mapped);
-    gl::g_mapped_file_unref(mapped);
-    let data: gtk4::glib::Bytes = gtk4::glib::translate::from_glib_full(bytes);
-    let mut webp = WebpDecoder::new(&data);
-    let mut pix = null_mut();
-    if let Some(webp) = webp.as_mut().and_then(|w| w.next_frame().map(|_| w)) {
-        let w = webp.width();
-        let h = webp.height();
-        let canvas = pixbuf::gdk_pixbuf_new_from_data(webp.canvas().as_ptr(), pixbuf::GDK_COLORSPACE_RGB,
-                                                      1, 8, w, h, w * 4, None, null_mut());
-        if max_width > 0 && w > max_width {
-            let scaled_h = 1.max((h as f64 * max_width as f64 / w as f64 + 0.5) as c_int);
-            pix = pixbuf::gdk_pixbuf_scale_simple(canvas, max_width, scaled_h, pixbuf::GDK_INTERP_BILINEAR);
-        } else {
-            pix = pixbuf::gdk_pixbuf_copy(canvas);
-        }
-        gobject::g_object_unref(canvas.cast());
-    }
-    drop(webp);
-    pix
 }
 
-/// TRUE when a file starting with head is of a format that may be animated
+/// True when a file starting with head is of a format that may be animated
 /// (GIF, WebP)
-///
-/// # Safety
-/// len bytes at head.
-pub unsafe extern "C" fn file_may_be_animated(head: *const u8, len: usize) -> Gboolean {
-    let head = if head.is_null() || len == 0 { &[][..] } else { std::slice::from_raw_parts(head, len) };
+pub fn file_may_be_animated(head: &[u8]) -> bool {
     let gif = head.len() >= 6 && &head[..4] == b"GIF8";
-    (gif || webp_is_webp(head)) as Gboolean
+    gif || webp_is_webp(head)
 }
 
-fn animated_file_quark() -> gl::GQuark {
-    // SAFETY: a static string
-    unsafe { gl::g_quark_from_static_string(c"lookin-animated-file".as_ptr()) }
+/// The pixbuf option naming the file it comes from (escaped: options are
+/// UTF-8)
+const ANIMATED_FILE_OPTION: &str = "x-lookin-animated-file";
+
+/// The file a pixbuf of image_from_file() comes from when its format may be
+/// animated (GIF, WebP), else None
+pub fn pixbuf_animated_file(pix: &Pixbuf) -> Option<Vec<u8>> {
+    let escaped = pix.option(ANIMATED_FILE_OPTION)?;
+    glib::Uri::unescape_bytes(&escaped, None).ok().map(|b| b.to_vec())
 }
 
-/// The file a pixbuf of pixbuf_from_file() comes from when its format may
-/// be animated (GIF, WebP), else NULL
-///
-/// # Safety
-/// A pixbuf.
-pub unsafe extern "C" fn pixbuf_animated_file(pix: *mut GdkPixbuf) -> *const c_char {
-    gobject::g_object_get_qdata(pix.cast(), animated_file_quark()) as *const c_char
-}
-
-/// Image file scaled down to max_width pixels (0: full size), never scaled
-/// up; NULL if it cannot be read
-///
-/// # Safety
-/// NULL or a C string.
-pub unsafe extern "C" fn pixbuf_from_file(path: *const c_char, max_width: c_int) -> *mut GdkPixbuf {
-    let (mut w, mut h): (c_int, c_int) = (0, 0);
-    if path.is_null() {
-        return null_mut();
-    }
+/// Image file (path cut at a NUL) scaled down to max_width pixels (0: full
+/// size), never scaled up; None if it cannot be read
+pub fn image_from_file(path: &[u8], max_width: c_int) -> Option<Pixbuf> {
+    let path = crate::glib::until_nul(path);
+    let file = path_from_bytes(path);
     let mut head = [0u8; 12];
     let mut len = 0usize;
-    let f = libc::fopen(path, c"rb".as_ptr());
-    if !f.is_null() {
-        len = libc::fread(head.as_mut_ptr().cast(), 1, head.len(), f);
-        libc::fclose(f);
-    }
-    let pix = if pixbuf::gdk_pixbuf_get_file_info(path, &mut w, &mut h).is_null() || w <= 0 {
-        if webp_is_webp(&head[..len]) {
-            webp_still(path, max_width)
-        } else {
-            null_mut()
+    if let Ok(mut f) = std::fs::File::open(&file) {
+        // (fread(): as many bytes as there are, up to 12)
+        while len < head.len() {
+            match f.read(&mut head[len..]) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => len += n,
+            }
         }
-    } else if max_width > 0 && w > max_width {
-        pixbuf::gdk_pixbuf_new_from_file_at_scale(path, max_width, -1, 1, null_mut())
-    } else {
-        pixbuf::gdk_pixbuf_new_from_file(path, null_mut())
-    };
-    if !pix.is_null() && file_may_be_animated(head.as_ptr(), len) != FALSE {
-        gobject::g_object_set_qdata_full(pix.cast(), animated_file_quark(), gl::g_strdup(path).cast(),
-                                         Some(gl::g_free));
     }
-    pix
+    let pix = match Pixbuf::file_info(&file) {
+        Some((_, w, _)) if w > 0 => {
+            if max_width > 0 && w > max_width {
+                Pixbuf::from_file_at_scale(&file, max_width, -1, true).ok()
+            } else {
+                Pixbuf::from_file(&file).ok()
+            }
+        }
+        _ if webp_is_webp(&head[..len]) => webp_still(path, max_width),
+        _ => None,
+    }?;
+    if file_may_be_animated(&head[..len]) {
+        pix.set_option(ANIMATED_FILE_OPTION, &glib::Uri::escape_bytes(path, None));
+    }
+    Some(pix)
 }
 
 // Paintable showing a texture at its natural size, scaled down to the width
@@ -316,11 +227,8 @@ mod imp {
             let Some(texture) = self.texture.borrow().clone() else { return };
             let bounds = gtk4::graphene::Rect::new(0.0, 0.0, width as f32, height as f32);
             // Trilinear: smooth when a large screenshot is shrunk
-            // SAFETY: a GtkSnapshot, a live texture, a rect
-            unsafe {
-                gtk4::ffi::gtk_snapshot_append_scaled_texture(snapshot.as_ptr().cast(), texture.to_glib_none().0,
-                                                              gtk4::gsk::ffi::GSK_SCALING_FILTER_TRILINEAR,
-                                                              bounds.to_glib_none().0);
+            if let Some(snapshot) = snapshot.downcast_ref::<gtk4::Snapshot>() {
+                snapshot.append_scaled_texture(&texture, gtk4::gsk::ScalingFilter::Trilinear, &bounds);
             }
         }
 
@@ -354,44 +262,26 @@ glib::wrapper! {
     pub struct LookinFitImage(ObjectSubclass<imp::LookinFitImage>) @implements gdk::Paintable;
 }
 
-/// The GType of LookinFitImage (G_DECLARE_FINAL_TYPE)
-pub extern "C" fn lookin_fit_image_get_type() -> glib::ffi::GType {
-    use glib::translate::IntoGlib;
-    LookinFitImage::static_type().into_glib()
-}
-
-unsafe fn fit_of(fit: *mut c_void) -> LookinFitImage {
-    glib::Object::from_glib_none(fit.cast::<gobject::GObject>()).unsafe_cast()
-}
-
 /// An animation will come (called before the image is put in a text: GTK
 /// then follows its changes)
-///
-/// # Safety
-/// A LookinFitImage.
-pub unsafe extern "C" fn fit_image_expect_animation(fit: *mut c_void) {
-    fit_of(fit).imp().animated.set(true);
+pub fn fit_image_expect_animation(fit: &LookinFitImage) {
+    fit.imp().animated.set(true);
 }
 
 /// Here is the animation: drawn in place of the texture
-///
-/// # Safety
-/// A LookinFitImage and a paintable.
-pub unsafe extern "C" fn fit_image_set_animation(fit: *mut c_void, animation: *mut gdkffi::GdkPaintable) {
-    let fit = fit_of(fit);
+pub fn fit_image_set_animation(fit: &LookinFitImage, animation: &gdk::Paintable) {
     let imp = fit.imp();
     if imp.animation.borrow().is_some() {
-        return_if_fail_warning(c"fit_image_set_animation", c"fit->animation == NULL");
+        crate::glib::return_if_fail_warning(c"fit_image_set_animation", c"fit->animation == NULL");
         return;
     }
-    let animation: gdk::Paintable = glib::translate::from_glib_none(animation);
     let weak = fit.downgrade();
     let id = animation.connect_invalidate_contents(move |_| {
         if let Some(fit) = weak.upgrade() {
             fit.invalidate_contents();
         }
     });
-    imp.animation.replace(Some(animation));
+    imp.animation.replace(Some(animation.clone()));
     imp.animation_handler.replace(Some(id));
     imp.animated.set(true);
     fit.invalidate_contents();
@@ -408,28 +298,18 @@ fn fit_image_resize(fit: &LookinFitImage) {
 }
 
 /// Paintable for a text view: the texture at its natural size, scaled down
-/// to fit the width of view (NULL view: natural size), following resizes
-/// like CSS "max-width: 100%". Main thread.
-///
-/// # Safety
-/// A texture; NULL or a text view.
-pub unsafe extern "C" fn fit_image_new(texture: *mut gdkffi::GdkTexture, view: *mut gtk4::ffi::GtkTextView)
-                                       -> *mut gdkffi::GdkPaintable {
-    if texture.is_null() || gobject::g_type_check_instance_is_a(texture.cast(), gdkffi::gdk_texture_get_type()) == FALSE
-    {
-        return_if_fail_warning(c"fit_image_new", c"GDK_IS_TEXTURE(texture)");
-        return null_mut();
-    }
+/// to fit the width of view (None: natural size), following resizes like
+/// CSS "max-width: 100%". Main thread.
+pub fn fit_image_new(texture: &gdk::Texture, view: Option<&gtk4::TextView>) -> LookinFitImage {
     adopt();
     let fit: LookinFitImage = glib::Object::new();
     let imp = fit.imp();
-    imp.texture.replace(Some(glib::translate::from_glib_none(texture)));
-    let view: Option<gtk4::TextView> = glib::translate::from_glib_none(view);
-    if let Some(view) = view.as_ref() {
+    imp.texture.replace(Some(texture.clone()));
+    if let Some(view) = view {
         imp.view.set(Some(view));
     }
     imp.width.set(imp.fit_width());
-    if let Some(hadj) = view.as_ref().and_then(|v| v.hadjustment()) {
+    if let Some(hadj) = view.and_then(|v| v.hadjustment()) {
         // The text view was resized (its horizontal page size is its width).
         // This runs inside its size allocation: resizing the image there
         // would invalidate the layout being validated (GTK aborts), so wait
@@ -451,5 +331,5 @@ pub unsafe extern "C" fn fit_image_new(texture: *mut gdkffi::GdkTexture, view: *
         imp.hadj.set(Some(&hadj));
         imp.hadj_handler.replace(Some(id));
     }
-    fit.upcast::<gdk::Paintable>().into_glib_ptr()
+    fit
 }

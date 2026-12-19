@@ -4,31 +4,26 @@
 //! ones are cached, a zoomed image is decoded whole once and scaled for the
 //! next steps, and at most MAX_RUNNING decodings run at a time.
 
-use crate::capi::jpeg_decode::jpeg_decode_file;
 use crate::core::file_types::{file_extension, is_raw_photo_file};
 use crate::core::profile;
 use crate::gettext::tr;
-use crate::media::animation::{animation_frames_free, animation_frames_load, AnimationFrames};
-use crate::media::exif::{exif_find_preview, exif_info_free, exif_parse, exif_read_file, exif_summary_lines,
-                         ExifInfo};
-use crate::media::image_utils::{file_may_be_animated, pixbuf_from_bytes, pixbuf_from_file, texture_new_for_pixbuf};
+use crate::glib::{path_from_bytes, printf, Arg};
+use crate::media::animation::{animation_frames_load, AnimationFrames};
+use crate::media::exif::{exif_find_preview, exif_parse, exif_read_file, exif_summary_lines, ExifInfo};
+use crate::media::image_utils::{file_may_be_animated, image_from_file, pixbuf_from_bytes, texture_new_for_pixbuf};
 use crate::media::webp_decoder::webp_is_webp;
 use crate::preview::preview_cache::{stamp_of, FileStamp, PreviewCache};
-use gtk4::gdk::ffi as gdkffi;
-use gtk4::gdk_pixbuf::ffi as pixbuf;
-use gtk4::gio::ffi as gio;
-use gtk4::glib::ffi as gl;
-use gtk4::glib::gobject_ffi as gobject;
-use std::cell::RefCell;
+use gtk4::gdk;
+use gtk4::gdk_pixbuf::{Colorspace, InterpType, Pixbuf, PixbufRotation};
+use gtk4::gio;
+use gtk4::glib;
+use gtk4::prelude::*;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
-use std::ffi::{c_char, c_int, c_void, CStr, CString};
+use std::ffi::c_int;
 use std::io::Read;
-use std::ptr::null_mut;
+use std::rc::{Rc, Weak};
 use std::sync::Mutex;
-
-type GdkPixbuf = pixbuf::GdkPixbuf;
-const FALSE: gl::gboolean = 0;
-const TRUE: gl::gboolean = 1;
 
 /// Largest decoded image, in pixels (zooming in on a large photo)
 const MAX_DECODED_PIXELS: f64 = (48u32 * 1024 * 1024) as f64;
@@ -43,123 +38,88 @@ const MAX_RAW_FILE: u64 = 256 * 1024 * 1024;
 const CACHE_ENTRIES: usize = 24;
 const CACHE_BYTES: usize = 96 * 1024 * 1024;
 
-/// ImageDecodeSize: how an image is shown, fitted to a box (or 1:1 with
-/// render_raw), zoom relative to the fitted size
-#[repr(C)]
-#[derive(Clone, Copy)]
+/// How an image is shown, fitted to a box (or 1:1 with render_raw), zoom
+/// relative to the fitted size
+#[derive(Clone, Copy, Debug)]
 pub struct ImageDecodeSize {
-    pub render_raw: gl::gboolean,
+    pub render_raw: bool,
     pub zoom: f64,
     pub box_w: c_int,
     pub box_h: c_int,
 }
 
-/// ImageDecoded (image_decode.rs)
-#[repr(C)]
+/// A decoded image, or why it could not be
+#[derive(Default)]
 pub struct ImageDecoded {
-    pub error_msg: *mut c_char,
-    pub fmt_upper: *mut c_char,
-    pub size_str: *mut c_char,
+    pub error_msg: Option<String>,
+    pub fmt_upper: Option<String>,
+    pub size_str: Option<String>,
     pub orig_w: c_int,
     pub orig_h: c_int,
     pub target_w: c_int,
     pub target_h: c_int,
-    pub is_fitted: gl::gboolean,
-    pub details: *mut *mut c_char,
-    pub texture: *mut gdkffi::GdkTexture,
-    pub animation: *mut AnimationFrames,
+    pub is_fitted: bool,
+    /// The photo's details (exif_summary_lines()), empty for none
+    pub details: Vec<String>,
+    pub texture: Option<gdk::Texture>,
+    pub animation: Option<Box<AnimationFrames>>,
 }
 
-pub type ImageDecodeReady = unsafe extern "C" fn(*mut ImageDecoded, *mut c_void);
-
-unsafe fn decoded_new() -> *mut ImageDecoded {
-    gl::g_malloc0(std::mem::size_of::<ImageDecoded>()) as *mut ImageDecoded
-}
-
-/// # Safety
-/// NULL or an ImageDecoded of this module.
-pub unsafe extern "C" fn image_decoded_free(decoded: *mut ImageDecoded) {
-    if decoded.is_null() {
-        return;
+impl ImageDecoded {
+    /// A copy sharing the texture (an animation is not copied)
+    fn copy(&self) -> ImageDecoded {
+        ImageDecoded {
+            error_msg: self.error_msg.clone(),
+            fmt_upper: self.fmt_upper.clone(),
+            size_str: self.size_str.clone(),
+            orig_w: self.orig_w,
+            orig_h: self.orig_h,
+            target_w: self.target_w,
+            target_h: self.target_h,
+            is_fitted: self.is_fitted,
+            details: self.details.clone(),
+            texture: self.texture.clone(),
+            animation: None,
+        }
     }
-    let d = &mut *decoded;
-    gl::g_free(d.error_msg.cast());
-    gl::g_free(d.fmt_upper.cast());
-    gl::g_free(d.size_str.cast());
-    gl::g_strfreev(d.details);
-    if !d.texture.is_null() {
-        gobject::g_object_unref(d.texture.cast());
-    }
-    animation_frames_free(d.animation);
-    gl::g_free(decoded.cast());
 }
 
-unsafe extern "C" fn decoded_free_notify(data: *mut c_void) {
-    image_decoded_free(data.cast());
-}
-
-/// A copy sharing the texture (an animation is not copied)
-unsafe fn decoded_copy(d: *const ImageDecoded) -> *mut ImageDecoded {
-    let d = &*d;
-    let c = decoded_new();
-    (*c).error_msg = gl::g_strdup(d.error_msg);
-    (*c).fmt_upper = gl::g_strdup(d.fmt_upper);
-    (*c).size_str = gl::g_strdup(d.size_str);
-    (*c).orig_w = d.orig_w;
-    (*c).orig_h = d.orig_h;
-    (*c).target_w = d.target_w;
-    (*c).target_h = d.target_h;
-    (*c).is_fitted = d.is_fitted;
-    (*c).details = gl::g_strdupv(d.details);
-    (*c).texture = if d.texture.is_null() { null_mut() } else { gobject::g_object_ref(d.texture.cast()).cast() };
-    c
+fn text(b: Vec<u8>) -> String {
+    String::from_utf8_lossy(&b).into_owned()
 }
 
 // --- Cache of the decoded images (shared by the workers) ---
 
-/// A decoded image owned by the cache
-struct Cached(*mut ImageDecoded);
-// SAFETY: owned, only used under CACHE's lock (its texture is immutable)
-unsafe impl Send for Cached {}
+static CACHE: Mutex<Option<PreviewCache<ImageDecoded>>> = Mutex::new(None);
 
-impl Drop for Cached {
-    fn drop(&mut self) {
-        // SAFETY: owned
-        unsafe { image_decoded_free(self.0) };
-    }
+fn cache_key(path: &[u8], size: &ImageDecodeSize) -> Vec<u8> {
+    let mut key = path.to_vec();
+    key.extend_from_slice(format!("\n{}\n{:.4}\n{}\n{}", size.render_raw as c_int, size.zoom, size.box_w,
+                                  size.box_h).as_bytes());
+    key
 }
 
-static CACHE: Mutex<Option<PreviewCache<Cached>>> = Mutex::new(None);
-
-unsafe fn cache_key(path: *const c_char, size: &ImageDecodeSize) -> *mut c_char {
-    gl::g_strdup_printf(c"%s\n%d\n%.4f\n%d\n%d".as_ptr(), path, (size.render_raw != FALSE) as c_int, size.zoom,
-                        size.box_w, size.box_h)
+fn shown_key(path: &[u8], size: &ImageDecodeSize, d: &ImageDecoded) -> Vec<u8> {
+    let mut key = path.to_vec();
+    key.extend_from_slice(format!("\n{}\n={}\n{}", size.render_raw as c_int, d.target_w, d.target_h).as_bytes());
+    key
 }
 
-unsafe fn shown_key(path: *const c_char, size: &ImageDecodeSize, d: *const ImageDecoded) -> *mut c_char {
-    gl::g_strdup_printf(c"%s\n%d\n=%d\n%d".as_ptr(), path, (size.render_raw != FALSE) as c_int, (*d).target_w,
-                        (*d).target_h)
-}
-
-unsafe fn cache_lookup(key: *const c_char, stamp: *const FileStamp) -> *mut ImageDecoded {
+fn cache_lookup(key: &[u8], stamp: &FileStamp) -> Option<ImageDecoded> {
     let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(cache) = cache.as_mut() else { return null_mut() };
-    match cache.lookup(CStr::from_ptr(key).to_bytes()) {
-        Some((d, cached)) if cached == *stamp => decoded_copy(d.0),
-        _ => null_mut(),
+    match cache.as_mut()?.lookup(key) {
+        Some((d, cached)) if cached == *stamp => Some(d.copy()),
+        _ => None,
     }
 }
 
-unsafe fn cache_insert(key: *const c_char, stamp: *const FileStamp, d: *const ImageDecoded) {
+fn cache_insert(key: &[u8], stamp: &FileStamp, d: &ImageDecoded) {
     let mut bytes: usize = 4096;
-    if !(*d).texture.is_null() {
-        bytes += gdkffi::gdk_texture_get_width((*d).texture) as usize
-                 * gdkffi::gdk_texture_get_height((*d).texture) as usize
-                 * 4;
+    if let Some(t) = &d.texture {
+        bytes += t.width() as usize * t.height() as usize * 4;
     }
     let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    cache.get_or_insert_with(|| PreviewCache::new(CACHE_ENTRIES, CACHE_BYTES))
-         .insert(CStr::from_ptr(key).to_bytes(), *stamp, Cached(decoded_copy(d)), bytes);
+    cache.get_or_insert_with(|| PreviewCache::new(CACHE_ENTRIES, CACHE_BYTES)).insert(key, *stamp, d.copy(), bytes);
 }
 
 // --- Decoding ---
@@ -171,9 +131,8 @@ struct Stat {
     size: i64,
 }
 
-unsafe fn stat_of(path: *const c_char) -> Option<Stat> {
-    let p = crate::glib::path_from_bytes(CStr::from_ptr(path).to_bytes());
-    let m = std::fs::metadata(p).ok()?;
+fn stat_of(path: &[u8]) -> Option<Stat> {
+    let m = std::fs::metadata(path_from_bytes(path)).ok()?;
     #[cfg(unix)]
     let mtime = std::os::unix::fs::MetadataExt::mtime(&m);
     #[cfg(not(unix))]
@@ -181,95 +140,84 @@ unsafe fn stat_of(path: *const c_char) -> Option<Stat> {
     Some(Stat { mtime, size: m.len() as i64 })
 }
 
+/// The pixels of a pixbuf, to cross threads (a pixbuf cannot)
+struct Pixels {
+    bytes: glib::Bytes,
+    has_alpha: bool,
+    width: c_int,
+    height: c_int,
+    rowstride: c_int,
+}
+
+impl Pixels {
+    fn of(pix: &Pixbuf) -> Pixels {
+        Pixels { bytes: pix.read_pixel_bytes(), has_alpha: pix.has_alpha(), width: pix.width(), height: pix.height(),
+                 rowstride: pix.rowstride() }
+    }
+
+    /// A pixbuf on the same bytes (no copy)
+    fn pixbuf(&self) -> Pixbuf {
+        Pixbuf::from_bytes(&self.bytes, Colorspace::Rgb, self.has_alpha, 8, self.width, self.height, self.rowstride)
+    }
+}
+
 /// The last image decoded whole, upright, for the zoom: a step scales it
 /// instead of reading and decoding the file again. One image only, shared
 /// by the workers (hence the lock), replaced when another file is zoomed.
 struct Kept {
-    path: Option<CString>,
+    path: Option<Vec<u8>>,
     mtime: i64,
     size: i64,
-    pix: *mut GdkPixbuf,
+    pixels: Option<Pixels>,
 }
-// SAFETY: only used under KEPT's lock; a pixbuf is thread-safe to ref
-unsafe impl Send for Kept {}
-static KEPT: Mutex<Kept> = Mutex::new(Kept { path: None, mtime: 0, size: 0, pix: null_mut() });
+static KEPT: Mutex<Kept> = Mutex::new(Kept { path: None, mtime: 0, size: 0, pixels: None });
 
-/// The kept image of path scaled to w x h (new reference), NULL when it is
-/// another file, changed since, or smaller than asked
-unsafe fn kept_scaled(path: *const c_char, st: &Stat, w: c_int, h: c_int) -> *mut GdkPixbuf {
+/// The kept image of path scaled to w x h, None when it is another file,
+/// changed since, or smaller than asked
+fn kept_scaled(path: &[u8], st: &Stat, w: c_int, h: c_int) -> Option<Pixbuf> {
     let src = {
         let kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
-        if !kept.pix.is_null()
-           && kept.path.as_deref() == Some(CStr::from_ptr(path))
-           && kept.mtime == st.mtime
-           && kept.size == st.size
-           && pixbuf::gdk_pixbuf_get_width(kept.pix) >= w
-           && pixbuf::gdk_pixbuf_get_height(kept.pix) >= h
+        let px = kept.pixels.as_ref()?;
+        if kept.path.as_deref() != Some(path) || kept.mtime != st.mtime || kept.size != st.size || px.width < w ||
+           px.height < h
         {
-            gobject::g_object_ref(kept.pix.cast()) as *mut GdkPixbuf
-        } else {
-            null_mut()
+            return None;
         }
+        px.pixbuf()
     };
-    if src.is_null() {
-        return null_mut();
-    }
-    let pix = if pixbuf::gdk_pixbuf_get_width(src) == w && pixbuf::gdk_pixbuf_get_height(src) == h {
-        gobject::g_object_ref(src.cast()).cast()
+    if src.width() == w && src.height() == h {
+        Some(src)
     } else {
-        pixbuf::gdk_pixbuf_scale_simple(src, w, h, pixbuf::GDK_INTERP_BILINEAR)
-    };
-    gobject::g_object_unref(src.cast());
-    pix
+        src.scale_simple(w, h, InterpType::Bilinear)
+    }
 }
 
-unsafe fn keep_decoded(path: *const c_char, st: &Stat, pix: *mut GdkPixbuf) {
+fn keep_decoded(path: &[u8], st: &Stat, pix: &Pixbuf) {
+    let pixels = Pixels::of(pix);
     let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
-    kept.path = Some(CStr::from_ptr(path).to_owned());
+    kept.path = Some(path.to_vec());
     kept.mtime = st.mtime;
     kept.size = st.size;
-    if kept.pix != pix {
-        gobject::g_object_ref(pix.cast());
-        if !kept.pix.is_null() {
-            gobject::g_object_unref(kept.pix.cast());
-        }
-        kept.pix = pix;
-    }
+    kept.pixels = Some(pixels);
 }
 
 /// Turn a decoded image upright from its EXIF orientation (2..8)
-unsafe fn apply_orientation(pix: *mut GdkPixbuf, orientation: c_int) -> *mut GdkPixbuf {
-    let mut b: *mut GdkPixbuf = null_mut();
-    let a = match orientation {
-        2 => pixbuf::gdk_pixbuf_flip(pix, TRUE),
-        3 => pixbuf::gdk_pixbuf_rotate_simple(pix, pixbuf::GDK_PIXBUF_ROTATE_UPSIDEDOWN),
-        4 => pixbuf::gdk_pixbuf_flip(pix, FALSE),
-        5 | 7 => {
-            b = pixbuf::gdk_pixbuf_rotate_simple(pix, pixbuf::GDK_PIXBUF_ROTATE_CLOCKWISE);
-            if b.is_null() {
-                null_mut()
-            } else {
-                pixbuf::gdk_pixbuf_flip(b, (orientation == 5) as gl::gboolean)
-            }
-        }
-        6 => pixbuf::gdk_pixbuf_rotate_simple(pix, pixbuf::GDK_PIXBUF_ROTATE_CLOCKWISE),
-        8 => pixbuf::gdk_pixbuf_rotate_simple(pix, pixbuf::GDK_PIXBUF_ROTATE_COUNTERCLOCKWISE),
-        _ => null_mut(),
+fn apply_orientation(pix: Pixbuf, orientation: c_int) -> Pixbuf {
+    let turned = match orientation {
+        2 => pix.flip(true),
+        3 => pix.rotate_simple(PixbufRotation::Upsidedown),
+        4 => pix.flip(false),
+        5 | 7 => pix.rotate_simple(PixbufRotation::Clockwise).and_then(|b| b.flip(orientation == 5)),
+        6 => pix.rotate_simple(PixbufRotation::Clockwise),
+        8 => pix.rotate_simple(PixbufRotation::Counterclockwise),
+        _ => None,
     };
-    if !b.is_null() {
-        gobject::g_object_unref(b.cast());
-    }
-    if a.is_null() {
-        return pix;
-    }
-    gobject::g_object_unref(pix.cast());
-    a
+    turned.unwrap_or(pix)
 }
 
 /// First bytes of a file
-unsafe fn read_head(path: *const c_char, buf: &mut [u8]) -> usize {
-    let p = crate::glib::path_from_bytes(CStr::from_ptr(path).to_bytes());
-    let Ok(mut f) = std::fs::File::open(&p) else { return 0 };
+fn read_head(path: &[u8], buf: &mut [u8]) -> usize {
+    let Ok(mut f) = std::fs::File::open(path_from_bytes(path)) else { return 0 };
     let mut n = 0;
     while n < buf.len() {
         match f.read(&mut buf[n..]) {
@@ -281,191 +229,170 @@ unsafe fn read_head(path: *const c_char, buf: &mut [u8]) -> usize {
 }
 
 /// Embedded JPEG preview of a camera RAW file, and its EXIF details
-unsafe fn raw_preview(path: *const c_char, exif: &mut *mut ExifInfo) -> *mut GdkPixbuf {
-    let p = crate::glib::path_from_bytes(CStr::from_ptr(path).to_bytes());
+fn raw_preview(path: &[u8], exif: &mut Option<ExifInfo>) -> Option<Pixbuf> {
+    let p = path_from_bytes(path);
     match std::fs::metadata(&p) {
         Ok(m) if m.len() <= MAX_RAW_FILE => {}
-        _ => return null_mut(),
+        _ => return None,
     }
-    let Ok(data) = std::fs::read(&p) else { return null_mut() };
-    *exif = exif_parse(data.as_ptr(), data.len());
-    let (mut off, mut n) = (0usize, 0usize);
-    if exif_find_preview(data.as_ptr(), data.len(), &mut off, &mut n) != FALSE {
-        pixbuf_from_bytes(data.as_ptr().add(off), n, 0)
-    } else {
-        null_mut()
-    }
+    let data = std::fs::read(&p).ok()?;
+    *exif = exif_parse(&data);
+    let (off, n) = exif_find_preview(&data)?;
+    pixbuf_from_bytes(&data[off..off + n], 0)
 }
 
 /// Why an image cannot be decoded: the loader to install for its format
-unsafe fn missing_loader_message(name: *const c_char, path: *const c_char) -> *mut c_char {
+fn missing_loader_message(name: &[u8], path: &[u8]) -> String {
     let mut head = [0u8; 32];
     let n = read_head(path, &mut head);
     let h = &head[..n];
-    let found: Option<(&CStr, &CStr)> = if n >= 12 && &h[4..8] == b"ftyp" {
+    let found: Option<(&[u8], &[u8])> = if n >= 12 && &h[4..8] == b"ftyp" {
         if &h[8..12] == b"avif" || &h[8..12] == b"avis" {
-            Some((c"AVIF", c"libavif-gdk-pixbuf"))
+            Some((b"AVIF", b"libavif-gdk-pixbuf"))
         } else {
-            Some((c"HEIC", c"heif-gdk-pixbuf"))
+            Some((b"HEIC", b"heif-gdk-pixbuf"))
         }
     } else if (n >= 2 && h[0] == 0xFF && h[1] == 0x0A) || (n >= 12 && &h[4..8] == b"JXL ") {
-        Some((c"JPEG XL", c"libjxl-gdk-pixbuf"))
+        Some((b"JPEG XL", b"libjxl-gdk-pixbuf"))
     } else if n >= 12 && &h[0..4] == b"RIFF" && &h[8..12] == b"WEBP" {
-        Some((c"WebP", c"webp-pixbuf-loader"))
+        Some((b"WebP", b"webp-pixbuf-loader"))
     } else {
         None
     };
-    match found {
-        Some((format, package)) => {
-            let fmt = tr("[ %1$s: no image loader for %2$s is installed (package %3$s) ]");
-            gl::g_strdup_printf(fmt.as_ptr(), name, format.as_ptr(), package.as_ptr())
-        }
-        None => gl::g_strdup_printf(tr("[ Cannot decode image: %s ]").as_ptr(), name),
+    text(match found {
+        Some((format, package)) => printf(&tr("[ %1$s: no image loader for %2$s is installed (package %3$s) ]"),
+                                          &[Arg::S(name), Arg::S(format), Arg::S(package)]),
+        None => printf(&tr("[ Cannot decode image: %s ]"), &[Arg::S(name)]),
+    })
+}
+
+/// Progressive JPEG: libjpeg (jpeg_decode.c) at the size shown
+fn jpeg_decode(path: &[u8], w: c_int, h: c_int, cancellable: &gio::Cancellable) -> Option<Pixbuf> {
+    use gtk4::glib::translate::{from_glib_full, ToGlibPtr};
+    let path = crate::glib::cstring(path);
+    // SAFETY: a C string and a live cancellable; a new pixbuf or NULL
+    unsafe {
+        from_glib_full(crate::capi::jpeg_decode::jpeg_decode_file(path.as_ptr(), w, h,
+                                                                   cancellable.to_glib_none().0))
     }
 }
 
-unsafe fn unref(p: &mut *mut GdkPixbuf) {
-    if !p.is_null() {
-        gobject::g_object_unref((*p).cast());
-        *p = null_mut();
-    }
-}
-
-/// Decode path for size; NULL when cancelled. With stamp (the file's
+/// Decode path for size; None when cancelled. With stamp (the file's
 /// version), the image cached at the size shown is taken, or the image
 /// decoded is cached.
-unsafe fn decode(path: *const c_char, name: *const c_char, size: &ImageDecodeSize, stamp: *const FileStamp,
-                 cancellable: *mut gio::GCancellable) -> *mut ImageDecoded {
-    let d = decoded_new();
+fn decode(path: &[u8], name: &[u8], size: &ImageDecodeSize, stamp: Option<&FileStamp>,
+          cancellable: &gio::Cancellable)
+          -> Option<ImageDecoded> {
+    let mut d = ImageDecoded::default();
 
     // Camera RAW: the JPEG preview the camera embedded (no RAW decoding)
-    let mut exif: *mut ExifInfo = null_mut();
-    let mut embedded: *mut GdkPixbuf = null_mut();
+    let mut exif: Option<ExifInfo> = None;
+    let mut embedded: Option<Pixbuf> = None;
     let (mut file_w, mut file_h): (c_int, c_int) = (0, 0);
     let mut is_jpeg = false;
     let mut head = [0u8; 16];
     let head_len = read_head(path, &mut head);
-    if is_raw_photo_file(crate::glib::cstr(name).unwrap_or_default()) || (head_len >= 15 && &head[..15] == b"FUJIFILMCCD-RAW") {
+    if is_raw_photo_file(name) || (head_len >= 15 && &head[..15] == b"FUJIFILMCCD-RAW") {
         embedded = raw_preview(path, &mut exif);
     }
-    let is_raw = !embedded.is_null();
-    if is_raw {
-        file_w = pixbuf::gdk_pixbuf_get_width(embedded);
-        file_h = pixbuf::gdk_pixbuf_get_height(embedded);
-        let ext = crate::glib::strdup(&file_extension(crate::glib::cstr(name).unwrap_or_default()).to_ascii_uppercase());
-        (*d).fmt_upper = gl::g_strdup_printf(tr("%s RAW (embedded preview)").as_ptr(), ext);
-        gl::g_free(ext.cast());
+    let is_raw = embedded.is_some();
+    if let Some(e) = &embedded {
+        file_w = e.width();
+        file_h = e.height();
+        let ext = file_extension(name).to_ascii_uppercase();
+        d.fmt_upper = Some(text(printf(&tr("%s RAW (embedded preview)"), &[Arg::S(&ext)])));
     } else {
-        exif_info_free(exif);
-        let fmt = pixbuf::gdk_pixbuf_get_file_info(path, &mut file_w, &mut file_h);
-        if fmt.is_null() && webp_is_webp(&head[..head_len]) {
+        let file = path_from_bytes(path);
+        let fmt = Pixbuf::file_info(&file).map(|(fmt, w, h)| {
+            (file_w, file_h) = (w, h);
+            fmt
+        });
+        if fmt.is_none() && webp_is_webp(&head[..head_len]) {
             // No gdk-pixbuf loader for WebP: libwebp
-            embedded = pixbuf_from_file(path, 0);
-            if !embedded.is_null() {
-                file_w = pixbuf::gdk_pixbuf_get_width(embedded);
-                file_h = pixbuf::gdk_pixbuf_get_height(embedded);
+            embedded = image_from_file(path, 0);
+            if let Some(e) = &embedded {
+                file_w = e.width();
+                file_h = e.height();
             }
         }
-        if fmt.is_null() && (embedded.is_null() || file_w <= 0 || file_h <= 0) {
-            unref(&mut embedded);
-            (*d).error_msg = missing_loader_message(name, path);
-            return d;
+        if fmt.is_none() && (embedded.is_none() || file_w <= 0 || file_h <= 0) {
+            d.error_msg = Some(missing_loader_message(name, path));
+            return Some(d);
         }
-        if !fmt.is_null() && (file_w <= 0 || file_h <= 0) {
-            (*d).error_msg = missing_loader_message(name, path);
-            return d;
+        if fmt.is_some() && (file_w <= 0 || file_h <= 0) {
+            d.error_msg = Some(missing_loader_message(name, path));
+            return Some(d);
         }
-        let fmt_name =
-            if fmt.is_null() { gl::g_strdup(c"webp".as_ptr()) } else { pixbuf::gdk_pixbuf_format_get_name(fmt) };
-        is_jpeg = !fmt_name.is_null() && CStr::from_ptr(fmt_name) == c"jpeg";
-        (*d).fmt_upper = gl::g_ascii_strup(fmt_name, -1);
-        gl::g_free(fmt_name.cast());
+        let fmt_name = fmt.map_or_else(|| "webp".to_string(), |f| f.name().map(|n| n.to_string()).unwrap_or_default());
+        is_jpeg = fmt_name == "jpeg";
+        d.fmt_upper = Some(fmt_name.to_ascii_uppercase());
         exif = exif_read_file(path);
     }
 
-    if gio::g_cancellable_is_cancelled(cancellable) != FALSE {
-        exif_info_free(exif);
-        unref(&mut embedded);
-        image_decoded_free(d);
-        return null_mut();
+    if cancellable.is_cancelled() {
+        return None;
     }
 
     let st = stat_of(path);
     let fsize = st.map_or(0, |s| s.size);
-    (*d).size_str = gl::g_format_size(fsize as u64);
+    d.size_str = Some(glib::format_size(fsize as u64).to_string());
 
     // Photo details; orientations 5 to 8 swap width and height
-    let orientation = if exif.is_null() { 0 } else { (*exif).orientation };
-    if !exif.is_null() {
-        (*d).details = exif_summary_lines(exif);
-        if (*(*d).details).is_null() {
-            gl::g_strfreev((*d).details);
-            (*d).details = null_mut();
-        }
-        exif_info_free(exif);
+    let orientation = exif.as_ref().map_or(0, |e| e.orientation);
+    if let Some(exif) = &exif {
+        d.details = exif_summary_lines(exif).into_iter().map(text).collect();
     }
     let swap = (5..=8).contains(&orientation);
-    (*d).orig_w = if swap { file_h } else { file_w };
-    (*d).orig_h = if swap { file_w } else { file_h };
+    d.orig_w = if swap { file_h } else { file_w };
+    d.orig_h = if swap { file_w } else { file_h };
 
     let mut scale = 1.0f64;
-    if size.render_raw == FALSE {
+    if !size.render_raw {
         let max_w = if size.box_w > 100 { size.box_w - 40 } else { 700 };
         let max_h = if size.box_h > 140 { size.box_h - 120 } else { 500 };
-        if (*d).orig_w > max_w || (*d).orig_h > max_h {
-            scale = (max_w as f64 / (*d).orig_w as f64).min(max_h as f64 / (*d).orig_h as f64);
-            (*d).is_fitted = TRUE;
+        if d.orig_w > max_w || d.orig_h > max_h {
+            scale = (max_w as f64 / d.orig_w as f64).min(max_h as f64 / d.orig_h as f64);
+            d.is_fitted = true;
         }
     }
     scale *= size.zoom;
-    let pixels = (*d).orig_w as f64 * (*d).orig_h as f64 * scale * scale;
+    let pixels = d.orig_w as f64 * d.orig_h as f64 * scale * scale;
     if pixels > MAX_DECODED_PIXELS {
         scale *= (MAX_DECODED_PIXELS / pixels).sqrt();
     }
-    (*d).target_w = 1.max(((*d).orig_w as f64 * scale + 0.5) as c_int);
-    (*d).target_h = 1.max(((*d).orig_h as f64 * scale + 0.5) as c_int);
-    let load_w = if swap { (*d).target_h } else { (*d).target_w };
-    let load_h = if swap { (*d).target_w } else { (*d).target_h };
+    d.target_w = 1.max((d.orig_w as f64 * scale + 0.5) as c_int);
+    d.target_h = 1.max((d.orig_h as f64 * scale + 0.5) as c_int);
+    let load_w = if swap { d.target_h } else { d.target_w };
+    let load_h = if swap { d.target_w } else { d.target_h };
 
-    let key = if !stamp.is_null() && size.zoom == 1.0 { shown_key(path, size, d) } else { null_mut() };
-    let cached = if key.is_null() { null_mut() } else { cache_lookup(key, stamp) };
-    if !cached.is_null() {
-        gl::g_free(key.cast());
-        unref(&mut embedded);
-        image_decoded_free(d);
-        return cached;
+    let key = stamp.filter(|_| size.zoom == 1.0).map(|s| (shown_key(path, size, &d), s));
+    if let Some(cached) = key.as_ref().and_then(|(key, stamp)| cache_lookup(key, stamp)) {
+        return Some(cached);
     }
 
     // Animated GIF or WebP: frames decoded and scaled here, played by the
     // view (other animated formats show their first frame)
-    if !is_raw && file_may_be_animated(head.as_ptr(), head_len) != FALSE {
-        (*d).animation = animation_frames_load(path, (*d).target_w, (*d).target_h, cancellable);
-        if gio::g_cancellable_is_cancelled(cancellable) != FALSE {
-            unref(&mut embedded);
-            gl::g_free(key.cast());
-            image_decoded_free(d);
-            return null_mut();
+    if !is_raw && file_may_be_animated(&head[..head_len]) {
+        d.animation = animation_frames_load(path, d.target_w, d.target_h, Some(cancellable));
+        if cancellable.is_cancelled() {
+            return None;
         }
-        if !(*d).animation.is_null() {
-            unref(&mut embedded);
-            gl::g_free(key.cast()); // the frames are not cached
-            return d;
+        if d.animation.is_some() {
+            return Some(d); // the frames are not cached
         }
     }
 
-    let mut pix: *mut GdkPixbuf;
     let mut upright = false; // pix already has the EXIF orientation applied
-    let zoom_kept = if embedded.is_null() && size.zoom != 1.0 {
-        st.map_or(null_mut(), |s| kept_scaled(path, &s, (*d).target_w, (*d).target_h))
+    let zoom_kept = if embedded.is_none() && size.zoom != 1.0 {
+        st.and_then(|s| kept_scaled(path, &s, d.target_w, d.target_h))
     } else {
-        null_mut()
+        None
     };
-    if !embedded.is_null() {
-        pix = pixbuf::gdk_pixbuf_scale_simple(embedded, load_w, load_h, pixbuf::GDK_INTERP_BILINEAR);
-        gobject::g_object_unref(embedded.cast());
-    } else if !zoom_kept.is_null() {
-        pix = zoom_kept;
+    let pix = if let Some(e) = embedded {
+        e.scale_simple(load_w, load_h, InterpType::Bilinear)
+    } else if let Some(kept) = zoom_kept {
         upright = true; // a zoom step on the image decoded before
+        Some(kept)
     } else {
         // Zoomed: the whole image (capped) is decoded once and kept, the
         // next steps scale it; otherwise the size shown (the cache keeps it)
@@ -482,90 +409,83 @@ unsafe fn decode(path: *const c_char, name: *const c_char, size: &ImageDecodeSiz
             }
             keep = st.is_some() && dec_w as f64 * dec_h as f64 <= MAX_KEPT_PIXELS;
         }
-        let mut err: *mut gl::GError = null_mut();
         // Progressive JPEG: libjpeg at the size shown, else gdk-pixbuf
-        pix = if is_jpeg { jpeg_decode_file(path, dec_w, dec_h, cancellable) } else { null_mut() };
-        if pix.is_null() && gio::g_cancellable_is_cancelled(cancellable) != FALSE {
-            gl::g_free(key.cast());
-            image_decoded_free(d);
-            return null_mut();
+        let mut pix = if is_jpeg { jpeg_decode(path, dec_w, dec_h, cancellable) } else { None };
+        if pix.is_none() && cancellable.is_cancelled() {
+            return None;
         }
-        if pix.is_null() {
-            pix = pixbuf::gdk_pixbuf_new_from_file_at_scale(path, dec_w, dec_h, TRUE, &mut err);
-        }
-        if !pix.is_null() {
-            pix = apply_orientation(pix, orientation);
-            upright = true;
-            if keep {
-                if let Some(s) = st {
-                    keep_decoded(path, &s, pix);
-                }
-            }
-            if pixbuf::gdk_pixbuf_get_width(pix) != (*d).target_w || pixbuf::gdk_pixbuf_get_height(pix) != (*d).target_h {
-                let scaled =
-                    pixbuf::gdk_pixbuf_scale_simple(pix, (*d).target_w, (*d).target_h, pixbuf::GDK_INTERP_BILINEAR);
-                gobject::g_object_unref(pix.cast());
-                pix = scaled;
+        let mut err: Option<glib::Error> = None;
+        if pix.is_none() {
+            match Pixbuf::from_file_at_scale(path_from_bytes(path), dec_w, dec_h, true) {
+                Ok(p) => pix = Some(p),
+                Err(e) => err = Some(e),
             }
         }
-        if pix.is_null() {
+        let Some(mut pix) = pix else {
             let unknown = tr("unknown error");
-            let why = if err.is_null() { unknown.as_ptr() } else { (*err).message as *const c_char };
-            (*d).error_msg = gl::g_strdup_printf(tr("[ Error loading image: %1$s (%2$s) ]").as_ptr(), name, why);
-            if !err.is_null() {
-                gl::g_error_free(err);
+            let why = err.as_ref().map_or(unknown.as_bytes(), |e| e.message().as_bytes());
+            d.error_msg = Some(text(printf(&tr("[ Error loading image: %1$s (%2$s) ]"), &[Arg::S(name), Arg::S(why)])));
+            return Some(d);
+        };
+        pix = apply_orientation(pix, orientation);
+        upright = true;
+        if keep {
+            if let Some(s) = st {
+                keep_decoded(path, &s, &pix);
             }
-            gl::g_free(key.cast());
-            return d;
         }
-    }
-    if pix.is_null() {
-        (*d).error_msg = gl::g_strdup_printf(tr("[ Cannot decode image: %s ]").as_ptr(), name);
-        gl::g_free(key.cast());
-        return d;
-    }
+        if pix.width() != d.target_w || pix.height() != d.target_h {
+            pix.scale_simple(d.target_w, d.target_h, InterpType::Bilinear)
+        } else {
+            Some(pix)
+        }
+    };
+    let Some(mut pix) = pix else {
+        d.error_msg = Some(text(printf(&tr("[ Cannot decode image: %s ]"), &[Arg::S(name)])));
+        return Some(d);
+    };
     if !upright {
         pix = apply_orientation(pix, orientation);
     }
 
-    if gio::g_cancellable_is_cancelled(cancellable) != FALSE {
-        gl::g_free(key.cast());
-        gobject::g_object_unref(pix.cast());
-        image_decoded_free(d);
-        return null_mut();
+    if cancellable.is_cancelled() {
+        return None;
     }
 
-    (*d).texture = texture_new_for_pixbuf(pix);
-    gobject::g_object_unref(pix.cast());
-    if !key.is_null() {
-        cache_insert(key, stamp, d);
-        gl::g_free(key.cast());
+    d.texture = Some(texture_new_for_pixbuf(&pix));
+    if let Some((key, stamp)) = key {
+        cache_insert(&key, stamp, &d);
     }
-    d
+    Some(d)
 }
 
 // --- Requests (main thread) ---
 
 /// A request waiting for a decoding
 struct Waiter {
-    ready: ImageDecodeReady,
-    user_data: *mut c_void,
-    destroy: gl::GDestroyNotify,
-    cancellable: *mut gio::GCancellable, // the requester's, or NULL
-    cancelled_id: std::ffi::c_ulong,
-    dead: bool, // cancelled: not called
-    job: *mut Job,
+    ready: RefCell<Option<Box<dyn FnOnce(ImageDecoded)>>>,
+    cancellable: Option<gio::Cancellable>, // the requester's
+    cancelled_id: Cell<Option<gio::CancelledHandlerId>>,
+    dead: Cell<bool>, // cancelled: not called
+}
+
+impl Drop for Waiter {
+    fn drop(&mut self) {
+        if let (Some(c), Some(id)) = (&self.cancellable, self.cancelled_id.take()) {
+            c.disconnect_cancelled(id);
+        }
+    }
 }
 
 /// One decoding in a worker, shared by the requests of the same image
 struct Job {
-    key: CString,
-    path: CString,
-    name: CString,
+    key: Vec<u8>,
+    path: Vec<u8>,
+    name: Vec<u8>,
     size: ImageDecodeSize,
-    cancellable: *mut gio::GCancellable, // the decoding's own
-    waiters: Vec<*mut Waiter>,
-    prefetch: bool, // wanted by the current prefetch
+    cancellable: gio::Cancellable, // the decoding's own
+    waiters: RefCell<Vec<Rc<Waiter>>>,
+    prefetch: Cell<bool>, // wanted by the current prefetch
 }
 
 /// At most MAX_RUNNING decodings at a time; the others wait in the queue,
@@ -576,8 +496,8 @@ const MAX_RUNNING: u32 = 2;
 
 #[derive(Default)]
 struct Requests {
-    jobs: HashMap<Vec<u8>, *mut Job>, // decodings waiting or running
-    queue: VecDeque<*mut Job>,        // not started, newest first
+    jobs: HashMap<Vec<u8>, Rc<Job>>, // decodings waiting or running
+    queue: VecDeque<Rc<Job>>,        // not started, newest first
     running: u32,
 }
 
@@ -589,40 +509,15 @@ fn with<R>(f: impl FnOnce(&mut Requests) -> R) -> R {
     REQUESTS.with(|r| f(&mut r.borrow_mut()))
 }
 
-unsafe fn job_free(job: *mut Job) {
-    let job = Box::from_raw(job);
-    gobject::g_object_unref(job.cancellable.cast());
-}
-
-unsafe extern "C" fn job_free_notify(data: *mut c_void) {
-    job_free(data.cast());
+/// Whether someone still waits for the job (a live waiter, or the prefetch)
+fn job_wanted(job: &Job) -> bool {
+    job.prefetch.get() || job.waiters.borrow().iter().any(|w| !w.dead.get())
 }
 
 /// Nobody wants the decoding any more: stop it
-unsafe fn job_check(job: *mut Job) {
-    if (*job).prefetch {
-        return;
-    }
-    if (*job).waiters.iter().any(|&w| !(*w).dead) {
-        return;
-    }
-    gio::g_cancellable_cancel((*job).cancellable);
-}
-
-unsafe extern "C" fn on_waiter_cancelled(_cancellable: *mut gio::GCancellable, data: *mut c_void) {
-    let w = data as *mut Waiter;
-    (*w).dead = true;
-    job_check((*w).job);
-}
-
-unsafe fn waiter_free(w: *mut Waiter) {
-    let w = Box::from_raw(w);
-    if !w.cancellable.is_null() {
-        gio::g_cancellable_disconnect(w.cancellable, w.cancelled_id);
-        gobject::g_object_unref(w.cancellable.cast());
-    }
-    if let Some(destroy) = w.destroy {
-        destroy(w.user_data);
+fn job_check(job: &Job) {
+    if !job_wanted(job) {
+        job.cancellable.cancel();
     }
 }
 
@@ -630,96 +525,93 @@ fn profile_done(start: i64, label: impl FnOnce() -> String) {
     profile::done(start, || label().into_bytes());
 }
 
-unsafe extern "C" fn decode_thread(task: *mut gio::GTask, _source: *mut gobject::GObject, data: *mut c_void,
-                                   cancellable: *mut gio::GCancellable) {
-    let job = &*(data as *const Job);
-    let found = if job.size.zoom == 1.0 { stamp_of(job.path.to_bytes()) } else { None };
-    let cached = found.is_some();
-    let stamp = found.unwrap_or_default();
-    let mut d = if cached { cache_lookup(job.key.as_ptr(), &stamp) } else { null_mut() };
-    if d.is_null() {
-        let start = profile::start();
-        d = decode(job.path.as_ptr(), job.name.as_ptr(), &job.size, if cached { &stamp } else { std::ptr::null() },
-                   cancellable);
-        profile_done(start, || {
-            let (w, h) = if d.is_null() { (0, 0) } else { ((*d).target_w, (*d).target_h) };
-            let how = if gio::g_cancellable_is_cancelled(cancellable) != FALSE {
-                " (abandoned)"
-            } else if job.prefetch {
-                " (ahead)"
-            } else {
-                ""
-            };
-            format!("image decode {} {}x{}{}", job.name.to_string_lossy(), w, h, how)
-        });
-        if !d.is_null() && cached && !(*d).texture.is_null() {
-            cache_insert(job.key.as_ptr(), &stamp, d);
+/// Worker: the decoded image (from the cache or decoded); None when
+/// cancelled
+fn decode_job(key: &[u8], path: &[u8], name: &[u8], size: &ImageDecodeSize, prefetch: bool,
+              cancellable: &gio::Cancellable)
+              -> Option<ImageDecoded> {
+    let found = if size.zoom == 1.0 { stamp_of(path) } else { None };
+    if let Some(d) = found.as_ref().and_then(|stamp| cache_lookup(key, stamp)) {
+        return Some(d);
+    }
+    let start = profile::start();
+    let d = decode(path, name, size, found.as_ref(), cancellable);
+    profile_done(start, || {
+        let (w, h) = d.as_ref().map_or((0, 0), |d| (d.target_w, d.target_h));
+        let how = if cancellable.is_cancelled() {
+            " (abandoned)"
+        } else if prefetch {
+            " (ahead)"
+        } else {
+            ""
+        };
+        format!("image decode {} {}x{}{}", String::from_utf8_lossy(name), w, h, how)
+    });
+    if let (Some(d), Some(stamp)) = (&d, &found) {
+        if d.texture.is_some() {
+            cache_insert(key, stamp, d);
         }
     }
-    gio::g_task_return_pointer(task, d.cast(), Some(decoded_free_notify));
+    d
 }
 
-unsafe extern "C" fn on_decoded(_source: *mut gobject::GObject, res: *mut gio::GAsyncResult, _data: *mut c_void) {
-    let job = gio::g_task_get_task_data(res.cast()) as *mut Job;
+fn on_decoded(job: Rc<Job>, mut d: Option<ImageDecoded>) {
     with(|r| {
-        if r.jobs.get((*job).key.as_bytes()) == Some(&job) {
-            r.jobs.remove((*job).key.as_bytes());
+        if r.jobs.get(&job.key).is_some_and(|j| Rc::ptr_eq(j, &job)) {
+            r.jobs.remove(&job.key);
         }
     });
-    let mut d = gio::g_task_propagate_pointer(res.cast(), null_mut()) as *mut ImageDecoded;
-    let waiters = std::mem::take(&mut (*job).waiters);
+    let waiters = std::mem::take(&mut *job.waiters.borrow_mut());
     // The first request takes the result (and the animation), the others a copy
     let n = waiters.len();
-    for (i, &w) in waiters.iter().enumerate() {
-        if !d.is_null() && !(*w).dead && gio::g_cancellable_is_cancelled((*w).cancellable) == FALSE {
-            let mine = if i + 1 < n { decoded_copy(d) } else { std::mem::replace(&mut d, null_mut()) };
-            ((*w).ready)(mine, (*w).user_data);
+    for (i, w) in waiters.iter().enumerate() {
+        let Some(decoded) = d.as_ref() else { break };
+        if !w.dead.get() && !w.cancellable.as_ref().is_some_and(|c| c.is_cancelled()) {
+            let mine = if i + 1 < n { decoded.copy() } else { d.take().unwrap_or_default() };
+            let ready = w.ready.borrow_mut().take();
+            if let Some(ready) = ready {
+                ready(mine);
+            }
         }
     }
-    for w in waiters {
-        waiter_free(w);
-    }
-    image_decoded_free(d);
+    drop(waiters);
+    drop(d);
     with(|r| r.running -= 1);
     pump();
 }
 
-/// Whether someone still waits for the job (a live waiter, or the prefetch)
-unsafe fn job_wanted(job: *const Job) -> bool {
-    (*job).prefetch || (*job).waiters.iter().any(|&w| !(*w).dead)
-}
-
-unsafe fn job_start(job: *mut Job) {
+fn job_start(job: Rc<Job>) {
     with(|r| r.running += 1);
-    let task = gio::g_task_new(null_mut(), (*job).cancellable, Some(on_decoded), null_mut());
-    gio::g_task_set_task_data(task, job.cast(), Some(job_free_notify));
-    gio::g_task_set_return_on_cancel(task, FALSE);
-    gio::g_task_run_in_thread(task, Some(decode_thread));
-    gobject::g_object_unref(task.cast());
+    let (key, path, name, size) = (job.key.clone(), job.path.clone(), job.name.clone(), job.size);
+    let (prefetch, cancellable) = (job.prefetch.get(), job.cancellable.clone());
+    let work =
+        gio::spawn_blocking(move || decode_job(&key, &path, &name, &size, prefetch, &cancellable));
+    glib::MainContext::default().spawn_local(async move {
+        let d = work.await.ok().flatten();
+        on_decoded(job, d);
+    });
 }
 
 /// A waiting job nobody wants: dropped without decoding
-unsafe fn job_drop(job: *mut Job) {
+fn job_drop(job: Rc<Job>) {
     with(|r| {
-        if r.jobs.get((*job).key.as_bytes()) == Some(&job) {
-            r.jobs.remove((*job).key.as_bytes());
+        if r.jobs.get(&job.key).is_some_and(|j| Rc::ptr_eq(j, &job)) {
+            r.jobs.remove(&job.key);
         }
     });
-    for w in std::mem::take(&mut (*job).waiters) {
-        waiter_free(w);
-    }
-    job_free(job);
+    let waiters = std::mem::take(&mut *job.waiters.borrow_mut());
+    drop(waiters);
 }
 
 /// Start waiting jobs while there is room: requested images first, then
 /// the ones ahead, newest first in each
-unsafe fn pump() {
-    let dropped: Vec<*mut Job> = with(|r| {
+fn pump() {
+    let dropped: Vec<Rc<Job>> = with(|r| {
         let mut drop = Vec::new();
-        r.queue.retain(|&j| {
+        r.queue.retain(|j| {
             let wanted = job_wanted(j);
             if !wanted {
-                drop.push(j);
+                drop.push(j.clone());
             }
             wanted
         });
@@ -733,7 +625,7 @@ unsafe fn pump() {
             if r.running >= MAX_RUNNING || r.queue.is_empty() {
                 return None;
             }
-            let pick = r.queue.iter().position(|&j| !(*j).prefetch).unwrap_or(0);
+            let pick = r.queue.iter().position(|j| !j.prefetch.get()).unwrap_or(0);
             r.queue.remove(pick)
         });
         match job {
@@ -744,125 +636,95 @@ unsafe fn pump() {
 }
 
 /// The waiting or running decoding of key, or a new one (queued)
-unsafe fn job_get(path: *const c_char, name: *const c_char, size: &ImageDecodeSize) -> *mut Job {
+fn job_get(path: &[u8], name: &[u8], size: &ImageDecodeSize) -> Rc<Job> {
     let key = cache_key(path, size);
-    let key_c = CStr::from_ptr(key).to_owned();
-    gl::g_free(key.cast());
-    let found = with(|r| r.jobs.get(key_c.as_bytes()).copied());
-    if let Some(job) = found {
-        if gio::g_cancellable_is_cancelled((*job).cancellable) == FALSE {
+    if let Some(job) = with(|r| r.jobs.get(&key).cloned()) {
+        if !job.cancellable.is_cancelled() {
             return job;
         }
     }
-    let job = Box::into_raw(Box::new(Job {
-        key: key_c.clone(),
-        path: CStr::from_ptr(path).to_owned(),
-        name: CStr::from_ptr(name).to_owned(),
+    let job = Rc::new(Job {
+        key: key.clone(),
+        path: path.to_vec(),
+        name: name.to_vec(),
         size: *size,
-        cancellable: gio::g_cancellable_new(),
-        waiters: Vec::new(),
-        prefetch: false,
-    }));
+        cancellable: gio::Cancellable::new(),
+        waiters: RefCell::new(Vec::new()),
+        prefetch: Cell::new(false),
+    });
     with(|r| {
-        r.jobs.insert(key_c.into_bytes(), job);
-        r.queue.push_front(job);
+        r.jobs.insert(key, job.clone());
+        r.queue.push_front(job.clone());
     });
     job
 }
 
 /// Decode the image at path (name: its file name) for size; ready is called
-/// on the main thread with the decoded image (owned by the callee), never
-/// when cancellable was cancelled. destroy frees user_data once the
-/// request is done or cancelled.
-///
-/// # Safety
-/// C strings; size valid; NULL or a cancellable; main thread.
-pub unsafe extern "C" fn image_decode_async(path: *const c_char, name: *const c_char, size: *const ImageDecodeSize,
-                                            cancellable: *mut gio::GCancellable, ready: ImageDecodeReady,
-                                            user_data: *mut c_void, destroy: gl::GDestroyNotify) {
-    let job = job_get(path, name, &*size);
-    let w = Box::into_raw(Box::new(Waiter { ready, user_data, destroy, cancellable: null_mut(), cancelled_id: 0,
-                                            dead: false, job }));
-    (*job).waiters.push(w);
-    if !cancellable.is_null() {
-        (*w).cancellable = gobject::g_object_ref(cancellable.cast()).cast();
+/// on the main thread with the decoded image, never when cancellable was
+/// cancelled. ready is dropped once the request is done or cancelled.
+/// Main thread.
+pub fn image_decode_async(path: &[u8], name: &[u8], size: &ImageDecodeSize, cancellable: Option<&gio::Cancellable>,
+                          ready: impl FnOnce(ImageDecoded) + 'static) {
+    let job = job_get(path, name, size);
+    let w = Rc::new(Waiter { ready: RefCell::new(Some(Box::new(ready))), cancellable: cancellable.cloned(),
+                             cancelled_id: Cell::new(None), dead: Cell::new(false) });
+    job.waiters.borrow_mut().push(w.clone());
+    if let Some(c) = cancellable {
         // Runs at once when already cancelled
-        type Cancelled = unsafe extern "C" fn(*mut gio::GCancellable, *mut c_void);
-        (*w).cancelled_id = gio::g_cancellable_connect(
-            cancellable,
-            Some(std::mem::transmute::<Cancelled, unsafe extern "C" fn()>(on_waiter_cancelled)),
-            w.cast(),
-            None,
-        );
+        let (weak_w, weak_job): (Weak<Waiter>, Weak<Job>) = (Rc::downgrade(&w), Rc::downgrade(&job));
+        let id = c.connect_cancelled_local(move |_| {
+            if let Some(w) = weak_w.upgrade() {
+                w.dead.set(true);
+            }
+            if let Some(job) = weak_job.upgrade() {
+                job_check(&job);
+            }
+        });
+        w.cancelled_id.set(id);
     }
     pump();
 }
 
-/// Decode these images (NULL-terminated, may be NULL) ahead into the
-/// cache, replacing the previous prefetch: those no longer listed are
-/// cancelled
-///
-/// # Safety
-/// NULL or a NULL-terminated array of C strings; size valid; main thread.
-pub unsafe extern "C" fn image_decode_prefetch(paths: *const *const c_char, size: *const ImageDecodeSize) {
-    let mut wanted: Vec<*mut Job> = Vec::new();
-    let mut i = 0;
-    while !paths.is_null() && !(*paths.add(i)).is_null() {
-        let p = *paths.add(i);
-        let name = gl::g_path_get_basename(p);
-        wanted.push(job_get(p, name, &*size));
-        gl::g_free(name.cast());
-        i += 1;
-    }
-    let jobs: Vec<*mut Job> = with(|r| r.jobs.values().copied().collect());
+/// Decode these images ahead into the cache, replacing the previous
+/// prefetch: those no longer listed are cancelled. Main thread.
+pub fn image_decode_prefetch(paths: &[&[u8]], size: &ImageDecodeSize) {
+    let wanted: Vec<Rc<Job>> = paths.iter().map(|p| job_get(p, crate::glib::basename(p), size)).collect();
+    let jobs: Vec<Rc<Job>> = with(|r| r.jobs.values().cloned().collect());
     for job in jobs {
-        let keep = wanted.contains(&job);
-        if (*job).prefetch && !keep {
-            (*job).prefetch = false;
-            job_check(job);
+        let keep = wanted.iter().any(|w| Rc::ptr_eq(w, &job));
+        if job.prefetch.get() && !keep {
+            job.prefetch.set(false);
+            job_check(&job);
         } else if keep {
-            (*job).prefetch = true;
+            job.prefetch.set(true);
         }
     }
     pump();
 }
 
-/// The whole image, upright, at its own size (capped), or NULL. Blocking:
+/// The whole image, upright, at its own size (capped), or None. Blocking:
 /// call it from a worker thread.
-///
-/// # Safety
-/// A C string.
-pub unsafe extern "C" fn image_decode_whole(path: *const c_char) -> *mut gdkffi::GdkTexture {
-    let name = gl::g_path_get_basename(path);
-    let mut exif: *mut ExifInfo = null_mut();
-    let mut pix: *mut GdkPixbuf = null_mut();
-    if is_raw_photo_file(crate::glib::cstr(name).unwrap_or_default()) {
+pub fn image_decode_whole(path: &[u8]) -> Option<gdk::Texture> {
+    let mut exif: Option<ExifInfo> = None;
+    let mut pix = None;
+    if is_raw_photo_file(crate::glib::basename(path)) {
         pix = raw_preview(path, &mut exif);
     }
-    gl::g_free(name.cast());
-    if pix.is_null() {
-        exif_info_free(exif);
+    if pix.is_none() {
         exif = exif_read_file(path);
-        let (mut w, mut h): (c_int, c_int) = (0, 0);
-        if !pixbuf::gdk_pixbuf_get_file_info(path, &mut w, &mut h).is_null() && w > 0 && h > 0 {
+        let file = path_from_bytes(path);
+        if let Some((_, w, h)) = Pixbuf::file_info(&file).filter(|&(_, w, h)| w > 0 && h > 0) {
             let pixels = w as f64 * h as f64;
-            if pixels > MAX_DECODED_PIXELS {
+            pix = if pixels > MAX_DECODED_PIXELS {
                 let scale = (MAX_DECODED_PIXELS / pixels).sqrt();
-                pix = pixbuf::gdk_pixbuf_new_from_file_at_scale(path, 1.max((w as f64 * scale) as c_int),
-                                                                1.max((h as f64 * scale) as c_int), TRUE,
-                                                                null_mut());
+                Pixbuf::from_file_at_scale(&file, 1.max((w as f64 * scale) as c_int),
+                                           1.max((h as f64 * scale) as c_int), true)
+                .ok()
             } else {
-                pix = pixbuf::gdk_pixbuf_new_from_file(path, null_mut());
-            }
+                Pixbuf::from_file(&file).ok()
+            };
         }
     }
-    if pix.is_null() {
-        exif_info_free(exif);
-        return null_mut();
-    }
-    pix = apply_orientation(pix, if exif.is_null() { 0 } else { (*exif).orientation });
-    exif_info_free(exif);
-    let texture = texture_new_for_pixbuf(pix);
-    gobject::g_object_unref(pix.cast());
-    texture
+    let pix = apply_orientation(pix?, exif.as_ref().map_or(0, |e| e.orientation));
+    Some(texture_new_for_pixbuf(&pix))
 }

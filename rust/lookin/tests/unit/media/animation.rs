@@ -10,7 +10,17 @@ use crate::support::{cstr, iterate, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::ffi as g;
 use gtk4::glib::gobject_ffi as gobject;
-use lookin::media::animation::{animation_frames_free, animation_frames_load, lookin_animation_new};
+use gtk4::prelude::*;
+use lookin::media::animation::{animation_frames_load, lookin_animation_new, AnimationFrames};
+
+fn load_frames(path: &CString, w: i32, h: i32, cancel: Option<&gtk4::gio::Cancellable>) -> Option<Box<AnimationFrames>> {
+    animation_frames_load(path.as_bytes(), w, h, cancel)
+}
+
+/// The paintable of the frames, handed over as a pointer
+fn paintable(frames: Option<Box<AnimationFrames>>) -> *mut gdk::GdkPaintable {
+    gtk4::glib::translate::IntoGlibPtr::into_glib_ptr(lookin_animation_new(frames.expect("frames")))
+}
 use std::cell::Cell;
 use std::ffi::{c_void, CString};
 use std::path::{Path, PathBuf};
@@ -99,31 +109,28 @@ fn load() {
     let one = c_path(&write_gif(&dir, "one.gif", 1, 0, 5));
     let three = c_path(&write_gif(&dir, "three.gif", 3, 0, 5));
     let missing = c_path(&dir.join("none.gif"));
-    // SAFETY: C strings, NULL or a live cancellable; the frames are handed
-    // over to the paintable or freed
+    // SAFETY: the paintables of the module
     unsafe {
-        assert!(animation_frames_load(one.as_ptr(), 4, 2, null_mut()).is_null());
-        assert!(animation_frames_load(missing.as_ptr(), 4, 2, null_mut()).is_null());
-        let cancel = gtk4::gio::ffi::g_cancellable_new();
-        gtk4::gio::ffi::g_cancellable_cancel(cancel);
-        assert!(animation_frames_load(three.as_ptr(), 4, 2, cancel).is_null());
-        gobject::g_object_unref(cancel.cast());
-        let frames = animation_frames_load(three.as_ptr(), 40, 20, null_mut());
-        assert!(!frames.is_null());
-        let p = lookin_animation_new(frames);
+        assert!(load_frames(&one, 4, 2, None).is_none());
+        assert!(load_frames(&missing, 4, 2, None).is_none());
+        let cancel = gtk4::gio::Cancellable::new();
+        cancel.cancel();
+        assert!(load_frames(&three, 4, 2, Some(&cancel)).is_none());
+        let frames = load_frames(&three, 40, 20, None);
+        assert!(frames.is_some());
+        let p = paintable(frames);
         assert_eq!(gdk::gdk_paintable_get_intrinsic_width(p), 40);
         assert_eq!(gdk::gdk_paintable_get_intrinsic_height(p), 20);
         unref(p);
         // Too big for the budget of one animation (256 MB) to show it at a
         // quarter of its size at least: refused
         for _ in 0..3 {
-            assert!(animation_frames_load(three.as_ptr(), 30000, 30000, null_mut()).is_null());
+            assert!(load_frames(&three, 30000, 30000, None).is_none());
         }
         // The budget given back each time (512 MB in all): a small one still loads
-        let frames = animation_frames_load(three.as_ptr(), 4, 2, null_mut());
-        assert!(!frames.is_null());
-        animation_frames_free(frames);
-        animation_frames_free(null_mut());
+        let frames = load_frames(&three, 4, 2, None);
+        assert!(frames.is_some());
+        drop(frames);
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -136,8 +143,7 @@ fn play() {
     // 3 frames, red / green / blue, a loop count of 2 (played 3 times), 20 ms
     // a frame (0 or 1 cs would be 100 ms)
     let twice = c_path(&write_gif(&dir, "twice.gif", 3, 2, 2));
-    // SAFETY: a C string; the frames handed over to the paintable
-    let p = unsafe { lookin_animation_new(animation_frames_load(twice.as_ptr(), 4, 2, null_mut())) };
+    let p = paintable(load_frames(&twice, 4, 2, None));
     connect_invalidate(p);
     INVALIDATIONS.set(0);
     assert_eq!(red_of_frame(p), 255); // frame 0: red
@@ -150,8 +156,7 @@ fn play() {
     unref(p);
     // Forever: still going
     let forever = c_path(&write_gif(&dir, "forever.gif", 2, 0, 2));
-    // SAFETY: as above
-    let p = unsafe { lookin_animation_new(animation_frames_load(forever.as_ptr(), 4, 2, null_mut())) };
+    let p = paintable(load_frames(&forever, 4, 2, None));
     connect_invalidate(p);
     INVALIDATIONS.set(0);
     spin(400);

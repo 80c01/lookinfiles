@@ -481,10 +481,9 @@ unsafe extern "C" fn audio_tags_thread(task: *mut gio::GTask, _source: *mut gobj
     if !t.tags.is_null() && !(*t.tags).cover.is_null() {
         let mut len: usize = 0;
         let bytes = gl::g_bytes_get_data((*t.tags).cover.cast(), &mut len);
-        let pix = pixbuf_from_bytes(bytes.cast(), len, 480);
-        if !pix.is_null() {
-            t.cover = texture_new_for_pixbuf(pix);
-            gobject::g_object_unref(pix.cast());
+        let data = if bytes.is_null() { &[][..] } else { std::slice::from_raw_parts(bytes as *const u8, len) };
+        if let Some(pix) = pixbuf_from_bytes(data, 480) {
+            t.cover = gtk4::glib::translate::IntoGlibPtr::into_glib_ptr(texture_new_for_pixbuf(&pix));
         }
     }
     gio::g_task_return_boolean(task, TRUE);

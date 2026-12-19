@@ -8,10 +8,13 @@ use crate::preview::preview_state::{preview_state_kind, preview_state_path, prev
 use crate::search::search::search_forget_viewer_match;
 use crate::core::app_events::{app_emit, app_notice};
 use crate::core::app_types::AppData;
-use crate::gettext::tr_static;
+use crate::gettext::{tr, tr_static};
+use crate::glib::{printf, Arg};
 use crate::media::animation::lookin_animation_new;
-use crate::media::image_decode::{image_decode_async, image_decode_prefetch, image_decode_whole, image_decoded_free,
-                                 ImageDecodeSize, ImageDecoded};
+use crate::media::image_decode::{image_decode_async, image_decode_prefetch, image_decode_whole, ImageDecodeSize,
+                                 ImageDecoded};
+use gtk4::glib::translate::{from_glib_none, FromGlibPtrNone, IntoGlibPtr, ToGlibPtrMut};
+use gtk4::prelude::*;
 use crate::theme::icons::text_insert_file_icon;
 use crate::theme::text_style::{apply_viewer_language, set_view_monospace, set_view_text_padding};
 use crate::theme::text_tags::{text_tag_create, TagVal};
@@ -40,21 +43,13 @@ const TRUE: gl::gboolean = 1;
 /// A preview waiting for its image
 struct ImageRequest {
     app: *mut AppData,
-    name: *mut c_char,
-    cancellable: *mut gio::GCancellable, // the preview's
+    name: Vec<u8>,
+    cancellable: gtk4::gio::Cancellable, // the preview's
     size: ImageDecodeSize,
 }
 
-unsafe extern "C" fn image_request_free(data: *mut c_void) {
-    let rq = Box::from_raw(data as *mut ImageRequest);
-    gl::g_free(rq.name.cast());
-    if !rq.cancellable.is_null() {
-        gobject::g_object_unref(rq.cancellable.cast());
-    }
-}
-
 /// How the preview shows an image now (zoom and box: those of the view)
-unsafe fn preview_size(app: *mut AppData, render_raw: gl::gboolean, zoom: f64) -> ImageDecodeSize {
+unsafe fn preview_size(app: *mut AppData, render_raw: bool, zoom: f64) -> ImageDecodeSize {
     ImageDecodeSize {
         render_raw,
         zoom: if zoom > 0.0 { zoom } else { 1.0 },
@@ -72,7 +67,7 @@ enum Val {
 
 /// text_tag_create() of these properties (role values such as "@fg_strong"
 /// resolved and followed by text_tags)
-unsafe fn tag_create(buffer: *mut gtk::GtkTextBuffer, name: &CStr, props: &[(&'static CStr, Val)]) {
+fn tag_create(buffer: &gtk4::TextBuffer, name: &CStr, props: &[(&'static CStr, Val)]) {
     let props: Vec<(&CStr, TagVal)> = props
         .iter()
         .map(|(n, v)| (*n, match v {
@@ -81,14 +76,14 @@ unsafe fn tag_create(buffer: *mut gtk::GtkTextBuffer, name: &CStr, props: &[(&'s
             Val::Str(s) => TagVal::S(s),
         }))
         .collect();
-    text_tag_create(&gtk4::glib::translate::from_glib_none(buffer), Some(name), false, &props);
+    text_tag_create(buffer, Some(name), false, &props);
 }
 
-unsafe fn has_tag(buffer: *mut gtk::GtkTextBuffer, name: &CStr) -> bool {
-    !gtk::gtk_text_tag_table_lookup(gtk::gtk_text_buffer_get_tag_table(buffer), name.as_ptr()).is_null()
+fn has_tag(buffer: &gtk4::TextBuffer, name: &CStr) -> bool {
+    buffer.tag_table().lookup(&name.to_string_lossy()).is_some()
 }
 
-unsafe fn ensure_image_tags(buffer: *mut gtk::GtkTextBuffer) {
+fn ensure_image_tags(buffer: &gtk4::TextBuffer) {
     let center = gtk::GTK_JUSTIFY_CENTER;
     if !has_tag(buffer, c"img_center") {
         tag_create(buffer, c"img_center", &[(c"justification", Val::Int(center))]);
@@ -117,15 +112,8 @@ unsafe fn ensure_image_tags(buffer: *mut gtk::GtkTextBuffer) {
     }
 }
 
-unsafe fn insert_tagged(buffer: *mut gtk::GtkTextBuffer, iter: *mut gtk::GtkTextIter, text: *const c_char,
-                        tag: &CStr) {
-    gtk::gtk_text_buffer_insert_with_tags_by_name(buffer, iter, text, -1, tag.as_ptr(), null::<c_char>());
-}
-
-unsafe extern "C" fn on_image_preview_ready(d: *mut ImageDecoded, user_data: *mut c_void) {
-    let rq = &*(user_data as *const ImageRequest);
-    if rq.cancellable != (*rq.app).preview_cancellable {
-        image_decoded_free(d);
+unsafe fn on_image_preview_ready(rq: &ImageRequest, d: ImageDecoded) {
+    if rq.cancellable.as_ptr() != (*rq.app).preview_cancellable {
         return;
     }
     let app = rq.app;
@@ -133,84 +121,66 @@ unsafe extern "C" fn on_image_preview_ready(d: *mut ImageDecoded, user_data: *mu
 
     apply_viewer_language(app, null(), null());
     set_view_monospace((*app).text_view, FALSE);
-    gtk::gtk_text_view_set_wrap_mode((*app).text_view.cast(), gtk::GTK_WRAP_NONE);
+    let view: gtk4::TextView = from_glib_none((*app).text_view.cast::<gtk::GtkTextView>());
+    view.set_wrap_mode(gtk4::WrapMode::None);
     set_view_text_padding((*app).text_view);
-
-    let hadj = gtk::gtk_scrollable_get_hadjustment((*app).text_view.cast());
-    if !hadj.is_null() {
-        gtk::gtk_adjustment_set_value(hadj, gtk::gtk_adjustment_get_lower(hadj));
+    if let Some(hadj) = view.hadjustment() {
+        hadj.set_value(hadj.lower());
     }
-    let vadj = gtk::gtk_scrollable_get_vadjustment((*app).text_view.cast());
-    if !vadj.is_null() {
-        gtk::gtk_adjustment_set_value(vadj, gtk::gtk_adjustment_get_lower(vadj));
+    if let Some(vadj) = view.vadjustment() {
+        vadj.set_value(vadj.lower());
     }
 
-    let buffer = (*app).buffer;
-    gtk::gtk_text_buffer_set_text(buffer, c"".as_ptr(), -1);
+    let buffer: gtk4::TextBuffer = from_glib_none((*app).buffer);
+    buffer.set_text("");
     search_forget_viewer_match(app);
 
-    if !(*d).error_msg.is_null() {
-        gtk::gtk_text_buffer_set_text(buffer, (*d).error_msg, -1);
-        image_decoded_free(d);
+    if let Some(msg) = &d.error_msg {
+        buffer.set_text(msg);
         return;
     }
 
-    ensure_image_tags(buffer);
-    let mut iter: gtk::GtkTextIter = std::mem::zeroed();
-    gtk::gtk_text_buffer_get_end_iter(buffer, &mut iter);
+    ensure_image_tags(&buffer);
+    let mut iter = buffer.end_iter();
+    buffer.insert_with_tags_by_name(&mut iter, "\n", &["img_center"]);
 
-    insert_tagged(buffer, &mut iter, c"\n".as_ptr(), c"img_center");
+    let name = crate::glib::cstring(&rq.name);
+    text_insert_file_icon(buffer.as_ptr(), iter.to_glib_none_mut().0, name.as_ptr(), FALSE, c"img_header".as_ptr());
+    let name = String::from_utf8_lossy(&rq.name);
+    buffer.insert_with_tags_by_name(&mut iter, &format!("{name}\n"), &["img_header"]);
 
-    text_insert_file_icon(buffer, &mut iter, rq.name, FALSE, c"img_header".as_ptr());
-    let title = gl::g_strdup_printf(c"%s\n".as_ptr(), rq.name);
-    insert_tagged(buffer, &mut iter, title, c"img_header");
-    gl::g_free(title.cast());
-
-    let resized = (*d).orig_w != (*d).target_w || (*d).orig_h != (*d).target_h;
-    let animated = if !(*d).animation.is_null() { tr_static("  •  animated") } else { c"".as_ptr() };
+    let resized = d.orig_w != d.target_w || d.orig_h != d.target_h;
+    let animated = if d.animation.is_some() { tr("  •  animated").to_string_lossy().into_owned() } else { String::new() };
     let mode_hint = if rq.size.zoom != 1.0 {
-        gl::g_strdup_printf(tr_static("  [%.0f %%, press 0 to fit]"),
-                            100.0 * (*d).target_w as f64 / (*d).orig_w as f64)
-    } else if (*d).is_fitted != FALSE {
-        gl::g_strdup(tr_static("  [fitted, press m for 1:1, + / - to zoom]"))
+        String::from_utf8_lossy(&printf(&tr("  [%.0f %%, press 0 to fit]"),
+                                        &[Arg::F(100.0 * d.target_w as f64 / d.orig_w as f64)]))
+        .into_owned()
+    } else if d.is_fitted {
+        tr("  [fitted, press m for 1:1, + / - to zoom]").to_string_lossy().into_owned()
+    } else if rq.size.render_raw && resized {
+        tr("  [1:1 scale, press m to fit]").to_string_lossy().into_owned()
     } else {
-        gl::g_strdup(if rq.size.render_raw != FALSE && resized {
-            tr_static("  [1:1 scale, press m to fit]")
-        } else {
-            tr_static("  [1:1 scale]")
-        })
+        tr("  [1:1 scale]").to_string_lossy().into_owned()
     };
-    let meta = gl::g_strdup_printf(c"%s  •  %d × %d px  •  %s%s%s\n\n".as_ptr(), (*d).fmt_upper, (*d).orig_w,
-                                   (*d).orig_h, (*d).size_str, animated, mode_hint);
-    insert_tagged(buffer, &mut iter, meta, c"img_sub");
-    gl::g_free(meta.cast());
-    gl::g_free(mode_hint.cast());
+    let meta = format!("{}  •  {} × {} px  •  {}{}{}\n\n", d.fmt_upper.as_deref().unwrap_or("(null)"), d.orig_w,
+                       d.orig_h, d.size_str.as_deref().unwrap_or("(null)"), animated, mode_hint);
+    buffer.insert_with_tags_by_name(&mut iter, &meta, &["img_sub"]);
 
-    let mut animation: *mut gdk::GdkPaintable = null_mut();
-    if !(*d).animation.is_null() {
-        animation = lookin_animation_new((*d).animation); // takes the frames
-        (*d).animation = null_mut();
-    }
-    if !animation.is_null() || !(*d).texture.is_null() {
-        let paintable = if !animation.is_null() { animation } else { (*d).texture.cast() };
-        gtk::gtk_text_buffer_insert_paintable(buffer, &mut iter, paintable);
-        if !animation.is_null() {
-            gobject::g_object_unref(animation.cast());
-        }
-        let mut start_img = iter;
-        gtk::gtk_text_iter_backward_char(&mut start_img);
-        gtk::gtk_text_buffer_apply_tag_by_name(buffer, c"img_center".as_ptr(), &start_img, &iter);
+    let paintable: Option<gtk4::gdk::Paintable> = match d.animation {
+        Some(frames) => Some(lookin_animation_new(frames)),
+        None => d.texture.map(|t| t.upcast()),
+    };
+    if let Some(paintable) = paintable {
+        buffer.insert_paintable(&mut iter, &paintable);
+        let mut start_img = iter.clone();
+        start_img.backward_char();
+        buffer.apply_tag_by_name("img_center", &start_img, &iter);
     }
 
-    insert_tagged(buffer, &mut iter, c"\n\n".as_ptr(), c"img_center");
-    let mut i = 0;
-    while !(*d).details.is_null() && !(*(*d).details.add(i)).is_null() {
-        let line = gl::g_strdup_printf(c"%s\n".as_ptr(), *(*d).details.add(i));
-        insert_tagged(buffer, &mut iter, line, c"img_details");
-        gl::g_free(line.cast());
-        i += 1;
+    buffer.insert_with_tags_by_name(&mut iter, "\n\n", &["img_center"]);
+    for line in &d.details {
+        buffer.insert_with_tags_by_name(&mut iter, &format!("{line}\n"), &["img_details"]);
     }
-    image_decoded_free(d);
 }
 
 /// Render the image preview of a file (cancels the previous preview)
@@ -223,26 +193,24 @@ pub unsafe extern "C" fn render_image_preview(app: *mut AppData, name: *const c_
         gobject::g_object_unref((*app).preview_cancellable.cast());
         (*app).preview_cancellable = null_mut();
     }
-    (*app).preview_cancellable = gio::g_cancellable_new();
+    let cancellable = gtk4::gio::Cancellable::new();
+    (*app).preview_cancellable = cancellable.clone().into_glib_ptr();
 
-    let rq = Box::into_raw(Box::new(ImageRequest {
-        app,
-        name: gl::g_strdup(name),
-        cancellable: gobject::g_object_ref((*app).preview_cancellable.cast()).cast(),
-        size: preview_size(app, preview_state_raw(app), preview_state_zoom(app)),
-    }));
-    image_decode_async(full, name, &(*rq).size, (*rq).cancellable, on_image_preview_ready, rq.cast(),
-                       Some(image_request_free));
+    let name = crate::glib::cstr(name).unwrap_or_default();
+    let full = crate::glib::cstr(full).unwrap_or_default();
+    let rq = ImageRequest { app, name: name.to_vec(), cancellable: cancellable.clone(),
+                            size: preview_size(app, preview_state_raw(app) != FALSE, preview_state_zoom(app)) };
+    let size = rq.size;
+    image_decode_async(full, name, &size, Some(&cancellable), move |d| on_image_preview_ready(&rq, d));
 }
 
-/// Decode these images (NULL-terminated, may be NULL) ahead, at the size
-/// another file is first shown
+/// Decode these images ahead, at the size another file is first shown
 ///
 /// # Safety
-/// `app` is the AppData; paths NULL or a NULL-terminated array of C strings.
-pub unsafe extern "C" fn image_preview_prefetch(app: *mut AppData, paths: *const *const c_char) {
+/// `app` is the AppData.
+pub unsafe fn image_preview_prefetch(app: *mut AppData, paths: &[&[u8]]) {
     // Another file is shown fitted, at the zoom of 1 (show_selected_row())
-    let size = preview_size(app, FALSE, 1.0);
+    let size = preview_size(app, false, 1.0);
     image_decode_prefetch(paths, &size);
 }
 
@@ -311,44 +279,29 @@ unsafe extern "C" fn on_preview_scroll(controller: *mut gtk::GtkEventControllerS
 
 // --- Copy Image (preview context menu) ---
 
-unsafe extern "C" fn object_unref(object: *mut c_void) {
-    gobject::g_object_unref(object.cast());
-}
-
-/// Worker: the whole image, upright, at its own size (capped)
-unsafe extern "C" fn copy_image_thread_func(task: *mut gio::GTask, _source: *mut gobject::GObject,
-                                            task_data: *mut c_void, _cancellable: *mut gio::GCancellable) {
-    let texture = image_decode_whole(task_data as *const c_char);
-    gio::g_task_return_pointer(task, texture.cast(), if texture.is_null() { None } else { Some(object_unref) });
-}
-
-unsafe extern "C" fn on_copy_image_ready(_source: *mut gobject::GObject, res: *mut gio::GAsyncResult,
-                                         user_data: *mut c_void) {
-    let app = user_data as *mut AppData;
-    let texture = gio::g_task_propagate_pointer(res.cast(), null_mut()) as *mut gdk::GdkTexture;
-    let name = gl::g_path_get_basename(gio::g_task_get_task_data(res.cast()) as *const c_char);
-    let msg = if !texture.is_null() {
-        gdk::gdk_clipboard_set_texture(gtk::gtk_widget_get_clipboard((*app).text_view), texture);
-        gobject::g_object_unref(texture.cast());
-        gl::g_strdup_printf(tr_static("Copied image “%s”"), name)
-    } else {
-        gl::g_strdup_printf(tr_static("Cannot copy image “%s”"), name)
-    };
-    app_notice(app, msg, FALSE);
-    gl::g_free(msg.cast());
-    gl::g_free(name.cast());
-}
-
 unsafe extern "C" fn on_copy_image(_action: *mut gio::GSimpleAction, _param: *mut gl::GVariant, data: *mut c_void) {
     let app = data as *mut AppData;
     let path = preview_state_path(app);
     if path.is_null() || preview_state_kind(app) != FILE_KIND_IMAGE {
         return;
     }
-    let task = gio::g_task_new(null_mut(), null_mut(), Some(on_copy_image_ready), app.cast());
-    gio::g_task_set_task_data(task, gl::g_strdup(path).cast(), Some(gl::g_free));
-    gio::g_task_run_in_thread(task, Some(copy_image_thread_func));
-    gobject::g_object_unref(task.cast());
+    let path = crate::glib::cstr(path).unwrap_or_default().to_vec();
+    let name = crate::glib::basename(&path).to_vec();
+    // Worker: the whole image, upright, at its own size (capped)
+    let work = gtk4::gio::spawn_blocking(move || image_decode_whole(&path));
+    gtk4::glib::MainContext::default().spawn_local(async move {
+        let texture = work.await.ok().flatten();
+        let msg = match texture {
+            Some(texture) => {
+                gtk4::gdk::Clipboard::set_texture(&gtk4::Widget::from_glib_none((*app).text_view).clipboard(),
+                                                  &texture);
+                printf(&tr("Copied image “%s”"), &[Arg::S(&name)])
+            }
+            None => printf(&tr("Cannot copy image “%s”"), &[Arg::S(&name)]),
+        };
+        let msg = crate::glib::cstring(&msg);
+        app_notice(app, msg.as_ptr(), FALSE);
+    });
 }
 
 /// Right click: the menu item shows only while an image is previewed

@@ -12,10 +12,16 @@ use gtk4::gdk_pixbuf::ffi as pixbuf;
 use gtk4::ffi as g;
 use gtk4::glib::gobject_ffi as gobject;
 use gtk4::gsk::ffi as gsk;
-use lookin::media::image_utils::pixbuf_from_file;
-use lookin::media::inline_animation::inline_image_new;
+use lookin::media::image_utils::image_from_file;
+use lookin::media::inline_animation::inline_image;
+
+/// inline_image() of a pixbuf pointer, handed over as a pointer
+fn inline_image_new(pix: *mut pixbuf::GdkPixbuf) -> *mut gdk::GdkPaintable {
+    // SAFETY: a live pixbuf
+    let pix: gtk4::gdk_pixbuf::Pixbuf = unsafe { gtk4::glib::translate::from_glib_none(pix) };
+    gtk4::glib::translate::IntoGlibPtr::into_glib_ptr(inline_image(&pix, None))
+}
 use std::cell::Cell;
-use std::ptr::null_mut;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -81,9 +87,10 @@ fn images() {
 
     // SAFETY: a C string; the pixbuf and paintables are released below
     unsafe {
-        let pix = pixbuf_from_file(gif_c.as_ptr(), 0);
+        let pix: *mut pixbuf::GdkPixbuf = image_from_file(gif_c.as_bytes(), 0)
+            .map_or(std::ptr::null_mut(), gtk4::glib::translate::IntoGlibPtr::into_glib_ptr);
         assert!(!pix.is_null());
-        let p = inline_image_new(pix, null_mut());
+        let p = inline_image_new(pix);
         assert_eq!(gdk::gdk_paintable_get_intrinsic_width(p), 6);
         assert_eq!(gdk::gdk_paintable_get_intrinsic_height(p), 4);
         assert_eq!(gdk::gdk_paintable_get_flags(p), 0); // an animation comes
@@ -96,7 +103,7 @@ fn images() {
         assert_eq!(TEXTURE_HEIGHT.get(), 4);
         unref(p);
         // Released at once: its decoding is cancelled, nothing left behind
-        let p = inline_image_new(pix, null_mut());
+        let p = inline_image_new(pix);
         unref(p);
         spin(100);
         unref(pix);
@@ -104,7 +111,7 @@ fn images() {
         // A still picture
         let still = pixbuf::gdk_pixbuf_new(pixbuf::GDK_COLORSPACE_RGB, 0, 8, 5, 3);
         pixbuf::gdk_pixbuf_fill(still, 0x00ff00ff);
-        let p = inline_image_new(still, null_mut());
+        let p = inline_image_new(still);
         assert_eq!(gdk::gdk_paintable_get_flags(p), gdk::GDK_PAINTABLE_STATIC_CONTENTS);
         assert_eq!(gdk::gdk_paintable_get_intrinsic_width(p), 5);
         unref(p);

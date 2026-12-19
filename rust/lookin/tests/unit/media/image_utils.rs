@@ -6,7 +6,7 @@
 //! display: skipped without one.
 
 use crate::support::display::{no_display, window};
-use crate::support::{borrowed, cstr, iterate, owned, tmp_dir, Suite};
+use crate::support::{cstr, iterate, owned, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::gdk_pixbuf::ffi as pixbuf;
 use gtk4::ffi as g;
@@ -82,34 +82,51 @@ fn unref<T>(p: *mut T) {
     unsafe { gobject::g_object_unref(p.cast()) }
 }
 
+/// A pixbuf of the module handed over as a pointer (NULL for none)
+fn raw(p: Option<gtk4::gdk_pixbuf::Pixbuf>) -> *mut pixbuf::GdkPixbuf {
+    p.map_or(null_mut(), gtk4::glib::translate::IntoGlibPtr::into_glib_ptr)
+}
+
+/// The pixbuf of a pointer (a new reference)
+fn pb(p: *mut pixbuf::GdkPixbuf) -> gtk4::gdk_pixbuf::Pixbuf {
+    // SAFETY: a live pixbuf
+    unsafe { gtk4::glib::translate::from_glib_none(p) }
+}
+
+/// The texture of the module for a pixbuf pointer, handed over
+fn tex(p: *mut pixbuf::GdkPixbuf) -> *mut gdk::GdkTexture {
+    gtk4::glib::translate::IntoGlibPtr::into_glib_ptr(texture_new_for_pixbuf(&pb(p)))
+}
+
 fn from_uri(uri: Option<&str>, max: c_int) -> *mut pixbuf::GdkPixbuf {
-    let u = uri.map(cstr);
-    // SAFETY: NULL or a C string
-    unsafe { pixbuf_from_data_uri(u.as_ref().map_or(null(), |u| u.as_ptr()), max) }
+    raw(uri.and_then(|u| image_from_data_uri(u.as_bytes(), max)))
+}
+
+fn from_bytes(data: &[u8], max: c_int) -> *mut pixbuf::GdkPixbuf {
+    raw(pixbuf_from_bytes(data, max))
 }
 
 fn bytes() {
     let src = solid(40, 20, false, 0x336699ff);
     let png = png_of(src);
     let (data, len) = (png.as_ptr(), png.len());
-    // SAFETY: the PNG's bytes, or NULL / a short length
+    // SAFETY: the PNG's bytes
     unsafe {
-        let full = pixbuf_from_bytes(data, len, 0);
+        let full = from_bytes(&png, 0);
         assert_eq!(width(full), 40);
         assert_eq!(height(full), 20);
-        let same = pixbuf_from_bytes(data, len, 40); // never scaled up, nor at its width
+        let same = from_bytes(&png, 40); // never scaled up, nor at its width
         assert_eq!(width(same), 40);
-        let less = pixbuf_from_bytes(data, len, 39); // a pixel narrower: scaled
+        let less = from_bytes(&png, 39); // a pixel narrower: scaled
         assert_eq!(width(less), 39);
         unref(less);
-        let half = pixbuf_from_bytes(data, len, 10);
+        let half = from_bytes(&png, 10);
         assert_eq!(width(half), 10);
         assert_eq!(height(half), 5);
-        let thin = pixbuf_from_bytes(data, len, 1); // at least a pixel high
+        let thin = from_bytes(&png, 1); // at least a pixel high
         assert_eq!(height(thin), 1);
-        assert!(pixbuf_from_bytes(data, 0, 0).is_null());
-        assert!(pixbuf_from_bytes(null(), 3, 0).is_null());
-        assert!(pixbuf_from_bytes(b"nonsense".as_ptr(), 8, 0).is_null());
+        assert!(from_bytes(&png[..0], 0).is_null());
+        assert!(from_bytes(b"nonsense", 0).is_null());
         // Data URIs
         let b64 = owned(glib::g_base64_encode(data, len)).unwrap();
         let fromuri = from_uri(Some(&format!("data:image/png;base64,{b64}")), 20);
@@ -126,26 +143,24 @@ fn bytes() {
     unref(src);
 }
 
-unsafe extern "C" fn copy_func(path: *const c_char) -> *mut c_char {
-    // SAFETY: a C string
-    unsafe { glib::g_strconcat(path, c".copy".as_ptr(), null::<c_char>()) }
+fn copy_func(path: &[u8]) -> Option<Vec<u8>> {
+    Some([path, b".copy"].concat())
 }
 
 fn from_file(path: Option<&str>, max: c_int) -> *mut pixbuf::GdkPixbuf {
-    let p = path.map(cstr);
-    // SAFETY: NULL or a C string
-    unsafe { pixbuf_from_file(p.as_ref().map_or(null(), |p| p.as_ptr()), max) }
+    raw(path.and_then(|p| image_from_file(p.as_bytes(), max)))
 }
 
 fn local(path: Option<&str>) -> Option<String> {
-    let p = path.map(cstr);
-    // SAFETY: NULL or a C string; the result is ours
-    unsafe { owned(image_file_local(p.as_ref().map_or(null(), |p| p.as_ptr()))) }
+    path.and_then(|p| image_local_file(p.as_bytes())).map(|l| String::from_utf8(l).unwrap())
 }
 
 fn animated(head: &[u8]) -> bool {
-    // SAFETY: a byte slice
-    unsafe { file_may_be_animated(head.as_ptr(), head.len()) != 0 }
+    file_may_be_animated(head)
+}
+
+fn animated_file(pix: *mut pixbuf::GdkPixbuf) -> Option<String> {
+    pixbuf_animated_file(&pb(pix)).map(|f| String::from_utf8(f).unwrap())
 }
 
 fn files() {
@@ -165,7 +180,7 @@ fn files() {
     // SAFETY: live pixbufs throughout
     unsafe {
         assert_eq!(pixbuf::gdk_pixbuf_get_n_channels(pix), 4);
-        assert_eq!(borrowed(pixbuf_animated_file(pix)), Some(webp_s));
+        assert_eq!(animated_file(pix).as_deref(), Some(webp_s));
     }
     unref(pix);
     pix = from_file(Some(webp_s), 1);
@@ -176,8 +191,7 @@ fn files() {
     pix = from_file(Some(png_s), 15);
     assert_eq!(width(pix), 15);
     assert_eq!(height(pix), 5);
-    // SAFETY: a live pixbuf
-    assert!(unsafe { pixbuf_animated_file(pix) }.is_null());
+    assert!(animated_file(pix).is_none());
     unref(pix);
     let missing = dir.join("none.png");
     let missing_s = missing.to_str().unwrap();
@@ -193,11 +207,9 @@ fn files() {
     assert_eq!(local(dir.to_str()), None);
     assert_eq!(local(Some(missing_s)), None);
     assert_eq!(local(None), None);
-    // SAFETY: a function of the signature asked
-    unsafe { image_file_set_func(Some(copy_func)) };
+    image_file_set_func(Some(copy_func));
     assert!(local(Some(missing_s)).unwrap().ends_with("none.png.copy"));
-    // SAFETY: as above
-    unsafe { image_file_set_func(None) };
+    image_file_set_func(None);
     unref(src);
     std::fs::remove_file(&webp).unwrap();
     std::fs::remove_file(&png).unwrap();
@@ -208,7 +220,7 @@ fn texture() {
     let rgb = solid(3, 2, false, 0x102030ff);
     // SAFETY: live pixbufs; the textures are released here
     unsafe {
-        let t = texture_new_for_pixbuf(rgb);
+        let t = tex(rgb);
         assert_eq!(gdk::gdk_texture_get_width(t), 3);
         assert_eq!(gdk::gdk_texture_get_height(t), 2);
         assert_eq!(gdk::gdk_texture_get_format(t), gdk::GDK_MEMORY_R8G8B8);
@@ -218,7 +230,7 @@ fn texture() {
         assert_eq!(px[2], 0x10);
         unref(t);
         let rgba = solid(2, 2, true, 0x10203040);
-        let t = texture_new_for_pixbuf(rgba);
+        let t = tex(rgba);
         assert_eq!(gdk::gdk_texture_get_format(t), gdk::GDK_MEMORY_R8G8B8A8);
         unref(t);
         unref(rgba);
@@ -239,8 +251,11 @@ fn fit() {
         let win = window(view);
         spin(100);
         let pix = solid(100, 33, false, 0x445566ff);
-        let t = texture_new_for_pixbuf(pix);
-        let fit = fit_image_new(t, view.cast());
+        let t = tex(pix);
+        let t_ref: gtk4::gdk::Texture = gtk4::glib::translate::from_glib_none(t);
+        let view_ref: gtk4::TextView = gtk4::glib::translate::from_glib_none(view.cast::<g::GtkTextView>());
+        let fit_ref = fit_image_new(&t_ref, Some(&view_ref));
+        let fit = gtk4::glib::object::ObjectType::as_ptr(&fit_ref) as *mut gdk::GdkPaintable;
         let width = g::gtk_widget_get_width(view);
         assert!(width >= 62);
         // The view's width less its margins and 2 pixels of slack
@@ -250,7 +265,8 @@ fn fit() {
         assert_eq!(gdk::gdk_paintable_get_intrinsic_aspect_ratio(fit), 100.0 / 33.0);
         assert_eq!(gdk::gdk_paintable_get_flags(fit), gdk::GDK_PAINTABLE_STATIC_CONTENTS);
         // Without a view: its natural size
-        let natural = fit_image_new(t, null_mut());
+        let natural_ref = fit_image_new(&t_ref, None);
+        let natural = gtk4::glib::object::ObjectType::as_ptr(&natural_ref) as *mut gdk::GdkPaintable;
         assert_eq!(gdk::gdk_paintable_get_intrinsic_width(natural), 100);
         assert_eq!(gdk::gdk_paintable_get_intrinsic_height(natural), 33);
         // The view wider than the picture: its natural width, at idle
@@ -259,11 +275,13 @@ fn fit() {
         assert_eq!(gdk::gdk_paintable_get_intrinsic_width(fit), 100);
         assert_eq!(gdk::gdk_paintable_get_intrinsic_height(fit), 33);
         // An animation
-        fit_image_expect_animation(natural.cast());
+        fit_image_expect_animation(&natural_ref);
         assert_eq!(gdk::gdk_paintable_get_flags(natural), 0);
         let other = solid(4, 4, false, 0x00ff00ff);
-        let frame = texture_new_for_pixbuf(other);
-        fit_image_set_animation(fit.cast(), frame.cast());
+        let frame = tex(other);
+        let frame_ref: gtk4::gdk::Paintable = gtk4::glib::translate::from_glib_none(frame.cast::<gdk::GdkPaintable>());
+        fit_image_set_animation(&fit_ref, &frame_ref);
+        drop(frame_ref);
         assert_eq!(gdk::gdk_paintable_get_flags(fit), 0);
         let snap = g::gtk_snapshot_new();
         gdk::gdk_paintable_snapshot(fit, snap.cast(), 8.0, 8.0);
@@ -273,8 +291,9 @@ fn fit() {
         gsk::gsk_render_node_unref(node);
         unref(frame);
         unref(other);
-        unref(natural);
-        unref(fit);
+        drop(natural_ref);
+        drop(fit_ref);
+        drop(t_ref);
         unref(t);
         unref(pix);
         g::gtk_window_destroy(win.cast());

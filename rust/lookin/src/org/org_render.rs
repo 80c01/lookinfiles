@@ -11,12 +11,10 @@
 use crate::core::file_types::file_extension;
 use crate::glib::{self as g, c_isspace, cstring, strip};
 use crate::markup::md_out::*;
-use crate::media::image_utils::{image_file_local, pixbuf_from_file, FIT_IMAGE_MAX_WIDTH};
+use crate::media::image_utils::{image_from_file, image_local_file, FIT_IMAGE_MAX_WIDTH};
 use crate::org::org_doc::heading_level;
 use gtk4::glib::ffi as gffi;
-use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
-use std::ptr::null_mut;
 
 pub const ORG_GLOBAL_SHOW_ALL: c_int = 0;
 
@@ -141,14 +139,10 @@ impl Render {
             })
         };
         // a copy for a remote machine's file
-        let local = image_file_local(img_path.as_ref().map_or(std::ptr::null(), |p| p.as_ptr()));
+        let local = img_path.as_ref().and_then(|p| image_local_file(p.to_bytes()));
         // Natural size, shrunk to the view width
-        let pix = if local.is_null() { null_mut() } else { pixbuf_from_file(local, FIT_IMAGE_MAX_WIDTH) };
-        g::g_free(local.cast());
-        if !pix.is_null() {
-            let image: gtk4::glib::Object = gtk4::glib::translate::from_glib_none(pix.cast::<gtk4::glib::gobject_ffi::GObject>());
-            md_out_add_image(&mut self.out.borrow_mut(), &image);
-            gobject::g_object_unref(pix.cast());
+        if let Some(pix) = local.and_then(|l| image_from_file(&l, FIT_IMAGE_MAX_WIDTH)) {
+            md_out_add_image(&mut self.out.borrow_mut(), gtk4::prelude::Cast::upcast_ref(&pix));
             return;
         }
         let start = self.offset();
