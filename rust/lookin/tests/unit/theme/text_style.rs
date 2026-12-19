@@ -16,7 +16,8 @@ use std::path::PathBuf;
 use std::ptr::null;
 
 #[cfg(have_gsv)]
-const CASES: &[(&str, fn())] = &[("view", view), ("code_file", code_file), ("languages", languages), ("scheme", scheme)];
+const CASES: &[(&str, fn())] =
+    &[("view", view), ("code_file", code_file), ("languages", languages), ("scheme", scheme), ("safe_api", safe_api)];
 #[cfg(not(have_gsv))]
 const CASES: &[(&str, fn())] = &[("view", view), ("code_file", code_file)];
 
@@ -262,3 +263,49 @@ fn scheme() {
     palette_reset();
 }
 
+
+/// The Rust API on gtk4-rs objects
+#[cfg(have_gsv)]
+fn safe_api() {
+    use gtk4::prelude::*;
+    use sourceview5::prelude::*;
+    if no_display() {
+        return;
+    }
+    let v = gtk4::TextView::new();
+    view_monospace(&v, true);
+    assert!(v.has_css_class("code-font") && v.is_monospace());
+    view_monospace(&v, false);
+    assert!(!v.has_css_class("code-font") && !v.is_monospace());
+    view_text_padding(&v);
+    assert_eq!(v.left_margin(), PREVIEW_TEXT_PADDING_X);
+    assert_eq!(v.bottom_margin(), PREVIEW_TEXT_PADDING_Y + TEXT_SCROLLBAR_CLEARANCE);
+    // Not a text view: only the class
+    let label = gtk4::Label::new(None);
+    view_monospace(&label, true);
+    view_text_padding(&label);
+    assert!(label.has_css_class("code-font"));
+    viewer_background(&v);
+    assert_eq!(v.widget_name(), "viewer");
+    assert!(lookin::theme::text_style::code_file(b"x.RS"));
+    assert!(!lookin::theme::text_style::code_file(b"photo.jpeg"));
+
+    let b = sourceview5::Buffer::new(None);
+    let tb: &gtk4::TextBuffer = b.upcast_ref();
+    buffer_language(tb, Some(b"a.c"), false);
+    assert_eq!(b.language().map(|l| l.id()).as_deref(), Some("c"));
+    buffer_language(tb, Some(b"notes.org"), false);
+    assert!(b.language().is_none() && !b.is_highlight_syntax());
+    buffer_language(tb, None, true);
+    assert_eq!(b.language().map(|l| l.id()).as_deref(), Some("org"));
+    assert!(viewer_language(Some(tb), Some(b"tool.sh"), None));
+    assert_eq!(b.language().map(|l| l.id()).as_deref(), Some("sh"));
+    assert!(!viewer_language(Some(tb), None, None));
+    assert!(b.language().is_none());
+    assert!(viewer_language(None, Some(b"a.c"), None));
+    vscode_scheme(tb, &v);
+    assert_eq!(b.style_scheme().map(|s| s.id()).as_deref(), Some("vscode-dark"));
+    let code = highlighted_code_buffer(b"c", b"int x;\0ignored").expect("a highlighted buffer");
+    let (start, end) = code.bounds();
+    assert_eq!(code.text(&start, &end, false), "int x;");
+}

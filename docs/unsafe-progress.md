@@ -7,9 +7,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 12618 | -7723 |
-| raw_ptr | 38798 | 19152 | -19646 |
-| extern_fn | 6957 | 3357 | -3600 |
+| unsafe | 20341 | 12610 | -7731 |
+| raw_ptr | 38798 | 19095 | -19703 |
+| extern_fn | 6957 | 3355 | -3602 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
 | transmute | 264 | 156 | -108 |
@@ -264,9 +264,9 @@ Progress = the share of `unsafe` + raw pointers gone from the 140 modules of lay
 | workspace/session_store.rs | 23 | 0 | 88 | 0 | safe |
 | workspace/tab_tree.rs | 13 | 0 | 24 | 0 | safe |
 
-## Step 5: widgets and features (layers 2 to 5): 35.1 %
+## Step 5: widgets and features (layers 2 to 5): 35.3 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 326 modules above layer 1 since the crates of step 5 came in (27689 then, 17980 now). 80 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 326 modules above layer 1 since the crates of step 5 came in (27689 then, 17915 now). 80 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
@@ -276,7 +276,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 326 modules above 
 | clock/ | 1 | 0 | 199 | 199 |
 | code/ | 32 | 15 | 2978 | 910 |
 | core/ | 23 | 1 | 2028 | 2036 |
-| debug/ | 8 | 4 | 1160 | 222 |
+| debug/ | 8 | 4 | 1160 | 221 |
 | diskuse/ | 7 | 0 | 761 | 761 |
 | editor/ | 25 | 2 | 2646 | 1889 |
 | explorer/ | 24 | 0 | 1914 | 1824 |
@@ -289,12 +289,12 @@ Progress = the share of `unsafe` + raw pointers gone from the 326 modules above 
 | notes/ | 4 | 0 | 359 | 356 |
 | office/ | 2 | 2 | 0 | 0 |
 | org/ | 3 | 0 | 110 | 110 |
-| preview/ | 28 | 5 | 2357 | 1288 |
+| preview/ | 28 | 5 | 2357 | 1282 |
 | search/ | 11 | 1 | 1089 | 253 |
 | sysmon/ | 3 | 0 | 310 | 310 |
 | tasks/ | 6 | 0 | 553 | 550 |
 | terminal/ | 6 | 0 | 741 | 526 |
-| theme/ | 5 | 1 | 244 | 251 |
+| theme/ | 5 | 1 | 244 | 193 |
 | tools/ | 2 | 1 | 14 | 14 |
 | vim/ | 14 | 12 | 405 | 19 |
 | widgets/ | 19 | 0 | 1493 | 1485 |

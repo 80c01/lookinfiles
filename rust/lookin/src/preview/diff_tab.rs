@@ -26,8 +26,8 @@ use crate::preview::diff_tab_render::{diff_render_split, diff_render_unified, Di
 use crate::theme::icons::{icon_button, icon_image};
 use crate::theme::palette::{palette_color, PAL_DIFF_ADDED_FG, PAL_DIFF_REMOVED_FG, PAL_FG_SUBTLE};
 #[cfg(have_gsv)]
-use crate::theme::text_style::apply_vscode_scheme;
-use crate::theme::text_style::{apply_buffer_language, set_view_monospace, set_view_text_padding};
+use crate::theme::text_style::vscode_scheme;
+use crate::theme::text_style::{buffer_language, view_monospace, view_text_padding};
 use crate::widgets::focus_route::{focus_route_mark_focus_on, focus_route_panel_action, focus_route_return,
                                   focus_route_return_target};
 use crate::widgets::panels::{app_nav_style, paned_use_thin_handle};
@@ -409,11 +409,8 @@ fn apply_diff_result(dt: &DiffTab, result: Result<SideDiffDoc, Vec<u8>>) {
     }
 
     if let Some(hint) = &dt.src.lang_hint {
-        // SAFETY: live buffers and a C string
-        unsafe {
-            apply_buffer_language(dt.left_buf.to_glib_none().0, hint.as_ptr(), 0);
-            apply_buffer_language(dt.right_buf.to_glib_none().0, hint.as_ptr(), 0);
-        }
+        buffer_language(&dt.left_buf, Some(hint.as_bytes()), false);
+        buffer_language(&dt.right_buf, Some(hint.as_bytes()), false);
     }
     diff_render_split(&doc, &dt.left_buf, &dt.right_buf, Some(&dt.left_gutter), Some(&dt.right_gutter));
     let unified = diff_render_unified(&doc, &dt.unified_buf);
@@ -707,13 +704,10 @@ fn make_diff_view() -> (gtk::TextView, gtk::TextBuffer) {
     view.set_editable(false);
     view.set_cursor_visible(true);
     view.set_wrap_mode(gtk::WrapMode::None);
-    // SAFETY: a live view and its source buffer
-    unsafe {
-        set_view_monospace(raw(&view), 1);
-        set_view_text_padding(raw(&view));
-        #[cfg(have_gsv)]
-        apply_vscode_scheme(buf.to_glib_none().0, raw(&view));
-    }
+    view_monospace(&view, true);
+    view_text_padding(&view);
+    #[cfg(have_gsv)]
+    vscode_scheme(&buf, &view);
     (view, buf)
 }
 

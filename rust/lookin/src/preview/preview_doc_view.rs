@@ -14,7 +14,7 @@ use crate::preview::preview_doc::{color_contrast, color_format, color_parse, col
 use crate::preview::preview_doc::{PREVIEW_DOC_HTML, PREVIEW_DOC_MARKDOWN};
 use crate::theme::fonts::{FONT_SCALE_H1, FONT_SCALE_H2, FONT_SCALE_H3, FONT_SCALE_TITLE};
 use crate::theme::palette::palette_color;
-use crate::theme::text_style::{set_view_monospace, set_view_text_padding};
+use crate::theme::text_style::{view_monospace, view_text_padding};
 use gtk4::glib::translate::{ToGlibPtr, ToGlibPtrMut};
 use gtk4::pango::ffi as pango_ffi;
 use gtk4::prelude::*;
@@ -386,12 +386,9 @@ pub fn preview_doc_show(view: &gtk4::TextView, doc: &PreviewDoc, path: Option<&[
     let buffer = view.buffer();
     let kept_top = take_kept_top(&buffer, doc, path);
     set_data_ptr(&buffer, c"minimap_paged", if doc.paged { 1 as *mut c_void } else { std::ptr::null_mut() });
-    let widget: *mut gtk4::ffi::GtkWidget = view.upcast_ref::<gtk4::Widget>().to_glib_none().0;
-    // SAFETY: a live text view
-    unsafe { set_view_text_padding(widget) };
+    view_text_padding(view);
     if doc.format == PREVIEW_DOC_HTML || doc.format == PREVIEW_DOC_MARKDOWN {
-        // SAFETY: a live text view
-        unsafe { set_view_monospace(widget, 0) };
+        view_monospace(view, false);
         view.set_wrap_mode(gtk4::WrapMode::WordChar);
         if doc.format == PREVIEW_DOC_HTML {
             ensure_html_tags(&buffer);
@@ -402,8 +399,7 @@ pub fn preview_doc_show(view: &gtk4::TextView, doc: &PreviewDoc, path: Option<&[
         }
         return;
     }
-    // SAFETY: a live text view
-    unsafe { set_view_monospace(widget, doc.monospace as c_int) };
+    view_monospace(view, doc.monospace);
     view.set_wrap_mode(if doc.wrap { gtk4::WrapMode::WordChar } else { gtk4::WrapMode::None });
     load_font_files(view, &doc.font_files);
     buffer.set_text("");

@@ -1,16 +1,19 @@
 //! Text view styling shared by the viewer, editor and preview renderers
 //! (theme/text_style.rs): the Dark+ GtkSourceView scheme, the panel
 //! background, monospace and the syntax language.
+//!
+//! The Rust API takes gtk4-rs objects (`view_monospace`, `view_text_padding`,
+//! `viewer_background`, `code_file`, `buffer_language`, `viewer_language`,
+//! `vscode_scheme`); the functions of the C names are thin wrappers kept for
+//! the callers that still hold raw pointers.
 
 use crate::core::app_types::AppData;
 use crate::core::file_types::file_extension;
-use crate::glib::cstr;
-use gtk4::ffi as gtk;
-use std::cell::Cell;
-#[cfg(have_gsv)]
-use std::ffi::c_void;
-use std::ffi::{c_char, c_int};
-use crate::theme::theme::theme_add_css;
+use crate::theme::theme::theme_add_css_str;
+use gtk4::glib::translate::{from_glib_borrow, Borrowed};
+use gtk4::prelude::*;
+use std::cell::RefCell;
+use std::ffi::{c_char, c_int, CStr};
 
 /// PREVIEW_TEXT_PADDING_X, _Y and TEXT_SCROLLBAR_CLEARANCE of app_types.rs
 const PADDING_X: c_int = 10;
@@ -19,49 +22,40 @@ const SCROLLBAR_CLEARANCE: c_int = 14;
 
 thread_local! {
     /// The display the #viewer rule was added for
-    static STYLED_DISPLAY: Cell<*mut gtk4::gdk::ffi::GdkDisplay> = const { Cell::new(std::ptr::null_mut()) };
+    static STYLED_DISPLAY: RefCell<gtk4::glib::WeakRef<gtk4::gdk::Display>> = RefCell::default();
 }
 
 /// Preview panel background (palette bg_view) and text padding
-///
-/// # Safety
-/// `view` is a widget.
-pub unsafe extern "C" fn apply_viewer_background(view: *mut gtk::GtkWidget) {
-    gtk::gtk_widget_set_name(view, c"viewer".as_ptr());
+pub fn viewer_background(view: &impl IsA<gtk4::Widget>) {
+    view.set_widget_name("viewer");
     // The rule targets #viewer only: one provider for the display is enough
-    let display = gtk::gtk_widget_get_display(view);
-    if display != STYLED_DISPLAY.get() {
-        theme_add_css(c"#viewer text { background-color: @bg_view; }".as_ptr());
-        STYLED_DISPLAY.set(display);
+    let display = view.display();
+    let styled = STYLED_DISPLAY.with_borrow(|d| d.upgrade());
+    if styled.as_ref() != Some(&display) {
+        theme_add_css_str(c"#viewer text { background-color: @bg_view; }");
+        STYLED_DISPLAY.with_borrow(|d| d.set(Some(&display)));
     }
 }
 
 /// Monospace font toggle for a GtkTextView
-///
-/// # Safety
-/// `view` is NULL or a GtkTextView.
-pub unsafe extern "C" fn set_view_monospace(view: *mut gtk::GtkWidget, monospace: c_int) {
-    if view.is_null() {
-        return;
-    }
-    if monospace != 0 {
-        gtk::gtk_widget_add_css_class(view, c"code-font".as_ptr());
+pub fn view_monospace(view: &impl IsA<gtk4::Widget>, monospace: bool) {
+    if monospace {
+        view.add_css_class("code-font");
     } else {
-        gtk::gtk_widget_remove_css_class(view, c"code-font".as_ptr());
+        view.remove_css_class("code-font");
     }
-    gtk::gtk_text_view_set_monospace(view as *mut gtk::GtkTextView, monospace);
+    if let Some(tv) = view.dynamic_cast_ref::<gtk4::TextView>() {
+        tv.set_monospace(monospace);
+    }
 }
 
 /// Standard text padding of the preview text view
-///
-/// # Safety
-/// `view` is a GtkTextView.
-pub unsafe extern "C" fn set_view_text_padding(view: *mut gtk::GtkWidget) {
-    let v = view as *mut gtk::GtkTextView;
-    gtk::gtk_text_view_set_left_margin(v, PADDING_X);
-    gtk::gtk_text_view_set_right_margin(v, PADDING_X + SCROLLBAR_CLEARANCE);
-    gtk::gtk_text_view_set_top_margin(v, PADDING_Y);
-    gtk::gtk_text_view_set_bottom_margin(v, PADDING_Y + SCROLLBAR_CLEARANCE);
+pub fn view_text_padding(view: &impl IsA<gtk4::Widget>) {
+    let Some(v) = view.dynamic_cast_ref::<gtk4::TextView>() else { return };
+    v.set_left_margin(PADDING_X);
+    v.set_right_margin(PADDING_X + SCROLLBAR_CLEARANCE);
+    v.set_top_margin(PADDING_Y);
+    v.set_bottom_margin(PADDING_Y + SCROLLBAR_CLEARANCE);
 }
 
 /// Extensions of source code
@@ -75,78 +69,62 @@ const CODE_EXTENSIONS: &[&str] = &[
 /// Names of source files without a code extension
 const CODE_NAMES: &[&str] = &["Makefile", "makefile", "CMakeLists.txt", "meson.build", "Dockerfile", "dockerfile"];
 
-/// TRUE if the name of a text file looks like source code (extension list,
+/// True if the name of a text file looks like source code (extension list,
 /// then GtkSourceView guess)
-///
-/// # Safety
-/// `name` is NULL or a C string.
-pub unsafe extern "C" fn is_code_file(name: *const c_char) -> c_int {
-    let Some(n) = cstr(name) else { return 0 };
-    let ext = file_extension(n);
+pub fn code_file(name: &[u8]) -> bool {
+    let ext = file_extension(name);
     if !ext.is_empty() && CODE_EXTENSIONS.iter().any(|e| ext.eq_ignore_ascii_case(e.as_bytes())) {
-        return 1;
+        return true;
     }
-    if CODE_NAMES.iter().any(|e| n.eq_ignore_ascii_case(e.as_bytes())) {
-        return 1;
+    if CODE_NAMES.iter().any(|e| name.eq_ignore_ascii_case(e.as_bytes())) {
+        return true;
     }
     #[cfg(have_gsv)]
-    if !gsv::guess(name, std::ptr::null()).is_null() {
-        return 1;
+    if gsv::guess(name, None).is_some() {
+        return true;
     }
-    0
+    false
 }
 
-/// Set the syntax highlighting language of the right-pane buffer
-/// (app->buffer) from a file name and, if known, its content type. NULL
-/// name: no highlighting. Returns TRUE if a language was found.
-///
-/// # Safety
-/// `app` is the AppData; name and content_type NULL or C strings.
-pub unsafe extern "C" fn apply_viewer_language(app: *mut AppData, name: *const c_char, content_type: *const c_char) -> c_int {
+/// Set the syntax highlighting language of the right-pane buffer from a
+/// file name and, if known, its content type. None name: no highlighting.
+/// Returns true if a language was found (even when the buffer is not a
+/// source buffer).
+pub fn viewer_language(buffer: Option<&gtk4::TextBuffer>, name: Option<&[u8]>, content_type: Option<&str>) -> bool {
     #[cfg(have_gsv)]
     {
-        let lang = if name.is_null() { std::ptr::null_mut() } else { gsv::guess(name, content_type) };
-        let buffer = (*app).buffer as *mut c_void;
-        if gsv::is_source_buffer(buffer) {
-            gsv::gtk_source_buffer_set_language(buffer, lang);
-            gsv::gtk_source_buffer_set_highlight_syntax(buffer, !lang.is_null() as c_int);
+        use sourceview5::prelude::*;
+        let lang = name.and_then(|n| gsv::guess(n, content_type));
+        if let Some(b) = buffer.and_then(|b| b.downcast_ref::<sourceview5::Buffer>()) {
+            b.set_language(lang.as_ref());
+            b.set_highlight_syntax(lang.is_some());
         }
-        !lang.is_null() as c_int
+        lang.is_some()
     }
     #[cfg(not(have_gsv))]
     {
-        let _ = (app, name, content_type);
-        0
+        let _ = (buffer, name, content_type);
+        false
     }
 }
 
 /// Set the highlighting language of an editor buffer: the Org-mode language
-/// when org is TRUE, else the language guessed from the file name (never
+/// when org is true, else the language guessed from the file name (never
 /// the Org-mode one)
-///
-/// # Safety
-/// `buffer` is NULL or a GtkTextBuffer; name NULL or a C string.
-pub unsafe extern "C" fn apply_buffer_language(buffer: *mut gtk::GtkTextBuffer, name: *const c_char, org: c_int) {
+pub fn buffer_language(buffer: &gtk4::TextBuffer, name: Option<&[u8]>, org: bool) {
     #[cfg(have_gsv)]
     {
-        let buffer = buffer as *mut c_void;
-        if !gsv::is_source_buffer(buffer) {
-            return;
+        use sourceview5::prelude::*;
+        let Some(buffer) = buffer.downcast_ref::<sourceview5::Buffer>() else { return };
+        let lang = if org {
+            sourceview5::LanguageManager::default().language("org")
+        } else {
+            name.and_then(|n| gsv::guess(n, None)).filter(|l| l.id() != "org")
+        };
+        if buffer.language() != lang {
+            buffer.set_language(lang.as_ref());
         }
-        let mgr = gsv::gtk_source_language_manager_get_default();
-        let mut lang = std::ptr::null_mut();
-        if org != 0 {
-            lang = gsv::gtk_source_language_manager_get_language(mgr, c"org".as_ptr());
-        } else if !name.is_null() {
-            lang = gsv::guess(name, std::ptr::null());
-            if !lang.is_null() && cstr(gsv::gtk_source_language_get_id(lang)) == Some(b"org") {
-                lang = std::ptr::null_mut();
-            }
-        }
-        if gsv::gtk_source_buffer_get_language(buffer) != lang {
-            gsv::gtk_source_buffer_set_language(buffer, lang);
-        }
-        gsv::gtk_source_buffer_set_highlight_syntax(buffer, !lang.is_null() as c_int);
+        buffer.set_highlight_syntax(lang.is_some());
     }
     #[cfg(not(have_gsv))]
     {
@@ -154,107 +132,157 @@ pub unsafe extern "C" fn apply_buffer_language(buffer: *mut gtk::GtkTextBuffer, 
     }
 }
 
+// --- C-shaped wrappers, for the callers holding raw pointers ---------------
+
+/// A widget of a caller, borrowed; None for NULL
+unsafe fn widget_of(w: *mut gtk4::ffi::GtkWidget) -> Option<Borrowed<gtk4::Widget>> {
+    (!w.is_null()).then(|| from_glib_borrow(w))
+}
+
+/// A buffer of a caller, borrowed; None for NULL
+unsafe fn buffer_of(b: *mut gtk4::ffi::GtkTextBuffer) -> Option<Borrowed<gtk4::TextBuffer>> {
+    (!b.is_null()).then(|| from_glib_borrow(b))
+}
+
+/// The bytes of a C string, None for NULL
+unsafe fn bytes_of<'a>(s: *const c_char) -> Option<&'a [u8]> {
+    (!s.is_null()).then(|| CStr::from_ptr(s).to_bytes())
+}
+
+/// viewer_background()
+///
+/// # Safety
+/// `view` is NULL or a widget.
+pub unsafe extern "C" fn apply_viewer_background(view: *mut gtk4::ffi::GtkWidget) {
+    if let Some(v) = widget_of(view) {
+        viewer_background(&*v);
+    }
+}
+
+/// view_monospace()
+///
+/// # Safety
+/// `view` is NULL or a GtkTextView.
+pub unsafe extern "C" fn set_view_monospace(view: *mut gtk4::ffi::GtkWidget, monospace: c_int) {
+    if let Some(v) = widget_of(view) {
+        view_monospace(&*v, monospace != 0);
+    }
+}
+
+/// view_text_padding()
+///
+/// # Safety
+/// `view` is NULL or a GtkTextView.
+pub unsafe extern "C" fn set_view_text_padding(view: *mut gtk4::ffi::GtkWidget) {
+    if let Some(v) = widget_of(view) {
+        view_text_padding(&*v);
+    }
+}
+
+/// code_file(); FALSE for NULL
+///
+/// # Safety
+/// `name` is NULL or a C string.
+pub unsafe extern "C" fn is_code_file(name: *const c_char) -> c_int {
+    bytes_of(name).is_some_and(code_file) as c_int
+}
+
+/// viewer_language() of app->buffer
+///
+/// # Safety
+/// `app` is the AppData; name and content_type NULL or C strings.
+pub unsafe extern "C" fn apply_viewer_language(app: *mut AppData, name: *const c_char, content_type: *const c_char) -> c_int {
+    let buffer = buffer_of((*app).buffer);
+    let ctype = bytes_of(content_type).map(String::from_utf8_lossy);
+    viewer_language(buffer.as_deref(), bytes_of(name), ctype.as_deref()) as c_int
+}
+
+/// buffer_language()
+///
+/// # Safety
+/// `buffer` is NULL or a GtkTextBuffer; name NULL or a C string.
+pub unsafe extern "C" fn apply_buffer_language(buffer: *mut gtk4::ffi::GtkTextBuffer, name: *const c_char, org: c_int) {
+    if let Some(b) = buffer_of(buffer) {
+        buffer_language(&b, bytes_of(name), org != 0);
+    }
+}
+
+/// vscode_scheme()
+///
+/// # Safety
+/// `buffer` is a GtkSourceBuffer, `view` a widget.
 #[cfg(have_gsv)]
-pub use gsv::{apply_vscode_scheme, highlighted_code_buffer, text_style_refresh_scheme};
+pub unsafe extern "C" fn apply_vscode_scheme(buffer: *mut gtk4::ffi::GtkTextBuffer, view: *mut gtk4::ffi::GtkWidget) {
+    if let (Some(b), Some(v)) = (buffer_of(buffer), widget_of(view)) {
+        vscode_scheme(&b, &*v);
+    }
+}
+
+#[cfg(have_gsv)]
+pub use gsv::{highlighted_code_buffer, text_style_refresh_scheme, vscode_scheme};
 
 #[cfg(have_gsv)]
 mod gsv {
     use super::*;
-    use gtk4::glib::gobject_ffi as gobject;
-    use crate::glib::cstring;
     use crate::theme::palette;
-    use std::cell::RefCell;
-    use std::ptr::null_mut;
-
-    extern "C" {
-        pub fn gtk_source_buffer_get_type() -> gtk4::glib::ffi::GType;
-        pub fn gtk_source_buffer_set_language(buffer: *mut c_void, language: *mut c_void);
-        pub fn gtk_source_buffer_get_language(buffer: *mut c_void) -> *mut c_void;
-        pub fn gtk_source_buffer_set_highlight_syntax(buffer: *mut c_void, highlight: c_int);
-        pub fn gtk_source_buffer_set_style_scheme(buffer: *mut c_void, scheme: *mut c_void);
-        pub fn gtk_source_language_manager_get_default() -> *mut c_void;
-        pub fn gtk_source_language_manager_guess_language(mgr: *mut c_void, name: *const c_char, ctype: *const c_char) -> *mut c_void;
-        pub fn gtk_source_language_manager_get_language(mgr: *mut c_void, id: *const c_char) -> *mut c_void;
-        pub fn gtk_source_language_get_id(language: *mut c_void) -> *const c_char;
-        fn gtk_source_style_scheme_manager_get_default() -> *mut c_void;
-        fn gtk_source_style_scheme_manager_append_search_path(mgr: *mut c_void, path: *const c_char);
-        fn gtk_source_style_scheme_manager_force_rescan(mgr: *mut c_void);
-        fn gtk_source_style_scheme_manager_get_scheme(mgr: *mut c_void, id: *const c_char) -> *mut c_void;
-        fn g_content_type_guess(name: *const c_char, data: *const u8, size: usize, uncertain: *mut c_int) -> *mut c_char;
-        fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
-        fn g_mkdir_with_parents(path: *const c_char, mode: c_int) -> c_int;
-        fn g_printerr(format: *const c_char, ...);
-        fn g_file_set_contents(name: *const c_char, contents: *const c_char, len: isize, error: *mut *mut c_void) -> c_int;
-    }
-
-    /// GTK_SOURCE_IS_BUFFER()
-    pub unsafe fn is_source_buffer(buffer: *mut c_void) -> bool {
-        !buffer.is_null() && gobject::g_type_check_instance_is_a(buffer as *mut gobject::GTypeInstance, gtk_source_buffer_get_type()) != 0
-    }
+    use sourceview5::prelude::*;
 
     /// The language guessed from a name and a content type (guessed from
-    /// the name when NULL)
-    pub unsafe fn guess(name: *const c_char, content_type: *const c_char) -> *mut c_void {
-        let mgr = gtk_source_language_manager_get_default();
-        if !content_type.is_null() {
-            return gtk_source_language_manager_guess_language(mgr, name, content_type);
+    /// the name when None)
+    pub fn guess(name: &[u8], content_type: Option<&str>) -> Option<sourceview5::Language> {
+        let mgr = sourceview5::LanguageManager::default();
+        let path = crate::glib::path_from_bytes(name);
+        match content_type {
+            Some(t) => mgr.guess_language(Some(&path), Some(t)),
+            None => {
+                let (ctype, _) = gtk4::gio::content_type_guess(Some(&path), None);
+                mgr.guess_language(Some(&path), Some(ctype.as_str()))
+            }
         }
-        let ctype = g_content_type_guess(name, std::ptr::null(), 0, null_mut());
-        let lang = gtk_source_language_manager_guess_language(mgr, name, ctype);
-        crate::glib::g_free(ctype.cast());
-        lang
     }
 
     /// GtkSourceView style scheme; @role tokens are palette colours
     const VSCODE_SCHEME_XML: &str = include_str!("vscode_scheme.xml");
 
+    #[derive(Default)]
     struct State {
-        /// The scheme, written from the palette to the cache folder; NULL
-        /// until first used and after a theme change (owned by the manager)
-        scheme: *mut c_void,
-        dark: bool,
+        /// The scheme, written from the palette to the cache folder; None
+        /// until first used and after a theme change
+        scheme: Option<sourceview5::StyleScheme>,
+        light: bool,
         search_path_added: bool,
-        /// Buffers using it (weak references)
-        buffers: Vec<*mut gobject::GObject>,
+        /// Buffers using it
+        buffers: Vec<gtk4::glib::WeakRef<sourceview5::Buffer>>,
     }
 
     thread_local! {
-        static STATE: RefCell<State> =
-            const { RefCell::new(State { scheme: std::ptr::null_mut(), dark: true, search_path_added: false, buffers: Vec::new() }) };
+        static STATE: RefCell<State> = RefCell::default();
     }
 
-    unsafe fn load_scheme() -> *mut c_void {
-        let cached = STATE.with(|s| s.borrow().scheme);
-        if !cached.is_null() {
-            return cached;
+    fn load_scheme() -> Option<sourceview5::StyleScheme> {
+        if let Some(s) = STATE.with_borrow(|s| s.scheme.clone()) {
+            return Some(s);
         }
-        let mgr = gtk_source_style_scheme_manager_get_default();
-        let cache = crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_cache_path()));
-        let dir = g_build_filename(cache, c"scheme".as_ptr(), std::ptr::null::<c_char>());
-        crate::glib::g_free(cache.cast());
-        if g_mkdir_with_parents(dir, 0o755) != 0 {
-            crate::glib::g_free(dir.cast());
-            return std::ptr::null_mut();
+        let mgr = sourceview5::StyleSchemeManager::default();
+        let dir = crate::core::app_paths::app_cache_path().join("scheme");
+        if gtk4::glib::mkdir_with_parents(&dir, 0o755) != 0 {
+            return None;
         }
-        let path = g_build_filename(dir, c"vscode-dark.xml".as_ptr(), std::ptr::null::<c_char>());
         let mut xml = palette::palette_expand(VSCODE_SCHEME_XML.as_bytes());
-        if !STATE.with(|s| s.borrow().dark) {
+        if STATE.with_borrow(|s| s.light) {
             // Styles the scheme does not set come from GtkSourceView's light scheme
             xml = replace_first(&xml, b"parent-scheme=\"Adwaita-dark\"", b"parent-scheme=\"Adwaita\"");
         }
-        let text = cstring(&xml);
-        g_file_set_contents(path, text.as_ptr(), -1, null_mut());
-        crate::glib::g_free(path.cast());
-        if !STATE.with(|s| s.borrow().search_path_added) {
-            gtk_source_style_scheme_manager_append_search_path(mgr, dir);
-            STATE.with(|s| s.borrow_mut().search_path_added = true);
+        let _ = gtk4::glib::file_set_contents(dir.join("vscode-dark.xml"), crate::glib::until_nul(&xml));
+        if !STATE.with_borrow(|s| s.search_path_added) {
+            mgr.append_search_path(&dir.to_string_lossy());
+            STATE.with_borrow_mut(|s| s.search_path_added = true);
         }
-        crate::glib::g_free(dir.cast());
-        gtk_source_style_scheme_manager_force_rescan(mgr);
-        let scheme = gtk_source_style_scheme_manager_get_scheme(mgr, c"vscode-dark".as_ptr());
-        STATE.with(|s| s.borrow_mut().scheme = scheme);
-        if scheme.is_null() {
-            g_printerr(c"%s".as_ptr(), c"[ VS Code scheme unavailable: keeping default syntax colors ]\n".as_ptr());
+        mgr.force_rescan();
+        let scheme = mgr.scheme("vscode-dark");
+        STATE.with_borrow_mut(|s| s.scheme = scheme.clone());
+        if scheme.is_none() {
+            gtk4::glib::g_printerr!("[ VS Code scheme unavailable: keeping default syntax colors ]\n");
         }
         scheme
     }
@@ -267,61 +295,35 @@ mod gsv {
         }
     }
 
-    unsafe extern "C" fn on_buffer_finalized(_data: *mut c_void, where_: *mut gobject::GObject) {
-        STATE.with(|s| {
-            let mut s = s.borrow_mut();
-            // g_ptr_array_remove_fast(): the last one takes its place
-            if let Some(i) = s.buffers.iter().position(|&b| b == where_) {
-                s.buffers.swap_remove(i);
+    /// Install the VS Code Dark+ style scheme on a source buffer and the
+    /// viewer background on its view
+    pub fn vscode_scheme(buffer: &gtk4::TextBuffer, view: &impl IsA<gtk4::Widget>) {
+        let Some(s) = load_scheme() else { return };
+        let source = buffer.downcast_ref::<sourceview5::Buffer>();
+        if let Some(b) = source {
+            b.set_style_scheme(Some(&s));
+        }
+        viewer_background(view);
+        let Some(source) = source else { return };
+        STATE.with_borrow_mut(|st| {
+            st.buffers.retain(|b| b.upgrade().is_some());
+            if !st.buffers.iter().any(|b| b.upgrade().as_ref() == Some(source)) {
+                st.buffers.push(source.downgrade());
             }
         });
-    }
-
-    /// Install the VS Code Dark+ style scheme on a source buffer
-    ///
-    /// # Safety
-    /// `buffer` is a GtkSourceBuffer, `view` a widget.
-    pub unsafe extern "C" fn apply_vscode_scheme(buffer: *mut gtk::GtkTextBuffer, view: *mut gtk::GtkWidget) {
-        let s = load_scheme();
-        if s.is_null() {
-            return;
-        }
-        gtk_source_buffer_set_style_scheme(buffer.cast(), s);
-        apply_viewer_background(view);
-        let object = buffer as *mut gobject::GObject;
-        let added = STATE.with(|st| {
-            let mut st = st.borrow_mut();
-            if st.buffers.contains(&object) {
-                false
-            } else {
-                st.buffers.push(object);
-                true
-            }
-        });
-        if added {
-            gobject::g_object_weak_ref(object, Some(on_buffer_finalized), null_mut());
-        }
     }
 
     /// After a theme change: write the scheme from the palette again (on
     /// GtkSourceView's dark or light base) and set it on every buffer using it
-    pub extern "C" fn text_style_refresh_scheme(dark: c_int) {
-        STATE.with(|s| {
-            let mut s = s.borrow_mut();
-            s.dark = dark != 0;
-            s.scheme = std::ptr::null_mut();
+    pub fn text_style_refresh_scheme(dark: c_int) {
+        STATE.with_borrow_mut(|s| {
+            s.light = dark == 0;
+            s.scheme = None;
         });
-        // SAFETY: GtkSourceView calls on buffers kept alive (weak references)
-        unsafe {
-            let scheme = load_scheme();
-            if scheme.is_null() {
-                return;
-            }
-            let mut i = 0;
-            while let Some(b) = STATE.with(|s| s.borrow().buffers.get(i).copied()) {
-                gtk_source_buffer_set_style_scheme(b.cast(), scheme);
-                i += 1;
-            }
+        let Some(scheme) = load_scheme() else { return };
+        let buffers: Vec<sourceview5::Buffer> = STATE.with_borrow(|s| s.buffers.iter().filter_map(|b| b.upgrade()).collect());
+        for b in buffers {
+            b.set_style_scheme(Some(&scheme));
         }
     }
 
@@ -329,38 +331,16 @@ mod gsv {
     /// scheme in the language named id (as GtkSourceView names it, else
     /// guessed from "code.<id>"); None without the language or the scheme
     pub fn highlighted_code_buffer(id: &[u8], code: &[u8]) -> Option<gtk4::TextBuffer> {
-        extern "C" {
-            fn gtk_source_buffer_new_with_language(language: *mut c_void) -> *mut gtk4::ffi::GtkTextBuffer;
-            fn gtk_source_buffer_ensure_highlight(buffer: *mut c_void, start: *const gtk::GtkTextIter,
-                                                  end: *const gtk::GtkTextIter);
-        }
-        use gtk4::glib::translate::{from_glib_full, ToGlibPtr};
-        use gtk4::prelude::*;
-        let cid = cstring(id);
-        let mut file = b"code.".to_vec();
-        file.extend_from_slice(id);
-        let file = cstring(&file);
-        // SAFETY: C strings; the managers, language and scheme are owned by
-        // GtkSourceView; the new buffer is ours
-        unsafe {
-            let lm = gtk_source_language_manager_get_default();
-            let mut lang = gtk_source_language_manager_get_language(lm, cid.as_ptr());
-            if lang.is_null() {
-                lang = gtk_source_language_manager_guess_language(lm, file.as_ptr(), std::ptr::null());
-            }
-            let scheme = gtk_source_style_scheme_manager_get_scheme(gtk_source_style_scheme_manager_get_default(),
-                                                                    c"vscode-dark".as_ptr());
-            if lang.is_null() || scheme.is_null() {
-                return None;
-            }
-            let sb: gtk4::TextBuffer = from_glib_full(gtk_source_buffer_new_with_language(lang));
-            let raw: *mut gtk::GtkTextBuffer = sb.to_glib_none().0;
-            gtk_source_buffer_set_style_scheme(raw.cast(), scheme);
-            gtk_source_buffer_set_highlight_syntax(raw.cast(), 1);
-            sb.set_text(&String::from_utf8_lossy(crate::glib::until_nul(code)));
-            let (start, end) = sb.bounds();
-            gtk_source_buffer_ensure_highlight(raw.cast(), start.to_glib_none().0, end.to_glib_none().0);
-            Some(sb)
-        }
+        let lm = sourceview5::LanguageManager::default();
+        let id = String::from_utf8_lossy(crate::glib::until_nul(id));
+        let lang = lm.language(&id).or_else(|| lm.guess_language(Some(format!("code.{id}")), None))?;
+        let scheme = sourceview5::StyleSchemeManager::default().scheme("vscode-dark")?;
+        let sb = sourceview5::Buffer::with_language(&lang);
+        sb.set_style_scheme(Some(&scheme));
+        sb.set_highlight_syntax(true);
+        sb.set_text(&String::from_utf8_lossy(crate::glib::until_nul(code)));
+        let (start, end) = sb.bounds();
+        sb.ensure_highlight(&start, &end);
+        Some(sb.upcast())
     }
 }
