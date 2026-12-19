@@ -702,7 +702,11 @@ pub unsafe extern "C" fn code_nav_goto_definition(app: *mut AppData, tab: *mut E
                                                    start: ws, end: we,
                                                    origin: gffi::g_canonicalize_filename((*tab).path, null()),
                                                    message }));
-    if code_intel_definition(app, tab, line, ws, declaration, Some(on_server_definition), sl.cast()) == FALSE {
+    // SAFETY: sl is taken back once, by the answer or below
+    let answer = Box::new(move |a, t, locations: Option<&[LspLocation]>| unsafe {
+        on_server_definition(a, t, locations, sl.cast())
+    });
+    if code_intel_definition(app, tab, line, ws, declaration, answer) == FALSE {
         drop(Box::from_raw(sl));
         start_lookup(app, tab, name, declaration, true, line, ws, message);
     }

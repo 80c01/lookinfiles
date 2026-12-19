@@ -200,8 +200,12 @@ fn data(n: usize) -> *mut c_void {
 }
 
 fn definition(w: &World, line: i32, index: i32, n: Option<usize>) -> bool {
+    let d = data(n.unwrap_or(0)) as usize;
     // SAFETY: the world's app and tab
-    unsafe { code_intel_definition(w.app, w.tab, line, index, 0, Some(on_locations), data(n.unwrap_or(0))) != 0 }
+    // SAFETY: the answer's app and tab
+    let answer = Box::new(move |a, t, l: Option<&[LspLocation]>| unsafe { on_locations(a, t, l, d as *mut c_void) });
+    // SAFETY: the world's app and tab
+    unsafe { code_intel_definition(w.app, w.tab, line, index, 0, answer) != 0 }
 }
 
 fn provides(w: &World, when: c_int, provider: Option<&str>) -> bool {
@@ -402,7 +406,10 @@ fn server() {
     calls_clear();
     // util.c closed at the next request
     // SAFETY: the world's app and tab
-    unsafe { code_intel_definition(w.app, w.tab, 0, 0, 0, Some(on_locations), null_mut()) };
+    // SAFETY: the answer's app and tab
+    let answer = Box::new(|a, t, l: Option<&[LspLocation]>| unsafe { on_locations(a, t, l, null_mut()) });
+    // SAFETY: the world's app and tab
+    unsafe { code_intel_definition(w.app, w.tab, 0, 0, 0, answer) };
     let (_, params) = fake_lsp::wait("textDocument/didClose", 0);
     assert!(params.contains("util.c"));
 

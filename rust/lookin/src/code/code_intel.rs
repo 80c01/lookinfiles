@@ -55,8 +55,9 @@ pub const CODE_INTEL_FORMAT: c_int = 0;
 pub const CODE_INTEL_FORMAT_RANGE: c_int = 1;
 pub const CODE_INTEL_CODE_ACTIONS: c_int = 2;
 
-pub type CodeIntelLocationsFunc =
-    Option<unsafe fn(app: *mut AppData, tab: *mut EditorTab, locations: Option<&[LspLocation]>, data: *mut c_void)>;
+/// Called with the locations (None: no answer); dropped unanswered when the
+/// tab closes or the request fails
+pub type CodeIntelLocationsFunc = Box<dyn FnOnce(*mut AppData, *mut EditorTab, Option<&[LspLocation]>)>;
 pub type CodeIntelTextFunc =
     Option<unsafe extern "C" fn(app: *mut AppData, tab: *mut EditorTab, markdown: *const c_char, data: *mut c_void)>;
 pub type CodeIntelSignatureFunc =
@@ -525,9 +526,7 @@ unsafe extern "C" fn on_answer(client: *mut LspClient, msg: *const LspMessage, d
             for loc in locs.iter_mut().flatten() {
                 loc.column = to_byte(app, loc.path.as_ptr(), loc.line, loc.column, utf8);
             }
-            if let Some(f) = f {
-                f(app, r.tab, locs.as_deref(), r.data);
-            }
+            f(app, r.tab, locs.as_deref());
         }
         Func::Hover(f) => {
             let text = if answered { lsp_parse_hover(result) } else { None };
@@ -723,22 +722,21 @@ unsafe fn position_request(app: *mut AppData, tab: *mut EditorTab, when: c_int, 
 /// # Safety
 /// `app` NULL or the application; `tab` NULL or an open tab.
 pub unsafe fn code_intel_definition(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int,
-                                               declaration: Gboolean, func: CodeIntelLocationsFunc, data: *mut c_void)
-                                               -> Gboolean {
+                                               declaration: Gboolean, func: CodeIntelLocationsFunc) -> Gboolean {
     let (cap, method) = if declaration != 0 {
         (Capability::Declaration, c"textDocument/declaration")
     } else {
         (Capability::Definition, c"textDocument/definition")
     };
-    position_request(app, tab, CODE_INTEL_START, cap, method, line, index, -1, Func::Locations(func), data)
+    position_request(app, tab, CODE_INTEL_START, cap, method, line, index, -1, Func::Locations(func), null_mut())
 }
 
 /// # Safety
 /// As code_intel_definition().
 pub unsafe fn code_intel_references(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int,
-                                               func: CodeIntelLocationsFunc, data: *mut c_void) -> Gboolean {
+                                               func: CodeIntelLocationsFunc) -> Gboolean {
     position_request(app, tab, CODE_INTEL_START, Capability::References, c"textDocument/references", line, index, 1,
-                     Func::Locations(func), data)
+                     Func::Locations(func), null_mut())
 }
 
 /// # Safety
