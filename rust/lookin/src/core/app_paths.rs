@@ -31,8 +31,7 @@ pub extern "C" fn app_cache_dir() -> *mut c_char {
 
 #[cfg(unix)]
 fn getuid() -> u32 {
-    // SAFETY: getuid() cannot fail
-    unsafe { libc::getuid() }
+    nix::unistd::getuid().as_raw()
 }
 
 /// dir exists (created 0700 if missing), is a real directory, ours, and
