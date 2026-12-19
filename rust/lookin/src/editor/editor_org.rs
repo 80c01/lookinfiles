@@ -989,7 +989,7 @@ unsafe fn navigate(tab: *mut EditorTab, nav: OrgNav) {
 
 /// Show only the headings that match (TODO entries, or a regexp) and the
 /// headings above them
-unsafe fn sparse_tree(tab: *mut EditorTab, re: *mut glib::GRegex) {
+unsafe fn sparse_tree(tab: *mut EditorTab, re: Option<&gtk4::glib::Regex>) {
     let lines = buffer_lines(tab);
     let cfg = org_doc::org_todo_config_new(lines);
     let n = (*lines).len as c_int;
@@ -1009,19 +1009,20 @@ unsafe fn sparse_tree(tab: *mut EditorTab, re: *mut glib::GRegex) {
             continue;
         }
         let mut matched = false;
-        if re.is_null() {
-            let mut h: OrgHeading = std::mem::zeroed();
-            org_doc::org_heading_parse(l, cfg, &mut h);
-            matched = !h.keyword.is_null() && org_doc::org_todo_is_done(cfg, h.keyword) == FALSE;
-            org_doc::org_heading_clear(&mut h);
-        } else {
+        if let Some(re) = re {
             let ee = org_doc::org_entry_end(lines, i);
             for j in i..ee {
-                if glib::g_regex_match(re, org_doc::org_line(lines, j), 0, null_mut()) != FALSE {
+                let line = String::from_utf8_lossy(crate::glib::cstr(org_doc::org_line(lines, j)).unwrap_or_default()).into_owned();
+                if re.match_(gtk4::glib::GString::from(line).as_gstr(), gtk4::glib::RegexMatchFlags::DEFAULT).is_ok_and(|mi| mi.matches()) {
                     matched = true;
                     keep[j as usize] = true;
                 }
             }
+        } else {
+            let mut h: OrgHeading = std::mem::zeroed();
+            org_doc::org_heading_parse(l, cfg, &mut h);
+            matched = !h.keyword.is_null() && org_doc::org_todo_is_done(cfg, h.keyword) == FALSE;
+            org_doc::org_heading_clear(&mut h);
         }
         if !matched {
             continue;
@@ -1047,7 +1048,7 @@ unsafe fn sparse_tree(tab: *mut EditorTab, re: *mut glib::GRegex) {
         i = j;
     }
     fix_cursor(tab);
-    let m = if re.is_null() {
+    let m = if re.is_none() {
         format!("{count} TODO entries found")
     } else {
         format!("{count} match{} found", if count == 1 { "" } else { "es" })
@@ -1061,15 +1062,12 @@ unsafe extern "C" fn on_regexp_answer(tab: *mut EditorTab, text: *const c_char, 
     if *text == 0 {
         return;
     }
-    let mut err: *mut glib::GError = null_mut();
-    let re = glib::g_regex_new(text, glib::G_REGEX_CASELESS, 0, &mut err);
-    if re.is_null() {
-        org_echo(tab, (*err).message);
-        glib::g_error_free(err);
-        return;
+    let pattern = String::from_utf8_lossy(crate::glib::cstr(text).unwrap_or_default()).into_owned();
+    match gtk4::glib::Regex::new(&pattern, gtk4::glib::RegexCompileFlags::CASELESS, gtk4::glib::RegexMatchFlags::DEFAULT) {
+        Ok(Some(re)) => sparse_tree(tab, Some(&re)),
+        Ok(None) => {}
+        Err(err) => org_echo(tab, crate::glib::cstring(err.message().as_bytes()).as_ptr()),
     }
-    sparse_tree(tab, re);
-    glib::g_regex_unref(re);
 }
 
 // ---------------------------------------------------------------------------
@@ -1320,7 +1318,7 @@ unsafe fn do_action(tab: *mut EditorTab, act: Act) -> bool {
             true
         }
         Act::TodoTree => {
-            sparse_tree(tab, null_mut());
+            sparse_tree(tab, None);
             true
         }
         Act::RegexpTree => {
