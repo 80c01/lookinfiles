@@ -8,31 +8,33 @@
 //! and a click or Enter scrolls to the heading. Shown in previews with
 //! headings when turned on; each workspace keeps its own choice, a new one
 //! follows the preference (settings.ini: [Preview] tagbar).
-//!
-//! Written on the C API of GTK, as the C was.
 
 use crate::code::code_outline_tree::{code_outline_heading_tag_level, code_outline_sort, CodeOutlineEntry};
-use std::rc::Rc;
 use crate::core::app_events::{app_emit, APP_EVENT_LAYOUT_CHANGED};
 use crate::core::app_types::AppData;
 use crate::core::settings_store::{settings_store_load, settings_store_path, settings_store_save};
+use crate::explorer::nav_keys::NAV_PREFIX_NONE;
 use crate::gettext::tr;
 use crate::glib::{Gboolean, FALSE, TRUE};
+use crate::gtk_glue::{borrow_c, set_rust_data, to_c};
 use crate::widgets::focus_route;
 use crate::widgets::outline_pane::{OutlinePane, OutlinePaneCallbacks};
-use gtk4::prelude::*;
 use crate::widgets::panels::app_nav_style;
-use gtk4::ffi as gtk;
-use gtk4::gio::ffi as gio;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, c_uint, c_void};
+use gtk4::gdk::ffi::{GDK_ALT_MASK, GDK_CONTROL_MASK, GDK_SHIFT_MASK, GDK_SUPER_MASK};
+use gtk4::gio;
+use gtk4::glib;
+use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
+use gtk4::prelude::*;
+use std::cell::{Cell, OnceCell, RefCell};
+use std::ffi::{c_int, c_uint};
 use std::ptr::null_mut;
+use std::rc::{Rc, Weak};
+use std::time::Duration;
 
 /// After the last change of the buffer (a render)
-const REFRESH_DELAY_MS: c_uint = 120;
+const REFRESH_DELAY_MS: u64 = 120;
 /// Scrolling is followed after this pause
-const SCROLL_DELAY_MS: c_uint = 80;
+const SCROLL_DELAY_MS: u64 = 80;
 
 /// GDK keys and modifiers
 const KEY_SHIFT_L: c_uint = 0xffe1;
@@ -41,353 +43,362 @@ const KEY_K_UPPER: c_uint = 0x04b;
 const KEY_O_UPPER: c_uint = 0x04f;
 const KEY_K: c_uint = gtk4::gdk::ffi::GDK_KEY_k as c_uint;
 const KEY_O: c_uint = gtk4::gdk::ffi::GDK_KEY_o as c_uint;
-use gtk4::gdk::ffi::GDK_SHIFT_MASK;
-use gtk4::gdk::ffi::GDK_CONTROL_MASK;
-use gtk4::gdk::ffi::GDK_ALT_MASK;
-use gtk4::gdk::ffi::GDK_SUPER_MASK;
-use crate::explorer::nav_keys::NAV_PREFIX_NONE;
 
-struct PreviewTagbar {
+const TAGBAR_KEY: &str = "preview-tagbar";
+
+/// A source run once: its id while pending
+type Source = RefCell<Option<glib::SourceId>>;
+
+fn clear_source(source: &Source) {
+    if let Some(id) = source.take() {
+        id.remove();
+    }
+}
+
+/// An object followed weakly, with this tagbar's handler on it
+struct Watched<O: IsA<glib::Object>> {
+    object: glib::WeakRef<O>,
+    handler: Option<glib::SignalHandlerId>,
+}
+
+impl<O: IsA<glib::Object>> Watched<O> {
+    fn release(&mut self) {
+        if let (Some(o), Some(id)) = (self.object.upgrade(), self.handler.take()) {
+            o.disconnect(id);
+        }
+    }
+}
+
+pub struct PreviewTagbar {
     app: *mut AppData,
-    view: *mut gtk::GtkTextView,
-    buffer: *mut gtk::GtkTextBuffer,
-    /// Or NULL
-    vadj: *mut gtk::GtkAdjustment,
-    pane: Option<OutlinePane>, // set right after the tagbar is made
-    /// preview_tagbar_set_outline(), or NULL
-    outline_owner: *mut gio::GCancellable,
-    outline: Option<Rc<Vec<CodeOutlineEntry>>>,
-    refresh_source: c_uint,
-    scroll_source: c_uint,
+    view: glib::WeakRef<gtk4::TextView>,
+    buffer: RefCell<Option<Watched<gtk4::TextBuffer>>>,
+    vadj: RefCell<Option<Watched<gtk4::Adjustment>>>,
+    pane: OnceCell<OutlinePane>, // set right after the tagbar is made
+    /// preview_tagbar_set_outline()
+    outline_owner: RefCell<Option<gio::Cancellable>>,
+    outline: RefCell<Option<Rc<Vec<CodeOutlineEntry>>>>,
+    refresh_source: Source,
+    scroll_source: Source,
     /// Line of the entry gone to, -1
-    jump_line: c_int,
-    /// The preview it was in (referenced), or NULL
-    jump_owner: *mut gio::GCancellable,
+    jump_line: Cell<c_int>,
+    /// The preview it was in
+    jump_owner: RefCell<Option<gio::Cancellable>>,
     /// Ctrl+K pressed: Ctrl+O comes next
-    chord_k: bool,
+    chord_k: Cell<bool>,
     /// Shown in the current workspace (when there are entries)
-    wanted: bool,
+    wanted: Cell<bool>,
+    me: Weak<PreviewTagbar>,
 }
 
-type T = *mut PreviewTagbar;
-
-impl PreviewTagbar {
-    fn pane(&self) -> &OutlinePane {
-        self.pane.as_ref().expect("the pane is set in preview_tagbar_wrap()")
+impl Drop for PreviewTagbar {
+    fn drop(&mut self) {
+        if let Some(pane) = self.pane.get() {
+            pane.detach();
+        }
+        // The text view and its buffer may go first (the wrap destroyed
+        // with them)
+        if let Some(mut b) = self.buffer.take() {
+            b.release();
+        }
+        if let Some(mut v) = self.vadj.take() {
+            v.release();
+        }
+        clear_source(&self.refresh_source);
+        clear_source(&self.scroll_source);
+        // SAFETY: the application's data outlives the preview
+        unsafe {
+            if (*self.app).preview_tagbar_state == (self as *const PreviewTagbar).cast_mut().cast() {
+                (*self.app).preview_tagbar_state = null_mut();
+            }
+        }
     }
 }
 
-unsafe fn state(app: *mut AppData) -> T {
-    if app.is_null() { null_mut() } else { (*app).preview_tagbar_state as T }
+/// The tagbar of app, if any
+///
+/// # Safety
+/// `app` NULL or the application's data; its tagbar, if set, alive.
+unsafe fn state<'a>(app: *mut AppData) -> Option<&'a PreviewTagbar> {
+    if app.is_null() {
+        return None;
+    }
+    ((*app).preview_tagbar_state as *const PreviewTagbar).as_ref()
 }
 
-unsafe fn clear_source(id: &mut c_uint) {
-    if *id != 0 {
-        glib::g_source_remove(*id);
-        *id = 0;
-    }
+/// The preview's cancellable of app (NULL as None)
+///
+/// # Safety
+/// `app` the application's data.
+unsafe fn preview_cancellable(app: *mut AppData) -> *mut gio::ffi::GCancellable {
+    (*app).preview_cancellable.cast()
 }
 
-unsafe fn clear_object<O>(p: &mut *mut O) {
-    if !p.is_null() {
-        gobject::g_object_unref((*p).cast());
-        *p = null_mut();
-    }
-}
-
-/// Forget object (a weak pointer at *slot), its handlers of pt disconnected
-unsafe fn release<O>(pt: T, slot: *mut *mut O) {
-    let object = *slot;
-    if object.is_null() {
-        return;
-    }
-    gobject::g_signal_handlers_disconnect_matched(object.cast(), gobject::G_SIGNAL_MATCH_DATA, 0, 0, null_mut(),
-                                                  null_mut(), pt.cast());
-    gobject::g_object_remove_weak_pointer(object.cast(), slot.cast());
-    *slot = null_mut();
-}
-
-/// Follow object through a weak pointer at *slot
-unsafe fn watch<O>(slot: *mut *mut O) {
-    if !(*slot).is_null() {
-        gobject::g_object_add_weak_pointer((*slot).cast(), slot.cast());
-    }
-}
-
-unsafe extern "C" fn tagbar_free(data: *mut c_void) {
-    let pt = data as T;
-    (*pt).pane().detach();
-    // The text view and its buffer may go first (the wrap destroyed with
-    // them): the C read them freed here
-    release(pt, &mut (*pt).buffer);
-    release(pt, &mut (*pt).vadj);
-    clear_source(&mut (*pt).refresh_source);
-    clear_source(&mut (*pt).scroll_source);
-    clear_object(&mut (*pt).outline_owner);
-    clear_object(&mut (*pt).jump_owner);
-    (*pt).outline = None;
-    if (*(*pt).app).preview_tagbar_state == pt.cast() {
-        (*(*pt).app).preview_tagbar_state = null_mut();
-    }
-    drop(Box::from_raw(pt));
+fn object_ptr(c: &Option<gio::Cancellable>) -> *mut gio::ffi::GCancellable {
+    c.as_ref().map_or(null_mut(), |c| c.to_glib_none().0)
 }
 
 // ---------------------------------------------------------------------------
 // Headings of the buffer
 // ---------------------------------------------------------------------------
 
-unsafe fn tag_name(tag: *mut gtk::GtkTextTag) -> *mut c_char {
-    let mut name: *mut c_char = null_mut();
-    gobject::g_object_get(tag.cast(), c"name".as_ptr(), &mut name as *mut *mut c_char, std::ptr::null::<c_char>());
-    name
-}
-
-unsafe extern "C" fn add_heading_tag(tag: *mut gtk::GtkTextTag, data: *mut c_void) {
-    let name = tag_name(tag);
-    if crate::glib::cstr(name).map_or(0, code_outline_heading_tag_level) > 0 {
-        glib::g_ptr_array_add(data.cast(), tag.cast());
-    }
-    glib::g_free(name.cast());
+fn tag_level(tag: &gtk4::TextTag) -> c_int {
+    tag.name().map_or(0, |n| code_outline_heading_tag_level(n.as_bytes()))
 }
 
 /// One entry per line of each range of the tag
-unsafe fn add_ranges(buffer: *mut gtk::GtkTextBuffer, tag: *mut gtk::GtkTextTag, level: c_int, out: &mut Vec<CodeOutlineEntry>) {
-    let mut it: gtk::GtkTextIter = std::mem::zeroed();
-    gtk::gtk_text_buffer_get_start_iter(buffer, &mut it);
+fn add_ranges(buffer: &gtk4::TextBuffer, tag: &gtk4::TextTag, level: c_int, out: &mut Vec<CodeOutlineEntry>) {
+    let mut it = buffer.start_iter();
     loop {
-        if gtk::gtk_text_iter_starts_tag(&it, tag) != 0 {
+        if it.starts_tag(Some(tag)) {
             let mut end = it;
-            gtk::gtk_text_iter_forward_to_tag_toggle(&mut end, tag);
+            end.forward_to_tag_toggle(Some(tag));
             let mut line = it;
-            while gtk::gtk_text_iter_compare(&line, &end) < 0 {
+            while line < end {
                 let mut stop = line;
-                if gtk::gtk_text_iter_ends_line(&stop) == 0 {
-                    gtk::gtk_text_iter_forward_to_line_end(&mut stop);
+                if !stop.ends_line() {
+                    stop.forward_to_line_end();
                 }
-                if gtk::gtk_text_iter_compare(&stop, &end) > 0 {
+                if stop > end {
                     stop = end;
                 }
-                let text = gtk::gtk_text_iter_get_text(&line, &stop);
-                let e = CodeOutlineEntry::heading(crate::glib::cstr(text).unwrap_or_default(), level, gtk::gtk_text_iter_get_line(&line));
-                glib::g_free(text.cast());
-                out.extend(e);
-                if gtk::gtk_text_iter_forward_line(&mut line) == 0 {
+                let text = line.text(&stop);
+                out.extend(CodeOutlineEntry::heading(text.as_bytes(), level, line.line()));
+                if !line.forward_line() {
                     break;
                 }
             }
             it = end;
         }
-        if gtk::gtk_text_iter_forward_to_tag_toggle(&mut it, tag) == 0 {
+        if !it.forward_to_tag_toggle(Some(tag)) {
             break;
         }
     }
 }
 
-unsafe fn items<'a, X>(a: *mut glib::GPtrArray) -> &'a [*mut X] {
-    if a.is_null() || (*a).len == 0 {
-        return &[];
+impl PreviewTagbar {
+    fn pane(&self) -> &OutlinePane {
+        self.pane.get().expect("the pane is set in preview_tagbar_wrap()")
     }
-    std::slice::from_raw_parts((*a).pdata as *const *mut X, (*a).len as usize)
-}
 
-unsafe fn collect_entries(pt: T) -> Vec<CodeOutlineEntry> {
-    let buffer = (*pt).buffer;
-    let mut entries = Vec::new();
-    if let Some(outline) = (*pt).outline.as_ref().filter(|_| {
-        !(*pt).outline_owner.is_null() && gio::g_cancellable_is_cancelled((*pt).outline_owner) == 0
-    }) {
-        for e in outline.iter() {
-            if e.level > 0 {
-                let Some(mut copy) = CodeOutlineEntry::heading(e.name.as_bytes(), e.level, e.line) else { continue };
-                copy.column = e.column;
-                entries.push(copy);
-            } else {
-                // A symbol of a code preview (preview_symbols)
-                entries.push(e.clone());
+    fn view(&self) -> Option<gtk4::TextView> {
+        self.view.upgrade()
+    }
+
+    fn focus_view(&self) {
+        if let Some(v) = self.view() {
+            v.grab_focus();
+        }
+    }
+
+    fn collect_entries(&self) -> Vec<CodeOutlineEntry> {
+        let mut entries = Vec::new();
+        let outline = self.outline.borrow().clone();
+        let live = self.outline_owner.borrow().as_ref().is_some_and(|c| !c.is_cancelled());
+        if let Some(outline) = outline.filter(|_| live) {
+            for e in outline.iter() {
+                if e.level > 0 {
+                    let Some(mut copy) = CodeOutlineEntry::heading(e.name.as_bytes(), e.level, e.line) else { continue };
+                    copy.column = e.column;
+                    entries.push(copy);
+                } else {
+                    // A symbol of a code preview (preview_symbols)
+                    entries.push(e.clone());
+                }
             }
         }
+        // None: gone with the text view
+        let buffer = self.buffer.borrow().as_ref().and_then(|b| b.object.upgrade());
+        if let Some(buffer) = buffer {
+            let mut tags = Vec::new();
+            buffer.tag_table().foreach(|tag| {
+                if tag_level(tag) > 0 {
+                    tags.push(tag.clone());
+                }
+            });
+            for tag in &tags {
+                add_ranges(&buffer, tag, tag_level(tag), &mut entries);
+            }
+        }
+        code_outline_sort(&mut entries);
+        entries
     }
-    let tags = glib::g_ptr_array_new();
-    if !buffer.is_null() {
-        // NULL: gone with the text view (the C read it freed)
-        gtk::gtk_text_tag_table_foreach(gtk::gtk_text_buffer_get_tag_table(buffer), Some(add_heading_tag),
-                                        tags.cast());
+
+    fn refresh_now(&self) {
+        clear_source(&self.refresh_source);
+        let entries = Rc::new(self.collect_entries());
+        let symbols = entries.iter().any(|e| e.level == 0);
+        let any = !entries.is_empty();
+        let source = symbols.then(|| tr("built-in scanner").to_string_lossy().into_owned());
+        self.pane().set_entries(entries, !symbols, source.as_deref());
+        self.pane().set_shown(self.wanted.get() && any);
     }
-    for &tag in items::<gtk::GtkTextTag>(tags) {
-        let name = tag_name(tag);
-        add_ranges(buffer, tag, crate::glib::cstr(name).map_or(0, code_outline_heading_tag_level), &mut entries);
-        glib::g_free(name.cast());
+
+    /// A refresh after REFRESH_DELAY_MS (the last one pending replaced)
+    fn refresh_later(&self) {
+        clear_source(&self.refresh_source);
+        let me = self.me.clone();
+        let id = glib::timeout_add_local(Duration::from_millis(REFRESH_DELAY_MS), move || {
+            if let Some(pt) = me.upgrade() {
+                pt.refresh_source.take(); // the source ends with this run
+                pt.refresh_now();
+            }
+            glib::ControlFlow::Break
+        });
+        self.refresh_source.replace(Some(id));
     }
-    glib::g_ptr_array_unref(tags);
-    code_outline_sort(&mut entries);
-    entries
-}
 
-unsafe fn refresh_now(pt: T) {
-    clear_source(&mut (*pt).refresh_source);
-    let entries = Rc::new(collect_entries(pt));
-    let symbols = entries.iter().any(|e| e.level == 0);
-    let any = !entries.is_empty();
-    let source = symbols.then(|| tr("built-in scanner").to_string_lossy().into_owned());
-    (*pt).pane().set_entries(entries, !symbols, source.as_deref());
-    (*pt).pane().set_shown((*pt).wanted && any);
-}
-
-unsafe extern "C" fn on_refresh_timeout(data: *mut c_void) -> Gboolean {
-    let pt = data as T;
-    (*pt).refresh_source = 0;
-    refresh_now(pt);
-    glib::G_SOURCE_REMOVE
-}
-
-unsafe extern "C" fn on_buffer_changed(_buffer: *mut gtk::GtkTextBuffer, data: *mut c_void) {
-    let pt = data as T;
-    if !(*pt).wanted {
-        return; // read again when turned on
+    fn on_buffer_changed(&self) {
+        if !self.wanted.get() {
+            return; // read again when turned on
+        }
+        self.refresh_later();
     }
-    clear_source(&mut (*pt).refresh_source);
-    (*pt).refresh_source = glib::g_timeout_add(REFRESH_DELAY_MS, Some(on_refresh_timeout), pt.cast());
-}
 
-// ---------------------------------------------------------------------------
-// Pane callbacks
-// ---------------------------------------------------------------------------
-
-/// The line at the top of the view: the section being read. After a jump,
-/// the line gone to while it is on screen and not above the top: near the
-/// end of the text it cannot be scrolled to the top.
-unsafe fn top_line(pt: T) -> c_int {
-    let mut rect: gtk4::gdk::ffi::GdkRectangle = std::mem::zeroed();
-    gtk::gtk_text_view_get_visible_rect((*pt).view, &mut rect);
-    let mut it: gtk::GtkTextIter = std::mem::zeroed();
-    gtk::gtk_text_view_get_line_at_y((*pt).view, &mut it, rect.y + 1, null_mut());
-    let top = gtk::gtk_text_iter_get_line(&it);
-    if (*pt).jump_owner != (*(*pt).app).preview_cancellable.cast() {
-        (*pt).jump_line = -1; // another preview
+    /// The line at the top of the view: the section being read. After a
+    /// jump, the line gone to while it is on screen and not above the top:
+    /// near the end of the text it cannot be scrolled to the top.
+    fn top_line(&self) -> c_int {
+        let Some(view) = self.view() else { return 0 };
+        let rect = view.visible_rect();
+        let (it, _) = view.line_at_y(rect.y() + 1);
+        let top = it.line();
+        // SAFETY: the application's data outlives the preview
+        let current = unsafe { preview_cancellable(self.app) };
+        if object_ptr(&self.jump_owner.borrow()) != current {
+            self.jump_line.set(-1); // another preview
+        }
+        let jump = self.jump_line.get();
+        if jump >= top {
+            let (it, _) = view.line_at_y(rect.y() + rect.height() - 1);
+            if jump <= it.line() {
+                return jump;
+            }
+        }
+        self.jump_line.set(-1);
+        self.jump_owner.replace(None);
+        top
     }
-    if (*pt).jump_line >= top {
-        gtk::gtk_text_view_get_line_at_y((*pt).view, &mut it, rect.y + rect.height - 1, null_mut());
-        if (*pt).jump_line <= gtk::gtk_text_iter_get_line(&it) {
-            return (*pt).jump_line;
+
+    fn go_to(&self, entry: &CodeOutlineEntry) {
+        self.jump_line.set(entry.line);
+        // SAFETY: the application's data outlives the preview; its
+        // cancellable NULL or a GCancellable
+        let owner: Option<gio::Cancellable> = unsafe {
+            let c = preview_cancellable(self.app);
+            (!c.is_null()).then(|| from_glib_none(c))
+        };
+        self.jump_owner.replace(owner);
+        let Some(view) = self.view() else { return };
+        let buffer = view.buffer();
+        let it = buffer.iter_at_line(entry.line).unwrap_or_else(|| buffer.end_iter());
+        buffer.place_cursor(&it);
+        // Vertical scroll only: centred lines (PDF page badges) would also
+        // scroll sideways with gtk_text_view_scroll_to_mark()
+        let rect = view.iter_location(&it);
+        let vadj = self.vadj.borrow().as_ref().and_then(|v| v.object.upgrade());
+        if let Some(vadj) = vadj {
+            let top = (rect.y() as f64).min(vadj.upper() - vadj.page_size());
+            vadj.set_value(top.max(vadj.lower()));
+        }
+        view.grab_focus();
+    }
+
+    fn set_wanted(&self, wanted: bool) {
+        if self.wanted.get() == wanted {
+            return;
+        }
+        self.wanted.set(wanted);
+        if wanted {
+            self.refresh_now(); // the buffer was not followed while off
+        } else {
+            self.pane().set_shown(false);
         }
     }
-    (*pt).jump_line = -1;
-    clear_object(&mut (*pt).jump_owner);
-    top
-}
 
-unsafe fn go_to(pt: T, entry: &CodeOutlineEntry) {
-    (*pt).jump_line = entry.line;
-    // g_set_object()
-    let owner = (*(*pt).app).preview_cancellable as *mut gio::GCancellable;
-    if owner != (*pt).jump_owner {
-        if !owner.is_null() {
-            gobject::g_object_ref(owner.cast());
+    /// Show / hide in the current workspace, the focus in the tagbar or the
+    /// text; save: also the preference (settings.ini), as o does
+    fn toggle(&self, save: bool) {
+        self.set_wanted(!self.wanted.get());
+        if self.pane().shown() {
+            self.pane().focus();
+        } else {
+            self.focus_view();
         }
-        clear_object(&mut (*pt).jump_owner);
-        (*pt).jump_owner = owner;
+        // SAFETY: the application's data outlives the preview
+        unsafe {
+            if save {
+                (*self.app).settings.preview_tagbar = self.wanted.get() as Gboolean;
+                save_setting(self.app);
+            }
+            app_emit(self.app, APP_EVENT_LAYOUT_CHANGED);
+        }
     }
-    let buffer = gtk::gtk_text_view_get_buffer((*pt).view);
-    let mut it: gtk::GtkTextIter = std::mem::zeroed();
-    gtk::gtk_text_buffer_get_iter_at_line(buffer, &mut it, entry.line);
-    gtk::gtk_text_buffer_place_cursor(buffer, &it);
-    // Vertical scroll only: centred lines (PDF page badges) would also
-    // scroll sideways with gtk_text_view_scroll_to_mark()
-    let mut rect: gtk4::gdk::ffi::GdkRectangle = std::mem::zeroed();
-    gtk::gtk_text_view_get_iter_location((*pt).view, &it, &mut rect);
-    if !(*pt).vadj.is_null() {
-        let vadj = (*pt).vadj;
-        let top = (rect.y as f64).min(gtk::gtk_adjustment_get_upper(vadj) - gtk::gtk_adjustment_get_page_size(vadj));
-        gtk::gtk_adjustment_set_value(vadj, top.max(gtk::gtk_adjustment_get_lower(vadj)));
+
+    fn panel_action(&self, action: c_int) {
+        let list = self.pane().list().upcast::<gtk4::Widget>();
+        focus_route::panel_action(self.app, Some(&list), action);
     }
-    gtk::gtk_widget_grab_focus((*pt).view.cast());
+
+    fn on_scrolled(&self) {
+        if !self.pane().shown() || self.scroll_source.borrow().is_some() {
+            return;
+        }
+        let me = self.me.clone();
+        let id = glib::timeout_add_local(Duration::from_millis(SCROLL_DELAY_MS), move || {
+            if let Some(pt) = me.upgrade() {
+                pt.scroll_source.take(); // the source ends with this run
+                if !pt.pane().has_focus() {
+                    pt.pane().follow_cursor();
+                }
+            }
+            glib::ControlFlow::Break
+        });
+        self.scroll_source.replace(Some(id));
+    }
 }
 
-unsafe fn escape(pt: T) {
-    gtk::gtk_widget_grab_focus((*pt).view.cast());
-}
-
+/// # Safety
+/// `app` the application's data.
 unsafe fn save_setting(app: *mut AppData) {
     let path = settings_store_path();
     let mut s = settings_store_load(&path);
     s.preview_tagbar = (*app).settings.preview_tagbar;
     if let Err(e) = settings_store_save(&path, &s) {
-        let message = crate::glib::cstring(e.message().as_bytes());
-        glib::g_printerr(c"[ Tagbar setting not saved: %s ]\n".as_ptr(), message.as_ptr());
+        eprintln!("[ Tagbar setting not saved: {} ]", e.message());
     }
 }
 
-unsafe fn set_wanted(pt: T, wanted: bool) {
-    if (*pt).wanted == wanted {
-        return;
-    }
-    (*pt).wanted = wanted;
-    if wanted {
-        refresh_now(pt); // the buffer was not followed while off
-    } else {
-        (*pt).pane().set_shown(false);
-    }
-}
-
-/// Show / hide in the current workspace, the focus in the tagbar or the
-/// text; save: also the preference (settings.ini), as o does
-unsafe fn toggle(pt: T, save: bool) {
-    set_wanted(pt, !(*pt).wanted);
-    if (*pt).pane().shown() {
-        (*pt).pane().focus();
-    } else {
-        gtk::gtk_widget_grab_focus((*pt).view.cast());
-    }
-    if save {
-        (*(*pt).app).settings.preview_tagbar = (*pt).wanted as Gboolean;
-        save_setting((*pt).app);
-    }
-    app_emit((*pt).app, APP_EVENT_LAYOUT_CHANGED);
-}
-
-unsafe fn panel_action(pt: T, action: c_int) {
-    let list = (*pt).pane().list().upcast::<gtk4::Widget>();
-    focus_route::panel_action((*pt).app, Some(&list), action);
-}
-
-/// The pane's callbacks on pt
-///
-/// # Safety
-/// `pt` lives as long as the pane calls back: tagbar_free() detaches it.
-unsafe fn callbacks(pt: T) -> OutlinePaneCallbacks {
-    // SAFETY (each closure): pt is alive while the pane calls back (above)
+/// The pane's callbacks on the tagbar
+fn callbacks(pt: &Weak<PreviewTagbar>, app: *mut AppData) -> OutlinePaneCallbacks {
+    let (a, b, c, d, f) = (pt.clone(), pt.clone(), pt.clone(), pt.clone(), pt.clone());
     OutlinePaneCallbacks {
-        go_to: Some(Box::new(move |e| unsafe { go_to(pt, e) })),
-        cursor_line: Some(Box::new(move || unsafe { top_line(pt) })),
-        escape: Some(Box::new(move || unsafe { escape(pt) })),
-        close: Some(Box::new(move || unsafe { toggle(pt, true) })),
+        go_to: Some(Box::new(move |e| {
+            if let Some(pt) = a.upgrade() {
+                pt.go_to(e);
+            }
+        })),
+        cursor_line: Some(Box::new(move || b.upgrade().map_or(0, |pt| pt.top_line()))),
+        escape: Some(Box::new(move || {
+            if let Some(pt) = c.upgrade() {
+                pt.focus_view();
+            }
+        })),
+        close: Some(Box::new(move || {
+            if let Some(pt) = d.upgrade() {
+                pt.toggle(true);
+            }
+        })),
         // The navigation keys of the global mode
-        nav_style: Some(Box::new(move || unsafe { app_nav_style((*pt).app) })),
-        panel_action: Some(Box::new(move |action| unsafe { panel_action(pt, action) })),
+        // SAFETY: the application's data outlives the preview
+        nav_style: Some(Box::new(move || unsafe { app_nav_style(app) })),
+        panel_action: Some(Box::new(move |action| {
+            if let Some(pt) = f.upgrade() {
+                pt.panel_action(action);
+            }
+        })),
         sort_changed: None,
     }
-}
-
-unsafe extern "C" fn on_scroll_timeout(data: *mut c_void) -> Gboolean {
-    let pt = data as T;
-    (*pt).scroll_source = 0;
-    if !(*pt).pane().has_focus() {
-        (*pt).pane().follow_cursor();
-    }
-    glib::G_SOURCE_REMOVE
-}
-
-unsafe extern "C" fn on_scrolled(_adj: *mut gtk::GtkAdjustment, data: *mut c_void) {
-    let pt = data as T;
-    if !(*pt).pane().shown() || (*pt).scroll_source != 0 {
-        return;
-    }
-    (*pt).scroll_source = glib::g_timeout_add(SCROLL_DELAY_MS, Some(on_scroll_timeout), pt.cast());
-}
-
-unsafe fn connect(object: *mut c_void, signal: &std::ffi::CStr, handler: *const (), data: *mut c_void) {
-    let handler = std::mem::transmute::<*const (), unsafe extern "C" fn()>(handler);
-    gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(handler), data, None, 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -399,39 +410,50 @@ unsafe fn connect(object: *mut c_void, signal: &std::ffi::CStr, handler: *const 
 ///
 /// # Safety
 /// `app` the application's data; widgets of GTK (text_view a GtkTextView).
-pub unsafe extern "C" fn preview_tagbar_wrap(app: *mut AppData, content: *mut gtk::GtkWidget,
-                                             text_view: *mut gtk::GtkWidget) -> *mut gtk::GtkWidget {
-    let pt = Box::into_raw(Box::new(PreviewTagbar {
+pub unsafe fn preview_tagbar_wrap(app: *mut AppData, content: *mut gtk4::ffi::GtkWidget,
+                                  text_view: *mut gtk4::ffi::GtkWidget) -> *mut gtk4::ffi::GtkWidget {
+    let view: gtk4::TextView = from_glib_none(text_view.cast::<gtk4::ffi::GtkTextView>());
+    let pt = Rc::new_cyclic(|me| PreviewTagbar {
         app,
-        view: text_view.cast(),
-        buffer: null_mut(),
-        vadj: null_mut(),
-        pane: None,
-        outline_owner: null_mut(),
-        outline: None,
-        refresh_source: 0,
-        scroll_source: 0,
-        jump_line: -1,
-        jump_owner: null_mut(),
-        chord_k: false,
-        wanted: (*app).settings.preview_tagbar != 0,
-    }));
-    (*app).preview_tagbar_state = pt.cast();
+        view: view.downgrade(),
+        buffer: RefCell::new(None),
+        vadj: RefCell::new(None),
+        pane: OnceCell::new(),
+        outline_owner: RefCell::new(None),
+        outline: RefCell::new(None),
+        refresh_source: RefCell::new(None),
+        scroll_source: RefCell::new(None),
+        jump_line: Cell::new(-1),
+        jump_owner: RefCell::new(None),
+        chord_k: Cell::new(false),
+        wanted: Cell::new((*app).settings.preview_tagbar != 0),
+        me: me.clone(),
+    });
+    (*app).preview_tagbar_state = Rc::as_ptr(&pt).cast_mut().cast();
     // SAFETY (the width closures): the application outlives the preview
-    let (pane, paned) = OutlinePane::new(&*crate::gtk_glue::borrow_c(content), move || unsafe { (*app).editor_tagbar_width },
+    let (pane, paned) = OutlinePane::new(&*borrow_c(content), move || unsafe { (*app).editor_tagbar_width },
                                          move |w| unsafe { (*app).editor_tagbar_width = w },
-                                         &tr("Reading the headings…").to_string_lossy(), callbacks(pt));
-    (*pt).pane = Some(pane);
-    crate::gtk_glue::set_data_full(&paned, c"preview-tagbar", pt.cast(), Some(tagbar_free));
-    (*pt).buffer = gtk::gtk_text_view_get_buffer((*pt).view);
-    connect((*pt).buffer.cast(), c"changed", on_buffer_changed as *const (), pt.cast());
-    watch(&mut (*pt).buffer);
-    (*pt).vadj = gtk::gtk_scrollable_get_vadjustment(text_view.cast());
-    if !(*pt).vadj.is_null() {
-        connect((*pt).vadj.cast(), c"value-changed", on_scrolled as *const (), pt.cast());
-        watch(&mut (*pt).vadj);
+                                         &tr("Reading the headings…").to_string_lossy(), callbacks(&pt.me, app));
+    let _ = pt.pane.set(pane);
+    let buffer = view.buffer();
+    let me = pt.me.clone();
+    let handler = buffer.connect_changed(move |_| {
+        if let Some(pt) = me.upgrade() {
+            pt.on_buffer_changed();
+        }
+    });
+    pt.buffer.replace(Some(Watched { object: buffer.downgrade(), handler: Some(handler) }));
+    if let Some(vadj) = view.vadjustment() {
+        let me = pt.me.clone();
+        let handler = vadj.connect_value_changed(move |_| {
+            if let Some(pt) = me.upgrade() {
+                pt.on_scrolled();
+            }
+        });
+        pt.vadj.replace(Some(Watched { object: vadj.downgrade(), handler: Some(handler) }));
     }
-    crate::gtk_glue::to_c(paned)
+    set_rust_data(&paned, TAGBAR_KEY, pt);
+    to_c(paned)
 }
 
 /// o, or Ctrl+K Ctrl+O, in the preview: show / hide the tagbar in the
@@ -440,29 +462,26 @@ pub unsafe extern "C" fn preview_tagbar_wrap(app: *mut AppData, content: *mut gt
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-pub unsafe extern "C" fn preview_tagbar_key(app: *mut AppData, keyval: c_uint, state_mask: c_uint) -> Gboolean {
-    let pt = state(app);
-    if pt.is_null() {
-        return FALSE;
-    }
+pub unsafe fn preview_tagbar_key(app: *mut AppData, keyval: c_uint, state_mask: c_uint) -> Gboolean {
+    let Some(pt) = state(app) else { return FALSE };
     let mods = state_mask & (GDK_CONTROL_MASK | GDK_ALT_MASK | GDK_SUPER_MASK | GDK_SHIFT_MASK);
-    if (*pt).chord_k {
+    if pt.chord_k.get() {
         // Shift, Control... alone keep the chord waiting
         if (KEY_SHIFT_L..=KEY_HYPER_R).contains(&keyval) {
             return FALSE;
         }
-        (*pt).chord_k = false;
+        pt.chord_k.set(false);
         if mods == GDK_CONTROL_MASK && (keyval == KEY_O || keyval == KEY_O_UPPER) {
-            toggle(pt, true);
+            pt.toggle(true);
         }
         return TRUE;
     }
     if mods == GDK_CONTROL_MASK && (keyval == KEY_K || keyval == KEY_K_UPPER) {
-        (*pt).chord_k = true;
+        pt.chord_k.set(true);
         return TRUE;
     }
     if mods == 0 && keyval == KEY_O && (*app).nav_prefix == NAV_PREFIX_NONE {
-        toggle(pt, true);
+        pt.toggle(true);
         return TRUE;
     }
     FALSE
@@ -473,23 +492,17 @@ pub unsafe extern "C" fn preview_tagbar_key(app: *mut AppData, keyval: c_uint, s
 ///
 /// # Safety
 /// `app` NULL or the application's data; owner NULL or a GCancellable.
-pub unsafe fn preview_tagbar_set_outline(app: *mut AppData, owner: *mut gio::GCancellable,
+pub unsafe fn preview_tagbar_set_outline(app: *mut AppData, owner: *mut gio::ffi::GCancellable,
                                          entries: Option<Rc<Vec<CodeOutlineEntry>>>) {
-    let pt = state(app);
-    if pt.is_null() {
+    let Some(pt) = state(app) else { return };
+    let owner: Option<gio::Cancellable> = (!owner.is_null()).then(|| from_glib_none(owner));
+    let entries = entries.filter(|_| owner.is_some());
+    pt.outline_owner.replace(if entries.is_some() { owner } else { None });
+    pt.outline.replace(entries);
+    if !pt.wanted.get() {
         return;
     }
-    clear_object(&mut (*pt).outline_owner);
-    (*pt).outline = None;
-    if let Some(entries) = entries.filter(|_| !owner.is_null()) {
-        (*pt).outline_owner = gobject::g_object_ref(owner.cast()).cast();
-        (*pt).outline = Some(entries);
-    }
-    if !(*pt).wanted {
-        return;
-    }
-    clear_source(&mut (*pt).refresh_source);
-    (*pt).refresh_source = glib::g_timeout_add(REFRESH_DELAY_MS, Some(on_refresh_timeout), pt.cast());
+    pt.refresh_later();
 }
 
 /// Show the tagbar, the focus in it, or hide it, the focus back in the text,
@@ -497,10 +510,9 @@ pub unsafe fn preview_tagbar_set_outline(app: *mut AppData, owner: *mut gio::GCa
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-pub unsafe extern "C" fn preview_tagbar_toggle(app: *mut AppData) {
-    let pt = state(app);
-    if !pt.is_null() {
-        toggle(pt, false);
+pub unsafe fn preview_tagbar_toggle(app: *mut AppData) {
+    if let Some(pt) = state(app) {
+        pt.toggle(false);
     }
 }
 
@@ -508,31 +520,27 @@ pub unsafe extern "C" fn preview_tagbar_toggle(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-pub unsafe extern "C" fn preview_tagbar_available(app: *mut AppData) -> Gboolean {
-    let pt = state(app);
-    if pt.is_null() {
-        return FALSE;
-    }
-    if (*pt).pane().shown() {
+pub unsafe fn preview_tagbar_available(app: *mut AppData) -> Gboolean {
+    let Some(pt) = state(app) else { return FALSE };
+    if pt.pane().shown() {
         return TRUE;
     }
-    (!collect_entries(pt).is_empty()) as Gboolean
+    (!pt.collect_entries().is_empty()) as Gboolean
 }
 
 /// Whether the tagbar shows
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-pub unsafe extern "C" fn preview_tagbar_shown(app: *mut AppData) -> Gboolean {
-    let pt = state(app);
-    (!pt.is_null() && (*pt).pane().shown()) as Gboolean
+pub unsafe fn preview_tagbar_shown(app: *mut AppData) -> Gboolean {
+    state(app).is_some_and(|pt| pt.pane().shown()) as Gboolean
 }
 
 /// Turn the tagbar on or off, the preference too (not saved, focus unchanged)
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-pub unsafe extern "C" fn preview_tagbar_set_shown(app: *mut AppData, shown: Gboolean) {
+pub unsafe fn preview_tagbar_set_shown(app: *mut AppData, shown: Gboolean) {
     if app.is_null() {
         return;
     }
@@ -544,10 +552,9 @@ pub unsafe extern "C" fn preview_tagbar_set_shown(app: *mut AppData, shown: Gboo
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-pub unsafe extern "C" fn preview_tagbar_set_wanted(app: *mut AppData, shown: Gboolean) {
-    let pt = state(app);
-    if !pt.is_null() {
-        set_wanted(pt, shown != 0);
+pub unsafe fn preview_tagbar_set_wanted(app: *mut AppData, shown: Gboolean) {
+    if let Some(pt) = state(app) {
+        pt.set_wanted(shown != 0);
     }
 }
 
@@ -555,10 +562,9 @@ pub unsafe extern "C" fn preview_tagbar_set_wanted(app: *mut AppData, shown: Gbo
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-pub unsafe extern "C" fn preview_tagbar_wanted(app: *mut AppData) -> Gboolean {
-    let pt = state(app);
-    if !pt.is_null() {
-        return (*pt).wanted as Gboolean;
+pub unsafe fn preview_tagbar_wanted(app: *mut AppData) -> Gboolean {
+    if let Some(pt) = state(app) {
+        return pt.wanted.get() as Gboolean;
     }
     (!app.is_null() && (*app).settings.preview_tagbar != 0) as Gboolean
 }
@@ -567,10 +573,9 @@ pub unsafe extern "C" fn preview_tagbar_wanted(app: *mut AppData) -> Gboolean {
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-pub unsafe extern "C" fn preview_tagbar_place(app: *mut AppData) {
-    let pt = state(app);
-    if !pt.is_null() {
-        (*pt).pane().place();
+pub unsafe fn preview_tagbar_place(app: *mut AppData) {
+    if let Some(pt) = state(app) {
+        pt.pane().place();
     }
 }
 
@@ -578,12 +583,10 @@ pub unsafe extern "C" fn preview_tagbar_place(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` NULL or the application's data.
-pub unsafe extern "C" fn preview_tagbar_list(app: *mut AppData) -> *mut gtk::GtkWidget {
-    let pt = state(app);
-    if !pt.is_null() && (*pt).pane().shown() {
+pub unsafe fn preview_tagbar_list(app: *mut AppData) -> *mut gtk4::ffi::GtkWidget {
+    match state(app).filter(|pt| pt.pane().shown()) {
         // held by the pane
-        (*pt).pane().list().upcast_ref::<gtk4::Widget>().as_ptr()
-    } else {
-        null_mut()
+        Some(pt) => pt.pane().list().upcast_ref::<gtk4::Widget>().to_glib_none().0,
+        None => null_mut(),
     }
 }
