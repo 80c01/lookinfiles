@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	10842	15622	2399	0	0	118
+# total	10710	15290	2358	0	0	118
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -103,7 +103,7 @@ rust/lookin/src/editor/editor_modes_private.rs	8	67	4	0	0	1
 rust/lookin/src/editor/editor_mx.rs	2	2	0	0	0	0
 rust/lookin/src/editor/editor_notebooks.rs	62	98	26	0	0	0
 rust/lookin/src/editor/editor_notepad.rs	20	15	0	0	0	0
-rust/lookin/src/editor/editor_org.rs	90	199	12	0	0	0
+rust/lookin/src/editor/editor_org.rs	61	83	12	0	0	0
 rust/lookin/src/editor/editor_remote.rs	4	5	0	0	0	0
 rust/lookin/src/editor/editor_request.rs	1	1	1	0	0	0
 rust/lookin/src/editor/editor_session.rs	19	38	2	0	0	0
@@ -187,9 +187,8 @@ rust/lookin/src/notes/notes.rs	28	70	15	0	0	0
 rust/lookin/src/notes/notes_actions.rs	31	91	16	0	0	0
 rust/lookin/src/notes/notes_dialogs.rs	20	84	8	0	0	1
 rust/lookin/src/notes/notes_search.rs	6	26	5	0	0	0
-rust/lookin/src/org/org_doc.rs	63	160	41	0	0	0
 rust/lookin/src/org/org_fold.rs	6	9	0	0	0	0
-rust/lookin/src/org/orgmode.rs	12	18	2	0	0	0
+rust/lookin/src/org/orgmode.rs	6	6	2	0	0	0
 rust/lookin/src/preview/browser.rs	52	71	24	0	0	0
 rust/lookin/src/preview/diff_tab.rs	23	43	12	0	0	0
 rust/lookin/src/preview/dir_preview.rs	16	21	2	0	0	0
@@ -473,7 +472,6 @@ rust/lookin/tests/unit/notes/notes_store.rs	2	0	0	0	0	0
 rust/lookin/tests/unit/office/doc_pages.rs	2	4	0	0	0	0
 rust/lookin/tests/unit/office/odp_reader.rs	3	1	0	0	0	0
 rust/lookin/tests/unit/office/spreadsheet.rs	1	0	0	0	0	0
-rust/lookin/tests/unit/org/org_doc.rs	29	37	0	0	0	0
 rust/lookin/tests/unit/org/org_fold.rs	7	11	1	0	0	0
 rust/lookin/tests/unit/org/orgmode.rs	11	7	1	0	0	0
 rust/lookin/tests/unit/preview/browser.rs	59	21	7	0	0	0
@@ -527,7 +525,6 @@ rust/lookin/tests/unit/support/media_test_files.rs	5	9	2	0	0	2
 rust/lookin/tests/unit/support/mod.rs	21	11	0	0	0	0
 rust/lookin/tests/unit/support/msg_builder.rs	0	1	0	0	0	0
 rust/lookin/tests/unit/support/ole_builder.rs	1	1	0	0	0	0
-rust/lookin/tests/unit/support/org_test_util.rs	5	7	0	0	0	0
 rust/lookin/tests/unit/support/runner.rs	5	5	1	0	0	1
 rust/lookin/tests/unit/support/sftp_test_server.rs	7	2	0	0	0	0
 rust/lookin/tests/unit/support/ssh_test_server.rs	70	109	26	0	0	0

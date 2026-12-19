@@ -7,9 +7,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 10842 | -9499 |
-| raw_ptr | 38798 | 15622 | -23176 |
-| extern_fn | 6957 | 2399 | -4558 |
+| unsafe | 20341 | 10710 | -9631 |
+| raw_ptr | 38798 | 15290 | -23508 |
+| extern_fn | 6957 | 2358 | -4599 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
 | transmute | 264 | 118 | -146 |
@@ -30,9 +30,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 | fonts.rs | done |
 | palette.rs | done |
 
-## Step 3: file parsers: 95.2 %
+## Step 3: file parsers: 99.5 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules (5180 at the start, 251 now). 78 modules are fully safe (no `unsafe`, no raw pointer: `#![forbid(unsafe_code)]`).
+Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules (5180 at the start, 28 now). 79 modules are fully safe (no `unsafe`, no raw pointer: `#![forbid(unsafe_code)]`).
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -112,14 +112,14 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 | mail/mail_store.rs | 9 | 0 | 13 | 0 | safe |
 | mail/mail_tnef.rs | 7 | 0 | 15 | 0 | safe |
 | mail/mail_view.rs | 15 | 0 | 46 | 0 | safe |
-| org/org_doc.rs | 64 | 63 | 161 | 160 | in progress |
+| org/org_doc.rs | 64 | 0 | 161 | 0 | safe |
 | org/org_list.rs | 22 | 0 | 55 | 0 | safe |
 | org/org_table.rs | 21 | 0 | 42 | 0 | safe |
 | org/org_time.rs | 18 | 0 | 39 | 0 | safe |
 
-## Step 4: layer 1 (foundation): 79.6 %
+## Step 4: layer 1 (foundation): 82.2 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 142 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 1736 now). 106 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
+Progress = the share of `unsafe` + raw pointers gone from the 142 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 1513 now). 107 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -225,7 +225,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 142 modules of lay
 | office/ole_reader.rs | 0 | 0 | 0 | 0 | safe |
 | office/pptx.rs | 0 | 0 | 0 | 0 | safe |
 | office/slide_render.rs | 25 | 0 | 30 | 0 | safe |
-| org/org_doc.rs | 63 | 63 | 160 | 160 |  |
+| org/org_doc.rs | 63 | 0 | 160 | 0 | safe |
 | org/org_table.rs | 0 | 0 | 0 | 0 | safe |
 | org/org_time.rs | 0 | 0 | 0 | 0 | safe |
 | preview/dir_summary.rs | 16 | 0 | 35 | 0 | safe |
@@ -266,9 +266,9 @@ Progress = the share of `unsafe` + raw pointers gone from the 142 modules of lay
 | workspace/session_store.rs | 23 | 0 | 88 | 0 | safe |
 | workspace/tab_tree.rs | 13 | 0 | 24 | 0 | safe |
 
-## Step 5: widgets and features (layers 2 to 5): 52.2 %
+## Step 5: widgets and features (layers 2 to 5): 52.8 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 327 modules above layer 1 since the crates of step 5 came in (27689 then, 13225 now). 92 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 327 modules above layer 1 since the crates of step 5 came in (27689 then, 13062 now). 92 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
@@ -280,7 +280,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 327 modules above 
 | core/ | 23 | 1 | 2028 | 2038 |
 | debug/ | 8 | 4 | 1160 | 204 |
 | diskuse/ | 7 | 0 | 761 | 760 |
-| editor/ | 25 | 2 | 2646 | 1874 |
+| editor/ | 25 | 2 | 2646 | 1729 |
 | explorer/ | 24 | 0 | 1914 | 941 |
 | formats/ | 2 | 0 | 42 | 42 |
 | games/ | 11 | 2 | 468 | 468 |
@@ -290,7 +290,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 327 modules above 
 | media/ | 12 | 6 | 893 | 143 |
 | notes/ | 4 | 0 | 359 | 356 |
 | office/ | 2 | 2 | 0 | 0 |
-| org/ | 3 | 1 | 110 | 45 |
+| org/ | 3 | 1 | 110 | 27 |
 | preview/ | 28 | 5 | 2357 | 1258 |
 | search/ | 11 | 2 | 1089 | 241 |
 | sysmon/ | 3 | 0 | 310 | 308 |

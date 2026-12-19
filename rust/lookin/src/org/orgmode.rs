@@ -8,25 +8,23 @@ use crate::preview::preview_state::{preview_state_name, preview_state_path, prev
 use crate::core::app_events::app_emit;
 use crate::core::app_types::AppData;
 use crate::core::file_types::is_org_file;
-use crate::glib::{self as g, Gboolean, GDateTime};
+use crate::glib::Gboolean;
 use crate::markup::html_tags::{tag_make, TagVal, FONT_SCALE_SMALL, STYLE_ITALIC, WEIGHT_BOLD};
 use gtk4::glib::translate::from_glib_none;
 use crate::markup::md_out::MdOut;
 use crate::markup::md_show::md_out_show;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::org::org_doc::{
-    heading_level, org_heading_level, org_line, org_lines_edit, org_lines_join, org_lines_new, org_todo_config_free, org_todo_config_new,
-    org_todo_cycle, OrgPos, OrgTodoConfig,
+    heading_level, org_line, org_lines_join, org_lines_new, org_todo_config_new, org_todo_cycle, Lines, OrgPos, OrgTodoConfig,
 };
+use crate::org::org_time::Now;
 use crate::org::org_fold::{orgmode_cycle_global_fold, orgmode_toggle_heading_fold};
 use crate::org::org_list::{org_toggle_checkbox, org_update_statistics};
 use crate::org::org_render::{org_render_parse, OrgLineInfo};
 use gtk4::ffi as gtk;
 use gtk4::gdk::ffi as gdk;
-use gtk4::glib::ffi as gffi;
 use gtk4::prelude::*;
 use std::ffi::{c_int, c_uint, CStr};
-use std::ptr::null_mut;
 use std::rc::Rc;
 
 use TagVal::{D, I, S};
@@ -147,58 +145,48 @@ fn find_line_info(buffer: &gtk4::TextBuffer, target_buf_line: c_int) -> Option<O
 }
 
 /// An org_doc command on a line of the Org file
-type FileLineOp = unsafe fn(*mut g::GPtrArray, *mut OrgPos, *mut OrgTodoConfig, *mut GDateTime) -> bool;
+type FileLineOp = fn(&mut Lines, &mut OrgPos, &OrgTodoConfig, &Now) -> bool;
 
 /// Run an org_doc command on line file_line of the Org file on disk and save it
-unsafe fn edit_file_line(file_path: Option<&[u8]>, file_line: c_int, op: FileLineOp) -> bool {
+fn edit_file_line(file_path: Option<&[u8]>, file_line: c_int, op: FileLineOp) -> bool {
     let Some(path) = file_path.map(|p| String::from_utf8_lossy(p).into_owned()) else { return false };
     let Ok(contents) = std::fs::read(&path) else { return false };
-    // up to a NUL, as the C string it was
-    let contents = g::cstring(g::until_nul(&contents));
-    let lines = org_lines_new(contents.as_ptr());
-    let mut ok = false;
-    if file_line >= 0 && (file_line as c_uint) < (*lines).len {
-        let cfg = org_todo_config_new(lines);
-        let now = gffi::g_date_time_new_now_local();
-        let mut pos = OrgPos { line: file_line, col: 0 };
-        ok = op(lines, &mut pos, cfg, now.cast());
-        if ok {
-            let text = g::take(org_lines_join(lines)).unwrap_or_default();
-            ok = gtk4::glib::file_set_contents(&path, &text).is_ok();
-        }
-        gffi::g_date_time_unref(now);
-        org_todo_config_free(cfg);
-    }
-    g::g_ptr_array_unref(lines);
-    ok
-}
-
-unsafe fn op_cycle_todo(lines: *mut g::GPtrArray, pos: *mut OrgPos, cfg: *mut OrgTodoConfig, now: *mut GDateTime) -> bool {
-    if org_heading_level(org_line(lines, (*pos).line)) == 0 {
+    // (up to a NUL, as the C string it was)
+    let mut lines = org_lines_new(&contents);
+    if file_line < 0 || file_line as usize >= lines.len() {
         return false;
     }
-    org_todo_cycle(lines, pos, (*pos).line, cfg, 1, now, null_mut()) != 0
+    let cfg = org_todo_config_new(&lines);
+    let Ok(now) = Now::now_local() else { return false };
+    let mut pos = OrgPos { line: file_line, col: 0 };
+    op(&mut lines, &mut pos, &cfg, &now) && gtk4::glib::file_set_contents(&path, &org_lines_join(&lines)).is_ok()
 }
 
-unsafe fn op_toggle_checkbox(lines: *mut g::GPtrArray, pos: *mut OrgPos, cfg: *mut OrgTodoConfig, _now: *mut GDateTime) -> bool {
-    if !org_lines_edit(lines.cast(), |l| org_toggle_checkbox(l, &*pos, &mut None)) {
+fn op_cycle_todo(lines: &mut Lines, pos: &mut OrgPos, cfg: &OrgTodoConfig, now: &Now) -> bool {
+    if heading_level(org_line(lines, pos.line)) == 0 {
         return false;
     }
-    org_lines_edit(lines.cast(), |l| org_update_statistics(l, cfg.as_ref()));
+    let line = pos.line;
+    org_todo_cycle(lines, pos, line, cfg, 1, Some(now), &mut None)
+}
+
+fn op_toggle_checkbox(lines: &mut Lines, pos: &mut OrgPos, cfg: &OrgTodoConfig, _now: &Now) -> bool {
+    if !org_toggle_checkbox(lines, pos, &mut None) {
+        return false;
+    }
+    org_update_statistics(lines, Some(cfg));
     true
 }
 
 /// Cycle the TODO keyword on file_line of an Org file on disk (same rules
 /// as the editor: #+TODO keywords, cookies, logdone)
 pub fn orgmode_cycle_todo_at_line(file_path: Option<&[u8]>, file_line: c_int) -> bool {
-    // SAFETY: the lines, config and time edit_file_line() makes
-    unsafe { edit_file_line(file_path, file_line, op_cycle_todo) }
+    edit_file_line(file_path, file_line, op_cycle_todo)
 }
 
 /// Toggle the checkbox on file_line of an Org file on disk
 pub fn orgmode_toggle_checkbox_at_line(file_path: Option<&[u8]>, file_line: c_int) -> bool {
-    // SAFETY: the lines and config edit_file_line() makes
-    unsafe { edit_file_line(file_path, file_line, op_toggle_checkbox) }
+    edit_file_line(file_path, file_line, op_toggle_checkbox)
 }
 
 /// The preview shows an Org file, rendered (not raw)

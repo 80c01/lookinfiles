@@ -2,26 +2,21 @@
 //! tags, planning, clock, lists, checkboxes, statistics cookies, links and
 //! templates. "‸" marks the cursor.
 
-use crate::support::garray::{ptr_len, ptr_str};
-use crate::support::org_test_util::{doc_new, doc_text, lines_new, OrgPos};
-use crate::support::{borrowed, cstr, owned, Suite};
-use glib::ffi::{
-    g_date_time_add_minutes, g_date_time_new, g_date_time_unref, g_ptr_array_unref, g_time_zone_new_utc, g_time_zone_unref,
-    GDateTime, GPtrArray,
-};
+use crate::support::org_test_util::{doc_vec, doc_vec_text, lines_vec};
+use crate::support::Suite;
 use lookin::org::org_doc::{
     org_clock_in, org_clock_out, org_collect_tags, org_entry_end, org_expand_template, org_fold_kind, org_get_tags,
-    org_heading_at, org_heading_build, org_heading_clear, org_heading_next, org_heading_parent, org_heading_parse,
-    org_insert_heading, org_link_at, org_link_find_internal, org_link_format, org_move_subtree, org_priority, org_promote,
-    org_set_planning, org_set_tags, org_startup_visibility, org_subtree_end, org_todo_config_free, org_todo_config_new,
-    org_lines_edit, org_todo_cycle, org_todo_is_done, org_toggle_heading, OrgTodoConfig,
+    org_heading_at, org_heading_build, org_heading_next, org_heading_parent, org_heading_parse, org_insert_heading,
+    org_link_at, org_link_find_internal, org_link_format, org_move_subtree, org_priority, org_promote, org_set_planning,
+    org_set_tags, org_startup_visibility, org_subtree_end, org_todo_config_new, org_todo_cycle, org_todo_is_done,
+    org_toggle_heading, Lines, OrgHeading, OrgPos, OrgSwap, OrgTodoConfig,
 };
 use lookin::org::org_list::{
     org_ctrl_c_minus, org_cycle_bullet, org_indent_item, org_insert_item, org_item_parse, org_move_item, org_toggle_checkbox,
     org_update_statistics,
 };
-use std::ffi::{c_char, c_int};
-use std::ptr::{null, null_mut};
+use lookin::org::org_time::Now;
+use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "org_doc",
@@ -64,251 +59,145 @@ const ORG_STARTUP_SHOW_ALL: c_int = 0;
 const ORG_STARTUP_OVERVIEW: c_int = 1;
 const ORG_STARTUP_CONTENTS: c_int = 2;
 
-/// OrgHeading of org/org_doc.rs (its Rust fields are crate-private)
-#[repr(C)]
-struct OrgHeading {
-    level: c_int,
-    keyword: *mut c_char,
-    priority: c_char,
-    title: *mut c_char,
-    tags: *mut c_char,
-}
-
-/// A list command of org_list (safe lines) run on the lines array of the
-/// case, the position copied in and out
-fn on_list(lines: *mut GPtrArray, p: &mut OrgPos,
-           f: impl FnOnce(&mut lookin::org::org_doc::Lines, &mut lookin::org::org_doc::OrgPos) -> bool) -> bool {
-    let mut lp = lookin::org::org_doc::OrgPos { line: p.line, col: p.col };
-    // SAFETY: lines of org_lines_new()
-    let r = unsafe { org_lines_edit(l(lines), |v| f(v, &mut lp)) };
-    (p.line, p.col) = (lp.line, lp.col);
-    r
-}
-
-type Lines = *mut lookin::glib::GPtrArray;
-
-fn l(lines: *mut GPtrArray) -> Lines {
-    lines.cast()
-}
-
 /// Run op on before; check the text (with cursor) after it
-fn check<D>(before: &str, op: fn(*mut GPtrArray, &mut OrgPos, D) -> bool, data: D, ok: bool, after: &str) {
+fn check<D>(before: &str, op: fn(&mut Lines, &mut OrgPos, D) -> bool, data: D, ok: bool, after: &str) {
     let mut pos = OrgPos::default();
-    let lines = doc_new(before, &mut pos);
-    let r = op(lines, &mut pos, data);
+    let mut lines = doc_vec(before, &mut pos);
+    let r = op(&mut lines, &mut pos, data);
     assert_eq!(r, ok);
-    let got = doc_text(lines, &pos);
-    assert_eq!(got, after);
+    assert_eq!(doc_vec_text(&lines, &pos), after);
 }
 
-fn fixed_now() -> *mut GDateTime {
-    // SAFETY: GLib constructors; the zone unreferenced here
-    unsafe {
-        let tz = g_time_zone_new_utc();
-        let dt = g_date_time_new(tz, 2026, 10, 29, 9, 30, 0.0);
-        g_time_zone_unref(tz);
-        dt
-    }
+fn fixed_now() -> Now {
+    Now::new(&gtk4::glib::TimeZone::utc(), 2026, 10, 29, 9, 30, 0.0).expect("a date")
 }
 
-fn config_new(lines: *mut GPtrArray) -> *mut OrgTodoConfig {
-    // SAFETY: lines of org_lines_new()
-    unsafe { org_todo_config_new(l(lines)) }
-}
-
-fn config_free(cfg: *mut OrgTodoConfig) {
-    // SAFETY: a config of config_new(), freed once
-    unsafe { org_todo_config_free(cfg) };
-}
-
-fn heading_at(lines: *mut GPtrArray, line: c_int) -> c_int {
-    // SAFETY: lines of org_lines_new()
-    unsafe { org_heading_at(l(lines), line) }
-}
-
-fn opt(s: &Option<std::ffi::CString>) -> *const c_char {
-    s.as_ref().map_or(null(), |c| c.as_ptr())
+fn config_new(lines: &Lines) -> OrgTodoConfig {
+    org_todo_config_new(lines)
 }
 
 // ---- Operations wrapped for check() ----
-// SAFETY of each: lines of doc_new(), a position of ours, configs and dates
-// made and freed here, no swap or message wanted
 
-fn op_promote(lines: *mut GPtrArray, p: &mut OrgPos, d: c_int) -> bool {
-    // SAFETY: see above
-    unsafe { org_promote(l(lines), p.ptr(), -1, d, null_mut()) != 0 }
+fn op_promote(lines: &mut Lines, p: &mut OrgPos, d: c_int) -> bool {
+    org_promote(lines, p, -1, d != 0, &mut None)
 }
-fn op_demote(lines: *mut GPtrArray, p: &mut OrgPos, d: c_int) -> bool {
-    // SAFETY: see above
-    unsafe { org_promote(l(lines), p.ptr(), 1, d, null_mut()) != 0 }
+fn op_demote(lines: &mut Lines, p: &mut OrgPos, d: c_int) -> bool {
+    org_promote(lines, p, 1, d != 0, &mut None)
 }
-fn op_move(lines: *mut GPtrArray, p: &mut OrgPos, d: c_int) -> bool {
-    // SAFETY: see above
-    unsafe { org_move_subtree(l(lines), p.ptr(), d, null_mut(), null_mut()) != 0 }
+fn op_move(lines: &mut Lines, p: &mut OrgPos, d: c_int) -> bool {
+    org_move_subtree(lines, p, d, &mut OrgSwap::default(), &mut None)
 }
-fn op_insert_heading(lines: *mut GPtrArray, p: &mut OrgPos, flags: c_int) -> bool {
+fn op_insert_heading(lines: &mut Lines, p: &mut OrgPos, flags: c_int) -> bool {
     let cfg = config_new(lines);
-    // SAFETY: see above
-    let r = unsafe { org_insert_heading(l(lines), p.ptr(), cfg, ((flags & 1) != 0).into(), ((flags & 2) != 0).into()) != 0 };
-    config_free(cfg);
-    r
+    org_insert_heading(lines, p, Some(&cfg), (flags & 1) != 0, (flags & 2) != 0)
 }
-fn op_todo(lines: *mut GPtrArray, p: &mut OrgPos, d: c_int) -> bool {
+fn op_todo(lines: &mut Lines, p: &mut OrgPos, d: c_int) -> bool {
     let cfg = config_new(lines);
-    let now = fixed_now();
-    let h = heading_at(lines, p.line);
-    // SAFETY: see above
-    let r = unsafe { org_todo_cycle(l(lines), p.ptr(), h, cfg, d, now.cast(), null_mut()) != 0 };
-    // SAFETY: the date of fixed_now(), unreferenced once
-    unsafe { g_date_time_unref(now) };
-    config_free(cfg);
-    r
+    let h = org_heading_at(lines, p.line);
+    org_todo_cycle(lines, p, h, &cfg, d, Some(&fixed_now()), &mut None)
 }
-fn op_priority(lines: *mut GPtrArray, p: &mut OrgPos, d: c_int) -> bool {
+fn op_priority(lines: &mut Lines, p: &mut OrgPos, d: c_int) -> bool {
     let cfg = config_new(lines);
     let line = p.line;
-    // SAFETY: see above
-    let r = unsafe { org_priority(l(lines), p.ptr(), line, cfg, d, 0) != 0 };
-    config_free(cfg);
-    r
+    org_priority(lines, p, line, Some(&cfg), d, 0)
 }
-fn op_tags(lines: *mut GPtrArray, p: &mut OrgPos, d: Option<&str>) -> bool {
+fn op_tags(lines: &mut Lines, p: &mut OrgPos, d: Option<&str>) -> bool {
     let cfg = config_new(lines);
     let line = p.line;
-    let t = d.map(cstr);
-    // SAFETY: see above
-    let r = unsafe { org_set_tags(l(lines), p.ptr(), line, cfg, opt(&t)) != 0 };
-    config_free(cfg);
-    r
+    org_set_tags(lines, p, line, Some(&cfg), d.unwrap_or_default().as_bytes())
 }
-fn op_schedule(lines: *mut GPtrArray, p: &mut OrgPos, d: Option<&str>) -> bool {
-    let h = heading_at(lines, p.line);
-    let t = d.map(cstr);
-    // SAFETY: see above
-    unsafe { org_set_planning(l(lines), p.ptr(), h, c"SCHEDULED".as_ptr(), opt(&t)) != 0 }
+fn op_schedule(lines: &mut Lines, p: &mut OrgPos, d: Option<&str>) -> bool {
+    let h = org_heading_at(lines, p.line);
+    org_set_planning(lines, p, h, b"SCHEDULED", d.map(str::as_bytes))
 }
-fn op_deadline(lines: *mut GPtrArray, p: &mut OrgPos, d: Option<&str>) -> bool {
-    let h = heading_at(lines, p.line);
-    let t = d.map(cstr);
-    // SAFETY: see above
-    unsafe { org_set_planning(l(lines), p.ptr(), h, c"DEADLINE".as_ptr(), opt(&t)) != 0 }
+fn op_deadline(lines: &mut Lines, p: &mut OrgPos, d: Option<&str>) -> bool {
+    let h = org_heading_at(lines, p.line);
+    org_set_planning(lines, p, h, b"DEADLINE", d.map(str::as_bytes))
 }
-fn op_toggle_heading(lines: *mut GPtrArray, p: &mut OrgPos, _d: Option<&str>) -> bool {
-    // SAFETY: see above
-    unsafe { org_toggle_heading(l(lines), p.ptr()) != 0 }
+fn op_toggle_heading(lines: &mut Lines, p: &mut OrgPos, _d: Option<&str>) -> bool {
+    org_toggle_heading(lines, p)
 }
-fn op_insert_item(lines: *mut GPtrArray, p: &mut OrgPos, d: c_int) -> bool {
-    on_list(lines, p, |v, lp| org_insert_item(v, lp, d != 0))
+fn op_insert_item(lines: &mut Lines, p: &mut OrgPos, d: c_int) -> bool {
+    org_insert_item(lines, p, d != 0)
 }
-fn op_indent_item(lines: *mut GPtrArray, p: &mut OrgPos, d: c_int) -> bool {
-    on_list(lines, p, |v, lp| org_indent_item(v, lp, d, &mut None))
+fn op_indent_item(lines: &mut Lines, p: &mut OrgPos, d: c_int) -> bool {
+    org_indent_item(lines, p, d, &mut None)
 }
-fn op_move_item(lines: *mut GPtrArray, p: &mut OrgPos, d: c_int) -> bool {
-    on_list(lines, p, |v, lp| org_move_item(v, lp, d, None, &mut None))
+fn op_move_item(lines: &mut Lines, p: &mut OrgPos, d: c_int) -> bool {
+    org_move_item(lines, p, d, None, &mut None)
 }
-fn op_bullet(lines: *mut GPtrArray, p: &mut OrgPos, d: c_int) -> bool {
-    on_list(lines, p, |v, lp| org_cycle_bullet(v, lp, d))
+fn op_bullet(lines: &mut Lines, p: &mut OrgPos, d: c_int) -> bool {
+    org_cycle_bullet(lines, p, d)
 }
-fn op_checkbox(lines: *mut GPtrArray, p: &mut OrgPos, _d: Option<&str>) -> bool {
+fn op_checkbox(lines: &mut Lines, p: &mut OrgPos, _d: Option<&str>) -> bool {
     let cfg = config_new(lines);
-    let r = on_list(lines, p, |v, lp| org_toggle_checkbox(v, lp, &mut None));
+    let r = org_toggle_checkbox(lines, p, &mut None);
     if r {
-        // SAFETY: a config of config_new()
-        on_list(lines, p, |v, _| org_update_statistics(v, unsafe { cfg.as_ref() }));
+        org_update_statistics(lines, Some(&cfg));
     }
-    config_free(cfg);
     r
 }
-fn op_ctrl_c_minus(lines: *mut GPtrArray, p: &mut OrgPos, _d: Option<&str>) -> bool {
-    on_list(lines, p, |v, lp| org_ctrl_c_minus(v, lp))
+fn op_ctrl_c_minus(lines: &mut Lines, p: &mut OrgPos, _d: Option<&str>) -> bool {
+    org_ctrl_c_minus(lines, p)
 }
-fn op_template(lines: *mut GPtrArray, p: &mut OrgPos, _d: Option<&str>) -> bool {
-    // SAFETY: see above
-    unsafe { org_expand_template(l(lines), p.ptr()) != 0 }
+fn op_template(lines: &mut Lines, p: &mut OrgPos, _d: Option<&str>) -> bool {
+    org_expand_template(lines, p)
 }
-fn op_clock_in(lines: *mut GPtrArray, p: &mut OrgPos, _d: Option<&str>) -> bool {
-    let now = fixed_now();
-    let h = heading_at(lines, p.line);
-    // SAFETY: see above
-    let r = unsafe { org_clock_in(l(lines), p.ptr(), h, now.cast(), null_mut()) != 0 };
-    // SAFETY: the date of fixed_now(), unreferenced once
-    unsafe { g_date_time_unref(now) };
-    r
+fn op_clock_in(lines: &mut Lines, p: &mut OrgPos, _d: Option<&str>) -> bool {
+    let h = org_heading_at(lines, p.line);
+    org_clock_in(lines, p, h, &fixed_now(), &mut None)
 }
-fn op_clock_out(lines: *mut GPtrArray, p: &mut OrgPos, _d: Option<&str>) -> bool {
-    let now = fixed_now();
-    // SAFETY: see above; both dates unreferenced once
-    unsafe {
-        let later = g_date_time_add_minutes(now, 95);
-        let r = org_clock_out(l(lines), p.ptr(), later.cast(), null_mut()) != 0;
-        g_date_time_unref(later);
-        g_date_time_unref(now);
-        r
-    }
+fn op_clock_out(lines: &mut Lines, p: &mut OrgPos, _d: Option<&str>) -> bool {
+    let later = fixed_now().add_minutes(95).expect("a date");
+    org_clock_out(lines, p, &later, &mut None)
 }
 
 // ---- Tests ----
 
 fn heading_parse() {
-    let lines = lines_new("#+TODO: TODO NEXT(n) | DONE CANCELLED\n");
-    let cfg = config_new(lines);
-    let mut h: OrgHeading = OrgHeading { level: 0, keyword: null_mut(), priority: 0, title: null_mut(), tags: null_mut() };
-    let hp = (&mut h as *mut OrgHeading).cast();
-    // SAFETY: C strings; a config of ours; the heading cleared after each parse
-    unsafe {
-        assert!(org_heading_parse(c"** NEXT [#A] Write tests   :work:urgent:".as_ptr(), cfg, hp) != 0);
-        assert_eq!(h.level, 2);
-        assert_eq!(borrowed(h.keyword), Some("NEXT"));
-        assert_eq!(h.priority, b'A' as c_char);
-        assert_eq!(borrowed(h.title), Some("Write tests"));
-        assert_eq!(borrowed(h.tags), Some(":work:urgent:"));
-        org_heading_clear(hp);
-        assert!(org_heading_parse(c"* TODOS are not keywords".as_ptr(), cfg, hp) != 0);
-        assert!(h.keyword.is_null());
-        assert_eq!(borrowed(h.title), Some("TODOS are not keywords"));
-        org_heading_clear(hp);
-        assert!(org_heading_parse(c"*bold* text".as_ptr(), cfg, hp) == 0);
-        assert!(org_todo_is_done(cfg, c"CANCELLED".as_ptr()) != 0);
-        assert!(org_todo_is_done(cfg, c"NEXT".as_ptr()) == 0);
-    }
-    config_free(cfg);
-    // SAFETY: lines of ours, freed once
-    unsafe { g_ptr_array_unref(lines) };
+    let lines = lines_vec("#+TODO: TODO NEXT(n) | DONE CANCELLED\n");
+    let cfg = config_new(&lines);
+    let h = org_heading_parse(b"** NEXT [#A] Write tests   :work:urgent:", Some(&cfg)).expect("a heading");
+    assert_eq!(h.level, 2);
+    assert_eq!(h.keyword.as_deref(), Some(&b"NEXT"[..]));
+    assert_eq!(h.priority, b'A');
+    assert_eq!(h.title.as_deref(), Some(&b"Write tests"[..]));
+    assert_eq!(h.tags.as_deref(), Some(&b":work:urgent:"[..]));
+    let h = org_heading_parse(b"* TODOS are not keywords", Some(&cfg)).expect("a heading");
+    assert!(h.keyword.is_none());
+    assert_eq!(h.title.as_deref(), Some(&b"TODOS are not keywords"[..]));
+    assert!(org_heading_parse(b"*bold* text", Some(&cfg)).is_none());
+    assert!(org_todo_is_done(Some(&cfg), b"CANCELLED"));
+    assert!(!org_todo_is_done(Some(&cfg), b"NEXT"));
 }
 
 fn heading_build_tags_column() {
-    let h = OrgHeading { level: 1, keyword: null_mut(), priority: 0, title: c"Title".as_ptr() as *mut c_char, tags: c":a:".as_ptr() as *mut c_char };
-    // SAFETY: a heading of ours (only read); the text handed over
-    let s = unsafe { owned(org_heading_build((&h as *const OrgHeading).cast())) }.unwrap();
+    let h = OrgHeading { level: 1, title: Some(b"Title".to_vec()), tags: Some(b":a:".to_vec()), ..Default::default() };
+    let s = String::from_utf8(org_heading_build(&h)).unwrap();
     assert_eq!(s.chars().count(), 77);
     assert!(s.starts_with("* Title "));
     assert!(s.ends_with(" :a:"));
 }
 
 fn subtree_bounds() {
-    let mut lines = lines_new("* A\ntext\n** B\nb\n* C\n");
+    let mut lines = lines_vec("* A\ntext\n** B\nb\n* C\n");
     let mut last = -1;
-    // SAFETY: lines of org_lines_new(), freed once each; an int of ours
-    unsafe {
-        assert_eq!(org_subtree_end(l(lines), 0), 4);
-        assert_eq!(org_entry_end(l(lines), 0), 2);
-        assert_eq!(org_subtree_end(l(lines), 4), 5); // final newline excluded
-        assert_eq!(org_heading_parent(l(lines), 2), 0);
-        assert_eq!(org_heading_next(l(lines), 1, 1, 1), 4);
-        assert_eq!(org_heading_next(l(lines), 2, 1, 1), -1);
-        assert_eq!(org_heading_next(l(lines), 4, -1, 1), 0);
-        assert_eq!(org_fold_kind(l(lines), 0, &mut last), ORG_FOLD_HEADING);
-        assert_eq!(last, 3);
-        g_ptr_array_unref(lines);
+    assert_eq!(org_subtree_end(&lines, 0), 4);
+    assert_eq!(org_entry_end(&lines, 0), 2);
+    assert_eq!(org_subtree_end(&lines, 4), 5); // final newline excluded
+    assert_eq!(org_heading_parent(&lines, 2), 0);
+    assert_eq!(org_heading_next(&lines, 1, 1, true), 4);
+    assert_eq!(org_heading_next(&lines, 2, 1, true), -1);
+    assert_eq!(org_heading_next(&lines, 4, -1, true), 0);
+    assert_eq!(org_fold_kind(&lines, 0, &mut last), ORG_FOLD_HEADING);
+    assert_eq!(last, 3);
 
-        lines = lines_new("* A\n:PROPERTIES:\n:ID: 1\n:END:\n#+begin_src c\nx;\n#+END_SRC\n");
-        assert_eq!(org_fold_kind(l(lines), 1, &mut last), ORG_FOLD_DRAWER);
-        assert_eq!(last, 3);
-        assert_eq!(org_fold_kind(l(lines), 4, &mut last), ORG_FOLD_BLOCK);
-        assert_eq!(last, 6);
-        assert_eq!(org_fold_kind(l(lines), 2, &mut last), ORG_FOLD_NONE);
-        g_ptr_array_unref(lines);
-    }
+    lines = lines_vec("* A\n:PROPERTIES:\n:ID: 1\n:END:\n#+begin_src c\nx;\n#+END_SRC\n");
+    assert_eq!(org_fold_kind(&lines, 1, &mut last), ORG_FOLD_DRAWER);
+    assert_eq!(last, 3);
+    assert_eq!(org_fold_kind(&lines, 4, &mut last), ORG_FOLD_BLOCK);
+    assert_eq!(last, 6);
+    assert_eq!(org_fold_kind(&lines, 2, &mut last), ORG_FOLD_NONE);
 }
 
 fn todo_cycle() {
@@ -327,13 +216,8 @@ fn tags() {
     let want = format!("* Task‸{:60}:work:home:\n", "");
     check("* Task‸\n", op_tags, Some("work home"), true, &want);
     check("* Task‸ :a:\n", op_tags, Some(""), true, "* Task‸\n");
-    let lines = lines_new("* T :a:b:");
-    // SAFETY: lines of ours, freed once; the text handed over
-    unsafe {
-        let t = owned(org_get_tags(l(lines), 0, null()));
-        assert_eq!(t.as_deref(), Some(":a:b:"));
-        g_ptr_array_unref(lines);
-    }
+    let lines = lines_vec("* T :a:b:");
+    assert_eq!(org_get_tags(&lines, 0, None).as_deref(), Some(&b":a:b:"[..]));
 }
 
 fn startup_visibility() {
@@ -345,28 +229,14 @@ fn startup_visibility() {
         ("#+STARTUP: showeverything\n", ORG_STARTUP_SHOW_ALL),
     ];
     for &(text, vis) in CASES {
-        let lines = lines_new(text);
-        // SAFETY: lines of ours, freed once
-        unsafe {
-            assert_eq!(org_startup_visibility(l(lines)), vis);
-            g_ptr_array_unref(lines);
-        }
+        assert_eq!(org_startup_visibility(&lines_vec(text)), vis);
     }
 }
 
 fn collect_tags() {
-    let lines = lines_new("#+TAGS: { home work(w) } urgent\n* A :work:x:\n* B :x:\ntext :not:\n");
-    // SAFETY: lines and tags of ours, freed once; the strings read before
-    unsafe {
-        let tags: *mut GPtrArray = org_collect_tags(l(lines), null()).cast();
-        assert_eq!(ptr_len(tags), 4);
-        assert_eq!(ptr_str(tags, 0), "home");
-        assert_eq!(ptr_str(tags, 1), "urgent");
-        assert_eq!(ptr_str(tags, 2), "work");
-        assert_eq!(ptr_str(tags, 3), "x");
-        g_ptr_array_unref(tags);
-        g_ptr_array_unref(lines);
-    }
+    let lines = lines_vec("#+TAGS: { home work(w) } urgent\n* A :work:x:\n* B :x:\ntext :not:\n");
+    let tags = org_collect_tags(&lines, None);
+    assert_eq!(tags, [&b"home"[..], b"urgent", b"work", b"x"]);
 }
 
 fn item_parse() {
@@ -385,26 +255,21 @@ fn item_parse() {
 }
 
 fn links() {
-    let line = c"See [[https://example.org][the site]] or http://x.y/z now";
-    // SAFETY: C strings; texts handed over; lines and config of ours, freed once
-    unsafe {
-        assert_eq!(owned(org_link_at(line.as_ptr(), 6)).as_deref(), Some("https://example.org"));
-        assert_eq!(owned(org_link_at(line.as_ptr(), 45)).as_deref(), Some("http://x.y/z"));
-        assert!(org_link_at(line.as_ptr(), 1).is_null());
-        assert_eq!(owned(org_link_format(c"file:a.org".as_ptr(), c"A".as_ptr())).as_deref(), Some("[[file:a.org][A]]"));
-        assert_eq!(owned(org_link_format(c"x".as_ptr(), c"".as_ptr())).as_deref(), Some("[[x]]"));
+    let line = b"See [[https://example.org][the site]] or http://x.y/z now";
+    assert_eq!(org_link_at(line, 6).as_deref(), Some(&b"https://example.org"[..]));
+    assert_eq!(org_link_at(line, 45).as_deref(), Some(&b"http://x.y/z"[..]));
+    assert!(org_link_at(line, 1).is_none());
+    assert_eq!(org_link_format(b"file:a.org", Some(b"A")), b"[[file:a.org][A]]");
+    assert_eq!(org_link_format(b"x", Some(b"")), b"[[x]]");
 
-        let lines = lines_new("* TODO Intro :a:\n** Details\n:PROPERTIES:\n:CUSTOM_ID: det\n:END:\n<<here>> text\n#+NAME: tbl\n");
-        assert_eq!(org_link_find_internal(l(lines), null(), c"*Details".as_ptr()), 1);
-        let cfg = config_new(lines);
-        assert_eq!(org_link_find_internal(l(lines), cfg, c"*Intro".as_ptr()), 0);
-        config_free(cfg);
-        assert_eq!(org_link_find_internal(l(lines), null(), c"#det".as_ptr()), 1);
-        assert_eq!(org_link_find_internal(l(lines), null(), c"here".as_ptr()), 5);
-        assert_eq!(org_link_find_internal(l(lines), null(), c"tbl".as_ptr()), 6);
-        assert_eq!(org_link_find_internal(l(lines), null(), c"nowhere".as_ptr()), -1);
-        g_ptr_array_unref(lines);
-    }
+    let lines = lines_vec("* TODO Intro :a:\n** Details\n:PROPERTIES:\n:CUSTOM_ID: det\n:END:\n<<here>> text\n#+NAME: tbl\n");
+    assert_eq!(org_link_find_internal(&lines, None, b"*Details"), 1);
+    let cfg = config_new(&lines);
+    assert_eq!(org_link_find_internal(&lines, Some(&cfg), b"*Intro"), 0);
+    assert_eq!(org_link_find_internal(&lines, None, b"#det"), 1);
+    assert_eq!(org_link_find_internal(&lines, None, b"here"), 5);
+    assert_eq!(org_link_find_internal(&lines, None, b"tbl"), 6);
+    assert_eq!(org_link_find_internal(&lines, None, b"nowhere"), -1);
 }
 
 fn promote_demote() {

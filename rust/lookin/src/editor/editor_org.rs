@@ -16,11 +16,11 @@ use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_
 use crate::editor::editor_modes_private::{obj_ref, tab_keep_handler, EditorModeState, EmacsPromptFunc, OrgPrefix, EMACS_PREFIX_NONE,
                                           ORG_PREFIX_C_C, ORG_PREFIX_C_C_C_X, ORG_PREFIX_NONE, ORG_PREFIX_PRIORITY,
                                           ORG_PREFIX_SPARSE};
-use crate::glib::{GDateTime, GPtrArray, Gboolean, FALSE, TRUE};
-use crate::org::org_doc::{self, OrgHeading, OrgPos, OrgSwap, OrgTodoConfig};
+use crate::glib::{Gboolean, FALSE, TRUE};
+use crate::org::org_doc::{self, OrgPos, OrgSwap, OrgTodoConfig};
 use crate::org::org_list;
 use crate::org::org_table;
-use crate::org::org_time::{self, OrgTimestamp};
+use crate::org::org_time::{self, Now, OrgTimestamp};
 use gtk4::ffi as gtk;
 use gtk4::ffi::{GtkTextBuffer, GtkTextIter, GtkTextTag};
 use gtk4::prelude::*;
@@ -97,12 +97,12 @@ unsafe fn org_echo(tab: *mut EditorTab, msg: *const c_char) {
     }
 }
 
-unsafe fn buffer_lines(tab: *mut EditorTab) -> *mut GPtrArray {
+unsafe fn buffer_lines(tab: *mut EditorTab) -> org_doc::Lines {
     let mut s: GtkTextIter = std::mem::zeroed();
     let mut e: GtkTextIter = std::mem::zeroed();
     gtk::gtk_text_buffer_get_bounds((*tab).buffer, &mut s, &mut e);
     let text = gtk::gtk_text_buffer_get_text((*tab).buffer, &s, &e, TRUE);
-    let lines = org_doc::org_lines_new(text);
+    let lines = org_doc::org_lines_new(cbytes(text));
     glib::g_free(text.cast());
     lines
 }
@@ -227,18 +227,17 @@ unsafe fn reveal_cursor(tab: *mut EditorTab) {
         return;
     }
     let lines = buffer_lines(tab);
-    let h = org_doc::org_heading_at(lines, pos.line);
+    let h = org_doc::org_heading_at(&lines, pos.line);
     if h < 0 {
         set_lines_hidden(tab, pos.line, pos.line + 1, false);
     } else {
-        set_lines_hidden(tab, h, org_doc::org_entry_end(lines, h).max(pos.line + 1), false);
-        let mut p = org_doc::org_heading_parent(lines, h);
+        set_lines_hidden(tab, h, org_doc::org_entry_end(&lines, h).max(pos.line + 1), false);
+        let mut p = org_doc::org_heading_parent(&lines, h);
         while p >= 0 {
             set_lines_hidden(tab, p, p + 1, false);
-            p = org_doc::org_heading_parent(lines, p);
+            p = org_doc::org_heading_parent(&lines, p);
         }
     }
-    crate::glib::g_ptr_array_unref(lines);
 }
 
 /// The cursor moved into a folded heading: reveal it
@@ -279,13 +278,12 @@ pub unsafe extern "C" fn orgmode_editor_reset_visibility(tab: *mut EditorTab) {
     }
     // Like Emacs: the file opens folded unless #+STARTUP says otherwise
     let lines = buffer_lines(tab);
-    set_global_visibility(tab, lines, org_doc::org_startup_visibility(lines));
+    set_global_visibility(tab, &lines, org_doc::org_startup_visibility(&lines));
     fix_cursor(tab);
-    crate::glib::g_ptr_array_unref(lines);
 }
 
 /// TAB on a heading (FOLDED -> CHILDREN -> SUBTREE), a drawer or a block
-unsafe fn cycle_at(tab: *mut EditorTab, lines: *mut GPtrArray, line: c_int) -> bool {
+unsafe fn cycle_at(tab: *mut EditorTab, lines: &[Vec<u8>], line: c_int) -> bool {
     let mut last = line;
     let kind = org_doc::org_fold_kind(lines, line, &mut last);
     if kind == ORG_FOLD_NONE {
@@ -308,7 +306,7 @@ unsafe fn cycle_at(tab: *mut EditorTab, lines: *mut GPtrArray, line: c_int) -> b
             if j < org_doc::org_entry_end(lines, line) && org_doc::org_fold_kind(lines, j, &mut dl) == ORG_FOLD_DRAWER {
                 set_lines_hidden(tab, j + 1, dl + 1, true);
             }
-            if org_doc::org_heading_level(org_doc::org_line(lines, j)) == 0 || org_doc::org_heading_parent(lines, j) != line {
+            if org_doc::heading_level(org_doc::org_line(lines, j)) == 0 || org_doc::org_heading_parent(lines, j) != line {
                 continue;
             }
             children = true;
@@ -330,13 +328,13 @@ unsafe fn cycle_at(tab: *mut EditorTab, lines: *mut GPtrArray, line: c_int) -> b
 }
 
 /// Global visibility: 0 SHOW ALL, 1 OVERVIEW, 2 CONTENTS (OrgStartupVisibility)
-unsafe fn set_global_visibility(tab: *mut EditorTab, lines: *mut GPtrArray, state: c_int) {
+unsafe fn set_global_visibility(tab: *mut EditorTab, lines: &[Vec<u8>], state: c_int) {
     gobject::g_object_set_data((*tab).buffer.cast(), GLOBAL_STATE_KEY.as_ptr(), state as isize as *mut c_void);
     show_all(tab);
-    let n = (*lines).len as c_int;
+    let n = lines.len() as c_int;
     let mut i = 0;
     while state != 0 && i < n {
-        let level = org_doc::org_heading_level(org_doc::org_line(lines, i));
+        let level = org_doc::heading_level(org_doc::org_line(lines, i));
         if level != 0 {
             if state == 1 && level == 1 {
                 set_lines_hidden(tab, i + 1, org_doc::org_subtree_end(lines, i), true);
@@ -357,11 +355,10 @@ unsafe fn global_state(tab: *mut EditorTab) -> c_int {
 unsafe fn global_cycle(tab: *mut EditorTab) {
     let state = (global_state(tab) + 1) % 3;
     let lines = buffer_lines(tab);
-    set_global_visibility(tab, lines, state);
+    set_global_visibility(tab, &lines, state);
     const NAMES: [&CStr; 3] = [c"SHOW ALL", c"OVERVIEW", c"CONTENTS"];
     org_echo(tab, NAMES[state as usize].as_ptr());
     fix_cursor(tab);
-    crate::glib::g_ptr_array_unref(lines);
 }
 
 // ---------------------------------------------------------------------------
@@ -372,13 +369,13 @@ type TableFn = fn(&mut org_doc::Lines, &mut OrgPos) -> bool;
 type TableDirFn = fn(&mut org_doc::Lines, &mut OrgPos, c_int, &mut Option<Vec<u8>>) -> bool;
 
 struct OrgArgs {
-    cfg: *mut OrgTodoConfig,
-    now: *mut GDateTime,
+    cfg: OrgTodoConfig,
+    now: Option<Now>,
     h: c_int,              // heading at or above the cursor, -1 if none
     arg: c_int,            // direction, flags
     ch: u8,                // priority letter, flag
-    text: *const c_char,   // tags, keyword, inserted text
-    text2: *const c_char,
+    text: Option<Vec<u8>>, // tags, keyword, inserted text
+    text2: Option<Vec<u8>>,
     swap: OrgSwap,         // blocks a move swapped
     swapped: bool,
     table_fn: Option<TableFn>,
@@ -388,13 +385,13 @@ struct OrgArgs {
 impl OrgArgs {
     fn new() -> OrgArgs {
         OrgArgs {
-            cfg: null_mut(),
-            now: null_mut(),
+            cfg: OrgTodoConfig::default(),
+            now: None,
             h: 0,
             arg: 0,
             ch: 0,
-            text: null(),
-            text2: null(),
+            text: None,
+            text2: None,
             swap: OrgSwap { start: 0, mid: 0, end: 0 },
             swapped: false,
             table_fn: None,
@@ -403,12 +400,10 @@ impl OrgArgs {
     }
 }
 
-type OrgCmd = unsafe fn(*mut GPtrArray, *mut OrgPos, &mut OrgArgs, *mut *mut c_char) -> bool;
+type OrgCmd = fn(&mut org_doc::Lines, &mut OrgPos, &mut OrgArgs, &mut Option<Vec<u8>>) -> bool;
 
 /// Replace the bytes that differ between a and c, a starting at char offset base
-unsafe fn replace_diff(b: *mut GtkTextBuffer, base: c_int, ap: *const c_char, cp: *const c_char) {
-    let a = cbytes(ap);
-    let c = cbytes(cp);
+unsafe fn replace_diff(b: *mut GtkTextBuffer, base: c_int, a: &[u8], c: &[u8]) {
     let (la, lc) = (a.len(), c.len());
     let at = |s: &[u8], i: usize| -> u8 { s.get(i).copied().unwrap_or(0) };
     let mut p = 0usize;
@@ -427,69 +422,60 @@ unsafe fn replace_diff(b: *mut GtkTextBuffer, base: c_int, ap: *const c_char, cp
     }
     let mut is: GtkTextIter = std::mem::zeroed();
     let mut ie: GtkTextIter = std::mem::zeroed();
-    gtk::gtk_text_buffer_get_iter_at_offset(b, &mut is, base + glib::g_utf8_pointer_to_offset(ap, ap.add(p)) as c_int);
-    gtk::gtk_text_buffer_get_iter_at_offset(b, &mut ie,
-                                            base + glib::g_utf8_pointer_to_offset(ap, ap.add(la - s)) as c_int);
+    // g_utf8_pointer_to_offset(): the characters before a byte offset
+    let chars = |n: usize| a[..n].iter().filter(|&&b| b & 0xC0 != 0x80).count() as c_int;
+    gtk::gtk_text_buffer_get_iter_at_offset(b, &mut is, base + chars(p));
+    gtk::gtk_text_buffer_get_iter_at_offset(b, &mut ie, base + chars(la - s));
     if gtk::gtk_text_iter_equal(&is, &ie) == FALSE {
         gtk::gtk_text_buffer_delete(b, &mut is, &mut ie);
     }
     if lc - s > p {
-        gtk::gtk_text_buffer_insert(b, &mut is, cp.add(p), (lc - s - p) as c_int);
+        gtk::gtk_text_buffer_insert(b, &mut is, c[p..].as_ptr().cast(), (lc - s - p) as c_int);
     }
 }
 
 /// Write the new lines over the old ones, touching only what changed, so
 /// that folds and marks elsewhere stay
-unsafe fn apply_lines(tab: *mut EditorTab, old: *mut GPtrArray, nw: *mut GPtrArray) {
+unsafe fn apply_lines(tab: *mut EditorTab, old: &[Vec<u8>], nw: &[Vec<u8>]) {
     let b = (*tab).buffer;
-    if (*old).len == (*nw).len {
-        let mut i = (*old).len as c_int - 1;
-        while i >= 0 {
-            let a = org_doc::org_line(old, i);
-            let c = org_doc::org_line(nw, i);
-            if cbytes(a) != cbytes(c) {
+    if old.len() == nw.len() {
+        for i in (0..old.len()).rev() {
+            if old[i] != nw[i] {
                 let mut it: GtkTextIter = std::mem::zeroed();
-                gtk::gtk_text_buffer_get_iter_at_line(b, &mut it, i);
-                replace_diff(b, gtk::gtk_text_iter_get_offset(&it), a, c);
+                gtk::gtk_text_buffer_get_iter_at_line(b, &mut it, i as c_int);
+                replace_diff(b, gtk::gtk_text_iter_get_offset(&it), &old[i], &nw[i]);
             }
-            i -= 1;
         }
         return;
     }
-    let ta = org_doc::org_lines_join(old);
-    let tc = org_doc::org_lines_join(nw);
-    replace_diff(b, 0, ta, tc);
-    glib::g_free(ta.cast());
-    glib::g_free(tc.cast());
+    replace_diff(b, 0, &org_doc::org_lines_join(old), &org_doc::org_lines_join(nw));
 }
 
-unsafe fn lines_copy(lines: *mut GPtrArray) -> *mut GPtrArray {
-    let c = crate::glib::g_ptr_array_new_with_free_func(Some(glib::g_free));
-    for i in 0..(*lines).len as usize {
-        crate::glib::g_ptr_array_add(c, glib::g_strdup(*(*lines).pdata.add(i) as *const c_char).cast());
-    }
-    c
+/// The current time (test_hooks: a fixed one in the tests)
+fn now_local() -> Option<Now> {
+    // SAFETY: a new GDateTime or NULL, handed over
+    unsafe { gtk4::glib::translate::from_glib_full(crate::test_hooks::g_date_time_new_now_local().cast::<glib::GDateTime>()) }
 }
 
 /// Run cmd on the buffer. remap: the command may swap blocks of lines
 /// (moves): their folds travel with them.
 unsafe fn org_run(tab: *mut EditorTab, cmd: OrgCmd, args: Option<OrgArgs>, remap: bool) -> bool {
-    let lines = buffer_lines(tab);
-    let orig = lines_copy(lines);
+    let mut lines = buffer_lines(tab);
+    let orig = lines.clone();
     let mut pos = cursor_pos(tab);
     let mut local = args.unwrap_or_else(OrgArgs::new);
-    local.cfg = org_doc::org_todo_config_new(lines);
-    local.now = crate::test_hooks::g_date_time_new_now_local().cast();
-    local.h = org_doc::org_heading_at(lines, pos.line);
+    local.cfg = org_doc::org_todo_config_new(&lines);
+    local.now = now_local();
+    local.h = org_doc::org_heading_at(&lines, pos.line);
 
-    let hidden: Vec<bool> = if remap { (0..(*lines).len as c_int).map(|i| line_hidden(tab, i)).collect() } else { Vec::new() };
+    let hidden: Vec<bool> = if remap { (0..lines.len() as c_int).map(|i| line_hidden(tab, i)).collect() } else { Vec::new() };
 
-    let mut msg: *mut c_char = null_mut();
-    let ok = cmd(lines, &mut pos, &mut local, &mut msg);
+    let mut msg = None;
+    let ok = cmd(&mut lines, &mut pos, &mut local, &mut msg);
     if ok {
         set_revealing(tab, true);
         gtk::gtk_text_buffer_begin_user_action((*tab).buffer);
-        apply_lines(tab, orig, lines);
+        apply_lines(tab, &orig, &lines);
         gtk::gtk_text_buffer_end_user_action((*tab).buffer);
         if remap && local.swapped {
             let sw = &local.swap;
@@ -504,138 +490,110 @@ unsafe fn org_run(tab: *mut EditorTab, cmd: OrgCmd, args: Option<OrgArgs>, remap
         reveal_cursor(tab);
         editor_tab_label_update(tab);
     }
-    if !msg.is_null() {
-        org_echo(tab, msg);
+    if let Some(msg) = msg {
+        echo_bytes(tab, &msg);
     }
-    glib::g_free(msg.cast());
-    org_doc::org_todo_config_free(local.cfg);
-    crate::glib::g_date_time_unref(local.now);
-    crate::glib::g_ptr_array_unref(orig);
-    crate::glib::g_ptr_array_unref(lines);
     ok
 }
 
 // ---- Commands (OrgCmd) ----
 
-unsafe fn need_heading(a: &OrgArgs, msg: *mut *mut c_char) -> bool {
+fn need_heading(a: &OrgArgs, msg: &mut Option<Vec<u8>>) -> bool {
     if a.h >= 0 {
         return true;
     }
-    *msg = glib::g_strdup(c"Before first heading".as_ptr());
+    *msg = Some(b"Before first heading".to_vec());
     false
 }
 
-/// A safe Org command run on the lines of l
-unsafe fn on_lines<R>(l: *mut GPtrArray, f: impl FnOnce(&mut org_doc::Lines) -> R) -> R {
-    org_doc::org_lines_edit(l, f)
+fn cmd_promote(l: &mut org_doc::Lines, p: &mut OrgPos, a: &mut OrgArgs, msg: &mut Option<Vec<u8>>) -> bool {
+    org_doc::org_promote(l, p, a.arg, a.ch != 0, msg)
 }
-
-/// The item at or containing line of a lines array, -1 if none
-unsafe fn item_at(lines: *mut GPtrArray, line: c_int) -> c_int {
-    org_doc::org_lines_edit(lines, |l| org_list::org_item_at(l, line))
-}
-
-/// A message of a safe Org command into msg (NULL: dropped)
-unsafe fn give_msg(msg: *mut *mut c_char, m: Option<Vec<u8>>) {
-    if let Some(m) = m {
-        if !msg.is_null() {
-            *msg = gstrdup(&m);
-        }
-    }
-}
-
-
-unsafe fn cmd_promote(l: *mut GPtrArray, p: *mut OrgPos, a: &mut OrgArgs, msg: *mut *mut c_char) -> bool {
-    org_doc::org_promote(l, p, a.arg, (a.ch != 0) as Gboolean, msg) != FALSE
-}
-unsafe fn cmd_move_subtree(l: *mut GPtrArray, p: *mut OrgPos, a: &mut OrgArgs, msg: *mut *mut c_char) -> bool {
-    a.swapped = org_doc::org_move_subtree(l, p, a.arg, &mut a.swap, msg) != FALSE;
+fn cmd_move_subtree(l: &mut org_doc::Lines, p: &mut OrgPos, a: &mut OrgArgs, msg: &mut Option<Vec<u8>>) -> bool {
+    a.swapped = org_doc::org_move_subtree(l, p, a.arg, &mut a.swap, msg);
     a.swapped
 }
-unsafe fn cmd_insert_heading(l: *mut GPtrArray, p: *mut OrgPos, a: &mut OrgArgs, _msg: *mut *mut c_char) -> bool {
-    org_doc::org_insert_heading(l, p, a.cfg, (a.arg & 1 != 0) as Gboolean, (a.arg & 2 != 0) as Gboolean) != FALSE
+fn cmd_insert_heading(l: &mut org_doc::Lines, p: &mut OrgPos, a: &mut OrgArgs, _msg: &mut Option<Vec<u8>>) -> bool {
+    org_doc::org_insert_heading(l, p, Some(&a.cfg), a.arg & 1 != 0, a.arg & 2 != 0)
 }
-unsafe fn cmd_toggle_heading(l: *mut GPtrArray, p: *mut OrgPos, _a: &mut OrgArgs, _msg: *mut *mut c_char) -> bool {
-    org_doc::org_toggle_heading(l, p) != FALSE
+fn cmd_toggle_heading(l: &mut org_doc::Lines, p: &mut OrgPos, _a: &mut OrgArgs, _msg: &mut Option<Vec<u8>>) -> bool {
+    org_doc::org_toggle_heading(l, p)
 }
-unsafe fn cmd_todo(l: *mut GPtrArray, p: *mut OrgPos, a: &mut OrgArgs, msg: *mut *mut c_char) -> bool {
-    need_heading(a, msg) && org_doc::org_todo_cycle(l, p, a.h, a.cfg, a.arg, a.now, msg) != FALSE
+fn cmd_todo(l: &mut org_doc::Lines, p: &mut OrgPos, a: &mut OrgArgs, msg: &mut Option<Vec<u8>>) -> bool {
+    need_heading(a, msg) && org_doc::org_todo_cycle(l, p, a.h, &a.cfg, a.arg, a.now.as_ref(), msg)
 }
-unsafe fn cmd_priority(l: *mut GPtrArray, p: *mut OrgPos, a: &mut OrgArgs, msg: *mut *mut c_char) -> bool {
-    need_heading(a, msg) && org_doc::org_priority(l, p, a.h, a.cfg, a.arg, a.ch as c_char) != FALSE
+fn cmd_priority(l: &mut org_doc::Lines, p: &mut OrgPos, a: &mut OrgArgs, msg: &mut Option<Vec<u8>>) -> bool {
+    need_heading(a, msg) && org_doc::org_priority(l, p, a.h, Some(&a.cfg), a.arg, a.ch)
 }
-unsafe fn cmd_tags(l: *mut GPtrArray, p: *mut OrgPos, a: &mut OrgArgs, msg: *mut *mut c_char) -> bool {
-    need_heading(a, msg) && org_doc::org_set_tags(l, p, a.h, a.cfg, a.text) != FALSE
+fn cmd_tags(l: &mut org_doc::Lines, p: &mut OrgPos, a: &mut OrgArgs, msg: &mut Option<Vec<u8>>) -> bool {
+    need_heading(a, msg) && org_doc::org_set_tags(l, p, a.h, Some(&a.cfg), a.text.as_deref().unwrap_or_default())
 }
-unsafe fn cmd_planning(l: *mut GPtrArray, p: *mut OrgPos, a: &mut OrgArgs, msg: *mut *mut c_char) -> bool {
-    need_heading(a, msg) && org_doc::org_set_planning(l, p, a.h, a.text, a.text2) != FALSE
+fn cmd_planning(l: &mut org_doc::Lines, p: &mut OrgPos, a: &mut OrgArgs, msg: &mut Option<Vec<u8>>) -> bool {
+    need_heading(a, msg)
+        && org_doc::org_set_planning(l, p, a.h, a.text.as_deref().unwrap_or_default(), a.text2.as_deref())
 }
-unsafe fn cmd_clock_in(l: *mut GPtrArray, p: *mut OrgPos, a: &mut OrgArgs, msg: *mut *mut c_char) -> bool {
-    need_heading(a, msg) && org_doc::org_clock_in(l, p, a.h, a.now, msg) != FALSE
+fn cmd_clock_in(l: &mut org_doc::Lines, p: &mut OrgPos, a: &mut OrgArgs, msg: &mut Option<Vec<u8>>) -> bool {
+    let Some(now) = a.now.clone() else { return false };
+    need_heading(a, msg) && org_doc::org_clock_in(l, p, a.h, &now, msg)
 }
-unsafe fn cmd_clock_out(l: *mut GPtrArray, p: *mut OrgPos, a: &mut OrgArgs, msg: *mut *mut c_char) -> bool {
-    org_doc::org_clock_out(l, p, a.now, msg) != FALSE
+fn cmd_clock_out(l: &mut org_doc::Lines, p: &mut OrgPos, a: &mut OrgArgs, msg: &mut Option<Vec<u8>>) -> bool {
+    let Some(now) = a.now.as_ref() else { return false };
+    org_doc::org_clock_out(l, p, now, msg)
 }
-unsafe fn cmd_stats(l: *mut GPtrArray, _p: *mut OrgPos, a: &mut OrgArgs, msg: *mut *mut c_char) -> bool {
-    let changed = on_lines(l, |lines| org_list::org_update_statistics(lines, a.cfg.as_ref()));
-    *msg = glib::g_strdup(if changed { c"Statistics cookies updated" } else { c"Statistics cookies are up to date" }
-        .as_ptr());
+fn cmd_stats(l: &mut org_doc::Lines, _p: &mut OrgPos, a: &mut OrgArgs, msg: &mut Option<Vec<u8>>) -> bool {
+    let changed = org_list::org_update_statistics(l, Some(&a.cfg));
+    *msg = Some(if changed { &b"Statistics cookies updated"[..] } else { b"Statistics cookies are up to date" }.to_vec());
     changed
 }
-unsafe fn cmd_insert_item(l: *mut GPtrArray, p: *mut OrgPos, a: &mut OrgArgs, _msg: *mut *mut c_char) -> bool {
-    on_lines(l, |lines| org_list::org_insert_item(lines, &mut *p, a.arg != 0))
+fn cmd_insert_item(l: &mut org_doc::Lines, p: &mut OrgPos, a: &mut OrgArgs, _msg: &mut Option<Vec<u8>>) -> bool {
+    org_list::org_insert_item(l, p, a.arg != 0)
 }
-unsafe fn cmd_indent_item(l: *mut GPtrArray, p: *mut OrgPos, a: &mut OrgArgs, msg: *mut *mut c_char) -> bool {
-    let mut m = None;
-    let r = on_lines(l, |lines| org_list::org_indent_item(lines, &mut *p, a.arg, &mut m));
-    give_msg(msg, m);
-    r
+fn cmd_indent_item(l: &mut org_doc::Lines, p: &mut OrgPos, a: &mut OrgArgs, msg: &mut Option<Vec<u8>>) -> bool {
+    keep_msg(msg, |m| org_list::org_indent_item(l, p, a.arg, m))
 }
-unsafe fn cmd_move_item(l: *mut GPtrArray, p: *mut OrgPos, a: &mut OrgArgs, msg: *mut *mut c_char) -> bool {
-    let mut m = None;
+fn cmd_move_item(l: &mut org_doc::Lines, p: &mut OrgPos, a: &mut OrgArgs, msg: &mut Option<Vec<u8>>) -> bool {
     let (arg, swap) = (a.arg, &mut a.swap);
-    a.swapped = on_lines(l, |lines| org_list::org_move_item(lines, &mut *p, arg, Some(swap), &mut m));
-    give_msg(msg, m);
+    a.swapped = keep_msg(msg, |m| org_list::org_move_item(l, p, arg, Some(swap), m));
     a.swapped
 }
-unsafe fn cmd_bullet(l: *mut GPtrArray, p: *mut OrgPos, a: &mut OrgArgs, _msg: *mut *mut c_char) -> bool {
-    on_lines(l, |lines| org_list::org_cycle_bullet(lines, &mut *p, a.arg))
+fn cmd_bullet(l: &mut org_doc::Lines, p: &mut OrgPos, a: &mut OrgArgs, _msg: &mut Option<Vec<u8>>) -> bool {
+    org_list::org_cycle_bullet(l, p, a.arg)
 }
-unsafe fn cmd_ctrl_c_minus(l: *mut GPtrArray, p: *mut OrgPos, _a: &mut OrgArgs, _msg: *mut *mut c_char) -> bool {
-    if org_table::org_table_is_line(cbytes(org_doc::org_line(l, (*p).line))) {
-        return on_lines(l, |lines| org_table::org_table_insert_hline(lines, &mut *p));
+fn cmd_ctrl_c_minus(l: &mut org_doc::Lines, p: &mut OrgPos, _a: &mut OrgArgs, _msg: &mut Option<Vec<u8>>) -> bool {
+    if org_table::org_table_is_line(org_doc::org_line(l, p.line)) {
+        return org_table::org_table_insert_hline(l, p);
     }
-    on_lines(l, |lines| org_list::org_ctrl_c_minus(lines, &mut *p))
+    org_list::org_ctrl_c_minus(l, p)
 }
-unsafe fn cmd_checkbox(l: *mut GPtrArray, p: *mut OrgPos, a: &mut OrgArgs, msg: *mut *mut c_char) -> bool {
-    let mut m = None;
-    let ok = on_lines(l, |lines| org_list::org_toggle_checkbox(lines, &*p, &mut m));
-    give_msg(msg, m);
-    if !ok {
+fn cmd_checkbox(l: &mut org_doc::Lines, p: &mut OrgPos, a: &mut OrgArgs, msg: &mut Option<Vec<u8>>) -> bool {
+    if !keep_msg(msg, |m| org_list::org_toggle_checkbox(l, p, m)) {
         return false;
     }
-    on_lines(l, |lines| org_list::org_update_statistics(lines, a.cfg.as_ref()));
+    org_list::org_update_statistics(l, Some(&a.cfg));
     true
 }
-unsafe fn cmd_template(l: *mut GPtrArray, p: *mut OrgPos, _a: &mut OrgArgs, _msg: *mut *mut c_char) -> bool {
-    org_doc::org_expand_template(l, p) != FALSE
+fn cmd_template(l: &mut org_doc::Lines, p: &mut OrgPos, _a: &mut OrgArgs, _msg: &mut Option<Vec<u8>>) -> bool {
+    org_doc::org_expand_template(l, p)
 }
-unsafe fn cmd_table(l: *mut GPtrArray, p: *mut OrgPos, a: &mut OrgArgs, _msg: *mut *mut c_char) -> bool {
-    match a.table_fn {
-        Some(f) => on_lines(l, |lines| f(lines, &mut *p)),
-        None => false,
-    }
+fn cmd_table(l: &mut org_doc::Lines, p: &mut OrgPos, a: &mut OrgArgs, _msg: &mut Option<Vec<u8>>) -> bool {
+    a.table_fn.is_some_and(|f| f(l, p))
 }
-unsafe fn cmd_table_dir(l: *mut GPtrArray, p: *mut OrgPos, a: &mut OrgArgs, msg: *mut *mut c_char) -> bool {
+fn cmd_table_dir(l: &mut org_doc::Lines, p: &mut OrgPos, a: &mut OrgArgs, msg: &mut Option<Vec<u8>>) -> bool {
     match a.table_dir_fn {
-        Some(f) => {
-            let mut m = None;
-            let r = on_lines(l, |lines| f(lines, &mut *p, a.arg, &mut m));
-            give_msg(msg, m);
-            r
-        }
+        Some(f) => keep_msg(msg, |m| f(l, p, a.arg, m)),
         None => false,
     }
+}
+
+/// f with a message of its own, given to msg only when it sets one (a
+/// message already there stays otherwise)
+fn keep_msg(msg: &mut Option<Vec<u8>>, f: impl FnOnce(&mut Option<Vec<u8>>) -> bool) -> bool {
+    let mut m = None;
+    let r = f(&mut m);
+    if m.is_some() {
+        *msg = m;
+    }
+    r
 }
 
 unsafe fn run_table(tab: *mut EditorTab, f: TableFn) -> bool {
@@ -651,48 +609,36 @@ unsafe fn run_table_dir(tab: *mut EditorTab, f: TableDirFn, dir: c_int) -> bool 
     org_run(tab, cmd_table_dir, Some(a), false)
 }
 
-/// Line i of lines replaced by text (bytes)
-unsafe fn replace_line(l: *mut GPtrArray, i: c_int, text: &[u8]) {
-    let slot = (*l).pdata.add(i as usize);
-    glib::g_free(*slot);
-    *slot = gstrdup(text).cast();
-}
-
 /// Shift the timestamp under the cursor: ch 'd' moves the day, else the
 /// field under the cursor
-unsafe fn cmd_timestamp_shift(l: *mut GPtrArray, p: *mut OrgPos, a: &mut OrgArgs, _msg: *mut *mut c_char) -> bool {
-    let line = org_doc::org_line(l, (*p).line);
-    let b = org_doc::org_col_to_byte(line, (*p).col);
-    let Some((s, e, mut ts)) = org_time::org_timestamp_find(cbytes(line), b) else {
+fn cmd_timestamp_shift(l: &mut org_doc::Lines, p: &mut OrgPos, a: &mut OrgArgs, _msg: &mut Option<Vec<u8>>) -> bool {
+    let line = org_doc::org_line(l, p.line);
+    let b = org_doc::col_to_byte(line, p.col) as c_int;
+    let Some((s, e, mut ts)) = org_time::org_timestamp_find(line, b) else {
         return false;
     };
     let f = if a.ch == b'd' { ORG_TS_FIELD_DAY } else { org_time::org_timestamp_field_at(&ts, b - s) };
     org_time::org_timestamp_add(&mut ts, f, if f == ORG_TS_FIELD_MINUTE { 5 * a.arg } else { a.arg });
     let t = org_time::org_timestamp_format(&ts);
-    let lb = cbytes(line);
-    let nl = [&lb[..s as usize], &t, &lb[e as usize..]].concat();
-    replace_line(l, (*p).line, &nl);
+    let nl = [&line[..s as usize], &t, &line[e as usize..]].concat();
+    l[p.line as usize] = nl;
     true
 }
 
 /// Insert text at the cursor; ch 't': replace the timestamp under the cursor
-unsafe fn cmd_insert_text(l: *mut GPtrArray, p: *mut OrgPos, a: &mut OrgArgs, _msg: *mut *mut c_char) -> bool {
-    let line = org_doc::org_line(l, (*p).line);
-    let b = org_doc::org_col_to_byte(line, (*p).col);
+fn cmd_insert_text(l: &mut org_doc::Lines, p: &mut OrgPos, a: &mut OrgArgs, _msg: &mut Option<Vec<u8>>) -> bool {
+    let line = org_doc::org_line(l, p.line);
+    let b = org_doc::col_to_byte(line, p.col) as c_int;
     let (mut s, mut e) = (b, b);
     if a.ch == b't' {
-        if let Some((ts_s, ts_e, _)) = org_time::org_timestamp_find(cbytes(line), b) {
+        if let Some((ts_s, ts_e, _)) = org_time::org_timestamp_find(line, b) {
             (s, e) = (ts_s, ts_e);
         }
     }
-    let lb = cbytes(line);
-    let text = cbytes(a.text);
-    let nl = [&lb[..s as usize], text, &lb[e as usize..]].concat();
-    let nlp = gstrdup(&nl);
-    (*p).col = org_doc::org_byte_to_col(nlp, s + text.len() as c_int);
-    let slot = (*l).pdata.add((*p).line as usize);
-    glib::g_free(*slot);
-    *slot = nlp.cast();
+    let text = a.text.as_deref().unwrap_or_default();
+    let nl = [&line[..s as usize], text, &line[e as usize..]].concat();
+    p.col = org_doc::byte_to_col(&nl, s + text.len() as c_int);
+    l[p.line as usize] = nl;
     true
 }
 
@@ -725,8 +671,8 @@ unsafe extern "C" fn on_date_answer(tab: *mut EditorTab, text: *const c_char, da
     if planning
         && (glib::g_ascii_strcasecmp(text, c"none".as_ptr()) == 0 || glib::g_ascii_strcasecmp(text, c"remove".as_ptr()) == 0)
     {
-        a.text = data;
-        a.text2 = null();
+        a.text = Some(cbytes(data).to_vec());
+        a.text2 = None;
         if org_run(tab, cmd_planning, Some(a), false) {
             echo_bytes(tab, &[cbytes(data), b" removed"].concat());
         }
@@ -734,29 +680,26 @@ unsafe extern "C" fn on_date_answer(tab: *mut EditorTab, text: *const c_char, da
     }
     let mut ts = OrgTimestamp::default();
     ts.active = (*data != b'[' as c_char) as Gboolean;
-    let now: *mut glib::GDateTime = crate::test_hooks::g_date_time_new_now_local().cast();
-    let ok = org_time::org_timestamp_read(Some(cbytes(text)),
-                                          &gtk4::glib::translate::from_glib_none(now.cast::<gtk4::glib::ffi::GDateTime>()),
-                                          &mut ts);
+    let Some(now) = now_local() else { return };
+    let ok = org_time::org_timestamp_read(Some(cbytes(text)), &now, &mut ts);
     if ok && with_time && ts.has_time == FALSE {
         ts.has_time = TRUE;
-        ts.hour = glib::g_date_time_get_hour(now);
-        ts.minute = glib::g_date_time_get_minute(now);
+        ts.hour = now.hour();
+        ts.minute = now.minute();
     }
-    glib::g_date_time_unref(now);
     if !ok {
         echo_bytes(tab, &[b"Cannot read the date \"", cbytes(text), b"\""].concat());
         return;
     }
-    let t = crate::glib::cstring(&org_time::org_timestamp_format(&ts));
+    let t = org_time::org_timestamp_format(&ts);
     if planning {
-        a.text = data;
-        a.text2 = t.as_ptr();
+        a.text = Some(cbytes(data).to_vec());
+        a.text2 = Some(t.clone());
         if org_run(tab, cmd_planning, Some(a), false) {
-            echo_bytes(tab, &[cbytes(data), b" ", t.as_bytes()].concat());
+            echo_bytes(tab, &[cbytes(data), b" ", &t].concat());
         }
     } else {
-        a.text = t.as_ptr();
+        a.text = Some(t);
         a.ch = b't';
         org_run(tab, cmd_insert_text, Some(a), false);
     }
@@ -788,7 +731,7 @@ unsafe fn prompt_date(tab: *mut EditorTab, what: &CStr) {
 
 unsafe extern "C" fn on_tags_answer(tab: *mut EditorTab, text: *const c_char, _data: *mut c_char) {
     let mut a = OrgArgs::new();
-    a.text = text;
+    a.text = (!text.is_null()).then(|| cbytes(text).to_vec());
     org_run(tab, cmd_tags, Some(a), false);
 }
 
@@ -797,37 +740,24 @@ unsafe fn prompt_tags(tab: *mut EditorTab) {
         return;
     }
     let lines = buffer_lines(tab);
-    let h = org_doc::org_heading_at(lines, cursor_pos(tab).line);
+    let h = org_doc::org_heading_at(&lines, cursor_pos(tab).line);
     if h < 0 {
         org_echo(tab, c"Before first heading".as_ptr());
-        crate::glib::g_ptr_array_unref(lines);
         return;
     }
-    let cfg = org_doc::org_todo_config_new(lines);
-    let tags = org_doc::org_get_tags(lines, h, cfg);
-    let initial = if tags.is_null() {
-        glib::g_strdup(c"".as_ptr())
-    } else {
-        let t = cbytes(tags);
-        gstrdup(if t.len() >= 2 { &t[1..t.len() - 1] } else { b"" })
-    };
-    emacs_prompt(tab, c"Tags (a:b or a b): ".as_ptr(), initial, prompt_cb(on_tags_answer), null_mut());
-    let tag_set = org_doc::org_collect_tags(lines, cfg);
-    let tag_names = crate::glib::ptr_array_items::<c_char>(tag_set).iter().map(|&t| String::from_utf8_lossy(cbytes(t)).into_owned()).collect();
-    crate::glib::g_ptr_array_unref(tag_set);
+    let cfg = org_doc::org_todo_config_new(&lines);
+    let tags = org_doc::org_get_tags(&lines, h, Some(&cfg)).unwrap_or_default();
+    let initial = crate::glib::cstring(if tags.len() >= 2 { &tags[1..tags.len() - 1] } else { b"" });
+    emacs_prompt(tab, c"Tags (a:b or a b): ".as_ptr(), initial.as_ptr(), prompt_cb(on_tags_answer), null_mut());
+    let tag_names = org_doc::org_collect_tags(&lines, Some(&cfg)).iter().map(|t| String::from_utf8_lossy(t).into_owned()).collect();
     emacs_prompt_set_completions(tab, tag_names, true);
-    glib::g_free(initial.cast());
-    glib::g_free(tags.cast());
-    org_doc::org_todo_config_free(cfg);
-    crate::glib::g_ptr_array_unref(lines);
 }
 
 unsafe extern "C" fn on_link_desc_answer(tab: *mut EditorTab, text: *const c_char, target: *mut c_char) {
-    let link = org_doc::org_link_format(target, text);
+    let link = org_doc::org_link_format(cbytes(target), (!text.is_null()).then(|| cbytes(text)));
     let mut a = OrgArgs::new();
-    a.text = link;
+    a.text = Some(link);
     org_run(tab, cmd_insert_text, Some(a), false);
-    glib::g_free(link.cast());
 }
 
 unsafe extern "C" fn on_link_answer(tab: *mut EditorTab, text: *const c_char, _data: *mut c_char) {
@@ -847,21 +777,15 @@ unsafe fn prompt_link(tab: *mut EditorTab) {
     emacs_prompt(tab, c"Link (URL, file:path, *Heading): ".as_ptr(), c"".as_ptr(), prompt_cb(on_link_answer), null_mut());
     // Tab completes internal links to the headings of the file
     let lines = buffer_lines(tab);
-    let cfg = org_doc::org_todo_config_new(lines);
+    let cfg = org_doc::org_todo_config_new(&lines);
     let mut targets: Vec<String> = Vec::new();
-    for i in 0..(*lines).len as c_int {
-        let mut h: OrgHeading = std::mem::zeroed();
-        if org_doc::org_heading_parse(org_doc::org_line(lines, i), cfg, &mut h) == FALSE {
-            continue;
+    for l in &lines {
+        let Some(h) = org_doc::org_heading_parse(l, Some(&cfg)) else { continue };
+        if let Some(title) = h.title.filter(|t| !t.is_empty()) {
+            targets.push(format!("*{}", String::from_utf8_lossy(&title)));
         }
-        if !h.title.is_null() && *h.title != 0 {
-            targets.push(format!("*{}", String::from_utf8_lossy(cbytes(h.title))));
-        }
-        org_doc::org_heading_clear(&mut h);
     }
     emacs_prompt_set_completions(tab, targets, false);
-    org_doc::org_todo_config_free(cfg);
-    crate::glib::g_ptr_array_unref(lines);
 }
 
 // ---------------------------------------------------------------------------
@@ -881,18 +805,19 @@ unsafe fn launch_uri(app: *mut AppData, uri: *const c_char) {
 unsafe fn open_link(tab: *mut EditorTab) {
     let pos = cursor_pos(tab);
     let l = line_text(tab, pos.line);
-    let target = org_doc::org_link_at(l, org_doc::org_col_to_byte(l, pos.col));
+    let found = org_doc::org_link_at(cbytes(l), org_doc::col_to_byte(cbytes(l), pos.col) as c_int);
     glib::g_free(l.cast());
-    if target.is_null() {
+    let Some(found) = found else {
         org_echo(tab, c"No link under the cursor".as_ptr());
         return;
-    }
+    };
+    let target_c = crate::glib::cstring(&found);
+    let target = target_c.as_ptr();
     let app = (*tab).app;
     let tb = cbytes(target);
     if !glib::g_strstr_len(target, -1, c"://".as_ptr()).is_null() || tb.starts_with(b"mailto:") {
         launch_uri(app, target);
         org_echo(tab, target);
-        glib::g_free(target.cast());
         return;
     }
     let is_file = tb.starts_with(b"file:")
@@ -902,14 +827,11 @@ unsafe fn open_link(tab: *mut EditorTab) {
         || tb.starts_with(b"~/");
     if !is_file {
         let lines = buffer_lines(tab);
-        let cfg = org_doc::org_todo_config_new(lines);
-        let line = org_doc::org_link_find_internal(lines, cfg, target);
-        org_doc::org_todo_config_free(cfg);
-        crate::glib::g_ptr_array_unref(lines);
+        let cfg = org_doc::org_todo_config_new(&lines);
+        let line = org_doc::org_link_find_internal(&lines, Some(&cfg), tb);
         if line >= 0 {
             goto_line(tab, line);
-            glib::g_free(target.cast());
-            return;
+                return;
         }
     }
     let mut path: Vec<u8> = if tb.starts_with(b"file:") { tb[5..].to_vec() } else { tb.to_vec() };
@@ -950,7 +872,6 @@ unsafe fn open_link(tab: *mut EditorTab) {
         echo_bytes(tab, &[b"No match for link \"", cbytes(target), b"\""].concat());
     }
     glib::g_free(path.cast());
-    glib::g_free(target.cast());
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -968,24 +889,23 @@ unsafe fn navigate(tab: *mut EditorTab, nav: OrgNav) {
     let target = match nav {
         OrgNav::Next | OrgNav::Prev => {
             let dir = if nav == OrgNav::Next { 1 } else { -1 };
-            let mut t = org_doc::org_heading_next(lines, line, dir, FALSE);
+            let mut t = org_doc::org_heading_next(&lines, line, dir, false);
             while t >= 0 && line_hidden(tab, t) {
-                t = org_doc::org_heading_next(lines, t, dir, FALSE);
+                t = org_doc::org_heading_next(&lines, t, dir, false);
             }
             t
         }
-        OrgNav::Forward => org_doc::org_heading_next(lines, line, 1, TRUE),
-        OrgNav::Backward => org_doc::org_heading_next(lines, line, -1, TRUE),
+        OrgNav::Forward => org_doc::org_heading_next(&lines, line, 1, true),
+        OrgNav::Backward => org_doc::org_heading_next(&lines, line, -1, true),
         OrgNav::Up => {
-            let h = org_doc::org_heading_at(lines, line);
+            let h = org_doc::org_heading_at(&lines, line);
             if h >= 0 {
-                org_doc::org_heading_parent(lines, h)
+                org_doc::org_heading_parent(&lines, h)
             } else {
                 -1
             }
         }
     };
-    crate::glib::g_ptr_array_unref(lines);
     if target < 0 {
         org_echo(tab, if nav == OrgNav::Up { c"Already at top level of the outline" } else { c"No more headings" }.as_ptr());
         return;
@@ -997,48 +917,46 @@ unsafe fn navigate(tab: *mut EditorTab, nav: OrgNav) {
 /// headings above them
 unsafe fn sparse_tree(tab: *mut EditorTab, re: Option<&gtk4::glib::Regex>) {
     let lines = buffer_lines(tab);
-    let cfg = org_doc::org_todo_config_new(lines);
-    let n = (*lines).len as c_int;
+    let cfg = org_doc::org_todo_config_new(&lines);
+    let n = lines.len() as c_int;
     let mut keep = vec![false; n as usize];
     let mut count = 0;
     let mut before_first = true;
     for i in 0..n {
-        let l = org_doc::org_line(lines, i);
-        if org_doc::org_heading_level(l) > 0 {
+        let l = org_doc::org_line(&lines, i);
+        if org_doc::heading_level(l) > 0 {
             before_first = false;
         }
-        if before_first || (i == n - 1 && *l == 0) {
+        if before_first || (i == n - 1 && l.is_empty()) {
             keep[i as usize] = true;
             continue;
         }
-        if org_doc::org_heading_level(l) == 0 {
+        if org_doc::heading_level(l) == 0 {
             continue;
         }
         let mut matched = false;
         if let Some(re) = re {
-            let ee = org_doc::org_entry_end(lines, i);
+            let ee = org_doc::org_entry_end(&lines, i);
             for j in i..ee {
-                let line = String::from_utf8_lossy(crate::glib::cstr(org_doc::org_line(lines, j)).unwrap_or_default()).into_owned();
+                let line = String::from_utf8_lossy(org_doc::org_line(&lines, j)).into_owned();
                 if re.match_(gtk4::glib::GString::from(line).as_gstr(), gtk4::glib::RegexMatchFlags::DEFAULT).is_ok_and(|mi| mi.matches()) {
                     matched = true;
                     keep[j as usize] = true;
                 }
             }
         } else {
-            let mut h: OrgHeading = std::mem::zeroed();
-            org_doc::org_heading_parse(l, cfg, &mut h);
-            matched = !h.keyword.is_null() && org_doc::org_todo_is_done(cfg, h.keyword) == FALSE;
-            org_doc::org_heading_clear(&mut h);
+            let kw = org_doc::org_heading_parse(l, Some(&cfg)).and_then(|h| h.keyword);
+            matched = kw.is_some_and(|k| !org_doc::org_todo_is_done(Some(&cfg), &k));
         }
         if !matched {
             continue;
         }
         count += 1;
         keep[i as usize] = true;
-        let mut p = org_doc::org_heading_parent(lines, i);
+        let mut p = org_doc::org_heading_parent(&lines, i);
         while p >= 0 && !keep[p as usize] {
             keep[p as usize] = true;
-            p = org_doc::org_heading_parent(lines, p);
+            p = org_doc::org_heading_parent(&lines, p);
         }
     }
     show_all(tab);
@@ -1060,8 +978,6 @@ unsafe fn sparse_tree(tab: *mut EditorTab, re: Option<&gtk4::glib::Regex>) {
         format!("{count} match{} found", if count == 1 { "" } else { "es" })
     };
     echo_bytes(tab, m.as_bytes());
-    org_doc::org_todo_config_free(cfg);
-    crate::glib::g_ptr_array_unref(lines);
 }
 
 unsafe extern "C" fn on_regexp_answer(tab: *mut EditorTab, text: *const c_char, _data: *mut c_char) {
@@ -1179,7 +1095,7 @@ struct LineCtx {
 
 unsafe fn line_ctx(tab: *mut EditorTab) -> LineCtx {
     let l = line_text(tab, cursor_pos(tab).line);
-    let heading = org_doc::org_heading_level(l) > 0;
+    let heading = org_doc::heading_level(cbytes(l)) > 0;
     let table = org_table::org_table_is_line(cbytes(l));
     let item = !heading && org_list::org_item_parse(cbytes(l)).is_some();
     glib::g_free(l.cast());
@@ -1194,8 +1110,8 @@ unsafe fn run_simple(tab: *mut EditorTab, cmd: OrgCmd, arg: c_int, ch: u8, remap
 }
 
 /// The item at line has a checkbox
-unsafe fn item_has_checkbox(lines: *mut GPtrArray, item: c_int) -> bool {
-    item >= 0 && org_list::org_item_parse(cbytes(org_doc::org_line(lines, item))).is_some_and(|it| it.checkbox != 0)
+fn item_has_checkbox(lines: &[Vec<u8>], item: c_int) -> bool {
+    item >= 0 && org_list::org_item_parse(org_doc::org_line(&lines, item)).is_some_and(|it| it.checkbox != 0)
 }
 
 /// C-c C-c: what makes sense on the cursor line
@@ -1207,13 +1123,12 @@ unsafe fn ctrl_c_ctrl_c(tab: *mut EditorTab) {
     }
     let lines = buffer_lines(tab);
     let line = cursor_pos(tab).line;
-    let item = item_at(lines, line);
-    let checkbox = item_has_checkbox(lines, item);
-    let l = cbytes(org_doc::org_line(lines, line));
+    let item = org_list::org_item_at(&lines, line);
+    let checkbox = item_has_checkbox(&lines, item);
+    let l = org_doc::org_line(&lines, line);
     let has = |n: &[u8]| l.windows(n.len()).any(|w| w == n);
     let cookie = l.contains(&b'[') && (has(b"/]") || has(b"%]"));
     let keyword = l.starts_with(b"#+");
-    crate::glib::g_ptr_array_unref(lines);
     if checkbox {
         run_simple(tab, cmd_checkbox, 0, 0, false);
     } else if cookie {
@@ -1231,8 +1146,7 @@ unsafe fn do_action(tab: *mut EditorTab, act: Act) -> bool {
     match act {
         Act::Cycle => {
             let lines = buffer_lines(tab);
-            let ok = cycle_at(tab, lines, cursor_pos(tab).line);
-            crate::glib::g_ptr_array_unref(lines);
+            let ok = cycle_at(tab, &lines, cursor_pos(tab).line);
             if !ok {
                 org_echo(tab, c"Nothing to fold here".as_ptr());
             }
@@ -1486,8 +1400,7 @@ pub unsafe extern "C" fn orgmode_editor_claims_key(tab: *mut EditorTab, keyval: 
             return TRUE;
         }
         let lines = buffer_lines(tab);
-        let in_item = item_at(lines, cursor_pos(tab).line) >= 0;
-        crate::glib::g_ptr_array_unref(lines);
+        let in_item = org_list::org_item_at(&lines, cursor_pos(tab).line) >= 0;
         return in_item as Gboolean;
     }
     FALSE
@@ -1531,8 +1444,7 @@ unsafe fn handle_meta_arrow(tab: *mut EditorTab, keyval: c_uint, shift: bool) ->
         return true;
     }
     let lines = buffer_lines(tab);
-    let in_item = item_at(lines, cursor_pos(tab).line) >= 0;
-    crate::glib::g_ptr_array_unref(lines);
+    let in_item = org_list::org_item_at(&lines, cursor_pos(tab).line) >= 0;
     if in_item {
         if horizontal {
             run_simple(tab, cmd_indent_item, dir, 0, false);
@@ -1556,7 +1468,7 @@ unsafe fn handle_shift_arrow(tab: *mut EditorTab, keyval: c_uint) -> bool {
     let dir = if keyval == key(gdk::GDK_KEY_Right) || keyval == key(gdk::GDK_KEY_Up) { 1 } else { -1 };
     let pos = cursor_pos(tab);
     let l = line_text(tab, pos.line);
-    let on_ts = org_time::org_timestamp_find(cbytes(l), org_doc::org_col_to_byte(l, pos.col)).is_some();
+    let on_ts = org_time::org_timestamp_find(cbytes(l), org_doc::col_to_byte(cbytes(l), pos.col) as c_int).is_some();
     glib::g_free(l.cast());
     if on_ts {
         run_simple(tab, cmd_timestamp_shift, dir, if horizontal { b'd' } else { 0 }, false);
@@ -1590,17 +1502,16 @@ unsafe fn handle_tab(tab: *mut EditorTab, can_insert: bool) -> bool {
     }
     let lines = buffer_lines(tab);
     let pos = cursor_pos(tab);
-    let mut done = cycle_at(tab, lines, pos.line);
+    let mut done = cycle_at(tab, &lines, pos.line);
     if !done && c.item && can_insert {
         // An empty item: TAB changes its level
-        let l = org_doc::org_line(lines, pos.line);
-        if org_list::org_item_parse(cbytes(l)).is_some_and(|it| cbytes(l).get(it.content as usize).is_none())
-            && pos.col == org_doc::org_utf8_width(l)
+        let l = org_doc::org_line(&lines, pos.line);
+        if org_list::org_item_parse(l).is_some_and(|it| l.get(it.content as usize).is_none())
+            && pos.col == org_doc::width(l)
         {
             done = run_simple(tab, cmd_indent_item, 1, 0, false) || run_simple(tab, cmd_indent_item, -1, 0, false);
         }
     }
-    crate::glib::g_ptr_array_unref(lines);
     done
 }
 
@@ -1653,8 +1564,7 @@ pub unsafe extern "C" fn orgmode_editor_handle_key(_app: *mut AppData, tab: *mut
     // M-RET / M-S-RET: new heading or item; C-RET / C-S-RET: after the subtree
     if ret && alt && !ctrl {
         let lines = buffer_lines(tab);
-        let in_item = item_at(lines, cursor_pos(tab).line) >= 0 && !line_ctx(tab).heading;
-        crate::glib::g_ptr_array_unref(lines);
+        let in_item = org_list::org_item_at(&lines, cursor_pos(tab).line) >= 0 && !line_ctx(tab).heading;
         if in_item {
             run_simple(tab, cmd_insert_item, if shift { 1 } else { 0 }, 0, false);
         } else {
@@ -1681,9 +1591,8 @@ pub unsafe extern "C" fn orgmode_editor_handle_key(_app: *mut AppData, tab: *mut
     // Ctrl+Space on a checkbox item: toggle it (elsewhere: set the mark)
     if keyval == key(gdk::GDK_KEY_space) && ctrl && !alt && !shift {
         let lines = buffer_lines(tab);
-        let item = item_at(lines, cursor_pos(tab).line);
-        let bx = item_has_checkbox(lines, item);
-        crate::glib::g_ptr_array_unref(lines);
+        let item = org_list::org_item_at(&lines, cursor_pos(tab).line);
+        let bx = item_has_checkbox(&lines, item);
         if bx {
             run_simple(tab, cmd_checkbox, 0, 0, false);
             return TRUE;

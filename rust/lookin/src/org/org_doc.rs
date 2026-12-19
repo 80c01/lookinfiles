@@ -2,11 +2,12 @@
 //! (org/org_doc.rs). org_list.rs (lists, checkboxes, statistics) works
 //! on the same lines through the helpers exported here.
 
-use crate::glib::{self, cstr, GPtrArray, Gboolean};
+#![forbid(unsafe_code)]
+
+use crate::glib;
 use crate::org::org_time::{org_timestamp_apply_repeater, org_timestamp_format, org_timestamp_from_datetime, org_timestamp_minutes_between, org_timestamp_parse, Now, OrgTimestamp};
-use std::collections::BTreeSet;
-use std::ffi::{c_char, c_int, c_void};
-use std::ptr::null_mut;
+use std::collections::{BTreeSet, HashSet};
+use std::ffi::c_int;
 
 /// OrgFoldKind
 pub const ORG_FOLD_NONE: c_int = 0;
@@ -25,29 +26,20 @@ const STARTUP_SHOW_ALL: c_int = 0;
 const STARTUP_OVERVIEW: c_int = 1;
 const STARTUP_CONTENTS: c_int = 2;
 
-use crate::glib::GDateTime;
 use crate::org::org_list::{org_item_parse, org_update_statistics};
 
-extern "C" {
-    fn g_ptr_array_insert(array: *mut GPtrArray, index: c_int, data: *mut c_void);
-    fn g_ptr_array_remove_index(array: *mut GPtrArray, index: u32) -> *mut c_void;
-    fn g_hash_table_add(table: *mut c_void, key: *mut c_void) -> Gboolean;
-    fn g_hash_table_contains(table: *mut c_void, key: *const c_void) -> Gboolean;
-}
-
-/// The lines of an Org document as the safe modules take them (no NUL
-/// in them)
+/// The lines of an Org document (no NUL in them; at least one line when
+/// made by org_lines_new())
 pub type Lines = Vec<Vec<u8>>;
 
-/// OrgPos (org_doc.rs)
-#[repr(C)]
+/// A position in the lines: line and column in characters
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct OrgPos {
     pub line: c_int,
     pub col: c_int,
 }
 
-/// OrgSwap (org_doc.rs)
-#[repr(C)]
+/// The blocks a subtree move swapped: [start, mid) and [mid, end)
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct OrgSwap {
     pub start: c_int,
@@ -55,88 +47,45 @@ pub struct OrgSwap {
     pub end: c_int,
 }
 
-/// OrgTodoConfig (org_doc.rs): GLib containers, read by org_list.rs too
-#[repr(C)]
+/// The TODO keywords of a document (#+TODO lines) and its logging options
+#[derive(Clone, Debug, Default)]
 pub struct OrgTodoConfig {
-    sequences: *mut GPtrArray,
-    done: *mut c_void,
-    log_enter: *mut c_void,
-    log_leave: *mut c_void,
-    log_done: Gboolean,
-    log_into_drawer: Gboolean,
+    /// keyword sequences, each in cycle order
+    sequences: Vec<Vec<Vec<u8>>>,
+    done: HashSet<Vec<u8>>,
+    log_enter: HashSet<Vec<u8>>,
+    log_leave: HashSet<Vec<u8>>,
+    log_done: bool,
+    log_into_drawer: bool,
 }
 
-/// OrgHeading (org_doc.rs)
-#[repr(C)]
+/// A parsed heading line
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct OrgHeading {
-    pub(crate) level: c_int,
-    pub(crate) keyword: *mut c_char,
-    pub(crate) priority: c_char,
-    pub(crate) title: *mut c_char,
-    pub(crate) tags: *mut c_char,
+    pub level: c_int,
+    pub keyword: Option<Vec<u8>>,
+    /// the priority letter, 0 for none
+    pub priority: u8,
+    pub title: Option<Vec<u8>>,
+    pub tags: Option<Vec<u8>>,
 }
 
-/// A parsed heading
-#[derive(Default)]
-struct Heading {
-    level: c_int,
-    keyword: Option<Vec<u8>>,
-    priority: i8,
-    title: Option<Vec<u8>>,
-    tags: Option<Vec<u8>>,
-}
+// --- Lines ---
 
-// --- Lines (the GPtrArray of C strings the editor owns) ---
-
-/// Lines to read: the GPtrArray of C strings the editor owns, or the
-/// lines of the safe modules (org_list, org_table)
-trait Src<'a>: Copy {
-    fn count(self) -> c_int;
-    /// Line i, "" out of range
-    fn get(self, i: c_int) -> &'a [u8];
-}
-
-impl Src<'static> for *mut GPtrArray {
-    fn count(self) -> c_int {
-        // SAFETY: a lines array
-        unsafe { (*self).len as c_int }
-    }
-
-    /// The bytes stay valid until the line changes: copy them before
-    /// changing lines.
-    fn get(self, i: c_int) -> &'static [u8] {
-        if self.is_null() || i < 0 || i >= self.count() {
-            return b"";
-        }
-        // SAFETY: a C string of the array
-        unsafe { cstr(*(*self).pdata.add(i as usize) as *const c_char).unwrap_or_default() }
-    }
-}
-
-impl<'a> Src<'a> for &'a [Vec<u8>] {
-    fn count(self) -> c_int {
-        self.len() as c_int
-    }
-
-    fn get(self, i: c_int) -> &'a [u8] {
-        if i < 0 {
-            return b"";
-        }
-        self.get(i as usize).map_or(b"", |l| l.as_slice())
-    }
-}
-
-fn n_lines<'a, S: Src<'a>>(lines: S) -> c_int {
-    lines.count()
+fn n_lines(lines: &[Vec<u8>]) -> c_int {
+    lines.len() as c_int
 }
 
 /// Line i, "" out of range
-fn ln<'a, S: Src<'a>>(lines: S, i: c_int) -> &'a [u8] {
-    lines.get(i)
+fn ln(lines: &[Vec<u8>], i: c_int) -> &[u8] {
+    if i < 0 {
+        return b"";
+    }
+    lines.get(i as usize).map_or(b"", |l| l.as_slice())
 }
 
 /// Lines that hold content: a final empty line never belongs to a subtree
-fn limit<'a, S: Src<'a>>(lines: S) -> c_int {
+fn limit(lines: &[Vec<u8>]) -> c_int {
     let n = n_lines(lines);
     if n > 1 && ln(lines, n - 1).is_empty() {
         n - 1
@@ -145,29 +94,20 @@ fn limit<'a, S: Src<'a>>(lines: S) -> c_int {
     }
 }
 
-fn set_line(lines: *mut GPtrArray, i: c_int, text: &[u8]) {
-    // SAFETY: i is a line of the array, which owns its strings
-    unsafe {
-        let slot = (*lines).pdata.add(i as usize);
-        let new = glib::strdup(text);
-        glib::g_free(*slot);
-        *slot = new.cast();
-    }
+fn set_line(lines: &mut Lines, i: c_int, text: &[u8]) {
+    lines[i as usize] = text.to_vec();
 }
 
-fn insert_line(lines: *mut GPtrArray, i: c_int, text: &[u8]) {
-    // SAFETY: the array owns its strings
-    unsafe { g_ptr_array_insert(lines, i, glib::strdup(text).cast()) }
+fn insert_line(lines: &mut Lines, i: c_int, text: &[u8]) {
+    lines.insert(i as usize, text.to_vec());
 }
 
-fn remove_line(lines: *mut GPtrArray, i: c_int) {
-    // SAFETY: the array frees the line
-    unsafe { g_ptr_array_remove_index(lines, i as u32) };
+fn remove_line(lines: &mut Lines, i: c_int) {
+    lines.remove(i as usize);
 }
 
-fn swap_blocks(lines: *mut GPtrArray, start: c_int, mid: c_int, end: c_int) {
-    // SAFETY: [start, end) are lines of the array
-    unsafe { std::slice::from_raw_parts_mut((*lines).pdata.add(start as usize), (end - start) as usize).rotate_left((mid - start) as usize) }
+fn swap_blocks(lines: &mut Lines, start: c_int, mid: c_int, end: c_int) {
+    lines[start as usize..end as usize].rotate_left((mid - start) as usize);
 }
 
 fn is_blank(s: &[u8]) -> bool {
@@ -198,14 +138,8 @@ fn chomp(s: &[u8]) -> &[u8] {
     &s[..s.iter().rposition(|&c| !glib::is_space(c)).map_or(0, |e| e + 1)]
 }
 
-fn set_msg(msg: *mut *mut c_char, text: &[u8]) {
-    if !msg.is_null() {
-        // SAFETY: msg holds NULL or a string of ours
-        unsafe {
-            glib::g_free((*msg).cast());
-            *msg = glib::strdup(text);
-        }
-    }
+fn set_msg(msg: &mut Option<Vec<u8>>, text: &[u8]) {
+    *msg = Some(text.to_vec());
 }
 
 // --- UTF-8 (g_utf8_next_char() steps, kept inside the string) ---
@@ -256,7 +190,7 @@ pub fn byte_to_col(s: &[u8], byte: c_int) -> c_int {
     n
 }
 
-fn clamp_pos(lines: *mut GPtrArray, pos: &mut OrgPos) {
+fn clamp_pos(lines: &[Vec<u8>], pos: &mut OrgPos) {
     if pos.line < 0 {
         pos.line = 0;
     }
@@ -272,63 +206,23 @@ fn clamp_pos(lines: *mut GPtrArray, pos: &mut OrgPos) {
     }
 }
 
-/// # Safety
-/// `text` is NULL or a C string.
-pub unsafe extern "C" fn org_lines_new(text: *const c_char) -> *mut GPtrArray {
-    let lines = glib::g_ptr_array_new_with_free_func(Some(glib::g_free));
-    let text = cstr(text).unwrap_or_default();
-    if !text.is_empty() {
-        for part in text.split(|&c| c == b'\n') {
-            glib::g_ptr_array_add(lines, glib::strdup(part).cast());
-        }
+/// The lines of text (up to a NUL): one empty line for an empty text
+pub fn org_lines_new(text: &[u8]) -> Lines {
+    let text = glib::until_nul(text);
+    if text.is_empty() {
+        return vec![Vec::new()];
     }
-    if (*lines).len == 0 {
-        glib::g_ptr_array_add(lines, glib::strdup(b"").cast());
-    }
-    lines
+    text.split(|&c| c == b'\n').map(<[u8]>::to_vec).collect()
 }
 
-/// # Safety
-/// `lines` is a lines array.
-pub unsafe extern "C" fn org_lines_join(lines: *mut GPtrArray) -> *mut c_char {
-    let mut out = Vec::new();
-    for i in 0..n_lines(lines) {
-        if i > 0 {
-            out.push(b'\n');
-        }
-        out.extend_from_slice(ln(lines, i));
-    }
-    glib::strdup(&out)
+/// The lines joined with newlines
+pub fn org_lines_join(lines: &[Vec<u8>]) -> Vec<u8> {
+    lines.join(&b'\n')
 }
 
-/// # Safety
-/// `lines` is NULL or a lines array.
-pub unsafe extern "C" fn org_line(lines: *mut GPtrArray, i: c_int) -> *const c_char {
-    if lines.is_null() || i < 0 || i as u32 >= (*lines).len {
-        return c"".as_ptr();
-    }
-    *(*lines).pdata.add(i as usize) as *const c_char
-}
-
-/// # Safety
-/// `s` is NULL or a C string.
-pub unsafe extern "C" fn org_utf8_width(s: *const c_char) -> c_int {
-    cstr(s).map_or(0, width)
-}
-
-/// # Safety
-/// `s` is NULL or a C string.
-pub unsafe extern "C" fn org_col_to_byte(s: *const c_char, col: c_int) -> c_int {
-    match cstr(s) {
-        Some(s) if col > 0 => col_to_byte(s, col) as c_int,
-        _ => 0,
-    }
-}
-
-/// # Safety
-/// `s` is NULL or a C string.
-pub unsafe extern "C" fn org_byte_to_col(s: *const c_char, byte: c_int) -> c_int {
-    cstr(s).map_or(0, |s| byte_to_col(s, byte))
+/// Line i, "" out of range
+pub fn org_line(lines: &[Vec<u8>], i: c_int) -> &[u8] {
+    ln(lines, i)
 }
 
 /// Words of s split at any of the delimiters (g_strsplit_set())
@@ -336,9 +230,8 @@ fn split_set<'a>(s: &'a [u8], delims: &'a [u8]) -> impl Iterator<Item = &'a [u8]
     s.split(move |c| delims.contains(c))
 }
 
-/// # Safety
-/// `lines` is a lines array.
-pub unsafe extern "C" fn org_startup_visibility(lines: *mut GPtrArray) -> c_int {
+/// The #+STARTUP visibility (OrgStartupVisibility)
+pub fn org_startup_visibility(lines: &[Vec<u8>]) -> c_int {
     let mut vis = STARTUP_OVERVIEW;
     for i in 0..n_lines(lines) {
         let l = ln(lines, i);
@@ -360,11 +253,7 @@ pub unsafe extern "C" fn org_startup_visibility(lines: *mut GPtrArray) -> c_int 
 
 // --- TODO configuration ---
 
-unsafe fn table_add(table: *mut c_void, word: &[u8]) {
-    g_hash_table_add(table, glib::strdup(word).cast());
-}
-
-unsafe fn cfg_add_sequence(cfg: &mut OrgTodoConfig, spec: &[u8]) {
+fn cfg_add_sequence(cfg: &mut OrgTodoConfig, spec: &[u8]) {
     let mut seq: Vec<Vec<u8>> = Vec::new();
     let mut bar: Option<usize> = None;
     for w in split_set(spec, b" \t") {
@@ -391,10 +280,10 @@ unsafe fn cfg_add_sequence(cfg: &mut OrgTodoConfig, spec: &[u8]) {
             continue;
         }
         if enter {
-            table_add(cfg.log_enter, kw);
+            cfg.log_enter.insert(kw.to_vec());
         }
         if leave {
-            table_add(cfg.log_leave, kw);
+            cfg.log_leave.insert(kw.to_vec());
         }
         seq.push(kw.to_vec());
     }
@@ -403,31 +292,16 @@ unsafe fn cfg_add_sequence(cfg: &mut OrgTodoConfig, spec: &[u8]) {
     }
     let bar = bar.unwrap_or(seq.len() - 1); // the last keyword means done
     for kw in &seq[bar..] {
-        table_add(cfg.done, kw);
+        cfg.done.insert(kw.clone());
     }
-    let array = glib::g_ptr_array_new_with_free_func(Some(glib::g_free));
-    for kw in &seq {
-        glib::g_ptr_array_add(array, glib::strdup(kw).cast());
-    }
-    glib::g_ptr_array_add(cfg.sequences, array.cast());
+    cfg.sequences.push(seq);
 }
 
-unsafe extern "C" fn ptr_array_unref(p: *mut c_void) {
-    glib::g_ptr_array_unref(p.cast());
-}
-
-/// # Safety
-/// `lines` is NULL or a lines array.
-pub unsafe extern "C" fn org_todo_config_new(lines: *mut GPtrArray) -> *mut OrgTodoConfig {
-    let cfg = glib::g_malloc0(std::mem::size_of::<OrgTodoConfig>()).cast::<OrgTodoConfig>();
-    let c = &mut *cfg;
-    let table = || glib::g_hash_table_new_full(glib::g_str_hash, glib::g_str_equal, Some(glib::g_free), None);
-    c.sequences = glib::g_ptr_array_new_with_free_func(Some(ptr_array_unref));
-    c.done = table();
-    c.log_enter = table();
-    c.log_leave = table();
-    let n = if lines.is_null() { 0 } else { n_lines(lines) };
-    for i in 0..n {
+/// The TODO configuration of a document (TODO | DONE when it has none)
+pub fn org_todo_config_new(lines: &[Vec<u8>]) -> OrgTodoConfig {
+    let mut cfg = OrgTodoConfig::default();
+    let c = &mut cfg;
+    for i in 0..n_lines(lines) {
         let l = ln(lines, i);
         if !l.starts_with(b"#+") {
             continue;
@@ -445,80 +319,48 @@ pub unsafe extern "C" fn org_todo_config_new(lines: *mut GPtrArray) -> *mut OrgT
             let low = l[10..].to_ascii_lowercase();
             let has = |w: &[u8]| find(&low, w).is_some();
             if has(b"nologdone") {
-                c.log_done = 0;
+                c.log_done = false;
             } else if has(b"logdone") || has(b"lognotedone") {
-                c.log_done = 1;
+                c.log_done = true;
             }
             if has(b"nologdrawer") {
-                c.log_into_drawer = 0;
+                c.log_into_drawer = false;
             } else if has(b"logdrawer") {
-                c.log_into_drawer = 1;
+                c.log_into_drawer = true;
             }
         }
     }
-    if (*c.sequences).len == 0 {
+    if c.sequences.is_empty() {
         cfg_add_sequence(c, b"TODO | DONE");
     }
     cfg
 }
 
-/// # Safety
-/// `cfg` is NULL or from org_todo_config_new().
-pub unsafe extern "C" fn org_todo_config_free(cfg: *mut OrgTodoConfig) {
-    if cfg.is_null() {
-        return;
-    }
-    let c = &*cfg;
-    glib::g_ptr_array_unref(c.sequences);
-    glib::g_hash_table_destroy(c.done);
-    glib::g_hash_table_destroy(c.log_enter);
-    glib::g_hash_table_destroy(c.log_leave);
-    glib::g_free(cfg.cast());
-}
-
-/// The keyword sequences of cfg
-unsafe fn sequences(cfg: *const OrgTodoConfig) -> Vec<Vec<*mut c_char>> {
-    glib::ptr_array_items::<GPtrArray>((*cfg).sequences).iter().map(|&s| glib::ptr_array_items::<c_char>(s).to_vec()).collect()
-}
-
 /// Sequence index and keyword index of word
-unsafe fn cfg_find(cfg: *const OrgTodoConfig, word: Option<&[u8]>) -> Option<(usize, usize)> {
+fn cfg_find(cfg: Option<&OrgTodoConfig>, word: Option<&[u8]>) -> Option<(usize, usize)> {
     let word = word?;
-    if cfg.is_null() {
-        return None;
-    }
-    for (i, seq) in sequences(cfg).iter().enumerate() {
-        if let Some(k) = seq.iter().position(|&w| cstr(w) == Some(word)) {
-            return Some((i, k));
-        }
-    }
-    None
+    cfg?.sequences.iter().enumerate().find_map(|(i, seq)| seq.iter().position(|w| w == word).map(|k| (i, k)))
 }
 
-unsafe fn is_done(cfg: *const OrgTodoConfig, word: Option<&[u8]>) -> bool {
-    match word {
-        Some(w) if !cfg.is_null() => {
-            let w = glib::cstring(w);
-            g_hash_table_contains((*cfg).done, w.as_ptr().cast()) != 0
-        }
+fn is_done(cfg: Option<&OrgTodoConfig>, word: Option<&[u8]>) -> bool {
+    match (cfg, word) {
+        (Some(c), Some(w)) => c.done.contains(w),
         _ => false,
     }
 }
 
-unsafe fn first_todo(cfg: *const OrgTodoConfig) -> *mut c_char {
-    sequences(cfg)[0][0]
+fn first_todo(cfg: &OrgTodoConfig) -> &[u8] {
+    &cfg.sequences[0][0]
 }
 
-/// # Safety
-/// `cfg` is NULL or a configuration, `word` NULL or a C string.
-pub unsafe extern "C" fn org_todo_is_keyword(cfg: *const OrgTodoConfig, word: *const c_char) -> Gboolean {
-    cfg_find(cfg, cstr(word)).is_some() as Gboolean
+/// word is a TODO keyword of cfg
+pub fn org_todo_is_keyword(cfg: Option<&OrgTodoConfig>, word: &[u8]) -> bool {
+    cfg_find(cfg, Some(word)).is_some()
 }
 
-/// # Safety
-/// As org_todo_is_keyword().
-pub unsafe extern "C" fn org_todo_is_done(cfg: *const OrgTodoConfig, word: *const c_char) -> Gboolean {
-    is_done(cfg, cstr(word)) as Gboolean
+/// word is a done keyword of cfg
+pub fn org_todo_is_done(cfg: Option<&OrgTodoConfig>, word: &[u8]) -> bool {
+    is_done(cfg, Some(word))
 }
 
 // --- Headings ---
@@ -535,12 +377,6 @@ pub fn heading_level(line: &[u8]) -> c_int {
     }
 }
 
-/// # Safety
-/// `line` is NULL or a C string.
-pub unsafe extern "C" fn org_heading_level(line: *const c_char) -> c_int {
-    cstr(line).map_or(0, heading_level)
-}
-
 /// A tag string ":a:b:" (no empty tag, no spaces)
 fn is_tag_token(s: &[u8]) -> bool {
     let len = s.len();
@@ -550,12 +386,12 @@ fn is_tag_token(s: &[u8]) -> bool {
     (1..len).all(|i| !(s[i] == b':' && s[i - 1] == b':') && s[i] != b' ' && s[i] != b'\t')
 }
 
-unsafe fn heading_parse(line: &[u8], cfg: *const OrgTodoConfig) -> Option<Heading> {
+fn heading_parse(line: &[u8], cfg: Option<&OrgTodoConfig>) -> Option<OrgHeading> {
     let level = heading_level(line);
     if level == 0 {
         return None;
     }
-    let mut h = Heading { level, ..Default::default() };
+    let mut h = OrgHeading { level, ..Default::default() };
     let at = |i: usize| line.get(i).copied().unwrap_or(0);
     let skip_spaces = |mut p: usize| {
         while at(p) == b' ' {
@@ -575,7 +411,7 @@ unsafe fn heading_parse(line: &[u8], cfg: *const OrgTodoConfig) -> Option<Headin
     }
     // Priority cookie
     if at(p) == b'[' && at(p + 1) == b'#' && at(p + 2).is_ascii_alphanumeric() && at(p + 3) == b']' && (at(p + 4) == b' ' || at(p + 4) == 0) {
-        h.priority = at(p + 2) as i8;
+        h.priority = at(p + 2);
         p = skip_spaces(p + 4);
     }
     // Tags: last word when it is ":a:b:"
@@ -590,34 +426,12 @@ unsafe fn heading_parse(line: &[u8], cfg: *const OrgTodoConfig) -> Option<Headin
     Some(h)
 }
 
-fn opt_strdup(v: &Option<Vec<u8>>) -> *mut c_char {
-    v.as_ref().map_or(null_mut(), |v| glib::strdup(v))
+/// The parts of a heading line, None if not a heading
+pub fn org_heading_parse(line: &[u8], cfg: Option<&OrgTodoConfig>) -> Option<OrgHeading> {
+    heading_parse(line, cfg)
 }
 
-/// # Safety
-/// `line` is a C string, `cfg` NULL or a configuration, `h` writable.
-pub unsafe extern "C" fn org_heading_parse(line: *const c_char, cfg: *const OrgTodoConfig, h: *mut OrgHeading) -> Gboolean {
-    let parsed = heading_parse(cstr(line).unwrap_or_default(), cfg);
-    let out = &mut *h;
-    *out = OrgHeading { level: 0, keyword: null_mut(), priority: 0, title: null_mut(), tags: null_mut() };
-    let Some(p) = parsed else {
-        return 0;
-    };
-    *out = OrgHeading { level: p.level, keyword: opt_strdup(&p.keyword), priority: p.priority as c_char, title: opt_strdup(&p.title), tags: opt_strdup(&p.tags) };
-    1
-}
-
-/// # Safety
-/// `h` is a parsed heading.
-pub unsafe extern "C" fn org_heading_clear(h: *mut OrgHeading) {
-    let h = &mut *h;
-    glib::g_free(h.keyword.cast());
-    glib::g_free(h.title.cast());
-    glib::g_free(h.tags.cast());
-    *h = OrgHeading { level: 0, keyword: null_mut(), priority: 0, title: null_mut(), tags: null_mut() };
-}
-
-fn heading_build(h: &Heading) -> Vec<u8> {
+fn heading_build(h: &OrgHeading) -> Vec<u8> {
     let mut out = vec![b'*'; h.level.max(0) as usize];
     if let Some(k) = &h.keyword {
         out.push(b' ');
@@ -625,7 +439,7 @@ fn heading_build(h: &Heading) -> Vec<u8> {
     }
     if h.priority != 0 {
         out.extend_from_slice(b" [#");
-        out.push(h.priority as u8);
+        out.push(h.priority);
         out.push(b']');
     }
     if let Some(t) = h.title.as_ref().filter(|t| !t.is_empty()) {
@@ -648,16 +462,13 @@ fn heading_build(h: &Heading) -> Vec<u8> {
     out
 }
 
-/// # Safety
-/// `h` is a heading.
-pub unsafe extern "C" fn org_heading_build(h: *const OrgHeading) -> *mut c_char {
-    let h = &*h;
-    let own = |p: *mut c_char| cstr(p).map(|s| s.to_vec());
-    glib::strdup(&heading_build(&Heading { level: h.level, keyword: own(h.keyword), priority: h.priority as i8, title: own(h.title), tags: own(h.tags) }))
+/// The heading line of h, tags aligned at column 77
+pub fn org_heading_build(h: &OrgHeading) -> Vec<u8> {
+    heading_build(h)
 }
 
 /// Column where the title starts in the line heading_build() makes
-fn heading_title_col(h: &Heading) -> c_int {
+fn heading_title_col(h: &OrgHeading) -> c_int {
     let mut col = h.level + 1;
     if let Some(k) = &h.keyword {
         col += width(k) + 1;
@@ -670,7 +481,7 @@ fn heading_title_col(h: &Heading) -> c_int {
 
 /// Replace heading line h by the rebuilt heading; keep the cursor on the
 /// same text when it is on that line
-fn heading_store(lines: *mut GPtrArray, pos: Option<&mut OrgPos>, h: c_int, old_title_col: c_int, parsed: &Heading) {
+fn heading_store(lines: &mut Lines, pos: Option<&mut OrgPos>, h: c_int, old_title_col: c_int, parsed: &OrgHeading) {
     set_line(lines, h, &heading_build(parsed));
     if let Some(pos) = pos.filter(|p| p.line == h) {
         let new_col = heading_title_col(parsed);
@@ -683,12 +494,12 @@ fn heading_store(lines: *mut GPtrArray, pos: Option<&mut OrgPos>, h: c_int, old_
     }
 }
 
-fn heading_at(lines: *mut GPtrArray, line: c_int) -> c_int {
+fn heading_at(lines: &[Vec<u8>], line: c_int) -> c_int {
     let line = line.min(n_lines(lines) - 1);
     (0..=line).rev().find(|&i| heading_level(ln(lines, i)) > 0).unwrap_or(-1)
 }
 
-fn heading_parent<'a, S: Src<'a>>(lines: S, h: c_int) -> c_int {
+fn heading_parent(lines: &[Vec<u8>], h: c_int) -> c_int {
     let level = heading_level(ln(lines, h));
     if level <= 1 {
         return -1;
@@ -702,7 +513,7 @@ fn heading_parent<'a, S: Src<'a>>(lines: S, h: c_int) -> c_int {
         .unwrap_or(-1)
 }
 
-fn subtree_end<'a, S: Src<'a>>(lines: S, h: c_int) -> c_int {
+fn subtree_end(lines: &[Vec<u8>], h: c_int) -> c_int {
     let limit = limit(lines);
     let level = heading_level(ln(lines, h));
     if level == 0 {
@@ -719,7 +530,7 @@ fn subtree_end<'a, S: Src<'a>>(lines: S, h: c_int) -> c_int {
     i
 }
 
-fn entry_end<'a, S: Src<'a>>(lines: S, h: c_int) -> c_int {
+fn entry_end(lines: &[Vec<u8>], h: c_int) -> c_int {
     let limit = limit(lines);
     let mut i = h + 1;
     while i < limit && heading_level(ln(lines, i)) == 0 {
@@ -728,7 +539,7 @@ fn entry_end<'a, S: Src<'a>>(lines: S, h: c_int) -> c_int {
     i
 }
 
-fn heading_next(lines: *mut GPtrArray, line: c_int, dir: c_int, same_level: bool) -> c_int {
+fn heading_next(lines: &[Vec<u8>], line: c_int, dir: c_int, same_level: bool) -> c_int {
     let limit = limit(lines);
     if !same_level {
         let mut i = line + dir;
@@ -758,7 +569,7 @@ fn heading_next(lines: *mut GPtrArray, line: c_int, dir: c_int, same_level: bool
     -1
 }
 
-unsafe fn heading_find_title(lines: *mut GPtrArray, cfg: *const OrgTodoConfig, title: Option<&[u8]>) -> c_int {
+fn heading_find_title(lines: &[Vec<u8>], cfg: Option<&OrgTodoConfig>, title: Option<&[u8]>) -> c_int {
     let mut fallback = -1;
     for i in 0..n_lines(lines) {
         let Some(h) = heading_parse(ln(lines, i), cfg) else {
@@ -778,64 +589,36 @@ unsafe fn heading_find_title(lines: *mut GPtrArray, cfg: *const OrgTodoConfig, t
     fallback
 }
 
-/// # Safety
-/// `lines` is a lines array.
-pub unsafe extern "C" fn org_heading_at(lines: *mut GPtrArray, line: c_int) -> c_int {
+/// The heading line at or above line, -1 if none
+pub fn org_heading_at(lines: &[Vec<u8>], line: c_int) -> c_int {
     heading_at(lines, line)
 }
 
-/// # Safety
-/// `lines` is a lines array.
-pub unsafe extern "C" fn org_heading_parent(lines: *mut GPtrArray, h: c_int) -> c_int {
+/// The parent heading of heading h, -1 if none
+pub fn org_heading_parent(lines: &[Vec<u8>], h: c_int) -> c_int {
     heading_parent(lines, h)
 }
 
-/// # Safety
-/// `lines` is a lines array.
-pub unsafe extern "C" fn org_subtree_end(lines: *mut GPtrArray, h: c_int) -> c_int {
+/// The line after the subtree of heading h
+pub fn org_subtree_end(lines: &[Vec<u8>], h: c_int) -> c_int {
     subtree_end(lines, h)
 }
 
-/// # Safety
-/// `lines` is a lines array.
-pub unsafe extern "C" fn org_entry_end(lines: *mut GPtrArray, h: c_int) -> c_int {
+/// The line after the entry of heading h (up to the next heading)
+pub fn org_entry_end(lines: &[Vec<u8>], h: c_int) -> c_int {
     entry_end(lines, h)
 }
 
-/// # Safety
-/// `lines` is a lines array.
-pub unsafe extern "C" fn org_heading_next(lines: *mut GPtrArray, line: c_int, dir: c_int, same_level: Gboolean) -> c_int {
-    heading_next(lines, line, dir, same_level != 0)
+/// The next heading from line in direction dir (same_level: a sibling),
+/// -1 if none
+pub fn org_heading_next(lines: &[Vec<u8>], line: c_int, dir: c_int, same_level: bool) -> c_int {
+    heading_next(lines, line, dir, same_level)
 }
 
-/// # Safety
-/// `lines` is a lines array, `cfg` NULL or a configuration, `title` NULL or
-/// a C string.
-pub unsafe extern "C" fn org_heading_find_title(lines: *mut GPtrArray, cfg: *const OrgTodoConfig, title: *const c_char) -> c_int {
-    heading_find_title(lines, cfg, cstr(title))
-}
-
-/// f run on the lines of a lines array as the safe modules take them, the
-/// lines that changed written back
-///
-/// # Safety
-/// `lines` is a lines array.
-pub unsafe fn org_lines_edit<R>(lines: *mut GPtrArray, f: impl FnOnce(&mut Lines) -> R) -> R {
-    let mut v: Lines = (0..n_lines(lines)).map(|i| ln(lines, i).to_vec()).collect();
-    let r = f(&mut v);
-    let n = n_lines(lines);
-    for (i, l) in v.iter().enumerate() {
-        let i = i as c_int;
-        if i >= n {
-            insert_line(lines, i, l);
-        } else if ln(lines, i) != l.as_slice() {
-            set_line(lines, i, l);
-        }
-    }
-    for i in (v.len() as c_int..n).rev() {
-        remove_line(lines, i);
-    }
-    r
+/// The heading whose title is title (else one equal but for case), -1 if
+/// none
+pub fn org_heading_find_title(lines: &[Vec<u8>], cfg: Option<&OrgTodoConfig>, title: &[u8]) -> c_int {
+    heading_find_title(lines, cfg, Some(title))
 }
 
 /// heading_parent() of the lines of the safe modules
@@ -853,25 +636,16 @@ pub fn lines_entry_end(lines: &[Vec<u8>], h: c_int) -> c_int {
     entry_end(lines, h)
 }
 
-fn cfg_ptr(cfg: Option<&OrgTodoConfig>) -> *const OrgTodoConfig {
-    cfg.map_or(std::ptr::null(), |c| c as *const OrgTodoConfig)
-}
-
 /// The TODO keyword of a heading line and whether it means done (None:
 /// no heading or no keyword)
 pub fn heading_todo_state(line: &[u8], cfg: Option<&OrgTodoConfig>) -> Option<bool> {
-    let c = cfg_ptr(cfg);
-    // SAFETY: NULL or a configuration of org_todo_config_new()
-    unsafe {
-        let kw = heading_parse(line, c)?.keyword?;
-        Some(is_done(c, Some(&kw)))
-    }
+    let kw = heading_parse(line, cfg)?.keyword?;
+    Some(is_done(cfg, Some(&kw)))
 }
 
 /// A heading line rebuilt (tags aligned) when it has tags, else None
 pub fn heading_rebuilt_with_tags(line: &[u8], cfg: Option<&OrgTodoConfig>) -> Option<Vec<u8>> {
-    // SAFETY: NULL or a configuration of org_todo_config_new()
-    let h = unsafe { heading_parse(glib::until_nul(line), cfg_ptr(cfg)) }?;
+    let h = heading_parse(glib::until_nul(line), cfg)?;
     h.tags.is_some().then(|| heading_build(&h))
 }
 
@@ -893,16 +667,11 @@ fn is_drawer_end(line: &[u8]) -> bool {
     has_prefix_ci(p, b":END:") && is_blank(&p[5..])
 }
 
-/// # Safety
-/// `lines` is a lines array, `last` NULL or writable.
-pub unsafe extern "C" fn org_fold_kind(lines: *mut GPtrArray, line: c_int, last: *mut c_int) -> c_int {
+/// What a fold at line hides (OrgFoldKind); *last: its last line
+pub fn org_fold_kind(lines: &[Vec<u8>], line: c_int, last: &mut c_int) -> c_int {
     let l = ln(lines, line);
     let limit = limit(lines);
-    let set_last = |v: c_int| {
-        if !last.is_null() {
-            *last = v;
-        }
-    };
+    let mut set_last = |v: c_int| *last = v;
     if heading_level(l) > 0 {
         set_last(subtree_end(lines, line) - 1);
         return FOLD_HEADING;
@@ -944,20 +713,19 @@ pub unsafe extern "C" fn org_fold_kind(lines: *mut GPtrArray, line: c_int, last:
 
 // --- Structure editing ---
 
-/// # Safety
-/// `lines` is a lines array, `pos` a position, `msg` NULL or writable.
-pub unsafe extern "C" fn org_promote(lines: *mut GPtrArray, pos: *mut OrgPos, dir: c_int, subtree: Gboolean, msg: *mut *mut c_char) -> Gboolean {
-    let pos = &mut *pos;
+/// Promote (dir < 0) or demote the heading at pos (subtree: with its
+/// subtree)
+pub fn org_promote(lines: &mut Lines, pos: &mut OrgPos, dir: c_int, subtree: bool, msg: &mut Option<Vec<u8>>) -> bool {
     let h = pos.line;
     let level = heading_level(ln(lines, h));
     if level == 0 {
-        return 0;
+        return false;
     }
     if dir < 0 && level == 1 {
         set_msg(msg, b"Cannot promote to level 0");
-        return 0;
+        return false;
     }
-    let end = if subtree != 0 { subtree_end(lines, h) } else { h + 1 };
+    let end = if subtree { subtree_end(lines, h) } else { h + 1 };
     for i in h..end {
         let l = ln(lines, i);
         if heading_level(l) == 0 {
@@ -970,17 +738,15 @@ pub unsafe extern "C" fn org_promote(lines: *mut GPtrArray, pos: *mut OrgPos, di
         pos.col += if dir > 0 { 1 } else { -1 };
     }
     clamp_pos(lines, pos);
-    1
+    true
 }
 
-/// # Safety
-/// `lines` is a lines array, `pos` a position, `swap` and `msg` NULL or
-/// writable.
-pub unsafe extern "C" fn org_move_subtree(lines: *mut GPtrArray, pos: *mut OrgPos, dir: c_int, swap: *mut OrgSwap, msg: *mut *mut c_char) -> Gboolean {
-    let pos = &mut *pos;
+/// Move the subtree at pos past its previous (dir < 0) or next sibling;
+/// *swap: the blocks swapped
+pub fn org_move_subtree(lines: &mut Lines, pos: &mut OrgPos, dir: c_int, swap: &mut OrgSwap, msg: &mut Option<Vec<u8>>) -> bool {
     let h = heading_at(lines, pos.line);
     if h < 0 {
-        return 0;
+        return false;
     }
     let level = heading_level(ln(lines, h));
     let e = subtree_end(lines, h);
@@ -989,46 +755,42 @@ pub unsafe extern "C" fn org_move_subtree(lines: *mut GPtrArray, pos: *mut OrgPo
         let p = heading_next(lines, h, -1, true);
         if p < 0 {
             set_msg(msg, b"Cannot move past superior level or buffer limit");
-            return 0;
+            return false;
         }
         sw = OrgSwap { start: p, mid: h, end: e };
         pos.line -= h - p;
     } else {
         if e >= limit(lines) || heading_level(ln(lines, e)) != level {
             set_msg(msg, b"Cannot move past superior level or buffer limit");
-            return 0;
+            return false;
         }
         let e2 = subtree_end(lines, e);
         sw = OrgSwap { start: h, mid: e, end: e2 };
         pos.line += e2 - e;
     }
     swap_blocks(lines, sw.start, sw.mid, sw.end);
-    if !swap.is_null() {
-        *swap = sw;
-    }
-    1
+    *swap = sw;
+    true
 }
 
-/// # Safety
-/// `lines` is a lines array, `pos` a position, `cfg` NULL or a
-/// configuration.
-pub unsafe extern "C" fn org_insert_heading(lines: *mut GPtrArray, pos: *mut OrgPos, cfg: *const OrgTodoConfig, respect_content: Gboolean, todo: Gboolean) -> Gboolean {
-    let pos = &mut *pos;
+/// Insert a heading at pos (respect_content: after the subtree; todo:
+/// with the first TODO keyword)
+pub fn org_insert_heading(lines: &mut Lines, pos: &mut OrgPos, cfg: Option<&OrgTodoConfig>, respect_content: bool, todo: bool) -> bool {
     let line = pos.line;
     let cur = ln(lines, line).to_vec();
     let h = heading_at(lines, line);
     let level = if h >= 0 { heading_level(ln(lines, h)) } else { 1 };
     let mut prefix = vec![b'*'; level as usize];
     prefix.push(b' ');
-    if todo != 0 && !cfg.is_null() {
-        prefix.extend_from_slice(cstr(first_todo(cfg)).unwrap_or_default());
+    if let Some(cfg) = cfg.filter(|_| todo) {
+        prefix.extend_from_slice(first_todo(cfg));
         prefix.push(b' ');
     }
     let mut title = Vec::new();
     let at;
-    if respect_content == 0 && h == line && pos.col == 0 {
+    if !respect_content && h == line && pos.col == 0 {
         at = line; // at the start of a heading: insert above
-    } else if respect_content != 0 || h == line {
+    } else if respect_content || h == line {
         if h < 0 {
             at = limit(lines);
         } else {
@@ -1042,7 +804,7 @@ pub unsafe extern "C" fn org_insert_heading(lines: *mut GPtrArray, pos: *mut Org
         // An empty line becomes the heading
         set_line(lines, line, &prefix);
         pos.col = width(&prefix);
-        return 1;
+        return true;
     } else if pos.col == 0 {
         at = line;
     } else {
@@ -1055,22 +817,21 @@ pub unsafe extern "C" fn org_insert_heading(lines: *mut GPtrArray, pos: *mut Org
     insert_line(lines, at, &[&prefix[..], &title].concat());
     pos.line = at;
     pos.col = width(&prefix);
-    1
+    true
 }
 
-/// # Safety
-/// `lines` is a lines array, `pos` a position.
-pub unsafe extern "C" fn org_toggle_heading(lines: *mut GPtrArray, pos: *mut OrgPos) -> Gboolean {
-    let pos = &mut *pos;
+/// Turn the line at pos into a heading (an item's checkbox into a TODO
+/// keyword), or a heading back into text
+pub fn org_toggle_heading(lines: &mut Lines, pos: &mut OrgPos) -> bool {
     let l = ln(lines, pos.line).to_vec();
     let level = heading_level(&l);
     if level > 0 {
         set_line(lines, pos.line, &l[level as usize + 1..]);
         pos.col = (pos.col - level - 1).max(0);
-        return 1;
+        return true;
     }
     if is_blank(&l) {
-        return 0;
+        return false;
     }
     let h = heading_at(lines, pos.line);
     let new_level = if h >= 0 { heading_level(ln(lines, h)) + 1 } else { 1 };
@@ -1088,7 +849,7 @@ pub unsafe extern "C" fn org_toggle_heading(lines: *mut GPtrArray, pos: *mut Org
     }
     set_line(lines, pos.line, &text);
     pos.col = width(&text);
-    1
+    true
 }
 
 // --- Planning lines (SCHEDULED / DEADLINE / CLOSED) ---
@@ -1113,7 +874,7 @@ fn planning_get(line: &[u8], kw: &[u8]) -> Option<Vec<u8>> {
     Some(line[p..=e].to_vec())
 }
 
-fn set_planning(lines: *mut GPtrArray, pos: &mut OrgPos, h: c_int, keyword: &[u8], ts_text: Option<&[u8]>) -> bool {
+fn set_planning(lines: &mut Lines, pos: &mut OrgPos, h: c_int, keyword: &[u8], ts_text: Option<&[u8]>) -> bool {
     if heading_level(ln(lines, h)) == 0 {
         return false;
     }
@@ -1170,26 +931,19 @@ fn set_planning(lines: *mut GPtrArray, pos: &mut OrgPos, h: c_int, keyword: &[u8
     true
 }
 
-/// # Safety
-/// `lines` is a lines array, `pos` a position, `keyword` a C string,
-/// `ts_text` NULL or a C string.
-pub unsafe extern "C" fn org_set_planning(lines: *mut GPtrArray, pos: *mut OrgPos, h: c_int, keyword: *const c_char, ts_text: *const c_char) -> Gboolean {
-    set_planning(lines, &mut *pos, h, cstr(keyword).unwrap_or_default(), cstr(ts_text)) as Gboolean
+/// Set (None: remove) the timestamp of keyword ("SCHEDULED") on the
+/// planning line of heading h
+pub fn org_set_planning(lines: &mut Lines, pos: &mut OrgPos, h: c_int, keyword: &[u8], ts_text: Option<&[u8]>) -> bool {
+    set_planning(lines, pos, h, keyword, ts_text)
 }
 
 fn ts_format(ts: &OrgTimestamp) -> Vec<u8> {
     org_timestamp_format(ts)
 }
 
-/// now as the caller gave it (a GDateTime)
-fn now_of(now: *mut GDateTime) -> Now {
-    // SAFETY: a GDateTime: a new reference taken
-    unsafe { gtk4::glib::translate::from_glib_none(now.cast::<gtk4::glib::ffi::GDateTime>()) }
-}
-
-fn ts_now(now: *mut GDateTime) -> OrgTimestamp {
+fn ts_now(now: &Now) -> OrgTimestamp {
     let mut ts = OrgTimestamp::default();
-    org_timestamp_from_datetime(&mut ts, &now_of(now), 0, 1);
+    org_timestamp_from_datetime(&mut ts, now, 0, 1);
     ts
 }
 
@@ -1200,7 +954,7 @@ fn ts_parse(text: &[u8]) -> Option<OrgTimestamp> {
 
 /// Shift the repeating SCHEDULED / DEADLINE timestamps of heading h; the
 /// new text of the first one shifted (for the message)
-fn apply_repeaters(lines: *mut GPtrArray, h: c_int, now: *mut GDateTime) -> Option<Vec<u8>> {
+fn apply_repeaters(lines: &mut Lines, h: c_int, now: &Now) -> Option<Vec<u8>> {
     let pl = h + 1;
     if pl >= limit(lines) || !is_planning_line(ln(lines, pl)) {
         return None;
@@ -1214,7 +968,7 @@ fn apply_repeaters(lines: *mut GPtrArray, h: c_int, now: *mut GDateTime) -> Opti
         let Some(mut ts) = ts_parse(&ts_text) else {
             continue;
         };
-        if !org_timestamp_apply_repeater(&mut ts, &now_of(now)) {
+        if !org_timestamp_apply_repeater(&mut ts, now) {
             continue;
         }
         let nt = ts_format(&ts);
@@ -1230,7 +984,7 @@ fn apply_repeaters(lines: *mut GPtrArray, h: c_int, now: *mut GDateTime) -> Opti
 
 /// Where log lines of heading h go: after its planning line and property
 /// drawer
-fn log_position(lines: *mut GPtrArray, h: c_int) -> c_int {
+fn log_position(lines: &[Vec<u8>], h: c_int) -> c_int {
     let limit = limit(lines);
     let mut at = h + 1;
     if at < limit && is_planning_line(ln(lines, at)) {
@@ -1251,7 +1005,7 @@ fn log_position(lines: *mut GPtrArray, h: c_int) -> c_int {
 
 /// Add text as the newest log line of heading h, in its :LOGBOOK: drawer
 /// (created if needed) when into_drawer
-fn log_insert(lines: *mut GPtrArray, pos: &mut OrgPos, h: c_int, text: &[u8], into_drawer: bool) {
+fn log_insert(lines: &mut Lines, pos: &mut OrgPos, h: c_int, text: &[u8], into_drawer: bool) {
     let mut at = log_position(lines, h);
     let mut added = 1;
     let l = if at < limit(lines) { ln(lines, at) } else { b"" };
@@ -1280,46 +1034,41 @@ fn pad12(s: &[u8]) -> Vec<u8> {
     v
 }
 
-unsafe fn in_table(table: *mut c_void, word: Option<&[u8]>) -> bool {
-    word.is_some_and(|w| {
-        let w = glib::cstring(w);
-        g_hash_table_contains(table, w.as_ptr().cast()) != 0
-    })
+fn in_table(table: &HashSet<Vec<u8>>, word: Option<&[u8]>) -> bool {
+    word.is_some_and(|w| table.contains(w))
 }
 
 /// "- State "RUNNING"    from "TODO"       [2026-10-29 Thu 19:48]" when the
 /// keywords ask for it
-unsafe fn log_state_change(lines: *mut GPtrArray, pos: &mut OrgPos, h: c_int, cfg: *const OrgTodoConfig, from: Option<&[u8]>, to: Option<&[u8]>, now: *mut GDateTime) {
-    if now.is_null() || from == to {
-        return;
-    }
-    if !in_table((*cfg).log_enter, to) && !in_table((*cfg).log_leave, from) {
+fn log_state_change(lines: &mut Lines, pos: &mut OrgPos, h: c_int, cfg: &OrgTodoConfig, from: Option<&[u8]>, to: Option<&[u8]>, now: Option<&Now>) {
+    let Some(now) = now.filter(|_| from != to) else { return };
+    if !in_table(&cfg.log_enter, to) && !in_table(&cfg.log_leave, from) {
         return;
     }
     let t = ts_format(&ts_now(now));
     let quote = |s: Option<&[u8]>| s.map_or(Vec::new(), |s| [&b"\""[..], s, b"\""].concat());
     let text = [&b"- State "[..], &pad12(&quote(to)), b" from ", &pad12(&quote(from)), b" ", &t].concat();
-    log_insert(lines, pos, h, &text, (*cfg).log_into_drawer != 0);
+    log_insert(lines, pos, h, &text, cfg.log_into_drawer);
 }
 
 // --- TODO, priority, tags ---
 
-unsafe fn todo_set(lines: *mut GPtrArray, pos: &mut OrgPos, h: c_int, cfg: *const OrgTodoConfig, keyword: Option<&[u8]>, now: *mut GDateTime, msg: *mut *mut c_char) -> bool {
-    let Some(mut hd) = heading_parse(ln(lines, h), cfg) else {
+fn todo_set(lines: &mut Lines, pos: &mut OrgPos, h: c_int, cfg: &OrgTodoConfig, keyword: Option<&[u8]>, now: Option<&Now>, msg: &mut Option<Vec<u8>>) -> bool {
+    let Some(mut hd) = heading_parse(ln(lines, h), Some(cfg)) else {
         return false;
     };
     let old_tc = heading_title_col(&hd);
     let old = hd.keyword.take();
-    let was_done = is_done(cfg, old.as_deref());
-    let now_done = is_done(cfg, keyword);
+    let was_done = is_done(Some(cfg), old.as_deref());
+    let now_done = is_done(Some(cfg), keyword);
     hd.keyword = keyword.map(|k| k.to_vec());
     'store: {
-        if now_done && !was_done && !now.is_null() {
+        if let Some(now) = now.filter(|_| now_done && !was_done) {
             if let Some(repeated) = apply_repeaters(lines, h, now) {
                 // A repeating entry goes back to its previous state
-                hd.keyword = Some(old.clone().unwrap_or_else(|| cstr(first_todo(cfg)).unwrap_or_default().to_vec()));
+                hd.keyword = Some(old.clone().unwrap_or_else(|| first_todo(cfg).to_vec()));
                 set_msg(msg, &[&b"Entry repeats: "[..], &repeated].concat());
-            } else if (*cfg).log_done != 0 {
+            } else if cfg.log_done {
                 let t = ts_format(&ts_now(now));
                 heading_store(lines, Some(&mut *pos), h, old_tc, &hd);
                 set_planning(lines, pos, h, b"CLOSED", Some(&t));
@@ -1336,54 +1085,51 @@ unsafe fn todo_set(lines: *mut GPtrArray, pos: &mut OrgPos, h: c_int, cfg: *cons
         heading_store(lines, Some(&mut *pos), h, old_tc, &hd);
     }
     log_state_change(lines, pos, h, cfg, old.as_deref(), keyword, now);
-    org_lines_edit(lines, |l| org_update_statistics(l, cfg.as_ref()));
+    org_update_statistics(lines, Some(cfg));
     true
 }
 
-/// # Safety
-/// `lines` is a lines array, `pos` a position, `cfg` a configuration,
-/// `keyword` NULL or a C string, `now` NULL or a GDateTime, `msg` NULL or
-/// writable.
-pub unsafe extern "C" fn org_todo_set(lines: *mut GPtrArray, pos: *mut OrgPos, h: c_int, cfg: *const OrgTodoConfig, keyword: *const c_char, now: *mut GDateTime, msg: *mut *mut c_char) -> Gboolean {
-    todo_set(lines, &mut *pos, h, cfg, cstr(keyword), now, msg) as Gboolean
+/// Set the TODO keyword of heading h (None: none); now: when to log or
+/// close (None: no logging)
+pub fn org_todo_set(lines: &mut Lines, pos: &mut OrgPos, h: c_int, cfg: &OrgTodoConfig, keyword: Option<&[u8]>, now: Option<&Now>, msg: &mut Option<Vec<u8>>) -> bool {
+    todo_set(lines, pos, h, cfg, keyword, now, msg)
 }
 
-/// # Safety
-/// As org_todo_set().
-pub unsafe extern "C" fn org_todo_cycle(lines: *mut GPtrArray, pos: *mut OrgPos, h: c_int, cfg: *const OrgTodoConfig, dir: c_int, now: *mut GDateTime, msg: *mut *mut c_char) -> Gboolean {
-    let Some(hd) = heading_parse(ln(lines, h), cfg) else {
-        return 0;
+/// The next (dir > 0) or previous TODO keyword on heading h, as
+/// org_todo_set()
+pub fn org_todo_cycle(lines: &mut Lines, pos: &mut OrgPos, h: c_int, cfg: &OrgTodoConfig, dir: c_int, now: Option<&Now>, msg: &mut Option<Vec<u8>>) -> bool {
+    let Some(hd) = heading_parse(ln(lines, h), Some(cfg)) else {
+        return false;
     };
-    let seqs = sequences(cfg);
-    let next = match cfg_find(cfg, hd.keyword.as_deref()) {
+    let seqs = &cfg.sequences;
+    let next = match cfg_find(Some(cfg), hd.keyword.as_deref()) {
         None => {
             let seq = &seqs[0];
-            Some(if dir > 0 { seq[0] } else { seq[seq.len() - 1] })
+            Some(if dir > 0 { &seq[0] } else { &seq[seq.len() - 1] })
         }
         Some((s, k)) => {
             let nk = k as isize + if dir > 0 { 1 } else { -1 };
-            usize::try_from(nk).ok().and_then(|nk| seqs[s].get(nk).copied())
+            usize::try_from(nk).ok().and_then(|nk| seqs[s].get(nk))
         }
     };
-    todo_set(lines, &mut *pos, h, cfg, next.and_then(|n| cstr(n)), now, msg) as Gboolean
+    let next = next.cloned();
+    todo_set(lines, pos, h, cfg, next.as_deref(), now, msg)
 }
 
-/// # Safety
-/// `lines` is a lines array, `pos` a position, `cfg` NULL or a
-/// configuration.
-pub unsafe extern "C" fn org_priority(lines: *mut GPtrArray, pos: *mut OrgPos, h: c_int, cfg: *const OrgTodoConfig, dir: c_int, set: c_char) -> Gboolean {
+/// Raise (dir > 0) or lower the priority of heading h, or set it (set: a
+/// letter, ' ' for none, 0 to step)
+pub fn org_priority(lines: &mut Lines, pos: &mut OrgPos, h: c_int, cfg: Option<&OrgTodoConfig>, dir: c_int, set: u8) -> bool {
     let Some(mut hd) = heading_parse(ln(lines, h), cfg) else {
-        return 0;
+        return false;
     };
     let old_tc = heading_title_col(&hd);
-    let set = set as i8;
     let p = hd.priority;
-    let a = b'A' as i8;
-    let c = b'C' as i8;
-    hd.priority = if set == b' ' as i8 {
+    let a = b'A';
+    let c = b'C';
+    hd.priority = if set == b' ' {
         0
     } else if set != 0 {
-        (set as u8).to_ascii_uppercase() as i8
+        set.to_ascii_uppercase()
     } else if dir > 0 {
         if p == 0 {
             a
@@ -1400,25 +1146,22 @@ pub unsafe extern "C" fn org_priority(lines: *mut GPtrArray, pos: *mut OrgPos, h
         p + 1
     };
     heading_store(lines, Some(&mut *pos), h, old_tc, &hd);
-    1
+    true
 }
 
-/// # Safety
-/// `lines` is a lines array, `cfg` NULL or a configuration.
-pub unsafe extern "C" fn org_get_tags(lines: *mut GPtrArray, h: c_int, cfg: *const OrgTodoConfig) -> *mut c_char {
-    heading_parse(ln(lines, h), cfg).map_or(null_mut(), |hd| opt_strdup(&hd.tags))
+/// The tags of heading h (":a:b:"), None if none
+pub fn org_get_tags(lines: &[Vec<u8>], h: c_int, cfg: Option<&OrgTodoConfig>) -> Option<Vec<u8>> {
+    heading_parse(ln(lines, h), cfg)?.tags
 }
 
-/// # Safety
-/// `lines` is a lines array, `pos` a position, `cfg` NULL or a
-/// configuration, `tags` NULL or a C string.
-pub unsafe extern "C" fn org_set_tags(lines: *mut GPtrArray, pos: *mut OrgPos, h: c_int, cfg: *const OrgTodoConfig, tags: *const c_char) -> Gboolean {
+/// Set the tags of heading h from words split at ':', ' ', ',' or tabs
+pub fn org_set_tags(lines: &mut Lines, pos: &mut OrgPos, h: c_int, cfg: Option<&OrgTodoConfig>, tags: &[u8]) -> bool {
     let Some(mut hd) = heading_parse(ln(lines, h), cfg) else {
-        return 0;
+        return false;
     };
     let old_tc = heading_title_col(&hd);
     let mut t = Vec::new();
-    for part in split_set(cstr(tags).unwrap_or_default(), b": ,\t").filter(|p| !p.is_empty()) {
+    for part in split_set(tags, b": ,\t").filter(|p| !p.is_empty()) {
         t.push(b':');
         t.extend_from_slice(part);
     }
@@ -1427,7 +1170,7 @@ pub unsafe extern "C" fn org_set_tags(lines: *mut GPtrArray, pos: *mut OrgPos, h
     }
     hd.tags = (!t.is_empty()).then_some(t);
     heading_store(lines, Some(&mut *pos), h, old_tc, &hd);
-    1
+    true
 }
 
 fn add_tag_words(set: &mut BTreeSet<Vec<u8>>, text: &[u8]) {
@@ -1440,9 +1183,8 @@ fn add_tag_words(set: &mut BTreeSet<Vec<u8>>, text: &[u8]) {
     }
 }
 
-/// # Safety
-/// `lines` is a lines array, `cfg` NULL or a configuration.
-pub unsafe extern "C" fn org_collect_tags(lines: *mut GPtrArray, cfg: *const OrgTodoConfig) -> *mut GPtrArray {
+/// Every tag of the document (#+TAGS and headings), sorted
+pub fn org_collect_tags(lines: &[Vec<u8>], cfg: Option<&OrgTodoConfig>) -> Vec<Vec<u8>> {
     let mut set = BTreeSet::new();
     for i in 0..n_lines(lines) {
         let l = ln(lines, i);
@@ -1454,11 +1196,7 @@ pub unsafe extern "C" fn org_collect_tags(lines: *mut GPtrArray, cfg: *const Org
             add_tag_words(&mut set, &tags);
         }
     }
-    let out = glib::g_ptr_array_new_with_free_func(Some(glib::g_free));
-    for t in set {
-        glib::g_ptr_array_add(out, glib::strdup(&t).cast());
-    }
-    out
+    set.into_iter().collect()
 }
 
 // --- Clock ---
@@ -1474,27 +1212,25 @@ fn open_clock(line: &[u8]) -> Option<Vec<u8>> {
     is_blank(&p[e + 1..]).then(|| p[..=e].to_vec())
 }
 
-fn clock_running(lines: *mut GPtrArray) -> c_int {
+fn clock_running(lines: &[Vec<u8>]) -> c_int {
     (0..n_lines(lines)).find(|&i| open_clock(ln(lines, i)).is_some()).unwrap_or(-1)
 }
 
-/// # Safety
-/// `lines` is a lines array.
-pub unsafe extern "C" fn org_clock_running(lines: *mut GPtrArray) -> c_int {
+/// The line of the running clock, -1 if none
+pub fn org_clock_running(lines: &[Vec<u8>]) -> c_int {
     clock_running(lines)
 }
 
-/// # Safety
-/// `lines` is a lines array, `now` a GDateTime, `msg` NULL or writable.
-pub unsafe extern "C" fn org_clock_out(lines: *mut GPtrArray, _pos: *mut OrgPos, now: *mut GDateTime, msg: *mut *mut c_char) -> Gboolean {
+/// Stop the running clock at now
+pub fn org_clock_out(lines: &mut Lines, _pos: &mut OrgPos, now: &Now, msg: &mut Option<Vec<u8>>) -> bool {
     let r = clock_running(lines);
     let Some(start_text) = (r >= 0).then(|| open_clock(ln(lines, r))).flatten() else {
         set_msg(msg, b"No running clock");
-        return 0;
+        return false;
     };
     let Some(start) = ts_parse(&start_text).filter(|s| s.has_time != 0) else {
         set_msg(msg, b"Invalid clock line");
-        return 0;
+        return false;
     };
     let end = ts_now(now);
     let minutes = org_timestamp_minutes_between(&start, &end).max(0);
@@ -1504,14 +1240,13 @@ pub unsafe extern "C" fn org_clock_out(lines: *mut GPtrArray, _pos: *mut OrgPos,
     let text = [&l[..indent_bytes(l)], b"CLOCK: ", &start_text, b"--", &end_text, format!(" => {hours:2}:{mins:02}").as_bytes()].concat();
     set_line(lines, r, &text);
     set_msg(msg, &[&b"Clock stopped at "[..], &end_text, format!(" after {hours}:{mins:02}").as_bytes()].concat());
-    1
+    true
 }
 
-/// # Safety
-/// As org_clock_out(); `pos` a position.
-pub unsafe extern "C" fn org_clock_in(lines: *mut GPtrArray, pos: *mut OrgPos, h: c_int, now: *mut GDateTime, msg: *mut *mut c_char) -> Gboolean {
+/// Start a clock on heading h at now (the running one stopped first)
+pub fn org_clock_in(lines: &mut Lines, pos: &mut OrgPos, h: c_int, now: &Now, msg: &mut Option<Vec<u8>>) -> bool {
     if heading_level(ln(lines, h)) == 0 {
-        return 0;
+        return false;
     }
     if clock_running(lines) >= 0 {
         org_clock_out(lines, pos, now, msg);
@@ -1530,17 +1265,15 @@ pub unsafe extern "C" fn org_clock_in(lines: *mut GPtrArray, pos: *mut OrgPos, h
         insert_line(lines, at, b":LOGBOOK:");
         3
     };
-    let pos = &mut *pos;
     if pos.line >= at {
         pos.line += added;
     }
-    let previous = if msg.is_null() { None } else { cstr(*msg) };
-    let m = match previous {
+    let m = match msg.as_deref() {
         Some(p) => [p, b"; clock started at ", &t].concat(),
         None => [&b"Clock started at "[..], &t].concat(),
     };
     set_msg(msg, &m);
-    1
+    true
 }
 
 // --- Links ---
@@ -1572,30 +1305,25 @@ fn link_at(line: &[u8], col: c_int) -> Option<Vec<u8>> {
     None
 }
 
-/// # Safety
-/// `line` is NULL or a C string.
-pub unsafe extern "C" fn org_link_at(line: *const c_char, col: c_int) -> *mut c_char {
-    cstr(line).and_then(|l| link_at(l, col)).map_or(null_mut(), |t| glib::strdup(&t))
+/// The target of the link at byte col of line, None if none
+pub fn org_link_at(line: &[u8], col: c_int) -> Option<Vec<u8>> {
+    link_at(line, col)
 }
 
-/// # Safety
-/// `target` and `desc` are NULL or C strings.
-pub unsafe extern "C" fn org_link_format(target: *const c_char, desc: *const c_char) -> *mut c_char {
-    let t = cstr(target).unwrap_or(b"(null)");
-    let out = match cstr(desc) {
-        Some(d) if !d.is_empty() && cstr(desc) != cstr(target) => [&b"[["[..], t, b"][", d, b"]]"].concat(),
-        _ => [&b"[["[..], t, b"]]"].concat(),
-    };
-    glib::strdup(&out)
+/// "[[target][desc]]", or "[[target]]" without a description (or the same)
+pub fn org_link_format(target: &[u8], desc: Option<&[u8]>) -> Vec<u8> {
+    match desc {
+        Some(d) if !d.is_empty() && d != target => [&b"[["[..], target, b"][", d, b"]]"].concat(),
+        _ => [&b"[["[..], target, b"]]"].concat(),
+    }
 }
 
-/// # Safety
-/// `lines` is a lines array, `cfg` NULL or a configuration, `target` NULL
-/// or a C string.
-pub unsafe extern "C" fn org_link_find_internal(lines: *mut GPtrArray, cfg: *const OrgTodoConfig, target: *const c_char) -> c_int {
-    let Some(target) = cstr(target).filter(|t| !t.is_empty()) else {
+/// The line an internal link target leads to ("*Title", "#custom-id",
+/// "<<target>>" or #+NAME), -1 if none
+pub fn org_link_find_internal(lines: &[Vec<u8>], cfg: Option<&OrgTodoConfig>, target: &[u8]) -> c_int {
+    if target.is_empty() {
         return -1;
-    };
+    }
     if target[0] == b'*' {
         return heading_find_title(lines, cfg, Some(&target[1..]));
     }
@@ -1623,9 +1351,9 @@ pub unsafe extern "C" fn org_link_find_internal(lines: *mut GPtrArray, cfg: *con
 
 // --- Templates ---
 
-/// # Safety
-/// `lines` is a lines array, `pos` a position.
-pub unsafe extern "C" fn org_expand_template(lines: *mut GPtrArray, pos: *mut OrgPos) -> Gboolean {
+/// Expand "<s" (and the other block templates) before the cursor at the end
+/// of the line
+pub fn org_expand_template(lines: &mut Lines, pos: &mut OrgPos) -> bool {
     const TEMPLATES: [(u8, &[u8]); 10] = [
         (b's', b"src"),
         (b'e', b"example"),
@@ -1638,19 +1366,18 @@ pub unsafe extern "C" fn org_expand_template(lines: *mut GPtrArray, pos: *mut Or
         (b'h', b"export html"),
         (b'a', b"export ascii"),
     ];
-    let pos = &mut *pos;
     let l = ln(lines, pos.line).to_vec();
     if pos.col != width(&l) {
-        return 0;
+        return false;
     }
     let b = indent_bytes(&l);
     let p = &l[b..];
     let at = |i: usize| p.get(i).copied().unwrap_or(0);
     if at(0) != b'<' || !at(1).is_ascii_alphabetic() || (at(2) != 0 && at(2) != b' ') {
-        return 0;
+        return false;
     }
     let Some(&(_, block)) = TEMPLATES.iter().rev().find(|t| t.0 == at(1)) else {
-        return 0;
+        return false;
     };
     let args = glib::strip(if at(2) != 0 { &p[3..] } else { b"" });
     let indent = &l[..b];
@@ -1672,7 +1399,7 @@ pub unsafe extern "C" fn org_expand_template(lines: *mut GPtrArray, pos: *mut Or
         pos.line += 1;
         pos.col = width(indent);
     }
-    1
+    true
 }
 
 #[cfg(test)]
