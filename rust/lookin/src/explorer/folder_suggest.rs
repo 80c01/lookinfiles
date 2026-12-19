@@ -10,7 +10,7 @@ use crate::core::folder_complete;
 use crate::explorer::nav_history::nav_history_recent;
 use crate::glib as g;
 use crate::search::fuzzy_match::fuzzy_match_score;
-use crate::widgets::path_suggest::{path_suggest_attach_to, path_suggest_open, path_suggest_set_extra_fn};
+use crate::widgets::path_suggest;
 use std::rc::Rc;
 
 use crate::widgets::path_suggest::{PATH_SUGGEST_FOLDERS, PATH_SUGGEST_MAX};
@@ -73,11 +73,11 @@ fn add_recent(app: *mut AppData, text: &[u8], is_path: bool) -> Vec<Vec<u8>> {
 /// Folder suggestions under `entry` (a GtkEntry); `app` the application,
 /// alive as long as it
 pub fn folder_suggest_attach(entry: &gtk4::Widget, app: *mut AppData) {
-    path_suggest_attach_to(entry, PATH_SUGGEST_FOLDERS);
-    path_suggest_set_extra_fn(entry, Rc::new(move |text, is_path| add_recent(app, text, is_path)));
+    path_suggest::attach(entry, PATH_SUGGEST_FOLDERS);
+    path_suggest::set_extra(entry, Some(Rc::new(move |text, is_path| add_recent(app, text, is_path))));
 }
 
 /// The suggestions of entry are on screen
 pub fn folder_suggest_is_open(entry: &gtk4::Widget) -> bool {
-    path_suggest_open(entry)
+    path_suggest::is_open(entry)
 }

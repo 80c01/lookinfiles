@@ -419,11 +419,14 @@ fn on_bind(s: &Suggest, item: &gtk4::ListItem) {
     }
 }
 
-/// Suggestions under entry (a GtkEditable widget): PATH_SUGGEST_FOLDERS or
-/// PATH_SUGGEST_PROGRAMS
+/// Suggestions under entry, a GtkEditable widget (any other: nothing):
+/// PATH_SUGGEST_FOLDERS or PATH_SUGGEST_PROGRAMS
 pub fn attach(entry: &impl IsA<gtk4::Widget>, kind: c_int) {
     adopt();
     let entry_w = entry.upcast_ref::<gtk4::Widget>();
+    if !entry_w.is::<gtk4::Editable>() {
+        return;
+    }
     let shown = gtk4::StringList::new(&[]);
     let selection = gtk4::SingleSelection::new(Some(shown.clone()));
     selection.set_autoselect(false);
@@ -594,19 +597,3 @@ pub unsafe extern "C" fn path_suggest_is_open(entry: *mut GtkWidget) -> c_int {
     (!entry.is_null() && is_open(&*gtk_glue::borrow_c(entry))) as c_int
 }
 
-/// attach() on an editable widget (any other: nothing)
-pub fn path_suggest_attach_to(entry: &gtk4::Widget, kind: c_int) {
-    if entry.is::<gtk4::Editable>() {
-        attach(entry, kind);
-    }
-}
-
-/// The extra suggestions of an entry attached, from a closure
-pub fn path_suggest_set_extra_fn(entry: &gtk4::Widget, extra: ExtraFn) {
-    set_extra(entry, Some(extra));
-}
-
-/// The suggestions of entry are on screen
-pub fn path_suggest_open(entry: &gtk4::Widget) -> bool {
-    is_open(entry)
-}
