@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	15647	27048	5193	0	0	245
+# total	15643	27043	5192	0	0	245
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -51,7 +51,7 @@ rust/lookin/src/code/code_diag.rs	25	77	18	0	0	0
 rust/lookin/src/code/code_edits.rs	12	36	9	0	0	0
 rust/lookin/src/code/code_goto.rs	7	28	4	0	0	0
 rust/lookin/src/code/code_help.rs	48	132	31	0	0	1
-rust/lookin/src/code/code_highlight.rs	26	72	16	0	0	1
+rust/lookin/src/code/code_highlight.rs	26	71	16	0	0	1
 rust/lookin/src/code/code_index.rs	34	124	12	0	0	0
 rust/lookin/src/code/code_intel.rs	87	313	57	0	0	1
 rust/lookin/src/code/code_kind_drop.rs	12	28	11	0	0	1
@@ -74,7 +74,6 @@ rust/lookin/src/code/lsp_client.rs	38	204	28	0	0	0
 rust/lookin/src/code/lsp_config.rs	6	35	4	0	0	0
 rust/lookin/src/code/lsp_edit.rs	4	16	2	0	0	0
 rust/lookin/src/code/lsp_fold.rs	2	4	2	0	0	0
-rust/lookin/src/code/lsp_highlight.rs	1	2	1	0	0	0
 rust/lookin/src/code/lsp_protocol.rs	32	90	27	0	0	0
 rust/lookin/src/code/lsp_protocol_parse.rs	36	85	28	0	0	0
 rust/lookin/src/code/lsp_selection.rs	2	4	2	0	0	0
@@ -436,7 +435,6 @@ rust/lookin/tests/unit/code/lsp_client.rs	24	46	11	0	0	0
 rust/lookin/tests/unit/code/lsp_config.rs	3	1	0	0	0	0
 rust/lookin/tests/unit/code/lsp_edit.rs	6	10	1	0	0	0
 rust/lookin/tests/unit/code/lsp_fold.rs	4	2	0	0	0	0
-rust/lookin/tests/unit/code/lsp_highlight.rs	3	2	0	0	0	0
 rust/lookin/tests/unit/code/lsp_protocol.rs	19	7	0	0	0	0
 rust/lookin/tests/unit/code/lsp_selection.rs	4	2	0	0	0	0
 rust/lookin/tests/unit/code/selection_ranges.rs	2	0	0	0	0	0

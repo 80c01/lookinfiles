@@ -1,41 +1,38 @@
 //! textDocument/documentHighlight: the places of the symbol at the cursor
 //! in its file (code/lsp_highlight.rs)
+#![forbid(unsafe_code)]
 
 use crate::formats::json_view::{self as jv, JsonValue};
-use crate::glib::{self, GArray};
-use std::ffi::c_int;
-use std::ptr::null_mut;
 
-// LspHighlightKind
-const KIND_TEXT: c_int = 1;
-const KIND_READ: c_int = 2;
-const KIND_WRITE: c_int = 3;
+/// LspHighlightKind
+pub const LSP_HIGHLIGHT_TEXT: i32 = 1;
+pub const LSP_HIGHLIGHT_READ: i32 = 2;
+pub const LSP_HIGHLIGHT_WRITE: i32 = 3;
 
-/// LspHighlight
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct LspHighlight {
-    line: c_int,
-    column: c_int,
-    end_line: c_int,
-    end_column: c_int,
-    kind: c_int,
+/// One place of the symbol (server columns)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LspHighlight {
+    pub line: i32,
+    pub column: i32,
+    pub end_line: i32,
+    pub end_column: i32,
+    pub kind: i32,
 }
 
 /// A whole number >= 0 member of v, or -1
-fn whole(v: Option<&JsonValue>, key: &[u8]) -> c_int {
+fn whole(v: Option<&JsonValue>, key: &[u8]) -> i32 {
     v.map_or(-1, |v| v.whole_member(key))
 }
 
-/// # Safety
-/// `result` is NULL or a JsonValue.
-pub unsafe extern "C" fn lsp_highlight_parse(result: *const JsonValue) -> *mut GArray {
-    let Some(result) = result.as_ref() else { return null_mut() };
+/// The places of a documentHighlight result (null: none); None when the
+/// result is neither null nor an array
+pub fn lsp_highlight_parse(result: Option<&JsonValue>) -> Option<Vec<LspHighlight>> {
+    let result = result?;
     match result.kind() {
         // null: none
-        jv::KEYWORD => return glib::array_from::<LspHighlight>(&[]),
+        jv::KEYWORD => return Some(Vec::new()),
         jv::ARRAY => {}
-        _ => return null_mut(),
+        _ => return None,
     }
     let mut out = Vec::new();
     for i in 0..result.len() {
@@ -47,7 +44,7 @@ pub unsafe extern "C" fn lsp_highlight_parse(result: *const JsonValue) -> *mut G
             column: whole(start, b"character"),
             end_line: whole(end, b"line"),
             end_column: whole(end, b"character"),
-            kind: KIND_TEXT,
+            kind: LSP_HIGHLIGHT_TEXT,
         };
         if h.line < 0 || h.column < 0 || h.end_line < 0 || h.end_column < 0 {
             continue;
@@ -56,10 +53,10 @@ pub unsafe extern "C" fn lsp_highlight_parse(result: *const JsonValue) -> *mut G
             continue;
         }
         let kind = whole(item, b"kind");
-        if kind == KIND_READ || kind == KIND_WRITE {
+        if kind == LSP_HIGHLIGHT_READ || kind == LSP_HIGHLIGHT_WRITE {
             h.kind = kind;
         }
         out.push(h);
     }
-    glib::array_from(&out)
+    Some(out)
 }

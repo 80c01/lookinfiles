@@ -2,10 +2,8 @@
 //! default kind, ranges without an end left out).
 
 use crate::support::Suite;
-use lookin::code::lsp_highlight::lsp_highlight_parse;
+use lookin::code::lsp_highlight::{lsp_highlight_parse, LSP_HIGHLIGHT_READ, LSP_HIGHLIGHT_TEXT, LSP_HIGHLIGHT_WRITE};
 use lookin::formats::json_view::JsonValue;
-use lookin::glib::{array_items, g_array_unref};
-use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "lsp_highlight",
@@ -14,29 +12,8 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// LspHighlightKind (code/lsp_highlight.rs)
-const LSP_HIGHLIGHT_TEXT: c_int = 1;
-const LSP_HIGHLIGHT_READ: c_int = 2;
-const LSP_HIGHLIGHT_WRITE: c_int = 3;
-
-/// LspHighlight (code/lsp_highlight.rs)
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct LspHighlight {
-    line: c_int,
-    column: c_int,
-    end_line: c_int,
-    end_column: c_int,
-    kind: c_int,
-}
-
-fn parse(json: &str) -> *mut JsonValue {
-    Box::into_raw(JsonValue::parse(json.as_bytes()).expect("JSON"))
-}
-
-fn free(v: *mut JsonValue) {
-    // SAFETY: a value of parse(), not used afterwards
-    drop(unsafe { Box::from_raw(v) });
+fn parse(json: &str) -> Box<JsonValue> {
+    JsonValue::parse(json.as_bytes()).expect("JSON")
 }
 
 fn parse_case() {
@@ -47,40 +24,25 @@ fn parse_case() {
         "{\"range\":{\"start\":{\"line\":7}}},",
         "{\"range\":{\"start\":{\"line\":8,\"character\":0},\"end\":{\"line\":9,\"character\":2}},\"kind\":2}]"
     ));
-    // SAFETY: a parsed value; the array holds LspHighlight
-    unsafe {
-        let r = lsp_highlight_parse(v);
-        assert!(!r.is_null());
-        let items: &[LspHighlight] = array_items(r);
-        assert_eq!(items.len(), 3);
-        let a = &items[0];
-        assert_eq!(a.line, 2);
-        assert_eq!(a.column, 4);
-        assert_eq!(a.end_line, 2);
-        assert_eq!(a.end_column, 7);
-        assert_eq!(a.kind, LSP_HIGHLIGHT_WRITE);
-        let b = &items[1];
-        assert_eq!(b.kind, LSP_HIGHLIGHT_TEXT); // the default
-        let c = &items[2];
-        assert_eq!(c.end_line, 9);
-        assert_eq!(c.kind, LSP_HIGHLIGHT_READ);
-        g_array_unref(r);
-    }
-    free(v);
+    let items = lsp_highlight_parse(Some(&v)).expect("places");
+    assert_eq!(items.len(), 3);
+    let a = &items[0];
+    assert_eq!(a.line, 2);
+    assert_eq!(a.column, 4);
+    assert_eq!(a.end_line, 2);
+    assert_eq!(a.end_column, 7);
+    assert_eq!(a.kind, LSP_HIGHLIGHT_WRITE);
+    let b = &items[1];
+    assert_eq!(b.kind, LSP_HIGHLIGHT_TEXT); // the default
+    let c = &items[2];
+    assert_eq!(c.end_line, 9);
+    assert_eq!(c.kind, LSP_HIGHLIGHT_READ);
 }
 
 fn null() {
-    // SAFETY: parsed values or NULL
-    unsafe {
-        let v = parse("null");
-        let r = lsp_highlight_parse(v);
-        assert!(!r.is_null());
-        assert_eq!((*r).len, 0);
-        g_array_unref(r);
-        free(v);
-        let v = parse("{\"a\":1}");
-        assert!(lsp_highlight_parse(v).is_null());
-        free(v);
-        assert!(lsp_highlight_parse(std::ptr::null()).is_null());
-    }
+    let v = parse("null");
+    assert_eq!(lsp_highlight_parse(Some(&v)).expect("empty").len(), 0);
+    let v = parse("{\"a\":1}");
+    assert!(lsp_highlight_parse(Some(&v)).is_none());
+    assert!(lsp_highlight_parse(None).is_none());
 }

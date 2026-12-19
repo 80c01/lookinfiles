@@ -31,16 +31,6 @@ const HIGHLIGHT_MAX_CHARS: c_int = 2 * 1024 * 1024;
 const HIGHLIGHT_TAG: &CStr = c"code-occurrence";
 const PROVIDER: &CStr = c"documentHighlightProvider";
 
-/// LspHighlight (lsp_highlight.rs)
-#[repr(C)]
-struct LspHighlight {
-    line: c_int,
-    column: c_int,
-    end_line: c_int,
-    end_column: c_int,
-    kind: c_int,
-}
-
 struct Highlight {
     app: *mut AppData,
     tab: *mut EditorTab,
@@ -161,15 +151,13 @@ unsafe extern "C" fn on_server_highlights(app: *mut AppData, tab: *mut EditorTab
     }
     let h = &mut *h;
     h.request = 0;
-    let places = lsp_highlight_parse(result.cast());
-    if places.is_null() {
+    let Some(places) = lsp_highlight_parse(result.as_ref()) else {
         highlight_words(h, l.word); // the server failed: whole words
         return;
-    }
+    };
     let buf = (*tab).buffer;
     ensure_tag(buf);
-    let items = std::slice::from_raw_parts((*places).data as *const LspHighlight, (*places).len as usize);
-    for p in items {
+    for p in &places {
         let mut s: gtk::GtkTextIter = std::mem::zeroed();
         let mut e: gtk::GtkTextIter = std::mem::zeroed();
         if !iter_at(buf, &mut s, p.line, code_intel_byte_index(app, (*tab).path, p.line, p.column, utf8))
@@ -181,7 +169,6 @@ unsafe extern "C" fn on_server_highlights(app: *mut AppData, tab: *mut EditorTab
         gtk::gtk_text_buffer_apply_tag_by_name(buf, HIGHLIGHT_TAG.as_ptr(), &s, &e);
         h.shown = true;
     }
-    gffi::g_array_unref(places.cast());
 }
 
 unsafe extern "C" fn highlight_params(app: *mut AppData, _tab: *mut EditorTab, path: *const c_char, utf8: Gboolean,
