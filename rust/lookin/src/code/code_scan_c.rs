@@ -3,9 +3,11 @@
 //! literals, preprocessor lines, braces and statements, without a real
 //! parser. Only the first branch of #if / #else is read.
 
+#![forbid(unsafe_code)]
+
 use super::code_symbol::{code_text_has_word, CodeSymbol};
-use crate::glib::{self, GPtrArray};
-use std::ffi::{c_char, c_int, CStr};
+use std::cell::RefCell;
+use std::ffi::c_int;
 
 // CodeLang
 const LANG_C: c_int = 1;
@@ -43,7 +45,7 @@ struct CScan<'a> {
     text: &'a [u8],
     lang: c_int,
     only: Option<&'a [u8]>,
-    out: *mut GPtrArray,
+    out: RefCell<&'a mut Vec<CodeSymbol>>,
     lines: Vec<usize>, // byte offset of each line start
     blocks: Vec<Blk>,
     acc: Vec<u8>,      // current statement, comments and literals blanked
@@ -129,11 +131,8 @@ impl CScan<'_> {
         let line = self.line_of(off);
         let start = self.lines[line];
         let end = self.text[start..].iter().position(|&c| c == b'\n').map_or(self.text.len(), |p| start + p);
-        // SAFETY: the name and its line are in text; out is a GPtrArray
-        unsafe {
-            let sym = CodeSymbol::new(name, kind, decl, line as c_int, (off - start) as c_int, &self.text[start..end]);
-            glib::g_ptr_array_add(self.out, glib::box_into_ptr(sym));
-        }
+        let sym = CodeSymbol::new(name, kind, decl, line as c_int, (off - start) as c_int, &self.text[start..end]);
+        self.out.borrow_mut().push(sym);
     }
 
     /// A name found at acc index i (identifiers are copied contiguously)
@@ -1016,27 +1015,19 @@ fn statement_char(sc: &mut CScan, ctx: BlkKind, c: u8, i: usize) {
     }
 }
 
-/// Append the symbols of text to out (CodeSymbol*): all of them, or only
-/// those named only_name when it is not NULL
-///
-/// # Safety
-/// `text` NULL or len bytes; `only_name` NULL or a C string; `out` NULL or
-/// a GPtrArray of CodeSymbol.
-pub unsafe extern "C" fn code_scan_c(text: *const c_char, len: usize, lang: c_int, only_name: *const c_char, out: *mut GPtrArray) {
-    if text.is_null() || out.is_null() {
+/// Append the symbols of text to out: all of them, or only those named
+/// only_name
+pub fn code_scan_c(text: &[u8], lang: c_int, only_name: Option<&[u8]>, out: &mut Vec<CodeSymbol>) {
+    if only_name.is_some_and(|only| !code_text_has_word(text, only, lang)) {
         return;
     }
-    if !only_name.is_null() && !code_text_has_word(std::slice::from_raw_parts(text.cast(), len), glib::cstr(only_name).unwrap_or_default(), lang) {
-        return;
-    }
-    let text = std::slice::from_raw_parts(text.cast::<u8>(), len);
     let mut lines = vec![0];
     lines.extend(text.iter().enumerate().filter(|(_, &c)| c == b'\n').map(|(k, _)| k + 1));
     let mut sc = CScan {
         text,
         lang,
-        only: if only_name.is_null() { None } else { Some(CStr::from_ptr(only_name).to_bytes()) },
-        out,
+        only: only_name,
+        out: RefCell::new(out),
         lines,
         blocks: vec![Blk { kind: BlkKind::Top, is_typedef: false }],
         acc: Vec::new(),

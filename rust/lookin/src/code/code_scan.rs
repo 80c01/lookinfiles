@@ -433,8 +433,14 @@ pub unsafe extern "C" fn code_scan_text(text: *const c_char, len: usize, lang: c
         return out;
     }
     match lang {
-        LANG_C | LANG_CPP | LANG_JAVA | LANG_CSHARP => code_scan_c(text, len, lang, only_name, out),
-        LANG_OBJC => code_scan_c(text, len, LANG_C, only_name, out),
+        LANG_C | LANG_CPP | LANG_JAVA | LANG_CSHARP | LANG_OBJC => {
+            let mut found = Vec::new();
+            let lang = if lang == LANG_OBJC { LANG_C } else { lang };
+            code_scan_c(std::slice::from_raw_parts(text.cast(), len), lang, glib::cstr(only_name), &mut found);
+            for sym in found {
+                glib::g_ptr_array_add(out, glib::box_into_ptr(sym));
+            }
+        }
         LANG_LATEX => {
             glib::g_ptr_array_unref(out);
             return crate::code::code_scan_tex::code_scan_tex(text, len, only_name);
