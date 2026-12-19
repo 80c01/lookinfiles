@@ -9,12 +9,11 @@ use crate::core::file_types::file_extension;
 use crate::gettext::tr_static;
 use crate::media::image_utils::{pixbuf_from_bytes, texture_new_for_pixbuf};
 use crate::media::media_player::media_player_new;
-use crate::media::media_tags::{media_tags_free, media_tags_read_file, media_tags_technical_line, MediaTags};
+use crate::media::media_tags::{media_tags_read_file, media_tags_technical_line, MediaTags};
 use crate::search::search::search_forget_viewer_match;
 use crate::theme::icons::{file_type_image_new, file_type_image_set};
 use crate::theme::text_style::{apply_viewer_language, set_view_monospace, set_view_text_padding};
 use gtk4::ffi as gtk;
-use gtk4::gdk::ffi as gdkffi;
 use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as gl;
 use gtk4::glib::gobject_ffi as gobject;
@@ -458,91 +457,63 @@ unsafe fn render_audio_raw(app: *mut AppData, name: *const c_char, full: *const 
 
 // --- Tags, read in a worker thread ---
 
-struct AudioTagsTask {
-    app: *mut AppData,
-    path: *mut c_char,
-    tags: *mut MediaTags,
-    cover: *mut gdkffi::GdkTexture,
+/// Worker: the tags of path and their cover art
+fn audio_tags_read(path: &[u8]) -> (Option<MediaTags>, Option<gtk4::gdk::Texture>) {
+    let tags = media_tags_read_file(path);
+    let cover = tags.as_ref()
+                    .and_then(|t| t.cover.as_deref())
+                    .and_then(|c| pixbuf_from_bytes(c, 480))
+                    .map(|pix| texture_new_for_pixbuf(&pix));
+    (tags, cover)
 }
 
-unsafe extern "C" fn audio_tags_task_free(data: *mut c_void) {
-    let t = Box::from_raw(data as *mut AudioTagsTask);
-    gl::g_free(t.path.cast());
-    media_tags_free(t.tags);
-    if !t.cover.is_null() {
-        gobject::g_object_unref(t.cover.cast());
-    }
-}
-
-unsafe extern "C" fn audio_tags_thread(task: *mut gio::GTask, _source: *mut gobject::GObject, data: *mut c_void,
-                                       _cancellable: *mut gio::GCancellable) {
-    let t = &mut *(data as *mut AudioTagsTask);
-    t.tags = media_tags_read_file(t.path);
-    if !t.tags.is_null() && !(*t.tags).cover.is_null() {
-        let mut len: usize = 0;
-        let bytes = gl::g_bytes_get_data((*t.tags).cover.cast(), &mut len);
-        let data = if bytes.is_null() { &[][..] } else { std::slice::from_raw_parts(bytes as *const u8, len) };
-        if let Some(pix) = pixbuf_from_bytes(data, 480) {
-            t.cover = gtk4::glib::translate::IntoGlibPtr::into_glib_ptr(texture_new_for_pixbuf(&pix));
-        }
-    }
-    gio::g_task_return_boolean(task, TRUE);
-}
-
-unsafe extern "C" fn on_audio_tags_ready(_source: *mut gobject::GObject, res: *mut gio::GAsyncResult,
-                                         _user_data: *mut c_void) {
-    let task = res as *mut gio::GTask;
-    let t = &*(gio::g_task_get_task_data(task) as *const AudioTagsTask);
-    let Some(a) = audio_of(t.app) else { return };
-    if gio::g_cancellable_is_cancelled(gio::g_task_get_cancellable(task)) != FALSE ||
-       gl::g_strcmp0(a.current_path, t.path) != 0
-    {
+unsafe fn on_audio_tags_ready(app: *mut AppData, path: &[u8], cancellable: &gtk4::gio::Cancellable,
+                              tg: Option<MediaTags>, cover: Option<gtk4::gdk::Texture>) {
+    use gtk4::prelude::*;
+    let Some(a) = audio_of(app) else { return };
+    if cancellable.is_cancelled() || crate::glib::cstr(a.current_path) != Some(path) {
         return;
     }
-    let tags = t.tags;
-    if tags.is_null() {
-        return;
-    }
-    let tg = &*tags;
-    if !tg.title.is_null() {
+    let Some(tg) = tg else { return };
+    if let Some(t) = &tg.title {
         let mut title: Vec<u8> = Vec::new();
-        if !tg.artist.is_null() {
-            title.extend_from_slice(bytes_of(tg.artist));
+        if let Some(artist) = &tg.artist {
+            title.extend_from_slice(artist);
             title.extend_from_slice(" — ".as_bytes());
         }
-        title.extend_from_slice(bytes_of(tg.title));
+        title.extend_from_slice(t);
         set_label(a.title, &title);
     }
-    let mut line: Vec<u8> = bytes_of(tg.album).to_vec();
-    if !tg.year.is_null() {
+    let mut line: Vec<u8> = tg.album.clone().unwrap_or_default();
+    if let Some(year) = &tg.year {
         if !line.is_empty() {
             line.extend_from_slice(" · ".as_bytes());
         }
-        let year = bytes_of(tg.year);
         line.extend_from_slice(&year[..year.len().min(4)]);
     }
-    if !tg.track.is_null() {
+    if let Some(track) = &tg.track {
         if !line.is_empty() {
             line.extend_from_slice(" · ".as_bytes());
         }
-        append_s(&mut line, tr_static("Track %s"), tg.track);
+        let track = crate::glib::cstring(track);
+        append_s(&mut line, tr_static("Track %s"), track.as_ptr());
     }
-    if !tg.genre.is_null() {
+    if let Some(genre) = &tg.genre {
         if !line.is_empty() {
             line.extend_from_slice(" · ".as_bytes());
         }
-        line.extend_from_slice(bytes_of(tg.genre));
+        line.extend_from_slice(genre);
     }
     set_label(a.tag_line, &line);
     gtk::gtk_widget_set_visible(a.tag_line, (!line.is_empty()) as gl::gboolean);
-    if !t.cover.is_null() {
-        gtk::gtk_image_set_from_paintable(a.cover.cast(), t.cover.cast());
+    if let Some(cover) = &cover {
+        gtk::gtk_image_set_from_paintable(a.cover.cast(), cover.upcast_ref::<gtk4::gdk::Paintable>().as_ptr());
         gtk::gtk_widget_set_visible(a.cover, TRUE);
         gtk::gtk_widget_set_visible(a.icon, FALSE);
     }
     gl::g_free(a.details.cast());
-    a.details = media_tags_technical_line(tags);
-    update_audio_metadata_label(t.app, a.stream);
+    a.details = crate::glib::strdup(&media_tags_technical_line(&tg));
+    update_audio_metadata_label(app, a.stream);
 }
 
 /// app->preview_cancellable cancelled and dropped
@@ -554,14 +525,24 @@ pub(crate) unsafe fn cancel_preview(app: *mut AppData) {
     }
 }
 
-unsafe fn read_audio_tags(app: *mut AppData, full: *const c_char) {
+/// A new app->preview_cancellable (the previous one cancelled)
+pub(crate) unsafe fn new_preview_cancellable(app: *mut AppData) -> gtk4::gio::Cancellable {
     cancel_preview(app);
-    (*app).preview_cancellable = gio::g_cancellable_new();
-    let t = Box::new(AudioTagsTask { app, path: gl::g_strdup(full), tags: null_mut(), cover: null_mut() });
-    let task = gio::g_task_new(null_mut(), (*app).preview_cancellable, Some(on_audio_tags_ready), null_mut());
-    gio::g_task_set_task_data(task, Box::into_raw(t).cast(), Some(audio_tags_task_free));
-    gio::g_task_run_in_thread(task, Some(audio_tags_thread));
-    gobject::g_object_unref(task.cast());
+    let cancellable = gtk4::gio::Cancellable::new();
+    (*app).preview_cancellable = gtk4::glib::translate::IntoGlibPtr::into_glib_ptr(cancellable.clone());
+    cancellable
+}
+
+unsafe fn read_audio_tags(app: *mut AppData, full: *const c_char) {
+    let cancellable = new_preview_cancellable(app);
+    let path = bytes_of(full).to_vec();
+    let worker_path = path.clone();
+    let work = gtk4::gio::spawn_blocking(move || audio_tags_read(&worker_path));
+    gtk4::glib::MainContext::default().spawn_local(async move {
+        if let Ok((tags, cover)) = work.await {
+            on_audio_tags_ready(app, &path, &cancellable, tags, cover);
+        }
+    });
 }
 
 /// Render audio preview (or raw info / hex dump in the raw view)

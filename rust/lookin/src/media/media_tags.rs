@@ -1,9 +1,9 @@
 //! Audio and video tags (media/media_tags.rs)
 
+#![forbid(unsafe_code)]
+
 use crate::glib;
-use std::ffi::{c_char, c_uint, c_void};
 use std::io::{Read, Seek, SeekFrom};
-use std::ptr::null_mut;
 
 /// Bytes read at the start of a file (ID3v2 tags with covers can be larger:
 /// their size is read from the header)
@@ -13,55 +13,30 @@ const MAX_MOOV: u64 = 16 * 1024 * 1024;
 /// Largest embedded picture kept
 const MAX_COVER: usize = 8 * 1024 * 1024;
 
-extern "C" {
-    fn g_base64_decode(text: *const c_char, out_len: *mut usize) -> *mut u8;
-    fn g_bytes_new(data: *const c_void, size: usize) -> *mut c_void;
-    fn g_bytes_unref(bytes: *mut c_void);
-}
-
-/// MediaTags (media_tags.rs)
-#[repr(C)]
+/// The tags of a file (strings in UTF-8, the cover an image file's bytes)
+#[derive(Default, Clone, Debug)]
 pub struct MediaTags {
-    pub title: *mut c_char,
-    pub artist: *mut c_char,
-    pub album: *mut c_char,
-    album_artist: *mut c_char,
-    pub year: *mut c_char,
-    pub track: *mut c_char,
-    pub genre: *mut c_char,
-    comment: *mut c_char,
-    pub cover: *mut c_void,
-    codec: *mut c_char,
-    sample_rate: c_uint,
-    channels: c_uint,
-    bits_per_sample: c_uint,
-    bitrate: c_uint,
-    duration: f64,
-    width: c_uint,
-    height: c_uint,
+    pub title: Option<Vec<u8>>,
+    pub artist: Option<Vec<u8>>,
+    pub album: Option<Vec<u8>>,
+    pub album_artist: Option<Vec<u8>>,
+    pub year: Option<Vec<u8>>,
+    pub track: Option<Vec<u8>>,
+    pub genre: Option<Vec<u8>>,
+    pub comment: Option<Vec<u8>>,
+    pub cover: Option<Vec<u8>>,
+    pub codec: Option<Vec<u8>>,
+    pub sample_rate: u32,
+    pub channels: u32,
+    pub bits_per_sample: u32,
+    pub bitrate: u32,
+    pub duration: f64,
+    pub width: u32,
+    pub height: u32,
 }
 
 /// The tags while reading
-#[derive(Default)]
-struct Tags {
-    title: Option<Vec<u8>>,
-    artist: Option<Vec<u8>>,
-    album: Option<Vec<u8>>,
-    album_artist: Option<Vec<u8>>,
-    year: Option<Vec<u8>>,
-    track: Option<Vec<u8>>,
-    genre: Option<Vec<u8>>,
-    comment: Option<Vec<u8>>,
-    cover: Option<Vec<u8>>,
-    codec: Option<Vec<u8>>,
-    sample_rate: u32,
-    channels: u32,
-    bits_per_sample: u32,
-    bitrate: u32,
-    duration: f64,
-    width: u32,
-    height: u32,
-}
+type Tags = MediaTags;
 
 fn be32(p: &[u8], at: usize) -> u32 {
     u32::from_be_bytes([p[at], p[at + 1], p[at + 2], p[at + 3]])
@@ -80,31 +55,18 @@ fn find_bytes(data: &[u8], needle: &[u8]) -> Option<usize> {
     data.windows(needle.len()).position(|w| w == needle)
 }
 
-/// A string GLib returned (C string, from g_malloc), freed
-fn take(p: *mut c_char) -> Option<Vec<u8>> {
-    // SAFETY: NULL or a new C string
-    unsafe { glib::take(p) }
-}
-
-/// A pointer GLib can read len bytes from (an empty slice's is dangling)
-fn ptr_of(b: &[u8]) -> *const c_char {
-    if b.is_empty() {
-        c"".as_ptr()
-    } else {
-        b.as_ptr().cast()
-    }
-}
-
 /// g_utf8_make_valid() of bytes (a NUL becomes U+FFFD)
 fn make_valid(b: &[u8]) -> Option<Vec<u8>> {
-    // SAFETY: b.len() bytes at the pointer
-    take(unsafe { glib::g_utf8_make_valid(ptr_of(b), b.len() as isize) })
+    Some(glib::make_valid(b))
 }
 
-/// g_convert() of bytes to UTF-8, None when it fails
-fn convert(b: &[u8], from: &std::ffi::CStr) -> Option<Vec<u8>> {
-    // SAFETY: b.len() bytes at the pointer, C strings for the charsets
-    take(unsafe { glib::g_convert(ptr_of(b), b.len() as isize, c"UTF-8".as_ptr(), from.as_ptr(), null_mut(), null_mut(), null_mut()) })
+/// g_convert() of bytes to UTF-8, None when it fails (also on a partial
+/// character at the end)
+fn convert(b: &[u8], from: &str) -> Option<Vec<u8>> {
+    match gtk4::glib::convert(b, "UTF-8", from) {
+        Ok((out, read)) if read == b.len() => Some(out.to_vec()),
+        _ => None,
+    }
 }
 
 /// A field set once: the value stripped (g_strstrip), unless empty
@@ -174,16 +136,8 @@ fn parse_vorbis_comments(t: &mut Tags, p: &[u8]) {
             // g_strndup(): the key stops at a NUL
             let key = glib::until_nul(&c[..eq]);
             if key.eq_ignore_ascii_case(b"METADATA_BLOCK_PICTURE") {
-                let b64 = glib::cstring(&c[eq + 1..]);
-                let mut plen = 0usize;
-                // SAFETY: a C string; the result is plen bytes from g_malloc
-                unsafe {
-                    let pic = g_base64_decode(b64.as_ptr(), &mut plen);
-                    if !pic.is_null() {
-                        parse_flac_picture(t, std::slice::from_raw_parts(pic, plen));
-                    }
-                    glib::g_free(pic.cast());
-                }
+                let b64 = String::from_utf8_lossy(glib::until_nul(&c[eq + 1..]));
+                parse_flac_picture(t, &gtk4::glib::base64_decode(b64.as_ref()));
             } else {
                 vorbis_comment(t, key, &c[eq + 1..]);
             }
@@ -355,10 +309,10 @@ fn syncsafe(p: &[u8], at: usize) -> u32 {
 fn id3_text(p: &[u8]) -> Option<Vec<u8>> {
     let (&enc, s) = p.split_first()?;
     let out = match enc {
-        1 => convert(s, c"UTF-16"),
-        2 => convert(s, c"UTF-16BE"),
+        1 => convert(s, "UTF-16"),
+        2 => convert(s, "UTF-16BE"),
         3 => make_valid(s),
-        _ => convert(s, c"ISO-8859-1"),
+        _ => convert(s, "ISO-8859-1"),
     };
     out.map(|o| glib::until_nul(&o).to_vec())
 }
@@ -460,7 +414,7 @@ fn parse_id3v1(t: &mut Tags, tag: &[u8]) {
     if &tag[..3] != b"TAG" {
         return;
     }
-    let latin1 = |from: usize| convert(glib::until_nul(&tag[from..from + 30]), c"ISO-8859-1");
+    let latin1 = |from: usize| convert(glib::until_nul(&tag[from..from + 30]), "ISO-8859-1");
     set_field(&mut t.title, latin1(3));
     set_field(&mut t.artist, latin1(33));
     set_field(&mut t.album, latin1(63));
@@ -768,54 +722,18 @@ fn read_tags(path: &std::path::Path) -> Option<Tags> {
     Some(t)
 }
 
-fn c_field(v: &Option<Vec<u8>>) -> *mut c_char {
-    v.as_ref().map_or(null_mut(), |v| glib::strdup(glib::until_nul(v)))
-}
-
-/// # Safety
-/// `path` is a C string.
-pub unsafe extern "C" fn media_tags_read_file(path: *const c_char) -> *mut MediaTags {
-    let Some(path) = glib::cstr(path) else {
-        return null_mut();
-    };
-    let Some(t) = read_tags(&glib::path_from_bytes(path)) else {
-        return null_mut();
-    };
-    let cover = t.cover.as_ref().map_or(null_mut(), |c| g_bytes_new(c.as_ptr().cast(), c.len()));
-    Box::into_raw(Box::new(MediaTags {
-        title: c_field(&t.title),
-        artist: c_field(&t.artist),
-        album: c_field(&t.album),
-        album_artist: c_field(&t.album_artist),
-        year: c_field(&t.year),
-        track: c_field(&t.track),
-        genre: c_field(&t.genre),
-        comment: c_field(&t.comment),
-        cover,
-        codec: c_field(&t.codec),
-        sample_rate: t.sample_rate,
-        channels: t.channels,
-        bits_per_sample: t.bits_per_sample,
-        bitrate: t.bitrate,
-        duration: t.duration,
-        width: t.width,
-        height: t.height,
-    }))
-}
-
-/// # Safety
-/// `tags` is NULL or from media_tags_read_file().
-pub unsafe extern "C" fn media_tags_free(tags: *mut MediaTags) {
-    if tags.is_null() {
-        return;
+/// The tags of a file, None when it has none (nor audio details)
+pub fn media_tags_read_file(path: &[u8]) -> Option<MediaTags> {
+    let mut t = read_tags(&glib::path_from_bytes(path))?;
+    for f in [&mut t.title, &mut t.artist, &mut t.album, &mut t.album_artist, &mut t.year, &mut t.track, &mut t.genre,
+              &mut t.comment, &mut t.codec]
+    {
+        if let Some(v) = f {
+            let n = glib::until_nul(v).len();
+            v.truncate(n);
+        }
     }
-    let t = Box::from_raw(tags);
-    for s in [t.title, t.artist, t.album, t.album_artist, t.year, t.track, t.genre, t.comment, t.codec] {
-        glib::g_free(s.cast());
-    }
-    if !t.cover.is_null() {
-        g_bytes_unref(t.cover);
-    }
+    Some(t)
 }
 
 fn format_duration(seconds: f64) -> String {
@@ -828,15 +746,14 @@ fn format_duration(seconds: f64) -> String {
 }
 
 /// "3:45", "1:02:03"
-pub extern "C" fn media_tags_format_duration(seconds: f64) -> *mut c_char {
-    glib::strdup(format_duration(seconds).as_bytes())
+pub fn media_tags_format_duration(seconds: f64) -> String {
+    format_duration(seconds)
 }
 
-/// # Safety
-/// `tags` is a MediaTags.
-pub unsafe extern "C" fn media_tags_technical_line(tags: *const MediaTags) -> *mut c_char {
-    let t = &*tags;
-    let codec = glib::cstr(t.codec);
+/// Codec, size, bit rate, sample rate, bits, channels and duration: "FLAC ·
+/// 44.1 kHz · 16-bit · stereo · 3:45"
+pub fn media_tags_technical_line(t: &MediaTags) -> Vec<u8> {
+    let codec = t.codec.as_deref();
     let mut s = codec.unwrap_or_default().to_vec();
     let sep = |s: &mut Vec<u8>| {
         if !s.is_empty() {
@@ -857,7 +774,7 @@ pub unsafe extern "C" fn media_tags_technical_line(tags: *const MediaTags) -> *m
             s.extend_from_slice(format!("{} kHz", t.sample_rate / 1000).as_bytes());
         } else {
             // %.1f as printf writes it (the locale's decimal separator)
-            let text = glib::take(glib::g_strdup_printf(c"%.1f kHz".as_ptr(), t.sample_rate as f64 / 1000.0)).unwrap_or_default();
+            let text = glib::printf(c"%.1f kHz", &[glib::Arg::F(t.sample_rate as f64 / 1000.0)]);
             s.extend_from_slice(&text);
         }
     }
@@ -881,7 +798,7 @@ pub unsafe extern "C" fn media_tags_technical_line(tags: *const MediaTags) -> *m
         sep(&mut s);
         s.extend_from_slice(format_duration(t.duration).as_bytes());
     }
-    glib::strdup(&s)
+    s
 }
 
 #[cfg(test)]

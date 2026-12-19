@@ -6,9 +6,9 @@ use crate::preview::preview_state::{preview_state_kind, preview_state_raw};
 use crate::core::app_types::AppData;
 use crate::core::file_types::file_extension;
 use crate::gettext::tr_static;
-use crate::media::audio::{cancel_preview, header_dump, raw_header, raw_show};
+use crate::media::audio::{cancel_preview, header_dump, new_preview_cancellable, raw_header, raw_show};
 use crate::media::media_player::media_player_new;
-use crate::media::media_tags::{media_tags_free, media_tags_read_file, media_tags_technical_line, MediaTags};
+use crate::media::media_tags::{media_tags_read_file, media_tags_technical_line, MediaTags};
 use crate::media::track_menu::track_menu_new;
 use gtk4::ffi as gtk;
 use gtk4::gio::ffi as gio;
@@ -336,51 +336,33 @@ unsafe fn render_video_raw(app: *mut AppData, name: *const c_char, full: *const 
 
 // --- Container details (size, codecs, duration), read in a worker thread ---
 
-struct VideoTagsTask {
-    app: *mut AppData,
-    path: *mut c_char,
-    tags: *mut MediaTags,
-}
-
-unsafe extern "C" fn video_tags_task_free(data: *mut c_void) {
-    let t = Box::from_raw(data as *mut VideoTagsTask);
-    gl::g_free(t.path.cast());
-    media_tags_free(t.tags);
-}
-
-unsafe extern "C" fn video_tags_thread(task: *mut gio::GTask, _source: *mut gobject::GObject, data: *mut c_void,
-                                       _cancellable: *mut gio::GCancellable) {
-    let t = &mut *(data as *mut VideoTagsTask);
-    t.tags = media_tags_read_file(t.path);
-    gio::g_task_return_boolean(task, TRUE);
-}
-
-unsafe extern "C" fn on_video_tags_ready(_source: *mut gobject::GObject, res: *mut gio::GAsyncResult,
-                                         _user_data: *mut c_void) {
-    let task = res as *mut gio::GTask;
-    let t = &*(gio::g_task_get_task_data(task) as *const VideoTagsTask);
-    let Some(v) = video_of(t.app) else { return };
-    if gio::g_cancellable_is_cancelled(gio::g_task_get_cancellable(task)) != FALSE || t.tags.is_null() ||
-       gl::g_strcmp0(v.current_path, t.path) != 0
-    {
+unsafe fn on_video_tags_ready(app: *mut AppData, path: &[u8], cancellable: &gtk4::gio::Cancellable,
+                              tags: Option<MediaTags>) {
+    use gtk4::prelude::*;
+    let Some(v) = video_of(app) else { return };
+    let Some(tags) = tags else { return };
+    if cancellable.is_cancelled() || crate::glib::cstr(v.current_path) != Some(path) {
         return;
     }
-    if !(*t.tags).title.is_null() {
-        gtk::gtk_label_set_text(v.title.cast(), (*t.tags).title);
+    if let Some(title) = &tags.title {
+        let title = crate::glib::cstring(title);
+        gtk::gtk_label_set_text(v.title.cast(), title.as_ptr());
     }
     gl::g_free(v.details.cast());
-    v.details = media_tags_technical_line(t.tags);
-    update_video_metadata_label(t.app, video_stream(v));
+    v.details = crate::glib::strdup(&media_tags_technical_line(&tags));
+    update_video_metadata_label(app, video_stream(v));
 }
 
 unsafe fn read_video_tags(app: *mut AppData, full: *const c_char) {
-    cancel_preview(app);
-    (*app).preview_cancellable = gio::g_cancellable_new();
-    let t = Box::new(VideoTagsTask { app, path: gl::g_strdup(full), tags: null_mut() });
-    let task = gio::g_task_new(null_mut(), (*app).preview_cancellable, Some(on_video_tags_ready), null_mut());
-    gio::g_task_set_task_data(task, Box::into_raw(t).cast(), Some(video_tags_task_free));
-    gio::g_task_run_in_thread(task, Some(video_tags_thread));
-    gobject::g_object_unref(task.cast());
+    let cancellable = new_preview_cancellable(app);
+    let path = CStr::from_ptr(full).to_bytes().to_vec();
+    let worker_path = path.clone();
+    let work = gtk4::gio::spawn_blocking(move || media_tags_read_file(&worker_path));
+    gtk4::glib::MainContext::default().spawn_local(async move {
+        if let Ok(tags) = work.await {
+            on_video_tags_ready(app, &path, &cancellable, tags);
+        }
+    });
 }
 
 /// Render video preview (or raw info / hex dump in the raw view)
