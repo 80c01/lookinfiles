@@ -364,28 +364,22 @@ unsafe fn start_worker_search(pp: *mut WsPicker, query: *const c_char) {
 struct LspQuery {
     picker: *mut WsPicker,
     serial: c_uint,
-    query: *mut c_char,
+    query: std::ffi::CString,
 }
 
-unsafe fn on_lsp_symbols(app: *mut AppData, tab: *mut EditorTab, symbols: Option<&[LspSymbol]>, data: *mut c_void) {
-    let lq = Box::from_raw(data as *mut LspQuery);
+unsafe fn on_lsp_symbols(app: *mut AppData, tab: *mut EditorTab, symbols: Option<&[LspSymbol]>, lq: LspQuery) {
     let pp = lq.picker;
-    let query = lq.query;
-    let serial = lq.serial;
-    drop(lq);
-    if pp.is_null() || (*pp).closed || serial != (*pp).serial {
-        gffi::g_free(query.cast());
+    if pp.is_null() || (*pp).closed || lq.serial != (*pp).serial {
         return;
     }
     let p = &mut *pp;
     p.lsp_req_id = 0;
     let Some(syms) = symbols else {
         // Server failed or gave no answer: fall back to index
-        start_worker_search(pp, query);
-        gffi::g_free(query.cast());
+        start_worker_search(pp, lq.query.as_ptr());
         return;
     };
-    gffi::g_free(query.cast());
+    drop(lq);
 
     gio::g_list_store_remove_all(p.store);
     let mut counts = [0 as c_uint; N_KINDS];
@@ -441,14 +435,14 @@ unsafe extern "C" fn run_search(data: *mut c_void) -> Gboolean {
     gtk::gtk_label_set_text(p.note.cast(), tr_static("Searching…"));
 
     if !p.tab.is_null() && tab_open(p.app, p.tab) {
-        let lq = Box::into_raw(Box::new(LspQuery { picker: pp, serial: p.serial, query: gffi::g_strdup(query) }));
-        let id = code_intel_workspace_symbols(p.app, p.tab, query, Some(on_lsp_symbols), lq.cast());
+        let lq = LspQuery { picker: pp, serial: p.serial, query: CStr::from_ptr(query).to_owned() };
+        // SAFETY: the picker cancels its request when it is freed
+        let func = Box::new(move |app, tab, symbols: Option<&[LspSymbol]>| unsafe { on_lsp_symbols(app, tab, symbols, lq) });
+        let id = code_intel_workspace_symbols(p.app, p.tab, query, func);
         if id > 0 {
             p.lsp_req_id = id;
             return gffi::G_SOURCE_REMOVE;
         }
-        let lq = Box::from_raw(lq);
-        gffi::g_free(lq.query.cast());
     }
 
     start_worker_search(pp, query);

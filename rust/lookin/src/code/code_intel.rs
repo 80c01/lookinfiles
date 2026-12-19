@@ -61,8 +61,9 @@ pub type CodeIntelTextFunc =
     Option<unsafe extern "C" fn(app: *mut AppData, tab: *mut EditorTab, markdown: *const c_char, data: *mut c_void)>;
 pub type CodeIntelSignatureFunc =
     Option<unsafe fn(app: *mut AppData, tab: *mut EditorTab, sig: Option<&LspSignature>, data: *mut c_void)>;
-pub type CodeIntelSymbolsFunc =
-    Option<unsafe fn(app: *mut AppData, tab: *mut EditorTab, symbols: Option<&[LspSymbol]>, data: *mut c_void)>;
+/// Called with the symbols (None: no answer); dropped unanswered when the
+/// tab closes or the server goes
+pub type CodeIntelSymbolsFunc = Box<dyn FnOnce(*mut AppData, *mut EditorTab, Option<&[LspSymbol]>)>;
 pub type CodeIntelCompletionFunc =
     Option<unsafe fn(app: *mut AppData, tab: *mut EditorTab, list: Option<&LspCompletionList>, data: *mut c_void)>;
 pub type CodeIntelPrepareRenameFunc =
@@ -507,7 +508,7 @@ unsafe fn utf8_positions(client: *mut LspClient) -> Gboolean {
 }
 
 unsafe extern "C" fn on_answer(client: *mut LspClient, msg: *const LspMessage, data: *mut c_void) {
-    let r = &*(data as *const Request);
+    let r = &mut *(data as *mut Request);
     let app = r.app;
     if !tab_alive(app, r.tab) {
         return;
@@ -515,7 +516,7 @@ unsafe extern "C" fn on_answer(client: *mut LspClient, msg: *const LspMessage, d
     let utf8 = utf8_positions(client);
     let answered = !msg.is_null();
     let result = if answered { (*msg).result() } else { None };
-    match r.func {
+    match std::mem::replace(&mut r.func, Func::None) {
         Func::Locations(f) => {
             let mut locs = answered.then(|| lsp_parse_locations(result));
             for loc in locs.iter_mut().flatten() {
@@ -545,9 +546,7 @@ unsafe extern "C" fn on_answer(client: *mut LspClient, msg: *const LspMessage, d
                 s.column = to_byte(app, p, s.line, s.column, utf8);
             }
             gffi::g_free(path.cast());
-            if let Some(f) = f {
-                f(app, r.tab, syms.as_deref(), r.data);
-            }
+            f(app, r.tab, syms.as_deref());
         }
         Func::Completion(f) => {
             let mut cl = answered.then(|| lsp_parse_completions(result));
@@ -761,8 +760,7 @@ pub unsafe fn code_intel_signature(app: *mut AppData, tab: *mut EditorTab, line:
 
 /// # Safety
 /// As code_intel_definition().
-pub unsafe fn code_intel_document_symbols(app: *mut AppData, tab: *mut EditorTab, func: CodeIntelSymbolsFunc,
-                                                     data: *mut c_void) -> Gboolean {
+pub unsafe fn code_intel_document_symbols(app: *mut AppData, tab: *mut EditorTab, func: CodeIntelSymbolsFunc) -> Gboolean {
     let s = server_with(app, tab, CODE_INTEL_START, Capability::Symbols);
     if s.is_null() {
         return FALSE;
@@ -770,19 +768,19 @@ pub unsafe fn code_intel_document_symbols(app: *mut AppData, tab: *mut EditorTab
     let path = canonical((*tab).path);
     let params = strdup(&lsp_params_document(cstr(path).unwrap_or_default()));
     gffi::g_free(path.cast());
-    (send_to(app, tab, s, c"textDocument/documentSymbol", params, Func::Symbols(func), data, None) > 0) as Gboolean
+    (send_to(app, tab, s, c"textDocument/documentSymbol", params, Func::Symbols(func), null_mut(), None) > 0) as Gboolean
 }
 
 /// # Safety
 /// As code_intel_definition(); `query` NULL or a C string.
 pub unsafe fn code_intel_workspace_symbols(app: *mut AppData, tab: *mut EditorTab, query: *const c_char,
-                                                      func: CodeIntelSymbolsFunc, data: *mut c_void) -> i64 {
+                                           func: CodeIntelSymbolsFunc) -> i64 {
     let s = server_with(app, tab, CODE_INTEL_START, Capability::WorkspaceSymbols);
     if s.is_null() {
         return 0;
     }
     let params = strdup(&lsp_params_workspace_symbol(cstr(query).unwrap_or_default()));
-    send_to(app, tab, s, c"workspace/symbol", params, Func::Symbols(func), data, None)
+    send_to(app, tab, s, c"workspace/symbol", params, Func::Symbols(func), null_mut(), None)
 }
 
 /// # Safety
