@@ -3,6 +3,7 @@
 use crate::support::{borrowed, cstr, owned, Suite};
 use glib::ffi::{g_bytes_get_data, g_bytes_get_size, g_error_free, g_ptr_array_unref, g_regex_split_simple, g_strfreev, g_strv_length, GBytes, GError, GPtrArray};
 use lookin::jupyter::ipynb_doc::*;
+use lookin::jupyter::ipynb_doc_outputs::*;
 use std::ffi::{c_char, c_int, c_uint};
 use std::ptr::null_mut;
 

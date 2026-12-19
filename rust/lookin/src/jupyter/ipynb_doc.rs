@@ -3,10 +3,9 @@
 //! numbers and keywords keep their text, written back as Jupyter writes it.
 
 use crate::formats::json_view::JsonValue;
-use crate::formats::notebook::{notebook_data_uri, notebook_inline_attachments, notebook_strip_ansi};
-use crate::gettext::{ntr, tr};
-use crate::glib::{self, cstr, cstring, GPtrArray, Gboolean};
-use crate::markup::html_grid::html_grid_is_static;
+use crate::formats::notebook::{notebook_data_uri, notebook_inline_attachments};
+use crate::gettext::tr;
+use crate::glib::{self, cstr, cstring, Gboolean};
 use std::ffi::{c_char, c_int, c_long, c_uint, c_void};
 use std::ptr::{null, null_mut};
 
@@ -36,13 +35,6 @@ const JSON_STRING: c_int = 2;
 const CELL_CODE: c_int = 0;
 const CELL_MARKDOWN: c_int = 1;
 const CELL_RAW: c_int = 2;
-// IpynbOutputKind
-const OUTPUT_TEXT: c_int = 0;
-const OUTPUT_ERROR: c_int = 1;
-const OUTPUT_IMAGE: c_int = 2;
-const OUTPUT_MATH: c_int = 3;
-const OUTPUT_HTML: c_int = 4;
-const OUTPUT_MARKDOWN: c_int = 5;
 // IpynbCellFlag
 const FLAG_HEADING_COLLAPSED: c_int = 0;
 const FLAG_OUTPUTS_HIDDEN: c_int = 1;
@@ -51,7 +43,7 @@ const HEADING_COLLAPSED: &[u8] = b"jp-MarkdownHeadingCollapsed";
 use gtk4::glib::ffi::G_FILE_ERROR_INVAL as FILE_ERROR_INVAL;
 
 #[derive(Clone, Copy, PartialEq)]
-enum NodeType {
+pub(crate) enum NodeType {
     Object,
     Array,
     String,
@@ -61,10 +53,10 @@ enum NodeType {
 /// A JSON value of the notebook; a cell is a Node too (IpynbCell)
 #[derive(Clone)]
 pub struct Node {
-    kind: NodeType,
+    pub(crate) kind: NodeType,
     key: Option<Vec<u8>>,  // member name, None for an array item
-    text: Option<Vec<u8>>, // String: unescaped value; Raw: number or keyword
-    children: Vec<Node>,   // Object and Array
+    pub(crate) text: Option<Vec<u8>>, // String: unescaped value; Raw: number or keyword
+    pub(crate) children: Vec<Node>,   // Object and Array
     cell_key: c_uint,      // a cell: its key (ipynb_doc_cell_key())
 }
 
@@ -78,21 +70,8 @@ pub struct IpynbDoc {
     kernel: Option<std::ffi::CString>,
 }
 
-/// IpynbOutput (ipynb_doc.rs)
-#[repr(C)]
-struct IpynbOutput {
-    kind: c_int,
-    result: Gboolean,
-    text: *mut c_char,
-    image: *mut c_void, // GBytes
-    mime: *mut c_char,
-}
-
 extern "C" {
     fn g_random_int() -> u32;
-    fn g_base64_decode(text: *const c_char, out_len: *mut usize) -> *mut u8;
-    fn g_bytes_new_take(data: *mut c_void, size: usize) -> *mut c_void;
-    fn g_bytes_unref(bytes: *mut c_void);
     fn g_file_error_quark() -> u32;
     fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
 }
@@ -123,7 +102,7 @@ impl Node {
         self.kind == NodeType::Object
     }
 
-    fn get(&self, key: &[u8]) -> Option<&Node> {
+    pub(crate) fn get(&self, key: &[u8]) -> Option<&Node> {
         if !self.is_object() {
             return None;
         }
@@ -137,7 +116,7 @@ impl Node {
         self.children.iter_mut().find(|c| c.key.as_deref() == Some(key))
     }
 
-    fn get_string(&self, key: &[u8]) -> Option<&[u8]> {
+    pub(crate) fn get_string(&self, key: &[u8]) -> Option<&[u8]> {
         self.get(key).filter(|n| n.kind == NodeType::String).and_then(|n| n.text.as_deref())
     }
 
@@ -180,11 +159,11 @@ impl Node {
     }
 }
 
-fn get<'n>(n: Option<&'n Node>, key: &[u8]) -> Option<&'n Node> {
+pub(crate) fn get<'n>(n: Option<&'n Node>, key: &[u8]) -> Option<&'n Node> {
     n.and_then(|n| n.get(key))
 }
 
-fn text_of(n: Option<&Node>) -> Option<Vec<u8>> {
+pub(crate) fn text_of(n: Option<&Node>) -> Option<Vec<u8>> {
     n.and_then(Node::text_of)
 }
 
@@ -247,10 +226,7 @@ fn write_node(out: &mut Vec<u8>, n: &Node, level: usize) {
 /// # Safety
 /// `doc` is an IpynbDoc.
 pub unsafe extern "C" fn ipynb_doc_to_json(doc: *const IpynbDoc) -> *mut c_char {
-    let mut out = Vec::new();
-    write_node(&mut out, &(*doc).root, 0);
-    out.push(b'\n');
-    glib::strdup(&out)
+    glib::strdup(&(*doc).to_json())
 }
 
 // ---- The notebook ----
@@ -279,7 +255,7 @@ impl IpynbDoc {
         self.cells().map_or(0, |c| c.children.len())
     }
 
-    fn cell(&self, index: c_uint) -> Option<&Node> {
+    pub(crate) fn cell(&self, index: c_uint) -> Option<&Node> {
         self.cells().and_then(|c| c.children.get(index as usize))
     }
 
@@ -344,7 +320,8 @@ impl IpynbDoc {
         index
     }
 
-    fn set_source(&mut self, index: c_uint, source: &[u8]) {
+    /// The source of the cell at index set to source
+    pub fn set_source(&mut self, index: c_uint, source: &[u8]) {
         if let Some(cell) = self.cell_mut(index) {
             cell.set(b"source", node_lines(source));
         }
@@ -396,15 +373,7 @@ pub unsafe extern "C" fn ipynb_doc_parse(text: *const c_char, len: usize, error:
 }
 
 pub extern "C" fn ipynb_doc_new() -> *mut IpynbDoc {
-    let mut root = node_new(NodeType::Object, None);
-    root.set(b"cells", node_new(NodeType::Array, None));
-    root.set(b"metadata", node_new(NodeType::Object, None));
-    root.set(b"nbformat", node_new(NodeType::Raw, Some(b"4")));
-    root.set(b"nbformat_minor", node_new(NodeType::Raw, Some(b"5")));
-    let doc = Box::into_raw(Box::new(IpynbDoc { root, next_key: 0, language: None, extension: None, kernel: None }));
-    // SAFETY: doc was just made
-    unsafe { ipynb_doc_insert_cell(doc, 0, CELL_CODE) };
-    doc
+    Box::into_raw(IpynbDoc::new())
 }
 
 /// # Safety
@@ -423,6 +392,78 @@ fn opt_ptr(s: &Option<std::ffi::CString>) -> *const c_char {
 /// `doc` is an IpynbDoc.
 pub unsafe extern "C" fn ipynb_doc_language(doc: *const IpynbDoc) -> *const c_char {
     opt_ptr(&(*doc).language)
+}
+
+impl IpynbDoc {
+    /// A new notebook: one empty code cell
+    pub fn new() -> Box<IpynbDoc> {
+        let mut root = node_new(NodeType::Object, None);
+        root.set(b"cells", node_new(NodeType::Array, None));
+        root.set(b"metadata", node_new(NodeType::Object, None));
+        root.set(b"nbformat", node_new(NodeType::Raw, Some(b"4")));
+        root.set(b"nbformat_minor", node_new(NodeType::Raw, Some(b"5")));
+        let mut doc = Box::new(IpynbDoc { root, next_key: 0, language: None, extension: None, kernel: None });
+        doc.insert_cell(0, CELL_CODE);
+        doc
+    }
+
+    /// The notebook as JSON (with a newline at the end)
+    pub fn to_json(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        write_node(&mut out, &self.root, 0);
+        out.push(b'\n');
+        out
+    }
+
+    /// The language of the notebook, if it says
+    pub fn language(&self) -> Option<&std::ffi::CStr> {
+        self.language.as_deref()
+    }
+
+    /// The file extension of its language, if it says
+    pub fn file_extension(&self) -> Option<&std::ffi::CStr> {
+        self.extension.as_deref()
+    }
+
+    /// The display name of its kernel, if it says
+    pub fn kernel(&self) -> Option<&std::ffi::CStr> {
+        self.kernel.as_deref()
+    }
+
+    /// The source of the cell at index, its attachments inlined
+    pub fn cell_markdown(&self, index: c_uint) -> Vec<u8> {
+        let source = self.source(index);
+        let source = glib::until_nul(&source);
+        let Some(attachments) = get(self.cell(index), b"attachments") else {
+            return source.to_vec();
+        };
+        notebook_inline_attachments(source, |name| node_attachment(attachments, name))
+    }
+
+    /// Give the cell at index type t
+    pub fn set_type(&mut self, index: c_uint, t: c_int) {
+        if self.cell(index).is_none() || self.cell_type(index) == t {
+            return;
+        }
+        let cell = self.cell_mut(index).expect("checked above");
+        cell.set(b"cell_type", node_new(NodeType::String, Some(type_name(t))));
+        if t == CELL_CODE {
+            ensure_code_members(cell);
+        } else {
+            cell.remove(b"execution_count");
+            cell.remove(b"outputs");
+        }
+    }
+
+    /// The execution count of the cell at index, -1 for none
+    pub fn execution_count(&self, index: c_uint) -> c_int {
+        match get(self.cell(index), b"execution_count") {
+            Some(n) if n.kind == NodeType::Raw && n.text.as_deref().is_some_and(|t| t.first().is_some_and(u8::is_ascii_digit)) => {
+                glib::ascii_strtoll(n.text.as_deref().unwrap_or_default()).0 as c_int
+            }
+            _ => -1,
+        }
+    }
 }
 
 /// # Safety
@@ -480,12 +521,7 @@ fn node_attachment(attachments: &Node, name: &[u8]) -> Option<Vec<u8>> {
 /// # Safety
 /// `doc` is an IpynbDoc.
 pub unsafe extern "C" fn ipynb_doc_cell_markdown(doc: *const IpynbDoc, index: c_uint) -> *mut c_char {
-    let source = (*doc).source(index);
-    let source = glib::until_nul(&source);
-    let Some(attachments) = get((*doc).cell(index), b"attachments") else {
-        return glib::strdup(source);
-    };
-    glib::strdup(&notebook_inline_attachments(source, |name| node_attachment(attachments, name)))
+    glib::strdup(&(*doc).cell_markdown(index))
 }
 
 unsafe fn set_source(doc: *mut IpynbDoc, index: c_uint, source: &[u8]) {
@@ -511,210 +547,18 @@ fn ensure_code_members(cell: &mut Node) {
 /// # Safety
 /// `doc` is an IpynbDoc.
 pub unsafe extern "C" fn ipynb_doc_set_type(doc: *mut IpynbDoc, index: c_uint, t: c_int) {
-    let doc = &mut *doc;
-    if doc.cell(index).is_none() || doc.cell_type(index) == t {
-        return;
-    }
-    let cell = doc.cell_mut(index).expect("checked above");
-    cell.set(b"cell_type", node_new(NodeType::String, Some(type_name(t))));
-    if t == CELL_CODE {
-        ensure_code_members(cell);
-    } else {
-        cell.remove(b"execution_count");
-        cell.remove(b"outputs");
-    }
+    (*doc).set_type(index, t);
 }
 
 /// # Safety
 /// `doc` is an IpynbDoc.
 pub unsafe extern "C" fn ipynb_doc_cell_execution_count(doc: *const IpynbDoc, index: c_uint) -> c_int {
-    match get((*doc).cell(index), b"execution_count") {
-        Some(n) if n.kind == NodeType::Raw && n.text.as_deref().is_some_and(|t| t.first().is_some_and(u8::is_ascii_digit)) => {
-            glib::ascii_strtoll(n.text.as_deref().unwrap_or_default()).0 as c_int
-        }
-        _ => -1,
-    }
-}
-
-/// Text cut to max_lines lines (0: all), with a note on what was left out
-unsafe fn cut_lines(text: &[u8], max_lines: c_uint) -> Vec<u8> {
-    let clean = notebook_strip_ansi(glib::until_nul(text));
-    if max_lines == 0 {
-        return clean;
-    }
-    let mut lines = 0;
-    let mut p = 0;
-    while p < clean.len() && lines < max_lines {
-        p = clean[p..].iter().position(|&c| c == b'\n').map_or(clean.len(), |i| p + i + 1);
-        lines += 1;
-    }
-    if p == clean.len() {
-        return clean;
-    }
-    let rest = &clean[p..];
-    let more = 1 + rest.iter().enumerate().filter(|&(i, &c)| c == b'\n' && i + 1 < rest.len()).count() as u32;
-    let mut out = clean[..p].to_vec();
-    out.extend(glib::printf_u(&ntr("… (%u more line)", "… (%u more lines)", more as u64), &[more]));
-    out
-}
-
-/// Without the last line break (Jupyter's text ends with one)
-fn chomp(mut text: Vec<u8>) -> Vec<u8> {
-    if text.last() == Some(&b'\n') {
-        text.pop();
-    }
-    text
-}
-
-fn output(kind: c_int, text: &[u8]) -> IpynbOutput {
-    IpynbOutput { kind, result: 0, text: glib::strdup(text), image: null_mut(), mime: null_mut() }
-}
-
-unsafe fn output_text(kind: c_int, text: &[u8], max_lines: c_uint) -> IpynbOutput {
-    output(kind, &chomp(cut_lines(text, max_lines)))
-}
-
-/// An image of a rich output's data, or None
-unsafe fn output_image(data: Option<&Node>) -> Option<IpynbOutput> {
-    for mime in [&b"image/png"[..], b"image/jpeg", b"image/gif"] {
-        let Some(b64) = text_of(get(data, mime)) else {
-            continue;
-        };
-        let b64 = cstring(&b64);
-        let mut len = 0usize;
-        let bytes = g_base64_decode(b64.as_ptr(), &mut len); // skips Jupyter's line breaks
-        if len == 0 {
-            glib::g_free(bytes.cast());
-            continue;
-        }
-        let mut o = output(OUTPUT_IMAGE, b"");
-        glib::g_free(o.text.cast());
-        o.text = null_mut();
-        o.image = g_bytes_new_take(bytes.cast(), len);
-        o.mime = glib::strdup(mime);
-        return Some(o);
-    }
-    let svg = text_of(get(data, b"image/svg+xml"))?;
-    let svg = glib::until_nul(&svg);
-    let mut o = output(OUTPUT_IMAGE, b"");
-    glib::g_free(o.text.cast());
-    o.text = null_mut();
-    o.image = g_bytes_new_take(glib::strdup(svg).cast(), svg.len());
-    o.mime = glib::strdup(b"image/svg+xml");
-    Some(o)
+    (*doc).execution_count(index)
 }
 
 /// g_ascii_isspace() (and g_strstrip()): not \v
 fn is_space(c: u8) -> bool {
     glib::is_space(c)
-}
-
-/// The formula of a text/latex output: math in $...$, $$...$$, \[...\],
-/// \(...\) or an equation environment, else None
-fn latex_formula(latex: &[u8]) -> Option<Vec<u8>> {
-    const DELIMS: [(&[u8], &[u8], bool); 7] = [
-        (b"$$", b"$$", false),
-        (b"\\[", b"\\]", false),
-        (b"\\(", b"\\)", false),
-        (b"$", b"$", false),
-        (b"\\begin{equation", b"}", true),
-        (b"\\begin{align", b"}", true),
-        (b"\\begin{gather", b"}", true),
-    ];
-    let latex = glib::until_nul(latex);
-    let start = latex.iter().position(|&c| !is_space(c)).unwrap_or(latex.len());
-    let end = latex.iter().rposition(|&c| !is_space(c)).map_or(start, |i| i + 1);
-    let text = &latex[start..end.max(start)];
-    for (open, close, keep) in DELIMS {
-        if text.len() < open.len() + close.len() || !text.starts_with(open) || !text.ends_with(close) {
-            continue;
-        }
-        return Some(if keep { text.to_vec() } else { text[open.len()..text.len() - close.len()].to_vec() });
-    }
-    None
-}
-
-unsafe extern "C" fn output_free(data: *mut c_void) {
-    let o = &*data.cast::<IpynbOutput>();
-    glib::g_free(o.text.cast());
-    if !o.image.is_null() {
-        g_bytes_unref(o.image);
-    }
-    glib::g_free(o.mime.cast());
-    glib::g_free(data);
-}
-
-unsafe fn rich_output(out: &Node, max_lines: c_uint) -> IpynbOutput {
-    let data = out.get(b"data");
-    let html = text_of(get(data, b"text/html"));
-    let markdown = text_of(get(data, b"text/markdown"));
-    let live = html.as_ref().is_some_and(|h| !html_grid_is_static(h));
-    let mut o = match (html, markdown) {
-        (Some(h), _) if !live => Some(output(OUTPUT_HTML, glib::until_nul(&h))),
-        (_, Some(m)) => Some(output(OUTPUT_MARKDOWN, glib::until_nul(&m))),
-        _ => None,
-    };
-    if o.is_none() {
-        o = output_image(data);
-    }
-    if o.is_none() {
-        if let Some(tex) = text_of(get(data, b"text/latex")).and_then(|l| latex_formula(&l)) {
-            o = Some(output(OUTPUT_MATH, &tex));
-        }
-    }
-    match o {
-        Some(o) => o,
-        None => match text_of(get(data, b"text/plain")) {
-            Some(plain) => output_text(OUTPUT_TEXT, glib::until_nul(&plain), max_lines),
-            None => {
-                let note = if live { tr("(interactive HTML output, not shown)") } else { tr("(output not shown)") };
-                output_text(OUTPUT_TEXT, note.as_bytes(), 0)
-            }
-        },
-    }
-}
-
-/// # Safety
-/// `doc` is an IpynbDoc.
-pub unsafe extern "C" fn ipynb_doc_cell_outputs(doc: *const IpynbDoc, index: c_uint, max_lines: c_uint) -> *mut GPtrArray {
-    let list = glib::g_ptr_array_new_with_free_func(Some(output_free));
-    let outputs = get((*doc).cell(index), b"outputs").filter(|o| o.kind == NodeType::Array);
-    for out in outputs.map_or(&[][..], |o| &o.children[..]) {
-        let t = out.get_string(b"output_type");
-        let o = match t {
-            Some(b"stream") => {
-                let err = out.get_string(b"name") == Some(b"stderr");
-                text_of(out.get(b"text")).map(|text| output_text(if err { OUTPUT_ERROR } else { OUTPUT_TEXT }, glib::until_nul(&text), max_lines))
-            }
-            Some(b"error") => {
-                let mut text = Vec::new();
-                let tb = out.get(b"traceback").filter(|t| t.kind == NodeType::Array);
-                for line in tb.map_or(&[][..], |t| &t.children[..]).iter().filter(|l| l.kind == NodeType::String) {
-                    let line = glib::until_nul(line.text.as_deref().unwrap_or_default());
-                    if !text.is_empty() {
-                        text.push(b'\n');
-                    }
-                    text.extend_from_slice(line);
-                }
-                if text.is_empty() {
-                    text = [out.get_string(b"ename").unwrap_or(b"Error"), b": ", out.get_string(b"evalue").unwrap_or_default()].concat();
-                }
-                Some(output_text(OUTPUT_ERROR, &text, max_lines))
-            }
-            Some(b"execute_result" | b"display_data") => {
-                let mut o = rich_output(out, max_lines);
-                o.result = (t == Some(b"execute_result")) as Gboolean;
-                Some(o)
-            }
-            _ => None,
-        };
-        if let Some(o) = o {
-            let p = glib::g_malloc0(std::mem::size_of::<IpynbOutput>()).cast::<IpynbOutput>();
-            p.write(o);
-            glib::g_ptr_array_add(list, p.cast());
-        }
-    }
-    list
 }
 
 // ---- Folding flags ----
@@ -727,68 +571,80 @@ fn cell_metadata(cell: &Node) -> Option<&Node> {
 /// # Safety
 /// `doc` is an IpynbDoc.
 pub unsafe extern "C" fn ipynb_doc_cell_flag(doc: *const IpynbDoc, index: c_uint, flag: c_int) -> Gboolean {
-    let doc = &*doc;
-    let Some(meta) = doc.cell(index).and_then(cell_metadata) else {
-        return 0;
-    };
-    let is_true = |n: Option<&Node>| n.is_some_and(Node::is_true);
-    let on = if flag == FLAG_HEADING_COLLAPSED {
-        doc.cell_type(index) == CELL_MARKDOWN && is_true(meta.get(HEADING_COLLAPSED))
-    } else if doc.cell_type(index) != CELL_CODE {
-        false
-    } else if flag == FLAG_SOURCE_HIDDEN {
-        is_true(get(meta.get(b"jupyter"), b"source_hidden"))
-    } else {
-        is_true(get(meta.get(b"jupyter"), b"outputs_hidden")) || is_true(meta.get(b"collapsed"))
-    };
-    on as Gboolean
+    (*doc).cell_flag(index, flag) as Gboolean
 }
 
 /// # Safety
 /// `doc` is an IpynbDoc.
 pub unsafe extern "C" fn ipynb_doc_set_cell_flag(doc: *mut IpynbDoc, index: c_uint, flag: c_int, on: Gboolean) -> Gboolean {
-    let want = if flag == FLAG_HEADING_COLLAPSED { CELL_MARKDOWN } else { CELL_CODE };
-    if (*doc).cell(index).is_none() || (*doc).cell_type(index) != want {
-        return 0;
-    }
-    let is_on = ipynb_doc_cell_flag(doc, index, flag) != 0;
-    if (on != 0) == is_on {
-        return 0;
-    }
-    let cell = (*doc).cell_mut(index).expect("checked above");
-    if on != 0 && cell_metadata(cell).is_none() {
-        cell.set(b"metadata", node_new(NodeType::Object, None));
-    }
-    let meta = cell.get_mut(b"metadata").expect("a flag is in the metadata");
-    if flag == FLAG_HEADING_COLLAPSED {
-        if on != 0 {
-            meta.set(HEADING_COLLAPSED, node_new(NodeType::Raw, Some(b"true")));
+    (*doc).set_cell_flag(index, flag, on != 0) as Gboolean
+}
+
+impl IpynbDoc {
+    /// Whether flag (IPYNB_FLAG_...) is set on the cell at index
+    pub fn cell_flag(&self, index: c_uint, flag: c_int) -> bool {
+        let Some(meta) = self.cell(index).and_then(cell_metadata) else {
+            return false;
+        };
+        let is_true = |n: Option<&Node>| n.is_some_and(Node::is_true);
+        let on = if flag == FLAG_HEADING_COLLAPSED {
+            self.cell_type(index) == CELL_MARKDOWN && is_true(meta.get(HEADING_COLLAPSED))
+        } else if self.cell_type(index) != CELL_CODE {
+            false
+        } else if flag == FLAG_SOURCE_HIDDEN {
+            is_true(get(meta.get(b"jupyter"), b"source_hidden"))
         } else {
-            meta.remove(HEADING_COLLAPSED);
-        }
-        return 1;
+            is_true(get(meta.get(b"jupyter"), b"outputs_hidden")) || is_true(meta.get(b"collapsed"))
+        };
+        on
     }
-    let member: &[u8] = if flag == FLAG_SOURCE_HIDDEN { b"source_hidden" } else { b"outputs_hidden" };
-    if on != 0 {
-        if meta.get(b"jupyter").map_or(true, |j| !j.is_object()) {
-            meta.set(b"jupyter", node_new(NodeType::Object, None));
+
+    /// Set flag on the cell at index on or off: false when it was already so
+    /// (or the cell cannot have it)
+    pub fn set_cell_flag(&mut self, index: c_uint, flag: c_int, on: bool) -> bool {
+        let want = if flag == FLAG_HEADING_COLLAPSED { CELL_MARKDOWN } else { CELL_CODE };
+        if self.cell(index).is_none() || self.cell_type(index) != want {
+            return false;
         }
-        meta.get_mut(b"jupyter").expect("just set").set(member, node_new(NodeType::Raw, Some(b"true")));
+        let is_on = self.cell_flag(index, flag);
+        if on == is_on {
+            return false;
+        }
+        let cell = self.cell_mut(index).expect("checked above");
+        if on && cell_metadata(cell).is_none() {
+            cell.set(b"metadata", node_new(NodeType::Object, None));
+        }
+        let meta = cell.get_mut(b"metadata").expect("a flag is in the metadata");
+        if flag == FLAG_HEADING_COLLAPSED {
+            if on {
+                meta.set(HEADING_COLLAPSED, node_new(NodeType::Raw, Some(b"true")));
+            } else {
+                meta.remove(HEADING_COLLAPSED);
+            }
+            return true;
+        }
+        let member: &[u8] = if flag == FLAG_SOURCE_HIDDEN { b"source_hidden" } else { b"outputs_hidden" };
+        if on {
+            if meta.get(b"jupyter").map_or(true, |j| !j.is_object()) {
+                meta.set(b"jupyter", node_new(NodeType::Object, None));
+            }
+            meta.get_mut(b"jupyter").expect("just set").set(member, node_new(NodeType::Raw, Some(b"true")));
+            if flag == FLAG_OUTPUTS_HIDDEN {
+                meta.set(b"collapsed", node_new(NodeType::Raw, Some(b"true")));
+            }
+            return true;
+        }
         if flag == FLAG_OUTPUTS_HIDDEN {
-            meta.set(b"collapsed", node_new(NodeType::Raw, Some(b"true")));
+            meta.remove(b"collapsed");
         }
-        return 1;
-    }
-    if flag == FLAG_OUTPUTS_HIDDEN {
-        meta.remove(b"collapsed");
-    }
-    if let Some(jupyter) = meta.get_mut(b"jupyter").filter(|j| j.is_object()) {
-        jupyter.remove(member);
-        if jupyter.children.is_empty() {
-            meta.remove(b"jupyter");
+        if let Some(jupyter) = meta.get_mut(b"jupyter").filter(|j| j.is_object()) {
+            jupyter.remove(member);
+            if jupyter.children.is_empty() {
+                meta.remove(b"jupyter");
+            }
         }
+        true
     }
-    1
 }
 
 fn clear_cell(cell: &mut Node) -> bool {
@@ -806,15 +662,7 @@ fn clear_cell(cell: &mut Node) -> bool {
 /// # Safety
 /// `doc` is an IpynbDoc.
 pub unsafe extern "C" fn ipynb_doc_clear_outputs(doc: *mut IpynbDoc, index: c_uint) -> Gboolean {
-    let doc = &mut *doc;
-    if index != c_uint::MAX {
-        return doc.cell_mut(index).is_some_and(clear_cell) as Gboolean;
-    }
-    let mut any = false;
-    for i in 0..doc.n_cells() {
-        any = clear_cell(doc.cell_mut(i as c_uint).expect("in range")) || any;
-    }
-    any as Gboolean
+    (*doc).clear_outputs(index) as Gboolean
 }
 
 impl IpynbDoc {
@@ -846,30 +694,106 @@ pub unsafe extern "C" fn ipynb_doc_insert_cell(doc: *mut IpynbDoc, index: c_uint
 /// # Safety
 /// `doc` is an IpynbDoc.
 pub unsafe extern "C" fn ipynb_doc_remove_cell(doc: *mut IpynbDoc, index: c_uint) {
-    let cells = &mut (*doc).cells_mut().children;
-    if (index as usize) < cells.len() {
-        cells.remove(index as usize);
-    }
+    (*doc).remove_cell(index);
 }
 
 /// # Safety
 /// `doc` is an IpynbDoc.
 pub unsafe extern "C" fn ipynb_doc_take_cell(doc: *mut IpynbDoc, index: c_uint) -> *mut IpynbCell {
-    let cells = &mut (*doc).cells_mut().children;
-    if (index as usize) < cells.len() {
-        Box::into_raw(Box::new(cells.remove(index as usize)))
-    } else {
-        null_mut()
-    }
+    (*doc).take_cell(index).map_or(null_mut(), |c| Box::into_raw(Box::new(c)))
 }
 
 /// # Safety
 /// `doc` is an IpynbDoc; `cell` a cell taken or copied (owned here).
 pub unsafe extern "C" fn ipynb_doc_put_cell(doc: *mut IpynbDoc, index: c_uint, cell: *mut IpynbCell) -> c_uint {
-    let cells = &mut (*doc).cells_mut().children;
-    let index = (index as usize).min(cells.len());
-    cells.insert(index, *Box::from_raw(cell));
-    index as c_uint
+    (*doc).put_cell(index, *Box::from_raw(cell))
+}
+
+impl IpynbDoc {
+    /// Clear the outputs and execution count of the code cell at index
+    /// (c_uint::MAX: of every cell): whether it had any
+    pub fn clear_outputs(&mut self, index: c_uint) -> bool {
+        if index != c_uint::MAX {
+            return self.cell_mut(index).is_some_and(clear_cell);
+        }
+        let mut any = false;
+        for i in 0..self.n_cells() {
+            any = clear_cell(self.cell_mut(i as c_uint).expect("in range")) || any;
+        }
+        any
+    }
+
+    pub fn remove_cell(&mut self, index: c_uint) {
+        let cells = &mut self.cells_mut().children;
+        if (index as usize) < cells.len() {
+            cells.remove(index as usize);
+        }
+    }
+
+    /// The cell at index taken out of the notebook
+    pub fn take_cell(&mut self, index: c_uint) -> Option<IpynbCell> {
+        let cells = &mut self.cells_mut().children;
+        ((index as usize) < cells.len()).then(|| cells.remove(index as usize))
+    }
+
+    /// A cell taken or copied put at index (clamped): its index
+    pub fn put_cell(&mut self, index: c_uint, cell: IpynbCell) -> c_uint {
+        let cells = &mut self.cells_mut().children;
+        let index = (index as usize).min(cells.len());
+        cells.insert(index, cell);
+        index as c_uint
+    }
+
+    /// A copy of the cell at index
+    pub fn copy_cell(&self, index: c_uint) -> Option<IpynbCell> {
+        self.cell(index).cloned()
+    }
+
+    /// A copy of cell (a new key and id) put at index: its index
+    pub fn paste_cell(&mut self, index: c_uint, cell: &IpynbCell) -> c_uint {
+        let mut copy = cell.clone();
+        self.next_key = self.next_key.wrapping_add(1);
+        copy.cell_key = self.next_key;
+        if self.has_cell_ids() {
+            let id = self.new_cell_id();
+            copy.set(b"id", node_new(NodeType::String, Some(&id)));
+        } else {
+            copy.remove(b"id");
+        }
+        self.put_cell(index, copy)
+    }
+
+    /// Move the cell at from to to (both clamped)
+    pub fn move_cell(&mut self, from: c_uint, to: c_uint) {
+        let cells = &mut self.cells_mut().children;
+        let n = cells.len();
+        if n == 0 {
+            return;
+        }
+        let (from, to) = ((from as usize).min(n - 1), (to as usize).min(n - 1));
+        if from != to {
+            let cell = cells.remove(from);
+            cells.insert(to, cell);
+        }
+    }
+
+    /// The index of the cell with key, -1 when none has it
+    pub fn find_cell(&self, key: c_uint) -> c_int {
+        if key == 0 {
+            return -1;
+        }
+        let cells = self.cells().map_or(&[][..], |c| &c.children[..]);
+        cells.iter().position(|c| c.cell_key == key).map_or(-1, |i| i as c_int)
+    }
+
+    /// The execution count of the code cell at index (-1: none)
+    pub fn set_execution_count(&mut self, index: c_uint, count: c_int) {
+        if self.cell(index).is_none() || self.cell_type(index) != CELL_CODE {
+            return;
+        }
+        let text = if count >= 0 { count.to_string().into_bytes() } else { b"null".to_vec() };
+        self.cell_mut(index).expect("checked above").set(b"execution_count", node_new(NodeType::Raw, Some(&text)));
+    }
 }
 
 /// # Safety
@@ -883,74 +807,71 @@ pub unsafe extern "C" fn ipynb_cell_free(cell: *mut IpynbCell) {
 /// # Safety
 /// `doc` is an IpynbDoc.
 pub unsafe extern "C" fn ipynb_doc_copy_cell(doc: *const IpynbDoc, index: c_uint) -> *mut IpynbCell {
-    (*doc).cell(index).map_or(null_mut(), |c| Box::into_raw(Box::new(c.clone())))
+    (*doc).copy_cell(index).map_or(null_mut(), |c| Box::into_raw(Box::new(c)))
 }
 
 /// # Safety
 /// `doc` is an IpynbDoc; `cell` a cell taken or copied.
 pub unsafe extern "C" fn ipynb_doc_paste_cell(doc: *mut IpynbDoc, index: c_uint, cell: *const IpynbCell) -> c_uint {
-    let d = &mut *doc;
-    let mut copy = (*cell).clone();
-    d.next_key = d.next_key.wrapping_add(1);
-    copy.cell_key = d.next_key;
-    if d.has_cell_ids() {
-        let id = d.new_cell_id();
-        copy.set(b"id", node_new(NodeType::String, Some(&id)));
-    } else {
-        copy.remove(b"id");
-    }
-    ipynb_doc_put_cell(doc, index, Box::into_raw(Box::new(copy)))
+    (*doc).paste_cell(index, &*cell)
 }
 
 /// # Safety
 /// `doc` is an IpynbDoc.
 pub unsafe extern "C" fn ipynb_doc_merge_cells(doc: *mut IpynbDoc, first: c_uint, last: c_uint) -> Gboolean {
-    let doc = &mut *doc;
-    if last as usize >= doc.n_cells() || first >= last {
-        return 0;
-    }
-    let markdown = doc.cell_type(first) == CELL_MARKDOWN;
-    let mut source = Vec::new();
-    let mut pictures: Option<Vec<Node>> = None; // None: no Markdown attachments
-    for i in first..=last {
-        let part = doc.source(i);
-        let part = glib::until_nul(&part);
-        let n = part.iter().rposition(|&c| c != b'\n' && c != b'\r').map_or(0, |p| p + 1);
-        let part = &part[..n];
-        if !part.iter().all(|&c| is_space(c)) {
-            if !source.is_empty() {
-                source.extend_from_slice(b"\n\n");
+    (*doc).merge_cells(first, last) as Gboolean
+}
+
+impl IpynbDoc {
+    /// The cells first..=last merged into the first one (their sources
+    /// joined, its outputs cleared): false when there is nothing to merge
+    pub fn merge_cells(&mut self, first: c_uint, last: c_uint) -> bool {
+        if last as usize >= self.n_cells() || first >= last {
+            return false;
+        }
+        let markdown = self.cell_type(first) == CELL_MARKDOWN;
+        let mut source = Vec::new();
+        let mut pictures: Option<Vec<Node>> = None; // None: no Markdown attachments
+        for i in first..=last {
+            let part = self.source(i);
+            let part = glib::until_nul(&part);
+            let n = part.iter().rposition(|&c| c != b'\n' && c != b'\r').map_or(0, |p| p + 1);
+            let part = &part[..n];
+            if !part.iter().all(|&c| is_space(c)) {
+                if !source.is_empty() {
+                    source.extend_from_slice(b"\n\n");
+                }
+                source.extend_from_slice(part);
             }
-            source.extend_from_slice(part);
-        }
-        // The pictures the merged Markdown shows
-        let attachments = get(doc.cell(i), b"attachments").filter(|a| a.is_object());
-        if !markdown || i == first || doc.cell_type(i) != CELL_MARKDOWN {
-            continue;
-        }
-        if let Some(a) = attachments {
-            pictures.get_or_insert_with(Vec::new).extend(a.children.iter().cloned());
-        }
-    }
-    let into = doc.cell_mut(first).expect("in range");
-    if let Some(pictures) = pictures {
-        if into.get(b"attachments").map_or(true, |t| !t.is_object()) {
-            into.set(b"attachments", node_new(NodeType::Object, None));
-        }
-        let to = into.get_mut(b"attachments").expect("just set");
-        for a in pictures {
-            let key = a.key.clone().unwrap_or_default();
-            if to.get(&key).is_none() {
-                to.set(&key, a);
+            // The pictures the merged Markdown shows
+            let attachments = get(self.cell(i), b"attachments").filter(|a| a.is_object());
+            if !markdown || i == first || self.cell_type(i) != CELL_MARKDOWN {
+                continue;
+            }
+            if let Some(a) = attachments {
+                pictures.get_or_insert_with(Vec::new).extend(a.children.iter().cloned());
             }
         }
+        let into = self.cell_mut(first).expect("in range");
+        if let Some(pictures) = pictures {
+            if into.get(b"attachments").map_or(true, |t| !t.is_object()) {
+                into.set(b"attachments", node_new(NodeType::Object, None));
+            }
+            let to = into.get_mut(b"attachments").expect("just set");
+            for a in pictures {
+                let key = a.key.clone().unwrap_or_default();
+                if to.get(&key).is_none() {
+                    to.set(&key, a);
+                }
+            }
+        }
+        into.set(b"source", node_lines(&source));
+        clear_cell(into);
+        for i in (first + 1..=last).rev() {
+            self.cells_mut().children.remove(i as usize);
+        }
+        true
     }
-    into.set(b"source", node_lines(&source));
-    clear_cell(into);
-    for i in (first + 1..=last).rev() {
-        doc.cells_mut().children.remove(i as usize);
-    }
-    1
 }
 
 /// source[from..to) without its end newlines, if any is left
@@ -1010,16 +931,7 @@ pub unsafe extern "C" fn ipynb_doc_split_cell(doc: *mut IpynbDoc, index: c_uint,
 /// # Safety
 /// `doc` is an IpynbDoc.
 pub unsafe extern "C" fn ipynb_doc_move_cell(doc: *mut IpynbDoc, from: c_uint, to: c_uint) {
-    let cells = &mut (*doc).cells_mut().children;
-    let n = cells.len();
-    if n == 0 {
-        return;
-    }
-    let (from, to) = ((from as usize).min(n - 1), (to as usize).min(n - 1));
-    if from != to {
-        let cell = cells.remove(from);
-        cells.insert(to, cell);
-    }
+    (*doc).move_cell(from, to);
 }
 
 /// # Safety
@@ -1031,21 +943,13 @@ pub unsafe extern "C" fn ipynb_doc_cell_key(doc: *const IpynbDoc, index: c_uint)
 /// # Safety
 /// `doc` is an IpynbDoc.
 pub unsafe extern "C" fn ipynb_doc_find_cell(doc: *const IpynbDoc, key: c_uint) -> c_int {
-    if key == 0 {
-        return -1;
-    }
-    let cells = (*doc).cells().map_or(&[][..], |c| &c.children[..]);
-    cells.iter().position(|c| c.cell_key == key).map_or(-1, |i| i as c_int)
+    (*doc).find_cell(key)
 }
 
 /// # Safety
 /// `doc` is an IpynbDoc.
 pub unsafe extern "C" fn ipynb_doc_set_execution_count(doc: *mut IpynbDoc, index: c_uint, count: c_int) {
-    if (*doc).cell(index).is_none() || (*doc).cell_type(index) != CELL_CODE {
-        return;
-    }
-    let text = if count >= 0 { count.to_string().into_bytes() } else { b"null".to_vec() };
-    (*doc).cell_mut(index).expect("checked above").set(b"execution_count", node_new(NodeType::Raw, Some(&text)));
+    (*doc).set_execution_count(index, count);
 }
 
 /// The JSON object in text as a tree, or None with error set
@@ -1185,16 +1089,5 @@ mod tests {
         let mut out = Vec::new();
         write_string(&mut out, b"q\"\x01\x7f\x08");
         assert_eq!(out, b"\"q\\\"\\u0001\x7f\\b\"");
-    }
-
-    #[test]
-    fn formulas() {
-        assert_eq!(latex_formula(b" $$x^2$$\n"), Some(b"x^2".to_vec()));
-        assert_eq!(latex_formula(b"\\begin{align}a\\end{align}"), Some(b"\\begin{align}a\\end{align}".to_vec()));
-        assert_eq!(latex_formula(b"\\begin{tabular}"), None);
-        assert_eq!(latex_formula(b"$"), None);
-        // g_strstrip() keeps \v (not ASCII space for GLib), strips \f
-        assert_eq!(latex_formula(b"\x0b$a$\x0b"), None);
-        assert_eq!(latex_formula(b"\x0c$a$ "), Some(b"a".to_vec()));
     }
 }

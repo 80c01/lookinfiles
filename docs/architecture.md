@@ -251,6 +251,8 @@ Layers, from bottom to top
   `ipynb_doc_find_cell()`), outputs added as Jupyter stores them
   (`ipynb_doc_append_output()`: lines, stream pieces joined), execution
   count, kernel metadata (`ipynb_doc_set_kernel_info()`).
+- `ipynb_doc_outputs` — the outputs of a notebook's code cells as shown (text, errors,
+  images, formulas, HTML, Markdown), cut to a number of lines
 - `ipynb_outline` — the outline of a notebook for its tab's tagbar: the
   headings of its Markdown cells (`code_outline_markdown()`), each
   `CodeOutlineEntry` at the line of its cell's index (column: its line in

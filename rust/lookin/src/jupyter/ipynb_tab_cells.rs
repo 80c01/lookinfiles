@@ -10,6 +10,7 @@ use crate::gettext::tr_static;
 use crate::glib::{g_strdup_printf, Gboolean};
 use crate::jupyter::ipynb_complete::{ipynb_complete_attach, ipynb_complete_hide};
 use crate::jupyter::ipynb_doc::*;
+use crate::jupyter::ipynb_doc_outputs::ipynb_doc_cell_outputs;
 use crate::jupyter::ipynb_fold::{ipynb_fold_add_heading, ipynb_fold_add_source, ipynb_fold_apply,
                                  ipynb_fold_cycle_all, ipynb_fold_outputs_wrap, ipynb_fold_refresh_outputs,
                                  ipynb_fold_reveal, ipynb_fold_source_note, ipynb_fold_toggle_section};

@@ -241,6 +241,7 @@ pub mod jupyter {
     pub mod ipynb_bar;
     pub mod ipynb_complete;
     pub mod ipynb_doc;
+    pub mod ipynb_doc_outputs;
     pub mod ipynb_fold;
     pub mod ipynb_kernel;
     pub mod ipynb_menu;
