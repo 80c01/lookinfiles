@@ -2,22 +2,22 @@
 //! (widgets/path_suggest.rs): a popover listing, as you type, the
 //! entries of the folder typed, read in the background, then the extra
 //! suggestions of the caller; keys to choose, complete and take one.
+//!
+//! Rust API: `attach()`, `set_extra()`, `is_open()`; the path_suggest_*
+//! functions are thin wrappers for the callers holding raw pointers.
 
 use crate::core::folder_complete;
 use crate::glib::{cstr, cstring, path_bytes, path_from_bytes};
-use crate::gtk_glue::adopt;
+use crate::gtk_glue::{self, adopt};
 use gtk4::gio;
 use gtk4::glib;
-use gtk4::glib::translate::{from_glib_borrow, Borrowed, ToGlibPtr};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::null_mut;
+use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::rc::{Rc, Weak};
 
 use gtk4::ffi::GtkWidget;
-use gtk4::glib::gobject_ffi as gobject;
-use crate::theme::icons::{file_type_image_set, glyph_image_new, glyph_image_set, icon_image_new};
+use crate::theme::icons::{file_type_image_update, glyph_image, glyph_image_update, icon_image};
 
 /// PathSuggestKind
 pub const PATH_SUGGEST_FOLDERS: c_int = 0;
@@ -25,7 +25,7 @@ pub const PATH_SUGGEST_PROGRAMS: c_int = 1;
 
 pub const PATH_SUGGEST_MAX: c_uint = 50;
 
-const SUGGEST_KEY: &CStr = c"lookin-path-suggest";
+const SUGGEST_KEY: &str = "lookin-path-suggest";
 /// Entries read from one folder
 const MAX_LISTED: usize = 5000;
 /// PATH_SUGGEST_MAX
@@ -34,17 +34,11 @@ const SUGGEST_MAX: usize = 50;
 const FOLDERS: c_int = 0;
 const PROGRAMS: c_int = 1;
 
+type Extra = unsafe extern "C" fn(text: *const c_char, is_path: c_int, out: *mut glib::ffi::GPtrArray, data: *mut c_void);
+
 /// Extra suggestions from a Rust closure: (text typed, whether it is a
 /// path) -> the texts to add
 pub type ExtraFn = Rc<dyn Fn(&[u8], bool) -> Vec<Vec<u8>>>;
-
-type Extra = unsafe extern "C" fn(text: *const c_char, is_path: c_int, out: *mut glib::ffi::GPtrArray, data: *mut c_void);
-
-extern "C" {
-    // theme/icons.rs (C)
-    fn g_markup_printf_escaped(format: *const c_char, ...) -> *mut c_char;
-    fn g_utf8_collate(a: *const c_char, b: *const c_char) -> c_int;
-}
 
 struct Entry {
     name: std::ffi::CString,
@@ -53,9 +47,7 @@ struct Entry {
 
 struct Suggest {
     kind: c_int,
-    extra: Cell<Option<Extra>>,
-    extra_data: Cell<*mut c_void>,
-    extra_fn: std::cell::RefCell<Option<ExtraFn>>,
+    extra: RefCell<Option<ExtraFn>>,
     entry: glib::WeakRef<gtk4::Widget>,
     popover: gtk4::Popover,
     scroll: gtk4::ScrolledWindow,
@@ -175,13 +167,16 @@ fn collect_path(
         start_listing(s, dir);
     }
     let Some(entries) = s.entries.borrow().clone() else { return };
-    let mut scored: Vec<(c_int, bool, &Entry)> = entries
+    let mut scored: Vec<(c_int, bool, &Entry, glib::CollationKey)> = entries
         .iter()
-        .map(|e| {
+        .filter_map(|e| {
             let name = e.name.as_bytes();
-            (folder_complete::name_score(name, prefix), s.kind == PROGRAMS && !e.dir && folder_complete::is_python(name), e)
+            let score = folder_complete::name_score(name, prefix);
+            (score >= 0).then(|| {
+                let key = glib::CollationKey::from(String::from_utf8_lossy(name));
+                (score, s.kind == PROGRAMS && !e.dir && folder_complete::is_python(name), e, key)
+            })
         })
-        .filter(|sc| sc.0 >= 0)
         .collect();
     scored.sort_by(|x, y| {
         if x.0 != y.0 {
@@ -190,10 +185,9 @@ fn collect_path(
         if x.1 != y.1 {
             return if x.1 { std::cmp::Ordering::Less } else { std::cmp::Ordering::Greater };
         }
-        // SAFETY: C strings
-        unsafe { g_utf8_collate(x.2.name.as_ptr(), y.2.name.as_ptr()) }.cmp(&0)
+        x.3.cmp(&y.3)
     });
-    for (_, _, e) in scored {
+    for (_, _, e, _) in scored {
         let mut joined = folder_complete::join(Some(text), e.name.as_bytes());
         if e.dir && s.kind == PROGRAMS {
             joined.push(b'/');
@@ -213,12 +207,7 @@ fn hide(s: &Suggest) {
 
 fn entry_text(s: &Suggest) -> Vec<u8> {
     let Some(entry) = s.entry.upgrade() else { return Vec::new() };
-    // SAFETY: a live editable
-    unsafe {
-        cstr(gtk4::ffi::gtk_editable_get_text(entry.as_ptr() as *mut gtk4::ffi::GtkEditable))
-            .unwrap_or_default()
-            .to_vec()
-    }
+    entry.dynamic_cast_ref::<gtk4::Editable>().map_or_else(Vec::new, |e| e.text().as_bytes().to_vec())
 }
 
 fn refresh(s: &Rc<Suggest>) {
@@ -234,36 +223,18 @@ fn refresh(s: &Rc<Suggest>) {
     if let Some((dir, prefix)) = split {
         collect_path(s, &text, &dir, &prefix, &mut out, &mut seen);
     }
-    if let Some(extra) = s.extra.get() {
-        // SAFETY: a new GPtrArray handed to the caller's function, its
-        // strings (newly allocated) taken here
-        unsafe {
-            let array = glib::ffi::g_ptr_array_new();
-            let t = cstring(&text);
-            extra(t.as_ptr(), is_path as c_int, array, s.extra_data.get());
-            for i in 0..(*array).len as usize {
-                let p = *(*array).pdata.add(i) as *mut c_char;
-                if let Some(b) = cstr(p) {
-                    add_unique(&mut out, &mut seen, b.to_vec());
-                }
-                glib::ffi::g_free(p.cast());
-            }
-            glib::ffi::g_ptr_array_unref(array);
-        }
-    }
-    let extra_fn = s.extra_fn.borrow().clone();
-    if let Some(f) = extra_fn {
-        for b in f(&text, is_path) {
-            add_unique(&mut out, &mut seen, b);
+    // Not borrowed while it runs: it may set another extra
+    let extra = s.extra.borrow().clone();
+    if let Some(extra) = extra {
+        for t in extra(&text, is_path) {
+            add_unique(&mut out, &mut seen, t);
         }
     }
     let n = out.len();
-    let texts: Vec<std::ffi::CString> = out.iter().map(|t| cstring(t)).collect();
-    let mut ptrs: Vec<*const c_char> = texts.iter().map(|t| t.as_ptr()).collect();
-    ptrs.push(std::ptr::null());
+    let texts: Vec<String> = out.iter().map(|t| String::from_utf8_lossy(t).into_owned()).collect();
+    let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
     let old = s.shown.n_items();
-    // SAFETY: a live string list, a NULL-terminated vector of C strings
-    unsafe { gtk4::ffi::gtk_string_list_splice(s.shown.to_glib_none().0, 0, old, ptrs.as_ptr()) };
+    s.shown.splice(0, old, &refs);
     s.selection.set_selected(gtk4::INVALID_LIST_POSITION);
     if n == 0 {
         if s.popover.is_visible() {
@@ -299,10 +270,7 @@ fn accept(s: &Rc<Suggest>, drill: bool) {
     if pos == gtk4::INVALID_LIST_POSITION {
         return;
     }
-    // SAFETY: a position of the list
-    let text = unsafe { cstr(gtk4::ffi::gtk_string_list_get_string(s.shown.to_glib_none().0, pos)) }
-        .unwrap_or_default()
-        .to_vec();
+    let text = s.shown.string(pos).map_or_else(Vec::new, |t| t.as_bytes().to_vec());
     let folder = s.is_folder_text(&text);
     let open = folder && (drill || s.kind == PROGRAMS);
     let mut set = text.clone();
@@ -310,14 +278,9 @@ fn accept(s: &Rc<Suggest>, drill: bool) {
         set.push(b'/');
     }
     s.quiet.set(true);
-    if let Some(entry) = s.entry.upgrade() {
-        let c = cstring(&set);
-        // SAFETY: a live editable, a C string
-        unsafe {
-            let e = entry.as_ptr() as *mut gtk4::ffi::GtkEditable;
-            gtk4::ffi::gtk_editable_set_text(e, c.as_ptr());
-            gtk4::ffi::gtk_editable_set_position(e, -1);
-        }
+    if let Some(e) = s.entry.upgrade().and_then(|e| e.dynamic_cast::<gtk4::Editable>().ok()) {
+        e.set_text(&String::from_utf8_lossy(&set));
+        e.set_position(-1);
     }
     s.quiet.set(false);
     if open {
@@ -404,11 +367,8 @@ fn on_setup(kind: c_int, item: &gtk4::ListItem) {
     let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
     row.set_margin_start(4);
     row.set_margin_end(4);
-    // SAFETY: C constructors of floating images, sunk by the box
-    unsafe {
-        let image = if kind == FOLDERS { icon_image_new(c"folder".as_ptr()) } else { glyph_image_new(c"folder".as_ptr()) };
-        gtk4::ffi::gtk_box_append(row.to_glib_none().0, image);
-    }
+    let image: gtk4::Widget = if kind == FOLDERS { icon_image(c"folder") } else { glyph_image(Some(b"folder")).upcast() };
+    row.append(&image);
     let label = gtk4::Label::new(None);
     label.set_xalign(0.0);
     label.set_ellipsize(gtk4::pango::EllipsizeMode::Start);
@@ -421,8 +381,7 @@ fn on_setup(kind: c_int, item: &gtk4::ListItem) {
 /// Python or another program
 fn on_bind(s: &Suggest, item: &gtk4::ListItem) {
     let Some(obj) = item.item().and_downcast::<gtk4::StringObject>() else { return };
-    // SAFETY: a live string object
-    let text = unsafe { cstr(gtk4::ffi::gtk_string_object_get_string(obj.to_glib_none().0)) }.unwrap_or_default().to_vec();
+    let text = obj.string().as_bytes().to_vec();
     let folder = s.is_folder_text(&text);
     let mut path = text;
     while path.len() > 1 && path.last() == Some(&b'/') {
@@ -434,50 +393,37 @@ fn on_bind(s: &Suggest, item: &gtk4::ListItem) {
         _ => &path,
     };
     let Some(row) = item.child() else { return };
-    let row_ptr: *mut GtkWidget = row.to_glib_none().0;
-    // SAFETY: the row made by on_setup: an image then a label
-    unsafe {
-        if s.kind == PROGRAMS {
-            let image = gtk4::ffi::gtk_widget_get_first_child(row_ptr);
+    // The row made by on_setup: an image then a label
+    if s.kind == PROGRAMS {
+        if let Some(image) = row.first_child().and_downcast::<gtk4::Image>() {
             if folder {
-                glyph_image_set(image, c"folder".as_ptr());
+                glyph_image_update(&image, Some(b"folder"));
             } else if folder_complete::is_python(name) {
-                file_type_image_set(image, c"python.py".as_ptr(), 0);
+                file_type_image_update(&image, c"python.py", false);
             } else {
-                glyph_image_set(image, c"utilities-terminal".as_ptr());
+                glyph_image_update(&image, Some(b"utilities-terminal"));
             }
         }
-        let markup = match slash {
-            Some(i) if i + 1 < path.len() => {
-                let parent = if i == 0 { b"/".to_vec() } else { path[..i].to_vec() };
-                let (n, p) = (cstring(&path[i + 1..]), cstring(&parent));
-                g_markup_printf_escaped(
-                    c"%s  <span foreground=\"%s\">%s</span>".as_ptr(),
-                    n.as_ptr(),
-                    crate::theme::palette::palette_color(crate::theme::palette::PAL_FG_SUBTLE as c_int).as_ptr(),
-                    p.as_ptr(),
-                )
-            }
-            _ => {
-                let p = cstring(&path);
-                g_markup_printf_escaped(c"%s".as_ptr(), p.as_ptr())
-            }
-        };
-        let label = gtk4::ffi::gtk_widget_get_last_child(row_ptr);
-        gtk4::ffi::gtk_label_set_markup(label as *mut gtk4::ffi::GtkLabel, markup);
-        glib::ffi::g_free(markup.cast());
+    }
+    let escape = |b: &[u8]| glib::markup_escape_text(&String::from_utf8_lossy(b));
+    let markup = match slash {
+        Some(i) if i + 1 < path.len() => {
+            let parent: &[u8] = if i == 0 { b"/" } else { &path[..i] };
+            let colour = crate::theme::palette::palette_color(crate::theme::palette::PAL_FG_SUBTLE as c_int);
+            format!("{}  <span foreground=\"{}\">{}</span>", escape(&path[i + 1..]), escape(colour.to_bytes()), escape(parent))
+        }
+        _ => escape(&path).to_string(),
+    };
+    if let Some(label) = row.last_child().and_downcast::<gtk4::Label>() {
+        label.set_markup(&markup);
     }
 }
 
-unsafe extern "C" fn suggest_free(p: *mut c_void) {
-    drop(Box::from_raw(p as *mut Rc<Suggest>));
-}
-
-/// # Safety
-/// `entry` is a GtkEntry (a GtkEditable).
-pub unsafe extern "C" fn path_suggest_attach(entry: *mut GtkWidget, kind: c_int) {
+/// Suggestions under entry (a GtkEditable widget): PATH_SUGGEST_FOLDERS or
+/// PATH_SUGGEST_PROGRAMS
+pub fn attach(entry: &impl IsA<gtk4::Widget>, kind: c_int) {
     adopt();
-    let entry_w: Borrowed<gtk4::Widget> = from_glib_borrow(entry);
+    let entry_w = entry.upcast_ref::<gtk4::Widget>();
     let shown = gtk4::StringList::new(&[]);
     let selection = gtk4::SingleSelection::new(Some(shown.clone()));
     selection.set_autoselect(false);
@@ -503,9 +449,7 @@ pub unsafe extern "C" fn path_suggest_attach(entry: *mut GtkWidget, kind: c_int)
     let focus = gtk4::EventControllerFocus::new();
     let s = Rc::new(Suggest {
         kind,
-        extra: Cell::new(None),
-        extra_data: Cell::new(null_mut()),
-        extra_fn: std::cell::RefCell::new(None),
+        extra: RefCell::new(None),
         entry: entry_w.downgrade(),
         popover,
         scroll,
@@ -573,60 +517,96 @@ pub unsafe extern "C" fn path_suggest_attach(entry: *mut GtkWidget, kind: c_int)
         });
     }
     entry_w.connect_destroy(move |entry| {
-        let p = gobject::g_object_get_data(entry.as_ptr().cast(), SUGGEST_KEY.as_ptr()) as *const Rc<Suggest>;
-        if let Some(s) = p.as_ref().cloned() {
+        if let Some(s) = of_entry(entry) {
             s.forget_listing();
             s.popover.unparent();
             // Frees the state (the reference on the entry)
-            gobject::g_object_set_data(entry.as_ptr().cast(), SUGGEST_KEY.as_ptr(), null_mut());
+            gtk_glue::clear_rust_data::<_, Suggest>(entry, SUGGEST_KEY);
         }
     });
-    crate::gtk_glue::set_data_full(&*entry_w, SUGGEST_KEY, Box::into_raw(Box::new(s)).cast(), Some(suggest_free));
+    gtk_glue::set_rust_data(entry_w, SUGGEST_KEY, s);
 }
 
-unsafe fn of_entry(entry: *mut GtkWidget) -> Option<Rc<Suggest>> {
-    if entry.is_null() {
-        return None;
-    }
-    let p = gobject::g_object_get_data(entry.cast(), SUGGEST_KEY.as_ptr()) as *const Rc<Suggest>;
-    p.as_ref().cloned()
+fn of_entry(entry: &impl IsA<gtk4::Widget>) -> Option<Rc<Suggest>> {
+    gtk_glue::rust_data::<_, Suggest>(entry.upcast_ref::<gtk4::Widget>(), SUGGEST_KEY)
 }
 
-/// # Safety
-/// `entry` is a widget; extra takes data.
-pub unsafe extern "C" fn path_suggest_set_extra(entry: *mut GtkWidget, extra: Option<Extra>, data: *mut c_void) {
+/// The caller's suggestions after the folder's entries (None: none);
+/// ignored for an entry without suggestions
+pub fn set_extra(entry: &impl IsA<gtk4::Widget>, extra: Option<ExtraFn>) {
     let Some(s) = of_entry(entry) else { return };
-    s.extra.set(extra);
-    s.extra_data.set(data);
+    s.extra.replace(extra);
 }
 
-/// TRUE while the suggestions of entry are on screen
+/// True while the suggestions of entry are on screen
+pub fn is_open(entry: &impl IsA<gtk4::Widget>) -> bool {
+    adopt();
+    of_entry(entry).is_some_and(|s| s.popover.is_visible())
+}
+
+/// attach() for C-shaped callers
+///
+/// # Safety
+/// `entry` is a GtkEntry (a GtkEditable).
+pub unsafe extern "C" fn path_suggest_attach(entry: *mut GtkWidget, kind: c_int) {
+    adopt();
+    attach(&*gtk_glue::borrow_c(entry), kind);
+}
+
+/// set_extra() for C-shaped callers: extra fills a GPtrArray with newly
+/// allocated strings, taken here
+///
+/// # Safety
+/// `entry` is a widget; extra takes data, alive with the entry.
+pub unsafe extern "C" fn path_suggest_set_extra(entry: *mut GtkWidget, extra: Option<Extra>, data: *mut c_void) {
+    if entry.is_null() {
+        return;
+    }
+    let extra = extra.map(|f| -> ExtraFn {
+        Rc::new(move |text: &[u8], is_path: bool| {
+            let mut out = Vec::new();
+            // SAFETY: a new GPtrArray handed to the caller's function, its
+            // strings (newly allocated) taken here
+            unsafe {
+                let array = glib::ffi::g_ptr_array_new();
+                let t = cstring(text);
+                f(t.as_ptr(), is_path as c_int, array, data);
+                for i in 0..(*array).len as usize {
+                    let p = *(*array).pdata.add(i) as *mut c_char;
+                    if let Some(b) = cstr(p) {
+                        out.push(b.to_vec());
+                    }
+                    glib::ffi::g_free(p.cast());
+                }
+                glib::ffi::g_ptr_array_unref(array);
+            }
+            out
+        })
+    });
+    set_extra(&*gtk_glue::borrow_c(entry), extra);
+}
+
+/// is_open() for C-shaped callers
 ///
 /// # Safety
 /// `entry` is NULL or a widget.
 pub unsafe extern "C" fn path_suggest_is_open(entry: *mut GtkWidget) -> c_int {
-    adopt();
-    of_entry(entry).is_some_and(|s| s.popover.is_visible()) as c_int
+    (!entry.is_null() && is_open(&*gtk_glue::borrow_c(entry))) as c_int
 }
 
-/// path_suggest_attach() on an editable widget (any other: nothing)
+/// attach() on an editable widget (any other: nothing)
 pub fn path_suggest_attach_to(entry: &gtk4::Widget, kind: c_int) {
     if entry.is::<gtk4::Editable>() {
-        // SAFETY: a GtkEditable
-        unsafe { path_suggest_attach(entry.as_ptr(), kind) }
+        attach(entry, kind);
     }
 }
 
 /// The extra suggestions of an entry attached, from a closure
 pub fn path_suggest_set_extra_fn(entry: &gtk4::Widget, extra: ExtraFn) {
-    // SAFETY: a live widget
-    if let Some(s) = unsafe { of_entry(entry.as_ptr()) } {
-        s.extra_fn.replace(Some(extra));
-    }
+    set_extra(entry, Some(extra));
 }
 
 /// The suggestions of entry are on screen
 pub fn path_suggest_open(entry: &gtk4::Widget) -> bool {
-    // SAFETY: a live widget
-    unsafe { path_suggest_is_open(entry.as_ptr()) != 0 }
+    is_open(entry)
 }

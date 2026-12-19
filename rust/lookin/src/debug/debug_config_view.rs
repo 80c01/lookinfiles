@@ -18,12 +18,12 @@ use crate::glib as g;
 use crate::glib::Arg;
 use crate::jupyter::ipynb_python;
 use crate::theme::theme::theme_add_css;
-use crate::widgets::path_suggest::{path_suggest_attach, path_suggest_set_extra};
+use crate::widgets::path_suggest;
 use gtk4::glib;
 use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_void, CStr};
+use std::ffi::{c_int, CStr};
 use std::ptr::null_mut;
 use std::rc::Rc;
 use std::time::Duration;
@@ -203,7 +203,7 @@ fn on_check_toggled(v: &View, check: &gtk4::CheckButton) {
 ///
 /// # Safety
 /// `out` is a GPtrArray of g_free()'d strings.
-unsafe fn add_found(text: &[u8], is_path: bool, out: *mut glib::ffi::GPtrArray, found: &[Vec<u8>]) {
+fn add_found(text: &[u8], is_path: bool, out: &mut Vec<Vec<u8>>, found: &[Vec<u8>]) {
     let needle = g::casefold(text);
     for item in found {
         let show = if text.is_empty() {
@@ -214,8 +214,8 @@ unsafe fn add_found(text: &[u8], is_path: bool, out: *mut glib::ffi::GPtrArray, 
             let hay = g::casefold(item);
             hay.windows(needle.len()).any(|w| w == &needle[..])
         };
-        if show && (*out).len < PATH_SUGGEST_MAX {
-            glib::ffi::g_ptr_array_add(out, g::strdup(item).cast());
+        if show && out.len() < PATH_SUGGEST_MAX as usize {
+            out.push(item.clone());
         }
     }
 }
@@ -251,18 +251,9 @@ fn python_scripts(root: &[u8]) -> Vec<Vec<u8>> {
     out
 }
 
-/// The View of a path_suggest extra's data
-///
-/// # Safety
-/// `data` is the pointer of a View's Rc, alive with its section.
-unsafe fn view_of_data<'a>(data: *mut c_void) -> &'a View {
-    &*(data as *const View)
-}
-
-unsafe extern "C" fn on_program_extra(text: *const c_char, is_path: c_int, out: *mut glib::ffi::GPtrArray,
-                                      data: *mut c_void) {
-    let v = view_of_data(data);
-    let Some(root) = v.root.borrow().clone() else { return };
+fn on_program_extra(v: &View, text: &[u8], is_path: bool) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    let Some(root) = v.root.borrow().clone() else { return out };
     if v.programs.borrow().is_none() {
         let programs = if v.kind.get() == DEBUG_KIND_PYTHON {
             python_scripts(&root)
@@ -271,23 +262,24 @@ unsafe extern "C" fn on_program_extra(text: *const c_char, is_path: c_int, out: 
         };
         v.programs.replace(Some(programs));
     }
-    add_found(g::cstr(text).unwrap_or_default(), is_path != 0, out, v.programs.borrow().as_deref().unwrap_or_default());
+    add_found(text, is_path, &mut out, v.programs.borrow().as_deref().unwrap_or_default());
+    out
 }
 
 fn choices_file() -> Vec<u8> {
     g::build_filename(&g::path_bytes(&crate::core::app_paths::app_config_path()), b"jupyter.ini")
 }
 
-unsafe extern "C" fn on_python_extra(text: *const c_char, is_path: c_int, out: *mut glib::ffi::GPtrArray,
-                                     data: *mut c_void) {
-    let v = view_of_data(data);
-    let Some(root) = v.root.borrow().clone() else { return };
+fn on_python_extra(v: &View, text: &[u8], is_path: bool) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    let Some(root) = v.root.borrow().clone() else { return out };
     if v.pythons.borrow().is_none() {
         let path = std::env::var_os("PATH").map(|p| g::path_bytes(std::path::Path::new(&p)).into_owned());
         let found = ipynb_python::found(Some(&root), Some(&home()), path.as_deref());
         v.pythons.replace(Some(found.iter().map(|p| shown_path(&root, p)).collect()));
     }
-    add_found(g::cstr(text).unwrap_or_default(), is_path != 0, out, v.pythons.borrow().as_deref().unwrap_or_default());
+    add_found(text, is_path, &mut out, v.pythons.borrow().as_deref().unwrap_or_default());
+    out
 }
 
 // --- Showing a project ---
@@ -530,13 +522,17 @@ pub unsafe extern "C" fn debug_config_view_new(app: *mut AppData) -> *mut Widget
             }
         }));
     }
-    let entry_ptr = |f: Field| -> *mut Widget { v.entries[f as usize].upcast_ref::<gtk4::Widget>().to_glib_none().0 };
-    let data = Rc::as_ptr(&v) as *mut c_void; // alive with the expander
-    path_suggest_attach(entry_ptr(Field::Program), PATH_SUGGEST_PROGRAMS);
-    path_suggest_set_extra(entry_ptr(Field::Program), Some(on_program_extra), data);
-    path_suggest_attach(entry_ptr(Field::Cwd), PATH_SUGGEST_FOLDERS);
-    path_suggest_attach(entry_ptr(Field::Python), PATH_SUGGEST_PROGRAMS);
-    path_suggest_set_extra(entry_ptr(Field::Python), Some(on_python_extra), data);
+    let entry = |f: Field| &v.entries[f as usize];
+    // The View holds the entries: the extras hold it weakly
+    let extra = |f: fn(&View, &[u8], bool) -> Vec<Vec<u8>>| -> path_suggest::ExtraFn {
+        let weak = weak.clone();
+        Rc::new(move |text, is_path| weak.upgrade().map_or_else(Vec::new, |v| f(&v, text, is_path)))
+    };
+    path_suggest::attach(entry(Field::Program), PATH_SUGGEST_PROGRAMS);
+    path_suggest::set_extra(entry(Field::Program), Some(extra(on_program_extra)));
+    path_suggest::attach(entry(Field::Cwd), PATH_SUGGEST_FOLDERS);
+    path_suggest::attach(entry(Field::Python), PATH_SUGGEST_PROGRAMS);
+    path_suggest::set_extra(entry(Field::Python), Some(extra(on_python_extra)));
 
     expander.set_data(VIEW_KEY, v.clone());
     expander.connect_expanded_notify(glib::clone!(#[strong] weak, move |e| {

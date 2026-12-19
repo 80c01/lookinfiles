@@ -125,3 +125,10 @@ pub fn rust_data<O: IsA<gtk4::glib::Object>, T: 'static>(object: &O, key: &str) 
     // while the object holds it: cloned before anything can replace it
     unsafe { object.as_ref().data::<std::rc::Rc<T>>(&key).map(|p| p.as_ref().clone()) }
 }
+
+/// Drop the Rust data of set_rust_data() now (nothing when absent)
+pub fn clear_rust_data<O: IsA<gtk4::glib::Object>, T: 'static>(object: &O, key: &str) {
+    let key = typed_key::<T>(key);
+    // SAFETY: data under this key is an Rc<T> (set_rust_data())
+    drop(unsafe { object.as_ref().steal_data::<std::rc::Rc<T>>(&key) });
+}

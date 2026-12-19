@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 pub const SUITE: Suite = Suite {
     name: "path_suggest",
     display: true,
-    cases: &[("folders", folders), ("programs", programs), ("removed", removed)],
+    cases: &[("folders", folders), ("programs", programs), ("removed", removed), ("safe_api", safe_api)],
     init: Some(init),
     fini: Some(fini),
     ..Suite::BASE
@@ -315,5 +315,37 @@ fn removed() {
         g::gtk_widget_grab_focus(button);
         run_loop();
     }
+    destroy(win);
+}
+
+/// The Rust API: attach(), set_extra() with a closure, is_open()
+fn safe_api() {
+    use gtk4::prelude::*;
+    use lookin::widgets::path_suggest as ps;
+    if no_display() {
+        return;
+    }
+    let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    let entry = gtk4::Entry::new();
+    bx.append(&entry);
+    ps::attach(&entry, PATH_SUGGEST_FOLDERS);
+    let calls = std::rc::Rc::new(RefCell::new(Vec::new()));
+    let seen = calls.clone();
+    ps::set_extra(&entry, Some(std::rc::Rc::new(move |text: &[u8], is_path: bool| {
+        seen.borrow_mut().push((String::from_utf8_lossy(text).into_owned(), is_path));
+        vec![b"extra-one".to_vec(), b"extra-one".to_vec()]
+    })));
+    ps::set_extra(&gtk4::Entry::new(), None); // no suggestions there: ignored
+    // SAFETY: a live box
+    let win = unsafe { display::window(bx.upcast_ref::<gtk4::Widget>().as_ptr()) };
+    entry.grab_focus();
+    run_loop();
+    assert!(!ps::is_open(&entry));
+    let e = entry.upcast_ref::<gtk4::Widget>().as_ptr();
+    type_text(e, "~/al");
+    assert!(ps::is_open(&entry));
+    assert_shown(e, "~/alpha ~/alphabet extra-one");
+    assert!(calls.borrow().iter().any(|(t, p)| t == "~/al" && *p));
+    assert!(!ps::is_open(&gtk4::Entry::new()));
     destroy(win);
 }

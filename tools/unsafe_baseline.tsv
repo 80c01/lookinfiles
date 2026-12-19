@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	12262	18358	3138	0	0	155
+# total	12247	18332	3135	0	0	155
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -81,7 +81,7 @@ rust/lookin/src/core/vfs.rs	63	198	32	0	0	0
 rust/lookin/src/core/vfs_cache.rs	3	3	0	0	0	0
 rust/lookin/src/core/vfs_watch.rs	1	0	0	0	0	0
 rust/lookin/src/core/wsl_distros.rs	7	16	5	0	0	0
-rust/lookin/src/debug/debug_config_view.rs	11	17	4	0	0	0
+rust/lookin/src/debug/debug_config_view.rs	7	6	2	0	0	0
 rust/lookin/src/debug/debug_session.rs	52	37	13	0	0	0
 rust/lookin/src/debug/debug_session_start.rs	19	4	1	0	0	0
 rust/lookin/src/debug/debug_tab.rs	36	44	17	0	0	0
@@ -165,7 +165,7 @@ rust/lookin/src/git/git_stash_view.rs	4	6	0	0	0	0
 rust/lookin/src/git/git_state.rs	18	32	14	0	0	0
 rust/lookin/src/git/git_tab.rs	11	18	6	0	0	0
 rust/lookin/src/glib.rs	126	414	12	0	0	0
-rust/lookin/src/gtk_glue.rs	12	12	1	0	0	0
+rust/lookin/src/gtk_glue.rs	13	12	1	0	0	0
 rust/lookin/src/jupyter/ipynb_bar.rs	7	1	0	0	0	0
 rust/lookin/src/jupyter/ipynb_complete.rs	32	64	11	0	0	0
 rust/lookin/src/jupyter/ipynb_doc.rs	38	72	34	0	0	0
@@ -279,7 +279,7 @@ rust/lookin/src/widgets/minimap_render.rs	33	75	6	0	0	0
 rust/lookin/src/widgets/outline_keys.rs	20	12	4	0	0	0
 rust/lookin/src/widgets/outline_pane.rs	74	123	46	0	0	1
 rust/lookin/src/widgets/panels.rs	30	62	18	0	0	0
-rust/lookin/src/widgets/path_suggest.rs	18	23	5	0	0	0
+rust/lookin/src/widgets/path_suggest.rs	5	8	4	0	0	0
 rust/lookin/src/widgets/sparkline.rs	7	8	7	0	0	0
 rust/lookin/src/widgets/split_menu.rs	67	111	32	0	0	1
 rust/lookin/src/widgets/tab_drop.rs	64	126	33	0	0	1
@@ -587,7 +587,7 @@ rust/lookin/tests/unit/widgets/icon_picker.rs	12	15	1	0	0	0
 rust/lookin/tests/unit/widgets/minimap.rs	15	17	1	0	0	0
 rust/lookin/tests/unit/widgets/outline_pane.rs	39	28	7	0	0	0
 rust/lookin/tests/unit/widgets/panels.rs	13	17	1	0	0	0
-rust/lookin/tests/unit/widgets/path_suggest.rs	13	19	1	0	0	0
+rust/lookin/tests/unit/widgets/path_suggest.rs	14	19	1	0	0	0
 rust/lookin/tests/unit/widgets/sparkline.rs	11	8	0	0	0	0
 rust/lookin/tests/unit/widgets/split_menu.rs	29	31	5	0	0	0
 rust/lookin/tests/unit/widgets/tab_drop.rs	21	32	3	0	0	0
