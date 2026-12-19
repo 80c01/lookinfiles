@@ -11,7 +11,7 @@ use gtk4::ffi as g;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, app_notice_get};
 use lookin::core::app_types::AppData;
-use lookin::preview::preview_doc::{preview_doc_add_path, preview_doc_free, preview_doc_new, PreviewDoc};
+use lookin::preview::preview_doc::PreviewDoc;
 use lookin::preview::preview_location::*;
 use lookin::preview::preview_state::{preview_state_free, preview_state_set_file};
 use std::cell::Cell;
@@ -89,15 +89,14 @@ fn set_file(app: *mut AppData, path: &str, name: &str) {
     unsafe { preview_state_set_file(app, p.as_ptr(), n.as_ptr()) };
 }
 
-fn add_path(doc: *mut PreviewDoc, start: i32, path: &str) {
+fn add_path(doc: &mut PreviewDoc, start: i32, path: &str) {
     let p = cstr(path);
-    // SAFETY: a live doc, a C string
-    unsafe { preview_doc_add_path(doc, start, p.as_ptr()) };
+    doc.add_path(start, p.to_bytes());
 }
 
-fn shown(app: *mut AppData, doc: *mut PreviewDoc, path: Option<&str>) {
+fn shown(app: *mut AppData, doc: Option<&PreviewDoc>, path: Option<&str>) {
     let p = path.map(cstr);
-    // SAFETY: the case's app, NULL or a live doc, NULL or a C string
+    // SAFETY: the case's app, NULL or a C string
     unsafe { preview_location_shown(app, doc, p.as_ref().map_or(null(), |p| p.as_ptr())) };
 }
 
@@ -132,12 +131,12 @@ fn follow() {
     assert_eq!(unsafe { preview_location_copy(app) }, 0);
     assert!(!key(app, gdk::GDK_KEY_y as c_uint, 0));
 
-    let doc = preview_doc_new();
-    add_path(doc, 0, "$");
-    add_path(doc, 4, "$.a");
-    add_path(doc, 14, "$.b[0]");
+    let mut doc = PreviewDoc::new();
+    add_path(&mut doc, 0, "$");
+    add_path(&mut doc, 4, "$.a");
+    add_path(&mut doc, 14, "$.b[0]");
     cursor_at(buffer(), 5);
-    shown(app, doc, Some("/x/data.json"));
+    shown(app, Some(&doc), Some("/x/data.json"));
     assert_eq!(current(app), Some("$.a"));
     assert_eq!(events(), 1);
     // The cursor followed; the same path: no event
@@ -151,8 +150,7 @@ fn follow() {
     assert_eq!(events(), 3);
 
     // The doc was copied: freeing it changes nothing
-    // SAFETY: the doc of preview_doc_new()
-    unsafe { preview_doc_free(doc) };
+    drop(doc);
     cursor_at(buffer(), 5);
     assert_eq!(current(app), Some("$.a"));
 
@@ -176,14 +174,13 @@ fn follow() {
     assert_eq!(current(app), Some("$.a"));
 
     // A preview without paths: none, one event
-    let empty = preview_doc_new();
-    shown(app, empty, Some("/x/data.json"));
+    let empty = PreviewDoc::new();
+    shown(app, Some(&empty), Some("/x/data.json"));
     assert!(current(app).is_none());
     assert_eq!(events(), 5);
-    shown(app, null_mut(), Some("/x/data.json"));
+    shown(app, None, Some("/x/data.json"));
     assert_eq!(events(), 5);
-    // SAFETY: the doc of preview_doc_new()
-    unsafe { preview_doc_free(empty) };
+    drop(empty);
     // Not followed any more: the cursor moves, nothing
     cursor_at(buffer(), 15);
     assert_eq!(events(), 5);
@@ -200,12 +197,11 @@ fn follow() {
         gobject::g_object_unref(next.cast());
         (*app).buffer = next;
     }
-    let doc = preview_doc_new();
-    add_path(doc, 0, "$");
-    add_path(doc, 4, "$[1]");
-    shown(app, doc, Some("/x/data.json"));
-    // SAFETY: the doc of preview_doc_new()
-    unsafe { preview_doc_free(doc) };
+    let mut doc = PreviewDoc::new();
+    add_path(&mut doc, 0, "$");
+    add_path(&mut doc, 4, "$[1]");
+    shown(app, Some(&doc), Some("/x/data.json"));
+    drop(doc);
     assert_eq!(current(app), Some("$"));
     let before = events();
     cursor_at(old, 2);
@@ -217,12 +213,11 @@ fn follow() {
     unsafe { gobject::g_object_unref(old.cast()) };
 
     // A NULL path: none
-    let doc = preview_doc_new();
-    add_path(doc, 0, "$");
-    shown(app, doc, None);
+    let mut doc = PreviewDoc::new();
+    add_path(&mut doc, 0, "$");
+    shown(app, Some(&doc), None);
     assert!(current(app).is_none());
-    // SAFETY: the doc of preview_doc_new()
-    unsafe { preview_doc_free(doc) };
+    drop(doc);
 
     // SAFETY: the case's app, then NULL
     unsafe {

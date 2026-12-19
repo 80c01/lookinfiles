@@ -219,8 +219,8 @@ fn auto_level() {
     assert!(append(&mut doc, big.as_bytes(), false, None, Some(&mut info), None));
     assert_eq!(info.level, 2);
     assert!(doc.text_str().starts_with("Long document"));
-    assert!(doc.fold_find(b"/list/item[7]").unwrap().folded == 0);
-    assert!(doc.fold_find(b"/list/item[7]/b").unwrap().folded != 0);
+    assert!(!doc.fold_find(b"/list/item[7]").unwrap().folded);
+    assert!(doc.fold_find(b"/list/item[7]/b").unwrap().folded);
 }
 
 type BuildFn = fn(&mut DocWriter, &[u8], bool, Option<&PreviewFold>, Option<&[u8]>) -> Result<(), Vec<u8>>;

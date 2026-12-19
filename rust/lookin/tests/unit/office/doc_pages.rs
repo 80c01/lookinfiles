@@ -2,7 +2,7 @@
 
 use crate::support::preview_doc::Doc;
 use crate::support::Suite;
-use glib::ffi::{g_bytes_get_data, g_bytes_new_take, GBytes};
+use glib::ffi::g_bytes_new_take;
 use gtk4::gdk_pixbuf::ffi as px;
 use lookin::office::doc_pages::{doc_pages_count, doc_pages_or_text, doc_pages_preview};
 use lookin::office::doc_writer::{DocBuilder, DocModel, DocPageSetup, DocRun};
@@ -102,12 +102,11 @@ fn preview(
     note: Option<&str>,
     zoom: f64,
 ) -> Doc {
-    Doc::from_raw(doc_pages_preview(title.as_bytes(), subtitle.map(str::as_bytes), page, header, body, footer, note.map(str::as_bytes), zoom).into_raw())
+    Doc::from(doc_pages_preview(title.as_bytes(), subtitle.map(str::as_bytes), page, header, body, footer, note.map(str::as_bytes), zoom))
 }
 
 fn images(doc: &Doc) -> &[PreviewImage] {
-    // SAFETY: the GArray of PreviewImage the document keeps
-    unsafe { crate::support::garray::items(doc.get().images.cast()) }
+    &doc.get().images[..]
 }
 
 fn pictures(doc: &Doc) -> usize {
@@ -116,10 +115,10 @@ fn pictures(doc: &Doc) -> usize {
 
 /// Row y of a page picture, as 32-bit pixels
 fn row(img: &PreviewImage, y: c_int) -> &[u32] {
-    // SAFETY: the picture's GBytes holds height rows of stride bytes, of
+    // SAFETY: the picture's bytes hold height rows of stride bytes, of
     // width 32-bit pixels each, aligned as cairo keeps them
     unsafe {
-        let data = g_bytes_get_data(img.data as *mut GBytes, null_mut()) as *const u8;
+        let data = img.data[..].as_ptr();
         std::slice::from_raw_parts(data.add(y as usize * img.stride as usize) as *const u32, img.width as usize)
     }
 }
@@ -140,7 +139,7 @@ fn one_page() {
     let body = one_line("Hello pages");
     assert_eq!(count(&page, None, &body, None), 1);
     let doc = preview("Report", Some("Word document"), &page, None, &body, None, None, 1.0);
-    assert!(doc.get().paged != 0);
+    assert!(doc.get().paged);
     assert!(doc.text().contains("Report"));
     assert!(doc.text().contains("Word document · 1 page"));
     assert_eq!(pictures(&doc), 1);
@@ -351,7 +350,7 @@ fn limits() {
 }
 
 fn pages_or_text(pages: bool, page: &DocPageSetup, header: &Model, body: &Model) -> Doc {
-    Doc::from_raw(doc_pages_or_text(pages, b"T", Some(b"S"), page, Some(header), body, None, None, 1.0).into_raw())
+    Doc::from(doc_pages_or_text(pages, b"T", Some(b"S"), page, Some(header), body, None, None, 1.0))
 }
 
 fn text_view() {
@@ -359,10 +358,10 @@ fn text_view() {
     let body = one_line("Body text");
     let header = one_line("Head text");
     let doc = pages_or_text(false, &page, &header, &body);
-    assert!(doc.get().paged == 0);
+    assert!(!doc.get().paged);
     assert!(doc.text().contains("Head text"));
     assert!(doc.text().contains("Body text"));
     let pages = pages_or_text(true, &page, &header, &body);
-    assert!(pages.get().paged != 0);
+    assert!(pages.get().paged);
     assert!(!pages.text().contains("Body text"));
 }

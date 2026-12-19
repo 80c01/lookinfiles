@@ -13,7 +13,7 @@ use crate::core::app_types::AppData;
 use crate::glib::cstr;
 use crate::markup::html_tags::{tag_make, TagVal::S};
 use crate::preview::preview_doc::PREVIEW_FOLD_AUTO;
-use crate::preview::preview_doc::{OwnedFold, PreviewDoc, PreviewFold, PreviewFoldPoint};
+use crate::preview::preview_doc::{OwnedFold, PreviewDoc, PreviewFold};
 use crate::preview::preview_state::preview_state_path;
 use gtk4::gdk;
 use gtk4::glib::translate::{from_glib_none, IntoGlib};
@@ -116,14 +116,14 @@ unsafe fn view_of(app: *mut AppData) -> gtk4::TextView {
     from_glib_none((*app).text_view.cast::<gtk4::ffi::GtkTextView>())
 }
 
-/// A copy of the fold state of a file for the preview worker (free with
-/// preview_fold_free()), NULL if it was never changed
+/// A copy of the fold state of a file for the preview worker, None if it
+/// was never changed
 ///
 /// # Safety
 /// `app` NULL or the application's data; path NULL or a string.
-pub unsafe extern "C" fn preview_folding_state(app: *mut AppData, path: *const c_char) -> *mut PreviewFold {
-    let (Some(f), Some(path)) = (folding_of(app), cstr(path)) else { return null_mut() };
-    f.files.get(path).map_or(null_mut(), OwnedFold::copy_raw)
+pub unsafe fn preview_folding_state(app: *mut AppData, path: *const c_char) -> Option<PreviewFold> {
+    let (Some(f), Some(path)) = (folding_of(app), cstr(path)) else { return None };
+    f.files.get(path).map(|fold| fold.get().clone())
 }
 
 /// Put the cursor on the first of the focus blocks still shown
@@ -172,14 +172,8 @@ unsafe fn update_marks(app: *mut AppData) {
 }
 
 /// The fold points of a document
-///
-/// # Safety
-/// `doc` a PreviewDoc.
-unsafe fn doc_folds(doc: *const PreviewDoc) -> Vec<Point> {
-    crate::glib::array_items::<PreviewFoldPoint>((*doc).folds.cast())
-        .iter()
-        .map(|p| Point { start: p.start, end: p.end, id: cstr(p.id).unwrap_or_default().to_vec() })
-        .collect()
+fn doc_folds(doc: &PreviewDoc) -> Vec<Point> {
+    doc.folds.iter().map(|p| Point { start: p.start, end: p.end, id: p.id.clone().unwrap_or_default() }).collect()
 }
 
 /// The preview now shows doc, the preview of the file at path (NULL:
@@ -187,13 +181,12 @@ unsafe fn doc_folds(doc: *const PreviewDoc) -> Vec<Point> {
 /// a fold change, the cursor goes back to the block it was on
 ///
 /// # Safety
-/// `app` the application's data; doc NULL or a document; path NULL or a
-/// string.
-pub unsafe extern "C" fn preview_folding_shown(app: *mut AppData, doc: *const PreviewDoc, path: *const c_char) {
+/// `app` the application's data; path NULL or a string.
+pub unsafe fn preview_folding_shown(app: *mut AppData, doc: Option<&PreviewDoc>, path: *const c_char) {
     let f = folding_get(app);
     f.shown = None;
     f.shown_path = None;
-    let points = if doc.is_null() { Vec::new() } else { doc_folds(doc) };
+    let points = doc.map_or_else(Vec::new, doc_folds);
     let Some(path) = cstr(path).filter(|_| !points.is_empty()) else {
         if !(*app).buffer.is_null() {
             update_marks(app);

@@ -23,7 +23,6 @@ use crate::explorer::explorer_row::{
     explorer_row_set_glyph, explorer_row_set_icon_name, explorer_row_set_loaded,
 };
 use crate::office::slide_render::{slide_deck_preview, slide_render_png, Slide, SlideDeck, SlideShape};
-use crate::preview::preview_doc::preview_doc_free;
 use gtk4::gdk_pixbuf::{Colorspace, Pixbuf, PixbufLoader};
 use gtk4::glib::ffi as gffi;
 use gtk4::glib::translate::from_glib_none;
@@ -274,14 +273,14 @@ fn bench_slides() -> i32 {
         }
 
         let start = Instant::now();
-        let doc = slide_deck_preview(&deck, b"Bench", Some(b""), N, 1.0).into_raw();
+        let doc = slide_deck_preview(&deck, b"Bench", Some(b""), N, 1.0);
         let total = since_ms(start);
         println!(
             "  preview            {total:>8.1} ms  ({:.1} ms per slide, {} pictures)",
             total / f64::from(N),
-            (*(*doc).images).len
+            doc.images.len()
         );
-        preview_doc_free(doc);
+        drop(doc);
         drop(deck);
         gffi::g_bytes_unref(background);
 

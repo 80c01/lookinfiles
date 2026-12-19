@@ -1,11 +1,10 @@
 //! preview_formats (registry, ELF, documents, hex dump).
 
 use crate::support::{cstr, Suite};
-use lookin::preview::preview_doc::{preview_doc_fold_find, preview_doc_free, PreviewDoc};
+use lookin::preview::preview_doc::PreviewDoc;
 use lookin::preview::preview_formats::*;
 use std::ffi::{c_int, CStr};
 use std::path::Path;
-use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "preview_formats",
@@ -63,36 +62,23 @@ const FILE_KIND_PARQUET: c_int = 40;
 const PREVIEW_DOC_TEXT: c_int = 0;
 use lookin::preview::preview_doc::{PREVIEW_DOC_HTML, PREVIEW_DOC_MARKDOWN};
 
-/// A PreviewDoc freed when dropped (g_autoptr(PreviewDoc))
-struct Doc(*mut PreviewDoc);
-
-impl Drop for Doc {
-    fn drop(&mut self) {
-        // SAFETY: a doc of a builder, or NULL
-        unsafe { preview_doc_free(self.0) };
-    }
-}
+/// A built document, or none
+struct Doc(Option<PreviewDoc>);
 
 impl Doc {
     fn d(&self) -> &PreviewDoc {
-        assert!(!self.0.is_null());
-        // SAFETY: a live doc
-        unsafe { &*self.0 }
+        self.0.as_ref().expect("a document")
     }
     /// doc->text->str
     fn text(&self) -> &str {
-        // SAFETY: the GString of a live doc, UTF-8
-        unsafe { CStr::from_ptr((*self.d().text).str) }.to_str().unwrap()
+        &self.d().text
     }
     /// doc->images->len
     fn n_images(&self) -> u32 {
-        // SAFETY: the GArray of a live doc
-        unsafe { (*self.d().images).len }
+        self.d().images.len() as u32
     }
     fn fold_find(&self, id: &str) -> bool {
-        let i = cstr(id);
-        // SAFETY: a live doc and a C string
-        !unsafe { preview_doc_fold_find(self.0, i.as_ptr()) }.is_null()
+        self.d().fold_find(id.as_bytes()).is_some()
     }
 }
 
@@ -126,12 +112,12 @@ fn input<'a>(path: &'a CStr, name: &'a CStr, kind: c_int) -> PreviewInput<'a> {
 /// A built document, NULL on failure
 fn doc_of(result: Result<lookin::preview::preview_doc::OwnedDoc, Option<glib::Error>>, error: Option<&mut Option<glib::Error>>) -> Doc {
     match result {
-        Ok(doc) => Doc(doc.into_raw()),
+        Ok(doc) => Doc(Some(doc.into_inner())),
         Err(e) => {
             if let Some(error) = error {
                 *error = e;
             }
-            Doc(null_mut())
+            Doc(None)
         }
     }
 }
@@ -147,13 +133,13 @@ fn registry() {
 }
 
 fn hex(name: &str, kind: c_int, size: i64, data: &[u8], reason: Option<&str>) -> Doc {
-    Doc(preview_format_hex_dump(name.as_bytes(), kind, size, data, reason.map(str::as_bytes)).into_raw())
+    Doc(Some(preview_format_hex_dump(name.as_bytes(), kind, size, data, reason.map(str::as_bytes)).into_inner()))
 }
 
 fn hex_dump() {
     let data: Vec<u8> = (0..20).map(|i| b'A' + i).collect();
     let doc = hex("blob", FILE_KIND_BINARY, 100, &data, None);
-    assert!(doc.d().monospace != 0);
+    assert!(doc.d().monospace);
     assert!(doc.text().starts_with("[ Binary file ] blob (100 bytes)\nShowing the first 20 bytes.\n\n00000000  41 42 43"));
     let doc2 = hex("a.zip", FILE_KIND_ARCHIVE, 20, &data, Some("damaged"));
     assert!(doc2.text().starts_with("[ Archive file ] a.zip (20 bytes)\nCannot show the content: damaged.\n\n"));
@@ -194,7 +180,7 @@ fn word_document() {
     no_error(&error);
     assert_eq!(kind, FILE_KIND_DOCUMENT);
     assert_eq!(doc.d().format, PREVIEW_DOC_TEXT);
-    assert!(doc.d().paged == 0);
+    assert!(!doc.d().paged);
     assert!(doc.text().starts_with("Quarterly Report\nWord document · Lookin UI test · "));
     assert!(doc.text().contains("│ Q1      │ 1 204 │ 3.2 GB │"));
     assert_eq!(doc.n_images(), 1);
@@ -202,7 +188,7 @@ fn word_document() {
     // The default view: its pages
     let pages = build_file(path, "report.docx", 0, false, None, Some(&mut error));
     no_error(&error);
-    assert!(pages.d().paged != 0);
+    assert!(pages.d().paged);
     assert!(pages.text().starts_with("Quarterly Report\nWord document · Lookin UI test · "));
     assert!(pages.text().contains("Page 1 of "));
     assert!(!pages.text().contains("Q1"));
@@ -210,7 +196,7 @@ fn word_document() {
     // OpenDocument text: pages, and its HTML as text view
     let odt = build_file("tests/fixtures/preview/report.odt", "report.odt", 0, false, None, Some(&mut error));
     no_error(&error);
-    assert!(odt.d().paged != 0);
+    assert!(odt.d().paged);
     let odt_text = build_file("tests/fixtures/preview/report.odt", "report.odt", 0, true, None, Some(&mut error));
     no_error(&error);
     assert_eq!(odt_text.d().format, PREVIEW_DOC_HTML);
@@ -225,7 +211,7 @@ fn build_fixture(name: &str, expected: c_int) -> Doc {
     let doc = build_file(path.to_str().unwrap(), name, 512 * 1024, false, Some(&mut kind), Some(&mut error));
     no_error(&error);
     assert_eq!(kind, expected);
-    assert!(!doc.0.is_null());
+    assert!(doc.0.is_some());
     doc
 }
 
@@ -234,7 +220,7 @@ fn csv() {
     assert!(doc.text().starts_with("8 rows × 7 columns · comma-separated\n"));
     assert!(doc.text().contains("id │ product"));
     assert!(doc.text().contains("Model \"Pro\""));
-    assert!(doc.d().monospace != 0);
+    assert!(doc.d().monospace);
 }
 
 fn tmp_dir() -> std::path::PathBuf {
@@ -287,7 +273,7 @@ fn json() {
     text.push_str("]}");
     std::fs::write(&path, &text).unwrap();
     let big = build_file(path.to_str().unwrap(), "big.json", 64 * 1024, false, None, None);
-    assert!(!big.0.is_null());
+    assert!(big.0.is_some());
     assert!(big.text().starts_with("Object · 1 key\nOnly the first "));
     assert!(big.text().contains("\n      id    100\n"));
     assert!(big.text().ends_with("…\n"));
@@ -344,7 +330,7 @@ fn log() {
     }
     std::fs::write(&path, &text).unwrap();
     let big = build_file(path.to_str().unwrap(), "big.log", 64 * 1024, false, None, None);
-    assert!(!big.0.is_null());
+    assert!(big.0.is_some());
     assert!(big.text().starts_with("last 5,000 lines\nShowing the end of the file"));
     assert!(big.text().ends_with("INFO line 20000\n"));
     let _ = std::fs::remove_file(&path);
@@ -374,7 +360,7 @@ fn spreadsheets() {
 
 fn office() {
     let odt = build_fixture("report.odt", FILE_KIND_DOCUMENT);
-    assert!(odt.d().paged != 0); // its pages; the HTML is its text view (word_document)
+    assert!(odt.d().paged); // its pages; the HTML is its text view (word_document)
     assert!(odt.text().contains("Q3 report\nOpenDocument text · Ada Lovelace"));
     let pptx = build_fixture("roadmap.pptx", FILE_KIND_PRESENTATION);
     assert!(pptx.text().contains("PowerPoint presentation · 2 slides"));
@@ -398,8 +384,8 @@ fn parquet() {
     let doc = build_fixture("trips.parquet", FILE_KIND_PARQUET);
     assert!(doc.text().starts_with("trips.parquet\nApache Parquet · "));
     assert!(doc.text().contains("250 rows × 9 columns"));
-    assert!(doc.d().monospace != 0);
-    assert!(doc.d().wrap == 0);
+    assert!(doc.d().monospace);
+    assert!(!doc.d().wrap);
 }
 
 fn translations() {
@@ -415,7 +401,7 @@ fn damaged_document() {
     std::fs::write(&path, b"PK\x03\x04garbage").unwrap();
     let mut error = None;
     let doc = build_file(path.to_str().unwrap(), "broken.docx", 0, false, None, Some(&mut error));
-    assert!(doc.0.is_null());
+    assert!(doc.0.is_none());
     assert!(error.is_some());
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_dir(&dir);

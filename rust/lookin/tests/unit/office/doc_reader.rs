@@ -3,10 +3,10 @@
 
 use crate::support::ole_builder::{ob_put16, ob_put32, OleBuilder};
 use crate::support::preview_doc::Doc;
-use crate::support::{borrowed, Suite};
+use crate::support::Suite;
 use lookin::office::doc_reader::doc_reader_preview;
 use lookin::office::ole_reader::OleReader;
-use lookin::preview::preview_doc::{preview_paragraph_parse, PreviewParagraph, PreviewSpan};
+use lookin::preview::preview_doc::{paragraph_parse, PreviewParagraph, PreviewSpan};
 use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
@@ -211,7 +211,7 @@ fn preview_of(ole: &mut OleReader, title: &str, subtitle: &str, max_text: usize,
             if let Some(e) = encrypted {
                 *e = 0;
             }
-            Some(Doc::from_raw(doc.into_raw()))
+            Some(Doc::from(doc))
         }
         Err(e) => {
             if let Some(enc) = encrypted {
@@ -240,14 +240,11 @@ fn span_on<'a>(doc: &'a Doc, style: c_int, what: &str) -> Option<&'a PreviewSpan
 }
 
 fn arg(sp: &PreviewSpan) -> Option<&str> {
-    // SAFETY: the argument the document keeps
-    unsafe { borrowed(sp.arg) }
+    sp.arg.as_deref().map(|a| std::str::from_utf8(a).expect("UTF-8"))
 }
 
 fn layout_of(sp: &PreviewSpan) -> PreviewParagraph {
-    let mut layout = PreviewParagraph { align: 0, left: 0, right: 0, indent: 0, above: 0, below: 0 };
-    // SAFETY: the argument of a span; a layout of ours
-    assert!(unsafe { preview_paragraph_parse(sp.arg, &mut layout) } != 0);
+    let layout = paragraph_parse(sp.arg.as_deref().unwrap_or_default()).expect("a layout");
     layout
 }
 

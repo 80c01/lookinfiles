@@ -705,7 +705,7 @@ unsafe fn render_job(app: *mut AppData, job: &DirPreviewJob) {
     apply_viewer_language(app, std::ptr::null(), std::ptr::null());
     if let Some(mail) = &job.mail {
         search_forget_viewer_match(app);
-        preview_doc_show((*app).text_view.cast(), mail.as_ptr(), full.as_ptr(), name.as_ptr(), -1);
+        preview_doc_show(&view, mail, Some(full.to_bytes()), Some(name.to_bytes()), -1);
         return;
     }
     set_view_monospace((*app).text_view, FALSE);

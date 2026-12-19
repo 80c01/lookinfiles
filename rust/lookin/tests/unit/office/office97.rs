@@ -5,14 +5,14 @@
 use crate::support::ole_builder::{ob_put16, ob_put32, OleBuilder};
 use crate::support::preview_doc::Doc;
 use crate::support::slide::{opt_text, shape_text, text, Slide, SlideDeck, SlideParagraph, SlideRun, SlideShape, SLIDE_ALIGN_CENTER, SLIDE_ANCHOR_MIDDLE, SLIDE_GEOM_ELLIPSE, SLIDE_NO_COLOR};
-use crate::support::{borrowed, cstr, tmp_dir, Suite};
+use crate::support::{cstr, tmp_dir, Suite};
 use lookin::office::office97::office97_preview;
 use crate::support::utf8::utf8;
 use lookin::preview::preview_doc::OwnedDoc;
 use lookin::office::ole_props::{ole_properties_card, ole_properties_new, ole_properties_parse, ole_properties_subtitle, OleProperties};
 use lookin::office::ole_reader::OleReader;
 use lookin::office::ppt_reader::ppt_reader_read;
-use lookin::preview::preview_doc::{preview_paragraph_parse, PreviewParagraph, PreviewSpan};
+use lookin::preview::preview_doc::{paragraph_parse, PreviewParagraph, PreviewSpan};
 use lookin::preview::preview_formats::preview_format_build_file;
 use std::ffi::{c_int, c_uint};
 use std::path::{Path, PathBuf};
@@ -217,7 +217,7 @@ fn build(ob: OleBuilder) -> Vec<u8> {
 /// The preview of a file (None: the hex dump, or an error)
 fn preview_file(path: &str, name: &str, size: i64, raw: bool) -> Result<Option<Doc>, glib::Error> {
     let doc = office97_preview(&cstr(path), name.as_bytes(), size, 65536, 1.0, OFFICE97_MAX_DRAWN, raw)?;
-    Ok(doc.map(|d| Doc::from_raw(d.into_raw())))
+    Ok(doc.map(|d| Doc::from(d)))
 }
 
 fn unknown_compound_file() {
@@ -256,7 +256,7 @@ fn not_compound() {
 
 fn build_file(path: &str, name: &str, raw: bool, kind: Option<&mut c_int>, err: &mut Option<glib::Error>) -> Option<Doc> {
     match preview_format_build_file(path.as_bytes(), name.as_bytes(), 65536, raw, None, kind) {
-        Ok(d) => Some(Doc::from_raw(d.into_raw())),
+        Ok(d) => Some(Doc::from(d)),
         Err(e) => {
             *err = e;
             None
@@ -341,14 +341,11 @@ fn span_on<'a>(doc: &'a Doc, style: c_int, what: &str) -> Option<&'a PreviewSpan
 }
 
 fn arg(sp: Option<&PreviewSpan>) -> Option<&str> {
-    // SAFETY: the argument the document keeps
-    unsafe { borrowed(sp.expect("a span").arg) }
+    sp.expect("a span").arg.as_deref().map(|a| std::str::from_utf8(a).expect("UTF-8"))
 }
 
 fn layout(sp: Option<&PreviewSpan>) -> PreviewParagraph {
-    let mut l = PreviewParagraph { align: 0, left: 0, right: 0, indent: 0, above: 0, below: 0 };
-    // SAFETY: the argument of a span; a layout of ours
-    assert!(unsafe { preview_paragraph_parse(sp.expect("a span").arg, &mut l) } != 0);
+    let l = paragraph_parse(sp.expect("a span").arg.as_deref().unwrap_or_default()).expect("a layout");
     l
 }
 
@@ -574,11 +571,10 @@ fn word_fixture_pages() {
     let doc = build_file(&path, "report.doc", false, None, &mut err);
     assert!(err.is_none());
     let doc = doc.unwrap();
-    assert!(doc.get().paged != 0);
+    assert!(doc.get().paged);
     assert!(doc.text().starts_with("Quarterly Report\nWord 97-2003 document · Lookin UI test · "));
     assert!(doc.text().contains("Page 1 of "));
-    // SAFETY: the document's images
-    assert!(unsafe { (*doc.get().images).len } >= 1);
+    assert!(doc.get().images.len() >= 1);
     drop(doc);
     // Other compound files have no text view: the viewer shows their bytes
     let xls = fixture_path("budget.xls");
@@ -967,8 +963,7 @@ fn ppt_synthetic() {
     assert!(t.contains("PowerPoint 97-2003 presentation · 2 slides"));
     assert!(t.contains(&format!("Slide 1 · Budget 2027\n{PREVIEW_DOC_IMAGE_CHAR}")));
     assert!(t.contains("Slide 2 · Questions?\n"));
-    // SAFETY: the document's images
-    assert_eq!(unsafe { (*doc.get().images).len }, 2);
+    assert_eq!(doc.get().images.len(), 2);
     drop(doc);
     let deck = ppt_deck(&stream);
     let s1 = &deck.slides[0];
@@ -1128,8 +1123,7 @@ fn ppt_fixture() {
     assert!(t.contains("2 slides"));
     assert!(t.contains(&format!("Slide 1 · Lookin roadmap\n{PREVIEW_DOC_IMAGE_CHAR}\nWelcome everyone.\n")));
     assert!(t.contains("Slide 2 · Previews\n"));
-    // SAFETY: the document's images
-    assert_eq!(unsafe { (*doc.get().images).len }, 2);
+    assert_eq!(doc.get().images.len(), 2);
     drop(doc);
 
     let deck = deck_of(&fixture_path("roadmap.ppt"));

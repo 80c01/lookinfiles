@@ -1,10 +1,10 @@
 //! doc_writer: Word-like documents as preview documents.
 
 use crate::support::preview_doc::Doc;
-use crate::support::{borrowed, Suite};
+use crate::support::Suite;
 use lookin::office::doc_writer::{doc_writer_page, DocBuilder, DocPara, DocRun};
 use lookin::preview::preview_doc::{
-    preview_paragraph_parse, PreviewImage, PreviewParagraph, PreviewSpan, STYLE_BOLD, STYLE_DIM, STYLE_ITALIC, STYLE_OUTLINE1,
+    paragraph_parse, PreviewImage, PreviewParagraph, PreviewSpan, STYLE_BOLD, STYLE_DIM, STYLE_ITALIC, STYLE_OUTLINE1,
     STYLE_PARAGRAPH,
 };
 use std::ffi::{c_int, c_uint};
@@ -55,7 +55,7 @@ fn new_writer(font: Option<&str>, size: f64) -> DocBuilder {
 }
 
 fn finish(w: &mut DocBuilder) -> Doc {
-    Doc::from_raw(w.finish().into_raw())
+    Doc::from(w.finish())
 }
 
 /// The first span of a style over the text "what"
@@ -67,14 +67,14 @@ fn span_on<'a>(doc: &'a Doc, style: c_int, what: &str) -> Option<&'a PreviewSpan
 }
 
 fn arg(s: &PreviewSpan) -> Option<&str> {
-    // SAFETY: the argument the document keeps
-    unsafe { borrowed(s.arg) }
+    s.arg.as_deref().map(|a| std::str::from_utf8(a).expect("UTF-8"))
 }
 
 fn parse_paragraph(s: &PreviewSpan) -> (bool, PreviewParagraph) {
     let mut layout = PreviewParagraph { align: 0, left: 0, right: 0, indent: 0, above: 0, below: 0 };
-    // SAFETY: the argument of a span; a layout of ours
-    let ok = unsafe { preview_paragraph_parse(s.arg, &mut layout) } != 0;
+    let parsed = paragraph_parse(s.arg.as_deref().unwrap_or_default());
+    let ok = parsed.is_some();
+    layout = parsed.unwrap_or(layout);
     (ok, layout)
 }
 
@@ -266,10 +266,10 @@ fn page() {
     w.image(Some(&glib::Bytes::from_static(b"x")), 72.0, Some(b"a.png"));
     w.image(None, 0.0, Some(b"chart.emf"));
     let body = w.finish();
-    let doc = Doc::from_raw(doc_writer_page(b"Report", Some(b"Word document"), Some(&header), Some(&body), None, Some(b"Truncated.")).into_raw());
-    let body = Doc::from_raw(body.into_raw());
+    let doc = Doc::from(doc_writer_page(b"Report", Some(b"Word document"), Some(&header), Some(&body), None, Some(b"Truncated.")));
+    let body = Doc::from(body);
     // SAFETY: the GArray of PreviewImage the document keeps
-    let images: &[PreviewImage] = unsafe { crate::support::garray::items(body.get().images.cast()) };
+    let images: &[PreviewImage] = &body.get().images[..];
     assert_eq!(images.len(), 1);
     assert_eq!(images[0].max_width, 96);
     assert!(body.text().contains("Page one\n────"));
@@ -280,6 +280,6 @@ fn page() {
     assert!(span_on(&doc, STYLE_DIM, "Page one").is_none());
     assert!(doc.text().contains("Truncated."));
     // SAFETY: as above
-    let images: &[PreviewImage] = unsafe { crate::support::garray::items(doc.get().images.cast()) };
+    let images: &[PreviewImage] = &doc.get().images[..];
     assert_eq!(images.len(), 1);
 }

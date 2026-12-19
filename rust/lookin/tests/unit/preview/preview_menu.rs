@@ -13,7 +13,7 @@ use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_types::AppData;
-use lookin::preview::preview_doc::{preview_doc_add_path, preview_doc_free, preview_doc_new};
+use lookin::preview::preview_doc::PreviewDoc;
 use lookin::preview::preview_location::preview_location_shown;
 use lookin::preview::preview_menu::preview_menu_attach;
 use lookin::preview::preview_state::preview_state_set_file;
@@ -260,10 +260,9 @@ fn items() {
     let repo_c = cstr(&repo_file);
     // SAFETY: a new doc, freed here; the app and its buffer
     unsafe {
-        let doc = preview_doc_new();
-        preview_doc_add_path(doc, 0, c"$.a".as_ptr());
-        preview_location_shown(f.app, doc, repo_c.as_ptr());
-        preview_doc_free(doc);
+        let mut doc = PreviewDoc::new();
+        doc.add_path(0, b"$.a");
+        preview_location_shown(f.app, Some(&doc), repo_c.as_ptr());
         let mut it: g::GtkTextIter = std::mem::zeroed();
         g::gtk_text_buffer_get_start_iter((*f.app).buffer, &mut it);
         g::gtk_text_buffer_place_cursor((*f.app).buffer, &it);

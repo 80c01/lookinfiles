@@ -14,8 +14,7 @@ use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::app_events_subscribe;
 use lookin::core::app_types::AppData;
-use lookin::preview::preview_doc::{preview_doc_add_fold, preview_doc_free, preview_doc_new, preview_fold_free,
-                                   PreviewDoc, PreviewFold};
+use lookin::preview::preview_doc::{PreviewDoc, PreviewFold};
 use lookin::preview::preview_folding::{preview_folding_click, preview_folding_free, preview_folding_key,
                                        preview_folding_restoring, preview_folding_shown, preview_folding_state};
 use lookin::preview::preview_state::preview_state_set_file;
@@ -128,34 +127,28 @@ fn set_text(f: &Fixture, t: &str) {
     unsafe { g::gtk_text_buffer_set_text((*f.app).buffer, c.as_ptr(), -1) };
 }
 
-fn add_fold(doc: *mut PreviewDoc, start: c_int, end: c_int, id: &str) {
-    let c = cstr(id);
-    // SAFETY: a live doc
-    unsafe { preview_doc_add_fold(doc, start, end, c.as_ptr(), 0) };
+fn add_fold(doc: &mut PreviewDoc, start: c_int, end: c_int, id: &str) {
+    doc.add_fold(start, end, Some(id.as_bytes()), false);
 }
 
-fn shown(f: &Fixture, doc: *const PreviewDoc, path: Option<&str>) {
+fn shown(f: &Fixture, doc: Option<&PreviewDoc>, path: Option<&str>) {
     let p = path.map(cstr);
-    // SAFETY: the app; doc NULL or live; path NULL or a string
+    // SAFETY: the app; path NULL or a string
     unsafe { preview_folding_shown(f.app, doc, p.as_ref().map_or(null(), |c| c.as_ptr())) };
 }
 
-fn new_doc() -> *mut PreviewDoc {
-    preview_doc_new()
+fn new_doc() -> PreviewDoc {
+    PreviewDoc::new()
 }
 
-fn free_doc(doc: *mut PreviewDoc) {
-    // SAFETY: a doc of preview_doc_new(), freed once
-    unsafe { preview_doc_free(doc) };
-}
 
 fn show(f: &Fixture, path: Option<&str>) {
     set_text(f, &text());
-    let doc = new_doc();
-    add_fold(doc, 5, 38, "o");
-    add_fold(doc, 19, 36, "i");
-    shown(f, doc, path);
-    free_doc(doc);
+    let mut doc = new_doc();
+    add_fold(&mut doc, 5, 38, "o");
+    add_fold(&mut doc, 19, 36, "i");
+    shown(f, Some(&doc), path);
+    drop(doc);
 }
 
 fn set_file(f: &Fixture, path: &str, name: &str) {
@@ -226,36 +219,24 @@ fn key(f: &Fixture, keyval: c_int, state: gdk::GdkModifierType) -> bool {
 }
 
 /// The fold state of path (a copy), None when never changed
-struct Fold(*mut PreviewFold);
-
-impl Drop for Fold {
-    fn drop(&mut self) {
-        // SAFETY: a copy of preview_folding_state(), freed once
-        unsafe { preview_fold_free(self.0) };
-    }
-}
+struct Fold(PreviewFold);
 
 impl Fold {
     fn level(&self) -> c_int {
-        // SAFETY: a live fold
-        unsafe { (*self.0).level }
+        self.0.level
     }
     fn toggled(&self) -> c_uint {
-        // SAFETY: a live fold and its table
-        unsafe { glib::g_hash_table_size((*self.0).toggled.cast()) }
+        self.0.toggled_count() as c_uint
     }
     fn has(&self, id: &str) -> bool {
-        let c = cstr(id);
-        // SAFETY: a live table of strings
-        unsafe { glib::g_hash_table_contains((*self.0).toggled.cast(), c.as_ptr().cast()) != 0 }
+        self.0.is_toggled(id.as_bytes())
     }
 }
 
 fn state_of(app: *mut AppData, path: Option<&str>) -> Option<Fold> {
     let p = path.map(cstr);
     // SAFETY: app NULL or live; path NULL or a string
-    let fold = unsafe { preview_folding_state(app, p.as_ref().map_or(null(), |c| c.as_ptr())) };
-    (!fold.is_null()).then_some(Fold(fold))
+    unsafe { preview_folding_state(app, p.as_ref().map_or(null(), |c| c.as_ptr())) }.map(Fold)
 }
 
 fn restoring(f: &Fixture, path: &str) -> bool {
@@ -276,17 +257,17 @@ fn marks() {
     let f = setup();
     // Nothing with fold points shown yet: no tags made
     set_text(&f, &text());
-    shown(&f, null(), Some("/a.json"));
+    shown(&f, None, Some("/a.json"));
     assert!(lookup(&f, "fold_scope").is_null());
     set_file(&f, "/a.json", "a.json");
     // Marked as shown, the cursor not moved since
     set_text(&f, &text());
     cursor_to(&f, 28);
-    let doc = new_doc();
-    add_fold(doc, 5, 38, "o");
-    add_fold(doc, 19, 36, "i");
-    shown(&f, doc, Some("/a.json"));
-    free_doc(doc);
+    let mut doc = new_doc();
+    add_fold(&mut doc, 5, 38, "o");
+    add_fold(&mut doc, 19, 36, "i");
+    shown(&f, Some(&doc), Some("/a.json"));
+    drop(doc);
     assert!(tagged(&f, "fold_cursor_line", 27));
     assert!(tagged(&f, "fold_scope", 19));
     cursor_to(&f, 28); // in "b": block i
@@ -327,15 +308,15 @@ fn marks() {
     assert!(!tagged(&f, "fold_scope", 11));
     assert!(tagged(&f, "fold_cursor_line", 0));
     // Something without fold points: the marks gone
-    shown(&f, null(), Some("/a.json"));
+    shown(&f, None, Some("/a.json"));
     assert!(!tagged(&f, "fold_cursor_line", 0));
     cursor_to(&f, 12);
     assert!(!tagged(&f, "fold_cursor_line", 11));
     // A document without fold points, a NULL path: the same
     show(&f, Some("/a.json"));
     let empty = new_doc();
-    shown(&f, empty, Some("/a.json"));
-    free_doc(empty);
+    shown(&f, Some(&empty), Some("/a.json"));
+    drop(empty);
     assert!(!tagged(&f, "fold_cursor_line", 11));
     cursor_to(&f, 28);
     assert!(!tagged(&f, "fold_cursor_line", 27));
@@ -395,10 +376,10 @@ fn keys() {
     cursor_to(&f, 28);
     assert!(key(&f, gdk::GDK_KEY_Tab, 0));
     set_text(&f, &text());
-    let doc = new_doc();
-    add_fold(doc, 5, 38, "o");
-    shown(&f, doc, Some("/a.json"));
-    free_doc(doc);
+    let mut doc = new_doc();
+    add_fold(&mut doc, 5, 38, "o");
+    shown(&f, Some(&doc), Some("/a.json"));
+    drop(doc);
     assert_eq!(cursor(&f), 5);
     show(&f, Some("/a.json"));
     // Shift+Tab cycles the level, the hand toggles dropped
@@ -492,10 +473,10 @@ fn click() {
     assert_eq!(STALE.get(), 1);
     // A twisty that is not on its block's first line
     set_text(&f, &text());
-    let doc = new_doc();
-    add_fold(doc, 11, 38, "late");
-    shown(&f, doc, Some("/a.json"));
-    free_doc(doc);
+    let mut doc = new_doc();
+    add_fold(&mut doc, 11, 38, "late");
+    shown(&f, Some(&doc), Some("/a.json"));
+    drop(doc);
     spin_n(100);
     assert!(!click_at(&f, 21));
     // Another file: nothing
@@ -515,21 +496,21 @@ fn nested_gone() {
     // a (lines 0-6) > b (1-5) > c (2-4)
     let t = "a {\n b {\n  c {\n   x\n  }\n }\n}\n";
     set_text(&f, t);
-    let doc = new_doc();
-    add_fold(doc, 0, 28, "a");
-    add_fold(doc, 4, 26, "b");
-    add_fold(doc, 9, 23, "c");
-    shown(&f, doc, Some("/n.json"));
-    free_doc(doc);
+    let mut doc = new_doc();
+    add_fold(&mut doc, 0, 28, "a");
+    add_fold(&mut doc, 4, 26, "b");
+    add_fold(&mut doc, 9, 23, "c");
+    shown(&f, Some(&doc), Some("/n.json"));
+    drop(doc);
     cursor_to(&f, 18); // in x: block c
     assert!(key(&f, gdk::GDK_KEY_Tab, 0));
     // Rebuilt without c: the cursor goes to b, the nearest one around it
     set_text(&f, t);
-    let doc = new_doc();
-    add_fold(doc, 0, 28, "a");
-    add_fold(doc, 4, 26, "b");
-    shown(&f, doc, Some("/n.json"));
-    free_doc(doc);
+    let mut doc = new_doc();
+    add_fold(&mut doc, 0, 28, "a");
+    add_fold(&mut doc, 4, 26, "b");
+    shown(&f, Some(&doc), Some("/n.json"));
+    drop(doc);
     assert_eq!(cursor(&f), 4);
     teardown(f);
 }
@@ -614,10 +595,10 @@ fn scroll_back() {
     t.push_str(&format!("{MARK_OPEN} deep {{\n  a\n}}\n"));
     let end = t.chars().count() as c_int - 1;
     t.push_str("tail\n");
-    let doc = new_doc();
-    add_fold(doc, start, end, "deep");
+    let mut doc = new_doc();
+    add_fold(&mut doc, start, end, "deep");
     set_text(&f, &t);
-    shown(&f, doc, Some("/long.json"));
+    shown(&f, Some(&doc), Some("/long.json"));
     cursor_to(&f, start + 10);
     // SAFETY: a live view and buffer
     unsafe {
@@ -636,13 +617,13 @@ fn scroll_back() {
     spin();
     // SAFETY: a live adjustment
     assert_eq!(unsafe { g::gtk_adjustment_get_value(v) }, 0.0);
-    shown(&f, doc, Some("/long.json"));
+    shown(&f, Some(&doc), Some("/long.json"));
     assert_eq!(cursor(&f), start);
     wait_visible(&f);
     assert!(cursor_visible(&f));
     // At the height it had (the middle), not at the top
     let (visible, line) = cursor_lines(&f);
     assert!(line.y - visible.y > visible.height / 4, "{} > {}", line.y - visible.y, visible.height / 4);
-    free_doc(doc);
+    drop(doc);
     teardown(f);
 }

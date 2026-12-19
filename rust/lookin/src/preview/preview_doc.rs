@@ -1,11 +1,13 @@
-//! Styled preview documents built in worker threads (see
-//! preview/preview_doc.rs). preview_doc_appendf() takes a printf format:
-//! it is static inline in the header (Rust cannot define C-variadic
-//! functions) and gives its text to preview_doc_append().
+//! Styled preview documents built in worker threads (preview/preview_doc.rs):
+//! text with styled spans, pictures, fold points and value paths, filled
+//! through a DocWriter (preview_doc_writer.rs) and shown by
+//! preview_doc_view.rs.
 
-use crate::glib::{self, cstr, GArray, GHashTable, GPtrArray, GString, Gboolean};
-use std::ffi::{c_char, c_int, c_long, c_uint, c_void, CStr};
-use std::ptr::null_mut;
+#![forbid(unsafe_code)]
+
+use crate::glib;
+use std::collections::HashSet;
+use std::ffi::{c_int, c_uint};
 
 /// PreviewDocFormat
 pub const PREVIEW_DOC_HTML: c_int = 1;
@@ -59,46 +61,46 @@ pub const FOLD_MARK_CLOSED: &str = "\u{25b8}";
 /// PreviewAlign: LEFT .. JUSTIFY
 const ALIGN_JUSTIFY: c_int = 3;
 
-/// PreviewSpan
-#[repr(C)]
-#[derive(Clone, Copy)]
+/// A style on the characters start..end; arg: its argument (a font, a
+/// colour, a paragraph layout) for the styles that take one
+#[derive(Clone, Debug, PartialEq)]
 pub struct PreviewSpan {
     pub start: c_int,
     pub end: c_int,
     pub style: c_int,
-    pub arg: *mut c_char,
+    pub arg: Option<Vec<u8>>,
 }
 
-/// PreviewImage
-#[repr(C)]
-#[derive(Clone, Copy)]
+/// A picture in place of the character at offset: encoded (a PNG, a
+/// JPEG...: width 0) or pixels (premultiplied ARGB32, stride bytes a row)
+#[derive(Clone, Debug)]
 pub struct PreviewImage {
     pub offset: c_int,
-    pub data: *mut c_void, // GBytes
+    pub data: gtk4::glib::Bytes,
     pub max_width: c_int,
     pub width: c_int,
     pub height: c_int,
     pub stride: c_int,
 }
 
-/// PreviewFoldPoint
-#[repr(C)]
+/// A block that folds: the characters start..end, its id
+#[derive(Clone, Debug, PartialEq)]
 pub struct PreviewFoldPoint {
     pub start: c_int,
     pub end: c_int,
-    pub id: *mut c_char,
-    pub folded: Gboolean,
+    pub id: Option<Vec<u8>>,
+    pub folded: bool,
 }
 
-/// PreviewPathPoint
-#[repr(C)]
+/// The path of the value from a character on ("$.servers[2].host")
+#[derive(Clone, Debug, PartialEq)]
 pub struct PreviewPathPoint {
     pub start: c_int,
-    pub path: *mut c_char,
+    pub path: Vec<u8>,
 }
 
-/// PreviewParagraph
-#[repr(C)]
+/// A paragraph layout (PreviewAlign, margins and spacing in pixels)
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PreviewParagraph {
     pub align: c_int,
     pub left: c_int,
@@ -108,57 +110,45 @@ pub struct PreviewParagraph {
     pub below: c_int,
 }
 
-/// PreviewFold
-#[repr(C)]
+/// The blocks folded at a level, those toggled by hand (by id) the other
+/// way
+#[derive(Clone, Debug, Default)]
 pub struct PreviewFold {
     pub level: c_int,
-    pub toggled: *mut GHashTable,
+    toggled: HashSet<Vec<u8>>,
 }
 
-/// PreviewDoc
-#[repr(C)]
+/// A styled document
+#[derive(Clone, Debug)]
 pub struct PreviewDoc {
+    /// DOC_TEXT, PREVIEW_DOC_HTML (text is its source), PREVIEW_DOC_MARKDOWN
     pub format: c_int,
-    pub text: *mut GString,
+    /// Valid UTF-8
+    pub text: String,
+    /// Characters in text (offsets of spans, images, folds, paths)
     pub n_chars: c_int,
-    pub spans: *mut GArray,
-    pub images: *mut GArray,
-    pub monospace: Gboolean,
-    pub wrap: Gboolean,
+    pub spans: Vec<PreviewSpan>,
+    pub images: Vec<PreviewImage>,
+    pub monospace: bool,
+    pub wrap: bool,
+    /// Width of the labels of its fields
     pub label_width: c_int,
-    pub scroll_to_end: Gboolean,
-    pub font_files: *mut GPtrArray,
+    /// Shown from its end (logs)
+    pub scroll_to_end: bool,
+    /// Font files the viewer loads to show its samples
+    pub font_files: Vec<Vec<u8>>,
+    /// Pages it has (PgUp / PgDn), 0 for none
     pub pages: c_uint,
-    pub paged: Gboolean,
+    /// A document of pages (slides), each its own picture
+    pub paged: bool,
+    /// Pages drawn of parts
     pub parts_drawn: c_uint,
     pub parts: c_uint,
+    /// The zoom the pictures were drawn at
     pub image_zoom: f64,
-    pub folds: *mut GArray,
-    pub paths: *mut GArray,
+    pub folds: Vec<PreviewFoldPoint>,
+    pub paths: Vec<PreviewPathPoint>,
 }
-
-extern "C" {
-    fn g_utf8_strlen(p: *const c_char, max: isize) -> c_long;
-    fn g_utf8_validate_len(text: *const c_char, max_len: usize, end: *mut *const c_char) -> Gboolean;
-    fn g_utf8_get_char_validated(p: *const c_char, max_len: isize) -> u32;
-    fn g_ascii_strncasecmp(a: *const c_char, b: *const c_char, n: usize) -> c_int;
-    fn g_checksum_new(kind: c_int) -> *mut c_void;
-    fn g_checksum_update(sum: *mut c_void, data: *const u8, len: isize);
-    fn g_checksum_get_string(sum: *mut c_void) -> *const c_char;
-    fn g_checksum_free(sum: *mut c_void);
-    fn g_hash_table_get_keys_as_ptr_array(table: *mut GHashTable) -> *mut GPtrArray;
-    fn g_hash_table_remove(table: *mut GHashTable, key: *const c_void) -> Gboolean;
-    fn g_hash_table_add(table: *mut GHashTable, key: *mut c_void) -> Gboolean;
-    fn g_hash_table_contains(table: *mut GHashTable, key: *const c_void) -> Gboolean;
-    fn g_bytes_ref(bytes: *mut c_void) -> *mut c_void;
-    fn g_bytes_unref(bytes: *mut c_void);
-    fn g_bytes_get_size(bytes: *mut c_void) -> usize;
-    fn g_array_free(array: *mut GArray, free_segment: Gboolean) -> *mut c_char;
-    fn g_ptr_array_free(array: *mut GPtrArray, free_segment: Gboolean) -> *mut *mut c_void;
-    fn sscanf(s: *const c_char, format: *const c_char, ...) -> c_int;
-}
-
-use gtk4::glib::ffi::G_CHECKSUM_SHA1;
 
 /// style >= PREVIEW_STYLE_COUNT: the enum is unsigned in C (no negative
 /// value), so a negative style is out of range too
@@ -166,392 +156,360 @@ fn out_of_range(style: c_int) -> bool {
     style as c_uint >= STYLE_COUNT as c_uint
 }
 
-unsafe fn array_new<T>() -> *mut GArray {
-    glib::g_array_new(0, 0, std::mem::size_of::<T>() as u32)
-}
-
-unsafe fn push<T>(array: *mut GArray, item: T) {
-    glib::g_array_append_vals(array, (&item as *const T).cast(), 1);
-}
-
-unsafe fn items<'a, T>(array: *const GArray) -> &'a [T] {
-    glib::array_items(array)
-}
-
-/// g_utf8_strlen() as the C's (gint) cast
-unsafe fn strlen_chars(p: *const c_char, len: isize) -> c_int {
-    g_utf8_strlen(p, len) as c_int
-}
-
-// ---------------------------------------------------------------------------
-// The document
-
-/// doc->monospace and doc->wrap
-///
-/// # Safety
-/// `doc` is a PreviewDoc.
-pub unsafe fn set_layout(doc: *mut PreviewDoc, monospace: bool, wrap: bool) {
-    (*doc).monospace = monospace as Gboolean;
-    (*doc).wrap = wrap as Gboolean;
-}
-
-/// doc->monospace only (wrap kept)
-///
-/// # Safety
-/// `doc` is a PreviewDoc.
-pub unsafe fn set_monospace(doc: *mut PreviewDoc) {
-    (*doc).monospace = 1;
-}
-
-/// doc->text
-///
-/// # Safety
-/// `doc` is a PreviewDoc, not changed while the result is used.
-pub unsafe fn text<'a>(doc: *mut PreviewDoc) -> &'a [u8] {
-    let t = (*doc).text;
-    if (*t).len == 0 {
-        &[]
-    } else {
-        std::slice::from_raw_parts((*t).str.cast(), (*t).len)
+impl Default for PreviewDoc {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
-/// doc->spans
-///
-/// # Safety
-/// `doc` is a PreviewDoc, not changed while the result is used.
-pub unsafe fn spans<'a>(doc: *mut PreviewDoc) -> &'a [PreviewSpan] {
-    glib::array_items((*doc).spans)
-}
-
-/// Appends bytes (valid UTF-8 or not: the document checks)
-///
-/// # Safety
-/// `doc` is a PreviewDoc.
-pub unsafe fn append(doc: *mut PreviewDoc, text: &[u8]) {
-    preview_doc_append_len(doc, text.as_ptr().cast(), text.len() as isize);
-}
-
-pub extern "C" fn preview_doc_new() -> *mut PreviewDoc {
-    // SAFETY: a zeroed PreviewDoc filled in
-    unsafe {
-        let doc = glib::g_malloc0(std::mem::size_of::<PreviewDoc>()).cast::<PreviewDoc>();
-        let d = &mut *doc;
-        d.format = DOC_TEXT;
-        d.text = glib::g_string_new(std::ptr::null());
-        d.spans = array_new::<PreviewSpan>();
-        d.images = array_new::<PreviewImage>();
-        d.folds = array_new::<PreviewFoldPoint>();
-        d.paths = array_new::<PreviewPathPoint>();
-        d.wrap = 1;
-        d.image_zoom = 1.0;
-        d.label_width = LABEL_WIDTH;
-        doc
-    }
-}
-
-/// # Safety
-/// `source` is NULL or a C string the document takes
-pub unsafe extern "C" fn preview_doc_new_source(format: c_int, source: *mut c_char) -> *mut PreviewDoc {
-    let doc = preview_doc_new();
-    let d = &mut *doc;
-    d.format = format;
-    let bytes = cstr(source).unwrap_or_default();
-    glib::g_string_append_len(d.text, bytes.as_ptr().cast(), bytes.len() as isize);
-    d.n_chars = strlen_chars((*d.text).str, (*d.text).len as isize);
-    glib::g_free(source.cast());
-    doc
-}
-
-/// # Safety
-/// `doc` is NULL or a document of preview_doc_new()
-pub unsafe extern "C" fn preview_doc_free(doc: *mut PreviewDoc) {
-    if doc.is_null() {
-        return;
-    }
-    let d = &mut *doc;
-    for s in items::<PreviewSpan>(d.spans) {
-        glib::g_free(s.arg.cast());
-    }
-    for i in items::<PreviewImage>(d.images) {
-        g_bytes_unref(i.data);
-    }
-    for f in items::<PreviewFoldPoint>(d.folds) {
-        glib::g_free(f.id.cast());
-    }
-    g_array_free(d.spans, 1);
-    g_array_free(d.images, 1);
-    g_array_free(d.folds, 1);
-    for p in items::<PreviewPathPoint>(d.paths) {
-        glib::g_free(p.path.cast());
-    }
-    g_array_free(d.paths, 1);
-    if !d.font_files.is_null() {
-        g_ptr_array_free(d.font_files, 1);
-    }
-    glib::g_string_free(d.text, 1);
-    glib::g_free(doc.cast());
-}
-
-/// # Safety
-/// `doc` is a document
-pub unsafe extern "C" fn preview_doc_offset(doc: *const PreviewDoc) -> c_int {
-    (*doc).n_chars
-}
-
-/// # Safety
-/// `doc` is a document; `text` NULL or len bytes (len < 0: a C string)
-pub unsafe extern "C" fn preview_doc_append_len(doc: *mut PreviewDoc, text: *const c_char, len: isize) {
-    if text.is_null() {
-        return;
-    }
-    let n = if len < 0 { libc::strlen(text) } else { len as usize };
-    if n == 0 {
-        return;
-    }
-    let d = &mut *doc;
-    if g_utf8_validate_len(text, n, null_mut()) != 0 {
-        glib::g_string_append_len(d.text, text, n as isize);
-        d.n_chars = d.n_chars.wrapping_add(strlen_chars(text, n as isize));
-    } else {
-        let valid = glib::g_utf8_make_valid(text, n as isize);
-        glib::g_string_append_len(d.text, valid, -1);
-        d.n_chars = d.n_chars.wrapping_add(strlen_chars(valid, -1));
-        glib::g_free(valid.cast());
-    }
-}
-
-/// Appends bytes (made valid UTF-8)
-unsafe fn append_bytes(doc: *mut PreviewDoc, text: &[u8]) {
-    preview_doc_append_len(doc, text.as_ptr().cast(), text.len() as isize);
-}
-
-/// # Safety
-/// `doc` is a document; `text` NULL or a C string
-pub unsafe extern "C" fn preview_doc_append(doc: *mut PreviewDoc, style: c_int, text: *const c_char) {
-    let start = (*doc).n_chars;
-    preview_doc_append_len(doc, text, -1);
-    preview_doc_add_span(doc, start, (*doc).n_chars, style);
-}
-
-unsafe fn append_styled(doc: *mut PreviewDoc, style: c_int, text: &[u8]) {
-    let start = (*doc).n_chars;
-    append_bytes(doc, text);
-    preview_doc_add_span(doc, start, (*doc).n_chars, style);
-}
-
-/// # Safety
-/// `doc` is a document
-pub unsafe extern "C" fn preview_doc_add_span(doc: *mut PreviewDoc, start: c_int, end: c_int, style: c_int) {
-    if style == STYLE_PLAIN || out_of_range(style) || end <= start {
-        return;
-    }
-    push((*doc).spans, PreviewSpan { start, end, style, arg: null_mut() });
-}
-
-/// # Safety
-/// `doc` is a document; `arg` NULL or a C string
-pub unsafe extern "C" fn preview_doc_add_arg_span(doc: *mut PreviewDoc, start: c_int, end: c_int, style: c_int, arg: *const c_char) {
-    if end <= start || arg.is_null() || style == STYLE_PLAIN || out_of_range(style) {
-        return;
-    }
-    push((*doc).spans, PreviewSpan { start, end, style, arg: glib::g_strdup(arg) });
-}
-
-/// # Safety
-/// As preview_doc_add_arg_span()
-pub unsafe extern "C" fn preview_doc_add_font_span(doc: *mut PreviewDoc, start: c_int, end: c_int, description: *const c_char) {
-    preview_doc_add_arg_span(doc, start, end, STYLE_FONT, description);
-}
-
-/// # Safety
-/// `doc` is a document; `para` a PreviewParagraph
-pub unsafe extern "C" fn preview_doc_add_paragraph_span(doc: *mut PreviewDoc, start: c_int, end: c_int, para: *const PreviewParagraph) {
-    let p = &*para;
-    let arg = glib::cstring(format!("{} {} {} {} {} {}", p.align, p.left, p.right, p.indent, p.above, p.below).as_bytes());
-    preview_doc_add_arg_span(doc, start, end, STYLE_PARAGRAPH, arg.as_ptr());
-}
-
-/// # Safety
-/// `arg` is NULL or a C string; `para` a PreviewParagraph
-pub unsafe extern "C" fn preview_paragraph_parse(arg: *const c_char, para: *mut PreviewParagraph) -> Gboolean {
-    let mut align: c_int = 0;
-    std::ptr::write_bytes(para, 0, 1);
-    let p = &mut *para;
-    if arg.is_null()
-        || sscanf(arg, c"%d %d %d %d %d %d".as_ptr(), &mut align as *mut c_int, &mut p.left as *mut c_int, &mut p.right as *mut c_int, &mut p.indent as *mut c_int, &mut p.above as *mut c_int, &mut p.below as *mut c_int) != 6
-        || !(0..=ALIGN_JUSTIFY).contains(&align)
-    {
-        return 0;
-    }
-    p.align = align;
-    1
-}
-
-/// # Safety
-/// `doc` and `other` are documents
-pub unsafe extern "C" fn preview_doc_append_doc(doc: *mut PreviewDoc, other: *const PreviewDoc) {
-    let d = &mut *doc;
-    let o = &*other;
-    let base = d.n_chars;
-    glib::g_string_append_len(d.text, (*o.text).str, (*o.text).len as isize);
-    d.n_chars = d.n_chars.wrapping_add(o.n_chars);
-    for &s in items::<PreviewSpan>(o.spans) {
-        push(d.spans, PreviewSpan { start: s.start.wrapping_add(base), end: s.end.wrapping_add(base), style: s.style, arg: glib::g_strdup(s.arg) });
-    }
-    for &i in items::<PreviewImage>(o.images) {
-        g_bytes_ref(i.data);
-        push(d.images, PreviewImage { offset: i.offset.wrapping_add(base), ..i });
-    }
-    if !o.font_files.is_null() {
-        for &f in glib::ptr_array_items::<c_char>(o.font_files) {
-            preview_doc_add_font_file(doc, f);
+impl PreviewDoc {
+    pub fn new() -> Self {
+        PreviewDoc {
+            format: DOC_TEXT,
+            text: String::new(),
+            n_chars: 0,
+            spans: Vec::new(),
+            images: Vec::new(),
+            monospace: false,
+            wrap: true,
+            label_width: LABEL_WIDTH,
+            scroll_to_end: false,
+            font_files: Vec::new(),
+            pages: 0,
+            paged: false,
+            parts_drawn: 0,
+            parts: 0,
+            image_zoom: 1.0,
+            folds: Vec::new(),
+            paths: Vec::new(),
         }
     }
-    for f in items::<PreviewFoldPoint>(o.folds) {
-        preview_doc_add_fold(doc, base.wrapping_add(f.start), base.wrapping_add(f.end), f.id, f.folded);
+
+    /// A document of a format given by its source (PREVIEW_DOC_HTML...),
+    /// up to a NUL byte
+    pub fn new_source(format: c_int, source: &[u8]) -> Self {
+        let mut doc = PreviewDoc::new();
+        doc.format = format;
+        doc.text = String::from_utf8_lossy(glib::until_nul(source)).into_owned();
+        doc.n_chars = doc.text.chars().count() as c_int;
+        doc
     }
-    for p in items::<PreviewPathPoint>(o.paths) {
-        preview_doc_add_path(doc, base.wrapping_add(p.start), p.path);
+
+    /// Its text
+    pub fn text(&self) -> &[u8] {
+        self.text.as_bytes()
     }
+
+    /// Its spans
+    pub fn spans(&self) -> &[PreviewSpan] {
+        &self.spans
+    }
+
+    /// Its length in characters: where the next text starts
+    pub fn offset(&self) -> c_int {
+        self.n_chars
+    }
+
+    /// Appends bytes (made valid UTF-8; a NUL byte ends invalid ones)
+    pub fn append(&mut self, text: &[u8]) {
+        if text.is_empty() {
+            return;
+        }
+        let valid = match std::str::from_utf8(text) {
+            Ok(s) if !text.contains(&0) => std::borrow::Cow::Borrowed(s),
+            _ => {
+                let made = glib::make_valid(text);
+                std::borrow::Cow::Owned(String::from_utf8_lossy(glib::until_nul(&made)).into_owned())
+            }
+        };
+        self.text.push_str(&valid);
+        self.n_chars = self.n_chars.wrapping_add(valid.chars().count() as c_int);
+    }
+
+    /// Appends bytes in a style
+    pub fn append_styled(&mut self, style: c_int, text: &[u8]) {
+        let start = self.n_chars;
+        self.append(text);
+        self.add_span(start, self.n_chars, style);
+    }
+
+    /// A style on the characters start..end (nothing for STYLE_PLAIN)
+    pub fn add_span(&mut self, start: c_int, end: c_int, style: c_int) {
+        if style == STYLE_PLAIN || out_of_range(style) || end <= start {
+            return;
+        }
+        self.spans.push(PreviewSpan { start, end, style, arg: None });
+    }
+
+    /// A style with an argument on start..end
+    pub fn add_arg_span(&mut self, start: c_int, end: c_int, style: c_int, arg: &[u8]) {
+        if end <= start || style == STYLE_PLAIN || out_of_range(style) {
+            return;
+        }
+        self.spans.push(PreviewSpan { start, end, style, arg: Some(arg.to_vec()) });
+    }
+
+    /// A paragraph layout on start..end
+    pub fn add_paragraph_span(&mut self, start: c_int, end: c_int, p: &PreviewParagraph) {
+        let arg = format!("{} {} {} {} {} {}", p.align, p.left, p.right, p.indent, p.above, p.below);
+        self.add_arg_span(start, end, STYLE_PARAGRAPH, arg.as_bytes());
+    }
+
+    /// Appends another document: its text, spans, pictures, font files,
+    /// fold points and paths
+    pub fn append_doc(&mut self, other: &PreviewDoc) {
+        let base = self.n_chars;
+        self.text.push_str(&other.text);
+        self.n_chars = self.n_chars.wrapping_add(other.n_chars);
+        for s in &other.spans {
+            self.spans.push(PreviewSpan { start: s.start.wrapping_add(base), end: s.end.wrapping_add(base), ..s.clone() });
+        }
+        for i in &other.images {
+            self.images.push(PreviewImage { offset: i.offset.wrapping_add(base), ..i.clone() });
+        }
+        self.font_files.extend(other.font_files.iter().cloned());
+        for f in &other.folds {
+            self.folds.push(PreviewFoldPoint { start: base.wrapping_add(f.start), end: base.wrapping_add(f.end), ..f.clone() });
+        }
+        for p in &other.paths {
+            self.paths.push(PreviewPathPoint { start: base.wrapping_add(p.start), path: p.path.clone() });
+        }
+    }
+
+    /// A fold point on the characters start..end
+    pub fn add_fold(&mut self, start: c_int, end: c_int, id: Option<&[u8]>, folded: bool) {
+        self.folds.push(PreviewFoldPoint { start, end, id: id.map(<[u8]>::to_vec), folded });
+    }
+
+    /// Its fold points
+    pub fn folds(&self) -> &[PreviewFoldPoint] {
+        &self.folds
+    }
+
+    /// The innermost fold point around a character offset
+    pub fn fold_at(&self, offset: c_int) -> Option<&PreviewFoldPoint> {
+        let mut best: Option<&PreviewFoldPoint> = None;
+        for point in &self.folds {
+            if offset >= point.start && offset <= point.end && best.is_none_or(|b| point.start > b.start) {
+                best = Some(point);
+            }
+        }
+        best
+    }
+
+    /// The fold point of an id
+    pub fn fold_find(&self, id: &[u8]) -> Option<&PreviewFoldPoint> {
+        self.folds.iter().find(|p| p.id.as_deref() == Some(id))
+    }
+
+    /// The path of the value from a character offset on
+    pub fn add_path(&mut self, start: c_int, path: &[u8]) {
+        self.paths.push(PreviewPathPoint { start, path: path.to_vec() });
+    }
+
+    /// The path of the value at a character offset
+    pub fn path_at(&self, offset: c_int) -> Option<&[u8]> {
+        // Last point with start <= offset
+        let n = self.paths.partition_point(|p| p.start <= offset);
+        (n > 0).then(|| self.paths[n - 1].path.as_slice())
+    }
+
+    /// Whether it shows in a monospace font
+    pub fn monospace(&self) -> bool {
+        self.monospace
+    }
+
+    /// Its format (PREVIEW_DOC_TEXT, PREVIEW_DOC_HTML...)
+    pub fn format(&self) -> c_int {
+        self.format
+    }
+
+    /// The memory it takes, about (the preview cache)
+    pub fn size(&self) -> usize {
+        std::mem::size_of::<PreviewDoc>()
+            + self.text.len()
+            + self.spans.len() * std::mem::size_of::<PreviewSpan>()
+            + self.folds.len() * std::mem::size_of::<PreviewFoldPoint>()
+            + self.paths.len() * std::mem::size_of::<PreviewPathPoint>()
+            + self.images.iter().map(|i| i.data.len()).sum::<usize>()
+    }
+
+    /// A font file the viewer loads to show its samples
+    pub fn add_font_file(&mut self, path: &[u8]) {
+        self.font_files.push(path.to_vec());
+    }
+
+    /// An image (the bytes of a PNG, a JPEG...) shown at most max_width
+    /// pixels wide
+    pub fn add_image(&mut self, data: &gtk4::glib::Bytes, max_width: c_int) {
+        self.images.push(PreviewImage { offset: self.n_chars, data: data.clone(), max_width, width: 0, height: 0, stride: 0 });
+        self.append(IMAGE_CHAR);
+    }
+
+    /// Pixels (premultiplied ARGB32, stride bytes a row) shown at most
+    /// max_width pixels wide; nothing when the bytes are too few
+    pub fn add_pixels(&mut self, data: &gtk4::glib::Bytes, width: c_int, height: c_int, stride: c_int, max_width: c_int) {
+        if width <= 0 || height <= 0 || stride < width.wrapping_mul(4) || data.len() < (stride as usize).wrapping_mul(height as usize) {
+            return;
+        }
+        self.images.push(PreviewImage { offset: self.n_chars, data: data.clone(), max_width, width, height, stride });
+        self.append(IMAGE_CHAR);
+    }
+
+    fn ends_with_newline(&self) -> bool {
+        self.text.is_empty() || self.text.ends_with('\n')
+    }
+
+    /// A title line, its subtitle dimmed below when there is one
+    pub fn title(&mut self, title: &[u8], subtitle: Option<&[u8]>) {
+        if !self.ends_with_newline() {
+            self.append(b"\n");
+        }
+        self.append_styled(STYLE_TITLE, title);
+        self.append(b"\n");
+        if let Some(s) = subtitle.filter(|s| !s.is_empty()) {
+            self.append_styled(STYLE_DIM, s);
+            self.append(b"\n");
+        }
+        self.append(b"\n");
+    }
+
+    /// A section heading, after a blank line
+    pub fn section(&mut self, title: &[u8]) {
+        if !self.ends_with_newline() {
+            self.append(b"\n");
+        }
+        let t = self.text.as_bytes();
+        let len = t.len();
+        if len > 0 && !(len >= 2 && t[len - 2] == b'\n') {
+            self.append(b"\n");
+        }
+        self.append_styled(STYLE_SECTION, title);
+        self.append(b"\n");
+    }
+
+    /// A "label  value" line, the value in a style (nothing for an empty
+    /// value)
+    pub fn field_styled(&mut self, label: &[u8], value: &[u8], value_style: c_int) {
+        if value.is_empty() {
+            return;
+        }
+        let mut padded = label.to_vec();
+        let mut i = text_width(label);
+        while i < self.label_width as c_uint {
+            padded.push(b' ');
+            i += 1;
+        }
+        padded.push(b' ');
+        self.append_styled(STYLE_DIM, &padded);
+        // Continuation lines of a multi-line value line up with the first one
+        for (i, line) in value.split(|&c| c == b'\n').enumerate() {
+            if i > 0 {
+                self.append(b"\n");
+                let mut j = 0;
+                while j <= self.label_width {
+                    self.append(b" ");
+                    j += 1;
+                }
+            }
+            self.append_styled(value_style, line);
+        }
+        self.append(b"\n");
+    }
+
+    /// An indented line
+    pub fn item(&mut self, text: &[u8]) {
+        self.append(b"  ");
+        self.append(text);
+        self.append(b"\n");
+    }
+
+    /// A dimmed line
+    pub fn note(&mut self, text: &[u8]) {
+        if !self.ends_with_newline() {
+            self.append(b"\n");
+        }
+        self.append_styled(STYLE_DIM, text);
+        self.append(b"\n");
+    }
+}
+
+/// A paragraph layout written "align left right indent above below"
+/// (add_paragraph_span()); None when malformed
+pub fn paragraph_parse(arg: &[u8]) -> Option<PreviewParagraph> {
+    // sscanf("%d %d %d %d %d %d"): each number after optional white space
+    let mut v = [0 as c_int; 6];
+    let mut rest = arg;
+    for x in v.iter_mut() {
+        let (n, used) = glib::strtol(rest);
+        if used == 0 {
+            return None;
+        }
+        *x = n as c_int;
+        rest = &rest[used..];
+    }
+    let [align, left, right, indent, above, below] = v;
+    (0..=ALIGN_JUSTIFY).contains(&align).then_some(PreviewParagraph { align, left, right, indent, above, below })
 }
 
 // ---------------------------------------------------------------------------
 // Folding
 
-pub extern "C" fn preview_fold_new(level: c_int) -> *mut PreviewFold {
-    // SAFETY: a zeroed PreviewFold filled in
-    unsafe {
-        let fold = glib::g_malloc0(std::mem::size_of::<PreviewFold>()).cast::<PreviewFold>();
-        (*fold).level = level;
-        (*fold).toggled = glib::g_hash_table_new_full(glib::g_str_hash, glib::g_str_equal, Some(glib::g_free), None);
-        fold
+impl PreviewFold {
+    pub fn new(level: c_int) -> Self {
+        PreviewFold { level, toggled: HashSet::new() }
+    }
+
+    /// Opens a folded block or folds an open one, by id
+    pub fn toggle(&mut self, id: &[u8]) {
+        if !self.toggled.remove(id) {
+            self.toggled.insert(id.to_vec());
+        }
+    }
+
+    /// Folds to level, the blocks toggled by hand forgotten
+    pub fn set_level(&mut self, level: c_int) {
+        self.level = level;
+        self.toggled.clear();
+    }
+
+    /// The blocks toggled by hand
+    pub fn toggled_count(&self) -> usize {
+        self.toggled.len()
+    }
+
+    /// Whether the block of an id was toggled by hand
+    pub fn is_toggled(&self, id: &[u8]) -> bool {
+        self.toggled.contains(id)
+    }
+
+    /// A key of the state ("" when nothing is folded or toggled): the
+    /// preview cache keeps one preview per state
+    pub fn signature(&self) -> String {
+        if self.level == FOLD_AUTO && self.toggled.is_empty() {
+            return String::new();
+        }
+        let mut ids: Vec<&Vec<u8>> = self.toggled.iter().collect();
+        ids.sort(); // strcmp()
+        let mut sum = gtk4::glib::Checksum::new(gtk4::glib::ChecksumType::Sha1).expect("SHA-1");
+        for id in ids {
+            sum.update(id);
+            sum.update(b"\n");
+        }
+        format!("{}:{}", self.level, sum.string().unwrap_or_default())
     }
 }
 
-/// # Safety
-/// `fold` is NULL or a PreviewFold
-pub unsafe extern "C" fn preview_fold_copy(fold: *const PreviewFold) -> *mut PreviewFold {
-    if fold.is_null() {
-        return null_mut();
-    }
-    let copy = preview_fold_new((*fold).level);
-    let keys = g_hash_table_get_keys_as_ptr_array((*fold).toggled);
-    for &id in glib::ptr_array_items::<c_char>(keys) {
-        g_hash_table_add((*copy).toggled, glib::g_strdup(id).cast());
-    }
-    glib::g_ptr_array_unref(keys);
-    copy
-}
-
-/// # Safety
-/// `fold` is NULL or a PreviewFold
-pub unsafe extern "C" fn preview_fold_free(fold: *mut PreviewFold) {
-    if fold.is_null() {
-        return;
-    }
-    glib::g_hash_table_destroy((*fold).toggled);
-    glib::g_free(fold.cast());
-}
-
-/// # Safety
-/// `fold` is a PreviewFold; `id` a C string
-pub unsafe extern "C" fn preview_fold_toggle(fold: *mut PreviewFold, id: *const c_char) {
-    if g_hash_table_remove((*fold).toggled, id.cast()) == 0 {
-        g_hash_table_add((*fold).toggled, glib::g_strdup(id).cast());
-    }
-}
-
-/// # Safety
-/// `fold` is NULL or a PreviewFold; `id` NULL or a C string
-pub unsafe extern "C" fn preview_fold_is_folded(fold: *const PreviewFold, id: *const c_char, depth: c_int, level: c_int) -> Gboolean {
+/// Whether a block (id up to a NUL) of a depth is folded at a level, its
+/// toggle in fold counted
+pub fn fold_is_folded(fold: Option<&PreviewFold>, id: Option<&[u8]>, depth: c_int, level: c_int) -> bool {
     let mut folded = depth > 0 && level != FOLD_AUTO && depth >= level;
-    if !fold.is_null() && !id.is_null() && g_hash_table_contains((*fold).toggled, id.cast()) != 0 {
-        folded = !folded;
-    }
-    folded as Gboolean
-}
-
-/// # Safety
-/// `fold` is NULL or a PreviewFold
-pub unsafe extern "C" fn preview_fold_signature(fold: *const PreviewFold) -> *mut c_char {
-    if fold.is_null() || ((*fold).level == FOLD_AUTO && glib::g_hash_table_size((*fold).toggled) == 0) {
-        return glib::strdup(b"");
-    }
-    let keys = g_hash_table_get_keys_as_ptr_array((*fold).toggled);
-    let mut ids: Vec<&[u8]> = glib::ptr_array_items::<c_char>(keys).iter().map(|&k| CStr::from_ptr(k).to_bytes()).collect();
-    ids.sort(); // strcmp()
-    let sum = g_checksum_new(G_CHECKSUM_SHA1);
-    for id in &ids {
-        g_checksum_update(sum, id.as_ptr(), id.len() as isize);
-        g_checksum_update(sum, b"\n".as_ptr(), 1);
-    }
-    glib::g_ptr_array_unref(keys);
-    let mut out = format!("{}:", (*fold).level).into_bytes();
-    out.extend_from_slice(CStr::from_ptr(g_checksum_get_string(sum)).to_bytes());
-    g_checksum_free(sum);
-    glib::strdup(&out)
-}
-
-/// # Safety
-/// `doc` is a document; `id` NULL or a C string
-pub unsafe extern "C" fn preview_doc_add_fold(doc: *mut PreviewDoc, start: c_int, end: c_int, id: *const c_char, folded: Gboolean) {
-    push((*doc).folds, PreviewFoldPoint { start, end, id: glib::g_strdup(id), folded });
-}
-
-/// # Safety
-/// `doc` is NULL or a document
-pub unsafe extern "C" fn preview_doc_fold_at(doc: *const PreviewDoc, offset: c_int) -> *const PreviewFoldPoint {
-    let mut best: *const PreviewFoldPoint = std::ptr::null();
-    if doc.is_null() {
-        return best;
-    }
-    for point in items::<PreviewFoldPoint>((*doc).folds) {
-        if offset >= point.start && offset <= point.end && (best.is_null() || point.start > (*best).start) {
-            best = point;
+    if let (Some(fold), Some(id)) = (fold, id) {
+        if fold.toggled.contains(glib::until_nul(id)) {
+            folded = !folded;
         }
     }
-    best
-}
-
-/// # Safety
-/// `doc` is NULL or a document; `id` NULL or a C string
-pub unsafe extern "C" fn preview_doc_fold_find(doc: *const PreviewDoc, id: *const c_char) -> *const PreviewFoldPoint {
-    if doc.is_null() || id.is_null() {
-        return std::ptr::null();
-    }
-    let want = cstr(id);
-    items::<PreviewFoldPoint>((*doc).folds).iter().find(|p| cstr(p.id) == want).map_or(std::ptr::null(), |p| p as *const PreviewFoldPoint)
-}
-
-/// # Safety
-/// `doc` is a document; `path` NULL or a C string
-pub unsafe extern "C" fn preview_doc_add_path(doc: *mut PreviewDoc, start: c_int, path: *const c_char) {
-    push((*doc).paths, PreviewPathPoint { start, path: glib::g_strdup(path) });
-}
-
-/// # Safety
-/// `doc` is NULL or a document
-pub unsafe extern "C" fn preview_doc_path_at(doc: *const PreviewDoc, offset: c_int) -> *const c_char {
-    if doc.is_null() {
-        return std::ptr::null();
-    }
-    let paths = items::<PreviewPathPoint>((*doc).paths);
-    // Last point with start <= offset
-    let (mut lo, mut hi) = (0usize, paths.len());
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        if paths[mid].start <= offset {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    if lo > 0 {
-        paths[lo - 1].path
-    } else {
-        std::ptr::null()
-    }
+    folded
 }
 
 /// "1,234,567"
@@ -568,68 +526,45 @@ fn count(n: u64) -> Vec<u8> {
     out
 }
 
-pub extern "C" fn preview_doc_count(n: u64) -> *mut c_char {
-    glib::strdup(&count(n))
+/// A count with thousands separators ("12,345")
+pub fn count_text(n: u64) -> Vec<u8> {
+    count(n)
 }
 
-/// # Safety
-/// `doc` is NULL or a document
-pub unsafe extern "C" fn preview_doc_size(doc: *const PreviewDoc) -> usize {
-    if doc.is_null() {
-        return 0;
-    }
-    let d = &*doc;
-    let mut bytes = std::mem::size_of::<PreviewDoc>()
-        + (*d.text).len
-        + (*d.spans).len as usize * std::mem::size_of::<PreviewSpan>()
-        + (*d.folds).len as usize * std::mem::size_of::<PreviewFoldPoint>()
-        + (*d.paths).len as usize * std::mem::size_of::<PreviewPathPoint>();
-    for i in items::<PreviewImage>(d.images) {
-        bytes += if i.data.is_null() { 0 } else { g_bytes_get_size(i.data) };
-    }
-    bytes
-}
-
-/// # Safety
-/// `text` and `font` are NULL or C strings
-pub unsafe extern "C" fn preview_symbol_text(text: *const c_char, font: *const c_char) -> *mut c_char {
+/// The character a list bullet shows: text in a symbol font (None: none)
+/// mapped to its Unicode look, "•" for none
+pub fn symbol_text(text: Option<&[u8]>, font: Option<&[u8]>) -> Vec<u8> {
     const BULLET: &[u8] = "•".as_bytes();
-    if text.is_null() || *text == 0 {
-        return glib::strdup(BULLET);
-    }
-    let mut c = g_utf8_get_char_validated(text, -1);
-    if c == u32::MAX || c == u32::MAX - 1 {
-        return glib::strdup(BULLET);
-    }
-    let font_is = |name: &CStr| !font.is_null() && g_ascii_strncasecmp(font, name.as_ptr(), name.to_bytes().len()) == 0;
-    let mut symbol = font_is(c"Symbol") || font_is(c"Wingdings");
+    let Some(text) = text.map(glib::until_nul).filter(|t| !t.is_empty()) else {
+        return BULLET.to_vec();
+    };
+    let Some(first) = text.utf8_chunks().next().and_then(|c| c.valid().chars().next()) else {
+        return BULLET.to_vec();
+    };
+    let mut c = first as u32;
+    let font = font.map(glib::until_nul);
+    let font_is = |name: &[u8]| font.is_some_and(|f| f.len() >= name.len() && f[..name.len()].eq_ignore_ascii_case(name));
+    let mut symbol = font_is(b"Symbol") || font_is(b"Wingdings");
     if (0xF000..=0xF0FF).contains(&c) {
         c -= 0xF000;
         symbol = true;
     }
     if symbol {
         const SYMBOLS: [(u32, &str); 10] = [(0xB7, "•"), (0xA7, "▪"), (0x6E, "■"), (0x71, "❑"), (0x76, "❖"), (0xD8, "➢"), (0xFC, "✓"), (0xA8, "◆"), (0x6C, "●"), (0x77, "◆")];
-        return glib::strdup(SYMBOLS.iter().find(|s| s.0 == c).map_or(BULLET, |s| s.1.as_bytes()));
+        return SYMBOLS.iter().find(|s| s.0 == c).map_or(BULLET, |s| s.1.as_bytes()).to_vec();
     }
-    if c == u32::from(b'o') && font_is(c"Courier") {
-        return glib::strdup("◦".as_bytes());
+    if c == u32::from(b'o') && font_is(b"Courier") {
+        return "◦".as_bytes().to_vec();
     }
-    glib::g_strdup(text)
+    text.to_vec()
 }
 
 // ---------------------------------------------------------------------------
 // Document colours
 
-pub extern "C" fn preview_color_format(rgb: u32) -> *mut c_char {
-    glib::strdup(format!("#{:02x}{:02x}{:02x}", (rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF).as_bytes())
-}
-
-/// # Safety
-/// `text` is NULL or a C string; `rgb` points to a guint32
-pub unsafe extern "C" fn preview_color_parse(text: *const c_char, rgb: *mut u32) -> Gboolean {
-    let Some(v) = cstr(text).and_then(color_parse) else { return 0 };
-    *rgb = v;
-    1
+/// "#rrggbb" of 0xRRGGBB
+pub fn color_format(rgb: u32) -> String {
+    format!("#{:02x}{:02x}{:02x}", (rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF)
 }
 
 fn channel_linear(c: u32) -> f64 {
@@ -645,7 +580,8 @@ fn luminance(rgb: u32) -> f64 {
     0.2126 * channel_linear(rgb >> 16) + 0.7152 * channel_linear(rgb >> 8) + 0.0722 * channel_linear(rgb)
 }
 
-pub extern "C" fn preview_color_contrast(a: u32, b: u32) -> f64 {
+/// The contrast ratio of two colours (WCAG), 1 to 21
+pub fn color_contrast(a: u32, b: u32) -> f64 {
     let (la, lb) = (luminance(a), luminance(b));
     // MAX() and MIN() of C: the second one on ties and NaN
     let hi = if la > lb { la } else { lb };
@@ -675,8 +611,10 @@ fn mix(a: u32, b: u32, t: f64) -> u32 {
 
 const READABLE_CONTRAST: f64 = 4.5;
 
-pub extern "C" fn preview_color_readable(color: u32, background: u32, text: u32) -> u32 {
-    if preview_color_contrast(color, background) >= READABLE_CONTRAST {
+/// A document colour readable on background: itself, or moved towards
+/// white or black, or the text colour for a grey
+pub fn color_readable(color: u32, background: u32, text: u32) -> u32 {
+    if color_contrast(color, background) >= READABLE_CONTRAST {
         return color;
     }
     let (r, g, b) = ((color >> 16) & 0xFF, (color >> 8) & 0xFF, color & 0xFF);
@@ -689,141 +627,23 @@ pub extern "C" fn preview_color_readable(color: u32, background: u32, text: u32)
     let target = if luminance(background) < 0.4 { 0xFFFFFF } else { 0x000000 };
     for step in 1..=10 {
         let c = mix(color, target, step as f64 / 10.0);
-        if preview_color_contrast(c, background) >= READABLE_CONTRAST {
+        if color_contrast(c, background) >= READABLE_CONTRAST {
             return c;
         }
     }
     text
 }
 
-/// # Safety
-/// `doc` is a document; `path` NULL or a C string
-pub unsafe extern "C" fn preview_doc_add_font_file(doc: *mut PreviewDoc, path: *const c_char) {
-    let d = &mut *doc;
-    if d.font_files.is_null() {
-        d.font_files = glib::g_ptr_array_new_with_free_func(Some(glib::g_free));
+/// A colour written "RRGGBB" or "#RRGGBB"
+pub fn color_parse(text: &[u8]) -> Option<u32> {
+    let t = glib::until_nul(text);
+    let t = t.strip_prefix(b"#").unwrap_or(t);
+    let mut v: u32 = 0;
+    for i in 0..6 {
+        let d = t.get(i).and_then(|&c| (c as char).to_digit(16))?;
+        v = (v << 4) | d;
     }
-    glib::g_ptr_array_add(d.font_files, glib::g_strdup(path).cast());
-}
-
-/// # Safety
-/// `doc` is a document; `data` NULL or a GBytes
-pub unsafe extern "C" fn preview_doc_add_image(doc: *mut PreviewDoc, data: *mut c_void, max_width: c_int) {
-    if data.is_null() {
-        return;
-    }
-    push((*doc).images, PreviewImage { offset: (*doc).n_chars, data: g_bytes_ref(data), max_width, width: 0, height: 0, stride: 0 });
-    append_bytes(doc, IMAGE_CHAR);
-}
-
-/// # Safety
-/// `doc` is a document; `pixels` NULL or a GBytes
-pub unsafe extern "C" fn preview_doc_add_pixels(doc: *mut PreviewDoc, pixels: *mut c_void, width: c_int, height: c_int, stride: c_int, max_width: c_int) {
-    if pixels.is_null() || width <= 0 || height <= 0 || stride < width.wrapping_mul(4) || g_bytes_get_size(pixels) < (stride as usize).wrapping_mul(height as usize) {
-        return;
-    }
-    push((*doc).images, PreviewImage { offset: (*doc).n_chars, data: g_bytes_ref(pixels), max_width, width, height, stride });
-    append_bytes(doc, IMAGE_CHAR);
-}
-
-// ---------------------------------------------------------------------------
-// Summary card
-
-unsafe fn text_of<'a>(doc: *const PreviewDoc) -> &'a [u8] {
-    let t = &*(*doc).text;
-    if t.len == 0 {
-        &[]
-    } else {
-        std::slice::from_raw_parts(t.str.cast(), t.len)
-    }
-}
-
-unsafe fn ends_with_newline(doc: *const PreviewDoc) -> bool {
-    let t = text_of(doc);
-    t.is_empty() || t[t.len() - 1] == b'\n'
-}
-
-/// # Safety
-/// `doc` is a document; `title` and `subtitle` NULL or C strings
-pub unsafe extern "C" fn preview_doc_title(doc: *mut PreviewDoc, title: *const c_char, subtitle: *const c_char) {
-    if !ends_with_newline(doc) {
-        append_bytes(doc, b"\n");
-    }
-    append_styled(doc, STYLE_TITLE, cstr(title).unwrap_or_default());
-    append_bytes(doc, b"\n");
-    if let Some(s) = cstr(subtitle).filter(|s| !s.is_empty()) {
-        append_styled(doc, STYLE_DIM, s);
-        append_bytes(doc, b"\n");
-    }
-    append_bytes(doc, b"\n");
-}
-
-/// # Safety
-/// `doc` is a document; `title` NULL or a C string
-pub unsafe extern "C" fn preview_doc_section(doc: *mut PreviewDoc, title: *const c_char) {
-    if !ends_with_newline(doc) {
-        append_bytes(doc, b"\n");
-    }
-    let t = text_of(doc);
-    let len = t.len();
-    if len > 0 && !(len >= 2 && t[len - 2] == b'\n') {
-        append_bytes(doc, b"\n");
-    }
-    preview_doc_append(doc, STYLE_SECTION, title);
-    append_bytes(doc, b"\n");
-}
-
-/// # Safety
-/// `doc` is a document; `label` and `value` NULL or C strings
-pub unsafe extern "C" fn preview_doc_field_styled(doc: *mut PreviewDoc, label: *const c_char, value: *const c_char, value_style: c_int) {
-    let Some(value) = cstr(value).filter(|v| !v.is_empty()) else { return };
-    let mut padded = cstr(label).unwrap_or_default().to_vec();
-    let label_width = (*doc).label_width;
-    let width = preview_text_width(label);
-    let mut i = width;
-    while i < label_width as c_uint {
-        padded.push(b' ');
-        i += 1;
-    }
-    padded.push(b' ');
-    append_styled(doc, STYLE_DIM, &padded);
-    // Continuation lines of a multi-line value line up with the first one
-    for (i, line) in value.split(|&c| c == b'\n').enumerate() {
-        if i > 0 {
-            append_bytes(doc, b"\n");
-            let mut j = 0;
-            while j <= (*doc).label_width {
-                append_bytes(doc, b" ");
-                j += 1;
-            }
-        }
-        append_styled(doc, value_style, line);
-    }
-    append_bytes(doc, b"\n");
-}
-
-/// # Safety
-/// As preview_doc_field_styled()
-pub unsafe extern "C" fn preview_doc_field(doc: *mut PreviewDoc, label: *const c_char, value: *const c_char) {
-    preview_doc_field_styled(doc, label, value, STYLE_PLAIN);
-}
-
-/// # Safety
-/// `doc` is a document; `text` NULL or a C string
-pub unsafe extern "C" fn preview_doc_item(doc: *mut PreviewDoc, text: *const c_char) {
-    append_bytes(doc, b"  ");
-    preview_doc_append_len(doc, text, -1);
-    append_bytes(doc, b"\n");
-}
-
-/// # Safety
-/// `doc` is a document; `text` NULL or a C string
-pub unsafe extern "C" fn preview_doc_note(doc: *mut PreviewDoc, text: *const c_char) {
-    if !ends_with_newline(doc) {
-        append_bytes(doc, b"\n");
-    }
-    preview_doc_append(doc, STYLE_DIM, text);
-    append_bytes(doc, b"\n");
+    (t.len() == 6).then_some(v)
 }
 
 #[path = "preview_doc_table.rs"]

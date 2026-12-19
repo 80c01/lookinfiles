@@ -8,7 +8,7 @@ use crate::core::app_events::{app_emit, app_notice};
 use crate::core::app_types::AppData;
 use crate::gettext::tr;
 use crate::glib::{cstr, Gboolean, FALSE, TRUE};
-use crate::preview::preview_doc::{PreviewDoc, PreviewPathPoint};
+use crate::preview::preview_doc::PreviewDoc;
 use crate::preview::preview_state::preview_state_path;
 use gtk4::gdk;
 use gtk4::glib::translate::{from_glib_none, IntoGlib};
@@ -95,26 +95,20 @@ unsafe fn update_current(app: *mut AppData) {
 }
 
 /// The path points of a document
-///
-/// # Safety
-/// `doc` a PreviewDoc.
-unsafe fn doc_paths(doc: *const PreviewDoc) -> Vec<(c_int, CString)> {
-    crate::glib::array_items::<PreviewPathPoint>((*doc).paths.cast())
-        .iter()
-        .map(|p| (p.start, CString::from(std::ffi::CStr::from_ptr(p.path))))
-        .collect()
+fn doc_paths(doc: &PreviewDoc) -> Vec<(c_int, CString)> {
+    doc.paths.iter().map(|p| (p.start, crate::glib::cstring(&p.path))).collect()
 }
 
 /// The preview now shows doc, the preview of the file at path (NULL:
 /// something without paths)
 ///
 /// # Safety
-/// `app` the application's data; doc NULL or a PreviewDoc; path NULL or a C string.
-pub unsafe extern "C" fn preview_location_shown(app: *mut AppData, doc: *const PreviewDoc, path: *const c_char) {
+/// `app` the application's data; path NULL or a C string.
+pub unsafe fn preview_location_shown(app: *mut AppData, doc: Option<&PreviewDoc>, path: *const c_char) {
     let l = location_get(app);
     l.shown = None;
     l.shown_path = None;
-    let points = if doc.is_null() { Vec::new() } else { doc_paths(doc) };
+    let points = doc.map_or_else(Vec::new, doc_paths);
     let Some(path) = cstr(path).filter(|_| !points.is_empty()) else {
         set_current(app, l, None);
         return;

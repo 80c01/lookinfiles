@@ -24,7 +24,6 @@ use lookin::preview::preview_doc::OwnedDoc;
 use lookin::preview::preview_formats::{preview_format_build, preview_format_build_file, PreviewInput};
 use std::ffi::c_int;
 use std::path::Path;
-use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "mail",
@@ -281,10 +280,10 @@ fn mail_path(name: &str) -> String {
 fn build_file(path: &str, name: &str) -> (Doc, c_int) {
     let mut kind = FILE_KIND_TEXT;
     let doc = match preview_format_build_file(path.as_bytes(), name.as_bytes(), 1 << 20, false, None, Some(&mut kind)) {
-        Ok(d) => Doc::from_raw(d.into_raw()),
+        Ok(d) => Doc::from(d),
         Err(e) => {
             assert!(e.is_none(), "error building {name}");
-            Doc::from_raw(std::ptr::null_mut())
+            Doc::none()
         }
     };
     (doc, kind)
@@ -380,10 +379,10 @@ fn mailbox_page(name: &str, page: u32) -> Doc {
         whole: false,
     };
     match preview_format_build(&input, None) {
-        Ok(d) => Doc::from_raw(d.into_raw()),
+        Ok(d) => Doc::from(d),
         Err(e) => {
             assert!(e.is_none());
-            Doc::from_raw(std::ptr::null_mut())
+            Doc::none()
         }
     }
 }
@@ -490,7 +489,7 @@ fn dir_kind(path: &str) -> c_int {
 }
 
 fn dir_preview(path: &str, name: &str, max: u32) -> Doc {
-    Doc::from_raw(mail_dir_preview(path.as_bytes(), name.as_bytes(), max, None).map_or(null_mut(), OwnedDoc::into_raw))
+    mail_dir_preview(path.as_bytes(), name.as_bytes(), max, None).map_or_else(Doc::none, Doc::from)
 }
 
 fn mail_dirs() {
@@ -543,7 +542,7 @@ fn msg_read(ole: &mut OleReader) -> Result<Msg, Vec<u8>> {
 }
 
 fn view(m: &Msg, subtitle: &str) -> Doc {
-    Doc::from_raw(mail_view_message(m, Some(subtitle.as_bytes())).into_raw())
+    Doc::from(mail_view_message(m, Some(subtitle.as_bytes())))
 }
 
 fn msg_doc(bytes: &glib::Bytes) -> Doc {

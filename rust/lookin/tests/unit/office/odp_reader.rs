@@ -1063,11 +1063,10 @@ fn deck() {
 
 fn preview() {
     let (d, n) = odp_file_preview(b"tests/fixtures/preview/roadmap.odp", b"roadmap.odp", Some(b"3 kB"), 1.0, ODP_MAX_DRAWN).unwrap();
-    let doc = Doc::from_raw(d.into_raw());
+    let doc = Doc::from(d);
     assert_eq!(n, 2);
     assert!(doc.text().starts_with("roadmap.odp\nOpenDocument presentation · 2 slides · 3 kB"));
-    // SAFETY: the document's images
-    assert_eq!(unsafe { (*doc.get().images).len }, 2);
+    assert_eq!(doc.get().images.len(), 2);
     assert!(doc.text().contains("Slide 2 · Previews"));
 }
 

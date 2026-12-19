@@ -128,7 +128,7 @@ fn paths_and_folds() {
         "on.push on defaults jobs.build.steps[1] jobs.build.steps[2] jobs.build.steps jobs.build jobs.docs.needs jobs.docs jobs"
     );
 
-    let fold = Fold::new(2);
+    let mut fold = Fold::new(2);
     fold.toggle("on");
     let folded = view(CI, false, Some(fold.get()), None);
     assert_eq!(
@@ -232,8 +232,8 @@ fn auto_level() {
     let doc = view(&big, false, None, Some(&mut info));
     assert_eq!(info.level, 3);
     assert!(doc.text().starts_with("Long document"));
-    assert!(doc.fold_find("items[7].meta").unwrap().folded != 0);
-    assert!(doc.fold_find("items[7]").unwrap().folded == 0);
+    assert!(doc.fold_find("items[7].meta").unwrap().folded);
+    assert!(!doc.fold_find("items[7]").unwrap().folded);
 }
 
 type BuildFn = fn(&mut DocWriter, &[u8], bool, Option<&PreviewFold>, Option<&[u8]>) -> Result<(), Vec<u8>>;
@@ -254,7 +254,7 @@ fn build() {
     let mut doc = Doc::new();
     assert!(build_with(yaml_view_build, &mut doc, &b"a: 1\nb: 2\n"[..10], false, Some("Note."), None));
     assert_eq!(doc.text(), "YAML · 2 keys\nNote.\n\na: 1\nb: 2\n");
-    assert!(doc.get().monospace != 0);
+    assert!(doc.get().monospace);
     let mut docs = Doc::new();
     assert!(build_with(yaml_view_build, &mut docs, &b"a: 1\n---\nb: 2\n"[..14], false, None, None));
     assert!(docs.text().starts_with("YAML · 2 documents\n"));

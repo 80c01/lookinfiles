@@ -1,62 +1,50 @@
-//! A PreviewDoc of a test (preview_doc.rs): made, read, freed.
+//! A PreviewDoc of a test (preview_doc.rs): made, read.
 
-use lookin::preview::preview_doc::{
-    preview_doc_fold_find, preview_doc_free, preview_doc_new, preview_doc_path_at, preview_fold_free, preview_fold_new, preview_fold_toggle,
-    PreviewDoc, PreviewFold, PreviewFoldPoint, PreviewSpan,
-};
+use lookin::preview::preview_doc::{OwnedDoc, PreviewDoc, PreviewFold, PreviewFoldPoint, PreviewSpan};
 
-/// A new document, freed with it
-pub struct Doc(*mut PreviewDoc);
+/// A document of a test (or none: what a function failing returned)
+pub struct Doc(Option<OwnedDoc>);
 
 impl Doc {
     pub fn new() -> Self {
-        Doc(preview_doc_new())
+        Doc(Some(OwnedDoc::new()))
     }
 
-    /// A document a function returned (NULL allowed), freed with it
-    pub fn from_raw(doc: *mut PreviewDoc) -> Self {
-        Doc(doc)
+    /// No document
+    pub fn none() -> Self {
+        Doc(None)
     }
 
     pub fn is_null(&self) -> bool {
-        self.0.is_null()
+        self.0.is_none()
     }
 
-    /// The document, for the functions filling it
-    pub fn ptr(&self) -> *mut PreviewDoc {
-        self.0
-    }
-
-    /// A writer of the document, for the safe functions filling it
+    /// A writer of the document
     pub fn writer(&mut self) -> lookin::preview::preview_doc::DocWriter<'_> {
-        assert!(!self.0.is_null());
-        // SAFETY: a live document, written only through the writer while
-        // it borrows self
-        unsafe { lookin::preview::preview_doc::DocWriter::from_raw(self.0) }
+        self.0.as_mut().expect("a document").writer()
     }
 
     /// Its fields
     pub fn get(&self) -> &PreviewDoc {
-        assert!(!self.0.is_null());
-        // SAFETY: a live document
-        unsafe { &*self.0 }
+        self.0.as_ref().expect("a document")
     }
 
-    /// Its text (doc->text->str)
+    /// Its text
     pub fn text(&self) -> &str {
-        // SAFETY: a live document; its text is a GString of UTF-8
-        unsafe {
-            let s = &*self.get().text;
-            std::str::from_utf8(std::slice::from_raw_parts(s.str as *const u8, s.len)).expect("UTF-8")
-        }
+        &self.get().text
+    }
+}
+
+impl From<OwnedDoc> for Doc {
+    fn from(doc: OwnedDoc) -> Self {
+        Doc(Some(doc))
     }
 }
 
 impl Doc {
     /// Its spans (doc->spans)
     pub fn spans(&self) -> &[PreviewSpan] {
-        // SAFETY: a GArray of PreviewSpan the document keeps
-        unsafe { super::garray::items(self.get().spans.cast()) }
+        &self.get().spans
     }
 
     /// The text of the nth span of a style (None: not as many)
@@ -77,92 +65,63 @@ impl Doc {
 
     /// The fold point holding a character offset
     pub fn fold_at(&self, offset: std::ffi::c_int) -> Option<&PreviewFoldPoint> {
-        // SAFETY: a live document; the point it keeps
-        unsafe { lookin::preview::preview_doc::preview_doc_fold_at(self.0, offset).as_ref() }
+        self.get().fold_at(offset)
     }
 
     /// How many images it holds
     pub fn n_images(&self) -> usize {
-        // SAFETY: a live document; its images are a GArray
-        unsafe { (*self.get().images.cast::<glib::ffi::GArray>()).len as usize }
+        self.get().images.len()
     }
 
     /// The path of the value at a character offset
     pub fn path_at(&self, offset: std::ffi::c_int) -> Option<&str> {
-        // SAFETY: a live document; the path it keeps
-        unsafe { super::borrowed(preview_doc_path_at(self.0, offset)) }
+        self.get().path_at(offset).map(|p| std::str::from_utf8(p).expect("UTF-8"))
     }
 
     /// Path of the value on the line holding text (the text must be there)
     pub fn path_of(&self, text: &str) -> Option<&str> {
         let at = self.text().find(text).expect("text in the document");
         let offset = self.text()[..at].chars().count();
-        // SAFETY: a live document; the path it keeps
-        unsafe { super::borrowed(preview_doc_path_at(self.0, offset as std::ffi::c_int)) }
+        self.path_at(offset as std::ffi::c_int)
     }
 
-    /// The fold point of an id (preview_doc_fold_find())
+    /// The fold point of an id
     pub fn fold_find(&self, id: &str) -> Option<&PreviewFoldPoint> {
-        let id = super::cstr(id);
-        // SAFETY: a live document, a C string; the point it keeps
-        unsafe { preview_doc_fold_find(self.0, id.as_ptr()).as_ref() }
+        self.get().fold_find(id.as_bytes())
     }
 
     /// Its fold points (doc->folds)
     pub fn folds(&self) -> &[PreviewFoldPoint] {
-        // SAFETY: a GArray of PreviewFoldPoint the document keeps
-        unsafe { super::garray::items(self.get().folds.cast()) }
+        &self.get().folds
     }
 }
 
-/// A fold state, freed with it
-pub struct Fold(*mut PreviewFold);
+/// A fold state
+pub struct Fold(PreviewFold);
 
 impl Fold {
     pub fn new(level: std::ffi::c_int) -> Self {
-        Fold(preview_fold_new(level))
+        Fold(PreviewFold::new(level))
     }
 
-    pub fn toggle(&self, id: &str) {
-        let id = super::cstr(id);
-        // SAFETY: a live fold state, a C string
-        unsafe { preview_fold_toggle(self.0, id.as_ptr()) };
+    pub fn toggle(&mut self, id: &str) {
+        self.0.toggle(id.as_bytes());
     }
 
-    pub fn ptr(&self) -> *const PreviewFold {
-        self.0
-    }
-
-    /// The fold state, for the safe functions reading it
+    /// The fold state, for the functions reading it
     pub fn get(&self) -> &PreviewFold {
-        // SAFETY: the fold state of new()
-        unsafe { &*self.0 }
-    }
-}
-
-impl Drop for Fold {
-    fn drop(&mut self) {
-        // SAFETY: the fold state of new(), freed once
-        unsafe { preview_fold_free(self.0) };
+        &self.0
     }
 }
 
 /// The fold id of a point
 pub fn fold_id(p: &PreviewFoldPoint) -> Option<&str> {
-    // SAFETY: the id the point keeps
-    unsafe { super::borrowed(p.id) }
+    p.id.as_deref().map(|i| std::str::from_utf8(i).expect("UTF-8"))
 }
 
 impl Default for Doc {
     fn default() -> Self {
         Self::new()
-    }
-}
-
-impl Drop for Doc {
-    fn drop(&mut self) {
-        // SAFETY: the document of new(), freed once
-        unsafe { preview_doc_free(self.0) };
     }
 }
 

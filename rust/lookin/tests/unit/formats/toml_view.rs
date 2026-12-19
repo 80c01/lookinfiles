@@ -105,7 +105,7 @@ fn paths_and_folds() {
     }
 
     // Folded: the header line and its count; an array keeps its first line
-    let fold = Fold::new(1);
+    let mut fold = Fold::new(1);
     fold.toggle("servers");
     fold.toggle("servers.alpha"); // the array stays folded by the level
     let folded = view(SAMPLE, false, Some(fold.get()), None);
@@ -122,8 +122,8 @@ fn paths_and_folds() {
          [[plugins]]  1 key\n\
          [[plugins]]  1 key\n"
     );
-    assert!(folded.fold_find("plugins[1]").unwrap().folded != 0);
-    assert!(folded.fold_find("servers").unwrap().folded == 0);
+    assert!(folded.fold_find("plugins[1]").unwrap().folded);
+    assert!(!folded.fold_find("servers").unwrap().folded);
     assert!(folded.fold_find("plugins[1].options").is_none());
 }
 
@@ -177,8 +177,8 @@ fn auto_level() {
     let doc = view(&big, false, None, Some(&mut info));
     assert_eq!(info.level, 2);
     assert!(doc.text().starts_with("Long document"));
-    assert!(doc.fold_find("t7.sub").unwrap().folded != 0);
-    assert!(doc.fold_find("t7").unwrap().folded == 0);
+    assert!(doc.fold_find("t7.sub").unwrap().folded);
+    assert!(!doc.fold_find("t7").unwrap().folded);
 }
 
 type BuildFn = fn(&mut DocWriter, &[u8], bool, Option<&PreviewFold>, Option<&[u8]>) -> Result<(), Vec<u8>>;
@@ -195,7 +195,7 @@ fn build() {
     let mut doc = Doc::new();
     assert!(build_with(toml_view_build, &mut doc, &b"[a]\n[b]\nc = 1\n"[..14], false, None).0);
     assert_eq!(doc.text(), "TOML · 2 tables\n\n[a]\n[b]\nc = 1\n");
-    assert!(doc.get().monospace != 0);
+    assert!(doc.get().monospace);
     assert!(doc.fold_find("b").is_some());
     assert!(doc.fold_find("a").is_none()); // on one line: nothing to fold
     let mut keys = Doc::new();

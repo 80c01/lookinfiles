@@ -27,7 +27,7 @@ use lookin::explorer::file_list_nav::reload_directory;
 use lookin::explorer::file_moves::file_moves_rename;
 use lookin::explorer::tree_nav::select_row;
 use lookin::git::git_state::{git_state_free, git_state_new};
-use lookin::preview::preview_doc::{preview_doc_add_path, preview_doc_free, preview_doc_new};
+use lookin::preview::preview_doc::PreviewDoc;
 use lookin::preview::preview_location::preview_location_shown;
 use lookin::preview::preview_state::{preview_state_set_detected, preview_state_set_file};
 use lookin::widgets::dialog::app_dialog_window_overlay_new;
@@ -518,17 +518,16 @@ fn preview_bar_case() {
     // The location at the cursor
     // SAFETY: a document freed here, the AppData's buffer
     unsafe {
-        let doc = preview_doc_new();
-        preview_doc_add_path(doc, 0, c"$.a".as_ptr());
+        let mut doc = PreviewDoc::new();
+        doc.add_path(0, b"$.a");
         g::gtk_text_buffer_set_text((*app).buffer.cast(), c"{\"a\": 1}\n".as_ptr(), -1);
-        preview_location_shown(app, doc, full_c.as_ptr());
-        preview_doc_free(doc);
+        preview_location_shown(app, Some(&doc), full_c.as_ptr());
     }
     assert!(visible(pv(1)));
     assert_eq!(text(pv(1)), "$.a");
     // SAFETY: the AppData, a C string
     unsafe {
-        preview_location_shown(app, null(), full_c.as_ptr());
+        preview_location_shown(app, None, full_c.as_ptr());
     }
     assert!(!visible(pv(1)));
     // SAFETY: the AppData

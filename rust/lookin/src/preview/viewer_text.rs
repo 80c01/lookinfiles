@@ -26,8 +26,7 @@ use crate::org::orgmode::orgmode_show;
 use crate::preview::preview_busy::{preview_busy_expect_slow, preview_busy_learn, preview_busy_show_then,
                                    preview_busy_start, preview_busy_stop};
 use crate::preview::preview_cache::{FileStamp, PreviewCache};
-use crate::preview::preview_doc::{preview_doc_size, preview_fold_free, preview_fold_signature, PreviewDoc,
-                                  PreviewFold};
+use crate::preview::preview_doc::{PreviewDoc, PreviewFold};
 use crate::preview::preview_doc::OwnedDoc;
 use gtk4::prelude::*;
 use crate::preview::preview_doc_view::preview_doc_show;
@@ -84,17 +83,10 @@ type OrgLines = Owned<glib::GPtrArray>;
 /// A copy of the Org fold state (a GHashTable)
 type OrgFolded = Owned<glib::GHashTable>;
 /// A copy of the fold state of the file (preview_folding_state())
-type Fold = Owned<PreviewFold>;
+type Fold = Option<PreviewFold>;
 
 fn org_lines(p: *mut glib::GPtrArray) -> OrgLines {
     Owned(p, glib::g_ptr_array_unref)
-}
-
-impl Fold {
-    fn get(&self) -> Option<&PreviewFold> {
-        // SAFETY: NULL or owned
-        unsafe { self.0.as_ref() }
-    }
 }
 
 struct TextPreviewTaskData {
@@ -155,8 +147,8 @@ struct SendTd(Box<TextPreviewTaskData>);
 unsafe impl Send for SendTd {}
 
 impl TextPreviewTaskData {
-    fn doc_ptr(&self) -> *mut PreviewDoc {
-        self.doc.as_ref().map_or(null_mut(), OwnedDoc::as_ptr)
+    fn doc_ref(&self) -> Option<&PreviewDoc> {
+        self.doc.as_deref()
     }
 
     fn text_len(&self) -> usize {
@@ -244,7 +236,7 @@ fn text_preview_work(td: &mut TextPreviewTaskData, cancel: &gtk4::gio::Cancellab
                     text: None,
                     text_truncated: false,
                     page: td.page,
-                    fold: td.fold.get(),
+                    fold: td.fold.as_ref(),
                     raw: td.render_raw,
                     zoom: td.zoom,
                     whole: td.whole,
@@ -324,7 +316,7 @@ fn text_preview_work(td: &mut TextPreviewTaskData, cancel: &gtk4::gio::Cancellab
             text: Some(text),
             text_truncated: td.preview,
             page: td.page,
-            fold: td.fold.get(),
+            fold: td.fold.as_ref(),
             raw: td.render_raw,
             zoom: td.zoom,
             whole: td.whole,
@@ -381,8 +373,7 @@ thread_local! {
 
 /// Cache key: the file and the settings the worker built the preview with
 fn preview_cache_key(full: &CStr, render_raw: bool, page: c_uint, whole: bool, fold: &Fold, zoom: f64) -> Vec<u8> {
-    // SAFETY: NULL or a fold state; the signature is ours
-    let folds = unsafe { crate::glib::take(preview_fold_signature(fold.0)) }.unwrap_or_default();
+    let folds = fold.as_ref().map(PreviewFold::signature).unwrap_or_default().into_bytes();
     let mut key = format!("{}:{}:{}:", render_raw as c_int, page, whole as c_int).into_bytes();
     key.extend_from_slice(&folds);
     key.extend_from_slice(format!(":{zoom:.3}:").as_bytes());
@@ -395,8 +386,7 @@ fn cache_text_preview(td: TextPreviewTaskData) {
     if !td.has_stamp || td.error_msg.is_some() {
         return;
     }
-    // SAFETY: NULL or the preview's document
-    let doc_size = unsafe { preview_doc_size(td.doc_ptr()) };
+    let doc_size = td.doc_ref().map_or(0, PreviewDoc::size);
     let bytes = TASK_DATA_BYTES + td.md.as_ref().map_or(0, |md| md.text.len() * 2) + td.text_len() + doc_size;
     let key = preview_cache_key(&td.full, td.render_raw, td.page, td.whole, &td.fold, td.zoom);
     let stamp = td.stamp;
@@ -529,15 +519,15 @@ unsafe fn show_plain_text(app: *mut AppData, td: &TextPreviewTaskData, code: boo
 /// # Safety
 /// `app` the application's data.
 unsafe fn show_text_preview(app: *mut AppData, td: &TextPreviewTaskData) {
-    let doc = td.doc_ptr();
-    preview_state_set_page(app, preview_state_page(app), td.doc.as_ref().map_or(0, |_| (*doc).pages));
+    let doc = td.doc_ref();
+    preview_state_set_page(app, preview_state_page(app), doc.map_or(0, |d| d.pages));
     // Text cut at PREVIEW_BYTES, slides only listed: offer the whole file
     let error = td.error_msg.is_some();
     let partial = td.preview && td.utf8_text.is_some() && !error;
     preview_full_update_shown(app, Some(&crate::glib::path_from_bytes(td.full.to_bytes())),
-                              if error { None } else { doc.as_ref() },
+                              if error { None } else { doc },
                               if partial { td.raw_len as i64 } else { -1 }, td.fsize);
-    preview_state_set_slides(app, (!doc.is_null() && !error && (*doc).paged != FALSE) as Gboolean);
+    preview_state_set_slides(app, (doc.is_some_and(|d| d.paged) && !error) as Gboolean);
 
     if crate::glib::cstr(preview_state_path(app)) == Some(td.full.to_bytes())
         && preview_state_set_detected(app, td.kind, encoding_ptr(td.encoding), opt_ptr(&td.content_type)) != FALSE
@@ -552,10 +542,10 @@ unsafe fn show_text_preview(app: *mut AppData, td: &TextPreviewTaskData) {
     preview_media_leave_players(app);
 
     preview_sync_showing(app, td.full.as_ptr(), td.md.as_deref(),
-                         (!error && (doc.is_null() || (*doc).scroll_to_end == FALSE)) as Gboolean);
+                         (!error && doc.is_none_or(|d| !d.scroll_to_end)) as Gboolean);
     search_forget_viewer_match(app);
-    preview_folding_shown(app, null(), null());
-    preview_location_shown(app, null(), null());
+    preview_folding_shown(app, None, null());
+    preview_location_shown(app, None, null());
     gobject::g_object_set_data((*app).buffer.cast(), c"minimap_paged".as_ptr(), null_mut());
 
     let buffer: gtk4::TextBuffer = from_glib_none((*app).buffer);
@@ -565,11 +555,12 @@ unsafe fn show_text_preview(app: *mut AppData, td: &TextPreviewTaskData) {
         return;
     }
 
-    if !doc.is_null() {
+    if let Some(doc) = doc {
         apply_viewer_language(app, null(), null());
-        preview_doc_show((*app).text_view.cast(), doc, td.full.as_ptr(), td.name.as_ptr(), td.fsize);
-        preview_folding_shown(app, doc, td.full.as_ptr());
-        preview_location_shown(app, doc, td.full.as_ptr());
+        let view: gtk4::TextView = from_glib_none((*app).text_view.cast::<gtk4::ffi::GtkTextView>());
+        preview_doc_show(&view, doc, Some(td.full.to_bytes()), Some(td.name.to_bytes()), td.fsize);
+        preview_folding_shown(app, Some(doc), td.full.as_ptr());
+        preview_location_shown(app, Some(doc), td.full.as_ptr());
         return;
     }
 
@@ -658,7 +649,7 @@ pub unsafe extern "C" fn load_file_content(app: *mut AppData, name: *const c_cha
         org_lines: org_lines(null_mut()),
         org_folded,
         org_global_fold,
-        fold: Owned(preview_folding_state(app, full), preview_fold_free),
+        fold: preview_folding_state(app, full),
         encoding: None,
         error_msg: None,
         start_us: gtk4::glib::monotonic_time(),

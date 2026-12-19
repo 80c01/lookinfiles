@@ -81,7 +81,7 @@ fn read_odt(zip: &ZipReader, max_text: usize) -> Odt {
 }
 
 fn reader_pages(zip: &ZipReader, size: Option<&str>, max_text: usize) -> Doc {
-    Doc::from_raw(odt_reader_pages(zip, b"report.odt", size.map(str::as_bytes), max_text, 1.0).unwrap().into_raw())
+    Doc::from(odt_reader_pages(zip, b"report.odt", size.map(str::as_bytes), max_text, 1.0).unwrap())
 }
 
 fn read() {
@@ -115,7 +115,7 @@ fn read() {
     assert!(has_picture(odt.body()));
 
     // The text view of the model has it all
-    let text = Doc::from_raw(doc_model_preview(&o.body).into_raw());
+    let text = Doc::from(doc_model_preview(&o.body));
     assert!(text.text().contains("Quarterly report"));
     assert!(text.text().contains("Quarter"));
 }
@@ -123,11 +123,10 @@ fn read() {
 fn pages() {
     let zip = zip_open(FIXTURE);
     let doc = reader_pages(&zip, Some("9 kB"), 100000);
-    assert!(doc.get().paged != 0);
+    assert!(doc.get().paged);
     assert!(doc.text().contains("Q3 report"));
     assert!(doc.text().contains("OpenDocument text · Ada Lovelace · 9 kB · 1 page"));
-    // SAFETY: the document's live array
-    assert_eq!(unsafe { (*doc.get().images).len }, 1);
+    assert_eq!(doc.get().images.len(), 1);
 }
 
 fn truncated() {
@@ -140,7 +139,7 @@ fn truncated() {
 }
 
 fn file_pages(path: &str) -> Result<Doc, glib::Error> {
-    odt_file_pages(path.as_bytes(), b"x", None, 100, 1.0).map(|d| Doc::from_raw(d.into_raw()))
+    odt_file_pages(path.as_bytes(), b"x", None, 100, 1.0).map(|d| Doc::from(d))
 }
 
 fn not_odt() {

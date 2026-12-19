@@ -101,7 +101,7 @@ fn folded() {
     let mut doc = OwnedDoc::new();
     o.print(&mut doc, None, 2);
     assert_eq!(doc.text_str(), "a:\n  b: 1\n  c: […  1 item\nd: é\n");
-    assert!(fold_find(&doc, "a.c").expect("fold a.c").folded != 0);
+    assert!(fold_find(&doc, "a.c").expect("fold a.c").folded);
     let mut top = outline_new();
     let mut all = OwnedDoc::new();
     top.print(&mut all, None, 1);

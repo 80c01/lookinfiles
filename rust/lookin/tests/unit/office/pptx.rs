@@ -1,6 +1,5 @@
 //! pptx and pptx_shapes: presentations as slides.
 
-use crate::support::garray::items;
 use crate::support::preview_doc::Doc;
 use crate::support::slide::{
     opt_text, Slide, SlideCell, SlideDeck, SlideParagraph, SlideRun, SlideShape, SLIDE_ALIGN_CENTER, SLIDE_ALIGN_JUSTIFY,
@@ -8,7 +7,6 @@ use crate::support::slide::{
 };
 use crate::support::zip_builder::ZipBuilder;
 use crate::support::Suite;
-use glib::ffi::g_bytes_get_data;
 use lookin::formats::zip_reader::ZipReader;
 use lookin::office::pptx::{pptx_file_preview, pptx_read_deck};
 use lookin::office::pptx_build::{PShape, PptxTheme, PptxTree, C_ACCENT1, C_DK1, MAX_LEVELS};
@@ -200,7 +198,7 @@ fn inheritance() {
 
 fn file_preview(path: &str, name: &str, size: Option<&str>) -> Result<(Doc, c_uint), glib::Error> {
     let (doc, n) = pptx_file_preview(path.as_bytes(), name.as_bytes(), size.map(str::as_bytes), 1.0, PPTX_MAX_DRAWN)?;
-    Ok((Doc::from_raw(doc.into_raw()), n))
+    Ok((Doc::from(doc), n))
 }
 
 fn preview() {
@@ -209,19 +207,16 @@ fn preview() {
     assert!(doc.text().starts_with("deck.pptx\nPowerPoint presentation · 3 slides · 8 kB\n"));
     assert!(doc.text().contains(&format!("Slide 2 · What changed\n{PREVIEW_DOC_IMAGE_CHAR}\nMention the colour fixes.")));
     // SAFETY: the GArray of PreviewImage the document keeps
-    let images: &[PreviewImage] = unsafe { items(doc.get().images.cast()) };
+    let images: &[PreviewImage] = &doc.get().images;
     assert_eq!(images.len(), 3);
     // Slides come as pixels, opaque, the size of the drawn width
     let image = &images[0];
     assert_eq!(image.width, image.max_width);
     assert!(image.height > 0);
     assert!(image.stride >= image.width * 4);
-    let mut len = 0usize;
-    // SAFETY: the picture's GBytes, at least one pixel
-    let px = unsafe { g_bytes_get_data(image.data.cast(), &mut len) } as *const u32;
-    assert!(len >= image.stride as usize * image.height as usize);
-    // SAFETY: as above
-    assert_eq!(unsafe { *px } >> 24, 0xFF);
+    let data: &[u8] = &image.data;
+    assert!(data.len() >= image.stride as usize * image.height as usize);
+    assert_eq!(u32::from_ne_bytes([data[0], data[1], data[2], data[3]]) >> 24, 0xFF);
 }
 
 fn not_a_presentation() {

@@ -14,7 +14,7 @@ use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::AppData;
-use lookin::preview::preview_doc::{preview_doc_free, preview_doc_new};
+use lookin::preview::preview_doc::PreviewDoc;
 use lookin::preview::preview_full::*;
 use lookin::widgets::dialog::{app_dialog_dismiss_top, app_dialog_get_type, app_dialog_response, app_dialog_window_overlay_new};
 use std::cell::{Cell, RefCell};
@@ -261,19 +261,18 @@ fn bar() {
     update_count(app, "/a", 3, 7, PREVIEW_FULL_SLIDES);
     assert_eq!(text(&f), "Partial preview: 3 of 7 slides drawn");
     // update_shown: slides while some are not drawn, else the bytes
-    // SAFETY: a new doc, freed below; the app
+    // SAFETY: the app
     unsafe {
-        let doc = preview_doc_new();
-        (*doc).parts = 9;
-        (*doc).parts_drawn = 4;
-        preview_full_update_shown(app, Some(Path::new("/a")), doc.as_ref(), 5, 10);
+        let mut doc = PreviewDoc::new();
+        doc.parts = 9;
+        doc.parts_drawn = 4;
+        preview_full_update_shown(app, Some(Path::new("/a")), Some(&doc), 5, 10);
         assert_eq!(text(&f), "Partial preview: 4 of 9 slides drawn");
-        (*doc).parts_drawn = 9;
-        preview_full_update_shown(app, Some(Path::new("/a")), doc.as_ref(), 5, 10);
+        doc.parts_drawn = 9;
+        preview_full_update_shown(app, Some(Path::new("/a")), Some(&doc), 5, 10);
         assert_eq!(text(&f), "Partial preview: 5 bytes of 10 bytes shown");
         preview_full_update_shown(app, Some(Path::new("/a")), None, -1, 10);
         assert!(!visible(f.bar));
-        preview_doc_free(doc);
     }
 
     // The button under the limit: asked at once

@@ -1,17 +1,15 @@
 //! docx and docx_styles: Word documents as styled previews.
 
-use crate::support::garray::items;
 use crate::support::preview_doc::Doc;
 use crate::support::zip_builder::ZipBuilder;
-use crate::support::{borrowed, cstr, Suite};
-use glib::ffi::g_bytes_get_size;
+use crate::support::{cstr, Suite};
 use lookin::formats::zip_reader::ZipReader;
 use lookin::office::docx::{docx_file_preview, docx_is_document, docx_to_preview};
 use lookin::office::docx_styles::{
     docx_numbering_label, docx_numbering_read, docx_para_property, docx_run_property, docx_styles_para, docx_styles_read, docx_styles_run, DocxParaProps,
     DocxRunProps, DocxStyles, RP_BOLD as DOCX_RP_BOLD, RP_SIZE as DOCX_RP_SIZE,
 };
-use lookin::preview::preview_doc::{preview_paragraph_parse, PreviewImage, PreviewParagraph, PreviewSpan};
+use lookin::preview::preview_doc::{paragraph_parse, PreviewImage, PreviewParagraph, PreviewSpan};
 use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
@@ -207,7 +205,7 @@ fn zip_of(bytes: Vec<u8>) -> Result<ZipReader, glib::Error> {
 
 fn to_preview(zip: &ZipReader, name: &str, size: Option<&str>, max_text: usize, pages: bool, zoom: f64) -> Result<Doc, glib::Error> {
     let doc = docx_to_preview(zip, name.as_bytes(), size.map(str::as_bytes), max_text, pages, zoom)?;
-    Ok(Doc::from_raw(doc.into_raw()))
+    Ok(Doc::from(doc))
 }
 
 fn convert_full(body: &str, with_parts: bool, max_text: usize) -> Doc {
@@ -249,15 +247,12 @@ fn span_on<'a>(doc: &'a Doc, style: c_int, what: &str) -> Option<&'a PreviewSpan
 }
 
 fn span_arg<'a>(doc: &'a Doc, style: c_int, what: &str) -> Option<&'a str> {
-    // SAFETY: the argument the document keeps
-    span_on(doc, style, what).and_then(|s| unsafe { borrowed(s.arg) })
+    span_on(doc, style, what).and_then(|s| s.arg.as_deref()).map(|a| std::str::from_utf8(a).expect("UTF-8"))
 }
 
 fn layout(doc: &Doc, what: &str) -> PreviewParagraph {
     let arg = cstr(span_arg(doc, PREVIEW_STYLE_PARAGRAPH, what).expect("a paragraph span"));
-    let mut layout = PreviewParagraph { align: 0, left: 0, right: 0, indent: 0, above: 0, below: 0 };
-    // SAFETY: a C string; a layout of ours
-    assert!(unsafe { preview_paragraph_parse(arg.as_ptr(), &mut layout) } != 0);
+    let layout = paragraph_parse(arg.as_bytes()).expect("a layout");
     layout
 }
 
@@ -506,11 +501,10 @@ fn images() {
     );
     assert_eq!(body_text(&doc), format!("{PREVIEW_DOC_IMAGE_CHAR}\n[Chart 2]\n"));
     // SAFETY: the GArray of PreviewImage the document keeps
-    let imgs: &[PreviewImage] = unsafe { items(doc.get().images.cast()) };
+    let imgs: &[PreviewImage] = &doc.get().images;
     assert_eq!(imgs.len(), 1);
     assert_eq!(imgs[0].max_width, 100); // 75 pt
-    // SAFETY: the picture's GBytes
-    assert_eq!(unsafe { g_bytes_get_size(imgs[0].data.cast()) }, PNG.len());
+    assert_eq!(imgs[0].data.len(), PNG.len());
 }
 
 fn alternate_content_and_revisions() {
@@ -595,10 +589,10 @@ fn pages() {
     zb.add("word/document.xml", xml, true);
     let zip = zip_of(zb.finish_vec()).expect("a ZIP archive");
     let doc = to_preview(&zip, "a5.docx", None, 100000, true, 1.0).expect("a preview");
-    assert!(doc.get().paged != 0);
+    assert!(doc.get().paged);
     assert!(doc.text().contains("Word document · 2 pages"));
     // SAFETY: the GArray of PreviewImage the document keeps
-    let imgs: &[PreviewImage] = unsafe { items(doc.get().images.cast()) };
+    let imgs: &[PreviewImage] = &doc.get().images;
     assert_eq!(imgs.len(), 2);
     // A5: 419.55 x 595.3 pt at 1.6 pixels per point
     assert_eq!(imgs[0].width, 671);

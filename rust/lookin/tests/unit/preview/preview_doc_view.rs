@@ -14,10 +14,7 @@ use gtk4::gdk_pixbuf::ffi as pixbuf;
 use gtk4::ffi as g;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
-use lookin::preview::preview_doc::{preview_doc_add_arg_span, preview_doc_add_image, preview_doc_add_paragraph_span,
-                                   preview_doc_add_pixels, preview_doc_add_span, preview_doc_append,
-                                   preview_doc_free, preview_doc_new, preview_doc_new_source, PreviewDoc,
-                                   PreviewParagraph};
+use lookin::preview::preview_doc::{PreviewDoc, PreviewParagraph};
 use lookin::preview::preview_doc_view::{preview_doc_insert, preview_doc_keep_top, preview_doc_show};
 use lookin::theme::palette::{palette_color, ROLES};
 use std::ffi::{c_char, c_int, c_void};
@@ -275,40 +272,32 @@ fn paintable_width(f: &Fixture, offset: c_int) -> c_int {
     }
 }
 
-fn append(doc: *mut PreviewDoc, style: c_int, t: &str) {
-    let c = cstr(t);
-    // SAFETY: a live doc
-    unsafe { preview_doc_append(doc, style, c.as_ptr()) };
+fn append(doc: &mut PreviewDoc, style: c_int, t: &str) {
+    doc.append_styled(style, t.as_bytes());
 }
 
-fn arg_span(doc: *mut PreviewDoc, start: c_int, end: c_int, style: c_int, arg: &str) {
-    let c = cstr(arg);
-    // SAFETY: a live doc
-    unsafe { preview_doc_add_arg_span(doc, start, end, style, c.as_ptr()) };
+fn arg_span(doc: &mut PreviewDoc, start: c_int, end: c_int, style: c_int, arg: &str) {
+    doc.add_arg_span(start, end, style, arg.as_bytes());
 }
 
-fn span(doc: *mut PreviewDoc, start: c_int, end: c_int, style: c_int) {
-    // SAFETY: a live doc
-    unsafe { preview_doc_add_span(doc, start, end, style) };
+fn span(doc: &mut PreviewDoc, start: c_int, end: c_int, style: c_int) {
+    doc.add_span(start, end, style);
 }
 
-fn image(doc: *mut PreviewDoc, bytes: *mut glib::GBytes, max: c_int) {
-    // SAFETY: a live doc; the bytes referenced by it
-    unsafe { preview_doc_add_image(doc, bytes.cast(), max) };
+/// The bytes of a GBytes of the case
+fn bytes_of(bytes: *mut glib::GBytes) -> gtk4::glib::Bytes {
+    // SAFETY: a live GBytes, referenced by the result
+    unsafe { gtk4::glib::translate::from_glib_none(bytes) }
 }
 
-fn show(f: &Fixture, doc: *mut PreviewDoc, path: Option<&str>, name: Option<&str>, size: i64) {
-    let (p, n) = (path.map(cstr), name.map(cstr));
-    // SAFETY: a live view and doc; strings or NULL
-    unsafe {
-        preview_doc_show(view(f), doc, p.as_ref().map_or(null(), |c| c.as_ptr()),
-                         n.as_ref().map_or(null(), |c| c.as_ptr()), size)
-    };
+fn image(doc: &mut PreviewDoc, bytes: *mut glib::GBytes, max: c_int) {
+    doc.add_image(&bytes_of(bytes), max);
 }
 
-fn free_doc(doc: *mut PreviewDoc) {
-    // SAFETY: a doc of preview_doc_new*(), freed once
-    unsafe { preview_doc_free(doc) };
+fn show(f: &Fixture, doc: &PreviewDoc, path: Option<&str>, name: Option<&str>, size: i64) {
+    // SAFETY: a live view
+    let view: gtk4::TextView = unsafe { gtk4::glib::translate::from_glib_none(view(f)) };
+    preview_doc_show(&view, doc, path.map(str::as_bytes), name.map(str::as_bytes), size);
 }
 
 fn data(f: &Fixture, key: &str) -> *mut c_void {
@@ -338,20 +327,17 @@ fn styles() {
         return;
     }
     let f = setup(600);
-    let doc = preview_doc_new();
-    append(doc, PREVIEW_STYLE_TITLE, "Title"); // 0..5
-    append(doc, PREVIEW_STYLE_PLAIN, " ");
-    append(doc, PREVIEW_STYLE_CODE, "code"); // 6..10
-    append(doc, PREVIEW_STYLE_OUTLINE6, "h6"); // 10..12
-    append(doc, PREVIEW_STYLE_TABLE, "grid"); // 12..16
-    append(doc, PREVIEW_STYLE_SUBSCRIPT, "2"); // 16
-    append(doc, PREVIEW_STYLE_PLAIN, " after");
-    // SAFETY: a live doc
-    unsafe {
-        (*doc).monospace = 0;
-        (*doc).wrap = 1;
-    }
-    show(&f, doc, Some("/a.doc"), Some("a.doc"), 10);
+    let mut doc = PreviewDoc::new();
+    append(&mut doc, PREVIEW_STYLE_TITLE, "Title"); // 0..5
+    append(&mut doc, PREVIEW_STYLE_PLAIN, " ");
+    append(&mut doc, PREVIEW_STYLE_CODE, "code"); // 6..10
+    append(&mut doc, PREVIEW_STYLE_OUTLINE6, "h6"); // 10..12
+    append(&mut doc, PREVIEW_STYLE_TABLE, "grid"); // 12..16
+    append(&mut doc, PREVIEW_STYLE_SUBSCRIPT, "2"); // 16
+    append(&mut doc, PREVIEW_STYLE_PLAIN, " after");
+    doc.monospace = false;
+    doc.wrap = true;
+    show(&f, &doc, Some("/a.doc"), Some("a.doc"), 10);
     assert_eq!(text(&f), "Title codeh6grid2 after");
     assert!(has_tag(&f, 0, "pd_title"));
     assert!(!has_tag(&f, 5, "pd_title"));
@@ -382,23 +368,20 @@ fn styles() {
     }
     assert_eq!(cursor(&f), 0);
     assert_eq!(get_int(lookup(&f, "pd_h1"), "pixels-above-lines"), 8);
-    free_doc(doc);
+    drop(doc);
 
     // No wrapping, monospace; the end in view
-    let doc = preview_doc_new();
-    append(doc, PREVIEW_STYLE_PLAIN, "one\ntwo\n");
-    // SAFETY: a live doc
-    unsafe {
-        (*doc).wrap = 0;
-        (*doc).monospace = 1;
-        (*doc).scroll_to_end = 1;
-    }
-    show(&f, doc, None, None, 0);
+    let mut doc = PreviewDoc::new();
+    append(&mut doc, PREVIEW_STYLE_PLAIN, "one\ntwo\n");
+    doc.wrap = false;
+    doc.monospace = true;
+    doc.scroll_to_end = true;
+    show(&f, &doc, None, None, 0);
     assert_eq!(wrap_mode(&f), g::GTK_WRAP_NONE);
     assert!(monospace(&f));
     assert_eq!(cursor(&f), 8);
     assert!(data(&f, "minimap_paged").is_null());
-    free_doc(doc);
+    drop(doc);
     teardown(f);
 }
 
@@ -407,24 +390,23 @@ fn args() {
         return;
     }
     let f = setup(600);
-    let doc = preview_doc_new();
-    append(doc, PREVIEW_STYLE_PLAIN, "abcdefghijklmnop");
-    arg_span(doc, 0, 1, PREVIEW_STYLE_FONT, "Serif Bold 9");
-    arg_span(doc, 1, 2, PREVIEW_STYLE_FAMILY, "@font_code");
-    arg_span(doc, 2, 3, PREVIEW_STYLE_SCALE, "1.5");
-    arg_span(doc, 3, 4, PREVIEW_STYLE_SCALE, "0.2"); // out of range
-    arg_span(doc, 4, 5, PREVIEW_STYLE_SCALE, "10"); // out of range
-    arg_span(doc, 5, 6, PREVIEW_STYLE_COLOR, "#000080");
-    arg_span(doc, 6, 7, PREVIEW_STYLE_COLOR, "#zz"); // malformed
-    arg_span(doc, 7, 8, PREVIEW_STYLE_HIGHLIGHT, "#ffff00");
+    let mut doc = PreviewDoc::new();
+    append(&mut doc, PREVIEW_STYLE_PLAIN, "abcdefghijklmnop");
+    arg_span(&mut doc, 0, 1, PREVIEW_STYLE_FONT, "Serif Bold 9");
+    arg_span(&mut doc, 1, 2, PREVIEW_STYLE_FAMILY, "@font_code");
+    arg_span(&mut doc, 2, 3, PREVIEW_STYLE_SCALE, "1.5");
+    arg_span(&mut doc, 3, 4, PREVIEW_STYLE_SCALE, "0.2"); // out of range
+    arg_span(&mut doc, 4, 5, PREVIEW_STYLE_SCALE, "10"); // out of range
+    arg_span(&mut doc, 5, 6, PREVIEW_STYLE_COLOR, "#000080");
+    arg_span(&mut doc, 6, 7, PREVIEW_STYLE_COLOR, "#zz"); // malformed
+    arg_span(&mut doc, 7, 8, PREVIEW_STYLE_HIGHLIGHT, "#ffff00");
     let para = PreviewParagraph { align: PREVIEW_ALIGN_RIGHT, left: 10, right: -5, indent: 7, above: 3, below: -1 };
-    // SAFETY: a live doc
-    unsafe { preview_doc_add_paragraph_span(doc, 8, 9, &para) };
-    arg_span(doc, 9, 10, PREVIEW_STYLE_PARAGRAPH, "9 0 0 0 0 0"); // malformed
-    arg_span(doc, 10, 11, PREVIEW_STYLE_BOLD, "1 20 10 5 2 2"); // takes no argument
-    arg_span(doc, 11, 12, PREVIEW_STYLE_SCALE, "0.21");
-    arg_span(doc, 12, 13, PREVIEW_STYLE_SCALE, "9.99");
-    show(&f, doc, None, None, 0);
+    doc.add_paragraph_span(8, 9, &para);
+    arg_span(&mut doc, 9, 10, PREVIEW_STYLE_PARAGRAPH, "9 0 0 0 0 0"); // malformed
+    arg_span(&mut doc, 10, 11, PREVIEW_STYLE_BOLD, "1 20 10 5 2 2"); // takes no argument
+    arg_span(&mut doc, 11, 12, PREVIEW_STYLE_SCALE, "0.21");
+    arg_span(&mut doc, 12, 13, PREVIEW_STYLE_SCALE, "9.99");
+    show(&f, &doc, None, None, 0);
     assert_eq!(get_string(arg_tag_at(&f, 0, "pd_font:Serif Bold 9:"), "font").as_deref(), Some("Serif Bold 9"));
     // A document's family is its own (no palette role)
     assert_eq!(get_string(arg_tag_at(&f, 1, "pd_family:"), "family").as_deref(), Some("@font_code"));
@@ -461,9 +443,9 @@ fn args() {
     assert!(arg_tag_at(&f, 10, "pd_").is_null());
     // Shown again: the same tags (looked up, not made twice)
     let before = table_size(&f);
-    show(&f, doc, None, None, 0);
+    show(&f, &doc, None, None, 0);
     assert_eq!(table_size(&f), before);
-    free_doc(doc);
+    drop(doc);
     teardown(f);
 }
 
@@ -475,16 +457,16 @@ fn images() {
     // 600 - 2 * 10 - 14 = 566 available
     let avail = width_of(f.view) - 2 * 10 - 14;
     assert!(avail >= 160);
-    let doc = preview_doc_new();
+    let mut doc = PreviewDoc::new();
     let big = png_bytes(2000, 10);
     let small = png_bytes(40, 10);
-    append(doc, PREVIEW_STYLE_PLAIN, "a");
-    image(doc, big, 0); // 1: the view's width
-    image(doc, big, 100); // 2: its own limit
-    image(doc, small, 0); // 3: as it is
+    append(&mut doc, PREVIEW_STYLE_PLAIN, "a");
+    image(&mut doc, big, 0); // 1: the view's width
+    image(&mut doc, big, 100); // 2: its own limit
+    image(&mut doc, small, 0); // 3: as it is
     // SAFETY: static data
     let junk = unsafe { glib::g_bytes_new_static(c"junk".as_ptr().cast(), 4) };
-    image(doc, junk, 0); // 4: left as its placeholder
+    image(&mut doc, junk, 0); // 4: left as its placeholder
     let (pw, ph) = (1000, 4);
     let stride = pw * 4;
     // SAFETY: a zeroed block handed over to the bytes
@@ -492,18 +474,14 @@ fn images() {
         let px = glib::g_malloc0((stride * ph) as usize);
         glib::g_bytes_new_take(px, (stride * ph) as usize)
     };
-    // SAFETY: a live doc; the bytes referenced by it
-    unsafe {
-        preview_doc_add_pixels(doc, pixels.cast(), pw, ph, stride, 0); // 5: scaled to the view
-        preview_doc_add_pixels(doc, pixels.cast(), 50, ph, stride, 0); // 6: narrower: as it is
-    }
-    image(doc, big, 1500); // 7: its own limit wider than the view's
-    append(doc, PREVIEW_STYLE_PLAIN, "z");
-    span(doc, 8, 9, PREVIEW_STYLE_BOLD);
-    span(doc, 0, 1, PREVIEW_STYLE_ITALIC);
-    // SAFETY: a live doc
-    unsafe { (*doc).image_zoom = 0.5 };
-    show(&f, doc, None, None, 0);
+    doc.add_pixels(&bytes_of(pixels), pw, ph, stride, 0); // 5: scaled to the view
+    doc.add_pixels(&bytes_of(pixels), 50, ph, stride, 0); // 6: narrower: as it is
+    image(&mut doc, big, 1500); // 7: its own limit wider than the view's
+    append(&mut doc, PREVIEW_STYLE_PLAIN, "z");
+    span(&mut doc, 8, 9, PREVIEW_STYLE_BOLD);
+    span(&mut doc, 0, 1, PREVIEW_STYLE_ITALIC);
+    doc.image_zoom = 0.5;
+    show(&f, &doc, None, None, 0);
     let zoomed = (avail as f64 * 0.5) as c_int;
     assert_eq!(paintable_width(&f, 1), zoomed);
     assert_eq!(paintable_width(&f, 2), 100);
@@ -519,7 +497,7 @@ fn images() {
     // SAFETY: a live buffer and doc
     unsafe {
         g::gtk_text_buffer_set_text(f.buffer, c"xy".as_ptr(), -1);
-        preview_doc_insert(f.buffer, doc);
+        preview_doc_insert(&gtk4::glib::translate::from_glib_none(f.buffer), &doc);
     }
     assert_eq!(paintable_width(&f, 3), 2000);
     assert_eq!(paintable_width(&f, 4), 100);
@@ -531,7 +509,7 @@ fn images() {
     assert!(has_tag(&f, 2, "pd_italic"));
     assert!(!has_tag(&f, 1, "pd_italic"));
     assert!(!has_tag(&f, 3, "pd_italic"));
-    free_doc(doc);
+    drop(doc);
     unref_bytes(big);
     unref_bytes(small);
     unref_bytes(junk);
@@ -543,31 +521,31 @@ fn images() {
     let avail = width_of(f.view) - 2 * 10 - 14;
     assert!(avail >= 160);
     assert!(avail < 400);
-    let doc = preview_doc_new();
+    let mut doc = PreviewDoc::new();
     let big = png_bytes(1000, 10);
-    image(doc, big, 0);
-    show(&f, doc, None, None, 0);
+    image(&mut doc, big, 0);
+    show(&f, &doc, None, None, 0);
     assert_eq!(paintable_width(&f, 0), avail);
-    free_doc(doc);
+    drop(doc);
     unref_bytes(big);
     teardown(f);
 
     // A narrow view: images at their own sizes
     let f = setup(150);
-    let doc = preview_doc_new();
+    let mut doc = PreviewDoc::new();
     let big = png_bytes(300, 10);
-    image(doc, big, 0);
-    show(&f, doc, None, None, 0);
+    image(&mut doc, big, 0);
+    show(&f, &doc, None, None, 0);
     assert_eq!(paintable_width(&f, 0), 300);
-    free_doc(doc);
+    drop(doc);
     unref_bytes(big);
     teardown(f);
 }
 
 fn keep_top(f: &Fixture, path: &str) {
-    let p = cstr(path);
     // SAFETY: a live view
-    unsafe { preview_doc_keep_top(view(f), p.as_ptr()) };
+    let view: gtk4::TextView = unsafe { gtk4::glib::translate::from_glib_none(view(f)) };
+    preview_doc_keep_top(&view, Some(path.as_bytes()));
 }
 
 fn kept_top() {
@@ -575,13 +553,12 @@ fn kept_top() {
         return;
     }
     let f = setup(400);
-    let doc = preview_doc_new();
+    let mut doc = PreviewDoc::new();
     for i in 0..300 {
-        append(doc, PREVIEW_STYLE_PLAIN, &format!("slide line {i}\n"));
+        append(&mut doc, PREVIEW_STYLE_PLAIN, &format!("slide line {i}\n"));
     }
-    // SAFETY: a live doc
-    unsafe { (*doc).paged = 1 };
-    show(&f, doc, Some("/s.pptx"), None, 0);
+    doc.paged = true;
+    show(&f, &doc, Some("/s.pptx"), None, 0);
     assert!(!data(&f, "minimap_paged").is_null());
     // Scrolled down: the line at the top kept
     // SAFETY: a live scrolled window
@@ -611,31 +588,28 @@ fn kept_top() {
     assert_eq!(unsafe { borrowed(data(&f, "kept_top_path").cast()) }, Some("/s.pptx"));
     assert_eq!(data(&f, "kept_top") as isize as c_int, kept);
     // Another path: forgotten, the cursor at the top
-    show(&f, doc, Some("/other.pptx"), None, 0);
+    show(&f, &doc, Some("/other.pptx"), None, 0);
     assert!(data(&f, "kept_top_path").is_null());
     assert_eq!(cursor(&f), 0);
     // The same path: the cursor at the kept line
     keep_top(&f, "/s.pptx");
     set_data(&f, "kept_top", kept as isize as *mut c_void);
-    show(&f, doc, Some("/s.pptx"), None, 0);
+    show(&f, &doc, Some("/s.pptx"), None, 0);
     assert_eq!(cursor(&f), kept);
     assert!(data(&f, "kept_top_path").is_null());
     // Not paged: forgotten
     keep_top(&f, "/s.pptx");
     set_data(&f, "kept_top", kept as isize as *mut c_void);
-    // SAFETY: a live doc
-    unsafe { (*doc).paged = 0 };
-    show(&f, doc, Some("/s.pptx"), None, 0);
+    doc.paged = false;
+    show(&f, &doc, Some("/s.pptx"), None, 0);
     assert_eq!(cursor(&f), 0);
     assert!(data(&f, "minimap_paged").is_null());
-    free_doc(doc);
+    drop(doc);
     teardown(f);
 }
 
-fn source_doc(format: c_int, src: &str) -> *mut PreviewDoc {
-    let c = cstr(src);
-    // SAFETY: a g_strdup'd source handed over
-    unsafe { preview_doc_new_source(format, glib::g_strdup(c.as_ptr())) }
+fn source_doc(format: c_int, src: &str) -> PreviewDoc {
+    PreviewDoc::new_source(format, src.as_bytes())
 }
 
 fn sources() {
@@ -646,20 +620,20 @@ fn sources() {
     // SAFETY: a live view
     unsafe { g::gtk_text_view_set_monospace(view(&f), 1) };
     let doc = source_doc(PREVIEW_DOC_HTML, "<h1>Big</h1><p>text</p>");
-    show(&f, doc, None, Some("x.html"), 10);
+    show(&f, &doc, None, Some("x.html"), 10);
     let t = text(&f);
     assert!(t.contains("Big"));
     assert!(!t.contains("<h1>"));
     assert!(!monospace(&f));
     assert_eq!(wrap_mode(&f), g::GTK_WRAP_WORD_CHAR);
     assert!(!lookup(&f, "html_h1").is_null());
-    free_doc(doc);
+    drop(doc);
     let doc = source_doc(PREVIEW_DOC_MARKDOWN, "# Head\n\n*em*\n");
-    show(&f, doc, None, Some("x.md"), 10);
+    show(&f, &doc, None, Some("x.md"), 10);
     let t = text(&f);
     assert!(t.contains("Head"));
     assert!(!t.contains("# Head"));
     assert_eq!(wrap_mode(&f), g::GTK_WRAP_WORD_CHAR);
-    free_doc(doc);
+    drop(doc);
     teardown(f);
 }

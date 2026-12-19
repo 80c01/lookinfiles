@@ -205,7 +205,7 @@ fn fold_points() {
     assert_eq!(doc.folds().len(), ids.len());
     for (point, id) in doc.folds().iter().zip(ids) {
         assert_eq!(fold_id(point), Some(id));
-        assert!(point.folded == 0);
+        assert!(!point.folded);
     }
     let b = fold_text(&doc, doc.fold_find("$.a.b").unwrap());
     assert_eq!(b, "    \"b\": [\n      {\n        \"c\": 1\n      },\n      2\n    ]");
@@ -249,11 +249,11 @@ fn paths() {
 
 fn folded() {
     let json = "{\"a\": {\"b\": {\"c\": 1}}, \"l\": [{\"x\": 1}, {\"y\": 2}]}";
-    let fold = Fold::new(1);
+    let mut fold = Fold::new(1);
     let mut doc = Doc::new();
     assert!(append_folded(&mut doc, json.as_bytes(), false, Some(fold.get()), None, None));
     assert_eq!(doc.text(), "{\n  \"a\": {…}  1 key,\n  \"l\": […]  2 items\n}\n");
-    assert!(doc.fold_find("$.a").unwrap().folded != 0);
+    assert!(doc.fold_find("$.a").unwrap().folded);
     assert!(doc.fold_find("$.a.b").is_none());
 
     // Opened by hand against the level, then a block in it folded
@@ -261,11 +261,11 @@ fn folded() {
     let mut open = Doc::new();
     assert!(append_folded(&mut open, json.as_bytes(), false, Some(fold.get()), None, None));
     assert_eq!(open.text(), "{\n  \"a\": {…}  1 key,\n  \"l\": [\n    {…}  1 key,\n    {…}  1 key\n  ]\n}\n");
-    assert!(open.fold_find("$.l").unwrap().folded == 0);
-    assert!(open.fold_find("$.l[1]").unwrap().folded != 0);
+    assert!(!open.fold_find("$.l").unwrap().folded);
+    assert!(open.fold_find("$.l[1]").unwrap().folded);
 
     // JSON Lines: one block per record
-    let none = Fold::new(FOLD_OPEN);
+    let mut none = Fold::new(FOLD_OPEN);
     none.toggle("$[1]");
     let mut lines = Doc::new();
     assert!(append_folded(&mut lines, &b"{\"a\":1}\n{\"a\":2}\n"[..16], false, Some(none.get()), None, None));
@@ -286,7 +286,7 @@ fn auto_level() {
     assert_eq!(info.level, 2);
     assert!(doc.text().starts_with("Long document"));
     assert!(!doc.text().contains("stopped after"));
-    assert!(doc.fold_find("$.items[5]").unwrap().folded != 0);
+    assert!(doc.fold_find("$.items[5]").unwrap().folded);
 
     let mut small = Doc::new();
     assert!(append_folded(&mut small, &b"[{\"a\": 1}]"[..10], false, None, Some(&mut info), None));
@@ -346,7 +346,7 @@ fn tree() {
     assert_eq!(doc.path_at(n_chars(&doc) - 2), Some("$[\"odd key\"]"));
 
     // The same fold state as the text view
-    let fold = Fold::new(FOLD_OPEN);
+    let mut fold = Fold::new(FOLD_OPEN);
     fold.toggle("$.a.b");
     let mut folded = Doc::new();
     build_tree(&mut folded, text.as_bytes(), Some(fold.get()), None);

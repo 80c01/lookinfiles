@@ -64,7 +64,7 @@ fn print() {
     assert_eq!(server.start, 0);
     let tags = doc.text_str().find("\n▾ tags").unwrap();
     assert_eq!(server.end, doc.text_str()[..tags].chars().count() as i32);
-    assert!(server.folded == 0);
+    assert!(!server.folded);
     let at = doc.fold_at(60).expect("a fold at 60");
     assert!(std::ptr::eq(at, doc.fold_find(b"$.server.tls").expect("fold $.server.tls")));
     assert_eq!(doc.path_at(20), Some(&b"$.server.host"[..]));
@@ -76,7 +76,7 @@ fn folded() {
     let tree = tree_new();
     let (doc, _) = print_doc(&tree, None, 1);
     assert_eq!(doc.text_str(), "▸ server  3 keys\n▸ tags    1 item\n  empty   {}\n");
-    assert!(doc.fold_find(b"$.server").expect("fold $.server").folded != 0);
+    assert!(doc.fold_find(b"$.server").expect("fold $.server").folded);
     assert!(doc.fold_find(b"$.server.tls").is_none());
 
     // Opened by hand against the level

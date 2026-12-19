@@ -231,7 +231,8 @@ unsafe fn set_zoom(app: *mut AppData, zoom: f64) {
         return;
     }
     if preview_state_slides(app) != FALSE && !(*app).text_view.is_null() {
-        preview_doc_keep_top((*app).text_view.cast(), preview_state_path(app));
+        let view: gtk4::TextView = gtk4::glib::translate::from_glib_none((*app).text_view.cast::<gtk4::ffi::GtkTextView>());
+        preview_doc_keep_top(&view, crate::glib::cstr(preview_state_path(app)));
     }
     preview_state_set_zoom(app, zoom);
     app_emit(app, APP_EVENT_PREVIEW_STALE);

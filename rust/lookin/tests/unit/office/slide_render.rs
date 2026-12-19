@@ -190,12 +190,12 @@ fn table() {
 }
 
 fn deck_preview(deck: &SlideDeck, title: &str, subtitle: Option<&str>, max_drawn: u32, zoom: f64) -> Doc {
-    Doc::from_raw(slide_deck_preview(deck, title.as_bytes(), subtitle.map(str::as_bytes), max_drawn, zoom).into_raw())
+    Doc::from(slide_deck_preview(deck, title.as_bytes(), subtitle.map(str::as_bytes), max_drawn, zoom))
 }
 
 fn images(doc: &Doc) -> &[PreviewImage] {
     // SAFETY: the GArray of PreviewImage the document keeps
-    unsafe { crate::support::garray::items(doc.get().images.cast()) }
+    &doc.get().images[..]
 }
 
 fn preview() {
