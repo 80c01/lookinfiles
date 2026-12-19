@@ -2,7 +2,8 @@
 //! top-bar workspace minimap (workspace/workspace.rs; the minimap is in
 //! workspace_minimap.rs).
 //!
-//! Written on the C API of GTK, as the C was.
+//! The workspaces live in AppData (a raw pointer until step 6); the widgets
+//! are handled through gtk4-rs.
 
 use crate::canvas::canvas_view::{canvas_view_workspace_hidden, canvas_view_workspace_removed, canvas_view_workspace_shown};
 use crate::chrome::help_guide::{help_guide_workspace_hidden, help_guide_workspace_removed, help_guide_workspace_shown};
@@ -53,7 +54,10 @@ use crate::workspace::workspace_minimap::ws_minimap_update_size;
 use gtk4::ffi as gtk;
 use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, c_uint};
+use gtk4::glib::translate::from_glib_full;
+use gtk4::prelude::*;
+use gtk4::{Notebook, Orientation, Paned};
+use std::ffi::{c_char, c_int};
 use std::ptr::null_mut;
 
 type Widget = gtk::GtkWidget;
@@ -66,24 +70,50 @@ use crate::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR
 pub(crate) const SPLIT_SIDE_DEFAULT_SHARE: f64 = 0.25;
 
 /// Private to this module: the workspace minimap of the top bar and the
-/// layout being applied after a switch (the C's struct WorkspaceView, same
-/// layout)
-#[repr(C)]
+/// layout being applied after a switch (app->workspace_view, a Box)
 pub(crate) struct WorkspaceView {
     pub(crate) minimap: *mut Widget, // top-bar minimap (create_workspace_minimap()), or NULL
     pub(crate) hover: c_int,         // workspace under the pointer in the minimap, -1: none
-    tick_id: c_uint,                 // tick callback applying split positions, 0: none
+    tick_id: Option<gtk4::TickCallbackId>, // tick callback applying split positions
     apply_frames: c_int,             // frames since the positions started to be applied
     retry_count: c_int,              // waits for the widgets to be allocated
 }
 
 pub(crate) unsafe fn view_get(app: *mut AppData) -> *mut WorkspaceView {
     if (*app).workspace_view.is_null() {
-        let v = gffi::g_malloc0(std::mem::size_of::<WorkspaceView>()) as *mut WorkspaceView;
-        (*v).hover = -1;
-        (*app).workspace_view = v.cast();
+        let v = Box::new(WorkspaceView { minimap: null_mut(), hover: -1, tick_id: None, apply_frames: 0, retry_count: 0 });
+        (*app).workspace_view = Box::into_raw(v).cast();
     }
     (*app).workspace_view.cast()
+}
+
+/// The widget of a raw pointer of AppData, None for NULL; a plain reference
+/// (a floating widget stays floating)
+fn widget_of(p: *mut Widget) -> Option<gtk4::Widget> {
+    // SAFETY: NULL or a live widget of the application's data
+    (!p.is_null()).then(|| unsafe { from_glib_full(gobject::g_object_ref(p.cast()) as *mut Widget) })
+}
+
+fn paned_of(p: *mut Widget) -> Option<Paned> {
+    widget_of(p).and_then(|w| w.downcast().ok())
+}
+
+fn notebook_of(p: *mut Widget) -> Option<Notebook> {
+    widget_of(p).and_then(|w| w.downcast().ok())
+}
+
+fn set_visible(p: *mut Widget, visible: gffi::gboolean) {
+    if let Some(w) = widget_of(p) {
+        w.set_visible(visible != FALSE);
+    }
+}
+
+fn is_visible(p: *mut Widget) -> gffi::gboolean {
+    widget_of(p).is_some_and(|w| w.is_visible()) as gffi::gboolean
+}
+
+fn orientation(o: gtk::GtkOrientation) -> Orientation {
+    if o == gtk::GTK_ORIENTATION_VERTICAL { Orientation::Vertical } else { Orientation::Horizontal }
 }
 
 unsafe fn ws_at(app: *mut AppData, idx: c_int) -> *mut VirtualLayout {
@@ -96,13 +126,8 @@ unsafe fn new_path_set() -> *mut gffi::GHashTable {
 
 unsafe fn clone_ws_paths(src: *mut gffi::GHashTable) -> *mut gffi::GHashTable {
     let copy = new_path_set();
-    if !src.is_null() {
-        let mut iter: gffi::GHashTableIter = std::mem::zeroed();
-        let mut key: gffi::gpointer = null_mut();
-        gffi::g_hash_table_iter_init(&mut iter, src);
-        while gffi::g_hash_table_iter_next(&mut iter, &mut key, null_mut()) != FALSE {
-            gffi::g_hash_table_add(copy, gffi::g_strdup(key as *const c_char).cast());
-        }
+    for (key, _) in crate::glib::hash_table_pairs(src.cast()) {
+        gffi::g_hash_table_add(copy, gffi::g_strdup(key as *const c_char).cast());
     }
     copy
 }
@@ -114,18 +139,8 @@ unsafe fn ws_paths_equal(a: *mut gffi::GHashTable, b: *mut gffi::GHashTable) -> 
     if a.is_null() || b.is_null() {
         return false;
     }
-    if gffi::g_hash_table_size(a) != gffi::g_hash_table_size(b) {
-        return false;
-    }
-    let mut iter: gffi::GHashTableIter = std::mem::zeroed();
-    let mut key: gffi::gpointer = null_mut();
-    gffi::g_hash_table_iter_init(&mut iter, a);
-    while gffi::g_hash_table_iter_next(&mut iter, &mut key, null_mut()) != FALSE {
-        if gffi::g_hash_table_contains(b, key) == FALSE {
-            return false;
-        }
-    }
-    true
+    gffi::g_hash_table_size(a) == gffi::g_hash_table_size(b)
+        && crate::glib::hash_table_pairs(a.cast()).into_iter().all(|(key, _)| gffi::g_hash_table_contains(b, key) != FALSE)
 }
 
 /// Default view of a workspace: files view of `dir` (hidden files off, sorted
@@ -168,7 +183,7 @@ pub unsafe extern "C" fn workspaces_init(app: *mut AppData) {
     (*app).switching_ws = FALSE;
     app_layout_release(app);
     (*app).dir_scan_pending = FALSE;
-    (*v).tick_id = 0;
+    (*v).tick_id = None;
     (*v).apply_frames = 0;
     (*v).retry_count = 0;
     init_workspace_slot(app, 0, (*app).base_dir);
@@ -189,9 +204,9 @@ pub unsafe extern "C" fn workspace_save_current(app: *mut AppData) {
     }
     let v = view_get(app);
     let ws = &mut *ws_at(app, (*app).current_ws);
-    ws.files_vis = gtk::gtk_widget_get_visible((*app).left_vbox);
-    ws.preview_vis = gtk::gtk_widget_get_visible((*app).viewer_box);
-    ws.term_vis = gtk::gtk_widget_get_visible((*app).term_scroll);
+    ws.files_vis = is_visible((*app).left_vbox);
+    ws.preview_vis = is_visible((*app).viewer_box);
+    ws.term_vis = is_visible((*app).term_scroll);
     ws.show_hidden = (*app).show_hidden;
     ws.sidebar_view = (*app).sidebar_view;
     ws.games_unlocked = (*app).game_mode_unlocked;
@@ -200,16 +215,13 @@ pub unsafe extern "C" fn workspace_save_current(app: *mut AppData) {
     ws.preview_tagbar = preview_tagbar_wanted(app);
     ws.preview_minimap = minimap_viewer_enabled(app);
     ws.editor_dedicated = (*app).editor_dedicated;
-    if (*app).editor_dedicated != FALSE && !(*app).editor_notebook.is_null() {
-        let cur_page = gtk::gtk_notebook_get_current_page((*app).editor_notebook.cast());
-        if cur_page >= 0 {
-            ws.notebook_page = cur_page;
-        }
-    } else if !(*app).notebook.is_null() {
-        let cur_page = gtk::gtk_notebook_get_current_page((*app).notebook.cast());
-        if cur_page >= 0 {
-            ws.notebook_page = cur_page;
-        }
+    let nb = if (*app).editor_dedicated != FALSE && !(*app).editor_notebook.is_null() {
+        notebook_of((*app).editor_notebook)
+    } else {
+        notebook_of((*app).notebook)
+    };
+    if let Some(cur_page) = nb.and_then(|nb| nb.current_page()) {
+        ws.notebook_page = cur_page as c_int;
     }
     ws.editors = (*app).editors;
 
@@ -230,54 +242,48 @@ pub unsafe extern "C" fn workspace_save_current(app: *mut AppData) {
         ws.selected_path = if row.is_null() { null_mut() } else { gffi::g_strdup((*row).path) };
     }
 
-    if !(*app).right_paned.is_null() {
-        ws.right_orient = gtk::gtk_orientable_get_orientation((*app).right_paned.cast());
+    if let Some(right) = paned_of((*app).right_paned) {
+        ws.right_orient = if right.orientation() == Orientation::Vertical {
+            gtk::GTK_ORIENTATION_VERTICAL
+        } else {
+            gtk::GTK_ORIENTATION_HORIZONTAL
+        };
     }
 
-    if !(*v).minimap.is_null() {
-        gtk::gtk_widget_queue_draw((*v).minimap);
+    if let Some(minimap) = widget_of((*v).minimap) {
+        minimap.queue_draw();
     }
 }
 
 /// The splits of the terminal panes and of the editor panel keep their share
-unsafe fn apply_paned_fractions_recursive(widget: *mut Widget) {
-    if widget.is_null() || gtk::gtk_widget_get_visible(widget) == FALSE {
+fn apply_paned_fractions_recursive(widget: &gtk4::Widget) {
+    if !widget.is_visible() {
         return;
     }
-    if gobject::g_type_check_instance_is_a(widget.cast(), gtk::gtk_paned_get_type()) != FALSE {
-        let frac = gobject::g_object_get_data(widget.cast(), c"term-paned-frac".as_ptr()) as *const f64;
-        if !frac.is_null() {
-            let o = gtk::gtk_orientable_get_orientation(widget.cast());
-            let len = if o == gtk::GTK_ORIENTATION_VERTICAL {
-                gtk::gtk_widget_get_height(widget)
-            } else {
-                gtk::gtk_widget_get_width(widget)
-            };
+    if let Some(paned) = widget.downcast_ref::<Paned>() {
+        if let Some(frac) = crate::gtk_glue::paned_frac_data(paned) {
+            let len = if paned.orientation() == Orientation::Vertical { paned.height() } else { paned.width() };
             if len > 40 {
-                gtk::gtk_paned_set_position(widget.cast(), ((*frac) * len as f64 + 0.5) as c_int);
+                paned.set_position((frac * len as f64 + 0.5) as c_int);
             }
         }
     }
-    let mut child = gtk::gtk_widget_get_first_child(widget);
-    while !child.is_null() {
-        apply_paned_fractions_recursive(child);
-        child = gtk::gtk_widget_get_next_sibling(child);
+    let mut child = widget.first_child();
+    while let Some(c) = child {
+        apply_paned_fractions_recursive(&c);
+        child = c.next_sibling();
     }
 }
 
 /// Width of a paned's separator along its orientation (set by the theme CSS);
 /// measured, so it is right even before the paned is allocated
-unsafe fn paned_handle_size(paned: *mut Widget) -> c_int {
-    let o = gtk::gtk_orientable_get_orientation(paned.cast());
-    let mut child = gtk::gtk_widget_get_first_child(paned);
-    while !child.is_null() {
-        let name = gtk::gtk_widget_get_css_name(child);
-        if !name.is_null() && gffi::g_strcmp0(name, c"separator".as_ptr()) == 0 {
-            let mut min: c_int = 0;
-            gtk::gtk_widget_measure(child, o, -1, &mut min, null_mut(), null_mut(), null_mut());
-            return min;
+fn paned_handle_size(paned: &Paned) -> c_int {
+    let mut child = paned.first_child();
+    while let Some(c) = child {
+        if c.css_name() == "separator" {
+            return c.measure(paned.orientation(), -1).0;
         }
-        child = gtk::gtk_widget_get_next_sibling(child);
+        child = c.next_sibling();
     }
     0
 }
@@ -287,10 +293,9 @@ unsafe fn apply_ws_positions_now(app: *mut AppData) -> bool {
         return true;
     }
     let ws = &mut *ws_at(app, (*app).current_ws);
-    let main_paned = (*app).main_paned;
+    let main_paned = paned_of((*app).main_paned);
     let mut ready = true;
-    let mw = if main_paned.is_null() { 0 } else { gtk::gtk_widget_get_width(main_paned) };
-    let mh = if main_paned.is_null() { 0 } else { gtk::gtk_widget_get_height(main_paned) };
+    let (mw, mh) = main_paned.as_ref().map_or((0, 0), |p| (p.width(), p.height()));
     let mut total_w = get_workspace_total_width(app);
     if total_w <= 0 {
         total_w = mw;
@@ -315,26 +320,27 @@ unsafe fn apply_ws_positions_now(app: *mut AppData) -> bool {
     // read, since its allocation is the previous workspace's until the next
     // layout (a wrong guess makes the split jump on the second frame)
     let mut right_w = mw;
-    if ws.files_vis != FALSE && mw > 60 && !main_paned.is_null() {
-        right_w = mw - target_file_w - paned_handle_size(main_paned);
+    if let Some(main) = main_paned.as_ref().filter(|_| ws.files_vis != FALSE && mw > 60) {
+        right_w = mw - target_file_w - paned_handle_size(main);
     }
 
-    if !main_paned.is_null() && ws.files_vis != FALSE
-       && (ws.preview_vis != FALSE || ws.editor_dedicated != FALSE || ws.term_vis != FALSE) {
-        if mw > 60 {
-            gtk::gtk_paned_set_position(main_paned.cast(), target_file_w);
-        } else {
-            ready = false;
+    if let Some(main) = main_paned.as_ref().filter(|_| ws.files_vis != FALSE) {
+        if ws.preview_vis != FALSE || ws.editor_dedicated != FALSE || ws.term_vis != FALSE {
+            if mw > 60 {
+                main.set_position(target_file_w);
+            } else {
+                ready = false;
+            }
         }
     }
 
-    let editor_paned = (*app).editor_paned;
-    let right_paned = (*app).right_paned;
-    if !editor_paned.is_null() && ws.preview_vis != FALSE && ws.editor_dedicated != FALSE {
-        let mut ew = gtk::gtk_widget_get_width(editor_paned);
+    let editor_paned = paned_of((*app).editor_paned);
+    let right_paned = paned_of((*app).right_paned);
+    if let Some(editor_paned) = editor_paned.filter(|_| ws.preview_vis != FALSE && ws.editor_dedicated != FALSE) {
+        let mut ew = editor_paned.width();
         if ew <= 40 {
-            if !right_paned.is_null() && ws.term_vis != FALSE && ws.right_orient == gtk::GTK_ORIENTATION_HORIZONTAL {
-                let r_pos = gtk::gtk_paned_get_position(right_paned.cast());
+            if let Some(right) = right_paned.as_ref().filter(|_| ws.term_vis != FALSE && ws.right_orient == gtk::GTK_ORIENTATION_HORIZONTAL) {
+                let r_pos = right.position();
                 if r_pos > 40 {
                     ew = r_pos;
                 }
@@ -345,21 +351,18 @@ unsafe fn apply_ws_positions_now(app: *mut AppData) -> bool {
         if ew > 40 {
             // editor_frac is the preview's share, on either side
             let start = if ws.editor_first != FALSE { 1.0 - ws.editor_frac } else { ws.editor_frac };
-            gtk::gtk_paned_set_position(editor_paned.cast(), (start * ew as f64 + 0.5) as c_int);
+            editor_paned.set_position((start * ew as f64 + 0.5) as c_int);
         } else {
             ready = false;
         }
     }
 
-    if !right_paned.is_null() && (ws.preview_vis != FALSE || ws.editor_dedicated != FALSE || ws.term_vis != FALSE) {
-        gtk::gtk_paned_set_resize_start_child(right_paned.cast(), FALSE);
-        gtk::gtk_paned_set_resize_end_child(right_paned.cast(), TRUE);
+    let right_shown = ws.preview_vis != FALSE || ws.editor_dedicated != FALSE || ws.term_vis != FALSE;
+    if let Some(right_paned) = right_paned.filter(|_| right_shown) {
+        right_paned.set_resize_start_child(false);
+        right_paned.set_resize_end_child(true);
 
-        let mut len = if ws.right_orient == gtk::GTK_ORIENTATION_VERTICAL {
-            gtk::gtk_widget_get_height(right_paned)
-        } else {
-            gtk::gtk_widget_get_width(right_paned)
-        };
+        let mut len = if ws.right_orient == gtk::GTK_ORIENTATION_VERTICAL { right_paned.height() } else { right_paned.width() };
         if ws.right_orient == gtk::GTK_ORIENTATION_HORIZONTAL {
             if (*view_get(app)).apply_frames <= 1 || len <= 40 {
                 len = right_w;
@@ -369,7 +372,7 @@ unsafe fn apply_ws_positions_now(app: *mut AppData) -> bool {
         }
 
         if len > 40 {
-            gtk::gtk_paned_set_position(right_paned.cast(), (ws.right_frac * len as f64 + 0.5) as c_int);
+            right_paned.set_position((ws.right_frac * len as f64 + 0.5) as c_int);
         } else {
             ready = false;
         }
@@ -377,13 +380,12 @@ unsafe fn apply_ws_positions_now(app: *mut AppData) -> bool {
 
     #[cfg(have_vte)]
     {
-        let term_box = crate::terminal::terminal::terminal_workspace_box(ws);
-        if ws.term_vis != FALSE && !term_box.is_null() {
-            apply_paned_fractions_recursive(term_box);
+        if let Some(term_box) = widget_of(crate::terminal::terminal::terminal_workspace_box(ws)).filter(|_| ws.term_vis != FALSE) {
+            apply_paned_fractions_recursive(&term_box);
         }
     }
-    if ws.editor_dedicated != FALSE && !(*app).editor_box.is_null() {
-        apply_paned_fractions_recursive((*app).editor_box);
+    if let Some(editor_box) = widget_of((*app).editor_box).filter(|_| ws.editor_dedicated != FALSE) {
+        apply_paned_fractions_recursive(&editor_box);
     }
     ready
 }
@@ -399,28 +401,28 @@ pub(crate) fn clamp(x: f64, low: f64, high: f64) -> f64 {
     }
 }
 
-unsafe extern "C" fn workspace_apply_positions_tick(_widget: *mut Widget, _clock: *mut gtk4::gdk::ffi::GdkFrameClock,
-                                                    data: gffi::gpointer) -> gffi::gboolean {
-    let app = data as *mut AppData;
+/// A frame of the main paned while the positions are applied
+unsafe fn workspace_apply_positions_tick(app: *mut AppData) -> gtk4::glib::ControlFlow {
     let v = view_get(app);
     (*v).apply_frames += 1;
 
     if (*v).apply_frames <= 3 {
         let ready = apply_ws_positions_now(app);
+        let v = view_get(app);
         if !ready && (*v).apply_frames == 2 && (*v).retry_count < 10 {
             (*v).retry_count += 1;
             (*v).apply_frames = 1; // wait until widgets are allocated
         }
-        return gffi::G_SOURCE_CONTINUE;
+        return gtk4::glib::ControlFlow::Continue;
     }
 
     app_layout_release(app);
-    (*v).tick_id = 0;
+    (*view_get(app)).tick_id = None; // removed by the Break below
     pdf_preview_refit(app); // the pane sizes are final now
-    if !(*v).minimap.is_null() {
-        gtk::gtk_widget_queue_draw((*v).minimap);
+    if let Some(minimap) = widget_of((*view_get(app)).minimap) {
+        minimap.queue_draw();
     }
-    gffi::G_SOURCE_REMOVE
+    gtk4::glib::ControlFlow::Break
 }
 
 /// # Safety
@@ -434,9 +436,12 @@ pub unsafe extern "C" fn workspace_apply_positions(app: *mut AppData) {
     (*v).apply_frames = 0;
     (*v).retry_count = 0;
     apply_ws_positions_now(app);
-    if (*v).tick_id == 0 {
-        (*v).tick_id = gtk::gtk_widget_add_tick_callback((*app).main_paned, Some(workspace_apply_positions_tick), app.cast(),
-                                                         None);
+    let v = view_get(app);
+    if (*v).tick_id.is_none() {
+        if let Some(main) = widget_of((*app).main_paned) {
+            // SAFETY: the application, alive while the main paned runs frames
+            (*v).tick_id = Some(main.add_tick_callback(move |_, _| unsafe { workspace_apply_positions_tick(app) }));
+        }
     }
 }
 
@@ -474,24 +479,15 @@ unsafe fn swap_explorer_rows(app: *mut AppData, idx: c_int) -> bool {
 /// preview/terminal orientation (a shown terminal panel gets a terminal)
 unsafe fn show_ws_panels(app: *mut AppData, ws: *const VirtualLayout) {
     let ws = &*ws;
-    if !(*app).left_vbox.is_null() {
-        gtk::gtk_widget_set_visible((*app).left_vbox, ws.files_vis);
-    }
-    if !(*app).viewer_box.is_null() {
-        gtk::gtk_widget_set_visible((*app).viewer_box, ws.preview_vis);
-    }
-    if !(*app).editor_box.is_null() {
-        gtk::gtk_widget_set_visible((*app).editor_box, ws.editor_dedicated);
-    }
+    set_visible((*app).left_vbox, ws.files_vis);
+    set_visible((*app).viewer_box, ws.preview_vis);
+    set_visible((*app).editor_box, ws.editor_dedicated);
     editor_swap_place(app);
-    if !(*app).right_paned.is_null() {
-        gtk::gtk_orientable_set_orientation((*app).right_paned.cast(), ws.right_orient);
-        gtk::gtk_widget_set_visible((*app).right_paned,
-                                    (ws.preview_vis != FALSE || ws.editor_dedicated != FALSE || ws.term_vis != FALSE) as _);
+    if let Some(right) = paned_of((*app).right_paned) {
+        right.set_orientation(orientation(ws.right_orient));
+        right.set_visible(ws.preview_vis != FALSE || ws.editor_dedicated != FALSE || ws.term_vis != FALSE);
     }
-    if !(*app).term_scroll.is_null() {
-        gtk::gtk_widget_set_visible((*app).term_scroll, ws.term_vis);
-    }
+    set_visible((*app).term_scroll, ws.term_vis);
 
     #[cfg(have_vte)]
     if ws.term_vis != FALSE && !crate::terminal::terminal::terminal_workspace_box(ws).is_null() {
@@ -624,16 +620,15 @@ pub unsafe extern "C" fn workspace_switch(app: *mut AppData, idx: c_int) {
     }
     preview_tagbar_set_wanted(app, (*ws).preview_tagbar);
     minimap_viewer_set_enabled(app, (*ws).preview_minimap);
-    let notebook = (*app).notebook;
-    if (*app).editor_dedicated != FALSE {
-        // The dedicated panel's notebooks kept their own current tab
-        if !notebook.is_null() {
-            gtk::gtk_notebook_set_current_page(notebook.cast(), 0);
+    if let Some(notebook) = notebook_of((*app).notebook) {
+        if (*app).editor_dedicated != FALSE {
+            // The dedicated panel's notebooks kept their own current tab
+            notebook.set_current_page(Some(0));
+        } else {
+            let n_pages = notebook.n_pages() as c_int;
+            let target_page = if (*ws).notebook_page >= 0 && (*ws).notebook_page < n_pages { (*ws).notebook_page } else { 0 };
+            notebook.set_current_page(Some(target_page as u32));
         }
-    } else if !notebook.is_null() {
-        let n_pages = gtk::gtk_notebook_get_n_pages(notebook.cast());
-        let target_page = if (*ws).notebook_page >= 0 && (*ws).notebook_page < n_pages { (*ws).notebook_page } else { 0 };
-        gtk::gtk_notebook_set_current_page(notebook.cast(), target_page);
     }
 
     app_emit(app, APP_EVENT_CHROME_CHANGED);
@@ -641,11 +636,9 @@ pub unsafe extern "C" fn workspace_switch(app: *mut AppData, idx: c_int) {
     let files_view = (*app).sidebar_view == SIDEBAR_VIEW_FILES;
     // Selecting a row below goes back to the Preview tab: the workspace's
     // editor tab is put back in front after it
-    let notebook = (*app).notebook;
-    let page = if !notebook.is_null() && (*app).editor_dedicated == FALSE {
-        gtk::gtk_notebook_get_current_page(notebook.cast())
-    } else {
-        -1
+    let page = match notebook_of((*app).notebook) {
+        Some(notebook) if (*app).editor_dedicated == FALSE => notebook.current_page().map_or(-1, |p| p as c_int),
+        _ => -1,
     };
     if restored_rows && files_view {
         // The rows are this workspace's own, as it was left: preview its
@@ -674,8 +667,8 @@ pub unsafe extern "C" fn workspace_switch(app: *mut AppData, idx: c_int) {
     } else {
         select_first_row(app);
     }
-    if page > 0 && page < gtk::gtk_notebook_get_n_pages((*app).notebook.cast()) {
-        gtk::gtk_notebook_set_current_page((*app).notebook.cast(), page);
+    if let Some(notebook) = notebook_of((*app).notebook).filter(|nb| page > 0 && page < nb.n_pages() as c_int) {
+        notebook.set_current_page(Some(page as u32));
     }
 
     minimap_update_visibility(app);
@@ -687,17 +680,17 @@ pub unsafe extern "C" fn workspace_switch(app: *mut AppData, idx: c_int) {
     }
     gffi::g_free(target_path.cast());
 
-    if (*ws).files_vis != FALSE && !(*app).tree_view.is_null() {
-        gtk::gtk_widget_grab_focus((*app).tree_view);
+    let text_view = widget_of((*app).text_view).filter(|_| (*ws).preview_vis != FALSE);
+    let focus = if (*ws).files_vis != FALSE && !(*app).tree_view.is_null() {
+        widget_of((*app).tree_view)
     } else if (*ws).notebook_page > 0 && !(*app).editors.is_null() {
         let cur_tab = editor_current_tab(app);
-        if !cur_tab.is_null() && !(*cur_tab).view.is_null() {
-            gtk::gtk_widget_grab_focus((*cur_tab).view);
-        } else if (*ws).preview_vis != FALSE && !(*app).text_view.is_null() {
-            gtk::gtk_widget_grab_focus((*app).text_view);
-        }
-    } else if (*ws).preview_vis != FALSE && !(*app).text_view.is_null() {
-        gtk::gtk_widget_grab_focus((*app).text_view);
+        if !cur_tab.is_null() && !(*cur_tab).view.is_null() { widget_of((*cur_tab).view) } else { text_view }
+    } else {
+        text_view
+    };
+    if let Some(focus) = focus {
+        focus.grab_focus();
     }
 }
 
@@ -949,9 +942,9 @@ pub unsafe extern "C" fn workspace_set_preview_minimap(app: *mut AppData, enable
 /// # Safety
 /// `app` NULL or the application.
 pub unsafe extern "C" fn workspace_minimap_redraw(app: *mut AppData) {
-    let v: *mut WorkspaceView = if app.is_null() { null_mut() } else { (*app).workspace_view.cast() };
-    if !v.is_null() && !(*v).minimap.is_null() {
-        gtk::gtk_widget_queue_draw((*v).minimap);
+    let v = if app.is_null() { None } else { (*app).workspace_view.cast::<WorkspaceView>().as_ref() };
+    if let Some(minimap) = v.and_then(|v| widget_of(v.minimap)) {
+        minimap.queue_draw();
     }
 }
 
@@ -961,6 +954,8 @@ pub unsafe extern "C" fn workspace_minimap_redraw(app: *mut AppData) {
 /// `app` the application.
 pub unsafe extern "C" fn workspace_view_free(app: *mut AppData) {
     // After the main loop: no frame can run the tick callback any more
-    gffi::g_free((*app).workspace_view);
+    if !(*app).workspace_view.is_null() {
+        drop(Box::from_raw((*app).workspace_view.cast::<WorkspaceView>()));
+    }
     (*app).workspace_view = null_mut();
 }
