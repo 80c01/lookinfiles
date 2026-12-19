@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	15004	24956	4755	0	0	229
+# total	14993	24943	4751	0	0	229
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -65,8 +65,6 @@ rust/lookin/src/code/code_symbols.rs	30	87	19	0	0	2
 rust/lookin/src/code/code_workspace_symbols.rs	32	117	20	0	0	1
 rust/lookin/src/code/lsp_client.rs	40	200	27	0	0	0
 rust/lookin/src/code/lsp_config.rs	6	35	4	0	0	0
-rust/lookin/src/code/lsp_selection.rs	2	4	2	0	0	0
-rust/lookin/src/code/selection_ranges.rs	3	7	2	0	0	0
 rust/lookin/src/core/app_events.rs	12	20	10	0	0	0
 rust/lookin/src/core/app_paths.rs	0	1	1	0	0	0
 rust/lookin/src/core/app_types.rs	0	136	0	0	0	0
@@ -408,8 +406,6 @@ rust/lookin/tests/unit/code/code_tags.rs	2	8	0	0	0	0
 rust/lookin/tests/unit/code/code_workspace_symbols.rs	16	14	0	0	0	0
 rust/lookin/tests/unit/code/lsp_client.rs	23	44	11	0	0	0
 rust/lookin/tests/unit/code/lsp_config.rs	3	1	0	0	0	0
-rust/lookin/tests/unit/code/lsp_selection.rs	4	2	0	0	0	0
-rust/lookin/tests/unit/code/selection_ranges.rs	2	0	0	0	0	0
 rust/lookin/tests/unit/core/app_events.rs	17	11	5	0	0	0
 rust/lookin/tests/unit/core/app_paths.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/core/countdown.rs	2	2	0	0	0	0

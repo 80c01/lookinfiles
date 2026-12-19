@@ -1,34 +1,30 @@
 //! textDocument/selectionRange: the ranges around one position, smallest
 //! first (code/lsp_selection.rs)
+#![forbid(unsafe_code)]
 
-use crate::formats::json_view::{self as jv, JsonValue};
-use crate::glib::{self, cstr, strdup, GArray};
-use std::ffi::{c_char, c_int};
-use std::ptr::null_mut;
 use crate::code::lsp_protocol::lsp_params_document;
+use crate::formats::json_view::{self as jv, JsonValue};
+use std::ffi::c_int;
 
 const SELECTION_DEPTH_MAX: usize = 200;
 
-/// LspSelection
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct LspSelection {
-    line: c_int,
-    column: c_int,
-    end_line: c_int,
-    end_column: c_int,
+/// A range of the server (its positions)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LspSelection {
+    pub line: c_int,
+    pub column: c_int,
+    pub end_line: c_int,
+    pub end_column: c_int,
 }
 
-/// # Safety
-/// `path` is a C string.
-pub unsafe extern "C" fn lsp_selection_params(path: *const c_char, line: c_int, column: c_int) -> *mut c_char {
+/// The parameters of a request at line, column of a file
+pub fn lsp_selection_params(path: &[u8], line: c_int, column: c_int) -> Vec<u8> {
     // {"textDocument":{...}}
-    let text = lsp_params_document(cstr(path).unwrap_or_default());
+    let text = lsp_params_document(path);
     if text.last() != Some(&b'}') {
-        return strdup(&text);
+        return text;
     }
-    let out = [&text[..text.len() - 1], format!(",\"positions\":[{{\"line\":{},\"character\":{}}}]}}", line.max(0), column.max(0)).as_bytes()].concat();
-    strdup(&out)
+    [&text[..text.len() - 1], format!(",\"positions\":[{{\"line\":{},\"character\":{}}}]}}", line.max(0), column.max(0)).as_bytes()].concat()
 }
 
 /// A whole number >= 0 member of v, or -1
@@ -36,10 +32,9 @@ fn whole(v: Option<&JsonValue>, key: &[u8]) -> c_int {
     v.map_or(-1, |v| v.whole_member(key))
 }
 
-/// # Safety
-/// `result` is NULL or a JsonValue.
-pub unsafe extern "C" fn lsp_selection_parse(result: *const JsonValue) -> *mut GArray {
-    let Some(result) = result.as_ref().filter(|r| r.kind() == jv::ARRAY && !r.is_empty()) else { return null_mut() };
+/// The chain of ranges of an answer, smallest first; None when there is none
+pub fn lsp_selection_parse(result: Option<&JsonValue>) -> Option<Vec<LspSelection>> {
+    let Some(result) = result.filter(|r| r.kind() == jv::ARRAY && !r.is_empty()) else { return None };
     let mut out = Vec::new();
     let mut sel = result.item(0);
     let mut depth = 0;
@@ -59,7 +54,7 @@ pub unsafe extern "C" fn lsp_selection_parse(result: *const JsonValue) -> *mut G
         depth += 1;
     }
     if out.is_empty() {
-        return null_mut();
+        return None;
     }
-    glib::array_from(&out)
+    Some(out)
 }

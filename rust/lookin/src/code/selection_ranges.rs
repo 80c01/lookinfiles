@@ -1,9 +1,9 @@
 //! Expand / shrink selection without a language server
 //! (code/selection_ranges.rs)
+#![forbid(unsafe_code)]
 
-use crate::glib::{self, GArray};
-use std::ffi::{c_char, c_int};
 use crate::code::code_symbol::code_is_word_char;
+use std::ffi::c_int;
 
 /// SelectionRange: byte offsets, end excluded
 #[repr(C)]
@@ -11,10 +11,6 @@ use crate::code::code_symbol::code_is_word_char;
 pub struct SelectionRange {
     pub start: usize,
     pub end: usize,
-}
-
-extern "C" {
-    fn g_utf8_get_char(p: *const c_char) -> u32;
 }
 
 /// g_utf8_skip: the length of the character a lead byte starts
@@ -29,6 +25,31 @@ fn utf8_skip(b: u8) -> usize {
     }
 }
 
+/// g_utf8_get_char() at byte i: (gunichar)-1 on a bad sequence; past the
+/// end reads as NUL (the C text was NUL-terminated)
+fn get_char(s: &[u8], i: usize) -> u32 {
+    let byte = |k: usize| s.get(k).copied().unwrap_or(0);
+    let c = byte(i);
+    let (len, mask) = match c {
+        0x00..=0x7F => (1, 0x7F),
+        _ if c & 0xE0 == 0xC0 => (2, 0x1F),
+        _ if c & 0xF0 == 0xE0 => (3, 0x0F),
+        _ if c & 0xF8 == 0xF0 => (4, 0x07),
+        _ if c & 0xFC == 0xF8 => (5, 0x03),
+        _ if c & 0xFE == 0xFC => (6, 0x01),
+        _ => return u32::MAX,
+    };
+    let mut r = (c & mask) as u32;
+    for k in 1..len {
+        let b = byte(i + k);
+        if b & 0xC0 != 0x80 {
+            return u32::MAX;
+        }
+        r = (r << 6) | (b & 0x3F) as u32;
+    }
+    r
+}
+
 struct Text<'a> {
     bytes: &'a [u8],
     lang: c_int,
@@ -36,9 +57,8 @@ struct Text<'a> {
 
 impl Text<'_> {
     fn word_char_at(&self, i: usize) -> bool {
-        // SAFETY: i < len; the text is NUL-terminated or GLib reads within
-        // the character, as the C code did
-        unsafe { code_is_word_char(self.lang, g_utf8_get_char(self.bytes.as_ptr().add(i).cast())) }
+        // g_utf8_get_char() as the C code did: past the end reads as NUL
+        code_is_word_char(self.lang, get_char(self.bytes, i))
     }
 }
 
@@ -194,21 +214,13 @@ fn compute(t: &Text, at: usize) -> Vec<SelectionRange> {
     out
 }
 
-/// # Safety
-/// `text` is NULL or holds `len` bytes.
-pub unsafe extern "C" fn selection_ranges_compute(text: *const c_char, len: usize, at: usize, lang: c_int) -> *mut GArray {
-    if text.is_null() {
-        return glib::array_from::<SelectionRange>(&[]);
-    }
-    let t = Text { bytes: std::slice::from_raw_parts(text as *const u8, len), lang };
-    glib::array_from(&compute(&t, at))
+/// The ranges around byte at of a text in a language (CodeLang), smallest
+/// first
+pub fn selection_ranges_compute(text: &[u8], at: usize, lang: c_int) -> Vec<SelectionRange> {
+    compute(&Text { bytes: text, lang }, at)
 }
 
-/// # Safety
-/// `ranges` is NULL or a GArray of SelectionRange.
-pub unsafe extern "C" fn selection_ranges_around(ranges: *const GArray, start: usize, end: usize) -> *const SelectionRange {
-    glib::array_items::<SelectionRange>(ranges)
-        .iter()
-        .find(|r| r.start <= start && r.end >= end && (r.start != start || r.end != end))
-        .map_or(std::ptr::null(), |r| r as *const _)
+/// The first range strictly holding start..end
+pub fn selection_ranges_around(ranges: &[SelectionRange], start: usize, end: usize) -> Option<&SelectionRange> {
+    ranges.iter().find(|r| r.start <= start && r.end >= end && (r.start != start || r.end != end))
 }

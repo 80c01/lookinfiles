@@ -4,7 +4,6 @@
 use crate::support::Suite;
 use lookin::code::code_symbol::LANG_C;
 use lookin::code::selection_ranges::{selection_ranges_around, selection_ranges_compute, SelectionRange};
-use lookin::glib::{array_items, g_array_unref};
 
 pub const SUITE: Suite = Suite {
     name: "selection_ranges",
@@ -17,14 +16,9 @@ pub const SUITE: Suite = Suite {
 fn chain(marked: &str) -> String {
     let at = marked.find('|').expect("a '|' in the text");
     let text = format!("{}{}", &marked[..at], &marked[at + 1..]);
-    // SAFETY: text holds text.len() bytes; the array holds SelectionRange
-    unsafe {
-        let r = selection_ranges_compute(text.as_ptr().cast(), text.len(), at, LANG_C);
-        let out: Vec<&str> = array_items::<SelectionRange>(r).iter().map(|s| &text[s.start..s.end]).collect();
-        let out = out.join(" / ");
-        g_array_unref(r);
-        out
-    }
+    let r = selection_ranges_compute(text.as_bytes(), at, LANG_C);
+    let out: Vec<&str> = r.iter().map(|s| &text[s.start..s.end]).collect();
+    out.join(" / ")
 }
 
 fn brackets() {
@@ -50,18 +44,8 @@ fn lines() {
 
 fn around() {
     let text = "f(ab)";
-    // SAFETY: text holds text.len() bytes; the ranges returned live in r
-    unsafe {
-        let r = selection_ranges_compute(text.as_ptr().cast(), text.len(), 3, LANG_C);
-        let s = selection_ranges_around(r, 3, 3);
-        assert!(!s.is_null());
-        assert_eq!((*s).start, 2);
-        assert_eq!((*s).end, 4);
-        let s = selection_ranges_around(r, 2, 4);
-        assert!(!s.is_null());
-        assert_eq!((*s).start, 1);
-        assert_eq!((*s).end, 5);
-        assert!(selection_ranges_around(r, 0, 5).is_null());
-        g_array_unref(r);
-    }
+    let r = selection_ranges_compute(text.as_bytes(), 3, LANG_C);
+    assert_eq!(selection_ranges_around(&r, 3, 3), Some(&SelectionRange { start: 2, end: 4 }));
+    assert_eq!(selection_ranges_around(&r, 2, 4), Some(&SelectionRange { start: 1, end: 5 }));
+    assert!(selection_ranges_around(&r, 0, 5).is_none());
 }

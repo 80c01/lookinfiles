@@ -17,7 +17,7 @@ use crate::core::app_types::{AppData, EditorTab};
 use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use crate::editor::editor_modes_private::{connect, mode_state};
 use crate::gettext::tr_static;
-use crate::glib::{array_items, Gboolean, FALSE, TRUE};
+use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::vim::vim_engine::{vim_engine_feed, vim_engine_get_cursor, VimEngine};
 use crate::vim::vim_engine_visual::{vim_engine_select, vim_engine_visual_range};
 use gtk4::ffi as gtk;
@@ -54,15 +54,6 @@ struct Lookup {
     serial: c_uint,
     line: c_int,
     index: c_int, // where it was asked (byte index)
-}
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct LspSelection {
-    line: c_int,
-    column: c_int,
-    end_line: c_int,
-    end_column: c_int,
 }
 
 unsafe fn it0() -> GtkTextIter {
@@ -186,10 +177,9 @@ unsafe fn builtin_ranges(tab: *mut EditorTab, at: c_int) -> Vec<Span> {
     gtk::gtk_text_buffer_get_bounds((*tab).buffer, &mut s, &mut e);
     let text = gtk::gtk_text_buffer_get_text((*tab).buffer, &s, &e, TRUE);
     let byte = glib::g_utf8_offset_to_pointer(text, at as _).offset_from(text) as usize;
-    let len = CStr::from_ptr(text).to_bytes().len();
-    let bytes = selection_ranges_compute(text, len, byte, code_lang_from_name(crate::glib::cstr((*tab).path).unwrap_or_default()));
-    let out = spans_of_bytes(text, array_items::<SelectionRange>(bytes));
-    glib::g_array_unref(bytes.cast());
+    let bytes = selection_ranges_compute(CStr::from_ptr(text).to_bytes(), byte,
+                                         code_lang_from_name(crate::glib::cstr((*tab).path).unwrap_or_default()));
+    let out = spans_of_bytes(text, &bytes);
     glib::g_free(text.cast());
     out
 }
@@ -231,14 +221,12 @@ unsafe extern "C" fn on_server_ranges(app: *mut AppData, tab: *mut EditorTab, re
         return;
     }
     let x = &mut *x;
-    let found = lsp_selection_parse(result);
+    let found = lsp_selection_parse(result.as_ref());
     let mut at = it0();
     gtk::gtk_text_buffer_get_iter_at_line_index((*tab).buffer, &mut at, l.line, l.index);
-    if found.is_null() {
-        x.ranges = Some(builtin_ranges(tab, gtk::gtk_text_iter_get_offset(&at))); // the server failed
-    } else {
+    if let Some(found) = found {
         let mut ranges = Vec::new();
-        for s in array_items::<LspSelection>(found) {
+        for s in &found {
             let span =
                 Span { start: offset_at(app, tab, s.line, s.column, utf8), end: offset_at(app, tab, s.end_line, s.end_column, utf8) };
             if span.start < span.end {
@@ -247,7 +235,8 @@ unsafe extern "C" fn on_server_ranges(app: *mut AppData, tab: *mut EditorTab, re
         }
         ranges.push(Span { start: 0, end: gtk::gtk_text_buffer_get_char_count((*tab).buffer) });
         x.ranges = Some(ranges);
-        glib::g_array_unref(found.cast());
+    } else {
+        x.ranges = Some(builtin_ranges(tab, gtk::gtk_text_iter_get_offset(&at))); // the server failed
     }
     let count = x.pending;
     x.pending = 0;
@@ -259,7 +248,8 @@ unsafe extern "C" fn on_server_ranges(app: *mut AppData, tab: *mut EditorTab, re
 unsafe extern "C" fn lookup_params(app: *mut AppData, _tab: *mut EditorTab, path: *const c_char, utf8: Gboolean,
                                    data: *mut c_void) -> *mut c_char {
     let l = &*(data as *const Lookup);
-    lsp_selection_params(path, l.line, code_intel_server_column(app, path, l.line, l.index, utf8))
+    crate::glib::strdup(&lsp_selection_params(crate::glib::cstr(path).unwrap_or_default(), l.line,
+                                              code_intel_server_column(app, path, l.line, l.index, utf8)))
 }
 
 /// Grow (FALSE: shrink) the selection of tab count times; FALSE when there
