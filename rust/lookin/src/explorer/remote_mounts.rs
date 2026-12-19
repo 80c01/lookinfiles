@@ -1,6 +1,8 @@
 //! The folder a remote machine's files are seen at, and the cleanup of
 //! the sshfs mounts of earlier versions (explorer/remote_mounts.rs)
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_paths::{app_cache_path, app_runtime_path};
 use crate::glib::{self, path_bytes};
 use std::ffi::c_int;
@@ -157,8 +159,8 @@ pub fn remote_mounts_unmount(path: &[u8]) -> bool {
 
 #[cfg(unix)]
 fn process_alive(pid: c_int) -> bool {
-    // SAFETY: signal 0 only checks that the process exists
-    pid > 0 && (unsafe { libc::kill(pid, 0) } == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM))
+    // no signal: only checks that the process exists
+    pid > 0 && matches!(nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), None), Ok(()) | Err(nix::errno::Errno::EPERM))
 }
 
 /// Unmount the mounts under root; with owners, keep those of a running instance
