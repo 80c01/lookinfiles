@@ -336,8 +336,10 @@ fn safe_api() {
         vec![b"extra-one".to_vec(), b"extra-one".to_vec()]
     })));
     ps::set_extra(&gtk4::Entry::new(), None); // no suggestions there: ignored
-    // SAFETY: a live box
-    let win = unsafe { display::window(bx.upcast_ref::<gtk4::Widget>().as_ptr()) };
+    let win = gtk4::Window::new();
+    win.set_child(Some(&bx));
+    win.present();
+    crate::support::wait_for(Duration::from_secs(2), || bx.is_mapped());
     entry.grab_focus();
     run_loop();
     assert!(!ps::is_open(&entry));
@@ -347,5 +349,5 @@ fn safe_api() {
     assert_shown(e, "~/alpha ~/alphabet extra-one");
     assert!(calls.borrow().iter().any(|(t, p)| t == "~/al" && *p));
     assert!(!ps::is_open(&gtk4::Entry::new()));
-    destroy(win);
+    win.destroy();
 }
