@@ -502,22 +502,15 @@ fn rgb_of(role: usize) -> (f64, f64, f64) {
 }
 
 // (untyped, as the other modules declare them)
-extern "C" {
-    fn pango_cairo_create_layout(cr: *mut std::ffi::c_void) -> *mut std::ffi::c_void;
-    fn pango_cairo_layout_path(cr: *mut std::ffi::c_void, layout: *mut std::ffi::c_void);
-}
-
 /// pango_cairo_create_layout(): a new layout for drawing on cr (its
 /// context set up from cr's transformation and font options)
 fn create_layout(cr: &cairo::Context) -> pango::Layout {
-    // SAFETY: a live cairo context; the layout is new (one reference, ours)
-    unsafe { glib::translate::from_glib_full(pango_cairo_create_layout(cr.to_raw_none().cast()).cast::<pango::ffi::PangoLayout>()) }
+    pangocairo::functions::create_layout(cr)
 }
 
 /// pango_cairo_layout_path(): the layout's outlines added to cr's path
 fn layout_path(cr: &cairo::Context, layout: &pango::Layout) {
-    // SAFETY: a live cairo context and layout
-    unsafe { pango_cairo_layout_path(cr.to_raw_none().cast(), layout.as_ptr().cast()) }
+    pangocairo::functions::layout_path(cr, layout)
 }
 
 fn pixel_size(layout: &pango::Layout, text: &str) -> (c_int, c_int) {
