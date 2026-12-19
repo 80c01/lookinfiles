@@ -1,14 +1,15 @@
 //! What a repository holds: its files at HEAD counted by language
 //! (git/git_code_stats.rs)
 
-use crate::git::git_lib::git_lib_open;
-use crate::glib::{self, cstr};
+#![forbid(unsafe_code)]
+
+use crate::git::git_lib::git_lib_repo;
+use crate::glib;
 use gtk4::gio;
 use gtk4::prelude::CancellableExt;
 use std::cmp::Ordering;
 use std::collections::HashMap;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
-use std::ptr::null_mut;
+use std::ffi::{c_uint, CStr, CString};
 
 /// Files larger than this are left out
 const MAX_BYTES: usize = 8 * 1024 * 1024;
@@ -311,43 +312,43 @@ pub fn git_code_stats_finish(s: &mut GitCodeStats) {
     s.by_name = s.languages.iter().enumerate().map(|(i, l)| (l.name.unwrap_or(c""), i)).collect();
 }
 
-// libgit2 (git2.h)
-type Repo = c_void;
-type Entry = c_void;
-const FILEMODE_BLOB: c_int = 0o100644;
-const FILEMODE_BLOB_EXECUTABLE: c_int = 0o100755;
-const TREEWALK_PRE: c_int = 0;
-const ATTR_CHECK_FILE_THEN_INDEX: u32 = 0;
+// libgit2 file modes (git2.h)
+const FILEMODE_BLOB: i32 = 0o100644;
+const FILEMODE_BLOB_EXECUTABLE: i32 = 0o100755;
+const FILEMODE_TREE: i32 = 0o040000;
+/// GIT_ATTR_CHECK_INCLUDE_HEAD, not named by git2
 const ATTR_CHECK_INCLUDE_HEAD: u32 = 1 << 3;
-const ATTR_VALUE_TRUE: c_int = 1;
 
-type TreeWalkCb = unsafe extern "C" fn(root: *const c_char, entry: *const Entry, payload: *mut c_void) -> c_int;
+/// What a callback of tree_walk() says
+enum Step {
+    Go,
+    Stop,
+}
 
-extern "C" {
-    fn git_repository_path(repo: *mut Repo) -> *const c_char;
-    fn git_repository_odb(out: *mut *mut c_void, repo: *mut Repo) -> c_int;
-    fn git_odb_free(odb: *mut c_void);
-    fn git_odb_read_header(size: *mut usize, kind: *mut c_int, odb: *mut c_void, id: *const c_void) -> c_int;
-    fn git_revparse_single(out: *mut *mut c_void, repo: *mut Repo, spec: *const c_char) -> c_int;
-    fn git_object_free(object: *mut c_void);
-    fn git_tree_id(tree: *const c_void) -> *const c_void;
-    fn git_oid_tostr_s(id: *const c_void) -> *mut c_char;
-    fn git_tree_walk(tree: *const c_void, mode: c_int, callback: TreeWalkCb, payload: *mut c_void) -> c_int;
-    fn git_tree_entry_filemode(entry: *const Entry) -> c_int;
-    fn git_tree_entry_name(entry: *const Entry) -> *const c_char;
-    fn git_tree_entry_id(entry: *const Entry) -> *const c_void;
-    fn git_blob_lookup(out: *mut *mut c_void, repo: *mut Repo, id: *const c_void) -> c_int;
-    fn git_blob_rawcontent(blob: *const c_void) -> *const c_void;
-    fn git_blob_rawsize(blob: *const c_void) -> u64;
-    fn git_blob_free(blob: *mut c_void);
-    fn git_attr_get(out: *mut *const c_char, repo: *mut Repo, flags: u32, path: *const c_char, name: *const c_char) -> c_int;
-    fn git_attr_value(attr: *const c_char) -> c_int;
-    fn g_build_filename(first: *const c_char, ...) -> *mut c_char;
+/// git_tree_walk() in pre-order, the paths as bytes: fun gets the folder
+/// of each entry ("" or ending in '/') and the entry; Stop ends the walk
+fn tree_walk(repo: &git2::Repository, tree: &git2::Tree, dir: &mut Vec<u8>,
+             fun: &mut dyn FnMut(&[u8], &git2::TreeEntry) -> Step)
+             -> Result<(), ()> {
+    for entry in tree.iter() {
+        if let Step::Stop = fun(dir, &entry) {
+            return Err(());
+        }
+        if entry.filemode() & 0o170000 == FILEMODE_TREE {
+            let sub = repo.find_tree(entry.id()).map_err(|_| ())?;
+            let len = dir.len();
+            dir.extend_from_slice(entry.name_bytes());
+            dir.push(b'/');
+            let r = tree_walk(repo, &sub, dir, fun);
+            dir.truncate(len);
+            r?;
+        }
+    }
+    Ok(())
 }
 
 struct Walk<'a> {
-    repo: *mut Repo,
-    odb: *mut c_void,
+    repo: &'a git2::Repository,
     stats: &'a mut GitCodeStats,
     cancellable: Option<&'a gio::Cancellable>,
     seen: c_uint,
@@ -362,80 +363,70 @@ fn mentions_linguist(data: &[u8]) -> bool {
 }
 
 /// The content of a blob, with fun called on it
-unsafe fn with_blob<R>(repo: *mut Repo, id: *const c_void, fun: impl FnOnce(&[u8]) -> R) -> Option<R> {
-    let mut blob = null_mut();
-    if git_blob_lookup(&mut blob, repo, id) != 0 {
-        return None;
-    }
-    let (data, len) = (git_blob_rawcontent(blob).cast::<u8>(), git_blob_rawsize(blob) as usize);
-    let r = fun(if data.is_null() || len == 0 { &[] } else { std::slice::from_raw_parts(data, len) });
-    git_blob_free(blob);
-    Some(r)
-}
-
-/// A .gitattributes of the tree mentions linguist-
-unsafe extern "C" fn find_linguist(_dir: *const c_char, entry: *const Entry, payload: *mut c_void) -> c_int {
-    let w = &mut *(payload as *mut Walk);
-    if git_tree_entry_filemode(entry) != FILEMODE_BLOB || cstr(git_tree_entry_name(entry)) != Some(b".gitattributes") {
-        return 0;
-    }
-    if let Some(found) = with_blob(w.repo, git_tree_entry_id(entry), mentions_linguist) {
-        w.linguist = found;
-    }
-    if w.linguist {
-        -1
-    } else {
-        0
-    }
+fn with_blob<R>(repo: &git2::Repository, id: git2::Oid, fun: impl FnOnce(&[u8]) -> R) -> Option<R> {
+    let blob = repo.find_blob(id).ok()?;
+    Some(fun(blob.content()))
 }
 
 /// The attributes of the repository (its .gitattributes files at HEAD, or
 /// .git/info/attributes) mention linguist-
-unsafe fn uses_linguist(w: &mut Walk, tree: *const c_void) {
-    let info = g_build_filename(git_repository_path(w.repo), c"info".as_ptr(), c"attributes".as_ptr(), std::ptr::null::<c_char>());
-    let info = glib::take(info).unwrap_or_default();
-    if let Ok(data) = std::fs::read(glib::path_from_bytes(&info)) {
+fn uses_linguist(w: &mut Walk, tree: &git2::Tree) {
+    let info = w.repo.path().join("info").join("attributes");
+    if let Ok(data) = std::fs::read(info) {
         w.linguist = mentions_linguist(&data);
     }
-    if !w.linguist {
-        git_tree_walk(tree, TREEWALK_PRE, find_linguist, (w as *mut Walk).cast());
+    if w.linguist {
+        return;
     }
+    let repo = w.repo;
+    let mut linguist = false;
+    let _ = tree_walk(repo, tree, &mut Vec::new(), &mut |_dir, entry| {
+        if entry.filemode() != FILEMODE_BLOB || entry.name_bytes() != b".gitattributes" {
+            return Step::Go;
+        }
+        if let Some(found) = with_blob(repo, entry.id(), mentions_linguist) {
+            linguist = found;
+        }
+        if linguist {
+            Step::Stop
+        } else {
+            Step::Go
+        }
+    });
+    w.linguist = linguist;
 }
 
 /// The linguist-generated or linguist-vendored attribute of path is set
-unsafe fn attr_generated(repo: *mut Repo, path: &CStr) -> bool {
-    let flags = ATTR_CHECK_FILE_THEN_INDEX | ATTR_CHECK_INCLUDE_HEAD;
-    [c"linguist-generated", c"linguist-vendored"].iter().any(|attr| {
-        let mut value = std::ptr::null();
-        git_attr_get(&mut value, repo, flags, path.as_ptr(), attr.as_ptr()) == 0 && git_attr_value(value) == ATTR_VALUE_TRUE
+fn attr_generated(repo: &git2::Repository, path: &[u8]) -> bool {
+    let flags = git2::AttrCheckFlags::FILE_THEN_INDEX | git2::AttrCheckFlags::from_bits_retain(ATTR_CHECK_INCLUDE_HEAD);
+    let path = glib::path_from_bytes(path);
+    ["linguist-generated", "linguist-vendored"].iter().any(|attr| {
+        repo.get_attr_bytes(&path, attr, flags).is_ok_and(|v| git2::AttrValue::from_bytes(v) == git2::AttrValue::True)
     })
 }
 
-unsafe extern "C" fn walk_entry(dir: *const c_char, entry: *const Entry, payload: *mut c_void) -> c_int {
-    let w = &mut *(payload as *mut Walk);
-    let mode = git_tree_entry_filemode(entry);
+fn walk_entry(w: &mut Walk, odb: &git2::Odb, dir: &[u8], entry: &git2::TreeEntry) -> Step {
+    let mode = entry.filemode();
     if mode != FILEMODE_BLOB && mode != FILEMODE_BLOB_EXECUTABLE {
         // Folders, links, submodules
-        return 0;
+        return Step::Go;
     }
     w.seen += 1;
     if w.seen % CANCEL_STEP == 0 && w.cancellable.is_some_and(|c| c.is_cancelled()) {
         w.cancelled = true;
-        return -1;
+        return Step::Stop;
     }
-    let path = [cstr(dir).unwrap_or_default(), cstr(git_tree_entry_name(entry)).unwrap_or_default()].concat();
-    let cpath = glib::cstring(&path);
-    let oid = git_tree_entry_id(entry);
+    let path = [dir, entry.name_bytes()].concat();
+    let oid = entry.id();
     let stats = &mut *w.stats;
-    let (mut size, mut kind) = (0usize, 0);
-    if path_generated(&path) || (w.linguist && attr_generated(w.repo, &cpath)) {
+    if path_generated(&path) || (w.linguist && attr_generated(w.repo, &path)) {
         stats.generated += 1;
-    } else if git_odb_read_header(&mut size, &mut kind, w.odb, oid) == 0 && size > MAX_BYTES {
+    } else if odb.read_header(oid).is_ok_and(|(size, _)| size > MAX_BYTES) {
         stats.large += 1;
     } else {
         with_blob(w.repo, oid, |data| add(stats, &path, data));
     }
-    0
+    Step::Go
 }
 
 /// What git_code_stats_read() found
@@ -451,10 +442,9 @@ pub enum GitCodeRead<T = GitCodeStats> {
 /// The files of HEAD's tree in the work tree at root counted, unless that
 /// tree is unless_tree
 pub fn git_code_stats_read(root: &[u8], unless_tree: Option<&[u8]>, cancellable: Option<&gio::Cancellable>) -> GitCodeRead {
-    let Some(repo) = git_lib_open(root) else { return GitCodeRead::Failed };
+    let Some(repo) = git_lib_repo(root) else { return GitCodeRead::Failed };
     let mut s = git_code_stats_new();
-    // SAFETY: the repository opened, kept until the end
-    let read = unsafe { read_tree(repo.as_raw(), unless_tree, &mut s, cancellable) };
+    let read = read_tree(&repo, unless_tree, &mut s, cancellable);
     drop(repo);
     match read {
         GitCodeRead::Counted(()) if cancellable.is_some_and(|c| c.is_cancelled()) => GitCodeRead::Failed,
@@ -468,31 +458,25 @@ pub fn git_code_stats_read(root: &[u8], unless_tree: Option<&[u8]>, cancellable:
 }
 
 /// Count the files of HEAD's tree of repo in s
-unsafe fn read_tree(repo: *mut Repo, unless_tree: Option<&[u8]>, s: &mut GitCodeStats,
-                    cancellable: Option<&gio::Cancellable>)
-                    -> GitCodeRead<()> {
-    let mut tree = null_mut();
+fn read_tree(repo: &git2::Repository, unless_tree: Option<&[u8]>, s: &mut GitCodeStats,
+             cancellable: Option<&gio::Cancellable>)
+             -> GitCodeRead<()> {
     // Fails without commits
-    if git_revparse_single(&mut tree, repo, c"HEAD^{tree}".as_ptr()) != 0 {
-        return GitCodeRead::Counted(());
+    let Ok(obj) = repo.revparse_single("HEAD^{tree}") else { return GitCodeRead::Counted(()) };
+    let Some(tree) = obj.as_tree() else { return GitCodeRead::Counted(()) };
+    let id = tree.id().to_string();
+    if unless_tree.map(glib::until_nul) == Some(id.as_bytes()) {
+        return GitCodeRead::Unchanged;
     }
-    let id = cstr(git_oid_tostr_s(git_tree_id(tree))).unwrap_or_default();
-    let read = if unless_tree.map(glib::until_nul) == Some(id) {
-        GitCodeRead::Unchanged
+    s.tree = Some(glib::cstring(id.as_bytes()));
+    let mut w = Walk { repo, stats: s, cancellable, seen: 0, cancelled: false, linguist: false };
+    uses_linguist(&mut w, tree);
+    if let Ok(odb) = repo.odb() {
+        let _ = tree_walk(repo, tree, &mut Vec::new(), &mut |dir, entry| walk_entry(&mut w, &odb, dir, entry));
+    }
+    if w.cancelled {
+        GitCodeRead::Failed
     } else {
-        s.tree = Some(glib::cstring(id));
-        let mut w = Walk { repo, odb: null_mut(), stats: s, cancellable, seen: 0, cancelled: false, linguist: false };
-        uses_linguist(&mut w, tree);
-        if git_repository_odb(&mut w.odb, repo) == 0 {
-            git_tree_walk(tree, TREEWALK_PRE, walk_entry, (&mut w as *mut Walk).cast());
-            git_odb_free(w.odb);
-        }
-        if w.cancelled {
-            GitCodeRead::Failed
-        } else {
-            GitCodeRead::Counted(())
-        }
-    };
-    git_object_free(tree);
-    read
+        GitCodeRead::Counted(())
+    }
 }
