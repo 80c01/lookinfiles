@@ -29,10 +29,6 @@ use std::ptr::null_mut;
 const PANED_FRAC_KEY: &CStr = c"term-paned-frac";
 use crate::workspace::tab_tree::TAB_TREE_TERMINAL;
 
-#[cfg(have_vte)]
-extern "C" {
-    fn vte_terminal_get_type() -> glib::GType;
-}
 
 unsafe fn is_a(w: *mut gtk::GtkWidget, t: glib::GType) -> bool {
     !w.is_null() && gobject::g_type_check_instance_is_a(w.cast(), t) != 0
@@ -120,8 +116,9 @@ unsafe fn capture_notebook(c: &Capture, nb: *mut gtk::GtkNotebook) -> Option<Tab
     let mut p = 0;
     while p < gtk::gtk_notebook_get_n_pages(nb) {
         let page = gtk::gtk_notebook_get_nth_page(nb, p);
+        // A terminal: VTE's or the built-in one, both "VteTerminal" (none before the type exists)
         #[cfg(have_vte)]
-        if is_a(page, vte_terminal_get_type()) {
+        if gtk4::glib::Type::from_name("VteTerminal").is_some_and(|t| is_a(page, gtk4::glib::translate::IntoGlib::into_glib(t))) {
             add_terminal(&mut node, p == current);
             p += 1;
             continue;

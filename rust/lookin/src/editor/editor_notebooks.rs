@@ -40,10 +40,6 @@ pub type EditorNotebookHook = Option<unsafe extern "C" fn(app: *mut AppData, nb:
 static NOTEBOOK_HOOK: std::sync::Mutex<EditorNotebookHook> = std::sync::Mutex::new(None);
 
 
-#[cfg(have_vte)]
-extern "C" {
-    fn vte_terminal_get_type() -> glib::GType;
-}
 
 unsafe fn is_a(w: *mut GtkWidget, t: glib::GType) -> bool {
     !w.is_null() && gobject::g_type_check_instance_is_a(w.cast(), t) != FALSE
@@ -161,8 +157,9 @@ pub unsafe extern "C" fn editor_page_is_movable(page: *mut GtkWidget) -> Gboolea
     if page.is_null() {
         return FALSE;
     }
+    // A terminal: VTE's or the built-in one, both "VteTerminal" (none before the type exists)
     #[cfg(have_vte)]
-    if is_a(page, vte_terminal_get_type()) {
+    if gtk4::glib::Type::from_name("VteTerminal").is_some_and(|t| is_a(page, gtk4::glib::translate::IntoGlib::into_glib(t))) {
         return TRUE;
     }
     (!gobject::g_object_get_data(page.cast(), MOVABLE_PAGE_KEY.as_ptr()).is_null()) as Gboolean
