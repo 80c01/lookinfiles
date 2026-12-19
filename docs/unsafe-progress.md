@@ -7,8 +7,8 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 13096 | -7245 |
-| raw_ptr | 38798 | 20130 | -18668 |
+| unsafe | 20341 | 13098 | -7243 |
+| raw_ptr | 38798 | 20104 | -18694 |
 | extern_fn | 6957 | 3557 | -3400 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
@@ -117,9 +117,9 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 | org/org_table.rs | 21 | 0 | 42 | 0 | safe |
 | org/org_time.rs | 18 | 0 | 39 | 0 | safe |
 
-## Step 4: layer 1 (foundation): 77.9 %
+## Step 4: layer 1 (foundation): 78.2 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 140 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 1882 now). 99 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
+Progress = the share of `unsafe` + raw pointers gone from the 140 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 1850 now). 99 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -165,7 +165,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 140 modules of lay
 | core/text_encoding.rs | 9 | 4 | 18 | 2 | in progress |
 | core/treemap_layout.rs | 2 | 0 | 3 | 0 | safe |
 | core/ui_probe.rs | 6 | 0 | 13 | 0 | safe |
-| core/vfs.rs | 62 | 62 | 206 | 198 | in progress |
+| core/vfs.rs | 62 | 63 | 206 | 198 | in progress |
 | core/vfs_cache.rs | 6 | 3 | 43 | 3 | in progress |
 | core/vfs_watch.rs | 16 | 1 | 47 | 0 | in progress |
 | core/wsl_distros.rs | 10 | 7 | 25 | 16 | in progress |
@@ -235,7 +235,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 140 modules of lay
 | preview/web_address.rs | 6 | 1 | 4 | 1 | in progress |
 | preview/web_keys.rs | 1 | 0 | 0 | 0 | safe |
 | search/deep_query.rs | 16 | 3 | 50 | 7 | in progress |
-| search/deep_search.rs | 21 | 6 | 69 | 30 | in progress |
+| search/deep_search.rs | 21 | 1 | 69 | 2 | in progress |
 | search/deep_search_remote.rs | 5 | 0 | 19 | 0 | safe |
 | search/deep_search_store.rs | 11 | 0 | 40 | 0 | safe |
 | search/fuzzy_match.rs | 2 | 0 | 6 | 0 | safe |
@@ -266,7 +266,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 140 modules of lay
 
 ## Step 5: widgets and features (layers 2 to 5): 30.5 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 326 modules above layer 1 since the crates of step 5 came in (27689 then, 19235 now). 72 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 326 modules above layer 1 since the crates of step 5 came in (27689 then, 19243 now). 72 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
@@ -275,7 +275,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 326 modules above 
 | chrome/ | 13 | 0 | 1817 | 1817 |
 | clock/ | 1 | 0 | 199 | 199 |
 | code/ | 32 | 15 | 2978 | 917 |
-| core/ | 23 | 1 | 2028 | 2028 |
+| core/ | 23 | 1 | 2028 | 2036 |
 | debug/ | 8 | 4 | 1160 | 223 |
 | diskuse/ | 7 | 0 | 761 | 761 |
 | editor/ | 25 | 2 | 2646 | 1890 |

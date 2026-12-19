@@ -2,21 +2,16 @@
 //! one at a time in name order on this machine, or find and grep run on a
 //! remote one.
 
-use crate::core::ssh_process::{
-    ssh_process_force_exit, ssh_process_free, ssh_process_get_stdin, ssh_process_get_stdout, ssh_process_wait,
-};
-use crate::core::vfs::{vfs_exec, vfs_is_remote, vfs_spawn};
-use crate::glib::{self, Gboolean};
+use crate::core::vfs::{vfs_exec_bytes, vfs_is_remote, vfs_spawn_process};
+use crate::glib;
 use crate::search::deep_query::{DeepFilter, DeepQuery};
 use crate::search::deep_search_remote::{deep_remote_find_command, deep_remote_parse_entry, deep_remote_parse_matches, DeepRemoteEntry};
 use crate::search::remote_search::remote_search_grep_input_command;
 use crate::search::text_search::TextMatcher;
-use gtk4::gio::prelude::CancellableExt;
+use gtk4::gio::prelude::*;
 use gtk4::gio::Cancellable;
-use gtk4::glib::translate::ToGlibPtr;
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
-use std::ptr::null_mut;
+use std::ffi::{c_char, c_int, c_uint, CStr, CString};
 use std::sync::Mutex;
 
 pub const DEEP_SEARCH_MAX_HITS: u32 = 1_000_000;
@@ -39,21 +34,6 @@ const NO_FOLDER: c_int = 4;
 
 extern "C" {
     fn g_path_skip_root(file_name: *const c_char) -> *const c_char;
-    fn g_bytes_new(data: *const c_void, size: usize) -> *mut c_void;
-    fn g_bytes_get_data(bytes: *mut c_void, size: *mut usize) -> *const c_void;
-    fn g_bytes_unref(bytes: *mut c_void);
-    fn g_data_input_stream_new(base: *mut c_void) -> *mut c_void;
-    fn g_data_input_stream_read_upto(
-        stream: *mut c_void,
-        stop_chars: *const c_char,
-        stop_chars_len: isize,
-        length: *mut usize,
-        cancellable: *mut c_void,
-        error: *mut *mut c_void,
-    ) -> *mut c_char;
-    fn g_data_input_stream_read_byte(stream: *mut c_void, cancellable: *mut c_void, error: *mut *mut c_void) -> u8;
-    fn g_output_stream_close(stream: *mut c_void, cancellable: *mut c_void, error: *mut *mut c_void) -> Gboolean;
-    fn g_object_unref(object: *mut c_void);
 }
 
 /// An entry found: its path, what it is and, when the content was
@@ -121,12 +101,6 @@ impl Run<'_> {
     fn cancelled(&self) -> bool {
         self.cancel.is_some_and(|c| c.is_cancelled())
     }
-
-    /// The GCancellable for the C functions (NULL: none)
-    fn cancel_ptr(&self) -> *mut c_void {
-        let p: *mut gtk4::gio::ffi::GCancellable = self.cancel.to_glib_none().0;
-        p.cast()
-    }
 }
 
 fn is_dir_separator(c: u8) -> bool {
@@ -174,8 +148,7 @@ impl DeepSearch {
         let root = self.root.as_bytes().to_vec();
         let remote = vfs_is_remote(self.root.to_bytes());
         let end = if remote {
-            // SAFETY: the C functions of the remote machine, on our strings
-            unsafe { run_remote(&r) }
+            run_remote(&r)
         } else {
             match std::fs::metadata(glib::path_from_bytes(&root)).map(|m| stat_of(&m)) {
                 Ok(st) if st.is_dir => {
@@ -375,31 +348,15 @@ struct Pending {
 }
 
 /// grep run on the remote machine, the names on its input: its output
-///
-/// # Safety
-/// `root` is a C string; `cancel` NULL or a GCancellable.
-unsafe fn exec_with_input(root: *const c_char, cmd: &CStr, names: &[u8], cancel: *mut c_void) -> Option<Vec<u8>> {
-    let input = g_bytes_new(names.as_ptr().cast(), names.len());
-    let mut status = 0;
-    let mut out = null_mut();
-    let ran = vfs_exec(root, cmd.as_ptr(), input, cancel, &mut status, &mut out, null_mut()) != 0;
-    g_bytes_unref(input);
-    if !ran {
-        return None;
-    }
-    let mut len = 0usize;
-    let data = g_bytes_get_data(out, &mut len).cast::<u8>();
-    let bytes = if data.is_null() || len == 0 { Vec::new() } else { std::slice::from_raw_parts(data, len).to_vec() };
-    g_bytes_unref(out);
-    Some(bytes)
+fn exec_with_input(root: &CStr, cmd: &[u8], names: &[u8], cancel: Option<&Cancellable>) -> Option<Vec<u8>> {
+    let input = gtk4::glib::Bytes::from(names);
+    let (out, _status) = vfs_exec_bytes(root.to_bytes(), cmd, Some(&input), cancel).ok()?;
+    Some(out.map_or_else(Vec::new, |b| b.to_vec()))
 }
 
 /// Search the content of the files of batch (emptied); false when the
 /// search ends
-///
-/// # Safety
-/// As exec_with_input().
-unsafe fn grep_batch(r: &Run, batch: &mut Vec<Pending>) -> bool {
+fn grep_batch(r: &Run, batch: &mut Vec<Pending>) -> bool {
     if batch.is_empty() {
         return true;
     }
@@ -411,8 +368,8 @@ unsafe fn grep_batch(r: &Run, batch: &mut Vec<Pending>) -> bool {
         bytes += p.hit.size;
     }
     let content = s.query.content.as_deref().unwrap_or_default();
-    let cmd = glib::cstring(&remote_search_grep_input_command(content, &s.query.content_opts, MAX_COUNT));
-    let out = exec_with_input(s.root.as_ptr(), &cmd, &names, r.cancel_ptr());
+    let cmd = remote_search_grep_input_command(content, &s.query.content_opts, MAX_COUNT);
+    let out = exec_with_input(&s.root, &cmd, &names, r.cancel);
     let ran = out.is_some();
     let found = out.map_or_else(HashMap::new, |data| deep_remote_parse_matches(&data, content, &s.query.content_opts, MAX_COUNT));
     {
@@ -462,10 +419,7 @@ fn below_excluded(excluded: &HashSet<Vec<u8>>, rel: &[u8]) -> bool {
 }
 
 /// One entry listed by find; false when the search ends
-///
-/// # Safety
-/// As exec_with_input().
-unsafe fn remote_entry(r: &Run, e: &DeepRemoteEntry, excluded: &mut HashSet<Vec<u8>>, batch: &mut Vec<Pending>) -> bool {
+fn remote_entry(r: &Run, e: &DeepRemoteEntry, excluded: &mut HashSet<Vec<u8>>, batch: &mut Vec<Pending>) -> bool {
     let s = r.s;
     let is_dir = e.type_ == b'd';
     let rel = e.rel;
@@ -511,29 +465,24 @@ unsafe fn remote_entry(r: &Run, e: &DeepRemoteEntry, excluded: &mut HashSet<Vec<
     batch.len() < REMOTE_BATCH_FILES || grep_batch(r, batch)
 }
 
-/// # Safety
-/// The search's root is a remote folder (vfs_is_remote()).
-unsafe fn run_remote(r: &Run) -> c_int {
+/// The search of a remote folder (vfs_is_remote())
+fn run_remote(r: &Run) -> c_int {
     let s = r.s;
-    let cmd = glib::cstring(&deep_remote_find_command(&s.query));
-    let proc_ = vfs_spawn(s.root.as_ptr(), cmd.as_ptr(), null_mut());
-    if proc_.is_null() {
-        return NO_FOLDER;
-    }
-    g_output_stream_close(ssh_process_get_stdin(proc_.cast()), null_mut(), null_mut());
-    let input = g_data_input_stream_new(ssh_process_get_stdout(proc_.cast()));
+    let cmd = deep_remote_find_command(&s.query);
+    let Some(mut proc_) = vfs_spawn_process(s.root.to_bytes(), &cmd) else { return NO_FOLDER };
+    let _ = proc_.stdin().close(None::<&Cancellable>);
+    let input = gtk4::gio::DataInputStream::new(&proc_.stdout());
     let mut excluded = HashSet::new();
     let mut batch: Vec<Pending> = Vec::new();
     let mut go_on = true;
     let mut entered = false; // the folder could be read
     while go_on && !r.cancelled() {
-        let mut len = 0usize;
-        let rec = g_data_input_stream_read_upto(input, c"".as_ptr(), 1, &mut len, r.cancel_ptr(), null_mut()); // up to the NUL
-        if rec.is_null() {
-            break; // the end of the output
+        let Ok(rec) = input.read_upto(b"\0", r.cancel) else { break }; // up to the NUL
+        // the NUL (none: the end of the output, when nothing was read)
+        if DataInputStreamExt::read_byte(&input, None::<&Cancellable>).is_err() && rec.is_empty() {
+            break;
         }
-        g_data_input_stream_read_byte(input, null_mut(), null_mut()); // the NUL
-        let record = if len == 0 { None } else { deep_remote_parse_entry(std::slice::from_raw_parts(rec.cast::<u8>(), len)) };
+        let record = if rec.is_empty() { None } else { deep_remote_parse_entry(&rec) };
         if let Some(e) = record {
             if e.type_ == b'r' {
                 entered = true;
@@ -541,18 +490,17 @@ unsafe fn run_remote(r: &Run) -> c_int {
                 go_on = remote_entry(r, &e, &mut excluded, &mut batch);
             }
         }
-        glib::g_free(rec.cast());
     }
     if go_on && !r.cancelled() {
         go_on = grep_batch(r, &mut batch);
     }
     drop(batch);
-    g_object_unref(input);
+    drop(input);
     if !go_on || r.cancelled() {
-        ssh_process_force_exit(proc_.cast());
+        proc_.force_exit();
     }
-    ssh_process_wait(proc_.cast());
-    ssh_process_free(proc_.cast());
+    proc_.wait();
+    drop(proc_);
     if r.cancelled() {
         STOPPED
     } else if !go_on {

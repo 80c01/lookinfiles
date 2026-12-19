@@ -752,6 +752,15 @@ pub unsafe extern "C" fn vfs_spawn(path: *const c_char, command: *const c_char, 
     p
 }
 
+/// vfs_spawn() of command in path: the process, None when it could not
+/// start
+pub fn vfs_spawn_process(path: &[u8], command: &[u8]) -> Option<crate::core::ssh_process::Process> {
+    let (path, command) = (glib::cstring(path), glib::cstring(command));
+    // SAFETY: C strings; the process returned (or NULL) is owned by the
+    // result
+    unsafe { crate::core::ssh_process::Process::from_raw(vfs_spawn(path.as_ptr(), command.as_ptr(), null_mut()).cast()) }
+}
+
 /// # Safety
 /// `path` is NULL or a C string; `e` a VfsEntry to fill.
 pub unsafe extern "C" fn vfs_peek(path: *const c_char, e: *mut VfsEntry) -> Gboolean {

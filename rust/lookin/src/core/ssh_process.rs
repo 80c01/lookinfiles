@@ -148,3 +148,47 @@ pub unsafe extern "C" fn ssh_process_free(p: *mut SshProcess) {
         glib::g_object_unref(p.channel);
     }
 }
+
+/// An SshProcess owned from Rust: freed (stopped first when still running)
+/// when dropped
+pub struct Process(*mut SshProcess);
+
+impl Process {
+    /// # Safety
+    /// `p` NULL or from ssh_process_new_*(), owned by the result.
+    pub unsafe fn from_raw(p: *mut SshProcess) -> Option<Process> {
+        (!p.is_null()).then_some(Process(p))
+    }
+
+    /// Its standard input
+    pub fn stdin(&self) -> gtk4::gio::OutputStream {
+        // SAFETY: a live process; the stream is its own, taken with a ref
+        unsafe { gtk4::glib::translate::from_glib_none(ssh_process_get_stdin(self.0).cast::<gtk4::gio::ffi::GOutputStream>()) }
+    }
+
+    /// Its standard output
+    pub fn stdout(&self) -> gtk4::gio::InputStream {
+        // SAFETY: a live process; the stream is its own, taken with a ref
+        unsafe { gtk4::glib::translate::from_glib_none(ssh_process_get_stdout(self.0).cast::<gtk4::gio::ffi::GInputStream>()) }
+    }
+
+    /// Stop it
+    pub fn force_exit(&mut self) {
+        // SAFETY: a live process
+        unsafe { ssh_process_force_exit(self.0) }
+    }
+
+    /// Wait for its end (a worker thread for a channel): its exit status,
+    /// -1 when unknown
+    pub fn wait(&mut self) -> c_int {
+        // SAFETY: a live process
+        unsafe { ssh_process_wait(self.0) }
+    }
+}
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        // SAFETY: owned, not used afterwards
+        unsafe { ssh_process_free(self.0) }
+    }
+}

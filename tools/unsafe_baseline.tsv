@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	13096	20130	3557	0	0	160
+# total	13098	20104	3557	0	0	160
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	1	2	0	0	0	0
@@ -74,7 +74,7 @@ rust/lookin/src/core/ssh_link.rs	51	161	22	0	0	0
 rust/lookin/src/core/ssh_link_auth.rs	21	100	4	0	0	0
 rust/lookin/src/core/ssh_link_exec.rs	13	102	6	0	0	0
 rust/lookin/src/core/ssh_link_open.rs	13	43	10	0	0	0
-rust/lookin/src/core/ssh_process.rs	9	36	7	0	0	0
+rust/lookin/src/core/ssh_process.rs	15	38	7	0	0	0
 rust/lookin/src/core/ssh_relay.rs	28	94	13	0	0	0
 rust/lookin/src/core/ssh_relay_conn.rs	34	157	13	0	0	0
 rust/lookin/src/core/ssh_relay_helper.rs	17	72	3	0	0	0
@@ -85,7 +85,7 @@ rust/lookin/src/core/ssh_watch.rs	9	10	7	0	0	0
 rust/lookin/src/core/ssh_watch_windows.rs	12	8	3	0	0	0
 rust/lookin/src/core/sysstat_host_windows.rs	19	72	0	0	0	2
 rust/lookin/src/core/text_encoding.rs	4	2	0	0	0	0
-rust/lookin/src/core/vfs.rs	62	198	32	0	0	0
+rust/lookin/src/core/vfs.rs	63	198	32	0	0	0
 rust/lookin/src/core/vfs_cache.rs	3	3	0	0	0	0
 rust/lookin/src/core/vfs_watch.rs	1	0	0	0	0	0
 rust/lookin/src/core/wsl_distros.rs	7	16	5	0	0	0
@@ -234,7 +234,7 @@ rust/lookin/src/preview/web_address.rs	1	1	1	0	0	0
 rust/lookin/src/preview/web_engine.rs	39	63	36	0	0	0
 rust/lookin/src/preview/web_keys.rs	0	0	1	0	0	0
 rust/lookin/src/search/deep_query.rs	3	7	0	0	0	0
-rust/lookin/src/search/deep_search.rs	6	30	0	0	0	0
+rust/lookin/src/search/deep_search.rs	1	2	0	0	0	0
 rust/lookin/src/search/deep_search_bookmark.rs	3	3	2	0	0	0
 rust/lookin/src/search/deep_search_date.rs	2	0	0	0	0	0
 rust/lookin/src/search/deep_search_list.rs	3	4	0	0	0	0
