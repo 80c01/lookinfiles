@@ -64,7 +64,10 @@ fn print_err(text: &[u8]) {
     line.push(b'\n');
     let mut p = &line[..];
     while !p.is_empty() {
+        #[cfg(not(windows))]
+        let w = host::write_stderr(p);
         // SAFETY: p is a live buffer of its length
+        #[cfg(windows)]
         let w = unsafe { libc::write(2, p.as_ptr().cast(), p.len() as _) };
         if w <= 0 {
             break;
@@ -186,7 +189,7 @@ pub(crate) struct HelperIo {
     init_rows: c_int,
     init_cols: c_int,
     #[cfg(not(windows))]
-    stop_pipe: [c_int; 2],
+    stop_pipe: Option<(std::os::fd::OwnedFd, std::os::fd::OwnedFd)>,
     #[cfg(windows)]
     win: win::WinIo,
 }
@@ -281,7 +284,7 @@ unsafe fn helper_run(argc: c_int, argv: *mut *mut c_char) -> c_int {
     }
     let arg = |i: c_int| CStr::from_ptr(*argv.add(i as usize));
     #[cfg(not(windows))]
-    libc::signal(libc::SIGPIPE, libc::SIG_IGN);
+    host::ignore_sigpipe();
     let mut end: *mut c_char = null_mut();
     let port = g_ascii_strtoll(arg(2).as_ptr(), &mut end, 10);
     if end.is_null() || *end != 0 || port <= 0 || port > 65535 {
@@ -375,7 +378,7 @@ unsafe fn helper_run(argc: c_int, argv: *mut *mut c_char) -> c_int {
         init_rows: rows,
         init_cols: cols,
         #[cfg(not(windows))]
-        stop_pipe: [-1, -1],
+        stop_pipe: None,
         #[cfg(windows)]
         win: win::WinIo::default(),
     };
@@ -404,20 +407,35 @@ unsafe fn helper_run(argc: c_int, argv: *mut *mut c_char) -> c_int {
 #[cfg(not(windows))]
 mod host {
     use super::*;
+    use nix::errno::Errno;
+    use nix::poll::{poll, PollFd, PollFlags, PollTimeout};
+    use nix::sys::signal::{SaFlags, SigAction, SigHandler, SigSet, Signal};
+    use nix::sys::termios::{cfmakeraw, tcgetattr, tcsetattr, SetArg, SpecialCharacterIndices};
+    use nix::unistd::{isatty, pipe, read, write};
+    use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
     use std::sync::atomic::AtomicI32;
 
+    /// write(2) to stderr: the bytes written, -1 on an error
+    pub(super) fn write_stderr(buf: &[u8]) -> isize {
+        write(std::io::stderr(), buf).map_or(-1, |n| n as isize)
+    }
+
+    /// SIGPIPE ignored: a closed stdout gives EPIPE instead of a kill
+    pub(super) fn ignore_sigpipe() {
+        // SAFETY: SIG_IGN installs no handler code
+        let _ = unsafe { nix::sys::signal::signal(Signal::SIGPIPE, SigHandler::SigIgn) };
+    }
+
     pub(super) fn write_fd_all(fd: c_int, buf: &[u8]) -> bool {
+        let (out, err) = (std::io::stdout(), std::io::stderr());
+        let fd = if fd == 2 { err.as_fd() } else { out.as_fd() };
         let mut p = buf;
         while !p.is_empty() {
-            // SAFETY: p is a live buffer of its length
-            let w = unsafe { libc::write(fd, p.as_ptr().cast(), p.len()) };
-            if w < 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) {
-                continue;
+            match write(fd, p) {
+                Err(Errno::EINTR) => continue,
+                Ok(w) if w > 0 => p = &p[w..],
+                _ => return false,
             }
-            if w <= 0 {
-                return false;
-            }
-            p = &p[w as usize..];
         }
         true
     }
@@ -427,19 +445,20 @@ mod host {
         String::new()
     }
 
+    nix::ioctl_read_bad!(tiocgwinsz, libc::TIOCGWINSZ, libc::winsize);
+
     /// Whether stdin is a terminal, and its rows and columns (0 unknown)
     pub(super) fn get_winsize() -> (bool, c_int, c_int) {
-        // SAFETY: plain calls on fd 0 with a zeroed winsize
-        unsafe {
-            if libc::isatty(libc::STDIN_FILENO) == 0 {
-                return (false, 0, 0);
-            }
-            let mut ws: libc::winsize = std::mem::zeroed();
-            if libc::ioctl(libc::STDIN_FILENO, libc::TIOCGWINSZ, &mut ws) == 0 {
-                return (true, ws.ws_row as c_int, ws.ws_col as c_int);
-            }
-            (true, 0, 0)
+        let stdin = std::io::stdin();
+        if !isatty(&stdin).unwrap_or(false) {
+            return (false, 0, 0);
         }
+        let mut ws = libc::winsize { ws_row: 0, ws_col: 0, ws_xpixel: 0, ws_ypixel: 0 };
+        // SAFETY: TIOCGWINSZ writes a winsize into ws
+        if unsafe { tiocgwinsz(stdin.as_raw_fd(), &mut ws) }.is_ok() {
+            return (true, ws.ws_row as c_int, ws.ws_col as c_int);
+        }
+        (true, 0, 0)
     }
 
     static WINCH_WRITE_FD: AtomicI32 = AtomicI32::new(-1);
@@ -447,137 +466,130 @@ mod host {
     extern "C" fn on_sigwinch(_sig: c_int) {
         let fd = WINCH_WRITE_FD.load(Ordering::Relaxed);
         if fd >= 0 {
-            let b = 1u8;
-            // SAFETY: write() is async-signal-safe
-            unsafe { libc::write(fd, (&b as *const u8).cast(), 1) };
+            // SAFETY: the pipe stays open while the handler is installed;
+            // write() is async-signal-safe
+            let _ = write(unsafe { BorrowedFd::borrow_raw(fd) }, &[1u8]);
         }
-    }
-
-    fn errno() -> c_int {
-        std::io::Error::last_os_error().raw_os_error().unwrap_or(0)
     }
 
     /// stdin -> 'I' frames ('E' at its end), terminal resizes -> 'W'
     fn stdin_thread(io: &HelperIo) {
         let mut buf = vec![0u8; RELAY_MAX_FRAME];
-        let mut winch: [c_int; 2] = [-1, -1];
-        // SAFETY: plain POSIX calls on fds of this thread; the handler only
-        // writes to the non-blocking pipe
-        unsafe {
-            if io.use_tty && libc::pipe(winch.as_mut_ptr()) == 0 {
-                let fl = libc::fcntl(winch[1], libc::F_GETFL, 0);
-                if fl >= 0 {
-                    libc::fcntl(winch[1], libc::F_SETFL, fl | libc::O_NONBLOCK);
+        let stdin = std::io::stdin();
+        let winch = if io.use_tty { pipe().ok() } else { None };
+        if let Some((_, w)) = &winch {
+            if let Ok(fl) = nix::fcntl::fcntl(w, nix::fcntl::FcntlArg::F_GETFL) {
+                let fl = nix::fcntl::OFlag::from_bits_retain(fl) | nix::fcntl::OFlag::O_NONBLOCK;
+                let _ = nix::fcntl::fcntl(w, nix::fcntl::FcntlArg::F_SETFL(fl));
+            }
+            WINCH_WRITE_FD.store(w.as_raw_fd(), Ordering::Relaxed);
+            let sa = SigAction::new(SigHandler::Handler(on_sigwinch), SaFlags::SA_RESTART, SigSet::empty());
+            // SAFETY: the handler only writes to the non-blocking pipe
+            let _ = unsafe { nix::sys::signal::sigaction(Signal::SIGWINCH, &sa) };
+            // Catch a resize that happened during the handshake before SIGWINCH was installed
+            let (tty, rows, cols) = get_winsize();
+            if tty && rows > 0 && cols > 0 && (rows != io.init_rows || cols != io.init_cols) {
+                io.send_size(rows, cols);
+            }
+        }
+
+        loop {
+            if io.stop.load(Ordering::SeqCst) {
+                break;
+            }
+            // stdin first, then the stop pipe and the resize pipe when open
+            let mut pfds = vec![PollFd::new(stdin.as_fd(), PollFlags::POLLIN)];
+            let stop_at = io.stop_pipe.as_ref().map(|(r, _)| {
+                pfds.push(PollFd::new(r.as_fd(), PollFlags::POLLIN));
+                pfds.len() - 1
+            });
+            let winch_at = winch.as_ref().map(|(r, _)| {
+                pfds.push(PollFd::new(r.as_fd(), PollFlags::POLLIN));
+                pfds.len() - 1
+            });
+            match poll(&mut pfds, PollTimeout::NONE) {
+                Err(Errno::EINTR) => continue,
+                Err(_) => break,
+                Ok(_) => {}
+            }
+            let revents = |i: usize| pfds[i].revents().unwrap_or(PollFlags::empty());
+            if stop_at.is_some_and(|i| !revents(i).is_empty()) {
+                break;
+            }
+            if winch_at.is_some_and(|i| revents(i).contains(PollFlags::POLLIN)) {
+                let mut drain = [0u8; 32];
+                if let Some((r, _)) = &winch {
+                    let _ = read(r, &mut drain);
                 }
-                WINCH_WRITE_FD.store(winch[1], Ordering::Relaxed);
-                let mut sa: libc::sigaction = std::mem::zeroed();
-                sa.sa_sigaction = on_sigwinch as extern "C" fn(c_int) as usize;
-                sa.sa_flags = libc::SA_RESTART;
-                libc::sigaction(libc::SIGWINCH, &sa, null_mut());
-                // Catch a resize that happened during the handshake before SIGWINCH was installed
                 let (tty, rows, cols) = get_winsize();
-                if tty && rows > 0 && cols > 0 && (rows != io.init_rows || cols != io.init_cols) {
-                    io.send_size(rows, cols);
+                if tty && rows > 0 && cols > 0 && !io.send_size(rows, cols) {
+                    break;
                 }
             }
-
-            loop {
-                if io.stop.load(Ordering::SeqCst) {
-                    break;
-                }
-                let mut pfds = [
-                    libc::pollfd { fd: libc::STDIN_FILENO, events: libc::POLLIN, revents: 0 },
-                    libc::pollfd { fd: io.stop_pipe[0], events: libc::POLLIN, revents: 0 },
-                    libc::pollfd { fd: winch[0], events: libc::POLLIN, revents: 0 },
-                ];
-                let nfd = if winch[0] >= 0 { 3 } else { 2 };
-                let pr = libc::poll(pfds.as_mut_ptr(), nfd, -1);
-                if pr < 0 {
-                    if errno() == libc::EINTR {
-                        continue;
-                    }
-                    break;
-                }
-                if pfds[1].revents != 0 {
-                    break;
-                }
-                if nfd == 3 && pfds[2].revents & libc::POLLIN != 0 {
-                    let mut drain = [0u8; 32];
-                    libc::read(winch[0], drain.as_mut_ptr().cast(), drain.len());
-                    let (tty, rows, cols) = get_winsize();
-                    if tty && rows > 0 && cols > 0 && !io.send_size(rows, cols) {
-                        break;
-                    }
-                }
-                if pfds[0].revents & libc::POLLNVAL != 0 {
-                    io.send_frame(b'E', &[]);
-                    break;
-                }
-                if pfds[0].revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0 {
-                    let n = libc::read(libc::STDIN_FILENO, buf.as_mut_ptr().cast(), buf.len());
-                    if n > 0 {
-                        if !io.send_frame(b'I', &buf[..n as usize]) {
+            let ev = revents(0);
+            if ev.contains(PollFlags::POLLNVAL) {
+                io.send_frame(b'E', &[]);
+                break;
+            }
+            if ev.intersects(PollFlags::POLLIN | PollFlags::POLLHUP | PollFlags::POLLERR) {
+                match read(&stdin, &mut buf) {
+                    Ok(n) if n > 0 => {
+                        if !io.send_frame(b'I', &buf[..n]) {
                             break;
                         }
-                    } else if n == 0 || errno() != libc::EINTR {
+                    }
+                    Err(Errno::EINTR) => {}
+                    _ => {
                         io.send_frame(b'E', &[]);
                         break;
                     }
                 }
             }
-
-            if winch[0] >= 0 {
-                libc::signal(libc::SIGWINCH, libc::SIG_DFL);
-                WINCH_WRITE_FD.store(-1, Ordering::Relaxed);
-                libc::close(winch[0]);
-                libc::close(winch[1]);
-            }
         }
+
+        if winch.is_some() {
+            // SAFETY: back to the default action, no handler code
+            let _ = unsafe { nix::sys::signal::signal(Signal::SIGWINCH, SigHandler::SigDfl) };
+            WINCH_WRITE_FD.store(-1, Ordering::Relaxed);
+        }
+        drop(winch); // closes both ends
     }
 
     /// Raw terminal, the stdin thread and the frames of pump, then
     /// everything put back
     pub(super) fn run_io(mut io: HelperIo, pump: impl FnOnce() -> Outcome) -> Outcome {
-        // SAFETY: termios and pipe calls on this process's fds
-        unsafe {
-            let mut saved: libc::termios = std::mem::zeroed();
-            let mut restore = false;
-            if io.use_tty && libc::isatty(libc::STDIN_FILENO) != 0 && libc::tcgetattr(libc::STDIN_FILENO, &mut saved) == 0 {
-                let mut raw = saved;
-                libc::cfmakeraw(&mut raw);
-                raw.c_cc[libc::VMIN] = 1;
-                raw.c_cc[libc::VTIME] = 0;
-                if libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &raw) == 0 {
-                    restore = true;
+        let stdin = std::io::stdin();
+        let mut saved = None;
+        if io.use_tty && isatty(&stdin).unwrap_or(false) {
+            if let Ok(old) = tcgetattr(&stdin) {
+                let mut raw = old.clone();
+                cfmakeraw(&mut raw);
+                raw.control_chars[SpecialCharacterIndices::VMIN as usize] = 1;
+                raw.control_chars[SpecialCharacterIndices::VTIME as usize] = 0;
+                if tcsetattr(&stdin, SetArg::TCSANOW, &raw).is_ok() {
+                    saved = Some(old);
                 }
             }
-            if libc::pipe(io.stop_pipe.as_mut_ptr()) != 0 {
-                io.stop_pipe = [-1, -1];
+        }
+        io.stop_pipe = pipe().ok();
+        let o = std::thread::scope(|scope| {
+            let io = &io;
+            let stdin_th = std::thread::Builder::new().name("relay-stdin".into()).spawn_scoped(scope, move || stdin_thread(io)).ok();
+            let o = pump();
+            // Stop stdin thread cleanly
+            io.stop.store(true, Ordering::SeqCst);
+            if let Some((_, w)) = &io.stop_pipe {
+                let _ = write(w, &[1u8]);
             }
-            let o = std::thread::scope(|scope| {
-                let io = &io;
-                let stdin_th = std::thread::Builder::new().name("relay-stdin".into()).spawn_scoped(scope, move || stdin_thread(io)).ok();
-                let o = pump();
-                // Stop stdin thread cleanly
-                io.stop.store(true, Ordering::SeqCst);
-                if io.stop_pipe[1] >= 0 {
-                    let b = 1u8;
-                    libc::write(io.stop_pipe[1], (&b as *const u8).cast(), 1);
-                }
-                if let Some(th) = stdin_th {
-                    let _ = th.join();
-                }
-                o
-            });
-            for fd in io.stop_pipe {
-                if fd >= 0 {
-                    libc::close(fd);
-                }
-            }
-            if restore {
-                libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &saved);
+            if let Some(th) = stdin_th {
+                let _ = th.join();
             }
             o
+        });
+        io.stop_pipe = None; // closes both ends
+        if let Some(old) = saved {
+            let _ = tcsetattr(&stdin, SetArg::TCSANOW, &old);
         }
+        o
     }
 }
