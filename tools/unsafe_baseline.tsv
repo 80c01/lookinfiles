@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	15494	26430	5099	0	0	245
+# total	15471	26381	5089	0	0	245
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	62	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -52,19 +52,18 @@ rust/lookin/src/code/code_edits.rs	12	36	9	0	0	0
 rust/lookin/src/code/code_goto.rs	7	28	4	0	0	0
 rust/lookin/src/code/code_help.rs	48	132	31	0	0	1
 rust/lookin/src/code/code_highlight.rs	26	71	16	0	0	1
-rust/lookin/src/code/code_index.rs	34	124	12	0	0	0
+rust/lookin/src/code/code_index.rs	34	123	12	0	0	0
 rust/lookin/src/code/code_intel.rs	87	313	57	0	0	1
 rust/lookin/src/code/code_kind_drop.rs	12	28	11	0	0	1
 rust/lookin/src/code/code_lint.rs	3	10	3	0	0	0
 rust/lookin/src/code/code_nav.rs	34	115	20	0	0	3
-rust/lookin/src/code/code_outline.rs	15	50	9	0	0	0
+rust/lookin/src/code/code_outline.rs	15	48	9	0	0	0
 rust/lookin/src/code/code_outline_tree.rs	17	37	13	0	0	0
 rust/lookin/src/code/code_problems.rs	49	133	27	0	0	1
 rust/lookin/src/code/code_refs.rs	52	167	30	0	0	3
 rust/lookin/src/code/code_refs_find.rs	14	60	9	0	0	0
 rust/lookin/src/code/code_rename.rs	17	51	10	0	0	1
-rust/lookin/src/code/code_scan.rs	11	36	8	0	0	0
-rust/lookin/src/code/code_scan_tex.rs	10	9	3	0	0	0
+rust/lookin/src/code/code_scan_tex.rs	9	4	1	0	0	0
 rust/lookin/src/code/code_symbols.rs	29	92	20	0	0	4
 rust/lookin/src/code/code_workspace_symbols.rs	32	120	21	0	0	1
 rust/lookin/src/code/fold_ranges.rs	8	17	7	0	0	0
@@ -267,7 +266,7 @@ rust/lookin/src/preview/preview_show.rs	2	3	2	0	0	0
 rust/lookin/src/preview/preview_source.rs	2	6	0	0	0	0
 rust/lookin/src/preview/preview_state.rs	21	35	19	0	0	0
 rust/lookin/src/preview/preview_summary.rs	42	133	19	0	0	0
-rust/lookin/src/preview/preview_symbols.rs	5	23	5	0	0	0
+rust/lookin/src/preview/preview_symbols.rs	5	22	5	0	0	0
 rust/lookin/src/preview/preview_sync.rs	32	83	16	0	0	3
 rust/lookin/src/preview/preview_tagbar.rs	38	70	24	0	0	1
 rust/lookin/src/preview/ps_convert.rs	5	61	4	0	0	0
@@ -419,8 +418,7 @@ rust/lookin/tests/unit/code/code_outline_tree.rs	15	10	0	0	0	0
 rust/lookin/tests/unit/code/code_problems.rs	12	18	3	0	0	1
 rust/lookin/tests/unit/code/code_refs.rs	28	39	6	0	0	1
 rust/lookin/tests/unit/code/code_rename.rs	14	11	2	0	0	0
-rust/lookin/tests/unit/code/code_scan.rs	9	4	0	0	0	0
-rust/lookin/tests/unit/code/code_scan_tex.rs	5	1	0	0	0	0
+rust/lookin/tests/unit/code/code_scan_tex.rs	3	1	0	0	0	0
 rust/lookin/tests/unit/code/code_symbols.rs	17	16	1	0	0	0
 rust/lookin/tests/unit/code/code_tags.rs	2	8	0	0	0	0
 rust/lookin/tests/unit/code/code_workspace_symbols.rs	16	14	0	0	0	0

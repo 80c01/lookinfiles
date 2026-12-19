@@ -8,7 +8,7 @@
 use crate::code::code_outline_tree::{code_outline_entries_new, code_outline_entry_new, code_outline_sort,
                                      CodeOutlineEntry};
 use crate::code::code_scan::{code_scan_supported, code_scan_text};
-use crate::code::code_symbol::{code_lang_detect, CodeSymbol};
+use crate::code::code_symbol::code_lang_detect;
 use crate::core::app_types::AppData;
 use crate::preview::preview_tagbar::preview_tagbar_set_outline;
 use gtk4::gio::ffi as gio;
@@ -44,18 +44,14 @@ unsafe extern "C" fn scan_thread(task: *mut gio::GTask, _source: *mut gobject::G
     if gio::g_task_return_error_if_cancelled(task) != 0 {
         return;
     }
-    let syms = code_scan_text(sd.text, libc::strlen(sd.text), sd.lang, std::ptr::null());
+    let syms = code_scan_text(std::ffi::CStr::from_ptr(sd.text).to_bytes(), sd.lang, None);
     let entries = code_outline_entries_new();
-    let mut i = 0;
-    while i < (*syms).len && gio::g_cancellable_is_cancelled(cancellable) == 0 {
-        let s = *(*syms).pdata.add(i as usize) as *const CodeSymbol;
-        let e = code_outline_entry_new((*s).name.as_ptr(), (*s).signature.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()), std::ptr::null(), (*s).kind,
-                                       (*s).line + sd.first_line, (*s).column) as *mut CodeOutlineEntry;
-        (*e).declaration = (*s).declaration as crate::glib::Gboolean;
+    for s in syms.iter().take_while(|_| gio::g_cancellable_is_cancelled(cancellable) == 0) {
+        let e = code_outline_entry_new(s.name.as_ptr(), s.signature.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()), std::ptr::null(), s.kind,
+                                       s.line + sd.first_line, s.column) as *mut CodeOutlineEntry;
+        (*e).declaration = s.declaration as crate::glib::Gboolean;
         glib::g_ptr_array_add(entries.cast(), e.cast());
-        i += 1;
     }
-    glib::g_ptr_array_unref(syms.cast());
     code_outline_sort(entries);
     gio::g_task_return_pointer(task, entries.cast(), Some(entries_unref));
 }
@@ -84,7 +80,7 @@ pub unsafe extern "C" fn preview_symbols_start(app: *mut AppData, name: *const c
         return;
     }
     let lang = code_lang_detect(crate::glib::cstr(name).unwrap_or_default(), crate::glib::cstr(text));
-    if code_scan_supported(lang) == 0 {
+    if !code_scan_supported(lang) {
         return;
     }
     let owner: *mut gio::GCancellable = (*app).preview_cancellable.cast();

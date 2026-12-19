@@ -10,7 +10,7 @@ use crate::code::code_outline_tree::{code_outline_entries_new, code_outline_entr
                                      code_outline_sort, CodeOutlineEntry};
 use crate::code::code_scan::code_scan_text;
 use crate::code::code_scan_tex::code_outline_tex;
-use crate::code::code_symbol::{code_lang_from_name, CodeSymbol};
+use crate::code::code_symbol::code_lang_from_name;
 use crate::code::lsp_protocol::LspSymbol;
 use crate::core::app_types::{AppData, EditorTab};
 use crate::core::file_types::is_markdown_file;
@@ -139,14 +139,11 @@ unsafe extern "C" fn scan_thread(task: *mut gio::GTask, _source: *mut gobject::G
         code_outline_tex(r.text, len).cast()
     } else {
         let entries: *mut gffi::GPtrArray = code_outline_entries_new().cast();
-        let syms: *mut gffi::GPtrArray = code_scan_text(r.text, len, r.lang, null()).cast();
-        for i in 0..(*syms).len as usize {
-            let s = &*(*(*syms).pdata.add(i) as *const CodeSymbol);
+        for s in code_scan_text(std::slice::from_raw_parts(r.text.cast(), len), r.lang, None) {
             let e: *mut CodeOutlineEntry = code_outline_entry_new(s.name.as_ptr(), s.signature.as_ref().map_or(null(), |c| c.as_ptr()), null(), s.kind, s.line, s.column);
             (*e).declaration = s.declaration as Gboolean;
             gffi::g_ptr_array_add(entries, e.cast());
         }
-        gffi::g_ptr_array_unref(syms);
         entries
     };
     code_outline_sort(entries.cast());

@@ -383,10 +383,7 @@ unsafe extern "C" fn on_found(_app: *mut AppData, tab: *mut EditorTab, m: *const
             Some(s) => s.as_bytes().to_vec(),
             None => clean_declaration(sym.text.as_bytes()),
         };
-        let sig_c = cstring(sig.clone());
-        let (mut s, mut e) = (-1, -1);
-        code_scan_parameter_range(sig_c.as_ptr(), h.argument, &mut s, &mut e);
-        let range = if s >= 0 { Some((s as usize, e as usize)) } else { None };
+        let range = code_scan_parameter_range(&sig, h.argument).map(|(s, e)| (s as usize, e as usize));
         if (*tab).mode == EDITOR_MODE_EMACS || (*tab).mode == EDITOR_MODE_ORGMODE {
             let line = match range {
                 Some((s, e)) => bracketed(&sig, s, e),
@@ -602,9 +599,10 @@ unsafe fn request_signature(hp: *mut CodeHelp, explicit: bool) {
     }
     let line = gtk::gtk_text_iter_get_slice(&s, &e);
     let index = gtk::gtk_text_iter_get_line_index(&it);
-    let (mut ns, mut ne, mut arg) = (0, 0, 0);
     let lang = code_lang_from_name(crate::glib::cstr((*tab).path).unwrap_or_default());
-    if code_scan_call_at(line, -1, index, lang, &mut ns, &mut ne, &mut arg) == FALSE {
+    let call = code_scan_call_at(crate::glib::cstr(line).unwrap_or_default(), index, lang);
+    let (ns, ne, arg) = call.unwrap_or((0, 0, 0));
+    if call.is_none() {
         gffi::g_free(line.cast());
         hide_kind(hp, CardKind::Signature);
         if explicit {

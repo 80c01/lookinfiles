@@ -445,7 +445,7 @@ unsafe extern "C" fn on_outline(app: *mut AppData, tab: *mut EditorTab, entries:
     }
     if (*entries).len == 0 {
         if let Some(message) = message {
-            let scanned = code_nav_is_code(tab) != FALSE && code_scan_supported(code_lang_from_name(crate::glib::cstr((*tab).path).unwrap_or_default())) == FALSE;
+            let scanned = code_nav_is_code(tab) != FALSE && !code_scan_supported(code_lang_from_name(crate::glib::cstr((*tab).path).unwrap_or_default()));
             message(tab,
                     if scanned { tr_static("No symbol scanner for this language") } else { tr_static("No symbols found in this file") });
         }

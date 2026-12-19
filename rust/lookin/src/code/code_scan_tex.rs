@@ -1,7 +1,7 @@
 //! The built-in scanner of LaTeX and BibTeX (code/code_scan_tex.rs)
 
-use crate::glib::{self, cstr, cstring, GPtrArray};
-use std::ffi::{c_char, c_int, c_void};
+use crate::glib::{self, cstring, GPtrArray};
+use std::ffi::{c_char, c_int};
 use crate::code::code_outline_tree::{code_outline_entries_new, code_outline_entry_new, code_outline_heading_new};
 use crate::code::code_symbol::CodeSymbol;
 
@@ -23,7 +23,7 @@ struct Scan<'a> {
     line_start: usize,
     /// Symbols named so only
     only: Option<&'a [u8]>,
-    symbols: *mut GPtrArray,
+    symbols: Option<Vec<CodeSymbol>>,
     outline: *mut GPtrArray,
     /// In a frame that has no title yet
     frame_untitled: bool,
@@ -190,9 +190,9 @@ impl Scan<'_> {
         }
         let le = self.comment_end(place.line_start);
         let column = (start - place.line_start) as c_int;
-        if !self.symbols.is_null() {
+        if let Some(symbols) = self.symbols.as_mut() {
             let line_text = &self.t[place.line_start..le];
-            glib::g_ptr_array_add(self.symbols, glib::box_into_ptr(CodeSymbol::new(&name, kind, false, place.line, column, &line_text)));
+            symbols.push(CodeSymbol::new(name, kind, false, place.line, column, line_text));
         }
         if !self.outline.is_null() {
             let valid = cstring(&glib::make_valid(name));
@@ -422,20 +422,14 @@ unsafe fn text<'a>(text: *const c_char, len: usize) -> &'a [u8] {
     }
 }
 
-unsafe extern "C" fn symbol_free(p: *mut c_void) {
-    glib::box_free::<CodeSymbol>(p);
-}
-
-/// # Safety
-/// `t` is NULL or holds len bytes; `only_name` NULL or a C string.
-pub unsafe extern "C" fn code_scan_tex(t: *const c_char, len: usize, only_name: *const c_char) -> *mut GPtrArray {
-    let out = glib::g_ptr_array_new_with_free_func(Some(symbol_free));
-    if t.is_null() {
-        return out;
-    }
-    let mut s = Scan { t: text(t, len), p: 0, line: 0, line_start: 0, only: cstr(only_name), symbols: out, outline: std::ptr::null_mut(), frame_untitled: false };
-    s.scan();
-    out
+/// The labels, citations, commands and environments defined in a LaTeX or
+/// BibTeX text: all of them, or those named only_name
+pub fn code_scan_tex(t: &[u8], only_name: Option<&[u8]>) -> Vec<CodeSymbol> {
+    let mut s = Scan { t, p: 0, line: 0, line_start: 0, only: only_name.map(glib::until_nul), symbols: Some(Vec::new()),
+                       outline: std::ptr::null_mut(), frame_untitled: false };
+    // SAFETY: no outline array: only the symbols are added
+    unsafe { s.scan() };
+    s.symbols.unwrap_or_default()
 }
 
 /// # Safety
@@ -445,7 +439,7 @@ pub unsafe extern "C" fn code_outline_tex(t: *const c_char, len: usize) -> *mut 
     if t.is_null() {
         return out;
     }
-    let mut s = Scan { t: text(t, len), p: 0, line: 0, line_start: 0, only: None, symbols: std::ptr::null_mut(), outline: out, frame_untitled: false };
+    let mut s = Scan { t: text(t, len), p: 0, line: 0, line_start: 0, only: None, symbols: None, outline: out, frame_untitled: false };
     s.scan();
     out
 }

@@ -1,13 +1,12 @@
 //! code_scan_tex: LaTeX and BibTeX symbols and outlines.
 
 use crate::support::code_types::*;
-use crate::support::{borrowed, cstr, owned, Suite};
+use crate::support::{borrowed, Suite};
 use lookin::code::code_outline_tree::{code_outline_tree, CodeOutlineEntry, CodeOutlineNode};
 use lookin::code::code_scan::{code_scan_doc_comment, code_scan_preferred, code_scan_supported, code_scan_text};
 use lookin::code::code_scan_tex::{code_outline_tex, code_scan_tex};
 use lookin::code::code_symbol::{code_word_at, LANG_C, LANG_LATEX};
 use lookin::glib::{ptr_array_items, GPtrArray};
-use std::ptr::null;
 
 pub const SUITE: Suite = Suite {
     name: "code_scan_tex",
@@ -35,27 +34,21 @@ fn unref(a: *mut GPtrArray) {
 
 /// Symbols as "kind:name@line:column" (1-based line), separated by spaces
 fn symbols(text: &[u8], only: Option<&str>) -> String {
-    let o = only.map(cstr);
-    // SAFETY: text holds text.len() bytes; the array holds CodeSymbol
-    unsafe {
-        let syms = code_scan_tex(text.as_ptr().cast(), text.len(), o.as_ref().map_or(null(), |o| o.as_ptr()));
-        let out: Vec<String> = ptr_array_items::<CodeSymbol>(syms)
-            .iter()
-            .map(|&s| {
-                let s = &*s;
-                let kind = match s.kind {
-                    CODE_SYM_LABEL => "label",
-                    CODE_SYM_REFERENCE => "bib",
-                    CODE_SYM_MACRO => "macro",
-                    CODE_SYM_TYPE => "env",
-                    _ => "other",
-                };
-                format!("{kind}:{}@{}:{}", s.name.to_str().unwrap(), s.line + 1, s.column)
-            })
-            .collect();
-        unref(syms);
-        out.join(" ")
-    }
+    let syms = code_scan_tex(text, only.map(str::as_bytes));
+    let out: Vec<String> = syms
+        .iter()
+        .map(|s| {
+            let kind = match s.kind {
+                CODE_SYM_LABEL => "label",
+                CODE_SYM_REFERENCE => "bib",
+                CODE_SYM_MACRO => "macro",
+                CODE_SYM_TYPE => "env",
+                _ => "other",
+            };
+            format!("{kind}:{}@{}:{}", s.name.to_str().unwrap(), s.line + 1, s.column)
+        })
+        .collect();
+    out.join(" ")
 }
 
 /// Outline entries as "level:name@line" (level 0 for a symbol)
@@ -187,20 +180,16 @@ fn robustness() {
 
 fn through_code_scan() {
     let text = "\\label{sec:x}\n";
-    assert_ne!(code_scan_supported(LANG_LATEX), 0);
-    assert_ne!(code_scan_preferred(LANG_LATEX), 0);
-    assert_eq!(code_scan_preferred(LANG_C), 0);
-    // SAFETY: C strings and lengths; the results handed over
-    unsafe {
-        let syms = code_scan_text(text.as_ptr().cast(), text.len(), LANG_LATEX, c"sec:x".as_ptr());
-        assert_eq!((*syms).len, 1);
-        unref(syms);
-        // \ref{sec:x}: the label is the word under the cursor
-        assert_eq!(code_word_at(b"see \\ref{sec:x-y}.", 11, LANG_LATEX), Some((9, 16)));
-        // The comment above a definition
-        let doc = "% The real numbers\n%% (blackboard bold)\n\\newcommand{\\R}{\\mathbb{R}}\n";
-        let comment = owned(code_scan_doc_comment(doc.as_ptr().cast(), doc.len(), LANG_LATEX, 2)).expect("a comment");
-        assert!(comment.contains("The real numbers"));
-        assert!(!comment.contains('%'));
-    }
+    assert!(code_scan_supported(LANG_LATEX));
+    assert!(code_scan_preferred(LANG_LATEX));
+    assert!(!code_scan_preferred(LANG_C));
+    let syms = code_scan_text(text.as_bytes(), LANG_LATEX, Some(b"sec:x"));
+    assert_eq!(syms.len(), 1);
+    // \ref{sec:x}: the label is the word under the cursor
+    assert_eq!(code_word_at(b"see \\ref{sec:x-y}.", 11, LANG_LATEX), Some((9, 16)));
+    // The comment above a definition
+    let doc = "% The real numbers\n%% (blackboard bold)\n\\newcommand{\\R}{\\mathbb{R}}\n";
+    let comment = String::from_utf8(code_scan_doc_comment(doc.as_bytes(), LANG_LATEX, 2).expect("a comment")).unwrap();
+    assert!(comment.contains("The real numbers"));
+    assert!(!comment.contains('%'));
 }

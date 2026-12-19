@@ -171,7 +171,7 @@ pub unsafe extern "C" fn code_nav_backend_label(tab: *mut EditorTab) -> *const c
     if code_nav_is_code(tab) == FALSE {
         return null();
     }
-    if code_tags_program().is_some() && code_scan_preferred(tab_lang(tab)) == FALSE {
+    if code_tags_program().is_some() && !code_scan_preferred(tab_lang(tab)) {
         c"ctags".as_ptr()
     } else {
         tr_static("built-in index")
@@ -338,7 +338,7 @@ unsafe extern "C" fn lookup_thread(task: *mut gio::GTask, _source: *mut gobject:
     let files = code_index_project_files(lk.root, code_lang_family(lk.lang), cancellable.cast(), &mut files_truncated);
     let q = CodeQuery { name: lk.name, lang: lk.lang, declaration: lk.declaration, origin_path: lk.origin,
                         texts: lk.texts.cast(),
-                        tags: if code_scan_preferred(lk.lang) != FALSE { null_mut() } else { tags_for(lk.nav, lk.root) } };
+                        tags: if code_scan_preferred(lk.lang) { null_mut() } else { tags_for(lk.nav, lk.root) } };
     lk.matches = code_index_find(&q, files, cancellable.cast(), &mut find_truncated).cast();
     lk.truncated = files_truncated != FALSE || find_truncated != FALSE;
     if lk.found.is_some() && (*lk.matches).len > 0 {
@@ -354,14 +354,22 @@ unsafe extern "C" fn lookup_thread(task: *mut gio::GTask, _source: *mut gobject:
         }
         if !text.is_null() {
             let lang = code_lang_from_name(crate::glib::cstr(best.path).unwrap_or_default());
-            lk.doc = code_scan_doc_comment(text, len, if lang != LANG_NONE { lang } else { lk.lang }, (*best.symbol).line);
+            let doc = code_scan_doc_comment(std::slice::from_raw_parts(text.cast(), len), if lang != LANG_NONE { lang } else { lk.lang },
+                                            (*best.symbol).line);
+            lk.doc = doc.map_or(null_mut(), |d| crate::glib::strdup(&d));
         }
         gffi::g_free(owned.cast());
     }
     if lk.at_cursor {
-        lk.local_found = code_scan_local_definition(lk.text, libc::strlen(lk.text), lk.lang, lk.name, lk.line, lk.column,
-                                                    &mut lk.local_line, &mut lk.local_column)
-                         != FALSE;
+        let found = match (crate::glib::cstr(lk.text), crate::glib::cstr(lk.name)) {
+            (Some(text), Some(name)) => code_scan_local_definition(text, lk.lang, name, lk.line, lk.column),
+            _ => None,
+        };
+        lk.local_found = found.is_some();
+        if let Some((l, c)) = found {
+            lk.local_line = l;
+            lk.local_column = c;
+        }
     }
     gffi::g_ptr_array_unref(files.cast());
     gio::g_task_return_boolean(task, TRUE);

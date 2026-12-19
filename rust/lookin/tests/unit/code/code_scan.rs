@@ -2,16 +2,14 @@
 //! the cursor, and the symbol scanners of the built-in code index.
 
 use crate::support::code_types::*;
-use crate::support::{cstr, owned, Suite};
+use crate::support::Suite;
 use lookin::code::code_scan::{
     code_scan_call_at, code_scan_doc_comment, code_scan_local_definition, code_scan_parameter_range, code_scan_text,
 };
 use lookin::code::code_symbol::{
     code_lang_detect, code_lang_family, code_lang_from_name, code_symbol_kind_name, code_text_has_word, code_word_at,
 };
-use lookin::glib::{ptr_array_items, GPtrArray};
 use std::ffi::c_int;
-use std::ptr::null;
 
 pub const SUITE: Suite = Suite {
     name: "code_scan",
@@ -45,21 +43,8 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-fn scan_text(text: &str, lang: c_int, only: Option<&str>) -> *mut GPtrArray {
-    let only = only.map(cstr);
-    // SAFETY: text is len bytes; only a C string or NULL
-    unsafe { code_scan_text(text.as_ptr().cast(), text.len(), lang, only.as_ref().map_or(null(), |o| o.as_ptr())) }
-}
-
-fn symbols(syms: *mut GPtrArray) -> &'static [*mut CodeSymbol] {
-    // SAFETY: an array of CodeSymbol (the layout of code_symbol.rs), alive
-    // while the caller uses it
-    unsafe { ptr_array_items::<CodeSymbol>(syms) }
-}
-
-fn unref(a: *mut GPtrArray) {
-    // SAFETY: an array owned by the caller
-    unsafe { glib::ffi::g_ptr_array_unref(a.cast()) };
+fn scan_text(text: &str, lang: c_int, only: Option<&str>) -> Vec<CodeSymbol> {
+    code_scan_text(text.as_bytes(), lang, only.map(str::as_bytes))
 }
 
 /// Symbols as "kind:name@line" (1-based line, "!" for a declaration),
@@ -67,12 +52,10 @@ fn unref(a: *mut GPtrArray) {
 fn scan(text: &str, lang: c_int, only: Option<&str>) -> String {
     let syms = scan_text(text, lang, only);
     let mut s = String::new();
-    for &sym in symbols(syms) {
+    for sym in &syms {
         if !s.is_empty() {
             s.push(' ');
         }
-        // SAFETY: a CodeSymbol of the array
-        let sym = unsafe { &*sym };
         s.push_str(&format!(
             "{}:{}@{}{}",
             code_symbol_kind_name(sym.kind).to_str().unwrap(),
@@ -81,7 +64,6 @@ fn scan(text: &str, lang: c_int, only: Option<&str>) -> String {
             if sym.declaration { "!" } else { "" }
         ));
     }
-    unref(syms);
     s
 }
 
@@ -261,22 +243,15 @@ fn only_name() {
 fn symbol_text() {
     let src = "\tstatic   int add(int a);\r\n";
     let syms = scan_text(src, CODE_LANG_C, None);
-    assert_eq!(symbols(syms).len(), 1);
-    let sym = symbols(syms)[0];
-    // SAFETY: a CodeSymbol of the array
-    let sym = unsafe { &*sym };
+    assert_eq!(syms.len(), 1);
+    let sym = &syms[0];
     assert_eq!(sym.text.to_str(), Ok("static   int add(int a);"));
     assert_eq!(sym.column, 14);
-    unref(syms);
 }
 
 /// code_scan_local_definition(): Some((line, column)) when found
 fn local(src: &str, lang: c_int, name: &str, line: c_int, column: c_int) -> Option<(c_int, c_int)> {
-    let n = cstr(name);
-    let (mut l, mut c) = (-1, -1);
-    // SAFETY: src is len bytes; a C string; two ints
-    (unsafe { code_scan_local_definition(src.as_ptr().cast(), src.len(), lang, n.as_ptr(), line, column, &mut l, &mut c) } != 0)
-        .then_some((l, c))
+    code_scan_local_definition(src.as_bytes(), lang, name.as_bytes(), line, column)
 }
 
 fn local_definition() {
@@ -308,15 +283,14 @@ fn robustness() {
     ];
     for b in bad {
         for l in CODE_LANG_C..=CODE_LANG_MAKE {
-            unref(scan_text(b, l, None));
+            scan_text(b, l, None);
         }
     }
     assert_eq!(scan("}}}} int x;", CODE_LANG_C, None), "variable:x@1");
 }
 
 fn doc(text: &str, lang: c_int, line: c_int) -> Option<String> {
-    // SAFETY: text is len bytes; the result g_malloc'd or NULL
-    unsafe { owned(code_scan_doc_comment(text.as_ptr().cast(), text.len(), lang, line)) }
+    code_scan_doc_comment(text.as_bytes(), lang, line).map(|d| String::from_utf8(d).unwrap())
 }
 
 fn doc_comment() {
@@ -342,10 +316,7 @@ fn doc_comment() {
 
 /// code_scan_call_at(line, -1, index, C): Some((start, end, argument))
 fn call(line: &str, index: c_int) -> Option<(c_int, c_int, c_int)> {
-    let l = cstr(line);
-    let (mut s, mut e, mut arg) = (0, 0, -1);
-    // SAFETY: a C string, three ints
-    (unsafe { code_scan_call_at(l.as_ptr(), -1, index, CODE_LANG_C, &mut s, &mut e, &mut arg) } != 0).then_some((s, e, arg))
+    code_scan_call_at(line.as_bytes(), index, CODE_LANG_C)
 }
 
 fn call_at() {
@@ -366,10 +337,7 @@ fn call_at() {
 
 /// code_scan_parameter_range(): Some((start, end))
 fn param(sig: &str, arg: c_int) -> Option<(c_int, c_int)> {
-    let s_ = cstr(sig);
-    let (mut s, mut e) = (0, 0);
-    // SAFETY: a C string, two ints
-    (unsafe { code_scan_parameter_range(s_.as_ptr(), arg, &mut s, &mut e) } != 0).then_some((s, e))
+    code_scan_parameter_range(sig.as_bytes(), arg)
 }
 
 fn parameter_range() {

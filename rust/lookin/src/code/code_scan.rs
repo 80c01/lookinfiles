@@ -1,18 +1,12 @@
 //! Symbol scanners of the built-in code index (code/code_scan.rs)
+#![forbid(unsafe_code)]
 
-use crate::glib::{self, GPtrArray, Gboolean};
-use std::ffi::{c_char, c_int, c_void};
-use std::ptr::null_mut;
-use std::sync::OnceLock;
 use crate::code::code_scan_c::code_scan_c;
 use crate::code::code_symbol::{code_is_word_char, code_text_has_word, CodeSymbol};
-
-extern "C" {
-    fn g_regex_new(pattern: *const c_char, compile: c_int, matching: c_int, error: *mut *mut c_void) -> *mut c_void;
-    fn g_regex_match_full(regex: *const c_void, string: *const c_char, len: isize, start: c_int, options: c_int, info: *mut *mut c_void, error: *mut *mut c_void) -> Gboolean;
-    fn g_match_info_fetch_named_pos(info: *const c_void, name: *const c_char, start: *mut c_int, end: *mut c_int) -> Gboolean;
-    fn g_match_info_free(info: *mut c_void);
-}
+use crate::glib;
+use gtk4::glib::{Regex, RegexCompileFlags, RegexMatchFlags};
+use std::cell::RefCell;
+use std::ffi::c_int;
 
 // CodeLang
 const LANG_NONE: c_int = 0;
@@ -67,9 +61,6 @@ const BLOCK_GO_STRUCT: u8 = 4;
 const BLOCK_GO_INTERFACE: u8 = 5;
 const BLOCK_RUST_STRUCT: u8 = 6;
 const BLOCK_RUST_ENUM: u8 = 7;
-
-/// GRegexCompileFlags G_REGEX_OPTIMIZE
-const REGEX_OPTIMIZE: c_int = gtk4::glib::ffi::G_REGEX_OPTIMIZE as c_int;
 
 struct Rule {
     lang: c_int,
@@ -135,38 +126,35 @@ static RULES: [Rule; 46] = [
     Rule { lang: LANG_MAKE, block: BLOCK_NONE, pattern: r#"^(?P<n>[^\s:=#$%.][^:=#]*?)\s*(?::(?![=:])|::(?!=))"#, top: SYM_TARGET, indented: SYM_TARGET, flags: RULE_TARGETS, opens: BLOCK_NONE },
 ];
 
-/// The compiled rules (GRegex matches from any thread)
-struct Compiled(Vec<*mut c_void>);
-// SAFETY: a GRegex is immutable and thread-safe once compiled
-unsafe impl Send for Compiled {}
-// SAFETY: as above
-unsafe impl Sync for Compiled {}
+thread_local! {
+    /// The compiled rules, None for a pattern that does not compile (a
+    /// glib::Regex is not Send: compiled once in each thread that scans)
+    static COMPILED: RefCell<Option<Vec<Option<Regex>>>> = const { RefCell::new(None) };
+}
 
-fn compiled() -> &'static [*mut c_void] {
-    static RE: OnceLock<Compiled> = OnceLock::new();
-    &RE.get_or_init(|| {
-        Compiled(
-            RULES
-                .iter()
-                .map(|r| {
-                    let p = glib::cstring(r.pattern.as_bytes());
-                    // SAFETY: a C string; NULL when the pattern does not compile
-                    unsafe { g_regex_new(p.as_ptr(), REGEX_OPTIMIZE, 0, null_mut()) }
-                })
-                .collect(),
-        )
+/// f with the compiled rules
+fn with_compiled<R>(f: impl FnOnce(&[Option<Regex>]) -> R) -> R {
+    COMPILED.with(|c| {
+        let mut c = c.borrow_mut();
+        let rules = c.get_or_insert_with(|| {
+            RULES.iter().map(|r| Regex::new(r.pattern, RegexCompileFlags::OPTIMIZE, RegexMatchFlags::empty()).ok().flatten()).collect()
+        });
+        f(rules)
     })
-    .0
 }
 
 /// line with each byte of its invalid UTF-8 sequences replaced by 0x1A (the
 /// byte offsets stay): GRegex does not check its subject, and PCRE2 reads
-/// past the end of an invalid one (the C crashed or took bytes after the line)
+/// past the end of an invalid one (the C crashed or took bytes after the line).
+/// A NUL is replaced too (a GStr has none): no pattern takes one.
 fn valid_bytes(line: &[u8]) -> std::borrow::Cow<'_, [u8]> {
-    if std::str::from_utf8(line).is_ok() {
+    if std::str::from_utf8(line).is_ok() && !line.contains(&0) {
         return std::borrow::Cow::Borrowed(line);
     }
     let mut out = line.to_vec();
+    for b in out.iter_mut().filter(|b| **b == 0) {
+        *b = 0x1A;
+    }
     let mut i = 0;
     while let Err(e) = std::str::from_utf8(&line[i..]) {
         i += e.valid_up_to();
@@ -179,37 +167,30 @@ fn valid_bytes(line: &[u8]) -> std::borrow::Cow<'_, [u8]> {
 
 /// Start and end of the group n when re matches line (-1 when the group
 /// took no part)
-fn match_name(re: *mut c_void, line: &[u8]) -> Option<(c_int, c_int)> {
+fn match_name(re: &Regex, line: &[u8]) -> Option<(c_int, c_int)> {
     let line = valid_bytes(line);
-    let mut mi = null_mut();
-    let (mut s, mut e) = (-1, -1);
-    // SAFETY: a compiled regex, line.len() bytes at its pointer
-    unsafe {
-        let ok = g_regex_match_full(re, line.as_ptr().cast(), line.len() as isize, 0, 0, &mut mi, null_mut()) != 0;
-        if ok {
-            g_match_info_fetch_named_pos(mi, c"n".as_ptr(), &mut s, &mut e);
-        }
-        g_match_info_free(mi);
-        ok.then_some((s, e))
-    }
+    let Ok(text) = std::str::from_utf8(&line) else { return None };
+    let subject = gtk4::glib::GString::from(text);
+    let info = re.match_full(subject.as_gstr(), 0, RegexMatchFlags::empty()).ok()?;
+    info.matches().then(|| info.fetch_named_pos("n").unwrap_or((-1, -1)))
 }
 
 fn is_word_char(lang: c_int, c: u8) -> bool {
     code_is_word_char(lang, c as u32)
 }
 
-pub extern "C" fn code_scan_supported(lang: c_int) -> Gboolean {
+pub fn code_scan_supported(lang: c_int) -> bool {
     // An enum without negative values: unsigned in C
-    ((lang != LANG_NONE && lang as u32 <= LANG_OBJC as u32) || lang == LANG_LATEX) as Gboolean
+    (lang != LANG_NONE && lang as u32 <= LANG_OBJC as u32) || lang == LANG_LATEX
 }
 
-pub extern "C" fn code_scan_preferred(lang: c_int) -> Gboolean {
-    (lang == LANG_LATEX) as Gboolean
+pub fn code_scan_preferred(lang: c_int) -> bool {
+    lang == LANG_LATEX
 }
 
 struct Sink<'a> {
     only: Option<&'a [u8]>,
-    out: *mut GPtrArray,
+    out: RefCell<Vec<CodeSymbol>>,
 }
 
 /// Control keywords that look like a call followed by a block: if (x) {
@@ -228,11 +209,7 @@ fn add(sink: &Sink, line: &[u8], line_no: c_int, s: usize, e: usize, kind: c_int
     if sink.only.is_some_and(|o| o != &line[s..e]) {
         return;
     }
-    // SAFETY: pointers into line with their lengths
-    unsafe {
-        let sym = CodeSymbol::new(&line[s..e], kind, decl, line_no, s as c_int, line);
-        glib::g_ptr_array_add(sink.out, glib::box_into_ptr(sym));
-    }
+    sink.out.borrow_mut().push(CodeSymbol::new(&line[s..e], kind, decl, line_no, s as c_int, line));
 }
 
 /// Makefile targets "a b: deps": each name, special and pattern targets excluded
@@ -273,7 +250,10 @@ fn count_token(line: &[u8], tok: &[u8]) -> usize {
 }
 
 fn scan_lines(text: &[u8], lang: c_int, sink: &Sink) {
-    let compiled = compiled();
+    with_compiled(|compiled| scan_lines_with(text, lang, sink, compiled));
+}
+
+fn scan_lines_with(text: &[u8], lang: c_int, sink: &Sink, compiled: &[Option<Regex>]) {
     let mut in_comment = false; // block comment, Python docstring, Ruby =begin
     let mut doc_quote: &[u8] = b""; // Python: the quotes that opened the docstring
     let mut block = BLOCK_NONE;
@@ -371,10 +351,10 @@ fn scan_lines(text: &[u8], lang: c_int, sink: &Sink) {
             }
         }
 
-        for (rule, &re) in RULES.iter().zip(compiled) {
-            if rule.lang != lang || rule.block != block || re.is_null() {
+        for (rule, re) in RULES.iter().zip(compiled) {
+            let Some(re) = re.as_ref().filter(|_| rule.lang == lang && rule.block == block) else {
                 continue;
-            }
+            };
             if rule.flags & RULE_TOP_ONLY != 0 && ind > 0 {
                 continue;
             }
@@ -418,36 +398,25 @@ fn scan_lines(text: &[u8], lang: c_int, sink: &Sink) {
     }
 }
 
-unsafe extern "C" fn symbol_free(p: *mut c_void) {
-    glib::box_free::<CodeSymbol>(p);
-}
-
-/// # Safety
-/// `text` holds len bytes (or is NULL), `only_name` is NULL or a C string.
-pub unsafe extern "C" fn code_scan_text(text: *const c_char, len: usize, lang: c_int, only_name: *const c_char) -> *mut GPtrArray {
-    let out = glib::g_ptr_array_new_with_free_func(Some(symbol_free));
-    if text.is_null() || code_scan_supported(lang) == 0 {
+/// The symbols of text: all of them, or those named only_name
+pub fn code_scan_text(text: &[u8], lang: c_int, only_name: Option<&[u8]>) -> Vec<CodeSymbol> {
+    let mut out = Vec::new();
+    if !code_scan_supported(lang) {
         return out;
     }
-    if !only_name.is_null() && !code_text_has_word(std::slice::from_raw_parts(text.cast(), len), glib::cstr(only_name).unwrap_or_default(), lang) {
+    // The name as the C read it: up to a NUL
+    let only_name = only_name.map(glib::until_nul);
+    if only_name.is_some_and(|only| !code_text_has_word(text, only, lang)) {
         return out;
     }
     match lang {
-        LANG_C | LANG_CPP | LANG_JAVA | LANG_CSHARP | LANG_OBJC => {
-            let mut found = Vec::new();
-            let lang = if lang == LANG_OBJC { LANG_C } else { lang };
-            code_scan_c(std::slice::from_raw_parts(text.cast(), len), lang, glib::cstr(only_name), &mut found);
-            for sym in found {
-                glib::g_ptr_array_add(out, glib::box_into_ptr(sym));
-            }
-        }
-        LANG_LATEX => {
-            glib::g_ptr_array_unref(out);
-            return crate::code::code_scan_tex::code_scan_tex(text, len, only_name);
-        }
+        LANG_C | LANG_CPP | LANG_JAVA | LANG_CSHARP => code_scan_c(text, lang, only_name, &mut out),
+        LANG_OBJC => code_scan_c(text, LANG_C, only_name, &mut out),
+        LANG_LATEX => return crate::code::code_scan_tex::code_scan_tex(text, only_name),
         _ => {
-            let sink = Sink { only: glib::cstr(only_name), out };
-            scan_lines(std::slice::from_raw_parts(text.cast(), len), lang, &sink);
+            let sink = Sink { only: only_name, out: RefCell::new(out) };
+            scan_lines(text, lang, &sink);
+            return sink.out.into_inner();
         }
     }
     out
@@ -500,17 +469,15 @@ fn first_occurrence(lines: &[&[u8]], first: i64, last: i64, lang: c_int, name: &
     None
 }
 
-/// # Safety
-/// `text` holds len bytes (or is NULL), `name` is NULL or a C string, `line`
-/// and `column` can be written.
-pub unsafe extern "C" fn code_scan_local_definition(text: *const c_char, len: usize, lang: c_int, name: *const c_char, cursor_line: c_int, cursor_column: c_int, line: *mut c_int, column: *mut c_int) -> Gboolean {
-    let Some(name) = glib::cstr(name) else {
-        return 0;
-    };
-    if text.is_null() || name.is_empty() {
-        return 0;
+/// The first occurrence of name in the scope around the cursor, else in
+/// the file: (line, column)
+pub fn code_scan_local_definition(text: &[u8], lang: c_int, name: &[u8], cursor_line: c_int, cursor_column: c_int)
+                                  -> Option<(c_int, c_int)> {
+    let name = glib::until_nul(name);
+    if name.is_empty() {
+        return None;
     }
-    let lines = split_lines(std::slice::from_raw_parts(text.cast(), len), false);
+    let lines = split_lines(text, false);
     let cursor_line = (cursor_line as i64).min(lines.len() as i64 - 1);
     // Scope start: the nearest line at or above the cursor that starts at
     // column 0 with code (not a brace, comment or preprocessor line; the C
@@ -526,16 +493,8 @@ pub unsafe extern "C" fn code_scan_local_definition(text: *const c_char, len: us
         l -= 1;
     }
     let cursor_column = cursor_column as i64;
-    let found = first_occurrence(&lines, scope, cursor_line, lang, name, cursor_line, cursor_column)
-        .or_else(|| first_occurrence(&lines, 0, lines.len() as i64 - 1, lang, name, cursor_line, cursor_column));
-    match found {
-        Some((l, c)) => {
-            *line = l;
-            *column = c;
-            1
-        }
-        None => 0,
-    }
+    first_occurrence(&lines, scope, cursor_line, lang, name, cursor_line, cursor_column)
+        .or_else(|| first_occurrence(&lines, 0, lines.len() as i64 - 1, lang, name, cursor_line, cursor_column))
 }
 
 // --- Help: documentation comments, calls, parameters ---
@@ -661,13 +620,13 @@ fn doc_comment(text: &[u8], lang: c_int, line: usize) -> Option<Vec<u8>> {
     Some(parts[start..end].join(&b'\n'))
 }
 
-/// # Safety
-/// `text` holds len bytes, or is NULL.
-pub unsafe extern "C" fn code_scan_doc_comment(text: *const c_char, len: usize, lang: c_int, line: c_int) -> *mut c_char {
-    if text.is_null() || line < 0 {
-        return null_mut();
+/// The comment block just above (or at) a line, its markers removed
+pub fn code_scan_doc_comment(text: &[u8], lang: c_int, line: c_int) -> Option<Vec<u8>> {
+    if line < 0 {
+        return None;
     }
-    doc_comment(std::slice::from_raw_parts(text.cast(), len), lang, line as usize).map_or(null_mut(), |d| glib::strdup(&d))
+    // A string of the C: up to a NUL
+    doc_comment(text, lang, line as usize).map(|d| glib::until_nul(&d).to_vec())
 }
 
 /// The innermost call around index: (name start, name end, argument)
@@ -719,25 +678,11 @@ fn call_at(line: &[u8], index: usize, lang: c_int) -> Option<(usize, usize, c_in
     (s < e && !line[s].is_ascii_digit()).then_some((s, e, argument))
 }
 
-/// # Safety
-/// `line` is NULL or holds len bytes (a C string when len < 0); the out
-/// pointers can be written.
-pub unsafe extern "C" fn code_scan_call_at(line: *const c_char, len: isize, index: c_int, lang: c_int, name_start: *mut c_int, name_end: *mut c_int, argument: *mut c_int) -> Gboolean {
-    if line.is_null() {
-        return 0;
-    }
-    let len = if len < 0 { std::ffi::CStr::from_ptr(line).to_bytes().len() } else { len as usize };
-    let line = std::slice::from_raw_parts(line.cast::<u8>(), len);
-    let index = (index as i64).clamp(0, len as i64) as usize;
-    match call_at(line, index, lang) {
-        Some((s, e, a)) => {
-            *name_start = s as c_int;
-            *name_end = e as c_int;
-            *argument = a;
-            1
-        }
-        None => 0,
-    }
+/// The innermost call around index in line: (name start, name end,
+/// argument)
+pub fn code_scan_call_at(line: &[u8], index: c_int, lang: c_int) -> Option<(c_int, c_int, c_int)> {
+    let index = (index as i64).clamp(0, line.len() as i64) as usize;
+    call_at(line, index, lang).map(|(s, e, a)| (s as c_int, e as c_int, a))
 }
 
 fn parameter_range(sig: &[u8], arg: c_int) -> Option<(usize, usize)> {
@@ -775,23 +720,12 @@ fn parameter_range(sig: &[u8], arg: c_int) -> Option<(usize, usize)> {
     None
 }
 
-/// # Safety
-/// `signature` is NULL or a C string; the out pointers can be written.
-pub unsafe extern "C" fn code_scan_parameter_range(signature: *const c_char, arg: c_int, start: *mut c_int, end: *mut c_int) -> Gboolean {
-    let Some(sig) = glib::cstr(signature) else {
-        return 0;
-    };
+/// The byte range of parameter arg in a signature
+pub fn code_scan_parameter_range(signature: &[u8], arg: c_int) -> Option<(c_int, c_int)> {
     if arg < 0 {
-        return 0;
+        return None;
     }
-    match parameter_range(sig, arg) {
-        Some((a, b)) => {
-            *start = a as c_int;
-            *end = b as c_int;
-            1
-        }
-        None => 0,
-    }
+    parameter_range(glib::until_nul(signature), arg).map(|(a, b)| (a as c_int, b as c_int))
 }
 
 #[cfg(test)]
@@ -801,7 +735,7 @@ mod tests {
     #[test]
     fn invalid_utf8() {
         assert_eq!(&*valid_bytes(b"def \xff"), b"def \x1a");
-        assert_eq!(&*valid_bytes(b"a\xe2\x82b\xc3\xa9\0"), b"a\x1a\x1ab\xc3\xa9\0");
+        assert_eq!(&*valid_bytes(b"a\xe2\x82b\xc3\xa9\0"), b"a\x1a\x1ab\xc3\xa9\x1a");
         assert_eq!(&*valid_bytes(b"x\xf0\x9f"), b"x\x1a\x1a");
     }
 

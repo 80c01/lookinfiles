@@ -41,7 +41,6 @@ extern "C" {
     fn g_file_get_contents(path: *const c_char, contents: *mut *mut c_char, len: *mut usize, error: *mut *mut c_void) -> Gboolean;
     fn g_hash_table_contains(table: *mut GHashTable, key: *const c_void) -> Gboolean;
     fn g_ptr_array_set_size(array: *mut GPtrArray, len: c_int);
-    fn g_ptr_array_set_free_func(array: *mut GPtrArray, free: Option<glib::GDestroyNotify>);
     fn g_utf8_validate(text: *const c_char, len: isize, end: *mut *const c_char) -> Gboolean;
 }
 
@@ -376,11 +375,13 @@ unsafe fn add_ranked(q: &CodeQuery, ranked: &mut Vec<Ranked>, path: *const c_cha
 }
 
 /// The symbols of the symbols array, which no longer frees them
-unsafe fn take_symbols(syms: *mut GPtrArray) -> Vec<*mut CodeSymbol> {
-    let out = glib::ptr_array_items::<CodeSymbol>(syms).to_vec();
-    g_ptr_array_set_free_func(syms, None);
-    glib::g_ptr_array_unref(syms);
-    out
+/// The symbols scanned in len bytes at t (NULL: none), each boxed
+unsafe fn take_symbols(t: *const c_char, len: usize, lang: c_int, only: Option<&[u8]>) -> Vec<*mut CodeSymbol> {
+    if t.is_null() {
+        return Vec::new();
+    }
+    let text = std::slice::from_raw_parts(t.cast::<u8>(), len);
+    code_scan_text(text, lang, only).into_iter().map(|s| glib::box_into_ptr(s).cast()).collect()
 }
 
 /// Scan one file (or its open buffer) for the name; FALSE when the byte
@@ -398,7 +399,7 @@ unsafe fn scan_file(q: &CodeQuery, path: *const c_char, ranked: &mut Vec<Ranked>
         lang = q.lang;
     }
     let locality = locality_of(q, path, origin_dir);
-    for sym in take_symbols(code_scan_text(t, len, lang, q.name)) {
+    for sym in take_symbols(t, len, lang, crate::glib::cstr(q.name)) {
         add_ranked(q, ranked, path, sym, locality);
     }
     true
@@ -715,7 +716,7 @@ pub unsafe extern "C" fn code_index_search_symbols(query: *const c_char, kinds: 
         if fl == LANG_NONE {
             fl = lang;
         }
-        for sym in take_symbols(code_scan_text(text, len, fl, std::ptr::null())) {
+        for sym in take_symbols(text, len, fl, None) {
             add_search_hit(ranked, path, sym, &q_low, kinds, kind_counts);
         }
     };

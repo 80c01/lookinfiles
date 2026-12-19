@@ -264,7 +264,7 @@ unsafe extern "C" fn search_worker(task: *mut gio::GTask, _source: *mut gobject:
     };
     let mut tags: *mut CodeTagsIndex = null_mut();
     let prog = code_tags_program();
-    if prog.is_some() && code_scan_preferred(j.lang) == FALSE {
+    if prog.is_some() && !code_scan_preferred(j.lang) {
         tags = Box::into_raw(Box::new(CodeTagsIndex::new(prog, crate::glib::cstr(j.cache_path))));
     }
     let mut scan_trunc: Gboolean = FALSE;
