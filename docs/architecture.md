@@ -899,6 +899,12 @@ Layers, from bottom to top
 - `media_tracks` — helpers of the video track menus: track labels
   (`media_track_label()`: language, title or "Track N") and the subtitle
   files of a video among its directory's entries (`media_subtitle_files()`).
+- `subtitle_cues` — the subtitles of a playing video as timed cues: kept
+  with their stream times (no duration: until the next cue, at most 5 s;
+  a cue received again kept once; at most 10,000), the cues of a position
+  looked up (`SubtitleCues::at()`), the text of a sample made valid Pango
+  markup (`subtitle_markup()`: plain text escaped, markup kept when it
+  parses).
 
 **2. Shared types, events & leaf helpers — may use `AppData` and layer 1 only:**
 - `app_types.rs` — `AppData`, `EditorTab`, `VirtualLayout`, `FileEntry`,
@@ -918,12 +924,24 @@ Layers, from bottom to top
   double click selection, wheel and `Shift+PgUp` / `Shift+PgDn` scrollback.
 - `media_player` — the media stream of both video players: a `GtkMediaFile`
   subclass on GStreamer `playbin` (optional, `HAVE_GSTREAMER`) whose frames
-  come from an `appsink` as `GdkMemoryTexture`s (subtitles drawn in them by
-  playbin). Lists and switches the audio and subtitle tracks
-  (`media_player_track_labels()`, `_set_track()`, `_cycle_track()`, signal
-  `"tracks-changed"`); subtitle files beside the video are loaded as playbin's
-  `suburi` (another one reopens the pipeline at the same position). Without
-  GStreamer, `media_player_new()` is a plain `GtkMediaFile` with no tracks.
+  come from an `appsink` as `GdkMemoryTexture`s. The subtitles come as text
+  from a second `appsink`, playbin's `text-sink` (so playbin puts no
+  `subtitleoverlay` in the pipeline, whose rebuild on a track change raced
+  with a paused seek in GStreamer 1.26), kept as `subtitle_cues` and drawn
+  by the paintable over the frame: centred near the bottom, wrapped to the
+  frame, in the UI font (semibold, 5.5 % of the picture's height, at least
+  `FONT_SCALE_SMALL` of the UI size) in `fg_bright` on a rounded `shadow`
+  box at 60 % (`media_player_subtitle()` tells the markup shown). The text
+  appsink is locked in PLAYING and not synchronized (every cue as soon as
+  it is read, no preroll while paused), in a bin whose position and
+  duration are 0; the cues are kept by time across seeks and cleared on a
+  track change or a reload (another text stream is then read again from
+  the current position by a flushing seek, playing or paused). Lists and
+  switches the audio and subtitle tracks (`media_player_track_labels()`,
+  `_set_track()`, `_cycle_track()`, signal `"tracks-changed"`); subtitle files beside the video are loaded as playbin's
+  `suburi` (another one reopens the pipeline at the same position). The text
+  flag stays on: subtitles off only hide the text. Without GStreamer,
+  `media_player_new()` is a plain `GtkMediaFile` with no tracks.
 - `track_menu` — the **Audio** / **Subtitles** menu buttons of a player,
   bound to a `media_player` stream (popovers, current track marked).
 - `sparkline` — a small line chart (`GtkDrawingArea`) of the last values of

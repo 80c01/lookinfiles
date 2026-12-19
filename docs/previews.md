@@ -280,7 +280,7 @@ every common format to L3 and never leave one below L1.
 | PDF (poppler, optional): progressive pages (3 first, then 3 at a time, on up to 3 threads with a document each, the minimap's copy made by the worker), the first 20 or, with Load Whole File, all, PgDn / PgUp, zoom; text mode: `PREVIEW_BYTES` of extracted text, or all of it | L3 | `pdf`, `preview_full` |
 | PostScript `.ps` / `.eps`, TeX `.dvi`: first 20 pages converted to PDF by Ghostscript (and `dvips`) into the user cache, then shown as a PDF; `m` shows the PostScript source. Without the tools: a message | L3 | `pdf`, `ps_convert` |
 | Video / audio: tags, cover art, codecs, duration | L3 | `video`, `audio`, `media_tags` |
-| Video: audio track and subtitle choice, subtitle files | L3 | `media_player`, `track_menu`, `media_tracks` |
+| Video: audio track and subtitle choice, subtitle files, subtitles drawn over the picture | L3 | `media_player`, `track_menu`, `media_tracks`, `subtitle_cues` |
 | CSV / TSV | L3 | `csv` |
 | JSON, JSONC, JSON Lines: folding, outer keys in the tagbar, path at the cursor, large files shown up to the cut | L3 | `json_view`, `preview_folding`, `preview_location` |
 | XML (`.xml`, `.xsd`, `.csproj`, `.plist`, `.rss`... or an XML declaration): the same | L3 | `xml_view`, `preview_folding`, `preview_location` |

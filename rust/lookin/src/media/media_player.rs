@@ -1,8 +1,10 @@
 //! Video player stream on GStreamer playbin (see media/media_player.rs):
 //! a GtkMediaFile that plays with playbin and lets the user choose the
 //! audio track (language) and the subtitles, those of the file and the
-//! subtitle files beside it. Built without GStreamer, a plain GtkMediaFile
-//! with no choice of tracks.
+//! subtitle files beside it. The subtitles come as text from an appsink
+//! (playbin's text-sink, so no subtitleoverlay in the pipeline) and are
+//! drawn over the frame by the paintable. Built without GStreamer, a plain
+//! GtkMediaFile with no choice of tracks.
 
 use gtk4::glib;
 use gtk4::prelude::*;
@@ -17,6 +19,9 @@ mod player {
     use super::MEDIA_TRACK_AUDIO;
     use crate::gettext::tr;
     use crate::media::media_tracks::{media_track_label, subtitle_files};
+    use crate::media::subtitle_cues::{subtitle_markup, SubtitleCues};
+    use crate::theme::fonts::{fonts_family, fonts_size, FONT_SCALE_SMALL, FONT_UI};
+    use crate::theme::palette::{rgb, PAL_FG_BRIGHT, PAL_SHADOW};
     use gstreamer as gst;
     use gstreamer::prelude::*;
     use gstreamer_app as gst_app;
@@ -27,6 +32,7 @@ mod player {
     use gtk4::glib;
     use gtk4::prelude::*;
     use gtk4::subclass::prelude::*;
+    use gtk4::{graphene, gsk, pango};
     use std::cell::{Cell, RefCell};
     use std::ffi::c_int;
     use std::path::PathBuf;
@@ -35,6 +41,10 @@ mod player {
     const TICK_MS: u64 = 100;
     const MAX_DIR_ENTRIES: usize = 20000; // scanned for subtitle files
     const USECOND: i64 = 1000; // ns
+    const SUB_SIZE_RATIO: f64 = 0.055; // subtitle text size, of the picture's height
+    const SUB_PAD_RATIO: f64 = 0.35; // box padding, of the text size
+    const SUB_MARGIN_RATIO: f64 = 0.04; // box to the bottom edge, of the picture's height
+    const SUB_BOX_ALPHA: f32 = 0.6;
 
     /// gst_tag_get_language_name() of gstreamer-tag, which no crate binds
     mod gst_tag {
@@ -63,6 +73,19 @@ mod player {
         height: i32,
         queued: bool,
     }
+
+    /// The subtitle cues, written by the streaming thread of the text sink
+    #[derive(Default)]
+    pub struct TextState {
+        cues: SubtitleCues,
+        epoch: u64,     // flushes and stream starts the text sink saw
+        min_epoch: u64, // cues of an earlier epoch are of a track left: dropped
+        queued: bool,   // a refresh of the shown subtitle is queued
+    }
+
+    /// The layout of the shown subtitle and what it was made for (markup,
+    /// width, size in Pango units, font family)
+    type LayoutKey = (String, i32, i32, String);
 
     /// A mapped video frame: the bytes of a texture, unmapped with it
     struct FrameBytes {
@@ -102,6 +125,10 @@ mod player {
             pub sub_uri_loaded: RefCell<Option<String>>,
             pub sel_embedded: Cell<c_int>, // subtitles chosen: a stream of the file,
             pub sel_file: Cell<c_int>,     // or a subtitle file, or neither (-1: off)
+            pub text: Arc<Mutex<TextState>>, // the text sink's streaming thread writes it
+            pub subtitle: RefCell<Option<String>>, // markup drawn over the frame
+            pub sub_layout: RefCell<Option<(LayoutKey, pango::Layout)>>,
+            pub text_sink: RefCell<Option<gst::Element>>, // the appsink in playbin's text sink, locked in PLAYING
         }
 
         #[glib::object_subclass]
@@ -167,6 +194,7 @@ mod player {
                 let frame = self.frame.borrow().clone();
                 if let Some(frame) = frame {
                     frame.snapshot(snapshot, width, height);
+                    draw_subtitle(self, snapshot, width, height);
                 }
             }
 
@@ -229,6 +257,7 @@ mod player {
         p.frame.replace(Some(tex));
         p.width.set(w);
         p.height.set(h);
+        refresh_subtitle_quiet(p);
         let obj = p.obj();
         if resized {
             obj.invalidate_size();
@@ -272,8 +301,166 @@ mod player {
         }
     }
 
+    // --- Subtitles: text samples of the text sink, drawn over the frame ---
+
+    /// The stream time of a buffer time in the segment of its sample (ns)
+    fn stream_time(sample: &gst::Sample, pts: gst::ClockTime) -> i64 {
+        let segment = sample.segment().and_then(|s| s.downcast_ref::<gst::ClockTime>());
+        match segment.and_then(|s| s.to_stream_time_full(pts)) {
+            Some(gst::format::Signed::Positive(t)) => t.nseconds() as i64,
+            Some(gst::format::Signed::Negative(t)) => -(t.nseconds() as i64),
+            None => pts.nseconds() as i64,
+        }
+    }
+
+    /// Streaming thread: queue a refresh of the shown subtitle (state locked)
+    fn queue_refresh(st: &mut TextState, player: &Arc<glib::SendWeakRef<MediaPlayer>>) {
+        if st.queued {
+            return;
+        }
+        st.queued = true;
+        let player = player.clone();
+        glib::idle_add_once(move || {
+            if let Some(player) = player.upgrade() {
+                refresh_subtitle(player.imp());
+            }
+        });
+    }
+
+    /// Streaming thread: a text sample kept as a cue (player as in
+    /// take_sample)
+    fn take_text(text: &Mutex<TextState>, player: &Arc<glib::SendWeakRef<MediaPlayer>>, sample: &gst::Sample) {
+        let (Some(buffer), Some(caps)) = (sample.buffer(), sample.caps()) else { return };
+        let Some(pts) = buffer.pts() else { return };
+        let start = stream_time(sample, pts);
+        let duration = buffer.duration().map(|d| d.nseconds() as i64);
+        let is_markup = caps.structure(0).and_then(|s| s.get::<&str>("format").ok()) == Some("pango-markup");
+        let Ok(map) = buffer.map_readable() else { return };
+        let markup = subtitle_markup(map.as_slice(), is_markup);
+        let mut st = text.lock().unwrap();
+        if st.epoch < st.min_epoch {
+            return;
+        }
+        st.cues.push(start, duration, markup);
+        queue_refresh(&mut st, player);
+    }
+
+    /// Streaming thread: an event reaching the text sink. A flush or a new
+    /// stream ends the data of a track left (see clear_text())
+    fn text_event(text: &Mutex<TextState>, event: &gst::Event) {
+        if matches!(event.type_(), gst::EventType::FlushStop | gst::EventType::StreamStart) {
+            text.lock().unwrap().epoch += 1;
+        }
+    }
+
+    /// Forget the cues (another track coming, a reload). gate: the track
+    /// changes, the cues still on their way are of the old one: drop them
+    /// until the text sink sees a flush or a stream start. A seek keeps
+    /// them: they are kept by time, and the cues before the place of a seek
+    /// back may not come again (subparse can still clip them with its old
+    /// segment)
+    fn clear_text(p: &Imp, gate: bool) {
+        {
+            let mut st = p.text.lock().unwrap();
+            st.cues.clear();
+            if gate {
+                st.min_epoch = st.epoch + 1;
+            }
+        }
+        if p.subtitle.replace(None).is_some() {
+            p.obj().invalidate_contents();
+        }
+    }
+
+    /// The subtitle to show now (None: subtitles off or none at this time)
+    fn current_subtitle(p: &Imp) -> Option<String> {
+        if (p.sel_embedded.get() < 0 && p.sel_file.get() < 0) || p.reloading.get() {
+            return None;
+        }
+        let playbin = playbin(p)?;
+        let pos = position(&playbin).unwrap_or_else(|| p.obj().timestamp().max(0) * USECOND);
+        p.text.lock().unwrap().cues.at(pos)
+    }
+
+    /// Update the shown subtitle; true when it changed
+    fn refresh_subtitle_quiet(p: &Imp) -> bool {
+        p.text.lock().unwrap().queued = false;
+        let shown = current_subtitle(p);
+        if *p.subtitle.borrow() == shown {
+            return false;
+        }
+        p.subtitle.replace(shown);
+        true
+    }
+
+    fn refresh_subtitle(p: &Imp) {
+        if refresh_subtitle_quiet(p) {
+            p.obj().invalidate_contents();
+        }
+    }
+
+    /// The layout of a subtitle (kept while the same one is drawn)
+    fn subtitle_layout(p: &Imp, markup: &str, width: f64, size: f64) -> pango::Layout {
+        let family = fonts_family(FONT_UI);
+        let key: LayoutKey = (markup.to_owned(), (width * pango::SCALE as f64) as i32,
+                              (size * pango::SCALE as f64) as i32, family);
+        if let Some((k, layout)) = p.sub_layout.borrow().as_ref() {
+            if *k == key {
+                return layout.clone();
+            }
+        }
+        let layout = pango::Layout::new(&pangocairo::FontMap::default().create_context());
+        let mut font = pango::FontDescription::new();
+        font.set_family(&key.3);
+        font.set_weight(pango::Weight::Semibold);
+        font.set_absolute_size(key.2 as f64);
+        layout.set_font_description(Some(&font));
+        layout.set_alignment(pango::Alignment::Center);
+        layout.set_wrap(pango::WrapMode::WordChar);
+        layout.set_width(key.1);
+        layout.set_markup(markup);
+        p.sub_layout.replace(Some((key, layout.clone())));
+        layout
+    }
+
+    fn rgba(role: usize, alpha: f32) -> gdk::RGBA {
+        let (r, g, b) = rgb(role);
+        gdk::RGBA::new(r as f32, g as f32, b as f32, alpha)
+    }
+
+    /// The shown subtitle over the frame drawn at width x height: centred
+    /// near the bottom, wrapped to the frame, on a translucent box
+    fn draw_subtitle(p: &Imp, snapshot: &gdk::Snapshot, width: f64, height: f64) {
+        let Some(markup) = p.subtitle.borrow().clone() else { return };
+        let Some(snapshot) = snapshot.downcast_ref::<gtk4::Snapshot>() else { return };
+        if width < 1.0 || height < 1.0 {
+            return;
+        }
+        let size = (height * SUB_SIZE_RATIO).max(fonts_size(FONT_UI) as f64 * FONT_SCALE_SMALL);
+        let pad = (size * SUB_PAD_RATIO).round();
+        let margin = (height * SUB_MARGIN_RATIO).round();
+        let avail = (width - 2.0 * (margin + pad)).max(size);
+        let layout = subtitle_layout(p, &markup, avail, size);
+        let (_, logical) = layout.pixel_extents();
+        let x0 = ((width - avail) / 2.0) as f32;
+        let y0 = (height - margin - pad) as f32 - logical.height() as f32;
+        let pad = pad as f32;
+        let rect = graphene::Rect::new(x0 + logical.x() as f32 - pad, y0 + logical.y() as f32 - pad,
+                                       logical.width() as f32 + 2.0 * pad, logical.height() as f32 + 2.0 * pad);
+        snapshot.push_rounded_clip(&gsk::RoundedRect::from_rect(rect, pad / 2.0));
+        snapshot.append_color(&rgba(PAL_SHADOW, SUB_BOX_ALPHA), &rect);
+        snapshot.pop();
+        snapshot.save();
+        snapshot.translate(&graphene::Point::new(x0, y0));
+        snapshot.append_layout(&layout, &rgba(PAL_FG_BRIGHT, 1.0));
+        snapshot.restore();
+    }
+
     pub(super) fn clear_frames(p: &Imp) {
         p.next.lock().unwrap().frame = None;
+        p.text.lock().unwrap().cues.clear();
+        p.subtitle.replace(None);
+        p.sub_layout.replace(None);
         let had = p.frame.borrow().is_some() || p.width.get() != 0;
         p.frame.replace(None);
         p.width.set(0);
@@ -295,6 +482,7 @@ mod player {
         if let Some(pos) = playbin(p).as_ref().and_then(position) {
             p.obj().update(pos / USECOND);
         }
+        refresh_subtitle(p);
     }
 
     pub(super) fn stop_tick(p: &Imp) {
@@ -407,10 +595,14 @@ mod player {
         }
     }
 
-    fn apply_subtitles(p: &Imp) {
-        let Some(playbin) = playbin(p) else { return };
+    /// Set playbin's text stream to the subtitles chosen; true when it
+    /// changed. The text flag stays on (set at open): with subtitles off
+    /// the text still comes, not shown, so that playsink is never
+    /// reconfigured while playing or paused
+    fn apply_subtitles(p: &Imp) -> bool {
+        let Some(playbin) = playbin(p) else { return false };
         if !p.obj().is_prepared() {
-            return;
+            return false;
         }
         let (embedded, external) = embedded_text_streams(p);
         let mut pb = -1;
@@ -420,10 +612,14 @@ mod player {
         } else if p.sel_embedded.get() >= 0 && (p.sel_embedded.get() as usize) < embedded.len() {
             pb = embedded[p.sel_embedded.get() as usize];
         }
-        if pb >= 0 {
+        let mut changed = false;
+        if pb >= 0 && playbin.property::<c_int>("current-text") != pb {
+            clear_text(p, true);
             playbin.set_property("current-text", pb);
+            changed = true;
         }
-        set_text_flag(&playbin, pb >= 0);
+        refresh_subtitle(p);
+        changed
     }
 
     fn set_sub_uri(p: &Imp, playbin: &gst::Element, file_index: c_int) {
@@ -450,10 +646,13 @@ mod player {
         }
     }
 
-    /// Paused: decode the current frame again (with the new subtitles)
-    fn redraw_paused(p: &Imp) {
+    /// The data of the current position again, for the text of the new
+    /// subtitle track: what the file had for it is gone (the text sink
+    /// takes the cues as soon as they come, so the track's own were read
+    /// ahead and dropped while it was not chosen). Also while playing
+    fn refetch_text(p: &Imp) {
         let Some(playbin) = playbin(p) else { return };
-        if p.obj().is_playing() || p.seeking.get() || p.reloading.get() {
+        if p.seeking.get() || p.reloading.get() {
             return;
         }
         let Some(pos) = position(&playbin) else { return };
@@ -480,6 +679,7 @@ mod player {
             obj.seek_success();
         }
         p.restore_seek.set(false);
+        clear_text(p, false);
         set_sub_uri(p, &playbin, file_index);
         p.reloading.set(true);
         set_state(&playbin, gst::State::Paused);
@@ -606,6 +806,7 @@ mod player {
                 .build(),
         );
         playbin.set_property("video-sink", &sink);
+        playbin.set_property("text-sink", &text_sink(p)?);
         p.playbin.replace(Some(playbin.clone()));
         // A new playbin per file: keep the volume of the previous one
         set_audio(&playbin, obj.is_muted(), obj.volume());
@@ -622,6 +823,105 @@ mod player {
         Some(playbin)
     }
 
+    /// The bin of the text sink: its position and duration are 0 (a bin
+    /// answers them with the furthest of its sinks, and the text sink,
+    /// which takes the cues as soon as they come, is ahead of the frame
+    /// shown); still a sink, so that seeks reach a subtitle file
+    mod text_bin {
+        use gstreamer as gst;
+        use gstreamer::glib;
+        use gstreamer::subclass::prelude::*;
+
+        #[derive(Default)]
+        pub struct TextBin;
+
+        #[glib::object_subclass]
+        impl ObjectSubclass for TextBin {
+            const NAME: &'static str = "LookinTextBin";
+            type Type = super::TextBin;
+            type ParentType = gst::Bin;
+        }
+
+        impl ObjectImpl for TextBin {}
+        impl GstObjectImpl for TextBin {}
+        impl BinImpl for TextBin {}
+
+        impl ElementImpl for TextBin {
+            /// A position or duration in time: 0, which never wins over
+            /// the other sinks' (refused, the bin would ask upstream)
+            fn query(&self, query: &mut gst::QueryRef) -> bool {
+                match query.view_mut() {
+                    gst::QueryViewMut::Position(q) if q.format() == gst::Format::Time => {
+                        q.set(gst::ClockTime::ZERO);
+                        true
+                    }
+                    gst::QueryViewMut::Duration(q) if q.format() == gst::Format::Time => {
+                        q.set(gst::ClockTime::ZERO);
+                        true
+                    }
+                    _ => self.parent_query(query),
+                }
+            }
+        }
+    }
+
+    glib::wrapper! {
+        pub struct TextBin(ObjectSubclass<text_bin::TextBin>) @extends gst::Bin, gst::Element, gst::Object;
+    }
+
+    /// playbin's text sink: the subtitles as text, kept as cues (with a
+    /// text sink of its own, playbin puts no subtitleoverlay in the
+    /// pipeline); an appsink in a TextBin
+    fn text_sink(p: &Imp) -> Option<gst::Element> {
+        let sink = gst::ElementFactory::make("appsink").build().ok()?.downcast::<gst_app::AppSink>().ok()?;
+        let caps = gst::Caps::builder("text/x-raw").field("format", gst::List::new(["utf8", "pango-markup"])).build();
+        sink.set_property("caps", &caps);
+        sink.set_property("enable-last-sample", false);
+        // Locked in PLAYING, not synchronized: every cue as soon as it comes
+        // (a subtitle file whole, the cues of the file as it is read), never
+        // waiting for a preroll while paused. (playsink sets sync: undone)
+        sink.set_property("sync", false);
+        sink.connect_notify(Some("sync"), |sink, _| {
+            if sink.property::<bool>("sync") {
+                sink.set_property("sync", false);
+            }
+        });
+        sink.set_locked_state(true);
+        sink.set_state(gst::State::Playing).ok()?;
+        p.text_sink.replace(Some(sink.clone().upcast()));
+        let player = Arc::new(glib::SendWeakRef::from(p.obj().downgrade()));
+        let (text, text2, text3) = (p.text.clone(), p.text.clone(), p.text.clone());
+        let (player2, player3) = (player.clone(), player);
+        sink.set_callbacks(
+            gst_app::AppSinkCallbacks::builder()
+                .new_preroll(move |sink| {
+                    if let Ok(sample) = sink.pull_preroll() {
+                        take_text(&text, &player2, &sample);
+                    }
+                    Ok(gst::FlowSuccess::Ok)
+                })
+                .new_sample(move |sink| {
+                    if let Ok(sample) = sink.pull_sample() {
+                        take_text(&text2, &player3, &sample);
+                    }
+                    Ok(gst::FlowSuccess::Ok)
+                })
+                .build(),
+        );
+        // The flushes and stream starts, in order with the samples
+        let pad = sink.static_pad("sink")?;
+        pad.add_probe(gst::PadProbeType::EVENT_DOWNSTREAM | gst::PadProbeType::EVENT_FLUSH, move |_, info| {
+            if let Some(gst::PadProbeData::Event(event)) = &info.data {
+                text_event(&text3, event);
+            }
+            gst::PadProbeReturn::Ok
+        });
+        let bin = glib::Object::new::<TextBin>();
+        bin.add(&sink).ok()?;
+        bin.add_pad(&gst::GhostPad::with_target(&pad).ok()?).ok()?;
+        Some(bin.upcast())
+    }
+
     /// A playbin is never reused for another file: its stream synchronizer
     /// numbers its pads from 0 again once in NULL, while pads requested late
     /// by a streaming thread can survive, and the next file then aborts
@@ -629,6 +929,9 @@ mod player {
     pub(super) fn release_playbin(p: &Imp) {
         let Some(playbin) = playbin(p) else { return };
         set_state(&playbin, gst::State::Null);
+        if let Some(sink) = p.text_sink.take() {
+            set_state(&sink, gst::State::Null);
+        }
         p.bus_watch.replace(None);
         p.playbin.replace(None);
     }
@@ -772,6 +1075,10 @@ mod player {
         labels
     }
 
+    pub fn subtitle(player: &MediaPlayer) -> Option<String> {
+        player.imp().subtitle.borrow().clone()
+    }
+
     fn n_embedded_text(p: &Imp) -> c_int {
         embedded_text_streams(p).0.len() as c_int
     }
@@ -819,9 +1126,8 @@ mod player {
         let sel_file = p.sel_file.get();
         if sel_file >= 0 && Some(sel_file as usize) != p.sub_file_loaded.get() {
             reload_with_sub_file(p, sel_file);
-        } else {
-            apply_subtitles(p);
-            redraw_paused(p);
+        } else if apply_subtitles(p) {
+            refetch_text(p);
         }
         emit_tracks_changed(p);
     }
@@ -881,6 +1187,20 @@ pub fn media_player_set_track(stream: &gtk4::MediaStream, kind: c_int, index: c_
     }
     #[cfg(not(have_gstreamer))]
     let _ = (stream, kind, index);
+}
+
+/// The subtitle shown over the video now, as Pango markup; None when
+/// there is none (subtitles off, none at this time, not a player)
+pub fn media_player_subtitle(stream: &gtk4::MediaStream) -> Option<String> {
+    #[cfg(have_gstreamer)]
+    {
+        player_of(stream).and_then(player::subtitle)
+    }
+    #[cfg(not(have_gstreamer))]
+    {
+        let _ = stream;
+        None
+    }
 }
 
 /// The next track of kind, after the last the first; subtitles go through

@@ -305,6 +305,7 @@ pub mod media {
     pub mod media_player;
     pub mod media_tags;
     pub mod media_tracks;
+    pub mod subtitle_cues;
     pub mod track_menu;
     pub mod video;
     pub mod video_tab;

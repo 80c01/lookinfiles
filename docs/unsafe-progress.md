@@ -119,7 +119,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 
 ## Step 4: layer 1 (foundation): 78.4 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 141 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 1836 now). 103 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
+Progress = the share of `unsafe` + raw pointers gone from the 142 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 1836 now). 104 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -213,6 +213,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 141 modules of lay
 | markup/tex_math.rs | 0 | 0 | 0 | 0 | safe |
 | media/gif_decoder.rs | 10 | 0 | 28 | 0 | safe |
 | media/media_tracks.rs | 2 | 0 | 8 | 0 | safe |
+| media/subtitle_cues.rs | 0 | 0 | 0 | 0 | safe |
 | media/webp_decoder.rs | 10 | 6 | 47 | 16 | in progress |
 | notes/note_types.rs | 4 | 0 | 9 | 0 | safe |
 | notes/notebook_icons.rs | 4 | 0 | 7 | 0 | safe |

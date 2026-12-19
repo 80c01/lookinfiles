@@ -4,9 +4,12 @@
 //! movie's audio tracks and subtitles (embedded, the files beside it)
 //! listed, set, cycled, with a reload for another subtitle file; a seek, a
 //! play, a play to the end; the frames and their size (pixel aspect ratio
-//! applied); the errors of a file that is not a video and of a file that is
-//! not local; the file cleared. Needs a display: skipped without one; the
-//! GStreamer part skipped without GStreamer or its plugins.
+//! applied); the subtitle shown at each time (drawn by the player: the
+//! text of each track, none in a gap, markup kept or escaped), through
+//! track changes while paused and a play; the errors of a file that is not
+//! a video and of a file that is not local; the file cleared. Needs a
+//! display: skipped without one; the GStreamer part skipped without
+//! GStreamer or its plugins.
 
 use crate::support::display::no_display;
 use crate::support::{setenv, skip, Suite};
@@ -14,7 +17,8 @@ use gtk4::ffi as g;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::media::media_player::{media_player_connect_tracks_changed, media_player_cycle_track,
                                   media_player_get_track, media_player_new, media_player_set_track,
-                                  media_player_track_labels, MEDIA_TRACK_AUDIO, MEDIA_TRACK_SUBTITLE};
+                                  media_player_subtitle, media_player_track_labels, MEDIA_TRACK_AUDIO,
+                                  MEDIA_TRACK_SUBTITLE};
 use std::cell::{Cell, RefCell};
 use std::ffi::c_int;
 use std::ptr::null_mut;
@@ -22,7 +26,7 @@ use std::ptr::null_mut;
 pub const SUITE: Suite = Suite {
     name: "media_player",
     display: true,
-    cases: &[("no_file", no_file), ("tracks", tracks), ("files", files)],
+    cases: &[("no_file", no_file), ("tracks", tracks), ("cues", cues), ("switch", switch), ("files", files)],
     init: Some(init),
     fini: Some(fini),
     ..Suite::BASE
@@ -108,6 +112,7 @@ fn no_file() {
         g::gtk_media_stream_play(s);
         assert!(g::gtk_media_stream_get_playing(s) == 0);
         assert_eq!(width(s), 0);
+        assert_eq!(media_player_subtitle(&ms(s)), None);
         // What is not a player: no choice of tracks, nothing connected
         let plain: *mut g::GtkMediaStream = g::gtk_media_file_new().cast();
         let object = gobject::g_object_new(gobject::g_object_get_type(), std::ptr::null());
@@ -115,6 +120,7 @@ fn no_file() {
         assert!(media_player_track_labels(&ms(plain), MEDIA_TRACK_SUBTITLE).is_none());
         assert_eq!(media_player_get_track(&ms(plain), MEDIA_TRACK_SUBTITLE), -1);
         assert_eq!(media_player_get_track(&ms(plain), MEDIA_TRACK_AUDIO), -1);
+        assert_eq!(media_player_subtitle(&ms(plain)), None);
         assert!(!media_player_cycle_track(&ms(plain), MEDIA_TRACK_AUDIO));
         assert!(!media_player_cycle_track(&ms(plain), MEDIA_TRACK_SUBTITLE));
         media_player_set_track(&ms(plain), MEDIA_TRACK_SUBTITLE, 0);
@@ -240,6 +246,15 @@ mod played {
         s
     }
 
+    /// A new player on the file name, muted (safe: the stream owned)
+    pub fn open_safe(name: &str) -> gtk4::MediaStream {
+        use gtk4::prelude::*;
+        let stream = media_player_new();
+        stream.set_muted(true);
+        stream.downcast_ref::<gtk4::MediaFile>().unwrap().set_filename(Some(path(name)));
+        stream
+    }
+
     pub fn height(s: S) -> c_int {
         // SAFETY: a stream is a paintable
         unsafe { gdk::gdk_paintable_get_intrinsic_height(s.cast()) }
@@ -273,6 +288,15 @@ mod played {
     pub fn cycle(s: S, kind: c_int) -> bool {
         // SAFETY: a live stream
         media_player_cycle_track(&ms(s), kind)
+    }
+
+    pub fn subtitle(s: S) -> Option<String> {
+        media_player_subtitle(&ms(s))
+    }
+
+    /// Spin until the subtitle shown is text (None: none shown)
+    pub fn poll_subtitle(s: S, text: Option<&str>) -> bool {
+        poll_for(s, |s| subtitle(s).as_deref() == text)
     }
 
     pub fn assert_close(a: f64, b: f64) {
@@ -322,19 +346,23 @@ fn tracks() {
         assert!(g::gtk_media_stream_is_seeking(s) != 0);
         assert!(poll_for(s, not_seeking));
         assert_eq!(timestamp(s), 1500000);
+        // The first file's subtitle of that time
+        assert!(poll_subtitle(s, Some("Subtitle one")));
 
-        // Subtitles: the embedded track, off, another file (a reload)
+        // Subtitles while paused: the embedded track, off, the embedded
+        // track again, another file (a reload); their texts in switch()
         set_track(s, MEDIA_TRACK_SUBTITLE, 0);
         assert_eq!(CHANGED.get(), 2);
         assert_eq!(track(s, MEDIA_TRACK_SUBTITLE), 0);
         set_track(s, MEDIA_TRACK_SUBTITLE, -1);
         assert_eq!(track(s, MEDIA_TRACK_SUBTITLE), -1);
+        assert_eq!(subtitle(s), None);
         assert_eq!(CHANGED.get(), 3);
         assert!(poll_for(s, not_seeking));
         spin(200);
-        // (From off, another file reloads with no text stream at all: the
-        // embedded track goes from the list, the file is not shown. The C
-        // did the same.)
+        assert_eq!(subtitle(s), None);
+        // (The text streams stay on with subtitles off: from off, another
+        // file reloads with every text stream, the embedded one listed.)
         set_track(s, MEDIA_TRACK_SUBTITLE, 0);
         assert!(poll_for(s, not_seeking));
         spin(200);
@@ -345,6 +373,7 @@ fn tracks() {
         assert_eq!(timestamp(s), 1500000);
         assert_labels(s, MEDIA_TRACK_SUBTITLE, "German|movie.srt|movie.fr.srt");
         assert_eq!(track(s, MEDIA_TRACK_SUBTITLE), 2);
+        assert!(poll_subtitle(s, Some("Sous-titre one")));
         // Out of range: nothing
         let mut before = CHANGED.get();
         set_track(s, MEDIA_TRACK_SUBTITLE, 3);
@@ -355,6 +384,7 @@ fn tracks() {
         // Cycled: after the last, off, then the first
         assert!(cycle(s, MEDIA_TRACK_SUBTITLE));
         assert_eq!(track(s, MEDIA_TRACK_SUBTITLE), -1);
+        assert_eq!(subtitle(s), None);
         assert!(cycle(s, MEDIA_TRACK_SUBTITLE));
         assert_eq!(track(s, MEDIA_TRACK_SUBTITLE), 0);
         assert!(poll_for(s, not_seeking));
@@ -391,6 +421,7 @@ fn tracks() {
         assert_labels(s, MEDIA_TRACK_SUBTITLE, "");
         assert_eq!(track(s, MEDIA_TRACK_SUBTITLE), -1);
         assert_eq!(width(s), 0);
+        assert_eq!(subtitle(s), None);
         g::gtk_media_stream_play(s);
         assert!(!playing(s));
         gobject::g_object_unref(s.cast());
@@ -402,6 +433,153 @@ fn tracks() {
         assert!(poll_for(s, is_prepared));
         assert_eq!(CHANGED.get(), before);
         gobject::g_object_unref(s.cast());
+    }
+}
+
+/// A clip with a subtitle file of two cues and gaps: each shown at its
+/// time only, while paused and while playing, markup kept, plain text
+/// escaped; off and on again
+fn cues() {
+    if no_display() {
+        return;
+    }
+    if !media_ready() {
+        skip("no GStreamer or no plugins to make the media files");
+        return;
+    }
+    #[cfg(have_gstreamer)]
+    {
+        use gtk4::prelude::*;
+        use played::*;
+        let dir = path("gap");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::copy(path("clip.mkv"), format!("{dir}/clip.mkv")).unwrap();
+        std::fs::write(format!("{dir}/clip.srt"),
+                       "1\n00:00:00,500 --> 00:00:01,000\n<i>Gap</i> one\n\n\
+                        2\n00:00:02,000 --> 00:00:02,500\nTwo & more\n\n").unwrap();
+        let stream = open_safe("gap/clip.mkv");
+        let s = stream.as_ptr();
+        assert!(poll_for(s, is_prepared));
+        assert_labels(s, MEDIA_TRACK_SUBTITLE, "clip.srt");
+        assert_eq!(track(s, MEDIA_TRACK_SUBTITLE), 0);
+        assert!(poll_for(s, has_frame));
+
+        // Paused: a seek into each cue and into the gaps
+        let seek = |t: i64| {
+            stream.seek(t);
+            assert!(poll_for(s, not_seeking));
+            assert_eq!(timestamp(s), t);
+        };
+        seek(700000);
+        assert!(poll_subtitle(s, Some("<i>Gap</i> one")));
+        seek(1500000);
+        spin(300);
+        assert_eq!(subtitle(s), None);
+        seek(2200000);
+        assert!(poll_subtitle(s, Some("Two &amp; more")));
+        seek(2700000);
+        spin(300);
+        assert_eq!(subtitle(s), None);
+        seek(600000);
+        assert!(poll_subtitle(s, Some("<i>Gap</i> one")));
+
+        // Off, then on again (the same file: no reload)
+        set_track(s, MEDIA_TRACK_SUBTITLE, -1);
+        assert_eq!(subtitle(s), None);
+        spin(200);
+        assert_eq!(subtitle(s), None);
+        set_track(s, MEDIA_TRACK_SUBTITLE, 0);
+        assert!(poll_subtitle(s, Some("<i>Gap</i> one")));
+
+        // Played from the start to the end: each cue in turn, none between
+        // and after (every change seen while polling)
+        seek(0);
+        assert!(poll_subtitle(s, None));
+        let seen = RefCell::new(vec![subtitle(s)]);
+        stream.play();
+        assert!(poll_for(s, |s| {
+            let now = subtitle(s);
+            if seen.borrow().last() != Some(&now) {
+                seen.borrow_mut().push(now);
+            }
+            is_ended(s)
+        }));
+        spin(200);
+        let now = subtitle(s);
+        if seen.borrow().last() != Some(&now) {
+            seen.borrow_mut().push(now);
+        }
+        let expected = [None, Some("<i>Gap</i> one"), None, Some("Two &amp; more"), None];
+        assert_eq!(seen.borrow().iter().map(Option::as_deref).collect::<Vec<_>>(), expected);
+    }
+}
+
+/// The subtitle shown through track changes while paused: a file, the
+/// embedded track, off, another file (a reload), back. At 2 s, where a cue
+/// of every track starts (after a seek, matroska sends the cues that start
+/// from the seek point on: one started before is not sent again)
+fn switch() {
+    if no_display() {
+        return;
+    }
+    if !media_ready() {
+        skip("no GStreamer or no plugins to make the media files");
+        return;
+    }
+    #[cfg(have_gstreamer)]
+    {
+        use gtk4::prelude::*;
+        use played::*;
+        let stream = open_safe("movie.mkv");
+        let s = stream.as_ptr();
+        assert!(poll_for(s, is_prepared));
+        assert_eq!(track(s, MEDIA_TRACK_SUBTITLE), 1);
+        stream.seek(2 * SECOND);
+        assert!(poll_for(s, not_seeking));
+        assert!(poll_subtitle(s, Some("Subtitle two")));
+        let settle = || {
+            assert!(poll_for(s, not_seeking));
+            spin(200);
+        };
+        // The embedded track, off, the embedded track again
+        set_track(s, MEDIA_TRACK_SUBTITLE, 0);
+        assert!(poll_subtitle(s, Some("Untertitel two")));
+        settle();
+        set_track(s, MEDIA_TRACK_SUBTITLE, -1);
+        assert_eq!(subtitle(s), None);
+        settle();
+        assert_eq!(subtitle(s), None);
+        set_track(s, MEDIA_TRACK_SUBTITLE, 0);
+        assert!(poll_subtitle(s, Some("Untertitel two")));
+        settle();
+        // Another file: reloaded at the same place
+        set_track(s, MEDIA_TRACK_SUBTITLE, 2);
+        assert!(poll_subtitle(s, Some("Sous-titre two")));
+        settle();
+        assert_eq!(timestamp(s), 2 * SECOND);
+        assert_eq!(track(s, MEDIA_TRACK_SUBTITLE), 2);
+        // Back to the embedded track, then the first file (a reload)
+        set_track(s, MEDIA_TRACK_SUBTITLE, 0);
+        assert!(poll_subtitle(s, Some("Untertitel two")));
+        settle();
+        set_track(s, MEDIA_TRACK_SUBTITLE, 1);
+        assert!(poll_subtitle(s, Some("Subtitle two")));
+        settle();
+        assert_eq!(timestamp(s), 2 * SECOND);
+        // Off, then played from the start: nothing shown; on while playing:
+        // the next cue shown
+        set_track(s, MEDIA_TRACK_SUBTITLE, -1);
+        assert_eq!(subtitle(s), None);
+        stream.seek(0);
+        assert!(poll_for(s, not_seeking));
+        stream.play();
+        spin(300);
+        assert_eq!(subtitle(s), None);
+        set_track(s, MEDIA_TRACK_SUBTITLE, 0);
+        assert!(poll_subtitle(s, Some("Untertitel two")));
+        // The end: cleared
+        assert!(poll_for(s, is_ended));
+        assert!(poll_subtitle(s, None));
     }
 }
 
