@@ -500,7 +500,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
 
     // Search bars at the bottom of the explorer and of the preview
     gtk::gtk_box_append(viewer_box.cast(), search_bar_new(app, TRUE));
-    gtk::gtk_box_append(viewer_box.cast(), create_preview_bar(app));
+    gtk::gtk_box_append(viewer_box.cast(), gtk4::prelude::ObjectType::as_ptr(&create_preview_bar(app)));
 
     let left_vbox = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
     gtk::gtk_widget_set_name(left_vbox, c"left-sidebar".as_ptr());
@@ -508,7 +508,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     gtk::gtk_box_append(left_vbox.cast(), create_sidebar_header(app));
     gtk::gtk_box_append(left_vbox.cast(), left_scroll);
     gtk::gtk_box_append(left_vbox.cast(), search_bar_new(app, FALSE));
-    gtk::gtk_box_append(left_vbox.cast(), create_explorer_bar(app));
+    gtk::gtk_box_append(left_vbox.cast(), gtk4::prelude::ObjectType::as_ptr(&create_explorer_bar(app)));
 
     let main_paned = gtk::gtk_paned_new(gtk::GTK_ORIENTATION_HORIZONTAL);
     expand(main_paned);

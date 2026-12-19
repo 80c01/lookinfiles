@@ -904,7 +904,8 @@ pub unsafe extern "C" fn topbar_new(app: *mut AppData, ws_minimap: *mut Widget, 
     let row = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 6);
     gtk::gtk_widget_set_name(row, c"statusbar".as_ptr());
     let history = history_buttons_new(app);
-    let notice = create_topbar_notice(app);
+    let notice_box = create_topbar_notice(app); // held until appended
+    let notice = gtk4::prelude::ObjectType::as_ptr(&notice_box);
     let mode = mode_button_new(app);
     let layouts = layout_controls_new(app, layouts_btn);
     let t = bar_get(app);

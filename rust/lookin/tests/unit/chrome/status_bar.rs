@@ -18,6 +18,7 @@ use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
 use lookin::chrome::status_bar::*;
+use gtk4::glib::object::ObjectType;
 use lookin::core::app_events::*;
 use lookin::core::app_types::{AppData, EditorTab};
 use lookin::explorer::explorer_row::{explorer_row_child, explorer_row_n_children, ExplorerRow};
@@ -89,8 +90,7 @@ fn push(s: &str) {
 
 unsafe extern "C" fn on_status(a: *mut AppData) {
     push("[status]");
-    // SAFETY: the AppData of the event
-    unsafe { update_status_bar(a) };
+    update_status_bar(a);
 }
 
 unsafe extern "C" fn on_quit(_a: *mut AppData) {
@@ -102,8 +102,7 @@ unsafe extern "C" fn on_git(_a: *mut AppData) {
 }
 
 unsafe extern "C" fn on_location(a: *mut AppData) {
-    // SAFETY: the AppData of the event
-    unsafe { status_bar_show_location(a) };
+    status_bar_show_location(a);
 }
 
 fn spin(ms: u64) {
@@ -229,7 +228,8 @@ fn setup() {
         g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"2".as_ptr()), g::gtk_label_new(c"Two".as_ptr()));
         (*app).viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         g::gtk_box_append((*app).viewer_box.cast(), (*app).notebook);
-        let preview_bar = create_preview_bar(app);
+        let preview_bar_w = create_preview_bar(app); // held until appended
+        let preview_bar = preview_bar_w.as_ptr();
         PREVIEW_BAR.set(preview_bar);
         g::gtk_box_append((*app).viewer_box.cast(), preview_bar);
         (*app).left_vbox = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
@@ -237,10 +237,12 @@ fn setup() {
         g::gtk_widget_set_size_request(scroll, 300, 300);
         g::gtk_scrolled_window_set_child(scroll.cast(), (*app).tree_view);
         g::gtk_box_append((*app).left_vbox.cast(), scroll);
-        let explorer_bar = create_explorer_bar(app);
+        let explorer_bar_w = create_explorer_bar(app);
+        let explorer_bar = explorer_bar_w.as_ptr();
         EXPLORER_BAR.set(explorer_bar);
         g::gtk_box_append((*app).left_vbox.cast(), explorer_bar);
-        let notice_box = create_topbar_notice(app);
+        let notice_box_w = create_topbar_notice(app);
+        let notice_box = notice_box_w.as_ptr();
         NOTICE_BOX.set(notice_box);
         let outer = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         g::gtk_box_append(outer.cast(), notice_box);
@@ -295,8 +297,7 @@ fn set_git(changes: bool, upstream: bool, ahead: c_uint, behind: c_uint) {
 }
 
 fn update() {
-    // SAFETY: the AppData
-    unsafe { update_status_bar(app()) };
+    update_status_bar(app());
 }
 
 fn branch_case() {
@@ -675,14 +676,12 @@ fn free_case() {
         return;
     }
     setup();
-    // SAFETY: the AppData, NULL
-    unsafe {
-        status_bar_free(app());
-        assert!((*app()).status_bars.is_null());
-        update_status_bar(app());
-        status_bar_show_location(app());
-        update_status_bar(null_mut());
-    }
+    status_bar_free(app());
+    // SAFETY: the AppData
+    assert!(unsafe { (*app()).status_bars.is_null() });
+    update_status_bar(app());
+    status_bar_show_location(app());
+    update_status_bar(null_mut());
 }
 
 fn init() {
