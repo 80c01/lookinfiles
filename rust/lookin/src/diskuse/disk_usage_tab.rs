@@ -421,7 +421,7 @@ unsafe extern "C" fn on_scan_done(source: *mut gobject::GObject, res: *mut gio::
         dt.elapsed = gffi::g_get_monotonic_time() - dt.started;
         let node = disk_scan_find(dt.scan, path);
         show_summary(dt);
-        disk_usage_stats_show(dt.stats, dt.scan, dt.git.as_ref(), dt.scan_mode);
+        disk_usage_stats_show(&borrow_c(dt.stats), dt.scan, dt.git.as_ref(), dt.scan_mode);
         show_folder(dt, if node.is_null() { disk_scan_root(dt.scan) } else { node }, select);
         disk_scan_free(old); // nothing shown points into it any more
         gffi::g_free(select.cast());
@@ -434,7 +434,7 @@ unsafe extern "C" fn on_scan_done(source: *mut gobject::GObject, res: *mut gio::
     dt.scan_mode = if job.filter.is_none() { GIT_FILTER_NONE } else { job.mode };
     dt.elapsed = gffi::g_get_monotonic_time() - dt.started;
     show_summary(dt);
-    disk_usage_stats_show(dt.stats, dt.scan, dt.git.as_ref(), dt.scan_mode);
+    disk_usage_stats_show(&borrow_c(dt.stats), dt.scan, dt.git.as_ref(), dt.scan_mode);
     let select = disk_usage_list_selected_name(dt.list);
     show_folder(dt, disk_scan_root(dt.scan), select);
     gffi::g_free(select.cast());
@@ -459,7 +459,7 @@ unsafe fn start_scan(dt: &mut DiskUsageTab, quiet: bool) {
     dt.quiet = quiet && !dt.scan.is_null();
     if !dt.quiet {
         disk_usage_list_clear(dt.list); // its rows point into the tree freed below
-        disk_usage_stats_show(dt.stats, null(), None, GIT_FILTER_NONE);
+        disk_usage_stats_show(&borrow_c(dt.stats), null(), None, GIT_FILTER_NONE);
         disk_usage_views_show(&borrow_c(dt.views), null_mut(), false);
         dt.shown = null_mut();
         disk_scan_free(std::mem::replace(&mut dt.scan, null_mut()));
@@ -527,7 +527,7 @@ unsafe extern "C" fn on_row_exclude(data: *mut c_void, path: *const c_char) {
     }
     if !dt.shown.is_null() && disk_scan_remove(dt.scan, path) != 0 {
         show_summary(dt);
-        disk_usage_stats_show(dt.stats, dt.scan, dt.git.as_ref(), dt.scan_mode);
+        disk_usage_stats_show(&borrow_c(dt.stats), dt.scan, dt.git.as_ref(), dt.scan_mode);
         show_folder(dt, dt.shown, null());
     }
     start_scan(dt, true);
@@ -896,7 +896,7 @@ unsafe fn ensure_page(app: *mut AppData) -> *mut DiskUsageTab {
     d.split = paned(gtk::GTK_ORIENTATION_VERTICAL, d.list, d.views, true);
     connect(d.split.cast(), c"notify::max-position", callback!(on_split_sized, NotifyHandler), dt.cast());
     gtk::gtk_widget_set_size_request(d.split, BREAKDOWN_MIN_WIDTH, -1);
-    d.stats = disk_usage_stats_new(Some(on_row_reveal), Some(on_stats_filter), Some(on_group_search), dt.cast());
+    d.stats = to_c(disk_usage_stats_new(Some(on_row_reveal), Some(on_stats_filter), Some(on_group_search), dt.cast()));
     gtk::gtk_widget_set_size_request(d.stats, STATS_MIN_WIDTH, -1);
     // The breakdown takes the room, the statistics keep their width
     let body = paned(gtk::GTK_ORIENTATION_HORIZONTAL, d.split, d.stats, false);

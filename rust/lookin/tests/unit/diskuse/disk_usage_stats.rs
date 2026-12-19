@@ -6,8 +6,8 @@
 //! handler); the room of a work tree (its top as shown, a mode button per
 //! tally, no row for an empty untracked tally, the largest ignored
 //! entries); a tree read with a git filter (what it counted, the way back,
-//! the groups not searchable); calls on NULL and on another widget. Needs a
-//! display: skipped without one.
+//! the groups not searchable); a call on another widget. Needs a display:
+//! skipped without one.
 
 use crate::support::display::{self, no_display};
 use crate::support::{borrowed, cstr, owned, setenv, tmp_dir, Suite};
@@ -19,7 +19,9 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
 use lookin::core::disk_scan::{disk_scan_free, disk_scan_new, disk_scan_run, DiskTally};
 use lookin::core::disk_stats::{disk_age_criteria, disk_size_criteria};
+use glib::translate::from_glib_none;
 use lookin::diskuse::disk_usage_charts::DeepSearchRequest;
+use lookin::gtk_glue::to_c;
 use lookin::diskuse::disk_usage_stats::*;
 use lookin::git::git_space::{GitSpace, GitSpaceEntry};
 use std::cell::RefCell;
@@ -244,8 +246,8 @@ fn format_size(n: u64) -> String {
 }
 
 fn show(stats: *mut GtkWidget, scan: *const lookin::core::disk_scan::DiskScan, git: Option<&GitSpace>, mode: c_int) {
-    // SAFETY: NULL or a live widget; NULL or a scan; NULL or a GitSpace
-    unsafe { disk_usage_stats_show(stats, scan, git, mode) };
+    // SAFETY: a live widget; NULL or a scan
+    unsafe { disk_usage_stats_show(&from_glib_none(stats), scan, git, mode) };
 }
 
 fn new_scan(root: &Path) -> *mut lookin::core::disk_scan::DiskScan {
@@ -287,7 +289,7 @@ fn scan() {
     let scan = new_scan(&root);
 
     // SAFETY: GTK initialized
-    let stats = unsafe { disk_usage_stats_new(Some(on_reveal), Some(on_filter), Some(on_search), null_mut()) };
+    let stats = to_c(unsafe { disk_usage_stats_new(Some(on_reveal), Some(on_filter), Some(on_search), null_mut()) });
     // SAFETY: a new widget
     let win = unsafe { display::window(stats) };
     assert_labels(stats, None, "The statistics come once the folder is read|");
@@ -358,7 +360,7 @@ fn scan() {
     // Without a search handler: no group to click
     // SAFETY: GTK initialized; the widget released here
     unsafe {
-        let plain = disk_usage_stats_new(Some(on_reveal), Some(on_filter), None, null_mut());
+        let plain = to_c(disk_usage_stats_new(Some(on_reveal), Some(on_filter), None, null_mut()));
         gobject::g_object_ref_sink(plain.cast());
         show(plain, scan, None, GIT_FILTER_NONE);
         assert!(button(plain, ".c").is_null());
@@ -370,8 +372,7 @@ fn scan() {
     // Back to the note
     show(stats, null(), None, GIT_FILTER_NONE);
     assert_labels(stats, None, "The statistics come once the folder is read|");
-    // Calls on NULL and on another widget
-    show(null_mut(), scan, None, GIT_FILTER_NONE);
+    // A call on another widget
     // SAFETY: GTK initialized; the label released here; the window; the scan
     unsafe {
         let label: *mut GtkWidget = gobject::g_object_ref_sink(g::gtk_label_new(c"x".as_ptr()).cast()).cast();
@@ -394,7 +395,7 @@ fn git() {
     let r = root.display().to_string();
     let scan = new_scan(&root);
     // SAFETY: GTK initialized
-    let stats = unsafe { disk_usage_stats_new(Some(on_reveal), Some(on_filter), Some(on_search), null_mut()) };
+    let stats = to_c(unsafe { disk_usage_stats_new(Some(on_reveal), Some(on_filter), Some(on_search), null_mut()) });
     // SAFETY: a new widget
     let win = unsafe { display::window(stats) };
 

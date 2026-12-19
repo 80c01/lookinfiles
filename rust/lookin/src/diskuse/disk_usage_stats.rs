@@ -10,34 +10,29 @@
 //! tracked files. A group of files (a size, an age, an extension) clicked
 //! is listed in the Deep Search tab, except for a tree read with a git
 //! filter.
-//!
-//! Written on the C API of GTK, as the C was.
 
-use super::disk_usage_charts::{disk_usage_charts_search_tip, DeepSearchRequest, DiskUsageSearch};
+use super::disk_usage_charts::{disk_usage_charts_search_tip, disk_usage_search_fn, DeepSearchRequest, DiskUsageSearch,
+                               DiskUsageSearchFn};
 use crate::core::disk_scan::{disk_scan_root_path, disk_scan_stats, DiskBigFile, DiskError, DiskScan, DiskStats,
                              DiskTally};
-use crate::core::disk_stats::{disk_age_criteria, disk_age_name, disk_format_files, disk_format_group,
-                              disk_format_percent, disk_kind_name, disk_percent, disk_size_criteria, disk_size_label,
-                              disk_size_name, disk_stats_kinds, disk_stats_top_extensions};
+use crate::core::disk_stats::{disk_age_criteria, disk_age_name, disk_format_files, disk_format_percent,
+                              disk_group_tip, disk_kind_name, disk_percent, disk_size_criteria, disk_size_texts,
+                              disk_stats_kinds, disk_stats_top_extensions};
 use crate::gettext::{ntr, tr};
 use crate::git::git_space::{GitSpace, GitSpaceEntry};
 use crate::glib::{array_items, GArray};
-use crate::theme::icons::{file_type_image_new, file_type_image_set};
-use crate::widgets::histogram::{histogram_new, histogram_set, histogram_set_activate, HistogramBin};
-use gtk4::ffi as gtk;
+use crate::gtk_glue::{rust_data, set_rust_data};
+use crate::theme::icons::{file_type_image, file_type_image_update};
+use crate::widgets::histogram::{histogram_chart, histogram_on_activate, histogram_show, HistogramGroup};
 use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use gtk4::pango::ffi as pango;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::{null, null_mut};
+use gtk4::pango::EllipsizeMode;
+use gtk4::prelude::*;
+use std::cell::{Cell, RefCell};
+use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
+use std::ptr::null;
+use std::rc::Rc;
 
-type Widget = gtk::GtkWidget;
-
-const STATS_KEY: &CStr = c"lookin-disk-usage-stats";
-const PATH_KEY: &CStr = c"lookin-disk-usage-path";
-const MODE_KEY: &CStr = c"lookin-disk-usage-mode";
-const GROUP_KEY: &CStr = c"lookin-disk-usage-group";
-const EXT_KEY: &CStr = c"lookin-disk-usage-ext";
+const STATS_KEY: &str = "lookin-disk-usage-stats";
 const TOP_EXTENSIONS: c_uint = 12;
 /// largest files shown (the scan keeps more)
 const TOP_FILES: usize = 25;
@@ -62,189 +57,183 @@ type Filter = Option<unsafe extern "C" fn(data: *mut c_void, mode: c_int)>;
 
 struct DuStats {
     /// the sections, rebuilt for each scan
-    bx: *mut Widget,
-    reveal: Reveal,
-    filter: Filter,
-    search: DiskUsageSearch,
-    data: *mut c_void,
-    /// folder of the scan shown, NULL when its groups cannot be searched
-    root: *mut c_char,
+    bx: gtk4::Box,
+    reveal: Option<Rc<dyn Fn(&CStr)>>,
+    filter: Option<Rc<dyn Fn(c_int)>>,
+    search: Option<DiskUsageSearchFn>,
+    /// folder of the scan shown, None when its groups cannot be searched
+    root: RefCell<Option<CString>>,
     /// its files by size
-    sizes: [DiskTally; SIZE_COUNT],
+    sizes: Cell<[DiskTally; SIZE_COUNT]>,
 }
 
-/// An extern "C" callback of any signature as the GCallback g_signal_connect_data() takes
-macro_rules! callback {
-    ($f:expr, $t:ty) => {
-        Some(std::mem::transmute::<$t, unsafe extern "C" fn()>($f))
-    };
+type Stats = Rc<DuStats>;
+
+/// A translated text
+fn tr_text(msgid: &str) -> String {
+    tr(msgid).to_string_lossy().into_owned()
 }
 
-type ClickedHandler = unsafe extern "C" fn(*mut gtk::GtkButton, *mut c_void);
-
-unsafe fn on_clicked(button: *mut Widget, handler: ClickedHandler, ds: *mut DuStats) {
-    gobject::g_signal_connect_data(button.cast(), c"clicked".as_ptr(), callback!(handler, ClickedHandler), ds.cast(),
-                                   None, 0);
+/// Bytes as text (a path, a name)
+fn lossy(b: &[u8]) -> String {
+    String::from_utf8_lossy(b).into_owned()
 }
 
-unsafe fn label_new(text: *const c_char, css: Option<&CStr>, xalign: f32) -> *mut Widget {
-    let l = gtk::gtk_label_new(text);
-    gtk::gtk_label_set_xalign(l.cast(), xalign);
-    gtk::gtk_label_set_ellipsize(l.cast(), pango::PANGO_ELLIPSIZE_MIDDLE);
-    if let Some(css) = css {
-        gtk::gtk_widget_add_css_class(l, css.as_ptr());
+/// A C string of the scan or of disk_stats as text
+fn text_of(p: *const c_char) -> String {
+    if p.is_null() {
+        return String::new();
     }
-    l
+    // SAFETY: a C string alive for the call
+    lossy(unsafe { CStr::from_ptr(p) }.to_bytes())
 }
 
-/// A label taking a string it frees
-unsafe fn label_take(text: *mut c_char, css: Option<&CStr>, xalign: f32) -> *mut Widget {
-    let l = label_new(text, css, xalign);
-    glib::g_free(text.cast());
+/// A new string of disk_stats as text
+fn take_text(p: *mut c_char) -> String {
+    // SAFETY: NULL or a new string, taken here
+    lossy(&unsafe { crate::glib::take(p) }.unwrap_or_default())
+}
+
+fn label_new(text: &str, css: Option<&str>, xalign: f32) -> gtk4::Label {
+    let l = gtk4::Label::new(Some(text));
+    l.set_xalign(xalign);
+    l.set_ellipsize(EllipsizeMode::Middle);
+    if let Some(css) = css {
+        l.add_css_class(css);
+    }
     l
 }
 
 /// A number: never cut
-unsafe fn number_take(text: *mut c_char, css: &CStr) -> *mut Widget {
-    let l = label_take(text, Some(css), 1.0);
-    gtk::gtk_label_set_ellipsize(l.cast(), pango::PANGO_ELLIPSIZE_NONE);
+fn number(text: &str, css: &str) -> gtk4::Label {
+    let l = label_new(text, Some(css), 1.0);
+    l.set_ellipsize(EllipsizeMode::None);
     l
 }
 
-unsafe fn section_title(ds: &DuStats, title: *const c_char) {
-    gtk::gtk_box_append(ds.bx.cast(), label_new(title, Some(c"du-section"), 0.0));
+fn section_title(ds: &DuStats, title: &str) {
+    ds.bx.append(&label_new(title, Some("du-section"), 0.0));
 }
 
-unsafe fn section(ds: &DuStats, title: *const c_char) -> *mut Widget {
+fn section(ds: &DuStats, title: &str) -> gtk4::Grid {
     section_title(ds, title);
-    let grid = gtk::gtk_grid_new();
-    gtk::gtk_grid_set_row_spacing(grid.cast(), 3);
-    gtk::gtk_grid_set_column_spacing(grid.cast(), 10);
-    gtk::gtk_widget_add_css_class(grid, c"du-grid".as_ptr());
-    gtk::gtk_box_append(ds.bx.cast(), grid);
+    let grid = gtk4::Grid::new();
+    grid.set_row_spacing(3);
+    grid.set_column_spacing(10);
+    grid.add_css_class("du-grid");
+    ds.bx.append(&grid);
     grid
 }
 
 /// "Name   value"
-unsafe fn fact(grid: *mut Widget, row: c_int, name: *const c_char, value: *mut c_char) {
-    let n = label_new(name, Some(c"du-muted"), 0.0);
-    gtk::gtk_label_set_ellipsize(n.cast(), pango::PANGO_ELLIPSIZE_NONE);
-    gtk::gtk_grid_attach(grid.cast(), n, 0, row, 1, 1);
-    let v = label_take(value, Some(c"du-num"), 0.0);
-    gtk::gtk_widget_set_hexpand(v, 1);
-    gtk::gtk_widget_set_tooltip_text(v, gtk::gtk_label_get_text(v.cast()));
-    gtk::gtk_grid_attach(grid.cast(), v, 1, row, 3, 1);
+fn fact(grid: &gtk4::Grid, row: c_int, name: &str, value: &str) {
+    let n = label_new(name, Some("du-muted"), 0.0);
+    n.set_ellipsize(EllipsizeMode::None);
+    grid.attach(&n, 0, row, 1, 1);
+    let v = label_new(value, Some("du-num"), 0.0);
+    v.set_hexpand(true);
+    v.set_tooltip_text(Some(value));
+    grid.attach(&v, 1, row, 3, 1);
 }
 
-unsafe fn share_bar(part: u64, whole: u64) -> *mut Widget {
-    let bar = gtk::gtk_level_bar_new_for_interval(0.0, 1.0);
-    gtk::gtk_level_bar_remove_offset_value(bar.cast(), c"low".as_ptr());
-    gtk::gtk_level_bar_remove_offset_value(bar.cast(), c"high".as_ptr());
-    gtk::gtk_level_bar_remove_offset_value(bar.cast(), c"full".as_ptr());
-    gtk::gtk_level_bar_set_value(bar.cast(), (disk_percent(part, whole) / 100.0).clamp(0.0, 1.0));
-    gtk::gtk_widget_set_valign(bar, gtk::GTK_ALIGN_CENTER);
-    gtk::gtk_widget_set_size_request(bar, 60, -1);
-    gtk::gtk_widget_set_hexpand(bar, 1);
+fn share_bar(part: u64, whole: u64) -> gtk4::LevelBar {
+    let bar = gtk4::LevelBar::for_interval(0.0, 1.0);
+    bar.remove_offset_value(Some("low"));
+    bar.remove_offset_value(Some("high"));
+    bar.remove_offset_value(Some("full"));
+    bar.set_value((disk_percent(part, whole) / 100.0).clamp(0.0, 1.0));
+    bar.set_valign(gtk4::Align::Center);
+    bar.set_size_request(60, -1);
+    bar.set_hexpand(true);
     bar
 }
 
 /// "name  [bar]  size  files", the bar the part of whole
-unsafe fn tally_row_with(grid: *mut Widget, row: c_int, n: *mut Widget, t: &DiskTally, whole: u64) {
-    gtk::gtk_grid_attach(grid.cast(), n, 0, row, 1, 1);
+fn tally_row_with(grid: &gtk4::Grid, row: c_int, n: &impl IsA<gtk4::Widget>, t: &DiskTally, whole: u64) {
+    grid.attach(n, 0, row, 1, 1);
     let bar = share_bar(t.size, whole);
-    let pct = disk_format_percent(t.size, whole);
-    gtk::gtk_widget_set_tooltip_text(bar, pct);
-    glib::g_free(pct.cast());
-    gtk::gtk_grid_attach(grid.cast(), bar, 1, row, 1, 1);
-    gtk::gtk_grid_attach(grid.cast(), number_take(glib::g_format_size(t.size), c"du-num"), 2, row, 1, 1);
-    gtk::gtk_grid_attach(grid.cast(), number_take(disk_format_files(t.count), c"du-muted"), 3, row, 1, 1);
+    bar.set_tooltip_text(Some(&take_text(disk_format_percent(t.size, whole))));
+    grid.attach(&bar, 1, row, 1, 1);
+    grid.attach(&number(&gtk4::glib::format_size(t.size), "du-num"), 2, row, 1, 1);
+    grid.attach(&number(&take_text(disk_format_files(t.count)), "du-muted"), 3, row, 1, 1);
 }
 
-unsafe fn tally_row(grid: *mut Widget, row: c_int, name: *const c_char, t: &DiskTally, whole: u64) {
+fn tally_row(grid: &gtk4::Grid, row: c_int, name: &str, t: &DiskTally, whole: u64) {
     let n = label_new(name, None, 0.0);
-    gtk::gtk_label_set_ellipsize(n.cast(), pango::PANGO_ELLIPSIZE_END);
-    gtk::gtk_widget_set_tooltip_text(n, name);
-    tally_row_with(grid, row, n, t, whole);
+    n.set_ellipsize(EllipsizeMode::End);
+    n.set_tooltip_text(Some(name));
+    tally_row_with(grid, row, &n, t, whole);
 }
 
-unsafe fn date_text(t: i64) -> *mut c_char {
-    let dt = if t > 0 { glib::g_date_time_new_from_unix_local(t) } else { null_mut() };
-    if dt.is_null() {
-        return glib::g_strdup(c"–".as_ptr());
-    }
-    let text = glib::g_date_time_format(dt, c"%Y-%m-%d %H:%M".as_ptr());
-    glib::g_date_time_unref(dt);
-    text
-}
-
-unsafe fn count_text(n: u64) -> *mut c_char {
-    glib::g_strdup_printf(c"%lu".as_ptr(), n as std::ffi::c_ulong)
+fn date_text(t: i64) -> String {
+    let dt = if t > 0 { gtk4::glib::DateTime::from_unix_local(t).ok() } else { None };
+    dt.and_then(|dt| dt.format("%Y-%m-%d %H:%M").ok()).map_or_else(|| "–".to_string(), |s| s.to_string())
 }
 
 /// path inside the folder analysed (root), without its leading separator
-unsafe fn inside(path: *const c_char, root: *const c_char) -> *const c_char {
-    if glib::g_str_has_prefix(path, root) == 0 {
-        return path;
-    }
-    let mut rel = path.add(CStr::from_ptr(root).to_bytes().len());
-    while *rel == b'/' as c_char {
-        rel = rel.add(1);
-    }
-    rel
+fn inside<'a>(path: &'a [u8], root: &[u8]) -> &'a [u8] {
+    let Some(rest) = path.strip_prefix(root) else { return path };
+    let skip = rest.iter().take_while(|&&b| b == b'/').count();
+    &rest[skip..]
 }
 
 /// The overview: sizes, counts and what was left out
-unsafe fn show_overview(ds: &DuStats, st: &DiskStats, root: *const c_char) {
-    let g = section(ds, tr("Overview").as_ptr());
+fn show_overview(ds: &DuStats, st: &DiskStats, root: &[u8]) {
+    let g = section(ds, &tr_text("Overview"));
     let mut row = 0;
-    let mut add = |name: std::ffi::CString, value: *mut c_char| {
-        fact(g, row, name.as_ptr(), value);
+    let mut add = |name: String, value: String| {
+        fact(&g, row, &name, &value);
         row += 1;
     };
-    add(tr("Size"), glib::g_format_size(st.size));
-    add(tr("On disk"), glib::g_format_size(st.disk));
-    add(tr("Files"), count_text(st.n_files));
-    add(tr("Folders"), count_text(st.n_dirs));
+    let size = |n: u64| gtk4::glib::format_size(n).to_string();
+    add(tr_text("Size"), size(st.size));
+    add(tr_text("On disk"), size(st.disk));
+    add(tr_text("Files"), st.n_files.to_string());
+    add(tr_text("Folders"), st.n_dirs.to_string());
     if st.n_files > 0 {
-        add(tr("Average file"), glib::g_format_size(st.size / st.n_files));
+        add(tr_text("Average file"), size(st.size / st.n_files));
     }
     if st.n_empty_files > 0 {
-        add(tr("Empty files"), count_text(st.n_empty_files));
+        add(tr_text("Empty files"), st.n_empty_files.to_string());
     }
     if st.n_empty_dirs > 0 {
-        add(tr("Empty folders"), count_text(st.n_empty_dirs));
+        add(tr_text("Empty folders"), st.n_empty_dirs.to_string());
     }
     if st.n_symlinks > 0 {
-        add(tr("Symbolic links"), count_text(st.n_symlinks));
+        add(tr_text("Symbolic links"), st.n_symlinks.to_string());
     }
     if st.n_hardlinks > 0 {
         // TRANSLATORS: links to files already counted, left out of the sizes
-        add(tr("Hard links left out"), count_text(st.n_hardlinks));
+        add(tr_text("Hard links left out"), st.n_hardlinks.to_string());
     }
     if st.n_special > 0 {
-        add(tr("Devices, pipes, sockets"), count_text(st.n_special));
+        add(tr_text("Devices, pipes, sockets"), st.n_special.to_string());
     }
     if st.n_mounts > 0 {
-        add(tr("Other filesystems left out"), count_text(st.n_mounts));
+        add(tr_text("Other filesystems left out"), st.n_mounts.to_string());
     }
     // TRANSLATORS: files and folders excluded from the calculation on request
     if st.n_excluded > 0 {
-        add(tr("Excluded"), count_text(st.n_excluded));
+        add(tr_text("Excluded"), st.n_excluded.to_string());
     }
     if st.n_files > 0 {
-        add(tr("Oldest change"), date_text(st.oldest));
-        add(tr("Newest change"), date_text(st.newest));
+        add(tr_text("Oldest change"), date_text(st.oldest));
+        add(tr_text("Newest change"), date_text(st.newest));
     }
     if !st.deepest.is_null() {
+        // SAFETY: the deepest folder of the stats, a C string
+        let deepest = unsafe { CStr::from_ptr(st.deepest) }.to_bytes();
         // TRANSLATORS: depth of the deepest folder, and its path
-        let format = ntr("%1$u level: %2$s", "%1$u levels: %2$s", st.max_depth as u64);
-        add(tr("Deepest folder"), glib::g_strdup_printf(format.as_ptr(), st.max_depth, inside(st.deepest, root)));
+        let format = ntr("%1$u level: %2$s", "%1$u levels: %2$s", st.max_depth as u64).to_string_lossy().into_owned();
+        let value = format.replacen("%1$u", &st.max_depth.to_string(), 1).replacen("%2$s", &lossy(inside(deepest, root)), 1);
+        add(tr_text("Deepest folder"), value);
     }
 }
 
-unsafe fn show_kinds(ds: &DuStats, st: &DiskStats) {
+fn show_kinds(ds: &DuStats, st: &DiskStats) {
     let mut kinds = [DiskTally { size: 0, count: 0 }; KIND_COUNT];
-    disk_stats_kinds(st, kinds.as_mut_ptr());
+    // SAFETY: the stats and room for every kind
+    unsafe { disk_stats_kinds(st, kinds.as_mut_ptr()) };
     // Largest first
     let mut order: [usize; KIND_COUNT] = [0, 1, 2, 3, 4, 5, 6, 7];
     for i in 1..KIND_COUNT {
@@ -254,369 +243,352 @@ unsafe fn show_kinds(ds: &DuStats, st: &DiskStats) {
             j -= 1;
         }
     }
-    let g = section(ds, tr("By Kind").as_ptr());
+    let g = section(ds, &tr_text("By Kind"));
     let mut row = 0;
     for &k in &order {
         let t = &kinds[k];
         if t.count > 0 {
-            tally_row(g, row, disk_kind_name(k as c_int), t, st.size);
+            tally_row(&g, row, &text_of(disk_kind_name(k as c_int)), t, st.size);
             row += 1;
         }
     }
 }
 
+/// The two strings of the criteria of disk_size_criteria() / disk_age_criteria()
+fn criteria(f: unsafe extern "C" fn(c_int, *mut *mut c_char, *mut *mut c_char), group: c_int)
+            -> (Option<CString>, Option<CString>) {
+    let (mut a, mut b): (*mut c_char, *mut c_char) = (std::ptr::null_mut(), std::ptr::null_mut());
+    // SAFETY: out locations; the new strings taken here
+    unsafe {
+        f(group, &mut a, &mut b);
+        (crate::glib::take(a).map(|v| crate::glib::cstring(&v)), crate::glib::take(b).map(|v| crate::glib::cstring(&v)))
+    }
+}
+
+fn opt_ptr(s: &Option<CString>) -> *const c_char {
+    s.as_ref().map_or(null(), |s| s.as_ptr())
+}
+
 /// The files of the scan within criteria, in the Deep Search tab
-unsafe fn search(ds: &DuStats, r: &mut DeepSearchRequest) {
-    let Some(search) = ds.search else { return };
-    if ds.root.is_null() {
-        return;
-    }
-    r.folder = ds.root;
-    search(ds.data, r);
+fn search(ds: &DuStats, r: &mut DeepSearchRequest) {
+    let Some(search) = &ds.search else { return };
+    let root = ds.root.borrow().clone();
+    let Some(root) = root else { return };
+    r.folder = root.as_ptr();
+    search(r);
 }
 
-unsafe extern "C" fn on_size_bar(data: *mut c_void, bin: c_uint) {
-    let ds = &*(data as *const DuStats);
-    if bin as usize >= SIZE_COUNT || ds.sizes[bin as usize].count == 0 {
+fn on_size_bar(ds: &DuStats, bin: u32) {
+    if bin as usize >= SIZE_COUNT || ds.sizes.get()[bin as usize].count == 0 {
         return;
     }
-    let (mut min, mut max): (*mut c_char, *mut c_char) = (null_mut(), null_mut());
-    disk_size_criteria(bin as c_int, &mut min, &mut max);
-    let mut r = DeepSearchRequest { min_size: min, max_size: max, ..Default::default() };
+    let (min, max) = criteria(disk_size_criteria, bin as c_int);
+    let mut r = DeepSearchRequest { min_size: opt_ptr(&min), max_size: opt_ptr(&max), ..Default::default() };
     search(ds, &mut r);
-    glib::g_free(min.cast());
-    glib::g_free(max.cast());
-}
-
-unsafe extern "C" fn on_age_clicked(button: *mut gtk::GtkButton, data: *mut c_void) {
-    let (mut after, mut before): (*mut c_char, *mut c_char) = (null_mut(), null_mut());
-    let group = gobject::g_object_get_data(button.cast(), GROUP_KEY.as_ptr()) as isize as c_int;
-    disk_age_criteria(group, &mut after, &mut before);
-    let mut r = DeepSearchRequest { after, before, ..Default::default() };
-    search(&*(data as *const DuStats), &mut r);
-    glib::g_free(after.cast());
-    glib::g_free(before.cast());
-}
-
-unsafe extern "C" fn on_ext_clicked(button: *mut gtk::GtkButton, data: *mut c_void) {
-    let ext = gobject::g_object_get_data(button.cast(), EXT_KEY.as_ptr()) as *const c_char;
-    let mut r = DeepSearchRequest { extensions: ext, ..Default::default() };
-    search(&*(data as *const DuStats), &mut r);
 }
 
 /// What a row of a group of files holds when it lists them
 enum Group {
-    /// An age (GROUP_KEY)
+    /// An age
     Age(c_int),
-    /// An extension (EXT_KEY, owned), None for "(none)"
-    Ext(Option<*mut c_char>),
+    /// An extension, None for "(none)"
+    Ext(Option<CString>),
+}
+
+/// A flat button for a row, its label name
+fn flat_button(name: &str) -> gtk4::Button {
+    let button = gtk4::Button::new();
+    button.set_has_frame(false);
+    button.add_css_class("du-file");
+    let l = label_new(name, None, 0.0);
+    l.set_ellipsize(EllipsizeMode::End);
+    button.set_child(Some(&l));
+    button
 }
 
 /// A row of a group of files: its name a flat button that lists them in
 /// the Deep Search tab when they can be searched
-unsafe fn group_row(ds: *mut DuStats, grid: *mut Widget, row: c_int, name: *const c_char, t: &DiskTally, whole: u64,
-                    group: Group) {
+fn group_row(ds: &Stats, grid: &gtk4::Grid, row: c_int, name: &str, t: &DiskTally, whole: u64, group: Group) {
     let clickable = !matches!(group, Group::Ext(None));
-    if (*ds).root.is_null() || t.count == 0 || !clickable {
-        if let Group::Ext(Some(ext)) = group {
-            glib::g_free(ext.cast());
-        }
+    if ds.root.borrow().is_none() || t.count == 0 || !clickable {
         tally_row(grid, row, name, t, whole);
         return;
     }
-    let button = gtk::gtk_button_new();
-    gtk::gtk_button_set_has_frame(button.cast(), 0);
-    gtk::gtk_widget_add_css_class(button, c"du-file".as_ptr());
-    let l = label_new(name, None, 0.0);
-    gtk::gtk_label_set_ellipsize(l.cast(), pango::PANGO_ELLIPSIZE_END);
-    gtk::gtk_button_set_child(button.cast(), l);
-    let tip = disk_usage_charts_search_tip(CStr::from_ptr(name));
-    gtk::gtk_widget_set_tooltip_text(button, tip.as_ptr());
-    match group {
-        Group::Age(a) => {
-            gobject::g_object_set_data_full(button.cast(), GROUP_KEY.as_ptr(), a as isize as *mut c_void, None);
-            on_clicked(button, on_age_clicked, ds);
+    let button = flat_button(name);
+    let tip = disk_usage_charts_search_tip(&crate::glib::cstring(name.as_bytes()));
+    button.set_tooltip_text(Some(&tip.to_string_lossy()));
+    let weak = Rc::downgrade(ds);
+    button.connect_clicked(move |_| {
+        let Some(ds) = weak.upgrade() else { return };
+        match &group {
+            Group::Age(a) => {
+                let (after, before) = criteria(disk_age_criteria, *a);
+                let mut r = DeepSearchRequest { after: opt_ptr(&after), before: opt_ptr(&before), ..Default::default() };
+                search(&ds, &mut r);
+            }
+            Group::Ext(ext) => {
+                let mut r = DeepSearchRequest { extensions: opt_ptr(ext), ..Default::default() };
+                search(&ds, &mut r);
+            }
         }
-        Group::Ext(ext) => {
-            let ext = ext.unwrap_or(null_mut());
-            gobject::g_object_set_data_full(button.cast(), EXT_KEY.as_ptr(), ext.cast(), Some(glib::g_free));
-            on_clicked(button, on_ext_clicked, ds);
-        }
-    }
-    tally_row_with(grid, row, button, t, whole);
+    });
+    tally_row_with(grid, row, &button, t, whole);
 }
 
 /// The files by size: a histogram of their number and of their room
-unsafe fn show_sizes(ds: *mut DuStats, st: &DiskStats) {
-    section_title(&*ds, tr("By Size").as_ptr());
-    let mut tips: Vec<*mut c_char> = Vec::with_capacity(SIZE_COUNT);
-    let mut bins: Vec<HistogramBin> = Vec::with_capacity(SIZE_COUNT);
-    for g in 0..SIZE_COUNT {
-        let mut tip = disk_format_group(disk_size_name(g as c_int), &st.sizes[g], st.n_files, st.size);
-        if !(*ds).root.is_null() && st.sizes[g].count > 0 {
-            let with = crate::glib::strdup(disk_usage_charts_search_tip(CStr::from_ptr(tip)).to_bytes());
-            glib::g_free(tip.cast());
-            tip = with;
+fn show_sizes(ds: &Stats, st: &DiskStats) {
+    section_title(ds, &tr_text("By Size"));
+    let searchable = ds.root.borrow().is_some();
+    let groups = (0..SIZE_COUNT).map(|g| {
+        let (label, name) = disk_size_texts(g as c_int);
+        let mut tip = crate::glib::cstring(&disk_group_tip(name, &st.sizes[g], st.n_files, st.size));
+        if searchable && st.sizes[g].count > 0 {
+            tip = disk_usage_charts_search_tip(&tip);
         }
-        tips.push(tip);
-        bins.push(HistogramBin { label: disk_size_label(g as c_int), tip, count: st.sizes[g].count,
-                                 size: st.sizes[g].size });
+        HistogramGroup { label: Some(label.to_owned()), tip: Some(tip), count: st.sizes[g].count, size: st.sizes[g].size }
+    });
+    let chart = histogram_chart();
+    chart.add_css_class("du-histogram");
+    chart.set_size_request(-1, 120); // a scrolled window gives the least height
+    histogram_show(&chart, groups.collect());
+    if searchable {
+        let weak = Rc::downgrade(ds);
+        histogram_on_activate(&chart, move |bin| {
+            if let Some(ds) = weak.upgrade() {
+                on_size_bar(&ds, bin);
+            }
+        });
     }
-    let chart = histogram_new();
-    gtk::gtk_widget_add_css_class(chart, c"du-histogram".as_ptr());
-    gtk::gtk_widget_set_size_request(chart, -1, 120); // a scrolled window gives the least height
-    histogram_set(chart, bins.as_ptr(), SIZE_COUNT as c_uint);
-    if !(*ds).root.is_null() {
-        histogram_set_activate(chart, Some(on_size_bar), ds.cast());
-    }
-    for tip in tips {
-        glib::g_free(tip.cast());
-    }
-    gtk::gtk_box_append((*ds).bx.cast(), chart);
+    ds.bx.append(&chart);
 }
 
-unsafe fn show_ages(ds: *mut DuStats, st: &DiskStats) {
-    let g = section(&*ds, tr("By Last Change").as_ptr());
+fn show_ages(ds: &Stats, st: &DiskStats) {
+    let g = section(ds, &tr_text("By Last Change"));
     for a in 0..AGE_COUNT {
-        group_row(ds, g, a as c_int, disk_age_name(a as c_int), &st.ages[a], st.size, Group::Age(a as c_int));
+        group_row(ds, &g, a as c_int, &text_of(disk_age_name(a as c_int)), &st.ages[a], st.size, Group::Age(a as c_int));
     }
 }
 
-unsafe fn show_extensions(ds: *mut DuStats, st: &DiskStats) {
-    let top = disk_stats_top_extensions(st, TOP_EXTENSIONS);
-    let g = section(&*ds, tr("By Extension").as_ptr());
-    for (i, e) in array_items::<DiskExtension>(top as *const GArray).iter().enumerate() {
-        let any = *e.ext != 0; // "(none)": the Deep Search has no criterion for it
-        let name = if any {
-            glib::g_strconcat(c".".as_ptr(), e.ext, null::<c_char>())
-        } else {
-            glib::g_strdup(tr("(none)").as_ptr())
-        };
-        group_row(ds, g, i as c_int, name, &e.tally, st.size, Group::Ext(any.then(|| glib::g_strdup(e.ext))));
-        glib::g_free(name.cast());
+fn show_extensions(ds: &Stats, st: &DiskStats) {
+    // SAFETY: the stats; the array of the extensions unreferenced here
+    let top: Vec<(CString, DiskTally)> = unsafe {
+        let top = disk_stats_top_extensions(st, TOP_EXTENSIONS);
+        let v = array_items::<DiskExtension>(top as *const GArray).iter()
+            .map(|e| (CStr::from_ptr(e.ext).to_owned(), e.tally)).collect();
+        glib::g_array_unref(top.cast());
+        v
+    };
+    let g = section(ds, &tr_text("By Extension"));
+    for (i, (ext, tally)) in top.into_iter().enumerate() {
+        let any = !ext.is_empty(); // "(none)": the Deep Search has no criterion for it
+        let name = if any { format!(".{}", lossy(ext.to_bytes())) } else { tr_text("(none)") };
+        group_row(ds, &g, i as c_int, &name, &tally, st.size, Group::Ext(any.then_some(ext)));
     }
-    glib::g_array_unref(top.cast());
 }
 
-unsafe extern "C" fn on_file_clicked(button: *mut gtk::GtkButton, data: *mut c_void) {
-    let ds = &*(data as *const DuStats);
-    let path = gobject::g_object_get_data(button.cast(), PATH_KEY.as_ptr()) as *const c_char;
-    if let (Some(reveal), false) = (ds.reveal, path.is_null()) {
-        reveal(ds.data, path);
+/// The last part of a path, as g_path_get_basename()
+fn basename(path: &[u8]) -> &[u8] {
+    if path.is_empty() {
+        return b".";
     }
+    let end = path.iter().rposition(|&b| b != b'/').map_or(0, |i| i + 1);
+    if end == 0 {
+        return b"/";
+    }
+    let start = path[..end].iter().rposition(|&b| b == b'/').map_or(0, |i| i + 1);
+    &path[start..end]
 }
 
 /// A path of the folder analysed (root) as a flat button, its size beside
 /// it in column 1 of row; a click shows it in the explorer
-unsafe fn path_row(ds: *mut DuStats, grid: *mut Widget, row: c_int, path: *const c_char, dir: bool, size: u64,
-                   root: *const c_char) {
-    let button = gtk::gtk_button_new();
-    gtk::gtk_button_set_has_frame(button.cast(), 0);
-    gtk::gtk_widget_add_css_class(button, c"du-file".as_ptr());
-    let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 6);
-    let icon = file_type_image_new();
-    let base = glib::g_path_get_basename(path);
-    file_type_image_set(icon, base, dir as c_int);
-    glib::g_free(base.cast());
-    gtk::gtk_box_append(bx.cast(), icon);
-    let name = label_new(inside(path, root), None, 0.0);
-    gtk::gtk_widget_set_hexpand(name, 1);
-    gtk::gtk_box_append(bx.cast(), name);
-    gtk::gtk_button_set_child(button.cast(), bx);
+fn path_row(ds: &Stats, grid: &gtk4::Grid, row: c_int, path: &CStr, dir: bool, size: u64, root: &[u8]) {
+    let button = gtk4::Button::new();
+    button.set_has_frame(false);
+    button.add_css_class("du-file");
+    let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+    let icon = file_type_image();
+    file_type_image_update(&icon, &crate::glib::cstring(basename(path.to_bytes())), dir);
+    bx.append(&icon);
+    let name = label_new(&lossy(inside(path.to_bytes(), root)), None, 0.0);
+    name.set_hexpand(true);
+    bx.append(&name);
+    button.set_child(Some(&bx));
     // TRANSLATORS: tooltip of a file of the largest files: its path
-    let format = tr("Show in Explorer: %s");
-    let tip = glib::g_strdup_printf(format.as_ptr(), path);
-    gtk::gtk_widget_set_tooltip_text(button, tip);
-    glib::g_free(tip.cast());
-    gobject::g_object_set_data_full(button.cast(), PATH_KEY.as_ptr(), glib::g_strdup(path).cast(), Some(glib::g_free));
-    on_clicked(button, on_file_clicked, ds);
-    gtk::gtk_widget_set_hexpand(button, 1);
-    gtk::gtk_grid_attach(grid.cast(), button, 0, row, 1, 1);
-    gtk::gtk_grid_attach(grid.cast(), number_take(glib::g_format_size(size), c"du-num"), 1, row, 1, 1);
+    let tip = tr_text("Show in Explorer: %s").replacen("%s", &lossy(path.to_bytes()), 1);
+    button.set_tooltip_text(Some(&tip));
+    let weak = Rc::downgrade(ds);
+    let path = path.to_owned();
+    button.connect_clicked(move |_| {
+        if let Some(reveal) = weak.upgrade().and_then(|ds| ds.reveal.clone()) {
+            reveal(&path);
+        }
+    });
+    button.set_hexpand(true);
+    grid.attach(&button, 0, row, 1, 1);
+    grid.attach(&number(&gtk4::glib::format_size(size), "du-num"), 1, row, 1, 1);
 }
 
 /// The largest files: a click shows one in the explorer
-unsafe fn show_largest(ds: *mut DuStats, st: &DiskStats, root: *const c_char) {
-    let largest = array_items::<DiskBigFile>(st.largest);
+fn show_largest(ds: &Stats, st: &DiskStats, root: &[u8]) {
+    // SAFETY: the array of the largest files of the stats, with their paths
+    let largest: Vec<(CString, u64)> = unsafe {
+        array_items::<DiskBigFile>(st.largest).iter().take(TOP_FILES)
+            .map(|f| (CStr::from_ptr(f.path).to_owned(), f.size)).collect()
+    };
     if largest.is_empty() {
         return;
     }
-    let g = section(&*ds, tr("Largest Files").as_ptr());
-    for (i, f) in largest.iter().take(TOP_FILES).enumerate() {
-        path_row(ds, g, i as c_int, f.path, false, f.size, root);
-    }
-}
-
-unsafe extern "C" fn on_mode_clicked(button: *mut gtk::GtkButton, data: *mut c_void) {
-    let ds = &*(data as *const DuStats);
-    if let Some(filter) = ds.filter {
-        filter(ds.data, gobject::g_object_get_data(button.cast(), MODE_KEY.as_ptr()) as isize as c_int);
+    let g = section(ds, &tr_text("Largest Files"));
+    for (i, (path, size)) in largest.iter().enumerate() {
+        path_row(ds, &g, i as c_int, path, false, *size, root);
     }
 }
 
 /// A flat button that counts the files of mode only (GIT_FILTER_NONE: all)
-unsafe fn mode_button(ds: *mut DuStats, text: *const c_char, tip: *const c_char, mode: c_int) -> *mut Widget {
-    let button = gtk::gtk_button_new();
-    gtk::gtk_button_set_has_frame(button.cast(), 0);
-    gtk::gtk_widget_add_css_class(button, c"du-file".as_ptr());
-    let l = label_new(text, None, 0.0);
-    gtk::gtk_label_set_ellipsize(l.cast(), pango::PANGO_ELLIPSIZE_END);
-    gtk::gtk_button_set_child(button.cast(), l);
-    gtk::gtk_widget_set_tooltip_text(button, tip);
-    gobject::g_object_set_data(button.cast(), MODE_KEY.as_ptr(), mode as isize as *mut c_void);
-    on_clicked(button, on_mode_clicked, ds);
+fn mode_button(ds: &Stats, text: &str, tip: &str, mode: c_int) -> gtk4::Button {
+    let button = flat_button(text);
+    button.set_tooltip_text(Some(tip));
+    let weak = Rc::downgrade(ds);
+    button.connect_clicked(move |_| {
+        if let Some(filter) = weak.upgrade().and_then(|ds| ds.filter.clone()) {
+            filter(mode);
+        }
+    });
     button
 }
 
 /// A tally of the work tree whose name counts the files of mode only
-unsafe fn git_row(ds: *mut DuStats, grid: *mut Widget, row: c_int, name: *const c_char, mode: c_int, t: &DiskTally,
-                  whole: u64) {
+fn git_row(ds: &Stats, grid: &gtk4::Grid, row: c_int, name: &str, mode: c_int, t: &DiskTally, whole: u64) {
     let tip = if mode == GIT_FILTER_REPO {
-        tr("Count Only the Repository Files (Tracked and Untracked)")
+        tr_text("Count Only the Repository Files (Tracked and Untracked)")
     } else {
-        tr("Count Only the Ignored Files")
+        tr_text("Count Only the Ignored Files")
     };
-    tally_row_with(grid, row, mode_button(ds, name, tip.as_ptr(), mode), t, whole);
+    tally_row_with(grid, row, &mode_button(ds, name, &tip, mode), t, whole);
 }
 
 /// A tree read with a git filter: what it holds, and the way back
-unsafe fn show_git_filter(ds: *mut DuStats, mode: c_int) {
-    let g = section(&*ds, tr("Git Repository").as_ptr());
+fn show_git_filter(ds: &Stats, mode: c_int) {
+    let g = section(ds, &tr_text("Git Repository"));
     // TRANSLATORS: the files counted in the Disk Usage tab
     let counted = if mode == GIT_FILTER_REPO {
-        tr("The repository files (tracked and untracked)")
+        tr_text("The repository files (tracked and untracked)")
     } else {
-        tr("The ignored files")
+        tr_text("The ignored files")
     };
-    fact(g, 0, tr("Counted").as_ptr(), glib::g_strdup(counted.as_ptr()));
-    let all = mode_button(ds, tr("Count All Files").as_ptr(), tr("Count All Files Again").as_ptr(), GIT_FILTER_NONE);
-    gtk::gtk_widget_set_halign(all, gtk::GTK_ALIGN_START);
-    gtk::gtk_grid_attach(g.cast(), all, 0, 1, 4, 1);
+    fact(&g, 0, &tr_text("Counted"), &counted);
+    let all = mode_button(ds, &tr_text("Count All Files"), &tr_text("Count All Files Again"), GIT_FILTER_NONE);
+    all.set_halign(gtk4::Align::Start);
+    g.attach(&all, 0, 1, 4, 1);
 }
 
 /// The room of the work tree: tracked, untracked, ignored, history, nested
-unsafe fn show_git(ds: *mut DuStats, git: &GitSpace, st: &DiskStats) {
-    let g = section(&*ds, tr("Git Repository").as_ptr());
+fn show_git(ds: &Stats, git: &GitSpace, st: &DiskStats) {
+    let g = section(ds, &tr_text("Git Repository"));
     let mut row = 0;
     if git.inside {
         // TRANSLATORS: the top of the git work tree holding the folder analysed
-        let top = git.top_shown.as_ref().unwrap_or(&git.top).as_ptr();
-        fact(g, row, tr("Repository").as_ptr(), glib::g_strdup(top));
+        let top = git.top_shown.as_ref().unwrap_or(&git.top);
+        fact(&g, row, &tr_text("Repository"), &lossy(top.to_bytes()));
         row += 1;
     }
     // TRANSLATORS: files of the git index
-    git_row(ds, g, row, tr("Tracked").as_ptr(), GIT_FILTER_REPO, &git.tracked, st.size);
+    git_row(ds, &g, row, &tr_text("Tracked"), GIT_FILTER_REPO, &git.tracked, st.size);
     row += 1;
     // TRANSLATORS: files of the work tree not in the git index and not ignored
     if git.untracked.size > 0 || git.untracked.count > 0 {
-        git_row(ds, g, row, tr("Untracked").as_ptr(), GIT_FILTER_REPO, &git.untracked, st.size);
+        git_row(ds, &g, row, &tr_text("Untracked"), GIT_FILTER_REPO, &git.untracked, st.size);
         row += 1;
     }
     // TRANSLATORS: files left out of git by .gitignore
-    git_row(ds, g, row, tr("Ignored").as_ptr(), GIT_FILTER_IGNORED, &git.ignored, st.size);
+    git_row(ds, &g, row, &tr_text("Ignored"), GIT_FILTER_IGNORED, &git.ignored, st.size);
     row += 1;
     // TRANSLATORS: the .git folder: the commits, the objects, the index
     if git.history.size > 0 {
-        tally_row(g, row, tr("History (.git)").as_ptr(), &git.history, st.size);
+        tally_row(&g, row, &tr_text("History (.git)"), &git.history, st.size);
         row += 1;
     }
     if git.nested.size > 0 {
-        tally_row(g, row, tr("Submodules, nested repositories").as_ptr(), &git.nested, st.size);
+        tally_row(&g, row, &tr_text("Submodules, nested repositories"), &git.nested, st.size);
     }
 }
 
-unsafe fn show_git_entries(ds: *mut DuStats, title: *const c_char, entries: &[GitSpaceEntry], root: *const c_char) {
+fn show_git_entries(ds: &Stats, title: &str, entries: &[GitSpaceEntry], root: &[u8]) {
     if entries.is_empty() {
         return;
     }
-    let g = section(&*ds, title);
+    let g = section(ds, title);
     for (i, e) in entries.iter().enumerate() {
-        path_row(ds, g, i as c_int, e.path.as_ptr(), e.dir, e.size, root);
+        path_row(ds, &g, i as c_int, &e.path, e.dir, e.size, root);
     }
 }
 
-unsafe fn show_errors(ds: &DuStats, st: &DiskStats) {
+fn show_errors(ds: &DuStats, st: &DiskStats) {
     if st.n_errors == 0 {
         return;
     }
-    let n = count_text(st.n_errors);
     // TRANSLATORS: %s is a number of entries
     let format = ntr("Unreadable (%s entry)", "Unreadable (%s entries)", st.n_errors);
-    let title = glib::g_strdup_printf(format.as_ptr(), n);
-    let g = section(ds, title);
-    glib::g_free(title.cast());
-    glib::g_free(n.cast());
-    for (i, e) in array_items::<DiskError>(st.errors).iter().take(ERRORS_SHOWN).enumerate() {
-        let path = label_new(e.path, None, 0.0);
-        gtk::gtk_widget_set_hexpand(path, 1);
-        let tip = glib::g_strdup_printf(c"%s\n%s".as_ptr(), e.path, e.message);
-        gtk::gtk_widget_set_tooltip_text(path, tip);
-        glib::g_free(tip.cast());
-        gtk::gtk_grid_attach(g.cast(), path, 0, i as c_int, 1, 1);
-        gtk::gtk_grid_attach(g.cast(), label_new(e.message, Some(c"du-muted"), 1.0), 1, i as c_int, 1, 1);
+    let g = section(ds, &format.to_string_lossy().replacen("%s", &st.n_errors.to_string(), 1));
+    // SAFETY: the array of the errors of the stats, with their strings
+    let errors: Vec<(String, String)> = unsafe {
+        array_items::<DiskError>(st.errors).iter().take(ERRORS_SHOWN)
+            .map(|e| (text_of(e.path), text_of(e.message))).collect()
+    };
+    for (i, (path, message)) in errors.iter().enumerate() {
+        let l = label_new(path, None, 0.0);
+        l.set_hexpand(true);
+        l.set_tooltip_text(Some(&format!("{path}\n{message}")));
+        g.attach(&l, 0, i as c_int, 1, 1);
+        g.attach(&label_new(message, Some("du-muted"), 1.0), 1, i as c_int, 1, 1);
     }
 }
 
 /// Show the statistics of a scan that is over (cancelled or not), with the
-/// room of its work tree (git, NULL outside one or for a tree read with a
+/// room of its work tree (git, None outside one or for a tree read with a
 /// filter: mode); scan NULL: a note that they come once the folder is read
 ///
 /// # Safety
-/// `stats` is NULL or a widget; `scan` and `git` NULL or valid.
-pub unsafe fn disk_usage_stats_show(stats: *mut Widget, scan: *const DiskScan, git: Option<&GitSpace>, mode: c_int) {
-    let ds = if stats.is_null() {
-        null_mut()
-    } else {
-        gobject::g_object_get_data(stats.cast(), STATS_KEY.as_ptr()) as *mut DuStats
-    };
-    if ds.is_null() {
-        return;
-    }
-    loop {
-        let child = gtk::gtk_widget_get_first_child((*ds).bx);
-        if child.is_null() {
-            break;
-        }
-        gtk::gtk_box_remove((*ds).bx.cast(), child);
+/// `scan` is NULL or valid.
+pub unsafe fn disk_usage_stats_show(stats: &gtk4::Widget, scan: *const DiskScan, git: Option<&GitSpace>, mode: c_int) {
+    let Some(ds) = rust_data::<_, DuStats>(stats, STATS_KEY) else { return };
+    while let Some(child) = ds.bx.first_child() {
+        ds.bx.remove(&child);
     }
     if scan.is_null() {
-        glib::g_free((*ds).root.cast());
-        (*ds).root = null_mut();
-        let note = label_new(tr("The statistics come once the folder is read").as_ptr(), Some(c"du-muted"), 0.0);
-        gtk::gtk_label_set_wrap(note.cast(), 1);
-        gtk::gtk_label_set_ellipsize(note.cast(), pango::PANGO_ELLIPSIZE_NONE);
-        gtk::gtk_box_append((*ds).bx.cast(), note);
+        ds.root.replace(None);
+        let note = label_new(&tr_text("The statistics come once the folder is read"), Some("du-muted"), 0.0);
+        note.set_wrap(true);
+        note.set_ellipsize(EllipsizeMode::None);
+        ds.bx.append(&note);
         return;
     }
     let st = &*disk_scan_stats(scan);
-    let root = disk_scan_root_path(scan);
+    let root_ptr = disk_scan_root_path(scan);
+    let root = if root_ptr.is_null() { CString::default() } else { CStr::from_ptr(root_ptr).to_owned() };
     // A git filter cannot be repeated by the Deep Search: its groups stay put
-    glib::g_free((*ds).root.cast());
-    (*ds).root = if mode == GIT_FILTER_NONE && (*ds).search.is_some() { glib::g_strdup(root) } else { null_mut() };
-    (*ds).sizes = st.sizes;
-    show_overview(&*ds, st, root);
+    let searchable = mode == GIT_FILTER_NONE && ds.search.is_some() && !root_ptr.is_null();
+    ds.root.replace(searchable.then(|| root.clone()));
+    ds.sizes.set(st.sizes);
+    let root = root.to_bytes();
+    show_overview(&ds, st, root);
     if let Some(git) = git {
-        show_git(ds, git, st);
+        show_git(&ds, git, st);
     } else if mode != GIT_FILTER_NONE {
-        show_git_filter(ds, mode);
+        show_git_filter(&ds, mode);
     }
     if st.n_files > 0 {
-        show_kinds(&*ds, st);
-        show_sizes(ds, st);
-        show_ages(ds, st);
-        show_extensions(ds, st);
-        show_largest(ds, st, root);
+        show_kinds(&ds, st);
+        show_sizes(&ds, st);
+        show_ages(&ds, st);
+        show_extensions(&ds, st);
+        show_largest(&ds, st, root);
     }
     if let Some(git) = git {
-        show_git_entries(ds, tr("Largest Ignored Entries").as_ptr(), &git.ignored_top, root);
-        show_git_entries(ds, tr("Largest Tracked Files").as_ptr(), &git.tracked_top, root);
+        show_git_entries(&ds, &tr_text("Largest Ignored Entries"), &git.ignored_top, root);
+        show_git_entries(&ds, &tr_text("Largest Tracked Files"), &git.tracked_top, root);
     }
-    show_errors(&*ds, st);
-}
-
-unsafe extern "C" fn stats_free(data: *mut c_void) {
-    let ds = Box::from_raw(data as *mut DuStats);
-    glib::g_free(ds.root.cast());
+    show_errors(&ds, st);
 }
 
 /// The panel in its scrolled window; reveal(data, path): a largest file
@@ -624,18 +596,24 @@ unsafe extern "C" fn stats_free(data: *mut c_void) {
 /// group of files clicked (disk_usage_charts.rs)
 ///
 /// # Safety
-/// The functions take `data`.
-pub unsafe extern "C" fn disk_usage_stats_new(reveal: Reveal, filter: Filter, search: DiskUsageSearch,
-                                              data: *mut c_void) -> *mut Widget {
-    let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 4);
-    let ds = Box::into_raw(Box::new(DuStats { bx, reveal, filter, search, data, root: null_mut(),
-                                              sizes: [DiskTally { size: 0, count: 0 }; SIZE_COUNT] }));
-    gtk::gtk_widget_add_css_class(bx, c"du-stats".as_ptr());
-    let scroll = gtk::gtk_scrolled_window_new();
-    gtk::gtk_scrolled_window_set_policy(scroll.cast(), gtk::GTK_POLICY_NEVER, gtk::GTK_POLICY_AUTOMATIC);
-    gtk::gtk_widget_set_vexpand(scroll, 1);
-    gtk::gtk_scrolled_window_set_child(scroll.cast(), bx);
-    gobject::g_object_set_data_full(scroll.cast(), STATS_KEY.as_ptr(), ds.cast(), Some(stats_free));
-    disk_usage_stats_show(scroll, null(), None, GIT_FILTER_NONE);
-    scroll
+/// The functions take `data`, alive as long as the panel.
+pub unsafe fn disk_usage_stats_new(reveal: Reveal, filter: Filter, search: DiskUsageSearch, data: *mut c_void)
+                                   -> gtk4::Widget {
+    let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
+    bx.add_css_class("du-stats");
+    let ds = Rc::new(DuStats {
+        bx: bx.clone(),
+        reveal: reveal.map(|f| Rc::new(move |path: &CStr| unsafe { f(data, path.as_ptr()) }) as Rc<dyn Fn(&CStr)>),
+        filter: filter.map(|f| Rc::new(move |mode: c_int| unsafe { f(data, mode) }) as Rc<dyn Fn(c_int)>),
+        search: disk_usage_search_fn(search, data),
+        root: RefCell::new(None),
+        sizes: Cell::new([DiskTally { size: 0, count: 0 }; SIZE_COUNT]),
+    });
+    let scroll = gtk4::ScrolledWindow::new();
+    scroll.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
+    scroll.set_vexpand(true);
+    scroll.set_child(Some(&bx));
+    set_rust_data(&scroll, STATS_KEY, ds);
+    disk_usage_stats_show(scroll.upcast_ref(), null(), None, GIT_FILTER_NONE);
+    scroll.upcast()
 }
