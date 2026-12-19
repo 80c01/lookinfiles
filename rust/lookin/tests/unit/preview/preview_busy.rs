@@ -16,7 +16,7 @@ use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_types::AppData;
 use lookin::preview::preview_busy::*;
 use std::cell::Cell;
-use std::ffi::{c_int, c_void};
+use std::ffi::c_int;
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
 
@@ -254,20 +254,24 @@ thread_local! {
     static DESTROY_CALLS: Cell<i32> = const { Cell::new(0) };
 }
 
-unsafe extern "C" fn on_then(_data: *mut c_void) -> glib::gboolean {
-    THEN_CALLS.set(THEN_CALLS.get() + 1);
-    glib::GFALSE
-}
+/// Counts its drop, as the destroy notify of the C API did for data 7
+struct Guard;
 
-unsafe extern "C" fn on_destroy(data: *mut c_void) {
-    assert_eq!(data as usize, 7);
-    DESTROY_CALLS.set(DESTROY_CALLS.get() + 1);
+impl Drop for Guard {
+    fn drop(&mut self) {
+        DESTROY_CALLS.set(DESTROY_CALLS.get() + 1);
+    }
 }
 
 fn show(app: *mut AppData, name: &str, c: *mut gio::GCancellable, data: usize) {
     let n = cstr(name);
-    // SAFETY: the app, a C string, NULL or a cancellable; functions of the right types
-    unsafe { preview_busy_show_then(app, n.as_ptr(), c, Some(on_then), data as *mut c_void, Some(on_destroy)) };
+    let guard = (data == 7).then(|| Guard);
+    let then = Box::new(move || {
+        let _held = &guard;
+        THEN_CALLS.set(THEN_CALLS.get() + 1);
+    });
+    // SAFETY: the app, a C string, NULL or a cancellable
+    unsafe { preview_busy_show_then(app, n.as_ptr(), c, then) };
 }
 
 fn calls() -> (i32, i32) {

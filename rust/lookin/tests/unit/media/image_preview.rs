@@ -14,7 +14,6 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::gdk_pixbuf::ffi as pixbuf;
 use gtk4::ffi as g;
 use gtk4::gio::ffi as gio;
-use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, app_notice_get};
 use lookin::core::app_types::AppData;
@@ -23,7 +22,7 @@ use lookin::preview::preview_busy::{preview_busy_attach, preview_busy_show_then,
 use lookin::preview::preview_state::*;
 use lookin::search::search::{do_viewer_search, hide_search, search_bar_new, search_free, search_init, show_search};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_uint, c_void};
+use std::ffi::{c_char, c_int, c_uint};
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
@@ -156,10 +155,6 @@ fn write_png(w: &World, name: &str, width: c_int, height: c_int) -> String {
     path
 }
 
-unsafe extern "C" fn no_then(_data: *mut c_void) -> glib::gboolean {
-    glib::GFALSE
-}
-
 fn notice_visible(w: &World) -> bool {
     // SAFETY: a live widget
     unsafe { g::gtk_widget_get_visible(w.notice) != 0 }
@@ -168,7 +163,7 @@ fn notice_visible(w: &World) -> bool {
 /// The busy notice shown at once
 fn busy_show(w: &World) {
     // SAFETY: the world's app and cancellable
-    unsafe { preview_busy_show_then(w.app, c"x".as_ptr(), w.busy, Some(no_then), null_mut(), None) };
+    unsafe { preview_busy_show_then(w.app, c"x".as_ptr(), w.busy, Box::new(|| {})) };
     assert!(notice_visible(w));
 }
 

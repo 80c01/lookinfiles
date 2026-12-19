@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	14970	24779	4725	0	0	229
+# total	14965	24743	4714	0	0	229
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -238,7 +238,7 @@ rust/lookin/src/preview/dir_preview.rs	19	23	2	0	0	0
 rust/lookin/src/preview/image_prefetch.rs	2	2	1	0	0	0
 rust/lookin/src/preview/pdf.rs	37	67	20	0	0	2
 rust/lookin/src/preview/pdf_worker.rs	17	90	3	0	0	0
-rust/lookin/src/preview/preview_busy.rs	21	56	18	0	0	1
+rust/lookin/src/preview/preview_busy.rs	19	52	15	0	0	1
 rust/lookin/src/preview/preview_doc.rs	48	135	39	0	0	0
 rust/lookin/src/preview/preview_doc_table.rs	17	23	12	0	0	0
 rust/lookin/src/preview/preview_doc_view.rs	15	43	4	0	0	1
@@ -258,7 +258,7 @@ rust/lookin/src/preview/preview_tagbar.rs	38	65	23	0	0	1
 rust/lookin/src/preview/ps_convert.rs	5	61	4	0	0	0
 rust/lookin/src/preview/text_chunks.rs	12	35	9	0	0	1
 rust/lookin/src/preview/viewer.rs	19	45	9	0	0	0
-rust/lookin/src/preview/viewer_text.rs	16	44	7	0	0	0
+rust/lookin/src/preview/viewer_text.rs	16	16	2	0	0	0
 rust/lookin/src/preview/web_address.rs	1	1	1	0	0	0
 rust/lookin/src/preview/web_engine.rs	39	63	36	0	0	0
 rust/lookin/src/preview/web_keys.rs	0	0	1	0	0	0
@@ -535,7 +535,7 @@ rust/lookin/tests/unit/media/animation.rs	8	10	4	0	0	1
 rust/lookin/tests/unit/media/audio.rs	28	5	0	0	0	0
 rust/lookin/tests/unit/media/gif_decoder.rs	4	0	0	0	0	0
 rust/lookin/tests/unit/media/image_decode.rs	4	4	0	0	0	0
-rust/lookin/tests/unit/media/image_preview.rs	30	23	2	0	0	0
+rust/lookin/tests/unit/media/image_preview.rs	29	22	1	0	0	0
 rust/lookin/tests/unit/media/image_utils.rs	11	17	0	0	0	0
 rust/lookin/tests/unit/media/inline_animation.rs	4	5	0	0	0	0
 rust/lookin/tests/unit/media/jpeg_decode.rs	13	14	3	0	0	0
@@ -566,7 +566,7 @@ rust/lookin/tests/unit/preview/diff_tab_render.rs	30	17	0	0	0	0
 rust/lookin/tests/unit/preview/dir_preview.rs	38	11	0	0	0	0
 rust/lookin/tests/unit/preview/image_prefetch.rs	16	5	0	0	0	0
 rust/lookin/tests/unit/preview/pdf.rs	54	27	1	0	0	0
-rust/lookin/tests/unit/preview/preview_busy.rs	23	22	2	0	0	0
+rust/lookin/tests/unit/preview/preview_busy.rs	21	19	0	0	0	0
 rust/lookin/tests/unit/preview/preview_doc.rs	47	10	0	0	0	0
 rust/lookin/tests/unit/preview/preview_doc_view.rs	50	41	0	0	0	0
 rust/lookin/tests/unit/preview/preview_folding.rs	39	17	1	0	0	0

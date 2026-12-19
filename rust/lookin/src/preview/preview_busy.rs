@@ -18,8 +18,6 @@ use std::ptr::null_mut;
 
 type Widget = gtk::GtkWidget;
 type Gboolean = glib::gboolean;
-type SourceFunc = unsafe extern "C" fn(*mut c_void) -> Gboolean;
-type DestroyNotify = unsafe extern "C" fn(*mut c_void);
 
 /// Previews ready sooner show no notice (it would only flicker)
 const PREVIEW_BUSY_DELAY_MS: c_uint = 150;
@@ -71,9 +69,7 @@ struct BusyLearn {
 /// A display of preview_busy_show_then()
 struct BusyThen {
     pb: *mut PreviewBusy,
-    func: SourceFunc,
-    data: *mut c_void,
-    destroy: Option<DestroyNotify>,
+    then: Option<Box<dyn FnOnce()>>,
 }
 
 thread_local! {
@@ -305,47 +301,33 @@ pub unsafe extern "C" fn preview_busy_learn(app: *mut AppData, kind: c_int, byte
 }
 
 unsafe extern "C" fn busy_then_free(data: *mut c_void) {
-    let bt = Box::from_raw(data as *mut BusyThen);
-    if let Some(destroy) = bt.destroy {
-        if !bt.data.is_null() {
-            destroy(bt.data);
-        }
-    }
+    drop(Box::from_raw(data as *mut BusyThen));
 }
 
 unsafe extern "C" fn run_then(data: *mut c_void) -> Gboolean {
     let bt = data as *mut BusyThen;
     (*(*bt).pb).then = null_mut(); // freed after this run
-    ((*bt).func)((*bt).data)
+    if let Some(then) = (*bt).then.take() {
+        then();
+    }
+    glib::GFALSE
 }
 
 /// A display expected to be slow: the notice for name is shown at once and
-/// then(data) runs once it is on screen. Not run if cancellable is cancelled
-/// first or another display or stop comes; destroy(data) is called in
-/// every case.
-pub unsafe extern "C" fn preview_busy_show_then(app: *mut AppData, name: *const c_char, cancellable: *mut gio::GCancellable,
-                                                then: Option<SourceFunc>, data: *mut c_void,
-                                                destroy: Option<DestroyNotify>) {
+/// then runs once it is on screen. Not run if cancellable is cancelled
+/// first or another display or stop comes; then is dropped in every case.
+///
+/// # Safety
+/// `app` the application's data; `name` a C string; `cancellable` NULL or
+/// a cancellable.
+pub unsafe fn preview_busy_show_then(app: *mut AppData, name: *const c_char, cancellable: *mut gio::GCancellable,
+                                     then: Box<dyn FnOnce()>) {
     let pb = (*app).preview_busy as *mut PreviewBusy;
     let on_screen = !pb.is_null() && gtk::gtk_widget_get_mapped((*pb).content) != 0;
-    let Some(then) = then else {
-        // The C called NULL: a crash; nothing to run here
-        if let Some(destroy) = destroy {
-            if !data.is_null() {
-                destroy(data);
-            }
-        }
-        return;
-    };
     if !on_screen || cancellable.is_null() || gio::g_cancellable_is_cancelled(cancellable) != 0 {
         // No notice to draw (preview not on screen): display now
         if cancellable.is_null() || gio::g_cancellable_is_cancelled(cancellable) == 0 {
-            then(data);
-        }
-        if let Some(destroy) = destroy {
-            if !data.is_null() {
-                destroy(data);
-            }
+            then();
         }
         return;
     }
@@ -362,10 +344,11 @@ pub unsafe extern "C" fn preview_busy_show_then(app: *mut AppData, name: *const 
         (*pb).name = glib::g_strdup(name);
     }
     on_delay(pb.cast());
-    let bt = Box::into_raw(Box::new(BusyThen { pb, func: then, data, destroy }));
+    let bt = Box::into_raw(Box::new(BusyThen { pb, then: Some(then) }));
     (*pb).then = after_frame_new((*pb).content, NOTICE_FRAME_WAIT_MS, Some(run_then), bt.cast(), Some(busy_then_free));
     if (*pb).then.is_null() {
         run_then(bt.cast());
         busy_then_free(bt.cast());
     }
 }
+
