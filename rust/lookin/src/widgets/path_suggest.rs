@@ -3,20 +3,20 @@
 //! entries of the folder typed, read in the background, then the extra
 //! suggestions of the caller; keys to choose, complete and take one.
 //!
-//! Rust API: `attach()`, `set_extra()`, `is_open()`; the path_suggest_*
-//! functions are thin wrappers for the callers holding raw pointers.
+//! Its API: `attach()`, `set_extra()`, `is_open()`.
+
+#![forbid(unsafe_code)]
 
 use crate::core::folder_complete;
-use crate::glib::{cstr, cstring, path_bytes, path_from_bytes};
+use crate::glib::{cstring, path_bytes, path_from_bytes};
 use crate::gtk_glue::{self, adopt};
 use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_uint, c_void};
+use std::ffi::{c_int, c_uint};
 use std::rc::{Rc, Weak};
 
-use gtk4::ffi::GtkWidget;
 use crate::theme::icons::{file_type_image_update, glyph_image, glyph_image_update, icon_image};
 
 /// PathSuggestKind
@@ -33,8 +33,6 @@ const SUGGEST_MAX: usize = 50;
 /// PATH_SUGGEST_FOLDERS, PATH_SUGGEST_PROGRAMS
 const FOLDERS: c_int = 0;
 const PROGRAMS: c_int = 1;
-
-type Extra = unsafe extern "C" fn(text: *const c_char, is_path: c_int, out: *mut glib::ffi::GPtrArray, data: *mut c_void);
 
 /// Extra suggestions from a Rust closure: (text typed, whether it is a
 /// path) -> the texts to add
@@ -546,54 +544,3 @@ pub fn is_open(entry: &impl IsA<gtk4::Widget>) -> bool {
     adopt();
     of_entry(entry).is_some_and(|s| s.popover.is_visible())
 }
-
-/// attach() for C-shaped callers
-///
-/// # Safety
-/// `entry` is a GtkEntry (a GtkEditable).
-pub unsafe extern "C" fn path_suggest_attach(entry: *mut GtkWidget, kind: c_int) {
-    adopt();
-    attach(&*gtk_glue::borrow_c(entry), kind);
-}
-
-/// set_extra() for C-shaped callers: extra fills a GPtrArray with newly
-/// allocated strings, taken here
-///
-/// # Safety
-/// `entry` is a widget; extra takes data, alive with the entry.
-pub unsafe extern "C" fn path_suggest_set_extra(entry: *mut GtkWidget, extra: Option<Extra>, data: *mut c_void) {
-    if entry.is_null() {
-        return;
-    }
-    let extra = extra.map(|f| -> ExtraFn {
-        Rc::new(move |text: &[u8], is_path: bool| {
-            let mut out = Vec::new();
-            // SAFETY: a new GPtrArray handed to the caller's function, its
-            // strings (newly allocated) taken here
-            unsafe {
-                let array = glib::ffi::g_ptr_array_new();
-                let t = cstring(text);
-                f(t.as_ptr(), is_path as c_int, array, data);
-                for i in 0..(*array).len as usize {
-                    let p = *(*array).pdata.add(i) as *mut c_char;
-                    if let Some(b) = cstr(p) {
-                        out.push(b.to_vec());
-                    }
-                    glib::ffi::g_free(p.cast());
-                }
-                glib::ffi::g_ptr_array_unref(array);
-            }
-            out
-        })
-    });
-    set_extra(&*gtk_glue::borrow_c(entry), extra);
-}
-
-/// is_open() for C-shaped callers
-///
-/// # Safety
-/// `entry` is NULL or a widget.
-pub unsafe extern "C" fn path_suggest_is_open(entry: *mut GtkWidget) -> c_int {
-    (!entry.is_null() && is_open(&*gtk_glue::borrow_c(entry))) as c_int
-}
-

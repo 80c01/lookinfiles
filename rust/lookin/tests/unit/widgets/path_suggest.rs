@@ -12,9 +12,9 @@ use gtk4::ffi as g;
 use gtk4::ffi::{GtkEventController, GtkWidget};
 use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
-use lookin::widgets::path_suggest::*;
+use lookin::widgets::path_suggest as ps;
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_uint, c_void};
+use std::ffi::{c_int, c_uint};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::ptr::null_mut;
@@ -30,7 +30,7 @@ pub const SUITE: Suite = Suite {
 };
 
 // PathSuggestKind (path_suggest.rs)
-use lookin::widgets::path_suggest::{PATH_SUGGEST_FOLDERS, PATH_SUGGEST_PROGRAMS};
+use ps::{PATH_SUGGEST_FOLDERS, PATH_SUGGEST_PROGRAMS};
 
 thread_local! {
     static ROOT: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
@@ -143,7 +143,7 @@ fn shown(entry: *mut GtkWidget) -> String {
 
 fn is_open(entry: *mut GtkWidget) -> bool {
     // SAFETY: NULL or an entry
-    unsafe { path_suggest_is_open(entry) != 0 }
+    !entry.is_null() && ps::is_open(&*unsafe { lookin::gtk_glue::borrow_c(entry) })
 }
 
 fn type_text(entry: *mut GtkWidget, text: &str) {
@@ -188,7 +188,7 @@ fn field(kind: c_int) -> (*mut GtkWidget, *mut GtkWidget) {
         let entry = g::gtk_entry_new();
         g::gtk_box_append(bx.cast(), entry);
         g::gtk_box_append(bx.cast(), g::gtk_button_new_with_label(c"other".as_ptr()));
-        path_suggest_attach(entry, kind);
+        ps::attach(&*lookin::gtk_glue::borrow_c(entry), kind);
         let win = display::window(bx);
         g::gtk_widget_grab_focus(entry);
         run_loop();
@@ -249,16 +249,6 @@ fn folders() {
     destroy(win);
 }
 
-unsafe extern "C" fn extra(text: *const c_char, is_path: c_int, out: *mut gffi::GPtrArray, data: *mut c_void) {
-    // SAFETY: a C string, the output array, data the case's String
-    unsafe {
-        let calls = &mut *(data as *mut String);
-        calls.push_str(&format!("[{} {} {}]", borrowed(text).unwrap(), is_path, (*out).len));
-        gffi::g_ptr_array_add(out, gffi::g_strdup(c"python3.12".as_ptr()).cast());
-        gffi::g_ptr_array_add(out, gffi::g_strdup(c"python3.12".as_ptr()).cast());
-    }
-}
-
 fn programs() {
     if no_display() {
         return;
@@ -276,20 +266,20 @@ fn programs() {
     assert!(text(entry).ends_with("/bin/sub/"));
     assert_shown(entry, "~/bin/sub/inner/");
     assert!(key(entry, gdk::GDK_KEY_Escape, 0));
-    let mut calls = Box::new(String::new());
-    let data = (&mut *calls as *mut String).cast();
-    // SAFETY: NULL or the entry; the String outlives the entry's use of it
-    unsafe {
-        path_suggest_set_extra(entry, Some(extra), data);
-        path_suggest_set_extra(null_mut(), Some(extra), data);
-    }
+    let calls = std::rc::Rc::new(RefCell::new(String::new()));
+    let seen = calls.clone();
+    let extra: ps::ExtraFn = std::rc::Rc::new(move |text: &[u8], is_path: bool| {
+        seen.borrow_mut().push_str(&format!("[{} {}]", String::from_utf8_lossy(text), is_path as c_int));
+        vec![b"python3.12".to_vec(), b"python3.12".to_vec()]
+    });
+    // SAFETY: the entry
+    ps::set_extra(&*unsafe { lookin::gtk_glue::borrow_c(entry) }, Some(extra));
     type_text(entry, "py");
-    assert_eq!(*calls, "[ 0 0][py 0 0]"); // set_text() clears first
+    assert_eq!(*calls.borrow(), "[ 0][py 0]"); // set_text() clears first
     assert_shown(entry, "python3.12");
     type_text(entry, &text_bin);
     assert_shown(entry, "~/bin/python3 ~/bin/sub/ ~/bin/tool python3.12");
     destroy(win);
-    drop(calls);
 }
 
 fn removed() {
@@ -321,7 +311,6 @@ fn removed() {
 /// The Rust API: attach(), set_extra() with a closure, is_open()
 fn safe_api() {
     use gtk4::prelude::*;
-    use lookin::widgets::path_suggest as ps;
     if no_display() {
         return;
     }
