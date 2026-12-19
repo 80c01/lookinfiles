@@ -87,23 +87,19 @@ fn buf(tab: *mut EditorTab) -> *mut GtkTextBuffer {
 }
 
 fn toggle(tab: *mut EditorTab) -> bool {
-    // SAFETY: NULL or a live tab
-    unsafe { editor_lines_toggle_comment(tab) != 0 }
+    editor_lines_toggle_comment(tab) != 0
 }
 
 fn mv(tab: *mut EditorTab, dir: i32) -> bool {
-    // SAFETY: a live tab
-    unsafe { editor_lines_move(tab, dir) != 0 }
+    editor_lines_move(tab, dir) != 0
 }
 
 fn dup(tab: *mut EditorTab, dir: i32) {
-    // SAFETY: NULL or a live tab
-    unsafe { editor_lines_duplicate(tab, dir) };
+    editor_lines_duplicate(tab, dir);
 }
 
 fn del(tab: *mut EditorTab) {
-    // SAFETY: NULL or a live tab
-    unsafe { editor_lines_delete(tab) };
+    editor_lines_delete(tab);
 }
 
 fn comment() {

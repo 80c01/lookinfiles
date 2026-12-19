@@ -3,10 +3,13 @@
 //! left out when the selection ends at its start), else the cursor's line.
 //! Each is one undo step; the cursor and the selection follow the lines.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::EditorTab;
 use crate::editor::line_comment::{syntax as comment_syntax, toggle_text};
-use crate::glib::{cstr, Gboolean, FALSE, TRUE};
-use gtk4::glib::translate::{from_glib_borrow, Borrowed};
+use crate::editor::editor_defs::{tab_buffer, tab_view};
+use crate::editor::editor_defs::tab_path_or_name;
+use crate::glib::{Gboolean, FALSE, TRUE};
 use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextIter};
 use std::ffi::c_int;
@@ -94,32 +97,18 @@ fn line_chars(b: &TextBuffer, line: c_int) -> c_int {
     span_iters(b, line, line).1.line_offset()
 }
 
-/// The buffer of tab, None without one
-///
-/// # Safety
-/// `tab` is NULL or an editor tab.
-unsafe fn tab_buffer(tab: *mut EditorTab) -> Option<Borrowed<TextBuffer>> {
-    (!tab.is_null() && !(*tab).buffer.is_null()).then(|| from_glib_borrow((*tab).buffer))
-}
-
-/// # Safety
-/// `tab` is an editor tab.
-unsafe fn scroll_to_cursor(tab: *mut EditorTab, b: &TextBuffer) {
-    if !(*tab).view.is_null() {
-        let view: Borrowed<gtk4::TextView> = from_glib_borrow((*tab).view.cast::<gtk4::ffi::GtkTextView>());
+fn scroll_to_cursor(tab: *mut EditorTab, b: &TextBuffer) {
+    if let Some(view) = tab_view(tab) {
         view.scroll_mark_onscreen(&b.get_insert());
     }
 }
 
 /// Comment the lines, or uncomment them when all are commented
 /// (line_comment); FALSE when the file's comments are not known
-///
-/// # Safety
-/// `tab` is NULL or an editor tab.
-pub unsafe fn editor_lines_toggle_comment(tab: *mut EditorTab) -> Gboolean {
+/// (tab NULL or an editor tab)
+pub fn editor_lines_toggle_comment(tab: *mut EditorTab) -> Gboolean {
     let Some(b) = tab_buffer(tab) else { return FALSE };
-    let name = cstr(if (*tab).path.is_null() { (*tab).name } else { (*tab).path });
-    let Some(syntax) = name.and_then(comment_syntax) else { return FALSE };
+    let Some(syntax) = tab_path_or_name(tab).as_deref().and_then(comment_syntax) else { return FALSE };
     let (first, last) = line_span(&b);
     let m = marks_save(&b);
     let ins_before = line_chars(&b, m.ins_line);
@@ -141,10 +130,8 @@ pub unsafe fn editor_lines_toggle_comment(tab: *mut EditorTab) -> Gboolean {
 }
 
 /// Move the lines one line up (dir < 0) or down; FALSE at the top / bottom
-///
-/// # Safety
-/// `tab` is NULL or an editor tab.
-pub unsafe fn editor_lines_move(tab: *mut EditorTab, dir: c_int) -> Gboolean {
+/// (tab NULL or an editor tab)
+pub fn editor_lines_move(tab: *mut EditorTab, dir: c_int) -> Gboolean {
     if dir == 0 {
         return FALSE;
     }
@@ -187,10 +174,8 @@ pub unsafe fn editor_lines_move(tab: *mut EditorTab, dir: c_int) -> Gboolean {
 
 /// Copy the lines above (dir < 0: the cursor stays on the upper copy) or
 /// below them (the cursor goes to the lower copy)
-///
-/// # Safety
-/// `tab` is NULL or an editor tab.
-pub unsafe fn editor_lines_duplicate(tab: *mut EditorTab, dir: c_int) {
+/// (tab NULL or an editor tab)
+pub fn editor_lines_duplicate(tab: *mut EditorTab, dir: c_int) {
     let Some(b) = tab_buffer(tab) else { return };
     let (first, last) = line_span(&b);
     let m = marks_save(&b);
@@ -205,10 +190,8 @@ pub unsafe fn editor_lines_duplicate(tab: *mut EditorTab, dir: c_int) {
 }
 
 /// Delete the lines; the cursor stays in its column on the next line
-///
-/// # Safety
-/// `tab` is NULL or an editor tab.
-pub unsafe fn editor_lines_delete(tab: *mut EditorTab) {
+/// (tab NULL or an editor tab)
+pub fn editor_lines_delete(tab: *mut EditorTab) {
     let Some(b) = tab_buffer(tab) else { return };
     let lines = b.line_count();
     let (first, last) = line_span(&b);
