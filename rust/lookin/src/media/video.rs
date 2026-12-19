@@ -5,7 +5,7 @@
 use crate::core::app_types::AppData;
 use crate::core::file_types::file_extension;
 use crate::core::file_types::FILE_KIND_VIDEO;
-use crate::gettext::{tr, tr_static};
+use crate::gettext::tr;
 use crate::glib::{cstr, printf, Arg};
 use crate::media::audio::{cancel_preview, header_dump, new_preview_cancellable, raw_header, raw_show};
 use crate::media::media_player::media_player_new;
@@ -293,10 +293,11 @@ pub unsafe fn video_preview_seek_key(app: *mut AppData, keyval: c_uint, state: g
 unsafe fn render_video_raw(app: *mut AppData, name: *const c_char, full: *const c_char) {
     video_preview_stop(app);
     let mut out = Vec::new();
-    raw_header(app, name, full, &mut out, tr_static("Container:    %s\n"), tr_static("Modified:     %s\n"),
-               tr_static("              Press 'm' to switch to interactive video player\n"));
+    raw_header(app, cstr(name).unwrap_or_default(), cstr(full).unwrap_or_default(), &mut out,
+               &tr("Container:    %s\n"), &tr("Modified:     %s\n"),
+               &tr("              Press 'm' to switch to interactive video player\n"));
     // Read first 512 bytes for hex dump
-    header_dump(&mut out, full, None);
+    header_dump(&mut out, cstr(full).unwrap_or_default(), None);
     raw_show(app, &out);
 }
 
