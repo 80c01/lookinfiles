@@ -16,6 +16,7 @@ use crate::code::lsp_protocol::LspTextEdit;
 use crate::core::app_types::{AppData, EditorTab};
 use crate::gettext::{ntr, tr_static};
 use crate::theme::theme::theme_add_css;
+use gtk4::glib::translate::from_glib_none;
 use gtk4::ffi as gtk;
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib::ffi as gffi;
@@ -94,7 +95,7 @@ unsafe fn on_formatted(_app: *mut AppData, tab: *mut EditorTab, answered: Gboole
         gtk::gtk_text_buffer_get_iter_at_mark(buf, &mut cur, gtk::gtk_text_buffer_get_insert(buf));
         let line = gtk::gtk_text_iter_get_line(&cur);
         let offset = gtk::gtk_text_iter_get_line_offset(&cur);
-        let n = code_edits_apply_buffer(buf, edits, utf8);
+        let n = code_edits_apply_buffer(&from_glib_none(buf), edits, utf8 != 0);
         let lines = gtk::gtk_text_buffer_get_line_count(buf);
         gtk::gtk_text_buffer_get_iter_at_line(buf, &mut cur, line.min(lines - 1));
         let mut chars = gtk::gtk_text_iter_get_chars_in_line(&cur);
@@ -171,8 +172,7 @@ unsafe extern "C" fn menu_free(data: *mut c_void) {
     drop(Box::from_raw(data as *mut Menu));
 }
 
-unsafe extern "C" fn on_applied(_app: *mut AppData, _edits: c_uint, _files: c_uint, failed: c_uint, data: *mut c_void) {
-    let j = Box::from_raw(data as *mut Job);
+unsafe fn on_applied(failed: c_uint, j: &Job) {
     if failed > 0 {
         let format = ntr("%u file could not be changed", "%u files could not be changed", failed as u64);
         let text = gffi::g_strdup_printf(format.as_ptr(), failed);
@@ -190,7 +190,10 @@ unsafe fn apply_action(from: &Job, action: &LspCodeAction, utf8: Gboolean) {
     say(from, text);
     gffi::g_free(text.cast());
     if let Some(edit) = &action.edit {
-        code_edits_apply(from.app, edit, utf8, Some(on_applied), job_new(from.app, from.tab, from.message).cast());
+        let j = Job { app: from.app, tab: from.tab, message: from.message, range: false };
+        // SAFETY: say() checks that the tab is still open
+        let done = Box::new(move |_app, _edits, _files, failed| unsafe { on_applied(failed, &j) });
+        code_edits_apply(from.app, edit, utf8 != 0, Some(done));
     }
     if let Some(command) = &action.command {
         let arguments = action.arguments.as_ref().map_or(null(), |a| a.as_ptr());

@@ -1018,7 +1018,7 @@ unsafe extern "C" fn on_server_request(client: *mut LspClient, msg: *const LspMe
         return null_mut();
     }
     let Some(edit) = lsp_parse_apply_edit((*msg).params()) else { return strdup(b"{\"applied\":false}") };
-    code_edits_apply(app, &edit, utf8_positions(client), None, null_mut());
+    code_edits_apply(app, &edit, utf8_positions(client) != 0, None);
     strdup(b"{\"applied\":true}")
 }
 

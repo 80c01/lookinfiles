@@ -8,7 +8,7 @@ use crate::support::app::{app_new, gstr};
 use crate::support::display::no_display;
 use crate::support::text::{set_text, text};
 use crate::support::widget_tree::unref;
-use crate::support::{cstr, owned, set_contents, tmp_dir, Suite};
+use crate::support::{cstr, set_contents, tmp_dir, Suite};
 use glib::ffi as gf;
 use gtk4::ffi as g;
 use gtk4::ffi::GtkTextBuffer;
@@ -16,7 +16,8 @@ use lookin::code::code_edits::*;
 use lookin::code::lsp_protocol::*;
 use lookin::core::app_types::{AppData, EditorTab};
 use std::cell::Cell;
-use std::ffi::{c_uint, c_void, CStr};
+use gtk4::glib::translate::from_glib_none;
+use std::ffi::c_uint;
 use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
@@ -31,14 +32,17 @@ fn edit_new(sl: i32, sc: i32, el: i32, ec: i32, t: Option<&str>) -> LspTextEdit 
     LspTextEdit { start_line: sl, start_col: sc, end_line: el, end_col: ec, new_text: cstr(t.unwrap_or("")) }
 }
 
+fn buffer_of(buf: *mut GtkTextBuffer) -> gtk4::TextBuffer {
+    // SAFETY: a live buffer
+    unsafe { from_glib_none(buf) }
+}
+
 fn line_of(buf: *mut GtkTextBuffer, l: i32) -> Option<String> {
-    // SAFETY: a live buffer; the result handed over
-    unsafe { owned(code_edits_line(buf, l)) }
+    Some(code_edits_line(&buffer_of(buf), l).to_string())
 }
 
 fn apply_buffer(buf: *mut GtkTextBuffer, edits: &[LspTextEdit], utf8: bool) -> c_uint {
-    // SAFETY: a live buffer
-    unsafe { code_edits_apply_buffer(buf, edits, utf8.into()) }
+    code_edits_apply_buffer(&buffer_of(buf), edits, utf8)
 }
 
 fn line() {
@@ -101,11 +105,12 @@ thread_local! {
     static GOT_CALLS: Cell<i32> = const { Cell::new(0) };
 }
 
-unsafe extern "C" fn on_done(_app: *mut AppData, edits: c_uint, files: c_uint, failed: c_uint, data: *mut c_void) {
-    // SAFETY: the case passes a C string
-    assert_eq!(unsafe { CStr::from_ptr(data.cast()) }.to_str(), Ok("data"));
-    GOT.set((edits, files, failed));
-    GOT_CALLS.set(GOT_CALLS.get() + 1);
+fn on_done(data: &'static str) -> CodeEditsDoneFunc {
+    Box::new(move |_app, edits, files, failed| {
+        assert_eq!(data, "data");
+        GOT.set((edits, files, failed));
+        GOT_CALLS.set(GOT_CALLS.get() + 1);
+    })
 }
 
 fn file_edits(path: &std::path::Path, edits: Vec<LspTextEdit>) -> LspFileEdits {
@@ -113,8 +118,8 @@ fn file_edits(path: &std::path::Path, edits: Vec<LspTextEdit>) -> LspFileEdits {
 }
 
 fn apply(app: *mut AppData, e: &LspWorkspaceEdit) {
-    // SAFETY: the app, a workspace edit, a C string for the callback
-    unsafe { code_edits_apply(app, e, 1, Some(on_done), c"data".as_ptr() as *mut c_void) };
+    // SAFETY: the app
+    unsafe { code_edits_apply(app, e, true, Some(on_done("data"))) };
 }
 
 fn workspace() {

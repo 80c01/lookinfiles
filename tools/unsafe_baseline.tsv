@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	14965	24743	4714	0	0	229
+# total	14958	24717	4706	0	0	229
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -45,10 +45,10 @@ rust/lookin/src/chrome/user_guide.rs	2	0	0	0	0	0
 rust/lookin/src/chrome/user_guide_search.rs	3	1	0	0	0	0
 rust/lookin/src/chrome/welcome_tab.rs	30	75	13	0	0	1
 rust/lookin/src/clock/clock_pill.rs	71	128	36	0	0	7
-rust/lookin/src/code/code_actions.rs	24	58	13	0	0	1
+rust/lookin/src/code/code_actions.rs	25	55	12	0	0	1
 rust/lookin/src/code/code_complete.rs	48	132	29	0	0	1
 rust/lookin/src/code/code_diag.rs	20	48	8	0	0	0
-rust/lookin/src/code/code_edits.rs	8	23	5	0	0	0
+rust/lookin/src/code/code_edits.rs	2	3	0	0	0	0
 rust/lookin/src/code/code_goto.rs	7	25	4	0	0	0
 rust/lookin/src/code/code_help.rs	48	130	30	0	0	1
 rust/lookin/src/code/code_highlight.rs	26	71	16	0	0	1
@@ -60,7 +60,7 @@ rust/lookin/src/code/code_outline.rs	9	9	1	0	0	0
 rust/lookin/src/code/code_problems.rs	49	128	27	0	0	1
 rust/lookin/src/code/code_refs.rs	52	167	30	0	0	3
 rust/lookin/src/code/code_refs_find.rs	14	55	7	0	0	0
-rust/lookin/src/code/code_rename.rs	17	49	9	0	0	1
+rust/lookin/src/code/code_rename.rs	18	48	8	0	0	1
 rust/lookin/src/code/code_symbols.rs	30	87	19	0	0	2
 rust/lookin/src/code/code_workspace_symbols.rs	33	114	20	0	0	1
 rust/lookin/src/code/lsp_client.rs	40	200	27	0	0	0
@@ -389,7 +389,7 @@ rust/lookin/tests/unit/clock/clock_pill.rs	31	4	0	0	0	0
 rust/lookin/tests/unit/code/code_actions.rs	16	10	1	0	0	0
 rust/lookin/tests/unit/code/code_complete.rs	15	8	1	0	0	0
 rust/lookin/tests/unit/code/code_diag.rs	9	13	2	0	0	0
-rust/lookin/tests/unit/code/code_edits.rs	10	7	1	0	0	0
+rust/lookin/tests/unit/code/code_edits.rs	7	5	0	0	0	0
 rust/lookin/tests/unit/code/code_goto.rs	12	15	2	0	0	0
 rust/lookin/tests/unit/code/code_help.rs	14	8	1	0	0	0
 rust/lookin/tests/unit/code/code_highlight.rs	6	5	0	0	0	0

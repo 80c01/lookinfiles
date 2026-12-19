@@ -6,6 +6,7 @@
 //! Written on the C API of GTK, as the C was.
 
 use crate::code::code_edits::{code_edits_apply, code_edits_line};
+use gtk4::glib::translate::from_glib_none;
 use crate::code::code_intel::{code_intel_prepare_rename, code_intel_rename, code_intel_supports_rename,
                               code_intel_utf8_positions};
 use crate::code::code_nav::{code_nav_is_code, CodeNavMessageFunc};
@@ -89,8 +90,7 @@ unsafe fn finish_rename_summary(app: *mut AppData, tab: *mut EditorTab, message:
 }
 
 /// After the edits: the summary (ctx freed)
-unsafe extern "C" fn on_renamed(app: *mut AppData, edits: c_uint, files: c_uint, failed: c_uint, data: *mut c_void) {
-    let ctx = data as *mut RenameCtx;
+unsafe fn on_renamed(app: *mut AppData, edits: c_uint, files: c_uint, failed: c_uint, ctx: *mut RenameCtx) {
     finish_rename_summary(app, (*ctx).tab, (*ctx).message, (*ctx).old_name, (*ctx).new_name, edits, files, failed);
     rename_ctx_free(ctx);
 }
@@ -102,7 +102,9 @@ unsafe fn on_rename_edits(app: *mut AppData, _tab: *mut EditorTab, edit: Option<
         rename_ctx_free(ctx);
         return;
     };
-    code_edits_apply(app, edit, (*ctx).utf8, Some(on_renamed), ctx.cast());
+    // SAFETY: ctx is freed by on_renamed() only
+    let done = Box::new(move |app, edits, files, failed| unsafe { on_renamed(app, edits, files, failed, ctx) });
+    code_edits_apply(app, edit, (*ctx).utf8 != 0, Some(done));
 }
 
 struct RenameDialog {
@@ -213,13 +215,12 @@ unsafe extern "C" fn on_prepare_done(_app: *mut AppData, tab: *mut EditorTab, ok
         gffi::g_free((*ctx).old_name.cast());
         (*ctx).old_name = gffi::g_strdup(placeholder);
     } else if sl >= 0 && sl == el && ec > sc && tab_alive((*ctx).app, tab) {
-        let line = code_edits_line((*tab).buffer, sl);
-        let len = libc::strlen(line);
-        if ec as usize <= len {
+        let line = code_edits_line(&from_glib_none((*tab).buffer), sl);
+        let line = line.as_bytes();
+        if ec as usize <= line.len() {
             gffi::g_free((*ctx).old_name.cast());
-            (*ctx).old_name = gffi::g_strndup(line.add(sc as usize), (ec - sc) as usize);
+            (*ctx).old_name = crate::glib::strdup(&line[sc as usize..ec as usize]);
         }
-        gffi::g_free(line.cast());
     }
     show_rename_dialog(ctx);
 }
@@ -251,15 +252,12 @@ pub unsafe extern "C" fn code_rename_start(app: *mut AppData, tab: *mut EditorTa
     let line = gtk::gtk_text_iter_get_line(&cur);
     let col = gtk::gtk_text_iter_get_line_index(&cur);
 
-    let line_str = code_edits_line((*tab).buffer, line);
-    let (mut ws, mut we) = (0, 0);
+    let line_str = code_edits_line(&from_glib_none((*tab).buffer), line);
     let lang = code_lang_from_name(crate::glib::cstr((*tab).path).unwrap_or_default());
-    let word = if code_word_at(crate::glib::cstr(line_str).unwrap_or_default(), col, lang).map(|(s, e)| { ws = s; we = e; }).is_some() {
-        gffi::g_strndup(line_str.add(ws as usize), (we - ws) as usize)
-    } else {
-        null_mut()
+    let word = match code_word_at(line_str.as_bytes(), col, lang) {
+        Some((ws, we)) => crate::glib::strdup(&line_str.as_bytes()[ws as usize..we as usize]),
+        None => null_mut(),
     };
-    gffi::g_free(line_str.cast());
     if word.is_null() || *word == 0 {
         gffi::g_free(word.cast());
         if let Some(message) = message {
