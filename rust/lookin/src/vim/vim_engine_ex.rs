@@ -8,12 +8,12 @@ use super::vim_ex::{split_pattern, vim_ex_command_names, Addr, Cmd};
 use super::vim_ex::{ADDR_CURRENT, ADDR_LAST, ADDR_MARK, ADDR_NONE, ADDR_NUMBER, ADDR_SEARCH_FWD, ADDR_SEARCH_NEXT};
 use super::vim_keys::{KEY_CR, KEY_ESC};
 use super::vim_motion::{char_class, line_end};
-use super::vim_regex::{compile as regex_compile, count as regex_count, expand, search as regex_search, vim_regex_tag_matches};
-use super::vim_text::{push_char, It};
+use super::vim_regex::{compile as regex_compile, count as regex_count, expand, is_match, search as regex_search, tag_matches};
+use super::vim_text::{gstring, push_char, It};
 use crate::glib::{atoi, cstr, strdup, utf8_strlen};
 use crate::vim_cat;
 use gtk4::ffi as gtk;
-use gtk4::glib::ffi as glib;
+use gtk4::glib::{Regex, RegexMatchFlags};
 use std::ffi::{c_char, c_int};
 use std::ptr::null_mut;
 
@@ -23,31 +23,22 @@ use std::ptr::null_mut;
 
 /// # Safety (every function)
 /// `e` is a live engine.
-pub unsafe fn compile(e: E, pattern: &[u8], quiet: bool) -> *mut glib::GRegex {
-    let mut err: *mut glib::GError = null_mut();
-    let re = regex_compile(pattern, (*e).opt.ignorecase != 0, (*e).opt.smartcase != 0, &mut err);
-    if re.is_null() {
-        if !quiet {
-            message(e, true, &vim_cat!(b"E486: Invalid pattern: ", pattern));
-        }
-        if !err.is_null() {
-            glib::g_error_free(err);
-        }
+pub unsafe fn compile(e: E, pattern: &[u8], quiet: bool) -> Option<Regex> {
+    let re = regex_compile(pattern, (*e).opt.ignorecase != 0, (*e).opt.smartcase != 0);
+    if re.is_none() && !quiet {
+        message(e, true, &vim_cat!(b"E486: Invalid pattern: ", pattern));
     }
     re
 }
 
 /// The count-th match of pattern from `from` (None: not found)
 pub unsafe fn search(e: E, pattern: &[u8], forward: bool, count: c_int, from: &It, quiet: bool) -> Option<It> {
-    let re = compile(e, pattern, quiet);
-    if re.is_null() {
-        return None;
-    }
+    let re = compile(e, pattern, quiet)?;
     let mut pos = *from;
     let mut any_wrap = false;
     for _ in 0..count.max(1) {
         let mut wrapped = false;
-        let Some((ms, _)) = regex_search((*e).buf, re, &pos, forward, (*e).opt.wrapscan != 0, &mut wrapped) else {
+        let Some((ms, _)) = regex_search(&gbuf(e), &re, &pos, forward, (*e).opt.wrapscan != 0, &mut wrapped) else {
             if !quiet {
                 if (*e).opt.wrapscan != 0 {
                     message(e, true, &vim_cat!(b"E486: Pattern not found: ", pattern));
@@ -62,14 +53,13 @@ pub unsafe fn search(e: E, pattern: &[u8], forward: bool, count: c_int, from: &I
                     message(e, true, &msg);
                 }
             }
-            glib::g_regex_unref(re);
             return None;
         };
         any_wrap = any_wrap || wrapped;
         pos = ms;
     }
     if !quiet {
-        let (total, index) = regex_count((*e).buf, re, Some(&pos));
+        let (total, index) = regex_count(&gbuf(e), &re, Some(&pos));
         let counts = vim_cat!(b"  [", index.to_string(), b"/", total.to_string(), b"]");
         if any_wrap {
             let msg = vim_cat!(
@@ -84,7 +74,7 @@ pub unsafe fn search(e: E, pattern: &[u8], forward: bool, count: c_int, from: &I
             message(e, false, &vim_cat!(if forward { b"/" } else { b"?" }, pattern, counts));
         }
     }
-    glib::g_regex_unref(re);
+    drop(re);
     (*e).hl_active = true;
     highlight_search(e);
     Some(pos)
@@ -99,10 +89,7 @@ pub unsafe fn highlight_search(e: E) {
         }
     };
     let re = compile(e, &pat, true);
-    vim_regex_tag_matches((*e).buf, re, (*e).tag_search, 20000);
-    if !re.is_null() {
-        glib::g_regex_unref(re);
-    }
+    tag_matches(&gbuf(e), re.as_ref(), &gtag((*e).tag_search), 20000);
     (*e).buffer_dirty = false;
 }
 
@@ -297,20 +284,17 @@ pub unsafe extern "C" fn vim_engine_cmdline_changed(e: E, text: *const c_char) {
         state_changed(e);
         return;
     }
-    let re = compile(e, text, true);
-    if re.is_null() {
-        return;
-    }
+    let Some(re) = compile(e, text, true) else { return };
     let from = cursor(e);
     let mut wrapped = false;
-    if let Some((ms, me)) = regex_search((*e).buf, re, &from, (*e).cl_prompt == b'/' as u32, (*e).opt.wrapscan != 0, &mut wrapped) {
+    if let Some((ms, me)) = regex_search(&gbuf(e), &re, &from, (*e).cl_prompt == b'/' as u32, (*e).opt.wrapscan != 0, &mut wrapped) {
         gtk::gtk_text_buffer_apply_tag((*e).buf, (*e).tag_incsearch, ms.p(), me.p());
         place_cursor(e, &ms);
     }
     if (*e).opt.hlsearch != 0 {
-        vim_regex_tag_matches((*e).buf, re, (*e).tag_search, 20000);
+        tag_matches(&gbuf(e), Some(&re), &gtag((*e).tag_search), 20000);
     }
-    glib::g_regex_unref(re);
+    drop(re);
     state_changed(e);
 }
 
@@ -425,17 +409,15 @@ unsafe fn resolve_address(e: E, a: &Addr, base: c_int) -> Result<c_int, Vec<u8>>
                 },
             };
             let fwd = a.kind == ADDR_SEARCH_FWD || a.kind == ADDR_SEARCH_NEXT;
-            let re = compile(e, &pat, true);
-            if re.is_null() {
+            let Some(re) = compile(e, &pat, true) else {
                 return Err(vim_cat!(b"E486: Pattern not found: ", pat));
-            }
+            };
             let mut from = iter_line(e, base);
             if fwd {
                 line_end(&mut from);
             }
             let mut wrapped = false;
-            let found = regex_search((*e).buf, re, &from, fwd, (*e).opt.wrapscan != 0, &mut wrapped);
-            glib::g_regex_unref(re);
+            let found = regex_search(&gbuf(e), &re, &from, fwd, (*e).opt.wrapscan != 0, &mut wrapped);
             match found {
                 Some((ms, _)) => l = ms.line(),
                 None => return Err(vim_cat!(b"E486: Pattern not found: ", pat)),
@@ -488,31 +470,25 @@ unsafe fn do_substitute(e: E, mut l1: c_int, mut l2: c_int, pattern: &[u8], rep:
         message(e, true, b"E16: Invalid range");
         return;
     }
-    let mut err: *mut glib::GError = null_mut();
     let ic = if icase >= 0 { icase == 1 } else { (*e).opt.ignorecase != 0 };
     let sc = if icase >= 0 { false } else { (*e).opt.smartcase != 0 };
-    let re = regex_compile(pattern, ic, sc, &mut err);
-    if re.is_null() {
+    let Some(re) = regex_compile(pattern, ic, sc) else {
         message(e, true, &vim_cat!(b"E486: Invalid pattern: ", pattern));
-        if !err.is_null() {
-            glib::g_error_free(err);
-        }
         return;
-    }
+    };
     let rs = iter_line(e, l1);
     let mut rt = iter_line(e, l2);
     line_end(&mut rt);
     let base = rs.off();
-    let mut text = rs.slice(&rt);
+    let subject = gstring(&rs.slice(&rt));
+    let mut text = subject.as_bytes().to_vec();
     text.push(0);
     let mut edits: Vec<SubEdit> = Vec::new();
-    let mut mi: *mut glib::GMatchInfo = null_mut();
     let (mut lines_changed, mut last_line_done, mut line_idx) = (0, -1, 0);
     let mut scan = 0usize;
-    glib::g_regex_match_full(re, text.as_ptr().cast(), -1, 0, 0, &mut mi, null_mut());
-    while glib::g_match_info_matches(mi) != 0 {
-        let (mut ms, mut me) = (0, 0);
-        glib::g_match_info_fetch_pos(mi, 0, &mut ms, &mut me);
+    let mi = re.match_full(subject.as_gstr(), 0, RegexMatchFlags::DEFAULT).ok();
+    while let Some(mi) = mi.as_ref().filter(|mi| mi.matches()) {
+        let (ms, me) = mi.fetch_pos(0).unwrap_or((0, 0));
         while scan < ms as usize {
             if text[scan] == b'\n' {
                 line_idx += 1;
@@ -527,10 +503,10 @@ unsafe fn do_substitute(e: E, mut l1: c_int, mut l2: c_int, pattern: &[u8], rep:
             let t = if count_only { Vec::new() } else { expand(rep, mi) };
             edits.push(SubEdit { start: ms as usize, end: me as usize, text: t });
         }
-        glib::g_match_info_next(mi, null_mut());
+        let _ = mi.next();
     }
-    glib::g_match_info_free(mi);
-    glib::g_regex_unref(re);
+    drop(mi);
+    drop(re);
     let n = edits.len() as c_int;
     let s_of = |k: c_int| if k == 1 { b"".as_slice() } else { b"s" };
     if n == 0 {
@@ -678,21 +654,17 @@ pub unsafe fn ex_global(e: E, c: &Cmd, l1: c_int, l2: c_int, invert: bool) {
         return;
     };
     let pattern = if pattern.is_empty() { (*e).last_pat.as_ref().map(|z| z.b().to_vec()).unwrap_or_default() } else { pattern };
-    let re = compile(e, &pattern, false);
-    if re.is_null() {
-        return;
-    }
+    let Some(re) = compile(e, &pattern, false) else { return };
     (*e).last_pat = Some(Z::new(&pattern));
     let mut marks = Vec::new();
     for l in l1..=l2 {
-        let text = crate::glib::cstring(&line_text(e, l));
-        let hit = glib::g_regex_match(re, text.as_ptr(), 0, null_mut()) != 0;
+        let hit = is_match(&re, &line_text(e, l));
         if hit != invert {
             let it = iter_line(e, l);
             marks.push(create_mark(e, &it));
         }
     }
-    glib::g_regex_unref(re);
+    drop(re);
     let cmd: &[u8] = if rest.is_empty() { b"p" } else { &rest };
     (*e).global_depth += 1;
     for &m in &marks {

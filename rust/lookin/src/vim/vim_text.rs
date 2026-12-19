@@ -122,6 +122,7 @@ pub unsafe fn bytes<'a>(p: *const std::ffi::c_char) -> &'a [u8] {
 }
 
 use gtk4::ffi as gtk;
+use gtk4::prelude::*;
 
 /// A GtkTextIter (the C value, copied as C copies it)
 #[derive(Clone, Copy)]
@@ -203,6 +204,48 @@ impl It {
     pub fn slice(&self, to: &It) -> Vec<u8> {
         unsafe { crate::glib::take(gtk::gtk_text_iter_get_slice(self.p(), to.p())).unwrap_or_default() }
     }
+    /// A gtk4-rs copy of the iterator
+    pub fn to_iter(&self) -> gtk4::TextIter {
+        unsafe { gtk4::glib::translate::from_glib_none(self.p()) }
+    }
+    /// The iterator of a gtk4-rs TextIter (copied by value, as C copies it)
+    pub fn from_iter(it: &gtk4::TextIter) -> It {
+        It(unsafe { *gtk4::glib::translate::ToGlibPtr::<*const gtk::GtkTextIter>::to_glib_none(it).0 })
+    }
+}
+
+/// The iterator at a character offset of buf
+pub fn iter_at_offset(buf: &gtk4::TextBuffer, off: i32) -> It {
+    It::from_iter(&buf.iter_at_offset(off))
+}
+
+/// The start and end iterators of buf
+pub fn buffer_bounds(buf: &gtk4::TextBuffer) -> (It, It) {
+    let (s, e) = buf.bounds();
+    (It::from_iter(&s), It::from_iter(&e))
+}
+
+/// A GString of text up to its first NUL (the C strings stop there)
+pub fn gstring(text: &[u8]) -> gtk4::glib::GString {
+    gtk4::glib::GString::from(String::from_utf8_lossy(crate::glib::until_nul(text)).as_ref())
+}
+
+/// g_unichar_isupper()
+pub fn unichar_isupper(c: u32) -> bool {
+    // SAFETY: a plain Unicode test
+    unsafe { glib::g_unichar_isupper(c) != 0 }
+}
+
+/// g_unichar_toupper()
+pub fn unichar_toupper(c: u32) -> u32 {
+    // SAFETY: a plain Unicode conversion
+    unsafe { glib::g_unichar_toupper(c) }
+}
+
+/// g_unichar_tolower()
+pub fn unichar_tolower(c: u32) -> u32 {
+    // SAFETY: a plain Unicode conversion
+    unsafe { glib::g_unichar_tolower(c) }
 }
 
 /// Iterators of a buffer

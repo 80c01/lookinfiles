@@ -11,9 +11,7 @@ use super::vim_motion::{
 use super::vim_parse::VimCmd;
 use super::vim_regex::{compile, search_at};
 use super::vim_text::{get_char, start_of, It};
-use gtk4::glib::ffi as glib;
 use std::ffi::c_int;
-use std::ptr::null_mut;
 
 /// Motion of a command: where it goes and how operators take it
 #[derive(Clone, Copy)]
@@ -446,12 +444,8 @@ unsafe fn motion(e: E, cmd: &VimCmd, for_op: bool, from: &It, m: &mut Motion) ->
             'd' | 'D' => {
                 let Some((ws, we)) = word_under_cursor(e) else { return false };
                 let pat = set_word_pattern(e, &ws, &we, true, true);
-                let re = compile(&pat, false, false, null_mut());
                 let start = start_of((*e).buf);
-                let found = search_at((*e).buf, re, &start);
-                if !re.is_null() {
-                    glib::g_regex_unref(re);
-                }
+                let found = compile(&pat, false, false).and_then(|re| search_at(&gbuf(e), &re, &start));
                 highlight_search(e);
                 let Some((ms, _)) = found else { return false };
                 m.pos = ms;

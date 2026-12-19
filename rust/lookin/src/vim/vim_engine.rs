@@ -441,6 +441,16 @@ pub unsafe fn beep(e: E) {
     (*e).beeped = true;
 }
 
+/// The engine's buffer, borrowed as a gtk4-rs object
+pub unsafe fn gbuf(e: E) -> gtk4::glib::translate::Borrowed<gtk4::TextBuffer> {
+    gtk4::glib::translate::from_glib_borrow((*e).buf)
+}
+
+/// A tag of the engine, borrowed as a gtk4-rs object
+pub unsafe fn gtag(tag: *mut gtk::GtkTextTag) -> gtk4::glib::translate::Borrowed<gtk4::TextTag> {
+    gtk4::glib::translate::from_glib_borrow(tag)
+}
+
 pub unsafe fn cursor(e: E) -> It {
     at_mark((*e).buf, gtk::gtk_text_buffer_get_insert((*e).buf))
 }

@@ -228,10 +228,9 @@ unsafe fn format_lines(e: E, l1: c_int, mut l2: c_int) -> c_int {
             }
             words.extend_from_slice(&t);
         }
-        let stripped = crate::glib::cstring(crate::glib::strip(&words));
-        let parts = glib::g_regex_split_simple(c"[ \\t]+".as_ptr(), stripped.as_ptr(), 0, 0);
-        let parts_v = crate::glib::strv_items(parts);
-        glib::g_strfreev(parts);
+        let stripped = super::vim_text::gstring(crate::glib::strip(&words));
+        let parts = gtk4::glib::Regex::split_simple("[ \\t]+", stripped, gtk4::glib::RegexCompileFlags::DEFAULT, gtk4::glib::RegexMatchFlags::DEFAULT);
+        let parts_v: Vec<&[u8]> = parts.iter().map(|p| p.as_str().as_bytes()).collect();
         let mut out = Vec::new();
         let mut col = 0;
         let mut nlines = 1;

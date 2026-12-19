@@ -8,10 +8,8 @@ use super::vim_keys::{KEY_LEFT, KEY_NL, KEY_PAGEDOWN, KEY_PAGEUP, KEY_RIGHT, KEY
 use super::vim_motion::{char_class, first_nonblank, line_end, set_vcol, vcol};
 use super::vim_text::{at_mark, find_prev_char, get_char, offset_to_index, strlen};
 use crate::vim_cat;
-use gtk4::glib::ffi as glib;
 use std::collections::HashSet;
 use std::ffi::c_int;
-use std::ptr::null_mut;
 
 /// # Safety (every function)
 /// `e` is a live engine.
@@ -70,18 +68,16 @@ unsafe fn complete_word(e: E, next: bool) {
         let mut seen: HashSet<Vec<u8>> = HashSet::new();
         seen.insert(prefix.clone());
         let (s, t) = bounds(e);
-        let mut text = super::vim_text::buf_slice((*e).buf, &s, &t);
-        text.push(0);
-        let re = glib::g_regex_new(c"[\\w]+".as_ptr(), 0, 0, null_mut());
-        let mut mi: *mut glib::GMatchInfo = null_mut();
+        let subject = super::vim_text::gstring(&super::vim_text::buf_slice((*e).buf, &s, &t));
+        let text = subject.as_bytes();
         // Words after the cursor first, then from the start (like Vim)
         let mut before: Vec<Vec<u8>> = Vec::new();
         let mut after: Vec<Vec<u8>> = Vec::new();
         let cur_byte = offset_to_index(&text, (*e).compl_start as usize);
-        glib::g_regex_match(re, text.as_ptr().cast(), 0, &mut mi);
-        while glib::g_match_info_matches(mi) != 0 {
-            let (mut bs, mut be) = (0, 0);
-            glib::g_match_info_fetch_pos(mi, 0, &mut bs, &mut be);
+        let re = gtk4::glib::Regex::new("[\\w]+", gtk4::glib::RegexCompileFlags::DEFAULT, gtk4::glib::RegexMatchFlags::DEFAULT).ok().flatten();
+        let mi = re.as_ref().and_then(|re| re.match_(subject.as_gstr(), gtk4::glib::RegexMatchFlags::DEFAULT).ok());
+        while let Some(mi) = mi.as_ref().filter(|mi| mi.matches()) {
+            let (bs, be) = mi.fetch_pos(0).unwrap_or((0, 0));
             let w = text[bs as usize..be as usize].to_vec();
             if bs as usize != cur_byte && w.starts_with(&prefix) && w.len() > prefix.len() && !seen.contains(&w) {
                 seen.insert(w.clone());
@@ -91,10 +87,8 @@ unsafe fn complete_word(e: E, next: bool) {
                     before.push(w);
                 }
             }
-            glib::g_match_info_next(mi, null_mut());
+            let _ = mi.next();
         }
-        glib::g_match_info_free(mi);
-        glib::g_regex_unref(re);
         if next {
             words.extend(after);
             words.extend(before);

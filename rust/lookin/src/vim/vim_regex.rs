@@ -1,11 +1,13 @@
 //! Vim regular expressions translated to GRegex (PCRE) (vim/vim_regex.rs)
 
-use super::vim_text::{at_offset, buf_slice, byte, end_of, get_char, index_to_offset, next, offset_to_index, push_char, start_of, It};
-use crate::glib::{cstr, cstring, strdup, Gboolean};
-use gtk4::ffi as gtk;
-use gtk4::glib::ffi as glib;
-use std::ffi::{c_char, c_int};
-use std::ptr::null_mut;
+#![forbid(unsafe_code)]
+
+use super::vim_text::{byte, get_char, index_to_offset, iter_at_offset, next, offset_to_index, push_char};
+use super::vim_text::{gstring, unichar_isupper, unichar_tolower, unichar_toupper, It};
+use crate::glib::until_nul;
+use gtk4::glib::{GStr, GString, MatchInfo, Regex, RegexCompileFlags, RegexMatchFlags};
+use gtk4::prelude::*;
+use std::ffi::c_int;
 
 const MAGIC_VERY_NO: u8 = 0;
 const MAGIC_NO: u8 = 1;
@@ -287,19 +289,6 @@ pub fn translate(p: &[u8], caseless: &mut Option<bool>) -> Vec<u8> {
     out
 }
 
-/// Translate a Vim pattern to PCRE syntax
-///
-/// # Safety
-/// `pattern` is NULL or a C string; `caseless` NULL or a gboolean.
-pub unsafe extern "C" fn vim_regex_translate(pattern: *const c_char, caseless: *mut Gboolean) -> *mut c_char {
-    let mut set = None;
-    let out = translate(cstr(pattern).unwrap_or_default(), &mut set);
-    if let (false, Some(v)) = (caseless.is_null(), set) {
-        *caseless = v as Gboolean;
-    }
-    strdup(&out)
-}
-
 fn has_uppercase(p: &[u8]) -> bool {
     let mut i = 0;
     while byte(p, i) != 0 {
@@ -308,8 +297,7 @@ fn has_uppercase(p: &[u8]) -> bool {
             i = next(p, i);
             continue;
         }
-        // SAFETY: a plain Unicode test
-        if unsafe { glib::g_unichar_isupper(get_char(p, i)) } != 0 {
+        if unichar_isupper(get_char(p, i)) {
             return true;
         }
         i = next(p, i);
@@ -317,32 +305,17 @@ fn has_uppercase(p: &[u8]) -> bool {
     false
 }
 
-/// g_regex_new() of a Vim pattern (NULL with *error set on a bad one)
-///
-/// # Safety
-/// `error` is NULL or a GError* location.
-pub unsafe fn compile(pattern: &[u8], ignorecase: bool, smartcase: bool, error: *mut *mut glib::GError) -> *mut glib::GRegex {
+/// g_regex_new() of a Vim pattern; case follows ignorecase / smartcase
+/// (None: a bad pattern)
+pub fn compile(pattern: &[u8], ignorecase: bool, smartcase: bool) -> Option<Regex> {
     let mut set = None;
-    let pcre = cstring(&translate(pattern, &mut set));
+    let pcre = translate(pattern, &mut set);
     let caseless = set.unwrap_or(ignorecase && !(smartcase && has_uppercase(pattern)));
-    let mut flags = glib::G_REGEX_MULTILINE;
+    let mut flags = RegexCompileFlags::MULTILINE;
     if caseless {
-        flags |= glib::G_REGEX_CASELESS;
+        flags |= RegexCompileFlags::CASELESS;
     }
-    glib::g_regex_new(pcre.as_ptr(), flags, 0, error)
-}
-
-/// Compile a Vim pattern; case follows ignorecase / smartcase
-///
-/// # Safety
-/// `pattern` is a C string; `error` NULL or a GError* location.
-pub unsafe extern "C" fn vim_regex_compile(
-    pattern: *const c_char,
-    ignorecase: Gboolean,
-    smartcase: Gboolean,
-    error: *mut *mut glib::GError,
-) -> *mut glib::GRegex {
-    compile(cstr(pattern).unwrap_or_default(), ignorecase != 0, smartcase != 0, error)
+    Regex::new(&String::from_utf8_lossy(until_nul(&pcre)), flags, RegexMatchFlags::DEFAULT).ok().flatten()
 }
 
 struct Expander {
@@ -356,40 +329,34 @@ impl Expander {
         let mut i = 0;
         while i < text.len() {
             let mut c = get_char(text, i);
-            // SAFETY: plain Unicode conversions
-            unsafe {
-                if self.once == b'u' {
-                    c = glib::g_unichar_toupper(c);
-                    self.once = 0;
-                } else if self.once == b'l' {
-                    c = glib::g_unichar_tolower(c);
-                    self.once = 0;
-                } else if self.until == b'U' {
-                    c = glib::g_unichar_toupper(c);
-                } else if self.until == b'L' {
-                    c = glib::g_unichar_tolower(c);
-                }
+            if self.once == b'u' {
+                c = unichar_toupper(c);
+                self.once = 0;
+            } else if self.once == b'l' {
+                c = unichar_tolower(c);
+                self.once = 0;
+            } else if self.until == b'U' {
+                c = unichar_toupper(c);
+            } else if self.until == b'L' {
+                c = unichar_tolower(c);
             }
             push_char(&mut self.out, c);
             i = next(text, i).max(i + 1);
         }
     }
 
-    unsafe fn group(&mut self, mi: *const glib::GMatchInfo, n: c_int) {
-        let (mut s, mut e) = (-1, -1);
-        if glib::g_match_info_fetch_pos(mi, n, &mut s, &mut e) == 0 || s < 0 {
+    fn group(&mut self, mi: &MatchInfo, n: c_int) {
+        let Some((s, e)) = mi.fetch_pos(n) else { return };
+        if s < 0 {
             return;
         }
-        let subject = cstr(glib::g_match_info_get_string(mi)).unwrap_or_default();
+        let subject = mi.string().as_bytes();
         self.append(&subject[s as usize..e as usize]);
     }
 }
 
 /// Expand a :s replacement for one match
-///
-/// # Safety
-/// `mi` is a GMatchInfo of a match.
-pub unsafe fn expand(rep: &[u8], mi: *const glib::GMatchInfo) -> Vec<u8> {
+pub fn expand(rep: &[u8], mi: &MatchInfo) -> Vec<u8> {
     let mut x = Expander { out: Vec::new(), once: 0, until: 0 };
     let mut i = 0;
     while byte(rep, i) != 0 {
@@ -422,86 +389,64 @@ pub unsafe fn expand(rep: &[u8], mi: *const glib::GMatchInfo) -> Vec<u8> {
     x.out
 }
 
-/// Expand a :s replacement for one match
-///
-/// # Safety
-/// `replacement` is NULL or a C string; `match_` a GMatchInfo of a match.
-pub unsafe extern "C" fn vim_regex_expand(replacement: *const c_char, match_: *const glib::GMatchInfo) -> *mut c_char {
-    strdup(&expand(cstr(replacement).unwrap_or_default(), match_))
-}
-
 /// The buffer text (get_slice keeps U+FFFC for embedded objects: char
-/// offsets stay aligned), with its NUL
-unsafe fn buffer_text(buf: *mut gtk::GtkTextBuffer) -> Vec<u8> {
-    let (s, e) = (start_of(buf), end_of(buf));
-    let mut t = buf_slice(buf, &s, &e);
-    t.push(0);
-    t
+/// offsets stay aligned)
+fn buffer_text(buf: &gtk4::TextBuffer) -> GString {
+    let (s, e) = buf.bounds();
+    buf.slice(&s, &e, true)
 }
 
-unsafe fn set_iters(buf: *mut gtk::GtkTextBuffer, text: &[u8], bs: c_int, be: c_int, ms: *mut gtk::GtkTextIter, me: *mut gtk::GtkTextIter) {
+/// The iterators of the match of bytes bs..be of text
+fn match_iters(buf: &gtk4::TextBuffer, text: &[u8], bs: c_int, be: c_int) -> (It, It) {
     let cs = index_to_offset(text, 0, bs as usize);
     let ce = cs + index_to_offset(text, bs as usize, be as usize);
-    if !ms.is_null() {
-        *ms = at_offset(buf, cs as i32).0;
-    }
-    if !me.is_null() {
-        *me = at_offset(buf, ce as i32).0;
-    }
+    (iter_at_offset(buf, cs as i32), iter_at_offset(buf, ce as i32))
 }
 
-/// First match starting at byte >= start_byte (text ends with its NUL)
-unsafe fn match_from(re: *mut glib::GRegex, text: &[u8], start_byte: usize) -> Option<(c_int, c_int)> {
-    let len = text.len() - 1;
-    let mut mi: *mut glib::GMatchInfo = null_mut();
-    let ok = start_byte <= len && glib::g_regex_match_full(re, text.as_ptr().cast(), len as isize, start_byte as c_int, 0, &mut mi, null_mut()) != 0;
-    let (mut bs, mut be) = (-1, -1);
-    if ok {
-        glib::g_match_info_fetch_pos(mi, 0, &mut bs, &mut be);
+/// First match starting at byte >= start_byte
+fn match_from(re: &Regex, text: &GStr, start_byte: usize) -> Option<(c_int, c_int)> {
+    if start_byte > text.len() {
+        return None;
     }
-    glib::g_match_info_free(mi);
-    ok.then_some((bs, be))
+    let mi = re.match_full(text, start_byte as c_int, RegexMatchFlags::DEFAULT).ok()?;
+    if !mi.matches() {
+        return None;
+    }
+    Some(mi.fetch_pos(0).unwrap_or((-1, -1)))
 }
 
 /// Every match of re in text: (start, end) bytes
-unsafe fn all_matches(re: *mut glib::GRegex, text: &[u8], len: isize) -> Vec<(c_int, c_int)> {
-    let mut mi: *mut glib::GMatchInfo = null_mut();
+fn all_matches(re: &Regex, text: &GStr) -> Vec<(c_int, c_int)> {
     let mut out = Vec::new();
-    glib::g_regex_match_full(re, text.as_ptr().cast(), len, 0, 0, &mut mi, null_mut());
-    while glib::g_match_info_matches(mi) != 0 {
-        let (mut s, mut e) = (0, 0);
-        glib::g_match_info_fetch_pos(mi, 0, &mut s, &mut e);
-        out.push((s, e));
-        glib::g_match_info_next(mi, null_mut());
+    let Ok(mi) = re.match_full(text, 0, RegexMatchFlags::DEFAULT) else { return out };
+    while mi.matches() {
+        out.push(mi.fetch_pos(0).unwrap_or((0, 0)));
+        let _ = mi.next();
     }
-    glib::g_match_info_free(mi);
     out
 }
 
-/// Search buf for re from `from` (see the header); the match bounds
-///
-/// # Safety
-/// `buf` is a GtkTextBuffer, `re` NULL or a GRegex, `from` an iterator of buf.
-pub unsafe fn search(buf: *mut gtk::GtkTextBuffer, re: *mut glib::GRegex, from: &It, forward: bool, wrap: bool, wrapped: &mut bool) -> Option<(It, It)> {
+/// Search buf for re, from the position after (forward) or before
+/// (backward) `from`; wrapped tells whether the search went past an end.
+/// The match bounds.
+pub fn search(buf: &gtk4::TextBuffer, re: &Regex, from: &It, forward: bool, wrap: bool, wrapped: &mut bool) -> Option<(It, It)> {
     *wrapped = false;
-    if re.is_null() {
-        return None;
-    }
     let text = buffer_text(buf);
-    let len = text.len() - 1;
-    let from_byte = offset_to_index(&text, from.off() as usize);
+    let bytes = text.as_bytes();
+    let len = bytes.len();
+    let from_byte = offset_to_index(bytes, from.off() as usize);
     let mut found = None;
     if forward {
-        let start = if from_byte < len { next(&text, from_byte) } else { len + 1 };
-        found = match_from(re, &text, start);
+        let start = if from_byte < len { next(bytes, from_byte) } else { len + 1 };
+        found = match_from(re, text.as_gstr(), start);
         if found.is_none() && wrap {
-            found = match_from(re, &text, 0);
+            found = match_from(re, text.as_gstr(), 0);
             if found.is_some() {
                 *wrapped = true;
             }
         }
     } else {
-        let all = all_matches(re, &text, len as isize);
+        let all = all_matches(re, text.as_gstr());
         let before = all.iter().rev().find(|m| (m.0 as usize) < from_byte);
         if let Some(m) = before {
             found = Some(*m);
@@ -511,105 +456,24 @@ pub unsafe fn search(buf: *mut gtk::GtkTextBuffer, re: *mut glib::GRegex, from: 
         }
     }
     let (bs, be) = found?;
-    let (mut ms, mut me) = (It::zero(), It::zero());
-    set_iters(buf, &text, bs, be, ms.m(), me.m());
-    Some((ms, me))
-}
-
-/// Search buf for re, from the position after (forward) or before
-/// (backward) `from`
-///
-/// # Safety
-/// `buf` is a GtkTextBuffer, `re` NULL or a GRegex, `from` an iterator of
-/// buf; `wrapped`, `match_start` and `match_end` NULL or valid.
-pub unsafe extern "C" fn vim_regex_search(
-    buf: *mut gtk::GtkTextBuffer,
-    re: *mut glib::GRegex,
-    from: *const gtk::GtkTextIter,
-    forward: Gboolean,
-    wrap: Gboolean,
-    wrapped: *mut Gboolean,
-    match_start: *mut gtk::GtkTextIter,
-    match_end: *mut gtk::GtkTextIter,
-) -> Gboolean {
-    if !wrapped.is_null() {
-        *wrapped = 0;
-    }
-    if re.is_null() {
-        return 0;
-    }
-    let mut w = false;
-    let found = search(buf, re, &It::of(from), forward != 0, wrap != 0, &mut w);
-    if !wrapped.is_null() && w {
-        *wrapped = 1;
-    }
-    match found {
-        Some((ms, me)) => {
-            if !match_start.is_null() {
-                *match_start = ms.0;
-            }
-            if !match_end.is_null() {
-                *match_end = me.0;
-            }
-            1
-        }
-        None => 0,
-    }
+    Some(match_iters(buf, bytes, bs, be))
 }
 
 /// The match starting at or after `from` (forward)
-///
-/// # Safety
-/// As vim_regex_search().
-pub unsafe fn search_at(buf: *mut gtk::GtkTextBuffer, re: *mut glib::GRegex, from: &It) -> Option<(It, It)> {
-    if re.is_null() {
-        return None;
-    }
+pub fn search_at(buf: &gtk4::TextBuffer, re: &Regex, from: &It) -> Option<(It, It)> {
     let text = buffer_text(buf);
-    let from_byte = offset_to_index(&text, from.off() as usize);
-    let (bs, be) = match_from(re, &text, from_byte)?;
-    let (mut ms, mut me) = (It::zero(), It::zero());
-    set_iters(buf, &text, bs, be, ms.m(), me.m());
-    Some((ms, me))
+    let from_byte = offset_to_index(text.as_bytes(), from.off() as usize);
+    let (bs, be) = match_from(re, text.as_gstr(), from_byte)?;
+    Some(match_iters(buf, text.as_bytes(), bs, be))
 }
 
-/// Same, with the match allowed to start at `from` itself (forward only)
-///
-/// # Safety
-/// As vim_regex_search().
-pub unsafe extern "C" fn vim_regex_search_at(
-    buf: *mut gtk::GtkTextBuffer,
-    re: *mut glib::GRegex,
-    from: *const gtk::GtkTextIter,
-    match_start: *mut gtk::GtkTextIter,
-    match_end: *mut gtk::GtkTextIter,
-) -> Gboolean {
-    match search_at(buf, re, &It::of(from)) {
-        Some((ms, me)) => {
-            if !match_start.is_null() {
-                *match_start = ms.0;
-            }
-            if !match_end.is_null() {
-                *match_end = me.0;
-            }
-            1
-        }
-        None => 0,
-    }
-}
-
-/// Number of matches and the 1-based index of the one starting at `at`
-///
-/// # Safety
-/// `buf` a GtkTextBuffer, `re` NULL or a GRegex, `at` NULL or an iterator of buf.
-pub unsafe fn count(buf: *mut gtk::GtkTextBuffer, re: *mut glib::GRegex, at: Option<&It>) -> (c_int, c_int) {
-    if re.is_null() {
-        return (0, 0);
-    }
+/// Number of matches in the buffer and the 1-based index of the match
+/// starting at `at` (0 when none starts there)
+pub fn count(buf: &gtk4::TextBuffer, re: &Regex, at: Option<&It>) -> (c_int, c_int) {
     let text = buffer_text(buf);
-    let at_byte = at.map(|a| offset_to_index(&text, a.off() as usize));
+    let at_byte = at.map(|a| offset_to_index(text.as_bytes(), a.off() as usize));
     let mut index = 0;
-    let all = all_matches(re, &text, -1);
+    let all = all_matches(re, text.as_gstr());
     for (n, m) in all.iter().enumerate() {
         if Some(m.0 as usize) == at_byte {
             index = n as c_int + 1;
@@ -618,50 +482,33 @@ pub unsafe fn count(buf: *mut gtk::GtkTextBuffer, re: *mut glib::GRegex, at: Opt
     (all.len() as c_int, index)
 }
 
-/// Number of matches in the buffer and the 1-based index of the match
-/// starting at `at` (0 when none starts there)
-///
-/// # Safety
-/// As count(); `index` NULL or valid.
-pub unsafe extern "C" fn vim_regex_count(buf: *mut gtk::GtkTextBuffer, re: *mut glib::GRegex, at: *const gtk::GtkTextIter, index: *mut c_int) -> c_int {
-    let at = if at.is_null() { None } else { Some(It::of(at)) };
-    let (n, i) = count(buf, re, at.as_ref());
-    if !index.is_null() {
-        *index = i;
-    }
-    n
-}
-
 /// Apply tag to every match (removed everywhere first), max_matches at most
-///
-/// # Safety
-/// `buf` a GtkTextBuffer, `re` NULL or a GRegex, `tag` a tag of buf.
-pub unsafe extern "C" fn vim_regex_tag_matches(buf: *mut gtk::GtkTextBuffer, re: *mut glib::GRegex, tag: *mut gtk::GtkTextTag, max_matches: c_int) {
-    let (s, e) = (start_of(buf), end_of(buf));
-    gtk::gtk_text_buffer_remove_tag(buf, tag, s.p(), e.p());
-    if re.is_null() {
-        return;
-    }
+pub fn tag_matches(buf: &gtk4::TextBuffer, re: Option<&Regex>, tag: &gtk4::TextTag, max_matches: c_int) {
+    let (s, e) = buf.bounds();
+    buf.remove_tag(tag, &s, &e);
+    let Some(re) = re else { return };
     let text = buffer_text(buf);
-    let mut mi: *mut glib::GMatchInfo = null_mut();
+    let bytes = text.as_bytes();
     let mut last_byte = 0usize;
     let mut last_char = 0usize;
     let mut n = 0;
-    glib::g_regex_match_full(re, text.as_ptr().cast(), -1, 0, 0, &mut mi, null_mut());
-    while glib::g_match_info_matches(mi) != 0 && (max_matches <= 0 || n < max_matches) {
-        let (mut bs, mut be) = (0, 0);
-        glib::g_match_info_fetch_pos(mi, 0, &mut bs, &mut be);
+    let Ok(mi) = re.match_full(text.as_gstr(), 0, RegexMatchFlags::DEFAULT) else { return };
+    while mi.matches() && (max_matches <= 0 || n < max_matches) {
+        let (bs, be) = mi.fetch_pos(0).unwrap_or((0, 0));
         if be > bs {
-            let cs = last_char + index_to_offset(&text, last_byte, bs as usize);
-            let ce = cs + index_to_offset(&text, bs as usize, be as usize);
+            let cs = last_char + index_to_offset(bytes, last_byte, bs as usize);
+            let ce = cs + index_to_offset(bytes, bs as usize, be as usize);
             last_byte = be as usize;
             last_char = ce;
-            let ms = at_offset(buf, cs as i32);
-            let me = at_offset(buf, ce as i32);
-            gtk::gtk_text_buffer_apply_tag(buf, tag, ms.p(), me.p());
+            buf.apply_tag(tag, &buf.iter_at_offset(cs as i32), &buf.iter_at_offset(ce as i32));
             n += 1;
         }
-        glib::g_match_info_next(mi, null_mut());
+        let _ = mi.next();
     }
-    glib::g_match_info_free(mi);
+}
+
+
+/// g_regex_match(): re matches somewhere in text
+pub fn is_match(re: &Regex, text: &[u8]) -> bool {
+    re.match_(gstring(text).as_gstr(), RegexMatchFlags::DEFAULT).is_ok_and(|mi| mi.matches())
 }
