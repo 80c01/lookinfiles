@@ -59,18 +59,10 @@ pub const CANVAS_PAGE_KEY: &CStr = c"canvas-page";
 pub const CANVAS_NEW_OFFSET: c_int = 24;
 
 // canvas_toolbar.rs: CanvasTool
-pub type CanvasTool = c_int;
-pub const CANVAS_TOOL_SELECT: CanvasTool = 0;
-pub const CANVAS_TOOL_RECT: CanvasTool = 1;
-pub const CANVAS_TOOL_DIAMOND: CanvasTool = 2;
-pub const CANVAS_TOOL_ELLIPSE: CanvasTool = 3;
-pub const CANVAS_TOOL_ARROW: CanvasTool = 4;
-pub const CANVAS_TOOL_LINE: CanvasTool = 5;
-pub const CANVAS_TOOL_PENCIL: CanvasTool = 6;
-pub const CANVAS_TOOL_TEXT: CanvasTool = 7;
-pub const CANVAS_TOOL_TABLE: CanvasTool = 8;
-pub const CANVAS_TOOL_ERASER: CanvasTool = 9;
-pub const CANVAS_TOOL_COUNT: CanvasTool = 10;
+pub use crate::canvas::canvas_toolbar::{CanvasTool, CanvasToolbar, CanvasToolbarCallbacks, CANVAS_TOOL_ARROW,
+                                        CANVAS_TOOL_COUNT, CANVAS_TOOL_DIAMOND, CANVAS_TOOL_ELLIPSE,
+                                        CANVAS_TOOL_ERASER, CANVAS_TOOL_LINE, CANVAS_TOOL_PENCIL, CANVAS_TOOL_RECT,
+                                        CANVAS_TOOL_SELECT, CANVAS_TOOL_TABLE, CANVAS_TOOL_TEXT};
 
 // canvas_text.rs: CanvasPreset
 pub type CanvasPreset = c_int;
@@ -84,10 +76,6 @@ pub use crate::canvas::canvas_table::{CANVAS_TABLE_COL_DELETE, CANVAS_TABLE_COL_
                                       CANVAS_TABLE_ROW_DELETE};
 
 /// Opaque structures of the page's parts
-#[repr(C)]
-pub struct CanvasToolbar {
-    _private: [u8; 0],
-}
 #[repr(C)]
 pub struct CanvasProps {
     _private: [u8; 0],
@@ -135,14 +123,6 @@ pub struct CanvasPropsSelection {
     pub picture: Gboolean,
 }
 
-/// CanvasToolbarCallbacks (canvas_toolbar.rs)
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct CanvasToolbarCallbacks {
-    pub on_tool: Option<unsafe extern "C" fn(CanvasTool, *mut c_void)>,
-    pub on_toggle_grid: Option<unsafe extern "C" fn(Gboolean, *mut c_void)>,
-    pub on_export: Option<unsafe extern "C" fn(Gboolean, *mut c_void)>,
-}
 
 pub use crate::canvas::canvas_format_bar::CanvasFormatBarCallbacks;
 
