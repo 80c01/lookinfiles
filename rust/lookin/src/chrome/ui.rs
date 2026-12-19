@@ -58,8 +58,9 @@ use crate::workspace::workspace::{workspace_add, workspace_minimap_redraw, works
 use gtk4::ffi as gtk;
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib::ffi as gffi;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_int, c_uint, c_void, CStr};
+use gtk4::glib::translate::{from_glib, from_glib_borrow};
+use gtk4::prelude::*;
+use std::ffi::{c_int, c_uint, c_void};
 use std::ptr::null_mut;
 
 type Widget = gtk::GtkWidget;
@@ -76,17 +77,19 @@ const CONTROL: u32 = gdk::GDK_CONTROL_MASK;
 const ALT: u32 = gdk::GDK_ALT_MASK;
 const SHIFT: u32 = gdk::GDK_SHIFT_MASK;
 
-unsafe fn connect(object: *mut c_void, signal: &CStr, handler: *const (), data: *mut c_void) {
-    let handler = std::mem::transmute::<*const (), unsafe extern "C" fn()>(handler);
-    gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(handler), data, None, 0);
+fn widget_of(w: *mut Widget) -> Option<gtk4::Widget> {
+    // SAFETY: NULL or a live widget of the application (maybe floating:
+    // borrowed, then referenced)
+    (!w.is_null()).then(|| (*unsafe { from_glib_borrow::<_, gtk4::Widget>(w) }).clone())
 }
 
-unsafe fn window_focus(app: *mut AppData) -> *mut Widget {
-    if (*app).window.is_null() {
-        null_mut()
-    } else {
-        gtk::gtk_window_get_focus((*app).window)
-    }
+/// The focused widget of the window, NULL if none
+fn window_focus(app: *mut AppData) -> *mut Widget {
+    // SAFETY: app is the application
+    let window = widget_of(unsafe { (*app).window.cast() }).and_downcast::<gtk4::Window>();
+    // The window holds the focus widget: the pointer stays valid after the
+    // value goes
+    window.and_then(|w| GtkWindowExt::focus(&w)).map_or(null_mut(), |f| f.as_ptr())
 }
 
 unsafe fn ptr_array_items<'a>(arr: *mut gffi::GPtrArray) -> &'a [*mut c_void] {
@@ -97,12 +100,7 @@ unsafe fn ptr_array_items<'a>(arr: *mut gffi::GPtrArray) -> &'a [*mut c_void] {
     }
 }
 
-unsafe extern "C" fn on_window_notify_focus_widget(_object: *mut gobject::GObject, _pspec: *mut gobject::GParamSpec,
-                                                   data: gffi::gpointer) {
-    let app = data as *mut AppData;
-    if app.is_null() {
-        return;
-    }
+unsafe fn on_window_notify_focus_widget(app: *mut AppData) {
     // A key sequence started elsewhere does not carry over (g, C-x, Ctrl+W)
     focus_route_focus_changed(app);
     let focus = window_focus(app);
@@ -126,7 +124,10 @@ pub unsafe extern "C" fn wire_focus_tracking(app: *mut AppData) {
     if app.is_null() || (*app).window.is_null() {
         return;
     }
-    connect((*app).window.cast(), c"notify::focus-widget", on_window_notify_focus_widget as *const (), app.cast());
+    if let Some(window) = widget_of((*app).window.cast()) {
+        // SAFETY: the application outlives its window
+        window.connect_notify_local(Some("focus-widget"), move |_, _| unsafe { on_window_notify_focus_widget(app) });
+    }
     update_active_panel_highlight(app);
 }
 
@@ -282,14 +283,13 @@ pub unsafe extern "C" fn close_shown_tab(app: *mut AppData) {
 }
 
 /// The keyboard focus is in a terminal (its pane or a tab of the editor area)
-unsafe fn focus_in_terminal(app: *mut AppData) -> bool {
+fn focus_in_terminal(app: *mut AppData) -> bool {
     #[cfg(have_vte)]
     {
-        extern "C" {
-            fn vte_terminal_get_type() -> gffi::GType;
-        }
-        let focus = window_focus(app);
-        !focus.is_null() && !gtk::gtk_widget_get_ancestor(focus, vte_terminal_get_type()).is_null()
+        // No VteTerminal type registered: no terminal was made
+        let vte = gtk4::glib::Type::from_name("VteTerminal");
+        let focus = widget_of(window_focus(app));
+        vte.is_some_and(|vte| focus.is_some_and(|f| f.ancestor(vte).is_some()))
     }
     #[cfg(not(have_vte))]
     {
@@ -705,13 +705,8 @@ pub unsafe extern "C" fn layout_position_idle(data: gffi::gpointer) -> gffi::gbo
 /// beside the terminal. Stacked over it, GtkPaned would otherwise give it,
 /// when the window measures its width for its minimum height, less height
 /// than its pages need (GTK warns), as it counts a side that may shrink as 0.
-unsafe fn sync_viewer_shrink(right_paned: *mut Widget) {
-    let beside = gtk::gtk_orientable_get_orientation(right_paned.cast()) == gtk::GTK_ORIENTATION_HORIZONTAL;
-    gtk::gtk_paned_set_shrink_start_child(right_paned.cast(), beside as gffi::gboolean);
-}
-
-unsafe extern "C" fn on_right_orientation(object: *mut gobject::GObject, _pspec: *mut gobject::GParamSpec, _data: gffi::gpointer) {
-    sync_viewer_shrink(object.cast());
+fn sync_viewer_shrink(right_paned: &gtk4::Paned) {
+    right_paned.set_shrink_start_child(right_paned.orientation() == gtk4::Orientation::Horizontal);
 }
 
 /// Assemble viewer and terminal into a pane pair with given orientation
@@ -725,21 +720,25 @@ pub unsafe extern "C" fn layout_build(app: *mut AppData, orientation: gtk::GtkOr
         return;
     }
 
-    let right_paned = gtk::gtk_paned_new(orientation);
-    gtk::gtk_widget_set_hexpand(right_paned, TRUE);
-    gtk::gtk_widget_set_vexpand(right_paned, TRUE);
-    let center_child = if (*app).editor_paned.is_null() { (*app).viewer_box } else { (*app).editor_paned };
-    gtk::gtk_paned_set_start_child(right_paned.cast(), center_child);
-    gtk::gtk_paned_set_resize_start_child(right_paned.cast(), FALSE);
-    sync_viewer_shrink(right_paned);
-    connect(right_paned.cast(), c"notify::orientation", on_right_orientation as *const (), null_mut());
-    gtk::gtk_paned_set_end_child(right_paned.cast(), (*app).term_scroll);
-    gtk::gtk_paned_set_resize_end_child(right_paned.cast(), TRUE);
-    gtk::gtk_paned_set_shrink_end_child(right_paned.cast(), TRUE);
+    let paned = gtk4::Paned::new(from_glib(orientation));
+    paned.set_hexpand(true);
+    paned.set_vexpand(true);
+    let center_child = widget_of(if (*app).editor_paned.is_null() { (*app).viewer_box } else { (*app).editor_paned });
+    paned.set_start_child(center_child.as_ref());
+    paned.set_resize_start_child(false);
+    sync_viewer_shrink(&paned);
+    paned.connect_orientation_notify(sync_viewer_shrink);
+    let term_scroll = widget_of((*app).term_scroll);
+    paned.set_end_child(term_scroll.as_ref());
+    paned.set_resize_end_child(true);
+    paned.set_shrink_end_child(true);
 
     // Min sizes valid for both orientations
-    gtk::gtk_widget_set_size_request((*app).term_scroll, 120, 80);
+    if let Some(term_scroll) = &term_scroll {
+        term_scroll.set_size_request(120, 80);
+    }
 
+    let right_paned: *mut Widget = paned.upcast_ref::<gtk4::Widget>().as_ptr(); // held by main_paned below
     (*app).right_paned = right_paned;
 
     wire_paned_controllers(right_paned, app);
