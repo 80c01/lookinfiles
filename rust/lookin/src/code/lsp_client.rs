@@ -1,6 +1,10 @@
 //! One language server process (code/lsp_client.rs): GSubprocess pipes
 //! read and written asynchronously with GIO on the thread-default main
 //! context, messages of lsp_protocol.
+//!
+//! The client is a raw box for code_intel; the pending answers and the
+//! documents stay GHashTables: failed answers come in their order, and
+//! lsp_client_get_documents() lists the table's keys.
 
 use crate::formats::json_view::JsonValue;
 use crate::code::lsp_protocol::{
@@ -9,28 +13,25 @@ use crate::code::lsp_protocol::{
     lsp_parse_capabilities, lsp_reply, lsp_request, LspCapabilities, LspMessage, LspReader,
 };
 use crate::glib::{self, cstr, hash_table_pairs, strdup, Gboolean, GDestroyNotify, GHashTable};
+use gtk4::gio;
+use gtk4::gio::prelude::*;
+use gtk4::glib as gl;
+use gtk4::glib::translate::IntoGlibPtr;
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
-use std::ffi::{c_char, c_int, c_void};
+use std::ffi::{c_char, c_int, c_void, CStr, CString, OsStr};
 use std::ptr::{null, null_mut};
+use std::rc::Rc;
+use std::time::Duration;
 
 const READ_CHUNK: usize = 65536;
-const EXIT_DELAY_MS: u32 = 2000;
-
-// G_SUBPROCESS_FLAGS_STDIN_PIPE | STDOUT_PIPE | STDERR_SILENCE
-const SUBPROCESS_FLAGS: c_int = 1 | (1 << 2) | (1 << 5);
-/// G_IO_ERROR_CANCELLED
-use gtk4::gio::ffi::G_IO_ERROR_CANCELLED as IO_ERROR_CANCELLED;
-/// G_IO_ERROR_INVALID_ARGUMENT
-use gtk4::gio::ffi::G_IO_ERROR_INVALID_ARGUMENT as IO_ERROR_INVALID_ARGUMENT;
-/// G_CHECKSUM_SHA1
-use gtk4::glib::ffi::G_CHECKSUM_SHA1 as CHECKSUM_SHA1;
+const EXIT_DELAY_MS: u64 = 2000;
 
 // LspClientState
 const STARTING: c_int = 0;
 const READY: c_int = 1;
 const FAILED: c_int = 2;
 
-type AsyncReady = unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void);
 /// LspResponseFunc
 pub type LspResponseFunc = unsafe extern "C" fn(*mut LspClient, *const LspMessage, *mut c_void);
 /// LspStateFunc
@@ -41,44 +42,12 @@ pub type LspNotifyFunc = unsafe extern "C" fn(*mut LspClient, *const LspMessage,
 pub type LspRequestFunc = unsafe extern "C" fn(*mut LspClient, *const LspMessage, *mut c_void) -> *mut c_char;
 
 extern "C" {
-    fn g_subprocess_launcher_new(flags: c_int) -> *mut c_void;
-    fn g_subprocess_launcher_set_cwd(launcher: *mut c_void, cwd: *const c_char);
-    fn g_subprocess_launcher_spawnv(launcher: *mut c_void, argv: *const *const c_char, error: *mut *mut c_void) -> *mut c_void;
-    fn g_subprocess_get_stdin_pipe(proc_: *mut c_void) -> *mut c_void;
-    fn g_subprocess_get_stdout_pipe(proc_: *mut c_void) -> *mut c_void;
-    fn g_subprocess_force_exit(proc_: *mut c_void);
-    fn g_subprocess_wait_async(proc_: *mut c_void, cancellable: *mut c_void, callback: AsyncReady, data: *mut c_void);
-    fn g_subprocess_wait_finish(proc_: *mut c_void, res: *mut c_void, error: *mut *mut c_void) -> Gboolean;
-    fn g_cancellable_new() -> *mut c_void;
-    fn g_cancellable_cancel(cancellable: *mut c_void);
-    fn g_output_stream_write_bytes_async(stream: *mut c_void, bytes: *mut c_void, priority: c_int, cancellable: *mut c_void, callback: AsyncReady, data: *mut c_void);
-    fn g_output_stream_write_bytes_finish(stream: *mut c_void, res: *mut c_void, error: *mut *mut c_void) -> isize;
-    fn g_output_stream_write_all(stream: *mut c_void, buffer: *const c_void, count: usize, written: *mut usize, cancellable: *mut c_void, error: *mut *mut c_void) -> Gboolean;
-    fn g_output_stream_close(stream: *mut c_void, cancellable: *mut c_void, error: *mut *mut c_void) -> Gboolean;
-    fn g_input_stream_read_bytes_async(stream: *mut c_void, count: usize, priority: c_int, cancellable: *mut c_void, callback: AsyncReady, data: *mut c_void);
-    fn g_input_stream_read_bytes_finish(stream: *mut c_void, res: *mut c_void, error: *mut *mut c_void) -> *mut c_void;
-    fn g_bytes_get_data(bytes: *mut c_void, size: *mut usize) -> *const c_void;
-    fn g_bytes_get_size(bytes: *mut c_void) -> usize;
-    fn g_bytes_new_from_bytes(bytes: *mut c_void, offset: usize, length: usize) -> *mut c_void;
-    fn g_bytes_unref(bytes: *mut c_void);
-    fn g_object_ref(object: *mut c_void) -> *mut c_void;
-    fn g_object_unref(object: *mut c_void);
-    fn g_object_get_data(object: *mut c_void, key: *const c_char) -> *mut c_void;
-    fn g_object_set_data(object: *mut c_void, key: *const c_char, data: *mut c_void);
-    fn g_timeout_add(interval: u32, function: unsafe extern "C" fn(*mut c_void) -> Gboolean, data: *mut c_void) -> u32;
-    fn g_source_remove(tag: u32) -> Gboolean;
     fn g_int64_hash(v: *const c_void) -> u32;
     fn g_int64_equal(a: *const c_void, b: *const c_void) -> Gboolean;
     fn g_hash_table_steal_extended(table: *mut GHashTable, key: *const c_void, orig_key: *mut *mut c_void, value: *mut *mut c_void) -> Gboolean;
     fn g_hash_table_remove(table: *mut GHashTable, key: *const c_void) -> Gboolean;
     fn g_hash_table_get_keys(table: *mut GHashTable) -> *mut c_void;
     fn g_malloc(n: usize) -> *mut c_void;
-    fn g_io_error_quark() -> u32;
-    fn g_error_matches(error: *const c_void, domain: u32, code: c_int) -> Gboolean;
-    fn g_clear_error(error: *mut *mut c_void);
-    fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
-    fn g_path_get_basename(file_name: *const c_char) -> *mut c_char;
-    fn g_compute_checksum_for_string(checksum_type: c_int, s: *const c_char, length: isize) -> *mut c_char;
 }
 
 struct Pending {
@@ -89,30 +58,30 @@ struct Pending {
 
 struct Document {
     version: c_int,
-    digest: Option<Vec<u8>>, // SHA-1 of the last text sent
+    digest: Option<String>, // SHA-1 of the last text sent
 }
 
 /// What goes to the server's stdin. Apart from the client, which may be freed
 /// while a write is under way: the writer then ends what it has to write
 /// (shutdown and exit last) by itself
 struct Writer {
-    client: *mut LspClient, // NULL once the client is freed
-    input: *mut c_void,     // server stdin (a reference)
-    cancellable: *mut c_void,
-    writes: VecDeque<*mut c_void>, // framed messages to write (GBytes)
-    writing: bool,
+    client: Cell<*mut LspClient>, // NULL once the client is freed
+    input: gio::OutputStream,     // server stdin
+    cancellable: gio::Cancellable,
+    writes: RefCell<VecDeque<gl::Bytes>>, // framed messages to write
+    writing: Cell<bool>,
 }
 
 /// LspClient (opaque to C)
 pub struct LspClient {
-    proc_: *mut c_void,
-    output: *mut c_void, // server stdout
-    cancellable: *mut c_void,
+    proc_: gio::Subprocess,
+    output: gio::InputStream, // server stdout
+    cancellable: gio::Cancellable,
     reader: LspReader,
     state: c_int,
     caps: Option<LspCapabilities>,
-    root: *mut c_char,
-    program: *mut c_char,
+    root: Option<CString>,
+    program: CString,
     on_state: Option<LspStateFunc>,
     state_data: *mut c_void,
     on_notify: Option<LspNotifyFunc>,
@@ -124,11 +93,10 @@ pub struct LspClient {
     /// answers that fail come in the same order as before
     pending: *mut GHashTable,
     queued: VecDeque<Vec<u8>>, // messages waiting for initialize
-    writer: *mut Writer,
+    writer: Rc<Writer>,
     /// path -> Box<Document>: a GHashTable for lsp_client_get_documents()
     documents: *mut GHashTable,
-    map_local: *mut c_char,  // a server on a remote machine: the folder seen here
-    map_remote: *mut c_char, // and the same folder there, written in the messages
+    map: Option<(Vec<u8>, Vec<u8>)>, // a server on a remote machine: the folder seen here, and there
 }
 
 unsafe extern "C" fn pending_free(p: *mut c_void) {
@@ -146,90 +114,69 @@ unsafe fn pending_table() -> *mut GHashTable {
     glib::g_hash_table_new_full(g_int64_hash, g_int64_equal, Some(glib::g_free), Some(pending_free))
 }
 
-/// Whether a finished operation was cancelled (the client is then freed)
-unsafe fn cancelled(err: &mut *mut c_void) -> bool {
-    let yes = !err.is_null() && g_error_matches(*err, g_io_error_quark(), IO_ERROR_CANCELLED) != 0;
-    if yes {
-        g_clear_error(err);
-    }
-    yes
-}
-
 // --- Writing ---
 
-/// Close the server's stdin and free the writer (no write under way)
-unsafe fn writer_free(w: *mut Writer) {
-    let w = Box::from_raw(w);
-    g_output_stream_close(w.input, null_mut(), null_mut());
-    g_object_unref(w.input);
-    g_object_unref(w.cancellable);
-    for bytes in w.writes {
-        g_bytes_unref(bytes);
-    }
+/// Close the server's stdin: the writer is done
+fn writer_close(w: &Writer) {
+    let _ = w.input.close(None::<&gio::Cancellable>);
+    w.writes.borrow_mut().clear();
 }
 
-unsafe extern "C" fn on_written(source: *mut c_void, res: *mut c_void, data: *mut c_void) {
-    let mut err = null_mut();
-    let n = g_output_stream_write_bytes_finish(source, res, &mut err);
-    let w = data.cast::<Writer>();
-    (*w).writing = false;
-    if n < 0 {
-        g_clear_error(&mut err);
-        if (*w).client.is_null() {
-            writer_free(w);
+fn on_written(w: Rc<Writer>, res: Result<isize, gl::Error>) {
+    w.writing.set(false);
+    let Ok(n) = res else {
+        let c = w.client.get();
+        if c.is_null() {
+            writer_close(&w);
         } else {
-            fail((*w).client); // (nothing when it failed already, the write cancelled)
+            // SAFETY: a live client (its writer's client is cleared when freed)
+            unsafe { fail(c) }; // (nothing when it failed already, the write cancelled)
         }
         return;
-    }
-    if let Some(head) = (*w).writes.pop_front() {
-        let size = g_bytes_get_size(head);
+    };
+    let head = w.writes.borrow_mut().pop_front();
+    if let Some(head) = head {
+        let size = head.len();
         if (n as usize) < size {
             // Partial write: the rest goes first
-            (*w).writes.push_front(g_bytes_new_from_bytes(head, n as usize, size - n as usize));
+            w.writes.borrow_mut().push_front(gl::Bytes::from_bytes(&head, n as usize..size));
         }
-        g_bytes_unref(head);
     }
-    if (*w).client.is_null() && (*w).writes.is_empty() {
-        writer_free(w);
+    if w.client.get().is_null() && w.writes.borrow().is_empty() {
+        writer_close(&w);
     } else {
-        write_next(w);
+        write_next(&w);
     }
 }
 
-unsafe fn write_next(w: *mut Writer) {
-    let failed = !(*w).client.is_null() && (*(*w).client).state == FAILED;
-    if (*w).writing || failed {
+fn write_next(w: &Rc<Writer>) {
+    let c = w.client.get();
+    // SAFETY: NULL or a live client
+    let failed = !c.is_null() && unsafe { (*c).state } == FAILED;
+    if w.writing.get() || failed {
         return;
     }
-    let Some(&head) = (*w).writes.front() else { return };
-    (*w).writing = true;
-    g_output_stream_write_bytes_async((*w).input, head, 0, (*w).cancellable, on_written, w.cast());
+    let Some(head) = w.writes.borrow().front().cloned() else { return };
+    w.writing.set(true);
+    let writer = w.clone();
+    w.input.write_bytes_async(&head, gl::Priority::DEFAULT, Some(&w.cancellable), move |res| on_written(writer, res));
 }
 
-/// A framed message as GBytes
-unsafe fn framed_bytes(body: &[u8]) -> *mut c_void {
-    let framed = lsp_frame_bytes(body);
-    let len = framed.len();
-    glib::g_bytes_new_take(strdup_len(&framed).cast(), len)
-}
-
-/// bytes copied into g_malloc'd memory
-unsafe fn strdup_len(bytes: &[u8]) -> *mut c_void {
-    let p = g_malloc(bytes.len().max(1));
-    std::ptr::copy_nonoverlapping(bytes.as_ptr(), p.cast::<u8>(), bytes.len());
-    p
+/// A framed message as bytes
+fn framed_bytes(body: &[u8]) -> gl::Bytes {
+    gl::Bytes::from_owned(lsp_frame_bytes(body))
 }
 
 /// Frame and write a complete message (up to a NUL, as C strings went)
 unsafe fn send_now(c: *mut LspClient, body: Vec<u8>) {
     let mut body = glib::until_nul(&body).to_vec();
-    if !(*c).map_local.is_null() {
+    if let Some((local, remote)) = &(*c).map {
         // the paths as the remote machine knows them
-        body = lsp_map_paths(&body, cstr((*c).map_local), cstr((*c).map_remote));
+        body = lsp_map_paths(&body, Some(local), Some(remote));
     }
-    (*(*c).writer).writes.push_back(framed_bytes(&body));
-    write_next((*c).writer);
+    let w = &(*c).writer;
+    w.writes.borrow_mut().push_back(framed_bytes(&body));
+    write_next(w);
 }
 
 /// Write now, or once initialized
@@ -249,8 +196,8 @@ unsafe fn fail(c: *mut LspClient) {
     }
     // Failed first: the answers below must not fail it again
     (*c).state = FAILED;
-    g_cancellable_cancel((*c).cancellable);
-    g_cancellable_cancel((*(*c).writer).cancellable);
+    (*c).cancellable.cancel();
+    (*c).writer.cancellable.cancel();
     // Pending answers will never come
     let pending = (*c).pending;
     (*c).pending = pending_table();
@@ -326,35 +273,28 @@ unsafe fn handle(c: *mut LspClient, msg: *const LspMessage) {
     pending_free(pd);
 }
 
-unsafe extern "C" fn on_read(source: *mut c_void, res: *mut c_void, data: *mut c_void) {
-    let mut err = null_mut();
-    let bytes = g_input_stream_read_bytes_finish(source, res, &mut err);
-    if cancelled(&mut err) {
-        if !bytes.is_null() {
-            g_bytes_unref(bytes);
-        }
+/// A chunk read (or the end, or an error)
+///
+/// # Safety
+/// `c` is a live client unless the read was cancelled.
+unsafe fn on_read(c: *mut LspClient, res: Result<gl::Bytes, gl::Error>) {
+    if res.as_ref().err().is_some_and(|e| e.matches(gio::IOErrorEnum::Cancelled)) {
         return; // the client is gone
     }
-    let c = data.cast::<LspClient>();
-    if bytes.is_null() || g_bytes_get_size(bytes) == 0 {
-        g_clear_error(&mut err);
-        if !bytes.is_null() {
-            g_bytes_unref(bytes);
+    let bytes = match res {
+        Ok(b) if !b.is_empty() => b,
+        _ => {
+            fail(c);
+            return;
         }
-        fail(c);
-        return;
-    }
-    let mut len = 0usize;
-    let chunk = g_bytes_get_data(bytes, &mut len);
-    if len > 0 {
-        (*c).reader.feed(std::slice::from_raw_parts(chunk.cast::<u8>(), len));
-    }
-    g_bytes_unref(bytes);
+    };
+    (*c).reader.feed(&bytes);
+    drop(bytes);
     while (*c).state != FAILED {
         let Some((mut body, _)) = (*c).reader.next_message() else { break };
-        if !(*c).map_local.is_null() {
+        if let Some((local, remote)) = &(*c).map {
             // the remote machine's paths as seen here
-            body = lsp_map_paths(&body, cstr((*c).map_remote), cstr((*c).map_local));
+            body = lsp_map_paths(&body, Some(remote), Some(local));
         }
         if let Some(msg) = lsp_message_parse(&body) {
             handle(c, &msg);
@@ -365,8 +305,13 @@ unsafe extern "C" fn on_read(source: *mut c_void, res: *mut c_void, data: *mut c
     }
 }
 
+/// # Safety
+/// `c` is a live client.
 unsafe fn read_next(c: *mut LspClient) {
-    g_input_stream_read_bytes_async((*c).output, READ_CHUNK, 0, (*c).cancellable, on_read, c.cast());
+    // SAFETY: a cancelled read does not touch the client (freed then)
+    (*c).output.read_bytes_async(READ_CHUNK, gl::Priority::DEFAULT, Some(&(*c).cancellable), move |res| unsafe {
+        on_read(c, res)
+    });
 }
 
 // --- Life cycle ---
@@ -406,30 +351,46 @@ pub unsafe extern "C" fn lsp_client_new_mapped(
     data: *mut c_void,
     error: *mut *mut c_void,
 ) -> *mut LspClient {
+    let set_error = |e: gl::Error| {
+        if !error.is_null() {
+            *error = IntoGlibPtr::<*mut gl::ffi::GError>::into_glib_ptr(e).cast();
+        }
+    };
     if argv.is_null() || (*argv).is_null() {
-        g_set_error_literal(error, g_io_error_quark(), IO_ERROR_INVALID_ARGUMENT, c"No server command".as_ptr());
+        set_error(gl::Error::new(gio::IOErrorEnum::InvalidArgument, "No server command"));
         return null_mut();
     }
-    let launcher = g_subprocess_launcher_new(SUBPROCESS_FLAGS);
+    let mut args: Vec<std::path::PathBuf> = Vec::new();
+    let mut a = argv;
+    while !(*a).is_null() {
+        args.push(glib::path_from_bytes(CStr::from_ptr(*a).to_bytes()));
+        a = a.add(1);
+    }
+    let launcher = gio::SubprocessLauncher::new(gio::SubprocessFlags::STDIN_PIPE | gio::SubprocessFlags::STDOUT_PIPE
+                                                | gio::SubprocessFlags::STDERR_SILENCE);
     // A remote machine's folder is not here (the command goes there itself)
-    if !root.is_null() && map_local.is_null() {
-        g_subprocess_launcher_set_cwd(launcher, root);
+    if let (Some(root), true) = (cstr(root), map_local.is_null()) {
+        launcher.set_cwd(glib::path_from_bytes(root));
     }
-    let proc_ = g_subprocess_launcher_spawnv(launcher, argv as *const *const c_char, error);
-    g_object_unref(launcher);
-    if proc_.is_null() {
-        return null_mut();
-    }
+    let argv_os: Vec<&OsStr> = args.iter().map(|a| a.as_os_str()).collect();
+    let proc_ = match launcher.spawn(&argv_os) {
+        Ok(p) => p,
+        Err(e) => {
+            set_error(e);
+            return null_mut();
+        }
+    };
+    let (Some(input), Some(output)) = (proc_.stdin_pipe(), proc_.stdout_pipe()) else { return null_mut() };
     let mapped = !map_local.is_null() && !map_remote.is_null();
     let c = Box::into_raw(Box::new(LspClient {
         proc_,
-        output: g_subprocess_get_stdout_pipe(proc_),
-        cancellable: g_cancellable_new(),
+        output,
+        cancellable: gio::Cancellable::new(),
         reader: LspReader::new(),
         state: STARTING,
         caps: None,
-        root: cstr(root).map_or(null_mut(), strdup),
-        program: g_path_get_basename(*argv),
+        root: cstr(root).map(glib::cstring),
+        program: glib::cstring(glib::basename(CStr::from_ptr(*argv).to_bytes())),
         on_state,
         state_data: data,
         on_notify: None,
@@ -439,18 +400,17 @@ pub unsafe extern "C" fn lsp_client_new_mapped(
         next_id: 1,
         pending: pending_table(),
         queued: VecDeque::new(),
-        writer: Box::into_raw(Box::new(Writer {
-            client: null_mut(),
-            input: g_object_ref(g_subprocess_get_stdin_pipe(proc_)),
-            cancellable: g_cancellable_new(),
-            writes: VecDeque::new(),
-            writing: false,
-        })),
+        writer: Rc::new(Writer {
+            client: Cell::new(null_mut()),
+            input,
+            cancellable: gio::Cancellable::new(),
+            writes: RefCell::new(VecDeque::new()),
+            writing: Cell::new(false),
+        }),
         documents: glib::g_hash_table_new_full(glib::g_str_hash, glib::g_str_equal, Some(glib::g_free), Some(document_free)),
-        map_local: if mapped { strdup(cstr(map_local).unwrap_or_default()) } else { null_mut() },
-        map_remote: if mapped { strdup(cstr(map_remote).unwrap_or_default()) } else { null_mut() },
+        map: mapped.then(|| (cstr(map_local).unwrap_or_default().to_vec(), cstr(map_remote).unwrap_or_default().to_vec())),
     }));
-    (*(*c).writer).client = c;
+    (*c).writer.client.set(c);
     // No pid for a server on another machine: it is not one of its processes
     let pid = if mapped { 0 } else { std::process::id() as c_int };
     let params = lsp_params_initialize(pid, cstr(root).unwrap_or(b"/"));
@@ -460,23 +420,6 @@ pub unsafe extern "C" fn lsp_client_new_mapped(
     c
 }
 
-unsafe extern "C" fn force_exit(data: *mut c_void) -> Gboolean {
-    // This source ends here: on_exited must not remove it (the C did, a
-    // critical warning each time a server had to be killed)
-    g_object_set_data(data, c"lsp-exit-timeout".as_ptr(), null_mut());
-    g_subprocess_force_exit(data);
-    0 // G_SOURCE_REMOVE
-}
-
-unsafe extern "C" fn on_exited(source: *mut c_void, res: *mut c_void, _data: *mut c_void) {
-    g_subprocess_wait_finish(source, res, null_mut());
-    let timeout = g_object_get_data(source, c"lsp-exit-timeout".as_ptr()) as usize as u32;
-    if timeout != 0 {
-        g_source_remove(timeout);
-    }
-    g_object_unref(source);
-}
-
 /// # Safety
 /// `client` is NULL or a live client, not used afterwards.
 pub unsafe extern "C" fn lsp_client_free(client: *mut LspClient) {
@@ -484,37 +427,44 @@ pub unsafe extern "C" fn lsp_client_free(client: *mut LspClient) {
         return;
     }
     let c = Box::from_raw(client);
-    g_cancellable_cancel(c.cancellable);
-    let w = c.writer;
-    (*w).client = null_mut();
+    c.cancellable.cancel();
+    let w = c.writer.clone();
+    w.client.set(null_mut());
     if c.state == READY {
         let msgs = [lsp_request(c.next_id, "shutdown", None), lsp_notification("exit", None)];
         for m in msgs {
-            if (*w).writing {
+            if w.writing.get() {
                 // The stream takes one write at a time: after the one under way
-                (*w).writes.push_back(framed_bytes(&m));
+                w.writes.borrow_mut().push_back(framed_bytes(&m));
             } else {
                 // Synchronous writes (small messages): done even at exit
-                let framed = lsp_frame_bytes(&m);
-                g_output_stream_write_all((*w).input, framed.as_ptr().cast(), framed.len(), null_mut(), null_mut(), null_mut());
+                let _ = w.input.write_all(&lsp_frame_bytes(&m), None::<&gio::Cancellable>);
             }
         }
     } else {
-        g_cancellable_cancel((*w).cancellable);
+        w.cancellable.cancel();
     }
-    if !(*w).writing {
-        writer_free(w); // else on_written() does
+    if !w.writing.get() {
+        writer_close(&w); // else on_written() does
     }
     // Reap the process; kill it if it does not exit by itself
-    let timeout = g_timeout_add(EXIT_DELAY_MS, force_exit, c.proc_);
-    g_object_set_data(c.proc_, c"lsp-exit-timeout".as_ptr(), timeout as usize as *mut c_void);
-    g_subprocess_wait_async(c.proc_, null_mut(), on_exited, null_mut()); // the wait owns proc_
+    let timeout: Rc<Cell<Option<gl::SourceId>>> = Rc::default();
+    let proc_ = c.proc_.clone();
+    let t = timeout.clone();
+    timeout.set(Some(gl::timeout_add_local_once(Duration::from_millis(EXIT_DELAY_MS), move || {
+        // This source ends here: the wait must not remove it
+        t.take();
+        proc_.force_exit();
+    })));
+    let proc_ = c.proc_.clone();
+    c.proc_.wait_async(None::<&gio::Cancellable>, move |_| {
+        let _owned = proc_; // the wait owns the process
+        if let Some(id) = timeout.take() {
+            id.remove();
+        }
+    });
     glib::g_hash_table_destroy(c.pending);
     glib::g_hash_table_destroy(c.documents);
-    g_object_unref(c.cancellable);
-    for p in [c.root, c.program, c.map_local, c.map_remote] {
-        glib::g_free(p.cast());
-    }
 }
 
 /// # Safety
@@ -561,7 +511,7 @@ pub unsafe extern "C" fn lsp_client_get_root(client: *mut LspClient) -> *const c
     if client.is_null() {
         null()
     } else {
-        (*client).root
+        (*client).root.as_ref().map_or(null(), |r| r.as_ptr())
     }
 }
 
@@ -573,7 +523,7 @@ pub unsafe extern "C" fn lsp_client_get_name(client: *mut LspClient) -> *const c
     }
     match (*client).caps.as_ref().and_then(|c| c.server_name.as_ref()) {
         Some(name) => name.as_ptr(),
-        None => (*client).program,
+        None => (*client).program.as_ptr(),
     }
 }
 
@@ -626,8 +576,11 @@ pub unsafe extern "C" fn lsp_client_sync_document(client: *mut LspClient, path: 
     if client.is_null() || (*client).state == FAILED || path.is_null() || text.is_null() {
         return;
     }
-    let digest = glib::take(g_compute_checksum_for_string(CHECKSUM_SHA1, text, -1));
     let (path_b, text_b) = (cstr(path).unwrap_or_default(), cstr(text).unwrap_or_default());
+    let digest = gl::Checksum::new(gl::ChecksumType::Sha1).and_then(|mut sum| {
+        sum.update(text_b);
+        sum.string()
+    });
     let mut doc = glib::g_hash_table_lookup((*client).documents, path.cast()).cast::<Document>();
     let (params, method) = if doc.is_null() {
         doc = Box::into_raw(Box::new(Document { version: 1, digest: None }));
