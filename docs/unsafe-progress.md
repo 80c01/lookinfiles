@@ -7,12 +7,12 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 9604 | -10737 |
-| raw_ptr | 38798 | 12971 | -25827 |
-| extern_fn | 6957 | 1699 | -5258 |
+| unsafe | 20341 | 9571 | -10770 |
+| raw_ptr | 38798 | 12874 | -25924 |
+| extern_fn | 6957 | 1679 | -5278 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
-| transmute | 264 | 65 | -199 |
+| transmute | 264 | 61 | -203 |
 
 ## Step 2b: MainThreadCell statics: 100 %
 
@@ -267,9 +267,9 @@ Progress = the share of `unsafe` + raw pointers gone from the 143 modules of lay
 | workspace/session_store.rs | 23 | 0 | 88 | 0 | safe |
 | workspace/tab_tree.rs | 13 | 0 | 24 | 0 | safe |
 
-## Step 5: widgets and features (layers 2 to 5): 64.1 %
+## Step 5: widgets and features (layers 2 to 5): 64.6 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 327 modules above layer 1 since the crates of step 5 came in (27689 then, 9934 now). 99 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 327 modules above layer 1 since the crates of step 5 came in (27689 then, 9804 now). 99 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
@@ -294,7 +294,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 327 modules above 
 | org/ | 3 | 1 | 110 | 27 |
 | preview/ | 28 | 6 | 2357 | 846 |
 | search/ | 11 | 2 | 1089 | 239 |
-| sysmon/ | 3 | 0 | 310 | 186 |
+| sysmon/ | 3 | 0 | 310 | 56 |
 | tasks/ | 6 | 1 | 553 | 174 |
 | terminal/ | 6 | 0 | 741 | 473 |
 | theme/ | 5 | 3 | 244 | 43 |
