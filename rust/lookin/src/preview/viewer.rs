@@ -58,14 +58,17 @@ use crate::preview::text_chunks::text_chunks_stop;
 use crate::preview::viewer_text::load_file_content;
 use crate::search::search::{do_viewer_search, show_search};
 use crate::theme::text_style::{apply_viewer_language, set_view_monospace, set_view_text_padding};
-use crate::widgets::after_frame::{after_frame_cancel, after_frame_new, AfterFrame};
+use crate::widgets::after_frame::{after_frame, FrameWait};
 use crate::widgets::focus_route::{focus_route_preview_back, focus_route_step_tab};
 use crate::widgets::panels::{app_nav_style, toggle_fullscreen};
 use gtk4::ffi as gtk;
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use gtk4::glib::translate::from_glib_none;
+use gtk4::prelude::*;
+use crate::glib::cstr;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
 
@@ -81,44 +84,44 @@ extern "C" {
     fn g_get_os_info(key: *const c_char) -> *mut c_char;
 }
 
+/// The preview's text view
+///
+/// # Safety
+/// `app` the application's data, its text view set.
+unsafe fn text_view_of(app: *mut AppData) -> gtk4::TextView {
+    from_glib_none((*app).text_view.cast::<gtk::GtkTextView>())
+}
+
 /// Scroll the viewer by lines (of the height of its first line)
 ///
 /// # Safety
 /// `app` the application's data, its text view set.
-pub unsafe extern "C" fn viewer_scroll_lines(app: *mut AppData, lines: c_int) {
-    let view = (*app).text_view.cast::<gtk::GtkTextView>();
-    let adj = gtk::gtk_scrollable_get_vadjustment(view.cast());
-    let mut first: gtk::GtkTextIter = std::mem::zeroed();
-    gtk::gtk_text_buffer_get_start_iter((*app).buffer, &mut first);
-    let mut rect = gdk::GdkRectangle { x: 0, y: 0, width: 0, height: 0 };
-    gtk::gtk_text_view_get_iter_location(view, &first, &mut rect);
-    let line_h = if rect.height > 0 { rect.height as f64 } else { 14.0 };
-    gtk::gtk_adjustment_set_value(adj, gtk::gtk_adjustment_get_value(adj) + lines as f64 * line_h);
+pub unsafe fn viewer_scroll_lines(app: *mut AppData, lines: c_int) {
+    let view = text_view_of(app);
+    let Some(adj) = view.vadjustment() else { return };
+    let rect = view.iter_location(&view.buffer().start_iter());
+    let line_h = if rect.height() > 0 { rect.height() as f64 } else { 14.0 };
+    adj.set_value(adj.value() + lines as f64 * line_h);
 }
 
 /// Scroll the viewer a page down (direction 1) or up (-1)
 ///
 /// # Safety
 /// `app` the application's data, its text view set.
-pub unsafe extern "C" fn viewer_scroll_page(app: *mut AppData, direction: c_int) {
-    let adj = gtk::gtk_scrollable_get_vadjustment((*app).text_view.cast());
-    gtk::gtk_adjustment_set_value(adj, gtk::gtk_adjustment_get_value(adj)
-                                  + direction as f64 * gtk::gtk_adjustment_get_page_size(adj));
+pub unsafe fn viewer_scroll_page(app: *mut AppData, direction: c_int) {
+    let Some(adj) = text_view_of(app).vadjustment() else { return };
+    adj.set_value(adj.value() + direction as f64 * adj.page_size());
 }
 
 /// Scroll the viewer to its top or its end
 ///
 /// # Safety
 /// `app` the application's data, its text view set.
-pub unsafe extern "C" fn viewer_goto(app: *mut AppData, top: Gboolean) {
-    let mut it: gtk::GtkTextIter = std::mem::zeroed();
-    if top != FALSE {
-        gtk::gtk_text_buffer_get_start_iter((*app).buffer, &mut it);
-    } else {
-        gtk::gtk_text_buffer_get_end_iter((*app).buffer, &mut it);
-    }
-    gtk::gtk_text_view_scroll_to_iter((*app).text_view.cast(), &mut it, 0.0, FALSE, 0.0,
-                                      if top != FALSE { 0.0 } else { 1.0 });
+pub unsafe fn viewer_goto(app: *mut AppData, top: Gboolean) {
+    let view = text_view_of(app);
+    let buffer = view.buffer();
+    let mut it = if top != FALSE { buffer.start_iter() } else { buffer.end_iter() };
+    view.scroll_to_iter(&mut it, 0.0, false, 0.0, if top != FALSE { 0.0 } else { 1.0 });
 }
 
 /// Navigation keys of the global mode (nav_keys.rs) in the viewer
@@ -320,14 +323,6 @@ thread_local! {
     /// Set while the preview re-renders the selected row: the current tab
     /// stays in front
     static RELOADING_SELECTION: Cell<bool> = const { Cell::new(false) };
-    /// The preview follows a new selection once the explorer has drawn it:
-    /// the row is highlighted at once, however long the preview takes to
-    /// build, and rows passed over quickly (a held arrow key) are never
-    /// previewed. The app, the row to preview (selected when scheduled, a
-    /// reference), the explorer's next frame waited for.
-    static PENDING_APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
-    static PENDING_ROW: Cell<*mut ExplorerRow> = const { Cell::new(null_mut()) };
-    static PENDING_WAIT: Cell<*mut AfterFrame> = const { Cell::new(null_mut()) };
 }
 
 /// Longest wait for the explorer's frame (window hidden: none comes)
@@ -367,96 +362,102 @@ pub unsafe extern "C" fn viewer_reload_preview(app: *mut AppData) {
 }
 
 /// A Canvas note's text summary with its pictures (![alt](url)) drawn
-unsafe fn render_canvas_summary(app: *mut AppData, summary: *const c_char, canvas_dir: *const c_char) {
-    let buffer = (*app).buffer;
-    gtk::gtk_text_buffer_set_text(buffer, c"".as_ptr(), 0);
-    if summary.is_null() || *summary == 0 {
+fn render_canvas_summary(buffer: &gtk4::TextBuffer, view: &gtk4::TextView, summary: &[u8], canvas_dir: Option<&[u8]>) {
+    buffer.set_text("");
+    if summary.is_empty() {
         return;
     }
-    let mut iter: gtk::GtkTextIter = std::mem::zeroed();
-    gtk::gtk_text_buffer_get_start_iter(buffer, &mut iter);
-    let insert = |iter: &mut gtk::GtkTextIter, from: *const c_char, len: c_int| {
-        gtk::gtk_text_buffer_insert(buffer, iter, from, len);
-    };
-
-    let mut p = summary;
-    while *p != 0 {
-        let img = libc::strstr(p, c"![".as_ptr()) as *const c_char;
-        if img.is_null() {
-            insert(&mut iter, p, -1);
+    let mut iter = buffer.start_iter();
+    let insert = |iter: &mut gtk4::TextIter, text: &[u8]| buffer.insert(iter, &String::from_utf8_lossy(text));
+    let find = |from: usize, what: &[u8]| summary[from..].windows(what.len()).position(|w| w == what).map(|i| from + i);
+    let mut p = 0;
+    while p < summary.len() {
+        let Some(img) = find(p, b"![") else {
+            insert(&mut iter, &summary[p..]);
             break;
-        }
+        };
         if img > p {
-            insert(&mut iter, p, img.offset_from(p) as c_int);
+            insert(&mut iter, &summary[p..img]);
         }
-        let alt_end = libc::strchr(img.add(2), b']' as c_int) as *const c_char;
-        if !alt_end.is_null() && *alt_end.add(1) == b'(' as c_char {
-            let url_end = libc::strchr(alt_end.add(2), b')' as c_int) as *const c_char;
-            if !url_end.is_null() {
-                let raw_url = glib::g_strndup(alt_end.add(2), url_end.offset_from(alt_end.add(2)) as usize);
-                let mut url = glib::g_strchomp(glib::g_strchug(raw_url)); // g_strstrip()
-                if *url == b'<' as c_char {
-                    url = url.add(1);
-                    let closing = libc::strchr(url, b'>' as c_int);
-                    if !closing.is_null() {
-                        *closing = 0;
-                    }
+        let alt_end = find(img + 2, b"]");
+        if let Some(alt_end) = alt_end.filter(|&e| summary.get(e + 1) == Some(&b'(')) {
+            if let Some(url_end) = find(alt_end + 2, b")") {
+                let mut url = crate::glib::strip(&summary[alt_end + 2..url_end]); // g_strstrip()
+                if let Some(rest) = url.strip_prefix(b"<") {
+                    url = &rest[..rest.iter().position(|&c| c == b'>').unwrap_or(rest.len())];
                 }
-                let data = CStr::from_ptr(url).to_bytes().starts_with(b"data:");
-                let img_path = if glib::g_path_is_absolute(url) != FALSE {
-                    glib::g_strdup(url)
-                } else if !canvas_dir.is_null() {
-                    glib::g_build_filename(canvas_dir, url, null::<c_char>())
+                let data = url.starts_with(b"data:");
+                let img_path = if crate::glib::path_is_absolute(url) {
+                    Some(url.to_vec())
                 } else {
-                    null_mut()
+                    canvas_dir.map(|dir| crate::glib::build_filename(dir, url))
                 };
                 let mut pix = None;
-                if !img_path.is_null() && !data && glib::g_file_test(img_path, glib::G_FILE_TEST_EXISTS) != FALSE {
-                    pix = image_from_file(CStr::from_ptr(img_path).to_bytes(), FIT_IMAGE_MAX_WIDTH);
+                if let Some(path) = img_path.filter(|p| !data && crate::glib::path_from_bytes(p).exists()) {
+                    pix = image_from_file(&path, FIT_IMAGE_MAX_WIDTH);
                 } else if data {
-                    pix = image_from_data_uri(CStr::from_ptr(url).to_bytes(), FIT_IMAGE_MAX_WIDTH);
+                    pix = image_from_data_uri(url, FIT_IMAGE_MAX_WIDTH);
                 }
                 if let Some(pix) = pix {
-                    let view: gtk4::glib::translate::Borrowed<gtk4::TextView> =
-                        gtk4::glib::translate::from_glib_borrow((*app).text_view.cast::<gtk::GtkTextView>());
-                    let fit = inline_image(&pix, Some(&*view));
-                    gtk::gtk_text_buffer_insert_paintable(buffer, &mut iter, gtk4::glib::object::ObjectType::as_ptr(&fit));
+                    let fit = inline_image(&pix, Some(view));
+                    buffer.insert_paintable(&mut iter, &fit);
                 } else {
-                    insert(&mut iter, img, url_end.add(1).offset_from(img) as c_int);
+                    insert(&mut iter, &summary[img..url_end + 1]);
                 }
-                glib::g_free(img_path.cast());
-                glib::g_free(raw_url.cast());
-                p = url_end.add(1);
+                p = url_end + 1;
                 continue;
             }
         }
-        insert(&mut iter, img, 2);
-        p = img.add(2);
+        insert(&mut iter, b"![");
+        p = img + 2;
     }
 }
 
-unsafe fn pending_selection_clear() {
-    let wait = PENDING_WAIT.with(|w| w.replace(null_mut()));
-    after_frame_cancel(wait);
-    let row = PENDING_ROW.with(|r| r.replace(null_mut()));
-    if !row.is_null() {
-        gobject::g_object_unref(row.cast());
-    }
+/// The row whose preview waits for the explorer's frame
+struct PendingSelection {
+    app: *mut AppData,
+    /// Selected when scheduled
+    row: Option<gtk4::glib::Object>,
+    /// The explorer's next frame waited for
+    wait: Option<FrameWait>,
 }
 
-unsafe extern "C" fn run_pending_selection(_data: *mut c_void) -> Gboolean {
-    PENDING_WAIT.with(|w| w.set(null_mut())); // freed after this run
-    let app = PENDING_APP.with(|a| a.get());
-    let row = PENDING_ROW.with(|r| r.replace(null_mut()));
+thread_local! {
+    /// The preview follows a new selection once the explorer has drawn it:
+    /// the row is highlighted at once, however long the preview takes to
+    /// build, and rows passed over quickly (a held arrow key) are never
+    /// previewed.
+    static PENDING: RefCell<PendingSelection> = const { RefCell::new(PendingSelection { app: null_mut(), row: None, wait: None }) };
+}
+
+fn pending_selection_clear() {
+    let (wait, row) = PENDING.with(|p| {
+        let mut p = p.borrow_mut();
+        (p.wait.take(), p.row.take())
+    });
+    if let Some(wait) = wait {
+        wait.cancel();
+    }
+    drop(row);
+}
+
+/// The explorer's frame is drawn: preview the row waiting, if still selected
+///
+/// # Safety
+/// The app of PENDING is the application's data.
+unsafe fn run_pending_selection() {
+    let (app, row) = PENDING.with(|p| {
+        let mut p = p.borrow_mut();
+        p.wait = None; // ends with this run
+        (p.app, p.row.take())
+    });
     // Moved since without a preview (blocked handler) or view switched: the
     // preview is not this row's any more
-    if !(*app).tree.is_null() && !row.is_null() && explorer_tree_get_selected((*app).tree) == row {
-        show_selected_row(app);
+    if let Some(row) = row {
+        if !(*app).tree.is_null() && explorer_tree_get_selected((*app).tree).cast() == row.as_ptr() {
+            show_selected_row(app);
+        }
     }
-    if !row.is_null() {
-        gobject::g_object_unref(row.cast());
-    }
-    glib::G_SOURCE_REMOVE
 }
 
 /// The explorer's selection changed: preview its row once the explorer has
@@ -475,24 +476,28 @@ pub unsafe extern "C" fn on_selection_changed(tree: *mut c_void, user_data: *mut
         show_selected_row(app);
         return;
     }
-    PENDING_APP.with(|a| a.set(app));
-    let old = PENDING_ROW.with(|r| r.get());
-    if old != row {
-        gobject::g_object_ref(row.cast());
-        PENDING_ROW.with(|r| r.set(row));
-        if !old.is_null() {
-            gobject::g_object_unref(old.cast());
-        }
-    }
-    if !PENDING_WAIT.with(|w| w.get()).is_null() {
+    // SAFETY: the selected row, a GObject
+    let row_obj: gtk4::glib::Object = from_glib_none(row.cast::<gtk4::glib::gobject_ffi::GObject>());
+    let waiting = PENDING.with(|p| {
+        let mut p = p.borrow_mut();
+        p.app = app;
+        p.row = Some(row_obj);
+        p.wait.is_some()
+    });
+    if waiting {
         return; // already waiting: the latest row is previewed
     }
-    let wait = after_frame_new((*app).tree_view, SELECTION_FRAME_WAIT_MS, Some(run_pending_selection), null_mut(),
-                               None);
-    PENDING_WAIT.with(|w| w.set(wait));
-    if wait.is_null() {
-        pending_selection_clear(); // explorer not realized: preview now
-        show_selected_row(app);
+    let tree_view: gtk4::Widget = from_glib_none((*app).tree_view);
+    let wait = after_frame(&tree_view, SELECTION_FRAME_WAIT_MS, || {
+        // SAFETY: the application's data outlives its explorer
+        unsafe { run_pending_selection() }
+    });
+    match wait {
+        Some(wait) => PENDING.with(|p| p.borrow_mut().wait = Some(wait)),
+        None => {
+            pending_selection_clear(); // explorer not realized: preview now
+            show_selected_row(app);
+        }
     }
 }
 
@@ -566,7 +571,9 @@ unsafe fn show_summary(app: *mut AppData, summary: *const c_char, lines: Option<
             if canvas_preview_show(app, full) != FALSE {
                 gtk::gtk_text_buffer_set_text((*app).buffer, summary, -1);
             } else {
-                render_canvas_summary(app, summary, full);
+                let buffer: gtk4::TextBuffer = from_glib_none((*app).buffer);
+                let view: gtk4::TextView = from_glib_none((*app).text_view.cast::<gtk::GtkTextView>());
+                render_canvas_summary(&buffer, &view, cstr(summary).unwrap_or_default(), cstr(full));
             }
         } else {
             gtk::gtk_text_buffer_set_text((*app).buffer, summary, -1);
