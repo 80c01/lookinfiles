@@ -37,6 +37,7 @@ use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_double, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicPtr, Ordering};
+use gtk4::gio::prelude::CancellableExt;
 
 type Gboolean = glib::gboolean;
 
@@ -156,11 +157,6 @@ unsafe fn side_diff_free(doc: *mut SideDiffDoc) {
     if !doc.is_null() {
         drop(Box::from_raw(doc));
     }
-}
-
-/// A diff on the heap, for the tab and its gutters
-fn side_diff_new(left: &[u8], right: &[u8]) -> *mut SideDiffDoc {
-    Box::into_raw(Box::new(side_diff_compute(left, right)))
 }
 
 unsafe fn basename(path: *const c_char) -> Vec<u8> {
@@ -492,209 +488,156 @@ unsafe fn apply_diff_result(dt: *mut DiffTab, doc: *mut SideDiffDoc, error_msg: 
 }
 
 // ---------------------------------------------------------------------------
-// Worker task: read files / HEAD blob and compute SideDiffDoc
+// Worker: read files / HEAD blob and compute SideDiffDoc
 // ---------------------------------------------------------------------------
 
-struct DiffTaskData {
+/// What the worker thread reads and compares (its own copies)
+struct DiffJob {
     src_kind: c_int,
-    left_path: *mut c_char,
-    right_path: *mut c_char,
-    left_text: *mut c_char,
-    right_text: *mut c_char,
+    left_path: Option<Vec<u8>>,
+    right_path: Option<Vec<u8>>,
+    left_text: Option<Vec<u8>>,
+    right_text: Option<Vec<u8>>,
     swapped: bool,
-    doc: *mut SideDiffDoc,
-    error: *mut c_char,
 }
 
-unsafe extern "C" fn diff_task_data_free(data: *mut c_void) {
-    if data.is_null() {
-        return;
-    }
-    let td = Box::from_raw(data.cast::<DiffTaskData>());
-    for p in [td.left_path, td.right_path, td.left_text, td.right_text, td.error] {
-        glib::g_free(p.cast());
-    }
-    if !td.doc.is_null() {
-        side_diff_free(td.doc);
-    }
+/// The file's name, for the messages
+fn base_name(path: &[u8]) -> Vec<u8> {
+    let p = crate::glib::path_from_bytes(path);
+    gtk4::glib::filename_display_basename(p).as_bytes().to_vec()
 }
 
-/// The bytes of path, NUL-terminated (over SFTP for a remote machine's
-/// file); NULL when it cannot be read or is larger than DIFF_MAX_BYTES
-/// (*too_large then)
-unsafe fn load_bytes(path: *const c_char, len: &mut usize, too_large: &mut bool) -> *mut c_char {
-    *too_large = false;
-    if vfs_is_remote(crate::glib::cstr(path).unwrap_or_default()) {
+/// The bytes of path (over SFTP for a remote machine's file); Err(true)
+/// when it is larger than DIFF_MAX_BYTES, Err(false) when it cannot be read
+fn load_bytes(path: &[u8]) -> Result<Vec<u8>, bool> {
+    if vfs_is_remote(path) {
+        let cpath = crate::glib::cstring(path);
         let mut size: u64 = 0;
-        let bytes: *mut glib::GBytes = vfs_read(path, DIFF_MAX_BYTES + 1, &mut size, null_mut(), null_mut()).cast();
-        if bytes.is_null() {
-            return null_mut();
-        }
-        let mut n: usize = 0;
-        let data = glib::g_bytes_get_data(bytes, &mut n);
-        *too_large = size > DIFF_MAX_BYTES || n as u64 > DIFF_MAX_BYTES;
-        let mut raw: *mut c_char = null_mut();
-        if !*too_large {
-            raw = glib::g_malloc(n + 1).cast();
-            if n > 0 {
-                std::ptr::copy_nonoverlapping(data as *const u8, raw as *mut u8, n);
+        // SAFETY: a C string; the bytes returned are ours (copied, then freed)
+        unsafe {
+            let bytes: *mut glib::GBytes = vfs_read(cpath.as_ptr(), DIFF_MAX_BYTES + 1, &mut size, null_mut(), null_mut()).cast();
+            if bytes.is_null() {
+                return Err(false);
             }
-            *raw.add(n) = 0;
+            let bytes: gtk4::glib::Bytes = gtk4::glib::translate::from_glib_full(bytes);
+            if size > DIFF_MAX_BYTES || bytes.len() as u64 > DIFF_MAX_BYTES {
+                return Err(true);
+            }
+            return Ok(bytes.to_vec());
         }
-        glib::g_bytes_unref(bytes);
-        *len = n;
-        return raw;
     }
-    let mut st: libc::stat = std::mem::zeroed();
-    if libc::stat(path, &mut st) != 0 {
-        return null_mut();
+    let p = crate::glib::path_from_bytes(path);
+    let meta = std::fs::metadata(&p).map_err(|_| false)?;
+    if meta.len() > DIFF_MAX_BYTES {
+        return Err(true);
     }
-    *too_large = st.st_size as i64 > DIFF_MAX_BYTES as i64;
-    let mut raw: *mut c_char = null_mut();
-    if *too_large || glib::g_file_get_contents(path, (&mut raw as *mut *mut c_char).cast(), len, null_mut()) == 0 {
-        return null_mut();
-    }
-    raw
+    std::fs::read(&p).map_err(|_| false)
 }
 
-unsafe fn read_text_file(path: *const c_char, out_len: &mut usize, err_out: &mut *mut c_char) -> *mut c_char {
-    let mut len: usize = 0;
-    let mut too_large = false;
-    let mut raw = load_bytes(path, &mut len, &mut too_large);
-    if raw.is_null() {
-        let base = basename(path);
-        let msg = if too_large {
-            printf_s(&tr("%s is too large to compare"), &base)
-        } else {
-            printf_s(&tr("Cannot read %s"), &base)
+/// The text of path as UTF-8, else the message saying why not
+fn read_text_file(path: &[u8]) -> Result<Vec<u8>, Vec<u8>> {
+    let raw = load_bytes(path).map_err(|too_large| {
+        let base = base_name(path);
+        if too_large { printf_s(&tr("%s is too large to compare"), &base) } else { printf_s(&tr("Cannot read %s"), &base) }
+    })?;
+    if crate::glib::utf8_valid(&raw) {
+        return Ok(raw);
+    }
+    if !file_content_is_text(&raw[..raw.len().min(FILE_SNIFF_BYTES)]) {
+        return Err(printf_s(&tr("%s is a binary file: cannot compare as text"), &base_name(path)));
+    }
+    // (up to a NUL byte, as the C string it was)
+    Ok(crate::glib::until_nul(text_encoding::to_utf8(&raw).0.as_bytes()).to_vec())
+}
+
+/// The worker thread: the diff, the message saying why there is none, or
+/// None when cancelled
+fn diff_work(job: DiffJob, cancel: &gtk4::gio::Cancellable) -> Option<Result<SideDiffDoc, Vec<u8>>> {
+    if cancel.is_cancelled() {
+        return None;
+    }
+    let right_path = job.right_path.unwrap_or_default();
+    let (l, r) = if job.src_kind == DIFF_SRC_FILES {
+        let l = match read_text_file(&job.left_path.unwrap_or_default()) {
+            Ok(l) => l,
+            Err(e) => return (!cancel.is_cancelled()).then_some(Err(e)),
         };
-        *err_out = strdup(&msg);
-        return null_mut();
-    }
-    if glib::g_utf8_validate(raw as *const u8, len as isize, null_mut()) == 0 {
-        if !file_content_is_text(std::slice::from_raw_parts(raw as *const u8, len.min(FILE_SNIFF_BYTES))) {
-            glib::g_free(raw.cast());
-            let base = basename(path);
-            *err_out = strdup(&printf_s(&tr("%s is a binary file: cannot compare as text"), &base));
-            return null_mut();
+        if cancel.is_cancelled() {
+            return None;
         }
-        let utf8 = text_encoding::to_utf8(std::slice::from_raw_parts(raw.cast(), len)).0;
-        let utf8 = gtk4::glib::translate::IntoGlibPtr::into_glib_ptr(utf8);
-        glib::g_free(raw.cast());
-        raw = utf8;
-        len = libc::strlen(raw);
-    }
-    *out_len = len;
-    raw
-}
-
-unsafe extern "C" fn diff_worker(task: *mut gio::GTask, _source: *mut gobject::GObject, task_data: *mut c_void,
-                                 cancellable: *mut gio::GCancellable) {
-    let td: *mut DiffTaskData = task_data.cast();
-    if gio::g_cancellable_is_cancelled(cancellable) != 0 {
-        gio::g_task_return_boolean(task, glib::GFALSE);
-        return;
-    }
-
-    let mut l_text: *mut c_char;
-    let mut r_text: *mut c_char = null_mut();
-    let mut l_len: usize = 0;
-    let mut r_len: usize = 0;
-
-    if (*td).src_kind == DIFF_SRC_FILES {
-        l_text = read_text_file((*td).left_path, &mut l_len, &mut (*td).error);
-        if !l_text.is_null() && gio::g_cancellable_is_cancelled(cancellable) == 0 {
-            r_text = read_text_file((*td).right_path, &mut r_len, &mut (*td).error);
+        match read_text_file(&right_path) {
+            Ok(r) => (l, r),
+            Err(e) => return (!cancel.is_cancelled()).then_some(Err(e)),
         }
-    } else if (*td).src_kind == DIFF_SRC_HEAD {
+    } else if job.src_kind == DIFF_SRC_HEAD {
         // A remote machine's file: from the copy of its repository's .git
-        l_text = if vfs_is_remote(crate::glib::cstr((*td).right_path).unwrap_or_default()) {
-            let cancel: Option<gtk4::gio::Cancellable> = gtk4::glib::translate::from_glib_none(cancellable);
-            match git_mirror_head_blob(crate::glib::cstr((*td).right_path).unwrap_or_default(), cancel.as_ref()) {
-                Some(blob) => {
-                    l_len = blob.len();
-                    crate::glib::strdup(&blob)
-                }
-                None => null_mut(),
-            }
+        let l = if vfs_is_remote(&right_path) {
+            git_mirror_head_blob(&right_path, Some(cancel))
         } else {
-            match git_read_head_blob(crate::glib::cstr((*td).right_path).unwrap_or_default()) {
-                Some(blob) => {
-                    l_len = blob.len();
-                    crate::glib::strdup(&blob)
-                }
-                None => null_mut(),
-            }
+            git_read_head_blob(&right_path)
         };
-        if l_text.is_null() {
-            l_text = glib::g_strdup(c"".as_ptr());
-            l_len = 0;
+        let l = l.unwrap_or_default();
+        if cancel.is_cancelled() {
+            return None;
         }
-        if gio::g_cancellable_is_cancelled(cancellable) == 0 {
-            if !(*td).right_text.is_null() {
-                r_text = glib::g_strdup((*td).right_text);
-                r_len = libc::strlen(r_text);
-            } else {
-                r_text = read_text_file((*td).right_path, &mut r_len, &mut (*td).error);
-            }
-        }
+        let r = match job.right_text {
+            Some(t) => t,
+            None => match read_text_file(&right_path) {
+                Ok(r) => r,
+                Err(e) => return (!cancel.is_cancelled()).then_some(Err(e)),
+            },
+        };
+        (l, r)
     } else {
-        l_text = glib::g_strdup(if (*td).left_text.is_null() { c"".as_ptr() } else { (*td).left_text });
-        r_text = glib::g_strdup(if (*td).right_text.is_null() { c"".as_ptr() } else { (*td).right_text });
-        l_len = libc::strlen(l_text);
-        r_len = libc::strlen(r_text);
+        (job.left_text.unwrap_or_default(), job.right_text.unwrap_or_default())
+    };
+    if cancel.is_cancelled() {
+        return None;
     }
-
-    if (*td).error.is_null() && gio::g_cancellable_is_cancelled(cancellable) == 0 {
-        let bytes = |p: *const c_char, n: usize| if p.is_null() || n == 0 { &[][..] } else { std::slice::from_raw_parts(p.cast::<u8>(), n) };
-        let (l, r) = (bytes(l_text, l_len), bytes(r_text, r_len));
-        (*td).doc = if (*td).swapped { side_diff_new(r, l) } else { side_diff_new(l, r) };
-    }
-    glib::g_free(l_text.cast());
-    glib::g_free(r_text.cast());
-    gio::g_task_return_boolean(task, ((*td).error.is_null() && !(*td).doc.is_null()) as Gboolean);
+    Some(Ok(if job.swapped { side_diff_compute(&r, &l) } else { side_diff_compute(&l, &r) }))
 }
 
-unsafe extern "C" fn on_diff_done(_source: *mut gobject::GObject, res: *mut gio::GAsyncResult, data: *mut c_void) {
-    let task: *mut gio::GTask = res.cast();
-    // The cancellable first: a tab destroyed while its worker ran cancelled
-    // it and is freed (the C read dt->closed of the freed tab first)
-    if gio::g_cancellable_is_cancelled(gio::g_task_get_cancellable(task)) != 0 {
-        return;
-    }
-    let dt: *mut DiffTab = data.cast();
-    if (*dt).closed {
-        return;
-    }
-    let td: *mut DiffTaskData = gio::g_task_get_task_data(task).cast();
-    let doc = (*td).doc;
-    (*td).doc = null_mut();
-    apply_diff_result(dt, doc, (*td).error);
-}
-
+/// # Safety
+/// `dt` a live tab.
 unsafe fn start_diff_load(dt: *mut DiffTab) {
     if !(*dt).cancellable.is_null() {
         gio::g_cancellable_cancel((*dt).cancellable);
         gobject::g_object_unref((*dt).cancellable.cast());
     }
-    (*dt).cancellable = gio::g_cancellable_new();
+    let cancellable = gtk4::gio::Cancellable::new();
+    (*dt).cancellable = gtk4::glib::translate::IntoGlibPtr::<*mut gio::GCancellable>::into_glib_ptr(cancellable.clone());
     gtk::gtk_label_set_text((*dt).stats_label.cast(), tr_static("Comparing…"));
 
-    let td = Box::into_raw(Box::new(DiffTaskData {
+    let own = |p: *const c_char| cstr(p).map(<[u8]>::to_vec);
+    let job = DiffJob {
         src_kind: (*dt).src_kind,
-        left_path: glib::g_strdup((*dt).left_path),
-        right_path: glib::g_strdup((*dt).right_path),
-        left_text: glib::g_strdup((*dt).left_text_init),
-        right_text: glib::g_strdup((*dt).right_text_init),
+        left_path: own((*dt).left_path),
+        right_path: own((*dt).right_path),
+        left_text: own((*dt).left_text_init),
+        right_text: own((*dt).right_text_init),
         swapped: (*dt).swapped,
-        doc: null_mut(),
-        error: null_mut(),
-    }));
-
-    let task = gio::g_task_new(null_mut(), (*dt).cancellable, Some(on_diff_done), dt.cast());
-    gio::g_task_set_task_data(task, td.cast(), Some(diff_task_data_free));
-    gio::g_task_run_in_thread(task, Some(diff_worker));
-    gobject::g_object_unref(task.cast());
+    };
+    let cancel = cancellable.clone();
+    let worker = gtk4::gio::spawn_blocking(move || diff_work(job, &cancel));
+    gtk4::glib::MainContext::default().spawn_local(async move {
+        let result = worker.await.ok().flatten();
+        // The cancellable first: a tab destroyed while its worker ran
+        // cancelled it and is freed
+        if cancellable.is_cancelled() {
+            return;
+        }
+        let Some(result) = result else { return };
+        // SAFETY: the tab is alive while its cancellable is not cancelled
+        unsafe {
+            if (*dt).closed {
+                return;
+            }
+            match result {
+                Ok(doc) => apply_diff_result(dt, Box::into_raw(Box::new(doc)), std::ptr::null()),
+                Err(e) => apply_diff_result(dt, null_mut(), crate::glib::cstring(&e).as_ptr()),
+            }
+        }
+    });
 }
 
 // ---------------------------------------------------------------------------
