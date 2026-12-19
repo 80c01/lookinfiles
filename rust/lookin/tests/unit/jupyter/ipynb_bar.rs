@@ -18,7 +18,7 @@ use lookin::editor::editor::{editor_find_tab, editor_free_tabs};
 use glib::prelude::ObjectType;
 use lookin::jupyter::ipynb_bar::ipynb_bar_new;
 use lookin::jupyter::ipynb_doc_outputs::ipynb_doc_cell_outputs;
-use lookin::jupyter::ipynb_doc::{ipynb_doc_cell_type, ipynb_doc_n_cells, ipynb_doc_remove_cell, ipynb_doc_take_cell};
+use lookin::jupyter::ipynb_doc::{ipynb_doc_cell_type, ipynb_doc_n_cells, ipynb_doc_remove_cell};
 use lookin::jupyter::ipynb_tab_private::IpynbTab;
 use lookin::jupyter::ipynb_tagbar::{ipynb_tagbar_release, ipynb_tagbar_shown, ipynb_tagbar_wrap};
 use std::ffi::c_char;
@@ -165,13 +165,14 @@ fn buttons() {
         // Undo (ipynb_select.rs): the cell deleted put back, the button hidden
         click(bar, "Undo the Last Delete, Cut or Merge");
         assert_calls("");
-        gl::g_ptr_array_add((*t).deleted.get().cast(), ipynb_doc_take_cell((*t).doc.get().cast(), 1).cast());
+        let cell = (*t).doc.borrow_mut().take_cell(1).expect("a cell");
+        (*t).deleted.borrow_mut().push(cell);
         (*t).deleted_at.set(1);
         g::gtk_widget_set_visible((*t).undo_button.get(), 1);
         click(bar, "Undo the Last Delete, Cut or Merge");
         assert_calls("status(Modified,0) rebuild(1)");
         assert_eq!(ipynb_doc_n_cells((*t).doc.get().cast()), 4);
-        assert_eq!((*(*t).deleted.get()).len, 0);
+        assert_eq!((*t).deleted.borrow().len(), 0);
         assert_eq!(g::gtk_widget_get_visible((*t).undo_button.get()), 0);
         (*t).save_source.remove(); // marked changed
         // The headings: the tab's tagbar (ipynb_tagbar.rs) shown and hidden

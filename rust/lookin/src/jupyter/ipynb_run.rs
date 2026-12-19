@@ -1021,8 +1021,7 @@ pub unsafe fn ipynb_run_cell(t: &IpynbTab, index: c_uint) {
 /// `t` is a notebook tab.
 pub unsafe fn ipynb_run_range(t: &IpynbTab, index: c_uint) {
     let t = std::ptr::from_ref(t).cast_mut();
-    let (mut first, mut last) = (0, 0);
-    ipynb_select_range(&*t, index, &mut first, &mut last);
+    let (first, last) = ipynb_select_range(&*t, index);
     let mut i = first;
     while i <= last {
         ipynb_run_cell(&*t, i);
@@ -1037,8 +1036,7 @@ pub unsafe fn ipynb_run_range(t: &IpynbTab, index: c_uint) {
 /// `t` is a notebook tab.
 pub unsafe fn ipynb_run_advance(t: &IpynbTab) {
     let t = std::ptr::from_ref(t).cast_mut();
-    let (mut first, mut last) = (0, 0);
-    ipynb_select_range(&*t, (*t).current.get(), &mut first, &mut last);
+    let (first, last) = ipynb_select_range(&*t, (*t).current.get());
     let mut i = first;
     while i <= last {
         ipynb_run_cell(&*t, i);

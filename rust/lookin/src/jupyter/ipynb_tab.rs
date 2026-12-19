@@ -228,7 +228,7 @@ unsafe extern "C" fn on_key(ctrl: *mut gtk::GtkEventControllerKey, keyval: c_uin
         ipynb_tab_focus_cell(&*t, ipynb_fold_step(&*t, (*t).current.get(), if keyval == key(gdk::GDK_KEY_Up) { -1 } else { 1 }));
         return 1;
     }
-    if ipynb_select_key(&*t, keyval, mods) != 0 {
+    if ipynb_select_key(&*t, gtk4::glib::translate::from_glib(keyval), gtk4::gdk::ModifierType::from_bits_truncate(mods)) {
         return 1;
     }
     let enter = keyval == key(gdk::GDK_KEY_Return) || keyval == key(gdk::GDK_KEY_KP_Enter);
@@ -352,7 +352,6 @@ pub(crate) unsafe fn tab_free(t: &IpynbTab) {
     }
     stop_keeping_scroll(&*t);
     ipynb_select_drop_deleted(&*t);
-    gl::g_ptr_array_unref((*t).deleted.get().cast());
 }
 
 unsafe fn tab_label_new(t: &IpynbTab) -> *mut Widget {
@@ -401,7 +400,6 @@ unsafe fn tab_new(app: *mut AppData, name: *const c_char, path: *const c_char, d
         (*t).dir.set_c(dir);
     }
     (*t).doc.set(d.cast());
-    (*t).deleted.set(gl::g_ptr_array_new().cast());
 
     let weak = std::rc::Rc::downgrade(&tab);
     let root = ipynb_page_new_floating(tab); // owns the tab from now on

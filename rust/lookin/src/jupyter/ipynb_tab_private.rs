@@ -3,7 +3,7 @@
 //! in C. The Rust files of the tab call each other directly.
 
 use crate::core::app_types::AppData;
-use crate::glib::{GPtrArray, Gboolean};
+use crate::glib::Gboolean;
 use gtk4::ffi::GtkWidget;
 use gtk4::glib::ffi as gl;
 use gtk4::glib::gobject_ffi as gobject;
@@ -52,7 +52,7 @@ pub struct IpynbTab {
     pub path: Str,
     pub name: Str,
     pub dir: Str,
-    pub deleted: Cell<*mut GPtrArray>,
+    pub deleted: std::cell::RefCell<Vec<crate::jupyter::ipynb_doc::IpynbCell>>,
     pub deleted_at: Cell<c_uint>,
     pub deleted_merged: Cell<c_uint>,
     pub current: Cell<c_uint>,
@@ -117,7 +117,7 @@ impl IpynbTab {
             path: Str::default(),
             name: Str::default(),
             dir: Str::default(),
-            deleted: Cell::new(null_mut()),
+            deleted: Default::default(),
             deleted_at: Cell::new(0),
             deleted_merged: Cell::new(0),
             current: Cell::new(0),
