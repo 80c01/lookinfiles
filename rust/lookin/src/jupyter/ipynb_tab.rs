@@ -10,7 +10,7 @@ use crate::core::remote_path::remote_path_display;
 use crate::core::vfs::vfs_is_remote;
 use crate::core::app_types::{AppData, VirtualLayout};
 use crate::core::vfs::{vfs_file_test, vfs_read};
-use crate::gettext::{ntr, tr_static};
+use crate::gettext::{ntr, tr, tr_static};
 use crate::glib::{g_strdup_printf, Gboolean};
 use crate::jupyter::ipynb_bar::ipynb_bar_new;
 use crate::jupyter::ipynb_complete::{ipynb_complete_key, ipynb_complete_release};
@@ -85,11 +85,6 @@ unsafe fn ensure_css() {
     );
 }
 
-unsafe fn doc(t: &IpynbTab) -> *mut IpynbDoc {
-    let t = std::ptr::from_ref(t).cast_mut();
-    (*t).doc.get().cast()
-}
-
 unsafe fn pages(app: *mut AppData) -> *mut gl::GPtrArray {
     (*app).ipynb_pages.cast()
 }
@@ -159,32 +154,25 @@ unsafe fn focused_tab(app: *mut AppData) -> *mut IpynbTab {
 
 // --- Saving ---
 
-/// # Safety
-/// `t` is a notebook tab, `text` a C string.
-pub unsafe fn ipynb_tab_set_status(t: &IpynbTab, text: *const c_char, error: Gboolean) {
-    let t = std::ptr::from_ref(t).cast_mut();
-    (*t).set_status(&String::from_utf8_lossy(crate::glib::cstr(text).unwrap_or_default()), error != 0);
+pub fn ipynb_tab_set_status(t: &IpynbTab, text: &str, error: bool) {
+    t.set_status(text, error);
 }
 
-/// # Safety
-/// `t` is a notebook tab.
-pub unsafe fn ipynb_tab_update_info(t: &IpynbTab) {
-    let t = std::ptr::from_ref(t).cast_mut();
-    let n = (*t).doc.borrow().n_cells() as c_uint;
-    let selected = ipynb_select_count(&*t);
-    let mut cells = g_strdup_printf(ntr("%u cell", "%u cells", n as u64).as_ptr(), n);
+/// The count of cells (and of those selected) and the kernel's name shown
+pub fn ipynb_tab_update_info(t: &IpynbTab) {
+    let n = t.doc.borrow().n_cells() as c_uint;
+    let selected = ipynb_select_count(t);
+    let mut cells = crate::glib::printf_u(&ntr("%u cell", "%u cells", n as u64), &[n]);
     if selected > 1 {
-        let both = g_strdup_printf(ntr("%s, %u selected", "%s, %u selected", selected as u64).as_ptr(), cells, selected);
-        gl::g_free(cells.cast());
-        cells = both;
+        cells = crate::glib::printf_su(&ntr("%s, %u selected", "%s, %u selected", selected as u64), &cells, &[selected]);
     }
-    gtk::gtk_label_set_text((*t).info.get().cast(), cells);
-    gl::g_free(cells.cast());
-    let kernel = ipynb_doc_kernel(doc(&*t));
-    gtk::gtk_menu_button_set_label(
-        (*t).kernel_button.get().cast(),
-        if kernel.is_null() { tr_static("Choose a Kernel") } else { kernel },
-    );
+    if let Some(info) = t.info.opt() {
+        info.set_text(&String::from_utf8_lossy(&cells));
+    }
+    let kernel = t.doc.borrow().kernel().map(|k| k.to_string_lossy().into_owned());
+    if let Some(button) = t.kernel_button.opt() {
+        button.set_label(&kernel.unwrap_or_else(|| tr("Choose a Kernel").to_string_lossy().into_owned()));
+    }
 }
 
 // --- Keys ---
@@ -403,7 +391,7 @@ unsafe fn tab_new(app: *mut AppData, name: *const c_char, path: *const c_char, d
     gtk::gtk_widget_set_vexpand(root, 1);
 
     gtk::gtk_box_append(root.cast(), gtk4::glib::prelude::ObjectType::as_ptr(&ipynb_bar_new(&*t)).cast()); // top: actions, kernel, headings
-    gtk::gtk_box_append(root.cast(), ipynb_run_input_row_new(&*t));
+    gtk::gtk_box_append(root.cast(), gtk4::glib::translate::ToGlibPtr::to_glib_none(gtk4::prelude::Cast::upcast_ref::<gtk4::Widget>(&ipynb_run_input_row_new(&*t))).0);
 
     (*t).cells_box.set(gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 10));
     gtk::gtk_widget_add_css_class((*t).cells_box.get(), c"ipynb-cells".as_ptr());
@@ -461,9 +449,9 @@ unsafe fn tab_new(app: *mut AppData, name: *const c_char, path: *const c_char, d
     rebuild(&*t);
     // Shown as in a new editor tab (Preferences → Editor)
     ipynb_tagbar_set_shown(&*t, (*app).settings.tagbar);
-    ipynb_tab_set_status(&*t,
-        if !path.is_null() { tr_static("Saved") } else { tr_static("Not saved yet (Ctrl+S to choose a file)") },
-        0,
+    (*t).set_status(
+        &if !path.is_null() { tr("Saved") } else { tr("Not saved yet (Ctrl+S to choose a file)") }.to_string_lossy(),
+        false,
     );
     t
 }

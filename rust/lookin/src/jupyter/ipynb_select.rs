@@ -2,6 +2,7 @@
 //! ipynb_tab_private.rs): a run of cells from an anchor to the current cell,
 //! and the actions that take the whole run (move, delete, set the type,
 //! copy, cut, paste, merge) and their keys
+#![forbid(unsafe_code)]
 
 use crate::gettext::{ntr, tr_static_cstr};
 use crate::jupyter::ipynb_doc::{IpynbCell, IPYNB_CELL_CODE};
@@ -85,8 +86,7 @@ pub fn ipynb_select_show(t: &IpynbTab) {
             cell.remove_css_class("ipynb-selected");
         }
     }
-    // SAFETY: the tab, alive (borrowed)
-    unsafe { ipynb_tab_update_info(t) };
+    ipynb_tab_update_info(t);
 }
 
 /// Drop the selection

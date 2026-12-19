@@ -41,7 +41,7 @@ fn build(parts: &[&[u8]]) -> Vec<u8> {
 }
 
 /// g_file_test()
-fn file_test(path: &[u8], test: c_int) -> bool {
+pub fn file_test(path: &[u8], test: c_int) -> bool {
     extern "C" {
         fn g_file_test(filename: *const c_char, test: c_int) -> Gboolean;
     }

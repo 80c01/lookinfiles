@@ -2,6 +2,7 @@
 //! sections under the Markdown headings, and the outputs of the code cells.
 //! What is folded is kept in the cells' metadata as JupyterLab keeps it
 //! (ipynb_doc_cell_flag()), so it is saved with the notebook.
+#![forbid(unsafe_code)]
 
 use crate::gettext::{ntr, tr};
 use crate::jupyter::ipynb_doc::*;

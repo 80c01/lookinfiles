@@ -9,7 +9,7 @@ use crate::gettext::tr;
 use crate::jupyter::ipynb_tab_private::*;
 use crate::jupyter::ipynb_tagbar::ipynb_tagbar_toggle;
 use crate::theme::icons::{icon_button, icon_button_content, icon_image};
-use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
+use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
 use std::ffi::CStr;
 
@@ -94,8 +94,7 @@ pub unsafe fn ipynb_bar_new(t: &IpynbTab) -> gtk4::Widget {
     let t = std::ptr::from_ref(t).cast_mut();
     let tab = Tab(t);
     let actions = gtk4::Box::new(gtk4::Orientation::Horizontal, 2);
-    // SAFETY: a live box; the kernel button returned floating, sunk here
-    let kernel_button: gtk4::Widget = from_glib_none(ipynb_run_bar(&*t, actions.upcast_ref::<gtk4::Widget>().to_glib_none().0));
+    let kernel_button = ipynb_run_bar(&*t, &actions);
     actions.append(&bar_button(tab, c"cell-code", None, &tr("Insert Code Cell Below (Alt+Enter)"),
                                |t| unsafe { ipynb_tab_insert_cell(&*t.0, (*t.0).current.get().wrapping_add(1), IPYNB_CELL_CODE) }));
     actions.append(&bar_button(tab, c"cell-markdown", None, &tr("Insert Markdown Cell Below"),

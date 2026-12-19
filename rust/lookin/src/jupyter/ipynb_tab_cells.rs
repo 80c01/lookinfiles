@@ -419,13 +419,8 @@ fn set_run_class(label: &gtk4::Label, state: IpynbRunState) {
 pub fn ipynb_tab_refresh_time(t: &IpynbTab, index: c_uint) {
     let Some(parts) = t.views.parts(index) else { return };
     let Some(label) = parts.time else { return };
-    let mut text = std::ptr::null_mut();
-    // SAFETY: the tab, alive (borrowed); text taken (g_free) below
-    let (state, text) = unsafe {
-        let state = ipynb_run_state(t, index, &mut text);
-        (state, crate::glib::take(text))
-    };
-    label.set_text(&String::from_utf8_lossy(text.as_deref().unwrap_or_default()));
+    let (state, text) = ipynb_run_state(t, index);
+    label.set_text(text.as_deref().unwrap_or_default());
     label.set_visible(text.is_some());
     set_run_class(&label, state);
     if let Some(prompt) = parts.prompt {
@@ -492,14 +487,9 @@ fn build_cell(t: &IpynbTab, index: c_uint) -> gtk4::Box {
     // The actions, spaced as the explorer's toolbar buttons (sidebar-icon-btn)
     let actions = gtk4::Box::new(gtk4::Orientation::Horizontal, 2);
     actions.add_css_class("ipynb-cell-actions");
-    // SAFETY (the two run actions): the tab, alive (upgraded)
     if kind == IPYNB_CELL_CODE {
-        actions.append(&cell_button(t, index, c"go-next", &tr_s("Run Cell (Ctrl+Enter)"), |t, i| unsafe {
-            ipynb_run_range(t, i)
-        }));
-        actions.append(&cell_button(t, index, c"cell-run-below", &tr_s("Run This Cell and the Ones Below"), |t, i| unsafe {
-            ipynb_run_from(t, i)
-        }));
+        actions.append(&cell_button(t, index, c"go-next", &tr_s("Run Cell (Ctrl+Enter)"), ipynb_run_range));
+        actions.append(&cell_button(t, index, c"cell-run-below", &tr_s("Run This Cell and the Ones Below"), ipynb_run_from));
     }
     actions.append(&cell_button(t, index, c"pan-up", &tr_s("Move Cell Up (Alt+Up)"), |t, i| ipynb_select_move(t, i, -1)));
     actions.append(&cell_button(t, index, c"pan-down", &tr_s("Move Cell Down (Alt+Down)"), |t, i| {
@@ -682,8 +672,7 @@ pub(crate) fn rebuild(t: &IpynbTab) {
         i += 1;
     }
     ipynb_fold_apply(t);
-    // SAFETY: the tab, alive (borrowed)
-    unsafe { ipynb_tab_update_info(t) };
+    ipynb_tab_update_info(t);
     let n = t.views.len();
     let focus = t.focus_after.get().min(n.saturating_sub(1));
     set_current(t, focus);

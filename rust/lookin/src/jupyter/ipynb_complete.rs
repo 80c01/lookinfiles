@@ -5,6 +5,7 @@
 //! filtered as you type. The list is a popover on the tab's root that never
 //! takes the focus: the source view keeps it, and the tab's key handler
 //! gives the list its keys first (ipynb_complete_key()).
+#![forbid(unsafe_code)]
 
 use crate::gettext::tr_static_cstr;
 use crate::jupyter::ipynb_kernel::IpynbKernel;
@@ -361,8 +362,8 @@ fn focused_code_view(t: &IpynbTab) -> Option<gtk4::TextView> {
 
 /// The tab's kernel, while it has one
 fn with_kernel<R>(t: &IpynbTab, f: impl FnOnce(&IpynbKernel) -> R) -> Option<R> {
-    // SAFETY: t->kernel is NULL or the tab's live IpynbKernel (ipynb_run.rs)
-    unsafe { t.kernel.get().cast::<IpynbKernel>().as_ref() }.map(f)
+    let k = t.kernel.borrow().clone();
+    k.as_deref().map(f)
 }
 
 fn kernel_ready(t: &IpynbTab) -> bool {

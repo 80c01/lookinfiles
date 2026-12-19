@@ -123,6 +123,17 @@ pub fn dialog_label(bx: &gtk4::Box, text: &str) -> gtk4::Label {
     label
 }
 
+/// The margined box of an AppDialog's content area, for its widgets
+pub fn dialog_body(dlg: &crate::widgets::dialog::AppDialog) -> gtk4::Box {
+    let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
+    bx.set_margin_top(14);
+    bx.set_margin_bottom(14);
+    bx.set_margin_start(16);
+    bx.set_margin_end(16);
+    dlg.content_area().append(&bx);
+    bx
+}
+
 /// A wrapped label added to box (the callers still on raw widgets)
 ///
 /// # Safety

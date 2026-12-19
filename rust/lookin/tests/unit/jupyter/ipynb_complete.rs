@@ -36,7 +36,7 @@ const DOC: &str = concat!(
 );
 
 /// A kernel whose bridge says it is idle (idle: else it says nothing)
-fn kernel_new(idle: bool) -> *mut IpynbKernel {
+fn kernel_new(idle: bool) -> Option<std::rc::Rc<IpynbKernel>> {
     let k = IpynbKernel::new(IpynbKernelCallbacks::default());
     let script = if idle { "printf '%s\\n' '{\"ev\": \"status\", \"state\": \"idle\"}'; cat > /dev/null" } else { "cat > /dev/null" };
     let tmp = glib::tmp_dir();
@@ -45,19 +45,12 @@ fn kernel_new(idle: bool) -> *mut IpynbKernel {
     while idle && k.state() != IPYNB_KERNEL_IDLE && Instant::now() < end {
         glib::MainContext::default().iteration(true);
     }
-    Box::into_raw(Box::new(k))
+    Some(std::rc::Rc::new(k))
 }
 
 /// The state of the tab's kernel
-fn kernel_state(k: *mut std::ffi::c_void) -> i32 {
-    // SAFETY: a kernel of kernel_new()
-    unsafe { (*k.cast::<IpynbKernel>()).state() }
-}
-
-/// Free a kernel of kernel_new()
-fn kernel_free(k: *mut std::ffi::c_void) {
-    // SAFETY: a kernel of kernel_new(), not used afterwards
-    drop(unsafe { Box::from_raw(k.cast::<IpynbKernel>()) });
+fn kernel_state(t: &IpynbTab) -> i32 {
+    t.kernel.borrow().as_ref().expect("a kernel").state()
 }
 
 unsafe fn view_of(t: *mut IpynbTab, i: c_uint) -> *mut g::GtkWidget {
@@ -73,8 +66,8 @@ unsafe fn setup(kernel: bool) -> (*mut IpynbTab, *mut g::GtkWidget) {
         let (t, win) = tab(Some(DOC));
         ipynb_complete_attach(&*t, &glib::translate::from_glib_borrow::<_, gtk4::TextView>(view_of(t, 0).cast()));
         if kernel {
-            (*t).kernel.set(kernel_new(true).cast());
-            assert_eq!(kernel_state((*t).kernel.get()), IPYNB_KERNEL_IDLE);
+            (*t).kernel.replace(kernel_new(true));
+            assert_eq!(kernel_state(&*t), IPYNB_KERNEL_IDLE);
         }
         spin(30);
         (t, win)
@@ -86,10 +79,7 @@ unsafe fn teardown(t: *mut IpynbTab, win: *mut g::GtkWidget) {
         ipynb_complete_release(&*t);
         assert!((*t).complete.borrow().is_none());
         spin(10);
-        if !(*t).kernel.get().is_null() {
-            kernel_free((*t).kernel.get());
-            (*t).kernel.set(null_mut());
-        }
+        (*t).kernel.take();
         g::gtk_window_destroy(win.cast());
     }
     spin(20);
@@ -335,12 +325,12 @@ fn where_it_asks() {
         assert!(key(t, gd::GDK_KEY_space, gd::GDK_CONTROL_MASK));
         assert_eq!(status(t).as_deref(), Some("Completion asks the kernel: run a cell to start it"));
         // A kernel starting: not yet
-        (*t).kernel.set(kernel_new(false).cast());
+        (*t).kernel.replace(kernel_new(false));
         g::gtk_label_set_text((*t).status.get().cast(), c"".as_ptr());
         assert!(key(t, gd::GDK_KEY_space, gd::GDK_CONTROL_MASK));
         assert_eq!(status(t).as_deref(), Some("Completion asks the kernel: run a cell to start it"));
-        kernel_free((*t).kernel.get());
-        (*t).kernel.set(kernel_new(true).cast());
+        (*t).kernel.take();
+        (*t).kernel.replace(kernel_new(true));
         // Tab at the start of a line, after a space, with a selection: indents
         focus_at(t, 0, 0);
         assert!(!key(t, gd::GDK_KEY_Tab, 0));

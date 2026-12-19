@@ -226,7 +226,7 @@ fn cell_menu() {
         let k = IpynbKernel::new(IpynbKernelCallbacks::default());
         let tmp = glib::tmp_dir();
         assert!(k.start(&[b"sh", b"-c", b"cat > /dev/null"], None, b"", tmp.to_str().unwrap().as_bytes()).is_ok());
-        (*t).kernel.set(Box::into_raw(Box::new(k)).cast());
+        (*t).kernel.replace(Some(std::rc::Rc::new(k)));
         choose(t, 3, "Run Cell");
         assert_eq!((*t).running.len() as u32, 1);
         assert!((*t).running.contains(key(t, 3) as usize as u32));

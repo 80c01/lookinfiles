@@ -952,16 +952,6 @@ pub unsafe extern "C" fn ipynb_doc_set_execution_count(doc: *mut IpynbDoc, index
     (*doc).set_execution_count(index, count);
 }
 
-/// The JSON object in text as a tree, or None with error set
-unsafe fn node_parse_object(text: *const c_char, len: usize, error: *mut *mut c_void) -> Option<Node> {
-    let json = parse_json(text, len, error)?;
-    if json.kind() != JSON_OBJECT {
-        set_error(error, b"not a JSON object");
-        return None;
-    }
-    Some(node_from_json(&json, None))
-}
-
 /// A string member as lines, as nbformat stores multiline text
 fn split_member(obj: &mut Node, key: &[u8]) {
     let lines = obj.get(key).filter(|n| n.kind == NodeType::String).map(|n| node_lines(glib::until_nul(n.text.as_deref().unwrap_or_default())));
@@ -970,62 +960,111 @@ fn split_member(obj: &mut Node, key: &[u8]) {
     }
 }
 
+/// The JSON object in json as a tree
+fn object_parse(json: &[u8]) -> Result<Node, gtk4::glib::Error> {
+    let v = JsonValue::parse(json).map_err(|message| glib::io_error(gtk4::gio::IOErrorEnum::InvalidData, &message))?;
+    if v.kind() != JSON_OBJECT {
+        return Err(gtk4::glib::Error::new(gtk4::glib::FileError::Inval, "not a JSON object"));
+    }
+    Ok(node_from_json(&v, None))
+}
+
+impl IpynbDoc {
+    /// Add an output (an nbformat output in JSON) to the code cell at index;
+    /// a stream continues the stream before it
+    pub fn append_output(&mut self, index: c_uint, json: &[u8]) -> Result<(), gtk4::glib::Error> {
+        if self.cell(index).is_none() || self.cell_type(index) != CELL_CODE {
+            return Err(gtk4::glib::Error::new(gtk4::glib::FileError::Inval, "not a code cell"));
+        }
+        let mut out = object_parse(json)?;
+        let cell = self.cell_mut(index).expect("checked above");
+        ensure_code_members(cell);
+        let outputs = cell.get_mut(b"outputs").expect("a code cell has outputs");
+        let t = out.get_string(b"output_type").map(<[u8]>::to_vec);
+        match t.as_deref() {
+            Some(b"stream") => {
+                // Jupyter shows a stream written in pieces as one output
+                if let Some(last) = outputs.children.last_mut() {
+                    if last.get_string(b"output_type") == Some(b"stream") && last.get_string(b"name") == out.get_string(b"name") {
+                        let before = text_of(last.get(b"text")).unwrap_or_default();
+                        let more = text_of(out.get(b"text")).unwrap_or_default();
+                        let text = [glib::until_nul(&before), glib::until_nul(&more)].concat();
+                        last.set(b"text", node_lines(&text));
+                        return Ok(());
+                    }
+                }
+                split_member(&mut out, b"text");
+            }
+            Some(b"execute_result" | b"display_data") => {
+                if let Some(data) = out.get_mut(b"data").filter(|d| d.is_object()) {
+                    let keys: Vec<Vec<u8>> = data.children.iter().filter_map(|c| c.key.clone()).collect();
+                    for key in keys {
+                        if key.starts_with(b"text/") || key == b"application/javascript" || key == b"image/svg+xml" {
+                            split_member(data, &key);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        outputs.children.push(out);
+        Ok(())
+    }
+
+    /// The name of its kernel (metadata.kernelspec.name), if it says
+    pub fn kernel_name(&self) -> Option<&[u8]> {
+        let spec = get(self.root.get(b"metadata"), b"kernelspec");
+        spec.and_then(|s| s.get(b"name")).filter(|n| n.kind == NodeType::String).and_then(|n| n.text.as_deref())
+    }
+
+    /// Set metadata.kernelspec and metadata.language_info to the JSON objects
+    /// given (None, or not an object: left as they are); true when the
+    /// notebook changed
+    pub fn set_kernel_info(&mut self, kernelspec: Option<&[u8]>, language_info: Option<&[u8]>) -> bool {
+        if self.root.get(b"metadata").map_or(true, |m| !m.is_object()) {
+            self.root.set(b"metadata", node_new(NodeType::Object, None));
+        }
+        let meta = self.root.get_mut(b"metadata").expect("just set");
+        let mut changed = false;
+        for (key, value) in [(&b"kernelspec"[..], kernelspec), (b"language_info", language_info)] {
+            let Some(n) = value.and_then(|v| object_parse(glib::until_nul(v)).ok()) else {
+                continue;
+            };
+            let before = member_json(meta, key);
+            meta.set(key, n);
+            changed = changed || before != member_json(meta, key);
+        }
+        if changed {
+            self.read_kernel();
+        }
+        changed
+    }
+}
+
 /// # Safety
 /// `doc` is an IpynbDoc; `json` holds len bytes; `error` NULL or a GError
 /// location.
 pub unsafe extern "C" fn ipynb_doc_append_output(doc: *mut IpynbDoc, index: c_uint, json: *const c_char, len: usize, error: *mut *mut c_void) -> Gboolean {
-    if (*doc).cell(index).is_none() || (*doc).cell_type(index) != CELL_CODE {
-        set_error(error, b"not a code cell");
-        return 0;
-    }
-    let Some(mut out) = node_parse_object(json, len, error) else {
-        return 0;
-    };
-    let cell = (*doc).cell_mut(index).expect("checked above");
-    ensure_code_members(cell);
-    let outputs = cell.get_mut(b"outputs").expect("a code cell has outputs");
-    let t = out.get_string(b"output_type").map(<[u8]>::to_vec);
-    match t.as_deref() {
-        Some(b"stream") => {
-            // Jupyter shows a stream written in pieces as one output
-            if let Some(last) = outputs.children.last_mut() {
-                if last.get_string(b"output_type") == Some(b"stream") && last.get_string(b"name") == out.get_string(b"name") {
-                    let before = text_of(last.get(b"text")).unwrap_or_default();
-                    let more = text_of(out.get(b"text")).unwrap_or_default();
-                    let text = [glib::until_nul(&before), glib::until_nul(&more)].concat();
-                    last.set(b"text", node_lines(&text));
-                    return 1;
-                }
-            }
-            split_member(&mut out, b"text");
+    let bytes: &[u8] = if json.is_null() || len == 0 { &[] } else { std::slice::from_raw_parts(json.cast(), len) };
+    match (*doc).append_output(index, bytes) {
+        Ok(()) => 1,
+        Err(e) => {
+            glib::set_gerror(error, e);
+            0
         }
-        Some(b"execute_result" | b"display_data") => {
-            if let Some(data) = out.get_mut(b"data").filter(|d| d.is_object()) {
-                let keys: Vec<Vec<u8>> = data.children.iter().filter_map(|c| c.key.clone()).collect();
-                for key in keys {
-                    if key.starts_with(b"text/") || key == b"application/javascript" || key == b"image/svg+xml" {
-                        split_member(data, &key);
-                    }
-                }
-            }
-        }
-        _ => {}
     }
-    outputs.children.push(out);
-    1
 }
 
 /// # Safety
 /// `doc` is an IpynbDoc.
 pub unsafe extern "C" fn ipynb_doc_kernel_name(doc: *const IpynbDoc) -> *const c_char {
-    let spec = get((*doc).root.get(b"metadata"), b"kernelspec");
-    match spec.and_then(|s| s.get(b"name")).filter(|n| n.kind == NodeType::String) {
-        // The text of a node lives as long as the node; it has no NUL inside
-        Some(n) => n.text.as_ref().map_or(null(), |t| {
-            let mut t = t.clone();
+    match (*doc).kernel_name() {
+        // The text of a node has no NUL inside
+        Some(t) => {
+            let mut t = t.to_vec();
             t.push(0);
             kernel_name_cache(t)
-        }),
+        }
         None => null(),
     }
 }
@@ -1054,27 +1093,7 @@ fn member_json(obj: &Node, key: &[u8]) -> Vec<u8> {
 /// # Safety
 /// `doc` is an IpynbDoc; `kernelspec` and `language_info` NULL or C strings.
 pub unsafe extern "C" fn ipynb_doc_set_kernel_info(doc: *mut IpynbDoc, kernelspec: *const c_char, language_info: *const c_char) -> Gboolean {
-    let doc = &mut *doc;
-    if doc.root.get(b"metadata").map_or(true, |m| !m.is_object()) {
-        doc.root.set(b"metadata", node_new(NodeType::Object, None));
-    }
-    let meta = doc.root.get_mut(b"metadata").expect("just set");
-    let mut changed = false;
-    for (key, value) in [(&b"kernelspec"[..], kernelspec), (b"language_info", language_info)] {
-        let Some(v) = cstr(value) else {
-            continue;
-        };
-        let Some(n) = node_parse_object(value, v.len(), null_mut()) else {
-            continue;
-        };
-        let before = member_json(meta, key);
-        meta.set(key, n);
-        changed = changed || before != member_json(meta, key);
-    }
-    if changed {
-        doc.read_kernel();
-    }
-    changed as Gboolean
+    (*doc).set_kernel_info(cstr(kernelspec), cstr(language_info)) as Gboolean
 }
 
 #[cfg(test)]

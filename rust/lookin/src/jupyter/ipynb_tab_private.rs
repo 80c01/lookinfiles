@@ -68,7 +68,7 @@ pub struct IpynbTab {
     pub dirty: Cell<Gboolean>,
     pub building: Cell<Gboolean>,
     pub closed: Cell<Gboolean>,
-    pub kernel: Cell<*mut c_void>,
+    pub kernel: std::cell::RefCell<Option<Rc<crate::jupyter::ipynb_kernel::IpynbKernel>>>,
     pub kernel_host: Str,
     pub kernel_python: Str,
     pub kernel_env: Str,
@@ -77,7 +77,8 @@ pub struct IpynbTab {
     pub kernel_button: W<gtk4::MenuButton>,
     pub kernel_state: W<gtk4::Label>,
     pub kernel_menu: W<gtk4::Box>,
-    pub list_cancel: Cell<*mut c_void>,
+    /// The listing of the kernels for the menu, while it runs
+    pub list_cancel: std::cell::RefCell<Option<gtk4::gio::Cancellable>>,
     pub interrupt_button: W<gtk4::Button>,
     pub restart_button: W<gtk4::Button>,
     pub input_row: W<gtk4::Box>,
@@ -133,7 +134,7 @@ impl IpynbTab {
             dirty: Cell::new(0),
             building: Cell::new(0),
             closed: Cell::new(0),
-            kernel: Cell::new(null_mut()),
+            kernel: Default::default(),
             kernel_host: Str::default(),
             kernel_python: Str::default(),
             kernel_env: Str::default(),
@@ -142,7 +143,7 @@ impl IpynbTab {
             kernel_button: W::default(),
             kernel_state: W::default(),
             kernel_menu: W::default(),
-            list_cancel: Cell::new(null_mut()),
+            list_cancel: Default::default(),
             interrupt_button: W::default(),
             restart_button: W::default(),
             input_row: W::default(),
@@ -269,6 +270,17 @@ impl IpynbTab {
         self.app.get()
     }
 
+    /// The application's window (for its dialogs)
+    pub fn window(&self) -> Option<gtk4::Window> {
+        let app = self.app.get();
+        if app.is_null() {
+            return None;
+        }
+        // SAFETY: the application outlives its tabs; its window is NULL or
+        // a live GtkWindow (step 6: AppData still raw)
+        unsafe { crate::widgets::dialog::window_of((*app).window).map(|w| (*w).clone()) }
+    }
+
     /// The tab for the handlers, which must not keep it alive
     pub fn weak(&self) -> std::rc::Weak<IpynbTab> {
         self.me.get().cloned().unwrap_or_default()
@@ -324,6 +336,15 @@ impl Str {
 
     pub fn string(&self) -> Option<String> {
         self.0.borrow().as_ref().map(|s| s.to_string_lossy().into_owned())
+    }
+
+    /// The text as it is (not made UTF-8)
+    pub fn bytes(&self) -> Option<Vec<u8>> {
+        self.0.borrow().as_ref().map(|s| s.as_bytes().to_vec())
+    }
+
+    pub fn put_bytes(&self, text: Option<&[u8]>) {
+        self.0.replace(text.map(crate::glib::cstring));
     }
 
     pub fn is_none(&self) -> bool {
