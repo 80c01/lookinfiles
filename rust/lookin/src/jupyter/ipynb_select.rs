@@ -257,12 +257,11 @@ thread_local! {
     static CLIPBOARD: RefCell<Vec<IpynbCell>> = const { RefCell::new(Vec::new()) };
 }
 
-fn status_count(t: &IpynbTab, one: &str, more: &str, n: c_uint) {
-    let format = ntr(one, more, n as u64);
+fn status_count(t: &IpynbTab, format: std::ffi::CString, n: c_uint) {
     t.set_status(&String::from_utf8_lossy(&crate::glib::printf_u(&format, &[n])), false);
 }
 
-fn tr_s(msgid: &'static str) -> String {
+fn tr_text(msgid: &'static str) -> String {
     tr_static_cstr(msgid).to_string_lossy().into_owned()
 }
 
@@ -278,7 +277,7 @@ pub fn ipynb_select_copy(t: &IpynbTab, index: c_uint) {
     };
     let n = copied.len() as c_uint;
     CLIPBOARD.with_borrow_mut(|c| *c = copied);
-    status_count(t, "%u cell copied", "%u cells copied", n);
+    status_count(t, ntr("%u cell copied", "%u cells copied", n as u64), n);
 }
 
 /// Copy and delete the cells of index's range
@@ -291,7 +290,7 @@ pub fn ipynb_select_cut(t: &IpynbTab, index: c_uint) {
 pub fn ipynb_select_paste(t: &IpynbTab, index: c_uint) {
     let n = CLIPBOARD.with_borrow(Vec::len) as c_uint;
     if n == 0 {
-        t.set_status(&tr_s("No cells to paste: copy some first"), false);
+        t.set_status(&tr_text("No cells to paste: copy some first"), false);
         return;
     }
     let (_, last) = ipynb_select_range(t, index);
@@ -316,7 +315,7 @@ pub fn ipynb_select_merge(t: &IpynbTab, index: c_uint) {
         last = first.wrapping_add(1); // a cell alone: with the next one
     }
     if last >= n_cells(t) {
-        t.set_status(&tr_s("No cell below to merge with"), false);
+        t.set_status(&tr_text("No cell below to merge with"), false);
         return;
     }
     // Kept for Undo, which puts them back in place of the merged cell
@@ -331,7 +330,7 @@ pub fn ipynb_select_merge(t: &IpynbTab, index: c_uint) {
     t.doc.borrow_mut().merge_cells(first, last);
     show_undo(t, true);
     t.anchor.set(0);
-    status_count(t, "%u cell merged", "%u cells merged", last - first + 1);
+    status_count(t, ntr("%u cell merged", "%u cells merged", (last - first + 1) as u64), last - first + 1);
     changed(t, first);
 }
 
