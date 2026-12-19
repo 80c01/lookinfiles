@@ -1,12 +1,10 @@
 //! git_worktree: each case works in a fresh temporary directory;
 //! repositories are made with libgit2 (no git program needed).
 
-use crate::support::{cstr, owned, tmp_dir, Suite};
-use glib::ffi as gffi;
+use crate::support::{cstr, tmp_dir, Suite};
 use lookin::git::git_worktree::*;
-use std::ffi::{c_char, c_int, c_uint, c_void};
-use std::path::PathBuf;
-use std::ptr::{null, null_mut};
+use std::ffi::{c_int, c_uint};
+use std::path::{Path, PathBuf};
 
 pub const SUITE: Suite = Suite {
     name: "git_worktree",
@@ -27,44 +25,10 @@ pub const SUITE: Suite = Suite {
 // GitChangeGroup (git_worktree.rs)
 use lookin::git::git_worktree::{GIT_CHANGE_STAGED, GIT_CHANGE_UNSTAGED, GIT_CHANGE_UNTRACKED};
 
-// libgit2 (git2.h); a git_oid in a buffer large enough for any hash
-type Oid = [u8; 64];
-extern "C" {
-    fn git_libgit2_init() -> c_int;
-    fn git_libgit2_shutdown() -> c_int;
-    fn git_repository_init(out: *mut *mut c_void, path: *const c_char, is_bare: c_uint) -> c_int;
-    fn git_repository_free(repo: *mut c_void);
-    fn git_repository_index(out: *mut *mut c_void, repo: *mut c_void) -> c_int;
-    fn git_index_add_bypath(index: *mut c_void, path: *const c_char) -> c_int;
-    fn git_index_remove_bypath(index: *mut c_void, path: *const c_char) -> c_int;
-    fn git_index_write(index: *mut c_void) -> c_int;
-    fn git_index_write_tree(out: *mut Oid, index: *mut c_void) -> c_int;
-    fn git_index_free(index: *mut c_void);
-    fn git_tree_lookup(out: *mut *mut c_void, repo: *mut c_void, id: *const Oid) -> c_int;
-    fn git_tree_free(tree: *mut c_void);
-    fn git_signature_new(out: *mut *mut c_void, name: *const c_char, email: *const c_char, time: i64, offset: c_int) -> c_int;
-    fn git_signature_free(sig: *mut c_void);
-    fn git_revparse_single(out: *mut *mut c_void, repo: *mut c_void, spec: *const c_char) -> c_int;
-    fn git_object_free(object: *mut c_void);
-    #[allow(clippy::too_many_arguments)]
-    fn git_commit_create(
-        id: *mut Oid,
-        repo: *mut c_void,
-        update_ref: *const c_char,
-        author: *const c_void,
-        committer: *const c_void,
-        encoding: *const c_char,
-        message: *const c_char,
-        tree: *const c_void,
-        parent_count: usize,
-        parents: *const *const c_void,
-    ) -> c_int;
-}
-
 struct Fixture {
     /// the work tree
     dir: PathBuf,
-    repo: *mut c_void,
+    repo: git2::Repository,
 }
 
 impl Fixture {
@@ -79,50 +43,25 @@ impl Fixture {
     }
 
     fn stage(&self, rel: &str) {
-        let r = cstr(rel);
-        let mut index = null_mut();
-        // SAFETY: the fixture's repository, a C string; the index freed here
-        unsafe {
-            assert_eq!(git_repository_index(&mut index, self.repo), 0);
-            assert_eq!(git_index_add_bypath(index, r.as_ptr()), 0);
-            assert_eq!(git_index_write(index), 0);
-            git_index_free(index);
-        }
+        let mut index = self.repo.index().unwrap();
+        index.add_path(Path::new(rel)).unwrap();
+        index.write().unwrap();
     }
 
     fn stage_removal(&self, rel: &str) {
-        let r = cstr(rel);
-        let mut index = null_mut();
-        // SAFETY: the fixture's repository, a C string; the index freed here
-        unsafe {
-            assert_eq!(git_repository_index(&mut index, self.repo), 0);
-            assert_eq!(git_index_remove_bypath(index, r.as_ptr()), 0);
-            assert_eq!(git_index_write(index), 0);
-            git_index_free(index);
-        }
+        let mut index = self.repo.index().unwrap();
+        index.remove_path(Path::new(rel)).unwrap();
+        index.write().unwrap();
     }
 
     /// Commit the index on HEAD
     fn commit(&self) {
-        let (mut index, mut tree, mut sig, mut parent) = (null_mut(), null_mut(), null_mut(), null_mut());
-        let (mut tree_id, mut commit_id): (Oid, Oid) = ([0; 64], [0; 64]);
-        // SAFETY: the fixture's repository; the objects made freed here
-        unsafe {
-            assert_eq!(git_repository_index(&mut index, self.repo), 0);
-            assert_eq!(git_index_write_tree(&mut tree_id, index), 0);
-            assert_eq!(git_tree_lookup(&mut tree, self.repo, &tree_id), 0);
-            assert_eq!(git_signature_new(&mut sig, c"Test".as_ptr(), c"test@example.com".as_ptr(), 1700000000, 0), 0);
-            let n = if git_revparse_single(&mut parent, self.repo, c"HEAD".as_ptr()) == 0 { 1 } else { 0 };
-            let parents = [parent as *const c_void];
-            assert_eq!(
-                git_commit_create(&mut commit_id, self.repo, c"HEAD".as_ptr(), sig, sig, null(), c"commit".as_ptr(), tree, n, parents.as_ptr()),
-                0
-            );
-            git_object_free(parent);
-            git_signature_free(sig);
-            git_tree_free(tree);
-            git_index_free(index);
-        }
+        let repo = &self.repo;
+        let tree = repo.find_tree(repo.index().unwrap().write_tree().unwrap()).unwrap();
+        let sig = git2::Signature::new("Test", "test@example.com", &git2::Time::new(1700000000, 0)).unwrap();
+        let parent = repo.revparse_single("HEAD").ok().map(|p| p.peel_to_commit().unwrap());
+        let parents: Vec<&git2::Commit> = parent.iter().collect();
+        repo.commit(Some("HEAD"), &sig, &sig, "commit", &tree, &parents).unwrap();
     }
 
     fn root(&self) -> std::ffi::CString {
@@ -131,25 +70,16 @@ impl Fixture {
 }
 
 fn fixture_setup() -> Fixture {
-    // SAFETY: no precondition
-    unsafe { git_libgit2_init() };
     let tmp = tmp_dir("git_worktree_test_XXXXXX");
-    let t = cstr(tmp.to_str().unwrap());
-    // SAFETY: a C string; the path owned
-    let dir = PathBuf::from(unsafe { owned(gffi::g_canonicalize_filename(t.as_ptr(), null())) }.unwrap());
-    let d = cstr(dir.to_str().unwrap());
-    let mut repo = null_mut();
-    // SAFETY: libgit2 initialized, a C string
-    assert_eq!(unsafe { git_repository_init(&mut repo, d.as_ptr(), 0) }, 0);
+    let dir = std::fs::canonicalize(&tmp).unwrap();
+    let repo = git2::Repository::init(&dir).unwrap();
     Fixture { dir, repo }
 }
 
 fn fixture_teardown(fx: Fixture) {
-    // SAFETY: the fixture's repository, not used after
-    unsafe { git_repository_free(fx.repo) };
-    let _ = std::fs::remove_dir_all(&fx.dir);
-    // SAFETY: paired with the init of the setup
-    unsafe { git_libgit2_shutdown() };
+    let Fixture { dir, repo } = fx;
+    drop(repo);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// The changes read, None: the work tree could not be read
