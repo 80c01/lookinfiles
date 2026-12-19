@@ -9,8 +9,8 @@
 
 use crate::code::code_nav::{code_nav_is_code, code_nav_jump, CodeNavMessageFunc};
 use crate::code::code_outline::{code_outline_collect, code_outline_supported};
-use crate::code::code_kind_drop::{code_kind_drop_hint_new, code_kind_drop_key, code_kind_drop_kinds, code_kind_drop_new,
-                                  code_kind_drop_set_counts, code_kind_drop_widget, CodeKindDrop};
+use crate::code::code_kind_drop::{code_kind_drop_hint_new, code_kind_drop_new, CodeKindDrop};
+use gtk4::glib::translate::ToGlibPtr;
 use crate::code::code_outline_tree::CodeOutlineEntry;
 use crate::code::code_scan::code_scan_supported;
 use crate::code::code_symbol::{code_lang_from_name, code_symbol_kind_in, code_symbol_kind_name};
@@ -45,11 +45,11 @@ const N_KINDS: usize = 12;
 
 thread_local! {
     /// Kind chosen last, kept for the next picker
-    static LAST_KIND_ROW: Cell<c_uint> = const { Cell::new(0) };
+    static LAST_KIND_ROW: std::rc::Rc<Cell<c_uint>> = std::rc::Rc::new(Cell::new(0));
 }
 
-fn last_kind_row() -> *mut c_uint {
-    LAST_KIND_ROW.with(|c| c.as_ptr())
+fn last_kind_row() -> std::rc::Rc<Cell<c_uint>> {
+    LAST_KIND_ROW.with(std::rc::Rc::clone)
 }
 
 // --- One symbol ---
@@ -136,7 +136,7 @@ struct Picker {
     entry: *mut Widget,
     list: *mut Widget,
     store: *mut gio_ffi::GListStore,
-    kinds: *mut CodeKindDrop, // NULL when the file has only headings
+    kinds: Option<CodeKindDrop>, // None when the file has only headings
     filter: *mut gtk::GtkCustomFilter,
     filtered: *mut gtk::GtkFilterListModel,
     selection: *mut gtk::GtkSingleSelection,
@@ -168,14 +168,12 @@ unsafe extern "C" fn filter_func(item: *mut gobject::GObject, data: *mut c_void)
     if !name_matches(p, it) {
         return FALSE;
     }
-    (p.kinds.is_null() || it.heading || code_symbol_kind_in(it.kind_id, code_kind_drop_kinds(p.kinds))) as Gboolean
+    (it.heading || p.kinds.as_ref().is_none_or(|k| code_symbol_kind_in(it.kind_id, k.kinds()))) as Gboolean
 }
 
 /// How many symbols of each kind match the filter text, in the drop-down
 unsafe fn update_counts(p: &Picker) {
-    if p.kinds.is_null() {
-        return;
-    }
+    let Some(kinds) = &p.kinds else { return };
     let mut counts = [0 as c_uint; N_KINDS];
     let n = gio_ffi::g_list_model_get_n_items(p.store.cast());
     for i in 0..n {
@@ -186,7 +184,7 @@ unsafe fn update_counts(p: &Picker) {
         }
         gobject::g_object_unref(obj.cast());
     }
-    code_kind_drop_set_counts(p.kinds, counts.as_ptr());
+    kinds.set_counts(&counts);
 }
 
 /// The filter changed: the list again, its first row selected
@@ -259,7 +257,7 @@ unsafe extern "C" fn on_entry_key(_ctrl: *mut gtk::GtkEventControllerKey, keyval
                                   state: gdk::GdkModifierType, data: *mut c_void) -> Gboolean {
     let p = &*(data as *const Picker);
     // Alt+K / Alt+Shift+K: next / previous kind
-    if !p.kinds.is_null() && code_kind_drop_key(p.kinds, keyval, state) != FALSE {
+    if p.kinds.as_ref().is_some_and(|k| k.key(keyval, gtk4::gdk::ModifierType::from_bits_truncate(state))) {
         return TRUE;
     }
     // Escape closes the picker (the search entry would only clear its text)
@@ -325,7 +323,7 @@ unsafe fn show_picker(app: *mut AppData, tab: *mut EditorTab, store: *mut gio_ff
                                              entry: null_mut(),
                                              list: null_mut(),
                                              store: null_mut(),
-                                             kinds: null_mut(),
+                                             kinds: None,
                                              filter: null_mut(),
                                              filtered: null_mut(),
                                              selection: null_mut(),
@@ -369,8 +367,10 @@ unsafe fn show_picker(app: *mut AppData, tab: *mut EditorTab, store: *mut gio_ff
     let row = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 6);
     gtk::gtk_box_append(row.cast(), p.entry);
     if has_kinds {
-        p.kinds = code_kind_drop_new(last_kind_row(), Some(on_kind_changed), pp.cast());
-        gtk::gtk_box_append(row.cast(), code_kind_drop_widget(p.kinds));
+        // SAFETY: the picker owns the drop-down
+        let kinds = code_kind_drop_new(Some(last_kind_row()), Some(Box::new(move || unsafe { on_kind_changed(pp.cast()) })));
+        gtk::gtk_box_append(row.cast(), kinds.widget().upcast_ref::<gtk4::Widget>().to_glib_none().0);
+        p.kinds = Some(kinds);
     }
     gtk::gtk_box_append(area.cast(), row);
 
@@ -407,8 +407,8 @@ unsafe fn show_picker(app: *mut AppData, tab: *mut EditorTab, store: *mut gio_ff
     let foot = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 12);
     gtk::gtk_widget_set_margin_top(foot, 4);
     gtk::gtk_box_append(foot.cast(), note);
-    if !p.kinds.is_null() {
-        gtk::gtk_box_append(foot.cast(), code_kind_drop_hint_new());
+    if p.kinds.is_some() {
+        gtk::gtk_box_append(foot.cast(), code_kind_drop_hint_new().upcast_ref::<gtk4::Widget>().to_glib_none().0);
     }
     gtk::gtk_box_append(area.cast(), foot);
     update_counts(p);

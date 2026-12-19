@@ -5,13 +5,13 @@
 //! matches, and the keys it leaves alone.
 
 use crate::support::display::no_display;
-use crate::support::{borrowed, setenv, Suite};
-use gtk4::ffi as g;
-use gtk4::ffi::GtkWidget;
-use gtk4::gdk::ffi as gdk;
+use crate::support::{setenv, Suite};
+use gtk4::gdk::ModifierType;
+use gtk4::prelude::*;
 use lookin::code::code_kind_drop::*;
-use std::ffi::{c_uint, c_void};
-use std::ptr::null_mut;
+use std::cell::Cell;
+use std::ffi::c_uint;
+use std::rc::Rc;
 
 pub const SUITE: Suite = Suite {
     name: "code_kind_drop",
@@ -38,166 +38,107 @@ fn init() {
     setenv("LANGUAGE", "C");
 }
 
-#[derive(Default)]
-struct Calls {
-    changed: i32,
+/// A drop-down remembering its row in remembered (when given), counting
+/// its calls in changed (when given)
+fn new(remembered: Option<&Rc<Cell<c_uint>>>, changed: Option<&Rc<Cell<i32>>>) -> CodeKindDrop {
+    let changed = changed.map(|c| {
+        let c = c.clone();
+        Box::new(move || c.set(c.get() + 1)) as CodeKindDropChanged
+    });
+    code_kind_drop_new(remembered.cloned(), changed)
 }
 
-unsafe extern "C" fn on_changed(data: *mut c_void) {
-    // SAFETY: data is the case's Calls
-    unsafe { (*(data as *mut Calls)).changed += 1 };
+fn row_text(kd: &CodeKindDrop, row: u32) -> String {
+    let model = kd.widget().model().unwrap().downcast::<gtk4::StringList>().unwrap();
+    model.string(row).unwrap().to_string()
 }
 
-fn new(remembered: Option<&mut c_uint>, calls: Option<&mut Calls>) -> *mut CodeKindDrop {
-    let r = remembered.map_or(null_mut(), |r| r as *mut c_uint);
-    let (cb, data): (CodeKindDropChanged, *mut c_void) =
-        calls.map_or((None, null_mut()), |c| (Some(on_changed), (c as *mut Calls).cast()));
-    // SAFETY: remembered and calls outlive the widget (each case unrefs it first)
-    unsafe { code_kind_drop_new(r, cb, data) }
+fn selected(kd: &CodeKindDrop) -> u32 {
+    kd.widget().selected()
 }
 
-fn widget(kd: *mut CodeKindDrop) -> *mut GtkWidget {
-    // SAFETY: a live drop-down
-    unsafe { code_kind_drop_widget(kd).cast() }
+fn select(kd: &CodeKindDrop, row: u32) {
+    kd.widget().set_selected(row);
 }
 
-/// The widget, its floating reference sunk (drop it with unref())
-fn sink(kd: *mut CodeKindDrop) -> *mut GtkWidget {
-    // SAFETY: a new widget
-    unsafe { glib::gobject_ffi::g_object_ref_sink(widget(kd).cast()).cast() }
-}
-
-fn unref(w: *mut GtkWidget) {
-    // SAFETY: the reference sink() took; the drop-down goes with it
-    unsafe { glib::gobject_ffi::g_object_unref(w.cast()) };
-}
-
-fn row_text(kd: *mut CodeKindDrop, row: u32) -> String {
-    // SAFETY: the model is a GtkStringList
-    unsafe {
-        let m = g::gtk_drop_down_get_model(widget(kd).cast());
-        borrowed(g::gtk_string_list_get_string(m.cast(), row)).unwrap().to_string()
-    }
-}
-
-fn selected(kd: *mut CodeKindDrop) -> u32 {
-    // SAFETY: a live drop-down
-    unsafe { g::gtk_drop_down_get_selected(widget(kd).cast()) }
-}
-
-fn select(w: *mut GtkWidget, row: u32) {
-    // SAFETY: w is the GtkDropDown
-    unsafe { g::gtk_drop_down_set_selected(w.cast(), row) };
-}
-
-fn kinds(kd: *mut CodeKindDrop) -> c_uint {
-    // SAFETY: a live drop-down
-    unsafe { code_kind_drop_kinds(kd) }
-}
-
-fn key(kd: *mut CodeKindDrop, keyval: u32, state: gdk::GdkModifierType) -> bool {
-    // SAFETY: a live drop-down
-    unsafe { code_kind_drop_key(kd, keyval, state) != 0 }
-}
-
-fn set_counts(kd: *mut CodeKindDrop, counts: &[c_uint; CODE_SYM_N_KINDS]) {
-    // SAFETY: CODE_SYM_N_KINDS counts
-    unsafe { code_kind_drop_set_counts(kd, counts.as_ptr()) };
+fn key(kd: &CodeKindDrop, keyval: u32, state: ModifierType) -> bool {
+    kd.key(keyval, state)
 }
 
 fn rows() {
     if no_display() {
         return;
     }
-    let mut remembered: c_uint = 3;
-    let mut calls = Calls::default();
-    let r = &mut remembered as *mut c_uint;
-    let kd = new(Some(&mut remembered), Some(&mut calls));
-    let w = sink(kd);
-    // SAFETY: w is the GtkDropDown; r is alive (remembered)
-    unsafe {
-        let m = g::gtk_drop_down_get_model(w.cast());
-        assert_eq!(gtk4::gio::ffi::g_list_model_get_n_items(m), 13);
-        assert_eq!(row_text(kd, 0), "All kinds");
-        assert_eq!(row_text(kd, 1), "Functions");
-        assert_eq!(row_text(kd, 12), "Bibliography");
-        assert_eq!(borrowed(g::gtk_widget_get_tooltip_text(w)), Some("Kind of symbol (Alt+K / Alt+Shift+K)"));
-        assert_eq!(g::gtk_widget_get_focus_on_click(w), 0);
-        // Row 3: macros
-        assert_eq!(selected(kd), 3);
-        assert_eq!(kinds(kd), kind_bit(CODE_SYM_MACRO));
-        select(w, 0);
-        assert_eq!(kinds(kd), CODE_SYM_KINDS_ALL);
-        assert_eq!(*r, 0);
-        assert_eq!(calls.changed, 1);
-        select(w, 12);
-        assert_eq!(kinds(kd), kind_bit(CODE_SYM_REFERENCE));
-        assert_eq!(*r, 12);
-    }
-    unref(w);
+    let remembered = Rc::new(Cell::new(3));
+    let calls = Rc::new(Cell::new(0));
+    let kd = new(Some(&remembered), Some(&calls));
+    let w = kd.widget();
+    assert_eq!(w.model().unwrap().n_items(), 13);
+    assert_eq!(row_text(&kd, 0), "All kinds");
+    assert_eq!(row_text(&kd, 1), "Functions");
+    assert_eq!(row_text(&kd, 12), "Bibliography");
+    assert_eq!(w.tooltip_text().as_deref(), Some("Kind of symbol (Alt+K / Alt+Shift+K)"));
+    assert!(!w.gets_focus_on_click());
+    // Row 3: macros
+    assert_eq!(selected(&kd), 3);
+    assert_eq!(kd.kinds(), kind_bit(CODE_SYM_MACRO));
+    select(&kd, 0);
+    assert_eq!(kd.kinds(), CODE_SYM_KINDS_ALL);
+    assert_eq!(remembered.get(), 0);
+    assert_eq!(calls.get(), 1);
+    select(&kd, 12);
+    assert_eq!(kd.kinds(), kind_bit(CODE_SYM_REFERENCE));
+    assert_eq!(remembered.get(), 12);
 
     // Past the last row: every kind; no remembered row, no callback
-    remembered = 13;
-    let kd = new(Some(&mut remembered), None);
-    let w = sink(kd);
-    assert_eq!(selected(kd), 0);
-    unref(w);
+    remembered.set(13);
+    let kd = new(Some(&remembered), None);
+    assert_eq!(selected(&kd), 0);
     let kd = new(None, None);
-    let w = sink(kd);
-    select(w, 2);
-    assert_eq!(kinds(kd), kind_bit(CODE_SYM_METHOD));
-    unref(w);
+    select(&kd, 2);
+    assert_eq!(kd.kinds(), kind_bit(CODE_SYM_METHOD));
 
-    // SAFETY: a new label
-    unsafe {
-        let hint: *mut GtkWidget = glib::gobject_ffi::g_object_ref_sink(code_kind_drop_hint_new().cast()).cast();
-        assert_eq!(borrowed(g::gtk_label_get_text(hint.cast())), Some("Alt+K / Alt+Shift+K: next / previous kind"));
-        assert!(g::gtk_widget_has_css_class(hint, c"dim-label".as_ptr()) != 0);
-        assert_eq!(g::gtk_label_get_xalign(hint.cast()), 1.0f32);
-        unref(hint);
-    }
+    let hint = code_kind_drop_hint_new();
+    assert_eq!(hint.text(), "Alt+K / Alt+Shift+K: next / previous kind");
+    assert!(hint.has_css_class("dim-label"));
+    assert_eq!(hint.xalign(), 1.0f32);
 }
 
 fn counts() {
     if no_display() {
         return;
     }
-    let mut remembered: c_uint = 2;
-    let mut calls = Calls::default();
-    let (r, c) = (&mut remembered as *mut c_uint, &mut calls as *mut Calls);
-    let kd = new(Some(&mut remembered), Some(&mut calls));
-    let w = sink(kd);
+    let remembered = Rc::new(Cell::new(2));
+    let calls = Rc::new(Cell::new(0));
+    let kd = new(Some(&remembered), Some(&calls));
     let mut counts = [0; CODE_SYM_N_KINDS];
     counts[CODE_SYM_FUNCTION] = 12;
     counts[CODE_SYM_MACRO] = 3;
     counts[CODE_SYM_FIELD] = 1;
-    set_counts(kd, &counts);
-    assert_eq!(row_text(kd, 0), "All kinds (16)");
-    assert_eq!(row_text(kd, 1), "Functions (12)");
-    assert_eq!(row_text(kd, 2), "Methods (0)");
-    assert_eq!(row_text(kd, 8), "Fields (1)");
+    kd.set_counts(&counts);
+    assert_eq!(row_text(&kd, 0), "All kinds (16)");
+    assert_eq!(row_text(&kd, 1), "Functions (12)");
+    assert_eq!(row_text(&kd, 2), "Methods (0)");
+    assert_eq!(row_text(&kd, 8), "Fields (1)");
     // The choice kept, nobody told
-    assert_eq!(selected(kd), 2);
-    // SAFETY: remembered and calls are alive
-    unsafe {
-        assert_eq!(*r, 2);
-        assert_eq!((*c).changed, 0);
-    }
-    unref(w);
+    assert_eq!(selected(&kd), 2);
+    assert_eq!(remembered.get(), 2);
+    assert_eq!(calls.get(), 0);
 }
 
 fn keys() {
     if no_display() {
         return;
     }
-    use gdk::{GDK_ALT_MASK as ALT, GDK_CONTROL_MASK as CONTROL, GDK_SHIFT_MASK as SHIFT};
+    const ALT: ModifierType = ModifierType::ALT_MASK;
+    const CONTROL: ModifierType = ModifierType::CONTROL_MASK;
+    const SHIFT: ModifierType = ModifierType::SHIFT_MASK;
     use gtk4::gdk::ffi::{GDK_KEY_j, GDK_KEY_k, GDK_KEY_K};
     let (k, big_k, j) = (GDK_KEY_k as u32, GDK_KEY_K as u32, GDK_KEY_j as u32);
-    let mut remembered: c_uint = 0;
-    let mut calls = Calls::default();
-    let (r, c) = (&mut remembered as *mut c_uint, &mut calls as *mut Calls);
-    let kd = new(Some(&mut remembered), Some(&mut calls));
-    let w = sink(kd);
+    let remembered = Rc::new(Cell::new(0));
+    let calls = Rc::new(Cell::new(0));
+    let kd = new(Some(&remembered), Some(&calls));
+    let kd = &kd;
     // Before any count, every row is a stop
     assert!(key(kd, k, ALT));
     assert_eq!(selected(kd), 1);
@@ -205,13 +146,12 @@ fn keys() {
     assert_eq!(selected(kd), 0);
     assert!(key(kd, big_k, ALT | SHIFT));
     assert_eq!(selected(kd), 12);
-    // SAFETY: calls is alive
-    assert_eq!(unsafe { (*c).changed }, 3);
+    assert_eq!(calls.get(), 3);
     // Counted: past the kinds without matches
     let mut counts = [0; CODE_SYM_N_KINDS];
     counts[CODE_SYM_MACRO] = 2;
     counts[CODE_SYM_FIELD] = 5;
-    set_counts(kd, &counts);
+    kd.set_counts(&counts);
     assert!(key(kd, k, ALT));
     assert_eq!(selected(kd), 0);
     assert!(key(kd, k, ALT));
@@ -222,12 +162,10 @@ fn keys() {
     assert_eq!(selected(kd), 0);
     assert!(key(kd, big_k, ALT | SHIFT));
     assert_eq!(selected(kd), 8);
-    // SAFETY: remembered is alive
-    assert_eq!(unsafe { *r }, 8);
+    assert_eq!(remembered.get(), 8);
     // Not ours: without Alt, with Control, another letter
-    assert!(!key(kd, k, 0));
+    assert!(!key(kd, k, ModifierType::empty()));
     assert!(!key(kd, k, ALT | CONTROL));
     assert!(!key(kd, j, ALT));
     assert_eq!(selected(kd), 8);
-    unref(w);
 }

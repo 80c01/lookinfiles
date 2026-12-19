@@ -12,8 +12,8 @@ use crate::code::code_intel::{code_intel_cancel, code_intel_server_label, code_i
 use crate::code::code_nav::{code_nav_jump, CodeNavMessageFunc};
 use crate::code::code_index::{code_index_all_files, code_index_project_files, code_index_project_root,
                               code_index_search_symbols, CodeMatch};
-use crate::code::code_kind_drop::{code_kind_drop_hint_new, code_kind_drop_key, code_kind_drop_kinds, code_kind_drop_new,
-                                  code_kind_drop_set_counts, code_kind_drop_widget, CodeKindDrop};
+use crate::code::code_kind_drop::{code_kind_drop_hint_new, code_kind_drop_new, CodeKindDrop};
+use gtk4::glib::translate::ToGlibPtr;
 use crate::code::code_scan::code_scan_preferred;
 use crate::code::code_symbol::{code_lang_family, code_lang_from_name, code_symbol_kind_in, code_symbol_kind_name};
 use crate::code::code_tags::{code_tags_program, CodeTagsIndex};
@@ -53,7 +53,7 @@ const LANG_NONE: c_int = 0;
 
 thread_local! {
     /// Kind chosen last, kept for the next picker
-    static LAST_KIND_ROW: Cell<c_uint> = const { Cell::new(0) };
+    static LAST_KIND_ROW: std::rc::Rc<Cell<c_uint>> = std::rc::Rc::new(Cell::new(0));
 }
 
 // --- One symbol ---
@@ -122,7 +122,7 @@ struct WsPicker {
     lang: c_int,
     dialog: *mut Widget,
     entry: *mut Widget,
-    kinds: *mut CodeKindDrop,
+    kinds: Option<CodeKindDrop>,
     list: *mut Widget,
     note: *mut Widget,
     store: *mut gio::GListStore,
@@ -312,7 +312,9 @@ unsafe extern "C" fn on_worker_done(_src: *mut gobject::GObject, res: *mut gio::
             add_row(p, s.name.as_ptr(), detail, code_symbol_kind_name(s.kind).as_ptr(), m.path, s.line, s.column);
         }
     }
-    code_kind_drop_set_counts(p.kinds, j.counts.as_ptr());
+    if let Some(kinds) = &p.kinds {
+        kinds.set_counts(&j.counts);
+    }
     update_note(p, if !j.source.is_null() { j.source } else { tr_static("built-in index") }, j.truncated != FALSE);
 }
 
@@ -346,7 +348,7 @@ unsafe fn start_worker_search(pp: *mut WsPicker, query: *const c_char) {
                                                serial: p.serial,
                                                root: gffi::g_strdup(p.root),
                                                query: gffi::g_strdup(query),
-                                               kinds: code_kind_drop_kinds(p.kinds),
+                                               kinds: p.kinds.as_ref().map_or(0, CodeKindDrop::kinds),
                                                lang: p.lang,
                                                texts: snapshot_open_buffers(p.app),
                                                cache_path,
@@ -388,8 +390,10 @@ unsafe fn on_lsp_symbols(app: *mut AppData, tab: *mut EditorTab, symbols: Option
             counts[s.kind as usize] += 1;
         }
     }
-    code_kind_drop_set_counts(p.kinds, counts.as_ptr());
-    let kinds = code_kind_drop_kinds(p.kinds);
+    if let Some(kinds) = &p.kinds {
+        kinds.set_counts(&counts);
+    }
+    let kinds = p.kinds.as_ref().map_or(0, CodeKindDrop::kinds);
     let mut taken: c_uint = 0;
     let mut more = false;
     for s in syms {
@@ -509,7 +513,7 @@ unsafe extern "C" fn on_entry_key(_ctrl: *mut gtk::GtkEventControllerKey, keyval
                                   state: gdk::GdkModifierType, data: *mut c_void) -> Gboolean {
     let p = &*(data as *const WsPicker);
     // Alt+K / Alt+Shift+K: next / previous kind
-    if code_kind_drop_key(p.kinds, keyval, state) != FALSE {
+    if p.kinds.as_ref().is_some_and(|k| k.key(keyval, gtk4::gdk::ModifierType::from_bits_truncate(state))) {
         return TRUE;
     }
     // Escape closes the picker (the search entry would only clear its text)
@@ -602,7 +606,7 @@ pub unsafe extern "C" fn code_workspace_symbols_show(app: *mut AppData, tab: *mu
         lang: if !tab.is_null() && !(*tab).path.is_null() { code_lang_from_name(crate::glib::cstr((*tab).path).unwrap_or_default()) } else { LANG_NONE },
         dialog: null_mut(),
         entry: null_mut(),
-        kinds: null_mut(),
+        kinds: None,
         list: null_mut(),
         note: null_mut(),
         store: gio::g_list_store_new(CodeWsSym::static_type().into_glib()),
@@ -638,10 +642,13 @@ pub unsafe extern "C" fn code_workspace_symbols_show(app: *mut AppData, tab: *mu
     gtk::gtk_widget_add_controller(p.entry, keys);
     gtk::gtk_widget_set_hexpand(p.entry, TRUE);
 
-    p.kinds = code_kind_drop_new(LAST_KIND_ROW.with(|c| c.as_ptr()), Some(on_kind_changed), pp.cast());
+    // SAFETY: the picker owns the drop-down
+    let kinds = code_kind_drop_new(Some(LAST_KIND_ROW.with(std::rc::Rc::clone)),
+                                   Some(Box::new(move || unsafe { on_kind_changed(pp.cast()) })));
     let row = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 6);
     gtk::gtk_box_append(row.cast(), p.entry);
-    gtk::gtk_box_append(row.cast(), code_kind_drop_widget(p.kinds));
+    gtk::gtk_box_append(row.cast(), kinds.widget().upcast_ref::<gtk4::Widget>().to_glib_none().0);
+    p.kinds = Some(kinds);
     gtk::gtk_box_append(area.cast(), row);
 
     gobject::g_object_ref(p.store.cast());
@@ -665,7 +672,8 @@ pub unsafe extern "C" fn code_workspace_symbols_show(app: *mut AppData, tab: *mu
     gtk::gtk_label_set_xalign(p.note.cast(), 0.0);
     gtk::gtk_widget_set_hexpand(p.note, TRUE);
     gtk::gtk_label_set_ellipsize(p.note.cast(), gtk4::pango::ffi::PANGO_ELLIPSIZE_END);
-    let hint = code_kind_drop_hint_new();
+    let hint_label = code_kind_drop_hint_new();
+    let hint: *mut gtk::GtkWidget = hint_label.upcast_ref::<gtk4::Widget>().to_glib_none().0;
     let foot = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 12);
     gtk::gtk_widget_set_margin_top(foot, 4);
     gtk::gtk_box_append(foot.cast(), p.note);
