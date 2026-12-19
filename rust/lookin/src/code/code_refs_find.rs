@@ -169,15 +169,14 @@ unsafe extern "C" fn strfreev(p: *mut c_void) {
 
 /// The rows of server locations (LspLocation*, byte columns), this file
 /// first, then by path and line
-unsafe fn refs_of_locations(app: *mut AppData, tab: *mut EditorTab, locations: *mut gffi::GPtrArray) -> *mut gffi::GPtrArray {
+unsafe fn refs_of_locations(app: *mut AppData, tab: *mut EditorTab, locations: &[LspLocation]) -> *mut gffi::GPtrArray {
     let refs = gffi::g_ptr_array_new_with_free_func(Some(reference_free));
     let file_lines = gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free),
                                                  Some(strfreev));
-    for i in 0..(*locations).len as usize {
-        let loc = &*(*(*locations).pdata.add(i) as *const LspLocation);
+    for loc in locations {
         let r = gffi::g_malloc0(std::mem::size_of::<CodeReference>()) as *mut CodeReference;
         let r = &mut *r;
-        r.path = gffi::g_canonicalize_filename(loc.path, null());
+        r.path = gffi::g_canonicalize_filename(loc.path.as_ptr(), null());
         r.line = loc.line;
         r.column = loc.column;
         r.text = read_line(app, r.path, r.line);
@@ -221,7 +220,7 @@ unsafe fn refs_of_locations(app: *mut AppData, tab: *mut EditorTab, locations: *
 
 /// Show server locations as references (implementations: FALSE)
 unsafe fn show_locations(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc, name: *const c_char,
-                         locations: *mut gffi::GPtrArray, implementations: bool) {
+                         locations: &[LspLocation], implementations: bool) {
     let refs = refs_of_locations(app, tab, locations);
     let origin = gffi::g_canonicalize_filename((*tab).path, null());
     let root = code_index_project_root(origin);
@@ -234,15 +233,13 @@ unsafe fn show_locations(app: *mut AppData, tab: *mut EditorTab, message: CodeNa
     gffi::g_ptr_array_unref(refs);
 }
 
-unsafe extern "C" fn on_server_refs(app: *mut AppData, tab: *mut EditorTab, locations: *mut gffi::GPtrArray,
-                                    data: *mut c_void) {
+unsafe fn on_server_refs(app: *mut AppData, tab: *mut EditorTab, locations: Option<&[LspLocation]>, data: *mut c_void) {
     let sr = Box::from_raw(data as *mut ServerRefs);
     if sr.serial == refs_serial() {
-        if locations.is_null() {
+        match locations {
             // The server could not answer: the index searches
-            start_index_lookup(app, tab, sr.name, sr.message);
-        } else {
-            show_locations(app, tab, sr.message, sr.name, locations, false);
+            None => start_index_lookup(app, tab, sr.name, sr.message),
+            Some(locations) => show_locations(app, tab, sr.message, sr.name, locations, false),
         }
     }
     gffi::g_free(sr.name.cast());
@@ -253,11 +250,10 @@ unsafe extern "C" fn on_server_refs(app: *mut AppData, tab: *mut EditorTab, loca
 ///
 /// # Safety
 /// `app` and `tab` are NULL or the application's data and a tab; `name`
-/// NULL or a C string; `locations` NULL or an array of LspLocation.
-pub unsafe extern "C" fn code_refs_show_implementations(app: *mut AppData, tab: *mut EditorTab,
-                                                        message: CodeNavMessageFunc, name: *const c_char,
-                                                        locations: *mut gffi::GPtrArray) {
-    if app.is_null() || tab.is_null() || (*tab).path.is_null() || locations.is_null() || name.is_null() {
+/// NULL or a C string.
+pub unsafe fn code_refs_show_implementations(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc,
+                                             name: *const c_char, locations: &[LspLocation]) {
+    if app.is_null() || tab.is_null() || (*tab).path.is_null() || name.is_null() {
         return;
     }
     next_refs_serial(); // a references lookup still running is dropped

@@ -12,6 +12,7 @@ use crate::code::code_intel::{code_intel_code_actions, code_intel_execute_comman
                               CODE_INTEL_FORMAT_RANGE};
 use crate::code::code_nav::CodeNavMessageFunc;
 use crate::code::lsp_actions::LspCodeAction;
+use crate::code::lsp_protocol::LspTextEdit;
 use crate::core::app_types::{AppData, EditorTab};
 use crate::gettext::{ntr, tr_static};
 use crate::theme::theme::theme_add_css;
@@ -21,7 +22,7 @@ use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
 use std::cell::Cell;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::null_mut;
+use std::ptr::{null, null_mut};
 
 type Widget = gtk::GtkWidget;
 type Gboolean = gffi::gboolean;
@@ -78,12 +79,13 @@ pub unsafe extern "C" fn code_actions_indent_spaces(buffer: *mut gtk::GtkTextBuf
 
 // --- Formatting ---
 
-unsafe extern "C" fn on_formatted(_app: *mut AppData, tab: *mut EditorTab, answered: Gboolean,
-                                  edits: *const gffi::GPtrArray, utf8: Gboolean, data: *mut c_void) {
+unsafe fn on_formatted(_app: *mut AppData, tab: *mut EditorTab, answered: Gboolean, edits: Option<&[LspTextEdit]>,
+                       utf8: Gboolean, data: *mut c_void) {
     let j = Box::from_raw(data as *mut Job);
+    let edits = edits.unwrap_or_default();
     if answered == FALSE {
         say(&j, tr_static("The language server could not format the file"));
-    } else if edits.is_null() || (*edits).len == 0 {
+    } else if edits.is_empty() {
         say(&j, if j.range { tr_static("The selection is formatted already") } else { tr_static("The file is formatted already") });
     } else {
         // The cursor stays on its line and column as far as they still exist
@@ -161,15 +163,12 @@ pub unsafe extern "C" fn code_actions_format(app: *mut AppData, tab: *mut Editor
 struct Menu {
     job: Job,
     utf8: Gboolean,
-    actions: *mut gffi::GPtrArray, // LspCodeAction*, listed
+    actions: Vec<LspCodeAction>, // listed
     popover: *mut Widget,
 }
 
 unsafe extern "C" fn menu_free(data: *mut c_void) {
-    let m = Box::from_raw(data as *mut Menu);
-    if !m.actions.is_null() {
-        gffi::g_ptr_array_unref(m.actions);
-    }
+    drop(Box::from_raw(data as *mut Menu));
 }
 
 unsafe extern "C" fn on_applied(_app: *mut AppData, _edits: c_uint, _files: c_uint, failed: c_uint, data: *mut c_void) {
@@ -187,48 +186,44 @@ unsafe fn apply_action(from: &Job, action: &LspCodeAction, utf8: Gboolean) {
     if !tab_alive(from.app, from.tab) {
         return;
     }
-    let text = gffi::g_strdup_printf(tr_static("Applied: %s"), action.title);
+    let text = gffi::g_strdup_printf(tr_static("Applied: %s"), action.title.as_ptr());
     say(from, text);
     gffi::g_free(text.cast());
-    if !action.edit.is_null() {
-        code_edits_apply(from.app, action.edit.cast(), utf8, Some(on_applied), job_new(from.app, from.tab, from.message).cast());
+    if let Some(edit) = &action.edit {
+        code_edits_apply(from.app, edit, utf8, Some(on_applied), job_new(from.app, from.tab, from.message).cast());
     }
-    if !action.command.is_null()
-       && code_intel_execute_command(from.app, from.tab, action.command, action.arguments) == FALSE
-    {
-        say(from, tr_static("The language server does not run the commands of its actions"));
+    if let Some(command) = &action.command {
+        let arguments = action.arguments.as_ref().map_or(null(), |a| a.as_ptr());
+        if code_intel_execute_command(from.app, from.tab, command.as_ptr(), arguments) == FALSE {
+            say(from, tr_static("The language server does not run the commands of its actions"));
+        }
     }
 }
 
-unsafe extern "C" fn on_resolved(_app: *mut AppData, _tab: *mut EditorTab, action: *const c_void, utf8: Gboolean,
-                                 data: *mut c_void) {
+unsafe fn on_resolved(_app: *mut AppData, _tab: *mut EditorTab, action: Option<&LspCodeAction>, utf8: Gboolean,
+                      data: *mut c_void) {
     let j = Box::from_raw(data as *mut Job);
-    let action = action as *const LspCodeAction;
-    if action.is_null() || ((*action).edit.is_null() && (*action).command.is_null()) {
-        say(&j, tr_static("The language server gave no change for this action"));
-    } else {
-        apply_action(&j, &*action, utf8);
+    match action {
+        Some(action) if action.edit.is_some() || action.command.is_some() => apply_action(&j, action, utf8),
+        _ => say(&j, tr_static("The language server gave no change for this action")),
     }
 }
 
 unsafe fn choose(m: *mut Menu, index: c_uint) {
     let m = &mut *m;
-    if index >= (*m.actions).len {
-        return;
-    }
-    let a = &*(*(*m.actions).pdata.add(index as usize) as *const LspCodeAction);
+    let Some(a) = m.actions.get(index as usize) else { return };
     let j = m.job;
-    if !a.disabled.is_null() {
-        let text = if *a.disabled != 0 {
-            gffi::g_strdup_printf(tr_static("Not available: %s"), a.disabled)
+    if let Some(disabled) = &a.disabled {
+        let text = if !disabled.is_empty() {
+            gffi::g_strdup_printf(tr_static("Not available: %s"), disabled.as_ptr())
         } else {
             gffi::g_strdup(tr_static("This action is not available here"))
         };
         say(&j, text);
         gffi::g_free(text.cast());
-    } else if a.edit.is_null() && a.command.is_null() {
+    } else if a.edit.is_none() && a.command.is_none() {
         let r = job_new(j.app, j.tab, j.message);
-        if code_intel_resolve_action(j.app, j.tab, (a as *const LspCodeAction).cast(), Some(on_resolved), r.cast()) == FALSE {
+        if code_intel_resolve_action(j.app, j.tab, Some(a), Some(on_resolved), r.cast()) == FALSE {
             drop(Box::from_raw(r));
             say(&j, tr_static("The language server gave no change for this action"));
         }
@@ -337,11 +332,11 @@ unsafe fn show_menu(mp: *mut Menu) {
 
     let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
     let mut i: c_uint = 0;
-    while i < (*m.actions).len && i < ACTIONS_MAX {
-        let a = &*(*(*m.actions).pdata.add(i as usize) as *const LspCodeAction);
+    while (i as usize) < m.actions.len() && i < ACTIONS_MAX {
+        let a = &m.actions[i as usize];
         let btn = gtk::gtk_button_new();
         gtk::gtk_button_set_has_frame(btn.cast(), FALSE);
-        if a.preferred != FALSE {
+        if a.preferred {
             gtk::gtk_widget_add_css_class(btn, c"code-action-preferred".as_ptr());
         }
         let row = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 12);
@@ -350,23 +345,23 @@ unsafe fn show_menu(mp: *mut Menu) {
         gffi::g_free(num.cast());
         gtk::gtk_widget_add_css_class(key, c"code-action-key".as_ptr());
         gtk::gtk_box_append(row.cast(), key);
-        let title = gtk::gtk_label_new(a.title);
+        let title = gtk::gtk_label_new(a.title.as_ptr());
         gtk::gtk_label_set_xalign(title.cast(), 0.0);
         gtk::gtk_label_set_ellipsize(title.cast(), gtk4::pango::ffi::PANGO_ELLIPSIZE_END);
         gtk::gtk_label_set_max_width_chars(title.cast(), 70);
         gtk::gtk_widget_set_hexpand(title, TRUE);
         gtk::gtk_widget_add_css_class(title, c"code-action-title".as_ptr());
         gtk::gtk_box_append(row.cast(), title);
-        if !a.kind.is_null() && *a.kind != 0 {
-            let kind = gtk::gtk_label_new(a.kind);
+        if let Some(kind) = a.kind.as_ref().filter(|k| !k.is_empty()) {
+            let kind = gtk::gtk_label_new(kind.as_ptr());
             gtk::gtk_widget_add_css_class(kind, c"code-action-kind".as_ptr());
             gtk::gtk_box_append(row.cast(), kind);
         }
         gtk::gtk_button_set_child(btn.cast(), row);
-        if !a.disabled.is_null() {
+        if let Some(disabled) = &a.disabled {
             gtk::gtk_widget_add_css_class(btn, c"dim-label".as_ptr());
-            if *a.disabled != 0 {
-                gtk::gtk_widget_set_tooltip_text(btn, a.disabled);
+            if !disabled.is_empty() {
+                gtk::gtk_widget_set_tooltip_text(btn, disabled.as_ptr());
             }
         }
         gobject::g_object_set_data(btn.cast(), c"index".as_ptr(), i as usize as *mut c_void);
@@ -386,16 +381,16 @@ unsafe fn show_menu(mp: *mut Menu) {
     }
 }
 
-unsafe extern "C" fn on_actions(_app: *mut AppData, _tab: *mut EditorTab, actions: *mut gffi::GPtrArray, utf8: Gboolean,
-                                data: *mut c_void) {
+unsafe fn on_actions(_app: *mut AppData, _tab: *mut EditorTab, actions: Option<&[LspCodeAction]>, utf8: Gboolean,
+                     data: *mut c_void) {
     let m = data as *mut Menu;
-    if actions.is_null() || (*actions).len == 0 {
+    let Some(actions) = actions.filter(|a| !a.is_empty()) else {
         say(&(*m).job, tr_static("No code actions here"));
         menu_free(m.cast());
         return;
-    }
+    };
     (*m).utf8 = utf8;
-    (*m).actions = gffi::g_ptr_array_ref(actions);
+    (*m).actions = actions.to_vec();
     show_menu(m);
 }
 
@@ -422,7 +417,7 @@ pub unsafe extern "C" fn code_actions_show(app: *mut AppData, tab: *mut EditorTa
     }
     let m = Box::into_raw(Box::new(Menu { job: Job { app, tab, message, range: false },
                                           utf8: FALSE,
-                                          actions: null_mut(),
+                                          actions: Vec::new(),
                                           popover: null_mut() }));
     if code_intel_code_actions(app, tab, gtk::gtk_text_iter_get_line(&s), gtk::gtk_text_iter_get_line_index(&s),
                                gtk::gtk_text_iter_get_line(&e), gtk::gtk_text_iter_get_line_index(&e), Some(on_actions),

@@ -13,7 +13,7 @@ use crate::formats::json_view::JsonValue;
 use crate::code::code_index::code_index_project_root;
 use crate::code::code_symbol::{code_lang_from_name, code_word_at};
 use crate::code::lsp_protocol::lsp_params_position;
-use crate::code::lsp_protocol::{lsp_parse_locations, LspLocation};
+use crate::code::lsp_protocol::lsp_parse_locations;
 use crate::core::app_types::{AppData, EditorTab};
 use crate::gettext::tr_static;
 use gtk4::ffi as gtk;
@@ -75,39 +75,38 @@ unsafe extern "C" fn on_locations(app: *mut AppData, mut tab: *mut EditorTab, re
     if g.serial != GOTO_SERIAL.with(Cell::get) {
         return;
     }
-    let locs: *mut gffi::GPtrArray = if result.is_null() { null_mut() } else { lsp_parse_locations(result).cast() };
-    if locs.is_null() {
+    let Some(mut locs) = result.as_ref().map(|r| lsp_parse_locations(Some(r))) else {
         say(g, tab, tr_static("The language server did not answer"));
         return;
-    }
+    };
     // Byte columns; the word under the cursor is not a destination
-    for i in (0..(*locs).len).rev() {
-        let loc = &mut *(*(*locs).pdata.add(i as usize) as *mut LspLocation);
-        loc.column = code_intel_byte_index(app, loc.path, loc.line, loc.column, utf8);
-        let canon = gffi::g_canonicalize_filename(loc.path, null());
+    for i in (0..locs.len()).rev() {
+        let loc = &mut locs[i];
+        loc.column = code_intel_byte_index(app, loc.path.as_ptr(), loc.line, loc.column, utf8);
+        let canon = gffi::g_canonicalize_filename(loc.path.as_ptr(), null());
         let here = libc::strcmp(canon, g.origin) == 0 && loc.line == g.line && loc.column >= g.start
                    && loc.column <= g.end;
         gffi::g_free(canon.cast());
         if here {
-            gffi::g_ptr_array_remove_index(locs, i);
+            locs.remove(i);
         }
     }
     let mut msg: *mut c_char = null_mut();
-    if (*locs).len == 0 {
+    if locs.is_empty() {
         msg = gffi::g_strdup_printf(if g.type_ {
                                         tr_static("No type definition found for %s")
                                     } else {
                                         tr_static("No implementation of %s found")
                                     },
                                     g.name);
-    } else if (*locs).len > 1 && !g.type_ {
-        code_refs_show_implementations(app, tab, g.message, g.name, locs);
+    } else if locs.len() > 1 && !g.type_ {
+        code_refs_show_implementations(app, tab, g.message, g.name, &locs);
     } else {
-        let loc = &*(*(*locs).pdata as *const LspLocation);
-        let dest = code_nav_jump(app, tab, loc.path, loc.line, loc.column);
+        let loc = &locs[0];
+        let dest = code_nav_jump(app, tab, loc.path.as_ptr(), loc.line, loc.column);
         let root = code_index_project_root(g.origin);
         let server = code_intel_server_label(app, tab);
-        let path = shown_path(loc.path, root);
+        let path = shown_path(loc.path.as_ptr(), root);
         if dest.is_null() {
             msg = gffi::g_strdup_printf(tr_static("%1$s:%2$d cannot be opened in an editor tab"), path, loc.line + 1);
         } else {
@@ -128,7 +127,6 @@ unsafe extern "C" fn on_locations(app: *mut AppData, mut tab: *mut EditorTab, re
         say(g, tab, msg);
     }
     gffi::g_free(msg.cast());
-    gffi::g_ptr_array_unref(locs);
 }
 
 unsafe fn tell(message: CodeNavMessageFunc, tab: *mut EditorTab, text: *const c_char) {

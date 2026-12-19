@@ -12,7 +12,7 @@ use glib::ffi as gf;
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use lookin::code::code_diag::{code_diag_shutdown, code_diag_store};
-use lookin::code::lsp_protocol::{lsp_diagnostic_free, LspDiagnostic};
+use lookin::code::lsp_protocol::LspDiagnostic;
 use lookin::core::app_types::{AppData, EditorTab};
 use lookin::editor::editor_defs::*;
 use lookin::editor::editor_info::*;
@@ -211,20 +211,9 @@ fn place() {
 
 fn store(app: *mut AppData, path: &str, line: i32, sev: c_int, msg: &str) {
     let pc = cstr(path);
-    type Free = unsafe extern "C" fn(*mut LspDiagnostic);
-    // SAFETY: an array of LspDiagnostic handed to code_diag_store()
-    unsafe {
-        let free = std::mem::transmute::<Free, unsafe extern "C" fn(gf::gpointer)>(lsp_diagnostic_free as Free);
-        let diags = gf::g_ptr_array_new_with_free_func(Some(free));
-        let d = gf::g_malloc0(std::mem::size_of::<LspDiagnostic>()) as *mut LspDiagnostic;
-        (*d).line = line;
-        (*d).end_line = line;
-        (*d).end_column = 1;
-        (*d).severity = sev;
-        (*d).message = gstr(msg);
-        gf::g_ptr_array_add(diags, d.cast());
-        code_diag_store(app, pc.as_ptr(), null_mut(), diags.cast());
-    }
+    let d = LspDiagnostic { line, end_line: line, end_column: 1, severity: sev, message: cstr(msg), ..Default::default() };
+    // SAFETY: the app, a C string
+    unsafe { code_diag_store(app, pc.as_ptr(), null_mut(), vec![d]) };
 }
 
 fn update(app: *mut AppData, t: *mut EditorTab, label: *mut GtkWidget, clear: Option<&str>, line: i32, shown: Option<&mut i32>) {

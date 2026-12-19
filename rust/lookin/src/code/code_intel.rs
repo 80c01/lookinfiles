@@ -14,9 +14,9 @@ use crate::code::code_edits::code_edits_apply;
 use crate::code::code_index::code_index_project_root;
 use crate::code::code_lint::{code_lint_check, code_lint_source_name};
 use crate::code::code_symbol::code_lang_from_name;
-use crate::code::lsp_actions::{lsp_code_action_free, lsp_params_code_action, lsp_params_execute_command,
-                               lsp_params_formatting, lsp_params_range_formatting, lsp_parse_apply_edit,
-                               lsp_parse_code_action, lsp_parse_code_actions, lsp_parse_text_edits, LspCodeAction};
+use crate::code::lsp_actions::{lsp_params_code_action, lsp_params_execute_command, lsp_params_formatting,
+                               lsp_params_range_formatting, lsp_parse_apply_edit, lsp_parse_code_action,
+                               lsp_parse_code_actions, lsp_parse_text_edits, LspCodeAction};
 use crate::code::lsp_client::{
     lsp_client_cancel, lsp_client_close_document, lsp_client_free, lsp_client_get_capabilities, lsp_client_get_documents,
     lsp_client_get_name, lsp_client_get_state, lsp_client_new, lsp_client_new_mapped, lsp_client_request,
@@ -24,11 +24,11 @@ use crate::code::lsp_client::{
 };
 use crate::code::lsp_config::{lsp_config_command, lsp_config_command_lines, lsp_config_launch_script};
 use crate::code::lsp_protocol::{
-    lsp_byte_to_column, lsp_capabilities_provides, lsp_column_to_byte, lsp_completion_list_free, lsp_diagnostic_free,
-    lsp_params_completion, lsp_params_document, lsp_params_position, lsp_params_rename, lsp_params_workspace_symbol,
-    lsp_parse_completions, lsp_parse_diagnostics, lsp_parse_hover, lsp_parse_locations, lsp_parse_prepare_rename,
-    lsp_parse_signature_help, lsp_parse_symbols, lsp_parse_workspace_edit, lsp_signature_free, lsp_workspace_edit_free,
-    LspCapabilities, LspCompletionItem, LspCompletionList, LspDiagnostic, LspLocation, LspMessage, LspSymbol,
+    lsp_byte_to_column, lsp_column_to_byte, lsp_params_completion, lsp_params_document, lsp_params_position,
+    lsp_params_rename, lsp_params_workspace_symbol, lsp_parse_completions, lsp_parse_diagnostics, lsp_parse_hover,
+    lsp_parse_locations, lsp_parse_prepare_rename, lsp_parse_signature_help, lsp_parse_symbols, lsp_parse_workspace_edit,
+    LspCapabilities, LspCompletionList, LspDiagnostic, LspLocation, LspMessage, LspSignature, LspSymbol, LspTextEdit,
+    LspWorkspaceEdit,
 };
 use crate::core::app_events::{app_emit, APP_EVENT_STATUS_CHANGED};
 use crate::core::app_types::{AppData, EditorTab};
@@ -41,7 +41,7 @@ use crate::glib::{cstr, strdup, Gboolean, FALSE, TRUE};
 use gtk4::ffi as gtk;
 use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as gffi;
-use gtk4::glib::ffi::{GDestroyNotify, GPtrArray};
+use gtk4::glib::ffi::GDestroyNotify;
 use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::{null, null_mut};
@@ -56,26 +56,26 @@ pub const CODE_INTEL_FORMAT_RANGE: c_int = 1;
 pub const CODE_INTEL_CODE_ACTIONS: c_int = 2;
 
 pub type CodeIntelLocationsFunc =
-    Option<unsafe extern "C" fn(app: *mut AppData, tab: *mut EditorTab, locations: *mut GPtrArray, data: *mut c_void)>;
+    Option<unsafe fn(app: *mut AppData, tab: *mut EditorTab, locations: Option<&[LspLocation]>, data: *mut c_void)>;
 pub type CodeIntelTextFunc =
     Option<unsafe extern "C" fn(app: *mut AppData, tab: *mut EditorTab, markdown: *const c_char, data: *mut c_void)>;
 pub type CodeIntelSignatureFunc =
-    Option<unsafe extern "C" fn(app: *mut AppData, tab: *mut EditorTab, sig: *const c_void, data: *mut c_void)>;
+    Option<unsafe fn(app: *mut AppData, tab: *mut EditorTab, sig: Option<&LspSignature>, data: *mut c_void)>;
 pub type CodeIntelSymbolsFunc =
-    Option<unsafe extern "C" fn(app: *mut AppData, tab: *mut EditorTab, symbols: *mut GPtrArray, data: *mut c_void)>;
+    Option<unsafe fn(app: *mut AppData, tab: *mut EditorTab, symbols: Option<&[LspSymbol]>, data: *mut c_void)>;
 pub type CodeIntelCompletionFunc =
-    Option<unsafe extern "C" fn(app: *mut AppData, tab: *mut EditorTab, list: *const c_void, data: *mut c_void)>;
+    Option<unsafe fn(app: *mut AppData, tab: *mut EditorTab, list: Option<&LspCompletionList>, data: *mut c_void)>;
 pub type CodeIntelPrepareRenameFunc =
     Option<unsafe extern "C" fn(app: *mut AppData, tab: *mut EditorTab, ok: Gboolean, placeholder: *const c_char,
                                 start_line: c_int, start_col: c_int, end_line: c_int, end_col: c_int, data: *mut c_void)>;
 pub type CodeIntelWorkspaceEditFunc =
-    Option<unsafe extern "C" fn(app: *mut AppData, tab: *mut EditorTab, edit: *mut c_void, data: *mut c_void)>;
-pub type CodeIntelEditsFunc = Option<unsafe extern "C" fn(app: *mut AppData, tab: *mut EditorTab, answered: Gboolean,
-                                                          edits: *const GPtrArray, utf8: Gboolean, data: *mut c_void)>;
-pub type CodeIntelActionsFunc = Option<unsafe extern "C" fn(app: *mut AppData, tab: *mut EditorTab, actions: *mut GPtrArray,
-                                                            utf8: Gboolean, data: *mut c_void)>;
-pub type CodeIntelActionFunc = Option<unsafe extern "C" fn(app: *mut AppData, tab: *mut EditorTab, action: *const c_void,
-                                                           utf8: Gboolean, data: *mut c_void)>;
+    Option<unsafe fn(app: *mut AppData, tab: *mut EditorTab, edit: Option<&LspWorkspaceEdit>, data: *mut c_void)>;
+pub type CodeIntelEditsFunc = Option<unsafe fn(app: *mut AppData, tab: *mut EditorTab, answered: Gboolean,
+                                               edits: Option<&[LspTextEdit]>, utf8: Gboolean, data: *mut c_void)>;
+pub type CodeIntelActionsFunc = Option<unsafe fn(app: *mut AppData, tab: *mut EditorTab, actions: Option<&[LspCodeAction]>,
+                                                 utf8: Gboolean, data: *mut c_void)>;
+pub type CodeIntelActionFunc = Option<unsafe fn(app: *mut AppData, tab: *mut EditorTab, action: Option<&LspCodeAction>,
+                                                utf8: Gboolean, data: *mut c_void)>;
 pub type CodeIntelParamsFunc = Option<unsafe extern "C" fn(app: *mut AppData, tab: *mut EditorTab, path: *const c_char,
                                                            utf8: Gboolean, data: *mut c_void) -> *mut c_char>;
 pub type CodeIntelResultFunc = Option<unsafe extern "C" fn(app: *mut AppData, tab: *mut EditorTab, result: *const JsonValue,
@@ -503,17 +503,7 @@ unsafe fn to_byte(app: *mut AppData, path: *const c_char, line: c_int, column: c
 }
 
 unsafe fn utf8_positions(client: *mut LspClient) -> Gboolean {
-    let caps = lsp_client_get_capabilities(client);
-    (!caps.is_null() && (*caps).utf8_positions != 0) as Gboolean
-}
-
-unsafe fn items<'a, T, A>(a: *const A) -> &'a [*mut T] {
-    let a = a as *const gffi::GPtrArray;
-    if a.is_null() || (*a).len == 0 {
-        &[]
-    } else {
-        std::slice::from_raw_parts((*a).pdata as *const *mut T, (*a).len as usize)
-    }
+    lsp_client_get_capabilities(client).is_some_and(|c| c.utf8_positions) as Gboolean
 }
 
 unsafe extern "C" fn on_answer(client: *mut LspClient, msg: *const LspMessage, data: *mut c_void) {
@@ -524,117 +514,99 @@ unsafe extern "C" fn on_answer(client: *mut LspClient, msg: *const LspMessage, d
     }
     let utf8 = utf8_positions(client);
     let answered = !msg.is_null();
-    let result = if answered { (*msg).result().map_or(null(), |v| v as *const JsonValue) } else { null() };
+    let result = if answered { (*msg).result() } else { None };
     match r.func {
         Func::Locations(f) => {
-            let locs = if answered { lsp_parse_locations(result) } else { null_mut() };
-            for &loc in items::<LspLocation, _>(locs) {
-                (*loc).column = to_byte(app, (*loc).path, (*loc).line, (*loc).column, utf8);
+            let mut locs = answered.then(|| lsp_parse_locations(result));
+            for loc in locs.iter_mut().flatten() {
+                loc.column = to_byte(app, loc.path.as_ptr(), loc.line, loc.column, utf8);
             }
             if let Some(f) = f {
-                f(app, r.tab, locs.cast(), r.data);
-            }
-            if !locs.is_null() {
-                gffi::g_ptr_array_unref(locs.cast());
+                f(app, r.tab, locs.as_deref(), r.data);
             }
         }
         Func::Hover(f) => {
-            let text = if answered { lsp_parse_hover(result) } else { null_mut() };
+            let text = if answered { lsp_parse_hover(result) } else { None };
             if let Some(f) = f {
-                f(app, r.tab, text, r.data);
+                f(app, r.tab, text.as_ref().map_or(null(), |t| t.as_ptr()), r.data);
             }
-            gffi::g_free(text.cast());
         }
         Func::Signature(f) => {
-            let sig = if answered { lsp_parse_signature_help(result) } else { null_mut() };
+            let sig = if answered { lsp_parse_signature_help(result) } else { None };
             if let Some(f) = f {
-                f(app, r.tab, sig as *const c_void, r.data);
+                f(app, r.tab, sig.as_ref(), r.data);
             }
-            lsp_signature_free(sig);
         }
         Func::Symbols(f) => {
-            let syms = if answered { lsp_parse_symbols(result) } else { null_mut() };
+            let mut syms = answered.then(|| lsp_parse_symbols(result));
             let path = canonical((*r.tab).path);
-            for &s in items::<LspSymbol, _>(syms) {
-                let p = if (*s).path.is_null() { path } else { (*s).path };
-                (*s).column = to_byte(app, p, (*s).line, (*s).column, utf8);
+            for s in syms.iter_mut().flatten() {
+                let p = s.path.as_ref().map_or(path.cast_const(), |p| p.as_ptr());
+                s.column = to_byte(app, p, s.line, s.column, utf8);
             }
             gffi::g_free(path.cast());
             if let Some(f) = f {
-                f(app, r.tab, syms.cast(), r.data);
-            }
-            if !syms.is_null() {
-                gffi::g_ptr_array_unref(syms.cast());
+                f(app, r.tab, syms.as_deref(), r.data);
             }
         }
         Func::Completion(f) => {
-            let cl: *mut LspCompletionList = if answered { lsp_parse_completions(result) } else { null_mut() };
+            let mut cl = answered.then(|| lsp_parse_completions(result));
             let path = canonical((*r.tab).path);
-            if !cl.is_null() {
-                for &it in items::<LspCompletionItem, _>((*cl).items) {
-                    if (*it).has_edit == 0 {
-                        continue;
-                    }
-                    (*it).edit_start_col = to_byte(app, path, (*it).edit_start_line, (*it).edit_start_col, utf8);
-                    (*it).edit_end_col = to_byte(app, path, (*it).edit_end_line, (*it).edit_end_col, utf8);
+            for it in cl.iter_mut().flat_map(|cl| cl.items.iter_mut()) {
+                if !it.has_edit {
+                    continue;
                 }
+                it.edit_start_col = to_byte(app, path, it.edit_start_line, it.edit_start_col, utf8);
+                it.edit_end_col = to_byte(app, path, it.edit_end_line, it.edit_end_col, utf8);
             }
             gffi::g_free(path.cast());
             if let Some(f) = f {
-                f(app, r.tab, cl as *const c_void, r.data);
+                f(app, r.tab, cl.as_ref(), r.data);
             }
-            lsp_completion_list_free(cl);
         }
         Func::PrepareRename(f) => {
-            let (mut sl, mut sc, mut el, mut ec) = (-1, -1, -1, -1);
-            let mut placeholder: *mut c_char = null_mut();
-            let ok = answered && lsp_parse_prepare_rename(result, &mut sl, &mut sc, &mut el, &mut ec, &mut placeholder) != 0;
+            let p = answered.then(|| lsp_parse_prepare_rename(result)).unwrap_or_default();
+            let ok = answered && p.ok;
+            let (sl, mut sc, el, mut ec) =
+                if answered { (p.start_line, p.start_col, p.end_line, p.end_col) } else { (-1, -1, -1, -1) };
             if ok && sl >= 0 {
                 let path = canonical((*r.tab).path);
                 sc = to_byte(app, path, sl, sc, utf8);
                 ec = to_byte(app, path, el, ec, utf8);
                 gffi::g_free(path.cast());
             }
+            let placeholder = p.placeholder.as_ref().map_or(null(), |t| t.as_ptr());
             if let Some(f) = f {
                 f(app, r.tab, ok as Gboolean, placeholder, sl, sc, el, ec, r.data);
             }
-            gffi::g_free(placeholder.cast());
         }
         Func::Rename(f) => {
-            let edit = if answered { lsp_parse_workspace_edit(result) } else { null_mut() };
+            let edit = if answered { lsp_parse_workspace_edit(result) } else { None };
             if let Some(f) = f {
-                f(app, r.tab, edit.cast(), r.data);
+                f(app, r.tab, edit.as_ref(), r.data);
             }
-            lsp_workspace_edit_free(edit);
         }
         Func::TextEdits(f) => {
-            let edits = if answered { lsp_parse_text_edits(result) } else { null_mut() };
+            let edits = if answered { lsp_parse_text_edits(result) } else { None };
             if let Some(f) = f {
-                f(app, r.tab, answered as Gboolean, edits.cast(), utf8, r.data);
-            }
-            if !edits.is_null() {
-                gffi::g_ptr_array_unref(edits.cast());
+                f(app, r.tab, answered as Gboolean, edits.as_deref(), utf8, r.data);
             }
         }
         Func::CodeActions(f) => {
-            let actions = if answered { lsp_parse_code_actions(result) } else { null_mut() };
+            let actions = if answered { lsp_parse_code_actions(result) } else { None };
             if let Some(f) = f {
-                f(app, r.tab, actions.cast(), utf8, r.data);
-            }
-            if !actions.is_null() {
-                gffi::g_ptr_array_unref(actions.cast());
+                f(app, r.tab, actions.as_deref(), utf8, r.data);
             }
         }
         Func::CodeAction(f) => {
-            let action = if answered { lsp_parse_code_action(result) } else { null_mut() };
+            let action = if answered { lsp_parse_code_action(result) } else { None };
             if let Some(f) = f {
-                f(app, r.tab, action as *const c_void, utf8, r.data);
+                f(app, r.tab, action.as_ref(), utf8, r.data);
             }
-            lsp_code_action_free(action);
         }
         Func::Result(f) => {
             if let Some(f) = f {
-                f(app, r.tab, result, utf8, r.data);
+                f(app, r.tab, result.map_or(null(), |v| v as *const JsonValue), utf8, r.data);
             }
         }
         Func::None => {}
@@ -665,12 +637,8 @@ unsafe fn has_capability(s: *mut Server, cap: Capability) -> bool {
     if lsp_client_get_state((*s).client) == CLIENT_STARTING {
         return true;
     }
-    let c: *const LspCapabilities = lsp_client_get_capabilities((*s).client);
-    if c.is_null() {
-        return false;
-    }
-    let c = &*c;
-    let v = match cap {
+    let Some(c) = lsp_client_get_capabilities((*s).client) else { return false };
+    match cap {
         Capability::Definition => c.definition,
         Capability::Declaration => c.declaration,
         Capability::References => c.references,
@@ -686,8 +654,7 @@ unsafe fn has_capability(s: *mut Server, cap: Capability) -> bool {
         Capability::CodeAction => c.code_action,
         Capability::CodeActionResolve => c.code_action_resolve,
         Capability::ExecuteCommand => c.execute_command,
-    };
-    v != 0
+    }
 }
 
 /// The server of tab, started or not as when asks (NULL when none can take
@@ -757,7 +724,7 @@ unsafe fn position_request(app: *mut AppData, tab: *mut EditorTab, when: c_int, 
 
 /// # Safety
 /// `app` NULL or the application; `tab` NULL or an open tab.
-pub unsafe extern "C" fn code_intel_definition(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int,
+pub unsafe fn code_intel_definition(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int,
                                                declaration: Gboolean, func: CodeIntelLocationsFunc, data: *mut c_void)
                                                -> Gboolean {
     let (cap, method) = if declaration != 0 {
@@ -770,7 +737,7 @@ pub unsafe extern "C" fn code_intel_definition(app: *mut AppData, tab: *mut Edit
 
 /// # Safety
 /// As code_intel_definition().
-pub unsafe extern "C" fn code_intel_references(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int,
+pub unsafe fn code_intel_references(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int,
                                                func: CodeIntelLocationsFunc, data: *mut c_void) -> Gboolean {
     position_request(app, tab, CODE_INTEL_START, Capability::References, c"textDocument/references", line, index, 1,
                      Func::Locations(func), data)
@@ -786,7 +753,7 @@ pub unsafe extern "C" fn code_intel_hover(app: *mut AppData, tab: *mut EditorTab
 
 /// # Safety
 /// As code_intel_definition().
-pub unsafe extern "C" fn code_intel_signature(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int,
+pub unsafe fn code_intel_signature(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int,
                                               func: CodeIntelSignatureFunc, data: *mut c_void) -> Gboolean {
     position_request(app, tab, CODE_INTEL_START, Capability::Signature, c"textDocument/signatureHelp", line, index, -1,
                      Func::Signature(func), data)
@@ -794,7 +761,7 @@ pub unsafe extern "C" fn code_intel_signature(app: *mut AppData, tab: *mut Edito
 
 /// # Safety
 /// As code_intel_definition().
-pub unsafe extern "C" fn code_intel_document_symbols(app: *mut AppData, tab: *mut EditorTab, func: CodeIntelSymbolsFunc,
+pub unsafe fn code_intel_document_symbols(app: *mut AppData, tab: *mut EditorTab, func: CodeIntelSymbolsFunc,
                                                      data: *mut c_void) -> Gboolean {
     let s = server_with(app, tab, CODE_INTEL_START, Capability::Symbols);
     if s.is_null() {
@@ -808,7 +775,7 @@ pub unsafe extern "C" fn code_intel_document_symbols(app: *mut AppData, tab: *mu
 
 /// # Safety
 /// As code_intel_definition(); `query` NULL or a C string.
-pub unsafe extern "C" fn code_intel_workspace_symbols(app: *mut AppData, tab: *mut EditorTab, query: *const c_char,
+pub unsafe fn code_intel_workspace_symbols(app: *mut AppData, tab: *mut EditorTab, query: *const c_char,
                                                       func: CodeIntelSymbolsFunc, data: *mut c_void) -> i64 {
     let s = server_with(app, tab, CODE_INTEL_START, Capability::WorkspaceSymbols);
     if s.is_null() {
@@ -820,7 +787,7 @@ pub unsafe extern "C" fn code_intel_workspace_symbols(app: *mut AppData, tab: *m
 
 /// # Safety
 /// As code_intel_definition(); `trigger_char` NULL or a C string.
-pub unsafe extern "C" fn code_intel_completion(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int,
+pub unsafe fn code_intel_completion(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int,
                                                trigger_char: *const c_char, func: CodeIntelCompletionFunc, data: *mut c_void)
                                                -> i64 {
     let s = server_with(app, tab, CODE_INTEL_RUNNING, Capability::Completion);
@@ -872,7 +839,7 @@ pub unsafe extern "C" fn code_intel_prepare_rename(app: *mut AppData, tab: *mut 
 
 /// # Safety
 /// As code_intel_definition(); `new_name` NULL or a C string.
-pub unsafe extern "C" fn code_intel_rename(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int,
+pub unsafe fn code_intel_rename(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int,
                                            new_name: *const c_char, func: CodeIntelWorkspaceEditFunc, data: *mut c_void)
                                            -> Gboolean {
     let s = if new_name.is_null() { null_mut() } else { server_with(app, tab, CODE_INTEL_RUNNING, Capability::Rename) };
@@ -899,7 +866,9 @@ pub unsafe extern "C" fn code_intel_provides(app: *mut AppData, tab: *mut Editor
     if lsp_client_get_state((*s).client) == CLIENT_STARTING {
         return TRUE; // unknown yet: try
     }
-    (provider.is_null() || lsp_capabilities_provides(lsp_client_get_capabilities((*s).client), provider) != 0) as Gboolean
+    (provider.is_null()
+     || lsp_client_get_capabilities((*s).client).is_some_and(|c| c.provides(CStr::from_ptr(provider).to_bytes())))
+        as Gboolean
 }
 
 /// # Safety
@@ -964,7 +933,7 @@ pub unsafe extern "C" fn code_intel_supports(app: *mut AppData, tab: *mut Editor
 
 /// # Safety
 /// As code_intel_definition().
-pub unsafe extern "C" fn code_intel_format(app: *mut AppData, tab: *mut EditorTab, start_line: c_int, start_index: c_int,
+pub unsafe fn code_intel_format(app: *mut AppData, tab: *mut EditorTab, start_line: c_int, start_index: c_int,
                                            end_line: c_int, end_index: c_int, tab_size: c_int, insert_spaces: Gboolean,
                                            func: CodeIntelEditsFunc, data: *mut c_void) -> Gboolean {
     let range = start_line >= 0;
@@ -976,22 +945,19 @@ pub unsafe extern "C" fn code_intel_format(app: *mut AppData, tab: *mut EditorTa
     let params = if range {
         let sc = server_column(app, s, path, start_line, start_index);
         let ec = server_column(app, s, path, end_line, end_index);
-        lsp_params_range_formatting(path, start_line, sc, end_line, ec, tab_size, insert_spaces)
+        strdup(&lsp_params_range_formatting(cstr(path).unwrap_or_default(), start_line, sc, end_line, ec, tab_size,
+                                            insert_spaces != 0))
     } else {
-        lsp_params_formatting(path, tab_size, insert_spaces)
+        strdup(&lsp_params_formatting(cstr(path).unwrap_or_default(), tab_size, insert_spaces != 0))
     };
     gffi::g_free(path.cast());
     let method = if range { c"textDocument/rangeFormatting" } else { c"textDocument/formatting" };
     (send_to(app, tab, s, method, params, Func::TextEdits(func), data, None) > 0) as Gboolean
 }
 
-unsafe extern "C" fn diagnostic_free(p: *mut c_void) {
-    lsp_diagnostic_free(p.cast());
-}
-
 /// # Safety
 /// As code_intel_definition().
-pub unsafe extern "C" fn code_intel_code_actions(app: *mut AppData, tab: *mut EditorTab, start_line: c_int,
+pub unsafe fn code_intel_code_actions(app: *mut AppData, tab: *mut EditorTab, start_line: c_int,
                                                  start_index: c_int, end_line: c_int, end_index: c_int,
                                                  func: CodeIntelActionsFunc, data: *mut c_void) -> Gboolean {
     let s = server_with(app, tab, CODE_INTEL_READY, Capability::CodeAction);
@@ -1000,52 +966,38 @@ pub unsafe extern "C" fn code_intel_code_actions(app: *mut AppData, tab: *mut Ed
     }
     let path = canonical((*tab).path);
     // The diagnostics the range touches, in the server's columns
-    let diags = gffi::g_ptr_array_new_with_free_func(Some(diagnostic_free));
+    let mut diags = Vec::new();
     let known = code_diag_file(app, path);
-    for &d in items::<LspDiagnostic, _>(known) {
-        let d = &*d;
+    for d in known {
         let before = d.end_line < start_line || (d.end_line == start_line && d.end_column < start_index);
         let after = d.line > end_line || (d.line == end_line && d.column > end_index);
         if before || after {
             continue;
         }
-        let c = gffi::g_malloc0(std::mem::size_of::<LspDiagnostic>()) as *mut LspDiagnostic;
-        c.write(LspDiagnostic {
+        diags.push(LspDiagnostic {
             line: d.line,
             column: server_column(app, s, path, d.line, d.column),
             end_line: d.end_line,
             end_column: server_column(app, s, path, d.end_line, d.end_column),
             severity: d.severity,
-            message: gffi::g_strdup(d.message),
-            source: gffi::g_strdup(d.source),
+            message: d.message.clone(),
+            source: d.source.clone(),
         });
-        gffi::g_ptr_array_add(diags, c.cast());
-    }
-    if !known.is_null() {
-        gffi::g_ptr_array_unref(known.cast());
     }
     let sc = server_column(app, s, path, start_line, start_index);
     let ec = server_column(app, s, path, end_line, end_index);
-    let params = lsp_params_code_action(path, start_line, sc, end_line, ec, diags.cast());
-    gffi::g_ptr_array_unref(diags.cast());
+    let params = strdup(&lsp_params_code_action(cstr(path).unwrap_or_default(), start_line, sc, end_line, ec, &diags));
     gffi::g_free(path.cast());
     (send_to(app, tab, s, c"textDocument/codeAction", params, Func::CodeActions(func), data, None) > 0) as Gboolean
 }
 
 /// # Safety
-/// As code_intel_definition(); `action` NULL or an action.
-pub unsafe extern "C" fn code_intel_resolve_action(app: *mut AppData, tab: *mut EditorTab, action: *const c_void,
-                                                   func: CodeIntelActionFunc, data: *mut c_void) -> Gboolean {
-    let action = action as *const LspCodeAction;
-    let s = if !action.is_null() && !(*action).json.is_null() {
-        server_with(app, tab, CODE_INTEL_READY, Capability::CodeActionResolve)
-    } else {
-        null_mut()
-    };
-    if s.is_null() {
-        return FALSE;
-    }
-    let params = gffi::g_strdup((*action).json);
+/// As code_intel_definition().
+pub unsafe fn code_intel_resolve_action(app: *mut AppData, tab: *mut EditorTab, action: Option<&LspCodeAction>,
+                                        func: CodeIntelActionFunc, data: *mut c_void) -> Gboolean {
+    let s = if action.is_some() { server_with(app, tab, CODE_INTEL_READY, Capability::CodeActionResolve) } else { null_mut() };
+    let Some(action) = action.filter(|_| !s.is_null()) else { return FALSE };
+    let params = gffi::g_strdup(action.json.as_ptr());
     (send_to(app, tab, s, c"codeAction/resolve", params, Func::CodeAction(func), data, None) > 0) as Gboolean
 }
 
@@ -1057,7 +1009,7 @@ pub unsafe extern "C" fn code_intel_execute_command(app: *mut AppData, tab: *mut
     if s.is_null() {
         return FALSE;
     }
-    let params = lsp_params_execute_command(command, arguments);
+    let params = strdup(&lsp_params_execute_command(cstr(command).unwrap_or_default(), cstr(arguments)));
     (send_to(app, tab, s, c"workspace/executeCommand", params, Func::None, null_mut(), None) > 0) as Gboolean
 }
 
@@ -1067,20 +1019,16 @@ unsafe extern "C" fn on_server_request(client: *mut LspClient, msg: *const LspMe
     if (*msg).method.as_deref() != Some(b"workspace/applyEdit") {
         return null_mut();
     }
-    let edit = lsp_parse_apply_edit((*msg).params().map_or(null(), |v| v as *const JsonValue));
-    if edit.is_null() {
-        return strdup(b"{\"applied\":false}");
-    }
-    code_edits_apply(app, edit.cast(), utf8_positions(client), None, null_mut());
-    lsp_workspace_edit_free(edit.cast());
+    let Some(edit) = lsp_parse_apply_edit((*msg).params()) else { return strdup(b"{\"applied\":false}") };
+    code_edits_apply(app, &edit, utf8_positions(client), None, null_mut());
     strdup(b"{\"applied\":true}")
 }
 
 /// The capabilities of tab's server when it runs
-unsafe fn caps_of(app: *mut AppData, tab: *mut EditorTab) -> *const LspCapabilities {
+unsafe fn caps_of<'a>(app: *mut AppData, tab: *mut EditorTab) -> Option<&'a LspCapabilities> {
     let s = if app.is_null() { null_mut() } else { server_for(app, tab, false) };
     if s.is_null() {
-        null()
+        None
     } else {
         lsp_client_get_capabilities((*s).client)
     }
@@ -1089,21 +1037,19 @@ unsafe fn caps_of(app: *mut AppData, tab: *mut EditorTab) -> *const LspCapabilit
 /// # Safety
 /// As code_intel_definition().
 pub unsafe extern "C" fn code_intel_signature_triggers(app: *mut AppData, tab: *mut EditorTab) -> *const c_char {
-    let c = caps_of(app, tab);
-    if !c.is_null() && !(*c).signature_triggers.is_null() && *(*c).signature_triggers != 0 {
-        return (*c).signature_triggers;
+    match caps_of(app, tab) {
+        Some(c) if !c.signature_triggers.is_empty() => c.signature_triggers.as_ptr(),
+        _ => c"(,".as_ptr(),
     }
-    c"(,".as_ptr()
 }
 
 /// # Safety
 /// As code_intel_definition().
 pub unsafe extern "C" fn code_intel_completion_triggers(app: *mut AppData, tab: *mut EditorTab) -> *const c_char {
-    let c = caps_of(app, tab);
-    if !c.is_null() && !(*c).completion_triggers.is_null() && *(*c).completion_triggers != 0 {
-        return (*c).completion_triggers;
+    match caps_of(app, tab) {
+        Some(c) if !c.completion_triggers.is_empty() => c.completion_triggers.as_ptr(),
+        _ => null(),
     }
-    null()
 }
 
 /// # Safety
@@ -1215,26 +1161,19 @@ unsafe extern "C" fn on_server_notify(client: *mut LspClient, msg: *const LspMes
     if (*msg).method.as_deref() != Some(b"textDocument/publishDiagnostics") {
         return;
     }
-    let mut path: *mut c_char = null_mut();
-    let diags = lsp_parse_diagnostics((*msg).params().map_or(null(), |v| v as *const JsonValue), &mut path);
-    if diags.is_null() {
-        gffi::g_free(path.cast());
-        return;
-    }
-    let canon = canonical(path);
-    gffi::g_free(path.cast());
+    let Some((path, mut diags)) = lsp_parse_diagnostics((*msg).params()) else { return };
+    let canon = canonical(path.as_ptr());
     if editor_find_tab(app, canon).is_null() {
-        gffi::g_ptr_array_unref(diags.cast());
         code_diag_forget(app, canon);
         gffi::g_free(canon.cast());
         return;
     }
     let utf8 = utf8_positions(client);
-    for &d in items::<LspDiagnostic, _>(diags) {
-        (*d).column = to_byte(app, canon, (*d).line, (*d).column, utf8);
-        (*d).end_column = to_byte(app, canon, (*d).end_line, (*d).end_column, utf8);
+    for d in &mut diags {
+        d.column = to_byte(app, canon, d.line, d.column, utf8);
+        d.end_column = to_byte(app, canon, d.end_line, d.end_column, utf8);
     }
-    code_diag_store(app, canon, null_mut(), diags.cast());
+    code_diag_store(app, canon, null_mut(), diags);
     gffi::g_free(canon.cast());
 }
 
@@ -1255,16 +1194,13 @@ struct LintJob {
     text: *mut c_char,
     len: usize,
     serial: c_uint,
-    diags: *mut GPtrArray,
+    diags: Vec<LspDiagnostic>,
 }
 
 unsafe extern "C" fn lint_job_free(data: *mut c_void) {
     let j = Box::from_raw(data as *mut LintJob);
     gffi::g_free(j.canon_path.cast());
     gffi::g_free(j.text.cast());
-    if !j.diags.is_null() {
-        gffi::g_ptr_array_unref(j.diags);
-    }
 }
 
 /// The first open tab on buffer
@@ -1287,7 +1223,7 @@ unsafe extern "C" fn lint_worker(task: *mut gio::GTask, _src: *mut gobject::GObj
         gio::g_task_return_boolean(task, FALSE);
         return;
     }
-    (*j).diags = code_lint_check((*j).canon_path, (*j).text, (*j).len).cast();
+    (*j).diags = code_lint_check((*j).canon_path, (*j).text, (*j).len);
     gio::g_task_return_boolean(task, (gio::g_cancellable_is_cancelled(canc) == 0) as Gboolean);
 }
 
@@ -1313,9 +1249,8 @@ unsafe extern "C" fn on_lint_done(_src: *mut gobject::GObject, res: *mut gio::GA
     if !server_for((*j).app, tab, false).is_null() {
         return;
     }
-    let diags = (*j).diags;
-    (*j).diags = null_mut();
-    code_diag_store((*j).app, (*j).canon_path, (*j).buffer, diags.cast());
+    let diags = std::mem::take(&mut (*j).diags);
+    code_diag_store((*j).app, (*j).canon_path, (*j).buffer, diags);
 }
 
 unsafe fn start_builtin_lint(ss: *mut SyncState, tab: *mut EditorTab) {
@@ -1337,7 +1272,7 @@ unsafe fn start_builtin_lint(ss: *mut SyncState, tab: *mut EditorTab) {
         text,
         len: CStr::from_ptr(text).to_bytes().len(),
         serial: (*ss).lint_serial,
-        diags: null_mut(),
+        diags: Vec::new(),
     });
     let task = gio::g_task_new(null_mut(), (*ss).lint_canc, Some(on_lint_done), null_mut());
     gio::g_task_set_task_data(task, Box::into_raw(j).cast(), Some(lint_job_free));

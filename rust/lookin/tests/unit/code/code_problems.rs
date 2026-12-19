@@ -16,7 +16,7 @@ use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use lookin::code::code_diag::{code_diag_forget, code_diag_shutdown, code_diag_store};
 use lookin::code::code_problems::*;
-use lookin::code::lsp_protocol::{lsp_diagnostic_free, LspDiagnostic};
+use lookin::code::lsp_protocol::LspDiagnostic;
 use lookin::core::app_types::{AppData, EditorTab};
 use lookin::editor::editor_notebooks::{editor_move_page_to, editor_page_is_movable, editor_page_layout_key};
 use lookin::git::git_tab::{git_tab_init, git_tab_page};
@@ -47,39 +47,15 @@ unsafe extern "C" fn on_message(_tab: *mut EditorTab, message: *const c_char) {
     LOG.with_borrow_mut(|l| l.push_str(&format!("message {m};")));
 }
 
-fn diag(line: i32, col: i32, sev: c_int, message: &str, source: Option<&str>) -> *mut LspDiagnostic {
-    // SAFETY: a zeroed LspDiagnostic filled with g_malloc'd strings
-    unsafe {
-        let d = glib::ffi::g_malloc0(std::mem::size_of::<LspDiagnostic>()) as *mut LspDiagnostic;
-        (*d).line = line;
-        (*d).end_line = line;
-        (*d).column = col;
-        (*d).end_column = col + 1;
-        (*d).severity = sev;
-        (*d).message = gstr(message);
-        (*d).source = source.map_or(null_mut(), gstr);
-        d
-    }
+fn diag(line: i32, col: i32, sev: c_int, message: &str, source: Option<&str>) -> LspDiagnostic {
+    LspDiagnostic { line, end_line: line, column: col, end_column: col + 1, severity: sev, message: cstr(message),
+                    source: source.map(cstr) }
 }
 
-/// A new array of diagnostics, freed with it
-fn diags(items: Vec<*mut LspDiagnostic>) -> *mut glib::ffi::GPtrArray {
-    // SAFETY: lsp_diagnostic_free takes the element pointer
-    unsafe {
-        let free: unsafe extern "C" fn(glib::ffi::gpointer) =
-            std::mem::transmute(lsp_diagnostic_free as unsafe extern "C" fn(*mut LspDiagnostic));
-        let a = glib::ffi::g_ptr_array_new_with_free_func(Some(free));
-        for d in items {
-            glib::ffi::g_ptr_array_add(a, d.cast());
-        }
-        a
-    }
-}
-
-fn store(app: *mut AppData, path: &str, items: Vec<*mut LspDiagnostic>) {
+fn store(app: *mut AppData, path: &str, items: Vec<LspDiagnostic>) {
     let p = cstr(path);
-    // SAFETY: an app; the array handed over
-    unsafe { code_diag_store(app, p.as_ptr(), null_mut(), diags(items).cast()) };
+    // SAFETY: an app, a C string
+    unsafe { code_diag_store(app, p.as_ptr(), null_mut(), items) };
 }
 
 fn forget(app: *mut AppData, path: &str) {

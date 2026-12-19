@@ -1,6 +1,7 @@
 //! Language Server Protocol messages (code/lsp_protocol.rs): framing,
 //! JSON writing, parameters, incoming messages and positions; the results
 //! are parsed in lsp_protocol_parse.rs.
+#![forbid(unsafe_code)]
 
 use crate::formats::json_view::{self as jv, JsonValue};
 use crate::glib::{self, c_i64_of, path_bytes, path_from_bytes};

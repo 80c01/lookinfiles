@@ -4,7 +4,7 @@
 
 use crate::formats::json_view::JsonValue;
 use crate::code::lsp_protocol::{
-    lsp_capabilities_free, lsp_frame_bytes, lsp_language_id, lsp_map_paths, lsp_message_parse, lsp_notification,
+    lsp_frame_bytes, lsp_language_id, lsp_map_paths, lsp_message_parse, lsp_notification,
     lsp_params_cancel, lsp_params_did_change, lsp_params_did_close, lsp_params_did_open, lsp_params_initialize,
     lsp_parse_capabilities, lsp_reply, lsp_request, LspCapabilities, LspMessage, LspReader,
 };
@@ -110,7 +110,7 @@ pub struct LspClient {
     cancellable: *mut c_void,
     reader: LspReader,
     state: c_int,
-    caps: *mut LspCapabilities,
+    caps: Option<LspCapabilities>,
     root: *mut c_char,
     program: *mut c_char,
     on_state: Option<LspStateFunc>,
@@ -272,7 +272,7 @@ unsafe extern "C" fn on_initialized(c: *mut LspClient, msg: *const LspMessage, _
         fail(c);
         return;
     }
-    (*c).caps = lsp_parse_capabilities((*msg).result().map_or(null(), |r| r as *const JsonValue));
+    (*c).caps = Some(lsp_parse_capabilities((*msg).result()));
     send_now(c, lsp_notification("initialized", Some(b"{}")));
     // Push an empty configuration so servers that wait for it (e.g. pyright)
     // finish workspace initialization and publish diagnostics
@@ -427,7 +427,7 @@ pub unsafe extern "C" fn lsp_client_new_mapped(
         cancellable: g_cancellable_new(),
         reader: LspReader::new(),
         state: STARTING,
-        caps: null_mut(),
+        caps: None,
         root: cstr(root).map_or(null_mut(), strdup),
         program: g_path_get_basename(*argv),
         on_state,
@@ -511,7 +511,6 @@ pub unsafe extern "C" fn lsp_client_free(client: *mut LspClient) {
     g_subprocess_wait_async(c.proc_, null_mut(), on_exited, null_mut()); // the wait owns proc_
     glib::g_hash_table_destroy(c.pending);
     glib::g_hash_table_destroy(c.documents);
-    lsp_capabilities_free(c.caps);
     g_object_unref(c.cancellable);
     for p in [c.root, c.program, c.map_local, c.map_remote] {
         glib::g_free(p.cast());
@@ -548,11 +547,11 @@ pub unsafe extern "C" fn lsp_client_get_state(client: *mut LspClient) -> c_int {
 
 /// # Safety
 /// `client` is NULL or a live client.
-pub unsafe extern "C" fn lsp_client_get_capabilities(client: *mut LspClient) -> *const LspCapabilities {
+pub unsafe fn lsp_client_get_capabilities<'a>(client: *mut LspClient) -> Option<&'a LspCapabilities> {
     if !client.is_null() && (*client).state == READY {
-        (*client).caps
+        (*client).caps.as_ref()
     } else {
-        null()
+        None
     }
 }
 
@@ -572,11 +571,10 @@ pub unsafe extern "C" fn lsp_client_get_name(client: *mut LspClient) -> *const c
     if client.is_null() {
         return null();
     }
-    let caps = (*client).caps;
-    if !caps.is_null() && !(*caps).server_name.is_null() {
-        return (*caps).server_name;
+    match (*client).caps.as_ref().and_then(|c| c.server_name.as_ref()) {
+        Some(name) => name.as_ptr(),
+        None => (*client).program,
     }
-    (*client).program
 }
 
 /// # Safety

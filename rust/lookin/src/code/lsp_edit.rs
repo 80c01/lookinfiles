@@ -1,32 +1,14 @@
 //! Text edits of LSP and the identifiers of a buffer (code/lsp_edit.rs)
+#![forbid(unsafe_code)]
 
-use crate::glib::{self, cstr, strdup, Gboolean, GPtrArray};
+use crate::glib;
 use std::collections::HashSet;
-use std::ffi::{c_char, c_int, c_uint, c_void};
-use std::ptr::null_mut;
+use std::ffi::{c_int, c_uint};
 use crate::code::code_symbol::code_is_word_char;
-use crate::code::lsp_protocol::lsp_column_to_byte;
-
-// GIOErrorEnum
-use gtk4::gio::ffi::G_IO_ERROR_INVALID_ARGUMENT as IO_ERROR_INVALID_ARGUMENT;
-
-/// LspTextEdit (lsp_protocol.rs)
-#[repr(C)]
-struct LspTextEdit {
-    start_line: c_int,
-    start_col: c_int,
-    end_line: c_int,
-    end_col: c_int,
-    new_text: *mut c_char,
-}
-
-extern "C" {
-    fn g_io_error_quark() -> u32;
-    fn g_set_error_literal(error: *mut *mut c_void, domain: u32, code: c_int, message: *const c_char);
-}
+use crate::code::lsp_protocol::{lsp_column_to_byte, LspTextEdit};
 
 /// The byte offset of an LSP position
-unsafe fn resolve_pos(text: &[u8], starts: &[usize], line: c_int, col: c_int, utf8: Gboolean) -> usize {
+fn resolve_pos(text: &[u8], starts: &[usize], line: c_int, col: c_int, utf8: bool) -> usize {
     if line < 0 {
         return 0;
     }
@@ -43,39 +25,30 @@ unsafe fn resolve_pos(text: &[u8], starts: &[usize], line: c_int, col: c_int, ut
     if le > ls && text[le - 1] == b'\r' {
         le -= 1;
     }
-    let byte_col = lsp_column_to_byte(&text[ls..le], col, utf8 != 0);
+    let byte_col = lsp_column_to_byte(&text[ls..le], col, utf8);
     ls + byte_col.max(0) as usize
 }
 
-unsafe fn fail(error: *mut *mut c_void, msg: &std::ffi::CStr) -> *mut c_char {
-    g_set_error_literal(error, g_io_error_quark(), IO_ERROR_INVALID_ARGUMENT, msg.as_ptr());
-    null_mut()
-}
-
-/// # Safety
-/// `text` is NULL or a C string; `edits` NULL or an array of LspTextEdit*
-/// (NULL items skipped); `error` NULL or a GError location.
-pub unsafe extern "C" fn lsp_edit_apply(text: *const c_char, edits: *mut GPtrArray, utf8_positions: Gboolean, error: *mut *mut c_void) -> *mut c_char {
-    let t = cstr(text).unwrap_or_default();
-    let edits = glib::ptr_array_items::<LspTextEdit>(edits);
+/// text (up to a NUL) with edits applied, or why they cannot be
+pub fn lsp_edit_apply(text: &[u8], edits: &[LspTextEdit], utf8_positions: bool) -> Result<Vec<u8>, &'static str> {
+    let t = glib::until_nul(text);
     if edits.is_empty() {
-        return strdup(t);
+        return Ok(t.to_vec());
     }
     let starts: Vec<usize> = std::iter::once(0).chain(t.iter().enumerate().filter(|&(_, &c)| c == b'\n').map(|(i, _)| i + 1)).collect();
     // (start, end, order, new text)
     let mut resolved: Vec<(usize, usize, usize, &[u8])> = Vec::with_capacity(edits.len());
-    for (i, &te) in edits.iter().enumerate() {
-        let Some(te) = te.as_ref() else { continue };
+    for (i, te) in edits.iter().enumerate() {
         let s = resolve_pos(t, &starts, te.start_line, te.start_col, utf8_positions);
         let e = resolve_pos(t, &starts, te.end_line, te.end_col, utf8_positions);
         if e < s {
-            return fail(error, c"Invalid edit range (end before start)");
+            return Err("Invalid edit range (end before start)");
         }
-        resolved.push((s, e, i, cstr(te.new_text).unwrap_or_default()));
+        resolved.push((s, e, i, te.new_text.as_bytes()));
     }
     resolved.sort_by_key(|&(s, e, o, _)| (s, e, o));
     if resolved.windows(2).any(|w| w[1].0 < w[0].1) {
-        return fail(error, c"Overlapping text edits");
+        return Err("Overlapping text edits");
     }
     let mut out = Vec::with_capacity(t.len());
     let mut cursor = 0;
@@ -89,18 +62,20 @@ pub unsafe extern "C" fn lsp_edit_apply(text: *const c_char, edits: *mut GPtrArr
     if cursor < t.len() {
         out.extend_from_slice(&t[cursor..]);
     }
-    strdup(&out)
+    Ok(out)
 }
 
-/// # Safety
-/// `text` is NULL or len bytes; `prefix` NULL or a C string.
-pub unsafe extern "C" fn lsp_edit_buffer_identifiers(text: *const c_char, len: usize, lang: c_int, prefix: *const c_char, limit: c_uint) -> *mut GPtrArray {
-    let out = glib::g_ptr_array_new_with_free_func(Some(glib::g_free));
-    if text.is_null() || len == 0 || limit == 0 {
+/// The identifiers of text matching prefix (up to a NUL): those starting
+/// with it, then those starting with it in any case, then those holding it;
+/// at most limit
+pub fn lsp_edit_buffer_identifiers(text: &[u8], lang: c_int, prefix: &[u8], limit: c_uint) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    let len = text.len();
+    if len == 0 || limit == 0 {
         return out;
     }
-    let t = std::slice::from_raw_parts(text as *const u8, len);
-    let prefix = cstr(prefix).unwrap_or_default();
+    let t = text;
+    let prefix = glib::until_nul(prefix);
     let pfx_low = prefix.to_ascii_lowercase();
     let word_char = |b: u8| code_is_word_char(lang, b as u32);
     let mut seen: HashSet<&[u8]> = HashSet::new();
@@ -145,7 +120,7 @@ pub unsafe extern "C" fn lsp_edit_buffer_identifiers(text: *const c_char, len: u
     }
     hits.sort();
     for &(_, w) in hits.iter().take(limit as usize) {
-        glib::g_ptr_array_add(out, strdup(w).cast());
+        out.push(w.to_vec());
     }
     out
 }

@@ -11,15 +11,14 @@ use crate::support::app::{app_new, gstr};
 use crate::support::display::no_display;
 use crate::support::text::{iter, set_text};
 use crate::support::widget_tree::unref;
-use crate::support::{borrowed, cstr, owned, Suite};
+use crate::support::{cstr, owned, Suite};
 use glib::ffi as gf;
 use gtk4::ffi as g;
 use gtk4::ffi::GtkTextBuffer;
 use lookin::code::code_diag::*;
-use lookin::code::lsp_protocol::{lsp_diagnostic_free, LspDiagnostic};
+use lookin::code::lsp_protocol::LspDiagnostic;
 use lookin::core::app_events::*;
 use lookin::core::app_types::{AppData, EditorTab};
-use lookin::glib::ptr_array_items;
 use std::cell::RefCell;
 use std::ffi::{c_int, c_uint};
 use std::ptr::null_mut;
@@ -52,23 +51,12 @@ unsafe extern "C" fn on_diags(_app: *mut AppData) {
     LOG.with_borrow_mut(|l| l.push_str("diags;"));
 }
 
-fn opt(s: Option<&str>) -> *mut std::ffi::c_char {
-    s.map_or(null_mut(), gstr)
+fn opt(s: Option<&str>) -> Option<std::ffi::CString> {
+    s.map(cstr)
 }
 
-fn diag(line: i32, col: i32, end_line: i32, end_col: i32, sev: c_int, message: &str, source: Option<&str>) -> *mut LspDiagnostic {
-    // SAFETY: a zeroed LspDiagnostic filled with g_malloc'd strings
-    unsafe {
-        let d = gf::g_malloc0(std::mem::size_of::<LspDiagnostic>()) as *mut LspDiagnostic;
-        (*d).line = line;
-        (*d).column = col;
-        (*d).end_line = end_line;
-        (*d).end_column = end_col;
-        (*d).severity = sev;
-        (*d).message = gstr(message);
-        (*d).source = opt(source);
-        d
-    }
+fn diag(line: i32, col: i32, end_line: i32, end_col: i32, sev: c_int, message: &str, source: Option<&str>) -> LspDiagnostic {
+    LspDiagnostic { line, column: col, end_line, end_column: end_col, severity: sev, message: cstr(message), source: opt(source) }
 }
 
 /// The ranges of a tag, as character offsets "s-e s-e"
@@ -117,7 +105,13 @@ fn on_line(app: *mut AppData, tab: *mut EditorTab, line: i32, sev: &mut c_int) -
 
 fn step(app: *mut AppData, tab: *mut EditorTab, line: i32, index: i32, forward: bool, l: &mut i32, c: &mut i32) -> bool {
     // SAFETY: the app and its tab, writable outputs
-    unsafe { code_diag_step(app, tab, line, index, forward.into(), l, c, null_mut()) != 0 }
+    match unsafe { code_diag_step(app, tab, line, index, forward) } {
+        Some((sl, sc, _)) => {
+            (*l, *c) = (sl, sc);
+            true
+        }
+        None => false,
+    }
 }
 
 fn count(app: *mut AppData, tab: *mut EditorTab, errors: &mut c_uint, warnings: &mut c_uint) {
@@ -125,18 +119,12 @@ fn count(app: *mut AppData, tab: *mut EditorTab, errors: &mut c_uint, warnings: 
     unsafe { code_diag_count(app, tab, errors, warnings) };
 }
 
-fn entry(path: &str, d: LspDiagnostic) -> *mut CodeDiagEntry {
-    // SAFETY: a zeroed CodeDiagEntry
-    unsafe {
-        let e = gf::g_malloc0(std::mem::size_of::<CodeDiagEntry>()) as *mut CodeDiagEntry;
-        (*e).path = gstr(path);
-        (*e).diag = d;
-        e
-    }
+fn entry(path: &str, d: LspDiagnostic) -> CodeDiagEntry {
+    CodeDiagEntry { path: cstr(path), diag: d }
 }
 
 fn ld(line: i32, column: i32, severity: c_int, message: &str, source: Option<&str>) -> LspDiagnostic {
-    LspDiagnostic { line, column, end_line: 0, end_column: 0, severity, message: gstr(message), source: opt(source) }
+    LspDiagnostic { line, column, end_line: 0, end_column: 0, severity, message: cstr(message), source: opt(source) }
 }
 
 fn store() {
@@ -157,14 +145,13 @@ fn store() {
         (*app).editors = gf::g_list_append(null_mut(), tab.cast());
 
         assert!(!known(app, "/p/a.c"));
-        assert!(code_diag_file(app, c"/p/a.c".as_ptr()).is_null());
-        type Free = unsafe extern "C" fn(*mut LspDiagnostic);
-        let free = std::mem::transmute::<Free, unsafe extern "C" fn(gf::gpointer)>(lsp_diagnostic_free as Free);
-        let d = gf::g_ptr_array_new_with_free_func(Some(free));
-        gf::g_ptr_array_add(d, diag(1, 4, 1, 7, LSP_SEVERITY_WARNING, "unused *bar*", Some("clang")).cast());
-        gf::g_ptr_array_add(d, diag(0, 9, 0, 9, LSP_SEVERITY_ERROR, "expected ';'\nafter y", None).cast()); // line end
-        gf::g_ptr_array_add(d, diag(1, 0, 1, 0, LSP_SEVERITY_HINT, "hint", None).cast()); // a word
-        code_diag_store(app, c"/p/a.c".as_ptr(), null_mut(), d.cast());
+        assert!(code_diag_file(app, c"/p/a.c".as_ptr()).is_empty());
+        let d = vec![
+            diag(1, 4, 1, 7, LSP_SEVERITY_WARNING, "unused *bar*", Some("clang")),
+            diag(0, 9, 0, 9, LSP_SEVERITY_ERROR, "expected ';'\nafter y", None), // line end
+            diag(1, 0, 1, 0, LSP_SEVERITY_HINT, "hint", None),                    // a word
+        ];
+        code_diag_store(app, c"/p/a.c".as_ptr(), null_mut(), d);
         assert_eq!(log(), "status;diags;");
         assert!(known(app, "/p/a.c"));
         assert!(!known(app, "/p/b.c"));
@@ -195,12 +182,10 @@ fn store() {
 
         // Steps: forward from the start, then wrapping; backward
         let (mut l, mut c) = (-1, -1);
-        let mut got: *mut LspDiagnostic = null_mut();
-        assert_ne!(code_diag_step(app, tab, 0, 0, 1, &mut l, &mut c, &mut got), 0);
-        assert_eq!(l, 0);
-        assert_eq!(c, 9);
-        assert_eq!(borrowed((*got).message), Some("expected ';'\nafter y"));
-        lsp_diagnostic_free(got);
+        let (gl, gc, got) = code_diag_step(app, tab, 0, 0, true).unwrap();
+        assert_eq!(gl, 0);
+        assert_eq!(gc, 9);
+        assert_eq!(got.message.to_str(), Ok("expected ';'\nafter y"));
         assert!(step(app, tab, 1, 0, true, &mut l, &mut c));
         assert_eq!(c, 4);
         assert!(step(app, tab, 1, 4, true, &mut l, &mut c)); // wraps
@@ -213,23 +198,20 @@ fn store() {
 
         // A task: character columns made bytes; the same line and severity as the server's dropped
         set_text(buf, "é x = y\nfoo bar\n\nend");
-        type EFree = unsafe extern "C" fn(*mut CodeDiagEntry);
-        let efree = std::mem::transmute::<EFree, unsafe extern "C" fn(gf::gpointer)>(code_diag_entry_free as EFree);
-        let entries = gf::g_ptr_array_new_with_free_func(Some(efree));
-        gf::g_ptr_array_add(entries, entry("/p/./a.c", ld(0, 2, LSP_SEVERITY_WARNING, "task", None)).cast());
-        gf::g_ptr_array_add(entries, entry("/p/a.c", ld(1, 1, LSP_SEVERITY_WARNING, "same", None)).cast());
-        gf::g_ptr_array_add(entries, entry("/q/z.c", ld(4, 7, LSP_SEVERITY_ERROR, "closed", Some("gcc"))).cast());
+        let entries = [
+            entry("/p/./a.c", ld(0, 2, LSP_SEVERITY_WARNING, "task", None)),
+            entry("/p/a.c", ld(1, 1, LSP_SEVERITY_WARNING, "same", None)),
+            entry("/q/z.c", ld(4, 7, LSP_SEVERITY_ERROR, "closed", Some("gcc"))),
+        ];
         log_clear();
-        code_diag_set_task(app, entries.cast());
-        gf::g_ptr_array_unref(entries);
+        code_diag_set_task(app, &entries);
         assert_eq!(log(), "status;diags;");
         assert!(known(app, "/q/z.c"));
         let all = code_diag_all(app);
-        let s: String = ptr_array_items::<CodeDiagEntry>(all.cast_const().cast())
+        let s: String = all
             .iter()
-            .map(|&x| {
-                let x = &*x;
-                format!("{} {}:{} {};", borrowed(x.path).unwrap(), x.diag.line, x.diag.column, borrowed(x.diag.message).unwrap())
+            .map(|x| {
+                format!("{} {}:{} {};", x.path.to_str().unwrap(), x.diag.line, x.diag.column, x.diag.message.to_str().unwrap())
             })
             .collect();
         assert_eq!(
@@ -239,7 +221,6 @@ fn store() {
                 "/q/z.c 4:7 closed;"
             )
         );
-        gf::g_ptr_array_unref(all.cast());
         count(app, tab, &mut errors, &mut warnings);
         assert_eq!(warnings, 2);
 
@@ -249,14 +230,12 @@ fn store() {
         code_diag_forget(app, c"/p/a.c".as_ptr()); // nothing left: not announced
         assert_eq!(log(), "status;diags;");
         assert!(known(app, "/p/a.c"));
-        code_diag_set_task(app, std::ptr::null());
+        code_diag_set_task(app, &[]);
         assert!(!known(app, "/p/a.c"));
         assert_eq!(ranges(buf, "lsp-warning"), "");
-        let all = code_diag_all(app);
-        assert_eq!((*all).len, 0);
-        gf::g_ptr_array_unref(all.cast());
+        assert_eq!(code_diag_all(app).len(), 0);
         log_clear();
-        code_diag_set_task(app, std::ptr::null()); // nothing before, nothing now: quiet
+        code_diag_set_task(app, &[]); // nothing before, nothing now: quiet
         assert_eq!(log(), "");
 
         code_diag_shutdown(app);

@@ -13,14 +13,14 @@ use crate::support::app::{app_new, gstr};
 use crate::support::display::{no_display, window};
 use crate::support::text::{insert_at_cursor, place_cursor, set_text, text};
 use crate::support::widget_tree::{is_type, sink, unref};
-use crate::support::{borrowed, fake_lsp, set_contents, tmp_dir, Suite};
+use crate::support::{borrowed, cstr, fake_lsp, set_contents, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
 use lookin::code::code_diag::{code_diag_forget, code_diag_shutdown, code_diag_store};
 use lookin::code::code_help::*;
 use lookin::code::code_intel::code_intel_shutdown;
-use lookin::code::lsp_protocol::{lsp_diagnostic_free, LspDiagnostic};
+use lookin::code::lsp_protocol::LspDiagnostic;
 use lookin::core::app_types::{AppData, EditorTab};
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD};
 use std::cell::RefCell;
@@ -144,15 +144,8 @@ fn set_diag(w: &World, severity: c_int, message: Option<&str>) {
             code_diag_forget(w.app, (*w.tab).path);
             return;
         };
-        let free: unsafe extern "C" fn(glib::ffi::gpointer) =
-            std::mem::transmute(lsp_diagnostic_free as unsafe extern "C" fn(*mut LspDiagnostic));
-        let diags = glib::ffi::g_ptr_array_new_with_free_func(Some(free));
-        let d = glib::ffi::g_malloc0(std::mem::size_of::<LspDiagnostic>()) as *mut LspDiagnostic;
-        (*d).end_column = 40;
-        (*d).severity = severity;
-        (*d).message = gstr(message);
-        glib::ffi::g_ptr_array_add(diags, d.cast());
-        code_diag_store(w.app, (*w.tab).path, (*w.tab).buffer.cast(), diags.cast());
+        let d = LspDiagnostic { end_column: 40, severity, message: cstr(message), ..Default::default() };
+        code_diag_store(w.app, (*w.tab).path, (*w.tab).buffer.cast(), vec![d]);
     }
 }
 

@@ -3,7 +3,6 @@
 use crate::support::{borrowed, cstr, Suite};
 use lookin::code::code_lint::{code_lint_check, code_lint_source_name};
 use lookin::code::lsp_protocol::LspDiagnostic;
-use lookin::glib::{ptr_array_items, GPtrArray};
 use std::ptr::null;
 
 pub const SUITE: Suite = Suite {
@@ -22,26 +21,19 @@ fn source_name(path: Option<&str>) -> Option<&'static str> {
     unsafe { borrowed(code_lint_source_name(p.as_ref().map_or(null(), |p| p.as_ptr()))) }
 }
 
-/// The diagnostics of text (unref the array with unref())
-fn check(path: &str, text: &str) -> *mut GPtrArray {
+/// The diagnostics of text
+fn check(path: &str, text: &str) -> Vec<LspDiagnostic> {
     let p = cstr(path);
     // SAFETY: a C string, text holding text.len() bytes
     unsafe { code_lint_check(p.as_ptr(), text.as_ptr().cast(), text.len()) }
 }
 
-fn diags<'a>(d: *mut GPtrArray) -> Vec<&'a LspDiagnostic> {
-    // SAFETY: an array of LspDiagnostic alive while the case uses them
-    unsafe { ptr_array_items::<LspDiagnostic>(d).iter().map(|&p| &*p).collect() }
-}
-
-fn unref(d: *mut GPtrArray) {
-    // SAFETY: an array the case owns
-    unsafe { glib::ffi::g_ptr_array_unref(d.cast()) };
+fn diags(d: &[LspDiagnostic]) -> Vec<&LspDiagnostic> {
+    d.iter().collect()
 }
 
 fn source(d: &LspDiagnostic) -> Option<&str> {
-    // SAFETY: the diagnostic's string
-    unsafe { borrowed(d.source) }
+    d.source.as_ref().map(|s| s.to_str().unwrap())
 }
 
 fn source_names() {
@@ -57,61 +49,49 @@ fn source_names() {
 
 fn json() {
     let d = check("test.json", "{\n  \"a\": 1,\n  \"b\": [true, false]\n}\n");
-    assert_eq!(diags(d).len(), 0);
-    unref(d);
+    assert_eq!(diags(&d).len(), 0);
 
     let d = check("test.json", "{\n  \"a\": 1,\n  \"b\": [1, 2\n}\n");
-    let v = diags(d);
+    let v = diags(&d);
     assert_eq!(v.len(), 1);
     assert_eq!(v[0].severity, LSP_SEVERITY_ERROR);
     assert_eq!(source(v[0]), Some("json"));
     assert_eq!(v[0].line, 3);
-    // SAFETY: the diagnostic's message
-    let msg = unsafe { borrowed(v[0].message) };
-    assert!(msg.is_some());
-    assert!(!msg.unwrap().is_empty());
-    unref(d);
+    assert!(!v[0].message.is_empty());
 
     // Blank file: no noisy error
     let d = check("empty.json", "   \n");
-    assert_eq!(diags(d).len(), 0);
-    unref(d);
+    assert_eq!(diags(&d).len(), 0);
 }
 
 fn toml() {
     let d = check("cfg.toml", "[server]\nport = 8080\n");
-    assert_eq!(diags(d).len(), 0);
-    unref(d);
+    assert_eq!(diags(&d).len(), 0);
 
     let d = check("cfg.toml", "[server]\nport = \n");
-    let v = diags(d);
+    let v = diags(&d);
     assert_eq!(v.len(), 1);
     assert_eq!(source(v[0]), Some("toml"));
     assert_eq!(v[0].line, 1);
-    unref(d);
 }
 
 fn yaml() {
     let d = check("cfg.yaml", "name: test\nitems:\n  - one\n  - two\n");
-    assert_eq!(diags(d).len(), 0);
-    unref(d);
+    assert_eq!(diags(&d).len(), 0);
 
     let d = check("cfg.yml", "a: [1, 2\n");
-    let v = diags(d);
+    let v = diags(&d);
     assert_eq!(v.len(), 1);
     assert_eq!(source(v[0]), Some("yaml"));
-    unref(d);
 }
 
 fn xml() {
     let d = check("doc.xml", "<root><item id=\"1\">ok</item></root>\n");
-    assert_eq!(diags(d).len(), 0);
-    unref(d);
+    assert_eq!(diags(&d).len(), 0);
 
     let d = check("doc.xml", "<root>\n  <item>broken</other>\n</root>\n");
-    let v = diags(d);
+    let v = diags(&d);
     assert_eq!(v.len(), 1);
     assert_eq!(source(v[0]), Some("xml"));
     assert_eq!(v[0].line, 1);
-    unref(d);
 }

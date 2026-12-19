@@ -1,13 +1,11 @@
 //! lsp_edit: text edits applied (unsorted, UTF-16 positions, overlaps
 //! rejected) and the identifiers of a buffer for completion.
 
-use crate::support::{borrowed, cstr, owned, Suite};
+use crate::support::{cstr, Suite};
 use lookin::code::code_symbol::LANG_C;
 use lookin::code::lsp_edit::{lsp_edit_apply, lsp_edit_buffer_identifiers};
-use lookin::code::lsp_protocol::{lsp_text_edit_free, LspTextEdit};
-use lookin::glib::{ptr_array_from, ptr_array_items, GPtrArray};
-use std::ffi::{c_char, c_int, c_void};
-use std::ptr::null_mut;
+use lookin::code::lsp_protocol::LspTextEdit;
+use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "lsp_edit",
@@ -21,72 +19,33 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-fn make_edit(sl: c_int, sc: c_int, el: c_int, ec: c_int, text: &str) -> *mut LspTextEdit {
-    let t = cstr(text);
-    // SAFETY: a zeroed LspTextEdit from g_malloc0, freed by lsp_text_edit_free
-    unsafe {
-        let e = glib::ffi::g_malloc0(std::mem::size_of::<LspTextEdit>()) as *mut LspTextEdit;
-        (*e).start_line = sl;
-        (*e).start_col = sc;
-        (*e).end_line = el;
-        (*e).end_col = ec;
-        (*e).new_text = glib::ffi::g_strdup(t.as_ptr());
-        e
-    }
-}
-
-unsafe extern "C" fn free_edit(p: *mut c_void) {
-    // SAFETY: an edit of make_edit()
-    unsafe { lsp_text_edit_free(p.cast()) };
-}
-
-fn edits(items: &[*mut LspTextEdit]) -> *mut GPtrArray {
-    ptr_array_from(items, free_edit)
-}
-
-fn unref(a: *mut GPtrArray) {
-    // SAFETY: an array the case owns
-    unsafe { glib::ffi::g_ptr_array_unref(a.cast()) };
+fn make_edit(sl: c_int, sc: c_int, el: c_int, ec: c_int, text: &str) -> LspTextEdit {
+    LspTextEdit { start_line: sl, start_col: sc, end_line: el, end_col: ec, new_text: cstr(text) }
 }
 
 /// lsp_edit_apply(): the text, or the error's message
-fn apply(src: &str, edits: *mut GPtrArray, utf8: bool) -> Result<String, String> {
-    let s = cstr(src);
-    let mut err: *mut glib::ffi::GError = null_mut();
-    // SAFETY: a C string, an array of edits, an error location
-    unsafe {
-        let out = owned(lsp_edit_apply(s.as_ptr(), edits, utf8.into(), (&mut err as *mut *mut glib::ffi::GError).cast()));
-        if !err.is_null() {
-            assert!(out.is_none());
-            let msg = borrowed((*err).message).unwrap_or("").to_string();
-            glib::ffi::g_error_free(err);
-            return Err(msg);
-        }
-        Ok(out.expect("a text when no error"))
-    }
+fn apply(src: &str, edits: &[LspTextEdit], utf8: bool) -> Result<String, String> {
+    lsp_edit_apply(src.as_bytes(), edits, utf8).map(|t| String::from_utf8(t).unwrap()).map_err(str::to_string)
 }
 
 fn apply_multiple() {
     let src = "int foo(int x) {\n    return foo(x) + foo(1);\n}\n";
     // Deliberately unsorted order
-    let e = edits(&[make_edit(1, 20, 1, 23, "bar_fn"), make_edit(0, 4, 0, 7, "bar_fn"), make_edit(1, 11, 1, 14, "bar_fn")]);
-    assert_eq!(apply(src, e, true).as_deref(), Ok("int bar_fn(int x) {\n    return bar_fn(x) + bar_fn(1);\n}\n"));
-    unref(e);
+    let e = [make_edit(1, 20, 1, 23, "bar_fn"), make_edit(0, 4, 0, 7, "bar_fn"), make_edit(1, 11, 1, 14, "bar_fn")];
+    assert_eq!(apply(src, &e, true).as_deref(), Ok("int bar_fn(int x) {\n    return bar_fn(x) + bar_fn(1);\n}\n"));
 }
 
 fn apply_utf16_emoji() {
     // "a😀b" => 'a'(1) + '😀'(2 UTF-16 units, 4 UTF-8 bytes) + 'b'(1)
     let src = "a\u{1F600}b\n";
-    let e = edits(&[make_edit(0, 3, 0, 4, "Z")]);
-    assert_eq!(apply(src, e, false).as_deref(), Ok("a\u{1F600}Z\n"));
-    unref(e);
+    let e = [make_edit(0, 3, 0, 4, "Z")];
+    assert_eq!(apply(src, &e, false).as_deref(), Ok("a\u{1F600}Z\n"));
 }
 
 fn apply_overlap_rejected() {
     let src = "abcdef\n";
-    let e = edits(&[make_edit(0, 1, 0, 4, "X"), make_edit(0, 3, 0, 5, "Y")]);
-    assert!(apply(src, e, true).is_err());
-    unref(e);
+    let e = [make_edit(0, 1, 0, 4, "X"), make_edit(0, 3, 0, 5, "Y")];
+    assert!(apply(src, &e, true).is_err());
 }
 
 fn buffer_identifiers() {
@@ -96,15 +55,11 @@ fn buffer_identifiers() {
         "    return calc_total + 42;\n",
         "}\n"
     );
-    // SAFETY: src holds src.len() bytes; the array of strings handed over
-    unsafe {
-        let hits = lsp_edit_buffer_identifiers(src.as_ptr().cast(), src.len(), LANG_C, c"calc".as_ptr(), 10);
-        let words: Vec<&str> = ptr_array_items::<c_char>(hits).iter().map(|&p| borrowed(p).unwrap()).collect();
-        // Exact match "calc" excluded; exact-case prefix first, then ci-prefix, then substring
-        assert_eq!(words.len(), 3);
-        assert_eq!(words[0], "calc_total");
-        assert_eq!(words[1], "Calc_Sum");
-        assert_eq!(words[2], "my_calc_val");
-        unref(hits);
-    }
+    let hits = lsp_edit_buffer_identifiers(src.as_bytes(), LANG_C, b"calc", 10);
+    let words: Vec<&str> = hits.iter().map(|w| std::str::from_utf8(w).unwrap()).collect();
+    // Exact match "calc" excluded; exact-case prefix first, then ci-prefix, then substring
+    assert_eq!(words.len(), 3);
+    assert_eq!(words[0], "calc_total");
+    assert_eq!(words[1], "Calc_Sum");
+    assert_eq!(words[2], "my_calc_val");
 }

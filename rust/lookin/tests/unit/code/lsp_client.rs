@@ -8,13 +8,10 @@ use lookin::code::lsp_client::{
     lsp_client_new_mapped, lsp_client_request, lsp_client_set_request_func, lsp_client_sync_document, LspClient,
 };
 use lookin::code::lsp_protocol::{
-    lsp_completion_list_free, lsp_params_completion, lsp_params_position, lsp_params_rename,
-    lsp_params_workspace_symbol, lsp_parse_completions, lsp_parse_hover, lsp_parse_locations, lsp_parse_symbols,
-    lsp_parse_workspace_edit, lsp_workspace_edit_free, LspCompletionItem, LspFileEdits, LspLocation, LspMessage,
-    LspSymbol, LspTextEdit,
+    lsp_params_completion, lsp_params_position, lsp_params_rename, lsp_params_workspace_symbol, lsp_parse_completions,
+    lsp_parse_hover, lsp_parse_locations, lsp_parse_symbols, lsp_parse_workspace_edit, LspMessage,
 };
 use lookin::formats::json_view::JsonValue;
-use lookin::glib::{ptr_array_items, GPtrArray};
 use std::ffi::{c_char, c_int, c_void, CString};
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
@@ -59,19 +56,9 @@ unsafe extern "C" fn on_state(_client: *mut LspClient, state: c_int, data: *mut 
     ctx.state_calls += 1;
 }
 
-/// The result of an answer, as the parsers take it
-unsafe fn res(msg: *const LspMessage) -> *const JsonValue {
-    (*msg).result().map_or(null(), |v| v as *const JsonValue)
-}
-
 /// A parameter string as a C string
 fn cs(v: Vec<u8>) -> CString {
     CString::new(v).unwrap()
-}
-
-fn items<'a, T>(a: *mut GPtrArray) -> &'a [*mut T] {
-    // SAFETY: an array of T, alive while the caller uses it
-    unsafe { ptr_array_items::<T>(a) }
 }
 
 unsafe extern "C" fn on_definition(_client: *mut LspClient, msg: *const LspMessage, data: *mut c_void) {
@@ -80,12 +67,11 @@ unsafe extern "C" fn on_definition(_client: *mut LspClient, msg: *const LspMessa
         ctx.failures += 1;
         return;
     }
-    let locs = lsp_parse_locations(res(msg));
-    ctx.last = Some(match items::<LspLocation>(locs).first() {
-        Some(&l) => format!("{}:{}", (*l).line, (*l).column),
+    let locs = lsp_parse_locations((*msg).result());
+    ctx.last = Some(match locs.first() {
+        Some(l) => format!("{}:{}", l.line, l.column),
         None => "none".to_string(),
     });
-    glib::ffi::g_ptr_array_unref(locs.cast());
     ctx.answers += 1;
 }
 
@@ -95,7 +81,7 @@ unsafe extern "C" fn on_hover(_client: *mut LspClient, msg: *const LspMessage, d
         ctx.failures += 1;
         return;
     }
-    ctx.last = owned(lsp_parse_hover(res(msg)));
+    ctx.last = lsp_parse_hover((*msg).result()).map(|s| s.into_string().unwrap());
     ctx.answers += 1;
 }
 
@@ -105,12 +91,8 @@ unsafe extern "C" fn on_completion(_client: *mut LspClient, msg: *const LspMessa
         ctx.failures += 1;
         return;
     }
-    let cl = lsp_parse_completions(res(msg));
-    ctx.last = Some(match items::<LspCompletionItem>((*cl).items).first() {
-        Some(&it) => borrowed((*it).label).unwrap().to_string(),
-        None => String::new(),
-    });
-    lsp_completion_list_free(cl);
+    let cl = lsp_parse_completions((*msg).result());
+    ctx.last = Some(cl.items.first().map_or(String::new(), |it| it.label.to_str().unwrap().to_string()));
     ctx.answers += 1;
 }
 
@@ -120,12 +102,8 @@ unsafe extern "C" fn on_ws_symbols(_client: *mut LspClient, msg: *const LspMessa
         ctx.failures += 1;
         return;
     }
-    let syms = lsp_parse_symbols(res(msg));
-    ctx.last = Some(match items::<LspSymbol>(syms).first() {
-        Some(&s) => borrowed((*s).name).unwrap().to_string(),
-        None => String::new(),
-    });
-    glib::ffi::g_ptr_array_unref(syms.cast());
+    let syms = lsp_parse_symbols((*msg).result());
+    ctx.last = Some(syms.first().map_or(String::new(), |s| s.name.to_str().unwrap().to_string()));
     ctx.answers += 1;
 }
 
@@ -135,11 +113,9 @@ unsafe extern "C" fn on_rename(_client: *mut LspClient, msg: *const LspMessage, 
         ctx.failures += 1;
         return;
     }
-    let ws = lsp_parse_workspace_edit(res(msg));
-    let fe = if ws.is_null() { None } else { items::<LspFileEdits>((*ws).files).first().copied() };
-    let te = fe.and_then(|fe| items::<LspTextEdit>((*fe).edits).first().copied());
-    ctx.last = Some(te.map_or(String::new(), |te| borrowed((*te).new_text).unwrap().to_string()));
-    lsp_workspace_edit_free(ws);
+    let ws = lsp_parse_workspace_edit((*msg).result());
+    let te = ws.as_ref().and_then(|ws| ws.files.first()).and_then(|fe| fe.edits.first());
+    ctx.last = Some(te.map_or(String::new(), |te| te.new_text.to_str().unwrap().to_string()));
     ctx.answers += 1;
 }
 
@@ -251,15 +227,15 @@ fn requests() {
         assert_eq!((*ctx).last.as_deref(), Some("4:5"));
         assert_eq!((*ctx).destroyed, 1);
         assert_eq!(borrowed(lsp_client_get_name(c)), Some("fake-lsp"));
-        let caps = lsp_client_get_capabilities(c);
-        assert_ne!((*caps).definition, 0);
-        assert_eq!((*caps).references, 0);
-        assert_ne!((*caps).workspace_symbol, 0);
-        assert_ne!((*caps).completion, 0);
-        assert_eq!(borrowed((*caps).completion_triggers), Some(".>"));
-        assert_ne!((*caps).rename, 0);
-        assert_ne!((*caps).prepare_rename, 0);
-        assert_eq!(borrowed((*caps).signature_triggers), Some("("));
+        let caps = lsp_client_get_capabilities(c).unwrap();
+        assert!(caps.definition);
+        assert!(!caps.references);
+        assert!(caps.workspace_symbol);
+        assert!(caps.completion);
+        assert_eq!(caps.completion_triggers.to_str(), Ok(".>"));
+        assert!(caps.rename);
+        assert!(caps.prepare_rename);
+        assert_eq!(caps.signature_triggers.to_str(), Ok("("));
 
         // The server sees the documents as synchronized
         let hover = cs(lsp_params_position(doc.as_bytes(), 0, 0, -1));

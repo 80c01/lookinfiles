@@ -1,73 +1,32 @@
 //! The LSP messages of formatting and code actions (code/lsp_actions.rs)
+#![forbid(unsafe_code)]
 
-use crate::code::lsp_protocol::lsp_parse_workspace_edit;
+use crate::code::lsp_protocol::{self, lsp_parse_workspace_edit, lsp_path_to_uri, LspDiagnostic, LspTextEdit,
+                                LspWorkspaceEdit};
 use crate::formats::json_view::{self as jv, JsonValue};
-use crate::glib::{self, cstr, strdup, Gboolean, GPtrArray};
-use std::ffi::{c_char, c_int, c_void};
-use std::ptr::null_mut;
-use crate::code::lsp_protocol::{self, lsp_path_to_uri, lsp_text_edit_free, lsp_workspace_edit_free};
+use crate::glib;
+use std::ffi::{c_int, CString};
 
-/// LspCodeAction
-#[repr(C)]
+/// A code action of a server: its edit, its command, or both
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LspCodeAction {
-    pub(crate) title: *mut c_char,
-    pub(crate) kind: *mut c_char,
-    pub(crate) preferred: Gboolean,
-    pub(crate) disabled: *mut c_char,
-    pub(crate) edit: *mut c_void,
-    pub(crate) command: *mut c_char,
-    pub(crate) arguments: *mut c_char,
-    pub(crate) json: *mut c_char,
-}
-
-/// LspDiagnostic (code/lsp_protocol.rs)
-#[repr(C)]
-struct LspDiagnostic {
-    line: c_int,
-    column: c_int,
-    end_line: c_int,
-    end_column: c_int,
-    severity: c_int,
-    message: *mut c_char,
-    source: *mut c_char,
-}
-
-/// LspTextEdit (code/lsp_protocol.rs)
-#[repr(C)]
-struct LspTextEdit {
-    start_line: c_int,
-    start_col: c_int,
-    end_line: c_int,
-    end_col: c_int,
-    new_text: *mut c_char,
-}
-
-/// s as a JSON string (NULL: "")
-fn json_string(s: *const c_char) -> Vec<u8> {
-    let mut v = Vec::new();
-    // SAFETY: s is NULL or a C string (as every caller passes)
-    lsp_protocol::json_string(&mut v, unsafe { glib::cstr(s) }.unwrap_or_default());
-    v
-}
-
-/// # Safety
-/// `action` is NULL or an action of this module.
-pub unsafe extern "C" fn lsp_code_action_free(action: *mut LspCodeAction) {
-    let Some(a) = action.as_ref() else { return };
-    for p in [a.title, a.kind, a.disabled] {
-        glib::g_free(p.cast());
-    }
-    lsp_workspace_edit_free(a.edit.cast());
-    for p in [a.command, a.arguments, a.json] {
-        glib::g_free(p.cast());
-    }
-    glib::g_free(action.cast());
+    pub title: CString,
+    pub kind: Option<CString>,
+    pub preferred: bool,
+    /// Why it cannot be applied ("" when the server gave no reason)
+    pub disabled: Option<CString>,
+    pub edit: Option<LspWorkspaceEdit>,
+    pub command: Option<CString>,
+    /// The JSON array of the command's arguments
+    pub arguments: Option<CString>,
+    /// The action as the server sent it (for codeAction/resolve)
+    pub json: CString,
 }
 
 // --- Parameters ---
 
-unsafe fn append_document(s: &mut Vec<u8>, path: *const c_char) {
-    let uri = lsp_path_to_uri(glib::cstr(path).unwrap_or_default()).unwrap_or_default();
+fn append_document(s: &mut Vec<u8>, path: &[u8]) {
+    let uri = lsp_path_to_uri(path).unwrap_or_default();
     s.extend_from_slice(b"\"textDocument\":{\"uri\":");
     lsp_protocol::json_string(s, &uri);
     s.push(b'}');
@@ -77,26 +36,26 @@ fn append_range(s: &mut Vec<u8>, sl: c_int, sc: c_int, el: c_int, ec: c_int) {
     s.extend(format!("\"range\":{{\"start\":{{\"line\":{},\"character\":{}}},\"end\":{{\"line\":{},\"character\":{}}}}}", sl.max(0), sc.max(0), el.max(0), ec.max(0)).bytes());
 }
 
-fn append_options(s: &mut Vec<u8>, tab_size: c_int, insert_spaces: Gboolean) {
+fn append_options(s: &mut Vec<u8>, tab_size: c_int, insert_spaces: bool) {
     let tab = if tab_size > 0 { tab_size } else { 4 };
-    let spaces = if insert_spaces != 0 { "true" } else { "false" };
+    let spaces = if insert_spaces { "true" } else { "false" };
     s.extend(format!("\"options\":{{\"tabSize\":{tab},\"insertSpaces\":{spaces},\"trimTrailingWhitespace\":true,\"insertFinalNewline\":true}}").bytes());
 }
 
-/// # Safety
-/// `path` is a C string.
-pub unsafe extern "C" fn lsp_params_formatting(path: *const c_char, tab_size: c_int, insert_spaces: Gboolean) -> *mut c_char {
+/// The parameters of textDocument/formatting
+pub fn lsp_params_formatting(path: &[u8], tab_size: c_int, insert_spaces: bool) -> Vec<u8> {
     let mut s = b"{".to_vec();
     append_document(&mut s, path);
     s.push(b',');
     append_options(&mut s, tab_size, insert_spaces);
     s.push(b'}');
-    strdup(&s)
+    s
 }
 
-/// # Safety
-/// `path` is a C string.
-pub unsafe extern "C" fn lsp_params_range_formatting(path: *const c_char, start_line: c_int, start_col: c_int, end_line: c_int, end_col: c_int, tab_size: c_int, insert_spaces: Gboolean) -> *mut c_char {
+/// The parameters of textDocument/rangeFormatting
+#[allow(clippy::too_many_arguments)]
+pub fn lsp_params_range_formatting(path: &[u8], start_line: c_int, start_col: c_int, end_line: c_int, end_col: c_int,
+                                   tab_size: c_int, insert_spaces: bool) -> Vec<u8> {
     let mut s = b"{".to_vec();
     append_document(&mut s, path);
     s.push(b',');
@@ -104,47 +63,47 @@ pub unsafe extern "C" fn lsp_params_range_formatting(path: *const c_char, start_
     s.push(b',');
     append_options(&mut s, tab_size, insert_spaces);
     s.push(b'}');
-    strdup(&s)
+    s
 }
 
-/// # Safety
-/// `path` is a C string; `diagnostics` NULL or a GPtrArray of LspDiagnostic.
-pub unsafe extern "C" fn lsp_params_code_action(path: *const c_char, start_line: c_int, start_col: c_int, end_line: c_int, end_col: c_int, diagnostics: *const GPtrArray) -> *mut c_char {
+/// The parameters of textDocument/codeAction, with the diagnostics of the
+/// range (server columns)
+pub fn lsp_params_code_action(path: &[u8], start_line: c_int, start_col: c_int, end_line: c_int, end_col: c_int,
+                              diagnostics: &[LspDiagnostic]) -> Vec<u8> {
     let mut s = b"{".to_vec();
     append_document(&mut s, path);
     s.push(b',');
     append_range(&mut s, start_line, start_col, end_line, end_col);
     s.extend_from_slice(b",\"context\":{\"diagnostics\":[");
-    for (i, &d) in glib::ptr_array_items::<LspDiagnostic>(diagnostics).iter().enumerate() {
-        let d = &*d;
+    for (i, d) in diagnostics.iter().enumerate() {
         if i > 0 {
             s.push(b',');
         }
         s.push(b'{');
         append_range(&mut s, d.line, d.column, d.end_line, d.end_column);
         s.extend(format!(",\"severity\":{},\"message\":", d.severity).bytes());
-        s.extend(json_string(if d.message.is_null() { c"".as_ptr() } else { d.message }));
-        if !d.source.is_null() {
+        lsp_protocol::json_string(&mut s, d.message.as_bytes());
+        if let Some(source) = &d.source {
             s.extend_from_slice(b",\"source\":");
-            s.extend(json_string(d.source));
+            lsp_protocol::json_string(&mut s, source.as_bytes());
         }
         s.push(b'}');
     }
     s.extend_from_slice(b"]}}");
-    strdup(&s)
+    s
 }
 
-/// # Safety
-/// `command` and `arguments` are NULL or C strings.
-pub unsafe extern "C" fn lsp_params_execute_command(command: *const c_char, arguments: *const c_char) -> *mut c_char {
+/// The parameters of workspace/executeCommand (arguments: a JSON array, or
+/// none)
+pub fn lsp_params_execute_command(command: &[u8], arguments: Option<&[u8]>) -> Vec<u8> {
     let mut s = b"{\"command\":".to_vec();
-    s.extend(json_string(if command.is_null() { c"".as_ptr() } else { command }));
-    if let Some(args) = cstr(arguments).filter(|a| a.first() == Some(&b'[')) {
+    lsp_protocol::json_string(&mut s, glib::until_nul(command));
+    if let Some(args) = arguments.map(glib::until_nul).filter(|a| a.first() == Some(&b'[')) {
         s.extend_from_slice(b",\"arguments\":");
         s.extend_from_slice(args);
     }
     s.push(b'}');
-    strdup(&s)
+    s
 }
 
 // --- Results ---
@@ -159,11 +118,11 @@ fn get<'a>(obj: J<'a>, key: &[u8]) -> J<'a> {
     obj.and_then(|o| o.get(key))
 }
 
-/// The string member key of obj (newly allocated), or NULL
-fn dup_string(obj: J, key: &[u8]) -> *mut c_char {
+/// The string member key of obj (up to a NUL), or None
+fn dup_string(obj: J, key: &[u8]) -> Option<CString> {
     match get(obj, key) {
-        Some(v) if v.kind() == jv::STRING => v.string().map_or(null_mut(), |s| strdup(&s)),
-        _ => null_mut(),
+        Some(v) if v.kind() == jv::STRING => v.string().map(|s| glib::cstring(&s)),
+        _ => None,
     }
 }
 
@@ -179,126 +138,86 @@ fn read_position(pos: J) -> Option<(c_int, c_int)> {
     Some((glib::c_int_of(l.number()), glib::c_int_of(c.number())))
 }
 
-/// The pointer of a value for the C-shaped parsers (NULL for none)
-fn ptr(v: J) -> *const JsonValue {
-    v.map_or(std::ptr::null(), |v| v)
-}
-
-unsafe extern "C" fn text_edit_free(p: *mut c_void) {
-    lsp_text_edit_free(p.cast());
-}
-
-/// # Safety
-/// `result` is NULL or a JsonValue.
-pub unsafe extern "C" fn lsp_parse_text_edits(result: *const JsonValue) -> *mut GPtrArray {
-    let Some(result) = result.as_ref().filter(|r| r.kind() == jv::ARRAY) else { return null_mut() };
-    let out = glib::g_ptr_array_new_with_free_func(Some(text_edit_free));
+/// The edits of a formatting answer, None when it is no array
+pub fn lsp_parse_text_edits(result: Option<&JsonValue>) -> Option<Vec<LspTextEdit>> {
+    let result = result.filter(|r| r.kind() == jv::ARRAY)?;
+    let mut out = Vec::new();
     for i in 0..result.len() {
         let item = result.item(i);
         let Some(range) = get(item, b"range") else { continue };
         let (Some((sl, sc)), Some((el, ec))) = (read_position(range.get(b"start")), read_position(range.get(b"end"))) else { continue };
-        let mut text = dup_string(item, b"newText");
-        if text.is_null() {
-            text = strdup(b"");
-        }
-        let e = glib::g_malloc0(std::mem::size_of::<LspTextEdit>()) as *mut LspTextEdit;
-        *e = LspTextEdit { start_line: sl, start_col: sc, end_line: el, end_col: ec, new_text: text };
-        glib::g_ptr_array_add(out, e.cast());
+        let new_text = dup_string(item, b"newText").unwrap_or_default();
+        out.push(LspTextEdit { start_line: sl, start_col: sc, end_line: el, end_col: ec, new_text });
     }
-    out
+    Some(out)
 }
 
 /// A Command ({title, command, arguments}) into action
-unsafe fn read_command(a: &mut LspCodeAction, cmd: J) {
-    let name = dup_string(cmd, b"command");
-    if name.is_null() {
-        return;
-    }
-    glib::g_free(a.command.cast());
-    a.command = name;
+fn read_command(a: &mut LspCodeAction, cmd: J) {
+    let Some(name) = dup_string(cmd, b"command") else { return };
+    a.command = Some(name);
     let args = get(cmd, b"arguments").filter(|v| v.kind() == jv::ARRAY);
-    glib::g_free(a.arguments.cast());
-    a.arguments = args.map_or(null_mut(), |v| strdup(&v.to_json()));
+    a.arguments = args.map(|v| glib::cstring(&v.to_json()));
 }
 
-/// # Safety
-/// `item` is NULL or a JsonValue.
-pub unsafe extern "C" fn lsp_parse_code_action(item: *const JsonValue) -> *mut LspCodeAction {
-    let Some(obj) = item.as_ref().filter(|i| i.kind() == jv::OBJECT) else { return null_mut() };
+/// A code action (or a bare Command), None without a title
+pub fn lsp_parse_code_action(item: Option<&JsonValue>) -> Option<LspCodeAction> {
+    let obj = item.filter(|i| i.kind() == jv::OBJECT)?;
     let item = Some(obj);
-    let title = dup_string(item, b"title");
-    if title.is_null() {
-        return null_mut();
-    }
-    let ap = glib::g_malloc0(std::mem::size_of::<LspCodeAction>()) as *mut LspCodeAction;
-    let a = &mut *ap;
-    a.title = title;
-    a.json = strdup(&obj.to_json());
+    let title = dup_string(item, b"title")?;
+    let mut a = LspCodeAction { title, json: glib::cstring(&obj.to_json()), ..LspCodeAction::default() };
     let command = get(item, b"command");
     if is_type(command, jv::STRING) {
         // A bare Command
-        read_command(a, item);
-        return ap;
+        read_command(&mut a, item);
+        return Some(a);
     }
     a.kind = dup_string(item, b"kind");
-    a.preferred = is_true(get(item, b"isPreferred")) as Gboolean;
+    a.preferred = is_true(get(item, b"isPreferred"));
     let disabled = get(item, b"disabled");
     if is_type(disabled, jv::OBJECT) {
-        a.disabled = dup_string(disabled, b"reason");
-        if a.disabled.is_null() {
-            a.disabled = strdup(b"");
-        }
+        a.disabled = Some(dup_string(disabled, b"reason").unwrap_or_default());
     }
-    a.edit = lsp_parse_workspace_edit(ptr(get(item, b"edit"))).cast();
+    a.edit = lsp_parse_workspace_edit(get(item, b"edit"));
     if is_type(command, jv::OBJECT) {
-        read_command(a, command);
+        read_command(&mut a, command);
     }
-    ap
+    Some(a)
 }
 
 /// The group of an action in the list: preferred, quick fix, other, disabled
-unsafe fn rank(a: &LspCodeAction) -> usize {
-    if !a.disabled.is_null() {
+fn rank(a: &LspCodeAction) -> usize {
+    if a.disabled.is_some() {
         return 3;
     }
-    if a.preferred != 0 {
+    if a.preferred {
         return 0;
     }
-    match cstr(a.kind) {
+    match a.kind.as_ref().map(|k| k.as_bytes()) {
         Some(k) if k == b"quickfix" || k.starts_with(b"quickfix.") => 1,
         _ => 2,
     }
 }
 
-unsafe extern "C" fn free_action(p: *mut c_void) {
-    lsp_code_action_free(p.cast());
-}
-
-/// # Safety
-/// `result` is NULL or a JsonValue.
-pub unsafe extern "C" fn lsp_parse_code_actions(result: *const JsonValue) -> *mut GPtrArray {
-    let Some(result) = result.as_ref().filter(|r| r.kind() == jv::ARRAY) else { return null_mut() };
-    let mut groups: [Vec<*mut LspCodeAction>; 4] = Default::default();
+/// The code actions of an answer, sorted (preferred, quick fixes, the
+/// rest, disabled last); None for none
+pub fn lsp_parse_code_actions(result: Option<&JsonValue>) -> Option<Vec<LspCodeAction>> {
+    let result = result.filter(|r| r.kind() == jv::ARRAY)?;
+    let mut groups: [Vec<LspCodeAction>; 4] = Default::default();
     for i in 0..result.len() {
-        let a = lsp_parse_code_action(ptr(result.item(i)));
-        if !a.is_null() {
-            groups[rank(&*a)].push(a);
+        if let Some(a) = lsp_parse_code_action(result.item(i)) {
+            groups[rank(&a)].push(a);
         }
     }
-    let all: Vec<*mut LspCodeAction> = groups.concat();
-    if all.is_empty() {
-        return null_mut();
-    }
-    glib::ptr_array_from(&all, free_action)
+    let all: Vec<LspCodeAction> = groups.concat();
+    (!all.is_empty()).then_some(all)
 }
 
-/// # Safety
-/// `params` is NULL or a JsonValue.
-pub unsafe extern "C" fn lsp_parse_apply_edit(params: *const JsonValue) -> *mut c_void {
-    let params = params.as_ref();
+/// The edit of a workspace/applyEdit request
+pub fn lsp_parse_apply_edit(params: Option<&JsonValue>) -> Option<LspWorkspaceEdit> {
     if is_type(params, jv::OBJECT) {
-        lsp_parse_workspace_edit(ptr(get(params, b"edit"))).cast()
+        lsp_parse_workspace_edit(get(params, b"edit"))
     } else {
-        null_mut()
+        None
     }
 }

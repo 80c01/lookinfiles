@@ -95,15 +95,14 @@ unsafe extern "C" fn on_renamed(app: *mut AppData, edits: c_uint, files: c_uint,
     rename_ctx_free(ctx);
 }
 
-unsafe extern "C" fn on_rename_edits(app: *mut AppData, _tab: *mut EditorTab, edit: *mut c_void, data: *mut c_void) {
+unsafe fn on_rename_edits(app: *mut AppData, _tab: *mut EditorTab, edit: Option<&LspWorkspaceEdit>, data: *mut c_void) {
     let ctx = data as *mut RenameCtx;
-    let edit = edit as *mut LspWorkspaceEdit;
-    if edit.is_null() || (*edit).files.is_null() || (*(*edit).files).len == 0 {
+    let Some(edit) = edit.filter(|e| !e.files.is_empty()) else {
         report_msg(&*ctx, tr_static("No rename edits returned by language server"));
         rename_ctx_free(ctx);
         return;
-    }
-    code_edits_apply(app, edit.cast(), (*ctx).utf8, Some(on_renamed), ctx.cast());
+    };
+    code_edits_apply(app, edit, (*ctx).utf8, Some(on_renamed), ctx.cast());
 }
 
 struct RenameDialog {

@@ -367,8 +367,7 @@ struct LspQuery {
     query: *mut c_char,
 }
 
-unsafe extern "C" fn on_lsp_symbols(app: *mut AppData, tab: *mut EditorTab, symbols: *mut gffi::GPtrArray,
-                                    data: *mut c_void) {
+unsafe fn on_lsp_symbols(app: *mut AppData, tab: *mut EditorTab, symbols: Option<&[LspSymbol]>, data: *mut c_void) {
     let lq = Box::from_raw(data as *mut LspQuery);
     let pp = lq.picker;
     let query = lq.query;
@@ -380,28 +379,26 @@ unsafe extern "C" fn on_lsp_symbols(app: *mut AppData, tab: *mut EditorTab, symb
     }
     let p = &mut *pp;
     p.lsp_req_id = 0;
-    if symbols.is_null() {
+    let Some(syms) = symbols else {
         // Server failed or gave no answer: fall back to index
         start_worker_search(pp, query);
         gffi::g_free(query.cast());
         return;
-    }
+    };
     gffi::g_free(query.cast());
 
     gio::g_list_store_remove_all(p.store);
     let mut counts = [0 as c_uint; N_KINDS];
-    let syms = std::slice::from_raw_parts((*symbols).pdata as *const *const LspSymbol, (*symbols).len as usize);
-    for &s in syms {
-        if ((*s).kind as c_uint as usize) < N_KINDS {
-            counts[(*s).kind as usize] += 1;
+    for s in syms {
+        if (s.kind as c_uint as usize) < N_KINDS {
+            counts[s.kind as usize] += 1;
         }
     }
     code_kind_drop_set_counts(p.kinds, counts.as_ptr());
     let kinds = code_kind_drop_kinds(p.kinds);
     let mut taken: c_uint = 0;
     let mut more = false;
-    for &s in syms {
-        let s = &*s;
+    for s in syms {
         if !code_symbol_kind_in(s.kind, kinds) {
             continue;
         }
@@ -410,21 +407,19 @@ unsafe extern "C" fn on_lsp_symbols(app: *mut AppData, tab: *mut EditorTab, symb
             break;
         }
         taken += 1;
-        let path: *const c_char = if !s.path.is_null() {
-            s.path
+        let path: *const c_char = if let Some(p) = &s.path {
+            p.as_ptr()
         } else if !tab.is_null() {
             (*tab).path
         } else {
             null()
         };
-        let detail = if !s.detail.is_null() && !s.container.is_null() {
-            gffi::g_strdup_printf(tr_static("%1$s · in %2$s"), s.detail, s.container)
-        } else if !s.container.is_null() {
-            gffi::g_strdup_printf(tr_static("in %s"), s.container)
-        } else {
-            gffi::g_strdup(s.detail)
+        let detail = match (&s.detail, &s.container) {
+            (Some(d), Some(c)) => gffi::g_strdup_printf(tr_static("%1$s · in %2$s"), d.as_ptr(), c.as_ptr()),
+            (None, Some(c)) => gffi::g_strdup_printf(tr_static("in %s"), c.as_ptr()),
+            (d, None) => d.as_ref().map_or(null_mut(), |d| gffi::g_strdup(d.as_ptr())),
         };
-        add_row(p, s.name, detail, code_symbol_kind_name(s.kind).as_ptr(), path, s.line, s.column);
+        add_row(p, s.name.as_ptr(), detail, code_symbol_kind_name(s.kind).as_ptr(), path, s.line, s.column);
         gffi::g_free(detail.cast());
     }
     let srv = code_intel_server_label(app, tab);

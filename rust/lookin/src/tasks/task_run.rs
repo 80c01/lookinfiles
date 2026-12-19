@@ -14,7 +14,7 @@ use crate::editor::editor::editor_tab_write;
 use crate::editor::editor_modes::editor_tab_label_update;
 use crate::latex::latex_build::latex_build_show_built;
 use crate::editor::editor_watch::{editor_watch_before_save, EDITOR_WATCH_SAVE_OK};
-use crate::code::code_diag::{code_diag_entry_free, code_diag_set_task, CodeDiagEntry};
+use crate::code::code_diag::{code_diag_set_task, CodeDiagEntry};
 use crate::code::lsp_protocol::LspDiagnostic;
 use crate::core::app_events::{app_emit, app_notice};
 use crate::core::app_types::{AppData, EditorTab};
@@ -301,18 +301,16 @@ unsafe fn take_line(r: *mut Run, line: &[u8], shown: &mut Vec<u8>) {
 /// The messages of r with a file go to the diagnostics: underlined in the
 /// editor tabs, listed in the Problems tab, until the next task
 unsafe fn publish_diagnostics(r: *mut Run, msgs: &[Message], local: bool) {
-    let entries = gffi::g_ptr_array_new_with_free_func(Some(entry_free));
+    let mut entries = Vec::new();
     let def = &(*r).def;
     let source = gffi::g_path_get_basename(if def.shell { c"sh".as_ptr() } else { def.argv.first().map_or(null(), |a| a.as_ptr()) });
     for msg in msgs {
         let here = if local { None } else { Some(message_here(r, msg)) };
         let m = here.as_ref().unwrap_or(msg);
         let Some(file) = m.file.as_deref().filter(|_| m.line > 0) else { continue };
-        let e = gffi::g_malloc0(std::mem::size_of::<CodeDiagEntry>()) as *mut CodeDiagEntry;
-        (*e).path = crate::glib::strdup(file);
         let line = m.line - 1;
         let column = (m.column - 1).max(0);
-        (*e).diag = LspDiagnostic {
+        let diag = LspDiagnostic {
             line,
             column,
             end_line: line,
@@ -322,18 +320,13 @@ unsafe fn publish_diagnostics(r: *mut Run, msgs: &[Message], local: bool) {
                 MSG_WARNING => LSP_SEVERITY_WARNING,
                 _ => LSP_SEVERITY_INFO,
             },
-            message: crate::glib::strdup(&m.text),
-            source: gffi::g_strdup(source),
+            message: crate::glib::cstring(&m.text),
+            source: Some(std::ffi::CStr::from_ptr(source).to_owned()),
         };
-        gffi::g_ptr_array_add(entries, e.cast());
+        entries.push(CodeDiagEntry { path: crate::glib::cstring(file), diag });
     }
-    code_diag_set_task((*r).app, entries);
-    gffi::g_ptr_array_unref(entries);
+    code_diag_set_task((*r).app, &entries);
     gffi::g_free(source.cast());
-}
-
-unsafe extern "C" fn entry_free(p: *mut c_void) {
-    code_diag_entry_free(p.cast());
 }
 
 fn count_kind(msgs: &[Message], kind: c_int) -> c_uint {
@@ -859,7 +852,7 @@ unsafe fn start_run(app: *mut AppData, def: &TaskDef, project: *const c_char, qu
         (*st).last_project = gffi::g_strdup(project);
     }
     let saved = if !quiet && (*app).settings.task_save_first != 0 { save_under(app, project) } else { 0 };
-    code_diag_set_task(app, null_mut()); // the last task's messages are old now
+    code_diag_set_task(app, &[]); // the last task's messages are old now
 
     let d = def;
     // A LaTeX document: its PDF in the preview comes first

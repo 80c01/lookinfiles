@@ -10,7 +10,7 @@ use crate::code::code_intel::{code_intel_cancel, code_intel_completion, code_int
 use crate::code::code_nav::code_nav_is_code;
 use crate::code::code_symbol::{code_is_word_char, code_lang_from_name};
 use crate::code::lsp_edit::lsp_edit_buffer_identifiers;
-use crate::code::lsp_protocol::{LspCompletionItem, LspCompletionList};
+use crate::code::lsp_protocol::LspCompletionList;
 use crate::core::app_types::{AppData, EditorTab};
 use crate::theme::palette::{palette_color, PAL_FG_SUBTLE};
 use crate::theme::theme::theme_add_css;
@@ -564,7 +564,8 @@ unsafe fn show_buffer_fallback(ccp: *mut CodeComplete, prefix: *const c_char) {
     if lang == LANG_NONE {
         lang = LANG_C;
     }
-    let words = lsp_edit_buffer_identifiers(text, libc::strlen(text), lang, prefix, MAX_COMP_ITEMS);
+    let words = lsp_edit_buffer_identifiers(crate::glib::cstr(text).unwrap_or_default(), lang,
+                                            crate::glib::cstr(prefix).unwrap_or_default(), MAX_COMP_ITEMS);
     gffi::g_free(text.cast());
 
     if !cc.all_items.is_null() {
@@ -572,14 +573,13 @@ unsafe fn show_buffer_fallback(ccp: *mut CodeComplete, prefix: *const c_char) {
     }
     cc.all_items = gffi::g_ptr_array_new_with_free_func(Some(object_unref));
     cc.incomplete = false;
-    for i in 0..(*words).len as usize {
+    for w in &words {
         let obj = item_new();
         let it = item_of(obj);
-        it.label = gffi::g_strdup(*(*words).pdata.add(i) as *const c_char);
+        it.label = crate::glib::strdup(w);
         it.kind = SYM_VARIABLE;
         gffi::g_ptr_array_add(cc.all_items, obj);
     }
-    gffi::g_ptr_array_unref(words.cast());
     refilter_and_present(ccp, prefix);
 }
 
@@ -589,7 +589,7 @@ struct CompReq {
     manual: bool,
 }
 
-unsafe extern "C" fn on_lsp_completions(_app: *mut AppData, tab: *mut EditorTab, list: *const c_void, data: *mut c_void) {
+unsafe fn on_lsp_completions(_app: *mut AppData, tab: *mut EditorTab, list: Option<&LspCompletionList>, data: *mut c_void) {
     let req = Box::from_raw(data as *mut CompReq);
     let ccp = req.cc;
     if ccp.is_null() || comp_of(tab) != ccp || req.serial != (*ccp).serial {
@@ -607,8 +607,7 @@ unsafe extern "C" fn on_lsp_completions(_app: *mut AppData, tab: *mut EditorTab,
         code_complete_hide(tab);
         return;
     }
-    let list = list as *const LspCompletionList;
-    if list.is_null() || (*list).items.is_null() || (*(*list).items).len == 0 {
+    let Some(list) = list.filter(|l| !l.items.is_empty()) else {
         if req.manual && *pfx != 0 {
             show_buffer_fallback(ccp, pfx);
         } else {
@@ -616,31 +615,30 @@ unsafe extern "C" fn on_lsp_completions(_app: *mut AppData, tab: *mut EditorTab,
         }
         gffi::g_free(pfx.cast());
         return;
-    }
+    };
 
     if !cc.all_items.is_null() {
         gffi::g_ptr_array_unref(cc.all_items);
     }
     cc.all_items = gffi::g_ptr_array_new_with_free_func(Some(object_unref));
-    cc.incomplete = (*list).incomplete != FALSE;
-    let items = (*list).items;
-    for i in 0..(*items).len as usize {
-        let src = &*(*(*items).pdata.add(i) as *const LspCompletionItem);
+    cc.incomplete = list.incomplete;
+    let dup = |s: &Option<std::ffi::CString>| s.as_ref().map_or(null_mut(), |s| gffi::g_strdup(s.as_ptr()));
+    for src in &list.items {
         let obj = item_new();
         let it = item_of(obj);
-        it.label = gffi::g_strdup(src.label);
-        it.detail = gffi::g_strdup(src.detail);
-        it.documentation = gffi::g_strdup(src.documentation);
-        it.insert_text = gffi::g_strdup(src.insert_text);
-        it.filter_text = gffi::g_strdup(src.filter_text);
-        it.sort_text = gffi::g_strdup(src.sort_text);
+        it.label = gffi::g_strdup(src.label.as_ptr());
+        it.detail = dup(&src.detail);
+        it.documentation = dup(&src.documentation);
+        it.insert_text = dup(&src.insert_text);
+        it.filter_text = dup(&src.filter_text);
+        it.sort_text = dup(&src.sort_text);
         it.kind = src.kind;
-        it.has_edit = src.has_edit != FALSE;
+        it.has_edit = src.has_edit;
         it.edit_start_line = src.edit_start_line;
         it.edit_start_col = src.edit_start_col;
         it.edit_end_line = src.edit_end_line;
         it.edit_end_col = src.edit_end_col;
-        it.edit_text = gffi::g_strdup(src.edit_text);
+        it.edit_text = dup(&src.edit_text);
         gffi::g_ptr_array_add(cc.all_items, obj);
     }
 

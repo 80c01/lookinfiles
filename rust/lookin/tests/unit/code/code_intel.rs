@@ -27,11 +27,11 @@ use lookin::code::code_intel::{
     code_intel_request, code_intel_server_column, code_intel_server_label, code_intel_shutdown,
     code_intel_signature_triggers, code_intel_utf8_positions, CODE_INTEL_READY, CODE_INTEL_RUNNING, CODE_INTEL_START,
 };
-use lookin::code::lsp_protocol::{LspDiagnostic, LspLocation};
+use lookin::code::lsp_actions::LspCodeAction;
+use lookin::code::lsp_protocol::{LspCompletionList, LspLocation};
 use lookin::core::app_types::{AppData, EditorTab};
 use lookin::editor::editor_defs::EDITOR_MODE_ORGMODE;
 use lookin::formats::json_view::JsonValue;
-use glib::ffi::GPtrArray;
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_void};
 use std::path::PathBuf;
@@ -149,19 +149,16 @@ fn label(w: &World) -> Option<String> {
     unsafe { owned(code_intel_server_label(w.app, w.tab)) }
 }
 
-unsafe extern "C" fn on_locations(_app: *mut AppData, _tab: *mut EditorTab, locs: *mut GPtrArray, data: *mut c_void) {
+unsafe fn on_locations(_app: *mut AppData, _tab: *mut EditorTab, locs: Option<&[LspLocation]>, data: *mut c_void) {
     calls_push(&format!("[locations {}", data as usize as i32));
-    if !locs.is_null() {
-        for i in 0..(*locs).len {
-            let l = *(*locs).pdata.add(i as usize) as *const LspLocation;
-            let path = borrowed((*l).path).unwrap();
-            calls_push(&format!(" {}:{}:{}", &path[path.rfind('/').unwrap() + 1..], (*l).line, (*l).column));
-        }
+    for l in locs.unwrap_or_default() {
+        let path = l.path.to_str().unwrap();
+        calls_push(&format!(" {}:{}:{}", &path[path.rfind('/').unwrap() + 1..], l.line, l.column));
     }
     calls_push("]");
 }
 
-unsafe extern "C" fn on_completion(_app: *mut AppData, _tab: *mut EditorTab, _list: *const c_void, data: *mut c_void) {
+unsafe fn on_completion(_app: *mut AppData, _tab: *mut EditorTab, _list: Option<&LspCompletionList>, data: *mut c_void) {
     calls_push(&format!("[completion {}]", data as usize as i32));
 }
 
@@ -183,9 +180,9 @@ unsafe extern "C" fn params_doc(_app: *mut AppData, _tab: *mut EditorTab, path: 
     gstr(&format!("{{\"textDocument\":{{\"uri\":\"file://{}\"}}}}", borrowed(path).unwrap()))
 }
 
-unsafe extern "C" fn on_actions(_app: *mut AppData, _tab: *mut EditorTab, actions: *mut GPtrArray, _utf8: c_int,
-                                data: *mut c_void) {
-    calls_push(&format!("[actions {} {}]", data as usize as i32, if actions.is_null() { 0 } else { (*actions).len }));
+unsafe fn on_actions(_app: *mut AppData, _tab: *mut EditorTab, actions: Option<&[LspCodeAction]>, _utf8: c_int,
+                     data: *mut c_void) {
+    calls_push(&format!("[actions {} {}]", data as usize as i32, actions.map_or(0, <[_]>::len)));
 }
 
 /// Whether the server's log has the line
@@ -320,23 +317,19 @@ fn server() {
     ));
     fake_lsp::barrier();
     let canon = cstr(&in_project("main.c"));
-    // SAFETY: the world's app; the array of diagnostics returned, unref'd
+    // SAFETY: the world's app; the diagnostics read before the tables change
     unsafe {
         let d = code_diag_file(w.app, canon.as_ptr());
-        assert!(!d.is_null());
-        assert_eq!((*d).len, 1);
-        let x = *(*d).pdata as *const LspDiagnostic;
-        assert_eq!((*x).column, 4);
-        assert_eq!((*x).end_column, 7);
-        glib::ffi::g_ptr_array_unref(d);
+        assert_eq!(d.len(), 1);
+        assert_eq!(d[0].column, 4);
+        assert_eq!(d[0].end_column, 7);
     }
     assert_eq!(label(&w).as_deref(), Some("Fake Server: 1 error"));
     let other_s = in_project("other.c");
     let other = cstr(&other_s);
-    // SAFETY: the world's app, a C string, an empty array given away
+    // SAFETY: the world's app, a C string
     unsafe {
-        let none = glib::ffi::g_ptr_array_new();
-        code_diag_store(w.app, other.as_ptr(), null_mut(), none.cast());
+        code_diag_store(w.app, other.as_ptr(), null_mut(), Vec::new());
         assert_ne!(code_diag_known(w.app, other.as_ptr()), 0);
     }
     fake_lsp::send(&format!(

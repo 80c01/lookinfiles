@@ -8,7 +8,7 @@ use crate::support::app::{app_new, gstr};
 use crate::support::display::no_display;
 use crate::support::text::{set_text, text};
 use crate::support::widget_tree::unref;
-use crate::support::{owned, set_contents, tmp_dir, Suite};
+use crate::support::{cstr, owned, set_contents, tmp_dir, Suite};
 use glib::ffi as gf;
 use gtk4::ffi as g;
 use gtk4::ffi::GtkTextBuffer;
@@ -26,36 +26,9 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-fn edit_new(sl: i32, sc: i32, el: i32, ec: i32, t: Option<&str>) -> *mut LspTextEdit {
-    // SAFETY: a zeroed LspTextEdit
-    unsafe {
-        let e = gf::g_malloc0(std::mem::size_of::<LspTextEdit>()) as *mut LspTextEdit;
-        (*e).start_line = sl;
-        (*e).start_col = sc;
-        (*e).end_line = el;
-        (*e).end_col = ec;
-        (*e).new_text = t.map_or(null_mut(), gstr);
-        e
-    }
-}
-
-fn edits_new() -> *mut gf::GPtrArray {
-    type Free = unsafe extern "C" fn(*mut LspTextEdit);
-    // SAFETY: the free function of the elements, taking a pointer
-    unsafe {
-        let free = std::mem::transmute::<Free, unsafe extern "C" fn(gf::gpointer)>(lsp_text_edit_free as Free);
-        gf::g_ptr_array_new_with_free_func(Some(free))
-    }
-}
-
-fn add<T>(a: *mut gf::GPtrArray, x: *mut T) {
-    // SAFETY: a live array taking the element
-    unsafe { gf::g_ptr_array_add(a, x.cast()) };
-}
-
-fn unref_array(a: *mut gf::GPtrArray) {
-    // SAFETY: an array the case owns
-    unsafe { gf::g_ptr_array_unref(a) };
+/// An edit (no text: "")
+fn edit_new(sl: i32, sc: i32, el: i32, ec: i32, t: Option<&str>) -> LspTextEdit {
+    LspTextEdit { start_line: sl, start_col: sc, end_line: el, end_col: ec, new_text: cstr(t.unwrap_or("")) }
 }
 
 fn line_of(buf: *mut GtkTextBuffer, l: i32) -> Option<String> {
@@ -63,9 +36,9 @@ fn line_of(buf: *mut GtkTextBuffer, l: i32) -> Option<String> {
     unsafe { owned(code_edits_line(buf, l)) }
 }
 
-fn apply_buffer(buf: *mut GtkTextBuffer, edits: *mut gf::GPtrArray, utf8: bool) -> c_uint {
-    // SAFETY: a live buffer, NULL or an array of LspTextEdit
-    unsafe { code_edits_apply_buffer(buf, edits.cast(), utf8.into()) }
+fn apply_buffer(buf: *mut GtkTextBuffer, edits: &[LspTextEdit], utf8: bool) -> c_uint {
+    // SAFETY: a live buffer
+    unsafe { code_edits_apply_buffer(buf, edits, utf8.into()) }
 }
 
 fn line() {
@@ -96,11 +69,8 @@ fn buffer() {
     unsafe { g::gtk_text_buffer_set_enable_undo(buf, 1) };
     set_text(buf, "int a = b;\nint c;\n");
     // Given first to last: applied last first, so the places hold
-    let edits = edits_new();
-    add(edits, edit_new(0, 4, 0, 5, Some("alpha")));
-    add(edits, edit_new(0, 8, 0, 9, Some("beta")));
-    add(edits, edit_new(1, 4, 1, 5, Some("gamma")));
-    assert_eq!(apply_buffer(buf, edits, true), 3);
+    let edits = [edit_new(0, 4, 0, 5, Some("alpha")), edit_new(0, 8, 0, 9, Some("beta")), edit_new(1, 4, 1, 5, Some("gamma"))];
+    assert_eq!(apply_buffer(buf, &edits, true), 3);
     assert_eq!(text(buf), "int alpha = beta;\nint gamma;\n");
     // One undo takes all back
     // SAFETY: a live buffer
@@ -109,26 +79,20 @@ fn buffer() {
         g::gtk_text_buffer_undo(buf);
     }
     assert_eq!(text(buf), "int a = b;\nint c;\n");
-    unref_array(edits);
 
     // UTF-16 columns: 𝄞 counts two, é one
     set_text(buf, "𝄞é x\n");
-    let edits = edits_new();
-    add(edits, edit_new(0, 4, 0, 5, Some("y")));
-    assert_eq!(apply_buffer(buf, edits, false), 1);
+    let edits = [edit_new(0, 4, 0, 5, Some("y"))];
+    assert_eq!(apply_buffer(buf, &edits, false), 1);
     assert_eq!(text(buf), "𝄞é y\n");
-    unref_array(edits);
 
     // Out of range: clamped to the line ends and the last line (an end line
     // past the buffer reads as empty, its column 0: "cd" goes)
     set_text(buf, "ab\ncd");
-    let edits = edits_new();
-    add(edits, edit_new(1, 9, 7, 9, Some("!")));
-    add(edits, edit_new(0, 1, 0, 1, None));
-    assert_eq!(apply_buffer(buf, edits, true), 2);
+    let edits = [edit_new(1, 9, 7, 9, Some("!")), edit_new(0, 1, 0, 1, None)];
+    assert_eq!(apply_buffer(buf, &edits, true), 2);
     assert_eq!(text(buf), "ab\n!");
-    unref_array(edits);
-    assert_eq!(apply_buffer(buf, null_mut(), true), 0);
+    assert_eq!(apply_buffer(buf, &[], true), 0);
     unref(buf);
 }
 
@@ -144,18 +108,11 @@ unsafe extern "C" fn on_done(_app: *mut AppData, edits: c_uint, files: c_uint, f
     GOT_CALLS.set(GOT_CALLS.get() + 1);
 }
 
-fn file_edits(path: &std::path::Path) -> (*mut LspFileEdits, *mut gf::GPtrArray) {
-    // SAFETY: a zeroed LspFileEdits
-    unsafe {
-        let fe = gf::g_malloc0(std::mem::size_of::<LspFileEdits>()) as *mut LspFileEdits;
-        (*fe).path = gstr(path.to_str().unwrap());
-        let edits = edits_new();
-        (*fe).edits = edits.cast();
-        (fe, edits)
-    }
+fn file_edits(path: &std::path::Path, edits: Vec<LspTextEdit>) -> LspFileEdits {
+    LspFileEdits { path: cstr(path.to_str().unwrap()), edits }
 }
 
-fn apply(app: *mut AppData, e: *mut LspWorkspaceEdit) {
+fn apply(app: *mut AppData, e: &LspWorkspaceEdit) {
     // SAFETY: the app, a workspace edit, a C string for the callback
     unsafe { code_edits_apply(app, e, 1, Some(on_done), c"data".as_ptr() as *mut c_void) };
 }
@@ -182,33 +139,21 @@ fn workspace() {
         (*app).editors = gf::g_list_append(null_mut(), tab.cast());
 
         // Only the open tab: done at once
-        let e = gf::g_malloc0(std::mem::size_of::<LspWorkspaceEdit>()) as *mut LspWorkspaceEdit;
-        type Free = unsafe extern "C" fn(*mut LspFileEdits);
-        let free = std::mem::transmute::<Free, unsafe extern "C" fn(gf::gpointer)>(lsp_file_edits_free as Free);
-        let files = gf::g_ptr_array_new_with_free_func(Some(free));
-        (*e).files = files.cast();
-        let (fe, edits) = file_edits(&open_path);
-        add(edits, edit_new(0, 0, 0, 2, Some("IN")));
-        add(files, fe);
+        let mut e = LspWorkspaceEdit::default();
+        e.files.push(file_edits(&open_path, vec![edit_new(0, 0, 0, 2, Some("IN"))]));
         GOT_CALLS.set(0);
-        apply(app, e);
+        apply(app, &e);
         assert_eq!(GOT_CALLS.get(), 1);
         assert_eq!(GOT.get(), (1, 1, 0));
         assert_eq!(text((*tab).buffer), "IN the tab\n");
 
         // A closed file and a missing one: on a worker
-        let (fe, edits) = file_edits(&disk_path);
-        add(edits, edit_new(0, 4, 0, 7, Some("new")));
-        add(edits, edit_new(1, 4, 1, 8, Some("new2")));
-        add(files, fe);
-        let (fe, edits) = file_edits(&missing);
-        add(edits, edit_new(0, 0, 0, 0, Some("x")));
-        add(files, fe);
-        let (fe, _) = file_edits(&disk_path); // no edits: skipped
-        add(files, fe);
+        e.files.push(file_edits(&disk_path, vec![edit_new(0, 4, 0, 7, Some("new")), edit_new(1, 4, 1, 8, Some("new2"))]));
+        e.files.push(file_edits(&missing, vec![edit_new(0, 0, 0, 0, Some("x"))]));
+        e.files.push(file_edits(&disk_path, Vec::new())); // no edits: skipped
         GOT_CALLS.set(0);
-        apply(app, e);
-        lsp_workspace_edit_free(e);
+        apply(app, &e);
+        drop(e);
         assert_eq!(GOT_CALLS.get(), 0);
         let deadline = gf::g_get_monotonic_time() + 10 * gf::G_USEC_PER_SEC as i64;
         while GOT_CALLS.get() == 0 && gf::g_get_monotonic_time() < deadline {

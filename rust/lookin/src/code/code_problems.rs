@@ -12,7 +12,7 @@ use crate::editor::editor::editor_open_at;
 use crate::editor::editor_notebooks::{editor_page_set_layout_key, editor_page_set_movable, editor_remove_page};
 use crate::code::code_diag::{code_diag_all, code_diag_step, CodeDiagEntry};
 use crate::code::code_index::code_index_project_root;
-use crate::code::lsp_protocol::{lsp_diagnostic_free, LspDiagnostic};
+
 use crate::core::app_types::{AppData, EditorTab, VirtualLayout};
 use crate::gettext::{ntr, tr_static};
 use crate::theme::icons::{file_type_image_new, file_type_image_set, icon_button_new, icon_label_new};
@@ -265,10 +265,8 @@ unsafe fn matches_filter(pp: &ProblemsPage, e: &CodeDiagEntry) -> bool {
     if pp.needle.is_null() || *pp.needle == 0 {
         return true;
     }
-    let msg = if e.diag.message.is_null() { c"".as_ptr() } else { e.diag.message as *const c_char };
-    let path = if e.path.is_null() { c"".as_ptr() } else { e.path as *const c_char };
-    lowered_has(msg, pp.needle) || lowered_has(path, pp.needle)
-    || (!e.diag.source.is_null() && lowered_has(e.diag.source, pp.needle))
+    lowered_has(e.diag.message.as_ptr(), pp.needle) || lowered_has(e.path.as_ptr(), pp.needle)
+    || e.diag.source.as_ref().is_some_and(|s| lowered_has(s.as_ptr(), pp.needle))
 }
 
 /// path after dir and a '/' (dir without its trailing slashes but one
@@ -352,7 +350,7 @@ unsafe fn populate(pp: *mut ProblemsPage) {
     let pp = &mut *pp;
     let all = code_diag_all(pp.app);
     let (mut total_err, mut total_warn, mut total_info, mut total) = (0u32, 0u32, 0u32, 0u32);
-    let mut kept: Vec<*const CodeDiagEntry> = Vec::new();
+    let mut kept: Vec<&CodeDiagEntry> = Vec::new();
 
     gffi::g_free(pp.base_dir.cast());
     pp.base_dir = gffi::g_strdup((*pp.app).base_dir);
@@ -363,9 +361,8 @@ unsafe fn populate(pp: *mut ProblemsPage) {
     };
     let open = workspace_open_paths(pp.app);
 
-    for i in 0..(*all).len as usize {
-        let e = &*(*(*all).pdata.add(i) as *const CodeDiagEntry);
-        if !in_workspace(base, open, e.path) {
+    for e in &all {
+        if !in_workspace(base, open, e.path.as_ptr()) {
             continue;
         }
         total += 1;
@@ -384,17 +381,18 @@ unsafe fn populate(pp: *mut ProblemsPage) {
     gio::g_list_store_remove_all(pp.store);
     let mut cur_path: *const c_char = null();
     for (i, &e) in kept.iter().enumerate() {
-        let e = &*e;
-        if cur_path.is_null() || gffi::g_strcmp0(cur_path, e.path) != 0 {
-            let count = kept[i..].iter().take_while(|&&k| gffi::g_strcmp0((*k).path, e.path) == 0).count() as c_uint;
-            let hdr = item_new(ProbData { header: true, path: gffi::g_strdup(e.path), shown: rel_path_for(pp.app, e.path),
+        let path = e.path.as_ptr();
+        if cur_path.is_null() || gffi::g_strcmp0(cur_path, path) != 0 {
+            let count = kept[i..].iter().take_while(|k| k.path == e.path).count() as c_uint;
+            let hdr = item_new(ProbData { header: true, path: gffi::g_strdup(path), shown: rel_path_for(pp.app, path),
                                           count, ..Default::default() });
             gio::g_list_store_append(pp.store, hdr.cast());
             gobject::g_object_unref(hdr);
-            cur_path = e.path;
+            cur_path = path;
         }
-        let it = item_new(ProbData { path: gffi::g_strdup(e.path), message: one_line_message(e.diag.message),
-                                     source: gffi::g_strdup(e.diag.source), severity: e.diag.severity,
+        let source = e.diag.source.as_ref().map_or(null_mut(), |s| gffi::g_strdup(s.as_ptr()));
+        let it = item_new(ProbData { path: gffi::g_strdup(path), message: one_line_message(e.diag.message.as_ptr()),
+                                     source, severity: e.diag.severity,
                                      line: e.diag.line, column: e.diag.column, ..Default::default() });
         gio::g_list_store_append(pp.store, it.cast());
         gobject::g_object_unref(it);
@@ -430,7 +428,6 @@ unsafe fn populate(pp: *mut ProblemsPage) {
     };
     gtk::gtk_label_set_markup(pp.summary.cast(), m);
     gffi::g_free(m.cast());
-    gffi::g_ptr_array_unref(all);
 }
 
 unsafe extern "C" fn on_filter_toggled(_btn: *mut gtk::GtkToggleButton, data: *mut c_void) {
@@ -851,14 +848,12 @@ pub unsafe extern "C" fn code_problems_step(app: *mut AppData, tab: *mut EditorT
     let line = gtk::gtk_text_iter_get_line(&cur);
     let idx = gtk::gtk_text_iter_get_line_index(&cur);
 
-    let (mut target_line, mut target_idx) = (0, 0);
-    let mut diag: *mut LspDiagnostic = null_mut();
-    if code_diag_step(app, tab, line, idx, forward, &mut target_line, &mut target_idx, &mut diag) == FALSE {
+    let Some((target_line, target_idx, diag)) = code_diag_step(app, tab, line, idx, forward != FALSE) else {
         if let Some(m) = message {
             m(tab, tr_static("No diagnostics in this file"));
         }
         return FALSE;
-    }
+    };
 
     let lines = gtk::gtk_text_buffer_get_line_count(buffer);
     let mut dst: gtk::GtkTextIter = std::mem::zeroed();
@@ -872,16 +867,13 @@ pub unsafe extern "C" fn code_problems_step(app: *mut AppData, tab: *mut EditorT
     gtk::gtk_text_view_scroll_to_mark((*tab).view.cast(), gtk::gtk_text_buffer_get_insert(buffer), 0.15, FALSE, 0.0, 0.3);
 
     if let Some(m) = message {
-        if !diag.is_null() {
-            let (tag, _) = sev_tag((*diag).severity);
-            let flat = one_line_message((*diag).message);
-            let msg = gffi::g_strdup_printf(c"[%s] %s (%d:%d)".as_ptr(), tag, flat, target_line + 1, target_idx + 1);
-            m(tab, msg);
-            gffi::g_free(msg.cast());
-            gffi::g_free(flat.cast());
-        }
+        let (tag, _) = sev_tag(diag.severity);
+        let flat = one_line_message(diag.message.as_ptr());
+        let msg = gffi::g_strdup_printf(c"[%s] %s (%d:%d)".as_ptr(), tag, flat, target_line + 1, target_idx + 1);
+        m(tab, msg);
+        gffi::g_free(msg.cast());
+        gffi::g_free(flat.cast());
     }
-    lsp_diagnostic_free(diag);
     TRUE
 }
 

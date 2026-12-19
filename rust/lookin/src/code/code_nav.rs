@@ -600,42 +600,39 @@ impl Drop for ServerLookup {
     }
 }
 
-unsafe extern "C" fn on_server_definition(app: *mut AppData, tab: *mut EditorTab, locations: *mut gffi::GPtrArray,
-                                          data: *mut c_void) {
+unsafe fn on_server_definition(app: *mut AppData, tab: *mut EditorTab, locations: Option<&[LspLocation]>,
+                               data: *mut c_void) {
     let sl = Box::from_raw(data as *mut ServerLookup);
     let nav = nav_of(app);
     if sl.serial != (*nav).serial {
         return;
     }
     // The word under the cursor is not a destination
-    let mut target: *const LspLocation = null();
+    let mut target: Option<&LspLocation> = None;
     let mut count: c_uint = 0;
-    let n = if locations.is_null() { 0 } else { (*locations).len as usize };
-    for i in 0..n {
-        let loc = *(*locations).pdata.add(i) as *const LspLocation;
-        let canon = gffi::g_canonicalize_filename((*loc).path, null());
-        let here = libc::strcmp(canon, sl.origin) == 0 && (*loc).line == sl.line && (*loc).column >= sl.start
-                   && (*loc).column <= sl.end;
+    for loc in locations.unwrap_or_default() {
+        let canon = gffi::g_canonicalize_filename(loc.path.as_ptr(), null());
+        let here = libc::strcmp(canon, sl.origin) == 0 && loc.line == sl.line && loc.column >= sl.start
+                   && loc.column <= sl.end;
         gffi::g_free(canon.cast());
         if here {
             continue;
         }
-        if target.is_null() {
-            target = loc;
+        if target.is_none() {
+            target = Some(loc);
         }
         count += 1;
     }
-    if target.is_null() {
+    let Some(target) = target else {
         // Nothing (or only here): the index looks for other candidates
         start_lookup(app, tab, sl.name, sl.declaration, true, sl.line, sl.start, sl.message);
         return;
-    }
-    let target = &*target;
+    };
     let root = code_index_project_root(sl.origin);
     let server = code_intel_server_label(app, tab);
-    let dest = jump(app, tab, target.path, target.line, target.column);
+    let dest = jump(app, tab, target.path.as_ptr(), target.line, target.column);
     let decl = sl.declaration != FALSE;
-    let path = shown_path(target.path, root);
+    let path = shown_path(target.path.as_ptr(), root);
     let by = if server.is_null() { tr_static("language server") } else { server as *const c_char };
     let msg = if dest.is_null() {
         gffi::g_strdup_printf(if decl {

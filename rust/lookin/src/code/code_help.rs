@@ -544,18 +544,16 @@ pub unsafe extern "C" fn code_help_show(_app: *mut AppData, tab: *mut EditorTab)
 // Signature help
 // ---------------------------------------------------------------------------
 
-unsafe extern "C" fn on_signature(_app: *mut AppData, tab: *mut EditorTab, sig: *const c_void, data: *mut c_void) {
+unsafe fn on_signature(_app: *mut AppData, tab: *mut EditorTab, sig: Option<&LspSignature>, data: *mut c_void) {
     let hp = help_of(tab);
     if hp.is_null() || data as usize as c_uint != (*hp).serial {
         return;
     }
-    let sig = sig as *const LspSignature;
-    if sig.is_null() || *(*sig).label == 0 {
+    let Some(sig) = sig.filter(|s| !s.label.is_empty()) else {
         index_lookup(hp, (*hp).call);
         return;
-    }
-    let sig = &*sig;
-    let label = bytes(sig.label);
+    };
+    let label = sig.label.as_bytes();
     let (s, e) = (sig.param_start, sig.param_end);
     let range = if s >= 0 && e >= s && e as usize <= label.len() { Some((s as usize, e as usize)) } else { None };
     if (*tab).mode == EDITOR_MODE_EMACS || (*tab).mode == EDITOR_MODE_ORGMODE {
@@ -572,9 +570,9 @@ unsafe extern "C" fn on_signature(_app: *mut AppData, tab: *mut EditorTab, sig: 
     if sig.count > 1 {
         md.extend_from_slice(format!("  (1 of {})", sig.count).as_bytes());
     }
-    if !sig.documentation.is_null() {
+    if let Some(documentation) = &sig.documentation {
         md.extend_from_slice(b"\n\n");
-        md.extend_from_slice(bytes(sig.documentation));
+        md.extend_from_slice(documentation.as_bytes());
     }
     let md = cstring(md);
     show_card(hp, CardKind::Signature, md.as_ptr());

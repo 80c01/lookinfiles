@@ -18,7 +18,7 @@ use gtk4::ffi as gtk;
 use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+use std::ffi::{c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
 use std::rc::Rc;
 
@@ -168,8 +168,7 @@ unsafe fn start_scan(r: *mut Request, check_tab: bool) {
 // Language server
 // ---------------------------------------------------------------------------
 
-unsafe extern "C" fn on_server_symbols(_app: *mut AppData, _tab: *mut EditorTab, symbols: *mut gffi::GPtrArray,
-                                       data: *mut c_void) {
+unsafe fn on_server_symbols(_app: *mut AppData, _tab: *mut EditorTab, symbols: Option<&[LspSymbol]>, data: *mut c_void) {
     let r: *mut Request = data.cast();
     if (*r).wait_source != 0 {
         // Answered in time: the wait's reference goes (the server's stays)
@@ -181,17 +180,16 @@ unsafe extern "C" fn on_server_symbols(_app: *mut AppData, _tab: *mut EditorTab,
         request_unref(r);
         return;
     }
-    if symbols.is_null() || (*symbols).len == 0 {
+    let Some(symbols) = symbols.filter(|s| !s.is_empty()) else {
         start_scan(r, true);
         return;
-    }
-    let text = |p: *const c_char| crate::glib::cstr(p).map(String::from_utf8_lossy);
-    let mut entries: Vec<CodeOutlineEntry> = crate::glib::ptr_array_items::<LspSymbol>(symbols.cast())
+    };
+    let text = |p: &CStr| String::from_utf8_lossy(p.to_bytes()).into_owned();
+    let mut entries: Vec<CodeOutlineEntry> = symbols
         .iter()
-        .map(|&s| {
-            let s = &*s;
-            CodeOutlineEntry::new(&text(s.name).unwrap_or_default(), text(s.detail).as_deref(), text(s.container).as_deref(),
-                                  s.kind, s.line, s.column)
+        .map(|s| {
+            CodeOutlineEntry::new(&text(&s.name), s.detail.as_deref().map(text).as_deref(),
+                                  s.container.as_deref().map(text).as_deref(), s.kind, s.line, s.column)
         })
         .collect();
     code_outline_sort(&mut entries);

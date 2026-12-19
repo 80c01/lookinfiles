@@ -2,9 +2,9 @@
 //! XML) (code/code_lint.rs)
 
 use crate::preview::preview_doc::preview_doc_new;
-use crate::glib::{self, cstr, strdup, GPtrArray};
-use std::ffi::{c_char, c_int, c_void};
-use crate::code::lsp_protocol::lsp_diagnostic_free;
+use crate::glib::{self, cstr};
+use std::ffi::{c_char, c_int, CStr};
+use crate::code::lsp_protocol::LspDiagnostic;
 use crate::core::file_types::file_kind_from_name;
 use crate::formats::json_view::json_view_append;
 use crate::formats::toml_view::toml_view_append;
@@ -20,18 +20,6 @@ const KIND_TOML: c_int = 21;
 const KIND_YAML: c_int = 22;
 // LspSeverity
 const SEVERITY_ERROR: c_int = 1;
-
-/// LspDiagnostic (lsp_protocol.rs)
-#[repr(C)]
-struct LspDiagnostic {
-    line: c_int,
-    column: c_int,
-    end_line: c_int,
-    end_column: c_int,
-    severity: c_int,
-    message: *mut c_char,
-    source: *mut c_char,
-}
 
 
 fn source_name(kind: c_int) -> Option<&'static std::ffi::CStr> {
@@ -141,14 +129,10 @@ fn resolve_span(text: &[u8], line: c_int, char_col: c_int) -> (c_int, c_int) {
     (p as c_int, q.min(end) as c_int)
 }
 
-unsafe extern "C" fn diagnostic_free(p: *mut c_void) {
-    lsp_diagnostic_free(p.cast());
-}
-
 /// # Safety
 /// `path` is NULL or a C string; `text` NULL or len bytes.
-pub unsafe extern "C" fn code_lint_check(path: *const c_char, text: *const c_char, len: usize) -> *mut GPtrArray {
-    let out = glib::g_ptr_array_new_with_free_func(Some(diagnostic_free));
+pub unsafe fn code_lint_check(path: *const c_char, text: *const c_char, len: usize) -> Vec<LspDiagnostic> {
+    let mut out = Vec::new();
     let src = code_lint_source_name(path);
     if src.is_null() || text.is_null() || len == 0 || len > MAX_BYTES {
         return out;
@@ -198,9 +182,8 @@ pub unsafe extern "C" fn code_lint_check(path: *const c_char, text: *const c_cha
             None => (0, 0, Vec::new()),
         };
         let (col, end_col) = resolve_span(t, line, char_col);
-        let d = glib::g_malloc0(std::mem::size_of::<LspDiagnostic>()) as *mut LspDiagnostic;
-        *d = LspDiagnostic { line, column: col, end_line: line, end_column: end_col, severity: SEVERITY_ERROR, message: strdup(&msg), source: glib::g_strdup(src) };
-        glib::g_ptr_array_add(out, d.cast());
+        out.push(LspDiagnostic { line, column: col, end_line: line, end_column: end_col, severity: SEVERITY_ERROR,
+                                 message: glib::cstring(&msg), source: Some(CStr::from_ptr(src).to_owned()) });
     }
     out
 }
