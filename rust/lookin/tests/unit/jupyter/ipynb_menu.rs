@@ -56,8 +56,8 @@ unsafe fn head_of(t: *mut IpynbTab, i: c_uint) -> *mut g::GtkWidget {
 unsafe fn attach_menus(t: *mut IpynbTab) {
     unsafe {
         for i in 0..(*t).views.len() {
-            ipynb_menu_attach(t, i, head_of(t, i));
-            ipynb_menu_add_text(t, i, view_of(t, i));
+            ipynb_menu_attach(&*t, i, head_of(t, i));
+            ipynb_menu_add_text(&*t, i, view_of(t, i));
         }
     }
 }
@@ -233,7 +233,7 @@ fn cell_menu() {
         choose(t, 0, "Run This Cell and the Ones Below");
         assert_eq!((*t).running.len() as u32, 2);
         assert!((*t).running.contains(key(t, 1) as usize as u32));
-        ipynb_run_stop(t);
+        ipynb_run_stop(&*t);
         take_calls(); // the cells marked changed
         // The commands of ipynb_select.rs on the cell clicked
         choose(t, 3, "Copy Cell");

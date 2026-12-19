@@ -85,7 +85,8 @@ unsafe fn ensure_css() {
     );
 }
 
-unsafe fn doc(t: *mut IpynbTab) -> *mut IpynbDoc {
+unsafe fn doc(t: &IpynbTab) -> *mut IpynbDoc {
+    let t = std::ptr::from_ref(t).cast_mut();
     (*t).doc.get().cast()
 }
 
@@ -117,7 +118,8 @@ unsafe fn notebook_of(page: *mut Widget) -> *mut gtk::GtkNotebook {
 }
 
 /// In the window: a tab of the workspace shown
-pub(crate) unsafe fn tab_shown(t: *mut IpynbTab) -> bool {
+pub(crate) unsafe fn tab_shown(t: &IpynbTab) -> bool {
+    let t = std::ptr::from_ref(t).cast_mut();
     let window = (*(*t).app.get()).window;
     let root = (*t).root.get(); // NULL once disposed
     !window.is_null() && !root.is_null() && gtk::gtk_widget_get_root(root) == window.cast()
@@ -159,15 +161,17 @@ unsafe fn focused_tab(app: *mut AppData) -> *mut IpynbTab {
 
 /// # Safety
 /// `t` is a notebook tab, `text` a C string.
-pub unsafe extern "C" fn ipynb_tab_set_status(t: *mut IpynbTab, text: *const c_char, error: Gboolean) {
+pub unsafe fn ipynb_tab_set_status(t: &IpynbTab, text: *const c_char, error: Gboolean) {
+    let t = std::ptr::from_ref(t).cast_mut();
     (*t).set_status(&String::from_utf8_lossy(crate::glib::cstr(text).unwrap_or_default()), error != 0);
 }
 
 /// # Safety
 /// `t` is a notebook tab.
-pub unsafe extern "C" fn ipynb_tab_update_info(t: *mut IpynbTab) {
+pub unsafe fn ipynb_tab_update_info(t: &IpynbTab) {
+    let t = std::ptr::from_ref(t).cast_mut();
     let n = (*t).doc.borrow().n_cells() as c_uint;
-    let selected = ipynb_select_count(t);
+    let selected = ipynb_select_count(&*t);
     let mut cells = g_strdup_printf(ntr("%u cell", "%u cells", n as u64).as_ptr(), n);
     if selected > 1 {
         let both = g_strdup_printf(ntr("%s, %u selected", "%s, %u selected", selected as u64).as_ptr(), cells, selected);
@@ -176,7 +180,7 @@ pub unsafe extern "C" fn ipynb_tab_update_info(t: *mut IpynbTab) {
     }
     gtk::gtk_label_set_text((*t).info.get().cast(), cells);
     gl::g_free(cells.cast());
-    let kernel = ipynb_doc_kernel(doc(t));
+    let kernel = ipynb_doc_kernel(doc(&*t));
     gtk::gtk_menu_button_set_label(
         (*t).kernel_button.get().cast(),
         if kernel.is_null() { tr_static("Choose a Kernel") } else { kernel },
@@ -205,7 +209,7 @@ unsafe extern "C" fn on_key(ctrl: *mut gtk::GtkEventControllerKey, keyval: c_uin
     if (*t).chord_k.get() != 0 {
         (*t).chord_k.set(0);
         if mods == gdk::GDK_CONTROL_MASK && (keyval == key(gdk::GDK_KEY_o) || keyval == key(gdk::GDK_KEY_O)) {
-            ipynb_tagbar_toggle(t);
+            ipynb_tagbar_toggle(&*t);
             return 1;
         }
     } else if mods == gdk::GDK_CONTROL_MASK && (keyval == key(gdk::GDK_KEY_k) || keyval == key(gdk::GDK_KEY_K)) {
@@ -213,31 +217,31 @@ unsafe extern "C" fn on_key(ctrl: *mut gtk::GtkEventControllerKey, keyval: c_uin
         return 1;
     }
     // The tagbar takes its other keys (Alt+Up would move a cell)
-    if ipynb_tagbar_has_focus(t) != 0 {
+    if ipynb_tagbar_has_focus(&*t) != 0 {
         return 0;
     }
-    if ipynb_complete_key(t, keyval, mods) != 0 {
+    if ipynb_complete_key(&*t, keyval, mods) != 0 {
         return 1;
     }
     if mods == gdk::GDK_CONTROL_MASK && (keyval == key(gdk::GDK_KEY_Up) || keyval == key(gdk::GDK_KEY_Down)) {
-        ipynb_select_clear(t);
-        ipynb_tab_focus_cell(t, ipynb_fold_step(t, (*t).current.get(), if keyval == key(gdk::GDK_KEY_Up) { -1 } else { 1 }));
+        ipynb_select_clear(&*t);
+        ipynb_tab_focus_cell(&*t, ipynb_fold_step(&*t, (*t).current.get(), if keyval == key(gdk::GDK_KEY_Up) { -1 } else { 1 }));
         return 1;
     }
-    if ipynb_select_key(t, keyval, mods) != 0 {
+    if ipynb_select_key(&*t, keyval, mods) != 0 {
         return 1;
     }
     let enter = keyval == key(gdk::GDK_KEY_Return) || keyval == key(gdk::GDK_KEY_KP_Enter);
     if enter && (mods == gdk::GDK_SHIFT_MASK || mods == gdk::GDK_CONTROL_MASK) {
         if mods == gdk::GDK_SHIFT_MASK {
-            ipynb_run_advance(t);
+            ipynb_run_advance(&*t);
         } else {
-            ipynb_run_range(t, (*t).current.get());
+            ipynb_run_range(&*t, (*t).current.get());
         }
         return 1;
     }
     if enter && mods == (gdk::GDK_ALT_MASK | gdk::GDK_SHIFT_MASK) {
-        ipynb_tab_insert_cell(t, (*t).current.get(), IPYNB_CELL_CODE);
+        ipynb_tab_insert_cell(&*t, (*t).current.get(), IPYNB_CELL_CODE);
         return 1;
     }
     if mods != gdk::GDK_ALT_MASK {
@@ -245,19 +249,19 @@ unsafe extern "C" fn on_key(ctrl: *mut gtk::GtkEventControllerKey, keyval: c_uin
     }
     match keyval {
         k if k == key(gdk::GDK_KEY_Up) => {
-            ipynb_select_move(t, (*t).current.get(), -1);
+            ipynb_select_move(&*t, (*t).current.get(), -1);
             1
         }
         k if k == key(gdk::GDK_KEY_Down) => {
-            ipynb_select_move(t, (*t).current.get(), 1);
+            ipynb_select_move(&*t, (*t).current.get(), 1);
             1
         }
         k if k == key(gdk::GDK_KEY_Return) || k == key(gdk::GDK_KEY_KP_Enter) => {
-            ipynb_tab_insert_cell(t, (*t).current.get().wrapping_add(1), IPYNB_CELL_CODE);
+            ipynb_tab_insert_cell(&*t, (*t).current.get().wrapping_add(1), IPYNB_CELL_CODE);
             1
         }
         k if k == key(gdk::GDK_KEY_Delete) || k == key(gdk::GDK_KEY_KP_Delete) => {
-            ipynb_select_delete(t, (*t).current.get());
+            ipynb_select_delete(&*t, (*t).current.get());
             1
         }
         _ => 0,
@@ -267,10 +271,11 @@ unsafe extern "C" fn on_key(ctrl: *mut gtk::GtkEventControllerKey, keyval: c_uin
 // --- The tab ---
 
 /// Take the tab out of its notebook, or of the hidden workspace keeping it
-unsafe fn close_tab(t: *mut IpynbTab) {
+unsafe fn close_tab(t: &IpynbTab) {
+    let t = std::ptr::from_ref(t).cast_mut();
     let app = (*t).app.get();
-    ipynb_run_stop(t);
-    ipynb_tagbar_release(t);
+    ipynb_run_stop(&*t);
+    ipynb_tagbar_release(&*t);
     ipynb_tab_save_now(&*t);
     (*t).closed.set(1);
     let root = gobject::g_object_ref((*t).root.get().cast()) as *mut Widget;
@@ -278,7 +283,7 @@ unsafe fn close_tab(t: *mut IpynbTab) {
         gl::g_ptr_array_remove(pages(app), root.cast());
     }
     let nb = notebook_of(root);
-    if !nb.is_null() && tab_shown(t) {
+    if !nb.is_null() && tab_shown(&*t) {
         editor_remove_page(app, root);
     } else if !nb.is_null() {
         // In the editor panel of a hidden workspace: a notebook left empty
@@ -300,14 +305,14 @@ unsafe extern "C" fn on_label_middle_click(gesture: *mut gtk::GtkGestureClick, _
     gtk::gtk_gesture_set_state(gesture.cast(), gtk::GTK_EVENT_SEQUENCE_CLAIMED);
     let t = data as *mut IpynbTab;
     if (*t).closed.get() == 0 && ipynb_save_may_close(&*t) {
-        close_tab(t);
+        close_tab(&*t);
     }
 }
 
 unsafe extern "C" fn on_menu_close(child: *mut Widget, _data: *mut c_void) {
     let t = ipynb_tab_of(child);
     if !t.is_null() && (*t).closed.get() == 0 && ipynb_save_may_close(&*t) {
-        close_tab(t);
+        close_tab(&*t);
     }
 }
 
@@ -322,9 +327,9 @@ unsafe extern "C" fn on_label_right_click(gesture: *mut gtk::GtkGestureClick, _n
 }
 
 unsafe fn on_root_destroy(widget: *mut Widget, t: *mut IpynbTab) {
-    ipynb_run_stop(t);
-    ipynb_complete_release(t);
-    ipynb_tagbar_release(t);
+    ipynb_run_stop(&*t);
+    ipynb_complete_release(&*t);
+    ipynb_tagbar_release(&*t);
     // Closed first: its bar and labels may be gone already (a root destroyed
     // after its children), nothing shown
     (*t).closed.set(1);
@@ -339,17 +344,19 @@ unsafe fn on_root_destroy(widget: *mut Widget, t: *mut IpynbTab) {
 }
 
 /// The tab's raw resources freed (its Drop)
-pub(crate) unsafe fn tab_free(t: *mut IpynbTab) {
+pub(crate) unsafe fn tab_free(t: &IpynbTab) {
+    let t = std::ptr::from_ref(t).cast_mut();
     (*t).save_source.remove();
     if (*t).rebuild_source.get() != 0 {
         gl::g_source_remove((*t).rebuild_source.get());
     }
-    stop_keeping_scroll(t);
-    ipynb_select_drop_deleted(t);
+    stop_keeping_scroll(&*t);
+    ipynb_select_drop_deleted(&*t);
     gl::g_ptr_array_unref((*t).deleted.get().cast());
 }
 
-unsafe fn tab_label_new(t: *mut IpynbTab) -> *mut Widget {
+unsafe fn tab_label_new(t: &IpynbTab) -> *mut Widget {
+    let t = std::ptr::from_ref(t).cast_mut();
     let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 6);
     let image = file_type_image_new();
     file_type_image_set(image, (*t).name.get(), 0);
@@ -402,8 +409,8 @@ unsafe fn tab_new(app: *mut AppData, name: *const c_char, path: *const c_char, d
     gtk::gtk_widget_set_hexpand(root, 1);
     gtk::gtk_widget_set_vexpand(root, 1);
 
-    gtk::gtk_box_append(root.cast(), gtk4::glib::prelude::ObjectType::as_ptr(&ipynb_bar_new(t)).cast()); // top: actions, kernel, headings
-    gtk::gtk_box_append(root.cast(), ipynb_run_input_row_new(t));
+    gtk::gtk_box_append(root.cast(), gtk4::glib::prelude::ObjectType::as_ptr(&ipynb_bar_new(&*t)).cast()); // top: actions, kernel, headings
+    gtk::gtk_box_append(root.cast(), ipynb_run_input_row_new(&*t));
 
     (*t).cells_box.set(gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 10));
     gtk::gtk_widget_add_css_class((*t).cells_box.get(), c"ipynb-cells".as_ptr());
@@ -413,7 +420,7 @@ unsafe fn tab_new(app: *mut AppData, name: *const c_char, path: *const c_char, d
     gtk::gtk_scrolled_window_set_child(scroll.cast(), (*t).cells_box.get());
     gtk::gtk_widget_set_hexpand(scroll, 1);
     (*t).scroll.set(scroll);
-    let paned = ipynb_tagbar_wrap(t, scroll);
+    let paned = ipynb_tagbar_wrap(&*t, scroll);
     gtk::gtk_widget_set_vexpand(paned, 1);
     gtk::gtk_box_append(root.cast(), paned);
 
@@ -440,7 +447,7 @@ unsafe fn tab_new(app: *mut AppData, name: *const c_char, path: *const c_char, d
     connect(keys.cast(), c"key-pressed", on_key as KeyPressed, t.cast());
     gtk::gtk_widget_add_controller(root, keys);
 
-    (*t).tab_label.set(tab_label_new(t));
+    (*t).tab_label.set(tab_label_new(&*t));
     {
         // SAFETY: the page just made, floating: borrowed
         let page: gtk4::glib::translate::Borrowed<gtk4::Widget> = gtk4::glib::translate::from_glib_borrow(root);
@@ -458,11 +465,10 @@ unsafe fn tab_new(app: *mut AppData, name: *const c_char, path: *const c_char, d
     editor_page_set_file(root, path);
 
     (*t).focus_after.set(0);
-    rebuild(t);
+    rebuild(&*t);
     // Shown as in a new editor tab (Preferences → Editor)
-    ipynb_tagbar_set_shown(t, (*app).settings.tagbar);
-    ipynb_tab_set_status(
-        t,
+    ipynb_tagbar_set_shown(&*t, (*app).settings.tagbar);
+    ipynb_tab_set_status(&*t,
         if !path.is_null() { tr_static("Saved") } else { tr_static("Not saved yet (Ctrl+S to choose a file)") },
         0,
     );
@@ -523,9 +529,9 @@ pub unsafe extern "C" fn ipynb_tab_open(app: *mut AppData, name: *const c_char, 
     }
 
     let mut t = ipynb_tab_find(app, full);
-    if !t.is_null() && !tab_shown(t) {
+    if !t.is_null() && !tab_shown(&*t) {
         // Open in another workspace: it moves to this one
-        close_tab(t);
+        close_tab(&*t);
         t = null_mut();
     }
     if t.is_null() {
@@ -546,7 +552,7 @@ pub unsafe extern "C" fn ipynb_tab_open(app: *mut AppData, name: *const c_char, 
     if !nb.is_null() {
         gtk::gtk_notebook_set_current_page(nb, gtk::gtk_notebook_page_num(nb, (*t).root.get()));
     }
-    ipynb_tab_focus_cell(t, (*t).current.get());
+    ipynb_tab_focus_cell(&*t, (*t).current.get());
     1
 }
 
@@ -587,7 +593,7 @@ pub unsafe extern "C" fn ipynb_tab_new_untitled(app: *mut AppData, nb: *mut gtk:
     let t = tab_new(app, name, null(), dir, ipynb_doc_new());
     gl::g_free(name.cast());
     editor_add_page_to(app, nb, (*t).root.get(), (*t).tab_label.get());
-    ipynb_tab_focus_cell(t, 0);
+    ipynb_tab_focus_cell(&*t, 0);
 }
 
 /// Ctrl+S in a notebook tab: FALSE when the focus is not in one
@@ -647,7 +653,7 @@ pub unsafe extern "C" fn ipynb_tab_close_shown(app: *mut AppData) -> Gboolean {
         return 0;
     }
     if ipynb_save_may_close(&*t) {
-        close_tab(t);
+        close_tab(&*t);
     }
     1
 }
@@ -727,7 +733,7 @@ pub unsafe extern "C" fn ipynb_tab_set_tagbar_shown(app: *mut AppData, shown: Gb
     while !pages(app).is_null() && i < (*pages(app)).len {
         let t = ipynb_tab_of(page_at(pages(app), i));
         if !t.is_null() && (*t).closed.get() == 0 {
-            ipynb_tagbar_set_shown(t, shown);
+            ipynb_tagbar_set_shown(&*t, shown);
         }
         i += 1;
     }
@@ -738,7 +744,7 @@ pub unsafe extern "C" fn ipynb_tab_set_tagbar_shown(app: *mut AppData, shown: Gb
 pub unsafe extern "C" fn ipynb_tab_tagbar_list(page: *mut Widget) -> *mut Widget {
     let t = if page.is_null() { null_mut() } else { ipynb_tab_of(page) };
     if !t.is_null() && (*t).closed.get() == 0 {
-        ipynb_tagbar_list(t)
+        ipynb_tagbar_list(&*t)
     } else {
         null_mut()
     }

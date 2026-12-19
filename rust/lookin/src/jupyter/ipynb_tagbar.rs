@@ -40,7 +40,8 @@ pub struct IpynbTagbar {
 
 type Tb = *mut IpynbTagbar;
 
-unsafe fn tagbar_of(t: *mut IpynbTab) -> Tb {
+unsafe fn tagbar_of(t: &IpynbTab) -> Tb {
+    let t = std::ptr::from_ref(t).cast_mut();
     (*t).tagbar.get() as Tb
 }
 
@@ -77,11 +78,11 @@ unsafe fn on_scroll_idle(tb: Tb) {
     (*tb).scroll_source = None;
     let t = (*tb).tab;
     let index = if !t.is_null() { (*t).doc.borrow().find_cell((*tb).scroll_key) } else { -1 };
-    if index < 0 || index as c_uint >= n_views(t) {
+    if index < 0 || index as c_uint >= n_views(&*t) {
         return;
     }
     // SAFETY: the tab's live widgets
-    let view = from_glib_borrow::<_, gtk4::Widget>(view_index(t, index as c_uint));
+    let view = from_glib_borrow::<_, gtk4::Widget>(view_index(&*t, index as c_uint));
     let cells_box = from_glib_borrow::<_, gtk4::Widget>((*t).cells_box.get());
     let scroll = from_glib_borrow::<_, gtk4::ScrolledWindow>((*t).scroll.get().cast());
     if let Some(top) = view.parent().and_then(|cell| cell.compute_point(&*cells_box, &gtk4::graphene::Point::zero())) {
@@ -93,10 +94,10 @@ unsafe fn on_scroll_idle(tb: Tb) {
 unsafe extern "C" fn go_to(data: *mut c_void, entry: *const CodeOutlineEntry) {
     let tb = data as Tb;
     let t = (*tb).tab;
-    if t.is_null() || (*entry).line < 0 || (*entry).line as c_uint >= n_views(t) {
+    if t.is_null() || (*entry).line < 0 || (*entry).line as c_uint >= n_views(&*t) {
         return;
     }
-    ipynb_tab_focus_cell(t, (*entry).line as c_uint);
+    ipynb_tab_focus_cell(&*t, (*entry).line as c_uint);
     (*tb).scroll_key = (*t).doc.borrow().cell_key((*entry).line as c_uint);
     clear_source(&mut (*tb).scroll_source);
     // SAFETY: the source goes with the tagbar (tagbar_free())
@@ -114,14 +115,14 @@ unsafe extern "C" fn cursor_line(data: *mut c_void) -> c_int {
 unsafe extern "C" fn escape(data: *mut c_void) {
     let tb = data as Tb;
     if !(*tb).tab.is_null() {
-        ipynb_tab_focus_cell((*tb).tab, (*(*tb).tab).current.get());
+        ipynb_tab_focus_cell(&*(*tb).tab, (*(*tb).tab).current.get());
     }
 }
 
 unsafe extern "C" fn close_tagbar(data: *mut c_void) {
     let tb = data as Tb;
     if !(*tb).tab.is_null() {
-        ipynb_tagbar_toggle((*tb).tab);
+        ipynb_tagbar_toggle(&*(*tb).tab);
     }
 }
 
@@ -170,8 +171,9 @@ unsafe fn refresh_now(tb: Tb) {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-pub unsafe extern "C" fn ipynb_tagbar_changed(t: *mut IpynbTab) {
-    let tb = tagbar_of(t);
+pub unsafe fn ipynb_tagbar_changed(t: &IpynbTab) {
+    let t = std::ptr::from_ref(t).cast_mut();
+    let tb = tagbar_of(&*t);
     if tb.is_null() {
         return;
     }
@@ -192,8 +194,9 @@ pub unsafe extern "C" fn ipynb_tagbar_changed(t: *mut IpynbTab) {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-pub unsafe extern "C" fn ipynb_tagbar_cursor_moved(t: *mut IpynbTab) {
-    let tb = tagbar_of(t);
+pub unsafe fn ipynb_tagbar_cursor_moved(t: &IpynbTab) {
+    let t = std::ptr::from_ref(t).cast_mut();
+    let tb = tagbar_of(&*t);
     if tb.is_null() || outline_pane_shown((*tb).pane) == 0 || (*tb).cursor_source.is_some() {
         return;
     }
@@ -214,7 +217,8 @@ pub unsafe extern "C" fn ipynb_tagbar_cursor_moved(t: *mut IpynbTab) {
 ///
 /// # Safety
 /// `t` is a notebook tab being built, `content` a widget.
-pub unsafe extern "C" fn ipynb_tagbar_wrap(t: *mut IpynbTab, content: *mut Widget) -> *mut Widget {
+pub unsafe fn ipynb_tagbar_wrap(t: &IpynbTab, content: *mut Widget) -> *mut Widget {
+    let t = std::ptr::from_ref(t).cast_mut();
     let tb = Box::into_raw(Box::new(IpynbTagbar {
         tab: t,
         pane: null_mut(),
@@ -239,8 +243,9 @@ pub unsafe extern "C" fn ipynb_tagbar_wrap(t: *mut IpynbTab, content: *mut Widge
 ///
 /// # Safety
 /// `t` is a notebook tab.
-pub unsafe extern "C" fn ipynb_tagbar_release(t: *mut IpynbTab) {
-    let tb = tagbar_of(t);
+pub unsafe fn ipynb_tagbar_release(t: &IpynbTab) {
+    let t = std::ptr::from_ref(t).cast_mut();
+    let tb = tagbar_of(&*t);
     if tb.is_null() {
         return;
     }
@@ -256,8 +261,9 @@ pub unsafe extern "C" fn ipynb_tagbar_release(t: *mut IpynbTab) {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-pub unsafe extern "C" fn ipynb_tagbar_set_shown(t: *mut IpynbTab, shown: Gboolean) {
-    let tb = tagbar_of(t);
+pub unsafe fn ipynb_tagbar_set_shown(t: &IpynbTab, shown: Gboolean) {
+    let t = std::ptr::from_ref(t).cast_mut();
+    let tb = tagbar_of(&*t);
     if tb.is_null() || shown == outline_pane_shown((*tb).pane) {
         return;
     }
@@ -274,8 +280,9 @@ pub unsafe extern "C" fn ipynb_tagbar_set_shown(t: *mut IpynbTab, shown: Gboolea
 ///
 /// # Safety
 /// `t` is a notebook tab.
-pub unsafe extern "C" fn ipynb_tagbar_shown(t: *mut IpynbTab) -> Gboolean {
-    let tb = tagbar_of(t);
+pub unsafe fn ipynb_tagbar_shown(t: &IpynbTab) -> Gboolean {
+    let t = std::ptr::from_ref(t).cast_mut();
+    let tb = tagbar_of(&*t);
     (!tb.is_null() && outline_pane_shown((*tb).pane) != 0) as Gboolean
 }
 
@@ -284,17 +291,18 @@ pub unsafe extern "C" fn ipynb_tagbar_shown(t: *mut IpynbTab) -> Gboolean {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-pub unsafe extern "C" fn ipynb_tagbar_toggle(t: *mut IpynbTab) {
-    let tb = tagbar_of(t);
+pub unsafe fn ipynb_tagbar_toggle(t: &IpynbTab) {
+    let t = std::ptr::from_ref(t).cast_mut();
+    let tb = tagbar_of(&*t);
     if tb.is_null() {
         return;
     }
     let show = (outline_pane_shown((*tb).pane) == 0) as Gboolean;
-    ipynb_tagbar_set_shown(t, show);
+    ipynb_tagbar_set_shown(&*t, show);
     if show != 0 {
-        outline_pane_focus((*tagbar_of(t)).pane);
+        outline_pane_focus((*tagbar_of(&*t)).pane);
     } else {
-        ipynb_tab_focus_cell(t, (*t).current.get());
+        ipynb_tab_focus_cell(&*t, (*t).current.get());
     }
 }
 
@@ -302,20 +310,22 @@ pub unsafe extern "C" fn ipynb_tagbar_toggle(t: *mut IpynbTab) {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-pub unsafe extern "C" fn ipynb_tagbar_list(t: *mut IpynbTab) -> *mut Widget {
-    if ipynb_tagbar_shown(t) != 0 { outline_pane_list((*tagbar_of(t)).pane) } else { null_mut() }
+pub unsafe fn ipynb_tagbar_list(t: &IpynbTab) -> *mut Widget {
+    let t = std::ptr::from_ref(t).cast_mut();
+    if ipynb_tagbar_shown(&*t) != 0 { outline_pane_list((*tagbar_of(&*t)).pane) } else { null_mut() }
 }
 
 /// Whether the focus is in the tagbar (its list or search bar)
 ///
 /// # Safety
 /// `t` is a notebook tab.
-pub unsafe extern "C" fn ipynb_tagbar_has_focus(t: *mut IpynbTab) -> Gboolean {
-    if ipynb_tagbar_shown(t) == 0 {
+pub unsafe fn ipynb_tagbar_has_focus(t: &IpynbTab) -> Gboolean {
+    let t = std::ptr::from_ref(t).cast_mut();
+    if ipynb_tagbar_shown(&*t) == 0 {
         return 0;
     }
     // SAFETY: the pane's live GtkPaned
-    let paned = from_glib_borrow::<_, gtk4::Paned>(outline_pane_widget((*tagbar_of(t)).pane).cast());
+    let paned = from_glib_borrow::<_, gtk4::Paned>(outline_pane_widget((*tagbar_of(&*t)).pane).cast());
     let Some(panel) = paned.end_child() else { return 0 };
     let focus = panel.root().and_then(|root| root.focus());
     focus.is_some_and(|f| f.is_ancestor(&panel)) as Gboolean

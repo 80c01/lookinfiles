@@ -43,7 +43,7 @@ unsafe fn tagbar_tab() -> (*mut IpynbTab, *mut g::GtkWidget) {
         let (t, win) = tab(Some(IPYNB_TEST_DOC));
         go::g_object_ref((*t).scroll.get().cast());
         g::gtk_box_remove((*t).root.get().cast(), (*t).scroll.get());
-        let paned = ipynb_tagbar_wrap(t, (*t).scroll.get());
+        let paned = ipynb_tagbar_wrap(&*t, (*t).scroll.get());
         go::g_object_unref((*t).scroll.get().cast());
         assert!(go::g_type_check_instance_is_a(paned.cast(), g::gtk_paned_get_type()) != 0);
         g::gtk_widget_set_vexpand(paned, 1);
@@ -55,7 +55,7 @@ unsafe fn tagbar_tab() -> (*mut IpynbTab, *mut g::GtkWidget) {
 
 unsafe fn rows(t: *mut IpynbTab) -> c_uint {
     unsafe {
-        let list = ipynb_tagbar_list(t);
+        let list = ipynb_tagbar_list(&*t);
         assert!(!list.is_null());
         gtk4::gio::ffi::g_list_model_get_n_items(g::gtk_list_view_get_model(list.cast()).cast())
     }
@@ -74,31 +74,31 @@ fn shown() {
     unsafe {
         let (t, win) = tagbar_tab();
         spin(50);
-        assert_eq!(ipynb_tagbar_shown(t), 0);
-        assert!(ipynb_tagbar_list(t).is_null());
-        assert_eq!(ipynb_tagbar_has_focus(t), 0);
+        assert_eq!(ipynb_tagbar_shown(&*t), 0);
+        assert!(ipynb_tagbar_list(&*t).is_null());
+        assert_eq!(ipynb_tagbar_has_focus(&*t), 0);
         // Changes while hidden: nothing read yet
-        ipynb_tagbar_changed(t);
-        ipynb_tagbar_cursor_moved(t);
+        ipynb_tagbar_changed(&*t);
+        ipynb_tagbar_cursor_moved(&*t);
         spin(50);
         // Shown: the headings at once (# Title, ## Part under it)
-        ipynb_tagbar_set_shown(t, 1);
-        assert!(ipynb_tagbar_shown(t) != 0);
+        ipynb_tagbar_set_shown(&*t, 1);
+        assert!(ipynb_tagbar_shown(&*t) != 0);
         assert_eq!(rows(t), 2);
-        assert_eq!(ipynb_tagbar_has_focus(t), 0);
+        assert_eq!(ipynb_tagbar_has_focus(&*t), 0);
         assert_calls("");
         // Toggled: hidden, the focus back in the current cell; shown, the focus in the list
         (*t).current.set(3);
-        ipynb_tagbar_toggle(t);
-        assert_eq!(ipynb_tagbar_shown(t), 0);
+        ipynb_tagbar_toggle(&*t);
+        assert_eq!(ipynb_tagbar_shown(&*t), 0);
         assert_calls("focus(3,0)");
-        ipynb_tagbar_toggle(t);
+        ipynb_tagbar_toggle(&*t);
         spin(50);
-        assert!(ipynb_tagbar_shown(t) != 0);
-        assert!(ipynb_tagbar_has_focus(t) != 0);
+        assert!(ipynb_tagbar_shown(&*t) != 0);
+        assert!(ipynb_tagbar_has_focus(&*t) != 0);
         assert_calls("");
         assert_eq!(rows(t), 2);
-        ipynb_tagbar_release(t);
+        ipynb_tagbar_release(&*t);
         destroy(win);
     }
 }
@@ -110,13 +110,13 @@ fn changed() {
     // SAFETY: as in shown()
     unsafe {
         let (t, win) = tagbar_tab();
-        ipynb_tagbar_set_shown(t, 1);
+        ipynb_tagbar_set_shown(&*t, 1);
         assert_eq!(rows(t), 2);
         // A heading added: read again after a pause, not at once
         ipynb_doc_insert_cell((*t).doc.get().cast(), 4, IPYNB_CELL_MARKDOWN as i32);
         ipynb_doc_set_source((*t).doc.get().cast(), 4, c"# End".as_ptr());
         build_cells(t);
-        ipynb_tagbar_changed(t);
+        ipynb_tagbar_changed(&*t);
         spin(100);
         assert_eq!(rows(t), 2);
         let mut i = 0;
@@ -126,17 +126,17 @@ fn changed() {
         }
         assert_eq!(rows(t), 3);
         // Hidden: marked stale, read when shown again
-        ipynb_tagbar_set_shown(t, 0);
+        ipynb_tagbar_set_shown(&*t, 0);
         ipynb_doc_remove_cell((*t).doc.get().cast(), 4);
         ipynb_doc_remove_cell((*t).doc.get().cast(), 2);
         build_cells(t);
-        ipynb_tagbar_changed(t);
-        ipynb_tagbar_set_shown(t, 1);
+        ipynb_tagbar_changed(&*t);
+        ipynb_tagbar_set_shown(&*t, 1);
         assert_eq!(rows(t), 1);
         // The cursor followed after a pause: the heading of the current cell selected
         (*t).current.set(1);
-        ipynb_tagbar_cursor_moved(t);
-        let sel = g::gtk_list_view_get_model(ipynb_tagbar_list(t).cast()) as *mut g::GtkSingleSelection;
+        ipynb_tagbar_cursor_moved(&*t);
+        let sel = g::gtk_list_view_get_model(ipynb_tagbar_list(&*t).cast()) as *mut g::GtkSingleSelection;
         g::gtk_single_selection_set_selected(sel, g::GTK_INVALID_LIST_POSITION);
         let mut i = 0;
         while i < 300 && g::gtk_single_selection_get_selected(sel) != 0 {
@@ -145,7 +145,7 @@ fn changed() {
         }
         assert_eq!(g::gtk_single_selection_get_selected(sel), 0);
         assert_calls("");
-        ipynb_tagbar_release(t);
+        ipynb_tagbar_release(&*t);
         destroy(win);
     }
 }
@@ -158,10 +158,10 @@ fn go_to() {
     unsafe {
         let (t, win) = tagbar_tab();
         g::gtk_window_set_default_size(win.cast(), 400, 120);
-        ipynb_tagbar_set_shown(t, 1);
+        ipynb_tagbar_set_shown(&*t, 1);
         spin(100);
         // ## Part (cell 2): focused, then at the top of the view
-        go::g_signal_emit_by_name(ipynb_tagbar_list(t).cast(), c"activate".as_ptr(), 1 as c_uint);
+        go::g_signal_emit_by_name(ipynb_tagbar_list(&*t).cast(), c"activate".as_ptr(), 1 as c_uint);
         assert_calls("focus(2,0)");
         assert_eq!((*t).current.get(), 2);
         spin(100);
@@ -173,7 +173,7 @@ fn go_to() {
         let want = (top.y as f64).min(g::gtk_adjustment_get_upper(adj) - g::gtk_adjustment_get_page_size(adj));
         assert_eq!(g::gtk_adjustment_get_value(adj), want);
         assert!(want > 0.0);
-        ipynb_tagbar_release(t);
+        ipynb_tagbar_release(&*t);
         destroy(win);
     }
 }
@@ -185,23 +185,23 @@ fn release() {
     // SAFETY: as in shown()
     unsafe {
         let (t, win) = tagbar_tab();
-        ipynb_tagbar_set_shown(t, 1);
-        ipynb_tagbar_changed(t);
-        ipynb_tagbar_cursor_moved(t);
+        ipynb_tagbar_set_shown(&*t, 1);
+        ipynb_tagbar_changed(&*t);
+        ipynb_tagbar_cursor_moved(&*t);
         let tagbar = (*t).tagbar.get();
         assert!(ipynb_tagbar_timers(tagbar));
-        ipynb_tagbar_release(t);
+        ipynb_tagbar_release(&*t);
         // Its timers removed (the tagbar is freed with the widget)
         assert!(!ipynb_tagbar_timers(tagbar));
         assert!((*t).tagbar.get().is_null());
-        assert_eq!(ipynb_tagbar_shown(t), 0);
-        assert!(ipynb_tagbar_list(t).is_null());
-        assert_eq!(ipynb_tagbar_has_focus(t), 0);
-        ipynb_tagbar_toggle(t);
-        ipynb_tagbar_set_shown(t, 0);
-        ipynb_tagbar_changed(t);
-        ipynb_tagbar_cursor_moved(t);
-        ipynb_tagbar_release(t);
+        assert_eq!(ipynb_tagbar_shown(&*t), 0);
+        assert!(ipynb_tagbar_list(&*t).is_null());
+        assert_eq!(ipynb_tagbar_has_focus(&*t), 0);
+        ipynb_tagbar_toggle(&*t);
+        ipynb_tagbar_set_shown(&*t, 0);
+        ipynb_tagbar_changed(&*t);
+        ipynb_tagbar_cursor_moved(&*t);
+        ipynb_tagbar_release(&*t);
         spin(800); // no timer left on the tagbar
         assert_calls("");
         destroy(win);

@@ -108,7 +108,7 @@ pub fn ipynb_tab_mark_changed(t: &IpynbTab) {
         }
     }));
     // SAFETY: the tab, alive (borrowed)
-    unsafe { ipynb_tagbar_changed(std::ptr::from_ref(t).cast_mut()) };
+    unsafe { ipynb_tagbar_changed(&*(std::ptr::from_ref(t).cast_mut())) };
 }
 
 // --- A notebook without a file ---

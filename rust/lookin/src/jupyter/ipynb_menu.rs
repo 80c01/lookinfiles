@@ -13,7 +13,7 @@ use gtk4::prelude::*;
 use std::ffi::c_uint;
 
 type Widget = gtk4::ffi::GtkWidget;
-type CellAction = unsafe extern "C" fn(*mut IpynbTab, c_uint);
+type CellAction = unsafe fn(&IpynbTab, c_uint);
 
 /// The tab of a cell's menus: they hang on the tab's widgets and the tab
 /// releases its widgets before it goes, so it is alive in their handlers
@@ -34,26 +34,31 @@ impl Tab {
 
 // --- The cell menu ---
 
-unsafe extern "C" fn run_cells(t: *mut IpynbTab, index: c_uint) {
-    ipynb_run_range(t, index);
+unsafe fn run_cells(t: &IpynbTab, index: c_uint) {
+    let t = std::ptr::from_ref(t).cast_mut();
+    ipynb_run_range(&*t, index);
 }
 
-unsafe extern "C" fn insert_above(t: *mut IpynbTab, index: c_uint) {
-    ipynb_select_clear(t);
-    ipynb_tab_insert_cell(t, index, IPYNB_CELL_CODE);
+unsafe fn insert_above(t: &IpynbTab, index: c_uint) {
+    let t = std::ptr::from_ref(t).cast_mut();
+    ipynb_select_clear(&*t);
+    ipynb_tab_insert_cell(&*t, index, IPYNB_CELL_CODE);
 }
 
-unsafe extern "C" fn insert_below(t: *mut IpynbTab, index: c_uint) {
-    ipynb_select_clear(t);
-    ipynb_tab_insert_cell(t, index.wrapping_add(1), IPYNB_CELL_CODE);
+unsafe fn insert_below(t: &IpynbTab, index: c_uint) {
+    let t = std::ptr::from_ref(t).cast_mut();
+    ipynb_select_clear(&*t);
+    ipynb_tab_insert_cell(&*t, index.wrapping_add(1), IPYNB_CELL_CODE);
 }
 
-unsafe extern "C" fn move_up(t: *mut IpynbTab, index: c_uint) {
-    ipynb_select_move(t, index, -1);
+unsafe fn move_up(t: &IpynbTab, index: c_uint) {
+    let t = std::ptr::from_ref(t).cast_mut();
+    ipynb_select_move(&*t, index, -1);
 }
 
-unsafe extern "C" fn move_down(t: *mut IpynbTab, index: c_uint) {
-    ipynb_select_move(t, index, 1);
+unsafe fn move_down(t: &IpynbTab, index: c_uint) {
+    let t = std::ptr::from_ref(t).cast_mut();
+    ipynb_select_move(&*t, index, 1);
 }
 
 /// An entry: its label, then its keys in a badge, as in the editor tab menu
@@ -80,7 +85,7 @@ fn add_item(t: Tab, bx: &gtk4::Box, popover: &gtk4::Popover, index: c_uint, labe
         }
         if !t.closed() {
             // SAFETY: the tab is alive and open
-            unsafe { run(t.0, index) };
+            unsafe { run(&*t.0, index) };
         }
     });
     bx.append(&button);
@@ -100,7 +105,7 @@ fn show_cell_menu(t: Tab, index: c_uint, widget: &gtk4::Widget, x: f64, y: f64) 
     let root = t.root();
     let Some(at) = widget.compute_point(&root, &gtk4::graphene::Point::new(x as f32, y as f32)) else { return };
     // SAFETY: the tab is alive (Tab)
-    let many = unsafe { ipynb_select_count_at(t.0, index) } > 1;
+    let many = unsafe { ipynb_select_count_at(&*t.0, index) } > 1;
     let popover = gtk4::Popover::new();
     popover.set_parent(&root);
     popover.set_has_arrow(false);
@@ -143,7 +148,8 @@ fn show_cell_menu(t: Tab, index: c_uint, widget: &gtk4::Widget, x: f64, y: f64) 
 ///
 /// # Safety
 /// `t` is a notebook tab, `widget` a widget of its cell at index.
-pub unsafe fn ipynb_menu_attach(t: *mut IpynbTab, index: c_uint, widget: *mut Widget) {
+pub unsafe fn ipynb_menu_attach(t: &IpynbTab, index: c_uint, widget: *mut Widget) {
+    let t = std::ptr::from_ref(t).cast_mut();
     let t = Tab(t);
     // SAFETY: a live widget (borrowed: it has its parent already)
     let widget: Borrowed<gtk4::Widget> = from_glib_borrow(widget);
@@ -180,7 +186,7 @@ fn on_split_cell(t: Tab, index: c_uint, view: &gtk4::TextView) {
     let t = t.0;
     let Some(parts) = split_source(text.as_bytes(), from as i64, to as i64) else {
         // SAFETY: the tab is alive (Tab)
-        unsafe { ipynb_tab_set_status(t, tr_static("Nothing to split here"), 0) };
+        unsafe { ipynb_tab_set_status(&*t, tr_static("Nothing to split here"), 0) };
         return;
     };
     // SAFETY: the tab is alive (Tab), its doc an IpynbDoc and editing its
@@ -193,7 +199,7 @@ fn on_split_cell(t: Tab, index: c_uint, view: &gtk4::TextView) {
         (*t).editing.remove(doc.cell_key(index));
         let index = doc.split_cell(index, &parts);
         ipynb_tab_mark_changed(&*t);
-        ipynb_tab_queue_rebuild(t, index);
+        ipynb_tab_queue_rebuild(&*t, index);
     }
 }
 
@@ -201,7 +207,8 @@ fn on_split_cell(t: Tab, index: c_uint, view: &gtk4::TextView) {
 ///
 /// # Safety
 /// `t` is a notebook tab, `view` the GtkTextView of its cell at index.
-pub unsafe fn ipynb_menu_add_text(t: *mut IpynbTab, index: c_uint, view: *mut Widget) {
+pub unsafe fn ipynb_menu_add_text(t: &IpynbTab, index: c_uint, view: *mut Widget) {
+    let t = std::ptr::from_ref(t).cast_mut();
     let t = Tab(t);
     // SAFETY: a live text view (borrowed: it has its parent already)
     let view: Borrowed<gtk4::TextView> = from_glib_borrow(view.cast());

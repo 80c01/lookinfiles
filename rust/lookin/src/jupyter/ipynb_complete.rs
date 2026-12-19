@@ -70,18 +70,20 @@ unsafe fn ensure_css() {
     );
 }
 
-unsafe fn complete_ptr(t: *mut IpynbTab) -> *mut IpynbComplete {
+unsafe fn complete_ptr(t: &IpynbTab) -> *mut IpynbComplete {
+    let t = std::ptr::from_ref(t).cast_mut();
     (*t).complete.get().cast()
 }
 
-unsafe fn complete_of(t: *mut IpynbTab) -> *mut IpynbComplete {
+unsafe fn complete_of(t: &IpynbTab) -> *mut IpynbComplete {
+    let t = std::ptr::from_ref(t).cast_mut();
     if (*t).complete.get().is_null() {
         let c = gl::g_malloc0(std::mem::size_of::<IpynbComplete>()) as *mut IpynbComplete;
         (*c).kinds = gl::g_hash_table_new_full(Some(gl::g_str_hash), Some(gl::g_str_equal), Some(gl::g_free),
                                                Some(gl::g_free));
         (*t).complete.set(c.cast());
     }
-    complete_ptr(t)
+    complete_ptr(&*t)
 }
 
 unsafe fn view_buffer(c: *mut IpynbComplete) -> *mut gtk::GtkTextBuffer {
@@ -110,8 +112,9 @@ unsafe fn set_view(c: *mut IpynbComplete, view: *mut Widget) {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-pub unsafe extern "C" fn ipynb_complete_hide(t: *mut IpynbTab) {
-    let c = complete_ptr(t);
+pub unsafe fn ipynb_complete_hide(t: &IpynbTab) {
+    let t = std::ptr::from_ref(t).cast_mut();
+    let c = complete_ptr(&*t);
     if c.is_null() {
         return;
     }
@@ -126,8 +129,9 @@ pub unsafe extern "C" fn ipynb_complete_hide(t: *mut IpynbTab) {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-pub unsafe extern "C" fn ipynb_complete_release(t: *mut IpynbTab) {
-    let c = complete_ptr(t);
+pub unsafe fn ipynb_complete_release(t: &IpynbTab) {
+    let t = std::ptr::from_ref(t).cast_mut();
+    let c = complete_ptr(&*t);
     if c.is_null() {
         return;
     }
@@ -176,11 +180,12 @@ unsafe fn offset_iter(buffer: *mut gtk::GtkTextBuffer, offset: c_int) -> gtk::Gt
 }
 
 /// Put the match in place of the word (and of what was typed since)
-unsafe fn apply_match(t: *mut IpynbTab, m: *const c_char) {
-    let c = complete_ptr(t);
+unsafe fn apply_match(t: &IpynbTab, m: *const c_char) {
+    let t = std::ptr::from_ref(t).cast_mut();
+    let c = complete_ptr(&*t);
     let buffer = view_buffer(c);
     if buffer.is_null() || m.is_null() {
-        ipynb_complete_hide(t);
+        ipynb_complete_hide(&*t);
         return;
     }
     let grown = gtk::gtk_text_buffer_get_char_count(buffer).wrapping_sub((*c).request_chars);
@@ -201,20 +206,21 @@ unsafe fn apply_match(t: *mut IpynbTab, m: *const c_char) {
     gtk::gtk_text_buffer_end_user_action(buffer);
     (*c).applying = 0;
     gl::g_free(valid.cast());
-    ipynb_complete_hide(t);
+    ipynb_complete_hide(&*t);
 }
 
-unsafe fn apply_selected(t: *mut IpynbTab) {
-    let c = complete_ptr(t);
+unsafe fn apply_selected(t: &IpynbTab) {
+    let t = std::ptr::from_ref(t).cast_mut();
+    let c = complete_ptr(&*t);
     let pos = gtk::gtk_single_selection_get_selected((*c).selection);
     let m = if pos != gtk::GTK_INVALID_LIST_POSITION { gtk::gtk_string_list_get_string((*c).shown, pos) } else { null() };
-    apply_match(t, m);
+    apply_match(&*t, m);
 }
 
 unsafe extern "C" fn on_row_activate(_list: *mut gtk::GtkListView, pos: c_uint, data: *mut c_void) {
     let t = data as *mut IpynbTab;
-    gtk::gtk_single_selection_set_selected((*complete_ptr(t)).selection, pos);
-    apply_selected(t);
+    gtk::gtk_single_selection_set_selected((*complete_ptr(&*t)).selection, pos);
+    apply_selected(&*t);
 }
 
 unsafe extern "C" fn on_setup(_factory: *mut gtk::GtkSignalListItemFactory, item: *mut gtk::GtkListItem,
@@ -243,7 +249,7 @@ unsafe extern "C" fn on_bind(_factory: *mut gtk::GtkSignalListItemFactory, item:
     let name = gtk::gtk_widget_get_last_child(bx);
     let m = gtk::gtk_string_object_get_string(gtk::gtk_list_item_get_item(item).cast());
     gtk::gtk_label_set_text(name.cast(), m);
-    let c = complete_ptr(t);
+    let c = complete_ptr(&*t);
     let tag = if c.is_null() {
         None
     } else {
@@ -254,8 +260,9 @@ unsafe extern "C" fn on_bind(_factory: *mut gtk::GtkSignalListItemFactory, item:
     gtk::gtk_widget_set_visible(kind, tag.is_some() as Gboolean);
 }
 
-unsafe fn ensure_popover(t: *mut IpynbTab) {
-    let c = complete_ptr(t);
+unsafe fn ensure_popover(t: &IpynbTab) {
+    let t = std::ptr::from_ref(t).cast_mut();
+    let c = complete_ptr(&*t);
     if !(*c).popover.is_null() {
         return;
     }
@@ -291,8 +298,9 @@ unsafe fn ensure_popover(t: *mut IpynbTab) {
 }
 
 /// Show the list under the start of the word
-unsafe fn place(t: *mut IpynbTab) {
-    let c = complete_ptr(t);
+unsafe fn place(t: &IpynbTab) {
+    let t = std::ptr::from_ref(t).cast_mut();
+    let c = complete_ptr(&*t);
     let buffer = view_buffer(c);
     let at = offset_iter(buffer, (*c).start);
     let mut r = gdk::GdkRectangle { x: 0, y: 0, width: 0, height: 0 };
@@ -303,7 +311,7 @@ unsafe fn place(t: *mut IpynbTab) {
     let point = gtk4::graphene::ffi::graphene_point_t { x: wx as f32, y: wy as f32 };
     let mut p = MaybeUninit::<gtk4::graphene::ffi::graphene_point_t>::zeroed();
     if gtk::gtk_widget_compute_point((*c).view, (*t).root.get(), &point, p.as_mut_ptr()) == 0 {
-        ipynb_complete_hide(t);
+        ipynb_complete_hide(&*t);
         return;
     }
     let p = p.assume_init();
@@ -317,17 +325,18 @@ unsafe fn place(t: *mut IpynbTab) {
 
 /// The list again for the word typed so far (from the start of the
 /// replaced code to the cursor); hidden when the cursor left the word
-unsafe fn refilter(t: *mut IpynbTab) {
-    let c = complete_ptr(t);
+unsafe fn refilter(t: &IpynbTab) {
+    let t = std::ptr::from_ref(t).cast_mut();
+    let c = complete_ptr(&*t);
     let buffer = view_buffer(c);
     if buffer.is_null() || (*c).matches.is_null() {
-        ipynb_complete_hide(t);
+        ipynb_complete_hide(&*t);
         return;
     }
     let cursor = insert_iter(buffer);
     let start = offset_iter(buffer, (*c).start);
     if gtk::gtk_text_iter_compare(&cursor, &start) < 0 {
-        ipynb_complete_hide(t);
+        ipynb_complete_hide(&*t);
         return;
     }
     let typed = gtk::gtk_text_iter_get_slice(&start, &cursor);
@@ -337,7 +346,7 @@ unsafe fn refilter(t: *mut IpynbTab) {
         .map_or(false, |s| s.chars().any(|ch| gl::g_unichar_isspace(ch as u32) != 0));
     if space {
         gl::g_free(typed.cast());
-        ipynb_complete_hide(t);
+        ipynb_complete_hide(&*t);
         return;
     }
     // Nothing typed since the request: every match (a kernel may complete
@@ -359,15 +368,15 @@ unsafe fn refilter(t: *mut IpynbTab) {
     gl::g_free(low.cast());
     gl::g_free(typed.cast());
     if kept.is_empty() {
-        ipynb_complete_hide(t);
+        ipynb_complete_hide(&*t);
         return;
     }
-    ensure_popover(t);
+    ensure_popover(&*t);
     kept.push(null());
     gtk::gtk_string_list_splice((*c).shown, 0, gio::g_list_model_get_n_items((*c).shown.cast()), kept.as_ptr());
     gtk::gtk_single_selection_set_selected((*c).selection, 0);
     gtk::gtk_list_view_scroll_to((*c).list.cast(), 0, gtk::GTK_LIST_SCROLL_NONE, null_mut());
-    place(t);
+    place(&*t);
 }
 
 /// The kernel's answer to a request (ipynb_kernel.rs)
@@ -375,9 +384,10 @@ unsafe fn refilter(t: *mut IpynbTab) {
 /// # Safety
 /// `t` is a notebook tab; `matches` and `kinds` NULL-terminated, `kinds` as
 /// long as `matches`.
-pub unsafe extern "C" fn ipynb_complete_reply(t: *mut IpynbTab, request: c_uint, matches: *const *const c_char,
+pub unsafe fn ipynb_complete_reply(t: &IpynbTab, request: c_uint, matches: *const *const c_char,
                                               kinds: *const *const c_char, start: c_int, end: c_int) {
-    let c = complete_ptr(t);
+    let t = std::ptr::from_ref(t).cast_mut();
+    let c = complete_ptr(&*t);
     if c.is_null() || request == 0 || request != (*c).waiting {
         return;
     }
@@ -387,7 +397,7 @@ pub unsafe extern "C" fn ipynb_complete_reply(t: *mut IpynbTab, request: c_uint,
         return;
     }
     if (*matches).is_null() {
-        ipynb_tab_set_status(t, tr_static("No completions"), 0);
+        ipynb_tab_set_status(&*t, tr_static("No completions"), 0);
         return;
     }
     gl::g_strfreev((*c).matches);
@@ -406,20 +416,21 @@ pub unsafe extern "C" fn ipynb_complete_reply(t: *mut IpynbTab, request: c_uint,
     // One match, and nothing typed since: put it in, as JupyterLab does
     let cursor = insert_iter(buffer);
     if (*matches.add(1)).is_null() && gtk::gtk_text_iter_get_offset(&cursor) == (*c).request_cursor {
-        apply_match(t, *matches);
+        apply_match(&*t, *matches);
         return;
     }
-    refilter(t);
+    refilter(&*t);
 }
 
 /// The source view of a code cell with the focus, or NULL
-unsafe fn focused_code_view(t: *mut IpynbTab) -> *mut Widget {
+unsafe fn focused_code_view(t: &IpynbTab) -> *mut Widget {
+    let t = std::ptr::from_ref(t).cast_mut();
     let root = gtk::gtk_widget_get_root((*t).root.get());
     let focus = if root.is_null() { null_mut() } else { gtk::gtk_root_get_focus(root) };
     if focus.is_null() {
         return null_mut();
     }
-    let Some(index) = (0..n_views(t)).find(|&i| view_index(t, i) == focus) else {
+    let Some(index) = (0..n_views(&*t)).find(|&i| view_index(&*t, i) == focus) else {
         return null_mut();
     };
     if (*t).doc.borrow().cell_type(index) == IPYNB_CELL_CODE {
@@ -429,7 +440,8 @@ unsafe fn focused_code_view(t: *mut IpynbTab) -> *mut Widget {
     }
 }
 
-unsafe fn kernel_ready(t: *mut IpynbTab) -> bool {
+unsafe fn kernel_ready(t: &IpynbTab) -> bool {
+    let t = std::ptr::from_ref(t).cast_mut();
     let Some(k) = (*t).kernel.get().cast::<IpynbKernel>().as_ref() else { return false };
     let state = k.state();
     state == KERNEL_IDLE || state == KERNEL_BUSY
@@ -450,9 +462,10 @@ unsafe fn tab_completes(buffer: *mut gtk::GtkTextBuffer) -> bool {
     gl::g_unichar_isspace(gtk::gtk_text_iter_get_char(&before)) == 0
 }
 
-unsafe fn request(t: *mut IpynbTab, view: *mut Widget) {
-    let c = complete_of(t);
-    ipynb_complete_hide(t);
+unsafe fn request(t: &IpynbTab, view: *mut Widget) {
+    let t = std::ptr::from_ref(t).cast_mut();
+    let c = complete_of(&*t);
+    ipynb_complete_hide(&*t);
     set_view(c, view);
     let buffer = gtk::gtk_text_view_get_buffer(view.cast());
     let mut start = MaybeUninit::<gtk::GtkTextIter>::zeroed();
@@ -484,8 +497,9 @@ fn key(k: c_int) -> c_uint {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-pub unsafe extern "C" fn ipynb_complete_key(t: *mut IpynbTab, keyval: c_uint, mods: gdk::GdkModifierType) -> Gboolean {
-    let c = complete_ptr(t);
+pub unsafe fn ipynb_complete_key(t: &IpynbTab, keyval: c_uint, mods: gdk::GdkModifierType) -> Gboolean {
+    let t = std::ptr::from_ref(t).cast_mut();
+    let c = complete_ptr(&*t);
     if !c.is_null() && (*c).visible != 0 {
         if mods == 0 {
             let n = gio::g_list_model_get_n_items((*c).shown.cast());
@@ -496,11 +510,11 @@ pub unsafe extern "C" fn ipynb_complete_key(t: *mut IpynbTab, keyval: c_uint, mo
                 k if k == key(gdk::GDK_KEY_Page_Up) => -8,
                 k if k == key(gdk::GDK_KEY_Page_Down) => 8,
                 k if k == key(gdk::GDK_KEY_Return) || k == key(gdk::GDK_KEY_KP_Enter) || k == key(gdk::GDK_KEY_Tab) => {
-                    apply_selected(t);
+                    apply_selected(&*t);
                     return 1;
                 }
                 k if k == key(gdk::GDK_KEY_Escape) => {
-                    ipynb_complete_hide(t);
+                    ipynb_complete_hide(&*t);
                     return 1;
                 }
                 k if k == key(gdk::GDK_KEY_Left)
@@ -508,7 +522,7 @@ pub unsafe extern "C" fn ipynb_complete_key(t: *mut IpynbTab, keyval: c_uint, mo
                     || k == key(gdk::GDK_KEY_Home)
                     || k == key(gdk::GDK_KEY_End) =>
                 {
-                    ipynb_complete_hide(t);
+                    ipynb_complete_hide(&*t);
                     return 0;
                 }
                 _ => return 0, // typed: the change filters the list
@@ -529,39 +543,39 @@ pub unsafe extern "C" fn ipynb_complete_key(t: *mut IpynbTab, keyval: c_uint, mo
         if mods == gdk::GDK_SHIFT_MASK && !enter {
             return 0;
         }
-        ipynb_complete_hide(t);
+        ipynb_complete_hide(&*t);
     }
     let tab = keyval == key(gdk::GDK_KEY_Tab) && mods == 0;
     let space = keyval == key(gdk::GDK_KEY_space) && mods == gdk::GDK_CONTROL_MASK;
     if !tab && !space {
         return 0;
     }
-    let view = focused_code_view(t);
+    let view = focused_code_view(&*t);
     if view.is_null() {
         return 0;
     }
     if tab && !tab_completes(gtk::gtk_text_view_get_buffer(view.cast())) {
         return 0;
     }
-    if !kernel_ready(t) {
+    if !kernel_ready(&*t) {
         if tab {
             return 0; // indents, as without a kernel in JupyterLab
         }
-        ipynb_tab_set_status(t, tr_static("Completion asks the kernel: run a cell to start it"), 0);
+        ipynb_tab_set_status(&*t, tr_static("Completion asks the kernel: run a cell to start it"), 0);
         return 1;
     }
-    request(t, view);
+    request(&*t, view);
     1
 }
 
 unsafe extern "C" fn on_buffer_changed(buffer: *mut gtk::GtkTextBuffer, data: *mut c_void) {
     let t = data as *mut IpynbTab;
-    let c = complete_ptr(t);
+    let c = complete_ptr(&*t);
     if c.is_null() || (*c).applying != 0 || buffer != view_buffer(c) {
         return;
     }
     if (*c).visible != 0 {
-        refilter(t);
+        refilter(&*t);
     } else if (*c).waiting != 0 && gtk::gtk_text_buffer_get_char_count(buffer) < (*c).request_chars {
         (*c).waiting = 0; // erased while waiting: the answer is for other code
     }
@@ -570,17 +584,17 @@ unsafe extern "C" fn on_buffer_changed(buffer: *mut gtk::GtkTextBuffer, data: *m
 unsafe extern "C" fn on_cursor_moved(buffer: *mut gtk::GtkTextBuffer, _pspec: *mut gobject::GParamSpec,
                                      data: *mut c_void) {
     let t = data as *mut IpynbTab;
-    let c = complete_ptr(t);
+    let c = complete_ptr(&*t);
     if !c.is_null() && (*c).visible != 0 && (*c).applying == 0 && buffer == view_buffer(c) {
-        refilter(t);
+        refilter(&*t);
     }
 }
 
 unsafe extern "C" fn on_focus_leave(ctrl: *mut gtk::GtkEventControllerFocus, data: *mut c_void) {
     let t = data as *mut IpynbTab;
-    let c = complete_ptr(t);
+    let c = complete_ptr(&*t);
     if !c.is_null() && (*c).view == gtk::gtk_event_controller_get_widget(ctrl.cast()) {
-        ipynb_complete_hide(t);
+        ipynb_complete_hide(&*t);
     }
 }
 
@@ -588,7 +602,8 @@ unsafe extern "C" fn on_focus_leave(ctrl: *mut gtk::GtkEventControllerFocus, dat
 ///
 /// # Safety
 /// `t` is a notebook tab, `view` a GtkTextView.
-pub unsafe extern "C" fn ipynb_complete_attach(t: *mut IpynbTab, view: *mut Widget) {
+pub unsafe fn ipynb_complete_attach(t: &IpynbTab, view: *mut Widget) {
+    let t = std::ptr::from_ref(t).cast_mut();
     let buffer = gtk::gtk_text_view_get_buffer(view.cast());
     type Changed = unsafe extern "C" fn(*mut gtk::GtkTextBuffer, *mut c_void);
     type Notify = unsafe extern "C" fn(*mut gtk::GtkTextBuffer, *mut gobject::GParamSpec, *mut c_void);

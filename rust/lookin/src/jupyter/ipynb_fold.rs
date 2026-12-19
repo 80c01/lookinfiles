@@ -69,12 +69,14 @@ unsafe fn ensure_css() {
     .cast());
 }
 
-unsafe fn doc(t: *mut IpynbTab) -> *mut IpynbDoc {
+unsafe fn doc(t: &IpynbTab) -> *mut IpynbDoc {
+    let t = std::ptr::from_ref(t).cast_mut();
     (*t).doc.get().cast()
 }
 
-unsafe fn view_at(t: *mut IpynbTab, index: c_uint) -> *mut Widget {
-    if index < n_views(t) { view_index(t, index) } else { null_mut() }
+unsafe fn view_at(t: &IpynbTab, index: c_uint) -> *mut Widget {
+    let t = std::ptr::from_ref(t).cast_mut();
+    if index < n_views(&*t) { view_index(&*t, index) } else { null_mut() }
 }
 
 unsafe fn fold_index(widget: *mut Widget) -> c_uint {
@@ -126,7 +128,8 @@ unsafe fn set_arrow(arrow: *mut Widget, folded: bool) {
 // --- Sections ---
 
 /// The level of each cell and which cells are hidden (n_cells of each)
-unsafe fn section_state(t: *mut IpynbTab) -> (Vec<c_uint>, Vec<Gboolean>) {
+unsafe fn section_state(t: &IpynbTab) -> (Vec<c_uint>, Vec<Gboolean>) {
+    let t = std::ptr::from_ref(t).cast_mut();
     let n = (*t).doc.borrow().n_cells() as c_uint;
     let size = n.max(1) as usize;
     let mut levels = vec![0 as c_uint; size];
@@ -146,14 +149,15 @@ unsafe fn section_state(t: *mut IpynbTab) -> (Vec<c_uint>, Vec<Gboolean>) {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-pub unsafe extern "C" fn ipynb_fold_apply(t: *mut IpynbTab) {
+pub unsafe fn ipynb_fold_apply(t: &IpynbTab) {
+    let t = std::ptr::from_ref(t).cast_mut();
     let n = (*t).doc.borrow().n_cells() as c_uint;
-    if n_views(t) != n {
+    if n_views(&*t) != n {
         return; // being built
     }
-    let (levels, hidden) = section_state(t);
+    let (levels, hidden) = section_state(&*t);
     for i in 0..n {
-        let view = view_at(t, i);
+        let view = view_at(&*t, i);
         gtk::gtk_widget_set_visible(gtk::gtk_widget_get_parent(view), (hidden[i as usize] == 0) as Gboolean);
         let arrow = data_widget(view, FOLD_ARROW_KEY);
         let note = data_widget(view, FOLD_NOTE_KEY);
@@ -173,12 +177,14 @@ pub unsafe extern "C" fn ipynb_fold_apply(t: *mut IpynbTab) {
     }
 }
 
-unsafe fn cell_hidden(t: *mut IpynbTab, index: c_uint) -> bool {
-    let view = view_at(t, index);
+unsafe fn cell_hidden(t: &IpynbTab, index: c_uint) -> bool {
+    let t = std::ptr::from_ref(t).cast_mut();
+    let view = view_at(&*t, index);
     !view.is_null() && gtk::gtk_widget_get_visible(gtk::gtk_widget_get_parent(view)) == 0
 }
 
-unsafe fn set_collapsed(t: *mut IpynbTab, index: c_uint, on: bool) {
+unsafe fn set_collapsed(t: &IpynbTab, index: c_uint, on: bool) {
+    let t = std::ptr::from_ref(t).cast_mut();
     if (*t).doc.borrow_mut().set_cell_flag(index, IPYNB_FLAG_HEADING_COLLAPSED, on) {
         ipynb_tab_mark_changed(&*t);
     }
@@ -188,16 +194,17 @@ unsafe fn set_collapsed(t: *mut IpynbTab, index: c_uint, on: bool) {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-pub unsafe extern "C" fn ipynb_fold_toggle_section(t: *mut IpynbTab, index: c_uint) {
+pub unsafe fn ipynb_fold_toggle_section(t: &IpynbTab, index: c_uint) {
+    let t = std::ptr::from_ref(t).cast_mut();
     if ipynb_outline_cell_level((*t).doc.get().cast::<crate::jupyter::ipynb_doc::IpynbDoc>().as_ref(), index) == 0 {
         return;
     }
     let collapsed = (*t).doc.borrow().cell_flag(index, IPYNB_FLAG_HEADING_COLLAPSED);
-    set_collapsed(t, index, !collapsed);
-    ipynb_fold_apply(t);
+    set_collapsed(&*t, index, !collapsed);
+    ipynb_fold_apply(&*t);
     // The current cell folded away: the heading takes the focus
-    if cell_hidden(t, (*t).current.get()) {
-        ipynb_tab_focus_cell(t, index);
+    if cell_hidden(&*t, (*t).current.get()) {
+        ipynb_tab_focus_cell(&*t, index);
     }
 }
 
@@ -205,7 +212,8 @@ pub unsafe extern "C" fn ipynb_fold_toggle_section(t: *mut IpynbTab, index: c_ui
 ///
 /// # Safety
 /// `t` is a notebook tab.
-pub unsafe extern "C" fn ipynb_fold_cycle_all(t: *mut IpynbTab) {
+pub unsafe fn ipynb_fold_cycle_all(t: &IpynbTab) {
+    let t = std::ptr::from_ref(t).cast_mut();
     let n = (*t).doc.borrow().n_cells() as c_uint;
     let mut all = true;
     let mut any = false;
@@ -223,17 +231,17 @@ pub unsafe extern "C" fn ipynb_fold_cycle_all(t: *mut IpynbTab) {
     }
     for i in 0..n {
         if ipynb_outline_cell_level((*t).doc.get().cast::<crate::jupyter::ipynb_doc::IpynbDoc>().as_ref(), i) > 0 {
-            set_collapsed(t, i, !all);
+            set_collapsed(&*t, i, !all);
         }
     }
-    ipynb_fold_apply(t);
+    ipynb_fold_apply(&*t);
     // Folded: the current cell goes to the heading still shown above it
     let mut at = (*t).current.get();
-    while at > 0 && cell_hidden(t, at) {
+    while at > 0 && cell_hidden(&*t, at) {
         at -= 1;
     }
     if at != (*t).current.get() {
-        ipynb_tab_focus_cell(t, at);
+        ipynb_tab_focus_cell(&*t, at);
     }
 }
 
@@ -241,18 +249,19 @@ pub unsafe extern "C" fn ipynb_fold_cycle_all(t: *mut IpynbTab) {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-pub unsafe extern "C" fn ipynb_fold_reveal(t: *mut IpynbTab, index: c_uint) -> Gboolean {
+pub unsafe fn ipynb_fold_reveal(t: &IpynbTab, index: c_uint) -> Gboolean {
+    let t = std::ptr::from_ref(t).cast_mut();
     let n = (*t).doc.borrow().n_cells() as c_uint;
-    if index >= n || !cell_hidden(t, index) {
+    if index >= n || !cell_hidden(&*t, index) {
         return 0;
     }
-    let (levels, _hidden) = section_state(t);
+    let (levels, _hidden) = section_state(&*t);
     for i in 0..index {
         if levels[i as usize] > 0 && ipynb_outline_section_end(&levels[..n as usize], i) > index {
-            set_collapsed(t, i, false);
+            set_collapsed(&*t, i, false);
         }
     }
-    ipynb_fold_apply(t);
+    ipynb_fold_apply(&*t);
     1
 }
 
@@ -261,11 +270,12 @@ pub unsafe extern "C" fn ipynb_fold_reveal(t: *mut IpynbTab, index: c_uint) -> G
 ///
 /// # Safety
 /// `t` is a notebook tab.
-pub unsafe extern "C" fn ipynb_fold_step(t: *mut IpynbTab, index: c_uint, step: c_int) -> c_uint {
-    let n = n_views(t) as c_int;
+pub unsafe fn ipynb_fold_step(t: &IpynbTab, index: c_uint, step: c_int) -> c_uint {
+    let t = std::ptr::from_ref(t).cast_mut();
+    let n = n_views(&*t) as c_int;
     let mut i = (index as c_int).wrapping_add(step);
     while i >= 0 && i < n {
-        if !cell_hidden(t, i as c_uint) {
+        if !cell_hidden(&*t, i as c_uint) {
             return i as c_uint;
         }
         i = i.wrapping_add(step);
@@ -274,7 +284,7 @@ pub unsafe extern "C" fn ipynb_fold_step(t: *mut IpynbTab, index: c_uint, step: 
 }
 
 unsafe extern "C" fn on_section_clicked(button: *mut gtk::GtkButton, data: *mut c_void) {
-    ipynb_fold_toggle_section(data.cast(), fold_index(button.cast()));
+    ipynb_fold_toggle_section(&*(data.cast()), fold_index(button.cast()));
 }
 
 /// The fold arrow of a Markdown cell (shown while it has headings), first in
@@ -283,8 +293,9 @@ unsafe extern "C" fn on_section_clicked(button: *mut gtk::GtkButton, data: *mut 
 ///
 /// # Safety
 /// `t` is a notebook tab, the widgets those of its cell at index.
-pub unsafe extern "C" fn ipynb_fold_add_heading(t: *mut IpynbTab, index: c_uint, view: *mut Widget, head: *mut Widget,
+pub unsafe fn ipynb_fold_add_heading(t: &IpynbTab, index: c_uint, view: *mut Widget, head: *mut Widget,
                                                 cell: *mut Widget) {
+    let t = std::ptr::from_ref(t).cast_mut();
     ensure_css();
     let arrow = fold_button(index, null(), c"ipynb-fold");
     gtk::gtk_widget_set_valign(arrow, gtk::GTK_ALIGN_CENTER);
@@ -313,8 +324,9 @@ unsafe fn blank(line: *const c_char) -> bool {
 ///
 /// # Safety
 /// `t` is a notebook tab.
-pub unsafe extern "C" fn ipynb_fold_refresh_source(t: *mut IpynbTab, index: c_uint) {
-    let view = view_at(t, index);
+pub unsafe fn ipynb_fold_refresh_source(t: &IpynbTab, index: c_uint) {
+    let t = std::ptr::from_ref(t).cast_mut();
+    let view = view_at(&*t, index);
     let note = if !view.is_null() { data_widget(view, SRC_NOTE_KEY) } else { null_mut() };
     if note.is_null() {
         return;
@@ -333,7 +345,7 @@ pub unsafe extern "C" fn ipynb_fold_refresh_source(t: *mut IpynbTab, index: c_ui
         return;
     }
     // The first line that is not blank, and the lines after it
-    let source = ipynb_doc_cell_source(doc(t), index);
+    let source = ipynb_doc_cell_source(doc(&*t), index);
     let valid = gl::g_utf8_make_valid(if !source.is_null() { source } else { c"".as_ptr() }, -1);
     gl::g_free(source.cast());
     gl::g_strchomp(valid);
@@ -363,8 +375,9 @@ pub unsafe extern "C" fn ipynb_fold_refresh_source(t: *mut IpynbTab, index: c_ui
 ///
 /// # Safety
 /// `t` is a notebook tab.
-pub unsafe extern "C" fn ipynb_fold_source_note(t: *mut IpynbTab, index: c_uint) -> *mut Widget {
-    let view = view_at(t, index);
+pub unsafe fn ipynb_fold_source_note(t: &IpynbTab, index: c_uint) -> *mut Widget {
+    let t = std::ptr::from_ref(t).cast_mut();
+    let view = view_at(&*t, index);
     let note = if !view.is_null() { data_widget(view, SRC_NOTE_KEY) } else { null_mut() };
     if !note.is_null() && gtk::gtk_widget_get_visible(note) != 0 { note } else { null_mut() }
 }
@@ -372,7 +385,7 @@ pub unsafe extern "C" fn ipynb_fold_source_note(t: *mut IpynbTab, index: c_uint)
 unsafe extern "C" fn on_source_clicked(button: *mut gtk::GtkButton, data: *mut c_void) {
     let t = data as *mut IpynbTab;
     let index = fold_index(button.cast());
-    let view = view_at(t, index);
+    let view = view_at(&*t, index);
     let note = data_widget(view, SRC_NOTE_KEY);
     let folded = (*t).doc.borrow().cell_flag(index, IPYNB_FLAG_SOURCE_HIDDEN);
     if !(*t).doc.borrow_mut().set_cell_flag(index, IPYNB_FLAG_SOURCE_HIDDEN, !folded) {
@@ -380,7 +393,7 @@ unsafe extern "C" fn on_source_clicked(button: *mut gtk::GtkButton, data: *mut c
     }
     ipynb_tab_mark_changed(&*t);
     let to_code = folded && (button as *mut Widget == note || gtk::gtk_widget_has_focus(note) != 0);
-    ipynb_fold_refresh_source(t, index);
+    ipynb_fold_refresh_source(&*t, index);
     // Unfolded from its note (a click, Enter): typing goes on in the code
     if to_code {
         gtk::gtk_widget_grab_focus(view);
@@ -392,8 +405,9 @@ unsafe extern "C" fn on_source_clicked(button: *mut gtk::GtkButton, data: *mut c
 ///
 /// # Safety
 /// `t` is a notebook tab, the widgets those of its cell at index.
-pub unsafe extern "C" fn ipynb_fold_add_source(t: *mut IpynbTab, index: c_uint, view: *mut Widget, head: *mut Widget,
+pub unsafe fn ipynb_fold_add_source(t: &IpynbTab, index: c_uint, view: *mut Widget, head: *mut Widget,
                                                cell: *mut Widget) {
+    let t = std::ptr::from_ref(t).cast_mut();
     ensure_css();
     let arrow = fold_button(index, null(), c"ipynb-fold");
     gtk::gtk_widget_set_valign(arrow, gtk::GTK_ALIGN_CENTER);
@@ -414,13 +428,13 @@ pub unsafe extern "C" fn ipynb_fold_add_source(t: *mut IpynbTab, index: c_uint, 
     gtk::gtk_widget_set_visible(note, 0);
     connect(note.cast(), c"clicked", on_source_clicked as Clicked, t.cast());
     gtk::gtk_box_insert_child_after(cell.cast(), note, view);
-    ipynb_tab_track_focus(t, note, index);
-    ipynb_menu_attach(t, index, note);
+    ipynb_tab_track_focus(&*t, note, index);
+    ipynb_menu_attach(&*t, index, note);
     set_data(view.cast(), SRC_ARROW_KEY, arrow.cast());
     set_data(view.cast(), SRC_NOTE_KEY, note.cast());
     set_data(view.cast(), SRC_FIRST_KEY, first.cast());
     set_data(view.cast(), SRC_MORE_KEY, more.cast());
-    ipynb_fold_refresh_source(t, index);
+    ipynb_fold_refresh_source(&*t, index);
 }
 
 // --- Outputs ---
@@ -432,8 +446,9 @@ pub unsafe extern "C" fn ipynb_fold_add_source(t: *mut IpynbTab, index: c_uint, 
 ///
 /// # Safety
 /// `t` is a notebook tab.
-pub unsafe extern "C" fn ipynb_fold_refresh_outputs(t: *mut IpynbTab, index: c_uint, n_outputs: c_uint) {
-    let view = view_at(t, index);
+pub unsafe fn ipynb_fold_refresh_outputs(t: &IpynbTab, index: c_uint, n_outputs: c_uint) {
+    let t = std::ptr::from_ref(t).cast_mut();
+    let view = view_at(&*t, index);
     let area = if !view.is_null() { data_widget(view, OUT_AREA_KEY) } else { null_mut() };
     if area.is_null() {
         return;
@@ -471,8 +486,8 @@ unsafe extern "C" fn on_outputs_clicked(button: *mut gtk::GtkButton, data: *mut 
         return;
     }
     ipynb_tab_mark_changed(&*t);
-    let count = get_data(view_at(t, index).cast(), OUT_COUNT_KEY) as usize as c_uint;
-    ipynb_fold_refresh_outputs(t, index, count);
+    let count = get_data(view_at(&*t, index).cast(), OUT_COUNT_KEY) as usize as c_uint;
+    ipynb_fold_refresh_outputs(&*t, index, count);
 }
 
 /// Put the outputs box of a code cell beside an arrow that hides them (a
@@ -480,8 +495,9 @@ unsafe extern "C" fn on_outputs_clicked(button: *mut gtk::GtkButton, data: *mut 
 ///
 /// # Safety
 /// `t` is a notebook tab, the widgets those of its cell at index.
-pub unsafe extern "C" fn ipynb_fold_outputs_wrap(t: *mut IpynbTab, index: c_uint, view: *mut Widget,
+pub unsafe fn ipynb_fold_outputs_wrap(t: &IpynbTab, index: c_uint, view: *mut Widget,
                                                  outputs: *mut Widget) -> *mut Widget {
+    let t = std::ptr::from_ref(t).cast_mut();
     ensure_css();
     let area = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
     gtk::gtk_widget_add_css_class(area, c"ipynb-outputs".as_ptr());
@@ -505,7 +521,7 @@ pub unsafe extern "C" fn ipynb_fold_outputs_wrap(t: *mut IpynbTab, index: c_uint
     gtk::gtk_box_append(area.cast(), outputs);
     set_data(view.cast(), OUT_AREA_KEY, area.cast());
     set_data(view.cast(), OUT_HEAD_KEY, head.cast());
-    ipynb_menu_attach(t, index, head);
+    ipynb_menu_attach(&*t, index, head);
     set_data(view.cast(), OUT_ARROW_KEY, arrow.cast());
     set_data(view.cast(), OUT_PROMPT_KEY, prompt.cast());
     set_data(view.cast(), OUT_BOX_KEY, outputs.cast());

@@ -75,18 +75,18 @@ unsafe fn fold_tab() -> (*mut IpynbTab, *mut g::GtkWidget) {
             let cell = g::gtk_widget_get_parent(view);
             let head = g::gtk_widget_get_first_child(cell);
             if ipynb_doc_cell_type((*t).doc.get().cast(), i) == (IPYNB_CELL_MARKDOWN as i32) {
-                ipynb_fold_add_heading(t, i, view, head, cell);
+                ipynb_fold_add_heading(&*t, i, view, head, cell);
             } else {
-                ipynb_fold_add_source(t, i, view, head, cell);
+                ipynb_fold_add_source(&*t, i, view, head, cell);
                 let out = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
                 OUTPUTS_OF.with(|o| o[i as usize].set(out));
                 g::gtk_box_append(out.cast(), g::gtk_label_new(c"out 1".as_ptr()));
                 g::gtk_box_append(out.cast(), g::gtk_label_new(c"out 2".as_ptr()));
-                g::gtk_box_append(cell.cast(), ipynb_fold_outputs_wrap(t, i, view, out));
-                ipynb_fold_refresh_outputs(t, i, 2);
+                g::gtk_box_append(cell.cast(), ipynb_fold_outputs_wrap(&*t, i, view, out));
+                ipynb_fold_refresh_outputs(&*t, i, 2);
             }
         }
-        ipynb_fold_apply(t);
+        ipynb_fold_apply(&*t);
         (t, win)
     }
 }
@@ -208,40 +208,40 @@ fn sections() {
         assert!(visible(note));
         assert_eq!(button_label(note), Some("3 cells hidden"));
         // Steps go over the hidden cells
-        assert_eq!(ipynb_fold_step(t, 0, 1), 4);
-        assert_eq!(ipynb_fold_step(t, 4, -1), 0);
-        assert_eq!(ipynb_fold_step(t, 5, 1), 5);
+        assert_eq!(ipynb_fold_step(&*t, 0, 1), 4);
+        assert_eq!(ipynb_fold_step(&*t, 4, -1), 0);
+        assert_eq!(ipynb_fold_step(&*t, 5, 1), 5);
         // Unfolded by its note; a code cell has no section
         emit_clicked(note);
         assert_calls("status(Modified,0)");
         assert_shown(t, "111111");
-        ipynb_fold_toggle_section(t, 1);
+        ipynb_fold_toggle_section(&*t, 1);
         assert_calls("");
         // A sub-section folded, then revealed by a cell in it
-        ipynb_fold_toggle_section(t, 2);
+        ipynb_fold_toggle_section(&*t, 2);
         assert_shown(t, "111011");
         assert_eq!(button_label(find_class(cell_of(t, 2), c"ipynb-fold-note")), Some("1 cell hidden"));
         take_calls();
-        assert!(ipynb_fold_reveal(t, 3) != 0);
+        assert!(ipynb_fold_reveal(&*t, 3) != 0);
         assert_shown(t, "111111");
-        assert_eq!(ipynb_fold_reveal(t, 3), 0);
-        assert_eq!(ipynb_fold_reveal(t, 9), 0);
+        assert_eq!(ipynb_fold_reveal(&*t, 3), 0);
+        assert_eq!(ipynb_fold_reveal(&*t, 9), 0);
         // Only the sections holding the cell unfolded
-        ipynb_fold_toggle_section(t, 2);
-        ipynb_fold_toggle_section(t, 4);
+        ipynb_fold_toggle_section(&*t, 2);
+        ipynb_fold_toggle_section(&*t, 4);
         assert_shown(t, "111010");
-        assert!(ipynb_fold_reveal(t, 5) != 0);
+        assert!(ipynb_fold_reveal(&*t, 5) != 0);
         assert_shown(t, "111011");
-        ipynb_fold_toggle_section(t, 2);
+        ipynb_fold_toggle_section(&*t, 2);
         assert_shown(t, "111111");
         // Every heading folded, then every one unfolded
         g::gtk_root_set_focus(win.cast(), null_mut());
         (*t).current.set(3);
         take_calls();
-        ipynb_fold_cycle_all(t);
+        ipynb_fold_cycle_all(&*t);
         assert_shown(t, "100010");
         assert_calls("status(Modified,0) focus(0,0)");
-        ipynb_fold_cycle_all(t);
+        ipynb_fold_cycle_all(&*t);
         assert_shown(t, "111111");
         assert!(!flag(t, 4, IPYNB_FLAG_HEADING_COLLAPSED as i32));
         take_calls();
@@ -268,7 +268,7 @@ fn source() {
         assert_eq!(arrow_icon(arrow), Some("pan-down-symbolic"));
         assert_eq!(tooltip(arrow), Some("Hide Code"));
         assert!(!visible(note));
-        assert!(ipynb_fold_source_note(t, 1).is_null());
+        assert!(ipynb_fold_source_note(&*t, 1).is_null());
         // Folded with the focus in the code: the focus goes to the note
         spin(50);
         g::gtk_widget_grab_focus(view);
@@ -277,7 +277,7 @@ fn source() {
         assert_calls("focus(1,0) status(Modified,0) info"); // the note focused: the cell count shown again
         assert!(flag(t, 1, IPYNB_FLAG_SOURCE_HIDDEN as i32));
         assert!(!visible(view));
-        assert!(ipynb_fold_source_note(t, 1) == note);
+        assert!(ipynb_fold_source_note(&*t, 1) == note);
         assert!(g::gtk_widget_has_focus(note) != 0);
         assert_eq!((*t).current.get(), 1); // the note tracked
         assert_eq!(arrow_icon(arrow), Some("pan-end-symbolic"));
@@ -289,11 +289,11 @@ fn source() {
         assert_eq!(label(more), Some("… 2 more lines"));
         // One line, none
         ipynb_doc_set_source((*t).doc.get().cast(), 1, c"\n  only\n\n".as_ptr());
-        ipynb_fold_refresh_source(t, 1);
+        ipynb_fold_refresh_source(&*t, 1);
         assert_eq!(label(first), Some("  only"));
         assert_eq!(label(more), Some("…"));
         ipynb_doc_set_source((*t).doc.get().cast(), 1, c" \n".as_ptr());
-        ipynb_fold_refresh_source(t, 1);
+        ipynb_fold_refresh_source(&*t, 1);
         assert_eq!(label(first), Some(""));
         assert_eq!(label(more), Some("(empty)"));
         // Unfolded from the note: typing goes on in the code
@@ -304,10 +304,10 @@ fn source() {
         assert!(g::gtk_widget_has_focus(view) != 0);
         // Folded by the notebook (as read): shown folded once refreshed
         ipynb_doc_set_cell_flag((*t).doc.get().cast(), 3, IPYNB_FLAG_SOURCE_HIDDEN as i32, 1);
-        ipynb_fold_refresh_source(t, 3);
-        assert!(!ipynb_fold_source_note(t, 3).is_null());
-        assert!(ipynb_fold_source_note(t, 0).is_null()); // a heading
-        assert!(ipynb_fold_source_note(t, 9).is_null());
+        ipynb_fold_refresh_source(&*t, 3);
+        assert!(!ipynb_fold_source_note(&*t, 3).is_null());
+        assert!(ipynb_fold_source_note(&*t, 0).is_null()); // a heading
+        assert!(ipynb_fold_source_note(&*t, 9).is_null());
         done(t, win);
     }
 }
@@ -343,20 +343,20 @@ fn outputs() {
         assert!(has_class(head, c"ipynb-folded"));
         assert_eq!(tooltip(head), Some("Show Outputs"));
         assert_eq!(arrow_icon(arrow), Some("pan-end-symbolic"));
-        ipynb_fold_refresh_outputs(t, 1, 1);
+        ipynb_fold_refresh_outputs(&*t, 1, 1);
         assert_eq!(label(note), Some("1 output hidden"));
         // Unfolded: the count kept by the last refresh
         emit_clicked(head);
         assert!(visible(outputs_of(1)));
         assert!(!has_class(head, c"ipynb-folded"));
         // No outputs: no area; no execution count: Out:
-        ipynb_fold_refresh_outputs(t, 1, 0);
+        ipynb_fold_refresh_outputs(&*t, 1, 0);
         assert!(!visible(area));
         let head3 = find_class(g::gtk_widget_get_parent(outputs_of(3)), c"ipynb-out-head");
         let prompt3 = g::gtk_widget_get_next_sibling(g::gtk_widget_get_first_child(g::gtk_button_get_child(head3.cast())));
         assert_eq!(label(prompt3), Some("Out:"));
         ipynb_doc_set_execution_count((*t).doc.get().cast(), 3, 0);
-        ipynb_fold_refresh_outputs(t, 3, 2);
+        ipynb_fold_refresh_outputs(&*t, 3, 2);
         assert_eq!(label(prompt3), Some("Out [0]:"));
         take_calls();
         done(t, win);

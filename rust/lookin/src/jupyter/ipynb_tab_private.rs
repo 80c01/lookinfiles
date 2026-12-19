@@ -440,11 +440,13 @@ impl Views {
 }
 
 /// The view of the cell at index (t->views), NULL past the end
-pub unsafe fn view_index(t: *const IpynbTab, index: c_uint) -> *mut GtkWidget {
+pub unsafe fn view_index(t: &IpynbTab, index: c_uint) -> *mut GtkWidget {
+    let t = std::ptr::from_ref(t);
     (*t).views.raw(index as usize)
 }
 
-pub unsafe fn n_views(t: *const IpynbTab) -> c_uint {
+pub unsafe fn n_views(t: &IpynbTab) -> c_uint {
+    let t = std::ptr::from_ref(t);
     (*t).views.len()
 }
 

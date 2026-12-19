@@ -25,7 +25,7 @@ fn on_clear_outputs(t: Tab) {
             return;
         }
         ipynb_tab_mark_changed(&*t.0);
-        ipynb_tab_rebuild_cells(t.0);
+        ipynb_tab_rebuild_cells(&*t.0);
     }
 }
 
@@ -90,17 +90,18 @@ fn more_menu_new(t: Tab) -> gtk4::MenuButton {
 ///
 /// # Safety
 /// `t` is a notebook tab being built; the bar goes into its root.
-pub unsafe fn ipynb_bar_new(t: *mut IpynbTab) -> gtk4::Widget {
+pub unsafe fn ipynb_bar_new(t: &IpynbTab) -> gtk4::Widget {
+    let t = std::ptr::from_ref(t).cast_mut();
     let tab = Tab(t);
     let actions = gtk4::Box::new(gtk4::Orientation::Horizontal, 2);
     // SAFETY: a live box; the kernel button returned floating, sunk here
-    let kernel_button: gtk4::Widget = from_glib_none(ipynb_run_bar(t, actions.upcast_ref::<gtk4::Widget>().to_glib_none().0));
+    let kernel_button: gtk4::Widget = from_glib_none(ipynb_run_bar(&*t, actions.upcast_ref::<gtk4::Widget>().to_glib_none().0));
     actions.append(&bar_button(tab, c"cell-code", None, &tr("Insert Code Cell Below (Alt+Enter)"),
-                               |t| unsafe { ipynb_tab_insert_cell(t.0, (*t.0).current.get().wrapping_add(1), IPYNB_CELL_CODE) }));
+                               |t| unsafe { ipynb_tab_insert_cell(&*t.0, (*t.0).current.get().wrapping_add(1), IPYNB_CELL_CODE) }));
     actions.append(&bar_button(tab, c"cell-markdown", None, &tr("Insert Markdown Cell Below"),
-                               |t| unsafe { ipynb_tab_insert_cell(t.0, (*t.0).current.get().wrapping_add(1), IPYNB_CELL_MARKDOWN) }));
+                               |t| unsafe { ipynb_tab_insert_cell(&*t.0, (*t.0).current.get().wrapping_add(1), IPYNB_CELL_MARKDOWN) }));
     let undo = bar_button(tab, c"edit-undo", Some(&tr("Undo")), &tr("Undo the Last Delete, Cut or Merge"),
-                          |t| unsafe { ipynb_select_undo_delete(t.0) });
+                          |t| unsafe { ipynb_select_undo_delete(&*t.0) });
     undo.set_visible(false);
     actions.append(&undo);
     (*t).undo_button.set(undo.upcast_ref::<gtk4::Widget>().to_glib_none().0); // held by actions
@@ -117,7 +118,7 @@ pub unsafe fn ipynb_bar_new(t: *mut IpynbTab) -> gtk4::Widget {
     bar.append(&actions_clip);
     bar.append(&kernel_button);
     let tagbar = icon_button(c"view-list-bullet", Some(&tr("Show / Hide the Headings (Ctrl+K Ctrl+O)")));
-    tagbar.connect_clicked(move |_| unsafe { ipynb_tagbar_toggle(tab.0) });
+    tagbar.connect_clicked(move |_| unsafe { ipynb_tagbar_toggle(&*tab.0) });
     bar.append(&tagbar);
     bar.append(&more_menu_new(tab));
     bar.upcast()

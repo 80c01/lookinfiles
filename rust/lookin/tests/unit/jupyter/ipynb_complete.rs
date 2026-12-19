@@ -71,7 +71,7 @@ unsafe fn setup(kernel: bool) -> (*mut IpynbTab, *mut g::GtkWidget) {
     setenv("LANGUAGE", "C");
     unsafe {
         let (t, win) = tab(Some(DOC));
-        ipynb_complete_attach(t, view_of(t, 0));
+        ipynb_complete_attach(&*t, view_of(t, 0));
         if kernel {
             (*t).kernel.set(kernel_new(true).cast());
             assert_eq!(kernel_state((*t).kernel.get()), IPYNB_KERNEL_IDLE);
@@ -83,7 +83,7 @@ unsafe fn setup(kernel: bool) -> (*mut IpynbTab, *mut g::GtkWidget) {
 
 unsafe fn teardown(t: *mut IpynbTab, win: *mut g::GtkWidget) {
     unsafe {
-        ipynb_complete_release(t);
+        ipynb_complete_release(&*t);
         assert!((*t).complete.get().is_null());
         spin(10);
         if !(*t).kernel.get().is_null() {
@@ -190,11 +190,11 @@ fn kinds() -> CStrv {
 }
 
 unsafe fn reply(t: *mut IpynbTab, request: c_uint, m: &CStrv, k: &CStrv, start: c_int, end: c_int) {
-    unsafe { ipynb_complete_reply(t, request, m.as_ptr(), k.as_ptr(), start, end) };
+    unsafe { ipynb_complete_reply(&*t, request, m.as_ptr(), k.as_ptr(), start, end) };
 }
 
 unsafe fn key(t: *mut IpynbTab, keyval: i32, mods: gd::GdkModifierType) -> bool {
-    unsafe { ipynb_complete_key(t, keyval as c_uint, mods) != 0 }
+    unsafe { ipynb_complete_key(&*t, keyval as c_uint, mods) != 0 }
 }
 
 unsafe fn status(t: *mut IpynbTab) -> Option<String> {
@@ -397,7 +397,7 @@ fn answers_dropped() {
         // Hidden while waiting: dropped
         focus_at(t, 0, -1);
         assert!(key(t, gd::GDK_KEY_Tab, 0));
-        ipynb_complete_hide(t);
+        ipynb_complete_hide(&*t);
         reply(t, 5, &m, &k, 6, 7);
         assert!(!list_shown(t));
         // The list goes when the view loses the focus

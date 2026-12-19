@@ -105,9 +105,9 @@ unsafe fn setup() -> (*mut IpynbTab, *mut g::GtkWidget, *mut g::GtkWidget) {
         (*t).dir.set_c(dir.as_ptr());
         let bar = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 4);
         g::gtk_box_prepend((*t).root.get().cast(), bar);
-        let kernel_button = ipynb_run_bar(t, bar);
+        let kernel_button = ipynb_run_bar(&*t, bar);
         g::gtk_box_append(bar.cast(), kernel_button);
-        g::gtk_box_append((*t).root.get().cast(), ipynb_run_input_row_new(t));
+        g::gtk_box_append((*t).root.get().cast(), ipynb_run_input_row_new(&*t));
         g::gtk_box_append((*t).root.get().cast(), (*t).kernel_state.get());
         spin(20);
         (t, win, kernel_button)
@@ -116,7 +116,7 @@ unsafe fn setup() -> (*mut IpynbTab, *mut g::GtkWidget, *mut g::GtkWidget) {
 
 unsafe fn teardown(t: *mut IpynbTab, win: *mut g::GtkWidget) {
     unsafe {
-        ipynb_run_stop(t);
+        ipynb_run_stop(&*t);
         assert!((*t).kernel.get().is_null());
         assert_eq!((*t).timing_source.get(), 0);
         assert_eq!((*t).running.len() as u32, 0);
@@ -156,7 +156,7 @@ fn has(text: Option<&str>, part: &str) -> bool {
 unsafe fn state_of(t: *mut IpynbTab, index: c_uint, mark: Option<&str>) -> IpynbRunState {
     let mut text: *mut c_char = null_mut();
     unsafe {
-        let s = ipynb_run_state(t, index, &mut text);
+        let s = ipynb_run_state(&*t, index, &mut text);
         let text = owned(text);
         match mark {
             None => assert!(text.is_none()),
@@ -197,7 +197,7 @@ fn run() {
         assert!(!sensitive((*t).interrupt_button.get()));
         assert_eq!(state_of(t, 0, None), IPYNB_RUN_NONE);
         // Run: waiting at once, then the output and the count
-        ipynb_run_cell(t, 0);
+        ipynb_run_cell(&*t, 0);
         assert!(!(*t).kernel.get().is_null());
         assert_eq!(state_of(t, 0, Some("waiting")), IPYNB_RUN_WAITING);
         assert!((*t).dirty.get() != 0);
@@ -212,18 +212,18 @@ fn run() {
         assert_eq!(borrowed(ipynb_doc_kernel((*t).doc.get().cast())), Some("Python 3"));
 
         // An error: its mark; the count of the cell given by the kernel
-        ipynb_run_cell(t, 1);
+        ipynb_run_cell(&*t, 1);
         wait_idle(t);
         assert_eq!(state_of(t, 1, Some("✗")), IPYNB_RUN_ERROR);
         assert_eq!(ipynb_doc_cell_execution_count((*t).doc.get().cast(), 1), 2);
         // A Markdown cell is not sent; out of range: nothing
-        ipynb_run_cell(t, 2);
-        ipynb_run_cell(t, 9);
+        ipynb_run_cell(&*t, 2);
+        ipynb_run_cell(&*t, 9);
         assert_eq!((*t).running.len() as u32, 0);
         assert_eq!(state_of(t, 2, None), IPYNB_RUN_NONE);
 
         // A line asked: the input row, then Enter sends it
-        ipynb_run_cell(t, 3);
+        ipynb_run_cell(&*t, 3);
         let end = Instant::now() + Duration::from_secs(10);
         while !visible((*t).input_row.get()) && Instant::now() < end {
             iterate_blocking();
@@ -258,7 +258,7 @@ fn run_from() {
         assert_eq!(ipynb_doc_cell_execution_count((*t).doc.get().cast(), 1), 2);
         assert_eq!(ipynb_doc_cell_execution_count((*t).doc.get().cast(), 3), 3);
         // From the second: its outputs cleared first, the first left
-        ipynb_run_from(t, 3);
+        ipynb_run_from(&*t, 3);
         wait_idle(t);
         assert_eq!(ipynb_doc_cell_execution_count((*t).doc.get().cast(), 0), 1);
         assert_eq!(ipynb_doc_cell_execution_count((*t).doc.get().cast(), 3), 4);
@@ -267,7 +267,7 @@ fn run_from() {
         assert!(has(json.as_deref(), "out 4"));
         // A cell running until interrupted, run_stop while it runs
         ipynb_doc_set_source((*t).doc.get().cast(), 0, c"slow".as_ptr());
-        ipynb_run_cell(t, 0);
+        ipynb_run_cell(&*t, 0);
         spin(300);
         assert_eq!((*t).running.len() as u32, 1);
         assert_eq!(label((*t).kernel_state.get()), Some("Kernel busy (x/.venv)"));
@@ -275,9 +275,9 @@ fn run_from() {
         go::g_signal_emit_by_name((*t).interrupt_button.get().cast(), c"clicked".as_ptr());
         wait_idle(t);
         assert_eq!(state_of(t, 0, Some("✗")), IPYNB_RUN_ERROR);
-        ipynb_run_cell(t, 0);
+        ipynb_run_cell(&*t, 0);
         spin(300);
-        ipynb_run_stop(t);
+        ipynb_run_stop(&*t);
         assert!((*t).kernel.get().is_null());
         assert_eq!((*t).running.len() as u32, 0);
         assert_eq!(state_of(t, 0, None), IPYNB_RUN_NONE);
@@ -321,7 +321,7 @@ fn kernels() {
         // The bridge says which kernel started
         wait_idle(t);
         assert_eq!(borrowed(ipynb_doc_kernel_name((*t).doc.get().cast())), Some("python3"));
-        ipynb_run_stop(t);
+        ipynb_run_stop(&*t);
 
         // No Python at all: the kernel cannot start, the label says why
         let venv = folder().join(".venv");
@@ -329,7 +329,7 @@ fn kernels() {
         std::fs::rename(&venv, &away).unwrap();
         let path = std::env::var("PATH").unwrap_or_default();
         setenv("PATH", folder().to_str().unwrap());
-        ipynb_run_cell(t, 0);
+        ipynb_run_cell(&*t, 0);
         setenv("PATH", &path);
         assert!((*t).kernel.get().is_null());
         assert_eq!((*t).running.len() as u32, 0);

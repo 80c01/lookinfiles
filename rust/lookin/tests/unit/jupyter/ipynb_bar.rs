@@ -87,7 +87,7 @@ fn click(bar: *mut g::GtkWidget, tip: &str) {
 
 unsafe fn make_bar(t: *mut IpynbTab) -> *mut g::GtkWidget {
     unsafe {
-        let bar = ipynb_bar_new(t);
+        let bar = ipynb_bar_new(&*t);
         g::gtk_box_append((*t).root.get().cast(), bar.as_ptr().cast());
         let bar = bar.as_ptr().cast(); // held by the root
         assert_calls("");
@@ -177,14 +177,14 @@ fn buttons() {
         // The headings: the tab's tagbar (ipynb_tagbar.rs) shown and hidden
         go::g_object_ref((*t).scroll.get().cast());
         g::gtk_box_remove((*t).root.get().cast(), (*t).scroll.get());
-        g::gtk_box_prepend((*t).root.get().cast(), ipynb_tagbar_wrap(t, (*t).scroll.get()));
+        g::gtk_box_prepend((*t).root.get().cast(), ipynb_tagbar_wrap(&*t, (*t).scroll.get()));
         go::g_object_unref((*t).scroll.get().cast());
         click(bar, "Show / Hide the Headings (Ctrl+K Ctrl+O)");
-        assert!(ipynb_tagbar_shown(t) != 0);
+        assert!(ipynb_tagbar_shown(&*t) != 0);
         click(bar, "Show / Hide the Headings (Ctrl+K Ctrl+O)");
-        assert_eq!(ipynb_tagbar_shown(t), 0);
+        assert_eq!(ipynb_tagbar_shown(&*t), 0);
         assert_calls("");
-        ipynb_tagbar_release(t);
+        ipynb_tagbar_release(&*t);
         g::gtk_window_destroy(win.cast());
     }
 }
