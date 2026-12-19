@@ -6,7 +6,7 @@
 
 use crate::core::app_types::AppData;
 use crate::glib::{GArray, GPtrArray, Gboolean};
-use gtk4::ffi::{GtkTextBuffer, GtkWidget};
+use gtk4::ffi::GtkWidget;
 use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_uint, c_ulong, c_void, CStr};
 
@@ -167,8 +167,7 @@ pub type CanvasItemNotify = Option<unsafe extern "C" fn(*mut CanvasPage)>;
 pub type CanvasNewPictureFunc =
     Option<unsafe extern "C" fn(*mut CanvasPage, *const c_char, c_int, c_int, c_int, c_int)>;
 
-/// CanvasItem (canvas_item.rs): field for field
-#[repr(C)]
+/// A block on the page (canvas_item.rs): owned by its frame, dropped with it
 pub struct CanvasItem {
     pub page: *mut CanvasPage,
     pub kind: c_int,
@@ -177,23 +176,24 @@ pub struct CanvasItem {
     pub end_id: c_int,
     pub locked: Gboolean,
     pub group: c_int,
+    /// The frame, owner of the item (not a reference: it would be a cycle)
     pub frame: *mut GtkWidget,
     pub content: *mut GtkWidget,
-    pub buffer: *mut GtkTextBuffer,
-    pub src: *mut c_char,
+    pub buffer: Option<gtk4::TextBuffer>,
+    pub src: String,
     pub crop_x: f64,
     pub crop_y: f64,
     pub crop_w: f64,
     pub crop_h: f64,
     // Shape
     pub shape_type: c_int,
-    pub stroke_color: *mut c_char,
+    pub stroke_color: String,
     pub fill_style: c_int,
     pub stroke_width: c_int,
     pub rough: Gboolean,
-    pub points: *mut GArray,
+    pub points: Vec<crate::canvas::canvas_doc::CanvasPoint>,
     pub active_point: c_int,
-    pub label: *mut GtkWidget,
+    pub label: Option<gtk4::TextView>,
     pub x: c_int,
     pub y: c_int,
     pub w: c_int,
@@ -202,6 +202,33 @@ pub struct CanvasItem {
     pub aspect: f64,
     pub pending: c_uint,
     pub insert_styles: c_uint,
+    /// The note's directory, where a picture is read
+    pub dir: Option<std::path::PathBuf>,
+    /// Called when the block's content changes
+    pub on_change: CanvasItemNotify,
+}
+
+impl CanvasItem {
+    /// An item of no widget yet
+    pub fn new(page: *mut CanvasPage, kind: c_int) -> Self {
+        CanvasItem { page, kind, id: 0, start_id: 0, end_id: 0, locked: FALSE, group: 0, frame: std::ptr::null_mut(),
+                     content: std::ptr::null_mut(), buffer: None, src: String::new(), crop_x: 0.0, crop_y: 0.0,
+                     crop_w: 0.0, crop_h: 0.0, shape_type: 0, stroke_color: String::new(), fill_style: 0,
+                     stroke_width: 0, rough: FALSE, points: Vec::new(), active_point: -1, label: None, x: 0, y: 0,
+                     w: 0, h: 0, angle: 0.0, aspect: 0.0, pending: 0, insert_styles: 0, dir: None, on_change: None }
+    }
+
+    /// Its frame (None before it has one)
+    pub fn frame_widget(&self) -> Option<gtk4::Widget> {
+        // SAFETY: the frame owns the item: alive while the item is
+        (!self.frame.is_null()).then(|| unsafe { gtk4::glib::translate::from_glib_none(self.frame) })
+    }
+
+    /// Its content: text view, drawing area or table (None: not yet)
+    pub fn content_widget(&self) -> Option<gtk4::Widget> {
+        // SAFETY: a child of the frame, which owns the item
+        (!self.content.is_null()).then(|| unsafe { gtk4::glib::translate::from_glib_none(self.content) })
+    }
 }
 
 /// CanvasPage (canvas_page_private.rs): field for field

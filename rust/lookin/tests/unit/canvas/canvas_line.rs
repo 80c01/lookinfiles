@@ -14,7 +14,6 @@ use lookin::canvas::canvas_draw::{canvas_draw_get_points, canvas_draw_set_points
 use lookin::canvas::canvas_geometry::canvas_curve_point;
 use lookin::canvas::canvas_line::*;
 use lookin::canvas::canvas_page_private::*;
-use lookin::glib::{array_from, array_items, g_array_unref, GArray};
 use std::ffi::c_int;
 use std::ptr::null_mut;
 
@@ -36,16 +35,15 @@ fn init() {
     setenv("LANGUAGE", "C");
 }
 
-/// A zeroed item, boxed: its frame points to it
+/// An item, boxed: its frame points to it
 fn item_box() -> Box<CanvasItem> {
-    // SAFETY: CanvasItem is plain C data, valid zeroed
-    Box::new(unsafe { std::mem::zeroed() })
+    Box::new(CanvasItem::new(null_mut(), CANVAS_BLOCK_SHAPE))
 }
 
 fn item_init(x: &mut CanvasItem, fixed: *mut GtkWidget, shape: c_int, xy: &[f64]) {
-    // SAFETY: plain C data reset as the C memset; GTK started
+    // SAFETY: GTK started
     unsafe {
-        *x = std::mem::zeroed();
+        *x = CanvasItem::new(null_mut(), CANVAS_BLOCK_SHAPE);
         x.kind = CANVAS_BLOCK_SHAPE;
         x.shape_type = CANVAS_SHAPE_LINE;
         x.active_point = -1;
@@ -58,38 +56,27 @@ fn item_init(x: &mut CanvasItem, fixed: *mut GtkWidget, shape: c_int, xy: &[f64]
         glib::gobject_ffi::g_object_set_data(x.frame.cast(), ITEM_KEY.as_ptr(), (x as *mut CanvasItem).cast());
         g::gtk_fixed_put(fixed.cast(), x.frame, 0.0, 0.0);
         let pts: Vec<CanvasPoint> = xy.chunks(2).map(|p| CanvasPoint { x: p[0], y: p[1] }).collect();
-        let a = array_from(&pts);
-        canvas_draw_set_points(x, a);
-        g_array_unref(a);
+        canvas_draw_set_points(Some(x), &pts);
     }
     x.shape_type = shape;
 }
 
 fn item_clear(x: &mut CanvasItem) {
-    if !x.points.is_null() {
-        // SAFETY: the item's array
-        unsafe { g_array_unref(x.points) };
-    }
+    x.points.clear();
 }
 
-fn get_points(x: &CanvasItem) -> *mut GArray {
-    // SAFETY: an item
-    unsafe { canvas_draw_get_points(x) }
+fn get_points(x: &CanvasItem) -> Vec<CanvasPoint> {
+    canvas_draw_get_points(Some(x)).expect("points")
 }
 
 /// The points of the line, in page coordinates
 fn assert_points(x: &CanvasItem, xy: &[f64]) {
-    let pts = get_points(x);
-    assert!(!pts.is_null());
-    // SAFETY: an array of CanvasPoint
-    let p = unsafe { array_items::<CanvasPoint>(pts) };
+    let p = get_points(x);
     assert_eq!(p.len(), xy.len() / 2);
     for (i, q) in p.iter().enumerate() {
         assert!((q.x - xy[2 * i]).abs() <= 1e-6);
         assert!((q.y - xy[2 * i + 1]).abs() <= 1e-6);
     }
-    // SAFETY: the case's array
-    unsafe { g_array_unref(pts) };
 }
 
 fn cursor_of(x: &CanvasItem) -> Option<&'static str> {
@@ -106,18 +93,21 @@ fn cursor_of(x: &CanvasItem) -> Option<&'static str> {
 
 fn line_hits(x: *const CanvasItem, px: f64, py: f64) -> bool {
     // SAFETY: NULL or an item
-    unsafe { canvas_line_hits(x, px, py) != 0 }
+    canvas_line_hits(unsafe { x.as_ref() }, px, py)
 }
 
 fn handle_at(x: *const CanvasItem, px: f64, py: f64, mid: Option<&mut i32>) -> c_int {
-    // SAFETY: NULL or an item, NULL or writable
-    unsafe { canvas_line_handle_at(x, px, py, mid.map_or(null_mut(), |m| m as *mut i32)) }
+    // SAFETY: NULL or an item
+    let (i, middle) = canvas_line_handle_at(unsafe { x.as_ref() }, px, py);
+    if let Some(m) = mid {
+        *m = middle as i32;
+    }
+    i
 }
 
 /// The middle of segment i of the points
-fn curve_mid(pts: *mut GArray, i: u32) -> (f64, f64) {
-    // SAFETY: an array of CanvasPoint
-    let xy = lookin::canvas::canvas_doc::canvas_points_xy(unsafe { lookin::glib::array_items(pts.cast()) });
+fn curve_mid(pts: &[CanvasPoint], i: u32) -> (f64, f64) {
+    let xy = lookin::canvas::canvas_doc::canvas_points_xy(pts);
     canvas_curve_point(&xy, i, 0.5).unwrap()
 }
 
@@ -167,9 +157,7 @@ fn handles() {
     assert_eq!(handle_at(&*x, 304.0, 100.0, Some(&mut mid)), 1);
     // The middle of the long segment
     let pts = get_points(&x);
-    let (mx, my) = curve_mid(pts, 0);
-    // SAFETY: the case's array
-    unsafe { g_array_unref(pts) };
+    let (mx, my) = curve_mid(&pts, 0);
     mid = 0;
     assert_eq!(handle_at(&*x, mx + 3.0, my, Some(&mut mid)), 0);
     assert_ne!(mid, 0);
@@ -194,20 +182,15 @@ fn handles() {
     let mut four = [100.0, 100.0, 300.0, 100.0, 300.0, 300.0, 150.0, 250.0];
     item_init(&mut x, fixed, CANVAS_SHAPE_LINE, &four);
     let pts = get_points(&x);
-    let (m0x, m0y) = curve_mid(pts, 0);
-    // SAFETY: the case's array
-    unsafe { g_array_unref(pts) };
+    let (m0x, m0y) = curve_mid(&pts, 0);
     item_clear(&mut x);
     four[6] = m0x;
     four[7] = m0y + 4.0;
     item_init(&mut x, fixed, CANVAS_SHAPE_LINE, &four);
     let pts = get_points(&x);
-    let (m0x, m0y) = curve_mid(pts, 0);
-    // SAFETY: an array of CanvasPoint of 4
-    let p3 = unsafe { array_items::<CanvasPoint>(pts)[3] };
+    let (m0x, m0y) = curve_mid(&pts, 0);
+    let p3 = pts[3];
     let (dx, dy) = (p3.x - m0x, p3.y - m0y);
-    // SAFETY: the case's array
-    unsafe { g_array_unref(pts) };
     assert!(dx.hypot(dy) > 1.0);
     assert!(dx.hypot(dy) < 7.0);
     mid = 1;
@@ -227,20 +210,18 @@ fn handles() {
 /// The middle of segment i of the line as it is
 fn middle_of(x: &CanvasItem, i: u32) -> (f64, f64) {
     let pts = get_points(x);
-    let m = curve_mid(pts, i);
-    // SAFETY: the case's array
-    unsafe { g_array_unref(pts) };
+    let m = curve_mid(&pts, i);
     m
 }
 
 fn insert(x: *mut CanvasItem, seg: u32) -> c_int {
     // SAFETY: NULL or an item
-    unsafe { canvas_line_insert_point(x, seg) }
+    canvas_line_insert_point(unsafe { x.as_mut() }, seg)
 }
 
 fn remove(x: *mut CanvasItem, i: u32) -> bool {
     // SAFETY: NULL or an item
-    unsafe { canvas_line_remove_point(x, i) != 0 }
+    canvas_line_remove_point(unsafe { x.as_mut() }, i)
 }
 
 fn insert_remove() {
@@ -282,7 +263,7 @@ fn insert_remove() {
 
 fn update_cursor(x: *mut CanvasItem, px: f64, py: f64) {
     // SAFETY: NULL or an item
-    unsafe { canvas_line_update_cursor(x, px, py) };
+    canvas_line_update_cursor(unsafe { x.as_ref() }, px, py);
 }
 
 fn cursor() {
@@ -342,7 +323,8 @@ fn cursor() {
 
 fn pick_at(fixed: *mut GtkWidget, px: f64, py: f64) -> *mut GtkWidget {
     // SAFETY: a live surface
-    unsafe { canvas_line_pick(fixed, px, py) }
+    let surface: gtk4::Widget = unsafe { gtk4::glib::translate::from_glib_none(fixed) };
+    canvas_line_pick(&surface, px, py).map_or(null_mut(), |w| gtk4::glib::object::ObjectType::as_ptr(&w))
 }
 
 fn pick() {

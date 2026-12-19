@@ -14,7 +14,6 @@ use lookin::canvas::canvas_doc::CanvasPoint;
 use lookin::canvas::canvas_draw::{canvas_draw_get_points, canvas_draw_set_points};
 use lookin::canvas::canvas_item::canvas_item_place;
 use lookin::canvas::canvas_page_private::*;
-use lookin::glib::{array_from, array_items, g_array_unref};
 use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
@@ -51,9 +50,9 @@ struct Page {
 }
 
 fn item_new(p: &mut Page, id: i32) -> Item {
-    // SAFETY: a zeroed CanvasItem (g_new0), GTK started
+    // SAFETY: a new item, freed by page_clear(); GTK started
     unsafe {
-        let it = glib::ffi::g_malloc0(std::mem::size_of::<CanvasItem>()) as Item;
+        let it = Box::into_raw(Box::new(CanvasItem::new(null_mut(), CANVAS_BLOCK_SHAPE)));
         p.it.push(it);
         (*it).id = id;
         (*it).active_point = -1;
@@ -87,12 +86,7 @@ fn block_new(p: &mut Page, id: i32, shape: i32, x: i32, y: i32, w: i32, h: i32) 
 
 fn set_points(line: Item, xy: &[f64]) {
     let pts: Vec<CanvasPoint> = xy.chunks(2).map(|q| CanvasPoint { x: q[0], y: q[1] }).collect();
-    // SAFETY: an item, an array of CanvasPoint
-    unsafe {
-        let a = array_from(&pts);
-        canvas_draw_set_points(line, a);
-        g_array_unref(a);
-    }
+    canvas_draw_set_points(Some(m(line)), &pts);
 }
 
 fn line_new(p: &mut Page, id: i32, xy: &[f64]) -> Item {
@@ -131,26 +125,16 @@ fn page_clear(p: Page) {
     unsafe {
         g::gtk_window_destroy(p.win.cast());
         for it in p.it {
-            if !(*it).points.is_null() {
-                g_array_unref((*it).points);
-            }
-            glib::ffi::g_free(it.cast());
+            drop(Box::from_raw(it));
         }
     }
 }
 
 /// Point i of line, page coordinates
 fn point_of(line: Item, i: usize) -> CanvasPoint {
-    // SAFETY: an item; the array dropped after the read
-    unsafe {
-        let pts = canvas_draw_get_points(line);
-        assert!(!pts.is_null());
-        let items = array_items::<CanvasPoint>(pts);
-        assert!(i < items.len());
-        let q = items[i];
-        g_array_unref(pts);
-        q
-    }
+    let items = canvas_draw_get_points(Some(m(line))).expect("points");
+    assert!(i < items.len());
+    items[i]
 }
 
 fn assert_near(line: Item, i: usize, x: f64, y: f64, tol: f64) {
@@ -163,24 +147,34 @@ fn assert_point(line: Item, i: usize, x: f64, y: f64) {
     assert_near(line, i, x, y, 1e-6);
 }
 
+/// The surface (None: NULL)
+fn surface(fixed: *mut GtkWidget) -> Option<gtk4::Widget> {
+    // SAFETY: NULL or a live widget
+    (!fixed.is_null()).then(|| unsafe { gtk4::glib::translate::from_glib_none(fixed) })
+}
+
 fn attach(fixed: *mut GtkWidget, line: Item) {
-    // SAFETY: NULL or the page's surface, NULL or an item
-    unsafe { canvas_bind_attach(fixed, line) };
+    if let (Some(s), false) = (surface(fixed), line.is_null()) {
+        canvas_bind_attach(&s, m(line));
+    }
 }
 
 fn attach_end(fixed: *mut GtkWidget, line: Item, end: bool) {
-    // SAFETY: the page's surface, an item
-    unsafe { canvas_bind_attach_end(fixed, line, end.into()) };
+    if let Some(s) = surface(fixed) {
+        canvas_bind_attach_end(&s, m(line), end);
+    }
 }
 
 fn follow(fixed: *mut GtkWidget) {
-    // SAFETY: NULL or the page's surface
-    unsafe { canvas_bind_follow(fixed) };
+    if let Some(s) = surface(fixed) {
+        canvas_bind_follow(&s);
+    }
 }
 
 fn forget(fixed: *mut GtkWidget, id: i32) {
-    // SAFETY: NULL or the page's surface
-    unsafe { canvas_bind_forget(fixed, id) };
+    if let Some(s) = surface(fixed) {
+        canvas_bind_forget(&s, id);
+    }
 }
 
 fn attach_rect() {
@@ -339,17 +333,13 @@ fn one_block() {
     // An end on the diamond: put on its outline, aimed at the other end
     m(line).start_id = 1;
     m(line).end_id = 0;
-    // SAFETY: the line's points read back, changed and set again
-    unsafe {
-        let pts = canvas_draw_get_points(line);
-        let q = (*pts).data as *mut CanvasPoint;
-        (*q.add(1)).x = 500.0;
-        (*q.add(1)).y = 200.0;
-        (*q).x = 200.0;
-        (*q).y = 200.0;
-        canvas_draw_set_points(line, pts);
-        g_array_unref(pts);
-    }
+    // The line's points read back, changed and set again
+    let mut q = canvas_draw_get_points(Some(m(line))).expect("points");
+    q[1].x = 500.0;
+    q[1].y = 200.0;
+    q[0].x = 200.0;
+    q[0].y = 200.0;
+    canvas_draw_set_points(Some(m(line)), &q);
     follow(p.fixed);
     assert_point(line, 0, 306.0, 200.0);
     follow(null_mut());

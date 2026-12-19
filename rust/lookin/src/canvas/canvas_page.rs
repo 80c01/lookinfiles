@@ -585,7 +585,7 @@ pub unsafe extern "C" fn canvas_page_focus_changed(p: *mut CanvasPage, f: *mut W
 /// `p` a page with its widgets.
 pub unsafe extern "C" fn canvas_page_update_extent(p: *mut CanvasPage) {
     // After any change: the bound arrows follow their blocks
-    canvas_bind_follow((*p).surface);
+    canvas_bind_follow(&*crate::gtk_glue::borrow_c((*p).surface));
     let (mut w, mut h) = (0, 0);
     for it in items(p) {
         let mut b = CanvasRect { x: 0, y: 0, w: 0, h: 0 };
@@ -724,7 +724,7 @@ unsafe fn add_item(p: *mut CanvasPage, b: &CanvasBlock) -> *mut CanvasItem {
         (*it).id = id;
     }
     if !it.is_null() && (*it).kind == CANVAS_BLOCK_TEXT {
-        let buf: *mut c_void = (*it).buffer.cast();
+        let buf: *mut c_void = (*it).buffer.as_ref().map_or(null_mut(), |b| gtk4::glib::object::ObjectType::as_ptr(b).cast());
         let root: *mut c_void = (*p).root.cast();
         type Mark = unsafe extern "C" fn(*mut gtk::GtkTextBuffer, *const gtk::GtkTextIter, *mut gtk::GtkTextMark,
                                          *mut c_void);
@@ -839,7 +839,7 @@ pub unsafe extern "C" fn canvas_page_remove_item(it: *mut CanvasItem) {
     let p = (*it).page;
     canvas_page_remember(p);
     set_remove(p, it);
-    canvas_bind_forget((*p).surface, (*it).id);
+    canvas_bind_forget(&*crate::gtk_glue::borrow_c((*p).surface), (*it).id);
     gtk::gtk_fixed_remove((*p).surface.cast(), (*it).frame);
     prune_groups(p);
     canvas_page_schedule_save(p);
@@ -968,7 +968,7 @@ pub unsafe extern "C" fn canvas_page_remove_selected(p: *mut CanvasPage) {
     canvas_page_remember(p);
     canvas_page_selection_clear(p);
     for &it in &sel {
-        canvas_bind_forget((*p).surface, (*it).id);
+        canvas_bind_forget(&*crate::gtk_glue::borrow_c((*p).surface), (*it).id);
         gtk::gtk_fixed_remove((*p).surface.cast(), (*it).frame);
     }
     prune_groups(p);
@@ -1094,8 +1094,7 @@ pub unsafe extern "C" fn canvas_page_new_text_box(p: *mut CanvasPage, x: c_int, 
 /// # Safety
 /// `it` an item, `style` valid.
 pub unsafe extern "C" fn canvas_page_apply_style(it: *mut CanvasItem, style: *const CanvasShapeStyle) {
-    gl::g_free((*it).stroke_color.cast());
-    (*it).stroke_color = gl::g_strdup((*style).stroke_color);
+    (*it).stroke_color = c_text((*style).stroke_color);
     (*it).fill_style = (*style).fill;
     (*it).stroke_width = (*style).stroke_width;
     (*it).rough = (*style).rough;
@@ -1165,18 +1164,17 @@ unsafe extern "C" fn on_crop_applied(x: f64, y: f64, w: f64, h: f64, user_data: 
 /// # Safety
 /// `p` a page with its widgets, `it` NULL or an item.
 pub unsafe extern "C" fn canvas_page_open_crop(p: *mut CanvasPage, it: *mut CanvasItem) {
-    if it.is_null() || (*it).kind != CANVAS_BLOCK_IMAGE || (*it).src.is_null() || (*p).dir.is_null() {
+    if it.is_null() || (*it).kind != CANVAS_BLOCK_IMAGE || (*p).dir.is_null() {
         return;
     }
     let root = gtk::gtk_widget_get_root((*p).root);
     if root.is_null() {
         return;
     }
-    let full = gl::g_build_filename((*p).dir, (*it).src, null::<c_char>());
-    canvas_crop_dialog_show(root.cast(), full, (*it).crop_x, (*it).crop_y, (*it).crop_w, (*it).crop_h,
+    let full = crate::glib::cstring(&crate::glib::path_bytes(&c_path((*p).dir).join(&(*it).src)));
+    canvas_crop_dialog_show(root.cast(), full.as_ptr(), (*it).crop_x, (*it).crop_y, (*it).crop_w, (*it).crop_h,
                             Some(on_crop_applied), gobject::g_object_ref((*it).frame.cast()).cast(),
                             Some(unref_object));
-    gl::g_free(full.cast());
 }
 
 // --- Tool and properties ---------------------------------------------------
@@ -1191,10 +1189,13 @@ fn closed_shape(shape_type: c_int) -> bool {
 /// `p` a page with its widgets.
 pub unsafe extern "C" fn canvas_page_update_format(p: *mut CanvasPage) {
     let it = canvas_page_current_item(p);
-    if it.is_null() || (*it).kind != CANVAS_BLOCK_TEXT || (*it).buffer.is_null() {
+    if it.is_null() || (*it).kind != CANVAS_BLOCK_TEXT {
         return;
     }
-    canvas_format_bar_set_styles((*p).format_bar.cast(), canvas_text_active_styles(&*gtk4::glib::translate::from_glib_borrow::<_, gtk4::TextBuffer>((*it).buffer), (*it).pending));
+    let Some(buffer) = (*it).buffer.clone() else {
+        return;
+    };
+    canvas_format_bar_set_styles((*p).format_bar.cast(), canvas_text_active_styles(&buffer, (*it).pending));
     canvas_format_bar_set_centered((*p).format_bar.cast(), canvas_item_centered(it));
 }
 
@@ -1219,7 +1220,8 @@ pub unsafe extern "C" fn canvas_page_update_props(p: *mut CanvasPage) {
     if canvas_tool_draws((*p).tool) != 0 {
         canvas_props_show_shape((*p).props.cast(), &(*p).style, closed_shape(canvas_tool_shape((*p).tool)) as Gboolean);
     } else if !it.is_null() && (*it).kind == CANVAS_BLOCK_SHAPE {
-        let style = CanvasShapeStyle { stroke_color: (*it).stroke_color, fill: (*it).fill_style,
+        let color = crate::glib::cstring((*it).stroke_color.as_bytes());
+        let style = CanvasShapeStyle { stroke_color: color.as_ptr(), fill: (*it).fill_style,
                                        stroke_width: (*it).stroke_width, rough: (*it).rough };
         canvas_props_show_shape((*p).props.cast(), &style, closed_shape((*it).shape_type) as Gboolean);
     } else {

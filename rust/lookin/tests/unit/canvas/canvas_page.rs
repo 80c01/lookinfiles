@@ -472,8 +472,8 @@ fn blocks() {
         assert_eq!(canvas_page_add_copies(p, &doc, 0, 0, other_c.as_ptr()), 3);
         glib::ffi::g_test_assert_expected_messages_internal(null(), c"canvas_page.rs".as_ptr(), line!() as i32, null());
         let ci = item(&t, 9);
-        assert_ne!(borrowed((*ci).src), Some("media/0001.png"));
-        assert!(t.dir.join(borrowed((*ci).src).unwrap()).is_file());
+        assert_ne!((*ci).src, "media/0001.png");
+        assert!(t.dir.join(&(*ci).src).is_file());
         assert_eq!((*ci).group, 4);
         assert_eq!((*item(&t, 10)).group, 4);
         assert_eq!((*item(&t, 11)).start_id, (*ci).id);
@@ -535,7 +535,7 @@ fn order_style() {
         // A style
         let st = CanvasShapeStyle { stroke_color: c"red".as_ptr(), fill: CANVAS_FILL_SOLID, stroke_width: 3, rough: 1 };
         canvas_page_apply_style(a, &st);
-        assert_eq!(borrowed((*a).stroke_color), Some("red"));
+        assert_eq!((*a).stroke_color, "red");
         assert_eq!((*a).fill_style, CANVAS_FILL_SOLID);
         assert_eq!((*a).stroke_width, 3);
         assert_ne!((*a).rough, 0);

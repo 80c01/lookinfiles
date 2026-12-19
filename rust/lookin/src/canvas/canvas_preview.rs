@@ -5,40 +5,92 @@
 
 use crate::canvas::canvas_bind::canvas_bind_follow;
 use crate::canvas::canvas_doc::CanvasDoc;
-use crate::canvas::canvas_geometry::CanvasRect;
-use crate::canvas::canvas_item::{canvas_item_add, canvas_item_bounds};
-use crate::canvas::canvas_page_private::*;
-use crate::canvas::canvas_viewport::{canvas_viewport_free, canvas_viewport_get_widget, canvas_viewport_new};
+use crate::canvas::canvas_item::{canvas_item_bounds_of, canvas_item_new};
+use crate::canvas::canvas_page_private::{c_path, FALSE, TRUE};
 use crate::canvas::canvas_view::canvas_view_ensure_css;
+use crate::canvas::canvas_viewport::{canvas_viewport_free, canvas_viewport_get_widget, canvas_viewport_new};
 use crate::core::app_types::AppData;
 use crate::glib::Gboolean;
 use crate::gtk_glue::adopt;
-use gtk4::ffi as gtk;
-use std::ffi::{c_char, c_int, c_void};
+use gtk4 as gtk;
+use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
+use gtk4::prelude::*;
+use std::ffi::{c_char, c_int};
 use std::ptr::null_mut;
 
-type Widget = gtk::GtkWidget;
-
-const STACK_NAME: &std::ffi::CStr = c"canvas";
+const STACK_NAME: &str = "canvas";
 const PAGE_MARGIN: c_int = 400; // room around the blocks, as on the Canvas tab
 
-unsafe extern "C" fn on_preview_destroy(_widget: *mut Widget, data: *mut c_void) {
-    canvas_viewport_free(data.cast());
+/// Nothing on the page reacts: no hover frame, grip, tooltip or focus
+fn make_read_only(w: &gtk::Widget) {
+    let mut c = w.first_child();
+    while let Some(w) = c {
+        if let Some(view) = w.downcast_ref::<gtk::TextView>() {
+            view.set_editable(false);
+            view.set_cursor_visible(false);
+        } else if let Some(e) = w.dynamic_cast_ref::<gtk::Editable>() {
+            e.set_editable(false);
+        }
+        make_read_only(&w);
+        c = w.next_sibling();
+    }
 }
 
-/// Nothing on the page reacts: no hover frame, grip, tooltip or focus
-unsafe fn make_read_only(w: *mut Widget) {
-    let mut c = gtk::gtk_widget_get_first_child(w);
-    while !c.is_null() {
-        if is_a(c.cast(), gtk::gtk_text_view_get_type()) {
-            gtk::gtk_text_view_set_editable(c.cast(), FALSE);
-            gtk::gtk_text_view_set_cursor_visible(c.cast(), FALSE);
-        } else if is_a(c.cast(), gtk::gtk_editable_get_type()) {
-            gtk::gtk_editable_set_editable(c.cast(), FALSE);
-        }
-        make_read_only(c);
-        c = gtk::gtk_widget_get_next_sibling(c);
+/// Show the note in directory dir; false (nothing changed) when its page
+/// cannot be read or has no block
+pub fn canvas_preview_show_dir(stack: &gtk::Stack, dir: &std::path::Path) -> bool {
+    adopt();
+    let Ok(doc) = CanvasDoc::load(dir) else {
+        return false;
+    };
+    if doc.blocks.is_empty() {
+        return false;
     }
+
+    canvas_view_ensure_css();
+    let surface = gtk::Fixed::new();
+    surface.add_css_class("canvas-surface");
+    surface.set_hexpand(true);
+    surface.set_vexpand(true);
+    let (mut w, mut h) = (0, 0);
+    for b in &doc.blocks {
+        let it = canvas_item_new(null_mut(), &surface, Some(dir), b, None);
+        // SAFETY: the new item of a frame on the surface
+        let Some(it) = (unsafe { it.as_ref() }) else {
+            continue;
+        };
+        let b = canvas_item_bounds_of(it);
+        w = w.max(b.x + b.w);
+        h = h.max(b.y + b.h);
+    }
+    canvas_bind_follow(surface.upcast_ref());
+    make_read_only(surface.upcast_ref());
+    surface.set_can_target(false);
+    surface.set_can_focus(false);
+    surface.set_size_request(w + PAGE_MARGIN, h + PAGE_MARGIN);
+
+    // SAFETY: the surface, without a parent; the viewport freed with its page
+    let (viewport, view) = unsafe {
+        let viewport = canvas_viewport_new(surface.upcast_ref::<gtk::Widget>().to_glib_none().0, None, null_mut());
+        let view: gtk::Widget = from_glib_none(canvas_viewport_get_widget(viewport));
+        (viewport, view)
+    };
+    let page = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    page.add_css_class("canvas-page");
+    page.append(&view);
+    // SAFETY: the viewport of this page only, freed once
+    page.connect_destroy(move |_| unsafe { canvas_viewport_free(viewport) });
+
+    // The new page shown before the previous one goes (the stack never
+    // falls back to another page meanwhile), then named in its place
+    let old = stack.child_by_name(STACK_NAME);
+    stack.add_child(&page);
+    stack.set_visible_child(&page);
+    if let Some(old) = old {
+        stack.remove(&old);
+    }
+    stack.page(&page).set_name(STACK_NAME);
+    true
 }
 
 /// Show the note in directory dir; FALSE (nothing changed) when its page
@@ -46,56 +98,17 @@ unsafe fn make_read_only(w: *mut Widget) {
 ///
 /// # Safety
 /// `app` NULL or the application, `dir` NULL or a C string.
-pub unsafe extern "C" fn canvas_preview_show(app: *mut AppData, dir: *const c_char) -> Gboolean {
-    adopt();
+pub unsafe fn canvas_preview_show(app: *mut AppData, dir: *const c_char) -> Gboolean {
     if app.is_null() || (*app).preview_stack.is_null() || dir.is_null() {
         return FALSE;
     }
-    let Ok(doc) = CanvasDoc::load(&c_path(dir)) else {
+    let stack: gtk::Widget = from_glib_none((*app).preview_stack);
+    let Some(stack) = stack.downcast_ref::<gtk::Stack>() else {
         return FALSE;
     };
-    if doc.blocks.is_empty() {
-        return FALSE;
+    if canvas_preview_show_dir(stack, &c_path(dir)) {
+        TRUE
+    } else {
+        FALSE
     }
-
-    canvas_view_ensure_css();
-    let surface = gtk::gtk_fixed_new();
-    gtk::gtk_widget_add_css_class(surface, c"canvas-surface".as_ptr());
-    gtk::gtk_widget_set_hexpand(surface, TRUE);
-    gtk::gtk_widget_set_vexpand(surface, TRUE);
-    let (mut w, mut h) = (0, 0);
-    for b in &doc.blocks {
-        let it = canvas_item_add(null_mut(), surface, dir, b, None, TRUE);
-        if it.is_null() {
-            continue;
-        }
-        let mut b = CanvasRect { x: 0, y: 0, w: 0, h: 0 };
-        canvas_item_bounds(it, &mut b);
-        w = w.max(b.x + b.w);
-        h = h.max(b.y + b.h);
-    }
-    canvas_bind_follow(surface);
-    make_read_only(surface);
-    gtk::gtk_widget_set_can_target(surface, FALSE);
-    gtk::gtk_widget_set_can_focus(surface, FALSE);
-    gtk::gtk_widget_set_size_request(surface, w + PAGE_MARGIN, h + PAGE_MARGIN);
-
-    let viewport = canvas_viewport_new(surface, None, null_mut());
-    let page = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
-    gtk::gtk_widget_add_css_class(page, c"canvas-page".as_ptr());
-    gtk::gtk_box_append(page.cast(), canvas_viewport_get_widget(viewport));
-    type Destroy = unsafe extern "C" fn(*mut Widget, *mut c_void);
-    connect(page.cast(), c"destroy", on_preview_destroy as Destroy, viewport.cast());
-
-    let stack = (*app).preview_stack as *mut gtk::GtkStack;
-    // The new page shown before the previous one goes (the stack never
-    // falls back to another page meanwhile), then named in its place
-    let old = gtk::gtk_stack_get_child_by_name(stack, STACK_NAME.as_ptr());
-    gtk::gtk_stack_add_child(stack, page);
-    gtk::gtk_stack_set_visible_child(stack, page);
-    if !old.is_null() {
-        gtk::gtk_stack_remove(stack, old);
-    }
-    gtk::gtk_stack_page_set_name(gtk::gtk_stack_get_page(stack, page), STACK_NAME.as_ptr());
-    TRUE
 }

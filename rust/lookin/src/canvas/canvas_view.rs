@@ -156,7 +156,7 @@ unsafe extern "C" fn on_root_map(widget: *mut Widget, data: *mut c_void) {
 
 unsafe fn current_text_item(p: *mut CanvasPage) -> *mut CanvasItem {
     let it = canvas_page_current_item(p);
-    if !it.is_null() && (*it).kind == CANVAS_BLOCK_TEXT {
+    if !it.is_null() && (*it).kind == CANVAS_BLOCK_TEXT && (*it).buffer.is_some() {
         it
     } else {
         null_mut()
@@ -175,7 +175,7 @@ unsafe extern "C" fn on_props_crop(udata: *mut c_void) {
 unsafe extern "C" fn on_format_style(style_flag: c_uint, udata: *mut c_void) {
     let it = current_text_item(udata.cast());
     if !it.is_null() {
-        canvas_text_toggle_style(&*gtk4::glib::translate::from_glib_borrow::<_, gtk4::TextBuffer>((*it).buffer), Some(&mut (*it).pending), style_flag);
+        canvas_text_toggle_style(&(*it).buffer.clone().expect("a text box has a buffer"), Some(&mut (*it).pending), style_flag);
     }
     canvas_page_restore_focus(udata.cast());
     canvas_page_update_format(udata.cast());
@@ -184,7 +184,7 @@ unsafe extern "C" fn on_format_style(style_flag: c_uint, udata: *mut c_void) {
 unsafe extern "C" fn on_format_preset(preset: CanvasPreset, udata: *mut c_void) {
     let it = current_text_item(udata.cast());
     if !it.is_null() {
-        canvas_text_apply_preset(&*gtk4::glib::translate::from_glib_borrow::<_, gtk4::TextBuffer>((*it).buffer), preset);
+        canvas_text_apply_preset(&(*it).buffer.clone().expect("a text box has a buffer"), preset);
     }
     canvas_page_restore_focus(udata.cast());
 }
@@ -192,7 +192,7 @@ unsafe extern "C" fn on_format_preset(preset: CanvasPreset, udata: *mut c_void) 
 unsafe extern "C" fn on_format_list(prefix: *const c_char, udata: *mut c_void) {
     let it = current_text_item(udata.cast());
     if !it.is_null() && !prefix.is_null() {
-        canvas_text_insert_list(&*gtk4::glib::translate::from_glib_borrow::<_, gtk4::TextBuffer>((*it).buffer), &CStr::from_ptr(prefix).to_string_lossy());
+        canvas_text_insert_list(&(*it).buffer.clone().expect("a text box has a buffer"), &CStr::from_ptr(prefix).to_string_lossy());
     }
     canvas_page_restore_focus(udata.cast());
 }
@@ -200,7 +200,7 @@ unsafe extern "C" fn on_format_list(prefix: *const c_char, udata: *mut c_void) {
 unsafe extern "C" fn on_format_indent(step: c_int, udata: *mut c_void) {
     let it = current_text_item(udata.cast());
     if !it.is_null() {
-        canvas_text_indent(&*gtk4::glib::translate::from_glib_borrow::<_, gtk4::TextBuffer>((*it).buffer), step);
+        canvas_text_indent(&(*it).buffer.clone().expect("a text box has a buffer"), step);
     }
     canvas_page_restore_focus(udata.cast());
 }
@@ -208,7 +208,7 @@ unsafe extern "C" fn on_format_indent(step: c_int, udata: *mut c_void) {
 unsafe extern "C" fn on_format_checkbox(udata: *mut c_void) {
     let it = current_text_item(udata.cast());
     if !it.is_null() {
-        canvas_text_toggle_checkbox(&*gtk4::glib::translate::from_glib_borrow::<_, gtk4::TextBuffer>((*it).buffer));
+        canvas_text_toggle_checkbox(&(*it).buffer.clone().expect("a text box has a buffer"));
     }
     canvas_page_restore_focus(udata.cast());
 }
@@ -758,7 +758,7 @@ pub unsafe extern "C" fn canvas_view_path_moved(app: *mut AppData, old_path: *co
         (*p).dir = dir;
         let mut c = gtk::gtk_widget_get_first_child((*p).surface);
         while !c.is_null() {
-            canvas_item_set_dir(canvas_item_of(c), (*p).dir);
+            canvas_item_set_dir(canvas_item_of(c), Some(&c_path((*p).dir)));
             c = gtk::gtk_widget_get_next_sibling(c);
         }
         if *(*p).dir.add(new_len) == 0 {

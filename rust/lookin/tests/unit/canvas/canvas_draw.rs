@@ -10,7 +10,6 @@ use gtk4::ffi as g;
 use lookin::canvas::canvas_doc::CanvasPoint;
 use lookin::canvas::canvas_draw::*;
 use lookin::canvas::canvas_page_private::*;
-use lookin::glib::{array_from, array_items, g_array_unref, GArray};
 use std::ffi::c_int;
 use std::ptr::null_mut;
 
@@ -32,9 +31,9 @@ struct Item {
 }
 
 fn item_init(kind: c_int, shape: c_int) -> Item {
-    // SAFETY: CanvasItem is plain C data, valid zeroed; GTK started
+    // SAFETY: GTK started
     unsafe {
-        let mut it: Box<CanvasItem> = Box::new(std::mem::zeroed());
+        let mut it = Box::new(CanvasItem::new(null_mut(), kind));
         it.kind = kind;
         it.shape_type = shape;
         it.active_point = -1;
@@ -48,10 +47,6 @@ fn item_init(kind: c_int, shape: c_int) -> Item {
 }
 
 fn item_clear(x: Item) {
-    if !x.it.points.is_null() {
-        // SAFETY: the item's array
-        unsafe { g_array_unref(x.it.points) };
-    }
     unref(x.fixed);
 }
 
@@ -66,18 +61,14 @@ fn approx(a: f64, b: f64, eps: f64) {
     assert!((a - b).abs() <= eps, "{a} != {b}");
 }
 
-fn assert_point(a: *const GArray, i: usize, x: f64, y: f64) {
-    assert!(!a.is_null());
-    // SAFETY: an array of CanvasPoint
-    let p = unsafe { array_items::<CanvasPoint>(a) };
+fn assert_point(p: &[CanvasPoint], i: usize, x: f64, y: f64) {
     assert!(i < p.len());
     approx(p[i].x, x, 1e-9);
     approx(p[i].y, y, 1e-9);
 }
 
-fn len(a: *const GArray) -> u32 {
-    // SAFETY: a live array
-    unsafe { (*a).len }
+fn len(a: &[CanvasPoint]) -> u32 {
+    a.len() as u32
 }
 
 fn assert_placed(x: &Item) {
@@ -97,39 +88,32 @@ fn assert_placed(x: &Item) {
 
 fn update(it: *mut CanvasItem, x0: f64, y0: f64, x1: f64, y1: f64, shift: bool) {
     // SAFETY: NULL or an item
-    unsafe { canvas_draw_update(it, x0, y0, x1, y1, shift.into()) };
+    canvas_draw_update(unsafe { it.as_mut() }, x0, y0, x1, y1, shift);
 }
 
 fn add_point(it: *mut CanvasItem, x: f64, y: f64) {
     // SAFETY: NULL or an item
-    unsafe { canvas_draw_add_point(it, x, y) };
+    canvas_draw_add_point(unsafe { it.as_mut() }, x, y);
 }
 
 fn finish(it: *mut CanvasItem) {
     // SAFETY: NULL or an item
-    unsafe { canvas_draw_finish(it) };
+    canvas_draw_finish(unsafe { it.as_mut() });
 }
 
 fn is_line(it: *const CanvasItem) -> bool {
     // SAFETY: NULL or an item
-    unsafe { canvas_draw_is_line(it) != 0 }
+    canvas_draw_is_line(unsafe { it.as_ref() })
 }
 
-fn points(it: *const CanvasItem) -> *mut GArray {
+fn points(it: *const CanvasItem) -> Option<Vec<CanvasPoint>> {
     // SAFETY: NULL or an item
-    unsafe { canvas_draw_get_points(it) }
+    canvas_draw_get_points(unsafe { it.as_ref() })
 }
 
 fn ends(it: *const CanvasItem) -> Option<(f64, f64, f64, f64)> {
-    let (mut a, mut b, mut c, mut d) = (0.0, 0.0, 0.0, 0.0);
-    // SAFETY: an item, writable outputs
-    let ok = unsafe { canvas_draw_get_ends(it, &mut a, &mut b, &mut c, &mut d) } != 0;
-    ok.then_some((a, b, c, d))
-}
-
-fn free(a: *mut GArray) {
-    // SAFETY: an array the case owns
-    unsafe { g_array_unref(a) };
+    // SAFETY: an item
+    canvas_draw_get_ends(unsafe { it.as_ref() })
 }
 
 fn box_() {
@@ -161,7 +145,7 @@ fn box_() {
     // Not a line
     assert!(!is_line(it));
     assert!(ends(it).is_none());
-    assert!(points(it).is_null());
+    assert!(points(it).is_none());
     item_clear(x);
     // A text box or NULL: nothing
     let mut x = item_init(CANVAS_BLOCK_TEXT, CANVAS_SHAPE_LINE);
@@ -171,15 +155,14 @@ fn box_() {
     add_point(it, 3.0, 3.0);
     finish(it);
     assert_eq!(x.it.x, 7);
-    assert!(x.it.points.is_null());
+    assert!(x.it.points.is_empty());
     assert!(!is_line(it));
     update(null_mut(), 0.0, 0.0, 1.0, 1.0, false);
     add_point(null_mut(), 0.0, 0.0);
     finish(null_mut());
     assert!(!is_line(null_mut()));
-    assert!(points(null_mut()).is_null());
-    // SAFETY: NULL item and points
-    unsafe { canvas_draw_set_points(null_mut(), null_mut()) };
+    assert!(points(null_mut()).is_none());
+    canvas_draw_set_points(None, &[]);
     item_clear(x);
 }
 
@@ -192,26 +175,24 @@ fn line() {
     assert!(is_line(it));
     // Two points, the block around them 16 away
     update(it, 100.5, 200.25, 300.75, 250.0, false);
-    assert_eq!(len(x.it.points), 2);
-    assert_point(x.it.points, 0, 100.5, 200.25);
-    assert_point(x.it.points, 1, 300.75, 250.0);
+    assert_eq!(len(&x.it.points), 2);
+    assert_point(&x.it.points, 0, 100.5, 200.25);
+    assert_point(&x.it.points, 1, 300.75, 250.0);
     assert_box(&x.it, 84, 184, 201 + 32, 50 + 32);
     assert_placed(&x);
     // Shift: turned to 45 degrees
     update(it, 100.0, 100.0, 200.0, 190.0, true);
-    // SAFETY: the item's points
-    let e = unsafe { array_items::<CanvasPoint>(x.it.points)[1] };
+    let e = x.it.points[1];
     approx(e.x - 100.0, e.y - 100.0, 1e-6);
     // Released: points relative to the block; page points read back
     update(it, 100.0, 200.0, 300.0, 260.0, false);
     finish(it);
     assert_box(&x.it, 84, 184, 232, 92);
-    assert_point(x.it.points, 0, 16.0, 16.0);
-    assert_point(x.it.points, 1, 216.0, 76.0);
-    let p = points(it);
-    assert_point(p, 0, 100.0, 200.0);
-    assert_point(p, 1, 300.0, 260.0);
-    free(p);
+    assert_point(&x.it.points, 0, 16.0, 16.0);
+    assert_point(&x.it.points, 1, 216.0, 76.0);
+    let p = points(it).expect("points");
+    assert_point(&p, 0, 100.0, 200.0);
+    assert_point(&p, 1, 300.0, 260.0);
     let (a, b, c, d) = ends(it).expect("ends");
     approx(a, 100.0, 1e-9);
     approx(b, 200.0, 1e-9);
@@ -220,46 +201,38 @@ fn line() {
     // A click: 160 long to the right
     update(it, 40.0, 50.0, 43.0, 53.0, false);
     finish(it);
-    let p = points(it);
-    assert_point(p, 0, 40.0, 50.0);
-    assert_point(p, 1, 200.0, 50.0);
-    free(p);
+    let p = points(it).expect("points");
+    assert_point(&p, 0, 40.0, 50.0);
+    assert_point(&p, 1, 200.0, 50.0);
     // (the curve's samples fall a hair above 50)
     assert_box(&x.it, 24, 33, 192, 34);
     // New points: three, the block around the curve through them
     const NEW: [CanvasPoint; 3] =
         [CanvasPoint { x: 110.0, y: 120.0 }, CanvasPoint { x: 150.0, y: 180.0 }, CanvasPoint { x: 190.0, y: 120.0 }];
-    let pts = array_from(&NEW[..1]);
-    // SAFETY: the item, an array of CanvasPoint
-    unsafe { canvas_draw_set_points(it, pts) }; // fewer than two: nothing
+    // SAFETY: the item
+    canvas_draw_set_points(unsafe { it.as_mut() }, &NEW[..1]); // fewer than two: nothing
     assert_eq!(x.it.x, 24);
-    free(pts);
-    let pts = array_from(&NEW[..]);
-    // SAFETY: the item, an array of CanvasPoint
-    unsafe { canvas_draw_set_points(it, pts) };
-    assert_eq!(len(x.it.points), 3);
+    // SAFETY: the item
+    canvas_draw_set_points(unsafe { it.as_mut() }, &NEW[..]);
+    assert_eq!(len(&x.it.points), 3);
     assert_eq!(x.it.x, 110 - 16);
     assert!(x.it.y <= 120 - 16);
     // Kept relative to the block
-    assert_point(x.it.points, 0, 110.0 - x.it.x as f64, 120.0 - x.it.y as f64);
-    assert_point(x.it.points, 2, 190.0 - x.it.x as f64, 120.0 - x.it.y as f64);
-    let p = points(it);
+    assert_point(&x.it.points, 0, 110.0 - x.it.x as f64, 120.0 - x.it.y as f64);
+    assert_point(&x.it.points, 2, 190.0 - x.it.x as f64, 120.0 - x.it.y as f64);
+    let p = points(it).expect("points");
     for (i, n) in NEW.iter().enumerate() {
-        assert_point(p, i, n.x, n.y);
+        assert_point(&p, i, n.x, n.y);
     }
-    free(p);
     // The ends: the first and the last point
     let (a, _, c, d) = ends(it).expect("ends");
     approx(a, 110.0, 1e-6);
     approx(c, 190.0, 1e-6);
     approx(d, 120.0, 1e-6);
-    free(pts);
     // A single point: no points, no ends
-    let keep = x.it.points;
-    x.it.points = array_from(&NEW[..1]);
-    assert!(points(it).is_null());
+    let keep = std::mem::replace(&mut x.it.points, NEW[..1].to_vec());
+    assert!(points(it).is_none());
     assert!(ends(it).is_none());
-    free(x.it.points);
     x.it.points = keep;
     // The frame kept on the page (x clamped to 0)
     update(it, -50.0, 30.0, 100.0, 100.0, false);
@@ -277,27 +250,27 @@ fn pencil() {
     assert!(!is_line(it));
     add_point(it, 100.0, 100.0);
     add_point(it, 101.0, 101.0); // closer than 2: dropped
-    assert_eq!(len(x.it.points), 1);
+    assert_eq!(len(&x.it.points), 1);
     add_point(it, 102.0, 100.0);
     add_point(it, 150.5, 180.5);
     add_point(it, 90.5, 130.0);
-    assert_eq!(len(x.it.points), 4);
+    assert_eq!(len(&x.it.points), 4);
     // The box of the points (no curve), 16 away
     assert_box(&x.it, 90 - 16, 100 - 16, 61 + 32, 81 + 32);
     assert_placed(&x);
     finish(it);
-    assert_point(x.it.points, 0, 100.0 - 74.0, 100.0 - 84.0);
-    assert_point(x.it.points, 3, 90.5 - 74.0, 130.0 - 84.0);
-    assert!(points(it).is_null());
+    assert_point(&x.it.points, 0, 100.0 - 74.0, 100.0 - 84.0);
+    assert_point(&x.it.points, 3, 90.5 - 74.0, 130.0 - 84.0);
+    assert!(points(it).is_none());
     item_clear(x);
     // A single point: a dot of two
     let mut x = item_init(CANVAS_BLOCK_SHAPE, CANVAS_SHAPE_FREEHAND);
     let it: *mut CanvasItem = &mut *x.it;
     add_point(it, 30.0, 40.0);
     finish(it);
-    assert_eq!(len(x.it.points), 2);
-    assert_point(x.it.points, 0, 16.0, 16.0);
-    assert_point(x.it.points, 1, 16.0, 16.0);
+    assert_eq!(len(&x.it.points), 2);
+    assert_point(&x.it.points, 0, 16.0, 16.0);
+    assert_point(&x.it.points, 1, 16.0, 16.0);
     assert_box(&x.it, 14, 24, 32, 32);
     item_clear(x);
     // No points: finish does nothing

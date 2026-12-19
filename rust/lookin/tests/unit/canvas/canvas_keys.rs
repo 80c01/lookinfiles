@@ -332,7 +332,7 @@ fn block_keys() {
         canvas_item_select(line);
         (*line).active_point = 1;
         assert!(k!(&t, GDK_KEY_BackSpace, 0));
-        assert_eq!((*(*line).points).len, 2);
+        assert_eq!((*line).points.len(), 2);
         assert_eq!(n_items(&t), n - 1);
         // Its end active: the line goes
         (*line).active_point = 0;

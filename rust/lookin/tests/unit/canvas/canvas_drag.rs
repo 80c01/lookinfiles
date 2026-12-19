@@ -19,7 +19,7 @@ use lookin::canvas::canvas_draw::canvas_draw_get_points;
 use lookin::canvas::canvas_item::{canvas_item_resize_side, canvas_item_select, canvas_item_set_locked};
 use lookin::canvas::canvas_page::*;
 use lookin::canvas::canvas_page_private::*;
-use lookin::glib::{array_items, ptr_array_items};
+use lookin::glib::ptr_array_items;
 use std::ffi::c_int;
 use std::ptr::null_mut;
 
@@ -147,7 +147,7 @@ fn side_handle(w: *mut GtkWidget, want_sx: c_int, want_sy: c_int) -> *mut GtkWid
 fn grip_of(w: *mut GtkWidget) -> *mut GtkWidget {
     // SAFETY: a live widget tree
     unsafe {
-        if !gobject::g_object_get_data(w.cast(), c"canvas-grip".as_ptr()).is_null() {
+        if g::gtk_widget_has_css_class(w, c"canvas-grip".as_ptr()) != 0 {
             return w;
         }
         let mut c = g::gtk_widget_get_first_child(w);
@@ -178,18 +178,13 @@ fn focus(t: &PageTest) -> *mut GtkWidget {
 }
 
 fn points(it: *mut CanvasItem) -> Vec<CanvasPoint> {
-    // SAFETY: a line item; the copy made here and dropped
-    unsafe {
-        let a = canvas_draw_get_points(it);
-        let v = array_items::<CanvasPoint>(a).to_vec();
-        lookin::glib::g_array_unref(a);
-        v
-    }
+    // SAFETY: a line item
+    canvas_draw_get_points(unsafe { it.as_ref() }).expect("points")
 }
 
 fn n_points(it: *mut CanvasItem) -> u32 {
     // SAFETY: a line item
-    unsafe { (*(*it).points).len }
+    unsafe { (*it).points.len() as u32 }
 }
 
 /// 0: a rectangle, 1: an ellipse (far apart), 2: a text box, 3: a line of
@@ -492,7 +487,7 @@ fn points_and_turn() {
         select_only(p, line);
         canvas_item_select(line);
         // A point dragged: moved, active, its end let go
-        let pt = array_items::<CanvasPoint>((*line).points)[2];
+        let pt = (*line).points[2];
         let px = (*line).x as f64 + pt.x;
         let py = (*line).y as f64 + pt.y;
         begin(&t, px, py);
