@@ -5,8 +5,6 @@
 //! searches every file of the project (its git repository, else the
 //! explorer's directory) in a worker thread. The results go to the Search
 //! tab (code_refs.rs).
-//!
-//! Written on the C API of GTK, as the C was.
 
 use crate::code::code_refs::{code_refs_attach_search, code_refs_detach_search, code_refs_set_search,
                              code_refs_show_search, code_refs_show_searching};
@@ -16,8 +14,8 @@ use crate::core::app_types::{AppData, VirtualLayout};
 use crate::core::path_globs::PathGlobs;
 use crate::core::vfs::vfs_is_remote;
 use crate::core::xml_text::text_line;
-use crate::gettext::{ntr, tr_static};
-use crate::glib::{cstr, printf_s, printf_u, strdup};
+use crate::gettext::{ntr, tr, tr_static};
+use crate::glib::{cstr, cstring, printf_s, printf_u};
 use crate::search::remote_search::remote_search_files;
 use crate::search::text_search::{text_search_check, text_search_describe, text_search_files, TextMatch,
                                  TextSearchOptions, TextSearchStats};
@@ -25,17 +23,14 @@ use crate::widgets::dialog::{app_dialog_add_button, app_dialog_destroy, app_dial
                              app_dialog_is_open, app_dialog_new_empty, app_dialog_present,
                              app_dialog_set_default_response, app_dialog_set_width};
 use gtk4::ffi as gtk;
-use gtk4::gdk::ffi as gdk;
-use gtk4::gio::ffi as gio;
-use gtk4::glib::ffi as gffi;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+use gtk4::glib::translate::{from_glib_full, from_glib_none};
+use gtk4::prelude::*;
+use gtk4::{gdk, gio, glib};
+use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::ptr::null_mut;
+use std::rc::{Rc, Weak};
 
 type Widget = gtk::GtkWidget;
-type Gboolean = gffi::gboolean;
-const TRUE: Gboolean = 1;
-const FALSE: Gboolean = 0;
 
 const RESPONSE_SEARCH: c_int = 1;
 // AppResponse of dialog.h
@@ -57,7 +52,7 @@ pub struct SearchArea {
 }
 
 /// Which files are searched
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Scope {
     include: Vec<u8>, // path_globs lists ("" for every file)
     exclude: Vec<u8>,
@@ -70,19 +65,14 @@ struct WsSearch {
     query: Option<Vec<u8>>,
     opts: TextSearchOptions,
     scope: Scope,
-    running: *mut gio::GCancellable, // the search in progress, if any
-    page: *mut Widget,               // its Search page while the workspace is hidden (owned ref)
+    running: Option<gio::Cancellable>, // the search in progress, if any
+    page: *mut Widget,                 // its Search page while the workspace is hidden (owned ref)
 }
 
 impl Default for WsSearch {
     fn default() -> Self {
-        WsSearch {
-            query: None,
-            opts: TextSearchOptions::default(),
-            scope: Scope::default(),
-            running: null_mut(),
-            page: null_mut(),
-        }
+        WsSearch { query: None, opts: TextSearchOptions::default(), scope: Scope::default(), running: None,
+                   page: null_mut() }
     }
 }
 
@@ -102,27 +92,23 @@ unsafe fn current_ws(app: *mut AppData) -> *mut VirtualLayout {
     }
 }
 
-struct Search {
-    app: *mut AppData,
-    ws: *mut WsSearch, // the workspace that started it (valid while not cancelled)
-    cancellable: *mut gio::GCancellable,
-    query: *mut c_char,
+/// What the worker searches
+struct Job {
+    query: Vec<u8>,
     opts: TextSearchOptions,
     scope: Scope,
-    root: *mut c_char,
-    area: *const SearchArea, // the notes (NULL: the project)
-    refs: Vec<CodeReference>,
-    cut_files: Gboolean,  // TEXT_SEARCH_MAX_FILES listed
-    cut_remote: Gboolean, // a remote machine found more lines than read
-    failed: Option<Vec<u8>>, // why a remote machine could not be searched
-    stats: TextSearchStats,
+    root: Option<Vec<u8>>,
+    xml_name: Option<Vec<u8>>, // the area's files shown without markup
 }
 
-unsafe extern "C" fn search_free(data: *mut c_void) {
-    let s = Box::from_raw(data as *mut Search);
-    gobject::g_object_unref(s.cancellable.cast());
-    gffi::g_free(s.query.cast());
-    gffi::g_free(s.root.cast());
+/// What it found
+#[derive(Default)]
+struct Found {
+    refs: Vec<CodeReference>,
+    cut_files: bool,         // TEXT_SEARCH_MAX_FILES listed
+    cut_remote: bool,        // a remote machine found more lines than read
+    failed: Option<Vec<u8>>, // why a remote machine could not be searched
+    stats: TextSearchStats,
 }
 
 struct Filter {
@@ -130,17 +116,17 @@ struct Filter {
     exclude: Option<PathGlobs>,
 }
 
-unsafe extern "C" fn keep_file(rel: *const c_char, data: *mut c_void) -> Gboolean {
-    let f = &*(data as *const Filter);
-    let rel = cstr(rel);
-    let hit = |g: &PathGlobs| rel.is_some_and(|r| g.matches_bytes(r));
-    (f.include.as_ref().is_none_or(hit) && !f.exclude.as_ref().is_some_and(hit)) as Gboolean
+impl Filter {
+    fn keep(&self, rel: &[u8]) -> bool {
+        let rel = crate::glib::until_nul(rel);
+        let hit = |g: &PathGlobs| g.matches_bytes(rel);
+        self.include.as_ref().is_none_or(hit) && !self.exclude.as_ref().is_some_and(hit)
+    }
 }
 
 /// In the files named xml_name, the occurrences in the text only, shown
 /// without the markup
-unsafe fn only_xml_text(refs: &mut Vec<CodeReference>, xml_name: *const c_char) {
-    let name = cstr(xml_name).unwrap_or_default();
+fn only_xml_text(refs: &mut Vec<CodeReference>, name: &[u8]) {
     refs.retain_mut(|r| {
         let path = r.path.as_bytes();
         let base = path.iter().rposition(|&c| c == b'/').map_or(path, |k| &path[k + 1..]);
@@ -159,58 +145,40 @@ unsafe fn only_xml_text(refs: &mut Vec<CodeReference>, xml_name: *const c_char) 
     });
 }
 
+fn search_thread(j: &Job, cancel: &gio::Cancellable) -> Found {
+    let mut found = Found::default();
+    let f = Filter { include: globs(&j.scope.include), exclude: globs(&j.scope.exclude) };
+    let root = j.root.as_deref();
+    if vfs_is_remote(root.unwrap_or_default()) {
+        // grep on the machine, the matches checked here
+        let mut keep = |rel: &[u8]| f.keep(rel);
+        let result = remote_search_files(root.unwrap_or_default(), &j.query, &j.opts, j.scope.ignored, Some(&mut keep),
+                                         Some(cancel), &mut found.stats);
+        match result {
+            Ok((matches, cut)) => {
+                found.refs = refs_array(matches);
+                found.cut_remote = cut;
+            }
+            Err(error) => {
+                found.failed = Some(error.map_or(Vec::new(), |e| e.message().as_bytes().to_vec()));
+            }
+        }
+    } else {
+        let keep = |rel: &[u8]| f.keep(rel);
+        let (files, cut) = code_index_some_files(root, j.scope.ignored, Some(&keep), TEXT_SEARCH_MAX_FILES, Some(cancel));
+        found.cut_files = cut;
+        let paths: Vec<&[u8]> = files.iter().map(|p| crate::glib::until_nul(p)).collect();
+        found.refs = refs_array(text_search_files(&j.query, &j.opts, &paths, Some(cancel), &mut found.stats));
+    }
+    if let Some(name) = &j.xml_name {
+        only_xml_text(&mut found.refs, name);
+    }
+    found
+}
+
 /// The patterns of list (up to a NUL, as a C string)
 fn globs(list: &[u8]) -> Option<PathGlobs> {
     PathGlobs::from_bytes(list.split(|&c| c == 0).next().unwrap_or_default())
-}
-
-unsafe extern "C" fn search_thread(_task: *mut gio::GTask, _source: *mut gobject::GObject, data: *mut c_void,
-                                   cancellable: *mut gio::GCancellable) {
-    let s = &mut *(data as *mut Search);
-    let mut f = Filter { include: globs(&s.scope.include), exclude: globs(&s.scope.exclude) };
-    let fp: *mut Filter = &mut f;
-    let xml_name = if s.area.is_null() { std::ptr::null() } else { (*s.area).xml_name };
-    if vfs_is_remote(crate::glib::cstr(s.root).unwrap_or_default()) {
-        // grep on the machine, the matches checked here
-        let cancel: Option<gtk4::gio::Cancellable> = gtk4::glib::translate::from_glib_none(cancellable);
-        let mut keep = |rel: &[u8]| {
-            let rel = crate::glib::cstring(rel);
-            keep_file(rel.as_ptr(), fp.cast()) != 0
-        };
-        let found = remote_search_files(cstr(s.root).unwrap_or_default(), cstr(s.query).unwrap_or_default(), &s.opts,
-                                        s.scope.ignored, Some(&mut keep), cancel.as_ref(), &mut s.stats);
-        match found {
-            Ok((matches, cut)) => {
-                s.refs = refs_array(matches);
-                s.cut_remote = cut as Gboolean;
-            }
-            Err(error) => {
-                s.cut_remote = 0;
-                s.refs = refs_array(Vec::new());
-                s.failed = Some(error.map_or(Vec::new(), |e| e.message().as_bytes().to_vec()));
-            }
-        }
-        drop(f);
-        if !xml_name.is_null() {
-            only_xml_text(&mut s.refs, xml_name);
-        }
-        return;
-    }
-    let cancel: Option<gtk4::gio::Cancellable> = gtk4::glib::translate::from_glib_none(cancellable);
-    let keep = |rel: &[u8]| {
-        let rel = crate::glib::cstring(rel);
-        keep_file(rel.as_ptr(), fp.cast()) != 0
-    };
-    let (files, cut) = code_index_some_files(cstr(s.root), s.scope.ignored, Some(&keep), TEXT_SEARCH_MAX_FILES,
-                                             cancel.as_ref());
-    s.cut_files = cut as Gboolean;
-    drop(f);
-    let paths: Vec<&[u8]> = files.iter().map(|p| crate::glib::until_nul(p)).collect();
-    let matches = text_search_files(cstr(s.query).unwrap_or_default(), &s.opts, &paths, cancel.as_ref(), &mut s.stats);
-    s.refs = refs_array(matches);
-    if !xml_name.is_null() {
-        only_xml_text(&mut s.refs, xml_name);
-    }
 }
 
 /// The matches as references
@@ -230,20 +198,25 @@ fn add_note(n: &mut Vec<u8>, note: &[u8]) {
     n.extend_from_slice(note);
 }
 
-/// Why the search stopped early and what it skipped, or NULL
-unsafe fn stop_note(s: &Search) -> *mut c_char {
+fn tr_cstr(msgid: &'static str) -> &'static CStr {
+    // SAFETY: tr_static() gives a C string kept for the program's life
+    unsafe { CStr::from_ptr(tr_static(msgid)) }
+}
+
+/// Why the search stopped early and what it skipped, or None
+fn stop_note(s: &Found) -> Option<Vec<u8>> {
     let mut n = Vec::new();
     if let Some(failed) = &s.failed {
-        add_note(&mut n, &printf_s(CStr::from_ptr(tr_static("the remote machine could not be searched: %s")), failed));
+        add_note(&mut n, &printf_s(tr_cstr("the remote machine could not be searched: %s"), failed));
     }
-    if s.cut_remote != 0 {
-        add_note(&mut n, cstr(tr_static("more lines found on the remote machine than read")).unwrap_or_default());
+    if s.cut_remote {
+        add_note(&mut n, tr_cstr("more lines found on the remote machine than read").to_bytes());
     }
-    if s.cut_files != 0 {
-        add_note(&mut n, &printf_u(CStr::from_ptr(tr_static("only the first %u files listed")), &[TEXT_SEARCH_MAX_FILES]));
+    if s.cut_files {
+        add_note(&mut n, &printf_u(tr_cstr("only the first %u files listed"), &[TEXT_SEARCH_MAX_FILES]));
     }
     if s.stats.stop == TEXT_SEARCH_MAX_RESULTS_HIT {
-        add_note(&mut n, &printf_u(CStr::from_ptr(tr_static("stopped at %u results")), &[TEXT_SEARCH_MAX_RESULTS]));
+        add_note(&mut n, &printf_u(tr_cstr("stopped at %u results"), &[TEXT_SEARCH_MAX_RESULTS]));
     } else if s.stats.stop == TEXT_SEARCH_MAX_BYTES_HIT {
         let f = ntr("stopped after %1$u MB read, %2$u file searched", "stopped after %1$u MB read, %2$u files searched",
                     s.stats.searched as u64);
@@ -258,97 +231,90 @@ unsafe fn stop_note(s: &Search) -> *mut c_char {
                     "expression too complex in %u files, matches may be missing", s.stats.too_complex as u64);
         add_note(&mut n, &printf_u(&f, &[s.stats.too_complex]));
     }
-    if n.is_empty() {
-        null_mut()
-    } else {
-        strdup(&n)
-    }
+    (!n.is_empty()).then_some(n)
 }
 
 /// The options and the files searched, for the header of the Search tab
-unsafe fn describe(opts: &TextSearchOptions, sc: &Scope) -> *mut c_char {
+fn describe(opts: &TextSearchOptions, sc: &Scope) -> Vec<u8> {
     let mut s = text_search_describe(Some(opts));
     // TRANSLATORS: items of the search description list, after the options
     if !sc.include.is_empty() {
         s.extend_from_slice(b", ");
-        s.extend_from_slice(&printf_s(CStr::from_ptr(tr_static("in %s")), &sc.include));
+        s.extend_from_slice(&printf_s(tr_cstr("in %s"), &sc.include));
     }
     if !sc.exclude.is_empty() {
         s.extend_from_slice(b", ");
-        s.extend_from_slice(&printf_s(CStr::from_ptr(tr_static("not in %s")), &sc.exclude));
+        s.extend_from_slice(&printf_s(tr_cstr("not in %s"), &sc.exclude));
     }
     if sc.ignored {
         s.extend_from_slice(b", ");
-        s.extend_from_slice(cstr(tr_static("ignored files too")).unwrap_or_default());
+        s.extend_from_slice(tr_cstr("ignored files too").to_bytes());
     }
-    strdup(&s)
+    s
 }
 
-unsafe extern "C" fn search_done(_source: *mut gobject::GObject, res: *mut gio::GAsyncResult, _data: *mut c_void) {
-    let s = &mut *(gio::g_task_get_task_data(res.cast()) as *mut Search);
-    // Cancelled: a newer search replaced it, or its workspace was removed
-    if gio::g_cancellable_is_cancelled(s.cancellable) != 0 {
-        return;
+/// The C string of an optional text (NULL for None)
+fn c_ptr(c: &Option<CString>) -> *const c_char {
+    c.as_ref().map_or(std::ptr::null(), |c| c.as_ptr())
+}
+
+/// The search's end: its results to the Search tab of its workspace
+unsafe fn search_done(app: *mut AppData, st: *mut WsSearch, cancel: &gio::Cancellable, j: &Job, area: *const SearchArea,
+                      found: Found) {
+    let st_ref = &mut *st;
+    if st_ref.running.as_ref() == Some(cancel) {
+        st_ref.running = None;
     }
-    let st = &mut *s.ws;
-    if st.running == s.cancellable {
-        gobject::g_object_unref(st.running.cast());
-        st.running = null_mut();
+    let how = cstring(&describe(&j.opts, &j.scope));
+    let note = stop_note(&found).map(|n| cstring(&n));
+    let query = cstring(&j.query);
+    let root = j.root.as_deref().map(cstring);
+    let cur = current_ws(app);
+    if !cur.is_null() && (*cur).search_state == st.cast() {
+        code_refs_show_search(app, query.as_ptr(), &found.refs, c_ptr(&root), how.as_ptr(), c_ptr(&note), area);
+    } else if !st_ref.page.is_null() {
+        // seen on return
+        code_refs_set_search(st_ref.page, query.as_ptr(), &found.refs, c_ptr(&root), how.as_ptr(), c_ptr(&note), area);
     }
-    let how = describe(&s.opts, &s.scope);
-    let note = stop_note(s);
-    let cur = current_ws(s.app);
-    if !cur.is_null() && (*cur).search_state == (st as *mut WsSearch).cast() {
-        code_refs_show_search(s.app, s.query, &s.refs, s.root, how, note, s.area.cast());
-    } else if !st.page.is_null() {
-        code_refs_set_search(st.page, s.query, &s.refs, s.root, how, note, s.area.cast()); // seen on return
-    }
-    gffi::g_free(note.cast());
-    gffi::g_free(how.cast());
 }
 
 /// A search of the files under root; the scope is kept for the next project
 /// search, not the fixed one of an area (the notes)
-unsafe fn start_search(app: *mut AppData, root: *const c_char, query: &[u8], opts: &TextSearchOptions, scope: &Scope,
+unsafe fn start_search(app: *mut AppData, root: Option<Vec<u8>>, query: &[u8], opts: &TextSearchOptions, scope: &Scope,
                        area: *const SearchArea) {
     let ws = current_ws(app);
     if ws.is_null() {
         return;
     }
-    let st = &mut *ws_search(ws);
-    if !st.running.is_null() {
-        gio::g_cancellable_cancel(st.running);
-        gobject::g_object_unref(st.running.cast());
-        st.running = null_mut();
+    let st = ws_search(ws);
+    if let Some(running) = (*st).running.take() {
+        running.cancel();
     }
-    st.query = Some(query.to_vec());
-    st.opts = *opts;
+    (*st).query = Some(query.to_vec());
+    (*st).opts = *opts;
     if area.is_null() {
-        st.scope = Scope { include: scope.include.clone(), exclude: scope.exclude.clone(), ignored: scope.ignored };
+        (*st).scope = scope.clone();
     }
+    let xml_name = if area.is_null() { None } else { cstr((*area).xml_name).map(<[u8]>::to_vec) };
+    let j = Job { query: query.to_vec(), opts: *opts, scope: scope.clone(), root, xml_name };
+    let cancel = gio::Cancellable::new();
+    (*st).running = Some(cancel.clone());
+    let (q, r) = (cstring(&j.query), j.root.as_deref().map(cstring));
+    code_refs_show_searching(app, q.as_ptr(), c_ptr(&r));
 
-    let s = Box::into_raw(Box::new(Search {
-        app,
-        ws: st,
-        cancellable: gio::g_cancellable_new(),
-        query: strdup(query),
-        opts: *opts,
-        scope: Scope { include: scope.include.clone(), exclude: scope.exclude.clone(), ignored: scope.ignored },
-        root: gffi::g_strdup(root),
-        area,
-        refs: Vec::new(),
-        cut_files: FALSE,
-        cut_remote: FALSE,
-        failed: None,
-        stats: TextSearchStats::default(),
-    }));
-    st.running = gobject::g_object_ref((*s).cancellable.cast()).cast();
-    code_refs_show_searching(app, (*s).query, (*s).root);
-
-    let task = gio::g_task_new(null_mut(), (*s).cancellable, Some(search_done), null_mut());
-    gio::g_task_set_task_data(task, s.cast(), Some(search_free));
-    gio::g_task_run_in_thread(task, Some(search_thread));
-    gobject::g_object_unref(task.cast());
+    glib::MainContext::default().spawn_local(async move {
+        let j = std::sync::Arc::new(j);
+        let (worker_job, worker_cancel) = (j.clone(), cancel.clone());
+        let found = gio::spawn_blocking(move || search_thread(&worker_job, &worker_cancel)).await;
+        // Cancelled: a newer search replaced it, or its workspace was removed
+        if cancel.is_cancelled() {
+            return;
+        }
+        let Ok(found) = found else { return };
+        // SAFETY: the workspace's search outlives its running search (its
+        // removal cancels it); the application and the area outlive both
+        unsafe { search_done(app, st, &cancel, &j, area, found) };
+    });
 }
 
 /// The selection of the current editor tab when it is on one line
@@ -357,14 +323,9 @@ unsafe fn selected_text(app: *mut AppData) -> Option<Vec<u8>> {
     if tab.is_null() || (*tab).buffer.is_null() {
         return None;
     }
-    let mut a = std::mem::MaybeUninit::<gtk::GtkTextIter>::zeroed();
-    let mut b = std::mem::MaybeUninit::<gtk::GtkTextIter>::zeroed();
-    if gtk::gtk_text_buffer_get_selection_bounds((*tab).buffer.cast(), a.as_mut_ptr(), b.as_mut_ptr()) == 0 {
-        return None;
-    }
-    let p = gtk::gtk_text_buffer_get_text((*tab).buffer.cast(), a.as_ptr(), b.as_ptr(), FALSE);
-    let text = cstr(p).unwrap_or_default().to_vec();
-    gffi::g_free(p.cast());
+    let buffer: gtk4::TextBuffer = from_glib_none((*tab).buffer);
+    let (a, b) = buffer.selection_bounds()?;
+    let text = buffer.text(&a, &b, false).as_bytes().to_vec();
     if text.is_empty() || text.contains(&b'\n') {
         return None;
     }
@@ -377,31 +338,27 @@ const OPT_WORD: usize = 1;
 const OPT_REGEX: usize = 2;
 const OPT_FUZZY: usize = 3;
 const OPT_COUNT: usize = 4;
-const OPTION_KEYS: [c_int; OPT_COUNT] = [gdk::GDK_KEY_m, gdk::GDK_KEY_w, gdk::GDK_KEY_r, gdk::GDK_KEY_l];
+const OPTION_KEYS: [gdk::Key; OPT_COUNT] = [gdk::Key::m, gdk::Key::w, gdk::Key::r, gdk::Key::l];
 
 struct Prompt {
     app: *mut AppData,
-    entry: *mut Widget,
-    options: [*mut Widget; OPT_COUNT],
-    error: *mut Widget, // why the regular expression is invalid
-    include: *mut Widget,
-    exclude: *mut Widget,
-    ignored: *mut Widget,
-    search: *mut Widget,
-    root: *mut c_char,       // the folder searched
+    dialog: *mut Widget, // owns the prompt (its response handler)
+    entry: gtk4::Entry,
+    options: Vec<gtk4::ToggleButton>,
+    error: gtk4::Label, // why the regular expression is invalid
+    include: gtk4::Entry,
+    exclude: gtk4::Entry,
+    ignored: gtk4::CheckButton,
+    search: gtk4::Widget,
+    root: Option<Vec<u8>>,   // the folder searched
     area: *const SearchArea, // the notes (fixed scope, no file filters), else NULL
 }
 
-unsafe extern "C" fn prompt_free(data: *mut c_void) {
-    let p = Box::from_raw(data as *mut Prompt);
-    gffi::g_free(p.root.cast());
+fn is_on(p: &Prompt, opt: usize) -> c_int {
+    p.options[opt].is_active() as c_int
 }
 
-unsafe fn is_on(p: &Prompt, opt: usize) -> Gboolean {
-    gtk::gtk_toggle_button_get_active(p.options[opt].cast())
-}
-
-unsafe fn prompt_options(p: &Prompt) -> TextSearchOptions {
+fn prompt_options(p: &Prompt) -> TextSearchOptions {
     TextSearchOptions {
         match_case: is_on(p, OPT_CASE),
         whole_word: is_on(p, OPT_WORD),
@@ -410,79 +367,60 @@ unsafe fn prompt_options(p: &Prompt) -> TextSearchOptions {
     }
 }
 
-/// Why the text cannot be searched (an invalid regular expression), or NULL
-unsafe fn prompt_error(p: &Prompt) -> *mut c_char {
-    let o = prompt_options(p);
-    let text = cstr(gtk::gtk_editable_get_text(p.entry.cast())).unwrap_or_default();
-    text_search_check(text, &o).map_or(null_mut(), |why| strdup(&why))
+/// Why the text cannot be searched (an invalid regular expression), or None
+fn prompt_error(p: &Prompt) -> Option<Vec<u8>> {
+    text_search_check(p.entry.text().as_bytes(), &prompt_options(p))
 }
 
-unsafe fn update_prompt(p: &Prompt) {
-    gtk::gtk_widget_set_sensitive(p.options[OPT_WORD], (is_on(p, OPT_FUZZY) == 0) as Gboolean);
+fn update_prompt(p: &Prompt) {
+    p.options[OPT_WORD].set_sensitive(is_on(p, OPT_FUZZY) == 0);
     let why = prompt_error(p);
-    gtk::gtk_label_set_text(p.error.cast(), if why.is_null() { c"".as_ptr() } else { why });
-    gtk::gtk_widget_set_visible(p.error, (!why.is_null()) as Gboolean);
-    if !why.is_null() {
-        gtk::gtk_widget_add_css_class(p.entry, c"error".as_ptr());
+    p.error.set_text(&String::from_utf8_lossy(why.as_deref().unwrap_or_default()));
+    p.error.set_visible(why.is_some());
+    if why.is_some() {
+        p.entry.add_css_class("error");
     } else {
-        gtk::gtk_widget_remove_css_class(p.entry, c"error".as_ptr());
+        p.entry.remove_css_class("error");
     }
-    gtk::gtk_widget_set_sensitive(p.search, why.is_null() as Gboolean);
-    gffi::g_free(why.cast());
-}
-
-unsafe extern "C" fn on_entry_changed(_editable: *mut gtk::GtkEditable, data: *mut c_void) {
-    update_prompt(&*(data as *const Prompt));
+    p.search.set_sensitive(why.is_none());
 }
 
 /// Regex and letters in order exclude each other
-unsafe extern "C" fn on_option_toggled(button: *mut gtk::GtkToggleButton, data: *mut c_void) {
-    let p = &*(data as *const Prompt);
-    if gtk::gtk_toggle_button_get_active(button) != 0 {
-        if button.cast() == p.options[OPT_REGEX] {
-            gtk::gtk_toggle_button_set_active(p.options[OPT_FUZZY].cast(), FALSE);
-        } else if button.cast() == p.options[OPT_FUZZY] {
-            gtk::gtk_toggle_button_set_active(p.options[OPT_REGEX].cast(), FALSE);
+fn on_option_toggled(p: &Prompt, button: &gtk4::ToggleButton) {
+    if button.is_active() {
+        if button == &p.options[OPT_REGEX] {
+            p.options[OPT_FUZZY].set_active(false);
+        } else if button == &p.options[OPT_FUZZY] {
+            p.options[OPT_REGEX].set_active(false);
         }
     }
     update_prompt(p);
 }
 
 /// Alt+M / W / R / L: the option buttons (they show no mnemonic)
-unsafe extern "C" fn on_key_pressed(_ctrl: *mut gtk::GtkEventControllerKey, keyval: c_uint, _keycode: c_uint,
-                                    state: gdk::GdkModifierType, data: *mut c_void) -> Gboolean {
-    let p = &*(data as *const Prompt);
-    if (state & (gdk::GDK_ALT_MASK | gdk::GDK_CONTROL_MASK | gdk::GDK_SHIFT_MASK | gdk::GDK_SUPER_MASK))
-        != gdk::GDK_ALT_MASK
-    {
-        return FALSE;
+fn on_key_pressed(p: &Prompt, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
+    let mods = gdk::ModifierType::ALT_MASK | gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK
+               | gdk::ModifierType::SUPER_MASK;
+    if state & mods != gdk::ModifierType::ALT_MASK {
+        return glib::Propagation::Proceed;
     }
-    let key = gdk::gdk_keyval_to_lower(keyval);
+    let key = keyval.to_lower();
     for (i, &k) in OPTION_KEYS.iter().enumerate() {
-        if key == k as c_uint {
-            if gtk::gtk_widget_get_sensitive(p.options[i]) != 0 {
-                gtk::gtk_toggle_button_set_active(p.options[i].cast(), (is_on(p, i) == 0) as Gboolean);
+        if key == k {
+            if p.options[i].is_sensitive() {
+                p.options[i].set_active(is_on(p, i) == 0);
             }
-            return TRUE;
+            return glib::Propagation::Stop;
         }
     }
-    FALSE
+    glib::Propagation::Proceed
 }
 
-unsafe extern "C" fn on_response(dialog: *mut c_void, response: c_int, data: *mut c_void) {
-    let p = &*(data as *const Prompt);
-    if response == RESPONSE_SEARCH {
-        let why = prompt_error(p);
-        gffi::g_free(why.cast());
-        if !why.is_null() {
-            return; // the error stays shown
-        }
+unsafe fn on_response(p: &Prompt, response: c_int) {
+    if response == RESPONSE_SEARCH && prompt_error(p).is_some() {
+        return; // the error stays shown
     }
-    let query = if response == RESPONSE_SEARCH {
-        Some(cstr(gtk::gtk_editable_get_text(p.entry.cast())).unwrap_or_default().to_vec())
-    } else {
-        None
-    };
+    let query = (response == RESPONSE_SEARCH).then(|| p.entry.text().as_bytes().to_vec());
     let opts = prompt_options(p);
     let area = p.area;
     let scope = if !area.is_null() {
@@ -491,199 +429,191 @@ unsafe extern "C" fn on_response(dialog: *mut c_void, response: c_int, data: *mu
         Scope { include: Vec::new(), exclude: cstr((*area).exclude).unwrap_or_default().to_vec(), ignored: true }
     } else {
         Scope {
-            include: cstr(gtk::gtk_editable_get_text(p.include.cast())).unwrap_or_default().to_vec(),
-            exclude: cstr(gtk::gtk_editable_get_text(p.exclude.cast())).unwrap_or_default().to_vec(),
-            ignored: gtk::gtk_check_button_get_active(p.ignored.cast()) != 0,
+            include: p.include.text().as_bytes().to_vec(),
+            exclude: p.exclude.text().as_bytes().to_vec(),
+            ignored: p.ignored.is_active(),
         }
     };
     let app = p.app;
-    let root = gffi::g_strdup(p.root);
-    app_dialog_destroy(dialog); // frees p
+    let root = p.root.clone();
+    app_dialog_destroy(p.dialog.cast()); // drops the prompt once its handlers return
     if let Some(q) = query.filter(|q| !q.is_empty()) {
         start_search(app, root, &q, &opts, &scope, area);
     }
-    gffi::g_free(root.cast());
 }
 
-unsafe fn connect(object: *mut c_void, signal: &CStr, handler: unsafe extern "C" fn(), data: *mut c_void) {
-    gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(handler), data, None, 0);
-}
-
-type ToggleHandler = unsafe extern "C" fn(*mut gtk::GtkToggleButton, *mut c_void);
-type ChangedHandler = unsafe extern "C" fn(*mut gtk::GtkEditable, *mut c_void);
-type KeyHandler = unsafe extern "C" fn(*mut gtk::GtkEventControllerKey, c_uint, c_uint, gdk::GdkModifierType,
-                                       *mut c_void) -> Gboolean;
-type ResponseHandler = unsafe extern "C" fn(*mut c_void, c_int, *mut c_void);
-
-unsafe fn option_new(p: *mut Prompt, opt: usize, label: &CStr, tooltip: *const c_char, active: Gboolean) -> *mut Widget {
-    let b = gtk::gtk_toggle_button_new_with_label(label.as_ptr());
-    gtk::gtk_widget_set_tooltip_text(b, tooltip);
-    gtk::gtk_widget_set_focus_on_click(b, FALSE);
-    gtk::gtk_toggle_button_set_active(b.cast(), active);
-    connect(b.cast(), c"toggled", std::mem::transmute::<ToggleHandler, unsafe extern "C" fn()>(on_option_toggled),
-            p.cast());
-    (*p).options[opt] = b;
+fn option_new(label: &str, tooltip: &CStr, active: bool) -> gtk4::ToggleButton {
+    let b = gtk4::ToggleButton::with_label(label);
+    b.set_tooltip_text(Some(&tooltip.to_string_lossy()));
+    b.set_focus_on_click(false);
+    b.set_active(active);
     b
 }
 
 /// "Files to include" / "exclude": a label with a mnemonic and its entry
-unsafe fn filter_row(grid: *mut gtk::GtkGrid, row: c_int, label: *const c_char, placeholder: *const c_char,
-                     tooltip: *const c_char, text: &[u8]) -> *mut Widget {
-    let l = gtk::gtk_label_new_with_mnemonic(label);
-    gtk::gtk_label_set_xalign(l.cast(), 0.0);
-    let e = gtk::gtk_entry_new();
-    gtk::gtk_widget_set_hexpand(e, TRUE);
-    gtk::gtk_entry_set_placeholder_text(e.cast(), placeholder);
-    gtk::gtk_entry_set_activates_default(e.cast(), TRUE);
-    gtk::gtk_widget_set_tooltip_text(e, tooltip);
-    let t = strdup(text);
-    gtk::gtk_editable_set_text(e.cast(), t);
-    gffi::g_free(t.cast());
-    gtk::gtk_label_set_mnemonic_widget(l.cast(), e);
-    gtk::gtk_grid_attach(grid, l, 0, row, 1, 1);
-    gtk::gtk_grid_attach(grid, e, 1, row, 1, 1);
+fn filter_row(grid: &gtk4::Grid, row: c_int, label: &CStr, placeholder: &CStr, tooltip: &CStr, text: &[u8]) -> gtk4::Entry {
+    let l = gtk4::Label::with_mnemonic(&label.to_string_lossy());
+    l.set_xalign(0.0);
+    let e = gtk4::Entry::new();
+    e.set_hexpand(true);
+    e.set_placeholder_text(Some(&placeholder.to_string_lossy()));
+    e.set_activates_default(true);
+    e.set_tooltip_text(Some(&tooltip.to_string_lossy()));
+    e.set_text(&String::from_utf8_lossy(crate::glib::until_nul(text)));
+    l.set_mnemonic_widget(Some(&e));
+    grid.attach(&l, 0, row, 1, 1);
+    grid.attach(&e, 1, row, 1, 1);
     e
 }
 
-fn globs_tooltip() -> *const c_char {
-    tr_static("Patterns separated by commas: *.c (a name at any depth), src/ui (from the project root), build/ (folders \
-               only)")
+fn globs_tooltip() -> &'static CStr {
+    tr_cstr("Patterns separated by commas: *.c (a name at any depth), src/ui (from the project root), build/ (folders \
+             only)")
 }
 
-/// The prompt for a search of the files under root (owned): the project's,
-/// or the notes' (area)
-unsafe fn show_prompt(app: *mut AppData, root: *mut c_char, area: *const SearchArea) {
+/// The prompt for a search of the files under root: the project's, or the
+/// notes' (area)
+unsafe fn show_prompt(app: *mut AppData, root: Option<Vec<u8>>, area: *const SearchArea) {
     let notes = !area.is_null();
     let last = &*ws_search(current_ws(app));
-    let pp = Box::into_raw(Box::new(Prompt {
-        app,
-        entry: null_mut(),
-        options: [null_mut(); OPT_COUNT],
-        error: null_mut(),
-        include: null_mut(),
-        exclude: null_mut(),
-        ignored: null_mut(),
-        search: null_mut(),
-        root,
-        area,
-    }));
-    let p = &mut *pp;
     let dlg = app_dialog_new_empty(if notes { tr_static("Search in Notes") } else { tr_static("Search in Files") },
                                    (*app).window);
     app_dialog_add_button(dlg.cast(), tr_static("_Cancel"), APP_RESPONSE_CANCEL);
-    p.search = app_dialog_add_button(dlg.cast(), tr_static("_Search"), RESPONSE_SEARCH);
-    gtk::gtk_widget_add_css_class(p.search, c"suggested-action".as_ptr());
+    let search: gtk4::Widget = from_glib_none(app_dialog_add_button(dlg.cast(), tr_static("_Search"), RESPONSE_SEARCH));
+    search.add_css_class("suggested-action");
     app_dialog_set_default_response(dlg.cast(), RESPONSE_SEARCH);
     app_dialog_set_width(dlg.cast(), 560);
 
-    let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 8);
-    gtk::gtk_widget_set_margin_top(bx, 14);
-    gtk::gtk_widget_set_margin_bottom(bx, 14);
-    gtk::gtk_widget_set_margin_start(bx, 16);
-    gtk::gtk_widget_set_margin_end(bx, 16);
-    gtk::gtk_box_append(app_dialog_get_content_area(dlg.cast()).cast(), bx);
+    let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
+    bx.set_margin_top(14);
+    bx.set_margin_bottom(14);
+    bx.set_margin_start(16);
+    bx.set_margin_end(16);
+    let content: gtk4::Box = from_glib_none(app_dialog_get_content_area(dlg.cast()).cast::<gtk::GtkBox>());
+    content.append(&bx);
 
     // The text and the option buttons on its right
-    let row = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 6);
-    p.entry = gtk::gtk_entry_new();
-    gtk::gtk_widget_set_hexpand(p.entry, TRUE);
-    gtk::gtk_entry_set_placeholder_text(p.entry.cast(), tr_static("Text to find"));
-    gtk::gtk_entry_set_activates_default(p.entry.cast(), TRUE);
+    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+    let entry = gtk4::Entry::new();
+    entry.set_hexpand(true);
+    entry.set_placeholder_text(Some(&tr("Text to find").to_string_lossy()));
+    entry.set_activates_default(true);
     let initial = selected_text(app).or_else(|| last.query.clone()).unwrap_or_default();
-    let t = strdup(&initial);
-    gtk::gtk_editable_set_text(p.entry.cast(), t);
-    gffi::g_free(t.cast());
-    gtk::gtk_box_append(row.cast(), p.entry);
-    let toggles = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 0);
-    gtk::gtk_widget_add_css_class(toggles, c"linked".as_ptr());
-    gtk::gtk_box_append(toggles.cast(),
-                        option_new(pp, OPT_CASE, c"Aa", tr_static("Match Case (Alt+M)"), last.opts.match_case));
-    gtk::gtk_box_append(toggles.cast(),
-                        option_new(pp, OPT_WORD, c"ab", tr_static("Whole Word (Alt+W)"), last.opts.whole_word));
-    gtk::gtk_box_append(toggles.cast(),
-                        option_new(pp, OPT_REGEX, c".*", tr_static("Regular Expression, PCRE Syntax (Alt+R)"),
-                                   last.opts.regex));
-    gtk::gtk_box_append(toggles.cast(),
-                        option_new(pp, OPT_FUZZY, c"a\xe2\x80\xa6z",
-                                   tr_static("Letters in Order, Not Next to Each Other: edvim Finds editor_vim (Alt+L)"),
-                                   last.opts.fuzzy));
-    gtk::gtk_box_append(row.cast(), toggles);
-    gtk::gtk_box_append(bx.cast(), row);
+    entry.set_text(&String::from_utf8_lossy(crate::glib::until_nul(&initial)));
+    row.append(&entry);
+    let toggles = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    toggles.add_css_class("linked");
+    let options = vec![
+        option_new("Aa", tr_cstr("Match Case (Alt+M)"), last.opts.match_case != 0),
+        option_new("ab", tr_cstr("Whole Word (Alt+W)"), last.opts.whole_word != 0),
+        option_new(".*", tr_cstr("Regular Expression, PCRE Syntax (Alt+R)"), last.opts.regex != 0),
+        option_new("a\u{2026}z", tr_cstr("Letters in Order, Not Next to Each Other: edvim Finds editor_vim (Alt+L)"),
+                   last.opts.fuzzy != 0),
+    ];
+    for b in &options {
+        toggles.append(b);
+    }
+    row.append(&toggles);
+    bx.append(&row);
 
-    p.error = gtk::gtk_label_new(std::ptr::null());
-    gtk::gtk_widget_add_css_class(p.error, c"error".as_ptr());
-    gtk::gtk_label_set_xalign(p.error.cast(), 0.0);
-    gtk::gtk_label_set_wrap(p.error.cast(), TRUE);
-    gtk::gtk_widget_set_visible(p.error, FALSE);
-    gtk::gtk_box_append(bx.cast(), p.error);
+    let error = gtk4::Label::new(None);
+    error.add_css_class("error");
+    error.set_xalign(0.0);
+    error.set_wrap(true);
+    error.set_visible(false);
+    bx.append(&error);
 
     // The files searched (the notes: all of them)
-    let grid = gtk::gtk_grid_new();
-    gtk::gtk_grid_set_row_spacing(grid.cast(), 6);
-    gtk::gtk_grid_set_column_spacing(grid.cast(), 10);
-    gtk::gtk_widget_set_margin_top(grid, 4);
-    p.include = filter_row(grid.cast(), 0, tr_static("Files to i_nclude"), tr_static("*.c, src/ (empty: every file)"),
-                           globs_tooltip(), &last.scope.include);
-    p.exclude = filter_row(grid.cast(), 1, tr_static("Files to e_xclude"), tr_static("tests/, *.min.js"),
-                           globs_tooltip(), &last.scope.exclude);
-    gtk::gtk_box_append(bx.cast(), grid);
-    p.ignored = gtk::gtk_check_button_new_with_mnemonic(tr_static("Include _ignored files"));
-    gtk::gtk_widget_set_tooltip_text(p.ignored,
-                                     tr_static("Also the files git ignores (.gitignore); outside git, hidden and build folders"));
-    gtk::gtk_check_button_set_active(p.ignored.cast(), last.scope.ignored as Gboolean);
-    gtk::gtk_box_append(bx.cast(), p.ignored);
-    gtk::gtk_widget_set_visible(grid, (!notes) as Gboolean);
-    gtk::gtk_widget_set_visible(p.ignored, (!notes) as Gboolean);
+    let grid = gtk4::Grid::new();
+    grid.set_row_spacing(6);
+    grid.set_column_spacing(10);
+    grid.set_margin_top(4);
+    let include = filter_row(&grid, 0, tr_cstr("Files to i_nclude"), tr_cstr("*.c, src/ (empty: every file)"),
+                             globs_tooltip(), &last.scope.include);
+    let exclude = filter_row(&grid, 1, tr_cstr("Files to e_xclude"), tr_cstr("tests/, *.min.js"), globs_tooltip(),
+                             &last.scope.exclude);
+    bx.append(&grid);
+    let ignored = gtk4::CheckButton::with_mnemonic(&tr("Include _ignored files").to_string_lossy());
+    ignored.set_tooltip_text(Some(&tr("Also the files git ignores (.gitignore); outside git, hidden and build folders")
+                                       .to_string_lossy()));
+    ignored.set_active(last.scope.ignored);
+    bx.append(&ignored);
+    grid.set_visible(!notes);
+    ignored.set_visible(!notes);
 
-    let root_b = cstr(root).unwrap_or_default();
+    let root_b = root.as_deref().unwrap_or_default();
     let where_ = if notes {
-        printf_s(CStr::from_ptr(tr_static("In the notes (%s)")), root_b)
+        printf_s(tr_cstr("In the notes (%s)"), root_b)
     } else {
-        printf_s(CStr::from_ptr(tr_static("In the files of %s")), root_b)
+        printf_s(tr_cstr("In the files of %s"), root_b)
     };
-    let w = strdup(&where_);
-    let note = gtk::gtk_label_new(w);
-    gffi::g_free(w.cast());
-    gtk::gtk_widget_add_css_class(note, c"dim-label".as_ptr());
-    gtk::gtk_label_set_xalign(note.cast(), 0.0);
-    gtk::gtk_label_set_wrap(note.cast(), TRUE);
-    gtk::gtk_box_append(bx.cast(), note);
+    let note = gtk4::Label::new(Some(&String::from_utf8_lossy(&where_)));
+    note.add_css_class("dim-label");
+    note.set_xalign(0.0);
+    note.set_wrap(true);
+    bx.append(&note);
 
-    let keys = gtk::gtk_event_controller_key_new();
-    gtk::gtk_event_controller_set_propagation_phase(keys, gtk::GTK_PHASE_CAPTURE);
-    connect(keys.cast(), c"key-pressed", std::mem::transmute::<KeyHandler, unsafe extern "C" fn()>(on_key_pressed),
-            pp.cast());
-    gtk::gtk_widget_add_controller(dlg, keys);
-
-    connect(p.entry.cast(), c"changed",
-            std::mem::transmute::<ChangedHandler, unsafe extern "C" fn()>(on_entry_changed), pp.cast());
-    connect(dlg.cast(), c"response", std::mem::transmute::<ResponseHandler, unsafe extern "C" fn()>(on_response),
-            pp.cast());
-    gobject::g_object_set_data_full(dlg.cast(), c"prompt".as_ptr(), pp.cast(), Some(prompt_free));
-    update_prompt(p);
+    let p = Rc::new(Prompt { app, dialog: dlg, entry: entry.clone(), options: options.clone(), error, include, exclude,
+                             ignored, search, root, area });
+    let weak: Weak<Prompt> = Rc::downgrade(&p);
+    for b in &options {
+        b.connect_toggled(glib::clone!(#[strong] weak, move |b| {
+            if let Some(p) = weak.upgrade() {
+                on_option_toggled(&p, b);
+            }
+        }));
+    }
+    let dialog: gtk4::Widget = from_glib_none(dlg);
+    let keys = gtk4::EventControllerKey::new();
+    keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
+    keys.connect_key_pressed(glib::clone!(#[strong] weak, move |_, keyval, _, state| {
+        weak.upgrade().map_or(glib::Propagation::Proceed, |p| on_key_pressed(&p, keyval, state))
+    }));
+    dialog.add_controller(keys);
+    entry.connect_changed(glib::clone!(#[strong] weak, move |_| {
+        if let Some(p) = weak.upgrade() {
+            update_prompt(&p);
+        }
+    }));
+    // The dialog owns the prompt: its handler goes with it
+    let owner = p.clone();
+    dialog.connect_local("response", false, move |args| {
+        let response = args.get(1).and_then(|v| v.get::<i32>().ok()).unwrap_or(APP_RESPONSE_CANCEL);
+        // SAFETY: the prompt's application and dialog
+        unsafe { on_response(&owner, response) };
+        None
+    });
+    update_prompt(&p);
     app_dialog_present(dlg.cast());
-    gtk::gtk_widget_grab_focus(p.entry);
-    gtk::gtk_editable_select_region(p.entry.cast(), 0, -1);
+    entry.grab_focus();
+    entry.select_region(0, -1);
 }
 
 unsafe fn can_prompt(app: *mut AppData) -> bool {
     !app.is_null() && !(*app).window.is_null() && app_dialog_is_open((*app).window) == 0 && !current_ws(app).is_null()
 }
 
+/// # Safety
+/// `app` is NULL or the application's data.
 pub unsafe extern "C" fn project_search_show(app: *mut AppData) {
     if !can_prompt(app) || (*app).base_dir.is_null() {
         return;
     }
-    show_prompt(app, code_index_project_root(crate::glib::cstr((*app).base_dir).unwrap_or_default()).map_or(std::ptr::null_mut(), |r| crate::glib::strdup(&r)), std::ptr::null());
+    show_prompt(app, code_index_project_root(cstr((*app).base_dir).unwrap_or_default()), std::ptr::null());
 }
 
+/// # Safety
+/// `app` is NULL or the application's data; `notes_root` NULL or a C
+/// string; `area` NULL or an area alive as long as the application.
 pub unsafe extern "C" fn project_search_show_notes(app: *mut AppData, notes_root: *const c_char, area: *const SearchArea) {
     if !can_prompt(app) || notes_root.is_null() || area.is_null() {
         return;
     }
-    show_prompt(app, gffi::g_strdup(notes_root), area);
+    show_prompt(app, cstr(notes_root).map(<[u8]>::to_vec), area);
 }
 
+/// # Safety
+/// `app` and `ws` are the application's data and one of its workspaces.
 pub unsafe extern "C" fn project_search_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
     let page = code_refs_detach_search(app);
     if page.is_null() {
@@ -691,11 +621,13 @@ pub unsafe extern "C" fn project_search_workspace_hidden(app: *mut AppData, ws: 
     }
     let st = &mut *ws_search(ws);
     if !st.page.is_null() {
-        gobject::g_object_unref(st.page.cast());
+        drop(from_glib_full::<_, gtk4::Widget>(st.page));
     }
     st.page = page;
 }
 
+/// # Safety
+/// As project_search_workspace_hidden().
 pub unsafe extern "C" fn project_search_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
     let st = (*ws).search_state as *mut WsSearch;
     if st.is_null() || (*st).page.is_null() {
@@ -705,11 +637,13 @@ pub unsafe extern "C" fn project_search_workspace_shown(app: *mut AppData, ws: *
     (*st).page = null_mut();
 }
 
+/// # Safety
+/// As project_search_workspace_hidden().
 pub unsafe extern "C" fn project_search_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
     if ws == current_ws(app) {
         let page = code_refs_detach_search(app);
         if !page.is_null() {
-            gobject::g_object_unref(page.cast());
+            drop(from_glib_full::<_, gtk4::Widget>(page));
         }
     }
     let st = (*ws).search_state as *mut WsSearch;
@@ -717,12 +651,11 @@ pub unsafe extern "C" fn project_search_workspace_removed(app: *mut AppData, ws:
         return;
     }
     let st = Box::from_raw(st);
-    if !st.running.is_null() {
-        gio::g_cancellable_cancel(st.running); // its end finds it cancelled
-        gobject::g_object_unref(st.running.cast());
+    if let Some(running) = &st.running {
+        running.cancel(); // its end finds it cancelled
     }
     if !st.page.is_null() {
-        gobject::g_object_unref(st.page.cast());
+        drop(from_glib_full::<_, gtk4::Widget>(st.page));
     }
     (*ws).search_state = null_mut();
 }
