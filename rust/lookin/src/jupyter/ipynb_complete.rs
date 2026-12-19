@@ -66,11 +66,16 @@ background-color: @bg_block; border-radius: 3px; padding: 0 4px; }");
 }
 
 fn complete_ptr(t: &IpynbTab) -> Option<Rc<IpynbComplete>> {
-    t.complete.borrow().clone()
+    t.complete.borrow().clone().and_then(|c| c.downcast::<IpynbComplete>().ok())
 }
 
 fn complete_of(t: &IpynbTab) -> Rc<IpynbComplete> {
-    t.complete.borrow_mut().get_or_insert_with(Rc::default).clone()
+    if let Some(c) = complete_ptr(t) {
+        return c;
+    }
+    let c = Rc::<IpynbComplete>::default();
+    t.complete.replace(Some(c.clone()));
+    c
 }
 
 fn view_buffer(c: &IpynbComplete) -> Option<(gtk4::TextView, gtk4::TextBuffer)> {
@@ -94,7 +99,7 @@ pub fn ipynb_complete_hide(t: &IpynbTab) {
 
 /// Free it all (the tab is closing)
 pub fn ipynb_complete_release(t: &IpynbTab) {
-    let Some(c) = t.complete.take() else { return };
+    let Some(c) = t.complete.take().and_then(|c| c.downcast::<IpynbComplete>().ok()) else { return };
     c.view.set(None);
     let ui = c.ui.take();
     if let Some(ui) = ui {

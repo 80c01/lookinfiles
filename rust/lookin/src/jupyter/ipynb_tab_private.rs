@@ -89,7 +89,8 @@ pub struct IpynbTab {
     pub refresh_source: Source,
     pub timings: std::cell::RefCell<std::collections::BTreeMap<c_uint, IpynbTiming>>,
     pub timing_source: Source,
-    pub complete: std::cell::RefCell<Option<Rc<crate::jupyter::ipynb_complete::IpynbComplete>>>,
+    /// The completion state, owned here but known only to ipynb_complete
+    pub complete: std::cell::RefCell<Option<Rc<dyn std::any::Any>>>,
     pub tagbar: Cell<*mut c_void>,
     pub chord_k: Cell<Gboolean>,
 }

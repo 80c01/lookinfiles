@@ -357,7 +357,7 @@ editor:editor_tab_menu editor_emacs:editor_modes editor_emacs:editor_org
 editor_expand:editor_modes editor_fold:editor_modes editor_latex:editor_modes
 editor_latex:editor_vim editor_modes:editor_notepad editor_modes:editor_org
 editor_modes:editor_vim file_list:file_list_nav file_list_nav:remote
-ipynb_complete:ipynb_tab_private ipynb_fold:ipynb_tab_private ipynb_run:ipynb_tab_private
+ipynb_fold:ipynb_tab_private ipynb_run:ipynb_tab_private
 ipynb_save:ipynb_tab_private ipynb_select:ipynb_tab_private
 ipynb_tab:ipynb_tab_cells ipynb_tab:ipynb_tab_private
 ipynb_tab_cells:ipynb_tab_private mail_message:mail_view notes:notes_actions
