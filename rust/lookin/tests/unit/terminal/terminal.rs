@@ -250,10 +250,7 @@ mod t {
     }
 
     unsafe fn pane_count() -> c_uint {
-        unsafe {
-            let n = term_all_panes(app()).len() as c_uint;
-            n
-        }
+        term_all_panes(app()).len() as c_uint
     }
 
     unsafe fn no_terminal() -> bool {
@@ -304,10 +301,7 @@ mod t {
     }
 
     unsafe fn last_pane() -> *mut g::GtkWidget {
-        unsafe {
-            let t = term_all_panes(app()).last().map_or(null_mut(), |p| gtk4::prelude::ObjectType::as_ptr(p));
-            t
-        }
+        term_all_panes(app()).last().map_or(null_mut(), |p| gtk4::prelude::ObjectType::as_ptr(p))
     }
 
     unsafe fn feed(vte: *mut g::GtkWidget, text: &str) {

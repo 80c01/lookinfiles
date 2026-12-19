@@ -49,19 +49,22 @@ fn panes_in(box_: Option<&gtk4::Box>) -> Vec<Widget> {
     notebooks_in(box_).iter().flat_map(pages).collect()
 }
 
-/// Every terminal of the shown workspace's panes, in order
-///
-/// # Safety
-/// `app` is the application's data.
-pub unsafe fn term_all_panes(app: *mut AppData) -> Vec<Widget> {
+/// Every terminal of the shown workspace's panes, in order (app NULL or
+/// the application's data)
+pub fn term_all_panes(app: *mut AppData) -> Vec<Widget> {
     panes_in(cur_box(app).as_ref())
 }
 
-/// The terminal shown by each notebook (its current tab)
+/// visible_panes() for the callers in unsafe code
 ///
 /// # Safety
 /// `app` is the application's data.
 pub unsafe fn term_visible_panes(app: *mut AppData) -> Vec<Widget> {
+    visible_panes(app)
+}
+
+/// The terminal shown by each notebook (its current tab)
+pub fn visible_panes(app: *mut AppData) -> Vec<Widget> {
     notebooks_in(cur_box(app).as_ref())
         .iter()
         .filter(|nb| nb.is_visible())
@@ -84,7 +87,7 @@ pub unsafe fn term_notebook_of(vte: *mut CWidget) -> *mut CNotebook {
 }
 
 /// The workspace term_box w is in
-unsafe fn term_root_box(app: *mut AppData, w: &Widget) -> Option<Widget> {
+fn term_root_box(app: *mut AppData, w: &Widget) -> Option<Widget> {
     let stack = term_stack(app)?;
     let mut w = Some(w.clone());
     while let Some(c) = w {
@@ -143,7 +146,7 @@ fn term_move_page(from: &Notebook, to: &Notebook, vte: &Widget, index: c_int) {
 }
 
 /// Put `added` on the `side` half of cur's place (PANE_ZONE_LEFT/RIGHT/TOP/BOTTOM)
-unsafe fn term_split_beside(app: *mut AppData, cur: &Widget, added: &Widget, side: c_int) {
+fn term_split_beside(app: *mut AppData, cur: &Widget, added: &Widget, side: c_int) {
     let Some(parent) = cur.parent() else { return };
     let orient = if side == PANE_ZONE_RIGHT || side == PANE_ZONE_LEFT {
         gtk4::Orientation::Horizontal
@@ -212,52 +215,56 @@ fn term_remove_leaf(w: &Widget) {
     }
 }
 
-/// The focus of the main window
-unsafe fn window_focus(app: *mut AppData) -> Option<Widget> {
-    if (*app).window.is_null() {
-        return None;
-    }
-    let window: Borrowed<gtk4::Window> = from_glib_borrow((*app).window);
-    gtk4::prelude::GtkWindowExt::focus(&*window)
+/// A widget field of the application, None for NULL or no application
+fn field(app: *mut AppData, f: impl FnOnce(&AppData) -> *mut CWidget) -> Option<Widget> {
+    app_widget(f(app_ref(app)?))
 }
 
-unsafe fn visible(w: *mut CWidget) -> bool {
-    widget(w).is_some_and(|w| w.is_visible())
+/// The focus of the main window
+fn window_focus(app: *mut AppData) -> Option<Widget> {
+    let window = field(app, |a| a.window.cast())?.downcast::<gtk4::Window>().ok()?;
+    gtk4::prelude::GtkWindowExt::focus(&window)
+}
+
+fn visible(w: Option<Widget>) -> bool {
+    w.is_some_and(|w| w.is_visible())
 }
 
 /// The last terminal of the shown workspace is gone: hide the panel
-unsafe fn term_panel_closed(app: *mut AppData) {
+fn term_panel_closed(app: *mut AppData) {
     // The focus moves only if it was in the panel (not on a terminal that
     // went to the editor area)
     let focus = window_focus(app);
+    let term_scroll = field(app, |a| a.term_scroll);
     let move_focus = match &focus {
         None => true,
-        Some(f) => widget((*app).term_scroll).is_some_and(|ts| f.is_ancestor(&*ts)),
+        Some(f) => term_scroll.as_ref().is_some_and(|ts| f.is_ancestor(ts)),
     };
-    app_layout_begin(app);
-    if let Some(ts) = widget((*app).term_scroll) {
+    layout_begin(app);
+    if let Some(ts) = &term_scroll {
         ts.set_visible(false);
     }
-    let files_vis = visible((*app).left_vbox);
-    let mut preview_vis = visible((*app).viewer_box);
-    let editor_vis = (*app).editor_dedicated != 0 && visible((*app).editor_box);
+    let files_vis = visible(field(app, |a| a.left_vbox));
+    let viewer_box = field(app, |a| a.viewer_box);
+    let mut preview_vis = visible(viewer_box.clone());
+    let editor_vis = app_ref(app).is_some_and(|a| a.editor_dedicated != 0) && visible(field(app, |a| a.editor_box));
     if !files_vis && !preview_vis && !editor_vis {
-        if let Some(vb) = widget((*app).viewer_box) {
+        if let Some(vb) = &viewer_box {
             vb.set_visible(true);
             preview_vis = true;
         }
     }
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
-    app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+    emit(app, APP_EVENT_CHROME_CHANGED);
+    emit(app, APP_EVENT_LAYOUT_REBUILT);
     if !move_focus {
         return;
     }
     if files_vis {
-        if let Some(tv) = widget((*app).tree_view.cast()) {
+        if let Some(tv) = field(app, |a| a.tree_view.cast()) {
             tv.grab_focus();
         }
     } else if preview_vis {
-        if let Some(tv) = widget((*app).text_view) {
+        if let Some(tv) = field(app, |a| a.text_view) {
             tv.grab_focus();
         }
     }
@@ -265,9 +272,9 @@ unsafe fn term_panel_closed(app: *mut AppData) {
 
 /// Close the panel if the shown workspace has no terminal left (they all
 /// went to the editor area)
-unsafe fn term_close_panel_if_empty(app: *mut AppData) {
+fn term_close_panel_if_empty(app: *mut AppData) {
     let Some(b) = cur_box(app) else { return };
-    if !visible((*app).term_scroll) {
+    if !visible(field(app, |a| a.term_scroll)) {
         return;
     }
     if panes_in(Some(&b)).is_empty() {
@@ -278,13 +285,13 @@ unsafe fn term_close_panel_if_empty(app: *mut AppData) {
 /// A terminal notebook left without tabs: its last terminal may have gone to
 /// the editor area. The panel closes now, not when the tab drag ends: GTK may
 /// report that late or not at all.
-unsafe fn on_term_page_removed(app: *mut AppData, nb: &Notebook) {
+fn on_term_page_removed(app: *mut AppData, nb: &Notebook) {
     if nb.n_pages() == 0 && CLOSE_IF_EMPTY_PENDING.with_borrow(Option::is_none) {
+        // The application outlives its main loop, or terminal_free()
+        // removes this idle
         let id = glib::idle_add_local_once(move || {
             CLOSE_IF_EMPTY_PENDING.set(None);
-            // SAFETY: the application outlives its main loop, or
-            // terminal_free() removed this idle
-            unsafe { term_close_panel_if_empty(app) };
+            term_close_panel_if_empty(app);
         });
         CLOSE_IF_EMPTY_PENDING.set(Some(id));
     }
@@ -303,7 +310,7 @@ fn term_focus_page_idle(nb: &Notebook) {
     }
 }
 
-unsafe fn on_term_switch_page(app: *mut AppData, nb: &Notebook, page: &Widget) {
+fn on_term_switch_page(app: *mut AppData, nb: &Notebook, page: &Widget) {
     if term_root_box(app, nb.upcast_ref()).as_ref() == cur_box(app).as_ref().map(|b| b.upcast_ref::<Widget>()) && is_term(page) {
         set_focus(app, page);
     }
@@ -320,8 +327,9 @@ fn is_term_notebook(nb: &Notebook) -> bool {
     nb.group_name().is_some_and(|g| g.as_str().as_bytes() == TERM_TABS_GROUP.to_bytes())
 }
 
-/// New empty terminal notebook (a pane of the panel)
-pub(crate) unsafe fn notebook_new(app: *mut AppData) -> Notebook {
+/// New empty terminal notebook (a pane of the panel; app the application's
+/// data, which outlives its widgets)
+pub(crate) fn notebook_new(app: *mut AppData) -> Notebook {
     adopt();
     let nb = Notebook::new();
     let plus: gtk4::Widget = crate::widgets::add_button::new(Some(&tr("New Terminal (Ctrl+T)").to_string_lossy())).upcast();
@@ -331,8 +339,7 @@ pub(crate) unsafe fn notebook_new(app: *mut AppData) -> Notebook {
         // The + of a terminal pane: a new terminal tab in that pane, focused
         button.connect_clicked(move |b| {
             if let Some(nb) = b.ancestor(Notebook::static_type()).and_then(|n| n.downcast::<Notebook>().ok()) {
-                // SAFETY: the application outlives its widgets
-                unsafe { add_tab(app, &nb).grab_focus() };
+                add_tab(app, &nb).grab_focus();
             }
         });
     }
@@ -348,26 +355,20 @@ pub(crate) unsafe fn notebook_new(app: *mut AppData) -> Notebook {
         let nb = args.first().and_then(|v| v.get::<Notebook>().ok());
         let page = args.get(1).and_then(|v| v.get::<Widget>().ok());
         if let (Some(nb), Some(page)) = (nb, page) {
-            // SAFETY: the application outlives its widgets
-            unsafe { on_term_switch_page(app, &nb, &page) };
+            on_term_switch_page(app, &nb, &page);
         }
         None
     });
-    // SAFETY: the application outlives its widgets
-    nb.connect_page_removed(move |nb, _, _| unsafe { on_term_page_removed(app, nb) });
-    // SAFETY (each call): the application outlives its widgets
+    nb.connect_page_removed(move |nb, _, _| on_term_page_removed(app, nb));
     tab_drop::attach(&nb, true,
-                     Rc::new(move |target, child, zone, index| unsafe { on_term_tab_dropped(app, target, child, zone, index) }),
+                     Rc::new(move |target, child, zone, index| on_term_tab_dropped(app, target, child, zone, index)),
                      Some(Rc::new(move |source| on_term_tab_drag_done(app, source))));
     tab_drop::set_accept(&nb, Some(Rc::new(term_accepts_tab)));
     nb
 }
 
 /// A terminal tab dragged with the mouse was dropped on target (tab_drop.rs)
-///
-/// # Safety
-/// `app` is the application.
-unsafe fn on_term_tab_dropped(app: *mut AppData, target: &Notebook, child: &Widget, zone: c_int, index: c_int) {
+fn on_term_tab_dropped(app: *mut AppData, target: &Notebook, child: &Widget, zone: c_int, index: c_int) {
     let (target, child) = (target.clone(), child.clone());
     let Some(source) = is_term(&child).then(|| notebook_of(&child)).flatten() else { return };
     let mut layout_changed = false;
@@ -391,7 +392,7 @@ unsafe fn on_term_tab_dropped(app: *mut AppData, target: &Notebook, child: &Widg
     set_focus(app, &child);
     child.grab_focus();
     if layout_changed {
-        app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+        emit(app, APP_EVENT_LAYOUT_CHANGED);
     }
 }
 
@@ -404,18 +405,15 @@ fn on_term_tab_drag_done(app: *mut AppData, source: &Notebook) {
     glib::idle_add_local_once(move || {
         if !app.is_null() && source.parent().is_some() && source.n_pages() == 0 {
             term_remove_leaf(source.upcast_ref());
-            // SAFETY: the application outlives its main loop
-            unsafe {
-                term_close_panel_if_empty(app);
-                app_emit(app, APP_EVENT_LAYOUT_CHANGED);
-            }
+            term_close_panel_if_empty(app); // the application outlives its main loop
+            emit(app, APP_EVENT_LAYOUT_CHANGED);
         }
     });
 }
 
 /// Notebook new terminals go to: the one of the terminal focused last, else
 /// the last one; None without terminals
-unsafe fn term_target_notebook(app: *mut AppData) -> Option<Notebook> {
+fn term_target_notebook(app: *mut AppData) -> Option<Notebook> {
     let panes = term_all_panes(app);
     let focus = cur_focus(app);
     let target = focus.filter(|f| panes.contains(f)).or_else(|| panes.last().cloned());
@@ -425,7 +423,7 @@ unsafe fn term_target_notebook(app: *mut AppData) -> Option<Notebook> {
 /// Ctrl+Shift+C / Ctrl+Shift+V: copy the selection, paste the clipboard.
 /// On a failed terminal kept open to show its error, Enter / Esc / Ctrl+D /
 /// Ctrl+W closes the tab (never swallowing Ctrl+Q or Ctrl+Shift+C).
-unsafe fn on_term_copy_paste_key(app: *mut AppData, term: &Term, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
+fn on_term_copy_paste_key(app: *mut AppData, term: &Term, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
     use gdk::{Key, ModifierType as M};
     let mods = state & (M::CONTROL_MASK | M::SHIFT_MASK | M::ALT_MASK);
     if mods == (M::CONTROL_MASK | M::SHIFT_MASK) {
@@ -451,20 +449,20 @@ unsafe fn on_term_copy_paste_key(app: *mut AppData, term: &Term, keyval: gdk::Ke
     glib::Propagation::Proceed
 }
 
-/// New terminal widget running a shell (not placed yet)
-pub(crate) unsafe fn new_pane(app: *mut AppData, cwd: Option<&[u8]>) -> Term {
+/// New terminal widget running a shell (not placed yet; app the
+/// application's data, which outlives its terminals)
+pub(crate) fn new_pane(app: *mut AppData, cwd: Option<&[u8]>) -> Term {
     adopt();
     let term = Term::new();
     term.set_hexpand(true);
     term.set_vexpand(true);
     apply_terminal_theme(&term);
     ALL_TERMINALS.with_borrow_mut(|all| all.push(term.downgrade()));
-    // SAFETY (the closures): the application outlives its terminals
     term.connect_local("child-exited", false, move |args| {
         let term = args.first().and_then(|v| v.get::<Term>().ok());
         let status = args.get(1).and_then(|v| v.get::<i32>().ok()).unwrap_or(0);
         if let Some(t) = term {
-            unsafe { on_term_child_exited(app, &t, status) };
+            on_term_child_exited(app, &t, status);
         }
         None
     });
@@ -483,10 +481,9 @@ pub(crate) unsafe fn new_pane(app: *mut AppData, cwd: Option<&[u8]>) -> Term {
     let focus_ctrl = gtk4::EventControllerFocus::new();
     focus_ctrl.connect_enter(move |ctrl| {
         if let Some(w) = ctrl.widget() {
-            unsafe {
-                set_focus(app, &w);
-                update_active_panel_highlight(app);
-            }
+            set_focus(app, &w);
+            // SAFETY: the application's data
+            unsafe { update_active_panel_highlight(app) };
         }
     });
     term.add_controller(focus_ctrl);
@@ -495,12 +492,13 @@ pub(crate) unsafe fn new_pane(app: *mut AppData, cwd: Option<&[u8]>) -> Term {
     keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
     let weak = term.downgrade();
     keys.connect_key_pressed(move |_, keyval, _, state| match weak.upgrade() {
-        Some(t) => unsafe { on_term_copy_paste_key(app, &t, keyval, state) },
+        Some(t) => on_term_copy_paste_key(app, &t, keyval, state),
         None => glib::Propagation::Proceed,
     });
     term.add_controller(keys);
 
-    spawn_shell(app, &term, cwd);
+    // SAFETY: the application's data
+    unsafe { spawn_shell(app, &term, cwd) };
     term
 }
 
@@ -514,7 +512,7 @@ pub unsafe fn term_new_pane(app: *mut AppData, cwd: *const c_char) -> *mut CWidg
 
 /// A new terminal: a tab of the target notebook, or (new_row) a notebook of
 /// its own below it
-pub(crate) unsafe fn term_spawn_pane_in(app: *mut AppData, new_row: bool, cwd: Option<&[u8]>) -> Option<Widget> {
+pub(crate) fn term_spawn_pane_in(app: *mut AppData, new_row: bool, cwd: Option<&[u8]>) -> Option<Widget> {
     let vte: Widget = new_pane(app, cwd).upcast();
     let mut target = term_target_notebook(app);
     if target.is_none() || new_row {
@@ -538,7 +536,7 @@ pub(crate) unsafe fn term_spawn_pane_in(app: *mut AppData, new_row: bool, cwd: O
     }
     set_focus(app, &vte);
     if new_row {
-        app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+        emit(app, APP_EVENT_LAYOUT_CHANGED);
     }
     Some(vte)
 }
@@ -551,7 +549,7 @@ pub unsafe fn term_spawn_pane(app: *mut AppData, new_row: Gboolean) {
     term_spawn_pane_in(app, new_row != 0, None);
 }
 
-unsafe fn add_tab(app: *mut AppData, nb: &Notebook) -> Widget {
+fn add_tab(app: *mut AppData, nb: &Notebook) -> Widget {
     let vte: Widget = new_pane(app, None).upcast();
     notebook_add(nb, &vte, None, -1);
     vte
@@ -567,10 +565,8 @@ pub unsafe fn terminal_add_tab(app: *mut AppData, nb: *mut CNotebook) -> *mut CW
 }
 
 /// terminal_add_tab() for Rust callers: the new shell, the last tab of nb
-///
-/// # Safety
-/// `app` is the application's data.
-pub unsafe fn terminal_add_tab_to(app: *mut AppData, nb: &Notebook) -> Widget {
+/// (app the application's data)
+pub fn terminal_add_tab_to(app: *mut AppData, nb: &Notebook) -> Widget {
     add_tab(app, nb)
 }
 
@@ -590,21 +586,19 @@ pub unsafe fn terminal_move_tab(vte: *mut CWidget, nb: *mut CNotebook) {
 
 /// Focus in a terminal: show and focus the next (step 1) or previous (-1)
 /// tab of its pane. FALSE if the focus is not in a pane with two tabs.
-///
-/// # Safety
-/// `app` is the application's data.
-pub unsafe fn terminal_step_tab(app: *mut AppData, step: c_int) -> Gboolean {
+pub fn terminal_step_tab(app: *mut AppData, step: c_int) -> Gboolean {
     let focus = window_focus(app);
     let nb = focus.and_then(|f| f.ancestor(Term::static_type())).and_then(|v| notebook_of(&v));
     // In the editor area too: the next tab may be an editor tab
     nb.is_some_and(|nb| crate::widgets::focus_route::step_tab(app, &nb, step, true)) as Gboolean
 }
 
-unsafe fn term_close_pane(app: *mut AppData, term_w: &Widget) {
+fn term_close_pane(app: *mut AppData, term_w: &Widget) {
     forget(app, term_w);
     let Some(nb) = notebook_of(term_w) else { return };
     if !is_term_notebook(&nb) {
-        editor_remove_page(app, raw(term_w)); // a terminal moved to the editor area
+        // SAFETY: the application and a live page
+        unsafe { editor_remove_page(app, raw(term_w)) }; // a terminal moved to the editor area
         return;
     }
     let box_ = term_root_box(app, nb.upcast_ref());
@@ -617,7 +611,7 @@ unsafe fn term_close_pane(app: *mut AppData, term_w: &Widget) {
     if box_.is_none() || box_.as_ref() != shown.as_ref().map(|b| b.upcast_ref::<Widget>()) {
         return;
     }
-    let panes = term_visible_panes(app);
+    let panes = visible_panes(app);
     if panes.is_empty() {
         term_panel_closed(app);
     } else if nb_left {
@@ -626,11 +620,11 @@ unsafe fn term_close_pane(app: *mut AppData, term_w: &Widget) {
         }
     } else {
         panes[0].grab_focus();
-        app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+        emit(app, APP_EVENT_LAYOUT_CHANGED);
     }
 }
 
-unsafe fn on_term_child_exited(app: *mut AppData, term: &Term, status: c_int) {
+fn on_term_child_exited(app: *mut AppData, term: &Term, status: c_int) {
     #[cfg(windows)]
     let code = status;
     #[cfg(not(windows))]
@@ -643,7 +637,7 @@ unsafe fn on_term_child_exited(app: *mut AppData, term: &Term, status: c_int) {
             // stays readable, and show a notice in the status bar.
             if !app.is_null() {
                 let msg = crate::glib::printf_strs(&tr("Remote terminal on %s closed (SSH error)"), &[&remote]);
-                app_notice(app, cstring(&msg).as_ptr(), FALSE);
+                notice(app, Some(&msg), false);
             }
             feed_close_hint(term);
             return;
@@ -657,8 +651,8 @@ unsafe fn on_term_child_exited(app: *mut AppData, term: &Term, status: c_int) {
 // ---------------------------------------------------------------------------
 
 /// The preview notebook
-unsafe fn preview_notebook(app: *mut AppData) -> Option<Notebook> {
-    widget((*app).notebook.cast()).and_then(|w| w.downcast_ref::<Notebook>().cloned())
+fn preview_notebook(app: *mut AppData) -> Option<Notebook> {
+    field(app, |a| a.notebook).and_then(|w| w.downcast().ok())
 }
 
 /// The workspace is hidden: its terminal tabs of the preview notebook leave with it
@@ -697,14 +691,14 @@ pub unsafe fn terminal_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout
     }
 }
 
-/// # Safety
-/// `ws` is a workspace.
-unsafe fn term_workspace_free(ws: *mut VirtualLayout) {
-    if !(*ws).term.is_null() {
+/// The terminals of a workspace go (ws a workspace)
+fn term_workspace_free(ws: &mut VirtualLayout) {
+    if !ws.term.is_null() {
         // Detached first: the terminals dropped with it may report their
         // end (child-exited), which looks through the workspaces
-        let t = Box::from_raw((*ws).term as *mut TermWorkspace);
-        (*ws).term = null_mut();
+        // SAFETY: its TermWorkspace (terminal_workspace_init()), taken back
+        let t = unsafe { Box::from_raw(ws.term as *mut TermWorkspace) };
+        ws.term = null_mut();
         drop(t); // their shells end with the widgets
     }
 }
@@ -717,16 +711,13 @@ pub unsafe fn terminal_workspace_removed(app: *mut AppData, ws: *mut VirtualLayo
     if ws_term(ws).is_none() {
         return;
     }
-    if (*app).current_ws >= 0
-        && (*app).current_ws < (*app).num_workspaces
-        && std::ptr::eq(ws, &(&(*app).workspaces)[(*app).current_ws as usize])
-    {
+    if cur_ws(app).is_some_and(|c| std::ptr::eq(ws, c)) {
         terminal_workspace_hidden(app, ws);
     }
     if let (Some(stack), Some(b)) = (term_stack(app), ws_term(ws).and_then(|t| t.box_.clone())) {
         stack.remove(&b);
     }
-    term_workspace_free(ws);
+    term_workspace_free(&mut *ws);
 }
 
 /// Build the terminal panel's stack into panel (a GtkScrolledWindow, app->term_scroll)
@@ -750,8 +741,9 @@ pub unsafe fn terminal_init(app: *mut AppData, panel: *mut CWidget) {
 /// # Safety
 /// `app` is the application's data.
 pub unsafe fn terminal_free(app: *mut AppData) {
-    for i in 0..(*app).num_workspaces.max(0) as usize {
-        term_workspace_free(&mut (&mut (*app).workspaces)[i]);
+    let n = ((*app).num_workspaces.max(0) as usize).min((*app).workspaces.len());
+    for ws in &mut (&mut (*app).workspaces)[..n] {
+        term_workspace_free(ws);
     }
     if !(*app).terminal.is_null() {
         let t = Box::from_raw((*app).terminal as *mut Terminal);
@@ -805,9 +797,9 @@ pub unsafe fn terminal_last_focused(app: *mut AppData) -> *mut CWidget {
     cur_focus(app).map_or(null_mut(), |w| raw(&w))
 }
 
-pub(crate) unsafe fn forget(app: *mut AppData, vte: &Widget) {
-    for i in 0..(*app).num_workspaces.max(0) as usize {
-        if let Some(t) = ws_term(&(&(*app).workspaces)[i]) {
+pub(crate) fn forget(app: *mut AppData, vte: &Widget) {
+    for ws in workspaces(app) {
+        if let Some(t) = ws_term(ws) {
             if t.last_focused.upgrade().as_ref() == Some(vte) {
                 t.last_focused.set(None);
             }

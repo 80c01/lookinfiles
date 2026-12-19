@@ -2,15 +2,15 @@
 //! and workspaces (terminal/terminal.rs, terminal.rs); a part of
 //! terminal.rs.
 
-use crate::core::app_events::{app_emit, app_layout_begin, app_notice, APP_EVENT_CHROME_CHANGED,
-                              APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT};
+use crate::core::app_events::{emit, layout_begin, notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_CHANGED,
+                              APP_EVENT_LAYOUT_REBUILT};
 use crate::core::app_types::{AppData, VirtualLayout};
 use crate::core::remote_path::remote_path_locate;
 use crate::core::ssh_session::{ssh_session_argv, SSH_ARGV_NO_MUX, SSH_ARGV_TTY};
 use crate::editor::editor_notebooks::editor_remove_page;
 use crate::explorer::remote_store::{remote_find_by_id, remote_get_active_machine, remote_machine_target};
 use crate::gettext::tr;
-use crate::glib::{cstr, cstring, strdup, Gboolean, FALSE, TRUE};
+use crate::glib::{cstr, cstring, strdup, Gboolean, TRUE};
 use crate::gtk_glue::{adopt, borrow_c, get_data_ptr, set_data_full, set_data_ptr, to_c};
 use crate::terminal::terminal::TERM_TABS_GROUP;
 use crate::theme::fonts::{fonts_family, fonts_size, FONT_CODE};
@@ -105,6 +105,19 @@ unsafe fn widget(p: *mut CWidget) -> Option<Borrowed<Widget>> {
     (!p.is_null()).then(|| borrow_c(p))
 }
 
+/// The application's data, read (None for NULL; AppData stays raw until
+/// step 6)
+fn app_ref<'a>(app: *mut AppData) -> Option<&'a AppData> {
+    // SAFETY: NULL or the application's data, which outlives its widgets
+    unsafe { app.as_ref() }
+}
+
+/// A widget field of the application (app_ref()), None for NULL
+fn app_widget(p: *mut CWidget) -> Option<Widget> {
+    // SAFETY: a widget field of the application: NULL or a live widget
+    unsafe { widget(p).map(|w| w.clone()) }
+}
+
 /// The raw pointer of a widget, for C-shaped callers (no reference)
 fn raw<W: IsA<Widget>>(w: &W) -> *mut CWidget {
     w.upcast_ref::<Widget>().as_ptr()
@@ -125,23 +138,30 @@ struct TermWorkspace {
     preview_tabs: Option<Vec<(Widget, Widget)>>,
 }
 
-/// # Safety
-/// `ws` is a workspace.
-unsafe fn ws_term<'a>(ws: *const VirtualLayout) -> Option<&'a mut TermWorkspace> {
-    ((*ws).term as *mut TermWorkspace).as_mut()
+/// The terminals of a workspace (NULL or a workspace of the application)
+fn ws_term<'a>(ws: *const VirtualLayout) -> Option<&'a mut TermWorkspace> {
+    // SAFETY: NULL or a workspace, its term NULL or its TermWorkspace
+    // (terminal_workspace_init())
+    unsafe { ws.as_ref().and_then(|w| (w.term as *mut TermWorkspace).as_mut()) }
 }
 
-/// # Safety
-/// `app` is the application's data.
-unsafe fn cur_term<'a>(app: *mut AppData) -> Option<&'a mut TermWorkspace> {
-    if (*app).current_ws < 0 || (*app).current_ws >= (*app).num_workspaces {
-        return None;
-    }
-    ws_term(&(&(*app).workspaces)[(*app).current_ws as usize])
+/// The workspaces of the application in use
+fn workspaces<'a>(app: *mut AppData) -> &'a [VirtualLayout] {
+    app_ref(app).map_or(&[], |a| &a.workspaces[..(a.num_workspaces.max(0) as usize).min(a.workspaces.len())])
+}
+
+/// The shown workspace
+fn cur_ws<'a>(app: *mut AppData) -> Option<&'a VirtualLayout> {
+    let a = app_ref(app)?;
+    usize::try_from(a.current_ws).ok().and_then(|i| workspaces(app).get(i))
+}
+
+fn cur_term<'a>(app: *mut AppData) -> Option<&'a mut TermWorkspace> {
+    ws_term(cur_ws(app)?)
 }
 
 /// Box of the shown workspace's panes, None before its first workspace
-pub(crate) unsafe fn cur_box(app: *mut AppData) -> Option<gtk4::Box> {
+pub(crate) fn cur_box(app: *mut AppData) -> Option<gtk4::Box> {
     cur_term(app).and_then(|t| t.box_.clone())
 }
 
@@ -153,18 +173,19 @@ pub unsafe fn term_current_box(app: *mut AppData) -> *mut CWidget {
     cur_box(app).map_or(null_mut(), |b| raw(&b))
 }
 
-unsafe fn cur_focus(app: *mut AppData) -> Option<Widget> {
+fn cur_focus(app: *mut AppData) -> Option<Widget> {
     cur_term(app).and_then(|t| t.last_focused.upgrade())
 }
 
-unsafe fn set_focus(app: *mut AppData, vte: &Widget) {
+fn set_focus(app: *mut AppData, vte: &Widget) {
     if let Some(t) = cur_term(app) {
         t.last_focused.set(Some(vte));
     }
 }
 
-unsafe fn term_stack(app: *mut AppData) -> Option<gtk4::Stack> {
-    ((*app).terminal as *mut Terminal).as_ref().map(|t| t.stack.clone())
+fn term_stack(app: *mut AppData) -> Option<gtk4::Stack> {
+    // SAFETY: the application's terminal NULL or its Terminal (terminal_init())
+    app_ref(app).and_then(|a| unsafe { (a.terminal as *const Terminal).as_ref() }).map(|t| t.stack.clone())
 }
 
 /// Terminal colours from the palette (text, background, cursor, selection
@@ -256,18 +277,16 @@ fn feed_close_hint(term: &Term) {
     set_data_ptr(term, EXITED_KEY, 1 as *mut c_void);
 }
 
-/// The end of a spawn: report a failure (term None: closed meanwhile)
-///
-/// # Safety
-/// `app` is NULL or the application's data.
-unsafe fn on_spawn_result(app: *mut AppData, term: Option<&Term>, error: Option<&glib::Error>) {
+/// The end of a spawn: report a failure (term None: closed meanwhile; app
+/// NULL or the application's data)
+fn on_spawn_result(app: *mut AppData, term: Option<&Term>, error: Option<&glib::Error>) {
     if let Some(error) = error {
         glib::g_printerr!("[ Cannot start terminal shell: {} ]\n", error.message());
         #[cfg(have_libssh)]
         trace(&format!("terminal: spawn failed: {}", error.message()));
         if !app.is_null() {
-            let notice = crate::glib::printf_strs(&tr("Cannot start terminal: %s"), &[error.message().as_bytes()]);
-            app_notice(app, cstring(&notice).as_ptr(), FALSE);
+            let text = crate::glib::printf_strs(&tr("Cannot start terminal: %s"), &[error.message().as_bytes()]);
+            notice(app, Some(&text), false);
         }
         if let Some(term) = term {
             #[cfg(not(have_builtin_term))]
@@ -285,11 +304,9 @@ unsafe fn on_spawn_result(app: *mut AppData, term: Option<&Term>, error: Option<
     }
 }
 
-/// Run argv in term (in cwd, None: VTE's default), reported to on_spawn_result()
-///
-/// # Safety
-/// `app` is NULL or the application's data, alive while the shell starts.
-unsafe fn spawn_in(app: *mut AppData, term: &Term, cwd: Option<&[u8]>, argv: &[Vec<u8>]) {
+/// Run argv in term (in cwd, None: VTE's default), reported to
+/// on_spawn_result() (app NULL or the application's data)
+fn spawn_in(app: *mut AppData, term: &Term, cwd: Option<&[u8]>, argv: &[Vec<u8>]) {
     let cwd = cwd.map(|c| String::from_utf8_lossy(c).into_owned());
     let argv: Vec<String> = argv.iter().map(|a| String::from_utf8_lossy(a).into_owned()).collect();
     let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
@@ -297,8 +314,7 @@ unsafe fn spawn_in(app: *mut AppData, term: &Term, cwd: Option<&[u8]>, argv: &[V
     adopt();
     term.spawn_async(PtyFlags::DEFAULT, cwd.as_deref(), &argv, &[], glib::SpawnFlags::SEARCH_PATH, || {}, -1,
                      gtk4::gio::Cancellable::NONE, move |result| {
-                         // SAFETY: the application outlives its terminals' spawns
-                         unsafe { on_spawn_result(app, weak.upgrade().as_ref(), result.err().as_ref()) }
+                         on_spawn_result(app, weak.upgrade().as_ref(), result.err().as_ref())
                      });
 }
 
@@ -398,7 +414,7 @@ unsafe fn spawn_shell(app: *mut AppData, term: &Term, cwd: Option<&[u8]>) {
 
     let dir = match cwd {
         Some(c) => Some(c.to_vec()),
-        None => cstr((*app).base_dir).map(<[u8]>::to_vec),
+        None => app_ref(app).and_then(|a| cstr(a.base_dir)).map(<[u8]>::to_vec),
     };
     spawn_in(app, term, dir.as_deref(), &[user_shell()]);
 }

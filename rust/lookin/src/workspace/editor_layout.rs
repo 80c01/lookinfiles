@@ -134,8 +134,7 @@ impl App {
 
     #[cfg(have_vte)]
     fn add_terminal(self, nb: &Notebook) {
-        // SAFETY: the application's data
-        unsafe { terminal_add_tab_to(self.0, nb) };
+        terminal_add_tab_to(self.0, nb);
     }
 
     fn tab_of_page(self, page: &Widget) -> Option<Tab> {
