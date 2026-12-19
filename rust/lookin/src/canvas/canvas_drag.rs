@@ -24,27 +24,26 @@ use crate::canvas::canvas_page::*;
 use crate::glib::Gboolean;
 use crate::gtk_glue::{adopt, borrow_c};
 use gtk4::ffi as gtk;
-use gtk4::gdk::ffi as gdk;
-use gtk4::glib::gobject_ffi as gobject;
+use gtk4::prelude::*;
 use std::ffi::{c_int, c_uint, c_void};
 use std::ptr::null_mut;
 
 type Widget = gtk::GtkWidget;
-type Gesture = gtk::GtkGesture;
+type Gesture = gtk4::Gesture;
 
 const BAND_THRESHOLD: f64 = 4.0; // pointer moves before a press on the page draws a band
 use crate::canvas::canvas_geometry::CANVAS_DEFAULT_GRID;
 
-unsafe fn shift_held(gesture: *mut Gesture) -> bool {
-    gtk::gtk_event_controller_get_current_event_state(gesture.cast()) & gdk::GDK_SHIFT_MASK != 0
+fn shift_held(gesture: &Gesture) -> bool {
+    gesture.current_event_state().contains(gtk4::gdk::ModifierType::SHIFT_MASK)
 }
 
-unsafe fn claim(gesture: *mut Gesture) {
-    gtk::gtk_gesture_set_state(gesture, gtk::GTK_EVENT_SEQUENCE_CLAIMED);
+fn claim(gesture: &Gesture) {
+    gesture.set_state(gtk4::EventSequenceState::Claimed);
 }
 
-unsafe fn deny(gesture: *mut Gesture) {
-    gtk::gtk_gesture_set_state(gesture, gtk::GTK_EVENT_SEQUENCE_DENIED);
+fn deny(gesture: &Gesture) {
+    gesture.set_state(gtk4::EventSequenceState::Denied);
 }
 
 /// The page's surface
@@ -105,7 +104,7 @@ unsafe fn tool_begin(p: *mut CanvasPage, x: f64, y: f64) {
     }
 }
 
-unsafe fn tool_update(p: *mut CanvasPage, gesture: *mut Gesture, x: f64, y: f64) {
+unsafe fn tool_update(p: *mut CanvasPage, gesture: &Gesture, x: f64, y: f64) {
     if (*p).erasing != 0 {
         erase_at(p, x, y);
     } else if !(*p).draw_item.is_null() && (*p).tool == CANVAS_TOOL_PENCIL {
@@ -219,7 +218,7 @@ unsafe fn point_begin(p: *mut CanvasPage, it: *mut CanvasItem, x: f64, y: f64) -
     (*p).drag_points.is_some()
 }
 
-unsafe fn point_update(p: *mut CanvasPage, gesture: *mut Gesture, dx: f64, dy: f64) {
+unsafe fn point_update(p: *mut CanvasPage, gesture: &Gesture, dx: f64, dy: f64) {
     let it = (*p).drag_item;
     let mut pts = (*p).drag_points.clone().unwrap_or_default();
     let n = pts.len() as c_uint;
@@ -318,9 +317,8 @@ unsafe fn point_remove_at(p: *mut CanvasPage, it: *mut CanvasItem, x: f64, y: f6
 }
 
 
-unsafe extern "C" fn on_drag_begin(gesture: *mut gtk::GtkGestureDrag, x: f64, y: f64, data: *mut c_void) {
+unsafe fn on_drag_begin(gesture: &Gesture, x: f64, y: f64, data: *mut c_void) {
     let p = data as *mut CanvasPage;
-    let gesture: *mut Gesture = gesture.cast();
     if (*p).press_taken != 0 {
         (*p).press_taken = FALSE;
         return;
@@ -479,11 +477,10 @@ unsafe fn group_move(p: *mut CanvasPage, dx: f64, dy: f64) {
     canvas_bind_follow(&surface(p));
 }
 
-unsafe extern "C" fn on_drag_update(gesture: *mut gtk::GtkGestureDrag, dx: f64, dy: f64, data: *mut c_void) {
+unsafe fn on_drag_update(gesture: &gtk4::GestureDrag, dx: f64, dy: f64, data: *mut c_void) {
     let p = data as *mut CanvasPage;
-    let (mut x0, mut y0) = (0.0, 0.0);
-    gtk::gtk_gesture_drag_get_start_point(gesture, &mut x0, &mut y0);
-    let gesture: *mut Gesture = gesture.cast();
+    let (x0, y0) = gesture.start_point().unwrap_or((0.0, 0.0));
+    let gesture: &Gesture = gesture.upcast_ref();
     if !(*p).draw_item.is_null() || (*p).erasing != 0 {
         tool_update(p, gesture, x0 + dx, y0 + dy);
         return;
@@ -549,7 +546,7 @@ unsafe extern "C" fn on_drag_update(gesture: *mut gtk::GtkGestureDrag, dx: f64, 
     canvas_bind_follow(&surface(p));
 }
 
-unsafe extern "C" fn on_drag_end(_gesture: *mut gtk::GtkGestureDrag, dx: f64, dy: f64, data: *mut c_void) {
+unsafe fn on_drag_end(dx: f64, dy: f64, data: *mut c_void) {
     let p = data as *mut CanvasPage;
     if !(*p).draw_item.is_null() || (*p).erasing != 0 {
         tool_end(p);
@@ -597,16 +594,14 @@ unsafe extern "C" fn on_drag_end(_gesture: *mut gtk::GtkGestureDrag, dx: f64, dy
 }
 
 /// Another gesture took the press (a double click): no band
-unsafe extern "C" fn on_drag_cancel(_gesture: *mut Gesture, _sequence: *mut c_void, data: *mut c_void) {
+unsafe fn on_drag_cancel(data: *mut c_void) {
     band_end(data.cast(), false);
 }
 
 // --- Clicks, pointer and drops ---------------------------------------------
 
-unsafe extern "C" fn on_page_pressed(gesture: *mut gtk::GtkGestureClick, n_press: c_int, x: f64, y: f64,
-                                     data: *mut c_void) {
+unsafe fn on_page_pressed(gesture: &Gesture, n_press: c_int, x: f64, y: f64, data: *mut c_void) {
     let p = data as *mut CanvasPage;
-    let gesture: *mut Gesture = gesture.cast();
     if (*p).tool != CANVAS_TOOL_SELECT {
         return; // the tool took the press
     }
@@ -644,7 +639,7 @@ unsafe extern "C" fn on_page_pressed(gesture: *mut gtk::GtkGestureClick, n_press
     }
 }
 
-unsafe extern "C" fn on_motion(_ctrl: *mut c_void, x: f64, y: f64, data: *mut c_void) {
+unsafe fn on_motion(x: f64, y: f64, data: *mut c_void) {
     let p = data as *mut CanvasPage;
     (*p).pointer_in = TRUE;
     (*p).pointer_x = x;
@@ -656,22 +651,18 @@ unsafe extern "C" fn on_motion(_ctrl: *mut c_void, x: f64, y: f64, data: *mut c_
     }
 }
 
-unsafe extern "C" fn on_leave(_ctrl: *mut c_void, data: *mut c_void) {
+unsafe fn on_leave(data: *mut c_void) {
     (*(data as *mut CanvasPage)).pointer_in = FALSE;
 }
 
-unsafe extern "C" fn on_drop(_target: *mut gtk::GtkDropTarget, value: *const gobject::GValue, x: f64, y: f64,
-                             data: *mut c_void) -> Gboolean {
+unsafe fn on_drop(value: &gtk4::glib::Value, x: f64, y: f64, data: *mut c_void) -> bool {
     let p = data as *mut CanvasPage;
     let on_new_picture = |src: &str, x, y, w, h| {
         let src = crate::glib::cstring(src.as_bytes());
         canvas_page_new_picture(p, src.as_ptr(), x, y, w, h);
     };
     let dir = (*p).dir.clone();
-    // SAFETY: GTK hands a live GValue (a GValue is a glib::Value)
-    let value = gtk4::glib::Value::from_glib_ptr_borrow(value);
     canvas_media_drop_files(value, dir.as_deref(), x as c_int, y as c_int, CANVAS_NEW_OFFSET, Some(&on_new_picture))
-        as Gboolean
 }
 
 /// The pointer on the page: controllers added to the page surface
@@ -680,36 +671,32 @@ unsafe extern "C" fn on_drop(_target: *mut gtk::GtkDropTarget, value: *const gob
 /// `p` the page, with its surface.
 pub unsafe extern "C" fn canvas_drag_attach(p: *mut CanvasPage) {
     adopt();
-    let drag = gtk::gtk_gesture_drag_new();
-    gtk::gtk_event_controller_set_propagation_phase(drag.cast(), gtk::GTK_PHASE_CAPTURE);
-    type Drag = unsafe extern "C" fn(*mut gtk::GtkGestureDrag, f64, f64, *mut c_void);
-    connect(drag.cast(), c"drag-begin", on_drag_begin as Drag, p.cast());
-    connect(drag.cast(), c"drag-update", on_drag_update as Drag, p.cast());
-    connect(drag.cast(), c"drag-end", on_drag_end as Drag, p.cast());
-    type Cancel = unsafe extern "C" fn(*mut Gesture, *mut c_void, *mut c_void);
-    connect(drag.cast(), c"cancel", on_drag_cancel as Cancel, p.cast());
-    gtk::gtk_widget_add_controller((*p).surface, drag.cast());
+    let surface = surface(p);
+    let pd: *mut c_void = p.cast();
+    // SAFETY (each handler): the page outlives its surface's controllers
+    let drag = gtk4::GestureDrag::new();
+    drag.set_propagation_phase(gtk4::PropagationPhase::Capture);
+    drag.connect_drag_begin(move |g, x, y| unsafe { on_drag_begin(g.upcast_ref(), x, y, pd) });
+    drag.connect_drag_update(move |g, dx, dy| unsafe { on_drag_update(g, dx, dy, pd) });
+    drag.connect_drag_end(move |_, dx, dy| unsafe { on_drag_end(dx, dy, pd) });
+    drag.connect_cancel(move |_, _| unsafe { on_drag_cancel(pd) });
+    surface.add_controller(drag.clone());
 
     // Clicks seen before the children and the drag, in one group with it:
     // the drag claiming a press on a block leaves the clicks counted, for a
     // double click on it
-    let click = gtk::gtk_gesture_click_new();
-    gtk::gtk_event_controller_set_propagation_phase(click.cast(), gtk::GTK_PHASE_CAPTURE);
-    type Pressed = unsafe extern "C" fn(*mut gtk::GtkGestureClick, c_int, f64, f64, *mut c_void);
-    connect(click.cast(), c"pressed", on_page_pressed as Pressed, p.cast());
-    gtk::gtk_widget_add_controller((*p).surface, click.cast());
-    gtk::gtk_gesture_group(click.cast(), drag.cast());
+    let click = gtk4::GestureClick::new();
+    click.set_propagation_phase(gtk4::PropagationPhase::Capture);
+    click.connect_pressed(move |g, n, x, y| unsafe { on_page_pressed(g.upcast_ref(), n, x, y, pd) });
+    surface.add_controller(click.clone());
+    click.group_with(&drag);
 
-    let motion = gtk::gtk_event_controller_motion_new();
-    type Motion = unsafe extern "C" fn(*mut c_void, f64, f64, *mut c_void);
-    connect(motion.cast(), c"motion", on_motion as Motion, p.cast());
-    type Leave = unsafe extern "C" fn(*mut c_void, *mut c_void);
-    connect(motion.cast(), c"leave", on_leave as Leave, p.cast());
-    gtk::gtk_widget_add_controller((*p).surface, motion);
+    let motion = gtk4::EventControllerMotion::new();
+    motion.connect_motion(move |_, x, y| unsafe { on_motion(x, y, pd) });
+    motion.connect_leave(move |_| unsafe { on_leave(pd) });
+    surface.add_controller(motion);
 
-    let drop = gtk::gtk_drop_target_new(gdk::gdk_file_list_get_type(), gdk::GDK_ACTION_COPY);
-    type Drop = unsafe extern "C" fn(*mut gtk::GtkDropTarget, *const gobject::GValue, f64, f64, *mut c_void)
-                                     -> Gboolean;
-    connect(drop.cast(), c"drop", on_drop as Drop, p.cast());
-    gtk::gtk_widget_add_controller((*p).surface, drop.cast());
+    let drop = gtk4::DropTarget::new(gtk4::gdk::FileList::static_type(), gtk4::gdk::DragAction::COPY);
+    drop.connect_drop(move |_, value, x, y| unsafe { on_drop(value, x, y, pd) });
+    surface.add_controller(drop);
 }
