@@ -2,17 +2,14 @@
 //! were in test_vim_regex.c, at /vim_motion/textobjects: the path kept).
 //! Texts mark the cursor with '|'.
 
-use crate::support::{cstr, owned, Suite};
-use gtk4::ffi::{
-    gtk_text_buffer_get_iter_at_line, gtk_text_buffer_get_iter_at_offset, gtk_text_buffer_new, gtk_text_buffer_set_text,
-    gtk_text_iter_get_line_offset, gtk_text_iter_get_offset, gtk_text_iter_get_slice, gtk_text_iter_set_line_offset,
-    GtkTextBuffer, GtkTextIter,
-};
+use crate::support::{cstr, Suite};
+use gtk4::glib::translate::FromGlibPtrFull;
+use gtk4::prelude::*;
+use gtk4::TextBuffer;
 use lookin::vim::vim_motion::{
-    vim_char_class, vim_iter_at_line_end, vim_iter_clamp_normal, vim_iter_first_nonblank, vim_iter_line_end, vim_iter_line_start,
-    vim_iter_set_vcol, vim_iter_vcol, vim_iter_vcol_end, vim_line_indent, vim_line_is_blank, vim_line_is_empty,
-    vim_motion_find_char, vim_motion_match_pair, vim_motion_paragraph, vim_motion_sentence, vim_motion_unmatched,
-    vim_motion_word_backward, vim_motion_word_end, vim_motion_word_end_backward, vim_motion_word_forward,
+    char_class as vim_char_class, clamp_normal, find_char, first_nonblank, line_end, line_indent, line_is_blank,
+    line_is_empty, match_pair, paragraph, sentence, set_vcol, unmatched, vcol as vim_vcol, vcol_end, word_backward,
+    word_end, word_end_backward, word_forward,
 };
 use lookin::vim::vim_motion_textobj::textobj as vim_textobj;
 use lookin::vim::vim_text::It;
@@ -36,26 +33,17 @@ pub const SUITE: Suite = Suite {
 };
 
 /// A buffer of text without its '|', and an iterator where it was
-fn buffer_with(text: &str, at: &mut GtkTextIter) -> *mut GtkTextBuffer {
+fn buffer_with(text: &str) -> (TextBuffer, It) {
     let cur = text.find('|').map_or(0, |i| text[..i].chars().count());
     let s = cstr(&text.replacen('|', "", 1));
-    // SAFETY: a new buffer; a C string; an iterator of ours
-    unsafe {
-        let buf = gtk_text_buffer_new(null_mut());
-        gtk_text_buffer_set_text(buf, s.as_ptr(), -1);
-        gtk_text_buffer_get_iter_at_offset(buf, at, cur as c_int);
-        buf
-    }
-}
-
-fn unref(buf: *mut GtkTextBuffer) {
-    // SAFETY: a buffer of buffer_with(), freed once
-    unsafe { glib::gobject_ffi::g_object_unref(buf.cast()) };
-}
-
-fn new_iter() -> GtkTextIter {
-    // SAFETY: a plain struct, set by GTK before use
-    unsafe { std::mem::zeroed() }
+    // SAFETY: a new buffer (GTK need not be initialized for one), taken over; a C string
+    let buf = unsafe {
+        let buf = gtk4::ffi::gtk_text_buffer_new(null_mut());
+        gtk4::ffi::gtk_text_buffer_set_text(buf, s.as_ptr(), -1);
+        TextBuffer::from_glib_full(buf)
+    };
+    let it = It(buf.iter_at_offset(cur as c_int));
+    (buf, it)
 }
 
 #[derive(Clone, Copy)]
@@ -74,89 +62,75 @@ enum Kind {
 
 /// Offset after the motion, -1 when it fails
 fn mv(text: &str, kind: Kind, count: c_int, flag: bool, c: u32) -> c_int {
-    let mut it = new_iter();
-    let buf = buffer_with(text, &mut it);
-    let flag = flag as i32;
-    // SAFETY: an iterator of the live buffer
-    let ok = unsafe {
-        match kind {
-            Kind::WFwd => vim_motion_word_forward(&mut it, count, flag, 0),
-            Kind::WFwdOp => vim_motion_word_forward(&mut it, count, flag, 1),
-            Kind::WEnd => vim_motion_word_end(&mut it, count, flag),
-            Kind::WBack => vim_motion_word_backward(&mut it, count, flag),
-            Kind::WEndBack => vim_motion_word_end_backward(&mut it, count, flag),
-            Kind::Find => vim_motion_find_char(&mut it, c, count, flag, 0, 0),
-            Kind::Match => vim_motion_match_pair(&mut it),
-            Kind::Unmatched => vim_motion_unmatched(&mut it, c, count),
-            Kind::Para => vim_motion_paragraph(&mut it, count, flag),
-            Kind::Sent => vim_motion_sentence(&mut it, count, flag),
-        }
-    } != 0;
-    // SAFETY: an iterator of the live buffer
-    let off = if ok { unsafe { gtk_text_iter_get_offset(&it) } } else { -1 };
-    unref(buf);
-    off
+    let (_buf, mut it) = buffer_with(text);
+    let ok = match kind {
+        Kind::WFwd => word_forward(&mut it, count, flag, false),
+        Kind::WFwdOp => word_forward(&mut it, count, flag, true),
+        Kind::WEnd => word_end(&mut it, count, flag),
+        Kind::WBack => word_backward(&mut it, count, flag),
+        Kind::WEndBack => word_end_backward(&mut it, count, flag),
+        Kind::Find => find_char(&mut it, c, count, flag, false, false),
+        Kind::Match => match_pair(&mut it),
+        Kind::Unmatched => unmatched(&mut it, c, count),
+        Kind::Para => paragraph(&mut it, count, flag),
+        Kind::Sent => sentence(&mut it, count, flag),
+    };
+    if ok { it.off() } else { -1 }
 }
 
 fn char_class() {
-    assert_eq!(vim_char_class(b' ' as u32, 0), 0);
-    assert_eq!(vim_char_class(0xA0, 0), 0);
-    assert_eq!(vim_char_class(b'\n' as u32, 1), 0);
-    assert_eq!(vim_char_class(b'a' as u32, 0), 2);
-    assert_eq!(vim_char_class(b'_' as u32, 0), 2);
-    assert_eq!(vim_char_class(b'.' as u32, 0), 1);
-    assert_eq!(vim_char_class(b'.' as u32, 1), 2);
-    assert_eq!(vim_char_class(0x65E5, 0), 2); // 日
-    assert_eq!(vim_char_class(0x3002, 0), 1); // 。
+    assert_eq!(vim_char_class(b' ' as u32, false), 0);
+    assert_eq!(vim_char_class(0xA0, false), 0);
+    assert_eq!(vim_char_class(b'\n' as u32, true), 0);
+    assert_eq!(vim_char_class(b'a' as u32, false), 2);
+    assert_eq!(vim_char_class(b'_' as u32, false), 2);
+    assert_eq!(vim_char_class(b'.' as u32, false), 1);
+    assert_eq!(vim_char_class(b'.' as u32, true), 2);
+    assert_eq!(vim_char_class(0x65E5, false), 2); // 日
+    assert_eq!(vim_char_class(0x3002, false), 1); // 。
 }
 
 fn vcol() {
-    let mut it = new_iter();
-    let buf = buffer_with("\tab日|c", &mut it);
-    // SAFETY: an iterator of the live buffer
-    unsafe {
-        assert_eq!(vim_iter_vcol(&it, 8), 12);
-        assert_eq!(vim_iter_vcol(&it, 0), 12);
-        assert_eq!(vim_iter_vcol(&it, 4), 8);
-        assert_eq!(vim_iter_vcol_end(&it, 4), 9);
-        gtk_text_iter_set_line_offset(&mut it, 3);
-        assert_eq!(vim_iter_vcol_end(&it, 4), 8); // wide
-        vim_iter_set_vcol(&mut it, 7, 4);
-        assert_eq!(gtk_text_iter_get_line_offset(&it), 3);
-        vim_iter_set_vcol(&mut it, 2, 4);
-        assert_eq!(gtk_text_iter_get_line_offset(&it), 0);
-        vim_iter_set_vcol(&mut it, 99, 4);
-        assert!(vim_iter_at_line_end(&it) != 0);
-        assert_eq!(vim_iter_vcol_end(&it, 4), 10);
-    }
-    unref(buf);
+    let (_buf, mut it) = buffer_with("\tab日|c");
+    assert_eq!(vim_vcol(&it, 8), 12);
+    assert_eq!(vim_vcol(&it, 0), 12);
+    assert_eq!(vim_vcol(&it, 4), 8);
+    assert_eq!(vcol_end(&it, 4), 9);
+    it.set_line_off(3);
+    assert_eq!(vcol_end(&it, 4), 8); // wide
+    set_vcol(&mut it, 7, 4);
+    assert_eq!(it.line_off(), 3);
+    set_vcol(&mut it, 2, 4);
+    assert_eq!(it.line_off(), 0);
+    set_vcol(&mut it, 99, 4);
+    assert!(it.ends_line());
+    assert_eq!(vcol_end(&it, 4), 10);
 }
 
 fn lines() {
-    let mut it = new_iter();
-    let buf = buffer_with("  \tx|y\n\n \t\nab", &mut it);
-    // SAFETY: the live buffer and its iterators
+    let (buf, it) = buffer_with("  \tx|y\n\n \t\nab");
+    let b = buf.as_ptr();
+    // SAFETY: the live buffer
     unsafe {
-        assert!(vim_line_is_empty(buf.cast(), 0) == 0);
-        assert!(vim_line_is_empty(buf.cast(), 1) != 0);
-        assert!(vim_line_is_blank(buf.cast(), 2) != 0);
-        assert!(vim_line_is_empty(buf.cast(), 2) == 0);
-        assert_eq!(vim_line_indent(buf.cast(), 0, 4), 4);
-        assert_eq!(vim_line_indent(buf.cast(), 3, 4), 0);
-        let mut p = it;
-        vim_iter_first_nonblank(&mut p);
-        assert_eq!(gtk_text_iter_get_offset(&p), 3);
-        vim_iter_line_end(&mut p);
-        assert_eq!(gtk_text_iter_get_offset(&p), 5);
-        vim_iter_clamp_normal(&mut p);
-        assert_eq!(gtk_text_iter_get_offset(&p), 4);
-        vim_iter_line_start(&mut p);
-        assert_eq!(gtk_text_iter_get_offset(&p), 0);
-        gtk_text_buffer_get_iter_at_line(buf, &mut p, 1);
-        vim_iter_clamp_normal(&mut p); // empty line: stays
-        assert_eq!(gtk_text_iter_get_offset(&p), 6);
+        assert!(!line_is_empty(b, 0));
+        assert!(line_is_empty(b, 1));
+        assert!(line_is_blank(b, 2));
+        assert!(!line_is_empty(b, 2));
+        assert_eq!(line_indent(b, 0, 4), 4);
+        assert_eq!(line_indent(b, 3, 4), 0);
     }
-    unref(buf);
+    let mut p = it;
+    first_nonblank(&mut p);
+    assert_eq!(p.off(), 3);
+    line_end(&mut p);
+    assert_eq!(p.off(), 5);
+    clamp_normal(&mut p);
+    assert_eq!(p.off(), 4);
+    p.set_line_off(0);
+    assert_eq!(p.off(), 0);
+    let mut p = It(buf.iter_at_line(1).unwrap());
+    clamp_normal(&mut p); // empty line: stays
+    assert_eq!(p.off(), 6);
 }
 
 fn words() {
@@ -189,18 +163,13 @@ fn find() {
     assert_eq!(mv("|a b a b", Kind::Find, 3, true, b'b' as u32), -1);
     assert_eq!(mv("|a b\nb", Kind::Find, 2, true, b'b' as u32), -1);
     assert_eq!(mv("a b a |b", Kind::Find, 1, false, b'a' as u32), 4);
-    let mut it = new_iter();
-    let buf = buffer_with("|a b a b", &mut it);
-    // SAFETY: an iterator of the live buffer
-    unsafe {
-        assert!(vim_motion_find_char(&mut it, b'b' as u32, 1, 1, 1, 0) != 0);
-        assert_eq!(gtk_text_iter_get_offset(&it), 1); // t stops before
-        assert!(vim_motion_find_char(&mut it, b'b' as u32, 1, 1, 1, 1) != 0);
-        assert_eq!(gtk_text_iter_get_offset(&it), 5); // ; skips the adjacent one
-        assert!(vim_motion_find_char(&mut it, b'a' as u32, 1, 0, 1, 0) != 0);
-        assert_eq!(gtk_text_iter_get_offset(&it), 5); // T stops after
-    }
-    unref(buf);
+    let (_buf, mut it) = buffer_with("|a b a b");
+    assert!(find_char(&mut it, b'b' as u32, 1, true, true, false));
+    assert_eq!(it.off(), 1); // t stops before
+    assert!(find_char(&mut it, b'b' as u32, 1, true, true, true));
+    assert_eq!(it.off(), 5); // ; skips the adjacent one
+    assert!(find_char(&mut it, b'a' as u32, 1, false, true, false));
+    assert_eq!(it.off(), 5); // T stops after
 }
 
 fn brackets() {
@@ -237,20 +206,12 @@ fn paragraphs_sentences() {
 
 /// Text object on text with '|' at the cursor: the selected text
 fn textobj(text: &str, obj: char, around: bool, count: c_int) -> Option<String> {
-    let mut it0 = new_iter();
-    let buf = buffer_with(text, &mut it0);
+    let (buf, it) = buffer_with(text);
+    let (mut a, mut b) = (it, it);
     let mut lw = false;
-    // SAFETY: iterators of the live buffer; the slice handed over
-    let out = unsafe {
-        let (mut a, mut b) = (It::of(&it0), It::of(&it0));
-        if vim_textobj(buf.cast(), obj as u32, around, count, &mut a, &mut b, &mut lw) {
-            owned(gtk_text_iter_get_slice(a.p(), b.p()))
-        } else {
-            None
-        }
-    };
-    unref(buf);
-    out
+    // SAFETY: the live buffer
+    let found = unsafe { vim_textobj(buf.as_ptr(), obj as u32, around, count, &mut a, &mut b, &mut lw) };
+    found.then(|| String::from_utf8(a.slice(&b)).unwrap())
 }
 
 /// ASSERT_OBJ() of the C (test_vim_regex.c)

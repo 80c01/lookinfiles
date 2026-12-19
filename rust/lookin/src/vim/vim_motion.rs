@@ -1,7 +1,7 @@
 //! Vim motions and text objects on GtkTextIter (vim/vim_motion.rs)
 
-use super::vim_text::{at_line, end_of, start_of, It};
-use crate::glib::Gboolean;
+use super::vim_text::{at_line, It};
+use gtk4::prelude::*;
 use gtk4::ffi as gtk;
 use gtk4::glib::ffi as glib;
 use std::ffi::c_int;
@@ -24,10 +24,6 @@ pub fn char_class(c: u32, big: bool) -> c_int {
         }
     }
     1
-}
-
-pub extern "C" fn vim_char_class(c: u32, big: Gboolean) -> c_int {
-    char_class(c, big != 0)
 }
 
 pub(super) fn is_blank(c: u32) -> bool {
@@ -145,66 +141,6 @@ pub unsafe fn line_indent(buf: *mut gtk::GtkTextBuffer, line: c_int, tabstop: c_
     let mut it = at_line(buf, line);
     first_nonblank(&mut it);
     vcol(&it, tabstop)
-}
-
-/// Run f on a copy of the C iterator, written back
-unsafe fn with_iter<R>(iter: *mut gtk::GtkTextIter, f: impl FnOnce(&mut It) -> R) -> R {
-    let mut it = It::of(iter);
-    let r = f(&mut it);
-    *iter = it.raw();
-    r
-}
-
-/// # Safety
-/// `iter` is a GtkTextIter (every exported function of this module).
-pub unsafe extern "C" fn vim_iter_vcol(iter: *const gtk::GtkTextIter, tabstop: c_int) -> c_int {
-    vcol(&It::of(iter), tabstop)
-}
-
-pub unsafe extern "C" fn vim_iter_set_vcol(iter: *mut gtk::GtkTextIter, vc: c_int, tabstop: c_int) {
-    with_iter(iter, |it| set_vcol(it, vc, tabstop))
-}
-
-pub unsafe extern "C" fn vim_iter_vcol_end(iter: *const gtk::GtkTextIter, tabstop: c_int) -> c_int {
-    vcol_end(&It::of(iter), tabstop)
-}
-
-pub unsafe extern "C" fn vim_iter_line_start(iter: *mut gtk::GtkTextIter) {
-    gtk::gtk_text_iter_set_line_offset(iter, 0);
-}
-
-pub unsafe extern "C" fn vim_iter_line_end(iter: *mut gtk::GtkTextIter) {
-    with_iter(iter, line_end)
-}
-
-pub unsafe extern "C" fn vim_iter_first_nonblank(iter: *mut gtk::GtkTextIter) {
-    with_iter(iter, first_nonblank)
-}
-
-pub unsafe extern "C" fn vim_iter_clamp_normal(iter: *mut gtk::GtkTextIter) {
-    with_iter(iter, clamp_normal)
-}
-
-pub unsafe extern "C" fn vim_iter_at_line_end(iter: *const gtk::GtkTextIter) -> Gboolean {
-    gtk::gtk_text_iter_ends_line(iter)
-}
-
-/// # Safety
-/// `buf` is a GtkTextBuffer.
-pub unsafe extern "C" fn vim_line_is_empty(buf: *mut gtk::GtkTextBuffer, line: c_int) -> Gboolean {
-    line_is_empty(buf, line) as Gboolean
-}
-
-/// # Safety
-/// `buf` is a GtkTextBuffer.
-pub unsafe extern "C" fn vim_line_is_blank(buf: *mut gtk::GtkTextBuffer, line: c_int) -> Gboolean {
-    line_is_blank(buf, line) as Gboolean
-}
-
-/// # Safety
-/// `buf` is a GtkTextBuffer.
-pub unsafe extern "C" fn vim_line_indent(buf: *mut gtk::GtkTextBuffer, line: c_int, tabstop: c_int) -> c_int {
-    line_indent(buf, line, tabstop)
 }
 
 // ---------------------------------------------------------------------------
@@ -392,22 +328,6 @@ pub fn word_end_backward(iter: &mut It, mut count: c_int, big: bool) -> bool {
     moved
 }
 
-pub unsafe extern "C" fn vim_motion_word_forward(iter: *mut gtk::GtkTextIter, count: c_int, big: Gboolean, for_operator: Gboolean) -> Gboolean {
-    with_iter(iter, |it| word_forward(it, count, big != 0, for_operator != 0)) as Gboolean
-}
-
-pub unsafe extern "C" fn vim_motion_word_end(iter: *mut gtk::GtkTextIter, count: c_int, big: Gboolean) -> Gboolean {
-    with_iter(iter, |it| word_end(it, count, big != 0)) as Gboolean
-}
-
-pub unsafe extern "C" fn vim_motion_word_backward(iter: *mut gtk::GtkTextIter, count: c_int, big: Gboolean) -> Gboolean {
-    with_iter(iter, |it| word_backward(it, count, big != 0)) as Gboolean
-}
-
-pub unsafe extern "C" fn vim_motion_word_end_backward(iter: *mut gtk::GtkTextIter, count: c_int, big: Gboolean) -> Gboolean {
-    with_iter(iter, |it| word_end_backward(it, count, big != 0)) as Gboolean
-}
-
 // ---------------------------------------------------------------------------
 // Characters, brackets, paragraphs, sentences
 // ---------------------------------------------------------------------------
@@ -460,17 +380,6 @@ pub fn find_char(iter: &mut It, c: u32, mut count: c_int, forward: bool, till: b
     }
     *iter = p;
     true
-}
-
-pub unsafe extern "C" fn vim_motion_find_char(
-    iter: *mut gtk::GtkTextIter,
-    c: u32,
-    count: c_int,
-    forward: Gboolean,
-    till: Gboolean,
-    skip_adjacent: Gboolean,
-) -> Gboolean {
-    with_iter(iter, |it| find_char(it, c, count, forward != 0, till != 0, skip_adjacent != 0)) as Gboolean
 }
 
 /// The partner of a bracket and whether it opens
@@ -528,10 +437,6 @@ pub fn match_pair(iter: &mut It) -> bool {
     true
 }
 
-pub unsafe extern "C" fn vim_motion_match_pair(iter: *mut gtk::GtkTextIter) -> Gboolean {
-    with_iter(iter, match_pair) as Gboolean
-}
-
 /// [( [{ ]) ]} : the count-th unmatched open / close bracket
 pub fn unmatched(iter: &mut It, bracket: u32, mut count: c_int) -> bool {
     let Some((partner, is_open)) = bracket_partner(bracket) else { return false };
@@ -553,65 +458,55 @@ pub fn unmatched(iter: &mut It, bracket: u32, mut count: c_int) -> bool {
     true
 }
 
-pub unsafe extern "C" fn vim_motion_unmatched(iter: *mut gtk::GtkTextIter, bracket: u32, count: c_int) -> Gboolean {
-    with_iter(iter, |it| unmatched(it, bracket, count)) as Gboolean
-}
-
 /// { } : previous / next empty line
 pub fn paragraph(iter: &mut It, mut count: c_int, forward: bool) -> bool {
-    let buf = iter.buffer();
-    // SAFETY: the iterator's buffer
-    unsafe {
-        let last = gtk::gtk_text_buffer_get_line_count(buf) - 1;
-        let mut line = iter.line();
-        if count < 1 {
-            count = 1;
-        }
-        let mut to_edge = false;
-        for _ in 0..count {
-            if forward {
-                while line < last && line_is_empty(buf, line) {
-                    line += 1;
-                }
-                while line < last && !line_is_empty(buf, line) {
-                    line += 1;
-                }
-                if line >= last && !line_is_empty(buf, last) {
-                    to_edge = true;
-                    break;
-                }
-            } else {
-                while line > 0 && line_is_empty(buf, line) {
-                    line -= 1;
-                }
-                while line > 0 && !line_is_empty(buf, line) {
-                    line -= 1;
-                }
-                if line == 0 {
-                    to_edge = true;
-                    break;
-                }
+    let buf = iter.0.buffer();
+    let empty = |line: c_int| buf.iter_at_line(line).is_some_and(|it| it.ends_line());
+    let last = buf.line_count() - 1;
+    let mut line = iter.line();
+    if count < 1 {
+        count = 1;
+    }
+    let mut to_edge = false;
+    for _ in 0..count {
+        if forward {
+            while line < last && empty(line) {
+                line += 1;
             }
-        }
-        let p = if to_edge {
-            if forward {
-                end_of(buf)
-            } else {
-                start_of(buf)
+            while line < last && !empty(line) {
+                line += 1;
+            }
+            if line >= last && !empty(last) {
+                to_edge = true;
+                break;
             }
         } else {
-            at_line(buf, line)
-        };
-        if p.same(iter) {
-            return false;
+            while line > 0 && empty(line) {
+                line -= 1;
+            }
+            while line > 0 && !empty(line) {
+                line -= 1;
+            }
+            if line == 0 {
+                to_edge = true;
+                break;
+            }
         }
-        *iter = p;
     }
+    let p = It(if to_edge {
+        if forward {
+            buf.end_iter()
+        } else {
+            buf.start_iter()
+        }
+    } else {
+        buf.iter_at_line(line).unwrap_or_else(|| buf.end_iter())
+    });
+    if p.same(iter) {
+        return false;
+    }
+    *iter = p;
     true
-}
-
-pub unsafe extern "C" fn vim_motion_paragraph(iter: *mut gtk::GtkTextIter, count: c_int, forward: Gboolean) -> Gboolean {
-    with_iter(iter, |it| paragraph(it, count, forward != 0)) as Gboolean
 }
 
 fn is_sentence_end_char(c: u32) -> bool {
@@ -710,9 +605,5 @@ pub fn sentence(iter: &mut It, mut count: c_int, forward: bool) -> bool {
         *iter = p;
     }
     moved
-}
-
-pub unsafe extern "C" fn vim_motion_sentence(iter: *mut gtk::GtkTextIter, count: c_int, forward: Gboolean) -> Gboolean {
-    with_iter(iter, |it| sentence(it, count, forward != 0)) as Gboolean
 }
 
