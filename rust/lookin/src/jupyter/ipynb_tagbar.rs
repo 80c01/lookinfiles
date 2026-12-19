@@ -157,7 +157,7 @@ unsafe fn refresh_now(tb: Tb) {
         return;
     }
     (*tb).stale = false;
-    let entries = ipynb_outline_headings((*(*tb).tab).doc.cast());
+    let entries = ipynb_outline_headings((*(*tb).tab).doc.cast::<crate::jupyter::ipynb_doc::IpynbDoc>().as_ref());
     // Outputs coming in change the notebook, not its headings
     if (*tb).entries.as_ref().is_some_and(|old| ipynb_outline_same(&entries, old) != 0) {
         return;

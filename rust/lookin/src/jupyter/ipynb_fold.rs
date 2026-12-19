@@ -133,7 +133,7 @@ unsafe fn section_state(t: *mut IpynbTab) -> (Vec<c_uint>, Vec<Gboolean>) {
     let mut collapsed = vec![0 as Gboolean; size];
     let mut hidden = vec![0 as Gboolean; size];
     for i in 0..n {
-        levels[i as usize] = ipynb_outline_cell_level((*t).doc, i);
+        levels[i as usize] = ipynb_outline_cell_level((*t).doc.cast::<crate::jupyter::ipynb_doc::IpynbDoc>().as_ref(), i);
         collapsed[i as usize] = ipynb_doc_cell_flag(doc(t), i, IPYNB_FLAG_HEADING_COLLAPSED);
     }
     let n = n as usize;
@@ -189,7 +189,7 @@ unsafe fn set_collapsed(t: *mut IpynbTab, index: c_uint, on: bool) {
 /// # Safety
 /// `t` is a notebook tab.
 pub unsafe extern "C" fn ipynb_fold_toggle_section(t: *mut IpynbTab, index: c_uint) {
-    if ipynb_outline_cell_level((*t).doc, index) == 0 {
+    if ipynb_outline_cell_level((*t).doc.cast::<crate::jupyter::ipynb_doc::IpynbDoc>().as_ref(), index) == 0 {
         return;
     }
     set_collapsed(t, index, ipynb_doc_cell_flag(doc(t), index, IPYNB_FLAG_HEADING_COLLAPSED) == 0);
@@ -209,7 +209,7 @@ pub unsafe extern "C" fn ipynb_fold_cycle_all(t: *mut IpynbTab) {
     let mut all = true;
     let mut any = false;
     for i in 0..n {
-        if ipynb_outline_cell_level((*t).doc, i) == 0 {
+        if ipynb_outline_cell_level((*t).doc.cast::<crate::jupyter::ipynb_doc::IpynbDoc>().as_ref(), i) == 0 {
             continue;
         }
         any = true;
@@ -221,7 +221,7 @@ pub unsafe extern "C" fn ipynb_fold_cycle_all(t: *mut IpynbTab) {
         return;
     }
     for i in 0..n {
-        if ipynb_outline_cell_level((*t).doc, i) > 0 {
+        if ipynb_outline_cell_level((*t).doc.cast::<crate::jupyter::ipynb_doc::IpynbDoc>().as_ref(), i) > 0 {
             set_collapsed(t, i, !all);
         }
     }

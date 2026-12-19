@@ -1,31 +1,27 @@
 //! The outline of a Jupyter notebook for the tagbar of its tab
 //! (jupyter/ipynb_outline.rs)
 
-use crate::glib::{self, cstr, Gboolean};
-use std::ffi::{c_int, c_uint, c_void};
+#![forbid(unsafe_code)]
+
 use crate::code::code_outline_tree::{code_outline_markdown, CodeOutlineEntry};
-use crate::jupyter::ipynb_doc::{ipynb_doc_cell_source, ipynb_doc_cell_type, ipynb_doc_n_cells};
+use crate::glib::Gboolean;
+use crate::jupyter::ipynb_doc::IpynbDoc;
+use std::ffi::{c_int, c_uint};
 
 const CELL_MARKDOWN: c_int = 1;
 
 /// The headings of the Markdown cell at index
-unsafe fn cell_headings(doc: *const c_void, index: c_uint) -> Vec<CodeOutlineEntry> {
-    let source = ipynb_doc_cell_source(doc.cast(), index);
-    let headings = code_outline_markdown(cstr(source).unwrap_or_default());
-    glib::g_free(source.cast());
-    headings
+fn cell_headings(doc: &IpynbDoc, index: c_uint) -> Vec<CodeOutlineEntry> {
+    code_outline_markdown(crate::glib::until_nul(&doc.source(index)))
 }
 
 /// The headings of the Markdown cells: line is the cell, column the line in
 /// the cell
-///
-/// # Safety
-/// `doc` is NULL or an IpynbDoc.
-pub unsafe fn ipynb_outline_headings(doc: *const c_void) -> Vec<CodeOutlineEntry> {
+pub fn ipynb_outline_headings(doc: Option<&IpynbDoc>) -> Vec<CodeOutlineEntry> {
     let mut out = Vec::new();
-    let n = if doc.is_null() { 0 } else { ipynb_doc_n_cells(doc.cast()) };
-    for i in 0..n {
-        if ipynb_doc_cell_type(doc.cast(), i) != CELL_MARKDOWN {
+    let Some(doc) = doc else { return out };
+    for i in 0..doc.n_cells() as c_uint {
+        if doc.cell_type(i) != CELL_MARKDOWN {
             continue;
         }
         for mut e in cell_headings(doc, i) {
@@ -44,12 +40,10 @@ pub fn ipynb_outline_same(a: &[CodeOutlineEntry], b: &[CodeOutlineEntry]) -> Gbo
         as Gboolean
 }
 
-/// # Safety
-/// `doc` is NULL or an IpynbDoc.
-pub unsafe extern "C" fn ipynb_outline_cell_level(doc: *const c_void, index: c_uint) -> c_uint {
-    if doc.is_null() || ipynb_doc_cell_type(doc.cast(), index) != CELL_MARKDOWN {
-        return 0;
-    }
+/// The level of the first heading of the cell at index (0: none, or not
+/// a Markdown cell)
+pub fn ipynb_outline_cell_level(doc: Option<&IpynbDoc>, index: c_uint) -> c_uint {
+    let Some(doc) = doc.filter(|d| d.cell_type(index) == CELL_MARKDOWN) else { return 0 };
     let level = cell_headings(doc, index).iter().map(|e| e.level).filter(|&l| l > 0).min().unwrap_or(0);
     level as c_uint
 }

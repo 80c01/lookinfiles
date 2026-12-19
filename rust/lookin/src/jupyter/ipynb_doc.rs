@@ -276,7 +276,8 @@ impl IpynbDoc {
         self.root.get_mut(b"cells").expect("a notebook has cells")
     }
 
-    fn n_cells(&self) -> usize {
+    /// Cells of the notebook
+    pub fn n_cells(&self) -> usize {
         self.cells().map_or(0, |c| c.children.len())
     }
 
@@ -288,7 +289,8 @@ impl IpynbDoc {
         self.root.get_mut(b"cells").and_then(|c| c.children.get_mut(index as usize))
     }
 
-    fn cell_type(&self, index: c_uint) -> c_int {
+    /// IPYNB_CELL_CODE, _MARKDOWN or _RAW of the cell at index
+    pub fn cell_type(&self, index: c_uint) -> c_int {
         match self.cell(index).and_then(|c| c.get_string(b"cell_type")) {
             Some(b"code") => CELL_CODE,
             Some(b"markdown") => CELL_MARKDOWN,
@@ -296,7 +298,8 @@ impl IpynbDoc {
         }
     }
 
-    fn source(&self, index: c_uint) -> Vec<u8> {
+    /// The source of the cell at index
+    pub fn source(&self, index: c_uint) -> Vec<u8> {
         text_of(get(self.cell(index), b"source")).unwrap_or_default()
     }
 }

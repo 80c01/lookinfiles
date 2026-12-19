@@ -5,7 +5,7 @@ use lookin::code::code_outline_tree::{code_outline_entry_at_line, CodeOutlineEnt
 use lookin::jupyter::ipynb_doc::*;
 use lookin::jupyter::ipynb_outline::*;
 use std::ffi::{c_int, c_uint};
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "ipynb_outline",
@@ -48,12 +48,12 @@ impl Nb {
         unsafe { ipynb_doc_insert_cell(self.0, i, t) }
     }
     fn headings(&self) -> Headings {
-        // SAFETY: a live notebook; the array handed over
-        Headings(unsafe { ipynb_outline_headings(self.0.cast()) })
+        // SAFETY: a live notebook
+        Headings(ipynb_outline_headings(unsafe { self.0.as_ref() }))
     }
     fn level(&self, i: c_uint) -> c_uint {
         // SAFETY: a live notebook
-        unsafe { ipynb_outline_cell_level(self.0.cast(), i) }
+        ipynb_outline_cell_level(unsafe { self.0.as_ref() }, i)
     }
     fn flag(&self, i: c_uint, flag: c_int) -> bool {
         // SAFETY: a live notebook
@@ -161,8 +161,7 @@ fn same() {
 }
 
 fn empty() {
-    // SAFETY: NULL notebook; the array handed over
-    let h = Headings(unsafe { ipynb_outline_headings(null()) });
+    let h = Headings(ipynb_outline_headings(None));
     assert_eq!(h.len(), 0);
 }
 

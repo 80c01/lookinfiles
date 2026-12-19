@@ -217,7 +217,7 @@ unsafe extern "C" fn on_rendered_key(ctrl: *mut gtk::GtkEventControllerKey, keyv
         return 1;
     }
     if keyval == key(gdk::GDK_KEY_Tab) && mods == 0 {
-        if ipynb_outline_cell_level(doc(t).cast(), index) == 0 {
+        if ipynb_outline_cell_level(doc(t).as_ref(), index) == 0 {
             return 0;
         }
         ipynb_fold_toggle_section(t, index);
