@@ -335,6 +335,9 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     gffi::g_setenv(c"GST_PLAY_USE_PLAYBIN3".as_ptr(), c"0".as_ptr(), FALSE);
 
     gtk::gtk_init();
+    // gtk4-rs checks its own flag before making a widget: tell it now, once
+    // for the whole program
+    crate::gtk_glue::adopt();
     profile::mark("gtk_init");
     ui_probe_install(); // LOOKIN_UI_PROBE: UI tests only
     #[cfg(have_gsv)]
