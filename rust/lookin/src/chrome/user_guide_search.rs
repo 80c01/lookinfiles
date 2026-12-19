@@ -1,8 +1,10 @@
 //! Search the user guide (chrome/user_guide_search.rs)
 
+#![forbid(unsafe_code)]
+
 use crate::chrome::user_guide;
 use crate::gettext::{ntr, tr};
-use crate::glib::{self, Gboolean};
+use crate::glib;
 use std::ffi::c_int;
 
 /// At most this many results are listed
@@ -28,12 +30,6 @@ pub struct UserGuideHit {
     pub score: c_int,
 }
 
-extern "C" {
-    fn g_unichar_fully_decompose(c: u32, compat: Gboolean, result: *mut u32, result_len: usize) -> usize;
-    fn g_unichar_tolower(c: u32) -> u32;
-    fn g_unichar_isspace(c: u32) -> Gboolean;
-    fn g_unichar_isalnum(c: u32) -> Gboolean;
-}
 
 // ---- The pages (user_guide.rs) ----
 
@@ -110,12 +106,9 @@ fn fold_char(c: u32) -> u32 {
         0x201C | 0x201D => b'"' as u32,
         0x00A0 | 0x2009 | 0x202F => b' ' as u32,
         _ => {
-            let mut d = [0u32; 18];
-            // SAFETY: d holds 18 characters, G_UNICHAR_MAX_DECOMPOSITION_LENGTH
-            unsafe {
-                let n = g_unichar_fully_decompose(c, 0, d.as_mut_ptr(), d.len());
-                g_unichar_tolower(if n > 0 { d[0] } else { c })
-            }
+            let first = char::from_u32(c)
+                .and_then(|ch| gtk4::glib::Unichar::fully_decompose(ch, gtk4::glib::DecompositionKind::Canonical).first().copied());
+            glib::unichar_tolower(first.map_or(c, u32::from))
         }
     }
 }
@@ -125,15 +118,7 @@ fn fold_text(text: &[u8]) -> Vec<u32> {
     starts[..starts.len() - 1].iter().map(|&p| fold_char(get_char(text, p))).collect()
 }
 
-fn is_space(c: u32) -> bool {
-    // SAFETY: a character
-    unsafe { g_unichar_isspace(c) != 0 }
-}
-
-fn is_alnum(c: u32) -> bool {
-    // SAFETY: a character
-    unsafe { g_unichar_isalnum(c) != 0 }
-}
+use crate::glib::{unichar_isalnum as is_alnum, unichar_isspace as is_space};
 
 /// The words of query, folded
 fn query_words(query: Option<&[u8]>) -> Vec<Vec<u32>> {

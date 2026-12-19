@@ -1,6 +1,8 @@
 //! The user guide built into the binary (chrome/user_guide.rs)
 
-use crate::glib::{self, Gboolean};
+#![forbid(unsafe_code)]
+
+use crate::glib;
 use gtk4::gio;
 use std::ffi::{c_int, CStr};
 
@@ -21,11 +23,6 @@ const LINK_NONE: c_int = USER_GUIDE_LINK_NONE;
 const LINK_PAGE: c_int = USER_GUIDE_LINK_PAGE;
 const LINK_WEB: c_int = USER_GUIDE_LINK_WEB;
 const LINK_APP: c_int = USER_GUIDE_LINK_APP;
-
-extern "C" {
-    fn g_unichar_isalnum(c: u32) -> Gboolean;
-    fn g_unichar_tolower(c: u32) -> u32;
-}
 
 /// A resource path as a string: up to a NUL, None if not UTF-8 (no
 /// resource has such a name)
@@ -200,17 +197,7 @@ pub fn resolve_link(from: Option<&[u8]>, href: &[u8]) -> (c_int, Option<Vec<u8>>
     }
 }
 
-/// g_unichar_isalnum()
-fn is_alnum(c: u32) -> bool {
-    // SAFETY: GLib's Unicode tables, any value
-    unsafe { g_unichar_isalnum(c) != 0 }
-}
-
-/// g_unichar_tolower()
-fn to_lower(c: u32) -> u32 {
-    // SAFETY: GLib's Unicode tables, any value
-    unsafe { g_unichar_tolower(c) }
-}
+use crate::glib::{unichar_isalnum as is_alnum, unichar_tolower as to_lower};
 
 /// Anchor of a heading as GitHub makes it
 pub fn anchor(heading: &[u8]) -> Vec<u8> {
