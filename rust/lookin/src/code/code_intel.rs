@@ -66,8 +66,8 @@ pub type CodeIntelSignatureFunc = Box<dyn FnOnce(*mut AppData, *mut EditorTab, O
 /// Called with the symbols (None: no answer); dropped unanswered when the
 /// tab closes or the server goes
 pub type CodeIntelSymbolsFunc = Box<dyn FnOnce(*mut AppData, *mut EditorTab, Option<&[LspSymbol]>)>;
-pub type CodeIntelCompletionFunc =
-    Option<unsafe fn(app: *mut AppData, tab: *mut EditorTab, list: Option<&LspCompletionList>, data: *mut c_void)>;
+/// Called with the completions (None: no answer); dropped unanswered
+pub type CodeIntelCompletionFunc = Box<dyn FnOnce(*mut AppData, *mut EditorTab, Option<&LspCompletionList>)>;
 /// Called with whether the symbol can be renamed, its placeholder and its
 /// range (byte columns; -1 when unknown); dropped unanswered when the tab
 /// closes or the request fails
@@ -573,9 +573,7 @@ unsafe extern "C" fn on_answer(client: *mut LspClient, msg: *const LspMessage, d
                 it.edit_end_col = to_byte(app, path, it.edit_end_line, it.edit_end_col, utf8);
             }
             gffi::g_free(path.cast());
-            if let Some(f) = f {
-                f(app, r.tab, cl.as_ref(), r.data);
-            }
+            f(app, r.tab, cl.as_ref());
         }
         Func::PrepareRename(f) => {
             let p = answered.then(|| lsp_parse_prepare_rename(result)).unwrap_or_default();
@@ -785,17 +783,16 @@ pub unsafe fn code_intel_workspace_symbols(app: *mut AppData, tab: *mut EditorTa
 /// # Safety
 /// As code_intel_definition(); `trigger_char` NULL or a C string.
 pub unsafe fn code_intel_completion(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int,
-                                               trigger_char: *const c_char, func: CodeIntelCompletionFunc, data: *mut c_void)
-                                               -> i64 {
+                                               trigger_char: Option<&CStr>, func: CodeIntelCompletionFunc) -> i64 {
     let s = server_with(app, tab, CODE_INTEL_RUNNING, Capability::Completion);
     if s.is_null() {
         return 0;
     }
     let path = canonical((*tab).path);
     let column = server_column(app, s, path, line, index);
-    let params = strdup(&lsp_params_completion(cstr(path).unwrap_or_default(), line, column, cstr(trigger_char)));
+    let params = strdup(&lsp_params_completion(cstr(path).unwrap_or_default(), line, column, trigger_char.map(CStr::to_bytes)));
     gffi::g_free(path.cast());
-    send_to(app, tab, s, c"textDocument/completion", params, Func::Completion(func), data, None)
+    send_to(app, tab, s, c"textDocument/completion", params, Func::Completion(func), null_mut(), None)
 }
 
 /// # Safety

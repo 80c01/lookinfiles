@@ -28,7 +28,7 @@ use lookin::code::code_intel::{
     code_intel_signature_triggers, code_intel_utf8_positions, CodeIntelActionsFunc, CODE_INTEL_READY, CODE_INTEL_RUNNING, CODE_INTEL_START,
 };
 use lookin::code::lsp_actions::LspCodeAction;
-use lookin::code::lsp_protocol::{LspCompletionList, LspLocation};
+use lookin::code::lsp_protocol::LspLocation;
 use lookin::core::app_types::{AppData, EditorTab};
 use lookin::editor::editor_defs::EDITOR_MODE_ORGMODE;
 use lookin::formats::json_view::JsonValue;
@@ -156,10 +156,6 @@ unsafe fn on_locations(_app: *mut AppData, _tab: *mut EditorTab, locs: Option<&[
         calls_push(&format!(" {}:{}:{}", &path[path.rfind('/').unwrap() + 1..], l.line, l.column));
     }
     calls_push("]");
-}
-
-unsafe fn on_completion(_app: *mut AppData, _tab: *mut EditorTab, _list: Option<&LspCompletionList>, data: *mut c_void) {
-    calls_push(&format!("[completion {}]", data as usize as i32));
 }
 
 unsafe extern "C" fn on_result(_app: *mut AppData, _tab: *mut EditorTab, result: *const JsonValue, utf8: c_int,
@@ -374,7 +370,7 @@ fn server() {
 
     // A completion cancelled
     // SAFETY: the world's app and tab
-    let id = unsafe { code_intel_completion(w.app, w.tab, 0, 0, null(), Some(on_completion), data(4)) };
+    let id = unsafe { code_intel_completion(w.app, w.tab, 0, 0, None, Box::new(|_, _, _| calls_push("[completion 4]"))) };
     assert!(id > 0);
     fake_lsp::wait("textDocument/completion", 0);
     // SAFETY: the world's app and tab

@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	14203	22878	4342	0	0	214
+# total	14175	22752	4319	0	0	213
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_bind.rs	15	22	5	0	0	0
@@ -42,13 +42,13 @@ rust/lookin/src/chrome/user_guide_search.rs	3	1	0	0	0	0
 rust/lookin/src/chrome/welcome_tab.rs	30	75	13	0	0	1
 rust/lookin/src/clock/clock_pill.rs	71	128	36	0	0	7
 rust/lookin/src/code/code_actions.rs	9	6	2	0	0	0
-rust/lookin/src/code/code_complete.rs	48	132	29	0	0	1
+rust/lookin/src/code/code_complete.rs	22	12	6	0	0	0
 rust/lookin/src/code/code_diag.rs	17	37	7	0	0	0
 rust/lookin/src/code/code_edits.rs	2	3	0	0	0	0
 rust/lookin/src/code/code_goto.rs	4	5	1	0	0	0
 rust/lookin/src/code/code_help.rs	27	15	6	0	0	0
 rust/lookin/src/code/code_highlight.rs	17	9	2	0	0	0
-rust/lookin/src/code/code_intel.rs	77	268	33	0	0	1
+rust/lookin/src/code/code_intel.rs	76	265	33	0	0	1
 rust/lookin/src/code/code_nav.rs	28	51	10	0	0	0
 rust/lookin/src/code/code_outline.rs	9	9	1	0	0	0
 rust/lookin/src/code/code_problems.rs	29	36	11	0	0	0
@@ -381,7 +381,7 @@ rust/lookin/tests/unit/code/code_edits.rs	7	5	0	0	0	0
 rust/lookin/tests/unit/code/code_goto.rs	12	15	2	0	0	0
 rust/lookin/tests/unit/code/code_help.rs	14	8	1	0	0	0
 rust/lookin/tests/unit/code/code_highlight.rs	6	5	0	0	0	0
-rust/lookin/tests/unit/code/code_intel.rs	37	29	3	0	0	0
+rust/lookin/tests/unit/code/code_intel.rs	36	26	3	0	0	0
 rust/lookin/tests/unit/code/code_nav.rs	22	15	2	0	0	0
 rust/lookin/tests/unit/code/code_outline.rs	8	5	0	0	0	0
 rust/lookin/tests/unit/code/code_problems.rs	8	12	1	0	0	0
