@@ -36,13 +36,13 @@ pub const IPYNB_TAB_MAX_CHARS: c_uint = 24;
 pub struct IpynbTab {
     pub app: Cell<*mut AppData>,
     pub root: Cell<*mut GtkWidget>,
-    pub tab_label: Cell<*mut GtkWidget>,
-    pub label_text: Cell<*mut GtkWidget>,
-    pub cells_box: Cell<*mut GtkWidget>,
-    pub scroll: Cell<*mut GtkWidget>,
-    pub info: Cell<*mut GtkWidget>,
-    pub status: Cell<*mut GtkWidget>,
-    pub undo_button: Cell<*mut GtkWidget>,
+    pub tab_label: W<gtk4::Box>,
+    pub label_text: W<gtk4::Label>,
+    pub cells_box: W<gtk4::Box>,
+    pub scroll: W<gtk4::ScrolledWindow>,
+    pub info: W<gtk4::Label>,
+    pub status: W<gtk4::Label>,
+    pub undo_button: W<gtk4::Button>,
     pub views: Cell<*mut GPtrArray>,
     pub running: Cell<*mut gl::GHashTable>,
     pub editing: Cell<*mut gl::GHashTable>,
@@ -73,16 +73,16 @@ pub struct IpynbTab {
     pub kernel_env: Cell<*mut c_char>,
     pub kernel_error: Cell<*mut c_char>,
     pub kernel_details: Cell<*mut c_char>,
-    pub kernel_button: Cell<*mut GtkWidget>,
-    pub kernel_state: Cell<*mut GtkWidget>,
-    pub kernel_menu: Cell<*mut GtkWidget>,
+    pub kernel_button: W<gtk4::MenuButton>,
+    pub kernel_state: W<gtk4::Label>,
+    pub kernel_menu: W<gtk4::Box>,
     pub list_cancel: Cell<*mut c_void>,
-    pub interrupt_button: Cell<*mut GtkWidget>,
-    pub restart_button: Cell<*mut GtkWidget>,
-    pub input_row: Cell<*mut GtkWidget>,
-    pub input_prompt: Cell<*mut GtkWidget>,
-    pub input_entry: Cell<*mut GtkWidget>,
-    pub input_password: Cell<*mut GtkWidget>,
+    pub interrupt_button: W<gtk4::Button>,
+    pub restart_button: W<gtk4::Button>,
+    pub input_row: W<gtk4::Box>,
+    pub input_prompt: W<gtk4::Label>,
+    pub input_entry: W<gtk4::Entry>,
+    pub input_password: W<gtk4::PasswordEntry>,
     pub clear_wait: Cell<c_uint>,
     pub stale: Cell<*mut gl::GHashTable>,
     pub refresh_source: Cell<c_uint>,
@@ -100,13 +100,13 @@ impl IpynbTab {
         IpynbTab {
             app: Cell::new(null_mut()),
             root: Cell::new(null_mut()),
-            tab_label: Cell::new(null_mut()),
-            label_text: Cell::new(null_mut()),
-            cells_box: Cell::new(null_mut()),
-            scroll: Cell::new(null_mut()),
-            info: Cell::new(null_mut()),
-            status: Cell::new(null_mut()),
-            undo_button: Cell::new(null_mut()),
+            tab_label: W::default(),
+            label_text: W::default(),
+            cells_box: W::default(),
+            scroll: W::default(),
+            info: W::default(),
+            status: W::default(),
+            undo_button: W::default(),
             views: Cell::new(null_mut()),
             running: Cell::new(null_mut()),
             editing: Cell::new(null_mut()),
@@ -137,16 +137,16 @@ impl IpynbTab {
             kernel_env: Cell::new(null_mut()),
             kernel_error: Cell::new(null_mut()),
             kernel_details: Cell::new(null_mut()),
-            kernel_button: Cell::new(null_mut()),
-            kernel_state: Cell::new(null_mut()),
-            kernel_menu: Cell::new(null_mut()),
+            kernel_button: W::default(),
+            kernel_state: W::default(),
+            kernel_menu: W::default(),
             list_cancel: Cell::new(null_mut()),
-            interrupt_button: Cell::new(null_mut()),
-            restart_button: Cell::new(null_mut()),
-            input_row: Cell::new(null_mut()),
-            input_prompt: Cell::new(null_mut()),
-            input_entry: Cell::new(null_mut()),
-            input_password: Cell::new(null_mut()),
+            interrupt_button: W::default(),
+            restart_button: W::default(),
+            input_row: W::default(),
+            input_prompt: W::default(),
+            input_entry: W::default(),
+            input_password: W::default(),
             clear_wait: Cell::new(0),
             stale: Cell::new(null_mut()),
             refresh_source: Cell::new(0),
@@ -156,6 +156,47 @@ impl IpynbTab {
             tagbar: Cell::new(null_mut()),
             chord_k: Cell::new(0),
         }
+    }
+}
+
+/// A widget of the tab, set when the tab is built and held until the tab
+/// goes (or another one takes its place)
+pub struct W<T>(std::cell::RefCell<Option<T>>);
+
+impl<T> Default for W<T> {
+    fn default() -> Self {
+        W(std::cell::RefCell::new(None))
+    }
+}
+
+impl<T: IsA<gtk4::Widget>> W<T> {
+    /// The widget (the tab is built)
+    pub fn w(&self) -> T {
+        self.opt().expect("widget of the tab not built")
+    }
+
+    /// The widget, None before it is built
+    pub fn opt(&self) -> Option<T> {
+        self.0.borrow().clone()
+    }
+
+    pub fn put(&self, w: &T) {
+        self.0.replace(Some(w.clone()));
+    }
+
+    /// The widget for the callers still on raw widgets (NULL before it is
+    /// built), held by the tab
+    pub fn get(&self) -> *mut GtkWidget {
+        self.0.borrow().as_ref().map_or(null_mut(), |w| w.upcast_ref::<gtk4::Widget>().to_glib_none().0)
+    }
+
+    /// Set from a raw widget, floating or not (held from now on)
+    ///
+    /// # Safety
+    /// `w` is a widget of type T.
+    pub unsafe fn set(&self, w: *mut GtkWidget) {
+        let widget: gtk4::Widget = gtk4::glib::translate::from_glib_none(w);
+        self.put(&widget.downcast::<T>().expect("widget of the tab of another type"));
     }
 }
 

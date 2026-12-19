@@ -351,10 +351,6 @@ pub(crate) unsafe fn tab_free(t: *mut IpynbTab) {
         gl::g_source_remove((*t).rebuild_source.get());
     }
     stop_keeping_scroll(t);
-    if !(*t).tab_label.get().is_null() {
-        gobject::g_object_unref((*t).tab_label.get().cast());
-        (*t).tab_label.set(null_mut());
-    }
     ipynb_select_drop_deleted(t);
     gl::g_ptr_array_unref((*t).deleted.get().cast());
     ipynb_doc_free(doc(t));
@@ -396,7 +392,7 @@ unsafe fn tab_label_new(t: *mut IpynbTab) -> *mut Widget {
     gtk::gtk_gesture_single_set_button(rclick.cast(), gdk::GDK_BUTTON_SECONDARY as c_uint);
     connect(rclick.cast(), c"pressed", on_label_right_click as Pressed, t.cast());
     gtk::gtk_widget_add_controller(bx, rclick.cast());
-    gobject::g_object_ref_sink(bx.cast()).cast()
+    bx
 }
 
 /// A new tab editing doc (taken), in no notebook yet: the file at path, or

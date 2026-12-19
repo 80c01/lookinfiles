@@ -215,7 +215,7 @@ pub unsafe fn tab(json: Option<&str>) -> (*mut IpynbTab, *mut g::GtkWidget) {
         });
         assert!(!(*t).doc.get().is_null());
         ipynb_page_new_floating(tab); // owns the tab, sets t->root
-        (*t).tab_label.set(go::g_object_ref_sink(g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0).cast()).cast());
+        (*t).tab_label.set(g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0));
         (*t).label_text.set(g::gtk_label_new(c"Test.ipynb".as_ptr()));
         g::gtk_box_append((*t).tab_label.get().cast(), (*t).label_text.get());
         (*t).cells_box.set(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 6));
@@ -223,7 +223,7 @@ pub unsafe fn tab(json: Option<&str>) -> (*mut IpynbTab, *mut g::GtkWidget) {
         g::gtk_widget_set_vexpand((*t).scroll.get(), 1);
         g::gtk_scrolled_window_set_child((*t).scroll.get().cast(), (*t).cells_box.get());
         g::gtk_box_append((*t).root.get().cast(), (*t).scroll.get());
-        (*t).kernel_button.set(go::g_object_ref_sink(g::gtk_menu_button_new().cast()).cast());
+        (*t).kernel_button.set(g::gtk_menu_button_new());
         (*t).info.set(g::gtk_label_new(c"".as_ptr()));
         (*t).status.set(g::gtk_label_new(c"".as_ptr()));
         let handler: unsafe extern "C" fn(*mut go::GObject, *mut go::GParamSpec, *mut c_void) = on_status;
