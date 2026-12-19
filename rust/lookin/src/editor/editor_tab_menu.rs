@@ -19,8 +19,8 @@ use crate::editor::editor_watch::editor_watch_reload_interactive;
 use crate::gettext::{ctr_static_cstr, tr};
 use crate::git::git_state::git_state_covers;
 use crate::glib::{cstr, cstring, Gboolean, FALSE};
-use crate::gtk_glue::{borrow_c, take_c};
-use crate::theme::icons::icon_image_new;
+use crate::gtk_glue::borrow_c;
+use crate::theme::icons::icon_image;
 use crate::widgets::diff_gutter::diff_gutter_get_line_numbers;
 use crate::widgets::minimap::{minimap_view_enabled, minimap_view_set_enabled};
 use gtk4::ffi::{GtkNotebook, GtkWidget};
@@ -190,8 +190,7 @@ impl TabMenu {
     /// (transparent when off so the labels stay aligned)
     fn toggle_item(&self, label: &str, shortcut: Option<&str>, active: bool, action: c_int) {
         let (_, row) = self.item(label, shortcut, action);
-        // SAFETY: a C string; a new floating image
-        let check = unsafe { take_c(icon_image_new(c"object-select".as_ptr())) };
+        let check = icon_image(c"object-select");
         check.set_opacity(if active { 1.0 } else { 0.0 });
         row.prepend(&check);
         row.set_spacing(6);

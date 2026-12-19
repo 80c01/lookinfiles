@@ -25,7 +25,7 @@ use crate::preview::web_engine::{
     web_engine_go_forward, web_engine_is_loading, web_engine_load, web_engine_new, web_engine_progress,
     web_engine_reload, web_engine_stop, web_engine_title, web_engine_uri,
 };
-use crate::theme::icons::{icon_button_new, icon_button_set_content, icon_label_new};
+use crate::theme::icons::{icon_button, icon_button_content, icon_label};
 use crate::theme::theme::theme_add_css;
 use crate::widgets::focus_route::{focus_route_mark_focus, focus_route_return, focus_route_return_target, focus_route_step_tab};
 use gtk4::ffi as gtk;
@@ -234,9 +234,7 @@ fn update_buttons(bt: &BrowserTab) {
     bt.forward_btn.set_sensitive(forward);
     if loading != bt.loading.get() {
         bt.loading.set(loading);
-        let raw: *mut gtk::GtkButton = bt.reload_btn.to_glib_none().0;
-        // SAFETY: a button, a C string
-        unsafe { icon_button_set_content(raw.cast(), if loading { c"process-stop" } else { c"view-refresh" }.as_ptr(), null_mut()) };
+        icon_button_content(&bt.reload_btn, if loading { c"process-stop" } else { c"view-refresh" }, None);
         bt.reload_btn.set_tooltip_text(Some(&if loading { tr("Stop (Escape)") } else { tr("Reload (F5)") }.to_string_lossy()));
     }
     if !loading {
@@ -597,10 +595,9 @@ fn on_key(bt: &BrowserTab, keyval: gdk::Key, state: gdk::ModifierType) -> glib::
 
 /// A button of the bar
 fn bar_button(bar: &gtk4::Box, icon: &CStr, tooltip: &CStr) -> gtk4::Button {
-    // SAFETY: C strings; a new floating button, sunk by the reference taken
-    let btn: gtk4::Widget = unsafe { from_glib_none(icon_button_new(icon.as_ptr(), tooltip.as_ptr())) };
+    let btn = icon_button(icon, Some(tooltip));
     bar.append(&btn);
-    btn.downcast().expect("a button")
+    btn
 }
 
 /// A signal handler calling f on the tab, held weakly (the tab lives with
@@ -639,7 +636,7 @@ unsafe fn tab_new(app: *mut AppData, related: *mut GtkWidget) -> (Rc<BrowserTab>
     bar.append(&entry);
     page.append(&bar);
 
-    let label: gtk4::Widget = from_glib_none(icon_label_new(c"globe".as_ptr(), tr("New Tab").as_ptr()));
+    let label: gtk4::Widget = icon_label(c"globe", Some(&tr("New Tab"))).upcast();
     let title: gtk4::Label = label.last_child().and_then(|t| t.downcast().ok()).expect("the label's text");
     let bt = Rc::new(BrowserTab {
         app,

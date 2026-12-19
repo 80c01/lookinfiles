@@ -2,11 +2,12 @@
 //! a GtkCalendar popover next to a date entry; picking a day writes
 //! YYYY-MM-DD into the entry, and the button below clears it.
 
+#![forbid(unsafe_code)]
+
 use crate::gettext::tr;
 use crate::search::deep_query::deep_query_parse_date;
-use crate::theme::icons::{icon_button_set_content, icon_image_new};
+use crate::theme::icons::{icon_button_content, icon_image};
 use gtk4::glib;
-use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
 use gtk4::prelude::*;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -68,8 +69,7 @@ fn on_calendar_day(cal: &gtk4::Calendar, state: &Cal, entry: &gtk4::Editable, bu
 pub fn deep_search_calendar_button(entry: &impl IsA<gtk4::Editable>) -> gtk4::MenuButton {
     let entry = entry.upcast_ref::<gtk4::Editable>();
     let button = gtk4::MenuButton::new();
-    // SAFETY: a C string; a new widget, floating
-    let image: gtk4::Widget = unsafe { from_glib_none(icon_image_new(c"x-office-calendar".as_ptr())) };
+    let image = icon_image(c"x-office-calendar");
     button.set_child(Some(&image));
     button.set_has_frame(false);
     button.set_focus_on_click(false);
@@ -87,8 +87,7 @@ pub fn deep_search_calendar_button(entry: &impl IsA<gtk4::Editable>) -> gtk4::Me
     cal.connect_next_year(moved);
     let clear = gtk4::Button::new();
     let tip = tr("Clear the Date");
-    // SAFETY: a button; C strings
-    unsafe { icon_button_set_content(clear.upcast_ref::<gtk4::Widget>().to_glib_none().0, c"edit-clear".as_ptr(), tip.as_ptr()) };
+    icon_button_content(&clear, c"edit-clear", Some(&tip));
     clear.set_halign(gtk4::Align::End);
     // Clear: no date in the field
     clear.connect_clicked(glib::clone!(#[weak] entry, #[weak] button, move |_| {

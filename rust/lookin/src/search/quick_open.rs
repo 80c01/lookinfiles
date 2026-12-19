@@ -21,7 +21,7 @@ use crate::gettext::tr;
 use crate::glib::{cstr, cstring, printf_s, printf_u};
 use crate::search::fuzzy_match::{fuzzy_match_positions, fuzzy_match_score};
 use crate::search::remote_search::remote_search_all_files;
-use crate::theme::icons::{file_type_image_new, file_type_image_set};
+use crate::theme::icons::{file_type_image, file_type_image_update};
 use crate::theme::palette::{color_bytes, PAL_ACCENT_FG, PAL_FG_SUBTLE};
 use crate::widgets::dialog::{is_open, window_of, AppDialog};
 use crate::widgets::focus_route::focus_route_focus_page;
@@ -235,8 +235,7 @@ fn on_setup(item: &gtk4::ListItem) {
     let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
     bx.set_margin_start(6);
     bx.set_margin_end(6);
-    // SAFETY: a new widget, floating
-    let image: gtk4::Widget = unsafe { from_glib_none(file_type_image_new()) };
+    let image = file_type_image();
     bx.append(&image);
     let label = gtk4::Label::new(None);
     label.set_xalign(0.0);
@@ -261,8 +260,9 @@ fn on_bind(p: &Picker, item: &gtk4::ListItem) {
     let is_folder = p.folders.borrow().as_ref().is_some_and(|f| f.contains(rel));
     if let Some(image) = row.first_child() {
         let name = cs(&rel[base..]);
-        // SAFETY: the row's image; a C string
-        unsafe { file_type_image_set(image.to_glib_none().0, name.as_ptr(), is_folder as c_int) };
+        if let Some(image) = image.downcast_ref::<gtk4::Image>() {
+            file_type_image_update(image, &name, is_folder);
+        }
     }
     let mut markup = Vec::new();
     append_highlighted(&mut markup, rel, base, len, pos.as_deref());

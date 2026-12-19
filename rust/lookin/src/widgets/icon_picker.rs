@@ -4,7 +4,7 @@
 use crate::gtk_glue::{self, GtkWidget};
 use gtk4::prelude::*;
 use std::ffi::{c_char, c_void, CStr};
-use crate::theme::icons::glyph_image_new;
+use crate::theme::icons::glyph_image;
 
 const PER_ROW: i32 = 11;
 
@@ -43,7 +43,7 @@ pub unsafe extern "C" fn icon_picker_new(icons: *const *const c_char, selected: 
     while !(*icons.add(i)).is_null() {
         let icon = *icons.add(i);
         let b = gtk4::ToggleButton::new();
-        b.set_child(Some(&gtk_glue::take_c(glyph_image_new(icon))));
+        b.set_child(Some(&glyph_image(Some(CStr::from_ptr(icon).to_bytes()))));
         gtk_glue::set_data_ptr(&b, c"icon", icon as *mut c_void);
         match &group {
             Some(g) => b.set_group(Some(g)),

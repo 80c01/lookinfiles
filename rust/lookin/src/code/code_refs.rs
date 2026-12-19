@@ -24,7 +24,7 @@ use crate::gettext::{ntr, tr};
 use crate::glib as g;
 use crate::glib::Arg;
 use crate::search::project_search::SearchArea;
-use crate::theme::icons::{file_type_image_new, file_type_image_set, icon_button_new, icon_label_new};
+use crate::theme::icons::{file_type_image, file_type_image_update, icon_button, icon_label};
 use crate::theme::palette::{palette_color, PAL_EDITOR_MATCH, PAL_FG_SUBTLE, PAL_WARNING};
 use crate::theme::theme::theme_add_css;
 use crate::widgets::focus_route::{focus_route_attach_list, focus_route_return, focus_route_return_target};
@@ -234,8 +234,9 @@ fn row_markup(it: &Row, icon: &gtk4::Widget) -> Vec<u8> {
     if it.header {
         let base = g::basename(it.path.as_bytes()).to_vec();
         let icon_name = it.icon_name.clone().unwrap_or_else(|| g::cstring(&base));
-        // SAFETY: the row's image; a C string
-        unsafe { file_type_image_set(icon.to_glib_none().0, icon_name.as_ptr(), FALSE) };
+        if let Some(image) = icon.downcast_ref::<gtk4::Image>() {
+            file_type_image_update(image, &icon_name, false);
+        }
         let mut detail = it.shown.clone();
         detail.extend_from_slice(format!(" · {}", it.count).as_bytes());
         return [bold(it.title.as_deref().unwrap_or(&base)), b"  ".to_vec(), colored(PAL_FG_SUBTLE, &detail)].concat();
@@ -290,8 +291,7 @@ fn factory() -> gtk4::SignalListItemFactory {
     let factory = gtk4::SignalListItemFactory::new();
     factory.connect_setup(|_, item| {
         let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
-        // SAFETY: a new image
-        let icon: gtk4::Widget = unsafe { from_glib_none(file_type_image_new()) };
+        let icon = file_type_image();
         bx.append(&icon);
         let label = gtk4::Label::new(None);
         label.set_xalign(0.0);
@@ -473,7 +473,7 @@ unsafe fn ensure_page(app: *mut AppData, slot: Slot, title: &CStr) -> Option<Rc<
     header.set_hexpand(true);
     bar.append(&header);
     let tip = g::cstring(&g::printf(&tr("Close %s"), &[Arg::S(title.to_bytes())]));
-    let close: gtk4::Button = from_glib_none(icon_button_new(c"window-close".as_ptr(), tip.as_ptr()).cast::<gtk::GtkButton>());
+    let close = icon_button(c"window-close", Some(&tip));
     // SAFETY: the application outlives its pages
     close.connect_clicked(move |_| unsafe { close_slot(app, slot) });
     bar.append(&close);
@@ -482,7 +482,7 @@ unsafe fn ensure_page(app: *mut AppData, slot: Slot, title: &CStr) -> Option<Rc<
     let store = gio::ListStore::new::<glib::BoxedAnyObject>();
     let selection = gtk4::SingleSelection::new(Some(store.clone()));
     let list = gtk4::ListView::new(Some(selection.clone()), Some(factory()));
-    let label: gtk4::Widget = from_glib_none(icon_label_new(c"edit-find".as_ptr(), title.as_ptr()));
+    let label: gtk4::Widget = icon_label(c"edit-find", Some(title)).upcast();
     let rp = Rc::new(RefsPage { app,
                                 slot,
                                 page: page_ptr,

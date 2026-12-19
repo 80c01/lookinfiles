@@ -26,8 +26,8 @@ use crate::editor::editor_modes_private::{obj_ref, tab_keep_handler, EditorModeS
 use crate::editor::editor_tagbar::editor_tagbar_toggle;
 use crate::gettext::{ntr, tr};
 use crate::glib::{cstr, cstring, Gboolean, FALSE, TRUE};
-use crate::gtk_glue::{take_c, to_c};
-use crate::theme::icons::icon_button_new;
+use crate::gtk_glue::to_c;
+use crate::theme::icons::icon_button;
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4::ffi as gtk;
 use gtk4::ffi::GtkWidget;
@@ -577,8 +577,7 @@ fn button(label: &str, tooltip: &str, np: Np, on_click: fn(Np)) -> gtk4::Button 
 
 fn close_button(tooltip: &str, np: Np, on_click: fn(Np)) -> Widget {
     let tooltip = cstring(tooltip.as_bytes());
-    // SAFETY: C strings; a new floating button, taken here
-    let btn = unsafe { take_c(icon_button_new(c"window-close".as_ptr(), tooltip.as_ptr())) };
+    let btn: Widget = icon_button(c"window-close", Some(&tooltip)).upcast();
     if let Some(b) = btn.downcast_ref::<gtk4::Button>() {
         b.connect_clicked(move |_| on_click(np));
     }

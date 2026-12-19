@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	12402	18694	3245	0	0	156
+# total	12387	18692	3245	0	0	156
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -35,8 +35,8 @@ rust/lookin/src/code/code_highlight.rs	17	9	2	0	0	0
 rust/lookin/src/code/code_intel.rs	67	170	20	0	0	0
 rust/lookin/src/code/code_nav.rs	28	51	10	0	0	0
 rust/lookin/src/code/code_outline.rs	9	9	1	0	0	0
-rust/lookin/src/code/code_problems.rs	29	36	11	0	0	0
-rust/lookin/src/code/code_refs.rs	40	84	14	0	0	2
+rust/lookin/src/code/code_problems.rs	27	36	11	0	0	0
+rust/lookin/src/code/code_refs.rs	38	84	14	0	0	2
 rust/lookin/src/code/code_refs_find.rs	10	16	1	0	0	0
 rust/lookin/src/code/code_rename.rs	11	10	1	0	0	0
 rust/lookin/src/code/code_symbols.rs	5	8	1	0	0	0
@@ -84,7 +84,7 @@ rust/lookin/src/core/wsl_distros.rs	7	16	5	0	0	0
 rust/lookin/src/debug/debug_config_view.rs	11	17	4	0	0	0
 rust/lookin/src/debug/debug_session.rs	52	37	13	0	0	0
 rust/lookin/src/debug/debug_session_start.rs	19	4	1	0	0	0
-rust/lookin/src/debug/debug_tab.rs	37	44	17	0	0	0
+rust/lookin/src/debug/debug_tab.rs	36	44	17	0	0	0
 rust/lookin/src/diskuse/disk_usage_charts.rs	10	43	7	0	0	0
 rust/lookin/src/diskuse/disk_usage_list.rs	51	109	34	0	0	1
 rust/lookin/src/diskuse/disk_usage_map.rs	24	59	15	0	0	1
@@ -104,13 +104,13 @@ rust/lookin/src/editor/editor_modes.rs	53	70	31	0	0	0
 rust/lookin/src/editor/editor_modes_private.rs	8	67	4	0	0	1
 rust/lookin/src/editor/editor_mx.rs	2	2	0	0	0	0
 rust/lookin/src/editor/editor_notebooks.rs	63	110	30	0	0	0
-rust/lookin/src/editor/editor_notepad.rs	21	15	0	0	0	0
+rust/lookin/src/editor/editor_notepad.rs	20	15	0	0	0	0
 rust/lookin/src/editor/editor_org.rs	90	199	12	0	0	0
 rust/lookin/src/editor/editor_remote.rs	4	5	0	0	0	0
 rust/lookin/src/editor/editor_request.rs	1	1	1	0	0	0
 rust/lookin/src/editor/editor_session.rs	19	38	2	0	0	0
 rust/lookin/src/editor/editor_swap.rs	5	6	4	0	0	0
-rust/lookin/src/editor/editor_tab_menu.rs	19	28	0	0	0	0
+rust/lookin/src/editor/editor_tab_menu.rs	18	28	0	0	0	0
 rust/lookin/src/editor/editor_tagbar.rs	35	45	8	0	0	0
 rust/lookin/src/editor/editor_view.rs	29	58	12	0	0	0
 rust/lookin/src/editor/editor_vim.rs	74	122	13	0	0	0
@@ -199,9 +199,9 @@ rust/lookin/src/org/org_doc.rs	63	160	41	0	0	0
 rust/lookin/src/org/org_fold.rs	7	18	5	0	0	0
 rust/lookin/src/org/org_render.rs	7	20	2	0	0	0
 rust/lookin/src/org/orgmode.rs	17	41	10	0	0	0
-rust/lookin/src/preview/browser.rs	57	72	24	0	0	0
+rust/lookin/src/preview/browser.rs	55	71	24	0	0	0
 rust/lookin/src/preview/diff_tab.rs	26	43	12	0	0	0
-rust/lookin/src/preview/dir_preview.rs	19	23	2	0	0	0
+rust/lookin/src/preview/dir_preview.rs	18	22	2	0	0	0
 rust/lookin/src/preview/image_prefetch.rs	2	2	1	0	0	0
 rust/lookin/src/preview/pdf.rs	37	67	20	0	0	2
 rust/lookin/src/preview/pdf_worker.rs	17	90	3	0	0	0
@@ -229,14 +229,13 @@ rust/lookin/src/preview/web_keys.rs	0	0	1	0	0	0
 rust/lookin/src/search/deep_query.rs	3	7	0	0	0	0
 rust/lookin/src/search/deep_search.rs	1	2	0	0	0	0
 rust/lookin/src/search/deep_search_bookmark.rs	2	2	2	0	0	0
-rust/lookin/src/search/deep_search_date.rs	2	0	0	0	0	0
 rust/lookin/src/search/deep_search_list.rs	3	4	0	0	0	0
 rust/lookin/src/search/deep_search_preview.rs	11	5	0	0	0	0
 rust/lookin/src/search/deep_search_request.rs	1	10	1	0	0	0
-rust/lookin/src/search/deep_search_tab.rs	36	36	10	0	0	0
+rust/lookin/src/search/deep_search_tab.rs	35	36	10	0	0	0
 rust/lookin/src/search/deep_search_tab_form.rs	3	5	0	0	0	0
 rust/lookin/src/search/project_search.rs	16	33	5	0	0	0
-rust/lookin/src/search/quick_open.rs	11	6	2	0	0	0
+rust/lookin/src/search/quick_open.rs	9	6	2	0	0	0
 rust/lookin/src/search/search.rs	32	35	11	0	0	0
 rust/lookin/src/search/text_search.rs	4	27	0	0	0	0
 rust/lookin/src/sysmon/sysmon_indicator.rs	8	17	7	0	0	1

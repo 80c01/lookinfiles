@@ -17,7 +17,8 @@ use crate::core::app_types::{AppData, EditorTab, VirtualLayout};
 use crate::gettext::{ntr, tr, tr_static};
 use crate::glib as g;
 use crate::glib::Arg;
-use crate::theme::icons::{file_type_image_new, file_type_image_set, icon_button_new, icon_label_new};
+use crate::theme::icons::{file_type_image, file_type_image_update, icon_button, icon_label};
+use crate::gettext::tr_static_cstr;
 use crate::theme::palette::{palette_color, PAL_ERROR, PAL_FG_MUTED, PAL_FG_SUBTLE, PAL_LINK, PAL_WARNING};
 use crate::theme::theme::theme_add_css;
 use crate::widgets::focus_route::{focus_route_attach_list, focus_route_return, focus_route_return_target};
@@ -362,8 +363,7 @@ fn factory() -> gtk4::SignalListItemFactory {
     let factory = gtk4::SignalListItemFactory::new();
     factory.connect_setup(|_, item| {
         let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
-        // SAFETY: a new image
-        let icon: gtk4::Widget = unsafe { from_glib_none(file_type_image_new()) };
+        let icon = file_type_image();
         bx.append(&icon);
         let label = gtk4::Label::new(None);
         label.set_xalign(0.0);
@@ -382,8 +382,9 @@ fn factory() -> gtk4::SignalListItemFactory {
             bx.set_margin_start(6);
             bx.set_margin_end(6);
             icon.set_visible(true);
-            // SAFETY: the row's image; a C string
-            unsafe { file_type_image_set(icon.to_glib_none().0, it.shown.as_ptr(), FALSE) };
+            if let Some(image) = icon.downcast_ref::<gtk4::Image>() {
+                file_type_image_update(image, &it.shown, false);
+            }
             format!("<b>{}</b>  {}", esc(&it.shown.to_string_lossy()), span(PAL_FG_SUBTLE, &format!("({})", it.count), false))
         } else {
             bx.set_margin_start(22);
@@ -493,7 +494,7 @@ unsafe fn ensure_page(app: *mut AppData) -> Option<Rc<ProblemsPage>> {
     let selection = gtk4::SingleSelection::new(Some(store.clone()));
     let list = gtk4::ListView::new(Some(selection.clone()), Some(factory()));
     // No close button on the tab header (ui-conventions.md)
-    let label: gtk4::Widget = from_glib_none(icon_label_new(c"dialog-warning".as_ptr(), tr_static("Problems")));
+    let label: gtk4::Widget = icon_label(c"dialog-warning", Some(tr_static_cstr("Problems"))).upcast();
 
     let pp = Rc::new_cyclic(|weak: &Weak<ProblemsPage>| ProblemsPage {
         app,
@@ -525,7 +526,7 @@ unsafe fn ensure_page(app: *mut AppData) -> Option<Rc<ProblemsPage>> {
     }));
     bar.append(&filter_entry);
 
-    let close: gtk4::Button = from_glib_none(icon_button_new(c"window-close".as_ptr(), tr_static("Close Problems")).cast::<gtk::GtkButton>());
+    let close = icon_button(c"window-close", Some(tr_static_cstr("Close Problems")));
     // SAFETY: the page outlives its button
     close.connect_clicked(move |_| unsafe { close_page(page_ptr) });
     bar.append(&close);

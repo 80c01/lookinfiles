@@ -14,9 +14,9 @@ use crate::media::animation::lookin_animation_new;
 use crate::media::image_decode::{image_decode_async, image_decode_prefetch, image_decode_whole, ImageDecodeSize,
                                  ImageDecoded};
 use crate::media::audio::new_preview_cancellable;
-use gtk4::glib::translate::{from_glib_borrow, Borrowed, ToGlibPtrMut};
+use gtk4::glib::translate::{from_glib_borrow, Borrowed};
 use gtk4::prelude::*;
-use crate::theme::icons::text_insert_file_icon;
+use crate::theme::icons::text_insert_file_icon_at;
 use crate::theme::text_style::{apply_viewer_language, set_view_monospace, set_view_text_padding};
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4::ffi as gtk;
@@ -147,8 +147,7 @@ unsafe fn on_image_preview_ready(rq: &ImageRequest, d: ImageDecoded) {
     let mut iter = buffer.end_iter();
     buffer.insert_with_tags_by_name(&mut iter, "\n", &["img_center"]);
 
-    let name = crate::glib::cstring(&rq.name);
-    text_insert_file_icon(buffer.as_ptr(), iter.to_glib_none_mut().0, name.as_ptr(), FALSE, c"img_header".as_ptr());
+    text_insert_file_icon_at(&buffer, &mut iter, crate::glib::until_nul(&rq.name), false, Some("img_header"));
     let name = String::from_utf8_lossy(&rq.name);
     buffer.insert_with_tags_by_name(&mut iter, &format!("{name}\n"), &["img_header"]);
 

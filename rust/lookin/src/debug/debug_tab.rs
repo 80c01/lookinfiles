@@ -16,8 +16,9 @@ use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::editor::editor_notebooks::{editor_page_set_layout_key, editor_page_set_movable, editor_remove_page};
 use crate::core::app_types::{AppData, VirtualLayout};
 use crate::debug::debug_config_view::{debug_config_view_new, debug_config_view_refresh};
-use crate::gettext::{tr, tr_static};
-use crate::theme::icons::{icon_button_new, icon_label_new};
+use crate::gettext::tr;
+use crate::theme::icons::{icon_button, icon_label};
+use crate::gettext::tr_static_cstr;
 use crate::theme::text_style::{view_monospace, view_text_padding};
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use crate::theme::theme::theme_add_css_str;
@@ -255,8 +256,7 @@ fn titled(title: &CStr, child: &impl IsA<gtk4::Widget>) -> gtk4::Box {
 
 /// A raw C string of tr_static() as a CStr
 fn tr_cstr(msgid: &'static str) -> &'static CStr {
-    // SAFETY: tr_static() gives a C string kept for the program's life
-    unsafe { CStr::from_ptr(tr_static(msgid)) }
+    tr_static_cstr(msgid)
 }
 
 fn frame_factory() -> gtk4::SignalListItemFactory {
@@ -407,15 +407,15 @@ unsafe fn ensure_tab(app: *mut AppData) -> Option<Rc<DebugTab>> {
     bar.append(&status);
     let mut buttons = Vec::with_capacity(N_ACTIONS);
     for (a, icon, tip) in [
-        (DEBUG_ACT_CONTINUE, c"media-playback-start", tr_static("Start or Continue (F5)")),
-        (DEBUG_ACT_PAUSE, c"media-playback-pause", tr_static("Pause (F6)")),
-        (DEBUG_ACT_STEP_OVER, c"go-next", tr_static("Step Over (F10)")),
-        (DEBUG_ACT_STEP_INTO, c"pan-down", tr_static("Step Into (F11)")),
-        (DEBUG_ACT_STEP_OUT, c"pan-up", tr_static("Step Out (Shift+F11)")),
-        (DEBUG_ACT_RESTART, c"view-refresh", tr_static("Restart (Ctrl+Shift+F5)")),
-        (DEBUG_ACT_STOP, c"process-stop", tr_static("Stop (Shift+F5)")),
+        (DEBUG_ACT_CONTINUE, c"media-playback-start", tr_static_cstr("Start or Continue (F5)")),
+        (DEBUG_ACT_PAUSE, c"media-playback-pause", tr_static_cstr("Pause (F6)")),
+        (DEBUG_ACT_STEP_OVER, c"go-next", tr_static_cstr("Step Over (F10)")),
+        (DEBUG_ACT_STEP_INTO, c"pan-down", tr_static_cstr("Step Into (F11)")),
+        (DEBUG_ACT_STEP_OUT, c"pan-up", tr_static_cstr("Step Out (Shift+F11)")),
+        (DEBUG_ACT_RESTART, c"view-refresh", tr_static_cstr("Restart (Ctrl+Shift+F5)")),
+        (DEBUG_ACT_STOP, c"process-stop", tr_static_cstr("Stop (Shift+F5)")),
     ] {
-        let b: gtk4::Button = from_glib_none(icon_button_new(icon.as_ptr(), tip).cast::<gtk::GtkButton>());
+        let b = icon_button(icon, Some(tip));
         b.connect_clicked(move |_| {
             if let Some(act) = actions().act {
                 // SAFETY: the application outlives its pages
@@ -425,8 +425,7 @@ unsafe fn ensure_tab(app: *mut AppData) -> Option<Rc<DebugTab>> {
         bar.append(&b);
         buttons.push(b.upcast::<gtk4::Widget>());
     }
-    let close: gtk4::Button =
-        from_glib_none(icon_button_new(c"window-close".as_ptr(), tr_static("Close Debug")).cast::<gtk::GtkButton>());
+    let close = icon_button(c"window-close", Some(tr_static_cstr("Close Debug")));
     // SAFETY: the application outlives its pages
     close.connect_clicked(move |_| unsafe { debug_tab_close(app) });
     bar.append(&close);
@@ -487,7 +486,7 @@ unsafe fn ensure_tab(app: *mut AppData) -> Option<Rc<DebugTab>> {
     paned.set_position(320);
     page.append(&paned);
 
-    let label: gtk4::Widget = from_glib_none(icon_label_new(c"media-playback-start".as_ptr(), tr_static("Debug")));
+    let label: gtk4::Widget = icon_label(c"media-playback-start", Some(tr_static_cstr("Debug"))).upcast();
     let t = Rc::new(DebugTab { app, page: page_ptr, label: label.clone(), status, config, buttons, frames,
                                frame_sel: frame_sel.clone(), vars, console, console_view, console_end,
                                entry: entry.clone(), selecting: Cell::new(false) });

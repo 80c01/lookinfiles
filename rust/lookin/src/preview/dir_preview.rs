@@ -39,7 +39,7 @@ use crate::preview::preview_source::{preview_source_stamp, PreviewSource};
 use crate::search::deep_search_tab::deep_search_tab_show;
 use crate::search::search::search_forget_viewer_match;
 use crate::theme::fonts::FONT_SCALE_TITLE;
-use crate::theme::icons::{icon_button_set_content, text_insert_file_icon_at, text_insert_glyph_at};
+use crate::theme::icons::{icon_button_content, text_insert_file_icon_at, text_insert_glyph_at};
 use crate::theme::text_style::{apply_viewer_language, set_view_monospace, set_view_text_padding};
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use crate::theme::theme::theme_add_css;
@@ -588,9 +588,7 @@ fn folder_buttons(view: &gtk4::TextView) -> Option<(gtk4::Box, Rc<RefCell<Option
 fn folder_button(icon: &CStr, text: &CStr, tooltip: &CStr, folder: &Rc<RefCell<Option<Vec<u8>>>>,
                  open: unsafe extern "C" fn(*mut AppData, *const c_char), app: *mut AppData) -> gtk4::Button {
     let button = gtk4::Button::new();
-    let raw: *mut gtk4::ffi::GtkButton = button.to_glib_none().0;
-    // SAFETY: a button, C strings
-    unsafe { icon_button_set_content(raw.cast(), icon.as_ptr(), text.as_ptr()) };
+    icon_button_content(&button, icon, Some(text));
     button.set_tooltip_text(tooltip.to_str().ok());
     button.add_css_class("dir-tool");
     button.set_focusable(false);
