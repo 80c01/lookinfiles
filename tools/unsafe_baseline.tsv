@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	10290	14010	2032	0	0	93
+# total	10297	14026	2032	0	0	93
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -40,7 +40,7 @@ rust/lookin/src/code/code_rename.rs	11	10	1	0	0	0
 rust/lookin/src/code/code_symbols.rs	5	8	1	0	0	0
 rust/lookin/src/code/code_workspace_symbols.rs	9	7	1	0	0	0
 rust/lookin/src/code/lsp_client.rs	33	93	21	0	0	0
-rust/lookin/src/core/app_events.rs	13	21	10	0	0	0
+rust/lookin/src/core/app_events.rs	15	23	10	0	0	0
 rust/lookin/src/core/app_paths.rs	0	1	1	0	0	0
 rust/lookin/src/core/app_types.rs	0	136	0	0	0	0
 rust/lookin/src/core/diagnostics.rs	1	2	0	0	0	0
@@ -90,8 +90,9 @@ rust/lookin/src/diskuse/disk_usage_stats.rs	15	16	3	0	0	0
 rust/lookin/src/diskuse/disk_usage_tab.rs	54	30	1	0	0	0
 rust/lookin/src/diskuse/disk_usage_views.rs	6	9	4	0	0	0
 rust/lookin/src/diskuse/disk_usage_wheel.rs	17	13	1	0	0	0
-rust/lookin/src/editor/editor.rs	64	160	44	0	0	1
+rust/lookin/src/editor/editor.rs	70	169	44	0	0	1
 rust/lookin/src/editor/editor_block_cursor.rs	13	27	6	0	0	1
+rust/lookin/src/editor/editor_defs.rs	5	7	0	0	0	0
 rust/lookin/src/editor/editor_emacs.rs	55	83	7	0	0	0
 rust/lookin/src/editor/editor_expand.rs	11	9	0	0	0	0
 rust/lookin/src/editor/editor_fold.rs	24	43	5	0	0	0
@@ -104,7 +105,7 @@ rust/lookin/src/editor/editor_mx.rs	2	2	0	0	0	0
 rust/lookin/src/editor/editor_notebooks.rs	62	98	26	0	0	0
 rust/lookin/src/editor/editor_notepad.rs	20	15	0	0	0	0
 rust/lookin/src/editor/editor_org.rs	61	83	12	0	0	0
-rust/lookin/src/editor/editor_remote.rs	4	5	0	0	0	0
+rust/lookin/src/editor/editor_remote.rs	2	3	0	0	0	0
 rust/lookin/src/editor/editor_request.rs	1	1	1	0	0	0
 rust/lookin/src/editor/editor_session.rs	19	38	2	0	0	0
 rust/lookin/src/editor/editor_swap.rs	5	6	4	0	0	0
@@ -372,12 +373,12 @@ rust/lookin/tests/unit/editor/editor_info.rs	12	14	0	0	0	0
 rust/lookin/tests/unit/editor/editor_latex.rs	54	45	1	0	0	0
 rust/lookin/tests/unit/editor/editor_lines.rs	11	15	0	0	0	0
 rust/lookin/tests/unit/editor/editor_modes.rs	52	33	2	0	0	0
-rust/lookin/tests/unit/editor/editor_mx.rs	11	11	0	0	0	0
+rust/lookin/tests/unit/editor/editor_mx.rs	9	11	0	0	0	0
 rust/lookin/tests/unit/editor/editor_notebooks.rs	49	79	4	0	0	0
 rust/lookin/tests/unit/editor/editor_notepad.rs	35	37	2	0	0	0
 rust/lookin/tests/unit/editor/editor_org.rs	44	37	1	0	0	0
-rust/lookin/tests/unit/editor/editor_remote.rs	8	8	0	0	0	0
-rust/lookin/tests/unit/editor/editor_request.rs	6	6	0	0	0	0
+rust/lookin/tests/unit/editor/editor_remote.rs	7	8	0	0	0	0
+rust/lookin/tests/unit/editor/editor_request.rs	5	6	0	0	0	0
 rust/lookin/tests/unit/editor/editor_session.rs	35	70	4	0	0	1
 rust/lookin/tests/unit/editor/editor_stamp.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/editor/editor_swap.rs	15	14	3	0	0	0

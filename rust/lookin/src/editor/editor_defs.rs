@@ -2,7 +2,9 @@
 //! editor/editor_modes.rs, core/app_types.rs) the Rust editor
 //! modules share.
 
-use std::ffi::c_int;
+use crate::core::app_types::{AppData, EditorTab};
+use gtk4::glib::translate::from_glib_none;
+use std::ffi::{c_int, CStr};
 
 /// EDIT_MAX_BYTES: the editing size cap
 pub const EDIT_MAX_BYTES: i64 = 2 * 1024 * 1024;
@@ -46,3 +48,42 @@ pub const CASE_LOWER: c_int = 0;
 pub const CASE_UPPER: c_int = 1;
 pub const CASE_TOGGLE: c_int = 2;
 pub const CASE_CAPITALIZE: c_int = 3;
+
+/// The application of a tab (NULL for a NULL tab)
+pub fn tab_app(tab: *const EditorTab) -> *mut AppData {
+    // SAFETY: NULL or a live editor tab
+    unsafe { tab.as_ref().map_or(std::ptr::null_mut(), |t| t.app) }
+}
+
+/// The path of a tab's file (None for a NULL tab or a buffer without one)
+pub fn tab_path(tab: *const EditorTab) -> Option<Vec<u8>> {
+    // SAFETY: NULL or a live editor tab, its path NULL or a C string
+    unsafe { tab.as_ref().filter(|t| !t.path.is_null()).map(|t| CStr::from_ptr(t.path).to_bytes().to_vec()) }
+}
+
+/// The text buffer of a tab
+pub fn tab_buffer(tab: *const EditorTab) -> Option<gtk4::TextBuffer> {
+    // SAFETY: NULL or a live editor tab, its buffer NULL or a live buffer
+    unsafe { tab.as_ref().filter(|t| !t.buffer.is_null()).map(|t| from_glib_none(t.buffer)) }
+}
+
+/// The text view of a tab
+pub fn tab_view(tab: *const EditorTab) -> Option<gtk4::TextView> {
+    // SAFETY: NULL or a live editor tab, its view NULL or a live text view
+    unsafe { tab.as_ref().filter(|t| !t.view.is_null()).map(|t| from_glib_none(t.view.cast::<gtk4::ffi::GtkTextView>())) }
+}
+
+/// The editor tabs of the application, in app->editors order (none for NULL)
+pub fn app_tabs(app: *const AppData) -> Vec<*mut EditorTab> {
+    let mut v = Vec::new();
+    // SAFETY: NULL or the application, its editors a GList of live tabs
+    unsafe {
+        let Some(a) = app.as_ref() else { return v };
+        let mut l = a.editors;
+        while !l.is_null() {
+            v.push((*l).data.cast::<EditorTab>());
+            l = (*l).next;
+        }
+    }
+    v
+}

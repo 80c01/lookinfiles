@@ -33,13 +33,11 @@ fn mx_is_code(cmd: Option<&str>) -> bool {
 }
 
 fn run_ex(tab: *mut EditorTab, name: Option<&str>) -> bool {
-    // SAFETY: NULL or a live tab
-    unsafe { editor_mx_run_ex(tab, name.unwrap_or_default().as_bytes()) }
+    editor_mx_run_ex(tab, name.unwrap_or_default().as_bytes())
 }
 
 fn run_code(tab: *mut EditorTab, cmd: Option<&str>) {
-    // SAFETY: NULL or a live tab
-    unsafe { editor_mx_run_code(tab, cmd.unwrap_or_default().as_bytes()) };
+    editor_mx_run_code(tab, cmd.unwrap_or_default().as_bytes());
 }
 
 fn is_code() {

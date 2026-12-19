@@ -469,7 +469,7 @@ pub unsafe extern "C" fn editor_open_text_file(app: *mut AppData, name: *const c
 
     if vfs_is_remote(crate::glib::cstr(full).unwrap_or_default()) {
         // read over SFTP, off the interface thread
-        editor_remote_open(app, crate::glib::cstr(name).unwrap_or_default(), crate::glib::cstr(full).unwrap_or_default());
+        editor_remote_open(app, bytes(name), bytes(full));
         return;
     }
     let mut st: libc::stat = std::mem::zeroed();
@@ -1487,4 +1487,61 @@ pub unsafe extern "C" fn editor_tab_write(tab: *mut EditorTab, path: *const c_ch
         editor_watch_record(tab);
     }
     ok
+}
+
+// Safe Rust twins of the C-ABI entry points, for the Rust callers
+// (AppData and EditorTab stay raw pointers until step 6)
+
+/// editor_open_file() of Rust strings
+pub fn editor_open(app: *mut AppData, name: &[u8], full: &[u8]) {
+    let (name, full) = (cstring(name.to_vec()), cstring(full.to_vec()));
+    // SAFETY: app is NULL or the application; two C strings
+    unsafe { editor_open_file(app, name.as_ptr(), full.as_ptr()) }
+}
+
+/// editor_open_text_file() of Rust strings
+pub fn editor_open_text(app: *mut AppData, name: &[u8], full: &[u8]) {
+    if app.is_null() {
+        return;
+    }
+    let (name, full) = (cstring(name.to_vec()), cstring(full.to_vec()));
+    // SAFETY: the application; two C strings
+    unsafe { editor_open_text_file(app, name.as_ptr(), full.as_ptr()) }
+}
+
+/// editor_open_contents() of contents (copied)
+pub fn editor_open_bytes(app: *mut AppData, name: &[u8], full: &[u8], contents: &[u8]) {
+    if app.is_null() {
+        return;
+    }
+    let (name, full) = (cstring(name.to_vec()), cstring(full.to_vec()));
+    let len = contents.len();
+    // SAFETY: the application, two C strings, a NUL-terminated block of
+    // g_malloc() of len bytes handed over
+    unsafe {
+        let block = glib::g_malloc(len + 1).cast::<u8>();
+        std::ptr::copy_nonoverlapping(contents.as_ptr(), block, len);
+        *block.add(len) = 0;
+        editor_open_contents(app, name.as_ptr(), full.as_ptr(), block.cast(), len);
+    }
+}
+
+/// editor_open_at() of a Rust path: the tab, NULL when it cannot be edited
+pub fn editor_goto(app: *mut AppData, path: &[u8], line: c_int, index: c_int) -> *mut EditorTab {
+    let path = cstring(path.to_vec());
+    // SAFETY: app is NULL or the application; a C string
+    unsafe { editor_open_at(app, path.as_ptr(), line, index) }
+}
+
+/// editor_find_tab() of a Rust path
+pub fn editor_tab_of_path(app: *mut AppData, path: &[u8]) -> *mut EditorTab {
+    let path = cstring(path.to_vec());
+    // SAFETY: app is NULL or the application; a C string
+    unsafe { editor_find_tab(app, path.as_ptr()) }
+}
+
+/// editor_current_tab()
+pub fn editor_current(app: *mut AppData) -> *mut EditorTab {
+    // SAFETY: app is NULL or the application
+    unsafe { editor_current_tab(app) }
 }

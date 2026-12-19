@@ -199,6 +199,18 @@ pub fn notice(app: *mut AppData, text: Option<&[u8]>, undo: bool) {
     unsafe { app_notice(app, text.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()), undo as Gboolean) }
 }
 
+/// app_emit() for Rust callers (AppData stays raw until step 6)
+pub fn emit(app: *mut AppData, event: c_int) {
+    // SAFETY: app is NULL or the application
+    unsafe { app_emit(app, event) }
+}
+
+/// app_layout_begin() for Rust callers
+pub fn layout_begin(app: *mut AppData) {
+    // SAFETY: app is NULL or the application
+    unsafe { app_layout_begin(app) }
+}
+
 /// The current app_notice() message, NULL if none; undo and serial may be
 /// NULL
 ///

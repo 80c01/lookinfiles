@@ -38,8 +38,7 @@ fn app_new() -> (*mut AppData, *mut GtkWidget) {
 }
 
 fn request(app: *mut AppData) {
-    // SAFETY: NULL or a live AppData
-    unsafe { editor_edit_requested(app) };
+    editor_edit_requested(app);
 }
 
 fn n_editors(app: *mut AppData) -> u32 {

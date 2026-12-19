@@ -145,8 +145,7 @@ fn set_text(buffer: *mut GtkTextBuffer, text: &str) {
 }
 
 fn remote_open(app: *mut AppData, name: &CStr, full: &CStr) {
-    // SAFETY: a live AppData, C strings
-    unsafe { editor_remote_open(app, name.to_bytes(), full.to_bytes()) };
+    editor_remote_open(app, name.to_bytes(), full.to_bytes());
 }
 
 fn open() {

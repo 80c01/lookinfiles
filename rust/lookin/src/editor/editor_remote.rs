@@ -2,13 +2,13 @@
 //! (editor/editor_remote.rs): read over SFTP on a worker thread, the tab
 //! opened once the text is there.
 
-use crate::core::app_types::{AppData, EditorTab};
+use crate::core::app_types::AppData;
 use crate::core::vfs::{vfs_is_remote, vfs_read};
-use crate::editor::editor::{editor_open_contents, editor_open_text_file};
-use crate::editor::editor_defs::EDIT_MAX_BYTES;
-use crate::glib::{cstr, cstring};
+use crate::editor::editor::{editor_open_bytes, editor_open_text};
+use crate::editor::editor_defs::{app_tabs, tab_path, EDIT_MAX_BYTES};
+use crate::glib::cstring;
 use gtk4::glib;
-use gtk4::glib::translate::{from_glib_full, FromGlibPtrNone};
+use gtk4::glib::translate::{from_glib_full, from_glib_none};
 use gtk4::prelude::*;
 use std::ffi::c_void;
 use std::ptr::null_mut;
@@ -42,19 +42,13 @@ pub fn editor_remote_get_contents(path: &[u8]) -> Result<Vec<u8>, glib::Error> {
     glib::file_get_contents(crate::glib::path_from_bytes(path)).map(|s| s.to_vec())
 }
 
-/// The read is done: the tab, or a message in the preview
-///
-/// # Safety
-/// `app` is the application's data.
-unsafe fn on_read(app: *mut AppData, name: &[u8], full: &[u8], read: Result<Vec<u8>, glib::Error>, size: u64) {
-    let mut l = (*app).editors;
-    while !l.is_null() {
+/// The read is done: the tab, or a message in the preview (app the
+/// application's data)
+fn on_read(app: *mut AppData, name: &[u8], full: &[u8], read: Result<Vec<u8>, glib::Error>, size: u64) {
+    if app_tabs(app).into_iter().any(|t| tab_path(t).as_deref() == Some(full)) {
         // opened meanwhile: show that tab
-        if cstr((*((*l).data as *mut EditorTab)).path) == Some(full) {
-            editor_open_text_file(app, cstring(name).as_ptr(), cstring(full).as_ptr());
-            return;
-        }
-        l = (*l).next;
+        editor_open_text(app, name, full);
+        return;
     }
     let name_s = String::from_utf8_lossy(name);
     let msg = if size > EDIT_MAX_BYTES as u64 {
@@ -65,32 +59,26 @@ unsafe fn on_read(app: *mut AppData, name: &[u8], full: &[u8], read: Result<Vec<
         None
     };
     if let Some(msg) = msg {
-        if !(*app).buffer.is_null() {
-            gtk4::TextBuffer::from_glib_none((*app).buffer).set_text(&msg);
+        // SAFETY: the application's data, its buffer NULL or a live buffer
+        let buffer: Option<gtk4::TextBuffer> =
+            unsafe { app.as_ref().filter(|a| !a.buffer.is_null()).map(|a| from_glib_none(a.buffer)) };
+        if let Some(buffer) = buffer {
+            buffer.set_text(&msg);
         }
         return;
     }
-    let contents = read.unwrap_or_default();
-    let len = contents.len();
-    // A NUL-terminated block of g_malloc(), handed over
-    let block = glib::ffi::g_malloc(len + 1) as *mut u8;
-    std::ptr::copy_nonoverlapping(contents.as_ptr(), block, len);
-    *block.add(len) = 0;
-    editor_open_contents(app, cstring(name).as_ptr(), cstring(full).as_ptr(), block.cast(), len);
+    editor_open_bytes(app, name, full, &read.unwrap_or_default());
 }
 
-/// Open the remote file full in an editor tab once read
-///
-/// # Safety
-/// `app` is the application's data, alive until the read ends.
-pub unsafe fn editor_remote_open(app: *mut AppData, name: &[u8], full: &[u8]) {
+/// Open the remote file full in an editor tab once read (app the
+/// application's data, alive until the read ends)
+pub fn editor_remote_open(app: *mut AppData, name: &[u8], full: &[u8]) {
     let (name, full) = (name.to_vec(), full.to_vec());
     let path = full.clone();
     let read = gtk4::gio::spawn_blocking(move || read_remote(&path, Some(EDIT_MAX_BYTES as u64 + 1)));
     glib::MainContext::default().spawn_local(async move {
         if let Ok((read, size)) = read.await {
-            // SAFETY: the application outlives its main loop
-            unsafe { on_read(app, &name, &full, read, size) };
+            on_read(app, &name, &full, read, size);
         }
     });
 }
