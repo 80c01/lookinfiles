@@ -110,10 +110,10 @@ unsafe fn open_start_file(app: *mut AppData, path: *const c_char) {
         editor_set_dedicated(app, TRUE);
     }
     if !(*app).left_vbox.is_null() && gtk::gtk_widget_get_visible((*app).left_vbox) != 0 {
-        topbar::on_files_pill_clicked(null_mut(), app.cast());
+        topbar::toggle_files_pill(app);
     }
     if !(*app).viewer_box.is_null() && gtk::gtk_widget_get_visible((*app).viewer_box) != 0 {
-        topbar::on_preview_pill_clicked(null_mut(), app.cast());
+        topbar::toggle_preview_pill(app);
     }
     if !(*tab).view.is_null() {
         gtk::gtk_widget_grab_focus((*tab).view);

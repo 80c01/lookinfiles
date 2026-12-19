@@ -16,6 +16,8 @@ use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
 use lookin::chrome::topbar::*;
+use lookin::gtk_glue::rust_data;
+use gtk4::prelude::*;
 use lookin::core::app_events::*;
 use lookin::core::app_types::AppData;
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
@@ -205,9 +207,11 @@ fn crumbs() -> *mut GtkWidget {
     unsafe { g::gtk_widget_get_next_sibling(g::gtk_widget_get_next_sibling(path_label())) }
 }
 
-fn data_str(w: *mut GtkWidget, key: &std::ffi::CStr) -> Option<String> {
-    // SAFETY: a live object; the data a C string when set
-    unsafe { borrowed(gobject::g_object_get_data(w.cast(), key.as_ptr()) as *const _) }.map(str::to_owned)
+/// The Rust data (a folder) under key of a widget
+fn data_str(w: *mut GtkWidget, key: &str) -> Option<String> {
+    // SAFETY: a live widget of the bar (borrowed)
+    let w = unsafe { gtk4::glib::translate::from_glib_borrow::<_, gtk4::Widget>(w) };
+    rust_data::<_, Vec<u8>>(&*w, key).map(|d| String::from_utf8_lossy(&d).into_owned())
 }
 
 /// dir listed, the top bar updated for it once its scan is done (main.c
@@ -217,7 +221,7 @@ fn go(dir: &str) {
     // SAFETY: the suite's AppData, a C string
     unsafe { reload_directory(app(), d.as_ptr()) };
     let end = Instant::now() + Duration::from_secs(10);
-    while data_str(crumbs(), c"built-dir").as_deref() != Some(dir) && Instant::now() < end {
+    while data_str(crumbs(), TOPBAR_BUILT_DIR).as_deref() != Some(dir) && Instant::now() < end {
         // SAFETY: GTK initialized
         if unsafe { gffi::g_main_context_iteration(null_mut(), 0) } == 0 {
             std::thread::sleep(Duration::from_millis(1));
@@ -263,14 +267,16 @@ fn setup() {
         g::gtk_box_append(panels.cast(), (*app).left_vbox);
         g::gtk_box_append(panels.cast(), (*app).viewer_box);
         g::gtk_box_append(panels.cast(), (*app).term_scroll);
-        let bar = topbar_new(
+        let bar_w = topbar_new(
             app,
-            g::gtk_label_new(c"ws".as_ptr()),
-            g::gtk_button_new_with_label(c"layouts".as_ptr()),
-            g::gtk_button_new_with_label(c"prefs".as_ptr()),
-        );
+            &gtk4::Label::new(Some("ws")).upcast(),
+            &gtk4::Button::with_label("layouts").upcast(),
+            &gtk4::Button::with_label("prefs").upcast(),
+        ); // held until appended
+        let bar = bar_w.as_ptr();
         BAR.set(bar);
-        let split = topbar_split_button_new(app);
+        let split_w = topbar_split_button_new(app);
+        let split = split_w.as_ptr();
         SPLIT.set(split);
         let outer = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         g::gtk_box_append(outer.cast(), bar);
@@ -293,8 +299,7 @@ fn setup() {
 }
 
 fn update() {
-    // SAFETY: the suite's AppData
-    unsafe { update_path_label(app()) };
+    update_path_label(app());
 }
 
 fn label_text(w: *mut GtkWidget) -> String {
@@ -364,7 +369,7 @@ fn breadcrumbs() {
     let last = unsafe { g::gtk_widget_get_last_child(crumbs()) };
     assert!(has_class(last, c"breadcrumb-current"));
     assert_eq!(tooltip(last).as_deref(), Some(deep.as_str()));
-    assert_eq!(data_str(last, c"target-path").as_deref(), Some(deep.as_str()));
+    assert_eq!(data_str(last, TOPBAR_TARGET_PATH).as_deref(), Some(deep.as_str()));
     // Same folder: not rebuilt
     update();
     // SAFETY: the crumbs box
@@ -566,10 +571,10 @@ fn free() {
     }
     setup();
     let app = app();
-    // SAFETY: the suite's AppData
+    topbar_set_timer(app, 5);
+    topbar_set_timer_expiry(app, SETTINGS_EXPIRY_STOP);
+    // SAFETY: the suite's AppData (read)
     unsafe {
-        topbar_set_timer(app, 5);
-        topbar_set_timer_expiry(app, SETTINGS_EXPIRY_STOP);
         topbar_set_clock(app, &(*app).settings);
         assert!(!(*app).topbar.is_null());
         topbar_free(app);

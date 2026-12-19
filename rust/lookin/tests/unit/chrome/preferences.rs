@@ -15,6 +15,7 @@ use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use lookin::chrome::preferences::*;
 use lookin::chrome::topbar::topbar_new;
+use gtk4::prelude::*;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CHROME_CHANGED};
 use lookin::core::app_types::AppData;
 use lookin::core::settings_store::{settings_store_load, settings_store_path, Settings};
@@ -217,7 +218,9 @@ fn setup() {
         (*app).text_view = g::gtk_text_view_new();
         (*app).buffer = g::gtk_text_view_get_buffer((*app).text_view.cast());
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        g::gtk_box_append(bx.cast(), topbar_new(app, g::gtk_label_new(c"ws".as_ptr()), g::gtk_button_new(), g::gtk_button_new()));
+        let (ws, b1, b2) = (gtk4::Label::new(Some("ws")), gtk4::Button::new(), gtk4::Button::new());
+        let top = topbar_new(app, ws.upcast_ref(), b1.upcast_ref(), b2.upcast_ref());
+        g::gtk_box_append(bx.cast(), gtk4::prelude::ObjectType::as_ptr(&top));
         g::gtk_box_append(bx.cast(), (*app).text_view);
         let win = g::gtk_window_new();
         WIN.with(|w| w.set(win));

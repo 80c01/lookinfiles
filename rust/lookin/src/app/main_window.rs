@@ -382,8 +382,6 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     workspace::workspaces_init(app);
     // Held until the top bar holds it
     let ws_minimap_obj = crate::workspace::workspace_minimap::create_workspace_minimap(app);
-    let ws_minimap = gtk4::glib::translate::ToGlibPtr::to_glib_none(
-        gtk4::prelude::Cast::upcast_ref::<gtk4::Widget>(&ws_minimap_obj)).0;
     let layouts_btn = icon_button_new(c"view-grid".as_ptr(), crate::gettext::tr("Workspace Layouts (Alt+L)").as_ptr());
     gtk::gtk_widget_add_css_class(layouts_btn, c"status-pill".as_ptr());
     connect_swapped(layouts_btn.cast(), c"clicked", layout_switcher::layout_switcher_show as *const (), app.cast());
@@ -415,9 +413,12 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     gobject::g_object_set_data(text_view.cast(), c"app".as_ptr(), app.cast());
     code_nav_attach_preview(app, Some(editor_mode_message)); // Ctrl+Click in source previews
     latex_sync_attach_preview(app); // Ctrl+Click in a LaTeX PDF
-    let top_row = topbar::topbar_new(app, ws_minimap, layouts_btn, prefs_btn);
+    let top_row_w = topbar::topbar_new(app, gtk4::prelude::Cast::upcast_ref(&ws_minimap_obj),
+                                       &gtk4::glib::translate::from_glib_borrow::<_, gtk4::Widget>(layouts_btn),
+                                       &gtk4::glib::translate::from_glib_borrow::<_, gtk4::Widget>(prefs_btn)); // held until appended
+    let top_row = gtk4::prelude::ObjectType::as_ptr(&top_row_w);
     // Left-aligned action widget inside preview notebook tab header: Split/Dock button
-    gtk::gtk_notebook_set_action_widget(notebook.cast(), topbar::topbar_split_button_new(app), gtk::GTK_PACK_START);
+    gtk::gtk_notebook_set_action_widget(notebook.cast(), gtk4::prelude::ObjectType::as_ptr(&topbar::topbar_split_button_new(app)), gtk::GTK_PACK_START);
     // Right end of the tab bars: the + button and its menu of new tabs
     new_tab_menu_attach(app, notebook.cast());
     new_tab_menu_attach(app, editor_notebook.cast());

@@ -4,12 +4,9 @@
 //! arrows and the panel / Help pills (Help: user guide on click, cheat sheet
 //! on right click). update_path_label() is the single source of truth for
 //! the directory, sort and hidden state shown.
-//!
-//! Written on the C API of GTK, as the C was.
 
 use crate::chrome::help::toggle_help_panel;
 use crate::chrome::help_guide::{help_guide_close_shown, help_guide_is_open, help_guide_show};
-use crate::workspace::layout_history::{layout_history_back, layout_history_can_go, layout_history_forward};
 use crate::chrome::sidebar::sidebar_header_update;
 use crate::chrome::status_bar::create_topbar_notice;
 use crate::clock::clock_pill::{clock_pill_new, clock_pill_set_display, clock_pill_set_expiry, clock_pill_set_timer};
@@ -17,8 +14,10 @@ use crate::core::app_events::{
     app_emit, app_layout_begin, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_STATUS_CHANGED,
 };
 use crate::core::app_types::AppData;
-use crate::core::settings_store::Settings;
+use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM, SIDEBAR_VIEW_BOOKMARKS,
+                             SIDEBAR_VIEW_FILES, SORT_COUNT};
 use crate::core::remote_path::{remote_path_display, remote_path_display_name, remote_path_display_parent};
+use crate::core::settings_store::Settings;
 use crate::core::vfs::vfs_is_remote;
 use crate::core::wsl_distros;
 use crate::editor::editor::{editor_current_tab, editor_toggle_dedicated};
@@ -26,296 +25,335 @@ use crate::editor::editor_notebooks::editor_has_dockable_tabs;
 use crate::editor::editor_swap::editor_swap_toggle;
 use crate::explorer::file_list_nav::{go_back_directory, go_forward_directory, go_history_directory, reload_directory};
 use crate::explorer::nav_history::{nav_history_can_go, nav_history_folders};
-use crate::explorer::remote_store::{remote_get_active_machine, remote_machine_mount_nth, RemoteMachine};
+use crate::explorer::nav_keys::NAV_PREFIX_NONE;
+use crate::explorer::remote_store::{machine_ref, remote_get_active_machine, remote_machine_mount_nth};
 use crate::explorer::tree_nav::explorer_set_view;
-use crate::gettext::{tr, tr_static};
+use crate::gettext::{tr, tr_static_cstr};
 use crate::git::git_tab::git_tab_update;
+use crate::glib::{printf_s, printf_strs};
+use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::search::search::search_mode_changed;
 use crate::sysmon::sysmon_indicator::{sysmon_indicator_new, sysmon_indicator_sync};
 #[cfg(have_vte)]
 use crate::terminal::terminal::{term_spawn_pane, term_visible_panes, terminal_last_focused};
-use crate::theme::icons::{glyph_label_new, icon_button_new, icon_button_set_content};
+use crate::theme::icons::{glyph_label, icon_button, icon_button_content};
 use crate::widgets::minimap::minimap_update_visibility;
-use gtk4::ffi as gtk;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, c_uint, c_ulong, c_void, CStr};
-use std::ptr::{null, null_mut};
+use crate::workspace::layout_history::{layout_history_back, layout_history_can_go, layout_history_forward};
+use gtk4 as gtk;
+use gtk4::glib::{self, translate::from_glib_borrow};
+use gtk4::prelude::*;
+use std::cell::RefCell;
+use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+#[cfg(windows)]
+use std::ffi::CString;
+use std::ptr::null_mut;
+use std::rc::Rc;
 
-type Widget = gtk::GtkWidget;
-type Gboolean = glib::gboolean;
-const TRUE: Gboolean = 1;
-const FALSE: Gboolean = 0;
+const HISTORY_MENU_MAX: usize = 15;
+/// Rust data of the breadcrumbs box: the folder they show
+pub const TOPBAR_BUILT_DIR: &str = "built-dir";
+/// Rust data of a breadcrumb: its folder
+pub const TOPBAR_TARGET_PATH: &str = "target-path";
 
-use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM, SIDEBAR_VIEW_BOOKMARKS,
-                             SIDEBAR_VIEW_FILES, SORT_COUNT};
-use crate::explorer::nav_keys::NAV_PREFIX_NONE;
-const HISTORY_MENU_MAX: c_uint = 15;
-const GDK_BUTTON_SECONDARY: c_uint = gtk4::gdk::ffi::GDK_BUTTON_SECONDARY as c_uint;
-
-/// Private to this file: the top bar's widgets (NULL until topbar_new())
-#[repr(C)]
-struct TopBar {
-    path_label: *mut Widget,       // hidden text of the state (directory, sort, hidden, view)
-    breadcrumb_box: *mut Widget,   // folders of base_dir
-    history_back_btn: *mut Widget, // folder history arrows
-    history_fwd_btn: *mut Widget,
-    layout_back_btn: *mut Widget, // layout history arrows around the layouts button
-    layout_fwd_btn: *mut Widget,
-    mode_btn: *mut Widget,  // global mode pill
-    files_btn: *mut Widget, // panel pills
-    preview_btn: *mut Widget,
-    term_btn: *mut Widget,
-    help_btn: *mut Widget,
-    sysmon_btn: *mut Widget, // CPU chart: the System Monitor tab
-    clock: *mut Widget,      // clock and timers (clock_pill.rs)
-    split_btn: *mut Widget,  // action button of the preview notebook: dedicated editor panel
-    swap_btn: *mut Widget,   // next to it: swap the preview and the editor panel
+/// The top bar's widgets (None until topbar_new())
+#[derive(Clone, Default)]
+struct Bar {
+    path_label: Option<gtk::Label>,       // hidden text of the state (directory, sort, hidden, view)
+    breadcrumb_box: Option<gtk::Box>,     // folders of base_dir
+    history_back_btn: Option<gtk::Button>, // folder history arrows
+    history_fwd_btn: Option<gtk::Button>,
+    layout_back_btn: Option<gtk::Button>, // layout history arrows around the layouts button
+    layout_fwd_btn: Option<gtk::Button>,
+    mode_btn: Option<gtk::Button>, // global mode pill
+    mode_state: c_int,             // the mode its content shows, + 1
+    files_btn: Option<gtk::Button>, // panel pills
+    preview_btn: Option<gtk::Button>,
+    term_btn: Option<gtk::Button>,
+    help_btn: Option<gtk::Button>,
+    sysmon_btn: Option<gtk::Widget>, // CPU chart: the System Monitor tab
+    clock: Option<gtk::Widget>,      // clock and timers (clock_pill.rs)
+    split_btn: Option<gtk::Button>,  // action button of the preview notebook: dedicated editor panel
+    swap_btn: Option<gtk::Button>,   // next to it: swap the preview and the editor panel
 }
 
-unsafe fn bar_get(app: *mut AppData) -> &'static mut TopBar {
-    if (*app).topbar.is_null() {
-        (*app).topbar = glib::g_malloc0(std::mem::size_of::<TopBar>());
+type BarCell = RefCell<Bar>;
+
+fn bar_cell(app: *mut AppData) -> Option<&'static BarCell> {
+    // SAFETY: app is NULL or the application; topbar is NULL or the box
+    // made by bar_edit(), freed only by topbar_free()
+    unsafe { app.as_ref().and_then(|a| (a.topbar as *const BarCell).as_ref()) }
+}
+
+/// A copy of the bar's widgets (no borrow held while they are changed)
+fn bar_of(app: *mut AppData) -> Bar {
+    bar_cell(app).map(|c| c.borrow().clone()).unwrap_or_default()
+}
+
+/// Change the bar, made on first use
+fn bar_edit(app: *mut AppData, f: impl FnOnce(&mut Bar)) {
+    if bar_cell(app).is_none() {
+        let cell: Box<BarCell> = Box::default();
+        // SAFETY: the application; the box is kept there until topbar_free()
+        unsafe { (*app).topbar = Box::into_raw(cell).cast::<c_void>() };
     }
-    &mut *(*app).topbar.cast::<TopBar>()
+    if let Some(c) = bar_cell(app) {
+        f(&mut c.borrow_mut());
+    }
 }
 
-unsafe fn connect(object: *mut c_void, signal: &CStr, handler: *const (), data: *mut c_void) -> c_ulong {
-    let handler = std::mem::transmute::<*const (), unsafe extern "C" fn()>(handler);
-    gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(handler), data, None, 0)
+fn s(text: &'static CStr) -> &'static str {
+    text.to_str().unwrap_or_default()
 }
 
-unsafe fn visible(w: *mut Widget) -> bool {
-    gtk::gtk_widget_get_visible(w) != FALSE
+fn lossy(b: &[u8]) -> String {
+    String::from_utf8_lossy(b).into_owned()
 }
 
-/// Visible and not NULL
-unsafe fn shown(w: *mut Widget) -> bool {
-    !w.is_null() && visible(w)
+// --- The application's raw fields (AppData stays raw until step 6) ---
+
+/// A widget of AppData, or None
+fn widget_of(w: *mut gtk::ffi::GtkWidget) -> Option<gtk::Widget> {
+    // SAFETY: NULL or a live widget of the application (maybe floating:
+    // borrowed, then referenced)
+    (!w.is_null()).then(|| (*unsafe { from_glib_borrow::<_, gtk::Widget>(w) }).clone())
 }
 
-unsafe fn editor_shown(app: *mut AppData) -> bool {
-    (*app).editor_dedicated != FALSE && shown((*app).editor_box)
+fn app_ref<'a>(app: *mut AppData) -> &'a AppData {
+    // SAFETY: the callers pass the application, alive while the bar is
+    unsafe { &*app }
 }
 
-unsafe fn grab(w: *mut Widget) {
-    gtk::gtk_widget_grab_focus(w);
+fn base_dir(app: *mut AppData) -> Option<Vec<u8>> {
+    // SAFETY: base_dir is NULL or a C string of the application
+    unsafe { crate::glib::cstr(app_ref(app).base_dir) }.map(<[u8]>::to_vec)
 }
 
-unsafe fn set_class(w: *mut Widget, class: &CStr, on: bool) {
+fn emit(app: *mut AppData, event: c_int) {
+    // SAFETY: the application
+    unsafe { app_emit(app, event) };
+}
+
+fn layout_begin(app: *mut AppData) {
+    // SAFETY: the application
+    unsafe { app_layout_begin(app) };
+}
+
+fn visible(w: *mut gtk::ffi::GtkWidget) -> bool {
+    widget_of(w).is_some_and(|w| w.is_visible())
+}
+
+/// Visible, or NULL
+fn visible_or_none(w: *mut gtk::ffi::GtkWidget) -> bool {
+    widget_of(w).is_none_or(|w| w.is_visible())
+}
+
+fn set_visible(w: *mut gtk::ffi::GtkWidget, on: bool) {
+    if let Some(w) = widget_of(w) {
+        w.set_visible(on);
+    }
+}
+
+fn grab(w: *mut gtk::ffi::GtkWidget) {
+    if let Some(w) = widget_of(w) {
+        w.grab_focus();
+    }
+}
+
+fn editor_shown(app: *mut AppData) -> bool {
+    let a = app_ref(app);
+    a.editor_dedicated != 0 && visible(a.editor_box)
+}
+
+fn has_dockable_tabs(app: *mut AppData) -> bool {
+    // SAFETY: the application
+    unsafe { editor_has_dockable_tabs(app) != 0 }
+}
+
+/// remote_path_display() of path (machine:path, not the mount)
+fn path_display(app: *mut AppData, path: &[u8]) -> Option<String> {
+    let c = crate::glib::cstring(path);
+    // SAFETY: the application, a C string; the result is ours
+    unsafe { crate::glib::take(remote_path_display(app, c.as_ptr())) }.map(|p| lossy(&p))
+}
+
+fn set_class(w: &impl IsA<gtk::Widget>, class: &str, on: bool) {
     if on {
-        gtk::gtk_widget_add_css_class(w, class.as_ptr());
+        w.add_css_class(class);
     } else {
-        gtk::gtk_widget_remove_css_class(w, class.as_ptr());
+        w.remove_css_class(class);
     }
 }
 
-unsafe fn margins(w: *mut Widget, m: c_int) {
-    gtk::gtk_widget_set_margin_start(w, m);
-    gtk::gtk_widget_set_margin_end(w, m);
-    gtk::gtk_widget_set_margin_top(w, m);
-    gtk::gtk_widget_set_margin_bottom(w, m);
+fn margins(w: &impl IsA<gtk::Widget>, m: i32) {
+    w.set_margin_start(m);
+    w.set_margin_end(m);
+    w.set_margin_top(m);
+    w.set_margin_bottom(m);
 }
 
 /// "/home/u" + "/home/u/x" -> 7: the length of home when path is under it
-unsafe fn home_prefix(path: *const c_char, home: *const c_char) -> usize {
-    if home.is_null() {
-        return 0;
+fn home_prefix(path: &[u8], home: &[u8]) -> usize {
+    let n = home.len();
+    if n > 1 && path.starts_with(home) && matches!(path.get(n), None | Some(b'/') | Some(b'\\')) {
+        n
+    } else {
+        0
     }
-    let n = libc::strlen(home);
-    if n > 1 && glib::g_str_has_prefix(path, home) != FALSE {
-        let c = *path.add(n) as u8;
-        if c == 0 || c == b'/' || c == b'\\' {
-            return n;
-        }
-    }
-    0
+}
+
+fn home_dir() -> Vec<u8> {
+    crate::glib::path_bytes(&glib::home_dir()).into_owned()
 }
 
 /// "C:", "C:\" or "C:/": the root of a drive
 #[cfg(windows)]
-unsafe fn is_drive_root(p: *const c_char) -> bool {
-    let b = CStr::from_ptr(p).to_bytes();
+fn is_drive_root(b: &[u8]) -> bool {
     b.len() >= 2
         && b[0].is_ascii_alphabetic()
         && b[1] == b':'
         && (b.len() == 2 || (b.len() == 3 && (b[2] == b'\\' || b[2] == b'/')))
 }
 
-unsafe extern "C" fn on_breadcrumb_clicked(btn: *mut gtk::GtkButton, data: glib::gpointer) {
-    let app = data.cast::<AppData>();
-    let target = gobject::g_object_get_data(btn.cast(), c"target-path".as_ptr()).cast::<c_char>();
-    if target.is_null() {
-        return;
-    }
+fn on_breadcrumb_clicked(app: *mut AppData, btn: &gtk::Button, target: &[u8]) {
+    let current = base_dir(app);
     #[cfg(windows)]
-    if glib::g_strcmp0(target, (*app).base_dir) == 0 && is_drive_root(target) {
-        show_drive_switcher(btn.cast(), app);
+    if current.as_deref() == Some(target) && is_drive_root(target) {
+        show_drive_switcher(btn.upcast_ref(), app);
         return;
     }
-    let bookmarks = (*app).sidebar_view == SIDEBAR_VIEW_BOOKMARKS;
-    if bookmarks || glib::g_strcmp0(target, (*app).base_dir) != 0 {
-        if bookmarks {
-            explorer_set_view(app, SIDEBAR_VIEW_FILES);
+    #[cfg(not(windows))]
+    let _ = btn;
+    let bookmarks = app_ref(app).sidebar_view == SIDEBAR_VIEW_BOOKMARKS;
+    if bookmarks || current.as_deref() != Some(target) {
+        let t = crate::glib::cstring(target);
+        // SAFETY: the application, a C string
+        unsafe {
+            if bookmarks {
+                explorer_set_view(app, SIDEBAR_VIEW_FILES);
+            }
+            reload_directory(app, t.as_ptr());
         }
-        reload_directory(app, target);
     }
 }
 
-/// # Safety
-/// `data` is an AppData.
-pub unsafe extern "C" fn on_files_pill_clicked(_btn: *mut gtk::GtkButton, data: glib::gpointer) {
-    let app = data.cast::<AppData>();
-    if (*app).left_vbox.is_null() {
+/// The Explorer pill: show or hide the explorer panel (`app` the application)
+pub fn toggle_files_pill(app: *mut AppData) {
+    let a = app_ref(app);
+    if a.left_vbox.is_null() {
         return;
     }
-    let cur = visible((*app).left_vbox);
-    let preview_vis = shown((*app).viewer_box);
-    let term_vis = shown((*app).term_scroll);
+    let cur = visible(a.left_vbox);
+    let preview_vis = visible(a.viewer_box);
+    let term_vis = visible(a.term_scroll);
     let editor_vis = editor_shown(app);
     if cur && !preview_vis && !term_vis && !editor_vis {
         return; // keep at least one panel visible
     }
-    app_layout_begin(app);
-    gtk::gtk_widget_set_visible((*app).left_vbox, (!cur) as Gboolean);
+    layout_begin(app);
+    set_visible(app_ref(app).left_vbox, !cur);
     update_path_label(app);
-    app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+    emit(app, APP_EVENT_LAYOUT_REBUILT);
+    let a = app_ref(app);
     if !cur {
-        grab((*app).tree_view.cast());
+        grab(a.tree_view.cast());
     } else if preview_vis {
-        grab((*app).text_view);
+        grab(a.text_view);
     } else if editor_vis {
-        let tab = editor_current_tab(app);
-        if !tab.is_null() && !(*tab).view.is_null() {
-            grab((*tab).view);
-        }
+        // SAFETY: the application; its current tab NULL or alive
+        let view = unsafe { editor_current_tab(app).as_ref() }.map_or(null_mut(), |t| t.view);
+        grab(view);
     }
 }
 
-/// # Safety
-/// `data` is an AppData.
-pub unsafe extern "C" fn on_preview_pill_clicked(_btn: *mut gtk::GtkButton, data: glib::gpointer) {
-    let app = data.cast::<AppData>();
-    if (*app).viewer_box.is_null() {
+/// The Preview pill: show or hide the preview panel (`app` the application)
+pub fn toggle_preview_pill(app: *mut AppData) {
+    let a = app_ref(app);
+    if a.viewer_box.is_null() {
         return;
     }
-    let cur = visible((*app).viewer_box);
-    let files_vis = shown((*app).left_vbox);
+    let cur = visible(a.viewer_box);
+    let files_vis = visible(a.left_vbox);
     let editor_vis = editor_shown(app);
-    let term_vis = shown((*app).term_scroll);
+    let term_vis = visible(a.term_scroll);
     if cur && !files_vis && !term_vis && !editor_vis {
         return; // keep at least one panel visible
     }
-    app_layout_begin(app);
-    gtk::gtk_widget_set_visible((*app).viewer_box, (!cur) as Gboolean);
+    layout_begin(app);
+    set_visible(app_ref(app).viewer_box, !cur);
     update_path_label(app);
-    app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+    emit(app, APP_EVENT_LAYOUT_REBUILT);
     if !cur {
-        minimap_update_visibility(app);
-        grab((*app).text_view);
+        // SAFETY: the application
+        unsafe { minimap_update_visibility(app) };
+        grab(app_ref(app).text_view);
     } else if files_vis {
-        grab((*app).tree_view.cast());
+        grab(app_ref(app).tree_view.cast());
     }
 }
 
-unsafe extern "C" fn on_split_btn_clicked(_btn: *mut gtk::GtkButton, data: glib::gpointer) {
-    editor_toggle_dedicated(data.cast());
-}
-
-unsafe extern "C" fn on_swap_btn_clicked(_btn: *mut gtk::GtkButton, data: glib::gpointer) {
-    editor_swap_toggle(data.cast());
-}
-
-unsafe extern "C" fn on_term_pill_clicked(_btn: *mut gtk::GtkButton, data: glib::gpointer) {
-    let app = data.cast::<AppData>();
-    if (*app).term_scroll.is_null() {
+fn on_term_pill_clicked(app: *mut AppData) {
+    let a = app_ref(app);
+    if a.term_scroll.is_null() {
         return;
     }
-    let cur = visible((*app).term_scroll);
-    let files_vis = shown((*app).left_vbox);
-    let preview_vis = shown((*app).viewer_box);
+    let cur = visible(a.term_scroll);
+    let files_vis = visible(a.left_vbox);
+    let preview_vis = visible(a.viewer_box);
     let editor_vis = editor_shown(app);
     if cur {
         if !files_vis && !preview_vis && !editor_vis {
             return; // keep at least one panel visible
         }
-        app_layout_begin(app);
-        gtk::gtk_widget_set_visible((*app).term_scroll, FALSE);
+        layout_begin(app);
+        set_visible(app_ref(app).term_scroll, false);
         update_path_label(app);
-        app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+        emit(app, APP_EVENT_LAYOUT_REBUILT);
         if files_vis {
-            grab((*app).tree_view.cast());
+            grab(app_ref(app).tree_view.cast());
         } else if preview_vis {
-            grab((*app).text_view);
+            grab(app_ref(app).text_view);
         }
     } else {
-        app_layout_begin(app);
-        if !(*app).right_paned.is_null() {
-            gtk::gtk_widget_set_visible((*app).right_paned, TRUE);
-        }
-        gtk::gtk_widget_set_visible((*app).term_scroll, TRUE);
+        layout_begin(app);
+        set_visible(app_ref(app).right_paned, true);
+        set_visible(app_ref(app).term_scroll, true);
         #[cfg(have_vte)]
         {
-            let panes = term_visible_panes(app);
+            // SAFETY: the application
+            let panes = unsafe { term_visible_panes(app) };
             if panes.is_empty() {
-                term_spawn_pane(app, FALSE);
+                // SAFETY: the application
+                unsafe { term_spawn_pane(app, 0) };
             } else {
-                let last = terminal_last_focused(app);
-                let target = if last.is_null() { gtk4::prelude::ObjectType::as_ptr(&panes[0]) } else { last };
-                grab(target);
+                // SAFETY: the application
+                let last = unsafe { terminal_last_focused(app) };
+                match widget_of(last.cast()) {
+                    Some(w) => w.grab_focus(),
+                    None => panes[0].grab_focus(),
+                };
             }
         }
         update_path_label(app);
-        app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+        emit(app, APP_EVENT_LAYOUT_REBUILT);
     }
-}
-
-unsafe extern "C" fn on_help_pill_clicked(_btn: *mut gtk::GtkButton, data: glib::gpointer) {
-    // Toggle: a click on the shown Help tab closes it
-    let app = data.cast::<AppData>();
-    if !help_guide_close_shown(app) {
-        help_guide_show(app, None);
-    }
-}
-
-unsafe extern "C" fn on_help_pill_right_clicked(gesture: *mut gtk::GtkGestureClick, _n: c_int, _x: f64, _y: f64,
-                                                data: glib::gpointer) {
-    gtk::gtk_gesture_set_state(gesture.cast(), gtk::GTK_EVENT_SEQUENCE_CLAIMED);
-    toggle_help_panel(data.cast());
-}
-
-unsafe extern "C" fn on_history_clicked(btn: *mut gtk::GtkButton, data: glib::gpointer) {
-    let app = data.cast::<AppData>();
-    if btn.cast::<Widget>() == bar_get(app).history_back_btn {
-        go_back_directory(app);
-    } else {
-        go_forward_directory(app);
-    }
-}
-
-unsafe extern "C" fn unparent_idle(data: glib::gpointer) -> Gboolean {
-    gtk::gtk_widget_unparent(data.cast());
-    gobject::g_object_unref(data.cast());
-    glib::G_SOURCE_REMOVE
-}
-
-unsafe extern "C" fn on_history_menu_closed(popover: *mut gtk::GtkPopover, _data: glib::gpointer) {
-    glib::g_idle_add(Some(unparent_idle), gobject::g_object_ref(popover.cast()).cast());
 }
 
 /// A popover under parent, no arrow, unparented once closed
-unsafe fn popover_new(parent: *mut Widget) -> *mut Widget {
-    let popover = gtk::gtk_popover_new();
-    gtk::gtk_widget_set_parent(popover, parent);
-    gtk::gtk_popover_set_has_arrow(popover.cast(), FALSE);
-    gtk::gtk_popover_set_position(popover.cast(), gtk::GTK_POS_BOTTOM);
+fn popover_new(parent: &gtk::Widget) -> gtk::Popover {
+    let popover = gtk::Popover::new();
+    popover.set_parent(parent);
+    popover.set_has_arrow(false);
+    popover.set_position(gtk::PositionType::Bottom);
     popover
 }
 
-unsafe fn popover_show(popover: *mut Widget, child: *mut Widget) {
-    gtk::gtk_popover_set_child(popover.cast(), child);
-    connect(popover.cast(), c"closed", on_history_menu_closed as *const (), null_mut());
-    gtk::gtk_popover_popup(popover.cast());
+fn popover_show(popover: &gtk::Popover, child: &impl IsA<gtk::Widget>) {
+    popover.set_child(Some(child));
+    popover.connect_closed(|popover| {
+        let popover = popover.clone();
+        glib::idle_add_local_once(move || popover.unparent());
+    });
+    popover.popup();
 }
 
 #[cfg(windows)]
@@ -324,174 +362,159 @@ extern "system" {
 }
 
 #[cfg(windows)]
-unsafe extern "C" fn on_drive_btn_clicked(b: *mut gtk::GtkButton, data: glib::gpointer) {
-    let popover = data.cast::<Widget>();
-    let app = gobject::g_object_get_data(popover.cast(), c"app".as_ptr()).cast::<AppData>();
-    let drive_path = gobject::g_object_get_data(b.cast(), c"drive-path".as_ptr()).cast::<c_char>();
-    gtk::gtk_popover_popdown(popover.cast());
-    if !app.is_null() && !drive_path.is_null() {
-        reload_directory(app, drive_path);
-    }
-}
-
-#[cfg(windows)]
-unsafe fn show_drive_switcher(parent: *mut Widget, app: *mut AppData) {
-    let drives = GetLogicalDrives();
+fn show_drive_switcher(parent: &gtk::Widget, app: *mut AppData) {
+    // SAFETY: a Win32 call without arguments
+    let drives = unsafe { GetLogicalDrives() };
     if drives == 0 {
         return;
     }
     let popover = popover_new(parent);
-    gobject::g_object_set_data(popover.cast(), c"app".as_ptr(), app.cast());
-    let b = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 2);
-    margins(b, 6);
+    let b = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    margins(&b, 6);
     for i in 0..26u8 {
         if drives & (1 << i) != 0 {
             let letter = b'A' + i;
-            let path = [letter, b':', b'\\', 0];
-            let label = [letter, b':', 0];
-            let btn = gtk::gtk_button_new();
-            gtk::gtk_button_set_child(btn.cast(), glyph_label_new(c"root".as_ptr(), label.as_ptr().cast()));
-            gtk::gtk_button_set_has_frame(btn.cast(), FALSE);
-            gobject::g_object_set_data_full(btn.cast(), c"drive-path".as_ptr(),
-                                            glib::g_strdup(path.as_ptr().cast()).cast(), Some(glib::g_free));
-            connect(btn.cast(), c"clicked", on_drive_btn_clicked as *const (), popover.cast());
-            gtk::gtk_box_append(b.cast(), btn);
+            let path = CString::new([letter, b':', b'\\']).unwrap_or_default();
+            let label = CString::new([letter, b':']).unwrap_or_default();
+            let btn = gtk::Button::new();
+            btn.set_child(Some(&glyph_label(Some(b"root"), Some(&label))));
+            btn.set_has_frame(false);
+            btn.connect_clicked(glib::clone!(#[weak] popover, move |_| {
+                popover.popdown();
+                if !app.is_null() {
+                    // SAFETY: the application, a C string
+                    unsafe { reload_directory(app, path.as_ptr()) };
+                }
+            }));
+            b.append(&btn);
         }
     }
-    popover_show(popover, b);
-}
-
-unsafe extern "C" fn on_history_item_clicked(btn: *mut gtk::GtkButton, data: glib::gpointer) {
-    let popover = data.cast::<Widget>();
-    let app = gobject::g_object_get_data(popover.cast(), c"app".as_ptr()).cast::<AppData>();
-    let back = gobject::g_object_get_data(popover.cast(), c"back".as_ptr()) as isize as Gboolean;
-    let steps = gobject::g_object_get_data(btn.cast(), c"steps".as_ptr()) as usize as c_uint;
-    gtk::gtk_popover_popdown(popover.cast());
-    go_history_directory(app, back, steps);
+    popover_show(&popover, &b);
 }
 
 /// The folder as shown in the menu: its name, then where it is (~ for home)
-unsafe fn history_item_new(app: *mut AppData, path: *const c_char) -> *mut Widget {
-    let row = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 24);
-    let name = remote_path_display_name(app, path);
-    let label = gtk::gtk_label_new(name);
-    glib::g_free(name.cast());
-    gtk::gtk_label_set_xalign(label.cast(), 0.0);
-    gtk::gtk_widget_set_hexpand(label, TRUE);
-    gtk::gtk_box_append(row.cast(), label);
+fn history_item_new(app: *mut AppData, path: &[u8]) -> gtk::Button {
+    let c = crate::glib::cstring(path);
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 24);
+    // SAFETY: the application, a C string; the result is ours
+    let name = unsafe { crate::glib::take(remote_path_display_name(app, c.as_ptr())) }.unwrap_or_default();
+    let label = gtk::Label::new(Some(&lossy(&name)));
+    label.set_xalign(0.0);
+    label.set_hexpand(true);
+    row.append(&label);
 
-    let parent = glib::g_path_get_dirname(path);
-    let home_len = home_prefix(parent, glib::g_get_home_dir());
-    let remote_where = remote_path_display_parent(app, path); // machine:folder
-    let where_ = if !remote_where.is_null() {
-        remote_where
-    } else if home_len > 0 {
-        glib::g_strconcat(c"~".as_ptr(), parent.add(home_len), null::<c_char>())
-    } else {
-        glib::g_strdup(parent)
+    let parent = crate::glib::dirname(path);
+    let home_len = home_prefix(&parent, &home_dir());
+    // SAFETY: as above
+    let remote_where = unsafe { crate::glib::take(remote_path_display_parent(app, c.as_ptr())) }; // machine:folder
+    let where_ = match remote_where {
+        Some(w) => w,
+        None if home_len > 0 => [&b"~"[..], &parent[home_len..]].concat(),
+        None => parent,
     };
-    let dir = gtk::gtk_label_new(where_);
-    gtk::gtk_widget_add_css_class(dir, c"dim-label".as_ptr());
-    gtk::gtk_label_set_ellipsize(dir.cast(), gtk4::pango::ffi::PANGO_ELLIPSIZE_START);
-    gtk::gtk_label_set_max_width_chars(dir.cast(), 48);
-    gtk::gtk_box_append(row.cast(), dir);
-    glib::g_free(where_.cast());
-    glib::g_free(parent.cast());
+    let dir = gtk::Label::new(Some(&lossy(&where_)));
+    dir.add_css_class("dim-label");
+    dir.set_ellipsize(gtk::pango::EllipsizeMode::Start);
+    dir.set_max_width_chars(48);
+    row.append(&dir);
 
-    let btn = gtk::gtk_button_new();
-    gtk::gtk_button_set_has_frame(btn.cast(), FALSE);
-    gtk::gtk_button_set_child(btn.cast(), row);
-    let shown_path = remote_path_display(app, path);
-    gtk::gtk_widget_set_tooltip_text(btn, shown_path);
-    glib::g_free(shown_path.cast());
+    let btn = gtk::Button::new();
+    btn.set_has_frame(false);
+    btn.set_child(Some(&row));
+    btn.set_tooltip_text(path_display(app, path).as_deref());
     btn
 }
 
-unsafe extern "C" fn on_history_right_clicked(gesture: *mut gtk::GtkGestureClick, _n: c_int, _x: f64, _y: f64,
-                                              data: glib::gpointer) {
-    let app = data.cast::<AppData>();
-    gtk::gtk_gesture_set_state(gesture.cast(), gtk::GTK_EVENT_SEQUENCE_CLAIMED);
-    let button = gtk::gtk_event_controller_get_widget(gesture.cast());
-    let back = button == bar_get(app).history_back_btn;
-    let folders: Vec<std::ffi::CString> = nav_history_folders(app, back).iter().map(|f| crate::glib::cstring(f)).collect();
+fn on_history_right_clicked(app: *mut AppData, button: &gtk::Widget, back: bool) {
+    let folders = nav_history_folders(app, back);
     if folders.is_empty() {
         return;
     }
-
     let popover = popover_new(button);
-    gtk::gtk_widget_set_halign(popover, gtk::GTK_ALIGN_START);
-    gobject::g_object_set_data(popover.cast(), c"app".as_ptr(), app.cast());
-    gobject::g_object_set_data(popover.cast(), c"back".as_ptr(), back as isize as glib::gpointer);
-
-    let b = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
-    for (i, path) in folders.iter().enumerate().take(HISTORY_MENU_MAX as usize) {
-        let i = i as c_uint;
-        let path = path.as_ptr();
+    popover.set_halign(gtk::Align::Start);
+    let b = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    for (i, path) in folders.iter().enumerate().take(HISTORY_MENU_MAX) {
         let item = history_item_new(app, path);
         // A deleted folder is listed but cannot be picked (no wait per item)
-        let ok = vfs_is_remote(crate::glib::cstr(path).unwrap_or_default()) || glib::g_file_test(path, glib::G_FILE_TEST_IS_DIR) != FALSE;
-        gtk::gtk_widget_set_sensitive(item, ok as Gboolean);
-        gobject::g_object_set_data(item.cast(), c"steps".as_ptr(), (i + 1) as usize as glib::gpointer);
-        connect(item.cast(), c"clicked", on_history_item_clicked as *const (), popover.cast());
-        gtk::gtk_box_append(b.cast(), item);
+        let ok = vfs_is_remote(path) || crate::glib::path_from_bytes(path).is_dir();
+        item.set_sensitive(ok);
+        let steps = (i + 1) as c_uint;
+        item.connect_clicked(glib::clone!(#[weak] popover, move |_| {
+            popover.popdown();
+            // SAFETY: the application
+            unsafe { go_history_directory(app, back as c_int, steps) };
+        }));
+        b.append(&item);
     }
-    popover_show(popover, b);
+    popover_show(&popover, &b);
 }
 
-unsafe fn history_button_new(app: *mut AppData, icon: &CStr, tooltip: *const c_char) -> *mut Widget {
-    let btn = icon_button_new(icon.as_ptr(), tooltip);
-    gtk::gtk_widget_add_css_class(btn, c"breadcrumb-item".as_ptr());
-    connect(btn.cast(), c"clicked", on_history_clicked as *const (), app.cast());
-    let right = gtk::gtk_gesture_click_new();
-    gtk::gtk_gesture_single_set_button(right.cast(), GDK_BUTTON_SECONDARY);
-    connect(right.cast(), c"pressed", on_history_right_clicked as *const (), app.cast());
-    gtk::gtk_widget_add_controller(btn, right.cast());
+fn history_button_new(app: *mut AppData, icon: &CStr, tooltip: &'static CStr, back: bool) -> gtk::Button {
+    let btn = icon_button(icon, Some(tooltip));
+    btn.add_css_class("breadcrumb-item");
+    // SAFETY: the application
+    btn.connect_clicked(move |_| unsafe {
+        if back {
+            go_back_directory(app);
+        } else {
+            go_forward_directory(app);
+        }
+    });
+    let right = gtk::GestureClick::new();
+    right.set_button(gtk::gdk::BUTTON_SECONDARY);
+    right.connect_pressed(move |gesture, _, _, _| {
+        gesture.set_state(gtk::EventSequenceState::Claimed);
+        if let Some(button) = gesture.widget() {
+            on_history_right_clicked(app, &button, back);
+        }
+    });
+    btn.add_controller(right);
     btn
 }
 
-unsafe fn history_buttons_new(app: *mut AppData) -> *mut Widget {
-    let t = bar_get(app);
-    let b = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 0);
-    gtk::gtk_widget_set_valign(b, gtk::GTK_ALIGN_CENTER);
-    t.history_back_btn = history_button_new(app, c"go-previous",
-                                            tr_static("Back (Shift+H) — Right-Click: Folders Before"));
-    t.history_fwd_btn = history_button_new(app, c"go-next",
-                                           tr_static("Forward (Shift+L) — Right-Click: Folders After"));
-    gtk::gtk_box_append(b.cast(), t.history_back_btn);
-    gtk::gtk_box_append(b.cast(), t.history_fwd_btn);
+fn history_buttons_new(app: *mut AppData) -> gtk::Box {
+    let b = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    b.set_valign(gtk::Align::Center);
+    let back = history_button_new(app, c"go-previous", tr_static_cstr("Back (Shift+H) — Right-Click: Folders Before"), true);
+    let fwd = history_button_new(app, c"go-next", tr_static_cstr("Forward (Shift+L) — Right-Click: Folders After"), false);
+    b.append(&back);
+    b.append(&fwd);
+    bar_edit(app, |t| {
+        t.history_back_btn = Some(back);
+        t.history_fwd_btn = Some(fwd);
+    });
     b
 }
 
-unsafe extern "C" fn on_layout_back_clicked(_btn: *mut gtk::GtkButton, data: glib::gpointer) {
-    layout_history_back(data.cast());
-}
-
-unsafe extern "C" fn on_layout_fwd_clicked(_btn: *mut gtk::GtkButton, data: glib::gpointer) {
-    layout_history_forward(data.cast());
-}
-
-unsafe fn layout_history_button_new(icon: &CStr, tooltip: *const c_char, cb: *const (), app: *mut AppData)
-                                    -> *mut Widget {
-    let btn = icon_button_new(icon.as_ptr(), tooltip);
-    gtk::gtk_widget_add_css_class(btn, c"status-pill".as_ptr());
-    gtk::gtk_widget_add_css_class(btn, c"layout-history-btn".as_ptr());
-    gtk::gtk_widget_set_sensitive(btn, FALSE);
-    connect(btn.cast(), c"clicked", cb, app.cast());
+fn layout_history_button_new(icon: &CStr, tooltip: &'static CStr, app: *mut AppData, back: bool) -> gtk::Button {
+    let btn = icon_button(icon, Some(tooltip));
+    btn.add_css_class("status-pill");
+    btn.add_css_class("layout-history-btn");
+    btn.set_sensitive(false);
+    // SAFETY: the application
+    btn.connect_clicked(move |_| unsafe {
+        if back {
+            layout_history_back(app);
+        } else {
+            layout_history_forward(app);
+        }
+    });
     btn
 }
 
-unsafe fn layout_controls_new(app: *mut AppData, layouts_btn: *mut Widget) -> *mut Widget {
-    let t = bar_get(app);
-    let b = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 0);
-    gtk::gtk_widget_set_valign(b, gtk::GTK_ALIGN_CENTER);
-    gtk::gtk_widget_add_css_class(b, c"layout-history-group".as_ptr());
-    t.layout_back_btn = layout_history_button_new(c"go-previous", tr_static("Previous Layout (Alt+Shift+Left)"),
-                                                  on_layout_back_clicked as *const (), app);
-    t.layout_fwd_btn = layout_history_button_new(c"go-next", tr_static("Next Layout (Alt+Shift+Right)"),
-                                                 on_layout_fwd_clicked as *const (), app);
-    gtk::gtk_box_append(b.cast(), t.layout_back_btn);
-    gtk::gtk_box_append(b.cast(), layouts_btn);
-    gtk::gtk_box_append(b.cast(), t.layout_fwd_btn);
+fn layout_controls_new(app: *mut AppData, layouts_btn: &gtk::Widget) -> gtk::Box {
+    let b = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    b.set_valign(gtk::Align::Center);
+    b.add_css_class("layout-history-group");
+    let back = layout_history_button_new(c"go-previous", tr_static_cstr("Previous Layout (Alt+Shift+Left)"), app, true);
+    let fwd = layout_history_button_new(c"go-next", tr_static_cstr("Next Layout (Alt+Shift+Right)"), app, false);
+    b.append(&back);
+    b.append(layouts_btn);
+    b.append(&fwd);
+    bar_edit(app, |t| {
+        t.layout_back_btn = Some(back);
+        t.layout_fwd_btn = Some(fwd);
+    });
     b
 }
 
@@ -504,465 +527,479 @@ fn mode_name(mode: c_int) -> &'static CStr {
 }
 
 /// The global mode only: an editor tab's own mode is set from its tab menu
-unsafe extern "C" fn on_mode_item_clicked(b: *mut gtk::GtkButton, data: glib::gpointer) {
-    let popover = data.cast::<Widget>();
-    let app = gobject::g_object_get_data(b.cast(), c"app".as_ptr()).cast::<AppData>();
-    let mode = gobject::g_object_get_data(b.cast(), c"mode".as_ptr()) as isize as c_int;
-    gtk::gtk_popover_popdown(popover.cast());
-    if !app.is_null() && mode != (*app).default_editor_mode {
+fn set_global_mode(app: *mut AppData, mode: c_int) {
+    if app.is_null() || mode == app_ref(app).default_editor_mode {
+        return;
+    }
+    // SAFETY: the application (written)
+    unsafe {
         (*app).default_editor_mode = mode;
         (*app).nav_prefix = NAV_PREFIX_NONE; // a prefix of the old mode (g, C-x)
         (*app).nav_recenter_step = 0;
         search_mode_changed(app);
-        update_path_label(app);
     }
+    update_path_label(app);
 }
 
-unsafe extern "C" fn on_mode_pill_clicked(btn: *mut gtk::GtkButton, data: glib::gpointer) {
-    let app = data.cast::<AppData>();
-    let popover = popover_new(btn.cast());
-    let b = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 2);
-    margins(b, 6);
-    let title = gtk::gtk_label_new(tr_static("Global Mode"));
-    gtk::gtk_widget_add_css_class(title, c"dim-label".as_ptr());
-    gtk::gtk_widget_set_margin_bottom(title, 2);
-    gtk::gtk_box_append(b.cast(), title);
+fn on_mode_pill_clicked(app: *mut AppData, btn: &gtk::Button) {
+    let popover = popover_new(btn.upcast_ref());
+    let b = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    margins(&b, 6);
+    let title = gtk::Label::new(Some(s(tr_static_cstr("Global Mode"))));
+    title.add_css_class("dim-label");
+    title.set_margin_bottom(2);
+    b.append(&title);
     for mode in [EDITOR_MODE_NOTEPAD, EDITOR_MODE_EMACS, EDITOR_MODE_VIM] {
-        let item = gtk::gtk_button_new_with_label(mode_name(mode).as_ptr());
-        gtk::gtk_button_set_has_frame(item.cast(), FALSE);
-        if mode == (*app).default_editor_mode {
-            gtk::gtk_widget_add_css_class(item, c"menu-item-current".as_ptr());
+        let item = gtk::Button::with_label(s(mode_name(mode)));
+        item.set_has_frame(false);
+        if mode == app_ref(app).default_editor_mode {
+            item.add_css_class("menu-item-current");
         }
-        gobject::g_object_set_data(item.cast(), c"app".as_ptr(), app.cast());
-        gobject::g_object_set_data(item.cast(), c"mode".as_ptr(), mode as isize as glib::gpointer);
-        connect(item.cast(), c"clicked", on_mode_item_clicked as *const (), popover.cast());
-        gtk::gtk_box_append(b.cast(), item);
+        item.connect_clicked(glib::clone!(#[weak] popover, move |_| {
+            popover.popdown();
+            set_global_mode(app, mode);
+        }));
+        b.append(&item);
     }
-    popover_show(popover, b);
+    popover_show(&popover, &b);
 }
 
-unsafe fn mode_button_new(app: *mut AppData) -> *mut Widget {
-    let btn = gtk::gtk_button_new();
-    gtk::gtk_button_set_has_frame(btn.cast(), FALSE);
-    gtk::gtk_widget_set_focusable(btn, FALSE);
-    gtk::gtk_widget_add_css_class(btn, c"status-pill".as_ptr());
-    gtk::gtk_widget_set_tooltip_text(btn,
-                                     tr_static("Global Mode: Keys of the Explorer and Preview, Mode of New Editor Tabs"));
-    connect(btn.cast(), c"clicked", on_mode_pill_clicked as *const (), app.cast());
-    icon_button_set_content(btn, c"input-keyboard".as_ptr(), mode_name((*app).default_editor_mode).as_ptr());
-    gobject::g_object_set_data(btn.cast(), c"mode-state".as_ptr(),
-                               ((*app).default_editor_mode + 1) as isize as glib::gpointer);
-    bar_get(app).mode_btn = btn;
+fn mode_button_new(app: *mut AppData) -> gtk::Button {
+    let btn = gtk::Button::new();
+    btn.set_has_frame(false);
+    btn.set_focusable(false);
+    btn.add_css_class("status-pill");
+    btn.set_tooltip_text(Some(s(tr_static_cstr("Global Mode: Keys of the Explorer and Preview, Mode of New Editor Tabs"))));
+    btn.connect_clicked(move |btn| on_mode_pill_clicked(app, btn));
+    let mode = app_ref(app).default_editor_mode;
+    icon_button_content(&btn, c"input-keyboard", Some(mode_name(mode)));
+    let b2 = btn.clone();
+    bar_edit(app, |t| {
+        t.mode_btn = Some(b2);
+        t.mode_state = mode + 1;
+    });
     btn
 }
 
 /// A breadcrumb: its label, its folder, the icon before the label (icons.rs)
 struct Seg {
-    label: *mut c_char,
-    full_path: *mut c_char,
-    glyph: Option<&'static CStr>,
+    label: Vec<u8>,
+    full_path: Vec<u8>,
+    glyph: Option<&'static [u8]>,
 }
 
 /// A panel pill of the top bar: icon and label, no frame, never focused
-unsafe fn pill_new(icon: &CStr, label: *const c_char, tooltip: *const c_char) -> *mut Widget {
-    let btn = gtk::gtk_button_new();
-    icon_button_set_content(btn, icon.as_ptr(), label);
-    gtk::gtk_button_set_has_frame(btn.cast(), FALSE);
-    gtk::gtk_widget_set_focusable(btn, FALSE);
-    gtk::gtk_widget_add_css_class(btn, c"status-pill".as_ptr());
-    gtk::gtk_widget_set_tooltip_text(btn, tooltip);
+fn pill_new(icon: &CStr, label: &CStr, tooltip: &str) -> gtk::Button {
+    let btn = gtk::Button::new();
+    icon_button_content(&btn, icon, Some(label));
+    btn.set_has_frame(false);
+    btn.set_focusable(false);
+    btn.add_css_class("status-pill");
+    btn.set_tooltip_text(Some(tooltip));
     btn
 }
 
 /// A short vertical rule between groups of pills
-unsafe fn separator_new() -> *mut Widget {
-    let sep = gtk::gtk_separator_new(gtk::GTK_ORIENTATION_VERTICAL);
-    gtk::gtk_widget_add_css_class(sep, c"topbar-sep".as_ptr());
-    gtk::gtk_widget_set_valign(sep, gtk::GTK_ALIGN_CENTER);
+fn separator_new() -> gtk::Separator {
+    let sep = gtk::Separator::new(gtk::Orientation::Vertical);
+    sep.add_css_class("topbar-sep");
+    sep.set_valign(gtk::Align::Center);
     sep
 }
 
-unsafe fn breadcrumb_sep(text: &CStr) -> *mut Widget {
-    let sep = gtk::gtk_label_new(text.as_ptr());
-    gtk::gtk_widget_add_css_class(sep, c"breadcrumb-sep".as_ptr());
+fn breadcrumb_sep(text: &str) -> gtk::Label {
+    let sep = gtk::Label::new(Some(text));
+    sep.add_css_class("breadcrumb-sep");
     sep
+}
+
+/// The mount of the active machine the folder base is in (its own folder,
+/// index 0, or one of its disks): (mount, remote root, index, machine label)
+fn active_mount(app: *mut AppData, base: &[u8]) -> Option<(Vec<u8>, Vec<u8>, c_uint, Vec<u8>)> {
+    // SAFETY: the application
+    let rm = unsafe { remote_get_active_machine(app) };
+    let label = machine_ref(rm).map(|m| m.name_bytes().or_else(|| m.host_bytes()).unwrap_or_default())?;
+    let mut i: c_uint = 0;
+    loop {
+        let mut mount: *const c_char = std::ptr::null();
+        let mut root: *const c_char = std::ptr::null();
+        // SAFETY: a machine of the store, used at once; its strings copied
+        let (more, mount, root) = unsafe {
+            let more = remote_machine_mount_nth(rm, i, &mut mount, &mut root) != 0;
+            (more, crate::glib::cstr(mount).map(<[u8]>::to_vec), crate::glib::cstr(root).map(<[u8]>::to_vec))
+        };
+        if !more {
+            return None;
+        }
+        let mount = mount.unwrap_or_default();
+        let n = mount.len();
+        if base.starts_with(&mount) && matches!(base.get(n), None | Some(b'/') | Some(b'\\')) {
+            return Some((mount, root.unwrap_or_default(), i, label));
+        }
+        i += 1;
+    }
+}
+
+/// g_build_filename() of a folder and a plain name: one separator between
+/// them (on Windows the last one the folder uses), its leading ones kept
+fn build_filename(dir: &[u8], part: &[u8]) -> Vec<u8> {
+    let is_sep = |c: u8| c == b'/' || (cfg!(windows) && c == b'\\');
+    let sep = if cfg!(windows) { dir.iter().rev().copied().find(|&c| is_sep(c)).unwrap_or(b'\\') } else { b'/' };
+    let end = dir.iter().rposition(|&c| !is_sep(c)).map_or(0, |e| e + 1);
+    let mut out = if end == 0 { dir.to_vec() } else { [&dir[..end], &[sep][..]].concat() };
+    out.extend_from_slice(part);
+    out
 }
 
 /// The segments of base_dir: its root (a machine's mount, a UNC share, ~,
 /// a drive, /) then each folder
-unsafe fn segments(app: *mut AppData) -> Vec<Seg> {
-    let base = (*app).base_dir;
+fn segments(app: *mut AppData, base: &[u8]) -> Vec<Seg> {
     let mut segs = Vec::new();
-    let home = glib::g_get_home_dir();
-    let home_len = home_prefix(base, home);
-
-    // The mount of the active machine the folder is in: its own folder
-    // (index 0) or one of its disks
-    let act_rm: *mut RemoteMachine = remote_get_active_machine(app);
-    let mut act_mount: *const c_char = null();
-    let mut act_root: *const c_char = null();
-    let mut act_index: c_uint = 0;
-    let mut i: c_uint = 0;
-    while !act_rm.is_null() && remote_machine_mount_nth(act_rm, i, &mut act_mount, &mut act_root) != FALSE {
-        let n = libc::strlen(act_mount);
-        let c = *base.add(n.min(libc::strlen(base))) as u8;
-        if libc::strncmp(base, act_mount, n) == 0 && (c == 0 || c == b'/' || c == b'\\') {
-            act_index = i;
-            break;
-        }
-        act_mount = null();
-        i += 1;
-    }
-    let is_remote_mount = !act_mount.is_null();
+    let home = home_dir();
+    let home_len = home_prefix(base, &home);
+    let act = active_mount(app, base);
 
     // A UNC folder: "\\host\share" first, "WSL: Ubuntu" for a
     // distribution's files
-    let base_bytes = CStr::from_ptr(base).to_bytes();
-    let unc_len = if is_remote_mount { 0 } else { wsl_distros::unc_root(base_bytes).map_or(0, |root| root.0) };
+    let unc_len = if act.is_some() { 0 } else { wsl_distros::unc_root(base).map_or(0, |root| root.0) };
 
-    let accum: *mut c_char;
-    let rest: *const c_char;
-    let b0 = *base as u8;
+    let accum: Vec<u8>;
+    let rest: &[u8];
     if unc_len > 0 {
-        let distro = wsl_distros::distro_of_path(base_bytes).map_or(null_mut(), crate::glib::strdup);
-        let root_title = if distro.is_null() {
-            glib::g_strndup(base, unc_len)
-        } else {
-            glib::g_strdup_printf(c"WSL: %s".as_ptr(), distro)
+        let distro = wsl_distros::distro_of_path(base);
+        let root_path = base[..unc_len].to_vec();
+        let root_title = match distro {
+            Some(d) => [&b"WSL: "[..], d].concat(),
+            None => root_path.clone(),
         };
-        let root_path = glib::g_strndup(base, unc_len);
-        let glyph = if distro.is_null() { c"folder-remote" } else { c"computer" };
-        accum = glib::g_strdup(root_path);
+        let glyph: &'static [u8] = if distro.is_some() { b"computer" } else { b"folder-remote" };
+        accum = root_path.clone();
         segs.push(Seg { label: root_title, full_path: root_path, glyph: Some(glyph) });
-        rest = base.add(unc_len);
-        glib::g_free(distro.cast());
-    } else if is_remote_mount {
-        let mount_len = libc::strlen(act_mount);
-        let label = if (*act_rm).name.is_null() { (*act_rm).host } else { (*act_rm).name };
-        let root_title = if act_index == 0 {
-            glib::g_strdup(label)
-        } else {
-            glib::g_strdup_printf(c"%s:%s".as_ptr(), label, act_root)
-        };
-        segs.push(Seg { label: root_title, full_path: glib::g_strdup(act_mount), glyph: Some(c"remote-connected") });
-        accum = glib::g_strdup(act_mount);
-        rest = base.add(mount_len);
+        rest = &base[unc_len..];
+    } else if let Some((mount, root, index, label)) = act {
+        let root_title = if index == 0 { label } else { [&label[..], b":", &root[..]].concat() };
+        segs.push(Seg { label: root_title, full_path: mount.clone(), glyph: Some(b"remote-connected") });
+        rest = &base[mount.len()..];
+        accum = mount;
     } else if home_len > 0 {
-        segs.push(Seg { label: glib::g_strdup(c"~".as_ptr()), full_path: glib::g_strdup(home), glyph: Some(c"home") });
-        accum = glib::g_strdup(home);
-        rest = base.add(home_len);
-    } else if b0.is_ascii_alphabetic() && *base.add(1) as u8 == b':' {
-        let letter = b0.to_ascii_uppercase() as c_int;
-        let root_title = glib::g_strdup_printf(c"%c:".as_ptr(), letter);
-        let drive_root = glib::g_strdup_printf(c"%c:\\".as_ptr(), letter);
-        accum = glib::g_strdup(drive_root);
-        segs.push(Seg { label: root_title, full_path: drive_root, glyph: Some(c"root") });
-        let c2 = *base.add(2) as u8;
-        rest = base.add(if c2 == b'\\' || c2 == b'/' { 3 } else { 2 });
+        segs.push(Seg { label: b"~".to_vec(), full_path: home.clone(), glyph: Some(b"home") });
+        accum = home.clone();
+        rest = &base[home_len..];
+    } else if base.first().is_some_and(u8::is_ascii_alphabetic) && base.get(1) == Some(&b':') {
+        let letter = base[0].to_ascii_uppercase();
+        let drive_root = vec![letter, b':', b'\\'];
+        accum = drive_root.clone();
+        segs.push(Seg { label: vec![letter, b':'], full_path: drive_root, glyph: Some(b"root") });
+        rest = &base[if matches!(base.get(2), Some(b'\\') | Some(b'/')) { 3 } else { 2 }..];
     } else {
-        segs.push(Seg { label: glib::g_strdup(c"/".as_ptr()), full_path: glib::g_strdup(c"/".as_ptr()),
-                        glyph: Some(c"root") });
-        accum = glib::g_strdup(c"/".as_ptr());
+        segs.push(Seg { label: b"/".to_vec(), full_path: b"/".to_vec(), glyph: Some(b"root") });
+        accum = b"/".to_vec();
         rest = base;
     }
 
     let mut accum = accum;
-    let rest_norm = glib::g_strdup(rest);
-    let mut p = rest_norm;
-    while *p != 0 {
-        if *p as u8 == b'\\' {
-            *p = b'/' as c_char;
-        }
-        p = p.add(1);
+    let rest_norm: Vec<u8> = rest.iter().map(|&c| if c == b'\\' { b'/' } else { c }).collect();
+    for part in rest_norm.split(|&c| c == b'/').filter(|p| !p.is_empty()) {
+        accum = build_filename(&accum, part);
+        segs.push(Seg { label: part.to_vec(), full_path: accum.clone(), glyph: None });
     }
-    let parts = glib::g_strsplit(rest_norm, c"/".as_ptr(), -1);
-    glib::g_free(rest_norm.cast());
-    let mut k = 0;
-    while !parts.is_null() && !(*parts.add(k)).is_null() {
-        let part = *parts.add(k);
-        k += 1;
-        if *part == 0 {
-            continue;
-        }
-        let next = glib::g_build_filename(accum, part, null::<c_char>());
-        glib::g_free(accum.cast());
-        accum = next;
-        segs.push(Seg { label: glib::g_strdup(part), full_path: glib::g_strdup(accum), glyph: None });
-    }
-    glib::g_strfreev(parts);
-    glib::g_free(accum.cast());
     segs
 }
 
-unsafe fn build_breadcrumbs(app: *mut AppData, crumbs: *mut Widget) {
-    loop {
-        let child = gtk::gtk_widget_get_first_child(crumbs);
-        if child.is_null() {
-            break;
-        }
-        gtk::gtk_box_remove(crumbs.cast(), child);
+fn build_breadcrumbs(app: *mut AppData, crumbs: &gtk::Box, base: &[u8]) {
+    while let Some(child) = crumbs.first_child() {
+        crumbs.remove(&child);
     }
-    let segs = segments(app);
+    let segs = segments(app, base);
     let total = segs.len();
     let mut i = 0;
     while i < total {
         // Collapse middle segments if path is very deep (> 6 segments)
         if total > 6 && i == 1 {
-            gtk::gtk_box_append(crumbs.cast(), breadcrumb_sep(c"›"));
-            gtk::gtk_box_append(crumbs.cast(), breadcrumb_sep(c"…"));
+            crumbs.append(&breadcrumb_sep("›"));
+            crumbs.append(&breadcrumb_sep("…"));
             i = total - 4;
         }
         if i > 0 {
-            gtk::gtk_box_append(crumbs.cast(), breadcrumb_sep(c"›"));
+            crumbs.append(&breadcrumb_sep("›"));
         }
-        let s = &segs[i];
+        let seg = &segs[i];
         let is_last = i == total - 1;
-        let glyph = if is_last && i > 0 { Some(c"folder") } else { s.glyph };
-        let btn = gtk::gtk_button_new();
+        let glyph = if is_last && i > 0 { Some(&b"folder"[..]) } else { seg.glyph };
+        let btn = gtk::Button::new();
         match glyph {
-            Some(g) => gtk::gtk_button_set_child(btn.cast(), glyph_label_new(g.as_ptr(), s.label)),
-            None => gtk::gtk_button_set_label(btn.cast(), s.label),
+            Some(g) => btn.set_child(Some(&glyph_label(Some(g), Some(&crate::glib::cstring(&seg.label))))),
+            None => btn.set_label(&lossy(&seg.label)),
         }
-        gtk::gtk_button_set_has_frame(btn.cast(), FALSE);
-        gtk::gtk_widget_set_focusable(btn, FALSE);
-        gtk::gtk_widget_add_css_class(btn, if is_last { c"breadcrumb-current" } else { c"breadcrumb-item" }.as_ptr());
-        let shown_path = remote_path_display(app, s.full_path);
-        gtk::gtk_widget_set_tooltip_text(btn, shown_path);
-        glib::g_free(shown_path.cast());
-        gobject::g_object_set_data_full(btn.cast(), c"target-path".as_ptr(), glib::g_strdup(s.full_path).cast(),
-                                        Some(glib::g_free));
-        connect(btn.cast(), c"clicked", on_breadcrumb_clicked as *const (), app.cast());
-        gtk::gtk_box_append(crumbs.cast(), btn);
+        btn.set_has_frame(false);
+        btn.set_focusable(false);
+        btn.add_css_class(if is_last { "breadcrumb-current" } else { "breadcrumb-item" });
+        btn.set_tooltip_text(path_display(app, &seg.full_path).as_deref());
+        let target = Rc::new(seg.full_path.clone());
+        set_rust_data(&btn, TOPBAR_TARGET_PATH, target.clone());
+        btn.connect_clicked(move |btn| on_breadcrumb_clicked(app, btn, &target));
+        crumbs.append(&btn);
         i += 1;
     }
-    for s in segs {
-        glib::g_free(s.label.cast());
-        glib::g_free(s.full_path.cast());
-    }
-    gobject::g_object_set_data_full(crumbs.cast(), c"built-dir".as_ptr(), glib::g_strdup((*app).base_dir).cast(),
-                                    Some(glib::g_free));
+    set_rust_data(crumbs, TOPBAR_BUILT_DIR, Rc::new(base.to_vec()));
 }
 
-/// # Safety
-/// `app` is an AppData; main thread.
-pub unsafe extern "C" fn update_path_label(app: *mut AppData) {
-    const SORT_NAMES: [&CStr; SORT_COUNT as usize] = [c"name", c"date", c"size", c"ext"];
-    let t = bar_get(app);
+/// The state shown again: the hidden state label, the breadcrumbs, the
+/// arrows, the pills (APP_EVENT_CHROME_CHANGED); the event handler's C
+/// signature, `app` the application
+pub extern "C" fn update_path_label(app: *mut AppData) {
+    const SORT_NAMES: [&str; SORT_COUNT as usize] = ["name", "date", "size", "ext"];
+    let t = bar_of(app);
+    let base = base_dir(app);
+    let a = app_ref(app);
 
-    if !t.path_label.is_null() {
-        let text = glib::g_strdup_printf(c"Directory: %s   [sort: %s] [hidden: %s] [view: %s]".as_ptr(),
-                                         (*app).base_dir, SORT_NAMES[(*app).sort_mode as usize].as_ptr(),
-                                         if (*app).show_hidden != FALSE { c"on" } else { c"off" }.as_ptr(),
-                                         if (*app).sidebar_view == SIDEBAR_VIEW_BOOKMARKS {
-                                             c"bookmarks"
-                                         } else {
-                                             c"files"
-                                         }
-                                         .as_ptr());
-        gtk::gtk_label_set_text(t.path_label.cast(), text);
-        glib::g_free(text.cast());
+    if let Some(label) = &t.path_label {
+        let text = format!("Directory: {}   [sort: {}] [hidden: {}] [view: {}]",
+                           base.as_deref().map_or_else(|| "(null)".to_owned(), lossy),
+                           SORT_NAMES.get(a.sort_mode as usize).copied().unwrap_or("name"),
+                           if a.show_hidden != 0 { "on" } else { "off" },
+                           if a.sidebar_view == SIDEBAR_VIEW_BOOKMARKS { "bookmarks" } else { "files" });
+        label.set_text(&text);
     }
 
-    if !t.breadcrumb_box.is_null() && !(*app).base_dir.is_null() {
-        let built_dir = gobject::g_object_get_data(t.breadcrumb_box.cast(), c"built-dir".as_ptr()).cast::<c_char>();
-        if glib::g_strcmp0(built_dir, (*app).base_dir) != 0 {
-            build_breadcrumbs(app, t.breadcrumb_box);
+    if let (Some(crumbs), Some(base)) = (&t.breadcrumb_box, &base) {
+        let built = rust_data::<_, Vec<u8>>(crumbs, TOPBAR_BUILT_DIR);
+        if built.as_deref() != Some(base) {
+            build_breadcrumbs(app, crumbs, base);
         }
     }
 
-    if !t.history_back_btn.is_null() {
-        gtk::gtk_widget_set_sensitive(t.history_back_btn, nav_history_can_go(app, true) as Gboolean);
-        gtk::gtk_widget_set_sensitive(t.history_fwd_btn, nav_history_can_go(app, false) as Gboolean);
+    if let (Some(back), Some(fwd)) = (&t.history_back_btn, &t.history_fwd_btn) {
+        back.set_sensitive(nav_history_can_go(app, true));
+        fwd.set_sensitive(nav_history_can_go(app, false));
     }
-    if !t.layout_back_btn.is_null() {
-        gtk::gtk_widget_set_sensitive(t.layout_back_btn, layout_history_can_go(app, TRUE));
-        gtk::gtk_widget_set_sensitive(t.layout_fwd_btn, layout_history_can_go(app, FALSE));
+    if let (Some(back), Some(fwd)) = (&t.layout_back_btn, &t.layout_fwd_btn) {
+        // SAFETY: the application
+        unsafe {
+            back.set_sensitive(layout_history_can_go(app, 1) != 0);
+            fwd.set_sensitive(layout_history_can_go(app, 0) != 0);
+        }
     }
 
-    if !t.mode_btn.is_null() {
+    if let Some(mode_btn) = &t.mode_btn {
         // Rebuilt only when the mode changes (stored as mode + 1)
-        let state = (*app).default_editor_mode + 1;
-        if gobject::g_object_get_data(t.mode_btn.cast(), c"mode-state".as_ptr()) as isize as c_int != state {
-            icon_button_set_content(t.mode_btn, c"input-keyboard".as_ptr(), mode_name((*app).default_editor_mode).as_ptr());
-            gobject::g_object_set_data(t.mode_btn.cast(), c"mode-state".as_ptr(), state as isize as glib::gpointer);
+        let mode = app_ref(app).default_editor_mode;
+        if t.mode_state != mode + 1 {
+            icon_button_content(mode_btn, c"input-keyboard", Some(mode_name(mode)));
+            bar_edit(app, |t| t.mode_state = mode + 1);
         }
     }
 
-    let files_vis = (*app).left_vbox.is_null() || visible((*app).left_vbox);
-    let preview_vis = (*app).viewer_box.is_null() || visible((*app).viewer_box);
+    let a = app_ref(app);
+    let files_vis = visible_or_none(a.left_vbox);
+    let preview_vis = visible_or_none(a.viewer_box);
     let editor_vis = editor_shown(app);
-    let term_vis = shown((*app).term_scroll);
+    let term_vis = visible(a.term_scroll);
 
-    if !(*app).editor_paned.is_null() {
-        gtk::gtk_widget_set_visible((*app).editor_paned, (preview_vis || editor_vis) as Gboolean);
-    }
-    if !(*app).right_paned.is_null() {
-        gtk::gtk_widget_set_visible((*app).right_paned, (preview_vis || editor_vis || term_vis) as Gboolean);
-    }
+    set_visible(a.editor_paned, preview_vis || editor_vis);
+    set_visible(a.right_paned, preview_vis || editor_vis || term_vis);
 
-    if !t.files_btn.is_null() {
-        set_class(t.files_btn, c"pill-active", files_vis);
+    if let Some(b) = &t.files_btn {
+        set_class(b, "pill-active", files_vis);
     }
-    if !t.preview_btn.is_null() {
+    if let Some(b) = &t.preview_btn {
         // Editor tabs sharing the panel make it more than a preview
-        if (*app).editor_dedicated == FALSE && editor_has_dockable_tabs(app) != FALSE {
-            icon_button_set_content(t.preview_btn, c"document-print-preview".as_ptr(), tr_static("Main"));
-            gtk::gtk_widget_set_tooltip_text(t.preview_btn, tr_static("Show / Hide Main Panel (Preview and Editor Tabs)"));
+        if app_ref(app).editor_dedicated == 0 && has_dockable_tabs(app) {
+            icon_button_content(b, c"document-print-preview", Some(tr_static_cstr("Main")));
+            b.set_tooltip_text(Some(s(tr_static_cstr("Show / Hide Main Panel (Preview and Editor Tabs)"))));
         } else {
-            icon_button_set_content(t.preview_btn, c"document-print-preview".as_ptr(), tr_static("Preview"));
-            gtk::gtk_widget_set_tooltip_text(t.preview_btn, tr_static("Show / Hide Preview Panel"));
+            icon_button_content(b, c"document-print-preview", Some(tr_static_cstr("Preview")));
+            b.set_tooltip_text(Some(s(tr_static_cstr("Show / Hide Preview Panel"))));
         }
-        set_class(t.preview_btn, c"pill-active", preview_vis);
+        set_class(b, "pill-active", preview_vis);
     }
-    if !t.split_btn.is_null() {
+    if let Some(b) = &t.split_btn {
         // Nothing to move or dock without a tab
-        gtk::gtk_widget_set_visible(t.split_btn, editor_has_dockable_tabs(app));
-        if (*app).editor_dedicated != FALSE {
-            gtk::gtk_widget_add_css_class(t.split_btn, c"tab-action-active".as_ptr());
-            icon_button_set_content(t.split_btn, c"view-paged".as_ptr(), null());
-            gtk::gtk_widget_set_tooltip_text(t.split_btn, tr_static("Merge Tabs into Main Panel"));
+        b.set_visible(has_dockable_tabs(app));
+        if app_ref(app).editor_dedicated != 0 {
+            b.add_css_class("tab-action-active");
+            icon_button_content(b, c"view-paged", None);
+            b.set_tooltip_text(Some(s(tr_static_cstr("Merge Tabs into Main Panel"))));
         } else {
-            gtk::gtk_widget_remove_css_class(t.split_btn, c"tab-action-active".as_ptr());
-            icon_button_set_content(t.split_btn, c"view-dual".as_ptr(), null());
-            gtk::gtk_widget_set_tooltip_text(t.split_btn, tr_static("Split Preview Tab from Main Panel"));
+            b.remove_css_class("tab-action-active");
+            icon_button_content(b, c"view-dual", None);
+            b.set_tooltip_text(Some(s(tr_static_cstr("Split Preview Tab from Main Panel"))));
         }
     }
-    if !t.swap_btn.is_null() {
+    if let Some(b) = &t.swap_btn {
         // Only while the preview and the editor panel are side by side
-        let on = preview_vis && editor_vis && editor_has_dockable_tabs(app) != FALSE;
-        gtk::gtk_widget_set_visible(t.swap_btn, on as Gboolean);
+        b.set_visible(preview_vis && editor_vis && has_dockable_tabs(app));
     }
-    if !t.term_btn.is_null() {
-        let act_rm = remote_get_active_machine(app);
-        if !act_rm.is_null() {
-            let name = if (*act_rm).name.is_null() { (*act_rm).host } else { (*act_rm).name };
-            let term_label = glib::g_strdup_printf(tr("SSH: %s").as_ptr(), name);
-            icon_button_set_content(t.term_btn, c"network-server".as_ptr(), term_label);
-            glib::g_free(term_label.cast());
-            let tip = glib::g_strdup_printf(
-                tr("Connected to remote machine: %s (%s). Click to toggle SSH terminal (Ctrl+T)").as_ptr(), name,
-                (*act_rm).host);
-            gtk::gtk_widget_set_tooltip_text(t.term_btn, tip);
-            glib::g_free(tip.cast());
+    if let Some(b) = &t.term_btn {
+        // SAFETY: the application
+        let machine = machine_ref(unsafe { remote_get_active_machine(app) })
+            .map(|m| (m.name_bytes().or_else(|| m.host_bytes()).unwrap_or_default(), m.host_bytes().unwrap_or_default()));
+        if let Some((name, host)) = machine {
+            let term_label = crate::glib::cstring(&printf_s(&tr("SSH: %s"), &name));
+            icon_button_content(b, c"network-server", Some(&term_label));
+            let tip = printf_strs(&tr("Connected to remote machine: %s (%s). Click to toggle SSH terminal (Ctrl+T)"),
+                                  &[&name, &host]);
+            b.set_tooltip_text(Some(&lossy(&tip)));
         } else {
-            icon_button_set_content(t.term_btn, c"utilities-terminal".as_ptr(), tr_static("Terminal"));
-            gtk::gtk_widget_set_tooltip_text(t.term_btn, tr_static("Show / Hide Terminal Panel (Ctrl+T)"));
+            icon_button_content(b, c"utilities-terminal", Some(tr_static_cstr("Terminal")));
+            b.set_tooltip_text(Some(s(tr_static_cstr("Show / Hide Terminal Panel (Ctrl+T)"))));
         }
-        set_class(t.term_btn, c"pill-active", term_vis);
+        set_class(b, "pill-active", term_vis);
     }
-    if !t.help_btn.is_null() {
+    if let Some(b) = &t.help_btn {
         // Lit while the cheat sheet or the Help tab is open
-        let help_vis = shown((*app).help_window) || help_guide_is_open(app);
-        set_class(t.help_btn, c"pill-active", help_vis);
+        let help_vis = visible(app_ref(app).help_window) || help_guide_is_open(app);
+        set_class(b, "pill-active", help_vis);
     }
 
-    sysmon_indicator_sync(t.sysmon_btn, app);
+    let sysmon = t.sysmon_btn.as_ref().map_or(null_mut(), |w| w.as_ptr());
+    // SAFETY: NULL or the indicator, the application
+    unsafe { sysmon_indicator_sync(sysmon, app) };
 
     // Explorer panel header (VS Code style): view title + current folder section
-    if sidebar_header_update(app) != FALSE {
-        git_tab_update(app, (*app).base_dir);
+    // SAFETY: the application; base_dir NULL or a C string of it
+    unsafe {
+        if sidebar_header_update(app) != 0 {
+            git_tab_update(app, (*app).base_dir);
+        }
     }
 
-    app_emit(app, APP_EVENT_STATUS_CHANGED);
-    app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+    emit(app, APP_EVENT_STATUS_CHANGED);
+    emit(app, APP_EVENT_LAYOUT_CHANGED);
 }
 
-/// # Safety
-/// `app` is an AppData, the widgets new ones; main thread.
-pub unsafe extern "C" fn topbar_new(app: *mut AppData, ws_minimap: *mut Widget, layouts_btn: *mut Widget,
-                                    prefs_btn: *mut Widget) -> *mut Widget {
-    let t = bar_get(app);
+/// The top bar's row (`app` the application); the three widgets are put in it
+pub fn topbar_new(app: *mut AppData, ws_minimap: &gtk::Widget, layouts_btn: &gtk::Widget, prefs_btn: &gtk::Widget)
+                  -> gtk::Widget {
+    let path_label = gtk::Label::new(None);
+    path_label.set_visible(false);
 
-    t.path_label = gtk::gtk_label_new(null());
-    gtk::gtk_widget_set_visible(t.path_label, FALSE);
+    let breadcrumb_box = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+    breadcrumb_box.set_valign(gtk::Align::Center);
 
-    t.breadcrumb_box = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 2);
-    gtk::gtk_widget_set_valign(t.breadcrumb_box, gtk::GTK_ALIGN_CENTER);
+    let files_btn = pill_new(c"folder", tr_static_cstr("Explorer"), s(tr_static_cstr("Show / Hide Explorer Panel")));
+    files_btn.connect_clicked(move |_| toggle_files_pill(app));
+    let preview_btn = pill_new(c"document-print-preview", tr_static_cstr("Preview"),
+                               s(tr_static_cstr("Show / Hide Preview Panel")));
+    preview_btn.connect_clicked(move |_| toggle_preview_pill(app));
+    let term_btn = pill_new(c"utilities-terminal", tr_static_cstr("Terminal"), s(tr_static_cstr("Show / Hide Terminal Panel")));
+    term_btn.connect_clicked(move |_| on_term_pill_clicked(app));
+    let help_btn = pill_new(c"dialog-question", tr_static_cstr("Help"),
+                            s(tr_static_cstr("User Guide (F1) — Right-Click: Keyboard Shortcuts (?)")));
+    help_btn.connect_clicked(move |_| {
+        // Toggle: a click on the shown Help tab closes it
+        if !help_guide_close_shown(app) {
+            help_guide_show(app, None);
+        }
+    });
+    let help_right = gtk::GestureClick::new();
+    help_right.set_button(gtk::gdk::BUTTON_SECONDARY);
+    help_right.connect_pressed(move |gesture, _, _, _| {
+        gesture.set_state(gtk::EventSequenceState::Claimed);
+        // SAFETY: the application
+        unsafe { toggle_help_panel(app) };
+    });
+    help_btn.add_controller(help_right);
 
-    t.files_btn = pill_new(c"folder", tr_static("Explorer"), tr_static("Show / Hide Explorer Panel"));
-    connect(t.files_btn.cast(), c"clicked", on_files_pill_clicked as *const (), app.cast());
-    t.preview_btn = pill_new(c"document-print-preview", tr_static("Preview"), tr_static("Show / Hide Preview Panel"));
-    connect(t.preview_btn.cast(), c"clicked", on_preview_pill_clicked as *const (), app.cast());
-    t.term_btn = pill_new(c"utilities-terminal", tr_static("Terminal"), tr_static("Show / Hide Terminal Panel"));
-    connect(t.term_btn.cast(), c"clicked", on_term_pill_clicked as *const (), app.cast());
-    t.help_btn = pill_new(c"dialog-question", tr_static("Help"),
-                          tr_static("User Guide (F1) — Right-Click: Keyboard Shortcuts (?)"));
-    connect(t.help_btn.cast(), c"clicked", on_help_pill_clicked as *const (), app.cast());
-    let help_right = gtk::gtk_gesture_click_new();
-    gtk::gtk_gesture_single_set_button(help_right.cast(), GDK_BUTTON_SECONDARY);
-    connect(help_right.cast(), c"pressed", on_help_pill_right_clicked as *const (), app.cast());
-    gtk::gtk_widget_add_controller(t.help_btn, help_right.cast());
-
-    t.sysmon_btn = sysmon_indicator_new(app);
-    t.clock = clock_pill_new(&(*app).settings);
+    // SAFETY: the application and its settings; new floating widgets
+    let (sysmon_btn, clock) = unsafe {
+        (widget_of(sysmon_indicator_new(app)), widget_of(clock_pill_new(&(*app).settings)))
+    };
 
     // Pushes the rest of the row to the right
-    let spacer = gtk::gtk_label_new(c" ".as_ptr());
-    gtk::gtk_widget_set_halign(spacer, gtk::GTK_ALIGN_START);
-    gtk::gtk_widget_set_hexpand(spacer, TRUE);
+    let spacer = gtk::Label::new(Some(" "));
+    spacer.set_halign(gtk::Align::Start);
+    spacer.set_hexpand(true);
 
-    let row = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 6);
-    gtk::gtk_widget_set_name(row, c"statusbar".as_ptr());
+    bar_edit(app, |t| {
+        t.path_label = Some(path_label.clone());
+        t.breadcrumb_box = Some(breadcrumb_box.clone());
+        t.files_btn = Some(files_btn.clone());
+        t.preview_btn = Some(preview_btn.clone());
+        t.term_btn = Some(term_btn.clone());
+        t.help_btn = Some(help_btn.clone());
+        t.sysmon_btn = sysmon_btn.clone();
+        t.clock = clock.clone();
+    });
+
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    row.set_widget_name("statusbar");
     let history = history_buttons_new(app);
-    let notice_box = create_topbar_notice(app); // held until appended
-    let notice = gtk4::prelude::ObjectType::as_ptr(&notice_box);
+    let notice = create_topbar_notice(app);
     let mode = mode_button_new(app);
     let layouts = layout_controls_new(app, layouts_btn);
-    let t = bar_get(app);
-    for w in [t.path_label, history, t.breadcrumb_box, spacer, notice, t.clock, t.sysmon_btn, mode, ws_minimap,
-              layouts, prefs_btn, separator_new(), t.files_btn, t.preview_btn, t.term_btn, separator_new(),
-              t.help_btn] {
-        gtk::gtk_box_append(row.cast(), w);
+    let mut widgets: Vec<gtk::Widget> = vec![path_label.upcast(), history.upcast(), breadcrumb_box.upcast(),
+                                             spacer.upcast(), notice];
+    widgets.extend(clock);
+    widgets.extend(sysmon_btn);
+    widgets.extend([mode.upcast(), ws_minimap.clone(), layouts.upcast(), prefs_btn.clone(), separator_new().upcast(),
+                    files_btn.upcast(), preview_btn.upcast(), term_btn.upcast(), separator_new().upcast(),
+                    help_btn.upcast()]);
+    for w in &widgets {
+        row.append(w);
     }
-    row
+    row.upcast()
 }
 
 /// A flat button of the preview notebook's tab strip
-unsafe fn tab_action_button_new(icon: &CStr, name: &CStr, tooltip: *const c_char) -> *mut Widget {
-    let btn = icon_button_new(icon.as_ptr(), tooltip);
-    gtk::gtk_widget_set_name(btn, name.as_ptr());
-    gtk::gtk_button_set_has_frame(btn.cast(), FALSE);
-    gtk::gtk_widget_set_focusable(btn, FALSE);
-    gtk::gtk_widget_add_css_class(btn, c"tab-action-btn".as_ptr());
+fn tab_action_button_new(icon: &CStr, name: &str, tooltip: &'static CStr) -> gtk::Button {
+    let btn = icon_button(icon, Some(tooltip));
+    btn.set_widget_name(name);
+    btn.set_has_frame(false);
+    btn.set_focusable(false);
+    btn.add_css_class("tab-action-btn");
     btn
 }
 
-/// # Safety
-/// `app` is an AppData; main thread.
-pub unsafe extern "C" fn topbar_split_button_new(app: *mut AppData) -> *mut Widget {
-    let t = bar_get(app);
-    t.split_btn = tab_action_button_new(c"view-dual", c"tab-split-btn", tr_static("Split Preview Tab from Main Panel"));
-    connect(t.split_btn.cast(), c"clicked", on_split_btn_clicked as *const (), app.cast());
-    t.swap_btn = tab_action_button_new(c"swap-horizontal", c"tab-swap-btn", tr_static("Swap Preview and Editor Panels"));
-    gtk::gtk_widget_set_visible(t.swap_btn, FALSE);
-    connect(t.swap_btn.cast(), c"clicked", on_swap_btn_clicked as *const (), app.cast());
-    let b = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 0);
-    gtk::gtk_box_append(b.cast(), t.split_btn);
-    gtk::gtk_box_append(b.cast(), t.swap_btn);
-    b
+/// The split and swap buttons of the preview notebook (`app` the application)
+pub fn topbar_split_button_new(app: *mut AppData) -> gtk::Widget {
+    let split_btn = tab_action_button_new(c"view-dual", "tab-split-btn", tr_static_cstr("Split Preview Tab from Main Panel"));
+    // SAFETY: the application (both buttons)
+    split_btn.connect_clicked(move |_| unsafe { editor_toggle_dedicated(app) });
+    let swap_btn = tab_action_button_new(c"swap-horizontal", "tab-swap-btn", tr_static_cstr("Swap Preview and Editor Panels"));
+    swap_btn.set_visible(false);
+    // SAFETY: as above
+    swap_btn.connect_clicked(move |_| unsafe { editor_swap_toggle(app) });
+    let b = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    b.append(&split_btn);
+    b.append(&swap_btn);
+    bar_edit(app, |t| {
+        t.split_btn = Some(split_btn);
+        t.swap_btn = Some(swap_btn);
+    });
+    b.upcast()
 }
 
-/// # Safety
-/// `app` is an AppData.
-pub unsafe extern "C" fn topbar_set_timer(app: *mut AppData, minutes: c_int) {
-    clock_pill_set_timer(bar_get(app).clock, minutes);
+fn clock_ptr(app: *mut AppData) -> *mut gtk::ffi::GtkWidget {
+    bar_of(app).clock.as_ref().map_or(null_mut(), |w| w.as_ptr())
 }
 
-/// # Safety
-/// `app` is an AppData.
-pub unsafe extern "C" fn topbar_set_timer_expiry(app: *mut AppData, expiry: c_int) {
-    clock_pill_set_expiry(bar_get(app).clock, expiry);
+/// The timer of the clock (`app` the application)
+pub fn topbar_set_timer(app: *mut AppData, minutes: c_int) {
+    // SAFETY: NULL or the clock pill
+    unsafe { clock_pill_set_timer(clock_ptr(app), minutes) };
 }
 
-/// # Safety
-/// `app` is an AppData, `settings` Settings.
-pub unsafe extern "C" fn topbar_set_clock(app: *mut AppData, settings: *const Settings) {
-    clock_pill_set_display(bar_get(app).clock, settings);
+/// What the timer does when it ends (`app` the application)
+pub fn topbar_set_timer_expiry(app: *mut AppData, expiry: c_int) {
+    // SAFETY: NULL or the clock pill
+    unsafe { clock_pill_set_expiry(clock_ptr(app), expiry) };
 }
 
-/// # Safety
-/// `app` is an AppData.
-pub unsafe extern "C" fn topbar_free(app: *mut AppData) {
-    glib::g_free((*app).topbar);
-    (*app).topbar = null_mut();
+/// The clock as the settings show it (`app` the application)
+pub fn topbar_set_clock(app: *mut AppData, settings: &Settings) {
+    // SAFETY: NULL or the clock pill, the settings
+    unsafe { clock_pill_set_display(clock_ptr(app), settings) };
+}
+
+/// Forget the bar's widgets (at exit); `app` the application
+pub fn topbar_free(app: *mut AppData) {
+    // SAFETY: the application; topbar is NULL or the box of bar_edit()
+    unsafe {
+        let p = (*app).topbar as *mut BarCell;
+        (*app).topbar = null_mut();
+        if !p.is_null() {
+            drop(Box::from_raw(p));
+        }
+    }
 }
