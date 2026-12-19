@@ -6,29 +6,30 @@
 //! expanded from; an edit or another selection starts afresh. Notepad
 //! Shift+Alt+Right / Left, Emacs C-= / C--, Vim an / in.
 
-use crate::code::code_intel::{code_intel_byte_index, code_intel_provides, code_intel_request, code_intel_server_column,
+use crate::code::code_intel::{code_intel_byte_index, code_intel_request_with, code_intel_server_column,
                               CODE_INTEL_READY};
 use crate::editor::editor_modes::editor_mode_message;
-use crate::formats::json_view::JsonValue;
 use crate::code::code_symbol::code_lang_from_name;
 use crate::code::lsp_selection::{lsp_selection_params, lsp_selection_parse};
 use crate::code::selection_ranges::{selection_ranges_compute, SelectionRange};
 use crate::core::app_types::{AppData, EditorTab};
 use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
-use crate::editor::editor_modes_private::{connect, mode_state};
+use crate::editor::editor_modes_private::mode_state;
 use crate::gettext::tr_static;
-use crate::glib::{Gboolean, FALSE, TRUE};
+use crate::glib::{cstr, Gboolean, FALSE, TRUE};
+use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::vim::vim_engine::{vim_engine_feed, vim_engine_get_cursor, VimEngine};
 use crate::vim::vim_engine_visual::{vim_engine_select, vim_engine_visual_range};
-use gtk4::ffi as gtk;
-use gtk4::ffi::GtkTextIter;
 use gtk4::gdk::ffi as gdk;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, c_uint, c_ulong, c_void, CStr};
+use gtk4::glib;
+use gtk4::glib::translate::{FromGlibPtrNone, ToGlibPtr, ToGlibPtrMut};
+use gtk4::prelude::*;
+use gtk4::{TextBuffer, TextView};
+use std::cell::RefCell;
+use std::ffi::{c_int, c_uint};
 use std::ptr::null_mut;
 
-const EXPAND_KEY: &CStr = c"editor-expand";
+const EXPAND_KEY: &str = "editor-expand";
 use crate::vim::vim_keys::VIM_KEY_ESC;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -39,31 +40,26 @@ struct Span {
 
 const NO_SPAN: Span = Span { start: -1, end: -1 };
 
+/// The state of a view (its data EXPAND_KEY); borrowed only between calls
+/// out of the module
 struct Expand {
     tab: *mut EditorTab,
+    buffer: glib::WeakRef<TextBuffer>,
     ranges: Option<Vec<Span>>, // around the place asked, smallest first
     history: Vec<Span>,        // selected before each growth
     applied: Span,             // the selection set last (NO_SPAN: none)
     pending: c_int,            // growths waiting for the server
     serial: c_uint,            // of the latest server lookup
-    changed_id: c_ulong,
+    changed_id: Option<glib::SignalHandlerId>,
 }
 
-struct Lookup {
-    view: gobject::GWeakRef,
-    serial: c_uint,
-    line: c_int,
-    index: c_int, // where it was asked (byte index)
-}
+type X = RefCell<Expand>;
 
-unsafe fn it0() -> GtkTextIter {
-    std::mem::zeroed()
-}
-
-unsafe extern "C" fn expand_free(p: *mut c_void) {
-    let x = Box::from_raw(p as *mut Expand);
-    if x.changed_id != 0 && !(*x.tab).buffer.is_null() {
-        gobject::g_signal_handler_disconnect((*x.tab).buffer.cast(), x.changed_id);
+impl Drop for Expand {
+    fn drop(&mut self) {
+        if let (Some(id), Some(buffer)) = (self.changed_id.take(), self.buffer.upgrade()) {
+            buffer.disconnect(id);
+        }
     }
 }
 
@@ -75,181 +71,200 @@ fn reset(x: &mut Expand) {
     x.serial = x.serial.wrapping_add(1);
 }
 
-unsafe extern "C" fn on_changed(_buffer: *mut gtk::GtkTextBuffer, data: *mut c_void) {
-    reset(&mut *(data as *mut Expand));
+/// What the module needs of a tab
+#[derive(Clone)]
+struct Tab {
+    tab: *mut EditorTab,
+    view: TextView,
+    buffer: TextBuffer,
 }
 
-unsafe fn expand_of(tab: *mut EditorTab, create: bool) -> *mut Expand {
+/// The view and buffer of tab (None: no tab, view or buffer)
+///
+/// # Safety
+/// `tab` is NULL or an editor tab.
+unsafe fn tab_of(tab: *mut EditorTab) -> Option<Tab> {
     if tab.is_null() || (*tab).view.is_null() || (*tab).buffer.is_null() {
-        return null_mut();
+        return None;
     }
-    let x = gobject::g_object_get_data((*tab).view.cast(), EXPAND_KEY.as_ptr()) as *mut Expand;
-    if !x.is_null() || !create {
+    let view = gtk4::Widget::from_glib_none((*tab).view).downcast().ok()?;
+    Some(Tab { tab, view, buffer: TextBuffer::from_glib_none((*tab).buffer) })
+}
+
+fn expand_of(t: &Tab, create: bool) -> Option<std::rc::Rc<X>> {
+    let x = rust_data::<_, X>(&t.view, EXPAND_KEY);
+    if x.is_some() || !create {
         return x;
     }
-    let x = Box::into_raw(Box::new(Expand {
-        tab,
+    let x = std::rc::Rc::new(RefCell::new(Expand {
+        tab: t.tab,
+        buffer: t.buffer.downgrade(),
         ranges: None,
         history: Vec::new(),
         applied: NO_SPAN,
         pending: 0,
         serial: 0,
-        changed_id: 0,
+        changed_id: None,
     }));
-    (*x).changed_id = connect((*tab).buffer.cast(), c"changed", on_changed as *const (), x.cast(), 0);
-    gobject::g_object_set_data_full((*tab).view.cast(), EXPAND_KEY.as_ptr(), x.cast(), Some(expand_free));
-    x
+    let weak = std::rc::Rc::downgrade(&x);
+    let id = t.buffer.connect_changed(move |_| {
+        if let Some(x) = weak.upgrade() {
+            reset(&mut x.borrow_mut());
+        }
+    });
+    x.borrow_mut().changed_id = Some(id);
+    set_rust_data(&t.view, EXPAND_KEY, x.clone());
+    Some(x)
 }
 
-unsafe fn vim_of(tab: *mut EditorTab) -> *mut VimEngine {
-    let st = mode_state(tab);
-    if (*tab).mode == EDITOR_MODE_VIM && !st.is_null() {
-        (*st).vim.cast()
-    } else {
-        null_mut()
+fn vim_of(t: &Tab) -> *mut VimEngine {
+    // SAFETY: t.tab is an editor tab (tab_of()), its mode state NULL or its own
+    unsafe {
+        let st = mode_state(t.tab);
+        if (*t.tab).mode == EDITOR_MODE_VIM && !st.is_null() {
+            (*st).vim
+        } else {
+            null_mut()
+        }
     }
 }
 
 /// The selection now (a point when there is none)
-unsafe fn current(tab: *mut EditorTab) -> Span {
-    let mut s = it0();
-    let mut e = it0();
-    let vim = vim_of(tab);
-    if !vim.is_null() {
-        if vim_engine_visual_range(vim, &mut s, &mut e) == 0 {
-            vim_engine_get_cursor(vim, &mut s);
-            e = s;
+fn current(t: &Tab) -> Span {
+    let vim = vim_of(t);
+    let (s, e) = if !vim.is_null() {
+        let mut s = t.buffer.start_iter();
+        let mut e = s;
+        // SAFETY: the tab's engine; the iters are of its buffer
+        unsafe {
+            if vim_engine_visual_range(vim, s.to_glib_none_mut().0, e.to_glib_none_mut().0) == 0 {
+                vim_engine_get_cursor(vim, s.to_glib_none_mut().0);
+                e = s;
+            }
         }
-    } else if gtk::gtk_text_buffer_get_selection_bounds((*tab).buffer, &mut s, &mut e) == 0 {
-        gtk::gtk_text_buffer_get_iter_at_mark((*tab).buffer, &mut s, gtk::gtk_text_buffer_get_insert((*tab).buffer));
-        e = s;
-    }
-    Span { start: gtk::gtk_text_iter_get_offset(&s), end: gtk::gtk_text_iter_get_offset(&e) }
+        (s, e)
+    } else {
+        t.buffer.selection_bounds().unwrap_or_else(|| {
+            let c = t.buffer.iter_at_mark(&t.buffer.get_insert());
+            (c, c)
+        })
+    };
+    Span { start: s.offset(), end: e.offset() }
 }
 
-unsafe fn apply(x: &mut Expand, span: Span) {
-    let tab = x.tab;
-    let mut s = it0();
-    let mut e = it0();
-    gtk::gtk_text_buffer_get_iter_at_offset((*tab).buffer, &mut s, span.start);
-    gtk::gtk_text_buffer_get_iter_at_offset((*tab).buffer, &mut e, span.end);
-    let vim = vim_of(tab);
+fn apply(t: &Tab, x: &X, span: Span) {
+    let s = t.buffer.iter_at_offset(span.start);
+    let e = t.buffer.iter_at_offset(span.end);
+    let vim = vim_of(t);
     if !vim.is_null() {
-        vim_engine_select(vim, &s, &e);
+        // SAFETY: the tab's engine; iters of its buffer
+        unsafe { vim_engine_select(vim, s.to_glib_none().0, e.to_glib_none().0) };
     } else {
-        gtk::gtk_text_buffer_select_range((*tab).buffer, &e, &s);
+        t.buffer.select_range(&e, &s);
     }
-    gtk::gtk_text_view_scroll_mark_onscreen((*tab).view.cast(), gtk::gtk_text_buffer_get_insert((*tab).buffer));
-    x.applied = current(tab); // as the mode shows it
+    t.view.scroll_mark_onscreen(&t.buffer.get_insert());
+    x.borrow_mut().applied = current(t); // as the mode shows it
 }
 
 /// Grow count times through x.ranges; FALSE when it could not grow once
-unsafe fn grow(x: &mut Expand, count: c_int) -> bool {
+fn grow(t: &Tab, x: &X, count: c_int) -> bool {
     let mut any = false;
     for _ in 0..count {
-        let cur = current(x.tab);
-        let next = x.ranges.as_ref().and_then(|ranges| {
+        let cur = current(t);
+        let next = x.borrow().ranges.as_ref().and_then(|ranges| {
             ranges.iter().copied().find(|r| r.start <= cur.start && r.end >= cur.end && (r.start != cur.start || r.end != cur.end))
         });
         let Some(next) = next else { break };
-        x.history.push(cur);
-        apply(x, next);
+        x.borrow_mut().history.push(cur);
+        apply(t, x, next);
         any = true;
     }
     any
 }
 
+/// The character offset of a byte index of text
+fn char_offset(text: &str, byte: usize) -> c_int {
+    let byte = byte.min(text.len());
+    String::from_utf8_lossy(&text.as_bytes()[..byte]).chars().count() as c_int
+}
+
 /// Byte ranges of a text as Spans; the text starts at character 0
-unsafe fn spans_of_bytes(text: *const c_char, ranges: &[SelectionRange]) -> Vec<Span> {
-    ranges
-        .iter()
-        .map(|r| Span {
-            start: glib::g_utf8_pointer_to_offset(text, text.add(r.start)) as c_int,
-            end: glib::g_utf8_pointer_to_offset(text, text.add(r.end)) as c_int,
-        })
-        .collect()
+fn spans_of_bytes(text: &str, ranges: &[SelectionRange]) -> Vec<Span> {
+    ranges.iter().map(|r| Span { start: char_offset(text, r.start), end: char_offset(text, r.end) }).collect()
 }
 
 /// The built-in ranges around character offset at
-unsafe fn builtin_ranges(tab: *mut EditorTab, at: c_int) -> Vec<Span> {
-    let mut s = it0();
-    let mut e = it0();
-    gtk::gtk_text_buffer_get_bounds((*tab).buffer, &mut s, &mut e);
-    let text = gtk::gtk_text_buffer_get_text((*tab).buffer, &s, &e, TRUE);
-    let byte = glib::g_utf8_offset_to_pointer(text, at as _).offset_from(text) as usize;
-    let bytes = selection_ranges_compute(CStr::from_ptr(text).to_bytes(), byte,
-                                         code_lang_from_name(crate::glib::cstr((*tab).path).unwrap_or_default()));
-    let out = spans_of_bytes(text, &bytes);
-    glib::g_free(text.cast());
-    out
-}
-
-unsafe extern "C" fn lookup_free(p: *mut c_void) {
-    let mut l = Box::from_raw(p as *mut Lookup);
-    gobject::g_weak_ref_clear(&mut l.view);
+fn builtin_ranges(t: &Tab, at: c_int) -> Vec<Span> {
+    let (s, e) = t.buffer.bounds();
+    let text = t.buffer.text(&s, &e, true);
+    let byte = text.char_indices().nth(at.max(0) as usize).map_or(text.len(), |(i, _)| i);
+    // SAFETY: an editor tab (tab_of())
+    let lang = code_lang_from_name(unsafe { cstr((*t.tab).path) }.unwrap_or_default());
+    let bytes = selection_ranges_compute(text.as_bytes(), byte, lang);
+    spans_of_bytes(&text, &bytes)
 }
 
 /// A position of the server in the buffer, as a character offset
-unsafe fn offset_at(app: *mut AppData, tab: *mut EditorTab, line: c_int, column: c_int, utf8: Gboolean) -> c_int {
-    let mut it = it0();
-    if line >= gtk::gtk_text_buffer_get_line_count((*tab).buffer) {
-        gtk::gtk_text_buffer_get_end_iter((*tab).buffer, &mut it);
-        return gtk::gtk_text_iter_get_offset(&it);
+fn offset_at(app: *mut AppData, t: &Tab, line: c_int, column: c_int, utf8: bool) -> c_int {
+    if line >= t.buffer.line_count() {
+        return t.buffer.end_iter().offset();
     }
-    gtk::gtk_text_buffer_get_iter_at_line((*tab).buffer, &mut it, line);
+    let Some(it) = t.buffer.iter_at_line(line) else { return t.buffer.end_iter().offset() };
     let mut end = it;
-    if gtk::gtk_text_iter_ends_line(&end) == 0 {
-        gtk::gtk_text_iter_forward_to_line_end(&mut end);
+    if !end.ends_line() {
+        end.forward_to_line_end();
     }
-    let index = code_intel_byte_index(app, (*tab).path, line, column, utf8);
-    let hi = gtk::gtk_text_iter_get_line_index(&end);
-    let index = if index > hi { hi } else if index < 0 { 0 } else { index };
-    gtk::gtk_text_buffer_get_iter_at_line_index((*tab).buffer, &mut it, line, index);
-    gtk::gtk_text_iter_get_offset(&it)
+    // SAFETY: the application and an editor tab's path
+    let index = unsafe { code_intel_byte_index(app, (*t.tab).path, line, column, utf8 as Gboolean) };
+    let index = index.clamp(0, end.line_index().max(0));
+    t.buffer.iter_at_line_index(line, index).map_or(it.offset(), |i| i.offset())
 }
 
-unsafe extern "C" fn on_server_ranges(app: *mut AppData, tab: *mut EditorTab, result: *const JsonValue, utf8: Gboolean,
-                                      data: *mut c_void) {
-    let l = &mut *(data as *mut Lookup);
-    let view = gobject::g_weak_ref_get(&mut l.view);
-    if view.is_null() {
-        return;
-    }
-    let x = gobject::g_object_get_data(view, EXPAND_KEY.as_ptr()) as *mut Expand;
-    gobject::g_object_unref(view);
-    if x.is_null() || (*x).tab != tab || (*x).serial != l.serial || (*x).pending == 0 {
-        return;
-    }
-    let x = &mut *x;
-    let found = lsp_selection_parse(result.as_ref());
-    let mut at = it0();
-    gtk::gtk_text_buffer_get_iter_at_line_index((*tab).buffer, &mut at, l.line, l.index);
-    if let Some(found) = found {
-        let mut ranges = Vec::new();
-        for s in &found {
-            let span =
-                Span { start: offset_at(app, tab, s.line, s.column, utf8), end: offset_at(app, tab, s.end_line, s.end_column, utf8) };
-            if span.start < span.end {
-                ranges.push(span);
-            }
+/// Where a lookup was asked: its view, serial and byte position
+struct Lookup {
+    view: glib::WeakRef<TextView>,
+    serial: c_uint,
+    line: c_int,
+    index: c_int,
+}
+
+fn on_server_ranges(app: *mut AppData, tab: *mut EditorTab, result: Option<&crate::formats::json_view::JsonValue>,
+                    utf8: bool, l: Lookup) {
+    let Some(view) = l.view.upgrade() else { return };
+    let Some(x) = rust_data::<_, X>(&view, EXPAND_KEY) else { return };
+    {
+        let x = x.borrow();
+        if x.tab != tab || x.serial != l.serial || x.pending == 0 {
+            return;
         }
-        ranges.push(Span { start: 0, end: gtk::gtk_text_buffer_get_char_count((*tab).buffer) });
+    }
+    // SAFETY: the tab of the view's state, alive with the view
+    let Some(t) = (unsafe { tab_of(tab) }) else { return };
+    let at = t.buffer.iter_at_line_index(l.line, l.index).map_or(0, |i| i.offset());
+    let ranges = match lsp_selection_parse(result) {
+        Some(found) => {
+            let mut ranges = Vec::new();
+            for s in &found {
+                let span = Span { start: offset_at(app, &t, s.line, s.column, utf8),
+                                  end: offset_at(app, &t, s.end_line, s.end_column, utf8) };
+                if span.start < span.end {
+                    ranges.push(span);
+                }
+            }
+            ranges.push(Span { start: 0, end: t.buffer.char_count() });
+            ranges
+        }
+        None => builtin_ranges(&t, at), // the server failed
+    };
+    let count = {
+        let mut x = x.borrow_mut();
         x.ranges = Some(ranges);
-    } else {
-        x.ranges = Some(builtin_ranges(tab, gtk::gtk_text_iter_get_offset(&at))); // the server failed
+        std::mem::take(&mut x.pending)
+    };
+    if !grow(&t, &x, count) {
+        // SAFETY: an editor tab
+        unsafe { editor_mode_message(tab, tr_static("No larger selection")) };
     }
-    let count = x.pending;
-    x.pending = 0;
-    if !grow(x, count) {
-        editor_mode_message(tab, tr_static("No larger selection"));
-    }
-}
-
-unsafe extern "C" fn lookup_params(app: *mut AppData, _tab: *mut EditorTab, path: *const c_char, utf8: Gboolean,
-                                   data: *mut c_void) -> *mut c_char {
-    let l = &*(data as *const Lookup);
-    crate::glib::strdup(&lsp_selection_params(crate::glib::cstr(path).unwrap_or_default(), l.line,
-                                              code_intel_server_column(app, path, l.line, l.index, utf8)))
 }
 
 /// Grow (FALSE: shrink) the selection of tab count times; FALSE when there
@@ -257,77 +272,86 @@ unsafe extern "C" fn lookup_params(app: *mut AppData, _tab: *mut EditorTab, path
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-pub unsafe extern "C" fn editor_expand_run(tab: *mut EditorTab, grow_it: Gboolean, count: c_int) -> Gboolean {
-    let x = expand_of(tab, true);
-    if x.is_null() || (*tab).mode == EDITOR_MODE_ORGMODE {
+pub unsafe fn editor_expand_run(tab: *mut EditorTab, grow_it: Gboolean, count: c_int) -> Gboolean {
+    let Some(t) = tab_of(tab) else { return FALSE };
+    let Some(x) = expand_of(&t, true) else { return FALSE };
+    if (*tab).mode == EDITOR_MODE_ORGMODE {
         return FALSE;
     }
-    let x = &mut *x;
-    let count = count.max(1);
-    let cur = current(tab);
-    if cur != x.applied {
-        reset(x);
+    expand_run(&t, &x, grow_it != FALSE, count.max(1)) as Gboolean
+}
+
+fn expand_run(t: &Tab, x: &X, grow_it: bool, count: c_int) -> bool {
+    let cur = current(t);
+    if cur != x.borrow().applied {
+        reset(&mut x.borrow_mut());
     }
-    if grow_it == 0 {
-        if x.pending > 0 {
-            x.pending = (x.pending - count).max(0);
-            return TRUE;
+    let pending = x.borrow().pending;
+    if !grow_it {
+        if pending > 0 {
+            x.borrow_mut().pending = (pending - count).max(0);
+            return true;
         }
-        if x.history.is_empty() {
-            return FALSE;
+        if x.borrow().history.is_empty() {
+            return false;
         }
-        let mut i = 0;
-        while i < count {
-            let Some(back) = x.history.pop() else { break };
+        for _ in 0..count {
+            let Some(back) = x.borrow_mut().history.pop() else { break };
             if back.start == back.end {
                 // Back to no selection: the cursor where it was
-                let mut it = it0();
-                gtk::gtk_text_buffer_get_iter_at_offset((*tab).buffer, &mut it, back.start);
-                let vim = vim_of(tab);
+                let it = t.buffer.iter_at_offset(back.start);
+                let vim = vim_of(t);
                 if !vim.is_null() {
-                    vim_engine_feed(vim, VIM_KEY_ESC); // leaves Visual mode
+                    // SAFETY: the tab's engine
+                    unsafe { vim_engine_feed(vim, VIM_KEY_ESC) }; // leaves Visual mode
                 }
-                gtk::gtk_text_buffer_place_cursor((*tab).buffer, &it);
-                x.applied = current(tab);
+                t.buffer.place_cursor(&it);
+                x.borrow_mut().applied = current(t);
             } else {
-                apply(x, back);
+                apply(t, x, back);
             }
-            i += 1;
         }
-        return TRUE;
+        return true;
     }
-    if x.pending > 0 {
-        x.pending += count;
-        return TRUE;
+    if pending > 0 {
+        x.borrow_mut().pending += count;
+        return true;
     }
-    if x.ranges.is_some() {
-        return grow(x, count) as Gboolean;
+    if x.borrow().ranges.is_some() {
+        return grow(t, x, count);
     }
     // The ranges around the start of the selection
-    let mut at = it0();
-    gtk::gtk_text_buffer_get_iter_at_offset((*tab).buffer, &mut at, cur.start);
-    let app = (*tab).app;
-    if code_intel_provides(app, tab, CODE_INTEL_READY, c"selectionRangeProvider".as_ptr()) != 0 {
-        let l = Box::into_raw(Box::new(Lookup {
-            view: std::mem::zeroed(),
-            serial: x.serial,
-            line: gtk::gtk_text_iter_get_line(&at),
-            index: gtk::gtk_text_iter_get_line_index(&at),
-        }));
-        gobject::g_weak_ref_init(&mut (*l).view, (*tab).view.cast());
+    let at = t.buffer.iter_at_offset(cur.start);
+    // SAFETY: an editor tab, its application
+    let app = unsafe { (*t.tab).app };
+    let lookup = Lookup { view: t.view.downgrade(), serial: x.borrow().serial, line: at.line(), index: at.line_index() };
+    let (line, index) = (lookup.line, lookup.index);
+    let applied = {
+        let mut x = x.borrow_mut();
         x.pending = count;
-        x.applied = cur;
-        if code_intel_request(app, tab, CODE_INTEL_READY, c"selectionRangeProvider".as_ptr(),
-                              c"textDocument/selectionRange".as_ptr(), Some(lookup_params), Some(on_server_ranges),
-                              l.cast(), Some(lookup_free))
-            != 0
-        {
-            return TRUE;
-        }
-        x.pending = 0;
+        std::mem::replace(&mut x.applied, cur)
+    };
+    // SAFETY: the application and one of its tabs
+    let sent = unsafe {
+        code_intel_request_with(app, t.tab, CODE_INTEL_READY, Some(c"selectionRangeProvider"),
+                                c"textDocument/selectionRange",
+                                |path, utf8| {
+                                    let column = code_intel_server_column(app, path.as_ptr(), line, index, utf8 as Gboolean);
+                                    Some(lsp_selection_params(path.to_bytes(), line, column))
+                                },
+                                Box::new(move |app, tab, result, utf8| on_server_ranges(app, tab, result, utf8, lookup)))
+    };
+    if sent != 0 {
+        return true;
     }
-    x.ranges = Some(builtin_ranges(tab, cur.start));
-    grow(x, count) as Gboolean
+    {
+        // Not sent (no server for it): as before the request
+        let mut x = x.borrow_mut();
+        x.pending = 0;
+        x.applied = applied;
+        x.ranges = Some(builtin_ranges(t, cur.start));
+    }
+    grow(t, x, count)
 }
 
 /// The expand / shrink key of the tab's mode (Notepad Shift+Alt+Left /
@@ -335,7 +359,7 @@ pub unsafe extern "C" fn editor_expand_run(tab: *mut EditorTab, grow_it: Gboolea
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-pub unsafe extern "C" fn editor_expand_claims_key(tab: *mut EditorTab, keyval: c_uint, state: gdk::GdkModifierType)
+pub unsafe fn editor_expand_claims_key(tab: *mut EditorTab, keyval: c_uint, state: gdk::GdkModifierType)
                                                   -> Gboolean {
     if tab.is_null() || (*tab).mode_state.is_null() {
         return FALSE;
@@ -358,7 +382,7 @@ pub unsafe extern "C" fn editor_expand_claims_key(tab: *mut EditorTab, keyval: c
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-pub unsafe extern "C" fn editor_expand_handle_key(tab: *mut EditorTab, keyval: c_uint, state: gdk::GdkModifierType)
+pub unsafe fn editor_expand_handle_key(tab: *mut EditorTab, keyval: c_uint, state: gdk::GdkModifierType)
                                                   -> Gboolean {
     if editor_expand_claims_key(tab, keyval, state) == 0 {
         return FALSE;
