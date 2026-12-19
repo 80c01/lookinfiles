@@ -7,7 +7,7 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 10221 | -10120 |
+| unsafe | 20341 | 10215 | -10126 |
 | raw_ptr | 38798 | 13853 | -24945 |
 | extern_fn | 6957 | 2007 | -4950 |
 | static_mut | 0 | 0 | +0 |
@@ -119,7 +119,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 
 ## Step 4: layer 1 (foundation): 82.3 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 142 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 1502 now). 108 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
+Progress = the share of `unsafe` + raw pointers gone from the 143 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 1502 now). 109 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -181,6 +181,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 142 modules of lay
 | formats/png_encode.rs | 0 | 0 | 0 | 0 | safe |
 | formats/zip_reader.rs | 0 | 0 | 0 | 0 | safe |
 | games/dunnet.rs | 8 | 0 | 13 | 0 | safe |
+| games/game_rand.rs | 0 | 0 | 0 | 0 | safe |
 | git/git_code_stats.rs | 19 | 0 | 97 | 0 | safe |
 | git/git_filter.rs | 5 | 2 | 18 | 6 | in progress |
 | git/git_graph.rs | 2 | 0 | 9 | 0 | safe |
@@ -266,9 +267,9 @@ Progress = the share of `unsafe` + raw pointers gone from the 142 modules of lay
 | workspace/session_store.rs | 23 | 0 | 88 | 0 | safe |
 | workspace/tab_tree.rs | 13 | 0 | 24 | 0 | safe |
 
-## Step 5: widgets and features (layers 2 to 5): 59.3 %
+## Step 5: widgets and features (layers 2 to 5): 59.4 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 327 modules above layer 1 since the crates of step 5 came in (27689 then, 11259 now). 93 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 327 modules above layer 1 since the crates of step 5 came in (27689 then, 11255 now). 93 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
@@ -283,7 +284,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 327 modules above 
 | editor/ | 25 | 1 | 2646 | 1716 |
 | explorer/ | 24 | 0 | 1914 | 941 |
 | formats/ | 2 | 0 | 42 | 42 |
-| games/ | 11 | 2 | 468 | 178 |
+| games/ | 11 | 2 | 468 | 174 |
 | git/ | 13 | 8 | 1219 | 44 |
 | jupyter/ | 12 | 4 | 1122 | 133 |
 | latex/ | 2 | 0 | 148 | 64 |

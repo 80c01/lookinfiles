@@ -2,12 +2,13 @@
 //! Klondike Solitaire and Memory Match on a green felt table, drawn in a
 //! drawing area, played with clicks and a few keys.
 //!
-//! Written on the C API of GTK, as the C was. The decks are shuffled with
-//! rand(), as in C. One change: Solitaire deals from its own deck. In C it
-//! dealt from the Blackjack deck, so a Blackjack round left open while a
-//! Solitaire game was dealt drew its next cards past the end of that deck
-//! (reading the fields after it).
+//! The decks are shuffled with the sequence of rand() (game_rand), as in
+//! C. One change: Solitaire deals from its own deck. In C it dealt from the
+//! Blackjack deck, so a Blackjack round left open while a Solitaire game was
+//! dealt drew its next cards past the end of that deck (reading the fields
+//! after it).
 
+use crate::games::game_rand::game_rand;
 use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB};
 use crate::core::app_types::AppData;
 use crate::theme::fonts::fonts_family;
@@ -102,9 +103,9 @@ struct CardsGame {
     mem_matches: i32,
 }
 
+/// rand() of the C library, as the C called it (its sequence)
 fn crand() -> i32 {
-    // SAFETY: rand() of the C library, as the C called it
-    unsafe { libc::rand() }
+    game_rand()
 }
 
 fn shuffle_deck(d: &mut [Card]) {

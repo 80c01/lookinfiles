@@ -2,9 +2,9 @@
 //! falling piece with its ghost, the next and held pieces, drawn in a
 //! drawing area; a 500 ms tick while the tab is shown.
 //!
-//! Written on the C API of GTK, as the C was. The pieces come from rand(),
-//! as in C.
+//! The pieces come from the sequence of rand() (game_rand), as in C.
 
+use crate::games::game_rand::game_rand;
 use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB};
 use crate::core::app_types::AppData;
 use crate::theme::palette::{palette_rgb, PAL_ACCENT, PAL_BG_BLOCK, PAL_BG_VIEW, PAL_BORDER_STRONG, PAL_FG_MUTED,
@@ -119,9 +119,9 @@ fn tet_color_role(piece: i32) -> usize {
     }
 }
 
+/// rand() of the C library, as the C called it (its sequence)
 fn crand() -> i32 {
-    // SAFETY: rand() of the C library, as the C called it
-    unsafe { libc::rand() }
+    game_rand()
 }
 
 impl TetrisGame {

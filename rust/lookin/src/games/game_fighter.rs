@@ -4,9 +4,10 @@
 //! 700 × 400 stage scaled into a drawing area; a 33 ms tick while the tab
 //! is shown.
 //!
-//! Written on the C API of GTK, as the C was; positions in f32 as the C's
-//! gfloat, the CPU's random choices from rand() as in C.
+//! Positions in f32 as the C's gfloat, the CPU's random choices from the
+//! sequence of rand() (game_rand) as in C.
 
+use crate::games::game_rand::game_rand;
 use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB};
 use crate::core::app_types::AppData;
 use crate::theme::palette::{palette_rgb, PAL_ANSI_BLACK, PAL_FG_BRIGHT, PAL_ICON_RED, PAL_ICON_YELLOW, PAL_LINK};
@@ -86,9 +87,9 @@ struct FighterGame {
     in_down: bool,
 }
 
+/// rand() of the C library, as the C called it (its sequence)
 fn crand() -> i32 {
-    // SAFETY: rand() of the C library, as the C called it
-    unsafe { libc::rand() }
+    game_rand()
 }
 
 fn do_attack(att: &mut Fighter, def: &mut Fighter, dmg: i32, reach: f32, act: Action, duration: i32) {

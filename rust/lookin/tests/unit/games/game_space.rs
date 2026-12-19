@@ -7,6 +7,7 @@
 use crate::support::display::no_display;
 use crate::support::game_tab::*;
 use crate::support::{setenv, Suite};
+use lookin::games::game_rand::game_srand;
 use glib::gobject_ffi as gobject;
 use gtk4::ffi as g;
 use gtk4::gdk::ffi as gdk;
@@ -29,9 +30,9 @@ fn new_world() -> World {
     world_init(game_space_create_tab, c"space-data")
 }
 
+/// srand() of the game's rand()
 fn srand(seed: u32) {
-    // SAFETY: srand() of the C library, which the game's rand() follows
-    unsafe { libc::srand(seed) };
+    game_srand(seed);
 }
 
 /// atoi()

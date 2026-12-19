@@ -197,6 +197,7 @@ RULES = {
     "org_list": "org_doc",
     "org_table": "org_doc",
     "dunnet": "",
+    "game_rand": "",
     "vim_keys": "vim_text",
     "nav_keys": "",
     "vim_regex": "vim_text",

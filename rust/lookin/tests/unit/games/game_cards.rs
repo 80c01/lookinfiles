@@ -17,6 +17,7 @@ use gtk4::gio::ffi as gio;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CLOSE_TAB};
 use lookin::core::app_types::AppData;
 use lookin::games::game_cards::game_cards_create_tab;
+use lookin::games::game_rand::game_srand;
 use std::ffi::{c_int, c_uint};
 use std::ptr::{null, null_mut};
 
@@ -57,7 +58,7 @@ fn world_init(game: Option<&str>) -> World {
     unsafe {
         let app = gffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
         app_events_subscribe(app, APP_EVENT_CLOSE_TAB, Some(on_close));
-        libc::srand(11);
+        game_srand(11);
         let tab = game_cards_create_tab(app, gm.as_ref().map_or(null(), |g| g.as_ptr()));
         let area = gobject::g_object_get_data(tab.cast(), c"game-focus-widget".as_ptr()) as *mut GtkWidget;
         let label = g::gtk_widget_get_next_sibling(g::gtk_widget_get_first_child(g::gtk_widget_get_first_child(tab)));

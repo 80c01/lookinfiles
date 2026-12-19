@@ -3,9 +3,10 @@
 //! bombs, the UFO, the bunkers and a starfield on a 640 × 480 field scaled
 //! into a drawing area; a 33 ms tick while the tab is shown.
 //!
-//! Written on the C API of GTK, as the C was; the field in f32 as the C's
-//! gfloat, the random draws from rand() as in C.
+//! The field in f32 as the C's gfloat, the random draws from the sequence
+//! of rand() (game_rand) as in C.
 
+use crate::games::game_rand::game_rand;
 use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB};
 use crate::core::app_types::AppData;
 use crate::theme::palette::{palette_rgb, PAL_BG_VIEW, PAL_ICON_GREEN, PAL_ICON_ORANGE, PAL_ICON_PURPLE, PAL_ICON_RED,
@@ -92,9 +93,9 @@ impl Default for SpaceGame {
     }
 }
 
+/// rand() of the C library, as the C called it (its sequence)
 fn crand() -> i32 {
-    // SAFETY: rand() of the C library, as the C called it
-    unsafe { libc::rand() }
+    game_rand()
 }
 
 /// The row of a bunker block hit at (x, y), when it has health left
