@@ -589,11 +589,10 @@ unsafe fn row_summary(app: *mut AppData, row: *mut ExplorerRow, type_: *const c_
     } else if is(type_, c"remote") || is(type_, c"remote_hint") {
         lines = preview_summary_remote_lines(remote_find_by_id(app, full));
     } else if is(type_, c"container") {
-        let mut engine: *const c_char = null();
-        let mut machine: *mut c_char = null_mut();
-        let c = machine_containers_selected(app, &mut engine, &mut machine);
-        lines = preview_summary_container_info_lines(crate::glib::cstr(engine), crate::glib::cstr(machine), c.as_ref());
-        glib::g_free(machine.cast());
+        let sel = machine_containers_selected(app);
+        lines = sel.as_ref().and_then(|(c, engine, machine)| {
+            preview_summary_container_info_lines(Some(engine.to_bytes()), machine.as_deref(), Some(c))
+        });
     } else if is(type_, c"container_hint") {
         summary = glib::g_strdup_printf(c"%s\n".as_ptr(), name);
     } else if is(type_, c"wsl_distro") {

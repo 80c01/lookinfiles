@@ -181,20 +181,17 @@ fn remote_append_machine_row(parent: &RowObj, app: *mut AppData, rm: *mut Remote
     row.set_glyph(if connected { &b"remote-connected"[..] } else { b"remote" });
     row.set_badge(status_markup.as_bytes());
     machine_disks_append(&row, app, m);
-    let expanded = machine_disks_is_expanded(&id) as Gboolean;
-    // SAFETY: a live row, the application and one of its machines
-    unsafe { machine_containers_append(row.as_raw(), app, rm, expanded) };
+    machine_containers_append(&row, app, Some(m), machine_disks_is_expanded(&id));
 }
 
 /// The local machine, then the folders (their machines inside), then the
 /// remote machines of the top level
 fn append_rows(root: &RowObj, app: *mut AppData) {
-    let local = local_machine_append_row(root, app).map_or(null_mut(), |r| r.as_raw());
-    let expanded = local_machine_any_expanded() as Gboolean;
+    let local = local_machine_append_row(root, app);
     // SAFETY: NULL or a live row, the application
-    unsafe {
-        machine_wsl_append(local, app);
-        machine_containers_append(local, app, null_mut(), expanded);
+    unsafe { machine_wsl_append(local.as_ref().map_or(null_mut(), |r| r.as_raw()), app) };
+    if let Some(local) = &local {
+        machine_containers_append(local, app, None, local_machine_any_expanded());
     }
     let (machines, folders) = (remote_machines(app), remote_folders(app));
     if machines.is_empty() && folders.is_empty() {
@@ -251,7 +248,7 @@ pub unsafe extern "C" fn remote_rescan(app: *mut AppData) {
     remote_reload_ssh_config(app);
     machine_disks_forget(None);
     machine_wsl_forget();
-    machine_containers_forget(std::ptr::null());
+    machine_containers_forget(None);
     refresh(app);
 }
 
@@ -280,10 +277,8 @@ pub(crate) fn remote_refresh_select(app: *mut AppData, select: Option<(&str, &[u
     local_machine_restore_expanded(app, &root);
     machine_disks_restore_expanded(app, &root); // remote machines: apart from the next ones
     // SAFETY: the application, its live root
-    unsafe {
-        machine_wsl_restore_expanded(app, root.as_raw());
-        machine_containers_restore_expanded(app, root.as_raw());
-    }
+    unsafe { machine_wsl_restore_expanded(app, root.as_raw()) };
+    machine_containers_restore_expanded(app, &root);
     block_selection_handler(app, false);
 
     let row = select.and_then(|(type_, id)| root.find(&mut |r| r.is(type_) && r.path_is(id)));
@@ -312,10 +307,11 @@ pub unsafe extern "C" fn remote_refresh(app: *mut AppData) {
 /// # Safety
 /// `app` NULL or the application, `row` NULL or a row.
 pub unsafe extern "C" fn remote_handle_row_toggled(app: *mut AppData, row: Row, expanded: Gboolean) -> Gboolean {
-    if machine_containers_row_toggled(app, row, expanded) != FALSE
-        || RowObj::from_raw(row).is_some_and(|r| local_machine_row_toggled(&r, expanded != FALSE))
+    let obj = RowObj::from_raw(row);
+    if obj.as_ref().is_some_and(|r| machine_containers_row_toggled(app, r, expanded != FALSE))
+        || obj.as_ref().is_some_and(|r| local_machine_row_toggled(r, expanded != FALSE))
         || machine_wsl_row_toggled(row, expanded) != FALSE
-        || RowObj::from_raw(row).is_some_and(|r| machine_disks_row_toggled(app, &r, expanded != FALSE))
+        || obj.as_ref().is_some_and(|r| machine_disks_row_toggled(app, r, expanded != FALSE))
     {
         return TRUE;
     }
@@ -354,7 +350,7 @@ pub unsafe extern "C" fn remote_toggle_collapse_expand(app: *mut AppData) {
     let e = expand as Gboolean;
     local_machine_set_expanded(expand);
     machine_wsl_set_expanded(e);
-    machine_containers_set_expanded(e);
+    machine_containers_set_expanded(expand);
     machine_disks_set_expanded(app, expand);
     for f in remote_folders(app).into_iter().filter_map(folder) {
         f.expanded = e;
@@ -364,7 +360,7 @@ pub unsafe extern "C" fn remote_toggle_collapse_expand(app: *mut AppData) {
     // Keep a visible row selected when collapsing
     let parent = folder_of(app, selected_machine(app));
     let disk_machine = machine_disks_selected_machine(app);
-    let ctr_machine = RowObj::from_raw(machine_containers_selected_machine_row(app));
+    let ctr_machine = machine_containers_selected_machine_row(app);
     if !expand {
         if let Some(r) = ctr_machine {
             remote_refresh_select(app, Some((&r.type_name(), &r.path_bytes())));
@@ -787,10 +783,8 @@ pub(crate) fn connect_machine(app: *mut AppData, rm: *mut RemoteMachine, open: b
     };
 
     m.is_connected = TRUE;
-    let cid = g::cstring(&id);
     machine_disks_forget(Some(&id));
-    // SAFETY: a C string
-    unsafe { machine_containers_forget(cid.as_ptr()) };
+    machine_containers_forget(Some(&id));
     m.set_mount_point(Some(&mount_dir));
     remote_session_files_open(m);
 
@@ -821,10 +815,8 @@ pub unsafe extern "C" fn remote_disconnect_machine(app: *mut AppData, rm: *mut R
     remote_session_close(m);
     remote_machine_clear_disk_mounts(rm);
     let id = m.id_bytes();
-    let cid = id.as_deref().map(g::cstring);
-    let idp = cid.as_ref().map_or(std::ptr::null(), |c| c.as_ptr());
     machine_disks_forget(id.as_deref());
-    machine_containers_forget(idp);
+    machine_containers_forget(id.as_deref());
     m.is_connected = FALSE;
 
     if !app.is_null() && g::cstr((*app).current_remote_id).map(<[u8]>::to_vec) == id {

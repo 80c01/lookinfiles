@@ -3,7 +3,6 @@
 //! connection are in remote.rs.
 
 use crate::core::app_types::AppData;
-use crate::core::containers::Container;
 use crate::core::wsl_distros::WslDistro;
 use crate::explorer::explorer_row::explorer_row_is;
 use crate::explorer::explorer_tree::{explorer_tree_row_at, explorer_tree_toggle_expanded};
@@ -36,7 +35,6 @@ use gtk4::glib;
 use gtk4::glib::translate::from_glib_none;
 use gtk4::prelude::*;
 use std::ffi::{c_int, c_uint, CStr};
-use std::ptr::null_mut;
 
 use crate::explorer::local_machine::LOCAL_DISKS_ROW;
 use crate::explorer::machine_disks::{MACHINE_DISKS_ROW, MACHINE_DISK_ROW};
@@ -82,7 +80,7 @@ pub unsafe extern "C" fn remote_disconnect_selected(app: *mut AppData) {
 /// # Safety
 /// `app` NULL or the application.
 pub unsafe extern "C" fn remote_toggle_connect_selected(app: *mut AppData) {
-    if machine_containers_owns_selected(app) != FALSE {
+    if machine_containers_owns_selected(app) {
         machine_containers_toggle_selected(app);
         return;
     }
@@ -114,7 +112,7 @@ pub unsafe extern "C" fn remote_toggle_connect_selected(app: *mut AppData) {
 /// # Safety
 /// `app` NULL or the application.
 pub unsafe extern "C" fn remote_activate_selected(app: *mut AppData) {
-    if machine_containers_owns_selected(app) != FALSE {
+    if machine_containers_owns_selected(app) {
         machine_containers_activate_selected(app);
         return;
     }
@@ -149,7 +147,7 @@ pub unsafe extern "C" fn remote_activate_selected(app: *mut AppData) {
 /// # Safety
 /// `app` NULL or the application.
 pub unsafe extern "C" fn remote_open_terminal_selected(app: *mut AppData) {
-    if machine_containers_owns_selected(app) != FALSE {
+    if machine_containers_owns_selected(app) {
         machine_containers_terminal_selected(app);
         return;
     }
@@ -331,11 +329,10 @@ unsafe fn menu_entries(app: *mut AppData) -> Vec<Entry> {
         it!(tr_text("Open SSH Terminal Here"), t, ACT_TERMINAL);
         sep!();
     }
-    let ctr: *const Container = machine_containers_selected(app, null_mut(), null_mut());
-    if !ctr.is_null() {
+    if let Some((ctr, _, _)) = machine_containers_selected(app) {
         it!(tr_text("Open Terminal"), Some("Enter / t"), ACT_TERMINAL);
-        it!(if (*ctr).running { tr_text("Stop") } else { tr_text("Start") }, c, ACT_TOGGLE_CONNECT);
-        if (*ctr).running {
+        it!(if ctr.running { tr_text("Stop") } else { tr_text("Start") }, c, ACT_TOGGLE_CONNECT);
+        if ctr.running {
             it!(tr_text("Restart"), None, ACT_CONTAINER_RESTART);
         }
         sep!();
