@@ -1,7 +1,5 @@
 //! Floating key-binding cheat sheet ('?' / top bar Help button)
 //! (chrome/help.rs). Keep KEY_HELP in sync with README.md.
-//!
-//! Written on the C API of GTK, as the C was.
 
 use crate::chrome::user_guide_search::user_guide_matches_all;
 use crate::core::app_events::{app_emit, app_layout_hold, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_CHANGED,
@@ -9,32 +7,23 @@ use crate::core::app_events::{app_emit, app_layout_hold, APP_EVENT_CHROME_CHANGE
 use crate::core::app_types::AppData;
 use crate::explorer::nav_keys::{nav_keys_lookup, nav_style_name, SEARCH, SEARCH_BACKWARD};
 use crate::games::games::games_check_help_key;
-use crate::gettext::{nc, tr_static, N_};
-use crate::theme::icons::{icon_button_new, icon_label_new};
-use crate::widgets::panels::{app_nav_style, get_workspace_total_width};
-use gtk4::ffi as gtk;
-use gtk4::gdk::ffi as gdk;
-use gtk4::glib::ffi as gffi;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::{null, null_mut};
+use crate::gettext::{ctr, nc, tr, tr_found, N_};
+use crate::gtk_glue::{rust_data, set_rust_data};
+use crate::theme::icons::{icon_button, icon_label};
+use crate::widgets::panels::{get_workspace_total_width, nav_style};
+use gtk4 as gtk;
+use gtk4::ffi::GtkWidget;
+use gtk4::gdk;
+use gtk4::glib::{self, translate::from_glib_borrow, translate::IntoGlib, SignalHandlerId};
+use gtk4::prelude::*;
+use std::ffi::{c_int, c_uint, CStr};
+use std::rc::Rc;
 
-type Widget = gtk::GtkWidget;
-type Gboolean = gffi::gboolean;
-const TRUE: Gboolean = 1;
-const FALSE: Gboolean = 0;
-
-const DOMAIN: &CStr = c"lookinfiles";
 use crate::explorer::nav_keys::NAV_PREFIX_NONE;
 
-extern "C" {
-    fn g_dgettext(domain: *const c_char, msgid: *const c_char) -> *const c_char;
-    fn g_dpgettext2(domain: *const c_char, context: *const c_char, msgid: *const c_char) -> *const c_char;
-}
-
 /// _() of a string marked with N_()
-unsafe fn gettext_of(s: &CStr) -> *const c_char {
-    g_dgettext(DOMAIN.as_ptr(), s.as_ptr())
+fn gettext_of(s: &CStr) -> String {
+    tr_found(s.to_bytes()).as_deref().unwrap_or(s).to_string_lossy().into_owned()
 }
 
 // Modes in which an entry is shown (global mode, nav_keys.rs); 0 = every mode
@@ -488,33 +477,53 @@ static KEY_HELP: &[KeyHelpEntry] = &[
     e(N_(c"Global"), c"Ctrl+Q", N_(c"Quit"), 0),
 ];
 
-unsafe fn data_of(panel: *mut Widget, key: &CStr) -> *mut Widget {
-    gobject::g_object_get_data(panel.cast(), key.as_ptr()).cast()
+const PANEL_KEY: &str = "help-panel";
+
+/// The widgets of the panel (held by it)
+struct HelpPanel {
+    scroll: gtk::ScrolledWindow,
+    title: gtk::Label,
+    filter: gtk::SearchEntry,
+    filter_changed: std::cell::RefCell<Option<SignalHandlerId>>,
+}
+
+/// A widget of AppData, or None
+fn widget_of(w: *mut GtkWidget) -> Option<gtk::Widget> {
+    // SAFETY: NULL or a live widget of the application, in the window
+    (!w.is_null()).then(|| (*unsafe { from_glib_borrow::<_, gtk::Widget>(w) }).clone())
+}
+
+/// The application's state, read (None for NULL)
+fn app_ref<'a>(app: *mut AppData) -> Option<&'a AppData> {
+    // SAFETY: NULL or the application, alive as long as its widgets
+    unsafe { app.as_ref() }
+}
+
+/// The help panel and its widgets, once made
+fn help_panel(app: *mut AppData) -> Option<(gtk::Widget, Rc<HelpPanel>)> {
+    let panel = widget_of(app_ref(app)?.help_window)?;
+    let st = rust_data::<_, HelpPanel>(&panel, PANEL_KEY)?;
+    Some((panel, st))
 }
 
 /// Fill the cheat sheet with the keys of the global mode that match the
 /// filter field (every word in the section, key or description)
-unsafe fn fill_help_panel(app: *mut AppData, panel: *mut Widget) {
-    let scroll = data_of(panel, c"help-scroll");
-    let title_label = data_of(panel, c"help-title");
-    let filter = data_of(panel, c"help-filter");
-    let query = if !filter.is_null() { gtk::gtk_editable_get_text(filter.cast()) } else { c"".as_ptr() };
-    let style = app_nav_style(app);
+fn fill_help_panel(app: *mut AppData, st: &HelpPanel) {
+    let query = st.filter.text();
+    let style = nav_style(app);
     // TRANSLATORS: %s is Notepad, Vim or Emacs
-    let mode = crate::glib::g_strdup_printf(tr_static("(%s mode)"), nav_style_name(style).as_ptr());
-    let title = gffi::g_markup_printf_escaped(c"<b>%s</b> %s".as_ptr(), tr_static("Keyboard Shortcuts"), mode);
-    gffi::g_free(mode.cast());
-    gtk::gtk_label_set_markup(title_label.cast(), title);
-    gffi::g_free(title.cast());
+    let mode = tr("(%s mode)").to_string_lossy().replacen("%s", &nav_style_name(style).to_string_lossy(), 1);
+    let title = format!("<b>{}</b> {}", glib::markup_escape_text(&tr("Keyboard Shortcuts").to_string_lossy()),
+                        glib::markup_escape_text(&mode));
+    st.title.set_markup(&title);
 
-    let grid = gtk::gtk_grid_new();
-    let g: *mut gtk::GtkGrid = grid.cast();
-    gtk::gtk_grid_set_row_spacing(g, 6);
-    gtk::gtk_grid_set_column_spacing(g, 14);
-    gtk::gtk_widget_set_margin_top(grid, 12);
-    gtk::gtk_widget_set_margin_bottom(grid, 14);
-    gtk::gtk_widget_set_margin_start(grid, 14);
-    gtk::gtk_widget_set_margin_end(grid, 14);
+    let grid = gtk::Grid::new();
+    grid.set_row_spacing(6);
+    grid.set_column_spacing(14);
+    grid.set_margin_top(12);
+    grid.set_margin_bottom(14);
+    grid.set_margin_start(14);
+    grid.set_margin_end(14);
 
     let mut current_section: Option<&CStr> = None;
     let mut row: c_int = 0;
@@ -522,219 +531,211 @@ unsafe fn fill_help_panel(app: *mut AppData, panel: *mut Widget) {
         if entry.modes != 0 && (entry.modes & (1u32 << style)) == 0 {
             continue;
         }
-        let key = g_dpgettext2(DOMAIN.as_ptr(), c"key".as_ptr(), entry.key.as_ptr());
-        let text = gffi::g_strjoin(c" ".as_ptr(), gettext_of(entry.section), key, gettext_of(entry.description),
-                                   null::<c_char>());
-        let shown = user_guide_matches_all(crate::glib::cstr(text).unwrap_or_default(),
-                                           crate::glib::cstr(query).unwrap_or_default());
-        gffi::g_free(text.cast());
-        if !shown {
+        let key = ctr("key", &entry.key.to_string_lossy()).to_string_lossy().into_owned();
+        let section = gettext_of(entry.section);
+        let description = gettext_of(entry.description);
+        let text = format!("{section} {key} {description}");
+        if !user_guide_matches_all(text.as_bytes(), query.as_bytes()) {
             continue;
         }
         if current_section != Some(entry.section) {
             current_section = Some(entry.section);
             // Colours and fonts from the theme (.help-section, .help-key)
-            let section_label = gtk::gtk_label_new(gettext_of(entry.section));
-            gtk::gtk_widget_add_css_class(section_label, c"help-section".as_ptr());
-            gtk::gtk_widget_set_halign(section_label, gtk::GTK_ALIGN_START);
+            let section_label = gtk::Label::new(Some(&section));
+            section_label.add_css_class("help-section");
+            section_label.set_halign(gtk::Align::Start);
             if row > 0 {
-                gtk::gtk_widget_set_margin_top(section_label, 10);
+                section_label.set_margin_top(10);
             }
-            gtk::gtk_grid_attach(g, section_label, 0, row, 2, 1);
+            grid.attach(&section_label, 0, row, 2, 1);
             row += 1;
         }
-        let key_label = gtk::gtk_label_new(key);
-        gtk::gtk_widget_add_css_class(key_label, c"help-key".as_ptr());
+        let key_label = gtk::Label::new(Some(&key));
+        key_label.add_css_class("help-key");
         // A long key sequence wraps instead of squeezing the descriptions
-        gtk::gtk_label_set_wrap(key_label.cast(), TRUE);
-        gtk::gtk_label_set_max_width_chars(key_label.cast(), 18);
-        gtk::gtk_label_set_xalign(key_label.cast(), 0.0);
-        gtk::gtk_widget_set_halign(key_label, gtk::GTK_ALIGN_START);
-        gtk::gtk_widget_set_valign(key_label, gtk::GTK_ALIGN_START);
+        key_label.set_wrap(true);
+        key_label.set_max_width_chars(18);
+        key_label.set_xalign(0.0);
+        key_label.set_halign(gtk::Align::Start);
+        key_label.set_valign(gtk::Align::Start);
 
-        let desc_label = gtk::gtk_label_new(gettext_of(entry.description));
-        gtk::gtk_label_set_wrap(desc_label.cast(), TRUE);
-        gtk::gtk_label_set_xalign(desc_label.cast(), 0.0);
-        gtk::gtk_widget_set_hexpand(desc_label, TRUE);
-        gtk::gtk_widget_set_halign(desc_label, gtk::GTK_ALIGN_FILL);
-        gtk::gtk_widget_set_valign(desc_label, gtk::GTK_ALIGN_START);
+        let desc_label = gtk::Label::new(Some(&description));
+        desc_label.set_wrap(true);
+        desc_label.set_xalign(0.0);
+        desc_label.set_hexpand(true);
+        desc_label.set_halign(gtk::Align::Fill);
+        desc_label.set_valign(gtk::Align::Start);
 
-        gtk::gtk_grid_attach(g, key_label, 0, row, 1, 1);
-        gtk::gtk_grid_attach(g, desc_label, 1, row, 1, 1);
+        grid.attach(&key_label, 0, row, 1, 1);
+        grid.attach(&desc_label, 1, row, 1, 1);
         row += 1;
     }
     if row == 0 {
-        let none = gtk::gtk_label_new(tr_static("No shortcut holds every word of the filter"));
-        gtk::gtk_label_set_wrap(none.cast(), TRUE);
-        gtk::gtk_widget_add_css_class(none, c"dim-label".as_ptr());
-        gtk::gtk_widget_set_halign(none, gtk::GTK_ALIGN_START);
-        gtk::gtk_grid_attach(g, none, 0, 0, 2, 1);
+        let none = gtk::Label::new(Some(&tr("No shortcut holds every word of the filter").to_string_lossy()));
+        none.set_wrap(true);
+        none.add_css_class("dim-label");
+        none.set_halign(gtk::Align::Start);
+        grid.attach(&none, 0, 0, 2, 1);
     }
 
-    gtk::gtk_scrolled_window_set_child(scroll.cast(), grid);
+    st.scroll.set_child(Some(&grid));
 }
 
 /// # Safety
 /// `app` NULL or the application.
 pub unsafe extern "C" fn toggle_help_panel(app: *mut AppData) {
-    if app.is_null() || (*app).help_window.is_null() {
-        return;
-    }
-    if !(*app).main_paned.is_null() && (*app).current_ws >= 0 && (*app).current_ws < (*app).num_workspaces {
-        let cur_pos = gtk::gtk_paned_get_position((*app).main_paned.cast());
-        let total_w = get_workspace_total_width(app);
-        if total_w > 60 && cur_pos > 0 && cur_pos < total_w {
-            let ws = &mut (&mut (*app).workspaces)[(*app).current_ws as usize];
-            ws.main_frac = (cur_pos as f64 / total_w as f64).clamp(0.05, 0.95);
+    let Some((panel, st)) = help_panel(app) else { return };
+    let a = &mut *app;
+    if let Some(paned) = widget_of(a.main_paned).and_downcast::<gtk::Paned>() {
+        if a.current_ws >= 0 && a.current_ws < a.num_workspaces {
+            let cur_pos = paned.position();
+            let total_w = get_workspace_total_width(app);
+            if total_w > 60 && cur_pos > 0 && cur_pos < total_w {
+                let ws = &mut (&mut (*app).workspaces)[(*app).current_ws as usize];
+                ws.main_frac = (cur_pos as f64 / total_w as f64).clamp(0.05, 0.95);
+            }
         }
     }
     app_emit(app, APP_EVENT_LAYOUT_CHANGED);
-    let vis = gtk::gtk_widget_get_visible((*app).help_window) != 0;
+    let vis = panel.is_visible();
     if !vis {
-        let filter = data_of((*app).help_window, c"help-filter");
-        if !filter.is_null() {
-            gobject::g_signal_handlers_block_matched(filter.cast(), gobject::G_SIGNAL_MATCH_DATA, 0, 0, null_mut(),
-                                                     null_mut(), app.cast());
-            gtk::gtk_editable_set_text(filter.cast(), c"".as_ptr()); // every key again
-            gobject::g_signal_handlers_unblock_matched(filter.cast(), gobject::G_SIGNAL_MATCH_DATA, 0, 0, null_mut(),
-                                                       null_mut(), app.cast());
+        let handler = st.filter_changed.borrow();
+        if let Some(id) = handler.as_ref() {
+            st.filter.block_signal(id);
         }
-        fill_help_panel(app, (*app).help_window); // the global mode may have changed
+        st.filter.set_text(""); // every key again
+        if let Some(id) = handler.as_ref() {
+            st.filter.unblock_signal(id);
+        }
+        drop(handler);
+        fill_help_panel(app, &st); // the global mode may have changed
     }
     app_layout_hold(app);
-    gtk::gtk_widget_set_visible((*app).help_window, (!vis) as Gboolean);
+    panel.set_visible(!vis);
     app_emit(app, APP_EVENT_CHROME_CHANGED);
     app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+    let a = &*app;
     if vis {
-        if (*app).left_vbox.is_null() || gtk::gtk_widget_get_visible((*app).left_vbox) != 0 {
-            gtk::gtk_widget_grab_focus((*app).tree_view);
-        } else if !(*app).viewer_box.is_null() && gtk::gtk_widget_get_visible((*app).viewer_box) != 0 {
-            gtk::gtk_widget_grab_focus((*app).text_view);
+        if widget_of(a.left_vbox).is_none_or(|l| l.is_visible()) {
+            if let Some(tree) = widget_of(a.tree_view) {
+                tree.grab_focus();
+            }
+        } else if widget_of(a.viewer_box).is_some_and(|v| v.is_visible()) {
+            if let Some(text) = widget_of(a.text_view) {
+                text.grab_focus();
+            }
         }
     } else {
-        gtk::gtk_widget_grab_focus((*app).help_window);
+        panel.grab_focus();
     }
-}
-
-unsafe extern "C" fn on_help_close_clicked(_btn: *mut gtk::GtkButton, data: *mut c_void) {
-    toggle_help_panel(data.cast());
 }
 
 /// The filter field holds the keyboard focus
-unsafe fn filter_focused(panel: *mut Widget) -> bool {
-    let filter = data_of(panel, c"help-filter");
-    let root = gtk::gtk_widget_get_root(panel);
-    let focus = if !root.is_null() { gtk::gtk_root_get_focus(root) } else { null_mut() };
-    !filter.is_null() && !focus.is_null() && (focus == filter || gtk::gtk_widget_is_ancestor(focus, filter) != 0)
-}
-
-unsafe extern "C" fn on_filter_changed(_entry: *mut gtk::GtkSearchEntry, data: *mut c_void) {
-    let app = data as *mut AppData;
-    fill_help_panel(app, (*app).help_window);
+fn filter_focused(panel: &gtk::Widget, st: &HelpPanel) -> bool {
+    let focus = panel.root().and_then(|r| r.focus());
+    focus.is_some_and(|f| &f == st.filter.upcast_ref::<gtk::Widget>() || f.is_ancestor(&st.filter))
 }
 
 /// In the help panel, ? or Escape closes it and gives keyboard focus back to
 /// the explorer panel; the search key of the global mode goes to the filter
 /// field, where Escape or Enter goes back to the panel
-///
-/// # Safety
-/// `data` the application.
-pub unsafe extern "C" fn on_help_key_press(_controller: *mut gtk::GtkEventControllerKey, keyval: c_uint, _keycode: c_uint,
-                                           state: gdk::GdkModifierType, data: *mut c_void) -> Gboolean {
-    let app = data as *mut AppData;
-    if filter_focused((*app).help_window) {
-        if keyval == gdk::GDK_KEY_Escape as c_uint || keyval == gdk::GDK_KEY_Return as c_uint
-            || keyval == gdk::GDK_KEY_KP_Enter as c_uint
-        {
-            gtk::gtk_widget_grab_focus((*app).help_window);
-            return TRUE;
+fn on_help_key_press(app: *mut AppData, keyval: gdk::Key, state: gdk::ModifierType) -> bool {
+    let Some((panel, st)) = help_panel(app) else { return false };
+    if filter_focused(&panel, &st) {
+        if keyval == gdk::Key::Escape || keyval == gdk::Key::Return || keyval == gdk::Key::KP_Enter {
+            panel.grab_focus();
+            return true;
         }
-        return FALSE; // typed into the field
+        return false; // typed into the field
     }
-    let action = nav_keys_lookup(app_nav_style(app), NAV_PREFIX_NONE, keyval, state, None);
+    let action = nav_keys_lookup(nav_style(app), NAV_PREFIX_NONE, keyval.into_glib(), state.bits(), None);
     if action == SEARCH || action == SEARCH_BACKWARD {
-        let filter = data_of((*app).help_window, c"help-filter");
-        gtk::gtk_widget_grab_focus(filter);
-        gtk::gtk_editable_select_region(filter.cast(), 0, -1);
-        return TRUE;
+        st.filter.grab_focus();
+        st.filter.select_region(0, -1);
+        return true;
     }
-    if keyval == gdk::GDK_KEY_question as c_uint || keyval == gdk::GDK_KEY_Escape as c_uint {
-        toggle_help_panel(app);
-        return TRUE;
+    if keyval == gdk::Key::question || keyval == gdk::Key::Escape {
+        // SAFETY: the application
+        unsafe { toggle_help_panel(app) };
+        return true;
     }
-    if games_check_help_key(app, keyval, state) != 0 {
-        return TRUE;
-    }
-    FALSE
+    // SAFETY: the application
+    unsafe { games_check_help_key(app, keyval.into_glib() as c_uint, state.bits()) != 0 }
 }
-
-unsafe fn connect(object: *mut c_void, signal: &CStr, handler: *const (), data: *mut c_void) {
-    let handler = std::mem::transmute::<*const (), unsafe extern "C" fn()>(handler);
-    gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(handler), data, None, 0);
-}
-
-type ClickedHandler = unsafe extern "C" fn(*mut gtk::GtkButton, *mut c_void);
-type SearchHandler = unsafe extern "C" fn(*mut gtk::GtkSearchEntry, *mut c_void);
-type KeyHandler = unsafe extern "C" fn(*mut gtk::GtkEventControllerKey, c_uint, c_uint, gdk::GdkModifierType, *mut c_void) -> Gboolean;
 
 /// Build internal help panel toggled by '?' or the '? Help' top bar button
 ///
 /// # Safety
 /// `app` the application.
-pub unsafe extern "C" fn create_help_panel(_parent: *mut gtk::GtkWindow, app: *mut AppData) {
-    let panel = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
-    gtk::gtk_widget_set_name(panel, c"help-panel".as_ptr());
-    gtk::gtk_widget_set_focusable(panel, TRUE);
-    gtk::gtk_widget_set_vexpand(panel, TRUE);
-    gtk::gtk_widget_set_hexpand(panel, FALSE);
-    gtk::gtk_widget_set_size_request(panel, 400, -1);
-    gtk::gtk_widget_set_visible(panel, FALSE);
+pub unsafe extern "C" fn create_help_panel(_parent: *mut gtk::ffi::GtkWindow, app: *mut AppData) {
+    crate::gtk_glue::adopt();
+    let panel = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    panel.set_widget_name("help-panel");
+    panel.set_focusable(true);
+    panel.set_vexpand(true);
+    panel.set_hexpand(false);
+    panel.set_size_request(400, -1);
+    panel.set_visible(false);
 
-    let header_box = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 8);
-    gtk::gtk_widget_set_name(header_box, c"help-header".as_ptr());
-    let title_label = gtk::gtk_label_new(null());
-    gtk::gtk_widget_set_halign(title_label, gtk::GTK_ALIGN_START);
-    gtk::gtk_widget_set_hexpand(title_label, TRUE);
+    let header_box = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    header_box.set_widget_name("help-header");
+    let title_label = gtk::Label::new(None);
+    title_label.set_halign(gtk::Align::Start);
+    title_label.set_hexpand(true);
 
-    let close_btn = icon_button_new(c"window-close".as_ptr(), null());
-    gtk::gtk_button_set_has_frame(close_btn.cast(), FALSE);
-    gtk::gtk_widget_set_focusable(close_btn, FALSE);
-    gtk::gtk_widget_add_css_class(close_btn, c"help-close-btn".as_ptr());
-    gtk::gtk_widget_set_tooltip_text(close_btn, tr_static("Close Help Panel (?)"));
-    connect(close_btn.cast(), c"clicked", on_help_close_clicked as ClickedHandler as *const (), app.cast());
+    let close_btn = icon_button(c"window-close", None);
+    close_btn.set_has_frame(false);
+    close_btn.set_focusable(false);
+    close_btn.add_css_class("help-close-btn");
+    close_btn.set_tooltip_text(Some(&tr("Close Help Panel (?)").to_string_lossy()));
+    // SAFETY: the application outlives its widgets
+    close_btn.connect_clicked(move |_| unsafe { toggle_help_panel(app) });
 
-    let title_icon = icon_label_new(c"input-keyboard".as_ptr(), null());
-    gtk::gtk_widget_set_margin_end(title_icon, 6);
-    gtk::gtk_box_append(header_box.cast(), title_icon);
-    gtk::gtk_box_append(header_box.cast(), title_label);
-    gtk::gtk_box_append(header_box.cast(), close_btn);
-    gtk::gtk_box_append(panel.cast(), header_box);
+    let title_icon = icon_label(c"input-keyboard", None);
+    title_icon.set_margin_end(6);
+    header_box.append(&title_icon);
+    header_box.append(&title_label);
+    header_box.append(&close_btn);
+    panel.append(&header_box);
 
-    let scroll = gtk::gtk_scrolled_window_new();
-    gtk::gtk_widget_set_vexpand(scroll, TRUE);
-    gtk::gtk_widget_set_hexpand(scroll, TRUE);
-    gtk::gtk_scrolled_window_set_policy(scroll.cast(), gtk::GTK_POLICY_NEVER, gtk::GTK_POLICY_AUTOMATIC);
+    let scroll = gtk::ScrolledWindow::new();
+    scroll.set_vexpand(true);
+    scroll.set_hexpand(true);
+    scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
 
     // Filter: only the keys whose section, key or description hold every word
-    let filter = gtk::gtk_search_entry_new();
-    gtk::gtk_search_entry_set_placeholder_text(filter.cast(), tr_static("Filter shortcuts"));
-    gtk::gtk_widget_set_tooltip_text(filter, tr_static("Show only the shortcuts that hold every word (the search key of your mode: Ctrl+F, / or C-s)"));
-    gtk::gtk_widget_set_margin_top(filter, 8);
-    gtk::gtk_widget_set_margin_start(filter, 14);
-    gtk::gtk_widget_set_margin_end(filter, 14);
-    connect(filter.cast(), c"search-changed", on_filter_changed as SearchHandler as *const (), app.cast());
-    gtk::gtk_box_append(panel.cast(), filter);
+    let filter = gtk::SearchEntry::new();
+    filter.set_placeholder_text(Some(&tr("Filter shortcuts").to_string_lossy()));
+    filter.set_tooltip_text(Some(&tr("Show only the shortcuts that hold every word (the search key of your mode: Ctrl+F, / or C-s)").to_string_lossy()));
+    filter.set_margin_top(8);
+    filter.set_margin_start(14);
+    filter.set_margin_end(14);
+    panel.append(&filter);
 
-    gobject::g_object_set_data(panel.cast(), c"help-scroll".as_ptr(), scroll.cast());
-    gobject::g_object_set_data(panel.cast(), c"help-title".as_ptr(), title_label.cast());
-    gobject::g_object_set_data(panel.cast(), c"help-filter".as_ptr(), filter.cast());
-    fill_help_panel(app, panel);
-    gtk::gtk_box_append(panel.cast(), scroll);
+    let st = Rc::new(HelpPanel { scroll: scroll.clone(), title: title_label, filter: filter.clone(),
+                                 filter_changed: std::cell::RefCell::new(None) });
+    let weak = Rc::downgrade(&st);
+    let id = filter.connect_search_changed(move |_| {
+        if let Some(st) = weak.upgrade() {
+            fill_help_panel(app, &st);
+        }
+    });
+    st.filter_changed.replace(Some(id));
+    set_rust_data(&panel, PANEL_KEY, st.clone());
+    fill_help_panel(app, &st);
+    panel.append(&scroll);
 
-    let key_ctrl = gtk::gtk_event_controller_key_new();
-    gtk::gtk_event_controller_set_propagation_phase(key_ctrl, gtk::GTK_PHASE_CAPTURE);
-    connect(key_ctrl.cast(), c"key-pressed", on_help_key_press as KeyHandler as *const (), app.cast());
-    gtk::gtk_widget_add_controller(panel, key_ctrl);
+    let key_ctrl = gtk::EventControllerKey::new();
+    key_ctrl.set_propagation_phase(gtk::PropagationPhase::Capture);
+    key_ctrl.connect_key_pressed(move |_, keyval, _, state| {
+        if on_help_key_press(app, keyval, state) {
+            glib::Propagation::Stop
+        } else {
+            glib::Propagation::Proceed
+        }
+    });
+    panel.add_controller(key_ctrl);
 
-    (*app).help_window = panel;
+    // The window holds the panel once it is packed (main_window.rs)
+    (*app).help_window = crate::gtk_glue::to_c(panel);
 }

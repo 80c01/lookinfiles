@@ -217,7 +217,8 @@ fn sheet_case() {
     let app = w.app;
     // SAFETY (the calls of the case): the world's AppData and widgets
     unsafe {
-        let title = gobject::g_object_get_data(help(app).cast(), c"help-title".as_ptr()) as *mut GtkWidget;
+        // The header's title, after its icon
+        let title = g::gtk_widget_get_next_sibling(g::gtk_widget_get_first_child(g::gtk_widget_get_first_child(help(app))));
         assert_eq!(borrowed(g::gtk_label_get_label(title.cast())), Some("<b>Keyboard Shortcuts</b> (Vim mode)"));
         let all = sheet(app);
         assert!(all.starts_with("# Explorer panel\nDown / Up\nMove down / up\nj / k\nMove down / up\n"));

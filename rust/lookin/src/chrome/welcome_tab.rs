@@ -11,7 +11,7 @@ use crate::widgets::add_button;
 use crate::widgets::focus_route;
 use gtk4 as gtk;
 use gtk4::ffi::GtkWidget;
-use gtk4::glib::{self, translate::from_glib_none, translate::IntoGlibPtr};
+use gtk4::glib::{self, translate::from_glib_borrow, translate::IntoGlibPtr};
 use gtk4::prelude::*;
 use std::ffi::{c_int, CStr};
 use std::ptr::null_mut;
@@ -92,9 +92,9 @@ fn ensure_css() {
 
 /// A widget of AppData, or None
 fn widget_of(w: *mut GtkWidget) -> Option<gtk::Widget> {
-    // SAFETY: NULL or a live widget of the application (not floating: in
-    // the window, or held by a workspace)
-    (!w.is_null()).then(|| unsafe { from_glib_none(w) })
+    // SAFETY: NULL or a live widget of the application (maybe floating: borrowed,
+    // then referenced)
+    (!w.is_null()).then(|| (*unsafe { from_glib_borrow::<_, gtk::Widget>(w) }).clone())
 }
 
 fn notebook(app: *mut AppData) -> Option<gtk::Notebook> {
