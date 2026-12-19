@@ -771,7 +771,7 @@ fn scroll_new(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
     scroll
 }
 
-fn bar_button(icon: &CStr, tip: &'static str) -> gtk::Button {
+fn diff_bar_button(icon: &CStr, tip: &'static str) -> gtk::Button {
     let b = icon_button(icon, Some(tr_static_cstr(tip)));
     b.set_focusable(false);
     b
@@ -820,8 +820,8 @@ fn diff_tab_create(app: *mut AppData, title: &str, src: DiffSource) {
 
     let nav_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     nav_box.add_css_class("linked");
-    let prev_btn = bar_button(c"go-previous", "Previous Hunk (Alt+Up / [c)");
-    let next_btn = bar_button(c"go-next", "Next Hunk (Alt+Down / ]c)");
+    let prev_btn = diff_bar_button(c"go-previous", "Previous Hunk (Alt+Up / [c)");
+    let next_btn = diff_bar_button(c"go-next", "Next Hunk (Alt+Down / ]c)");
     nav_box.append(&prev_btn);
     nav_box.append(&next_btn);
     bar.append(&nav_box);
@@ -838,11 +838,11 @@ fn diff_tab_create(app: *mut AppData, title: &str, src: DiffSource) {
     mode_box.append(&unified_btn);
     bar.append(&mode_box);
 
-    let swap_btn = bar_button(c"swap-horizontal", "Swap Left and Right Sides");
+    let swap_btn = diff_bar_button(c"swap-horizontal", "Swap Left and Right Sides");
     bar.append(&swap_btn);
-    let refresh_btn = bar_button(c"view-refresh", "Refresh Comparison (F5)");
+    let refresh_btn = diff_bar_button(c"view-refresh", "Refresh Comparison (F5)");
     bar.append(&refresh_btn);
-    let edit_btn = bar_button(c"document-edit", "Edit File at Current Line (Enter)");
+    let edit_btn = diff_bar_button(c"document-edit", "Edit File at Current Line (Enter)");
     bar.append(&edit_btn);
 
     root.append(&bar);

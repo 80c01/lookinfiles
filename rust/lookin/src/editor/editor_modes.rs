@@ -798,7 +798,11 @@ unsafe fn eol_label(tab: *mut EditorTab, style: usize) -> std::ffi::CString {
         0
     };
     if style == EOL_NOTEPAD {
-        tr(NAMES[style][kind])
+        match kind {
+            1 => tr("Windows (CRLF)"),
+            2 => tr("Mac (CR)"),
+            _ => tr("Unix (LF)"),
+        }
     } else {
         cstring(NAMES[style][kind].as_bytes().to_vec())
     }

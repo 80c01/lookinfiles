@@ -431,9 +431,9 @@ unsafe fn lookup_done(k: &Asker, lk: &LookupInfo, a: &Answer) {
     }
     let format = if on_symbol {
         if lk.declaration {
-            "%s is defined here (no other declaration found)"
+            tr("%s is defined here (no other declaration found)")
         } else {
-            "%s is defined here (no other definition found)"
+            tr("%s is defined here (no other definition found)")
         }
     } else if let Some((l, c)) = a.local {
         let origin = g::cstring(&lk.origin);
@@ -442,11 +442,11 @@ unsafe fn lookup_done(k: &Asker, lk: &LookupInfo, a: &Answer) {
         say(k.message, if dest.is_null() { k.tab } else { dest }, msg.as_ptr());
         return;
     } else if a.truncated {
-        "No definition found for %s (partial search: project too large)"
+        tr("No definition found for %s (partial search: project too large)")
     } else {
-        "No definition found for %s"
+        tr("No definition found for %s")
     };
-    let msg = g::cstring(&g::printf(&tr(format), &[Arg::S(lk.name.as_bytes())]));
+    let msg = g::cstring(&g::printf(&format, &[Arg::S(lk.name.as_bytes())]));
     say(k.message, k.tab, msg.as_ptr());
 }
 
@@ -715,7 +715,7 @@ unsafe fn walk_history(app: *mut AppData, tab: *mut EditorTab, back: bool, messa
         if !editor_open_at(app, where_.as_ptr(), loc.line, loc.column).is_null() {
             let dest = editor_find_tab(app, where_.as_ptr());
             let base = g::basename(&loc.path);
-            let format = tr(if back { "Back to %1$s:%2$d" } else { "Forward to %1$s:%2$d" });
+            let format = if back { tr("Back to %1$s:%2$d") } else { tr("Forward to %1$s:%2$d") };
             let msg = g::cstring(&g::printf(&format, &[Arg::S(base), Arg::D(loc.line + 1)]));
             say(message, dest, msg.as_ptr());
             return TRUE;

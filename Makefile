@@ -393,6 +393,7 @@ HAVE_MSGFMT != command -v $(MSGFMT) >/dev/null 2>&1 && echo yes || echo no
 XGETTEXT_FLAGS = --from-code=UTF-8 --language=C --add-comments=TRANSLATORS: \
 	--keyword=_ --keyword=N_ --keyword=C_:1c,2 --keyword=NC_:1c,2 \
 	--keyword=ngettext:1,2 --keyword=g_dngettext:2,3 --keyword=tr --keyword=tr_static --keyword=tr_static_cstr --keyword=tr_text --keyword=ctr_static:1c,2 --keyword=ctr_static_cstr:1c,2 --keyword=ctr:1c,2 --keyword=ntr:1,2 --keyword=nc:1c,2 \
+	--keyword=action_button:2 --keyword=diff_bar_button:2 --keyword=canvas_float_button:2 --keyword=col --keyword=count_text:1,2 --keyword=counted:1,2 --keyword=field_label --keyword=format1 --keyword=gettext --keyword=gettext_of --keyword=label_text:2 --keyword=menu_button:2 --keyword=canvas_menu_item --keyword=pop_item:2 --keyword=section_title --keyword=tell --keyword=tr_cstr --keyword=trs \
 	--package-name=$(TARGET) --package-version=$(VERSION) --msgid-bugs-address=https://github.com/80c01/lookinfiles/issues
 
 ifeq ($(HAVE_MSGFMT),yes)
@@ -481,6 +482,7 @@ check:
 	@$(MAKE) --no-print-directory test
 	@sh tools/check_layers.sh
 	@python3 tools/unsafe_ratchet.py
+	@python3 tools/check_tr_keywords.py
 
 # Rewrites tools/unsafe_baseline.tsv once the unsafe code went down (docs/rust.md)
 unsafe-baseline:

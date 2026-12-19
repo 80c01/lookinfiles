@@ -120,7 +120,7 @@ pub fn canvas_tool_shape(tool: CanvasTool) -> c_int {
     }
 }
 
-fn menu_item(label: &CStr, pop: &gtk::Popover, on_clicked: impl Fn() + 'static) -> gtk::Button {
+fn canvas_menu_item(label: &CStr, pop: &gtk::Popover, on_clicked: impl Fn() + 'static) -> gtk::Button {
     let item = gtk::Button::with_label(&gettext(label));
     item.set_has_frame(false);
     item.add_css_class("canvas-pop-item");
@@ -156,7 +156,7 @@ fn more_menu(cbs: &Rc<CanvasToolbarCallbacks>) -> gtk::MenuButton {
     bx.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
     for (label, svg) in [(N_(c"Export as PNG"), false), (N_(c"Export as SVG"), true)] {
         let c = cbs.clone();
-        bx.append(&menu_item(label, &pop, move || (c.on_export)(svg)));
+        bx.append(&canvas_menu_item(label, &pop, move || (c.on_export)(svg)));
     }
     pop.set_child(Some(&bx));
     mb.set_popover(Some(&pop));

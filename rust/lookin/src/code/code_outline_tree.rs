@@ -286,21 +286,21 @@ const GROUP_ORDER: [c_int; 12] = [SYM_MODULE, SYM_CLASS, SYM_TYPE, SYM_FUNCTION,
 
 /// The title of a group of symbols of a kind
 pub fn code_outline_group_label(kind: c_int) -> CString {
-    tr(match kind {
-        SYM_FUNCTION => "Functions",
-        SYM_METHOD => "Methods",
-        SYM_MACRO => "Macros",
-        SYM_TYPE => "Types",
-        SYM_CLASS => "Classes",
-        SYM_VARIABLE => "Variables",
-        SYM_CONSTANT => "Constants",
-        SYM_FIELD => "Fields",
-        SYM_MODULE => "Modules",
-        SYM_TARGET => "Targets",
-        SYM_LABEL => "Labels",
-        SYM_REFERENCE => "Bibliography",
-        _ => "Symbols",
-    })
+    match kind {
+        SYM_FUNCTION => tr("Functions"),
+        SYM_METHOD => tr("Methods"),
+        SYM_MACRO => tr("Macros"),
+        SYM_TYPE => tr("Types"),
+        SYM_CLASS => tr("Classes"),
+        SYM_VARIABLE => tr("Variables"),
+        SYM_CONSTANT => tr("Constants"),
+        SYM_FIELD => tr("Fields"),
+        SYM_MODULE => tr("Modules"),
+        SYM_TARGET => tr("Targets"),
+        SYM_LABEL => tr("Labels"),
+        SYM_REFERENCE => tr("Bibliography"),
+        _ => tr("Symbols"),
+    }
 }
 
 /// Index of the parent of entry i, or None

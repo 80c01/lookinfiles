@@ -81,16 +81,12 @@ fn confirm_large(pf: &PreviewFull) -> bool {
     } else {
         let n = pf.total.get() as u64;
         let format = if pf.unit.get() == PREVIEW_FULL_PAGES {
-            ntr("This document has %lu page. Drawing all of them takes a lot of memory and may make the window \
-                 unresponsive for a while. Load them anyway?",
-                "This document has %lu pages. Drawing all of them takes a lot of memory and may make the window \
-                 unresponsive for a while. Load them anyway?",
+            ntr("This document has %lu page. Drawing all of them takes a lot of memory and may make the window unresponsive for a while. Load them anyway?",
+                "This document has %lu pages. Drawing all of them takes a lot of memory and may make the window unresponsive for a while. Load them anyway?",
                 n)
         } else {
-            ntr("This presentation has %lu slide. Drawing all of them takes a lot of memory and may make the \
-                 window unresponsive for a while. Load them anyway?",
-                "This presentation has %lu slides. Drawing all of them takes a lot of memory and may make the \
-                 window unresponsive for a while. Load them anyway?",
+            ntr("This presentation has %lu slide. Drawing all of them takes a lot of memory and may make the window unresponsive for a while. Load them anyway?",
+                "This presentation has %lu slides. Drawing all of them takes a lot of memory and may make the window unresponsive for a while. Load them anyway?",
                 n)
         };
         printf(&format, &[Arg::L(n as c_long)])

@@ -89,7 +89,7 @@ fn on_formatted(j: Job, answered: bool, edits: Option<&[LspTextEdit]>, utf8: boo
     if !answered {
         j.say(&tr("The language server could not format the file"));
     } else if edits.is_empty() {
-        j.say(&tr(if j.range { "The selection is formatted already" } else { "The file is formatted already" }));
+        j.say(&if j.range { tr("The selection is formatted already") } else { tr("The file is formatted already") });
     } else {
         // The cursor stays on its line and column as far as they still exist
         let (buf, view, _) = j.widgets();
@@ -128,13 +128,13 @@ pub unsafe extern "C" fn code_actions_format(app: *mut AppData, tab: *mut Editor
     let bounds = if whole == 0 { buffer.selection_bounds() } else { None };
     let selection = bounds.is_some();
     let range = selection && code_intel_supports(app, tab, CODE_INTEL_FORMAT_RANGE) != 0;
-    let cannot = "Formatting requires a running language server that formats this file";
+    let cannot = || tr("Formatting requires a running language server that formats this file");
     if !range && code_intel_supports(app, tab, CODE_INTEL_FORMAT) == 0 {
         if let Some(message) = message {
             let text = if selection && code_intel_supports(app, tab, CODE_INTEL_FORMAT) != 0 {
                 tr("The language server formats whole files only")
             } else {
-                tr(cannot)
+                cannot()
             };
             message(tab, text.as_ptr());
         }
@@ -152,7 +152,7 @@ pub unsafe extern "C" fn code_actions_format(app: *mut AppData, tab: *mut Editor
     };
     if sent == 0 {
         if let Some(message) = message {
-            message(tab, tr(cannot).as_ptr());
+            message(tab, cannot().as_ptr());
         }
     }
 }
@@ -330,10 +330,10 @@ pub unsafe extern "C" fn code_actions_show(app: *mut AppData, tab: *mut EditorTa
     if app.is_null() || tab.is_null() || (*tab).buffer.is_null() || (*tab).view.is_null() || (*tab).container.is_null() {
         return;
     }
-    let cannot = "Code actions require a running language server";
+    let cannot = || tr("Code actions require a running language server");
     if code_intel_supports(app, tab, CODE_INTEL_CODE_ACTIONS) == 0 {
         if let Some(message) = message {
-            message(tab, tr(cannot).as_ptr());
+            message(tab, cannot().as_ptr());
         }
         return;
     }
@@ -351,7 +351,7 @@ pub unsafe extern "C" fn code_actions_show(app: *mut AppData, tab: *mut EditorTa
     });
     if code_intel_code_actions(app, tab, s.line(), s.line_index(), e.line(), e.line_index(), answer) == 0 {
         if let Some(message) = message {
-            message(tab, tr(cannot).as_ptr());
+            message(tab, cannot().as_ptr());
         }
     }
 }

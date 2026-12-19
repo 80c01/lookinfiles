@@ -350,12 +350,12 @@ fn populate(pp: &ProblemsPage) {
 /// The name and the palette role of a severity
 fn sev_tag(sev: c_int) -> (String, usize) {
     let (name, role) = match sev {
-        SEVERITY_ERROR => ("error", PAL_ERROR),
-        SEVERITY_WARNING => ("warning", PAL_WARNING),
-        SEVERITY_INFO => ("info", PAL_LINK),
-        _ => ("hint", PAL_FG_MUTED),
+        SEVERITY_ERROR => (tr("error"), PAL_ERROR),
+        SEVERITY_WARNING => (tr("warning"), PAL_WARNING),
+        SEVERITY_INFO => (tr("info"), PAL_LINK),
+        _ => (tr("hint"), PAL_FG_MUTED),
     };
-    (tr(name).to_string_lossy().into_owned(), role)
+    (name.to_string_lossy().into_owned(), role)
 }
 
 /// The rows: a file icon and its path, or a diagnostic

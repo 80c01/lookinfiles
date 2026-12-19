@@ -119,8 +119,7 @@ unsafe fn save_current(d: &mut LayoutsDialog, suggestion: *const c_char) -> c_in
         } else if layout_store_find(&d.layouts, CStr::from_ptr(name).to_bytes()).is_some() {
             gl::g_strdup_printf(tr("A layout named “%s” already exists. Replace it?").as_ptr(), name)
         } else if layout_store_find(&d.presets, CStr::from_ptr(name).to_bytes()).is_some() {
-            gl::g_strdup_printf(tr("Replace the built-in layout “%s” with the panels of this workspace? \
-                                    Deleting yours brings it back.").as_ptr(), name)
+            gl::g_strdup_printf(tr("Replace the built-in layout “%s” with the panels of this workspace? Deleting yours brings it back.").as_ptr(), name)
         } else {
             null_mut()
         };
@@ -308,11 +307,7 @@ pub unsafe extern "C" fn layouts_show_dialog(app: *mut AppData) {
 
     let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 8);
     margins(bx);
-    let hint = gtk::gtk_label_new(tr_static("Select a layout, then Apply it to this workspace (or \
-                                             double-click it). Save Current… replaces the selected \
-                                             layout or adds a new one; the default layout is the one \
-                                             new workspaces open with. Saving under the name of a \
-                                             built-in layout replaces it."));
+    let hint = gtk::gtk_label_new(tr_static("Select a layout, then Apply it to this workspace (or double-click it). Save Current… replaces the selected layout or adds a new one; the default layout is the one new workspaces open with. Saving under the name of a built-in layout replaces it."));
     gtk::gtk_widget_add_css_class(hint, c"dim-label".as_ptr());
     gtk::gtk_label_set_wrap(hint.cast(), TRUE);
     gtk::gtk_label_set_max_width_chars(hint.cast(), 58);
@@ -365,8 +360,7 @@ pub unsafe extern "C" fn layouts_show_dialog(app: *mut AppData) {
             }
         } else if resp == RESPONSE_DELETE && index == 0 {
             if confirm(app, tr_static("Reset Default Layout"),
-                       tr_static("Reset the default layout of new workspaces to the built-in one \
-                                  (explorer and preview, no terminal)?"),
+                       tr_static("Reset the default layout of new workspaces to the built-in one (explorer and preview, no terminal)?"),
                        tr_static("_Reset"))
             {
                 d.def = layout_store_builtin_default();

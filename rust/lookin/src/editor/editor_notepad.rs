@@ -58,7 +58,7 @@ fn message_fn() -> CodeNavMessageFunc {
 }
 
 /// A translated string
-fn t(msgid: &str) -> String {
+fn tr_text(msgid: &str) -> String {
     tr(msgid).to_string_lossy().into_owned()
 }
 
@@ -139,7 +139,7 @@ impl Np {
     }
 
     fn not_found(&self) {
-        self.status(&t("Cannot find \"%s\"").replacen("%s", &self.query(), 1));
+        self.status(&tr_text("Cannot find \"%s\"").replacen("%s", &self.query(), 1));
     }
 
     fn grab_view(&self) {
@@ -312,7 +312,7 @@ fn on_replace(np: Np) {
     np.set_match(-1, -1);
     b.place_cursor(&s);
     if search_from(np, &s, true) {
-        np.status(&t("Occurrence replaced"));
+        np.status(&tr_text("Occurrence replaced"));
     }
 }
 
@@ -474,7 +474,7 @@ fn on_goto_confirm(np: Np) {
     let rest = &bytes[used..];
     let blank = rest.iter().position(|&c| !crate::glib::is_space(c)).is_none();
     if used == 0 || !blank || line < 1 {
-        np.status(&t("Type a line number"));
+        np.status(&tr_text("Type a line number"));
         return;
     }
     let total = np.buffer().line_count();
@@ -634,15 +634,15 @@ pub unsafe fn notepad_build_ui(tab: *mut EditorTab, st: *mut EditorModeState) {
     find_entry.set_hexpand(true);
     find_entry.connect_changed(move |_| on_find_changed(np));
     add_entry_keys(&find_entry, np, on_entry_key);
-    row1.append(&Label::new(Some(&t("Find:"))));
+    row1.append(&Label::new(Some(&tr_text("Find:"))));
     row1.append(&find_entry);
-    row1.append(&button(&t("Find Next"), &t("Find Next (Enter / F3)"), np, |np| {
+    row1.append(&button(&tr_text("Find Next"), &tr_text("Find Next (Enter / F3)"), np, |np| {
         find_again(np, true);
     }));
-    row1.append(&button(&t("Find Prev"), &t("Find Previous (Shift+Enter / Shift+F3)"), np, |np| {
+    row1.append(&button(&tr_text("Find Prev"), &tr_text("Find Previous (Shift+Enter / Shift+F3)"), np, |np| {
         find_again(np, false);
     }));
-    row1.append(&close_button(&t("Close Find Bar (Esc)"), np, hide_find));
+    row1.append(&close_button(&tr_text("Close Find Bar (Esc)"), np, hide_find));
     find_bar.append(&row1);
 
     // Row 2: Replace
@@ -650,15 +650,15 @@ pub unsafe fn notepad_build_ui(tab: *mut EditorTab, st: *mut EditorModeState) {
     let replace_entry = Entry::new();
     replace_entry.set_hexpand(true);
     add_entry_keys(&replace_entry, np, on_entry_key);
-    row2.append(&Label::new(Some(&t("Replace:"))));
+    row2.append(&Label::new(Some(&tr_text("Replace:"))));
     row2.append(&replace_entry);
-    row2.append(&button(&t("Replace"), &t("Replace the match and find the next one (Enter)"), np, on_replace));
-    row2.append(&button(&t("Replace All"), &t("Replace every match"), np, on_replace_all));
+    row2.append(&button(&tr_text("Replace"), &tr_text("Replace the match and find the next one (Enter)"), np, on_replace));
+    row2.append(&button(&tr_text("Replace All"), &tr_text("Replace every match"), np, on_replace_all));
 
     // Formatting quick buttons in notepad bar
-    row2.append(&align_button(&t("Left"), &t("Align left (Ctrl+L)"), gtk::GTK_JUSTIFY_LEFT, np));
-    row2.append(&align_button(&t("Center"), &t("Center (Ctrl+E)"), gtk::GTK_JUSTIFY_CENTER, np));
-    row2.append(&align_button(&t("Right"), &t("Align right (Ctrl+R)"), gtk::GTK_JUSTIFY_RIGHT, np));
+    row2.append(&align_button(&tr_text("Left"), &tr_text("Align left (Ctrl+L)"), gtk::GTK_JUSTIFY_LEFT, np));
+    row2.append(&align_button(&tr_text("Center"), &tr_text("Center (Ctrl+E)"), gtk::GTK_JUSTIFY_CENTER, np));
+    row2.append(&align_button(&tr_text("Right"), &tr_text("Align right (Ctrl+R)"), gtk::GTK_JUSTIFY_RIGHT, np));
     find_bar.append(&row2);
     np.set(|s| {
         s.np_find_entry = raw(&find_entry);
@@ -679,10 +679,10 @@ pub unsafe fn notepad_build_ui(tab: *mut EditorTab, st: *mut EditorModeState) {
     goto_entry.set_input_purpose(gtk4::InputPurpose::Digits);
     goto_entry.connect_activate(move |_| on_goto_confirm(np));
     add_entry_keys(&goto_entry, np, on_bar_entry_escape);
-    goto_bar.append(&Label::new(Some(&t("Go to line:"))));
+    goto_bar.append(&Label::new(Some(&tr_text("Go to line:"))));
     goto_bar.append(&goto_entry);
-    goto_bar.append(&button(&t("Go To"), &t("Go to the line (Enter)"), np, on_goto_confirm));
-    goto_bar.append(&close_button(&t("Close (Esc)"), np, hide_goto));
+    goto_bar.append(&button(&tr_text("Go To"), &tr_text("Go to the line (Enter)"), np, on_goto_confirm));
+    goto_bar.append(&close_button(&tr_text("Close (Esc)"), np, hide_goto));
     np.set(|s| {
         s.np_goto_entry = raw(&goto_entry);
         s.np_goto_bar = raw(&goto_bar);
@@ -694,11 +694,11 @@ pub unsafe fn notepad_build_ui(tab: *mut EditorTab, st: *mut EditorModeState) {
     save_entry.set_hexpand(true);
     save_entry.connect_activate(move |_| on_save_as_confirm(np));
     add_entry_keys(&save_entry, np, on_bar_entry_escape);
-    let save = gtk4::Button::with_label(&t("Save"));
+    let save = gtk4::Button::with_label(&tr_text("Save"));
     save.connect_clicked(move |_| on_save_as_confirm(np));
-    let cancel = gtk4::Button::with_label(&t("Cancel"));
+    let cancel = gtk4::Button::with_label(&tr_text("Cancel"));
     cancel.connect_clicked(move |_| hide_save_as(np));
-    save_bar.append(&Label::new(Some(&t("Save As:"))));
+    save_bar.append(&Label::new(Some(&tr_text("Save As:"))));
     save_bar.append(&save_entry);
     save_bar.append(&save);
     save_bar.append(&cancel);
@@ -712,13 +712,13 @@ pub unsafe fn notepad_build_ui(tab: *mut EditorTab, st: *mut EditorModeState) {
     status_box.add_css_class("notepad-statusbar");
     let file_label = Label::new(Some(""));
     shrinkable(&file_label, gtk4::pango::ffi::PANGO_ELLIPSIZE_START, 0.0);
-    let status_label = Label::new(Some(&t("Ready")));
+    let status_label = Label::new(Some(&tr_text("Ready")));
     shrinkable(&status_label, gtk4::pango::ffi::PANGO_ELLIPSIZE_END, 0.0);
     status_label.set_hexpand(true);
     let info_label = Label::new(Some("Ln 1, Col 1   |   100%   |   Unix (LF)   |   UTF-8"));
     shrinkable(&info_label, gtk4::pango::ffi::PANGO_ELLIPSIZE_END, 1.0);
     info_label.set_cursor_from_name(Some("pointer"));
-    info_label.set_tooltip_text(Some(&t("Click to open Problems panel (Ctrl+Shift+M)")));
+    info_label.set_tooltip_text(Some(&tr_text("Click to open Problems panel (Ctrl+Shift+M)")));
     let info_click = gtk4::GestureClick::new();
     info_click.connect_released(move |_, _, _, _| {
         // SAFETY: the tab is alive while its bars are

@@ -32,6 +32,28 @@ Rules:
 - In Pango markup, translate first and escape the translation:
   `g_markup_printf_escaped("<b>%s</b>", _("Name"))`.
 - Leave room: German and French are about 30% longer than English.
+- Write a translated string on one line: xgettext reads Rust as C, where a
+  `\` at the end of a line keeps the indentation of the next one in the
+  msgid, so it no longer matches the text.
+- Translate each string of a choice, `if c { tr("A") } else { tr("B") }`:
+  of `tr(if c { "A" } else { "B" })` xgettext takes only `"A"`. Same for a
+  `match`, and for a string kept in a variable or a table (mark those with
+  `N_()` / `nc()`).
+
+## Wrappers are keywords
+
+A function or a `let` closure that passes one of its parameters to `tr()`,
+`ntr()`, `ctr()`, `tr_static()`... (or to another such wrapper), like the
+`tr_text(msgid) -> String` of many modules, translates what its callers
+give: its name must be a keyword of `XGETTEXT_FLAGS` in the Makefile, with
+the positions of the msgid arguments (`--keyword=count_text:1,2` for a
+singular and a plural, `:1c,2` for a context), or `make pot` silently
+leaves its strings out. Give a wrapper a name no other function of the code
+has (`diff_bar_button`, not `bar_button`): a keyword takes every call of
+that name. `make check` runs `tools/check_tr_keywords.py`, which finds the
+wrappers and fails on one that is not a keyword, on a string cut over lines
+and on a choice inside a call; a wrapper meant for run-time msgids only
+goes into its `NOT_KEYWORDS`, with the reason.
 
 ## Commands
 

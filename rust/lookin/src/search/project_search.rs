@@ -467,8 +467,7 @@ fn filter_row(grid: &gtk4::Grid, row: c_int, label: &CStr, placeholder: &CStr, t
 }
 
 fn globs_tooltip() -> &'static CStr {
-    tr_cstr("Patterns separated by commas: *.c (a name at any depth), src/ui (from the project root), build/ (folders \
-             only)")
+    tr_cstr("Patterns separated by commas: *.c (a name at any depth), src/ui (from the project root), build/ (folders only)")
 }
 
 /// The prompt for a search of the files under root: the project's, or the

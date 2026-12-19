@@ -740,8 +740,7 @@ pub unsafe extern "C" fn themes_page_new(app: *mut AppData, dialog: *mut c_void)
     let b = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 8);
     (*d).widget = b;
     let dir = crate::glib::cstring(&theme_store_user_dir());
-    let hint_text = glib::g_strdup_printf(tr("Selecting a theme applies it at once; Apply keeps it, Cancel goes \
-                                              back. Your themes are INI files in %s.").as_ptr(), dir.as_ptr());
+    let hint_text = glib::g_strdup_printf(tr("Selecting a theme applies it at once; Apply keeps it, Cancel goes back. Your themes are INI files in %s.").as_ptr(), dir.as_ptr());
     let hint = message_label(hint_text);
     glib::g_free(hint_text.cast());
     gtk::gtk_widget_add_css_class(hint, c"dim-label".as_ptr());
@@ -766,8 +765,7 @@ pub unsafe extern "C" fn themes_page_new(app: *mut AppData, dialog: *mut c_void)
     page_button(d, buttons, tr_static("From _Image…"), THEMES_RESPONSE_FROM_IMAGE,
                 tr_static("Create a theme of yours from the colours of an image (the selected one by default)"));
     (*d).edit_btn = page_button(d, buttons, tr_static("_Edit"), THEMES_RESPONSE_EDIT,
-                                tr_static("Open the selected theme file in an editor tab: saving it applies it \
-                                           (your themes only)"));
+                                tr_static("Open the selected theme file in an editor tab: saving it applies it (your themes only)"));
     (*d).delete_btn = page_button(d, buttons, tr_static("_Delete"), THEMES_RESPONSE_DELETE,
                                   tr_static("Delete the selected theme file (your themes only)"));
     gtk::gtk_widget_add_css_class((*d).delete_btn, c"destructive-action".as_ptr());

@@ -32,12 +32,10 @@ fn tr_cstr(msgid: &'static str) -> &'static CStr {
 /// The hint under the check button: the folder searched
 fn update_hint(hint: &gtk4::Label, current: bool, shown_folder: Option<&[u8]>) {
     match shown_folder.filter(|_| !current) {
-        None => hint.set_text(&tr("Searches the explorer's current folder. Only the criteria are saved; \
-                                   opening the bookmark runs the search.").to_string_lossy()),
+        None => hint.set_text(&tr("Searches the explorer's current folder. Only the criteria are saved; opening the bookmark runs the search.").to_string_lossy()),
         Some(folder) => {
             // TRANSLATORS: %s is a folder path
-            let text = printf_s(tr_cstr("Searches %s. Only the criteria are saved; \
-                                         opening the bookmark runs the search."), folder);
+            let text = printf_s(tr_cstr("Searches %s. Only the criteria are saved; opening the bookmark runs the search."), folder);
             hint.set_text(&String::from_utf8_lossy(&text));
         }
     }

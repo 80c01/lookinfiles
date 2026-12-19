@@ -1,7 +1,7 @@
 //! File type detection, by name and by content (magic numbers) (see
 //! core/file_types.rs). The only I/O is file_kind_of_path().
 
-use crate::gettext::tr_static;
+use crate::gettext::{nc, tr_static};
 use crate::glib::{self, is_space};
 use std::ffi::{c_int, CStr};
 use crate::core::text_encoding;
@@ -338,46 +338,46 @@ pub fn file_kind_is_text(kind: c_int) -> bool {
 pub fn file_kind_label(kind: c_int) -> Option<&'static CStr> {
     // The untranslated names (NC_() in C): shown with g_dpgettext2()
     let label: &CStr = match kind {
-        MARKDOWN => c"Markdown",
-        HTML => c"HTML",
-        ORG => c"Org-mode",
-        IMAGE => c"Image",
-        PDF => c"PDF",
-        VIDEO => c"Video",
-        AUDIO => c"Audio",
-        BINARY => c"Binary",
-        EXECUTABLE => c"ELF",
-        DOCUMENT => c"Document",
-        SPREADSHEET => c"Spreadsheet",
-        PRESENTATION => c"Presentation",
-        EBOOK => c"EPUB",
-        ARCHIVE => c"Archive",
-        FONT => c"Font",
-        DATABASE => c"SQLite",
-        CERTIFICATE => c"Certificate",
-        CSV => c"CSV",
-        JSON => c"JSON",
-        XML => c"XML",
-        TOML => c"TOML",
-        YAML => c"YAML",
-        NOTEBOOK => c"Jupyter",
-        DIFF => c"Diff",
-        LOG => c"Log",
-        CALENDAR => c"Calendar",
-        CONTACT => c"vCard",
-        DESKTOP => c"Desktop Entry",
-        MANPAGE => c"Man Page",
-        RTF => c"Rich Text",
-        OLE => c"Office 97-2003",
-        MAIL => c"Mail",
-        TRANSLATION => c"Translations",
-        CLASS => c"Java Class",
-        WASM => c"WebAssembly",
-        TORRENT => c"BitTorrent",
-        PYC => c"Python Bytecode",
-        TFM => c"TeX Font Metric",
-        PCAP => c"Packet Capture",
-        PARQUET => c"Parquet",
+        MARKDOWN => nc("file kind", c"Markdown"),
+        HTML => nc("file kind", c"HTML"),
+        ORG => nc("file kind", c"Org-mode"),
+        IMAGE => nc("file kind", c"Image"),
+        PDF => nc("file kind", c"PDF"),
+        VIDEO => nc("file kind", c"Video"),
+        AUDIO => nc("file kind", c"Audio"),
+        BINARY => nc("file kind", c"Binary"),
+        EXECUTABLE => nc("file kind", c"ELF"),
+        DOCUMENT => nc("file kind", c"Document"),
+        SPREADSHEET => nc("file kind", c"Spreadsheet"),
+        PRESENTATION => nc("file kind", c"Presentation"),
+        EBOOK => nc("file kind", c"EPUB"),
+        ARCHIVE => nc("file kind", c"Archive"),
+        FONT => nc("file kind", c"Font"),
+        DATABASE => nc("file kind", c"SQLite"),
+        CERTIFICATE => nc("file kind", c"Certificate"),
+        CSV => nc("file kind", c"CSV"),
+        JSON => nc("file kind", c"JSON"),
+        XML => nc("file kind", c"XML"),
+        TOML => nc("file kind", c"TOML"),
+        YAML => nc("file kind", c"YAML"),
+        NOTEBOOK => nc("file kind", c"Jupyter"),
+        DIFF => nc("file kind", c"Diff"),
+        LOG => nc("file kind", c"Log"),
+        CALENDAR => nc("file kind", c"Calendar"),
+        CONTACT => nc("file kind", c"vCard"),
+        DESKTOP => nc("file kind", c"Desktop Entry"),
+        MANPAGE => nc("file kind", c"Man Page"),
+        RTF => nc("file kind", c"Rich Text"),
+        OLE => nc("file kind", c"Office 97-2003"),
+        MAIL => nc("file kind", c"Mail"),
+        TRANSLATION => nc("file kind", c"Translations"),
+        CLASS => nc("file kind", c"Java Class"),
+        WASM => nc("file kind", c"WebAssembly"),
+        TORRENT => nc("file kind", c"BitTorrent"),
+        PYC => nc("file kind", c"Python Bytecode"),
+        TFM => nc("file kind", c"TeX Font Metric"),
+        PCAP => nc("file kind", c"Packet Capture"),
+        PARQUET => nc("file kind", c"Parquet"),
         _ => return None, // TEXT: the syntax language names it
     };
     Some(label)
@@ -487,16 +487,16 @@ pub fn file_family_from_name(name: &[u8]) -> c_int {
 
 /// The translated name of a family, kept for the program
 pub fn file_family_name(family: c_int) -> &'static CStr {
-    let name = tr_static(match family {
-        FAMILY_DOCUMENTS => "Documents",
-        FAMILY_IMAGES => "Images",
-        FAMILY_VIDEOS => "Videos",
-        FAMILY_AUDIO => "Audio",
-        FAMILY_ARCHIVES => "Archives",
-        FAMILY_CODE => "Text and code",
-        FAMILY_PROGRAMS => "Programs",
-        _ => "Other",
-    });
+    let name = match family {
+        FAMILY_DOCUMENTS => tr_static("Documents"),
+        FAMILY_IMAGES => tr_static("Images"),
+        FAMILY_VIDEOS => tr_static("Videos"),
+        FAMILY_AUDIO => tr_static("Audio"),
+        FAMILY_ARCHIVES => tr_static("Archives"),
+        FAMILY_CODE => tr_static("Text and code"),
+        FAMILY_PROGRAMS => tr_static("Programs"),
+        _ => tr_static("Other"),
+    };
     // SAFETY: tr_static() gives a C string kept for the program
     unsafe { CStr::from_ptr(name) }
 }

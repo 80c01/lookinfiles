@@ -82,8 +82,7 @@ fn update_note(p: &Picker, matches: c_uint) {
     let text: Vec<u8> = match &*p.files.borrow() {
         None => tr_cstr("Listing the project files…").to_bytes().to_vec(),
         Some(files) if p.recent_mode.get() => printf_u(
-            tr_cstr("%1$u of %2$u recent places · Enter opens a folder or shows a file, \
-                     Ctrl+Enter edits a file"),
+            tr_cstr("%1$u of %2$u recent places · Enter opens a folder or shows a file, Ctrl+Enter edits a file"),
             &[matches, files.len() as u32],
         ),
         Some(files) => printf_u(

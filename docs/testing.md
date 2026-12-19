@@ -24,7 +24,7 @@ make clean        # remove binary, build/ and build-asan/
 
 - **Agents run `make` after a change, and `make test` and `make check` before
   every commit**; the other test targets below run when the user asks.
-  `make check` fails on any compiler warning, failing test, or layering violation (`tools/check_layers.sh`, `tools/check_deps.py`).
+  `make check` fails on any compiler warning, failing test, or layering violation (`tools/check_layers.sh`, `tools/check_deps.py`), or translation wrapper that `make pot` would miss (`tools/check_tr_keywords.py`, docs/translations.md).
 - The build compiles every `src/*/*.c` automatically (no file list to maintain)
   and tracks header dependencies, so editing a header rebuilds its users.
 - **The unit tests** are one binary, `rust/lookin/tests/unit/` (its own

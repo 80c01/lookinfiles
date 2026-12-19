@@ -229,9 +229,7 @@ unsafe fn spin_value(w: *mut Widget) -> c_int {
 unsafe fn editor_page(p: *mut Preferences) -> *mut Widget {
     let b = page_box();
     let s = &(*(*p).app).settings;
-    append(b, hint_label(tr_static("For editor tabs opened from now on; the tabs already open keep theirs, except \
-                                    for the column line, the tagbar and the minimap. Org files always open in \
-                                    Org-mode.")));
+    append(b, hint_label(tr_static("For editor tabs opened from now on; the tabs already open keep theirs, except for the column line, the tagbar and the minimap. Org files always open in Org-mode.")));
 
     let row = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 8);
     let label = gtk::gtk_label_new_with_mnemonic(tr_static("_Mode"));
@@ -240,9 +238,7 @@ unsafe fn editor_page(p: *mut Preferences) -> *mut Widget {
     let names: [*const c_char; 4] = [c"Notepad".as_ptr(), c"Vim".as_ptr(), c"Emacs".as_ptr(), null()];
     (*p).mode = gtk::gtk_drop_down_new_from_strings(names.as_ptr());
     gtk::gtk_label_set_mnemonic_widget(label.cast(), (*p).mode);
-    gtk::gtk_widget_set_tooltip_text((*p).mode, tr_static("Keys of new editor tabs, and of the explorer and preview \
-                                                           (the global mode of the status bar; -e on the command \
-                                                           line)"));
+    gtk::gtk_widget_set_tooltip_text((*p).mode, tr_static("Keys of new editor tabs, and of the explorer and preview (the global mode of the status bar; -e on the command line)"));
     let current = settings_editor_of((*(*p).app).default_editor_mode);
     for (i, &m) in MODES.iter().enumerate() {
         if m == current {
@@ -260,37 +256,28 @@ unsafe fn editor_page(p: *mut Preferences) -> *mut Widget {
                       tr_static("Long lines continue on the next line instead of scrolling sideways"));
     append(b, (*p).wrap);
     (*p).update_preview = check(tr_static("_Update the preview from the editor"), s.update_preview,
-                                tr_static("Saving a file, selecting its tab or clicking into it shows it in the \
-                                           preview, in every tab, the tabs already open too (a tab: Update Preview \
-                                           in its right-click menu)"));
+                                tr_static("Saving a file, selecting its tab or clicking into it shows it in the preview, in every tab, the tabs already open too (a tab: Update Preview in its right-click menu)"));
     append(b, (*p).update_preview);
     (*p).task_save_first = check(tr_static("Save the project's files _before a task (F7)"), s.task_save_first,
-                                 tr_static("F7 and Shift+F7 first save the edited tabs of files under the task's \
-                                            project, so that it builds what you see"));
+                                 tr_static("F7 and Shift+F7 first save the edited tabs of files under the task's project, so that it builds what you see"));
     append(b, (*p).task_save_first);
     (*p).latex_on_save = check(tr_static("Compile LaTeX documents when sa_ved"), s.latex_on_save,
-                               tr_static("Saving a .tex file compiles its main document, as F7 does, and shows its \
-                                          PDF in the preview; the errors go to the Build tab"));
+                               tr_static("Saving a .tex file compiles its main document, as F7 does, and shows its PDF in the preview; the errors go to the Build tab"));
     append(b, (*p).latex_on_save);
     (*p).tagbar = check(tr_static("Show the _tagbar"), s.tagbar,
-                        tr_static("Symbols of code files and headings of Markdown files beside the text, in every \
-                                   tab, the tabs already open too (Notepad: Ctrl+K Ctrl+O, Emacs: M-x imenu-list, \
-                                   Vim: :TagbarToggle)"));
+                        tr_static("Symbols of code files and headings of Markdown files beside the text, in every tab, the tabs already open too (Notepad: Ctrl+K Ctrl+O, Emacs: M-x imenu-list, Vim: :TagbarToggle)"));
     append(b, (*p).tagbar);
     (*p).preview_tagbar = check(tr_static("Show the tagbar in the _preview"), s.preview_tagbar,
-                                tr_static("Headings of Markdown, HTML, Org, Word, OpenDocument and EPUB previews, PDF \
-                                           bookmarks, beside the text (in the preview: o or Ctrl+K Ctrl+O)"));
+                                tr_static("Headings of Markdown, HTML, Org, Word, OpenDocument and EPUB previews, PDF bookmarks, beside the text (in the preview: o or Ctrl+K Ctrl+O)"));
     append(b, (*p).preview_tagbar);
     (*p).minimap = check(tr_static("Show the mi_nimap"), s.minimap,
-                         tr_static("Overview of a long text beside it, in every editor tab, the tabs already open \
-                                    too, in the preview and in Help (hidden: the scrollbar)"));
+                         tr_static("Overview of a long text beside it, in every editor tab, the tabs already open too, in the preview and in Help (hidden: the scrollbar)"));
     append(b, (*p).minimap);
 
     // Vim's colorcolumn: the line at the left edge of that column
     let ruler_row = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 8);
     (*p).ruler = check(tr_static("Show a vertical line at _column"), (s.color_column > 0) as Gboolean,
-                       tr_static("A line before this column in every editor tab, the tabs already open too, and in \
-                                  code previews (Vim: :set colorcolumn=81)"));
+                       tr_static("A line before this column in every editor tab, the tabs already open too, and in code previews (Vim: :set colorcolumn=81)"));
     gtk::gtk_widget_set_hexpand((*p).ruler, TRUE);
     (*p).ruler_column = gtk::gtk_spin_button_new_with_range(1.0, SETTINGS_MAX_COLUMN as f64, 1.0);
     gtk::gtk_spin_button_set_value((*p).ruler_column.cast(),
@@ -349,8 +336,7 @@ unsafe fn mnemonic_label(text: *const c_char, widget: *mut Widget) -> *mut Widge
 
 unsafe fn window_page(p: *mut Preferences, s: *const Settings) -> *mut Widget {
     let b = page_box();
-    append(b, hint_label(tr_static("Size of the window at the next launch, in pixels (--size on the command line \
-                                    wins).")));
+    append(b, hint_label(tr_static("Size of the window at the next launch, in pixels (--size on the command line wins).")));
     let grid = grid_new();
     (*p).width = size_spin(SETTINGS_MIN_WIDTH, (*s).width);
     (*p).height = size_spin(SETTINGS_MIN_HEIGHT, (*s).height);
@@ -364,8 +350,7 @@ unsafe fn window_page(p: *mut Preferences, s: *const Settings) -> *mut Widget {
     append(b, response_button(p, tr_static("Use the _current size"), RESPONSE_CURRENT_SIZE,
                               tr_static("Fill in the size the window has now")));
     (*p).welcome = check(tr_static("Show the _Welcome tab at startup"), (*s).welcome,
-                         tr_static("The tab of the first launch: where to choose the theme and the editor keys, and \
-                                    the essential shortcuts"));
+                         tr_static("The tab of the first launch: where to choose the theme and the editor keys, and the essential shortcuts"));
     gtk::gtk_widget_set_margin_top((*p).welcome, 8);
     append(b, (*p).welcome);
     b
@@ -402,15 +387,12 @@ unsafe extern "C" fn on_timers_toggled(check: *mut gtk::GtkCheckButton, data: gl
 
 unsafe fn remote_page(p: *mut Preferences, s: *const Settings) -> *mut Widget {
     let b = page_box();
-    append(b, hint_label(tr_static("How LookinFiles connects to remote machines. A change takes effect at the next \
-                                    launch.")));
+    append(b, hint_label(tr_static("How LookinFiles connects to remote machines. A change takes effect at the next launch.")));
     let grid = grid_new();
     let names = [tr_static("Automatic (libssh on Windows, the ssh program elsewhere)"), tr_static("Built-in libssh"),
                  tr_static("The ssh program (OpenSSH)")];
     (*p).ssh = grid_choice(grid, 0, tr_static("SSH _connection"),
-                           tr_static("Built-in libssh: one connection per machine for files, commands, notebooks, \
-                                      language servers and terminals, one password. The ssh program: OpenSSH, with \
-                                      one shared connection where it can multiplex (not on Windows)."),
+                           tr_static("Built-in libssh: one connection per machine for files, commands, notebooks, language servers and terminals, one password. The ssh program: OpenSSH, with one shared connection where it can multiplex (not on Windows)."),
                            &names, choice_index(&SSH_CHOICES, (*s).ssh));
     gtk::gtk_widget_set_hexpand(gtk::gtk_grid_get_child_at(grid.cast(), 0, 0), TRUE);
     append(b, grid);
@@ -431,12 +413,9 @@ unsafe fn remote_page(p: *mut Preferences, s: *const Settings) -> *mut Widget {
 
 unsafe fn clock_page(p: *mut Preferences, s: *const Settings) -> *mut Widget {
     let b = page_box();
-    append(b, hint_label(tr_static("Click the clock or a timer to set up three timers; right-click a timer to pause \
-                                    it. A timer's last minute is shown in reverse colours and its last ten seconds \
-                                    blink.")));
+    append(b, hint_label(tr_static("Click the clock or a timer to set up three timers; right-click a timer to pause it. A timer's last minute is shown in reverse colours and its last ten seconds blink.")));
     (*p).clock_shown = check(tr_static("Sho_w the time"), (*s).clock_shown,
-                             tr_static("When hidden, an icon opens the timers while none runs (if the timers are \
-                                        shown)"));
+                             tr_static("When hidden, an icon opens the timers while none runs (if the timers are shown)"));
     append(b, (*p).clock_shown);
 
     let grid = grid_new();
@@ -467,8 +446,7 @@ unsafe fn clock_page(p: *mut Preferences, s: *const Settings) -> *mut Widget {
     gtk::gtk_grid_attach(timer_grid.cast(), (*p).timer, 1, 0, 1, 1);
     let expiries = [tr_static("Restart"), tr_static("Stop at 0:00"), tr_static("Count on below 0:00")];
     (*p).timer_expiry = grid_choice(timer_grid, 1, tr_static("When timer 1 _expires"),
-                                    tr_static("Restart at once, stay at 0:00 or count on below 0:00 (-0:01, \
-                                               -0:02…)"),
+                                    tr_static("Restart at once, stay at 0:00 or count on below 0:00 (-0:01, -0:02…)"),
                                     &expiries, choice_index(&EXPIRIES, (*s).timer_expiry));
     append(b, timer_grid);
     connect((*p).timers.cast(), c"toggled", on_timers_toggled as *const (), p.cast());
@@ -485,9 +463,7 @@ unsafe fn panel_choice(grid: *mut Widget, row: c_int, label_text: *const c_char,
 
 unsafe fn layouts_page(p: *mut Preferences, s: *const Settings) -> *mut Widget {
     let b = page_box();
-    append(b, hint_label(tr_static("The Auto layout (Alt+L) puts the open files in a grid in the editor panel; it \
-                                    can also show or hide the terminal, the preview and the tagbar, and place the \
-                                    terminal.")));
+    append(b, hint_label(tr_static("The Auto layout (Alt+L) puts the open files in a grid in the editor panel; it can also show or hide the terminal, the preview and the tagbar, and place the terminal.")));
     let grid = grid_new();
     (*p).auto_terminal = panel_choice(grid, 0, tr_static("_Terminal"), tr_static("Terminal panel with the Auto layout"),
                                       (*s).auto_terminal);
@@ -495,8 +471,7 @@ unsafe fn layouts_page(p: *mut Preferences, s: *const Settings) -> *mut Widget {
                                      (*s).auto_preview);
     let places = [tr_static("Where it is"), tr_static("Below"), tr_static("On the right")];
     (*p).auto_place = grid_choice(grid, 2, tr_static("Terminal p_lace"),
-                                  tr_static("Terminal below the preview and the editor panel, or on their right, with \
-                                             the Auto layout (as Ctrl+Shift+L does)"),
+                                  tr_static("Terminal below the preview and the editor panel, or on their right, with the Auto layout (as Ctrl+Shift+L does)"),
                                   &places, choice_index(&PLACE_CHOICES, (*s).auto_terminal_place));
     (*p).auto_tagbar = panel_choice(grid, 3, tr_static("Tag_bar"),
                                     tr_static("Tagbar of code and Markdown editor tabs with the Auto layout"),
@@ -515,9 +490,7 @@ unsafe fn lsp_ini_path() -> *mut c_char {
 unsafe fn code_page(p: *mut Preferences) -> *mut Widget {
     let b = page_box();
     let path = lsp_ini_path();
-    let text = glib::g_strdup_printf(tr("Code navigation starts the language server installed for the file's \
-                                         language (clangd, pylsp, gopls, rust-analyzer...). %s replaces a server's \
-                                         command or turns it off; it is read at the next launch.").as_ptr(), path);
+    let text = glib::g_strdup_printf(tr("Code navigation starts the language server installed for the file's language (clangd, pylsp, gopls, rust-analyzer...). %s replaces a server's command or turns it off; it is read at the next launch.").as_ptr(), path);
     glib::g_free(path.cast());
     append(b, hint_label(text));
     glib::g_free(text.cast());
