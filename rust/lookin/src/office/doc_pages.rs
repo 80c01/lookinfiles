@@ -4,14 +4,17 @@
 //! margins, the header and footer on every page, paragraphs split across
 //! pages line by line, table rows kept whole, pictures inline.
 
+#![forbid(unsafe_code)]
+
 use super::doc_writer::{doc_model_preview, doc_page_setup_fix, doc_writer_page, DocBlock, DocCell, DocModel, DocPageSetup, DocParagraph, DocRow, DocRun, DocSeg, DocTable};
 use crate::gettext::{ntr, tr};
-use crate::glib::{self, Gboolean};
-use crate::preview::preview_doc::{
-    preview_doc_add_pixels, preview_doc_append, preview_doc_append_len, preview_doc_note, preview_doc_title, OwnedDoc,
-};
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::null_mut;
+use crate::glib;
+use crate::preview::preview_doc::OwnedDoc;
+use gtk4::cairo;
+use gtk4::gdk_pixbuf;
+use gtk4::pango;
+use gtk4::prelude::*;
+use std::ffi::{c_int, c_uint, CStr};
 
 const PX_PER_PT: f64 = 1.6; // pixels of a page per point at zoom 1 (A4: 952 px wide)
 const PIXEL_BUDGET: f64 = (48u32 << 20) as f64; // pixels of all the pages drawn
@@ -36,142 +39,7 @@ const ALIGN_RIGHT: c_int = 2;
 const ALIGN_JUSTIFY: c_int = 3;
 const STYLE_DIM: c_int = 2;
 
-const PANGO_SCALE: f64 = gtk4::pango::ffi::PANGO_SCALE as f64;
-use gtk4::pango::ffi::PANGO_WRAP_WORD as WRAP_WORD;
-use gtk4::pango::ffi::PANGO_WRAP_WORD_CHAR as WRAP_WORD_CHAR;
-use gtk4::pango::ffi::PANGO_ALIGN_LEFT;
-use gtk4::pango::ffi::PANGO_ALIGN_CENTER;
-use gtk4::pango::ffi::PANGO_ALIGN_RIGHT;
-use gtk4::pango::ffi::PANGO_TAB_LEFT;
-use gtk4::pango::ffi::PANGO_WEIGHT_NORMAL as WEIGHT_NORMAL;
-use gtk4::pango::ffi::PANGO_WEIGHT_BOLD as WEIGHT_BOLD;
-use gtk4::pango::ffi::PANGO_STYLE_NORMAL as STYLE_NORMAL;
-use gtk4::pango::ffi::PANGO_STYLE_ITALIC as STYLE_ITALIC;
-use gtk4::pango::ffi::PANGO_UNDERLINE_SINGLE as UNDERLINE_SINGLE;
-const FORMAT_ARGB32: c_int = 0;
-use gtk4::cairo::ffi::ANTIALIAS_GRAY;
-use gtk4::cairo::ffi::HINT_STYLE_SLIGHT;
-use gtk4::cairo::ffi::HINT_METRICS_OFF;
-
-type Ptr = *mut c_void;
-type CopyFunc = unsafe extern "C" fn(*const c_void) -> *mut c_void;
-type DestroyFunc = unsafe extern "C" fn(*mut c_void);
-type ShapeRenderer = unsafe extern "C" fn(Ptr, *mut AttrShape, Gboolean, Ptr);
-
-/// PangoRectangle
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-struct Rect {
-    x: c_int,
-    y: c_int,
-    width: c_int,
-    height: c_int,
-}
-
-/// PangoAttribute
-#[repr(C)]
-struct Attribute {
-    klass: *const c_void,
-    start_index: c_uint,
-    end_index: c_uint,
-}
-
-/// PangoAttrShape
-#[repr(C)]
-struct AttrShape {
-    attr: Attribute,
-    ink_rect: Rect,
-    logical_rect: Rect,
-    data: Ptr,
-    copy_func: Option<CopyFunc>,
-    destroy_func: Option<DestroyFunc>,
-}
-
-extern "C" {
-    fn pango_attr_list_new() -> Ptr;
-    fn pango_attr_list_insert(list: Ptr, attr: *mut Attribute);
-    fn pango_attr_list_unref(list: Ptr);
-    fn pango_attr_background_new(r: u16, g: u16, b: u16) -> *mut Attribute;
-    fn pango_attr_foreground_new(r: u16, g: u16, b: u16) -> *mut Attribute;
-    fn pango_attr_rise_new(rise: c_int) -> *mut Attribute;
-    fn pango_attr_font_desc_new(desc: Ptr) -> *mut Attribute;
-    fn pango_attr_underline_new(underline: c_int) -> *mut Attribute;
-    fn pango_attr_strikethrough_new(strike: Gboolean) -> *mut Attribute;
-    fn pango_attr_shape_new_with_data(ink: *const Rect, logical: *const Rect, data: Ptr, copy: Option<CopyFunc>, destroy: Option<DestroyFunc>) -> *mut Attribute;
-    fn pango_font_description_new() -> Ptr;
-    fn pango_font_description_free(desc: Ptr);
-    fn pango_font_description_set_family(desc: Ptr, family: *const c_char);
-    fn pango_font_description_set_absolute_size(desc: Ptr, size: f64);
-    fn pango_font_description_set_weight(desc: Ptr, weight: c_int);
-    fn pango_font_description_set_style(desc: Ptr, style: c_int);
-    fn pango_layout_new(ctx: Ptr) -> Ptr;
-    fn pango_layout_set_font_description(layout: Ptr, desc: Ptr);
-    fn pango_layout_set_text(layout: Ptr, text: *const c_char, len: c_int);
-    fn pango_layout_set_attributes(layout: Ptr, attrs: Ptr);
-    fn pango_layout_set_tabs(layout: Ptr, tabs: Ptr);
-    fn pango_layout_set_width(layout: Ptr, width: c_int);
-    fn pango_layout_set_wrap(layout: Ptr, wrap: c_int);
-    fn pango_layout_set_indent(layout: Ptr, indent: c_int);
-    fn pango_layout_set_alignment(layout: Ptr, align: c_int);
-    fn pango_layout_set_justify(layout: Ptr, justify: Gboolean);
-    fn pango_layout_get_extents(layout: Ptr, ink: *mut Rect, logical: *mut Rect);
-    fn pango_layout_get_iter(layout: Ptr) -> Ptr;
-    fn pango_layout_iter_free(it: Ptr);
-    fn pango_layout_iter_next_line(it: Ptr) -> Gboolean;
-    fn pango_layout_iter_get_line_extents(it: Ptr, ink: *mut Rect, logical: *mut Rect);
-    fn pango_layout_iter_get_line_readonly(it: Ptr) -> Ptr;
-    fn pango_layout_iter_get_baseline(it: Ptr) -> c_int;
-    fn pango_layout_line_get_extents(line: Ptr, ink: *mut Rect, logical: *mut Rect);
-    fn pango_tab_array_new_with_positions(size: c_int, pixels: Gboolean, first_alignment: c_int, first_position: c_int, ...) -> Ptr;
-    fn pango_tab_array_free(tabs: Ptr);
-    fn pango_font_map_create_context(map: Ptr) -> Ptr;
-    fn pango_cairo_font_map_get_default() -> Ptr;
-    fn pango_cairo_context_set_font_options(ctx: Ptr, options: Ptr);
-    fn pango_cairo_context_set_shape_renderer(ctx: Ptr, func: Option<ShapeRenderer>, data: Ptr, dnotify: Option<DestroyFunc>);
-    fn pango_cairo_show_layout_line(cr: Ptr, line: Ptr);
-    fn cairo_font_options_create() -> Ptr;
-    fn cairo_font_options_destroy(options: Ptr);
-    fn cairo_font_options_set_antialias(options: Ptr, antialias: c_int);
-    fn cairo_font_options_set_hint_style(options: Ptr, style: c_int);
-    fn cairo_font_options_set_hint_metrics(options: Ptr, metrics: c_int);
-    fn cairo_image_surface_create(format: c_int, width: c_int, height: c_int) -> Ptr;
-    fn cairo_image_surface_get_data(surface: Ptr) -> *mut u8;
-    fn cairo_image_surface_get_stride(surface: Ptr) -> c_int;
-    fn cairo_image_surface_get_width(surface: Ptr) -> c_int;
-    fn cairo_image_surface_get_height(surface: Ptr) -> c_int;
-    fn cairo_surface_mark_dirty(surface: Ptr);
-    fn cairo_surface_flush(surface: Ptr);
-    fn cairo_surface_reference(surface: Ptr) -> Ptr;
-    fn cairo_surface_destroy(surface: Ptr);
-    fn cairo_create(surface: Ptr) -> Ptr;
-    fn cairo_destroy(cr: Ptr);
-    fn cairo_save(cr: Ptr);
-    fn cairo_restore(cr: Ptr);
-    fn cairo_translate(cr: Ptr, x: f64, y: f64);
-    fn cairo_scale(cr: Ptr, x: f64, y: f64);
-    fn cairo_set_source_rgb(cr: Ptr, r: f64, g: f64, b: f64);
-    fn cairo_set_source_surface(cr: Ptr, surface: Ptr, x: f64, y: f64);
-    fn cairo_paint(cr: Ptr);
-    fn cairo_get_current_point(cr: Ptr, x: *mut f64, y: *mut f64);
-    fn cairo_move_to(cr: Ptr, x: f64, y: f64);
-    fn cairo_set_line_width(cr: Ptr, width: f64);
-    fn cairo_rectangle(cr: Ptr, x: f64, y: f64, w: f64, h: f64);
-    fn cairo_stroke(cr: Ptr);
-    fn gdk_pixbuf_loader_new() -> Ptr;
-    fn gdk_pixbuf_loader_set_size(loader: Ptr, width: c_int, height: c_int);
-    fn gdk_pixbuf_loader_write(loader: Ptr, buf: *const u8, count: usize, error: *mut Ptr) -> Gboolean;
-    fn gdk_pixbuf_loader_close(loader: Ptr, error: *mut Ptr) -> Gboolean;
-    fn gdk_pixbuf_loader_get_pixbuf(loader: Ptr) -> Ptr;
-    fn gdk_pixbuf_get_width(pix: Ptr) -> c_int;
-    fn gdk_pixbuf_get_height(pix: Ptr) -> c_int;
-    fn gdk_pixbuf_get_n_channels(pix: Ptr) -> c_int;
-    fn gdk_pixbuf_get_rowstride(pix: Ptr) -> c_int;
-    fn gdk_pixbuf_get_has_alpha(pix: Ptr) -> Gboolean;
-    fn gdk_pixbuf_read_pixels(pix: Ptr) -> *const u8;
-    fn g_bytes_get_data(bytes: Ptr, size: *mut usize) -> *const c_void;
-    fn g_bytes_new_with_free_func(data: *const c_void, size: usize, free_func: Option<DestroyFunc>, user_data: Ptr) -> Ptr;
-    fn g_bytes_unref(bytes: Ptr);
-}
+const PANGO_SCALE: f64 = pango::SCALE as f64;
 
 /// MAX() and MIN() of glib.h: the second when the comparison fails (NaN)
 fn cmax(a: f64, b: f64) -> f64 {
@@ -196,9 +64,12 @@ fn lround(v: f64) -> c_int {
 }
 
 // ---- Pages ----
+//
+// cairo latches its errors in the context: the results of its calls are
+// not checked, as the C did not check them.
 
-struct Pager {
-    ctx: Ptr,
+struct Pager<'a> {
+    ctx: pango::Context,
     scale: f64, // pixels per point
     page_w: c_int,
     page_h: c_int,
@@ -210,129 +81,89 @@ struct Pager {
     footer_y: f64, // bottom of the footer
     header_h: f64,
     footer_h: f64,
-    header: *const DocModel,
-    footer: *const DocModel,
+    header: Option<&'a DocModel>,
+    footer: Option<&'a DocModel>,
     default_font: Option<Vec<u8>>,
     default_size: f64,
     max_drawn: c_uint,
-    surfaces: Vec<Ptr>, // cairo_surface_t*: the pages drawn
-    cr: Ptr,            // the page being drawn, NULL when not drawn
+    surfaces: Vec<cairo::ImageSurface>, // the pages drawn
+    cr: Option<cairo::Context>,         // the page being drawn, None when not drawn
     n_pages: c_uint,
     y: f64,           // top of the next line
     page_empty: bool, // nothing placed on the page yet
 }
 
-unsafe fn set_color(cr: Ptr, rgb: u32) {
-    cairo_set_source_rgb(cr, ((rgb >> 16) & 0xFF) as f64 / 255.0, ((rgb >> 8) & 0xFF) as f64 / 255.0, (rgb & 0xFF) as f64 / 255.0);
+fn set_color(cr: &cairo::Context, rgb: u32) {
+    cr.set_source_rgb(((rgb >> 16) & 0xFF) as f64 / 255.0, ((rgb >> 8) & 0xFF) as f64 / 255.0, (rgb & 0xFF) as f64 / 255.0);
 }
 
 // ---- Pictures ----
 
-struct WantSize {
-    width_px: f64, // wanted width, 0: its own (at 96 dpi)
-    max_px: f64,   // widest
-    scale: f64,
-}
-
-unsafe extern "C" fn on_size_prepared(loader: Ptr, w: c_int, h: c_int, data: Ptr) {
-    let want = &*(data as *const WantSize);
-    let mut nw = if want.width_px > 0.0 { want.width_px } else { w as f64 * 0.75 * want.scale };
-    nw = cmin(nw, want.max_px);
-    let nh = if w > 0 { nw * h as f64 / w as f64 } else { h as f64 };
-    let iw = lround(nw).max(1);
-    let ih = lround(nh).max(1);
-    if iw != w || ih != h {
-        gdk_pixbuf_loader_set_size(loader, iw, ih);
-    }
-}
-
 /// An encoded picture decoded at the size it is drawn (premultiplied
-/// ARGB), or NULL. New reference.
-unsafe fn picture_surface(data: Ptr, width_px: f64, max_px: f64, scale: f64) -> Ptr {
-    let want = WantSize { width_px, max_px: cmax(max_px, 1.0), scale };
-    let loader = gdk_pixbuf_loader_new();
-    let handler: unsafe extern "C" fn(Ptr, c_int, c_int, Ptr) = on_size_prepared;
-    // SAFETY of the transmute: GCallback is the generic handler type; the
-    // signal calls it with its own arguments
-    let callback: unsafe extern "C" fn() = std::mem::transmute(handler);
-    ::glib::gobject_ffi::g_signal_connect_data(loader.cast(), c"size-prepared".as_ptr(), Some(callback), &want as *const WantSize as Ptr, None, 0);
-    let mut len = 0usize;
-    let bytes = g_bytes_get_data(data, &mut len);
-    let ok = gdk_pixbuf_loader_write(loader, bytes.cast(), len, null_mut()) != 0;
-    let ok = gdk_pixbuf_loader_close(loader, null_mut()) != 0 && ok;
-    let pix = if ok { gdk_pixbuf_loader_get_pixbuf(loader) } else { null_mut() };
-    let mut surface = null_mut();
-    if !pix.is_null() {
-        let (w, h) = (gdk_pixbuf_get_width(pix), gdk_pixbuf_get_height(pix));
-        let n = gdk_pixbuf_get_n_channels(pix) as usize;
-        let stride = gdk_pixbuf_get_rowstride(pix) as usize;
-        let alpha = gdk_pixbuf_get_has_alpha(pix) != 0;
-        let src = gdk_pixbuf_read_pixels(pix);
-        surface = cairo_image_surface_create(FORMAT_ARGB32, w, h);
-        let dst = cairo_image_surface_get_data(surface);
-        if dst.is_null() {
-            // Over cairo's limits (a thin picture drawn wide: taller than
-            // 32767 pixels): its name is shown instead. The C wrote to NULL.
-            cairo_surface_destroy(surface);
-            glib::g_object_unref(loader);
-            return null_mut();
+/// ARGB): width_px wide (0: its own width at 96 dpi), at most max_px
+fn picture_surface(data: &gtk4::glib::Bytes, width_px: f64, max_px: f64, scale: f64) -> Option<cairo::ImageSurface> {
+    let max_px = cmax(max_px, 1.0);
+    let loader = gdk_pixbuf::PixbufLoader::new();
+    loader.connect_size_prepared(move |loader, w, h| {
+        let mut nw = if width_px > 0.0 { width_px } else { w as f64 * 0.75 * scale };
+        nw = cmin(nw, max_px);
+        let nh = if w > 0 { nw * h as f64 / w as f64 } else { h as f64 };
+        let iw = lround(nw).max(1);
+        let ih = lround(nh).max(1);
+        if iw != w || ih != h {
+            loader.set_size(iw, ih);
         }
-        let dstride = cairo_image_surface_get_stride(surface) as usize;
+    });
+    let ok = loader.write(data).is_ok();
+    let ok = loader.close().is_ok() && ok;
+    let pix = if ok { loader.pixbuf()? } else { return None };
+    let (w, h) = (pix.width(), pix.height());
+    let n = pix.n_channels() as usize;
+    let stride = pix.rowstride() as usize;
+    let alpha = pix.has_alpha();
+    let src = pix.read_pixel_bytes();
+    // Over cairo's limits (a thin picture drawn wide: taller than 32767
+    // pixels): its name is shown instead
+    let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, w, h).ok()?;
+    let dstride = surface.stride() as usize;
+    {
+        let mut dst = surface.data().ok()?;
         for y in 0..h.max(0) as usize {
-            let mut s = src.add(y * stride);
-            let d = dst.add(y * dstride).cast::<u32>();
             for x in 0..w.max(0) as usize {
-                let a = if alpha { *s.add(3) as u32 } else { 255 };
-                let (r, g, b) = (*s as u32 * a / 255, *s.add(1) as u32 * a / 255, *s.add(2) as u32 * a / 255);
-                *d.add(x) = (a << 24) | (r << 16) | (g << 8) | b;
-                s = s.add(n);
+                let at = y * stride + x * n;
+                let Some(p) = src.get(at..at + n.min(4)) else { continue };
+                let a = if alpha { p[3] as u32 } else { 255 };
+                let (r, g, b) = (p[0] as u32 * a / 255, p[1] as u32 * a / 255, p[2] as u32 * a / 255);
+                let px = (a << 24) | (r << 16) | (g << 8) | b;
+                let d = y * dstride + x * 4;
+                dst[d..d + 4].copy_from_slice(&px.to_ne_bytes());
             }
         }
-        cairo_surface_mark_dirty(surface);
-    }
-    glib::g_object_unref(loader);
-    surface
+    } // marked dirty here
+    Some(surface)
 }
 
-/// Pango draws the pictures of the text (shape attributes) here
-unsafe extern "C" fn draw_shape(cr: Ptr, attr: *mut AttrShape, do_path: Gboolean, _data: Ptr) {
-    let attr = &*attr;
-    let s = attr.data;
-    if do_path != 0 || s.is_null() {
-        return;
-    }
-    let (mut x, mut y) = (0.0, 0.0);
-    cairo_get_current_point(cr, &mut x, &mut y);
-    let w = attr.logical_rect.width as f64 / PANGO_SCALE;
-    let h = attr.logical_rect.height as f64 / PANGO_SCALE;
-    let (sw, sh) = (cairo_image_surface_get_width(s), cairo_image_surface_get_height(s));
-    if sw <= 0 || sh <= 0 || w <= 0.0 || h <= 0.0 {
-        return;
-    }
-    cairo_save(cr);
-    cairo_translate(cr, x, y + attr.logical_rect.y as f64 / PANGO_SCALE);
-    cairo_scale(cr, w / sw as f64, h / sh as f64);
-    cairo_set_source_surface(cr, s, 0.0, 0.0);
-    cairo_paint(cr);
-    cairo_restore(cr);
-}
+/// The pictures of a layout: the byte index of each U+FFFC standing for
+/// one (a shape attribute keeps its room), and the picture
+type Pictures = Vec<(i32, cairo::ImageSurface)>;
 
 // ---- Paragraphs ----
 
-unsafe fn add_attr(list: Ptr, attr: *mut Attribute, start: usize, end: usize) {
-    (*attr).start_index = start as c_uint;
-    (*attr).end_index = end as c_uint;
-    pango_attr_list_insert(list, attr);
+fn add_attr(list: &pango::AttrList, attr: impl Into<pango::Attribute>, start: usize, end: usize) {
+    let mut attr: pango::Attribute = attr.into();
+    attr.set_start_index(start as u32);
+    attr.set_end_index(end as u32);
+    list.insert(attr);
 }
 
-unsafe fn color_attr(rgb: u32, background: bool) -> *mut Attribute {
+fn color_attr(rgb: u32, background: bool) -> pango::AttrColor {
     let r = (((rgb >> 16) & 0xFF) * 257) as u16;
     let g = (((rgb >> 8) & 0xFF) * 257) as u16;
     let b = ((rgb & 0xFF) * 257) as u16;
     if background {
-        pango_attr_background_new(r, g, b)
+        pango::AttrColor::new_background(r, g, b)
     } else {
-        pango_attr_foreground_new(r, g, b)
+        pango::AttrColor::new_foreground(r, g, b)
     }
 }
 
@@ -340,16 +171,16 @@ fn non_empty(s: Option<&[u8]>) -> Option<&[u8]> {
     s.filter(|s| !s.is_empty())
 }
 
-unsafe fn font_of(pg: &Pager, family: Option<&[u8]>, size_pt: f64) -> Ptr {
-    let fd = pango_font_description_new();
-    let f = glib::cstring(non_empty(family).or(non_empty(pg.default_font.as_deref())).unwrap_or(DEFAULT_FAMILY.to_bytes()));
-    pango_font_description_set_family(fd, f.as_ptr());
-    pango_font_description_set_absolute_size(fd, cmax(size_pt * pg.scale, 1.0) * PANGO_SCALE);
+fn font_of(pg: &Pager, family: Option<&[u8]>, size_pt: f64) -> pango::FontDescription {
+    let mut fd = pango::FontDescription::new();
+    let f = non_empty(family).or(non_empty(pg.default_font.as_deref())).unwrap_or(DEFAULT_FAMILY.to_bytes());
+    fd.set_family(&String::from_utf8_lossy(glib::until_nul(f)));
+    fd.set_absolute_size(cmax(size_pt * pg.scale, 1.0) * PANGO_SCALE);
     fd
 }
 
 /// A run of text with its attributes (color: the run's own, else this)
-unsafe fn add_run(pg: &Pager, text: &mut Vec<u8>, attrs: Ptr, s: &[u8], r: &DocRun) {
+fn add_run(pg: &Pager, text: &mut Vec<u8>, attrs: &pango::AttrList, s: &[u8], r: &DocRun) {
     let start = text.len();
     text.extend_from_slice(s);
     let end = text.len();
@@ -359,19 +190,18 @@ unsafe fn add_run(pg: &Pager, text: &mut Vec<u8>, attrs: Ptr, s: &[u8], r: &DocR
     let mut size = if r.size > 0.0 { r.size } else { pg.default_size };
     if r.vert != 0 {
         let rise = size * if r.vert > 0 { 0.33 } else { -0.12 } * pg.scale * PANGO_SCALE;
-        add_attr(attrs, pango_attr_rise_new(rise as c_int), start, end);
+        add_attr(attrs, pango::AttrInt::new_rise(rise as c_int), start, end);
         size *= 0.65;
     }
-    let fd = font_of(pg, r.font.as_deref(), size);
-    pango_font_description_set_weight(fd, if r.bold { WEIGHT_BOLD } else { WEIGHT_NORMAL });
-    pango_font_description_set_style(fd, if r.italic { STYLE_ITALIC } else { STYLE_NORMAL });
-    add_attr(attrs, pango_attr_font_desc_new(fd), start, end);
-    pango_font_description_free(fd);
+    let mut fd = font_of(pg, r.font.as_deref(), size);
+    fd.set_weight(if r.bold { pango::Weight::Bold } else { pango::Weight::Normal });
+    fd.set_style(if r.italic { pango::Style::Italic } else { pango::Style::Normal });
+    add_attr(attrs, pango::AttrFontDesc::new(&fd), start, end);
     if r.underline || r.link {
-        add_attr(attrs, pango_attr_underline_new(UNDERLINE_SINGLE), start, end);
+        add_attr(attrs, pango::AttrInt::new_underline(pango::Underline::Single), start, end);
     }
     if r.strike {
-        add_attr(attrs, pango_attr_strikethrough_new(1), start, end);
+        add_attr(attrs, pango::AttrInt::new_strikethrough(true), start, end);
     }
     let color = if r.color != COLOR_NONE {
         r.color
@@ -386,41 +216,27 @@ unsafe fn add_run(pg: &Pager, text: &mut Vec<u8>, attrs: Ptr, s: &[u8], r: &DocR
     }
 }
 
-unsafe extern "C" fn surface_copy(data: *const c_void) -> *mut c_void {
-    cairo_surface_reference(data as Ptr)
-}
-
-unsafe extern "C" fn surface_unref(data: *mut c_void) {
-    cairo_surface_destroy(data);
-}
-
-unsafe fn add_picture(pg: &Pager, text: &mut Vec<u8>, attrs: Ptr, s: &DocSeg, max_px: f64) {
-    let pic = match &s.image {
-        None => null_mut(),
-        Some(image) => {
-            let data: *mut gtk4::glib::ffi::GBytes = gtk4::glib::translate::ToGlibPtr::to_glib_none(image).0;
-            picture_surface(data.cast(), s.image_width * pg.scale, max_px, pg.scale)
-        }
-    };
-    if pic.is_null() {
+fn add_picture(pg: &Pager, text: &mut Vec<u8>, attrs: &pango::AttrList, pictures: &mut Pictures, s: &DocSeg, max_px: f64) {
+    let pic = s.image.as_ref().and_then(|image| picture_surface(image, s.image_width * pg.scale, max_px, pg.scale));
+    let Some(pic) = pic else {
         let label = [&b"["[..], &s.image_name, b"]"].concat();
         let mut run = s.run.clone();
         run.color = MISSING_COLOR;
         add_run(pg, text, attrs, &label, &run);
         return;
-    }
-    let w = cairo_image_surface_get_width(pic) as f64;
-    let h = cairo_image_surface_get_height(pic) as f64;
-    let rect = Rect { x: 0, y: -((h * PANGO_SCALE) as c_int), width: (w * PANGO_SCALE) as c_int, height: (h * PANGO_SCALE) as c_int };
+    };
+    let w = pic.width() as f64;
+    let h = pic.height() as f64;
+    let rect = pango::Rectangle::new(0, -((h * PANGO_SCALE) as c_int), (w * PANGO_SCALE) as c_int, (h * PANGO_SCALE) as c_int);
     let start = text.len();
     text.extend_from_slice("\u{FFFC}".as_bytes());
-    // The attribute keeps the reference (freed with it)
-    add_attr(attrs, pango_attr_shape_new_with_data(&rect, &rect, pic, Some(surface_copy), Some(surface_unref)), start, text.len());
+    add_attr(attrs, pango::AttrShape::new(&rect, &rect), start, text.len());
+    pictures.push((start as i32, pic));
 }
 
-/// A paragraph laid out in a column width_px wide, and where the layout's
-/// left edge is in the column
-unsafe fn paragraph_layout(pg: &Pager, p: &DocParagraph, width_px: f64, wrap: c_int, unwrapped: bool) -> (Ptr, f64) {
+/// A paragraph laid out in a column width_px wide, where the layout's left
+/// edge is in the column, and its pictures
+fn paragraph_layout(pg: &Pager, p: &DocParagraph, width_px: f64, wrap: pango::WrapMode, unwrapped: bool) -> (pango::Layout, f64, Pictures) {
     let pp = &p.layout;
     let left = cmax(pp.left, 0.0) * pg.scale;
     let right = cmax(pp.right, 0.0) * pg.scale;
@@ -430,79 +246,101 @@ unsafe fn paragraph_layout(pg: &Pager, p: &DocParagraph, width_px: f64, wrap: c_
     let layout_w = if first < 0.0 { avail - first } else { avail };
 
     let mut text = Vec::new();
-    let attrs = pango_attr_list_new();
+    let attrs = pango::AttrList::new();
+    let mut pictures = Pictures::new();
     for s in &p.segs {
         match s.text.as_deref() {
-            Some(t) => add_run(pg, &mut text, attrs, t, &s.run),
-            None => add_picture(pg, &mut text, attrs, s, avail),
+            Some(t) => add_run(pg, &mut text, &attrs, t, &s.run),
+            None => add_picture(pg, &mut text, &attrs, &mut pictures, s, avail),
         }
     }
-    let layout = pango_layout_new(pg.ctx);
-    let fd = font_of(pg, None, pg.default_size);
-    pango_layout_set_font_description(layout, fd);
-    pango_font_description_free(fd);
-    pango_layout_set_text(layout, text.as_ptr().cast(), text.len() as c_int);
-    pango_layout_set_attributes(layout, attrs);
-    pango_attr_list_unref(attrs);
-    let tabs = pango_tab_array_new_with_positions(1, 0, PANGO_TAB_LEFT, (TAB_STEP_PT * pg.scale * PANGO_SCALE) as c_int);
-    pango_layout_set_tabs(layout, tabs);
-    pango_tab_array_free(tabs);
+    let layout = pango::Layout::new(&pg.ctx);
+    layout.set_font_description(Some(&font_of(pg, None, pg.default_size)));
+    // (the model's text is valid UTF-8: doc_writer made it so)
+    layout.set_text(&String::from_utf8_lossy(&text));
+    layout.set_attributes(Some(&attrs));
+    let mut tabs = pango::TabArray::new(1, false);
+    tabs.set_tab(0, pango::TabAlign::Left, (TAB_STEP_PT * pg.scale * PANGO_SCALE) as c_int);
+    layout.set_tabs(Some(&tabs));
     if !unwrapped {
-        pango_layout_set_width(layout, (layout_w * PANGO_SCALE) as c_int);
-        pango_layout_set_wrap(layout, wrap);
-        pango_layout_set_indent(layout, (first * PANGO_SCALE) as c_int);
+        layout.set_width((layout_w * PANGO_SCALE) as c_int);
+        layout.set_wrap(wrap);
+        layout.set_indent((first * PANGO_SCALE) as c_int);
         let align = match pp.align {
-            ALIGN_CENTER => PANGO_ALIGN_CENTER,
-            ALIGN_RIGHT => PANGO_ALIGN_RIGHT,
-            _ => PANGO_ALIGN_LEFT,
+            ALIGN_CENTER => pango::Alignment::Center,
+            ALIGN_RIGHT => pango::Alignment::Right,
+            _ => pango::Alignment::Left,
         };
-        pango_layout_set_alignment(layout, align);
-        pango_layout_set_justify(layout, (pp.align == ALIGN_JUSTIFY) as Gboolean);
+        layout.set_alignment(align);
+        layout.set_justify(pp.align == ALIGN_JUSTIFY);
     }
-    (layout, x_off)
+    (layout, x_off, pictures)
 }
 
 /// Origin of the iterator's line, its baseline and height, in the layout
-unsafe fn line_metrics(it: Ptr) -> (f64, f64, f64) {
-    let mut logical = Rect::default();
-    let mut own = Rect::default();
-    pango_layout_iter_get_line_extents(it, null_mut(), &mut logical);
-    pango_layout_line_get_extents(pango_layout_iter_get_line_readonly(it), null_mut(), &mut own);
-    let origin = (logical.x - own.x) as f64 / PANGO_SCALE;
-    let baseline = (pango_layout_iter_get_baseline(it) - logical.y) as f64 / PANGO_SCALE;
-    (origin, baseline, logical.height as f64 / PANGO_SCALE)
+fn line_metrics(it: &mut pango::LayoutIter) -> (f64, f64, f64) {
+    let (_, logical) = it.line_extents();
+    let own = it.line_readonly().map_or(logical, |l| l.extents().1);
+    let origin = (logical.x() - own.x()) as f64 / PANGO_SCALE;
+    let baseline = (it.baseline() - logical.y()) as f64 / PANGO_SCALE;
+    (origin, baseline, logical.height() as f64 / PANGO_SCALE)
 }
 
-unsafe fn draw_line(cr: Ptr, it: Ptr, x: f64, y: f64, baseline: f64) {
-    cairo_move_to(cr, x, y + baseline);
-    pango_cairo_show_layout_line(cr, pango_layout_iter_get_line_readonly(it));
+/// The line of the iterator drawn with its top at y, and its pictures
+fn draw_line(cr: &cairo::Context, it: &mut pango::LayoutIter, pictures: &Pictures, x: f64, y: f64, baseline: f64) {
+    let Some(line) = it.line_readonly() else { return };
+    cr.move_to(x, y + baseline);
+    pangocairo::functions::show_layout_line(cr, &line);
+    if pictures.is_empty() {
+        return;
+    }
+    // The pictures where their glyphs are: the runs in visual order, each
+    // glyph as wide as its geometry (as Pango draws shapes)
+    let mut x_off = 0;
+    for run in line.runs() {
+        let offset = run.item().offset();
+        let glyphs = run.glyph_string();
+        let mut gx = x_off;
+        for (info, &cluster) in glyphs.glyph_info().iter().zip(glyphs.log_clusters()) {
+            if let Some((_, pic)) = pictures.iter().find(|(at, _)| *at == offset + cluster) {
+                let (pw, ph) = (pic.width() as f64, pic.height() as f64);
+                if pw > 0.0 && ph > 0.0 {
+                    let _ = cr.save();
+                    cr.translate(x + gx as f64 / PANGO_SCALE, y + baseline - ph);
+                    let _ = cr.set_source_surface(pic, 0.0, 0.0);
+                    let _ = cr.paint();
+                    let _ = cr.restore();
+                }
+            }
+            gx += info.geometry().width();
+        }
+        x_off += glyphs.width();
+    }
 }
 
 /// A paragraph in a box (no page breaks): its height, drawn when cr is set
-unsafe fn paragraph_box(pg: &Pager, cr: Ptr, p: &DocParagraph, x: f64, mut y: f64, width: f64, first_in_box: bool) -> f64 {
+fn paragraph_box(pg: &Pager, cr: Option<&cairo::Context>, p: &DocParagraph, x: f64, mut y: f64, width: f64, first_in_box: bool) -> f64 {
     let top = y;
     if !first_in_box {
         y += cmax(p.layout.before, 0.0) * pg.scale;
     }
-    let (layout, x_off) = paragraph_layout(pg, p, width, WRAP_WORD_CHAR, false);
-    let it = pango_layout_get_iter(layout);
+    let (layout, x_off, pictures) = paragraph_layout(pg, p, width, pango::WrapMode::WordChar, false);
+    let mut it = layout.iter();
     loop {
-        let (origin, baseline, h) = line_metrics(it);
-        if !cr.is_null() {
-            draw_line(cr, it, x + x_off + origin, y, baseline);
+        let (origin, baseline, h) = line_metrics(&mut it);
+        if let Some(cr) = cr {
+            draw_line(cr, &mut it, &pictures, x + x_off + origin, y, baseline);
         }
         y += h;
-        if pango_layout_iter_next_line(it) == 0 {
+        if !it.next_line() {
             break;
         }
     }
-    pango_layout_iter_free(it);
-    glib::g_object_unref(layout);
     y += cmax(p.layout.after, 0.0) * pg.scale;
     y - top
 }
 
-unsafe fn paragraphs_box(pg: &Pager, cr: Ptr, paras: &[DocParagraph], x: f64, mut y: f64, width: f64) -> f64 {
+fn paragraphs_box(pg: &Pager, cr: Option<&cairo::Context>, paras: &[DocParagraph], x: f64, mut y: f64, width: f64) -> f64 {
     let top = y;
     for (i, p) in paras.iter().enumerate() {
         y += paragraph_box(pg, cr, p, x, y, width, i == 0);
@@ -527,26 +365,21 @@ fn row_columns(r: &DocRow) -> c_uint {
 
 /// Width of a cell's text laid out without wrapping (natural) and at its
 /// longest word (min)
-unsafe fn cell_widths(pg: &Pager, c: &DocCell) -> (f64, f64) {
+fn cell_widths(pg: &Pager, c: &DocCell) -> (f64, f64) {
     let (mut min_w, mut max_w) = (0.0, 0.0);
     for p in &c.paras {
         let indents = (cmax(p.layout.left, 0.0) + cmax(p.layout.right, 0.0)) * pg.scale;
-        let mut logical = Rect::default();
-        let (natural, _) = paragraph_layout(pg, p, 1e6, WRAP_WORD, true);
-        pango_layout_get_extents(natural, null_mut(), &mut logical);
-        max_w = cmax(max_w, logical.width as f64 / PANGO_SCALE + indents);
-        glib::g_object_unref(natural);
-        let (narrow, _) = paragraph_layout(pg, p, 1.0, WRAP_WORD, false);
-        pango_layout_get_extents(narrow, null_mut(), &mut logical);
-        min_w = cmax(min_w, logical.width as f64 / PANGO_SCALE + indents);
-        glib::g_object_unref(narrow);
+        let (natural, _, _) = paragraph_layout(pg, p, 1e6, pango::WrapMode::Word, true);
+        max_w = cmax(max_w, natural.extents().1.width() as f64 / PANGO_SCALE + indents);
+        let (narrow, _, _) = paragraph_layout(pg, p, 1.0, pango::WrapMode::Word, false);
+        min_w = cmax(min_w, narrow.extents().1.width() as f64 / PANGO_SCALE + indents);
     }
     (min_w, max_w)
 }
 
 /// Column widths filling the body column: each column between the width
 /// of its longest word and that of its text unwrapped
-unsafe fn table_grid(pg: &Pager, t: &DocTable, avail: f64) -> Grid {
+fn table_grid(pg: &Pager, t: &DocTable, avail: f64) -> Grid {
     let rows = &t.rows;
     let ncols = rows.iter().map(row_columns).max().unwrap_or(0).min(MAX_COLUMNS);
     if ncols == 0 {
@@ -592,15 +425,15 @@ unsafe fn table_grid(pg: &Pager, t: &DocTable, avail: f64) -> Grid {
     Grid { ncols, widths }
 }
 
-unsafe fn cell_rule(pg: &Pager, cr: Ptr, x: f64, y: f64, w: f64, h: f64) {
+fn cell_rule(pg: &Pager, cr: &cairo::Context, x: f64, y: f64, w: f64, h: f64) {
     set_color(cr, INK);
-    cairo_set_line_width(cr, RULE_PT * pg.scale);
-    cairo_rectangle(cr, x, y, w, h);
-    cairo_stroke(cr);
+    cr.set_line_width(RULE_PT * pg.scale);
+    cr.rectangle(x, y, w, h);
+    let _ = cr.stroke();
 }
 
 /// Height of a row, drawn at (x, y) when cr is set
-unsafe fn row_box(pg: &Pager, cr: Ptr, row: &DocRow, g: &Grid, x: f64, y: f64, height: f64) -> f64 {
+fn row_box(pg: &Pager, cr: Option<&cairo::Context>, row: &DocRow, g: &Grid, x: f64, y: f64, height: f64) -> f64 {
     let pad_x = CELL_PAD_X_PT * pg.scale;
     let pad_y = CELL_PAD_Y_PT * pg.scale;
     let (mut tallest, mut cx) = (0.0, x);
@@ -613,13 +446,13 @@ unsafe fn row_box(pg: &Pager, cr: Ptr, row: &DocRow, g: &Grid, x: f64, y: f64, h
         let w: f64 = g.widths[col as usize..(col + span) as usize].iter().sum();
         let h = paragraphs_box(pg, cr, &cell.paras, cx + pad_x, y + pad_y, cmax(w - 2.0 * pad_x, 4.0)) + 2.0 * pad_y;
         tallest = cmax(tallest, h);
-        if !cr.is_null() {
+        if let Some(cr) = cr {
             cell_rule(pg, cr, cx, y, w, height);
         }
         cx += w;
         col += span;
     }
-    while !cr.is_null() && col < g.ncols {
+    while let Some(cr) = cr.filter(|_| col < g.ncols) {
         // Cells missing at the end of the row: empty
         cell_rule(pg, cr, cx, y, g.widths[col as usize], height);
         cx += g.widths[col as usize];
@@ -628,16 +461,16 @@ unsafe fn row_box(pg: &Pager, cr: Ptr, row: &DocRow, g: &Grid, x: f64, y: f64, h
     cmax(tallest, pg.default_size * pg.scale)
 }
 
-unsafe fn row_draw(pg: &Pager, cr: Ptr, row: &DocRow, g: &Grid, x: f64, y: f64) -> f64 {
-    let h = row_box(pg, null_mut(), row, g, x, y, 0.0);
-    if !cr.is_null() {
+fn row_draw(pg: &Pager, cr: Option<&cairo::Context>, row: &DocRow, g: &Grid, x: f64, y: f64) -> f64 {
+    let h = row_box(pg, None, row, g, x, y, 0.0);
+    if cr.is_some() {
         row_box(pg, cr, row, g, x, y, h);
     }
     h
 }
 
 /// A table in a box (headers, footers): its height
-unsafe fn table_box(pg: &Pager, cr: Ptr, t: &DocTable, x: f64, mut y: f64, width: f64) -> f64 {
+fn table_box(pg: &Pager, cr: Option<&cairo::Context>, t: &DocTable, x: f64, mut y: f64, width: f64) -> f64 {
     let g = table_grid(pg, t, width);
     let top = y;
     if g.ncols > 0 {
@@ -649,9 +482,9 @@ unsafe fn table_box(pg: &Pager, cr: Ptr, t: &DocTable, x: f64, mut y: f64, width
 }
 
 /// Header or footer: its height, drawn when cr is set
-unsafe fn story_box(pg: &Pager, cr: Ptr, story: *const DocModel, mut y: f64) -> f64 {
+fn story_box(pg: &Pager, cr: Option<&cairo::Context>, story: Option<&DocModel>, mut y: f64) -> f64 {
     let top = y;
-    if let Some(story) = story.as_ref() {
+    if let Some(story) = story {
         for (i, b) in story.blocks.iter().enumerate() {
             match b {
                 DocBlock::Paragraph(p) => y += paragraph_box(pg, cr, p, pg.left, y, pg.width, i == 0),
@@ -665,28 +498,29 @@ unsafe fn story_box(pg: &Pager, cr: Ptr, story: *const DocModel, mut y: f64) -> 
 
 // ---- Flow ----
 
-impl Pager {
-    unsafe fn finish_page(&mut self) {
-        if !self.cr.is_null() {
-            cairo_destroy(self.cr);
-            self.cr = null_mut();
-        }
+impl<'a> Pager<'a> {
+    fn finish_page(&mut self) {
+        self.cr = None;
     }
 
-    unsafe fn new_page(&mut self) {
+    fn new_page(&mut self) {
         self.finish_page();
         self.n_pages += 1;
         if self.n_pages <= self.max_drawn {
-            let surface = cairo_image_surface_create(FORMAT_ARGB32, self.page_w, self.page_h);
-            self.surfaces.push(surface);
-            self.cr = cairo_create(surface);
-            cairo_set_source_rgb(self.cr, 1.0, 1.0, 1.0);
-            cairo_paint(self.cr);
-            if self.header_h > 0.0 {
-                story_box(self, self.cr, self.header, self.header_y);
-            }
-            if self.footer_h > 0.0 {
-                story_box(self, self.cr, self.footer, self.footer_y - self.footer_h);
+            // (a page over cairo's limits is not drawn)
+            let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, self.page_w, self.page_h).ok();
+            let cr = surface.as_ref().and_then(|s| cairo::Context::new(s).ok());
+            if let (Some(surface), Some(cr)) = (surface, cr) {
+                self.surfaces.push(surface);
+                cr.set_source_rgb(1.0, 1.0, 1.0);
+                let _ = cr.paint();
+                if self.header_h > 0.0 {
+                    story_box(self, Some(&cr), self.header, self.header_y);
+                }
+                if self.footer_h > 0.0 {
+                    story_box(self, Some(&cr), self.footer, self.footer_y - self.footer_h);
+                }
+                self.cr = Some(cr);
             }
         }
         self.y = self.top;
@@ -695,45 +529,43 @@ impl Pager {
 
     /// Room for h more pixels on the page, else a new page (unless the
     /// page is still empty: what does not fit on a page is cut)
-    unsafe fn need(&mut self, h: f64) {
+    fn need(&mut self, h: f64) {
         if self.y + h > self.bottom + 0.5 && !self.page_empty {
             self.new_page();
         }
     }
 
-    unsafe fn flow_paragraph(&mut self, p: &DocParagraph) {
+    fn flow_paragraph(&mut self, p: &DocParagraph) {
         if !self.page_empty {
             self.y += cmax(p.layout.before, 0.0) * self.scale;
         }
-        let (layout, x_off) = paragraph_layout(self, p, self.width, WRAP_WORD_CHAR, false);
-        let it = pango_layout_get_iter(layout);
+        let (layout, x_off, pictures) = paragraph_layout(self, p, self.width, pango::WrapMode::WordChar, false);
+        let mut it = layout.iter();
         loop {
-            let (origin, baseline, h) = line_metrics(it);
+            let (origin, baseline, h) = line_metrics(&mut it);
             self.need(h);
-            if !self.cr.is_null() {
-                draw_line(self.cr, it, self.left + x_off + origin, self.y, baseline);
+            if let Some(cr) = &self.cr {
+                draw_line(cr, &mut it, &pictures, self.left + x_off + origin, self.y, baseline);
             }
             self.y += h;
             self.page_empty = false;
-            if pango_layout_iter_next_line(it) == 0 {
+            if !it.next_line() {
                 break;
             }
         }
-        pango_layout_iter_free(it);
-        glib::g_object_unref(layout);
         self.y += cmax(p.layout.after, 0.0) * self.scale;
     }
 
-    unsafe fn flow_table(&mut self, t: &DocTable) {
+    fn flow_table(&mut self, t: &DocTable) {
         let g = table_grid(self, t, self.width);
         if g.ncols == 0 {
             return;
         }
         for row in &t.rows {
-            let h = row_box(self, null_mut(), row, &g, self.left, self.y, 0.0);
+            let h = row_box(self, None, row, &g, self.left, self.y, 0.0);
             self.need(h);
-            if !self.cr.is_null() {
-                row_box(self, self.cr, row, &g, self.left, self.y, h);
+            if let Some(cr) = &self.cr {
+                row_box(self, Some(cr), row, &g, self.left, self.y, h);
             }
             self.y += h;
             self.page_empty = false;
@@ -741,17 +573,16 @@ impl Pager {
     }
 
     /// Lay out the body on pages, drawing the first max_drawn
-    unsafe fn run(given: &DocPageSetup, header: *const DocModel, body: &DocModel, footer: *const DocModel, zoom: f64, max_drawn: c_uint) -> Pager {
+    fn run(given: &DocPageSetup, header: Option<&'a DocModel>, body: &DocModel, footer: Option<&'a DocModel>, zoom: f64, max_drawn: c_uint) -> Pager<'a> {
         let mut setup = DocPageSetup { ..*given };
         doc_page_setup_fix(&mut setup);
-        let ctx = pango_font_map_create_context(pango_cairo_font_map_get_default());
-        let fo = cairo_font_options_create();
-        cairo_font_options_set_antialias(fo, ANTIALIAS_GRAY);
-        cairo_font_options_set_hint_style(fo, HINT_STYLE_SLIGHT);
-        cairo_font_options_set_hint_metrics(fo, HINT_METRICS_OFF);
-        pango_cairo_context_set_font_options(ctx, fo);
-        cairo_font_options_destroy(fo);
-        pango_cairo_context_set_shape_renderer(ctx, Some(draw_shape), null_mut(), None);
+        let ctx = pangocairo::FontMap::default().create_context();
+        if let Ok(mut fo) = cairo::FontOptions::new() {
+            fo.set_antialias(cairo::Antialias::Gray);
+            fo.set_hint_style(cairo::HintStyle::Slight);
+            fo.set_hint_metrics(cairo::HintMetrics::Off);
+            pangocairo::functions::context_set_font_options(&ctx, Some(&fo));
+        }
 
         let scale = PX_PER_PT * if zoom > 0.0 { zoom } else { 1.0 };
         let page_h = lround(setup.height * scale).max(1);
@@ -768,19 +599,19 @@ impl Pager {
             footer_y: (setup.height - setup.footer) * scale,
             header_h: 0.0,
             footer_h: 0.0,
-            header: if header.as_ref().is_some_and(DocModel::has_content) { header } else { std::ptr::null() },
-            footer: if footer.as_ref().is_some_and(DocModel::has_content) { footer } else { std::ptr::null() },
+            header: header.filter(|m| m.has_content()),
+            footer: footer.filter(|m| m.has_content()),
             default_font: body.default_font.clone(),
             default_size: if body.default_size > 0.0 { body.default_size } else { 11.0 },
             max_drawn: 0,
             surfaces: Vec::new(),
-            cr: null_mut(),
+            cr: None,
             n_pages: 0,
             y: 0.0,
             page_empty: false,
         };
-        pg.header_h = if pg.header.is_null() { 0.0 } else { story_box(&pg, null_mut(), pg.header, pg.header_y) };
-        pg.footer_h = if pg.footer.is_null() { 0.0 } else { story_box(&pg, null_mut(), pg.footer, 0.0) };
+        pg.header_h = if pg.header.is_none() { 0.0 } else { story_box(&pg, None, pg.header, pg.header_y) };
+        pg.footer_h = if pg.footer.is_none() { 0.0 } else { story_box(&pg, None, pg.footer, 0.0) };
         let gap = STORY_GAP_PT * scale;
         pg.top = cmax(setup.top * scale, if pg.header_h > 0.0 { pg.header_y + pg.header_h + gap } else { 0.0 });
         pg.bottom = cmin((setup.height - setup.bottom) * scale, if pg.footer_h > 0.0 { pg.footer_y - pg.footer_h - gap } else { page_h as f64 });
@@ -814,88 +645,61 @@ impl Pager {
         pg
     }
 
-    unsafe fn clear(mut self) {
-        self.finish_page();
-        for s in self.surfaces.drain(..) {
-            cairo_surface_destroy(s);
-        }
-        glib::g_object_unref(self.ctx);
-    }
-}
-
-fn model_ptr(m: Option<&DocModel>) -> *const DocModel {
-    m.map_or(std::ptr::null(), |m| m as *const DocModel)
 }
 
 /// Pages the body fills (nothing drawn)
 pub fn doc_pages_count(setup: &DocPageSetup, header: Option<&DocModel>, body: &DocModel, footer: Option<&DocModel>) -> c_uint {
-    // SAFETY: live models, borrowed for the call; the pager is cleared
-    unsafe {
-        let pg = Pager::run(setup, model_ptr(header), body, model_ptr(footer), 1.0, 0);
-        let n = pg.n_pages;
-        pg.clear();
-        n
-    }
-}
-
-unsafe extern "C" fn surface_destroy_notify(data: *mut c_void) {
-    cairo_surface_destroy(data);
+    Pager::run(setup, header, body, footer, 1.0, 0).n_pages
 }
 
 /// The preview: title, subtitle and page count, then the pages drawn at
 /// zoom (0: 1), then the note
 #[allow(clippy::too_many_arguments)]
 pub fn doc_pages_preview(title: &[u8], subtitle: Option<&[u8]>, setup: &DocPageSetup, header: Option<&DocModel>, body: &DocModel, footer: Option<&DocModel>, note: Option<&[u8]>, zoom: f64) -> OwnedDoc {
-    let out = OwnedDoc::new();
-    let doc = out.as_ptr();
-    // SAFETY: a document of ours; live models, borrowed for the call; the
-    // surfaces of the pager, referenced by the pixels that keep them
-    unsafe {
-        (*doc).paged = 1;
-        (*doc).image_zoom = if zoom > 0.0 { cmin(zoom, IMAGE_ZOOM_MAX) } else { 1.0 };
+    let mut out = OwnedDoc::new();
+    {
+        let mut doc = out.writer();
+        doc.set_paged(true);
+        let image_zoom = if zoom > 0.0 { cmin(zoom, IMAGE_ZOOM_MAX) } else { 1.0 };
+        doc.set_image_zoom(image_zoom);
         let mut fixed = *setup;
         doc_page_setup_fix(&mut fixed);
-        let scale = PX_PER_PT * (*doc).image_zoom;
+        let scale = PX_PER_PT * image_zoom;
         let page_px = cmax(fixed.width * scale * fixed.height * scale, 1.0);
         let budget = PIXEL_BUDGET / page_px;
         // CLAMP(budget, 1, DOC_PAGES_MAX_DRAWN)
         let max_drawn = (if budget > MAX_DRAWN { MAX_DRAWN } else if budget < 1.0 { 1.0 } else { budget }) as c_uint;
 
-        let pg = Pager::run(&fixed, model_ptr(header), body, model_ptr(footer), (*doc).image_zoom, max_drawn);
+        let mut pg = Pager::run(&fixed, header, body, footer, image_zoom, max_drawn);
         let count = glib::printf_u(&ntr("%u page", "%u pages", pg.n_pages as u64), &[pg.n_pages]);
         let full = match subtitle {
             Some(sub) if !glib::until_nul(sub).is_empty() => [glib::until_nul(sub), " · ".as_bytes(), &count].concat(),
             _ => count,
         };
-        let title = glib::cstring(title);
-        preview_doc_title(doc, title.as_ptr(), glib::cstring(&full).as_ptr());
-        let n_drawn = pg.surfaces.len() as c_uint;
-        for (i, &s) in pg.surfaces.iter().enumerate() {
-            cairo_surface_flush(s);
-            let label = glib::printf_u(&tr("Page %1$u of %2$u"), &[i as u32 + 1, pg.n_pages]);
-            preview_doc_append(doc, STYLE_DIM, glib::cstring(&label).as_ptr());
-            preview_doc_append_len(doc, c"\n".as_ptr(), 1);
-            let (w, h) = (cairo_image_surface_get_width(s), cairo_image_surface_get_height(s));
-            let stride = cairo_image_surface_get_stride(s);
+        doc.title(title, Some(&full));
+        let n_pages = pg.n_pages;
+        let surfaces = std::mem::take(&mut pg.surfaces);
+        let n_drawn = surfaces.len() as c_uint;
+        drop(pg); // the pages' contexts gone: the surfaces are ours alone
+        for (i, s) in surfaces.into_iter().enumerate() {
+            s.flush();
+            let label = glib::printf_u(&tr("Page %1$u of %2$u"), &[i as u32 + 1, n_pages]);
+            doc.append_styled(STYLE_DIM, &label);
+            doc.append(b"\n");
+            let (w, h, stride) = (s.width(), s.height(), s.stride());
             // The surface's own memory, freed with the bytes: no copy
-            let pixels = g_bytes_new_with_free_func(
-                cairo_image_surface_get_data(s).cast(),
-                stride as usize * h as usize,
-                Some(surface_destroy_notify),
-                cairo_surface_reference(s),
-            );
-            preview_doc_add_pixels(doc, pixels, w, h, stride, w);
-            g_bytes_unref(pixels);
-            preview_doc_append_len(doc, c"\n\n".as_ptr(), 2);
+            if let Ok(data) = s.take_data() {
+                doc.add_pixels(&gtk4::glib::Bytes::from_owned(data), w, h, stride, w);
+            }
+            doc.append(b"\n\n");
         }
-        if n_drawn < pg.n_pages {
-            let more = glib::printf_u(&tr("The first %1$u of %2$u pages are drawn; the text view (m) shows the whole document."), &[n_drawn, pg.n_pages]);
-            preview_doc_note(doc, glib::cstring(&more).as_ptr());
+        if n_drawn < n_pages {
+            let more = glib::printf_u(&tr("The first %1$u of %2$u pages are drawn; the text view (m) shows the whole document."), &[n_drawn, n_pages]);
+            doc.note(&more);
         }
         if let Some(note) = note {
-            preview_doc_note(doc, glib::cstring(note).as_ptr());
+            doc.note(note);
         }
-        pg.clear();
     }
     out
 }

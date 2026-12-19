@@ -7,12 +7,12 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 15727 | -4614 |
-| raw_ptr | 38798 | 27155 | -11643 |
-| extern_fn | 6957 | 5223 | -1734 |
+| unsafe | 20341 | 15689 | -4652 |
+| raw_ptr | 38798 | 27104 | -11694 |
+| extern_fn | 6957 | 5213 | -1744 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
-| transmute | 264 | 246 | -18 |
+| transmute | 264 | 245 | -19 |
 
 ## Step 2b: MainThreadCell statics: 100 %
 
@@ -30,9 +30,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 | fonts.rs | done |
 | palette.rs | done |
 
-## Step 3: file parsers: 93.4 %
+## Step 3: file parsers: 95.2 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules (5180 at the start, 340 now). 77 modules are fully safe (no `unsafe`, no raw pointer: `#![forbid(unsafe_code)]`).
+Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules (5180 at the start, 251 now). 78 modules are fully safe (no `unsafe`, no raw pointer: `#![forbid(unsafe_code)]`).
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -69,7 +69,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 | formats/yaml_view.rs | 26 | 0 | 42 | 0 | safe |
 | formats/zip_reader.rs | 17 | 0 | 66 | 0 | safe |
 | formats/zip_xml.rs | 11 | 0 | 61 | 0 | safe |
-| office/doc_pages.rs | 42 | 38 | 77 | 51 | in progress |
+| office/doc_pages.rs | 42 | 0 | 77 | 0 | safe |
 | office/doc_reader.rs | 13 | 0 | 34 | 0 | safe |
 | office/doc_writer.rs | 59 | 0 | 110 | 0 | safe |
 | office/docx.rs | 39 | 0 | 100 | 0 | safe |
@@ -117,9 +117,9 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 | org/org_table.rs | 21 | 0 | 42 | 0 | safe |
 | org/org_time.rs | 18 | 0 | 39 | 0 | safe |
 
-## Step 4: layer 1 (foundation): 65.9 %
+## Step 4: layer 1 (foundation): 66.9 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 140 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 2901 now). 87 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
+Progress = the share of `unsafe` + raw pointers gone from the 140 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 2812 now). 88 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -216,7 +216,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 140 modules of lay
 | notes/note_types.rs | 4 | 0 | 9 | 0 | safe |
 | notes/notebook_icons.rs | 4 | 0 | 7 | 0 | safe |
 | notes/notes_store.rs | 25 | 0 | 122 | 0 | safe |
-| office/doc_pages.rs | 38 | 38 | 51 | 51 |  |
+| office/doc_pages.rs | 38 | 0 | 51 | 0 | safe |
 | office/doc_writer.rs | 0 | 0 | 0 | 0 | safe |
 | office/docx.rs | 0 | 0 | 0 | 0 | safe |
 | office/odp_reader.rs | 0 | 0 | 0 | 0 | safe |
