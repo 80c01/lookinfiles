@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	12428	18730	3245	0	0	156
+# total	12402	18694	3245	0	0	156
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -259,7 +259,7 @@ rust/lookin/src/terminal/terminal_vte.rs	18	24	1	0	0	1
 rust/lookin/src/terminal/vt_pty.rs	12	22	2	0	0	0
 rust/lookin/src/terminal/vt_pty_windows.rs	16	61	2	0	0	0
 rust/lookin/src/test_hooks.rs	61	99	2	0	0	1
-rust/lookin/src/theme/icons.rs	46	78	15	0	0	0
+rust/lookin/src/theme/icons.rs	20	44	15	0	0	0
 rust/lookin/src/theme/text_style.rs	10	14	7	0	0	0
 rust/lookin/src/theme/theme.rs	1	1	4	0	0	0
 rust/lookin/src/tools/bench_tool.rs	12	2	0	0	0	0
@@ -568,7 +568,7 @@ rust/lookin/tests/unit/terminal/term_widget.rs	44	34	5	0	0	1
 rust/lookin/tests/unit/terminal/terminal.rs	46	35	2	0	0	0
 rust/lookin/tests/unit/terminal/vt_pty.rs	11	10	2	0	0	0
 rust/lookin/tests/unit/theme/icon_sets.rs	3	1	0	0	0	0
-rust/lookin/tests/unit/theme/icons.rs	16	4	0	0	0	0
+rust/lookin/tests/unit/theme/icons.rs	16	2	0	0	0	0
 rust/lookin/tests/unit/theme/text_style.rs	17	22	0	0	0	0
 rust/lookin/tests/unit/theme/text_tags.rs	10	15	0	0	0	0
 rust/lookin/tests/unit/theme/theme.rs	8	2	1	0	0	0

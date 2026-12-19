@@ -13,7 +13,7 @@ use gtk4::glib::gobject_ffi as gobject;
 use gtk4::glib::translate::FromGlibPtrNone;
 use gtk4::prelude::*;
 use lookin::theme::icons::*;
-use std::ffi::{c_char, CString};
+use std::ffi::CString;
 use std::mem::MaybeUninit;
 use std::ptr::null;
 
@@ -153,9 +153,12 @@ fn button() {
     }
 }
 
-fn ft_class(image: W) -> *const c_char {
-    // SAFETY: a live GObject; the data is a string it keeps
-    unsafe { gobject::g_object_get_data(image.cast(), c"ft-class".as_ptr()) as *const c_char }
+/// The "ft-" colour classes of the image
+fn ft_classes(image: W) -> Vec<String> {
+    use gtk4::prelude::*;
+    // SAFETY: a live widget, borrowed for the call
+    let w: gtk4::glib::translate::Borrowed<gtk4::Widget> = unsafe { gtk4::glib::translate::from_glib_borrow(image) };
+    w.css_classes().iter().filter(|c| c.starts_with("ft-")).map(|c| c.to_string()).collect()
 }
 
 fn file_types() {
@@ -176,8 +179,7 @@ fn file_types() {
         assert!(has_class(image, "ft-green"));
         file_type_image_set(image, readme.as_ptr(), 0);
         assert!(!has_class(image, "ft-green"));
-        assert!(!ft_class(image).is_null());
-        assert!(g::gtk_widget_has_css_class(image, ft_class(image)) != 0);
+        assert_eq!(ft_classes(image).len(), 1);
         unref(image);
         let label = sink(file_type_label_new(py.as_ptr(), py.as_ptr()));
         assert_eq!(label_text(last_child(label)), Some("x.py"));
