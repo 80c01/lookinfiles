@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	12078	18053	3056	0	0	152
+# total	12003	17919	3014	0	0	151
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -278,10 +278,9 @@ rust/lookin/src/widgets/minimap.rs	50	75	36	0	0	1
 rust/lookin/src/widgets/minimap_render.rs	33	75	6	0	0	0
 rust/lookin/src/widgets/outline_keys.rs	20	12	4	0	0	0
 rust/lookin/src/widgets/outline_pane.rs	74	123	46	0	0	1
-rust/lookin/src/widgets/panels.rs	30	62	18	0	0	0
+rust/lookin/src/widgets/panels.rs	35	56	13	0	0	0
 rust/lookin/src/widgets/path_suggest.rs	5	8	4	0	0	0
 rust/lookin/src/widgets/sparkline.rs	7	8	7	0	0	0
-rust/lookin/src/widgets/split_menu.rs	67	111	32	0	0	1
 rust/lookin/src/widgets/tab_drop.rs	64	126	33	0	0	1
 rust/lookin/src/workspace/editor_layout.rs	31	75	9	0	0	0
 rust/lookin/src/workspace/editor_snapshot.rs	19	49	5	0	0	0
@@ -589,7 +588,7 @@ rust/lookin/tests/unit/widgets/outline_pane.rs	39	28	7	0	0	0
 rust/lookin/tests/unit/widgets/panels.rs	13	17	1	0	0	0
 rust/lookin/tests/unit/widgets/path_suggest.rs	13	19	1	0	0	0
 rust/lookin/tests/unit/widgets/sparkline.rs	11	8	0	0	0	0
-rust/lookin/tests/unit/widgets/split_menu.rs	29	31	5	0	0	0
+rust/lookin/tests/unit/widgets/split_menu.rs	16	14	0	0	0	0
 rust/lookin/tests/unit/widgets/tab_drop.rs	21	32	3	0	0	0
 rust/lookin/tests/unit/workspace/editor_layout.rs	40	38	1	0	0	0
 rust/lookin/tests/unit/workspace/layout_history.rs	17	10	2	0	0	0

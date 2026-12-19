@@ -5,10 +5,7 @@
 //! the hooks of the split handle menu (split_menu) and the explorer's
 //! natural and default widths.
 
-use crate::widgets::split_menu::{
-    split_menu_attach, split_menu_free, split_menu_hide, split_menu_new, split_menu_reset, split_menu_set_overlay,
-    SplitMenu, SplitMenuHooks,
-};
+use crate::widgets::split_menu::{SplitMenu, SplitMenuHooks};
 use crate::cmacros::clamp;
 use crate::core::app_events::{app_emit, app_layout_held, APP_EVENT_LAYOUT_CHANGED};
 use crate::core::app_types::{AppData, EditorTab, VirtualLayout};
@@ -54,18 +51,18 @@ struct Panels {
     /// The tick callback refreshing the size badge at the next frame, or 0
     dims_tick: c_uint,
     /// The bar shown on a resting pointer over a split handle
-    menu: *mut SplitMenu,
+    menu: SplitMenu,
 }
 
 unsafe fn panels_get(app: *mut AppData) -> *mut Panels {
     if (*app).panels.is_null() {
+        // SAFETY (each hook): app outlives its window, its paneds and menu
         let hooks = SplitMenuHooks {
-            sides: Some(split_menu_sides),
-            apply: Some(split_menu_apply),
-            shares: Some(split_menu_shares),
-            default_pos: Some(split_menu_default),
-            fit: Some(split_menu_fit),
-            data: app.cast(),
+            sides: Some(Box::new(move |p| unsafe { split_menu_sides(raw_paned(p), app) })),
+            apply: Some(Box::new(move |p, pos| unsafe { split_menu_apply(p, pos, app) })),
+            shares: Some(Box::new(move |p| unsafe { split_menu_shares(raw_paned(p), app) })),
+            default_pos: Some(Box::new(move |p| unsafe { split_menu_default(raw_paned(p), app) })),
+            fit: Some(Box::new(move |p| unsafe { split_menu_fit(raw_paned(p), app) })),
         };
         let p = Box::new(Panels {
             focused: null_mut(),
@@ -76,10 +73,9 @@ unsafe fn panels_get(app: *mut AppData) -> *mut Panels {
             active: false,
             following_main: false,
             dims_tick: 0,
-            menu: null_mut(),
+            menu: SplitMenu::new(hooks),
         });
         (*app).panels = Box::into_raw(p).cast();
-        (*panels_of(app)).menu = split_menu_new(&hooks);
     }
     panels_of(app)
 }
@@ -91,6 +87,11 @@ unsafe fn panels_of(app: *const AppData) -> *mut Panels {
 
 unsafe fn widget(w: *mut GtkWidget) -> Borrowed<gtk4::Widget> {
     borrow_c(w)
+}
+
+/// A paned as the pointer AppData holds
+fn raw_paned(p: &gtk4::Paned) -> *mut GtkWidget {
+    p.upcast_ref::<gtk4::Widget>().as_ptr()
 }
 
 /// The workspace shown, or None outside the range
@@ -341,9 +342,9 @@ unsafe fn on_paned_pressed(gesture: &gtk4::GestureClick, n_press: c_int, x: f64,
         }
     }
     let ptr: *mut GtkWidget = w.to_glib_none().0;
-    split_menu_hide((*d).menu);
+    (*d).menu.hide();
     if n_press == 2 && on_own_sep {
-        split_menu_reset((*d).menu, ptr); // double click: the explorer's default width, or a half
+        (*d).menu.reset(&w); // double click: the explorer's default width, or a half
         return;
     }
     (*d).active = true;
@@ -436,8 +437,7 @@ unsafe fn record_paned_fraction(app: *mut AppData, w: *mut GtkWidget, exact: boo
 /// panel): the preview / editor split collapses the editor only, the
 /// explorer split the right side only, the terminal split the top (or
 /// left) side only
-unsafe extern "C" fn split_menu_sides(paned: *mut GtkWidget, data: *mut c_void) -> c_int {
-    let app: *mut AppData = data.cast();
+unsafe fn split_menu_sides(paned: *mut GtkWidget, app: *mut AppData) -> c_int {
     if panels_is_resizing(app) != 0 {
         return -1;
     }
@@ -455,8 +455,7 @@ unsafe extern "C" fn split_menu_sides(paned: *mut GtkWidget, data: *mut c_void) 
 }
 
 /// The explorer is a side panel: an absolute default width, fitted, or a half
-unsafe extern "C" fn split_menu_shares(paned: *mut GtkWidget, data: *mut c_void) -> c_int {
-    let app: *mut AppData = data.cast();
+unsafe fn split_menu_shares(paned: *mut GtkWidget, app: *mut AppData) -> c_int {
     if paned == (*app).main_paned {
         SHARES_SIDE
     } else {
@@ -466,8 +465,7 @@ unsafe extern "C" fn split_menu_shares(paned: *mut GtkWidget, data: *mut c_void)
 
 /// The explorer fits its widest visible row, at most as wide as the Auto
 /// layout lets it be
-unsafe extern "C" fn split_menu_fit(paned: *mut GtkWidget, data: *mut c_void) -> c_int {
-    let app: *mut AppData = data.cast();
+unsafe fn split_menu_fit(paned: *mut GtkWidget, app: *mut AppData) -> c_int {
     if paned != (*app).main_paned {
         return -1;
     }
@@ -475,20 +473,16 @@ unsafe extern "C" fn split_menu_fit(paned: *mut GtkWidget, data: *mut c_void) ->
 }
 
 /// The explorer's default width (SPLIT_SIDE_DEFAULT_WIDTH)
-unsafe extern "C" fn split_menu_default(paned: *mut GtkWidget, data: *mut c_void) -> c_int {
-    let app: *mut AppData = data.cast();
+unsafe fn split_menu_default(paned: *mut GtkWidget, app: *mut AppData) -> c_int {
     if paned != (*app).main_paned {
         return -1;
     }
     panels_explorer_default_width(app)
 }
 
-unsafe extern "C" fn split_menu_apply(paned: *mut GtkWidget, pos: c_int, data: *mut c_void) {
-    let app: *mut AppData = data.cast();
-    adopt();
-    let p: Borrowed<gtk4::Paned> = from_glib_borrow(paned.cast());
+unsafe fn split_menu_apply(p: &gtk4::Paned, pos: c_int, app: *mut AppData) {
     p.set_position(pos);
-    record_paned_fraction(app, paned, true);
+    record_paned_fraction(app, raw_paned(p), true);
     app_emit(app, APP_EVENT_LAYOUT_CHANGED);
 }
 
@@ -617,7 +611,7 @@ pub fn use_thin_handle(paned: &gtk4::Paned) {
 pub unsafe extern "C" fn wire_paned_controllers(paned: *mut GtkWidget, app: *mut AppData) {
     adopt();
     paned_use_thin_handle(paned);
-    split_menu_attach((*panels_get(app)).menu, paned);
+    (*panels_get(app)).menu.attach(&widget(paned));
     let w = widget(paned);
     let click = gtk4::GestureClick::new();
     click.set_propagation_phase(gtk4::PropagationPhase::Capture);
@@ -655,7 +649,7 @@ pub unsafe extern "C" fn panels_size_popup_attach(app: *mut AppData, overlay: *m
     let d = panels_get(app);
     (*d).popup = popup.upcast_ref::<gtk4::Widget>().as_ptr();
     (*d).label = label.upcast_ref::<gtk4::Widget>().as_ptr();
-    split_menu_set_overlay((*d).menu, overlay);
+    (*d).menu.set_overlay(&o);
 }
 
 /// TRUE while the user is dragging a split handle
@@ -679,7 +673,6 @@ pub unsafe extern "C" fn panels_free(app: *mut AppData) {
     if app.is_null() || (*app).panels.is_null() {
         return;
     }
-    split_menu_free((*panels_of(app)).menu);
     drop(Box::from_raw(panels_of(app)));
     (*app).panels = null_mut();
 }

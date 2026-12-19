@@ -13,8 +13,11 @@ use gtk4::ffi::GtkWidget;
 use gtk4::gio::ffi as gio;
 use lookin::widgets::split_menu::*;
 use lookin::widgets::split_ratio::{SHARES_EVEN, SHARES_SIDE, SIDE_END, SIDE_START};
-use std::ffi::{c_char, c_int, c_void};
+use gtk4::prelude::*;
+use std::cell::{Cell, RefCell};
+use std::ffi::{c_char, c_int};
 use std::ptr::null_mut;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -24,45 +27,18 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
+/// What the hooks answer, changed by the cases
 struct Hooks {
-    sides: c_int,
-    shares: c_int,
-    def: c_int,
-    fit: c_int,
-    calls: String,
-}
-
-unsafe extern "C" fn hook_sides(_paned: *mut GtkWidget, data: *mut c_void) -> c_int {
-    // SAFETY: the Hooks given with them
-    unsafe { (*(data as *const Hooks)).sides }
-}
-
-unsafe extern "C" fn hook_apply(paned: *mut GtkWidget, pos: c_int, data: *mut c_void) {
-    // SAFETY: the Hooks given with them, a paned
-    unsafe {
-        (*(data as *mut Hooks)).calls.push_str(&format!("apply {pos};"));
-        g::gtk_paned_set_position(paned.cast(), pos);
-    }
-}
-
-unsafe extern "C" fn hook_shares(_paned: *mut GtkWidget, data: *mut c_void) -> c_int {
-    // SAFETY: the Hooks given with them
-    unsafe { (*(data as *const Hooks)).shares }
-}
-
-unsafe extern "C" fn hook_default(_paned: *mut GtkWidget, data: *mut c_void) -> c_int {
-    // SAFETY: the Hooks given with them
-    unsafe { (*(data as *const Hooks)).def }
-}
-
-unsafe extern "C" fn hook_fit(_paned: *mut GtkWidget, data: *mut c_void) -> c_int {
-    // SAFETY: the Hooks given with them
-    unsafe { (*(data as *const Hooks)).fit }
+    sides: Cell<c_int>,
+    shares: Cell<c_int>,
+    def: Cell<c_int>,
+    fit: Cell<c_int>,
+    calls: RefCell<String>,
 }
 
 struct World {
-    h: Hooks,
-    menu: *mut SplitMenu,
+    h: Rc<Hooks>,
+    menu: SplitMenu,
     win: *mut GtkWidget,
     overlay: *mut GtkWidget,
     paned: *mut GtkWidget,
@@ -78,47 +54,47 @@ fn spin(ms: u64) {
 }
 
 fn world(sides: c_int, def: c_int, fit: c_int) -> Box<World> {
-    let mut w = Box::new(World {
-        h: Hooks { sides, shares: SHARES_EVEN, def, fit, calls: String::new() },
-        menu: null_mut(),
-        win: null_mut(),
-        overlay: null_mut(),
-        paned: null_mut(),
+    let h = Rc::new(Hooks {
+        sides: Cell::new(sides),
+        shares: Cell::new(SHARES_EVEN),
+        def: Cell::new(def),
+        fit: Cell::new(fit),
+        calls: RefCell::new(String::new()),
     });
-    let data: *mut Hooks = &mut w.h;
+    let (h1, h2, h3, h4, h5) = (h.clone(), h.clone(), h.clone(), h.clone(), h.clone());
     let hooks = SplitMenuHooks {
-        sides: Some(hook_sides),
-        apply: Some(hook_apply),
-        shares: Some(hook_shares),
-        default_pos: Some(hook_default),
-        fit: Some(hook_fit),
-        data: data.cast(),
+        sides: Some(Box::new(move |_| h1.sides.get())),
+        apply: Some(Box::new(move |paned, pos| {
+            h2.calls.borrow_mut().push_str(&format!("apply {pos};"));
+            paned.set_position(pos);
+        })),
+        shares: Some(Box::new(move |_| h3.shares.get())),
+        default_pos: Some(Box::new(move |_| h4.def.get())),
+        fit: Some(Box::new(move |_| h5.fit.get())),
     };
-    // SAFETY: the hooks copied by split_menu_new(); their data boxed, living
-    // until world_free()
-    unsafe {
-        w.menu = split_menu_new(&hooks);
-        w.overlay = g::gtk_overlay_new();
-        w.paned = g::gtk_paned_new(g::GTK_ORIENTATION_HORIZONTAL);
-        g::gtk_paned_set_start_child(w.paned.cast(), g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
-        g::gtk_paned_set_end_child(w.paned.cast(), g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
-        g::gtk_widget_set_size_request(w.paned, 600, 300);
-        g::gtk_overlay_set_child(w.overlay.cast(), w.paned);
-        split_menu_set_overlay(w.menu, w.overlay.cast());
-        split_menu_attach(w.menu, w.paned);
-        w.win = display::window(w.overlay);
-        g::gtk_paned_set_position(w.paned.cast(), 200); // not a half: an expand to it is the share kept
-    }
+    let menu = SplitMenu::new(hooks);
+    let overlay = gtk4::Overlay::new();
+    let paned = gtk4::Paned::new(gtk4::Orientation::Horizontal);
+    paned.set_start_child(Some(&gtk4::Box::new(gtk4::Orientation::Vertical, 0)));
+    paned.set_end_child(Some(&gtk4::Box::new(gtk4::Orientation::Vertical, 0)));
+    paned.set_size_request(600, 300);
+    overlay.set_child(Some(&paned));
+    menu.set_overlay(&overlay);
+    menu.attach(paned.upcast_ref());
+    let overlay_ptr: *mut GtkWidget = overlay.upcast_ref::<gtk4::Widget>().as_ptr();
+    // SAFETY: a live widget, put in a new window
+    let win = unsafe { display::window(overlay_ptr) };
+    paned.set_position(200); // not a half: an expand to it is the share kept
+    let w = Box::new(World { h, menu, win, overlay: overlay_ptr, paned: paned.upcast_ref::<gtk4::Widget>().as_ptr() });
     spin(50);
     w
 }
 
 fn world_free(w: Box<World>) {
-    // SAFETY: the world's window and menu
+    // SAFETY: the world's window
     unsafe { g::gtk_window_destroy(w.win.cast()) };
     spin(20);
-    // SAFETY: the world's menu, not used after
-    unsafe { split_menu_free(w.menu) };
+    drop(w);
 }
 
 fn handle_of(paned: *mut GtkWidget) -> *mut GtkWidget {
@@ -220,7 +196,7 @@ fn bar() {
     if no_display() {
         return;
     }
-    let mut w = world(SIDE_START | SIDE_END, 120, -1);
+    let w = world(SIDE_START | SIDE_END, 120, -1);
     let bar = bar_of(&w);
     assert!(!bar.is_null());
     assert!(!visible(bar));
@@ -242,21 +218,19 @@ fn bar() {
     // The double click gives the default width, not a half
     assert_eq!(tooltip(button(&w, 4)), Some("Split in Half"));
     assert_eq!(tooltip(button(&w, 1)), Some("Default Width (Double-Click the Border)"));
-    // SAFETY: the world's menu
-    unsafe { split_menu_hide(w.menu) };
+    w.menu.hide();
     assert!(!visible(bar));
 
     // Side shares: a fifth, then a half
-    w.h.shares = SHARES_SIDE;
+    w.h.shares.set(SHARES_SIDE);
     pointer(&w, c"enter");
     assert_eq!(tooltip(button(&w, 3)), Some("Left Side a Fifth, Right Side Four Fifths"));
     assert_eq!(tooltip(button(&w, 4)), Some("Split in Half"));
     assert!(!visible(button(&w, 5)));
-    // SAFETY: the world's menu
-    unsafe { split_menu_hide(w.menu) };
+    w.menu.hide();
 
     // No bar where the hook says so
-    w.h.sides = -1;
+    w.h.sides.set(-1);
     pointer(&w, c"enter");
     assert!(!visible(bar));
     world_free(w);
@@ -323,23 +297,27 @@ fn collapse() {
     world_free(w);
 }
 
-fn reset_paned(menu: *mut SplitMenu, paned: *mut GtkWidget) {
-    // SAFETY: NULL or the world's menu, NULL or a live widget
-    unsafe { split_menu_reset(menu, paned) };
+fn reset_paned(menu: &SplitMenu, paned: *mut GtkWidget) {
+    if paned.is_null() {
+        return;
+    }
+    // SAFETY: a live widget, borrowed for the call
+    let paned: glib::translate::Borrowed<gtk4::Widget> = unsafe { glib::translate::from_glib_borrow(paned) };
+    menu.reset(&paned);
 }
 
 fn reset() {
     if no_display() {
         return;
     }
-    let mut w = world(0, 120, 200);
-    reset_paned(w.menu, w.paned);
+    let w = world(0, 120, 200);
+    reset_paned(&w.menu, w.paned);
     assert_eq!(position(&w), 120); // the default width first
-    w.h.def = -1;
-    reset_paned(w.menu, w.paned);
+    w.h.def.set(-1);
+    reset_paned(&w.menu, w.paned);
     assert_eq!(position(&w), 200); // then the fit
-    w.h.fit = -1;
-    reset_paned(w.menu, w.paned);
+    w.h.fit.set(-1);
+    reset_paned(&w.menu, w.paned);
     assert!((position(&w) - max_position(&w) / 2).abs() <= 1); // then a half
     // An end side that may not shrink: a half of the room with it
     // SAFETY: the world's paned
@@ -349,16 +327,15 @@ fn reset() {
         g::gtk_paned_set_shrink_end_child(w.paned.cast(), 0);
     }
     spin(50);
-    reset_paned(w.menu, w.paned);
+    reset_paned(&w.menu, w.paned);
     assert!((position(&w) - (max_position(&w) + 100) / 2).abs() <= 1);
     // Not on a paned, nor where the hook says no
-    w.h.calls.clear();
-    reset_paned(w.menu, w.overlay);
-    reset_paned(w.menu, null_mut());
-    reset_paned(null_mut(), w.paned);
-    w.h.sides = -1;
-    reset_paned(w.menu, w.paned);
-    assert_eq!(w.h.calls, "");
+    w.h.calls.borrow_mut().clear();
+    reset_paned(&w.menu, w.overlay);
+    reset_paned(&w.menu, null_mut());
+    w.h.sides.set(-1);
+    reset_paned(&w.menu, w.paned);
+    assert_eq!(*w.h.calls.borrow(), "");
     world_free(w);
 }
 
