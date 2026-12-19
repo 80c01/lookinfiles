@@ -430,7 +430,8 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     // text, as in editors
     let text_row = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 0);
     expand(text_row);
-    gtk::gtk_box_append(text_row.cast(), dir_preview_wrap(app, color_column_wrap(right_scroll, text_view)));
+    let wrapped = dir_preview_wrap(app, &gtk4::glib::translate::from_glib_none(color_column_wrap(right_scroll, text_view)));
+    gtk::gtk_box_append(text_row.cast(), gtk4::glib::translate::ToGlibPtr::<*mut gtk::GtkWidget>::to_glib_none(gtk4::prelude::Cast::upcast_ref::<gtk4::Widget>(&wrapped)).0);
     gtk::gtk_box_append(text_row.cast(), minimap_viewer_new(app));
     gtk::gtk_box_append(text_page.cast(), preview_tagbar_wrap(app, preview_full_wrap(app, text_row), text_view));
     color_column_hide_on_change(text_view);

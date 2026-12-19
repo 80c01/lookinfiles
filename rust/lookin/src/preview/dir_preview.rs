@@ -4,116 +4,109 @@
 //! delay, so moving quickly through the explorer never waits on a
 //! directory. Two buttons over its top right corner open the Deep Search
 //! and Disk Usage tabs on the folder.
-//!
-//! Written on the C API of GTK, as the C was.
 
 use crate::core::app_types::AppData;
+use crate::core::app_types::PREVIEW_BYTES;
+use crate::core::app_types::{SORT_DATE, SORT_EXT, SORT_SIZE};
 use crate::core::file_types::file_kind_from_name;
+use crate::core::file_types::{FILE_KIND_MARKDOWN, FILE_KIND_ORG, FILE_KIND_TEXT};
 use crate::core::profile;
 use crate::core::remote_path::{remote_path_display, remote_path_display_name, remote_path_display_parent};
 use crate::core::vfs::{vfs_is_remote, vfs_list, VfsEntry};
 use crate::diskuse::disk_usage_tab::disk_usage_tab_show;
-use crate::gettext::{ctr_static, ntr, tr, tr_static};
+use crate::gettext::{ctr, ntr, tr};
 use crate::git::git_remote::git_remote_branch;
 use crate::git::git_state::{git_state_badge, git_state_badges, git_state_branch, git_state_root};
 use crate::git::git_utils::git_read_branch;
-use crate::glib::{printf_u, Gboolean, FALSE, TRUE};
+use crate::glib::{cstr, cstring, printf_s, printf_u, FALSE};
 use crate::mail::mail_dir::mail_dir_preview;
 use crate::markup::markdown::ensure_markdown_tags;
 use crate::markup::markdown_parse::markdown_parse;
 use crate::markup::md_out::MdOut;
 use crate::markup::md_show::md_out_show;
 use crate::org::org_render::org_render_parse;
+use crate::org::org_render::ORG_GLOBAL_SHOW_ALL;
 use crate::org::orgmode::orgmode_show;
+use crate::preview::dir_summary::DIR_SUMMARY_SCAN_LIMIT;
 use crate::preview::dir_summary::{dir_summary_count_git, dir_summary_equal, dir_summary_format_age, dir_summary_git_letter,
                                   dir_summary_pad, dir_summary_strlen, DirSummary};
+use crate::preview::dir_summary::{DIR_SUMMARY_SORT_DATE, DIR_SUMMARY_SORT_EXT, DIR_SUMMARY_SORT_NAME,
+                                  DIR_SUMMARY_SORT_SIZE};
 use crate::preview::preview_cache::{FileStamp, PreviewCache};
-use crate::preview::preview_doc::{preview_doc_free, PreviewDoc};
+use crate::preview::preview_doc::OwnedDoc;
 use crate::preview::preview_doc_view::preview_doc_show;
 use crate::preview::preview_source::{preview_source_stamp, PreviewSource};
 use crate::search::deep_search_tab::deep_search_tab_show;
 use crate::search::search::search_forget_viewer_match;
+use crate::theme::fonts::FONT_SCALE_TITLE;
 use crate::theme::icons::{icon_button_set_content, text_insert_file_icon, text_insert_glyph};
 use crate::theme::text_style::{apply_viewer_language, set_view_monospace, set_view_text_padding};
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use crate::theme::theme::theme_add_css;
-use gtk4::ffi as gtk;
-use gtk4::gio::ffi as gio;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, c_long, c_uint, c_void, CStr};
-use std::ptr::{null, null_mut};
+use gtk4::gio;
+use gtk4::glib;
+use gtk4::glib::translate::{from_glib_full, from_glib_none, IntoGlibPtr, ToGlibPtr, ToGlibPtrMut};
+use gtk4::prelude::*;
+use std::cell::RefCell;
+use std::ffi::{c_char, c_int, c_long, c_uint, CStr};
+use std::ptr::null_mut;
+use std::rc::Rc;
 
 /// Wait before reading: holding j/k through folders starts no work until the
 /// selection stops on one.
-const DIR_PREVIEW_DELAY_MS: c_uint = 50;
+const DIR_PREVIEW_DELAY_MS: u64 = 50;
 /// Table rows shown at most
 const DIR_PREVIEW_ROWS: c_uint = 200;
 /// Name column width in characters (longer names are cut with "…")
 const DIR_PREVIEW_NAME_MIN: c_long = 8;
 const DIR_PREVIEW_NAME_MAX: c_long = 40;
-use crate::core::app_types::PREVIEW_BYTES;
-use crate::preview::dir_summary::DIR_SUMMARY_SCAN_LIMIT;
-use crate::core::app_types::{SORT_DATE, SORT_EXT, SORT_SIZE};
-use crate::preview::dir_summary::{DIR_SUMMARY_SORT_DATE, DIR_SUMMARY_SORT_EXT, DIR_SUMMARY_SORT_NAME,
-                                  DIR_SUMMARY_SORT_SIZE};
-use crate::core::file_types::{FILE_KIND_MARKDOWN, FILE_KIND_ORG, FILE_KIND_TEXT};
-use crate::org::org_render::ORG_GLOBAL_SHOW_ALL;
-use crate::theme::fonts::FONT_SCALE_TITLE;
 
-extern "C" {
-    fn g_format_size(size: u64) -> *mut c_char;
-    fn g_filename_display_name(filename: *const c_char) -> *mut c_char;
-    fn g_utf8_make_valid(s: *const c_char, len: isize) -> *mut c_char;
+/// An Org README's line maps (a GPtrArray of OrgLineInfo), freed with it
+struct OrgLines(*mut glib::ffi::GPtrArray);
+
+impl Drop for OrgLines {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            // SAFETY: the array of org_render_parse(), owned
+            unsafe { glib::ffi::g_ptr_array_unref(self.0) }
+        }
+    }
 }
 
 struct DirPreviewJob {
-    app: *mut AppData,
-    cancellable: *mut gio::GCancellable,
-    name: *mut c_char,
-    full: *mut c_char,
+    name: Vec<u8>,
+    full: Vec<u8>,
     show_hidden: bool,
     sort: c_int,
     /// filled by the worker thread
     summary: Option<DirSummary>,
     unreadable: bool,
-    /// git branch, NULL outside a repository
-    branch: *mut c_char,
-    /// README shown under the table, NULL if none
-    readme_path: *mut c_char,
+    /// git branch, none outside a repository
+    branch: Option<Vec<u8>>,
+    /// README shown under the table, none if none
+    readme_path: Option<Vec<u8>>,
     /// its first PREVIEW_BYTES, valid UTF-8
-    readme_text: *mut c_char,
+    readme_text: Option<Vec<u8>>,
     readme_size: i64,
     /// a Markdown or Org README, parsed by the worker (its pictures read there)
     readme_md: Option<Box<MdOut>>,
     /// an Org README's line maps
-    readme_lines: *mut glib::GPtrArray,
+    readme_lines: OrgLines,
     /// Maildir / MH folder: its message table instead
-    mail: *mut PreviewDoc,
+    mail: Option<OwnedDoc>,
     /// the cached overview was shown at the selection
     cached_shown: bool,
     /// profile_start() at the selection
     start_us: i64,
 }
 
-unsafe extern "C" fn job_free(data: *mut c_void) {
-    if data.is_null() {
-        return;
-    }
-    let job = Box::from_raw(data.cast::<DirPreviewJob>());
-    if !job.cancellable.is_null() {
-        gobject::g_object_unref(job.cancellable.cast());
-    }
-    glib::g_free(job.name.cast());
-    glib::g_free(job.full.cast());
-    glib::g_free(job.branch.cast());
-    glib::g_free(job.readme_path.cast());
-    glib::g_free(job.readme_text.cast());
-    if !job.readme_lines.is_null() {
-        glib::g_ptr_array_unref(job.readme_lines);
-    }
-    preview_doc_free(job.mail);
-}
+/// A job handed to the worker thread and back
+struct SendJob(Box<DirPreviewJob>);
+
+// SAFETY: the job's GLib data (a PreviewDoc, a GPtrArray of OrgLineInfo) is
+// its own, made by the worker and used by the interface thread once it is
+// back: one thread at a time, nothing shared (as the GTask passed it)
+unsafe impl Send for SendJob {}
 
 fn summary_sort(sort_mode: c_int) -> c_int {
     match sort_mode {
@@ -124,142 +117,154 @@ fn summary_sort(sort_mode: c_int) -> c_int {
     }
 }
 
+/// dir joined with name (g_build_filename() of two parts)
+fn build_filename(dir: &[u8], name: &[u8]) -> Vec<u8> {
+    let mut path = dir.to_vec();
+    if !path.ends_with(b"/") {
+        path.push(b'/');
+    }
+    path.extend_from_slice(name.strip_prefix(b"/").unwrap_or(name));
+    path
+}
+
 /// First PREVIEW_BYTES of the README (never the whole file), as valid UTF-8
-unsafe fn read_readme(job: &mut DirPreviewJob) {
-    let readme = job.summary.as_ref().and_then(|s| s.readme.as_ref()).map_or(null(), |r| r.as_ptr());
-    job.readme_path = glib::g_build_filename(job.full, readme, null::<c_char>());
-    let path = CStr::from_ptr(job.readme_path).to_bytes();
-    let Some(mut f) = PreviewSource::open(path, true, None) else { // over SFTP when remote
-        glib::g_free(job.readme_path.cast());
-        job.readme_path = null_mut();
-        return;
-    };
+fn read_readme(job: &mut DirPreviewJob) {
+    let readme = job.summary.as_ref().and_then(|s| s.readme.clone()).unwrap_or_default();
+    let path = build_filename(&job.full, readme.to_bytes());
+    let Some(mut f) = PreviewSource::open(&path, true, None) else { return }; // over SFTP when remote
     let mut buf = vec![0u8; PREVIEW_BYTES];
     let len = f.read(&mut buf);
     drop(f);
-    job.readme_size = preview_source_stamp(path).map_or(len as i64, |st| st.size);
-    job.readme_text = g_utf8_make_valid(buf.as_ptr().cast(), len as isize);
+    job.readme_size = preview_source_stamp(&path).map_or(len as i64, |st| st.size);
+    // (up to a NUL, as the C string it was)
+    let text = crate::glib::until_nul(&crate::glib::make_valid(&buf[..len])).to_vec();
     // Parsed here: the pictures of a remote machine's README are copied off
     // the interface thread
-    let truncated = (job.readme_size > PREVIEW_BYTES as i64) as Gboolean;
-    match file_kind_from_name(crate::glib::cstr(readme).unwrap_or_default()) {
+    let truncated = job.readme_size > PREVIEW_BYTES as i64;
+    match file_kind_from_name(readme.to_bytes()) {
         FILE_KIND_MARKDOWN => {
-            job.readme_md = Some(markdown_parse(crate::glib::cstr(job.readme_text).unwrap_or_default(), crate::glib::cstr(job.readme_path),
-                                               truncated != 0, crate::glib::cstr(readme), job.readme_size, true));
+            job.readme_md = Some(markdown_parse(&text, Some(&path), truncated, Some(readme.to_bytes()), job.readme_size, true));
         }
         FILE_KIND_ORG => {
-            job.readme_md = Some(org_render_parse(job.readme_text, job.readme_path, truncated, readme, job.readme_size,
-                                             null_mut(), ORG_GLOBAL_SHOW_ALL, &mut job.readme_lines));
+            let (ctext, cpath) = (cstring(&text), cstring(&path));
+            let mut lines = null_mut();
+            // SAFETY: C strings; the line maps returned are ours
+            let md = unsafe {
+                org_render_parse(ctext.as_ptr(), cpath.as_ptr(), truncated as c_int, readme.as_ptr(), job.readme_size,
+                                 null_mut(), ORG_GLOBAL_SHOW_ALL, &mut lines)
+            };
+            job.readme_md = Some(md);
+            job.readme_lines = OrgLines(lines);
         }
         _ => {}
     }
+    job.readme_path = Some(path);
+    job.readme_text = Some(text);
 }
 
 /// After the listing: the README, the git branch
-unsafe fn finish_listing(job: &mut DirPreviewJob, cancellable: *mut gio::GCancellable) {
+fn finish_listing(job: &mut DirPreviewJob, cancellable: &gio::Cancellable) {
     let Some(summary) = job.summary.as_mut() else { return };
     summary.sort(job.sort);
-    if summary.readme.is_some() && gio::g_cancellable_is_cancelled(cancellable) == FALSE {
+    if summary.readme.is_some() && !cancellable.is_cancelled() {
         read_readme(job);
     }
-    if gio::g_cancellable_is_cancelled(cancellable) == FALSE && !vfs_is_remote(crate::glib::cstr(job.full).unwrap_or_default()) {
+    if !cancellable.is_cancelled() && !vfs_is_remote(&job.full) {
         // remote: set with the job
         // reads .git/HEAD, no subprocess
-        job.branch = git_read_branch(crate::glib::cstr(job.full).unwrap_or_default()).map_or(null_mut(), |b| crate::glib::strdup(&b));
+        job.branch = git_read_branch(&job.full);
     }
+}
+
+/// The summary being filled (the worker thread made it)
+fn summary_of(job: &mut DirPreviewJob) -> &mut DirSummary {
+    job.summary.get_or_insert_with(DirSummary::default)
 }
 
 /// A remote machine's folder listed over SFTP (vfs.rs). FALSE when it is not
 /// remote.
-unsafe fn remote_listing(job: &mut DirPreviewJob, cancellable: *mut gio::GCancellable) -> bool {
-    if !vfs_is_remote(crate::glib::cstr(job.full).unwrap_or_default()) {
+fn remote_listing(job: &mut DirPreviewJob, cancellable: &gio::Cancellable) -> bool {
+    if !vfs_is_remote(&job.full) {
         return false;
     }
-    let mut error: *mut c_void = null_mut();
-    let list = vfs_list(job.full, cancellable.cast(), &mut error).cast::<glib::GPtrArray>();
-    if list.is_null() {
-        glib::g_error_free(error.cast());
+    let full = cstring(&job.full);
+    let mut entries: Vec<(Vec<u8>, bool, u64, i64)> = Vec::new();
+    // SAFETY: a C string, a cancellable, an error location; the list is
+    // a GPtrArray of VfsEntry, read then freed
+    let listed = unsafe {
+        let mut error = null_mut();
+        let cancel: *mut gio::ffi::GCancellable = cancellable.to_glib_none().0;
+        let list = vfs_list(full.as_ptr(), cancel.cast(), &mut error).cast::<glib::ffi::GPtrArray>();
+        if list.is_null() {
+            drop(from_glib_full::<_, Option<glib::Error>>(error.cast::<glib::ffi::GError>()));
+            false
+        } else {
+            for &e in crate::glib::ptr_array_items::<VfsEntry>(list.cast()) {
+                let e = &*e;
+                entries.push((cstr(e.name).unwrap_or_default().to_vec(), e.is_dir != FALSE, e.size as u64, e.mtime));
+            }
+            glib::ffi::g_ptr_array_unref(list);
+            true
+        }
+    };
+    if !listed {
         job.unreadable = true; // never the empty local folder it is seen at
         return true;
     }
     let mut repository = false; // holds .git: a repository's top
-    for i in 0..(*list).len as usize {
-        let e = &*(*(*list).pdata.add(i)).cast::<VfsEntry>();
-        if CStr::from_ptr(e.name).to_bytes() == b".git" {
+    for (name, is_dir, size, mtime) in entries {
+        if name == b".git" {
             repository = true;
         }
-        if !job.show_hidden && *e.name == b'.' as c_char {
+        if !job.show_hidden && name.first() == Some(&b'.') {
             continue;
         }
-        let size = if e.is_dir != FALSE { 0 } else { e.size as u64 };
-        if !summary_of(job).add(CStr::from_ptr(e.name).to_bytes(), e.is_dir != FALSE, size, e.mtime) {
+        if !summary_of(job).add(&name, is_dir, if is_dir { 0 } else { size }, mtime) {
             break;
         }
     }
-    glib::g_ptr_array_unref(list);
     finish_listing(job, cancellable);
-    if repository && job.branch.is_null() && gio::g_cancellable_is_cancelled(cancellable) == FALSE {
+    if repository && job.branch.is_none() && !cancellable.is_cancelled() {
         // outside the explorer's repository: asked there
-        let cancel: Option<gtk4::gio::Cancellable> = gtk4::glib::translate::from_glib_none(cancellable);
-        job.branch = git_remote_branch(CStr::from_ptr(job.full).to_bytes(), cancel.as_ref())
-            .map_or(null_mut(), |b| crate::glib::strdup(&b));
+        job.branch = git_remote_branch(&job.full, Some(cancellable));
     }
     true
 }
 
 /// Worker thread: one enumeration of the directory (type, size and date come
 /// with the names, no extra stat per entry), never recursive.
-unsafe extern "C" fn job_thread(task: *mut gio::GTask, _source: *mut gobject::GObject, task_data: *mut c_void,
-                                cancellable: *mut gio::GCancellable) {
-    let job = &mut *task_data.cast::<DirPreviewJob>();
+fn job_thread(job: &mut DirPreviewJob, cancellable: &gio::Cancellable) {
     job.summary = Some(DirSummary::default());
     // Mail folders: the messages, not the cur / new / tmp listing
-    let c: Option<gtk4::gio::Cancellable> = gtk4::glib::translate::from_glib_none(cancellable);
-    job.mail = mail_dir_preview(crate::glib::cstr(job.full).unwrap_or_default(), crate::glib::cstr(job.name).unwrap_or_default(),
-                                DIR_PREVIEW_ROWS, c.as_ref()).map_or(std::ptr::null_mut(), |d| d.into_raw());
-    if !job.mail.is_null() || remote_listing(job, cancellable) {
-        if gio::g_task_return_error_if_cancelled(task) != FALSE {
-            return;
-        }
-        gio::g_task_return_boolean(task, TRUE);
+    job.mail = mail_dir_preview(&job.full, &job.name, DIR_PREVIEW_ROWS, Some(cancellable));
+    if job.mail.is_some() || remote_listing(job, cancellable) {
         return;
     }
-    let dir = gio::g_file_new_for_path(job.full);
-    let en = gio::g_file_enumerate_children(dir, c"standard::name,standard::type,standard::size,time::modified".as_ptr(),
-                                            gio::G_FILE_QUERY_INFO_NONE, cancellable, null_mut());
-    gobject::g_object_unref(dir.cast());
-    if en.is_null() {
-        job.unreadable = true;
-    } else {
-        loop {
-            let info = gio::g_file_enumerator_next_file(en, cancellable, null_mut());
-            if info.is_null() {
-                break;
-            }
-            let raw = gio::g_file_info_get_attribute_byte_string(info, c"standard::name".as_ptr());
-            if !raw.is_null() && (job.show_hidden || *raw != b'.' as c_char) {
-                let name = g_filename_display_name(raw);
-                let is_dir = gio::g_file_info_get_attribute_uint32(info, c"standard::type".as_ptr())
-                    == gio::G_FILE_TYPE_DIRECTORY as u32;
-                let size = gio::g_file_info_get_attribute_uint64(info, c"standard::size".as_ptr());
-                let mtime = gio::g_file_info_get_attribute_uint64(info, c"time::modified".as_ptr()) as i64;
-                let added = summary_of(job).add(CStr::from_ptr(name).to_bytes(), is_dir, size, mtime);
-                glib::g_free(name.cast());
-                if !added {
-                    gobject::g_object_unref(info.cast());
+    let dir = gio::File::for_path(crate::glib::path_from_bytes(&job.full));
+    let attrs = "standard::name,standard::type,standard::size,time::modified";
+    match dir.enumerate_children(attrs, gio::FileQueryInfoFlags::NONE, Some(cancellable)) {
+        Err(_) => job.unreadable = true,
+        Ok(en) => {
+            while let Ok(Some(info)) = en.next_file(Some(cancellable)) {
+                let raw = info.name();
+                let raw_bytes = raw.as_os_str().as_encoded_bytes();
+                if raw_bytes.is_empty() || (!job.show_hidden && raw_bytes[0] == b'.') {
+                    continue;
+                }
+                let name = glib::filename_display_name(&raw);
+                let is_dir = info.file_type() == gio::FileType::Directory;
+                let size = info.attribute_uint64("standard::size");
+                let mtime = info.attribute_uint64("time::modified") as i64;
+                if !summary_of(job).add(name.as_bytes(), is_dir, size, mtime) {
                     break;
                 }
             }
-            gobject::g_object_unref(info.cast());
+            finish_listing(job, cancellable);
         }
-        gobject::g_object_unref(en.cast());
-        finish_listing(job, cancellable);
     }
-    if gio::g_task_return_error_if_cancelled(task) != FALSE {
-        return;
-    }
-    gio::g_task_return_boolean(task, TRUE);
 }
+
+// --- Display ---
 
 /// A value of a tag property, set as the property's own type
 enum Val<'a> {
@@ -270,7 +275,7 @@ enum Val<'a> {
 
 /// text_tag_create() of these properties (role values such as "@fg_strong"
 /// resolved and followed by text_tags)
-unsafe fn tag_create(buffer: *mut gtk::GtkTextBuffer, name: &CStr, props: &[(&CStr, Val)]) {
+fn tag_create(buffer: &gtk4::TextBuffer, name: &CStr, props: &[(&CStr, Val)]) {
     let props: Vec<(&CStr, TagVal)> = props
         .iter()
         .map(|(n, v)| (*n, match v {
@@ -279,7 +284,7 @@ unsafe fn tag_create(buffer: *mut gtk::GtkTextBuffer, name: &CStr, props: &[(&CS
             Val::Str(s) => TagVal::S(s),
         }))
         .collect();
-    text_tag_create(&gtk4::glib::translate::from_glib_none(buffer), Some(name), false, &props);
+    text_tag_create(buffer, Some(name), false, &props);
 }
 
 /// Git status colours, as in the explorer tree: tag, palette role
@@ -292,9 +297,8 @@ const GIT_TAGS: [(&CStr, &CStr); 6] = [
     (c"dir_git_!", c"@git_conflict"),
 ];
 
-unsafe fn ensure_tags(buffer: *mut gtk::GtkTextBuffer) {
-    let tt = gtk::gtk_text_buffer_get_tag_table(buffer);
-    if !gtk::gtk_text_tag_table_lookup(tt, c"dir_title".as_ptr()).is_null() {
+fn ensure_tags(buffer: &gtk4::TextBuffer) {
+    if buffer.tag_table().lookup("dir_title").is_some() {
         return;
     }
     tag_create(buffer, c"dir_title", &[
@@ -306,10 +310,9 @@ unsafe fn ensure_tags(buffer: *mut gtk::GtkTextBuffer) {
     tag_create(buffer, c"dir_dim", &[(c"foreground", Val::Str(c"@fg_subtle"))]);
     tag_create(buffer, c"dir_table", &[
         (c"family", Val::Str(c"@font_code")),
-        (c"wrap-mode", Val::Int(gtk::GTK_WRAP_NONE)),
+        (c"wrap-mode", Val::Int(gtk4::ffi::GTK_WRAP_NONE)),
     ]);
-    gtk::gtk_text_buffer_create_tag(buffer, c"dir_folder".as_ptr(), c"weight".as_ptr(), 600 as c_int,
-                                    null::<c_char>());
+    buffer.create_tag(Some("dir_folder"), &[("weight", &600i32)]);
     tag_create(buffer, c"dir_section", &[
         (c"weight", Val::Int(600)),
         (c"foreground", Val::Str(c"@fg_strong")),
@@ -324,36 +327,42 @@ unsafe fn ensure_tags(buffer: *mut gtk::GtkTextBuffer) {
 }
 
 /// Tag colouring a git status letter, None if none
-fn git_tag(letter: u8) -> Option<&'static CStr> {
+fn git_tag(letter: u8) -> Option<&'static str> {
     match letter {
-        b'M' => Some(c"dir_git_M"),
-        b'U' => Some(c"dir_git_U"),
-        b'A' => Some(c"dir_git_A"),
-        b'D' => Some(c"dir_git_D"),
-        b'R' => Some(c"dir_git_R"),
-        b'!' => Some(c"dir_git_!"),
+        b'M' => Some("dir_git_M"),
+        b'U' => Some("dir_git_U"),
+        b'A' => Some("dir_git_A"),
+        b'D' => Some("dir_git_D"),
+        b'R' => Some("dir_git_R"),
+        b'!' => Some("dir_git_!"),
         _ => None,
     }
 }
 
-unsafe fn insert_tagged(buffer: *mut gtk::GtkTextBuffer, it: *mut gtk::GtkTextIter, text: *const c_char,
-                        tag1: *const c_char, tag2: *const c_char) {
-    gtk::gtk_text_buffer_insert_with_tags_by_name(buffer, it, text, -1, tag1, tag2, null::<c_char>());
+/// text inserted at it with up to two tags (by name)
+fn insert_tagged(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, text: &[u8], tag1: &str, tag2: Option<&str>) {
+    let text = String::from_utf8_lossy(crate::glib::until_nul(text));
+    match tag2 {
+        Some(tag2) => buffer.insert_with_tags_by_name(it, &text, &[tag1, tag2]),
+        None => buffer.insert_with_tags_by_name(it, &text, &[tag1]),
+    }
+}
+
+/// The file-type icon of name at it, in tag
+fn insert_file_icon(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, name: &CStr, is_dir: bool, tag: &CStr) {
+    let raw: *mut gtk4::ffi::GtkTextBuffer = buffer.to_glib_none().0;
+    // SAFETY: a buffer, an iter of it, C strings
+    unsafe { text_insert_file_icon(raw, it.to_glib_none_mut().0, name.as_ptr(), is_dir as c_int, tag.as_ptr()) }
 }
 
 /// "  <file-type icon> " in the table (folders get the folder glyph)
-unsafe fn insert_icon(buffer: *mut gtk::GtkTextBuffer, it: *mut gtk::GtkTextIter, name: *const c_char, is_dir: Gboolean) {
-    insert_tagged(buffer, it, c"  ".as_ptr(), c"dir_table".as_ptr(), null());
-    text_insert_file_icon(buffer, it, name, is_dir, c"dir_table".as_ptr());
-}
-
-/// Append bytes formatted by g_strdup_printf() of one unsigned argument
-unsafe fn append_u(out: &mut Vec<u8>, format: &CStr, n: u32) {
-    out.extend_from_slice(&printf_u(format, &[n]));
+fn insert_icon(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, name: &CStr, is_dir: bool) {
+    insert_tagged(buffer, it, b"  ", "dir_table", None);
+    insert_file_icon(buffer, it, name, is_dir, c"dir_table");
 }
 
 /// "3 files · 1 folder · 48.2 kB · last change 2 h ago"
-unsafe fn totals_line(s: &DirSummary, now: i64) -> Vec<u8> {
+fn totals_line(s: &DirSummary, now: i64) -> Vec<u8> {
     let mut out: Vec<u8> = Vec::new();
     if s.truncated {
         out.extend_from_slice(&printf_u(&tr("%1$u+ entries (only the first %2$u are read)"),
@@ -361,48 +370,52 @@ unsafe fn totals_line(s: &DirSummary, now: i64) -> Vec<u8> {
     } else {
         // Zero counts are left out, unless both are zero
         if s.n_files > 0 || s.n_dirs == 0 {
-            append_u(&mut out, &ntr("%u file", "%u files", s.n_files as u64), s.n_files);
+            out.extend_from_slice(&printf_u(&ntr("%u file", "%u files", s.n_files as u64), &[s.n_files]));
         }
         if s.n_dirs > 0 {
             if !out.is_empty() {
                 out.extend_from_slice(" · ".as_bytes());
             }
-            append_u(&mut out, &ntr("%u folder", "%u folders", s.n_dirs as u64), s.n_dirs);
+            out.extend_from_slice(&printf_u(&ntr("%u folder", "%u folders", s.n_dirs as u64), &[s.n_dirs]));
         }
     }
     if s.n_files > 0 {
-        let size = g_format_size(s.total_size);
         out.extend_from_slice(" · ".as_bytes());
-        let text = glib::g_strdup_printf(tr("%s in files").as_ptr(), size);
-        out.extend_from_slice(CStr::from_ptr(text).to_bytes());
-        glib::g_free(text.cast());
-        glib::g_free(size.cast());
+        out.extend_from_slice(&printf_s(&tr("%s in files"), &crate::glib::format_size(s.total_size)));
     }
     if s.newest_mtime > 0 {
-        let age = crate::glib::cstring(&dir_summary_format_age(s.newest_mtime, now));
         out.extend_from_slice(" · ".as_bytes());
         // TRANSLATORS: %s is an age: "2 h ago", "yesterday", "2026-01-31"
-        let text = glib::g_strdup_printf(tr("last change %s").as_ptr(), age.as_ptr());
-        out.extend_from_slice(CStr::from_ptr(text).to_bytes());
-        glib::g_free(text.cast());
+        out.extend_from_slice(&printf_s(&tr("last change %s"), &dir_summary_format_age(s.newest_mtime, now)));
     }
     out
 }
 
-/// "⎇ main · 2 untracked · 1 modified" (changes known from the explorer's git scan)
-unsafe fn git_line(app: *mut AppData, job: &DirPreviewJob) -> Vec<u8> {
+/// The badges of the explorer's git scan, path -> status
+///
+/// # Safety
+/// `app` the application's data.
+unsafe fn git_badges(app: *mut AppData) -> Vec<(Vec<u8>, Vec<u8>)> {
     let table = git_state_badges((*app).git_state.cast()).cast::<crate::glib::GHashTable>();
-    let pairs: Vec<(&[u8], &[u8])> = if table.is_null() {
-        Vec::new()
-    } else {
-        crate::glib::hash_table_pairs(table)
-            .into_iter()
-            .map(|(k, v)| (CStr::from_ptr(k.cast()).to_bytes(), CStr::from_ptr(v.cast()).to_bytes()))
-            .collect()
-    };
-    let c = dir_summary_count_git(&pairs, CStr::from_ptr(job.full).to_bytes());
+    if table.is_null() {
+        return Vec::new();
+    }
+    crate::glib::hash_table_pairs(table)
+        .into_iter()
+        .map(|(k, v)| (CStr::from_ptr(k.cast()).to_bytes().to_vec(), CStr::from_ptr(v.cast()).to_bytes().to_vec()))
+        .collect()
+}
+
+/// "⎇ main · 2 untracked · 1 modified" (changes known from the explorer's git scan)
+///
+/// # Safety
+/// `app` the application's data.
+unsafe fn git_line(app: *mut AppData, job: &DirPreviewJob, branch: &[u8]) -> Vec<u8> {
+    let badges = git_badges(app);
+    let pairs: Vec<(&[u8], &[u8])> = badges.iter().map(|(k, v)| (&k[..], &v[..])).collect();
+    let c = dir_summary_count_git(&pairs, &job.full);
     let mut out: Vec<u8> = "⎇ ".as_bytes().to_vec();
-    out.extend_from_slice(CStr::from_ptr(job.branch).to_bytes());
+    out.extend_from_slice(branch);
     // TRANSLATORS: counts of git changes: "2 untracked"
     let parts = [
         (c.conflicts, ntr("%u conflict", "%u conflicts", c.conflicts as u64)),
@@ -415,38 +428,16 @@ unsafe fn git_line(app: *mut AppData, job: &DirPreviewJob) -> Vec<u8> {
     for (n, format) in parts.iter() {
         if *n > 0 {
             out.extend_from_slice(" · ".as_bytes());
-            append_u(&mut out, format, *n);
+            out.extend_from_slice(&printf_u(format, &[*n]));
         }
     }
     out
 }
 
-/// A C string of bytes followed by more bytes (g_strconcat), freed by the caller
-unsafe fn concat(a: &[u8], b: &[u8]) -> *mut c_char {
-    let p = glib::g_malloc(a.len() + b.len() + 1) as *mut u8;
-    std::ptr::copy_nonoverlapping(a.as_ptr(), p, a.len());
-    std::ptr::copy_nonoverlapping(b.as_ptr(), p.add(a.len()), b.len());
-    *p.add(a.len() + b.len()) = 0;
-    p.cast()
-}
-
-/// The summary being filled (the worker thread made it)
-fn summary_of(job: &mut DirPreviewJob) -> &mut DirSummary {
-    job.summary.get_or_insert_with(DirSummary::default)
-}
-
-/// dir_summary_pad() of a C string, as a new C string
-unsafe fn pad(text: *const c_char, width: c_long, align_right: bool) -> *mut c_char {
-    crate::glib::strdup(&dir_summary_pad(crate::glib::cstr(text).unwrap_or_default(), width, align_right))
-}
-
-/// dir_summary_format_age() as a new C string
-fn age_text(mtime: i64, now: i64) -> *mut c_char {
-    crate::glib::strdup(&dir_summary_format_age(mtime, now))
-}
-
-unsafe fn insert_table(buffer: *mut gtk::GtkTextBuffer, it: *mut gtk::GtkTextIter, app: *mut AppData,
-                       job: &DirPreviewJob, now: i64) {
+/// # Safety
+/// `app` the application's data.
+unsafe fn insert_table(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, app: *mut AppData, job: &DirPreviewJob,
+                       now: i64) {
     let Some(s) = job.summary.as_ref() else { return };
     let all = &s.entries[..];
     let shown = all.len().min(DIR_PREVIEW_ROWS as usize);
@@ -458,71 +449,78 @@ unsafe fn insert_table(buffer: *mut gtk::GtkTextBuffer, it: *mut gtk::GtkTextIte
     }
     name_width = name_width.min(DIR_PREVIEW_NAME_MAX);
 
-    let table = c"dir_table".as_ptr();
+    let git = (*app).git_state.cast();
     for e in &all[..shown] {
-        let label = if e.is_dir { concat(e.name.to_bytes(), b"/") } else { glib::g_strdup(e.name.as_ptr()) };
-        let name = pad(label, name_width, false);
-        let size_text = if e.is_dir { glib::g_strdup(c"".as_ptr()) } else { g_format_size(e.size) };
-        let size = pad(size_text, 10, true);
-        let age_text = age_text(e.mtime, now);
-        let age = pad(age_text, age_width, false);
+        let mut label = e.name.to_bytes().to_vec();
+        if e.is_dir {
+            label.push(b'/');
+        }
+        let name = dir_summary_pad(&label, name_width, false);
+        let size = dir_summary_pad(&if e.is_dir { Vec::new() } else { crate::glib::format_size(e.size) }, 10, true);
+        let age = dir_summary_pad(&dir_summary_format_age(e.mtime, now), age_width, false);
 
-        insert_icon(buffer, it, e.name.as_ptr(), e.is_dir as Gboolean);
-        insert_tagged(buffer, it, name, table, if e.is_dir { c"dir_folder".as_ptr() } else { null() });
-        let rest = glib::g_strdup_printf(c"  %s  ".as_ptr(), size);
-        insert_tagged(buffer, it, rest, table, null());
-        insert_tagged(buffer, it, age, table, c"dir_dim".as_ptr());
-        let git = (*app).git_state.cast();
+        insert_icon(buffer, it, &e.name, e.is_dir);
+        insert_tagged(buffer, it, &name, "dir_table", e.is_dir.then_some("dir_folder"));
+        insert_tagged(buffer, it, &[b"  ", &size[..], b"  "].concat(), "dir_table", None);
+        insert_tagged(buffer, it, &age, "dir_table", Some("dir_dim"));
         if !git_state_badges(git).is_null() {
-            let path = glib::g_build_filename(job.full, e.name.as_ptr(), null::<c_char>());
-            if let Some(tag) = git_tag(dir_summary_git_letter(crate::glib::cstr(git_state_badge(git, path)))) {
-                let letter = [b' ' as c_char, tag.to_bytes()[8] as c_char, 0]; // "dir_git_X" -> " X"
-                insert_tagged(buffer, it, letter.as_ptr(), table, tag.as_ptr());
+            let path = cstring(&build_filename(&job.full, e.name.to_bytes()));
+            if let Some(tag) = git_tag(dir_summary_git_letter(cstr(git_state_badge(git, path.as_ptr())))) {
+                let letter = [b' ', tag.as_bytes()[8]]; // "dir_git_X" -> " X"
+                insert_tagged(buffer, it, &letter, "dir_table", Some(tag));
             }
-            glib::g_free(path.cast());
         }
-        insert_tagged(buffer, it, c"\n".as_ptr(), table, null());
-
-        for p in [rest, age, age_text, size, size_text, name, label] {
-            glib::g_free(p.cast());
-        }
+        insert_tagged(buffer, it, b"\n", "dir_table", None);
     }
     if all.len() > shown {
         let more = printf_u(&tr("  … and %1$u more (showing %2$u)\n"), &[(all.len() - shown) as u32, shown as u32]);
-        let more = concat(&more, b"");
-        insert_tagged(buffer, it, more, c"dir_dim".as_ptr(), null());
-        glib::g_free(more.cast());
+        insert_tagged(buffer, it, &more, "dir_dim", None);
     }
+}
+
+/// The buffer and view of the preview
+///
+/// # Safety
+/// `app` the application's data.
+unsafe fn buffer_of(app: *mut AppData) -> gtk4::TextBuffer {
+    from_glib_none((*app).buffer.cast::<gtk4::ffi::GtkTextBuffer>())
+}
+
+/// # Safety
+/// `app` the application's data.
+unsafe fn view_of(app: *mut AppData) -> gtk4::TextView {
+    from_glib_none((*app).text_view.cast::<gtk4::ffi::GtkTextView>())
 }
 
 /// Fill the buffer with the README alone (Markdown and Org rendered, other
 /// names as plain text); the overview is inserted above it afterwards.
+///
+/// # Safety
+/// `app` the application's data.
 unsafe fn render_readme(app: *mut AppData, job: &DirPreviewJob) {
-    let buffer = (*app).buffer;
-    if job.readme_text.is_null() {
-        gtk::gtk_text_buffer_set_text(buffer, c"".as_ptr(), 0);
+    let buffer = buffer_of(app);
+    let Some(text) = &job.readme_text else {
+        buffer.set_text("");
         return;
-    }
+    };
     let truncated = job.readme_size > PREVIEW_BYTES as i64;
     // Not parsed: shown as plain text
     let readme = job.summary.as_ref().and_then(|s| s.readme.as_ref()).map_or(&b""[..], |r| r.to_bytes());
     let kind = if job.readme_md.is_some() { file_kind_from_name(readme) } else { FILE_KIND_TEXT };
     match (kind, job.readme_md.as_deref()) {
         (FILE_KIND_MARKDOWN, Some(md)) => {
-            ensure_markdown_tags(&gtk4::glib::translate::from_glib_none(buffer));
-            md_out_show(&gtk4::glib::translate::from_glib_none(buffer),
-                    Option::as_ref(&*gtk4::glib::translate::from_glib_borrow::<_, Option<gtk4::TextView>>((*app).text_view.cast::<gtk4::ffi::GtkTextView>())), md);
+            ensure_markdown_tags(&buffer);
+            md_out_show(&buffer, Some(&view_of(app)), md);
         }
         (FILE_KIND_ORG, Some(md)) => {
-            orgmode_show(buffer, (*app).text_view.cast(), md, job.readme_lines);
+            orgmode_show((*app).buffer.cast(), (*app).text_view.cast(), md, job.readme_lines.0);
         }
         _ => {
-            gtk::gtk_text_buffer_set_text(buffer, c"".as_ptr(), 0);
-            let mut end: gtk::GtkTextIter = std::mem::zeroed();
-            gtk::gtk_text_buffer_get_end_iter(buffer, &mut end);
-            insert_tagged(buffer, &mut end, job.readme_text, c"dir_plain".as_ptr(), null());
+            buffer.set_text("");
+            let mut end = buffer.end_iter();
+            insert_tagged(&buffer, &mut end, text, "dir_plain", None);
             if truncated {
-                insert_tagged(buffer, &mut end, c"\n…\n".as_ptr(), c"dir_dim".as_ptr(), null());
+                insert_tagged(&buffer, &mut end, "\n…\n".as_bytes(), "dir_dim", None);
             }
         }
     }
@@ -532,137 +530,85 @@ unsafe fn render_readme(app: *mut AppData, job: &DirPreviewJob) {
 const DIR_CACHE_ENTRIES: usize = 16;
 const DIR_CACHE_BYTES: usize = 4 * 1024 * 1024;
 
-/// A finished job owned by the cache
-struct CachedJob(*mut DirPreviewJob);
-
-impl Drop for CachedJob {
-    fn drop(&mut self) {
-        // SAFETY: owned
-        unsafe { job_free(self.0.cast()) };
-    }
-}
-
 thread_local! {
     /// The interface thread's cache
-    static DIR_CACHE: std::cell::RefCell<PreviewCache<CachedJob>> =
-        std::cell::RefCell::new(PreviewCache::new(DIR_CACHE_ENTRIES, DIR_CACHE_BYTES));
+    static DIR_CACHE: RefCell<PreviewCache<Rc<DirPreviewJob>>> =
+        RefCell::new(PreviewCache::new(DIR_CACHE_ENTRIES, DIR_CACHE_BYTES));
 }
 
-/// The cached job of key (owned by the cache), or NULL
-unsafe fn dir_cache_lookup(key: *const c_char) -> *mut DirPreviewJob {
-    let key = CStr::from_ptr(key).to_bytes();
-    DIR_CACHE.with(|c| c.borrow_mut().lookup(key).map_or(null_mut(), |(job, _)| job.0))
+/// The cached job of key
+fn dir_cache_lookup(key: &[u8]) -> Option<Rc<DirPreviewJob>> {
+    DIR_CACHE.with(|c| c.borrow_mut().lookup(key).map(|(job, _)| job.clone()))
 }
 
-unsafe fn dir_cache_key(job: &DirPreviewJob) -> *mut c_char {
-    glib::g_strdup_printf(c"%d:%d:%s".as_ptr(), job.show_hidden as c_int, job.sort, job.full)
+fn dir_cache_key(job: &DirPreviewJob) -> Vec<u8> {
+    let mut key = format!("{}:{}:", job.show_hidden as c_int, job.sort).into_bytes();
+    key.extend_from_slice(&job.full);
+    key
 }
 
 /// Same overview read twice (mail folders are never cached)
-unsafe fn jobs_equal(a: &DirPreviewJob, b: &DirPreviewJob) -> bool {
-    a.unreadable == b.unreadable && dir_summary_equal(a.summary.as_ref(), b.summary.as_ref())
-        && glib::g_strcmp0(a.branch, b.branch) == 0 && glib::g_strcmp0(a.readme_text, b.readme_text) == 0
+fn jobs_equal(a: &DirPreviewJob, b: &DirPreviewJob) -> bool {
+    a.unreadable == b.unreadable && dir_summary_equal(a.summary.as_ref(), b.summary.as_ref()) && a.branch == b.branch
+        && a.readme_text == b.readme_text
 }
 
-/// Keep a finished job's results (moved out of job)
-unsafe fn cache_job(job: &mut DirPreviewJob) {
-    let kept = Box::new(DirPreviewJob {
-        app: job.app,
-        cancellable: null_mut(),
-        name: std::mem::replace(&mut job.name, null_mut()),
-        full: std::mem::replace(&mut job.full, null_mut()),
-        show_hidden: job.show_hidden,
-        sort: job.sort,
-        summary: job.summary.take(),
-        unreadable: job.unreadable,
-        branch: std::mem::replace(&mut job.branch, null_mut()),
-        readme_path: std::mem::replace(&mut job.readme_path, null_mut()),
-        readme_text: std::mem::replace(&mut job.readme_text, null_mut()),
-        readme_size: job.readme_size,
-        readme_md: job.readme_md.take(),
-        readme_lines: std::mem::replace(&mut job.readme_lines, null_mut()),
-        mail: null_mut(), // never cached: always NULL here
-        cached_shown: false,
-        start_us: job.start_us,
-    });
-    let text_len = if kept.readme_text.is_null() { 0 } else { CStr::from_ptr(kept.readme_text).to_bytes().len() };
+/// Keep a finished job's results
+fn cache_job(job: DirPreviewJob) {
+    let text_len = job.readme_text.as_ref().map_or(0, Vec::len);
     // sizeof(DirPreviewJob) of the C, on 64-bit systems
     // sizeof(DirSummaryEntry) of the C: 32
-    let bytes = 128 + kept.summary.as_ref().map_or(0, |s| s.entries.len()) * (32 + 24) + text_len;
-    let key = dir_cache_key(&kept);
+    let bytes = 128 + job.summary.as_ref().map_or(0, |s| s.entries.len()) * (32 + 24) + text_len;
+    let key = dir_cache_key(&job);
     let none = FileStamp { size: 0, mtime_ns: 0, inode: 0 };
-    let value = CachedJob(Box::into_raw(kept));
     // (the jobs dropped only free memory: no call back into the cache)
-    DIR_CACHE.with(|c| c.borrow_mut().insert(CStr::from_ptr(key).to_bytes(), none, value, bytes));
-    glib::g_free(key.cast());
+    DIR_CACHE.with(|c| c.borrow_mut().insert(&key, none, Rc::new(job), bytes));
 }
 
-/// the buttons' box, on app->text_view
-const FOLDER_BUTTONS_KEY: &CStr = c"lookin-dir-buttons";
-/// the folder shown, on the box
-const FOLDER_PATH_KEY: &CStr = c"lookin-dir-preview-path";
+// --- The folder buttons ---
 
-/// The folder the buttons act on (their box holds it)
-unsafe fn button_folder(button: *mut gtk::GtkWidget) -> *const c_char {
-    let bx = gtk::gtk_widget_get_parent(button);
-    if bx.is_null() {
-        null()
-    } else {
-        gobject::g_object_get_data(bx.cast(), FOLDER_PATH_KEY.as_ptr()) as *const c_char
-    }
+/// The buttons over a text view, and the folder they act on
+struct FolderButtons {
+    view: glib::WeakRef<gtk4::TextView>,
+    bx: glib::WeakRef<gtk4::Box>,
+    folder: Rc<RefCell<Option<Vec<u8>>>>,
 }
 
-unsafe extern "C" fn on_disk_usage_clicked(button: *mut gtk::GtkButton, data: *mut c_void) {
-    let path = button_folder(button.cast());
-    if !path.is_null() {
-        disk_usage_tab_show(data.cast(), path);
-    }
+thread_local! {
+    static BUTTONS: RefCell<Vec<FolderButtons>> = const { RefCell::new(Vec::new()) };
 }
 
-unsafe extern "C" fn on_deep_search_clicked(button: *mut gtk::GtkButton, data: *mut c_void) {
-    let path = button_folder(button.cast());
-    if !path.is_null() {
-        deep_search_tab_show(data.cast(), path);
-    }
+/// The buttons' box over view, and its folder
+fn folder_buttons(view: &gtk4::TextView) -> Option<(gtk4::Box, Rc<RefCell<Option<Vec<u8>>>>)> {
+    BUTTONS.with(|b| {
+        let mut b = b.borrow_mut();
+        b.retain(|f| f.view.upgrade().is_some() && f.bx.upgrade().is_some());
+        b.iter().find(|f| f.view.upgrade().as_ref() == Some(view)).and_then(|f| Some((f.bx.upgrade()?, f.folder.clone())))
+    })
 }
 
-unsafe fn folder_buttons(app: *mut AppData) -> *mut gtk::GtkWidget {
-    if (*app).text_view.is_null() {
-        null_mut()
-    } else {
-        gobject::g_object_get_data((*app).text_view.cast(), FOLDER_BUTTONS_KEY.as_ptr()).cast()
-    }
+fn folder_button(icon: &CStr, text: &CStr, tooltip: &CStr, folder: &Rc<RefCell<Option<Vec<u8>>>>,
+                 open: unsafe extern "C" fn(*mut AppData, *const c_char), app: *mut AppData) -> gtk4::Button {
+    let button = gtk4::Button::new();
+    let raw: *mut gtk4::ffi::GtkButton = button.to_glib_none().0;
+    // SAFETY: a button, C strings
+    unsafe { icon_button_set_content(raw.cast(), icon.as_ptr(), text.as_ptr()) };
+    button.set_tooltip_text(tooltip.to_str().ok());
+    button.add_css_class("dir-tool");
+    button.set_focusable(false);
+    let folder = folder.clone();
+    button.connect_clicked(move |_| {
+        let Some(path) = folder.borrow().clone() else { return };
+        let path = cstring(&path);
+        // SAFETY: the application's data (it outlives its widgets), a C string
+        unsafe { open(app, path.as_ptr()) }
+    });
+    button
 }
 
 /// Anything else shown in the preview text: the buttons go
-unsafe extern "C" fn on_buffer_changed(_buffer: *mut gtk::GtkTextBuffer, data: *mut c_void) {
-    gtk::gtk_widget_set_visible(data.cast(), FALSE);
-}
-
-unsafe extern "C" fn on_view_buffer(view: *mut gobject::GObject, _pspec: *mut gobject::GParamSpec, data: *mut c_void) {
-    gtk::gtk_widget_set_visible(data.cast(), FALSE);
-    let handler = std::mem::transmute::<unsafe extern "C" fn(*mut gtk::GtkTextBuffer, *mut c_void),
-                                        unsafe extern "C" fn()>(on_buffer_changed);
-    gobject::g_signal_connect_object(gtk::gtk_text_view_get_buffer(view.cast()).cast(), c"changed".as_ptr(),
-                                     Some(handler), data.cast(), 0);
-}
-
-unsafe fn connect(instance: *mut c_void, signal: &CStr, handler: unsafe extern "C" fn(), data: *mut c_void) {
-    gobject::g_signal_connect_data(instance.cast(), signal.as_ptr(), Some(handler), data, None, 0);
-}
-
-unsafe fn folder_button(icon: &CStr, text: *const c_char, tooltip: *const c_char,
-                        clicked: unsafe extern "C" fn(*mut gtk::GtkButton, *mut c_void), app: *mut AppData)
-                        -> *mut gtk::GtkWidget {
-    let button = gtk::gtk_button_new();
-    icon_button_set_content(button, icon.as_ptr(), text);
-    gtk::gtk_widget_set_tooltip_text(button, tooltip);
-    gtk::gtk_widget_add_css_class(button, c"dir-tool".as_ptr());
-    gtk::gtk_widget_set_focusable(button, FALSE);
-    let handler = std::mem::transmute::<unsafe extern "C" fn(*mut gtk::GtkButton, *mut c_void),
-                                        unsafe extern "C" fn()>(clicked);
-    connect(button.cast(), c"clicked", handler, app.cast());
-    button
+fn hide_on_change(buffer: &gtk4::TextBuffer, bx: &gtk4::Box) {
+    buffer.connect_changed(glib::clone!(#[weak] bx, move |_| bx.set_visible(false)));
 }
 
 /// Put the Search and Disk Usage buttons over content (the preview's text
@@ -671,183 +617,176 @@ unsafe fn folder_button(icon: &CStr, text: *const c_char, tooltip: *const c_char
 /// overlay to put in place of content
 ///
 /// # Safety
-/// `app` the application's data; content a widget.
-pub unsafe extern "C" fn dir_preview_wrap(app: *mut AppData, content: *mut gtk::GtkWidget) -> *mut gtk::GtkWidget {
+/// `app` the application's data.
+pub unsafe fn dir_preview_wrap(app: *mut AppData, content: &gtk4::Widget) -> gtk4::Overlay {
     theme_add_css(c".dir-tool { background-color: @bg_raised; border: 1px solid @border; }.dir-tool:hover { background-color: @bg_hover; }".as_ptr());
-    let bx = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 6);
-    gtk::gtk_box_append(bx.cast(), folder_button(c"edit-find", ctr_static("action", "Search"),
-                                                 tr_static("Search in This Folder (Shift+F)"), on_deep_search_clicked,
-                                                 app));
-    gtk::gtk_box_append(bx.cast(), folder_button(c"drive-harddisk", tr_static("Disk Usage"),
-                                                 tr_static("Disk Usage of This Folder (Shift+S)"),
-                                                 on_disk_usage_clicked, app));
-    gtk::gtk_widget_set_halign(bx, gtk::GTK_ALIGN_END);
-    gtk::gtk_widget_set_valign(bx, gtk::GTK_ALIGN_START);
-    gtk::gtk_widget_set_margin_top(bx, 8);
-    gtk::gtk_widget_set_margin_end(bx, 20); // clear of the overlay scrollbar
-    gtk::gtk_widget_set_visible(bx, FALSE);
+    let folder = Rc::new(RefCell::new(None));
+    let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+    bx.append(&folder_button(c"edit-find", &ctr("action", "Search"), &tr("Search in This Folder (Shift+F)"), &folder,
+                             deep_search_tab_show, app));
+    bx.append(&folder_button(c"drive-harddisk", &tr("Disk Usage"), &tr("Disk Usage of This Folder (Shift+S)"), &folder,
+                             disk_usage_tab_show, app));
+    bx.set_halign(gtk4::Align::End);
+    bx.set_valign(gtk4::Align::Start);
+    bx.set_margin_top(8);
+    bx.set_margin_end(20); // clear of the overlay scrollbar
+    bx.set_visible(false);
     if !(*app).text_view.is_null() {
-        gobject::g_object_set_data((*app).text_view.cast(), FOLDER_BUTTONS_KEY.as_ptr(), bx.cast());
-        on_view_buffer((*app).text_view.cast(), null_mut(), bx.cast());
-        let handler = std::mem::transmute::<
-            unsafe extern "C" fn(*mut gobject::GObject, *mut gobject::GParamSpec, *mut c_void),
-            unsafe extern "C" fn(),
-        >(on_view_buffer);
-        gobject::g_signal_connect_object((*app).text_view.cast(), c"notify::buffer".as_ptr(), Some(handler),
-                                         bx.cast(), 0);
+        let view = view_of(app);
+        BUTTONS.with(|b| b.borrow_mut().push(FolderButtons { view: view.downgrade(), bx: bx.downgrade(), folder }));
+        hide_on_change(&view.buffer(), &bx);
+        view.connect_buffer_notify(glib::clone!(#[weak] bx, move |view| {
+            bx.set_visible(false);
+            hide_on_change(&view.buffer(), &bx);
+        }));
     }
-    let overlay = gtk::gtk_overlay_new();
-    gtk::gtk_widget_set_hexpand(overlay, TRUE);
-    gtk::gtk_widget_set_vexpand(overlay, TRUE);
-    gtk::gtk_overlay_set_child(overlay.cast(), content);
-    gtk::gtk_overlay_add_overlay(overlay.cast(), bx);
+    let overlay = gtk4::Overlay::new();
+    overlay.set_hexpand(true);
+    overlay.set_vexpand(true);
+    overlay.set_child(Some(content));
+    overlay.add_overlay(&bx);
     overlay
+}
+
+/// The buttons' box over view and the folder they act on (for the tests)
+pub fn dir_preview_buttons(view: &gtk4::TextView) -> Option<(gtk4::Box, Option<Vec<u8>>)> {
+    folder_buttons(view).map(|(bx, folder)| (bx, folder.borrow().clone()))
 }
 
 /// The folder full is shown: the buttons open the Deep Search and Disk Usage
 /// tabs on it (its whole tree is read there, never here)
-unsafe fn show_folder_buttons(app: *mut AppData, full: *const c_char) {
-    let bx = folder_buttons(app);
-    if bx.is_null() {
-        return;
-    }
-    gobject::g_object_set_data_full(bx.cast(), FOLDER_PATH_KEY.as_ptr(), glib::g_strdup(full).cast(),
-                                    Some(glib::g_free));
-    gtk::gtk_widget_set_visible(bx, TRUE);
+fn show_folder_buttons(view: &gtk4::TextView, full: &[u8]) {
+    let Some((bx, folder)) = folder_buttons(view) else { return };
+    *folder.borrow_mut() = Some(full.to_vec());
+    bx.set_visible(true);
 }
 
-unsafe extern "C" fn job_ready(_source: *mut gobject::GObject, res: *mut gio::GAsyncResult, _data: *mut c_void) {
-    let task = res.cast::<gio::GTask>();
-    let job = &mut *gio::g_task_get_task_data(task).cast::<DirPreviewJob>();
-    let app = job.app;
-    if gio::g_cancellable_is_cancelled(job.cancellable) != FALSE || job.cancellable != (*app).preview_cancellable
-        || job.summary.is_none()
-    {
+// --- The job ---
+
+/// The cancellable of the preview now
+///
+/// # Safety
+/// `app` the application's data.
+unsafe fn current_cancellable(app: *mut AppData) -> *mut gio::ffi::GCancellable {
+    (*app).preview_cancellable.cast()
+}
+
+/// # Safety
+/// `app` the application's data.
+unsafe fn job_ready(app: *mut AppData, job: DirPreviewJob, cancellable: &gio::Cancellable) {
+    let ours: *mut gio::ffi::GCancellable = cancellable.to_glib_none().0;
+    if cancellable.is_cancelled() || ours != current_cancellable(app) || job.summary.is_none() {
         return;
     }
     let ready_us = profile::start();
-    let label = if job.start_us != 0 { glib::g_strdup(job.full) } else { null_mut() }; // cache_job() moves it
-    if !job.mail.is_null() {
-        render_job(app, job);
+    let label = String::from_utf8_lossy(&job.full).into_owned();
+    let start_us = job.start_us;
+    if job.mail.is_some() {
+        render_job(app, &job);
     } else {
-        let key = dir_cache_key(job);
-        let cached = dir_cache_lookup(key);
-        glib::g_free(key.cast());
+        let cached = dir_cache_lookup(&dir_cache_key(&job));
         // Nothing changed since the cached overview shown: leave it (and its scroll)
-        if !(job.cached_shown && !cached.is_null() && jobs_equal(&*cached, job)) {
-            render_job(app, job);
+        if !(job.cached_shown && cached.is_some_and(|c| jobs_equal(&c, &job))) {
+            render_job(app, &job);
         }
         cache_job(job);
     }
-    if job.start_us != 0 && profile::enabled() {
-        let end_us = glib::g_get_monotonic_time();
-        let text = glib::g_strdup_printf(c"preview %s [Folder]: %s ms (worker %s ms, display %s ms)".as_ptr(), label,
-                                         crate::glib::cstring(profile::ms(end_us - job.start_us, 1).as_bytes()).as_ptr(),
-                                         crate::glib::cstring(profile::ms(ready_us - job.start_us, 1).as_bytes()).as_ptr(),
-                                         crate::glib::cstring(profile::ms(end_us - ready_us, 1).as_bytes()).as_ptr());
-        profile::log(CStr::from_ptr(text).to_bytes());
-        glib::g_free(text.cast());
+    if start_us != 0 && profile::enabled() {
+        let end_us = glib::monotonic_time();
+        let text = format!("preview {label} [Folder]: {} ms (worker {} ms, display {} ms)", profile::ms(end_us - start_us, 1),
+                           profile::ms(ready_us - start_us, 1), profile::ms(end_us - ready_us, 1));
+        profile::log(text.as_bytes());
     }
-    glib::g_free(label.cast());
 }
 
+/// # Safety
+/// `app` the application's data.
 unsafe fn render_job(app: *mut AppData, job: &DirPreviewJob) {
-    let buffer = (*app).buffer;
-    apply_viewer_language(app, null(), null());
-    if !job.mail.is_null() {
+    let (buffer, view) = (buffer_of(app), view_of(app));
+    let (full, name) = (cstring(&job.full), cstring(&job.name));
+    apply_viewer_language(app, std::ptr::null(), std::ptr::null());
+    if let Some(mail) = &job.mail {
         search_forget_viewer_match(app);
-        preview_doc_show((*app).text_view.cast(), job.mail, job.full, job.name, -1);
+        preview_doc_show((*app).text_view.cast(), mail.as_ptr(), full.as_ptr(), name.as_ptr(), -1);
         return;
     }
     set_view_monospace((*app).text_view, FALSE);
-    gtk::gtk_text_view_set_wrap_mode((*app).text_view.cast(), gtk::GTK_WRAP_WORD_CHAR);
+    view.set_wrap_mode(gtk4::WrapMode::WordChar);
     set_view_text_padding((*app).text_view);
     search_forget_viewer_match(app);
-    ensure_tags(buffer);
+    ensure_tags(&buffer);
     render_readme(app, job);
 
-    let now = glib::g_get_real_time() / 1_000_000;
+    let now = glib::real_time() / 1_000_000;
     let Some(s) = job.summary.as_ref() else { return };
-    let mut it: gtk::GtkTextIter = std::mem::zeroed();
-    gtk::gtk_text_buffer_get_start_iter(buffer, &mut it);
-    let dim = c"dir_dim".as_ptr();
+    let mut it = buffer.start_iter();
 
-    text_insert_glyph(buffer, &mut it, c"folder".as_ptr(), c"dir_title".as_ptr());
-    let where_ = remote_path_display_parent(job.app, job.full);
-    let machine_root = !where_.is_null() && *where_ == 0; // titled with the machine's name
-    glib::g_free(where_.cast());
-    let name = if machine_root { remote_path_display_name(job.app, job.full) } else { glib::g_strdup(job.name) };
-    let title = glib::g_strdup_printf(c"%s\n".as_ptr(), name);
-    glib::g_free(name.cast());
-    insert_tagged(buffer, &mut it, title, c"dir_title".as_ptr(), null());
-    glib::g_free(title.cast());
-    let shown = remote_path_display(job.app, job.full); // machine:path, not the mount
-    let path = g_filename_display_name(shown);
-    glib::g_free(shown.cast());
-    let path_line = concat(CStr::from_ptr(path).to_bytes(), b"\n");
-    insert_tagged(buffer, &mut it, path_line, dim, null());
-    glib::g_free(path_line.cast());
-    glib::g_free(path.cast());
+    let raw: *mut gtk4::ffi::GtkTextBuffer = buffer.to_glib_none().0;
+    text_insert_glyph(raw, it.to_glib_none_mut().0, c"folder".as_ptr(), c"dir_title".as_ptr());
+    let where_ = crate::glib::take(remote_path_display_parent(app, full.as_ptr()));
+    let machine_root = where_.is_some_and(|w| w.is_empty()); // titled with the machine's name
+    let title = if machine_root { crate::glib::take(remote_path_display_name(app, full.as_ptr())).unwrap_or_default() } else { job.name.clone() };
+    insert_tagged(&buffer, &mut it, &[&title[..], b"\n"].concat(), "dir_title", None);
+    let shown = crate::glib::take(remote_path_display(app, full.as_ptr())).unwrap_or_default(); // machine:path, not the mount
+    let path = glib::filename_display_name(crate::glib::path_from_bytes(&shown));
+    insert_tagged(&buffer, &mut it, &[path.as_bytes(), b"\n"].concat(), "dir_dim", None);
     if !job.unreadable {
-        let line = concat(&totals_line(s, now), b"\n");
-        insert_tagged(buffer, &mut it, line, dim, null());
-        glib::g_free(line.cast());
+        insert_tagged(&buffer, &mut it, &[&totals_line(s, now)[..], b"\n"].concat(), "dir_dim", None);
     }
     let kinds = if job.unreadable { None } else { s.kinds_line() };
     if let Some(kinds) = kinds {
-        let line = concat(&kinds, b"\n");
-        insert_tagged(buffer, &mut it, line, dim, null());
-        glib::g_free(line.cast());
+        insert_tagged(&buffer, &mut it, &[&kinds[..], b"\n"].concat(), "dir_dim", None);
     }
-    if !job.branch.is_null() {
-        let line = concat(&git_line(app, job), b"\n");
-        insert_tagged(buffer, &mut it, line, dim, null());
-        glib::g_free(line.cast());
+    if let Some(branch) = &job.branch {
+        insert_tagged(&buffer, &mut it, &[&git_line(app, job, branch)[..], b"\n"].concat(), "dir_dim", None);
     }
-    gtk::gtk_text_buffer_insert(buffer, &mut it, c"\n".as_ptr(), 1);
+    buffer.insert(&mut it, "\n");
 
     if job.unreadable {
-        insert_tagged(buffer, &mut it, tr("  (cannot read directory)\n").as_ptr(), dim, null());
+        insert_tagged(&buffer, &mut it, tr("  (cannot read directory)\n").as_bytes(), "dir_dim", None);
     } else if s.entries.is_empty() {
-        insert_tagged(buffer, &mut it, tr("  (empty)\n").as_ptr(), dim, null());
+        insert_tagged(&buffer, &mut it, tr("  (empty)\n").as_bytes(), "dir_dim", None);
     } else {
-        insert_table(buffer, &mut it, app, job, now);
+        insert_table(&buffer, &mut it, app, job, now);
     }
-    if !job.readme_text.is_null() {
-        insert_tagged(buffer, &mut it, c"\n".as_ptr(), c"dir_section".as_ptr(), null());
-        let readme = s.readme.as_ref().map_or(null(), |r| r.as_ptr());
-        text_insert_file_icon(buffer, &mut it, readme, FALSE, c"dir_section".as_ptr());
-        let heading = glib::g_strdup_printf(c"%s\n".as_ptr(), readme);
-        insert_tagged(buffer, &mut it, heading, c"dir_section".as_ptr(), null());
-        glib::g_free(heading.cast());
+    if job.readme_text.is_some() {
+        insert_tagged(&buffer, &mut it, b"\n", "dir_section", None);
+        let readme = s.readme.clone().unwrap_or_default();
+        insert_file_icon(&buffer, &mut it, &readme, false, c"dir_section");
+        insert_tagged(&buffer, &mut it, &[readme.to_bytes(), b"\n"].concat(), "dir_section", None);
     }
 
     if !job.unreadable {
-        show_folder_buttons(app, job.full);
+        show_folder_buttons(&view, &job.full);
     }
 
-    let hadj = gtk::gtk_scrollable_get_hadjustment((*app).text_view.cast());
-    if !hadj.is_null() {
-        gtk::gtk_adjustment_set_value(hadj, gtk::gtk_adjustment_get_lower(hadj));
+    if let Some(hadj) = view.hadjustment() {
+        hadj.set_value(hadj.lower());
     }
-    let vadj = gtk::gtk_scrollable_get_vadjustment((*app).text_view.cast());
-    if !vadj.is_null() {
-        gtk::gtk_adjustment_set_value(vadj, gtk::gtk_adjustment_get_lower(vadj));
+    if let Some(vadj) = view.vadjustment() {
+        vadj.set_value(vadj.lower());
     }
 }
 
-/// After the delay: start reading, unless another row was selected meanwhile
-unsafe extern "C" fn job_start(data: *mut c_void) -> glib::gboolean {
-    let job = data.cast::<DirPreviewJob>();
-    if gio::g_cancellable_is_cancelled((*job).cancellable) != FALSE {
-        job_free(data);
-        return glib::G_SOURCE_REMOVE;
+/// After the delay: read in a worker thread, unless another row was
+/// selected meanwhile
+fn job_start(app: *mut AppData, job: Box<DirPreviewJob>, cancellable: gio::Cancellable) {
+    if cancellable.is_cancelled() {
+        return;
     }
-    let task = gio::g_task_new(null_mut(), (*job).cancellable, Some(job_ready), null_mut());
-    gio::g_task_set_task_data(task, data, Some(job_free));
-    gio::g_task_run_in_thread(task, Some(job_thread));
-    gobject::g_object_unref(task.cast());
-    glib::G_SOURCE_REMOVE
+    let job = SendJob(job);
+    let cancel = cancellable.clone();
+    let worker = gio::spawn_blocking(move || {
+        let mut job = job;
+        job_thread(&mut job.0, &cancel);
+        job
+    });
+    glib::MainContext::default().spawn_local(async move {
+        if let Ok(job) = worker.await {
+            // SAFETY: the application's data, alive while it runs
+            unsafe { job_ready(app, *job.0, &cancellable) };
+        }
+    });
 }
 
 /// Show the overview of directory full (display name name) in app->buffer.
@@ -856,49 +795,46 @@ unsafe extern "C" fn job_start(data: *mut c_void) -> glib::gboolean {
 /// # Safety
 /// `app` the application's data; name and full C strings.
 pub unsafe extern "C" fn dir_preview_show(app: *mut AppData, name: *const c_char, full: *const c_char) {
-    if !(*app).preview_cancellable.is_null() {
-        gio::g_cancellable_cancel((*app).preview_cancellable.cast());
-        gobject::g_object_unref((*app).preview_cancellable.cast());
+    let old = current_cancellable(app);
+    if !old.is_null() {
+        let old: gio::Cancellable = from_glib_full(old);
+        old.cancel();
         (*app).preview_cancellable = null_mut();
     }
-    (*app).preview_cancellable = gio::g_cancellable_new().cast();
+    let cancellable = gio::Cancellable::new();
+    (*app).preview_cancellable = IntoGlibPtr::<*mut gio::ffi::GCancellable>::into_glib_ptr(cancellable.clone()).cast();
 
+    let full_bytes = cstr(full).unwrap_or_default().to_vec();
     let mut job = Box::new(DirPreviewJob {
-        app,
-        cancellable: gobject::g_object_ref((*app).preview_cancellable.cast()).cast(),
-        name: glib::g_strdup(name),
-        full: glib::g_strdup(full),
+        name: cstr(name).unwrap_or_default().to_vec(),
+        full: full_bytes.clone(),
         show_hidden: (*app).show_hidden != FALSE,
         sort: summary_sort((*app).sort_mode),
         summary: None,
         unreadable: false,
-        branch: null_mut(),
-        readme_path: null_mut(),
-        readme_text: null_mut(),
+        branch: None,
+        readme_path: None,
+        readme_text: None,
         readme_size: 0,
         readme_md: None,
-        readme_lines: null_mut(),
-        mail: null_mut(),
+        readme_lines: OrgLines(null_mut()),
+        mail: None,
         cached_shown: false,
         start_us: profile::start(),
     });
     let git = (*app).git_state.cast();
-    let root = git_state_root(git);
-    if !root.is_null() && vfs_is_remote(crate::glib::cstr(full).unwrap_or_default()) {
-        let r = CStr::from_ptr(root).to_bytes();
-        let f = CStr::from_ptr(full).to_bytes();
-        if f == r || (f.starts_with(r) && f[r.len()] == b'/') {
-            job.branch = glib::g_strdup(git_state_branch(git)); // read by the explorer's git status there
+    if let Some(r) = cstr(git_state_root(git)) {
+        let f = &full_bytes[..];
+        if vfs_is_remote(f) && (f == r || (f.starts_with(r) && f.get(r.len()) == Some(&b'/'))) {
+            job.branch = cstr(git_state_branch(git)).map(<[u8]>::to_vec); // read by the explorer's git status there
         }
     }
 
-    let key = dir_cache_key(&job);
-    let cached = dir_cache_lookup(key);
-    glib::g_free(key.cast());
-    if !cached.is_null() {
-        (*cached).app = app;
-        render_job(app, &*cached);
+    if let Some(cached) = dir_cache_lookup(&dir_cache_key(&job)) {
+        render_job(app, &cached);
         job.cached_shown = true;
     }
-    glib::g_timeout_add(DIR_PREVIEW_DELAY_MS, Some(job_start), Box::into_raw(job).cast());
+    glib::timeout_add_local_once(std::time::Duration::from_millis(DIR_PREVIEW_DELAY_MS), move || {
+        job_start(app, job, cancellable)
+    });
 }

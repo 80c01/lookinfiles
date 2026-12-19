@@ -18,7 +18,7 @@ use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_types::AppData;
 use lookin::git::git_state::{git_state_free, git_state_new};
-use lookin::preview::dir_preview::{dir_preview_show, dir_preview_wrap};
+use lookin::preview::dir_preview::{dir_preview_buttons, dir_preview_show, dir_preview_wrap};
 use std::ffi::c_int;
 use std::path::Path;
 use std::ptr::null_mut;
@@ -106,7 +106,9 @@ fn world_new() -> World {
         let sw = g::gtk_scrolled_window_new();
         g::gtk_scrolled_window_set_child(sw.cast(), view);
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-        g::gtk_box_append(bx.cast(), dir_preview_wrap(app, sw));
+        let wrapped = dir_preview_wrap(app, &gtk4::glib::translate::from_glib_none(sw));
+        let wrapped: &gtk4::Widget = gtk4::prelude::Cast::upcast_ref(&wrapped);
+        g::gtk_box_append(bx.cast(), gtk4::glib::translate::ToGlibPtr::to_glib_none(wrapped).0);
         (*app).viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         (*app).notebook = g::gtk_notebook_new();
         g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"preview".as_ptr()), null_mut());
@@ -191,7 +193,9 @@ fn show(w: &World, path: &str) {
 
 fn buttons(w: &World) -> *mut g::GtkWidget {
     // SAFETY: a live view
-    unsafe { gobject::g_object_get_data(w.view.cast(), c"lookin-dir-buttons".as_ptr()).cast() }
+    let view: gtk4::TextView = unsafe { gtk4::glib::translate::from_glib_none(w.view.cast::<g::GtkTextView>()) };
+    let (bx, _) = dir_preview_buttons(&view).expect("the buttons");
+    gtk4::glib::translate::ToGlibPtr::<*mut g::GtkWidget>::to_glib_none(gtk4::prelude::Cast::upcast_ref::<gtk4::Widget>(&bx)).0
 }
 
 fn visible(widget: *mut g::GtkWidget) -> bool {
@@ -296,10 +300,12 @@ fn overview() {
     assert!(!readme.contains("*text*"));
     // The buttons on the folder
     assert!(visible(buttons(&w)));
-    // SAFETY: the string data of the box; a live view
+    // SAFETY: a live view
+    let view: gtk4::TextView = unsafe { gtk4::glib::translate::from_glib_none(w.view.cast::<g::GtkTextView>()) };
+    let folder = dir_preview_buttons(&view).and_then(|(_, f)| f);
+    assert_eq!(folder.as_deref(), Some(top.as_bytes()));
+    // SAFETY: a live view
     unsafe {
-        let p = gobject::g_object_get_data(buttons(&w).cast(), c"lookin-dir-preview-path".as_ptr());
-        assert_eq!(borrowed(p.cast()), Some(top.as_str()));
         assert_eq!(g::gtk_text_view_get_monospace(w.view.cast()), 0);
         assert_eq!(g::gtk_text_view_get_wrap_mode(w.view.cast()), g::GTK_WRAP_WORD_CHAR);
     }
