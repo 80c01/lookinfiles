@@ -7,11 +7,12 @@ use crate::glib::{cstr, strdup, Gboolean};
 use crate::gtk_glue::borrow_c;
 use crate::terminal::terminal::{cur_box, forget, new_pane, notebook_add, notebook_new, notebook_of, term_all_panes};
 use crate::workspace::layout_store::{term_layout_parse, TermLayoutNode, TERM_LAYOUT_MAX_TABS};
-use gtk4::glib::translate::{from_glib_borrow, from_glib_full, Borrowed, IntoGlibPtr};
+use crate::gtk_glue::{paned_frac_data, set_paned_frac_data};
+use gtk4::glib::translate::{from_glib_borrow, from_glib_full, from_glib_none, Borrowed, IntoGlibPtr};
 use gtk4::glib::WeakRef;
 use gtk4::prelude::*;
 use gtk4::{Notebook, Paned, Widget};
-use std::ffi::{c_char, c_int, c_uint, CStr};
+use std::ffi::{c_char, c_int, c_uint};
 use std::ptr::null_mut;
 
 type CWidget = gtk4::ffi::GtkWidget;
@@ -21,16 +22,6 @@ type CPtrArray = gtk4::glib::ffi::GPtrArray;
 // Pane tree of saved layouts (layout_store.rs)
 // ---------------------------------------------------------------------------
 
-const PANED_FRAC_KEY: &CStr = c"term-paned-frac"; // also set by panels
-
-/// The fraction a split was built with (PANED_FRAC_KEY: a g_malloc'ed
-/// double, as panels and workspace read it)
-fn saved_frac(w: &Widget) -> Option<f64> {
-    let p = crate::gtk_glue::get_data_ptr(w, PANED_FRAC_KEY) as *const f64;
-    // SAFETY: NULL or the double of split_new() (or of panels)
-    unsafe { p.as_ref().copied() }
-}
-
 /// The fraction of a split: from its position once laid out, else the one
 /// it was built with, else a half
 fn paned_frac(w: &Paned, vertical: bool) -> f64 {
@@ -38,7 +29,7 @@ fn paned_frac(w: &Paned, vertical: bool) -> f64 {
     if len > 40 {
         w.position() as f64 / len as f64
     } else {
-        saved_frac(w.upcast_ref()).unwrap_or(0.5)
+        paned_frac_data(w).unwrap_or(0.5) // as built
     }
 }
 
@@ -101,23 +92,18 @@ pub unsafe fn term_layout_capture_box(term_box: *mut CWidget) -> *mut c_char {
 }
 
 /// Terminals of the current workspace (every tab of every pane)
-///
-/// # Safety
-/// `app` is the application's data.
-pub unsafe fn term_pane_count(app: *mut AppData) -> c_uint {
+pub fn term_pane_count(app: *mut AppData) -> c_uint {
     term_all_panes(app).len() as c_uint
 }
 
 /// A new split of fraction frac (wired as every pane split), its children
 /// set by split_set()
-unsafe fn split_new(app: *mut AppData, vertical: bool, frac: f64) -> Paned {
+fn split_new(app: *mut AppData, vertical: bool, frac: f64) -> Paned {
     let paned = Paned::new(if vertical { gtk4::Orientation::Vertical } else { gtk4::Orientation::Horizontal });
     paned.set_hexpand(true);
     paned.set_vexpand(true);
     crate::widgets::panels::wire_paned(&paned, app);
-    let saved = gtk4::glib::ffi::g_malloc(std::mem::size_of::<f64>()) as *mut f64;
-    *saved = frac;
-    crate::gtk_glue::set_data_full(&paned, PANED_FRAC_KEY, saved.cast(), Some(gtk4::glib::ffi::g_free));
+    set_paned_frac_data(&paned, frac);
     paned
 }
 
@@ -130,7 +116,7 @@ fn split_set(paned: &Paned, first: &Widget, second: &Widget) {
     paned.set_shrink_end_child(true);
 }
 
-unsafe fn build_panes(app: *mut AppData, node: &TermLayoutNode, existing: &[Widget], next: &mut usize) -> Widget {
+fn build_panes(app: *mut AppData, node: &TermLayoutNode, existing: &[Widget], next: &mut usize) -> Widget {
     if node.is_terminal {
         let nb = notebook_new(app);
         for _ in 0..node.tabs.max(1) {
@@ -175,51 +161,63 @@ fn detach(vte: &Widget) -> Option<Widget> {
 
 /// Take every terminal of the panel out of its notebook (in order) and
 /// empty the panel
-unsafe fn take_all_out(app: *mut AppData, b: &gtk4::Box) -> Vec<Widget> {
+fn take_all_out(app: *mut AppData, b: &gtk4::Box) -> Vec<Widget> {
     let taken = term_all_panes(app).iter().filter_map(detach).collect();
     empty_box(b);
     taken
 }
 
-/// spare (terminals out of any notebook, each referenced by the array) as widgets
-///
-/// # Safety
-/// `spare` is NULL or such an array.
-unsafe fn spare_items(spare: *mut CPtrArray) -> Vec<*mut CWidget> {
-    if spare.is_null() {
-        Vec::new()
-    } else {
-        crate::glib::ptr_array_items::<CWidget>(spare.cast()).to_vec()
-    }
-}
+/// Terminals out of any notebook, each referenced by the array (NULL:
+/// none); made only from the spare argument of the functions below
+#[derive(Clone, Copy)]
+struct Spare(*mut CPtrArray);
 
-/// Add a reference of vte to spare
-unsafe fn spare_add(spare: *mut CPtrArray, vte: &Widget) {
-    gtk4::glib::ffi::g_ptr_array_add(spare, IntoGlibPtr::<*mut CWidget>::into_glib_ptr(vte.clone()).cast());
-}
-
-/// Take vte out of spare (its reference with it); false if absent
-unsafe fn spare_take(spare: *mut CPtrArray, vte: &Widget) -> Option<Widget> {
-    let mut i: c_uint = 0;
-    if spare.is_null() || gtk4::glib::ffi::g_ptr_array_find(spare, vte.as_ptr().cast(), &mut i) == 0 {
-        return None;
+impl Spare {
+    fn is_null(self) -> bool {
+        self.0.is_null()
     }
-    Some(from_glib_full(gtk4::glib::ffi::g_ptr_array_steal_index(spare, i) as *mut CWidget))
+
+    /// Its terminals, in order
+    fn items(self) -> Vec<Widget> {
+        if self.0.is_null() {
+            return Vec::new();
+        }
+        // SAFETY: an array of referenced widgets (Spare)
+        unsafe { crate::glib::ptr_array_items::<CWidget>(self.0.cast()).iter().map(|&p| from_glib_none(p)).collect() }
+    }
+
+    /// Add a reference of vte
+    fn add(self, vte: &Widget) {
+        if !self.0.is_null() {
+            // SAFETY: the array (Spare) takes a reference of its own
+            unsafe { gtk4::glib::ffi::g_ptr_array_add(self.0, IntoGlibPtr::<*mut CWidget>::into_glib_ptr(vte.clone()).cast()) };
+        }
+    }
+
+    /// Take vte out (its reference with it); None if absent
+    fn take(self, vte: &Widget) -> Option<Widget> {
+        let mut i: c_uint = 0;
+        // SAFETY: the array (Spare); the reference stolen is handed over
+        unsafe {
+            if self.0.is_null() || gtk4::glib::ffi::g_ptr_array_find(self.0, vte.as_ptr().cast(), &mut i) == 0 {
+                return None;
+            }
+            Some(from_glib_full(gtk4::glib::ffi::g_ptr_array_steal_index(self.0, i) as *mut CWidget))
+        }
+    }
 }
 
 /// Terminals not placed again: kept in spare, else closed with their widget
-unsafe fn set_aside(app: *mut AppData, left: &[Widget], spare: *mut CPtrArray) {
+fn set_aside(app: *mut AppData, left: &[Widget], spare: Spare) {
     for vte in left {
         forget(app, vte);
-        if !spare.is_null() {
-            spare_add(spare, vte);
-        }
+        spare.add(vte);
     }
 }
 
 /// Running terminals the arrangement has no place for become the last tabs
 /// of the last pane (a new pane if there is none): nothing closes
-unsafe fn stack_left(app: *mut AppData, b: &gtk4::Box, left: &[Widget]) {
+fn stack_left(app: *mut AppData, b: &gtk4::Box, left: &[Widget]) {
     if left.is_empty() {
         return;
     }
@@ -248,13 +246,17 @@ unsafe fn stack_left(app: *mut AppData, b: &gtk4::Box, left: &[Widget]) {
 /// `app` is the application's data, `text` NULL or a C string, `spare`
 /// NULL or an array of referenced terminals.
 pub unsafe fn term_layout_apply_spare(app: *mut AppData, text: *const c_char, spare: *mut CPtrArray) {
-    let tree = term_layout_parse(cstr(text).unwrap_or_default());
+    layout_apply(app, cstr(text).unwrap_or_default(), Spare(spare));
+}
+
+fn layout_apply(app: *mut AppData, text: &[u8], spare: Spare) {
+    let tree = term_layout_parse(text);
     let (Some(tree), Some(b)) = (tree, cur_box(app)) else { return };
     // The running terminals in order, then those set aside before
     let mut existing = take_all_out(app, &b);
     let running = existing.len();
-    for p in spare_items(spare) {
-        if let Some(v) = spare_take(spare, &borrow_c(p)) {
+    for p in spare.items() {
+        if let Some(v) = spare.take(&p) {
             existing.push(v);
         }
     }
@@ -272,7 +274,7 @@ pub unsafe fn term_layout_apply_spare(app: *mut AppData, text: *const c_char, sp
 /// # Safety
 /// `app` is the application's data, `text` NULL or a C string.
 pub unsafe fn term_layout_apply(app: *mut AppData, text: *const c_char) {
-    term_layout_apply_spare(app, text, null_mut());
+    layout_apply(app, cstr(text).unwrap_or_default(), Spare(null_mut()));
 }
 
 /// Take vte out of its notebook; returns a reference the caller owns, NULL
@@ -328,10 +330,7 @@ fn snapshot_of(w: &Widget) -> Option<Box<TermSnapshot>> {
 }
 
 /// Exact arrangement of the terminal panel; NULL without terminals
-///
-/// # Safety
-/// `app` is the application's data.
-pub unsafe fn term_snapshot_take(app: *mut AppData) -> *mut TermSnapshot {
+pub fn term_snapshot_take(app: *mut AppData) -> *mut TermSnapshot {
     cur_box(app).and_then(|b| b.first_child()).and_then(|r| snapshot_of(&r)).map_or(null_mut(), Box::into_raw)
 }
 
@@ -393,12 +392,12 @@ fn take_from(pool: &mut Vec<Widget>, vte: &Widget) -> bool {
     }
 }
 
-unsafe fn rebuild_snapshot(app: *mut AppData, snap: &TermSnapshot, taken: &mut Vec<Widget>, spare: *mut CPtrArray) -> Option<Widget> {
+fn rebuild_snapshot(app: *mut AppData, snap: &TermSnapshot, taken: &mut Vec<Widget>, spare: Spare) -> Option<Widget> {
     match snap {
         TermSnapshot::Pane { terms, current } => {
             let nb = notebook_new(app);
             for vte in terms.iter().filter_map(WeakRef::upgrade) {
-                if take_from(taken, &vte) || spare_take(spare, &vte).is_some() {
+                if take_from(taken, &vte) || spare.take(&vte).is_some() {
                     notebook_add(&nb, &vte, None, -1);
                 } else if spare.is_null() && notebook_of(&vte).is_some() {
                     // Moved into an editor or preview notebook since the snapshot: bring it back
@@ -436,6 +435,7 @@ unsafe fn rebuild_snapshot(app: *mut AppData, snap: &TermSnapshot, taken: &mut V
 /// `app` is the application's data, `snap` NULL or a snapshot, `spare`
 /// NULL or an array of referenced terminals.
 pub unsafe fn term_snapshot_restore(app: *mut AppData, snap: *const TermSnapshot, spare: *mut CPtrArray) {
+    let spare = Spare(spare);
     let Some(b) = cur_box(app) else { return };
     let mut taken = take_all_out(app, &b);
     if let Some(root) = snap.as_ref().and_then(|s| rebuild_snapshot(app, s, &mut taken, spare)) {

@@ -166,8 +166,7 @@ mod vte {
     }
 
     fn pane_count() -> u32 {
-        // SAFETY: the case's AppData
-        unsafe { term_pane_count(app()) }
+        term_pane_count(app())
     }
 
     fn spawn(new_row: bool) {
