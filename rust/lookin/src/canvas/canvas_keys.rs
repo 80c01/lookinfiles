@@ -86,12 +86,12 @@ unsafe fn block_key(p: *mut CanvasPage, it: *mut CanvasItem, keyval: c_uint, sta
 /// Ctrl+V with a picture in the clipboard: new picture. Text pasted in a
 /// text box or a table cell stays text.
 unsafe fn paste_picture(p: *mut CanvasPage) -> bool {
-    let clip = gtk::gtk_widget_get_clipboard((*p).root);
-    if canvas_media_clipboard_has_picture(clip) == 0 {
+    let clip: gtk4::gdk::Clipboard = gtk4::glib::translate::from_glib_none(gtk::gtk_widget_get_clipboard((*p).root));
+    if !canvas_media_clipboard_has_picture(Some(&clip)) {
         return false;
     }
     let it = canvas_page_focused_item(p);
-    if !it.is_null() && canvas_page_focused_widget(p) != (*it).frame && canvas_media_clipboard_has_text(clip) != 0 {
+    if !it.is_null() && canvas_page_focused_widget(p) != (*it).frame && canvas_media_clipboard_has_text(Some(&clip)) {
         return false;
     }
     let (mut x, mut y) = (0, 0);

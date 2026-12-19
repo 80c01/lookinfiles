@@ -680,14 +680,18 @@ unsafe extern "C" fn on_leave(_ctrl: *mut c_void, data: *mut c_void) {
     (*(data as *mut CanvasPage)).pointer_in = FALSE;
 }
 
-unsafe extern "C" fn on_new_picture(p: *mut c_void, src: *const c_char, x: c_int, y: c_int, w: c_int, h: c_int) {
-    canvas_page_new_picture(p.cast(), src, x, y, w, h);
-}
-
 unsafe extern "C" fn on_drop(_target: *mut gtk::GtkDropTarget, value: *const gobject::GValue, x: f64, y: f64,
                              data: *mut c_void) -> Gboolean {
     let p = data as *mut CanvasPage;
-    canvas_media_drop_files(value, (*p).dir, x as c_int, y as c_int, CANVAS_NEW_OFFSET, Some(on_new_picture), p.cast())
+    let on_new_picture = |src: &str, x, y, w, h| {
+        let src = crate::glib::cstring(src.as_bytes());
+        canvas_page_new_picture(p, src.as_ptr(), x, y, w, h);
+    };
+    let dir = (!(*p).dir.is_null()).then(|| c_path((*p).dir));
+    // SAFETY: GTK hands a live GValue (a GValue is a glib::Value)
+    let value = gtk4::glib::Value::from_glib_ptr_borrow(value);
+    canvas_media_drop_files(value, dir.as_deref(), x as c_int, y as c_int, CANVAS_NEW_OFFSET, Some(&on_new_picture))
+        as Gboolean
 }
 
 /// The pointer on the page: controllers added to the page surface

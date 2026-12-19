@@ -14,6 +14,7 @@ use crate::canvas::canvas_page::{canvas_page_add_copies, canvas_page_new_picture
                                canvas_page_remove_selected, canvas_page_selected_doc};
 use crate::glib::Gboolean;
 use gtk4::ffi as gtk;
+use gtk4::glib::translate::from_glib_none;
 use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as gl;
@@ -240,15 +241,16 @@ unsafe extern "C" fn on_picture_read(source: *mut gobject::GObject, result: *mut
     }
     let p = root_page((*job).root);
     if !texture.is_null() && page_still(p, (*job).generation) {
-        let src = canvas_media_save_texture(texture, (*p).dir);
-        if !src.is_null() {
-            canvas_page_new_picture(p, src, (*job).x, (*job).y, gdk::gdk_texture_get_width(texture),
+        let texture_rs: gtk4::gdk::Texture = from_glib_none(texture);
+        let src = canvas_media_save_texture(Some(&texture_rs), Some(&c_path((*p).dir)));
+        if let Some(src) = src {
+            let src = crate::glib::cstring(src.as_bytes());
+            canvas_page_new_picture(p, src.as_ptr(), (*job).x, (*job).y, gdk::gdk_texture_get_width(texture),
                                     gdk::gdk_texture_get_height(texture));
         } else {
             g_log(std::ptr::null(), LOG_LEVEL_WARNING, c"canvas: cannot save the pasted picture in %s".as_ptr(),
                   (*p).dir);
         }
-        gl::g_free(src.cast());
     }
     if !texture.is_null() {
         gobject::g_object_unref(texture.cast());
@@ -267,7 +269,7 @@ pub unsafe extern "C" fn canvas_clip_paste_picture(p: *mut CanvasPage, x: c_int,
         return FALSE;
     }
     let clip = gtk::gtk_widget_get_clipboard((*p).root);
-    if canvas_media_clipboard_has_picture(clip) == 0 {
+    if !canvas_media_clipboard_has_picture(Some(&from_glib_none(clip))) {
         return FALSE;
     }
     let job = read_job(p, x, y);
@@ -298,7 +300,7 @@ unsafe fn paste_text(p: *mut CanvasPage, x: c_int, y: c_int) -> bool {
         return false;
     }
     let clip = gtk::gtk_widget_get_clipboard((*p).root);
-    if canvas_media_clipboard_has_text(clip) == 0 {
+    if !canvas_media_clipboard_has_text(Some(&from_glib_none(clip))) {
         return false;
     }
     let job = read_job(p, x, y);
@@ -316,8 +318,8 @@ pub unsafe extern "C" fn canvas_clip_can_paste(p: *mut CanvasPage) -> Gboolean {
     }
     let clip = gtk::gtk_widget_get_clipboard((*p).root);
     (gdk::gdk_content_formats_contain_mime_type(gdk::gdk_clipboard_get_formats(clip), CLIP_MIME.as_ptr()) != 0
-        || canvas_media_clipboard_has_picture(clip) != 0
-        || canvas_media_clipboard_has_text(clip) != 0) as Gboolean
+        || canvas_media_clipboard_has_picture(Some(&from_glib_none(clip)))
+        || canvas_media_clipboard_has_text(Some(&from_glib_none(clip)))) as Gboolean
 }
 
 /// Paste of the context menu, at (x, y): copied blocks, else a picture,

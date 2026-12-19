@@ -4,12 +4,12 @@
 //! picture called back at its place).
 
 use crate::support::display::no_display;
-use crate::support::{cstr, owned, set_contents, setenv, tmp_dir, Suite};
+use crate::support::{cstr, set_contents, setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::gdk_pixbuf::ffi as px;
 use lookin::canvas::canvas_media::*;
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_void, CStr};
+use std::ffi::{c_char, c_void};
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
 
@@ -33,9 +33,7 @@ fn calls() -> String {
     CALLS.with_borrow(String::clone)
 }
 
-unsafe extern "C" fn on_picture(p: *mut c_void, src: *const c_char, x: c_int, y: c_int, w: c_int, h: c_int) {
-    // SAFETY: the module passes a C string
-    let src = unsafe { CStr::from_ptr(src) }.to_str().unwrap();
+fn on_picture(p: *mut c_void, src: &str, x: i32, y: i32, w: i32, h: i32) {
     CALLS.with_borrow_mut(|c| c.push_str(&format!("{src} {x},{y} {w}x{h} {:p};", p)));
 }
 
@@ -68,25 +66,25 @@ fn clipboard() {
     // SAFETY: GTK started; the default display's clipboard
     unsafe {
         let clip = gdk::gdk_display_get_clipboard(gdk::gdk_display_get_default());
-        assert_eq!(canvas_media_clipboard_has_picture(null_mut()), 0);
-        assert_eq!(canvas_media_clipboard_has_text(null_mut()), 0);
+        assert_eq!(canvas_media_clipboard_has_picture(None) as i32, 0);
+        assert_eq!(canvas_media_clipboard_has_text(None) as i32, 0);
         gdk::gdk_clipboard_set_text(clip, c"words".as_ptr());
-        assert_eq!(canvas_media_clipboard_has_picture(clip), 0);
-        assert_ne!(canvas_media_clipboard_has_text(clip), 0);
+        assert_eq!(canvas_media_clipboard_has_picture(Some(&glib::translate::from_glib_none(clip))) as i32, 0);
+        assert_ne!(canvas_media_clipboard_has_text(Some(&glib::translate::from_glib_none(clip))) as i32, 0);
         let t = texture_new(4, 3);
         gdk::gdk_clipboard_set_texture(clip, t);
-        assert_ne!(canvas_media_clipboard_has_picture(clip), 0);
-        assert_eq!(canvas_media_clipboard_has_text(clip), 0);
+        assert_ne!(canvas_media_clipboard_has_picture(Some(&glib::translate::from_glib_none(clip))) as i32, 0);
+        assert_eq!(canvas_media_clipboard_has_text(Some(&glib::translate::from_glib_none(clip))) as i32, 0);
         gdk::gdk_clipboard_set_content(clip, null_mut());
-        assert_eq!(canvas_media_clipboard_has_picture(clip), 0);
+        assert_eq!(canvas_media_clipboard_has_picture(Some(&glib::translate::from_glib_none(clip))) as i32, 0);
         glib::gobject_ffi::g_object_unref(t.cast());
     }
 }
 
 fn save_texture(t: *mut gdk::GdkTexture, dir: Option<&Path>) -> Option<String> {
-    let d = dir.map(|d| cstr(d.to_str().unwrap()));
-    // SAFETY: NULL or a texture, NULL or a C string; the result handed over
-    unsafe { owned(canvas_media_save_texture(t, d.as_ref().map_or(null(), |d| d.as_ptr()))) }
+    // SAFETY: NULL or a texture
+    let t: Option<gtk4::gdk::Texture> = unsafe { glib::translate::from_glib_none(t) };
+    canvas_media_save_texture(t.as_ref(), dir)
 }
 
 fn save() {
@@ -138,12 +136,10 @@ fn file_list(paths: &[&PathBuf]) -> glib::gobject_ffi::GValue {
 }
 
 fn drop_files(v: &glib::gobject_ffi::GValue, dir: Option<&Path>, x: i32, y: i32, step: i32, cb: bool, page: *mut c_void) -> bool {
-    let d = dir.map(|d| cstr(d.to_str().unwrap()));
-    // SAFETY: a GValue, NULL or a C string, the callback
-    unsafe {
-        canvas_media_drop_files(v, d.as_ref().map_or(null(), |d| d.as_ptr()), x, y, step, if cb { Some(on_picture) } else { None }, page)
-            != 0
-    }
+    let f = |src: &str, x, y, w, h| on_picture(page, src, x, y, w, h);
+    // SAFETY: an initialized GValue
+    let value = unsafe { glib::Value::from_glib_ptr_borrow(v) };
+    canvas_media_drop_files(value, dir, x, y, step, if cb { Some(&f) } else { None })
 }
 
 fn unset(v: &mut glib::gobject_ffi::GValue) {
