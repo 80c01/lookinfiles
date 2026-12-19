@@ -302,7 +302,7 @@ pub fn ssh_session_cleanup_stale() -> c_uint {
             if pid <= 0 || name.get(used) != Some(&b'-') || pid == me {
                 continue;
             }
-            if libc::kill(pid as libc::pid_t, 0) == 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH) {
+            if nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid as libc::pid_t), None) != Err(nix::errno::Errno::ESRCH) {
                 continue; // still running
             }
             let namec = glib::cstring(&name);
@@ -492,9 +492,9 @@ pub fn ssh_session_quote(arg: &[u8]) -> Vec<u8> {
 /// killed when the application ends (even by a crash)
 #[cfg(unix)]
 unsafe extern "C" fn child_setup(_data: *mut c_void) {
-    libc::setsid();
+    let _ = nix::unistd::setsid();
     #[cfg(target_os = "linux")]
-    libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+    let _ = nix::sys::prctl::set_pdeathsig(nix::sys::signal::Signal::SIGTERM);
 }
 
 pub extern "C" fn ssh_session_launcher(flags: c_int) -> *mut c_void {
