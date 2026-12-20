@@ -1,14 +1,12 @@
 //! What the files of the editor modes share (editor/editor_modes_private.rs):
 //! the mode state of a tab, its prefixes, and the functions of the mode
-//! files. The editor_block_cursor suite (rust/lookin/tests/unit) checks
-//! editor_mode_state_rust_offset() against the layout of EditorModeState.
+//! files.
 
 use crate::core::app_types::{AppData, EditorTab};
 use crate::glib::Gboolean;
-use gtk4::ffi::{GtkTextMark, GtkWidget};
+use gtk4::ffi::GtkWidget;
 use gtk4::prelude::Cast as _;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::mem::{offset_of, size_of};
+use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 
 /// EmacsPrefix
 pub type EmacsPrefix = c_int;
@@ -54,8 +52,8 @@ pub struct EmacsIsearchStep {
     pub forward: Gboolean,
 }
 
-/// EditorModeState: mode-specific data for one EditorTab
-#[repr(C)]
+/// EditorModeState: mode-specific data for one EditorTab, owned by the tab
+/// (editor_modes_init_tab() boxes it, editor_modes_free_tab() drops it)
 pub struct EditorModeState {
     pub tab: *mut EditorTab,
     pub app: *mut AppData,
@@ -63,18 +61,18 @@ pub struct EditorModeState {
     pub tags_initialized: Gboolean,
 
     // --- Notepad UI & State ---
-    pub np_box: *mut GtkWidget,
-    pub np_find_bar: *mut GtkWidget,
-    pub np_find_entry: *mut GtkWidget,
-    pub np_replace_entry: *mut GtkWidget,
-    pub np_replace_box: *mut GtkWidget,
-    pub np_file_label: *mut GtkWidget,
-    pub np_status_label: *mut GtkWidget,
-    pub np_info_label: *mut GtkWidget,
-    pub np_save_bar: *mut GtkWidget,
-    pub np_save_entry: *mut GtkWidget,
-    pub np_goto_bar: *mut GtkWidget,
-    pub np_goto_entry: *mut GtkWidget,
+    pub np_box: Option<gtk4::Box>,
+    pub np_find_bar: Option<gtk4::Box>,
+    pub np_find_entry: Option<gtk4::Entry>,
+    pub np_replace_entry: Option<gtk4::Entry>,
+    pub np_replace_box: Option<gtk4::Box>,
+    pub np_file_label: Option<gtk4::Label>,
+    pub np_status_label: Option<gtk4::Label>,
+    pub np_info_label: Option<gtk4::Label>,
+    pub np_save_bar: Option<gtk4::Box>,
+    pub np_save_entry: Option<gtk4::Entry>,
+    pub np_goto_bar: Option<gtk4::Box>,
+    pub np_goto_entry: Option<gtk4::Entry>,
     pub np_chord_k: Gboolean,
     pub np_ms: c_int,
     pub np_me: c_int,
@@ -83,28 +81,28 @@ pub struct EditorModeState {
     pub np_replacing: Gboolean,
 
     // --- Emacs UI & State ---
-    pub emacs_box: *mut GtkWidget,
-    pub emacs_modeline: *mut GtkWidget,
-    pub emacs_ml_status: *mut GtkWidget,
-    pub emacs_ml_bufname: *mut GtkWidget,
-    pub emacs_ml_modes: *mut GtkWidget,
-    pub emacs_ml_pos: *mut GtkWidget,
-    pub emacs_ml_linecol: *mut GtkWidget,
-    pub emacs_ml_vc: *mut GtkWidget,
-    pub emacs_minibuffer: *mut GtkWidget,
-    pub emacs_mb_prompt: *mut GtkWidget,
-    pub emacs_mb_entry: *mut GtkWidget,
-    pub emacs_mb_echo: *mut GtkWidget,
+    pub emacs_box: Option<gtk4::Box>,
+    pub emacs_modeline: Option<gtk4::Box>,
+    pub emacs_ml_status: Option<gtk4::Label>,
+    pub emacs_ml_bufname: Option<gtk4::Label>,
+    pub emacs_ml_modes: Option<gtk4::Label>,
+    pub emacs_ml_pos: Option<gtk4::Label>,
+    pub emacs_ml_linecol: Option<gtk4::Label>,
+    pub emacs_ml_vc: Option<gtk4::Label>,
+    pub emacs_minibuffer: Option<gtk4::Box>,
+    pub emacs_mb_prompt: Option<gtk4::Label>,
+    pub emacs_mb_entry: Option<gtk4::Entry>,
+    pub emacs_mb_echo: Option<gtk4::Label>,
 
     pub emacs_prefix: EmacsPrefix,
     pub emacs_mini_mode: EmacsMiniMode,
     pub emacs_mark_active: Gboolean,
-    pub emacs_mark: *mut GtkTextMark,
-    pub emacs_last_search: *mut c_char,
-    pub emacs_qr_find: *mut c_char,
-    pub emacs_qr_rep: *mut c_char,
+    pub emacs_mark: Option<gtk4::TextMark>,
+    pub emacs_last_search: Option<String>,
+    pub emacs_qr_find: Option<String>,
+    pub emacs_qr_rep: Option<String>,
     pub emacs_qr_count: c_int,
-    pub emacs_search_start_mark: *mut GtkTextMark,
+    pub emacs_search_start_mark: Option<gtk4::TextMark>,
     pub emacs_is_steps: Option<Vec<EmacsIsearchStep>>,
     pub emacs_is_origin: c_int,
     pub emacs_is_ms: c_int,
@@ -115,12 +113,12 @@ pub struct EditorModeState {
     pub emacs_is_forward: Gboolean,
     pub emacs_is_setting: Gboolean,
     pub emacs_block_on: Gboolean,
-    pub emacs_block_eol: *mut GtkWidget,
-    pub emacs_block_view: *mut GtkWidget,
+    pub emacs_block_eol: Option<gtk4::Widget>,
+    pub emacs_block_view: Option<gtk4::glib::WeakRef<gtk4::Widget>>, // forgotten when the view goes
     pub emacs_block_tick: c_uint,
     pub emacs_block_frames: c_int,
     pub emacs_prompt_cb: EmacsPromptFunc,
-    pub emacs_prompt_data: *mut c_char,
+    pub emacs_prompt_data: Option<CString>,
     pub emacs_completions: Option<Vec<String>>,
     pub emacs_complete_word: Gboolean,
     pub emacs_universal_arg: Gboolean,
@@ -133,32 +131,158 @@ pub struct EditorModeState {
     pub org_revealing: Gboolean,
 
     // --- Vim UI & State ---
-    pub vim_box: *mut GtkWidget,
-    pub vim_statusline: *mut GtkWidget,
-    pub vim_sl_mode: *mut GtkWidget,
-    pub vim_sl_file: *mut GtkWidget,
-    pub vim_sl_ruler: *mut GtkWidget,
-    pub vim_sl_info: *mut GtkWidget,
-    pub vim_commandline: *mut GtkWidget,
-    pub vim_cl_prompt: *mut GtkWidget,
-    pub vim_cl_entry: *mut GtkWidget,
-    pub vim_cl_echo: *mut GtkWidget,
+    pub vim_box: Option<gtk4::Box>,
+    pub vim_statusline: Option<gtk4::Box>,
+    pub vim_sl_mode: Option<gtk4::Label>,
+    pub vim_sl_file: Option<gtk4::Label>,
+    pub vim_sl_ruler: Option<gtk4::Label>,
+    pub vim_sl_info: Option<gtk4::Label>,
+    pub vim_commandline: Option<gtk4::Box>,
+    pub vim_cl_prompt: Option<gtk4::Label>,
+    pub vim_cl_entry: Option<gtk4::Entry>,
+    pub vim_cl_echo: Option<gtk4::Label>,
 
-    pub vim_sl_showcmd: *mut GtkWidget,
-    pub vim: Option<std::rc::Rc<VimEngine>>, // None while zeroed (g_malloc0)
+    pub vim_sl_showcmd: Option<gtk4::Label>,
+    pub vim: Option<std::rc::Rc<VimEngine>>,
     pub vim_cl_setting: Gboolean,
     pub vim_cl_ctrl_r: Gboolean,
     pub vim_echo_sticky: Gboolean,
     pub vim_ctrl_w: Gboolean,
-    pub vim_hist_prefix: *mut c_char,
-    pub vim_wild_label: *mut GtkWidget,
-    pub vim_wild: *mut *mut c_char,
-    pub vim_wild_orig: *mut c_char,
+    pub vim_hist_prefix: Option<String>,
+    pub vim_wild_label: Option<gtk4::Label>,
+    pub vim_wild: Option<Vec<Vec<u8>>>,
+    pub vim_wild_orig: Option<Vec<u8>>,
     pub vim_wild_at: usize,
     pub vim_wild_index: c_int,
     pub vim_wild_first: c_int,
     pub vim_cursor_placed: Gboolean,
     pub diag_shown: Gboolean,
+}
+
+impl Default for EditorModeState {
+    fn default() -> Self {
+        Self {
+            tab: std::ptr::null_mut(),
+            app: std::ptr::null_mut(),
+            tags_initialized: Default::default(),
+            np_box: Default::default(),
+            np_find_bar: Default::default(),
+            np_find_entry: Default::default(),
+            np_replace_entry: Default::default(),
+            np_replace_box: Default::default(),
+            np_file_label: Default::default(),
+            np_status_label: Default::default(),
+            np_info_label: Default::default(),
+            np_save_bar: Default::default(),
+            np_save_entry: Default::default(),
+            np_goto_bar: Default::default(),
+            np_goto_entry: Default::default(),
+            np_chord_k: Default::default(),
+            np_ms: Default::default(),
+            np_me: Default::default(),
+            np_origin: Default::default(),
+            np_setting: Default::default(),
+            np_replacing: Default::default(),
+            emacs_box: Default::default(),
+            emacs_modeline: Default::default(),
+            emacs_ml_status: Default::default(),
+            emacs_ml_bufname: Default::default(),
+            emacs_ml_modes: Default::default(),
+            emacs_ml_pos: Default::default(),
+            emacs_ml_linecol: Default::default(),
+            emacs_ml_vc: Default::default(),
+            emacs_minibuffer: Default::default(),
+            emacs_mb_prompt: Default::default(),
+            emacs_mb_entry: Default::default(),
+            emacs_mb_echo: Default::default(),
+            emacs_prefix: Default::default(),
+            emacs_mini_mode: Default::default(),
+            emacs_mark_active: Default::default(),
+            emacs_mark: Default::default(),
+            emacs_last_search: Default::default(),
+            emacs_qr_find: Default::default(),
+            emacs_qr_rep: Default::default(),
+            emacs_qr_count: Default::default(),
+            emacs_search_start_mark: Default::default(),
+            emacs_is_steps: Default::default(),
+            emacs_is_origin: Default::default(),
+            emacs_is_ms: Default::default(),
+            emacs_is_me: Default::default(),
+            emacs_is_has: Default::default(),
+            emacs_is_failing: Default::default(),
+            emacs_is_wrapped: Default::default(),
+            emacs_is_forward: Default::default(),
+            emacs_is_setting: Default::default(),
+            emacs_block_on: Default::default(),
+            emacs_block_eol: Default::default(),
+            emacs_block_view: Default::default(),
+            emacs_block_tick: Default::default(),
+            emacs_block_frames: Default::default(),
+            emacs_prompt_cb: Default::default(),
+            emacs_prompt_data: Default::default(),
+            emacs_completions: Default::default(),
+            emacs_complete_word: Default::default(),
+            emacs_universal_arg: Default::default(),
+            emacs_last_set_mark: Default::default(),
+            emacs_recenter_step: Default::default(),
+            emacs_auto_revert: Default::default(),
+            org_prefix: Default::default(),
+            org_revealing: Default::default(),
+            vim_box: Default::default(),
+            vim_statusline: Default::default(),
+            vim_sl_mode: Default::default(),
+            vim_sl_file: Default::default(),
+            vim_sl_ruler: Default::default(),
+            vim_sl_info: Default::default(),
+            vim_commandline: Default::default(),
+            vim_cl_prompt: Default::default(),
+            vim_cl_entry: Default::default(),
+            vim_cl_echo: Default::default(),
+            vim_sl_showcmd: Default::default(),
+            vim: Default::default(),
+            vim_cl_setting: Default::default(),
+            vim_cl_ctrl_r: Default::default(),
+            vim_echo_sticky: Default::default(),
+            vim_ctrl_w: Default::default(),
+            vim_hist_prefix: Default::default(),
+            vim_wild_label: Default::default(),
+            vim_wild: Default::default(),
+            vim_wild_orig: Default::default(),
+            vim_wild_at: Default::default(),
+            vim_wild_index: Default::default(),
+            vim_wild_first: Default::default(),
+            vim_cursor_placed: Default::default(),
+            diag_shown: Default::default(),
+        }
+    }
+}
+
+/// The raw pointer of a widget field of EditorModeState (NULL for None),
+/// for the C-shaped code not moved to gtk4-rs yet. Borrowed: valid while
+/// the state holds the widget
+pub trait WidgetPtr {
+    fn p(&self) -> *mut GtkWidget;
+}
+
+impl<T: gtk4::prelude::IsA<gtk4::Widget>> WidgetPtr for Option<T> {
+    fn p(&self) -> *mut GtkWidget {
+        self.as_ref().map_or(std::ptr::null_mut(), |w| gtk4::glib::object::ObjectType::as_ptr(w.upcast_ref::<gtk4::Widget>()))
+    }
+}
+
+/// A new mode state of tab in app, owned by the tab (mode_state_free())
+pub fn mode_state_new(tab: *mut EditorTab, app: *mut AppData) -> *mut c_void {
+    Box::into_raw(Box::new(EditorModeState { tab, app, ..Default::default() })).cast()
+}
+
+/// Free a mode state of mode_state_new() (NULL: nothing)
+///
+/// # Safety
+/// `st` is NULL or a state of mode_state_new() not freed yet.
+pub unsafe fn mode_state_free(st: *mut c_void) {
+    if !st.is_null() {
+        drop(Box::from_raw(st.cast::<EditorModeState>()));
+    }
 }
 
 /// The mode state of tab, or NULL
@@ -192,56 +316,6 @@ pub fn tab_vim(tab: *mut EditorTab) -> Option<std::rc::Rc<VimEngine>> {
             None
         }
     }
-}
-
-// ---- Layout, for the unit tests ----
-
-fn pointee_size<T>(_: *const T) -> usize {
-    size_of::<T>()
-}
-
-macro_rules! fields {
-    ($t:ty; $($f:ident),* $(,)?) => {{
-        let value = std::mem::MaybeUninit::<$t>::uninit();
-        let base = value.as_ptr();
-        // SAFETY: addr_of! takes the address of a field without reading it
-        vec![$((stringify!($f), offset_of!($t, $f), pointee_size(unsafe { std::ptr::addr_of!((*base).$f) }))),*]
-    }};
-}
-
-fn layout() -> Vec<(&'static str, usize, usize)> {
-    fields!(EditorModeState; tab, app, tags_initialized, np_box, np_find_bar, np_find_entry, np_replace_entry,
-        np_replace_box, np_file_label, np_status_label, np_info_label, np_save_bar, np_save_entry, np_goto_bar,
-        np_goto_entry, np_chord_k, np_ms, np_me, np_origin, np_setting, np_replacing, emacs_box, emacs_modeline,
-        emacs_ml_status, emacs_ml_bufname, emacs_ml_modes, emacs_ml_pos, emacs_ml_linecol, emacs_ml_vc,
-        emacs_minibuffer, emacs_mb_prompt, emacs_mb_entry, emacs_mb_echo, emacs_prefix, emacs_mini_mode,
-        emacs_mark_active, emacs_mark, emacs_last_search, emacs_qr_find, emacs_qr_rep, emacs_qr_count,
-        emacs_search_start_mark, emacs_is_steps, emacs_is_origin, emacs_is_ms, emacs_is_me, emacs_is_has,
-        emacs_is_failing, emacs_is_wrapped, emacs_is_forward, emacs_is_setting, emacs_block_on, emacs_block_eol,
-        emacs_block_view, emacs_block_tick, emacs_block_frames, emacs_prompt_cb, emacs_prompt_data,
-        emacs_completions, emacs_complete_word, emacs_universal_arg, emacs_last_set_mark, emacs_recenter_step,
-        emacs_auto_revert, org_prefix, org_revealing, vim_box, vim_statusline, vim_sl_mode, vim_sl_file,
-        vim_sl_ruler, vim_sl_info, vim_commandline, vim_cl_prompt, vim_cl_entry, vim_cl_echo, vim_sl_showcmd, vim,
-        vim_cl_setting, vim_cl_ctrl_r, vim_echo_sticky, vim_ctrl_w, vim_hist_prefix, vim_wild_label, vim_wild,
-        vim_wild_orig, vim_wild_at, vim_wild_index, vim_wild_first, vim_cursor_placed, diag_shown)
-}
-
-/// The offset of a field of EditorModeState in the Rust mirror, -1 if it
-/// has none; with field NULL, the size of the structure
-///
-/// # Safety
-/// `field` is NULL or a C string.
-pub unsafe extern "C" fn editor_mode_state_rust_offset(field: *const c_char) -> isize {
-    if field.is_null() {
-        return size_of::<EditorModeState>() as isize;
-    }
-    let name = CStr::from_ptr(field).to_bytes();
-    layout().iter().find(|(n, ..)| n.as_bytes() == name).map_or(-1, |&(_, o, _)| o as isize)
-}
-
-/// The number of fields of EditorModeState in the Rust mirror
-pub extern "C" fn editor_mode_state_rust_fields() -> usize {
-    layout().len()
 }
 
 // ---- Helpers of the Rust editor modules ----

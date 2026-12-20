@@ -6,6 +6,7 @@
 //! / org_time; this module maps keys to commands and applies their result
 //! to the buffer (one undo step, folds and cursor kept).
 
+use crate::editor::editor_modes_private::WidgetPtr;
 use crate::editor::editor::editor_open_file;
 use crate::editor::editor_modes::editor_tab_label_update;
 use crate::editor::editor_emacs::{emacs_echo, emacs_prompt, emacs_prompt_set_completions};
@@ -89,8 +90,8 @@ unsafe fn org_echo(tab: *mut EditorTab, msg: *const c_char) {
     if (*tab).mode == EDITOR_MODE_VIM {
         vim_echo(tab, msg);
     } else if (*tab).mode == EDITOR_MODE_NOTEPAD {
-        if !st.is_null() && !(*st).np_status_label.is_null() {
-            gtk::gtk_label_set_text((*st).np_status_label.cast(), if msg.is_null() { c"".as_ptr() } else { msg });
+        if !st.is_null() && !(*st).np_status_label.is_none() {
+            gtk::gtk_label_set_text((*st).np_status_label.p().cast(), if msg.is_null() { c"".as_ptr() } else { msg });
         }
     } else {
         emacs_echo(tab, msg);

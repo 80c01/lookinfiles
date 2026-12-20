@@ -2,9 +2,10 @@
 //! command line and the host side of the Vim engine (vim_engine.rs), which
 //! does the editing itself.
 
+use crate::editor::editor_modes_private::WidgetPtr;
 use crate::editor::editor::{editor_close_other_views, editor_close_tab, editor_open_file, editor_save_current_force, editor_split_tab, editor_toggle_line_numbers};
 use crate::editor::editor_modes::editor_modes_update_status;
-use crate::editor::editor_modes::{editor_bar_label_shrinkable, editor_modes_step_tab, editor_save_tab_as};
+use crate::editor::editor_modes::{editor_modes_step_tab, editor_save_tab_as};
 use crate::code::code_complete::{code_complete_hide, code_complete_trigger};
 use crate::code::code_goto::code_goto_implementation;
 use crate::code::code_help::code_help_show;
@@ -15,7 +16,7 @@ use crate::code::code_refs_find::code_refs_find;
 use crate::core::app_events::{app_emit, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL};
 use crate::core::app_types::EditorTab;
 use crate::editor::editor_block_cursor::emacs_block_cursor_set;
-use crate::editor::editor_defs::{EditorMoveDirection, EDITOR_MOVE_DOWN, EDITOR_MOVE_RIGHT};
+use crate::editor::editor_defs::{tab_view, widget_of, EditorMoveDirection, EDITOR_MOVE_DOWN, EDITOR_MOVE_RIGHT};
 use crate::editor::editor_expand::editor_expand_run;
 use crate::editor::editor_fold::{editor_fold_run, EDITOR_FOLD_CLOSE, EDITOR_FOLD_CLOSE_ALL_LEVELS,
                                  EDITOR_FOLD_CLOSE_EVERYTHING, EDITOR_FOLD_NEXT, EDITOR_FOLD_OPEN,
@@ -39,11 +40,10 @@ use crate::widgets::color_column::{color_column_get, color_column_set};
 use crate::widgets::diff_gutter::diff_gutter_get_line_numbers;
 use crate::widgets::filler_lines::filler_lines_set;
 use gtk4::ffi as gtk;
-use gtk4::ffi::{GtkTextIter, GtkWidget};
+use gtk4::ffi::GtkTextIter;
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
-use gtk4::pango::ffi as pango;
 use gtk4::glib::translate::{IntoGlib, ToGlibPtr, ToGlibPtrMut};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
@@ -114,17 +114,17 @@ unsafe fn set_echo(tab: *mut EditorTab, msg: *const c_char, error: bool) {
     }
     let st = state_of(tab);
     (*st).diag_shown = FALSE;
-    if (*st).vim_cl_echo.is_null() {
+    if (*st).vim_cl_echo.is_none() {
         return;
     }
-    if !(*st).vim_cl_echo.is_null() {
-        editor_info_clear_diag_classes(&crate::gtk_glue::borrow_c((*st).vim_cl_echo));
+    if !(*st).vim_cl_echo.is_none() {
+        editor_info_clear_diag_classes(&crate::gtk_glue::borrow_c((*st).vim_cl_echo.p()));
     }
-    crate::test_hooks::gtk_label_set_text((*st).vim_cl_echo.cast(), if msg.is_null() { c"".as_ptr() } else { msg });
+    crate::test_hooks::gtk_label_set_text((*st).vim_cl_echo.p().cast(), if msg.is_null() { c"".as_ptr() } else { msg });
     if error {
-        gtk::gtk_widget_add_css_class((*st).vim_cl_echo, c"vim-message-error".as_ptr());
+        gtk::gtk_widget_add_css_class((*st).vim_cl_echo.p(), c"vim-message-error".as_ptr());
     } else {
-        gtk::gtk_widget_remove_css_class((*st).vim_cl_echo, c"vim-message-error".as_ptr());
+        gtk::gtk_widget_remove_css_class((*st).vim_cl_echo.p(), c"vim-message-error".as_ptr());
     }
     (*st).vim_echo_sticky = (!msg.is_null() && !libc::strchr(msg, b'\n' as c_int).is_null()) as Gboolean;
 }
@@ -215,58 +215,60 @@ fn badge_class(m: c_int) -> &'static CStr {
 // Wildmenu: Tab completion of the Ex command line
 // ---------------------------------------------------------------------------
 
-unsafe fn wild_free(st: *mut EditorModeState) {
-    if !(*st).vim_wild.is_null() {
-        glib::g_strfreev((*st).vim_wild);
-        (*st).vim_wild = null_mut();
-    }
-    if !(*st).vim_wild_orig.is_null() {
-        glib::g_free((*st).vim_wild_orig.cast());
-        (*st).vim_wild_orig = null_mut();
+fn wild_free(st: &mut EditorModeState) {
+    st.vim_wild = None;
+    st.vim_wild_orig = None;
+}
+
+/// Show only the completion list in the statusline (show), or everything
+/// but it
+fn wild_show(st: &EditorModeState, show: bool) {
+    let Some(line) = &st.vim_statusline else { return };
+    let mut c = line.first_child();
+    while let Some(w) = c {
+        let is_wild = st.vim_wild_label.as_ref().is_some_and(|l| l.upcast_ref::<gtk4::Widget>() == &w);
+        w.set_visible(is_wild == show);
+        c = w.next_sibling();
     }
 }
 
 /// Hide the completion list and show the statusline again
 unsafe fn wild_clear(st: *mut EditorModeState) {
-    if (*st).vim_wild.is_null() {
+    let st = &mut *st;
+    if st.vim_wild.is_none() {
         return;
     }
     wild_free(st);
-    let mut c = gtk::gtk_widget_get_first_child((*st).vim_statusline);
-    while !c.is_null() {
-        gtk::gtk_widget_set_visible(c, (c != (*st).vim_wild_label) as Gboolean);
-        c = gtk::gtk_widget_get_next_sibling(c);
-    }
+    wild_show(st, false);
 }
 
-unsafe fn text_width(w: *mut GtkWidget, text: *const c_char) -> c_int {
-    let layout = gtk::gtk_widget_create_pango_layout(w, text);
-    let mut width: c_int = 0;
-    pango::pango_layout_get_pixel_size(layout, &mut width, null_mut());
-    gobject::g_object_unref(layout.cast());
-    width
+fn text_width(w: &gtk4::Label, text: &str) -> c_int {
+    w.create_pango_layout(Some(text)).pixel_size().0
 }
 
 /// The completions that fit in the statusline, around the current one
 /// ("<" / ">" mark more on either side), the current one highlighted
 unsafe fn wild_render(st: *mut EditorModeState) {
-    let label = (*st).vim_wild_label;
-    let n = glib::g_strv_length((*st).vim_wild) as c_int;
-    let cur = (*st).vim_wild_index.max(0);
-    let wild = (*st).vim_wild;
-    let item = |i: c_int| *wild.add(i as usize);
-    let widths: Vec<c_int> = (0..n).map(|i| text_width(label, item(i))).collect();
-    let sep = text_width(label, c"  ".as_ptr());
-    let arrow = text_width(label, c"< ".as_ptr());
-    let mut avail = gtk::gtk_widget_get_width((*st).vim_statusline) - 24;
+    let st = &mut *st;
+    let (Some(label), Some(line), Some(wild)) = (st.vim_wild_label.clone(), st.vim_statusline.clone(), st.vim_wild.clone())
+    else {
+        return;
+    };
+    let n = wild.len() as c_int;
+    let cur = st.vim_wild_index.max(0);
+    let item = |i: c_int| String::from_utf8_lossy(&wild[i as usize]).into_owned();
+    let widths: Vec<c_int> = (0..n).map(|i| text_width(&label, &item(i))).collect();
+    let sep = text_width(&label, "  ");
+    let arrow = text_width(&label, "< ");
+    let mut avail = line.width() - 24;
     if avail <= 0 {
         avail = c_int::MAX / 2; // not allocated yet: show everything
     }
 
-    if cur < (*st).vim_wild_first {
-        (*st).vim_wild_first = cur;
+    if cur < st.vim_wild_first {
+        st.vim_wild_first = cur;
     }
-    let mut first = (*st).vim_wild_first;
+    let mut first = st.vim_wild_first;
     loop {
         let mut w = if first > 0 { arrow } else { 0 };
         for i in first..=cur {
@@ -280,7 +282,7 @@ unsafe fn wild_render(st: *mut EditorModeState) {
         }
         first += 1;
     }
-    (*st).vim_wild_first = first;
+    st.vim_wild_first = first;
     let mut used = if first > 0 { arrow } else { 0 };
     let mut last = first;
     for i in first..n {
@@ -293,33 +295,31 @@ unsafe fn wild_render(st: *mut EditorModeState) {
         last = i;
     }
 
-    let markup = glib::g_string_new(if first > 0 { c"&lt; ".as_ptr() } else { c"".as_ptr() });
+    let mut markup = String::from(if first > 0 { "&lt; " } else { "" });
     for i in first..=last {
         if i > first {
-            glib::g_string_append(markup, c"  ".as_ptr());
+            markup.push_str("  ");
         }
-        let shown = if i == (*st).vim_wild_index {
-            glib::g_markup_printf_escaped(c"<span background=\"%s\" foreground=\"%s\">%s</span>".as_ptr(),
-                                          palette_color(PAL_HIGHLIGHT as c_int).as_ptr(),
-                                          palette_color(PAL_HIGHLIGHT_FG as c_int).as_ptr(), item(i))
+        let escaped = gtk4::glib::markup_escape_text(&item(i));
+        if i == st.vim_wild_index {
+            markup.push_str(&format!("<span background=\"{}\" foreground=\"{}\">{}</span>",
+                                     palette_color(PAL_HIGHLIGHT as c_int).to_string_lossy(),
+                                     palette_color(PAL_HIGHLIGHT_FG as c_int).to_string_lossy(), escaped));
         } else {
-            glib::g_markup_escape_text(item(i), -1)
-        };
-        glib::g_string_append(markup, shown);
-        glib::g_free(shown.cast());
+            markup.push_str(&escaped);
+        }
     }
     if last < n - 1 {
-        glib::g_string_append(markup, c" &gt;".as_ptr());
+        markup.push_str(" &gt;");
     }
-    gtk::gtk_label_set_markup(label.cast(), (*markup).str);
-    glib::g_string_free(markup, TRUE);
+    label.set_markup(&markup);
 }
 
 unsafe fn hide_cmdline(st: *mut EditorModeState) {
     wild_clear(st);
-    gtk::gtk_widget_set_visible((*st).vim_cl_prompt, FALSE);
-    gtk::gtk_widget_set_visible((*st).vim_cl_entry, FALSE);
-    gtk::gtk_widget_set_visible((*st).vim_cl_echo, TRUE);
+    gtk::gtk_widget_set_visible((*st).vim_cl_prompt.p(), FALSE);
+    gtk::gtk_widget_set_visible((*st).vim_cl_entry.p(), FALSE);
+    gtk::gtk_widget_set_visible((*st).vim_cl_echo.p(), TRUE);
 }
 
 fn on_state_changed(data: *mut c_void) {
@@ -333,12 +333,12 @@ fn on_state_changed(data: *mut c_void) {
         const CLASSES: [&CStr; 5] =
             [c"vim-mode-normal", c"vim-mode-insert", c"vim-mode-replace", c"vim-mode-visual", c"vim-mode-command"];
         for c in CLASSES {
-            gtk::gtk_widget_remove_css_class((*st).vim_sl_mode, c.as_ptr());
-            gtk::gtk_widget_remove_css_class((*st).vim_sl_ruler, c.as_ptr());
+            gtk::gtk_widget_remove_css_class((*st).vim_sl_mode.p(), c.as_ptr());
+            gtk::gtk_widget_remove_css_class((*st).vim_sl_ruler.p(), c.as_ptr());
         }
-        gtk::gtk_widget_add_css_class((*st).vim_sl_mode, badge_class(m).as_ptr());
-        gtk::gtk_widget_add_css_class((*st).vim_sl_ruler, badge_class(m).as_ptr());
-        gtk::gtk_label_set_text((*st).vim_sl_mode.cast(), badge_text(m, label).as_ptr());
+        gtk::gtk_widget_add_css_class((*st).vim_sl_mode.p(), badge_class(m).as_ptr());
+        gtk::gtk_widget_add_css_class((*st).vim_sl_ruler.p(), badge_class(m).as_ptr());
+        gtk::gtk_label_set_text((*st).vim_sl_mode.p().cast(), badge_text(m, label).as_ptr());
 
         let pending = engine::pending_keys(&e);
         let rec = e.rec_reg.get();
@@ -348,9 +348,9 @@ fn on_state_changed(data: *mut c_void) {
             pending
         };
         let showcmd = crate::glib::cstring(&showcmd);
-        gtk::gtk_label_set_text((*st).vim_sl_showcmd.cast(), showcmd.as_ptr());
+        gtk::gtk_label_set_text((*st).vim_sl_showcmd.p().cast(), showcmd.as_ptr());
 
-        if m != VIM_MODE_CMDLINE && gtk::gtk_widget_get_visible((*st).vim_cl_entry) != FALSE {
+        if m != VIM_MODE_CMDLINE && gtk::gtk_widget_get_visible((*st).vim_cl_entry.p()) != FALSE {
             hide_cmdline(st);
             if !(*tab).view.is_null() {
                 gtk::gtk_widget_grab_focus((*tab).view);
@@ -383,18 +383,17 @@ fn on_cmdline_open(data: *mut c_void, prompt: u32, text: *const c_char) {
         let st = state_of(tab);
         let mut p = [0 as c_char; 8];
         glib::g_unichar_to_utf8(prompt, p.as_mut_ptr());
-        gtk::gtk_label_set_text((*st).vim_cl_prompt.cast(), p.as_ptr());
+        gtk::gtk_label_set_text((*st).vim_cl_prompt.p().cast(), p.as_ptr());
         (*st).vim_cl_setting = TRUE;
-        gtk::gtk_editable_set_text((*st).vim_cl_entry.cast(), if text.is_null() { c"".as_ptr() } else { text });
+        gtk::gtk_editable_set_text((*st).vim_cl_entry.p().cast(), if text.is_null() { c"".as_ptr() } else { text });
         (*st).vim_cl_setting = FALSE;
-        glib::g_free((*st).vim_hist_prefix.cast());
-        (*st).vim_hist_prefix = null_mut();
+        (*st).vim_hist_prefix = None;
         wild_clear(st);
-        gtk::gtk_widget_set_visible((*st).vim_cl_echo, FALSE);
-        gtk::gtk_widget_set_visible((*st).vim_cl_prompt, TRUE);
-        gtk::gtk_widget_set_visible((*st).vim_cl_entry, TRUE);
-        gtk::gtk_widget_grab_focus((*st).vim_cl_entry);
-        gtk::gtk_editable_set_position((*st).vim_cl_entry.cast(), -1);
+        gtk::gtk_widget_set_visible((*st).vim_cl_echo.p(), FALSE);
+        gtk::gtk_widget_set_visible((*st).vim_cl_prompt.p(), TRUE);
+        gtk::gtk_widget_set_visible((*st).vim_cl_entry.p(), TRUE);
+        gtk::gtk_widget_grab_focus((*st).vim_cl_entry.p());
+        gtk::gtk_editable_set_position((*st).vim_cl_entry.p().cast(), -1);
     }
 }
 
@@ -973,7 +972,7 @@ unsafe fn cmdline_done(tab: *mut EditorTab, submit: bool) {
     if engine::mode(&e) != VIM_MODE_CMDLINE {
         return;
     }
-    let text = crate::glib::cstr(gtk::gtk_editable_get_text((*st).vim_cl_entry.cast())).unwrap_or_default().to_vec();
+    let text = crate::glib::cstr(gtk::gtk_editable_get_text((*st).vim_cl_entry.p().cast())).unwrap_or_default().to_vec();
     hide_cmdline(st);
     set_echo(tab, c"".as_ptr(), false);
     gtk::gtk_widget_grab_focus((*tab).view);
@@ -999,47 +998,46 @@ fn on_cl_changed(tab: *mut EditorTab) {
             return;
         }
         let Some(e) = engine_of(st) else { return };
-        glib::g_free((*st).vim_hist_prefix.cast());
-        (*st).vim_hist_prefix = null_mut();
+        (*st).vim_hist_prefix = None;
         wild_clear(st);
-        let text = crate::glib::cstr(gtk::gtk_editable_get_text((*st).vim_cl_entry.cast())).unwrap_or_default().to_vec();
+        let text = crate::glib::cstr(gtk::gtk_editable_get_text((*st).vim_cl_entry.p().cast())).unwrap_or_default().to_vec();
         cmdline_changed(&e, &text);
     }
 }
 
 unsafe fn set_entry_text(st: *mut EditorModeState, text: *const c_char) {
     (*st).vim_cl_setting = TRUE;
-    gtk::gtk_editable_set_text((*st).vim_cl_entry.cast(), text);
-    gtk::gtk_editable_set_position((*st).vim_cl_entry.cast(), -1);
+    gtk::gtk_editable_set_text((*st).vim_cl_entry.p().cast(), text);
+    gtk::gtk_editable_set_position((*st).vim_cl_entry.p().cast(), -1);
     (*st).vim_cl_setting = FALSE;
 }
 
 /// Tab: complete with the first match and list them all (Vim's wildmenu);
 /// the next Tabs / Shift+Tabs cycle through them, then back to the text typed
 unsafe fn wild_complete(st: *mut EditorModeState, text: *const c_char, back: bool) {
-    if (*st).vim_wild.is_null() {
+    if (*st).vim_wild.is_none() {
         let Some((m, at)) = cmdline_matches(crate::glib::cstr(text).unwrap_or_default()) else { return };
-        let refs: Vec<&[u8]> = m.iter().map(Vec::as_slice).collect();
-        let matches = crate::glib::strv(&refs);
-        if (*matches.add(1)).is_null() {
-            let line = glib::g_strdup_printf(c"%.*s%s".as_ptr(), at as c_int, text, *matches);
-            set_entry_text(st, line);
-            glib::g_free(line.cast());
-            glib::g_strfreev(matches);
+        let typed = crate::glib::cstr(text).unwrap_or_default();
+        let joined = |m: &[u8]| {
+            let mut line = typed[..at.min(typed.len())].to_vec();
+            line.extend_from_slice(m);
+            crate::glib::cstring(&line)
+        };
+        if m.is_empty() {
             return;
         }
-        (*st).vim_wild = matches;
-        (*st).vim_wild_orig = glib::g_strdup(text);
+        if m.len() == 1 {
+            set_entry_text(st, joined(&m[0]).as_ptr());
+            return;
+        }
+        (*st).vim_wild = Some(m);
+        (*st).vim_wild_orig = Some(typed.to_vec());
         (*st).vim_wild_at = at;
         (*st).vim_wild_index = -1;
         (*st).vim_wild_first = 0;
-        let mut c = gtk::gtk_widget_get_first_child((*st).vim_statusline);
-        while !c.is_null() {
-            gtk::gtk_widget_set_visible(c, (c == (*st).vim_wild_label) as Gboolean);
-            c = gtk::gtk_widget_get_next_sibling(c);
-        }
+        wild_show(&*st, true);
     }
-    let n = glib::g_strv_length((*st).vim_wild) as c_int;
+    let n = (*st).vim_wild.as_ref().map_or(0, Vec::len) as c_int;
     let mut i = (*st).vim_wild_index + if back { -1 } else { 1 };
     if i >= n {
         i = -1;
@@ -1047,21 +1045,20 @@ unsafe fn wild_complete(st: *mut EditorModeState, text: *const c_char, back: boo
         i = n - 1;
     }
     (*st).vim_wild_index = i;
-    let line = if i < 0 {
-        glib::g_strdup((*st).vim_wild_orig)
-    } else {
-        glib::g_strdup_printf(c"%.*s%s".as_ptr(), (*st).vim_wild_at as c_int, (*st).vim_wild_orig,
-                              *(*st).vim_wild.add(i as usize))
-    };
-    set_entry_text(st, line);
-    glib::g_free(line.cast());
+    let orig = (*st).vim_wild_orig.clone().unwrap_or_default();
+    let mut line = orig.clone();
+    if i >= 0 {
+        line.truncate((*st).vim_wild_at);
+        line.extend_from_slice((*st).vim_wild.as_ref().map_or(&[][..], |w| &w[i as usize]));
+    }
+    set_entry_text(st, crate::glib::cstring(&line).as_ptr());
     wild_render(st);
 }
 
 unsafe fn insert_in_entry(st: *mut EditorModeState, text: *const c_char) {
-    let mut pos = gtk::gtk_editable_get_position((*st).vim_cl_entry.cast());
-    gtk::gtk_editable_insert_text((*st).vim_cl_entry.cast(), text, -1, &mut pos);
-    gtk::gtk_editable_set_position((*st).vim_cl_entry.cast(), pos);
+    let mut pos = gtk::gtk_editable_get_position((*st).vim_cl_entry.p().cast());
+    gtk::gtk_editable_insert_text((*st).vim_cl_entry.p().cast(), text, -1, &mut pos);
+    gtk::gtk_editable_set_position((*st).vim_cl_entry.p().cast(), pos);
 }
 
 fn on_cl_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> Gboolean {
@@ -1070,7 +1067,7 @@ fn on_cl_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> Gboolean {
         let st = state_of(tab);
         let Some(e) = engine_of(st) else { return FALSE };
         let ctrl_down = state & gdk::GDK_CONTROL_MASK != 0;
-        let text = gtk::gtk_editable_get_text((*st).vim_cl_entry.cast());
+        let text = gtk::gtk_editable_get_text((*st).vim_cl_entry.p().cast());
         if (*st).vim_cl_ctrl_r != FALSE {
             // Ctrl-R {register}: insert the register text
             (*st).vim_cl_ctrl_r = FALSE;
@@ -1122,18 +1119,18 @@ fn on_cl_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> Gboolean {
            || (ctrl_down && (keyval == key(gdk::GDK_KEY_p) || keyval == key(gdk::GDK_KEY_n)))
         {
             wild_clear(st);
-            if (*st).vim_hist_prefix.is_null() {
-                (*st).vim_hist_prefix = glib::g_strdup(text);
+            if (*st).vim_hist_prefix.is_none() {
+                (*st).vim_hist_prefix = Some(String::from_utf8_lossy(crate::glib::cstr(text).unwrap_or_default()).into_owned());
             }
             let older = keyval == key(gdk::GDK_KEY_Up) || keyval == key(gdk::GDK_KEY_p);
-            let prefix = crate::glib::cstr((*st).vim_hist_prefix).unwrap_or_default();
-            if let Some(h) = cmdline_history(&e, if older { -1 } else { 1 }, prefix) {
+            let prefix = (*st).vim_hist_prefix.clone().unwrap_or_default();
+            if let Some(h) = cmdline_history(&e, if older { -1 } else { 1 }, prefix.as_bytes()) {
                 set_entry_text(st, crate::glib::cstring(&h).as_ptr());
             }
             return TRUE;
         }
         if keyval == key(gdk::GDK_KEY_Tab) || keyval == key(gdk::GDK_KEY_ISO_Left_Tab) {
-            let prompt = gtk::gtk_label_get_text((*st).vim_cl_prompt.cast());
+            let prompt = gtk::gtk_label_get_text((*st).vim_cl_prompt.p().cast());
             if eq(prompt, c":") {
                 wild_complete(st, text,
                               keyval == key(gdk::GDK_KEY_ISO_Left_Tab) || state & gdk::GDK_SHIFT_MASK != 0);
@@ -1148,7 +1145,7 @@ fn on_cl_focus_leave(tab: *mut EditorTab) {
     // SAFETY: the tab of the command line (vim_build_ui()), which it outlives
     unsafe {
         let st = state_of(tab);
-        if st.is_null() || (*st).vim.is_none() || gtk::gtk_widget_get_visible((*st).vim_cl_entry) == FALSE {
+        if st.is_null() || (*st).vim.is_none() || gtk::gtk_widget_get_visible((*st).vim_cl_entry.p()) == FALSE {
             return;
         }
         cmdline_done(tab, false);
@@ -1168,135 +1165,138 @@ fn on_vim_info_clicked(tab: *mut EditorTab) {
     }
 }
 
-unsafe fn label(text: &CStr) -> *mut GtkWidget {
-    gtk::gtk_label_new(text.as_ptr())
-}
-
 /// # Safety
 /// `tab` is an editor tab with its view (and window box), `st` its mode
 /// state.
 pub unsafe extern "C" fn vim_build_ui(tab: *mut EditorTab, st: *mut EditorModeState) {
-    let vim_box = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
+    use gtk4::pango::EllipsizeMode;
+    let vim_box = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     // The focused view of a split file hosts the shared engine
     let view_focus = gtk4::EventControllerFocus::new();
     view_focus.connect_enter(move |_| on_view_focus_enter(tab));
-    if let Some(view) = obj_ref::<gtk4::Widget>((*tab).view.cast()) {
+    if let Some(view) = tab_view(tab) {
         view.add_controller(view_focus);
     }
 
-    let statusline = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 6);
-    gtk::gtk_widget_add_css_class(statusline, c"vim-statusline".as_ptr());
+    let statusline = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+    statusline.add_css_class("vim-statusline");
 
-    (*st).vim_sl_mode = label(c"NORMAL");
-    gtk::gtk_widget_add_css_class((*st).vim_sl_mode, c"vim-mode-badge".as_ptr());
-    gtk::gtk_widget_add_css_class((*st).vim_sl_mode, c"vim-mode-normal".as_ptr());
+    let mode = gtk4::Label::new(Some("NORMAL"));
+    mode.add_css_class("vim-mode-badge");
+    mode.add_css_class("vim-mode-normal");
     // Wide enough for the longest badge ("O-PENDING") so switching modes
     // (NORMAL -> COMMAND) never changes the statusline's requested width
-    gtk::gtk_label_set_width_chars((*st).vim_sl_mode.cast(), 9);
+    mode.set_width_chars(9);
 
-    (*st).vim_sl_file = gtk::gtk_label_new(if (*tab).name.is_null() { c"[No Name]".as_ptr() } else { (*tab).name });
-    editor_bar_label_shrinkable((*st).vim_sl_file, pango::PANGO_ELLIPSIZE_MIDDLE);
-    gtk::gtk_label_set_xalign((*st).vim_sl_file.cast(), 0.0);
-    gtk::gtk_widget_set_hexpand((*st).vim_sl_file, TRUE);
+    let name = crate::glib::cstr((*tab).name).map_or("[No Name]".into(), String::from_utf8_lossy);
+    let file = gtk4::Label::new(Some(&name));
+    file.set_ellipsize(EllipsizeMode::Middle);
+    file.set_xalign(0.0);
+    file.set_hexpand(true);
 
-    (*st).vim_sl_showcmd = label(c"");
-    editor_bar_label_shrinkable((*st).vim_sl_showcmd, pango::PANGO_ELLIPSIZE_START);
-    gtk::gtk_widget_add_css_class((*st).vim_sl_showcmd, c"vim-showcmd".as_ptr());
+    let showcmd = gtk4::Label::new(Some(""));
+    showcmd.set_ellipsize(EllipsizeMode::Start);
+    showcmd.add_css_class("vim-showcmd");
     // Fixed width (like Vim's showcmd column) so typing a pending key such
     // as "g" never changes the statusline's requested width
-    gtk::gtk_label_set_width_chars((*st).vim_sl_showcmd.cast(), 10);
-    gtk::gtk_label_set_max_width_chars((*st).vim_sl_showcmd.cast(), 10);
+    showcmd.set_width_chars(10);
+    showcmd.set_max_width_chars(10);
 
-    (*st).vim_sl_info = label(c"");
-    editor_bar_label_shrinkable((*st).vim_sl_info, pango::PANGO_ELLIPSIZE_START);
-    gtk::gtk_widget_set_cursor_from_name((*st).vim_sl_info, c"pointer".as_ptr());
+    let info = gtk4::Label::new(Some(""));
+    info.set_ellipsize(EllipsizeMode::Start);
+    info.set_cursor_from_name(Some("pointer"));
     let vim_info_click = gtk4::GestureClick::new();
     vim_info_click.connect_released(move |_, _, _, _| on_vim_info_clicked(tab));
-    if let Some(info) = obj_ref::<gtk4::Widget>((*st).vim_sl_info.cast()) {
-        info.add_controller(vim_info_click);
-    }
+    info.add_controller(vim_info_click);
 
     // The ruler in the mode's colour, as Vim airline's last section: a
     // badge as wide as its text, at the right end of a fixed-width slot
     // (the line/column text changes on every focus or cursor move and must
     // not change the statusline's requested width)
-    let ruler_width = gtk::gtk_label_new(null());
-    editor_bar_label_shrinkable(ruler_width, pango::PANGO_ELLIPSIZE_START);
-    gtk::gtk_label_set_width_chars(ruler_width.cast(), 30);
-    gtk::gtk_label_set_max_width_chars(ruler_width.cast(), 30);
-    let ruler_slot = gtk::gtk_overlay_new();
-    gtk::gtk_overlay_set_child(ruler_slot.cast(), ruler_width);
-    (*st).vim_sl_ruler = label(c"  0% \u{2630}    1/1 \u{33d1} :  1");
-    editor_bar_label_shrinkable((*st).vim_sl_ruler, pango::PANGO_ELLIPSIZE_START);
-    gtk::gtk_widget_set_halign((*st).vim_sl_ruler, gtk::GTK_ALIGN_END);
-    gtk::gtk_widget_add_css_class((*st).vim_sl_ruler, c"vim-ruler-badge".as_ptr());
-    gtk::gtk_widget_add_css_class((*st).vim_sl_ruler, c"vim-mode-normal".as_ptr());
-    gtk::gtk_overlay_add_overlay(ruler_slot.cast(), (*st).vim_sl_ruler);
+    let ruler_width = gtk4::Label::new(None);
+    ruler_width.set_ellipsize(EllipsizeMode::Start);
+    ruler_width.set_width_chars(30);
+    ruler_width.set_max_width_chars(30);
+    let ruler_slot = gtk4::Overlay::new();
+    ruler_slot.set_child(Some(&ruler_width));
+    let ruler = gtk4::Label::new(Some("  0% \u{2630}    1/1 \u{33d1} :  1"));
+    ruler.set_ellipsize(EllipsizeMode::Start);
+    ruler.set_halign(gtk4::Align::End);
+    ruler.add_css_class("vim-ruler-badge");
+    ruler.add_css_class("vim-mode-normal");
+    ruler_slot.add_overlay(&ruler);
 
-    let bx: *mut gtk::GtkBox = statusline.cast();
-    gtk::gtk_box_append(bx, (*st).vim_sl_mode);
-    gtk::gtk_box_append(bx, (*st).vim_sl_file);
-    gtk::gtk_box_append(bx, (*st).vim_sl_showcmd);
-    gtk::gtk_box_append(bx, (*st).vim_sl_info);
-    gtk::gtk_box_append(bx, ruler_slot);
-    (*st).vim_wild_label = label(c"");
-    editor_bar_label_shrinkable((*st).vim_wild_label, pango::PANGO_ELLIPSIZE_END);
-    gtk::gtk_label_set_xalign((*st).vim_wild_label.cast(), 0.0);
-    gtk::gtk_widget_set_hexpand((*st).vim_wild_label, TRUE);
-    gtk::gtk_widget_set_visible((*st).vim_wild_label, FALSE);
-    gtk::gtk_box_append(bx, (*st).vim_wild_label);
-    (*st).vim_statusline = statusline;
+    statusline.append(&mode);
+    statusline.append(&file);
+    statusline.append(&showcmd);
+    statusline.append(&info);
+    statusline.append(&ruler_slot);
+    let wild = gtk4::Label::new(Some(""));
+    wild.set_ellipsize(EllipsizeMode::End);
+    wild.set_xalign(0.0);
+    wild.set_hexpand(true);
+    wild.set_visible(false);
+    statusline.append(&wild);
 
     // No spacing: the typed text follows the prompt as in Vim
-    let commandline = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 0);
-    gtk::gtk_widget_add_css_class(commandline, c"vim-commandline".as_ptr());
+    let commandline = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    commandline.add_css_class("vim-commandline");
 
-    (*st).vim_cl_prompt = label(c":");
-    gtk::gtk_widget_add_css_class((*st).vim_cl_prompt, c"vim-commandline-prompt".as_ptr());
-    gtk::gtk_widget_set_visible((*st).vim_cl_prompt, FALSE);
+    let prompt = gtk4::Label::new(Some(":"));
+    prompt.add_css_class("vim-commandline-prompt");
+    prompt.set_visible(false);
 
-    (*st).vim_cl_entry = gtk::gtk_entry_new();
-    gtk::gtk_widget_add_css_class((*st).vim_cl_entry, c"vim-commandline-entry".as_ptr());
-    gtk::gtk_widget_add_css_class((*st).vim_cl_entry, c"flat".as_ptr());
-    gtk::gtk_widget_set_hexpand((*st).vim_cl_entry, TRUE);
-    gtk::gtk_widget_set_visible((*st).vim_cl_entry, FALSE);
+    let entry = gtk4::Entry::new();
+    entry.add_css_class("vim-commandline-entry");
+    entry.add_css_class("flat");
+    entry.set_hexpand(true);
+    entry.set_visible(false);
 
-    (*st).vim_cl_echo = label(c"");
-    editor_bar_label_shrinkable((*st).vim_cl_echo, pango::PANGO_ELLIPSIZE_END);
-    gtk::gtk_label_set_xalign((*st).vim_cl_echo.cast(), 0.0);
-    gtk::gtk_widget_set_hexpand((*st).vim_cl_echo, TRUE);
+    let echo = gtk4::Label::new(Some(""));
+    echo.set_ellipsize(EllipsizeMode::End);
+    echo.set_xalign(0.0);
+    echo.set_hexpand(true);
 
-    if let Some(entry) = obj_ref::<gtk4::Entry>((*st).vim_cl_entry.cast()) {
-        entry.connect_activate(move |_| on_cl_activate(tab));
-        entry.connect_changed(move |_| on_cl_changed(tab));
-        let keys = gtk4::EventControllerKey::new();
-        keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
-        keys.connect_key_pressed(move |_, keyval, _, state| {
-            if on_cl_key(tab, keyval.into_glib(), state.bits()) != FALSE {
-                gtk4::glib::Propagation::Stop
-            } else {
-                gtk4::glib::Propagation::Proceed
-            }
-        });
-        entry.add_controller(keys);
-        let focus = gtk4::EventControllerFocus::new();
-        focus.connect_leave(move |_| on_cl_focus_leave(tab));
-        entry.add_controller(focus);
-    }
+    entry.connect_activate(move |_| on_cl_activate(tab));
+    entry.connect_changed(move |_| on_cl_changed(tab));
+    let keys = gtk4::EventControllerKey::new();
+    keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
+    keys.connect_key_pressed(move |_, keyval, _, state| {
+        if on_cl_key(tab, keyval.into_glib(), state.bits()) != FALSE {
+            gtk4::glib::Propagation::Stop
+        } else {
+            gtk4::glib::Propagation::Proceed
+        }
+    });
+    entry.add_controller(keys);
+    let focus = gtk4::EventControllerFocus::new();
+    focus.connect_leave(move |_| on_cl_focus_leave(tab));
+    entry.add_controller(focus);
 
-    let cb: *mut gtk::GtkBox = commandline.cast();
-    gtk::gtk_box_append(cb, (*st).vim_cl_prompt);
-    gtk::gtk_box_append(cb, (*st).vim_cl_entry);
-    gtk::gtk_box_append(cb, (*st).vim_cl_echo);
-    (*st).vim_commandline = commandline;
+    commandline.append(&prompt);
+    commandline.append(&entry);
+    commandline.append(&echo);
 
     // Each window has its status line (the tagbar has its own); the
     // command line is under them all
-    gtk::gtk_widget_set_visible((*st).vim_statusline, FALSE);
-    let holder = if (*tab).window.is_null() { vim_box } else { (*tab).window };
-    gtk::gtk_box_append(holder.cast(), (*st).vim_statusline);
-    gtk::gtk_box_append(vim_box.cast(), (*st).vim_commandline);
-    (*st).vim_box = vim_box;
+    statusline.set_visible(false);
+    let holder = widget_of::<gtk4::Box>((*tab).window).unwrap_or_else(|| vim_box.clone());
+    holder.append(&statusline);
+    vim_box.append(&commandline);
+
+    let st = &mut *st;
+    st.vim_sl_mode = Some(mode);
+    st.vim_sl_file = Some(file);
+    st.vim_sl_showcmd = Some(showcmd);
+    st.vim_sl_info = Some(info);
+    st.vim_sl_ruler = Some(ruler);
+    st.vim_wild_label = Some(wild);
+    st.vim_statusline = Some(statusline);
+    st.vim_cl_prompt = Some(prompt);
+    st.vim_cl_entry = Some(entry);
+    st.vim_cl_echo = Some(echo);
+    st.vim_commandline = Some(commandline);
+    st.vim_box = Some(vim_box);
 }
 
 struct SharedEngine {
@@ -1441,8 +1441,8 @@ pub unsafe extern "C" fn vim_activate(tab: *mut EditorTab) {
     hide_cmdline(st);
     gtk::gtk_text_view_set_overwrite((*tab).view.cast(), FALSE);
     filler_lines_set((*tab).view, TRUE);
-    gtk::gtk_widget_set_visible((*st).vim_statusline, TRUE);
-    editor_tagbar_set_vim(tab, (*st).vim_statusline, (*st).vim_commandline);
+    gtk::gtk_widget_set_visible((*st).vim_statusline.p(), TRUE);
+    editor_tagbar_set_vim(tab, (*st).vim_statusline.p(), (*st).vim_commandline.p());
     if let Some(e) = engine_of(st) {
         engine::reset(&e);
     }
@@ -1479,7 +1479,7 @@ pub unsafe extern "C" fn vim_deactivate(tab: *mut EditorTab) {
     if st.is_null() {
         return;
     }
-    gtk::gtk_widget_set_visible((*st).vim_statusline, FALSE);
+    gtk::gtk_widget_set_visible((*st).vim_statusline.p(), FALSE);
     editor_tagbar_set_vim(tab, null_mut(), null_mut());
     if (*st).vim.is_none() {
         return;
@@ -1502,9 +1502,8 @@ pub unsafe extern "C" fn vim_free(tab: *mut EditorTab) {
     if (*st).vim.is_some() {
         release_engine(st);
     }
-    wild_free(st);
-    glib::g_free((*st).vim_hist_prefix.cast());
-    (*st).vim_hist_prefix = null_mut();
+    wild_free(&mut *st);
+    (*st).vim_hist_prefix = None;
 }
 
 /// # Safety

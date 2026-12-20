@@ -1,5 +1,4 @@
-//! editor_block_cursor and the Rust mirror of EditorModeState
-//! (editor_modes_private.rs): the block cursor tag on the character under
+//! editor_block_cursor: the block cursor tag on the character under
 //! the cursor (above the other tags), the line-end box instead at a line
 //! end and the end, the CSS class, a passive split view leaving the tag
 //! alone, off removing the tag and hiding the box, the tag following the
@@ -7,68 +6,31 @@
 //! later tag, the box one character wide and placed for 12 frames (hidden
 //! on the next one when made passive), the handlers connected once, free
 //! stopping the frames and detaching the view.
-//!
-//! The C test compared every field's offset with the C header's
-//! (offsetof()); the C structure is gone with the C modules, so the layout
-//! case checks editor_mode_state_rust_offset() against the Rust structure's
-//! own offsets, the number of fields and the size.
 
 use crate::support::display::{no_display, window};
 use crate::support::text::{iter, set_text};
 use crate::support::widget_tree::{has_class, unref};
-use crate::support::{cstr, setenv, Suite};
+use crate::support::{setenv, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::{GtkTextBuffer, GtkWidget};
+use lookin::editor::editor_modes_private::WidgetPtr;
 use lookin::core::app_types::EditorTab;
 use lookin::editor::editor_block_cursor::{emacs_block_cursor_free, emacs_block_cursor_handlers, emacs_block_cursor_set};
 use lookin::editor::editor_defs::EDITOR_MODE_EMACS;
-use lookin::editor::editor_modes_private::{editor_mode_state_rust_fields, editor_mode_state_rust_offset, EditorModeState};
-use std::mem::{offset_of, size_of};
+use lookin::editor::editor_modes_private::EditorModeState;
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
     name: "editor_block_cursor",
     display: true,
-    cases: &[("layout", layout), ("block", block)],
+    cases: &[("block", block)],
     init: Some(init),
     ..Suite::BASE
 };
 
 fn init() {
     setenv("LANGUAGE", "C");
-}
-
-fn layout() {
-    let mut n = 0usize;
-    macro_rules! f {
-        ($($f:ident),* $(,)?) => {$(
-            let name = cstr(stringify!($f));
-            // SAFETY: a C string
-            assert_eq!(unsafe { editor_mode_state_rust_offset(name.as_ptr()) }, offset_of!(EditorModeState, $f) as isize);
-            n += 1;
-        )*};
-    }
-    f!(tab, app, tags_initialized, np_box, np_find_bar, np_find_entry, np_replace_entry, np_replace_box,
-       np_file_label, np_status_label, np_info_label, np_save_bar, np_save_entry, np_goto_bar, np_goto_entry,
-       np_chord_k, np_ms, np_me, np_origin, np_setting, np_replacing, emacs_box, emacs_modeline, emacs_ml_status,
-       emacs_ml_bufname, emacs_ml_modes, emacs_ml_pos, emacs_ml_linecol, emacs_ml_vc, emacs_minibuffer,
-       emacs_mb_prompt, emacs_mb_entry, emacs_mb_echo, emacs_prefix, emacs_mini_mode, emacs_mark_active, emacs_mark,
-       emacs_last_search, emacs_qr_find, emacs_qr_rep, emacs_qr_count, emacs_search_start_mark, emacs_is_steps,
-       emacs_is_origin, emacs_is_ms, emacs_is_me, emacs_is_has, emacs_is_failing, emacs_is_wrapped,
-       emacs_is_forward, emacs_is_setting, emacs_block_on, emacs_block_eol, emacs_block_view, emacs_block_tick,
-       emacs_block_frames, emacs_prompt_cb, emacs_prompt_data, emacs_completions, emacs_complete_word,
-       emacs_universal_arg, emacs_last_set_mark, emacs_recenter_step, emacs_auto_revert, org_prefix, org_revealing,
-       vim_box, vim_statusline, vim_sl_mode, vim_sl_file, vim_sl_ruler, vim_sl_info, vim_commandline, vim_cl_prompt,
-       vim_cl_entry, vim_cl_echo, vim_sl_showcmd, vim, vim_cl_setting, vim_cl_ctrl_r, vim_echo_sticky, vim_ctrl_w,
-       vim_hist_prefix, vim_wild_label, vim_wild, vim_wild_orig, vim_wild_at, vim_wild_index, vim_wild_first,
-       vim_cursor_placed, diag_shown);
-    assert_eq!(n, editor_mode_state_rust_fields());
-    // SAFETY: NULL or a C string
-    unsafe {
-        assert_eq!(editor_mode_state_rust_offset(null()), size_of::<EditorModeState>() as isize);
-        assert_eq!(editor_mode_state_rust_offset(c"nope".as_ptr()), -1);
-    }
 }
 
 fn spin(ms: u64) {
@@ -89,10 +51,10 @@ struct World {
 }
 
 fn world_init(text: &str) -> Box<World> {
-    // SAFETY: zeroed is how the C test made it (memset): NULL pointers,
-    // zero numbers; GTK started
+    // SAFETY: the tab zeroed as the C test made it (memset): NULL
+    // pointers, zero numbers; GTK started
     unsafe {
-        let mut w: Box<World> = Box::new(std::mem::zeroed());
+        let mut w = Box::new(World { tab: std::mem::zeroed(), st: EditorModeState::default(), win: null_mut() });
         w.tab.buffer = g::gtk_text_buffer_new(null_mut());
         set_text(w.tab.buffer, text);
         w.tab.mode_state = (&mut w.st as *mut EditorModeState).cast();
@@ -187,7 +149,7 @@ fn block() {
         emacs_block_cursor_set(&mut w.tab, 1);
         assert_ne!(w.st.emacs_block_on, 0);
         assert!(has_class(w.tab.view, "emacs-block-cursor"));
-        assert!(w.st.emacs_block_view == w.tab.view);
+        assert!(w.st.emacs_block_view.as_ref().and_then(|v| v.upgrade()).p() == w.tab.view);
         check_tagged(b, "1-2");
         let tag = block_tag(b);
         assert_eq!(g::gtk_text_tag_get_priority(tag), top_priority(b));
@@ -199,7 +161,7 @@ fn block() {
         assert_ne!(w.st.emacs_block_tick, 0); // placed again over the next frames
         spin(50);
         check_tagged(b, "");
-        let eol = w.st.emacs_block_eol;
+        let eol = w.st.emacs_block_eol.p();
         assert!(!eol.is_null());
         assert!(visible(eol));
         assert!(has_class(eol, "emacs-block-cursor-eol"));
@@ -220,14 +182,14 @@ fn block() {
         place(b, 7);
         w.tab.view_passive = 1;
         spin(100);
-        assert!(!visible(w.st.emacs_block_eol));
+        assert!(!visible(w.st.emacs_block_eol.p()));
         w.tab.view_passive = 0;
         // At the end too
         place(b, 7);
-        assert!(visible(w.st.emacs_block_eol));
+        assert!(visible(w.st.emacs_block_eol.p()));
         // Mid-line again: box hidden, the tag back
         place(b, 0);
-        assert!(!visible(w.st.emacs_block_eol));
+        assert!(!visible(w.st.emacs_block_eol.p()));
         check_tagged(b, "0-1");
         // Another tag: the block tag raised above it when placed again
         g::gtk_text_buffer_create_tag(b, c"later".as_ptr(), c"style".as_ptr(), gtk4::pango::ffi::PANGO_STYLE_ITALIC,
@@ -254,7 +216,7 @@ fn block() {
         w.tab.view_passive = 1;
         place(b, 3);
         check_tagged(b, "2-3");
-        assert!(!visible(w.st.emacs_block_eol));
+        assert!(!visible(w.st.emacs_block_eol.p()));
         w.tab.view_passive = 0;
         place(b, 4);
         check_tagged(b, "4-5");
@@ -264,7 +226,7 @@ fn block() {
         assert!(!has_class(w.tab.view, "emacs-block-cursor"));
         place(b, 5);
         check_tagged(b, "");
-        assert!(!visible(w.st.emacs_block_eol));
+        assert!(!visible(w.st.emacs_block_eol.p()));
         // Set again: the buffer's handlers connected once
         emacs_block_cursor_set(&mut w.tab, 1);
         emacs_block_cursor_set(&mut w.tab, 1);
@@ -276,7 +238,7 @@ fn block() {
         assert_ne!(w.st.emacs_block_tick, 0);
         emacs_block_cursor_free(&mut w.tab);
         assert_eq!(w.st.emacs_block_tick, 0);
-        assert!(w.st.emacs_block_view.is_null());
+        assert!(w.st.emacs_block_view.is_none());
         assert_eq!(emacs_block_cursor_handlers(&mut w.tab), 0); // the view forgot the tab
         emacs_block_cursor_free(&mut w.tab);
     }

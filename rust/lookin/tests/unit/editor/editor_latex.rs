@@ -21,6 +21,7 @@ use crate::support::{borrowed, cstr, iterate, owned, setenv, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::{GtkTextBuffer, GtkWidget};
 use gtk4::gdk::ffi as gdk;
+use lookin::editor::editor_modes_private::WidgetPtr;
 use lookin::core::app_types::{AppData, EditorTab};
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use lookin::editor::editor_emacs::{emacs_build_ui, emacs_close_minibuffer};
@@ -200,6 +201,7 @@ fn world_new(text: &str, path: Option<&str>, mode: c_int) -> *mut World {
     // as long as the program
     unsafe {
         let w = Box::into_raw(Box::new(std::mem::zeroed::<World>()));
+        std::ptr::write(&raw mut (*w).st, EditorModeState::default());
         (*w).app = glib::ffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
         (*w).main_win = g::gtk_window_new();
         g::gtk_window_set_default_size((*w).main_win.cast(), 500, 300);
@@ -218,19 +220,18 @@ fn world_new(text: &str, path: Option<&str>, mode: c_int) -> *mut World {
         (*t).mode_state = (&mut (*w).st as *mut EditorModeState).cast();
         (*w).st.tab = t;
         (*w).st.vim = (*w).vim.clone();
-        (*w).st.np_status_label = glib::gobject_ffi::g_object_ref_sink(g::gtk_label_new(c"Ctrl+K".as_ptr()).cast()).cast();
+        (*w).st.np_status_label = Some(gtk4::Label::new(Some("Ctrl+K")));
         (*t).view = g::gtk_text_view_new_with_buffer((*w).buffer);
         let sw = g::gtk_scrolled_window_new();
         g::gtk_scrolled_window_set_child(sw.cast(), (*t).view);
         g::gtk_widget_set_size_request(sw, 360, 200);
         (*w).win = window(sw);
         emacs_build_ui(t, &mut (*w).st);
-        glib::gobject_ffi::g_object_ref_sink((*w).st.emacs_box.cast());
-        (*w).st.vim_cl_echo = glib::gobject_ffi::g_object_ref_sink(g::gtk_label_new(null_mut()).cast()).cast();
-        mark((*w).st.np_status_label, c"test-message");
-        mark((*w).st.np_status_label, c"test-chord");
-        mark((*w).st.emacs_mb_echo, c"test-message");
-        mark((*w).st.vim_cl_echo, c"test-message");
+        (*w).st.vim_cl_echo = Some(gtk4::Label::new(None));
+        mark((*w).st.np_status_label.p(), c"test-message");
+        mark((*w).st.np_status_label.p(), c"test-chord");
+        mark((*w).st.emacs_mb_echo.p(), c"test-message");
+        mark((*w).st.vim_cl_echo.p(), c"test-message");
         CUR.set(w);
         editor_latex_attach(t);
         set_text((*w).buffer, text);
@@ -246,13 +247,10 @@ fn world_free(w: *mut World) {
         g::gtk_window_destroy((*w).main_win.cast());
         (*w).st.vim = None;
         (*w).vim = None; // the engine goes
-        glib::gobject_ffi::g_object_unref((*w).st.np_status_label.cast());
-        glib::gobject_ffi::g_object_unref((*w).st.vim_cl_echo.cast());
         glib::ffi::g_free((*w).tab.path.cast());
         glib::gobject_ffi::g_object_unref((*w).buffer.cast());
         glib::ffi::g_free((*w).app.cast());
-        glib::gobject_ffi::g_object_unref((*w).st.emacs_box.cast());
-        glib::ffi::g_free((*w).st.emacs_prompt_data.cast());
+        (*w).st.emacs_prompt_data = None;
         (*w).st.emacs_completions = None;
         drop(Box::from_raw(w));
     }
@@ -280,13 +278,13 @@ fn flush_prompt() {
     // SAFETY: the current world's minibuffer
     unsafe {
         let st = &mut (*cur).st;
-        let l = st.emacs_mb_prompt;
+        let l = st.emacs_mb_prompt.p();
         let text = borrowed(g::gtk_label_get_text(l.cast())).unwrap_or("").to_string();
         if st.emacs_mini_mode != EMACS_MINI_CALLBACK || text.is_empty() {
             return;
         }
         events_push(&format!("[prompt {}|{}]", text,
-                             borrowed(g::gtk_editable_get_text(st.emacs_mb_entry.cast())).unwrap_or("")));
+                             borrowed(g::gtk_editable_get_text(st.emacs_mb_entry.p().cast())).unwrap_or("")));
         g::gtk_label_set_text(l.cast(), c"".as_ptr());
     }
 }
@@ -303,17 +301,15 @@ fn answer_prompt(text: Option<&str>) {
         assert!((*st).emacs_prompt_cb.is_some());
         let Some(text) = text else {
             let cb = (*st).emacs_prompt_cb.expect("a callback");
-            let data = (*st).emacs_prompt_data;
+            let data = (*st).emacs_prompt_data.take();
             (*st).emacs_prompt_cb = None;
-            (*st).emacs_prompt_data = null_mut();
             emacs_close_minibuffer(&mut (*cur).tab);
-            cb(&mut (*cur).tab, std::ptr::null(), data);
-            glib::ffi::g_free(data.cast());
+            cb(&mut (*cur).tab, std::ptr::null(), data.as_ref().map_or(null_mut(), |d| d.as_ptr().cast_mut()));
             return;
         };
         let c = cstr(text);
-        g::gtk_editable_set_text((*st).emacs_mb_entry.cast(), c.as_ptr());
-        glib::gobject_ffi::g_signal_emit_by_name((*st).emacs_mb_entry.cast(), c"activate".as_ptr());
+        g::gtk_editable_set_text((*st).emacs_mb_entry.p().cast(), c.as_ptr());
+        glib::gobject_ffi::g_signal_emit_by_name((*st).emacs_mb_entry.p().cast(), c"activate".as_ptr());
         assert_ne!((*st).emacs_mini_mode, EMACS_MINI_CALLBACK);
     }
 }
@@ -808,7 +804,7 @@ fn chord(w: *mut World, keyval: i32, state: gdk::GdkModifierType, typed: Option<
     // SAFETY: the world's state and label; the source runs while the world lives
     unsafe {
         (*w).st.np_chord_k = 1;
-        g::gtk_label_set_text((*w).st.np_status_label.cast(), c"Ctrl+K".as_ptr());
+        g::gtk_label_set_text((*w).st.np_status_label.p().cast(), c"Ctrl+K".as_ptr());
         DIALOG_TYPED.set(typed);
         DIALOG_ANSWER.set(answer);
         DIALOG_SEEN.with(|d| *d.borrow_mut() = None);
@@ -823,7 +819,7 @@ fn chord(w: *mut World, keyval: i32, state: gdk::GdkModifierType, typed: Option<
 
 fn status_text(w: *mut World) -> String {
     // SAFETY: the world's label
-    unsafe { borrowed(g::gtk_label_get_text((*w).st.np_status_label.cast())).unwrap_or("").to_string() }
+    unsafe { borrowed(g::gtk_label_get_text((*w).st.np_status_label.p().cast())).unwrap_or("").to_string() }
 }
 
 fn notepad_dialogs() {

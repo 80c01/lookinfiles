@@ -24,6 +24,7 @@ use crate::support::{borrowed, cstr, fake_lsp, iterate, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::{GtkTextBuffer, GtkWidget};
 use gtk4::gdk::ffi as gdk;
+use lookin::editor::editor_defs::widget_of;
 use lookin::code::code_intel::code_intel_shutdown;
 use lookin::core::app_types::{AppData, EditorTab};
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
@@ -213,7 +214,7 @@ unsafe fn view_init(w: *mut World, t: *mut EditorTab, st: *mut EditorModeState, 
     // SAFETY: the caller's tab and state (valid zeroed), the world
     unsafe {
         std::ptr::write_bytes(t, 0, 1);
-        std::ptr::write_bytes(st, 0, 1);
+        std::ptr::write(st, EditorModeState::default());
         (*t).app = (*w).app;
         (*t).path = match path.strip_prefix("/p/") {
             Some(rest) => gstr(&PROJECT.with(|p| p.borrow().join(rest)).to_string_lossy()),
@@ -228,9 +229,9 @@ unsafe fn view_init(w: *mut World, t: *mut EditorTab, st: *mut EditorModeState, 
             MSG_LABEL.set(glib::gobject_ffi::g_object_ref_sink(g::gtk_label_new(null_mut()).cast()).cast());
         }
         let m = MSG_LABEL.get();
-        (*st).np_status_label = m;
-        (*st).emacs_mb_echo = m;
-        (*st).vim_cl_echo = m;
+        (*st).np_status_label = widget_of(m);
+        (*st).emacs_mb_echo = widget_of(m);
+        (*st).vim_cl_echo = widget_of(m);
         (*t).view = g::gtk_text_view_new_with_buffer((*w).buffer);
         diff_gutter_attach((*t).view, 1);
         (*(*w).app).editors = glib::ffi::g_list_append((*(*w).app).editors.cast(), t.cast()).cast();
@@ -250,6 +251,7 @@ fn world_server(text: &str, path: &str, mode: c_int, caps: Option<&str>) -> *mut
     // SAFETY: a zeroed World (valid zeroed), GTK started
     unsafe {
         let w = Box::into_raw(Box::new(std::mem::zeroed::<World>()));
+        std::ptr::write(&raw mut (*w).st, EditorModeState::default());
         (*w).app = glib::ffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
         (*w).buffer = g::gtk_text_buffer_new(null_mut());
         let c = cstr(text);
@@ -968,7 +970,7 @@ fn split() {
     // here
     unsafe {
         let mut t2: EditorTab = std::mem::zeroed();
-        let mut st2: EditorModeState = std::mem::zeroed();
+        let mut st2: EditorModeState = EditorModeState::default();
         view_init(w, &mut t2, &mut st2, "/p/main.c", EDITOR_MODE_NOTEPAD);
         glib::gobject_ffi::g_object_ref_sink(t2.view.cast());
         editor_fold_attach((*w).app, &mut t2);
@@ -1028,7 +1030,7 @@ fn last_view() {
     // here
     unsafe {
         let mut t2: EditorTab = std::mem::zeroed();
-        let mut st2: EditorModeState = std::mem::zeroed();
+        let mut st2: EditorModeState = EditorModeState::default();
         view_init(w, &mut t2, &mut st2, "/p/main.c", EDITOR_MODE_NOTEPAD);
         glib::gobject_ffi::g_object_ref_sink(t2.view.cast());
         editor_fold_attach((*w).app, &mut t2);

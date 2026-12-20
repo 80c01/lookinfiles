@@ -4,6 +4,7 @@
 //! \begin, moves between \begin and \end, and the linked names of a
 //! \begin{name} and its \end{name}.
 
+use crate::editor::editor_modes_private::WidgetPtr;
 use crate::editor::editor_modes::editor_mode_message;
 use crate::editor::editor_emacs::emacs_prompt;
 use crate::editor::editor_vim::vim_is_inserting;
@@ -488,7 +489,7 @@ unsafe fn notepad_key(tab: *mut EditorTab, st: *mut EditorModeState, keyval: c_u
             return false;
         }
         (*st).np_chord_k = FALSE;
-        if let Some(l) = borrow_opt((*st).np_status_label).and_then(|w| w.downcast::<gtk4::Label>().ok()) {
+        if let Some(l) = borrow_opt((*st).np_status_label.p()).and_then(|w| w.downcast::<gtk4::Label>().ok()) {
             l.set_text("");
         }
         dialog_ask(tab, is_letter(keyval, gdk::GDK_KEY_e));

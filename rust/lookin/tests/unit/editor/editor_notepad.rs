@@ -13,6 +13,7 @@ use crate::support::{borrowed, cstr, owned, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
+use lookin::editor::editor_modes_private::WidgetPtr;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL};
 use lookin::core::app_types::{AppData, EditorTab};
 use lookin::editor::editor_defs::EDITOR_MODE_NOTEPAD;
@@ -82,6 +83,7 @@ fn world_new(name: &str, path: Option<&str>, text: &str) -> *mut World {
         glib::gobject_ffi::g_object_set(g::gtk_settings_get_default().cast(), c"gtk-entry-select-on-focus".as_ptr(),
                                         0 as c_int, std::ptr::null::<i8>());
         let w = Box::into_raw(Box::new(std::mem::zeroed::<World>()));
+        std::ptr::write(&raw mut (*w).st, EditorModeState::default());
         (*w).app = glib::ffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
         (*w).win = g::gtk_window_new();
         (*(*w).app).window = (*w).win.cast();
@@ -106,7 +108,7 @@ fn world_new(name: &str, path: Option<&str>, text: &str) -> *mut World {
         notepad_build_ui(&mut (*w).tab, &mut (*w).st);
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         g::gtk_box_append(bx.cast(), (*w).tab.view);
-        g::gtk_box_append(bx.cast(), (*w).st.np_box);
+        g::gtk_box_append(bx.cast(), (*w).st.np_box.p());
         g::gtk_window_set_child((*w).win.cast(), bx);
         EVENTS.with(|e| e.borrow_mut().clear());
         w
@@ -164,14 +166,14 @@ fn label(l: *mut GtkWidget) -> String {
 
 fn status_is(w: *mut World, expected: &str) {
     // SAFETY: the world's state
-    assert_eq!(label(unsafe { (*st(w)).np_status_label }), expected);
+    assert_eq!(label(unsafe { (*st(w)).np_status_label.p() }), expected);
 }
 
 /// A message of editor_mode_message() in the status label, then emptied
 fn message_is(w: *mut World, expected: &str) {
     status_is(w, expected);
     // SAFETY: the world's label
-    unsafe { g::gtk_label_set_text((*st(w)).np_status_label.cast(), c"".as_ptr()) };
+    unsafe { g::gtk_label_set_text((*st(w)).np_status_label.p().cast(), c"".as_ptr()) };
 }
 
 /// The cursor's line after an alignment, as an event: its leading spaces
@@ -368,27 +370,27 @@ fn build() {
     unsafe {
         assert_eq!((*st).np_ms, -1);
         assert_eq!((*st).np_me, -1);
-        assert!(!visible((*st).np_find_bar));
-        assert!(!visible((*st).np_goto_bar));
-        assert!(!visible((*st).np_save_bar));
-        assert!(has_class((*st).np_find_bar, c"notepad-bar"));
-        assert!(has_class((*st).np_goto_bar, c"notepad-bar"));
-        assert!(has_class((*st).np_save_bar, c"notepad-bar"));
-        assert!(!g::gtk_widget_get_parent((*st).np_replace_box).is_null());
+        assert!(!visible((*st).np_find_bar.p()));
+        assert!(!visible((*st).np_goto_bar.p()));
+        assert!(!visible((*st).np_save_bar.p()));
+        assert!(has_class((*st).np_find_bar.p(), c"notepad-bar"));
+        assert!(has_class((*st).np_goto_bar.p(), c"notepad-bar"));
+        assert!(has_class((*st).np_save_bar.p(), c"notepad-bar"));
+        assert!(!g::gtk_widget_get_parent((*st).np_replace_box.p()).is_null());
         status_is(w, "Ready");
-        assert_eq!(label((*st).np_info_label), "Ln 1, Col 1   |   100%   |   Unix (LF)   |   UTF-8");
-        assert_eq!(tooltip((*st).np_info_label).as_deref(), Some("Click to open Problems panel (Ctrl+Shift+M)"));
-        assert_eq!(label((*st).np_file_label), "");
-        assert_eq!(g::gtk_label_get_ellipsize((*st).np_file_label.cast()), gtk4::pango::ffi::PANGO_ELLIPSIZE_START);
-        assert_eq!(g::gtk_label_get_ellipsize((*st).np_status_label.cast()), gtk4::pango::ffi::PANGO_ELLIPSIZE_END);
-        assert_ne!(g::gtk_widget_get_hexpand((*st).np_status_label), 0);
-        assert_eq!(g::gtk_label_get_xalign((*st).np_info_label.cast()), 1.0);
-        assert_eq!(g::gtk_editable_get_width_chars((*st).np_goto_entry.cast()), 8);
-        assert_eq!(g::gtk_entry_get_input_purpose((*st).np_goto_entry.cast()), g::GTK_INPUT_PURPOSE_DIGITS);
-        assert_ne!(g::gtk_widget_get_hexpand((*st).np_find_entry), 0);
+        assert_eq!(label((*st).np_info_label.p()), "Ln 1, Col 1   |   100%   |   Unix (LF)   |   UTF-8");
+        assert_eq!(tooltip((*st).np_info_label.p()).as_deref(), Some("Click to open Problems panel (Ctrl+Shift+M)"));
+        assert_eq!(label((*st).np_file_label.p()), "");
+        assert_eq!(g::gtk_label_get_ellipsize((*st).np_file_label.p().cast()), gtk4::pango::ffi::PANGO_ELLIPSIZE_START);
+        assert_eq!(g::gtk_label_get_ellipsize((*st).np_status_label.p().cast()), gtk4::pango::ffi::PANGO_ELLIPSIZE_END);
+        assert_ne!(g::gtk_widget_get_hexpand((*st).np_status_label.p()), 0);
+        assert_eq!(g::gtk_label_get_xalign((*st).np_info_label.p().cast()), 1.0);
+        assert_eq!(g::gtk_editable_get_width_chars((*st).np_goto_entry.p().cast()), 8);
+        assert_eq!(g::gtk_entry_get_input_purpose((*st).np_goto_entry.p().cast()), g::GTK_INPUT_PURPOSE_DIGITS);
+        assert_ne!(g::gtk_widget_get_hexpand((*st).np_find_entry.p()), 0);
         // The find bar: Find Next, Find Prev, close, Replace, Replace All, Left, Center, Right
         let mut b = Vec::new();
-        buttons_of((*st).np_find_bar, &mut b);
+        buttons_of((*st).np_find_bar.p(), &mut b);
         assert_eq!(b.len(), 8);
         assert_eq!(borrowed(g::gtk_button_get_label(b[0].cast())), Some("Find Next"));
         assert_eq!(tooltip(b[1]).as_deref(), Some("Find Previous (Shift+Enter / Shift+F3)"));
@@ -396,11 +398,11 @@ fn build() {
         assert_eq!(borrowed(g::gtk_button_get_label(b[7].cast())), Some("Right"));
         // The alignment buttons
         set_text(w, "ab");
-        click((*st).np_find_bar, 5);
+        click((*st).np_find_bar.p(), 5);
         note_align(w);
-        click((*st).np_find_bar, 6);
+        click((*st).np_find_bar.p(), 6);
         note_align(w);
-        click((*st).np_find_bar, 7);
+        click((*st).np_find_bar.p(), 7);
         note_align(w);
         events_are("[0 ab][39 ab][78 ab]"); // 80 columns
     }
@@ -417,7 +419,7 @@ fn build() {
         notepad_show_find(&mut bare, 1);
         notepad_reset(&mut bare);
         notepad_show_save_as(&mut bare);
-        let mut unbuilt: EditorModeState = std::mem::zeroed();
+        let mut unbuilt: EditorModeState = EditorModeState::default();
         bare.mode_state = (&mut unbuilt as *mut EditorModeState).cast();
         notepad_reset(&mut bare); // the bars not built: nothing
     }
@@ -433,16 +435,16 @@ fn find() {
     unsafe {
         cursor_is(w, 0, 0);
         assert!(key(w, gdk::GDK_KEY_f, gdk::GDK_CONTROL_MASK));
-        assert!(visible((*st).np_find_bar));
-        assert!(!visible((*st).np_replace_box));
+        assert!(visible((*st).np_find_bar.p()));
+        assert!(!visible((*st).np_replace_box.p()));
         status_is(w, "");
         // Typing: the first match from where the search started, all tagged; a
         // status drops the diagnostic shown on the label
         (*st).diag_shown = 1;
-        g::gtk_widget_add_css_class((*st).np_status_label, c"editor-diag-error".as_ptr());
-        set_entry((*st).np_find_entry, "foo");
+        g::gtk_widget_add_css_class((*st).np_status_label.p(), c"editor-diag-error".as_ptr());
+        set_entry((*st).np_find_entry.p(), "foo");
         assert_eq!((*st).diag_shown, 0);
-        assert!(!has_class((*st).np_status_label, c"editor-diag-error"));
+        assert!(!has_class((*st).np_status_label.p(), c"editor-diag-error"));
         assert_eq!((*st).np_ms, 0);
         assert_eq!((*st).np_me, 3);
         assert_tags(w, "[0 3][8 11][12 15]", "[0 3]");
@@ -452,25 +454,25 @@ fn find() {
         assert_eq!((*st).np_ms, 8);
         cursor_is(w, 8, 8);
         assert_tags(w, "[0 3][8 11][12 15]", "[8 11]");
-        click((*st).np_find_bar, 0);
+        click((*st).np_find_bar.p(), 0);
         assert_eq!((*st).np_ms, 12);
-        click((*st).np_find_bar, 0); // around the end
+        click((*st).np_find_bar.p(), 0); // around the end
         assert_eq!((*st).np_ms, 0);
         assert!(key(w, gdk::GDK_KEY_F3, gdk::GDK_SHIFT_MASK)); // around the start
         assert_eq!((*st).np_ms, 12);
-        click((*st).np_find_bar, 1);
+        click((*st).np_find_bar.p(), 1);
         assert_eq!((*st).np_ms, 8);
         // The entry's keys
-        assert!(entry_key((*st).np_find_entry, gdk::GDK_KEY_Return, 0));
+        assert!(entry_key((*st).np_find_entry.p(), gdk::GDK_KEY_Return, 0));
         assert_eq!((*st).np_ms, 12);
-        assert!(entry_key((*st).np_find_entry, gdk::GDK_KEY_KP_Enter, gdk::GDK_SHIFT_MASK));
+        assert!(entry_key((*st).np_find_entry.p(), gdk::GDK_KEY_KP_Enter, gdk::GDK_SHIFT_MASK));
         assert_eq!((*st).np_ms, 8);
-        assert!(entry_key((*st).np_find_entry, gdk::GDK_KEY_ISO_Enter, 0));
+        assert!(entry_key((*st).np_find_entry.p(), gdk::GDK_KEY_ISO_Enter, 0));
         assert_eq!((*st).np_ms, 12);
-        assert!(entry_key((*st).np_find_entry, gdk::GDK_KEY_F3, gdk::GDK_SHIFT_MASK));
+        assert!(entry_key((*st).np_find_entry.p(), gdk::GDK_KEY_F3, gdk::GDK_SHIFT_MASK));
         assert_eq!((*st).np_ms, 8);
-        assert!(!entry_key((*st).np_find_entry, gdk::GDK_KEY_Return, gdk::GDK_CONTROL_MASK));
-        assert!(!entry_key((*st).np_find_entry, gdk::GDK_KEY_a, 0));
+        assert!(!entry_key((*st).np_find_entry.p(), gdk::GDK_KEY_Return, gdk::GDK_CONTROL_MASK));
+        assert!(!entry_key((*st).np_find_entry.p(), gdk::GDK_KEY_a, 0));
         assert_eq!((*st).np_ms, 8);
         // Typing in the view: the current match goes, the tags follow
         let mut it = iter();
@@ -479,32 +481,32 @@ fn find() {
         assert_eq!((*st).np_ms, -1);
         assert_tags(w, "[0 3][4 7][12 15][16 19]", "");
         // Not found: the cursor back where the search started
-        set_entry((*st).np_find_entry, "zzz");
+        set_entry((*st).np_find_entry.p(), "zzz");
         status_is(w, "Cannot find \"zzz\"");
         assert_tags(w, "", "");
         cursor_is(w, 0, 0);
         assert!(key(w, gdk::GDK_KEY_F3, 0));
         status_is(w, "Cannot find \"zzz\"");
         // An empty query: no tags, the cursor back
-        set_entry((*st).np_find_entry, "bar");
+        set_entry((*st).np_find_entry.p(), "bar");
         assert_eq!((*st).np_ms, 8);
         let mut end: c_int = -1;
-        g::gtk_editable_insert_text((*st).np_find_entry.cast(), c"z".as_ptr(), -1, &mut end); // "barz": one change
+        g::gtk_editable_insert_text((*st).np_find_entry.p().cast(), c"z".as_ptr(), -1, &mut end); // "barz": one change
         status_is(w, "Cannot find \"barz\""); // not found: the current match goes
         assert_eq!((*st).np_ms, -1);
         assert_tags(w, "", "");
-        set_entry((*st).np_find_entry, "");
+        set_entry((*st).np_find_entry.p(), "");
         assert_eq!((*st).np_ms, -1);
         status_is(w, "");
         cursor_is(w, 0, 0);
         // F3 with nothing to find opens the bar
         notepad_hide_find(tabp(w));
         assert!(key(w, gdk::GDK_KEY_F3, 0));
-        assert!(visible((*st).np_find_bar));
+        assert!(visible((*st).np_find_bar.p()));
         // Escape in the entry closes the bar; the match becomes the selection
-        set_entry((*st).np_find_entry, "bar");
-        assert!(entry_key((*st).np_find_entry, gdk::GDK_KEY_Escape, 0));
-        assert!(!visible((*st).np_find_bar));
+        set_entry((*st).np_find_entry.p(), "bar");
+        assert!(entry_key((*st).np_find_entry.p(), gdk::GDK_KEY_Escape, 0));
+        assert!(!visible((*st).np_find_bar.p()));
         cursor_is(w, 11, 8);
         assert_tags(w, "", "");
         assert_eq!((*st).np_ms, -1);
@@ -520,13 +522,13 @@ fn find() {
         // Overlapping matches: tagged one after the other
         set_text(w, "aaa");
         notepad_show_find(tabp(w), 0);
-        set_entry((*st).np_find_entry, "aa");
+        set_entry((*st).np_find_entry.p(), "aa");
         assert_tags(w, "[0 2]", "[0 2]");
         // A selection ending where the current match starts: found again
         set_text(w, "xbar bar");
         notepad_show_find(tabp(w), 0);
-        set_entry((*st).np_find_entry, "zz");
-        set_entry((*st).np_find_entry, "bar");
+        set_entry((*st).np_find_entry.p(), "zz");
+        set_entry((*st).np_find_entry.p(), "bar");
         assert_eq!((*st).np_ms, 1);
         select_range(w, 0, 1);
         assert!(key(w, gdk::GDK_KEY_F3, 0));
@@ -549,33 +551,33 @@ fn selection_query() {
         // A selection on one line becomes the query, the search from its start
         select_range(w, 4, 7);
         notepad_show_find(tabp(w), 1);
-        assert_eq!(entry_text((*st).np_find_entry), "two");
+        assert_eq!(entry_text((*st).np_find_entry.p()), "two");
         assert_eq!((*st).np_origin, 4);
         assert_eq!((*st).np_ms, -1); // set without a search
         let (mut a, mut b) = (-1, -1);
-        assert_ne!(g::gtk_editable_get_selection_bounds((*st).np_find_entry.cast(), &mut a, &mut b), 0);
+        assert_ne!(g::gtk_editable_get_selection_bounds((*st).np_find_entry.p().cast(), &mut a, &mut b), 0);
         assert_eq!(a, 0);
         assert_eq!(b, 3);
-        assert!(visible((*st).np_replace_box));
+        assert!(visible((*st).np_replace_box.p()));
         assert_tags(w, "[4 7][14 17]", "");
         // Across lines: kept
         select_range(w, 2, 10);
         notepad_show_find(tabp(w), 0);
-        assert_eq!(entry_text((*st).np_find_entry), "two");
-        assert!(!visible((*st).np_replace_box));
+        assert_eq!(entry_text((*st).np_find_entry.p()), "two");
+        assert!(!visible((*st).np_replace_box.p()));
         assert_eq!((*st).np_origin, 2);
         // Longer than 200 characters: kept
         set_text(w, &"a".repeat(201));
         select_range(w, 0, 201);
         notepad_show_find(tabp(w), 0);
-        assert_eq!(entry_text((*st).np_find_entry), "two");
+        assert_eq!(entry_text((*st).np_find_entry.p()), "two");
         select_range(w, 0, 200);
         notepad_show_find(tabp(w), 0);
-        assert_eq!(entry_text((*st).np_find_entry).len(), 200);
+        assert_eq!(entry_text((*st).np_find_entry.p()).len(), 200);
         // The go to bar closes when the find bar opens
-        g::gtk_widget_set_visible((*st).np_goto_bar, 1);
+        g::gtk_widget_set_visible((*st).np_goto_bar.p(), 1);
         notepad_show_find(tabp(w), 0);
-        assert!(!visible((*st).np_goto_bar));
+        assert!(!visible((*st).np_goto_bar.p()));
     }
     world_free(w);
 }
@@ -589,16 +591,16 @@ fn replace() {
     // SAFETY: the world's state, widgets and buffer
     unsafe {
         assert!(key(w, gdk::GDK_KEY_h, gdk::GDK_CONTROL_MASK));
-        assert!(visible((*st).np_replace_box));
-        set_entry((*st).np_replace_entry, "lion");
+        assert!(visible((*st).np_replace_box.p()));
+        set_entry((*st).np_replace_entry.p(), "lion");
         // Nothing to replace yet: Replace finds first
-        set_entry((*st).np_find_entry, "zzz");
-        set_entry((*st).np_find_entry, "");
-        click((*st).np_find_bar, 3);
+        set_entry((*st).np_find_entry.p(), "zzz");
+        set_entry((*st).np_find_entry.p(), "");
+        click((*st).np_find_bar.p(), 3);
         text_is(w, "a cat, a Cat, a dog");
-        set_entry((*st).np_find_entry, "cat");
+        set_entry((*st).np_find_entry.p(), "cat");
         assert_eq!((*st).np_ms, 2);
-        click((*st).np_find_bar, 3);
+        click((*st).np_find_bar.p(), 3);
         text_is(w, "a lion, a Cat, a dog");
         status_is(w, "Occurrence replaced");
         assert_eq!((*st).np_ms, 10);
@@ -609,87 +611,87 @@ fn replace() {
         g::gtk_text_buffer_redo(buf(w));
         // The text changed: the match is dropped, Enter finds first
         assert_eq!((*st).np_ms, -1);
-        assert!(entry_key((*st).np_replace_entry, gdk::GDK_KEY_Return, 0));
+        assert!(entry_key((*st).np_replace_entry.p(), gdk::GDK_KEY_Return, 0));
         text_is(w, "a lion, a Cat, a dog");
         assert_eq!((*st).np_ms, 10);
         // Enter again replaces; the last one: not found after
-        assert!(entry_key((*st).np_replace_entry, gdk::GDK_KEY_Return, 0));
+        assert!(entry_key((*st).np_replace_entry.p(), gdk::GDK_KEY_Return, 0));
         text_is(w, "a lion, a lion, a dog");
         status_is(w, "Cannot find \"cat\"");
         // Shift+Enter in the replace entry: the previous match
-        set_entry((*st).np_find_entry, "a");
-        assert!(entry_key((*st).np_replace_entry, gdk::GDK_KEY_Return, gdk::GDK_SHIFT_MASK));
+        set_entry((*st).np_find_entry.p(), "a");
+        assert!(entry_key((*st).np_replace_entry.p(), gdk::GDK_KEY_Return, gdk::GDK_SHIFT_MASK));
         text_is(w, "a lion, a lion, a dog");
         // A selection equal to the query is replaced
         notepad_hide_find(tabp(w));
         set_text(w, "x dog y");
         notepad_show_find(tabp(w), 1);
-        set_entry((*st).np_find_entry, "zz");
-        set_entry((*st).np_find_entry, "DOG");
+        set_entry((*st).np_find_entry.p(), "zz");
+        set_entry((*st).np_find_entry.p(), "DOG");
         (*st).np_ms = -1;
         (*st).np_me = -1;
         select_range(w, 2, 5);
-        click((*st).np_find_bar, 3);
+        click((*st).np_find_bar.p(), 3);
         text_is(w, "x lion y");
         // A selection that is not the query: found first
-        set_entry((*st).np_find_entry, "zz");
-        set_entry((*st).np_find_entry, "y");
+        set_entry((*st).np_find_entry.p(), "zz");
+        set_entry((*st).np_find_entry.p(), "y");
         (*st).np_ms = -1;
         (*st).np_me = -1;
         select_range(w, 0, 3);
-        click((*st).np_find_bar, 3);
+        click((*st).np_find_bar.p(), 3);
         text_is(w, "x lion y");
         assert_eq!((*st).np_ms, 7);
         // A selection longer than the match
         (*st).np_ms = -1;
         (*st).np_me = -1;
         select_range(w, 6, 8);
-        click((*st).np_find_bar, 3);
+        click((*st).np_find_bar.p(), 3);
         text_is(w, "x lion y");
         set_text(w, "x lion yy");
         (*st).np_ms = -1;
         (*st).np_me = -1;
         select_range(w, 7, 9); // starts with the match, longer
-        click((*st).np_find_bar, 3);
+        click((*st).np_find_bar.p(), 3);
         text_is(w, "x lion yy");
         // The cursor moved off the current match: replaced there, the cursor after
         set_text(w, "a cat, a dog");
-        set_entry((*st).np_find_entry, "zz");
-        set_entry((*st).np_find_entry, "cat");
+        set_entry((*st).np_find_entry.p(), "zz");
+        set_entry((*st).np_find_entry.p(), "cat");
         assert_eq!((*st).np_ms, 2);
         let mut at = iter();
         g::gtk_text_buffer_get_iter_at_offset(buf(w), &mut at, 10);
         g::gtk_text_buffer_place_cursor(buf(w), &at);
-        click((*st).np_find_bar, 3);
+        click((*st).np_find_bar.p(), 3);
         text_is(w, "a lion, a dog");
         status_is(w, "Cannot find \"cat\"");
         cursor_is(w, 6, 6);
         // Replace All
         set_text(w, "aaa Aa");
-        set_entry((*st).np_find_entry, "a");
-        set_entry((*st).np_replace_entry, "ab");
-        click((*st).np_find_bar, 4);
+        set_entry((*st).np_find_entry.p(), "a");
+        set_entry((*st).np_replace_entry.p(), "ab");
+        click((*st).np_find_bar.p(), 4);
         text_is(w, "ababab abab");
         status_is(w, "Replaced 5 occurrences");
         assert_tags(w, "[0 1][2 3][4 5][7 8][9 10]", ""); // the "a" in the new text
         g::gtk_text_buffer_undo(buf(w));
         text_is(w, "aaa Aa");
-        set_entry((*st).np_find_entry, "aaa");
-        click((*st).np_find_bar, 4);
+        set_entry((*st).np_find_entry.p(), "aaa");
+        click((*st).np_find_bar.p(), 4);
         status_is(w, "Replaced 1 occurrence");
-        set_entry((*st).np_find_entry, "q");
-        click((*st).np_find_bar, 4);
+        set_entry((*st).np_find_entry.p(), "q");
+        click((*st).np_find_bar.p(), 4);
         status_is(w, "Cannot find \"q\"");
         // An empty query: nothing
-        set_entry((*st).np_find_entry, "");
+        set_entry((*st).np_find_entry.p(), "");
         status_is(w, "");
-        click((*st).np_find_bar, 4);
-        click((*st).np_find_bar, 3);
+        click((*st).np_find_bar.p(), 4);
+        click((*st).np_find_bar.p(), 3);
         status_is(w, "");
         text_is(w, "ab Aa");
         // The close button
-        click((*st).np_find_bar, 2);
-        assert!(!visible((*st).np_find_bar));
+        click((*st).np_find_bar.p(), 2);
+        assert!(!visible((*st).np_find_bar.p()));
     }
     world_free(w);
 }
@@ -706,14 +708,14 @@ fn goto() {
         g::gtk_text_buffer_get_iter_at_line(buf(w), &mut it, 1);
         g::gtk_text_buffer_place_cursor(buf(w), &it);
         notepad_show_find(tabp(w), 0);
-        set_entry((*st).np_find_entry, "three");
+        set_entry((*st).np_find_entry.p(), "three");
         assert!(key(w, gdk::GDK_KEY_g, gdk::GDK_CONTROL_MASK));
-        assert!(visible((*st).np_goto_bar));
-        assert!(!visible((*st).np_find_bar)); // closed, the match selected
+        assert!(visible((*st).np_goto_bar.p()));
+        assert!(!visible((*st).np_find_bar.p())); // closed, the match selected
         cursor_is(w, 13, 8);
-        assert_eq!(entry_text((*st).np_goto_entry), "3"); // the line of the cursor: the match
+        assert_eq!(entry_text((*st).np_goto_entry.p()), "3"); // the line of the cursor: the match
         let (mut a, mut b) = (-1, -1);
-        assert_ne!(g::gtk_editable_get_selection_bounds((*st).np_goto_entry.cast(), &mut a, &mut b), 0);
+        assert_ne!(g::gtk_editable_get_selection_bounds((*st).np_goto_entry.p().cast(), &mut a, &mut b), 0);
         assert_eq!(a, 0);
         assert_eq!(b, 1);
         let bad: [(&str, &str); 7] = [
@@ -726,38 +728,38 @@ fn goto() {
             ("99", "The file has 3 lines"),
         ];
         for (text, status) in bad {
-            set_entry((*st).np_goto_entry, text);
-            activate((*st).np_goto_entry);
+            set_entry((*st).np_goto_entry.p(), text);
+            activate((*st).np_goto_entry.p());
             status_is(w, status);
-            assert!(visible((*st).np_goto_bar));
+            assert!(visible((*st).np_goto_bar.p()));
         }
         events_are("");
-        set_entry((*st).np_goto_entry, " 3 \t");
-        click((*st).np_goto_bar, 0);
+        set_entry((*st).np_goto_entry.p(), " 3 \t");
+        click((*st).np_goto_bar.p(), 0);
         events_are("");
         let mut cursor = iter();
         g::gtk_text_buffer_get_iter_at_mark(buf(w), &mut cursor, g::gtk_text_buffer_get_insert(buf(w)));
         assert_eq!(g::gtk_text_iter_get_line(&cursor), 2);
         assert_ne!(g::gtk_text_iter_starts_line(&cursor), 0);
         status_is(w, "");
-        assert!(!visible((*st).np_goto_bar));
+        assert!(!visible((*st).np_goto_bar.p()));
         // Escape in the entry, the close button
         assert!(key(w, gdk::GDK_KEY_G, gdk::GDK_CONTROL_MASK));
-        assert!(!entry_key((*st).np_goto_entry, gdk::GDK_KEY_a, 0));
-        assert!(entry_key((*st).np_goto_entry, gdk::GDK_KEY_Escape, 0));
-        assert!(!visible((*st).np_goto_bar));
+        assert!(!entry_key((*st).np_goto_entry.p(), gdk::GDK_KEY_a, 0));
+        assert!(entry_key((*st).np_goto_entry.p(), gdk::GDK_KEY_Escape, 0));
+        assert!(!visible((*st).np_goto_bar.p()));
         assert!(key(w, gdk::GDK_KEY_g, gdk::GDK_CONTROL_MASK));
-        click((*st).np_goto_bar, 1);
-        assert!(!visible((*st).np_goto_bar));
+        click((*st).np_goto_bar.p(), 1);
+        assert!(!visible((*st).np_goto_bar.p()));
         // One line
         set_text(w, "x");
         assert!(key(w, gdk::GDK_KEY_g, gdk::GDK_CONTROL_MASK));
-        set_entry((*st).np_goto_entry, "2");
-        activate((*st).np_goto_entry);
+        set_entry((*st).np_goto_entry.p(), "2");
+        activate((*st).np_goto_entry.p());
         status_is(w, "The file has 1 line");
         // notepad_reset closes it
         notepad_reset(tabp(w));
-        assert!(!visible((*st).np_goto_bar));
+        assert!(!visible((*st).np_goto_bar.p()));
     }
     world_free(w);
 }
@@ -773,17 +775,17 @@ fn save() {
         // No path: Ctrl+S asks for one
         assert!(key(w, gdk::GDK_KEY_s, gdk::GDK_CONTROL_MASK));
         events_are("");
-        assert!(visible((*st).np_save_bar));
-        assert_eq!(entry_text((*st).np_save_entry), "doc.txt");
-        set_entry((*st).np_save_entry, "");
-        activate((*st).np_save_entry);
+        assert!(visible((*st).np_save_bar.p()));
+        assert_eq!(entry_text((*st).np_save_entry.p()), "doc.txt");
+        set_entry((*st).np_save_entry.p(), "");
+        activate((*st).np_save_entry.p());
         events_are("");
-        assert!(!visible((*st).np_save_bar));
+        assert!(!visible((*st).np_save_bar.p()));
         notepad_show_save_as(tabp(w));
         let dir = tmp_dir("test-notepad-XXXXXX");
         let target = dir.join("new.txt").to_string_lossy().into_owned();
-        set_entry((*st).np_save_entry, &target);
-        click((*st).np_save_bar, 0);
+        set_entry((*st).np_save_entry.p(), &target);
+        click((*st).np_save_bar.p(), 0);
         events_are("");
         // Written there; the tab now that file
         assert_eq!(std::fs::read_to_string(&target).expect("written"), "x");
@@ -793,22 +795,22 @@ fn save() {
                    Some("new.txt"));
         let _ = std::fs::remove_file(&target);
         let _ = std::fs::remove_dir(&dir);
-        assert!(!visible((*st).np_save_bar));
+        assert!(!visible((*st).np_save_bar.p()));
         // Cancel, Escape
         notepad_show_save_as(tabp(w));
-        click((*st).np_save_bar, 1);
-        assert!(!visible((*st).np_save_bar));
+        click((*st).np_save_bar.p(), 1);
+        assert!(!visible((*st).np_save_bar.p()));
         events_are("");
         notepad_show_save_as(tabp(w));
-        assert!(entry_key((*st).np_save_entry, gdk::GDK_KEY_Escape, 0));
-        assert!(!visible((*st).np_save_bar));
+        assert!(entry_key((*st).np_save_entry.p(), gdk::GDK_KEY_Escape, 0));
+        assert!(!visible((*st).np_save_bar.p()));
         // An empty path as no path; no name: untitled.txt
         glib::ffi::g_free((*w).tab.path.cast());
         (*w).tab.path = gstr("");
         glib::ffi::g_free((*w).tab.name.cast());
         (*w).tab.name = null_mut();
         assert!(key(w, gdk::GDK_KEY_S, gdk::GDK_CONTROL_MASK));
-        assert_eq!(entry_text((*st).np_save_entry), "untitled.txt");
+        assert_eq!(entry_text((*st).np_save_entry.p()), "untitled.txt");
         notepad_hide_save_as(tabp(w));
         // A path: saved (the real editor_save_current(): the current tab
         // written over the file, unmodified); Ctrl+Shift+S asks
@@ -836,26 +838,26 @@ fn save() {
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_dir(&save_dir);
         events_are("");
-        assert!(!visible((*st).np_save_bar));
+        assert!(!visible((*st).np_save_bar.p()));
         assert!(key(w, gdk::GDK_KEY_S, gdk::GDK_CONTROL_MASK | gdk::GDK_SHIFT_MASK));
-        assert!(visible((*st).np_save_bar));
+        assert!(visible((*st).np_save_bar.p()));
         events_are("");
         // notepad_reset closes every bar
-        g::gtk_widget_set_visible((*st).np_goto_bar, 1);
+        g::gtk_widget_set_visible((*st).np_goto_bar.p(), 1);
         notepad_show_find(tabp(w), 0);
         notepad_reset(tabp(w));
-        assert!(!visible((*st).np_find_bar));
-        assert!(!visible((*st).np_goto_bar));
-        assert!(!visible((*st).np_save_bar));
+        assert!(!visible((*st).np_find_bar.p()));
+        assert!(!visible((*st).np_goto_bar.p()));
+        assert!(!visible((*st).np_save_bar.p()));
         // Escape closes them too
         notepad_show_save_as(tabp(w));
-        g::gtk_widget_set_visible((*st).np_goto_bar, 1);
+        g::gtk_widget_set_visible((*st).np_goto_bar.p(), 1);
         notepad_show_find(tabp(w), 0);
-        g::gtk_widget_set_visible((*st).np_goto_bar, 1);
+        g::gtk_widget_set_visible((*st).np_goto_bar.p(), 1);
         assert!(key(w, gdk::GDK_KEY_Escape, 0));
-        assert!(!visible((*st).np_find_bar));
-        assert!(!visible((*st).np_goto_bar));
-        assert!(!visible((*st).np_save_bar));
+        assert!(!visible((*st).np_find_bar.p()));
+        assert!(!visible((*st).np_goto_bar.p()));
+        assert!(!visible((*st).np_save_bar.p()));
     }
     world_free(w);
 }
@@ -981,7 +983,7 @@ fn keys() {
         let nb = g::gtk_notebook_new();
         glib::gobject_ffi::g_object_ref_sink(nb.cast());
         (*(*w).app).notebook = nb;
-        let ctrls = g::gtk_widget_observe_controllers((*st).np_info_label);
+        let ctrls = g::gtk_widget_observe_controllers((*st).np_info_label.p());
         for i in 0..gtk4::gio::ffi::g_list_model_get_n_items(ctrls) {
             let ct = gtk4::gio::ffi::g_list_model_get_item(ctrls, i);
             if glib::gobject_ffi::g_type_check_instance_is_a(ct.cast(), g::gtk_gesture_click_get_type()) != 0 {

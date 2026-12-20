@@ -22,6 +22,7 @@ use crate::support::{borrowed, fake_lsp, setenv, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::{GtkTextBuffer, GtkTextMark, GtkWidget};
 use gtk4::gdk::ffi as gdk;
+use lookin::editor::editor_modes_private::WidgetPtr;
 use lookin::core::app_types::{AppData, EditorTab};
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use lookin::editor::editor_modes::editor_modes_free_tab;
@@ -205,8 +206,8 @@ fn build() {
     unsafe {
         // The modes' state made, their bars in the container
         assert!(!(*t).mode_state.is_null());
-        assert!(g::gtk_widget_get_parent((*st(t)).np_box) == (*t).container);
-        assert_ne!(g::gtk_widget_get_visible((*st(t)).np_box), 0);
+        assert!(g::gtk_widget_get_parent((*st(t)).np_box.p()) == (*t).container);
+        assert_ne!(g::gtk_widget_get_visible((*st(t)).np_box.p()), 0);
         assert!(lookin::editor::editor_fold::editor_fold_attached(&gtk4::glib::translate::from_glib_none::<_, gtk4::TextBuffer>(b))); // folding attached
         assert!((*t).buffer == b);
         let view: *mut g::GtkTextView = (*t).view.cast();
@@ -323,7 +324,7 @@ fn split() {
         editor_view_activate(null_mut());
 
         // The focus taken: activated, last focused, status updated
-        let info: *mut g::GtkLabel = (*st(c)).np_info_label.cast();
+        let info: *mut g::GtkLabel = (*st(c)).np_info_label.p().cast();
         g::gtk_label_set_text(info, c"-".as_ptr());
         // (each focus controller of the view: the modes add theirs)
         let ctl = g::gtk_widget_observe_controllers((*c).view);
@@ -451,7 +452,7 @@ fn keys() {
     unsafe {
         let keys = controller((*t).view, g::gtk_event_controller_key_get_type(), g::GTK_PHASE_CAPTURE);
         // Ctrl+F taken by Notepad (its find bar), Down not
-        let find = (*st(t)).np_find_bar;
+        let find = (*st(t)).np_find_bar.p();
         assert!(key_pressed(keys, gdk::GDK_KEY_f as u32, gdk::GDK_CONTROL_MASK));
         assert_ne!(g::gtk_widget_get_visible(find), 0);
         assert!(!key_pressed(keys, gdk::GDK_KEY_Down as u32, 0));
@@ -544,8 +545,8 @@ fn cursor_clear() {
     unsafe {
         // (the modes' bars hidden: their labels, refreshed as the cursor
         // moves, would change the width of the views)
-        g::gtk_widget_set_visible((*st(t)).np_box, 0);
-        g::gtk_widget_set_visible((*st(p)).np_box, 0);
+        g::gtk_widget_set_visible((*st(t)).np_box.p(), 0);
+        g::gtk_widget_set_visible((*st(p)).np_box.p(), 0);
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
         g::gtk_widget_set_size_request((*t).container, 400, 300);
         g::gtk_widget_set_size_request((*p).container, 400, 300);

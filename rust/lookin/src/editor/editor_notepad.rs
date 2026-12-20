@@ -26,11 +26,9 @@ use crate::editor::editor_modes_private::{obj_ref, tab_keep_handler, EditorModeS
 use crate::editor::editor_tagbar::editor_tagbar_toggle;
 use crate::gettext::{ntr, tr};
 use crate::glib::{cstr, cstring, Gboolean, FALSE, TRUE};
-use crate::gtk_glue::to_c;
 use crate::theme::icons::icon_button;
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4::ffi as gtk;
-use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib::translate::{FromGlibPtrNone, IntoGlib};
 use gtk4::prelude::*;
@@ -95,10 +93,8 @@ impl Np {
     }
 
     /// A widget of the mode state, None while not built
-    fn widget<T: IsA<Widget>>(&self, f: impl FnOnce(&EditorModeState) -> *mut GtkWidget) -> Option<T> {
-        let w = self.get(f);
-        // SAFETY: NULL or a widget of the bars, alive with them
-        (!w.is_null()).then(|| unsafe { Widget::from_glib_none(w) }).and_then(|w| w.downcast().ok())
+    fn widget<T: IsA<Widget>>(&self, f: impl FnOnce(&EditorModeState) -> Option<Widget>) -> Option<T> {
+        self.get(f).and_then(|w| w.downcast().ok())
     }
 
     fn buffer(&self) -> TextBuffer {
@@ -113,11 +109,11 @@ impl Np {
     }
 
     fn find_entry(&self) -> Option<Entry> {
-        self.widget(|s| s.np_find_entry)
+        self.widget(|s| s.np_find_entry.clone().map(Cast::upcast))
     }
 
     fn find_open(&self) -> bool {
-        self.widget::<Widget>(|s| s.np_find_bar).is_some_and(|b| b.get_visible())
+        self.widget::<Widget>(|s| s.np_find_bar.clone().map(Cast::upcast)).is_some_and(|b| b.get_visible())
     }
 
     fn query(&self) -> String {
@@ -132,7 +128,7 @@ impl Np {
     }
 
     fn status(&self, msg: &str) {
-        let Some(label) = self.widget::<Label>(|s| s.np_status_label) else { return };
+        let Some(label) = self.widget::<Label>(|s| s.np_status_label.clone().map(Cast::upcast)) else { return };
         self.set(|s| s.diag_shown = FALSE);
         editor_info_clear_diag_classes(label.upcast_ref());
         label.set_text(msg);
@@ -301,7 +297,7 @@ fn on_replace(np: Np) {
         find_again(np, true);
         return;
     };
-    let r = np.widget::<Entry>(|s| s.np_replace_entry).map(|e| e.text()).unwrap_or_default();
+    let r = np.widget::<Entry>(|s| s.np_replace_entry.clone().map(Cast::upcast)).map(|e| e.text()).unwrap_or_default();
     let b = np.buffer();
     np.set(|s| s.np_replacing = TRUE);
     b.begin_user_action();
@@ -321,7 +317,7 @@ fn on_replace_all(np: Np) {
     if q.is_empty() {
         return;
     }
-    let r = np.widget::<Entry>(|s| s.np_replace_entry).map(|e| e.text()).unwrap_or_default();
+    let r = np.widget::<Entry>(|s| s.np_replace_entry.clone().map(Cast::upcast)).map(|e| e.text()).unwrap_or_default();
     let b = np.buffer();
     let mut count: c_int = 0;
     np.set(|s| s.np_replacing = TRUE);
@@ -370,9 +366,9 @@ fn show_find(np: Np, is_replace: bool) {
         entry.set_text(&text);
         np.set(|st| st.np_setting = FALSE);
     }
-    for (bar, visible) in [(np.widget::<Widget>(|s| s.np_goto_bar), false),
-                           (np.widget(|s| s.np_find_bar), true),
-                           (np.widget(|s| s.np_replace_box), is_replace)] {
+    for (bar, visible) in [(np.widget::<Widget>(|s| s.np_goto_bar.clone().map(Cast::upcast)), false),
+                           (np.widget(|s| s.np_find_bar.clone().map(Cast::upcast)), true),
+                           (np.widget(|s| s.np_replace_box.clone().map(Cast::upcast)), is_replace)] {
         if let Some(bar) = bar {
             bar.set_visible(visible);
         }
@@ -389,7 +385,7 @@ fn close_find(np: Np) {
     if !np.find_open() {
         return;
     }
-    if let Some(bar) = np.widget::<Widget>(|s| s.np_find_bar) {
+    if let Some(bar) = np.widget::<Widget>(|s| s.np_find_bar.clone().map(Cast::upcast)) {
         bar.set_visible(false);
     }
     let b = np.buffer();
@@ -450,10 +446,10 @@ fn on_entry_key(np: Np, entry: &Widget, keyval: c_uint, state: gtk4::gdk::Modifi
 fn show_goto(np: Np) {
     let b = np.buffer();
     let line = b.iter_at_mark(&b.get_insert()).line() + 1;
-    let Some(entry) = np.widget::<Entry>(|s| s.np_goto_entry) else { return };
+    let Some(entry) = np.widget::<Entry>(|s| s.np_goto_entry.clone().map(Cast::upcast)) else { return };
     entry.set_text(&line.to_string());
     close_find(np);
-    if let Some(bar) = np.widget::<Widget>(|s| s.np_goto_bar) {
+    if let Some(bar) = np.widget::<Widget>(|s| s.np_goto_bar.clone().map(Cast::upcast)) {
         bar.set_visible(true);
     }
     entry.grab_focus();
@@ -461,14 +457,14 @@ fn show_goto(np: Np) {
 }
 
 fn hide_goto(np: Np) {
-    if let Some(bar) = np.widget::<Widget>(|s| s.np_goto_bar) {
+    if let Some(bar) = np.widget::<Widget>(|s| s.np_goto_bar.clone().map(Cast::upcast)) {
         bar.set_visible(false);
     }
     np.grab_view();
 }
 
 fn on_goto_confirm(np: Np) {
-    let text = np.widget::<Entry>(|s| s.np_goto_entry).map(|e| e.text()).unwrap_or_default();
+    let text = np.widget::<Entry>(|s| s.np_goto_entry.clone().map(Cast::upcast)).map(|e| e.text()).unwrap_or_default();
     let bytes = text.as_bytes();
     let (line, used) = crate::glib::ascii_strtoll(bytes);
     let rest = &bytes[used..];
@@ -489,7 +485,7 @@ fn on_goto_confirm(np: Np) {
 }
 
 fn on_save_as_confirm(np: Np) {
-    let path = np.widget::<Entry>(|s| s.np_save_entry).map(|e| e.text()).unwrap_or_default();
+    let path = np.widget::<Entry>(|s| s.np_save_entry.clone().map(Cast::upcast)).map(|e| e.text()).unwrap_or_default();
     if !path.is_empty() {
         let path = cstring(path.as_bytes());
         // SAFETY: the tab is alive (Np::of()); its app is the application
@@ -503,9 +499,9 @@ fn on_save_as_confirm(np: Np) {
 pub unsafe fn notepad_show_save_as(tab: *mut EditorTab) {
     let Some(np) = Np::of(tab) else { return };
     let name = cstr((*tab).name).map_or("untitled.txt".into(), String::from_utf8_lossy);
-    let Some(entry) = np.widget::<Entry>(|s| s.np_save_entry) else { return };
+    let Some(entry) = np.widget::<Entry>(|s| s.np_save_entry.clone().map(Cast::upcast)) else { return };
     entry.set_text(&name);
-    if let Some(bar) = np.widget::<Widget>(|s| s.np_save_bar) {
+    if let Some(bar) = np.widget::<Widget>(|s| s.np_save_bar.clone().map(Cast::upcast)) {
         bar.set_visible(true);
     }
     entry.grab_focus();
@@ -520,7 +516,7 @@ pub unsafe fn notepad_hide_save_as(tab: *mut EditorTab) {
 }
 
 fn hide_save_as(np: Np) {
-    if let Some(bar) = np.widget::<Widget>(|s| s.np_save_bar) {
+    if let Some(bar) = np.widget::<Widget>(|s| s.np_save_bar.clone().map(Cast::upcast)) {
         bar.set_visible(false);
     }
     np.grab_view();
@@ -530,11 +526,11 @@ fn hide_save_as(np: Np) {
 /// `tab` is NULL or an editor tab.
 pub unsafe fn notepad_reset(tab: *mut EditorTab) {
     let Some(np) = Np::of(tab) else { return };
-    if np.get(|s| s.np_find_bar.is_null()) {
+    if np.get(|s| s.np_find_bar.is_none()) {
         return;
     }
     close_find(np);
-    for bar in [np.widget::<Widget>(|s| s.np_goto_bar), np.widget(|s| s.np_save_bar)].into_iter().flatten() {
+    for bar in [np.widget::<Widget>(|s| s.np_goto_bar.clone().map(Cast::upcast)), np.widget(|s| s.np_save_bar.clone().map(Cast::upcast))].into_iter().flatten() {
         bar.set_visible(false);
     }
 }
@@ -600,10 +596,6 @@ fn shrinkable(label: &Label, mode: gtk4::pango::ffi::PangoEllipsizeMode, xalign:
     label.set_xalign(xalign);
 }
 
-fn raw<W: IsA<Widget>>(w: &W) -> *mut GtkWidget {
-    w.upcast_ref::<Widget>().as_ptr()
-}
-
 fn bar(css: bool, orientation: gtk4::Orientation, spacing: c_int) -> gtk4::Box {
     let bar = gtk4::Box::new(orientation, spacing);
     if css {
@@ -659,10 +651,10 @@ pub unsafe fn notepad_build_ui(tab: *mut EditorTab, st: *mut EditorModeState) {
     row2.append(&align_button(&tr_text("Right"), &tr_text("Align right (Ctrl+R)"), gtk::GTK_JUSTIFY_RIGHT, np));
     find_bar.append(&row2);
     np.set(|s| {
-        s.np_find_entry = raw(&find_entry);
-        s.np_replace_entry = raw(&replace_entry);
-        s.np_replace_box = raw(&row2);
-        s.np_find_bar = raw(&find_bar);
+        s.np_find_entry = Some(find_entry.clone());
+        s.np_replace_entry = Some(replace_entry.clone());
+        s.np_replace_box = Some(row2.clone());
+        s.np_find_bar = Some(find_bar.clone());
     });
     // Disconnected with the tab (on_np_buffer_changed())
     if let Some(buffer) = obj_ref::<gtk4::TextBuffer>((*tab).buffer.cast()) {
@@ -682,8 +674,8 @@ pub unsafe fn notepad_build_ui(tab: *mut EditorTab, st: *mut EditorModeState) {
     goto_bar.append(&button(&tr_text("Go To"), &tr_text("Go to the line (Enter)"), np, on_goto_confirm));
     goto_bar.append(&close_button(&tr_text("Close (Esc)"), np, hide_goto));
     np.set(|s| {
-        s.np_goto_entry = raw(&goto_entry);
-        s.np_goto_bar = raw(&goto_bar);
+        s.np_goto_entry = Some(goto_entry.clone());
+        s.np_goto_bar = Some(goto_bar.clone());
     });
 
     // Save As Bar
@@ -701,8 +693,8 @@ pub unsafe fn notepad_build_ui(tab: *mut EditorTab, st: *mut EditorModeState) {
     save_bar.append(&save);
     save_bar.append(&cancel);
     np.set(|s| {
-        s.np_save_entry = raw(&save_entry);
-        s.np_save_bar = raw(&save_bar);
+        s.np_save_entry = Some(save_entry.clone());
+        s.np_save_bar = Some(save_bar.clone());
     });
 
     // Notepad Status Bar
@@ -731,9 +723,9 @@ pub unsafe fn notepad_build_ui(tab: *mut EditorTab, st: *mut EditorModeState) {
     status_box.append(&status_label);
     status_box.append(&info_label);
     np.set(|s| {
-        s.np_file_label = raw(&file_label);
-        s.np_status_label = raw(&status_label);
-        s.np_info_label = raw(&info_label);
+        s.np_file_label = Some(file_label.clone());
+        s.np_status_label = Some(status_label.clone());
+        s.np_info_label = Some(info_label.clone());
     });
 
     np_box.append(&find_bar);
@@ -741,7 +733,7 @@ pub unsafe fn notepad_build_ui(tab: *mut EditorTab, st: *mut EditorModeState) {
     np_box.append(&save_bar);
     np_box.append(&status_box);
     // Handed to the caller as a new widget is (floating)
-    np.set(|s| s.np_box = to_c(np_box));
+    np.set(|s| s.np_box = Some(np_box));
 }
 
 fn is_modifier_keyval(keyval: c_uint) -> bool {

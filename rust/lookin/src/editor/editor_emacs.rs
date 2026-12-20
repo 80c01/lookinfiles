@@ -1,6 +1,7 @@
 //! Emacs editor mode (editor/editor_modes_private.rs), a visual clone:
 //! modeline, minibuffer, prefix keys and commands.
 
+use crate::editor::editor_modes_private::WidgetPtr;
 use crate::editor::editor::{editor_close_other_views, editor_close_tab, editor_save_current_force, editor_set_tab_mode, editor_split_tab, editor_toggle_line_numbers};
 use crate::editor::editor_modes::{editor_bar_clip, editor_bar_label_shrinkable, editor_mode_align_text,
                                 editor_mode_change_case, editor_mode_format_paragraph, editor_mode_goto_line,
@@ -81,6 +82,21 @@ unsafe fn offset_iter(tab: *mut EditorTab, offset: c_int) -> GtkTextIter {
     it
 }
 
+/// The mark of C-SPC (NULL before the first)
+unsafe fn mark_ptr(st: *mut EditorModeState) -> *mut gtk::GtkTextMark {
+    (*st).emacs_mark.as_ref().map_or(null_mut(), |m| m.as_ptr())
+}
+
+/// Set the mark of C-SPC at it (made on first use, left gravity)
+unsafe fn set_mark_at(tab: *mut EditorTab, st: *mut EditorModeState, it: &GtkTextIter) {
+    if (*st).emacs_mark.is_none() {
+        let mark = gtk::gtk_text_buffer_create_mark((*tab).buffer, c"emacs_mark".as_ptr(), it, TRUE);
+        (*st).emacs_mark = Some(gtk4::glib::translate::from_glib_none(mark));
+    } else {
+        gtk::gtk_text_buffer_move_mark((*tab).buffer, mark_ptr(st), it);
+    }
+}
+
 unsafe fn echo_owned(tab: *mut EditorTab, msg: *mut c_char) {
     emacs_echo(tab, msg);
     glib::g_free(msg.cast());
@@ -94,9 +110,9 @@ pub unsafe extern "C" fn emacs_echo(tab: *mut EditorTab, msg: *const c_char) {
     }
     let st = state_of(tab);
     (*st).diag_shown = FALSE;
-    if !(*st).emacs_mb_echo.is_null() {
-        editor_info_clear_diag_classes(&crate::gtk_glue::borrow_c((*st).emacs_mb_echo));
-        crate::test_hooks::gtk_label_set_text((*st).emacs_mb_echo.cast(), if msg.is_null() { c"".as_ptr() } else { msg });
+    if !(*st).emacs_mb_echo.is_none() {
+        editor_info_clear_diag_classes(&crate::gtk_glue::borrow_c((*st).emacs_mb_echo.p()));
+        crate::test_hooks::gtk_label_set_text((*st).emacs_mb_echo.p().cast(), if msg.is_null() { c"".as_ptr() } else { msg });
     }
 }
 
@@ -129,12 +145,12 @@ unsafe fn isearch_of(tab: *mut EditorTab, st: *mut EditorModeState) -> Option<Is
     Some(Isearch {
         buffer: obj_ref((*tab).buffer.cast())?,
         view: obj_ref((*tab).view.cast()),
-        entry: obj_ref((*st).emacs_mb_entry.cast()),
+        entry: obj_ref((*st).emacs_mb_entry.p().cast()),
     })
 }
 
 unsafe fn isearch_query(st: *mut EditorModeState) -> String {
-    obj_ref::<gtk4::Editable>((*st).emacs_mb_entry.cast()).map(|e| e.text().to_string()).unwrap_or_default()
+    obj_ref::<gtk4::Editable>((*st).emacs_mb_entry.p().cast()).map(|e| e.text().to_string()).unwrap_or_default()
 }
 
 /// Search q from offset from; forward finds a match starting at or after
@@ -180,7 +196,7 @@ unsafe fn isearch_update(tab: *mut EditorTab, st: *mut EditorModeState) {
     };
     let prompt = format!("{}{wrapped}I-search{}: ", if failing { "Failing " } else { "" },
                          if (*st).emacs_is_forward != FALSE { "" } else { " backward" });
-    if let Some(l) = obj_ref::<gtk4::Label>((*st).emacs_mb_prompt.cast()) {
+    if let Some(l) = obj_ref::<gtk4::Label>((*st).emacs_mb_prompt.p().cast()) {
         l.set_text(&prompt);
     }
     // The query this state belongs to: a typed character pushes it (DEL)
@@ -232,7 +248,7 @@ unsafe fn isearch_update(tab: *mut EditorTab, st: *mut EditorModeState) {
     } else {
         format!("[{index}/{total}{plus}]")
     };
-    if let Some(l) = obj_ref::<gtk4::Label>((*st).emacs_mb_echo.cast()) {
+    if let Some(l) = obj_ref::<gtk4::Label>((*st).emacs_mb_echo.p().cast()) {
         l.set_text(&hint);
         l.set_visible(!hint.is_empty());
     }
@@ -262,7 +278,7 @@ unsafe fn steps_len(st: *mut EditorModeState) -> usize {
 
 unsafe fn isearch_set_query(st: *mut EditorModeState, q: &str) {
     (*st).emacs_is_setting = TRUE;
-    if let Some(e) = obj_ref::<gtk4::Editable>((*st).emacs_mb_entry.cast()) {
+    if let Some(e) = obj_ref::<gtk4::Editable>((*st).emacs_mb_entry.p().cast()) {
         e.set_text(q);
         e.set_position(-1);
     }
@@ -310,7 +326,7 @@ unsafe fn isearch_repeat(tab: *mut EditorTab, st: *mut EditorModeState, forward:
     let q = isearch_query(st);
     isearch_push(st);
     if q.is_empty() {
-        let last = crate::glib::cstr((*st).emacs_last_search).map(String::from_utf8_lossy).unwrap_or_default();
+        let last = (*st).emacs_last_search.clone().unwrap_or_default();
         if last.is_empty() {
             if let Some(v) = (*st).emacs_is_steps.as_mut() {
                 v.pop();
@@ -420,12 +436,11 @@ pub unsafe extern "C" fn emacs_close_minibuffer(tab: *mut EditorTab) {
     (*st).emacs_mini_mode = EMACS_MINI_NONE;
     (*st).emacs_prefix = EMACS_PREFIX_NONE;
     (*st).emacs_prompt_cb = None;
-    glib::g_free((*st).emacs_prompt_data.cast());
-    (*st).emacs_prompt_data = null_mut();
+    (*st).emacs_prompt_data = None;
     (*st).emacs_completions = None;
-    gtk::gtk_widget_set_visible((*st).emacs_mb_prompt, FALSE);
-    gtk::gtk_widget_set_visible((*st).emacs_mb_entry, FALSE);
-    gtk::gtk_widget_set_visible((*st).emacs_mb_echo, TRUE);
+    gtk::gtk_widget_set_visible((*st).emacs_mb_prompt.p(), FALSE);
+    gtk::gtk_widget_set_visible((*st).emacs_mb_entry.p(), FALSE);
+    gtk::gtk_widget_set_visible((*st).emacs_mb_echo.p(), TRUE);
     if !(*tab).view.is_null() {
         gtk::gtk_widget_grab_focus((*tab).view);
     }
@@ -464,12 +479,12 @@ unsafe fn emacs_open_minibuffer(tab: *mut EditorTab, mode: EmacsMiniMode, prompt
         names.sort(); // byte order, as g_strcmp0()
         emacs_prompt_set_completions(tab, names, false);
     }
-    gtk::gtk_label_set_text((*st).emacs_mb_prompt.cast(), prompt);
-    gtk::gtk_editable_set_text((*st).emacs_mb_entry.cast(), if default_val.is_null() { c"".as_ptr() } else { default_val });
-    gtk::gtk_widget_set_visible((*st).emacs_mb_prompt, TRUE);
-    gtk::gtk_widget_set_visible((*st).emacs_mb_entry, TRUE);
-    gtk::gtk_widget_set_visible((*st).emacs_mb_echo, FALSE);
-    gtk::gtk_widget_grab_focus((*st).emacs_mb_entry);
+    gtk::gtk_label_set_text((*st).emacs_mb_prompt.p().cast(), prompt);
+    gtk::gtk_editable_set_text((*st).emacs_mb_entry.p().cast(), if default_val.is_null() { c"".as_ptr() } else { default_val });
+    gtk::gtk_widget_set_visible((*st).emacs_mb_prompt.p(), TRUE);
+    gtk::gtk_widget_set_visible((*st).emacs_mb_entry.p(), TRUE);
+    gtk::gtk_widget_set_visible((*st).emacs_mb_echo.p(), FALSE);
+    gtk::gtk_widget_grab_focus((*st).emacs_mb_entry.p());
 }
 
 /// C-x C-w: the file name asked, the buffer's file as the user knows it
@@ -490,11 +505,15 @@ unsafe fn emacs_ask_write_file(tab: *mut EditorTab) {
 pub unsafe extern "C" fn emacs_prompt(tab: *mut EditorTab, prompt: *const c_char, initial: *const c_char,
                                       cb: EmacsPromptFunc, data: *mut c_char) {
     let st = state_of(tab);
-    glib::g_free((*st).emacs_prompt_data.cast());
+    (*st).emacs_prompt_data = None;
     emacs_open_minibuffer(tab, EMACS_MINI_CALLBACK, prompt, initial);
     (*st).emacs_prompt_cb = cb;
-    (*st).emacs_prompt_data = data;
-    gtk::gtk_editable_set_position((*st).emacs_mb_entry.cast(), -1);
+    (*st).emacs_prompt_data = (!data.is_null()).then(|| {
+        let owned = CStr::from_ptr(data).to_owned();
+        glib::g_free(data.cast());
+        owned
+    });
+    gtk::gtk_editable_set_position((*st).emacs_mb_entry.p().cast(), -1);
 }
 
 /// Answered yes: the first character after blanks is y or Y
@@ -677,21 +696,19 @@ fn on_emacs_mb_entry_activate(tab: *mut EditorTab) {
     // SAFETY: the tab of the bars (emacs_build_ui()), which it outlives
     unsafe {
         let st = state_of(tab);
-        let text = gtk::gtk_editable_get_text((*st).emacs_mb_entry.cast());
+        let text = gtk::gtk_editable_get_text((*st).emacs_mb_entry.p().cast());
         match (*st).emacs_mini_mode {
             EMACS_MINI_CALLBACK => {
                 // Take the callback before closing: it may open another prompt
                 let cb = (*st).emacs_prompt_cb;
-                let data = (*st).emacs_prompt_data;
+                let data = (*st).emacs_prompt_data.take();
                 let answer = glib::g_strdup(text);
                 (*st).emacs_prompt_cb = None;
-                (*st).emacs_prompt_data = null_mut();
                 emacs_close_minibuffer(tab);
                 if let Some(cb) = cb {
-                    cb(tab, answer, data);
+                    cb(tab, answer, data.as_ref().map_or(null_mut(), |d| d.as_ptr().cast_mut()));
                 }
                 glib::g_free(answer.cast());
-                glib::g_free(data.cast());
             }
             EMACS_MINI_ISEARCH_FWD | EMACS_MINI_ISEARCH_BWD => emacs_isearch_exit(tab, TRUE),
             EMACS_MINI_WRITE_FILE => {
@@ -705,14 +722,14 @@ fn on_emacs_mb_entry_activate(tab: *mut EditorTab) {
                 emacs_close_minibuffer(tab);
             }
             EMACS_MINI_QUERY_REPLACE_FIND => {
-                glib::g_free((*st).emacs_qr_find.cast());
-                (*st).emacs_qr_find = glib::g_strdup(text);
+                (*st).emacs_qr_find = Some(String::from_utf8_lossy(crate::glib::cstr(text).unwrap_or_default()).into_owned());
                 emacs_open_minibuffer(tab, EMACS_MINI_QUERY_REPLACE_REP, c"Query replace with: ".as_ptr(), c"".as_ptr());
             }
             EMACS_MINI_QUERY_REPLACE_REP => {
-                glib::g_free((*st).emacs_qr_rep.cast());
-                (*st).emacs_qr_rep = glib::g_strdup(text);
-                let count = editor_mode_replace(tab, (*st).emacs_qr_find, (*st).emacs_qr_rep, TRUE);
+                (*st).emacs_qr_rep = Some(String::from_utf8_lossy(crate::glib::cstr(text).unwrap_or_default()).into_owned());
+                let find = crate::glib::cstring((*st).emacs_qr_find.as_deref().unwrap_or_default().as_bytes());
+                let rep = crate::glib::cstring((*st).emacs_qr_rep.as_deref().unwrap_or_default().as_bytes());
+                let count = editor_mode_replace(tab, find.as_ptr(), rep.as_ptr(), TRUE);
                 echo_owned(tab, glib::g_strdup_printf(c"Replaced %d occurrence(s)".as_ptr(), count));
                 emacs_close_minibuffer(tab);
             }
@@ -729,7 +746,7 @@ fn on_emacs_mb_entry_changed(tab: *mut EditorTab) {
         if is_isearch(st) {
             // A typed character: one search step
             if (*st).emacs_is_setting == FALSE && (*st).emacs_is_steps.is_some() {
-                let prev = obj_ref::<gtk4::Editable>((*st).emacs_mb_entry.cast())
+                let prev = obj_ref::<gtk4::Editable>((*st).emacs_mb_entry.p().cast())
                     .and_then(|e| rust_data::<_, String>(&e, ISEARCH_QUERY_KEY));
                 steps_push(st, prev.map(|p| p.to_string()).unwrap_or_default());
                 isearch_query_changed(tab, st);
@@ -737,15 +754,15 @@ fn on_emacs_mb_entry_changed(tab: *mut EditorTab) {
             return;
         }
         if (*st).emacs_mini_mode != EMACS_MINI_NONE {
-            gtk::gtk_widget_set_visible((*st).emacs_mb_echo, FALSE); // typing hides the completion list
+            gtk::gtk_widget_set_visible((*st).emacs_mb_echo.p(), FALSE); // typing hides the completion list
         }
     }
 }
 
 /// Show a hint (completions, "[No match]") beside the minibuffer entry
 unsafe fn emacs_minibuffer_hint(st: *mut EditorModeState, hint: *const c_char) {
-    gtk::gtk_label_set_text((*st).emacs_mb_echo.cast(), hint);
-    gtk::gtk_widget_set_visible((*st).emacs_mb_echo, TRUE);
+    gtk::gtk_label_set_text((*st).emacs_mb_echo.p().cast(), hint);
+    gtk::gtk_widget_set_visible((*st).emacs_mb_echo.p(), TRUE);
 }
 
 /// Tab in the minibuffer: complete to the longest common prefix of the
@@ -756,7 +773,7 @@ unsafe fn emacs_complete(st: *mut EditorModeState) {
         emacs_minibuffer_hint(st, c"[No completions]".as_ptr());
         return;
     }
-    let Some(entry) = obj_ref::<gtk4::Editable>((*st).emacs_mb_entry.cast()) else { return };
+    let Some(entry) = obj_ref::<gtk4::Editable>((*st).emacs_mb_entry.p().cast()) else { return };
     let text = entry.text();
     let bytes = text.as_bytes();
     let mut start = 0;
@@ -820,19 +837,14 @@ pub unsafe extern "C" fn emacs_isearch_exit(tab: *mut EditorTab, accept: Gboolea
     let q = isearch_query(st);
     if accept != FALSE {
         if !q.is_empty() {
-            glib::g_free((*st).emacs_last_search.cast());
-            (*st).emacs_last_search = crate::glib::strdup(q.as_bytes());
+            (*st).emacs_last_search = Some(q.clone());
         }
         // The mark stays where the search started (C-x C-x / C-u C-SPC)
         let origin = offset_iter(tab, (*st).emacs_is_origin);
         let cur = insert_iter(tab);
         let moved = gtk::gtk_text_iter_equal(&origin, &cur) == FALSE;
         if moved {
-            if (*st).emacs_mark.is_null() {
-                (*st).emacs_mark = gtk::gtk_text_buffer_create_mark((*tab).buffer, c"emacs_mark".as_ptr(), &origin, TRUE);
-            } else {
-                gtk::gtk_text_buffer_move_mark((*tab).buffer, (*st).emacs_mark, &origin);
-            }
+            set_mark_at(tab, st, &origin);
         }
         emacs_close_minibuffer(tab);
         emacs_echo(tab, if moved { c"Mark saved where search started".as_ptr() } else { c"".as_ptr() });
@@ -1050,19 +1062,18 @@ pub unsafe fn emacs_build_ui(tab: *mut EditorTab, st: *mut EditorModeState) {
     emacs_box.append(&modeline);
     emacs_box.append(&minibuffer);
 
-    (*st).emacs_ml_status = raw(&status);
-    (*st).emacs_ml_bufname = raw(&bufname);
-    (*st).emacs_ml_modes = raw(&modes);
-    (*st).emacs_ml_pos = raw(&pos);
-    (*st).emacs_ml_linecol = raw(&linecol);
-    (*st).emacs_ml_vc = raw(&vc);
-    (*st).emacs_modeline = raw(&modeline);
-    (*st).emacs_mb_prompt = raw(&prompt);
-    (*st).emacs_mb_entry = raw(&entry);
-    (*st).emacs_mb_echo = raw(&echo);
-    (*st).emacs_minibuffer = raw(&minibuffer);
-    // Handed to the caller as a new widget is (floating)
-    (*st).emacs_box = crate::gtk_glue::to_c(emacs_box);
+    (*st).emacs_ml_status = Some(status);
+    (*st).emacs_ml_bufname = Some(bufname);
+    (*st).emacs_ml_modes = Some(modes);
+    (*st).emacs_ml_pos = Some(pos);
+    (*st).emacs_ml_linecol = Some(linecol);
+    (*st).emacs_ml_vc = Some(vc);
+    (*st).emacs_modeline = Some(modeline);
+    (*st).emacs_mb_prompt = Some(prompt);
+    (*st).emacs_mb_entry = Some(entry);
+    (*st).emacs_mb_echo = Some(echo);
+    (*st).emacs_minibuffer = Some(minibuffer);
+    (*st).emacs_box = Some(emacs_box);
 }
 
 // ---------------------------------------------------------------------------
@@ -1072,9 +1083,9 @@ pub unsafe fn emacs_build_ui(tab: *mut EditorTab, st: *mut EditorModeState) {
 /// Move point; while the mark is active the region between mark and point
 /// is the selection, so only the insert mark moves.
 unsafe fn emacs_move_point(tab: *mut EditorTab, st: *mut EditorModeState, it: &GtkTextIter) {
-    if (*st).emacs_mark_active != FALSE && !(*st).emacs_mark.is_null() {
+    if (*st).emacs_mark_active != FALSE && !(*st).emacs_mark.is_none() {
         let mut mark = iter();
-        gtk::gtk_text_buffer_get_iter_at_mark((*tab).buffer, &mut mark, (*st).emacs_mark);
+        gtk::gtk_text_buffer_get_iter_at_mark((*tab).buffer, &mut mark, mark_ptr(st));
         gtk::gtk_text_buffer_select_range((*tab).buffer, it, &mark);
     } else {
         gtk::gtk_text_buffer_place_cursor((*tab).buffer, it);
@@ -1414,7 +1425,7 @@ pub unsafe extern "C" fn emacs_handle_key(tab: *mut EditorTab, st: *mut EditorMo
     // 4. Edit & Selection: Mark, Cut, Copy, Paste, Delete
     if ctrl && is_key(gdk::GDK_KEY_space, gdk::GDK_KEY_at) {
         // C-SPC right after C-SPC toggles the mark without moving it
-        if (*st).emacs_last_set_mark != FALSE && !(*st).emacs_mark.is_null() {
+        if (*st).emacs_last_set_mark != FALSE && !(*st).emacs_mark.is_none() {
             if (*st).emacs_mark_active != FALSE {
                 emacs_deactivate_mark(tab, st);
                 emacs_echo(tab, c"Mark deactivated".as_ptr());
@@ -1428,11 +1439,7 @@ pub unsafe extern "C" fn emacs_handle_key(tab: *mut EditorTab, st: *mut EditorMo
         }
         (*st).emacs_last_set_mark = TRUE;
         let it = insert_iter(tab);
-        if (*st).emacs_mark.is_null() {
-            (*st).emacs_mark = gtk::gtk_text_buffer_create_mark((*tab).buffer, c"emacs_mark".as_ptr(), &it, TRUE);
-        } else {
-            gtk::gtk_text_buffer_move_mark((*tab).buffer, (*st).emacs_mark, &it);
-        }
+        set_mark_at(tab, st, &it);
         (*st).emacs_mark_active = TRUE;
         emacs_move_point(tab, st, &it);
         emacs_echo(tab, c"Mark set".as_ptr());

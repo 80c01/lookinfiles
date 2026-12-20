@@ -7,6 +7,7 @@ use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, set_contents, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
+use lookin::editor::editor_modes_private::WidgetPtr;
 use lookin::core::app_types::{AppData, EditorTab};
 use lookin::editor::editor::{editor_find_tab, editor_open_file};
 use lookin::editor::editor_defs::EDITOR_MODE_NOTEPAD;
@@ -109,7 +110,7 @@ impl World {
 
 fn status_label(tab: *mut EditorTab) -> *mut GtkWidget {
     // SAFETY: a live tab; its mode state is an EditorModeState
-    unsafe { (*((*tab).mode_state as *mut EditorModeState)).np_status_label }
+    unsafe { (*((*tab).mode_state as *mut EditorModeState)).np_status_label.p() }
 }
 
 fn status(tab: *mut EditorTab) -> String {

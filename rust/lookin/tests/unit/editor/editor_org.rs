@@ -16,6 +16,7 @@ use crate::support::{borrowed, cstr, owned, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
+use lookin::editor::editor_modes_private::WidgetPtr;
 use lookin::core::app_types::{AppData, EditorTab};
 use lookin::editor::editor::editor_set_open_hook;
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
@@ -133,12 +134,12 @@ fn set_inserting(w: *mut World, on: bool) {
 /// The Emacs echo area
 fn echo_now() -> String {
     // SAFETY: the current world's echo label
-    unsafe { borrowed(g::gtk_label_get_text((*CUR.get()).st.emacs_mb_echo.cast())).unwrap_or("").to_string() }
+    unsafe { borrowed(g::gtk_label_get_text((*CUR.get()).st.emacs_mb_echo.p().cast())).unwrap_or("").to_string() }
 }
 
 fn echo_clear() {
     // SAFETY: the current world's echo label
-    unsafe { g::gtk_label_set_text((*CUR.get()).st.emacs_mb_echo.cast(), c"".as_ptr()) };
+    unsafe { g::gtk_label_set_text((*CUR.get()).st.emacs_mb_echo.p().cast(), c"".as_ptr()) };
 }
 
 /// The prompt opened since the last look, as events: emacs_prompt() sets
@@ -151,14 +152,14 @@ fn flush_prompt() {
     // SAFETY: the current world's minibuffer
     unsafe {
         let st = &mut (*cur).st;
-        let l = st.emacs_mb_prompt;
+        let l = st.emacs_mb_prompt.p();
         let text = borrowed(g::gtk_label_get_text(l.cast())).unwrap_or("").to_string();
         if st.emacs_mini_mode != EMACS_MINI_CALLBACK || text.is_empty() {
             return;
         }
         events_push(&format!("[prompt '{}' '{}' {}]", text,
-                             borrowed(g::gtk_editable_get_text(st.emacs_mb_entry.cast())).unwrap_or(""),
-                             borrowed(st.emacs_prompt_data).unwrap_or("-")));
+                             borrowed(g::gtk_editable_get_text(st.emacs_mb_entry.p().cast())).unwrap_or(""),
+                             st.emacs_prompt_data.as_deref().and_then(|c| c.to_str().ok()).unwrap_or("-")));
         if let Some(completions) = &st.emacs_completions {
             events_push(&format!("[completions {}", st.emacs_complete_word));
             for c in completions {
@@ -192,6 +193,7 @@ fn world_new(name: &str, mode: c_int, text: &str) -> *mut World {
     // SAFETY: GTK started; a zeroed World (valid zeroed)
     unsafe {
         let w = Box::into_raw(Box::new(std::mem::zeroed::<World>()));
+        std::ptr::write(&raw mut (*w).st, EditorModeState::default());
         (*w).app = glib::ffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
         (*w).win = g::gtk_window_new();
         (*(*w).app).window = (*w).win.cast();
@@ -200,7 +202,7 @@ fn world_new(name: &str, mode: c_int, text: &str) -> *mut World {
         (*w).tab.mode = mode;
         (*w).tab.mode_state = (&mut (*w).st as *mut EditorModeState).cast();
         (*w).st.tab = &mut (*w).tab;
-        (*w).st.np_status_label = glib::gobject_ffi::g_object_ref_sink(g::gtk_label_new(c"".as_ptr()).cast()).cast();
+        (*w).st.np_status_label = Some(gtk4::Label::new(Some("")));
         (*w).tab.buffer = g::gtk_text_buffer_new(null_mut());
         let c = cstr(text);
         g::gtk_text_buffer_set_text((*w).tab.buffer, c.as_ptr(), -1);
@@ -214,10 +216,9 @@ fn world_new(name: &str, mode: c_int, text: &str) -> *mut World {
         g::gtk_box_append((*w).tab.tab_label.cast(), g::gtk_image_new());
         g::gtk_box_append((*w).tab.tab_label.cast(), g::gtk_label_new(c"-".as_ptr()));
         emacs_build_ui(&mut (*w).tab, &mut (*w).st);
-        glib::gobject_ffi::g_object_ref_sink((*w).st.emacs_box.cast());
         CUR.set(w);
         events_clear();
-        (*w).st.vim_cl_echo = glib::gobject_ffi::g_object_ref_sink(g::gtk_label_new(c"".as_ptr()).cast()).cast();
+        (*w).st.vim_cl_echo = Some(gtk4::Label::new(Some("")));
         if mode == EDITOR_MODE_VIM {
             set_inserting(w, true);
         }
@@ -234,15 +235,12 @@ fn world_free(w: *mut World) {
                                                                 (&mut (*w).tab as *mut EditorTab).cast());
         g::gtk_window_destroy((*w).win.cast());
         glib::gobject_ffi::g_object_unref((*w).tab.buffer.cast());
-        glib::gobject_ffi::g_object_unref((*w).st.np_status_label.cast());
-        glib::gobject_ffi::g_object_unref((*w).st.vim_cl_echo.cast());
         glib::gobject_ffi::g_object_unref((*w).tab.tab_label.cast());
         (*w).st.vim = None; // the engine goes
         glib::ffi::g_free((*w).tab.name.cast());
         glib::ffi::g_free((*w).tab.path.cast());
         glib::ffi::g_free((*w).app.cast());
-        glib::gobject_ffi::g_object_unref((*w).st.emacs_box.cast());
-        glib::ffi::g_free((*w).st.emacs_prompt_data.cast());
+        (*w).st.emacs_prompt_data = None;
         (*w).st.emacs_completions = None;
         drop(Box::from_raw(w));
     }
@@ -355,8 +353,8 @@ fn answer(text: &str) {
         let st = &mut (*cur).st;
         assert_eq!(st.emacs_mini_mode, EMACS_MINI_CALLBACK);
         assert!(st.emacs_prompt_cb.is_some());
-        g::gtk_editable_set_text(st.emacs_mb_entry.cast(), c.as_ptr());
-        glib::gobject_ffi::g_signal_emit_by_name(st.emacs_mb_entry.cast(), c"activate".as_ptr());
+        g::gtk_editable_set_text(st.emacs_mb_entry.p().cast(), c.as_ptr());
+        glib::gobject_ffi::g_signal_emit_by_name(st.emacs_mb_entry.p().cast(), c"activate".as_ptr());
     }
 }
 
@@ -510,11 +508,11 @@ fn folding() {
     assert!(key(w, gdk::GDK_KEY_Tab, 0));
     // SAFETY: the world's state and tab
     unsafe {
-        assert_eq!(label_text((*w).st.vim_cl_echo), "EMPTY ENTRY"); // vim_echo
+        assert_eq!(label_text((*w).st.vim_cl_echo.p()), "EMPTY ENTRY"); // vim_echo
         (*w).tab.mode = EDITOR_MODE_NOTEPAD;
         cursor_at(w, 2, 0);
         assert!(key(w, gdk::GDK_KEY_Tab, 0));
-        assert_eq!(label_label((*w).st.np_status_label), "CHILDREN");
+        assert_eq!(label_label((*w).st.np_status_label.p()), "CHILDREN");
     }
     world_free(w);
 
@@ -707,7 +705,7 @@ fn todo_priority_tags() {
         (*w).tab.mode = EDITOR_MODE_NOTEPAD;
         (*w).tab.name = gstr("b.org");
         assert!(command(w, "org-set-tags-command"));
-        assert_eq!(label_label((*w).st.np_status_label),
+        assert_eq!(label_label((*w).st.np_status_label.p()),
                    "This Org command asks a question: use the Emacs or Org-mode editor mode");
     }
     // Not Emacs: C-c is not a prefix

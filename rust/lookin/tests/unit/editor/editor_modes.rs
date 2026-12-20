@@ -24,6 +24,7 @@ use crate::support::{borrowed, cstr, owned, set_contents, setenv, tmp_dir, Suite
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
+use lookin::editor::editor_modes_private::WidgetPtr;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_FILES_CHANGED, APP_EVENT_STATUS_CHANGED};
 use lookin::core::app_types::{AppData, EditorTab};
 use lookin::editor::editor_defs::{CASE_CAPITALIZE, CASE_LOWER, CASE_TOGGLE, CASE_UPPER, EDITOR_MODE_EMACS,
@@ -362,12 +363,12 @@ fn init_apply_free() {
         assert!((*st).app == w.app);
         // The three bars after the old status line, hidden; Notepad's shown
         assert!(!visible((*t).status_bar));
-        assert!(g::gtk_widget_get_next_sibling((*t).status_bar) == (*st).np_box);
-        assert!(g::gtk_widget_get_next_sibling((*st).np_box) == (*st).emacs_box);
-        assert!(g::gtk_widget_get_next_sibling((*st).emacs_box) == (*st).vim_box);
-        assert!(visible((*st).np_box));
-        assert!(!visible((*st).emacs_box));
-        assert!(!visible((*st).vim_box));
+        assert!(g::gtk_widget_get_next_sibling((*t).status_bar) == (*st).np_box.p());
+        assert!(g::gtk_widget_get_next_sibling((*st).np_box.p()) == (*st).emacs_box.p());
+        assert!(g::gtk_widget_get_next_sibling((*st).emacs_box.p()) == (*st).vim_box.p());
+        assert!(visible((*st).np_box.p()));
+        assert!(!visible((*st).emacs_box.p()));
+        assert!(!visible((*st).vim_box.p()));
         // The alignment tags made
         let table = g::gtk_text_buffer_get_tag_table((*t).buffer);
         let tags: [(&std::ffi::CStr, g::GtkJustification); 4] = [
@@ -387,34 +388,34 @@ fn init_apply_free() {
         // Emacs: Notepad's find bar closed, its bar, overwrite off, the status
         // event
         assert!(key(&w, gdk::GDK_KEY_f, gdk::GDK_CONTROL_MASK));
-        assert!(visible((*st).np_find_bar));
+        assert!(visible((*st).np_find_bar.p()));
         events_clear();
         g::gtk_text_view_set_overwrite((*t).view.cast(), 1);
         editor_modes_apply_mode(w.app, t, EDITOR_MODE_EMACS);
         assert_eq!((*t).mode, EDITOR_MODE_EMACS);
-        assert!(!visible((*st).np_box));
-        assert!(visible((*st).emacs_box));
+        assert!(!visible((*st).np_box.p()));
+        assert!(visible((*st).emacs_box.p()));
         assert_eq!(g::gtk_text_view_get_overwrite((*t).view.cast()), 0);
-        assert!(!visible((*st).np_find_bar));
+        assert!(!visible((*st).np_find_bar.p()));
         assert_eq!(events_now(), "[status]");
-        assert_eq!(label((*st).emacs_ml_bufname), "notes.txt");
+        assert_eq!(label((*st).emacs_ml_bufname.p()), "notes.txt");
         // Vim, without app: no event
         events_clear();
         editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_VIM);
-        assert!(visible((*st).vim_box));
-        assert!(!visible((*st).emacs_box));
-        assert_eq!(label((*st).vim_sl_mode), "NORMAL");
+        assert!(visible((*st).vim_box.p()));
+        assert!(!visible((*st).emacs_box.p()));
+        assert_eq!(label((*st).vim_sl_mode.p()), "NORMAL");
         assert_eq!(events_now(), "");
         // Org-mode: text mode off
         (*t).text_mode = 1;
         editor_modes_apply_mode(w.app, t, EDITOR_MODE_ORGMODE);
         assert_eq!((*t).text_mode, 0);
-        assert!(visible((*st).emacs_box));
-        assert!(!visible((*st).vim_box));
+        assert!(visible((*st).emacs_box.p()));
+        assert!(!visible((*st).vim_box.p()));
         // Back to Notepad
         g::gtk_text_view_set_overwrite((*t).view.cast(), 1);
         editor_modes_apply_mode(w.app, t, EDITOR_MODE_NOTEPAD);
-        assert!(visible((*st).np_box));
+        assert!(visible((*st).np_box.p()));
         assert_eq!(g::gtk_text_view_get_overwrite((*t).view.cast()), 0);
         // NULL tab, NULL state: nothing
         editor_modes_apply_mode(w.app, null_mut(), EDITOR_MODE_VIM);
@@ -685,7 +686,7 @@ fn goto_wrap() {
     unsafe {
         goto(&w, 2);
         assert_selection(&w, "4-4");
-        assert!(label_is_set((*st).np_info_label));
+        assert!(label_is_set((*st).np_info_label.p()));
         goto(&w, 99);
         assert_selection(&w, "8-8");
         goto(&w, -3);
@@ -694,9 +695,9 @@ fn goto_wrap() {
         goto(&w, 0);
         assert_selection(&w, "0-0");
         // The bars refreshed even with the cursor already there
-        set_label((*st).np_info_label, "-");
+        set_label((*st).np_info_label.p(), "-");
         goto(&w, 1);
-        assert_ne!(label((*st).np_info_label), "-");
+        assert_ne!(label((*st).np_info_label.p()), "-");
         editor_mode_goto_line(null_mut(), 1);
         // Wrap
         let t = w.tab;
@@ -744,7 +745,7 @@ fn save_as_case() {
         assert_eq!(tab_title(&w), "a.txt");
         assert_eq!(events_now(), "[files][status]");
         let wrote = format!("Wrote {a}");
-        assert_eq!(label((*st).emacs_mb_echo), wrote);
+        assert_eq!(label((*st).emacs_mb_echo.p()), wrote);
         // Relative to the file's folder
         let sub = d(&["sub"]);
         std::fs::create_dir(&sub).expect("made");
@@ -762,15 +763,15 @@ fn save_as_case() {
         assert!(!save_as(w.app, t, Some(&missing)));
         assert_eq!(borrowed((*t).path), Some(c.as_str()));
         assert_ne!(g::gtk_text_buffer_get_modified((*t).buffer), 0);
-        assert!(label((*st).emacs_mb_echo).starts_with("Cannot save to "));
+        assert!(label((*st).emacs_mb_echo.p()).starts_with("Cannot save to "));
         assert_eq!(events_now(), "");
         // Vim: its message, written as Vim says
         editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_VIM);
         assert!(!save_as(w.app, t, Some(&missing)));
-        assert!(label((*st).vim_cl_echo).starts_with("Cannot save to "));
+        assert!(label((*st).vim_cl_echo.p()).starts_with("Cannot save to "));
         let dd = d(&["sub", "d.txt"]);
         assert!(save_as(w.app, t, Some(&dd)));
-        assert_eq!(label((*st).vim_cl_echo), "\"d.txt\" 1L, 4B written"); // (the buffer's count)
+        assert_eq!(label((*st).vim_cl_echo.p()), "\"d.txt\" 1L, 4B written"); // (the buffer's count)
         assert_eq!(file_text(&dd).as_deref(), Some("body\n")); // fixeol
         // Empty, NULL: FALSE
         assert!(!save_as(w.app, t, Some("")));
@@ -835,38 +836,38 @@ fn status() {
         (*t).line_ending = c"Windows (CRLF)".as_ptr();
         cursor_at(&w, 5);
         editor_modes_update_status(t);
-        assert_eq!(label((*st).np_file_label), "notes.txt");
-        assert!(label((*st).np_info_label).contains("Ln 2, Col 2"));
-        assert!(label((*st).np_info_label).contains("Windows (CRLF)"));
-        assert_eq!(label((*st).emacs_ml_linecol), "L2 C2");
-        assert_eq!(label((*st).emacs_ml_bufname), "notes.txt");
-        assert_eq!(label((*st).emacs_ml_status), "-U\\--- "); // \\ : DOS
-        assert!(label((*st).vim_sl_info).contains("dos"));
+        assert_eq!(label((*st).np_file_label.p()), "notes.txt");
+        assert!(label((*st).np_info_label.p()).contains("Ln 2, Col 2"));
+        assert!(label((*st).np_info_label.p()).contains("Windows (CRLF)"));
+        assert_eq!(label((*st).emacs_ml_linecol.p()), "L2 C2");
+        assert_eq!(label((*st).emacs_ml_bufname.p()), "notes.txt");
+        assert_eq!(label((*st).emacs_ml_status.p()), "-U\\--- "); // \\ : DOS
+        assert!(label((*st).vim_sl_info.p()).contains("dos"));
         // Modified: each bar says so
         g::gtk_text_buffer_set_modified((*t).buffer, 1);
-        assert_eq!(label((*st).emacs_ml_status), "-U\\**- ");
-        assert!(label((*st).vim_sl_file).contains("[+]"));
+        assert_eq!(label((*st).emacs_ml_status.p()), "-U\\**- ");
+        assert!(label((*st).vim_sl_file.p()).contains("[+]"));
         // The labels follow the cursor and edits
         cursor_at(&w, 0);
-        assert_eq!(label((*st).emacs_ml_linecol), "L1 C1");
+        assert_eq!(label((*st).emacs_ml_linecol.p()), "L1 C1");
         // Refresh: every tab; NULL
-        set_label((*st).emacs_ml_linecol, "-");
+        set_label((*st).emacs_ml_linecol.p(), "-");
         editor_modes_refresh_bars(w.app);
-        assert_eq!(label((*st).emacs_ml_linecol), "L1 C1");
-        set_label((*st).emacs_ml_linecol, "-");
+        assert_eq!(label((*st).emacs_ml_linecol.p()), "L1 C1");
+        set_label((*st).emacs_ml_linecol.p(), "-");
         editor_modes_refresh_git(w.app); // the Git facts forgotten, the bars refreshed
-        assert_eq!(label((*st).emacs_ml_linecol), "L1 C1");
+        assert_eq!(label((*st).emacs_ml_linecol.p()), "L1 C1");
         editor_modes_refresh_bars(null_mut());
         editor_modes_refresh_git(null_mut());
         editor_modes_update_status(null_mut());
         // Emacs' position: Top on the first line of more than 100, Bot on the
         // last, All between
-        assert_eq!(label((*st).emacs_ml_pos), "All (33%)");
+        assert_eq!(label((*st).emacs_ml_pos.p()), "All (33%)");
         set_text(&w, &"x\n".repeat(150));
         cursor_at(&w, 0);
-        assert_eq!(label((*st).emacs_ml_pos), "Top (0%)");
+        assert_eq!(label((*st).emacs_ml_pos.p()), "Top (0%)");
         cursor_at(&w, 300);
-        assert_eq!(label((*st).emacs_ml_pos), "Bot (100%)");
+        assert_eq!(label((*st).emacs_ml_pos.p()), "Bot (100%)");
         set_text(&w, "one\ntwo\nthree");
         // A diagnostic shown, none on the line now: cleared ("Ready" in
         // Notepad), unless a prompt, a prefix, a chord or a sticky message
@@ -874,43 +875,43 @@ fn status() {
         editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_NOTEPAD);
         (*st).diag_shown = 1;
         (*st).np_chord_k = 1;
-        set_label((*st).np_status_label, "chord");
+        set_label((*st).np_status_label.p(), "chord");
         editor_modes_update_status(t);
-        assert_eq!(label((*st).np_status_label), "chord");
+        assert_eq!(label((*st).np_status_label.p()), "chord");
         (*st).np_chord_k = 0;
         editor_modes_update_status(t);
-        assert_eq!(label((*st).np_status_label), "Ready");
+        assert_eq!(label((*st).np_status_label.p()), "Ready");
         assert_eq!((*st).diag_shown, 0);
         editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_EMACS);
         (*st).diag_shown = 1;
         (*st).emacs_mini_mode = EMACS_MINI_GOTO_LINE;
-        set_label((*st).emacs_mb_echo, "held");
+        set_label((*st).emacs_mb_echo.p(), "held");
         editor_modes_update_status(t);
-        assert_eq!(label((*st).emacs_mb_echo), "held");
+        assert_eq!(label((*st).emacs_mb_echo.p()), "held");
         (*st).emacs_mini_mode = EMACS_MINI_NONE;
         (*st).org_prefix = ORG_PREFIX_C_C;
         editor_modes_update_status(t);
-        assert_eq!(label((*st).emacs_mb_echo), "held");
+        assert_eq!(label((*st).emacs_mb_echo.p()), "held");
         (*st).org_prefix = ORG_PREFIX_NONE;
         (*st).emacs_prefix = EMACS_PREFIX_CTRL_X;
         editor_modes_update_status(t);
-        assert_eq!(label((*st).emacs_mb_echo), "held");
+        assert_eq!(label((*st).emacs_mb_echo.p()), "held");
         (*st).emacs_prefix = EMACS_PREFIX_NONE;
         editor_modes_update_status(t);
-        assert_eq!(label((*st).emacs_mb_echo), "");
+        assert_eq!(label((*st).emacs_mb_echo.p()), "");
         editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_VIM);
         (*st).diag_shown = 1;
-        set_label((*st).vim_cl_echo, "held");
+        set_label((*st).vim_cl_echo.p(), "held");
         (*st).vim_echo_sticky = 1;
         editor_modes_update_status(t);
-        assert_eq!(label((*st).vim_cl_echo), "held");
+        assert_eq!(label((*st).vim_cl_echo.p()), "held");
         (*st).vim_echo_sticky = 0;
         (*st).vim_ctrl_w = 1;
         editor_modes_update_status(t);
-        assert_eq!(label((*st).vim_cl_echo), "held");
+        assert_eq!(label((*st).vim_cl_echo.p()), "held");
         (*st).vim_ctrl_w = 0;
         editor_modes_update_status(t);
-        assert_eq!(label((*st).vim_cl_echo), "");
+        assert_eq!(label((*st).vim_cl_echo.p()), "");
         editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_EMACS);
         // No name: the facts kept until Git's refresh forgets them (an empty
         // path then, never *scratch* nor [No Name]); Vim's info: the word, the
@@ -918,19 +919,19 @@ fn status() {
         let name = (*t).name;
         (*t).name = null_mut();
         editor_modes_update_status(t);
-        assert_eq!(label((*st).emacs_ml_bufname), "notes.txt"); // the facts kept
+        assert_eq!(label((*st).emacs_ml_bufname.p()), "notes.txt"); // the facts kept
         editor_modes_refresh_git(w.app); // forgotten, read again
-        assert_eq!(label((*st).emacs_ml_bufname), ""); // (an empty path, never *scratch*)
-        assert_eq!(label((*st).vim_sl_file), " [+]"); // (never [No Name])
+        assert_eq!(label((*st).emacs_ml_bufname.p()), ""); // (an empty path, never *scratch*)
+        assert_eq!(label((*st).vim_sl_file.p()), " [+]"); // (never [No Name])
         // No app: no facts, *scratch* / [No Name] (the name if any)
         (*st).app = null_mut();
         editor_modes_update_status(t);
-        assert_eq!(label((*st).emacs_ml_bufname), "*scratch*");
-        assert_eq!(label((*st).vim_sl_file), "[No Name] [+]");
+        assert_eq!(label((*st).emacs_ml_bufname.p()), "*scratch*");
+        assert_eq!(label((*st).vim_sl_file.p()), "[No Name] [+]");
         (*st).app = w.app;
         (*t).name = gstr("a.py");
         editor_modes_refresh_git(w.app);
-        assert_eq!(label((*st).vim_sl_info), "three  py  utf-8[dos]"); // word, type, line ending
+        assert_eq!(label((*st).vim_sl_info.p()), "three  py  utf-8[dos]"); // word, type, line ending
         glib::ffi::g_free((*t).name.cast());
         (*t).name = name;
         #[cfg(have_gsv)]
@@ -948,7 +949,7 @@ fn status() {
             assert!(!lang.is_null());
             assert_eq!(borrowed(gtk_source_language_get_id(lang)), Some("python3"));
             editor_modes_refresh_git(w.app);
-            assert!(label((*st).vim_sl_info).contains("  python  "));
+            assert!(label((*st).vim_sl_info.p()).contains("  python  "));
             glib::ffi::g_free((*t).path.cast());
             (*t).path = real;
             editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_EMACS);
@@ -959,13 +960,13 @@ fn status() {
         cursor_at(&w, 0);
         key(&w, gdk::GDK_KEY_v, 0);
         key(&w, gdk::GDK_KEY_l, 0);
-        assert_eq!(label((*st).vim_sl_mode), "VISUAL");
-        assert!(label((*st).vim_sl_ruler).ends_with(":  2"));
+        assert_eq!(label((*st).vim_sl_mode.p()), "VISUAL");
+        assert!(label((*st).vim_sl_ruler.p()).ends_with(":  2"));
         key(&w, gdk::GDK_KEY_Escape, 0);
         cursor_at(&w, 2);
         key(&w, gdk::GDK_KEY_v, 0);
         key(&w, gdk::GDK_KEY_h, 0);
-        assert!(label((*st).vim_sl_ruler).ends_with(":  2"));
+        assert!(label((*st).vim_sl_ruler.p()).ends_with(":  2"));
         // A passive view: the cursor it keeps
         key(&w, gdk::GDK_KEY_Escape, 0);
         editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_EMACS);
@@ -974,10 +975,10 @@ fn status() {
         (*t).view_insert = g::gtk_text_buffer_create_mark((*t).buffer, null_mut(), &at, 0);
         (*t).view_passive = 1;
         cursor_at(&w, 0);
-        assert_eq!(label((*st).emacs_ml_linecol), "L3 C2");
+        assert_eq!(label((*st).emacs_ml_linecol.p()), "L3 C2");
         (*t).view_passive = 0;
         editor_modes_update_status(t);
-        assert_eq!(label((*st).emacs_ml_linecol), "L1 C1");
+        assert_eq!(label((*st).emacs_ml_linecol.p()), "L1 C1");
     }
     world_free(w);
 }
@@ -1000,7 +1001,7 @@ fn keys() {
         // C-u: the argument, kept by modifiers, cleared by a command
         assert!(key(&w, gdk::GDK_KEY_u, ctrl));
         assert_ne!((*st).emacs_universal_arg, 0);
-        assert_eq!(label((*st).emacs_mb_echo), "C-u-");
+        assert_eq!(label((*st).emacs_mb_echo.p()), "C-u-");
         key(&w, gdk::GDK_KEY_Shift_L, gdk::GDK_SHIFT_MASK);
         assert_ne!((*st).emacs_universal_arg, 0);
         key(&w, gdk::GDK_KEY_f, ctrl);
@@ -1022,14 +1023,14 @@ fn keys() {
         key(&w, gdk::GDK_KEY_g, ctrl);
         key(&w, gdk::GDK_KEY_space, ctrl);
         key(&w, gdk::GDK_KEY_space, ctrl);
-        let twice = label((*st).emacs_mb_echo);
+        let twice = label((*st).emacs_mb_echo.p());
         key(&w, gdk::GDK_KEY_g, ctrl);
         key(&w, gdk::GDK_KEY_at, ctrl);
         key(&w, gdk::GDK_KEY_at, ctrl);
-        assert_eq!(label((*st).emacs_mb_echo), twice);
+        assert_eq!(label((*st).emacs_mb_echo.p()), twice);
         key(&w, gdk::GDK_KEY_g, ctrl);
         key(&w, gdk::GDK_KEY_at, ctrl);
-        assert_ne!(label((*st).emacs_mb_echo), twice);
+        assert_ne!(label((*st).emacs_mb_echo.p()), twice);
         // The C-l cycle restarts on another key, not on a modifier
         (*st).emacs_recenter_step = 2;
         key(&w, gdk::GDK_KEY_Control_L, ctrl);
@@ -1119,7 +1120,7 @@ fn attached_keys() {
         (*w.tab).path = gstr(&w.dir.join("main.c").to_string_lossy());
         editor_fold_attach(w.app, w.tab);
         assert!(key(&w, gdk::GDK_KEY_bracketright, gdk::GDK_CONTROL_MASK | gdk::GDK_SHIFT_MASK));
-        assert_eq!(label((*st_of(&w)).np_status_label), "No fold here");
+        assert_eq!(label((*st_of(&w)).np_status_label.p()), "No fold here");
         editor_fold_release(w.tab);
     }
     world_free(w);
@@ -1170,31 +1171,31 @@ fn claims_cancel() {
         (*st).emacs_prefix = EMACS_PREFIX_CTRL_X;
         (*st).org_prefix = ORG_PREFIX_C_C;
         (*st).emacs_universal_arg = 1;
-        set_label((*st).emacs_mb_echo, "C-x-");
+        set_label((*st).emacs_mb_echo.p(), "C-x-");
         editor_modes_cancel_pending(t);
         assert_eq!((*st).emacs_prefix, EMACS_PREFIX_NONE);
         assert_eq!((*st).org_prefix, ORG_PREFIX_NONE);
         assert_eq!((*st).emacs_universal_arg, 0);
-        assert_eq!(label((*st).emacs_mb_echo), "");
+        assert_eq!(label((*st).emacs_mb_echo.p()), "");
         // Nothing pending: the message stays
-        set_label((*st).emacs_mb_echo, "kept");
+        set_label((*st).emacs_mb_echo.p(), "kept");
         editor_modes_cancel_pending(t);
-        assert_eq!(label((*st).emacs_mb_echo), "kept");
+        assert_eq!(label((*st).emacs_mb_echo.p()), "kept");
         (*st).emacs_universal_arg = 1;
         editor_modes_cancel_pending(t);
-        assert_eq!(label((*st).emacs_mb_echo), "");
+        assert_eq!(label((*st).emacs_mb_echo.p()), "");
         (*st).org_prefix = ORG_PREFIX_C_C;
-        set_label((*st).emacs_mb_echo, "C-c-");
+        set_label((*st).emacs_mb_echo.p(), "C-c-");
         editor_modes_cancel_pending(t);
-        assert_eq!(label((*st).emacs_mb_echo), "");
+        assert_eq!(label((*st).emacs_mb_echo.p()), "");
         // Vim: its pending keys cancelled (its command line cleared)
         editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_VIM);
         key(&w, gdk::GDK_KEY_d, 0);
         (*st).emacs_universal_arg = 1;
-        set_label((*st).vim_cl_echo, "x");
+        set_label((*st).vim_cl_echo.p(), "x");
         editor_modes_cancel_pending(t);
         assert_eq!((*st).emacs_universal_arg, 0);
-        assert_eq!(label((*st).vim_cl_echo), "");
+        assert_eq!(label((*st).vim_cl_echo.p()), "");
         editor_modes_cancel_pending(null_mut());
     }
     world_free(w);
@@ -1217,24 +1218,24 @@ fn message_label() {
     unsafe {
         // Each mode its own place, the diagnostic flag cleared
         (*st).diag_shown = 1;
-        g::gtk_widget_add_css_class((*st).np_status_label, c"editor-diag-error".as_ptr());
+        g::gtk_widget_add_css_class((*st).np_status_label.p(), c"editor-diag-error".as_ptr());
         message(t, Some("np"));
-        assert_eq!(label((*st).np_status_label), "np");
+        assert_eq!(label((*st).np_status_label.p()), "np");
         assert_eq!((*st).diag_shown, 0);
-        assert_eq!(g::gtk_widget_has_css_class((*st).np_status_label, c"editor-diag-error".as_ptr()), 0);
+        assert_eq!(g::gtk_widget_has_css_class((*st).np_status_label.p(), c"editor-diag-error".as_ptr()), 0);
         message(t, None);
-        assert_eq!(label((*st).np_status_label), "");
+        assert_eq!(label((*st).np_status_label.p()), "");
         editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_EMACS);
         message(t, Some("em"));
-        assert_eq!(label((*st).emacs_mb_echo), "em");
-        assert_eq!(label((*st).np_status_label), "");
+        assert_eq!(label((*st).emacs_mb_echo.p()), "em");
+        assert_eq!(label((*st).np_status_label.p()), "");
         editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_ORGMODE);
         message(t, Some("org"));
-        assert_eq!(label((*st).emacs_mb_echo), "org");
+        assert_eq!(label((*st).emacs_mb_echo.p()), "org");
         editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_VIM);
         (*st).diag_shown = 1;
         message(t, Some("vi"));
-        assert_eq!(label((*st).vim_cl_echo), "vi");
+        assert_eq!(label((*st).vim_cl_echo.p()), "vi");
         assert_eq!((*st).diag_shown, 0);
         message(null_mut(), Some("x"));
         // The tab label: the name, a dot when modified (not for a buffer), the
@@ -1322,10 +1323,10 @@ fn watch_hooks() {
         set_contents(&path, "newer\n");
         let later2 = glib::ffi::g_date_time_add_seconds(now, 20.0);
         set_mtime(f, info, later2);
-        set_label((*st).emacs_mb_echo, "-");
+        set_label((*st).emacs_mb_echo.p(), "-");
         editor_watch_check_tab(w.app, t, true);
         assert_text(&w, "new"); // (the final break apart)
-        assert_ne!(label((*st).emacs_mb_echo), "-");
+        assert_ne!(label((*st).emacs_mb_echo.p()), "-");
         // Modified in Notepad: not reloaded, the conflict banner (first in the
         // page) shown; hidden in Emacs, shown again back in Notepad
         editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_NOTEPAD);
@@ -1358,10 +1359,10 @@ fn watch_hooks() {
         set_contents(&path, "newest\n");
         let later5 = glib::ffi::g_date_time_add_seconds(now, 40.0);
         set_mtime(f, info, later5);
-        set_label((*st).vim_cl_echo, "-");
+        set_label((*st).vim_cl_echo.p(), "-");
         editor_watch_check_tab(w.app, t, true);
         assert_text(&w, "newer");
-        assert_ne!(label((*st).vim_cl_echo), "-");
+        assert_ne!(label((*st).vim_cl_echo.p()), "-");
         o.set(lookin::vim::vim_engine::VimOptions { autoread: 1, ..o.get() });
         let later6 = glib::ffi::g_date_time_add_seconds(now, 50.0);
         set_mtime(f, info, later6);
