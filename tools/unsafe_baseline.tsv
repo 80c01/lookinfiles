@@ -56,9 +56,9 @@ rust/lookin/src/core/remote_path.rs	4	27	4	0	0	0
 rust/lookin/src/core/sftp_client.rs	61	290	31	0	0	0
 rust/lookin/src/core/sftp_client_files.rs	31	93	10	0	0	0
 rust/lookin/src/core/ssh_askpass.rs	4	6	0	0	0	0
-rust/lookin/src/core/ssh_channel.rs	63	234	35	0	0	0
+rust/lookin/src/core/ssh_channel.rs	65	236	35	0	0	0
 rust/lookin/src/core/ssh_channel_types.rs	45	113	26	0	0	1
-rust/lookin/src/core/ssh_link.rs	50	143	22	0	0	0
+rust/lookin/src/core/ssh_link.rs	48	141	22	0	0	0
 rust/lookin/src/core/ssh_link_auth.rs	22	101	4	0	0	0
 rust/lookin/src/core/ssh_link_exec.rs	7	22	1	0	0	0
 rust/lookin/src/core/ssh_link_open.rs	13	43	10	0	0	0

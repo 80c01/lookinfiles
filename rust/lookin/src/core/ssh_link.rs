@@ -6,7 +6,7 @@
 //! the lifecycle; ssh_link_auth.rs: connecting, the host key check and the
 //! authentication; ssh_link_open.rs: opening channels.
 
-use super::ssh_channel::{check, ssh_channel_core_unref, ssh_channel_fail, ssh_channel_is_dead, ssh_channel_pump, Core};
+use super::ssh_channel::{check, owned_handle, ssh_channel_core_unref, ssh_channel_fail, ssh_channel_is_dead, ssh_channel_pump, Core};
 pub(crate) use super::ssh_trace::{ssh_trace_sample, ssh_trace_session};
 use super::ssh_trace::{ssh_trace_bytes, ssh_trace_setup, ssh_trace_thread};
 use super::ssh_watch::{ssh_watch_new, ssh_watch_set_condition, ssh_watch_state};
@@ -14,7 +14,7 @@ use crate::gettext::tr;
 use crate::glib::{self, Gboolean};
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
-use std::ptr::{null_mut, NonNull};
+use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 use std::sync::Mutex;
 
@@ -183,36 +183,6 @@ impl Drop for Secret {
             unsafe { std::ptr::write_volatile(b, 0) };
         }
     }
-}
-
-/// An owned handle: `$free` runs on it once, when the value is dropped
-macro_rules! owned_handle {
-    ($(#[$m:meta])* $vis:vis struct $name:ident, |$p:ident| $free:expr) => {
-        $(#[$m])*
-        $vis struct $name(NonNull<c_void>);
-
-        impl $name {
-            /// Own `raw` (NULL: None)
-            ///
-            /// # Safety
-            /// `raw` NULL or a handle of this kind that nothing else frees.
-            $vis unsafe fn from_raw(raw: *mut c_void) -> Option<$name> {
-                NonNull::new(raw).map($name)
-            }
-
-            $vis fn as_ptr(&self) -> *mut c_void {
-                self.0.as_ptr()
-            }
-        }
-
-        impl Drop for $name {
-            fn drop(&mut self) {
-                let $p = self.0.as_ptr();
-                // SAFETY: the handle this value owns, freed once
-                unsafe { $free }
-            }
-        }
-    };
 }
 
 owned_handle!(

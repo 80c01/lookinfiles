@@ -138,6 +138,43 @@ extern "C" {
     fn ssh_channel_request_shell(channel: *mut c_void) -> c_int;
 }
 
+/// An owned handle: `$free` runs on it once, when the value is dropped
+macro_rules! owned_handle {
+    ($(#[$m:meta])* $vis:vis struct $name:ident, |$p:ident| $free:expr) => {
+        $(#[$m])*
+        $vis struct $name(std::ptr::NonNull<std::ffi::c_void>);
+
+        impl $name {
+            /// Own `raw` (NULL: None)
+            ///
+            /// # Safety
+            /// `raw` NULL or a handle of this kind that nothing else frees.
+            $vis unsafe fn from_raw(raw: *mut std::ffi::c_void) -> Option<$name> {
+                std::ptr::NonNull::new(raw).map($name)
+            }
+
+            $vis fn as_ptr(&self) -> *mut std::ffi::c_void {
+                self.0.as_ptr()
+            }
+        }
+
+        impl Drop for $name {
+            fn drop(&mut self) {
+                let $p = self.0.as_ptr();
+                // SAFETY: the handle this value owns, freed once
+                unsafe { $free }
+            }
+        }
+    };
+}
+pub(crate) use owned_handle;
+
+owned_handle!(
+    /// A libssh channel: ssh_channel_free() when dropped, on the link thread
+    /// (free_raw_channel(), ssh_channel_attach())
+    pub(crate) struct Channel, |c| ssh_channel_free(c)
+);
+
 // ---------------------------------------------------------------------------
 // The core: shared by the GObjects and the link
 // ---------------------------------------------------------------------------
@@ -181,7 +218,7 @@ pub struct Core {
     mu: Mutex<Shared>,
     // Link-thread-only state
     state: State,
-    raw: *mut c_void,
+    raw: Option<Channel>,
     cb: ChannelCallbacks,
     cb_installed: bool,
     open_channel: *mut c_void,
@@ -201,6 +238,13 @@ pub struct Core {
     pending_write: *mut IoReq,
     pending_close_out: *mut IoReq,
     exit_waiters: Option<Vec<*mut IoReq>>,
+}
+
+impl Core {
+    /// The libssh channel, NULL before it is attached and once freed
+    fn raw_ptr(&self) -> *mut c_void {
+        self.raw.as_ref().map_or(null_mut(), Channel::as_ptr)
+    }
 }
 
 unsafe fn shared<'a>(core: *const Core) -> std::sync::MutexGuard<'a, Shared> {
@@ -363,6 +407,10 @@ pub unsafe extern "C" fn ssh_channel_core_unref(core: *mut Core) {
     clear_object(&mut (*core).open_channel);
     clear_object(&mut (*core).open_task);
     let mut c = Box::from_raw(core);
+    // The link thread freed the libssh channel (terminate_channel()); were
+    // it left, it stays unfreed as in the C: libssh is not called off the
+    // link thread
+    std::mem::forget(c.raw.take());
     for r in c.exit_waiters.take().unwrap_or_default() {
         req_free(r.cast());
     }
@@ -419,13 +467,13 @@ unsafe fn flush_exit_waiters(core: *mut Core, err: *const GError) {
 }
 
 unsafe fn poll_exit_state(core: *mut Core) {
-    if (*core).raw.is_null() || shared(core).has_exit {
+    if (*core).raw.is_none() || shared(core).has_exit {
         return;
     }
     let mut code: u32 = 0;
     let mut sig: *mut c_char = null_mut();
     let mut core_dumped: c_int = 0;
-    if ssh_channel_get_exit_state((*core).raw, &mut code, &mut sig, &mut core_dumped) == SSH_OK {
+    if ssh_channel_get_exit_state((*core).raw_ptr(), &mut code, &mut sig, &mut core_dumped) == SSH_OK {
         if !sig.is_null() {
             ssh_string_free_char(sig);
             record_exit_status(core, 128);
@@ -436,19 +484,19 @@ unsafe fn poll_exit_state(core: *mut Core) {
 }
 
 unsafe fn free_raw_channel(core: *mut Core, send_close: bool) {
-    if (*core).raw.is_null() {
+    let raw = (*core).raw_ptr();
+    if raw.is_null() {
         return;
     }
     poll_exit_state(core);
     if (*core).cb_installed {
-        ssh_remove_channel_callbacks((*core).raw, &mut (*core).cb);
+        ssh_remove_channel_callbacks(raw, &mut (*core).cb);
         (*core).cb_installed = false;
     }
-    if send_close && ssh_channel_is_open((*core).raw) != 0 && ssh_channel_is_closed((*core).raw) == 0 {
-        ssh_channel_close((*core).raw);
+    if send_close && ssh_channel_is_open(raw) != 0 && ssh_channel_is_closed(raw) == 0 {
+        ssh_channel_close(raw);
     }
-    ssh_channel_free((*core).raw);
-    (*core).raw = null_mut();
+    (*core).raw = None; // ssh_channel_free()
 }
 
 unsafe fn fail_open_task(core: *mut Core, err: *const GError) {
@@ -540,10 +588,9 @@ unsafe extern "C" fn on_ch_write_wontblock(_s: *mut c_void, _ch: *mut c_void, _b
 /// Link thread; `core` a live core, `raw` NULL or a libssh channel.
 #[no_mangle]
 pub unsafe extern "C" fn ssh_channel_attach(core: *mut Core, raw: *mut c_void) {
+    let channel = Channel::from_raw(raw);
     if (*core).dead || (*core).local_closed {
-        if !raw.is_null() {
-            ssh_channel_free(raw);
-        }
+        drop(channel); // ssh_channel_free()
         return;
     }
     // The open task's cancellable may be cancelled already: its callback then
@@ -551,7 +598,7 @@ pub unsafe extern "C" fn ssh_channel_attach(core: *mut Core, raw: *mut c_void) {
     // refs may go (the link prunes it, the SshChannel is finalized); this one
     // keeps the core alive until the end (the C wrote to it once freed)
     ssh_channel_core_ref(core);
-    (*core).raw = raw;
+    (*core).raw = channel;
     let cb = &mut (*core).cb;
     *cb = std::mem::zeroed();
     cb.userdata = core.cast();
@@ -587,13 +634,13 @@ unsafe fn pump_read(core: *mut Core, idx: usize) {
         finish_slot(&mut (*core).pending_read[idx], -1, cerr);
         return;
     }
-    if (*r).count == 0 || (*core).raw.is_null() {
+    if (*r).count == 0 || (*core).raw.is_none() {
         let fe = shared(core).final_error;
         let err = if (*r).count > 0 && !fe.is_null() { g_error_copy(fe) } else { null_mut() };
         finish_slot(&mut (*core).pending_read[idx], if err.is_null() { 0 } else { -1 }, err);
         return;
     }
-    let raw = (*core).raw;
+    let raw = (*core).raw_ptr();
     let n = ssh_channel_read_nonblocking(raw, (*r).rbuf.cast(), (*r).count.min(i32::MAX as usize) as u32, idx as c_int);
     if n > 0 {
         finish_slot(&mut (*core).pending_read[idx], n as isize, null_mut());
@@ -621,7 +668,7 @@ unsafe fn pump_write(core: *mut Core) {
         finish_slot(&mut (*core).pending_write, 0, null_mut());
         return;
     }
-    let raw = (*core).raw;
+    let raw = (*core).raw_ptr();
     if raw.is_null() || (*core).remote_closed || ssh_channel_is_closed(raw) != 0 {
         let e = io_error(IO_ERROR_BROKEN_PIPE, &tr("the SSH channel was closed by the remote machine"));
         finish_slot(&mut (*core).pending_write, -1, e);
@@ -643,7 +690,7 @@ unsafe fn pump_write(core: *mut Core) {
 }
 
 unsafe fn pump_control(core: *mut Core) {
-    let raw = (*core).raw;
+    let raw = (*core).raw_ptr();
     if raw.is_null() {
         return;
     }
@@ -670,10 +717,10 @@ pub unsafe extern "C" fn ssh_channel_pump(core: *mut Core) {
         terminate_channel(core, std::ptr::null(), true);
         return;
     }
-    if (*core).state == State::WaitAttach || (*core).raw.is_null() {
+    if (*core).state == State::WaitAttach || (*core).raw.is_none() {
         return;
     }
-    let raw = (*core).raw;
+    let raw = (*core).raw_ptr();
     if (*core).state == State::Opening {
         let rc = ssh_channel_open_session(raw);
         if rc == SSH_AGAIN {
@@ -755,7 +802,7 @@ pub unsafe extern "C" fn ssh_channel_pump(core: *mut Core) {
 #[no_mangle]
 pub unsafe extern "C" fn ssh_channel_wants_write(core: *const Core) -> Gboolean {
     let c = &*core;
-    if c.dead || c.raw.is_null() {
+    if c.dead || c.raw.is_none() {
         return 0;
     }
     if matches!(c.state, State::Opening | State::PtyReq | State::Requesting) {
@@ -764,7 +811,7 @@ pub unsafe extern "C" fn ssh_channel_wants_write(core: *const Core) -> Gboolean 
     if c.state != State::Open {
         return 0;
     }
-    ((!c.pending_write.is_null() && ssh_channel_window_size(c.raw) > 0) || c.resize_pending || (c.want_send_eof && !c.eof_sent && c.pending_write.is_null())) as Gboolean
+    ((!c.pending_write.is_null() && ssh_channel_window_size(c.raw_ptr()) > 0) || c.resize_pending || (c.want_send_eof && !c.eof_sent && c.pending_write.is_null())) as Gboolean
 }
 
 /// # Safety
