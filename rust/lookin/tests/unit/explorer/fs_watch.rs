@@ -124,7 +124,7 @@ fn free_app(app: *mut AppData) {
     // SAFETY: the app of new_app()
     unsafe {
         fs_watch_free(app);
-        assert!((*app).fs_watch.is_null());
+        assert!(!fs_watch_has_state(app));
         fs_watch_free(app); // twice: nothing
         fs_watch_free(null_mut());
         preview_state_free(app);
@@ -391,7 +391,7 @@ fn git() {
     assert_events("");
     // SAFETY: the app
     unsafe {
-        assert!((*app).fs_watch.is_null());
+        assert!(!fs_watch_has_state(app));
         assert!((*app).file_dirty != 0);
     }
     free_app(app);

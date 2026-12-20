@@ -4,11 +4,11 @@
 //! knows neither the tree nor the viewer. A remote machine's folders and
 //! file have their date polled over SFTP (vfs_watch).
 //!
-//! Written with gio-rs; its state is reached through app->fs_watch (step 6).
+//! Written with gio-rs; its state is in the application's Ext.
 
 use crate::core::app_events::{APP_EVENT_FILES_CHANGED};
 use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_PREVIEW_STALE};
-use crate::core::app_types::{AppData, EditorTab};
+use crate::core::app_types::{app_static, AppData, EditorTab};
 use crate::core::vfs::vfs_is_remote;
 use crate::core::vfs_watch::{vfs_watch_new, VfsWatch};
 use crate::git::git_tab::{git_tab_reload, git_tab_update};
@@ -21,8 +21,9 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::c_char;
 use std::ptr::null_mut;
+use std::rc::Rc;
 
-/// Private to this file (AppData.fs_watch)
+/// Private to this file (in the application's Ext)
 #[derive(Default)]
 struct FsWatch {
     /// watched directories: full_path -> its monitor
@@ -49,15 +50,9 @@ struct FsWatch {
     refresh_source: Option<glib::SourceId>,
 }
 
-fn watch_get<'a>(app: *mut AppData) -> &'a RefCell<FsWatch> {
-    // SAFETY: the application's data (step 6): app->fs_watch is NULL or the
-    // RefCell<FsWatch> made here, freed by fs_watch_free()
-    unsafe {
-        if (*app).fs_watch.is_null() {
-            (*app).fs_watch = Box::into_raw(Box::new(RefCell::new(FsWatch::default()))).cast();
-        }
-        &*((*app).fs_watch as *const RefCell<FsWatch>)
-    }
+/// The watch state of the application (in its Ext), made on first use
+fn watch_get(app: *mut AppData) -> Rc<RefCell<FsWatch>> {
+    app_static(app).ext.get_or_init::<RefCell<FsWatch>>()
 }
 
 fn emit(app: *mut AppData, event: i32) {
@@ -103,7 +98,8 @@ fn editor_has(app: *mut AppData, path: &[u8], paused: bool) -> bool {
 
 fn deferred_refresh(app: *mut AppData) {
     let (stale, dir_changed, git_changed) = {
-        let mut w = watch_get(app).borrow_mut();
+        let cell = watch_get(app);
+        let mut w = cell.borrow_mut();
         w.refresh_source = None; // it ends with this call
         let stale = std::mem::take(&mut w.git_refs_stale);
         (stale, std::mem::take(&mut w.dir_dirty), std::mem::take(&mut w.git_dirty))
@@ -150,7 +146,8 @@ pub unsafe extern "C" fn schedule_refresh(app: *mut AppData) {
 }
 
 fn refresh_soon(app: *mut AppData) {
-    let mut w = watch_get(app).borrow_mut();
+    let cell = watch_get(app);
+    let mut w = cell.borrow_mut();
     if w.refresh_source.is_none() {
         w.refresh_source = Some(glib::timeout_add_local_once(std::time::Duration::from_millis(150), move || {
             deferred_refresh(app)
@@ -258,7 +255,8 @@ fn clear_ref_monitors(w: &mut FsWatch) {
 /// remote's folder, not only the local branches and tags.
 fn arm_git_ref_monitors(app: *mut AppData) {
     let git_dir = {
-        let mut w = watch_get(app).borrow_mut();
+        let cell = watch_get(app);
+        let mut w = cell.borrow_mut();
         clear_ref_monitors(&mut w);
         w.git_monitored_path.clone()
     };
@@ -339,17 +337,21 @@ fn add_single_dir_monitor(app: *mut AppData, path: &[u8]) {
     }
 }
 
+/// The watch state is made (for the tests: gone after fs_watch_free())
+pub fn fs_watch_has_state(app: *mut AppData) -> bool {
+    app_static(app).ext.has::<RefCell<FsWatch>>()
+}
+
 /// Stop every monitor and the pending refresh (at exit)
 ///
 /// # Safety
 /// `app` NULL or the application.
 pub unsafe extern "C" fn fs_watch_free(app: *mut AppData) {
-    if app.is_null() || (*app).fs_watch.is_null() {
+    if app.is_null() {
         return;
     }
-    let cell = Box::from_raw((*app).fs_watch as *mut RefCell<FsWatch>);
-    (*app).fs_watch = null_mut();
-    let mut w = cell.into_inner();
+    let Some(cell) = app_static(app).ext.take::<RefCell<FsWatch>>() else { return };
+    let mut w = cell.take();
     if let Some(id) = w.refresh_source.take() {
         id.remove();
     }
@@ -433,7 +435,8 @@ pub unsafe extern "C" fn sync_directory_monitors(app: *mut AppData) {
 
     // Remove monitors that are no longer needed
     let (gone, _remote_gone) = {
-        let mut w = watch_get(app).borrow_mut();
+        let cell = watch_get(app);
+        let mut w = cell.borrow_mut();
         let mut gone = Vec::new();
         w.dir_monitors.retain(|path, m| {
             let keep = needed.contains(path);
@@ -473,7 +476,8 @@ pub unsafe extern "C" fn monitor_directory(app: *mut AppData) {
 pub unsafe extern "C" fn monitor_file(app: *mut AppData, path: *const c_char) {
     let path = crate::glib::cstr(path);
     let (old, old_remote) = {
-        let mut w = watch_get(app).borrow_mut();
+        let cell = watch_get(app);
+        let mut w = cell.borrow_mut();
         (w.file_monitor.take(), w.remote_file.take())
     };
     cancel_monitor(old);
