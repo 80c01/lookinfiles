@@ -122,3 +122,14 @@ pub fn tab_minimap(tab: *const EditorTab) -> Option<gtk4::Widget> {
     // SAFETY: NULL or a live editor tab, its minimap NULL or a live widget
     unsafe { tab.as_ref().filter(|t| !t.minimap.is_null()).map(|t| from_glib_none(t.minimap)) }
 }
+
+/// The container of a tab (its page's widget; None without one)
+pub fn tab_container(tab: *const EditorTab) -> Option<gtk4::Widget> {
+    // SAFETY: NULL or a live editor tab, its container NULL or a live widget
+    unsafe { tab.as_ref().filter(|t| !t.container.is_null()).map(|t| from_glib_none(t.container)) }
+}
+
+/// Whether tab is one of the application's open tabs
+pub fn tab_alive(app: *const AppData, tab: *const EditorTab) -> bool {
+    !tab.is_null() && app_tabs(app).iter().any(|&t| std::ptr::eq(t, tab))
+}

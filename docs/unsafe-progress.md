@@ -7,8 +7,8 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 9792 | -10549 |
-| raw_ptr | 38798 | 13236 | -25562 |
+| unsafe | 20341 | 9786 | -10555 |
+| raw_ptr | 38798 | 13239 | -25559 |
 | extern_fn | 6957 | 1779 | -5178 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
@@ -277,11 +277,11 @@ Progress = the share of `unsafe` + raw pointers gone from the 327 modules above 
 | canvas/ | 26 | 21 | 1874 | 75 |
 | chrome/ | 13 | 0 | 1817 | 595 |
 | clock/ | 1 | 1 | 199 | 0 |
-| code/ | 32 | 16 | 2978 | 560 |
+| code/ | 32 | 16 | 2978 | 556 |
 | core/ | 23 | 1 | 2028 | 2041 |
 | debug/ | 8 | 4 | 1160 | 204 |
 | diskuse/ | 7 | 0 | 761 | 267 |
-| editor/ | 25 | 1 | 2646 | 1714 |
+| editor/ | 25 | 1 | 2646 | 1718 |
 | explorer/ | 24 | 0 | 1914 | 941 |
 | formats/ | 2 | 0 | 42 | 42 |
 | games/ | 11 | 2 | 468 | 78 |

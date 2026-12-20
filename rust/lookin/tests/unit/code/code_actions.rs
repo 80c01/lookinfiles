@@ -175,8 +175,7 @@ fn place(w: &World, line: i32, offset: i32) {
 }
 
 fn fmt(w: &World, whole: bool) {
-    // SAFETY: the world's app and tab
-    unsafe { code_actions_format(w.app, w.tab, whole as i32, Some(on_message)) };
+    code_actions_format(w.app, w.tab, whole, Some(on_message));
 }
 
 fn indent() {
@@ -339,8 +338,7 @@ fn show_actions(w: &World, actions: &str) {
     // (the C waited for any, and pressed on no popover when the answer was
     // slow under load)
     let before = log().len();
-    // SAFETY: the world's app and tab
-    unsafe { code_actions_show(w.app, w.tab, Some(on_message)) };
+    code_actions_show(w.app, w.tab, Some(on_message));
     let n = N_ACTIONS.get();
     N_ACTIONS.set(n + 1);
     answer(ACTIONS, n, Some(actions), &[&format!("\"start\":{},\"end\":{}", pos(0, 4), pos(0, 4))]);
@@ -413,8 +411,7 @@ fn actions() {
     // No server
     restart(&w, "{\"documentFormattingProvider\":true,\"documentRangeFormattingProvider\":true}");
     log_clear();
-    // SAFETY: the world's app and tab
-    unsafe { code_actions_show(w.app, w.tab, Some(on_message)) };
+    code_actions_show(w.app, w.tab, Some(on_message));
     assert_eq!(log(), "message main.c: Code actions require a running language server;");
     world_free(w);
 }

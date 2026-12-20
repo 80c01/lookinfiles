@@ -4,6 +4,8 @@
 //! (1-9 apply them; resolved when the server sends their edit later; the
 //! edit then the command).
 
+#![forbid(unsafe_code)]
+
 use crate::code::code_edits::{code_edits_apply, code_edits_apply_buffer};
 use crate::code::code_intel::{code_intel_code_actions, code_intel_execute_command, code_intel_format,
                               code_intel_resolve_action, code_intel_supports, CODE_INTEL_CODE_ACTIONS, CODE_INTEL_FORMAT,
@@ -12,18 +14,17 @@ use crate::code::code_nav::CodeNavMessageFunc;
 use crate::code::lsp_actions::LspCodeAction;
 use crate::code::lsp_protocol::LspTextEdit;
 use crate::core::app_types::{AppData, EditorTab};
+use crate::editor::editor_defs::{tab_alive, tab_buffer, tab_container, tab_view};
 use crate::gettext::{ntr, tr};
 use crate::glib::{cstring, printf, Arg};
 use crate::theme::theme::theme_add_css_str;
 use gtk4::gdk;
 use gtk4::glib;
-use gtk4::glib::translate::{from_glib_none, IntoGlib};
+use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use std::cell::Cell;
 use std::ffi::{c_int, c_uint, CStr};
 use std::rc::Rc;
-
-type Gboolean = glib::ffi::gboolean;
 
 const ACTIONS_MAX: c_uint = 9; // listed: 1-9 apply them
 
@@ -39,9 +40,7 @@ struct Job {
 impl Job {
     /// Whether the tab is still open
     fn alive(&self) -> bool {
-        // SAFETY: a job's app is the application's data, alive as long as
-        // the program
-        unsafe { !self.app.is_null() && !self.tab.is_null() && !glib::ffi::g_list_find((*self.app).editors, self.tab.cast()).is_null() }
+        tab_alive(self.app, self.tab)
     }
 
     /// Tell text to the tab while it is open
@@ -54,14 +53,8 @@ impl Job {
     }
 
     /// The buffer and view of the tab (open)
-    fn widgets(&self) -> (gtk4::TextBuffer, Option<gtk4::TextView>, Option<gtk4::Widget>) {
-        // SAFETY: an open tab: its buffer, and its view and container or NULL
-        unsafe {
-            let t = &*self.tab;
-            let view = (!t.view.is_null()).then(|| from_glib_none(t.view.cast::<gtk4::ffi::GtkTextView>()));
-            let container = (!t.container.is_null()).then(|| from_glib_none(t.container));
-            (from_glib_none(t.buffer), view, container)
-        }
+    fn widgets(&self) -> Option<(gtk4::TextBuffer, Option<gtk4::TextView>, Option<gtk4::Widget>)> {
+        Some((tab_buffer(self.tab)?, tab_view(self.tab), tab_container(self.tab)))
     }
 }
 
@@ -90,7 +83,7 @@ fn on_formatted(j: Job, answered: bool, edits: Option<&[LspTextEdit]>, utf8: boo
         j.say(&if j.range { tr("The selection is formatted already") } else { tr("The file is formatted already") });
     } else {
         // The cursor stays on its line and column as far as they still exist
-        let (buf, view, _) = j.widgets();
+        let Some((buf, view, _)) = j.widgets() else { return };
         let cur = buf.iter_at_mark(&buf.get_insert());
         let line = cur.line();
         let offset = cur.line_offset();
@@ -113,17 +106,10 @@ fn on_formatted(j: Job, answered: bool, edits: Option<&[LspTextEdit]>, utf8: boo
 
 /// Format the selection of tab when there is one (and the server formats
 /// ranges), else the whole file (whole: always)
-///
-/// # Safety
-/// `app` and `tab` are NULL or the application's data and one of its tabs.
-pub unsafe fn code_actions_format(app: *mut AppData, tab: *mut EditorTab, whole: Gboolean,
-                                             message: CodeNavMessageFunc) {
-    if app.is_null() || tab.is_null() || (*tab).buffer.is_null() {
-        return;
-    }
+pub fn code_actions_format(app: *mut AppData, tab: *mut EditorTab, whole: bool, message: CodeNavMessageFunc) {
     let mut j = Job { app, tab, message, range: false };
-    let (buffer, _, _) = j.widgets();
-    let bounds = if whole == 0 { buffer.selection_bounds() } else { None };
+    let Some((buffer, _, _)) = j.widgets().filter(|_| !app.is_null()) else { return };
+    let bounds = if !whole { buffer.selection_bounds() } else { None };
     let selection = bounds.is_some();
     let range = selection && code_intel_supports(app, tab, CODE_INTEL_FORMAT_RANGE);
     let cannot = || tr("Formatting requires a running language server that formats this file");
@@ -235,7 +221,7 @@ fn cursor_rect(buffer: &gtk4::TextBuffer, view: &gtk4::TextView, container: &gtk
 }
 
 fn show_menu(job: Job, utf8: bool, actions: Vec<LspCodeAction>) {
-    let (buffer, Some(view), Some(container)) = job.widgets() else { return };
+    let Some((buffer, Some(view), Some(container))) = job.widgets() else { return };
     ensure_css();
     let popover = gtk4::Popover::new();
     popover.add_css_class("code-actions");
@@ -304,7 +290,7 @@ fn show_menu(job: Job, utf8: bool, actions: Vec<LspCodeAction>) {
     popover.add_controller(keys);
     popover.connect_closed(glib::clone!(#[strong] m, move |popover| {
         if m.job.alive() {
-            if let (_, Some(view), _) = m.job.widgets() {
+            if let Some((_, Some(view), _)) = m.job.widgets() {
                 view.grab_focus();
             }
         }
@@ -318,13 +304,9 @@ fn show_menu(job: Job, utf8: bool, actions: Vec<LspCodeAction>) {
 }
 
 /// The code actions at the cursor (or the selection) of tab
-///
-/// # Safety
-/// `app` and `tab` are NULL or the application's data and one of its tabs.
-pub unsafe fn code_actions_show(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) {
-    if app.is_null() || tab.is_null() || (*tab).buffer.is_null() || (*tab).view.is_null() || (*tab).container.is_null() {
-        return;
-    }
+pub fn code_actions_show(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) {
+    let job = Job { app, tab, message, range: false };
+    let Some((buf, Some(_), Some(_))) = job.widgets().filter(|_| !app.is_null()) else { return };
     let cannot = || tr("Code actions require a running language server");
     if !code_intel_supports(app, tab, CODE_INTEL_CODE_ACTIONS) {
         if let Some(message) = message {
@@ -332,8 +314,7 @@ pub unsafe fn code_actions_show(app: *mut AppData, tab: *mut EditorTab, message:
         }
         return;
     }
-    let job = Job { app, tab, message, range: false };
-    let (buf, _, _) = job.widgets();
+
     let (s, e) = buf.selection_bounds().unwrap_or_else(|| {
         let s = buf.iter_at_mark(&buf.get_insert());
         (s, s)

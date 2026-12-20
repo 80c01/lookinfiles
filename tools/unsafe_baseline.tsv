@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	9792	13236	1779	0	0	69
+# total	9786	13239	1779	0	0	69
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -22,7 +22,7 @@ rust/lookin/src/chrome/themes.rs	5	16	1	0	0	0
 rust/lookin/src/chrome/topbar.rs	33	44	1	0	0	0
 rust/lookin/src/chrome/ui.rs	17	26	11	0	0	0
 rust/lookin/src/chrome/welcome_tab.rs	12	19	5	0	0	0
-rust/lookin/src/code/code_actions.rs	4	6	0	0	0	0
+rust/lookin/src/code/code_actions.rs	0	6	0	0	0	0
 rust/lookin/src/code/code_complete.rs	17	12	6	0	0	0
 rust/lookin/src/code/code_diag.rs	2	21	0	0	0	0
 rust/lookin/src/code/code_edits.rs	0	2	0	0	0	0
@@ -90,7 +90,7 @@ rust/lookin/src/diskuse/disk_usage_views.rs	6	9	4	0	0	0
 rust/lookin/src/diskuse/disk_usage_wheel.rs	17	13	1	0	0	0
 rust/lookin/src/editor/editor.rs	70	169	44	0	0	1
 rust/lookin/src/editor/editor_block_cursor.rs	3	8	0	0	0	0
-rust/lookin/src/editor/editor_defs.rs	10	12	0	0	0	0
+rust/lookin/src/editor/editor_defs.rs	11	15	0	0	0	0
 rust/lookin/src/editor/editor_emacs.rs	55	83	7	0	0	0
 rust/lookin/src/editor/editor_expand.rs	0	9	0	0	0	0
 rust/lookin/src/editor/editor_fold.rs	24	43	5	0	0	0
@@ -312,7 +312,7 @@ rust/lookin/tests/unit/chrome/ui.rs	12	11	3	0	0	0
 rust/lookin/tests/unit/chrome/user_guide.rs	1	1	0	0	0	0
 rust/lookin/tests/unit/chrome/welcome_tab.rs	12	12	2	0	0	0
 rust/lookin/tests/unit/clock/clock_pill.rs	29	4	0	0	0	0
-rust/lookin/tests/unit/code/code_actions.rs	15	11	0	0	0	0
+rust/lookin/tests/unit/code/code_actions.rs	12	11	0	0	0	0
 rust/lookin/tests/unit/code/code_complete.rs	15	8	1	0	0	0
 rust/lookin/tests/unit/code/code_diag.rs	4	13	2	0	0	0
 rust/lookin/tests/unit/code/code_edits.rs	6	5	0	0	0	0

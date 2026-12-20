@@ -17,7 +17,7 @@ use crate::code::code_workspace_symbols::code_workspace_symbols_show;
 use crate::core::app_types::EditorTab;
 use crate::editor::editor_defs::tab_app;
 use crate::editor::editor_tagbar::editor_tagbar_toggle;
-use crate::glib::{Gboolean, TRUE};
+use crate::glib::Gboolean;
 
 const CODE_COMMANDS: [&[u8]; 9] = [
     b"imenu-list",
@@ -53,7 +53,7 @@ pub fn editor_mx_run_code(tab: *mut EditorTab, c: &[u8]) {
         } else if c == b"lsp-rename" {
             code_rename_start(app, tab, MESSAGE);
         } else if c.starts_with(b"lsp-format-") {
-            code_actions_format(app, tab, (c == b"lsp-format-buffer") as Gboolean, MESSAGE);
+            code_actions_format(app, tab, c == b"lsp-format-buffer", MESSAGE);
         } else if c == b"lsp-execute-code-action" {
             code_actions_show(app, tab, MESSAGE);
         } else if c.starts_with(b"lsp-find-") {
@@ -80,7 +80,7 @@ pub fn editor_mx_run_ex(tab: *mut EditorTab, n: &[u8]) -> bool {
             }
             b"Problems" => code_problems_show(app, tab),
             b"Rename" => code_rename_start(app, tab, MESSAGE),
-            b"Format" => code_actions_format(app, tab, TRUE, MESSAGE),
+            b"Format" => code_actions_format(app, tab, true, MESSAGE),
             b"CodeAction" => code_actions_show(app, tab, MESSAGE),
             b"Implementation" | b"TypeDefinition" => {
                 code_goto_implementation(app, tab, (n[0] == b'T') as Gboolean, MESSAGE);

@@ -778,7 +778,7 @@ pub unsafe fn notepad_handle_key(tab: *mut EditorTab, st: *mut EditorModeState, 
         } else if ctrl && letter(keyval, gdk::GDK_KEY_r, gdk::GDK_KEY_R) {
             code_rename_start(app, tab, message_fn());
         } else if ctrl && letter(keyval, gdk::GDK_KEY_f, gdk::GDK_KEY_F) {
-            code_actions_format(app, tab, FALSE, message_fn()); // the selection
+            code_actions_format(app, tab, false, message_fn()); // the selection
         } else {
             np.status("Ctrl+K: no command for this key");
         }
@@ -872,7 +872,7 @@ pub unsafe fn notepad_handle_key(tab: *mut EditorTab, st: *mut EditorModeState, 
         return TRUE;
     }
     if shift && alt && !ctrl && letter(keyval, gdk::GDK_KEY_f, gdk::GDK_KEY_F) {
-        code_actions_format(app, tab, FALSE, message_fn()); // the selection, else the file
+        code_actions_format(app, tab, false, message_fn()); // the selection, else the file
         return TRUE;
     }
     if ctrl && !shift && !alt && keyval == key(gdk::GDK_KEY_period) {

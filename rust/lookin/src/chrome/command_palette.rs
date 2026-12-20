@@ -80,10 +80,10 @@ fn msg(tab: *mut EditorTab, text: &CStr) {
 const MSG: CodeNavMessageFunc = Some(msg);
 
 unsafe fn c_format(a: *mut AppData, t: *mut EditorTab) {
-    code_actions_format(a, t, TRUE, MSG);
+    code_actions_format(a, t, true, MSG);
 }
 unsafe fn c_format_sel(a: *mut AppData, t: *mut EditorTab) {
-    code_actions_format(a, t, FALSE, MSG);
+    code_actions_format(a, t, false, MSG);
 }
 unsafe fn c_actions(a: *mut AppData, t: *mut EditorTab) {
     code_actions_show(a, t, MSG);
