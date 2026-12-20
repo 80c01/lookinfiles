@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	9558	12858	1672	0	0	61
+# total	9544	12837	1662	0	0	61
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -254,7 +254,6 @@ rust/lookin/src/widgets/dialog.rs	17	32	14	0	0	0
 rust/lookin/src/widgets/diff_gutter.rs	15	24	4	0	0	0
 rust/lookin/src/widgets/filler_lines.rs	2	4	2	0	0	0
 rust/lookin/src/widgets/focus_route.rs	30	85	0	0	0	0
-rust/lookin/src/widgets/histogram.rs	10	17	8	0	0	0
 rust/lookin/src/widgets/minimap.rs	22	20	1	0	0	0
 rust/lookin/src/widgets/minimap_render.rs	32	72	6	0	0	0
 rust/lookin/src/widgets/panels.rs	30	48	0	0	0	0
@@ -549,7 +548,7 @@ rust/lookin/tests/unit/widgets/diff_gutter.rs	21	20	3	0	0	0
 rust/lookin/tests/unit/widgets/filler_lines.rs	9	11	0	0	0	0
 rust/lookin/tests/unit/widgets/focus_route.rs	47	53	9	0	0	2
 rust/lookin/tests/unit/widgets/frame_watch.rs	7	9	5	0	0	1
-rust/lookin/tests/unit/widgets/histogram.rs	12	13	2	0	0	0
+rust/lookin/tests/unit/widgets/histogram.rs	8	9	0	0	0	0
 rust/lookin/tests/unit/widgets/icon_picker.rs	0	1	0	0	0	0
 rust/lookin/tests/unit/widgets/minimap.rs	15	17	1	0	0	0
 rust/lookin/tests/unit/widgets/outline_pane.rs	17	12	0	0	0	0

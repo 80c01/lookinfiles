@@ -5,18 +5,19 @@
 //! its tooltip, activation by click or keyboard, a chosen group outlined;
 //! and the pair of charts side by side or one over the other.
 
+#![forbid(unsafe_code)]
+
 use crate::gettext::tr;
-use crate::gtk_glue::{self, adopt, to_c};
+use crate::gtk_glue::{self, adopt};
 use crate::theme::palette::{self, PAL_BG_HOVER, PAL_BG_SELECTED, PAL_BORDER, PAL_FG_MUTED, PAL_FG_STRONG, PAL_FOCUS_RING};
 use crate::theme::palette::{PAL_ICON_BLUE, PAL_ICON_ORANGE};
 use gtk4::glib;
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
+use std::ffi::{c_int, CString};
 use std::rc::Rc;
 
-use gtk4::ffi::GtkWidget;
 
 const HISTOGRAM_KEY: &str = "lookin-histogram";
 /// Strip of the legend, at the top
@@ -34,23 +35,12 @@ const COUNT_ROLE: usize = PAL_ICON_BLUE;
 const SIZE_ROLE: usize = PAL_ICON_ORANGE;
 const PANGO_SCALE: f64 = gtk4::pango::ffi::PANGO_SCALE as f64;
 
-/// HistogramBin of histogram.rs
-#[repr(C)]
-pub struct HistogramBin {
-    pub label: *const c_char,
-    pub tip: *const c_char,
-    pub count: u64,
-    pub size: u64,
-}
-
 struct Bin {
     label: Option<CString>,
     tip: Option<CString>,
     count: u64,
     size: u64,
 }
-
-type Activate = unsafe extern "C" fn(data: *mut c_void, bin: c_uint);
 
 struct Histogram {
     area: glib::WeakRef<gtk4::DrawingArea>,
@@ -438,58 +428,6 @@ pub fn chart_new() -> gtk4::DrawingArea {
     area
 }
 
-/// chart_new() for C-shaped callers (floating)
-pub extern "C" fn histogram_new() -> *mut GtkWidget {
-    to_c(chart_new())
-}
-
-/// The chart's state, None when chart is NULL or not a chart
-unsafe fn of_chart(chart: *mut GtkWidget) -> Option<(Shared, gtk4::DrawingArea)> {
-    adopt();
-    if chart.is_null() {
-        return None;
-    }
-    shared_of(&gtk_glue::borrow_c(chart))
-}
-
-/// Show n groups (copied)
-///
-/// # Safety
-/// `chart` is NULL or a widget; bins holds n groups.
-pub unsafe extern "C" fn histogram_set(chart: *mut GtkWidget, bins: *const HistogramBin, n: c_uint) {
-    let Some((s, area)) = of_chart(chart) else { return };
-    let copy = |p: *const c_char| (!p.is_null()).then(|| CStr::from_ptr(p).to_owned());
-    {
-        let mut hg = s.borrow_mut();
-        hg.bins = (0..n as usize)
-            .map(|i| {
-                let b = &*bins.add(i);
-                Bin { label: copy(b.label), tip: copy(b.tip), count: b.count, size: b.size }
-            })
-            .collect();
-        hg.hover = -1;
-        if hg.selected >= n as i32 {
-            hg.selected = -1;
-        }
-        if hg.cursor >= n as i32 {
-            hg.cursor = if n > 0 { n as i32 - 1 } else { 0 };
-        }
-    }
-    area.queue_draw();
-}
-
-/// A click on a group, or Enter / Space on the one with the focus, calls
-/// activate (the chart takes the focus then)
-///
-/// # Safety
-/// `chart` is NULL or a widget; activate takes data.
-pub unsafe extern "C" fn histogram_set_activate(chart: *mut GtkWidget, activate: Option<Activate>, data: *mut c_void) {
-    let Some((s, area)) = of_chart(chart) else { return };
-    // SAFETY: the caller's handler takes data
-    let f = activate.map(|f| Rc::new(move |bin: u32| unsafe { f(data, bin as c_uint) }) as Rc<dyn Fn(u32)>);
-    set_activate(&s, &area, f);
-}
-
 fn set_activate(s: &Shared, area: &gtk4::DrawingArea, activate: Option<Rc<dyn Fn(u32)>>) {
     let on = activate.is_some();
     s.borrow_mut().activate = activate;
@@ -587,24 +525,12 @@ pub fn histogram_pair_on_changed(pair: &gtk4::Widget, changed: impl Fn(bool) + '
     }
 }
 
-/// Outline group bin as the one chosen; -1: none
-///
-/// # Safety
-/// `chart` is NULL or a widget.
-pub unsafe extern "C" fn histogram_set_selected(chart: *mut GtkWidget, bin: c_int) {
-    if !chart.is_null() {
-        histogram_select(&gtk_glue::borrow_c(chart), bin);
-    }
-}
-
 // The pair
 
 const PAIR_SPACING: c_int = 16;
 const PAIR_KEY: &str = "lookin-histogram-pair";
 /// HISTOGRAM_PAIR_MIN_WIDTH
 const PAIR_MIN_WIDTH: c_int = 280;
-
-type Changed = unsafe extern "C" fn(data: *mut c_void, side_by_side: c_int);
 
 struct Pair {
     /// Last layout: 1 side by side, 0 one over the other, -1 none yet
@@ -713,29 +639,5 @@ fn pair_allocate(widget: &gtk4::Widget, width: c_int, height: c_int) {
             }
         }
         k.size_allocate(&gtk4::Allocation::new(x, y, w.max(0), h.max(0)), -1);
-    }
-}
-
-/// Two charts (or boxes holding one) side by side or one over the other
-///
-/// # Safety
-/// `first` and `second` are widgets.
-pub unsafe extern "C" fn histogram_pair_new(first: *mut GtkWidget, second: *mut GtkWidget) -> *mut GtkWidget {
-    adopt();
-    to_c(histogram_pair(&gtk_glue::borrow_c(first), &gtk_glue::borrow_c(second)))
-}
-
-/// changed(data, side_by_side) is called when the pair goes from one
-/// layout to the other
-///
-/// # Safety
-/// `pair` is NULL or a widget; changed takes data.
-pub unsafe extern "C" fn histogram_pair_set_changed(pair: *mut GtkWidget, changed: Option<Changed>, data: *mut c_void) {
-    if pair.is_null() {
-        return;
-    }
-    if let Some(p) = pair_of(&gtk_glue::borrow_c(pair)) {
-        // SAFETY: the caller's handler takes data
-        p.changed.replace(changed.map(|f| Rc::new(move |side: bool| unsafe { f(data, side as c_int) }) as Rc<dyn Fn(bool)>));
     }
 }

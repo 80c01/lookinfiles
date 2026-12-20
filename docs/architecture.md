@@ -955,7 +955,7 @@ Layers, from bottom to top
   the pointer lit with its tooltip; with an activate handler, a click or
   `Enter` on a group (`Left` / `Right` move the focus) and a group chosen
   outlined; a chart is 120 px high when there is room, 48 at least.
-  `histogram_pair_new()` lays two charts side by side when each gets
+  `histogram_pair()` lays two charts side by side when each gets
   280 px, else one over the other when the height holds them (a
   `GtkCustomLayout`), and tells when it switches. Used by the
   Disk Usage statistics and views, and Deep Search.

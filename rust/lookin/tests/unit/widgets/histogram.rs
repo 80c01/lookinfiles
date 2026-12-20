@@ -14,7 +14,7 @@ use gtk4::gio::ffi as gio;
 use lookin::theme::palette::*;
 use lookin::widgets::histogram::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint, c_void, CStr};
+use std::ffi::{c_int, c_uint, CStr};
 use std::ptr::{null, null_mut};
 
 pub const SUITE: Suite = Suite {
@@ -31,10 +31,19 @@ thread_local! {
     static CALLS: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
-unsafe extern "C" fn on_activate(data: *mut c_void, bin: c_uint) {
-    // SAFETY: data is a static C string
-    let d = unsafe { CStr::from_ptr(data as *const _) }.to_str().unwrap();
-    CALLS.with(|c| c.borrow_mut().push_str(&format!("{d}{bin} ")));
+fn on_activate(bin: u32) {
+    CALLS.with(|c| c.borrow_mut().push_str(&format!("a{bin} ")));
+}
+
+/// A new chart, floating (as the C histogram_new())
+fn histogram_new() -> *mut GtkWidget {
+    lookin::gtk_glue::to_c(histogram_chart())
+}
+
+/// The widget w, borrowed (a floating one stays floating)
+fn widget(w: *mut GtkWidget) -> glib::translate::Borrowed<gtk4::Widget> {
+    // SAFETY: a live widget of the case
+    unsafe { lookin::gtk_glue::borrow_c(w) }
 }
 
 fn calls() -> String {
@@ -75,19 +84,25 @@ fn key(chart: *mut GtkWidget, keyval: c_int, mods: c_uint) -> bool {
     handled != 0
 }
 
-fn bins() -> [HistogramBin; 4] {
-    [
-        HistogramBin { label: c"1k".as_ptr(), tip: c"small files".as_ptr(), count: 10, size: 100 },
-        HistogramBin { label: c"1M".as_ptr(), tip: null(), count: 5, size: 50000 },
-        HistogramBin { label: c"1G".as_ptr(), tip: c"big".as_ptr(), count: 0, size: 0 },
-        HistogramBin { label: c"more".as_ptr(), tip: c"the rest".as_ptr(), count: 1, size: 1 },
+fn bins() -> Vec<HistogramGroup> {
+    let g = |label: &CStr, tip: Option<&CStr>, count, size| HistogramGroup {
+        label: Some(label.into()),
+        tip: tip.map(Into::into),
+        count,
+        size,
+    };
+    vec![
+        g(c"1k", Some(c"small files"), 10, 100),
+        g(c"1M", None, 5, 50000),
+        g(c"1G", Some(c"big"), 0, 0),
+        g(c"more", Some(c"the rest"), 1, 1),
     ]
 }
 
-fn set(c: *mut GtkWidget, n: c_uint) {
-    let b = bins();
-    // SAFETY: NULL or a chart, n bins (copied by the chart)
-    unsafe { histogram_set(c, b.as_ptr(), n) };
+fn set(c: *mut GtkWidget, n: usize) {
+    let mut b = bins();
+    b.truncate(n);
+    histogram_show(&widget(c), b);
 }
 
 fn size() {
@@ -125,7 +140,7 @@ fn activate() {
         drop(display::render(c));
         // No handler: keys and clicks do nothing
         assert!(!key(c, gdk::GDK_KEY_Return, 0));
-        histogram_set_activate(c, Some(on_activate), c"a".as_ptr() as *mut c_void);
+        histogram_on_activate(&widget(c), on_activate);
         assert!(g::gtk_widget_get_focusable(c) != 0);
         assert!(key(c, gdk::GDK_KEY_Right, 0));
         assert!(key(c, gdk::GDK_KEY_Right, 0));
@@ -161,7 +176,7 @@ fn activate() {
         gobject::g_signal_emit_by_name(c.cast(), c"query-tooltip".as_ptr(), 10 as c_int, 5 as c_int, 0 as c_int, tooltip, &mut shown);
         assert!(shown == 0);
         gobject::g_object_unref(tooltip);
-        histogram_set_activate(c, None, null_mut());
+        histogram_off_activate(&widget(c));
         assert!(g::gtk_widget_get_focusable(c) == 0);
         g::gtk_window_destroy(win.cast());
     }
@@ -212,16 +227,14 @@ fn draw() {
         assert!(count_colour(&mut s, PAL_ICON_ORANGE) > 100);
         drop(s);
         // A group chosen: its background drawn, out of range ignored
-        histogram_set_selected(c, 1);
+        histogram_select(&widget(c), 1);
         let mut s = display::render(c);
         assert!(count_colour(&mut s, PAL_BG_SELECTED) > 100);
         drop(s);
-        histogram_set_selected(c, 9);
+        histogram_select(&widget(c), 9);
         let mut s = display::render(c);
         assert_eq!(count_colour(&mut s, PAL_BG_SELECTED), 0);
         drop(s);
-        set(null_mut(), 1);
-        histogram_set_selected(null_mut(), 0);
         g::gtk_window_destroy(win.cast());
     }
 }
@@ -235,11 +248,6 @@ fn settle(w: *mut GtkWidget) {
     }
 }
 
-unsafe extern "C" fn on_changed(data: *mut c_void, side: c_int) {
-    // SAFETY: data is the case's String
-    unsafe { (*(data as *mut String)).push_str(&format!("{side} ")) };
-}
-
 fn pair() {
     if no_display() {
         return;
@@ -248,10 +256,11 @@ fn pair() {
     unsafe {
         let a = histogram_new();
         let b = histogram_new();
-        let pair = histogram_pair_new(a, b);
+        let pair = lookin::gtk_glue::to_c(histogram_pair(&widget(a), &widget(b)));
         assert!(g::gtk_widget_has_css_class(pair, c"histogram-pair".as_ptr()) != 0);
-        let mut changes = Box::new(String::new());
-        histogram_pair_set_changed(pair, Some(on_changed), (&mut *changes as *mut String).cast());
+        let changes = std::rc::Rc::new(RefCell::new(String::new()));
+        let seen = changes.clone();
+        histogram_pair_on_changed(&widget(pair), move |side| seen.borrow_mut().push_str(&format!("{} ", side as c_int)));
         let fixed = g::gtk_fixed_new();
         g::gtk_fixed_put(fixed.cast(), pair, 0.0, 0.0);
         g::gtk_widget_set_size_request(pair, 2 * HISTOGRAM_PAIR_MIN_WIDTH + 16, 120);
@@ -267,7 +276,7 @@ fn pair() {
         assert!(g::gtk_widget_compute_bounds(b, pair, &mut r) != 0);
         assert!(r.origin.x == 0.0);
         assert!(r.origin.y > 0.0);
-        assert_eq!(*changes, "0 ");
+        assert_eq!(*changes.borrow(), "0 ");
         // Measures: one over the other when narrow, side by side when wide
         let (mut min, mut nat) = (0, 0);
         g::gtk_widget_set_size_request(pair, -1, -1);
@@ -279,7 +288,6 @@ fn pair() {
         assert_eq!(nat, 120);
         assert_eq!(g::gtk_widget_get_request_mode(pair), g::GTK_SIZE_REQUEST_HEIGHT_FOR_WIDTH);
         g::gtk_window_destroy(win.cast());
-        drop(changes);
     }
 }
 
