@@ -6,27 +6,28 @@
 //! file in the explorer (preview), Ctrl+Enter opens it in an editor tab.
 //! Alt+R: the recent folders, then the recent files, in the same dialog.
 
-use crate::editor::editor::editor_open_file;
+use crate::editor::editor::editor_open;
+use crate::editor::editor_defs::{app_base_dir, app_ref, app_window, widget_of};
 use crate::explorer::file_list_nav::{reload_directory, reveal_path_in_tree};
 use crate::explorer::nav_history::{nav_history_file_opened, nav_history_recent};
-use crate::core::remote_path::remote_path_display_name;
-use crate::explorer::tree_nav::explorer_set_view;
+use crate::core::remote_path;
+use crate::explorer::tree_nav::tree_nav_set_view;
 use crate::workspace::session_store::RecentList;
 use crate::code::code_index::{code_index_all_files, code_index_project_root};
-use crate::core::app_events::{app_emit, app_layout_begin, app_notice, APP_EVENT_CHROME_CHANGED,
+use crate::core::app_events::{app_emit, app_layout_begin, notice, APP_EVENT_CHROME_CHANGED,
                               APP_EVENT_LAYOUT_REBUILT};
 use crate::core::app_types::AppData;
 use crate::core::vfs::{vfs_file_test, vfs_is_remote};
 use crate::gettext::tr;
-use crate::glib::{cstr, cstring, printf_s, printf_u};
+use crate::glib::{cstring, printf_s, printf_u};
 use crate::search::fuzzy_match::{fuzzy_match_positions, fuzzy_match_score};
 use crate::search::remote_search::remote_search_all_files;
 use crate::theme::icons::{file_type_image, file_type_image_update};
 use crate::theme::palette::{color_bytes, PAL_ACCENT_FG, PAL_FG_SUBTLE};
-use crate::widgets::dialog::{is_open, window_of, AppDialog};
+use crate::widgets::dialog::{is_open, AppDialog};
 use crate::widgets::focus_route;
 use gtk4::ffi as gtk;
-use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
+use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib};
 use std::cell::{Cell, RefCell};
@@ -34,7 +35,6 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::{c_char, c_int, c_uint, CStr, CString};
 use std::rc::{Rc, Weak};
 
-const FALSE: gtk4::glib::ffi::gboolean = 0;
 
 const RESPONSE_SHOW: c_int = 1;
 const RESPONSE_EDIT: c_int = 2;
@@ -280,10 +280,9 @@ fn on_bind(p: &Picker, item: &gtk4::ListItem) {
 // Choosing
 
 /// Show the preview panel if hidden, switch to its Preview tab and focus it
-unsafe fn focus_preview_tab(app: *mut AppData) {
-    let a = &mut *app;
-    if !a.viewer_box.is_null() {
-        let viewer: gtk4::Widget = from_glib_none(a.viewer_box);
+fn focus_preview_tab(app: *mut AppData) {
+    let Some(a) = app_ref(app) else { return };
+    if let Some(viewer) = widget_of::<gtk4::Widget>(a.viewer_box) {
         if !viewer.is_visible() {
             app_layout_begin(app);
             viewer.set_visible(true);
@@ -291,10 +290,7 @@ unsafe fn focus_preview_tab(app: *mut AppData) {
             app_emit(app, APP_EVENT_LAYOUT_REBUILT);
         }
     }
-    if a.notebook.is_null() {
-        return;
-    }
-    let nb: gtk4::Notebook = from_glib_none(a.notebook.cast::<gtk::GtkNotebook>());
+    let Some(nb) = widget_of::<gtk4::Notebook>(a.notebook) else { return };
     nb.set_current_page(Some(0));
     let page = nb.nth_page(Some(0));
     if let Some(page) = page {
@@ -302,7 +298,7 @@ unsafe fn focus_preview_tab(app: *mut AppData) {
     }
 }
 
-unsafe fn choose(p: &Picker, edit: bool) {
+fn choose(p: &Picker, edit: bool) {
     let pos = p.selection.selected();
     if pos == gtk4::INVALID_LIST_POSITION {
         return;
@@ -317,25 +313,25 @@ unsafe fn choose(p: &Picker, edit: bool) {
     let is_folder = p.folders.borrow().as_ref().is_some_and(|f| f.contains(rel.as_bytes()));
     destroy_dialog(p); // drops the picker once its handlers return
     if !vfs_file_test(&path, G_FILE_TEST_EXISTS) {
-        let msg = cstring(&printf_s(tr_cstr("“%s” no longer exists"), &path));
-        app_notice(app, msg.as_ptr(), FALSE);
+        notice(app, Some(&printf_s(tr_cstr("“%s” no longer exists"), &path)), false);
         return;
     }
     let path_c = cstring(&path);
     if is_folder {
         // A recent folder becomes the explorer's folder
-        explorer_set_view(app, SIDEBAR_VIEW_FILES);
-        reload_directory(app, path_c.as_ptr());
-        if !(*app).tree_view.is_null() {
-            from_glib_none::<_, gtk4::Widget>((*app).tree_view).grab_focus();
+        tree_nav_set_view(app, SIDEBAR_VIEW_FILES);
+        // SAFETY: the picker's application (raw until step 6); a C string
+        unsafe { reload_directory(app, path_c.as_ptr()) };
+        if let Some(tree) = app_ref(app).and_then(|a| widget_of::<gtk4::Widget>(a.tree_view)) {
+            tree.grab_focus();
         }
         return;
     }
     nav_history_file_opened(app, Some(path_c.to_bytes()));
-    reveal_path_in_tree(app, path_c.as_ptr());
+    // SAFETY: as above
+    unsafe { reveal_path_in_tree(app, path_c.as_ptr()) };
     if edit {
-        let name = cstring(crate::glib::basename(&path));
-        editor_open_file(app, name.as_ptr(), path_c.as_ptr());
+        editor_open(app, crate::glib::basename(&path), &path);
     } else {
         focus_preview_tab(app);
     }
@@ -372,8 +368,7 @@ fn on_entry_key(p: &Picker, keyval: gdk::Key, state: gdk::ModifierType) -> glib:
     }
     match keyval {
         Key::Return | Key::KP_Enter | Key::ISO_Enter => {
-            // SAFETY: the picker's application
-            unsafe { choose(p, ctrl_down) };
+            choose(p, ctrl_down);
             return glib::Propagation::Stop;
         }
         Key::Escape => {
@@ -408,9 +403,9 @@ fn destroy_dialog(p: &Picker) {
 }
 
 /// The dialog, its list empty
-unsafe fn picker_new(app: *mut AppData, title: &CStr, placeholder: &CStr) -> Rc<Picker> {
-    let window = window_of((*app).window);
-    let dialog = AppDialog::new(Some(&title.to_string_lossy()), window.as_deref());
+fn picker_new(app: *mut AppData, title: &CStr, placeholder: &CStr) -> Rc<Picker> {
+    let window = app_window(app);
+    let dialog = AppDialog::new(Some(&title.to_string_lossy()), window.as_ref());
     dialog.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
     dialog.add_button(&tr("_Edit").to_string_lossy(), RESPONSE_EDIT);
     dialog.add_button(&tr("_Open").to_string_lossy(), RESPONSE_SHOW);
@@ -488,8 +483,7 @@ unsafe fn picker_new(app: *mut AppData, title: &CStr, placeholder: &CStr) -> Rc<
     list.connect_activate(glib::clone!(#[strong] weak, move |_, position| {
         let Some(p) = weak.upgrade() else { return };
         p.selection.set_selected(position);
-        // SAFETY: the picker's application
-        unsafe { choose(&p, false) };
+        choose(&p, false);
     }));
     update_note(&p, 0);
 
@@ -497,8 +491,7 @@ unsafe fn picker_new(app: *mut AppData, title: &CStr, placeholder: &CStr) -> Rc<
     let owner = p.clone();
     dialog.connect_response(move |dialog, response| {
         if response == RESPONSE_SHOW || response == RESPONSE_EDIT {
-            // SAFETY: the picker's application
-            unsafe { choose(&owner, response == RESPONSE_EDIT) };
+            choose(&owner, response == RESPONSE_EDIT);
         } else {
             dialog.destroy();
         }
@@ -508,16 +501,16 @@ unsafe fn picker_new(app: *mut AppData, title: &CStr, placeholder: &CStr) -> Rc<
     p
 }
 
-/// # Safety
-/// `app` is NULL or the application's data.
-pub unsafe extern "C" fn quick_open_show(app: *mut AppData) {
-    if app.is_null() || (*app).window.is_null() || (*app).base_dir.is_null() || window_of((*app).window).is_some_and(|w| is_open(&*w)) {
+/// Go to File; app NULL or the application's data (raw until step 6)
+pub fn quick_open_show(app: *mut AppData) {
+    let Some(window) = app_window(app) else { return };
+    let Some(base) = app_base_dir(app) else { return };
+    if is_open(&window) {
         return;
     }
-    let root = code_index_project_root(cstr((*app).base_dir).unwrap_or_default());
-    let root_c = root.as_deref().map(cstring);
+    let root = code_index_project_root(&base);
     // the machine's name for its folder
-    let root_name = crate::glib::take(remote_path_display_name(app, root_c.as_ref().map_or(std::ptr::null(), |r| r.as_ptr())));
+    let root_name = root.as_deref().and_then(|r| remote_path::display_name(app, r));
     let title = cstring(&printf_s(tr_cstr("Go to File in %s"), &root_name.unwrap_or_else(|| b"(null)".to_vec())));
     let p = picker_new(app, &title, tr_cstr("Type part of a file name or path"));
     p.root.replace(root.clone());
@@ -536,10 +529,10 @@ pub unsafe extern "C" fn quick_open_show(app: *mut AppData) {
     });
 }
 
-/// # Safety
-/// `app` is NULL or the application's data.
-pub unsafe extern "C" fn quick_open_show_recent(app: *mut AppData) {
-    if app.is_null() || (*app).window.is_null() || window_of((*app).window).is_some_and(|w| is_open(&*w)) {
+/// Recent folders and files; app NULL or the application's data (raw until
+/// step 6)
+pub fn quick_open_show_recent(app: *mut AppData) {
+    if app_window(app).is_none_or(|w| is_open(&w)) {
         return;
     }
     let p = picker_new(app, crate::gettext::tr_static_cstr("Recent Folders and Files"), tr_cstr("Type part of a folder or file name"));
@@ -547,10 +540,10 @@ pub unsafe extern "C" fn quick_open_show_recent(app: *mut AppData) {
     let mut folders = HashSet::new();
     let mut files = Vec::new();
     let recent: RecentList = nav_history_recent(app);
-    let base = cstr((*app).base_dir);
+    let base = app_base_dir(app);
     for dir in &recent.folders {
         let dir = dir.to_bytes();
-        if Some(dir) == base {
+        if Some(dir) == base.as_deref() {
             continue; // the folder shown
         }
         files.push(cs(dir));
