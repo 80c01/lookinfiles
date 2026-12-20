@@ -6,7 +6,7 @@
 //! modes, UTF-16 console reads, cancellable stdin) is in
 //! ssh_relay_helper_windows.rs.
 
-use super::ssh_trace::{ssh_trace_enabled, ssh_trace_setup, ssh_trace_text};
+use super::ssh_trace::{ssh_trace_bytes, ssh_trace_setup};
 use crate::glib::{self, Gboolean, GErrorHead};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
@@ -49,12 +49,7 @@ use win as host;
 
 /// One line of the ssh trace (printf "%s" stops at a NUL, as cstring())
 fn trace(text: &[u8]) {
-    // SAFETY: a C string
-    unsafe {
-        if ssh_trace_enabled() != 0 {
-            ssh_trace_text(glib::cstring(text).as_ptr());
-        }
-    }
+    ssh_trace_bytes(text);
 }
 
 /// fprintf(stderr, ...): stderr is unbuffered, one write

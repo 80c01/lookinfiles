@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	8818	12277	1468	0	0	56
+# total	8811	12270	1463	0	0	56
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -58,17 +58,17 @@ rust/lookin/src/core/sftp_client_files.rs	31	93	10	0	0	0
 rust/lookin/src/core/ssh_askpass.rs	4	6	0	0	0	0
 rust/lookin/src/core/ssh_channel.rs	63	234	35	0	0	0
 rust/lookin/src/core/ssh_channel_types.rs	45	113	26	0	0	1
-rust/lookin/src/core/ssh_link.rs	51	161	22	0	0	0
+rust/lookin/src/core/ssh_link.rs	50	161	22	0	0	0
 rust/lookin/src/core/ssh_link_auth.rs	21	100	4	0	0	0
 rust/lookin/src/core/ssh_link_exec.rs	13	102	6	0	0	0
 rust/lookin/src/core/ssh_link_open.rs	13	43	10	0	0	0
 rust/lookin/src/core/ssh_process.rs	15	38	7	0	0	0
 rust/lookin/src/core/ssh_relay.rs	28	94	13	0	0	0
 rust/lookin/src/core/ssh_relay_conn.rs	34	157	13	0	0	0
-rust/lookin/src/core/ssh_relay_helper.rs	17	72	3	0	0	0
+rust/lookin/src/core/ssh_relay_helper.rs	16	72	3	0	0	0
 rust/lookin/src/core/ssh_relay_helper_windows.rs	11	18	0	0	0	0
 rust/lookin/src/core/ssh_session.rs	57	229	31	0	0	0
-rust/lookin/src/core/ssh_trace.rs	8	22	8	0	0	0
+rust/lookin/src/core/ssh_trace.rs	6	15	3	0	0	0
 rust/lookin/src/core/ssh_watch.rs	9	10	7	0	0	0
 rust/lookin/src/core/ssh_watch_windows.rs	12	8	3	0	0	0
 rust/lookin/src/core/sysstat_host_windows.rs	19	72	0	0	0	2
@@ -235,7 +235,7 @@ rust/lookin/src/terminal/term_layout.rs	12	33	0	0	0	0
 rust/lookin/src/terminal/term_widget.rs	72	149	32	0	0	1
 rust/lookin/src/terminal/terminal.rs	6	6	0	0	0	0
 rust/lookin/src/terminal/terminal_panes.rs	20	57	0	0	0	0
-rust/lookin/src/terminal/terminal_vte.rs	13	27	1	0	0	1
+rust/lookin/src/terminal/terminal_vte.rs	12	27	1	0	0	1
 rust/lookin/src/terminal/vt_pty.rs	12	22	2	0	0	0
 rust/lookin/src/terminal/vt_pty_windows.rs	16	61	2	0	0	0
 rust/lookin/src/test_hooks.rs	55	85	0	0	0	0
@@ -333,7 +333,7 @@ rust/lookin/tests/unit/core/ssh_channel.rs	39	95	8	0	0	1
 rust/lookin/tests/unit/core/ssh_link.rs	46	88	6	0	0	1
 rust/lookin/tests/unit/core/ssh_relay.rs	52	50	3	0	0	0
 rust/lookin/tests/unit/core/ssh_session.rs	27	28	3	0	0	0
-rust/lookin/tests/unit/core/ssh_trace.rs	7	9	1	0	0	0
+rust/lookin/tests/unit/core/ssh_trace.rs	5	9	1	0	0	0
 rust/lookin/tests/unit/core/ssh_watch.rs	8	11	1	0	0	0
 rust/lookin/tests/unit/core/sysstat_remote.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/core/ui_probe.rs	1	0	0	0	0	0

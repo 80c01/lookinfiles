@@ -262,13 +262,7 @@ fn has_data<O: IsA<glib::Object>>(object: &O, key: &CStr) -> bool {
 
 #[cfg(have_libssh)]
 fn trace(text: &str) {
-    use crate::core::ssh_trace::{ssh_trace_enabled, ssh_trace_text};
-    // SAFETY: a C string
-    unsafe {
-        if ssh_trace_enabled() != 0 {
-            ssh_trace_text(cstring(text.as_bytes()).as_ptr());
-        }
-    }
+    crate::core::ssh_trace::ssh_trace_bytes(text.as_bytes());
 }
 
 /// "\r\n[ Press Enter to close ]\r\n" on term; it closes on Enter now

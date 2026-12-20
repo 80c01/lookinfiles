@@ -18,9 +18,9 @@ pub const SUITE: Suite = Suite { name: "ssh_trace", display: false, cases: &[], 
 
 #[cfg(have_libssh)]
 mod imp {
-    use crate::support::{borrowed, cstr, setenv, tmp_dir};
+    use crate::support::{borrowed, setenv, tmp_dir};
     use lookin::core::ssh_trace::{
-        ssh_trace_enabled, ssh_trace_sample, ssh_trace_session, ssh_trace_setup, ssh_trace_text, ssh_trace_thread,
+        ssh_trace_bytes, ssh_trace_enabled, ssh_trace_sample, ssh_trace_session, ssh_trace_setup, ssh_trace_thread,
     };
     use std::cell::RefCell;
     use std::ffi::{c_char, c_int, c_uint, c_void};
@@ -66,9 +66,7 @@ mod imp {
         if ssh_trace_enabled() == 0 {
             return;
         }
-        let t = cstr(text);
-        // SAFETY: a C string
-        unsafe { ssh_trace_text(t.as_ptr()) };
+        ssh_trace_bytes(text.as_bytes());
     }
 
     /// The log's lines without their time and thread ("12:00:00.000000 [0x..] ")
@@ -122,13 +120,12 @@ mod imp {
 
     /// The first 300 calls, then one in a thousand
     pub fn sample() {
-        let mut counter: c_uint = 0;
+        let counter = std::sync::atomic::AtomicU32::new(0);
         let mut yes: c_uint = 0;
         for _ in 0..3000 {
-            // SAFETY: a counter of ours
-            yes += unsafe { ssh_trace_sample(&mut counter) } as c_uint;
+            yes += ssh_trace_sample(&counter) as c_uint;
         }
-        assert_eq!(counter, 3000);
+        assert_eq!(counter.into_inner(), 3000);
         assert_eq!(yes, 300 + 3); // 1000, 2000, 3000
     }
 

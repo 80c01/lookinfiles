@@ -8,7 +8,7 @@
 
 use super::ssh_channel::{check, ssh_channel_core_unref, ssh_channel_fail, ssh_channel_is_dead, ssh_channel_pump, Core};
 pub(crate) use super::ssh_trace::{ssh_trace_sample, ssh_trace_session};
-use super::ssh_trace::{ssh_trace_enabled, ssh_trace_setup, ssh_trace_text, ssh_trace_thread};
+use super::ssh_trace::{ssh_trace_bytes, ssh_trace_setup, ssh_trace_thread};
 use super::ssh_watch::{ssh_watch_new, ssh_watch_set_condition, ssh_watch_state};
 use crate::gettext::tr;
 use crate::glib::{self, Gboolean};
@@ -119,13 +119,7 @@ extern "C" {
 
 /// Write a trace line (ssh_trace.rs) when tracing is on
 pub(crate) fn trace(text: &str) {
-    // SAFETY: plain calls with a C string
-    unsafe {
-        if ssh_trace_enabled() != 0 {
-            let c = glib::cstring(text.as_bytes());
-            ssh_trace_text(c.as_ptr());
-        }
-    }
+    ssh_trace_bytes(text.as_bytes());
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -499,7 +493,7 @@ static SOCKET_READY_CALLS: AtomicU32 = AtomicU32::new(0); // spinning shows as a
 
 unsafe extern "C" fn on_socket_ready(data: *mut c_void) -> Gboolean {
     let l = data.cast::<SshLink>();
-    if ssh_trace_sample(SOCKET_READY_CALLS.as_ptr()) != 0 {
+    if ssh_trace_sample(&SOCKET_READY_CALLS) {
         trace(&format!(
             "socket ready #{} state={} ready=0x{:x} poll_flags=0x{:x} sock_in={}",
             SOCKET_READY_CALLS.load(Ordering::Relaxed),

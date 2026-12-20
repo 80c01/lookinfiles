@@ -582,7 +582,7 @@ pub(crate) unsafe fn drive_connect(l: *mut SshLink) {
         return;
     }
     let rc = ssh_connect((*l).session);
-    if rc != SSH_AGAIN || ssh_trace_sample(CONNECT_CALLS.as_ptr()) != 0 {
+    if rc != SSH_AGAIN || ssh_trace_sample(&CONNECT_CALLS) {
         trace(&format!("ssh_connect rc={rc}"));
     }
     if rc == SSH_AGAIN {
