@@ -335,7 +335,7 @@ pub unsafe extern "C" fn editor_save_tab_as(app: *mut AppData, tab: *mut EditorT
         if (*tab).mode == EDITOR_MODE_EMACS {
             emacs_echo(tab, &String::from_utf8_lossy(crate::glib::cstr(msg).unwrap_or_default()));
         } else if (*tab).mode == EDITOR_MODE_VIM {
-            vim_echo(tab, msg);
+            vim_echo(tab, &String::from_utf8_lossy(crate::glib::cstr(msg).unwrap_or_default()));
         }
         glib::g_free(msg.cast());
         glib::g_free(text.cast());
@@ -371,7 +371,7 @@ pub unsafe extern "C" fn editor_save_tab_as(app: *mut AppData, tab: *mut EditorT
     } else if (*tab).mode == EDITOR_MODE_VIM {
         let msg = crate::glib::g_strdup_printf(c"\"%s\" %dL, %dB written".as_ptr(), (*tab).name, line_count,
                                                char_count);
-        vim_echo(tab, msg);
+        vim_echo(tab, &String::from_utf8_lossy(crate::glib::cstr(msg).unwrap_or_default()));
         glib::g_free(msg.cast());
     } else {
         let msg = crate::glib::g_strdup_printf(tr("Saved to %s").as_ptr(), (*tab).name);
@@ -1009,8 +1009,7 @@ fn on_view_ctrl_click(tab: *mut EditorTab, gesture: &gtk4::GestureClick, n_press
 fn can_auto_complete(tab: *mut EditorTab) -> bool {
     match tab_ref(tab).map(|t| t.mode) {
         None | Some(EDITOR_MODE_ORGMODE) => false,
-        // SAFETY: a live tab
-        Some(EDITOR_MODE_VIM) => (unsafe { vim_is_inserting(tab) }) != FALSE,
+        Some(EDITOR_MODE_VIM) => (vim_is_inserting(tab)) != FALSE,
         Some(_) => true,
     }
 }
@@ -1194,9 +1193,9 @@ fn watch_hook_notify(tab: *mut EditorTab, msg: &str, is_error: bool) {
         }
         if (*tab).mode == EDITOR_MODE_VIM {
             if is_error {
-                vim_echo_error(tab, msg);
+                vim_echo_error(tab, &String::from_utf8_lossy(crate::glib::cstr(msg).unwrap_or_default()));
             } else {
-                vim_echo(tab, msg);
+                vim_echo(tab, &String::from_utf8_lossy(crate::glib::cstr(msg).unwrap_or_default()));
             }
         } else if is_emacs_like((*tab).mode) {
             emacs_echo(tab, &String::from_utf8_lossy(crate::glib::cstr(msg).unwrap_or_default()));
@@ -1397,7 +1396,7 @@ pub unsafe extern "C" fn editor_mode_message(tab: *mut EditorTab, msg: *const c_
     if is_emacs_like((*tab).mode) {
         emacs_echo(tab, &String::from_utf8_lossy(crate::glib::cstr(msg).unwrap_or_default()));
     } else if (*tab).mode == EDITOR_MODE_VIM {
-        vim_echo(tab, msg);
+        vim_echo(tab, &String::from_utf8_lossy(crate::glib::cstr(msg).unwrap_or_default()));
     } else if !(*st).np_status_label.is_none() {
         if !(*st).np_status_label.is_none() {
             editor_info_clear_diag_classes(&crate::gtk_glue::borrow_c((*st).np_status_label.p()));

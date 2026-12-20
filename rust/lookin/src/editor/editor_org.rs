@@ -88,7 +88,7 @@ unsafe fn emacs_like(tab: *mut EditorTab) -> bool {
 unsafe fn org_echo(tab: *mut EditorTab, msg: *const c_char) {
     let st = state_of(tab);
     if (*tab).mode == EDITOR_MODE_VIM {
-        vim_echo(tab, msg);
+        vim_echo(tab, &String::from_utf8_lossy(crate::glib::cstr(msg).unwrap_or_default()));
     } else if (*tab).mode == EDITOR_MODE_NOTEPAD {
         if !st.is_null() && !(*st).np_status_label.is_none() {
             gtk::gtk_label_set_text((*st).np_status_label.p().cast(), if msg.is_null() { c"".as_ptr() } else { msg });

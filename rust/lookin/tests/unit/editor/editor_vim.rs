@@ -549,15 +549,11 @@ fn ex(w: *mut World, cmd: &str) {
 }
 
 fn vecho(t: *mut EditorTab, msg: Option<&str>) {
-    let c = msg.map(cstr);
-    // SAFETY: NULL or a tab, a string or NULL
-    unsafe { vim_echo(t, c.as_ref().map_or(null(), |c| c.as_ptr())) };
+    vim_echo(t, msg.unwrap_or_default());
 }
 
 fn vecho_error(t: *mut EditorTab, msg: &str) {
-    let c = cstr(msg);
-    // SAFETY: NULL or a tab, a string
-    unsafe { vim_echo_error(t, c.as_ptr()) };
+    vim_echo_error(t, msg);
 }
 
 /// The tab hosting the engine of t's buffer
