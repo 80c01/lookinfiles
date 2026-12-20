@@ -1209,8 +1209,7 @@ fn ctrl_x_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint, ctrl: bool, al
         }
         nav_keys::QUICK_OPEN => {
             // find-file: a file of the project
-            // SAFETY: the application of a live tab
-            unsafe { quick_open_show(app) };
+            quick_open_show(app);
             return TRUE;
         }
         _ => {}
