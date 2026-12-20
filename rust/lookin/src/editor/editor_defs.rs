@@ -56,6 +56,13 @@ pub fn tab_ref<'a>(tab: *const EditorTab) -> Option<&'a EditorTab> {
     unsafe { tab.as_ref() }
 }
 
+/// The application's fields, to change (None for NULL)
+pub fn app_mut<'a>(app: *mut AppData) -> Option<&'a mut AppData> {
+    // SAFETY: NULL or the application's data, changed on the GTK thread
+    // only (AppData stays raw until step 6)
+    unsafe { app.as_mut() }
+}
+
 /// The application's fields, read (None for NULL)
 pub fn app_ref<'a>(app: *const AppData) -> Option<&'a AppData> {
     // SAFETY: NULL or the application's data, alive while its widgets are
@@ -98,7 +105,7 @@ pub fn tab_buffer(tab: *const EditorTab) -> Option<gtk4::TextBuffer> {
 
 /// A widget of a tab, referenced without sinking it (a page not added yet
 /// is floating: from_glib_none() would sink it, and the drop free it)
-fn widget_of<T: gtk4::glib::object::ObjectType>(w: *mut gtk4::ffi::GtkWidget) -> Option<T>
+pub fn widget_of<T: gtk4::glib::object::ObjectType>(w: *mut gtk4::ffi::GtkWidget) -> Option<T>
 where T: gtk4::glib::translate::FromGlibPtrBorrow<*mut T::GlibType> {
     // SAFETY: NULL or a live widget of type T (the tab's fields are)
     unsafe { (!w.is_null()).then(|| from_glib_borrow::<_, T>(w.cast::<T::GlibType>()).clone()) }

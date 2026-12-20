@@ -168,6 +168,11 @@ pub unsafe extern "C" fn editor_page_set_file(page: *mut GtkWidget, path: *const
     }
 }
 
+/// The key of the page in the saved layouts (a static string)
+pub fn page_set_layout_key(page: &Widget, key: &'static CStr) {
+    set_data_ptr(page, PAGE_LAYOUT_KEY, key.as_ptr() as *mut c_void);
+}
+
 /// # Safety
 /// `page` a widget, `key` NULL or a static C string.
 pub unsafe extern "C" fn editor_page_set_layout_key(page: *mut GtkWidget, key: *const c_char) {
