@@ -494,8 +494,11 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     connect(viewer_key_ctrl.cast(), c"key-pressed", on_viewer_key_press as *const (), app.cast());
     gtk::gtk_widget_add_controller(text_view, viewer_key_ctrl);
     focus_route::mark_nav(&*crate::gtk_glue::borrow_c(text_view));
-    image_preview_attach_zoom(app, text_view);
-    image_preview_attach_menu(app, text_view);
+    {
+        let view: gtk4::TextView = gtk4::glib::translate::from_glib_none(text_view.cast::<gtk::GtkTextView>());
+        image_preview_attach_zoom(app, view.upcast_ref());
+        image_preview_attach_menu(app, &view);
+    }
     preview_menu_attach(app);
     text_chunks_attach(app);
 

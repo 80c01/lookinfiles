@@ -13,7 +13,7 @@
 use crate::support::app::app_new;
 use crate::support::display::{no_display, window};
 use crate::support::media_test_files::{media_test_init, media_test_make, MediaTestKind};
-use crate::support::{borrowed, cstr, iterate, owned, setenv, skip, tmp_dir, Suite};
+use crate::support::{borrowed, iterate, owned, setenv, skip, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
@@ -168,12 +168,10 @@ fn buffer_text(f: &Fixture) -> String {
 }
 
 fn render(app: *mut AppData, name: Option<&str>, full: Option<&str>) {
-    let (n, p) = (name.map(cstr), full.map(cstr));
-    // SAFETY: app is NULL or an AppData; the strings NULL or live
-    unsafe {
-        render_video_preview(app, n.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()),
-                             p.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()))
-    };
+    // (a NULL name or path: nothing, as the C)
+    if let (Some(n), Some(p)) = (name, full) {
+        render_video_preview(app, n.as_bytes(), p.as_bytes());
+    }
 }
 
 fn visible(w: W) -> bool {
@@ -214,7 +212,7 @@ fn detected(f: &Fixture, kind: std::ffi::c_int) {
 
 fn seek_key(app: *mut AppData, key: std::ffi::c_int, state: gdk::GdkModifierType) -> bool {
     // SAFETY: app is NULL or an AppData
-    unsafe { video_preview_seek_key(app, key as u32, state) != 0 }
+    video_preview_seek_key(app, key as u32, state)
 }
 
 fn page() {
@@ -250,8 +248,7 @@ fn page() {
     assert_eq!(label_of(&f, "video-title"), "notes.mkv");
 
     // Stopped: no file; freed: the API does nothing
-    // SAFETY: the app
-    unsafe { video_preview_stop(f.app) };
+    video_preview_stop(f.app);
     assert!(media_file(&f).is_null());
     assert!(!seek_key(f.app, gdk::GDK_KEY_Right, 0));
     // SAFETY: the app; NULL and a bare app are allowed

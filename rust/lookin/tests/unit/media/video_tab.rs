@@ -471,15 +471,13 @@ fn open() {
     let app = f.app;
     // The preview's player playing: paused by the tab
     let clip = path_of("clip.mkv");
-    let (cn, cp) = (cstr("clip.mkv"), cstr(&clip));
+    render_video_preview(app, b"clip.mkv", clip.as_bytes());
     // SAFETY: the app
     let pv = unsafe {
-        render_video_preview(app, cn.as_ptr(), cp.as_ptr());
         g::gtk_video_get_media_stream(find_named((*app).preview_stack, "video-player").cast())
     };
     assert!(poll_until(is_prepared, pv));
-    // SAFETY: the app
-    unsafe { video_preview_toggle_play(app) };
+    video_preview_toggle_play(app);
     assert!(is_playing(pv));
 
     let movie = path_of("movie.mkv");

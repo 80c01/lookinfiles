@@ -287,14 +287,10 @@ fn set_file(app: *mut AppData, path: &str, name: &str) {
 }
 
 fn render(app: *mut AppData, video: bool, name: &str, full: &str) {
-    let (n, p) = (cstr(name), cstr(full));
-    // SAFETY: the app; C strings
-    unsafe {
-        if video {
-            render_video_preview(app, n.as_ptr(), p.as_ptr());
-        } else {
-            render_audio_preview(app, n.as_ptr(), p.as_ptr());
-        }
+    if video {
+        render_video_preview(app, name.as_bytes(), full.as_bytes());
+    } else {
+        render_audio_preview(app, name.as_bytes(), full.as_bytes());
     }
 }
 

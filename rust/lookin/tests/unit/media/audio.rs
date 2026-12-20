@@ -9,7 +9,7 @@
 use crate::support::app::app_new;
 use crate::support::display::{no_display, window};
 use crate::support::media_test_files::{media_test_init, media_test_make, media_test_mp3, MediaTestKind};
-use crate::support::{borrowed, cstr, iterate, owned, setenv, skip, tmp_dir, Suite};
+use crate::support::{borrowed, iterate, owned, setenv, skip, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
@@ -176,12 +176,10 @@ fn buffer_text(f: &Fixture) -> String {
 }
 
 fn render(app: *mut AppData, name: Option<&str>, full: Option<&str>) {
-    let (n, p) = (name.map(cstr), full.map(cstr));
-    // SAFETY: app is NULL or an AppData; the strings NULL or live
-    unsafe {
-        render_audio_preview(app, n.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()),
-                             p.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()))
-    };
+    // (a NULL name or path: nothing, as the C)
+    if let (Some(n), Some(p)) = (name, full) {
+        render_audio_preview(app, n.as_bytes(), p.as_bytes());
+    }
 }
 
 fn visible(w: W) -> bool {
@@ -262,11 +260,9 @@ fn card() {
     assert!(visible(icon));
 
     // Stopped: no file
-    // SAFETY: the app
-    unsafe { audio_preview_stop(f.app) };
+    audio_preview_stop(f.app);
     assert!(file_of(&f).is_null());
-    // SAFETY: the app
-    unsafe { audio_preview_toggle_play(f.app) };
+    audio_preview_toggle_play(f.app);
     assert!(!playing(&f));
 
     // Freed: the API does nothing
@@ -388,19 +384,16 @@ fn play() {
     poll_label(&f, "audio-title", "Lookin — Tone");
     poll_label(&f, "audio-tags", "Tests");
     assert!(label_of(&f, "audio-meta").starts_with("Vorbis"));
-    // SAFETY: the app
-    unsafe {
-        audio_preview_toggle_play(f.app);
-        assert!(playing(&f));
-        audio_preview_pause(f.app);
-        assert!(!playing(&f));
-        audio_preview_toggle_play(f.app);
-        assert!(playing(&f));
-        audio_preview_toggle_play(f.app);
-        assert!(!playing(&f));
-        audio_preview_pause(f.app);
-        assert!(!playing(&f));
-    }
+    audio_preview_toggle_play(f.app);
+    assert!(playing(&f));
+    audio_preview_pause(f.app);
+    assert!(!playing(&f));
+    audio_preview_toggle_play(f.app);
+    assert!(playing(&f));
+    audio_preview_toggle_play(f.app);
+    assert!(!playing(&f));
+    audio_preview_pause(f.app);
+    assert!(!playing(&f));
 
     // No audio in it: the warning
     let song = path_of("song.mp3");

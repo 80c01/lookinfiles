@@ -191,7 +191,7 @@ pub unsafe extern "C" fn on_viewer_key_press(_controller: *mut gtk::GtkEventCont
     }
 
     let plain = state & (gdk::GDK_CONTROL_MASK | gdk::GDK_ALT_MASK) == 0;
-    if plain && image_preview_zoom_key(app, keyval) != FALSE {
+    if plain && image_preview_zoom_key(app, keyval) {
         return TRUE;
     }
 
@@ -219,7 +219,7 @@ pub unsafe extern "C" fn on_viewer_key_press(_controller: *mut gtk::GtkEventCont
     }
 
     // Video preview: Left / Right seek 5 s
-    if (*app).nav_prefix == nav_keys::PREFIX_NONE && video_preview_seek_key(app, keyval, state) != FALSE {
+    if (*app).nav_prefix == nav_keys::PREFIX_NONE && video_preview_seek_key(app, keyval, state) {
         return TRUE;
     }
 

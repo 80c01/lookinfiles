@@ -35,19 +35,19 @@ pub unsafe fn preview_media_leave_players(app: *mut AppData) {
 pub unsafe fn preview_media_show(app: *mut AppData, kind: c_int, name: *const c_char, full: *const c_char) {
     if kind == FILE_KIND_AUDIO {
         video_preview_stop(app);
-        render_audio_preview(app, name, full);
+        render_audio_preview(app, crate::glib::cstr(name).unwrap_or_default(), crate::glib::cstr(full).unwrap_or_default());
         return;
     }
     if kind == FILE_KIND_VIDEO {
         audio_preview_stop(app);
-        render_video_preview(app, name, full);
+        render_video_preview(app, crate::glib::cstr(name).unwrap_or_default(), crate::glib::cstr(full).unwrap_or_default());
         return;
     }
     preview_media_leave_players(app);
     if kind == FILE_KIND_PDF {
         render_pdf_preview(app, name, full);
     } else {
-        render_image_preview(app, name, full);
+        render_image_preview(app, crate::glib::cstr(name).unwrap_or_default(), crate::glib::cstr(full).unwrap_or_default());
         image_prefetch_neighbours(app);
     }
 }

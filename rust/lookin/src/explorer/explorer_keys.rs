@@ -467,7 +467,7 @@ pub unsafe extern "C" fn on_tree_key_press(_controller: *mut gtk::GtkEventContro
     // Left / Right on a video shown in the preview: seek (h / l still navigate)
     if (*app).nav_prefix == nav::PREFIX_NONE
         && tree_nav_selected_row(app).is_some_and(|r| r.is("file") && Some(r.path_bytes()) == previewed_path(app))
-        && video_preview_seek_key(app, keyval, state) != FALSE
+        && video_preview_seek_key(app, keyval, state)
     {
         return TRUE;
     }
@@ -499,7 +499,7 @@ pub unsafe extern "C" fn on_tree_key_press(_controller: *mut gtk::GtkEventContro
     }
 
     // Zoom of the previewed image, PDF or slides (+ / - / 0)
-    if state & (GDK_CONTROL_MASK | GDK_ALT_MASK) == 0 && image_preview_zoom_key(app, keyval) != FALSE {
+    if state & (GDK_CONTROL_MASK | GDK_ALT_MASK) == 0 && image_preview_zoom_key(app, keyval) {
         (*app).nav_prefix = nav::PREFIX_NONE;
         return TRUE;
     }

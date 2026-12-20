@@ -981,8 +981,7 @@ fn preview_keys() {
     // not raw, not without a name
     let shown = cstr(&at("movie.mp4"));
     shows(Some(&at("movie.mp4")), Some("movie.mp4"), FILE_KIND_VIDEO);
-    // SAFETY: the app; C strings
-    unsafe { render_video_preview(app, c"movie.mp4".as_ptr(), shown.as_ptr()) };
+    render_video_preview(app, b"movie.mp4", shown.as_bytes());
     assert!(press(gdk::GDK_KEY_space as c_uint, 0));
     assert_plays(video_stream());
     assert!(press(gdk::GDK_KEY_p as c_uint, 0));
@@ -1003,9 +1002,7 @@ fn preview_keys() {
     let song = at("song.ogg");
     // (the C ignored the result)
     let _ = std::fs::write(&song, "not a song");
-    let song_c = cstr(&song);
-    // SAFETY: the app; C strings
-    unsafe { render_audio_preview(app, c"song.ogg".as_ptr(), song_c.as_ptr()) };
+    render_audio_preview(app, b"song.ogg", song.as_bytes());
     assert!(press(gdk::GDK_KEY_p as c_uint, 0));
     assert_plays(stream);
     assert!(press(gdk::GDK_KEY_p as c_uint, 0));
@@ -1074,14 +1071,11 @@ fn preview_keys() {
     let nested = at("sub/s.txt");
     shows(Some(&nested), Some("s.txt"), FILE_KIND_VIDEO);
     media_begin();
-    let nested_c = cstr(&nested);
-    // SAFETY: the app; C strings
-    unsafe { render_video_preview(app, c"s.txt".as_ptr(), nested_c.as_ptr()) };
+    render_video_preview(app, b"s.txt", nested.as_bytes());
     calls_clear();
     assert!(key(gdk::GDK_KEY_Left as c_uint, 0));
     assert_eq!(selected(), "s.txt");
-    // SAFETY: the app
-    unsafe { video_preview_stop(app) }; // no file: not taken
+    video_preview_stop(app); // no file: not taken
     assert!(key(gdk::GDK_KEY_Left as c_uint, 0));
     assert_eq!(selected(), "sub");
     assert_eq!(calls(), "");

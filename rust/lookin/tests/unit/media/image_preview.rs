@@ -168,9 +168,7 @@ fn busy_show(w: &World) {
 }
 
 fn render_start(w: &World, name: &str, path: &str) {
-    let (n, p) = (cstr(name), cstr(path));
-    // SAFETY: the app; C strings
-    unsafe { render_image_preview(w.app, n.as_ptr(), p.as_ptr()) };
+    render_image_preview(w.app, name.as_bytes(), path.as_bytes());
 }
 
 fn base_name(path: &str) -> &str {
@@ -340,7 +338,7 @@ fn render() {
 
 fn key(app: *mut AppData, keyval: c_uint) -> bool {
     // SAFETY: the app
-    unsafe { image_preview_zoom_key(app, keyval) != 0 }
+    image_preview_zoom_key(app, keyval)
 }
 
 fn zoom(app: *mut AppData) -> f64 {
@@ -459,8 +457,9 @@ fn copy_menu() {
     let app = w.app;
     // SAFETY: the world's app and view; the controllers' list released here
     let right = unsafe {
-        image_preview_attach_menu(app, w.view);
-        image_preview_attach_zoom(app, w.view);
+        let view: gtk4::Widget = gtk4::glib::translate::from_glib_none(w.view);
+        image_preview_attach_menu(app, gtk4::prelude::Cast::downcast_ref(&view).unwrap());
+        image_preview_attach_zoom(app, &view);
         let mut right: *mut g::GtkGesture = null_mut();
         let controllers = g::gtk_widget_observe_controllers(w.view);
         for i in 0..gio::g_list_model_get_n_items(controllers) {
