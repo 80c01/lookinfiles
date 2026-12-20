@@ -4,6 +4,8 @@
 //! worker's answer for a picker closed meanwhile is dropped by its
 //! cancelled cancellable.
 
+#![forbid(unsafe_code)]
+
 use crate::code::code_index::{code_index_all_files, code_index_project_files, code_index_project_root,
                               code_index_search_symbols, CodeMatch, CodeTexts};
 use crate::code::code_intel::{code_intel_cancel, code_intel_server_label, code_intel_workspace_symbols};
@@ -14,14 +16,15 @@ use crate::code::code_symbol::{code_lang_family, code_lang_from_name, code_symbo
 use crate::code::code_tags::{code_tags_program, CodeTagsIndex};
 use crate::code::lsp_protocol::LspSymbol;
 use crate::core::app_types::{AppData, EditorTab};
+use crate::editor::editor_defs::{app_base_dir, app_tabs, app_window, tab_alive, tab_buffer, tab_path, tab_ref};
 use crate::gettext::{ntr, tr};
-use crate::glib::{build_filename, canonicalize_filename, cstr, cstring, path_bytes, printf, Arg};
+use crate::glib::{build_filename, canonicalize_filename, cstring, path_bytes, printf, Arg};
 use crate::theme::palette::{palette_color, PAL_FG_SUBTLE};
-use crate::widgets::dialog::{is_open, window_of, AppDialog, APP_RESPONSE_CANCEL};
+use crate::widgets::dialog::{is_open, AppDialog, APP_RESPONSE_CANCEL};
 use gtk4::gdk;
 use gtk4::gio;
 use gtk4::glib;
-use gtk4::glib::translate::{from_glib_none, IntoGlib};
+use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use std::cell::{Cell, Ref, RefCell};
 use std::ffi::{c_int, c_uint, CStr};
@@ -91,8 +94,7 @@ fn rel_of<'a>(root: &[u8], path: &'a [u8]) -> &'a [u8] {
 impl WsPicker {
     /// Whether the picker's tab is still open
     fn tab_open(&self) -> bool {
-        // SAFETY: the application's data outlives its dialogs
-        !self.tab.is_null() && unsafe { !glib::ffi::g_list_find((*self.app).editors, self.tab.cast()).is_null() }
+        tab_alive(self.app, self.tab)
     }
 
     /// The search waiting or running dropped
@@ -210,22 +212,15 @@ fn search_worker(j: SearchJob, cancel: &gio::Cancellable) -> Option<Found> {
 }
 
 /// The texts of the open files
-///
-/// # Safety
-/// `app` is the application's data.
-unsafe fn snapshot_open_buffers(app: *mut AppData) -> CodeTexts {
+fn snapshot_open_buffers(app: *mut AppData) -> CodeTexts {
     let mut texts = CodeTexts::new();
-    let mut l = (*app).editors;
-    while !l.is_null() {
-        let t = (*l).data as *mut EditorTab;
-        l = (*l).next;
-        if t.is_null() || (*t).path.is_null() || (*t).buffer.is_null() || (*t).is_buffer != 0 {
+    for t in app_tabs(app) {
+        if tab_ref(t).is_none_or(|t| t.is_buffer != 0) {
             continue;
         }
-        let buffer: gtk4::TextBuffer = from_glib_none((*t).buffer);
+        let (Some(path), Some(buffer)) = (tab_path(t), tab_buffer(t)) else { continue };
         let (s, e) = buffer.bounds();
-        texts.insert(canonicalize_filename(cstr((*t).path).unwrap_or_default(), None),
-                     buffer.text(&s, &e, true).as_bytes().to_vec());
+        texts.insert(canonicalize_filename(&path, None), buffer.text(&s, &e, true).as_bytes().to_vec());
     }
     texts
 }
@@ -241,8 +236,7 @@ fn start_worker_search(pp: &Rc<WsPicker>, query: &[u8]) {
                           query: query.to_vec(),
                           kinds: pp.kinds.kinds(),
                           lang: pp.lang,
-                          // SAFETY: the picker's application
-                          texts: unsafe { snapshot_open_buffers(pp.app) },
+                          texts: snapshot_open_buffers(pp.app),
                           cache_path };
     let cancel = gio::Cancellable::new();
     pp.cancellable.replace(Some(cancel.clone()));
@@ -290,9 +284,8 @@ fn on_lsp_symbols(p: &Rc<WsPicker>, tab: *mut EditorTab, symbols: Option<&[LspSy
             break;
         }
         taken += 1;
-        // SAFETY: NULL or the answering tab
-        let tab_path = if tab.is_null() { None } else { unsafe { cstr((*tab).path) } };
-        let path = s.path.as_deref().map(CStr::to_bytes).or(tab_path).unwrap_or_default();
+        let tab_path = tab_path(tab);
+        let path = s.path.as_deref().map(CStr::to_bytes).or(tab_path.as_deref()).unwrap_or_default();
         let detail = match (&s.detail, &s.container) {
             (Some(d), Some(c)) => Some(printf(&tr("%1$s · in %2$s"), &[Arg::S(d.as_bytes()), Arg::S(c.as_bytes())])),
             (None, Some(c)) => Some(printf(&tr("in %s"), &[Arg::S(c.as_bytes())])),
@@ -396,23 +389,19 @@ fn factory() -> gtk4::SignalListItemFactory {
 /// Open the Workspace Symbols picker for the project (git root, else the
 /// folder) of tab's file, or of app->base_dir when tab is NULL or has no
 /// file. message may be NULL.
-///
-/// # Safety
-/// `app` and `tab` are NULL or the application's data and one of its tabs.
-pub unsafe fn code_workspace_symbols_show(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) {
-    if app.is_null() || (*app).window.is_null() || window_of((*app).window).is_some_and(|w| is_open(&*w)) {
+pub fn code_workspace_symbols_show(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) {
+    let Some(window) = app_window(app) else { return };
+    if is_open(&window) {
         return;
     }
-    let tab_path = if tab.is_null() { None } else { cstr((*tab).path) };
-    let Some(root) = code_index_project_root(tab_path.or(cstr((*app).base_dir)).unwrap_or_default()) else {
+    let Some(root) = code_index_project_root(&tab_path(tab).or_else(|| app_base_dir(app)).unwrap_or_default()) else {
         if let (Some(message), false) = (message, tab.is_null()) {
             message(tab, &tr("No project folder open"));
         }
         return;
     };
 
-    let window = window_of((*app).window);
-    let dialog = AppDialog::new(Some(&tr("Workspace Symbols").to_string_lossy()), window.as_deref());
+    let dialog = AppDialog::new(Some(&tr("Workspace Symbols").to_string_lossy()), Some(&window));
     dialog.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
     dialog.add_button(&tr("_Go To").to_string_lossy(), RESPONSE_GO);
     dialog.set_width(620);
@@ -446,7 +435,7 @@ pub unsafe fn code_workspace_symbols_show(app: *mut AppData, tab: *mut EditorTab
         WsPicker { app,
                    tab,
                    root,
-                   lang: tab_path.map_or(LANG_NONE, code_lang_from_name),
+                   lang: tab_path(tab).map_or(LANG_NONE, |p| code_lang_from_name(&p)),
                    dialog: dialog.downgrade(),
                    entry: entry.clone(),
                    kinds,

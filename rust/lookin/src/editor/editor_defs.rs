@@ -159,3 +159,10 @@ pub fn app_window(app: *const AppData) -> Option<gtk4::Window> {
     // SAFETY: the application's window is NULL or a live GtkWindow
     unsafe { crate::widgets::dialog::window_of(a.window).map(|w| (*w).clone()) }
 }
+
+/// The application's current folder (app->base_dir; None: none)
+pub fn app_base_dir(app: *const AppData) -> Option<Vec<u8>> {
+    let a = app_ref(app).filter(|a| !a.base_dir.is_null())?;
+    // SAFETY: base_dir is a C string of the application
+    Some(unsafe { CStr::from_ptr(a.base_dir) }.to_bytes().to_vec())
+}

@@ -284,8 +284,7 @@ fn key(entry: *mut GtkWidget, keyval: u32, mods: gdk::GdkModifierType) -> bool {
 }
 
 fn show(w: &World) {
-    // SAFETY: the world's app and tab
-    unsafe { code_workspace_symbols_show(w.app, w.tab, None) };
+    code_workspace_symbols_show(w.app, w.tab, None);
 }
 
 fn n_editors(w: &World) -> u32 {
