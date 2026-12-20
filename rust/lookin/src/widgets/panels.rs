@@ -165,15 +165,9 @@ pub unsafe fn app_nav_style(app: *mut AppData) -> c_int {
 }
 
 /// # Safety
-/// `win` is a GtkWindow.
-pub unsafe fn window_is_fullscreen(win: *mut GtkWindow) -> Gboolean {
-    crate::test_hooks::gtk_window_is_fullscreen(win.cast())
-}
-
-/// # Safety
 /// `window` is a GtkWindow.
 pub unsafe fn toggle_fullscreen(window: *mut GtkWindow) {
-    if window_is_fullscreen(window) != 0 {
+    if crate::test_hooks::gtk_window_is_fullscreen(window.cast()) != 0 {
         crate::test_hooks::gtk_window_unfullscreen(window.cast());
     } else {
         crate::test_hooks::gtk_window_fullscreen(window.cast());
@@ -181,15 +175,9 @@ pub unsafe fn toggle_fullscreen(window: *mut GtkWindow) {
 }
 
 /// Usable width of the workspace area: the workspace box, else the window,
-/// else the main paned and the help panel beside it
-///
-/// # Safety
-/// `app` is NULL or an AppData.
-pub unsafe fn get_workspace_total_width(app: *mut AppData) -> c_int {
-    workspace_width(app)
-}
-
-fn workspace_width(app: *mut AppData) -> c_int {
+/// else the main paned and the help panel beside it (app NULL or the
+/// AppData)
+pub fn workspace_width(app: *mut AppData) -> c_int {
     if app.is_null() {
         return 0;
     }
@@ -474,7 +462,7 @@ fn record_paned_fraction(app: *mut AppData, paned: &gtk4::Paned, exact: bool) {
 /// explorer split the right side only, the terminal split the top (or
 /// left) side only
 fn split_menu_sides(paned: &gtk4::Paned, app: *mut AppData) -> c_int {
-    if resizing(app) {
+    if panels_resizing(app) {
         return -1;
     }
     if is_app_paned(app, paned, |a| a.editor_paned) {
@@ -523,7 +511,9 @@ fn split_menu_apply(paned: &gtk4::Paned, pos: c_int, app: *mut AppData) {
     emit_layout_changed(app);
 }
 
-fn explorer_default_width(app: *mut AppData) -> c_int {
+/// Default width of the explorer in pixels (0 without an explorer; app
+/// NULL or the AppData)
+pub fn explorer_default_width(app: *mut AppData) -> c_int {
     if app_widget(app, |a| a.left_vbox).is_some() {
         SIDE_DEFAULT_WIDTH
     } else {
@@ -531,15 +521,9 @@ fn explorer_default_width(app: *mut AppData) -> c_int {
     }
 }
 
-/// Default width of the explorer in pixels (0 without an explorer)
-///
-/// # Safety
-/// `app` is NULL or an AppData.
-pub unsafe fn panels_explorer_default_width(app: *mut AppData) -> c_int {
-    explorer_default_width(app)
-}
-
-fn explorer_natural_width(app: *mut AppData) -> c_int {
+/// Width the explorer needs for its widest visible row and its bars (0 when
+/// hidden or not laid out yet; app NULL or the AppData)
+pub fn explorer_natural_width(app: *mut AppData) -> c_int {
     let Some(left) = app_widget(app, |a| a.left_vbox) else {
         return 0;
     };
@@ -567,15 +551,6 @@ fn explorer_natural_width(app: *mut AppData) -> c_int {
         s.set_propagate_natural_width(propagate);
     }
     natural.max(0)
-}
-
-/// Width the explorer needs for its widest visible row and its bars (0 when
-/// hidden or not laid out yet)
-///
-/// # Safety
-/// `app` is NULL or an AppData.
-pub unsafe fn panels_explorer_natural_width(app: *mut AppData) -> c_int {
-    explorer_natural_width(app)
 }
 
 /// The end of a drag: the fraction recorded, the badge hidden
@@ -643,22 +618,13 @@ fn on_paned_released(app: *mut AppData) {
 /// 1 px line, over the panel contents, which prevents selecting text near
 /// the edge. A wide handle only reacts to its own box: the theme gives it a
 /// 1 px visible line inside 2 px transparent borders (5 px grab zone).
-///
-/// # Safety
-/// `paned` is NULL or a GtkWidget.
-pub unsafe fn paned_use_thin_handle(paned: *mut GtkWidget) {
-    if paned.is_null() {
-        return;
-    }
-    adopt();
-    if let Some(p) = from_glib_borrow::<_, gtk4::Widget>(paned).downcast_ref::<gtk4::Paned>() {
-        use_thin_handle(p);
-    }
+pub fn paned_use_thin_handle(paned: &gtk4::Paned) {
+    paned.set_wide_handle(true);
 }
 
-/// paned_use_thin_handle() for a gtk4-rs paned
+/// paned_use_thin_handle()
 pub fn use_thin_handle(paned: &gtk4::Paned) {
-    paned.set_wide_handle(true);
+    paned_use_thin_handle(paned);
 }
 
 /// The size badge while a handle of paned is dragged, the fractions
@@ -683,16 +649,9 @@ pub fn wire_paned(paned: &gtk4::Paned, app: *mut AppData) {
     paned.connect_position_notify(move |p| on_paned_notify_position(p, app));
 }
 
-/// wire_paned() of a raw paned
-///
-/// # Safety
-/// `paned` is a GtkWidget (a GtkPaned), `app` an AppData that outlives it.
-pub unsafe fn wire_paned_controllers(paned: *mut GtkWidget, app: *mut AppData) {
-    adopt();
-    let w: Borrowed<gtk4::Widget> = from_glib_borrow(paned);
-    if let Some(p) = w.downcast_ref::<gtk4::Paned>() {
-        wire_paned(p, app);
-    }
+/// wire_paned() (the name of the rule of AGENTS.md)
+pub fn wire_paned_controllers(paned: &gtk4::Paned, app: *mut AppData) {
+    wire_paned(paned, app);
 }
 
 /// The size badge over overlay, shown while a split handle is dragged
@@ -717,20 +676,9 @@ pub unsafe fn panels_size_popup_attach(app: *mut AppData, overlay: *mut GtkOverl
     d.menu.set_overlay(&o);
 }
 
-fn resizing(app: *const AppData) -> bool {
+/// True while the user is dragging a split handle (app NULL or the AppData)
+pub fn panels_resizing(app: *const AppData) -> bool {
     panels_of(app).is_some_and(|d| d.active.get())
-}
-
-/// TRUE while the user is dragging a split handle
-///
-/// # Safety
-/// `app` is NULL or an AppData.
-pub unsafe fn panels_is_resizing(app: *const AppData) -> Gboolean {
-    if resizing(app) {
-        TRUE
-    } else {
-        FALSE
-    }
 }
 
 /// Free the focused-panel and split-handle drag state (at exit)

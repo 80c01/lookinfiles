@@ -14,7 +14,7 @@ use crate::glib::{Gboolean, FALSE};
 #[cfg(have_vte)]
 use crate::terminal::term_layout::{term_snapshot_free, term_snapshot_restore, term_snapshot_same_panes,
                                    term_snapshot_take, TermSnapshot};
-use crate::widgets::panels::panels_is_resizing;
+use crate::widgets::panels::panels_resizing;
 use crate::workspace::editor_layout::{editor_layout_restore, editor_layout_snapshot,
                                       editor_snapshot_same_panes, EditorSnapshot};
 use crate::workspace::layout_history_stack::{layout_history_same_panels, LayoutHistoryStack};
@@ -177,7 +177,7 @@ unsafe fn record_now(app: *mut AppData, notify: bool) -> bool {
 
 /// Not now: disabled, busy, switching, resizing or previewing
 unsafe fn quiet(app: *mut AppData, st: &LayoutHistoryState) -> bool {
-    !st.enabled || st.busy || (*app).switching_ws != FALSE || panels_is_resizing(app) != FALSE
+    !st.enabled || st.busy || (*app).switching_ws != FALSE || panels_resizing(app)
     || layouts_preview_active()
 }
 

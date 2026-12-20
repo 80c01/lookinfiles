@@ -524,8 +524,10 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     gtk::gtk_paned_set_shrink_start_child(mp, TRUE);
     gtk::gtk_widget_set_size_request(left_vbox, 80, -1);
 
-    wire_paned_controllers(main_paned, app);
-    wire_paned_controllers(editor_paned, app);
+    for p in [main_paned, editor_paned] {
+        let p = crate::gtk_glue::borrow_c(p).clone().downcast::<gtk4::Paned>().expect("a GtkPaned");
+        wire_paned_controllers(&p, app);
+    }
     ui::wire_focus_tracking(app);
 
     (*app).left_vbox = left_vbox;

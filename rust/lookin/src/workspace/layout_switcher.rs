@@ -10,7 +10,7 @@
 use crate::core::app_events::{app_emit, APP_EVENT_QUIT};
 use crate::core::app_types::AppData;
 use crate::gettext::tr;
-use crate::widgets::panels::{get_workspace_total_width, panels_explorer_natural_width};
+use crate::widgets::panels::{explorer_natural_width, workspace_width};
 use crate::workspace::editor_layout::editor_layout_file_count;
 use crate::workspace::layout_store::{layout_store_auto, layout_store_default_path, layout_store_find,
                                      layout_store_load, layout_store_load_default, layout_store_presets, AutoRules,
@@ -169,7 +169,7 @@ fn on_closed(s: &Rc<Switcher>) {
 /// bars (0 when hidden or not laid out yet), rounded up
 fn explorer_fit_frac(app: *mut AppData) -> f64 {
     // SAFETY: the application (step 6)
-    let (total, natural) = unsafe { (get_workspace_total_width(app), panels_explorer_natural_width(app)) };
+    let (total, natural) = (workspace_width(app), explorer_natural_width(app));
     if natural > 0 && total > 0 { (natural as f64 * 1000.0 / total as f64).ceil() / 1000.0 } else { 0.0 }
 }
 

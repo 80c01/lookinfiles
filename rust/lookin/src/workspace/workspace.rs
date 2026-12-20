@@ -47,7 +47,7 @@ use crate::search::project_search::{project_search_workspace_hidden, project_sea
 use crate::sysmon::sysmon_tab::{sysmon_tab_workspace_hidden, sysmon_tab_workspace_removed, sysmon_tab_workspace_shown};
 use crate::tasks::task_page::{task_page_workspace_hidden, task_page_workspace_removed, task_page_workspace_shown};
 use crate::widgets::minimap::{minimap_update_visibility, minimap_viewer_enabled, minimap_viewer_set_enabled};
-use crate::widgets::panels::{get_workspace_total_width, panels_explorer_default_width};
+use crate::widgets::panels::{explorer_default_width, workspace_width};
 use crate::workspace::layout_store::{layout_store_default_path, layout_store_load_default, term_layout_count,
                                      term_layout_parse, SavedLayout};
 use crate::workspace::workspace_minimap::ws_minimap_update_size;
@@ -296,7 +296,7 @@ unsafe fn apply_ws_positions_now(app: *mut AppData) -> bool {
     let main_paned = paned_of((*app).main_paned);
     let mut ready = true;
     let (mw, mh) = main_paned.as_ref().map_or((0, 0), |p| (p.width(), p.height()));
-    let mut total_w = get_workspace_total_width(app);
+    let mut total_w = workspace_width(app);
     if total_w <= 0 {
         total_w = mw;
     }
@@ -305,7 +305,7 @@ unsafe fn apply_ws_positions_now(app: *mut AppData) -> bool {
     if ws.main_frac <= 0.0 {
         // The explorer's default width: absolute, then kept as a share like
         // a width the user chose
-        let def_w = panels_explorer_default_width(app);
+        let def_w = explorer_default_width(app);
         if def_w > 0 && total_w > 0 {
             target_file_w = def_w;
             ws.main_frac = clamp(def_w as f64 / total_w as f64, 0.05, 0.95);

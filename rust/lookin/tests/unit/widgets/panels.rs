@@ -68,10 +68,10 @@ fn nav_style() {
         assert_eq!(app_nav_style(app), NAV_STYLE_EMACS);
         (*app).default_editor_mode = 9;
         assert_eq!(app_nav_style(app), NAV_STYLE_NOTEPAD);
-        assert_eq!(panels_explorer_default_width(null_mut()), 0);
-        assert_eq!(panels_explorer_default_width(app), 0);
-        assert!(panels_is_resizing(null_mut()) == 0);
-        assert!(panels_is_resizing(app) == 0);
+        assert_eq!(explorer_default_width(null_mut()), 0);
+        assert_eq!(explorer_default_width(app), 0);
+        assert!(!panels_resizing(std::ptr::null()));
+        assert!(!panels_resizing(app));
         panels_free(null_mut());
         panels_free(app);
         gffi::g_free(app.cast());
@@ -90,29 +90,29 @@ fn width() {
     let app = zeroed_app();
     // SAFETY (the calls of the case): the AppData and widgets of the case
     unsafe {
-        assert_eq!(get_workspace_total_width(null_mut()), 0);
-        assert_eq!(get_workspace_total_width(app), 0);
+        assert_eq!(workspace_width(null_mut()), 0);
+        assert_eq!(workspace_width(app), 0);
         // Not laid out: the main paned (0) and a help panel shown but not
         // measured yet (400)
         (*app).main_paned = gobject::g_object_ref_sink(g::gtk_paned_new(g::GTK_ORIENTATION_HORIZONTAL).cast()).cast();
         (*app).help_window = gobject::g_object_ref_sink(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0).cast()).cast();
-        assert_eq!(get_workspace_total_width(app), 400);
+        assert_eq!(workspace_width(app), 400);
         g::gtk_widget_set_visible((*app).help_window, 0);
-        assert_eq!(get_workspace_total_width(app), 0);
+        assert_eq!(workspace_width(app), 0);
         // Laid out: the workspace box first
         (*app).workspace_hbox = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
         g::gtk_widget_set_size_request((*app).workspace_hbox, 500, 100);
         let win = display::window((*app).workspace_hbox);
         render((*app).workspace_hbox);
-        assert_eq!(get_workspace_total_width(app), g::gtk_widget_get_width((*app).workspace_hbox));
-        assert!(get_workspace_total_width(app) >= 500);
+        assert_eq!(workspace_width(app), g::gtk_widget_get_width((*app).workspace_hbox));
+        assert!(workspace_width(app) >= 500);
         // Too narrow: the window
         g::gtk_widget_set_size_request((*app).workspace_hbox, 40, 100);
         g::gtk_window_set_default_size(win.cast(), 40, 100);
         render((*app).workspace_hbox);
         (*app).window = win.cast();
         if g::gtk_widget_get_width((*app).workspace_hbox) <= 60 && g::gtk_widget_get_width(win) > 60 {
-            assert_eq!(get_workspace_total_width(app), g::gtk_widget_get_width(win));
+            assert_eq!(workspace_width(app), g::gtk_widget_get_width(win));
         }
         g::gtk_window_destroy(win.cast());
         gobject::g_object_unref((*app).main_paned.cast());
@@ -290,8 +290,10 @@ fn drag() {
         let overlay = g::gtk_overlay_new();
         g::gtk_overlay_set_child(overlay.cast(), (*app).workspace_hbox);
         panels_size_popup_attach(app, overlay.cast());
-        wire_paned_controllers((*app).main_paned, app);
-        wire_paned_controllers(other, app);
+        for p in [(*app).main_paned, other] {
+            let p: gtk4::Paned = glib::translate::from_glib_none(p.cast::<g::GtkPaned>());
+            wire_paned_controllers(&p, app);
+        }
         assert!(g::gtk_paned_get_wide_handle((*app).main_paned.cast()) != 0);
         let win = display::window(overlay);
         (*app).window = win.cast();
@@ -306,7 +308,7 @@ fn drag() {
         assert!(!click.is_null());
         let x = (g::gtk_paned_get_position((*app).main_paned.cast()) + 2) as f64;
         emit_click(click, c"pressed", x, 100.0);
-        assert!(panels_is_resizing(app) != 0);
+        assert!(panels_resizing(app));
         let b = badge(overlay);
         assert!(!b.is_null());
         assert!(g::gtk_widget_get_visible(b) != 0);
@@ -315,7 +317,7 @@ fn drag() {
         assert!(text.contains("  |  "));
         // Moved: the share recorded, a layout event
         g::gtk_paned_set_position((*app).main_paned.cast(), 300);
-        let total = get_workspace_total_width(app);
+        let total = workspace_width(app);
         assert!(((*ws).main_frac - 300.0 / total as f64).abs() <= 1e-9);
         assert_eq!(emits(), 1);
         // Kept 5 % from the edges
@@ -323,7 +325,7 @@ fn drag() {
         assert_eq!((*ws).main_frac, 0.05);
         // Released: no longer dragging, the badge hidden
         emit_click(click, c"released", x, 100.0);
-        assert!(panels_is_resizing(app) == 0);
+        assert!(!panels_resizing(app));
         assert!(g::gtk_widget_get_visible(b) == 0);
         let after = emits();
         g::gtk_paned_set_position((*app).main_paned.cast(), 250);
@@ -331,14 +333,14 @@ fn drag() {
 
         // Pressed far from the separator: no drag
         emit_click(click, c"pressed", 590.0, 100.0);
-        assert!(panels_is_resizing(app) == 0);
+        assert!(!panels_resizing(app));
 
         // Another paned: its share kept on it
         render(overlay);
         let click2 = click_of(other);
         let x2 = (g::gtk_paned_get_position(other.cast()) + 2) as f64;
         emit_click(click2, c"pressed", x2, 100.0);
-        assert!(panels_is_resizing(app) != 0);
+        assert!(panels_resizing(app));
         let len = g::gtk_widget_get_width(other);
         g::gtk_paned_set_position(other.cast(), len / 4);
         let frac = gobject::g_object_get_data(other.cast(), c"term-paned-frac".as_ptr()) as *const f64;

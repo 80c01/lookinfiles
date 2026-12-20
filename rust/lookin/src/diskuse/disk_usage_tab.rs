@@ -807,8 +807,7 @@ fn small_label(css: &str) -> gtk4::Label {
 fn paned(orientation: gtk4::Orientation, start: &impl IsA<gtk4::Widget>, end: &impl IsA<gtk4::Widget>,
          resize_end: bool) -> gtk4::Paned {
     let p = gtk4::Paned::new(orientation);
-    // SAFETY: a live paned
-    unsafe { paned_use_thin_handle(p.upcast_ref::<gtk4::Widget>().as_ptr()) };
+    paned_use_thin_handle(&p);
     p.set_start_child(Some(start));
     p.set_resize_start_child(true);
     p.set_shrink_start_child(false);

@@ -741,7 +741,7 @@ pub unsafe extern "C" fn layout_build(app: *mut AppData, orientation: gtk::GtkOr
     let right_paned: *mut Widget = paned.upcast_ref::<gtk4::Widget>().as_ptr(); // held by main_paned below
     (*app).right_paned = right_paned;
 
-    wire_paned_controllers(right_paned, app);
+    wire_paned_controllers(&paned, app);
 
     gtk::gtk_paned_set_end_child((*app).main_paned.cast(), right_paned);
     gtk::gtk_paned_set_resize_end_child((*app).main_paned.cast(), TRUE);

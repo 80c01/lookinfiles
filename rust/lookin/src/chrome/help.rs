@@ -10,7 +10,7 @@ use crate::games::games::games_check_help_key;
 use crate::gettext::{ctr, nc, tr, tr_found, N_};
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::theme::icons::{icon_button, icon_label};
-use crate::widgets::panels::{get_workspace_total_width, nav_style};
+use crate::widgets::panels::{nav_style, workspace_width};
 use gtk4 as gtk;
 use gtk4::ffi::GtkWidget;
 use gtk4::gdk;
@@ -589,7 +589,7 @@ pub unsafe extern "C" fn toggle_help_panel(app: *mut AppData) {
     if let Some(paned) = widget_of(a.main_paned).and_downcast::<gtk::Paned>() {
         if a.current_ws >= 0 && a.current_ws < a.num_workspaces {
             let cur_pos = paned.position();
-            let total_w = get_workspace_total_width(app);
+            let total_w = workspace_width(app);
             if total_w > 60 && cur_pos > 0 && cur_pos < total_w {
                 let ws = &mut (&mut (*app).workspaces)[(*app).current_ws as usize];
                 ws.main_frac = (cur_pos as f64 / total_w as f64).clamp(0.05, 0.95);
