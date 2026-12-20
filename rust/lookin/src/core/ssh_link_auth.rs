@@ -133,7 +133,7 @@ fn non_empty(p: *const c_char) -> bool {
 unsafe fn prompt_target_label(l: *mut SshLink) -> CString {
     let mut cfg_user: *mut c_char = null_mut();
     let mut u: *const c_char = (*l).user.as_ref().map_or(std::ptr::null(), |s| s.as_ptr());
-    if !non_empty(u) && !(*l).session.is_null() && ssh_options_get((*l).session, SSH_OPTIONS_USER, &mut cfg_user) == SSH_OK && non_empty(cfg_user) {
+    if !non_empty(u) && (*l).session.is_some() && ssh_options_get((*l).session_ptr(), SSH_OPTIONS_USER, &mut cfg_user) == SSH_OK && non_empty(cfg_user) {
         u = cfg_user;
     }
     let host = (*l).host.as_bytes();
@@ -179,9 +179,9 @@ unsafe fn take_printf(p: *mut c_char) -> CString {
 }
 
 unsafe fn ask_kbdint_prompt(l: *mut SshLink) {
-    let instruction = ssh_userauth_kbdint_getinstruction((*l).session);
+    let instruction = ssh_userauth_kbdint_getinstruction((*l).session_ptr());
     let mut echo: c_char = 0;
-    let p = ssh_userauth_kbdint_getprompt((*l).session, (*l).kbdint_idx as c_uint, &mut echo);
+    let p = ssh_userauth_kbdint_getprompt((*l).session_ptr(), (*l).kbdint_idx as c_uint, &mut echo);
     let text = if (*l).kbdint_idx == 0 && non_empty(instruction) {
         take_printf(g_strdup_printf(c"%s\n%s".as_ptr(), instruction, if p.is_null() { c"".as_ptr() } else { p }))
     } else if p.is_null() {
@@ -197,9 +197,24 @@ unsafe fn cur_key_path(l: *mut SshLink) -> *const c_char {
     (*l).key_paths.as_ref().map_or(std::ptr::null(), |k| k[(*l).key_idx].as_ptr())
 }
 
+/// Call `f`, a libssh function giving a key through its out parameter, and
+/// keep that key in `slot` (left as it is when `f` gives none): its return code
+unsafe fn import_key(slot: &mut Option<Key>, f: impl FnOnce(&mut *mut c_void) -> c_int) -> c_int {
+    let (rc, key) = Key::from_out(f);
+    if key.is_some() {
+        *slot = key;
+    }
+    rc
+}
+
+/// The pointer of an optional key, NULL for None
+fn key_ptr(key: &Option<Key>) -> *mut c_void {
+    key.as_ref().map_or(null_mut(), Key::as_ptr)
+}
+
 unsafe fn auth_prepare_next_key(l: *mut SshLink) {
-    free_key(&mut (*l).cur_pubkey);
-    free_key(&mut (*l).cur_privkey);
+    (*l).cur_pubkey = None;
+    (*l).cur_privkey = None;
     (*l).pass_tries = 0;
     if (*l).key_paths.as_ref().is_none_or(|k| (*l).key_idx >= k.len()) {
         advance_auth_after_methods(l, AuthStep::PubkeyNext);
@@ -208,12 +223,14 @@ unsafe fn auth_prepare_next_key(l: *mut SshLink) {
     let path = cur_key_path(l);
     let mut pub_path = CStr::from_ptr(path).to_bytes().to_vec();
     pub_path.extend_from_slice(b".pub");
-    if ssh_pki_import_pubkey_file(glib::cstring(&pub_path).as_ptr(), &mut (*l).cur_pubkey) == SSH_OK {
+    let pub_path = glib::cstring(&pub_path);
+    if import_key(&mut (*l).cur_pubkey, |out| ssh_pki_import_pubkey_file(pub_path.as_ptr(), out)) == SSH_OK {
         (*l).auth_step = AuthStep::PubkeyTry;
         return;
     }
-    if ssh_pki_import_privkey_file(path, c"".as_ptr(), std::ptr::null(), null_mut(), &mut (*l).cur_privkey) == SSH_OK {
-        (*l).auth_step = if ssh_pki_export_privkey_to_pubkey((*l).cur_privkey, &mut (*l).cur_pubkey) == SSH_OK { AuthStep::PubkeyTry } else { AuthStep::PubkeySign };
+    if import_key(&mut (*l).cur_privkey, |out| ssh_pki_import_privkey_file(path, c"".as_ptr(), std::ptr::null(), null_mut(), out)) == SSH_OK {
+        let privkey = key_ptr(&(*l).cur_privkey);
+        (*l).auth_step = if import_key(&mut (*l).cur_pubkey, |out| ssh_pki_export_privkey_to_pubkey(privkey, out)) == SSH_OK { AuthStep::PubkeyTry } else { AuthStep::PubkeySign };
     } else {
         (*l).auth_step = AuthStep::PubkeyLoad;
     }
@@ -228,7 +245,7 @@ fn ascii_strip(b: &[u8]) -> &[u8] {
 }
 
 unsafe fn send_banner(l: *mut SshLink) {
-    let banner = ssh_get_issue_banner((*l).session);
+    let banner = ssh_get_issue_banner((*l).session_ptr());
     if banner.is_null() {
         return;
     }
@@ -243,7 +260,7 @@ unsafe fn send_banner(l: *mut SshLink) {
 /// prompt) or ends (ready, failed)
 pub(crate) unsafe fn drive_auth(l: *mut SshLink) {
     while (*l).state == LinkState::Auth {
-        let s = (*l).session;
+        let s = (*l).session_ptr();
         match (*l).auth_step {
             AuthStep::None => {
                 let rc = ssh_userauth_none(s, std::ptr::null());
@@ -287,13 +304,13 @@ pub(crate) unsafe fn drive_auth(l: *mut SshLink) {
             AuthStep::PubkeyNext => auth_prepare_next_key(l),
 
             AuthStep::PubkeyTry => {
-                let rc = ssh_userauth_try_publickey(s, std::ptr::null(), (*l).cur_pubkey);
+                let rc = ssh_userauth_try_publickey(s, std::ptr::null(), key_ptr(&(*l).cur_pubkey));
                 if rc == SSH_AUTH_AGAIN {
                     update_socket_watch(l);
                     return;
                 }
                 if rc == SSH_AUTH_SUCCESS {
-                    (*l).auth_step = if (*l).cur_privkey.is_null() { AuthStep::PubkeyLoad } else { AuthStep::PubkeySign };
+                    (*l).auth_step = if (*l).cur_privkey.is_none() { AuthStep::PubkeyLoad } else { AuthStep::PubkeySign };
                 } else if rc == SSH_AUTH_ERROR {
                     link_fail_session(l, &tr("SSH public-key authentication failed"));
                     return;
@@ -305,7 +322,7 @@ pub(crate) unsafe fn drive_auth(l: *mut SshLink) {
 
             AuthStep::PubkeyLoad => {
                 let path = cur_key_path(l);
-                if (*l).pass_tries == 0 && ssh_pki_import_privkey_file(path, c"".as_ptr(), std::ptr::null(), null_mut(), &mut (*l).cur_privkey) == SSH_OK {
+                if (*l).pass_tries == 0 && import_key(&mut (*l).cur_privkey, |out| ssh_pki_import_privkey_file(path, c"".as_ptr(), std::ptr::null(), null_mut(), out)) == SSH_OK {
                     (*l).auth_step = AuthStep::PubkeySign;
                     continue;
                 }
@@ -320,12 +337,12 @@ pub(crate) unsafe fn drive_auth(l: *mut SshLink) {
             }
 
             AuthStep::PubkeySign => {
-                let rc = ssh_userauth_publickey(s, std::ptr::null(), (*l).cur_privkey);
+                let rc = ssh_userauth_publickey(s, std::ptr::null(), key_ptr(&(*l).cur_privkey));
                 if rc == SSH_AUTH_AGAIN {
                     update_socket_watch(l);
                     return;
                 }
-                free_key(&mut (*l).cur_privkey);
+                (*l).cur_privkey = None;
                 if rc == SSH_AUTH_SUCCESS {
                     enter_ready(l);
                     return;
@@ -456,23 +473,23 @@ unsafe fn start_auth(l: *mut SshLink) {
 
 unsafe fn check_host_key(l: *mut SshLink) {
     (*l).state = LinkState::Hostkey;
-    let known = ssh_session_is_known_server((*l).session);
+    let known = ssh_session_is_known_server((*l).session_ptr());
     trace(&format!("connected; known host check={known}"));
     match known {
         SSH_KNOWN_HOSTS_OK => start_auth(l),
         SSH_KNOWN_HOSTS_UNKNOWN | SSH_KNOWN_HOSTS_NOT_FOUND => {
-            let mut srv_key: *mut c_void = null_mut();
+            let (rc, srv_key) = Key::from_out(|out| ssh_get_server_publickey((*l).session_ptr(), out));
             let mut hash: *mut u8 = null_mut();
             let mut hlen: usize = 0;
-            if ssh_get_server_publickey((*l).session, &mut srv_key) != SSH_OK || ssh_get_publickey_hash(srv_key, SSH_PUBLICKEY_HASH_SHA256, &mut hash, &mut hlen) != 0 {
-                free_key(&mut srv_key);
+            if rc != SSH_OK || ssh_get_publickey_hash(key_ptr(&srv_key), SSH_PUBLICKEY_HASH_SHA256, &mut hash, &mut hlen) != 0 {
+                drop(srv_key);
                 link_fail(l, tr("Could not read the server's host key.").as_ptr());
                 return;
             }
             let fp = ssh_get_fingerprint_hash(SSH_PUBLICKEY_HASH_SHA256, hash, hlen);
-            let ktype = ssh_key_type_to_char(ssh_key_type(srv_key));
+            let ktype = ssh_key_type_to_char(ssh_key_type(key_ptr(&srv_key)));
             ssh_clean_pubkey_hash(&mut hash);
-            ssh_key_free(srv_key);
+            drop(srv_key);
 
             if (*l).ask_func.is_none() {
                 if !fp.is_null() {
@@ -518,7 +535,7 @@ pub(crate) unsafe extern "C" fn on_ask_replied_on_link(data: *mut c_void) -> Gbo
             }
             drop(answer);
             ensure_known_hosts_dir(l);
-            if ssh_session_update_known_hosts((*l).session) != SSH_OK {
+            if ssh_session_update_known_hosts((*l).session_ptr()) != SSH_OK {
                 link_fail_session(l, &tr("Could not save the host key to known_hosts."));
                 return 0;
             }
@@ -531,7 +548,7 @@ pub(crate) unsafe extern "C" fn on_ask_replied_on_link(data: *mut c_void) -> Gbo
                     (*l).auth_step = AuthStep::PubkeyNext;
                 }
                 Some(a) => {
-                    let rc = ssh_pki_import_privkey_file(cur_key_path(l), a.as_ptr(), std::ptr::null(), null_mut(), &mut (*l).cur_privkey);
+                    let rc = import_key(&mut (*l).cur_privkey, |out| ssh_pki_import_privkey_file(cur_key_path(l), a.as_ptr(), std::ptr::null(), null_mut(), out));
                     drop(a);
                     (*l).pass_tries += 1;
                     (*l).auth_step = if rc == SSH_OK { AuthStep::PubkeySign } else { AuthStep::PubkeyLoad };
@@ -545,7 +562,7 @@ pub(crate) unsafe extern "C" fn on_ask_replied_on_link(data: *mut c_void) -> Gbo
                 link_fail(l, tr("Authentication cancelled.").as_ptr());
                 return 0;
             };
-            ssh_userauth_kbdint_setanswer((*l).session, (*l).kbdint_idx as c_uint, a.as_ptr());
+            ssh_userauth_kbdint_setanswer((*l).session_ptr(), (*l).kbdint_idx as c_uint, a.as_ptr());
             drop(a);
             (*l).kbdint_idx += 1;
             if (*l).kbdint_idx < (*l).kbdint_n {
@@ -578,10 +595,10 @@ pub(crate) unsafe extern "C" fn on_ask_replied_on_link(data: *mut c_void) -> Gbo
 static CONNECT_CALLS: AtomicU32 = AtomicU32::new(0);
 
 pub(crate) unsafe fn drive_connect(l: *mut SshLink) {
-    if (*l).state != LinkState::Connecting || (*l).session.is_null() {
+    if (*l).state != LinkState::Connecting || (*l).session.is_none() {
         return;
     }
-    let rc = ssh_connect((*l).session);
+    let rc = ssh_connect((*l).session_ptr());
     if rc != SSH_AGAIN || ssh_trace_sample(&CONNECT_CALLS) {
         trace(&format!("ssh_connect rc={rc}"));
     }
@@ -589,8 +606,8 @@ pub(crate) unsafe fn drive_connect(l: *mut SshLink) {
         update_socket_watch(l);
         return;
     }
-    clear_source(&mut (*l).connect_timer);
-    clear_source(&mut (*l).retry_timer);
+    (*l).connect_timer = None;
+    (*l).retry_timer = None;
     if rc != SSH_OK {
         link_fail_session(l, &tr("Could not connect to the remote machine."));
         return;
@@ -609,7 +626,7 @@ unsafe extern "C" fn on_connect_timeout(data: *mut c_void) -> Gboolean {
 
 pub(crate) unsafe extern "C" fn on_retry_timer(data: *mut c_void) -> Gboolean {
     let l = data.cast::<SshLink>();
-    clear_source(&mut (*l).retry_timer);
+    (*l).retry_timer = None;
     if (*l).state == LinkState::Connecting {
         drive_connect(l);
     }
@@ -627,12 +644,12 @@ pub(crate) unsafe extern "C" fn on_start_on_link(data: *mut c_void) -> Gboolean 
         stop_before_start(l);
         return 0;
     }
-    let s = ssh_new();
-    if s.is_null() {
+    let Some(session) = Session::from_raw(ssh_new()) else {
         link_fail(l, tr("Could not initialise libssh session.").as_ptr());
         return 0;
-    }
-    (*l).session = s;
+    };
+    let s = session.as_ptr();
+    (*l).session = Some(session);
 
     let no: c_int = 0;
     let yes: c_int = 1;

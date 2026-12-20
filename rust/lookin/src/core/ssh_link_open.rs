@@ -45,11 +45,11 @@ unsafe extern "C" fn on_attach_channel(data: *mut c_void) -> Gboolean {
     let ac = data.cast::<AttachCall>();
     let l = (*ac).link;
     let core = std::mem::replace(&mut (*ac).core, null_mut());
-    if (*l).state != LinkState::Ready || (*l).session.is_null() || ssh_is_connected((*l).session) == 0 {
+    if (*l).state != LinkState::Ready || (*l).session.is_none() || ssh_is_connected((*l).session_ptr()) == 0 {
         link_fail_open_channel(core, IO_ERROR_NOT_CONNECTED, &tr("the SSH connection to the machine is not open"));
         return 0;
     }
-    let raw = ssh_channel_new((*l).session);
+    let raw = ssh_channel_new((*l).session_ptr());
     if raw.is_null() {
         link_fail_open_channel(core, IO_ERROR_FAILED, &tr("could not allocate an SSH channel"));
         return 0;
@@ -76,11 +76,11 @@ unsafe fn open_channel_common(l: *mut SshLink, kind: c_int, arg: *const c_char, 
         }
         return null_mut();
     }
-    let driver = Driver { link: l.cast(), context: (*l).ctx, link_ref: Some(driver_link_ref), link_unref: Some(driver_link_unref), poke: Some(driver_poke) };
+    let driver = Driver { link: l.cast(), context: (*l).ctx.as_ptr().cast(), link_ref: Some(driver_link_ref), link_unref: Some(driver_link_unref), poke: Some(driver_poke) };
     let mut core: *mut Core = null_mut();
     let ch = ssh_channel_create(&driver, kind, arg, cols, rows, open_task, &mut core);
     let ac = Box::new(AttachCall { link: ssh_link_ref(l), core });
-    g_main_context_invoke_full((*l).ctx, PRIORITY_DEFAULT, on_attach_channel, Box::into_raw(ac).cast(), Some(attach_call_free));
+    g_main_context_invoke_full((*l).ctx.as_ptr().cast(), PRIORITY_DEFAULT, on_attach_channel, Box::into_raw(ac).cast(), Some(attach_call_free));
     ch
 }
 
@@ -130,7 +130,7 @@ pub unsafe extern "C" fn ssh_link_open_channel_sync(link: *mut SshLink, kind: c_
     if !check(g_main_context_is_owner(g_main_context_default()) == 0, c"ssh_link_open_channel_sync", c"!g_main_context_is_owner(g_main_context_default())") {
         return null_mut();
     }
-    if !link.is_null() && !check(g_main_context_is_owner((*link).ctx) == 0, c"ssh_link_open_channel_sync", c"!g_main_context_is_owner(link->ctx)") {
+    if !link.is_null() && !check(g_main_context_is_owner((*link).ctx.as_ptr().cast()) == 0, c"ssh_link_open_channel_sync", c"!g_main_context_is_owner(link->ctx)") {
         return null_mut();
     }
     if g_cancellable_set_error_if_cancelled(cancel, error) != 0 {
@@ -140,7 +140,8 @@ pub unsafe extern "C" fn ssh_link_open_channel_sync(link: *mut SshLink, kind: c_
         g_propagate_error(error, not_open_error());
         return null_mut();
     }
-    let tmp = g_main_context_new();
+    let tmp_ctx = gtk4::glib::MainContext::new();
+    let tmp = tmp_ctx.as_ptr().cast::<c_void>();
     g_main_context_push_thread_default(tmp);
     let mut so = SyncOpen { done: false, ch: null_mut(), err: null_mut() };
     ssh_link_open_channel_async(link, kind, arg, cols, rows, cancel, Some(on_sync_open_done), (&mut so as *mut SyncOpen).cast());
@@ -148,7 +149,7 @@ pub unsafe extern "C" fn ssh_link_open_channel_sync(link: *mut SshLink, kind: c_
         g_main_context_iteration(tmp, 1);
     }
     g_main_context_pop_thread_default(tmp);
-    g_main_context_unref(tmp);
+    drop(tmp_ctx);
     if !so.err.is_null() {
         g_propagate_error(error, so.err);
         return null_mut();

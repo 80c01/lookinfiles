@@ -14,7 +14,7 @@ use crate::gettext::tr;
 use crate::glib::{self, Gboolean};
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
-use std::ptr::null_mut;
+use std::ptr::{null_mut, NonNull};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 use std::sync::Mutex;
 
@@ -72,19 +72,13 @@ extern "C" {
     fn g_error_copy(error: *const GError) -> *mut GError;
     fn g_propagate_error(dest: *mut *mut GError, src: *mut GError);
     fn g_cancellable_set_error_if_cancelled(cancellable: *mut c_void, error: *mut *mut GError) -> Gboolean;
-    fn g_main_context_new() -> *mut c_void;
     fn g_main_context_default() -> *mut c_void;
-    fn g_main_context_unref(context: *mut c_void);
     fn g_main_context_is_owner(context: *mut c_void) -> Gboolean;
     fn g_main_context_iteration(context: *mut c_void, may_block: Gboolean) -> Gboolean;
     fn g_main_context_push_thread_default(context: *mut c_void);
     fn g_main_context_pop_thread_default(context: *mut c_void);
     fn g_main_context_invoke(context: *mut c_void, function: SourceFunc, data: *mut c_void);
     fn g_main_context_invoke_full(context: *mut c_void, priority: c_int, function: SourceFunc, data: *mut c_void, notify: Notify);
-    fn g_main_loop_new(context: *mut c_void, is_running: Gboolean) -> *mut c_void;
-    fn g_main_loop_run(main_loop: *mut c_void);
-    fn g_main_loop_quit(main_loop: *mut c_void);
-    fn g_main_loop_unref(main_loop: *mut c_void);
     fn g_timeout_source_new(interval: c_uint) -> *mut c_void;
     fn g_source_set_callback(source: *mut c_void, func: SourceFunc, data: *mut c_void, notify: Notify);
     fn g_source_attach(source: *mut c_void, context: *mut c_void) -> c_uint;
@@ -114,7 +108,7 @@ extern "C" {
     fn ssh_event_dopoll(event: *mut c_void, timeout: c_int) -> c_int;
     fn ssh_send_keepalive(session: *mut c_void) -> c_int;
     fn ssh_channel_new(session: *mut c_void) -> *mut c_void;
-    pub(crate) fn ssh_key_free(key: *mut c_void);
+    fn ssh_key_free(key: *mut c_void);
 }
 
 /// Write a trace line (ssh_trace.rs) when tracing is on
@@ -191,6 +185,81 @@ impl Drop for Secret {
     }
 }
 
+/// An owned handle: `$free` runs on it once, when the value is dropped
+macro_rules! owned_handle {
+    ($(#[$m:meta])* $vis:vis struct $name:ident, |$p:ident| $free:expr) => {
+        $(#[$m])*
+        $vis struct $name(NonNull<c_void>);
+
+        impl $name {
+            /// Own `raw` (NULL: None)
+            ///
+            /// # Safety
+            /// `raw` NULL or a handle of this kind that nothing else frees.
+            $vis unsafe fn from_raw(raw: *mut c_void) -> Option<$name> {
+                NonNull::new(raw).map($name)
+            }
+
+            $vis fn as_ptr(&self) -> *mut c_void {
+                self.0.as_ptr()
+            }
+        }
+
+        impl Drop for $name {
+            fn drop(&mut self) {
+                let $p = self.0.as_ptr();
+                // SAFETY: the handle this value owns, freed once
+                unsafe { $free }
+            }
+        }
+    };
+}
+
+owned_handle!(
+    /// The libssh session of a link: ssh_free() when dropped, which the link
+    /// thread does in link_cleanup_on_thread()
+    pub(crate) struct Session, |s| ssh_free(s)
+);
+
+owned_handle!(
+    /// The libssh event polling a ready link's session: ssh_event_free()
+    /// when dropped (link thread, link_cleanup_on_thread())
+    struct Event, |e| ssh_event_free(e)
+);
+
+owned_handle!(
+    /// A libssh key (the server's host key, a key being tried):
+    /// ssh_key_free() when dropped
+    pub(crate) struct Key, |k| ssh_key_free(k)
+);
+
+owned_handle!(
+    /// An attached GSource the link or the relay keeps: destroyed and
+    /// unreferenced when dropped (the C's clear_source())
+    pub(crate) struct OwnedSource, |src| {
+        g_source_destroy(src);
+        g_source_unref(src);
+    }
+);
+
+impl Key {
+    /// Call `f`, a libssh function giving a new key through its out
+    /// parameter: its return code and that key, now owned
+    ///
+    /// # Safety
+    /// `f` leaves NULL or a new key that nothing else frees.
+    pub(crate) unsafe fn from_out(f: impl FnOnce(&mut *mut c_void) -> c_int) -> (c_int, Option<Key>) {
+        let mut raw = null_mut();
+        let rc = f(&mut raw);
+        (rc, Key::from_raw(raw))
+    }
+}
+
+/// The pointer of an optional source, NULL for None
+fn source_ptr(src: &Option<OwnedSource>) -> *mut c_void {
+    src.as_ref().map_or(null_mut(), OwnedSource::as_ptr)
+}
+
 pub struct SshLinkAsk {
     link: *mut SshLink,
     seq: u64,
@@ -218,8 +287,9 @@ pub struct SshLink {
     keepalive_ms: u32,
 
     thread: Mutex<Option<std::thread::JoinHandle<()>>>,
-    pub(crate) ctx: *mut c_void,
-    pub(crate) main_loop: *mut c_void,
+    // the loop first: dropped (unreferenced) before the context, as the C did
+    pub(crate) main_loop: gtk4::glib::MainLoop,
+    pub(crate) ctx: gtk4::glib::MainContext,
     up: AtomicBool,
     closing: AtomicBool,
     ready_reported: AtomicBool,
@@ -228,16 +298,16 @@ pub struct SshLink {
     pub(crate) state: LinkState,
     pub(crate) auth_step: AuthStep,
     pub(crate) auth_methods: c_int,
-    pub(crate) session: *mut c_void,
-    event: *mut c_void,
+    pub(crate) session: Option<Session>,
+    event: Option<Event>,
     pub(crate) sc: Counter,
     pub(crate) rc: Counter,
 
     watched_fd: Socket,
-    sock_src: *mut c_void,
-    pub(crate) connect_timer: *mut c_void,
-    pub(crate) retry_timer: *mut c_void,
-    keepalive_timer: *mut c_void,
+    sock_src: Option<OwnedSource>,
+    pub(crate) connect_timer: Option<OwnedSource>,
+    pub(crate) retry_timer: Option<OwnedSource>,
+    keepalive_timer: Option<OwnedSource>,
     sock_cond: c_uint,
 
     keepalive_sent: bool,
@@ -249,8 +319,8 @@ pub struct SshLink {
 
     pub(crate) key_paths: Option<Vec<CString>>,
     pub(crate) key_idx: usize,
-    pub(crate) cur_pubkey: *mut c_void,
-    pub(crate) cur_privkey: *mut c_void,
+    pub(crate) cur_pubkey: Option<Key>,
+    pub(crate) cur_privkey: Option<Key>,
     pub(crate) pass_tries: c_int,
     pub(crate) kbdint_idx: c_int,
     pub(crate) kbdint_n: c_int,
@@ -289,16 +359,12 @@ fn ensure_libssh_init() {
     });
 }
 
-unsafe fn opt_bytes<'a>(p: *const c_char) -> Option<&'a [u8]> {
-    glib::cstr(p)
-}
-
 /// "user@host:port" of a target
 unsafe fn target_key(t: *const SshTarget) -> Vec<u8> {
     let (user, host, port) = if t.is_null() {
         (&b""[..], &b""[..], 22)
     } else {
-        (opt_bytes((*t).user).unwrap_or(b""), opt_bytes((*t).host).unwrap_or(b""), if (*t).port > 0 { (*t).port } else { 22 })
+        (glib::cstr((*t).user).unwrap_or(b""), glib::cstr((*t).host).unwrap_or(b""), if (*t).port > 0 { (*t).port } else { 22 })
     };
     let mut k = user.to_vec();
     k.push(b'@');
@@ -340,7 +406,7 @@ pub struct SshTarget {
 /// `target` NULL or an SshTarget.
 #[no_mangle]
 pub unsafe extern "C" fn ssh_link_lookup(target: *const SshTarget) -> *mut SshLink {
-    if target.is_null() || none_or_empty(opt_bytes((*target).host)) {
+    if target.is_null() || none_or_empty(glib::cstr((*target).host)) {
         return null_mut();
     }
     let key = target_key(target);
@@ -409,50 +475,49 @@ pub extern "C" fn ssh_link_set_keepalive_ms(interval_ms: c_uint) {
 // Socket polling (non-blocking, level-triggered: ssh_watch.rs)
 // ---------------------------------------------------------------------------
 
-pub(crate) unsafe fn clear_source(src: *mut *mut c_void) {
-    if !(*src).is_null() {
-        g_source_destroy(*src);
-        g_source_unref(*src);
-        *src = null_mut();
+impl SshLink {
+    /// The session pointer, NULL when the link has none
+    pub(crate) fn session_ptr(&self) -> *mut c_void {
+        self.session.as_ref().map_or(null_mut(), Session::as_ptr)
     }
 }
 
 unsafe fn drop_socket_watch(l: *mut SshLink) {
-    clear_source(&mut (*l).sock_src);
+    (*l).sock_src = None;
     (*l).watched_fd = INVALID_SOCKET;
     (*l).sock_cond = 0;
 }
 
 /// A timeout source on the link's context calling `f` with the link
-pub(crate) unsafe fn add_timer(l: *mut SshLink, ms: u32, f: SourceFunc) -> *mut c_void {
+pub(crate) unsafe fn add_timer(l: *mut SshLink, ms: u32, f: SourceFunc) -> Option<OwnedSource> {
     let src = g_timeout_source_new(ms);
     g_source_set_callback(src, f, l.cast(), None);
-    g_source_attach(src, (*l).ctx);
-    src
+    g_source_attach(src, (*l).ctx.as_ptr().cast());
+    OwnedSource::from_raw(src)
 }
 
 pub(crate) unsafe fn update_socket_watch(l: *mut SshLink) {
-    if (*l).state == LinkState::Closed || (*l).session.is_null() {
+    if (*l).state == LinkState::Closed || (*l).session.is_none() {
         drop_socket_watch(l);
-        clear_source(&mut (*l).retry_timer);
+        (*l).retry_timer = None;
         return;
     }
-    let fd = ssh_get_fd((*l).session);
+    let fd = ssh_get_fd((*l).session_ptr());
     if fd == INVALID_SOCKET {
         drop_socket_watch(l);
-        if (*l).state == LinkState::Connecting && (*l).retry_timer.is_null() {
+        if (*l).state == LinkState::Connecting && (*l).retry_timer.is_none() {
             (*l).retry_timer = add_timer(l, 10, auth::on_retry_timer);
         }
         return;
     }
-    clear_source(&mut (*l).retry_timer);
+    (*l).retry_timer = None;
     if fd != (*l).watched_fd {
         drop_socket_watch(l);
         (*l).watched_fd = fd;
     }
 
     let mut cond = IO_IN | IO_HUP | IO_ERR;
-    let flags = ssh_get_poll_flags((*l).session);
+    let flags = ssh_get_poll_flags((*l).session_ptr());
     // Writable is asked for only when libssh has bytes to send, or while the
     // TCP connection is still being made (nothing received yet): a connected
     // socket is always writable, so asking more would spin
@@ -460,7 +525,7 @@ pub(crate) unsafe fn update_socket_watch(l: *mut SshLink) {
     if (flags & SSH_WRITE_PENDING) != 0 || tcp_pending {
         cond |= IO_OUT;
     }
-    if !(*l).sock_src.is_null() && (*l).sock_cond == cond {
+    if (*l).sock_src.is_some() && (*l).sock_cond == cond {
         return;
     }
     trace(&format!(
@@ -472,20 +537,20 @@ pub(crate) unsafe fn update_socket_watch(l: *mut SshLink) {
         (*l).state as i32,
         (*l).sc.in_bytes
     ));
-    if !(*l).sock_src.is_null() {
+    if let Some(src) = (*l).sock_src.as_ref() {
         // same socket, other condition
-        ssh_watch_set_condition((*l).sock_src.cast(), cond);
+        ssh_watch_set_condition(src.as_ptr().cast(), cond);
         (*l).sock_cond = cond;
         return;
     }
-    (*l).sock_src = ssh_watch_new(fd as i64, cond).cast();
-    if (*l).sock_src.is_null() {
+    let Some(src) = OwnedSource::from_raw(ssh_watch_new(fd as i64, cond).cast()) else {
         trace(&format!("watch failed on fd={}", fd as i64));
         (*l).sock_cond = 0;
         return;
-    }
-    g_source_set_callback((*l).sock_src, on_socket_ready, l.cast(), None);
-    g_source_attach((*l).sock_src, (*l).ctx);
+    };
+    g_source_set_callback(src.as_ptr(), on_socket_ready, l.cast(), None);
+    g_source_attach(src.as_ptr(), (*l).ctx.as_ptr().cast());
+    (*l).sock_src = Some(src);
     (*l).sock_cond = cond;
 }
 
@@ -498,8 +563,8 @@ unsafe extern "C" fn on_socket_ready(data: *mut c_void) -> Gboolean {
             "socket ready #{} state={} ready=0x{:x} poll_flags=0x{:x} sock_in={}",
             SOCKET_READY_CALLS.load(Ordering::Relaxed),
             (*l).state as i32,
-            ssh_watch_state((*l).sock_src.cast()),
-            ssh_get_poll_flags((*l).session) as u32,
+            ssh_watch_state(source_ptr(&(*l).sock_src).cast()),
+            ssh_get_poll_flags((*l).session_ptr()) as u32,
             (*l).sc.in_bytes
         ));
     }
@@ -593,7 +658,7 @@ pub(crate) unsafe fn send_notice(l: *mut SshLink, text: *const c_char) {
 pub(crate) unsafe fn send_ask(l: *mut SshLink, kind: c_int, stage: AskStage, prompt: *const c_char) {
     // Pause socket polling while waiting for user input so a remote HUP
     // cannot busy-spin the link loop
-    clear_source(&mut (*l).sock_src);
+    (*l).sock_src = None;
     (*l).sock_cond = 0;
     (*l).state = LinkState::WaitAsk;
     (*l).ask_stage = stage;
@@ -622,7 +687,7 @@ pub unsafe extern "C" fn ssh_link_reply(ask: *mut SshLinkAsk, answer: *const c_c
         ask_free(ask.cast());
         return;
     }
-    g_main_context_invoke_full((*l).ctx, PRIORITY_DEFAULT, auth::on_ask_replied_on_link, ask.cast(), Some(ask_free));
+    g_main_context_invoke_full((*l).ctx.as_ptr().cast(), PRIORITY_DEFAULT, auth::on_ask_replied_on_link, ask.cast(), Some(ask_free));
 }
 
 /// The ask's link and sequence number (ssh_link_auth.rs)
@@ -634,17 +699,10 @@ pub(crate) unsafe fn ask_parts(ask: *mut SshLinkAsk) -> (*mut SshLink, u64) {
 // Teardown & failure (link thread)
 // ---------------------------------------------------------------------------
 
-pub(crate) unsafe fn free_key(key: *mut *mut c_void) {
-    if !(*key).is_null() {
-        ssh_key_free(*key);
-        *key = null_mut();
-    }
-}
-
 pub(crate) unsafe fn clear_auth_scratch(l: *mut SshLink) {
     (*l).key_paths = None;
-    free_key(&mut (*l).cur_pubkey);
-    free_key(&mut (*l).cur_privkey);
+    (*l).cur_pubkey = None;
+    (*l).cur_privkey = None;
     (*l).pending_secret = None;
 }
 
@@ -652,9 +710,9 @@ unsafe fn link_cleanup_on_thread(l: *mut SshLink, channel_err: *const GError) {
     (*l).up.store(false, Ordering::SeqCst);
     registry_remove(l);
     (*l).state = LinkState::Closed;
-    clear_source(&mut (*l).connect_timer);
-    clear_source(&mut (*l).retry_timer);
-    clear_source(&mut (*l).keepalive_timer);
+    (*l).connect_timer = None;
+    (*l).retry_timer = None;
+    (*l).keepalive_timer = None;
     clear_auth_scratch(l);
 
     if let Some(channels) = (*l).channels.as_mut() {
@@ -673,19 +731,17 @@ unsafe fn link_cleanup_on_thread(l: *mut SshLink, channel_err: *const GError) {
     }
 
     drop_socket_watch(l);
-    if !(*l).event.is_null() {
-        if !(*l).session.is_null() {
-            ssh_event_remove_session((*l).event, (*l).session);
+    if let Some(event) = (*l).event.take() {
+        if let Some(s) = (*l).session.as_ref() {
+            ssh_event_remove_session(event.as_ptr(), s.as_ptr());
         }
-        ssh_event_free((*l).event);
-        (*l).event = null_mut();
+        drop(event); // freed before the session
     }
-    if !(*l).session.is_null() {
-        if ssh_is_connected((*l).session) != 0 {
-            ssh_disconnect((*l).session);
+    if let Some(s) = (*l).session.take() {
+        if ssh_is_connected(s.as_ptr()) != 0 {
+            ssh_disconnect(s.as_ptr());
         }
-        ssh_free((*l).session);
-        (*l).session = null_mut();
+        drop(s);
     }
 }
 
@@ -700,14 +756,15 @@ pub(crate) unsafe fn link_fail(l: *mut SshLink, message: *const c_char) {
     link_cleanup_on_thread(l, err);
     glib::g_error_free(err);
     report_ready(l, false, Some(&msg));
-    if !(*l).main_loop.is_null() {
-        g_main_loop_quit((*l).main_loop);
-    }
+    (*l).main_loop.quit();
 }
 
 /// Fail with libssh's error, else `fallback`
 pub(crate) unsafe fn link_fail_session(l: *mut SshLink, fallback: &CStr) {
-    let msg = if (*l).session.is_null() { std::ptr::null() } else { ssh_get_error((*l).session) };
+    let msg = match (*l).session.as_ref() {
+        None => std::ptr::null(),
+        Some(s) => ssh_get_error(s.as_ptr()),
+    };
     if none_or_empty(glib::cstr(msg)) {
         link_fail(l, fallback.as_ptr());
     } else {
@@ -748,16 +805,19 @@ unsafe fn session_is_lost(s: *mut c_void, poll_rc: c_int) -> bool {
 }
 
 pub(crate) unsafe fn link_pump_ready(l: *mut SshLink) {
-    if (*l).state != LinkState::Ready || (*l).session.is_null() {
+    if (*l).state != LinkState::Ready || (*l).session.is_none() {
         return;
     }
     let pkts_before = (*l).rc.in_packets;
-    let poll_rc = if (*l).event.is_null() { SSH_OK } else { ssh_event_dopoll((*l).event, 0) };
+    let poll_rc = match (*l).event.as_ref() {
+        None => SSH_OK,
+        Some(e) => ssh_event_dopoll(e.as_ptr(), 0),
+    };
     if (*l).rc.in_packets != pkts_before {
         (*l).keepalive_misses = 0;
     }
 
-    let lost = session_is_lost((*l).session, poll_rc);
+    let lost = session_is_lost((*l).session_ptr(), poll_rc);
     if lost {
         // down before the channels hear of it: none may find the link up
         (*l).up.store(false, Ordering::SeqCst);
@@ -770,10 +830,11 @@ pub(crate) unsafe fn link_pump_ready(l: *mut SshLink) {
     }
 
     // Flush any outgoing bytes channels just queued without blocking
-    if (ssh_get_poll_flags((*l).session) & SSH_WRITE_PENDING) != 0 && !(*l).event.is_null() {
+    let event = (*l).event.as_ref().map_or(null_mut(), Event::as_ptr);
+    if (ssh_get_poll_flags((*l).session_ptr()) & SSH_WRITE_PENDING) != 0 && !event.is_null() {
         let pkts2 = (*l).rc.in_packets;
-        let rc2 = ssh_event_dopoll((*l).event, 0);
-        let lost2 = session_is_lost((*l).session, rc2);
+        let rc2 = ssh_event_dopoll(event, 0);
+        let lost2 = session_is_lost((*l).session_ptr(), rc2);
         if lost2 {
             (*l).up.store(false, Ordering::SeqCst);
             registry_remove(l);
@@ -792,7 +853,7 @@ pub(crate) unsafe fn link_pump_ready(l: *mut SshLink) {
 
 unsafe extern "C" fn on_keepalive_tick(data: *mut c_void) -> Gboolean {
     let l = data.cast::<SshLink>();
-    if (*l).state != LinkState::Ready || (*l).session.is_null() {
+    if (*l).state != LinkState::Ready || (*l).session.is_none() {
         return 0;
     }
     if (*l).keepalive_sent {
@@ -813,9 +874,9 @@ unsafe extern "C" fn on_keepalive_tick(data: *mut c_void) -> Gboolean {
     // after the previous keepalive reply arrives; the first ssh_send_keepalive()
     // clears it without sending (out_packets unchanged), so a second call sends
     let out_before = (*l).sc.out_packets;
-    ssh_send_keepalive((*l).session);
-    if (*l).sc.out_packets == out_before && ssh_is_connected((*l).session) != 0 {
-        ssh_send_keepalive((*l).session);
+    ssh_send_keepalive((*l).session_ptr());
+    if (*l).sc.out_packets == out_before && ssh_is_connected((*l).session_ptr()) != 0 {
+        ssh_send_keepalive((*l).session_ptr());
     }
 
     link_pump_ready(l);
@@ -826,8 +887,11 @@ pub(crate) unsafe fn enter_ready(l: *mut SshLink) {
     trace("authenticated");
     clear_auth_scratch(l);
     (*l).state = LinkState::Ready;
-    (*l).event = ssh_event_new();
-    ssh_event_add_session((*l).event, (*l).session);
+    (*l).event = Event::from_raw(ssh_event_new());
+    // (libssh refuses a NULL event, as the C passed it)
+    if let Some(e) = (*l).event.as_ref() {
+        ssh_event_add_session(e.as_ptr(), (*l).session_ptr());
+    }
 
     (*l).keepalive_sent = false;
     (*l).keepalive_misses = 0;
@@ -851,9 +915,7 @@ pub(crate) unsafe fn is_closing(l: *mut SshLink) -> bool {
 unsafe extern "C" fn on_close_on_link(data: *mut c_void) -> Gboolean {
     let l = data.cast::<SshLink>();
     link_cleanup_on_thread(l, std::ptr::null());
-    if !(*l).main_loop.is_null() {
-        g_main_loop_quit((*l).main_loop);
-    }
+    (*l).main_loop.quit();
     ssh_link_unref(l);
     0
 }
@@ -861,7 +923,7 @@ unsafe extern "C" fn on_close_on_link(data: *mut c_void) -> Gboolean {
 /// The start on the link thread when the link was closed meanwhile
 pub(crate) unsafe fn stop_before_start(l: *mut SshLink) {
     link_cleanup_on_thread(l, std::ptr::null());
-    g_main_loop_quit((*l).main_loop);
+    (*l).main_loop.quit();
 }
 
 struct SendPtr(*mut SshLink);
@@ -871,13 +933,14 @@ struct SendPtr(*mut SshLink);
 unsafe impl Send for SendPtr {}
 
 unsafe fn link_thread_main(l: *mut SshLink) {
-    g_main_context_push_thread_default((*l).ctx);
+    let ctx = (*l).ctx.as_ptr().cast::<c_void>();
+    g_main_context_push_thread_default(ctx);
     ssh_trace_thread();
-    g_main_context_invoke((*l).ctx, auth::on_start_on_link, l.cast());
-    g_main_loop_run((*l).main_loop);
-    while g_main_context_iteration((*l).ctx, 0) != 0 {}
+    g_main_context_invoke(ctx, auth::on_start_on_link, l.cast());
+    (*l).main_loop.run();
+    while g_main_context_iteration(ctx, 0) != 0 {}
     link_cleanup_on_thread(l, std::ptr::null());
-    g_main_context_pop_thread_default((*l).ctx);
+    g_main_context_pop_thread_default(ctx);
     ssh_link_unref(l);
 }
 
@@ -885,7 +948,7 @@ unsafe fn link_thread_main(l: *mut SshLink) {
 /// `target` an SshTarget; `ask`, `ready` NULL or functions taking their data.
 #[no_mangle]
 pub unsafe extern "C" fn ssh_link_connect(target: *const SshTarget, ask: AskFunc, ask_data: *mut c_void, ready: ReadyFunc, ready_data: *mut c_void) -> *mut SshLink {
-    if !check(!target.is_null() && !none_or_empty(opt_bytes((*target).host)), c"ssh_link_connect", c"target != NULL && target->host != NULL && target->host[0] != '\\0'") {
+    if !check(!target.is_null() && !none_or_empty(glib::cstr((*target).host)), c"ssh_link_connect", c"target != NULL && target->host != NULL && target->host[0] != '\\0'") {
         return null_mut();
     }
     ensure_libssh_init();
@@ -893,10 +956,10 @@ pub unsafe extern "C" fn ssh_link_connect(target: *const SshTarget, ask: AskFunc
         let o = options();
         (o.config_file.clone(), o.known_hosts.clone(), o.try_agent, o.try_default_keys, o.keepalive_ms)
     };
-    let ctx = g_main_context_new();
+    let ctx = gtk4::glib::MainContext::new();
     let l = Box::into_raw(Box::new(SshLink {
         refs: AtomicI32::new(2), // caller + link thread
-        host: glib::cstring(opt_bytes((*target).host).unwrap_or(b"")),
+        host: glib::cstring(glib::cstr((*target).host).unwrap_or(b"")),
         user: opt_cstring((*target).user),
         identity_file: opt_cstring((*target).identity_file),
         reg_key: target_key(target),
@@ -911,23 +974,23 @@ pub unsafe extern "C" fn ssh_link_connect(target: *const SshTarget, ask: AskFunc
         opt_try_default_keys: try_default_keys,
         keepalive_ms,
         thread: Mutex::new(None),
+        main_loop: gtk4::glib::MainLoop::new(Some(&ctx), false),
         ctx,
-        main_loop: g_main_loop_new(ctx, 0),
         up: AtomicBool::new(false),
         closing: AtomicBool::new(false),
         ready_reported: AtomicBool::new(false),
         state: LinkState::Connecting,
         auth_step: AuthStep::None,
         auth_methods: 0,
-        session: null_mut(),
-        event: null_mut(),
+        session: None,
+        event: None,
         sc: Counter::default(),
         rc: Counter::default(),
         watched_fd: INVALID_SOCKET,
-        sock_src: null_mut(),
-        connect_timer: null_mut(),
-        retry_timer: null_mut(),
-        keepalive_timer: null_mut(),
+        sock_src: None,
+        connect_timer: None,
+        retry_timer: None,
+        keepalive_timer: None,
         sock_cond: 0,
         keepalive_sent: false,
         keepalive_misses: 0,
@@ -936,8 +999,8 @@ pub unsafe extern "C" fn ssh_link_connect(target: *const SshTarget, ask: AskFunc
         ask_stage: AskStage::None,
         key_paths: None,
         key_idx: 0,
-        cur_pubkey: null_mut(),
-        cur_privkey: null_mut(),
+        cur_pubkey: None,
+        cur_privkey: None,
         pass_tries: 0,
         kbdint_idx: 0,
         kbdint_n: 0,
@@ -990,7 +1053,7 @@ pub unsafe extern "C" fn ssh_link_close(link: *mut SshLink) {
     let first = (*link).closing.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_ok();
     registry_remove(link);
     if first {
-        g_main_context_invoke((*link).ctx, on_close_on_link, ssh_link_ref(link).cast());
+        g_main_context_invoke((*link).ctx.as_ptr().cast(), on_close_on_link, ssh_link_ref(link).cast());
     }
     let t = {
         let mut slot = (*link).thread.lock().unwrap_or_else(|e| e.into_inner());
@@ -1016,18 +1079,20 @@ pub unsafe extern "C" fn ssh_link_unref(link: *mut SshLink) {
             let _ = h.join();
         } // else: the link thread's own last ref, the handle detaches it
     }
-    let l = Box::from_raw(link);
+    let mut l = Box::from_raw(link);
     if let Some(channels) = l.channels.as_ref() {
         for &core in channels {
             ssh_channel_core_unref(core);
         }
     }
-    if !l.main_loop.is_null() {
-        g_main_loop_unref(l.main_loop);
-    }
-    if !l.ctx.is_null() {
-        g_main_context_unref(l.ctx);
-    }
+    // The link thread freed its libssh handles (link_cleanup_on_thread());
+    // were one left, it stays unfreed as in the C: libssh is not called off
+    // the link thread
+    std::mem::forget(l.event.take());
+    std::mem::forget(l.session.take());
+    std::mem::forget(l.cur_pubkey.take());
+    std::mem::forget(l.cur_privkey.take());
+    // the loop, then the context, unreferenced with the box
 }
 
 /// # Safety
