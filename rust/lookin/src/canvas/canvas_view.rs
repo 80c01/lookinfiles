@@ -31,14 +31,14 @@ use crate::editor::editor_notebooks::{add_page_like_file, remove_page};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::gettext::tr;
 use crate::glib::Gboolean;
-use crate::gtk_glue::adopt;
+use crate::editor::editor_defs::{app_mut, app_ref, app_window, widget_of};
+use crate::gtk_glue::{adopt, widget_array, widget_array_add, widget_array_free, widget_array_insert_held, widget_array_remove};
 use crate::theme::icons::icon_label;
 use crate::theme::theme::theme_add_css_str;
 use gtk4 as gtk;
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib;
-use gtk4::glib::gobject_ffi as gobject;
-use gtk4::glib::translate::{from_glib_borrow, from_glib_none, Borrowed, ToGlibPtr};
+use gtk4::glib::translate::{from_glib_borrow, Borrowed, ToGlibPtr};
 use gtk4::prelude::*;
 use std::cell::Cell;
 use std::ffi::{c_char, c_int, c_uint, c_void};
@@ -337,16 +337,16 @@ fn notebook_of(page: &gtk::Widget) -> Option<gtk::Notebook> {
     nb.page_num(page).is_some().then_some(nb)
 }
 
-/// The main window of the application
-fn app_window(app: *mut AppData) -> Option<gtk::Window> {
-    // SAFETY: the application (AppData stays raw until step 6); its window
-    unsafe { borrowed((*app).window.cast()).and_then(|w| w.downcast_ref::<gtk::Window>().cloned()) }
-}
-
 /// The preview notebook of the application
 fn app_notebook(app: *mut AppData) -> Option<gtk::Notebook> {
-    // SAFETY: as above
-    unsafe { borrowed((*app).notebook).and_then(|w| w.downcast_ref::<gtk::Notebook>().cloned()) }
+    widget_of::<gtk::Widget>(app_ref(app)?.notebook).and_then(|w| w.downcast().ok())
+}
+
+/// A workspace's fields (None for NULL)
+fn ws_mut<'a>(ws: *mut VirtualLayout) -> Option<&'a mut VirtualLayout> {
+    // SAFETY: NULL or a workspace of the application, changed on the GTK
+    // thread only (the workspaces stay raw until step 6)
+    unsafe { ws.as_mut() }
 }
 
 /// In the window: a tab of the workspace shown
@@ -354,32 +354,9 @@ fn page_shown(p: &CanvasPage) -> bool {
     app_window(p.app).is_some_and(|w| p.surface().root().is_some_and(|r| r.upcast_ref::<gtk::Widget>() == w.upcast_ref::<gtk::Widget>()))
 }
 
-/// The widgets of an array of the application (canvas_pages)
-///
-/// # Safety
-/// `a` NULL or a GPtrArray of widgets.
-unsafe fn ptr_widgets(a: *mut glib::ffi::GPtrArray) -> Vec<gtk::Widget> {
-    if a.is_null() {
-        return Vec::new();
-    }
-    (0..(*a).len as usize).map(|i| from_glib_none(*(*a).pdata.add(i) as *mut Widget)).collect()
-}
-
 /// The page roots of the application
 fn pages(app: *mut AppData) -> Vec<gtk::Widget> {
-    // SAFETY: the application's array of page roots
-    unsafe { ptr_widgets((*app).canvas_pages) }
-}
-
-/// Take root out of an array of the application
-///
-/// # Safety
-/// `a` NULL or a GPtrArray of widgets.
-unsafe fn array_remove(a: *mut glib::ffi::GPtrArray, root: &gtk::Widget) {
-    if !a.is_null() {
-        let ptr: *mut Widget = root.to_glib_none().0;
-        glib::ffi::g_ptr_array_remove(a.cast(), ptr.cast());
-    }
+    app_ref(app).map_or_else(Vec::new, |a| widget_array(a.canvas_pages))
 }
 
 /// The open pages
@@ -420,8 +397,9 @@ fn close_page(p: &CanvasPage) {
     let Some(root) = p.root() else {
         return;
     };
-    // SAFETY: the application's arrays of page roots
-    unsafe { array_remove((*app).canvas_pages, &root) };
+    let Some(a) = app_ref(app) else { return };
+    widget_array_remove(a.canvas_pages, &root);
+    let n_ws = a.num_workspaces.max(0) as usize;
     let nb = notebook_of(&root);
     if nb.is_some() && page_shown(p) {
         // SAFETY: the application
@@ -431,10 +409,9 @@ fn close_page(p: &CanvasPage) {
         // goes when the workspace shows again
         nb.remove_page(nb.page_num(&root));
     } else {
-        // SAFETY: the application's workspaces
-        unsafe {
-            for i in 0..(*app).num_workspaces.max(0) as usize {
-                array_remove((*app).workspaces[i].canvas_pages, &root);
+        for i in 0..n_ws {
+            if let Some(a) = app_ref(app) {
+                widget_array_remove(a.workspaces[i].canvas_pages, &root);
             }
         }
     }
@@ -463,8 +440,9 @@ fn on_root_destroy(root: &gtk::Widget, p: &CanvasPage) {
     if let Some(id) = p.save_source.borrow_mut().take() {
         id.remove();
     }
-    // SAFETY: the application's array of page roots
-    unsafe { array_remove((*p.app).canvas_pages, root) };
+    if let Some(a) = app_ref(p.app) {
+        widget_array_remove(a.canvas_pages, root);
+    }
 }
 
 /// The tab label: the icon and the canvas name; its text label
@@ -619,13 +597,8 @@ fn page_new(app: *mut AppData) -> (Rc<CanvasPage>, gtk::Widget) {
     root.connect_destroy(move |r| with(&a, |p| on_root_destroy(r.upcast_ref(), p)));
     let a = w.clone();
     root.connect_map(move |r| with(&a, |p| on_root_map(r.upcast_ref(), p)));
-    // SAFETY: the application's array of page roots (it holds no reference)
-    unsafe {
-        if (*app).canvas_pages.is_null() {
-            (*app).canvas_pages = glib::ffi::g_ptr_array_new().cast();
-        }
-        let ptr: *mut Widget = root_widget.to_glib_none().0;
-        glib::ffi::g_ptr_array_add((*app).canvas_pages.cast(), ptr.cast());
+    if let Some(a) = app_mut(app) {
+        widget_array_add(&mut a.canvas_pages, &root_widget); // it holds no reference
     }
     (p, root_widget)
 }
@@ -693,9 +666,8 @@ pub fn canvas_view_page_dir_of(page: &gtk::Widget) -> Option<PathBuf> {
     canvas_page_of(page).filter(|p| !p.closed.get()).and_then(|p| p.dir())
 }
 
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn canvas_view_save(app: *mut AppData) {
+/// Save every open note (app NULL or the application, raw until step 6)
+pub fn canvas_view_save(app: *mut AppData) {
     if app.is_null() {
         return;
     }
@@ -760,9 +732,9 @@ pub unsafe extern "C" fn canvas_view_path_moved(app: *mut AppData, old_path: *co
     }
 }
 
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn canvas_view_close_shown(app: *mut AppData) -> Gboolean {
+/// Close the Canvas tab with the focus, else the one shown in the preview
+/// notebook (Ctrl+W); app NULL or the application
+pub fn canvas_view_close_shown(app: *mut AppData) -> Gboolean {
     if app.is_null() {
         return 0;
     }
@@ -783,25 +755,16 @@ pub unsafe extern "C" fn canvas_view_close_shown(app: *mut AppData) -> Gboolean 
     }
 }
 
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn canvas_view_claims_key(app: *mut AppData, keyval: c_uint, state: gdk::GdkModifierType)
-                                                -> Gboolean {
+/// A zoom key of the Canvas tab with the focus (app NULL or the application)
+pub fn canvas_view_claims_key(app: *mut AppData, keyval: c_uint, state: gdk::GdkModifierType) -> Gboolean {
     let p = if app.is_null() { None } else { focused_page(app) };
     (p.is_some_and(|p| p.has_dir()) && canvas_keys_zoom_step(keyval, state) != c_int::MIN) as Gboolean
 }
 
-/// The free function of an array of widgets it holds a reference on
-unsafe extern "C" fn unref_object(o: glib::ffi::gpointer) {
-    gobject::g_object_unref(o.cast());
-}
-
-/// # Safety
-/// `app`, `ws` NULL or valid.
-pub unsafe extern "C" fn canvas_view_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() {
-        return;
-    }
+/// Canvas tabs of the preview notebook leave it with their workspace (app
+/// NULL or the application, ws NULL or one of its workspaces)
+pub fn canvas_view_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
+    let Some(w) = ws_mut(ws) else { return };
     let Some(nb) = app_notebook(app) else {
         return;
     };
@@ -810,27 +773,19 @@ pub unsafe extern "C" fn canvas_view_workspace_hidden(app: *mut AppData, ws: *mu
             continue;
         };
         if canvas_page_of(&page).is_some() {
-            if (*ws).canvas_pages.is_null() {
-                (*ws).canvas_pages = glib::ffi::g_ptr_array_new_with_free_func(Some(unref_object)).cast();
-            }
-            let ptr: *mut Widget = page.to_glib_full();
-            glib::ffi::g_ptr_array_insert((*ws).canvas_pages.cast(), 0, ptr.cast());
+            widget_array_insert_held(&mut w.canvas_pages, 0, page); // a reference of the list's
             nb.remove_page(Some(i));
         }
     }
 }
 
-/// # Safety
-/// `app`, `ws` NULL or valid.
-pub unsafe extern "C" fn canvas_view_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() || (*ws).canvas_pages.is_null() {
-        return;
-    }
+/// ... and come back with it (as canvas_view_workspace_hidden())
+pub fn canvas_view_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
+    let Some(w) = ws_mut(ws).filter(|w| !w.canvas_pages.is_null()) else { return };
     let Some(nb) = app_notebook(app) else {
         return;
     };
-    let kept = (*ws).canvas_pages;
-    for root in ptr_widgets(kept) {
+    for root in widget_array(w.canvas_pages) {
         let Some(p) = canvas_page_of(&root) else {
             continue;
         };
@@ -838,24 +793,24 @@ pub unsafe extern "C" fn canvas_view_workspace_shown(app: *mut AppData, ws: *mut
         nb.set_tab_reorderable(&root, true);
         nb.set_tab_detachable(&root, true);
     }
-    glib::ffi::g_ptr_array_unref(kept.cast());
-    (*ws).canvas_pages = null_mut();
+    widget_array_free(&mut w.canvas_pages);
 }
 
-/// # Safety
-/// `app`, `ws` NULL or valid.
-pub unsafe extern "C" fn canvas_view_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
+/// ... and close with it, saved first (as canvas_view_workspace_hidden())
+pub fn canvas_view_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() {
         return;
     }
     // Its tabs close with it: every change saved first
     canvas_view_save(app);
-    let cur = (*app).current_ws;
-    if cur >= 0 && cur < (*app).num_workspaces && ws == &mut (*app).workspaces[cur as usize] as *mut VirtualLayout {
+    let current = app_ref(app).is_some_and(|a| {
+        let cur = a.current_ws;
+        cur >= 0 && cur < a.num_workspaces && std::ptr::eq(ws, &a.workspaces[cur as usize])
+    });
+    if current {
         canvas_view_workspace_hidden(app, ws);
     }
-    if !(*ws).canvas_pages.is_null() {
-        glib::ffi::g_ptr_array_unref((*ws).canvas_pages.cast());
-        (*ws).canvas_pages = null_mut();
+    if let Some(w) = ws_mut(ws) {
+        widget_array_free(&mut w.canvas_pages);
     }
 }
