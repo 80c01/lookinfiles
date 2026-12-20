@@ -91,7 +91,7 @@ fn teardown(f: Fixture) {
     unsafe {
         g::gtk_window_destroy(f.win.cast());
         // The bar gone with its box: no dangling pointer, the calls do nothing
-        assert!((*f.app).preview_full.is_null());
+        assert!(!preview_full_has_bar(f.app));
     }
     assert!(!wanted(f.app, Some("/a")));
     update(f.app, Some("/a"), 1, 2);

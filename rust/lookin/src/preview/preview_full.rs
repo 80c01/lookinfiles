@@ -7,7 +7,7 @@
 
 use crate::core::app_events::app_emit;
 use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
-use crate::core::app_types::AppData;
+use crate::core::app_types::{app_static, App, AppData};
 use crate::gettext::{ntr, tr};
 use crate::glib::{format_size, printf, Arg};
 use crate::gtk_glue::set_rust_data;
@@ -18,8 +18,7 @@ use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_long};
 use std::path::{Path, PathBuf};
-use std::ptr::null_mut;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 /// Above this size, ask first: showing the text can freeze the window a while
 const PREVIEW_FULL_CONFIRM_BYTES: i64 = 64 * 1024 * 1024;
@@ -31,9 +30,9 @@ pub const PREVIEW_FULL_BYTES: c_int = 0;
 pub const PREVIEW_FULL_PAGES: c_int = 1;
 pub const PREVIEW_FULL_SLIDES: c_int = 2;
 
-/// The bar's state, owned by its box; app->preview_full points at it
+/// The bar's state, owned by its box; the application's Ext points at it
 struct PreviewFull {
-    app: *mut AppData,
+    app: App,
     bar: gtk4::Box,
     label: gtk4::Label,
     button: gtk4::Button,
@@ -46,27 +45,19 @@ struct PreviewFull {
     wanted_path: RefCell<Option<PathBuf>>,
 }
 
-impl Drop for PreviewFull {
-    fn drop(&mut self) {
-        // The C left app->preview_full pointing at the freed bar: later calls
-        // read freed memory
-        // SAFETY: the application's data outlives the window's widgets
-        unsafe {
-            if !self.app.is_null() && (*self.app).preview_full == (self as *mut PreviewFull).cast() {
-                (*self.app).preview_full = null_mut();
-            }
-        }
-    }
-}
+/// The bar of the application (None once its box is gone: the C left a
+/// dangling pointer, later calls read freed memory)
+#[derive(Default)]
+struct BarRef(Weak<PreviewFull>);
 
 /// The bar of app, if it has one
-///
-/// # Safety
-/// `app` the application's data.
-unsafe fn bar_of<'a>(app: *mut AppData) -> Option<&'a PreviewFull> {
-    // SAFETY: preview_full is NULL or the state its box owns (cleared when
-    // the box goes)
-    ((*app).preview_full as *const PreviewFull).as_ref()
+fn bar_of(app: *mut AppData) -> Option<Rc<PreviewFull>> {
+    app_static(app).ext.with(|b: &BarRef| b.0.upgrade())
+}
+
+/// TRUE if app has a bar (preview_full_wrap(), its box alive)
+pub fn preview_full_has_bar(app: *mut AppData) -> bool {
+    bar_of(app).is_some()
 }
 
 fn size_text(size: i64) -> Vec<u8> {
@@ -100,7 +91,7 @@ fn confirm_large(pf: &PreviewFull) -> bool {
     label.set_margin_start(16);
     label.set_margin_end(16);
     // SAFETY: the application's window, alive while the program runs
-    let window = unsafe { window_of((*pf.app).window) };
+    let window = unsafe { window_of((*pf.app.as_raw()).window) };
     let dlg = AppDialog::new(Some(&tr("Load Whole File").to_string_lossy()), window.as_deref());
     let cancel = dlg.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
     dlg.add_button(&tr("_Load").to_string_lossy(), APP_RESPONSE_OK);
@@ -126,7 +117,7 @@ fn on_load_clicked(pf: &PreviewFull) {
     *pf.wanted_path.borrow_mut() = Some(path);
     pf.label.set_text(&tr("Loading the whole file…").to_string_lossy());
     pf.button.set_sensitive(false);
-    app_emit(pf.app, APP_EVENT_PREVIEW_STALE);
+    app_emit(pf.app.as_raw(), APP_EVENT_PREVIEW_STALE);
 }
 
 /// Put the bar above content (the preview's text area); returns the box to
@@ -149,7 +140,7 @@ pub unsafe fn preview_full_wrap(app: *mut AppData, content: &gtk4::Widget) -> gt
     bar.set_visible(false);
 
     let pf = Rc::new(PreviewFull {
-        app,
+        app: app_static(app),
         bar: bar.clone(),
         label,
         button: button.clone(),
@@ -164,7 +155,8 @@ pub unsafe fn preview_full_wrap(app: *mut AppData, content: &gtk4::Widget) -> gt
             on_load_clicked(&pf);
         }
     });
-    (*app).preview_full = Rc::as_ptr(&pf).cast_mut().cast();
+    let bar_ref = Rc::downgrade(&pf);
+    app_static(app).ext.with_mut(|b: &mut BarRef| b.0 = bar_ref);
 
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     bx.set_hexpand(true);
