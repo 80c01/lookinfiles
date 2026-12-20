@@ -3,7 +3,7 @@
 //! over the session's media_player stream; in the raw view, the file's
 //! details and a hex dump of its header.
 
-use crate::core::app_types::AppData;
+use crate::core::app_types::{app_data, app_data_mut, AppData};
 use crate::core::file_types::file_extension;
 use crate::gettext::tr;
 use crate::glib::{path_from_bytes, printf, Arg};
@@ -54,15 +54,9 @@ fn audio_of(app: *mut AppData) -> Option<Rc<AudioPreview>> {
 
 /// The preview pane's stack (borrowed: it may still be floating, a test's)
 pub(crate) fn preview_stack(app: *mut AppData) -> Option<Borrowed<gtk4::Stack>> {
-    if app.is_null() {
-        return None;
-    }
-    // SAFETY: app is the application's data (every caller's contract); its
-    // stack NULL or a live GtkStack
-    unsafe {
-        let stack = (*app).preview_stack;
-        (!stack.is_null()).then(|| from_glib_borrow(stack.cast::<gtk4::ffi::GtkStack>()))
-    }
+    let stack = app_data(app)?.preview_stack;
+    // SAFETY: the application's stack, NULL or a live GtkStack
+    unsafe { (!stack.is_null()).then(|| from_glib_borrow(stack.cast::<gtk4::ffi::GtkStack>())) }
 }
 
 /// The viewer's text view and buffer
@@ -257,8 +251,9 @@ pub fn audio_preview_init(app: *mut AppData) {
                                     status: audio_status, icon: icon_label.upcast(), cover, tag_line: audio_tags,
                                     details: RefCell::new(None), stream: stream.clone(),
                                     current_path: RefCell::new(None) });
-    // SAFETY: app is an AppData; the field marks the player
-    unsafe { (*app).audio = Rc::as_ptr(&a) as *mut std::ffi::c_void };
+    if let Some(d) = app_data_mut(app) {
+        d.audio = Rc::as_ptr(&a) as *mut std::ffi::c_void; // the field marks the player
+    }
     AUDIO.with(|c| c.replace(Some(a)));
     // The handlers reach the state through AUDIO (None once freed)
     stream.connect_duration_notify(move |stream| {
@@ -291,8 +286,9 @@ pub fn audio_preview_free(app: *mut AppData) {
     let Some(a) = audio_of(app) else { return };
     a.stop();
     AUDIO.with(|c| c.replace(None));
-    // SAFETY: app is an AppData
-    unsafe { (*app).audio = null_mut() };
+    if let Some(d) = app_data_mut(app) {
+        d.audio = null_mut();
+    }
     a.controls.set_media_stream(None::<&gtk4::MediaStream>);
 }
 
@@ -518,11 +514,10 @@ fn on_audio_tags_ready(app: *mut AppData, path: &[u8], cancellable: &gtk4::gio::
 
 /// app->preview_cancellable cancelled and dropped (`app` an AppData)
 pub(crate) fn cancel_preview(app: *mut AppData) {
-    // SAFETY: app is an AppData; its cancellable NULL or an owned reference
-    let c: Option<gtk4::gio::Cancellable> = unsafe {
-        let c = std::mem::replace(&mut (*app).preview_cancellable, null_mut());
-        (!c.is_null()).then(|| from_glib_full(c)) // the app's reference, taken back
-    };
+    let Some(d) = app_data_mut(app) else { return };
+    let c = std::mem::replace(&mut d.preview_cancellable, null_mut());
+    // SAFETY: NULL or the app's reference, taken back once
+    let c: Option<gtk4::gio::Cancellable> = unsafe { (!c.is_null()).then(|| from_glib_full(c)) };
     if let Some(c) = c {
         c.cancel();
     }
@@ -532,8 +527,9 @@ pub(crate) fn cancel_preview(app: *mut AppData) {
 pub(crate) fn new_preview_cancellable(app: *mut AppData) -> gtk4::gio::Cancellable {
     cancel_preview(app);
     let cancellable = gtk4::gio::Cancellable::new();
-    // SAFETY: app is an AppData; it keeps the reference
-    unsafe { (*app).preview_cancellable = cancellable.clone().into_glib_ptr() };
+    if let Some(d) = app_data_mut(app) {
+        d.preview_cancellable = cancellable.clone().into_glib_ptr(); // it keeps the reference
+    }
     cancellable
 }
 

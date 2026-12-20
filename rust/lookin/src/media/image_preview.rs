@@ -59,8 +59,7 @@ fn buffer_of(app: *mut AppData) -> Borrowed<gtk4::TextBuffer> {
 
 /// Whether c is the preview's current cancellable
 fn is_current(app: *mut AppData, c: &gtk4::gio::Cancellable) -> bool {
-    // SAFETY: as text_view()
-    unsafe { (*app).preview_cancellable == c.to_glib_none().0 }
+    crate::core::app_types::app_data(app).is_some_and(|a| a.preview_cancellable == c.to_glib_none().0)
 }
 
 /// The preview's state (preview_state), read
@@ -257,8 +256,7 @@ fn set_zoom(app: *mut AppData, zoom: f64) {
     if zoom == state_zoom(app) {
         return;
     }
-    // SAFETY: the AppData
-    if state(app).slides && unsafe { !(*app).text_view.is_null() } {
+    if state(app).slides && crate::core::app_types::app_data(app).is_some_and(|a| !a.text_view.is_null()) {
         preview_doc_keep_top(&text_view(app), state(app).path.as_deref());
     }
     // SAFETY: the AppData

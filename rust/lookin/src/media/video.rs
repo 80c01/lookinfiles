@@ -193,8 +193,9 @@ pub fn video_preview_init(app: *mut AppData) {
     let v = Rc::new(VideoPreview { app, widget: video_widget, title: video_title, meta: video_meta,
                                     status: video_status, details: RefCell::new(None),
                                     current_path: RefCell::new(None) });
-    // SAFETY: app is an AppData; the field marks the player
-    unsafe { (*app).video = Rc::as_ptr(&v) as *mut std::ffi::c_void };
+    if let Some(d) = crate::core::app_types::app_data_mut(app) {
+        d.video = Rc::as_ptr(&v) as *mut std::ffi::c_void; // the field marks the player
+    }
     VIDEO.with(|c| c.replace(Some(v)));
 }
 
@@ -227,8 +228,9 @@ pub fn video_preview_free(app: *mut AppData) {
     // The stream outlives this state (the widget holds it): its handlers
     // see no state from now on
     VIDEO.with(|c| c.replace(None));
-    // SAFETY: app is an AppData
-    unsafe { (*app).video = std::ptr::null_mut() };
+    if let Some(d) = crate::core::app_types::app_data_mut(app) {
+        d.video = std::ptr::null_mut();
+    }
 }
 
 /// Pause video playback if currently playing
