@@ -56,10 +56,9 @@ unsafe fn gstrdup(b: &[u8]) -> *mut c_char {
     p.cast()
 }
 
-/// Echo a message built in Rust
-unsafe fn echo_bytes(tab: *mut EditorTab, msg: &[u8]) {
-    let m = std::ffi::CString::new(msg.to_vec()).unwrap_or_default();
-    org_echo(tab, m.as_ptr());
+/// Echo a message built in Rust (up to a NUL byte, as C read it)
+fn echo_bytes(tab: *mut EditorTab, msg: &[u8]) {
+    org_echo_str(tab, &String::from_utf8_lossy(crate::glib::until_nul(msg)));
 }
 
 // ---------------------------------------------------------------------------
@@ -290,14 +289,14 @@ unsafe fn cycle_at(tab: *mut EditorTab, lines: &[Vec<u8>], line: c_int) -> bool 
         return false;
     }
     if last <= line {
-        org_echo(tab, c"EMPTY ENTRY".as_ptr());
+        org_echo_str(tab, "EMPTY ENTRY");
         return true;
     }
     let end = last + 1;
     if kind != ORG_FOLD_HEADING {
         let folded = line_hidden(tab, line + 1);
         set_lines_hidden(tab, line + 1, end, !folded);
-        org_echo(tab, if folded { c"Shown" } else { c"Folded" }.as_ptr());
+        org_echo_str(tab, if folded { "Shown" } else { "Folded" });
     } else if line_hidden(tab, line + 1) {
         set_lines_hidden(tab, line + 1, end, false);
         let mut children = false;
@@ -312,7 +311,7 @@ unsafe fn cycle_at(tab: *mut EditorTab, lines: &[Vec<u8>], line: c_int) -> bool 
             children = true;
             set_lines_hidden(tab, j + 1, org_doc::org_subtree_end(lines, j), true);
         }
-        org_echo(tab, if children { c"CHILDREN" } else { c"SUBTREE (NO CHILDREN)" }.as_ptr());
+        org_echo_str(tab, if children { "CHILDREN" } else { "SUBTREE (NO CHILDREN)" });
     } else {
         let mut any_hidden = false;
         let mut j = line + 2;
@@ -321,7 +320,7 @@ unsafe fn cycle_at(tab: *mut EditorTab, lines: &[Vec<u8>], line: c_int) -> bool 
             j += 1;
         }
         set_lines_hidden(tab, line + 1, end, !any_hidden);
-        org_echo(tab, if any_hidden { c"SUBTREE" } else { c"FOLDED" }.as_ptr());
+        org_echo_str(tab, if any_hidden { "SUBTREE" } else { "FOLDED" });
     }
     fix_cursor(tab);
     true
@@ -650,65 +649,61 @@ unsafe fn can_prompt(tab: *mut EditorTab) -> bool {
     if emacs_like(tab) {
         return true;
     }
-    org_echo(tab, c"This Org command asks a question: use the Emacs or Org-mode editor mode".as_ptr());
+    org_echo_str(tab, "This Org command asks a question: use the Emacs or Org-mode editor mode");
     false
 }
 
-fn prompt_cb(f: unsafe extern "C" fn(*mut EditorTab, *const c_char, *mut c_char)) -> EmacsPromptFunc {
-    Some(std::rc::Rc::new(move |tab, text, data| {
-        let text = text.map(|t| crate::glib::cstring(t.as_bytes()));
-        let data = data.map(|d| crate::glib::cstring(d.as_bytes()));
-        // SAFETY: f reads the strings during the call (NULL for None)
-        unsafe {
-            f(tab, text.as_ref().map_or(null(), |t| t.as_ptr()), data.as_ref().map_or(null_mut(), |d| d.as_ptr().cast_mut()))
-        }
-    }))
+/// A minibuffer answer handler of bytes (text, data: None for none)
+fn prompt_cb(f: fn(*mut EditorTab, Option<&[u8]>, Option<&[u8]>)) -> EmacsPromptFunc {
+    Some(std::rc::Rc::new(move |tab, text, data| f(tab, text.map(str::as_bytes), data.map(str::as_bytes))))
 }
 
 /// data: "SCHEDULED", "DEADLINE", "<" (active timestamp) or "[" (inactive)
-unsafe extern "C" fn on_date_answer(tab: *mut EditorTab, text: *const c_char, data: *mut c_char) {
+fn on_date_answer(tab: *mut EditorTab, text: Option<&[u8]>, data: Option<&[u8]>) {
+    let text = text.unwrap_or_default();
+    let mut data = data.unwrap_or_default();
     // A leading '@' asks for the time of day too (C-u C-c . / C-u C-c !)
-    let mut data = data;
-    let with_time = *data == b'@' as c_char;
+    let with_time = data.first() == Some(&b'@');
     if with_time {
-        data = data.add(1);
+        data = &data[1..];
     }
-    let planning = *data != b'<' as c_char && *data != b'[' as c_char;
+    let planning = !matches!(data.first(), Some(b'<' | b'['));
     let mut a = OrgArgs::new();
-    if planning
-        && (glib::g_ascii_strcasecmp(text, c"none".as_ptr()) == 0 || glib::g_ascii_strcasecmp(text, c"remove".as_ptr()) == 0)
-    {
-        a.text = Some(cbytes(data).to_vec());
+    if planning && (text.eq_ignore_ascii_case(b"none") || text.eq_ignore_ascii_case(b"remove")) {
+        a.text = Some(data.to_vec());
         a.text2 = None;
-        if org_run(tab, cmd_planning, Some(a), false) {
-            echo_bytes(tab, &[cbytes(data), b" removed"].concat());
+        // SAFETY: the tab of the minibuffer, open while it asks
+        if unsafe { org_run(tab, cmd_planning, Some(a), false) } {
+            echo_bytes(tab, &[data, b" removed"].concat());
         }
         return;
     }
     let mut ts = OrgTimestamp::default();
-    ts.active = (*data != b'[' as c_char) as Gboolean;
+    ts.active = (data.first() != Some(&b'[')) as Gboolean;
     let Some(now) = now_local() else { return };
-    let ok = org_time::org_timestamp_read(Some(cbytes(text)), &now, &mut ts);
+    let ok = org_time::org_timestamp_read(Some(text), &now, &mut ts);
     if ok && with_time && ts.has_time == FALSE {
         ts.has_time = TRUE;
         ts.hour = now.hour();
         ts.minute = now.minute();
     }
     if !ok {
-        echo_bytes(tab, &[b"Cannot read the date \"", cbytes(text), b"\""].concat());
+        echo_bytes(tab, &[b"Cannot read the date \"", text, b"\""].concat());
         return;
     }
     let t = org_time::org_timestamp_format(&ts);
     if planning {
-        a.text = Some(cbytes(data).to_vec());
+        a.text = Some(data.to_vec());
         a.text2 = Some(t.clone());
-        if org_run(tab, cmd_planning, Some(a), false) {
-            echo_bytes(tab, &[cbytes(data), b" ", &t].concat());
+        // SAFETY: the tab of the minibuffer, open while it asks
+        if unsafe { org_run(tab, cmd_planning, Some(a), false) } {
+            echo_bytes(tab, &[data, b" ", &t].concat());
         }
     } else {
         a.text = Some(t);
         a.ch = b't';
-        org_run(tab, cmd_insert_text, Some(a), false);
+        // SAFETY: the tab of the minibuffer, open while it asks
+        unsafe { org_run(tab, cmd_insert_text, Some(a), false) };
     }
 }
 
@@ -735,10 +730,11 @@ unsafe fn prompt_date(tab: *mut EditorTab, what: &CStr) {
     emacs_prompt(tab, &String::from_utf8_lossy(&prompt), "", prompt_cb(on_date_answer), Some(data));
 }
 
-unsafe extern "C" fn on_tags_answer(tab: *mut EditorTab, text: *const c_char, _data: *mut c_char) {
+fn on_tags_answer(tab: *mut EditorTab, text: Option<&[u8]>, _data: Option<&[u8]>) {
     let mut a = OrgArgs::new();
-    a.text = (!text.is_null()).then(|| cbytes(text).to_vec());
-    org_run(tab, cmd_tags, Some(a), false);
+    a.text = text.map(<[u8]>::to_vec);
+    // SAFETY: the tab of the minibuffer, open while it asks
+    unsafe { org_run(tab, cmd_tags, Some(a), false) };
 }
 
 unsafe fn prompt_tags(tab: *mut EditorTab) {
@@ -748,7 +744,7 @@ unsafe fn prompt_tags(tab: *mut EditorTab) {
     let lines = buffer_lines(tab);
     let h = org_doc::org_heading_at(&lines, cursor_pos(tab).line);
     if h < 0 {
-        org_echo(tab, c"Before first heading".as_ptr());
+        org_echo_str(tab, "Before first heading");
         return;
     }
     let cfg = org_doc::org_todo_config_new(&lines);
@@ -759,18 +755,19 @@ unsafe fn prompt_tags(tab: *mut EditorTab) {
     emacs_prompt_set_completions(tab, tag_names, true);
 }
 
-unsafe extern "C" fn on_link_desc_answer(tab: *mut EditorTab, text: *const c_char, target: *mut c_char) {
-    let link = org_doc::org_link_format(cbytes(target), (!text.is_null()).then(|| cbytes(text)));
+fn on_link_desc_answer(tab: *mut EditorTab, text: Option<&[u8]>, target: Option<&[u8]>) {
+    let link = org_doc::org_link_format(target.unwrap_or_default(), text);
     let mut a = OrgArgs::new();
     a.text = Some(link);
-    org_run(tab, cmd_insert_text, Some(a), false);
+    // SAFETY: the tab of the minibuffer, open while it asks
+    unsafe { org_run(tab, cmd_insert_text, Some(a), false) };
 }
 
-unsafe extern "C" fn on_link_answer(tab: *mut EditorTab, text: *const c_char, _data: *mut c_char) {
-    let text = String::from_utf8_lossy(cbytes(text)).into_owned();
+fn on_link_answer(tab: *mut EditorTab, text: Option<&[u8]>, _data: Option<&[u8]>) {
+    let text = String::from_utf8_lossy(text.unwrap_or_default()).into_owned();
     let target = text.trim_matches(|c| matches!(c, ' ' | '\t' | '\n' | '\x0b' | '\x0c' | '\r')); // g_strstrip()
     if target.is_empty() {
-        org_echo(tab, c"No link inserted".as_ptr());
+        org_echo_str(tab, "No link inserted");
         return;
     }
     emacs_prompt(tab, "Description: ", "", prompt_cb(on_link_desc_answer), Some(target.to_string()));
@@ -814,7 +811,7 @@ unsafe fn open_link(tab: *mut EditorTab) {
     let found = org_doc::org_link_at(cbytes(l), org_doc::col_to_byte(cbytes(l), pos.col) as c_int);
     glib::g_free(l.cast());
     let Some(found) = found else {
-        org_echo(tab, c"No link under the cursor".as_ptr());
+        org_echo_str(tab, "No link under the cursor");
         return;
     };
     let target_c = crate::glib::cstring(&found);
@@ -985,15 +982,14 @@ unsafe fn sparse_tree(tab: *mut EditorTab, re: Option<&gtk4::glib::Regex>) {
     echo_bytes(tab, m.as_bytes());
 }
 
-unsafe extern "C" fn on_regexp_answer(tab: *mut EditorTab, text: *const c_char, _data: *mut c_char) {
-    if *text == 0 {
-        return;
-    }
-    let pattern = String::from_utf8_lossy(crate::glib::cstr(text).unwrap_or_default()).into_owned();
+fn on_regexp_answer(tab: *mut EditorTab, text: Option<&[u8]>, _data: Option<&[u8]>) {
+    let Some(text) = text.filter(|t| !t.is_empty()) else { return };
+    let pattern = String::from_utf8_lossy(text).into_owned();
     match gtk4::glib::Regex::new(&pattern, gtk4::glib::RegexCompileFlags::CASELESS, gtk4::glib::RegexMatchFlags::DEFAULT) {
-        Ok(Some(re)) => sparse_tree(tab, Some(&re)),
+        // SAFETY: the tab of the minibuffer, open while it asks
+        Ok(Some(re)) => unsafe { sparse_tree(tab, Some(&re)) },
         Ok(None) => {}
-        Err(err) => org_echo(tab, crate::glib::cstring(err.message().as_bytes()).as_ptr()),
+        Err(err) => echo_bytes(tab, err.message().as_bytes()),
     }
 }
 
@@ -1141,9 +1137,9 @@ unsafe fn ctrl_c_ctrl_c(tab: *mut EditorTab) {
     } else if c.heading {
         prompt_tags(tab);
     } else if keyword {
-        org_echo(tab, c"Local setup has been refreshed".as_ptr());
+        org_echo_str(tab, "Local setup has been refreshed");
     } else {
-        org_echo(tab, c"C-c C-c can do nothing useful here".as_ptr());
+        org_echo_str(tab, "C-c C-c can do nothing useful here");
     }
 }
 
@@ -1153,7 +1149,7 @@ unsafe fn do_action(tab: *mut EditorTab, act: Act) -> bool {
             let lines = buffer_lines(tab);
             let ok = cycle_at(tab, &lines, cursor_pos(tab).line);
             if !ok {
-                org_echo(tab, c"Nothing to fold here".as_ptr());
+                org_echo_str(tab, "Nothing to fold here");
             }
             true
         }
@@ -1164,7 +1160,7 @@ unsafe fn do_action(tab: *mut EditorTab, act: Act) -> bool {
         Act::ShowAll => {
             show_all(tab);
             gobject::g_object_set_data((*tab).buffer.cast(), GLOBAL_STATE_KEY.as_ptr(), null_mut());
-            org_echo(tab, c"SHOW ALL".as_ptr());
+            org_echo_str(tab, "SHOW ALL");
             true
         }
         Act::Todo => run_simple(tab, cmd_todo, 1, 0, false),
@@ -1254,7 +1250,7 @@ unsafe fn do_action(tab: *mut EditorTab, act: Act) -> bool {
         }
         Act::TableAlign => {
             if !run_table(tab, org_table::org_table_align) {
-                org_echo(tab, c"Not in a table".as_ptr());
+                org_echo_str(tab, "Not in a table");
             }
             true
         }
@@ -1300,11 +1296,11 @@ unsafe fn undefined_key(tab: *mut EditorTab, prefix: &[u8], keyval: c_uint, ctrl
 unsafe fn handle_prefix(tab: *mut EditorTab, st: *mut EditorModeState, keyval: c_uint, state: c_uint) -> bool {
     let prefix: OrgPrefix = (*st).org_prefix;
     (*st).org_prefix = ORG_PREFIX_NONE;
-    org_echo(tab, c"".as_ptr()); // commands below may echo their own message
+    org_echo_str(tab, ""); // commands below may echo their own message
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     let k = gdk::gdk_keyval_to_lower(keyval);
     if (ctrl && k == key(gdk::GDK_KEY_g)) || keyval == key(gdk::GDK_KEY_Escape) {
-        org_echo(tab, c"Quit".as_ptr());
+        org_echo_str(tab, "Quit");
         return true;
     }
     if prefix == ORG_PREFIX_PRIORITY {
@@ -1313,7 +1309,7 @@ unsafe fn handle_prefix(tab: *mut EditorTab, st: *mut EditorModeState, keyval: c
         } else if k >= key(gdk::GDK_KEY_a) && k <= key(gdk::GDK_KEY_z) {
             run_simple(tab, cmd_priority, 0, b'A' + (k - key(gdk::GDK_KEY_a)) as u8, false);
         } else {
-            org_echo(tab, c"Priority must be a letter (SPC removes it)".as_ptr());
+            org_echo_str(tab, "Priority must be a letter (SPC removes it)");
         }
         return true;
     }
@@ -1365,17 +1361,17 @@ unsafe fn handle_prefix(tab: *mut EditorTab, st: *mut EditorModeState, keyval: c
         gdk::GDK_KEY_numbersign => Act::Statistics,
         gdk::GDK_KEY_comma => {
             (*st).org_prefix = ORG_PREFIX_PRIORITY;
-            org_echo(tab, c"Priority A-C (SPC removes it): ".as_ptr());
+            org_echo_str(tab, "Priority A-C (SPC removes it): ");
             return true;
         }
         gdk::GDK_KEY_slash => {
             (*st).org_prefix = ORG_PREFIX_SPARSE;
-            org_echo(tab, c"Sparse tree: [t]odo entries, [/] regexp".as_ptr());
+            org_echo_str(tab, "Sparse tree: [t]odo entries, [/] regexp");
             return true;
         }
         gdk::GDK_KEY_x => {
             (*st).org_prefix = ORG_PREFIX_C_C_C_X;
-            org_echo(tab, c"C-c C-x-".as_ptr());
+            org_echo_str(tab, "C-c C-x-");
             return true;
         }
         _ => {
@@ -1543,7 +1539,7 @@ pub unsafe extern "C" fn orgmode_editor_handle_key(_app: *mut AppData, tab: *mut
 
     if emacs_like(tab) && ctrl && !alt && !shift && (keyval == key(gdk::GDK_KEY_c) || keyval == key(gdk::GDK_KEY_C)) {
         (*st).org_prefix = ORG_PREFIX_C_C;
-        org_echo(tab, c"C-c-".as_ptr());
+        org_echo_str(tab, "C-c-");
         return TRUE;
     }
 
