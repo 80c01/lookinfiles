@@ -11,7 +11,8 @@ use crate::code::code_help::code_help_detach;
 use crate::core::app_events::{app_emit, APP_EVENT_STATUS_CHANGED};
 use crate::core::app_types::{AppData, EditorTab};
 use crate::core::file_types::is_org_file;
-use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
+use crate::editor::editor_defs::{tab_ref, EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
+use crate::gtk_glue::{get_data_ptr, rust_data, set_data_ptr, set_rust_data};
 use crate::editor::editor_modes_private::{connect, obj_ref, tab_keep_handler, tab_release_handlers};
 use crate::editor::editor_tagbar::{editor_tagbar_release, editor_tagbar_wrap};
 use crate::gettext::tr_static;
@@ -40,7 +41,7 @@ const SCROLLBAR_CLEARANCE: c_int = 14;
 
 /// The tab whose view has the buffer's cursor
 const ACTIVE_VIEW_KEY: &CStr = c"editor-active-view";
-const DRAG_GESTURES_KEY: &CStr = c"editor-drag-gestures";
+const DRAG_GESTURES_DATA: &str = "editor-drag-gestures";
 const POINTER_DOWN_KEY: &CStr = c"editor-pointer-down";
 const REVALIDATE_KEY: &CStr = c"editor-revalidate";
 const SCROLL_WATCH_KEY: &CStr = c"editor-scroll-watch";
@@ -122,9 +123,9 @@ pub unsafe extern "C" fn editor_view_activate(tab: *mut EditorTab) {
 }
 
 /// Another view of the buffer moved the cursor: this view stays where it is
-unsafe fn view_is_passive(buffer: *mut gtk::GtkTextBuffer, view: *mut gtk::GtkWidget) -> bool {
-    let active = active_of(buffer);
-    !active.is_null() && (*active).view != view
+fn view_is_passive(buffer: &gtk4::TextBuffer, view: &gtk4::Widget) -> bool {
+    let active = get_data_ptr(buffer, ACTIVE_VIEW_KEY) as *const EditorTab;
+    tab_ref(active).is_some_and(|a| a.view != view.as_ptr())
 }
 
 unsafe extern "C" fn on_editor_focus_enter(_ctrl: *mut gtk::GtkEventControllerFocus, data: *mut c_void) {
@@ -142,45 +143,30 @@ unsafe extern "C" fn on_editor_focus_enter(_ctrl: *mut gtk::GtkEventControllerFo
 
 /// The drag gestures of the text view (its selection drag among them),
 /// found once: observing the controllers of a widget is slow
-unsafe fn remember_drag_gestures(view: *mut gtk::GtkWidget) {
-    let drags = glib::g_ptr_array_new();
-    let ctrls = gtk::gtk_widget_observe_controllers(view);
-    for i in 0..gio_n_items(ctrls) {
-        let c = gtk4::gio::ffi::g_list_model_get_item(ctrls, i) as *mut gobject::GObject;
-        if gobject::g_type_check_instance_is_a(c.cast(), gtk::gtk_gesture_drag_get_type()) != 0 {
-            glib::g_ptr_array_add(drags, c.cast()); // owned by the view
-        }
-        gobject::g_object_unref(c);
-    }
-    gobject::g_object_unref(ctrls.cast());
-    gobject::g_object_set_data_full(view.cast(), DRAG_GESTURES_KEY.as_ptr(), drags.cast(), Some(ptr_array_unref));
-}
-
-unsafe fn gio_n_items(model: *mut gtk4::gio::ffi::GListModel) -> c_uint {
-    gtk4::gio::ffi::g_list_model_get_n_items(model)
-}
-
-unsafe extern "C" fn ptr_array_unref(data: *mut c_void) {
-    glib::g_ptr_array_unref(data.cast());
+fn remember_drag_gestures(view: &gtk4::Widget) {
+    let drags: Vec<gtk4::glib::WeakRef<gtk4::Gesture>> = view
+        .observe_controllers()
+        .iter::<gtk4::glib::Object>()
+        .filter_map(Result::ok)
+        .filter_map(|c| c.downcast::<gtk4::GestureDrag>().ok())
+        .map(|g| g.upcast::<gtk4::Gesture>().downgrade()) // owned by the view
+        .collect();
+    set_rust_data(view, DRAG_GESTURES_DATA, std::rc::Rc::new(drags));
 }
 
 /// A button release that never reached the view (taken by a popup, a focus
 /// change...) leaves its selection drag running: GtkTextView then ignores
 /// the cursor keys until the mouse moves the cursor. A key pressed with no
 /// button down ends such a drag.
-unsafe fn end_stuck_drag(view: *mut gtk::GtkWidget, state: c_uint) {
+fn end_stuck_drag(view: &gtk4::Widget, state: c_uint) {
     if state & BUTTONS_MASK != 0 {
         return;
     }
-    set_data(view.cast(), POINTER_DOWN_KEY, null_mut());
-    let drags = data(view.cast(), DRAG_GESTURES_KEY) as *mut glib::GPtrArray;
-    if drags.is_null() {
-        return;
-    }
-    for i in 0..(*drags).len as usize {
-        let g = *(*drags).pdata.add(i) as *mut gtk::GtkGesture;
-        if gtk::gtk_gesture_is_active(g) != 0 {
-            gtk::gtk_event_controller_reset(g.cast());
+    set_data_ptr(view, POINTER_DOWN_KEY, null_mut());
+    let Some(drags) = rust_data::<_, Vec<gtk4::glib::WeakRef<gtk4::Gesture>>>(view, DRAG_GESTURES_DATA) else { return };
+    for g in drags.iter().filter_map(|g| g.upgrade()) {
+        if g.is_active() {
+            g.reset();
         }
     }
 }
@@ -188,7 +174,9 @@ unsafe fn end_stuck_drag(view: *mut gtk::GtkWidget, state: c_uint) {
 unsafe extern "C" fn on_editor_view_key_press(controller: *mut gtk::GtkEventControllerKey, keyval: c_uint,
                                               keycode: c_uint, state: c_uint, data: *mut c_void) -> Gboolean {
     let tab = data as *mut EditorTab;
-    end_stuck_drag(gtk::gtk_event_controller_get_widget(controller.cast()), state);
+    if let Some(view) = obj_ref::<gtk4::Widget>(gtk::gtk_event_controller_get_widget(controller.cast()).cast()) {
+        end_stuck_drag(&view, state);
+    }
     if !tab.is_null() && !(*tab).app.is_null() && editor_modes_handle_key((*tab).app, tab, keyval, keycode, state) != 0 {
         return TRUE;
     }
@@ -201,13 +189,13 @@ unsafe extern "C" fn on_editor_view_key_press(controller: *mut gtk::GtkEventCont
 /// has scrolled, keep the padding (plus SCROLLBAR_CLEARANCE right and
 /// bottom) around the cursor, and show the line start with its padding
 /// when it fits.
-unsafe fn clamp_adjustment(adj: *mut gtk::GtkAdjustment, value: c_double) {
-    let lower = gtk::gtk_adjustment_get_lower(adj);
-    let max = lower.max(gtk::gtk_adjustment_get_upper(adj) - gtk::gtk_adjustment_get_page_size(adj));
+fn clamp_adjustment(adj: &gtk4::Adjustment, value: c_double) {
+    let lower = adj.lower();
+    let max = lower.max(adj.upper() - adj.page_size());
     // CLAMP: the upper bound first, as the macro
     let value = if value > max { max } else if value < lower { lower } else { value };
-    if value != gtk::gtk_adjustment_get_value(adj) {
-        gtk::gtk_adjustment_set_value(adj, value);
+    if value != adj.value() {
+        adj.set_value(value);
     }
 }
 
@@ -232,41 +220,39 @@ unsafe extern "C" fn on_editor_pointer_event(ctrl: *mut gtk::GtkEventControllerL
     FALSE // observe only
 }
 
-unsafe fn keep_cursor_clear(view: *mut gtk::GtkTextView) -> Gboolean {
-    let hadj = gtk::gtk_scrollable_get_hadjustment(view.cast());
-    let vadj = gtk::gtk_scrollable_get_vadjustment(view.cast());
-    if !self::data(view.cast(), POINTER_DOWN_KEY).is_null() {
-        return glib::G_SOURCE_REMOVE; // cursor placed with the mouse: leave the view
+fn keep_cursor_clear(view: &gtk4::TextView) {
+    if !get_data_ptr(view, POINTER_DOWN_KEY).is_null() {
+        return; // cursor placed with the mouse: leave the view
     }
-    if hadj.is_null() || vadj.is_null() || gtk::gtk_widget_get_mapped(view.cast()) == 0 {
-        return glib::G_SOURCE_REMOVE;
+    let (Some(hadj), Some(vadj)) = (view.hadjustment(), view.vadjustment()) else { return };
+    if !view.is_mapped() {
+        return;
     }
-    let mut c: gdk::GdkRectangle = std::mem::zeroed(); // buffer coordinates, like the adjustments
-    gtk::gtk_text_view_get_cursor_locations(view, null_mut(), &mut c, null_mut());
+    let (strong, _) = view.cursor_locations(None); // buffer coordinates, like the adjustments
+    let c = gdk::GdkRectangle { x: strong.x(), y: strong.y(), width: strong.width(), height: strong.height() };
     let pad_left = PADDING_X;
     let pad_right = PADDING_X + SCROLLBAR_CLEARANCE;
     let pad_top = PADDING_Y;
     let pad_bottom = PADDING_Y + SCROLLBAR_CLEARANCE;
     let cw = c.width.max(2);
 
-    let hv = gtk::gtk_adjustment_get_value(hadj);
-    let hp = gtk::gtk_adjustment_get_page_size(hadj);
+    let hv = hadj.value();
+    let hp = hadj.page_size();
     if (c.x + cw + pad_right) as c_double <= hp {
-        clamp_adjustment(hadj, gtk::gtk_adjustment_get_lower(hadj)); // line start fits: show it
+        clamp_adjustment(&hadj, hadj.lower()); // line start fits: show it
     } else if (c.x + cw + pad_right) as c_double > hv + hp {
-        clamp_adjustment(hadj, (c.x + cw + pad_right) as c_double - hp);
+        clamp_adjustment(&hadj, (c.x + cw + pad_right) as c_double - hp);
     } else if ((c.x - pad_left) as c_double) < hv {
-        clamp_adjustment(hadj, (c.x - pad_left) as c_double);
+        clamp_adjustment(&hadj, (c.x - pad_left) as c_double);
     }
 
-    let vv = gtk::gtk_adjustment_get_value(vadj);
-    let vp = gtk::gtk_adjustment_get_page_size(vadj);
+    let vv = vadj.value();
+    let vp = vadj.page_size();
     if (c.y + c.height + pad_bottom) as c_double > vv + vp {
-        clamp_adjustment(vadj, (c.y + c.height + pad_bottom) as c_double - vp);
+        clamp_adjustment(&vadj, (c.y + c.height + pad_bottom) as c_double - vp);
     } else if ((c.y - pad_top) as c_double) < vv {
-        clamp_adjustment(vadj, (c.y - pad_top) as c_double);
+        clamp_adjustment(&vadj, (c.y - pad_top) as c_double);
     }
-    glib::G_SOURCE_REMOVE
 }
 
 /// After some edits GtkTextView 4.18 keeps drawing the old lines until
@@ -303,27 +289,25 @@ pub unsafe extern "C" fn editor_view_queue_revalidate(view: *mut gtk::GtkWidget)
 fn queue_keep_cursor_clear(view: &gtk4::Widget) {
     let view = view.clone();
     gtk4::glib::idle_add_local_full(gtk4::glib::Priority::LOW, move || {
-        // SAFETY: the view, held by the closure
-        unsafe { keep_cursor_clear(view.as_ptr().cast()) };
+        if let Some(view) = view.downcast_ref::<gtk4::TextView>() {
+            keep_cursor_clear(view);
+        }
         gtk4::glib::ControlFlow::Break
     });
 }
 
 /// Typing moves the cursor without "mark-set"
 fn on_editor_text_changed(buffer: &gtk4::TextBuffer, view: &gtk4::Widget) {
-    // SAFETY: a live buffer and view (the handler goes with the tab)
-    unsafe {
-        editor_view_queue_revalidate(view.as_ptr());
-        if view_is_passive(buffer.as_ptr(), view.as_ptr()) {
-            return;
-        }
+    // SAFETY: a live text view (the handler goes with the tab)
+    unsafe { editor_view_queue_revalidate(view.as_ptr()) };
+    if view_is_passive(buffer, view) {
+        return;
     }
     queue_keep_cursor_clear(view);
 }
 
 fn on_editor_cursor_moved(buffer: &gtk4::TextBuffer, mark: &gtk4::TextMark, view: &gtk4::Widget) {
-    // SAFETY: a live buffer and view (the handler goes with the tab)
-    if mark != &buffer.get_insert() || unsafe { view_is_passive(buffer.as_ptr(), view.as_ptr()) } {
+    if mark != &buffer.get_insert() || view_is_passive(buffer, view) {
         return;
     }
     // Low priority: after the redraw in which GTK scrolls to the cursor
@@ -464,7 +448,9 @@ pub unsafe extern "C" fn editor_view_build(app: *mut AppData, tab: *mut EditorTa
     connect(focus_ctrl.cast(), c"enter", on_editor_focus_enter as *const (), tab.cast(), 0);
     gtk::gtk_widget_add_controller(view, focus_ctrl);
 
-    remember_drag_gestures(view);
+    if let Some(v) = obj_ref::<gtk4::Widget>(view.cast()) {
+        remember_drag_gestures(&v);
+    }
     let key_ctrl = gtk::gtk_event_controller_key_new();
     gtk::gtk_event_controller_set_propagation_phase(key_ctrl, gtk::GTK_PHASE_CAPTURE);
     connect(key_ctrl.cast(), c"key-pressed", on_editor_view_key_press as *const (), tab.cast(), 0);
