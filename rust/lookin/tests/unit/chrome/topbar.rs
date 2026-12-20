@@ -572,9 +572,9 @@ fn free() {
     // SAFETY: the suite's AppData (read)
     unsafe {
         topbar_set_clock(app, &(*app).settings);
-        assert!(!(*app).topbar.is_null());
+        assert!(topbar_has_state(app));
         topbar_free(app);
-        assert!((*app).topbar.is_null());
+        assert!(!topbar_has_state(app));
     }
     // A new bar state: nothing to update but the events
     clear_events();

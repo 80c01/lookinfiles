@@ -13,7 +13,7 @@ use crate::clock::clock_pill::{clock_pill_new, clock_pill_set_display, clock_pil
 use crate::core::app_events::{
     app_emit, app_layout_begin, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_STATUS_CHANGED,
 };
-use crate::core::app_types::AppData;
+use crate::core::app_types::{app_static, AppData};
 use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM, SIDEBAR_VIEW_BOOKMARKS,
                              SIDEBAR_VIEW_FILES, SORT_COUNT};
 use crate::core::remote_path;
@@ -43,7 +43,7 @@ use gtk4 as gtk;
 use gtk4::glib::{self, translate::from_glib_borrow};
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint, c_void, CStr};
+use std::ffi::{c_int, c_uint, CStr};
 #[cfg(windows)]
 use std::ffi::CString;
 use std::ptr::null_mut;
@@ -78,10 +78,12 @@ struct Bar {
 
 type BarCell = RefCell<Bar>;
 
-fn bar_cell(app: *mut AppData) -> Option<&'static BarCell> {
-    // SAFETY: app is NULL or the application; topbar is NULL or the box
-    // made by bar_edit(), freed only by topbar_free()
-    unsafe { app.as_ref().and_then(|a| (a.topbar as *const BarCell).as_ref()) }
+/// The bar of the application (None: a NULL app or no bar yet)
+fn bar_cell(app: *mut AppData) -> Option<Rc<BarCell>> {
+    if app.is_null() {
+        return None;
+    }
+    app_static(app).ext.get::<BarCell>()
 }
 
 /// A copy of the bar's widgets (no borrow held while they are changed)
@@ -91,14 +93,8 @@ fn bar_of(app: *mut AppData) -> Bar {
 
 /// Change the bar, made on first use
 fn bar_edit(app: *mut AppData, f: impl FnOnce(&mut Bar)) {
-    if bar_cell(app).is_none() {
-        let cell: Box<BarCell> = Box::default();
-        // SAFETY: the application; the box is kept there until topbar_free()
-        unsafe { (*app).topbar = Box::into_raw(cell).cast::<c_void>() };
-    }
-    if let Some(c) = bar_cell(app) {
-        f(&mut c.borrow_mut());
-    }
+    let cell = app_static(app).ext.get_or_init::<BarCell>();
+    f(&mut cell.borrow_mut());
 }
 
 fn s(text: &'static CStr) -> &'static str {
@@ -973,12 +969,11 @@ pub fn topbar_set_clock(app: *mut AppData, settings: &Settings) {
 
 /// Forget the bar's widgets (at exit); `app` the application
 pub fn topbar_free(app: *mut AppData) {
-    // SAFETY: the application; topbar is NULL or the box of bar_edit()
-    unsafe {
-        let p = (*app).topbar as *mut BarCell;
-        (*app).topbar = null_mut();
-        if !p.is_null() {
-            drop(Box::from_raw(p));
-        }
-    }
+    drop(app_static(app).ext.take::<BarCell>());
+}
+
+/// The bar's state is made (for the tests: made on first use, gone after
+/// topbar_free())
+pub fn topbar_has_state(app: *mut AppData) -> bool {
+    app_static(app).ext.has::<BarCell>()
 }
