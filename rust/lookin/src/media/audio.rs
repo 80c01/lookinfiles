@@ -3,7 +3,7 @@
 //! over the session's media_player stream; in the raw view, the file's
 //! details and a hex dump of its header.
 
-use crate::core::app_types::{app_data, app_data_mut, AppData};
+use crate::core::app_types::{app_data, app_data_mut, app_static, AppData};
 use crate::core::file_types::file_extension;
 use crate::gettext::tr;
 use crate::glib::{path_from_bytes, printf, Arg};
@@ -26,7 +26,6 @@ const USEC_PER_SEC: i64 = glib::ffi::G_USEC_PER_SEC as i64;
 
 /// Audio player state, created by audio_preview_init()
 struct AudioPreview {
-    app: *mut AppData, // the application it belongs to
     controls: gtk4::MediaControls,
     title: gtk4::Label,    // title label
     meta: gtk4::Label,     // format, size and duration label
@@ -39,17 +38,18 @@ struct AudioPreview {
     current_path: RefCell<Option<Vec<u8>>>, // file loaded in the player
 }
 
-thread_local! {
-    /// The audio player of the application (audio_preview_init() to
-    /// audio_preview_free())
-    static AUDIO: RefCell<Option<Rc<AudioPreview>>> = const { RefCell::new(None) };
-}
 
 fn audio_of(app: *mut AppData) -> Option<Rc<AudioPreview>> {
     if app.is_null() {
         return None;
     }
-    AUDIO.with(|a| a.borrow().as_ref().filter(|a| a.app == app).cloned())
+    app_static(app).ext.with(|a: &Option<Rc<AudioPreview>>| a.clone())
+}
+
+/// true if app has its audio player (from audio_preview_init() to
+/// audio_preview_free())
+pub fn audio_preview_ready(app: *mut AppData) -> bool {
+    audio_of(app).is_some()
 }
 
 /// The preview pane's stack (borrowed: it may still be floating, a test's)
@@ -247,15 +247,13 @@ pub fn audio_preview_init(app: *mut AppData) {
     // GTK stream per file is never freed by its GStreamer backend, and the
     // pipelines left behind kept running until one aborted the process.
     let stream = media_player_new();
-    let a = Rc::new(AudioPreview { app, controls: audio_controls.clone(), title: audio_title, meta: audio_meta,
+    let a = Rc::new(AudioPreview { controls: audio_controls.clone(), title: audio_title, meta: audio_meta,
                                     status: audio_status, icon: icon_label.upcast(), cover, tag_line: audio_tags,
                                     details: RefCell::new(None), stream: stream.clone(),
                                     current_path: RefCell::new(None) });
-    if let Some(d) = app_data_mut(app) {
-        d.audio = Rc::as_ptr(&a) as *mut std::ffi::c_void; // the field marks the player
-    }
-    AUDIO.with(|c| c.replace(Some(a)));
-    // The handlers reach the state through AUDIO (None once freed)
+    let old = app_static(app).ext.with_mut(|p: &mut Option<Rc<AudioPreview>>| p.replace(a));
+    drop(old);
+    // The handlers reach the state through the application's Ext (None once freed)
     stream.connect_duration_notify(move |stream| {
         if let Some(a) = audio_of(app) {
             a.update_metadata_label(Some(stream));
@@ -285,10 +283,7 @@ pub fn audio_preview_stop(app: *mut AppData) {
 pub fn audio_preview_free(app: *mut AppData) {
     let Some(a) = audio_of(app) else { return };
     a.stop();
-    AUDIO.with(|c| c.replace(None));
-    if let Some(d) = app_data_mut(app) {
-        d.audio = null_mut();
-    }
+    drop(app_static(app).ext.take::<RefCell<Option<Rc<AudioPreview>>>>());
     a.controls.set_media_stream(None::<&gtk4::MediaStream>);
 }
 

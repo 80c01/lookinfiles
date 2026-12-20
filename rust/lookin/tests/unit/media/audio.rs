@@ -14,7 +14,7 @@ use gtk4::ffi as g;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_types::AppData;
-use lookin::media::audio::{audio_preview_free, audio_preview_init, audio_preview_pause, audio_preview_stop,
+use lookin::media::audio::{audio_preview_free, audio_preview_init, audio_preview_ready, audio_preview_pause, audio_preview_stop,
                            audio_preview_toggle_play, render_audio_preview};
 use lookin::preview::preview_state::{preview_state_free, preview_state_set_raw};
 use std::cell::RefCell;
@@ -208,7 +208,7 @@ fn card() {
     let f = fixture_init();
     // SAFETY: the fixture's widgets
     unsafe {
-        assert!(!(*f.app).audio.is_null());
+        assert!(audio_preview_ready(f.app));
         let card = find_named(f.stack, "audio-card");
         assert!(!card.is_null());
         assert_eq!(label_of(&f, "audio-title"), "Audio Preview");
@@ -265,10 +265,10 @@ fn card() {
     assert!(!playing(&f));
 
     // Freed: the API does nothing
-    // SAFETY: the app; NULL and a bare app are allowed
-    unsafe {
+    // (the app; NULL and a bare app are allowed)
+    {
         audio_preview_free(f.app);
-        assert!((*f.app).audio.is_null());
+        assert!(!audio_preview_ready(f.app));
         audio_preview_free(f.app);
         audio_preview_stop(f.app);
         audio_preview_pause(f.app);
@@ -278,12 +278,12 @@ fn card() {
     render(null_mut(), Some("song.mp3"), Some(&song));
     render(f.app, None, Some(&song));
     render(f.app, Some("song.mp3"), None);
-    // SAFETY: NULL and a bare app are allowed
-    unsafe {
+    // (NULL and a bare app are allowed)
+    {
         audio_preview_init(null_mut());
         let bare = app_new();
         audio_preview_init(bare);
-        assert!((*bare).audio.is_null());
+        assert!(!audio_preview_ready(bare));
     }
     fixture_free(&f);
 }
