@@ -323,8 +323,7 @@ fn saved_as(w: *mut World, dir: &std::path::Path, name: &str, text: &str) {
 }
 
 fn key_on(w: *mut World, i: usize, keyval: i32, mods: gdk::GdkModifierType) -> bool {
-    // SAFETY: the world's view i
-    unsafe { vim_handle_key(tabp(w, i), stp(w, i), keyval as c_uint, mods as c_uint) != 0 }
+    vim_handle_key(tabp(w, i), keyval as c_uint, mods as c_uint) != 0
 }
 
 fn key(w: *mut World, keyval: i32, mods: gdk::GdkModifierType) -> bool {
@@ -558,8 +557,7 @@ fn vecho_error(t: *mut EditorTab, msg: &str) {
 
 /// The tab hosting the engine of t's buffer
 fn host(t: *mut EditorTab) -> *mut EditorTab {
-    // SAFETY: an editor tab
-    unsafe { vim_host_tab(t) }
+    vim_host_tab(t)
 }
 
 /// The engine of a mode state, for identity checks (NULL: none)

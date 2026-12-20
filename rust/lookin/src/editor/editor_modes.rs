@@ -1286,7 +1286,7 @@ unsafe fn dispatch_key(app: *mut AppData, tab: *mut EditorTab, st: *mut EditorMo
             return TRUE;
         }
         if (*tab).mode == EDITOR_MODE_VIM {
-            return vim_handle_key(tab, st, keyval, state);
+            return vim_handle_key(tab, keyval, state);
         }
         return emacs_handle_key(tab, keyval, state);
     }
@@ -1295,7 +1295,7 @@ unsafe fn dispatch_key(app: *mut AppData, tab: *mut EditorTab, st: *mut EditorMo
         return emacs_handle_key(tab, keyval, state);
     }
     if (*tab).mode == EDITOR_MODE_VIM {
-        return vim_handle_key(tab, st, keyval, state);
+        return vim_handle_key(tab, keyval, state);
     }
     notepad_handle_key(tab, st, keyval, state)
 }
