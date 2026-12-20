@@ -49,7 +49,7 @@ struct Scope {
     ignored: bool, // also the files git ignores
 }
 
-/// A workspace's search (VirtualLayout.search_state), kept for its next
+/// A workspace's search (in its Ext), kept for its next
 /// search: any case, every file by default
 struct WsSearch {
     query: Option<Vec<u8>>,
