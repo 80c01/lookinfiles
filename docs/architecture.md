@@ -1040,11 +1040,14 @@ Layers, from bottom to top
   rebuilt (`tree_nav_block_selection_handler()`). `explorer_set_view()` is
   the only way to change the explorer view (`make check` rejects other writes
   of `app->sidebar_view` outside the workspace switch).
-- `remote_store` — `RemoteMachine` list and `RemoteFolder`s, `remotes.xml`, `~/.ssh/config`
-  discovery, lookups (unit-tested). A machine has one mount (`mount_point`,
-  `remote_path`) plus one per disk opened outside it
-  (`remote_machine_disk_local()`, `disk_mounts`); `remote_machine_mount_nth()`
-  walks them, and `remote_path` and `remote_session` use every one.
+- `remote_store` — the machines (`RemoteMachine`, shared as `MachineRef`,
+  an `Rc<RefCell<..>>`) and `RemoteFolder`s in a list owned by Rust,
+  `remotes.xml`, `~/.ssh/config` discovery, lookups by id (unit-tested).
+  Borrow a machine briefly; a call that may run the main loop (a dialog, a
+  connection) gets a copy (`machine_copy()`). A machine has one mount
+  (`mount_point`, `remote_path`) plus one per disk opened outside it
+  (`RemoteMachine::disk_local()`); `RemoteMachine::mounts()` lists them, and
+  `remote_path` and `remote_session` use every one.
 - `remote_path` — paths of a connected machine written as the user knows
   them, `<machine>:<remote path>`, instead of the local folder they are seen
   at: shown by `remote_path_display()`, read back by `remote_path_parse()`
@@ -1189,7 +1192,7 @@ Layers, from bottom to top
 - `machine_disks` — the Disks rows of the remote machines in the Machines
   view: listed on a worker thread (`vfs_exec()`) when a connected machine is
   first expanded, kept until it disconnects or F5; a disk opened through
-  `remote_machine_disk_local()`.
+  `RemoteMachine::disk_local()`.
 - `bookmarks`, `notes`, `remote` — the bookmarks, notes and Machines views
   (XML persistence: `bookmarks.xml`, `notes.xml` via `notes_store`; remotes via
   `remote_store`; the master connection (`remote_session_connect()`),

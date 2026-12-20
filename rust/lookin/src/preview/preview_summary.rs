@@ -113,10 +113,9 @@ fn nonempty(s: Option<&[u8]>) -> Option<&[u8]> {
     s.filter(|s| !s.is_empty())
 }
 
-/// # Safety
-/// `rm` is NULL or a RemoteMachine.
-pub unsafe fn preview_summary_remote_lines(rm: *const RemoteMachine) -> Option<PreviewSummaryLines> {
-    let rm = rm.as_ref()?;
+/// The lines of a remote machine, None without one
+pub fn preview_summary_remote_lines(rm: Option<&RemoteMachine>) -> Option<PreviewSummaryLines> {
+    let rm = rm?;
     let keys = [
         (ctr_static_cstr("key", "Enter / c / Double-click"), tr("Connect and browse remote files in Explorer")),
         (key("t"), tr("Open SSH terminal to this machine")),
@@ -127,21 +126,22 @@ pub unsafe fn preview_summary_remote_lines(rm: *const RemoteMachine) -> Option<P
     ];
     let mut lines = Vec::new();
     let unknown = tr("Unknown");
-    let name = cstr(rm.name).unwrap_or(unknown.to_bytes());
-    let connected = rm.is_connected != 0;
-    add_title(&mut lines, &glib::printf_s(&tr("Remote Machine: %s"), name), if connected { c"remote-connected" } else { c"remote" });
+    let name = rm.name_bytes().unwrap_or_else(|| unknown.to_bytes().to_vec());
+    let connected = rm.is_connected;
+    add_title(&mut lines, &glib::printf_s(&tr("Remote Machine: %s"), &name), if connected { c"remote-connected" } else { c"remote" });
     add_field(&mut lines, &tr("Status"), if connected { tr("Connected (files over SFTP)") } else { tr("Disconnected") }.to_bytes());
     let none = tr("(none)");
-    add_field(&mut lines, &tr("Host"), cstr(rm.host).unwrap_or(none.to_bytes()));
+    let (host, user, path, identity) = (rm.host_bytes(), rm.user_bytes(), rm.remote_path_bytes(), rm.identity_file_bytes());
+    add_field(&mut lines, &tr("Host"), host.as_deref().unwrap_or(none.to_bytes()));
     let default = tr("(default)");
-    add_field(&mut lines, &tr("User"), nonempty(cstr(rm.user)).unwrap_or(default.to_bytes()));
+    add_field(&mut lines, &tr("User"), nonempty(user.as_deref()).unwrap_or(default.to_bytes()));
     add_field(&mut lines, &tr("Port"), rm.port.to_string().as_bytes());
-    add_field(&mut lines, &tr("Remote Path"), cstr(rm.remote_path).unwrap_or(b"~"));
-    if let Some(identity) = nonempty(cstr(rm.identity_file)) {
+    add_field(&mut lines, &tr("Remote Path"), path.as_deref().unwrap_or(b"~"));
+    if let Some(identity) = nonempty(identity.as_deref()) {
         add_field(&mut lines, &tr("Identity Key"), identity);
     }
     add_field(&mut lines, &tr("Source"),
-              if rm.from_ssh_config != 0 { tr("Auto-discovered from ~/.ssh/config") } else { tr("Configured manually") }.to_bytes());
+              if rm.from_ssh_config { tr("Auto-discovered from ~/.ssh/config") } else { tr("Configured manually") }.to_bytes());
     add_shortcuts(&mut lines, &keys);
     Some(lines)
 }
@@ -654,9 +654,8 @@ fn to_text(lines: Option<PreviewSummaryLines>) -> Option<Vec<u8>> {
     lines.map(|l| preview_summary_to_text(&l))
 }
 
-/// # Safety
-/// As preview_summary_remote_lines().
-pub unsafe fn preview_summary_remote(rm: *const RemoteMachine) -> Option<Vec<u8>> {
+/// The text of a remote machine, None without one
+pub fn preview_summary_remote(rm: Option<&RemoteMachine>) -> Option<Vec<u8>> {
     to_text(preview_summary_remote_lines(rm))
 }
 

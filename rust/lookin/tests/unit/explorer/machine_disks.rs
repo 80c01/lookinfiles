@@ -32,10 +32,10 @@ use lookin::explorer::explorer_row::*;
 use lookin::explorer::explorer_tree::*;
 use lookin::explorer::file_list_nav::cancel_listing_scans;
 use lookin::explorer::machine_disks::*;
-use lookin::explorer::remote_store::{remote_machine_add, remote_machine_target, RemoteMachine};
+use lookin::explorer::remote_store::{MachineRef, RemoteMachine};
 use lookin::preview::preview_state::{preview_state_path, preview_state_set_file};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, CStr};
+use std::ffi::{c_char, CStr};
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::ptr::null_mut;
@@ -82,9 +82,9 @@ thread_local! {
     static CALLS: RefCell<String> = const { RefCell::new(String::new()) };
     static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
     static TREE: Cell<Tree> = const { Cell::new(null_mut()) };
-    static MA: Cell<*mut RemoteMachine> = const { Cell::new(null_mut()) };
-    static MB: Cell<*mut RemoteMachine> = const { Cell::new(null_mut()) };
-    static MOFF: Cell<*mut RemoteMachine> = const { Cell::new(null_mut()) };
+    static MA: RefCell<Option<MachineRef>> = const { RefCell::new(None) };
+    static MB: RefCell<Option<MachineRef>> = const { RefCell::new(None) };
+    static MOFF: RefCell<Option<MachineRef>> = const { RefCell::new(None) };
 }
 
 fn dirs() -> &'static Dirs {
@@ -284,35 +284,40 @@ fn nas_listed() -> bool {
     find(Some("rem_a"), Some("/mnt/nas")).is_some()
 }
 
-fn gs(v: &str) -> *mut c_char {
-    crate::support::app::gstr(v)
-}
-
-fn add_machine(id: &str, host: &str, mount: &str, connected: bool) -> *mut RemoteMachine {
-    // SAFETY: a zeroed RemoteMachine as g_new0(), given to the app
-    unsafe {
-        let rm = gffi::g_malloc0(std::mem::size_of::<RemoteMachine>()) as *mut RemoteMachine;
-        (*rm).id = gs(id);
-        (*rm).name = gs(id);
-        (*rm).host = gs(host);
-        (*rm).remote_path = gs(&dirs().remote_root);
-        (*rm).mount_point = gs(mount);
-        (*rm).is_connected = connected as c_int;
-        remote_machine_add(app(), rm);
-        if connected {
-            let t = remote_machine_target(rm);
-            let sock = owned(ssh_session_control_path(&t)).expect("control path");
-            std::fs::write(&sock, "").unwrap(); // the master is "up"
-            let m = cstr(mount);
-            vfs_mount(m.as_ptr(), &t, (*rm).remote_path);
-        }
-        rm
+fn add_machine(id: &str, host: &str, mount: &str, connected: bool) -> MachineRef {
+    let mut m = RemoteMachine::new();
+    m.set_id(Some(id.as_bytes()));
+    m.set_name(Some(id.as_bytes()));
+    m.set_host(Some(host.as_bytes()));
+    m.set_remote_path(Some(dirs().remote_root.as_bytes()));
+    m.set_mount_point(Some(mount.as_bytes()));
+    m.is_connected = connected;
+    if connected {
+        let t = m.target();
+        // SAFETY: the machine's target (its strings alive); a new string back
+        let sock = unsafe { owned(ssh_session_control_path(&t)) }.expect("control path");
+        std::fs::write(&sock, "").unwrap(); // the master is "up"
+        let (mc, root) = (cstr(mount), cstr(&dirs().remote_root));
+        // SAFETY: C strings, the target copied by vfs_mount()
+        unsafe { vfs_mount(mc.as_ptr(), &t, root.as_ptr()) };
     }
+    lookin::explorer::remote_store::add_machine(app(), m)
 }
 
-fn set_connected(rm: *mut RemoteMachine, yes: bool) {
-    // SAFETY: a machine of the app
-    unsafe { (*rm).is_connected = yes as c_int };
+fn set_connected(rm: &MachineRef, yes: bool) {
+    rm.borrow_mut().is_connected = yes;
+}
+
+fn ma() -> MachineRef {
+    MA.with_borrow(|m| m.clone()).expect("machine a")
+}
+
+fn mb() -> MachineRef {
+    MB.with_borrow(|m| m.clone()).expect("machine b")
+}
+
+fn moff() -> MachineRef {
+    MOFF.with_borrow(|m| m.clone()).expect("machine off")
 }
 
 fn setup() {
@@ -326,9 +331,9 @@ fn setup() {
             app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
             terminal_spy::setup(app);
         }
-        MA.set(add_machine("rem_a", &format!("{PREFIX}a"), "/virtual/a", true));
-        MB.set(add_machine("rem_b", &format!("{PREFIX}b"), "/virtual/b", true));
-        MOFF.set(add_machine("rem_off", &format!("{PREFIX}off"), "/virtual/off", false));
+        MA.set(Some(add_machine("rem_a", &format!("{PREFIX}a"), "/virtual/a", true)));
+        MB.set(Some(add_machine("rem_b", &format!("{PREFIX}b"), "/virtual/b", true)));
+        MOFF.set(Some(add_machine("rem_off", &format!("{PREFIX}off"), "/virtual/off", false)));
         // SAFETY: as above
         unsafe {
             let tree = explorer_tree_new();
@@ -347,8 +352,8 @@ fn setup() {
     }
     answer(&format!("{PREFIX}a"), &findmnt());
     answer(&format!("{PREFIX}b"), &findmnt());
-    set_connected(MA.get(), true);
-    set_connected(MB.get(), true);
+    set_connected(&ma(), true);
+    set_connected(&mb(), true);
     let app = app();
     // SAFETY: the suite's app and tree
     unsafe {
@@ -407,12 +412,12 @@ fn rebuild(folder_open: bool) -> String {
         let root = explorer_tree_get_root(tree());
         explorer_row_remove_children(root);
         let a = container(root, "remote", "a", "rem_a");
-        machine_disks_append(&RowObj::from_raw(a).unwrap(), app, &*MA.get());
+        machine_disks_append(&RowObj::from_raw(a).unwrap(), app, &ma().borrow().clone());
         let off = container(root, "remote", "off", "rem_off");
-        machine_disks_append(&RowObj::from_raw(off).unwrap(), app, &*MOFF.get());
+        machine_disks_append(&RowObj::from_raw(off).unwrap(), app, &moff().borrow().clone());
         let folder = container(root, "remote_folder", "F", "rfold_1");
         let b = container(folder, "remote", "b", "rem_b");
-        machine_disks_append(&RowObj::from_raw(b).unwrap(), app, &*MB.get());
+        machine_disks_append(&RowObj::from_raw(b).unwrap(), app, &mb().borrow().clone());
         if folder_open {
             explorer_tree_set_expanded(tree(), folder, 1);
         }
@@ -576,12 +581,12 @@ fn disconnected_meanwhile() {
     setup();
     rebuild(true);
     toggled(find_row("remote", Some("rem_b")), true);
-    set_connected(MB.get(), false); // before the answer
+    set_connected(&mb(), false); // before the answer
     spin(400);
     assert_eq!(calls(), "");
     assert!(find(Some("rem_b"), Some("/")).is_none());
     // Not shown: no redraw
-    set_connected(MB.get(), true);
+    set_connected(&mb(), true);
     // SAFETY: the suite's app
     unsafe { (*app()).sidebar_view = SIDEBAR_VIEW_FILES };
     rebuild(true);
@@ -592,22 +597,18 @@ fn disconnected_meanwhile() {
     toggled(find_row("remote", Some("rem_off")), true);
     spin(300);
     // Connected without a folder: never listed
-    // SAFETY: a zeroed RemoteMachine as g_new0(), given to the app
-    let nomp = unsafe {
-        let nomp = gffi::g_malloc0(std::mem::size_of::<RemoteMachine>()) as *mut RemoteMachine;
-        (*nomp).id = gs("rem_nomp");
-        (*nomp).host = gs(&format!("{PREFIX}nomp"));
-        (*nomp).is_connected = 1;
-        remote_machine_add(app(), nomp);
-        nomp
-    };
+    let mut m = RemoteMachine::new();
+    m.set_id(Some(b"rem_nomp"));
+    m.set_host(Some(format!("{PREFIX}nomp").as_bytes()));
+    m.is_connected = true;
+    let nomp = lookin::explorer::remote_store::add_machine(app(), m);
     // SAFETY: the suite's tree
     let row = container(unsafe { explorer_tree_get_root(tree()) }, "remote", "n", "rem_nomp");
     toggled(row, true);
-    // SAFETY: the suite's app, a live row and machine
-    unsafe { machine_disks_append(&RowObj::from_raw(row).unwrap(), app(), &*nomp) };
+    // SAFETY: a live row
+    unsafe { machine_disks_append(&RowObj::from_raw(row).unwrap(), app(), &nomp.borrow().clone()) };
     spin(300);
-    set_connected(nomp, false); // left out of the next tests
+    set_connected(&nomp, false); // left out of the next tests
     toggled(row, false);
     assert_eq!(take_log(), format!("[{PREFIX}b][{PREFIX}b]")); // b twice: its first answer dropped
 }
@@ -766,20 +767,19 @@ fn selection_and_keys() {
     }
     // Disconnected: nothing
     calls_clear();
-    set_connected(MA.get(), false);
+    set_connected(&ma(), false);
     assert!(activate());
     machine_disks_terminal_selected(app);
     assert_eq!(calls(), "");
-    set_connected(MA.get(), true);
+    set_connected(&ma(), true);
     // No private folder for it (no mount point)
-    // SAFETY: machine a of the app
-    let mount = unsafe { std::mem::replace(&mut (*MA.get()).mount_point, null_mut()) };
+    let mount = ma().borrow().mount_point_bytes();
+    ma().borrow_mut().set_mount_point(None);
     assert!(activate());
     assert_eq!(calls(), "");
     // SAFETY: the suite's app
     assert_eq!(s(unsafe { app_notice_get(app, null_mut(), null_mut()) }), Some("Could not create a private folder for the disk"));
-    // SAFETY: machine a of the app
-    unsafe { (*MA.get()).mount_point = mount };
+    ma().borrow_mut().set_mount_point(mount.as_deref());
     // A hint row
     machine_disks_forget(Some(b"rem_b"));
     answer(&format!("{PREFIX}b"), "");

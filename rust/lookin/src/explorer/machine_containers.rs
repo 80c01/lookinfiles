@@ -12,10 +12,10 @@ use crate::core::containers::{self, engine_from_program, engine_name, engine_pro
 use crate::core::ssh_session::ssh_session_argv;
 use crate::core::vfs::vfs_exec_bytes;
 use crate::explorer::explorer_row::RowObj;
-use crate::explorer::remote_store::{find_machine_ref, remote_machine_target, RemoteMachine};
+use crate::explorer::remote_store::{machine_copy, RemoteMachine};
 use crate::explorer::tree_nav::{explorer_view, tree_nav_selected_row, tree_nav_tree};
 use crate::gettext::{ctr, tr};
-use crate::glib::{self as g, FALSE};
+use crate::glib as g;
 use crate::terminal::terminal::terminal_open_command;
 use crate::theme::palette::{palette_color, PAL_FG_FAINT, PAL_FG_SUBTLE, PAL_SUCCESS};
 use gtk4::gio;
@@ -173,11 +173,11 @@ fn run_job(job: Run, done: impl FnOnce(Answer) + 'static) {
 }
 
 /// A remote machine still connected (None for the local machine or one gone)
-fn job_machine<'a>(machine: &[u8]) -> Option<&'a mut RemoteMachine> {
+fn job_machine(machine: &[u8]) -> Option<RemoteMachine> {
     if machine.is_empty() {
         return None;
     }
-    find_machine_ref(APP.get(), machine).filter(|m| m.is_connected != FALSE)
+    machine_copy(APP.get(), machine).filter(|m| m.is_connected)
 }
 
 fn on_listed(machine: Vec<u8>, engine: c_int, a: Answer) {
@@ -217,7 +217,7 @@ fn mount_of(rm: Option<&RemoteMachine>) -> Option<Vec<u8>> {
 /// List the containers of both engines on the machine (rm None: here)
 /// unless done
 fn maybe_list(machine: &[u8], rm: Option<&RemoteMachine>) {
-    if rm.is_some_and(|m| m.is_connected == FALSE || m.mount_point.is_null()) {
+    if rm.is_some_and(|m| !m.is_connected || m.mount_point_bytes().is_none()) {
         return;
     }
     for e in 0..ENGINE_COUNT {
@@ -261,7 +261,7 @@ fn append_container_row(parent: &RowObj, c: &Container) {
 pub fn machine_containers_append(machine_row: &RowObj, app: *mut AppData, rm: Option<&RemoteMachine>, expanded: bool) {
     APP.set(app);
     let machine: Vec<u8> = rm.map(|m| m.id_bytes().unwrap_or_default()).unwrap_or_default();
-    if rm.is_some_and(|m| m.is_connected == FALSE) {
+    if rm.is_some_and(|m| !m.is_connected) {
         return;
     }
     if expanded {
@@ -357,7 +357,7 @@ pub fn machine_containers_row_toggled(app: *mut AppData, row: &RowObj, expanded:
     }
     if expanded && row.is("remote") {
         let id = row.path_bytes();
-        maybe_list(&id, find_machine_ref(app, &id).map(|m| &*m));
+        maybe_list(&id, machine_copy(app, &id).as_ref());
         return false;
     }
     if !row.is(GROUP) {
@@ -442,7 +442,7 @@ pub fn machine_containers_selected(app: *mut AppData) -> Option<(Container, &'st
     let machine = if sel.machine.is_empty() {
         None
     } else {
-        find_machine_ref(app, &sel.machine).map(|m| m.name_bytes().or_else(|| m.host_bytes()).unwrap_or_default())
+        machine_copy(app, &sel.machine).map(|m| m.display_name())
     };
     Some((sel.c, engine_name(sel.engine), machine))
 }
@@ -460,10 +460,10 @@ pub fn machine_containers_terminal_selected(app: *mut AppData) {
         unsafe { terminal_open_command(app, &containers::shell_argv(sel.engine, c.id.to_bytes()), None) };
         return;
     }
-    let Some(rm) = find_machine_ref(app, &sel.machine).filter(|m| m.is_connected != FALSE) else { return };
+    let Some(rm) = machine_copy(app, &sel.machine).filter(|m| m.is_connected) else { return };
     // ssh -t to the machine, docker exec -it there (never through the
     // master connection, as the machine's own terminals)
-    let mut argv = ssh_argv(rm, SSH_ARGV_TTY | SSH_ARGV_NO_MUX);
+    let mut argv = ssh_argv(&rm, SSH_ARGV_TTY | SSH_ARGV_NO_MUX);
     argv.push(containers::shell_command(sel.engine, c.id.to_bytes()));
     // SAFETY: the application (step 6)
     unsafe { terminal_open_command(app, &argv, None) };
@@ -474,7 +474,7 @@ fn ssh_argv(rm: &RemoteMachine, flags: c_int) -> Vec<Vec<u8>> {
     // SAFETY: a live machine; its target borrows its strings for the call;
     // the array is ours, of C strings, freed with them
     unsafe {
-        let t = remote_machine_target(rm);
+        let t = rm.target();
         let args = ssh_session_argv(&t, flags);
         let argv = g::ptr_array_items(args.cast())
             .iter()
@@ -506,7 +506,7 @@ fn on_action_done(machine: Vec<u8>, engine: c_int, name: Vec<u8>, action: c_int,
     with_state(&machine, engine, |s| s.listed = false);
     let rm = job_machine(&machine);
     if machine.is_empty() || rm.is_some() {
-        maybe_list(&machine, rm.map(|m| &*m));
+        maybe_list(&machine, rm.as_ref());
     }
 }
 
@@ -514,12 +514,12 @@ fn on_action_done(machine: Vec<u8>, engine: c_int, name: Vec<u8>, action: c_int,
 pub fn machine_containers_action_selected(app: *mut AppData, action: c_int) {
     let Some(sel) = selected_full(app) else { return };
     let local = sel.machine.is_empty();
-    let rm = if local { None } else { find_machine_ref(app, &sel.machine) };
-    if !local && !rm.as_ref().is_some_and(|m| m.is_connected != FALSE) {
+    let rm = if local { None } else { machine_copy(app, &sel.machine) };
+    if !local && !rm.as_ref().is_some_and(|m| m.is_connected) {
         return;
     }
     let c = &sel.c;
-    let job = match mount_of(rm.map(|m| &*m)) {
+    let job = match mount_of(rm.as_ref()) {
         Some(mount) => Run::There { mount, command: containers::action_command(sel.engine, action, c.id.to_bytes()) },
         None => Run::Here(containers::action_argv(sel.engine, action, c.id.to_bytes())),
     };

@@ -26,7 +26,7 @@ use crate::explorer::machine_containers::machine_containers_selected;
 use crate::explorer::machine_disks::{machine_disks_find, machine_disks_selected_machine};
 use crate::explorer::machine_wsl::machine_wsl_find;
 use crate::explorer::nav_keys::{self, nav_keys_lookup};
-use crate::explorer::remote_store::{find_machine_ref, remote_find_by_id};
+use crate::explorer::remote_store::machine_copy;
 use crate::explorer::tree_nav::tree_nav_selected;
 use crate::games::games::games_get_preview_summary;
 use crate::gettext::tr;
@@ -594,7 +594,7 @@ unsafe fn row_summary(app: *mut AppData, row: *mut ExplorerRow, type_: *const c_
     if is(type_, c"game") || is(type_, c"game_folder") || (*app).sidebar_view == SIDEBAR_VIEW_GAMES {
         summary = games_get_preview_summary(row.cast());
     } else if is(type_, c"remote") || is(type_, c"remote_hint") {
-        lines = preview_summary_remote_lines(remote_find_by_id(app, full));
+        lines = preview_summary_remote_lines(crate::glib::cstr(full).and_then(|id| machine_copy(app, id)).as_ref());
     } else if is(type_, c"container") {
         let sel = machine_containers_selected(app);
         lines = sel.as_ref().and_then(|(c, engine, machine)| {
@@ -606,7 +606,7 @@ unsafe fn row_summary(app: *mut AppData, row: *mut ExplorerRow, type_: *const c_
         lines = preview_summary_wsl_lines(machine_wsl_find(crate::glib::cstr(full).unwrap_or_default()).as_ref());
     } else if is(type_, c"remote_disk") {
         let id = machine_disks_selected_machine(app).unwrap_or_default();
-        let machine = find_machine_ref(app, &id).and_then(|m| m.name_bytes().or_else(|| m.host_bytes()));
+        let machine = machine_copy(app, &id).and_then(|m| m.name_bytes().or_else(|| m.host_bytes()));
         let disk = machine_disks_find(&id, crate::glib::cstr(full).unwrap_or_default());
         lines = preview_summary_remote_disk_lines(machine.as_deref(), disk.as_ref());
     } else if is(type_, c"local_machine") {

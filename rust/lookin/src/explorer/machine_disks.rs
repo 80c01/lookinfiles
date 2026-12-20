@@ -13,10 +13,10 @@ use crate::core::vfs::vfs_exec_output;
 use crate::explorer::explorer_row::RowObj;
 use crate::explorer::file_list_nav::reload_directory;
 use crate::explorer::remote_session::remote_session_files_open;
-use crate::explorer::remote_store::{find_machine_ref, machine_ref, remote_machines, set_current_remote, RemoteMachine};
+use crate::explorer::remote_store::{find_machine, machine_copy, remote_machines, set_current_remote, RemoteMachine};
 use crate::explorer::tree_nav::{explorer_view, tree_nav_selected_row, tree_nav_set_view, tree_nav_tree};
 use crate::gettext::tr;
-use crate::glib::{self as g, FALSE};
+use crate::glib as g;
 use crate::terminal::terminal::terminal_open;
 use crate::theme::palette::{palette_color, PAL_FG_FAINT, PAL_FG_SUBTLE};
 use gtk4::glib;
@@ -89,7 +89,7 @@ fn list_disks(mount: &[u8]) -> Result<Vec<Disk>, Vec<u8>> {
 fn on_listed(id: Vec<u8>, result: Result<Vec<Disk>, Vec<u8>>) {
     let app = APP.get();
     MD.with_borrow_mut(|md| md.loading.remove(&id));
-    if !find_machine_ref(app, &id).is_some_and(|m| m.is_connected != FALSE) {
+    if !find_machine(app, &id).is_some_and(|m| m.borrow().is_connected) {
         return; // gone or disconnected meanwhile: nothing to show
     }
     match result {
@@ -108,7 +108,7 @@ fn on_listed(id: Vec<u8>, result: Result<Vec<Disk>, Vec<u8>>) {
 
 /// List the disks of rm unless they are listed or being listed
 fn maybe_list(rm: Option<&RemoteMachine>) {
-    let Some(rm) = rm.filter(|m| m.is_connected != FALSE) else { return };
+    let Some(rm) = rm.filter(|m| m.is_connected) else { return };
     let (Some(id), Some(mount)) = (rm.id_bytes(), rm.mount_point_bytes()) else { return };
     let known = MD.with_borrow_mut(|md| {
         md.lists.contains_key(&id) || md.errors.contains_key(&id) || !md.loading.insert(id.clone())
@@ -153,7 +153,7 @@ fn append_disk_row(parent: &RowObj, d: &Disk) {
 pub fn machine_disks_append(machine_row: &RowObj, app: *mut AppData, rm: &RemoteMachine) {
     APP.set(app);
     let id = rm.id_bytes().unwrap_or_default();
-    if rm.is_connected == FALSE {
+    if !rm.is_connected {
         append_hint(machine_row, &id, tr("Not connected — Enter to connect").as_bytes());
         return;
     }
@@ -221,7 +221,7 @@ pub fn machine_disks_row_toggled(app: *mut AppData, row: &RowObj, expanded: bool
         if expanded {
             MD.with_borrow_mut(|md| md.expanded.insert(id.clone()));
             APP.set(app);
-            maybe_list(find_machine_ref(app, &id).map(|m| &*m));
+            maybe_list(machine_copy(app, &id).as_ref());
         } else {
             MD.with_borrow_mut(|md| md.expanded.remove(&id));
         }
@@ -261,12 +261,12 @@ pub fn machine_disks_set_expanded(app: *mut AppData, expanded: bool) {
         return;
     }
     for rm in remote_machines(app) {
-        let Some(m) = machine_ref(rm) else { continue };
-        if m.is_connected != FALSE {
+        let m = rm.borrow().clone();
+        if m.is_connected {
             let id = m.id_bytes().unwrap_or_default();
             MD.with_borrow_mut(|md| md.expanded.insert(id));
             APP.set(app);
-            maybe_list(Some(m));
+            maybe_list(Some(&m));
         }
     }
 }
@@ -297,13 +297,15 @@ pub fn machine_disks_find(id: &[u8], target: &[u8]) -> Option<Disk> {
 /// row is not a disk
 fn selected_disk_local(app: *mut AppData) -> Option<Vec<u8>> {
     let row = tree_nav_selected_row(app).filter(|r| r.is(DISK))?;
-    let rm = find_machine_ref(app, &machine_disks_selected_machine(app)?).filter(|m| m.is_connected != FALSE)?;
-    let Some(local) = rm.disk_local(&row.path_bytes()) else {
+    let rm = find_machine(app, &machine_disks_selected_machine(app)?).filter(|m| m.borrow().is_connected)?;
+    let local = rm.borrow_mut().disk_local(&row.path_bytes());
+    let Some(local) = local else {
         notice(app, Some(tr("Could not create a private folder for the disk").as_bytes()), false);
         return None;
     };
-    remote_session_files_open(rm); // the disk's own mount, when it has one
-    set_current_remote(app, rm.id_bytes().as_deref());
+    let m = rm.borrow().clone();
+    remote_session_files_open(&m); // the disk's own mount, when it has one
+    set_current_remote(app, m.id_bytes().as_deref());
     Some(local)
 }
 

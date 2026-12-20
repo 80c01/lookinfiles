@@ -5,13 +5,12 @@
 use crate::core::app_events::app_notice;
 use crate::core::app_types::AppData;
 use crate::core::vfs::vfs_is_remote;
-use crate::explorer::remote_store::{remote_get_active_machine, remote_machine_list, remote_machine_mount_nth,
-                                    remote_machine_target, RemoteMachine};
+use crate::explorer::remote_store::{active_machine, remote_machines, MachineRef, RemoteMachine};
 use crate::core::ssh_session::SshTarget;
 use crate::glib::{self as g, cstr, Gboolean, FALSE, TRUE};
 use gtk4::glib::ffi as gffi;
 use std::ffi::{c_char, c_uint, CStr};
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 
 /// The remote folder mounted, without a trailing '/' ("~" for the home
 /// directory, "/" for the root)
@@ -158,38 +157,14 @@ pub unsafe extern "C" fn remote_path_map_from_display(text: *const c_char, mount
     }
 }
 
-/// Name a machine is written with
-unsafe fn machine_label<'a>(rm: *const RemoteMachine) -> Option<&'a [u8]> {
-    match cstr((*rm).name) {
-        Some(n) if !n.is_empty() => Some(n),
-        _ => cstr((*rm).host),
-    }
-}
-
 /// The connected machines of app
-unsafe fn connected(app: *mut AppData) -> Vec<*mut RemoteMachine> {
-    let mut out = Vec::new();
-    let mut l = remote_machine_list(app);
-    while !l.is_null() {
-        let rm = (*l).data as *mut RemoteMachine;
-        if (*rm).is_connected != FALSE {
-            out.push(rm);
-        }
-        l = (*l).next;
-    }
-    out
+fn connected(app: *mut AppData) -> Vec<MachineRef> {
+    remote_machines(app).into_iter().filter(|m| m.borrow().is_connected).collect()
 }
 
-/// The mounts of rm: (local, root)
-unsafe fn mounts<'a>(rm: *const RemoteMachine) -> Vec<(Option<&'a [u8]>, Option<&'a [u8]>)> {
-    let mut out = Vec::new();
-    let mut i: c_uint = 0;
-    let (mut local, mut root) = (null::<c_char>(), null::<c_char>());
-    while remote_machine_mount_nth(rm, i, &mut local, &mut root) != FALSE {
-        out.push((cstr(local), cstr(root)));
-        i += 1;
-    }
-    out
+/// The mounts of a machine: (local, root)
+fn mounts(m: &RemoteMachine) -> Vec<(Vec<u8>, Option<Vec<u8>>)> {
+    m.mounts()
 }
 
 /// path written "<machine>:<remote path>" when it is under the mount of a
@@ -200,8 +175,10 @@ unsafe fn mounts<'a>(rm: *const RemoteMachine) -> Vec<(Option<&'a [u8]>, Option<
 pub unsafe extern "C" fn remote_path_display(app: *mut AppData, path: *const c_char) -> *mut c_char {
     let Some(p) = cstr(path) else { return null_mut() };
     for rm in connected(app) {
-        for (local, root) in mounts(rm) {
-            if let Some(shown) = map_to(Some(p), local, machine_label(rm), root) {
+        let m = rm.borrow();
+        let label = m.label();
+        for (local, root) in mounts(&m) {
+            if let Some(shown) = map_to(Some(p), Some(&local), label.as_deref(), root.as_deref()) {
                 return g::strdup(&shown);
             }
         }
@@ -211,11 +188,12 @@ pub unsafe extern "C" fn remote_path_display(app: *mut AppData, path: *const c_c
 
 /// The connected machine path is on, at one of its mounts or below: the
 /// machine, whether path is the mount, the mount's index
-unsafe fn machine_of(app: *mut AppData, path: *const c_char) -> Option<(*mut RemoteMachine, bool, c_uint)> {
+unsafe fn machine_of(app: *mut AppData, path: *const c_char) -> Option<(MachineRef, bool, c_uint)> {
     let p = sep_key(cstr(path)?);
     for rm in connected(app) {
-        for (i, (local, _)) in mounts(rm).into_iter().enumerate() {
-            let m = sep_key(local.unwrap_or(b""));
+        let ms = mounts(&rm.borrow());
+        for (i, (local, _)) in ms.into_iter().enumerate() {
+            let m = sep_key(&local);
             let n = mount_len(&m);
             if under_mount(&p, &m, n) {
                 let mut rest = &p[n..];
@@ -239,11 +217,11 @@ pub unsafe extern "C" fn remote_path_display_name(app: *mut AppData, path: *cons
         return null_mut();
     }
     match machine_of(app, path) {
-        Some((rm, true, 0)) => machine_label(rm).map_or(null_mut(), |l| g::strdup(l)),
+        Some((rm, true, 0)) => rm.borrow().label().map_or(null_mut(), |l| g::strdup(&l)),
         Some((rm, true, index)) => {
-            let mut disk = null::<c_char>();
-            remote_machine_mount_nth(rm, index, null_mut(), &mut disk);
-            gffi::g_path_get_basename(disk) // a disk: "data" for /mnt/data
+            let disk = mounts(&rm.borrow()).into_iter().nth(index as usize).and_then(|(_, root)| root);
+            let disk = disk.map(|d| g::cstring(&d));
+            gffi::g_path_get_basename(disk.as_ref().map_or(std::ptr::null(), |d| d.as_ptr())) // a disk: "data" for /mnt/data
         }
         _ => gffi::g_path_get_basename(path),
     }
@@ -291,20 +269,22 @@ pub unsafe extern "C" fn remote_path_locate(app: *mut AppData, path: *const c_ch
     }
     let Some(p) = cstr(path) else { return FALSE };
     for rm in connected(app) {
-        if (*rm).host.is_null() {
+        let m = rm.borrow();
+        if m.host_bytes().is_none() {
             continue;
         }
-        let Some(label) = machine_label(rm) else { continue };
-        for (local, root) in mounts(rm) {
-            let Some(shown) = map_to(Some(p), local, Some(label), root) else { continue };
+        let Some(label) = m.label() else { continue };
+        for (local, root) in mounts(&m) {
+            let Some(shown) = map_to(Some(p), Some(&local), Some(&label), root.as_deref()) else { continue };
             if !target.is_null() {
-                *target = remote_machine_target(rm);
+                // the machine's strings, owned by the store
+                *target = m.target();
             }
             if !remote.is_null() {
                 *remote = g::strdup(&shown[label.len() + 1..]); // after "<name>:"
             }
             if !machine.is_null() {
-                *machine = g::strdup(label);
+                *machine = g::strdup(&label);
             }
             return TRUE;
         }
@@ -322,15 +302,17 @@ pub unsafe extern "C" fn remote_path_active(app: *mut AppData, target: *mut SshT
     if !machine.is_null() {
         *machine = null_mut();
     }
-    let rm = remote_get_active_machine(app);
-    if rm.is_null() || (*rm).is_connected == FALSE || (*rm).host.is_null() || *(*rm).host == 0 {
+    let Some(rm) = active_machine(app) else { return FALSE };
+    let m = rm.borrow();
+    if !m.is_connected || m.host_bytes().is_none_or(|h| h.is_empty()) {
         return FALSE;
     }
     if !target.is_null() {
-        *target = remote_machine_target(rm);
+        // the machine's strings, owned by the store
+        *target = m.target();
     }
     if !machine.is_null() {
-        *machine = machine_label(rm).map_or(null_mut(), |l| g::strdup(l));
+        *machine = m.label().map_or(null_mut(), |l| g::strdup(&l));
     }
     TRUE
 }
@@ -350,12 +332,16 @@ pub unsafe extern "C" fn remote_path_parse(app: *mut AppData, text: *const c_cha
         // The machine is named: the first mount whose folder holds the path,
         // else TRUE with *out_local NULL (outside every mounted folder)
         let mut named = false;
-        for (local, root) in mounts(rm) {
-            let (Some(t), Some(m), Some(name)) = (cstr(text), local, machine_label(rm)) else { continue };
-            if m.is_empty() || name.is_empty() {
+        let (ms, label) = {
+            let m = rm.borrow();
+            (mounts(&m), m.label())
+        };
+        for (local, root) in ms {
+            let (Some(t), Some(name)) = (cstr(text), label.as_deref()) else { continue };
+            if local.is_empty() || name.is_empty() {
                 continue;
             }
-            if let Ok(found) = map_from(t, m, name, root) {
+            if let Ok(found) = map_from(t, &local, name, root.as_deref()) {
                 named = true;
                 if let Some(found) = found {
                     if !out_local.is_null() {

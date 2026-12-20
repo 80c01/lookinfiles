@@ -13,8 +13,7 @@ use crate::core::ssh_relay::{ssh_relay_serve, ssh_relay_set_program, ssh_relay_s
 use crate::core::ssh_session::{ssh_master_is_up, ssh_master_start, ssh_master_stop, ssh_session_cleanup_stale,
                                ssh_session_on_master_missing, ssh_session_shares_connection, SshMaster, SshTarget};
 use crate::core::vfs::{vfs_error_is_connection, vfs_mount, vfs_shutdown, vfs_stat, vfs_unmount, VfsEntry};
-use crate::explorer::remote_store::{find_machine, machine_ref, remote_machine_mount_nth, remote_machine_target,
-                                    remote_machines, RemoteMachine};
+use crate::explorer::remote_store::{find_machine, remote_machines, RemoteMachine};
 use crate::gettext::tr;
 use crate::glib::{Gboolean, FALSE};
 use crate::widgets::dialog::AppDialog;
@@ -334,7 +333,7 @@ unsafe extern "C" fn on_link_ready(link: *mut SshLink, ok: Gboolean, text: *cons
 
 /// The name of a machine, else its host
 fn machine_name(rm: &RemoteMachine) -> Vec<u8> {
-    rm.name_bytes().filter(|n| !n.is_empty()).or_else(|| rm.host_bytes()).unwrap_or_default()
+    rm.label().unwrap_or_default()
 }
 
 /// The master connection (or libssh link) of rm, being opened unless it is
@@ -371,7 +370,7 @@ fn open_master(rm: &RemoteMachine, explicit: bool) -> *mut MasterEntry {
     // SAFETY: the machine's target borrows its strings for the calls; the
     // entry given to ready() stays until entry_free(), which stops it first
     unsafe {
-        let t = remote_machine_target(rm);
+        let t = rm.target();
         #[cfg(have_libssh)]
         if use_libssh() {
             if !e.link.is_null() {
@@ -401,15 +400,15 @@ unsafe extern "C" fn on_master_missing(t: *const SshTarget, data: *mut c_void) {
     let app = data as *mut AppData;
     let t = &*t;
     for rm in remote_machines(app) {
-        let Some(m) = machine_ref(rm) else { continue };
-        if m.is_connected == FALSE
+        let m = rm.borrow().clone();
+        if !m.is_connected
             || m.host_bytes().as_deref() != crate::glib::cstr(t.host)
             || m.port != t.port
             || m.user_bytes().unwrap_or_default() != bytes(t.user)
         {
             continue;
         }
-        open_master(m, false);
+        open_master(&m, false);
         return;
     }
 }
@@ -429,7 +428,7 @@ fn mount(rm: &RemoteMachine, local: &[u8], root: Option<&[u8]>) {
     // SAFETY: the machine's target borrows its strings for the call; C
     // strings (copied)
     unsafe {
-        let t = remote_machine_target(rm);
+        let t = rm.target();
         vfs_mount(local.as_ptr(), &t, root.as_ref().map_or(null(), |r| r.as_ptr()));
     }
 }
@@ -515,7 +514,7 @@ pub fn remote_session_connect(app: *mut AppData, rm: &RemoteMachine, mount_dir: 
         // a login (vfs.rs), so the files' session is the connection
         result = connect_files(rm, mount_dir).map_err(Some);
     }
-    if result.is_ok() && find_machine(app, &id).is_null() {
+    if result.is_ok() && find_machine(app, &id).is_none() {
         result = Err(None); // deleted while waiting
     }
     notice(app, None);
@@ -526,17 +525,7 @@ pub fn remote_session_connect(app: *mut AppData, rm: &RemoteMachine, mount_dir: 
 /// The mounts of rm: (local folder, remote root), its own first, then its
 /// disks'
 fn mounts(rm: &RemoteMachine) -> Vec<(Vec<u8>, Option<Vec<u8>>)> {
-    let mut out = Vec::new();
-    let (mut local, mut root): (*const c_char, *const c_char) = (null(), null());
-    let mut i = 0;
-    // SAFETY: a live machine; the strings are its own, copied at once
-    unsafe {
-        while remote_machine_mount_nth(rm, i, &mut local, &mut root) != FALSE {
-            out.push((bytes(local).to_vec(), crate::glib::cstr(root).map(<[u8]>::to_vec)));
-            i += 1;
-        }
-    }
-    out
+    rm.mounts()
 }
 
 /// Close the SFTP session and the master connection of rm
@@ -557,7 +546,7 @@ pub fn remote_session_close(rm: &RemoteMachine) {
 /// Read the files of rm, seen at rm->mount_point (and its disks at their
 /// mounts), over SFTP through its master connection
 pub fn remote_session_files_open(rm: &RemoteMachine) {
-    if rm.mount_point.is_null() || rm.host.is_null() {
+    if rm.mount_point_bytes().is_none() || rm.host_bytes().is_none() {
         return;
     }
     for (local, root) in mounts(rm) {

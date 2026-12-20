@@ -16,7 +16,7 @@ use crate::core::diagnostics::{
 use crate::core::ssh_session::{ssh_exec_async, ssh_session_destination, ssh_session_transport};
 use crate::core::vfs::vfs_is_remote;
 use crate::explorer::remote_store::{
-    find_machine_ref, machine_ref, remote_get_active_machine, remote_machine_target, remote_machines, RemoteMachine,
+    active_machine, machine_copy, remote_machines, RemoteMachine,
 };
 use crate::gettext::{ntr, tr, tr_found, tr_static_cstr, N_};
 use crate::git::git_tab::git_tab_page;
@@ -227,13 +227,12 @@ fn tab_state(app: *mut AppData) -> Option<Rc<DiagTab>> {
 
 /// The id of the machine of the workspace's terminals, None: this computer
 fn active_machine_id(app: *mut AppData) -> Option<Vec<u8>> {
-    // SAFETY: the application
-    machine_ref(unsafe { remote_get_active_machine(app) }).and_then(|rm| rm.id_bytes())
+    active_machine(app).and_then(|rm| rm.borrow().id_bytes())
 }
 
 /// Its name, else its host
 fn machine_name(rm: &RemoteMachine) -> Vec<u8> {
-    rm.name_bytes().filter(|n| !n.is_empty()).or_else(|| rm.host_bytes()).unwrap_or_default()
+    rm.label().unwrap_or_default()
 }
 
 // --- The rows ---
@@ -292,7 +291,7 @@ fn typed_command(tab: &DiagTab, command: &[u8]) -> Option<Vec<u8>> {
     if active.is_some() {
         return None;
     }
-    let rm = find_machine_ref(tab.app, machine_id.as_deref()?)?;
+    let rm = machine_copy(tab.app, machine_id.as_deref()?)?;
     let mut s: Vec<u8> = b"ssh -t".to_vec();
     if rm.port > 0 && rm.port != 22 {
         s.extend_from_slice(format!(" -p {}", rm.port).as_bytes());
@@ -301,10 +300,10 @@ fn typed_command(tab: &DiagTab, command: &[u8]) -> Option<Vec<u8>> {
         s.extend_from_slice(b" -i ");
         s.extend_from_slice(&shell_quote(&identity));
     }
-    // SAFETY: a machine of the store, its target used at once; the
-    // destination is a new string
+    // SAFETY: the copy's target used at once; the destination is a new
+    // string
     let dest = unsafe {
-        let target = remote_machine_target(rm);
+        let target = rm.target();
         crate::glib::take(ssh_session_destination(&target)).unwrap_or_default()
     };
     s.push(b' ');
@@ -793,7 +792,7 @@ fn config_ini() -> Vec<u8> {
 fn run_remote_checks(tab: &Rc<DiagTab>, rm: &RemoteMachine) {
     let name = machine_name(rm);
     let transport = ssh_session_transport();
-    if rm.is_connected == 0 {
+    if !rm.is_connected {
         let mut info_items = Vec::new();
         add_transport_item(&mut info_items, transport);
         show_results(tab, info_items, None, FAMILY_UNKNOWN, None);
@@ -806,10 +805,10 @@ fn run_remote_checks(tab: &Rc<DiagTab>, rm: &RemoteMachine) {
     let command = crate::glib::cstring(&diagnostics_remote_command(&items));
     let generation = tab.st.borrow().generation;
     let job = Box::new(RemoteJob { tab: Rc::downgrade(tab), generation, items, name, transport });
-    // SAFETY: a machine of the store, its target used at once; the job is
-    // given to the callback, called once
+    // SAFETY: the machine's target used at once (copied by ssh_exec_async);
+    // the job is given to the callback, called once
     unsafe {
-        let target = remote_machine_target(rm);
+        let target = rm.target();
         ssh_exec_async(&target, command.as_ptr(), std::ptr::null(), tab.cancel.as_ptr().cast(), Some(on_remote_checked),
                        Box::into_raw(job).cast());
     }
@@ -823,8 +822,8 @@ fn run_checks(tab: &Rc<DiagTab>) {
         (st.generation, st.machine_id.clone())
     };
     tab.info.set_text(&text(tr("Checking…").to_bytes()));
-    if let Some(rm) = machine_id.and_then(|id| find_machine_ref(tab.app, &id)) {
-        run_remote_checks(tab, rm);
+    if let Some(rm) = machine_id.and_then(|id| machine_copy(tab.app, &id)) {
+        run_remote_checks(tab, &rm);
         return;
     }
     let config_ini = config_ini();
@@ -876,8 +875,9 @@ fn fill_machines(tab: &DiagTab) {
         let mut st = tab.st.borrow_mut();
         st.machine_ids.clear();
         let mut selected: u32 = 0;
-        for rm in remote_machines(tab.app).into_iter().filter_map(machine_ref) {
-            names.append(&text(&machine_name(rm)));
+        for rm in remote_machines(tab.app) {
+            let rm = rm.borrow();
+            names.append(&text(&machine_name(&rm)));
             let id = rm.id_bytes();
             st.machine_ids.push(id.clone().unwrap_or_default());
             if id.is_some() && id == st.machine_id {

@@ -26,7 +26,7 @@ use crate::editor::editor_swap::editor_swap_toggle;
 use crate::explorer::file_list_nav::{go_back_directory, go_forward_directory, go_history_directory, reload_directory};
 use crate::explorer::nav_history::{nav_history_can_go, nav_history_folders};
 use crate::explorer::nav_keys::NAV_PREFIX_NONE;
-use crate::explorer::remote_store::{machine_ref, remote_get_active_machine, remote_machine_mount_nth};
+use crate::explorer::remote_store::active_machine;
 use crate::explorer::tree_nav::explorer_set_view;
 use crate::gettext::{tr, tr_static_cstr};
 use crate::git::git_tab::git_tab_update;
@@ -43,7 +43,7 @@ use gtk4 as gtk;
 use gtk4::glib::{self, translate::from_glib_borrow};
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+use std::ffi::{c_int, c_uint, c_void, CStr};
 #[cfg(windows)]
 use std::ffi::CString;
 use std::ptr::null_mut;
@@ -616,28 +616,17 @@ fn breadcrumb_sep(text: &str) -> gtk::Label {
 /// The mount of the active machine the folder base is in (its own folder,
 /// index 0, or one of its disks): (mount, remote root, index, machine label)
 fn active_mount(app: *mut AppData, base: &[u8]) -> Option<(Vec<u8>, Vec<u8>, c_uint, Vec<u8>)> {
-    // SAFETY: the application
-    let rm = unsafe { remote_get_active_machine(app) };
-    let label = machine_ref(rm).map(|m| m.name_bytes().or_else(|| m.host_bytes()).unwrap_or_default())?;
-    let mut i: c_uint = 0;
-    loop {
-        let mut mount: *const c_char = std::ptr::null();
-        let mut root: *const c_char = std::ptr::null();
-        // SAFETY: a machine of the store, used at once; its strings copied
-        let (more, mount, root) = unsafe {
-            let more = remote_machine_mount_nth(rm, i, &mut mount, &mut root) != 0;
-            (more, crate::glib::cstr(mount).map(<[u8]>::to_vec), crate::glib::cstr(root).map(<[u8]>::to_vec))
-        };
-        if !more {
-            return None;
-        }
-        let mount = mount.unwrap_or_default();
+    let (label, mounts) = active_machine(app).map(|m| {
+        let m = m.borrow();
+        (m.display_name(), m.mounts())
+    })?;
+    for (i, (mount, root)) in mounts.into_iter().enumerate() {
         let n = mount.len();
         if base.starts_with(&mount) && matches!(base.get(n), None | Some(b'/') | Some(b'\\')) {
-            return Some((mount, root.unwrap_or_default(), i, label));
+            return Some((mount, root.unwrap_or_default(), i as c_uint, label));
         }
-        i += 1;
     }
+    None
 }
 
 /// g_build_filename() of a folder and a plain name: one separator between
@@ -831,9 +820,10 @@ pub extern "C" fn update_path_label(app: *mut AppData) {
         b.set_visible(preview_vis && editor_vis && has_dockable_tabs(app));
     }
     if let Some(b) = &t.term_btn {
-        // SAFETY: the application
-        let machine = machine_ref(unsafe { remote_get_active_machine(app) })
-            .map(|m| (m.name_bytes().or_else(|| m.host_bytes()).unwrap_or_default(), m.host_bytes().unwrap_or_default()));
+        let machine = active_machine(app).map(|m| {
+            let m = m.borrow();
+            (m.display_name(), m.host_bytes().unwrap_or_default())
+        });
         if let Some((name, host)) = machine {
             let term_label = crate::glib::cstring(&printf_s(&tr("SSH: %s"), &name));
             icon_button_content(b, c"network-server", Some(&term_label));

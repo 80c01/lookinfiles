@@ -32,7 +32,7 @@ use lookin::explorer::explorer_tree::*;
 use lookin::explorer::remote::*;
 use lookin::explorer::remote_menu::*;
 use lookin::explorer::remote_session::{remote_session_close, remote_session_shutdown};
-use lookin::explorer::remote_store::{remote_find_by_id, remote_folder_list, remote_free, remote_init, remote_machine_list, RemoteMachine};
+use lookin::explorer::remote_store::{find_machine, remote_folders, remote_free, remote_init, remote_machines, MachineRef};
 use lookin::explorer::tree_nav::{select_row, tree_nav_selected};
 use lookin::widgets::dialog::app_dialog_get_type;
 use crate::support::dialog::{app_dialog_response, app_dialog_window_overlay_new};
@@ -509,19 +509,15 @@ fn setup(sample: bool) {
         }
     }
     let app = app();
-    // SAFETY: the suite's app, its machines and tree
-    unsafe {
-        let mut l = remote_machine_list(app);
-        while !l.is_null() {
-            let rm = (*l).data as *mut RemoteMachine;
-            if (*rm).is_connected != 0 {
-                remote_session_close(&*rm);
-            }
-            l = (*l).next;
+    for rm in remote_machines(app) {
+        let m = rm.borrow().clone();
+        if m.is_connected {
+            remote_session_close(&m);
         }
-        explorer_tree_unselect_all(tree());
-        remote_free(app);
     }
+    // SAFETY: the suite's tree
+    unsafe { explorer_tree_unselect_all(tree()) };
+    remote_free(app);
     let p = config_file("remotes.xml");
     if sample {
         std::fs::write(&p, xml()).unwrap();
@@ -570,9 +566,8 @@ fn view() -> c_int {
     unsafe { (*app()).sidebar_view }
 }
 
-fn sel_machine() -> *mut RemoteMachine {
-    // SAFETY: the suite's app
-    unsafe { remote_get_selected(app()) }
+fn sel_machine() -> MachineRef {
+    remote_get_selected(app()).expect("a selected machine")
 }
 
 fn expand(row: Row, yes: bool) {
@@ -604,13 +599,12 @@ fn rows() {
     assert!(saved.contains("name=\"Spare\" icon=\"folder\" expanded=\"true\""), "{saved}");
     // The selection kept by a refresh, by its type and id
     select_label("Beta");
-    // SAFETY: the selected machine
-    assert_eq!(s(unsafe { (*sel_machine()).id }), Some("rem_b"));
+    assert_eq!(sel_machine().borrow().id_bytes().as_deref(), Some(&b"rem_b"[..]));
     refresh();
     assert_eq!(selected(), "Beta");
     assert!(calls().contains("[chrome]"));
     select_label("Prod");
-    assert!(sel_machine().is_null());
+    assert!(remote_get_selected(app()).is_none());
     // Not the Machines view: nothing redrawn
     set_view(SIDEBAR_VIEW_FILES);
     calls_clear();
@@ -660,10 +654,6 @@ fn call(f: unsafe extern "C" fn(*mut AppData)) {
     unsafe { f(app()) };
 }
 
-fn list_len(l: *mut gffi::GList) -> u32 {
-    // SAFETY: a GList of the app
-    unsafe { gffi::g_list_length(l) }
-}
 
 fn dialogs() {
     if no_display() {
@@ -680,16 +670,13 @@ fn dialogs() {
         " L Prod/<1>+{{ Alpha<u@{PREFIX}ok:22> }} Spare/<1>+{{ {PREFIX}new<{PREFIX}new:22> }} Beta<{PREFIX}bad:2222> <{PREFIX}ok:22>"
     ));
     assert_eq!(selected(), format!("{PREFIX}new"));
-    let rm = sel_machine();
-    // SAFETY: the selected machine
-    unsafe {
-        assert!(s((*rm).id).unwrap().starts_with("rem_"));
-        assert_eq!(s((*rm).user), Some(""));
-        assert_eq!((*rm).port, 22);
-        assert_eq!(s((*rm).remote_path), Some("~"));
-        assert_eq!(s((*rm).identity_file), Some("~/.ssh/k"));
-        assert!((*rm).from_ssh_config == 0);
-    }
+    let rm = sel_machine().borrow().clone();
+    assert!(rm.id_bytes().unwrap().starts_with(b"rem_"));
+    assert_eq!(rm.user_bytes().as_deref(), Some(&b""[..]));
+    assert_eq!(rm.port, 22);
+    assert_eq!(rm.remote_path_bytes().as_deref(), Some(&b"~"[..]));
+    assert_eq!(rm.identity_file_bytes().as_deref(), Some(&b"~/.ssh/k"[..]));
+    assert!(!rm.from_ssh_config);
     let saved = read_config("remotes.xml");
     assert!(saved.contains(&format!("host=\"{PREFIX}new\" user=\"\" port=\"22\" path=\"~\" key=\"~/.ssh/k\" folder=\"rfold_2\"")), "{saved}");
     // No host: nothing added; Cancel: nothing
@@ -699,8 +686,7 @@ fn dialogs() {
     set_script("e1=x;c");
     call(remote_add_dialog);
     assert_eq!(calls(), "[dialog Add Remote Machine (SSH)][dialog Add Remote Machine (SSH)]");
-    // SAFETY: the suite's app
-    assert_eq!(list_len(unsafe { remote_machine_list(app()) }), 4);
+    assert_eq!(remote_machines(app()).len(), 4);
     // Edited: renamed, its port, moved to the top level
     set_script("e0=Gamma;e3=2200;f0;o");
     call(remote_edit_dialog);
@@ -723,8 +709,7 @@ fn dialogs() {
     assert_eq!(glyph(row_of("Box")), Some("folder"));
     set_script("e0=   ;o");
     call(remote_new_folder_dialog);
-    // SAFETY: the suite's app
-    assert_eq!(list_len(unsafe { remote_folder_list(app()) }), 3);
+    assert_eq!(remote_folders(app()).len(), 3);
     select_label("Prod");
     set_script("e0=Live;o");
     call(remote_edit_dialog);
@@ -760,9 +745,9 @@ fn connect() {
     assert!(key(app, GDK_KEY_C, 0));
     spin(300);
     assert_eq!(view(), SIDEBAR_VIEW_REMOTE);
-    // SAFETY: the selected machine, the suite's app
+    assert!(sel_machine().borrow().is_connected);
+    // SAFETY: the suite's app, a live row
     unsafe {
-        assert!((*sel_machine()).is_connected != 0);
         assert!(s((*row_of("Alpha")).badge).unwrap_or("").contains("Connected"));
         assert_eq!(glyph(row_of("Alpha")), Some("remote-connected"));
         assert!((*app).current_remote_id.is_null());
@@ -776,14 +761,14 @@ fn connect() {
         assert_eq!(view(), SIDEBAR_VIEW_FILES);
         assert_eq!(s((*app).current_remote_id), Some("rem_a"));
         assert_eq!(s((*app).workspaces[1].remote_id), Some("rem_a"));
-        assert_eq!(s((*app).base_dir), s((*rm).mount_point));
+        assert_eq!(s((*app).base_dir).map(str::as_bytes), rm.borrow().mount_point_bytes().as_deref());
         // Disconnected: back home
-        assert!(remote_disconnect_machine(app, rm) != 0);
-        assert!((*rm).is_connected == 0);
+        assert!(remote_disconnect_machine(app, b"rem_a"));
+        assert!(!rm.borrow().is_connected);
         assert!((*app).current_remote_id.is_null());
         assert!((*app).workspaces[1].remote_id.is_null());
         assert_eq!(s((*app).base_dir), s(gffi::g_get_home_dir()));
-        assert!(remote_disconnect_machine(app, null_mut()) == 0);
+        assert!(!remote_disconnect_machine(app, b"rem_none"));
     }
     // Refused: its message
     set_view(SIDEBAR_VIEW_REMOTE);
@@ -795,8 +780,7 @@ fn connect() {
     let c = calls();
     assert!(c.starts_with(&format!("[dialog Connection Failed: Could not connect to 'Beta' ({PREFIX}bad):")), "{c}");
     assert!(c.contains("Connection refused"), "{c}");
-    // SAFETY: the selected machine
-    assert!(unsafe { (*sel_machine()).is_connected } == 0);
+    assert!(!sel_machine().borrow().is_connected);
     // Save & Connect: added then connected and opened
     calls_clear();
     set_script(&format!("e0=Delta;e1={PREFIX}ok;a"));
@@ -805,22 +789,23 @@ fn connect() {
     assert_eq!(view(), SIDEBAR_VIEW_FILES);
     // SAFETY: the suite's app, its machines
     unsafe {
-        let rm = remote_find_by_id(app, (*app).current_remote_id);
-        assert_eq!(s((*rm).name), Some("Delta"));
-        assert!((*rm).is_connected != 0);
+        let id = s((*app).current_remote_id).unwrap().to_owned();
+        let rm = find_machine(app, id.as_bytes()).unwrap();
+        assert_eq!(rm.borrow().name_bytes().as_deref(), Some(&b"Delta"[..]));
+        assert!(rm.borrow().is_connected);
         // Already connected: opened again
         set_view(SIDEBAR_VIEW_REMOTE);
         gffi::g_free((*app).base_dir.cast());
         (*app).base_dir = crate::support::app::gstr(root());
-        assert!(remote_connect_machine(app, rm) != 0);
-        assert_eq!(s((*app).base_dir), s((*rm).mount_point));
-        assert!(remote_connect_machine(app, null_mut()) == 0);
+        assert!(remote_connect_machine(app, id.as_bytes()));
+        assert_eq!(s((*app).base_dir).map(str::as_bytes), rm.borrow().mount_point_bytes().as_deref());
+        assert!(!remote_connect_machine(app, b"rem_none"));
         // c on a connected machine: disconnected
         set_view(SIDEBAR_VIEW_REMOTE);
         refresh();
         select_label("Delta");
         call(remote_toggle_connect_selected);
-        assert!((*rm).is_connected == 0);
+        assert!(!rm.borrow().is_connected);
     }
     set_script("");
 }

@@ -19,7 +19,7 @@ use lookin::chrome::diagnostics_tab::*;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, app_notice_get, APP_EVENT_CHROME_CHANGED};
 use lookin::core::app_types::{AppData, VirtualLayout};
 use lookin::core::ssh_session::ssh_session_control_path;
-use lookin::explorer::remote_store::{remote_free, remote_machine_add, remote_machine_target, RemoteMachine};
+use lookin::explorer::remote_store::{add_machine, remote_free, RemoteMachine};
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, c_uint};
 use std::path::PathBuf;
@@ -273,9 +273,9 @@ fn world_free(w: World) {
         g::gtk_window_destroy(w.win.cast());
     }
     iterate_for(50);
+    remote_free(app);
     // SAFETY: as above
     unsafe {
-        remote_free(app);
         app_events_free(app);
         gffi::g_free((*app).current_remote_id.cast());
         gffi::g_free((*app).base_dir.cast());
@@ -397,24 +397,21 @@ fn dup(s: &str) -> *mut c_char {
     unsafe { gffi::g_strdup(c.as_ptr()) }
 }
 
-fn machine(app: *mut AppData, id: &str, host: &str, connected: bool) -> *mut RemoteMachine {
-    // SAFETY: a zeroed RemoteMachine (as g_new0) given to the store
-    unsafe {
-        let rm = gffi::g_malloc0(std::mem::size_of::<RemoteMachine>()) as *mut RemoteMachine;
-        (*rm).id = dup(id);
-        (*rm).name = dup("Box");
-        (*rm).host = dup(host);
-        (*rm).is_connected = connected as gffi::gboolean;
-        remote_machine_add(app, rm);
-        if connected {
-            // its master connection: the control socket's path
-            let t = remote_machine_target(rm);
-            let path = owned(ssh_session_control_path(&t));
-            assert!(path.is_some());
-            let _ = std::fs::write(path.unwrap(), "");
-        }
-        rm
+fn machine(app: *mut AppData, id: &str, host: &str, connected: bool) {
+    let mut rm = RemoteMachine::new();
+    rm.set_id(Some(id.as_bytes()));
+    rm.set_name(Some(b"Box"));
+    rm.set_host(Some(host.as_bytes()));
+    rm.is_connected = connected;
+    if connected {
+        // its master connection: the control socket's path
+        let t = rm.target();
+        // SAFETY: the machine's target, a new string back
+        let path = unsafe { owned(ssh_session_control_path(&t)) };
+        assert!(path.is_some());
+        let _ = std::fs::write(path.unwrap(), "");
     }
+    add_machine(app, rm);
 }
 
 fn set_remote(app: *mut AppData, id: &str) {

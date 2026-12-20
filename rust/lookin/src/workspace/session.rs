@@ -14,7 +14,7 @@ use crate::core::app_events::{app_emit, APP_EVENT_LAYOUT_CHANGED};
 use crate::core::app_types::{AppData, VirtualLayout, MAX_VIRTUAL_LAYOUTS};
 use crate::editor::editor_session::{editor_session_capture, editor_session_restore};
 use crate::explorer::remote::remote_connect_machine;
-use crate::explorer::remote_store::remote_find_by_id;
+use crate::explorer::remote_store::find_machine;
 use crate::gettext::tr;
 use crate::glib::{self as g, path_from_bytes, FALSE, TRUE};
 #[cfg(have_vte)]
@@ -150,7 +150,7 @@ fn capture_workspace(app: *mut AppData, s: &mut Session, i: c_int) -> bool {
         let list: Vec<Vec<u8>> =
             g::ptr_array_items::<c_char>(tabs.cast()).iter().map(|&t| g::cstr(t).unwrap_or_default().to_vec()).collect();
         glib::ffi::g_ptr_array_unref(tabs);
-        let remote_id = g::cstr(ws.remote_id).filter(|_| !remote_find_by_id(app, ws.remote_id).is_null());
+        let remote_id = g::cstr(ws.remote_id).filter(|id| find_machine(app, id).is_some());
         #[cfg(have_vte)]
         let terms = g::take(term_layout_capture_box(terminal_workspace_box(ws).cast()));
         #[cfg(not(have_vte))]
@@ -189,8 +189,7 @@ fn apply_workspace(app: *mut AppData, sw: &SessionWorkspace) -> bool {
     unsafe {
         if let Some(id) = &sw.remote_id {
             // The machine's folder is empty while it is not connected: connect first
-            let rm = remote_find_by_id(app, id.as_ptr());
-            if rm.is_null() || remote_connect_machine(app, rm) == FALSE {
+            if !remote_connect_machine(app, id.to_bytes()) {
                 return false;
             }
         }

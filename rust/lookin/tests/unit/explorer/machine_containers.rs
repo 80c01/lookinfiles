@@ -32,7 +32,7 @@ use lookin::explorer::machine_containers::{machine_containers_action_selected, m
                                            machine_containers_row_toggled, machine_containers_selected,
                                            machine_containers_selected_machine_row, machine_containers_set_expanded,
                                            machine_containers_terminal_selected, machine_containers_toggle_selected};
-use lookin::explorer::remote_store::{remote_machine_add, remote_machine_target, RemoteMachine};
+use lookin::explorer::remote_store::{add_machine, MachineRef, RemoteMachine};
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int};
 use std::os::unix::fs::PermissionsExt;
@@ -72,7 +72,7 @@ thread_local! {
     static RUNTIME: RefCell<String> = const { RefCell::new(String::new()) };
     static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
     static TREE: Cell<*mut std::ffi::c_void> = const { Cell::new(null_mut()) };
-    static RM: Cell<*mut RemoteMachine> = const { Cell::new(null_mut()) };
+    static RM: RefCell<Option<MachineRef>> = const { RefCell::new(None) };
 }
 
 /// The machine's ssh (the C test ran itself as ssh): the command, its last
@@ -177,13 +177,12 @@ fn tree() -> *mut std::ffi::c_void {
     TREE.get()
 }
 
-fn rm() -> *mut RemoteMachine {
-    RM.get()
+fn rm() -> MachineRef {
+    RM.with_borrow(|m| m.clone()).expect("the machine")
 }
 
 fn set_connected(yes: bool) {
-    // SAFETY: the machine
-    unsafe { (*rm()).is_connected = yes as glib::gboolean };
+    rm().borrow_mut().is_connected = yes;
 }
 
 fn now() -> i64 {
@@ -227,10 +226,6 @@ fn settle(ms: i64) {
     spin(100);
 }
 
-fn gstr(s: &str) -> *mut c_char {
-    crate::support::app::gstr(s)
-}
-
 fn setup() {
     if app().is_null() {
         calls_clear();
@@ -239,20 +234,20 @@ fn setup() {
             let app = crate::support::app::app_new();
             APP.set(app);
             app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
-            let rm = glib::g_malloc0(std::mem::size_of::<RemoteMachine>()) as *mut RemoteMachine;
-            RM.set(rm);
-            (*rm).id = gstr("rem_r");
-            (*rm).name = gstr("Server");
-            (*rm).host = gstr(HOST);
-            (*rm).remote_path = gstr("/");
-            (*rm).mount_point = gstr("/virtual/r");
-            (*rm).is_connected = 1;
-            remote_machine_add(app, rm);
-            let t = remote_machine_target(rm);
+            let mut m = RemoteMachine::new();
+            m.set_id(Some(b"rem_r"));
+            m.set_name(Some(b"Server"));
+            m.set_host(Some(HOST.as_bytes()));
+            m.set_remote_path(Some(b"/"));
+            m.set_mount_point(Some(b"/virtual/r"));
+            m.is_connected = true;
+            let rm = add_machine(app, m);
+            RM.set(Some(rm.clone()));
+            let t = rm.borrow().target();
             let sock = owned(ssh_session_control_path(&t)).unwrap();
             // the master is "up" (the C ignored a failure here)
             let _ = std::fs::write(&sock, "");
-            vfs_mount((*rm).mount_point, &t, c"/".as_ptr());
+            vfs_mount(c"/virtual/r".as_ptr(), &t, c"/".as_ptr());
             let tr = explorer_tree_new();
             TREE.set(tr);
             let scroll = g::gtk_scrolled_window_new();
@@ -329,7 +324,8 @@ fn rebuild(expanded: bool) -> String {
         machine_containers_append(&RowObj::from_raw(local).unwrap(), app(), None, expanded);
         let remote = explorer_row_append_container(root, c"remote".as_ptr(), c"r".as_ptr(), c"r".as_ptr(),
                                                    c"rem_r".as_ptr());
-        machine_containers_append(&RowObj::from_raw(remote).unwrap(), app(), rm().as_ref(), expanded);
+        let m = rm().borrow().clone();
+        machine_containers_append(&RowObj::from_raw(remote).unwrap(), app(), Some(&m), expanded);
         if expanded {
             explorer_tree_set_expanded(tree(), local, 1);
             explorer_tree_set_expanded(tree(), remote, 1);

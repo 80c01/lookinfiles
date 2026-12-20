@@ -46,7 +46,7 @@ mod t {
     use lookin::core::app_events::{app_events_free, app_events_subscribe, app_notice_get, APP_EVENT_LAYOUT_CHANGED,
                                    APP_EVENT_LAYOUT_REBUILT};
     use lookin::core::app_types::AppData;
-    use lookin::explorer::remote_store::{remote_free, remote_machine_add, RemoteMachine};
+    use lookin::explorer::remote_store::{add_machine, remote_free, RemoteMachine};
     use lookin::terminal::terminal::*;
     use lookin::theme::palette::{palette_reset, palette_set, PAL_BG_TERMINAL};
     use std::cell::Cell;
@@ -497,12 +497,12 @@ mod t {
             assert_eq!(pane_count(), 2);
             // A remote shell: ssh with a cd to its folder (~ left out of the
             // quotes), the machine's name kept; SSH failing: kept open, a notice
-            let rm = gl::g_malloc0(std::mem::size_of::<RemoteMachine>()) as *mut RemoteMachine;
-            (*rm).id = gl::g_strdup(c"m1".as_ptr());
-            (*rm).name = gl::g_strdup(c"Box".as_ptr());
-            (*rm).host = gl::g_strdup(c"fakehost".as_ptr());
-            (*rm).remote_path = gl::g_strdup(c"~/a b".as_ptr());
-            remote_machine_add(app, rm);
+            let mut m = RemoteMachine::new();
+            m.set_id(Some(b"m1"));
+            m.set_name(Some(b"Box"));
+            m.set_host(Some(b"fakehost"));
+            m.set_remote_path(Some(b"~/a b"));
+            let rm = add_machine(app, m);
             terminal_open_remote(app, Some(b"m1"));
             let r = last_pane();
             assert_eq!(s(data(r, c"lookin-term-remote").cast()), Some("Box"));
@@ -518,8 +518,7 @@ mod t {
             terminal_open_remote(app, None);
             assert_eq!(pane_count(), n);
             // The active machine for terminal_open(), its folder "~": no cd
-            gl::g_free((*rm).remote_path.cast());
-            (*rm).remote_path = gl::g_strdup(c"~".as_ptr());
+            rm.borrow_mut().set_remote_path(Some(b"~"));
             let _ = std::fs::remove_file(ssh_log());
             (*app).current_remote_id = gl::g_strdup(c"m1".as_ptr());
             terminal_open(app, false, None);

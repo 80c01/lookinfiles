@@ -15,7 +15,7 @@
 
 use crate::support::display::no_display;
 use crate::support::sftp_test_server::{server_main, Server};
-use crate::support::{borrowed, cstr, iterate, owned, setenv, tmp_dir, wait_for, Suite};
+use crate::support::{borrowed, cstr, iterate, setenv, tmp_dir, wait_for, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::glib::ffi as gffi;
@@ -26,8 +26,7 @@ use lookin::core::ssh_askpass::{ssh_askpass_address, ssh_askpass_helper_main, ss
 use lookin::core::ssh_session::{ssh_session_argv, ssh_session_set_env, ssh_session_set_program};
 use lookin::core::vfs::vfs_is_remote;
 use lookin::explorer::remote_session::*;
-use lookin::explorer::remote_store::{remote_machine_add, remote_machine_delete, remote_machine_disk_local, remote_machine_list,
-                                     remote_machine_target, RemoteMachine};
+use lookin::explorer::remote_store::{add_machine, delete_machine, remote_machines, MachineRef, RemoteMachine};
 use lookin::widgets::dialog::app_dialog_get_type;
 use crate::support::dialog::{app_dialog_dismiss_top, app_dialog_response, app_dialog_window_overlay_new};
 use std::cell::{Cell, RefCell};
@@ -85,7 +84,7 @@ thread_local! {
     static SEEN: RefCell<String> = const { RefCell::new(String::new()) };
     /// 1: connect again while waiting, 2: the machine deleted
     static AGAIN: Cell<i32> = const { Cell::new(0) };
-    static WAITING: Cell<*mut RemoteMachine> = const { Cell::new(null_mut()) };
+    static WAITING: RefCell<Option<MachineRef>> = const { RefCell::new(None) };
     static AGAIN_RESULT: Cell<bool> = const { Cell::new(false) };
     static AGAIN_ERROR: Cell<*mut c_char> = const { Cell::new(null_mut()) };
     /// Every app_notice() since setup()
@@ -342,27 +341,24 @@ fn texts(w: W, out: &mut String) {
     }
 }
 
-fn mount_of(rm: *mut RemoteMachine) -> *const c_char {
-    // SAFETY: a live machine
-    unsafe { (*rm).mount_point }
+fn mount_of(rm: &MachineRef) -> Vec<u8> {
+    rm.borrow().mount_point_bytes().unwrap_or_default()
 }
 
 /// Answers the dialogs; the connect asked again or the machine deleted
 unsafe extern "C" fn drive(_data: *mut c_void) -> gffi::gboolean {
-    let waiting = WAITING.get();
-    if AGAIN.get() != 0 && !waiting.is_null() {
-        // SAFETY: the suite's app, a machine of it
-        unsafe {
-            if AGAIN.get() == 1 {
-                let r = remote_session_connect(app(), &*waiting, b"/virtual/again");
-                AGAIN_RESULT.set(r.is_ok());
-                AGAIN_ERROR.set(r.err().flatten().map_or(null_mut(), |e| lookin::glib::strdup(&e)));
-            } else {
-                remote_machine_delete(app(), waiting);
-            }
+    let waiting = WAITING.with_borrow(|w| w.clone());
+    if let (true, Some(waiting)) = (AGAIN.get() != 0, waiting) {
+        if AGAIN.get() == 1 {
+            let m = waiting.borrow().clone();
+            let r = remote_session_connect(app(), &m, b"/virtual/again");
+            AGAIN_RESULT.set(r.is_ok());
+            AGAIN_ERROR.set(r.err().flatten().map_or(null_mut(), |e| lookin::glib::strdup(&e)));
+        } else {
+            delete_machine(app(), &waiting);
         }
         AGAIN.set(0);
-        WAITING.set(null_mut());
+        WAITING.set(None);
     }
     let dialog = find_dialog();
     if dialog.is_null() {
@@ -401,24 +397,16 @@ fn seen_clear() {
     SEEN.with_borrow_mut(String::clear);
 }
 
-fn gs(v: &str) -> *mut c_char {
-    crate::support::app::gstr(v)
-}
-
-fn machine(id: &str, what: &str, name: &str) -> *mut RemoteMachine {
-    // SAFETY: a zeroed RemoteMachine as g_new0(), given to the app
-    unsafe {
-        let rm = gffi::g_malloc0(std::mem::size_of::<RemoteMachine>()) as *mut RemoteMachine;
-        (*rm).id = gs(id);
-        (*rm).name = gs(name);
-        (*rm).host = gs(&format!("{PREFIX}{what}"));
-        (*rm).remote_path = gs(&format!("{}/rmt", dirs().home));
-        (*rm).identity_file = gs("");
-        (*rm).mount_point = gs(&format!("/virtual/{id}"));
-        (*rm).is_connected = 1;
-        remote_machine_add(app(), rm);
-        rm
-    }
+fn machine(id: &str, what: &str, name: &str) -> MachineRef {
+    let mut rm = RemoteMachine::new();
+    rm.set_id(Some(id.as_bytes()));
+    rm.set_name(Some(name.as_bytes()));
+    rm.set_host(Some(format!("{PREFIX}{what}").as_bytes()));
+    rm.set_remote_path(Some(format!("{}/rmt", dirs().home).as_bytes()));
+    rm.set_identity_file(Some(b""));
+    rm.set_mount_point(Some(format!("/virtual/{id}").as_bytes()));
+    rm.is_connected = true;
+    add_machine(app(), rm)
 }
 
 fn setup(mux: bool) {
@@ -445,13 +433,10 @@ fn setup(mux: bool) {
         }
     }
     let app = app();
-    // SAFETY: the suite's app and its machines
-    unsafe {
-        while !remote_machine_list(app).is_null() {
-            let rm = (*remote_machine_list(app)).data as *mut RemoteMachine;
-            remote_session_close(&*rm);
-            remote_machine_delete(app, rm);
-        }
+    for rm in remote_machines(app) {
+        let m = rm.borrow().clone();
+        remote_session_close(&m);
+        delete_machine(app, &rm);
     }
     set_mux(mux);
     // SAFETY: the suite's app
@@ -469,13 +454,13 @@ fn setup(mux: bool) {
 
 /// remote_session_connect() with the dialogs answered meanwhile: its
 /// result and error text (None when NULL)
-fn connect_rm(rm: *mut RemoteMachine) -> (bool, Option<String>) {
-    let mount = if rm.is_null() { "/virtual/none".to_string() } else { s(mount_of(rm)).unwrap().to_string() };
-    // SAFETY: NULL or a machine of the app
-    let Some(m) = (unsafe { rm.as_ref() }) else { return (false, None) };
+fn connect_rm(rm: Option<&MachineRef>) -> (bool, Option<String>) {
+    let Some(rm) = rm else { return (false, None) };
+    let mount = mount_of(rm);
+    let m = rm.borrow().clone();
     // SAFETY: a callback of a timeout's signature
     let t = unsafe { gffi::g_timeout_add(10, Some(drive), null_mut()) };
-    let r = remote_session_connect(app(), m, mount.as_bytes());
+    let r = remote_session_connect(app(), &m, &mount);
     // SAFETY: our timeout
     unsafe { gffi::g_source_remove(t) };
     (r.is_ok(), r.err().flatten().map(|e| String::from_utf8(e).unwrap()))
@@ -495,39 +480,33 @@ fn notice_now() -> Option<&'static str> {
     s(unsafe { app_notice_get(app(), null_mut(), null_mut()) })
 }
 
-fn remote(p: *const c_char) -> bool {
-    // SAFETY: a C string
-    unsafe { vfs_is_remote(lookin::glib::cstr(p).unwrap_or_default()) }
+fn remote(p: &[u8]) -> bool {
+    vfs_is_remote(p)
 }
 
-fn open_master(rm: *mut RemoteMachine) {
-    // SAFETY: NULL or a machine of the app
-    if let Some(m) = unsafe { rm.as_ref() } {
-        remote_session_open_master(m);
+fn open_master(rm: Option<&MachineRef>) {
+    if let Some(rm) = rm {
+        remote_session_open_master(&rm.borrow().clone());
     }
 }
 
-fn close(rm: *mut RemoteMachine) {
-    // SAFETY: NULL or a machine of the app
-    if let Some(m) = unsafe { rm.as_ref() } {
-        remote_session_close(m);
+fn close(rm: Option<&MachineRef>) {
+    if let Some(rm) = rm {
+        remote_session_close(&rm.borrow().clone());
     }
 }
 
-fn files_open(rm: *mut RemoteMachine) {
-    // SAFETY: NULL or a machine of the app
-    if let Some(m) = unsafe { rm.as_ref() } {
-        remote_session_files_open(m);
+fn files_open(rm: Option<&MachineRef>) {
+    if let Some(rm) = rm {
+        remote_session_files_open(&rm.borrow().clone());
     }
 }
 
 /// A command for the machine (ssh_session_argv()), dropped
-fn command_for(rm: *mut RemoteMachine) {
-    // SAFETY: a machine of the app; the array is ours
-    unsafe {
-        let t = remote_machine_target(rm);
-        gffi::g_ptr_array_unref(ssh_session_argv(&t, 0).cast());
-    }
+fn command_for(rm: &MachineRef) {
+    let t = rm.borrow().target();
+    // SAFETY: the machine's target, its strings alive; the array is ours
+    unsafe { gffi::g_ptr_array_unref(ssh_session_argv(&t, 0).cast()) };
 }
 
 fn connect() {
@@ -536,45 +515,43 @@ fn connect() {
     }
     setup(true);
     let rm = machine("rem_ok", "ok", "Server");
-    let (ok, error) = connect_rm(rm);
+    let (ok, error) = connect_rm(Some(&rm));
     assert!(ok);
     assert_eq!(error, None);
     assert_eq!(notice_now(), None); // "Connecting to Server…" cleared
     assert_eq!(notices(), "[Connecting to Server…][-]");
     assert_eq!(take_log(), format!("master {PREFIX}ok\n"));
     // Up: not opened again
-    assert!(connect_rm(rm).0);
-    open_master(rm);
+    assert!(connect_rm(Some(&rm)).0);
+    open_master(Some(&rm));
     spin(200);
     assert_eq!(take_log(), "");
     // The files and a disk of its own mounted, then closed
-    // SAFETY: a machine of the app; the path is g_malloc'd
-    let disk = unsafe { owned(remote_machine_disk_local(rm, c"/srv".as_ptr())) }.expect("disk folder");
-    let dc = cstr(&disk);
-    files_open(rm);
-    assert!(remote(mount_of(rm)));
-    assert!(remote(dc.as_ptr()));
-    close(rm);
-    assert!(!remote(mount_of(rm)));
-    assert!(!remote(dc.as_ptr()));
+    let disk = rm.borrow_mut().disk_local(b"/srv").expect("disk folder");
+    files_open(Some(&rm));
+    assert!(remote(&mount_of(&rm)));
+    assert!(remote(&disk));
+    close(Some(&rm));
+    assert!(!remote(&mount_of(&rm)));
+    assert!(!remote(&disk));
     // Closed: its master opened again
-    open_master(rm);
+    open_master(Some(&rm));
     assert_eq!(wait_log(), format!("master {PREFIX}ok\n"));
     // NULL machine, no id, NULL mount: nothing
-    files_open(null_mut());
-    open_master(null_mut());
-    close(null_mut());
-    let (ok, error) = connect_rm(null_mut());
+    files_open(None);
+    open_master(None);
+    close(None);
+    let (ok, error) = connect_rm(None);
     assert!(!ok);
     assert_eq!(error, None);
-    // SAFETY: a machine of the app, its id put back
-    let id = unsafe { std::mem::replace(&mut (*rm).id, null_mut()) };
-    let (ok, error) = connect_rm(rm);
+    // Its id put back after
+    let id = rm.borrow().id_bytes();
+    rm.borrow_mut().set_id(None);
+    let (ok, error) = connect_rm(Some(&rm));
     assert!(!ok);
     assert_eq!(error, None);
-    open_master(rm);
-    // SAFETY: as above
-    unsafe { (*rm).id = id };
+    open_master(Some(&rm));
+    rm.borrow_mut().set_id(id.as_deref());
     spin(100);
     assert_eq!(take_log(), "");
     assert_eq!(seen(), "");
@@ -586,7 +563,7 @@ fn refused() {
     }
     setup(true);
     let rm = machine("rem_bad", "bad", "");
-    let (ok, error) = connect_rm(rm);
+    let (ok, error) = connect_rm(Some(&rm));
     assert!(!ok);
     let error = error.expect("an error");
     assert!(error.contains("Connection refused"), "{error}");
@@ -594,12 +571,12 @@ fn refused() {
     // The failure is the connect's: not noticed; the machine named by its host
     assert_eq!(notices(), format!("[Connecting to {PREFIX}bad…][-]"));
     // Failed: a command finding no master does not open it again
-    command_for(rm);
+    command_for(&rm);
     spin(300);
     assert_eq!(take_log(), "");
     // Opened in the background (asked): its failure noticed, by the host
     // (the machine has no name)
-    open_master(rm);
+    open_master(Some(&rm));
     assert_eq!(wait_log(), format!("master {PREFIX}bad\n"));
     wait_for(Duration::from_secs(10), || notice_now().is_some());
     let notice = notice_now().expect("a notice");
@@ -613,21 +590,18 @@ fn master_missing() {
     }
     setup(true);
     let off = machine("rem_off", "ok", "Off");
-    // SAFETY: a machine of the app
-    unsafe {
-        (*off).is_connected = 0;
-        (*off).port = 2222;
-    }
+    off.borrow_mut().is_connected = false;
+    off.borrow_mut().port = 2222;
     machine("rem_other", "ok-x", "Other");
     let rm = machine("rem_ok2", "ok", "Server");
     // A command for a machine not connected: nothing
-    command_for(off);
+    command_for(&off);
     spin(300);
     assert_eq!(take_log(), "");
     // For a connected one: its master opened
-    command_for(rm);
+    command_for(&rm);
     assert_eq!(wait_log(), format!("master {PREFIX}ok\n"));
-    close(rm);
+    close(Some(&rm));
 }
 
 fn password() {
@@ -637,38 +611,38 @@ fn password() {
     setup(true);
     let rm = machine("rem_ask", "ask", "Asking");
     // Typed: logged in, the secret not kept in the dialog
-    assert!(connect_rm(rm).0);
+    assert!(connect_rm(Some(&rm)).0);
     assert_eq!(seen(), "'SSH Authentication''Password:'[_Cancel][_OK] entry ''\n");
     assert_eq!(take_log(), format!("master {PREFIX}ask\nanswered\n"));
-    close(rm);
+    close(Some(&rm));
     // Wrong
     seen_clear();
     PASSWORD.set("wrong");
-    let (ok, error) = connect_rm(rm);
+    let (ok, error) = connect_rm(Some(&rm));
     assert!(!ok);
     let error = error.unwrap_or_default();
     assert!(error.contains("Permission denied"), "{error}");
-    close(rm);
+    close(Some(&rm));
     // Cancelled, dismissed: no answer
     for a in 1..=2 {
         seen_clear();
         take_log();
         PASSWORD.set("secret");
         ANSWER.set(a);
-        assert!(!connect_rm(rm).0);
+        assert!(!connect_rm(Some(&rm)).0);
         assert_eq!(take_log(), format!("master {PREFIX}ask\nno answer\n"));
-        close(rm);
+        close(Some(&rm));
     }
     // No window: refused without a dialog
     seen_clear();
     // SAFETY: the suite's app
     unsafe { (*app()).window = null_mut() };
     ANSWER.set(0);
-    assert!(!connect_rm(rm).0);
+    assert!(!connect_rm(Some(&rm)).0);
     assert_eq!(seen(), "");
     // SAFETY: the suite's app
     unsafe { (*app()).window = WIN.get().cast() };
-    close(rm);
+    close(Some(&rm));
 }
 
 fn confirm() {
@@ -677,19 +651,19 @@ fn confirm() {
     }
     setup(true);
     let rm = machine("rem_confirm", "confirm", "Host");
-    assert!(connect_rm(rm).0);
+    assert!(connect_rm(Some(&rm)).0);
     let seen = seen();
     assert!(seen.starts_with("'SSH Confirmation''The authenticity of host can't be established."), "{seen}");
     assert!(seen.ends_with("(yes/no)?'[_No][_Yes]\n"), "{seen}");
-    close(rm);
+    close(Some(&rm));
     for a in 1..=2 {
         // No, dismissed
         ANSWER.set(a);
-        let (ok, error) = connect_rm(rm);
+        let (ok, error) = connect_rm(Some(&rm));
         assert!(!ok);
         let error = error.unwrap_or_default();
         assert!(error.contains("Host key verification failed"), "{error}");
-        close(rm);
+        close(Some(&rm));
     }
 }
 
@@ -700,11 +674,11 @@ fn notice() {
     setup(true);
     let rm = machine("rem_notice", "notice", "N");
     // In the background: ssh's notice shown, trimmed and made valid UTF-8
-    open_master(rm);
+    open_master(Some(&rm));
     wait_driven(400);
     assert_eq!(notice_now(), Some("Warning: Permanently added the host key \u{fffd} to the list of known hosts."));
     assert_eq!(seen(), "");
-    close(rm);
+    close(Some(&rm));
 }
 
 fn again_and_deleted() {
@@ -715,16 +689,16 @@ fn again_and_deleted() {
     let rm = machine("rem_slow", "slow", "Slow");
     // Asked again while it waits: refused at once, without an error
     AGAIN.set(1);
-    WAITING.set(rm);
+    WAITING.set(Some(rm.clone()));
     AGAIN_ERROR.set(UNSET.as_ptr().cast_mut());
-    assert!(connect_rm(rm).0);
+    assert!(connect_rm(Some(&rm)).0);
     assert!(!AGAIN_RESULT.get());
     assert!(AGAIN_ERROR.get().is_null());
-    close(rm);
+    close(Some(&rm));
     // Deleted while it waits: not connected
     AGAIN.set(2);
-    WAITING.set(rm);
-    assert!(!connect_rm(rm).0);
+    WAITING.set(Some(rm.clone()));
+    assert!(!connect_rm(Some(&rm)).0);
 }
 
 fn no_mux() {
@@ -734,32 +708,28 @@ fn no_mux() {
     setup(false);
     let rm = machine("rem_files", "ok", "Files");
     // No master to open: the files' session is the connection
-    open_master(rm);
+    open_master(Some(&rm));
     spin(200);
     assert_eq!(take_log(), "");
-    let (ok, error) = connect_rm(rm);
+    let (ok, error) = connect_rm(Some(&rm));
     assert!(ok);
     assert_eq!(error, None);
-    assert!(remote(mount_of(rm)));
+    assert!(remote(&mount_of(&rm)));
     assert_eq!(take_log(), format!("sftp {PREFIX}ok\n"));
-    close(rm);
-    assert!(!remote(mount_of(rm)));
+    close(Some(&rm));
+    assert!(!remote(&mount_of(&rm)));
     // Refused: unmounted, the error kept
     let bad = machine("rem_files_bad", "bad", "Bad");
-    let (ok, error) = connect_rm(bad);
+    let (ok, error) = connect_rm(Some(&bad));
     assert!(!ok);
     assert!(error.is_some());
-    assert!(!remote(mount_of(bad)));
+    assert!(!remote(&mount_of(&bad)));
     // Its folder missing still says it is connected
     let gone = machine("rem_files_gone", "ok", "Gone");
-    // SAFETY: a machine of the app
-    unsafe {
-        gffi::g_free((*gone).remote_path.cast());
-        (*gone).remote_path = gs(&format!("{}/rmt/missing", dirs().home));
-    }
-    let (ok, error) = connect_rm(gone);
+    gone.borrow_mut().set_remote_path(Some(format!("{}/rmt/missing", dirs().home).as_bytes()));
+    let (ok, error) = connect_rm(Some(&gone));
     assert!(ok);
     assert_eq!(error, None);
-    close(gone);
+    close(Some(&gone));
     set_mux(true);
 }

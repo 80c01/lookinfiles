@@ -8,7 +8,7 @@ use crate::core::app_types::{AppData, VirtualLayout};
 use crate::core::remote_path::remote_path_locate;
 use crate::core::ssh_session::{ssh_session_argv, SSH_ARGV_NO_MUX, SSH_ARGV_TTY};
 use crate::editor::editor_notebooks::editor_remove_page;
-use crate::explorer::remote_store::{remote_find_by_id, remote_get_active_machine, remote_machine_target};
+use crate::explorer::remote_store::{active_machine, machine_copy};
 use crate::gettext::tr;
 use crate::glib::{cstr, cstring, strdup, Gboolean, TRUE};
 use crate::gtk_glue::{adopt, borrow_c, get_data_ptr, set_data_full, set_data_ptr, to_c};
@@ -374,23 +374,25 @@ unsafe fn spawn_shell(app: *mut AppData, term: &Term, cwd: Option<&[u8]>) {
         return;
     }
     let pending = PENDING_REMOTE_ID.take();
+    // A copy: its target is used while the terminal starts
     let rm = match &pending {
-        Some(id) => remote_find_by_id(app, id.as_ptr()),
-        None => remote_get_active_machine(app),
+        Some(id) => machine_copy(app, id.to_bytes()),
+        None => active_machine(app).map(|m| m.borrow().clone()),
     };
     PENDING_REMOTE_ID.set(pending);
-    if !rm.is_null() && !(*rm).host.is_null() && *(*rm).host != 0 {
+    if let Some(rm) = rm.filter(|m| m.host_bytes().is_some_and(|h| !h.is_empty())) {
         // Never through the OpenSSH master (its blocking writes to a slow tty
         // would stall SFTP and commands); with a libssh link, ssh_session_argv
         // uses the loopback relay whose per-channel flow control avoids that.
-        let t = remote_machine_target(rm);
+        let t = rm.target();
         let args = ssh_session_argv(std::ptr::addr_of!(t).cast(), SSH_ARGV_TTY | SSH_ARGV_NO_MUX);
         let mut argv: Vec<Vec<u8>> = crate::glib::ptr_array_items::<c_void>(args)
             .iter()
             .map(|&a| cstr(a as *const c_char).unwrap_or_default().to_vec())
             .collect();
         glib::ffi::g_ptr_array_free(args.cast(), TRUE);
-        let label = cstr(if !(*rm).name.is_null() && *(*rm).name != 0 { (*rm).name } else { (*rm).host }).unwrap_or_default();
+        let label = rm.label().unwrap_or_default();
+        let label = &label[..];
         set_data_string(term, REMOTE_LABEL_KEY, Some(label));
 
         // In the folder asked for when it is on the machine (a disk of it:
@@ -399,7 +401,7 @@ unsafe fn spawn_shell(app: *mut AppData, term: &Term, cwd: Option<&[u8]>) {
         if let Some(cwd) = cwd {
             remote_path_locate(app, cstring(cwd).as_ptr(), null_mut(), &mut remote_dir, null_mut());
         }
-        let remote_dir = crate::glib::take(remote_dir).or_else(|| cstr((*rm).remote_path).map(<[u8]>::to_vec));
+        let remote_dir = crate::glib::take(remote_dir).or_else(|| rm.remote_path_bytes());
         if let Some(dir) = remote_dir.filter(|d| !d.is_empty() && d != b"~") {
             argv.push([b"cd ".as_slice(), &remote_shell_dir(&dir), b" 2>/dev/null; exec $SHELL -l"].concat());
         }

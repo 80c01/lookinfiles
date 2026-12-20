@@ -24,9 +24,9 @@ use crate::explorer::machine_wsl::{
 use crate::explorer::remote::{
     connect_machine, remote_add_dialog, remote_connect_machine, remote_delete_selected,
     remote_disconnect_machine, remote_edit_dialog, remote_get_selected, remote_get_selected_folder,
-    remote_new_folder_dialog, remote_open_terminal, remote_rescan, remote_toggle_collapse_expand, SIDEBAR_VIEW_REMOTE,
+    remote_new_folder_dialog, remote_open_terminal, remote_rescan, remote_selected_id, remote_toggle_collapse_expand,
+    SIDEBAR_VIEW_REMOTE,
 };
-use crate::explorer::remote_store::find_machine;
 use crate::explorer::tree_nav::{select_row, tree_nav_selected};
 use crate::gettext::tr;
 use crate::glib::{Gboolean, FALSE, TRUE};
@@ -61,18 +61,16 @@ unsafe fn selected_is(app: *mut AppData, type_: &CStr) -> bool {
 /// # Safety
 /// `app` NULL or the application.
 pub unsafe extern "C" fn remote_connect_selected(app: *mut AppData) {
-    let rm = remote_get_selected(app);
-    if !rm.is_null() {
-        remote_connect_machine(app, rm);
+    if let Some(id) = remote_selected_id(app) {
+        remote_connect_machine(app, &id);
     }
 }
 
 /// # Safety
 /// `app` NULL or the application.
 pub unsafe extern "C" fn remote_disconnect_selected(app: *mut AppData) {
-    let rm = remote_get_selected(app);
-    if !rm.is_null() {
-        remote_disconnect_machine(app, rm);
+    if let Some(id) = remote_selected_id(app) {
+        remote_disconnect_machine(app, &id);
     }
 }
 
@@ -95,16 +93,17 @@ pub unsafe extern "C" fn remote_toggle_connect_selected(app: *mut AppData) {
         remote_activate_selected(app);
         return;
     }
-    let rm = remote_get_selected(app);
-    if rm.is_null() {
-        return;
-    }
+    let Some(rm) = remote_get_selected(app) else { return };
+    let (id, connected) = {
+        let m = rm.borrow();
+        (m.id_bytes().unwrap_or_default(), m.is_connected)
+    };
     // c: connect (staying here), or disconnect a connected machine; Enter
     // connects and opens it
-    if (*rm).is_connected != FALSE {
-        remote_disconnect_machine(app, rm);
+    if connected {
+        remote_disconnect_machine(app, &id);
     } else {
-        connect_machine(app, rm, false);
+        connect_machine(app, &id, false);
     }
 }
 
@@ -127,20 +126,19 @@ pub unsafe extern "C" fn remote_activate_selected(app: *mut AppData) {
         if !machine_disks_activate_selected(app) {
             // A hint row: connect its machine
             let id = machine_disks_selected_machine(app).unwrap_or_default();
-            remote_connect_machine(app, find_machine(app, &id));
+            remote_connect_machine(app, &id);
         }
         return;
     }
-    if !remote_get_selected_folder(app).is_null() {
+    if remote_get_selected_folder(app).is_some() {
         explorer_tree_toggle_expanded((*app).tree, tree_nav_selected(app));
         return;
     }
-    let rm = remote_get_selected(app);
-    if rm.is_null() {
+    let Some(id) = remote_selected_id(app) else {
         remote_add_dialog(app);
         return;
-    }
-    remote_connect_machine(app, rm);
+    };
+    remote_connect_machine(app, &id);
 }
 
 /// # Safety
@@ -162,9 +160,8 @@ pub unsafe extern "C" fn remote_open_terminal_selected(app: *mut AppData) {
         machine_disks_terminal_selected(app);
         return;
     }
-    let rm = remote_get_selected(app);
-    if !rm.is_null() {
-        remote_open_terminal(app, rm);
+    if let Some(id) = remote_selected_id(app) {
+        remote_open_terminal(app, &id);
     }
 }
 
@@ -274,7 +271,7 @@ fn tr_text(msgid: &str) -> String {
 /// `app` is the application.
 unsafe fn menu_entries(app: *mut AppData) -> Vec<Entry> {
     let mut out = Vec::new();
-    let rm = remote_get_selected(app);
+    let rm = remote_get_selected(app).map(|m| m.borrow().is_connected);
     let folder = remote_get_selected_folder(app);
     let local = local_machine_selected(app);
     let disk = local_machine_selected_disk(app);
@@ -290,8 +287,8 @@ unsafe fn menu_entries(app: *mut AppData) -> Vec<Entry> {
             out.push(Entry::Item($label, $shortcut, $action))
         };
     }
-    if !rm.is_null() {
-        if (*rm).is_connected == FALSE {
+    if let Some(connected) = rm {
+        if !connected {
             it!(tr_text("Connect (Browse Files)"), enter, ACT_CONNECT);
             it!(tr_text("Connect"), c, ACT_TOGGLE_CONNECT);
         } else {
@@ -348,13 +345,13 @@ unsafe fn menu_entries(app: *mut AppData) -> Vec<Entry> {
         it!(tr_text("Expand / Collapse"), enter, ACT_ACTIVATE);
         sep!();
     }
-    if !folder.is_null() {
+    if folder.is_some() {
         it!(tr_text("Expand / Collapse"), enter, ACT_ACTIVATE);
         it!(tr_text("Edit Folder…"), Some("F2"), ACT_EDIT);
         it!(tr_text("Delete Folder"), Some("Delete"), ACT_DELETE);
         sep!();
     }
-    it!(if folder.is_null() { tr_text("Add Remote Machine…") } else { tr_text("Add Machine Here…") }, Some("a"), ACT_ADD);
+    it!(if folder.is_none() { tr_text("Add Remote Machine…") } else { tr_text("Add Machine Here…") }, Some("a"), ACT_ADD);
     it!(tr_text("New Folder…"), Some("Shift+A"), ACT_NEW_FOLDER);
     it!(tr_text("Re-scan ~/.ssh/config"), Some("F5"), ACT_RESCAN);
     it!(tr_text("Collapse / Expand All"), None, ACT_COLLAPSE);

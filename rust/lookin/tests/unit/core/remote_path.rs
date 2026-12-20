@@ -11,10 +11,7 @@ use lookin::core::remote_path::{
 };
 use lookin::core::ssh_session::SshTarget;
 use lookin::core::vfs::{vfs_mount, vfs_unmount};
-use lookin::explorer::remote_store::{
-    remote_free, remote_machine_add, remote_machine_clear_disk_mounts, remote_machine_disk_local, remote_machine_mount_nth,
-    RemoteMachine,
-};
+use lookin::explorer::remote_store::{add_machine, remote_free, MachineRef, RemoteMachine};
 use std::ffi::{c_char, CString};
 use std::path::Path;
 use std::ptr::{null, null_mut};
@@ -65,14 +62,17 @@ fn new_app() -> *mut AppData {
     unsafe { g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData }
 }
 
-fn new_machine() -> *mut RemoteMachine {
-    // SAFETY: a zeroed RemoteMachine as g_new0() gives (the app takes it)
-    unsafe { g_malloc0(std::mem::size_of::<RemoteMachine>()) as *mut RemoteMachine }
-}
-
-fn add(app: *mut AppData, rm: *mut RemoteMachine) {
-    // SAFETY: an app of ours; the machine handed over
-    unsafe { remote_machine_add(app, rm) };
+/// A machine with these fields (None: not set), added to app
+fn add(app: *mut AppData, id: &str, name: Option<&str>, host: Option<&str>, remote_path: Option<&str>, mount: Option<&str>,
+       connected: bool) -> MachineRef {
+    let mut rm = RemoteMachine::new();
+    rm.set_id(Some(id.as_bytes()));
+    rm.set_name(name.map(str::as_bytes));
+    rm.set_host(host.map(str::as_bytes));
+    rm.set_remote_path(remote_path.map(str::as_bytes));
+    rm.set_mount_point(mount.map(str::as_bytes));
+    rm.is_connected = connected;
+    add_machine(app, rm)
 }
 
 fn map_to(path: &str, mount: &str, name: &str, root: Option<&str>) -> Option<String> {
@@ -120,10 +120,8 @@ fn parse(app: *mut AppData, text: &str, local: &mut Option<String>) -> bool {
     r
 }
 
-fn disk_local(rm: *mut RemoteMachine, root: &str) -> Option<String> {
-    let r = cstr(root);
-    // SAFETY: a machine of ours; a C string; the path handed over
-    unsafe { owned(remote_machine_disk_local(rm, r.as_ptr())) }
+fn disk_local(rm: &MachineRef, root: &str) -> Option<String> {
+    rm.borrow_mut().disk_local(root.as_bytes()).map(|v| String::from_utf8(v).unwrap())
 }
 
 fn check_display(path: &str, root: Option<&str>, expected: Option<&str>) {
@@ -176,22 +174,8 @@ fn empty_target() -> SshTarget {
 
 fn connected_machines() {
     let app = new_app();
-    let off = new_machine();
-    let on = new_machine();
-    // SAFETY: machines of ours, handed to the app; strings g_malloc'd
-    unsafe {
-        (*off).id = dup(Some("rem_0"));
-        (*off).name = dup(Some("srv"));
-        (*off).host = dup(Some("off.example"));
-        (*off).mount_point = dup(Some("/mnt/off"));
-        add(app, off);
-        (*on).id = dup(Some("rem_1"));
-        (*on).host = dup(Some("srv.example"));
-        (*on).remote_path = dup(Some("/data"));
-        (*on).mount_point = dup(Some(MOUNT));
-        (*on).is_connected = 1;
-        add(app, on);
-    }
+    add(app, "rem_0", Some("srv"), Some("off.example"), None, Some("/mnt/off"), false);
+    let on = add(app, "rem_1", None, Some("srv.example"), Some("/data"), Some(MOUNT), true);
 
     assert_eq!(display(app, &m("/a")).as_deref(), Some("srv.example:/data/a")); // no name: the host
     assert_eq!(display(app, "/mnt/off/a").as_deref(), Some("/mnt/off/a")); // not connected
@@ -230,11 +214,9 @@ fn connected_machines() {
         assert_eq!(display_name(app, path).as_deref(), Some(*name));
         assert_eq!(display_parent(app, path).as_deref(), *parent);
     }
-    // SAFETY: the machine of ours, still in the app
-    unsafe { set(&mut (*on).remote_path, Some("/")) };
+    on.borrow_mut().set_remote_path(Some(b"/"));
     assert_eq!(display_parent(app, &m("/etc")).as_deref(), Some("srv.example:/"));
-    // SAFETY: as above
-    unsafe { set(&mut (*on).remote_path, Some("~")) };
+    on.borrow_mut().set_remote_path(Some(b"~"));
     assert_eq!(display_parent(app, &m("/a")).as_deref(), Some("srv.example:~"));
 
     // SAFETY: an app of ours; outputs handed over
@@ -246,11 +228,11 @@ fn connected_machines() {
         set(&mut (*app).current_remote_id, Some("rem_0")); // not connected
         assert!(remote_path_active(app, &mut t, &mut machine) == 0);
         set(&mut (*app).current_remote_id, None);
-
-        (*on).is_connected = 0; // remote_free() would unmount it
-        remote_free(app);
-        g_free(app.cast());
     }
+    on.borrow_mut().is_connected = false; // remote_free() would unmount it
+    remote_free(app);
+    // SAFETY: the app of ours
+    unsafe { g_free(app.cast()) };
 }
 
 /// The empty folders of a runtime directory of the test, then itself
@@ -266,31 +248,16 @@ fn disk_mounts() {
     let runtime = tmp_dir("lookin-rp-XXXXXX");
     setenv("XDG_RUNTIME_DIR", runtime.to_str().unwrap());
     let app = new_app();
-    let rm = new_machine();
-    // SAFETY: a machine of ours, handed to the app
-    unsafe {
-        (*rm).id = dup(Some("rem_9"));
-        (*rm).name = dup(Some("box"));
-        (*rm).host = dup(Some("box.example"));
-        (*rm).remote_path = dup(Some("~"));
-        (*rm).mount_point = dup(Some(MOUNT));
-        (*rm).is_connected = 1;
-    }
-    add(app, rm);
+    let rm = add(app, "rem_9", Some("box"), Some("box.example"), Some("~"), Some(MOUNT), true);
 
-    let disk = disk_local(rm, "/mnt/data/").expect("a disk mount");
+    let disk = disk_local(&rm, "/mnt/data/").expect("a disk mount");
     assert!(Path::new(&disk).is_dir());
     assert!(!disk.starts_with(MOUNT));
-    let again = disk_local(rm, "/mnt/data"); // the same one
+    let again = disk_local(&rm, "/mnt/data"); // the same one
     assert_eq!(again.as_deref(), Some(disk.as_str()));
-    let (mut local, mut root): (*const c_char, *const c_char) = (null(), null());
-    // SAFETY: a machine of ours; outputs kept by the machine
-    unsafe {
-        assert!(remote_machine_mount_nth(rm, 1, &mut local, &mut root) != 0);
-        assert_eq!(borrowed(local), Some(disk.as_str()));
-        assert_eq!(borrowed(root), Some("/mnt/data"));
-        assert!(remote_machine_mount_nth(rm, 2, null_mut(), null_mut()) == 0);
-    }
+    let mounts = rm.borrow().mounts();
+    assert_eq!(mounts.len(), 2);
+    assert_eq!(mounts[1], (disk.as_bytes().to_vec(), Some(b"/mnt/data".to_vec())));
 
     let inside = Path::new(&disk).join("a").join("b.txt").to_str().unwrap().to_string();
     assert_eq!(display(app, &inside).as_deref(), Some("box:/mnt/data/a/b.txt"));
@@ -312,21 +279,17 @@ fn disk_mounts() {
     assert!(parsed.is_none());
 
     // A disk inside an absolute remote directory: below the mount point
-    // SAFETY: the machine of ours, still in the app
-    unsafe { set(&mut (*rm).remote_path, Some("/srv")) };
-    assert_eq!(disk_local(rm, "/srv/www").as_deref(), Some(m("/www").as_str()));
-    // SAFETY: as above
-    unsafe { set(&mut (*rm).remote_path, Some("/")) };
-    assert_eq!(disk_local(rm, "/").as_deref(), Some(MOUNT));
+    rm.borrow_mut().set_remote_path(Some(b"/srv"));
+    assert_eq!(disk_local(&rm, "/srv/www").as_deref(), Some(m("/www").as_str()));
+    rm.borrow_mut().set_remote_path(Some(b"/"));
+    assert_eq!(disk_local(&rm, "/").as_deref(), Some(MOUNT));
 
-    // SAFETY: the machine and app of ours, freed once
-    unsafe {
-        remote_machine_clear_disk_mounts(rm);
-        assert!(!Path::new(&disk).exists()); // its empty folder removed
-        (*rm).is_connected = 0;
-        remote_free(app);
-        g_free(app.cast());
-    }
+    rm.borrow_mut().clear_disk_mounts();
+    assert!(!Path::new(&disk).exists()); // its empty folder removed
+    rm.borrow_mut().is_connected = false;
+    remote_free(app);
+    // SAFETY: the app of ours
+    unsafe { g_free(app.cast()) };
     remove_runtime(&runtime);
 }
 
@@ -349,23 +312,10 @@ fn edges() {
     let runtime = tmp_dir("lookin-rp-XXXXXX");
     setenv("XDG_RUNTIME_DIR", runtime.to_str().unwrap());
     let app = new_app();
-    let blank = new_machine(); // named "": its host
-    let nohost = new_machine(); // no host: never located
-    // SAFETY: machines of ours, handed to the app
-    unsafe {
-        (*blank).id = dup(Some("rem_b"));
-        (*blank).name = dup(Some(""));
-        (*blank).host = dup(Some("h.example"));
-        (*blank).remote_path = dup(Some("~"));
-        (*blank).mount_point = dup(Some(MOUNT));
-        (*blank).is_connected = 1;
-        add(app, blank);
-        (*nohost).id = dup(Some("rem_n"));
-        (*nohost).name = dup(Some("nh"));
-        (*nohost).mount_point = dup(Some("/mnt/nh"));
-        (*nohost).is_connected = 1;
-        add(app, nohost);
-    }
+    // named "": its host
+    let blank = add(app, "rem_b", Some(""), Some("h.example"), Some("~"), Some(MOUNT), true);
+    // no host: never located
+    let nohost = add(app, "rem_n", Some("nh"), None, None, Some("/mnt/nh"), true);
     assert_eq!(display(app, &m("/a")).as_deref(), Some("h.example:~/a"));
     assert_eq!(display_name(app, MOUNT).as_deref(), Some("h.example"));
     let mut remote: *mut c_char = null_mut();
@@ -377,13 +327,13 @@ fn edges() {
         assert!(machine.is_null());
     }
     // A disk's own folder: its parent is where the disk is
-    let disk = disk_local(blank, "/mnt/data").unwrap();
+    let disk = disk_local(&blank, "/mnt/data").unwrap();
     assert_eq!(display_parent(app, &disk).as_deref(), Some("h.example:/mnt"));
     // The workspace machine needs a host
     // SAFETY: the app and machine of ours; machine NULL or handed over
     unsafe {
         (*app).current_remote_id = dup(Some("rem_b"));
-        set(&mut (*blank).host, Some(""));
+        blank.borrow_mut().set_host(Some(b""));
         assert!(remote_path_active(app, null_mut(), &mut machine) == 0);
         assert!(machine.is_null());
     }
@@ -405,33 +355,19 @@ fn edges() {
     // A machine without name nor host holds the path first: written by
     // the next one, at its own folder ("s:~" has no '/': its parent "s:")
     let app2 = new_app();
-    let anon = new_machine();
-    let named = new_machine();
-    // SAFETY: machines of ours, handed to app2
-    unsafe {
-        (*anon).id = dup(Some("rem_a"));
-        (*anon).mount_point = dup(Some("/run"));
-        (*anon).is_connected = 1;
-        add(app2, anon);
-        (*named).id = dup(Some("rem_s"));
-        (*named).name = dup(Some("s"));
-        (*named).host = dup(Some("h"));
-        (*named).mount_point = dup(Some(MOUNT));
-        (*named).is_connected = 1;
-        add(app2, named);
-    }
+    let anon = add(app2, "rem_a", None, None, None, Some("/run"), true);
+    let named = add(app2, "rem_s", Some("s"), Some("h"), None, Some(MOUNT), true);
     assert_eq!(display_parent(app2, MOUNT).as_deref(), Some("s:"));
-    // SAFETY: the apps and machines of ours, freed once
+    anon.borrow_mut().is_connected = false;
+    named.borrow_mut().is_connected = false;
+    remote_free(app2);
+    blank.borrow_mut().clear_disk_mounts();
+    blank.borrow_mut().is_connected = false;
+    nohost.borrow_mut().is_connected = false;
+    remote_free(app);
+    // SAFETY: the apps of ours, freed once
     unsafe {
-        (*anon).is_connected = 0;
-        (*named).is_connected = 0;
-        remote_free(app2);
         g_free(app2.cast());
-
-        remote_machine_clear_disk_mounts(blank);
-        (*blank).is_connected = 0;
-        (*nohost).is_connected = 0;
-        remote_free(app);
         app_events_free(app);
         g_free(app.cast());
     }

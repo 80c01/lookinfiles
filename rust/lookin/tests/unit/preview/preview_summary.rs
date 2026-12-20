@@ -11,9 +11,9 @@ use lookin::explorer::explorer_row::*;
 use lookin::explorer::remote_store::RemoteMachine;
 use lookin::preview::preview_summary::*;
 use lookin::search::deep_search_store::SavedDeepSearch;
-use std::ffi::{c_char, c_int, c_long};
+use std::ffi::{c_int, c_long};
 use std::path::Path;
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "preview_summary",
@@ -44,11 +44,6 @@ type Row = *mut lookin::explorer::explorer_row::ExplorerRow;
 
 /// CANVAS_PAGE_FILE (canvas/canvas_doc.rs)
 const CANVAS_PAGE_FILE: &str = "page.xml";
-
-/// A C string kept for the length of a case (the structs point into it)
-fn leak(s: &str) -> *mut c_char {
-    cstr(s).into_raw()
-}
 
 fn text(t: Option<Vec<u8>>) -> Option<String> {
     t.map(|t| String::from_utf8(t).unwrap())
@@ -98,17 +93,15 @@ fn summary_container(row: Row) -> Option<String> {
 }
 
 fn remote() {
-    // SAFETY: plain data, all zero ({0})
-    let mut rm: RemoteMachine = unsafe { std::mem::zeroed() };
-    rm.name = leak("web");
-    rm.host = leak("web.example.com");
-    rm.user = leak("");
+    let mut rm = RemoteMachine::new();
+    rm.set_name(Some(b"web"));
+    rm.set_host(Some(b"web.example.com"));
+    rm.set_user(Some(b""));
     rm.port = 2222;
-    rm.remote_path = leak("/srv");
-    rm.identity_file = leak("");
-    rm.from_ssh_config = 1;
-    // SAFETY: a machine (the layout of remote_store.rs)
-    let s = text(unsafe { preview_summary_remote(&rm) }).unwrap();
+    rm.set_remote_path(Some(b"/srv"));
+    rm.set_identity_file(Some(b""));
+    rm.from_ssh_config = true;
+    let s = text(preview_summary_remote(Some(&rm))).unwrap();
     assert!(s.contains("Remote Machine: web\n"));
     assert!(s.contains("(default)"));
     assert!(s.contains("Auto-discovered from ~/.ssh/config"));
@@ -119,8 +112,7 @@ fn remote() {
     assert_eq!(column_of(&s, "Remote Path:", "/srv"), col);
     // Shortcut descriptions aligned too
     assert_eq!(column_of(&s, "• t ", "Open SSH"), column_of(&s, "• F5", "Re-scan"));
-    // SAFETY: NULL is allowed
-    assert!(unsafe { preview_summary_remote(null()) }.is_none());
+    assert!(preview_summary_remote(None).is_none());
 }
 
 fn summary_local(host: &str, user: Option<&str>, home: Option<&str>, system: Option<&str>, current: bool) -> String {
