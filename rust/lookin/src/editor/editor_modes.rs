@@ -15,7 +15,7 @@ use crate::core::remote_path::{remote_path_display, remote_path_parse};
 use crate::core::text_encoding;
 use crate::debug::debug_session::debug_handle_key;
 use crate::editor::editor_block_cursor::{emacs_block_cursor_free, emacs_block_cursor_set};
-use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
+use crate::editor::editor_defs::{tab_ref, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use crate::editor::editor_emacs::{emacs_build_ui, emacs_close_minibuffer, emacs_echo, emacs_handle_key};
 use crate::editor::editor_expand::{editor_expand_claims_key, editor_expand_handle_key};
 use crate::editor::editor_fold::{editor_fold_claims_key, editor_fold_handle_key};
@@ -1049,14 +1049,13 @@ fn on_view_ctrl_click(tab: *mut EditorTab, gesture: &gtk4::GestureClick, n_press
     }
 }
 
-unsafe extern "C" fn can_auto_complete(tab: *mut EditorTab) -> Gboolean {
-    if tab.is_null() || (*tab).mode == EDITOR_MODE_ORGMODE {
-        return FALSE;
+fn can_auto_complete(tab: *mut EditorTab) -> bool {
+    match tab_ref(tab).map(|t| t.mode) {
+        None | Some(EDITOR_MODE_ORGMODE) => false,
+        // SAFETY: a live tab
+        Some(EDITOR_MODE_VIM) => (unsafe { vim_is_inserting(tab) }) != FALSE,
+        Some(_) => true,
     }
-    if (*tab).mode == EDITOR_MODE_VIM {
-        return vim_is_inserting(tab);
-    }
-    TRUE
 }
 
 /// # Safety
@@ -1354,7 +1353,7 @@ pub unsafe extern "C" fn editor_modes_handle_key(app: *mut AppData, tab: *mut Ed
         return FALSE;
     }
     let st = state_of(tab);
-    if code_complete_handle_key(tab, keyval, state) != FALSE
+    if code_complete_handle_key(tab, keyval, state)
        || editor_fold_handle_key(tab, keyval, state) != FALSE
        || editor_expand_handle_key(tab, keyval, state) != FALSE
        || editor_latex_handle_key(tab, keyval, state) != FALSE

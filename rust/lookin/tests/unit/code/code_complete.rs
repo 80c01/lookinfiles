@@ -50,8 +50,8 @@ fn fini() {
 
 const COMPLETION: &str = "textDocument/completion";
 
-unsafe extern "C" fn can_auto(_tab: *mut EditorTab) -> glib::ffi::gboolean {
-    AUTO_OK.get() as glib::ffi::gboolean
+fn can_auto(_tab: *mut EditorTab) -> bool {
+    AUTO_OK.get()
 }
 
 struct World {
@@ -200,13 +200,11 @@ fn text_of(w: &World) -> String {
 }
 
 fn key(w: &World, keyval: u32, state: gdk::GdkModifierType) -> bool {
-    // SAFETY: the world's tab
-    unsafe { code_complete_handle_key(w.tab, keyval as c_uint, state) != 0 }
+    code_complete_handle_key(w.tab, keyval as c_uint, state)
 }
 
 fn trigger(w: &World) {
-    // SAFETY: the world's app and tab
-    unsafe { code_complete_trigger(w.app, w.tab) };
+    code_complete_trigger(w.app, w.tab);
 }
 
 fn insert(w: &World, s: &str) {

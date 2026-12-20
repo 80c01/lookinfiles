@@ -12,6 +12,8 @@ use crate::code::code_symbol::{code_is_word_char, code_lang_from_name};
 use crate::code::lsp_edit::lsp_edit_buffer_identifiers;
 use crate::code::lsp_protocol::LspCompletionList;
 use crate::core::app_types::{AppData, EditorTab};
+use crate::editor::editor_defs::{tab_buffer, tab_container, tab_path, tab_ref, tab_view};
+use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::glib as g;
 use crate::theme::palette::{palette_color, PAL_FG_SUBTLE};
 use crate::theme::theme::theme_add_css_str;
@@ -19,7 +21,7 @@ use gtk4::gdk;
 use gtk4::gdk::ffi as gdkffi;
 use gtk4::gio;
 use gtk4::glib;
-use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
+use gtk4::glib::translate::ToGlibPtr;
 use gtk4::graphene;
 use gtk4::prelude::*;
 use std::cell::{Cell, Ref, RefCell};
@@ -28,7 +30,6 @@ use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 type Gboolean = glib::ffi::gboolean;
-const TRUE: Gboolean = 1;
 const FALSE: Gboolean = 0;
 
 const COMPLETE_KEY: &str = "code-complete-state";
@@ -44,7 +45,7 @@ const SYM_VARIABLE: c_int = 5;
 const MODE_ORGMODE: c_int = 3;
 
 /// CodeCompleteCanAutoFunc
-pub type CodeCompleteCanAutoFunc = Option<unsafe extern "C" fn(tab: *mut EditorTab) -> Gboolean>;
+pub type CodeCompleteCanAutoFunc = Option<fn(tab: *mut EditorTab) -> bool>;
 
 // --- One item ---
 
@@ -114,26 +115,16 @@ struct CodeComplete {
 type C = Rc<CodeComplete>;
 
 /// The view of a tab
-///
-/// # Safety
-/// `tab` is NULL or an editor tab.
-unsafe fn view_of(tab: *mut EditorTab) -> Option<gtk4::TextView> {
-    if tab.is_null() || (*tab).view.is_null() {
-        return None;
-    }
-    Some(from_glib_none((*tab).view.cast::<gtk4::ffi::GtkTextView>()))
+fn view_of(tab: *mut EditorTab) -> Option<gtk4::TextView> {
+    tab_view(tab)
 }
 
 fn comp_of_view(view: &gtk4::TextView) -> Option<C> {
-    // SAFETY: only code_complete_attach() sets this key, to a C
-    unsafe { view.data::<C>(COMPLETE_KEY).map(|c| c.as_ref().clone()) }
+    rust_data::<_, CodeComplete>(view, COMPLETE_KEY)
 }
 
 /// The completion state of a tab
-///
-/// # Safety
-/// `tab` is NULL or an editor tab.
-unsafe fn comp_of(tab: *mut EditorTab) -> Option<C> {
+fn comp_of(tab: *mut EditorTab) -> Option<C> {
     view_of(tab).and_then(|v| comp_of_view(&v))
 }
 
@@ -199,18 +190,11 @@ struct Prefix {
 impl CodeComplete {
     /// The tab's buffer
     fn buffer(&self) -> Option<gtk4::TextBuffer> {
-        // SAFETY: the state's tab, alive with its view
-        unsafe {
-            if self.tab.is_null() || (*self.tab).buffer.is_null() {
-                return None;
-            }
-            Some(from_glib_none((*self.tab).buffer))
-        }
+        tab_buffer(self.tab)
     }
 
     fn view(&self) -> Option<gtk4::TextView> {
-        // SAFETY: the state's tab
-        unsafe { view_of(self.tab) }
+        view_of(self.tab)
     }
 
     fn has_focus(&self) -> bool {
@@ -218,8 +202,7 @@ impl CodeComplete {
     }
 
     fn lang(&self) -> c_int {
-        // SAFETY: the state's tab
-        let lang = unsafe { g::cstr((*self.tab).path) }.map_or(LANG_C, code_lang_from_name);
+        let lang = tab_path(self.tab).map_or(LANG_C, |p| code_lang_from_name(&p));
         if lang == LANG_NONE {
             LANG_C
         } else {
@@ -229,8 +212,7 @@ impl CodeComplete {
 
     /// Whether can_auto lets it complete as typed
     fn auto_allowed(&self) -> bool {
-        // SAFETY: the state's tab, as can_auto wants it
-        self.can_auto.is_none_or(|f| unsafe { f(self.tab) } != FALSE)
+        self.can_auto.is_none_or(|f| f(self.tab))
     }
 
     fn current_prefix(&self, buf: &gtk4::TextBuffer) -> Prefix {
@@ -395,13 +377,7 @@ fn ensure_popover(cc: &C) -> Option<Ui> {
     if let Some(ui) = cc.ui() {
         return Some(ui);
     }
-    // SAFETY: the state's tab
-    let container: gtk4::Widget = unsafe {
-        if (*cc.tab).container.is_null() {
-            return None;
-        }
-        from_glib_none((*cc.tab).container)
-    };
+    let container = tab_container(cc.tab)?;
     ensure_css();
 
     let popover = gtk4::Popover::new();
@@ -459,13 +435,7 @@ fn ensure_popover(cc: &C) -> Option<Ui> {
 
 fn position_and_show(cc: &C, ui: &Ui) {
     let (Some(view), Some(buf)) = (cc.view(), cc.buffer()) else { return };
-    // SAFETY: the state's tab
-    let container: gtk4::Widget = unsafe {
-        if (*cc.tab).container.is_null() {
-            return;
-        }
-        from_glib_none((*cc.tab).container)
-    };
+    let Some(container) = tab_container(cc.tab) else { return };
     let it = buf.iter_at_mark(&buf.get_insert());
     let r = view.iter_location(&it);
     let (wx, wy) = view.buffer_to_window_coords(gtk4::TextWindowType::Widget, r.x(), r.y());
@@ -616,53 +586,43 @@ fn schedule(cc: &C, delay: u64) {
 }
 
 /// Dismiss the completion popover if visible
-///
-/// # Safety
-/// `tab` is NULL or an editor tab.
-pub unsafe extern "C" fn code_complete_hide(tab: *mut EditorTab) {
+pub fn code_complete_hide(tab: *mut EditorTab) {
     if let Some(cc) = comp_of(tab) {
         cc.hide();
     }
 }
 
 /// Manually trigger completion at the cursor (Ctrl+Space, C-M-i / M-/)
-///
-/// # Safety
-/// `tab` is NULL or an editor tab.
-pub unsafe extern "C" fn code_complete_trigger(_app: *mut AppData, tab: *mut EditorTab) {
+pub fn code_complete_trigger(_app: *mut AppData, tab: *mut EditorTab) {
     let Some(cc) = comp_of(tab) else { return };
-    if (*tab).buffer.is_null() || (*tab).mode == MODE_ORGMODE {
+    if tab_buffer(tab).is_none() || tab_ref(tab).is_some_and(|t| t.mode == MODE_ORGMODE) {
         return;
     }
     start_completion(&cc, None, true);
 }
 
 /// Handle navigation / accept / dismiss keys while the popover is
-/// visible: TRUE if the key was consumed
-///
-/// # Safety
-/// `tab` is NULL or an editor tab.
-pub unsafe extern "C" fn code_complete_handle_key(tab: *mut EditorTab, keyval: c_uint, state: gdkffi::GdkModifierType)
-                                                  -> Gboolean {
-    let Some(cc) = comp_of(tab).filter(|c| c.visible.get()) else { return FALSE };
-    let Some(ui) = cc.ui() else { return FALSE };
+/// visible: true if the key was consumed
+pub fn code_complete_handle_key(tab: *mut EditorTab, keyval: c_uint, state: gdkffi::GdkModifierType) -> bool {
+    let Some(cc) = comp_of(tab).filter(|c| c.visible.get()) else { return false };
+    let Some(ui) = cc.ui() else { return false };
     let n = ui.store.n_items();
     if n == 0 {
-        return FALSE;
+        return false;
     }
     let ctrl = (state & gdkffi::GDK_CONTROL_MASK) != 0;
     let key = keyval as c_int;
 
     if key == gdkffi::GDK_KEY_Escape {
         cc.hide();
-        return TRUE;
+        return true;
     }
     if (key == gdkffi::GDK_KEY_Tab || key == gdkffi::GDK_KEY_ISO_Left_Tab || key == gdkffi::GDK_KEY_Return
         || key == gdkffi::GDK_KEY_KP_Enter)
        && !ctrl
     {
         apply_selected(&cc);
-        return TRUE;
+        return true;
     }
     let invalid = gtk4::INVALID_LIST_POSITION;
     let cur = ui.selection.selected();
@@ -680,11 +640,11 @@ pub unsafe extern "C" fn code_complete_handle_key(tab: *mut EditorTab, keyval: c
             0
         }
     } else {
-        return FALSE;
+        return false;
     };
     ui.selection.set_selected(next);
     ui.list.scroll_to(next, gtk4::ListScrollFlags::NONE, None);
-    TRUE
+    true
 }
 
 fn is_trigger_char(cc: &CodeComplete, text: &[u8]) -> bool {
@@ -697,12 +657,10 @@ fn is_trigger_char(cc: &CodeComplete, text: &[u8]) -> bool {
 }
 
 fn on_insert_text_after(cc: &C, text: &[u8]) {
-    // SAFETY: the state's tab
-    let (passive, mode) = unsafe { ((*cc.tab).view_passive, (*cc.tab).mode) };
+    let Some((passive, mode)) = tab_ref(cc.tab).map(|t| (t.view_passive, t.mode)) else { return };
     if cc.applying.get() || passive != FALSE || !cc.has_focus() {
         return;
     }
-    // SAFETY: the state's tab
     if mode == MODE_ORGMODE || !code_nav_is_code(cc.tab) {
         return;
     }
@@ -785,10 +743,7 @@ impl Drop for CodeComplete {
 }
 
 /// Stop completing in tab (its view is going)
-///
-/// # Safety
-/// `tab` is NULL or an editor tab.
-pub unsafe extern "C" fn code_complete_detach(tab: *mut EditorTab) {
+pub fn code_complete_detach(tab: *mut EditorTab) {
     let Some(view) = view_of(tab) else { return };
     let Some(cc) = comp_of_view(&view) else { return };
     if let Some(id) = cc.destroy_handler.take() {
@@ -799,15 +754,12 @@ pub unsafe extern "C" fn code_complete_detach(tab: *mut EditorTab) {
 
 /// Complete in tab: as it is typed (when can_auto says so, may be NULL)
 /// and on demand
-///
-/// # Safety
-/// `app` is the application's data; `tab` NULL or an editor tab.
-pub unsafe extern "C" fn code_complete_attach(app: *mut AppData, tab: *mut EditorTab, can_auto: CodeCompleteCanAutoFunc) {
+pub fn code_complete_attach(app: *mut AppData, tab: *mut EditorTab, can_auto: CodeCompleteCanAutoFunc) {
     let Some(view) = view_of(tab) else { return };
-    if (*tab).buffer.is_null() || comp_of_view(&view).is_some() {
+    let Some(buffer) = tab_buffer(tab) else { return };
+    if comp_of_view(&view).is_some() {
         return;
     }
-    let buffer: gtk4::TextBuffer = from_glib_none((*tab).buffer);
     let cc: C = Rc::new(CodeComplete { app,
                                        tab,
                                        can_auto,
@@ -825,7 +777,7 @@ pub unsafe extern "C" fn code_complete_attach(app: *mut AppData, tab: *mut Edito
                                        buffer: buffer.downgrade(),
                                        buffer_handlers: RefCell::new(Vec::new()),
                                        destroy_handler: RefCell::new(None) });
-    view.set_data(COMPLETE_KEY, cc.clone());
+    set_rust_data(&view, COMPLETE_KEY, cc.clone());
     let weak: Weak<CodeComplete> = Rc::downgrade(&cc);
     let id = view.connect_destroy(glib::clone!(#[strong] weak, move |_| {
         if let Some(cc) = weak.upgrade() {
