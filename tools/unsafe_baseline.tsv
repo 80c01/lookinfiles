@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	8387	11753	1338	0	0	52
+# total	8386	11754	1338	0	0	52
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -38,7 +38,7 @@ rust/lookin/src/code/code_refs_find.rs	0	12	0	0	0	0
 rust/lookin/src/code/code_rename.rs	1	8	0	0	0	0
 rust/lookin/src/code/code_symbols.rs	0	8	0	0	0	0
 rust/lookin/src/code/code_workspace_symbols.rs	0	6	0	0	0	0
-rust/lookin/src/core/app_events.rs	8	22	3	0	0	0
+rust/lookin/src/core/app_events.rs	10	23	3	0	0	0
 rust/lookin/src/core/app_paths.rs	0	1	1	0	0	0
 rust/lookin/src/core/app_types.rs	0	136	0	0	0	0
 rust/lookin/src/core/diagnostics.rs	1	2	0	0	0	0
@@ -151,11 +151,11 @@ rust/lookin/src/games/game_zork.rs	0	3	0	0	0	0
 rust/lookin/src/games/games.rs	8	23	2	0	0	0
 rust/lookin/src/gdk.rs	2	0	0	0	0	0
 rust/lookin/src/gettext.rs	8	13	0	0	0	0
-rust/lookin/src/git/git_changes.rs	2	3	0	0	0	0
+rust/lookin/src/git/git_changes.rs	0	3	0	0	0	0
 rust/lookin/src/git/git_filter.rs	2	6	1	0	0	0
 rust/lookin/src/git/git_history.rs	0	4	0	0	0	0
 rust/lookin/src/git/git_mirror.rs	4	3	0	0	0	0
-rust/lookin/src/git/git_repo_view.rs	1	2	0	0	0	0
+rust/lookin/src/git/git_repo_view.rs	0	2	0	0	0	0
 rust/lookin/src/git/git_space.rs	6	9	0	0	0	0
 rust/lookin/src/git/git_stash_view.rs	0	4	0	0	0	0
 rust/lookin/src/git/git_state.rs	18	32	14	0	0	0

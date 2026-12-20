@@ -7,7 +7,8 @@
 //! (APP_EVENT_EDIT_PATH). Read on a worker thread each time the view comes
 //! on screen, and on a reload while shown.
 
-use crate::core::app_events::{app_emit, APP_EVENT_EDIT_PATH};
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::AppData;
 use crate::gettext::{ntr, tr};
 use crate::git::git_repo_info::{git_config_level_title, git_repo_info_read, GitConfigItem, GitRepoInfo};
@@ -267,17 +268,7 @@ fn show_info(v: &Inner, info: Option<GitRepoInfo>) {
 
 /// Open a config file in an editor tab, through the event bus
 fn edit_file(v: &Inner, path: &[u8]) {
-    // SAFETY: the application's data (AppData, step 6), alive while the
-    // window is
-    unsafe {
-        let app = &mut *v.app;
-        crate::glib::g_free(app.edit_request_path.cast());
-        app.edit_request_path = crate::glib::strdup(path);
-        app_emit(v.app, APP_EVENT_EDIT_PATH);
-        let app = &mut *v.app;
-        crate::glib::g_free(app.edit_request_path.cast()); // not taken: nothing subscribed
-        app.edit_request_path = std::ptr::null_mut();
-    }
+    crate::core::app_events::emit_edit_path(v.app, path);
 }
 
 // --- Reading

@@ -7,8 +7,8 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 8387 | -11954 |
-| raw_ptr | 38798 | 11753 | -27045 |
+| unsafe | 20341 | 8386 | -11955 |
+| raw_ptr | 38798 | 11754 | -27044 |
 | extern_fn | 6957 | 1338 | -5619 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
@@ -278,14 +278,14 @@ Progress = the share of `unsafe` + raw pointers gone from the 327 modules above 
 | chrome/ | 13 | 0 | 1817 | 571 |
 | clock/ | 1 | 1 | 199 | 0 |
 | code/ | 32 | 16 | 2978 | 403 |
-| core/ | 23 | 1 | 2028 | 1832 |
+| core/ | 23 | 1 | 2028 | 1835 |
 | debug/ | 8 | 4 | 1160 | 94 |
 | diskuse/ | 7 | 0 | 761 | 237 |
 | editor/ | 25 | 1 | 2646 | 1380 |
 | explorer/ | 24 | 0 | 1914 | 690 |
 | formats/ | 2 | 0 | 42 | 42 |
 | games/ | 11 | 2 | 468 | 71 |
-| git/ | 13 | 8 | 1219 | 43 |
+| git/ | 13 | 8 | 1219 | 40 |
 | jupyter/ | 12 | 5 | 1122 | 96 |
 | latex/ | 2 | 0 | 148 | 64 |
 | media/ | 12 | 6 | 893 | 103 |

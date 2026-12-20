@@ -10,8 +10,10 @@
 //!
 //! Written with gtk4-rs; the rows are `glib::BoxedAnyObject`s of `Item`.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_events::app_emit;
-use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_PREVIEW_PATH, APP_EVENT_PREVIEW_STALE};
+use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_PREVIEW_STALE};
 use crate::core::app_types::AppData;
 use crate::core::vfs::vfs_is_remote;
 use crate::gettext::{ntr, tr};
@@ -560,21 +562,7 @@ fn on_activate(inner: &Inner, position: u32) {
     if status == b'D' {
         return;
     }
-    let full = crate::glib::strdup(&crate::glib::build_filename(&root, &path));
-    let app = inner.app;
-    // SAFETY: the application's data (step 6): its request path is a
-    // g_malloc'd string or NULL
-    unsafe {
-        gtk4::glib::ffi::g_free((*app).preview_request_path.cast());
-        (*app).preview_request_path = full;
-        (*app).preview_request_line = -1;
-    }
-    emit(app, APP_EVENT_PREVIEW_PATH);
-    // SAFETY: as above
-    unsafe {
-        gtk4::glib::ffi::g_free((*app).preview_request_path.cast()); // not taken: nothing subscribed
-        (*app).preview_request_path = std::ptr::null_mut();
-    }
+    crate::core::app_events::emit_preview_path(inner.app, &crate::glib::build_filename(&root, &path), -1);
 }
 
 // --- Stage, unstage, discard, commit

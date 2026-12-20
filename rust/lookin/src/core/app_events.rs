@@ -210,6 +210,27 @@ pub fn emit_preview_path(app: *mut AppData, path: &[u8], line: c_int) {
     }
 }
 
+/// Ask for path to be opened in an editor tab: APP_EVENT_EDIT_PATH with
+/// app->edit_request_path, freed after when nothing took it. app NULL or
+/// the application (AppData stays raw until step 6)
+pub fn emit_edit_path(app: *mut AppData, path: &[u8]) {
+    if app.is_null() {
+        return;
+    }
+    // SAFETY: app is the application, used on the GTK thread; its request
+    // path is a g_malloc'd string or NULL
+    unsafe {
+        gtk4::glib::ffi::g_free((*app).edit_request_path.cast());
+        (*app).edit_request_path = crate::glib::strdup(path);
+    }
+    app_emit(app, APP_EVENT_EDIT_PATH);
+    // SAFETY: as above (not taken: nothing subscribed)
+    unsafe {
+        gtk4::glib::ffi::g_free((*app).edit_request_path.cast());
+        (*app).edit_request_path = std::ptr::null_mut();
+    }
+}
+
 /// app_layout_begin() for Rust callers
 pub fn layout_begin(app: *mut AppData) {
     app_layout_begin(app)
