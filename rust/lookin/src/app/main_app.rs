@@ -4,10 +4,11 @@
 //! (main_window.rs), the file, folder or note to open, the main loop, then
 //! everything freed in order.
 //!
-//! Written on the C API of GTK, as the C was.
+//! The command line and the window are Rust and gtk4-rs; AppData stays a
+//! raw pointer (step 6), and so do the calls of modules still on it.
 
 use super::main_window::{main_window_build, APP_NAME, APP_VERSION};
-use crate::canvas::canvas_view::canvas_view_open;
+use crate::canvas::canvas_view::canvas_view_open_dir;
 use crate::chrome::ui;
 use crate::workspace::workspace;
 use crate::workspace::session;
@@ -57,15 +58,15 @@ use crate::search::search::search_free;
 use crate::theme::theme::theme_apply_saved;
 use crate::widgets::dialog;
 use crate::widgets::panels::panels_free;
-use gtk4::ffi as gtk;
 use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, c_void, CStr, CString};
+use gtk4::prelude::*;
+use gtk4::glib;
+use std::ffi::{c_char, c_int, CStr};
 use std::io::Write;
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 
 const TRUE: c_int = 1;
-const FALSE: c_int = 0;
 
 use crate::core::app_types::SIDEBAR_VIEW_NOTES;
 use crate::notes::note_types::NOTE_TYPE_CANVAS;
@@ -75,10 +76,6 @@ use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE
 use crate::terminal::terminal::terminal_free;
 use crate::tasks::task_run::task_run_free;
 
-extern "C" {
-    fn sscanf(s: *const c_char, format: *const c_char, ...) -> c_int;
-}
-
 #[cfg(have_gsv)]
 extern "C" {
     fn gtk_source_init();
@@ -87,38 +84,45 @@ extern "C" {
 /// The window is closed: ask about unsaved changes like Ctrl+Q, then remember
 /// the workspaces for the next launch. With a dialog open, close the dialog
 /// only: its nested main loop must return before the window goes away.
-unsafe extern "C" fn on_window_close_request(window: *mut gtk::GtkWindow, data: *mut c_void) -> c_int {
-    if let Some(w) = dialog::window_of(window) {
-        if dialog::is_open(&*w) {
-            dialog::dismiss_top(&*w);
-            return TRUE;
-        }
+fn on_window_close_request(window: &gtk4::Window, app: *mut AppData) -> glib::Propagation {
+    if dialog::is_open(window) {
+        dialog::dismiss_top(window);
+        return glib::Propagation::Stop;
     }
-    (ui::ui_confirm_quit(data as *mut AppData) == 0) as c_int
+    // SAFETY: the application, alive as long as its window
+    if unsafe { ui::ui_confirm_quit(app) } == 0 {
+        glib::Propagation::Stop
+    } else {
+        glib::Propagation::Proceed
+    }
 }
 
 /// File given on the command line: edit it in the dedicated editor panel,
 /// with the explorer and the preview hidden
-unsafe fn open_start_file(app: *mut AppData, path: *const c_char) {
-    select_by_path(app, path);
-    let name = gffi::g_path_get_basename(path);
-    editor_open_file(app, name, path);
-    gffi::g_free(name.cast());
+///
+/// # Safety
+/// `app` is the application.
+unsafe fn open_start_file(app: *mut AppData, path: &[u8]) {
+    let c_path = crate::glib::cstring(path);
+    select_by_path(app, c_path.as_ptr());
+    let name = crate::glib::cstring(crate::glib::basename(path));
+    editor_open_file(app, name.as_ptr(), c_path.as_ptr());
     let tab = editor_current_tab(app);
-    if tab.is_null() || gffi::g_strcmp0((*tab).path, path) != 0 {
+    if tab.is_null() || crate::glib::cstr((*tab).path) != Some(path) {
         return; // not editable (media, too large...): keep the preview
     }
     if (*app).editor_dedicated == 0 {
         editor_set_dedicated(app, TRUE);
     }
-    if !(*app).left_vbox.is_null() && gtk::gtk_widget_get_visible((*app).left_vbox) != 0 {
+    let visible = |w: *mut gtk4::ffi::GtkWidget| !w.is_null() && crate::gtk_glue::borrow_c(w).is_visible();
+    if visible((*app).left_vbox) {
         topbar::toggle_files_pill(app);
     }
-    if !(*app).viewer_box.is_null() && gtk::gtk_widget_get_visible((*app).viewer_box) != 0 {
+    if visible((*app).viewer_box) {
         topbar::toggle_preview_pill(app);
     }
     if !(*tab).view.is_null() {
-        gtk::gtk_widget_grab_focus((*tab).view);
+        crate::gtk_glue::borrow_c((*tab).view).grab_focus();
     }
 }
 
@@ -145,12 +149,13 @@ Options:\n\
 \x20 -n, --note                       the argument is a note, not a file\n\
 \x20 -f, --fullscreen                 start in fullscreen\n\
 \x20 -s, --size WIDTHxHEIGHT          window size (e.g. 1920x1080)\n");
-    let name = CString::new(APP_DIR_NAME).unwrap_or_default();
-    // SAFETY: a format of two %s (positional in some translations) and two strings
-    unsafe {
-        let text = gffi::g_strdup_printf(format.as_ptr(), name.as_ptr(), name.as_ptr());
-        crate::glib::take(text).unwrap_or_default()
-    }
+    let name = APP_DIR_NAME.as_bytes();
+    crate::glib::printf_strs(&format, &[name, name])
+}
+
+/// g_printerr() of a translated format of %s and its strings
+fn printerr(format: &CStr, args: &[&[u8]]) {
+    glib::g_printerr!("{}", String::from_utf8_lossy(&crate::glib::printf_strs(format, args)));
 }
 
 /// print_usage(stdout) / print_usage(stderr)
@@ -166,53 +171,66 @@ fn print_usage(to_stdout: bool) {
 }
 
 /// -e / --editor value: None if it is not a known editor mode
-unsafe fn parse_editor_mode(val: *const c_char) -> Option<c_int> {
-    if gffi::g_ascii_strcasecmp(val, c"notepad".as_ptr()) == 0 {
+fn parse_editor_mode(val: &[u8]) -> Option<c_int> {
+    if val.eq_ignore_ascii_case(b"notepad") {
         Some(EDITOR_MODE_NOTEPAD)
-    } else if gffi::g_ascii_strcasecmp(val, c"vim".as_ptr()) == 0 {
+    } else if val.eq_ignore_ascii_case(b"vim") {
         Some(EDITOR_MODE_VIM)
-    } else if gffi::g_ascii_strcasecmp(val, c"emacs".as_ptr()) == 0 {
+    } else if val.eq_ignore_ascii_case(b"emacs") {
         Some(EDITOR_MODE_EMACS)
     } else {
         None
     }
 }
 
-/// -s / --size value: None if it is not WIDTHxHEIGHT
-unsafe fn parse_size(val: *const c_char) -> Option<(c_int, c_int)> {
-    let (mut w, mut h): (c_int, c_int) = (0, 0);
-    let (mut sep, mut tail): (c_char, c_char) = (0, 0);
-    if sscanf(val, c"%d %c %d %c".as_ptr(), &mut w, &mut sep, &mut h, &mut tail) == 3
-       && (sep == b'x' as c_char || sep == b'X' as c_char)
-       && w > 0
-       && h > 0
-    {
-        return Some((w, h));
+/// An integer as sscanf()'s %d reads it: blanks, a sign, digits; the rest
+fn scan_int(s: &[u8]) -> Option<(i64, &[u8])> {
+    let s = s.trim_ascii_start();
+    let (neg, digits) = match s.first() {
+        Some(b'-') => (true, &s[1..]),
+        Some(b'+') => (false, &s[1..]),
+        _ => (false, s),
+    };
+    let n = digits.iter().take_while(|c| c.is_ascii_digit()).count();
+    if n == 0 {
+        return None;
     }
-    None
+    let v = digits[..n].iter().fold(0i64, |v, &c| v.saturating_mul(10).saturating_add((c - b'0') as i64));
+    Some((if neg { -v } else { v }, &digits[n..]))
+}
+
+/// -s / --size value: None if it is not WIDTHxHEIGHT (sscanf "%d %c %d %c"
+/// matching 3 items, a separator x or X, both sizes positive)
+fn parse_size(val: &[u8]) -> Option<(c_int, c_int)> {
+    let (w, rest) = scan_int(val)?;
+    let rest = rest.trim_ascii_start();
+    let (&sep, rest) = rest.split_first()?;
+    let (h, rest) = scan_int(rest)?;
+    if !rest.trim_ascii_start().is_empty() || (sep != b'x' && sep != b'X') {
+        return None;
+    }
+    let (w, h) = (c_int::try_from(w).ok()?, c_int::try_from(h).ok()?);
+    (w > 0 && h > 0).then_some((w, h))
 }
 
 /// Value of an option written "-x VALUE", "--long VALUE" or "--long=VALUE";
-/// NULL when `arg` is not this option. Exits when the value is missing.
-unsafe fn option_value(argc: c_int, argv: *mut *mut c_char, i: &mut c_int, short_opt: &CStr, long_opt: &CStr)
-                       -> *const c_char {
-    let arg = *argv.add(*i as usize);
-    if gffi::g_strcmp0(arg, short_opt.as_ptr()) == 0 || gffi::g_strcmp0(arg, long_opt.as_ptr()) == 0 {
-        if *i + 1 >= argc {
-            let name = CString::new(APP_DIR_NAME).unwrap_or_default();
-            gffi::g_printerr(tr("%s: option '%s' requires an argument\n").as_ptr(), name.as_ptr(), arg);
+/// None when `args[*i]` is not this option. Exits when the value is missing.
+fn option_value<'a>(args: &'a [Vec<u8>], i: &mut usize, short_opt: &str, long_opt: &str) -> Option<&'a [u8]> {
+    let arg = &args[*i][..];
+    if arg == short_opt.as_bytes() || arg == long_opt.as_bytes() {
+        if *i + 1 >= args.len() {
+            printerr(&tr("%s: option '%s' requires an argument\n"), &[APP_DIR_NAME.as_bytes(), arg]);
             print_usage(false);
             std::process::exit(2);
         }
         *i += 1;
-        return *argv.add(*i as usize);
+        return Some(&args[*i]);
     }
-    let long = long_opt.to_bytes();
-    let bytes = CStr::from_ptr(arg).to_bytes();
-    if bytes.starts_with(long) && bytes.get(long.len()) == Some(&b'=') {
-        return arg.add(long.len() + 1);
+    let long = long_opt.as_bytes();
+    if arg.starts_with(long) && arg.get(long.len()) == Some(&b'=') {
+        return Some(&arg[long.len() + 1..]);
     }
-    null()
+    None
 }
 
 /// Large buffers (decoded images, above all) go back to the system when
@@ -222,12 +240,10 @@ unsafe fn option_value(argc: c_int, argv: *mut *mut c_char, i: &mut c_int, short
 /// were free (docs/performance.md). A fixed threshold also stops that raise.
 fn tune_malloc() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
-    // SAFETY: plain calls; mallopt() takes any value
-    unsafe {
-        // glibc's own variable, when set, wins (to measure another threshold)
-        if gffi::g_getenv(c"MALLOC_MMAP_THRESHOLD_".as_ptr()).is_null() {
-            libc::mallopt(libc::M_MMAP_THRESHOLD, 4 * 1024 * 1024);
-        }
+    // glibc's own variable, when set, wins (to measure another threshold)
+    if std::env::var_os("MALLOC_MMAP_THRESHOLD_").is_none() {
+        // SAFETY: a plain call; mallopt() takes any value
+        unsafe { libc::mallopt(libc::M_MMAP_THRESHOLD, 4 * 1024 * 1024) };
     }
 }
 
@@ -236,9 +252,12 @@ fn tune_malloc() {
 /// # Safety
 /// argv holds argc NUL-terminated strings, as main() receives them.
 pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_int {
+    // The arguments, copied once
+    let args: Vec<Vec<u8>> =
+        (0..argc.max(0) as usize).map(|i| crate::glib::cstr(*argv.add(i)).unwrap_or_default().to_vec()).collect();
     // Started by ssh to ask for a password: ask the running instance, no window
     if ssh_askpass_is_helper(argc) {
-        let args: Vec<&[u8]> = (0..argc.max(0) as usize).map(|i| crate::glib::cstr(*argv.add(i)).unwrap_or_default()).collect();
+        let args: Vec<&[u8]> = args.iter().map(Vec::as_slice).collect();
         return ssh_askpass_helper_main(&args);
     }
     // Started as an SSH channel relay: copy stdio to a channel of the instance
@@ -251,9 +270,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     i18n_init(if argc > 0 && !(*argv).is_null() { Some(CStr::from_ptr(*argv)) } else { None }); // before any message is printed
     let mut start_fullscreen = false;
     // A new user: no configuration folder yet (before anything writes to it)
-    let mut config_dir = crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_config_path()));
-    let first_launch = gffi::g_file_test(config_dir, gffi::G_FILE_TEST_IS_DIR) == 0;
-    gffi::g_free(config_dir.cast());
+    let first_launch = !crate::core::app_paths::app_config_path().is_dir();
     // Preferences (settings.ini), then the command line over them
     let prefs = settings_store_load(&settings_store_path());
     preferences::preferences_apply_ssh(prefs.ssh); // before any connection
@@ -261,82 +278,80 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     let mut win_width = prefs.width;
     let mut win_height = prefs.height;
     let mut default_editor_mode = preferences::preferences_editor_mode(prefs.editor);
-    let mut target: *const c_char = null(); // <file> or <folder> argument
+    let mut target: Option<&[u8]> = None; // <file> or <folder> argument
     let mut options_done = false;
     let mut target_is_note = false;
-    let name = CString::new(APP_DIR_NAME).unwrap_or_default();
-    let mut i: c_int = 1;
-    while i < argc {
-        let arg = *argv.add(i as usize);
-        let bytes = CStr::from_ptr(arg).to_bytes();
-        let mut val: *const c_char;
-        if options_done || bytes.first() != Some(&b'-') || bytes.len() == 1 {
-            if !target.is_null() {
-                gffi::g_printerr(tr("%s: only one file or folder can be given\n").as_ptr(), name.as_ptr());
+    let name = APP_DIR_NAME.as_bytes();
+    let mut i: usize = 1;
+    while i < args.len() {
+        let arg = &args[i][..];
+        let mut val: Option<&[u8]>;
+        if options_done || arg.first() != Some(&b'-') || arg.len() == 1 {
+            if target.is_some() {
+                printerr(&tr("%s: only one file or folder can be given\n"), &[name]);
                 print_usage(false);
                 return 2;
             }
-            target = arg;
-        } else if bytes == b"--" {
+            target = Some(arg);
+        } else if arg == b"--" {
             options_done = true;
-        } else if bytes == b"-h" || bytes == b"--help" {
+        } else if arg == b"-h" || arg == b"--help" {
             print_usage(true);
             return 0;
-        } else if bytes == b"-V" || bytes == b"--version" {
+        } else if arg == b"-V" || arg == b"--version" {
             let mut out = std::io::stdout().lock();
             let _ = writeln!(out, "{} {APP_VERSION}", APP_NAME.to_string_lossy());
             let _ = out.flush();
             return 0;
-        } else if bytes == b"-n" || bytes == b"--note" {
+        } else if arg == b"-n" || arg == b"--note" {
             target_is_note = true;
-        } else if bytes == b"-f" || bytes == b"--fullscreen" {
+        } else if arg == b"-f" || arg == b"--fullscreen" {
             start_fullscreen = true;
         } else if {
-            val = option_value(argc, argv, &mut i, c"-e", c"--editor");
-            !val.is_null()
+            val = option_value(&args, &mut i, "-e", "--editor");
+            val.is_some()
         } {
+            let val = val.unwrap_or_default();
             match parse_editor_mode(val) {
                 Some(mode) => default_editor_mode = mode,
                 None => {
-                    gffi::g_printerr(tr("%s: unknown editor '%s' (expected emacs, vim or notepad)\n").as_ptr(),
-                                     name.as_ptr(), val);
+                    printerr(&tr("%s: unknown editor '%s' (expected emacs, vim or notepad)\n"), &[name, val]);
                     return 2;
                 }
             }
         } else if {
-            val = option_value(argc, argv, &mut i, c"-s", c"--size");
-            !val.is_null()
+            val = option_value(&args, &mut i, "-s", "--size");
+            val.is_some()
         } {
+            let val = val.unwrap_or_default();
             match parse_size(val) {
                 Some((w, h)) => (win_width, win_height) = (w, h),
-                None => gffi::g_printerr(
-                    tr("[ Invalid size '%s': expected format WIDTHxHEIGHT (e.g. --size 1920x1080) ]\n").as_ptr(), val),
+                None => printerr(&tr("[ Invalid size '%s': expected format WIDTHxHEIGHT (e.g. --size 1920x1080) ]\n"), &[val]),
             }
         } else {
-            gffi::g_printerr(tr("%s: unknown option '%s'\n").as_ptr(), name.as_ptr(), arg);
+            printerr(&tr("%s: unknown option '%s'\n"), &[name, arg]);
             print_usage(false);
             return 2;
         }
         i += 1;
     }
 
-    if target_is_note && target.is_null() {
-        gffi::g_printerr(tr("%s: option '-n' needs a note name\n").as_ptr(), name.as_ptr());
+    if target_is_note && target.is_none() {
+        printerr(&tr("%s: option '-n' needs a note name\n"), &[name]);
         print_usage(false);
         return 2;
     }
 
-    gffi::g_set_prgname(name.as_ptr());
-    let app_name = APP_NAME.to_owned();
-    gffi::g_set_application_name(app_name.as_ptr());
+    glib::set_prgname(Some(APP_DIR_NAME));
+    glib::set_application_name(&APP_NAME.to_string_lossy());
 
     // Force GTK 4 built-in Default dark theme to avoid GTK 3 system theme CSS errors
-    gffi::g_setenv(c"GTK_THEME".as_ptr(), c"Default:dark".as_ptr(), TRUE);
+    let _ = glib::setenv("GTK_THEME", "Default:dark", true);
 
     // Prefer classic playbin in GstPlay to avoid decodebin3 collection assertions
-    gffi::g_setenv(c"GST_PLAY_USE_PLAYBIN3".as_ptr(), c"0".as_ptr(), FALSE);
+    let _ = glib::setenv("GST_PLAY_USE_PLAYBIN3", "0", false);
 
-    gtk::gtk_init();
+    gtk4::ffi::gtk_init();
     // gtk4-rs checks its own flag before making a widget: tell it now, once
     // for the whole program
     crate::gtk_glue::adopt();
@@ -350,91 +365,87 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
 
     // The chosen theme sets the palette and fonts before any widget is
     // made; GTK's own widgets follow its dark or light kind
-    let dark_theme = theme_apply_saved();
+    let dark_theme = theme_apply_saved() != 0;
     profile::mark("theme");
-    let settings = gtk::gtk_settings_get_default();
-    if !settings.is_null() {
-        gobject::g_object_set(settings.cast(), c"gtk-theme-name".as_ptr(), c"Default".as_ptr(),
-                              c"gtk-application-prefer-dark-theme".as_ptr(), dark_theme, null::<c_char>());
+    if let Some(settings) = gtk4::Settings::default() {
+        settings.set_properties(&[("gtk-theme-name", &"Default"), ("gtk-application-prefer-dark-theme", &dark_theme)]);
     }
 
     // Get current directory
-    let cwd_alloc = gffi::g_get_current_dir();
-    let mut cwd: *const c_char = if !cwd_alloc.is_null() { cwd_alloc } else { gffi::g_get_home_dir() };
-    if cwd.is_null() {
-        cwd = c"/".as_ptr();
-    }
+    let cwd = crate::glib::path_bytes(&glib::current_dir()).into_owned();
 
     // Optional CLI argument: folder to display, or file to edit (default: cwd)
-    let mut start_dir: *const c_char = cwd;
-    let mut target_dir: *mut c_char = null_mut(); // parent directory of the file to edit
-    let mut start_file: *mut c_char = null_mut(); // absolute path of the file to edit
-    if !target.is_null() && !target_is_note {
-        if gffi::g_file_test(target, gffi::G_FILE_TEST_IS_DIR) != 0 {
-            start_dir = target;
-        } else if gffi::g_file_test(target, gffi::G_FILE_TEST_IS_REGULAR) != 0 {
-            start_file = gffi::g_canonicalize_filename(target, cwd);
-            target_dir = gffi::g_path_get_dirname(start_file);
-            start_dir = target_dir;
+    let mut start_dir = cwd.clone();
+    let mut start_file: Option<Vec<u8>> = None; // absolute path of the file to edit
+    if let Some(t) = target.filter(|_| !target_is_note) {
+        let path = crate::glib::path_from_bytes(t);
+        if path.is_dir() {
+            start_dir = t.to_vec();
+        } else if path.is_file() {
+            let file = crate::glib::canonicalize_filename(t, Some(&cwd));
+            // its parent directory is shown
+            start_dir = crate::glib::dirname(&file);
+            start_file = Some(file);
         } else {
-            gffi::g_printerr(tr("[ '%s' is not a file or a directory: showing %s instead ]\n").as_ptr(), target, cwd);
+            printerr(&tr("[ '%s' is not a file or a directory: showing %s instead ]\n"),
+                     &[t, &cwd]);
         }
     }
 
-    let built = main_window_build(win_width, win_height, start_dir, default_editor_mode, &prefs,
-                                  if argc > 0 { *argv } else { null_mut() });
+    let built = main_window_build(win_width, win_height, &start_dir, default_editor_mode, &prefs,
+                                  args.first().map(Vec::as_slice));
     let app = built.app;
     let window = built.window;
     let main_loop = (*app).main_loop;
 
     if start_fullscreen {
-        gtk::gtk_window_fullscreen(window.cast());
+        window.fullscreen();
     }
 
     select_first_row(app);
-    gtk::gtk_widget_grab_focus(built.tree_view);
+    built.tree_view.grab_focus();
+    drop(built.tree_view); // held by its window only, as the window is
     workspace::workspace_apply_default_layout(app); // saved default layout (Alt+L), if any
-    let handler = std::mem::transmute::<*const (), unsafe extern "C" fn()>(on_window_close_request as *const ());
-    gobject::g_signal_connect_data(window.cast(), c"close-request".as_ptr(), Some(handler), app.cast(), None, 0);
-    if target.is_null() {
+    window.connect_close_request(move |w| on_window_close_request(w, app));
+    // GTK alone holds the window now: closed, it is disposed, its "destroy"
+    // quits the main loop
+    drop(window);
+    if target.is_none() {
         session::session_restore(app); // the workspaces of the last session, if any
     }
-    if target_is_note {
-        let note_path = notes_find_or_create(app, target);
-        if !note_path.is_null() {
-            if (*app).sidebar_view != SIDEBAR_VIEW_NOTES {
-                toggle_notes_view(app);
-            }
-            if note_type_from_filename(crate::glib::cstr(note_path).unwrap_or_default()) == NOTE_TYPE_CANVAS {
-                select_by_path(app, note_path);
-                let title = gffi::g_path_get_basename(note_path);
-                // ".canvas"
-                if let Some(dot) = CStr::from_ptr(title).to_bytes().iter().rposition(|&c| c == b'.') {
-                    *title.add(dot) = 0;
+    if let Some(target) = target.filter(|_| target_is_note) {
+        let spec = crate::glib::cstring(target);
+        match crate::glib::take(notes_find_or_create(app, spec.as_ptr())) {
+            Some(note_path) => {
+                if (*app).sidebar_view != SIDEBAR_VIEW_NOTES {
+                    toggle_notes_view(app);
                 }
-                canvas_view_open(app, note_path, title);
-                gffi::g_free(title.cast());
-            } else {
-                open_start_file(app, note_path);
+                if note_type_from_filename(&note_path) == NOTE_TYPE_CANVAS {
+                    let c_note = crate::glib::cstring(&note_path);
+                    select_by_path(app, c_note.as_ptr());
+                    let mut title = crate::glib::basename(&note_path).to_vec();
+                    // ".canvas"
+                    if let Some(dot) = title.iter().rposition(|&c| c == b'.') {
+                        title.truncate(dot);
+                    }
+                    canvas_view_open_dir(app, &crate::glib::path_from_bytes(&note_path),
+                                         Some(&String::from_utf8_lossy(&title)));
+                } else {
+                    open_start_file(app, &note_path);
+                }
             }
-            gffi::g_free(note_path.cast());
-        } else {
-            gffi::g_printerr(tr("[ Invalid note name '%s': expected Title or Notebook/Title ]\n").as_ptr(), target);
+            None => printerr(&tr("[ Invalid note name '%s': expected Title or Notebook/Title ]\n"), &[target]),
         }
-    } else if !start_file.is_null() {
-        open_start_file(app, start_file);
+    } else if let Some(file) = &start_file {
+        open_start_file(app, file);
     }
-    gffi::g_free(start_file.cast());
-    gffi::g_free(target_dir.cast());
-    gffi::g_free(cwd_alloc.cast());
     layout_history::layout_history_init(app);
     if first_launch || prefs.welcome != 0 {
         welcome_tab_show(app);
     }
     if first_launch {
-        config_dir = crate::glib::strdup(&crate::glib::path_bytes(&crate::core::app_paths::app_config_path()));
-        gffi::g_mkdir_with_parents(config_dir, 0o700); // the next launch is not a first one
-        gffi::g_free(config_dir.cast());
+        // the next launch is not a first one
+        let _ = glib::mkdir_with_parents(crate::core::app_paths::app_config_path(), 0o700);
     }
 
     profile::mark("main loop");
