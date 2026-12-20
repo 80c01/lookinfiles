@@ -7,7 +7,7 @@
 //! want NULL or the application.
 
 use crate::core::app_events::notice;
-use crate::core::app_types::{AppData, EditorTab};
+use crate::core::app_types::{app_static, AppData, EditorTab};
 use crate::core::vfs::{vfs_delete_tree, vfs_is_remote, vfs_rename, vfs_stat};
 use crate::editor::editor_modes::editor_tab_label_update;
 use crate::editor::editor_watch::editor_watch_retarget;
@@ -16,6 +16,7 @@ use crate::gettext::tr;
 use crate::glib::{self as g, basename, dirname, path_from_bytes};
 use gtk4::gio::{self, prelude::*};
 use gtk4::glib;
+use std::cell::RefCell;
 use std::ffi::c_void;
 use std::ptr::null_mut;
 
@@ -25,31 +26,29 @@ enum UndoKind {
     Move,
 }
 
-/// AppData.file_undo
+/// The undo step (in the application's Ext, see UndoSlot)
 struct FileUndo {
     kind: UndoKind,
     from: Vec<u8>, // trashed path, or the path before the move
     to: Vec<u8>,   // the path after the move (empty for a trash)
 }
 
+/// The undo step of the application, if any
+#[derive(Default)]
+struct UndoSlot(RefCell<Option<FileUndo>>);
+
 /// The undo step of the application, taken out of it
-fn take_undo(app: *mut AppData) -> Option<Box<FileUndo>> {
+fn take_undo(app: *mut AppData) -> Option<FileUndo> {
     if app.is_null() {
         return None;
     }
-    // SAFETY: the application (step 6); file_undo NULL or a box of
-    // remember(), owned by the application and handed over here
-    unsafe {
-        let u = std::mem::replace(&mut (*app).file_undo, null_mut());
-        (!u.is_null()).then(|| Box::from_raw(u.cast::<FileUndo>()))
-    }
+    app_static(app).ext.get::<UndoSlot>().and_then(|slot| slot.0.take())
 }
 
 fn remember(app: *mut AppData, kind: UndoKind, from: &[u8], to: &[u8]) {
-    drop(take_undo(app));
-    let u = Box::new(FileUndo { kind, from: from.to_vec(), to: to.to_vec() });
-    // SAFETY: the application (step 6), its undo emptied above; it owns the box
-    unsafe { (*app).file_undo = Box::into_raw(u).cast() };
+    let u = FileUndo { kind, from: from.to_vec(), to: to.to_vec() };
+    let old = app_static(app).ext.get_or_init::<UndoSlot>().0.replace(Some(u));
+    drop(old);
 }
 
 /// Add a copy of path to the expanded folders (when the table exists;
@@ -204,8 +203,7 @@ pub fn file_moves_delete_remote(app: *mut AppData, path: &[u8]) -> Result<(), gl
 
 /// A trash or move can be undone (`app` NULL or the application)
 pub fn file_moves_can_undo(app: *mut AppData) -> bool {
-    // SAFETY: NULL or the application (step 6)
-    !app.is_null() && unsafe { !(*app).file_undo.is_null() }
+    !app.is_null() && app_static(app).ext.get::<UndoSlot>().is_some_and(|slot| slot.0.borrow().is_some())
 }
 
 /// Undo the last trash or move. Returns the path to select, or None when
