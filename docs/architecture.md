@@ -911,6 +911,12 @@ Layers, from bottom to top
 **2. Shared types, events & leaf helpers — may use `AppData` and layer 1 only:**
 - `app_types.rs` — `AppData`, `EditorTab`, `VirtualLayout`, `FileEntry`,
   `SORT_*`, `SIDEBAR_VIEW_*`, `PREVIEW_*` constants.
+- `app_slots` — the typed fields of `AppData` and its tabs and layouts
+  (step 6 of the unsafe reduction): `Slot` (a weak GObject), `Held` (a
+  value owned), `Bytes` (NULL, "" or a non-UTF-8 path), `PageList` (pages
+  held or weak), `Ext` (the state of a module, one value per type, made on
+  demand and taken back by the module's `*_free`). No accessor returns a
+  borrow: getters return clones.
 - `explorer_tree` — the explorer widget (`app->tree`): root row, selection,
   expansion, scrolling and row drawing (git colours, badges). Signals
   `"selection-changed"`, `"row-toggled"` (expanded / collapsed, by the user or

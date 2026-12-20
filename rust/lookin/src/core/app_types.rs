@@ -2,6 +2,7 @@
 //! layouts). No C code reads these structures (Rust layout). The structures
 //! of other modules that AppData points to are opaque here (`c_void`).
 
+use crate::core::app_slots::{Ext, Held, Slot};
 use crate::core::settings_store::Settings;
 use crate::glib::Gboolean;
 use gtk4::ffi::{GtkTextBuffer, GtkTextMark, GtkWidget, GtkWindow};
@@ -72,6 +73,8 @@ pub struct EditorTab {
     pub view_bound: *mut GtkTextMark,
     pub view_passive: Gboolean,
     pub preview_paused: Gboolean,
+    /// The states of modules for this tab
+    pub ext: Ext,
 }
 
 /// VirtualLayout: a workspace while another one is shown
@@ -123,6 +126,8 @@ pub struct VirtualLayout {
     pub games_unlocked: Gboolean,
     #[cfg(have_vte)]
     pub term: *mut c_void, // struct TermWorkspace
+    /// The states of modules for this workspace
+    pub ext: Ext,
 }
 
 /// AppData: the shared application state
@@ -247,6 +252,8 @@ pub struct AppData {
     pub editor_tagbar_width: c_int,
     pub preview_tagbar_state: *mut c_void, // struct PreviewTagbar
     pub file_undo: *mut c_void,            // struct FileUndo
+    /// The states of modules
+    pub ext: Ext,
 }
 
 impl Default for EditorTab {
@@ -276,6 +283,7 @@ impl Default for EditorTab {
             view_bound: null_mut(),
             view_passive: 0,
             preview_paused: 0,
+            ext: Ext::default(),
         }
     }
 }
@@ -330,6 +338,7 @@ impl Default for VirtualLayout {
             games_unlocked: 0,
             #[cfg(have_vte)]
             term: null_mut(),
+            ext: Ext::default(),
         }
     }
 }
@@ -446,6 +455,7 @@ impl Default for AppData {
             editor_tagbar_width: 0,
             preview_tagbar_state: null_mut(),
             file_undo: null_mut(),
+            ext: Ext::default(),
         }
     }
 }
@@ -466,6 +476,52 @@ impl AppData {
     /// cast from an App
     pub fn new_raw() -> *mut AppData {
         Box::into_raw(Box::default())
+    }
+
+    /// The raw pointer of the application's data, for the modules that
+    /// still take one (step 6 transition: deleted in 6.5)
+    pub fn as_raw(&self) -> *mut AppData {
+        std::ptr::from_ref(self).cast_mut()
+    }
+}
+
+/// The App of the raw pointer the modules still take (step 6 transition:
+/// deleted in 6.5, the only bridge from `*mut AppData`); panics on NULL
+pub fn app_static(app: *mut AppData) -> App {
+    // SAFETY: every AppData comes from AppData::new() / new_raw() (leaked,
+    // never freed: 'static) and is used on the GTK thread only
+    unsafe { app.as_ref() }.expect("app_static: a NULL AppData")
+}
+
+impl<T: gtk4::glib::object::ObjectType> Slot<T> {
+    /// Point at the object of a raw pointer (NULL: unset), for the modules
+    /// that still have one (step 6 transition: deleted in 6.5)
+    ///
+    /// # Safety
+    /// p is NULL or a live object of type T
+    pub unsafe fn set_ptr(&self, p: *mut T::GlibType)
+    where
+        T: gtk4::glib::translate::FromGlibPtrNone<*mut T::GlibType>,
+    {
+        // SAFETY: NULL or a live T (the caller's contract), a new reference
+        let obj: Option<T> = (!p.is_null()).then(|| unsafe { gtk4::glib::translate::from_glib_none(p) });
+        self.set(obj.as_ref());
+    }
+}
+
+impl<T: gtk4::glib::object::ObjectType> Held<T> {
+    /// Hold a new reference to the object of a raw pointer (NULL: unset),
+    /// for the modules that still have one (step 6 transition: deleted in
+    /// 6.5)
+    ///
+    /// # Safety
+    /// p is NULL or a live object of type T
+    pub unsafe fn set_ptr(&self, p: *mut T::GlibType)
+    where
+        T: gtk4::glib::translate::FromGlibPtrNone<*mut T::GlibType>,
+    {
+        // SAFETY: NULL or a live T (the caller's contract), a new reference
+        self.set((!p.is_null()).then(|| unsafe { gtk4::glib::translate::from_glib_none(p) }));
     }
 }
 

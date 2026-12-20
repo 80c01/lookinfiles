@@ -147,7 +147,7 @@ unsafe fn ws_paths_equal(a: *mut gffi::GHashTable, b: *mut gffi::GHashTable) -> 
 /// by name), explorer and preview shown, no terminal, no editor
 unsafe fn init_workspace_slot(app: *mut AppData, idx: c_int, dir: *const c_char) {
     let ws = ws_at(app, idx);
-    std::ptr::write_bytes(ws, 0, 1);
+    *ws = VirtualLayout::default();
     let w = &mut *ws;
     w.files_vis = TRUE;
     w.preview_vis = TRUE;
@@ -898,10 +898,9 @@ pub unsafe extern "C" fn workspace_remove(app: *mut AppData, idx: c_int) {
     }
 
     let n = (*app).num_workspaces;
-    for i in idx..n - 1 {
-        std::ptr::copy_nonoverlapping(ws_at(app, i + 1), ws_at(app, i), 1);
-    }
-    std::ptr::write_bytes(ws_at(app, n - 1), 0, 1);
+    // The layouts after idx move down one; the last one is reset
+    (*app).workspaces[idx as usize..n as usize].rotate_left(1);
+    (*app).workspaces[n as usize - 1] = VirtualLayout::default();
     (*app).num_workspaces -= 1;
 
     let mut target = (*app).current_ws;

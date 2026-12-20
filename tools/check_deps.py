@@ -290,6 +290,7 @@ RULES = {
     "preview_doc_view": "preview_doc,html,html_tags,markdown,image_utils,text_style,app_types,palette,fonts,text_tags",
     "tree_nav": "app_types,explorer_row,explorer_tree",
     "app_events": "app_types",
+    "app_slots": "",
     "path_copy": "app_types,app_events,git_utils,i18n",
     "panels": "app_types,app_events,nav_keys,split_menu,split_ratio",
     "split_menu": "i18n,palette,split_ratio",

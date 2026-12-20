@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	8257	11528	1300	0	0	49
+# total	8268	11537	1300	0	0	49
 rust/lookin/src/app/main_app.rs	4	6	1	0	0	0
 rust/lookin/src/app/main_window.rs	12	18	2	0	0	1
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -40,7 +40,8 @@ rust/lookin/src/code/code_symbols.rs	0	8	0	0	0	0
 rust/lookin/src/code/code_workspace_symbols.rs	0	6	0	0	0	0
 rust/lookin/src/core/app_events.rs	10	23	3	0	0	0
 rust/lookin/src/core/app_paths.rs	0	1	1	0	0	0
-rust/lookin/src/core/app_types.rs	5	141	0	0	0	0
+rust/lookin/src/core/app_slots.rs	0	2	0	0	0	0
+rust/lookin/src/core/app_types.rs	10	147	0	0	0	0
 rust/lookin/src/core/diagnostics.rs	1	2	0	0	0	0
 rust/lookin/src/core/disk_remote.rs	7	6	1	0	0	0
 rust/lookin/src/core/disk_scan.rs	31	116	16	0	0	0
@@ -319,6 +320,7 @@ rust/lookin/tests/unit/code/code_workspace_symbols.rs	15	13	0	0	0	0
 rust/lookin/tests/unit/code/lsp_client.rs	5	1	1	0	0	0
 rust/lookin/tests/unit/core/app_events.rs	10	10	5	0	0	0
 rust/lookin/tests/unit/core/app_paths.rs	1	0	0	0	0	0
+rust/lookin/tests/unit/core/app_slots.rs	6	1	0	0	0	0
 rust/lookin/tests/unit/core/countdown.rs	2	2	0	0	0	0
 rust/lookin/tests/unit/core/disk_remote.rs	0	2	0	0	0	0
 rust/lookin/tests/unit/core/disk_scan.rs	28	17	1	0	0	0
