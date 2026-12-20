@@ -16,7 +16,7 @@ use crate::widgets::histogram::{histogram_chart, histogram_off_activate, histogr
 use gtk4::prelude::*;
 use std::cell::Cell;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
-use std::ptr::{null, null_mut};
+use std::ptr::null;
 use std::rc::Rc;
 
 /// A translated text
@@ -97,34 +97,24 @@ pub fn disk_usage_charts_search_tip(tip: &CStr) -> CString {
 }
 
 /// The static C string of a group name or label
-fn texts(p: *const c_char) -> &'static CStr {
-    // SAFETY: the names and labels of disk_stats are static C strings
-    unsafe { CStr::from_ptr(p) }
-}
-
 /// One histogram of the groups of node; with searchable, the tooltip of a
 /// group holding files tells the click
-fn fill(chart: &gtk4::Widget, node: &DiskNode, tallies: &[DiskTally], name: extern "C" fn(c_int) -> *const c_char,
-        label: extern "C" fn(c_int) -> *const c_char, searchable: bool) {
+fn fill(chart: &gtk4::Widget, node: &DiskNode, tallies: &[DiskTally], name: fn(c_int) -> &'static CStr,
+        label: fn(c_int) -> &'static CStr, searchable: bool) {
     let groups = tallies.iter().enumerate().map(|(i, t)| {
-        let mut tip = crate::glib::cstring(&disk_group_tip(texts(name(i as c_int)), t, node.n_files, node.size));
+        let mut tip = crate::glib::cstring(&disk_group_tip(name(i as c_int), t, node.n_files, node.size));
         if searchable && t.count > 0 {
             tip = disk_usage_charts_search_tip(&tip);
         }
-        HistogramGroup { label: Some(texts(label(i as c_int)).to_owned()), tip: Some(tip), count: t.count, size: t.size }
+        HistogramGroup { label: Some(label(i as c_int).to_owned()), tip: Some(tip), count: t.count, size: t.size }
     });
     histogram_show(chart, groups.collect());
 }
 
 /// The two strings of the criteria of disk_size_criteria() / disk_age_criteria()
-fn criteria(f: unsafe extern "C" fn(c_int, *mut *mut c_char, *mut *mut c_char), group: c_int)
-            -> (Option<CString>, Option<CString>) {
-    let (mut a, mut b): (*mut c_char, *mut c_char) = (null_mut(), null_mut());
-    // SAFETY: out locations; the new strings taken here
-    unsafe {
-        f(group, &mut a, &mut b);
-        (crate::glib::take(a).map(|v| crate::glib::cstring(&v)), crate::glib::take(b).map(|v| crate::glib::cstring(&v)))
-    }
+fn criteria(f: fn(c_int) -> (Option<String>, Option<String>), group: c_int) -> (Option<CString>, Option<CString>) {
+    let (a, b) = f(group);
+    (a.map(|v| crate::glib::cstring(v.as_bytes())), b.map(|v| crate::glib::cstring(v.as_bytes())))
 }
 
 fn opt_ptr(s: &Option<CString>) -> *const c_char {

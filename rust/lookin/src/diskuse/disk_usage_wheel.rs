@@ -339,9 +339,9 @@ fn query_tooltip(w: &Wheel, area: &gtk4::DrawingArea, x: c_int, y: c_int, toolti
         Some(path) => String::from_utf8_lossy(&path).into_owned(),
         None => format!("{} ({})", other_text(&a), String::from_utf8_lossy(&node_path(a.parent))),
     };
-    // SAFETY: the node shown (an arc found); the new string taken here
-    let pct = unsafe { crate::glib::take(disk_format_percent(a.size, (*w.node).size)) }.unwrap_or_default();
-    tooltip.set_text(Some(&format!("{}\n{} · {}", what, gtk4::glib::format_size(a.size), String::from_utf8_lossy(&pct))));
+    // SAFETY: the node shown (an arc found)
+    let pct = disk_format_percent(a.size, unsafe { (*w.node).size });
+    tooltip.set_text(Some(&format!("{}\n{} · {}", what, gtk4::glib::format_size(a.size), pct)));
     true
 }
 

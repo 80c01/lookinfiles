@@ -40,13 +40,6 @@ const DISK_FILTER_KEEP: c_int = 0;
 const DISK_FILTER_SKIP: c_int = 1;
 const DISK_FILTER_ALL: c_int = 2;
 
-/// DiskExtension of core/disk_stats.rs (crate-private in Rust)
-#[repr(C)]
-struct DiskExtension {
-    ext: *const c_char,
-    tally: DiskTally,
-}
-
 pub fn put(dir: &Path, rel: &str, size: usize) {
     let full = dir.join(rel);
     std::fs::create_dir_all(full.parent().unwrap()).unwrap();
@@ -223,16 +216,6 @@ fn sizes() {
     assert_eq!(hash_size(st.extensions), 4);
 }
 
-/// An array handed over, unreffed with it
-struct Entries(*mut GArray);
-
-impl Drop for Entries {
-    fn drop(&mut self) {
-        // SAFETY: our reference
-        unsafe { glib::ffi::g_array_unref(self.0.cast()) };
-    }
-}
-
 fn entries() {
     let t = make_tree();
     let s_ = scan_dir(&t.0);
@@ -311,11 +294,11 @@ fn other_files() {
     assert_eq!(other_files_count(root), 5);
     assert_eq!(other_files_size(root), 1 + 2 + 3 + 4 + 5);
     assert_eq!(root.size, total);
-    // SAFETY: the scan's statistics; the array handed over
-    let ext = Entries(unsafe { lookin::core::disk_stats::disk_stats_top_extensions(disk_scan_stats(s_.0), 10) });
-    assert_eq!(alen(ext.0), 1);
-    assert_eq!(s(aitem::<DiskExtension>(ext.0, 0).ext), Some("bin"));
-    assert_eq!(aitem::<DiskExtension>(ext.0, 0).tally.count, DISK_SCAN_DIR_FILES + 5);
+    // SAFETY: the scan's statistics
+    let ext = lookin::core::disk_stats::disk_stats_top_extensions(unsafe { &*disk_scan_stats(s_.0) }, 10);
+    assert_eq!(ext.len(), 1);
+    assert_eq!(ext[0].0, b"bin");
+    assert_eq!(ext[0].1.count, DISK_SCAN_DIR_FILES + 5);
 }
 
 fn missing_root() {

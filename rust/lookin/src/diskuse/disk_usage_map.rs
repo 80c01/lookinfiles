@@ -137,7 +137,7 @@ unsafe fn kind_of_name(name: *const c_char) -> c_int {
             }
         }
     }
-    disk_kind_of_extension(ext.as_ptr().cast())
+    disk_kind_of_extension(crate::glib::until_nul(&ext))
 }
 
 unsafe fn lay_out(m: &mut Map, node: *mut DiskNode, area: TreemapRect, depth: u32, top: *const c_char) {
@@ -346,9 +346,8 @@ fn query_tooltip(m: &Map, x: c_int, y: c_int, tooltip: &gtk4::Tooltip) -> bool {
         Some(path) => String::from_utf8_lossy(&path).into_owned(),
         None => format!("{} ({})", other_text(&t), String::from_utf8_lossy(&node_path(t.parent))),
     };
-    // SAFETY: the new string taken here
-    let pct = unsafe { crate::glib::take(disk_format_percent(t.size, node.size)) }.unwrap_or_default();
-    tooltip.set_text(Some(&format!("{}\n{} · {}", what, gtk4::glib::format_size(t.size), String::from_utf8_lossy(&pct))));
+    let pct = disk_format_percent(t.size, node.size);
+    tooltip.set_text(Some(&format!("{}\n{} · {}", what, gtk4::glib::format_size(t.size), pct)));
     true
 }
 

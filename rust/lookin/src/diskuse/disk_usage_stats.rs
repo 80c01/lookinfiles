@@ -20,11 +20,10 @@ use crate::core::disk_stats::{disk_age_criteria, disk_age_name, disk_format_file
                               disk_stats_kinds, disk_stats_top_extensions};
 use crate::gettext::{ntr, tr};
 use crate::git::git_space::{GitSpace, GitSpaceEntry};
-use crate::glib::{array_items, GArray};
+use crate::glib::array_items;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::theme::icons::{file_type_image, file_type_image_update};
 use crate::widgets::histogram::{histogram_chart, histogram_on_activate, histogram_show, HistogramGroup};
-use gtk4::glib::ffi as glib;
 use gtk4::pango::EllipsizeMode;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
@@ -44,13 +43,6 @@ const KIND_COUNT: usize = 8;
 
 // GitFilterMode
 use crate::git::git_filter::{GIT_FILTER_IGNORED, GIT_FILTER_NONE, GIT_FILTER_REPO};
-
-/// DiskExtension of disk_stats.rs
-#[repr(C)]
-struct DiskExtension {
-    ext: *const c_char,
-    tally: DiskTally,
-}
 
 type Reveal = Option<unsafe extern "C" fn(data: *mut c_void, path: *const c_char)>;
 type Filter = Option<unsafe extern "C" fn(data: *mut c_void, mode: c_int)>;
@@ -86,12 +78,6 @@ fn text_of(p: *const c_char) -> String {
     }
     // SAFETY: a C string alive for the call
     lossy(unsafe { CStr::from_ptr(p) }.to_bytes())
-}
-
-/// A new string of disk_stats as text
-fn take_text(p: *mut c_char) -> String {
-    // SAFETY: NULL or a new string, taken here
-    lossy(&unsafe { crate::glib::take(p) }.unwrap_or_default())
 }
 
 fn label_new(text: &str, css: Option<&str>, xalign: f32) -> gtk4::Label {
@@ -152,10 +138,10 @@ fn share_bar(part: u64, whole: u64) -> gtk4::LevelBar {
 fn tally_row_with(grid: &gtk4::Grid, row: c_int, n: &impl IsA<gtk4::Widget>, t: &DiskTally, whole: u64) {
     grid.attach(n, 0, row, 1, 1);
     let bar = share_bar(t.size, whole);
-    bar.set_tooltip_text(Some(&take_text(disk_format_percent(t.size, whole))));
+    bar.set_tooltip_text(Some(&disk_format_percent(t.size, whole)));
     grid.attach(&bar, 1, row, 1, 1);
     grid.attach(&number(&gtk4::glib::format_size(t.size), "du-num"), 2, row, 1, 1);
-    grid.attach(&number(&take_text(disk_format_files(t.count)), "du-muted"), 3, row, 1, 1);
+    grid.attach(&number(&disk_format_files(t.count), "du-muted"), 3, row, 1, 1);
 }
 
 fn tally_row(grid: &gtk4::Grid, row: c_int, name: &str, t: &DiskTally, whole: u64) {
@@ -231,9 +217,7 @@ fn show_overview(ds: &DuStats, st: &DiskStats, root: &[u8]) {
 }
 
 fn show_kinds(ds: &DuStats, st: &DiskStats) {
-    let mut kinds = [DiskTally { size: 0, count: 0 }; KIND_COUNT];
-    // SAFETY: the stats and room for every kind
-    unsafe { disk_stats_kinds(st, kinds.as_mut_ptr()) };
+    let kinds = disk_stats_kinds(st);
     // Largest first
     let mut order: [usize; KIND_COUNT] = [0, 1, 2, 3, 4, 5, 6, 7];
     for i in 1..KIND_COUNT {
@@ -248,21 +232,16 @@ fn show_kinds(ds: &DuStats, st: &DiskStats) {
     for &k in &order {
         let t = &kinds[k];
         if t.count > 0 {
-            tally_row(&g, row, &text_of(disk_kind_name(k as c_int)), t, st.size);
+            tally_row(&g, row, &lossy(disk_kind_name(k as c_int).to_bytes()), t, st.size);
             row += 1;
         }
     }
 }
 
 /// The two strings of the criteria of disk_size_criteria() / disk_age_criteria()
-fn criteria(f: unsafe extern "C" fn(c_int, *mut *mut c_char, *mut *mut c_char), group: c_int)
-            -> (Option<CString>, Option<CString>) {
-    let (mut a, mut b): (*mut c_char, *mut c_char) = (std::ptr::null_mut(), std::ptr::null_mut());
-    // SAFETY: out locations; the new strings taken here
-    unsafe {
-        f(group, &mut a, &mut b);
-        (crate::glib::take(a).map(|v| crate::glib::cstring(&v)), crate::glib::take(b).map(|v| crate::glib::cstring(&v)))
-    }
+fn criteria(f: fn(c_int) -> (Option<String>, Option<String>), group: c_int) -> (Option<CString>, Option<CString>) {
+    let (a, b) = f(group);
+    (a.map(|v| crate::glib::cstring(v.as_bytes())), b.map(|v| crate::glib::cstring(v.as_bytes())))
 }
 
 fn opt_ptr(s: &Option<CString>) -> *const c_char {
@@ -365,19 +344,13 @@ fn show_sizes(ds: &Stats, st: &DiskStats) {
 fn show_ages(ds: &Stats, st: &DiskStats) {
     let g = section(ds, &tr_text("By Last Change"));
     for a in 0..AGE_COUNT {
-        group_row(ds, &g, a as c_int, &text_of(disk_age_name(a as c_int)), &st.ages[a], st.size, Group::Age(a as c_int));
+        group_row(ds, &g, a as c_int, &lossy(disk_age_name(a as c_int).to_bytes()), &st.ages[a], st.size, Group::Age(a as c_int));
     }
 }
 
 fn show_extensions(ds: &Stats, st: &DiskStats) {
-    // SAFETY: the stats; the array of the extensions unreferenced here
-    let top: Vec<(CString, DiskTally)> = unsafe {
-        let top = disk_stats_top_extensions(st, TOP_EXTENSIONS);
-        let v = array_items::<DiskExtension>(top as *const GArray).iter()
-            .map(|e| (CStr::from_ptr(e.ext).to_owned(), e.tally)).collect();
-        glib::g_array_unref(top.cast());
-        v
-    };
+    let top: Vec<(CString, DiskTally)> = disk_stats_top_extensions(st, TOP_EXTENSIONS as usize).into_iter()
+        .map(|(e, t)| (crate::glib::cstring(&e), t)).collect();
     let g = section(ds, &tr_text("By Extension"));
     for (i, (ext, tally)) in top.into_iter().enumerate() {
         let any = !ext.is_empty(); // "(none)": the Deep Search has no criterion for it

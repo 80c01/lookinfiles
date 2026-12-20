@@ -288,9 +288,7 @@ fn bind(item: &gtk4::ListItem, col: c_int) {
         let (Some(bar), Some(label)) = (child.first_child().and_downcast::<gtk4::LevelBar>(),
                                         child.last_child().and_downcast::<gtk4::Label>()) else { return };
         bar.set_value((disk_percent(r.size, r.total) / 100.0).clamp(0.0, 1.0));
-        // SAFETY: a new string, taken here
-        let text = unsafe { crate::glib::take(disk_format_percent(r.size, r.total)) }.unwrap_or_default();
-        label.set_text(&String::from_utf8_lossy(&text));
+        label.set_text(&disk_format_percent(r.size, r.total));
     } else if let Some(label) = child.downcast_ref::<gtk4::Label>() {
         label.set_text(&cell_text(&r, col));
     }

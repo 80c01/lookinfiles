@@ -2,10 +2,10 @@
 //! (The /disk_stats cases of the old tests/test_disk_scan.c; its
 //! /disk_scan cases are the suite core/disk_scan.rs.)
 
-use crate::support::{borrowed, cstr, owned, tmp_dir, Suite};
+use crate::support::{cstr, tmp_dir, Suite};
 use lookin::core::disk_scan::*;
 use lookin::core::disk_stats::*;
-use std::ffi::{c_char, c_int};
+use std::ffi::c_int;
 use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
 
@@ -43,18 +43,6 @@ const DISK_KIND_CODE: usize = 5;
 const DISK_KIND_OTHER: usize = 7;
 const DISK_KIND_COUNT: usize = 8;
 
-/// DiskExtension of core/disk_stats.rs (crate-private in Rust)
-#[repr(C)]
-struct DiskExtension {
-    ext: *const c_char,
-    tally: DiskTally,
-}
-
-fn s<'a>(p: *const c_char) -> Option<&'a str> {
-    // SAFETY: NULL or a static or kept string
-    unsafe { borrowed(p) }
-}
-
 fn ages() {
     let day: i64 = 24 * 3600;
     let now: i64 = 1800000000;
@@ -67,8 +55,8 @@ fn ages() {
     assert_eq!(disk_age_of(now - 2000 * day, now), DISK_AGE_OLDER);
     assert_eq!(disk_age_of(0, now), DISK_AGE_OLDER);
     for a in 0..DISK_AGE_COUNT {
-        assert_ne!(s(disk_age_name(a)), Some(""));
-        assert_ne!(s(disk_age_label(a)), Some(""));
+        assert!(!disk_age_name(a).is_empty());
+        assert!(!disk_age_label(a).is_empty());
     }
 }
 
@@ -93,10 +81,10 @@ fn size_groups() {
     assert_eq!(disk_size_of(10u64 << 30), DISK_SIZE_HUGE);
     assert_eq!(disk_size_of(u64::MAX), DISK_SIZE_HUGE);
     for g in 0..(DISK_SIZE_COUNT as c_int) {
-        assert_ne!(s(disk_size_name(g)), Some(""));
-        assert_ne!(s(disk_size_label(g)), Some(""));
+        assert!(!disk_size_name(g).is_empty());
+        assert!(!disk_size_label(g).is_empty());
     }
-    assert_eq!(s(disk_size_label(DISK_SIZE_1M)), Some("1M"));
+    assert_eq!(disk_size_label(DISK_SIZE_1M), c"1M");
     assert_eq!(bounds(DISK_SIZE_EMPTY), (0, 0));
     assert_eq!(bounds(DISK_SIZE_TINY), (1, 1023));
     assert_eq!(bounds(DISK_SIZE_10K), (10 * 1024, 100 * 1024 - 1));
@@ -110,9 +98,7 @@ fn size_groups() {
 }
 
 fn kind_of(ext: &str) -> usize {
-    let e = cstr(ext);
-    // SAFETY: a C string
-    unsafe { disk_kind_of_extension(e.as_ptr()) as usize }
+    disk_kind_of_extension(ext.as_bytes()) as usize
 }
 
 /// The tree of the disk_scan suite: a.txt 100, b.log 10, docs/ (r.md 1000,
@@ -155,51 +141,34 @@ fn kinds() {
     unsafe {
         let scan = disk_scan_new(d.as_ptr(), 1);
         disk_scan_run(scan, null_mut());
-        let mut kinds: [DiskTally; DISK_KIND_COUNT] = std::mem::zeroed();
-        disk_stats_kinds(disk_scan_stats(scan), kinds.as_mut_ptr());
+        let kinds: [DiskTally; DISK_KIND_COUNT] = disk_stats_kinds(&*disk_scan_stats(scan));
         assert_eq!(kinds[DISK_KIND_IMAGES].size, 5000);
         assert_eq!(kinds[DISK_KIND_DOCUMENTS].size, 1000);
         assert_eq!(kinds[DISK_KIND_CODE].size, 110); // .txt, .log
-        let ext = disk_stats_top_extensions(disk_scan_stats(scan), 2);
-        assert_eq!((*ext).len, 2);
-        let items = (*ext).data as *const DiskExtension;
-        assert_eq!(s((*items).ext), Some("png"));
-        assert_eq!(s((*items.add(1)).ext), Some("md"));
-        glib::ffi::g_array_unref(ext.cast());
+        let ext = disk_stats_top_extensions(&*disk_scan_stats(scan), 2);
+        assert_eq!(ext.len(), 2);
+        assert_eq!(ext[0].0, b"png");
+        assert_eq!(ext[1].0, b"md");
         disk_scan_free(scan);
     }
 }
 
-fn text(p: *mut c_char) -> Option<String> {
-    // SAFETY: a string handed over
-    unsafe { owned(p) }
-}
-
 fn format() {
-    assert_eq!(text(disk_format_percent(1, 4)).as_deref(), Some("25.0%"));
-    assert_eq!(text(disk_format_percent(1, 100000)).as_deref(), Some("< 0.1%"));
-    assert_eq!(text(disk_format_percent(0, 0)).as_deref(), Some("0.0%"));
-    assert_eq!(text(disk_format_files(1)).as_deref(), Some("1 file"));
-    assert_eq!(text(disk_format_percent(1, 1000)).as_deref(), Some("0.1%")); // exactly 0.1%: not "< 0.1%"
-    assert_eq!(text(disk_format_files(0)).as_deref(), Some("0 files"));
+    assert_eq!(disk_format_percent(1, 4), "25.0%");
+    assert_eq!(disk_format_percent(1, 100000), "< 0.1%");
+    assert_eq!(disk_format_percent(0, 0), "0.0%");
+    assert_eq!(disk_format_files(1), "1 file");
+    assert_eq!(disk_format_percent(1, 1000), "0.1%"); // exactly 0.1%: not "< 0.1%"
+    assert_eq!(disk_format_files(0), "0 files");
     let t = DiskTally { size: 2000, count: 3 };
-    // SAFETY: a tally of ours
-    assert_eq!(text(unsafe { disk_format_tally(&t) }).as_deref(), Some("2.0\u{a0}kB (3 files)"));
-    // SAFETY: a C string; a tally of ours
-    let g = text(unsafe { disk_format_group(c"1k to 10k".as_ptr(), &t, 12, 8000) });
-    assert_eq!(g.as_deref(), Some("1k to 10k\n3 files (25.0%)\n2.0\u{a0}kB (25.0%)"));
+    assert_eq!(String::from_utf8(disk_format_tally(&t)).unwrap(), "2.0\u{a0}kB (3 files)");
+    let g = String::from_utf8(disk_group_tip(c"1k to 10k", &t, 12, 8000)).unwrap();
+    assert_eq!(g, "1k to 10k\n3 files (25.0%)\n2.0\u{a0}kB (25.0%)");
 }
 
 /// The Deep Search criteria of a group find its files
 fn criteria() {
-    let pair = |f: unsafe extern "C" fn(c_int, *mut *mut c_char, *mut *mut c_char), g: c_int| {
-        let (mut a, mut b) = (null_mut(), null_mut());
-        // SAFETY: out slots of ours; the strings handed over
-        unsafe {
-            f(g, &mut a, &mut b);
-            (owned(a), owned(b))
-        }
-    };
+    let pair = |f: fn(c_int) -> (Option<String>, Option<String>), g: c_int| f(g);
     assert_eq!(pair(disk_size_criteria, DISK_SIZE_EMPTY), (Some("0".into()), Some("0".into())));
     assert_eq!(pair(disk_size_criteria, DISK_SIZE_1K), (Some("1024".into()), Some("10239".into())));
     assert_eq!(pair(disk_size_criteria, DISK_SIZE_HUGE), (Some("10737418240".into()), None));

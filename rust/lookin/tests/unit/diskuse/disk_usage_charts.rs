@@ -6,7 +6,7 @@
 //! Needs a display: skipped without one.
 
 use crate::support::display::{self, no_display};
-use crate::support::{borrowed, owned, setenv, Suite};
+use crate::support::{borrowed, setenv, Suite};
 use gtk4::gdk::ffi as gdk;
 use glib::ffi::{g_free, g_malloc0, g_strdup, GType};
 use glib::gobject_ffi as gobject;
@@ -171,12 +171,7 @@ fn node_free(n: *mut DiskNode) {
 }
 
 fn expect_size(group: c_uint, data: &str) {
-    let (mut min, mut max): (*mut c_char, *mut c_char) = (null_mut(), null_mut());
-    // SAFETY: out locations; the strings are handed over
-    let (min, max) = unsafe {
-        disk_size_criteria(group as c_int, &mut min, &mut max);
-        (owned(min), owned(max))
-    };
+    let (min, max) = disk_size_criteria(group as c_int);
     let want = format!("[{} /data/photos min {} max {} after - before -]", data, min.as_deref().unwrap_or("-"), max.as_deref().unwrap_or("-"));
     assert_eq!(calls(), want);
     calls_clear();
@@ -281,12 +276,7 @@ fn search() {
     choose(ages, 0);
     assert_eq!(calls(), "");
     choose(ages, 1);
-    let (mut after, mut before): (*mut c_char, *mut c_char) = (null_mut(), null_mut());
-    // SAFETY: out locations; the strings are handed over
-    let (after, before) = unsafe {
-        disk_age_criteria(1, &mut after, &mut before);
-        (owned(after), owned(before))
-    };
+    let (after, before) = disk_age_criteria(1);
     let want = format!("[a /data/photos min - max - after {} before {}]", after.as_deref().unwrap_or("-"), before.as_deref().unwrap_or("-"));
     assert_eq!(calls(), want);
     calls_clear();

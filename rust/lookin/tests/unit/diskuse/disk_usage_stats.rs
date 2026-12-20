@@ -261,13 +261,8 @@ fn new_scan(root: &Path) -> *mut lookin::core::disk_scan::DiskScan {
 }
 
 /// The criteria of f as two strings (None: no criterion)
-fn criteria(f: unsafe extern "C" fn(c_int, *mut *mut c_char, *mut *mut c_char), v: c_int) -> (Option<String>, Option<String>) {
-    let (mut a, mut b) = (null_mut(), null_mut());
-    // SAFETY: out locations; the strings owned
-    unsafe {
-        f(v, &mut a, &mut b);
-        (owned(a), owned(b))
-    }
+fn criteria(f: fn(c_int) -> (Option<String>, Option<String>), v: c_int) -> (Option<String>, Option<String>) {
+    f(v)
 }
 
 fn key(keys: *mut GtkEventController, keyval: c_int) {

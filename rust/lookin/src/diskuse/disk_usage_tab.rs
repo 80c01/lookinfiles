@@ -234,7 +234,7 @@ fn take_text(p: *mut c_char) -> String {
 fn counters_text(files: u64, dirs: u64, size: u64) -> String {
     // TRANSLATORS: %s is a number of folders
     let d = fill(&ntr("%s folder", "%s folders", dirs), &[&dirs.to_string()]);
-    format!("{} · {} · {}", take_text(disk_format_files(files)), d, glib::format_size(size))
+    format!("{} · {} · {}", disk_format_files(files), d, glib::format_size(size))
 }
 
 /// Set the text of label when it changes
