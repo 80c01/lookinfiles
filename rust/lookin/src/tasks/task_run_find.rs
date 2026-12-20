@@ -92,7 +92,8 @@ fn found(app: *mut AppData, job: &FindJob, f: Found) {
                                   basename(start_file)));
         } else {
             let tell = {
-                let mut st = run_state(app).borrow_mut();
+                let rs = run_state(app);
+                let mut st = rs.borrow_mut();
                 let tell = !st.told_no_tex || !job.quiet;
                 st.told_no_tex |= tell;
                 tell
@@ -210,7 +211,8 @@ fn find_tasks(app: *mut AppData, choose: bool) {
 /// The header's Run Again button: the task run last, wherever it was
 fn run_last(app: *mut AppData) {
     let (last, project) = {
-        let st = run_state(app).borrow();
+        let rs = run_state(app);
+        let st = rs.borrow();
         (st.last.clone(), st.last_project.clone().unwrap_or_default())
     };
     match last {
@@ -272,7 +274,8 @@ pub unsafe extern "C" fn task_run_build_then(app: *mut AppData, done: TaskRunDon
     ensure_actions();
     tell_pending(app, TASK_RUN_FAILED); // an older wait, replaced
     let has_last = {
-        let mut st = run_state(app).borrow_mut();
+        let rs = run_state(app);
+        let mut st = rs.borrow_mut();
         st.then = done;
         st.then_data = data;
         st.last.is_some()
@@ -318,7 +321,8 @@ pub unsafe extern "C" fn task_run_free(app: *mut AppData) {
         return;
     }
     let finding = {
-        let mut st = run_state(app).borrow_mut();
+        let rs = run_state(app);
+        let mut st = rs.borrow_mut();
         st.then = None; // at exit: nobody waits any more
         st.finding.take()
     };
@@ -326,6 +330,5 @@ pub unsafe extern "C" fn task_run_free(app: *mut AppData) {
         finding.cancel();
     }
     drop_current(app, true);
-    drop(Box::from_raw((*app).task_run.cast::<RefCell<TaskRun>>()));
-    (*app).task_run = null_mut();
+    drop(app_static(app).ext.take::<RefCell<TaskRun>>());
 }

@@ -11,7 +11,7 @@
 use crate::code::code_diag::{code_diag_set_task, CodeDiagEntry};
 use crate::code::lsp_protocol::LspDiagnostic;
 use crate::core::app_events::{app_emit, app_notice, APP_EVENT_FILES_CHANGED};
-use crate::core::app_types::{AppData, EditorTab};
+use crate::core::app_types::{app_static, App, AppData, EditorTab};
 use crate::core::vfs::{vfs_exec_bytes, vfs_file_contents, vfs_file_test, vfs_is_remote};
 use crate::editor::editor::editor_tab_write;
 use crate::editor::editor_modes::editor_tab_label_update;
@@ -144,25 +144,27 @@ struct TaskRun {
     finding: Option<gio::Cancellable>,
 }
 
-/// The state of the application (app->task_run, made at the first call)
-fn run_state<'a>(app: *mut AppData) -> &'a RefCell<TaskRun> {
-    // SAFETY: the application's data (step 6); task_run NULL or the Box of
-    // a RefCell<TaskRun>, freed by task_run_free() only
-    unsafe {
-        if (*app).task_run.is_null() {
-            // the choices of the last sessions
-            let st = TaskRun { chosen: task_choice_load(&task_choice_path()), last: None, told_no_tex: false,
-                               last_project: None, current: None, then: None, then_data: null_mut(), finding: None };
-            (*app).task_run = Box::into_raw(Box::new(RefCell::new(st))).cast();
-        }
-        &*(*app).task_run.cast::<RefCell<TaskRun>>()
+impl Default for TaskRun {
+    fn default() -> Self {
+        // the choices of the last sessions
+        TaskRun { chosen: task_choice_load(&task_choice_path()), last: None, told_no_tex: false, last_project: None,
+                  current: None, then: None, then_data: null_mut(), finding: None }
     }
+}
+
+/// The state of the application (in its Ext, made at the first call)
+fn run_state(app: *mut AppData) -> Rc<RefCell<TaskRun>> {
+    app_static(app).ext.get_or_init()
 }
 
 /// The state exists (task_run_free() not called since)
 fn has_state(app: *mut AppData) -> bool {
-    // SAFETY: NULL or the application's data
-    !app.is_null() && unsafe { !(*app).task_run.is_null() }
+    !app.is_null() && app_static(app).ext.has::<RefCell<TaskRun>>()
+}
+
+/// The state of app exists (made by the first use, until task_run_free())
+pub fn task_run_exists(app: App) -> bool {
+    app.ext.has::<RefCell<TaskRun>>()
 }
 
 fn notice(app: *mut AppData, text: &[u8]) {
@@ -190,7 +192,8 @@ fn tell_pending(app: *mut AppData, result: c_int) {
         return;
     }
     let (then, data) = {
-        let mut st = run_state(app).borrow_mut();
+        let rs = run_state(app);
+        let mut st = rs.borrow_mut();
         (st.then.take(), st.then_data)
     };
     call_then(app, then, data, result);
@@ -428,7 +431,8 @@ fn finish_run(r: &Rc<Run>) {
     notice(app, &msg);
     let result = if success { TASK_RUN_OK } else { TASK_RUN_FAILED };
     let current = {
-        let mut st = run_state(app).borrow_mut();
+        let rs = run_state(app);
+        let mut st = rs.borrow_mut();
         if st.current.as_ref().is_some_and(|c| Rc::ptr_eq(c, r)) { st.current.take() } else { None }
     };
     tell_then(r, result);
@@ -830,7 +834,8 @@ fn start_remote(app: *mut AppData, def: &TaskDef, page: Option<Widget>) -> Rc<Ru
 fn start_run(app: *mut AppData, def: &TaskDef, project: &[u8], quiet: bool) {
     drop_current(app, false);
     {
-        let mut st = run_state(app).borrow_mut();
+        let rs = run_state(app);
+        let mut st = rs.borrow_mut();
         st.last = Some(def.clone());
         st.last_project = Some(project.to_vec());
     }
@@ -848,7 +853,8 @@ fn start_run(app: *mut AppData, def: &TaskDef, project: &[u8], quiet: bool) {
     };
     r.quiet.set(quiet);
     {
-        let mut st = run_state(app).borrow_mut();
+        let rs = run_state(app);
+        let mut st = rs.borrow_mut();
         if !quiet {
             r.then.set(st.then.take());
             r.then_data.set(st.then_data);
@@ -902,7 +908,8 @@ pub unsafe extern "C" fn task_run_stop(app: *mut AppData) -> Gboolean {
 /// for the next sessions), then run
 fn run_chosen(app: *mut AppData, def: &TaskDef, project: &[u8]) {
     let saved = {
-        let mut st = run_state(app).borrow_mut();
+        let rs = run_state(app);
+        let mut st = rs.borrow_mut();
         st.chosen.insert(project.to_vec(), def.clone());
         task_choice_save(&task_choice_path(), &st.chosen)
     };

@@ -15,7 +15,7 @@ use gtk4::ffi as g;
 use gtk4::ffi::{GtkTextIter, GtkWidget};
 use gtk4::gio::ffi as gio;
 use lookin::core::app_events::app_notice_get;
-use lookin::core::app_types::AppData;
+use lookin::core::app_types::{app_static, AppData};
 use lookin::tasks::task_run::*;
 use lookin::widgets::dialog::app_dialog_is_open;
 use crate::support::dialog::app_dialog_window_overlay_new;
@@ -427,7 +427,7 @@ fn run() {
         spin(100);
         // Freed while it runs
         task_run_free(app);
-        assert!((*app).task_run.is_null());
+        assert!(!task_run_exists(app_static(app)));
         task_run_free(app);
         for tab in tabs {
             gffi::g_free((*tab).path.cast());
