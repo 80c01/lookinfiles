@@ -11,17 +11,15 @@ use crate::explorer::explorer_tree::{explorer_tree_n_visible, explorer_tree_posi
 use crate::explorer::nav_keys::nav_keys_search_lookup;
 use crate::explorer::tree_nav::{select_row, tree_nav_selected};
 use crate::gettext::tr;
-use crate::glib::{Gboolean, FALSE};
 use crate::theme::icons::icon_button;
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use crate::widgets::panels::nav_style;
-use gtk4::glib::ffi as gffi;
 use gtk4::glib::translate::{from_glib_borrow, from_glib_none, IntoGlib};
 use gtk4::glib::{self, Propagation};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_uint, CStr};
-use std::ptr::null_mut;
+use std::ffi::{c_int, c_uint, CStr};
+use std::rc::Rc;
 
 type Widget = gtk4::ffi::GtkWidget;
 
@@ -47,8 +45,8 @@ struct AppSearchBar {
 }
 
 /// Both search bars and the open or last search, private to this file
-#[derive(Default)]
 struct Search {
+    app: *mut AppData, // the application it belongs to
     explorer_bar: RefCell<Option<AppSearchBar>>, // at the bottom of the explorer
     viewer_bar: RefCell<Option<AppSearchBar>>,   // at the bottom of the preview
     term: RefCell<String>,      // text of the open or last search, empty if none
@@ -60,11 +58,25 @@ struct Search {
     viewer_match_len: Cell<c_int>, // its length in characters
 }
 
+thread_local! {
+    /// The search state of the application (search_init() to search_free())
+    static SEARCH: std::cell::RefCell<Option<Rc<Search>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The search state of the application, if search_init() was done
+fn search_of(app: *mut AppData) -> Option<Rc<Search>> {
+    SEARCH.with(|c| c.borrow().as_ref().filter(|s| s.app == app).cloned())
+}
+
 /// The search state of the application (search_init() done)
-fn search<'a>(app: *mut AppData) -> &'a Search {
-    // SAFETY: the application's data; its search is set by search_init()
-    // and lives until search_free() at exit
-    unsafe { &*((*app).search as *const Search) }
+fn search(app: *mut AppData) -> Rc<Search> {
+    search_of(app).expect("search_init() done")
+}
+
+/// The explorer's tree of the application
+fn tree(app: *mut AppData) -> *mut std::ffi::c_void {
+    // SAFETY: the application's data
+    unsafe { (*app).tree }
 }
 
 /// A widget of the application's data (NULL: None)
@@ -85,32 +97,36 @@ fn text_view(app: *mut AppData) -> Option<gtk4::TextView> {
     wrap(unsafe { (*app).text_view })
 }
 
-/// Search state: created before the bars, freed at exit
-///
-/// # Safety
-/// `app` the application.
-pub unsafe extern "C" fn search_init(app: *mut AppData) {
-    let s = Box::new(Search { viewer_match: Cell::new(-1), ..Search::default() });
-    (*app).search = Box::into_raw(s).cast();
+/// Search state: created before the bars, freed at exit (`app` the
+/// application)
+pub fn search_init(app: *mut AppData) {
+    let s = Rc::new(Search {
+        app,
+        explorer_bar: RefCell::new(None),
+        viewer_bar: RefCell::new(None),
+        term: RefCell::new(String::new()),
+        in_viewer: Cell::new(false),
+        backward: Cell::new(false),
+        origin_row: Cell::new(0),
+        origin_scroll: Cell::new(0.0),
+        viewer_match: Cell::new(-1),
+        viewer_match_len: Cell::new(0),
+    });
+    let old = SEARCH.with(|c| c.replace(Some(s)));
+    drop(old); // out of the borrow
 }
 
-/// # Safety
-/// `app` the application.
-pub unsafe extern "C" fn search_free(app: *mut AppData) {
-    if (*app).search.is_null() {
-        return;
+pub fn search_free(app: *mut AppData) {
+    if search_of(app).is_some() {
+        let old = SEARCH.with(|c| c.replace(None));
+        drop(old); // out of the borrow
     }
-    drop(Box::from_raw((*app).search as *mut Search));
-    (*app).search = null_mut();
 }
 
 /// The preview shows something else: the next search starts from the top
-///
-/// # Safety
-/// `app` the application.
-pub unsafe extern "C" fn search_forget_viewer_match(app: *mut AppData) {
-    if !(*app).search.is_null() {
-        search(app).viewer_match.set(-1);
+pub fn search_forget_viewer_match(app: *mut AppData) {
+    if let Some(s) = search_of(app) {
+        s.viewer_match.set(-1);
     }
 }
 
@@ -151,6 +167,29 @@ fn utf8_skip(b: u8) -> usize {
     }
 }
 
+/// g_utf8_get_char(): the code point at the start of p ((gunichar) -1 for a
+/// bad lead or continuation byte); p holds the whole sequence
+fn utf8_get_char(p: &[u8]) -> u32 {
+    let c = p[0];
+    let (len, mask) = match c {
+        0x00..=0x7F => (1, 0x7F),
+        _ if c & 0xE0 == 0xC0 => (2, 0x1F),
+        _ if c & 0xF0 == 0xE0 => (3, 0x0F),
+        _ if c & 0xF8 == 0xF0 => (4, 0x07),
+        _ if c & 0xFC == 0xF8 => (5, 0x03),
+        _ if c & 0xFE == 0xFC => (6, 0x01),
+        _ => return u32::MAX,
+    };
+    let mut r = (c & mask) as u32;
+    for &b in &p[1..len] {
+        if b & 0xC0 != 0x80 {
+            return u32::MAX;
+        }
+        r = (r << 6) | (b & 0x3F) as u32;
+    }
+    r
+}
+
 /// Lower-cased code points of s (the walk of g_utf8_strlen() and
 /// g_utf8_next_char(); a sequence cut by the end of s ends the walk where
 /// the C read past it)
@@ -163,8 +202,7 @@ fn fold_chars(bytes: &[u8]) -> Vec<u32> {
     let mut cv = Vec::new();
     let mut i = 0;
     while i < bytes.len() {
-        // SAFETY: padded holds the longest sequence past i
-        cv.push(crate::glib::unichar_tolower(unsafe { gffi::g_utf8_get_char(padded.as_ptr().add(i).cast()) }));
+        cv.push(crate::glib::unichar_tolower(utf8_get_char(&padded[i..])));
         i += utf8_skip(bytes[i]);
     }
     cv
@@ -192,12 +230,9 @@ fn folded_find_from(hcv: &[u32], ncv: &[u32], start: c_int) -> c_int {
 }
 
 /// Case-insensitive search (char-wise folding) from a char-offset anchor
-///
-/// # Safety
-/// C strings.
-pub unsafe extern "C" fn utf8_ci_find_from(hay: *const c_char, needle: *const c_char, start: c_int) -> c_int {
-    let hcv = fold_chars(CStr::from_ptr(hay).to_bytes());
-    let ncv = fold_chars(CStr::from_ptr(needle).to_bytes());
+pub fn utf8_ci_find_from(hay: &[u8], needle: &[u8], start: c_int) -> c_int {
+    let hcv = fold_chars(crate::glib::until_nul(hay));
+    let ncv = fold_chars(crate::glib::until_nul(needle));
     folded_find_from(&hcv, &ncv, start)
 }
 
@@ -366,10 +401,10 @@ fn report_rows(app: *mut AppData, result: SearchResult) {
     // SAFETY: the application's data and its explorer tree
     unsafe {
         let selected = tree_nav_selected(app);
-        let n = explorer_tree_n_visible((*app).tree);
+        let n = explorer_tree_n_visible(tree(app));
         let mut i: c_uint = 0;
         while i < n && total < SEARCH_MAX_COUNT {
-            let row = explorer_tree_visible_row((*app).tree, i);
+            let row = explorer_tree_visible_row(tree(app), i);
             if row_matches(app, row) {
                 total += 1;
                 if row == selected {
@@ -382,22 +417,21 @@ fn report_rows(app: *mut AppData, result: SearchResult) {
     report(app, result, index, total);
 }
 
-/// # Safety
-/// `app` the application, its explorer tree live.
+/// `app` the application, its explorer tree live
 unsafe fn explorer_search(app: *mut AppData, direction: c_int) -> SearchResult {
-    let n = explorer_tree_n_visible((*app).tree) as c_int;
+    let n = explorer_tree_n_visible(tree(app)) as c_int;
     if n == 0 {
         return SearchResult::Failed;
     }
     let selected = tree_nav_selected(app);
-    let cur = if selected.is_null() { -1 } else { explorer_tree_position((*app).tree, selected) };
+    let cur = if selected.is_null() { -1 } else { explorer_tree_position(tree(app), selected) };
     for k in 1..=n {
         let idx = if direction > 0 {
             ((cur + k) % n + n) % n
         } else {
             ((cur - k) % n + n) % n
         };
-        let row = explorer_tree_visible_row((*app).tree, idx as c_uint);
+        let row = explorer_tree_visible_row(tree(app), idx as c_uint);
         if row_matches(app, row) {
             select_row(app, row);
             let wrapped = cur >= 0 && if direction > 0 { idx <= cur } else { idx >= cur };
@@ -412,14 +446,12 @@ fn term_empty(app: *mut AppData) -> bool {
 }
 
 /// Select the next (direction > 0) or previous visible row whose name matches
-///
-/// # Safety
-/// `app` the application, search_init() done.
-pub unsafe extern "C" fn do_search(app: *mut AppData, direction: c_int) {
+pub fn do_search(app: *mut AppData, direction: c_int) {
     if term_empty(app) {
         return;
     }
-    let result = explorer_search(app, direction);
+    // SAFETY: the application, its explorer tree live
+    let result = unsafe { explorer_search(app, direction) };
     report_rows(app, result);
 }
 
@@ -488,9 +520,7 @@ fn viewer_tag_matches(buf: &gtk4::TextBuffer, hcv: &[u32], ncv: &[u32], match_: 
     }
 }
 
-/// # Safety
-/// `app` the application, search_init() done.
-pub unsafe extern "C" fn do_viewer_search(app: *mut AppData, direction: c_int) {
+pub fn do_viewer_search(app: *mut AppData, direction: c_int) {
     if term_empty(app) {
         return;
     }
@@ -576,21 +606,22 @@ pub unsafe extern "C" fn do_viewer_search(app: *mut AppData, direction: c_int) {
 
 /// Open the search bar of the explorer or of the viewer; backward (Emacs
 /// C-r) searches upward as you type
-///
-/// # Safety
-/// `app` the application, search_init() done.
-pub unsafe extern "C" fn show_search(app: *mut AppData, from_viewer: Gboolean, backward: Gboolean) {
+pub fn show_search(app: *mut AppData, from_viewer: bool, backward: bool) {
     // One bar at a time: the other panel's one closes
     let s = search(app);
-    let other = if from_viewer != FALSE { s.explorer_bar.borrow().clone() } else { s.viewer_bar.borrow().clone() };
+    let other = if from_viewer { s.explorer_bar.borrow().clone() } else { s.viewer_bar.borrow().clone() };
     if let Some(other) = other {
         other.bar.set_visible(false);
     }
-    s.in_viewer.set(from_viewer != FALSE);
-    s.backward.set(backward != FALSE);
+    s.in_viewer.set(from_viewer);
+    s.backward.set(backward);
     // Where C-g (Emacs) goes back to
-    let selected = tree_nav_selected(app);
-    s.origin_row.set(if selected.is_null() { -1 } else { explorer_tree_position((*app).tree, selected) });
+    // SAFETY: the application, its explorer tree live
+    let origin = unsafe {
+        let selected = tree_nav_selected(app);
+        if selected.is_null() { -1 } else { explorer_tree_position(tree(app), selected) }
+    };
+    s.origin_row.set(origin);
     s.origin_scroll.set(viewer_vadj(app).map_or(0.0, |v| v.value()));
     let Some(sb) = active_bar(app) else { return };
     style_bar(app, &sb);
@@ -601,9 +632,7 @@ pub unsafe extern "C" fn show_search(app: *mut AppData, from_viewer: Gboolean, b
     sb.entry.select_region(0, -1);
 }
 
-/// # Safety
-/// `app` the application, search_init() done.
-pub unsafe extern "C" fn hide_search(app: *mut AppData) {
+pub fn hide_search(app: *mut AppData) {
     let s = search(app);
     if let Some(sb) = active_bar(app) {
         sb.bar.set_visible(false);
@@ -617,17 +646,15 @@ pub unsafe extern "C" fn hide_search(app: *mut AppData) {
         }
     }
     // Return to the panel that opened the bar
-    let back = if s.in_viewer.get() { (*app).text_view } else { (*app).tree_view };
+    // SAFETY: the application's data
+    let back = unsafe { if s.in_viewer.get() { (*app).text_view } else { (*app).tree_view } };
     if let Some(w) = wrap::<gtk4::Widget>(back) {
         w.grab_focus();
     }
 }
 
 /// Next (+1) / previous (-1) match of the open or last search
-///
-/// # Safety
-/// `app` the application, search_init() done.
-pub unsafe extern "C" fn search_again(app: *mut AppData, direction: c_int) {
+pub fn search_again(app: *mut AppData, direction: c_int) {
     if search(app).in_viewer.get() {
         do_viewer_search(app, direction);
     } else {
@@ -636,25 +663,16 @@ pub unsafe extern "C" fn search_again(app: *mut AppData, direction: c_int) {
 }
 
 /// The global mode changed: close an open bar
-///
-/// # Safety
-/// `app` the application, search_init() done.
-pub unsafe extern "C" fn search_mode_changed(app: *mut AppData) {
+pub fn search_mode_changed(app: *mut AppData) {
     if bar_open(app) {
         hide_search(app);
     }
 }
 
-/// Forget the explorer search (the listing changed)
-///
-/// # Safety
-/// `app` the application (the C crashed before search_init(): nothing to
-/// forget then).
-pub unsafe extern "C" fn search_clear_explorer(app: *mut AppData) {
-    if (*app).search.is_null() {
-        return;
-    }
-    let s = search(app);
+/// Forget the explorer search (the listing changed; nothing before
+/// search_init())
+pub fn search_clear_explorer(app: *mut AppData) {
+    let Some(s) = search_of(app) else { return };
     s.term.borrow_mut().clear();
     let bar = s.explorer_bar.borrow().clone();
     if let Some(sb) = bar {
@@ -663,10 +681,7 @@ pub unsafe extern "C" fn search_clear_explorer(app: *mut AppData) {
 }
 
 /// Close the bar and go back where the search started
-///
-/// # Safety
-/// `app` the application, search_init() done.
-unsafe fn cancel_search(app: *mut AppData) {
+fn cancel_search(app: *mut AppData) {
     let s = search(app);
     if s.in_viewer.get() {
         if let Some(buf) = viewer_buffer(app) {
@@ -679,16 +694,17 @@ unsafe fn cancel_search(app: *mut AppData) {
         s.viewer_match.set(-1);
     } else {
         let origin = s.origin_row.get();
-        if origin >= 0 && (origin as c_uint) < explorer_tree_n_visible((*app).tree) {
-            select_row(app, explorer_tree_visible_row((*app).tree, origin as c_uint));
+        // SAFETY: the application, its explorer tree live
+        unsafe {
+            if origin >= 0 && (origin as c_uint) < explorer_tree_n_visible(tree(app)) {
+                select_row(app, explorer_tree_visible_row(tree(app), origin as c_uint));
+            }
         }
     }
     hide_search(app);
 }
 
-/// # Safety
-/// `app` the application, search_init() done.
-unsafe fn on_search_changed(app: *mut AppData, entry: &gtk4::Entry) {
+fn on_search_changed(app: *mut AppData, entry: &gtk4::Entry) {
     if !bar_open(app) || active_bar(app).is_none_or(|sb| &sb.entry != entry) {
         return; // text set by the program (cleared on directory change)
     }
@@ -701,7 +717,7 @@ unsafe fn on_search_changed(app: *mut AppData, entry: &gtk4::Entry) {
         report(app, SearchResult::Found, 0, 0);
     } else if s.in_viewer.get() {
         do_viewer_search(app, direction);
-    } else if row_matches(app, tree_nav_selected(app)) {
+    } else if row_matches(app, unsafe { tree_nav_selected(app) }) { // SAFETY: the application
         // The selected row stays while it still matches the longer text
         report_rows(app, SearchResult::Found);
     } else {
@@ -711,10 +727,7 @@ unsafe fn on_search_changed(app: *mut AppData, entry: &gtk4::Entry) {
 
 /// Keys of the global mode (nav_keys.rs): Emacs C-s / C-r / C-g, Notepad
 /// Enter / F3 / Shift+F3; Escape closes the bar in every mode
-///
-/// # Safety
-/// `app` the application, search_init() done.
-unsafe fn on_search_key_press(app: *mut AppData, keyval: gtk4::gdk::Key, state: gtk4::gdk::ModifierType) -> Propagation {
+fn on_search_key_press(app: *mut AppData, keyval: gtk4::gdk::Key, state: gtk4::gdk::ModifierType) -> Propagation {
     match nav_keys_search_lookup(nav_style(app), keyval.into_glib(), state.bits()) {
         NAV_SEARCH_KEY_NEXT => search_again(app, 1),
         NAV_SEARCH_KEY_PREV => search_again(app, -1),
@@ -736,10 +749,7 @@ fn bar_button_new(text: &CStr, tooltip: &CStr) -> gtk4::Button {
 }
 
 /// Find Next / Find Prev: the focus back in the entry
-///
-/// # Safety
-/// `app` the application, search_init() done.
-unsafe fn find_again(app: *mut AppData, direction: c_int) {
+fn find_again(app: *mut AppData, direction: c_int) {
     search_again(app, direction);
     if let Some(sb) = active_bar(app) {
         sb.entry.grab_focus();
@@ -748,12 +758,9 @@ unsafe fn find_again(app: *mut AppData, direction: c_int) {
 
 /// Build the search bar of the explorer or of the preview; returns its
 /// widget, to put at the bottom of the panel (the search state keeps a
-/// reference until search_free())
-///
-/// # Safety
-/// `app` the application, search_init() done; it outlives the bar's
-/// handlers (the bars go with the window, before search_free()).
-pub unsafe fn search_bar_new(app: *mut AppData, in_viewer: Gboolean) -> *mut Widget {
+/// reference until search_free(); `app` the application, search_init()
+/// done, outliving the bar's handlers)
+pub fn search_bar_new(app: *mut AppData, in_viewer: bool) -> *mut Widget {
     editor_modes_load_css();
 
     let bar = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
@@ -777,10 +784,9 @@ pub unsafe fn search_bar_new(app: *mut AppData, in_viewer: Gboolean) -> *mut Wid
     let next = bar_button_new(&tr("Find Next"), &tr("Find Next (Enter / F3)"));
     let prev = bar_button_new(&tr("Find Prev"), &tr("Find Previous (Shift+Enter / Shift+F3)"));
     let close = icon_button(c"window-close", Some(&tr("Close Find Bar (Esc)")));
-    // SAFETY (each handler): the application outlives its bars
-    next.connect_clicked(move |_| unsafe { find_again(app, 1) });
-    prev.connect_clicked(move |_| unsafe { find_again(app, -1) });
-    close.connect_clicked(move |_| unsafe { hide_search(app) });
+    next.connect_clicked(move |_| find_again(app, 1));
+    prev.connect_clicked(move |_| find_again(app, -1));
+    close.connect_clicked(move |_| hide_search(app));
     buttons.append(&next);
     buttons.append(&prev);
     buttons.append(&close);
@@ -793,17 +799,16 @@ pub unsafe fn search_bar_new(app: *mut AppData, in_viewer: Gboolean) -> *mut Wid
     // The bar is in place before its signals (the C wrote to it as it went)
     let sb = AppSearchBar { bar: bar.clone(), row, prompt, entry: entry.clone(), echo, buttons };
     let s = search(app);
-    if in_viewer != FALSE {
+    if in_viewer {
         *s.viewer_bar.borrow_mut() = Some(sb);
     } else {
         *s.explorer_bar.borrow_mut() = Some(sb);
     }
-    // SAFETY (each handler): the application outlives its bars
-    entry.connect_changed(move |entry| unsafe { on_search_changed(app, entry) });
-    entry.connect_activate(move |_| unsafe { hide_search(app) });
+    entry.connect_changed(move |entry| on_search_changed(app, entry));
+    entry.connect_activate(move |_| hide_search(app));
     let keys = gtk4::EventControllerKey::new();
     keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
-    keys.connect_key_pressed(move |_, keyval, _, state| unsafe { on_search_key_press(app, keyval, state) });
+    keys.connect_key_pressed(move |_, keyval, _, state| on_search_key_press(app, keyval, state));
     entry.add_controller(keys);
     glib::object::ObjectType::as_ptr(&bar).cast()
 }

@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	8811	12270	1463	0	0	56
+# total	8783	12270	1452	0	0	56
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -172,9 +172,9 @@ rust/lookin/src/jupyter/ipynb_tagbar.rs	2	1	0	0	0	0
 rust/lookin/src/latex/latex_build.rs	5	10	4	0	0	0
 rust/lookin/src/latex/latex_sync.rs	24	25	0	0	0	0
 rust/lookin/src/mainloop.rs	10	19	6	0	0	0
-rust/lookin/src/media/audio.rs	9	18	0	0	0	0
+rust/lookin/src/media/audio.rs	8	18	0	0	0	0
 rust/lookin/src/media/image_decode.rs	1	0	0	0	0	0
-rust/lookin/src/media/image_preview.rs	9	17	0	0	0	0
+rust/lookin/src/media/image_preview.rs	8	17	0	0	0	0
 rust/lookin/src/media/media_player.rs	1	2	0	0	0	0
 rust/lookin/src/media/video.rs	4	14	0	0	0	0
 rust/lookin/src/media/video_tab.rs	17	27	3	0	0	0
@@ -221,7 +221,7 @@ rust/lookin/src/search/deep_search_tab.rs	30	35	10	0	0	0
 rust/lookin/src/search/deep_search_tab_form.rs	3	5	0	0	0	0
 rust/lookin/src/search/project_search.rs	15	32	5	0	0	0
 rust/lookin/src/search/quick_open.rs	9	6	2	0	0	0
-rust/lookin/src/search/search.rs	30	35	11	0	0	0
+rust/lookin/src/search/search.rs	12	35	0	0	0	0
 rust/lookin/src/sysmon/sysmon_indicator.rs	3	4	0	0	0	0
 rust/lookin/src/sysmon/sysmon_procs.rs	0	1	0	0	0	0
 rust/lookin/src/sysmon/sysmon_tab.rs	20	25	7	0	0	0
@@ -378,7 +378,7 @@ rust/lookin/tests/unit/explorer/archive_tree.rs	38	10	7	0	0	2
 rust/lookin/tests/unit/explorer/bookmark_dialog.rs	15	6	2	0	0	0
 rust/lookin/tests/unit/explorer/bookmark_icons.rs	26	10	4	0	0	1
 rust/lookin/tests/unit/explorer/bookmarks.rs	46	15	6	0	0	1
-rust/lookin/tests/unit/explorer/explorer_keys.rs	83	22	9	0	0	1
+rust/lookin/tests/unit/explorer/explorer_keys.rs	82	22	9	0	0	1
 rust/lookin/tests/unit/explorer/explorer_row.rs	49	23	11	0	0	2
 rust/lookin/tests/unit/explorer/explorer_tree.rs	24	16	10	0	0	3
 rust/lookin/tests/unit/explorer/file_actions.rs	24	10	2	0	0	0
@@ -494,7 +494,7 @@ rust/lookin/tests/unit/search/deep_search_request.rs	12	8	0	0	0	0
 rust/lookin/tests/unit/search/deep_search_tab.rs	46	10	2	0	0	0
 rust/lookin/tests/unit/search/project_search.rs	30	6	0	0	0	0
 rust/lookin/tests/unit/search/quick_open.rs	24	11	4	0	0	1
-rust/lookin/tests/unit/search/search.rs	40	6	2	0	0	0
+rust/lookin/tests/unit/search/search.rs	33	6	2	0	0	0
 rust/lookin/tests/unit/support/app.rs	5	6	0	0	0	0
 rust/lookin/tests/unit/support/canvas_page_test.rs	5	9	0	0	0	0
 rust/lookin/tests/unit/support/dialog.rs	11	24	0	0	0	0

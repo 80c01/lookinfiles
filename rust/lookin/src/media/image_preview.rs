@@ -170,8 +170,7 @@ fn on_image_preview_ready(rq: &ImageRequest, d: ImageDecoded) {
 
     let buffer = buffer_of(app);
     buffer.set_text("");
-    // SAFETY: the request's AppData
-    unsafe { search_forget_viewer_match(app) };
+    search_forget_viewer_match(app);
 
     if let Some(msg) = &d.error_msg {
         buffer.set_text(msg);

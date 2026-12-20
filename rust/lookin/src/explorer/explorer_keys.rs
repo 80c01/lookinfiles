@@ -208,8 +208,8 @@ unsafe fn run_nav(app: *mut AppData, action: c_int) {
             }
             (*app).nav_recenter_step = ((*app).nav_recenter_step + 1) % 3;
         }
-        nav::SEARCH => show_search(app, FALSE, FALSE),
-        nav::SEARCH_BACKWARD => show_search(app, FALSE, TRUE),
+        nav::SEARCH => show_search(app, false, false),
+        nav::SEARCH_BACKWARD => show_search(app, false, true),
         nav::SEARCH_NEXT => do_search(app, 1),
         nav::SEARCH_PREV => do_search(app, -1),
         nav::PANEL_NEXT => app_emit(app, APP_EVENT_FOCUS_NEXT_PANEL),

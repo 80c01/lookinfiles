@@ -237,9 +237,9 @@ fn render() {
     unsafe {
         // A viewer search left its match at "p" (offset 2)
         search_init(app);
-        let bar = gobject::g_object_ref_sink(search_bar_new(app, 1).cast()) as *mut g::GtkWidget;
+        let bar = gobject::g_object_ref_sink(search_bar_new(app, true).cast()) as *mut g::GtkWidget;
         g::gtk_text_buffer_set_text((*app).buffer, c"abp".as_ptr(), -1);
-        show_search(app, 1, 0);
+        show_search(app, true, false);
         let mut entry = g::gtk_widget_get_first_child(g::gtk_widget_get_first_child(bar));
         while !entry.is_null() && gobject::g_type_check_instance_is_a(entry.cast(), g::gtk_entry_get_type()) == 0 {
             entry = g::gtk_widget_get_next_sibling(entry);

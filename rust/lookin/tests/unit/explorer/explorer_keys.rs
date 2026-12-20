@@ -333,7 +333,7 @@ fn setup() {
             g::gtk_scrolled_window_set_child(scroll.cast(), (*app).tree_view);
             g::gtk_widget_set_vexpand(scroll, 1);
             search_init(app);
-            let search_bar = search_bar_new(app, 0).cast::<g::GtkWidget>();
+            let search_bar = search_bar_new(app, false).cast::<g::GtkWidget>();
             SEARCH_BAR.set(search_bar);
             let left = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
             g::gtk_box_append(left.cast(), scroll);
@@ -653,8 +653,7 @@ fn n_pages() -> c_int {
 }
 
 fn hide_search_bar() {
-    // SAFETY: the app
-    unsafe { hide_search(app()) };
+    hide_search(app());
 }
 
 fn navigation() {

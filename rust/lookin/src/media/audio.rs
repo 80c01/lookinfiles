@@ -445,8 +445,7 @@ pub(crate) fn raw_header(app: *mut AppData, name: &[u8], full: &[u8], out: &mut 
 pub(crate) fn raw_show(app: *mut AppData, out: &[u8]) {
     let (_, buffer) = viewer_text(app);
     buffer.set_text(&String::from_utf8_lossy(out));
-    // SAFETY: as above
-    unsafe { search_forget_viewer_match(app) };
+    search_forget_viewer_match(app);
 }
 
 fn render_audio_raw(app: *mut AppData, name: &[u8], full: &[u8]) {

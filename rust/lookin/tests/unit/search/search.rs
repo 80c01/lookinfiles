@@ -88,7 +88,7 @@ fn setup(mode: c_int, text: &str) -> Fixture {
             g::gtk_widget_set_size_request(scroll, 200, 120);
             g::gtk_scrolled_window_set_child(scroll.cast(), if k == 0 { (*app).tree_view } else { (*app).text_view });
             g::gtk_box_append(bx.cast(), scroll);
-            *bar = search_bar_new(app, k as c_int);
+            *bar = search_bar_new(app, k != 0);
             g::gtk_box_append(bx.cast(), *bar);
             g::gtk_box_append(hbox.cast(), bx);
         }
@@ -263,9 +263,7 @@ fn assert_selection(f: &Fixture, from: c_int, to: c_int) {
 }
 
 fn ci_find(hay: &str, needle: &str, start: c_int) -> c_int {
-    let (h, n) = (cstr(hay), cstr(needle));
-    // SAFETY: C strings
-    unsafe { utf8_ci_find_from(h.as_ptr(), n.as_ptr(), start) }
+    utf8_ci_find_from(hay.as_bytes(), needle.as_bytes(), start)
 }
 
 fn set_text(e: W, text: &str) {
@@ -290,8 +288,7 @@ fn has_class(w: W, class: &std::ffi::CStr) -> bool {
 }
 
 fn show(f: &Fixture, from_viewer: bool, backward: bool) {
-    // SAFETY: the app
-    unsafe { show_search(f.app, from_viewer as c_int, backward as c_int) };
+    show_search(f.app, from_viewer, backward);
 }
 
 fn click(w: W) {
@@ -471,15 +468,11 @@ fn viewer_emacs() {
     // SAFETY: the app
     assert!(has_focus(&f, unsafe { (*f.app).text_view }));
     // n from the viewer: the next one, selected
-    // SAFETY: the app
-    unsafe { do_viewer_search(f.app, 1) };
+    do_viewer_search(f.app, 1);
     assert_selection(&f, 4, 7);
     // Forgotten: from the top again
-    // SAFETY: the app
-    unsafe {
-        search_forget_viewer_match(f.app);
-        do_viewer_search(f.app, -1);
-    }
+    search_forget_viewer_match(f.app);
+    do_viewer_search(f.app, -1);
     assert_selection(&f, 18, 21);
     // C-g: no selection, the bar closed
     show(&f, true, false);
@@ -493,8 +486,7 @@ fn viewer_emacs() {
     show(&f, true, false);
     set_text(entry(&f, 1), "x");
     assert_eq!(prompt(&f, 1), "Failing I-search: ");
-    // SAFETY: the app
-    unsafe { hide_search(f.app) };
+    hide_search(f.app);
     teardown(f);
 }
 
@@ -511,14 +503,10 @@ fn viewer_vim() {
     assert_eq!(echo(&f, 1).as_deref(), Some("E486: Pattern not found: xy"));
     set_text(entry(&f, 1), "ab");
     assert_eq!(echo(&f, 1), None);
-    // SAFETY: the app
-    unsafe {
-        search_again(f.app, 1);
-        search_again(f.app, 1);
-    }
+    search_again(f.app, 1);
+    search_again(f.app, 1);
     assert_eq!(echo(&f, 1), None);
-    // SAFETY: the app
-    unsafe { search_again(f.app, 1) };
+    search_again(f.app, 1);
     assert_eq!(echo(&f, 1).as_deref(), Some("search hit BOTTOM, continuing at TOP"));
     assert!(!key(&f, 1, gdk::GDK_KEY_s, gdk::GDK_CONTROL_MASK)); // Emacs keys do nothing here
     assert!(key(&f, 1, gdk::GDK_KEY_Escape, 0));
