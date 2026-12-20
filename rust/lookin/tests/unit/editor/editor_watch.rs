@@ -75,20 +75,20 @@ fn calls_clear() {
     CALLS.with(|c| c.borrow_mut().clear());
 }
 
-unsafe extern "C" fn hook_auto(_tab: *mut EditorTab) -> c_int {
-    AUTO_ANSWER.get()
+fn hook_auto(_tab: *mut EditorTab) -> bool {
+    AUTO_ANSWER.get() != 0
 }
 
-unsafe extern "C" fn hook_notify(tab: *mut EditorTab, msg: *const c_char, is_error: c_int) {
-    calls_push(&format!("[{}: {} {is_error}]", borrowed((*tab).name).unwrap_or("(null)"),
-                        borrowed(msg).unwrap_or("(null)")));
+fn hook_notify(tab: *mut EditorTab, msg: &str, is_error: bool) {
+    // SAFETY: the tab of the world, its name NULL or a C string
+    let name = unsafe { borrowed((*tab).name) };
+    calls_push(&format!("[{}: {msg} {}]", name.unwrap_or("(null)"), is_error as c_int));
 }
 
 fn use_hooks(a: c_int) {
     AUTO_ANSWER.set(a);
     let hooks = EditorWatchHooks { auto_reload: Some(hook_auto), notify: Some(hook_notify) };
-    // SAFETY: the hooks copied (or NULL)
-    unsafe { editor_watch_set_hooks(if a < 0 { std::ptr::null() } else { &hooks }) };
+    editor_watch_set_hooks(if a < 0 { None } else { Some(&hooks) });
 }
 
 fn path_of(name: &str) -> String {
@@ -278,9 +278,8 @@ fn place(t: *mut EditorTab, line: i32, col: i32) {
     }
 }
 
-fn changed(t: *mut EditorTab, removed: Option<&mut c_int>) -> bool {
-    // SAFETY: NULL or a tab
-    unsafe { editor_watch_disk_changed(t, removed.map_or(null_mut(), |r| r as *mut c_int)) != 0 }
+fn changed(t: *mut EditorTab, removed: Option<&mut bool>) -> bool {
+    editor_watch_disk_changed(t, removed)
 }
 
 fn set_text(t: *mut EditorTab, text: &str) {
@@ -311,16 +310,16 @@ fn disk_changed() {
     let w = world();
     put("a.txt", b"one\ntwo\n");
     let t = tab_new(&w, "a.txt", null_mut(), Some("one\ntwo"));
-    let mut removed: c_int = 1;
+    let mut removed = true;
     assert!(!changed(t, Some(&mut removed))); // nothing recorded
-    assert_eq!(removed, 0);
+    assert!(!removed);
     // SAFETY: the tabs of the world; the big tab's strings outlive it
     unsafe {
         editor_watch_record(t);
         assert!(!changed(t, Some(&mut removed)));
         put("a.txt", b"one\nTWO\n");
         assert!(changed(t, Some(&mut removed)));
-        assert_eq!(removed, 0);
+        assert!(!removed);
         assert!(changed(t, None));
         put("a.txt", b"one\ntwo\n"); // the buffer's bytes: the stamp taken
         assert!(!changed(t, Some(&mut removed)));
@@ -328,7 +327,7 @@ fn disk_changed() {
         assert!(changed(t, Some(&mut removed)));
         drop_file("a.txt");
         assert!(changed(t, Some(&mut removed)));
-        assert_ne!(removed, 0);
+        assert!(removed);
         assert!(changed(t, None));
         // Retargeted: the new file is the one watched
         put("b.txt", b"bee\n");
@@ -366,23 +365,27 @@ fn disk_changed() {
     world_free(&w);
 }
 
+/// editor_watch_is_reloading() of a buffer
+fn reloading(b: *mut GtkTextBuffer) -> c_int {
+    // SAFETY: a live buffer, borrowed for the call
+    let b: glib::translate::Borrowed<gtk4::TextBuffer> = unsafe { glib::translate::from_glib_borrow(b) };
+    editor_watch_is_reloading(&*b) as c_int
+}
+
 unsafe extern "C" fn on_changed(b: *mut GtkTextBuffer, _data: *mut c_void) {
-    calls_push(&format!("[changed {}]", editor_watch_is_reloading(b)));
+    calls_push(&format!("[changed {}]", reloading(b)));
 }
 
 /// editor_watch_reload_tab(): its result and its error (owned)
 fn reload_err(app: *mut AppData, t: *mut EditorTab, notice: bool) -> (bool, Option<String>) {
-    let mut err: *mut c_char = null_mut();
-    // SAFETY: NULL or an app and a tab; the error is g_malloc'd or NULL
-    unsafe {
-        let ok = editor_watch_reload_tab(app, t, notice as c_int, &mut err) != 0;
-        (ok, owned(err))
+    match editor_watch_reload_tab(app, t, notice) {
+        Ok(()) => (true, None),
+        Err(e) => (false, Some(e)),
     }
 }
 
 fn reload_tab(app: *mut AppData, t: *mut EditorTab, notice: bool) -> bool {
-    // SAFETY: NULL or an app, a tab
-    unsafe { editor_watch_reload_tab(app, t, notice as c_int, null_mut()) != 0 }
+    editor_watch_reload_tab(app, t, notice).is_ok()
 }
 
 fn reload() {
@@ -433,7 +436,7 @@ fn reload() {
         check_text(t, "alpha\r\nBETA!\r\nc");
         assert_eq!(cursor(t), 7 + 3);
         assert!(!modified(t));
-        assert_eq!(editor_watch_is_reloading((*t).buffer), 0);
+        assert_eq!(reloading((*t).buffer), 0);
         assert_eq!(cs((*t).line_ending), Some("Windows (CRLF)"));
         assert_eq!(cs((*t).final_break), Some(""));
         assert_eq!(cs((*split).line_ending), Some("Windows (CRLF)"));
@@ -495,8 +498,7 @@ fn notice_default() {
     let w = world();
     put("d.txt", b"d\n");
     let t = tab_new(&w, "d.txt", null_mut(), Some("d"));
-    // SAFETY: the tab of the world
-    unsafe { editor_watch_record(t) };
+    editor_watch_record(t);
     put("d.txt", b"dd\n");
     assert!(reload_tab(w.app, t, true)); // no hooks: app_notice()
     assert_eq!(notice(w.app).as_deref(), Some("Reloaded d.txt (changed on disk)"));
@@ -504,8 +506,7 @@ fn notice_default() {
 }
 
 fn check_tab(app: *mut AppData, t: *mut EditorTab, force: bool) {
-    // SAFETY: NULL or an app and a tab
-    unsafe { editor_watch_check_tab(app, t, force as c_int) };
+    editor_watch_check_tab(app, t, force);
 }
 
 fn check() {
@@ -606,8 +607,7 @@ fn banner_buttons() {
     }
     put("b.txt", b"disk\n");
     let t = tab_new(&w, "b.txt", null_mut(), Some("mine"));
-    // SAFETY: the tab of the world
-    unsafe { editor_watch_record(t) };
+    editor_watch_record(t);
     set_modified(t, true);
     put("b.txt", b"disk \xe9\n");
     check_tab(w.app, t, false);
@@ -691,7 +691,7 @@ fn check_all() {
     assert_eq!(s, "u2");
     // After editor_watch_free(): no more
     // SAFETY: the world's app
-    unsafe { editor_watch_free(w.app) };
+    editor_watch_free(w.app);
     put("u.txt", b"u3\n");
     let end = Instant::now() + Duration::from_millis(400);
     while Instant::now() < end {
@@ -770,8 +770,7 @@ fn answer_source(w: &World) -> u32 {
 }
 
 fn before(app: *mut AppData, t: *mut EditorTab) -> c_int {
-    // SAFETY: NULL or an app, a tab
-    unsafe { editor_watch_before_save(app, t) }
+    editor_watch_before_save(app, t)
 }
 
 fn before_save() {
@@ -783,8 +782,7 @@ fn before_save() {
     put("v.txt", b"v\n");
     let t = tab_new(&w, "v.txt", null_mut(), Some("mine"));
     assert_eq!(before(w.app, t), EDITOR_WATCH_SAVE_OK); // no stamp
-    // SAFETY: the tab of the world
-    unsafe { editor_watch_record(t) };
+    editor_watch_record(t);
     assert_eq!(before(w.app, t), EDITOR_WATCH_SAVE_OK);
     check_calls("");
     put("v.txt", b"v2\n");

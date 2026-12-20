@@ -1105,12 +1105,13 @@ fn write_file(path: &str, text: &str, mtime_s: i64) {
     }
 }
 
-unsafe extern "C" fn notify_hook(tab: *mut EditorTab, msg: *const c_char, is_error: c_int) {
-    events_push(&format!("[notify {} {} {}]", tab_id(tab), borrowed(msg).unwrap_or("(null)"), is_error));
+fn notify_hook(tab: *mut EditorTab, msg: &str, is_error: bool) {
+    events_push(&format!("[notify {} {msg} {}]", tab_id(tab), is_error as c_int));
 }
 
-unsafe extern "C" fn auto_reload_hook(tab: *mut EditorTab) -> c_int {
-    (!(*tab).mode_state.is_null() && (*((*tab).mode_state as *mut EditorModeState)).emacs_auto_revert != 0) as c_int
+fn auto_reload_hook(tab: *mut EditorTab) -> bool {
+    // SAFETY: the world's tab, its mode state NULL or an EditorModeState
+    unsafe { !(*tab).mode_state.is_null() && (*((*tab).mode_state as *mut EditorModeState)).emacs_auto_revert != 0 }
 }
 
 static NOTIFY: EditorWatchHooks = EditorWatchHooks { auto_reload: None, notify: Some(notify_hook) };
@@ -1180,13 +1181,13 @@ fn save_revert() {
         activate(w, "no");
         assert_eq!(echo(w), "Revert cancelled");
         assert_text(w, "edited");
-        editor_watch_set_hooks(&NOTIFY);
+        editor_watch_set_hooks(Some(&NOTIFY));
         events_clear();
         mx(w, "revert-buffer");
         activate(w, "y");
         assert_text(w, "from disk");
         events_are("[notify t0 Reverted buffer 'f.txt' 0]"); // with its notice
-        editor_watch_set_hooks(null());
+        editor_watch_set_hooks(None);
         // a buffer (not a file's): no question
         set_text(w, "edited");
         g::gtk_text_buffer_set_modified(buf(w), 1);
@@ -1212,13 +1213,13 @@ fn save_revert() {
         close_mb(w);
         // auto-revert checks the file at once (editor_modes' hook: reloaded)
         events_clear();
-        editor_watch_set_hooks(&HOOKS);
+        editor_watch_set_hooks(Some(&HOOKS));
         write_file(&path, "auto\n", 4000000);
         g::gtk_text_buffer_set_modified(buf(w), 0);
         mx(w, "auto-revert-mode");
         settle(w, 50);
         assert_text(w, "auto");
-        editor_watch_set_hooks(null());
+        editor_watch_set_hooks(None);
         // C-x C-s without a file asks for one
         glib::ffi::g_free((*w).tab.path.cast());
         (*w).tab.path = null_mut();

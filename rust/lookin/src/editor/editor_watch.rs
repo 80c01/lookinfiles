@@ -5,35 +5,35 @@
 //! banner in Notepad mode and messages in Vim and Emacs, a confirmation
 //! before saving over a file changed on disk.
 
-use crate::preview::diff_tab::diff_tab_open_texts;
-use crate::core::app_events::{app_emit, app_notice, APP_EVENT_STATUS_CHANGED};
+#![forbid(unsafe_code)]
+
+use crate::core::app_events::{emit, notice, APP_EVENT_STATUS_CHANGED};
 use crate::core::app_types::{AppData, EditorTab};
-use crate::core::file_types::file_content_is_text;
+use crate::core::file_types::{file_content_is_text, FILE_SNIFF_BYTES};
 use crate::core::text_encoding;
 use crate::core::vfs::vfs_is_remote;
 use crate::core::vfs_watch::{vfs_watch_forget, vfs_watch_new, VfsWatch};
-use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
+use crate::editor::editor_defs::{app_ref, app_tabs, app_window, list_tabs, tab_buffer, tab_container, tab_final_break, tab_mut,
+                                 tab_name, tab_path, tab_ref, tab_scroll, tab_view, EDITOR_MODE_EMACS,
+                                 EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM, EDIT_MAX_BYTES};
 use crate::editor::editor_remote::editor_remote_get_contents;
 use crate::editor::editor_stamp::{editor_stamp_changed, editor_stamp_equal, editor_stamp_read, EditorStamp};
-use crate::gettext::{tr, tr_static};
-use crate::gtk_glue::{borrow_c, rust_data, set_rust_data};
+use crate::gettext::tr;
+use crate::glib::{printf_s, printf_strs};
+use crate::gtk_glue::{rust_data, set_rust_data};
+use crate::preview::diff_tab::diff_tab_open_two_texts;
+use crate::widgets::dialog::{AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
+use crate::widgets::diff_gutter;
+use gtk4::glib;
 use gtk4::prelude::*;
-use crate::glib::{Gboolean, FALSE, TRUE};
-use crate::widgets::diff_gutter::diff_gutter_set_file;
-use crate::widgets::dialog::{window_of, AppDialog};
-use gtk4::ffi as gtk;
-use gtk4::ffi::GtkTextBuffer;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::null_mut;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::ffi::c_int;
+use std::rc::{Rc, Weak};
 
-use crate::editor::editor_defs::EDIT_MAX_BYTES;
-const WATCH_DEBOUNCE_MS: c_uint = 150;
-const BUFFER_WATCH_KEY: &CStr = c"editor-buffer-watch";
+const WATCH_DEBOUNCE_MS: u64 = 150;
+const BUFFER_WATCH_KEY: &str = "editor-buffer-watch";
 const BANNER_KEY: &str = "editor-watch-banner";
-use crate::core::file_types::FILE_SNIFF_BYTES;
-use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 const RESP_OVERWRITE: c_int = 1;
 const RESP_RELOAD: c_int = 2;
 
@@ -42,171 +42,165 @@ pub const EDITOR_WATCH_SAVE_OK: c_int = 0;
 pub const EDITOR_WATCH_SAVE_RELOADED: c_int = 1;
 pub const EDITOR_WATCH_SAVE_CANCEL: c_int = 2;
 
-/// App-wide debounce state (app->editor_watch)
-#[repr(C)]
+/// App-wide debounce state (one per application)
+#[derive(Default)]
 struct EditorWatch {
-    check_source: c_uint, // pending debounced check timeout, 0 = idle
-    checking: Gboolean,   // re-entrancy guard
+    check_source: Option<glib::SourceId>, // pending debounced check
+    checking: bool,                       // re-entrancy guard
 }
 
 /// Per-buffer watch state (attached to the GtkTextBuffer)
 struct BufferWatch {
     app: *mut AppData,
-    stamp: EditorStamp,          // last synced disk metadata
-    notified_stamp: EditorStamp, // last disk metadata already reported to Vim/Emacs
+    stamp: EditorStamp,              // last synced disk metadata
+    notified_stamp: EditorStamp,     // last disk metadata already reported to Vim/Emacs
     monitored_path: Option<Vec<u8>>, // path currently monitored by monitor
     monitor: Option<gtk4::gio::FileMonitor>,
     remote: Option<VfsWatch>, // a remote machine's file: polled over SFTP instead
-    conflict: bool,        // disk differs from stamp
-    removed: bool,         // file missing on disk
-    reloading: bool,       // TRUE during programmatic reload
-    prompt_open: bool,     // re-entrancy guard for save confirmation dialog
+    conflict: bool,           // disk differs from stamp
+    removed: bool,            // file missing on disk
+    reloading: bool,          // true during programmatic reload
+    prompt_open: bool,        // re-entrancy guard for save confirmation dialog
 }
 
-type B = *mut BufferWatch;
+impl BufferWatch {
+    fn cancel_monitor(&mut self) {
+        self.remote = None;
+        if let Some(m) = self.monitor.take() {
+            m.cancel();
+        }
+        self.monitored_path = None;
+    }
 
-/// EditorWatchHooks
-#[repr(C)]
+    /// In sync with the disk at stamp: no conflict, nothing reported
+    fn synced(&mut self, stamp: EditorStamp) {
+        self.stamp = stamp;
+        self.notified_stamp = EditorStamp::default();
+        self.conflict = false;
+        self.removed = false;
+    }
+}
+
+impl Drop for BufferWatch {
+    fn drop(&mut self) {
+        self.cancel_monitor();
+    }
+}
+
+type Bw = Rc<RefCell<BufferWatch>>;
+
+/// The mode hooks: whether a clean buffer reloads by itself, how a message
+/// is shown (tab, message, is an error)
 #[derive(Clone, Copy)]
 pub struct EditorWatchHooks {
-    pub auto_reload: Option<unsafe extern "C" fn(tab: *mut EditorTab) -> Gboolean>,
-    pub notify: Option<unsafe extern "C" fn(tab: *mut EditorTab, msg: *const c_char, is_error: Gboolean)>,
-}
-
-static WATCH_HOOKS: std::sync::Mutex<EditorWatchHooks> = std::sync::Mutex::new(EditorWatchHooks { auto_reload: None, notify: None });
-
-unsafe fn hooks() -> EditorWatchHooks {
-    *WATCH_HOOKS.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// Register mode hooks (called once at startup)
-///
-/// # Safety
-/// `hooks` is NULL or EditorWatchHooks; main thread.
-pub unsafe fn editor_watch_set_hooks(h: *const EditorWatchHooks) {
-    *WATCH_HOOKS.lock().unwrap_or_else(|e| e.into_inner()) = if h.is_null() { EditorWatchHooks { auto_reload: None, notify: None } } else { *h };
-}
-
-unsafe fn watch_state(app: *mut AppData) -> *mut EditorWatch {
-    if app.is_null() {
-        return null_mut();
-    }
-    if (*app).editor_watch.is_null() {
-        (*app).editor_watch = glib::g_malloc0(std::mem::size_of::<EditorWatch>());
-    }
-    (*app).editor_watch.cast()
-}
-
-unsafe fn cancel_monitor(bw: B) {
-    (*bw).remote = None;
-    if let Some(m) = (*bw).monitor.take() {
-        m.cancel();
-    }
-    (*bw).monitored_path = None;
+    pub auto_reload: Option<fn(tab: *mut EditorTab) -> bool>,
+    pub notify: Option<fn(tab: *mut EditorTab, msg: &str, is_error: bool)>,
 }
 
 thread_local! {
+    static WATCH_HOOKS: Cell<Option<EditorWatchHooks>> = const { Cell::new(None) };
+    // The debounce state of each application (by its address)
+    static APP_WATCH: RefCell<HashMap<usize, EditorWatch>> = RefCell::new(HashMap::new());
     // Every live buffer watch, so that editor_watch_free also detaches the
     // buffers no tab list holds any more (closed tabs, a buffer kept alive)
-    static LIVE_WATCHES: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) };
+    static LIVE_WATCHES: RefCell<Vec<Weak<RefCell<BufferWatch>>>> = const { RefCell::new(Vec::new()) };
 }
 
-unsafe extern "C" fn buffer_watch_free(data: *mut c_void) {
-    if data.is_null() {
-        return;
-    }
-    LIVE_WATCHES.with(|w| w.borrow_mut().retain(|&p| p != data as usize));
-    cancel_monitor(data as B);
-    drop(Box::from_raw(data as B));
+/// Register mode hooks (called once at startup; None: the defaults)
+pub fn editor_watch_set_hooks(h: Option<&EditorWatchHooks>) {
+    WATCH_HOOKS.with(|c| c.set(h.copied()));
 }
 
-unsafe fn buffer_watch_get(buffer: *mut GtkTextBuffer) -> B {
-    if buffer.is_null() {
-        return null_mut();
-    }
-    gobject::g_object_get_data(buffer.cast(), BUFFER_WATCH_KEY.as_ptr()) as B
+fn buffer_watch_get(buffer: &gtk4::TextBuffer) -> Option<Bw> {
+    rust_data::<_, RefCell<BufferWatch>>(buffer, BUFFER_WATCH_KEY)
 }
 
-unsafe fn buffer_watch_ensure(app: *mut AppData, buffer: *mut GtkTextBuffer) -> B {
-    if buffer.is_null() {
-        return null_mut();
+fn tab_watch(tab: *mut EditorTab) -> Option<Bw> {
+    buffer_watch_get(&tab_buffer(tab)?)
+}
+
+fn buffer_watch_ensure(app: *mut AppData, buffer: &gtk4::TextBuffer) -> Bw {
+    if let Some(bw) = buffer_watch_get(buffer) {
+        if !app.is_null() {
+            bw.borrow_mut().app = app;
+        }
+        return bw;
     }
-    let mut bw = buffer_watch_get(buffer);
-    if bw.is_null() {
-        bw = Box::into_raw(Box::new(BufferWatch {
-            app,
-            stamp: EditorStamp::default(),
-            notified_stamp: EditorStamp::default(),
-            monitored_path: None,
-            monitor: None,
-            remote: None,
-            conflict: false,
-            removed: false,
-            reloading: false,
-            prompt_open: false,
-        }));
-        LIVE_WATCHES.with(|w| w.borrow_mut().push(bw as usize));
-        gobject::g_object_set_data_full(buffer.cast(), BUFFER_WATCH_KEY.as_ptr(), bw.cast(), Some(buffer_watch_free));
-    } else if !app.is_null() {
-        (*bw).app = app;
-    }
+    let bw = Rc::new(RefCell::new(BufferWatch {
+        app,
+        stamp: EditorStamp::default(),
+        notified_stamp: EditorStamp::default(),
+        monitored_path: None,
+        monitor: None,
+        remote: None,
+        conflict: false,
+        removed: false,
+        reloading: false,
+        prompt_open: false,
+    }));
+    LIVE_WATCHES.with(|w| {
+        let mut w = w.borrow_mut();
+        w.retain(|x| x.strong_count() > 0);
+        w.push(Rc::downgrade(&bw));
+    });
+    set_rust_data(buffer, BUFFER_WATCH_KEY, bw.clone());
     bw
 }
 
-unsafe extern "C" fn debounced_check_cb(data: *mut c_void) -> Gboolean {
-    let app = data as *mut AppData;
-    let ew = watch_state(app);
-    if !ew.is_null() {
-        (*ew).check_source = 0;
-    }
-    editor_watch_check_all(app);
-    glib::G_SOURCE_REMOVE
-}
-
-unsafe fn schedule_check(app: *mut AppData) {
-    let ew = watch_state(app);
-    if ew.is_null() {
+fn schedule_check(app: *mut AppData) {
+    if app.is_null() {
         return;
     }
-    if (*ew).check_source == 0 {
-        (*ew).check_source = glib::g_timeout_add(WATCH_DEBOUNCE_MS, Some(debounced_check_cb), app.cast());
-    }
+    let key = app as usize;
+    APP_WATCH.with(|m| {
+        let mut m = m.borrow_mut();
+        let ew = m.entry(key).or_default();
+        if ew.check_source.is_none() {
+            ew.check_source = Some(glib::timeout_add_local_once(
+                std::time::Duration::from_millis(WATCH_DEBOUNCE_MS),
+                move || {
+                    // this source has run: forget it before the check
+                    APP_WATCH.with(|m| {
+                        if let Some(ew) = m.borrow_mut().get_mut(&key) {
+                            ew.check_source = None;
+                        }
+                    });
+                    editor_watch_check_all(app);
+                },
+            ));
+        }
+    });
 }
 
-unsafe fn rearm_monitor(bw: B, path: *const c_char) {
-    cancel_monitor(bw);
-    let Some(path) = crate::glib::cstr(path).filter(|p| !p.is_empty()) else { return };
+/// The application a buffer watch belongs to (NULL when gone or detached)
+fn watch_app(weak: &Weak<RefCell<BufferWatch>>) -> *mut AppData {
+    weak.upgrade().map_or(std::ptr::null_mut(), |bw| bw.borrow().app)
+}
+
+fn rearm_monitor(bw: &Bw, path: Option<&[u8]>) {
+    bw.borrow_mut().cancel_monitor();
+    let Some(path) = path.filter(|p| !p.is_empty()) else { return };
+    let weak = Rc::downgrade(bw);
     if vfs_is_remote(path) {
         // no file monitor sees a remote change
-        (*bw).remote = Some(vfs_watch_new(
-            path,
-            // SAFETY: the buffer's watch, which owns this one
-            Box::new(move || unsafe {
-                if !(*bw).app.is_null() {
-                    schedule_check((*bw).app);
-                }
-            }),
-        ));
-        (*bw).monitored_path = Some(path.to_vec());
+        let remote = vfs_watch_new(path, Box::new(move || schedule_check(watch_app(&weak))));
+        let mut b = bw.borrow_mut();
+        b.remote = Some(remote);
+        b.monitored_path = Some(path.to_vec());
         return;
     }
     let file = gtk4::gio::File::for_path(crate::glib::path_from_bytes(path));
     if let Ok(mon) = file.monitor_file(gtk4::gio::FileMonitorFlags::NONE, None::<&gtk4::gio::Cancellable>) {
         use gtk4::gio::FileMonitorEvent as E;
         mon.connect_changed(move |_, _, _, event| {
-            // SAFETY: the buffer's watch, which owns (and cancels) the monitor
-            let app = unsafe { (*bw).app };
-            if app.is_null() {
-                return;
-            }
             if matches!(event, E::Changed | E::ChangesDoneHint | E::Created | E::Deleted | E::MovedIn | E::MovedOut
                                | E::Renamed | E::Moved) {
-                // SAFETY: the application's data
-                unsafe { schedule_check(app) };
+                schedule_check(watch_app(&weak));
             }
         });
-        (*bw).monitor = Some(mon);
-        (*bw).monitored_path = Some(path.to_vec());
+        let mut b = bw.borrow_mut();
+        b.monitor = Some(mon);
+        b.monitored_path = Some(path.to_vec());
     }
 }
 
@@ -220,68 +214,59 @@ struct WatchBanner {
     keep_btn: gtk4::Button,
 }
 
-unsafe fn name_of(tab: *mut EditorTab) -> *const c_char {
-    if (*tab).name.is_null() {
-        (*tab).path
-    } else {
-        (*tab).name
+/// The name of a tab for messages (its name, else its path)
+fn name_of(tab: *mut EditorTab) -> Vec<u8> {
+    tab_name(tab).or_else(|| tab_path(tab)).unwrap_or_default()
+}
+
+fn grab_view_focus(tab: *mut EditorTab) {
+    if let Some(v) = tab_view(tab) {
+        v.grab_focus();
     }
 }
 
-unsafe fn dismiss_conflict(tab: *mut EditorTab) {
-    if tab.is_null() || (*tab).buffer.is_null() {
-        return;
-    }
-    let bw = buffer_watch_get((*tab).buffer);
-    if bw.is_null() {
-        return;
-    }
-    let cur = editor_stamp_read(crate::glib::cstr((*tab).path).unwrap_or_default());
-    (*bw).stamp = cur;
-    (*bw).notified_stamp = EditorStamp::default();
-    (*bw).conflict = false;
-    (*bw).removed = false;
-    rearm_monitor(bw, (*tab).path);
-    sync_banners_for_buffer((*tab).app, (*tab).buffer);
-    if !(*tab).view.is_null() {
-        gtk::gtk_widget_grab_focus((*tab).view);
-    }
+fn dismiss_conflict(tab: *mut EditorTab) {
+    let Some(buffer) = tab_buffer(tab) else { return };
+    let Some(bw) = buffer_watch_get(&buffer) else { return };
+    let path = tab_path(tab);
+    let cur = editor_stamp_read(path.as_deref().unwrap_or_default());
+    bw.borrow_mut().synced(cur);
+    rearm_monitor(&bw, path.as_deref());
+    sync_banners_for_buffer(tab_ref(tab).map_or(std::ptr::null_mut(), |t| t.app), &buffer);
+    grab_view_focus(tab);
 }
 
-unsafe fn on_banner_compare_clicked(tab: *mut EditorTab) {
-    if (*tab).app.is_null() || (*tab).path.is_null() || (*tab).buffer.is_null() {
+/// The whole text of a buffer
+fn buffer_text(buffer: &gtk4::TextBuffer) -> glib::GString {
+    let (s, e) = buffer.bounds();
+    buffer.text(&s, &e, true)
+}
+
+fn on_banner_compare_clicked(tab: *mut EditorTab) {
+    let Some(t) = tab_ref(tab) else { return };
+    let (Some(path), Some(buffer)) = (tab_path(tab), tab_buffer(tab)) else { return };
+    if t.app.is_null() {
         return;
     }
-    let Ok(mut disk) = editor_remote_get_contents(crate::glib::cstr((*tab).path).unwrap_or_default()) else { return };
+    let Ok(mut disk) = editor_remote_get_contents(&path) else { return };
     if std::str::from_utf8(&disk).is_err() {
         disk = text_encoding::to_utf8(&disk).0.as_bytes().to_vec();
     }
-    let disk = crate::glib::cstring(&disk);
-    let (mut s, mut e): (gtk::GtkTextIter, gtk::GtkTextIter) = (std::mem::zeroed(), std::mem::zeroed());
-    gtk::gtk_text_buffer_get_bounds((*tab).buffer, &mut s, &mut e);
-    let buf_txt = gtk::gtk_text_buffer_get_text((*tab).buffer, &s, &e, TRUE);
+    let buf_txt = buffer_text(&buffer);
     let name = name_of(tab);
-    let title = glib::g_strdup_printf(tr_static("%s (Disk ↔ Buffer)"), name);
-    let llabel = glib::g_strdup_printf(tr_static("%s (On Disk)"), name);
-    let rlabel = glib::g_strdup_printf(tr_static("%s (Current Buffer)"), name);
-    diff_tab_open_texts((*tab).app, title, llabel, (*tab).path, disk.as_ptr(), rlabel, (*tab).path, buf_txt, name);
-    for p in [rlabel, llabel, title, buf_txt] {
-        glib::g_free(p.cast());
-    }
+    let s = |b: Vec<u8>| String::from_utf8_lossy(&b).into_owned();
+    let title = s(printf_s(&tr("%s (Disk ↔ Buffer)"), &name));
+    let llabel = s(printf_s(&tr("%s (On Disk)"), &name));
+    let rlabel = s(printf_s(&tr("%s (Current Buffer)"), &name));
+    diff_tab_open_two_texts(t.app, &title, &llabel, &disk, &rlabel, buf_txt.as_bytes(), Some(&path), Some(&name));
 }
 
-unsafe fn on_banner_reload_clicked(tab: *mut EditorTab) {
-    if (*tab).app.is_null() {
-        return;
+fn on_banner_reload_clicked(tab: *mut EditorTab) {
+    let Some(app) = tab_ref(tab).map(|t| t.app).filter(|a| !a.is_null()) else { return };
+    if let Err(err) = editor_watch_reload_tab(app, tab, true) {
+        notice(app, Some(err.as_bytes()), false);
     }
-    let mut err: *mut c_char = null_mut();
-    if editor_watch_reload_tab((*tab).app, tab, TRUE, &mut err) == 0 && !err.is_null() {
-        app_notice((*tab).app, err, FALSE);
-    }
-    glib::g_free(err.cast());
-    if !(*tab).view.is_null() {
-        gtk::gtk_widget_grab_focus((*tab).view);
-    }
+    grab_view_focus(tab);
 }
 
 /// tr() as a Rust string
@@ -289,22 +274,20 @@ fn trs(msgid: &str) -> String {
     tr(msgid).to_string_lossy().into_owned()
 }
 
-fn banner_button(bar: &gtk4::Box, tab: *mut EditorTab, label: &str, tip: &str, handler: unsafe fn(*mut EditorTab)) -> gtk4::Button {
+fn banner_button(bar: &gtk4::Box, tab: *mut EditorTab, label: &str, tip: &str, handler: fn(*mut EditorTab))
+                 -> gtk4::Button {
     let b = gtk4::Button::with_label(label);
     b.set_focusable(false);
     b.set_tooltip_text(Some(tip));
-    // SAFETY: the tab owns its container, hence the banner and its buttons
-    b.connect_clicked(move |_| unsafe { handler(tab) });
+    // the tab owns its container, hence the banner and its buttons
+    b.connect_clicked(move |_| handler(tab));
     bar.append(&b);
     b
 }
 
-unsafe fn ensure_banner(tab: *mut EditorTab) -> Option<std::rc::Rc<WatchBanner>> {
-    if tab.is_null() || (*tab).container.is_null() {
-        return None;
-    }
-    let container = borrow_c((*tab).container);
-    if let Some(wb) = rust_data::<_, WatchBanner>(&*container, BANNER_KEY) {
+fn ensure_banner(tab: *mut EditorTab) -> Option<Rc<WatchBanner>> {
+    let container = tab_container(tab)?;
+    if let Some(wb) = rust_data::<_, WatchBanner>(&container, BANNER_KEY) {
         return Some(wb);
     }
     let bar = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
@@ -314,35 +297,34 @@ unsafe fn ensure_banner(tab: *mut EditorTab) -> Option<std::rc::Rc<WatchBanner>>
     label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
     label.set_hexpand(true);
     bar.append(&label);
-    let compare_btn = banner_button(&bar, tab, &trs("Compare"), &trs("Compare File on Disk with Current Buffer"), on_banner_compare_clicked);
+    let compare_btn = banner_button(&bar, tab, &trs("Compare"), &trs("Compare File on Disk with Current Buffer"),
+                                    on_banner_compare_clicked);
     let reload_btn = banner_button(&bar, tab, &trs("Reload"), &trs("Reload File from Disk"), on_banner_reload_clicked);
-    let keep_btn = banner_button(&bar, tab, &trs("Keep Mine"), &trs("Keep Current Buffer and Dismiss"), dismiss_conflict);
+    let keep_btn = banner_button(&bar, tab, &trs("Keep Mine"), &trs("Keep Current Buffer and Dismiss"),
+                                 dismiss_conflict);
     bar.set_visible(false);
     container.downcast_ref::<gtk4::Box>()?.prepend(&bar);
-    let wb = std::rc::Rc::new(WatchBanner { bar, label, compare_btn, reload_btn, keep_btn });
-    set_rust_data(&*container, BANNER_KEY, wb.clone());
+    let wb = Rc::new(WatchBanner { bar, label, compare_btn, reload_btn, keep_btn });
+    set_rust_data(&container, BANNER_KEY, wb.clone());
     Some(wb)
 }
 
 /// Show or hide the conflict banner of tab (Notepad mode only)
-///
-/// # Safety
-/// `tab` is NULL or an editor tab.
-pub unsafe fn editor_watch_sync_view(tab: *mut EditorTab) {
-    if tab.is_null() || (*tab).container.is_null() || (*tab).buffer.is_null() {
-        return;
-    }
-    let bw = buffer_watch_get((*tab).buffer);
+pub fn editor_watch_sync_view(tab: *mut EditorTab) {
+    let Some(t) = tab_ref(tab) else { return };
+    let (Some(container), Some(buffer)) = (tab_container(tab), tab_buffer(tab)) else { return };
+    let state = buffer_watch_get(&buffer).map(|bw| {
+        let b = bw.borrow();
+        (b.conflict, b.removed)
+    });
     // Purist per-mode: the top banner is shown only in Notepad mode
-    let show = !bw.is_null() && (*bw).conflict && (*tab).mode == EDITOR_MODE_NOTEPAD;
-    if !show {
-        if let Some(wb) = rust_data::<_, WatchBanner>(&*borrow_c((*tab).container), BANNER_KEY) {
+    let Some((true, removed)) = state.filter(|_| t.mode == EDITOR_MODE_NOTEPAD) else {
+        if let Some(wb) = rust_data::<_, WatchBanner>(&container, BANNER_KEY) {
             wb.bar.set_visible(false);
         }
         return;
-    }
+    };
     let Some(wb) = ensure_banner(tab) else { return };
-    let removed = (*bw).removed;
     wb.label.set_text(&if removed { trs("This file was removed from disk.") } else { trs("This file changed on disk.") });
     wb.compare_btn.set_visible(!removed);
     wb.reload_btn.set_visible(!removed);
@@ -350,453 +332,404 @@ pub unsafe fn editor_watch_sync_view(tab: *mut EditorTab) {
     wb.bar.set_visible(true);
 }
 
-unsafe fn sync_banners_for_buffer(app: *mut AppData, buffer: *mut GtkTextBuffer) {
-    if app.is_null() || buffer.is_null() {
+fn sync_banners_for_buffer(app: *mut AppData, buffer: &gtk4::TextBuffer) {
+    if app.is_null() {
         return;
     }
-    let mut l = (*app).editors;
-    while !l.is_null() {
-        let t = (*l).data as *mut EditorTab;
-        if !t.is_null() && (*t).buffer == buffer {
+    for t in app_tabs(app) {
+        if tab_ref(t).is_some_and(|tv| tv.buffer == buffer.as_ptr()) {
             editor_watch_sync_view(t);
         }
-        l = (*l).next;
     }
 }
 
 // --- Helpers ---
 
-unsafe fn mode_auto_reload(tab: *mut EditorTab) -> bool {
-    if tab.is_null() {
-        return false;
+fn mode_auto_reload(tab: *mut EditorTab) -> bool {
+    let Some(t) = tab_ref(tab) else { return false };
+    if let Some(f) = WATCH_HOOKS.with(Cell::get).and_then(|h| h.auto_reload) {
+        return f(tab);
     }
-    if let Some(f) = hooks().auto_reload {
-        return f(tab) != 0;
-    }
-    (*tab).mode == EDITOR_MODE_NOTEPAD
+    t.mode == EDITOR_MODE_NOTEPAD
 }
 
-unsafe fn mode_notify(tab: *mut EditorTab, msg: *const c_char, is_error: bool) {
-    if tab.is_null() || msg.is_null() {
+fn mode_notify(tab: *mut EditorTab, msg: &str, is_error: bool) {
+    let Some(t) = tab_ref(tab) else { return };
+    if let Some(f) = WATCH_HOOKS.with(Cell::get).and_then(|h| h.notify) {
+        f(tab, msg, is_error);
         return;
     }
-    if let Some(f) = hooks().notify {
-        f(tab, msg, is_error as Gboolean);
-        return;
-    }
-    if !(*tab).app.is_null() {
-        app_notice((*tab).app, msg, FALSE);
-    }
+    notice(t.app, Some(msg.as_bytes()), false);
 }
 
-unsafe fn is_path_set(tab: *mut EditorTab) -> bool {
-    !(*tab).path.is_null() && *(*tab).path != 0
+fn set_path(tab: *mut EditorTab) -> Option<Vec<u8>> {
+    tab_path(tab).filter(|p| !p.is_empty())
 }
 
 /// TRUE when the raw bytes on disk equal the current buffer text +
 /// final_break (e.g. after `touch` or an identical rewrite)
-unsafe fn disk_matches_buffer(tab: *mut EditorTab, cur: &EditorStamp) -> bool {
-    if tab.is_null() || (*tab).path.is_null() || (*tab).buffer.is_null() || !cur.exists {
+fn disk_matches_buffer(tab: *mut EditorTab, cur: &EditorStamp) -> bool {
+    let (Some(path), Some(buffer)) = (tab_path(tab), tab_buffer(tab)) else { return false };
+    if !cur.exists || cur.file.size > EDIT_MAX_BYTES {
         return false;
     }
-    if cur.file.size > EDIT_MAX_BYTES {
-        return false;
-    }
-    let Ok(d) = editor_remote_get_contents(crate::glib::cstr((*tab).path).unwrap_or_default()) else { return false };
-    let disk_len = d.len();
-    let (mut s, mut e): (gtk::GtkTextIter, gtk::GtkTextIter) = (std::mem::zeroed(), std::mem::zeroed());
-    gtk::gtk_text_buffer_get_bounds((*tab).buffer, &mut s, &mut e);
-    let lines = gtk::gtk_text_buffer_get_text((*tab).buffer, &s, &e, TRUE);
-    let fb: &[u8] = if (*tab).final_break.is_null() { b"" } else { CStr::from_ptr((*tab).final_break).to_bytes() };
-    let l = CStr::from_ptr(lines).to_bytes();
-    let same = disk_len == l.len() + fb.len() && &d[..l.len()] == l && &d[l.len()..] == fb;
-    glib::g_free(lines.cast());
-    same
+    let Ok(d) = editor_remote_get_contents(&path) else { return false };
+    let lines = buffer_text(&buffer);
+    let l = lines.as_bytes();
+    let fb = tab_final_break(tab);
+    d.len() == l.len() + fb.len() && &d[..l.len()] == l && d[l.len()..] == fb[..]
+}
+
+/// A message of a translated format with the tab's name for %s
+fn named(format: std::ffi::CString, name: &[u8]) -> String {
+    String::from_utf8_lossy(&printf_s(&format, name)).into_owned()
 }
 
 // --- Recording, reloading and checking ---
 
 /// Record the current disk stamp of tab->path and arm its monitor; clears
 /// any pending conflict state and hides the banners of tab->buffer's views
-///
-/// # Safety
-/// `tab` is NULL or an editor tab.
-pub unsafe fn editor_watch_record(tab: *mut EditorTab) {
-    if tab.is_null() || (*tab).buffer.is_null() || !is_path_set(tab) {
-        return;
-    }
-    let bw = buffer_watch_ensure((*tab).app, (*tab).buffer);
-    vfs_watch_forget(crate::glib::cstr((*tab).path).unwrap_or_default()); // a remote file: read now, not the reading before a save
-    let cur = editor_stamp_read(crate::glib::cstr((*tab).path).unwrap_or_default());
-    let need_rearm = ((*bw).monitor.is_none() && (*bw).remote.is_none())
-        || (*bw).monitored_path.as_deref() != crate::glib::cstr((*tab).path)
-        || cur.file.inode != (*bw).stamp.file.inode;
-    (*bw).stamp = cur;
-    (*bw).notified_stamp = EditorStamp::default();
-    (*bw).conflict = false;
-    (*bw).removed = false;
+pub fn editor_watch_record(tab: *mut EditorTab) {
+    let (Some(buffer), Some(path)) = (tab_buffer(tab), set_path(tab)) else { return };
+    let app = tab_ref(tab).map_or(std::ptr::null_mut(), |t| t.app);
+    let bw = buffer_watch_ensure(app, &buffer);
+    vfs_watch_forget(&path); // a remote file: read now, not the reading before a save
+    let cur = editor_stamp_read(&path);
+    let need_rearm = {
+        let mut b = bw.borrow_mut();
+        let need = (b.monitor.is_none() && b.remote.is_none())
+            || b.monitored_path.as_deref() != Some(&path[..])
+            || cur.file.inode != b.stamp.file.inode;
+        b.synced(cur);
+        need
+    };
     if need_rearm {
-        rearm_monitor(bw, (*tab).path);
+        rearm_monitor(&bw, Some(&path));
     }
-    sync_banners_for_buffer((*tab).app, (*tab).buffer);
+    sync_banners_for_buffer(app, &buffer);
 }
 
 /// tab->path changed (Save As): watch the new path
-///
-/// # Safety
-/// `tab` is NULL or an editor tab.
-pub unsafe fn editor_watch_retarget(tab: *mut EditorTab) {
-    if tab.is_null() || (*tab).buffer.is_null() {
-        return;
-    }
-    let bw = buffer_watch_get((*tab).buffer);
-    if !bw.is_null() {
-        cancel_monitor(bw);
+pub fn editor_watch_retarget(tab: *mut EditorTab) {
+    let Some(buffer) = tab_buffer(tab) else { return };
+    if let Some(bw) = buffer_watch_get(&buffer) {
+        bw.borrow_mut().cancel_monitor();
     }
     editor_watch_record(tab);
 }
 
-/// Whether the file on disk differs from the recorded stamp (and the text)
-///
-/// # Safety
-/// `tab` is NULL or an editor tab; `removed_out` NULL or writable.
-pub unsafe fn editor_watch_disk_changed(tab: *mut EditorTab, removed_out: *mut Gboolean) -> Gboolean {
-    if !removed_out.is_null() {
-        *removed_out = FALSE;
+/// Whether the file on disk differs from the recorded stamp (and the text);
+/// removed (when given) tells whether it went away
+pub fn editor_watch_disk_changed(tab: *mut EditorTab, removed: Option<&mut bool>) -> bool {
+    let (changed, gone) = disk_change(tab);
+    if let Some(r) = removed {
+        *r = gone;
     }
-    if tab.is_null() || (*tab).buffer.is_null() || !is_path_set(tab) {
-        return FALSE;
+    changed
+}
+
+/// (changed, removed) of editor_watch_disk_changed()
+fn disk_change(tab: *mut EditorTab) -> (bool, bool) {
+    let (Some(buffer), Some(path)) = (tab_buffer(tab), set_path(tab)) else { return (false, false) };
+    let Some(bw) = buffer_watch_get(&buffer) else { return (false, false) };
+    let stamp = bw.borrow().stamp;
+    if !stamp.valid {
+        return (false, false);
     }
-    let bw = buffer_watch_get((*tab).buffer);
-    if bw.is_null() || !(*bw).stamp.valid {
-        return FALSE;
-    }
-    let (changed, cur) = editor_stamp_changed(crate::glib::cstr((*tab).path).unwrap_or_default(), &(*bw).stamp);
+    let (changed, cur) = editor_stamp_changed(&path, &stamp);
     if !changed {
-        return FALSE;
+        return (false, false);
     }
     if !cur.exists {
-        if !removed_out.is_null() {
-            *removed_out = TRUE;
-        }
-        return TRUE;
+        return (true, true);
     }
     if disk_matches_buffer(tab, &cur) {
-        (*bw).stamp = cur;
-        (*bw).conflict = false;
-        (*bw).removed = false;
-        rearm_monitor(bw, (*tab).path);
-        sync_banners_for_buffer((*tab).app, (*tab).buffer);
-        return FALSE;
+        {
+            let mut b = bw.borrow_mut();
+            b.stamp = cur;
+            b.conflict = false;
+            b.removed = false;
+        }
+        rearm_monitor(&bw, Some(&path));
+        sync_banners_for_buffer(tab_ref(tab).map_or(std::ptr::null_mut(), |t| t.app), &buffer);
+        return (false, false);
     }
-    TRUE
+    (true, false)
 }
 
 /// TRUE while the buffer is being reloaded from disk
-///
-/// # Safety
-/// `buffer` is NULL or a GtkTextBuffer.
-pub unsafe fn editor_watch_is_reloading(buffer: *mut GtkTextBuffer) -> Gboolean {
-    let bw = buffer_watch_get(buffer);
-    (!bw.is_null() && (*bw).reloading) as Gboolean
+pub fn editor_watch_is_reloading(buffer: &impl IsA<gtk4::TextBuffer>) -> bool {
+    buffer_watch_get(buffer.upcast_ref()).is_some_and(|bw| bw.borrow().reloading)
 }
 
 /// Reload tab's buffer from disk (every view of it), keeping the cursor
-/// and scroll; FALSE with *error_out set (caller frees) when it cannot
-///
-/// # Safety
-/// `app` NULL or the application, `tab` NULL or an editor tab,
-/// `error_out` NULL or writable.
-pub unsafe fn editor_watch_reload_tab(app: *mut AppData, tab: *mut EditorTab, show_notice: Gboolean,
-                                                 error_out: *mut *mut c_char) -> Gboolean {
-    if tab.is_null() || (*tab).buffer.is_null() || !is_path_set(tab) {
-        if !error_out.is_null() {
-            *error_out = glib::g_strdup(tr_static("No file to reload"));
-        }
-        return FALSE;
-    }
+/// and scroll; the message of why not when it cannot
+pub fn editor_watch_reload_tab(app: *mut AppData, tab: *mut EditorTab, show_notice: bool) -> Result<(), String> {
+    let (Some(buf), Some(path)) = (tab_buffer(tab), set_path(tab)) else {
+        return Err(trs("No file to reload"));
+    };
     let name = name_of(tab);
-    let cur = editor_stamp_read(crate::glib::cstr((*tab).path).unwrap_or_default());
+    let cur = editor_stamp_read(&path);
     if !cur.exists {
-        if !error_out.is_null() {
-            *error_out = glib::g_strdup_printf(tr_static("Cannot read %s: file does not exist"), name);
-        }
-        return FALSE;
+        return Err(named(tr("Cannot read %s: file does not exist"), &name));
     }
     if cur.file.size > EDIT_MAX_BYTES {
-        if !error_out.is_null() {
-            *error_out = glib::g_strdup_printf(tr_static("%s is too large to reload"), name);
-        }
-        return FALSE;
+        return Err(named(tr("%s is too large to reload"), &name));
     }
-    let mut data = match editor_remote_get_contents(crate::glib::cstr((*tab).path).unwrap_or_default()) {
+    let mut data = match editor_remote_get_contents(&path) {
         Ok(d) => d,
         Err(gerr) => {
-            if !error_out.is_null() {
-                let why = crate::glib::cstring(gerr.message().as_bytes());
-                *error_out = glib::g_strdup_printf(tr_static("Cannot read %s: %s"), name, why.as_ptr());
-            }
-            return FALSE;
+            let msg = printf_strs(&tr("Cannot read %s: %s"), &[&name, gerr.message().as_bytes()]);
+            return Err(String::from_utf8_lossy(&msg).into_owned());
         }
     };
     if std::str::from_utf8(&data).is_err() {
         if !file_content_is_text(&data[..data.len().min(FILE_SNIFF_BYTES)]) {
-            if !error_out.is_null() {
-                *error_out = glib::g_strdup_printf(tr_static("%s is now a binary file: not reloaded"), name);
-            }
-            return FALSE;
+            return Err(named(tr("%s is now a binary file: not reloaded"), &name));
         }
         // (as a C string: up to a NUL, as the C read it)
         data = crate::glib::until_nul(text_encoding::to_utf8(&data).0.as_bytes()).to_vec();
     }
-    let line_ending = text_encoding::line_ending_detect(&data).as_ptr();
-    let final_break = text_encoding::final_break(&data).as_ptr();
-    let contents = crate::glib::cstring(&data[..data.len() - libc::strlen(final_break)]);
-    let contents = contents.as_ptr();
+    let line_ending = text_encoding::line_ending_detect(&data);
+    let final_break = text_encoding::final_break(&data);
+    // (inserted up to a NUL, as a C string was)
+    let body = crate::glib::until_nul(&data[..data.len() - final_break.to_bytes().len()]);
+    let contents = String::from_utf8_lossy(body);
 
-    let buf = (*tab).buffer;
     // Remember cursor (line, char offset) and vertical scroll per view
-    let mut cur_it: gtk::GtkTextIter = std::mem::zeroed();
-    gtk::gtk_text_buffer_get_iter_at_mark(buf, &mut cur_it, gtk::gtk_text_buffer_get_insert(buf));
-    let saved_line = gtk::gtk_text_iter_get_line(&cur_it);
-    let saved_col = gtk::gtk_text_iter_get_line_offset(&cur_it);
+    let cur_it = buf.iter_at_mark(&buf.get_insert());
+    let saved_line = cur_it.line();
+    let saved_col = cur_it.line_offset();
 
     let mut views: Vec<(*mut EditorTab, f64)> = Vec::new();
     if !app.is_null() {
-        let mut l = (*app).editors;
-        while !l.is_null() {
-            let t = (*l).data as *mut EditorTab;
-            if !t.is_null() && (*t).buffer == buf {
-                (*t).line_ending = line_ending;
-                (*t).final_break = final_break;
-                let mut v = 0.0;
-                if !(*t).scroll.is_null() {
-                    let adj = gtk::gtk_scrolled_window_get_vadjustment((*t).scroll.cast());
-                    if !adj.is_null() {
-                        v = gtk::gtk_adjustment_get_value(adj);
-                    }
-                }
-                views.push((t, v));
-            }
-            l = (*l).next;
+        for t in app_tabs(app) {
+            let Some(tm) = tab_mut(t).filter(|tm| tm.buffer == buf.as_ptr()) else { continue };
+            tm.line_ending = line_ending.as_ptr();
+            tm.final_break = final_break.as_ptr();
+            views.push((t, tab_scroll(t).map_or(0.0, |s| s.vadjustment().value())));
         }
-    } else {
-        (*tab).line_ending = line_ending;
-        (*tab).final_break = final_break;
+    } else if let Some(tm) = tab_mut(tab) {
+        tm.line_ending = line_ending.as_ptr();
+        tm.final_break = final_break.as_ptr();
     }
 
-    let bw = buffer_watch_ensure(app, buf);
-    (*bw).reloading = true;
+    let bw = buffer_watch_ensure(app, &buf);
+    bw.borrow_mut().reloading = true;
     // Delete and insert, not gtk_text_buffer_set_text(): that one is an
     // irreversible action (no undo, and a GTK warning inside a user action)
-    let (mut start, mut end): (gtk::GtkTextIter, gtk::GtkTextIter) = (std::mem::zeroed(), std::mem::zeroed());
-    gtk::gtk_text_buffer_get_bounds(buf, &mut start, &mut end);
-    gtk::gtk_text_buffer_begin_user_action(buf);
-    gtk::gtk_text_buffer_delete(buf, &mut start, &mut end);
-    gtk::gtk_text_buffer_insert(buf, &mut start, contents, -1);
-    gtk::gtk_text_buffer_end_user_action(buf);
-    gtk::gtk_text_buffer_set_modified(buf, FALSE);
-    (*bw).reloading = false;
+    let (mut start, mut end) = buf.bounds();
+    buf.begin_user_action();
+    buf.delete(&mut start, &mut end);
+    buf.insert(&mut start, &contents);
+    buf.end_user_action();
+    buf.set_modified(false);
+    bw.borrow_mut().reloading = false;
 
     // Restore cursor clamped to the new buffer dimensions
-    let n_lines = gtk::gtk_text_buffer_get_line_count(buf);
-    let hi = (n_lines - 1).max(0);
-    let line = if saved_line > hi { hi } else if saved_line < 0 { 0 } else { saved_line };
-    let mut dest: gtk::GtkTextIter = std::mem::zeroed();
-    gtk::gtk_text_buffer_get_iter_at_line(buf, &mut dest, line);
-    let max_col = gtk::gtk_text_iter_get_chars_in_line(&dest);
-    if max_col > 0 && gtk::gtk_text_iter_ends_line(&dest) == 0 {
+    let hi = (buf.line_count() - 1).max(0);
+    let line = saved_line.clamp(0, hi);
+    let at_line = |line| buf.iter_at_line(line).unwrap_or_else(|| buf.end_iter());
+    let mut dest = at_line(line);
+    let max_col = dest.chars_in_line();
+    if max_col > 0 && !dest.ends_line() {
         let target_col = saved_col.min(max_col);
         // Avoid stepping past a trailing newline character on the line
-        gtk::gtk_text_iter_set_line_offset(&mut dest, target_col);
-        if gtk::gtk_text_iter_get_line(&dest) != line {
-            gtk::gtk_text_buffer_get_iter_at_line(buf, &mut dest, line);
-            if gtk::gtk_text_iter_ends_line(&dest) == 0 {
-                gtk::gtk_text_iter_forward_to_line_end(&mut dest);
+        dest.set_line_offset(target_col);
+        if dest.line() != line {
+            dest = at_line(line);
+            if !dest.ends_line() {
+                dest.forward_to_line_end();
             }
         }
     }
-    gtk::gtk_text_buffer_place_cursor(buf, &dest);
+    buf.place_cursor(&dest);
 
     // Restore scroll and refresh diff gutters across all split views
     for &(t, v) in &views {
-        if !(*t).scroll.is_null() {
-            let adj = gtk::gtk_scrolled_window_get_vadjustment((*t).scroll.cast());
-            if !adj.is_null() {
-                let lower = gtk::gtk_adjustment_get_lower(adj);
-                let max_v = lower.max(gtk::gtk_adjustment_get_upper(adj) - gtk::gtk_adjustment_get_page_size(adj));
-                let value = if v > max_v { max_v } else if v < lower { lower } else { v };
-                gtk::gtk_adjustment_set_value(adj, value);
-            }
+        if let Some(s) = tab_scroll(t) {
+            let adj = s.vadjustment();
+            let lower = adj.lower();
+            let max_v = lower.max(adj.upper() - adj.page_size());
+            let value = if v > max_v { max_v } else if v < lower { lower } else { v };
+            adj.set_value(value);
         }
-        if !(*t).view.is_null() && !(*t).path.is_null() {
-            diff_gutter_set_file((*t).view, (*t).path);
+        if let (Some(view), Some(p)) = (tab_view(t), tab_path(t)) {
+            diff_gutter::set_file(&view, Some(&p));
         }
     }
 
     // Update stamp, re-arm monitor and hide any conflict banner
-    (*bw).stamp = cur;
-    (*bw).notified_stamp = EditorStamp::default();
-    (*bw).conflict = false;
-    (*bw).removed = false;
-    rearm_monitor(bw, (*tab).path);
-    sync_banners_for_buffer(app, buf);
+    bw.borrow_mut().synced(cur);
+    rearm_monitor(&bw, Some(&path));
+    sync_banners_for_buffer(app, &buf);
 
     if !app.is_null() {
-        app_emit(app, APP_EVENT_STATUS_CHANGED);
+        emit(app, APP_EVENT_STATUS_CHANGED);
     }
-    if show_notice != 0 {
-        let msg = if (*tab).mode == EDITOR_MODE_VIM {
-            glib::g_strdup_printf(tr_static("\"%s\" reloaded (changed on disk)"), name)
-        } else if (*tab).mode == EDITOR_MODE_EMACS || (*tab).mode == EDITOR_MODE_ORGMODE {
-            glib::g_strdup_printf(tr_static("Reverted buffer '%s'"), name)
+    if show_notice {
+        let mode = tab_ref(tab).map_or(EDITOR_MODE_NOTEPAD, |t| t.mode);
+        let msg = if mode == EDITOR_MODE_VIM {
+            named(tr("\"%s\" reloaded (changed on disk)"), &name)
+        } else if mode == EDITOR_MODE_EMACS || mode == EDITOR_MODE_ORGMODE {
+            named(tr("Reverted buffer '%s'"), &name)
         } else {
-            glib::g_strdup_printf(tr_static("Reloaded %s (changed on disk)"), name)
+            named(tr("Reloaded %s (changed on disk)"), &name)
         };
-        mode_notify(tab, msg, false);
-        glib::g_free(msg.cast());
+        mode_notify(tab, &msg, false);
     }
-    TRUE
+    Ok(())
 }
 
-unsafe fn report_external_conflict(tab: *mut EditorTab, bw: B, cur: &EditorStamp, force_notify: bool) {
-    if !force_notify && editor_stamp_equal(&(*bw).notified_stamp, cur) {
-        return;
-    }
-    (*bw).notified_stamp = *cur;
+fn report_external_conflict(tab: *mut EditorTab, bw: &Bw, cur: &EditorStamp, force_notify: bool) {
+    let removed = {
+        let mut b = bw.borrow_mut();
+        if !force_notify && editor_stamp_equal(&b.notified_stamp, cur) {
+            return;
+        }
+        b.notified_stamp = *cur;
+        b.removed
+    };
     let name = name_of(tab);
-    if (*tab).mode == EDITOR_MODE_VIM {
-        let msg = if (*bw).removed {
-            glib::g_strdup_printf(tr_static("W12: Warning: File \"%s\" no longer exists"), name)
+    let mode = tab_ref(tab).map_or(EDITOR_MODE_NOTEPAD, |t| t.mode);
+    if mode == EDITOR_MODE_VIM {
+        let msg = if removed {
+            named(tr("W12: Warning: File \"%s\" no longer exists"), &name)
         } else {
-            glib::g_strdup_printf(
-                tr_static("W11: Warning: File \"%s\" has changed since editing started (use :e! to reload)"), name)
+            named(tr("W11: Warning: File \"%s\" has changed since editing started (use :e! to reload)"), &name)
         };
-        mode_notify(tab, msg, true);
-        glib::g_free(msg.cast());
-    } else if (*tab).mode == EDITOR_MODE_EMACS || (*tab).mode == EDITOR_MODE_ORGMODE {
-        let msg = if (*bw).removed {
-            glib::g_strdup_printf(tr_static("%s no longer exists on disk"), name)
+        mode_notify(tab, &msg, true);
+    } else if mode == EDITOR_MODE_EMACS || mode == EDITOR_MODE_ORGMODE {
+        let msg = if removed {
+            named(tr("%s no longer exists on disk"), &name)
         } else {
-            glib::g_strdup_printf(tr_static("%s changed on disk; type M-x revert-buffer to reload"), name)
+            named(tr("%s changed on disk; type M-x revert-buffer to reload"), &name)
         };
-        mode_notify(tab, msg, false);
-        glib::g_free(msg.cast());
+        mode_notify(tab, &msg, false);
     }
+}
+
+/// Mark the buffer of bw in conflict with the disk (removed or changed)
+fn set_conflict(app: *mut AppData, bw: &Bw, buffer: &gtk4::TextBuffer, removed: bool) {
+    {
+        let mut b = bw.borrow_mut();
+        b.conflict = true;
+        b.removed = removed;
+    }
+    sync_banners_for_buffer(app, buffer);
 }
 
 /// Compare tab's file with its stamp: reload a clean buffer when the mode
 /// wants it, else show the conflict (banner or message; force_notify:
 /// report it again)
-///
-/// # Safety
-/// `app` NULL or the application, `tab` NULL or one of its tabs.
-pub unsafe fn editor_watch_check_tab(app: *mut AppData, tab: *mut EditorTab, force_notify: Gboolean) {
-    if app.is_null() || tab.is_null() || (*tab).buffer.is_null() || !is_path_set(tab) {
+pub fn editor_watch_check_tab(app: *mut AppData, tab: *mut EditorTab, force_notify: bool) {
+    if app.is_null() {
         return;
     }
-    let bw = buffer_watch_get((*tab).buffer);
-    if bw.is_null() || !(*bw).stamp.valid {
+    let (Some(buffer), Some(path)) = (tab_buffer(tab), set_path(tab)) else { return };
+    let Some(bw) = buffer_watch_get(&buffer).filter(|bw| bw.borrow().stamp.valid) else {
         editor_watch_record(tab);
         return;
-    }
-    if (*bw).reloading || (*bw).prompt_open {
+    };
+    let (stamp, busy, conflict) = {
+        let b = bw.borrow();
+        (b.stamp, b.reloading || b.prompt_open, b.conflict)
+    };
+    if busy {
         return;
     }
 
-    let (changed, cur) = editor_stamp_changed(crate::glib::cstr((*tab).path).unwrap_or_default(), &(*bw).stamp);
+    let (changed, cur) = editor_stamp_changed(&path, &stamp);
     if !changed {
-        if (*bw).conflict {
-            (*bw).conflict = false;
-            (*bw).removed = false;
-            (*bw).notified_stamp = EditorStamp::default();
-            sync_banners_for_buffer(app, (*tab).buffer);
+        if conflict {
+            {
+                let mut b = bw.borrow_mut();
+                b.conflict = false;
+                b.removed = false;
+                b.notified_stamp = EditorStamp::default();
+            }
+            sync_banners_for_buffer(app, &buffer);
         }
         return;
     }
 
     if !cur.exists {
-        (*bw).conflict = true;
-        (*bw).removed = true;
-        sync_banners_for_buffer(app, (*tab).buffer);
-        report_external_conflict(tab, bw, &cur, force_notify != 0);
+        set_conflict(app, &bw, &buffer, true);
+        report_external_conflict(tab, &bw, &cur, force_notify);
         return;
     }
 
-    if cur.file.inode != (*bw).stamp.file.inode {
-        rearm_monitor(bw, (*tab).path);
+    if cur.file.inode != stamp.file.inode {
+        rearm_monitor(&bw, Some(&path));
     }
 
     // Ignore no-op mtime bumps (e.g. touch) when bytes on disk match the buffer
     if disk_matches_buffer(tab, &cur) {
-        (*bw).stamp = cur;
-        (*bw).conflict = false;
-        (*bw).removed = false;
-        (*bw).notified_stamp = EditorStamp::default();
-        sync_banners_for_buffer(app, (*tab).buffer);
+        bw.borrow_mut().synced(cur);
+        sync_banners_for_buffer(app, &buffer);
         return;
     }
 
     // Clean buffer + auto-reload enabled for this mode: reload silently in place
-    if gtk::gtk_text_buffer_get_modified((*tab).buffer) == 0 && mode_auto_reload(tab) {
-        let mut err: *mut c_char = null_mut();
-        if editor_watch_reload_tab(app, tab, TRUE, &mut err) == 0 {
-            (*bw).conflict = true;
-            (*bw).removed = false;
-            sync_banners_for_buffer(app, (*tab).buffer);
-            if !err.is_null() {
-                mode_notify(tab, err, true);
-                glib::g_free(err.cast());
-            }
+    if !buffer.is_modified() && mode_auto_reload(tab) {
+        if let Err(err) = editor_watch_reload_tab(app, tab, true) {
+            set_conflict(app, &bw, &buffer, false);
+            mode_notify(tab, &err, true);
         }
         return;
     }
 
-    (*bw).conflict = true;
-    (*bw).removed = false;
-    sync_banners_for_buffer(app, (*tab).buffer);
-    report_external_conflict(tab, bw, &cur, force_notify != 0);
+    set_conflict(app, &bw, &buffer, false);
+    report_external_conflict(tab, &bw, &cur, force_notify);
 }
 
-/// Check every open tab (once per buffer, the active view preferred)
-///
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn editor_watch_check_all(app: *mut AppData) {
-    let ew = watch_state(app);
-    if ew.is_null() || (*ew).checking != 0 || (*app).editors.is_null() {
+/// Check every open tab (once per buffer, the active view preferred; also
+/// an application event handler)
+pub extern "C" fn editor_watch_check_all(app: *mut AppData) {
+    let tabs = app_tabs(app);
+    if tabs.is_empty() {
         return;
     }
-    (*ew).checking = TRUE;
+    let key = app as usize;
+    let started = APP_WATCH.with(|m| {
+        let mut m = m.borrow_mut();
+        let ew = m.entry(key).or_default();
+        !std::mem::replace(&mut ew.checking, true)
+    });
+    if !started {
+        return;
+    }
     // One representative tab per distinct buffer (prefer the active view),
-    // visited in the hash table's order as before
-    let by_buf = glib::g_hash_table_new(Some(glib::g_direct_hash), Some(glib::g_direct_equal));
-    let mut l = (*app).editors;
-    while !l.is_null() {
-        let t = (*l).data as *mut EditorTab;
-        l = (*l).next;
-        if t.is_null() || (*t).buffer.is_null() || !is_path_set(t) {
+    // in the order the buffers come in the list
+    let mut by_buf: Vec<(*mut gtk4::ffi::GtkTextBuffer, *mut EditorTab)> = Vec::new();
+    for t in tabs {
+        let Some(tv) = tab_ref(t) else { continue };
+        if tv.buffer.is_null() || set_path(t).is_none() {
             continue;
         }
-        let prev = glib::g_hash_table_lookup(by_buf, (*t).buffer.cast());
-        if prev.is_null() || (*t).view_passive == 0 {
-            glib::g_hash_table_insert(by_buf, (*t).buffer.cast(), t.cast());
+        match by_buf.iter_mut().find(|(b, _)| *b == tv.buffer) {
+            Some(e) => {
+                if tv.view_passive == 0 {
+                    e.1 = t;
+                }
+            }
+            None => by_buf.push((tv.buffer, t)),
         }
     }
-    let mut iter: glib::GHashTableIter = std::mem::zeroed();
-    let (mut key, mut val): (*mut c_void, *mut c_void) = (null_mut(), null_mut());
-    glib::g_hash_table_iter_init(&mut iter, by_buf);
-    while glib::g_hash_table_iter_next(&mut iter, &mut key, &mut val) != 0 {
-        editor_watch_check_tab(app, val.cast(), FALSE);
+    for (_, t) in by_buf {
+        editor_watch_check_tab(app, t, false);
     }
-    glib::g_hash_table_destroy(by_buf);
-    (*ew).checking = FALSE;
+    APP_WATCH.with(|m| {
+        if let Some(ew) = m.borrow_mut().get_mut(&key) {
+            ew.checking = false;
+        }
+    });
 }
 
 // --- Notepad dialogs: overwrite confirmation & manual reload ---
 
-unsafe fn message_label(dlg: &AppDialog, msg: *mut c_char) {
-    let lbl = gtk4::Label::new(Some(&String::from_utf8_lossy(&crate::glib::take(msg).unwrap_or_default())));
+fn message_label(dlg: &AppDialog, msg: &str) {
+    let lbl = gtk4::Label::new(Some(msg));
     lbl.set_wrap(true);
     lbl.set_max_width_chars(58);
     lbl.set_xalign(0.0);
@@ -808,10 +741,10 @@ unsafe fn message_label(dlg: &AppDialog, msg: *mut c_char) {
 }
 
 /// A new dialog for the application's window with a Cancel button
-unsafe fn new_dialog(app: *mut AppData, title: std::ffi::CString) -> AppDialog {
-    let window = window_of((*app).window);
-    let dlg = AppDialog::new(Some(&title.to_string_lossy()), window.as_deref());
-    dlg.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
+fn new_dialog(app: *mut AppData, title: std::ffi::CString) -> AppDialog {
+    let window = app_window(app);
+    let dlg = AppDialog::new(Some(&title.to_string_lossy()), window.as_ref());
+    dlg.add_button(&trs("_Cancel"), APP_RESPONSE_CANCEL);
     dlg
 }
 
@@ -824,125 +757,95 @@ fn run_dialog(dlg: AppDialog) -> c_int {
 
 /// Before saving tab: asks when the file changed or went away on disk
 /// (Overwrite / Reload / Cancel)
-///
-/// # Safety
-/// `app` NULL or the application, `tab` NULL or one of its tabs.
-pub unsafe fn editor_watch_before_save(app: *mut AppData, tab: *mut EditorTab) -> c_int {
-    if app.is_null() || tab.is_null() || (*tab).buffer.is_null() || (*tab).path.is_null() {
+pub fn editor_watch_before_save(app: *mut AppData, tab: *mut EditorTab) -> c_int {
+    if app.is_null() || tab_path(tab).is_none() {
         return EDITOR_WATCH_SAVE_OK;
     }
-    let mut removed: Gboolean = FALSE;
-    if editor_watch_disk_changed(tab, &mut removed) == 0 {
+    let Some(buffer) = tab_buffer(tab) else { return EDITOR_WATCH_SAVE_OK };
+    let mut removed = false;
+    if !editor_watch_disk_changed(tab, Some(&mut removed)) {
         return EDITOR_WATCH_SAVE_OK;
     }
-    let bw = buffer_watch_get((*tab).buffer);
-    if !bw.is_null() && (*bw).prompt_open {
-        return EDITOR_WATCH_SAVE_CANCEL;
-    }
-    if !bw.is_null() {
-        (*bw).prompt_open = true;
+    let bw = buffer_watch_get(&buffer);
+    if let Some(bw) = &bw {
+        if std::mem::replace(&mut bw.borrow_mut().prompt_open, true) {
+            return EDITOR_WATCH_SAVE_CANCEL;
+        }
     }
     let name = name_of(tab);
-    let (dlg, msg);
-    if removed != 0 {
+    let dlg;
+    if removed {
         dlg = new_dialog(app, tr("File Removed on Disk"));
-        dlg.add_button(&tr("_Save").to_string_lossy(), RESP_OVERWRITE);
-        msg = glib::g_strdup_printf(tr_static("“%s” was removed from disk. Save the current buffer anyway?"), name);
+        dlg.add_button(&trs("_Save"), RESP_OVERWRITE);
+        message_label(&dlg, &named(tr("“%s” was removed from disk. Save the current buffer anyway?"), &name));
     } else {
         dlg = new_dialog(app, tr("File Changed on Disk"));
-        dlg.add_button(&tr("_Reload").to_string_lossy(), RESP_RELOAD);
-        dlg.add_button(&tr("_Overwrite").to_string_lossy(), RESP_OVERWRITE);
-        msg = glib::g_strdup_printf(
-            tr_static("“%s” has changed on disk since it was opened. Overwrite it with your changes, or reload from disk?"),
-            name);
+        dlg.add_button(&trs("_Reload"), RESP_RELOAD);
+        dlg.add_button(&trs("_Overwrite"), RESP_OVERWRITE);
+        message_label(&dlg, &named(tr("“%s” has changed on disk since it was opened. Overwrite it with your changes, or reload from disk?"), &name));
     }
-    message_label(&dlg, msg);
     let resp = run_dialog(dlg);
-    if !bw.is_null() {
-        (*bw).prompt_open = false;
+    if let Some(bw) = &bw {
+        bw.borrow_mut().prompt_open = false;
     }
     if resp == RESP_OVERWRITE {
         return EDITOR_WATCH_SAVE_OK;
     }
     if resp == RESP_RELOAD {
-        let mut err: *mut c_char = null_mut();
-        if editor_watch_reload_tab(app, tab, TRUE, &mut err) == 0 && !err.is_null() {
-            app_notice(app, err, FALSE);
+        if let Err(err) = editor_watch_reload_tab(app, tab, true) {
+            notice(app, Some(err.as_bytes()), false);
         }
-        glib::g_free(err.cast());
         return EDITOR_WATCH_SAVE_RELOADED;
     }
     EDITOR_WATCH_SAVE_CANCEL
 }
 
 /// Reload from Disk (tab context menu): asks before discarding unsaved edits
-///
-/// # Safety
-/// `app` NULL or the application, `tab` NULL or one of its tabs.
-pub unsafe fn editor_watch_reload_interactive(app: *mut AppData, tab: *mut EditorTab) {
-    if app.is_null() || tab.is_null() || (*tab).buffer.is_null() || (*tab).path.is_null() {
+pub fn editor_watch_reload_interactive(app: *mut AppData, tab: *mut EditorTab) {
+    if app.is_null() || tab_path(tab).is_none() {
         return;
     }
-    if gtk::gtk_text_buffer_get_modified((*tab).buffer) != 0 && (*tab).is_buffer == 0 {
-        let name = name_of(tab);
+    let Some(buffer) = tab_buffer(tab) else { return };
+    if buffer.is_modified() && tab_ref(tab).is_some_and(|t| t.is_buffer == 0) {
         let dlg = new_dialog(app, tr("Reload from Disk"));
-        dlg.add_button(&tr("_Reload").to_string_lossy(), APP_RESPONSE_OK);
-        let msg = glib::g_strdup_printf(tr_static("Discard unsaved changes in “%s” and reload from disk?"), name);
-        message_label(&dlg, msg);
+        dlg.add_button(&trs("_Reload"), APP_RESPONSE_OK);
+        message_label(&dlg, &named(tr("Discard unsaved changes in “%s” and reload from disk?"), &name_of(tab)));
         if run_dialog(dlg) != APP_RESPONSE_OK {
             return;
         }
     }
-    let mut err: *mut c_char = null_mut();
-    if editor_watch_reload_tab(app, tab, TRUE, &mut err) == 0 && !err.is_null() {
-        mode_notify(tab, err, true);
+    if let Err(err) = editor_watch_reload_tab(app, tab, true) {
+        mode_notify(tab, &err, true);
     }
-    glib::g_free(err.cast());
 }
 
-unsafe fn detach_editors_list(editors: *mut glib::GList) {
-    let mut l = editors;
-    while !l.is_null() {
-        let t = (*l).data as *mut EditorTab;
-        l = (*l).next;
-        if t.is_null() || (*t).buffer.is_null() {
-            continue;
-        }
-        let bw = buffer_watch_get((*t).buffer);
-        if !bw.is_null() {
-            (*bw).app = null_mut();
-            cancel_monitor(bw);
-        }
-    }
+fn detach(bw: &Bw) {
+    let mut b = bw.borrow_mut();
+    b.app = std::ptr::null_mut();
+    b.cancel_monitor();
 }
 
 /// The application closes: stop every monitor and the pending check
-///
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe fn editor_watch_free(app: *mut AppData) {
-    if app.is_null() {
-        return;
+pub fn editor_watch_free(app: *mut AppData) {
+    let Some(a) = app_ref(app) else { return };
+    let mut tabs = app_tabs(app);
+    for i in 0..a.num_workspaces.max(0) as usize {
+        tabs.extend(list_tabs(a.workspaces[i].editors));
     }
-    detach_editors_list((*app).editors);
-    for i in 0..(*app).num_workspaces.max(0) as usize {
-        detach_editors_list((*app).workspaces[i].editors);
-    }
-    let live: Vec<usize> = LIVE_WATCHES.with(|w| w.borrow().clone());
-    for p in live {
-        let bw = p as B;
-        if (*bw).app == app {
-            (*bw).app = null_mut();
-            cancel_monitor(bw);
+    for t in tabs {
+        if let Some(bw) = tab_watch(t) {
+            detach(&bw);
         }
     }
-    let ew = (*app).editor_watch as *mut EditorWatch;
-    if !ew.is_null() {
-        if (*ew).check_source != 0 {
-            glib::g_source_remove((*ew).check_source);
-            (*ew).check_source = 0;
+    let live: Vec<Bw> = LIVE_WATCHES.with(|w| w.borrow().iter().filter_map(Weak::upgrade).collect());
+    for bw in live {
+        if bw.borrow().app == app {
+            detach(&bw);
         }
-        glib::g_free(ew.cast());
-        (*app).editor_watch = null_mut();
+    }
+    if let Some(ew) = APP_WATCH.with(|m| m.borrow_mut().remove(&(app as usize))) {
+        if let Some(id) = ew.check_source {
+            id.remove();
+        }
     }
 }

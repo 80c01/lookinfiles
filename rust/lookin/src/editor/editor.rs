@@ -256,7 +256,7 @@ pub unsafe extern "C" fn on_editor_modified_changed(_buffer: *mut GtkTextBuffer,
     }
     if (*tab).is_buffer != FALSE
        && gtk::gtk_text_buffer_get_modified((*tab).buffer) != FALSE
-       && editor_watch_is_reloading((*tab).buffer) == FALSE
+       && !crate::editor::editor_defs::tab_buffer(tab).is_some_and(|b| editor_watch_is_reloading(&b))
     {
         if !(*tab).path.is_null() {
             // Automatically back buffer to ~/.config file so user doesn't lose changes

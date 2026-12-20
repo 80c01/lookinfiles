@@ -137,7 +137,7 @@ unsafe extern "C" fn on_editor_focus_enter(_ctrl: *mut gtk::GtkEventControllerFo
         update_active_panel_highlight(app);
         app_emit(app, APP_EVENT_STATUS_CHANGED);
         editor_modes_update_status(tab);
-        editor_watch_check_tab(app, tab, FALSE);
+        editor_watch_check_tab(app, tab, false);
     }
 }
 

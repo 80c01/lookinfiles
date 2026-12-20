@@ -428,7 +428,7 @@ unsafe fn save_tab(tab: *mut EditorTab, path: *const c_char, force: bool, error:
         set_error(error, glib::g_strdup(c"E32: No file name".as_ptr()));
         return false;
     }
-    if !force && editor_watch_disk_changed(tab, null_mut()) != FALSE {
+    if !force && editor_watch_disk_changed(tab, None) {
         set_error(error,
                   glib::g_strdup(c"WARNING: The file has been changed since reading it!!! (use :w! to override)".as_ptr()));
         return false;
@@ -638,7 +638,7 @@ fn on_ex_command(data: *mut c_void, name: *const c_char, bang: Gboolean, args: *
             return TRUE;
         }
         if eq(name, c"checktime") {
-            editor_watch_check_tab(app, tab, TRUE);
+            editor_watch_check_tab(app, tab, true);
             return TRUE;
         }
         if eq(name, c"edit") {
@@ -647,7 +647,11 @@ fn on_ex_command(data: *mut c_void, name: *const c_char, bang: Gboolean, args: *
                     set_error(error, glib::g_strdup(c"E37: No write since last change (add ! to override)".as_ptr()));
                     return TRUE;
                 }
-                if editor_watch_reload_tab(app, tab, FALSE, error) != FALSE {
+                let reloaded = editor_watch_reload_tab(app, tab, false);
+                if let Err(e) = &reloaded {
+                    set_error(error, crate::glib::strdup(e.as_bytes()));
+                }
+                if reloaded.is_ok() {
                     let msg = glib::g_strdup_printf(c"\"%s\" reloaded".as_ptr(),
                                                     if (*tab).name.is_null() { c"".as_ptr() } else { (*tab).name });
                     vim_echo(tab, msg);

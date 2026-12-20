@@ -1219,43 +1219,50 @@ pub unsafe extern "C" fn editor_tab_file_text(tab: *mut EditorTab) -> *mut c_cha
     text
 }
 
-unsafe extern "C" fn watch_hook_auto_reload(tab: *mut EditorTab) -> Gboolean {
-    if tab.is_null() {
-        return FALSE;
+fn watch_hook_auto_reload(tab: *mut EditorTab) -> bool {
+    // SAFETY: NULL or a live editor tab of the watch
+    unsafe {
+        if tab.is_null() {
+            return false;
+        }
+        if (*tab).mode == EDITOR_MODE_VIM {
+            return vim_autoread_enabled(tab) != FALSE;
+        }
+        if is_emacs_like((*tab).mode) {
+            return !(*tab).mode_state.is_null() && (*state_of(tab)).emacs_auto_revert != FALSE;
+        }
     }
-    if (*tab).mode == EDITOR_MODE_VIM {
-        return vim_autoread_enabled(tab);
-    }
-    if is_emacs_like((*tab).mode) {
-        return (!(*tab).mode_state.is_null() && (*state_of(tab)).emacs_auto_revert != FALSE) as Gboolean;
-    }
-    TRUE
+    true
 }
 
-unsafe extern "C" fn watch_hook_notify(tab: *mut EditorTab, msg: *const c_char, is_error: Gboolean) {
-    if tab.is_null() || msg.is_null() {
-        return;
-    }
-    if (*tab).mode == EDITOR_MODE_VIM {
-        if is_error != FALSE {
-            vim_echo_error(tab, msg);
-        } else {
-            vim_echo(tab, msg);
+fn watch_hook_notify(tab: *mut EditorTab, msg: &str, is_error: bool) {
+    let msg = crate::glib::cstring(msg.as_bytes());
+    let msg = msg.as_ptr();
+    // SAFETY: NULL or a live editor tab of the watch; msg a C string
+    unsafe {
+        if tab.is_null() {
+            return;
         }
-    } else if is_emacs_like((*tab).mode) {
-        emacs_echo(tab, msg);
-    } else if !(*tab).app.is_null() {
-        app_notice((*tab).app, msg, FALSE);
+        if (*tab).mode == EDITOR_MODE_VIM {
+            if is_error {
+                vim_echo_error(tab, msg);
+            } else {
+                vim_echo(tab, msg);
+            }
+        } else if is_emacs_like((*tab).mode) {
+            emacs_echo(tab, msg);
+        } else if !(*tab).app.is_null() {
+            app_notice((*tab).app, msg, FALSE);
+        }
     }
 }
 
 static HOOKS: EditorWatchHooks =
     EditorWatchHooks { auto_reload: Some(watch_hook_auto_reload), notify: Some(watch_hook_notify) };
 
-/// # Safety
-/// Called on the GTK thread.
-pub unsafe extern "C" fn editor_modes_init_watch_hooks() {
-    editor_watch_set_hooks(&HOOKS);
+/// Give editor_watch the hooks of the modes (on the GTK thread)
+pub fn editor_modes_init_watch_hooks() {
+    editor_watch_set_hooks(Some(&HOOKS));
 }
 
 // ---------------------------------------------------------------------------

@@ -1089,6 +1089,26 @@ pub unsafe extern "C" fn diff_tab_open_texts(app: *mut AppData, title: *const c_
     diff_tab_create(app, &label_text(title, "Diff"), src);
 }
 
+/// A Diff tab of two texts of the file path (the safe twin of
+/// diff_tab_open_texts(), its labels given)
+pub fn diff_tab_open_two_texts(app: *mut AppData, title: &str, left_label: &str, left_text: &[u8],
+                               right_label: &str, right_text: &[u8], path: Option<&[u8]>, lang_hint: Option<&[u8]>) {
+    if !has_notebook(app) {
+        return;
+    }
+    let src = DiffSource {
+        kind: DIFF_SRC_TEXTS,
+        left_label: left_label.to_string(),
+        right_label: right_label.to_string(),
+        left_path: path.map(<[u8]>::to_vec),
+        right_path: path.map(<[u8]>::to_vec),
+        left_text: Some(crate::glib::until_nul(left_text).to_vec()),
+        right_text: Some(crate::glib::until_nul(right_text).to_vec()),
+        lang_hint: lang_hint.map(crate::glib::cstring),
+    };
+    diff_tab_create(app, title, src);
+}
+
 fn focused_diff_tab(app: *mut AppData) -> Option<Rc<DiffTab>> {
     let mut w = GtkWindowExt::focus(&app_window(app)?);
     while let Some(cur) = w {

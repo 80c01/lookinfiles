@@ -3,7 +3,7 @@
 //! modules share.
 
 use crate::core::app_types::{AppData, EditorTab};
-use gtk4::glib::translate::from_glib_none;
+use gtk4::glib::translate::{from_glib_borrow, from_glib_none};
 use std::ffi::{c_int, CStr};
 
 /// EDIT_MAX_BYTES: the editing size cap
@@ -96,19 +96,24 @@ pub fn tab_buffer(tab: *const EditorTab) -> Option<gtk4::TextBuffer> {
     unsafe { tab.as_ref().filter(|t| !t.buffer.is_null()).map(|t| from_glib_none(t.buffer)) }
 }
 
-/// The text view of a tab
-pub fn tab_view(tab: *const EditorTab) -> Option<gtk4::TextView> {
-    // SAFETY: NULL or a live editor tab, its view NULL or a live text view
-    unsafe { tab.as_ref().filter(|t| !t.view.is_null()).map(|t| from_glib_none(t.view.cast::<gtk4::ffi::GtkTextView>())) }
+/// A widget of a tab, referenced without sinking it (a page not added yet
+/// is floating: from_glib_none() would sink it, and the drop free it)
+fn widget_of<T: gtk4::glib::object::ObjectType>(w: *mut gtk4::ffi::GtkWidget) -> Option<T>
+where T: gtk4::glib::translate::FromGlibPtrBorrow<*mut T::GlibType> {
+    // SAFETY: NULL or a live widget of type T (the tab's fields are)
+    unsafe { (!w.is_null()).then(|| from_glib_borrow::<_, T>(w.cast::<T::GlibType>()).clone()) }
 }
 
-/// The editor tabs of the application, in app->editors order (none for NULL)
-pub fn app_tabs(app: *const AppData) -> Vec<*mut EditorTab> {
+/// The text view of a tab
+pub fn tab_view(tab: *const EditorTab) -> Option<gtk4::TextView> {
+    widget_of(tab_ref(tab)?.view)
+}
+
+/// The editor tabs of a GList of tabs (a workspace's editors), in order
+pub fn list_tabs(mut l: *mut gtk4::glib::ffi::GList) -> Vec<*mut EditorTab> {
     let mut v = Vec::new();
-    // SAFETY: NULL or the application, its editors a GList of live tabs
+    // SAFETY: NULL or a GList of live tabs of the application
     unsafe {
-        let Some(a) = app.as_ref() else { return v };
-        let mut l = a.editors;
         while !l.is_null() {
             v.push((*l).data.cast::<EditorTab>());
             l = (*l).next;
@@ -117,16 +122,19 @@ pub fn app_tabs(app: *const AppData) -> Vec<*mut EditorTab> {
     v
 }
 
+/// The editor tabs of the application, in app->editors order (none for NULL)
+pub fn app_tabs(app: *const AppData) -> Vec<*mut EditorTab> {
+    app_ref(app).map_or_else(Vec::new, |a| list_tabs(a.editors))
+}
+
 /// The minimap of a tab (None without one)
 pub fn tab_minimap(tab: *const EditorTab) -> Option<gtk4::Widget> {
-    // SAFETY: NULL or a live editor tab, its minimap NULL or a live widget
-    unsafe { tab.as_ref().filter(|t| !t.minimap.is_null()).map(|t| from_glib_none(t.minimap)) }
+    widget_of(tab_ref(tab)?.minimap)
 }
 
 /// The container of a tab (its page's widget; None without one)
 pub fn tab_container(tab: *const EditorTab) -> Option<gtk4::Widget> {
-    // SAFETY: NULL or a live editor tab, its container NULL or a live widget
-    unsafe { tab.as_ref().filter(|t| !t.container.is_null()).map(|t| from_glib_none(t.container)) }
+    widget_of(tab_ref(tab)?.container)
 }
 
 /// Whether tab is one of the application's open tabs
@@ -137,18 +145,7 @@ pub fn tab_alive(app: *const AppData, tab: *const EditorTab) -> bool {
 /// Whether tab is open in the current workspace or another one
 pub fn tab_open_anywhere(app: *const AppData, tab: *const EditorTab) -> bool {
     let Some(a) = app_ref(app) else { return false };
-    let listed = |mut l: *mut gtk4::glib::ffi::GList| {
-        // SAFETY: a GList of the application's live tabs
-        unsafe {
-            while !l.is_null() {
-                if std::ptr::eq((*l).data.cast::<EditorTab>(), tab) {
-                    return true;
-                }
-                l = (*l).next;
-            }
-        }
-        false
-    };
+    let listed = |l| list_tabs(l).iter().any(|&t| std::ptr::eq(t, tab));
     listed(a.editors)
         || (0..a.num_workspaces).any(|i| i != a.current_ws && listed(a.workspaces[i as usize].editors))
 }
@@ -165,4 +162,27 @@ pub fn app_base_dir(app: *const AppData) -> Option<Vec<u8>> {
     let a = app_ref(app).filter(|a| !a.base_dir.is_null())?;
     // SAFETY: base_dir is a C string of the application
     Some(unsafe { CStr::from_ptr(a.base_dir) }.to_bytes().to_vec())
+}
+
+/// A tab's fields, to change (None for NULL)
+pub fn tab_mut<'a>(tab: *mut EditorTab) -> Option<&'a mut EditorTab> {
+    // SAFETY: NULL or a live editor tab, changed on the GTK thread only
+    // (AppData and EditorTab stay raw until step 6)
+    unsafe { tab.as_mut() }
+}
+
+/// The scrolled window of a tab's view (None without one)
+pub fn tab_scroll(tab: *const EditorTab) -> Option<gtk4::ScrolledWindow> {
+    widget_of(tab_ref(tab)?.scroll)
+}
+
+/// The final line break of a tab's file ("" for none or a NULL tab)
+pub fn tab_final_break(tab: *const EditorTab) -> Vec<u8> {
+    // SAFETY: NULL or a live editor tab, its final_break NULL or a static
+    // C string
+    unsafe {
+        tab.as_ref()
+           .filter(|t| !t.final_break.is_null())
+           .map_or(Vec::new(), |t| CStr::from_ptr(t.final_break).to_bytes().to_vec())
+    }
 }

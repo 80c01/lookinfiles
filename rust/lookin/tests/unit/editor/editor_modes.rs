@@ -1324,7 +1324,7 @@ fn watch_hooks() {
         let now = glib::ffi::g_date_time_new_now_utc();
         let later = glib::ffi::g_date_time_add_seconds(now, 10.0);
         set_mtime(f, info, later);
-        editor_watch_check_tab(w.app, t, 0);
+        editor_watch_check_tab(w.app, t, false);
         assert_text(&w, "new"); // (the final break apart)
         assert!(notice(w.app).is_some());
         // Emacs: not reloaded without auto-revert, said in the echo area
@@ -1333,7 +1333,7 @@ fn watch_hooks() {
         let later2 = glib::ffi::g_date_time_add_seconds(now, 20.0);
         set_mtime(f, info, later2);
         set_label((*st).emacs_mb_echo, "-");
-        editor_watch_check_tab(w.app, t, 1);
+        editor_watch_check_tab(w.app, t, true);
         assert_text(&w, "new"); // (the final break apart)
         assert_ne!(label((*st).emacs_mb_echo), "-");
         // Modified in Notepad: not reloaded, the conflict banner (first in the
@@ -1343,7 +1343,7 @@ fn watch_hooks() {
         let later4 = glib::ffi::g_date_time_add_seconds(now, 25.0);
         set_mtime(f, info, later4);
         glib::ffi::g_date_time_unref(later4);
-        editor_watch_check_tab(w.app, t, 0);
+        editor_watch_check_tab(w.app, t, false);
         assert_text(&w, "new");
         let banner = g::gtk_widget_get_first_child((*t).container);
         assert!(banner != (*t).scroll);
@@ -1358,7 +1358,7 @@ fn watch_hooks() {
         (*st).emacs_auto_revert = 1;
         let later3 = glib::ffi::g_date_time_add_seconds(now, 30.0);
         set_mtime(f, info, later3);
-        editor_watch_check_tab(w.app, t, 0);
+        editor_watch_check_tab(w.app, t, false);
         assert_text(&w, "newer");
         // Vim with 'noautoread': not reloaded, said on its command line; with
         // 'autoread': reloaded
@@ -1369,13 +1369,13 @@ fn watch_hooks() {
         let later5 = glib::ffi::g_date_time_add_seconds(now, 40.0);
         set_mtime(f, info, later5);
         set_label((*st).vim_cl_echo, "-");
-        editor_watch_check_tab(w.app, t, 1);
+        editor_watch_check_tab(w.app, t, true);
         assert_text(&w, "newer");
         assert_ne!(label((*st).vim_cl_echo), "-");
         o.set(lookin::vim::vim_engine::VimOptions { autoread: 1, ..o.get() });
         let later6 = glib::ffi::g_date_time_add_seconds(now, 50.0);
         set_mtime(f, info, later6);
-        editor_watch_check_tab(w.app, t, 0);
+        editor_watch_check_tab(w.app, t, false);
         assert_text(&w, "newest");
         for d in [later5, later6, later, later2, later3, now] {
             glib::ffi::g_date_time_unref(d);

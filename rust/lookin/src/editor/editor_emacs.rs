@@ -525,10 +525,10 @@ unsafe fn emacs_save_buffer(tab: *mut EditorTab) {
         emacs_open_minibuffer(tab, EMACS_MINI_WRITE_FILE, c"Write file: ".as_ptr(), c"".as_ptr());
         return;
     }
-    let mut removed: Gboolean = FALSE;
-    if editor_watch_disk_changed(tab, &mut removed) != FALSE {
+    let mut removed = false;
+    if editor_watch_disk_changed(tab, Some(&mut removed)) {
         let name = if (*tab).name.is_null() { (*tab).path } else { (*tab).name };
-        let prompt = if removed != FALSE {
+        let prompt = if removed {
             glib::g_strdup_printf(c"%s removed on disk; really save the buffer? (y/n) ".as_ptr(), name)
         } else {
             glib::g_strdup_printf(c"%s changed on disk; really save the buffer? (y/n) ".as_ptr(), name)
@@ -543,11 +543,10 @@ unsafe fn emacs_save_buffer(tab: *mut EditorTab) {
 }
 
 unsafe fn reload(tab: *mut EditorTab) {
-    let mut err: *mut c_char = null_mut();
-    if editor_watch_reload_tab((*tab).app, tab, TRUE, &mut err) == FALSE && !err.is_null() {
-        emacs_echo(tab, err);
+    if let Err(err) = editor_watch_reload_tab((*tab).app, tab, true) {
+        let err = crate::glib::cstring(err.as_bytes());
+        emacs_echo(tab, err.as_ptr());
     }
-    glib::g_free(err.cast());
 }
 
 unsafe extern "C" fn emacs_confirm_revert_cb(tab: *mut EditorTab, text: *const c_char, _data: *mut c_char) {
@@ -632,7 +631,7 @@ unsafe fn run_mx(tab: *mut EditorTab, st: *mut EditorModeState, text: *const c_c
                        c"Auto-Revert mode disabled in current buffer".as_ptr()
                    });
         if (*st).emacs_auto_revert != FALSE {
-            editor_watch_check_tab((*tab).app, tab, FALSE);
+            editor_watch_check_tab((*tab).app, tab, false);
         }
     } else if has(cmd, c"write-file") {
         emacs_ask_write_file(tab);

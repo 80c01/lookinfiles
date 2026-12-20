@@ -367,11 +367,11 @@ fn watch() {
     }
     std::fs::write(&w1, "longer text").unwrap();
     // SAFETY: a live tab
-    assert!(unsafe { editor_watch_disk_changed(tab, null_mut()) } != 0);
+    assert!(editor_watch_disk_changed(tab, None));
     assert!(rename_p(app, &w1, &w2, &mut Err::new()));
     assert_eq!(path(tab), Some(w2.as_str()));
     // SAFETY: a live tab
-    assert!(unsafe { editor_watch_disk_changed(tab, null_mut()) } == 0); // read again at the rename
+    assert!(!editor_watch_disk_changed(tab, None)); // read again at the rename
     let _ = std::fs::remove_file(&w2);
 }
 
