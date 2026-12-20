@@ -250,9 +250,8 @@ fn world_server(text: &str, path: &str, mode: c_int, caps: Option<&str>) -> *mut
     }
     // SAFETY: a zeroed World (valid zeroed), GTK started
     unsafe {
-        let w = Box::into_raw(Box::new(std::mem::zeroed::<World>()));
-        std::ptr::write(&raw mut (*w).st, EditorModeState::default());
-        (*w).app = glib::ffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let w = Box::into_raw(Box::new(World { app: std::ptr::null_mut(), buffer: std::ptr::null_mut(), tab: EditorTab::default(), st: EditorModeState::default(), win: std::ptr::null_mut() }));
+        (*w).app = crate::support::app::app_new();
         (*w).buffer = g::gtk_text_buffer_new(null_mut());
         let c = cstr(text);
         g::gtk_text_buffer_set_text((*w).buffer, c.as_ptr(), -1);
@@ -288,7 +287,6 @@ fn world_free(w: *mut World) {
         glib::ffi::g_free((*w).tab.path.cast());
         glib::ffi::g_free((*w).tab.name.cast());
         glib::gobject_ffi::g_object_unref((*w).buffer.cast());
-        glib::ffi::g_free((*w).app.cast());
         drop(Box::from_raw(w));
     }
     wait_ms(20);
@@ -969,7 +967,7 @@ fn split() {
     // SAFETY: the world, a second tab and state (zeroed by view_init), freed
     // here
     unsafe {
-        let mut t2: EditorTab = std::mem::zeroed();
+        let mut t2: EditorTab = EditorTab::default();
         let mut st2: EditorModeState = EditorModeState::default();
         view_init(w, &mut t2, &mut st2, "/p/main.c", EDITOR_MODE_NOTEPAD);
         glib::gobject_ffi::g_object_ref_sink(t2.view.cast());
@@ -1000,7 +998,7 @@ fn split() {
         glib::ffi::g_free(t2.path.cast());
         glib::ffi::g_free(t2.name.cast());
         // No app, no buffer, no view: nothing attached
-        let mut none: EditorTab = std::mem::zeroed();
+        let mut none: EditorTab = EditorTab::default();
         editor_fold_attach((*w).app, &mut none);
         editor_fold_attach(null_mut(), tabp(w));
         editor_fold_attach((*w).app, null_mut());
@@ -1029,7 +1027,7 @@ fn last_view() {
     // SAFETY: the world, a second tab and state (zeroed by view_init), freed
     // here
     unsafe {
-        let mut t2: EditorTab = std::mem::zeroed();
+        let mut t2: EditorTab = EditorTab::default();
         let mut st2: EditorModeState = EditorModeState::default();
         view_init(w, &mut t2, &mut st2, "/p/main.c", EDITOR_MODE_NOTEPAD);
         glib::gobject_ffi::g_object_ref_sink(t2.view.cast());
@@ -1236,7 +1234,7 @@ fn reading_more() {
     // the app's tabs
     unsafe {
         let other = g::gtk_text_buffer_new(null_mut());
-        let mut decoy: EditorTab = std::mem::zeroed();
+        let mut decoy: EditorTab = EditorTab::default();
         decoy.path = c"/p/notes.md".as_ptr() as *mut c_char;
         decoy.buffer = other;
         (*(*w).app).editors =

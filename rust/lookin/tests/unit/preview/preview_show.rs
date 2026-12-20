@@ -162,7 +162,7 @@ fn setup() -> Fixture {
     media_test_init(); // a silent GStreamer, when there is one (after g_test_init(), as in C: once)
     // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
     let f = unsafe {
-        let app: *mut AppData = Box::into_raw(Box::new(std::mem::zeroed()));
+        let app: *mut AppData = crate::support::app::app_new();
         let stack = gobject::g_object_ref_sink(g::gtk_stack_new().cast()) as W;
         let view = g::gtk_text_view_new();
         g::gtk_stack_add_named(stack.cast(), view, c"text".as_ptr());

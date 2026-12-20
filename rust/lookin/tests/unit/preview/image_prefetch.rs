@@ -160,7 +160,7 @@ fn neighbours() {
         g::gtk_window_set_child(win.cast(), view);
         g::gtk_window_set_default_size(win.cast(), 400, 300);
         g::gtk_window_present(win.cast());
-        let app: *mut AppData = Box::into_raw(Box::new(std::mem::zeroed()));
+        let app: *mut AppData = crate::support::app::app_new();
         (*app).text_view = view;
         (win, app)
     };
@@ -219,7 +219,6 @@ fn neighbours() {
     serve_until_quiet("");
     // SAFETY: as above
     unsafe {
-        drop(Box::from_raw(app));
         g::gtk_window_destroy(win.cast());
     }
 }

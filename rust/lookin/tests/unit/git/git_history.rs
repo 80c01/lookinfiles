@@ -12,7 +12,6 @@ use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
 use lookin::core::app_events::{app_events_free, app_notice_get};
-use lookin::core::app_types::AppData;
 use lookin::git::git_history::*;
 use std::ptr::null_mut;
 
@@ -83,7 +82,7 @@ fn view() {
     // SAFETY: an AppData of the case (zeroed, as `AppData app = {0}`), kept
     // until the end of the process; GTK initialized
     unsafe {
-        let app = glib::ffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         let h = git_history_new(app);
         let w: *mut GtkWidget = gtk4::prelude::ObjectType::as_ptr(&git_history_widget(&h));
         g::gtk_widget_set_size_request(w, 900, 600);

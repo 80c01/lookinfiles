@@ -180,7 +180,7 @@ fn world_new() -> World {
     CALLS.with(|c| c.borrow_mut().clear());
     // SAFETY: a zeroed AppData (as g_new0), set up as the C test does
     let w = unsafe {
-        let app = gffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         let win = g::gtk_window_new();
         (*app).window = win.cast();
         g::gtk_window_set_default_size(win.cast(), 800, 600);

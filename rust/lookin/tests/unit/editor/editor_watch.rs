@@ -119,7 +119,7 @@ fn world() -> World {
     // SAFETY: a zeroed AppData (valid zeroed), GTK started
     unsafe {
         let w = World {
-            app: glib::ffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData,
+            app: crate::support::app::app_new(),
             win: g::gtk_window_new(),
             bx: g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0),
         };
@@ -133,7 +133,7 @@ fn world() -> World {
 fn tab_new(w: &World, name: &str, shared: *mut GtkTextBuffer, text: Option<&str>) -> *mut EditorTab {
     // SAFETY: a zeroed EditorTab (valid zeroed), its widgets made
     unsafe {
-        let t = glib::ffi::g_malloc0(std::mem::size_of::<EditorTab>()) as *mut EditorTab;
+        let t = crate::support::editor::tab_new(std::ptr::null_mut(), None);
         (*t).app = w.app;
         (*t).name = gstr(name);
         (*t).path = gstr(&path_of(name));
@@ -176,12 +176,11 @@ fn world_free(w: &World) {
             glib::gobject_ffi::g_object_unref((*t).buffer.cast());
             glib::ffi::g_free((*t).name.cast());
             glib::ffi::g_free((*t).path.cast());
-            glib::ffi::g_free(t.cast());
+            crate::support::editor::tab_free(t);
             l = (*l).next;
         }
         glib::ffi::g_list_free((*w.app).editors.cast());
         app_events_free(w.app);
-        glib::ffi::g_free(w.app.cast());
     }
     while iterate(false) {}
     use_hooks(-1);
@@ -344,7 +343,7 @@ fn disk_changed() {
         let n = 2 * 1024 * 1024 + 1;
         let big = vec![b'x'; n];
         put("big.txt", &big);
-        let mut bt: EditorTab = std::mem::zeroed();
+        let mut bt: EditorTab = EditorTab::default();
         bt.app = w.app;
         bt.name = c"big.txt".as_ptr() as *mut c_char;
         bt.final_break = c"".as_ptr();

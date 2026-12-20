@@ -4,8 +4,6 @@
 //! file of a Canvas note opened, no manager.
 
 use crate::support::Suite;
-use glib::ffi::{g_free, g_malloc0};
-use lookin::core::app_types::AppData;
 use lookin::notes::notes_search::notes_search_area;
 use lookin::notes::notes_store::{NoteItem, NotebookItem, NotesManager};
 use std::ptr::null_mut;
@@ -40,7 +38,7 @@ fn describe() {
     // SAFETY: a manager and an AppData built as the C test did (g_new0),
     // freed at the end
     unsafe {
-        let app = g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         (*app).notes_mgr = m.cast();
         let a = notes_search_area(app);
         let (desc, open) = (a.describe.unwrap(), a.open.unwrap());
@@ -58,7 +56,6 @@ fn describe() {
         (*app).notes_mgr = null_mut();
         assert!(desc(c"/n/Work/Plan.md").is_none());
         assert!(!open(c"/n/Work/Plan.md", 3, 0));
-        g_free(app.cast());
         drop(Box::from_raw(m));
     }
 }

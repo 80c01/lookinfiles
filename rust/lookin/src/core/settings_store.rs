@@ -86,6 +86,36 @@ pub struct Settings {
     pub welcome: Gboolean,
 }
 
+impl Settings {
+    /// Every field 0: the settings of an AppData before settings_load()
+    pub const ZERO: Settings = Settings {
+        editor: 0,
+        line_numbers: 0,
+        wrap: 0,
+        color_column: 0,
+        tagbar: 0,
+        preview_tagbar: 0,
+        minimap: 0,
+        update_preview: 0,
+        task_save_first: 0,
+        latex_on_save: 0,
+        auto_terminal: 0,
+        auto_preview: 0,
+        auto_tagbar: 0,
+        auto_terminal_place: 0,
+        clock_shown: 0,
+        clock_12h: 0,
+        clock_seconds: 0,
+        timers_shown: 0,
+        timer_minutes: 0,
+        timer_expiry: 0,
+        ssh: 0,
+        width: 0,
+        height: 0,
+        welcome: 0,
+    };
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Settings {

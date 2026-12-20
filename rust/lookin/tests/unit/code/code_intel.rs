@@ -14,7 +14,7 @@
 //! tab; the columns of a closed file (a byte column inside a character
 //! moved to its start).
 
-use crate::support::app::{app_new, gstr};
+use crate::support::app::app_new;
 use crate::support::display::no_display;
 use crate::support::text::{set_text, text};
 use crate::support::widget_tree::unref;
@@ -104,9 +104,7 @@ struct World {
 fn tab_new(app: *mut AppData, name: &str, content: &str) -> *mut EditorTab {
     // SAFETY: a zeroed EditorTab added to the app's tabs
     unsafe {
-        let t = glib::ffi::g_malloc0(std::mem::size_of::<EditorTab>()) as *mut EditorTab;
-        (*t).app = app;
-        (*t).path = gstr(&in_project(name));
+        let t = crate::support::editor::tab_new(app, Some(&in_project(name)));
         (*t).buffer = g::gtk_text_buffer_new(null_mut());
         set_text((*t).buffer, content);
         (*app).editors = glib::ffi::g_list_append((*app).editors.cast(), t.cast()).cast();
@@ -120,7 +118,7 @@ fn tab_free(app: *mut AppData, t: *mut EditorTab) {
         (*app).editors = glib::ffi::g_list_remove((*app).editors.cast(), t.cast()).cast();
         unref((*t).buffer);
         glib::ffi::g_free((*t).path.cast());
-        glib::ffi::g_free(t.cast());
+        crate::support::editor::tab_free(t);
     }
 }
 
@@ -140,7 +138,6 @@ fn world_free(w: World) {
             tab_free(w.app, (*(*w.app).editors.cast::<glib::ffi::GList>()).data.cast());
         }
         code_diag_shutdown(w.app);
-        glib::ffi::g_free(w.app.cast());
     }
 }
 
@@ -479,6 +476,4 @@ fn columns() {
     // SAFETY: an app, a C string
     assert_eq!(code_intel_byte_index(app, path.as_bytes(), 1, 3, false), 3);
     tab_free(app, t);
-    // SAFETY: the app made above
-    unsafe { glib::ffi::g_free(app.cast()) };
 }

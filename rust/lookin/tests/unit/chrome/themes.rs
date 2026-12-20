@@ -254,7 +254,7 @@ fn setup() {
     // SAFETY: a zeroed AppData (as g_new0) kept to the end, set up as the
     // C test does; drive has GSourceFunc's signature
     unsafe {
-        let app = gffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         APP.set(app);
         (*app).num_workspaces = 1;
         (*app).text_view = g::gtk_text_view_new();

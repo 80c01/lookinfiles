@@ -117,7 +117,7 @@ fn world_new(name: &str, content: &str) -> World {
     let path = PROJECT.with_borrow(|p| p.join(name));
     // SAFETY: a zeroed EditorTab, GTK started
     unsafe {
-        let tab = glib::ffi::g_malloc0(std::mem::size_of::<EditorTab>()) as *mut EditorTab;
+        let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
         (*tab).name = gstr(name);
         (*tab).path = gstr(path.to_str().unwrap());
         (*tab).buffer = g::gtk_text_buffer_new(null_mut());

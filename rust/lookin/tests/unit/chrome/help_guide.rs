@@ -74,7 +74,7 @@ fn named_page(name: &str) -> *mut GtkWidget {
 fn world_new() -> World {
     // SAFETY: a zeroed AppData (as g_new0), set up as the C test does
     let w = unsafe {
-        let app = gffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         CHROME_EVENTS.set(0);
         app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
         (*app).num_workspaces = 2;

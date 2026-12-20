@@ -4,7 +4,7 @@
 //! edit applied to an open tab at once and to a closed file on a worker,
 //! done called with the counts, a missing file counted as failed.
 
-use crate::support::app::{app_new, gstr};
+use crate::support::app::app_new;
 use crate::support::display::no_display;
 use crate::support::text::{set_text, text};
 use crate::support::widget_tree::unref;
@@ -14,7 +14,7 @@ use gtk4::ffi as g;
 use gtk4::ffi::GtkTextBuffer;
 use lookin::code::code_edits::*;
 use lookin::code::lsp_protocol::*;
-use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::app_types::AppData;
 use std::cell::Cell;
 use gtk4::glib::translate::from_glib_none;
 use std::ffi::c_uint;
@@ -136,8 +136,7 @@ fn workspace() {
     // SAFETY: a zeroed AppData and tab, freed at the end; the edits handed
     // to their arrays
     unsafe {
-        let tab = gf::g_malloc0(std::mem::size_of::<EditorTab>()) as *mut EditorTab;
-        (*tab).path = gstr(open_path.to_str().unwrap());
+        let tab = crate::support::editor::tab_new(std::ptr::null_mut(), Some(open_path.to_str().unwrap()));
         (*tab).buffer = g::gtk_text_buffer_new(null_mut());
         set_text((*tab).buffer, "in the tab\n");
         (*app).editors = gf::g_list_append(null_mut(), tab.cast());
@@ -175,8 +174,7 @@ fn workspace() {
         gf::g_list_free((*app).editors);
         unref((*tab).buffer);
         gf::g_free((*tab).path.cast());
-        gf::g_free(tab.cast());
-        gf::g_free(app.cast());
+        crate::support::editor::tab_free(tab);
     }
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -153,7 +153,6 @@ fn free_app(app: *mut AppData) {
         g_free((*app).base_dir.cast());
         g_free((*app).session_open_target.cast());
         app_events_free(app);
-        g_free(app.cast());
     }
 }
 

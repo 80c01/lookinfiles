@@ -34,7 +34,7 @@ struct Fixture {
 fn setup() -> Fixture {
     // SAFETY: a zeroed AppData is what g_new0() gave; GTK is started
     unsafe {
-        let app: *mut AppData = Box::into_raw(Box::new(std::mem::zeroed()));
+        let app: *mut AppData = crate::support::app::app_new();
         (*app).settings.preview_tagbar = 1;
         (*app).preview_cancellable = gio::g_cancellable_new();
         let win = g::gtk_window_new();

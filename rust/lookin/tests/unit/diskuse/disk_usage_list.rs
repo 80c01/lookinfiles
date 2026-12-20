@@ -309,7 +309,7 @@ fn child(n: *mut DiskNode, i: usize) -> *mut DiskNode {
 fn app_new() -> (*mut AppData, *mut GtkWidget) {
     // SAFETY: a zeroed AppData (as g_new0)
     unsafe {
-        let app = gffi::g_malloc0(std::mem::size_of::<AppData>()).cast::<AppData>();
+        let app = crate::support::app::app_new();
         let win = g::gtk_window_new();
         (*app).window = win.cast();
         g::gtk_window_set_default_size(win.cast(), 700, 400);

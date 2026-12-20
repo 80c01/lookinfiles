@@ -12,7 +12,7 @@
 use crate::support::{cstr, iterate, setenv, tmp_dir, Suite};
 use gtk4::glib::ffi as glib;
 use lookin::core::app_events::{app_events_free, app_events_subscribe};
-use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::app_types::AppData;
 use lookin::explorer::fs_watch::*;
 use lookin::preview::preview_state::{preview_state_free, preview_state_set_file};
 use std::cell::RefCell;
@@ -113,8 +113,7 @@ fn assert_events(want: &str) {
 }
 
 fn new_app() -> *mut AppData {
-    // SAFETY: a zeroed AppData is what g_new0() gave
-    let app: *mut AppData = Box::into_raw(Box::new(unsafe { std::mem::zeroed() }));
+    let app: *mut AppData = crate::support::app::app_new();
     app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
     app_events_subscribe(app, APP_EVENT_GIT_STATUS_CHANGED, Some(on_git));
     app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
@@ -134,7 +133,6 @@ fn free_app(app: *mut AppData) {
             glib::g_hash_table_destroy((*app).expanded_paths);
         }
         glib::g_free((*app).base_dir.cast());
-        drop(Box::from_raw(app));
     }
 }
 
@@ -256,8 +254,7 @@ fn preview() {
     // SAFETY: the app
     assert_eq!(unsafe { (*app).file_dirty }, 0);
     // Its editor tab keeps the preview (Update Preview unchecked)
-    // SAFETY: a zeroed EditorTab is what g_new0() gave
-    let tab: *mut EditorTab = Box::into_raw(Box::new(unsafe { std::mem::zeroed() }));
+    let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
     // SAFETY: the tab and the app's list of tabs throughout
     unsafe {
         (*tab).path = at_dup("p/shown.md");

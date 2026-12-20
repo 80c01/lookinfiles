@@ -110,8 +110,7 @@ fn follow() {
     if no_display() {
         return;
     }
-    // SAFETY: a zeroed AppData is what g_new0() gave
-    let app: *mut AppData = Box::into_raw(Box::new(unsafe { std::mem::zeroed() }));
+    let app: *mut AppData = crate::support::app::app_new();
     // SAFETY: the case's app; GTK is started
     unsafe {
         app_events_subscribe(app, APP_EVENT_PREVIEW_LOCATION, Some(on_location));
@@ -233,6 +232,5 @@ fn follow() {
         gobject::g_object_unref((*app).text_view.cast());
         preview_state_free(app);
         app_events_free(app);
-        drop(Box::from_raw(app));
     }
 }

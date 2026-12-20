@@ -7,8 +7,8 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 8297 | -12044 |
-| raw_ptr | 38798 | 11630 | -27168 |
+| unsafe | 20341 | 8257 | -12084 |
+| raw_ptr | 38798 | 11528 | -27270 |
 | extern_fn | 6957 | 1300 | -5657 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
@@ -269,19 +269,19 @@ Progress = the share of `unsafe` + raw pointers gone from the 143 modules of lay
 
 ## Step 5: widgets and features (layers 2 to 5): 71.7 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 327 modules above layer 1 since the crates of step 5 came in (27689 then, 7828 now). 104 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 327 modules above layer 1 since the crates of step 5 came in (27689 then, 7831 now). 104 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
-| app/ | 2 | 0 | 109 | 41 |
+| app/ | 2 | 0 | 109 | 40 |
 | canvas/ | 26 | 21 | 1874 | 48 |
 | chrome/ | 13 | 0 | 1817 | 568 |
 | clock/ | 1 | 1 | 199 | 0 |
 | code/ | 32 | 16 | 2978 | 401 |
-| core/ | 23 | 1 | 2028 | 1809 |
+| core/ | 23 | 1 | 2028 | 1814 |
 | debug/ | 8 | 4 | 1160 | 94 |
 | diskuse/ | 7 | 0 | 761 | 237 |
-| editor/ | 25 | 1 | 2646 | 1301 |
+| editor/ | 25 | 1 | 2646 | 1300 |
 | explorer/ | 24 | 0 | 1914 | 690 |
 | formats/ | 2 | 0 | 42 | 42 |
 | games/ | 11 | 2 | 468 | 71 |
@@ -303,14 +303,14 @@ Progress = the share of `unsafe` + raw pointers gone from the 327 modules above 
 | widgets/ | 19 | 10 | 1493 | 242 |
 | workspace/ | 11 | 0 | 636 | 287 |
 
-## Step 6: AppData and tabs owned by Rust: 0.0 %
+## Step 6: AppData and tabs owned by Rust: -0.0 %
 
-Progress = the share gone of the raw application data in rust/lookin/src: pointers to AppData, VirtualLayout and EditorTab, their dereferences and the unchecked accessors (4007 when step 6 started, 4007 now).
+Progress = the share gone of the raw application data in rust/lookin/src: pointers to AppData, VirtualLayout and EditorTab, their dereferences and the unchecked accessors (4007 when step 6 started, 4009 now).
 
 | what | start | now |
 |---|---:|---:|
 | `*mut AppData` | 1968 | 1968 |
 | `(*app).` dereferences | 1041 | 1041 |
-| `*mut EditorTab` | 673 | 673 |
+| `*mut EditorTab` | 673 | 675 |
 | `*mut VirtualLayout` | 73 | 73 |
 | unchecked accessors (`app_ref`, `app_mut`, `tab_ref`, `app_data*`) | 252 | 252 |

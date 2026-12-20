@@ -248,9 +248,9 @@ fn setup() {
     // SAFETY: a zeroed AppData (as g_new0) and two zeroed tabs, set up as
     // the C test does; the window shown
     unsafe {
-        let app = gffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         APP.set(app);
-        TABS.set(gffi::g_malloc0(2 * std::mem::size_of::<EditorTab>()) as *mut EditorTab);
+        TABS.set(Box::into_raw(Box::new([EditorTab::default(), EditorTab::default()])).cast::<EditorTab>());
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
         const NAMES: [&str; 2] = ["doc.tex", "ch.tex"];
         for (i, name) in NAMES.iter().enumerate() {
@@ -339,8 +339,7 @@ fn teardown() {
         preview_state_set_file(app, null(), null());
         gffi::g_free((*app).preview_state.cast());
         gffi::g_list_free((*app).editors.cast());
-        gffi::g_free(app.cast());
-        gffi::g_free(TABS.get().cast());
+        drop(Box::from_raw(TABS.get().cast::<[EditorTab; 2]>()));
     }
     let status = std::process::Command::new("/bin/sh").arg("-c").arg(format!("rm -rf '{}'", dir())).status();
     assert!(status.is_ok_and(|s| s.success()));

@@ -74,8 +74,7 @@ fn reset_files() {
 type App = *mut AppData;
 
 fn new_app() -> App {
-    // SAFETY: AppData is plain data, all zero being g_new0()'s; freed by free_app()
-    let app = Box::into_raw(Box::new(unsafe { std::mem::zeroed::<AppData>() }));
+    let app = crate::support::app::app_new();
     remote_init(app);
     app
 }
@@ -85,7 +84,6 @@ fn free_app(app: App) {
     // SAFETY: an app of new_app()
     unsafe {
         glib::ffi::g_free((*app).current_remote_id.cast());
-        drop(Box::from_raw(app));
     }
 }
 

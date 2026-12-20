@@ -89,7 +89,7 @@ mod vte_cases {
         DIR.with(|x| *x.borrow_mut() = Some(dir));
         // SAFETY: a zeroed AppData (as g_new0), set up as the C test does
         unsafe {
-            let app = gffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+            let app = crate::support::app::app_new();
             APP.set(app);
             (*app).base_dir = gffi::g_strdup(d.as_ptr());
             (*app).num_workspaces = 1;
@@ -134,7 +134,6 @@ mod vte_cases {
             terminal_free(app);
             gobject::g_object_unref((*app).buffer.cast());
             gffi::g_free((*app).base_dir.cast());
-            gffi::g_free(app.cast());
         }
         APP.set(null_mut());
         let dir = DIR.with(|x| x.borrow_mut().take()).unwrap();

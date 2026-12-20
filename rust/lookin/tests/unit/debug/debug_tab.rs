@@ -121,7 +121,7 @@ struct Fixture {
 fn setup() -> Fixture {
     // SAFETY: a zeroed AppData (as g_new0), set up as the C test does
     unsafe {
-        let app = gffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         (*app).num_workspaces = 2;
         (*app).notebook = g::gtk_notebook_new();
         g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"preview".as_ptr()), null_mut());

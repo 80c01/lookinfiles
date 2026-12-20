@@ -13,7 +13,6 @@ use gtk4::ffi as g;
 use gtk4::ffi::{GtkTextIter, GtkWidget};
 use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
-use lookin::core::app_types::AppData;
 use lookin::widgets::minimap::*;
 use std::ffi::{c_char, c_int};
 use std::mem::MaybeUninit;
@@ -189,7 +188,7 @@ fn viewer() {
     // SAFETY (the calls of the case): a zeroed AppData (as g_new0) and the
     // widgets of the case
     unsafe {
-        let app = gffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         assert!(minimap_viewer_is_hidden(app) == 0);
         minimap_update_visibility(app); // before it exists: nothing
         let row = row_of(&mut w);
@@ -227,7 +226,6 @@ fn viewer() {
         assert!(visible_soon(w.minimap, true));
         g::gtk_window_destroy(w.win.cast());
         spin(50);
-        gffi::g_free(app.cast());
     }
 }
 

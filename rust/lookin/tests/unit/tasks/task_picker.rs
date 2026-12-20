@@ -135,7 +135,7 @@ fn world_new() -> World {
     CALLS.with(|c| c.borrow_mut().clear());
     // SAFETY: GTK initialized; a zeroed AppData (as memset)
     unsafe {
-        let app = glib::ffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         let win = g::gtk_window_new();
         g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(g::gtk_label_new(c"x".as_ptr())));
         g::gtk_window_present(win.cast());
@@ -155,7 +155,6 @@ fn world_free(w: &World) {
     unsafe {
         g::gtk_window_destroy(w.win.cast());
         spin(30);
-        glib::ffi::g_free(w.app.cast());
     }
 }
 

@@ -58,9 +58,7 @@ fn write_file(path: &Path, text: &str) {
 fn tab_new(app: *mut AppData, path: &Path, name: &str) -> *mut EditorTab {
     // SAFETY: a zeroed EditorTab, GTK started
     unsafe {
-        let t = gf::g_malloc0(std::mem::size_of::<EditorTab>()) as *mut EditorTab;
-        (*t).app = app;
-        (*t).path = gstr(path.to_str().unwrap());
+        let t = crate::support::editor::tab_new(app, Some(path.to_str().unwrap()));
         (*t).name = gstr(name);
         (*t).buffer = g::gtk_text_buffer_new(null_mut());
         set_text((*t).buffer, "one\ntwo\nthree\n");
@@ -76,7 +74,7 @@ fn tab_free(t: *mut EditorTab) {
         unref((*t).buffer);
         gf::g_free((*t).path.cast());
         gf::g_free((*t).name.cast());
-        gf::g_free(t.cast());
+        crate::support::editor::tab_free(t);
     }
 }
 
@@ -203,7 +201,6 @@ fn place() {
         forget(null_mut());
         tab_free(t);
         gf::g_free((*app).base_dir.cast());
-        gf::g_free(app.cast());
     }
 }
 
@@ -302,6 +299,5 @@ fn line_diag() {
         code_diag_shutdown(app);
         unref(label);
         tab_free(t);
-        gf::g_free(app.cast());
     }
 }

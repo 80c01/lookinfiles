@@ -72,7 +72,7 @@ fn spin(ms: u64) {
 fn world_init() -> World {
     // SAFETY: a zeroed AppData (as g_new0), set up as the C test does
     unsafe {
-        let app = gffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
         (*app).tree = explorer_tree_new();
         (*app).tree_view = explorer_tree_get_widget((*app).tree);
@@ -117,7 +117,6 @@ fn world_free(w: &World) {
     unsafe {
         gobject::g_object_unref((*app).tree.cast());
         app_events_free(app);
-        gffi::g_free(app.cast());
     }
 }
 

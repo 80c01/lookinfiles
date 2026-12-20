@@ -159,9 +159,6 @@ fn new_free() {
         assert_eq!(p.tool.get(), CANVAS_TOOL_SELECT);
         // (freed when dropped)
     }
-    // SAFETY: an AppData of zeros (C's `AppData app = {0}`), freed after
-    // the page
-    unsafe { glib::ffi::g_free(app.cast()) };
 }
 
 fn selection() {

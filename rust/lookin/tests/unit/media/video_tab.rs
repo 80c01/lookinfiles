@@ -942,6 +942,5 @@ fn null_case() {
     // SAFETY: our reference and the bare app
     unsafe {
         gobject::g_object_unref((*bare).notebook.cast());
-        glib::g_free(bare.cast());
     }
 }

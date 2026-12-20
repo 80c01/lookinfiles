@@ -72,7 +72,7 @@ fn world_new() -> World {
     let d = cstr(&dir);
     // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
     let w = unsafe {
-        let app: *mut AppData = Box::into_raw(Box::new(std::mem::zeroed()));
+        let app: *mut AppData = crate::support::app::app_new();
         (*app).base_dir = glib::g_strdup(d.as_ptr());
         (*app).num_workspaces = 2;
         (*app).current_ws = 0;
@@ -105,7 +105,6 @@ fn world_free(w: World) {
     unsafe {
         app_events_free(w.app);
         glib::g_free((*w.app).base_dir.cast());
-        drop(Box::from_raw(w.app));
     }
     let _ = std::fs::remove_dir_all(&w.dir);
 }
@@ -352,8 +351,8 @@ fn search() {
     spin(30);
     assert!(dialog_of(&w).is_null());
     // The editor's selection on one line comes first
-    // SAFETY: a zeroed EditorTab is what {0} gave; it outlives its use by the app (unset below)
-    let mut tab: Box<EditorTab> = Box::new(unsafe { std::mem::zeroed() });
+    // It outlives its use by the app (unset below)
+    let mut tab: Box<EditorTab> = Box::default();
     // SAFETY: a new buffer, released below; the app
     unsafe {
         tab.buffer = g::gtk_text_buffer_new(null_mut());

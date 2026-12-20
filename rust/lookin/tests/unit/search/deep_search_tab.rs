@@ -73,7 +73,7 @@ fn world_new() -> World {
     setenv("LANGUAGE", "C");
     // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
     unsafe {
-        let app: *mut AppData = Box::into_raw(Box::new(std::mem::zeroed()));
+        let app: *mut AppData = crate::support::app::app_new();
         (*app).viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         (*app).notebook = g::gtk_notebook_new();
         g::gtk_widget_set_vexpand((*app).notebook, 1);
@@ -108,7 +108,6 @@ fn world_free(w: World) {
     // SAFETY: the app, no longer used
     unsafe {
         glib::g_free((*w.app).base_dir.cast());
-        drop(Box::from_raw(w.app));
     }
 }
 

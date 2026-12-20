@@ -67,7 +67,7 @@ fn setup() -> Fixture {
     STALE.set(0);
     // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
     unsafe {
-        let app: *mut AppData = Box::into_raw(Box::new(std::mem::zeroed()));
+        let app: *mut AppData = crate::support::app::app_new();
         app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
         let win = g::gtk_window_new();
         let content = g::gtk_label_new(c"preview".as_ptr());
@@ -95,11 +95,7 @@ fn teardown(f: Fixture) {
     }
     assert!(!wanted(f.app, Some("/a")));
     update(f.app, Some("/a"), 1, 2);
-    // SAFETY: the fixture's app
-    unsafe {
-        app_events_free(f.app);
-        drop(Box::from_raw(f.app));
-    }
+    app_events_free(f.app);
 }
 
 fn text(f: &Fixture) -> &'static str {
@@ -348,14 +344,11 @@ fn none() {
     if no_display() {
         return;
     }
-    // SAFETY: a zeroed AppData is what g_new0() gave
-    let app: *mut AppData = Box::into_raw(Box::new(unsafe { std::mem::zeroed() }));
+    let app: *mut AppData = crate::support::app::app_new();
     update(app, Some("/a"), 1, 2);
     update_count(app, "/a", 1, 2, PREVIEW_FULL_PAGES);
     // SAFETY: the app; a C string
     unsafe { preview_full_update_shown(app, Some(Path::new("/a")), None, 1, 2) };
     reset(app, "/a");
     assert!(!wanted(app, Some("/a")));
-    // SAFETY: the app
-    unsafe { drop(Box::from_raw(app)) };
 }

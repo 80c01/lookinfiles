@@ -96,8 +96,7 @@ fn log_path(path: &str) {
 /// text read from the file
 unsafe extern "C" fn on_open(app: *mut AppData, name: *const c_char, full: *const c_char, _dedicated: glib::ffi::gboolean)
                              -> glib::ffi::gboolean {
-    let t = glib::ffi::g_malloc0(std::mem::size_of::<EditorTab>()) as *mut EditorTab;
-    (*t).app = app;
+    let t = crate::support::editor::tab_new(app, None);
     (*t).name = glib::ffi::g_strdup(name);
     (*t).path = glib::ffi::g_strdup(full);
     let text = std::fs::read_to_string(borrowed(full).unwrap()).expect("the file read");
@@ -182,8 +181,7 @@ fn world_new(name: &str, text: &str, line: i32, offset: i32) -> World {
     let path = PathBuf::from(project()).join(name);
     // SAFETY: a zeroed EditorTab, GTK started
     unsafe {
-        let tab = glib::ffi::g_malloc0(std::mem::size_of::<EditorTab>()) as *mut EditorTab;
-        (*tab).path = gstr(path.to_str().unwrap());
+        let tab = crate::support::editor::tab_new(std::ptr::null_mut(), Some(path.to_str().unwrap()));
         (*tab).name = gstr(name);
         (*tab).buffer = g::gtk_text_buffer_new(null_mut());
         set_text((*tab).buffer, text);
@@ -211,12 +209,11 @@ fn world_free(w: World) {
             unref((*t).buffer);
             glib::ffi::g_free((*t).path.cast());
             glib::ffi::g_free((*t).name.cast());
-            glib::ffi::g_free(t.cast());
+            crate::support::editor::tab_free(t);
             l = (*l).next;
         }
         glib::ffi::g_list_free((*w.app).editors.cast());
         THE_APP.set(null_mut());
-        glib::ffi::g_free(w.app.cast());
     }
 }
 

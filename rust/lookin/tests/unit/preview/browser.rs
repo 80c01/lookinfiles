@@ -122,7 +122,7 @@ fn setup() -> Fixture {
     CALLS.with_borrow_mut(String::clear);
     // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
     unsafe {
-        let app: *mut AppData = Box::into_raw(Box::new(std::mem::zeroed()));
+        let app: *mut AppData = crate::support::app::app_new();
         (*app).num_workspaces = 2;
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 800, 400);
@@ -176,7 +176,6 @@ fn teardown(f: Fixture) {
         app_events_free(f.app);
         glib::g_free((*f.app).bookmark_add_target.cast());
         glib::g_free((*f.app).bookmark_add_name.cast());
-        drop(Box::from_raw(f.app));
     }
 }
 

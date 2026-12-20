@@ -103,7 +103,7 @@ fn world_new() -> World {
     let d = cstr(&dir);
     // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave (kept, as the C test did)
     unsafe {
-        let app: *mut AppData = Box::into_raw(Box::new(std::mem::zeroed()));
+        let app: *mut AppData = crate::support::app::app_new();
         (*app).viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         (*app).notebook = g::gtk_notebook_new();
         g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"preview".as_ptr()),

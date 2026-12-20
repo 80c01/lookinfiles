@@ -232,7 +232,7 @@ fn world_new() -> World {
     let proj = cstr(dir().join("proj").to_str().unwrap());
     // SAFETY: a zeroed AppData (as g_new0), set up as the C test does
     unsafe {
-        let app = gffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         (*app).base_dir = gffi::g_strdup(proj.as_ptr());
         app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
         (*app).notebook = g::gtk_notebook_new();
@@ -279,7 +279,6 @@ fn world_free(w: World) {
         app_events_free(app);
         gffi::g_free((*app).current_remote_id.cast());
         gffi::g_free((*app).base_dir.cast());
-        gffi::g_free(app.cast());
     }
 }
 

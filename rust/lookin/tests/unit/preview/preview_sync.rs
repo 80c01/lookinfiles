@@ -48,7 +48,7 @@ fn setup(editor: bool) -> Fixture {
     let path_c = cstr(PATH);
     // SAFETY: GTK is started; zeroed AppData and EditorTab are what g_new0() / memset gave
     let f = unsafe {
-        let app: *mut AppData = Box::into_raw(Box::new(std::mem::zeroed()));
+        let app: *mut AppData = crate::support::app::app_new();
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 500, 300);
         (*app).window = win.cast();
@@ -61,7 +61,7 @@ fn setup(editor: bool) -> Fixture {
         g::gtk_widget_set_hexpand(sw, 1);
         g::gtk_scrolled_window_set_child(sw.cast(), view);
         g::gtk_box_append(bx.cast(), sw);
-        let mut tab: Box<EditorTab> = Box::new(std::mem::zeroed());
+        let mut tab: Box<EditorTab> = Box::default();
         let mut ebuf = null_mut();
         if editor {
             ebuf = g::gtk_text_buffer_new(null_mut());
@@ -101,7 +101,6 @@ fn teardown(f: Fixture) {
         if !f.ebuf.is_null() {
             gtk4::glib::gobject_ffi::g_object_unref(f.ebuf.cast());
         }
-        drop(Box::from_raw(f.app));
     }
     drop(f.tab);
 }

@@ -320,7 +320,6 @@ fn world_free(w: &World) {
         gffi::g_hash_table_destroy((*w.app).expanded_paths.cast());
         gffi::g_free((*w.app).base_dir.cast());
         app_events_free(w.app);
-        gffi::g_free(w.app.cast());
     }
 }
 

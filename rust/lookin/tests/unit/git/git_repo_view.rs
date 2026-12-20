@@ -78,9 +78,7 @@ fn view() {
     let empty = gv::repo("empty");
     let none = gv::tmp().join("none");
     std::fs::create_dir_all(&none).unwrap();
-    // SAFETY: an AppData of the case (zeroed, as `AppData app = {0}`), kept
-    // until the end of the process
-    let app = unsafe { glib::ffi::g_malloc0(std::mem::size_of::<AppData>()) } as *mut AppData;
+    let app = crate::support::app::app_new();
     // SAFETY: GTK initialized; the view lives with its widget
     unsafe {
         app_events_subscribe(app, APP_EVENT_EDIT_PATH, Some(on_edit));

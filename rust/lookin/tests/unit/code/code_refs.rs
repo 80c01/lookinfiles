@@ -96,8 +96,7 @@ fn loc(name: &str, line: i32, column: i32) -> String {
 /// The editor's open hook (the real editor_open_at() opening a file
 /// without a tab): a tab made by hand on it, its text read from the file
 unsafe extern "C" fn on_open(app: *mut AppData, name: *const c_char, full: *const c_char, _dedicated: c_int) -> c_int {
-    let t = glib::ffi::g_malloc0(std::mem::size_of::<EditorTab>()) as *mut EditorTab;
-    (*t).app = app;
+    let t = crate::support::editor::tab_new(app, None);
     (*t).name = glib::ffi::g_strdup(name);
     (*t).path = glib::ffi::g_strdup(full);
     let text = std::fs::read_to_string(borrowed(full).unwrap()).unwrap();
@@ -224,7 +223,7 @@ fn world_new(server: bool) -> World {
     let app = app_new();
     // SAFETY: a zeroed EditorTab, GTK started
     unsafe {
-        let tab = glib::ffi::g_malloc0(std::mem::size_of::<EditorTab>()) as *mut EditorTab;
+        let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
         (*tab).name = gstr("a.c");
         (*tab).path = gstr(r.join("a.c").to_str().unwrap());
         (*tab).buffer = g::gtk_text_buffer_new(null_mut());

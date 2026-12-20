@@ -121,7 +121,6 @@ fn free_app(app: *mut AppData, minimap: *mut GtkWidget) {
         g_free((*app).start_dir.cast());
         g_free((*app).current_remote_id.cast());
         app_events_free(app);
-        g_free(app.cast());
     }
 }
 

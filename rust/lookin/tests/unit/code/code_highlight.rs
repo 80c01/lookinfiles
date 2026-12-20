@@ -55,7 +55,7 @@ impl World {
         let path = PROJECT.with_borrow(|p| p.join(name));
         // SAFETY: a zeroed AppData and EditorTab, GTK started
         unsafe {
-            let tab = glib::ffi::g_malloc0(std::mem::size_of::<EditorTab>()) as *mut EditorTab;
+            let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
             (*tab).name = gstr(name);
             (*tab).path = gstr(path.to_str().unwrap());
             (*tab).buffer = g::gtk_text_buffer_new(null_mut());
@@ -96,7 +96,6 @@ impl World {
             glib::ffi::g_free((*self.tab).path.cast());
             glib::ffi::g_free((*self.tab).name.cast());
             glib::ffi::g_free(self.tab.cast());
-            glib::ffi::g_free(self.app.cast());
         }
     }
 }

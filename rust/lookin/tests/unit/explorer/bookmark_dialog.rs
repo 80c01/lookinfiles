@@ -240,7 +240,6 @@ fn teardown(app: *mut AppData) {
         WIN.set(null_mut());
         glib::g_free((*app).base_dir.cast());
         app_events_free(app);
-        glib::g_free(app.cast());
     }
     while iterate(false) {}
 }

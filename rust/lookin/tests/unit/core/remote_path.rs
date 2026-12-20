@@ -2,7 +2,7 @@
 //! remote machine shown as "<machine>:<remote path>" and read back.
 
 use crate::support::{borrowed, cstr, owned, setenv, tmp_dir, Suite};
-use glib::ffi::{g_free, g_malloc0, g_strdup};
+use glib::ffi::{g_free, g_strdup};
 use lookin::core::app_events::{app_events_free, app_notice_get};
 use lookin::core::app_types::AppData;
 use lookin::core::remote_path::{self as rp, remote_path_locate};
@@ -55,8 +55,7 @@ fn set(field: &mut *mut c_char, s: Option<&str>) {
 }
 
 fn new_app() -> *mut AppData {
-    // SAFETY: a zeroed AppData as g_new0() gives
-    unsafe { g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData }
+    crate::support::app::app_new()
 }
 
 /// A machine with these fields (None: not set), added to app
@@ -223,8 +222,6 @@ fn connected_machines() {
     set(unsafe { &mut (*app).current_remote_id }, None);
     on.borrow_mut().is_connected = false; // remote_free() would unmount it
     remote_free(app);
-    // SAFETY: the app of ours
-    unsafe { g_free(app.cast()) };
 }
 
 /// The empty folders of a runtime directory of the test, then itself
@@ -274,8 +271,6 @@ fn disk_mounts() {
     assert!(!Path::new(&disk).exists()); // its empty folder removed
     rm.borrow_mut().is_connected = false;
     remote_free(app);
-    // SAFETY: the app of ours
-    unsafe { g_free(app.cast()) };
     remove_runtime(&runtime);
 }
 
@@ -340,11 +335,6 @@ fn edges() {
     blank.borrow_mut().is_connected = false;
     nohost.borrow_mut().is_connected = false;
     remote_free(app);
-    // SAFETY: the apps of ours, freed once
-    unsafe {
-        g_free(app2.cast());
-        app_events_free(app);
-        g_free(app.cast());
-    }
+    app_events_free(app);
     remove_runtime(&runtime);
 }

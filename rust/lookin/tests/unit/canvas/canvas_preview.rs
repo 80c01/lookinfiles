@@ -144,7 +144,6 @@ fn show() {
 
         g::gtk_window_destroy(win.cast());
         page_test_run(30);
-        glib::ffi::g_free(app.cast());
     }
     let _ = std::fs::remove_dir_all(&base);
 }

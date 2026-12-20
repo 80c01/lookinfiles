@@ -306,7 +306,7 @@ fn setup() {
     if app().is_null() {
         // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
         unsafe {
-            let app: *mut AppData = Box::into_raw(Box::new(std::mem::zeroed()));
+            let app: *mut AppData = crate::support::app::app_new();
             APP.set(app);
             (*app).expanded_paths =
                 glib::g_hash_table_new_full(Some(glib::g_str_hash), Some(glib::g_str_equal), Some(glib::g_free), None);

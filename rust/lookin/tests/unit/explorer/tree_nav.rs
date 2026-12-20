@@ -105,8 +105,7 @@ fn append(parent: Row, ty: &str, name: &str, label: &str, path: &str, container:
 
 /// d1 (in), f, d2 (x), bm -> /d1/in; 40 files after
 fn setup() -> Fixture {
-    // SAFETY: a zeroed AppData is what g_new0() gave; GTK is started
-    let app: *mut AppData = Box::into_raw(Box::new(unsafe { std::mem::zeroed() }));
+    let app: *mut AppData = crate::support::app::app_new();
     // SAFETY: the fixture's app
     let tree = unsafe {
         (*app).tree = explorer_tree_new();
@@ -151,7 +150,6 @@ fn teardown(fx: Fixture) {
     // SAFETY: as above
     unsafe {
         gobject::g_object_unref((*fx.app).tree.cast());
-        drop(Box::from_raw(fx.app));
     }
 }
 
@@ -315,8 +313,7 @@ fn reveal() {
 }
 
 fn view() {
-    // SAFETY: a zeroed AppData is what g_new0() gave
-    let app: *mut AppData = Box::into_raw(Box::new(unsafe { std::mem::zeroed() }));
+    let app: *mut AppData = crate::support::app::app_new();
     // SAFETY: the case's app, then NULL
     unsafe {
         assert!(tree_nav_selected(app).is_null());
@@ -329,6 +326,5 @@ fn view() {
         assert_eq!((*app).sidebar_view, 2);
         assert_eq!(explorer_set_view(app, 2), 0);
         assert_eq!(explorer_set_view(null_mut(), 1), 0);
-        drop(Box::from_raw(app));
     }
 }

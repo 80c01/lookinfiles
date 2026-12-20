@@ -155,7 +155,7 @@ fn open() {
     // SAFETY: GTK initialized; a zeroed AppData given its buffer, notebook
     // and window; the tabs it opens are live until the window goes
     unsafe {
-        let app = glib::ffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         (*app).buffer = g::gtk_text_buffer_new(null_mut());
         (*app).notebook = g::gtk_notebook_new();
         g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"preview".as_ptr()), g::gtk_label_new(c"Preview".as_ptr()));

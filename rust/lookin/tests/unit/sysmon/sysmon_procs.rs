@@ -7,10 +7,9 @@
 
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, iterate, setenv, Suite};
-use glib::ffi::{g_malloc0, g_usleep};
+use glib::ffi::g_usleep;
 use glib::gobject_ffi::{g_type_check_instance_is_a, g_type_name_from_instance, GTypeInstance};
 use gtk4::ffi as g;
-use lookin::core::app_types::AppData;
 use lookin::core::sysstat::SysProc;
 use lookin::sysmon::sysmon_procs::{
     sysmon_procs_counts, sysmon_procs_filtered, sysmon_procs_new, sysmon_procs_set_filter, sysmon_procs_set_page_size, sysmon_procs_update,
@@ -173,8 +172,7 @@ fn page_size_set(procs: *mut g::GtkWidget, size: u64) {
 
 /// A process list in a window of the test
 fn new_procs() -> (*mut g::GtkWidget, *mut g::GtkWidget) {
-    // SAFETY: a zeroed AppData (g_new0, kept: the list may point at it)
-    let app = unsafe { g_malloc0(std::mem::size_of::<AppData>()) } as *mut AppData;
+    let app = crate::support::app::app_new();
     let list = sysmon_procs_new(app);
     let procs = list.as_ptr();
     // SAFETY: a window holding the list (then its only owner)

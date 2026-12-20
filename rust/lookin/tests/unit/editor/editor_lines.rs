@@ -62,7 +62,7 @@ fn undo(b: *mut GtkTextBuffer) {
 fn tab_new(path: Option<&str>, name: &str, t: &str) -> *mut EditorTab {
     // SAFETY: a zeroed EditorTab, GTK started
     unsafe {
-        let tab = glib::ffi::g_malloc0(std::mem::size_of::<EditorTab>()) as *mut EditorTab;
+        let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
         (*tab).path = path.map_or(null_mut(), gstr);
         (*tab).name = gstr(name);
         (*tab).buffer = g::gtk_text_buffer_new(null_mut());
@@ -77,7 +77,7 @@ fn tab_free(tab: *mut EditorTab) {
         unref((*tab).buffer);
         glib::ffi::g_free((*tab).path.cast());
         glib::ffi::g_free((*tab).name.cast());
-        glib::ffi::g_free(tab.cast());
+        crate::support::editor::tab_free(tab);
     }
 }
 

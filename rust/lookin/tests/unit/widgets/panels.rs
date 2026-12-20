@@ -15,7 +15,7 @@ use gtk4::ffi as g;
 use gtk4::ffi::{GtkGesture, GtkWidget};
 use gtk4::gio::ffi as gio;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_LAYOUT_CHANGED};
-use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::app_types::AppData;
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use lookin::widgets::panels::*;
 use std::cell::Cell;
@@ -46,8 +46,7 @@ unsafe extern "C" fn on_layout(_app: *mut AppData) {
 
 /// AppData app = {0}
 fn zeroed_app() -> *mut AppData {
-    // SAFETY: a zeroed AppData, freed by the case
-    unsafe { gffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData }
+    crate::support::app::app_new()
 }
 
 fn css(w: *mut GtkWidget, class: &std::ffi::CStr) -> bool {
@@ -74,7 +73,6 @@ fn nav_style() {
         assert!(!panels_resizing(app));
         panels_free(null_mut());
         panels_free(app);
-        gffi::g_free(app.cast());
     }
 }
 
@@ -117,7 +115,6 @@ fn width() {
         g::gtk_window_destroy(win.cast());
         gobject::g_object_unref((*app).main_paned.cast());
         gobject::g_object_unref((*app).help_window.cast());
-        gffi::g_free(app.cast());
     }
 }
 
@@ -174,7 +171,7 @@ fn highlight() {
 
         // Focus in the panel outside the notebooks: the notebook of the editor
         // focused last, when it is in the list, else the first one
-        let tab = gffi::g_malloc0(std::mem::size_of::<EditorTab>()) as *mut EditorTab;
+        let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
         (*tab).container = field_b;
         (*app).last_focused_editor = tab;
         g::gtk_widget_grab_focus(editor_button);
@@ -208,8 +205,7 @@ fn highlight() {
         g::gtk_window_destroy(win.cast());
         panels_free(app);
         assert!((*app).panels.is_null());
-        gffi::g_free(tab.cast());
-        gffi::g_free(app.cast());
+        crate::support::editor::tab_free(tab);
     }
 }
 
@@ -351,6 +347,5 @@ fn drag() {
         g::gtk_window_destroy(win.cast());
         panels_free(app);
         app_events_free(app);
-        gffi::g_free(app.cast());
     }
 }

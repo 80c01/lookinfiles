@@ -149,8 +149,7 @@ fn tab_on(path: &str, text: &str) -> *mut EditorTab {
     let app = app();
     // SAFETY: a zeroed EditorTab added to the app's tabs
     unsafe {
-        let t = glib::ffi::g_malloc0(std::mem::size_of::<EditorTab>()) as *mut EditorTab;
-        (*t).app = app;
+        let t = crate::support::editor::tab_new(app, None);
         (*t).name = gstr(std::path::Path::new(path).file_name().unwrap().to_str().unwrap());
         (*t).path = gstr(path);
         (*t).buffer = g::gtk_text_buffer_new(null_mut());
@@ -284,7 +283,7 @@ fn free_tab(t: *mut EditorTab) {
         unref((*t).buffer);
         glib::ffi::g_free((*t).path.cast());
         glib::ffi::g_free((*t).name.cast());
-        glib::ffi::g_free(t.cast());
+        crate::support::editor::tab_free(t);
     }
 }
 

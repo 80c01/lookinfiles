@@ -150,10 +150,9 @@ fn status_update(tab: *mut EditorTab) {
     unsafe { editor_modes_update_status(tab) };
 }
 
-/// A new tab, zeroed (freed by tab_free())
+/// A new tab, every field NULL or 0 (freed by tab_free())
 fn tab_alloc() -> *mut EditorTab {
-    // SAFETY: an EditorTab of zeros is valid (pointers and integers)
-    unsafe { glib::g_malloc0(std::mem::size_of::<EditorTab>()).cast() }
+    EditorTab::new_raw()
 }
 
 /// Free tab (closed, its widgets released) and its strings
@@ -163,7 +162,7 @@ fn tab_free(tab: *mut EditorTab) {
         editor_modes_free_tab(tab);
         glib::g_free((*tab).path.cast());
         glib::g_free((*tab).name.cast());
-        glib::g_free(tab.cast());
+        EditorTab::free_raw(tab);
     }
 }
 

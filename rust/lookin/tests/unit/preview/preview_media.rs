@@ -104,7 +104,7 @@ fn setup() -> Fixture {
     media_test_init(); // a silent GStreamer, when there is one (after g_test_init(), as in C: once)
     // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
     unsafe {
-        let app: *mut AppData = Box::into_raw(Box::new(std::mem::zeroed()));
+        let app: *mut AppData = crate::support::app::app_new();
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 400, 300);
         let view = g::gtk_text_view_new();
@@ -135,7 +135,6 @@ fn teardown(f: Fixture) {
             (*app).preview_cancellable = null_mut();
         }
         g::gtk_window_destroy(f.win.cast());
-        drop(Box::from_raw(app));
     }
 }
 

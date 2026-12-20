@@ -101,7 +101,7 @@ unsafe fn setup() {
     write_file("text.txt", "text");
     write_file("notebook.json", IPYNB_TEST_DOC);
     unsafe {
-        let app = gl::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         APP.set(app);
         let dir = cstr(folder().to_str().unwrap());
         (*app).base_dir = gl::g_strdup(dir.as_ptr());

@@ -176,7 +176,7 @@ fn tab_init(app: *mut AppData, rel: &str, text: &str) -> *mut EditorTab {
     let t = cstr(text);
     // SAFETY: a zeroed tab (as memset), set up as the C test does
     unsafe {
-        let tab = gffi::g_malloc0(std::mem::size_of::<EditorTab>()) as *mut EditorTab;
+        let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
         (*tab).path = gffi::g_strdup(p.as_ptr());
         (*tab).buffer = g::gtk_text_buffer_new(null_mut());
         g::gtk_text_buffer_set_text((*tab).buffer, t.as_ptr(), -1);
@@ -191,7 +191,7 @@ fn tab_init(app: *mut AppData, rel: &str, text: &str) -> *mut EditorTab {
 fn setup() -> Fixture {
     // SAFETY: a zeroed AppData (as g_new0), set up as the C test does
     unsafe {
-        let app = gffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         (*app).num_workspaces = 1;
         (*app).notebook = g::gtk_notebook_new();
         g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"preview".as_ptr()), null_mut());
@@ -229,7 +229,7 @@ fn teardown(f: &Fixture) {
             gobject::g_object_ref_sink((*t).view.cast());
             gobject::g_object_unref((*t).view.cast());
             gobject::g_object_unref((*t).buffer.cast());
-            gffi::g_free(t.cast());
+            crate::support::editor::tab_free(t);
         }
         gffi::g_list_free((*f.app).editors.cast());
         (*f.app).editors = null_mut();

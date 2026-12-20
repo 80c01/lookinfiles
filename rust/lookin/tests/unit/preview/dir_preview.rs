@@ -100,7 +100,7 @@ fn world_new() -> World {
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 800, 600);
         let view = g::gtk_text_view_new();
-        let app: *mut AppData = Box::into_raw(Box::new(std::mem::zeroed()));
+        let app: *mut AppData = crate::support::app::app_new();
         (*app).text_view = view;
         (*app).buffer = g::gtk_text_view_get_buffer(view.cast());
         let sw = g::gtk_scrolled_window_new();
@@ -139,7 +139,6 @@ fn world_free(w: World) {
         if !(*w.app).git_state.is_null() {
             git_state_free((*w.app).git_state.cast());
         }
-        drop(Box::from_raw(w.app));
     }
     let _ = std::process::Command::new("chmod").args(["-R", "u+rwx", &w.dir]).status();
     let _ = std::process::Command::new("rm").args(["-rf", &w.dir]).status();

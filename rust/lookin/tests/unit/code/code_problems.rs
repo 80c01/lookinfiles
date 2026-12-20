@@ -132,8 +132,7 @@ fn page() {
     // SAFETY: the test's AppData and tab (not freed, as in C), GTK started
     unsafe {
         (*app).base_dir = gstr("/p");
-        let tab = glib::ffi::g_malloc0(std::mem::size_of::<EditorTab>()) as *mut EditorTab;
-        (*tab).path = gstr("/q/open.c");
+        let tab = crate::support::editor::tab_new(std::ptr::null_mut(), Some("/q/open.c"));
         (*tab).buffer = g::gtk_text_buffer_new(null_mut());
         set_text((*tab).buffer, "int x;\nint y\nint z\n");
         (*tab).view = g::gtk_text_view_new_with_buffer((*tab).buffer);

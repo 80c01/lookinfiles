@@ -207,7 +207,7 @@ fn setup() {
     // SAFETY: a zeroed AppData (as g_new0) kept to the end, set up as the
     // C test does; on_tree_row_toggled has row-toggled's signature
     unsafe {
-        let app = gffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         APP.set(app);
         (*app).expanded_paths = gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free), None).cast();
         (*app).num_workspaces = 1;
@@ -494,8 +494,7 @@ fn preview_bar_case() {
     // An editor tab's file shown, not selected: the bar is the file's
     // SAFETY: the AppData's tree
     unsafe { explorer_tree_unselect_all((*app).tree.cast()) };
-    // SAFETY: a zeroed EditorTab (as {0}), its strings kept by the case
-    let mut tab: EditorTab = unsafe { std::mem::zeroed() };
+    let mut tab: EditorTab = EditorTab::default();
     tab.path = full_c.as_ptr() as *mut c_char;
     tab.name = c"tab-name".as_ptr() as *mut c_char;
     // SAFETY: the AppData; the tab lives to the list's end below

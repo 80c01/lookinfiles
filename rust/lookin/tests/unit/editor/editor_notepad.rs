@@ -82,9 +82,8 @@ fn world_new(name: &str, path: Option<&str>, text: &str) -> *mut World {
         // GtkText selects its text on focus by default: off, the bars select it
         glib::gobject_ffi::g_object_set(g::gtk_settings_get_default().cast(), c"gtk-entry-select-on-focus".as_ptr(),
                                         0 as c_int, std::ptr::null::<i8>());
-        let w = Box::into_raw(Box::new(std::mem::zeroed::<World>()));
-        std::ptr::write(&raw mut (*w).st, EditorModeState::default());
-        (*w).app = glib::ffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let w = Box::into_raw(Box::new(World { app: std::ptr::null_mut(), tab: EditorTab::default(), st: EditorModeState::default(), win: std::ptr::null_mut() }));
+        (*w).app = crate::support::app::app_new();
         (*w).win = g::gtk_window_new();
         (*(*w).app).window = (*w).win.cast();
         (*w).tab.app = (*w).app;
@@ -127,7 +126,6 @@ fn world_free(w: *mut World) {
         glib::gobject_ffi::g_object_unref((*w).tab.tab_label.cast());
         glib::ffi::g_free((*w).tab.name.cast());
         glib::ffi::g_free((*w).tab.path.cast());
-        glib::ffi::g_free((*w).app.cast());
         drop(Box::from_raw(w));
     }
 }
@@ -415,7 +413,7 @@ fn build() {
         notepad_show_save_as(null_mut());
         notepad_hide_save_as(null_mut());
         notepad_reset(null_mut());
-        let mut bare: EditorTab = std::mem::zeroed();
+        let mut bare: EditorTab = EditorTab::default();
         notepad_show_find(&mut bare, 1);
         notepad_reset(&mut bare);
         notepad_show_save_as(&mut bare);

@@ -50,7 +50,7 @@ fn world_new() -> World {
     // SAFETY: GTK is started (no_display() was false); a zeroed AppData is
     // what g_new0() gave; the widgets go into the test's window
     unsafe {
-        let app: *mut AppData = Box::into_raw(Box::new(std::mem::zeroed()));
+        let app: *mut AppData = crate::support::app::app_new();
         (*app).viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         (*app).notebook = g::gtk_notebook_new();
         g::gtk_widget_set_vexpand((*app).notebook, 1);

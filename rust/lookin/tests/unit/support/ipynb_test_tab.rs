@@ -15,7 +15,6 @@ use super::borrowed;
 use glib::ffi as gl;
 use glib::gobject_ffi as go;
 use gtk4::ffi as g;
-use lookin::core::app_types::AppData;
 use lookin::jupyter::ipynb_doc::IpynbDoc;
 use lookin::jupyter::ipynb_tab_private::{IpynbPage, IpynbTab};
 use std::cell::{Cell, RefCell};
@@ -205,7 +204,7 @@ pub unsafe fn tab(json: Option<&str>) -> (*mut IpynbTab, *mut g::GtkWidget) {
     unsafe {
         let tab = std::rc::Rc::new(IpynbTab::new());
         let t = std::rc::Rc::as_ptr(&tab) as *mut IpynbTab;
-        (*t).app.set(gl::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData);
+        (*t).app.set(crate::support::app::app_new());
         let win = g::gtk_window_new();
         (*(*t).app.get()).window = win.cast();
         (*(*t).app.get()).editor_tagbar_width = 180;

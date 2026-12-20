@@ -10,7 +10,6 @@ use crate::support::{borrowed, cstr, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use lookin::core::app_events::{app_events_free, app_notice_get};
-use lookin::core::app_types::AppData;
 use lookin::git::git_tab::*;
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
@@ -71,7 +70,7 @@ fn tab() {
     // SAFETY: an AppData of the case (zeroed, as `AppData app = {0}`), kept
     // until the end of the process; GTK initialized
     unsafe {
-        let app = glib::ffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         assert!(git_tab_page(app).is_null());
         git_tab_init(app); // no notebook: nothing
         assert!(git_tab_page(app).is_null());

@@ -237,7 +237,7 @@ fn setup() {
     // SAFETY: a zeroed AppData (as g_new0) kept to the end, set up as the
     // C test does; on_tree_row_toggled has row-toggled's signature
     unsafe {
-        let app = gffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         APP.set(app);
         (*app).expanded_paths = gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free), None).cast();
         (*app).num_workspaces = 1;

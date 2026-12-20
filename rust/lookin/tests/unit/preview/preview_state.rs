@@ -26,8 +26,7 @@ use lookin::core::file_types::{FILE_KIND_MARKDOWN, FILE_KIND_TEXT};
 
 /// AppData app = {0}
 fn new_app() -> Box<AppData> {
-    // SAFETY: AppData is plain C data: all zero is its empty state
-    Box::new(unsafe { std::mem::zeroed() })
+    Box::default()
 }
 
 fn s(p: *const c_char) -> Option<&'static str> {

@@ -212,7 +212,7 @@ fn world_new() -> World {
     let dir = tmp_dir("test-pdf-XXXXXX").to_str().unwrap().to_string();
     // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
     let w = unsafe {
-        let app: *mut AppData = Box::into_raw(Box::new(std::mem::zeroed()));
+        let app: *mut AppData = crate::support::app::app_new();
         (*app).settings.preview_tagbar = 1;
         (*app).editor_tagbar_width = 200;
         let win = g::gtk_window_new();
@@ -312,8 +312,6 @@ fn world_free(w: World) {
     }
     let status = std::process::Command::new("rm").args(["-rf", &w.dir]).status().unwrap();
     assert!(status.success());
-    // SAFETY: allocated by world_new()
-    unsafe { drop(Box::from_raw(w.app)) };
 }
 
 #[cfg(have_poppler)]

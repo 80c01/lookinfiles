@@ -64,7 +64,7 @@ fn world_new(mode: c_int) -> World {
     // SAFETY: a zeroed AppData (as g_new0) with the widgets help uses; GTK
     // initialized
     unsafe {
-        let app = gffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         LAYOUT_EVENTS.set(0);
         REBUILT_EVENTS.set(0);
         app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));

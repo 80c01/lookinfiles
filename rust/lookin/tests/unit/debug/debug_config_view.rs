@@ -172,7 +172,7 @@ fn wait_file(file: &Path, needle: &str) -> bool {
 fn new_tab(path: &Path) -> *mut EditorTab {
     // SAFETY: a zeroed tab, its path a copy
     unsafe {
-        let tab = gffi::g_malloc0(std::mem::size_of::<EditorTab>()) as *mut EditorTab;
+        let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
         (*tab).path = gffi::g_strdup(cstr(path.to_str().unwrap()).as_ptr());
         tab
     }
@@ -182,13 +182,12 @@ fn free_tab(tab: *mut EditorTab) {
     // SAFETY: a tab of new_tab(), not used after
     unsafe {
         gffi::g_free((*tab).path.cast());
-        gffi::g_free(tab.cast());
+        crate::support::editor::tab_free(tab);
     }
 }
 
 fn new_app() -> *mut AppData {
-    // SAFETY: a zeroed AppData (as g_new0)
-    unsafe { gffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData }
+    crate::support::app::app_new()
 }
 
 fn set_editors(app: *mut AppData, tab: *mut EditorTab) {
@@ -226,7 +225,6 @@ fn empty() {
         drop(view_w);
         set_editors(app, null_mut());
         free_tab(tab);
-        gffi::g_free(app.cast());
     }
 }
 
@@ -293,7 +291,6 @@ fn compiled() {
         drop(store);
         set_editors(app, null_mut());
         free_tab(tab);
-        gffi::g_free(app.cast());
     }
 }
 

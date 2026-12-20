@@ -77,7 +77,7 @@ fn world_new() -> World {
     unsafe { gffi::g_log_set_always_fatal(gffi::G_LOG_FATAL_MASK as gffi::GLogLevelFlags | gffi::G_LOG_LEVEL_CRITICAL) };
     // SAFETY: a zeroed AppData (as g_new0); GTK initialized
     unsafe {
-        let app = gffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         CHROME_EVENTS.set(0);
         LAYOUT_EVENTS.set(0);
         app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));

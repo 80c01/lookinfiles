@@ -188,7 +188,7 @@ fn setup() {
     // SAFETY: the suite's objects, made once, on the main thread
     unsafe {
         if app().is_null() {
-            let app = glib::ffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+            let app = crate::support::app::app_new();
             APP.set(app);
             app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
             app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));

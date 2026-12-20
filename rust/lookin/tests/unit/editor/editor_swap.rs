@@ -91,11 +91,7 @@ impl Fixture {
 impl Drop for Fixture {
     fn drop(&mut self) {
         unref(self.paned);
-        // SAFETY: the fixture's AppData, freed once
-        unsafe {
-            app_events_free(self.app);
-            glib::ffi::g_free(self.app.cast());
-        }
+        app_events_free(self.app);
     }
 }
 

@@ -121,8 +121,7 @@ fn recent_case() {
     if no_display() {
         return;
     }
-    // SAFETY: a zeroed AppData is what g_new0() gave
-    let app: *mut AppData = Box::into_raw(Box::new(unsafe { std::mem::zeroed() }));
+    let app: *mut AppData = crate::support::app::app_new();
     // SAFETY: the case's app
     unsafe { (*app).num_workspaces = 1 };
     // Most recent last
@@ -179,6 +178,4 @@ fn recent_case() {
     assert!(!is_open(entry));
     // SAFETY: the test's window
     unsafe { g::gtk_window_destroy(win.cast()) };
-    // SAFETY: from Box::into_raw above
-    drop(unsafe { Box::from_raw(app) });
 }

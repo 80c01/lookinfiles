@@ -50,7 +50,6 @@ fn spin(ms: u64) {
 type Calls = Rc<RefCell<String>>;
 
 struct World {
-    app: *mut AppData,
     win: W,
     list: DeepSearchList,
     view: W,
@@ -71,13 +70,13 @@ fn world_new() -> World {
     };
     // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave; the list's widgets, alive in the window
     unsafe {
-        let app: *mut AppData = Box::into_raw(Box::new(std::mem::zeroed()));
+        let app: *mut AppData = crate::support::app::app_new();
         let list = deep_search_list_new(app, h);
         let view: W = list.view().to_glib_none().0;
         let win = window(list.widget().to_glib_none().0);
         g::gtk_window_set_default_size(win.cast(), 1000, 500);
         (*app).window = win.cast();
-        World { app, win, list, view, calls }
+        World { win, list, view, calls }
     }
 }
 
@@ -85,8 +84,6 @@ fn world_free(w: World) {
     // SAFETY: the world's window
     unsafe { g::gtk_window_destroy(w.win.cast()) };
     spin(30);
-    // SAFETY: the app, no longer used
-    unsafe { drop(Box::from_raw(w.app)) };
 }
 
 fn hit(path: &str, size: u64, mtime: i64, matches: c_uint, text: Option<&str>, line: c_int) -> DeepHit {

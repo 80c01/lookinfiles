@@ -98,8 +98,7 @@ unsafe extern "C" fn on_open(app: *mut AppData, name: *const c_char, full: *cons
             }
             l = (*l).next;
         }
-        let t: *mut EditorTab = Box::into_raw(Box::new(std::mem::zeroed()));
-        (*t).app = app;
+        let t = crate::support::editor::tab_new(app, None);
         (*t).name = glib::g_strdup(name);
         (*t).path = glib::g_strdup(full);
         (*t).buffer = g::gtk_text_buffer_new(null_mut());
@@ -193,7 +192,7 @@ fn spin(ms: i64) {
 fn world() -> World {
     // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
     let w = unsafe {
-        let app: *mut AppData = Box::into_raw(Box::new(std::mem::zeroed()));
+        let app: *mut AppData = crate::support::app::app_new();
         let win = g::gtk_window_new();
         let other = g::gtk_entry_new();
         (*app).window = win.cast();
@@ -272,7 +271,6 @@ fn world_free(w: World) {
         }
         glib::g_list_free((*w.app).editors);
         app_events_free(w.app);
-        drop(Box::from_raw(w.app));
     }
 }
 

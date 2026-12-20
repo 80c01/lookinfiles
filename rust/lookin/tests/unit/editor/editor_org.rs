@@ -192,9 +192,8 @@ fn events_now() -> String {
 fn world_new(name: &str, mode: c_int, text: &str) -> *mut World {
     // SAFETY: GTK started; a zeroed World (valid zeroed)
     unsafe {
-        let w = Box::into_raw(Box::new(std::mem::zeroed::<World>()));
-        std::ptr::write(&raw mut (*w).st, EditorModeState::default());
-        (*w).app = glib::ffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let w = Box::into_raw(Box::new(World { app: std::ptr::null_mut(), tab: EditorTab::default(), st: EditorModeState::default(), win: std::ptr::null_mut() }));
+        (*w).app = crate::support::app::app_new();
         (*w).win = g::gtk_window_new();
         (*(*w).app).window = (*w).win.cast();
         (*w).tab.app = (*w).app;
@@ -239,7 +238,6 @@ fn world_free(w: *mut World) {
         (*w).st.vim = None; // the engine goes
         glib::ffi::g_free((*w).tab.name.cast());
         glib::ffi::g_free((*w).tab.path.cast());
-        glib::ffi::g_free((*w).app.cast());
         (*w).st.emacs_prompt_data = None;
         (*w).st.emacs_completions = None;
         drop(Box::from_raw(w));

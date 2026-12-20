@@ -108,7 +108,7 @@ fn view() {
     // SAFETY: an AppData of the case (zeroed, as `AppData app = {0}`), kept
     // until the end of the process; GTK initialized
     unsafe {
-        let app = glib::ffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         app_events_subscribe(app, APP_EVENT_GIT_STATUS_CHANGED, Some(on_status));
         app_events_subscribe(app, APP_EVENT_PREVIEW_PATH, Some(on_preview));
         let c = git_changes_new(app, on_counted);

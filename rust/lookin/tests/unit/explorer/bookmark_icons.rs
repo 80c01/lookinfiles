@@ -182,7 +182,7 @@ fn check() {
     // SAFETY: a zeroed AppData is what g_new0() gave; GTK is started; the
     // tree's widget goes into the test's window
     let (app, win) = unsafe {
-        let app: *mut AppData = Box::into_raw(Box::new(std::mem::zeroed()));
+        let app: *mut AppData = crate::support::app::app_new();
         (*app).tree = explorer_tree_new();
         (*app).sidebar_view = SIDEBAR_VIEW_BOOKMARKS;
         let win = window(explorer_tree_get_widget((*app).tree).cast());
@@ -308,6 +308,5 @@ fn check() {
         std::fs::create_dir(&target_path).unwrap();
         gtk4::ffi::gtk_window_destroy(win.cast());
         gobject::g_object_unref(tree.cast());
-        drop(Box::from_raw(app));
     }
 }

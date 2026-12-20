@@ -149,14 +149,14 @@ fn setup() -> *mut AppData {
     // SAFETY: a zeroed AppData (as g_new0) and two zeroed tabs (as static
     // ones)
     unsafe {
-        let app = gffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         APP.set(app);
         (*app).settings.latex_on_save = 1;
         app_events_subscribe(app, APP_EVENT_LATEX_SAVED, Some(on_saved));
         app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
         app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
         if TABS.get().is_null() {
-            TABS.set(gffi::g_malloc0(2 * std::mem::size_of::<EditorTab>()).cast());
+            TABS.set(Box::into_raw(Box::new([EditorTab::default(), EditorTab::default()])).cast::<EditorTab>());
         }
         (*tab(0)).path = gffi::g_strdup(cstr(in_dir("intro.tex").to_str().unwrap()).as_ptr());
         (*tab(1)).path = gffi::g_strdup(cstr(in_dir("notes.txt").to_str().unwrap()).as_ptr());
@@ -183,7 +183,6 @@ fn teardown() {
             gobject::g_object_unref(seen.cast());
         }
         app_events_free(app);
-        gffi::g_free(app.cast());
         for i in 0..2 {
             gffi::g_free((*tab(i)).path.cast());
             (*tab(i)).path = null_mut();

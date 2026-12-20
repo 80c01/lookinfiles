@@ -127,7 +127,7 @@ fn world_new() -> World {
     warnings_not_fatal();
     // SAFETY: GTK started; a zeroed AppData (valid zeroed)
     unsafe {
-        let app = glib::ffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         (*app).num_workspaces = 2;
         (*app).current_ws = 0;
         app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
@@ -190,8 +190,7 @@ fn tab_new(app: *mut AppData, name: &str, nb: *mut GtkWidget) -> *mut EditorTab 
     let c = crate::support::cstr(name);
     // SAFETY: GTK started; a zeroed EditorTab (valid zeroed)
     unsafe {
-        let t = glib::ffi::g_malloc0(std::mem::size_of::<EditorTab>()) as *mut EditorTab;
-        (*t).app = app;
+        let t = crate::support::editor::tab_new(app, None);
         (*t).name = gstr(name);
         (*t).container = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         g::gtk_widget_set_name((*t).container, c.as_ptr());

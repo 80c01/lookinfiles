@@ -62,7 +62,7 @@ fn world_new() -> World {
     // SAFETY: a zeroed AppData (as g_new0) with the widgets the menu uses;
     // GTK initialized
     unsafe {
-        let app = glib::ffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         let a = &mut *app;
         a.num_workspaces = 1;
         a.default_editor_mode = EDITOR_MODE_EMACS;

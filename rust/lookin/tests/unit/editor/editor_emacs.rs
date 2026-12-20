@@ -132,11 +132,10 @@ fn iter() -> g::GtkTextIter {
 fn world_new(name: Option<&str>, text: &str) -> *mut World {
     // SAFETY: GTK started; a zeroed World (pointers, integers: valid zeroed)
     unsafe {
-        let w = Box::into_raw(Box::new(std::mem::zeroed::<World>()));
-        std::ptr::write(&raw mut (*w).st, EditorModeState::default());
-        std::ptr::write(&raw mut (*w).dir, None);
+        let w = Box::into_raw(Box::new(World { app: std::ptr::null_mut(), tab: EditorTab::default(), st: EditorModeState::default(), win: std::ptr::null_mut(), bx: std::ptr::null_mut(),
+                                              dir: None }));
         THE_WORLD.with(|c| c.set(w));
-        (*w).app = glib::ffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        (*w).app = crate::support::app::app_new();
         app_events_subscribe((*w).app, APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next_panel));
         app_events_subscribe((*w).app, APP_EVENT_FILES_CHANGED, Some(on_files_changed));
         (*w).win = g::gtk_window_new();
@@ -246,7 +245,6 @@ fn world_free(w: *mut World) {
         if let Some(dir) = &(*w).dir {
             let _ = std::fs::remove_dir_all(dir);
         }
-        glib::ffi::g_free((*w).app.cast());
         drop(Box::from_raw(w));
     }
 }

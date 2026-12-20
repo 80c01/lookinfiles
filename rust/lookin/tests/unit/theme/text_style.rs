@@ -184,8 +184,7 @@ fn languages() {
     buffer_lang(plain, Some("a.c"), false);
     buffer_lang(std::ptr::null_mut(), Some("a.c"), false);
 
-    // SAFETY: a zeroed AppData is what g_malloc0() gave
-    let app: *mut lookin::core::app_types::AppData = Box::into_raw(Box::new(unsafe { std::mem::zeroed() }));
+    let app: *mut lookin::core::app_types::AppData = crate::support::app::app_new();
     // SAFETY: the case's app
     unsafe { (*app).buffer = b };
     assert!(viewer_lang(app, Some("tool.sh"), None));
@@ -201,8 +200,6 @@ fn languages() {
     // SAFETY: the case's app
     unsafe { (*app).buffer = plain };
     assert!(viewer_lang(app, Some("a.c"), None));
-    // SAFETY: from Box::into_raw above
-    drop(unsafe { Box::from_raw(app) });
     unref(plain);
     unref(b);
 }

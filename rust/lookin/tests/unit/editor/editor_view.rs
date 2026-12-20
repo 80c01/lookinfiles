@@ -87,8 +87,7 @@ fn buffer_new(text: &str) -> *mut GtkTextBuffer {
 fn tab_new(app: *mut AppData, name: &str, mode: c_int, b: *mut GtkTextBuffer) -> *mut EditorTab {
     // SAFETY: a zeroed EditorTab added to the app's tabs
     unsafe {
-        let t = glib::ffi::g_malloc0(std::mem::size_of::<EditorTab>()) as *mut EditorTab;
-        (*t).app = app;
+        let t = crate::support::editor::tab_new(app, None);
         (*t).name = gstr(name);
         (*t).mode = mode;
         editor_view_build(app, t, b);
@@ -106,7 +105,7 @@ fn tab_drop(t: *mut EditorTab) {
         unref((*t).container);
         editor_modes_free_tab(t);
         glib::ffi::g_free((*t).name.cast());
-        glib::ffi::g_free(t.cast());
+        crate::support::editor::tab_free(t);
     }
 }
 
@@ -263,7 +262,6 @@ fn build() {
         }
         tab_free(app, t);
         unref(b);
-        glib::ffi::g_free(app.cast());
     }
 }
 
@@ -370,7 +368,6 @@ fn split() {
         tab_free(app, a);
         assert!(glib::gobject_ffi::g_object_get_data(b.cast(), c"editor-active-view".as_ptr()).is_null());
         unref(b);
-        glib::ffi::g_free(app.cast());
     }
 }
 
@@ -413,7 +410,6 @@ fn handlers_released() {
         tab_drop(c);
         tab_free(app, a);
         unref(b);
-        glib::ffi::g_free(app.cast());
     }
 }
 
@@ -472,7 +468,6 @@ fn keys() {
         (*t).app = app;
         tab_free(app, t);
         unref(b);
-        glib::ffi::g_free(app.cast());
     }
 }
 
@@ -641,7 +636,6 @@ fn cursor_clear() {
         tab_free(app, p);
         tab_free(app, t);
         unref(b);
-        glib::ffi::g_free(app.cast());
     }
 }
 
@@ -692,7 +686,6 @@ fn revalidate() {
         g::gtk_window_destroy(win.cast());
         tab_free(app, t);
         unref(b);
-        glib::ffi::g_free(app.cast());
     }
 }
 
@@ -835,6 +828,5 @@ fn watch_scroll() {
         g::gtk_window_destroy(win.cast());
         tab_free(app, t);
         unref(b);
-        glib::ffi::g_free(app.cast());
     }
 }

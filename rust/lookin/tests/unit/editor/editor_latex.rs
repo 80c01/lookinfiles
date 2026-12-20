@@ -200,9 +200,9 @@ fn world_new(text: &str, path: Option<&str>, mode: c_int) -> *mut World {
     // SAFETY: a zeroed World (valid zeroed), GTK started; the Vim host lives
     // as long as the program
     unsafe {
-        let w = Box::into_raw(Box::new(std::mem::zeroed::<World>()));
-        std::ptr::write(&raw mut (*w).st, EditorModeState::default());
-        (*w).app = glib::ffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let w = Box::into_raw(Box::new(World { app: std::ptr::null_mut(), buffer: std::ptr::null_mut(), tab: EditorTab::default(), st: EditorModeState::default(),
+                                              win: std::ptr::null_mut(), main_win: std::ptr::null_mut(), vim: None }));
+        (*w).app = crate::support::app::app_new();
         (*w).main_win = g::gtk_window_new();
         g::gtk_window_set_default_size((*w).main_win.cast(), 500, 300);
         g::gtk_window_set_child((*w).main_win.cast(),
@@ -249,7 +249,6 @@ fn world_free(w: *mut World) {
         (*w).vim = None; // the engine goes
         glib::ffi::g_free((*w).tab.path.cast());
         glib::gobject_ffi::g_object_unref((*w).buffer.cast());
-        glib::ffi::g_free((*w).app.cast());
         (*w).st.emacs_prompt_data = None;
         (*w).st.emacs_completions = None;
         drop(Box::from_raw(w));

@@ -82,7 +82,7 @@ fn setup() -> *mut AppData {
     // SAFETY: a zeroed AppData (as g_new0) with the widgets ui uses; GTK
     // initialized
     unsafe {
-        let app = gffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         APP.set(app);
         let a = &mut *app;
         a.base_dir = gffi::g_strdup(dir.as_ptr());

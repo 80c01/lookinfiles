@@ -167,8 +167,8 @@ fn engine(w: &World) -> &VimEngine {
 fn world_init(mode: c_int, path: &str, text: &str) -> Box<World> {
     // SAFETY: zeroed as the C test made it (memset); GTK started
     unsafe {
-        let mut w: Box<World> = Box::new(std::mem::zeroed());
-        std::ptr::write(&raw mut w.st, EditorModeState::default());
+        let mut w = Box::new(World { app: AppData::default(), tab: EditorTab::default(), st: EditorModeState::default(),
+                                     win: std::ptr::null_mut() });
         w.tab.app = &mut w.app;
         // "/p/": the project
         w.tab.path = crate::support::app::gstr(PROJECT.with_borrow(|p| p.join(&path[3..])).to_str().unwrap());

@@ -7,7 +7,7 @@
 //! dropped), sorted in the snapshot; forget and a new task drop them;
 //! every change is announced.
 
-use crate::support::app::{app_new, gstr};
+use crate::support::app::app_new;
 use crate::support::display::no_display;
 use crate::support::text::{iter, set_text};
 use crate::support::widget_tree::unref;
@@ -133,8 +133,7 @@ fn store() {
     unsafe {
         app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
         app_events_subscribe(app, APP_EVENT_DIAGNOSTICS_CHANGED, Some(on_diags));
-        let tab = gf::g_malloc0(std::mem::size_of::<EditorTab>()) as *mut EditorTab;
-        (*tab).path = gstr("/p/a.c");
+        let tab = crate::support::editor::tab_new(std::ptr::null_mut(), Some("/p/a.c"));
         (*tab).buffer = g::gtk_text_buffer_new(null_mut());
         let buf = (*tab).buffer;
         set_text(buf, TEXT);
@@ -239,6 +238,6 @@ fn store() {
         gf::g_list_free((*app).editors);
         unref(buf);
         gf::g_free((*tab).path.cast());
-        gf::g_free(tab.cast());
+        crate::support::editor::tab_free(tab);
     }
 }

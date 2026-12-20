@@ -135,7 +135,7 @@ fn world_new() -> World {
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 700, 400);
         let view = g::gtk_text_view_new();
-        let app: *mut AppData = Box::into_raw(Box::new(std::mem::zeroed()));
+        let app: *mut AppData = crate::support::app::app_new();
         (*app).window = win.cast();
         (*app).text_view = view;
         (*app).buffer = g::gtk_text_view_get_buffer(view.cast());

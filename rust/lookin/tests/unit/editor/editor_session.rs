@@ -183,8 +183,7 @@ extern "C" {
 fn tab_new(app: *mut AppData, path: Option<&str>, nb: *mut GtkWidget) -> *mut EditorTab {
     // SAFETY: a zeroed EditorTab (valid zeroed), its widgets made
     unsafe {
-        let t = glib::ffi::g_malloc0(std::mem::size_of::<EditorTab>()) as *mut EditorTab;
-        (*t).app = app;
+        let t = crate::support::editor::tab_new(app, None);
         (*t).path = path.map_or(null_mut(), gstr);
         (*t).name = match path {
             Some(p) => glib::ffi::g_path_get_basename(cstr(p).as_ptr()),
@@ -306,7 +305,7 @@ struct World {
 fn world_new(panel: bool) -> World {
     // SAFETY: a zeroed AppData (valid zeroed), GTK started
     unsafe {
-        let app = glib::ffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         (*app).num_workspaces = 1;
         (*app).notebook = g::gtk_notebook_new();
         g::gtk_widget_set_hexpand((*app).notebook, 1);
@@ -345,12 +344,11 @@ fn world_clear(w: &World) {
         }
         glib::ffi::g_list_free((*w.app).editors.cast());
         app_events_free(w.app);
-        glib::ffi::g_free(w.app.cast());
         TABS.with(|v| {
             for t in v.borrow_mut().drain(..) {
                 glib::ffi::g_free((*t).path.cast());
                 glib::ffi::g_free((*t).name.cast());
-                glib::ffi::g_free(t.cast());
+                crate::support::editor::tab_free(t);
             }
         });
     }

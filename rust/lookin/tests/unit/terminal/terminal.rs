@@ -163,7 +163,7 @@ mod t {
             setenv("SSH_LOG", ssh_log().to_str().unwrap());
             setenv("LOOKINFILES_SSH_LIBSSH", "0");
 
-            let app = gl::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+            let app = crate::support::app::app_new();
             APP.set(app);
             let dc = cstr(d.to_str().unwrap());
             (*app).base_dir = gl::g_strdup(dc.as_ptr());
@@ -211,7 +211,6 @@ mod t {
             remote_free(app);
             app_events_free(app);
             gl::g_free((*app).base_dir.cast());
-            gl::g_free(app.cast());
             APP.set(null_mut());
             let cmd = format!("rm -rf '{}'", dir().display());
             assert_eq!(std::process::Command::new("sh").arg("-c").arg(cmd).status().unwrap().code(), Some(0));

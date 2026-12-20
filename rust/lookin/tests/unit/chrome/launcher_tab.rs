@@ -86,7 +86,7 @@ fn settle() {
 fn world_new() -> World {
     // SAFETY: a zeroed AppData (as g_new0), set up as the C test does
     unsafe {
-        let app = gffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         (*app).num_workspaces = 2;
         (*app).current_ws = 0;
         (*app).default_editor_mode = EDITOR_MODE_NOTEPAD;

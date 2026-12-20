@@ -98,7 +98,7 @@ fn world_new(viewer_hidden: bool) -> World {
     clear_calls();
     // SAFETY: a zeroed AppData (as g_new0), set up as the C test does
     let (app, win, viewer) = unsafe {
-        let app = gffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
         app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
         app_events_subscribe(app, APP_EVENT_RUN_DEEP_SEARCH, Some(on_search));

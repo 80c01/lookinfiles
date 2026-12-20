@@ -15,7 +15,7 @@ use gtk4::ffi as g;
 use gtk4::ffi::{GtkTextIter, GtkWidget};
 use gtk4::gio::ffi as gio;
 use lookin::core::app_events::app_notice_get;
-use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::app_types::AppData;
 use lookin::tasks::task_run::*;
 use lookin::widgets::dialog::app_dialog_is_open;
 use crate::support::dialog::app_dialog_window_overlay_new;
@@ -204,7 +204,7 @@ fn world_new(base: &str) -> World {
     TOLD.with(|t| t.borrow_mut().clear());
     // SAFETY: a zeroed AppData (as g_new0), set up as the C test does
     let w = unsafe {
-        let app = gffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         let win = g::gtk_window_new();
         (*app).window = win.cast();
         g::gtk_window_set_default_size(win.cast(), 800, 600);
@@ -335,7 +335,7 @@ fn run() {
         let paths = [Some("src/a.c"), None, Some("src/c.c")];
         let mut tabs = Vec::new();
         for (i, p) in paths.iter().enumerate() {
-            let tab = gffi::g_malloc0(std::mem::size_of::<EditorTab>()) as *mut EditorTab;
+            let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
             let path = match p {
                 None => PathBuf::from(format!("{}-other/x.c", proj.display())),
                 Some(p) => proj.join(p),
@@ -433,7 +433,7 @@ fn run() {
             gffi::g_free((*tab).path.cast());
             gffi::g_free((*tab).name.cast());
             gobject::g_object_unref((*tab).buffer.cast());
-            gffi::g_free(tab.cast());
+            crate::support::editor::tab_free(tab);
         }
     }
     world_free(&w);

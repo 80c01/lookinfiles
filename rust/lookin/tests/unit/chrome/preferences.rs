@@ -211,7 +211,7 @@ fn setup() {
     // SAFETY: a zeroed AppData (as g_new0), set up as the C test does; it
     // lives to the end of the suite
     unsafe {
-        let app = gffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         APP.with(|a| a.set(app));
         (*app).num_workspaces = 1;
         search_init(app);
@@ -249,10 +249,9 @@ fn modes() {
     s.minimap = 0;
     // SAFETY: a zeroed AppData (as AppData a = {0}), freed here; the settings
     unsafe {
-        let a = gffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let a = crate::support::app::app_new();
         preferences_apply_startup(a, &s);
         assert_eq!((*a).settings.width, 1234);
-        gffi::g_free(a.cast());
     }
     preferences_apply_ssh(SETTINGS_SSH_OPENSSH);
     assert_ne!(ssh_session_transport(), SSH_TRANSPORT_LIBSSH);

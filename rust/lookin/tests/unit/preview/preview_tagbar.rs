@@ -92,7 +92,7 @@ fn setup(pref: bool) -> Fixture {
     LAYOUTS.set(0);
     // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
     unsafe {
-        let app: *mut AppData = Box::into_raw(Box::new(std::mem::zeroed()));
+        let app: *mut AppData = crate::support::app::app_new();
         app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
         (*app).settings.preview_tagbar = pref as c_int;
         (*app).preview_cancellable = gio::g_cancellable_new();
@@ -122,7 +122,6 @@ fn teardown(f: Fixture) {
         assert!((*f.app).preview_tagbar_state.is_null());
         gobject::g_object_unref((*f.app).preview_cancellable.cast());
         app_events_free(f.app);
-        drop(Box::from_raw(f.app));
     }
 }
 
@@ -402,8 +401,7 @@ fn none() {
     if no_display() {
         return;
     }
-    // SAFETY: a zeroed AppData is what g_new0() gave
-    let app: *mut AppData = Box::into_raw(Box::new(unsafe { std::mem::zeroed() }));
+    let app: *mut AppData = crate::support::app::app_new();
     assert!(!key(app, gdk::GDK_KEY_o, 0));
     // SAFETY: the app; NULL owner and entries
     unsafe {
@@ -426,6 +424,4 @@ fn none() {
     }
     assert!(!wanted(null_mut()));
     assert!(!key(null_mut(), gdk::GDK_KEY_o, 0));
-    // SAFETY: the app
-    unsafe { drop(Box::from_raw(app)) };
 }

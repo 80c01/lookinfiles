@@ -278,7 +278,7 @@ fn label_new(text: &std::ffi::CStr) -> *mut GtkWidget {
 fn world_new() -> *mut AppData {
     // SAFETY: GTK started; a zeroed AppData (valid zeroed)
     unsafe {
-        let app = glib::ffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         THE_APP.set(app);
         (*app).num_workspaces = 1;
         (*app).current_ws = 0;
@@ -342,7 +342,6 @@ fn world_free() {
         let _ = std::fs::remove_dir_all(dir());
         glib::gobject_ffi::g_object_unref((*app).buffer.cast());
         preview_state_free(app);
-        glib::ffi::g_free(app.cast());
     }
     THE_APP.set(null_mut());
     events_clear();
@@ -960,7 +959,7 @@ fn current_and_switch() {
         set_page((*app).notebook, 0);
         (*app).last_focused_editor = null_mut();
         g::gtk_widget_grab_focus(other);
-        let mut stale: EditorTab = std::mem::zeroed();
+        let mut stale: EditorTab = EditorTab::default();
         (*app).last_focused_editor = &mut stale;
         assert!(editor_current_tab(app) == ta); // the first
         assert!((*app).last_focused_editor.is_null()); // the stale one forgotten

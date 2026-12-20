@@ -139,7 +139,6 @@ fn fixture_free(f: &Fixture) {
         preview_state_free(f.app);
         g::gtk_window_destroy(f.win.cast());
         spin(20);
-        glib::g_free(f.app.cast());
     }
 }
 
@@ -272,7 +271,6 @@ fn page() {
         let bare = app_new();
         video_preview_init(bare);
         assert!((*bare).video.is_null());
-        glib::g_free(bare.cast());
     }
     fixture_free(&f);
 }

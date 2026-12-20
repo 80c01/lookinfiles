@@ -96,7 +96,7 @@ fn fixture_new() -> Fixture {
     CALLS.with_borrow_mut(String::clear);
     // SAFETY: a zeroed AppData is what g_new0() gave; GTK is started
     unsafe {
-        let app: *mut AppData = Box::into_raw(Box::new(std::mem::zeroed()));
+        let app: *mut AppData = crate::support::app::app_new();
         app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_event));
         app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_event));
         let tree = explorer_tree_new();
@@ -128,7 +128,6 @@ fn fixture_free(f: Fixture) {
         g::gtk_window_destroy(f.win.cast());
         glib::gobject_ffi::g_object_unref(f.tree.cast());
         app_events_free(f.app);
-        drop(Box::from_raw(f.app));
     }
     while iterate(false) {}
 }

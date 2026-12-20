@@ -78,7 +78,7 @@ fn spin_n(n: usize) {
 fn setup() -> Fixture {
     // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
     let f = unsafe {
-        let app: *mut AppData = Box::into_raw(Box::new(std::mem::zeroed()));
+        let app: *mut AppData = crate::support::app::app_new();
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 500, 300);
         (*app).text_view = g::gtk_text_view_new();

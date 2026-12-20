@@ -121,7 +121,7 @@ fn world_new(in_repo: bool, mode: c_int) -> World {
     set_contents(&outside, "notes\n");
     // SAFETY: GTK started; zeroed AppData and EditorTab (valid zeroed)
     unsafe {
-        let app = glib::ffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         let win = g::gtk_window_new();
         (*app).window = win.cast();
         let root = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
@@ -136,9 +136,7 @@ fn world_new(in_repo: bool, mode: c_int) -> World {
         append(outside_nb, label_new(c"x"), null_mut());
         append(outside_nb, label_new(c"y"), null_mut());
         g::gtk_box_append(root.cast(), outside_nb);
-        let t = glib::ffi::g_malloc0(std::mem::size_of::<EditorTab>()) as *mut EditorTab;
-        (*t).app = app;
-        (*t).path = gstr(if in_repo { &in_repo_path } else { &outside });
+        let t = crate::support::editor::tab_new(app, Some(if in_repo { &in_repo_path } else { &outside }));
         (*t).name = glib::ffi::g_path_get_basename((*t).path);
         (*t).mode = mode;
         #[cfg(have_gsv)]

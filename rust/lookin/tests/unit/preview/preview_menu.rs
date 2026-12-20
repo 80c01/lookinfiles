@@ -57,7 +57,7 @@ fn is_a(w: *mut std::ffi::c_void, t: glib::GType) -> bool {
 fn setup(minimap: bool) -> Fixture {
     // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
     let f = unsafe {
-        let app: *mut AppData = Box::into_raw(Box::new(std::mem::zeroed()));
+        let app: *mut AppData = crate::support::app::app_new();
         let win = g::gtk_window_new();
         (*app).window = win.cast();
         g::gtk_window_set_default_size(win.cast(), 600, 400);
@@ -348,7 +348,7 @@ fn no_label() {
     }
     // SAFETY: a zeroed AppData is what g_new0() gave (kept, as the C test did); GTK is started
     unsafe {
-        let app: *mut AppData = Box::into_raw(Box::new(std::mem::zeroed()));
+        let app: *mut AppData = crate::support::app::app_new();
         (*app).notebook = g::gtk_notebook_new();
         gobject::g_object_ref_sink((*app).notebook.cast());
         // A page added without a tab label (none until the notebook is

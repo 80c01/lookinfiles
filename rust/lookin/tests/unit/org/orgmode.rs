@@ -8,7 +8,6 @@
 
 use crate::support::display::no_display;
 use crate::support::{cstr, setenv, tmp_dir, Suite};
-use glib::ffi::{g_free, g_malloc0};
 use glib::gobject_ffi::g_object_unref;
 use glib::translate::{from_glib_none, IntoGlib};
 use gtk4::prelude::*;
@@ -233,7 +232,7 @@ fn keys() {
     // SAFETY: a zeroed AppData as g_new0() gives, with a buffer, freed at
     // the end; C strings
     let app = unsafe {
-        let app = g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
         (*app).buffer = gtk_text_buffer_new(null_mut()).cast();
         preview_state_set_file(app, pc.as_ptr(), c"doc.org".as_ptr());
@@ -298,7 +297,6 @@ fn keys() {
         assert!(orgmode_handle_click(app, 0.0, 0.0) == 0); // no text view
         org_fold_free(app);
         g_object_unref((*app).buffer.cast());
-        g_free(app.cast());
     }
     std::fs::remove_file(&path).unwrap();
 }

@@ -116,7 +116,6 @@ pub fn page_test_close(t: PageTest) {
         if !(*t.app).canvas_pages.is_null() {
             glib::ffi::g_ptr_array_unref((*t.app).canvas_pages.cast());
         }
-        glib::ffi::g_free(t.app.cast());
     }
     let _ = std::fs::remove_dir_all(&t.base);
 }

@@ -64,8 +64,7 @@ unsafe extern "C" fn on_layout(app: *mut AppData) {
 
 /// A zeroed AppData (g_new0), freed with g_free
 fn new_app() -> *mut AppData {
-    // SAFETY: zeroes are a valid AppData for the bus
-    unsafe { glib::ffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData }
+    crate::support::app::app_new()
 }
 
 fn expect_critical(pattern: &std::ffi::CStr) {
@@ -120,7 +119,6 @@ fn emit() {
         app_events_free(app);
         assert!((*app).events.is_null());
         app_events_free(app);
-        glib::ffi::g_free(app.cast());
     }
 }
 
@@ -128,14 +126,10 @@ fn emit() {
 fn subscribe_in_emit() {
     clear();
     let app = new_app();
-    // SAFETY: the case's AppData, freed at the end
-    unsafe {
-        app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(late));
-        app_emit(app, APP_EVENT_FILES_CHANGED);
-        assert_eq!(calls(), "L1");
-        app_events_free(app);
-        glib::ffi::g_free(app.cast());
-    }
+    app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(late));
+    app_emit(app, APP_EVENT_FILES_CHANGED);
+    assert_eq!(calls(), "L1");
+    app_events_free(app);
 }
 
 fn notice_get(app: *mut AppData, undo: Option<&mut i32>, serial: Option<&mut u32>) -> Option<String> {
@@ -176,32 +170,24 @@ fn notice() {
     assert_eq!(serial, 3);
     assert_eq!(calls(), "SSS");
     notice_set(std::ptr::null_mut(), Some(c"x"), false);
-    // SAFETY: the case's AppData, freed once
-    unsafe {
-        app_events_free(app);
-        glib::ffi::g_free(app.cast());
-    }
+    app_events_free(app);
 }
 
 fn layout() {
     clear();
     let app = new_app();
-    // SAFETY: NULL or the case's AppData, freed at the end
-    unsafe {
-        assert!(app_layout_held(app) == 0);
-        assert!(app_layout_held(std::ptr::null_mut()) == 0);
-        app_layout_release(app); // nothing held
-        app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-        app_layout_begin(app); // the snapshot comes before the hold
-        assert!(app_layout_held(app) != 0);
-        app_layout_release(app);
-        assert!(app_layout_held(app) == 0);
-        app_layout_hold(app);
-        assert!(app_layout_held(app) != 0);
-        assert_eq!(calls(), "F");
-        app_events_free(app);
-        glib::ffi::g_free(app.cast());
-    }
+    assert!(app_layout_held(app) == 0);
+    assert!(app_layout_held(std::ptr::null_mut()) == 0);
+    app_layout_release(app); // nothing held
+    app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
+    app_layout_begin(app); // the snapshot comes before the hold
+    assert!(app_layout_held(app) != 0);
+    app_layout_release(app);
+    assert!(app_layout_held(app) == 0);
+    app_layout_hold(app);
+    assert!(app_layout_held(app) != 0);
+    assert_eq!(calls(), "F");
+    app_events_free(app);
 }
 
 fn count() {

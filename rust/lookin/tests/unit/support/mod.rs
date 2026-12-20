@@ -7,6 +7,7 @@ pub mod app;
 pub mod canvas_page_test;
 pub mod dialog;
 pub mod display;
+pub mod editor;
 pub mod fake_volumes;
 pub mod code_types;
 pub mod diff_tab_spy;

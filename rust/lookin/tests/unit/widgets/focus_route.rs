@@ -143,7 +143,7 @@ fn world() -> Box<World> {
     // SAFETY: a zeroed AppData (leaked as in the C test) and EditorTabs,
     // set up as the C test does
     unsafe {
-        let app = gffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         app_events_subscribe(app, APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next));
         app_events_subscribe(app, APP_EVENT_FOCUS_PREV_PANEL, Some(on_prev));
         app_events_subscribe(app, APP_EVENT_CLOSE_TAB, Some(on_close));
@@ -186,7 +186,7 @@ fn world() -> Box<World> {
 
         let editor_nb = g::gtk_notebook_new();
         g::gtk_notebook_set_group_name(editor_nb.cast(), c"editor-tabs".as_ptr());
-        let tabs = gffi::g_malloc0(2 * std::mem::size_of::<EditorTab>()) as *mut EditorTab;
+        let tabs = Box::into_raw(Box::new([EditorTab::default(), EditorTab::default()])).cast::<EditorTab>();
         for i in 0..2 {
             let t = tabs.add(i);
             (*t).container = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);

@@ -107,8 +107,7 @@ fn there(rel: &str) -> bool {
 fn tab_on(app: *mut AppData, path: &str) -> *mut EditorTab {
     // SAFETY: a zeroed EditorTab as g_new0(); GTK is started
     unsafe {
-        let tab = gffi::g_malloc0(std::mem::size_of::<EditorTab>()) as *mut EditorTab;
-        (*tab).path = gstr(path);
+        let tab = crate::support::editor::tab_new(std::ptr::null_mut(), Some(path));
         let p = cstr(path);
         (*tab).name = gffi::g_path_get_basename(p.as_ptr());
         (*tab).is_buffer = 1;
@@ -218,14 +217,13 @@ fn free_app(app: *mut AppData) {
             if !(*tab).buffer.is_null() {
                 gobject::g_object_unref((*tab).buffer.cast());
             }
-            gffi::g_free(tab.cast());
+            crate::support::editor::tab_free(tab);
         }
         gffi::g_list_free((*app).editors);
         if !(*app).expanded_paths.is_null() {
             gffi::g_hash_table_unref((*app).expanded_paths.cast());
         }
         gffi::g_free((*app).base_dir.cast());
-        gffi::g_free(app.cast());
     }
 }
 

@@ -153,7 +153,6 @@ fn teardown(f: &Fixture) {
         g::gtk_window_destroy(f.win.cast());
         spin(20);
         app_events_free(f.app);
-        glib::ffi::g_free(f.app.cast());
     }
 }
 

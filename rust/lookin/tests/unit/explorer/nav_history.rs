@@ -61,8 +61,7 @@ fn dup(s: &str) -> *mut c_char {
 }
 
 fn new_app() -> Box<AppData> {
-    // SAFETY: AppData is plain data, all zero being g_new0()'s
-    let mut app: Box<AppData> = Box::new(unsafe { std::mem::zeroed() });
+    let mut app: Box<AppData> = Box::default();
     app.num_workspaces = 2;
     app
 }

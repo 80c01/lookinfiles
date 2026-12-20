@@ -7,7 +7,7 @@
 
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, iterate, setenv, Suite};
-use glib::ffi::{g_malloc0, g_usleep};
+use glib::ffi::g_usleep;
 use glib::gobject_ffi::{g_object_unref, g_signal_emit_by_name, g_type_check_instance_is_a, GTypeInstance};
 use gtk4::ffi as g;
 use lookin::core::app_types::{AppData, VirtualLayout};
@@ -71,7 +71,7 @@ fn ws_page(app: *mut AppData, k: usize) -> *mut g::GtkWidget {
 fn world_new() -> World {
     // SAFETY: a zeroed AppData (g_new0) and the widgets of its window
     unsafe {
-        let app = g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         (*app).viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         (*app).notebook = g::gtk_notebook_new();
         g::gtk_widget_set_vexpand((*app).notebook, 1);

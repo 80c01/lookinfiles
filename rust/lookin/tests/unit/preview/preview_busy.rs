@@ -81,7 +81,7 @@ fn is_a(w: *mut g::GtkWidget, t: glib::GType) -> bool {
 fn setup(shown: bool) -> Fixture {
     // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
     unsafe {
-        let app: *mut AppData = Box::into_raw(Box::new(std::mem::zeroed()));
+        let app: *mut AppData = crate::support::app::app_new();
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 400, 300);
         let content = g::gtk_label_new(c"previous".as_ptr());
@@ -112,8 +112,6 @@ fn teardown(f: Fixture) {
         g::gtk_window_destroy(f.win.cast());
     }
     spin(20);
-    // SAFETY: the fixture's app (its notice gone with the window)
-    unsafe { drop(Box::from_raw(f.app)) };
 }
 
 fn visible(w: *mut g::GtkWidget) -> bool {
@@ -173,13 +171,12 @@ fn built() {
         assert_eq!(g::gtk_label_get_ellipsize(f.label.cast()), gtk4::pango::ffi::PANGO_ELLIPSIZE_MIDDLE);
         assert!(g::gtk_widget_get_hexpand(f.wrap) != 0 && g::gtk_widget_get_vexpand(f.wrap) != 0);
         // Without a notice: nothing happens
-        let none: *mut AppData = Box::into_raw(Box::new(std::mem::zeroed()));
+        let none: *mut AppData = crate::support::app::app_new();
         let c = new_cancellable();
         start(none, Some("x"), c);
         preview_busy_stop(none);
         preview_busy_learn(none, PREVIEW_DISPLAY_TEXT, 100000, 0);
         unref(c);
-        drop(Box::from_raw(none));
     }
     teardown(f);
 }

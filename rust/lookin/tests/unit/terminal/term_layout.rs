@@ -92,7 +92,7 @@ mod vte {
         // SAFETY: a zeroed AppData (g_new0), GTK initialized; the panel's
         // widgets parented in the window of the test
         unsafe {
-            let app = g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+            let app = crate::support::app::app_new();
             (*app).base_dir = glib::ffi::g_strdup(cstr(dir.to_str().unwrap()).as_ptr());
             let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
             (*app).term_scroll = g::gtk_scrolled_window_new();
@@ -131,7 +131,6 @@ mod vte {
             spin(20);
             terminal_free(app);
             g_free((*app).base_dir.cast());
-            g_free(app.cast());
         }
         APP.set(null_mut());
         if let Some(dir) = DIR.take() {

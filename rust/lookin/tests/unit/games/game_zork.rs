@@ -12,7 +12,6 @@ use gtk4::ffi as g;
 use gtk4::ffi::{GtkEventController, GtkTextIter, GtkWidget};
 use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
-use lookin::core::app_types::AppData;
 use lookin::games::game_zork::game_zork_create_tab;
 use std::ffi::{c_int, c_uint};
 use std::ptr::null_mut;
@@ -30,7 +29,6 @@ fn init() {
 }
 
 struct World {
-    app: *mut AppData,
     win: *mut GtkWidget,
     tab: *mut GtkWidget,
     entry: *mut GtkWidget,
@@ -65,7 +63,7 @@ fn find(w: *mut GtkWidget, t: glib::ffi::GType) -> *mut GtkWidget {
 fn world_init() -> World {
     // SAFETY: a zeroed AppData (as g_new0); GTK initialized; the tab's widgets
     unsafe {
-        let app = glib::ffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         let tab: *mut GtkWidget = game_zork_create_tab(app).cast();
         let entry = gobject::g_object_get_data(tab.cast(), c"game-focus-widget".as_ptr()) as *mut GtkWidget;
         let view = find(tab, g::gtk_text_view_get_type());
@@ -81,7 +79,7 @@ fn world_init() -> World {
         }
         gobject::g_object_unref(list.cast());
         let win = display::window(tab);
-        World { app, win, tab, entry, view, score, keys }
+        World { win, tab, entry, view, score, keys }
     }
 }
 
@@ -90,7 +88,6 @@ fn world_free(w: &World) {
     unsafe {
         g::gtk_window_destroy(w.win.cast());
         while crate::support::iterate(false) {}
-        glib::ffi::g_free(w.app.cast());
     }
 }
 

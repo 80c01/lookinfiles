@@ -111,7 +111,7 @@ fn world_new(name: &str, mode: c_int, text: &str) -> World {
     let dir = tmp_dir("test-editor-modes-XXXXXX");
     // SAFETY: GTK started; zeroed AppData and EditorTab (valid zeroed)
     unsafe {
-        let app = glib::ffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         (*app).base_dir = gstr(&dir.to_string_lossy());
         app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
         app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
@@ -120,8 +120,7 @@ fn world_new(name: &str, mode: c_int, text: &str) -> World {
         (*app).window = win.cast();
         let nb = g::gtk_notebook_new();
         g::gtk_window_set_child(win.cast(), nb);
-        let t = glib::ffi::g_malloc0(std::mem::size_of::<EditorTab>()) as *mut EditorTab;
-        (*t).app = app;
+        let t = crate::support::editor::tab_new(app, None);
         (*t).name = gstr(name);
         (*t).mode = mode;
         #[cfg(have_gsv)]
@@ -183,10 +182,9 @@ fn world_free(w: World) {
         glib::gobject_ffi::g_object_unref((*t).buffer.cast());
         glib::ffi::g_free((*t).path.cast());
         glib::ffi::g_free((*t).name.cast());
-        glib::ffi::g_free(t.cast());
+        crate::support::editor::tab_free(t);
         glib::ffi::g_list_free((*w.app).editors.cast());
         glib::ffi::g_free((*w.app).base_dir.cast());
-        glib::ffi::g_free(w.app.cast());
     }
     let _ = std::fs::remove_dir_all(&w.dir);
 }
@@ -795,9 +793,9 @@ fn file_text_case() {
         (*t).final_break = c"\r\n".as_ptr();
         assert_eq!(file_text_of(t).as_deref(), Some("x\ny\r\n"));
         // Vim's fixeol: a break of the line ending, for every view
-        let mut other: EditorTab = std::mem::zeroed();
+        let mut other: EditorTab = EditorTab::default();
         other.buffer = (*t).buffer;
-        let mut stranger: EditorTab = std::mem::zeroed();
+        let mut stranger: EditorTab = EditorTab::default();
         stranger.buffer = g::gtk_text_buffer_new(null_mut());
         let po: *mut EditorTab = &mut other;
         let ps: *mut EditorTab = &mut stranger;

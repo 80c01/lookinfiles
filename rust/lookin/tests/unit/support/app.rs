@@ -1,6 +1,6 @@
-//! For the suites of feature modules that need an AppData: a zeroed one
-//! (as the C tests' g_new0), GLib strings put in its fields, the notice
-//! shown, the main loop spun for a while.
+//! For the suites of feature modules that need an AppData: a new one (every
+//! field NULL, 0 or FALSE, as the C tests' g_new0), GLib strings put in its
+//! fields, the notice shown, the main loop spun for a while.
 
 use super::{borrowed, cstr, iterate};
 use lookin::core::app_events::{app_notice, app_notice_get};
@@ -9,10 +9,10 @@ use std::ffi::c_char;
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
 
-/// A zeroed AppData (`g_new0(AppData, 1)`), never freed
+/// A new AppData (`AppData::new()`: as `g_new0(AppData, 1)`), never freed,
+/// as the raw pointer the modules still take
 pub fn app_new() -> *mut AppData {
-    // SAFETY: g_malloc0 of the size of AppData; every field is valid zeroed
-    unsafe { glib::ffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData }
+    AppData::new_raw()
 }
 
 /// A g_malloc'd copy of s (`g_strdup`), for a field of a struct of C

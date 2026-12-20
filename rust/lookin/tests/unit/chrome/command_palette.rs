@@ -305,10 +305,10 @@ fn setup() {
     // SAFETY: a zeroed AppData and EditorTab (as g_new0 and a static),
     // kept to the end; GTK initialized
     unsafe {
-        let app = gffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         (*app).num_workspaces = 1;
         (*app).settings = Settings::default();
-        let tab = gffi::g_malloc0(std::mem::size_of::<EditorTab>()) as *mut EditorTab;
+        let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
         (*tab).view = g::gtk_text_view_new();
         (*tab).name = gffi::g_strdup(c"tab.txt".as_ptr());
         TAB.set(tab);
@@ -360,9 +360,8 @@ fn not_shown() {
     // destroyed here
     unsafe {
         command_palette_show(null_mut());
-        let bare = gffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let bare = crate::support::app::app_new();
         command_palette_show(bare);
-        gffi::g_free(bare.cast());
         assert!(palette().is_null());
         let other = app_dialog_new_empty(c"Other".as_ptr(), (*app()).window);
         app_dialog_add_button(other.cast(), c"_Close".as_ptr(), APP_RESPONSE_CLOSE);

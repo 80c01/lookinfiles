@@ -5,7 +5,6 @@
 //! a NULL app.
 
 use crate::support::{cstr, Suite};
-use glib::ffi::{g_free, g_malloc0};
 use lookin::core::app_events::app_events_subscribe;
 
 use lookin::core::app_types::AppData;
@@ -37,9 +36,9 @@ unsafe extern "C" fn on_stale(_app: *mut AppData) {
 }
 
 fn new_app(path: Option<&str>) -> *mut AppData {
-    // SAFETY: a zeroed AppData as g_new0() gives, freed by free_app()
+    // SAFETY: a new AppData (never freed)
     unsafe {
-        let app = g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
         if let Some(path) = path {
             let (p, x) = (cstr(path), cstr("x"));
@@ -48,12 +47,6 @@ fn new_app(path: Option<&str>) -> *mut AppData {
         STALE.set(0);
         app
     }
-}
-
-/// g_free(app) of the C
-fn free_app(app: *mut AppData) {
-    // SAFETY: an AppData of new_app(), freed once
-    unsafe { g_free(app.cast()) };
 }
 
 type Lines = Option<HashSet<c_int>>;
@@ -106,7 +99,6 @@ fn toggle() {
     assert_eq!(lines(app).unwrap().len(), 1);
     fold_free(app);
     assert!(lines(app).is_none());
-    free_app(app);
 }
 
 fn not_org() {
@@ -117,17 +109,14 @@ fn not_org() {
     cycle_global(app);
     assert_eq!(stale(), 0);
     fold_free(app);
-    free_app(app);
     app = new_app(None);
     assert!(!toggle_fold(app, 2));
     assert_eq!(stale(), 0);
     fold_free(app);
-    free_app(app);
     app = new_app(Some("/tmp/NOTES.ORG"));
     assert!(toggle_fold(app, 2));
     assert_eq!(stale(), 1);
     fold_free(app);
-    free_app(app);
 }
 
 fn cycle() {
@@ -142,7 +131,6 @@ fn cycle() {
     cycle_global(app);
     assert_eq!(global(app), 0);
     fold_free(app);
-    free_app(app);
 }
 
 fn copy() {
@@ -168,7 +156,6 @@ fn copy() {
     assert!(none.is_none());
     assert_eq!(global, 0);
     fold_free(app);
-    free_app(app);
 }
 
 fn null_app() {

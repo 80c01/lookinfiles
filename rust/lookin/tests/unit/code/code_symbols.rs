@@ -123,8 +123,7 @@ fn world_new(path: &str, content: &str, cursor_line: i32) -> World {
     let app = app_new();
     // SAFETY: a zeroed EditorTab, GTK started
     unsafe {
-        let tab = glib::ffi::g_malloc0(std::mem::size_of::<EditorTab>()) as *mut EditorTab;
-        (*tab).path = gstr(path);
+        let tab = crate::support::editor::tab_new(std::ptr::null_mut(), Some(path));
         (*tab).name = gstr(std::path::Path::new(path).file_name().unwrap().to_str().unwrap());
         (*tab).buffer = g::gtk_text_buffer_new(null_mut());
         set_text((*tab).buffer, content);
@@ -154,7 +153,6 @@ fn world_free(w: World) {
         glib::ffi::g_free((*w.tab).path.cast());
         glib::ffi::g_free((*w.tab).name.cast());
         glib::ffi::g_free(w.tab.cast());
-        glib::ffi::g_free(w.app.cast());
     }
 }
 

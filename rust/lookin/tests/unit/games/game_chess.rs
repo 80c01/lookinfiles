@@ -8,7 +8,6 @@
 use crate::support::display::{self, no_display};
 use crate::support::game_tab::{button_label, closed, key_press, label, markup, on_close, render, set_closed, spin};
 use crate::support::{setenv, Suite};
-use glib::ffi as gffi;
 use glib::gobject_ffi as gobject;
 use gtk4::ffi as g;
 use gtk4::ffi::{GtkEventController, GtkGesture, GtkWidget};
@@ -56,7 +55,7 @@ fn world_init() -> World {
     // SAFETY: a zeroed AppData (as g_new0); GTK initialized; the tab's
     // widgets and controllers
     unsafe {
-        let app = gffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         app_events_subscribe(app, APP_EVENT_CLOSE_TAB, Some(on_close));
         let tab = game_chess_create_tab(app);
         let area = gobject::g_object_get_data(tab.cast(), c"game-focus-widget".as_ptr()) as *mut GtkWidget;
@@ -87,11 +86,7 @@ fn world_free(w: &World) {
     // SAFETY: the world's window
     unsafe { g::gtk_window_destroy(w.win.cast()) };
     spin(30);
-    // SAFETY: the world's AppData, not used after
-    unsafe {
-        app_events_free(w.app);
-        gffi::g_free(w.app.cast());
-    }
+    app_events_free(w.app);
 }
 
 fn press(w: &World, keyval: c_int, state: c_uint) -> bool {

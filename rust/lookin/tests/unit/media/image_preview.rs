@@ -102,7 +102,7 @@ fn world_new() -> World {
         let scroller = g::gtk_scrolled_window_new();
         let view = g::gtk_text_view_new();
         g::gtk_scrolled_window_set_child(scroller.cast(), view);
-        let app: *mut AppData = Box::into_raw(Box::new(std::mem::zeroed()));
+        let app: *mut AppData = crate::support::app::app_new();
         let wrap = preview_busy_wrap(scroller);
         g::gtk_window_set_child(win.cast(), wrap);
         preview_busy_attach(app, wrap);
@@ -136,7 +136,6 @@ fn world_free(w: World) {
         gobject::g_object_unref(w.busy.cast());
         app_events_free(w.app);
         preview_state_free(w.app);
-        drop(Box::from_raw(w.app));
     }
     clear_calls();
     std::fs::remove_dir_all(&w.dir).unwrap();

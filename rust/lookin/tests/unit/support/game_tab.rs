@@ -64,7 +64,7 @@ pub fn world_init(create: impl FnOnce(*mut AppData) -> *mut GtkWidget, data_key:
     // SAFETY: a zeroed AppData (as g_new0); GTK initialized; the tab's
     // widgets and its timer
     unsafe {
-        let app = gffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         app_events_subscribe(app, APP_EVENT_CLOSE_TAB, Some(on_close));
         game_srand(7);
         let tab = create(app);
@@ -104,7 +104,6 @@ pub fn world_free(w: &World) {
         g::gtk_window_destroy(w.win.cast());
         spin(30);
         app_events_free(w.app);
-        gffi::g_free(w.app.cast());
     }
 }
 

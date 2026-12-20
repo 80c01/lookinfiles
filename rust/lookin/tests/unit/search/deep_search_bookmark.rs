@@ -105,7 +105,7 @@ struct World {
 fn world_new(with_tab: bool) -> World {
     // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave (kept, as the C test did)
     let w = unsafe {
-        let app: *mut AppData = Box::into_raw(Box::new(std::mem::zeroed()));
+        let app: *mut AppData = crate::support::app::app_new();
         (*app).viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         (*app).notebook = g::gtk_notebook_new();
         g::gtk_widget_set_vexpand((*app).notebook, 1);

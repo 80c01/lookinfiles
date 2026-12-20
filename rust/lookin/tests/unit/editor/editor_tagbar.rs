@@ -170,7 +170,7 @@ fn world_init(pref: bool) -> World {
     SYMBOLS_SEEN.set(0);
     // SAFETY: a zeroed AppData (valid zeroed), GTK started
     unsafe {
-        let app = glib::ffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
         (*app).settings.tagbar = pref as c_int;
         (*app).editor_tagbar_width = 200;
@@ -185,7 +185,13 @@ fn tab_init(w: &World, path: Option<&str>, name: &str, text: &str) -> Box<Tab> {
     // SAFETY: a zeroed Tab (pointers and integers), its widgets made; the
     // box keeps it in place while it is in the app's tabs
     unsafe {
-        let mut t: Box<Tab> = Box::new(std::mem::zeroed());
+        let mut t = Box::new(Tab {
+            tab: EditorTab::default(),
+            paned: null_mut(),
+            statusline: null_mut(),
+            commandline: null_mut(),
+            host: null_mut(),
+        });
         t.tab.app = w.app;
         t.tab.path = path_of(path);
         t.tab.name = gstr(name);
@@ -233,7 +239,6 @@ fn world_clear(w: &World) {
         for i in 0..(*w.app).num_workspaces as usize {
             glib::ffi::g_list_free((&(*w.app).workspaces)[i].editors.cast());
         }
-        glib::ffi::g_free(w.app.cast());
     }
     CALLS.with(|c| c.borrow_mut().clear());
 }

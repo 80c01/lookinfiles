@@ -6,7 +6,7 @@
 
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, iterate, setenv, skip, unsetenv, Suite};
-use glib::ffi::{g_free, g_malloc0, g_usleep};
+use glib::ffi::g_usleep;
 use glib::gobject_ffi::g_signal_emit_by_name;
 use gtk4::prelude::ObjectType;
 use gtk4::ffi as g;
@@ -62,8 +62,7 @@ fn tooltip(w: *mut g::GtkWidget) -> String {
 }
 
 fn new_app() -> *mut AppData {
-    // SAFETY: a zeroed AppData (g_new0), freed by the case
-    unsafe { g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData }
+    crate::support::app::app_new()
 }
 
 fn emit_clicked(w: *mut g::GtkWidget) {
@@ -97,8 +96,6 @@ fn built() {
     assert_eq!(label_text(value), "–");
     sysmon_indicator_sync(None, app);
     drop(ind_w);
-    // SAFETY: the AppData of ours
-    unsafe { g_free(app.cast()) };
 }
 
 fn reading() {
@@ -127,8 +124,6 @@ fn reading() {
     assert!(tip.contains(" CPUs) · "));
     drop(ind_w); // its timer goes with it
     spin(2100);
-    // SAFETY: the AppData of ours
-    unsafe { g_free(app.cast()) };
 }
 
 fn notebook(app: *mut AppData) -> *mut g::GtkNotebook {

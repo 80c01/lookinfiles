@@ -9,6 +9,7 @@ use gtk4::ffi::{GtkTextBuffer, GtkTextMark, GtkWidget, GtkWindow};
 use gtk4::gio::ffi::GCancellable;
 use gtk4::glib::ffi::{GHashTable, GList, GMainLoop, GPtrArray};
 use std::ffi::{c_char, c_int, c_void};
+use std::ptr::{null, null_mut};
 
 /// Above 512 KB: preview only
 pub const PREVIEW_THRESHOLD: i64 = 512 * 1024;
@@ -250,6 +251,243 @@ pub struct AppData {
     pub editor_tagbar_width: c_int,
     pub preview_tagbar_state: *mut c_void, // struct PreviewTagbar
     pub file_undo: *mut c_void,            // struct FileUndo
+}
+
+impl Default for EditorTab {
+    fn default() -> Self {
+        EditorTab {
+            path: null_mut(),
+            name: null_mut(),
+            is_buffer: 0,
+            container: null_mut(),
+            scroll: null_mut(),
+            view: null_mut(),
+            window: null_mut(),
+            buffer: null_mut(),
+            tab_label: null_mut(),
+            minimap: null_mut(),
+            tagbar: null_mut(),
+            nb: null_mut(),
+            app: null_mut(),
+            mode: 0,
+            text_mode: 0,
+            status_bar: null_mut(),
+            status_text: null_mut(),
+            mode_state: null_mut(),
+            line_ending: null(),
+            final_break: null(),
+            view_insert: null_mut(),
+            view_bound: null_mut(),
+            view_passive: 0,
+            preview_paused: 0,
+        }
+    }
+}
+
+impl Default for VirtualLayout {
+    fn default() -> Self {
+        VirtualLayout {
+            files_vis: 0,
+            preview_vis: 0,
+            term_vis: 0,
+            editor_dedicated: 0,
+            editor_first: 0,
+            right_orient: 0,
+            main_frac: 0.0,
+            right_frac: 0.0,
+            editor_frac: 0.0,
+            base_dir: null_mut(),
+            expanded_paths: null_mut(),
+            selected_path: null_mut(),
+            show_hidden: 0,
+            sidebar_view: 0,
+            sort_mode: 0,
+            notebook_page: 0,
+            editors: null_mut(),
+            editor_panel: null_mut(),
+            render_raw: 0,
+            preview_tagbar: 0,
+            preview_minimap: 0,
+            remote_id: null_mut(),
+            tree_state: null_mut(),
+            git_state: null_mut(),
+            dir_history: null_mut(),
+            layout_history: null_mut(),
+            search_state: null_mut(),
+            help_page: null_mut(),
+            sysmon_page: null_mut(),
+            diagnostics_page: null_mut(),
+            welcome_page: null_mut(),
+            disk_usage_page: null_mut(),
+            refs_page: null_mut(),
+            build_page: null_mut(),
+            problems_page: null_mut(),
+            deep_search_page: null_mut(),
+            debug_page: null_mut(),
+            browser_pages: null_mut(),
+            launcher_pages: null_mut(),
+            canvas_pages: null_mut(),
+            video_pages: null_mut(),
+            ipynb_pages: null_mut(),
+            diff_pages: null_mut(),
+            game_pages: null_mut(),
+            games_unlocked: 0,
+            #[cfg(have_vte)]
+            term: null_mut(),
+        }
+    }
+}
+
+impl Default for AppData {
+    fn default() -> Self {
+        AppData {
+            buffer: null_mut(),
+            base_dir: null_mut(),
+            start_dir: null_mut(),
+            tree: null_mut(),
+            tree_view: null_mut(),
+            text_view: null_mut(),
+            selection_changed_id: 0,
+            search: null_mut(),
+            topbar: null_mut(),
+            left_vbox: null_mut(),
+            show_hidden: 0,
+            sidebar_view: 0,
+            bm: null_mut(),
+            session_save_ws: 0,
+            session_open_target: null_mut(),
+            deep_search_open_target: null_mut(),
+            deep_search_request: null(),
+            bookmark_add_target: null_mut(),
+            bookmark_add_name: null_mut(),
+            preview_request_path: null_mut(),
+            preview_request_line: 0,
+            edit_request_path: null_mut(),
+            notes_mgr: null_mut(),
+            events: null_mut(),
+            sort_mode: 0,
+            nav_prefix: 0,
+            nav_recenter_step: 0,
+            preview_state: null_mut(),
+            text_chunks: null_mut(),
+            preview_full: null_mut(),
+            preview_busy: null_mut(),
+            expanded_paths: null_mut(),
+            fs_watch: null_mut(),
+            editor_watch: null_mut(),
+            git_state: null_mut(),
+            dir_cancellable: null_mut(),
+            preview_cancellable: null_mut(),
+            file_dirty: 0,
+            term_scroll: null_mut(),
+            #[cfg(have_vte)]
+            terminal: null_mut(),
+            notebook: null_mut(),
+            editor_notebook: null_mut(),
+            editor_box: null_mut(),
+            editor_paned: null_mut(),
+            editor_dedicated: 0,
+            editors: null_mut(),
+            last_focused_editor: null_mut(),
+            code_nav: null_mut(),
+            code_intel: null_mut(),
+            code_diag: null_mut(),
+            debug: null_mut(),
+            debug_page: null_mut(),
+            debug_session_page: null_mut(),
+            debug_parked_page: null_mut(),
+            refs_page: null_mut(),
+            search_page: null_mut(),
+            problems_page: null_mut(),
+            latex_build: null_mut(),
+            latex_saved_path: null_mut(),
+            latex_sync: null_mut(),
+            build_page: null_mut(),
+            task_run: null_mut(),
+            canvas_pages: null_mut(),
+            video_pages: null_mut(),
+            ipynb_pages: null_mut(),
+            diff_pages: null_mut(),
+            help_page: null_mut(),
+            sysmon_page: null_mut(),
+            diagnostics_page: null_mut(),
+            welcome_page: null_mut(),
+            disk_usage_page: null_mut(),
+            deep_search_page: null_mut(),
+            preview_stack: null_mut(),
+            video: null_mut(),
+            audio: null_mut(),
+            git: null_mut(),
+            help_window: null_mut(),
+            workspace_hbox: null_mut(),
+            window: null_mut(),
+            main_loop: null_mut(),
+            panels: null_mut(),
+            viewer_minimap: null_mut(),
+            viewer_box: null_mut(),
+            main_paned: null_mut(),
+            right_paned: null_mut(),
+            workspaces: std::array::from_fn(|_| VirtualLayout::default()),
+            num_workspaces: 0,
+            current_ws: 0,
+            switching_ws: 0,
+            dir_scan_pending: 0,
+            workspace_view: null_mut(),
+            layout_history_state: null_mut(),
+            layouts_btn: null_mut(),
+            sidebar_header: null_mut(),
+            status_bars: null_mut(),
+            game_mode_unlocked: 0,
+            game_mode_just_unlocked: 0,
+            remote_store: null_mut(),
+            current_remote_id: null_mut(),
+            org_fold: null_mut(),
+            preview_folding: null_mut(),
+            preview_location: null_mut(),
+            preview_sync: null_mut(),
+            default_editor_mode: 0,
+            settings: Settings::ZERO,
+            editor_tagbar_width: 0,
+            preview_tagbar_state: null_mut(),
+            file_undo: null_mut(),
+        }
+    }
+}
+
+/// The handle of the application's data: built once by AppData::new(),
+/// never freed (main_app frees its members, in order, at exit)
+pub type App = &'static AppData;
+
+impl AppData {
+    /// A new AppData, every field NULL, 0 or FALSE (as g_malloc0 gave),
+    /// leaked: it lives as long as the program
+    pub fn new() -> App {
+        Box::leak(Box::default())
+    }
+
+    /// As new(), as the raw pointer the modules still take (step 6
+    /// transition): writes through it are sound, unlike through a pointer
+    /// cast from an App
+    pub fn new_raw() -> *mut AppData {
+        Box::into_raw(Box::default())
+    }
+}
+
+impl EditorTab {
+    /// A new tab, every field NULL, 0 or FALSE (freed by free_raw())
+    pub fn new_raw() -> *mut EditorTab {
+        Box::into_raw(Box::default())
+    }
+
+    /// Free a tab of new_raw() (its strings and widgets released by the
+    /// caller)
+    ///
+    /// # Safety
+    /// tab comes from new_raw() and is used no more
+    pub unsafe fn free_raw(tab: *mut EditorTab) {
+        // SAFETY: a Box of new_raw(), given back once (the caller's contract)
+        drop(unsafe { Box::from_raw(tab) });
+    }
 }
 
 /// How a file of an area shows in the results: its title, its detail (in

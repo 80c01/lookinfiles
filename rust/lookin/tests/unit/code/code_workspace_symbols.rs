@@ -194,8 +194,7 @@ fn world_new(file: &str) -> World {
     // SAFETY: a zeroed EditorTab, GTK started
     unsafe {
         (*app).base_dir = gstr(project.to_str().unwrap());
-        let tab = glib::ffi::g_malloc0(std::mem::size_of::<EditorTab>()) as *mut EditorTab;
-        (*tab).path = gstr(project.join(file).to_str().unwrap());
+        let tab = crate::support::editor::tab_new(std::ptr::null_mut(), Some(project.join(file).to_str().unwrap()));
         (*tab).name = gstr(file);
         (*tab).buffer = g::gtk_text_buffer_new(null_mut());
         (*app).editors = glib::ffi::g_list_append(null_mut(), tab.cast()).cast();
@@ -229,7 +228,6 @@ fn world_free(w: World) {
         glib::ffi::g_free((*w.tab).name.cast());
         glib::ffi::g_free(w.tab.cast());
         glib::ffi::g_free((*w.app).base_dir.cast());
-        glib::ffi::g_free(w.app.cast());
     }
 }
 

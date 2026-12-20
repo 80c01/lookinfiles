@@ -85,7 +85,7 @@ fn copy() {
 
     // SAFETY: a zeroed AppData (g_new0) holding the window, kept to the end
     let (app, win) = unsafe {
-        let app = glib::ffi::g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
+        let app = crate::support::app::app_new();
         let win = g::gtk_window_new();
         (*app).window = win.cast();
         (app, win)

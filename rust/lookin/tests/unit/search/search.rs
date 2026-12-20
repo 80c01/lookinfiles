@@ -65,7 +65,7 @@ fn setup(mode: c_int, text: &str) -> Fixture {
     let t = cstr(text);
     // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
     let f = unsafe {
-        let app: *mut AppData = Box::into_raw(Box::new(std::mem::zeroed()));
+        let app: *mut AppData = crate::support::app::app_new();
         (*app).default_editor_mode = mode;
         (*app).tree = explorer_tree_new().cast();
         (*app).tree_view = explorer_tree_get_widget((*app).tree.cast());
@@ -109,7 +109,6 @@ fn teardown(f: Fixture) {
         assert!((*f.app).search.is_null());
         gobject::g_object_unref((*f.app).buffer.cast());
         gobject::g_object_unref((*f.app).tree.cast());
-        drop(Box::from_raw(f.app));
     }
 }
 

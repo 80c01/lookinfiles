@@ -158,7 +158,6 @@ fn teardown() {
         if !(*app).buffer.is_null() {
             gobject::g_object_unref((*app).buffer.cast());
         }
-        glib::ffi::g_free(app.cast());
     }
     APP.set(null_mut());
     TREE.set(null_mut());
