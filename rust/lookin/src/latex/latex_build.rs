@@ -4,7 +4,7 @@ use crate::preview::preview_state::{preview_state_path, preview_state_set_file, 
                                  preview_state_set_raw, preview_state_set_zoom};
 use crate::preview::viewer_text::load_file_content;
 use crate::core::app_events::{app_emit, APP_EVENT_STATUS_CHANGED};
-use crate::core::app_types::AppData;
+use crate::core::app_types::{app_static, App, AppData};
 use crate::core::vfs::vfs_file_test;
 use crate::explorer::fs_watch::monitor_file;
 use crate::glib::{cstr, cstring};
@@ -13,25 +13,21 @@ use crate::tasks::task_latex::{task_latex_output, task_latex_root};
 use gtk4::gio;
 use gtk4::gio::prelude::*;
 use gtk4::glib::ffi as gffi;
+use std::cell::RefCell;
 use std::ffi::{c_char, c_int, CString};
 use std::ptr::null_mut;
 use crate::core::app_events::{APP_EVENT_LATEX_SAVED, APP_EVENT_PREVIEW_STALE};
 
-/// app->latex_build
+/// The state of an application (in its Ext, made on first use)
 #[derive(Default)]
 struct LatexBuild {
     finding: Option<gio::Cancellable>, // the search for a selected tab's PDF
 }
 
-/// The state of app, made on first use
-///
-/// # Safety
-/// `app` is the AppData.
-unsafe fn build_state<'a>(app: *mut AppData) -> &'a mut LatexBuild {
-    if (*app).latex_build.is_null() {
-        (*app).latex_build = Box::into_raw(Box::<LatexBuild>::default()).cast();
-    }
-    &mut *((*app).latex_build as *mut LatexBuild)
+/// The state of app is there (from the first PDF looked for until
+/// latex_build_free())
+pub fn latex_build_exists(app: App) -> bool {
+    app.ext.has::<RefCell<LatexBuild>>()
 }
 
 fn is_tex(path: &[u8]) -> bool {
@@ -100,12 +96,12 @@ pub unsafe extern "C" fn latex_build_show_pdf(app: *mut AppData, path: *const c_
     if app.is_null() {
         return;
     }
-    let st = build_state(app);
-    if let Some(old) = st.finding.take() {
+    let ext = &app_static(app).ext;
+    if let Some(old) = ext.with_mut(|st: &mut LatexBuild| st.finding.take()) {
         old.cancel();
     }
     let cancellable = gio::Cancellable::new();
-    st.finding = Some(cancellable.clone());
+    ext.with_mut(|st: &mut LatexBuild| st.finding = Some(cancellable.clone()));
     gtk4::glib::MainContext::default().spawn_local(async move {
         let worker_saved = saved.clone();
         let pdf = gio::spawn_blocking(move || find_pdf(&worker_saved)).await.ok().flatten();
@@ -113,7 +109,7 @@ pub unsafe extern "C" fn latex_build_show_pdf(app: *mut AppData, path: *const c_
             return; // another tab, or at exit
         }
         // The AppData is alive: latex_build_free() cancels first
-        build_state(app).finding = None;
+        app_static(app).ext.with_mut(|st: &mut LatexBuild| st.finding = None);
         // Still the selected tab
         let tab = (*app).last_focused_editor;
         let Some(pdf) = pdf else { return };
@@ -132,12 +128,12 @@ pub unsafe extern "C" fn latex_build_show_pdf(app: *mut AppData, path: *const c_
 /// # Safety
 /// `app` is the AppData.
 pub unsafe extern "C" fn latex_build_free(app: *mut AppData) {
-    let st = (*app).latex_build as *mut LatexBuild;
-    if !st.is_null() {
-        if let Some(finding) = Box::from_raw(st).finding {
+    if let Some(st) = app_static(app).ext.take::<RefCell<LatexBuild>>() {
+        let finding = st.borrow_mut().finding.take();
+        drop(st);
+        if let Some(finding) = finding {
             finding.cancel();
         }
-        (*app).latex_build = null_mut();
     }
     gffi::g_free((*app).latex_saved_path.cast());
     (*app).latex_saved_path = null_mut();

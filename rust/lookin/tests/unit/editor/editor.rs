@@ -23,7 +23,8 @@ use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED,
                                APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_STATUS_CHANGED};
-use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::app_types::{app_static, AppData, EditorTab};
+use lookin::latex::latex_build::latex_build_exists;
 use lookin::editor::editor::*;
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM,
                                   EDITOR_MOVE_DOWN, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT, EDITOR_MOVE_UP};
@@ -1214,9 +1215,9 @@ fn save() {
         assert_eq!(read(&a), "mine\r\n");
         // A LaTeX document: its PDF built, not previewed
         events_clear();
-        assert!((*app).latex_build.is_null());
+        assert!(!latex_build_exists(app_static(app)));
         open_file(app, "doc.tex", &tex);
-        assert!(!(*app).latex_build.is_null()); // its PDF looked for
+        assert!(latex_build_exists(app_static(app))); // its PDF looked for
         spin(30); // (the status refreshed after the switch)
         events_clear();
         assert_ne!(editor_save_current(app), 0);

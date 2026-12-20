@@ -18,7 +18,7 @@ use glib::gobject_ffi as gobject;
 use gtk4::ffi as g;
 use gtk4::gio::ffi as gio;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_STATUS_CHANGED};
-use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::app_types::{app_static, AppData, EditorTab};
 use lookin::explorer::fs_watch::monitor_file;
 use lookin::latex::latex_build::*;
 use lookin::latex::latex_sync::{latex_sync_free, latex_sync_init};
@@ -169,7 +169,7 @@ fn teardown() {
     // SAFETY: the AppData of setup(), not used after
     unsafe {
         latex_build_free(app);
-        assert!((*app).latex_build.is_null());
+        assert!(!latex_build_exists(app_static(app)));
         assert!((*app).latex_saved_path.is_null());
         spin(50);
         monitor_file(app, null());
@@ -276,7 +276,7 @@ fn show_pdf() {
         // Not built yet: nothing
         (*app).last_focused_editor = tab(0);
         latex_build_show_pdf(app, tab_path(0));
-        assert!(!(*app).latex_build.is_null());
+        assert!(latex_build_exists(app_static(app)));
         spin(300);
         check_calls("");
         // Built: the chapter's main document's PDF is shown
@@ -298,7 +298,7 @@ fn show_pdf() {
         latex_build_show_pdf(app, tab_path(1));
         latex_build_show_pdf(app, null());
         latex_build_show_pdf(null_mut(), tab_path(0));
-        assert!((*app).latex_build.is_null());
+        assert!(!latex_build_exists(app_static(app)));
         (*app).last_focused_editor = tab(0);
         latex_build_show_pdf(app, tab_path(0));
         latex_build_show_pdf(app, tab_path(1));
