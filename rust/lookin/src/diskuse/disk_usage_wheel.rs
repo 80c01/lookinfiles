@@ -11,17 +11,15 @@
 //! Written on the C API of GTK, as the C was.
 
 use super::disk_usage_map::{disk_usage_map_c_handlers, FolderHandler, NameHandler};
-use crate::core::disk_scan::{disk_node_entries, disk_node_other_files_count, disk_node_path, DiskEntry, DiskNode};
+use crate::core::disk_scan::{node_entries, other_files_count, DiskEntry, DiskNode};
 use crate::core::disk_stats::disk_format_percent;
 use crate::core::sunburst_layout::{sunburst_frame, sunburst_locate, sunburst_ring_radii, sunburst_split, SunburstFrame};
 use crate::gettext::{ntr, tr};
-use crate::glib::array_items;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::theme::palette::{rgb, PAL_ACCENT, PAL_BADGE_FG, PAL_BG_BLOCK, PAL_BG_VIEW, PAL_FG_MUTED, PAL_FG_STRONG,
                             PAL_FG_SUBTLE, PAL_ICON_BLUE, PAL_ICON_GREEN, PAL_ICON_GREY, PAL_ICON_GREY_LIGHT,
                             PAL_ICON_ORANGE, PAL_ICON_PINK, PAL_ICON_PURPLE, PAL_ICON_RED, PAL_ICON_YELLOW};
 use gtk4::cairo;
-use gtk4::glib::ffi as glib;
 use gtk4::pango;
 use gtk4::prelude::*;
 use std::cell::RefCell;
@@ -124,9 +122,7 @@ unsafe fn lay_out(w: &mut Wheel, node: *mut DiskNode, a0: f64, a1: f64, ring: u3
     if ring >= RINGS || a1 - a0 < MIN_ANGLE {
         return;
     }
-    let array = disk_node_entries(node, MAX_ENTRIES);
-    let entries: Vec<DiskEntry> = array_items::<DiskEntry>(array).to_vec();
-    glib::g_array_unref(array.cast());
+    let entries: Vec<DiskEntry> = node.as_ref().map_or_else(Vec::new, |n| node_entries(n, MAX_ENTRIES as usize));
     let weights: Vec<f64> = entries.iter().map(|e| e.size as f64).collect();
     // A folder whose content is not all in its entries keeps the rest empty
     let mut whole = 0.0;
@@ -191,7 +187,7 @@ fn arc_path(cr: &cairo::Context, f: &SunburstFrame, a: &Arc) {
 /// "12 other files", or "34 more" for the smallest entries summed up
 fn other_text(a: &Arc) -> String {
     // SAFETY: the parent of an arc is a live node of the folder shown
-    let others = !a.parent.is_null() && a.count == unsafe { disk_node_other_files_count(a.parent) };
+    let others = unsafe { a.parent.as_ref() }.is_some_and(|p| a.count == other_files_count(p));
     let format = if others { ntr("%s other file", "%s other files", a.count) } else { ntr("%s more", "%s more", a.count) };
     format.to_string_lossy().replacen("%s", &a.count.to_string(), 1)
 }
@@ -307,8 +303,8 @@ fn arc_at(w: &Wheel, area: &gtk4::DrawingArea, x: f64, y: f64) -> (Option<Arc>, 
 
 /// The full path of a node of the tree
 fn node_path(node: *const DiskNode) -> Vec<u8> {
-    // SAFETY: a live node of the folder shown; the new string taken here
-    unsafe { crate::glib::take(disk_node_path(node)) }.unwrap_or_default()
+    // SAFETY: NULL or a live node of the folder shown
+    unsafe { node.as_ref() }.map(crate::core::disk_scan::node_path).unwrap_or_default()
 }
 
 /// Full path of an arc, None for ArcKind::Other

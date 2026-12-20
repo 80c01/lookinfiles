@@ -6,7 +6,6 @@
 //! every folder. A click on a group (Enter on the one with the focus) asks
 //! for a Deep Search of its files below the folder.
 
-use crate::core::disk_scan::disk_node_path;
 use crate::core::disk_scan::{DiskNode, DiskTally};
 use crate::core::disk_stats::{disk_age_criteria, disk_age_label, disk_age_name, disk_group_tip, disk_size_criteria,
                               disk_size_label, disk_size_name};
@@ -148,8 +147,8 @@ fn search_group(c: &Charts, size: bool, group: c_uint) {
     } else if group >= AGE_COUNT || n.ages[group as usize].count == 0 {
         return;
     }
-    // SAFETY: the live node; the new string taken here
-    let folder = unsafe { crate::glib::take(disk_node_path(node)) }.map(|v| crate::glib::cstring(&v));
+    // SAFETY: NULL or the live node
+    let folder = unsafe { node.as_ref() }.map(|n| crate::glib::cstring(&crate::core::disk_scan::node_path(n)));
     let mut r = DeepSearchRequest { folder: opt_ptr(&folder), ..Default::default() };
     let (a, b) = criteria(if size { disk_size_criteria } else { disk_age_criteria }, group as c_int);
     if size {

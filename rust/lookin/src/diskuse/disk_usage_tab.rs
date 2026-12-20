@@ -16,7 +16,7 @@ use super::disk_usage_wheel::DiskUsageWheelHandlers;
 use crate::core::app_events::{app_emit, app_layout_begin, app_notice};
 use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_RUN_DEEP_SEARCH};
 use crate::core::app_types::{AppData, VirtualLayout};
-use crate::core::disk_scan::{disk_node_path, disk_scan_find, disk_scan_remove};
+use crate::core::disk_scan::{disk_scan_find, disk_scan_remove};
 use crate::core::disk_scan::{disk_scan_cancelled, disk_scan_exclude, disk_scan_free, disk_scan_new, disk_scan_root,
                              disk_scan_root_path, disk_scan_run, disk_scan_snapshot, disk_scan_snapshot_clear,
                              disk_scan_stats, DiskNode, DiskScan, DiskScanSnapshot};
@@ -253,8 +253,8 @@ fn display(app: *mut AppData, path: *const c_char) -> String {
 
 /// The full path of a node of the tree read
 fn node_path(node: *mut DiskNode) -> Option<CString> {
-    // SAFETY: a node of the tree read; the new string taken
-    unsafe { crate::glib::take(disk_node_path(node)) }.map(|v| crate::glib::cstring(&v))
+    // SAFETY: NULL or a node of the tree read
+    unsafe { node.as_ref() }.map(|n| crate::glib::cstring(&crate::core::disk_scan::node_path(n)))
 }
 
 /// The header buttons for what can be done now

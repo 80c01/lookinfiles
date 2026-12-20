@@ -8,17 +8,15 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::core::disk_scan::{disk_node_entries, disk_node_other_files_count, disk_node_path, DiskEntry, DiskNode};
+use crate::core::disk_scan::{node_entries, other_files_count, DiskEntry, DiskNode};
 use crate::core::disk_stats::{disk_format_percent, disk_kind_of_extension};
 use crate::core::treemap_layout::{squarify, TreemapRect};
 use crate::gettext::{ntr, tr};
-use crate::glib::array_items;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::theme::palette::{rgb, PAL_ACCENT, PAL_BADGE_FG, PAL_BG_BLOCK, PAL_BG_VIEW, PAL_BORDER, PAL_FG_SUBTLE,
                             PAL_FG_TEXT, PAL_ICON_BLUE, PAL_ICON_GREEN, PAL_ICON_GREY, PAL_ICON_GREY_LIGHT,
                             PAL_ICON_ORANGE, PAL_ICON_PINK, PAL_ICON_PURPLE, PAL_ICON_RED, PAL_ICON_YELLOW};
 use gtk4::cairo;
-use gtk4::glib::ffi as glib;
 use gtk4::pango;
 use gtk4::prelude::*;
 use std::cell::RefCell;
@@ -143,9 +141,7 @@ unsafe fn kind_of_name(name: *const c_char) -> c_int {
 }
 
 unsafe fn lay_out(m: &mut Map, node: *mut DiskNode, area: TreemapRect, depth: u32, top: *const c_char) {
-    let array = disk_node_entries(node, MAX_ENTRIES);
-    let entries: Vec<DiskEntry> = array_items::<DiskEntry>(array).to_vec();
-    glib::g_array_unref(array.cast());
+    let entries: Vec<DiskEntry> = node.as_ref().map_or_else(Vec::new, |n| node_entries(n, MAX_ENTRIES as usize));
     if entries.is_empty() {
         return;
     }
@@ -214,7 +210,7 @@ fn set_color(cr: &cairo::Context, role: usize, alpha: f64) {
 /// "12 other files", or "34 more" for the smallest entries summed up
 fn other_text(t: &Tile) -> String {
     // SAFETY: the parent of a tile is a live node of the folder shown
-    let others = !t.parent.is_null() && t.count == unsafe { disk_node_other_files_count(t.parent) };
+    let others = unsafe { t.parent.as_ref() }.is_some_and(|p| t.count == other_files_count(p));
     let format = if others { ntr("%s other file", "%s other files", t.count) } else { ntr("%s more", "%s more", t.count) };
     format.to_string_lossy().replacen("%s", &t.count.to_string(), 1)
 }
@@ -323,8 +319,8 @@ fn tile_at(m: &Map, x: f64, y: f64) -> Option<Tile> {
 
 /// The full path of a node of the tree
 fn node_path(node: *const DiskNode) -> Vec<u8> {
-    // SAFETY: a live node of the folder shown; the new string taken here
-    unsafe { crate::glib::take(disk_node_path(node)) }.unwrap_or_default()
+    // SAFETY: NULL or a live node of the folder shown
+    unsafe { node.as_ref() }.map(crate::core::disk_scan::node_path).unwrap_or_default()
 }
 
 /// Full path of a rectangle, None for TileKind::Other

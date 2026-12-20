@@ -12,7 +12,6 @@ use std::ptr::null_mut;
 extern "C" {
     fn g_array_remove_index(array: *mut GArray, index: c_uint) -> *mut GArray;
     fn g_ptr_array_remove_index(array: *mut GPtrArray, index: c_uint) -> *mut c_void;
-    fn g_build_filenamev(args: *mut *mut c_char) -> *mut c_char;
 }
 
 /// DiskEntry
@@ -51,8 +50,9 @@ fn split(rel: &[u8]) -> Vec<&[u8]> {
     }
 }
 
-unsafe fn child_named(node: *mut DiskNode, name: &[u8]) -> Option<(usize, *mut DiskNode)> {
-    glib::ptr_array_items::<DiskNode>((*node).children).iter().enumerate().find(|(_, &c)| cstr((*c).name) == Some(name)).map(|(i, &c)| (i, c))
+/// The index of the sub-folder of node named name
+fn child_index(node: &DiskNode, name: &[u8]) -> Option<usize> {
+    node.child_nodes().position(|c| c.name_bytes() == name)
 }
 
 /// The folder at parts below the root, NULL if none
@@ -65,7 +65,7 @@ unsafe fn walk(w: &Work, parts: &[&[u8]]) -> *mut DiskNode {
         if part.is_empty() {
             continue;
         }
-        node = child_named(node, part).map_or(null_mut(), |(_, c)| c);
+        node = child_index(&*node, part).map_or(null_mut(), |i| glib::ptr_array_items::<DiskNode>((*node).children)[i]);
     }
     node
 }
@@ -131,8 +131,8 @@ pub unsafe extern "C" fn disk_scan_remove(s: *mut DiskScan, path: *const c_char)
     let (size, disk, files, dirs);
     let mut sizes = [DiskTally::default(); SIZE_COUNT];
     let mut ages = [DiskTally::default(); AGE_COUNT];
-    if let Some((index, folder)) = child_named(parent, name) {
-        let f = &*folder;
+    if let Some(index) = child_index(&*parent, name) {
+        let f = &*glib::ptr_array_items::<DiskNode>((*parent).children)[index];
         size = f.size;
         disk = f.disk;
         files = f.n_files;
@@ -193,69 +193,88 @@ pub unsafe extern "C" fn disk_scan_remove(s: *mut DiskScan, path: *const c_char)
     1
 }
 
-/// # Safety
-/// `node` is NULL or a node of a tree
-pub unsafe extern "C" fn disk_node_path(node: *const DiskNode) -> *mut c_char {
-    if node.is_null() {
-        return null_mut();
+impl DiskNode {
+    /// The node's name (the root's: its whole path)
+    pub fn name_bytes(&self) -> &[u8] {
+        // SAFETY: name is NULL or a C string owned by the node
+        unsafe { cstr(self.name) }.unwrap_or_default()
     }
-    let mut parts: Vec<*mut c_char> = Vec::new();
-    let mut n = node;
-    while !n.is_null() {
-        parts.push((*n).name);
-        n = (*n).parent;
+
+    /// The folder holding this one, None for the root
+    pub fn parent_node(&self) -> Option<&DiskNode> {
+        // SAFETY: parent is NULL or the live node owning this one
+        unsafe { self.parent.as_ref() }
     }
-    parts.reverse();
-    parts.push(null_mut());
-    g_build_filenamev(parts.as_mut_ptr())
+
+    /// The sub-folders, largest first
+    pub fn child_nodes(&self) -> impl Iterator<Item = &DiskNode> {
+        // SAFETY: children is NULL or an array of live nodes owned by this one
+        unsafe { glib::ptr_array_items::<DiskNode>(self.children) }.iter().map(|&c| {
+            // SAFETY: as above, never NULL
+            unsafe { &*c }
+        })
+    }
+
+    /// The files listed (the largest), largest first
+    pub fn listed_files(&self) -> &[DiskFile] {
+        // SAFETY: files is NULL or an array of DiskFile owned by the node
+        unsafe { glib::array_items::<DiskFile>(self.files) }
+    }
 }
 
-/// # Safety
-/// `node` is NULL or a node
-pub unsafe extern "C" fn disk_node_other_files_size(node: *const DiskNode) -> u64 {
-    let Some(n) = node.as_ref() else { return 0 };
-    let listed = glib::array_items::<DiskFile>(n.files).iter().fold(0u64, |a, f| a.wrapping_add(f.size));
+/// The path of a node: its parents' names joined
+pub fn node_path(node: &DiskNode) -> Vec<u8> {
+    let mut names = vec![node.name_bytes()];
+    let mut n = node;
+    while let Some(p) = n.parent_node() {
+        names.push(p.name_bytes());
+        n = p;
+    }
+    let mut path = Vec::new();
+    for name in names.iter().rev() {
+        path = if path.is_empty() { name.to_vec() } else { glib::build_filename(&path, name) };
+    }
+    path
+}
+
+
+/// The size of the files of node not listed
+pub fn other_files_size(n: &DiskNode) -> u64 {
+    let listed = n.listed_files().iter().fold(0u64, |a, f| a.wrapping_add(f.size));
     n.files_size.saturating_sub(listed)
 }
 
-/// # Safety
-/// `node` is NULL or a node
-pub unsafe extern "C" fn disk_node_other_files_count(node: *const DiskNode) -> u64 {
-    let Some(n) = node.as_ref() else { return 0 };
-    let listed = if n.files.is_null() { 0 } else { (*n.files).len as u64 };
-    n.files_count.saturating_sub(listed)
+/// The number of files of node not listed
+pub fn other_files_count(n: &DiskNode) -> u64 {
+    n.files_count.saturating_sub(n.listed_files().len() as u64)
 }
 
-/// # Safety
-/// `node` is NULL or a node
-pub unsafe extern "C" fn disk_node_entries(node: *mut DiskNode, max: c_uint) -> *mut GArray {
+
+
+/// The entries of node, largest first: its folders, its listed files and
+/// the others; past max (0: no limit), the smallest summed up in one
+pub fn node_entries(node: &DiskNode, max: usize) -> Vec<DiskEntry> {
     let mut entries: Vec<DiskEntry> = Vec::new();
-    if !node.is_null() {
-        for &c in glib::ptr_array_items::<DiskNode>((*node).children) {
-            if (*c).size > 0 {
-                entries.push(DiskEntry { size: (*c).size, dir: c, file: std::ptr::null(), count: 0 });
-            }
-        }
-        for f in glib::array_items::<DiskFile>((*node).files) {
-            if f.size > 0 {
-                entries.push(DiskEntry { size: f.size, dir: null_mut(), file: f.name, count: 0 });
-            }
-        }
-        let other = DiskEntry { size: disk_node_other_files_size(node), dir: null_mut(), file: std::ptr::null(), count: disk_node_other_files_count(node) };
-        if other.size > 0 {
-            entries.push(other);
-        }
-        entries.sort_by(|a, b| b.size.cmp(&a.size));
-        let max = max as usize;
-        if max > 0 && entries.len() > max {
-            let mut rest = DiskEntry { size: 0, dir: null_mut(), file: std::ptr::null(), count: 0 };
-            for e in &entries[max - 1..] {
-                rest.size = rest.size.wrapping_add(e.size);
-                rest.count = rest.count.wrapping_add(if e.count > 0 { e.count } else { 1 });
-            }
-            entries.truncate(max - 1);
-            entries.push(rest);
-        }
+    for c in node.child_nodes().filter(|c| c.size > 0) {
+        entries.push(DiskEntry { size: c.size, dir: (c as *const DiskNode).cast_mut(), file: std::ptr::null(), count: 0 });
     }
-    glib::array_from(&entries)
+    for f in node.listed_files().iter().filter(|f| f.size > 0) {
+        entries.push(DiskEntry { size: f.size, dir: null_mut(), file: f.name, count: 0 });
+    }
+    let other = DiskEntry { size: other_files_size(node), dir: null_mut(), file: std::ptr::null(), count: other_files_count(node) };
+    if other.size > 0 {
+        entries.push(other);
+    }
+    entries.sort_by(|a, b| b.size.cmp(&a.size));
+    if max > 0 && entries.len() > max {
+        let mut rest = DiskEntry { size: 0, dir: null_mut(), file: std::ptr::null(), count: 0 };
+        for e in &entries[max - 1..] {
+            rest.size = rest.size.wrapping_add(e.size);
+            rest.count = rest.count.wrapping_add(if e.count > 0 { e.count } else { 1 });
+        }
+        entries.truncate(max - 1);
+        entries.push(rest);
+    }
+    entries
 }
+

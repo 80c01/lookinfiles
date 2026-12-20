@@ -8,7 +8,7 @@
 
 use super::disk_usage_map::NameHandler;
 use crate::core::app_types::AppData;
-use crate::core::disk_scan::{disk_node_other_files_count, disk_node_other_files_size, disk_node_path, DiskFile,
+use crate::core::disk_scan::{node_path, other_files_count, other_files_size, DiskFile,
                              DiskNode, DiskScanSnapshot};
 use crate::core::disk_stats::{disk_format_percent, disk_percent};
 use crate::core::path_copy::{copy_path, PATH_COPY_ABSOLUTE};
@@ -659,7 +659,7 @@ pub unsafe fn disk_usage_list_show_node(list: &gtk4::Widget, node: *mut DiskNode
     dl.shown_files.set(false);
     let mut rows: Vec<DuRow> = Vec::new();
     if let Some(n) = node.as_ref() {
-        let path = crate::glib::take(disk_node_path(node)).unwrap_or_default();
+        let path = node_path(n);
         for &c in ptr_array_items::<DiskNode>(n.children) {
             let r = folder_row(&*c, &path, n.size);
             r.imp().d.borrow_mut().node = c;
@@ -671,9 +671,9 @@ pub unsafe fn disk_usage_list_show_node(list: &gtk4::Widget, node: *mut DiskNode
             r.imp().d.borrow_mut().mtime = f.mtime;
             rows.push(r);
         }
-        let other = disk_node_other_files_count(node);
+        let other = other_files_count(n);
         if other > 0 {
-            rows.push(other_row(other, disk_node_other_files_size(node), n.size, false));
+            rows.push(other_row(other, other_files_size(n), n.size, false));
         }
     }
     set_rows(&dl, rows, select);

@@ -2,7 +2,7 @@
 //! folders, exclusions, filters, removals. (The /disk_stats cases of the
 //! old test are the suite core/disk_stats.rs.)
 
-use crate::support::{borrowed, cstr, owned, tmp_dir, Suite};
+use crate::support::{borrowed, cstr, tmp_dir, Suite};
 use lookin::core::disk_scan::*;
 use lookin::glib::{GArray, GPtrArray};
 use std::ffi::{c_char, c_int, c_void};
@@ -192,9 +192,8 @@ fn sizes() {
     assert_eq!(s(aitem::<DiskFile>(root.files, 1).name), Some("b.log"));
 
     let x = child_named(child_named(docs, "deep").unwrap(), "x").expect("x");
-    // SAFETY: a node of the scan; the path handed over
-    let path = unsafe { owned(disk_node_path(x)) };
-    assert_eq!(path.as_deref(), Some(ps(&dir.join("docs").join("deep").join("x"))));
+    let path = String::from_utf8(node_path(x)).unwrap();
+    assert_eq!(path, ps(&dir.join("docs").join("deep").join("x")));
 
     let st = s_.stats();
     assert_eq!(st.size, 6110);
@@ -224,7 +223,7 @@ fn sizes() {
     assert_eq!(hash_size(st.extensions), 4);
 }
 
-/// disk_node_entries(), unreffed with it
+/// An array handed over, unreffed with it
 struct Entries(*mut GArray);
 
 impl Drop for Entries {
@@ -238,17 +237,14 @@ fn entries() {
     let t = make_tree();
     let s_ = scan_dir(&t.0);
     let root = s_.root();
-    // SAFETY: the scan's root; the array handed over
-    let e = Entries(unsafe { disk_node_entries(root, 0) });
-    assert_eq!(alen(e.0), 3); // docs, a.txt, b.log ("empty" has no size)
-    assert!(aitem::<DiskEntry>(e.0, 0).dir == child_named(root, "docs").unwrap() as *mut DiskNode);
-    assert_eq!(s(aitem::<DiskEntry>(e.0, 1).file), Some("a.txt"));
-    assert_eq!(aitem::<DiskEntry>(e.0, 2).size, 10);
-    drop(e);
-    // SAFETY: as above
-    let e = Entries(unsafe { disk_node_entries(root, 2) }); // the smallest summed up
-    assert_eq!(alen(e.0), 2);
-    let rest = aitem::<DiskEntry>(e.0, 1);
+    let e = node_entries(root, 0);
+    assert_eq!(e.len(), 3); // docs, a.txt, b.log ("empty" has no size)
+    assert!(e[0].dir == child_named(root, "docs").unwrap() as *mut DiskNode);
+    assert_eq!(s(e[1].file), Some("a.txt"));
+    assert_eq!(e[2].size, 10);
+    let e = node_entries(root, 2); // the smallest summed up
+    assert_eq!(e.len(), 2);
+    let rest = &e[1];
     assert!(rest.dir.is_null());
     assert!(rest.file.is_null());
     assert_eq!(rest.size, 110);
@@ -312,11 +308,8 @@ fn other_files() {
     let root = s_.root();
     assert_eq!(alen(root.files) as u64, DISK_SCAN_DIR_FILES);
     assert_eq!(aitem::<DiskFile>(root.files, 0).size, DISK_SCAN_DIR_FILES + 5);
-    // SAFETY: the scan's root
-    unsafe {
-        assert_eq!(disk_node_other_files_count(root), 5);
-        assert_eq!(disk_node_other_files_size(root), 1 + 2 + 3 + 4 + 5);
-    }
+    assert_eq!(other_files_count(root), 5);
+    assert_eq!(other_files_size(root), 1 + 2 + 3 + 4 + 5);
     assert_eq!(root.size, total);
     // SAFETY: the scan's statistics; the array handed over
     let ext = Entries(unsafe { lookin::core::disk_stats::disk_stats_top_extensions(disk_scan_stats(s_.0), 10) });
