@@ -153,3 +153,10 @@ pub fn clear_rust_data<O: IsA<gtk4::glib::Object>, T: 'static>(object: &O, key: 
     // SAFETY: data under this key is an Rc<T> (set_rust_data())
     drop(unsafe { object.as_ref().steal_data::<std::rc::Rc<T>>(&key) });
 }
+
+/// Take the Rust data of set_rust_data() out of the object (None when absent)
+pub fn take_rust_data<O: IsA<gtk4::glib::Object>, T: 'static>(object: &O, key: &str) -> Option<std::rc::Rc<T>> {
+    let key = typed_key::<T>(key);
+    // SAFETY: data under this key is an Rc<T> (set_rust_data())
+    unsafe { object.as_ref().steal_data::<std::rc::Rc<T>>(&key) }
+}

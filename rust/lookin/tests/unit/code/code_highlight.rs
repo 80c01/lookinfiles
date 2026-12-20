@@ -145,7 +145,7 @@ fn words() {
     assert_eq!(w.marks(), "");
     // Detached: nothing more
     // SAFETY: the world's tab
-    unsafe { code_highlight_detach(w.tab) };
+    code_highlight_detach(w.tab);
     w.cursor_at(17);
     wait_ms(400);
     assert_eq!(w.marks(), "");

@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	9514	12788	1653	0	0	61
+# total	9497	12788	1651	0	0	61
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -28,7 +28,7 @@ rust/lookin/src/code/code_diag.rs	2	21	0	0	0	0
 rust/lookin/src/code/code_edits.rs	0	2	0	0	0	0
 rust/lookin/src/code/code_goto.rs	0	5	0	0	0	0
 rust/lookin/src/code/code_help.rs	18	14	5	0	0	0
-rust/lookin/src/code/code_highlight.rs	17	9	2	0	0	0
+rust/lookin/src/code/code_highlight.rs	0	9	0	0	0	0
 rust/lookin/src/code/code_intel.rs	3	111	0	0	0	0
 rust/lookin/src/code/code_nav.rs	5	40	0	0	0	0
 rust/lookin/src/code/code_outline.rs	0	6	0	0	0	0
@@ -162,7 +162,7 @@ rust/lookin/src/git/git_stash_view.rs	0	4	0	0	0	0
 rust/lookin/src/git/git_state.rs	18	32	14	0	0	0
 rust/lookin/src/git/git_tab.rs	9	18	6	0	0	0
 rust/lookin/src/glib.rs	130	432	12	0	0	0
-rust/lookin/src/gtk_glue.rs	15	14	1	0	0	0
+rust/lookin/src/gtk_glue.rs	16	14	1	0	0	0
 rust/lookin/src/jupyter/ipynb_bar.rs	1	0	0	0	0	0
 rust/lookin/src/jupyter/ipynb_menu.rs	7	0	0	0	0	0
 rust/lookin/src/jupyter/ipynb_python.rs	2	3	0	0	0	0
@@ -312,7 +312,7 @@ rust/lookin/tests/unit/code/code_diag.rs	4	13	2	0	0	0
 rust/lookin/tests/unit/code/code_edits.rs	6	5	0	0	0	0
 rust/lookin/tests/unit/code/code_goto.rs	11	16	1	0	0	0
 rust/lookin/tests/unit/code/code_help.rs	14	9	0	0	0	0
-rust/lookin/tests/unit/code/code_highlight.rs	6	5	0	0	0	0
+rust/lookin/tests/unit/code/code_highlight.rs	5	5	0	0	0	0
 rust/lookin/tests/unit/code/code_intel.rs	11	16	0	0	0	0
 rust/lookin/tests/unit/code/code_nav.rs	16	16	1	0	0	0
 rust/lookin/tests/unit/code/code_outline.rs	6	5	0	0	0	0

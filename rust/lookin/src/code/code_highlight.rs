@@ -4,6 +4,8 @@
 //! server giving documentHighlightProvider says which ones, otherwise (or
 //! when it fails) the same whole word. An edit clears them.
 
+#![forbid(unsafe_code)]
+
 use crate::code::code_intel::{code_intel_byte_index, code_intel_cancel, code_intel_provides, code_intel_request_with,
                               code_intel_server_column, CODE_INTEL_READY};
 use crate::code::code_nav::code_nav_is_code;
@@ -13,7 +15,8 @@ use crate::code::lsp_protocol::lsp_params_position;
 use crate::core::app_types::{AppData, EditorTab};
 use crate::formats::json_view::JsonValue;
 use crate::theme::text_tags::{text_tag_create, TagVal};
-use gtk4::glib::translate::from_glib_none;
+use crate::editor::editor_defs::{tab_buffer, tab_path, tab_ref, tab_view};
+use crate::gtk_glue::{rust_data, set_rust_data, take_rust_data};
 use gtk4::prelude::*;
 use gtk4::{glib, TextBuffer, TextIter};
 use std::cell::RefCell;
@@ -45,20 +48,16 @@ struct Highlight {
 type H = Rc<RefCell<Highlight>>;
 
 /// The view of tab, if it has one
-unsafe fn view_of(tab: *mut EditorTab) -> Option<gtk4::Widget> {
-    if tab.is_null() || (*tab).view.is_null() {
-        return None;
-    }
-    Some(from_glib_none((*tab).view))
+fn view_of(tab: *mut EditorTab) -> Option<gtk4::Widget> {
+    tab_view(tab).map(|v| v.upcast())
 }
 
 /// The Highlight of a view
 fn highlight_of(view: &gtk4::Widget) -> Option<H> {
-    // SAFETY: only code_highlight_attach() sets this key, to an H
-    unsafe { view.data::<H>(HIGHLIGHT_KEY).map(|h| h.as_ref().clone()) }
+    rust_data::<_, RefCell<Highlight>>(view, HIGHLIGHT_KEY)
 }
 
-unsafe fn cancel_request(h: &mut Highlight) {
+fn cancel_request(h: &mut Highlight) {
     if h.request != 0 {
         code_intel_cancel(h.app, h.tab, h.request);
     }
@@ -66,7 +65,7 @@ unsafe fn cancel_request(h: &mut Highlight) {
 }
 
 /// Forget the lookup; unmark (without a borrow: the buffer emits signals)
-unsafe fn clear(h: &H) {
+fn clear(h: &H) {
     let buf = {
         let mut hm = h.borrow_mut();
         hm.serial = hm.serial.wrapping_add(1);
@@ -119,12 +118,12 @@ fn iter_at(buf: &TextBuffer, line: c_int, index: c_int) -> Option<TextIter> {
 }
 
 /// The language of the file of tab
-unsafe fn lang_of(tab: *mut EditorTab) -> c_int {
-    code_lang_from_name(crate::glib::cstr((*tab).path).unwrap_or_default())
+fn lang_of(tab: *mut EditorTab) -> c_int {
+    code_lang_from_name(&tab_path(tab).unwrap_or_default())
 }
 
-unsafe fn on_server_highlights(app: *mut AppData, tab: *mut EditorTab, result: Option<&JsonValue>, utf8: bool,
-                               weak: &Weak<RefCell<Highlight>>, serial: c_uint, word: &str) {
+fn on_server_highlights(app: *mut AppData, tab: *mut EditorTab, result: Option<&JsonValue>, utf8: bool,
+                        weak: &Weak<RefCell<Highlight>>, serial: c_uint, word: &str) {
     let Some(h) = weak.upgrade() else { return };
     let buf = {
         let mut hm = h.borrow_mut();
@@ -142,7 +141,7 @@ unsafe fn on_server_highlights(app: *mut AppData, tab: *mut EditorTab, result: O
     };
     ensure_tag(&buf);
     for p in &places {
-        let path = crate::editor::editor_defs::tab_path(tab).unwrap_or_default();
+        let path = tab_path(tab).unwrap_or_default();
         let byte = |line, column| code_intel_byte_index(app, &path, line, column, utf8);
         let (Some(s), Some(e)) = (iter_at(&buf, p.line, byte(p.line, p.column)),
                                   iter_at(&buf, p.end_line, byte(p.end_line, p.end_column)))
@@ -158,7 +157,7 @@ unsafe fn on_server_highlights(app: *mut AppData, tab: *mut EditorTab, result: O
 }
 
 /// The identifier at the cursor: (line, start, end, word)
-unsafe fn word_at_cursor(h: &Highlight) -> Option<(c_int, c_int, c_int, String)> {
+fn word_at_cursor(h: &Highlight) -> Option<(c_int, c_int, c_int, String)> {
     let buf = &h.buffer;
     let it = buf.iter_at_mark(&buf.get_insert());
     if buf.has_selection() || buf.char_count() >= HIGHLIGHT_MAX_CHARS || !code_nav_is_code(h.tab) {
@@ -175,7 +174,7 @@ unsafe fn word_at_cursor(h: &Highlight) -> Option<(c_int, c_int, c_int, String)>
     Some((it.line(), ws, we, text[ws as usize..we as usize].to_string()))
 }
 
-unsafe fn on_timer(h: &H) {
+fn on_timer(h: &H) {
     let (found, line) = {
         let mut hm = h.borrow_mut();
         hm.timer = None;
@@ -206,8 +205,8 @@ unsafe fn on_timer(h: &H) {
         };
         let weak = Rc::downgrade(h);
         let looked_up = word.clone();
-        // SAFETY: code_intel answers with the app and an open tab
-        let func = Box::new(move |app, tab, result: Option<&JsonValue>, utf8| unsafe {
+        // code_intel answers with the app and an open tab
+        let func = Box::new(move |app, tab, result: Option<&JsonValue>, utf8| {
             on_server_highlights(app, tab, result, utf8, &weak, serial, &looked_up)
         });
         request = code_intel_request_with(app, tab, CODE_INTEL_READY, Some(PROVIDER),
@@ -224,8 +223,8 @@ fn schedule(h: &H) {
     let weak = Rc::downgrade(h);
     let timer = glib::timeout_add_local_once(HIGHLIGHT_DELAY, move || {
         if let Some(h) = weak.upgrade() {
-            // SAFETY: the tab lives as long as its view (and its Highlight)
-            unsafe { on_timer(&h) };
+            // the tab lives as long as its view (and its Highlight)
+            on_timer(&h);
         }
     });
     let old = h.borrow_mut().timer.replace(timer);
@@ -235,7 +234,7 @@ fn schedule(h: &H) {
 }
 
 /// An edit may make or break occurrences, and moves them: look again
-unsafe fn on_edit(h: &H) {
+fn on_edit(h: &H) {
     let idle = {
         let hm = h.borrow();
         hm.line < 0 && !hm.shown
@@ -248,9 +247,8 @@ unsafe fn on_edit(h: &H) {
 }
 
 /// The view is going: stop, disconnect, forget its Highlight
-unsafe fn on_view_destroy(view: &gtk4::Widget) {
-    // SAFETY: only code_highlight_attach() sets this key, to an H
-    let Some(h) = view.steal_data::<H>(HIGHLIGHT_KEY) else { return };
+fn on_view_destroy(view: &gtk4::Widget) {
+    let Some(h) = take_rust_data::<_, RefCell<Highlight>>(view, HIGHLIGHT_KEY) else { return };
     let mut hm = h.borrow_mut();
     if let Some(timer) = hm.timer.take() {
         timer.remove();
@@ -266,10 +264,7 @@ unsafe fn on_view_destroy(view: &gtk4::Widget) {
 }
 
 /// Stop marking the occurrences in tab (its view is going)
-///
-/// # Safety
-/// `tab` is NULL or an editor tab.
-pub unsafe extern "C" fn code_highlight_detach(tab: *mut EditorTab) {
+pub fn code_highlight_detach(tab: *mut EditorTab) {
     if let Some(view) = view_of(tab) {
         on_view_destroy(&view);
     }
@@ -277,29 +272,23 @@ pub unsafe extern "C" fn code_highlight_detach(tab: *mut EditorTab) {
 
 /// Mark the occurrences of the identifier at the cursor of tab (once per
 /// view)
-///
-/// # Safety
-/// `app` is the application's data; `tab` is NULL or an editor tab.
-pub unsafe extern "C" fn code_highlight_attach(app: *mut AppData, tab: *mut EditorTab) {
+pub fn code_highlight_attach(app: *mut AppData, tab: *mut EditorTab) {
     let Some(view) = view_of(tab) else { return };
-    if (*tab).buffer.is_null() || highlight_of(&view).is_some() {
+    let Some(buffer) = tab_buffer(tab) else { return };
+    if highlight_of(&view).is_some() {
         return;
     }
-    let buffer: TextBuffer = from_glib_none((*tab).buffer);
     let h: H = Rc::new(RefCell::new(Highlight { app, tab, buffer: buffer.clone(), timer: None, serial: 0, request: 0,
                                                 shown: false, line: -1, start: 0, end: 0, handlers: Vec::new(),
                                                 destroy_handler: None }));
-    view.set_data(HIGHLIGHT_KEY, h.clone());
-    let destroy = view.connect_destroy(|view| {
-        // SAFETY: the view's Highlight, its tab still there
-        unsafe { on_view_destroy(view) }
-    });
+    set_rust_data(&view, HIGHLIGHT_KEY, h.clone());
+    let destroy = view.connect_destroy(on_view_destroy);
     let edited = |h: &H| {
         let weak = Rc::downgrade(h);
         move |_: &[glib::Value]| -> Option<glib::Value> {
             if let Some(h) = weak.upgrade() {
-                // SAFETY: the tab lives as long as its view (and its Highlight)
-                unsafe { on_edit(&h) };
+                // the tab lives as long as its view (and its Highlight)
+                on_edit(&h);
             }
             None
         }
@@ -309,8 +298,9 @@ pub unsafe extern "C" fn code_highlight_attach(app: *mut AppData, tab: *mut Edit
     let weak = Rc::downgrade(&h);
     let moved = buffer.connect_cursor_position_notify(move |_| {
         let Some(h) = weak.upgrade() else { return };
-        // SAFETY: the tab lives as long as its view (and its Highlight)
-        if unsafe { (*h.borrow().tab).view_passive } != 0 {
+        // the tab lives as long as its view (and its Highlight)
+        let tab = h.borrow().tab;
+        if tab_ref(tab).is_some_and(|t| t.view_passive != 0) {
             return; // another view of the split file moved it
         }
         schedule(&h);
