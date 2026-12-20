@@ -687,7 +687,7 @@ fn gutter() {
     assert_eq!(cursor_line(w), 4);
     // Released: no fold column any more
     // SAFETY: the world's tab, NULL
-    unsafe { editor_fold_release(tabp(w)) };
+    editor_fold_release(tabp(w));
     put(w, 9, 0);
     click_fold(w, 0);
     assert_hidden(w, "");
@@ -763,13 +763,11 @@ fn server() {
 }
 
 fn key(w: *mut World, keyval: u32, state: gdk::GdkModifierType) -> bool {
-    // SAFETY: a world's tab
-    unsafe { editor_fold_handle_key(tabp(w), keyval as c_uint, state as c_uint) != 0 }
+    editor_fold_handle_key(tabp(w), keyval as c_uint, state as c_uint) != 0
 }
 
 fn claims(t: *mut EditorTab, keyval: u32, state: gdk::GdkModifierType) -> bool {
-    // SAFETY: NULL or a tab
-    unsafe { editor_fold_claims_key(t, keyval as c_uint, state as c_uint) != 0 }
+    editor_fold_claims_key(t, keyval as c_uint, state as c_uint) != 0
 }
 
 fn notepad_keys() {

@@ -737,25 +737,22 @@ fn on_diagnostic_step(data: *mut c_void, forward: Gboolean) -> Gboolean {
 
 /// za zc zo zA zC zO zM zR zj zk: the tab's folds
 fn on_fold(data: *mut c_void, command: u32) -> Gboolean {
-    // SAFETY: data is the hosting tab (TabHost), open while it hosts
-    unsafe {
-        const KEYS: [(u8, c_int); 10] = [(b'a', EDITOR_FOLD_TOGGLE),
-                                         (b'c', EDITOR_FOLD_CLOSE),
-                                         (b'o', EDITOR_FOLD_OPEN),
-                                         (b'A', EDITOR_FOLD_TOGGLE_ALL_LEVELS),
-                                         (b'C', EDITOR_FOLD_CLOSE_ALL_LEVELS),
-                                         (b'O', EDITOR_FOLD_OPEN_ALL_LEVELS),
-                                         (b'M', EDITOR_FOLD_CLOSE_EVERYTHING),
-                                         (b'R', EDITOR_FOLD_OPEN_EVERYTHING),
-                                         (b'j', EDITOR_FOLD_NEXT),
-                                         (b'k', EDITOR_FOLD_PREVIOUS)];
-        for (k, action) in KEYS {
-            if k as u32 == command {
-                return editor_fold_run(data.cast(), action);
-            }
+    const KEYS: [(u8, c_int); 10] = [(b'a', EDITOR_FOLD_TOGGLE),
+                                     (b'c', EDITOR_FOLD_CLOSE),
+                                     (b'o', EDITOR_FOLD_OPEN),
+                                     (b'A', EDITOR_FOLD_TOGGLE_ALL_LEVELS),
+                                     (b'C', EDITOR_FOLD_CLOSE_ALL_LEVELS),
+                                     (b'O', EDITOR_FOLD_OPEN_ALL_LEVELS),
+                                     (b'M', EDITOR_FOLD_CLOSE_EVERYTHING),
+                                     (b'R', EDITOR_FOLD_OPEN_EVERYTHING),
+                                     (b'j', EDITOR_FOLD_NEXT),
+                                     (b'k', EDITOR_FOLD_PREVIOUS)];
+    for (k, action) in KEYS {
+        if k as u32 == command {
+            return editor_fold_run(data.cast(), action);
         }
-        FALSE
     }
+    FALSE
 }
 
 /// Ctrl-O / Tab past the buffer's jump list: the history across files

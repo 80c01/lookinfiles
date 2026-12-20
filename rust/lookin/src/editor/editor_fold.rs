@@ -5,23 +5,21 @@
 //! gutter; the commands of each mode.
 
 use crate::code::code_intel::{code_intel_cancel, code_intel_request_with, CODE_INTEL_RUNNING};
-use crate::editor::editor_modes::editor_mode_message;
+use crate::editor::editor_modes::mode_message;
 use crate::code::code_symbol::code_lang_from_name;
 use crate::code::fold_ranges::{fold_ranges_compute, fold_ranges_normalize, fold_ranges_starting, fold_style_for_name,
                                FoldRange};
 use crate::code::lsp_fold::{lsp_fold_params, lsp_fold_parse};
 use crate::core::app_types::{AppData, EditorTab};
-use crate::editor::editor_defs::{tab_path, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE};
-use crate::editor::editor_modes_private::{EditorModeState, EMACS_MINI_NONE, EMACS_PREFIX_NONE};
-use crate::gettext::tr_static;
-use crate::glib::{cstr, Gboolean, FALSE};
+use crate::editor::editor_defs::{app_tabs, tab_buffer, tab_path, tab_ref, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE};
+use crate::editor::editor_modes_private::{mode_state_mut, EditorModeState, EMACS_MINI_NONE, EMACS_PREFIX_NONE};
+use crate::gettext::tr_static_cstr;
+use crate::glib::{Gboolean, FALSE};
 use crate::gtk_glue::{get_data_ptr, rust_data, set_data_ptr, set_rust_data};
-use crate::widgets::diff_gutter::{diff_gutter_queue_draw_all, diff_gutter_set_fold_funcs, DIFF_GUTTER_FOLD_CLOSED,
+use crate::widgets::diff_gutter::{self, diff_gutter_queue_draw_all, DIFF_GUTTER_FOLD_CLOSED,
                                   DIFF_GUTTER_FOLD_NONE, DIFF_GUTTER_FOLD_OPEN};
-use gtk4::ffi as gtk;
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib;
-use gtk4::glib::translate::{FromGlibPtrNone, ToGlibPtr};
 use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextIter, TextMark, TextTag};
 use std::cell::{Cell, RefCell};
@@ -146,30 +144,19 @@ fn job_folds(buffer: &glib::WeakRef<TextBuffer>, serial: c_uint) -> Option<F> {
     folds_of_buffer(&buffer.upgrade()?).filter(|f| f.serial.get() == serial)
 }
 
-unsafe fn folds_of(tab: *mut EditorTab) -> Option<F> {
-    if tab.is_null() || (*tab).buffer.is_null() || (*tab).mode == EDITOR_MODE_ORGMODE {
+fn folds_of(tab: *mut EditorTab) -> Option<F> {
+    if tab_ref(tab)?.mode == EDITOR_MODE_ORGMODE {
         return None;
     }
-    folds_of_buffer(&TextBuffer::from_glib_none((*tab).buffer))
+    folds_of_buffer(&tab_buffer(tab)?)
 }
 
 /// A tab showing the buffer
 fn tab_of(f: &Folds) -> *mut EditorTab {
     let Some(b) = f.buffer() else { return null_mut() };
-    let b: *mut gtk::GtkTextBuffer = b.to_glib_none().0;
-    // SAFETY: f.app is the application (its list of tabs); the timers of
-    // its folds stop with the buffer's last view (editor_fold_release())
-    unsafe {
-        let mut l = (*f.app).editors;
-        while !l.is_null() {
-            let t = (*l).data as *mut EditorTab;
-            if !t.is_null() && (*t).buffer == b {
-                return t;
-            }
-            l = (*l).next;
-        }
-    }
-    null_mut()
+    // f.app is the application (its list of tabs); the timers of its folds
+    // stop with the buffer's last view (editor_fold_release())
+    app_tabs(f.app).into_iter().find(|&t| tab_ref(t).is_some_and(|t| t.buffer == b.as_ptr())).unwrap_or(null_mut())
 }
 
 // --- Folded ranges ---
@@ -480,10 +467,9 @@ fn on_changed(f: &F) {
 
 // --- The gutter ---
 
-/// SAFETY: data is the tab given to diff_gutter_set_fold_funcs(), alive
-/// until editor_fold_release() takes the functions back
-unsafe extern "C" fn gutter_state(_view: *mut gtk::GtkTextView, line: c_int, data: *mut c_void) -> c_uint {
-    let Some(f) = folds_of(data.cast()) else { return DIFF_GUTTER_FOLD_NONE };
+/// The fold arrow of line in tab's gutter
+fn gutter_state(tab: *mut EditorTab, line: c_int) -> c_uint {
+    let Some(f) = folds_of(tab) else { return DIFF_GUTTER_FOLD_NONE };
     let Some(b) = f.buffer() else { return DIFF_GUTTER_FOLD_NONE };
     if folded_index_at(&f, &b, line).is_some() {
         return DIFF_GUTTER_FOLD_CLOSED;
@@ -495,9 +481,9 @@ unsafe extern "C" fn gutter_state(_view: *mut gtk::GtkTextView, line: c_int, dat
     }
 }
 
-/// SAFETY: as gutter_state(); view is the tab's text view
-unsafe extern "C" fn gutter_click(view: *mut gtk::GtkTextView, line: c_int, data: *mut c_void) {
-    let Some(f) = folds_of(data.cast()) else { return };
+/// A click on the fold arrow of line in tab's gutter (view: the tab's view)
+fn gutter_click(view: &gtk4::TextView, tab: *mut EditorTab, line: c_int) {
+    let Some(f) = folds_of(tab) else { return };
     let Some(b) = f.buffer() else { return };
     if let Some(i) = folded_index_at(&f, &b, line) {
         folded_remove(&f, &b, i);
@@ -510,20 +496,19 @@ unsafe extern "C" fn gutter_click(view: *mut gtk::GtkTextView, line: c_int, data
         fold_range(&f, &b, ranges[k as usize]);
     }
     refresh(&f, &b);
-    gtk4::Widget::from_glib_none(view.cast::<gtk::GtkWidget>()).grab_focus();
+    view.grab_focus();
 }
 
 /// Fold tab's buffer (once per buffer: the views of a split file share it)
 /// and show the fold column in its gutter
-///
-/// # Safety
-/// `app` and `tab` are NULL or the application and one of its tabs.
-pub unsafe fn editor_fold_attach(app: *mut AppData, tab: *mut EditorTab) {
-    if app.is_null() || tab.is_null() || (*tab).buffer.is_null() || (*tab).view.is_null() {
+pub fn editor_fold_attach(app: *mut AppData, tab: *mut EditorTab) {
+    let (Some(buffer), Some(view)) = (tab_buffer(tab), tab_view(tab)) else { return };
+    if app.is_null() {
         return;
     }
-    diff_gutter_set_fold_funcs((*tab).view, Some(gutter_state), Some(gutter_click), tab.cast());
-    let buffer = TextBuffer::from_glib_none((*tab).buffer);
+    // (the tab lives until editor_fold_release() takes the functions back)
+    diff_gutter::set_fold_funcs(&view, Some(Rc::new(move |_, line| gutter_state(tab, line))),
+                                Some(Rc::new(move |v, line| gutter_click(v, tab, line))));
     if let Some(known) = folds_of_buffer(&buffer) {
         if known.orphaned.get() {
             // Shown again after its last view went: read it again
@@ -579,31 +564,19 @@ pub unsafe fn editor_fold_attach(app: *mut AppData, tab: *mut EditorTab) {
 }
 
 /// The view of tab is closing: its gutter forgets it
-///
-/// # Safety
-/// `tab` is NULL or an editor tab.
-pub unsafe fn editor_fold_release(tab: *mut EditorTab) {
-    if tab.is_null() || (*tab).view.is_null() {
-        return;
-    }
-    diff_gutter_set_fold_funcs((*tab).view, None, None, null_mut());
+pub fn editor_fold_release(tab: *mut EditorTab) {
+    let Some(view) = tab_view(tab) else { return };
+    diff_gutter::set_fold_funcs(&view, None, None);
     // The last view of the buffer: its timers would find no tab (and do
     // nothing), but they read f.app, which may be gone by then (the buffer
     // can outlive it, held by a pending idle of its view)
-    if (*tab).buffer.is_null() {
-        return;
-    }
-    let Some(f) = folds_of_buffer(&TextBuffer::from_glib_none((*tab).buffer)) else { return };
+    let Some(buffer) = tab_buffer(tab) else { return };
+    let Some(f) = folds_of_buffer(&buffer) else { return };
     if f.app.is_null() {
         return;
     }
-    let mut l = (*f.app).editors;
-    while !l.is_null() {
-        let t = (*l).data as *mut EditorTab;
-        if !t.is_null() && t != tab && (*t).buffer == (*tab).buffer {
-            return; // another view (a split) keeps it
-        }
-        l = (*l).next;
+    if app_tabs(f.app).into_iter().any(|t| t != tab && tab_ref(t).is_some_and(|t| t.buffer == buffer.as_ptr())) {
+        return; // another view (a split) keeps it
     }
     for timer in [&f.timer, &f.wait_timer] {
         if stop(timer) {
@@ -698,10 +671,7 @@ fn step(f: &Folds, b: &TextBuffer, line: c_int, forward: bool) -> bool {
 
 /// Run action at the cursor line of tab; FALSE when there was nothing to
 /// do (no fold there)
-///
-/// # Safety
-/// `tab` is NULL or an editor tab.
-pub unsafe fn editor_fold_run(tab: *mut EditorTab, action: c_int) -> Gboolean {
+pub fn editor_fold_run(tab: *mut EditorTab, action: c_int) -> Gboolean {
     let Some(f) = folds_of(tab) else { return FALSE };
     let Some(b) = f.buffer() else { return FALSE };
     fold_run(&f, &b, action) as Gboolean
@@ -756,17 +726,19 @@ const PREFIX_C_C: isize = 1;
 const PREFIX_C_C_AT: isize = 2;
 
 /// The prefix typed in tab's view (its data PREFIX_KEY, read by the tests)
-unsafe fn prefix_of(tab: *mut EditorTab) -> isize {
-    get_data_ptr(&gtk4::Widget::from_glib_none((*tab).view), PREFIX_KEY) as isize
+fn prefix_of(tab: *mut EditorTab) -> isize {
+    tab_view(tab).map_or(PREFIX_NONE, |v| get_data_ptr(&v, PREFIX_KEY) as isize)
 }
 
-unsafe fn set_prefix(tab: *mut EditorTab, p: isize) {
-    set_data_ptr(&gtk4::Widget::from_glib_none((*tab).view), PREFIX_KEY, p as *mut c_void);
+fn set_prefix(tab: *mut EditorTab, p: isize) {
+    if let Some(v) = tab_view(tab) {
+        set_data_ptr(&v, PREFIX_KEY, p as *mut c_void);
+    }
 }
 
-unsafe fn run_key(tab: *mut EditorTab, action: c_int) {
+fn run_key(tab: *mut EditorTab, action: c_int) {
     if editor_fold_run(tab, action) == 0 {
-        editor_mode_message(tab, tr_static("No fold here"));
+        mode_message(tab, tr_static_cstr("No fold here"));
     }
 }
 
@@ -776,8 +748,9 @@ fn is_letter(keyval: c_uint, lower: c_uint) -> bool {
 }
 
 /// LaTeX tabs have their own C-c prefix, which hands C-c @ over
-unsafe fn latex_owns_c_c(tab: *mut EditorTab) -> bool {
-    let Some(p) = cstr((*tab).path) else { return false };
+fn latex_owns_c_c(tab: *mut EditorTab) -> bool {
+    let Some(p) = tab_path(tab) else { return false };
+    let p = &p[..];
     if code_lang_from_name(p) != CODE_LANG_LATEX {
         return false;
     }
@@ -788,21 +761,18 @@ unsafe fn latex_owns_c_c(tab: *mut EditorTab) -> bool {
 }
 
 /// C-c @ given (by LaTeX's C-c prefix): the next key is a hideshow command
-///
-/// # Safety
-/// `tab` is NULL or an editor tab.
-pub unsafe fn editor_fold_emacs_prefix(tab: *mut EditorTab) {
-    if tab.is_null() || (*tab).view.is_null() {
+pub fn editor_fold_emacs_prefix(tab: *mut EditorTab) {
+    if tab_view(tab).is_none() {
         return;
     }
     set_prefix(tab, PREFIX_C_C_AT);
-    editor_mode_message(tab, c"C-c @-".as_ptr());
+    mode_message(tab, c"C-c @-");
 }
 
 /// hideshow: C-c @ C-c / C-e toggle, C-h / C-d hide, C-s show, C-M-h / C-t
 /// hide all, C-M-s / C-a show all
-unsafe fn emacs_command(tab: *mut EditorTab, keyval: c_uint, ctrl: bool, alt: bool) {
-    editor_mode_message(tab, c"".as_ptr());
+fn emacs_command(tab: *mut EditorTab, keyval: c_uint, ctrl: bool, alt: bool) {
+    mode_message(tab, c"");
     if ctrl && alt && is_letter(keyval, gdk::GDK_KEY_h as c_uint) {
         run_key(tab, EDITOR_FOLD_CLOSE_EVERYTHING);
     } else if ctrl && alt && is_letter(keyval, gdk::GDK_KEY_s as c_uint) {
@@ -818,13 +788,13 @@ unsafe fn emacs_command(tab: *mut EditorTab, keyval: c_uint, ctrl: bool, alt: bo
     } else if ctrl && is_letter(keyval, gdk::GDK_KEY_a as c_uint) {
         run_key(tab, EDITOR_FOLD_OPEN_EVERYTHING);
     } else if ctrl && is_letter(keyval, gdk::GDK_KEY_g as c_uint) {
-        editor_mode_message(tab, c"Quit".as_ptr());
+        mode_message(tab, c"Quit");
     } else {
-        editor_mode_message(tab, c"C-c @: C-c, C-h, C-s, C-M-h or C-M-s".as_ptr());
+        mode_message(tab, c"C-c @: C-c, C-h, C-s, C-M-h or C-M-s");
     }
 }
 
-unsafe fn emacs_key(tab: *mut EditorTab, st: *mut EditorModeState, keyval: c_uint, state: c_uint) -> bool {
+fn emacs_key(tab: *mut EditorTab, st: &EditorModeState, keyval: c_uint, state: c_uint) -> bool {
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     let alt = state & gdk::GDK_ALT_MASK != 0;
     let prefix = prefix_of(tab);
@@ -835,10 +805,10 @@ unsafe fn emacs_key(tab: *mut EditorTab, st: *mut EditorModeState, keyval: c_uin
         } else if !ctrl && !alt && keyval == gdk::GDK_KEY_at as c_uint {
             editor_fold_emacs_prefix(tab);
         } else {
-            editor_mode_message(tab, if ctrl && is_letter(keyval, gdk::GDK_KEY_g as c_uint) {
-                c"Quit".as_ptr()
+            mode_message(tab, if ctrl && is_letter(keyval, gdk::GDK_KEY_g as c_uint) {
+                c"Quit"
             } else {
-                c"C-c: C-c @ for folds".as_ptr()
+                c"C-c: C-c @ for folds"
             });
         }
         return true;
@@ -846,12 +816,12 @@ unsafe fn emacs_key(tab: *mut EditorTab, st: *mut EditorModeState, keyval: c_uin
     if ctrl
         && !alt
         && is_letter(keyval, gdk::GDK_KEY_c as c_uint)
-        && (*st).emacs_prefix == EMACS_PREFIX_NONE
-        && (*st).emacs_mini_mode == EMACS_MINI_NONE
+        && st.emacs_prefix == EMACS_PREFIX_NONE
+        && st.emacs_mini_mode == EMACS_MINI_NONE
         && !latex_owns_c_c(tab)
     {
         set_prefix(tab, PREFIX_C_C);
-        editor_mode_message(tab, c"C-c-".as_ptr());
+        mode_message(tab, c"C-c-");
         return true;
     }
     false
@@ -859,14 +829,14 @@ unsafe fn emacs_key(tab: *mut EditorTab, st: *mut EditorModeState, keyval: c_uin
 
 /// Ctrl+Shift+[ / ], and the second key of Ctrl+K: Ctrl+L, Ctrl+[, Ctrl+],
 /// Ctrl+0, Ctrl+J
-unsafe fn notepad_key(tab: *mut EditorTab, st: *mut EditorModeState, keyval: c_uint, state: c_uint) -> bool {
+fn notepad_key(tab: *mut EditorTab, st: &mut EditorModeState, keyval: c_uint, state: c_uint) -> bool {
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     let shift = state & gdk::GDK_SHIFT_MASK != 0;
     let alt = state & gdk::GDK_ALT_MASK != 0;
     if !ctrl || alt {
         return false;
     }
-    if (*st).np_chord_k != 0 {
+    if st.np_chord_k != 0 {
         let action = if is_letter(keyval, gdk::GDK_KEY_l as c_uint) {
             EDITOR_FOLD_TOGGLE
         } else if keyval == gdk::GDK_KEY_bracketleft as c_uint {
@@ -880,8 +850,8 @@ unsafe fn notepad_key(tab: *mut EditorTab, st: *mut EditorModeState, keyval: c_u
         } else {
             return false;
         };
-        (*st).np_chord_k = FALSE;
-        editor_mode_message(tab, c"".as_ptr());
+        st.np_chord_k = FALSE;
+        mode_message(tab, c"");
         run_key(tab, action);
         return true;
     }
@@ -897,23 +867,20 @@ unsafe fn notepad_key(tab: *mut EditorTab, st: *mut EditorModeState, keyval: c_u
 }
 
 /// Whether editor_fold_handle_key() takes this key before the mode
-///
-/// # Safety
-/// `tab` is NULL or an editor tab.
-pub unsafe fn editor_fold_claims_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> Gboolean {
-    if tab.is_null() || (*tab).mode_state.is_null() || folds_of(tab).is_none() {
+pub fn editor_fold_claims_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> Gboolean {
+    let Some(mode) = tab_ref(tab).map(|t| t.mode) else { return FALSE };
+    if mode_state_mut(tab).is_none() || folds_of(tab).is_none() {
         return FALSE;
     }
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     if ctrl && is_letter(keyval, gdk::GDK_KEY_q as c_uint) {
         return FALSE; // Ctrl+Q always quits
     }
-    let st = (*tab).mode_state as *mut EditorModeState;
-    if (*tab).mode == EDITOR_MODE_EMACS {
+    if mode == EDITOR_MODE_EMACS {
         return (prefix_of(tab) != PREFIX_NONE) as Gboolean;
     }
-    ((*tab).mode == EDITOR_MODE_NOTEPAD
-        && (*st).np_chord_k != 0
+    (mode == EDITOR_MODE_NOTEPAD
+        && mode_state_mut(tab).is_some_and(|st| st.np_chord_k != 0)
         && ctrl
         && (keyval == gdk::GDK_KEY_0 as c_uint
             || keyval == gdk::GDK_KEY_agrave as c_uint
@@ -924,11 +891,9 @@ pub unsafe fn editor_fold_claims_key(tab: *mut EditorTab, keyval: c_uint, state:
 }
 
 /// The fold keys of Notepad and Emacs mode; TRUE when taken
-///
-/// # Safety
-/// `tab` is NULL or an editor tab.
-pub unsafe fn editor_fold_handle_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> Gboolean {
-    if tab.is_null() || (*tab).mode_state.is_null() || folds_of(tab).is_none() {
+pub fn editor_fold_handle_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> Gboolean {
+    let Some(mode) = tab_ref(tab).map(|t| t.mode) else { return FALSE };
+    if mode_state_mut(tab).is_none() || folds_of(tab).is_none() {
         return FALSE;
     }
     if (keyval >= gdk::GDK_KEY_Shift_L as c_uint && keyval <= gdk::GDK_KEY_Hyper_R as c_uint)
@@ -936,8 +901,8 @@ pub unsafe fn editor_fold_handle_key(tab: *mut EditorTab, keyval: c_uint, state:
     {
         return FALSE;
     }
-    let st = (*tab).mode_state as *mut EditorModeState;
-    match (*tab).mode {
+    let Some(st) = mode_state_mut(tab) else { return FALSE };
+    match mode {
         EDITOR_MODE_NOTEPAD => notepad_key(tab, st, keyval, state) as Gboolean,
         EDITOR_MODE_EMACS => emacs_key(tab, st, keyval, state) as Gboolean,
         _ => FALSE,
