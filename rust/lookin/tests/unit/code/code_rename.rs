@@ -258,8 +258,7 @@ fn wait_message() {
 const C_TEXT: &str = "int count(void);\nint total = count();\n";
 
 fn start(w: &World, with_message: bool) {
-    // SAFETY: the world's app and tab
-    unsafe { code_rename_start(w.app, w.tab, if with_message { Some(on_message) } else { None }) };
+    code_rename_start(w.app, w.tab, if with_message { Some(on_message) } else { None });
 }
 
 fn refusals() {
