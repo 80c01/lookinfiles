@@ -11,7 +11,7 @@
 
 use crate::code::code_outline_tree::{code_outline_heading_tag_level, code_outline_sort, CodeOutlineEntry};
 use crate::core::app_events::{app_emit, APP_EVENT_LAYOUT_CHANGED};
-use crate::core::app_types::AppData;
+use crate::core::app_types::{app_static, AppData};
 use crate::core::settings_store::{settings_store_load, settings_store_path, settings_store_save};
 use crate::explorer::nav_keys::NAV_PREFIX_NONE;
 use crate::gettext::tr;
@@ -106,24 +106,25 @@ impl Drop for PreviewTagbar {
         }
         clear_source(&self.refresh_source);
         clear_source(&self.scroll_source);
-        // SAFETY: the application's data outlives the preview
-        unsafe {
-            if (*self.app).preview_tagbar_state == (self as *const PreviewTagbar).cast_mut().cast() {
-                (*self.app).preview_tagbar_state = null_mut();
-            }
-        }
+        // (the application's weak reference fails from now on)
     }
 }
 
-/// The tagbar of app, if any
-///
-/// # Safety
-/// `app` NULL or the application's data; its tagbar, if set, alive.
-unsafe fn state<'a>(app: *mut AppData) -> Option<&'a PreviewTagbar> {
+/// The tagbar of the application (kept by the preview)
+#[derive(Default)]
+struct TagbarRef(Weak<PreviewTagbar>);
+
+/// The tagbar of app, if any (app NULL: none)
+fn state(app: *mut AppData) -> Option<Rc<PreviewTagbar>> {
     if app.is_null() {
         return None;
     }
-    ((*app).preview_tagbar_state as *const PreviewTagbar).as_ref()
+    app_static(app).ext.with(|t: &TagbarRef| t.0.upgrade())
+}
+
+/// TRUE if app has a tagbar (preview_tagbar_wrap(), the preview alive)
+pub fn preview_tagbar_made(app: *mut AppData) -> bool {
+    state(app).is_some()
 }
 
 /// The preview's cancellable of app (NULL as None)
@@ -429,7 +430,8 @@ pub unsafe fn preview_tagbar_wrap(app: *mut AppData, content: *mut gtk4::ffi::Gt
         wanted: Cell::new((*app).settings.preview_tagbar != 0),
         me: me.clone(),
     });
-    (*app).preview_tagbar_state = Rc::as_ptr(&pt).cast_mut().cast();
+    let weak = Rc::downgrade(&pt);
+    app_static(app).ext.with_mut(|t: &mut TagbarRef| t.0 = weak);
     // SAFETY (the width closures): the application outlives the preview
     let (pane, paned) = OutlinePane::new(&*borrow_c(content), move || unsafe { (*app).editor_tagbar_width },
                                          move |w| unsafe { (*app).editor_tagbar_width = w },

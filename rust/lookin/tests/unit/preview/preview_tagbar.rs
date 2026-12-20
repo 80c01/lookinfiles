@@ -119,7 +119,7 @@ fn teardown(f: Fixture) {
     spin(20);
     // SAFETY: the fixture's app
     unsafe {
-        assert!((*f.app).preview_tagbar_state.is_null());
+        assert!(!preview_tagbar_made(f.app));
         gobject::g_object_unref((*f.app).preview_cancellable.cast());
         app_events_free(f.app);
     }
