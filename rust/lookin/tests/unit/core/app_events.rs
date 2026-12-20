@@ -3,7 +3,7 @@
 
 use crate::support::{borrowed, Suite};
 use lookin::core::app_events::{
-    app_emit, app_events_free, app_events_subscribe, app_layout_begin, app_layout_held, app_layout_hold,
+    app_emit, app_events_exist, app_events_free, app_events_subscribe, app_layout_begin, app_layout_held, app_layout_hold,
     app_layout_release, app_notice, app_notice_get, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED, APP_EVENT_LAYOUT_CHANGED,
     APP_EVENT_COUNT, APP_EVENT_QUIT, APP_EVENT_SHOW_WELCOME, APP_EVENT_STATUS_CHANGED,
 };
@@ -83,43 +83,40 @@ fn emit() {
     clear();
     let app = new_app();
     let n = APP_EVENT_COUNT as c_int;
-    // SAFETY: the case's AppData, freed at the end; static handlers
-    unsafe {
-        app_emit(app, APP_EVENT_CHROME_CHANGED); // nothing subscribed
-        app_emit(std::ptr::null_mut(), APP_EVENT_CHROME_CHANGED);
-        app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(second));
-        app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(first));
-        app_emit(app, APP_EVENT_CHROME_CHANGED);
-        app_emit(app, APP_EVENT_STATUS_CHANGED);
-        app_emit(app, -1);
-        app_emit(app, n);
-        assert_eq!(calls(), "21");
-        // Four handlers an event at most
-        for _ in 0..3 {
-            app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(second));
-        }
-        app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_status));
-        expect_critical(c"*APP_EVENT_MAX_HANDLERS*");
-        app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(first));
-        assert_expected_messages();
-        clear();
-        app_emit(app, APP_EVENT_FILES_CHANGED);
-        assert_eq!(calls(), "222S");
-        expect_critical(c"*event >= 0*");
-        app_events_subscribe(app, n, Some(first));
-        assert_expected_messages();
-        expect_critical(c"*handler != NULL*");
-        app_events_subscribe(app, APP_EVENT_QUIT, None);
-        assert_expected_messages();
-        // The last event of the enum is known to the Rust
-        app_events_subscribe(app, n - 1, Some(first));
-        clear();
-        app_emit(app, n - 1);
-        assert_eq!(calls(), "1");
-        app_events_free(app);
-        assert!((*app).events.is_null());
-        app_events_free(app);
+    app_emit(app, APP_EVENT_CHROME_CHANGED); // nothing subscribed
+    app_emit(std::ptr::null_mut(), APP_EVENT_CHROME_CHANGED);
+    app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(second));
+    app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(first));
+    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    app_emit(app, APP_EVENT_STATUS_CHANGED);
+    app_emit(app, -1);
+    app_emit(app, n);
+    assert_eq!(calls(), "21");
+    // Four handlers an event at most
+    for _ in 0..3 {
+        app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(second));
     }
+    app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_status));
+    expect_critical(c"*APP_EVENT_MAX_HANDLERS*");
+    app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(first));
+    assert_expected_messages();
+    clear();
+    app_emit(app, APP_EVENT_FILES_CHANGED);
+    assert_eq!(calls(), "222S");
+    expect_critical(c"*event >= 0*");
+    app_events_subscribe(app, n, Some(first));
+    assert_expected_messages();
+    expect_critical(c"*handler != NULL*");
+    app_events_subscribe(app, APP_EVENT_QUIT, None);
+    assert_expected_messages();
+    // The last event of the enum is known to the Rust
+    app_events_subscribe(app, n - 1, Some(first));
+    clear();
+    app_emit(app, n - 1);
+    assert_eq!(calls(), "1");
+    app_events_free(app);
+    assert!(!app_events_exist(app));
+    app_events_free(app);
 }
 
 /// A handler subscribing to the event emitted runs in the same emit

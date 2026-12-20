@@ -7,7 +7,7 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 8264 | -12077 |
+| unsafe | 20341 | 8261 | -12080 |
 | raw_ptr | 38798 | 11539 | -27259 |
 | extern_fn | 6957 | 1300 | -5657 |
 | static_mut | 0 | 0 | +0 |
@@ -269,7 +269,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 143 modules of lay
 
 ## Step 5: widgets and features (layers 2 to 5): 71.7 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 328 modules above layer 1 since the crates of step 5 came in (27689 then, 7832 now). 104 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 328 modules above layer 1 since the crates of step 5 came in (27689 then, 7830 now). 104 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
@@ -278,7 +278,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 328 modules above 
 | chrome/ | 13 | 0 | 1817 | 560 |
 | clock/ | 1 | 1 | 199 | 0 |
 | code/ | 32 | 16 | 2978 | 401 |
-| core/ | 24 | 1 | 2028 | 1827 |
+| core/ | 24 | 1 | 2028 | 1825 |
 | debug/ | 8 | 4 | 1160 | 94 |
 | diskuse/ | 7 | 0 | 761 | 237 |
 | editor/ | 25 | 1 | 2646 | 1300 |
@@ -309,8 +309,8 @@ Progress = the share gone of the raw application data in rust/lookin/src: pointe
 
 | what | start | now |
 |---|---:|---:|
-| `*mut AppData` | 1968 | 1972 |
-| `(*app).` dereferences | 1041 | 1032 |
+| `*mut AppData` | 1968 | 1973 |
+| `(*app).` dereferences | 1041 | 1031 |
 | `*mut EditorTab` | 673 | 675 |
 | `*mut VirtualLayout` | 73 | 73 |
 | unchecked accessors (`app_ref`, `app_mut`, `tab_ref`, `app_data*`) | 252 | 252 |

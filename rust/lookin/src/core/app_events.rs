@@ -3,8 +3,9 @@
 //! Handlers run synchronously, in subscription order, before app_emit()
 //! returns.
 
-use super::app_types::AppData;
+use super::app_types::{app_static, AppData};
 use crate::glib::{self, Gboolean};
+use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 
 /// The number of events
@@ -76,7 +77,8 @@ const MAX_HANDLERS: usize = 4; // APP_EVENT_MAX_HANDLERS
 /// AppEventHandler
 pub type AppEventHandler = unsafe extern "C" fn(app: *mut AppData);
 
-/// The subscriptions and the app_notice() message (app->events)
+/// The subscriptions and the app_notice() message (in app->ext)
+#[derive(Default)]
 struct AppEvents {
     handlers: [[Option<AppEventHandler>; MAX_HANDLERS]; APP_EVENT_COUNT],
     count: [usize; APP_EVENT_COUNT],
@@ -86,27 +88,26 @@ struct AppEvents {
     layout_held: bool,       // app_layout_begin() until app_layout_release()
 }
 
-/// The events of app (created when create is set); None when app is NULL
-/// or has none yet. AppData stays raw until step 6.
-fn events<'a>(app: *mut AppData, create: bool) -> Option<&'a mut AppEvents> {
-    // SAFETY: app is NULL or the application, alive while the program
-    // runs; app->events is NULL or the Box made here, used on the main
-    // thread only. Callers take no reference that lives across a handler.
-    unsafe {
-        let a = app.as_mut()?;
-        if a.events.is_null() && create {
-            let ev = Box::new(AppEvents {
-                handlers: [[None; MAX_HANDLERS]; APP_EVENT_COUNT],
-                count: [0; APP_EVENT_COUNT],
-                notice: None,
-                notice_undo: false,
-                notice_serial: 0,
-                layout_held: false,
-            });
-            a.events = Box::into_raw(ev).cast();
-        }
-        a.events.cast::<AppEvents>().as_mut()
+/// f on the events of app (created when create is set); None when app is
+/// NULL or has none yet. f runs no handler: the borrow ends before any runs
+fn with_events<R>(app: *mut AppData, create: bool, f: impl FnOnce(&mut AppEvents) -> R) -> Option<R> {
+    if app.is_null() {
+        return None;
     }
+    let app = app_static(app);
+    let ev = if create {
+        Some(app.ext.get_or_init::<RefCell<AppEvents>>())
+    } else {
+        app.ext.get::<RefCell<AppEvents>>()
+    }?;
+    let r = f(&mut ev.borrow_mut());
+    Some(r)
+}
+
+/// The events of app exist (made by a subscription, a notice or a layout
+/// hold, until app_events_free()); app NULL or the application
+pub fn app_events_exist(app: *mut AppData) -> bool {
+    !app.is_null() && app_static(app).ext.has::<RefCell<AppEvents>>()
 }
 
 fn valid(event: c_int) -> bool {
@@ -116,11 +117,8 @@ fn valid(event: c_int) -> bool {
 /// Free the subscriptions and the message (main.c, at exit); app NULL or
 /// the application
 pub fn app_events_free(app: *mut AppData) {
-    let Some(ev) = events(app, false) else { return };
-    // SAFETY: app->events is the Box made by events(), not used after this
-    unsafe {
-        drop(Box::from_raw(ev as *mut AppEvents));
-        (*app).events = std::ptr::null_mut();
+    if !app.is_null() {
+        drop(app_static(app).ext.take::<RefCell<AppEvents>>());
     }
 }
 
@@ -134,14 +132,18 @@ pub fn app_events_subscribe(app: *mut AppData, event: c_int, handler: Option<App
         glib::return_if_fail_warning(c"app_events_subscribe", c"event >= 0 && event < APP_EVENT_COUNT");
         return;
     }
-    let Some(ev) = events(app, true) else { return };
     let e = event as usize;
-    if ev.count[e] >= MAX_HANDLERS {
+    let full = with_events(app, true, |ev| {
+        if ev.count[e] >= MAX_HANDLERS {
+            return true;
+        }
+        ev.handlers[e][ev.count[e]] = Some(handler);
+        ev.count[e] += 1;
+        false
+    });
+    if full == Some(true) {
         glib::return_if_fail_warning(c"app_events_subscribe", c"ev->count[event] < APP_EVENT_MAX_HANDLERS");
-        return;
     }
-    ev.handlers[e][ev.count[e]] = Some(handler);
-    ev.count[e] += 1;
 }
 
 /// Run the handlers of event; nothing when app is NULL or nothing is
@@ -155,7 +157,10 @@ pub fn app_emit(app: *mut AppData, event: c_int) {
     // again at each step, as the C does
     let mut i = 0;
     loop {
-        let Some(h) = events(app, false).filter(|ev| i < ev.count[e]).map(|ev| ev.handlers[e][i]) else { break };
+        // The handler is copied out: the borrow ends before it runs
+        let Some(h) = with_events(app, false, |ev| (i < ev.count[e]).then(|| ev.handlers[e][i])).flatten() else {
+            break;
+        };
         if let Some(h) = h {
             // SAFETY: a handler subscribed for the application, given it
             unsafe { h(app) }
@@ -168,10 +173,14 @@ pub fn app_emit(app: *mut AppData, event: c_int) {
 /// it); with undo, an Undo button follows it. app NULL or the application
 /// (AppData stays raw until step 6)
 pub fn notice(app: *mut AppData, text: Option<&[u8]>, undo: bool) {
-    let Some(ev) = events(app, true) else { return };
-    ev.notice = text.map(crate::glib::cstring);
-    ev.notice_undo = text.is_some() && undo;
-    ev.notice_serial = ev.notice_serial.wrapping_add(1);
+    let made = with_events(app, true, |ev| {
+        ev.notice = text.map(crate::glib::cstring);
+        ev.notice_undo = text.is_some() && undo;
+        ev.notice_serial = ev.notice_serial.wrapping_add(1);
+    });
+    if made.is_none() {
+        return;
+    }
     app_emit(app, APP_EVENT_STATUS_CHANGED);
 }
 
@@ -239,10 +248,8 @@ pub fn layout_begin(app: *mut AppData) {
 /// The current app_notice() message (None if none), whether it offers
 /// Undo and its serial
 pub fn notice_get(app: *mut AppData) -> (Option<Vec<u8>>, bool, c_uint) {
-    match events(app, false) {
-        Some(ev) => (ev.notice.as_ref().map(|n| n.as_bytes().to_vec()), ev.notice_undo, ev.notice_serial),
-        None => (None, false, 0),
-    }
+    with_events(app, false, |ev| (ev.notice.as_ref().map(|n| n.as_bytes().to_vec()), ev.notice_undo, ev.notice_serial))
+        .unwrap_or((None, false, 0))
 }
 
 /// The current app_notice() message, NULL if none; undo and serial may be
@@ -251,14 +258,19 @@ pub fn notice_get(app: *mut AppData) -> (Option<Vec<u8>>, bool, c_uint) {
 /// # Safety
 /// `app` is NULL or the application, `undo` and `serial` NULL or writable.
 pub unsafe extern "C" fn app_notice_get(app: *mut AppData, undo: *mut Gboolean, serial: *mut c_uint) -> *const c_char {
-    let ev = events(app, false);
+    // The message stays in the events until the next notice: its pointer
+    // outlives the borrow
+    let (text, u, s) = with_events(app, false, |ev| {
+        (ev.notice.as_deref().map_or(std::ptr::null(), CStr::as_ptr), ev.notice_undo, ev.notice_serial)
+    })
+    .unwrap_or((std::ptr::null(), false, 0));
     if !undo.is_null() {
-        *undo = ev.as_ref().is_some_and(|ev| ev.notice_undo) as Gboolean;
+        *undo = u as Gboolean;
     }
     if !serial.is_null() {
-        *serial = ev.as_ref().map_or(0, |ev| ev.notice_serial);
+        *serial = s;
     }
-    ev.and_then(|ev| ev.notice.as_deref()).map_or(std::ptr::null(), CStr::as_ptr)
+    text
 }
 
 /// Showing or hiding a panel: snapshot the layout (APP_EVENT_LAYOUT_CHANGED)
@@ -273,21 +285,17 @@ pub fn app_layout_begin(app: *mut AppData) {
 
 /// The same hold without the snapshot
 pub fn app_layout_hold(app: *mut AppData) {
-    if let Some(ev) = events(app, true) {
-        ev.layout_held = true;
-    }
+    with_events(app, true, |ev| ev.layout_held = true);
 }
 
 /// The saved positions are applied: pane moves count again
 pub fn app_layout_release(app: *mut AppData) {
-    if let Some(ev) = events(app, false) {
-        ev.layout_held = false;
-    }
+    with_events(app, false, |ev| ev.layout_held = false);
 }
 
 /// TRUE while held: pane moves come from the layout, not from the user
 pub fn app_layout_held(app: *mut AppData) -> Gboolean {
-    events(app, false).is_some_and(|ev| ev.layout_held) as Gboolean
+    with_events(app, false, |ev| ev.layout_held).unwrap_or(false) as Gboolean
 }
 
 // The C declares the handler argument as a plain function pointer
