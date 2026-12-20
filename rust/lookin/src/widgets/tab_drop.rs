@@ -8,10 +8,8 @@
 //! on elsewhere, to test it.
 //!
 //! Written on gtk4-rs: the handler of a notebook is its Rust data
-//! "tab-drop", which the drag of another notebook reads. The raw tab_drop_*
-//! functions are kept for C-shaped callers.
+//! "tab-drop", which the drag of another notebook reads.
 
-use crate::glib::return_if_fail_warning;
 use crate::gtk_glue::{get_data_ptr, rust_data, set_data_ptr, set_rust_data};
 use crate::widgets::pane_geometry::{pane_drop_zone, pane_zone_rect, PaneRect, PANE_ZONE_CENTER};
 use gtk4::glib::{self, translate::*, SourceId};
@@ -21,9 +19,6 @@ use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_void, CStr};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
-
-type Gboolean = glib::ffi::gboolean;
-const FALSE: Gboolean = 0;
 
 /// Set by GtkNotebook on the GdkDrag of a tab drag (documented in
 /// gtk_notebook_set_tab_detachable())
@@ -48,16 +43,6 @@ pub type AcceptFn = Rc<dyn Fn(&Notebook, &Notebook, &Widget) -> bool>;
 /// Shift: exchange the page with the one target shows (do it, or only
 /// tell whether it would)
 pub type SwapFn = Rc<dyn Fn(&Notebook, &Widget, bool) -> bool>;
-
-pub type TabDropFunc =
-    Option<unsafe extern "C" fn(*mut gtk4::ffi::GtkNotebook, *mut gtk4::ffi::GtkWidget, c_int, c_int, *mut c_void)>;
-pub type TabDragDoneFunc = Option<unsafe extern "C" fn(*mut gtk4::ffi::GtkNotebook, *mut c_void)>;
-pub type TabAcceptFunc = Option<
-    unsafe extern "C" fn(*mut gtk4::ffi::GtkNotebook, *mut gtk4::ffi::GtkNotebook, *mut gtk4::ffi::GtkWidget,
-                         *mut c_void) -> Gboolean,
->;
-pub type TabSwapFunc =
-    Option<unsafe extern "C" fn(*mut gtk4::ffi::GtkNotebook, *mut gtk4::ffi::GtkWidget, Gboolean, *mut c_void) -> Gboolean>;
 
 struct TabDrop {
     nb: glib::WeakRef<Notebook>,
@@ -829,73 +814,4 @@ pub fn set_swap(nb: &impl IsA<glib::Object>, swap: Option<SwapFn>) -> bool {
     let Some(td) = tab_drop_of(nb) else { return false };
     td.swap.replace(swap);
     true
-}
-
-// --- The raw API (C-shaped callers) ----------------------------------------
-
-/// The object C passes in, held for the call; None for NULL
-///
-/// # Safety
-/// `nb` is NULL or a GObject.
-unsafe fn object(nb: *mut gtk4::ffi::GtkNotebook) -> Option<glib::Object> {
-    (!nb.is_null()).then(|| from_glib_none(nb as *mut glib::gobject_ffi::GObject))
-}
-
-/// The data of tab_drop_attach(), for the functions set after it
-struct RawData(*mut c_void);
-const RAW_DATA: &str = "tab-drop-data";
-
-/// # Safety
-/// `nb` is NULL or a GObject.
-unsafe fn data_of(nb: *mut gtk4::ffi::GtkNotebook) -> *mut c_void {
-    object(nb).and_then(|o| rust_data::<_, RawData>(&o, RAW_DATA)).map_or(std::ptr::null_mut(), |d| d.0)
-}
-
-/// attach() of C functions
-///
-/// # Safety
-/// `nb` is NULL or a GObject; the functions take `data`.
-pub unsafe fn tab_drop_attach(nb: *mut gtk4::ffi::GtkNotebook, can_split: Gboolean, on_drop_func: TabDropFunc,
-                              on_done: TabDragDoneFunc, d: *mut c_void) {
-    let notebook = object(nb).and_then(|o| o.downcast::<Notebook>().ok());
-    let (Some(notebook), Some(on_drop_func)) = (notebook, on_drop_func) else {
-        return_if_fail_warning(c"tab_drop_attach", c"GTK_IS_NOTEBOOK(nb) && on_drop_func != NULL");
-        return;
-    };
-    // SAFETY (each call): the caller's functions take d
-    let on_drop: DropFn =
-        Rc::new(move |nb, child, zone, index| unsafe { on_drop_func(nb.as_ptr(), child.as_ptr(), zone, index, d) });
-    let on_done = on_done.map(|f| -> DoneFn { Rc::new(move |nb| unsafe { f(nb.as_ptr(), d) }) });
-    set_rust_data(&notebook, RAW_DATA, Rc::new(RawData(d)));
-    attach(&notebook, can_split != FALSE, on_drop, on_done);
-}
-
-/// set_accept() of a C function
-///
-/// # Safety
-/// `nb` is NULL or a GObject; accept takes the data of tab_drop_attach().
-pub unsafe fn tab_drop_set_accept(nb: *mut gtk4::ffi::GtkNotebook, accept: TabAcceptFunc) {
-    let data = data_of(nb);
-    // SAFETY (each call): the caller's function takes its data
-    let f = accept.map(|f| -> AcceptFn {
-        Rc::new(move |t, s, c| unsafe { f(t.as_ptr(), s.as_ptr(), c.as_ptr(), data) } != FALSE)
-    });
-    if !object(nb).is_some_and(|o| set_accept(&o, f)) {
-        return_if_fail_warning(c"tab_drop_set_accept", c"td != NULL");
-    }
-}
-
-/// set_swap() of a C function
-///
-/// # Safety
-/// `nb` is NULL or a GObject; swap takes the data of tab_drop_attach().
-pub unsafe fn tab_drop_set_swap(nb: *mut gtk4::ffi::GtkNotebook, swap: TabSwapFunc) {
-    let data = data_of(nb);
-    // SAFETY (each call): the caller's function takes its data
-    let f = swap.map(|f| -> SwapFn {
-        Rc::new(move |t, c, do_it| unsafe { f(t.as_ptr(), c.as_ptr(), do_it as Gboolean, data) } != FALSE)
-    });
-    if !object(nb).is_some_and(|o| set_swap(&o, f)) {
-        return_if_fail_warning(c"tab_drop_set_swap", c"td != NULL");
-    }
 }

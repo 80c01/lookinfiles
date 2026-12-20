@@ -1094,9 +1094,9 @@ Layers, from bottom to top
 - `tab_drop` — editor and terminal tabs dragged with the mouse (GtkNotebook
   tab DnD): drop target on a notebook (tab bar: insert; page: move in; edge:
   split), translucent highlight on the window overlay, end-of-drag report
-  (`TabDragDoneFunc`, the source notebook's own) once GTK no longer uses the
+  (`DoneFn`, the source notebook's own) once GTK no longer uses the
   source notebook — remove an emptied notebook only then. Same group by
-  default, `tab_drop_set_accept()` to take other tabs. Knows nothing of
+  default, `tab_drop::set_accept()` to take other tabs. Knows nothing of
   `EditorTab`; `editor` attaches it with `editor_notebook_enable_tab_drop()`,
   `terminal` to its own notebooks. On Windows GTK's tab DnD crashes (its
   drag thread, in `DoDragDrop`): a capture gesture on each notebook follows
@@ -1950,7 +1950,7 @@ Layers, from bottom to top
   writes and would stall the SFTP sessions behind an unread terminal); the shell is `$SHELL` (on Windows PowerShell 7,
   Windows PowerShell, then `%COMSPEC%`); `Ctrl+Shift+C` / `Ctrl+Shift+V`
   copy the selection / paste. Terminal tabs also go into the editor and preview
-  notebooks (`tab_drop_set_accept()` on both sides); `editor_remove_page()`
+  notebooks (`tab_drop::set_accept()` on both sides); `editor_remove_page()`
   takes them out when the shell exits, and the preview notebook's ones stay
   with their workspace (`terminal_workspace_hidden()` / `_shown()`). Each
   workspace keeps its own panes, last focused pane and set-aside tabs in
