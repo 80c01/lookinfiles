@@ -13,6 +13,7 @@ use crate::support::widget_tree::{has_class, unref};
 use crate::support::{setenv, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::{GtkTextBuffer, GtkWidget};
+use lookin::editor::editor_modes_private::mode_state_set;
 use lookin::editor::editor_modes_private::WidgetPtr;
 use lookin::core::app_types::EditorTab;
 use lookin::editor::editor_block_cursor::{emacs_block_cursor_free, emacs_block_cursor_handlers, emacs_block_cursor_set};
@@ -57,7 +58,7 @@ fn world_init(text: &str) -> Box<World> {
         let mut w = Box::new(World { tab: EditorTab::default(), st: EditorModeState::default(), win: null_mut() });
         w.tab.buffer = g::gtk_text_buffer_new(null_mut());
         set_text(w.tab.buffer, text);
-        w.tab.mode_state = (&mut w.st as *mut EditorModeState).cast();
+        mode_state_set(&w.tab, (&mut w.st as *mut EditorModeState).cast());
         w.st.tab = &mut w.tab;
         w.tab.mode = EDITOR_MODE_EMACS;
         w.tab.view = g::gtk_text_view_new_with_buffer(w.tab.buffer);

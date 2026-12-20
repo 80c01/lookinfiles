@@ -285,15 +285,27 @@ pub unsafe fn mode_state_free(st: *mut c_void) {
     }
 }
 
+/// The mode state of a tab, in its Ext: the state of mode_state_new()
+/// (editor_modes_init_tab() to editor_modes_free_tab()) or, in the tests,
+/// one of theirs; it does not own it
+#[derive(Default)]
+struct ModeSlot(std::cell::Cell<Option<std::ptr::NonNull<EditorModeState>>>);
+
 /// The mode state of tab, or NULL
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
 pub unsafe fn mode_state(tab: *mut EditorTab) -> *mut EditorModeState {
-    if tab.is_null() {
-        std::ptr::null_mut()
-    } else {
-        (*tab).mode_state.cast()
+    let slot = tab.as_ref().and_then(|t| t.ext.get::<ModeSlot>());
+    slot.and_then(|s| s.0.get()).map_or(std::ptr::null_mut(), std::ptr::NonNull::as_ptr)
+}
+
+/// Make st (NULL: none) the mode state of tab, which does not own it: the
+/// caller frees the one it replaces (st alive while it is tab's)
+pub fn mode_state_set(tab: &EditorTab, st: *mut EditorModeState) {
+    match std::ptr::NonNull::new(st) {
+        Some(st) => tab.ext.get_or_init::<ModeSlot>().0.set(Some(st)),
+        None => drop(tab.ext.take::<ModeSlot>()),
     }
 }
 

@@ -13,6 +13,7 @@ use crate::support::{borrowed, cstr, owned, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
+use lookin::editor::editor_modes_private::mode_state_set;
 use lookin::editor::editor_modes_private::WidgetPtr;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL};
 use lookin::core::app_types::{AppData, EditorTab};
@@ -90,7 +91,7 @@ fn world_new(name: &str, path: Option<&str>, text: &str) -> *mut World {
         (*w).tab.name = gstr(name);
         (*w).tab.path = path.map_or(null_mut(), gstr);
         (*w).tab.mode = EDITOR_MODE_NOTEPAD;
-        (*w).tab.mode_state = (&mut (*w).st as *mut EditorModeState).cast();
+        mode_state_set(&(*w).tab, (&mut (*w).st as *mut EditorModeState).cast());
         (*w).st.tab = &mut (*w).tab;
         (*w).st.app = (*w).app;
         (*w).tab.buffer = g::gtk_text_buffer_new(null_mut());
@@ -418,7 +419,7 @@ fn build() {
         notepad_reset(&mut bare);
         notepad_show_save_as(&mut bare);
         let mut unbuilt: EditorModeState = EditorModeState::default();
-        bare.mode_state = (&mut unbuilt as *mut EditorModeState).cast();
+        mode_state_set(&bare, (&mut unbuilt as *mut EditorModeState).cast());
         notepad_reset(&mut bare); // the bars not built: nothing
     }
 }

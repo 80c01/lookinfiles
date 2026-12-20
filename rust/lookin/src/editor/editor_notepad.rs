@@ -22,7 +22,7 @@ use crate::core::app_types::EditorTab;
 use crate::editor::editor_info::editor_info_clear_diag_classes;
 use crate::editor::editor_lines::{editor_lines_delete, editor_lines_duplicate, editor_lines_move,
                                   editor_lines_toggle_comment};
-use crate::editor::editor_modes_private::{obj_ref, tab_keep_handler, EditorModeState};
+use crate::editor::editor_modes_private::{mode_state, obj_ref, tab_keep_handler, EditorModeState};
 use crate::editor::editor_tagbar::editor_tagbar_toggle;
 use crate::gettext::{ntr, tr};
 use crate::glib::{cstr, cstring, Gboolean, FALSE, TRUE};
@@ -74,10 +74,10 @@ impl Np {
     /// # Safety
     /// `tab` is NULL or an editor tab.
     unsafe fn of(tab: *mut EditorTab) -> Option<Np> {
-        if tab.is_null() || (*tab).mode_state.is_null() {
+        if tab.is_null() || mode_state(tab).is_null() {
             return None;
         }
-        Some(Np { tab, st: (*tab).mode_state.cast() })
+        Some(Np { tab, st: mode_state(tab) })
     }
 
     /// A value of the mode state

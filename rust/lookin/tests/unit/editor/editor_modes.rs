@@ -24,6 +24,7 @@ use crate::support::{borrowed, cstr, owned, set_contents, setenv, tmp_dir, Suite
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
+use lookin::editor::editor_modes_private::{mode_state, mode_state_set};
 use lookin::editor::editor_modes_private::WidgetPtr;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_FILES_CHANGED, APP_EVENT_STATUS_CHANGED};
 use lookin::core::app_types::{AppData, EditorTab};
@@ -191,7 +192,7 @@ fn world_free(w: World) {
 
 fn st_of(w: &World) -> *mut EditorModeState {
     // SAFETY: the world's tab
-    unsafe { (*w.tab).mode_state.cast() }
+    unsafe { mode_state(w.tab) }
 }
 
 fn buf(w: &World) -> *mut g::GtkTextBuffer {
@@ -421,7 +422,7 @@ fn init_apply_free() {
         editor_modes_free_tab(null_mut());
         // Freed: the state gone, twice is nothing
         editor_modes_free_tab(t);
-        assert!((*t).mode_state.is_null());
+        assert!(mode_state(t).is_null());
         editor_modes_free_tab(t);
         editor_modes_apply_mode(w.app, t, EDITOR_MODE_VIM);
         assert_eq!((*t).mode, EDITOR_MODE_NOTEPAD);
@@ -1090,10 +1091,10 @@ fn keys() {
         glib::gobject_ffi::g_object_unref(loose.cast());
         g::gtk_notebook_set_current_page(w.nb.cast(), 1);
         // Without a state
-        let saved = (*t).mode_state;
-        (*t).mode_state = null_mut();
+        let saved = mode_state(t);
+        mode_state_set(&*t, null_mut());
         assert!(!key(&w, gdk::GDK_KEY_u, ctrl));
-        (*t).mode_state = saved;
+        mode_state_set(&*t, saved);
     }
     world_free(w);
 }
@@ -1152,9 +1153,9 @@ fn claims_cancel() {
         (*w.app).last_focused_editor = null_mut();
         assert!(!claims(&w, gdk::GDK_KEY_Right, alt));
         (*w.app).last_focused_editor = t;
-        (*t).mode_state = null_mut();
+        mode_state_set(&*t, null_mut());
         assert!(!claims(&w, gdk::GDK_KEY_Right, alt));
-        (*t).mode_state = st.cast();
+        mode_state_set(&*t, st.cast());
         (*w.app).window = null_mut();
         assert!(!claims(&w, gdk::GDK_KEY_Right, alt));
         (*w.app).window = w.win.cast();

@@ -25,6 +25,7 @@ use lookin::code::code_intel::code_intel_shutdown;
 use lookin::core::app_types::{AppData, EditorTab};
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use lookin::editor::editor_expand::{editor_expand_claims_key, editor_expand_handle_key, editor_expand_run};
+use lookin::editor::editor_modes_private::mode_state_set;
 use lookin::editor::editor_modes_private::EditorModeState;
 use lookin::test_hooks;
 use gtk4::glib::translate::ToGlibPtr;
@@ -176,7 +177,7 @@ fn world_init(mode: c_int, path: &str, text: &str) -> Box<World> {
         w.tab.buffer = g::gtk_text_buffer_new(null_mut());
         set_text(w.tab.buffer, text);
         w.tab.mode = mode;
-        w.tab.mode_state = (&mut w.st as *mut EditorModeState).cast();
+        mode_state_set(&w.tab, (&mut w.st as *mut EditorModeState).cast());
         w.st.tab = &mut w.tab;
         if MSG_LABEL.get().is_null() {
             MSG_LABEL.set(glib::gobject_ffi::g_object_ref_sink(g::gtk_label_new(std::ptr::null()).cast()).cast());
@@ -478,10 +479,10 @@ fn keys() {
     assert!(!claims(&mut w, equal, gdk::GDK_CONTROL_MASK));
     // NULL refused
     assert_eq!(editor_expand_claims_key(null_mut(), right, as_), 0);
-    w.tab.mode_state = null_mut();
+    mode_state_set(&w.tab, null_mut());
     assert!(!claims(&mut w, right, as_));
     assert!(!handle(&mut w, right, as_));
-    w.tab.mode_state = (&mut w.st as *mut EditorModeState).cast();
+    mode_state_set(&w.tab, (&mut w.st as *mut EditorModeState).cast());
     place(&w, 11, 11);
     assert!(!handle(&mut w, up, as_));
     assert!(handle(&mut w, left, as_));

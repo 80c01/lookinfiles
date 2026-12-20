@@ -15,7 +15,7 @@ use crate::code::selection_ranges::{selection_ranges_compute, SelectionRange};
 use crate::core::app_types::{AppData, EditorTab};
 use crate::editor::editor_defs::{tab_app, tab_buffer, tab_path, tab_ref, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD,
                                  EDITOR_MODE_ORGMODE};
-use crate::editor::editor_modes_private::tab_vim;
+use crate::editor::editor_modes_private::{mode_state_mut, tab_vim};
 use crate::gettext::tr_static_cstr;
 use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::gtk_glue::{rust_data, set_rust_data};
@@ -324,7 +324,7 @@ fn expand_run(t: &Tab, x: &X, grow_it: bool, count: c_int) -> bool {
 /// The expand / shrink key of the tab's mode (Notepad Shift+Alt+Left /
 /// Right, Emacs C-= / C--; tab NULL or an editor tab)
 pub fn editor_expand_claims_key(tab: *mut EditorTab, keyval: c_uint, state: gdk::GdkModifierType) -> Gboolean {
-    let Some(mode) = tab_ref(tab).filter(|t| !t.mode_state.is_null()).map(|t| t.mode) else { return FALSE };
+    let Some(mode) = tab_ref(tab).filter(|_| mode_state_mut(tab).is_some()).map(|t| t.mode) else { return FALSE };
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     let alt = state & gdk::GDK_ALT_MASK != 0;
     let shift = state & gdk::GDK_SHIFT_MASK != 0;

@@ -16,6 +16,7 @@ use crate::support::{borrowed, cstr, owned, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
+use lookin::editor::editor_modes_private::mode_state_set;
 use lookin::editor::editor_modes_private::WidgetPtr;
 use lookin::core::app_types::{AppData, EditorTab};
 use lookin::editor::editor::editor_set_open_hook;
@@ -199,7 +200,7 @@ fn world_new(name: &str, mode: c_int, text: &str) -> *mut World {
         (*w).tab.app = (*w).app;
         (*w).tab.name = gstr(name);
         (*w).tab.mode = mode;
-        (*w).tab.mode_state = (&mut (*w).st as *mut EditorModeState).cast();
+        mode_state_set(&(*w).tab, (&mut (*w).st as *mut EditorModeState).cast());
         (*w).st.tab = &mut (*w).tab;
         (*w).st.np_status_label = Some(gtk4::Label::new(Some("")));
         (*w).tab.buffer = g::gtk_text_buffer_new(null_mut());
@@ -410,7 +411,7 @@ fn is_org() {
         assert_eq!(name(43), Some("org-table-align"));
         assert!(!command(w, "org-nothing"));
         // No mode state: no key
-        (*w).tab.mode_state = null_mut();
+        mode_state_set(&(*w).tab, null_mut());
         assert!(!key(w, gdk::GDK_KEY_Tab, 0));
         assert!(!claims(w, gdk::GDK_KEY_Left, gdk::GDK_ALT_MASK));
     }

@@ -20,6 +20,7 @@ use glib::gobject_ffi as go;
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
+use lookin::editor::editor_modes_private::mode_state_set;
 use lookin::editor::editor_modes_private::WidgetPtr;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_FILES_CHANGED, APP_EVENT_FOCUS_NEXT_PANEL,
                                APP_EVENT_FOCUS_PREV_PANEL};
@@ -172,7 +173,7 @@ fn add_view(w: *mut World, window: bool) {
         (*t).name = gstr("a.txt");
         (*t).path = (*w).path.map_or(null_mut(), gstr);
         (*t).mode = EDITOR_MODE_VIM;
-        (*t).mode_state = st.cast();
+        mode_state_set(&*t, st.cast());
         (*t).buffer = go::g_object_ref((*w).buffer.cast()).cast();
         (*st).tab = t;
         (*st).app = (*w).app;
@@ -792,16 +793,16 @@ fn echo() {
         keys(w, "n");
         echo_is(w, "E35: No previous regular expression", true);
         // a tab without mode state, a state without widgets
-        (*t).mode_state = null_mut();
+        mode_state_set(&*t, null_mut());
         vecho(t, Some("ignored"));
-        (*t).mode_state = st.cast();
+        mode_state_set(&*t, st.cast());
         echo_is(w, "E35: No previous regular expression", true);
         let mut bare: EditorModeState = EditorModeState::default();
         bare.diag_shown = 1;
-        (*t).mode_state = (&raw mut bare).cast();
+        mode_state_set(&*t, (&raw mut bare).cast());
         vecho(t, Some("ignored"));
         assert_eq!(bare.diag_shown, 0);
-        (*t).mode_state = st.cast();
+        mode_state_set(&*t, st.cast());
     }
     world_free(w);
 }
@@ -819,7 +820,7 @@ fn getters() {
         assert_eq!(vim_fixeol_enabled(null_mut()), 0);
         assert_ne!(vim_autoread_enabled(t), 0);
         assert_eq!(vim_fixeol_enabled(t), 0);
-        (*t).mode_state = null_mut();
+        mode_state_set(&*t, null_mut());
         assert_ne!(vim_autoread_enabled(t), 0);
         assert_eq!(vim_fixeol_enabled(t), 0);
         assert_eq!(vim_is_inserting(t), 0);
@@ -827,17 +828,17 @@ fn getters() {
         assert_eq!(vim_cancel_pending(t), 0);
         vim_deactivate(t);
         vim_free(t);
-        (*t).mode_state = stp(w, 0).cast();
+        mode_state_set(&*t, stp(w, 0).cast());
         // the cursor: the buffer's without an engine
         let mut it = iter();
         g::gtk_text_buffer_get_iter_at_offset((*w).buffer, &mut it, 7);
         g::gtk_text_buffer_place_cursor((*w).buffer, &it);
         vim_cursor_get(t, &mut it);
         assert_eq!(g::gtk_text_iter_get_offset(&it), 7);
-        (*t).mode_state = null_mut();
+        mode_state_set(&*t, null_mut());
         vim_cursor_get(t, &mut it);
         assert_eq!(g::gtk_text_iter_get_offset(&it), 7);
-        (*t).mode_state = stp(w, 0).cast();
+        mode_state_set(&*t, stp(w, 0).cast());
         // the engine's: Normal mode stays on the last character
         vim_activate(t);
         vim_cursor_get(t, &mut it);

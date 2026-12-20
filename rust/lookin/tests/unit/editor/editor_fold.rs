@@ -29,6 +29,7 @@ use lookin::code::code_intel::code_intel_shutdown;
 use lookin::core::app_types::{AppData, EditorTab};
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use lookin::editor::editor_fold::*;
+use lookin::editor::editor_modes_private::mode_state_set;
 use lookin::editor::editor_modes_private::{EditorModeState, EMACS_MINI_NONE, EMACS_PREFIX_NONE};
 use lookin::test_hooks;
 use lookin::widgets::diff_gutter::{diff_gutter_attach, DIFF_GUTTER_WIDTH};
@@ -209,11 +210,12 @@ fn wait_scans() {
     wait_until(scanned_since, SCANS_STARTED.get() - 1);
 }
 
-/// t and st zeroed, then the view of the world's buffer on path
+/// t and st reset, then the view of the world's buffer on path
 unsafe fn view_init(w: *mut World, t: *mut EditorTab, st: *mut EditorModeState, path: &str, mode: c_int) {
-    // SAFETY: the caller's tab and state (valid zeroed), the world
+    // SAFETY: the caller's tab and state (a new tab and state written over
+    // them, theirs owning nothing yet), the world
     unsafe {
-        std::ptr::write_bytes(t, 0, 1);
+        std::ptr::write(t, EditorTab::default());
         std::ptr::write(st, EditorModeState::default());
         (*t).app = (*w).app;
         (*t).path = match path.strip_prefix("/p/") {
@@ -223,7 +225,7 @@ unsafe fn view_init(w: *mut World, t: *mut EditorTab, st: *mut EditorModeState, 
         (*t).name = glib::ffi::g_path_get_basename(cstr(path).as_ptr());
         (*t).buffer = (*w).buffer;
         (*t).mode = mode;
-        (*t).mode_state = st.cast();
+        mode_state_set(&*t, st.cast());
         (*st).tab = t;
         if MSG_LABEL.get().is_null() {
             MSG_LABEL.set(glib::gobject_ffi::g_object_ref_sink(g::gtk_label_new(null_mut()).cast()).cast());
@@ -844,10 +846,10 @@ fn notepad_keys() {
         (*w).st.np_chord_k = 1;
         assert!(!claims(tabp(w), gdk::GDK_KEY_l as u32, gdk::GDK_CONTROL_MASK));
         (*w).tab.mode = EDITOR_MODE_NOTEPAD;
-        (*w).tab.mode_state = null_mut();
+        mode_state_set(&(*w).tab, null_mut());
         assert!(!key(w, gdk::GDK_KEY_braceleft as u32, cs));
         assert!(!claims(tabp(w), gdk::GDK_KEY_l as u32, gdk::GDK_CONTROL_MASK));
-        (*w).tab.mode_state = (&mut (*w).st as *mut EditorModeState).cast();
+        mode_state_set(&(*w).tab, (&mut (*w).st as *mut EditorModeState).cast());
         assert_eq!(editor_fold_handle_key(null_mut(), gdk::GDK_KEY_braceleft as c_uint, cs as c_uint), 0);
         assert!(!claims(null_mut(), gdk::GDK_KEY_l as u32, gdk::GDK_CONTROL_MASK));
     }

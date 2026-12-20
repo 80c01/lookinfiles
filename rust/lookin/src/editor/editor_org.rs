@@ -13,7 +13,7 @@ use crate::editor::editor_vim::{vim_echo, vim_is_inserting};
 use crate::core::app_types::{AppData, EditorTab};
 use crate::core::file_types::is_org_file;
 use crate::editor::editor_defs::{tab_buffer, tab_name, tab_ref, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
-use crate::editor::editor_modes_private::{tab_keep_handler, with_state, EditorModeState, EmacsPromptFunc, OrgPrefix, EMACS_PREFIX_NONE,
+use crate::editor::editor_modes_private::{mode_state, tab_keep_handler, with_state, EditorModeState, EmacsPromptFunc, OrgPrefix, EMACS_PREFIX_NONE,
                                           ORG_PREFIX_C_C, ORG_PREFIX_C_C_C_X, ORG_PREFIX_NONE, ORG_PREFIX_PRIORITY,
                                           ORG_PREFIX_SPARSE};
 use crate::glib::{Gboolean, FALSE, TRUE};
@@ -75,7 +75,7 @@ pub fn orgmode_editor_is_org(tab: *mut EditorTab) -> Gboolean {
 }
 
 unsafe fn state_of(tab: *mut EditorTab) -> *mut EditorModeState {
-    (*tab).mode_state.cast()
+    mode_state(tab)
 }
 
 fn tab_mode(tab: *mut EditorTab) -> c_int {
@@ -1386,7 +1386,7 @@ unsafe fn handle_prefix(tab: *mut EditorTab, st: *mut EditorModeState, keyval: c
 /// # Safety
 /// `tab` is NULL or an editor tab.
 pub unsafe extern "C" fn orgmode_editor_claims_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> Gboolean {
-    if orgmode_editor_is_org(tab) == FALSE || (*tab).mode_state.is_null() {
+    if orgmode_editor_is_org(tab) == FALSE || mode_state(tab).is_null() {
         return FALSE;
     }
     if (*state_of(tab)).org_prefix != ORG_PREFIX_NONE {
@@ -1520,7 +1520,7 @@ unsafe fn handle_tab(tab: *mut EditorTab, can_insert: bool) -> bool {
 /// `tab` is NULL or an editor tab.
 pub unsafe extern "C" fn orgmode_editor_handle_key(_app: *mut AppData, tab: *mut EditorTab, keyval: c_uint,
                                                    state: c_uint) -> Gboolean {
-    if orgmode_editor_is_org(tab) == FALSE || (*tab).mode_state.is_null() {
+    if orgmode_editor_is_org(tab) == FALSE || mode_state(tab).is_null() {
         return FALSE;
     }
     let st = state_of(tab);

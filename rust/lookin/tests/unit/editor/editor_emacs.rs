@@ -18,6 +18,7 @@ use glib::gobject_ffi as go;
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
+use lookin::editor::editor_modes_private::{mode_state, mode_state_set};
 use lookin::editor::editor_modes_private::WidgetPtr;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_FILES_CHANGED, APP_EVENT_FOCUS_NEXT_PANEL};
 use lookin::core::app_types::{AppData, EditorTab};
@@ -145,7 +146,7 @@ fn world_new(name: Option<&str>, text: &str) -> *mut World {
         (*t).app = (*w).app;
         (*t).name = name.map_or(null_mut(), gstr);
         (*t).mode = if name.is_some_and(|n| n.ends_with(".org")) { EDITOR_MODE_ORGMODE } else { EDITOR_MODE_EMACS };
-        (*t).mode_state = (&raw mut (*w).st).cast();
+        mode_state_set(&*t, (&raw mut (*w).st).cast());
         #[cfg(have_gsv)]
         {
             extern "C" {
@@ -680,9 +681,9 @@ fn echo_case() {
         assert_eq!((*w).st.diag_shown, 0);
         (*w).st.emacs_mb_echo = l;
         // no mode state
-        (*w).tab.mode_state = null_mut();
+        mode_state_set(&(*w).tab, null_mut());
         emacs_echo_(w, Some("y"));
-        (*w).tab.mode_state = st(w).cast();
+        mode_state_set(&(*w).tab, st(w).cast());
         assert_eq!(echo(w), "");
     }
     world_free(w);
@@ -1106,7 +1107,7 @@ fn notify_hook(tab: *mut EditorTab, msg: &str, is_error: bool) {
 
 fn auto_reload_hook(tab: *mut EditorTab) -> bool {
     // SAFETY: the world's tab, its mode state NULL or an EditorModeState
-    unsafe { !(*tab).mode_state.is_null() && (*((*tab).mode_state as *mut EditorModeState)).emacs_auto_revert != 0 }
+    unsafe { !mode_state(tab).is_null() && (*mode_state(tab)).emacs_auto_revert != 0 }
 }
 
 static NOTIFY: EditorWatchHooks = EditorWatchHooks { auto_reload: None, notify: Some(notify_hook) };

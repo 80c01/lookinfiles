@@ -12,7 +12,7 @@ use crate::code::code_symbol::{code_lang_from_name, LANG_LATEX};
 use crate::core::app_types::EditorTab;
 use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
 use crate::editor::editor_fold::editor_fold_emacs_prefix;
-use crate::editor::editor_modes_private::{EditorModeState, EMACS_MINI_NONE, EMACS_PREFIX_NONE};
+use crate::editor::editor_modes_private::{mode_state, EditorModeState, EMACS_MINI_NONE, EMACS_PREFIX_NONE};
 use crate::gettext::tr;
 use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::gtk_glue::{borrow_c, get_data_ptr, set_data_ptr};
@@ -595,10 +595,10 @@ fn is_modifier(keyval: c_uint) -> bool {
 /// # Safety
 /// `tab` is NULL or an editor tab.
 pub unsafe fn editor_latex_handle_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> Gboolean {
-    if is_modifier(keyval) || !is_latex(tab) || (*tab).mode_state.is_null() || (*tab).buffer.is_null() {
+    if is_modifier(keyval) || !is_latex(tab) || mode_state(tab).is_null() || (*tab).buffer.is_null() {
         return FALSE;
     }
-    let st = (*tab).mode_state as *mut EditorModeState;
+    let st = mode_state(tab);
     let done = match (*tab).mode {
         EDITOR_MODE_NOTEPAD => notepad_key(tab, st, keyval, state),
         EDITOR_MODE_EMACS => emacs_key(tab, st, view_of(tab), keyval, state),
@@ -722,7 +722,7 @@ unsafe fn mirror(b: &TextBuffer, view: *mut GtkWidget, at: &mut TextIter) {
         return;
     }
     let lv = &mut *lv;
-    let st = (*lv.tab).mode_state as *mut EditorModeState;
+    let st = mode_state(lv.tab);
     if REPLAYING.load(Ordering::Relaxed) > 0 || (!st.is_null() && (*st).vim.as_ref().is_some_and(|e| e.undoing.get())) {
         lv.linked = false;
         return;

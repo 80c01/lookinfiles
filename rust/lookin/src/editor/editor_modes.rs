@@ -22,7 +22,7 @@ use crate::editor::editor_fold::{editor_fold_claims_key, editor_fold_handle_key}
 use crate::editor::editor_info::{editor_info_clear_diag_classes, editor_info_forget, editor_info_get, editor_info_update_line_diag,
                                  EditorInfo};
 use crate::editor::editor_latex::{editor_latex_attach, editor_latex_detach, editor_latex_handle_key};
-use crate::editor::editor_modes_private::{with_state, mode_state_free, mode_state_new, obj_ref, tab_keep_handler, WidgetPtr, EditorModeState, EMACS_MINI_NONE, EMACS_PREFIX_NONE,
+use crate::editor::editor_modes_private::{with_state, mode_state, mode_state_free, mode_state_new, mode_state_set, obj_ref, tab_keep_handler, WidgetPtr, EditorModeState, EMACS_MINI_NONE, EMACS_PREFIX_NONE,
                                           ORG_PREFIX_NONE};
 use crate::editor::editor_notepad::{notepad_build_ui, notepad_handle_key, notepad_reset};
 use crate::editor::editor_org::{orgmode_editor_claims_key, orgmode_editor_handle_key, orgmode_editor_init,
@@ -59,7 +59,7 @@ use std::ptr::{null, null_mut};
 pub use crate::editor::editor_defs::{CASE_CAPITALIZE, CASE_LOWER, CASE_TOGGLE, CASE_UPPER};
 
 unsafe fn state_of(tab: *mut EditorTab) -> *mut EditorModeState {
-    (*tab).mode_state.cast()
+    mode_state(tab)
 }
 
 fn is_emacs_like(mode: EditorMode) -> bool {
@@ -241,7 +241,7 @@ unsafe fn cursor_iter(tab: *mut EditorTab, buffer: &TextBuffer) -> TextIter {
         }
     }
     let mut it = buffer.iter_at_mark(&buffer.get_insert());
-    if (*tab).mode == EDITOR_MODE_VIM && !(*tab).mode_state.is_null() {
+    if (*tab).mode == EDITOR_MODE_VIM && !mode_state(tab).is_null() {
         vim_cursor_get(tab, it.to_glib_none_mut().0); // not the selection end in visual mode
     }
     it
@@ -943,7 +943,7 @@ unsafe fn borrow_label(p: *mut gtk::GtkWidget) -> Option<gtk4::glib::translate::
 /// # Safety
 /// `tab` NULL or a tab.
 pub unsafe extern "C" fn editor_modes_update_status(tab: *mut EditorTab) {
-    if tab.is_null() || (*tab).mode_state.is_null() {
+    if tab.is_null() || mode_state(tab).is_null() {
         return;
     }
     let st = state_of(tab);
@@ -1023,7 +1023,7 @@ pub unsafe extern "C" fn editor_modes_init_tab(app: *mut AppData, tab: *mut Edit
     }
     editor_modes_load_css();
 
-    (*tab).mode_state = mode_state_new(tab, app);
+    mode_state_set(&*tab, mode_state_new(tab, app).cast());
     let st = state_of(tab);
 
     if let Some(buffer) = tab_buffer(tab) {
@@ -1076,7 +1076,7 @@ pub unsafe extern "C" fn editor_modes_init_tab(app: *mut AppData, tab: *mut Edit
 /// # Safety
 /// `tab` NULL or a tab.
 pub unsafe extern "C" fn editor_modes_free_tab(tab: *mut EditorTab) {
-    if tab.is_null() || (*tab).mode_state.is_null() {
+    if tab.is_null() || mode_state(tab).is_null() {
         return;
     }
     let st = state_of(tab);
@@ -1084,14 +1084,14 @@ pub unsafe extern "C" fn editor_modes_free_tab(tab: *mut EditorTab) {
     editor_latex_detach(tab);
     emacs_block_cursor_free(tab);
     vim_free(tab);
-    (*tab).mode_state = null_mut();
+    mode_state_set(&*tab, null_mut());
     mode_state_free(st.cast());
 }
 
 /// # Safety
 /// `app` NULL or the application, `tab` NULL or a tab.
 pub unsafe extern "C" fn editor_modes_apply_mode(app: *mut AppData, tab: *mut EditorTab, mode: EditorMode) {
-    if tab.is_null() || (*tab).mode_state.is_null() {
+    if tab.is_null() || mode_state(tab).is_null() {
         return;
     }
     let st = state_of(tab);
@@ -1177,7 +1177,7 @@ fn watch_hook_auto_reload(tab: *mut EditorTab) -> bool {
             return vim_autoread_enabled(tab) != FALSE;
         }
         if is_emacs_like((*tab).mode) {
-            return !(*tab).mode_state.is_null() && (*state_of(tab)).emacs_auto_revert != FALSE;
+            return !mode_state(tab).is_null() && (*state_of(tab)).emacs_auto_revert != FALSE;
         }
     }
     true
@@ -1304,7 +1304,7 @@ unsafe fn dispatch_key(app: *mut AppData, tab: *mut EditorTab, st: *mut EditorMo
 /// `app` NULL or the application, `tab` NULL or a tab.
 pub unsafe extern "C" fn editor_modes_handle_key(app: *mut AppData, tab: *mut EditorTab, keyval: c_uint,
                                                  _keycode: c_uint, state: gdk::GdkModifierType) -> Gboolean {
-    if tab.is_null() || (*tab).mode_state.is_null() {
+    if tab.is_null() || mode_state(tab).is_null() {
         return FALSE;
     }
     let st = state_of(tab);
@@ -1339,7 +1339,7 @@ pub unsafe extern "C" fn editor_modes_claims_key(app: *mut AppData, keyval: c_ui
     let focus = gtk::gtk_window_get_focus((*app).window.cast());
     let tab = (*app).last_focused_editor;
     // Only the tab whose view has the focus (the pointer may be stale otherwise)
-    if focus.is_null() || focus != (*tab).view || (*tab).mode_state.is_null() {
+    if focus.is_null() || focus != (*tab).view || mode_state(tab).is_null() {
         return FALSE;
     }
     (((*tab).mode == EDITOR_MODE_VIM && vim_claims_key(tab, keyval, state) != FALSE)
@@ -1367,7 +1367,7 @@ pub unsafe extern "C" fn editor_modes_step_tab(tab: *mut EditorTab, step: c_int)
 /// # Safety
 /// `tab` NULL or a tab.
 pub unsafe extern "C" fn editor_modes_cancel_pending(tab: *mut EditorTab) {
-    if tab.is_null() || (*tab).mode_state.is_null() {
+    if tab.is_null() || mode_state(tab).is_null() {
         return;
     }
     let st = state_of(tab);

@@ -21,6 +21,7 @@ use crate::support::{borrowed, cstr, iterate, owned, setenv, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::{GtkTextBuffer, GtkWidget};
 use gtk4::gdk::ffi as gdk;
+use lookin::editor::editor_modes_private::mode_state_set;
 use lookin::editor::editor_modes_private::WidgetPtr;
 use lookin::core::app_types::{AppData, EditorTab};
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
@@ -217,7 +218,7 @@ fn world_new(text: &str, path: Option<&str>, mode: c_int) -> *mut World {
         (*t).path = path.map_or(null_mut(), crate::support::app::gstr);
         (*t).buffer = (*w).buffer;
         (*t).mode = mode;
-        (*t).mode_state = (&mut (*w).st as *mut EditorModeState).cast();
+        mode_state_set(&*t, (&mut (*w).st as *mut EditorModeState).cast());
         (*w).st.tab = t;
         (*w).st.vim = (*w).vim.clone();
         (*w).st.np_status_label = Some(gtk4::Label::new(Some("Ctrl+K")));
@@ -422,9 +423,9 @@ fn files() {
     let w = world_new("x|", Some("/p/a.tex"), EDITOR_MODE_NOTEPAD);
     // SAFETY: the world's tab
     unsafe {
-        (*w).tab.mode_state = null_mut();
+        mode_state_set(&(*w).tab, null_mut());
         assert!(!key(w, gdk::GDK_KEY_b, CTL));
-        (*w).tab.mode_state = (&mut (*w).st as *mut EditorModeState).cast();
+        mode_state_set(&(*w).tab, (&mut (*w).st as *mut EditorModeState).cast());
         (*w).tab.buffer = null_mut();
         assert!(!key(w, gdk::GDK_KEY_b, CTL));
         (*w).tab.buffer = (*w).buffer;
@@ -1153,9 +1154,11 @@ fn linked_vim_and_views() {
     // alive until the case ends
     unsafe {
         let mut tab2: EditorTab = std::ptr::read(&(*w).tab);
+        // Its own Ext: the bit copy would share the world tab's map
+        std::ptr::write(&mut tab2.ext, lookin::core::app_slots::Ext::default());
         let mut st2: EditorModeState = std::ptr::read(&(*w).st);
         st2.tab = &mut tab2;
-        tab2.mode_state = (&mut st2 as *mut EditorModeState).cast();
+        mode_state_set(&tab2, (&mut st2 as *mut EditorModeState).cast());
         tab2.view = g::gtk_text_view_new_with_buffer((*w).buffer);
         glib::gobject_ffi::g_object_ref_sink(tab2.view.cast());
         editor_latex_attach(&mut tab2);

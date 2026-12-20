@@ -37,7 +37,7 @@ struct Block {
 /// The tab drawn in view, None once the tab is freed
 fn tab_of_view(view: &gtk::TextView) -> Option<*mut EditorTab> {
     let tab = rust_data::<_, Block>(view, BLOCK_KEY)?.tab.get();
-    tab_ref(tab).filter(|t| !t.mode_state.is_null()).map(|_| tab)
+    tab_ref(tab).filter(|_| mode_state_mut(tab).is_some()).map(|_| tab)
 }
 
 /// The line-end box of a state
