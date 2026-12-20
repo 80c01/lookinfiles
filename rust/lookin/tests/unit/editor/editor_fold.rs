@@ -18,7 +18,6 @@
 //! texts the real editor_mode_message() puts in the mode's message label
 //! (the gtk_label_set_text hook logs them).
 
-use crate::support::app::gstr;
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, fake_lsp, iterate, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
@@ -218,11 +217,11 @@ unsafe fn view_init(w: *mut World, t: *mut EditorTab, st: *mut EditorModeState, 
         std::ptr::write(t, EditorTab::default());
         std::ptr::write(st, EditorModeState::default());
         (*t).app = (*w).app;
-        (*t).path = match path.strip_prefix("/p/") {
-            Some(rest) => gstr(&PROJECT.with(|p| p.borrow().join(rest)).to_string_lossy()),
-            None => gstr(path),
-        };
-        (*t).name = glib::ffi::g_path_get_basename(cstr(path).as_ptr());
+        (*t).path.set(Some(match path.strip_prefix("/p/") {
+            Some(rest) => PROJECT.with(|p| p.borrow().join(rest)).to_string_lossy().into_owned(),
+            None => path.to_owned(),
+        }.as_bytes()));
+        (*t).name.set(lookin::glib::take(glib::ffi::g_path_get_basename(cstr(path).as_ptr())).as_deref());
         (*t).buffer = (*w).buffer;
         (*t).mode.set(mode);
         mode_state_set(&*t, st.cast());
@@ -286,8 +285,8 @@ fn world_free(w: *mut World) {
         editor_fold_release(&mut (*w).tab);
         g::gtk_window_destroy((*w).win.cast());
         glib::ffi::g_list_free((*(*w).app).editors.cast());
-        glib::ffi::g_free((*w).tab.path.cast());
-        glib::ffi::g_free((*w).tab.name.cast());
+        (*w).tab.path.clear();
+        (*w).tab.name.clear();
         glib::gobject_ffi::g_object_unref((*w).buffer.cast());
         drop(Box::from_raw(w));
     }
@@ -997,8 +996,8 @@ fn split() {
         assert!(!run_at(w, 7, EDITOR_FOLD_CLOSE));
         editor_fold_release(&mut t2);
         glib::gobject_ffi::g_object_unref(t2.view.cast());
-        glib::ffi::g_free(t2.path.cast());
-        glib::ffi::g_free(t2.name.cast());
+        t2.path.clear();
+        t2.name.clear();
         // No app, no buffer, no view: nothing attached
         let mut none: EditorTab = EditorTab::default();
         editor_fold_attach((*w).app, &mut none);
@@ -1050,8 +1049,8 @@ fn last_view() {
         wait_reading();
         assert!(readings() > r0);
         glib::gobject_ffi::g_object_unref(t2.view.cast());
-        glib::ffi::g_free(t2.path.cast());
-        glib::ffi::g_free(t2.name.cast());
+        t2.path.clear();
+        t2.name.clear();
     }
     world_free(w);
 }
@@ -1237,7 +1236,7 @@ fn reading_more() {
     unsafe {
         let other = g::gtk_text_buffer_new(null_mut());
         let mut decoy: EditorTab = EditorTab::default();
-        decoy.path = c"/p/notes.md".as_ptr() as *mut c_char;
+        decoy.path.set(Some(b"/p/notes.md"));
         decoy.buffer = other;
         (*(*w).app).editors =
             glib::ffi::g_list_prepend((*(*w).app).editors.cast(), (&mut decoy as *mut EditorTab).cast()).cast();

@@ -256,7 +256,7 @@ fn setup() {
         for (i, name) in NAMES.iter().enumerate() {
             let t = tab(i);
             let p = cstr(&in_dir(name));
-            (*t).path = gffi::g_strdup(p.as_ptr());
+            (*t).path.set(lookin::glib::take(gffi::g_strdup(p.as_ptr())).as_deref());
             (*t).buffer = g::gtk_text_buffer_new(null_mut());
             g::gtk_text_buffer_set_text((*t).buffer, c"a\nb\nc\nd\ne\nf\ng\nh\ni\nj".as_ptr(), -1);
             (*t).view = g::gtk_text_view_new_with_buffer((*t).buffer);
@@ -330,7 +330,7 @@ fn teardown() {
                 gobject::g_object_unref((*t).buffer.cast());
                 (*t).buffer = null_mut();
             }
-            gffi::g_free((*t).path.cast());
+            (*t).path.clear();
         }
         if !(*app).preview_cancellable.is_null() {
             gobject::g_object_unref((*app).preview_cancellable.cast());
@@ -460,8 +460,7 @@ fn not_followed() {
     let p = cstr(&in_dir("notes.txt"));
     // SAFETY: the tab's path replaced
     unsafe {
-        gffi::g_free((*tab(0)).path.cast());
-        (*tab(0)).path = gffi::g_strdup(p.as_ptr());
+        (*tab(0)).path.set(lookin::glib::take(gffi::g_strdup(p.as_ptr())).as_deref());
     }
     focus(1);
     focus(0);

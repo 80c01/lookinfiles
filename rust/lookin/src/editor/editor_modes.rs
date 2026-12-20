@@ -309,8 +309,9 @@ pub unsafe extern "C" fn editor_save_tab_as(app: *mut AppData, tab: *mut EditorT
         full_path = glib::g_strdup(new_path);
     } else {
         let app_base = if app.is_null() { None } else { (*app).base_dir.cstring() };
-        let base_dir: *const c_char = if !(*tab).path.is_null() && *(*tab).path != 0 {
-            (*tab).path
+        let tab_path = (*tab).path.cstring();
+        let base_dir: *const c_char = if (*tab).path.with(|p| p.is_some_and(|p| !p.is_empty())) {
+            tab_path.as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)
         } else if !app.is_null() {
             app_base.as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)
         } else {
@@ -345,12 +346,10 @@ pub unsafe extern "C" fn editor_save_tab_as(app: *mut AppData, tab: *mut EditorT
     }
 
     glib::g_free(text.cast());
-    glib::g_free((*tab).path.cast());
-    glib::g_free((*tab).name.cast());
-
-    (*tab).path = full_path;
-    (*tab).name = glib::g_path_get_basename(full_path);
-    diff_gutter_set_file((*tab).view, (*tab).path);
+    (*tab).path.set(crate::glib::cstr(full_path));
+    (*tab).name.set(crate::glib::take(glib::g_path_get_basename(full_path)).as_deref());
+    glib::g_free(full_path.cast());
+    diff_gutter_set_file((*tab).view, (*tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr));
     gtk::gtk_text_buffer_set_modified((*tab).buffer, FALSE);
     editor_watch_retarget(tab);
 
@@ -364,18 +363,18 @@ pub unsafe extern "C" fn editor_save_tab_as(app: *mut AppData, tab: *mut EditorT
 
     editor_modes_update_status(tab);
     if is_emacs_like((*tab).mode.get()) {
-        let shown = remote_path_display(app, (*tab).path);
+        let shown = remote_path_display(app, (*tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr));
         let msg = crate::glib::g_strdup_printf(c"Wrote %s".as_ptr(), shown);
         glib::g_free(shown.cast());
         emacs_echo(tab, &String::from_utf8_lossy(crate::glib::cstr(msg).unwrap_or_default()));
         glib::g_free(msg.cast());
     } else if (*tab).mode.get() == EDITOR_MODE_VIM {
-        let msg = crate::glib::g_strdup_printf(c"\"%s\" %dL, %dB written".as_ptr(), (*tab).name, line_count,
+        let msg = crate::glib::g_strdup_printf(c"\"%s\" %dL, %dB written".as_ptr(), (*tab).name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), line_count,
                                                char_count);
         vim_echo(tab, &String::from_utf8_lossy(crate::glib::cstr(msg).unwrap_or_default()));
         glib::g_free(msg.cast());
     } else {
-        let msg = crate::glib::g_strdup_printf(tr("Saved to %s").as_ptr(), (*tab).name);
+        let msg = crate::glib::g_strdup_printf(tr("Saved to %s").as_ptr(), (*tab).name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr));
         editor_mode_message(tab, msg);
         glib::g_free(msg.cast());
     }
@@ -751,10 +750,10 @@ const EOL_VIM: usize = 2;
 /// The line ending's name in style's words (a static or translated string)
 unsafe fn eol_label(tab: *mut EditorTab, style: usize) -> std::ffi::CString {
     const NAMES: [[&str; 3]; 3] = [["Unix (LF)", "Windows (CRLF)", "Mac (CR)"], [":", "\\", "/"], ["unix", "dos", "mac"]];
-    let le = (*tab).line_ending;
-    let kind = if glib::g_strcmp0(le, c"Windows (CRLF)".as_ptr()) == 0 {
+    let le = (*tab).line_ending.get();
+    let kind = if le == Some(c"Windows (CRLF)") {
         1
-    } else if glib::g_strcmp0(le, c"Mac (CR)".as_ptr()) == 0 {
+    } else if le == Some(c"Mac (CR)") {
         2
     } else {
         0
@@ -828,9 +827,10 @@ unsafe fn emacs_update_status(tab: *mut EditorTab, st: *mut EditorModeState, inf
     flag.extend_from_slice(b"- ");
     set_text((*st).emacs_ml_status.p(), &flag);
 
+    let name = (*tab).name.get().unwrap_or_else(|| b"*scratch*".to_vec());
     let bufname = match &info.relpath {
         Some(relpath) => relpath.as_slice(),
-        None => crate::glib::cstr((*tab).name).unwrap_or(b"*scratch*"),
+        None => name.as_slice(),
     };
     set_text((*st).emacs_ml_bufname.p(), bufname);
 
@@ -877,8 +877,8 @@ unsafe fn vim_update_status(tab: *mut EditorTab, st: *mut EditorModeState, info:
     }
     if let Some(relpath) = &info.relpath {
         file.extend_from_slice(relpath);
-    } else if !(*tab).name.is_null() {
-        file.extend_from_slice(bytes((*tab).name));
+    } else if (*tab).name.is_set() {
+        file.extend_from_slice(bytes((*tab).name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)));
     } else {
         file.extend_from_slice(b"[No Name]");
     }
@@ -1113,7 +1113,7 @@ pub unsafe extern "C" fn editor_modes_apply_mode(app: *mut AppData, tab: *mut Ed
     emacs_block_cursor_set(tab, is_emacs_like(mode) as Gboolean);
     // Org highlighting follows Org editing (M-x org-mode / text-mode)
     let lang_name =
-        if !(*tab).path.is_null() { glib::g_path_get_basename((*tab).path) } else { glib::g_strdup((*tab).name) };
+        if (*tab).path.is_set() { glib::g_path_get_basename((*tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)) } else { glib::g_strdup((*tab).name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)) };
     apply_buffer_language((*tab).buffer, lang_name, orgmode_editor_is_org(tab));
     glib::g_free(lang_name.cast());
     if is_emacs_like(mode) {
@@ -1147,23 +1147,23 @@ pub unsafe extern "C" fn editor_tab_file_text(tab: *mut EditorTab) -> *mut c_cha
         let (start, end) = b.bounds();
         crate::glib::strdup(b.text(&start, &end, true).as_bytes())
     }).unwrap_or_else(|| crate::glib::strdup(b""));
-    let mut fb: *const c_char = if (*tab).final_break.is_null() { c"".as_ptr() } else { (*tab).final_break };
-    if *fb == 0 && *lines != 0 && (*tab).mode.get() == EDITOR_MODE_VIM && vim_fixeol_enabled(tab) != FALSE {
+    let mut fb: &'static std::ffi::CStr = (*tab).final_break.get().unwrap_or(c"");
+    if fb.is_empty() && *lines != 0 && (*tab).mode.get() == EDITOR_MODE_VIM && vim_fixeol_enabled(tab) != FALSE {
         // From now on the file ends with a break, for every view of it
-        fb = text_encoding::line_break(crate::glib::cstr((*tab).line_ending)).as_ptr();
-        (*tab).final_break = fb;
+        fb = text_encoding::line_break((*tab).line_ending.get().map(std::ffi::CStr::to_bytes));
+        (*tab).final_break.set(Some(fb));
         if !(*tab).app.is_null() {
             let mut l = (*(*tab).app).editors;
             while !l.is_null() {
                 let t: *mut EditorTab = (*l).data.cast();
                 if !t.is_null() && (*t).buffer == (*tab).buffer {
-                    (*t).final_break = fb;
+                    (*t).final_break.set(Some(fb));
                 }
                 l = (*l).next;
             }
         }
     }
-    let text = glib::g_strconcat(lines, fb, null::<c_char>());
+    let text = glib::g_strconcat(lines, fb.as_ptr(), null::<c_char>());
     glib::g_free(lines.cast());
     text
 }
@@ -1425,11 +1425,11 @@ pub fn mode_message(tab: *mut EditorTab, msg: &CStr) {
 pub unsafe extern "C" fn editor_tab_label_update(tab: *mut EditorTab) {
     let image = gtk::gtk_widget_get_first_child((*tab).tab_label);
     let label = gtk::gtk_widget_get_last_child((*tab).tab_label);
-    file_type_image_set(image, (*tab).name, FALSE);
+    file_type_image_set(image, (*tab).name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), FALSE);
     let title = if !(*tab).is_buffer.get() && gtk::gtk_text_buffer_get_modified((*tab).buffer) != FALSE {
-        crate::glib::g_strdup_printf(c"%s  \xe2\x80\xa2".as_ptr(), (*tab).name)
+        crate::glib::g_strdup_printf(c"%s  \xe2\x80\xa2".as_ptr(), (*tab).name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr))
     } else {
-        glib::g_strdup((*tab).name)
+        glib::g_strdup((*tab).name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr))
     };
     gtk::gtk_label_set_text(label.cast(), title);
     glib::g_free(title.cast());

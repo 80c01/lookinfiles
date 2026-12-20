@@ -173,7 +173,7 @@ fn new_tab(path: &Path) -> *mut EditorTab {
     // SAFETY: a zeroed tab, its path a copy
     unsafe {
         let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
-        (*tab).path = gffi::g_strdup(cstr(path.to_str().unwrap()).as_ptr());
+        (*tab).path.set(lookin::glib::take(gffi::g_strdup(cstr(path.to_str().unwrap()).as_ptr())).as_deref());
         tab
     }
 }
@@ -181,7 +181,7 @@ fn new_tab(path: &Path) -> *mut EditorTab {
 fn free_tab(tab: *mut EditorTab) {
     // SAFETY: a tab of new_tab(), not used after
     unsafe {
-        gffi::g_free((*tab).path.cast());
+        (*tab).path.clear();
         crate::support::editor::tab_free(tab);
     }
 }

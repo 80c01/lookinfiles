@@ -711,11 +711,11 @@ unsafe fn show_selected_row(app: *mut AppData) {
         let mut l = (*app).editors;
         while !l.is_null() {
             let t = (*l).data.cast::<EditorTab>();
-            if !t.is_null() && glib::g_strcmp0((*t).path, full) == 0 {
+            if !t.is_null() && glib::g_strcmp0((*t).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), full) == 0 {
                 if !(*t).buffer.is_null()
                     && ((*t).is_buffer.get() || gtk::gtk_text_buffer_get_modified((*t).buffer) != FALSE)
                 {
-                    editor_tab_write(t, (*t).path, null_mut());
+                    editor_tab_write(t, (*t).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), null_mut());
                     gtk::gtk_text_buffer_set_modified((*t).buffer, FALSE);
                     editor_tab_label_update(t);
                     (*app).file_dirty.set(true);

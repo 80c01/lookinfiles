@@ -69,8 +69,8 @@ fn is_tex(path: Option<&[u8]>) -> bool {
 ///
 /// # Safety
 /// `tab` is a live editor tab.
-unsafe fn tab_path<'a>(tab: *mut EditorTab) -> Option<&'a [u8]> {
-    crate::glib::cstr((*tab).path)
+unsafe fn tab_path(tab: *mut EditorTab) -> Option<Vec<u8>> {
+    (*tab).path.get()
 }
 
 /// The path of the file previewed
@@ -104,7 +104,7 @@ fn buffer_tab(app: *mut AppData, buffer: Option<&TextBuffer>) -> *mut EditorTab 
     for t in editor_tabs(app) {
         // SAFETY: a live tab of the list
         unsafe {
-            if (*t).buffer == ptr && !(*t).view.is_null() && is_tex(tab_path(t)) {
+            if (*t).buffer == ptr && !(*t).view.is_null() && is_tex(tab_path(t).as_deref()) {
                 if !(*t).view_passive.get() {
                     return t;
                 }
@@ -357,7 +357,7 @@ impl LatexSync {
         let focus_ptr: *mut gtk4::ffi::GtkWidget = focus.to_glib_none().0;
         for t in editor_tabs(self.app) {
             // SAFETY: a live tab of the list
-            if unsafe { (*t).view == focus_ptr && is_tex(tab_path(t)) } {
+            if unsafe { (*t).view == focus_ptr && is_tex(tab_path(t).as_deref()) } {
                 self.track_tab(t);
                 return;
             }
@@ -531,7 +531,7 @@ pub unsafe fn latex_sync_attach_preview(app: *mut AppData) {
 pub unsafe fn latex_sync_after_build(app: *mut AppData) {
     let Some(st) = state(app) else { return };
     let last = (*app).last_focused_editor;
-    if buffer_tab(app, st.tracked_buffer().as_ref()).is_null() && !last.is_null() && is_tex(tab_path(last)) {
+    if buffer_tab(app, st.tracked_buffer().as_ref()).is_null() && !last.is_null() && is_tex(tab_path(last).as_deref()) {
         st.track_tab(last);
     }
     // The place of the cursor stays where it is in the preview (the old PDF

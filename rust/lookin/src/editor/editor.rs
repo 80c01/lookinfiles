@@ -160,8 +160,8 @@ fn tab_free(tab: *mut EditorTab) {
     // SAFETY: a tab of tab_alloc(), its strings g_malloc'd, used no more
     unsafe {
         editor_modes_free_tab(tab);
-        glib::g_free((*tab).path.cast());
-        glib::g_free((*tab).name.cast());
+        (*tab).path.clear();
+        (*tab).name.clear();
         EditorTab::free_raw(tab);
     }
 }
@@ -674,12 +674,12 @@ fn open_contents(app: *mut AppData, name: Option<&[u8]>, full: &[u8], contents: 
         app_ref(app).map_or(0, |a| a.default_editor_mode.get())
     };
     if let Some(t) = tab_mut(tab) {
-        t.path = crate::glib::strdup(full);
-        t.name = name.map_or(null_mut(), crate::glib::strdup);
+        t.path.set(Some(full));
+        t.name.set(name);
         t.app = app;
         t.nb = target_nb.upcast_ref::<gtk4::Widget>().as_ptr();
-        t.line_ending = line_ending.as_ptr();
-        t.final_break = final_break.as_ptr();
+        t.line_ending.set(Some(line_ending));
+        t.final_break.set(Some(final_break));
         t.is_buffer.set(is_buffer);
         t.mode.set(mode);
     }
@@ -702,7 +702,7 @@ pub fn open_buffer(app: *mut AppData, name: &[u8], mode: EditorMode) -> *mut Edi
     let Some(target_nb) = target_notebook(app) else { return null_mut() };
 
     for t in tabs(app) {
-        if tab_ref(t).is_some_and(|r| r.is_buffer.get() && r.path.is_null()) && tab_name(t).as_deref() == Some(name) {
+        if tab_ref(t).is_some_and(|r| r.is_buffer.get() && !r.path.is_set()) && tab_name(t).as_deref() == Some(name) {
             return switch_to(app, t);
         }
     }
@@ -711,12 +711,12 @@ pub fn open_buffer(app: *mut AppData, name: &[u8], mode: EditorMode) -> *mut Edi
 
     let tab = tab_alloc();
     if let Some(t) = tab_mut(tab) {
-        t.name = crate::glib::strdup(name);
+        t.name.set(Some(name));
         t.is_buffer.set(true);
         t.app = app;
         t.nb = target_nb.upcast_ref::<gtk4::Widget>().as_ptr();
-        t.line_ending = c"Unix (LF)".as_ptr();
-        t.final_break = c"\n".as_ptr();
+        t.line_ending.set(Some(c"Unix (LF)"));
+        t.final_break.set(Some(c"\n"));
         t.mode.set(mode);
     }
     let buffer = new_buffer();
@@ -760,11 +760,11 @@ pub fn open_untitled(app: *mut AppData, nb: Option<&gtk4::Notebook>, mode: Edito
     };
     let tab = tab_alloc();
     if let Some(t) = tab_mut(tab) {
-        t.name = crate::glib::strdup(&name);
+        t.name.set(Some(&name));
         t.app = app;
         t.nb = nb.upcast_ref::<gtk4::Widget>().as_ptr();
-        t.line_ending = c"Unix (LF)".as_ptr();
-        t.final_break = c"\n".as_ptr();
+        t.line_ending.set(Some(c"Unix (LF)"));
+        t.final_break.set(Some(c"\n"));
         t.mode.set(mode);
     }
     let buffer = new_buffer();
@@ -819,13 +819,13 @@ pub fn add_view(app: *mut AppData, tab: *mut EditorTab, nb: &gtk4::Notebook) -> 
     let (Some(t), Some(buffer)) = (tab_ref(tab), tab_buffer(tab)) else { return null_mut() };
     let twin = tab_alloc();
     if let Some(w) = tab_mut(twin) {
-        w.path = tab_path(tab).map_or(null_mut(), |p| crate::glib::strdup(&p));
-        w.name = tab_name(tab).map_or(null_mut(), |n| crate::glib::strdup(&n));
+        w.path.set(tab_path(tab).as_deref());
+        w.name.set(tab_name(tab).as_deref());
         w.app = app;
         w.nb = nb.upcast_ref::<gtk4::Widget>().as_ptr();
         w.is_buffer.set(t.is_buffer.get());
-        w.line_ending = t.line_ending;
-        w.final_break = t.final_break;
+        w.line_ending.set(t.line_ending.get());
+        w.final_break.set(t.final_break.get());
         w.mode.set(t.mode.get());
         w.text_mode.set(t.text_mode.get());
     }

@@ -505,13 +505,13 @@ pub fn editor_watch_reload_tab(app: *mut AppData, tab: *mut EditorTab, show_noti
     if !app.is_null() {
         for t in app_tabs(app) {
             let Some(tm) = tab_mut(t).filter(|tm| tm.buffer == buf.as_ptr()) else { continue };
-            tm.line_ending = line_ending.as_ptr();
-            tm.final_break = final_break.as_ptr();
+            tm.line_ending.set(Some(line_ending));
+            tm.final_break.set(Some(final_break));
             views.push((t, tab_scroll(t).map_or(0.0, |s| s.vadjustment().value())));
         }
     } else if let Some(tm) = tab_mut(tab) {
-        tm.line_ending = line_ending.as_ptr();
-        tm.final_break = final_break.as_ptr();
+        tm.line_ending.set(Some(line_ending));
+        tm.final_break.set(Some(final_break));
     }
 
     let bw = buffer_watch_ensure(app, &buf);

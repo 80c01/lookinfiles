@@ -411,7 +411,7 @@ unsafe fn cursor_tab(app: *mut AppData, buffer: Option<&gtk4::TextBuffer>) -> Op
     (!found.is_null()).then(|| Tab {
         view: from_glib_none((*found).view.cast::<gtk4::ffi::GtkTextView>()),
         buffer: buffer.clone(),
-        path: cstr((*found).path).map(<[u8]>::to_vec),
+        path: (*found).path.get(),
         ptr: found,
     })
 }
@@ -484,7 +484,7 @@ unsafe fn track_editor(app: *mut AppData, s: &PreviewSync) {
     let path = s.path.borrow().clone();
     if path.is_some() {
         for t in editor_tabs(app) {
-            if !(*t).buffer.is_null() && cstr((*t).path) == path.as_deref() {
+            if !(*t).buffer.is_null() && (*t).path.get().as_deref() == path.as_deref() {
                 buffer = Some(from_glib_none((*t).buffer));
                 break;
             }

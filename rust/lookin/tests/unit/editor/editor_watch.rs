@@ -81,8 +81,8 @@ fn hook_auto(_tab: *mut EditorTab) -> bool {
 
 fn hook_notify(tab: *mut EditorTab, msg: &str, is_error: bool) {
     // SAFETY: the tab of the world, its name NULL or a C string
-    let name = unsafe { borrowed((*tab).name) };
-    calls_push(&format!("[{}: {msg} {}]", name.unwrap_or("(null)"), is_error as c_int));
+    let name = unsafe { crate::support::text(&(*tab).name) };
+    calls_push(&format!("[{}: {msg} {}]", name.as_deref().unwrap_or("(null)"), is_error as c_int));
 }
 
 fn use_hooks(a: c_int) {
@@ -135,8 +135,8 @@ fn tab_new(w: &World, name: &str, shared: *mut GtkTextBuffer, text: Option<&str>
     unsafe {
         let t = crate::support::editor::tab_new(std::ptr::null_mut(), None);
         (*t).app = w.app;
-        (*t).name = gstr(name);
-        (*t).path = gstr(&path_of(name));
+        (*t).name.set(lookin::glib::take(gstr(name)).as_deref());
+        (*t).path.set(lookin::glib::take(gstr(&path_of(name))).as_deref());
         (*t).buffer = if shared.is_null() {
             g::gtk_text_buffer_new(null_mut())
         } else {
@@ -147,8 +147,8 @@ fn tab_new(w: &World, name: &str, shared: *mut GtkTextBuffer, text: Option<&str>
             g::gtk_text_buffer_set_text((*t).buffer, c.as_ptr(), -1);
             g::gtk_text_buffer_set_modified((*t).buffer, 0);
         }
-        (*t).final_break = c"\n".as_ptr();
-        (*t).line_ending = c"Unix (LF)".as_ptr();
+        (*t).final_break.set(Some(c"\n"));
+        (*t).line_ending.set(Some(c"Unix (LF)"));
         (*t).view = g::gtk_text_view_new_with_buffer((*t).buffer);
         (*t).scroll = g::gtk_scrolled_window_new();
         g::gtk_scrolled_window_set_child((*t).scroll.cast(), (*t).view);
@@ -173,8 +173,8 @@ fn world_free(w: &World) {
         while !l.is_null() {
             let t = (*l).data as *mut EditorTab;
             glib::gobject_ffi::g_object_unref((*t).buffer.cast());
-            glib::ffi::g_free((*t).name.cast());
-            glib::ffi::g_free((*t).path.cast());
+            (*t).name.clear();
+            (*t).path.clear();
             crate::support::editor::tab_free(t);
             l = (*l).next;
         }
@@ -296,11 +296,6 @@ fn modified(t: *mut EditorTab) -> bool {
     unsafe { g::gtk_text_buffer_get_modified((*t).buffer) != 0 }
 }
 
-fn cs(p: *const c_char) -> Option<&'static str> {
-    // SAFETY: NULL or a static string of the tab
-    unsafe { borrowed(p) }
-}
-
 fn disk_changed() {
     if no_display() {
         return;
@@ -329,8 +324,7 @@ fn disk_changed() {
         assert!(changed(t, None));
         // Retargeted: the new file is the one watched
         put("b.txt", b"bee\n");
-        glib::ffi::g_free((*t).path.cast());
-        (*t).path = gstr(&path_of("b.txt"));
+        (*t).path.set(lookin::glib::take(gstr(&path_of("b.txt"))).as_deref());
         editor_watch_retarget(t);
         assert!(!changed(t, Some(&mut removed)));
         put("a.txt", b"again\n");
@@ -344,9 +338,9 @@ fn disk_changed() {
         put("big.txt", &big);
         let mut bt: EditorTab = EditorTab::default();
         bt.app = w.app;
-        bt.name = c"big.txt".as_ptr() as *mut c_char;
-        bt.final_break = c"".as_ptr();
-        bt.path = gstr(&path_of("big.txt"));
+        bt.name.set(lookin::glib::cstr(c"big.txt".as_ptr() as *mut c_char));
+        bt.final_break.set(Some(c""));
+        bt.path.set(lookin::glib::take(gstr(&path_of("big.txt"))).as_deref());
         bt.buffer = g::gtk_text_buffer_new(null_mut());
         g::gtk_text_buffer_set_text(bt.buffer, big.as_ptr().cast(), n as c_int);
         editor_watch_record(&mut bt);
@@ -358,7 +352,7 @@ fn disk_changed() {
         put("big.txt", b"x");
         assert!(!changed(&mut bt, Some(&mut removed))); // small: compared
         glib::gobject_ffi::g_object_unref(bt.buffer.cast());
-        glib::ffi::g_free(bt.path.cast());
+        bt.path.clear();
     }
     world_free(&w);
 }
@@ -435,10 +429,10 @@ fn reload() {
         assert_eq!(cursor(t), 7 + 3);
         assert!(!modified(t));
         assert_eq!(reloading((*t).buffer), 0);
-        assert_eq!(cs((*t).line_ending), Some("Windows (CRLF)"));
-        assert_eq!(cs((*t).final_break), Some(""));
-        assert_eq!(cs((*split).line_ending), Some("Windows (CRLF)"));
-        assert_eq!(cs((*split).final_break), Some(""));
+        assert_eq!((*t).line_ending.get().map(|c| c.to_str().unwrap()), Some("Windows (CRLF)"));
+        assert_eq!((*t).final_break.get().map(|c| c.to_str().unwrap()), Some(""));
+        assert_eq!((*split).line_ending.get().map(|c| c.to_str().unwrap()), Some("Windows (CRLF)"));
+        assert_eq!((*split).final_break.get().map(|c| c.to_str().unwrap()), Some(""));
         check_calls("[changed 1][changed 1][r.txt: \"r.txt\" reloaded (changed on disk) 0]");
         g::gtk_text_buffer_undo((*t).buffer);
         check_text(t, "alpha\nbeta\ngamma");
@@ -450,7 +444,7 @@ fn reload() {
         assert!(reload_tab(w.app, t, true));
         check_text(t, "café\nab");
         assert_eq!(cursor(t), 7);
-        assert_eq!(cs((*t).final_break), Some("\n"));
+        assert_eq!((*t).final_break.get().map(|c| c.to_str().unwrap()), Some("\n"));
         check_calls("[changed 1][changed 1][r.txt: Reverted buffer 'r.txt' 0]");
         put("r.txt", b"x\nab\ny\n"); // past a middle line's end: at its end
         set_text(t, "line zero\nlong line one\nz");
@@ -471,20 +465,20 @@ fn reload() {
                      [r.txt: Reverted buffer 'r.txt' 0]");
         // Notepad, without notice; without app: only this tab's fields
         (*t).mode.set(EDITOR_MODE_NOTEPAD);
-        glib::ffi::g_free((*t).name.cast());
-        (*t).name = null_mut();
+        (*t).name.clear();
+        (*t).name.clear();
         put("r.txt", b"n\r\n");
         assert!(reload_tab(w.app, t, true));
         assert!(reload_tab(w.app, t, false));
         let want = format!("[changed 1][changed 1][(null): Reloaded {} (changed on disk) 0][changed 1][changed 1]",
-                           borrowed((*t).path).unwrap_or(""));
+                           crate::support::text(&(*t).path).as_deref().unwrap_or(""));
         check_calls(&want);
-        (*split).final_break = c"\n".as_ptr();
-        (*t).final_break = c"\n".as_ptr();
+        (*split).final_break.set(Some(c"\n"));
+        (*t).final_break.set(Some(c"\n"));
         assert!(reload_tab(null_mut(), t, false));
-        assert_eq!(cs((*t).final_break), Some("\r\n"));
-        assert_eq!(cs((*split).final_break), Some("\n"));
-        (*t).name = gstr("r.txt");
+        assert_eq!((*t).final_break.get().map(|c| c.to_str().unwrap()), Some("\r\n"));
+        assert_eq!((*split).final_break.get().map(|c| c.to_str().unwrap()), Some("\n"));
+        (*t).name.set(lookin::glib::take(gstr("r.txt")).as_deref());
     }
     world_free(&w);
 }
@@ -654,8 +648,7 @@ fn check_all() {
     let other = tab_new(&w, "u.txt", null_mut(), Some("u"));
     // SAFETY: the tabs and the app of the world
     unsafe {
-        glib::ffi::g_free((*passive).name.cast());
-        (*passive).name = gstr("passive");
+        (*passive).name.set(lookin::glib::take(gstr("passive")).as_deref());
         (*passive).view_passive.set(true);
         (*active).mode.set(EDITOR_MODE_VIM);
         (*passive).mode.set(EDITOR_MODE_EMACS);

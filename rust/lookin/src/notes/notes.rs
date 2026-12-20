@@ -460,26 +460,24 @@ pub(crate) unsafe fn notes_update_open_editors(app: *mut AppData, old_path: &CSt
         while !l.is_null() {
             let tab = (*l).data as *mut EditorTab;
             l = (*l).next;
-            if tab.is_null() || (*tab).path.is_null() {
+            if tab.is_null() || !(*tab).path.is_set() {
                 continue;
             }
-            if gffi::g_strcmp0((*tab).path, old_path) == 0 {
-                gffi::g_free((*tab).path.cast());
-                (*tab).path = gffi::g_strdup(new_path);
+            if gffi::g_strcmp0((*tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), old_path) == 0 {
+                (*tab).path.set(crate::glib::cstr(new_path));
                 if !new_name.is_null() {
-                    gffi::g_free((*tab).name.cast());
-                    (*tab).name = gffi::g_strdup(new_name);
+                    (*tab).name.set(crate::glib::cstr(new_name));
                 }
                 editor_tab_label_update(tab);
                 if !new_name.is_null() {
                     editor_apply_language((*tab).buffer, new_name);
                 }
-            } else if gffi::g_str_has_prefix((*tab).path, old_path) != 0
-                && matches!(*(*tab).path.add(old_len) as u8, b'/' | 0)
+            } else if gffi::g_str_has_prefix((*tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), old_path) != 0
+                && (*tab).path.with(|p| matches!(p.and_then(|p| p.get(old_len)), Some(b'/') | None))
             {
-                let sub = gffi::g_strdup_printf(c"%s%s".as_ptr(), new_path, (*tab).path.add(old_len));
-                gffi::g_free((*tab).path.cast());
-                (*tab).path = sub;
+                let mut sub = crate::glib::cstr(new_path).unwrap_or_default().to_vec();
+                sub.extend_from_slice(&(*tab).path.get().unwrap_or_default()[old_len..]);
+                (*tab).path.set(Some(&sub));
             }
         }
     }

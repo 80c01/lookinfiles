@@ -88,8 +88,8 @@ fn world_new(name: &str, path: Option<&str>, text: &str) -> *mut World {
         (*w).win = g::gtk_window_new();
         (*(*w).app).window = (*w).win.cast();
         (*w).tab.app = (*w).app;
-        (*w).tab.name = gstr(name);
-        (*w).tab.path = path.map_or(null_mut(), gstr);
+        (*w).tab.name.set(lookin::glib::take(gstr(name)).as_deref());
+        (*w).tab.path.set(lookin::glib::take(path.map_or(null_mut(), gstr)).as_deref());
         (*w).tab.mode.set(EDITOR_MODE_NOTEPAD);
         mode_state_set(&(*w).tab, (&mut (*w).st as *mut EditorModeState).cast());
         (*w).st.tab = &mut (*w).tab;
@@ -125,8 +125,8 @@ fn world_free(w: *mut World) {
         g::gtk_window_destroy((*w).win.cast());
         glib::gobject_ffi::g_object_unref((*w).tab.buffer.cast());
         glib::gobject_ffi::g_object_unref((*w).tab.tab_label.cast());
-        glib::ffi::g_free((*w).tab.name.cast());
-        glib::ffi::g_free((*w).tab.path.cast());
+        (*w).tab.name.clear();
+        (*w).tab.path.clear();
         drop(Box::from_raw(w));
     }
 }
@@ -788,8 +788,8 @@ fn save() {
         events_are("");
         // Written there; the tab now that file
         assert_eq!(std::fs::read_to_string(&target).expect("written"), "x");
-        assert_eq!(borrowed((*w).tab.path), Some(target.as_str()));
-        assert_eq!(borrowed((*w).tab.name), Some("new.txt"));
+        assert_eq!(crate::support::text(&(*w).tab.path).as_deref(), Some(target.as_str()));
+        assert_eq!(crate::support::text(&(*w).tab.name).as_deref(), Some("new.txt"));
         assert_eq!(borrowed(g::gtk_label_get_text(g::gtk_widget_get_last_child((*w).tab.tab_label).cast())),
                    Some("new.txt"));
         let _ = std::fs::remove_file(&target);
@@ -804,21 +804,20 @@ fn save() {
         assert!(entry_key((*st).np_save_entry.p(), gdk::GDK_KEY_Escape, 0));
         assert!(!visible((*st).np_save_bar.p()));
         // An empty path as no path; no name: untitled.txt
-        glib::ffi::g_free((*w).tab.path.cast());
-        (*w).tab.path = gstr("");
-        glib::ffi::g_free((*w).tab.name.cast());
-        (*w).tab.name = null_mut();
+        (*w).tab.path.set(lookin::glib::take(gstr("")).as_deref());
+        (*w).tab.name.clear();
+        (*w).tab.name.clear();
         assert!(key(w, gdk::GDK_KEY_S, gdk::GDK_CONTROL_MASK));
         assert_eq!(entry_text((*st).np_save_entry.p()), "untitled.txt");
         notepad_hide_save_as(tabp(w));
         // A path: saved (the real editor_save_current(): the current tab
         // written over the file, unmodified); Ctrl+Shift+S asks
         let save_dir = tmp_dir("test_editor_notepad-XXXXXX");
-        glib::ffi::g_free((*w).tab.path.cast());
+        (*w).tab.path.clear();
         let path = save_dir.join("doc.txt");
-        (*w).tab.path = gstr(&path.to_string_lossy());
-        (*w).tab.final_break = c"\n".as_ptr();
-        (*w).tab.line_ending = c"Unix (LF)".as_ptr();
+        (*w).tab.path.set(lookin::glib::take(gstr(&path.to_string_lossy())).as_deref());
+        (*w).tab.final_break.set(Some(c"\n"));
+        (*w).tab.line_ending.set(Some(c"Unix (LF)"));
         (*(*w).app).editors = glib::ffi::g_list_append(null_mut(), tabp(w).cast()).cast();
         let p = cstr(&path.to_string_lossy());
         assert_ne!(glib::ffi::g_file_set_contents(p.as_ptr(), c"older text\n".as_ptr().cast(), -1, null_mut()), 0);
@@ -935,8 +934,7 @@ fn keys() {
         message_is(w, "No comments known for this file type");
         assert!(key(w, gdk::GDK_KEY_KP_Divide, c));
         message_is(w, "No comments known for this file type");
-        glib::ffi::g_free((*w).tab.name.cast());
-        (*w).tab.name = gstr("a.c");
+        (*w).tab.name.set(lookin::glib::take(gstr("a.c")).as_deref());
         assert!(key(w, gdk::GDK_KEY_slash, c));
         events_are("");
         status_is(w, "");

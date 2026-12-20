@@ -108,13 +108,6 @@ pub fn gstr(s: &str) -> *mut c_char {
     unsafe { glib::ffi::g_strdup(c.as_ptr()) }
 }
 
-/// Replace a string field (NULL or g_malloc'd) by a copy of value
-pub fn set_str(field: &mut *mut c_char, value: Option<&str>) {
-    // SAFETY: the field holds NULL or a g_malloc'd string
-    unsafe { glib::ffi::g_free((*field).cast()) };
-    *field = value.map_or(null_mut(), gstr);
-}
-
 /// The notice shown (`app_notice_get(app, NULL, NULL)`)
 pub fn notice(app: *mut AppData) -> Option<String> {
     // SAFETY: a live AppData; the notice is kept by app_events

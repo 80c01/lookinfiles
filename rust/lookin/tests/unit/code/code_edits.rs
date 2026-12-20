@@ -173,7 +173,7 @@ fn workspace() {
 
         gf::g_list_free((*app).editors);
         unref((*tab).buffer);
-        gf::g_free((*tab).path.cast());
+        (*tab).path.clear();
         crate::support::editor::tab_free(tab);
     }
     let _ = std::fs::remove_dir_all(&dir);

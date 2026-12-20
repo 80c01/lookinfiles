@@ -1,7 +1,6 @@
 //! For the suites that need an editor tab: a new one (every field NULL, 0
 //! or FALSE, as the C tests' g_new0), its application and path set.
 
-use super::app::gstr;
 use lookin::core::app_types::{AppData, EditorTab};
 
 /// A new tab (`EditorTab::new_raw()`) of app (NULL: none), its path a
@@ -12,7 +11,7 @@ pub fn tab_new(app: *mut AppData, path: Option<&str>) -> *mut EditorTab {
     let t = unsafe { &mut *tab };
     t.app = app;
     if let Some(p) = path {
-        t.path = gstr(p);
+        t.path.set(Some(p.as_bytes()));
     }
     tab
 }

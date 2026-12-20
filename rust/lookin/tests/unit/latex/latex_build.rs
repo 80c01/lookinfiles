@@ -135,9 +135,9 @@ fn tab(i: usize) -> *mut EditorTab {
     unsafe { TABS.get().add(i) }
 }
 
-fn tab_path(i: usize) -> *const c_char {
+fn tab_path(i: usize) -> std::ffi::CString {
     // SAFETY: a tab of setup()
-    unsafe { (*tab(i)).path }
+    unsafe { (*tab(i)).path.cstring() }.unwrap_or_default()
 }
 
 fn setup() -> *mut AppData {
@@ -158,8 +158,8 @@ fn setup() -> *mut AppData {
         if TABS.get().is_null() {
             TABS.set(Box::into_raw(Box::new([EditorTab::default(), EditorTab::default()])).cast::<EditorTab>());
         }
-        (*tab(0)).path = gffi::g_strdup(cstr(in_dir("intro.tex").to_str().unwrap()).as_ptr());
-        (*tab(1)).path = gffi::g_strdup(cstr(in_dir("notes.txt").to_str().unwrap()).as_ptr());
+        (*tab(0)).path.set(lookin::glib::take(gffi::g_strdup(cstr(in_dir("intro.tex").to_str().unwrap()).as_ptr())).as_deref());
+        (*tab(1)).path.set(lookin::glib::take(gffi::g_strdup(cstr(in_dir("notes.txt").to_str().unwrap()).as_ptr())).as_deref());
         app
     }
 }
@@ -184,8 +184,8 @@ fn teardown() {
         }
         app_events_free(app);
         for i in 0..2 {
-            gffi::g_free((*tab(i)).path.cast());
-            (*tab(i)).path = null_mut();
+            (*tab(i)).path.clear();
+            (*tab(i)).path.clear();
         }
     }
     if let Some(dir) = DIR.with(|d| d.borrow_mut().take()) {
@@ -201,16 +201,16 @@ fn saved() {
     let app = setup();
     // SAFETY (the calls of the case): the AppData of setup(), C strings
     unsafe {
-        latex_build_saved(app, tab_path(0));
+        latex_build_saved(app, tab_path(0).as_ptr());
         check_calls("[saved intro.tex]");
-        latex_build_saved(app, tab_path(1)); // not LaTeX
+        latex_build_saved(app, tab_path(1).as_ptr()); // not LaTeX
         latex_build_saved(app, null());
-        latex_build_saved(null_mut(), tab_path(0));
+        latex_build_saved(null_mut(), tab_path(0).as_ptr());
         check_calls("");
         let upper = cstr(in_dir("A.TEX").to_str().unwrap());
         latex_build_saved(app, upper.as_ptr()); // the suffix is .tex, lower case
         (*app).settings_update(|s| s.latex_on_save = 0);
-        latex_build_saved(app, tab_path(0));
+        latex_build_saved(app, tab_path(0).as_ptr());
         check_calls("");
         assert!(crate::support::text(&(*app).latex_saved_path).as_deref().unwrap().ends_with("intro.tex"));
     }
@@ -275,49 +275,49 @@ fn show_pdf() {
     unsafe {
         // Not built yet: nothing
         (*app).last_focused_editor = tab(0);
-        latex_build_show_pdf(app, tab_path(0));
+        latex_build_show_pdf(app, tab_path(0).as_ptr());
         assert!(latex_build_exists(app_static(app)));
         spin(300);
         check_calls("");
         // Built: the chapter's main document's PDF is shown
         write_file("main.pdf", "%PDF");
-        latex_build_show_pdf(app, tab_path(0));
+        latex_build_show_pdf(app, tab_path(0).as_ptr());
         wait_calls("[load main.pdf main.pdf][status]");
         // Shown already: left as it is
-        latex_build_show_pdf(app, tab_path(0));
+        latex_build_show_pdf(app, tab_path(0).as_ptr());
         spin(300);
         check_calls("");
         // Another tab selected meanwhile
         preview_state_set_file(app, null(), null());
         (*app).last_focused_editor = tab(1);
-        latex_build_show_pdf(app, tab_path(0));
+        latex_build_show_pdf(app, tab_path(0).as_ptr());
         spin(300);
         check_calls("");
         // Not LaTeX, NULL: no search, the one under way goes on
         latex_build_free(app);
-        latex_build_show_pdf(app, tab_path(1));
+        latex_build_show_pdf(app, tab_path(1).as_ptr());
         latex_build_show_pdf(app, null());
-        latex_build_show_pdf(null_mut(), tab_path(0));
+        latex_build_show_pdf(null_mut(), tab_path(0).as_ptr());
         assert!(!latex_build_exists(app_static(app)));
         (*app).last_focused_editor = tab(0);
-        latex_build_show_pdf(app, tab_path(0));
-        latex_build_show_pdf(app, tab_path(1));
+        latex_build_show_pdf(app, tab_path(0).as_ptr());
+        latex_build_show_pdf(app, tab_path(1).as_ptr());
         wait_calls("[load main.pdf main.pdf][status]");
         // Another tab's search at once: the first one's answer is dropped
         preview_state_set_file(app, null(), null());
         let main_tex = cstr(in_dir("main.tex").to_str().unwrap());
-        latex_build_show_pdf(app, tab_path(0));
+        latex_build_show_pdf(app, tab_path(0).as_ptr());
         latex_build_show_pdf(app, main_tex.as_ptr());
         spin(300);
         check_calls("");
         // Freed meanwhile: nothing comes
-        latex_build_show_pdf(app, tab_path(0));
+        latex_build_show_pdf(app, tab_path(0).as_ptr());
         latex_build_free(app);
         spin(300);
         check_calls("");
         // The same tab twice: shown once
-        latex_build_show_pdf(app, tab_path(0));
-        latex_build_show_pdf(app, tab_path(0));
+        latex_build_show_pdf(app, tab_path(0).as_ptr());
+        latex_build_show_pdf(app, tab_path(0).as_ptr());
         wait_calls("[load main.pdf main.pdf][status]");
         spin(200);
         check_calls("");

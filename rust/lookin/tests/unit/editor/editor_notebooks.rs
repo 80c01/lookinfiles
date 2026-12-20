@@ -191,7 +191,7 @@ fn tab_new(app: *mut AppData, name: &str, nb: *mut GtkWidget) -> *mut EditorTab 
     // SAFETY: GTK started; a zeroed EditorTab (valid zeroed)
     unsafe {
         let t = crate::support::editor::tab_new(app, None);
-        (*t).name = gstr(name);
+        (*t).name.set(lookin::glib::take(gstr(name)).as_deref());
         (*t).container = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         g::gtk_widget_set_name((*t).container, c.as_ptr());
         (*t).view = g::gtk_text_view_new();

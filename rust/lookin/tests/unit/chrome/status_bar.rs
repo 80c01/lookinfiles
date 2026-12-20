@@ -33,7 +33,7 @@ use lookin::preview::preview_location::preview_location_shown;
 use lookin::preview::preview_state::{preview_state_set_detected, preview_state_set_file};
 use crate::support::dialog::app_dialog_window_overlay_new;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_uint};
+use std::ffi::{c_int, c_uint};
 use std::path::Path;
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
@@ -492,8 +492,8 @@ fn preview_bar_case() {
     // SAFETY: the AppData's tree
     unsafe { explorer_tree_unselect_all((*app).tree.cast()) };
     let mut tab: EditorTab = EditorTab::default();
-    tab.path = full_c.as_ptr() as *mut c_char;
-    tab.name = c"tab-name".as_ptr() as *mut c_char;
+    tab.path.set(Some(full_c.to_bytes()));
+    tab.name.set(Some(b"tab-name"));
     // SAFETY: the AppData; the tab lives to the list's end below
     unsafe {
         (*app).editors = gffi::g_list_append(null_mut(), (&mut tab as *mut EditorTab).cast()).cast();

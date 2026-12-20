@@ -108,7 +108,7 @@ unsafe fn open_start_file(app: *mut AppData, path: &[u8]) {
     let name = crate::glib::cstring(crate::glib::basename(path));
     editor_open_file(app, name.as_ptr(), c_path.as_ptr());
     let tab = editor_current_tab(app);
-    if tab.is_null() || crate::glib::cstr((*tab).path) != Some(path) {
+    if tab.is_null() || (*tab).path.get().as_deref() != Some(path) {
         return; // not editable (media, too large...): keep the preview
     }
     if !(*app).editor_dedicated.get() {

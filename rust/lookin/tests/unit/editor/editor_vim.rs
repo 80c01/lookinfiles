@@ -170,8 +170,8 @@ fn add_view(w: *mut World, window: bool) {
         let t = tabp(w, i);
         let st = stp(w, i);
         (*t).app = (*w).app;
-        (*t).name = gstr("a.txt");
-        (*t).path = (*w).path.map_or(null_mut(), gstr);
+        (*t).name.set(lookin::glib::take(gstr("a.txt")).as_deref());
+        (*t).path.set(lookin::glib::take((*w).path.map_or(null_mut(), gstr)).as_deref());
         (*t).mode.set(EDITOR_MODE_VIM);
         mode_state_set(&*t, st.cast());
         (*t).buffer = go::g_object_ref((*w).buffer.cast()).cast();
@@ -306,8 +306,8 @@ fn world_free(w: *mut World) {
                                                      null_mut(), t.cast());
             go::g_object_unref((*t).buffer.cast());
             go::g_object_unref((*t).tab_label.cast());
-            glib::ffi::g_free((*t).name.cast());
-            glib::ffi::g_free((*t).path.cast());
+            (*t).name.clear();
+            (*t).path.clear();
         }
         go::g_object_unref((*w).buffer.cast());
         glib::ffi::g_list_free((*(*w).app).editors);
@@ -324,8 +324,8 @@ fn saved_as(w: *mut World, dir: &std::path::Path, name: &str, text: &str) {
     assert_eq!(written, text);
     // SAFETY: the world's tab and buffer
     unsafe {
-        assert_eq!(borrowed((*w).tab[0].path), Some(path.as_str()));
-        assert_eq!(borrowed((*w).tab[0].name), Some(name));
+        assert_eq!(crate::support::text(&(*w).tab[0].path).as_deref(), Some(path.as_str()));
+        assert_eq!(crate::support::text(&(*w).tab[0].name).as_deref(), Some(name));
         assert_eq!(g::gtk_text_buffer_get_modified((*w).buffer), 0);
     }
     let _ = std::fs::remove_file(&path);
@@ -627,8 +627,8 @@ fn build() {
         assert!(g::gtk_widget_get_parent((*s1).vim_statusline.p()) == (*s1).vim_box.p());
         assert!(g::gtk_widget_get_first_child((*s1).vim_box.p()) == (*s1).vim_statusline.p());
         // a tab without a name
-        glib::ffi::g_free((*w).tab[1].name.cast());
-        (*w).tab[1].name = null_mut();
+        (*w).tab[1].name.clear();
+        (*w).tab[1].name.clear();
         let mut st2: EditorModeState = EditorModeState::default();
         st2.tab = tabp(w, 1);
         vim_build_ui(tabp(w, 1), &mut st2);
@@ -991,8 +991,7 @@ fn set() {
 fn set_path(t: *mut EditorTab, path: Option<&str>) {
     // SAFETY: a tab; its path owned
     unsafe {
-        glib::ffi::g_free((*t).path.cast());
-        (*t).path = path.map_or(null_mut(), gstr);
+        (*t).path.set(lookin::glib::take(path.map_or(null_mut(), gstr)).as_deref());
     }
 }
 
@@ -1023,20 +1022,19 @@ fn files() {
         let a_path = dir.join("a.txt").to_string_lossy().into_owned();
         set_path(t, Some(&a_path));
         editor_watch_retarget(t); // (save as watched the file written)
-        glib::ffi::g_free((*t).name.cast());
-        (*t).name = gstr("a.txt");
-        (*t).final_break = null(); // (set by the write: Vim's fixeol)
+        (*t).name.set(lookin::glib::take(gstr("a.txt")).as_deref());
+        (*t).final_break.set(None); // (set by the write: Vim's fixeol)
         (*(*w).app).last_focused_editor = null_mut();
         ex(w, "w");
         events_are("[save t0]");
         assert!((*(*w).app).last_focused_editor == t);
         echo_is(w, "\"a.txt\" 2L, 8B written", false);
         assert_eq!(std::fs::read_to_string(&a_path).expect("written"), "one\ntwo\n");
-        (*t).final_break = c"\r\n".as_ptr();
+        (*t).final_break.set(Some(c"\r\n"));
         ex(w, "w!");
         echo_is(w, "\"a.txt\" 2L, 9B written", false);
         events_are("[save t0]");
-        (*t).final_break = null();
+        (*t).final_break.set(None);
         // in a folder that does not exist: not written, the buffer still modified
         set_path(t, Some("/nonexistent/dir/a.txt"));
         editor_watch_retarget(t);
@@ -1056,7 +1054,7 @@ fn files() {
         events_are("[save t0]");
         // an empty file (no final line break: the write set one)
         replace_text(w, "");
-        (*t).final_break = null();
+        (*t).final_break.set(None);
         ex(w, "w");
         echo_is(w, "\"a.txt\" 0L, 0B written", false);
         events_are("[save t0]");
@@ -1899,7 +1897,7 @@ fn disk_changed() {
     let t = tabp(w, 0);
     // SAFETY: the world's tab and app
     unsafe {
-        (*t).final_break = c"\n".as_ptr();
+        (*t).final_break.set(Some(c"\n"));
         vim_activate(t);
         editor_watch_record(t);
         ex(w, "w");

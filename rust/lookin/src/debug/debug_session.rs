@@ -42,7 +42,7 @@ use crate::debug::debug_tab::{debug_tab_append, debug_tab_clear, debug_tab_reope
 use crate::gettext::{tr, tr_static_cstr};
 use crate::jupyter::ipynb_python;
 use crate::theme::text_tags::{text_tag_create, TagVal};
-use crate::glib::{cstr, cstring, printf, printf_strs, Arg};
+use crate::glib::{cstring, printf, printf_strs, Arg};
 use crate::widgets::diff_gutter::{self, DIFF_GUTTER_MARK_BREAKPOINT, DIFF_GUTTER_MARK_CURRENT,
                                   DIFF_GUTTER_MARK_UNVERIFIED};
 use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
@@ -209,7 +209,7 @@ fn tab_info(tab: *mut EditorTab) -> (Option<Vec<u8>>, Option<gtk4::TextBuffer>) 
     // SAFETY: tab is one of the application's tabs (every caller's
     // contract); its buffer NULL or a live GtkTextBuffer
     unsafe {
-        let path = cstr((*tab).path).map(<[u8]>::to_vec);
+        let path = (*tab).path.get();
         let buffer = (*tab).buffer;
         (path, (!buffer.is_null()).then(|| from_glib_none(buffer)))
     }
@@ -258,7 +258,7 @@ fn buffer_path(s: &DebugSession, buffer: &gtk4::TextBuffer) -> Option<Vec<u8>> {
         while !l.is_null() {
             let t = (*l).data as *mut EditorTab;
             if !t.is_null() && (*t).buffer == want {
-                return cstr((*t).path).map(<[u8]>::to_vec);
+                return (*t).path.get();
             }
             l = (*l).next;
         }

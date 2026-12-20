@@ -194,7 +194,7 @@ fn open() {
         assert_eq!(glib::ffi::g_list_length((*app).editors), 2);
         let tab = editor_find_tab(app, c"/virtual/er/open.txt".as_ptr());
         assert!(!tab.is_null());
-        assert_eq!(CStr::from_ptr((*tab).name).to_str().unwrap(), "open.txt");
+        assert_eq!(CStr::from_ptr((*tab).name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)).to_str().unwrap(), "open.txt");
         assert_eq!(buffer_text((*tab).buffer), "line one\nline two"); // the final newline kept aside
         assert_eq!(buffer_text(buf), "before");
         // Opened again: that tab shown, no second one

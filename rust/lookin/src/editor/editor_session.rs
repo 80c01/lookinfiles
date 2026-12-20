@@ -212,7 +212,7 @@ pub unsafe fn editor_session_capture(app: *mut AppData, ws: c_int, files: *mut g
     let focused = if shown { (*app).last_focused_editor } else { null_mut() };
     let info = |t: *mut EditorTab| TabInfo {
         container: widget((*t).container),
-        path: cstr((*t).path).map(<[u8]>::to_vec),
+        path: (*t).path.get(),
         focused: t == focused,
     };
     let known: Vec<Vec<u8>> = (0..(*files).len)
@@ -356,7 +356,7 @@ unsafe fn place_view(app: *mut AppData, path: &[u8], nb: &Notebook) -> *mut Edit
     }
     if let Some(t) = tabs_of((*app).editors)
         .into_iter()
-        .find(|&t| (*t).nb == nbp.cast() && cstr((*t).path) == cstr((*open).path))
+        .find(|&t| (*t).nb == nbp.cast() && (*t).path.get().as_deref() == (*open).path.get().as_deref())
     {
         return t; // one view of a file per notebook
     }
@@ -483,7 +483,7 @@ unsafe fn dump_views(app: *mut AppData) {
         eprint!(
             "view {}: mapped={} view={}x{} scroll={}x{} wrap={} lines={} cursor_line={} cursor_y={}+{} \
              vadj(v={:.0} lo={:.0} up={:.0} page={:.0}) visible(y={} h={}) vadj_same_as_scroll={}\n",
-            String::from_utf8_lossy(cstr((*t).path).unwrap_or(b"?")),
+            String::from_utf8_lossy((*t).path.get().as_deref().unwrap_or(b"?")),
             v.is_mapped() as c_int,
             v.width(),
             v.height(),

@@ -118,8 +118,8 @@ fn world_new(name: &str, content: &str) -> World {
     // SAFETY: a zeroed EditorTab, GTK started
     unsafe {
         let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
-        (*tab).name = gstr(name);
-        (*tab).path = gstr(path.to_str().unwrap());
+        (*tab).name.set(lookin::glib::take(gstr(name)).as_deref());
+        (*tab).path.set(lookin::glib::take(gstr(path.to_str().unwrap())).as_deref());
         (*tab).buffer = g::gtk_text_buffer_new(null_mut());
         set_text((*tab).buffer, content);
         (*tab).view = sink(g::gtk_text_view_new_with_buffer((*tab).buffer));
@@ -146,12 +146,12 @@ fn set_diag(w: &World, severity: c_int, message: Option<&str>) {
     // SAFETY: the world's app and tab; the array handed over
     unsafe {
         let Some(message) = message else {
-            code_diag_forget(w.app, CStr::from_ptr((*w.tab).path).to_bytes());
+            code_diag_forget(w.app, CStr::from_ptr((*w.tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)).to_bytes());
             return;
         };
         let d = LspDiagnostic { end_column: 40, severity, message: cstr(message), ..Default::default() };
         let buffer: gtk4::TextBuffer = glib::translate::from_glib_none((*w.tab).buffer);
-        code_diag_store(w.app, CStr::from_ptr((*w.tab).path).to_bytes(), Some(&buffer), vec![d]);
+        code_diag_store(w.app, CStr::from_ptr((*w.tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)).to_bytes(), Some(&buffer), vec![d]);
     }
 }
 

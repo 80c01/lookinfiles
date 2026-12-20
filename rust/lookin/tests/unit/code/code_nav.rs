@@ -150,8 +150,8 @@ fn tab_on(path: &str, text: &str) -> *mut EditorTab {
     // SAFETY: a zeroed EditorTab added to the app's tabs
     unsafe {
         let t = crate::support::editor::tab_new(app, None);
-        (*t).name = gstr(std::path::Path::new(path).file_name().unwrap().to_str().unwrap());
-        (*t).path = gstr(path);
+        (*t).name.set(lookin::glib::take(gstr(std::path::Path::new(path).file_name().unwrap().to_str().unwrap())).as_deref());
+        (*t).path.set(lookin::glib::take(gstr(path)).as_deref());
         (*t).buffer = g::gtk_text_buffer_new(null_mut());
         set_text((*t).buffer, text);
         (*t).view = glib::gobject_ffi::g_object_ref_sink(g::gtk_text_view_new_with_buffer((*t).buffer).cast()).cast();
@@ -188,7 +188,7 @@ fn log_opened() {
         let mut it = iter();
         g::gtk_text_buffer_get_iter_at_mark((*t).buffer, &mut it, g::gtk_text_buffer_get_insert((*t).buffer));
         log_push("open ");
-        log_rooted(borrowed((*t).path).unwrap());
+        log_rooted(crate::support::text(&(*t).path).as_deref().unwrap());
         log_push(&format!(":{}:{};", g::gtk_text_iter_get_line(&it), g::gtk_text_iter_get_line_index(&it)));
         (*app).last_focused_editor = null_mut();
     }
@@ -281,8 +281,8 @@ fn free_tab(t: *mut EditorTab) {
     unsafe {
         unref((*t).view);
         unref((*t).buffer);
-        glib::ffi::g_free((*t).path.cast());
-        glib::ffi::g_free((*t).name.cast());
+        (*t).path.clear();
+        (*t).name.clear();
         crate::support::editor::tab_free(t);
     }
 }
@@ -307,8 +307,7 @@ fn world_free() {
 fn set_path(rel: Option<&str>) {
     // SAFETY: the world's tab, its path NULL or g_malloc'd
     unsafe {
-        glib::ffi::g_free((*tab()).path.cast());
-        (*tab()).path = rel.map_or(null_mut(), |r| gstr(PathBuf::from(project()).join(r).to_str().unwrap()));
+        (*tab()).path.set(lookin::glib::take(rel.map_or(null_mut(), |r| gstr(PathBuf::from(project()).join(r).to_str().unwrap()))).as_deref());
     }
 }
 
@@ -542,7 +541,7 @@ fn history() {
     unsafe {
         let list_tab = code_nav_jump(app(), tab(), list.as_bytes(), 3, 4);
         assert!(!list_tab.is_null());
-        assert_eq!(borrowed((*list_tab).path), Some(list.as_str()));
+        assert_eq!(crate::support::text(&(*list_tab).path).as_deref(), Some(list.as_str()));
         remember("/nonexistent/gone.c", 5, 0);
         cursor_at(4, 2);
         assert!(code_nav_jump(null_mut(), tab(), list.as_bytes(), 3, 4).is_null());

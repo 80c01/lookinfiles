@@ -339,8 +339,8 @@ fn run() {
                 None => PathBuf::from(format!("{}-other/x.c", proj.display())),
                 Some(p) => proj.join(p),
             };
-            (*tab).path = dup(&path);
-            (*tab).name = dup(Path::new(path.file_name().unwrap()));
+            (*tab).path.set(lookin::glib::take(dup(&path)).as_deref());
+            (*tab).name.set(lookin::glib::take(dup(Path::new(path.file_name().unwrap()))).as_deref());
             (*tab).buffer = g::gtk_text_buffer_new(null_mut());
             g::gtk_text_buffer_set_modified((*tab).buffer, 1);
             (*tab).is_buffer.set(i == 2);
@@ -429,8 +429,8 @@ fn run() {
         assert!(!task_run_exists(app_static(app)));
         task_run_free(app);
         for tab in tabs {
-            gffi::g_free((*tab).path.cast());
-            gffi::g_free((*tab).name.cast());
+            (*tab).path.clear();
+            (*tab).name.clear();
             gobject::g_object_unref((*tab).buffer.cast());
             crate::support::editor::tab_free(tab);
         }

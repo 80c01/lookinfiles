@@ -87,7 +87,7 @@ fn path_of(path: Option<&str>) -> *mut c_char {
 
 fn message(tab: *mut EditorTab, text: &CStr) {
     // SAFETY: a tab with its name
-    let name = unsafe { borrowed((*tab).name).unwrap_or("") };
+    let name = unsafe { crate::support::text(&(*tab).name) }.unwrap_or_default();
     let text = text.to_str().unwrap_or("");
     calls_push(&format!("[message {name}: {text}]"));
 }
@@ -193,8 +193,8 @@ fn tab_init(w: &World, path: Option<&str>, name: &str, text: &str) -> Box<Tab> {
             host: null_mut(),
         });
         t.tab.app = w.app;
-        t.tab.path = path_of(path);
-        t.tab.name = gstr(name);
+        t.tab.path.set(lookin::glib::take(path_of(path)).as_deref());
+        t.tab.name.set(lookin::glib::take(gstr(name)).as_deref());
         t.tab.buffer = g::gtk_text_buffer_new(null_mut());
         let c = cstr(text);
         g::gtk_text_buffer_set_text(t.tab.buffer, c.as_ptr(), -1);
@@ -224,8 +224,8 @@ fn tab_clear(t: &mut Tab) {
     unsafe {
         editor_tagbar_release(&mut t.tab);
         glib::gobject_ffi::g_object_unref(t.tab.buffer.cast());
-        glib::ffi::g_free(t.tab.path.cast());
-        glib::ffi::g_free(t.tab.name.cast());
+        t.tab.path.clear();
+        t.tab.name.clear();
     }
 }
 
@@ -595,10 +595,8 @@ fn follow() {
     // A text file renamed to a C file: shown at its next edit
     // SAFETY: the tab's strings, buffer and tagbar
     unsafe {
-        glib::ffi::g_free(txt.tab.path.cast());
-        txt.tab.path = path_of(Some("/p/plain.c"));
-        glib::ffi::g_free(txt.tab.name.cast());
-        txt.tab.name = gstr("plain.c");
+        txt.tab.path.set(lookin::glib::take(path_of(Some("/p/plain.c"))).as_deref());
+        txt.tab.name.set(lookin::glib::take(gstr("plain.c")).as_deref());
         assert!(!shown(&mut txt));
         g::gtk_text_buffer_set_text(txt.tab.buffer, c"int one(void) { return 1; }\n".as_ptr(), -1);
         assert!(shown(&mut txt));
@@ -696,7 +694,7 @@ fn activate() {
         assert!(g::gtk_adjustment_get_value(vadj) > 0.0);
         assert!(focus_of(&w) == md.tab.view);
         // An empty path is no file either: back to the top
-        md.tab.path = gstr("");
+        md.tab.path.set(lookin::glib::take(gstr("")).as_deref());
         activate_row(&mut md, 0);
         spin(60);
         check_calls("");
@@ -782,8 +780,7 @@ fn vim() {
         assert!(visible(c.commandline));
         g::gtk_widget_set_visible(bar, 1);
         // The file renamed: shown at the next outline
-        glib::ffi::g_free(c.tab.name.cast());
-        c.tab.name = gstr("renamed.c");
+        c.tab.name.set(lookin::glib::take(gstr("renamed.c")).as_deref());
     }
     append_end(&mut c, "int eta(void) { return 0; }\n");
     spin(700);

@@ -79,8 +79,8 @@ unsafe fn borrow_opt(w: *mut GtkWidget) -> Option<gtk4::Widget> {
 }
 
 unsafe fn is_latex(tab: *mut EditorTab) -> bool {
-    let Some(path) = (!tab.is_null()).then(|| crate::glib::cstr((*tab).path)).flatten() else { return false };
-    if code_lang_from_name(path) != LANG_LATEX {
+    let Some(path) = (!tab.is_null()).then(|| (*tab).path.get()).flatten() else { return false };
+    if code_lang_from_name(&path) != LANG_LATEX {
         return false;
     }
     let ext = path.iter().rposition(|&c| c == b'.').map(|d| &path[d..]);

@@ -117,7 +117,7 @@ fn tab_free(app: *mut AppData, t: *mut EditorTab) {
     unsafe {
         (*app).editors = glib::ffi::g_list_remove((*app).editors.cast(), t.cast()).cast();
         unref((*t).buffer);
-        glib::ffi::g_free((*t).path.cast());
+        (*t).path.clear();
         crate::support::editor::tab_free(t);
     }
 }

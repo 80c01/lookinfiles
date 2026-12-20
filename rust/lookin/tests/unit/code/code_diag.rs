@@ -237,7 +237,7 @@ fn store() {
         assert!(!code_diag_exists(app_static(app)));
         gf::g_list_free((*app).editors);
         unref(buf);
-        gf::g_free((*tab).path.cast());
+        (*tab).path.clear();
         crate::support::editor::tab_free(tab);
     }
 }

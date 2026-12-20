@@ -122,7 +122,7 @@ unsafe fn go_to(tb: T, entry: &CodeOutlineEntry) {
     if tab.is_null() {
         return;
     }
-    let dest = if !(*tab).path.is_null() && *(*tab).path != 0 {
+    let dest = if (*tab).path.with(|p| p.is_some_and(|p| !p.is_empty())) {
         code_nav_jump((*tb).app, tab, &crate::editor::editor_defs::tab_path(tab).unwrap_or_default(), entry.line, entry.column)
     } else {
         let mut where_: gtk::GtkTextIter = std::mem::zeroed();
@@ -172,8 +172,8 @@ unsafe fn update_status(tb: T) {
         return;
     }
     (*tb).status_order.set_text(if (*tb).pane().grouped() { "Name" } else { "Order" });
-    let name = crate::glib::cstr((*(*tb).tab).name);
-    (*tb).status_file.set_text(&name.map_or("[No Name]".into(), String::from_utf8_lossy));
+    let name = (*(*tb).tab).name.get();
+    (*tb).status_file.set_text(&name.map_or("[No Name]".into(), |n| String::from_utf8_lossy(&n).into_owned()));
 }
 
 /// As airline does, the status line of the window without the focus is

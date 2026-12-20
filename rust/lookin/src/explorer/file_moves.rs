@@ -87,17 +87,15 @@ fn retarget_editor_tabs(app: *mut AppData, old: &[u8], new_path: &[u8]) {
         while !l.is_null() {
             let tab = (*l).data as *mut EditorTab;
             l = (*l).next;
-            let Some(path) = tab.as_ref().and_then(|t| g::cstr(t.path)) else { continue };
+            let Some(path) = tab.as_ref().and_then(|t| t.path.get()) else { continue };
             let same = path == old;
             let inside = path.starts_with(old) && matches!(path.get(old.len()), Some(b'/') | Some(b'\\'));
             if !same && !inside {
                 continue;
             }
             let moved = [new_path, &path[old.len()..]].concat();
-            glib::ffi::g_free((*tab).path.cast());
-            (*tab).path = g::strdup(&moved);
-            glib::ffi::g_free((*tab).name.cast());
-            (*tab).name = g::strdup(basename(&moved));
+            (*tab).path.set(Some(&moved));
+            (*tab).name.set(Some(basename(&moved)));
             editor_tab_label_update(tab);
             editor_watch_retarget(tab);
         }

@@ -9,7 +9,7 @@
 
 use crate::support::display::no_display;
 use crate::support::ipynb_test_tab::{build_cells, gtk_str, set_no_focus, spin, tab, take_calls, IPYNB_TEST_DOC};
-use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
+use crate::support::{cstr, setenv, tmp_dir, Suite};
 use glib::ffi as gl;
 use glib::gobject_ffi as go;
 use gtk4::ffi as g;
@@ -237,7 +237,7 @@ fn menu() {
         let (text, n_tabs) = text_tab((*t).app.get(), (*t).path.get());
         assert!(!text.is_null());
         assert_eq!(n_tabs, 1);
-        assert_eq!(borrowed((*text).name), Some("Test.ipynb"));
+        assert_eq!(crate::support::text(&(*text).name).as_deref(), Some("Test.ipynb"));
         assert_eq!(g::gtk_notebook_page_num(preview_nb.cast(), (*text).container), 1);
         g::gtk_notebook_set_current_page(preview_nb.cast(), 0);
         click(popover, "Open the File as Text in an Editor Tab");

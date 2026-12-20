@@ -325,7 +325,7 @@ fn refresh(v: &View) {
     // tab NULL or an editor tab
     let path = unsafe {
         let tab = editor_current_tab(v.app);
-        if tab.is_null() { None } else { g::cstr((*tab).path).map(<[u8]>::to_vec) }
+        if tab.is_null() { None } else { (*tab).path.get() }
     };
     let Some(path) = path else {
         show_empty(v, &tr("Open a file of the program to debug: its project's configuration shows here."));

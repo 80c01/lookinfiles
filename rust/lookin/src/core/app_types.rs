@@ -8,7 +8,7 @@ use gtk4::ffi::{GtkTextBuffer, GtkTextMark, GtkWidget, GtkWindow};
 use gtk4::gio::ffi::GCancellable;
 use gtk4::glib::ffi::{GHashTable, GList, GMainLoop, GPtrArray};
 use std::cell::Cell;
-use std::ffi::{c_char, c_int, c_void};
+use std::ffi::{c_int, c_void, CStr};
 use std::ptr::{null, null_mut};
 
 /// Above 512 KB: preview only
@@ -49,8 +49,8 @@ pub type Orientation = c_int;
 
 /// EditorTab: one file open for editing, a notebook tab
 pub struct EditorTab {
-    pub path: *mut c_char,
-    pub name: *mut c_char,
+    pub path: Bytes,
+    pub name: Bytes,
     pub is_buffer: Cell<bool>,
     pub container: *mut GtkWidget,
     pub scroll: *mut GtkWidget,
@@ -64,8 +64,8 @@ pub struct EditorTab {
     pub mode: Cell<EditorMode>,
     pub text_mode: Cell<bool>,
     pub status_bar: *mut GtkWidget,
-    pub line_ending: *const c_char,
-    pub final_break: *const c_char,
+    pub line_ending: Cell<Option<&'static CStr>>, // None: unknown
+    pub final_break: Cell<Option<&'static CStr>>, // None: unknown
     pub view_insert: *mut GtkTextMark,
     pub view_bound: *mut GtkTextMark,
     pub view_passive: Cell<bool>,
@@ -213,8 +213,8 @@ pub struct AppData {
 impl Default for EditorTab {
     fn default() -> Self {
         EditorTab {
-            path: null_mut(),
-            name: null_mut(),
+            path: Bytes::default(),
+            name: Bytes::default(),
             is_buffer: Cell::new(false),
             container: null_mut(),
             scroll: null_mut(),
@@ -228,8 +228,8 @@ impl Default for EditorTab {
             mode: Cell::new(0),
             text_mode: Cell::new(false),
             status_bar: null_mut(),
-            line_ending: null(),
-            final_break: null(),
+            line_ending: Cell::new(None),
+            final_break: Cell::new(None),
             view_insert: null_mut(),
             view_bound: null_mut(),
             view_passive: Cell::new(false),

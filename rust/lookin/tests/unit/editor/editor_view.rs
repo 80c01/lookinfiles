@@ -89,7 +89,7 @@ fn tab_new(app: *mut AppData, name: &str, mode: c_int, b: *mut GtkTextBuffer) ->
     // SAFETY: a zeroed EditorTab added to the app's tabs
     unsafe {
         let t = crate::support::editor::tab_new(app, None);
-        (*t).name = gstr(name);
+        (*t).name.set(lookin::glib::take(gstr(name)).as_deref());
         (*t).mode.set(mode);
         editor_view_build(app, t, b);
         glib::gobject_ffi::g_object_ref_sink((*t).container.cast());
@@ -105,7 +105,7 @@ fn tab_drop(t: *mut EditorTab) {
     unsafe {
         unref((*t).container);
         editor_modes_free_tab(t);
-        glib::ffi::g_free((*t).name.cast());
+        (*t).name.clear();
         crate::support::editor::tab_free(t);
     }
 }

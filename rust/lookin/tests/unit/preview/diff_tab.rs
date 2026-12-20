@@ -93,14 +93,14 @@ unsafe extern "C" fn on_open(app: *mut AppData, name: *const c_char, full: *cons
         OPENED.with_borrow_mut(|o| o.push_str(&format!("[open {}]", borrowed(name).unwrap())));
         let mut l = (*app).editors;
         while !l.is_null() {
-            if glib::g_strcmp0((*((*l).data as *mut EditorTab)).path, full) == 0 {
+            if glib::g_strcmp0((*((*l).data as *mut EditorTab)).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), full) == 0 {
                 return 1;
             }
             l = (*l).next;
         }
         let t = crate::support::editor::tab_new(app, None);
-        (*t).name = glib::g_strdup(name);
-        (*t).path = glib::g_strdup(full);
+        (*t).name.set(lookin::glib::take(glib::g_strdup(name)).as_deref());
+        (*t).path.set(lookin::glib::take(glib::g_strdup(full)).as_deref());
         (*t).buffer = g::gtk_text_buffer_new(null_mut());
         let mut s = String::new();
         for i in 0..300 {
@@ -127,15 +127,15 @@ fn editor_tabs(w: &World) -> Vec<*mut EditorTab> {
     out
 }
 
-fn tab_name(t: *mut EditorTab) -> Option<&'static str> {
-    // SAFETY: a stand-in tab; its name lives with it
-    unsafe { borrowed((*t).name) }
+fn tab_name(t: *mut EditorTab) -> Option<String> {
+    // SAFETY: a stand-in tab
+    unsafe { crate::support::text(&(*t).name) }
 }
 
 /// The cursor line of the stand-in tab of name, -1 without one
 fn editor_line(w: &World, name: &str) -> c_int {
     for t in editor_tabs(w) {
-        if tab_name(t) == Some(name) {
+        if tab_name(t).as_deref() == Some(name) {
             // SAFETY: a stand-in tab's buffer
             unsafe {
                 let mut it: g::GtkTextIter = std::mem::zeroed();
@@ -150,7 +150,7 @@ fn editor_line(w: &World, name: &str) -> c_int {
 /// The stand-in tab of name put on line
 fn set_editor_line(w: &World, name: &str, line: c_int) {
     for t in editor_tabs(w) {
-        if tab_name(t) == Some(name) {
+        if tab_name(t).as_deref() == Some(name) {
             // SAFETY: a stand-in tab's buffer
             unsafe {
                 let mut it: g::GtkTextIter = std::mem::zeroed();
@@ -265,8 +265,8 @@ fn world_free(w: World) {
         }
         for t in editor_tabs(&w) {
             gobject::g_object_unref((*t).buffer.cast());
-            glib::g_free((*t).name.cast());
-            glib::g_free((*t).path.cast());
+            (*t).name.clear();
+            (*t).path.clear();
             drop(Box::from_raw(t));
         }
         glib::g_list_free((*w.app).editors);

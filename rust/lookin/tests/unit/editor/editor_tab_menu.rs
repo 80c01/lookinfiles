@@ -137,7 +137,7 @@ fn world_new(in_repo: bool, mode: c_int) -> World {
         append(outside_nb, label_new(c"y"), null_mut());
         g::gtk_box_append(root.cast(), outside_nb);
         let t = crate::support::editor::tab_new(app, Some(if in_repo { &in_repo_path } else { &outside }));
-        (*t).name = glib::ffi::g_path_get_basename((*t).path);
+        (*t).name.set(lookin::glib::take(glib::ffi::g_path_get_basename((*t).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr))).as_deref());
         (*t).mode.set(mode);
         #[cfg(have_gsv)]
         {
@@ -412,16 +412,14 @@ fn tl(w: &World) -> *mut GtkWidget {
 fn set_name(w: &World, name: Option<&str>) {
     // SAFETY: the world's tab
     unsafe {
-        glib::ffi::g_free((*w.tab).name.cast());
-        (*w.tab).name = name.map_or(null_mut(), gstr);
+        (*w.tab).name.set(lookin::glib::take(name.map_or(null_mut(), gstr)).as_deref());
     }
 }
 
 fn set_path(w: &World, path: &str) {
     // SAFETY: the world's tab
     unsafe {
-        glib::ffi::g_free((*w.tab).path.cast());
-        (*w.tab).path = gstr(path);
+        (*w.tab).path.set(lookin::glib::take(gstr(path)).as_deref());
     }
 }
 
@@ -477,7 +475,7 @@ fn tab_menu_items() {
         (*w.tab).nb = (*w.app).notebook;
         (*w.tab).mode.set(EDITOR_MODE_ORGMODE);
         (*w.tab).preview_paused.set(true);
-        let own = borrowed((*w.tab).path).map(str::to_string);
+        let own = crate::support::text(&(*w.tab).path).as_deref().map(str::to_string);
         select_compare(own.as_deref()); // itself: no Compare with
         SHOW(&w);
         assert_menu(tl(&w),
@@ -600,7 +598,7 @@ fn tab_menu_actions() {
             events_are(ev);
             if i == 7 {
                 // Select for Compare: the file selected, noticed
-                assert_eq!(borrowed(diff_tab_selected_for_compare(null_mut())), borrowed((*w.tab).path));
+                assert_eq!(borrowed(diff_tab_selected_for_compare(null_mut())), crate::support::text(&(*w.tab).path).as_deref());
                 assert_eq!(notice(w.app).as_deref(), Some("Selected “main.c” for compare"));
             }
             if i <= 1 {
@@ -608,7 +606,7 @@ fn tab_menu_actions() {
                 // file in a notebook of its own, right of or below ed_nb; closed
                 assert_eq!(editors_len(w.app), 2);
                 let twin = (*glib::ffi::g_list_last((*w.app).editors.cast())).data as *mut EditorTab;
-                assert_eq!(borrowed((*twin).path), borrowed((*w.tab).path));
+                assert_eq!(crate::support::text(&(*twin).path).as_deref(), crate::support::text(&(*w.tab).path).as_deref());
                 assert!((*twin).buffer == (*w.tab).buffer);
                 let paned = g::gtk_widget_get_parent((*twin).nb);
                 assert!(is_a(paned, g::gtk_paned_get_type()));

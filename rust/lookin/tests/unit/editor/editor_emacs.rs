@@ -144,7 +144,7 @@ fn world_new(name: Option<&str>, text: &str) -> *mut World {
         (*(*w).app).window = (*w).win.cast();
         let t: *mut EditorTab = &raw mut (*w).tab;
         (*t).app = (*w).app;
-        (*t).name = name.map_or(null_mut(), gstr);
+        (*t).name.set(lookin::glib::take(name.map_or(null_mut(), gstr)).as_deref());
         (*t).mode.set(if name.is_some_and(|n| n.ends_with(".org")) { EDITOR_MODE_ORGMODE } else { EDITOR_MODE_EMACS });
         mode_state_set(&*t, (&raw mut (*w).st).cast());
         #[cfg(have_gsv)]
@@ -235,8 +235,8 @@ fn world_free(w: *mut World) {
         editor_watch_free((*w).app);
         go::g_object_unref((*w).tab.buffer.cast());
         go::g_object_unref((*w).tab.tab_label.cast());
-        glib::ffi::g_free((*w).tab.name.cast());
-        glib::ffi::g_free((*w).tab.path.cast());
+        (*w).tab.name.clear();
+        (*w).tab.path.clear();
         (*st).emacs_last_search = None;
         (*st).emacs_qr_find = None;
         (*st).emacs_qr_rep = None;
@@ -1003,7 +1003,7 @@ fn mx_case() {
         events_are("");
         let dungeon = made_view(w);
         assert!(!dungeon.is_null());
-        assert_eq!(borrowed((*dungeon).name), Some("*dungeon*"));
+        assert_eq!(crate::support::text(&(*dungeon).name).as_deref(), Some("*dungeon*"));
         assert_eq!((*dungeon).mode.get(), EDITOR_MODE_EMACS);
         assert!((*dungeon).is_buffer.get());
         assert!((*dungeon).nb == (*(*w).app).notebook);
@@ -1045,8 +1045,8 @@ fn mx_case() {
         // written there, the tab that file now
         let written = std::fs::read_to_string(&target).expect("written");
         assert_eq!(written, text);
-        assert_eq!(borrowed((*w).tab.path), Some(target.as_str()));
-        assert_eq!(borrowed((*w).tab.name), Some("new.txt"));
+        assert_eq!(crate::support::text(&(*w).tab.path).as_deref(), Some(target.as_str()));
+        assert_eq!(crate::support::text(&(*w).tab.name).as_deref(), Some("new.txt"));
         assert_eq!(echo(w), format!("Wrote {target}"));
         assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
         // code commands: code navigation (a message without a server)
@@ -1124,7 +1124,7 @@ fn save_revert() {
         (*w).dir = Some(tmp_dir("emacs-XXXXXX"));
         let path = (*w).dir.as_ref().unwrap().join("f.txt").to_string_lossy().into_owned();
         write_file(&path, "disk\n", 1000000);
-        (*w).tab.path = gstr(&path);
+        (*w).tab.path.set(lookin::glib::take(gstr(&path)).as_deref());
         editor_watch_record(tabp(w));
         // C-x C-s: saved
         assert!(key(w, gdk::GDK_KEY_x, gdk::GDK_CONTROL_MASK));
@@ -1152,15 +1152,15 @@ fn save_revert() {
         assert_eq!(echo(w), wrote);
         // removed on disk; the path as name without one
         let _ = std::fs::remove_file(&path);
-        glib::ffi::g_free((*w).tab.name.cast());
-        (*w).tab.name = null_mut();
+        (*w).tab.name.clear();
+        (*w).tab.name.clear();
         assert!(key(w, gdk::GDK_KEY_x, gdk::GDK_CONTROL_MASK));
         assert!(key(w, gdk::GDK_KEY_s, gdk::GDK_CONTROL_MASK));
         let removed = format!("{path} removed on disk; really save the buffer? (y/n) ");
         assert_eq!(label((*st).emacs_mb_prompt.p()), removed);
         activate(w, "");
         assert_eq!(echo(w), "Save cancelled");
-        (*w).tab.name = gstr("f.txt");
+        (*w).tab.name.set(lookin::glib::take(gstr("f.txt")).as_deref());
         // revert: a clean buffer reloads at once
         write_file(&path, "from disk\n", 3000000);
         editor_watch_record(tabp(w));
@@ -1217,8 +1217,8 @@ fn save_revert() {
         assert_text(w, "auto");
         editor_watch_set_hooks(None);
         // C-x C-s without a file asks for one
-        glib::ffi::g_free((*w).tab.path.cast());
-        (*w).tab.path = null_mut();
+        (*w).tab.path.clear();
+        (*w).tab.path.clear();
         assert!(key(w, gdk::GDK_KEY_x, gdk::GDK_CONTROL_MASK));
         assert!(key(w, gdk::GDK_KEY_s, gdk::GDK_CONTROL_MASK));
         assert_eq!((*st).emacs_mini_mode, EMACS_MINI_WRITE_FILE);

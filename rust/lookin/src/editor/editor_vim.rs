@@ -802,14 +802,14 @@ fn on_clipboard_set(data: *mut c_void, text: *const c_char) {
     }
 }
 
-fn on_file_name(data: *mut c_void) -> *const c_char {
+fn on_file_name(data: *mut c_void) -> Option<Vec<u8>> {
     // SAFETY: data is the hosting tab (TabHost), open while it hosts
     unsafe {
         let tab: *mut EditorTab = data.cast();
-        if (*tab).path.is_null() {
-            (*tab).name
+        if !(*tab).path.is_set() {
+            (*tab).name.get()
         } else {
-            (*tab).path
+            (*tab).path.get()
         }
     }
 }
@@ -1120,7 +1120,7 @@ pub unsafe extern "C" fn vim_build_ui(tab: *mut EditorTab, st: *mut EditorModeSt
     // (NORMAL -> COMMAND) never changes the statusline's requested width
     mode.set_width_chars(9);
 
-    let name = crate::glib::cstr((*tab).name).map_or("[No Name]".into(), String::from_utf8_lossy);
+    let name = (*tab).name.get().map_or("[No Name]".into(), |n| String::from_utf8_lossy(&n).into_owned());
     let file = gtk4::Label::new(Some(&name));
     file.set_ellipsize(EllipsizeMode::Middle);
     file.set_xalign(0.0);
@@ -1282,7 +1282,7 @@ impl VimHost for TabHost {
     }
     fn file_name(&self) -> Option<Vec<u8>> {
         // SAFETY: NULL or the tab's name or path
-        unsafe { crate::glib::cstr(on_file_name(self.data())) }.map(<[u8]>::to_vec)
+        on_file_name(self.data())
     }
     fn goto_definition(&self, _word: &[u8], declaration: bool) -> bool {
         on_goto_definition(self.data(), declaration as Gboolean) != FALSE

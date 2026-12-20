@@ -63,8 +63,8 @@ fn tab_new(path: Option<&str>, name: &str, t: &str) -> *mut EditorTab {
     // SAFETY: a zeroed EditorTab, GTK started
     unsafe {
         let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
-        (*tab).path = path.map_or(null_mut(), gstr);
-        (*tab).name = gstr(name);
+        (*tab).path.set(lookin::glib::take(path.map_or(null_mut(), gstr)).as_deref());
+        (*tab).name.set(lookin::glib::take(gstr(name)).as_deref());
         (*tab).buffer = g::gtk_text_buffer_new(null_mut());
         set_text((*tab).buffer, t);
         tab
@@ -75,8 +75,8 @@ fn tab_free(tab: *mut EditorTab) {
     // SAFETY: a tab of tab_new(), freed once
     unsafe {
         unref((*tab).buffer);
-        glib::ffi::g_free((*tab).path.cast());
-        glib::ffi::g_free((*tab).name.cast());
+        (*tab).path.clear();
+        (*tab).name.clear();
         crate::support::editor::tab_free(tab);
     }
 }

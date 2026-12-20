@@ -4,7 +4,7 @@
 
 use crate::support::app::{app_new as zeroed_app, gstr, notice, notice_clear, spin};
 use crate::support::display::{no_display, window};
-use crate::support::{borrowed, set_contents, setenv, tmp_dir, Suite};
+use crate::support::{set_contents, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use lookin::core::app_events::app_notice_get;
@@ -104,7 +104,7 @@ fn open() {
         assert_eq!(notice(app), None);
         assert_eq!(n_editors(app), 1);
         let tab = (*(*app).editors).data as *mut EditorTab;
-        assert_eq!(borrowed((*tab).path), Some(p));
+        assert_eq!(crate::support::text(&(*tab).path).as_deref(), Some(p));
         // Asked again: its tab, no second one
         (*app).edit_request_path.set(lookin::glib::take(gstr(p)).as_deref());
         request(app);

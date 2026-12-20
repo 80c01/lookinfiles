@@ -3,7 +3,7 @@
 //! the Dungeon buffer, the backend without a server, the line diagnostic in
 //! each mode's style and its clearing.
 
-use crate::support::app::{app_new, gstr, set_str};
+use crate::support::app::{app_new, gstr};
 use crate::support::display::no_display;
 use crate::support::text::set_text;
 use crate::support::widget_tree::{has_class, sink, tooltip, unref};
@@ -59,7 +59,7 @@ fn tab_new(app: *mut AppData, path: &Path, name: &str) -> *mut EditorTab {
     // SAFETY: a zeroed EditorTab, GTK started
     unsafe {
         let t = crate::support::editor::tab_new(app, Some(path.to_str().unwrap()));
-        (*t).name = gstr(name);
+        (*t).name.set(lookin::glib::take(gstr(name)).as_deref());
         (*t).buffer = g::gtk_text_buffer_new(null_mut());
         set_text((*t).buffer, "one\ntwo\nthree\n");
         (*t).view = sink(g::gtk_text_view_new_with_buffer((*t).buffer));
@@ -72,8 +72,8 @@ fn tab_free(t: *mut EditorTab) {
     unsafe {
         unref((*t).view);
         unref((*t).buffer);
-        gf::g_free((*t).path.cast());
-        gf::g_free((*t).name.cast());
+        (*t).path.clear();
+        (*t).name.clear();
         crate::support::editor::tab_free(t);
     }
 }
@@ -146,8 +146,8 @@ fn place() {
         let tool = base.join("lib").join("tool.PY");
         write_file(&tool, "x = 1\n");
         (*app).base_dir.set(Some(&format!("{}//", p(&base)).as_bytes()));
-        set_str(&mut (*t).path, Some(p(&tool)));
-        set_str(&mut (*t).name, Some("tool.PY"));
+        (*t).path.set(Some(p(&tool)).map(str::as_bytes));
+        (*t).name.set(Some("tool.PY").map(str::as_bytes));
         get(app, t, &mut info); // another path: read again
         assert!(info.branch.is_none());
         assert_eq!(s(&info.relpath), Some("lib/tool.PY"));
@@ -157,33 +157,33 @@ fn place() {
         (*app).base_dir.set(Some("/nowhere").map(str::as_bytes));
         let home = sp(gf::g_get_home_dir()).unwrap().to_string();
         let home_file = Path::new(&home).join("editor_info_test_file");
-        set_str(&mut (*t).path, Some(p(&home_file)));
-        set_str(&mut (*t).name, Some("Makefile"));
+        (*t).path.set(Some(p(&home_file)).map(str::as_bytes));
+        (*t).name.set(Some("Makefile").map(str::as_bytes));
         get(app, t, &mut info);
         assert_eq!(s(&info.relpath), Some("~/editor_info_test_file"));
         assert_eq!(s(&info.language), Some("Text"));
         assert_eq!(s(&info.language_id), Some("text"));
         clear(&mut info);
-        set_str(&mut (*t).path, Some("/etc/hostname.d/x"));
+        (*t).path.set(Some("/etc/hostname.d/x").map(str::as_bytes));
         get(app, t, &mut info);
         assert_eq!(s(&info.relpath), Some("/etc/hostname.d/x"));
         clear(&mut info);
         // Not below a folder only sharing its start: from home or in full
         (*app).base_dir.set(Some(&format!("{}/li", p(&base)).as_bytes()));
-        set_str(&mut (*t).path, Some(p(&tool)));
+        (*t).path.set(Some(p(&tool)).map(str::as_bytes));
         get(app, t, &mut info);
         assert_eq!(s(&info.relpath), Some(p(&tool)));
         clear(&mut info);
         // Buffers: their name (also with a path); the Dungeon
         (*t).is_buffer.set(true);
-        set_str(&mut (*t).name, Some("*scratch*"));
+        (*t).name.set(Some("*scratch*").map(str::as_bytes));
         forget(t);
         get(app, t, &mut info);
         assert_eq!(s(&info.relpath), Some("*scratch*"));
         assert!(info.branch.is_none());
         clear(&mut info);
-        set_str(&mut (*t).path, None);
-        set_str(&mut (*t).name, Some("*dungeon*"));
+        (*t).path.set(None.map(str::as_bytes));
+        (*t).name.set(Some("*dungeon*").map(str::as_bytes));
         get(app, t, &mut info);
         assert_eq!(s(&info.relpath), Some("*dungeon*"));
         assert_eq!(s(&info.language), Some("Dungeon"));

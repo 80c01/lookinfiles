@@ -612,13 +612,13 @@ fn unsaved_tab_under(tab: *const EditorTab, dir: &[u8]) -> bool {
     // SAFETY: NULL or a tab of the application, its buffer a live one
     unsafe {
         let Some(t) = tab.as_ref() else { return false };
-        if t.path.is_null() || t.buffer.is_null() || t.is_buffer.get() {
+        if !t.path.is_set() || t.buffer.is_null() || t.is_buffer.get() {
             return false;
         }
         if gtk4::ffi::gtk_text_buffer_get_modified(t.buffer) == 0 {
             return false;
         }
-        let p = CStr::from_ptr(t.path).to_bytes();
+        let p = t.path.get().unwrap_or_default();
         p.len() > dir.len() && p.starts_with(dir) && p[dir.len()] == b'/'
     }
 }
@@ -646,14 +646,14 @@ fn save_under(app: *mut AppData, dir: &[u8]) -> c_uint {
                 continue;
             }
             let mut error: *mut glib::ffi::GError = null_mut();
-            if editor_tab_write(tab, (*tab).path, &mut error) != 0 {
+            if editor_tab_write(tab, (*tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), &mut error) != 0 {
                 gtk4::ffi::gtk_text_buffer_set_modified((*tab).buffer, 0);
                 editor_tab_label_update(tab);
                 saved += 1;
             } else {
                 let error: glib::Error = from_glib_full(error);
-                let name = cstr((*tab).name).unwrap_or_default();
-                notice(app, &printf_strs(&tr("Cannot save %s: %s"), &[name, error.message().as_bytes()]));
+                let name = (*tab).name.get().unwrap_or_default();
+                notice(app, &printf_strs(&tr("Cannot save %s: %s"), &[&name, error.message().as_bytes()]));
             }
         }
     }

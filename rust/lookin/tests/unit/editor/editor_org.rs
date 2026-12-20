@@ -198,7 +198,7 @@ fn world_new(name: &str, mode: c_int, text: &str) -> *mut World {
         (*w).win = g::gtk_window_new();
         (*(*w).app).window = (*w).win.cast();
         (*w).tab.app = (*w).app;
-        (*w).tab.name = gstr(name);
+        (*w).tab.name.set(lookin::glib::take(gstr(name)).as_deref());
         (*w).tab.mode.set(mode);
         mode_state_set(&(*w).tab, (&mut (*w).st as *mut EditorModeState).cast());
         (*w).st.tab = &mut (*w).tab;
@@ -237,8 +237,8 @@ fn world_free(w: *mut World) {
         glib::gobject_ffi::g_object_unref((*w).tab.buffer.cast());
         glib::gobject_ffi::g_object_unref((*w).tab.tab_label.cast());
         (*w).st.vim = None; // the engine goes
-        glib::ffi::g_free((*w).tab.name.cast());
-        glib::ffi::g_free((*w).tab.path.cast());
+        (*w).tab.name.clear();
+        (*w).tab.path.clear();
         (*w).st.emacs_prompt_data = None;
         (*w).st.emacs_completions = None;
         drop(Box::from_raw(w));
@@ -389,11 +389,10 @@ fn is_org() {
         assert_ne!(orgmode_editor_is_org(tabp(w)), 0);
         (*w).tab.mode.set(EDITOR_MODE_EMACS);
         (*w).tab.text_mode.set(false);
-        glib::ffi::g_free((*w).tab.name.cast());
-        (*w).tab.name = gstr("a.txt");
+        (*w).tab.name.set(lookin::glib::take(gstr("a.txt")).as_deref());
         assert_eq!(orgmode_editor_is_org(tabp(w)), 0);
-        glib::ffi::g_free((*w).tab.name.cast());
-        (*w).tab.name = null_mut();
+        (*w).tab.name.clear();
+        (*w).tab.name.clear();
         assert_eq!(orgmode_editor_is_org(tabp(w)), 0);
         assert_eq!(orgmode_editor_is_org(null_mut()), 0);
         // Not Org: keys, commands and names are not taken
@@ -698,7 +697,7 @@ fn todo_priority_tags() {
     // SAFETY: the world's tab and state (the old name leaks as in C)
     unsafe {
         (*w).tab.mode.set(EDITOR_MODE_NOTEPAD);
-        (*w).tab.name = gstr("b.org");
+        (*w).tab.name.set(lookin::glib::take(gstr("b.org")).as_deref());
         assert!(command(w, "org-set-tags-command"));
         assert_eq!(label_label((*w).st.np_status_label.p()),
                    "This Org command asks a question: use the Emacs or Org-mode editor mode");
@@ -849,7 +848,7 @@ fn links_navigation() {
                       "* Top\n[[https://e.org][site]] [[*Sub]] [[file:other.org::x]] [[pic.png]] [[file:sub]] \
                        [[./gone.txt]] [[*None]] [[*Top]]\n** Sub\n*** Deep\n** Sub2\nend");
     // SAFETY: the world's tab
-    unsafe { (*w).tab.path = gstr(&dir.join("a.org").to_string_lossy()) };
+    unsafe { (*w).tab.path.set(lookin::glib::take(gstr(&dir.join("a.org").to_string_lossy())).as_deref())};
     let links: [(i32, &str, Option<&str>); 8] = [
         (3, "[launch https://e.org]", Some("https://e.org")),
         (24, "", None),

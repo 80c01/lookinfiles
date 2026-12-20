@@ -68,7 +68,7 @@ fn setup(editor: bool) -> Fixture {
             let t = cstr(&lines(200, "src"));
             g::gtk_text_buffer_set_text(ebuf, t.as_ptr(), -1);
             tab.buffer = ebuf;
-            tab.path = path_c.as_ptr() as *mut c_char;
+            tab.path.set(lookin::glib::cstr(path_c.as_ptr() as *mut c_char));
             tab.view = g::gtk_text_view_new_with_buffer(ebuf);
             let esw = g::gtk_scrolled_window_new();
             g::gtk_widget_set_hexpand(esw, 1);
@@ -356,11 +356,11 @@ fn editor() {
     settle(&f);
     assert!((top_line(&f) - 100).abs() <= 1);
     // The tab saved under another name: no longer followed
-    f.tab.path = f.renamed_c.as_ptr() as *mut c_char;
+    f.tab.path.set(Some(f.renamed_c.to_bytes()));
     place_cursor(&f, 40, None);
     settle(&f);
     assert!((top_line(&f) - 100).abs() <= 1);
-    f.tab.path = f.path_c.as_ptr() as *mut c_char;
+    f.tab.path.set(Some(f.path_c.to_bytes()));
     // A preview opened at its own place (keep FALSE): not followed
     show(&f, PATH, &text, 0, false);
     editor_focus(&f);

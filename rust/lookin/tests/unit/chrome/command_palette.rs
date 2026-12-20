@@ -310,7 +310,7 @@ fn setup() {
         (*app).settings.set(Settings::default());
         let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
         (*tab).view = g::gtk_text_view_new();
-        (*tab).name = gffi::g_strdup(c"tab.txt".as_ptr());
+        (*tab).name.set(lookin::glib::take(gffi::g_strdup(c"tab.txt".as_ptr())).as_deref());
         TAB.set(tab);
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         g::gtk_box_append(bx.cast(), (*tab).view);

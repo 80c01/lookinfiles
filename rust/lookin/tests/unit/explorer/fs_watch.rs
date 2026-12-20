@@ -256,7 +256,7 @@ fn preview() {
     let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
     // SAFETY: the tab and the app's list of tabs throughout
     unsafe {
-        (*tab).path = at_dup("p/shown.md");
+        (*tab).path.set(lookin::glib::take(at_dup("p/shown.md")).as_deref());
         (*tab).preview_paused.set(true);
         (*app).editors = glib::g_list_append((*app).editors, null_mut());
         (*app).editors = glib::g_list_append((*app).editors, tab.cast());
@@ -297,8 +297,7 @@ fn preview() {
     assert_events("GP"); // no tab on it
     // SAFETY: the tab
     unsafe {
-        glib::g_free((*tab).path.cast());
-        (*tab).path = glib::g_strdup(cfg_c.as_ptr());
+        (*tab).path.set(lookin::glib::take(glib::g_strdup(cfg_c.as_ptr())).as_deref());
     }
     put(".config/lookin-test.ini", "c");
     assert_events("G");
@@ -325,7 +324,7 @@ fn preview() {
     unsafe {
         glib::g_list_free((*app).editors);
         (*app).editors = null_mut();
-        glib::g_free((*tab).path.cast());
+        (*tab).path.clear();
         drop(Box::from_raw(tab));
     }
     free_app(app);

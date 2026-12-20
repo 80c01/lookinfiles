@@ -97,8 +97,8 @@ fn loc(name: &str, line: i32, column: i32) -> String {
 /// without a tab): a tab made by hand on it, its text read from the file
 unsafe extern "C" fn on_open(app: *mut AppData, name: *const c_char, full: *const c_char, _dedicated: c_int) -> c_int {
     let t = crate::support::editor::tab_new(app, None);
-    (*t).name = glib::ffi::g_strdup(name);
-    (*t).path = glib::ffi::g_strdup(full);
+    (*t).name.set(lookin::glib::take(glib::ffi::g_strdup(name)).as_deref());
+    (*t).path.set(lookin::glib::take(glib::ffi::g_strdup(full)).as_deref());
     let text = std::fs::read_to_string(borrowed(full).unwrap()).unwrap();
     (*t).buffer = g::gtk_text_buffer_new(null_mut());
     set_text((*t).buffer, &text);
@@ -119,7 +119,7 @@ fn log_opened() {
         let mut it = iter();
         g::gtk_text_buffer_get_iter_at_mark((*t).buffer, &mut it, g::gtk_text_buffer_get_insert((*t).buffer));
         log_push("open ");
-        log_rooted(borrowed((*t).path));
+        log_rooted(crate::support::text(&(*t).path).as_deref());
         log_push(&format!(" {}:{};", g::gtk_text_iter_get_line(&it), g::gtk_text_iter_get_line_index(&it)));
         (*app).last_focused_editor = null_mut();
     }
@@ -224,8 +224,8 @@ fn world_new(server: bool) -> World {
     // SAFETY: a zeroed EditorTab, GTK started
     unsafe {
         let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
-        (*tab).name = gstr("a.c");
-        (*tab).path = gstr(r.join("a.c").to_str().unwrap());
+        (*tab).name.set(lookin::glib::take(gstr("a.c")).as_deref());
+        (*tab).path.set(lookin::glib::take(gstr(r.join("a.c").to_str().unwrap())).as_deref());
         (*tab).buffer = g::gtk_text_buffer_new(null_mut());
         set_text((*tab).buffer, "int count;\nint f(void) { return count + 1; }\n");
         g::gtk_text_buffer_set_modified((*tab).buffer, 1); // not saved: its text is searched
@@ -420,8 +420,7 @@ fn index() {
         let it = iter_at_line((*w.tab).buffer, 1, 12); // on "{"
         g::gtk_text_buffer_place_cursor((*w.tab).buffer, &it);
         assert!(!find(&w));
-        glib::ffi::g_free((*w.tab).path.cast());
-        (*w.tab).path = gstr(PathBuf::from(root()).join("notes.txt").to_str().unwrap());
+        (*w.tab).path.set(lookin::glib::take(gstr(PathBuf::from(root()).join("notes.txt").to_str().unwrap())).as_deref());
     }
     assert!(!find(&w));
     assert_eq!(logged(), "message No identifier under the cursor;message No code navigation for this file type;");

@@ -97,8 +97,8 @@ fn log_path(path: &str) {
 unsafe extern "C" fn on_open(app: *mut AppData, name: *const c_char, full: *const c_char, _dedicated: glib::ffi::gboolean)
                              -> glib::ffi::gboolean {
     let t = crate::support::editor::tab_new(app, None);
-    (*t).name = glib::ffi::g_strdup(name);
-    (*t).path = glib::ffi::g_strdup(full);
+    (*t).name.set(lookin::glib::take(glib::ffi::g_strdup(name)).as_deref());
+    (*t).path.set(lookin::glib::take(glib::ffi::g_strdup(full)).as_deref());
     let text = std::fs::read_to_string(borrowed(full).unwrap()).expect("the file read");
     (*t).buffer = g::gtk_text_buffer_new(null_mut());
     set_text((*t).buffer, &text);
@@ -119,7 +119,7 @@ fn log_jump() {
         let mut it = crate::support::text::iter();
         g::gtk_text_buffer_get_iter_at_mark((*t).buffer, &mut it, g::gtk_text_buffer_get_insert((*t).buffer));
         log_push("jump ");
-        log_path(borrowed((*t).path).unwrap());
+        log_path(crate::support::text(&(*t).path).as_deref().unwrap());
         log_push(&format!(":{}:{};", g::gtk_text_iter_get_line(&it), g::gtk_text_iter_get_line_index(&it)));
         (*app).last_focused_editor = null_mut();
     }
@@ -167,7 +167,7 @@ fn on_message(tab: *mut EditorTab, message: &CStr) {
 
 unsafe fn on_message_c(tab: *mut EditorTab, message: *const c_char) {
     log_jump();
-    log_push(&format!("message {}: {};", borrowed((*tab).name).unwrap(), borrowed(message).unwrap()));
+    log_push(&format!("message {}: {};", crate::support::text(&(*tab).name).as_deref().unwrap(), borrowed(message).unwrap()));
 }
 
 struct World {
@@ -182,7 +182,7 @@ fn world_new(name: &str, text: &str, line: i32, offset: i32) -> World {
     // SAFETY: a zeroed EditorTab, GTK started
     unsafe {
         let tab = crate::support::editor::tab_new(std::ptr::null_mut(), Some(path.to_str().unwrap()));
-        (*tab).name = gstr(name);
+        (*tab).name.set(lookin::glib::take(gstr(name)).as_deref());
         (*tab).buffer = g::gtk_text_buffer_new(null_mut());
         set_text((*tab).buffer, text);
         let it = iter_at_line((*tab).buffer, line, offset);
@@ -207,8 +207,8 @@ fn world_free(w: World) {
                 unref((*t).view);
             }
             unref((*t).buffer);
-            glib::ffi::g_free((*t).path.cast());
-            glib::ffi::g_free((*t).name.cast());
+            (*t).path.clear();
+            (*t).name.clear();
             crate::support::editor::tab_free(t);
             l = (*l).next;
         }

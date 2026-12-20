@@ -77,42 +77,46 @@ unsafe fn on_tab_menu_action(app: *mut AppData, tab: *mut EditorTab, action: c_i
             minimap_view_set_enabled((*tab).minimap, (minimap_view_enabled((*tab).minimap) == FALSE) as Gboolean);
         }
         TAB_ACTION_CLOSE => editor_close(app, tab),
-        TAB_ACTION_COPY_NAME => path_copy(app, (*tab).path, PATH_COPY_NAME),
-        TAB_ACTION_COPY_RELATIVE => path_copy(app, (*tab).path, PATH_COPY_RELATIVE),
-        TAB_ACTION_COPY_PATH => path_copy(app, (*tab).path, PATH_COPY_ABSOLUTE),
+        TAB_ACTION_COPY_NAME => path_copy(app, (*tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), PATH_COPY_NAME),
+        TAB_ACTION_COPY_RELATIVE => path_copy(app, (*tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), PATH_COPY_RELATIVE),
+        TAB_ACTION_COPY_PATH => path_copy(app, (*tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), PATH_COPY_ABSOLUTE),
         TAB_ACTION_PREVIEW_UPDATES => {
             editor_set_preview_paused(app, tab, !editor_preview_paused(app, tab_path(tab).as_deref()));
         }
         TAB_ACTION_RELOAD => editor_watch_reload_interactive(app, tab),
         TAB_ACTION_COMPARE_SAVED => {
-            let (Some(path), Some(buffer)) = (cstr((*tab).path), tab_buffer(tab)) else { return };
+            let (Some(path), Some(buffer)) = ((*tab).path.get(), tab_buffer(tab)) else { return };
+    let path = path.as_slice();
             // over SFTP when remote
             if let Ok(disk) = editor_remote_get_contents(path) {
                 let disk = cstring(&disk);
                 let buf_txt = buffer_text(&buffer);
-                let name = cstr((*tab).name).unwrap_or(path);
+                let name = (*tab).name.get();
+    let name = name.as_deref().unwrap_or(path);
                 let title = format1("%s (Saved ↔ Buffer)", name);
                 let llabel = format1("%s (Saved)", name);
                 let rlabel = format1("%s (Buffer)", name);
                 let name = cstring(name);
-                diff_tab_open_texts(app, title.as_ptr(), llabel.as_ptr(), (*tab).path, disk.as_ptr(), rlabel.as_ptr(),
-                                    (*tab).path, buf_txt.as_ptr(), name.as_ptr());
+                let path_c = (*tab).path.cstring();
+                let path = path_c.as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr);
+                diff_tab_open_texts(app, title.as_ptr(), llabel.as_ptr(), path, disk.as_ptr(), rlabel.as_ptr(),
+                                    path, buf_txt.as_ptr(), name.as_ptr());
             }
         }
         TAB_ACTION_COMPARE_HEAD => {
-            let Some(buffer) = tab_buffer(tab).filter(|_| !(*tab).path.is_null()) else { return };
+            let Some(buffer) = tab_buffer(tab).filter(|_| (*tab).path.is_set()) else { return };
             let buf_txt = buffer.is_modified().then(|| buffer_text(&buffer));
-            diff_tab_open_head(app, (*tab).path, buf_txt.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()));
+            diff_tab_open_head(app, (*tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), buf_txt.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()));
         }
         TAB_ACTION_COMPARE_SELECT => {
-            if !(*tab).path.is_null() {
-                diff_tab_select_for_compare(app, (*tab).path);
+            if (*tab).path.is_set() {
+                diff_tab_select_for_compare(app, (*tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr));
             }
         }
         TAB_ACTION_COMPARE_WITH => {
             let sel = diff_tab_selected_for_compare(app);
-            if !sel.is_null() && !(*tab).path.is_null() {
-                diff_tab_open_files(app, sel, (*tab).path);
+            if !sel.is_null() && (*tab).path.is_set() {
+                diff_tab_open_files(app, sel, (*tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr));
             }
         }
         TAB_ACTION_MODE_NOTEPAD => editor_set_mode(app, tab, EDITOR_MODE_NOTEPAD),
@@ -351,7 +355,8 @@ pub unsafe fn editor_tab_show_context_menu(app: *mut AppData, tab: *mut EditorTa
     m.item(&trs("Split Down"), split("Ctrl+W s", "C-x 2"), TAB_ACTION_SPLIT_DOWN);
 
     // The file's name and paths (not for a buffer without a file)
-    let path = (*tab).path;
+    let path_c = (*tab).path.cstring();
+    let path = path_c.as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr);
     if let Some(path_b) = cstr(path).filter(|_| !(*tab).is_buffer.get()) {
         separator(&m.bx);
         m.item(&trs("Reload from Disk"), split(":e!", "M-x revert-buffer"), TAB_ACTION_RELOAD);

@@ -177,7 +177,7 @@ fn tab_init(app: *mut AppData, rel: &str, text: &str) -> *mut EditorTab {
     // SAFETY: a zeroed tab (as memset), set up as the C test does
     unsafe {
         let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
-        (*tab).path = gffi::g_strdup(p.as_ptr());
+        (*tab).path.set(lookin::glib::take(gffi::g_strdup(p.as_ptr())).as_deref());
         (*tab).buffer = g::gtk_text_buffer_new(null_mut());
         g::gtk_text_buffer_set_text((*tab).buffer, t.as_ptr(), -1);
         g::gtk_text_buffer_set_modified((*tab).buffer, 0);
@@ -225,7 +225,7 @@ fn teardown(f: &Fixture) {
             (*f.app).debug_parked_page = null_mut();
         }
         for t in [f.py, f.c, f.txt] {
-            gffi::g_free((*t).path.cast());
+            (*t).path.clear();
             gobject::g_object_ref_sink((*t).view.cast());
             gobject::g_object_unref((*t).view.cast());
             gobject::g_object_unref((*t).buffer.cast());

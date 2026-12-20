@@ -69,7 +69,7 @@ fn on_message(tab: *mut EditorTab, message: &CStr) {
 }
 
 unsafe fn on_message_c(tab: *mut EditorTab, message: *const c_char) {
-    let s = format!("message {}: {};", borrowed((*tab).name).unwrap(), borrowed(message).unwrap());
+    let s = format!("message {}: {};", crate::support::text(&(*tab).name).as_deref().unwrap(), borrowed(message).unwrap());
     LOG.with_borrow_mut(|l| l.push_str(&s));
 }
 
@@ -123,7 +123,7 @@ fn world_new(name: &str, content: &str, line: i32, offset: i32, caps: Option<&st
     unsafe {
         app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
         let tab = crate::support::editor::tab_new(std::ptr::null_mut(), Some(path.to_str().unwrap()));
-        (*tab).name = gstr(name);
+        (*tab).name.set(lookin::glib::take(gstr(name)).as_deref());
         (*tab).buffer = g::gtk_text_buffer_new(null_mut());
         set_text((*tab).buffer, content);
         let it = iter_at_line((*tab).buffer, line, offset);
@@ -154,8 +154,8 @@ fn world_free(w: World) {
         spin(20);
         glib::ffi::g_list_free((*w.app).editors.cast());
         unref((*w.tab).buffer);
-        glib::ffi::g_free((*w.tab).path.cast());
-        glib::ffi::g_free((*w.tab).name.cast());
+        (*w.tab).path.clear();
+        (*w.tab).name.clear();
         glib::ffi::g_free(w.tab.cast());
         notice_clear(w.app);
         app_events_free(w.app);

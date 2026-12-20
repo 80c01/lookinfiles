@@ -10,7 +10,7 @@
 use crate::support::app::{app_new, gstr};
 use crate::support::display::no_display;
 use crate::support::text::set_text;
-use crate::support::{borrowed, fake_lsp, setenv, tmp_dir, Suite};
+use crate::support::{fake_lsp, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use lookin::code::code_intel::code_intel_shutdown;
 use lookin::code::code_outline::{code_outline_collect, code_outline_supported, CodeOutlineFunc};
@@ -122,7 +122,7 @@ fn world_new(name: &str, text: &str) -> World {
     // SAFETY: a zeroed EditorTab, GTK started
     unsafe {
         let tab = crate::support::editor::tab_new(std::ptr::null_mut(), Some(path.to_str().unwrap()));
-        (*tab).name = gstr(name);
+        (*tab).name.set(lookin::glib::take(gstr(name)).as_deref());
         (*tab).buffer = g::gtk_text_buffer_new(null_mut());
         set_text((*tab).buffer, text);
         (*app).editors = glib::ffi::g_list_append(null_mut(), tab.cast()).cast();
@@ -138,8 +138,8 @@ fn world_free(w: World) {
         code_intel_shutdown(w.app);
         glib::ffi::g_list_free((*w.app).editors.cast());
         glib::gobject_ffi::g_object_unref((*w.tab).buffer.cast());
-        glib::ffi::g_free((*w.tab).path.cast());
-        glib::ffi::g_free((*w.tab).name.cast());
+        (*w.tab).path.clear();
+        (*w.tab).name.clear();
         glib::ffi::g_free(w.tab.cast());
     }
 }
@@ -191,7 +191,8 @@ fn markdown() {
 fn symbols(w: &World) -> String {
     const S: [(&str, Option<&str>, i32); 3] = [("run", Some("Tool"), 4), ("Tool", None, 1), ("main", None, 9)];
     // SAFETY: the world's tab
-    let path = unsafe { borrowed((*w.tab).path).unwrap() };
+    let path = unsafe { crate::support::text(&(*w.tab).path) }.unwrap();
+    let path = path.as_str();
     let mut out = String::from("[");
     for (i, (name, container, line)) in S.iter().enumerate() {
         out.push_str(&format!(

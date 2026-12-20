@@ -25,7 +25,7 @@ use crate::editor::editor_lines::{editor_lines_delete, editor_lines_duplicate, e
 use crate::editor::editor_modes_private::{mode_state, obj_ref, tab_keep_handler, EditorModeState};
 use crate::editor::editor_tagbar::editor_tagbar_toggle;
 use crate::gettext::{ntr, tr};
-use crate::glib::{cstr, cstring, Gboolean, FALSE, TRUE};
+use crate::glib::{cstring, Gboolean, FALSE, TRUE};
 use crate::theme::icons::icon_button;
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4::ffi as gtk;
@@ -498,7 +498,7 @@ fn on_save_as_confirm(np: Np) {
 /// `tab` is NULL or an editor tab.
 pub unsafe fn notepad_show_save_as(tab: *mut EditorTab) {
     let Some(np) = Np::of(tab) else { return };
-    let name = cstr((*tab).name).map_or("untitled.txt".into(), String::from_utf8_lossy);
+    let name = (*tab).name.get().map_or("untitled.txt".into(), |n| String::from_utf8_lossy(&n).into_owned());
     let Some(entry) = np.widget::<Entry>(|s| s.np_save_entry.clone().map(Cast::upcast)) else { return };
     entry.set_text(&name);
     if let Some(bar) = np.widget::<Widget>(|s| s.np_save_bar.clone().map(Cast::upcast)) {
@@ -797,7 +797,7 @@ pub unsafe fn notepad_handle_key(tab: *mut EditorTab, st: *mut EditorModeState, 
         return TRUE;
     }
     if ctrl && !shift && letter(keyval, gdk::GDK_KEY_s, gdk::GDK_KEY_S) {
-        if !(*tab).path.is_null() && *(*tab).path != 0 {
+        if (*tab).path.with(|p| p.is_some_and(|p| !p.is_empty())) {
             editor_save(app);
         } else {
             notepad_show_save_as(tab);

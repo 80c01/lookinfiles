@@ -703,10 +703,10 @@ pub extern "C" fn update_status_bar(app: *mut AppData) {
                 while !l.is_null() {
                     let t = (*l).data as *mut EditorTab;
                     l = (*l).next;
-                    if t.is_null() || bytes_of((*t).path).as_ref() != Some(shown) {
+                    if t.is_null() || bytes_of((*t).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)).as_ref() != Some(shown) {
                         continue;
                     }
-                    let name = bytes_of(preview_state_name(app)).or_else(|| bytes_of((*t).name)).unwrap_or_default();
+                    let name = bytes_of(preview_state_name(app)).or_else(|| bytes_of((*t).name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr))).unwrap_or_default();
                     entry = Some((name, b"file".to_vec(), shown.clone()));
                     break;
                 }

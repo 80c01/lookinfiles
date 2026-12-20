@@ -166,7 +166,7 @@ fn start_dir(app: *mut AppData) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
         let mut info: FocusInfo = std::mem::zeroed();
         focus_route_get(app, &mut info);
         if info.area == FOCUS_AREA_EDITOR && !info.tab.is_null() && !(*info.tab).is_buffer.get() {
-            if let Some(path) = cstr((*info.tab).path) {
+            if let Some(path) = (*info.tab).path.get().as_deref() {
                 let tex = path.ends_with(b".tex").then(|| path.to_vec());
                 return (Some(dirname(path)), tex);
             }

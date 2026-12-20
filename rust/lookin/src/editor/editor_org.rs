@@ -846,8 +846,8 @@ unsafe fn open_link(tab: *mut EditorTab) {
         let p = glib::g_build_filename(glib::g_get_home_dir(), path.add(2), null::<c_char>());
         glib::g_free(path.cast());
         path = p;
-    } else if glib::g_path_is_absolute(path) == FALSE && !(*tab).path.is_null() {
-        let dir = glib::g_path_get_dirname((*tab).path);
+    } else if glib::g_path_is_absolute(path) == FALSE && (*tab).path.is_set() {
+        let dir = glib::g_path_get_dirname((*tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr));
         let p = glib::g_build_filename(dir, path, null::<c_char>());
         glib::g_free(dir.cast());
         glib::g_free(path.cast());

@@ -172,7 +172,7 @@ fn world_init(mode: c_int, path: &str, text: &str) -> Box<World> {
                                      win: std::ptr::null_mut() });
         w.tab.app = &mut w.app;
         // "/p/": the project
-        w.tab.path = crate::support::app::gstr(PROJECT.with_borrow(|p| p.join(&path[3..])).to_str().unwrap());
+        w.tab.path.set(lookin::glib::take(crate::support::app::gstr(PROJECT.with_borrow(|p| p.join(&path[3..])).to_str().unwrap())).as_deref());
         w.app.editors = glib::ffi::g_list_append(null_mut(), (&mut w.tab as *mut EditorTab).cast()).cast();
         w.tab.buffer = g::gtk_text_buffer_new(null_mut());
         set_text(w.tab.buffer, text);
@@ -216,7 +216,7 @@ fn world_clear(mut w: Box<World>) {
     unsafe {
         code_intel_shutdown(&mut w.app);
         glib::ffi::g_list_free(w.app.editors.cast());
-        glib::ffi::g_free(w.tab.path.cast());
+        w.tab.path.clear();
         w.st.vim = None; // the engine goes
         g::gtk_window_destroy(w.win.cast());
         drain();

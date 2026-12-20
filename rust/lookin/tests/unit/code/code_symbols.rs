@@ -75,7 +75,7 @@ fn on_message(tab: *mut EditorTab, message: &CStr) {
 }
 
 unsafe fn on_message_c(tab: *mut EditorTab, message: *const c_char) {
-    let s = format!("{}: {};", borrowed((*tab).name).unwrap(), borrowed(message).unwrap());
+    let s = format!("{}: {};", crate::support::text(&(*tab).name).as_deref().unwrap(), borrowed(message).unwrap());
     MESSAGES.with_borrow_mut(|m| m.push_str(&s));
 }
 
@@ -124,7 +124,7 @@ fn world_new(path: &str, content: &str, cursor_line: i32) -> World {
     // SAFETY: a zeroed EditorTab, GTK started
     unsafe {
         let tab = crate::support::editor::tab_new(std::ptr::null_mut(), Some(path));
-        (*tab).name = gstr(std::path::Path::new(path).file_name().unwrap().to_str().unwrap());
+        (*tab).name.set(lookin::glib::take(gstr(std::path::Path::new(path).file_name().unwrap().to_str().unwrap())).as_deref());
         (*tab).buffer = g::gtk_text_buffer_new(null_mut());
         set_text((*tab).buffer, content);
         let it = iter_at_line((*tab).buffer, cursor_line, 0);
@@ -150,8 +150,8 @@ fn world_free(w: World) {
         spin(20);
         glib::ffi::g_list_free((*w.app).editors.cast());
         unref((*w.tab).buffer);
-        glib::ffi::g_free((*w.tab).path.cast());
-        glib::ffi::g_free((*w.tab).name.cast());
+        (*w.tab).path.clear();
+        (*w.tab).name.clear();
         glib::ffi::g_free(w.tab.cast());
     }
 }

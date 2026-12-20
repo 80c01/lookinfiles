@@ -215,7 +215,7 @@ fn world_new(text: &str, path: Option<&str>, mode: c_int) -> *mut World {
         (*w).vim = Some(lookin::vim::vim_engine::VimEngine::new(&gtk4::glib::translate::from_glib_none((*w).buffer), None));
         let t = &mut (*w).tab as *mut EditorTab;
         (*t).app = (*w).app;
-        (*t).path = path.map_or(null_mut(), crate::support::app::gstr);
+        (*t).path.set(lookin::glib::take(path.map_or(null_mut(), crate::support::app::gstr)).as_deref());
         (*t).buffer = (*w).buffer;
         (*t).mode.set(mode);
         mode_state_set(&*t, (&mut (*w).st as *mut EditorModeState).cast());
@@ -248,7 +248,7 @@ fn world_free(w: *mut World) {
         g::gtk_window_destroy((*w).main_win.cast());
         (*w).st.vim = None;
         (*w).vim = None; // the engine goes
-        glib::ffi::g_free((*w).tab.path.cast());
+        (*w).tab.path.clear();
         glib::gobject_ffi::g_object_unref((*w).buffer.cast());
         (*w).st.emacs_prompt_data = None;
         (*w).st.emacs_completions = None;

@@ -184,11 +184,11 @@ fn tab_new(app: *mut AppData, path: Option<&str>, nb: *mut GtkWidget) -> *mut Ed
     // SAFETY: a zeroed EditorTab (valid zeroed), its widgets made
     unsafe {
         let t = crate::support::editor::tab_new(app, None);
-        (*t).path = path.map_or(null_mut(), gstr);
-        (*t).name = match path {
+        (*t).path.set(lookin::glib::take(path.map_or(null_mut(), gstr)).as_deref());
+        (*t).name.set(lookin::glib::take(match path {
             Some(p) => glib::ffi::g_path_get_basename(cstr(p).as_ptr()),
             None => gstr("*scratch*"),
-        };
+        }).as_deref());
         (*t).container = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         #[cfg(have_gsv)]
         {
@@ -200,7 +200,7 @@ fn tab_new(app: *mut AppData, path: Option<&str>, nb: *mut GtkWidget) -> *mut Ed
         }
         (*t).view = g::gtk_text_view_new_with_buffer((*t).buffer);
         g::gtk_box_append((*t).container.cast(), (*t).view);
-        (*t).tab_label = g::gtk_label_new((*t).name);
+        (*t).tab_label = g::gtk_label_new((*t).name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr));
         (*t).nb = nb;
         if !nb.is_null() {
             g::gtk_notebook_append_page(nb.cast(), (*t).container, (*t).tab_label);
@@ -254,7 +254,7 @@ fn watched() -> String {
         for &t in v.borrow().iter() {
             if let Some(w) = editor_view_scroll_watch(t) {
                 // SAFETY: a tab of the case, its name NULL or a C string
-                let name = unsafe { borrowed((*t).name) }.unwrap_or("");
+                let name = unsafe { crate::support::text(&(*t).name) }.unwrap_or_default();
                 s.push_str(&format!("{}{}:{}", if s.is_empty() { "" } else { " " }, name, w.follow_cursor.get() as i32));
             }
         }
@@ -346,8 +346,8 @@ fn world_clear(w: &World) {
         app_events_free(w.app);
         TABS.with(|v| {
             for t in v.borrow_mut().drain(..) {
-                glib::ffi::g_free((*t).path.cast());
-                glib::ffi::g_free((*t).name.cast());
+                (*t).path.clear();
+                (*t).name.clear();
                 crate::support::editor::tab_free(t);
             }
         });
@@ -402,7 +402,7 @@ fn pages(app: *mut AppData, nb: *mut GtkWidget) -> String {
                         continue;
                     }
                     assert!((*t).nb == nb);
-                    s.push_str(&format!("tab:{}{}", rel(borrowed((*t).path)),
+                    s.push_str(&format!("tab:{}{}", rel(crate::support::text(&(*t).path).as_deref()),
                                         if t == (*app).last_focused_editor { "!" } else { "" }));
                     found = true;
                 }
@@ -528,11 +528,10 @@ fn capture_shown() {
         append(pnb, page_new(Some("file"), &ipynb));
         append(pnb, terminal_or_label());
         let relative = open_tab(app, "x", pnb); // not saved: a relative path
-        glib::ffi::g_free((*relative).path.cast());
-        (*relative).path = gstr("relative.c");
+        (*relative).path.set(lookin::glib::take(gstr("relative.c")).as_deref());
         let scratch = open_tab(app, "x", pnb);
-        glib::ffi::g_free((*scratch).path.cast());
-        (*scratch).path = null_mut(); // an in-memory buffer
+        (*scratch).path.clear();
+        (*scratch).path.clear(); // an in-memory buffer
         open_tab(app, "b.md", pnb);
         set_current(pnb, 8);
 
@@ -639,8 +638,7 @@ fn capture_hidden() {
         (*app).current_ws.set(0);
         let ws = &mut (&mut (*app).workspaces)[1] as *mut lookin::core::app_types::VirtualLayout;
         let x = tab_new(app, None, (*app).notebook);
-        glib::ffi::g_free((*x).path.cast());
-        (*x).path = gstr(&file_of("x.c"));
+        (*x).path.set(lookin::glib::take(gstr(&file_of("x.c"))).as_deref());
         (*ws).editors = glib::ffi::g_list_append((*ws).editors.cast(), x.cast()).cast();
         (*ws).editors =
             glib::ffi::g_list_append((*ws).editors.cast(), tab_new(app, None, (*app).notebook).cast()).cast(); // in memory
@@ -684,10 +682,10 @@ fn capture_hidden() {
                                                   Some(glib::ffi::g_free));
         (*ws).editor_panel = glib::gobject_ffi::g_object_ref_sink(v.cast()).cast();
         let y = tab_new(app, None, nb1);
-        (*y).path = gstr(&file_of("y.c"));
+        (*y).path.set(lookin::glib::take(gstr(&file_of("y.c"))).as_deref());
         (*ws).editors = glib::ffi::g_list_append((*ws).editors.cast(), y.cast()).cast();
         let z = tab_new(app, None, nb2);
-        (*z).path = gstr(&file_of("z.md"));
+        (*z).path.set(lookin::glib::take(gstr(&file_of("z.md"))).as_deref());
         (*ws).editors = glib::ffi::g_list_append((*ws).editors.cast(), z.cast()).cast();
         append(nb3, page_new(Some("file"), &ipynb));
         (*app).last_focused_editor = y; // of the shown workspace: not marked
@@ -788,7 +786,7 @@ fn restore_preview() {
         assert_pages(app, (*app).notebook,
                      &format!("[preview,tab:$D/a.c,{}canvas:$D/g.canvas,file:$D/f.mp4,file:$D/e.ipynb,term,tab:$D/b.md!*]",
                               web("web:https://example.org/ok,web:https://example.org/fail,")));
-        assert_eq!(borrowed((*(*app).last_focused_editor).name), Some("b.md"));
+        assert_eq!(crate::support::text(&(*(*app).last_focused_editor).name).as_deref(), Some("b.md"));
         assert_eq!(g::gtk_widget_get_visible((*app).editor_box), 0);
         assert!(g::gtk_widget_get_first_child((*app).editor_box).is_null());
         // The Canvas page is the real one, titled from its folder (the editor
@@ -870,7 +868,7 @@ fn restore_panel() {
         let mut l = (*app).editors as *mut glib::ffi::GList;
         while !l.is_null() {
             let t = (*l).data as *mut EditorTab;
-            let first = editor_find_tab(app, (*t).path);
+            let first = editor_find_tab(app, (*t).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr));
             assert!(!first.is_null());
             assert!((*t).buffer == (*first).buffer);
             l = (*l).next;

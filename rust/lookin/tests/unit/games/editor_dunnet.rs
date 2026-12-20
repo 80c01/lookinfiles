@@ -8,7 +8,7 @@
 //! again. Needs a display: skipped without one.
 
 use crate::support::display::{self, no_display};
-use crate::support::{borrowed, cstr, owned, setenv, Suite};
+use crate::support::{cstr, owned, setenv, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::{GtkTextIter, GtkWidget};
 use gtk4::gdk::ffi as gdk;
@@ -156,7 +156,7 @@ fn open() {
         let tab = editor_dunnet_open(w.app);
         assert!(!tab.is_null());
         assert!(editor_dunnet_is_dungeon(tab) != 0);
-        assert_eq!(borrowed((*tab).name), Some("*dungeon*"));
+        assert_eq!(crate::support::text(&(*tab).name).as_deref(), Some("*dungeon*"));
         assert_eq!((*tab).mode.get(), EDITOR_MODE_EMACS);
         assert_eq!(g::gtk_text_view_get_wrap_mode((*tab).view.cast()), g::GTK_WRAP_WORD_CHAR);
         let text = all_text(tab);

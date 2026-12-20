@@ -482,12 +482,12 @@ fn open() {
         open_file(app, "a.txt", &a);
         assert_eq!(len((*app).editors.cast()), 1);
         let t = (*(*app).editors).data as *mut EditorTab;
-        assert_eq!(borrowed((*t).name), Some("a.txt"));
-        assert_eq!(borrowed((*t).path), Some(a.as_str()));
+        assert_eq!(crate::support::text(&(*t).name).as_deref(), Some("a.txt"));
+        assert_eq!(crate::support::text(&(*t).path).as_deref(), Some(a.as_str()));
         assert!((*t).nb == (*app).notebook);
         assert_text((*t).buffer, "one\ntwo"); // the final break kept apart
-        assert_eq!(borrowed((*t).final_break), Some("\n"));
-        assert_eq!(borrowed((*t).line_ending), Some("Unix (LF)"));
+        assert_eq!((*t).final_break.get().map(|c| c.to_str().unwrap()), Some("\n"));
+        assert_eq!((*t).line_ending.get().map(|c| c.to_str().unwrap()), Some("Unix (LF)"));
         assert!(!modified((*t).buffer));
         assert!(!(*t).is_buffer.get());
         assert_eq!((*t).mode.get(), EDITOR_MODE_NOTEPAD);
@@ -512,8 +512,8 @@ fn open() {
         open_file(app, "dos.txt", &dos);
         let d = find_tab(app, Some(&dos));
         assert!(!d.is_null());
-        assert_eq!(borrowed((*d).line_ending), Some("Windows (CRLF)"));
-        assert_eq!(borrowed((*d).final_break), Some(""));
+        assert_eq!((*d).line_ending.get().map(|c| c.to_str().unwrap()), Some("Windows (CRLF)"));
+        assert_eq!((*d).final_break.get().map(|c| c.to_str().unwrap()), Some(""));
         assert_eq!(page_of((*app).notebook, d), 2);
         (*app).default_editor_mode.set(EDITOR_MODE_VIM);
         open_file(app, "plan.org", &org);
@@ -702,16 +702,16 @@ fn buffers() {
     unsafe {
         // Untitled: the first free number, an extension; no notebook: none
         let u1 = editor_open_untitled(app, (*app).notebook.cast(), EDITOR_MODE_EMACS);
-        assert_eq!(borrowed((*u1).name), Some("Untitled-1"));
-        assert!((*u1).path.is_null());
+        assert_eq!(crate::support::text(&(*u1).name).as_deref(), Some("Untitled-1"));
+        assert!(!(*u1).path.is_set());
         assert_eq!((*u1).mode.get(), EDITOR_MODE_EMACS);
-        assert_eq!(borrowed((*u1).line_ending), Some("Unix (LF)"));
-        assert_eq!(borrowed((*u1).final_break), Some("\n"));
+        assert_eq!((*u1).line_ending.get().map(|c| c.to_str().unwrap()), Some("Unix (LF)"));
+        assert_eq!((*u1).final_break.get().map(|c| c.to_str().unwrap()), Some("\n"));
         assert!(!(*u1).is_buffer.get());
         let u2 = editor_open_untitled_as(app, (*app).notebook.cast(), EDITOR_MODE_NOTEPAD, c".md".as_ptr());
-        assert_eq!(borrowed((*u2).name), Some("Untitled-1.md"));
+        assert_eq!(crate::support::text(&(*u2).name).as_deref(), Some("Untitled-1.md"));
         let u3 = editor_open_untitled(app, (*app).notebook.cast(), EDITOR_MODE_NOTEPAD);
-        assert_eq!(borrowed((*u3).name), Some("Untitled-2"));
+        assert_eq!(crate::support::text(&(*u3).name).as_deref(), Some("Untitled-2"));
         assert!(editor_open_untitled(app, null_mut(), EDITOR_MODE_NOTEPAD).is_null());
         assert!(editor_open_untitled(null_mut(), (*app).notebook.cast(), EDITOR_MODE_NOTEPAD).is_null());
         assert_eq!(page_of((*app).notebook, u3), 3);
@@ -732,7 +732,7 @@ fn buffers() {
         let s = editor_open_buffer(app, c"*scratch*".as_ptr(), EDITOR_MODE_EMACS);
         assert!(!s.is_null());
         assert!((*s).is_buffer.get());
-        assert!((*s).path.is_null());
+        assert!(!(*s).path.is_set());
         assert_eq!((*s).mode.get(), EDITOR_MODE_EMACS);
         set_page((*app).notebook, 0);
         assert!(editor_open_buffer(app, c"*scratch*".as_ptr(), EDITOR_MODE_VIM) == s);
@@ -869,8 +869,8 @@ fn views() {
         let v = last_tab(app);
         assert!((*t).nb != (*app).notebook);
         assert!((*v).buffer == (*t).buffer);
-        assert_eq!(borrowed((*v).path), Some(a.as_str()));
-        assert_eq!(borrowed((*v).name), Some("a.txt"));
+        assert_eq!(crate::support::text(&(*v).path).as_deref(), Some(a.as_str()));
+        assert_eq!(crate::support::text(&(*v).name).as_deref(), Some("a.txt"));
         assert!((*v).nb != (*t).nb);
         assert_eq!(g::gtk_text_view_get_wrap_mode((*v).view.cast()), g::GTK_WRAP_WORD);
         assert_eq!(diff_gutter_get_line_numbers((*v).view), diff_gutter_get_line_numbers((*t).view));
@@ -1234,8 +1234,7 @@ fn save() {
         events_are("[files]"); // (not a .tex file: nothing compiled)
         // Cannot write: a notice
         let gone = dir().join("no").join("where.c").to_string_lossy().into_owned();
-        glib::ffi::g_free((*tc).path.cast());
-        (*tc).path = gstr(&gone);
+        (*tc).path.set(lookin::glib::take(gstr(&gone)).as_deref());
         editor_watch_record(tc);
         set_text((*tc).buffer, "int y;");
         events_clear();
@@ -1251,14 +1250,13 @@ fn save() {
         assert_eq!(editor_tab_updates_preview(u), 0);
         assert_eq!(editor_tab_updates_preview(std::ptr::null()), 0);
         (*u).is_buffer.set(true);
-        (*u).path = gstr(&a);
-        let uname = (*u).name;
-        (*u).name = gstr("buffer.md");
+        (*u).path.set(lookin::glib::take(gstr(&a)).as_deref());
+        let uname = (*u).name.take();
+        (*u).name.set(lookin::glib::take(gstr("buffer.md")).as_deref());
         assert_eq!(editor_tab_updates_preview(u), 0); // a buffer
-        glib::ffi::g_free((*u).name.cast());
-        (*u).name = uname;
-        glib::ffi::g_free((*u).path.cast());
-        (*u).path = null_mut();
+        (*u).name.set(uname.as_deref());
+        (*u).path.clear();
+        (*u).path.clear();
         (*u).is_buffer.set(false);
         // Paused for every tab; for one file's views
         editor_set_all_preview_paused(app, 1);

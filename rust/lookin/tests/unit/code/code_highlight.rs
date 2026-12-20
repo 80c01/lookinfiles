@@ -56,8 +56,8 @@ impl World {
         // SAFETY: a zeroed AppData and EditorTab, GTK started
         unsafe {
             let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
-            (*tab).name = gstr(name);
-            (*tab).path = gstr(path.to_str().unwrap());
+            (*tab).name.set(lookin::glib::take(gstr(name)).as_deref());
+            (*tab).path.set(lookin::glib::take(gstr(path.to_str().unwrap())).as_deref());
             (*tab).buffer = g::gtk_text_buffer_new(null_mut());
             set_text((*tab).buffer, text);
             (*tab).view = sink(g::gtk_text_view_new_with_buffer((*tab).buffer));
@@ -93,8 +93,8 @@ impl World {
             glib::ffi::g_list_free((*self.app).editors.cast());
             unref((*self.tab).view);
             unref((*self.tab).buffer);
-            glib::ffi::g_free((*self.tab).path.cast());
-            glib::ffi::g_free((*self.tab).name.cast());
+            (*self.tab).path.clear();
+            (*self.tab).name.clear();
             glib::ffi::g_free(self.tab.cast());
         }
     }

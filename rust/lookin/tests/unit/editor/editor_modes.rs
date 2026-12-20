@@ -122,7 +122,7 @@ fn world_new(name: &str, mode: c_int, text: &str) -> World {
         let nb = g::gtk_notebook_new();
         g::gtk_window_set_child(win.cast(), nb);
         let t = crate::support::editor::tab_new(app, None);
-        (*t).name = gstr(name);
+        (*t).name.set(lookin::glib::take(gstr(name)).as_deref());
         (*t).mode.set(mode);
         #[cfg(have_gsv)]
         {
@@ -181,8 +181,8 @@ fn world_free(w: World) {
         wait_ms(10);
         glib::gobject_ffi::g_object_unref((*t).tab_label.cast());
         glib::gobject_ffi::g_object_unref((*t).buffer.cast());
-        glib::ffi::g_free((*t).path.cast());
-        glib::ffi::g_free((*t).name.cast());
+        (*t).path.clear();
+        (*t).name.clear();
         crate::support::editor::tab_free(t);
         glib::ffi::g_list_free((*w.app).editors.cast());
         (*w.app).base_dir.clear();
@@ -737,8 +737,8 @@ fn save_as_case() {
         assert!(save_as(w.app, t, Some("a.txt")));
         let a = d(&["a.txt"]);
         assert_eq!(file_text(&a).as_deref(), Some("body"));
-        assert_eq!(borrowed((*t).path), Some(a.as_str()));
-        assert_eq!(borrowed((*t).name), Some("a.txt"));
+        assert_eq!(crate::support::text(&(*t).path).as_deref(), Some(a.as_str()));
+        assert_eq!(crate::support::text(&(*t).name).as_deref(), Some("a.txt"));
         assert_eq!(g::gtk_text_buffer_get_modified((*t).buffer), 0);
         assert_eq!(tab_title(&w), "a.txt");
         assert_eq!(events_now(), "[files][status]");
@@ -749,17 +749,17 @@ fn save_as_case() {
         std::fs::create_dir(&sub).expect("made");
         let abs = d(&["sub", "b.txt"]);
         assert!(save_as(w.app, t, Some(&abs))); // absolute
-        assert_eq!(borrowed((*t).path), Some(abs.as_str()));
+        assert_eq!(crate::support::text(&(*t).path).as_deref(), Some(abs.as_str()));
         assert!(save_as(null_mut(), t, Some("c.txt"))); // no app: no event
         let c = d(&["sub", "c.txt"]);
-        assert_eq!(borrowed((*t).path), Some(c.as_str()));
+        assert_eq!(crate::support::text(&(*t).path).as_deref(), Some(c.as_str()));
         assert_eq!(file_text(&c).as_deref(), Some("body"));
         // A missing folder: FALSE, the message, the tab unchanged
         events_clear();
         let missing = d(&["no", "x.txt"]);
         g::gtk_text_buffer_set_modified((*t).buffer, 1);
         assert!(!save_as(w.app, t, Some(&missing)));
-        assert_eq!(borrowed((*t).path), Some(c.as_str()));
+        assert_eq!(crate::support::text(&(*t).path).as_deref(), Some(c.as_str()));
         assert_ne!(g::gtk_text_buffer_get_modified((*t).buffer), 0);
         assert!(label((*st).emacs_mb_echo.p()).starts_with("Cannot save to "));
         assert_eq!(events_now(), "");
@@ -775,7 +775,7 @@ fn save_as_case() {
         assert!(!save_as(w.app, t, Some("")));
         assert!(!save_as(w.app, t, None));
         assert!(!save_as(w.app, null_mut(), Some("x.txt")));
-        assert_eq!(borrowed((*t).path), Some(dd.as_str()));
+        assert_eq!(crate::support::text(&(*t).path).as_deref(), Some(dd.as_str()));
     }
     world_free(w);
 }
@@ -790,7 +790,7 @@ fn file_text_case() {
     // and removed before they go
     unsafe {
         assert_eq!(file_text_of(t).as_deref(), Some("x\ny"));
-        (*t).final_break = c"\r\n".as_ptr();
+        (*t).final_break.set(Some(c"\r\n"));
         assert_eq!(file_text_of(t).as_deref(), Some("x\ny\r\n"));
         // Vim's fixeol: a break of the line ending, for every view
         let mut other: EditorTab = EditorTab::default();
@@ -803,17 +803,17 @@ fn file_text_case() {
         (*w.app).editors = glib::ffi::g_list_append((*w.app).editors.cast(), null_mut()).cast();
         (*w.app).editors = glib::ffi::g_list_append((*w.app).editors.cast(), ps.cast()).cast();
         editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_VIM);
-        (*t).final_break = c"".as_ptr();
-        (*t).line_ending = c"Windows (CRLF)".as_ptr();
+        (*t).final_break.set(Some(c""));
+        (*t).line_ending.set(Some(c"Windows (CRLF)"));
         assert_eq!(file_text_of(t).as_deref(), Some("x\ny\r\n"));
-        assert_eq!(borrowed((*t).final_break), Some("\r\n"));
-        assert_eq!(borrowed((*po).final_break), Some("\r\n"));
-        assert!((*ps).final_break.is_null());
+        assert_eq!((*t).final_break.get().map(|c| c.to_str().unwrap()), Some("\r\n"));
+        assert_eq!((*po).final_break.get().map(|c| c.to_str().unwrap()), Some("\r\n"));
+        assert!((*ps).final_break.get().is_none());
         // An empty text: no break added
-        (*t).final_break = std::ptr::null();
+        (*t).final_break.set(None);
         set_text(&w, "");
         assert_eq!(file_text_of(t).as_deref(), Some(""));
-        assert!((*t).final_break.is_null());
+        assert!((*t).final_break.get().is_none());
         (*w.app).editors = glib::ffi::g_list_remove((*w.app).editors.cast(), po.cast()).cast();
         (*w.app).editors = glib::ffi::g_list_remove((*w.app).editors.cast(), null_mut()).cast();
         (*w.app).editors = glib::ffi::g_list_remove((*w.app).editors.cast(), ps.cast()).cast();
@@ -831,7 +831,7 @@ fn status() {
     let st = st_of(&w);
     // SAFETY: the world's app, tab, state and widgets
     unsafe {
-        (*t).line_ending = c"Windows (CRLF)".as_ptr();
+        (*t).line_ending.set(Some(c"Windows (CRLF)"));
         cursor_at(&w, 5);
         editor_modes_update_status(t);
         assert_eq!(label((*st).np_file_label.p()), "notes.txt");
@@ -914,8 +914,7 @@ fn status() {
         // No name: the facts kept until Git's refresh forgets them (an empty
         // path then, never *scratch* nor [No Name]); Vim's info: the word, the
         // type, the line ending
-        let name = (*t).name;
-        (*t).name = null_mut();
+        let name = (*t).name.take();
         editor_modes_update_status(t);
         assert_eq!(label((*st).emacs_ml_bufname.p()), "notes.txt"); // the facts kept
         editor_modes_refresh_git(w.app); // forgotten, read again
@@ -927,11 +926,10 @@ fn status() {
         assert_eq!(label((*st).emacs_ml_bufname.p()), "*scratch*");
         assert_eq!(label((*st).vim_sl_file.p()), "[No Name] [+]");
         (*st).app = w.app;
-        (*t).name = gstr("a.py");
+        (*t).name.set(lookin::glib::take(gstr("a.py")).as_deref());
         editor_modes_refresh_git(w.app);
         assert_eq!(label((*st).vim_sl_info.p()), "three  py  utf-8[dos]"); // word, type, line ending
-        glib::ffi::g_free((*t).name.cast());
-        (*t).name = name;
+        (*t).name.set(name.as_deref());
         #[cfg(have_gsv)]
         {
             extern "C" {
@@ -940,16 +938,16 @@ fn status() {
             }
             // The highlighting by the path's name, not the tab's; Python's "python3"
             // shown "python"
-            let real = (*t).path;
-            (*t).path = gstr(&w.dir.join("a.py").to_string_lossy());
+            let real = (*t).path.get();
+            (*t).path.set(lookin::glib::take(gstr(&w.dir.join("a.py").to_string_lossy())).as_deref());
             editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_VIM);
             let lang = gtk_source_buffer_get_language((*t).buffer.cast());
             assert!(!lang.is_null());
             assert_eq!(borrowed(gtk_source_language_get_id(lang)), Some("python3"));
             editor_modes_refresh_git(w.app);
             assert!(label((*st).vim_sl_info.p()).contains("  python  "));
-            glib::ffi::g_free((*t).path.cast());
-            (*t).path = real;
+            (*t).path.clear();
+            (*t).path.set(real.as_deref());
             editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_EMACS);
             editor_modes_refresh_git(w.app);
         }
@@ -1107,7 +1105,7 @@ fn attached_keys() {
     let w = world_new("a.tex", EDITOR_MODE_NOTEPAD, "");
     // SAFETY: the world's app and tab
     unsafe {
-        (*w.tab).path = gstr(&w.dir.join("a.tex").to_string_lossy());
+        (*w.tab).path.set(lookin::glib::take(gstr(&w.dir.join("a.tex").to_string_lossy())).as_deref());
         assert!(key(&w, gdk::GDK_KEY_b, gdk::GDK_CONTROL_MASK));
         assert_text(&w, "\\textbf{}");
     }
@@ -1115,7 +1113,7 @@ fn attached_keys() {
     let w = world_new("main.c", EDITOR_MODE_NOTEPAD, "x");
     // SAFETY: the world's app, tab and state
     unsafe {
-        (*w.tab).path = gstr(&w.dir.join("main.c").to_string_lossy());
+        (*w.tab).path.set(lookin::glib::take(gstr(&w.dir.join("main.c").to_string_lossy())).as_deref());
         editor_fold_attach(w.app, w.tab);
         assert!(key(&w, gdk::GDK_KEY_bracketright, gdk::GDK_CONTROL_MASK | gdk::GDK_SHIFT_MASK));
         assert_eq!(label((*st_of(&w)).np_status_label.p()), "No fold here");
@@ -1303,12 +1301,12 @@ fn watch_hooks() {
     let path = w.dir.join("f.txt").to_string_lossy().into_owned();
     // SAFETY: the world's app, tab, state and widgets; GIO objects freed here
     unsafe {
-        (*t).path = gstr(&path);
+        (*t).path.set(lookin::glib::take(gstr(&path)).as_deref());
         set_contents(&path, "old\n");
         editor_watch_record(t);
         // Changed on disk: Notepad reloads, with a notice
         set_contents(&path, "new\n");
-        let f = gtk4::gio::ffi::g_file_new_for_path((*t).path);
+        let f = gtk4::gio::ffi::g_file_new_for_path((*t).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr));
         let info = gtk4::gio::ffi::g_file_info_new();
         let now = glib::ffi::g_date_time_new_now_utc();
         let later = glib::ffi::g_date_time_add_seconds(now, 10.0);

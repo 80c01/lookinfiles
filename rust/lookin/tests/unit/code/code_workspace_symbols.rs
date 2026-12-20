@@ -96,7 +96,7 @@ fn jumped(app: *mut AppData, path: &str) -> String {
         }
         let mut it = iter();
         g::gtk_text_buffer_get_iter_at_mark((*tab).buffer, &mut it, g::gtk_text_buffer_get_insert((*tab).buffer));
-        format!("{} {}:{}", borrowed((*tab).name).unwrap(), g::gtk_text_iter_get_line(&it), g::gtk_text_iter_get_line_index(&it))
+        format!("{} {}:{}", crate::support::text(&(*tab).name).as_deref().unwrap(), g::gtk_text_iter_get_line(&it), g::gtk_text_iter_get_line_index(&it))
     }
 }
 
@@ -195,7 +195,7 @@ fn world_new(file: &str) -> World {
     unsafe {
         (*app).base_dir.set(lookin::glib::take(gstr(project.to_str().unwrap())).as_deref());
         let tab = crate::support::editor::tab_new(std::ptr::null_mut(), Some(project.join(file).to_str().unwrap()));
-        (*tab).name = gstr(file);
+        (*tab).name.set(lookin::glib::take(gstr(file)).as_deref());
         (*tab).buffer = g::gtk_text_buffer_new(null_mut());
         (*app).editors = glib::ffi::g_list_append(null_mut(), tab.cast()).cast();
         let win = g::gtk_window_new();
@@ -224,8 +224,8 @@ fn world_free(w: World) {
         spin(20);
         glib::ffi::g_list_free((*w.app).editors.cast());
         unref((*w.tab).buffer);
-        glib::ffi::g_free((*w.tab).path.cast());
-        glib::ffi::g_free((*w.tab).name.cast());
+        (*w.tab).path.clear();
+        (*w.tab).name.clear();
         glib::ffi::g_free(w.tab.cast());
         (*w.app).base_dir.clear();
     }

@@ -72,7 +72,7 @@ pub fn app_ref<'a>(app: *const AppData) -> Option<&'a AppData> {
 /// The name of a tab (its file's base name, a buffer's name)
 pub fn tab_name(tab: *const EditorTab) -> Option<Vec<u8>> {
     // SAFETY: NULL or a live editor tab, its name NULL or a C string
-    unsafe { tab.as_ref().filter(|t| !t.name.is_null()).map(|t| CStr::from_ptr(t.name).to_bytes().to_vec()) }
+    unsafe { tab.as_ref().filter(|t| t.name.is_set()).map(|t| CStr::from_ptr(t.name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)).to_bytes().to_vec()) }
 }
 
 /// The application of a tab (NULL for a NULL tab)
@@ -84,7 +84,7 @@ pub fn tab_app(tab: *const EditorTab) -> *mut AppData {
 /// The path of a tab's file (None for a NULL tab or a buffer without one)
 pub fn tab_path(tab: *const EditorTab) -> Option<Vec<u8>> {
     // SAFETY: NULL or a live editor tab, its path NULL or a C string
-    unsafe { tab.as_ref().filter(|t| !t.path.is_null()).map(|t| CStr::from_ptr(t.path).to_bytes().to_vec()) }
+    unsafe { tab.as_ref().filter(|t| t.path.is_set()).map(|t| CStr::from_ptr(t.path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)).to_bytes().to_vec()) }
 }
 
 /// The path of a tab's file, else its name (a buffer's)
@@ -92,8 +92,7 @@ pub fn tab_path_or_name(tab: *const EditorTab) -> Option<Vec<u8>> {
     // SAFETY: NULL or a live editor tab, its path and name NULL or C strings
     unsafe {
         let t = tab.as_ref()?;
-        let s = if t.path.is_null() { t.name } else { t.path };
-        (!s.is_null()).then(|| CStr::from_ptr(s).to_bytes().to_vec())
+        if t.path.is_set() { t.path.get() } else { t.name.get() }
     }
 }
 
@@ -186,8 +185,6 @@ pub fn tab_final_break(tab: *const EditorTab) -> Vec<u8> {
     // SAFETY: NULL or a live editor tab, its final_break NULL or a static
     // C string
     unsafe {
-        tab.as_ref()
-           .filter(|t| !t.final_break.is_null())
-           .map_or(Vec::new(), |t| CStr::from_ptr(t.final_break).to_bytes().to_vec())
+        tab.as_ref().and_then(|t| t.final_break.get()).map_or(Vec::new(), |b| b.to_bytes().to_vec())
     }
 }
