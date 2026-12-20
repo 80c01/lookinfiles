@@ -17,6 +17,7 @@ use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, c_uint};
 use std::ptr::null_mut;
+use std::rc::Rc;
 
 type Gboolean = glib::ffi::gboolean;
 
@@ -51,8 +52,9 @@ struct PreviewSync {
     shown_tick: RefCell<Option<gtk4::TickCallbackId>>,
     /// Tick callback keeping the view on the line
     settle_tick: RefCell<Option<gtk4::TickCallbackId>>,
-    /// And its "layout" handler, placing it before paint
-    settle_clock: RefCell<Option<(gtk4::gdk::FrameClock, glib::SignalHandlerId)>>,
+    /// And its "layout" handler, placing it before paint; the flag tells
+    /// whether the handler is still connected
+    settle_clock: RefCell<Option<(gtk4::gdk::FrameClock, glib::SignalHandlerId, Rc<Cell<bool>>)>>,
     /// Height of the line in the view
     settle_align: Cell<f64>,
     /// Or pixels of it above the top of the view (-1: align)
@@ -289,12 +291,26 @@ unsafe fn settle_tick(app: *mut AppData, view: &gtk4::TextView) -> glib::Control
     glib::ControlFlow::Continue
 }
 
+/// Owned by a handler's closure: clears the flag when GLib drops the
+/// closure, that is once the handler is gone
+struct Connected(Rc<Cell<bool>>);
+
+impl Drop for Connected {
+    fn drop(&mut self) {
+        self.0.set(false);
+    }
+}
+
 fn settle_stop(s: &PreviewSync) {
     if let Some(id) = s.settle_tick.take() {
         id.remove();
     }
-    if let Some((clock, handler)) = s.settle_clock.take() {
-        clock.disconnect(handler);
+    if let Some((clock, handler, connected)) = s.settle_clock.take() {
+        // The window destroyed, GDK disposes of its frame clock, which
+        // destroys the handlers: disconnecting again would be a critical
+        if connected.get() {
+            clock.disconnect(handler);
+        }
     }
 }
 
@@ -325,7 +341,10 @@ unsafe fn scroll_settled(app: *mut AppData, s: &PreviewSync, offset: c_int, alig
             // After the view laid out the lines on screen, before the frame
             // is painted: the scroll of the tick was made with heights still
             // estimated
+            let connected = Rc::new(Cell::new(true));
+            let guard = Connected(connected.clone());
             let handler = clock.connect_layout(move |_| {
+                let _ = &guard; // dropped with the closure
                 // SAFETY: the handler is disconnected before the state goes
                 unsafe {
                     let Some(s) = sync_of(app) else { return };
@@ -334,7 +353,7 @@ unsafe fn scroll_settled(app: *mut AppData, s: &PreviewSync, offset: c_int, alig
                     }
                 }
             });
-            s.settle_clock.replace(Some((clock, handler)));
+            s.settle_clock.replace(Some((clock, handler, connected)));
         }
     }
 }
