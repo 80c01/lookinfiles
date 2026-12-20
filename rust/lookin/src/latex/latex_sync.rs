@@ -202,7 +202,7 @@ impl LatexSync {
         let keep = self.keep_align.get();
         let align = if keep >= 0.0 { keep } else { cursor_align(buffer_tab(self.app, self.tracked_buffer().as_ref())) };
         // SAFETY: the AppData of the state
-        unsafe { pdf_preview_show_point(self.app, self.place_page.get(), self.place_y.get(), align) != 0 }
+        unsafe { pdf_preview_show_point(self.app, self.place_page.get(), self.place_y.get(), align) }
     }
 
     /// Show the place now, then again a few times while the pages are laid out
@@ -403,12 +403,10 @@ impl LatexSync {
         let Some(pdf) = synced_pdf(app) else { return };
         let Some(view) = gesture.widget().and_downcast::<TextView>() else { return };
         let (bx, by) = view.window_to_buffer_coords(gtk4::TextWindowType::Widget, x as c_int, y as c_int);
-        let mut page: c_int = 0;
-        let (mut px, mut py) = (0.0f64, 0.0f64);
-        // SAFETY: the AppData of the state; out values of ours
-        if unsafe { pdf_preview_page_at(app, bx, by, &mut page, &mut px, &mut py) } == 0 {
+        // SAFETY: the AppData of the state
+        let Some((page, px, py)) = (unsafe { pdf_preview_page_at(app, bx, by) }) else {
             return;
-        }
+        };
         gesture.set_state(gtk4::EventSequenceState::Claimed);
 
         let edit = latex_synctex::edit_arg(page, px, py, &pdf);

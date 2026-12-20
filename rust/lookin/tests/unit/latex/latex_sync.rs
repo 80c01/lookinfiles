@@ -498,7 +498,7 @@ fn after_build() {
         // Again on the same line: forced, the place kept at its height (the
         // preview scrolled meanwhile: shown there again)
         // SAFETY: the suite's AppData
-        assert!(unsafe { pdf_preview_show_point(app(), 2, 20.5, 0.6) } != 0);
+        assert!(unsafe { pdf_preview_show_point(app(), 2, 20.5, 0.6) });
         let keep = height_of(2, 20.5);
         assert!(keep > 0.5);
         // SAFETY: the suite's AppData
@@ -583,7 +583,7 @@ fn ctrl_click_poppler() {
     // SAFETY: the suite's AppData, its buffer and view; the picture's
     // scale a gdouble kept on it
     let (x, y, py, want_edit) = unsafe {
-        assert!(pdf_preview_show_point(app, 1, 0.0, 0.1) != 0);
+        assert!(pdf_preview_show_point(app, 1, 0.0, 0.1));
         let mut it: g::GtkTextIter = std::mem::zeroed();
         g::gtk_text_buffer_get_start_iter((*app).buffer, &mut it);
         let mut n = 0;
@@ -642,7 +642,7 @@ fn ctrl_click_poppler() {
     // for its cursor's line (7, where the click opened it), at the height
     // of the place clicked
     // SAFETY: the suite's AppData
-    assert!(unsafe { pdf_preview_show_point(app, 1, py, 0.4) } != 0);
+    assert!(unsafe { pdf_preview_show_point(app, 1, py, 0.4) });
     let keep = height_of(1, py);
     assert!(keep > 0.3);
     // SAFETY: the suite's AppData

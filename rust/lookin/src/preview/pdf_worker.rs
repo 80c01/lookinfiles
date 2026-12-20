@@ -1,28 +1,31 @@
 //! The worker side of the PDF preview (preview/pdf.rs, HAVE_POPPLER):
 //! the document opened (PostScript and DVI through their PDF conversion),
 //! pages rendered to textures, their text extracted and the bookmarks read,
-//! in a GTask thread. The UI side is pdf.rs.
+//! in a worker thread (gio::spawn_blocking). The UI side is pdf.rs.
+//!
+//! Poppler has no crate here: its few calls stay behind the small safe
+//! types `Session` (a document) and `Page`.
 
-use crate::core::app_types::AppData;
 use crate::core::file_types::{head_is_dvi, head_is_postscript, is_dvi_file, is_postscript_file};
 use crate::gettext::tr;
-use crate::glib::FALSE;
+use crate::glib::{make_valid, printf_strs, take, FALSE};
+use crate::gtk_glue::set_data_full;
 use crate::preview::ps_convert::ps_convert_to_pdf;
-use gtk4::cairo::ffi as cairo;
-use gtk4::gdk::ffi as gdk;
-use gtk4::gio::ffi as gio;
-use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use gtk4::glib::translate::{from_glib_none, IntoGlibPtr};
-use std::ffi::{c_char, c_int, c_void, CStr};
+use gtk4::cairo;
+use gtk4::gdk;
+use gtk4::gio;
+use gtk4::glib;
+use gtk4::glib::translate::{from_glib_full, ToGlibPtr};
+use gtk4::prelude::*;
+use std::ffi::{c_char, c_int, c_void};
 use std::io::Read;
-use std::ptr::null_mut;
-use std::sync::{Arc, Mutex};
+use std::ptr::{null, null_mut, NonNull};
+use std::sync::Mutex;
 
 /// Pages rendered at most, unless the whole file is asked for (Load Whole File)
 pub(crate) const MAX_RENDER_PAGES: c_int = 20;
-/// Pixels per PDF point of a rendered page (gdouble*, on its texture)
-pub(crate) const PAGE_SCALE_KEY: &CStr = c"pdf-page-scale";
+/// Pixels per PDF point of a rendered page (an f64, on its texture)
+pub(crate) const PAGE_SCALE_KEY: &str = "pdf-page-scale";
 /// Bookmarks read for the tagbar at most
 const MAX_BOOKMARKS: usize = 2000;
 pub(crate) use crate::core::app_types::PREVIEW_BYTES;
@@ -34,7 +37,7 @@ const POPPLER_ACTION_GOTO_DEST: c_int = 2;
 const POPPLER_DEST_NAMED: c_int = 9;
 
 #[repr(C)]
-pub(crate) struct PopplerDocument {
+struct PopplerDocument {
     _private: [u8; 0],
 }
 
@@ -72,9 +75,9 @@ struct PopplerActionGotoDest {
 }
 
 extern "C" {
-    fn poppler_document_new_from_gfile(file: *mut gio::GFile, password: *const c_char,
-                                       cancellable: *mut gio::GCancellable, error: *mut *mut glib::GError)
-                                       -> *mut PopplerDocument;
+    fn poppler_document_new_from_gfile(file: *mut gio::ffi::GFile, password: *const c_char,
+                                       cancellable: *mut gio::ffi::GCancellable,
+                                       error: *mut *mut glib::ffi::GError) -> *mut PopplerDocument;
     fn poppler_document_get_n_pages(doc: *mut PopplerDocument) -> c_int;
     fn poppler_document_get_page(doc: *mut PopplerDocument, index: c_int) -> *mut PopplerPage;
     fn poppler_document_get_title(doc: *mut PopplerDocument) -> *mut c_char;
@@ -83,15 +86,14 @@ extern "C" {
     fn poppler_document_find_dest(doc: *mut PopplerDocument, name: *const c_char) -> *mut PopplerDest;
     fn poppler_dest_free(dest: *mut PopplerDest);
     fn poppler_page_get_size(page: *mut PopplerPage, width: *mut f64, height: *mut f64);
-    fn poppler_page_render(page: *mut PopplerPage, cr: *mut cairo::cairo_t);
+    fn poppler_page_render(page: *mut PopplerPage, cr: *mut cairo::ffi::cairo_t);
     fn poppler_page_get_text(page: *mut PopplerPage) -> *mut c_char;
     fn poppler_index_iter_new(doc: *mut PopplerDocument) -> *mut PopplerIndexIter;
     fn poppler_index_iter_get_child(iter: *mut PopplerIndexIter) -> *mut PopplerIndexIter;
-    fn poppler_index_iter_next(iter: *mut PopplerIndexIter) -> glib::gboolean;
+    fn poppler_index_iter_next(iter: *mut PopplerIndexIter) -> glib::ffi::gboolean;
     fn poppler_index_iter_get_action(iter: *mut PopplerIndexIter) -> *mut PopplerActionGotoDest;
     fn poppler_index_iter_free(iter: *mut PopplerIndexIter);
     fn poppler_action_free(action: *mut PopplerActionGotoDest);
-    fn g_format_size(size: u64) -> *mut c_char;
 }
 
 /// Poppler's cairo renderer shares state between documents (heap corruption
@@ -102,116 +104,337 @@ static RENDER_LOCK: Mutex<()> = Mutex::new(());
 /// The document of a preview, opened by its first task and reused by the
 /// tasks of the next pages (one task at a time)
 pub(crate) struct Session {
-    pub(crate) doc: *mut PopplerDocument,
+    doc: NonNull<PopplerDocument>,
 }
+
+// SAFETY: a GObject reference owned by one task at a time (pdf.rs moves it
+// to the next task when the previous one is done), freed from any thread
+unsafe impl Send for Session {}
 
 impl Drop for Session {
     fn drop(&mut self) {
         // SAFETY: the session holds a reference on its document
-        unsafe { gobject::g_object_unref(self.doc.cast()) };
+        unsafe { glib::gobject_ffi::g_object_unref(self.doc.as_ptr().cast()) };
+    }
+}
+
+/// A page of a document (its reference)
+struct Page(NonNull<PopplerPage>);
+
+impl Drop for Page {
+    fn drop(&mut self) {
+        // SAFETY: the page holds a reference
+        unsafe { glib::gobject_ffi::g_object_unref(self.0.as_ptr().cast()) };
+    }
+}
+
+impl Page {
+    /// Width and height in PDF points
+    fn size(&self) -> (f64, f64) {
+        let (mut w, mut h) = (0.0f64, 0.0f64);
+        // SAFETY: a live page; two writable doubles
+        unsafe { poppler_page_get_size(self.0.as_ptr(), &mut w, &mut h) };
+        (w, h)
+    }
+
+    /// The page drawn on cr (under RENDER_LOCK)
+    fn render(&self, cr: &cairo::Context) {
+        let _lock = RENDER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        // SAFETY: a live page and a live cairo context
+        unsafe { poppler_page_render(self.0.as_ptr(), cr.to_raw_none()) };
+    }
+
+    /// Its text (as poppler gives it, maybe not UTF-8), None when it has none
+    fn text(&self) -> Option<Vec<u8>> {
+        // SAFETY: a live page; poppler returns a new string or NULL
+        unsafe { take(poppler_page_get_text(self.0.as_ptr())) }
+    }
+}
+
+impl Session {
+    /// The PDF at path, or why not
+    fn open(path: &[u8], cancel: &gio::Cancellable) -> Result<Session, glib::Error> {
+        let file = gio::File::for_path(crate::glib::path_from_bytes(path));
+        let mut err: *mut glib::ffi::GError = null_mut();
+        // SAFETY: a live file and cancellable; err is writable
+        let doc = unsafe {
+            poppler_document_new_from_gfile(file.to_glib_none().0, null(), cancel.to_glib_none().0, &mut err)
+        };
+        // SAFETY: an error we own, or NULL
+        let err: Option<glib::Error> = (!err.is_null()).then(|| unsafe { from_glib_full(err) });
+        match (NonNull::new(doc), err) {
+            (Some(doc), _) => Ok(Session { doc }),
+            (None, Some(e)) => Err(e),
+            (None, None) => Err(glib::Error::new(gio::IOErrorEnum::Failed, "")),
+        }
+    }
+
+    fn ptr(&self) -> *mut PopplerDocument {
+        self.doc.as_ptr()
+    }
+
+    fn n_pages(&self) -> c_int {
+        // SAFETY: a live document
+        unsafe { poppler_document_get_n_pages(self.ptr()) }
+    }
+
+    /// A string of the document: get is one of poppler's getters returning
+    /// a new string or NULL (title, author, version)
+    fn string(&self, get: unsafe extern "C" fn(*mut PopplerDocument) -> *mut c_char) -> Option<Vec<u8>> {
+        // SAFETY: a live document; get returns a new string or NULL
+        unsafe { take(get(self.ptr())) }
+    }
+
+    fn page(&self, i: c_int) -> Option<Page> {
+        // SAFETY: a live document; a new reference or NULL
+        NonNull::new(unsafe { poppler_document_get_page(self.ptr(), i) }).map(Page)
+    }
+
+    /// The outline from iter on, depth first
+    ///
+    /// # Safety
+    /// `iter` a live index iter of this document.
+    unsafe fn read_outline(&self, iter: *mut PopplerIndexIter, level: c_int, out: &mut Vec<Mark>) {
+        loop {
+            if out.len() >= MAX_BOOKMARKS {
+                return;
+            }
+            let action = poppler_index_iter_get_action(iter);
+            if !action.is_null() {
+                let mut page = -1;
+                let dest = (*action).dest;
+                if (*action).type_ == POPPLER_ACTION_GOTO_DEST && !dest.is_null() {
+                    // 0-based page of the destination, -1 when unknown
+                    page = (*dest).page_num - 1;
+                    if (*dest).type_ == POPPLER_DEST_NAMED {
+                        let named = if !(*dest).named_dest.is_null() {
+                            poppler_document_find_dest(self.ptr(), (*dest).named_dest)
+                        } else {
+                            null_mut()
+                        };
+                        page = if named.is_null() { -1 } else { (*named).page_num - 1 };
+                        if !named.is_null() {
+                            poppler_dest_free(named);
+                        }
+                    }
+                }
+                if let Some(title) = crate::glib::cstr((*action).title).filter(|t| !t.is_empty()) {
+                    out.push(Mark { title: make_valid(title), level: level.min(9), page });
+                }
+                poppler_action_free(action);
+            }
+            let child = poppler_index_iter_get_child(iter);
+            if !child.is_null() {
+                self.read_outline(child, level + 1, out);
+                poppler_index_iter_free(child);
+            }
+            if poppler_index_iter_next(iter) == FALSE {
+                break;
+            }
+        }
+    }
+
+    /// The bookmarks, None when the document has no outline
+    fn outline(&self) -> Option<Vec<Mark>> {
+        // SAFETY: a live document; the iter is ours until freed here
+        unsafe {
+            let index = poppler_index_iter_new(self.ptr());
+            if index.is_null() {
+                return None;
+            }
+            let mut marks = Vec::new();
+            self.read_outline(index, 1, &mut marks);
+            poppler_index_iter_free(index);
+            Some(marks)
+        }
     }
 }
 
 /// A bookmark of the document outline
 pub(crate) struct Mark {
-    pub(crate) title: *mut c_char, // valid UTF-8, g_free'd
-    pub(crate) level: c_int,       // 1: top level
-    pub(crate) page: c_int,        // 0-based, -1: none (a group of bookmarks)
+    pub(crate) title: Vec<u8>, // valid UTF-8
+    pub(crate) level: c_int,   // 1: top level
+    pub(crate) page: c_int,    // 0-based, -1: none (a group of bookmarks)
 }
 
-impl Drop for Mark {
-    fn drop(&mut self) {
-        // SAFETY: from g_utf8_make_valid()
-        unsafe { glib::g_free(self.title.cast()) };
-    }
-}
-
-pub(crate) struct TaskData {
-    pub(crate) app: *mut AppData,
-    pub(crate) name: *mut c_char,
-    pub(crate) full: *mut c_char,
+/// A task of a preview: what to do, then what the worker found
+#[derive(Default)]
+pub(crate) struct Task {
+    pub(crate) name: Vec<u8>,
+    pub(crate) full: Vec<u8>,
     pub(crate) render_raw: bool,
     pub(crate) max_w: c_int,
     pub(crate) first_page: c_int, // first page rendered by this task
     pub(crate) page_count: c_int, // pages rendered by this task at most
     pub(crate) converted: bool,   // PostScript or DVI shown through a PDF conversion
     pub(crate) is_dvi: bool,
-    pub(crate) session: Option<Arc<Session>>, // the open document (set by the first task)
+    pub(crate) session: Option<Session>, // the open document (set by the first task, moved to the next)
     pub(crate) read_marks: bool,  // this task reads the bookmarks (after its pages)
     pub(crate) whole: bool,       // Load Whole File: every page, all the text
 
-    // Results populated by worker thread
-    pub(crate) error_msg: *mut c_char,
-    pub(crate) size_str: *mut c_char,
+    // Results of the worker thread
+    pub(crate) error_msg: Option<Vec<u8>>,
+    pub(crate) size_str: Vec<u8>,
     pub(crate) total_pages: c_int,
-    pub(crate) doc_title: *mut c_char,
-    pub(crate) doc_author: *mut c_char,
-    pub(crate) doc_ver: *mut c_char,
-    pub(crate) page_textures: Option<Vec<*mut gdk::GdkTexture>>,
-    pub(crate) page_texts: Option<Vec<*mut c_char>>,
-    pub(crate) text_cut: bool,             // page_texts stops before the end (PREVIEW_BYTES)
-    pub(crate) marks: Option<Vec<Mark>>,   // first task only, or None
+    pub(crate) doc_title: Option<Vec<u8>>,
+    pub(crate) doc_author: Option<Vec<u8>>,
+    pub(crate) doc_ver: Option<Vec<u8>>,
+    pub(crate) page_textures: Option<Vec<gdk::Texture>>,
+    pub(crate) page_texts: Option<Vec<Vec<u8>>>, // valid UTF-8 each
+    pub(crate) text_cut: bool,                    // page_texts stops before the end (PREVIEW_BYTES)
+    pub(crate) marks: Option<Vec<Mark>>,          // first task only, or None
 }
 
-impl TaskData {
-    pub(crate) fn new(app: *mut AppData) -> TaskData {
-        TaskData {
-            app,
-            name: null_mut(),
-            full: null_mut(),
-            render_raw: false,
-            max_w: 0,
-            first_page: 0,
-            page_count: 0,
-            converted: false,
-            is_dvi: false,
-            session: None,
-            read_marks: false,
-            whole: false,
-            error_msg: null_mut(),
-            size_str: null_mut(),
-            total_pages: 0,
-            doc_title: null_mut(),
-            doc_author: null_mut(),
-            doc_ver: null_mut(),
-            page_textures: None,
-            page_texts: None,
-            text_cut: false,
-            marks: None,
-        }
-    }
-
+impl Task {
     /// Pages rendered at most: all of a PDF read whole (a PostScript or DVI
     /// conversion has its first MAX_RENDER_PAGES only)
     pub(crate) fn page_limit(&self) -> c_int {
         if self.whole && !self.converted { self.total_pages } else { self.total_pages.min(MAX_RENDER_PAGES) }
     }
-}
 
-impl Drop for TaskData {
-    fn drop(&mut self) {
-        // SAFETY: the strings are g_malloc'd or NULL, the textures owned
-        unsafe {
-            for p in [self.name, self.full, self.error_msg, self.size_str, self.doc_title, self.doc_author,
-                      self.doc_ver]
-            {
-                glib::g_free(p.cast());
+    /// The task, in the worker thread: open (the first), render or extract.
+    /// Its results are not to be used once cancel is cancelled.
+    pub(crate) fn run(&mut self, cancel: &gio::Cancellable) {
+        if cancel.is_cancelled() {
+            return;
+        }
+        // The first task opens the document, the next ones reuse it
+        if self.session.is_none() && !self.open_document(cancel) {
+            return;
+        }
+        let Some(doc) = self.session.take() else {
+            return;
+        };
+
+        if self.first_page == 0 {
+            self.total_pages = doc.n_pages();
+            self.doc_title = doc.string(poppler_document_get_title);
+            self.doc_author = doc.string(poppler_document_get_author);
+            self.doc_ver = doc.string(poppler_document_get_pdf_version_string);
+            // The bookmarks wait for the next task, unless there is none
+            self.read_marks = self.render_raw || self.page_limit() <= self.page_count;
+        }
+
+        if !self.render_raw {
+            let render_end = self.page_limit().min(self.first_page + self.page_count);
+            self.render_pages(&doc, self.first_page, render_end, cancel);
+        } else {
+            self.extract_text(&doc, cancel);
+        }
+
+        if self.read_marks && !cancel.is_cancelled() {
+            if let Some(marks) = doc.outline() {
+                self.marks = Some(marks);
             }
-            for tex in self.page_textures.take().unwrap_or_default() {
-                gobject::g_object_unref(tex.cast());
+        }
+        self.session = Some(doc);
+    }
+
+    /// Open the document (PostScript and DVI: their PDF conversion) into
+    /// self.session; false when the task got its result (error, cancelled,
+    /// the PostScript source in text mode)
+    fn open_document(&mut self, cancel: &gio::Cancellable) -> bool {
+        let fsize = std::fs::metadata(crate::glib::path_from_bytes(&self.full)).map(|m| m.len()).unwrap_or(0);
+        self.size_str = crate::glib::format_size(fsize);
+
+        let open_path = if let Some(ps_source) = sniff_ps_source(&self.full, &self.name) {
+            self.converted = true;
+            self.is_dvi = ps_source == PS_SOURCE_DVI;
+            if self.render_raw && ps_source == PS_SOURCE_POSTSCRIPT {
+                // Text mode: the PostScript source itself
+                self.page_texts = Some(vec![read_source_head(&self.full).unwrap_or_default()]);
+                self.total_pages = 1;
+                return false;
             }
-            for text in self.page_texts.take().unwrap_or_default() {
-                glib::g_free(text.cast());
+            match ps_convert_to_pdf(&self.full, ps_source, MAX_RENDER_PAGES, Some(cancel)) {
+                Ok(pdf) => pdf,
+                Err(e) => {
+                    if !cancel.is_cancelled() {
+                        let why = error_text(&e, &tr("conversion failed"));
+                        self.error_msg = Some(printf_strs(&tr("[ Cannot preview %1$s: %2$s ]"), &[&self.name, &why]));
+                    }
+                    return false;
+                }
+            }
+        } else {
+            self.full.clone()
+        };
+        let opened = Session::open(&open_path, cancel);
+        if cancel.is_cancelled() {
+            return false;
+        }
+        match opened {
+            Ok(doc) => {
+                self.session = Some(doc);
+                true
+            }
+            Err(e) => {
+                let why = error_text(&e, &tr("unknown error"));
+                self.error_msg = Some(printf_strs(&tr("[ Cannot open PDF: %1$s (%2$s) ]"), &[&self.name, &why]));
+                false
             }
         }
     }
+
+    /// Pages first..end - 1 into self.page_textures
+    fn render_pages(&mut self, doc: &Session, first: c_int, end: c_int, cancel: &gio::Cancellable) {
+        let mut textures = Vec::new();
+        for i in first..end {
+            if cancel.is_cancelled() {
+                break;
+            }
+            if let Some(tex) = render_page(doc, i, self.max_w) {
+                textures.push(tex);
+            }
+        }
+        self.page_textures = Some(textures);
+    }
+
+    /// The text of the pages, PREVIEW_BYTES in all at most (all of it read whole)
+    fn extract_text(&mut self, doc: &Session, cancel: &gio::Cancellable) {
+        let mut texts: Vec<Vec<u8>> = Vec::new();
+        let page_text = |i| doc.page(i).and_then(|p| p.text()).map(|t| make_valid(&t)).unwrap_or_default();
+        if self.whole {
+            let mut i = 0;
+            while i < self.total_pages && !cancel.is_cancelled() {
+                texts.push(page_text(i));
+                i += 1;
+            }
+            self.page_texts = Some(texts);
+            return;
+        }
+        let mut text_bytes = 0usize;
+        for i in 0..self.total_pages {
+            if cancel.is_cancelled() {
+                break;
+            }
+            if text_bytes >= PREVIEW_BYTES {
+                self.text_cut = true;
+                break;
+            }
+            let mut text = page_text(i);
+            // At most PREVIEW_BYTES in all, cut at a character boundary
+            if text_bytes + text.len() > PREVIEW_BYTES {
+                let mut keep = PREVIEW_BYTES - text_bytes;
+                while keep > 0 && (text[keep] & 0xC0) == 0x80 {
+                    keep -= 1;
+                }
+                text.truncate(keep);
+                self.text_cut = true;
+            }
+            text_bytes += text.len();
+            texts.push(text);
+            if self.text_cut {
+                break;
+            }
+        }
+        self.page_texts = Some(texts);
+    }
 }
 
-/// g_task_set_task_data()'s free function
-pub(crate) unsafe extern "C" fn task_data_free(data: *mut c_void) {
-    if !data.is_null() {
-        drop(Box::from_raw(data.cast::<TaskData>()));
-    }
+/// The message of an error, or `otherwise` when it has none
+fn error_text(e: &glib::Error, otherwise: &std::ffi::CStr) -> Vec<u8> {
+    if e.message().is_empty() { otherwise.to_bytes().to_vec() } else { e.message().as_bytes().to_vec() }
 }
 
 /// CLAMP() of C (NaN goes through, no panic when low > high)
@@ -226,22 +449,20 @@ pub(crate) fn clamp(x: f64, low: f64, high: f64) -> f64 {
 }
 
 /// The first bytes of a file (as many as it has, none when unreadable)
-fn read_head(full: &CStr, max: usize) -> Option<Vec<u8>> {
-    let path = crate::glib::path_from_bytes(full.to_bytes());
-    let file = std::fs::File::open(path).ok()?;
+fn read_head(full: &[u8], max: usize) -> Option<Vec<u8>> {
+    let file = std::fs::File::open(crate::glib::path_from_bytes(full)).ok()?;
     let mut buf = Vec::with_capacity(max.min(PREVIEW_BYTES));
     file.take(max as u64).read_to_end(&mut buf).ok()?;
     Some(buf)
 }
 
 /// PostScript or DVI (from the content, then the name): None for a real PDF
-unsafe fn sniff_ps_source(full: *const c_char, name: *const c_char) -> Option<c_int> {
-    let head = read_head(CStr::from_ptr(full), 16).unwrap_or_default();
+fn sniff_ps_source(full: &[u8], name: &[u8]) -> Option<c_int> {
+    let head = read_head(full, 16).unwrap_or_default();
     let len = head.len();
-    if len >= 5 && &head[..5] == b"%PDF-" {
+    if head.starts_with(b"%PDF-") {
         return None;
     }
-    let name = crate::glib::cstr(name).unwrap_or_default();
     if head_is_dvi(name, &head) || (len == 0 && is_dvi_file(name)) {
         return Some(PS_SOURCE_DVI);
     }
@@ -251,333 +472,68 @@ unsafe fn sniff_ps_source(full: *const c_char, name: *const c_char) -> Option<c_
     None
 }
 
-/// Text mode of a PostScript file: its source
-unsafe fn read_source_head(full: *const c_char) -> *mut c_char {
-    let Some(contents) = read_head(CStr::from_ptr(full), PREVIEW_BYTES) else {
-        return null_mut();
-    };
-    let at = if contents.is_empty() { c"".as_ptr() } else { contents.as_ptr().cast() };
-    glib::g_utf8_make_valid(at, contents.len() as isize)
-}
-
-/// 0-based page of a destination, -1 when unknown
-unsafe fn dest_page(doc: *mut PopplerDocument, dest: *const PopplerDest) -> c_int {
-    if (*dest).type_ == POPPLER_DEST_NAMED {
-        let named =
-            if !(*dest).named_dest.is_null() { poppler_document_find_dest(doc, (*dest).named_dest) } else { null_mut() };
-        let page = if !named.is_null() { (*named).page_num - 1 } else { -1 };
-        if !named.is_null() {
-            poppler_dest_free(named);
-        }
-        return page;
-    }
-    (*dest).page_num - 1
-}
-
-/// The outline from iter on, depth first (worker thread)
-unsafe fn read_outline(doc: *mut PopplerDocument, iter: *mut PopplerIndexIter, level: c_int, out: &mut Vec<Mark>) {
-    loop {
-        if out.len() >= MAX_BOOKMARKS {
-            return;
-        }
-        let action = poppler_index_iter_get_action(iter);
-        if !action.is_null() {
-            let mut page = -1;
-            if (*action).type_ == POPPLER_ACTION_GOTO_DEST && !(*action).dest.is_null() {
-                page = dest_page(doc, (*action).dest);
-            }
-            if !(*action).title.is_null() && *(*action).title != 0 {
-                out.push(Mark { title: glib::g_utf8_make_valid((*action).title, -1), level: level.min(9), page });
-            }
-            poppler_action_free(action);
-        }
-        let child = poppler_index_iter_get_child(iter);
-        if !child.is_null() {
-            read_outline(doc, child, level + 1, out);
-            poppler_index_iter_free(child);
-        }
-        if poppler_index_iter_next(iter) == FALSE {
-            break;
-        }
-    }
-}
-
-unsafe fn pdf_open(path: *const c_char, cancellable: *mut gio::GCancellable, err: *mut *mut glib::GError)
-                   -> *mut PopplerDocument {
-    let f = gio::g_file_new_for_path(path);
-    let doc = poppler_document_new_from_gfile(f, std::ptr::null(), cancellable, err);
-    gobject::g_object_unref(f.cast());
-    doc
-}
-
-/// The message of an error, or `otherwise`
-unsafe fn error_message(err: *mut glib::GError, otherwise: &CStr) -> *const c_char {
-    if !err.is_null() { (*err).message } else { otherwise.as_ptr() }
-}
-
-/// Open the document (PostScript and DVI: their PDF conversion) into
-/// td.session; false when the task got its result (error, cancelled, the
-/// PostScript source in text mode)
-unsafe fn open_document(task: *mut gio::GTask, td: &mut TaskData, cancellable: *mut gio::GCancellable) -> bool {
-    let path = crate::glib::path_from_bytes(CStr::from_ptr(td.full).to_bytes());
-    let fsize = std::fs::metadata(path).map(|m| m.len() as i64).unwrap_or(0);
-    td.size_str = g_format_size(fsize as u64);
-
-    let mut err: *mut glib::GError = null_mut();
-    let open_path;
-    if let Some(ps_source) = sniff_ps_source(td.full, td.name) {
-        td.converted = true;
-        td.is_dvi = ps_source == PS_SOURCE_DVI;
-        if td.render_raw && ps_source == PS_SOURCE_POSTSCRIPT {
-            // Text mode: the PostScript source itself
-            let src = read_source_head(td.full);
-            td.page_texts = Some(vec![if !src.is_null() { src } else { glib::g_strdup(c"".as_ptr()) }]);
-            td.total_pages = 1;
-            gio::g_task_return_boolean(task, glib::GTRUE);
-            return false;
-        }
-        let cancel: Option<gtk4::gio::Cancellable> = (!cancellable.is_null()).then(|| from_glib_none(cancellable));
-        open_path = match ps_convert_to_pdf(CStr::from_ptr(td.full).to_bytes(), ps_source, MAX_RENDER_PAGES, cancel.as_ref()) {
-            Ok(pdf) => crate::glib::strdup(&pdf),
-            Err(e) => {
-                err = e.into_glib_ptr();
-                null_mut()
-            }
-        };
-        if open_path.is_null() {
-            if gio::g_task_return_error_if_cancelled(task) != FALSE {
-                glib::g_clear_error(&mut err);
-                return false;
-            }
-            let failed = tr("conversion failed");
-            td.error_msg = glib::g_strdup_printf(tr("[ Cannot preview %1$s: %2$s ]").as_ptr(), td.name,
-                                                 error_message(err, &failed));
-            glib::g_clear_error(&mut err);
-            gio::g_task_return_boolean(task, glib::GTRUE);
-            return false;
-        }
-    } else {
-        open_path = glib::g_strdup(td.full);
-    }
-    let doc = pdf_open(open_path, cancellable, &mut err);
-
-    if gio::g_task_return_error_if_cancelled(task) != FALSE {
-        if !doc.is_null() {
-            gobject::g_object_unref(doc.cast());
-        }
-        glib::g_clear_error(&mut err);
-        glib::g_free(open_path.cast());
-        return false;
-    }
-    if doc.is_null() {
-        let unknown = tr("unknown error");
-        td.error_msg = glib::g_strdup_printf(tr("[ Cannot open PDF: %1$s (%2$s) ]").as_ptr(), td.name,
-                                             error_message(err, &unknown));
-        glib::g_clear_error(&mut err);
-        glib::g_free(open_path.cast());
-        gio::g_task_return_boolean(task, glib::GTRUE);
-        return false;
-    }
-    td.session = Some(Arc::new(Session { doc }));
-    glib::g_free(open_path.cast());
-    true
+/// Text mode of a PostScript file: its source (valid UTF-8)
+fn read_source_head(full: &[u8]) -> Option<Vec<u8>> {
+    read_head(full, PREVIEW_BYTES).map(|contents| make_valid(&contents))
 }
 
 /// The small copy of a page the minimap draws (made here, in the worker, so
 /// that the UI thread never shrinks a whole page)
-unsafe fn minimap_source_new(page: *mut cairo::cairo_surface_t, w: c_int, h: c_int) -> *mut cairo::cairo_surface_t {
+fn minimap_source_new(page: &cairo::ImageSurface, w: c_int, h: c_int) -> Option<cairo::ImageSurface> {
     let sw = w.min(MINIMAP_SOURCE_WIDTH);
     let s = sw as f64 / w as f64;
     let sh = 1.max((h as f64 * s + 0.5) as c_int);
-    let small = cairo::cairo_image_surface_create(cairo::FORMAT_A_RGB32, sw, sh);
-    let cr = cairo::cairo_create(small);
-    cairo::cairo_scale(cr, s, s);
-    cairo::cairo_set_source_surface(cr, page, 0.0, 0.0);
-    cairo::cairo_pattern_set_filter(cairo::cairo_get_source(cr), cairo::FILTER_GOOD);
-    cairo::cairo_paint(cr);
-    cairo::cairo_destroy(cr);
-    cairo::cairo_surface_flush(small);
-    small
-}
-
-unsafe extern "C" fn surface_destroy(data: *mut c_void) {
-    cairo::cairo_surface_destroy(data.cast());
-}
-
-/// Page i rendered max_w pixels wide (within a sane scale), or NULL
-unsafe fn render_page(doc: *mut PopplerDocument, i: c_int, max_w: c_int) -> *mut gdk::GdkTexture {
-    let page = poppler_document_get_page(doc, i);
-    if page.is_null() {
-        return null_mut();
+    let small = cairo::ImageSurface::create(cairo::Format::ARgb32, sw, sh).ok()?;
+    {
+        let cr = cairo::Context::new(&small).ok()?;
+        cr.scale(s, s);
+        cr.set_source_surface(page, 0.0, 0.0).ok()?;
+        cr.source().set_filter(cairo::Filter::Good);
+        cr.paint().ok()?;
     }
-    let (mut pw, mut ph) = (0.0f64, 0.0f64);
-    poppler_page_get_size(page, &mut pw, &mut ph);
+    small.flush();
+    Some(small)
+}
+
+/// GDestroyNotify of a cairo surface
+unsafe extern "C" fn surface_destroy(data: *mut c_void) {
+    cairo::ffi::cairo_surface_destroy(data.cast());
+}
+
+/// Page i rendered max_w pixels wide (within a sane scale), or None
+fn render_page(doc: &Session, i: c_int, max_w: c_int) -> Option<gdk::Texture> {
+    let page = doc.page(i)?;
+    let (pw, ph) = page.size();
 
     let scale = if pw > 0.0 { max_w as f64 / pw } else { 1.0 };
     let scale = clamp(scale, 0.25, 2.5);
     let rw = 1.max((pw * scale) as c_int);
     let rh = 1.max((ph * scale) as c_int);
 
-    let surface = cairo::cairo_image_surface_create(cairo::FORMAT_A_RGB32, rw, rh);
-    let cr = cairo::cairo_create(surface);
-    cairo::cairo_set_source_rgb(cr, 1.0, 1.0, 1.0);
-    cairo::cairo_paint(cr);
-    cairo::cairo_scale(cr, scale, scale);
+    let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, rw, rh).ok()?;
     {
-        let _lock = RENDER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        poppler_page_render(page, cr);
+        let cr = cairo::Context::new(&surface).ok()?;
+        cr.set_source_rgb(1.0, 1.0, 1.0);
+        let _ = cr.paint();
+        cr.scale(scale, scale);
+        page.render(&cr);
     }
-    cairo::cairo_destroy(cr);
-    gobject::g_object_unref(page.cast());
+    drop(page);
 
-    cairo::cairo_surface_flush(surface);
-    let thumb = minimap_source_new(surface, rw, rh);
-    let stride = cairo::cairo_image_surface_get_stride(surface);
+    surface.flush();
+    let thumb = minimap_source_new(&surface, rw, rh);
+    let stride = surface.stride();
     // The texture keeps the surface's pixels (no copy)
-    let bytes = glib::g_bytes_new_with_free_func(cairo::cairo_image_surface_get_data(surface) as *const c_void,
-                                                 stride as usize * rh as usize, Some(surface_destroy), surface.cast());
-    let tex = gdk::gdk_memory_texture_new(rw, rh, gdk::GDK_MEMORY_B8G8R8A8_PREMULTIPLIED, bytes, stride as usize)
-        as *mut gdk::GdkTexture;
-    glib::g_bytes_unref(bytes);
-    if !tex.is_null() {
-        let kept = glib::g_malloc(std::mem::size_of::<f64>()) as *mut f64;
-        kept.write(scale);
-        gobject::g_object_set_data_full(tex.cast(), PAGE_SCALE_KEY.as_ptr(), kept.cast(), Some(glib::g_free));
+    let bytes = glib::Bytes::from_owned(surface.take_data().ok()?);
+    let tex = gdk::MemoryTexture::new(rw, rh, gdk::MemoryFormat::B8g8r8a8Premultiplied, &bytes, stride as usize);
+    // SAFETY: an f64 under its key, only ever read back as an f64 (pdf.rs)
+    unsafe { tex.set_data::<f64>(PAGE_SCALE_KEY, scale) };
+    if let Some(thumb) = thumb {
+        let raw = thumb.to_raw_none();
+        // SAFETY: a live surface; the reference taken goes to the texture,
+        // which drops it with surface_destroy (the minimap reads it raw)
+        unsafe { cairo::ffi::cairo_surface_reference(raw) };
+        set_data_full(&tex, MINIMAP_TEXTURE_SOURCE, raw.cast(), Some(surface_destroy));
     }
-    if !tex.is_null() && !thumb.is_null() {
-        gobject::g_object_set_data_full(tex.cast(), MINIMAP_TEXTURE_SOURCE.as_ptr(), thumb.cast(),
-                                        Some(surface_destroy));
-    } else if !thumb.is_null() {
-        cairo::cairo_surface_destroy(thumb);
-    }
-    tex
-}
-
-/// Pages first..end - 1 into td.page_textures
-unsafe fn render_pages(td: &mut TaskData, doc: *mut PopplerDocument, first: c_int, end: c_int,
-                       cancellable: *mut gio::GCancellable) {
-    let mut textures = Vec::new();
-    for i in first..end {
-        if gio::g_cancellable_is_cancelled(cancellable) != FALSE {
-            break;
-        }
-        let tex = render_page(doc, i, td.max_w);
-        if !tex.is_null() {
-            textures.push(tex);
-        }
-    }
-    td.page_textures = Some(textures);
-}
-
-/// The text of the pages, PREVIEW_BYTES in all at most (all of it read whole)
-unsafe fn extract_text(td: &mut TaskData, doc: *mut PopplerDocument, cancellable: *mut gio::GCancellable) {
-    let mut texts: Vec<*mut c_char> = Vec::new();
-    if td.whole {
-        let mut i = 0;
-        while i < td.total_pages && gio::g_cancellable_is_cancelled(cancellable) == FALSE {
-            let page = poppler_document_get_page(doc, i);
-            let text = if !page.is_null() { poppler_page_get_text(page) } else { null_mut() };
-            if !page.is_null() {
-                gobject::g_object_unref(page.cast());
-            }
-            let valid =
-                if !text.is_null() { glib::g_utf8_make_valid(text, -1) } else { glib::g_strdup(c"".as_ptr()) };
-            glib::g_free(text.cast());
-            texts.push(valid);
-            i += 1;
-        }
-        td.page_texts = Some(texts);
-        return;
-    }
-    let mut text_bytes = 0usize;
-    for i in 0..td.total_pages {
-        if gio::g_cancellable_is_cancelled(cancellable) != FALSE {
-            break;
-        }
-        if text_bytes >= PREVIEW_BYTES {
-            td.text_cut = true;
-            break;
-        }
-        let page = poppler_document_get_page(doc, i);
-        if page.is_null() {
-            texts.push(glib::g_strdup(c"".as_ptr()));
-            continue;
-        }
-        let mut raw_text = poppler_page_get_text(page);
-        gobject::g_object_unref(page.cast());
-
-        if !raw_text.is_null() && glib::g_utf8_validate(raw_text.cast(), -1, null_mut()) == FALSE {
-            let valid = glib::g_utf8_make_valid(raw_text, -1);
-            glib::g_free(raw_text.cast());
-            raw_text = valid;
-        }
-        if raw_text.is_null() {
-            raw_text = glib::g_strdup(c"".as_ptr());
-        }
-        // At most PREVIEW_BYTES in all, cut at a character boundary
-        let mut len = libc::strlen(raw_text);
-        if text_bytes + len > PREVIEW_BYTES {
-            let mut keep = PREVIEW_BYTES - text_bytes;
-            while keep > 0 && (*raw_text.add(keep) as u8 & 0xC0) == 0x80 {
-                keep -= 1;
-            }
-            *raw_text.add(keep) = 0;
-            len = keep;
-            td.text_cut = true;
-        }
-        text_bytes += len;
-        texts.push(raw_text);
-        if td.text_cut {
-            break;
-        }
-    }
-    td.page_texts = Some(texts);
-}
-
-/// GTask thread of a preview's task: open (the first), render or extract
-pub(crate) unsafe extern "C" fn thread_func(task: *mut gio::GTask, _source: *mut gobject::GObject,
-                                            task_data: *mut c_void, cancellable: *mut gio::GCancellable) {
-    let td = &mut *task_data.cast::<TaskData>();
-
-    if gio::g_task_return_error_if_cancelled(task) != FALSE {
-        return;
-    }
-    // The first task opens the document, the next ones reuse it
-    if td.session.is_none() && !open_document(task, td, cancellable) {
-        return;
-    }
-    let Some(doc) = td.session.as_ref().map(|s| s.doc) else {
-        return;
-    };
-
-    if td.first_page == 0 {
-        td.total_pages = poppler_document_get_n_pages(doc);
-        td.doc_title = poppler_document_get_title(doc);
-        td.doc_author = poppler_document_get_author(doc);
-        td.doc_ver = poppler_document_get_pdf_version_string(doc);
-        // The bookmarks wait for the next task, unless there is none
-        td.read_marks = td.render_raw || td.page_limit() <= td.page_count;
-    }
-
-    if !td.render_raw {
-        let render_end = td.page_limit().min(td.first_page + td.page_count);
-        render_pages(td, doc, td.first_page, render_end, cancellable);
-    } else {
-        extract_text(td, doc, cancellable);
-    }
-
-    if td.read_marks && gio::g_cancellable_is_cancelled(cancellable) == FALSE {
-        let index = poppler_index_iter_new(doc);
-        if !index.is_null() {
-            let mut marks = Vec::new();
-            read_outline(doc, index, 1, &mut marks);
-            td.marks = Some(marks);
-            poppler_index_iter_free(index);
-        }
-    }
-
-    if gio::g_task_return_error_if_cancelled(task) != FALSE {
-        return;
-    }
-    gio::g_task_return_boolean(task, glib::GTRUE);
+    Some(tex.upcast())
 }

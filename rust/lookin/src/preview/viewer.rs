@@ -198,7 +198,7 @@ pub unsafe extern "C" fn on_viewer_key_press(_controller: *mut gtk::GtkEventCont
     let paging = keyval == gdk::GDK_KEY_Page_Down as c_uint || keyval == gdk::GDK_KEY_Page_Up as c_uint;
     // PgDn / PgUp step through PDF pages (Ctrl+PgDn / Ctrl+PgUp switch tabs)
     if paging && plain
-        && pdf_preview_jump(app, if keyval == gdk::GDK_KEY_Page_Down as c_uint { 1 } else { -1 }) != FALSE
+        && pdf_preview_jump(app, if keyval == gdk::GDK_KEY_Page_Down as c_uint { 1 } else { -1 })
     {
         return TRUE;
     }

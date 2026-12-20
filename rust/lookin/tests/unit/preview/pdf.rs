@@ -405,12 +405,12 @@ mod poppler_cases {
 
     pub fn jump(w: &World, d: c_int) -> bool {
         // SAFETY: the app
-        unsafe { pdf_preview_jump(w.app, d) != 0 }
+        unsafe { pdf_preview_jump(w.app, d) }
     }
 
     pub fn show_point(w: &World, page: c_int, y: f64, align: f64) -> bool {
         // SAFETY: the app
-        unsafe { pdf_preview_show_point(w.app, page, y, align) != 0 }
+        unsafe { pdf_preview_show_point(w.app, page, y, align) }
     }
 
     pub fn point_align(w: &World, page: c_int, y: f64) -> f64 {
@@ -419,8 +419,14 @@ mod poppler_cases {
     }
 
     pub fn page_at(w: &World, x: c_int, y: c_int, page: &mut c_int, px: &mut f64, py: &mut f64) -> bool {
-        // SAFETY: the app; three writable places
-        unsafe { pdf_preview_page_at(w.app, x, y, page, px, py) != 0 }
+        // SAFETY: the app
+        match unsafe { pdf_preview_page_at(w.app, x, y) } {
+            Some((pg, x, y)) => {
+                (*page, *px, *py) = (pg, x, y);
+                true
+            }
+            None => false,
+        }
     }
 
     fn close(a: f64, b: f64, eps: f64) -> bool {
@@ -820,15 +826,12 @@ fn disabled() {
     }
     assert_eq!(buffer_text(&w),
                "[ PDF preview disabled for doc.pdf:\n  install libpoppler-glib-dev then rebuild (make). ]");
-    let mut page: c_int = -1;
-    let (mut px, mut py) = (0.0, 0.0);
-    // SAFETY: the app; writable places
+    // SAFETY: the app
     unsafe {
-        assert_eq!(pdf_preview_jump(w.app, 1), 0);
-        assert_eq!(pdf_preview_show_point(w.app, 0, 0.0, 0.0), 0);
+        assert!(!pdf_preview_jump(w.app, 1));
+        assert!(!pdf_preview_show_point(w.app, 0, 0.0, 0.0));
         assert_eq!(pdf_preview_point_align(w.app, 0, 0.0), -1.0);
-        assert_eq!(pdf_preview_page_at(w.app, 0, 0, &mut page, &mut px, &mut py), 0);
-        assert_eq!(page, -1);
+        assert_eq!(pdf_preview_page_at(w.app, 0, 0), None);
         pdf_preview_refit(w.app);
     }
     assert_eq!(STALE.get(), 0);
