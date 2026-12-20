@@ -216,7 +216,7 @@ fn back_forward() {
     a.current_ws = 0;
     assert_folders(a, false, "b a/x"); // the folder skipped is kept
     nav_history_workspace_removed(Some(&mut a.workspaces[0]));
-    assert!(a.workspaces[0].dir_history.is_null());
+    assert!(!nav_history_is_made(&a.workspaces[0]));
     assert_folders(a, false, "");
     nav_history_workspace_removed(None);
     assert!(!can_go(null_mut(), true));
