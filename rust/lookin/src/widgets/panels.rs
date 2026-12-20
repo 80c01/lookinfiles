@@ -11,7 +11,7 @@
 
 use crate::cmacros::clamp;
 use crate::core::app_events::{app_emit, app_layout_held, APP_EVENT_LAYOUT_CHANGED};
-use crate::core::app_types::{AppData, EditorTab, VirtualLayout};
+use crate::core::app_types::{app_static, AppData, EditorTab, VirtualLayout};
 use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::gtk_glue::{adopt, set_data_full};
 use crate::widgets::split_menu::{SplitMenu, SplitMenuHooks};
@@ -24,6 +24,7 @@ use gtk4::prelude::*;
 use gtk4::{gdk, glib};
 use std::cell::{Cell, RefCell};
 use std::ffi::c_int;
+use std::rc::Rc;
 
 // NavStyle (nav_keys.rs)
 pub use crate::explorer::nav_keys::{NAV_PREFIX_NONE, NAV_STYLE_EMACS, NAV_STYLE_NOTEPAD, NAV_STYLE_VIM};
@@ -33,7 +34,8 @@ use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MODE
 const HORIZONTAL: c_int = 0;
 const VERTICAL: c_int = 1;
 
-/// Focused panel and split-handle drag (app->panels), made on first use.
+/// Focused panel and split-handle drag (in the application's Ext, see
+/// PanelsSlot), made on first use.
 /// Every field is a cell: the handlers run again inside one another (a
 /// position set while recording a fraction).
 struct Panels {
@@ -58,21 +60,22 @@ struct Panels {
     menu: SplitMenu,
 }
 
-// --- The application state (AppData stays raw until step 6)
+// --- The application state
 
-/// app->panels, None before panels_get()
-fn panels_of<'a>(app: *const AppData) -> Option<&'a Panels> {
+/// The panels' state of the application (None: not made yet)
+#[derive(Default)]
+struct PanelsSlot(RefCell<Option<Rc<Panels>>>);
+
+/// The panels' state, None before panels_get() (or for a NULL app)
+fn panels_of(app: *const AppData) -> Option<Rc<Panels>> {
     if app.is_null() {
         return None;
     }
-    // SAFETY: app is the application's state; app->panels is NULL or the
-    // Panels of panels_get(), freed by panels_free() at exit only (cells:
-    // shared references suffice)
-    unsafe { ((*app).panels as *const Panels).as_ref() }
+    app_static(app.cast_mut()).ext.get::<PanelsSlot>().and_then(|slot| slot.0.borrow().clone())
 }
 
-/// app->panels, made on first use (app not NULL)
-fn panels_get<'a>(app: *mut AppData) -> &'a Panels {
+/// The panels' state, made on first use (app not NULL)
+fn panels_get(app: *mut AppData) -> Rc<Panels> {
     if let Some(p) = panels_of(app) {
         return p;
     }
@@ -84,7 +87,7 @@ fn panels_get<'a>(app: *mut AppData) -> &'a Panels {
         default_pos: Some(Box::new(move |p| split_menu_default(p, app))),
         fit: Some(Box::new(move |p| split_menu_fit(p, app))),
     };
-    let p = Box::new(Panels {
+    let p = Rc::new(Panels {
         focused: glib::WeakRef::new(),
         notebook: glib::WeakRef::new(),
         popup: RefCell::new(None),
@@ -95,9 +98,15 @@ fn panels_get<'a>(app: *mut AppData) -> &'a Panels {
         dims_tick: Cell::new(false),
         menu: SplitMenu::new(hooks),
     });
-    // SAFETY: app is the application's state, not NULL
-    unsafe { (*app).panels = Box::into_raw(p).cast() };
-    panels_of(app).expect("panels just made")
+    let old = app_static(app).ext.get_or_init::<PanelsSlot>().0.replace(Some(p.clone()));
+    drop(old);
+    p
+}
+
+/// The panels' state is made (for the tests: made on first use, gone after
+/// panels_free())
+pub fn panels_has_state(app: *mut AppData) -> bool {
+    panels_of(app).is_some()
 }
 
 /// A widget field of AppData (borrowed then cloned: a floating widget
@@ -363,7 +372,7 @@ fn on_paned_pressed(gesture: &gtk4::GestureClick, n_press: c_int, x: f64, y: f64
     }
     d.active.set(true);
     d.paned.set(Some(paned));
-    update_pane_dims(paned, d);
+    update_pane_dims(paned, &d);
 }
 
 /// The width (height of a vertical paned) and the handle position of paned
@@ -570,7 +579,7 @@ fn on_paned_legacy_event(event: &gdk::Event, app: *mut AppData) {
         if let Some(paned) = d.paned.upgrade() {
             record_paned_fraction(app, &paned, false);
         }
-        drag_end(app, d);
+        drag_end(app, &d);
     }
 }
 
@@ -593,7 +602,7 @@ fn on_paned_notify_position(paned: &gtk4::Paned, app: *mut AppData) {
                 if let Some(d) = panels_of(app) {
                     d.dims_tick.set(false);
                     if let Some(paned) = d.paned.upgrade().filter(|_| d.active.get()) {
-                        update_pane_dims(&paned, d);
+                        update_pane_dims(&paned, &d);
                     }
                 }
                 glib::ControlFlow::Break
@@ -610,7 +619,7 @@ fn on_paned_released(app: *mut AppData) {
             record_paned_fraction(app, &paned, false);
         }
     }
-    drag_end(app, d);
+    drag_end(app, &d);
 }
 
 /// A non-wide GtkPaned handle grabs the pointer ~15 px on each side of its
@@ -685,9 +694,8 @@ pub fn panels_resizing(app: *const AppData) -> bool {
 /// # Safety
 /// `app` is NULL or an AppData.
 pub unsafe fn panels_free(app: *mut AppData) {
-    if app.is_null() || (*app).panels.is_null() {
+    if app.is_null() {
         return;
     }
-    drop(Box::from_raw((*app).panels as *mut Panels));
-    (*app).panels = std::ptr::null_mut();
+    drop(app_static(app).ext.take::<PanelsSlot>());
 }

@@ -7,8 +7,8 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 8260 | -12081 |
-| raw_ptr | 38798 | 11537 | -27261 |
+| unsafe | 20341 | 8258 | -12083 |
+| raw_ptr | 38798 | 11536 | -27262 |
 | extern_fn | 6957 | 1300 | -5657 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
@@ -269,7 +269,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 143 modules of lay
 
 ## Step 5: widgets and features (layers 2 to 5): 71.7 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 328 modules above layer 1 since the crates of step 5 came in (27689 then, 7827 now). 104 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 328 modules above layer 1 since the crates of step 5 came in (27689 then, 7824 now). 104 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
@@ -300,17 +300,17 @@ Progress = the share of `unsafe` + raw pointers gone from the 328 modules above 
 | theme/ | 5 | 3 | 244 | 41 |
 | tools/ | 2 | 1 | 14 | 11 |
 | vim/ | 14 | 12 | 405 | 19 |
-| widgets/ | 19 | 10 | 1493 | 242 |
+| widgets/ | 19 | 10 | 1493 | 239 |
 | workspace/ | 11 | 0 | 636 | 287 |
 
-## Step 6: AppData and tabs owned by Rust: 0.1 %
+## Step 6: AppData and tabs owned by Rust: 0.2 %
 
-Progress = the share gone of the raw application data in rust/lookin/src: pointers to AppData, VirtualLayout and EditorTab, their dereferences and the unchecked accessors (4007 when step 6 started, 4003 now).
+Progress = the share gone of the raw application data in rust/lookin/src: pointers to AppData, VirtualLayout and EditorTab, their dereferences and the unchecked accessors (4007 when step 6 started, 3999 now).
 
 | what | start | now |
 |---|---:|---:|
-| `*mut AppData` | 1968 | 1974 |
-| `(*app).` dereferences | 1041 | 1029 |
+| `*mut AppData` | 1968 | 1975 |
+| `(*app).` dereferences | 1041 | 1024 |
 | `*mut EditorTab` | 673 | 675 |
 | `*mut VirtualLayout` | 73 | 73 |
 | unchecked accessors (`app_ref`, `app_mut`, `tab_ref`, `app_data*`) | 252 | 252 |

@@ -204,7 +204,7 @@ fn highlight() {
         gffi::g_list_free((*app).editors.cast());
         g::gtk_window_destroy(win.cast());
         panels_free(app);
-        assert!((*app).panels.is_null());
+        assert!(!panels_has_state(app));
         crate::support::editor::tab_free(tab);
     }
 }
