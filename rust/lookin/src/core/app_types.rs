@@ -273,3 +273,25 @@ pub struct SearchArea {
     pub describe: Option<AreaDescribe>,
     pub open: Option<AreaOpen>,
 }
+
+/// The application's fields, read (None for NULL), for the modules below
+/// editor/ (editor_defs::app_ref() above it)
+pub fn app_data<'a>(app: *const AppData) -> Option<&'a AppData> {
+    // SAFETY: NULL or the application's data, alive while its widgets are,
+    // used on the GTK thread (AppData stays raw until step 6)
+    unsafe { app.as_ref() }
+}
+
+/// The application's fields, to change (None for NULL; as app_data())
+pub fn app_data_mut<'a>(app: *mut AppData) -> Option<&'a mut AppData> {
+    // SAFETY: as in app_data(); changed on the GTK thread only
+    unsafe { app.as_mut() }
+}
+
+impl AppData {
+    /// The current folder (base_dir; None: none)
+    pub fn base_dir_bytes(&self) -> Option<Vec<u8>> {
+        // SAFETY: base_dir is NULL or a C string of the application
+        unsafe { crate::glib::cstr(self.base_dir) }.map(<[u8]>::to_vec)
+    }
+}

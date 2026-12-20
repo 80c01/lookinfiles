@@ -918,8 +918,7 @@ fn close_page(app: *mut AppData) {
 fn insert_page(app: *mut AppData, tab: &DiagTab) {
     let (Some(nb), Some(page)) = (notebook(app), tab.page.upgrade()) else { return };
     let num = |w: Option<gtk::Widget>| w.and_then(|w| nb.page_num(&w)).map_or(-1, |n| n as i32);
-    // SAFETY: the application
-    let git_page = widget_of(unsafe { git_tab_page(app) });
+    let git_page = widget_of(git_tab_page(app));
     let mut after = if git_page.is_some() { num(git_page) } else { 0 };
     // SAFETY: the application
     let pages = unsafe { [(*app).refs_page, (*app).search_page, (*app).help_page, (*app).sysmon_page] };

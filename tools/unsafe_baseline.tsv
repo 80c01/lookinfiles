@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	8386	11754	1338	0	0	52
+# total	8381	11757	1334	0	0	52
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -10,9 +10,9 @@ rust/lookin/src/canvas/canvas_preview.rs	0	1	0	0	0	0
 rust/lookin/src/canvas/canvas_view.rs	9	33	5	0	0	0
 rust/lookin/src/capi.rs	0	21	0	0	0	0
 rust/lookin/src/chrome/command_palette.rs	64	120	1	0	0	0
-rust/lookin/src/chrome/diagnostics_tab.rs	14	27	4	0	0	0
+rust/lookin/src/chrome/diagnostics_tab.rs	13	27	4	0	0	0
 rust/lookin/src/chrome/help.rs	6	8	2	0	0	0
-rust/lookin/src/chrome/help_guide.rs	16	20	3	0	0	0
+rust/lookin/src/chrome/help_guide.rs	15	20	3	0	0	0
 rust/lookin/src/chrome/launcher_tab.rs	10	17	6	0	0	0
 rust/lookin/src/chrome/new_tab_menu.rs	3	7	1	0	0	0
 rust/lookin/src/chrome/preferences.rs	8	9	4	0	0	0
@@ -21,7 +21,7 @@ rust/lookin/src/chrome/status_bar.rs	22	25	2	0	0	0
 rust/lookin/src/chrome/themes.rs	4	16	1	0	0	0
 rust/lookin/src/chrome/topbar.rs	22	42	1	0	0	0
 rust/lookin/src/chrome/ui.rs	17	26	11	0	0	0
-rust/lookin/src/chrome/welcome_tab.rs	11	19	5	0	0	0
+rust/lookin/src/chrome/welcome_tab.rs	10	19	5	0	0	0
 rust/lookin/src/code/code_actions.rs	0	6	0	0	0	0
 rust/lookin/src/code/code_complete.rs	1	12	0	0	0	0
 rust/lookin/src/code/code_diag.rs	2	21	0	0	0	0
@@ -32,7 +32,7 @@ rust/lookin/src/code/code_highlight.rs	0	9	0	0	0	0
 rust/lookin/src/code/code_intel.rs	3	111	0	0	0	0
 rust/lookin/src/code/code_nav.rs	5	40	0	0	0	0
 rust/lookin/src/code/code_outline.rs	0	6	0	0	0	0
-rust/lookin/src/code/code_problems.rs	7	33	10	0	0	0
+rust/lookin/src/code/code_problems.rs	6	33	10	0	0	0
 rust/lookin/src/code/code_refs.rs	34	58	12	0	0	0
 rust/lookin/src/code/code_refs_find.rs	0	12	0	0	0	0
 rust/lookin/src/code/code_rename.rs	1	8	0	0	0	0
@@ -40,7 +40,7 @@ rust/lookin/src/code/code_symbols.rs	0	8	0	0	0	0
 rust/lookin/src/code/code_workspace_symbols.rs	0	6	0	0	0	0
 rust/lookin/src/core/app_events.rs	10	23	3	0	0	0
 rust/lookin/src/core/app_paths.rs	0	1	1	0	0	0
-rust/lookin/src/core/app_types.rs	0	136	0	0	0	0
+rust/lookin/src/core/app_types.rs	3	138	0	0	0	0
 rust/lookin/src/core/diagnostics.rs	1	2	0	0	0	0
 rust/lookin/src/core/disk_remote.rs	7	6	1	0	0	0
 rust/lookin/src/core/disk_scan.rs	31	116	16	0	0	0
@@ -159,9 +159,9 @@ rust/lookin/src/git/git_repo_view.rs	0	2	0	0	0	0
 rust/lookin/src/git/git_space.rs	6	9	0	0	0	0
 rust/lookin/src/git/git_stash_view.rs	0	4	0	0	0	0
 rust/lookin/src/git/git_state.rs	18	32	14	0	0	0
-rust/lookin/src/git/git_tab.rs	9	18	6	0	0	0
+rust/lookin/src/git/git_tab.rs	4	17	2	0	0	0
 rust/lookin/src/glib.rs	130	432	12	0	0	0
-rust/lookin/src/gtk_glue.rs	22	21	2	0	0	0
+rust/lookin/src/gtk_glue.rs	23	23	2	0	0	0
 rust/lookin/src/jupyter/ipynb_bar.rs	1	0	0	0	0	0
 rust/lookin/src/jupyter/ipynb_run.rs	1	4	0	0	0	0
 rust/lookin/src/jupyter/ipynb_save.rs	6	5	1	0	0	0

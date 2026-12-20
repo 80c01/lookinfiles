@@ -28,7 +28,8 @@ use crate::glib::{printf, Arg};
 use crate::theme::icons::icon_label;
 use crate::theme::theme::theme_add_css_str;
 use crate::widgets::focus_route;
-use gtk4::glib::translate::from_glib_borrow;
+use crate::core::app_types::{app_data, app_data_mut};
+use crate::gtk_glue::app_widget;
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib};
 use std::cell::RefCell;
@@ -189,8 +190,7 @@ fn update_root(app: *mut AppData, dir: Option<&[u8]>, reload: bool) {
     let Some(g) = tab_of(app) else { return };
 
     // No Git tab in the Bookmarks, Notes or Remote view
-    // SAFETY: the application's data (step 6)
-    let view = unsafe { (*app).sidebar_view };
+    let Some(view) = app_data(app).map(|a| a.sidebar_view) else { return };
     if view == SIDEBAR_VIEW_BOOKMARKS || view == SIDEBAR_VIEW_NOTES || view == SIDEBAR_VIEW_REMOTE {
         g.page.set_visible(false);
         return;
@@ -211,16 +211,13 @@ fn update_root(app: *mut AppData, dir: Option<&[u8]>, reload: bool) {
     set_views(g, root.as_deref(), reload);
 }
 
-/// Reload the history of the current repository (after .git changed)
-///
-/// # Safety
-/// `app` is NULL or the application's data.
-pub unsafe extern "C" fn git_tab_reload(app: *mut AppData) {
+/// Reload the history of the current repository (after .git changed);
+/// app NULL or the application's data (raw until step 6)
+pub fn git_tab_reload(app: *mut AppData) {
     if app.is_null() {
         return;
     }
-    let dir = crate::glib::cstr((*app).base_dir).map(<[u8]>::to_vec);
-    update_root(app, dir.as_deref(), true);
+    update_root(app, app_data(app).and_then(AppData::base_dir_bytes).as_deref(), true);
 }
 
 /// Show the Git tab for dir's repository; reloads the history only when the
@@ -256,15 +253,10 @@ fn on_page_key(app: *mut AppData, page: &gtk4::Widget, keyval: gdk::Key, state: 
     glib::Propagation::Stop
 }
 
-/// Initialize the Git tab in the preview panel notebook
-///
-/// # Safety
-/// `app` is NULL or the application's data.
-pub unsafe extern "C" fn git_tab_init(app: *mut AppData) {
-    if app.is_null() || (*app).notebook.is_null() {
-        return;
-    }
-    let notebook: glib::translate::Borrowed<gtk4::Notebook> = from_glib_borrow((*app).notebook.cast());
+/// Initialize the Git tab in the preview panel notebook (app NULL or the
+/// application's data)
+pub fn git_tab_init(app: *mut AppData) {
+    let Some(notebook) = app_data(app).and_then(|a| app_widget::<gtk4::Notebook>(a.notebook)) else { return };
     theme_add_css_str(c".git-switcher { margin: 4px 8px 2px 8px; }");
 
     let switcher = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
@@ -311,8 +303,7 @@ pub unsafe extern "C" fn git_tab_init(app: *mut AppData) {
     });
     // A commit or a write in the Changes view: the history and the other
     // views read again (a remote machine has no watch of its .git)
-    // SAFETY: the application's data (step 6), alive as long as the view
-    git_changes_set_written(&changes, move || unsafe { git_tab_reload(app) });
+    git_changes_set_written(&changes, move || git_tab_reload(app));
     let history = git_history_new(app);
     let stats = git_stats_view_new();
     let repo = git_repo_view_new(app);
@@ -341,7 +332,9 @@ pub unsafe extern "C" fn git_tab_init(app: *mut AppData) {
         app, page: tab_box.clone(), stack, buttons: toggles, changes, history, stats, repo, stash_tags,
         state: RefCell::new(State::default()),
     });
-    (*app).git = Box::into_raw(g).cast();
+    if let Some(a) = app_data_mut(app) {
+        a.git = Box::into_raw(g).cast();
+    }
 
     let keys = gtk4::EventControllerKey::new();
     keys.connect_key_pressed(move |ctrl, keyval, _, state| match ctrl.widget() {
@@ -353,7 +346,7 @@ pub unsafe extern "C" fn git_tab_init(app: *mut AppData) {
     let tab_label = icon_label(c"document-open-recent", Some(&tr("Git")));
     notebook.append_page(&tab_box, Some(&tab_label));
 
-    git_tab_update(app, (*app).base_dir);
+    update_root(app, app_data(app).and_then(AppData::base_dir_bytes).as_deref(), false);
 }
 
 /// The Git tab in front of its notebook, on the History view, with the
@@ -406,22 +399,18 @@ pub unsafe extern "C" fn git_tab_show_history(app: *mut AppData, path: *const c_
     }
 }
 
-/// Notebook page of the Git tab, or NULL before git_tab_init()
-///
-/// # Safety
-/// `app` is NULL or the application's data.
-pub unsafe extern "C" fn git_tab_page(app: *mut AppData) -> *mut gtk4::ffi::GtkWidget {
+/// Notebook page of the Git tab, or NULL before git_tab_init() (app NULL or
+/// the application's data)
+pub fn git_tab_page(app: *mut AppData) -> *mut gtk4::ffi::GtkWidget {
     match tab_of(app) {
         Some(g) => g.page.upcast_ref::<gtk4::Widget>().as_ptr(),
         None => null_mut(),
     }
 }
 
-/// Cancel the pending tasks and free the Git tab state (at exit)
-///
-/// # Safety
-/// `app` is NULL or the application's data.
-pub unsafe extern "C" fn git_tab_cleanup(app: *mut AppData) {
+/// Cancel the pending tasks and free the Git tab state (at exit; app NULL
+/// or the application's data)
+pub fn git_tab_cleanup(app: *mut AppData) {
     let Some(g) = tab_of(app) else { return };
     // The views stay with their widgets until the window goes; their reads
     // stop now
@@ -430,6 +419,9 @@ pub unsafe extern "C" fn git_tab_cleanup(app: *mut AppData) {
     git_stats_view_cancel(&g.stats);
     git_repo_view_cancel(&g.repo);
     git_stash_view_cancel(&g.stash_tags);
-    drop(Box::from_raw((*app).git as *mut GitTab));
-    (*app).git = null_mut();
+    let Some(a) = app_data_mut(app) else { return };
+    let git = std::mem::replace(&mut a.git, null_mut());
+    // SAFETY: the GitTab of git_tab_init() (above), taken once; no borrow
+    // of it is left (g's last use is above)
+    drop(unsafe { Box::from_raw(git.cast::<GitTab>()) });
 }

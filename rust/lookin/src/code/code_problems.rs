@@ -403,8 +403,7 @@ fn insert_page(app: *mut AppData, pp: &ProblemsPage) {
     let Some(nb) = widget_of::<gtk4::Notebook>(a.notebook) else { return };
     let Some(page) = widget_of::<gtk4::Widget>(pp.page) else { return };
     let num = |p: *mut Widget| widget_of::<gtk4::Widget>(p).and_then(|w| nb.page_num(&w));
-    // SAFETY: the application's data
-    let git_page = unsafe { git_tab_page(app) };
+    let git_page = git_tab_page(app);
     let mut after = if git_page.is_null() { 0 } else { num(git_page).map_or(-1, |n| n as c_int) };
     for p in [a.refs_page, a.search_page] {
         if !p.is_null() {
