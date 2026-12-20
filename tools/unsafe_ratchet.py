@@ -47,6 +47,19 @@ STEP4_REV = "19b7d485"
 # Step 5: the modules above layer 1 (features, chrome, entry point: widgets
 # through gtk4-rs), from the state once the crates were in
 STEP5_REV = "7f5f966a"
+# Step 6: the raw AppData, VirtualLayout and EditorTab in rust/lookin/src,
+# counted at d31e6971 (2026-12-20) when step 6 started
+STEP6_PATTERNS = {
+    "`*mut AppData`": r"\*mut AppData\b",
+    "`(*app).` dereferences": r"\(\*(?:app|a)\)\.",
+    "`*mut EditorTab`": r"\*mut EditorTab\b",
+    "`*mut VirtualLayout`": r"\*mut VirtualLayout\b",
+    "unchecked accessors (`app_ref`, `app_mut`, `tab_ref`, `app_data*`)":
+        r"\b(?:app_ref|app_mut|tab_ref|app_data|app_data_mut)\(",
+}
+STEP6_START = {"`*mut AppData`": 1968, "`(*app).` dereferences": 1041, "`*mut EditorTab`": 673,
+               "`*mut VirtualLayout`": 73,
+               "unchecked accessors (`app_ref`, `app_mut`, `tab_ref`, `app_data*`)": 252}
 
 
 def strip(src):
@@ -323,6 +336,23 @@ def progress():
         e[3] += now.get(p, zero)[U] + now.get(p, zero)[R]
     for d, (n, sf, a, b) in sorted(dirs.items()):
         lines.append(f"| {d}/ | {n} | {sf} | {a} | {b} |")
+    # Step 6
+    import glob
+    import re
+    now6 = dict.fromkeys(STEP6_PATTERNS, 0)
+    for path in glob.glob("rust/lookin/src/**/*.rs", recursive=True):
+        with open(path, encoding="utf-8") as f:
+            code = strip(f.read())
+        for k, rx in STEP6_PATTERNS.items():
+            now6[k] += len(re.findall(rx, code))
+    a6, b6 = sum(STEP6_START.values()), sum(now6.values())
+    lines += ["", f"## Step 6: AppData and tabs owned by Rust: {pct(a6 - b6, a6):.1f} %", "",
+              f"Progress = the share gone of the raw application data in rust/lookin/src: pointers to "
+              f"AppData, VirtualLayout and EditorTab, their dereferences and the unchecked accessors "
+              f"({a6} when step 6 started, {b6} now).", "",
+              "| what | start | now |", "|---|---:|---:|"]
+    for k in STEP6_PATTERNS:
+        lines.append(f"| {k} | {STEP6_START[k]} | {now6[k]} |")
     with open(PROGRESS, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
     return 0

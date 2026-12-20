@@ -302,3 +302,15 @@ Progress = the share of `unsafe` + raw pointers gone from the 327 modules above 
 | vim/ | 14 | 12 | 405 | 19 |
 | widgets/ | 19 | 10 | 1493 | 242 |
 | workspace/ | 11 | 0 | 636 | 287 |
+
+## Step 6: AppData and tabs owned by Rust: 0.0 %
+
+Progress = the share gone of the raw application data in rust/lookin/src: pointers to AppData, VirtualLayout and EditorTab, their dereferences and the unchecked accessors (4007 when step 6 started, 4007 now).
+
+| what | start | now |
+|---|---:|---:|
+| `*mut AppData` | 1968 | 1968 |
+| `(*app).` dereferences | 1041 | 1041 |
+| `*mut EditorTab` | 673 | 673 |
+| `*mut VirtualLayout` | 73 | 73 |
+| unchecked accessors (`app_ref`, `app_mut`, `tab_ref`, `app_data*`) | 252 | 252 |
