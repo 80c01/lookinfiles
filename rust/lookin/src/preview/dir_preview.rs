@@ -16,7 +16,7 @@ use crate::core::vfs::{vfs_is_remote, vfs_list, VfsEntry};
 use crate::diskuse::disk_usage_tab::disk_usage_tab_show;
 use crate::gettext::{ctr, ntr, tr};
 use crate::git::git_remote::git_remote_branch;
-use crate::git::git_state::{git_state_badge, git_state_badges, git_state_branch, git_state_root};
+use crate::git::git_state::{git_state_badge, git_state_badges, git_state_branch, git_state_in, git_state_root};
 use crate::git::git_utils::git_read_branch;
 use crate::glib::{cstr, cstring, printf_s, printf_u, FALSE};
 use crate::mail::mail_dir::mail_dir_preview;
@@ -377,7 +377,7 @@ fn totals_line(s: &DirSummary, now: i64) -> Vec<u8> {
 /// # Safety
 /// `app` the application's data.
 unsafe fn git_badges(app: *mut AppData) -> Vec<(Vec<u8>, Vec<u8>)> {
-    let table = git_state_badges((*app).git_state.cast()).cast::<crate::glib::GHashTable>();
+    let table = git_state_badges(git_state_in(&(*app).ext)).cast::<crate::glib::GHashTable>();
     if table.is_null() {
         return Vec::new();
     }
@@ -430,7 +430,7 @@ unsafe fn insert_table(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, app: 
     }
     name_width = name_width.min(DIR_PREVIEW_NAME_MAX);
 
-    let git = (*app).git_state.cast();
+    let git = git_state_in(&(*app).ext);
     for e in &all[..shown] {
         let mut label = e.name.to_bytes().to_vec();
         if e.is_dir {
@@ -800,7 +800,7 @@ pub unsafe extern "C" fn dir_preview_show(app: *mut AppData, name: *const c_char
         cached_shown: false,
         start_us: profile::start(),
     });
-    let git = (*app).git_state.cast();
+    let git = git_state_in(&(*app).ext);
     if let Some(r) = cstr(git_state_root(git)) {
         let f = &full_bytes[..];
         if vfs_is_remote(f) && (f == r || (f.starts_with(r) && f.get(r.len()) == Some(&b'/'))) {

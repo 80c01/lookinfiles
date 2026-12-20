@@ -8,7 +8,7 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 | | start | now | change |
 |---|---:|---:|---:|
 | unsafe | 20341 | 8201 | -12140 |
-| raw_ptr | 38798 | 11505 | -27293 |
+| raw_ptr | 38798 | 11503 | -27295 |
 | extern_fn | 6957 | 1300 | -5657 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
@@ -119,7 +119,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 
 ## Step 4: layer 1 (foundation): 82.8 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 143 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 1462 now). 112 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
+Progress = the share of `unsafe` + raw pointers gone from the 143 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 1464 now). 112 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -194,7 +194,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 143 modules of lay
 | git/git_space.rs | 10 | 6 | 40 | 9 | in progress |
 | git/git_stage.rs | 30 | 0 | 266 | 0 | safe |
 | git/git_stash_tags.rs | 14 | 0 | 104 | 0 | safe |
-| git/git_state.rs | 16 | 18 | 32 | 32 | in progress |
+| git/git_state.rs | 16 | 18 | 32 | 34 | in progress |
 | git/git_stats.rs | 12 | 0 | 71 | 0 | safe |
 | git/git_utils.rs | 36 | 0 | 227 | 0 | safe |
 | git/git_worktree.rs | 15 | 0 | 112 | 0 | safe |
@@ -267,22 +267,22 @@ Progress = the share of `unsafe` + raw pointers gone from the 143 modules of lay
 | workspace/session_store.rs | 23 | 0 | 88 | 0 | safe |
 | workspace/tab_tree.rs | 13 | 0 | 24 | 0 | safe |
 
-## Step 5: widgets and features (layers 2 to 5): 72.0 %
+## Step 5: widgets and features (layers 2 to 5): 72.1 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 328 modules above layer 1 since the crates of step 5 came in (27689 then, 7744 now). 104 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 328 modules above layer 1 since the crates of step 5 came in (27689 then, 7738 now). 104 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
-| app/ | 2 | 0 | 109 | 40 |
+| app/ | 2 | 0 | 109 | 39 |
 | canvas/ | 26 | 21 | 1874 | 48 |
-| chrome/ | 13 | 0 | 1817 | 557 |
+| chrome/ | 13 | 0 | 1817 | 555 |
 | clock/ | 1 | 1 | 199 | 0 |
-| code/ | 32 | 16 | 2978 | 396 |
+| code/ | 32 | 16 | 2978 | 395 |
 | core/ | 24 | 1 | 2028 | 1825 |
 | debug/ | 8 | 4 | 1160 | 91 |
 | diskuse/ | 7 | 0 | 761 | 237 |
 | editor/ | 25 | 1 | 2646 | 1299 |
-| explorer/ | 24 | 0 | 1914 | 674 |
+| explorer/ | 24 | 0 | 1914 | 672 |
 | formats/ | 2 | 0 | 42 | 42 |
 | games/ | 11 | 2 | 468 | 71 |
 | git/ | 13 | 8 | 1219 | 32 |
@@ -303,14 +303,14 @@ Progress = the share of `unsafe` + raw pointers gone from the 328 modules above 
 | widgets/ | 19 | 10 | 1493 | 239 |
 | workspace/ | 11 | 0 | 636 | 271 |
 
-## Step 6: AppData and tabs owned by Rust: 3.0 %
+## Step 6: AppData and tabs owned by Rust: 3.1 %
 
-Progress = the share gone of the raw application data in rust/lookin/src: pointers to AppData, VirtualLayout and EditorTab, their dereferences and the unchecked accessors (4007 when step 6 started, 3888 now).
+Progress = the share gone of the raw application data in rust/lookin/src: pointers to AppData, VirtualLayout and EditorTab, their dereferences and the unchecked accessors (4007 when step 6 started, 3884 now).
 
 | what | start | now |
 |---|---:|---:|
 | `*mut AppData` | 1968 | 1983 |
-| `(*app).` dereferences | 1041 | 914 |
+| `(*app).` dereferences | 1041 | 909 |
 | `*mut EditorTab` | 673 | 675 |
 | `*mut VirtualLayout` | 73 | 73 |
-| unchecked accessors (`app_ref`, `app_mut`, `tab_ref`, `app_data*`) | 252 | 243 |
+| unchecked accessors (`app_ref`, `app_mut`, `tab_ref`, `app_data*`) | 252 | 244 |

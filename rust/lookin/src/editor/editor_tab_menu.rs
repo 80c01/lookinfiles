@@ -17,7 +17,7 @@ use crate::editor::editor_swap::editor_swap_preview_side;
 use crate::editor::editor_tagbar::{editor_tagbar_available, editor_tagbar_shown, editor_tagbar_toggle};
 use crate::editor::editor_watch::editor_watch_reload_interactive;
 use crate::gettext::{ctr_static_cstr, tr};
-use crate::git::git_state::git_state_covers;
+use crate::git::git_state::{git_state_covers, git_state_in};
 use crate::glib::{cstr, cstring, Gboolean, FALSE};
 use crate::gtk_glue::borrow_c;
 use crate::theme::icons::icon_image;
@@ -360,7 +360,7 @@ pub unsafe fn editor_tab_show_context_menu(app: *mut AppData, tab: *mut EditorTa
         }
         // A remote machine's file: in the repository the explorer's git status read there
         if path_copy_has_relative(path) != FALSE
-            || (vfs_is_remote(path_b) && git_state_covers((*app).git_state.cast(), path) != FALSE)
+            || (vfs_is_remote(path_b) && git_state_covers(git_state_in(&(*app).ext), path) != FALSE)
         {
             m.item(&trs("Compare with HEAD"), None, TAB_ACTION_COMPARE_HEAD);
         }

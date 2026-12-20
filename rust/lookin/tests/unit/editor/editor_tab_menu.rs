@@ -24,7 +24,7 @@ use lookin::editor::editor_modes::editor_modes_init_tab;
 use lookin::editor::editor_notebooks::{editor_move_page_to, editor_page_set_movable};
 use lookin::editor::editor_tab_menu::{editor_page_show_context_menu, editor_page_show_context_menu_extra,
                                       editor_tab_label_connect, editor_tab_show_context_menu};
-use lookin::git::git_state::{git_state_free, git_state_new};
+use lookin::git::git_state::{git_state_new, git_state_put};
 use lookin::preview::diff_tab::{diff_tab_select_for_compare, diff_tab_selected_for_compare};
 use lookin::widgets::diff_gutter::{diff_gutter_attach, diff_gutter_get_line_numbers, diff_gutter_set_line_numbers};
 use lookin::widgets::minimap::{minimap_new_for_view, minimap_view_enabled, minimap_view_set_enabled};
@@ -546,16 +546,16 @@ fn tab_menu_items() {
     // SAFETY: the world's app; new Git states over empty tables
     unsafe {
         let table = glib::ffi::g_hash_table_new(Some(glib::ffi::g_str_hash), Some(glib::ffi::g_str_equal));
-        (*w.app).git_state = git_state_new(table.cast(), c"/virtual/tab-menu".as_ptr(), 0, 0, 0).cast();
+        git_state_put(&(*w.app).ext, Some(Box::from_raw(git_state_new(table.cast(), c"/virtual/tab-menu".as_ptr(), 0, 0, 0))));
         SHOW(&w);
         let t = menu_text(tl(&w));
         assert!(t.contains("Reload from Disk;Compare with HEAD;Select for Compare;Copy Name;Copy Path;-;"));
         close_menu(tl(&w));
         // Not remote: the Git state alone does not offer it
         set_path(&w, "/elsewhere/tab-menu/x.c");
-        git_state_free((*w.app).git_state.cast());
+        git_state_put(&(*w.app).ext, None);
         let table = glib::ffi::g_hash_table_new(Some(glib::ffi::g_str_hash), Some(glib::ffi::g_str_equal));
-        (*w.app).git_state = git_state_new(table.cast(), c"/elsewhere/tab-menu".as_ptr(), 0, 0, 0).cast();
+        git_state_put(&(*w.app).ext, Some(Box::from_raw(git_state_new(table.cast(), c"/elsewhere/tab-menu".as_ptr(), 0, 0, 0))));
         SHOW(&w);
         let t = menu_text(tl(&w));
         assert!(!t.contains("Compare with HEAD"));

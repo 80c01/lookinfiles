@@ -39,7 +39,7 @@ use crate::explorer::remote_session::remote_session_shutdown;
 use crate::explorer::remote_store::remote_free;
 use crate::explorer::tree_nav::{select_by_path, select_first_row};
 use crate::gettext::tr;
-use crate::git::git_state::{git_state_free, GitState};
+use crate::git::git_state::git_state_take;
 use crate::git::git_tab::git_tab_cleanup;
 use crate::latex::latex_build::latex_build_free;
 use crate::latex::latex_sync::latex_sync_free;
@@ -466,10 +466,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     diff_tab_free(app);
     git_tab_cleanup(app);
     panels_free(app);
-    if !(*app).git_state.is_null() {
-        git_state_free((*app).git_state as *mut GitState);
-        (*app).git_state = null_mut();
-    }
+    drop(git_state_take(&(*app).ext));
     if !(*app).expanded_paths.is_null() {
         gffi::g_hash_table_destroy((*app).expanded_paths);
         (*app).expanded_paths = null_mut();

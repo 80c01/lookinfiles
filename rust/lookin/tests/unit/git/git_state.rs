@@ -2,13 +2,14 @@
 
 use crate::support::{borrowed, cstr, Suite};
 use glib::ffi::{g_free, g_hash_table_insert, g_hash_table_new_full, g_str_equal, g_str_hash, g_strdup, GHashTable};
+use lookin::core::app_slots::Ext;
 use lookin::git::git_state::*;
 use std::ptr::{null, null_mut};
 
 pub const SUITE: Suite = Suite {
     name: "git_state",
     display: false,
-    cases: &[("null", null_case), ("values", values), ("compare", compare), ("covers", covers)],
+    cases: &[("null", null_case), ("values", values), ("compare", compare), ("covers", covers), ("kept", kept)],
     ..Suite::BASE
 };
 
@@ -111,3 +112,34 @@ fn covers() {
     unsafe { git_state_free(s) };
 }
 
+
+/// A state kept in an Ext: put, read, replaced (the old one freed), taken
+fn kept() {
+    let ext = Ext::default();
+    assert!(git_state_in(&ext).is_null());
+    assert!(git_state_take(&ext).is_none());
+    git_state_put(&ext, Some(git_state_make(Default::default(), Some(b"/w/a"), false, 0, 0, None)));
+    let a = git_state_in(&ext);
+    assert!(!a.is_null());
+    // SAFETY: the state kept, alive until the next put or take
+    assert_eq!(unsafe { borrowed(git_state_root(a)) }, Some("/w/a"));
+    git_state_put(&ext, Some(git_state_make(Default::default(), Some(b"/w/b"), true, 2, 1, None)));
+    let b = git_state_in(&ext);
+    // SAFETY: as above
+    unsafe {
+        assert_eq!(borrowed(git_state_root(b)), Some("/w/b"));
+        assert_eq!(git_state_ahead(b), 2);
+    }
+    let taken = git_state_take(&ext).expect("the state kept");
+    assert!(std::ptr::eq(&*taken, b));
+    assert!(git_state_in(&ext).is_null());
+    // Moved to another Ext (a workspace) and back
+    let other = Ext::default();
+    git_state_put(&other, Some(taken));
+    assert!(std::ptr::eq(git_state_in(&other), b));
+    git_state_put(&ext, git_state_take(&other));
+    assert!(git_state_in(&other).is_null());
+    assert!(std::ptr::eq(git_state_in(&ext), b));
+    git_state_put(&ext, None);
+    assert!(git_state_in(&ext).is_null());
+}

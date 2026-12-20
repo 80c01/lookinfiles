@@ -17,7 +17,7 @@ use crate::gettext::{ctr, ntr, tr, tr_static_cstr};
 use crate::git::git_remote::{git_remote_checkout, git_remote_list_branches};
 use crate::git::git_state::{
     git_state_ahead, git_state_behind, git_state_branch, git_state_has_changes, git_state_has_upstream,
-    git_state_root, GitState,
+    git_state_in, git_state_root,
 };
 use crate::git::git_utils::{find_git_root, git_checkout_branch, git_list_branches, git_read_branch, GitBranchInfo};
 use crate::glib::{printf_s, printf_strs, printf_u};
@@ -584,8 +584,7 @@ fn sort_tip(mode: c_int) -> &'static CStr {
 fn update_branch(app: *mut AppData, label: &gtk::Label, files_view: bool) {
     let dir = base_dir(app);
     let remote = files_view && dir.as_deref().is_some_and(vfs_is_remote);
-    // SAFETY: the application
-    let git = unsafe { (*app).git_state } as *const GitState;
+    let git = git_state_in(&app_static(app).ext);
     // A remote machine's branch comes with its scan (git ran there)
     let branch: Option<Vec<u8>> = if !files_view {
         None

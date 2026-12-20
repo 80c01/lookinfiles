@@ -33,7 +33,7 @@ use crate::core::ssh_session::ssh_session_quote;
 use crate::editor::editor::editor_tab_of_path;
 use crate::editor::editor_defs::{app_ref, app_tabs, tab_buffer, tab_path, tab_ref};
 use crate::gettext::tr;
-use crate::git::git_state::{git_state_covers, git_state_root, GitState};
+use crate::git::git_state::{git_state_covers, git_state_in, git_state_root};
 use crate::glib::{canonicalize_filename, cstr, cstring};
 use crate::gtk_glue::{rust_data, set_rust_data};
 use gtk4::prelude::*;
@@ -214,7 +214,7 @@ fn commands_for(ci: &RefCell<CodeIntel>, tab: *mut EditorTab) -> Command {
 /// there (git status), else its folder
 fn remote_project_root(tab: *mut EditorTab) -> Vec<u8> {
     let path = tab_path(tab).unwrap_or_default();
-    let git = tab_ref(tab).and_then(|t| app_ref(t.app)).map_or(std::ptr::null(), |a| a.git_state as *const GitState);
+    let git = tab_ref(tab).and_then(|t| app_ref(t.app)).map_or(std::ptr::null(), |a| git_state_in(&a.ext));
     let c_path = cstring(&path);
     // SAFETY: NULL or the explorer's git state; a C string; the root read
     // at once

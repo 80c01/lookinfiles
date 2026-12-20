@@ -30,7 +30,7 @@ use crate::explorer::fs_watch::sync_directory_monitors;
 use crate::explorer::nav_history::nav_history_workspace_removed;
 use crate::explorer::tree_nav::{select_by_path, select_first_row, tree_nav_selected, tree_nav_tree};
 use crate::games::games::{games_workspace_hidden, games_workspace_removed, games_workspace_shown};
-use crate::git::git_state::git_state_free;
+use crate::git::git_state::{git_state_put, git_state_take};
 use crate::jupyter::ipynb_tab::{ipynb_tab_workspace_hidden, ipynb_tab_workspace_removed, ipynb_tab_workspace_shown};
 use crate::media::audio::audio_preview_stop;
 use crate::media::video::video_preview_stop;
@@ -496,17 +496,16 @@ unsafe fn swap_explorer_rows(app: *mut AppData, idx: c_int) -> bool {
     let parked = (*to).ext.take::<ParkedRows>().and_then(|p| p.0.take());
     let had_rows = parked.is_some();
     let old = tree_nav_tree(app).map(|tree| tree.swap_state(parked));
-    let old_git = (*app).git_state;
-    (*app).git_state = (*to).git_state;
-    (*to).git_state = null_mut();
+    let old_git = git_state_take(&(*app).ext);
+    git_state_put(&(*app).ext, git_state_take(&(*to).ext));
 
     if keep {
         let replaced = (*from).ext.get_or_init::<ParkedRows>().0.replace(old);
         drop(replaced);
-        (*from).git_state = old_git;
+        git_state_put(&(*from).ext, old_git);
     } else {
         drop(old);
-        git_state_free(old_git.cast());
+        drop(old_git);
     }
     had_rows
 }
@@ -899,10 +898,7 @@ pub unsafe extern "C" fn workspace_remove(app: *mut AppData, idx: c_int) {
     gffi::g_free(r.selected_path.cast());
     r.selected_path = null_mut();
     drop(r.ext.take::<ParkedRows>());
-    if !r.git_state.is_null() {
-        git_state_free(r.git_state.cast());
-        r.git_state = null_mut();
-    }
+    drop(git_state_take(&r.ext));
     gffi::g_free(r.remote_id.cast());
     r.remote_id = null_mut();
     nav_history_workspace_removed(rm.as_mut());

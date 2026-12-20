@@ -1,7 +1,7 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	8201	11505	1300	0	0	49
-rust/lookin/src/app/main_app.rs	4	6	1	0	0	0
+# total	8201	11503	1300	0	0	49
+rust/lookin/src/app/main_app.rs	4	5	1	0	0	0
 rust/lookin/src/app/main_window.rs	12	18	2	0	0	1
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
 rust/lookin/src/canvas/canvas_page.rs	0	2	0	0	0	0
@@ -17,7 +17,7 @@ rust/lookin/src/chrome/launcher_tab.rs	10	17	6	0	0	0
 rust/lookin/src/chrome/new_tab_menu.rs	3	7	1	0	0	0
 rust/lookin/src/chrome/preferences.rs	8	9	4	0	0	0
 rust/lookin/src/chrome/sidebar.rs	11	24	5	0	0	0
-rust/lookin/src/chrome/status_bar.rs	19	24	2	0	0	0
+rust/lookin/src/chrome/status_bar.rs	18	23	2	0	0	0
 rust/lookin/src/chrome/themes.rs	4	16	1	0	0	0
 rust/lookin/src/chrome/topbar.rs	19	41	1	0	0	0
 rust/lookin/src/chrome/ui.rs	17	26	11	0	0	0
@@ -29,7 +29,7 @@ rust/lookin/src/code/code_edits.rs	0	2	0	0	0	0
 rust/lookin/src/code/code_goto.rs	0	5	0	0	0	0
 rust/lookin/src/code/code_help.rs	0	13	0	0	0	0
 rust/lookin/src/code/code_highlight.rs	0	9	0	0	0	0
-rust/lookin/src/code/code_intel.rs	1	111	0	0	0	0
+rust/lookin/src/code/code_intel.rs	1	110	0	0	0	0
 rust/lookin/src/code/code_nav.rs	4	40	0	0	0	0
 rust/lookin/src/code/code_outline.rs	0	6	0	0	0	0
 rust/lookin/src/code/code_problems.rs	6	33	10	0	0	0
@@ -122,7 +122,7 @@ rust/lookin/src/explorer/explorer_keys.rs	10	14	1	0	0	0
 rust/lookin/src/explorer/explorer_row.rs	62	59	30	0	0	1
 rust/lookin/src/explorer/explorer_tree.rs	25	8	22	0	0	0
 rust/lookin/src/explorer/file_actions.rs	5	12	0	0	0	0
-rust/lookin/src/explorer/file_list.rs	26	51	6	0	0	0
+rust/lookin/src/explorer/file_list.rs	25	50	6	0	0	0
 rust/lookin/src/explorer/file_list_nav.rs	28	36	24	0	0	0
 rust/lookin/src/explorer/file_moves.rs	8	16	0	0	0	0
 rust/lookin/src/explorer/files_menu.rs	10	17	2	0	0	0
@@ -159,7 +159,7 @@ rust/lookin/src/git/git_mirror.rs	4	3	0	0	0	0
 rust/lookin/src/git/git_repo_view.rs	0	2	0	0	0	0
 rust/lookin/src/git/git_space.rs	6	9	0	0	0	0
 rust/lookin/src/git/git_stash_view.rs	0	4	0	0	0	0
-rust/lookin/src/git/git_state.rs	18	32	14	0	0	0
+rust/lookin/src/git/git_state.rs	18	34	14	0	0	0
 rust/lookin/src/git/git_tab.rs	2	17	2	0	0	0
 rust/lookin/src/glib.rs	130	432	12	0	0	0
 rust/lookin/src/gtk_glue.rs	23	25	2	0	0	0
@@ -420,7 +420,7 @@ rust/lookin/tests/unit/git/git_repo_view.rs	4	3	1	0	0	0
 rust/lookin/tests/unit/git/git_space.rs	5	4	0	0	0	0
 rust/lookin/tests/unit/git/git_stage.rs	6	0	0	0	0	0
 rust/lookin/tests/unit/git/git_stash_view.rs	4	6	0	0	0	0
-rust/lookin/tests/unit/git/git_state.rs	8	5	0	0	0	0
+rust/lookin/tests/unit/git/git_state.rs	10	5	0	0	0	0
 rust/lookin/tests/unit/git/git_stats_charts.rs	4	5	0	0	0	0
 rust/lookin/tests/unit/git/git_stats_view.rs	6	1	0	0	0	0
 rust/lookin/tests/unit/git/git_tab.rs	4	6	0	0	0	0

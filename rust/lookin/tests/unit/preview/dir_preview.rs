@@ -17,7 +17,7 @@ use gtk4::ffi as g;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_types::AppData;
-use lookin::git::git_state::{git_state_free, git_state_new};
+use lookin::git::git_state::{git_state_new, git_state_put};
 use lookin::preview::dir_preview::{dir_preview_buttons, dir_preview_show, dir_preview_wrap};
 use std::ffi::c_int;
 use std::path::Path;
@@ -136,9 +136,7 @@ fn world_free(w: World) {
     spin(50);
     // SAFETY: as above
     unsafe {
-        if !(*w.app).git_state.is_null() {
-            git_state_free((*w.app).git_state.cast());
-        }
+        git_state_put(&(*w.app).ext, None);
     }
     let _ = std::process::Command::new("chmod").args(["-R", "u+rwx", &w.dir]).status();
     let _ = std::process::Command::new("rm").args(["-rf", &w.dir]).status();
@@ -271,7 +269,7 @@ fn overview() {
             glib::g_hash_table_insert(st, glib::g_strdup(k.as_ptr()).cast(), glib::g_strdup(v.as_ptr()).cast());
         }
         let t = cstr(&top);
-        (*w.app).git_state = git_state_new(st.cast(), t.as_ptr(), 0, 0, 0).cast();
+        git_state_put(&(*w.app).ext, Some(Box::from_raw(git_state_new(st.cast(), t.as_ptr(), 0, 0, 0))));
     }
     show(&w, &top);
     assert!(job_refs(&w) > 1); // a job pending

@@ -316,7 +316,7 @@ RULES = {
     "preview_summary": "app_types,deep_query,remote_store,disk_volumes,remote_disks,wsl_distros,containers,explorer_row,note_types,canvas_doc,deep_search_store,file_types,i18n",
     "fs_watch": "app_types,app_events,git_utils,git_tab,preview_state,vfs,vfs_watch",
     "preview_state": "app_types,file_types",
-    "git_state": "",
+    "git_state": "app_slots",
 }
 
 # dir: the directories its modules may use (comma separated)

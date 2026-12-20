@@ -1,6 +1,8 @@
 //! Git state of the explorer's folder (git/git_state.rs)
 
+use crate::core::app_slots::Ext;
 use crate::glib::{self, cstr, strdup, GHashTable, Gboolean};
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::{c_char, c_uint};
 use std::ptr::null_mut;
@@ -194,4 +196,28 @@ pub unsafe extern "C" fn git_state_same_counts(a: *const GitState, b: *const Git
         && git_state_behind(a) == git_state_behind(b)
         && cstr(git_state_branch(a)) == cstr(git_state_branch(b));
     same as Gboolean
+}
+
+/// The state kept in an Ext (the application's: its explorer's folder; a
+/// workspace's: parked while another workspace is shown)
+#[derive(Default)]
+struct Kept(RefCell<Option<Box<GitState>>>);
+
+/// The state kept in ext, or NULL; alive until the next git_state_put() or
+/// git_state_take() on ext
+pub fn git_state_in(ext: &Ext) -> *const GitState {
+    let Some(kept) = ext.get::<Kept>() else { return std::ptr::null() };
+    let state = kept.0.borrow();
+    state.as_deref().map_or(std::ptr::null(), |s| s as *const GitState)
+}
+
+/// Keep state (None: none) in ext; the state kept before is freed
+pub fn git_state_put(ext: &Ext, state: Option<Box<GitState>>) {
+    let old = ext.get_or_init::<Kept>().0.replace(state);
+    drop(old);
+}
+
+/// Give up the state kept in ext (None: none)
+pub fn git_state_take(ext: &Ext) -> Option<Box<GitState>> {
+    ext.get::<Kept>().and_then(|kept| kept.0.take())
 }

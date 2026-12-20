@@ -25,7 +25,7 @@ use crate::explorer::tree_nav::{block_selection_handler, cancel_dir_scan, tree_n
 use crate::formats::archive_extract::archive_extract_can_browse;
 use crate::gettext::tr;
 use crate::git::git_remote::git_remote_scan;
-use crate::git::git_state::{git_state_badge, git_state_free, git_state_make, git_state_same_badges, git_state_same_counts,
+use crate::git::git_state::{git_state_badge, git_state_in, git_state_make, git_state_put, git_state_same_badges, git_state_same_counts,
                             GitState};
 use crate::git::git_tab::git_tab_update;
 use crate::git::git_utils::{find_git_root, git_read_ahead_behind, scan_git_statuses};
@@ -142,7 +142,7 @@ fn git_badge(app: *mut AppData, path: &[u8]) -> Vec<u8> {
     let c = g::cstring(path);
     // SAFETY: the application's state (NULL or a state), a C string; the
     // badge is copied at once
-    unsafe { g::cstr(git_state_badge(app_ref(app).git_state.cast(), c.as_ptr())) }.unwrap_or_default().to_vec()
+    unsafe { g::cstr(git_state_badge(git_state_in(&app_ref(app).ext), c.as_ptr())) }.unwrap_or_default().to_vec()
 }
 
 /// The widget of a field of the application, None if unset
@@ -248,18 +248,15 @@ fn on_git_scan_ready(app: *mut AppData, cancellable: &gio::Cancellable, scanned_
     let new = state.as_deref().map_or(std::ptr::null(), |s| s as *const GitState);
     // SAFETY: the application's state (NULL or a state) and the new one
     let (status_equal, counts_equal) = unsafe {
-        let old = app_ref(app).git_state as *const GitState;
+        let old = git_state_in(&app_ref(app).ext);
         (git_state_same_badges(old, new) != FALSE, git_state_same_counts(old, new) != FALSE)
     };
     if status_equal && counts_equal {
         return;
     }
-    // SAFETY: the application owns its state: the old one freed, the new
-    // one handed over
-    unsafe {
-        git_state_free((*app).git_state.cast());
-        (*app).git_state = state.map_or(null_mut(), Box::into_raw).cast();
-    }
+    // The application owns its state: the old one freed, the new one
+    // handed over
+    git_state_put(&app_ref(app).ext, state);
 
     if !status_equal {
         if let Some(tree) = tree_nav_tree(app) {
