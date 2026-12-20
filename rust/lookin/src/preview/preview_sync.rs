@@ -343,15 +343,17 @@ unsafe fn scroll_settled(app: *mut AppData, s: &PreviewSync, offset: c_int, alig
             // estimated
             let connected = Rc::new(Cell::new(true));
             let guard = Connected(connected.clone());
-            let handler = clock.connect_layout(move |_| {
+            // Run after the default handlers, as g_signal_connect_after did
+            let handler = clock.connect_local("layout", true, move |_| {
                 let _ = &guard; // dropped with the closure
                 // SAFETY: the handler is disconnected before the state goes
                 unsafe {
-                    let Some(s) = sync_of(app) else { return };
+                    let Some(s) = sync_of(app) else { return None };
                     if let Some(mark) = buffer(app).mark(SYNC_MARK) {
                         place_view(&text_view(app), &mark, s.settle_align.get(), s.settle_delta.get());
                     }
                 }
+                None
             });
             s.settle_clock.replace(Some((clock, handler, connected)));
         }
