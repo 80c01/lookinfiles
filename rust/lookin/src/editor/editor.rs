@@ -1309,6 +1309,10 @@ pub unsafe extern "C" fn editor_free_tabs(app: *mut AppData, editors: *mut glib:
     if detach_first != FALSE {
         drop(detach_tabs(app));
     }
+    // At exit the current workspace's list is also the application's: each
+    // tab leaves it before it is freed, so what walks it while the next tabs
+    // are released (a split's twin, the fold timers) never meets a freed tab
+    let shared = !editors.is_null() && app_ref(app).is_some_and(|a| a.editors == editors);
     for tab in list_tabs(editors) {
         if tab.is_null() {
             continue;
@@ -1324,9 +1328,14 @@ pub unsafe extern "C" fn editor_free_tabs(app: *mut AppData, editors: *mut glib:
             drop_kept(t.tab_label);
             t.tab_label = null_mut();
         }
+        if shared {
+            (*app).editors = glib::g_list_remove((*app).editors, tab.cast());
+        }
         tab_free(tab);
     }
-    glib::g_list_free(editors);
+    if !shared {
+        glib::g_list_free(editors);
+    }
 }
 
 /// Put tab (NULL: none) in an editing mode
