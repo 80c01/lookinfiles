@@ -15,7 +15,7 @@ use crate::editor::editor_view::editor_view_watch_scroll;
 use crate::terminal::terminal::{terminal_add_tab_to, terminal_workspace_preview_tab_count};
 use crate::core::app_types::{AppData, EditorTab, VirtualLayout};
 use crate::glib::{cstr, cstring, Gboolean, FALSE};
-use crate::gtk_glue::{get_data_ptr, set_data_full};
+use crate::gtk_glue::{get_data_ptr, set_data_full, widget_array};
 use crate::workspace::tab_tree::{
     tab_tree_notebook_add, tab_tree_notebook_new, tab_tree_parse, tab_tree_split_new, tab_tree_to_string, TabTreeNode,
 };
@@ -191,17 +191,6 @@ fn tree_text(node: Option<TabTreeNode>) -> *mut c_char {
     node.map_or(null_mut(), |n| crate::glib::strdup(&tab_tree_to_string(Some(&n))))
 }
 
-/// The widgets of an array of the workspace (GtkWidget*)
-unsafe fn ptr_widgets(a: *mut glib::GPtrArray) -> Vec<Widget> {
-    if a.is_null() || (*a).len == 0 {
-        return Vec::new();
-    }
-    std::slice::from_raw_parts((*a).pdata as *const *mut gtk::GtkWidget, (*a).len as usize)
-        .iter()
-        .filter_map(|&w| widget(w))
-        .collect()
-}
-
 /// Describe workspace ws's editor tabs: appends their files and browser
 /// tab addresses to files (gchar*, each once) and sets *preview_tabs (the
 /// tabs of the preview notebook) and *editor_tabs (the dedicated editor
@@ -252,14 +241,14 @@ pub unsafe fn editor_session_capture(app: *mut AppData, ws: c_int, files: *mut g
         }
         // set aside with the workspace: Canvas notes, browser, video and
         // Jupyter tabs
-        for page in ptr_widgets((*w).canvas_pages) {
+        for page in widget_array((*w).canvas_pages) {
             let dir = canvas_view_page_dir_of(&page).map(|d| crate::glib::path_bytes(&d).into_owned());
             add_path(&c, &mut nb, dir.as_deref(), false, false);
         }
-        for page in ptr_widgets((*w).browser_pages) {
+        for page in widget_array((*w).browser_pages) {
             add_path(&c, &mut nb, cstr(browser_page_uri(raw(&page))), false, false);
         }
-        for page in ptr_widgets((*w).video_pages).into_iter().chain(ptr_widgets((*w).ipynb_pages)) {
+        for page in widget_array((*w).video_pages).into_iter().chain(widget_array((*w).ipynb_pages)) {
             add_path(&c, &mut nb, cstr(editor_page_file(raw(&page))), false, false);
         }
         #[cfg(have_vte)]
@@ -322,7 +311,7 @@ unsafe fn notebook_file_page(nb: &Notebook, path: &[u8]) -> Option<Widget> {
 /// The editor notebooks of the application
 unsafe fn all_notebooks(app: *mut AppData) -> Vec<Notebook> {
     let nbs = editor_get_all_notebooks(app);
-    let out = ptr_widgets(nbs).into_iter().filter_map(|w| w.downcast().ok()).collect();
+    let out = widget_array(nbs).into_iter().filter_map(|w| w.downcast().ok()).collect();
     glib::g_ptr_array_unref(nbs);
     out
 }

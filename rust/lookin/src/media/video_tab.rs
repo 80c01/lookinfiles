@@ -4,11 +4,12 @@
 
 use crate::core::app_types::{AppData, VirtualLayout};
 use crate::core::file_types::is_video_file;
-use crate::editor::editor_notebooks::{editor_add_page, editor_add_page_to, editor_move_page_to,
-                                      editor_page_set_file, editor_remove_page};
+use crate::editor::editor_defs::{app_mut, app_ref, widget_of};
+use crate::editor::editor_notebooks::{add_page, add_page_to, editor_page_set_file, move_page_to, remove_page};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::gettext::tr;
 use crate::glib::{cstr, cstring, path_from_bytes, printf, Arg};
+use crate::gtk_glue::{widget_array, widget_array_add, widget_array_free, widget_array_insert_held, widget_array_remove};
 use crate::media::media_player::{media_player_cycle_track, media_player_new, MEDIA_TRACK_AUDIO,
                                  MEDIA_TRACK_SUBTITLE};
 use crate::media::track_menu::track_menu_new;
@@ -18,7 +19,6 @@ use crate::theme::theme::theme_add_css_str;
 use gtk4::ffi as gtk;
 use gtk4::gdk;
 use gtk4::glib;
-use gtk4::glib::translate::{from_glib_borrow, Borrowed};
 use gtk4::glib::object::ObjectType;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
@@ -57,18 +57,26 @@ thread_local! {
     static TABS: RefCell<Vec<Rc<VideoTab>>> = const { RefCell::new(Vec::new()) };
 }
 
-/// The widget's pointer, for the editor functions and AppData's lists
+/// The widget's pointer, for the editor functions
 fn ptr(w: &impl IsA<gtk4::Widget>) -> *mut gtk::GtkWidget {
     w.upcast_ref::<gtk4::Widget>().as_ptr()
 }
 
-/// The pages of a GPtrArray (AppData's lists of video pages)
-unsafe fn ptr_items<'a>(a: *mut glib::ffi::GPtrArray) -> &'a [*mut gtk::GtkWidget] {
-    if a.is_null() || (*a).len == 0 {
-        &[]
-    } else {
-        std::slice::from_raw_parts((*a).pdata.cast(), (*a).len as usize)
-    }
+/// The video pages open (app->video_pages), in order
+fn app_pages(app: *mut AppData) -> Vec<gtk4::Widget> {
+    app_ref(app).map_or_else(Vec::new, |a| widget_array(a.video_pages))
+}
+
+/// A workspace's fields (None for NULL)
+fn ws_mut<'a>(ws: *mut VirtualLayout) -> Option<&'a mut VirtualLayout> {
+    // SAFETY: NULL or a workspace of the application, changed on the GTK
+    // thread only (the workspaces stay raw until step 6)
+    unsafe { ws.as_mut() }
+}
+
+/// The preview notebook of the application
+fn app_notebook(app: *mut AppData) -> Option<gtk4::Notebook> {
+    widget_of(app_ref(app)?.notebook)
 }
 
 fn ensure_css() {
@@ -80,7 +88,12 @@ fn ensure_css() {
 }
 
 /// The tab whose page is root
-fn tab_of(root: *mut gtk::GtkWidget) -> Option<Rc<VideoTab>> {
+fn tab_of(root: &gtk4::Widget) -> Option<Rc<VideoTab>> {
+    TABS.with_borrow(|tabs| tabs.iter().find(|vt| vt.root.upgrade().is_some_and(|r| r.upcast_ref::<gtk4::Widget>() == root)).cloned())
+}
+
+/// The tab whose page is root, a pointer (the context menu's)
+fn tab_of_ptr(root: *mut gtk::GtkWidget) -> Option<Rc<VideoTab>> {
     if root.is_null() {
         return None;
     }
@@ -101,9 +114,9 @@ impl VideoTab {
     }
 
     /// In the window: a tab of the workspace shown
-    unsafe fn shown(&self) -> bool {
-        let window = (*self.app).window;
-        !window.is_null() && self.root().and_then(|r| r.root()).is_some_and(|r| r.as_ptr().cast() == window)
+    fn shown(&self) -> bool {
+        let Some(window) = app_ref(self.app).map(|a| a.window).filter(|w| !w.is_null()) else { return false };
+        self.root().and_then(|r| r.root()).is_some_and(|r| r.as_ptr().cast() == window)
     }
 
     /// Stop the pipeline: GStreamer frees its threads and files only then
@@ -117,27 +130,26 @@ impl VideoTab {
     }
 
     /// Take the tab out of its notebook, or of the hidden workspace keeping it
-    unsafe fn close(&self) {
+    fn close(&self) {
         let app = self.app;
         self.closed.set(true);
         self.stop_stream();
         let Some(root) = self.root() else { return }; // a reference while it goes
-        let root_ptr = ptr(&root);
-        if !(*app).video_pages.is_null() {
-            glib::ffi::g_ptr_array_remove((*app).video_pages, root_ptr.cast());
-        }
+        let Some(a) = app_ref(app) else { return };
+        widget_array_remove(a.video_pages, &root);
         let nb = notebook_of(&root);
+        let n_ws = a.num_workspaces.max(0) as usize;
         if nb.is_some() && self.shown() {
-            editor_remove_page(app, root_ptr);
+            // SAFETY: the tab's application (raw until step 6)
+            unsafe { remove_page(app, &root) };
         } else if let Some(nb) = nb {
             // In the editor panel of a hidden workspace: a notebook left empty
             // goes when the workspace shows again
             nb.remove_page(nb.page_num(&root));
         } else {
-            for i in 0..(*app).num_workspaces.max(0) as usize {
-                let kept = (&(*app).workspaces)[i].video_pages;
-                if !kept.is_null() {
-                    glib::ffi::g_ptr_array_remove(kept, root_ptr.cast());
+            for i in 0..n_ws {
+                if let Some(a) = app_ref(app) {
+                    widget_array_remove(a.workspaces[i].video_pages, &root);
                 }
             }
         }
@@ -220,28 +232,24 @@ impl VideoTab {
 }
 
 /// The open tab of the video at path (any workspace)
-unsafe fn find_tab(app: *mut AppData, path: &[u8]) -> Option<Rc<VideoTab>> {
-    ptr_items((*app).video_pages).iter().filter_map(|&p| tab_of(p)).find(|vt| !vt.closed.get() && vt.path == path)
+fn find_tab(app: *mut AppData, path: &[u8]) -> Option<Rc<VideoTab>> {
+    app_pages(app).iter().filter_map(tab_of).find(|vt| !vt.closed.get() && vt.path == path)
 }
 
 /// The tab holding the keyboard focus
-unsafe fn focused_tab(app: *mut AppData) -> Option<Rc<VideoTab>> {
-    if (*app).window.is_null() {
-        return None;
-    }
-    let window: Borrowed<gtk4::Window> = from_glib_borrow((*app).window);
-    let f = gtk4::prelude::GtkWindowExt::focus(&*window)?;
-    for &root in ptr_items((*app).video_pages) {
-        let r: Borrowed<gtk4::Widget> = from_glib_borrow(root);
-        if f == *r || f.is_ancestor(&*r) {
-            return tab_of(root);
+fn focused_tab(app: *mut AppData) -> Option<Rc<VideoTab>> {
+    let window = crate::editor::editor_defs::app_window(app)?;
+    let f = gtk4::prelude::GtkWindowExt::focus(&window)?;
+    for r in app_pages(app) {
+        if f == r || f.is_ancestor(&r) {
+            return tab_of(&r);
         }
     }
     None
 }
 
 unsafe extern "C" fn on_menu_close(child: *mut gtk::GtkWidget, _data: *mut c_void) {
-    if let Some(vt) = tab_of(child) {
+    if let Some(vt) = tab_of_ptr(child) {
         if !vt.closed.get() {
             vt.close();
         }
@@ -267,8 +275,7 @@ fn tab_label_new(vt: &Weak<VideoTab>, name: &[u8], path: &[u8]) -> gtk4::Widget 
     mclick.connect_released(glib::clone!(#[strong] vt, move |gesture, _, _, _| {
         gesture.set_state(gtk4::EventSequenceState::Claimed);
         if let Some(vt) = vt.upgrade().filter(|vt| !vt.closed.get()) {
-            // SAFETY: the tab's app
-            unsafe { vt.close() };
+            vt.close();
         }
     }));
     bx.add_controller(mclick);
@@ -290,7 +297,7 @@ fn tab_label_new(vt: &Weak<VideoTab>, name: &[u8], path: &[u8]) -> gtk4::Widget 
 
 /// A new tab playing path, in no notebook yet, and its page (the only
 /// reference to it until a notebook takes it)
-unsafe fn tab_new(app: *mut AppData, name: &[u8], path: &[u8]) -> (Rc<VideoTab>, gtk4::Box) {
+fn tab_new(app: *mut AppData, name: &[u8], path: &[u8]) -> (Rc<VideoTab>, gtk4::Box) {
     ensure_css();
     let root = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     root.add_css_class("video-tab");
@@ -369,17 +376,14 @@ unsafe fn tab_new(app: *mut AppData, name: &[u8], path: &[u8]) -> (Rc<VideoTab>,
         });
         drop(gone); // out of the borrow
     }));
-    let root_ptr = ptr(&root);
-    editor_page_set_file(root_ptr, cstring(path).as_ptr()); // kept by the session and workspace bookmarks
+    // SAFETY: a widget; a C string
+    unsafe { editor_page_set_file(ptr(&root), cstring(path).as_ptr()) }; // kept by the session and workspace bookmarks
     root.connect_destroy(glib::clone!(#[strong] weak, move |widget| {
         let Some(vt) = weak.upgrade() else { return };
         vt.closed.set(true);
         vt.stop_stream();
-        // SAFETY: the tab's app
-        unsafe {
-            if !(*vt.app).video_pages.is_null() {
-                glib::ffi::g_ptr_array_remove((*vt.app).video_pages, ptr(widget).cast());
-            }
+        if let Some(a) = app_ref(vt.app) {
+            widget_array_remove(a.video_pages, widget);
         }
     }));
     // Out of sight (another tab, another workspace): pause
@@ -388,21 +392,17 @@ unsafe fn tab_new(app: *mut AppData, name: &[u8], path: &[u8]) -> (Rc<VideoTab>,
             vt.stream.pause();
         }
     }));
-    if (*app).video_pages.is_null() {
-        (*app).video_pages = glib::ffi::g_ptr_array_new();
+    if let Some(a) = app_mut(app) {
+        widget_array_add(&mut a.video_pages, &root);
     }
-    glib::ffi::g_ptr_array_add((*app).video_pages, root_ptr.cast());
     (vt, root)
 }
 
 /// Show the tab of the video at path, opened in the editor panel and
 /// played when it is not open; a tab of another workspace moves to this one
-///
-/// # Safety
-/// app: NULL or an AppData; name, path: NULL or strings.
-pub unsafe fn video_tab_open(app: *mut AppData, name: *const c_char, path: *const c_char) {
-    let (Some(name), Some(path)) = (cstr(name), cstr(path)) else { return };
-    if app.is_null() || (*app).notebook.is_null() {
+/// (app NULL or the application, raw until step 6)
+pub fn video_tab_open(app: *mut AppData, name: &[u8], path: &[u8]) {
+    if app_ref(app).is_none_or(|a| a.notebook.is_null()) {
         return;
     }
     crate::gtk_glue::adopt();
@@ -419,7 +419,8 @@ pub unsafe fn video_tab_open(app: *mut AppData, name: *const c_char, path: *cons
         Some(t) => t,
         None => {
             let (t, root) = tab_new(app, name, path);
-            editor_add_page(app, ptr(&root), ptr(&t.tab_label));
+            // SAFETY: the application
+            unsafe { add_page(app, root.upcast_ref(), Some(&t.tab_label)) };
             t
         }
     };
@@ -449,34 +450,32 @@ pub unsafe extern "C" fn video_tab_open_in(app: *mut AppData, path: *const c_cha
         return null_mut();
     }
     crate::gtk_glue::adopt();
+    let Some(nb) = widget_of::<gtk4::Notebook>(nb.cast()) else { return null_mut() };
     if let Some(vt) = find_tab(app, path) {
         if let Some(root) = vt.root().filter(|_| vt.shown()) {
-            if notebook_of(&root).map_or(null_mut(), |n| n.as_ptr()) != nb {
-                editor_move_page_to(app, ptr(&root), nb, -1);
+            if notebook_of(&root).as_ref() != Some(&nb) {
+                move_page_to(app, &root, &nb, -1);
             }
             return ptr(&root);
         }
         vt.close(); // open in another workspace: it moves to this one
     }
     let (vt, root) = tab_new(app, crate::glib::basename(path), path);
-    editor_add_page_to(app, nb, ptr(&root), ptr(&vt.tab_label));
+    add_page_to(app, &nb, root.upcast_ref(), Some(&vt.tab_label));
     ptr(&root)
 }
 
 /// Close the Video tab with the focus, else the one shown as the current
 /// page of the preview notebook (Ctrl+W). TRUE if one was closed.
-///
-/// # Safety
-/// app: NULL or an AppData.
-pub unsafe fn video_tab_close_shown(app: *mut AppData) -> glib::ffi::gboolean {
+/// (app NULL or the application, raw until step 6)
+pub fn video_tab_close_shown(app: *mut AppData) -> glib::ffi::gboolean {
     if app.is_null() {
         return FALSE;
     }
     let mut vt = focused_tab(app);
-    if vt.is_none() && !(*app).notebook.is_null() {
+    if vt.is_none() {
         // Else the current page of the preview notebook
-        let nb: Borrowed<gtk4::Notebook> = from_glib_borrow((*app).notebook.cast::<gtk::GtkNotebook>());
-        vt = nb.nth_page(nb.current_page()).and_then(|page| tab_of(ptr(&page)));
+        vt = app_notebook(app).and_then(|nb| nb.nth_page(nb.current_page())).and_then(|page| tab_of(&page));
         if vt.as_ref().is_some_and(|t| !t.root().is_some_and(|r| r.is_mapped())) {
             vt = None;
         }
@@ -491,66 +490,44 @@ pub unsafe fn video_tab_close_shown(app: *mut AppData) -> glib::ffi::gboolean {
 }
 
 /// Video tabs of the preview notebook leave it with their workspace
-///
-/// # Safety
-/// app: NULL or an AppData; ws: NULL or a VirtualLayout.
-pub unsafe fn video_tab_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() || (*app).notebook.is_null() {
-        return;
-    }
-    let nb: Borrowed<gtk4::Notebook> = from_glib_borrow((*app).notebook.cast::<gtk::GtkNotebook>());
+/// (app NULL or the application, ws NULL or one of its workspaces)
+pub fn video_tab_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
+    let Some(w) = ws_mut(ws) else { return };
+    let Some(nb) = app_notebook(app) else { return };
     for i in (0..nb.n_pages()).rev() {
         let Some(page) = nb.nth_page(Some(i)) else { continue };
-        if tab_of(ptr(&page)).is_some() {
-            if (*ws).video_pages.is_null() {
-                (*ws).video_pages = glib::ffi::g_ptr_array_new_with_free_func(Some(unref));
-            }
-            // A reference of the list's
-            let held: *mut gtk::GtkWidget = glib::translate::IntoGlibPtr::into_glib_ptr(page);
-            glib::ffi::g_ptr_array_insert((*ws).video_pages, 0, held.cast());
+        if tab_of(&page).is_some() {
+            widget_array_insert_held(&mut w.video_pages, 0, page); // a reference of the list's
             nb.remove_page(Some(i));
         }
     }
 }
 
-unsafe extern "C" fn unref(data: *mut c_void) {
-    glib::gobject_ffi::g_object_unref(data.cast());
+/// Video tabs come back with their workspace (as
+/// video_tab_workspace_hidden())
+pub fn video_tab_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
+    let Some(w) = ws_mut(ws).filter(|w| !w.video_pages.is_null()) else { return };
+    let Some(nb) = app_notebook(app) else { return };
+    for root in widget_array(w.video_pages) {
+        let Some(vt) = tab_of(&root) else { continue };
+        nb.append_page(&root, Some(&vt.tab_label));
+        nb.set_tab_reorderable(&root, true);
+        nb.set_tab_detachable(&root, true);
+    }
+    widget_array_free(&mut w.video_pages);
 }
 
-/// Video tabs come back with their workspace
-///
-/// # Safety
-/// app: NULL or an AppData; ws: NULL or a VirtualLayout.
-pub unsafe fn video_tab_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() || (*ws).video_pages.is_null() || (*app).notebook.is_null() {
+/// Video tabs close with their workspace (as video_tab_workspace_hidden())
+pub fn video_tab_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
+    let Some(a) = app_ref(app) else { return };
+    if ws.is_null() {
         return;
     }
-    let nb: Borrowed<gtk4::Notebook> = from_glib_borrow((*app).notebook.cast::<gtk::GtkNotebook>());
-    for &root in ptr_items((*ws).video_pages) {
-        let Some(vt) = tab_of(root) else { continue };
-        let root: Borrowed<gtk4::Widget> = from_glib_borrow(root);
-        nb.append_page(&*root, Some(&vt.tab_label));
-        nb.set_tab_reorderable(&*root, true);
-        nb.set_tab_detachable(&*root, true);
-    }
-    glib::ffi::g_ptr_array_unref((*ws).video_pages);
-    (*ws).video_pages = null_mut();
-}
-
-/// Video tabs close with their workspace
-///
-/// # Safety
-/// app: NULL or an AppData; ws: NULL or a VirtualLayout.
-pub unsafe fn video_tab_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() {
-        return;
-    }
-    let cur = (*app).current_ws;
-    if cur >= 0 && cur < (*app).num_workspaces && ws == &mut (&mut (*app).workspaces)[cur as usize] as *mut VirtualLayout {
+    let cur = a.current_ws;
+    if cur >= 0 && cur < a.num_workspaces && std::ptr::eq(ws, &a.workspaces[cur as usize]) {
         video_tab_workspace_hidden(app, ws);
     }
-    if !(*ws).video_pages.is_null() {
-        glib::ffi::g_ptr_array_unref((*ws).video_pages);
-        (*ws).video_pages = null_mut();
+    if let Some(w) = ws_mut(ws) {
+        widget_array_free(&mut w.video_pages);
     }
 }

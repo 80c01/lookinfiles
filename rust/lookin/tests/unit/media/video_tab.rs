@@ -440,11 +440,9 @@ fn setup() -> bool {
 }
 
 fn tab_open(app: *mut AppData, name: Option<&str>, path: Option<&str>) {
-    let (n, p) = (name.map(cstr), path.map(cstr));
-    // SAFETY: app NULL or an AppData; the strings NULL or live
-    unsafe {
-        video_tab_open(app, n.as_ref().map_or(null(), |c| c.as_ptr()), p.as_ref().map_or(null(), |c| c.as_ptr()))
-    };
+    // No name or no path (NULL in C): nothing to open
+    let (Some(n), Some(p)) = (name, path) else { return };
+    video_tab_open(app, n.as_bytes(), p.as_bytes());
 }
 
 fn open_in(app: *mut AppData, path: Option<&str>, nb: *mut g::GtkNotebook) -> W {
@@ -454,8 +452,7 @@ fn open_in(app: *mut AppData, path: Option<&str>, nb: *mut g::GtkNotebook) -> W 
 }
 
 fn close_shown(app: *mut AppData) -> bool {
-    // SAFETY: app NULL or an AppData
-    unsafe { video_tab_close_shown(app) != 0 }
+    video_tab_close_shown(app) != 0
 }
 
 fn video_pages(app: *mut AppData) -> *mut glib::GPtrArray {
@@ -921,12 +918,9 @@ fn null_case() {
     tab_open(null_mut(), Some("a.mkv"), Some("/a.mkv"));
     assert!(open_in(null_mut(), Some("/a.mkv"), null_mut()).is_null());
     assert!(!close_shown(null_mut()));
-    // SAFETY: NULL allowed
-    unsafe {
-        video_tab_workspace_hidden(null_mut(), null_mut());
-        video_tab_workspace_shown(null_mut(), null_mut());
-        video_tab_workspace_removed(null_mut(), null_mut());
-    }
+    video_tab_workspace_hidden(null_mut(), null_mut());
+    video_tab_workspace_shown(null_mut(), null_mut());
+    video_tab_workspace_removed(null_mut(), null_mut());
     // No notebook: nothing opened
     let bare = app_new();
     tab_open(bare, Some("a.mkv"), Some("/a.mkv"));

@@ -317,7 +317,7 @@ pub unsafe extern "C" fn activate_selected_entry(app: *mut AppData) {
         if kind == FILE_KIND_VIDEO {
             // A tab of its own, moved like an editor tab (Space plays it in the preview)
             let (name, full) = (row_text((*row).name), row_text((*row).path));
-            video_tab_open(app, name.as_ptr(), full.as_ptr());
+            video_tab_open(app, name.to_bytes(), full.to_bytes());
         } else if file_kind_is_media(kind) {
             if !(*app).viewer_box.is_null() && gtk::gtk_widget_get_visible((*app).viewer_box) == FALSE {
                 app_layout_begin(app);

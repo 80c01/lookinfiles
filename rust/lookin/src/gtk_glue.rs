@@ -160,3 +160,69 @@ pub fn take_rust_data<O: IsA<gtk4::glib::Object>, T: 'static>(object: &O, key: &
     // SAFETY: data under this key is an Rc<T> (set_rust_data())
     unsafe { object.as_ref().steal_data::<std::rc::Rc<T>>(&key) }
 }
+
+// The GPtrArrays of widgets of AppData and its workspaces (video, Canvas
+// and notebook pages; they stay raw until step 6). Each takes the array or
+// its field, NULL or a GPtrArray of live GtkWidget pointers used on the
+// GTK thread; a "held" array holds a reference on each widget (freed with
+// it), the others do not.
+
+/// The free function of a held array
+unsafe extern "C" fn unref_widget(w: *mut c_void) {
+    gtk4::glib::gobject_ffi::g_object_unref(w.cast());
+}
+
+/// The widgets of an array, in order, each with a reference of its own
+/// (taken without sinking: a page not added yet may be floating)
+pub fn widget_array(a: *mut gtk4::glib::ffi::GPtrArray) -> Vec<gtk4::Widget> {
+    // SAFETY: NULL or a GPtrArray of live widgets (above)
+    unsafe {
+        crate::glib::ptr_array_items::<GtkWidget>(a.cast_const().cast())
+            .iter()
+            .filter(|w| !w.is_null())
+            .map(|&w| from_glib_borrow::<_, gtk4::Widget>(w).clone())
+            .collect()
+    }
+}
+
+/// Add w at the end of the array of field (made when NULL), not held
+pub fn widget_array_add(field: &mut *mut gtk4::glib::ffi::GPtrArray, w: &impl IsA<gtk4::Widget>) {
+    // SAFETY: the field is NULL or a GPtrArray of widgets (above)
+    unsafe {
+        if field.is_null() {
+            *field = gtk4::glib::ffi::g_ptr_array_new();
+        }
+        gtk4::glib::ffi::g_ptr_array_add(*field, w.upcast_ref::<gtk4::Widget>().as_ptr().cast());
+    }
+}
+
+/// Insert w at index of the held array of field (made when NULL), with a
+/// reference of the array's
+pub fn widget_array_insert_held(field: &mut *mut gtk4::glib::ffi::GPtrArray, index: i32, w: gtk4::Widget) {
+    // SAFETY: the field is NULL or a held GPtrArray of widgets (above); the
+    // array takes the reference
+    unsafe {
+        if field.is_null() {
+            *field = gtk4::glib::ffi::g_ptr_array_new_with_free_func(Some(unref_widget));
+        }
+        let held: *mut GtkWidget = w.into_glib_ptr();
+        gtk4::glib::ffi::g_ptr_array_insert(*field, index, held.cast());
+    }
+}
+
+/// Take w out of the array (its first occurrence; freed as the array frees)
+pub fn widget_array_remove(a: *mut gtk4::glib::ffi::GPtrArray, w: &impl IsA<gtk4::Widget>) {
+    if !a.is_null() {
+        // SAFETY: a GPtrArray of widgets (above)
+        unsafe { gtk4::glib::ffi::g_ptr_array_remove(a, w.upcast_ref::<gtk4::Widget>().as_ptr().cast()) };
+    }
+}
+
+/// Drop the array of field (its references with it), field NULL after
+pub fn widget_array_free(field: &mut *mut gtk4::glib::ffi::GPtrArray) {
+    let a = std::mem::replace(field, std::ptr::null_mut());
+    if !a.is_null() {
+        // SAFETY: a GPtrArray (above), the field's reference
+        unsafe { gtk4::glib::ffi::g_ptr_array_unref(a) };
+    }
+}
