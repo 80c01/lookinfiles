@@ -16,7 +16,7 @@ use lookin::canvas::canvas_page::canvas_page_of;
 use lookin::canvas::canvas_page_private::{CanvasItemRef, CanvasPage};
 use lookin::canvas::canvas_view::canvas_view_open;
 use lookin::core::app_types::AppData;
-use lookin::widgets::dialog::app_dialog_window_overlay_new;
+use crate::support::dialog::app_dialog_window_overlay_new;
 use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
 use std::rc::Rc;

@@ -74,7 +74,7 @@ use crate::search::search::{search_bar_new, search_init};
 use crate::theme::icons::{icon_button, icon_label};
 use crate::theme::theme::apply_panel_borders;
 use crate::widgets::color_column;
-use crate::widgets::dialog::app_dialog_window_overlay_new;
+use crate::widgets::dialog;
 use crate::widgets::diff_gutter;
 use crate::widgets::focus_route::{focus_route_attach_notebook, focus_route_mark_nav};
 use crate::widgets::frame_watch;
@@ -558,7 +558,8 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     app_emit(app, APP_EVENT_STATUS_CHANGED);
 
     // Dialogs are drawn over the window content, never in their own window
-    gtk::gtk_window_set_child(window.cast(), app_dialog_window_overlay_new(outer_vbox));
+    let overlay = dialog::window_overlay_new(Some(&crate::gtk_glue::borrow_c(outer_vbox)));
+    gtk::gtk_window_set_child(window.cast(), crate::gtk_glue::to_c(overlay));
     apply_panel_borders();
     profile::mark("window built");
     gtk::gtk_window_present(window.cast());

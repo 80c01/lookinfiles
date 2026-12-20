@@ -19,7 +19,7 @@ use gtk4::ffi::GtkWidget;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_LAYOUT_CHANGED};
 use lookin::core::app_types::{AppData, VirtualLayout, MAX_VIRTUAL_LAYOUTS};
 use lookin::explorer::explorer_tree::{explorer_tree_get_widget, explorer_tree_new};
-use lookin::widgets::dialog::app_dialog_window_overlay_new;
+use crate::support::dialog::app_dialog_window_overlay_new;
 use lookin::workspace::session::{session_open_workspace, session_restore, session_save_now, session_save_workspace};
 use lookin::workspace::session_store::session_default_path;
 use lookin::workspace::workspace::workspace_add;

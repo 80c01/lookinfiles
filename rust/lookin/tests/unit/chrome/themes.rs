@@ -23,6 +23,7 @@ use lookin::theme::fonts::{fonts_family, fonts_size};
 use lookin::theme::palette::{palette_color, PAL_BG_VIEW};
 use lookin::theme::theme_store::{theme_store_choice_path, theme_store_list, theme_store_user_dir};
 use lookin::widgets::dialog::*;
+use crate::support::dialog::*;
 use gtk4::glib::object::ObjectType;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, c_void};

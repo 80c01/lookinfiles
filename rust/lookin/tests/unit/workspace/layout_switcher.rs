@@ -52,7 +52,8 @@ mod vte {
     use lookin::editor::editor_notebooks::editor_notebook_new;
     use lookin::explorer::explorer_tree::{explorer_tree_get_widget, explorer_tree_new};
     use lookin::terminal::terminal::{terminal_free, terminal_init, terminal_workspace_init, terminal_workspace_shown};
-    use lookin::widgets::dialog::{app_dialog_dismiss_top, app_dialog_is_open, app_dialog_window_overlay_new};
+    use lookin::widgets::dialog::app_dialog_is_open;
+    use crate::support::dialog::{app_dialog_dismiss_top, app_dialog_window_overlay_new};
     use lookin::workspace::editor_layout::editor_layout_file_count;
     use lookin::workspace::layout_store::layout_store_default_path;
     use lookin::workspace::layout_switcher::layout_switcher_show;

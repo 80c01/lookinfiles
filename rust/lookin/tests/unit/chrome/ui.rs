@@ -19,7 +19,7 @@ use gtk4::gdk::ffi as gdk;
 use lookin::chrome::ui::*;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT};
 use lookin::core::app_types::AppData;
-use lookin::widgets::dialog::app_dialog_window_overlay_new;
+use crate::support::dialog::app_dialog_window_overlay_new;
 use lookin::workspace::session_store::session_default_path;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_uint, c_void};

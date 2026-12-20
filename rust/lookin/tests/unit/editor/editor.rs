@@ -30,7 +30,8 @@ use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR
 use lookin::editor::editor_watch::{editor_watch_free, editor_watch_record};
 use lookin::preview::preview_state::*;
 use lookin::widgets::diff_gutter::diff_gutter_get_line_numbers;
-use lookin::widgets::dialog::{app_dialog_dismiss_top, app_dialog_is_open, app_dialog_window_overlay_new};
+use lookin::widgets::dialog::app_dialog_is_open;
+use crate::support::dialog::{app_dialog_dismiss_top, app_dialog_window_overlay_new};
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::path::PathBuf;

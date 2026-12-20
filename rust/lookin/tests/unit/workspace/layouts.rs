@@ -56,7 +56,8 @@ mod vte {
     use lookin::explorer::explorer_tree::{explorer_tree_get_widget, explorer_tree_new};
     use lookin::terminal::terminal::{terminal_free, terminal_init, terminal_workspace_box, terminal_workspace_init,
                                      terminal_workspace_shown};
-    use lookin::widgets::dialog::{app_dialog_dismiss_top, app_dialog_get_type, app_dialog_response, app_dialog_window_overlay_new};
+    use lookin::widgets::dialog::app_dialog_get_type;
+    use crate::support::dialog::{app_dialog_dismiss_top, app_dialog_response, app_dialog_window_overlay_new};
     use lookin::workspace::layout_store::{layout_store_builtin_default, layout_store_default_path, SavedLayout};
     use lookin::workspace::layouts::*;
     use std::cell::{Cell, RefCell};

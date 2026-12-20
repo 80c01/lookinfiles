@@ -5,6 +5,7 @@
 
 pub mod app;
 pub mod canvas_page_test;
+pub mod dialog;
 pub mod display;
 pub mod fake_volumes;
 pub mod code_types;

@@ -17,6 +17,7 @@ use lookin::tasks::task_def::TaskDef;
 use lookin::tasks::task_picker::task_picker_show;
 use lookin::theme::palette::{palette_color, PAL_FG_SUBTLE};
 use lookin::widgets::dialog::*;
+use crate::support::dialog::*;
 use std::cell::RefCell;
 use std::ffi::{c_int, c_uint};
 use std::ptr::null_mut;

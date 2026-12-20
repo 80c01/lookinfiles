@@ -42,7 +42,7 @@ mod vte {
     use lookin::editor::editor_defs::EDITOR_MODE_NOTEPAD;
     use lookin::editor::editor_notebooks::{editor_move_tab_to, editor_notebook_new};
     use lookin::terminal::terminal::{terminal_free, terminal_init, terminal_workspace_init, terminal_workspace_shown};
-    use lookin::widgets::dialog::app_dialog_window_overlay_new;
+    use crate::support::dialog::app_dialog_window_overlay_new;
     use lookin::workspace::editor_layout::editor_layout_apply;
     use lookin::workspace::layout_history::*;
     use lookin::workspace::layouts::{layouts_preview_begin, layouts_preview_end};

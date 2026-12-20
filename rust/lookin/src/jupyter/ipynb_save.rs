@@ -12,11 +12,9 @@ use crate::gettext::tr_static_cstr;
 use crate::glib::Gboolean;
 use crate::jupyter::ipynb_tab_private::*;
 use crate::jupyter::ipynb_tagbar::ipynb_tagbar_changed;
-use crate::widgets::dialog::{app_dialog_add_button, app_dialog_destroy, app_dialog_get_content_area,
-                             app_dialog_get_widget_for_response, app_dialog_new_empty, app_dialog_run,
-                             app_dialog_set_default_response};
+use crate::widgets::dialog::{window_of, AppDialog};
 use gtk4::glib;
-use gtk4::glib::translate::{from_glib_borrow, from_glib_none, Borrowed, ToGlibPtr};
+use gtk4::glib::translate::{from_glib_borrow, Borrowed};
 use gtk4::prelude::*;
 use std::ffi::{c_char, c_int};
 use std::ptr::null_mut;
@@ -117,7 +115,7 @@ pub fn dialog_label(bx: &gtk4::Box, text: &str) -> gtk4::Label {
 }
 
 /// The margined box of an AppDialog's content area, for its widgets
-pub fn dialog_body(dlg: &crate::widgets::dialog::AppDialog) -> gtk4::Box {
+pub fn dialog_body(dlg: &AppDialog) -> gtk4::Box {
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
     bx.set_margin_top(14);
     bx.set_margin_bottom(14);
@@ -127,73 +125,37 @@ pub fn dialog_body(dlg: &crate::widgets::dialog::AppDialog) -> gtk4::Box {
     bx
 }
 
-/// A wrapped label added to box (the callers still on raw widgets)
-///
-/// # Safety
-/// `bx` is a GtkBox, `text` a C string.
-pub unsafe extern "C" fn ipynb_dialog_label(bx: *mut RawWidget, text: *const c_char) -> *mut RawWidget {
-    let bx: Borrowed<gtk4::Box> = from_glib_borrow(bx.cast::<gtk4::ffi::GtkBox>());
-    let text = String::from_utf8_lossy(crate::glib::cstr(text).unwrap_or_default()).into_owned();
-    dialog_label(&bx, &text).upcast_ref::<gtk4::Widget>().to_glib_none().0
-}
-
-/// The margined box of an AppDialog's content area, for its widgets
-///
-/// # Safety
-/// `dlg` is an AppDialog.
-pub unsafe extern "C" fn ipynb_dialog_body(dlg: *mut RawWidget) -> *mut RawWidget {
-    let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
-    bx.set_margin_top(14);
-    bx.set_margin_bottom(14);
-    bx.set_margin_start(16);
-    bx.set_margin_end(16);
-    let area: Borrowed<gtk4::Box> = from_glib_borrow(app_dialog_get_content_area(dlg.cast()).cast::<gtk4::ffi::GtkBox>());
-    area.append(&bx);
-    bx.upcast_ref::<gtk4::Widget>().to_glib_none().0
-}
-
 /// An AppDialog of the tab's window, with its buttons and the response to
 /// Enter: shown by run(), destroyed when dropped
-struct Dialog(*mut RawWidget);
+struct Dialog(AppDialog);
 
 impl Dialog {
     fn new(t: &IpynbTab, title: &str, buttons: &[(&str, c_int)], default: c_int) -> Dialog {
-        let title = crate::glib::cstring(title.as_bytes());
-        // SAFETY: the application's window; C strings
-        unsafe {
-            let dlg = app_dialog_new_empty(title.as_ptr(), (*t.app()).window);
-            for &(label, response) in buttons {
-                let label = crate::glib::cstring(label.as_bytes());
-                app_dialog_add_button(dlg.cast(), label.as_ptr(), response);
-            }
-            app_dialog_set_default_response(dlg.cast(), default);
-            Dialog(dlg)
+        // SAFETY: the application's window (NULL or alive)
+        let window = unsafe { window_of((*t.app()).window) };
+        let dlg = AppDialog::new(Some(title), window.as_deref());
+        for &(label, response) in buttons {
+            dlg.add_button(label, response);
         }
+        dlg.set_default_response(default);
+        Dialog(dlg)
     }
 
     /// The box for its widgets
     fn body(&self) -> gtk4::Box {
-        // SAFETY: a live AppDialog; the box held by it
-        unsafe { from_glib_none(ipynb_dialog_body(self.0).cast::<gtk4::ffi::GtkBox>()) }
+        dialog_body(&self.0)
     }
 
     /// Shown until a response, focus (else the button of response) focused
     fn run(&self, focus: Option<&gtk4::Widget>, button: c_int) -> c_int {
-        // SAFETY: a live AppDialog; a widget of it
-        unsafe {
-            let focus = match focus {
-                Some(w) => w.to_glib_none().0,
-                None => app_dialog_get_widget_for_response(self.0.cast(), button),
-            };
-            app_dialog_run(self.0.cast(), focus)
-        }
+        let focus = focus.cloned().or_else(|| self.0.widget_for_response(button));
+        self.0.run(focus.as_ref())
     }
 }
 
 impl Drop for Dialog {
     fn drop(&mut self) {
-        // SAFETY: the AppDialog made by new(), destroyed once
-        unsafe { app_dialog_destroy(self.0.cast()) }
+        self.0.destroy();
     }
 }
 

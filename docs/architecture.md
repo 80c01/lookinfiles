@@ -970,11 +970,10 @@ Layers, from bottom to top
   then the caller's extra suggestions; keys in the field's capture phase.
 - `dialog` — `AppDialog`, the modal dialog drawn inside the main window: a
   card over a dimmed layer (window-level `GtkOverlay` made by the entry point with
-  `app_dialog_window_overlay_new()`). GtkDialog-like API: `app_dialog_new()`,
-  `"response"`, `app_dialog_run()`, `app_dialog_present()`. Escape answers
-  `APP_RESPONSE_DELETE_EVENT`; the caller removes it with
-  `app_dialog_destroy()`. While one is open, window shortcuts are off
-  (`app_dialog_is_open()`).
+  `window_overlay_new()`). GtkDialog-like API: `AppDialog::new()`,
+  `add_button()`, `connect_response()`, `run()`, `present()`. Escape answers
+  `APP_RESPONSE_DELETE_EVENT`; the caller removes it with `destroy()`.
+  While one is open, window shortcuts are off (`is_open()`).
 - `app_events` — event bus (`app_emit()`), see "Notifying the chrome" below;
   `app_notice()` shows a short message in the explorer bar (with Undo when asked).
 - `path_copy` — Copy Name / Copy Git Relative Path (from the git root,

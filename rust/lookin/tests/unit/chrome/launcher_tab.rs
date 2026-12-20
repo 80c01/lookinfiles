@@ -19,7 +19,7 @@ use lookin::core::app_types::{AppData, EditorTab, VirtualLayout};
 use lookin::editor::editor_defs::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
 use lookin::editor::editor_notebooks::editor_notebook_new;
 use lookin::preview::browser::browser_available;
-use lookin::widgets::dialog::app_dialog_window_overlay_new;
+use crate::support::dialog::app_dialog_window_overlay_new;
 use std::cell::RefCell;
 use std::ffi::{c_int, c_uint};
 use std::path::PathBuf;

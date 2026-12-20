@@ -50,7 +50,7 @@ mod vte_cases {
     use lookin::editor::editor_notebooks::*;
     use lookin::terminal::term_layout::terminal_detach_tab;
     use lookin::terminal::terminal::{terminal_add_tab, terminal_free, terminal_init, terminal_workspace_init};
-    use lookin::widgets::dialog::app_dialog_window_overlay_new;
+    use crate::support::dialog::app_dialog_window_overlay_new;
     use lookin::workspace::editor_layout::*;
     use std::cell::{Cell, RefCell};
     use std::ffi::{c_uint, CStr};

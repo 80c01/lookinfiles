@@ -22,7 +22,8 @@ use lookin::editor::editor_watch::{
     editor_watch_reload_tab, editor_watch_retarget, editor_watch_set_hooks, editor_watch_sync_view, EditorWatchHooks,
     EDITOR_WATCH_SAVE_CANCEL, EDITOR_WATCH_SAVE_OK, EDITOR_WATCH_SAVE_RELOADED,
 };
-use lookin::widgets::dialog::{app_dialog_get_type, app_dialog_response, app_dialog_window_overlay_new};
+use lookin::widgets::dialog::app_dialog_get_type;
+use crate::support::dialog::{app_dialog_response, app_dialog_window_overlay_new};
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, c_void};
 use std::path::PathBuf;

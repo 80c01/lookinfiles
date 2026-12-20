@@ -22,7 +22,7 @@ use lookin::jupyter::ipynb_tab::*;
 use lookin::jupyter::ipynb_tab_cells::{ipynb_tab_focus_cell, ipynb_tab_insert_cell, ipynb_tab_refresh_cell, ipynb_tab_refresh_time, ipynb_tab_render_cell};
 use lookin::jupyter::ipynb_tab_private::IpynbTab;
 use lookin::jupyter::ipynb_tagbar::ipynb_tagbar_shown;
-use lookin::widgets::dialog::app_dialog_window_overlay_new;
+use crate::support::dialog::app_dialog_window_overlay_new;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_uint, c_void};
 use std::path::PathBuf;

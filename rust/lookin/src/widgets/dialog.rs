@@ -3,10 +3,9 @@
 //! over a dimmed layer that covers the window and blocks the interface
 //! behind it. The GObject type AppDialog (a GtkBox) is defined here, with
 //! its Rust API (`AppDialog::new`, `add_button`, `connect_response`,
-//! `present`, `destroy`, `run`...). The `app_dialog_*` C functions are thin
-//! wrappers kept for the callers not converted yet and the C of dialog.h
-//! (app_dialog_new() is a C wrapper of the header (C-variadic) that calls
-//! app_dialog_new_empty() then app_dialog_add_button()).
+//! `present`, `destroy`, `run`...). Of the C functions of dialog.h, only
+//! app_dialog_get_type() and app_dialog_is_open() are left, for the C of
+//! web_engine_win.c.
 //!
 //! Ownership in Rust: the `AppDialog` value is the caller's reference; once
 //! presented the window's overlay holds the dialog too, until `destroy()`.
@@ -15,14 +14,12 @@
 
 use crate::gtk_glue::adopt;
 use gtk4::glib;
-use gtk4::glib::translate::{from_glib_borrow, Borrowed, IntoGlibPtr, ToGlibPtr};
+use gtk4::glib::translate::{from_glib_borrow, Borrowed};
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
-use std::ffi::{c_char, c_int, c_void, CStr};
-use std::ptr::null_mut;
+use std::ffi::c_int;
 
-use gtk4::ffi::{GtkWidget, GtkWindow};
-use gtk4::glib::gobject_ffi as gobject;
+use gtk4::ffi::GtkWindow;
 
 /// AppResponse
 pub const APP_RESPONSE_REJECT: c_int = -2;
@@ -39,10 +36,6 @@ use gtk4::ffi::GTK_RESPONSE_REJECT as RESPONSE_REJECT;
 use gtk4::ffi::GTK_RESPONSE_DELETE_EVENT as RESPONSE_DELETE_EVENT;
 use gtk4::ffi::GTK_RESPONSE_CANCEL as RESPONSE_CANCEL;
 use gtk4::ffi::GTK_RESPONSE_NO as RESPONSE_NO;
-
-extern "C" {
-    fn g_return_if_fail_warning(domain: *const c_char, function: *const c_char, expression: *const c_char);
-}
 
 mod imp {
     use super::*;
@@ -332,7 +325,7 @@ impl AppDialog {
         let (Some(window), Some(overlay)) = (window, overlay) else {
             glib::g_critical!(
                 None::<&str>,
-                "app_dialog_present: the parent window has no dialog overlay (see app_dialog_window_overlay_new())"
+                "app_dialog_present: the parent window has no dialog overlay (see window_overlay_new())"
             );
             return false;
         };
@@ -393,11 +386,6 @@ impl AppDialog {
     /// loop until a response is chosen. Returns it; the caller destroys the
     /// dialog.
     pub fn run(&self, focus: Option<&impl IsA<gtk4::Widget>>) -> i32 {
-        self.run_with(focus.map(|f| f.upcast_ref()), |d| d.present())
-    }
-
-    /// run(), showing the dialog with present
-    fn run_with(&self, focus: Option<&gtk4::Widget>, present: impl FnOnce(&AppDialog)) -> i32 {
         let main_loop = glib::MainLoop::new(None, false);
         let response = std::rc::Rc::new(std::cell::Cell::new(RESPONSE_NONE));
         let id = {
@@ -409,7 +397,7 @@ impl AppDialog {
                 }
             })
         };
-        present(self);
+        self.present();
         if let Some(f) = focus {
             f.grab_focus();
         }
@@ -427,19 +415,6 @@ pub extern "C" fn app_dialog_get_type() -> glib::ffi::GType {
     AppDialog::static_type().into_glib()
 }
 
-/// The dialog of a C pointer, None (and the critical of
-/// g_return_val_if_fail()) when it is not one
-unsafe fn dialog_of(ptr: *mut c_void, function: &CStr) -> Option<Borrowed<AppDialog>> {
-    adopt();
-    let ok = !ptr.is_null()
-        && gobject::g_type_check_instance_is_a(ptr as *mut gobject::GTypeInstance, app_dialog_get_type()) != 0;
-    if !ok {
-        g_return_if_fail_warning(null_mut::<c_char>(), function.as_ptr(), c"APP_IS_DIALOG(dialog)".as_ptr());
-        return None;
-    }
-    Some(from_glib_borrow(ptr as *mut <AppDialog as glib::object::ObjectType>::GlibType))
-}
-
 /// A window C passes in (`AppData.window`), borrowed; None for NULL
 ///
 /// # Safety
@@ -449,172 +424,11 @@ pub unsafe fn window_of(window: *mut GtkWindow) -> Option<Borrowed<gtk4::Window>
     (!window.is_null()).then(|| from_glib_borrow(window))
 }
 
-/// A widget C passes in, borrowed; None for NULL
-unsafe fn widget_of(widget: *mut GtkWidget) -> Option<Borrowed<gtk4::Widget>> {
-    (!widget.is_null()).then(|| from_glib_borrow(widget))
-}
-
-/// The text of a C string, None for NULL
-unsafe fn text_of(s: *const c_char) -> Option<String> {
-    (!s.is_null()).then(|| CStr::from_ptr(s).to_string_lossy().into_owned())
-}
-
-/// Widget pointer of a child the dialog holds (transfer none)
-fn widget_ptr(w: Option<&impl IsA<gtk4::Widget>>) -> *mut GtkWidget {
-    w.map_or(null_mut(), |w| w.upcast_ref::<gtk4::Widget>().to_glib_none().0)
-}
-
-/// Overlay to use as the main window's child, around its content
-///
-/// # Safety
-/// `content` is NULL or a widget.
-#[no_mangle]
-pub unsafe extern "C" fn app_dialog_window_overlay_new(content: *mut GtkWidget) -> *mut GtkWidget {
-    adopt();
-    crate::gtk_glue::to_c(window_overlay_new(widget_of(content).as_deref()))
-}
-
-/// TRUE while a dialog is shown over this window
+/// TRUE while a dialog is shown over this window (web_engine_win.c)
 ///
 /// # Safety
 /// `window` is NULL or a GtkWindow.
 #[no_mangle]
 pub unsafe extern "C" fn app_dialog_is_open(window: *mut GtkWindow) -> c_int {
     window_of(window).is_some_and(|w| is_open(&*w)) as c_int
-}
-
-/// Answer the topmost dialog of the window with APP_RESPONSE_DELETE_EVENT
-///
-/// # Safety
-/// `window` is NULL or a GtkWindow.
-#[no_mangle]
-pub unsafe extern "C" fn app_dialog_dismiss_top(window: *mut GtkWindow) {
-    if let Some(w) = window_of(window) {
-        dismiss_top(&*w);
-    }
-}
-
-/// A new dialog for window parent, without buttons, owned by the caller
-/// (not floating) until presented
-///
-/// # Safety
-/// `title` is NULL or a C string; `parent` NULL or a GtkWindow.
-#[no_mangle]
-pub unsafe extern "C" fn app_dialog_new_empty(title: *const c_char, parent: *mut GtkWindow) -> *mut GtkWidget {
-    let parent = window_of(parent);
-    let dialog = AppDialog::new(text_of(title).as_deref(), parent.as_deref());
-    // The reference the caller owns (gtk4-rs sank the floating one)
-    let ptr: *mut gobject::GObject = dialog.upcast::<glib::Object>().into_glib_ptr();
-    ptr.cast()
-}
-
-/// Vertical box above the buttons, where the caller puts its widgets
-///
-/// # Safety
-/// `dialog` is a pointer.
-#[no_mangle]
-pub unsafe extern "C" fn app_dialog_get_content_area(dialog: *mut c_void) -> *mut GtkWidget {
-    let Some(d) = dialog_of(dialog, c"app_dialog_get_content_area") else { return null_mut() };
-    widget_ptr(d.imp().content_area.get())
-}
-
-/// Add a button (label with mnemonic) emitting response when clicked
-///
-/// # Safety
-/// `dialog` is a pointer; label a C string.
-#[no_mangle]
-pub unsafe extern "C" fn app_dialog_add_button(dialog: *mut c_void, label: *const c_char, response: c_int) -> *mut GtkWidget {
-    let Some(d) = dialog_of(dialog, c"app_dialog_add_button") else { return null_mut() };
-    let button = d.add_button(&text_of(label).unwrap_or_default(), response);
-    widget_ptr(Some(&button))
-}
-
-///
-/// # Safety
-/// `dialog` is a pointer.
-#[no_mangle]
-pub unsafe extern "C" fn app_dialog_get_widget_for_response(dialog: *mut c_void, response: c_int) -> *mut GtkWidget {
-    let Some(d) = dialog_of(dialog, c"app_dialog_get_widget_for_response") else { return null_mut() };
-    widget_ptr(d.widget_for_response(response).as_ref())
-}
-
-/// Button activated by Enter (in entries with activates-default)
-///
-/// # Safety
-/// `dialog` is a pointer.
-#[no_mangle]
-pub unsafe extern "C" fn app_dialog_set_default_response(dialog: *mut c_void, response: c_int) {
-    if let Some(d) = dialog_of(dialog, c"app_dialog_set_default_response") {
-        d.set_default_response(response);
-    }
-}
-
-/// Minimum card width in pixels
-///
-/// # Safety
-/// `dialog` is a pointer.
-#[no_mangle]
-pub unsafe extern "C" fn app_dialog_set_width(dialog: *mut c_void, width: c_int) {
-    if let Some(d) = dialog_of(dialog, c"app_dialog_set_width") {
-        d.set_width(width);
-    }
-}
-
-/// Emit "response"
-///
-/// # Safety
-/// `dialog` is a pointer.
-#[no_mangle]
-pub unsafe extern "C" fn app_dialog_response(dialog: *mut c_void, response: c_int) {
-    if let Some(d) = dialog_of(dialog, c"app_dialog_response") {
-        d.response(response);
-    }
-}
-
-/// Show the dialog over its window and move the focus into it; the
-/// overlay takes over the caller's reference
-///
-/// # Safety
-/// `dialog` is a pointer the caller owns a reference to.
-#[no_mangle]
-pub unsafe extern "C" fn app_dialog_present(dialog: *mut c_void) {
-    let Some(d) = dialog_of(dialog, c"app_dialog_present") else { return };
-    if d.present_on_overlay() {
-        // Now owned by the overlay
-        gobject::g_object_unref(dialog.cast());
-    }
-}
-
-/// Remove the dialog and give the focus back to where it was
-///
-/// # Safety
-/// `dialog` is a pointer (owned by the caller when never presented).
-#[no_mangle]
-pub unsafe extern "C" fn app_dialog_destroy(dialog: *mut c_void) {
-    let Some(d) = dialog_of(dialog, c"app_dialog_destroy") else { return };
-    if !d.imp().shown.get() {
-        // Never presented: drop the caller's reference
-        drop(d);
-        gobject::g_object_unref(dialog.cast());
-        return;
-    }
-    // Held to the end of destroy(): removing it from the overlay may drop
-    // the last reference
-    let d: AppDialog = (*d).clone();
-    d.destroy();
-}
-
-/// Present the dialog, focus `focus` (if not NULL) and wait in a nested
-/// main loop until a response is chosen. Returns it; the caller destroys
-/// the dialog.
-///
-/// # Safety
-/// `dialog` is a pointer the caller owns a reference to; focus NULL or a widget.
-#[no_mangle]
-pub unsafe extern "C" fn app_dialog_run(dialog: *mut c_void, focus: *mut GtkWidget) -> c_int {
-    let Some(d) = dialog_of(dialog, c"app_dialog_run") else { return RESPONSE_NONE };
-    let d: AppDialog = (*d).clone();
-    let focus = widget_of(focus);
-    // Shown with app_dialog_present(): the overlay takes over the caller's reference
-    d.run_with(focus.as_deref(), |_| app_dialog_present(dialog))
 }

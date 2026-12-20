@@ -20,8 +20,8 @@ use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::app_events_free;
 use lookin::core::app_types::{AppData, EditorTab};
 use lookin::search::project_search::*;
-use lookin::widgets::dialog::{app_dialog_dismiss_top, app_dialog_get_type, app_dialog_response,
-                              app_dialog_window_overlay_new};
+use lookin::widgets::dialog::app_dialog_get_type;
+use crate::support::dialog::{app_dialog_dismiss_top, app_dialog_response, app_dialog_window_overlay_new};
 use std::ffi::{c_int, c_uint};
 use std::path::Path;
 use std::ptr::{null, null_mut};

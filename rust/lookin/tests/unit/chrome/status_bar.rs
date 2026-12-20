@@ -31,7 +31,7 @@ use lookin::git::git_state::{git_state_free, git_state_new};
 use lookin::preview::preview_doc::PreviewDoc;
 use lookin::preview::preview_location::preview_location_shown;
 use lookin::preview::preview_state::{preview_state_set_detected, preview_state_set_file};
-use lookin::widgets::dialog::app_dialog_window_overlay_new;
+use crate::support::dialog::app_dialog_window_overlay_new;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, c_uint};
 use std::path::Path;

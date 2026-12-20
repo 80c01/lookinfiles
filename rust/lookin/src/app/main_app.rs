@@ -55,7 +55,7 @@ use crate::preview::preview_state::preview_state_free;
 use crate::preview::preview_sync::preview_sync_free;
 use crate::search::search::search_free;
 use crate::theme::theme::theme_apply_saved;
-use crate::widgets::dialog::{app_dialog_dismiss_top, app_dialog_is_open};
+use crate::widgets::dialog;
 use crate::widgets::panels::panels_free;
 use gtk4::ffi as gtk;
 use gtk4::glib::ffi as gffi;
@@ -88,9 +88,11 @@ extern "C" {
 /// the workspaces for the next launch. With a dialog open, close the dialog
 /// only: its nested main loop must return before the window goes away.
 unsafe extern "C" fn on_window_close_request(window: *mut gtk::GtkWindow, data: *mut c_void) -> c_int {
-    if app_dialog_is_open(window) != 0 {
-        app_dialog_dismiss_top(window);
-        return TRUE;
+    if let Some(w) = dialog::window_of(window) {
+        if dialog::is_open(&*w) {
+            dialog::dismiss_top(&*w);
+            return TRUE;
+        }
     }
     (ui::ui_confirm_quit(data as *mut AppData) == 0) as c_int
 }

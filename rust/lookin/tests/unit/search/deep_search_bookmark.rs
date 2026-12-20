@@ -19,7 +19,8 @@ use lookin::search::deep_search_bookmark::{deep_search_bookmark_open, deep_searc
 use lookin::search::deep_search_request::{deep_search_request_run, DeepSearchRequest};
 use lookin::search::deep_search_store::*;
 use lookin::search::deep_search_tab::{deep_search_tab_close, deep_search_tab_read_saved};
-use lookin::widgets::dialog::{app_dialog_get_type, app_dialog_response, app_dialog_window_overlay_new};
+use lookin::widgets::dialog::app_dialog_get_type;
+use crate::support::dialog::{app_dialog_response, app_dialog_window_overlay_new};
 use std::cell::RefCell;
 use std::ffi::{c_int, c_uint, c_void};
 use std::path::PathBuf;

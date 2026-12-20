@@ -28,7 +28,8 @@ use lookin::core::vfs::vfs_is_remote;
 use lookin::explorer::remote_session::*;
 use lookin::explorer::remote_store::{remote_machine_add, remote_machine_delete, remote_machine_disk_local, remote_machine_list,
                                      remote_machine_target, RemoteMachine};
-use lookin::widgets::dialog::{app_dialog_dismiss_top, app_dialog_get_type, app_dialog_response, app_dialog_window_overlay_new};
+use lookin::widgets::dialog::app_dialog_get_type;
+use crate::support::dialog::{app_dialog_dismiss_top, app_dialog_response, app_dialog_window_overlay_new};
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, c_void, OsStr};
 use std::io::Write;

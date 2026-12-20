@@ -24,6 +24,7 @@ use lookin::core::app_types::{AppData, EditorMode, EditorTab};
 use lookin::core::settings_store::Settings;
 use lookin::editor::editor_defs::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
 use lookin::widgets::dialog::*;
+use crate::support::dialog::*;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_uint};
 use std::path::PathBuf;

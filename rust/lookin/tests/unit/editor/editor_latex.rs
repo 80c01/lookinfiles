@@ -33,8 +33,8 @@ use lookin::editor::editor_modes_private::{
 use lookin::test_hooks;
 use lookin::vim::vim_engine::{feed as vim_feed, feed_internal as vim_feed_keys, reset as vim_reset, VimEngine};
 use std::rc::Rc;
-use lookin::widgets::dialog::{app_dialog_dismiss_top, app_dialog_get_type, app_dialog_response,
-                              app_dialog_window_overlay_new};
+use lookin::widgets::dialog::app_dialog_get_type;
+use crate::support::dialog::{app_dialog_dismiss_top, app_dialog_response, app_dialog_window_overlay_new};
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::null_mut;

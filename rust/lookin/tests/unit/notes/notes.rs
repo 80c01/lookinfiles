@@ -26,6 +26,7 @@ use lookin::notes::notes::*;
 use lookin::notes::notes_actions::*;
 use lookin::notes::notes_store::{NotesManager, TrashNoteItem};
 use lookin::widgets::dialog::*;
+use crate::support::dialog::*;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_uint};
 use std::path::PathBuf;

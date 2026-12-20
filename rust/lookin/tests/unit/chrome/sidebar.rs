@@ -27,6 +27,7 @@ use lookin::explorer::remote_store::remote_init;
 use lookin::explorer::tree_nav::explorer_set_view;
 use lookin::notes::notes::{notes_init, notes_refresh};
 use lookin::widgets::dialog::*;
+use crate::support::dialog::*;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_uint};
 use std::path::PathBuf;

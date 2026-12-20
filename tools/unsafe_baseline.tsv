@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	9385	12706	1614	0	0	57
+# total	9362	12675	1596	0	0	56
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -166,7 +166,7 @@ rust/lookin/src/jupyter/ipynb_bar.rs	1	0	0	0	0	0
 rust/lookin/src/jupyter/ipynb_menu.rs	7	0	0	0	0	0
 rust/lookin/src/jupyter/ipynb_python.rs	2	3	0	0	0	0
 rust/lookin/src/jupyter/ipynb_run.rs	1	4	0	0	0	0
-rust/lookin/src/jupyter/ipynb_save.rs	12	11	3	0	0	0
+rust/lookin/src/jupyter/ipynb_save.rs	7	5	1	0	0	0
 rust/lookin/src/jupyter/ipynb_tab.rs	24	35	14	0	0	0
 rust/lookin/src/jupyter/ipynb_tab_cells.rs	1	0	0	0	0	0
 rust/lookin/src/jupyter/ipynb_tab_private.rs	12	20	2	0	0	0
@@ -248,7 +248,7 @@ rust/lookin/src/tools/bench_tool.rs	12	2	0	0	0	0
 rust/lookin/src/vim/vim_motion.rs	2	0	0	0	0	0
 rust/lookin/src/vim/vim_text.rs	12	5	0	0	0	0
 rust/lookin/src/widgets/color_column.rs	3	5	3	0	0	0
-rust/lookin/src/widgets/dialog.rs	17	32	14	0	0	0
+rust/lookin/src/widgets/dialog.rs	2	2	2	0	0	0
 rust/lookin/src/widgets/diff_gutter.rs	14	21	4	0	0	0
 rust/lookin/src/widgets/filler_lines.rs	2	4	2	0	0	0
 rust/lookin/src/widgets/focus_route.rs	30	85	0	0	0	0
@@ -499,6 +499,7 @@ rust/lookin/tests/unit/search/quick_open.rs	24	11	4	0	0	1
 rust/lookin/tests/unit/search/search.rs	40	6	2	0	0	0
 rust/lookin/tests/unit/support/app.rs	5	6	0	0	0	0
 rust/lookin/tests/unit/support/canvas_page_test.rs	5	9	0	0	0	0
+rust/lookin/tests/unit/support/dialog.rs	11	24	0	0	0	0
 rust/lookin/tests/unit/support/diff_tab_spy.rs	8	13	0	0	0	0
 rust/lookin/tests/unit/support/display.rs	8	7	1	0	0	0
 rust/lookin/tests/unit/support/fake_lsp.rs	1	2	0	0	0	0
@@ -540,7 +541,7 @@ rust/lookin/tests/unit/vim/vim_engine.rs	22	4	0	0	0	0
 rust/lookin/tests/unit/vim/vim_motion.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/vim/vim_regex.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/widgets/color_column.rs	12	12	0	0	0	0
-rust/lookin/tests/unit/widgets/dialog.rs	17	20	4	0	0	1
+rust/lookin/tests/unit/widgets/dialog.rs	3	1	0	0	0	0
 rust/lookin/tests/unit/widgets/diff_gutter.rs	21	20	3	0	0	0
 rust/lookin/tests/unit/widgets/filler_lines.rs	9	11	0	0	0	0
 rust/lookin/tests/unit/widgets/focus_route.rs	47	53	9	0	0	2

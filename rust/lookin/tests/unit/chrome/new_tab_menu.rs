@@ -14,7 +14,7 @@ use lookin::chrome::new_tab_menu::{new_tab_menu_attach, new_tab_menu_init};
 use lookin::core::app_types::{AppData, EditorTab};
 use lookin::editor::editor_defs::EDITOR_MODE_EMACS;
 use lookin::editor::editor_notebooks::{editor_notebook_new, editor_set_notebook_hook};
-use lookin::widgets::dialog::app_dialog_window_overlay_new;
+use crate::support::dialog::app_dialog_window_overlay_new;
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::ptr::null_mut;

@@ -21,8 +21,8 @@ use lookin::explorer::bookmark_dialog::{bookmark_default_name, bookmark_display_
                                         bookmark_message, bookmark_normalize_target, BookmarkDialogSpec};
 use std::ffi::CStr;
 use lookin::notes::notebook_icons::NOTEBOOK_ICONS;
-use lookin::widgets::dialog::{app_dialog_dismiss_top, app_dialog_get_type, app_dialog_response,
-                              app_dialog_window_overlay_new};
+use lookin::widgets::dialog::app_dialog_get_type;
+use crate::support::dialog::{app_dialog_dismiss_top, app_dialog_response, app_dialog_window_overlay_new};
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_uint, c_void};
 use std::ptr::null_mut;

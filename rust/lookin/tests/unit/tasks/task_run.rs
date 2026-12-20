@@ -17,7 +17,8 @@ use gtk4::gio::ffi as gio;
 use lookin::core::app_events::app_notice_get;
 use lookin::core::app_types::{AppData, EditorTab};
 use lookin::tasks::task_run::*;
-use lookin::widgets::dialog::{app_dialog_is_open, app_dialog_window_overlay_new};
+use lookin::widgets::dialog::app_dialog_is_open;
+use crate::support::dialog::app_dialog_window_overlay_new;
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_uint, c_void};
 
