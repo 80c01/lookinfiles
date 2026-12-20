@@ -928,8 +928,11 @@ pub unsafe extern "C" fn workspace_remove(app: *mut AppData, idx: c_int) {
 
     let n = (*app).num_workspaces;
     // The layouts after idx move down one; the last one is reset
-    (*app).workspaces[idx as usize..n as usize].rotate_left(1);
-    (*app).workspaces[n as usize - 1] = VirtualLayout::default();
+    // An explicit reference: newer rustc denies the implicit autoref of a
+    // raw pointer's place (dangerous_implicit_autorefs)
+    let layouts = &mut (*app).workspaces;
+    layouts[idx as usize..n as usize].rotate_left(1);
+    layouts[n as usize - 1] = VirtualLayout::default();
     (*app).num_workspaces -= 1;
 
     let mut target = (*app).current_ws;
