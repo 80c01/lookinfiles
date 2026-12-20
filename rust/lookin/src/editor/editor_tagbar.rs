@@ -87,7 +87,7 @@ unsafe extern "C" fn tagbar_free(data: *mut c_void) {
 }
 
 unsafe fn tagbar_wanted(tb: T) -> bool {
-    !(*tb).tab.is_null() && (*tb).wanted && code_outline_supported((*tb).tab) != 0
+    !(*tb).tab.is_null() && (*tb).wanted && code_outline_supported((*tb).tab)
 }
 
 // --- Pane callbacks ---
@@ -286,7 +286,7 @@ unsafe fn refresh_now(tb: T) {
             update_status(tb); // headings are in file order; the file may have a new name
         }
     };
-    code_outline_collect((*tb).app, (*tb).tab, cancellable.as_ptr(), Box::new(on_outline));
+    code_outline_collect((*tb).app, (*tb).tab, Some(&cancellable), Box::new(on_outline));
 }
 
 unsafe fn update_visibility(tb: T) {
@@ -469,7 +469,7 @@ pub unsafe fn editor_tagbar_toggle(app: *mut AppData, tab: *mut EditorTab, messa
         return;
     }
     let shown = (*tb).pane().shown();
-    if !shown && code_outline_supported(tab) == 0 {
+    if !shown && !code_outline_supported(tab) {
         if let Some(message) = message {
             message(tab, &tr("No tagbar for this file type (code and Markdown files)"));
         }
@@ -520,7 +520,7 @@ pub unsafe fn editor_tagbar_set_vim(tab: *mut EditorTab, statusline: *mut gtk::G
 /// # Safety
 /// `tab` is NULL or an editor tab.
 pub unsafe fn editor_tagbar_available(tab: *mut EditorTab) -> Gboolean {
-    (!tab.is_null() && !(*tab).tagbar.is_null() && code_outline_supported(tab) != 0) as Gboolean
+    (!tab.is_null() && !(*tab).tagbar.is_null() && code_outline_supported(tab)) as Gboolean
 }
 
 /// Whether the tagbar of tab is shown

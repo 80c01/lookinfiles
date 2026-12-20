@@ -4,6 +4,8 @@
 //! else the built-in scanner on the buffer, or the headings of a Markdown
 //! file. Scans run in a worker thread on a copy of the text.
 
+#![forbid(unsafe_code)]
+
 use crate::code::code_intel::{code_intel_document_symbols, code_intel_server_label};
 use crate::code::code_nav::code_nav_is_code;
 use crate::code::code_outline_tree::{code_outline_markdown, code_outline_sort, CodeOutlineEntry};
@@ -14,18 +16,13 @@ use crate::code::lsp_protocol::LspSymbol;
 use crate::core::app_types::{AppData, EditorTab};
 use crate::core::file_types::is_markdown_file;
 use crate::gettext::tr;
-use gtk4::glib::translate::from_glib_none;
+use crate::editor::editor_defs::{tab_buffer, tab_name, tab_open_anywhere, tab_path};
 use gtk4::{gio, glib};
-use gtk4::ffi as gtk;
-use gtk4::gio::prelude::*;
+use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::ffi::{c_int, CStr};
 use std::rc::Rc;
 use std::time::Duration;
-
-type Gboolean = glib::ffi::gboolean;
-const TRUE: Gboolean = 1;
-const FALSE: Gboolean = 0;
 
 /// CODE_LANG_NONE, CODE_LANG_LATEX
 const LANG_NONE: c_int = 0;
@@ -54,27 +51,14 @@ struct Request {
 
 type Req = Rc<RefCell<Request>>;
 
-unsafe fn is_markdown(tab: *mut EditorTab) -> bool {
-    !tab.is_null() && is_markdown_file(crate::glib::cstr((*tab).name).unwrap_or_default())
+fn is_markdown(tab: *mut EditorTab) -> bool {
+    tab_name(tab).is_some_and(|n| is_markdown_file(&n))
 }
 
-/// TRUE when tab has an outline: source code of a known language, or
+/// Whether tab has an outline: source code of a known language, or
 /// Markdown
-///
-/// # Safety
-/// `tab` is NULL or an editor tab.
-pub unsafe extern "C" fn code_outline_supported(tab: *mut EditorTab) -> Gboolean {
-    (!tab.is_null() && !(*tab).buffer.is_null() && (is_markdown(tab) || code_nav_is_code(tab))) as Gboolean
-}
-
-/// Is tab open, in the current workspace or another one
-unsafe fn tab_open(app: *mut AppData, tab: *mut EditorTab) -> bool {
-    if !glib::ffi::g_list_find((*app).editors, tab.cast()).is_null() {
-        return true;
-    }
-    (0..(*app).num_workspaces).any(|i| {
-        i != (*app).current_ws && !glib::ffi::g_list_find((*app).workspaces[i as usize].editors, tab.cast()).is_null()
-    })
+pub fn code_outline_supported(tab: *mut EditorTab) -> bool {
+    tab_buffer(tab).is_some() && (is_markdown(tab) || code_nav_is_code(tab))
 }
 
 /// The request can still answer: not answered yet nor cancelled, its tab
@@ -84,9 +68,7 @@ fn request_live(r: &Req) -> bool {
     if q.answered || q.cancellable.as_ref().is_some_and(|c| c.is_cancelled()) {
         return false;
     }
-    // SAFETY: app is the application's data (a request has one), alive
-    // while the UI runs; tab is only compared
-    unsafe { tab_open(q.app, q.tab) }
+    tab_open_anywhere(q.app, q.tab)
 }
 
 fn answer(r: &Req, entries: Vec<CodeOutlineEntry>, source: &CStr) {
@@ -135,7 +117,7 @@ fn scan(text: &[u8], markdown: bool, lang: c_int) -> Vec<CodeOutlineEntry> {
 /// Takes one reference of r. Started from code_outline_collect(), the tab
 /// may not be in the editor list yet (the tagbar reads it while the tab is
 /// built): the caller vouches for it, only later starts check it.
-unsafe fn start_scan(r: Req, check_tab: bool) {
+fn start_scan(r: Req, check_tab: bool) {
     let over = {
         let q = r.borrow();
         q.scanning || q.answered
@@ -143,17 +125,13 @@ unsafe fn start_scan(r: Req, check_tab: bool) {
     if over || (check_tab && !request_live(&r)) {
         return;
     }
-    r.borrow_mut().scanning = true;
     let tab = r.borrow().tab;
-    let buffer = (*tab).buffer;
-    let mut s: gtk::GtkTextIter = std::mem::zeroed();
-    let mut e: gtk::GtkTextIter = std::mem::zeroed();
-    gtk::gtk_text_buffer_get_bounds(buffer, &mut s, &mut e);
-    let raw = gtk::gtk_text_buffer_get_text(buffer, &s, &e, TRUE);
-    let text = crate::glib::cstr(raw).unwrap_or_default().to_vec();
-    glib::ffi::g_free(raw.cast());
+    let Some(buffer) = tab_buffer(tab) else { return };
+    r.borrow_mut().scanning = true;
+    let (s, e) = buffer.bounds();
+    let text = buffer.text(&s, &e, true).as_bytes().to_vec();
     let markdown = is_markdown(tab);
-    let lang = if markdown { LANG_NONE } else { code_lang_from_name(crate::glib::cstr((*tab).path).unwrap_or_default()) };
+    let lang = if markdown { LANG_NONE } else { code_lang_from_name(&tab_path(tab).unwrap_or_default()) };
     // The worker only scans the copy of the text
     glib::MainContext::default().spawn_local(async move {
         let entries = gio::spawn_blocking(move || scan(&text, markdown, lang)).await;
@@ -168,7 +146,7 @@ unsafe fn start_scan(r: Req, check_tab: bool) {
 // Language server
 // ---------------------------------------------------------------------------
 
-unsafe fn on_server_symbols(r: Req, symbols: Option<&[LspSymbol]>) {
+fn on_server_symbols(r: Req, symbols: Option<&[LspSymbol]>) {
     // Answered in time: the wait goes (with its reference)
     let wait = r.borrow_mut().wait_source.take();
     if let Some(wait) = wait {
@@ -199,23 +177,19 @@ unsafe fn on_server_symbols(r: Req, symbols: Option<&[LspSymbol]>) {
 }
 
 /// Collect the outline of tab and call func on the UI thread, unless tab
-/// was closed or cancellable (may be NULL) cancelled meanwhile
-///
-/// # Safety
-/// `app` is NULL or the application's data; `tab` NULL or an editor tab;
-/// `cancellable` NULL or a GCancellable.
-pub unsafe fn code_outline_collect(app: *mut AppData, tab: *mut EditorTab, cancellable: *mut gio::ffi::GCancellable,
-                                   func: CodeOutlineFunc) {
+/// was closed or cancellable cancelled meanwhile
+pub fn code_outline_collect(app: *mut AppData, tab: *mut EditorTab, cancellable: Option<&gio::Cancellable>,
+                            func: CodeOutlineFunc) {
     let r = Rc::new(RefCell::new(Request {
         app,
         tab,
-        cancellable: (!cancellable.is_null()).then(|| from_glib_none(cancellable)),
+        cancellable: cancellable.cloned(),
         func: Some(func),
         wait_source: None,
         scanning: false,
         answered: false,
     }));
-    if app.is_null() || code_outline_supported(tab) == FALSE {
+    if app.is_null() || !code_outline_supported(tab) {
         return;
     }
     if is_markdown(tab) {
@@ -223,8 +197,7 @@ pub unsafe fn code_outline_collect(app: *mut AppData, tab: *mut EditorTab, cance
         return;
     }
     let server = r.clone();
-    // SAFETY: on_server_symbols() checks that the tab is still open
-    let func = Box::new(move |_app, _tab, symbols: Option<&[LspSymbol]>| unsafe { on_server_symbols(server, symbols) });
+    let func = Box::new(move |_app, _tab, symbols: Option<&[LspSymbol]>| on_server_symbols(server, symbols));
     if !code_intel_document_symbols(app, tab, func) {
         start_scan(r, false);
         return;
@@ -232,8 +205,7 @@ pub unsafe fn code_outline_collect(app: *mut AppData, tab: *mut EditorTab, cance
     let wait = r.clone();
     let id = glib::timeout_add_local_once(SERVER_WAIT, move || {
         wait.borrow_mut().wait_source = None;
-        // SAFETY: start_scan() checks that the tab is still open
-        unsafe { start_scan(wait, true) };
+        start_scan(wait, true);
     });
     r.borrow_mut().wait_source = Some(id);
 }

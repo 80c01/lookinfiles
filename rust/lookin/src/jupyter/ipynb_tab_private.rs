@@ -282,15 +282,7 @@ impl IpynbTab {
     }
 }
 
-/// The window of the application app (NULL: none)
-pub fn app_window(app: *mut AppData) -> Option<gtk4::Window> {
-    if app.is_null() {
-        return None;
-    }
-    // SAFETY: the application outlives its tabs; its window is NULL or a
-    // live GtkWindow (step 6: AppData still raw)
-    unsafe { crate::widgets::dialog::window_of((*app).window).map(|w| (*w).clone()) }
-}
+pub use crate::editor::editor_defs::app_window;
 
 /// The notebook of the tab, owned by it
 #[derive(Default)]

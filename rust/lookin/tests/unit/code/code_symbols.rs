@@ -243,8 +243,7 @@ const C_TEXT: &str = concat!(
 );
 
 fn show(w: &World) {
-    // SAFETY: the world's app and tab
-    unsafe { code_symbols_show(w.app, w.tab, Some(on_message)) };
+    code_symbols_show(w.app, w.tab, Some(on_message));
 }
 
 fn c_file() {
@@ -385,11 +384,8 @@ fn not_code() {
     spin(30);
     assert!(dialog_of(&w).is_null());
     assert_eq!(messages(), "notes.txt: No code navigation for this file type;");
-    // SAFETY: NULL app or tab
-    unsafe {
-        code_symbols_show(null_mut(), w.tab, Some(on_message));
-        code_symbols_show(w.app, null_mut(), Some(on_message));
-    }
+    code_symbols_show(null_mut(), w.tab, Some(on_message));
+    code_symbols_show(w.app, null_mut(), Some(on_message));
     world_free(w);
     // A C file without any symbol
     let w = world_new("/nowhere/empty.c", "/* nothing */\n", 0);

@@ -147,15 +147,14 @@ fn world_free(w: World) {
 }
 
 fn collect(w: &World, cancellable: *mut gtk4::gio::ffi::GCancellable) {
-    // SAFETY: the world's app and tab; DATA is static
-    unsafe {
-        code_outline_collect(w.app, w.tab, cancellable.cast(), func());
-    }
+    // SAFETY: NULL or a live GCancellable of the test
+    let cancellable: Option<gtk4::gio::Cancellable> =
+        unsafe { (!cancellable.is_null()).then(|| gtk4::glib::translate::from_glib_none(cancellable)) };
+    code_outline_collect(w.app, w.tab, cancellable.as_ref(), func());
 }
 
 fn supported(tab: *mut EditorTab) -> bool {
-    // SAFETY: NULL or the world's tab
-    unsafe { code_outline_supported(tab) != 0 }
+    code_outline_supported(tab)
 }
 
 const C_TEXT: &str = "int b(void) {\n}\n#define MAX 3\nint a(void) {\n}\n";
@@ -317,10 +316,7 @@ fn unsupported() {
     assert!(!supported(null_mut()));
     collect(&w, null_mut());
     assert_eq!(DESTROYED.get(), 1);
-    // SAFETY: no app; DATA is static
-    unsafe {
-        code_outline_collect(null_mut(), w.tab, null_mut(), func());
-    }
+    code_outline_collect(null_mut(), w.tab, None, func());
     assert_eq!(DESTROYED.get(), 2);
     spin(50);
     assert_eq!(answers(), "");

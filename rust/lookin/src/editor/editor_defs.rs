@@ -133,3 +133,29 @@ pub fn tab_container(tab: *const EditorTab) -> Option<gtk4::Widget> {
 pub fn tab_alive(app: *const AppData, tab: *const EditorTab) -> bool {
     !tab.is_null() && app_tabs(app).iter().any(|&t| std::ptr::eq(t, tab))
 }
+
+/// Whether tab is open in the current workspace or another one
+pub fn tab_open_anywhere(app: *const AppData, tab: *const EditorTab) -> bool {
+    let Some(a) = app_ref(app) else { return false };
+    let listed = |mut l: *mut gtk4::glib::ffi::GList| {
+        // SAFETY: a GList of the application's live tabs
+        unsafe {
+            while !l.is_null() {
+                if std::ptr::eq((*l).data.cast::<EditorTab>(), tab) {
+                    return true;
+                }
+                l = (*l).next;
+            }
+        }
+        false
+    };
+    listed(a.editors)
+        || (0..a.num_workspaces).any(|i| i != a.current_ws && listed(a.workspaces[i as usize].editors))
+}
+
+/// The window of the application app (None: none)
+pub fn app_window(app: *const AppData) -> Option<gtk4::Window> {
+    let a = app_ref(app)?;
+    // SAFETY: the application's window is NULL or a live GtkWindow
+    unsafe { crate::widgets::dialog::window_of(a.window).map(|w| (*w).clone()) }
+}
