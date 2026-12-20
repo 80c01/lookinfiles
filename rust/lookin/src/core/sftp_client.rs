@@ -81,7 +81,6 @@ pub struct SftpEntry {
 extern "C" {
 
     pub(crate) fn g_bytes_new(data: *const c_void, size: usize) -> *mut c_void;
-    pub(crate) fn g_bytes_ref(bytes: *mut c_void) -> *mut c_void;
     pub(crate) fn g_bytes_unref(bytes: *mut c_void);
     pub(crate) fn g_bytes_get_data(bytes: *mut c_void, size: *mut usize) -> *const c_void;
     fn g_object_ref(object: *mut c_void) -> *mut c_void;

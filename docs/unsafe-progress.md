@@ -7,8 +7,8 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 8294 | -12047 |
-| raw_ptr | 38798 | 11637 | -27161 |
+| unsafe | 20341 | 8297 | -12044 |
+| raw_ptr | 38798 | 11630 | -27168 |
 | extern_fn | 6957 | 1300 | -5657 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
@@ -119,7 +119,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 
 ## Step 4: layer 1 (foundation): 82.8 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 143 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 1464 now). 112 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
+Progress = the share of `unsafe` + raw pointers gone from the 143 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 1462 now). 112 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -154,7 +154,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 143 modules of lay
 | core/remote_disks.rs | 5 | 0 | 18 | 0 | safe |
 | core/run_time.rs | 0 | 0 | 1 | 0 | safe |
 | core/settings_store.rs | 5 | 0 | 13 | 0 | safe |
-| core/sftp_client.rs | 61 | 61 | 292 | 290 | in progress |
+| core/sftp_client.rs | 61 | 61 | 292 | 288 | in progress |
 | core/sftp_proto.rs | 20 | 0 | 46 | 0 | safe |
 | core/ssh_askpass.rs | 18 | 4 | 122 | 6 | in progress |
 | core/ssh_session.rs | 60 | 57 | 235 | 229 | in progress |
@@ -269,7 +269,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 143 modules of lay
 
 ## Step 5: widgets and features (layers 2 to 5): 71.7 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 327 modules above layer 1 since the crates of step 5 came in (27689 then, 7830 now). 104 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 327 modules above layer 1 since the crates of step 5 came in (27689 then, 7828 now). 104 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
@@ -278,7 +278,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 327 modules above 
 | chrome/ | 13 | 0 | 1817 | 568 |
 | clock/ | 1 | 1 | 199 | 0 |
 | code/ | 32 | 16 | 2978 | 401 |
-| core/ | 23 | 1 | 2028 | 1811 |
+| core/ | 23 | 1 | 2028 | 1809 |
 | debug/ | 8 | 4 | 1160 | 94 |
 | diskuse/ | 7 | 0 | 761 | 237 |
 | editor/ | 25 | 1 | 2646 | 1301 |

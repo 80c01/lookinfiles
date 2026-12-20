@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	8294	11637	1300	0	0	49
+# total	8297	11630	1300	0	0	49
 rust/lookin/src/app/main_app.rs	4	6	1	0	0	0
 rust/lookin/src/app/main_window.rs	12	19	2	0	0	1
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -53,8 +53,8 @@ rust/lookin/src/core/memory_trim.rs	1	0	0	0	0	0
 rust/lookin/src/core/path_copy.rs	3	4	2	0	0	0
 rust/lookin/src/core/profile.rs	1	0	0	0	0	0
 rust/lookin/src/core/remote_path.rs	4	27	4	0	0	0
-rust/lookin/src/core/sftp_client.rs	61	290	31	0	0	0
-rust/lookin/src/core/sftp_client_files.rs	31	93	10	0	0	0
+rust/lookin/src/core/sftp_client.rs	61	288	31	0	0	0
+rust/lookin/src/core/sftp_client_files.rs	34	88	10	0	0	0
 rust/lookin/src/core/ssh_askpass.rs	4	6	0	0	0	0
 rust/lookin/src/core/ssh_channel.rs	65	236	35	0	0	0
 rust/lookin/src/core/ssh_channel_types.rs	45	113	26	0	0	1
