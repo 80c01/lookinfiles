@@ -28,7 +28,6 @@ use gtk4::glib::ffi as gffi;
 use gtk4::prelude::PixbufLoaderExt;
 use std::ffi::{c_void, CStr, CString};
 use std::io::Write;
-use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::ptr::null_mut;
 use std::time::Instant;
@@ -138,7 +137,7 @@ fn bench_scan(dir: &Path, n: u32) -> i32 {
         eprintln!("bench: cannot make {}", dir.display());
         return 1;
     }
-    let cdir = CString::new(dir.as_os_str().as_bytes()).unwrap_or_default();
+    let cdir = CString::new(crate::glib::path_bytes(dir)).unwrap_or_default();
     let sorts = [(SORT_NAME, "name"), (SORT_DATE, "date"), (SORT_SIZE, "size"), (SORT_EXT, "extension")];
     let mut scan_name_ms = 0.0;
     for (s, (sort, name)) in sorts.iter().enumerate() {

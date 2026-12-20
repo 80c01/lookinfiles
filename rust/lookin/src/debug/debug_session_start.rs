@@ -166,10 +166,11 @@ pub(super) fn launch(s: &S) {
     debug_tab_clear(s.app);
     s.generation.set(s.generation.get().wrapping_add(1));
     let argv_v = s.adapter_argv.borrow().clone();
-    let argv: Vec<&std::ffi::OsStr> =
-        argv_v.iter().map(|a| <std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(a)).collect();
+    let argv_p: Vec<std::path::PathBuf> = argv_v.iter().map(|a| crate::glib::path_from_bytes(a)).collect();
+    let argv: Vec<&std::ffi::OsStr> = argv_p.iter().map(|a| a.as_os_str()).collect();
     let cwd_v = s.cwd.borrow().clone();
-    let cwd = cwd_v.as_deref().map(|c| std::path::Path::new(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(c)));
+    let cwd_p = cwd_v.as_deref().map(crate::glib::path_from_bytes);
+    let cwd = cwd_p.as_deref();
     let (w1, w2, w3) = (Rc::downgrade(s), Rc::downgrade(s), Rc::downgrade(s));
     let started = dap_client_new(&argv, cwd,
                                  Some(Box::new(move |c: &DapClient, msg: &DapMessage| {

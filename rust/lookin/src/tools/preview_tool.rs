@@ -18,7 +18,7 @@ use crate::preview::preview_formats::{preview_format_build_file, preview_format_
 use std::collections::HashMap;
 use std::ffi::{c_int, CString};
 use std::io::Read;
-use std::os::unix::ffi::OsStrExt;
+use crate::glib::path_bytes;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -48,7 +48,7 @@ fn collect(path: &Path, files: &mut Vec<PathBuf>, max: usize) {
     let names: Vec<_> = dir
         .flatten()
         .map(|e| e.file_name())
-        .filter(|n| !n.as_bytes().starts_with(b"."))
+        .filter(|n| !path_bytes(Path::new(n)).starts_with(b"."))
         .collect();
     for name in names {
         let child = path.join(name);
@@ -59,11 +59,11 @@ fn collect(path: &Path, files: &mut Vec<PathBuf>, max: usize) {
 }
 
 fn c_path(path: &Path) -> CString {
-    CString::new(path.as_os_str().as_bytes()).unwrap_or_default()
+    CString::new(path_bytes(path)).unwrap_or_default()
 }
 
 fn c_name(path: &Path) -> CString {
-    CString::new(path.file_name().map_or(&b""[..], |n| n.as_bytes())).unwrap_or_default()
+    CString::new(path.file_name().map_or(Vec::new(), |n| path_bytes(Path::new(n)).into_owned())).unwrap_or_default()
 }
 
 /// The label of a kind
