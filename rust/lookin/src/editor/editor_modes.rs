@@ -333,7 +333,7 @@ pub unsafe extern "C" fn editor_save_tab_as(app: *mut AppData, tab: *mut EditorT
         let msg = crate::glib::g_strdup_printf(c"Cannot save to %s: %s".as_ptr(), shown, reason.as_ptr());
         glib::g_free(shown.cast());
         if (*tab).mode == EDITOR_MODE_EMACS {
-            emacs_echo(tab, msg);
+            emacs_echo(tab, &String::from_utf8_lossy(crate::glib::cstr(msg).unwrap_or_default()));
         } else if (*tab).mode == EDITOR_MODE_VIM {
             vim_echo(tab, msg);
         }
@@ -366,7 +366,7 @@ pub unsafe extern "C" fn editor_save_tab_as(app: *mut AppData, tab: *mut EditorT
         let shown = remote_path_display(app, (*tab).path);
         let msg = crate::glib::g_strdup_printf(c"Wrote %s".as_ptr(), shown);
         glib::g_free(shown.cast());
-        emacs_echo(tab, msg);
+        emacs_echo(tab, &String::from_utf8_lossy(crate::glib::cstr(msg).unwrap_or_default()));
         glib::g_free(msg.cast());
     } else if (*tab).mode == EDITOR_MODE_VIM {
         let msg = crate::glib::g_strdup_printf(c"\"%s\" %dL, %dB written".as_ptr(), (*tab).name, line_count,
@@ -1032,7 +1032,7 @@ pub unsafe extern "C" fn editor_modes_init_tab(app: *mut AppData, tab: *mut Edit
     }
 
     notepad_build_ui(tab, st);
-    emacs_build_ui(tab, st);
+    emacs_build_ui(tab, &mut *st);
     vim_build_ui(tab, st);
     // Add all 3 boxes to tab container
     gtk::gtk_box_append((*tab).container.cast(), (*st).np_box.p());
@@ -1199,7 +1199,7 @@ fn watch_hook_notify(tab: *mut EditorTab, msg: &str, is_error: bool) {
                 vim_echo(tab, msg);
             }
         } else if is_emacs_like((*tab).mode) {
-            emacs_echo(tab, msg);
+            emacs_echo(tab, &String::from_utf8_lossy(crate::glib::cstr(msg).unwrap_or_default()));
         } else if !(*tab).app.is_null() {
             app_notice((*tab).app, msg, FALSE);
         }
@@ -1261,7 +1261,7 @@ unsafe fn dispatch_key(app: *mut AppData, tab: *mut EditorTab, st: *mut EditorMo
        && is_key(keyval, gdk::GDK_KEY_u, gdk::GDK_KEY_U)
     {
         (*st).emacs_universal_arg = TRUE;
-        emacs_echo(tab, c"C-u-".as_ptr());
+        emacs_echo(tab, "C-u-");
         return TRUE;
     }
 
@@ -1289,11 +1289,11 @@ unsafe fn dispatch_key(app: *mut AppData, tab: *mut EditorTab, st: *mut EditorMo
         if (*tab).mode == EDITOR_MODE_VIM {
             return vim_handle_key(tab, st, keyval, state);
         }
-        return emacs_handle_key(tab, st, keyval, state);
+        return emacs_handle_key(tab, keyval, state);
     }
 
     if (*tab).mode == EDITOR_MODE_EMACS {
-        return emacs_handle_key(tab, st, keyval, state);
+        return emacs_handle_key(tab, keyval, state);
     }
     if (*tab).mode == EDITOR_MODE_VIM {
         return vim_handle_key(tab, st, keyval, state);
@@ -1395,7 +1395,7 @@ pub unsafe extern "C" fn editor_mode_message(tab: *mut EditorTab, msg: *const c_
     let st = state_of(tab);
     (*st).diag_shown = FALSE;
     if is_emacs_like((*tab).mode) {
-        emacs_echo(tab, msg);
+        emacs_echo(tab, &String::from_utf8_lossy(crate::glib::cstr(msg).unwrap_or_default()));
     } else if (*tab).mode == EDITOR_MODE_VIM {
         vim_echo(tab, msg);
     } else if !(*st).np_status_label.is_none() {

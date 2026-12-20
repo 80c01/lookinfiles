@@ -14,7 +14,7 @@ use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_
 use crate::editor::editor_fold::editor_fold_emacs_prefix;
 use crate::editor::editor_modes_private::{EditorModeState, EMACS_MINI_NONE, EMACS_PREFIX_NONE};
 use crate::gettext::tr;
-use crate::glib::{cstring, Gboolean, FALSE, TRUE};
+use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::gtk_glue::{borrow_c, get_data_ptr, set_data_ptr};
 use crate::latex::latex_edit;
 use crate::widgets::dialog::{window_of, AppDialog};
@@ -407,17 +407,17 @@ unsafe fn take_answer(tab: *mut EditorTab, answer: &[u8], env: bool) -> bool {
     true
 }
 
-unsafe extern "C" fn on_emacs_answer(tab: *mut EditorTab, text: *const c_char, data: *mut c_char) {
-    take_answer(tab, crate::glib::cstr(text).unwrap_or_default(), crate::glib::cstr(data) == Some(b"env"));
+fn on_emacs_answer(tab: *mut EditorTab, text: Option<&str>, data: Option<&str>) {
+    // SAFETY: the tab of the prompt, alive while it answers
+    unsafe { take_answer(tab, text.unwrap_or_default().as_bytes(), data == Some("env")) };
 }
 
 unsafe fn emacs_ask(tab: *mut EditorTab, env: bool) {
     let mut text: Vec<u8> = if env { b"Environment type (default ".to_vec() } else { b"Macro (default ".to_vec() };
     text.extend_from_slice(&default_name(env));
     text.extend_from_slice(b"): ");
-    let prompt = cstring(&text);
-    emacs_prompt(tab, prompt.as_ptr(), c"".as_ptr(), Some(on_emacs_answer),
-                 crate::glib::strdup(if env { b"env" } else { b"command" }));
+    emacs_prompt(tab, &String::from_utf8_lossy(&text), "", Some(std::rc::Rc::new(on_emacs_answer)),
+                 Some(if env { "env" } else { "command" }.to_string()));
 }
 
 /// tr() as a Rust string

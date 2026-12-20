@@ -300,11 +300,11 @@ fn answer_prompt(text: Option<&str>) {
         assert_eq!((*st).emacs_mini_mode, EMACS_MINI_CALLBACK);
         assert!((*st).emacs_prompt_cb.is_some());
         let Some(text) = text else {
-            let cb = (*st).emacs_prompt_cb.expect("a callback");
+            let cb = (*st).emacs_prompt_cb.take().expect("a callback");
             let data = (*st).emacs_prompt_data.take();
             (*st).emacs_prompt_cb = None;
             emacs_close_minibuffer(&mut (*cur).tab);
-            cb(&mut (*cur).tab, std::ptr::null(), data.as_ref().map_or(null_mut(), |d| d.as_ptr().cast_mut()));
+            cb(&mut (*cur).tab, None, data.as_deref());
             return;
         };
         let c = cstr(text);

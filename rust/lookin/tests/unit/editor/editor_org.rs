@@ -159,7 +159,7 @@ fn flush_prompt() {
         }
         events_push(&format!("[prompt '{}' '{}' {}]", text,
                              borrowed(g::gtk_editable_get_text(st.emacs_mb_entry.p().cast())).unwrap_or(""),
-                             st.emacs_prompt_data.as_deref().and_then(|c| c.to_str().ok()).unwrap_or("-")));
+                             st.emacs_prompt_data.as_deref().unwrap_or("-")));
         if let Some(completions) = &st.emacs_completions {
             events_push(&format!("[completions {}", st.emacs_complete_word));
             for c in completions {

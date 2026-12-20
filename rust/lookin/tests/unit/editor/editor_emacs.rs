@@ -180,7 +180,7 @@ fn world_new(name: Option<&str>, text: &str) -> *mut World {
         g::gtk_box_append((*t).tab_label.cast(), g::gtk_image_new());
         g::gtk_box_append((*t).tab_label.cast(), g::gtk_label_new(null()));
         let st: *mut EditorModeState = &raw mut (*w).st;
-        emacs_build_ui(t, st);
+        emacs_build_ui(t, &mut *st);
         // the other modes' bars too: the real editor_set_tab_mode() switches
         notepad_build_ui(t, st);
         vim_build_ui(t, st);
@@ -334,8 +334,7 @@ fn buf(w: *mut World) -> *mut g::GtkTextBuffer {
 }
 
 fn key(w: *mut World, keyval: i32, mods: gdk::GdkModifierType) -> bool {
-    // SAFETY: the world's tab and state
-    unsafe { emacs_handle_key(tabp(w), st(w), keyval as c_uint, mods as c_uint) != 0 }
+    emacs_handle_key(tabp(w), keyval as c_uint, mods as c_uint) != 0
 }
 
 /// Feed the minibuffer's key controller
@@ -421,9 +420,7 @@ fn mini_mode(w: *mut World) -> EmacsMiniMode {
 }
 
 fn emacs_echo_(w: *mut World, msg: Option<&str>) {
-    let c = msg.map(cstr);
-    // SAFETY: the world's tab, a string or NULL
-    unsafe { emacs_echo(tabp(w), c.as_ref().map_or(null(), |c| c.as_ptr())) };
+    emacs_echo(tabp(w), msg.unwrap_or_default());
 }
 
 /// The cursor's line after an alignment, as an event: its leading spaces
@@ -668,7 +665,7 @@ fn echo_case() {
     let w = world_new(Some("a.txt"), "x");
     // SAFETY: the world's tab, state and widgets
     unsafe {
-        emacs_echo(null_mut(), c"x".as_ptr()); // nothing
+        emacs_echo(null_mut(), "x"); // nothing
         g::gtk_widget_add_css_class((*w).st.emacs_mb_echo.p(), c"editor-diag-error".as_ptr());
         (*w).st.diag_shown = 1;
         emacs_echo_(w, Some("hello"));
@@ -693,18 +690,24 @@ fn echo_case() {
     world_free(w);
 }
 
-unsafe extern "C" fn on_answer(tab: *mut EditorTab, text: *const c_char, data: *mut c_char) {
+fn on_answer(tab: *mut EditorTab, text: Option<&str>, d: Option<&str>) {
     let w = the_world();
     ANSWERS.with(|a| a.set(a.get() + 1));
     // closed before the callback
-    assert_eq!((*w).st.emacs_mini_mode, EMACS_MINI_NONE);
-    assert!((*w).st.emacs_prompt_cb.is_none());
-    assert!((*w).st.emacs_prompt_data.is_none());
-    let d = borrowed(data);
-    events_push(&format!("[answer {} '{}' {}]", tab_id(tab), borrowed(text).unwrap_or("(null)"), d.unwrap_or("-")));
-    if d == Some("again") {
-        emacs_prompt(tab, c"Next: ".as_ptr(), null(), Some(on_answer), gstr("next"));
+    // SAFETY: the world of the case
+    unsafe {
+        assert_eq!((*w).st.emacs_mini_mode, EMACS_MINI_NONE);
+        assert!((*w).st.emacs_prompt_cb.is_none());
+        assert!((*w).st.emacs_prompt_data.is_none());
     }
+    events_push(&format!("[answer {} '{}' {}]", tab_id(tab), text.unwrap_or("(null)"), d.unwrap_or("-")));
+    if d == Some("again") {
+        emacs_prompt(tab, "Next: ", "", answer_cb(), Some("next".into()));
+    }
+}
+
+fn answer_cb() -> EmacsPromptFunc {
+    Some(std::rc::Rc::new(on_answer))
 }
 
 fn names(items: &[&str]) -> Vec<String> {
@@ -712,22 +715,15 @@ fn names(items: &[&str]) -> Vec<String> {
 }
 
 fn prompt_(w: *mut World, prompt: &str, initial: Option<&str>, cb: EmacsPromptFunc, data: Option<&str>) {
-    let p = cstr(prompt);
-    let i = initial.map(cstr);
-    // SAFETY: the world's tab; data given over
-    unsafe {
-        emacs_prompt(tabp(w), p.as_ptr(), i.as_ref().map_or(null(), |c| c.as_ptr()), cb, data.map_or(null_mut(), gstr))
-    };
+    emacs_prompt(tabp(w), prompt, initial.unwrap_or_default(), cb, data.map(String::from));
 }
 
 fn set_completions(w: *mut World, a: Vec<String>, word: bool) {
-    // SAFETY: the world's tab
-    unsafe { emacs_prompt_set_completions(tabp(w), a, word) };
+    emacs_prompt_set_completions(tabp(w), a, word);
 }
 
 fn close_mb(w: *mut World) {
-    // SAFETY: the world's tab
-    unsafe { emacs_close_minibuffer(tabp(w)) };
+    emacs_close_minibuffer(tabp(w));
 }
 
 fn prompt() {
@@ -739,7 +735,7 @@ fn prompt() {
     // SAFETY: the world's state and widgets
     unsafe {
         g::gtk_widget_grab_focus((*w).tab.view);
-        prompt_(w, "Question: ", Some("init"), Some(on_answer), Some("d1"));
+        prompt_(w, "Question: ", Some("init"), answer_cb(), Some("d1"));
         assert_eq!((*st).emacs_mini_mode, EMACS_MINI_CALLBACK);
         assert_eq!(label((*st).emacs_mb_prompt.p()), "Question: ");
         assert_eq!(entry(w), "init");
@@ -750,10 +746,10 @@ fn prompt() {
         assert!(g::gtk_widget_has_focus((*st).emacs_mb_entry.p()) != 0
             || g::gtk_widget_is_focus((*st).emacs_mb_entry.p()) != 0
             || g::gtk_widget_is_ancestor(g::gtk_root_get_focus((*w).win.cast()), (*st).emacs_mb_entry.p()) != 0);
-        assert_eq!((*st).emacs_prompt_data.as_deref().and_then(|c| c.to_str().ok()), Some("d1"));
+        assert_eq!((*st).emacs_prompt_data.as_deref(), Some("d1"));
         assert!((*st).emacs_completions.is_none()); // none for a prompt
         // another prompt replaces it (its data freed)
-        prompt_(w, "Other: ", None, Some(on_answer), Some("again"));
+        prompt_(w, "Other: ", None, answer_cb(), Some("again"));
         assert_eq!(entry(w), "");
         activate(w, "yes");
         assert_eq!(ANSWERS.with(Cell::get), 1);
@@ -761,7 +757,7 @@ fn prompt() {
         events_are("[answer t0 'yes' again]");
         assert_eq!((*st).emacs_mini_mode, EMACS_MINI_CALLBACK);
         assert_eq!(label((*st).emacs_mb_prompt.p()), "Next: ");
-        assert_eq!((*st).emacs_prompt_data.as_deref().and_then(|c| c.to_str().ok()), Some("next"));
+        assert_eq!((*st).emacs_prompt_data.as_deref(), Some("next"));
         activate(w, "");
         events_are("[answer t0 '' next]");
         assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
@@ -775,7 +771,7 @@ fn prompt() {
         assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
         events_are("");
         // typing hides the hint; C-g and Escape quit; Ctrl+Tab does nothing
-        prompt_(w, "Q: ", Some(""), Some(on_answer), None);
+        prompt_(w, "Q: ", Some(""), answer_cb(), None);
         g::gtk_widget_set_visible((*st).emacs_mb_echo.p(), 1);
         type_(w, "a");
         assert!(!visible((*st).emacs_mb_echo.p()));
@@ -788,7 +784,7 @@ fn prompt() {
         assert!(mb_key(w, gdk::GDK_KEY_G, gdk::GDK_CONTROL_MASK));
         assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
         assert_eq!(echo(w), "Quit");
-        prompt_(w, "Q: ", Some(""), Some(on_answer), None);
+        prompt_(w, "Q: ", Some(""), answer_cb(), None);
         emacs_echo_(w, Some(""));
         assert!(mb_key(w, gdk::GDK_KEY_Escape, 0));
         assert_eq!(echo(w), "Quit");
@@ -819,7 +815,7 @@ fn completion() {
     let st = st(w);
     // SAFETY: the world's state and widgets
     unsafe {
-        prompt_(w, "Tags: ", Some(""), Some(on_answer), None);
+        prompt_(w, "Tags: ", Some(""), answer_cb(), None);
         complete(w, "x", "x", Some("[No completions]"));
         set_completions(w, names(&[]), false);
         complete(w, "x", "x", Some("[No completions]"));
@@ -868,7 +864,7 @@ fn completion() {
         assert!(mb_key(w, gdk::GDK_KEY_KP_Tab, 0));
         assert_eq!(entry(w), "zeta");
         // a prompt drops the completions; closing too
-        prompt_(w, "Again: ", Some(""), Some(on_answer), None);
+        prompt_(w, "Again: ", Some(""), answer_cb(), None);
         assert!((*st).emacs_completions.is_none());
         set_completions(w, names(&["a"]), true);
         close_mb(w);
@@ -1839,8 +1835,7 @@ fn isearch() {
 }
 
 fn isearch_exit_(w: *mut World, accept: bool) {
-    // SAFETY: the world's tab
-    unsafe { emacs_isearch_exit(tabp(w), accept as c_int) };
+    emacs_isearch_exit(tabp(w), accept as c_int);
 }
 
 fn isearch_exit() {

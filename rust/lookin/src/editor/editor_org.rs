@@ -94,7 +94,7 @@ unsafe fn org_echo(tab: *mut EditorTab, msg: *const c_char) {
             gtk::gtk_label_set_text((*st).np_status_label.p().cast(), if msg.is_null() { c"".as_ptr() } else { msg });
         }
     } else {
-        emacs_echo(tab, msg);
+        emacs_echo(tab, &String::from_utf8_lossy(crate::glib::cstr(msg).unwrap_or_default()));
     }
 }
 
@@ -656,7 +656,14 @@ unsafe fn can_prompt(tab: *mut EditorTab) -> bool {
 }
 
 fn prompt_cb(f: unsafe extern "C" fn(*mut EditorTab, *const c_char, *mut c_char)) -> EmacsPromptFunc {
-    Some(f)
+    Some(std::rc::Rc::new(move |tab, text, data| {
+        let text = text.map(|t| crate::glib::cstring(t.as_bytes()));
+        let data = data.map(|d| crate::glib::cstring(d.as_bytes()));
+        // SAFETY: f reads the strings during the call (NULL for None)
+        unsafe {
+            f(tab, text.as_ref().map_or(null(), |t| t.as_ptr()), data.as_ref().map_or(null_mut(), |d| d.as_ptr().cast_mut()))
+        }
+    }))
 }
 
 /// data: "SCHEDULED", "DEADLINE", "<" (active timestamp) or "[" (inactive)
@@ -725,9 +732,8 @@ unsafe fn prompt_date(tab: *mut EditorTab, what: &CStr) {
         low[0] = low[0].to_ascii_uppercase();
         [&low[..], b" (today, +3, +2w, mon, 2026-11-02 10:00, none): "].concat()
     };
-    let prompt = std::ffi::CString::new(prompt).unwrap_or_default();
-    let data = gstrdup(&[if with_time { &b"@"[..] } else { &b""[..] }, w].concat());
-    emacs_prompt(tab, prompt.as_ptr(), c"".as_ptr(), prompt_cb(on_date_answer), data);
+    let data = String::from_utf8_lossy(&[if with_time { &b"@"[..] } else { &b""[..] }, w].concat()).into_owned();
+    emacs_prompt(tab, &String::from_utf8_lossy(&prompt), "", prompt_cb(on_date_answer), Some(data));
 }
 
 unsafe extern "C" fn on_tags_answer(tab: *mut EditorTab, text: *const c_char, _data: *mut c_char) {
@@ -748,8 +754,8 @@ unsafe fn prompt_tags(tab: *mut EditorTab) {
     }
     let cfg = org_doc::org_todo_config_new(&lines);
     let tags = org_doc::org_get_tags(&lines, h, Some(&cfg)).unwrap_or_default();
-    let initial = crate::glib::cstring(if tags.len() >= 2 { &tags[1..tags.len() - 1] } else { b"" });
-    emacs_prompt(tab, c"Tags (a:b or a b): ".as_ptr(), initial.as_ptr(), prompt_cb(on_tags_answer), null_mut());
+    let initial = String::from_utf8_lossy(if tags.len() >= 2 { &tags[1..tags.len() - 1] } else { b"" }).into_owned();
+    emacs_prompt(tab, "Tags (a:b or a b): ", &initial, prompt_cb(on_tags_answer), None);
     let tag_names = org_doc::org_collect_tags(&lines, Some(&cfg)).iter().map(|t| String::from_utf8_lossy(t).into_owned()).collect();
     emacs_prompt_set_completions(tab, tag_names, true);
 }
@@ -762,20 +768,20 @@ unsafe extern "C" fn on_link_desc_answer(tab: *mut EditorTab, text: *const c_cha
 }
 
 unsafe extern "C" fn on_link_answer(tab: *mut EditorTab, text: *const c_char, _data: *mut c_char) {
-    let target = glib::g_strchomp(glib::g_strchug(glib::g_strdup(text)));
-    if *target == 0 {
-        glib::g_free(target.cast());
+    let text = String::from_utf8_lossy(cbytes(text)).into_owned();
+    let target = text.trim_matches(|c| matches!(c, ' ' | '\t' | '\n' | '\x0b' | '\x0c' | '\r')); // g_strstrip()
+    if target.is_empty() {
         org_echo(tab, c"No link inserted".as_ptr());
         return;
     }
-    emacs_prompt(tab, c"Description: ".as_ptr(), c"".as_ptr(), prompt_cb(on_link_desc_answer), target);
+    emacs_prompt(tab, "Description: ", "", prompt_cb(on_link_desc_answer), Some(target.to_string()));
 }
 
 unsafe fn prompt_link(tab: *mut EditorTab) {
     if !can_prompt(tab) {
         return;
     }
-    emacs_prompt(tab, c"Link (URL, file:path, *Heading): ".as_ptr(), c"".as_ptr(), prompt_cb(on_link_answer), null_mut());
+    emacs_prompt(tab, "Link (URL, file:path, *Heading): ", "", prompt_cb(on_link_answer), None);
     // Tab completes internal links to the headings of the file
     let lines = buffer_lines(tab);
     let cfg = org_doc::org_todo_config_new(&lines);
@@ -1244,7 +1250,7 @@ unsafe fn do_action(tab: *mut EditorTab, act: Act) -> bool {
         }
         Act::RegexpTree => {
             if can_prompt(tab) {
-                emacs_prompt(tab, c"Regexp: ".as_ptr(), c"".as_ptr(), prompt_cb(on_regexp_answer), null_mut());
+                emacs_prompt(tab, "Regexp: ", "", prompt_cb(on_regexp_answer), None);
             }
             true
         }

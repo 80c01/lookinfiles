@@ -6,7 +6,7 @@ use crate::core::app_types::{AppData, EditorTab};
 use crate::glib::Gboolean;
 use gtk4::ffi::GtkWidget;
 use gtk4::prelude::Cast as _;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
+use std::ffi::{c_int, c_uint, c_void, CStr};
 
 /// EmacsPrefix
 pub type EmacsPrefix = c_int;
@@ -35,9 +35,9 @@ pub const ORG_PREFIX_C_C_C_X: OrgPrefix = 2;
 pub const ORG_PREFIX_SPARSE: OrgPrefix = 3;
 pub const ORG_PREFIX_PRIORITY: OrgPrefix = 4;
 
-/// EmacsPromptFunc: answer of emacs_prompt(): text typed, data given to
-/// emacs_prompt()
-pub type EmacsPromptFunc = Option<unsafe extern "C" fn(tab: *mut EditorTab, text: *const c_char, data: *mut c_char)>;
+/// EmacsPromptFunc: answer of emacs_prompt(): text typed (None: no
+/// answer), data given to emacs_prompt()
+pub type EmacsPromptFunc = Option<std::rc::Rc<dyn Fn(*mut EditorTab, Option<&str>, Option<&str>)>>;
 
 pub use crate::vim::vim_engine::VimEngine;
 
@@ -118,7 +118,7 @@ pub struct EditorModeState {
     pub emacs_block_tick: c_uint,
     pub emacs_block_frames: c_int,
     pub emacs_prompt_cb: EmacsPromptFunc,
-    pub emacs_prompt_data: Option<CString>,
+    pub emacs_prompt_data: Option<String>,
     pub emacs_completions: Option<Vec<String>>,
     pub emacs_complete_word: Gboolean,
     pub emacs_universal_arg: Gboolean,
@@ -303,6 +303,12 @@ pub fn mode_state_mut<'a>(tab: *mut EditorTab) -> Option<&'a mut EditorModeState
     // SAFETY: NULL or an editor tab, its mode state NULL or its own (alive
     // with the tab)
     unsafe { mode_state(tab).as_mut() }
+}
+
+/// f with the mode state of tab (None for NULL or no state). f calls
+/// nothing that may reach the state again (no widget call, no signal)
+pub fn with_state<T>(tab: *mut EditorTab, f: impl FnOnce(&mut EditorModeState) -> T) -> Option<T> {
+    mode_state_mut(tab).map(f)
 }
 
 /// The Vim engine of a tab in Vim mode (tab NULL or an editor tab)

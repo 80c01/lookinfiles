@@ -131,6 +131,13 @@ pub unsafe fn gtk_label_set_text(label: *mut c_void, text: *const std::ffi::c_ch
     }
 }
 
+/// gtk_label_set_text() through the LABEL_SET_TEXT hook, of a label
+pub fn label_set_text(label: &gtk4::Label, text: &str) {
+    let text = crate::glib::cstring(text.as_bytes());
+    // SAFETY: a live label, a C string
+    unsafe { gtk_label_set_text(gtk4::glib::object::ObjectType::as_ptr(label).cast(), text.as_ptr()) }
+}
+
 /// editor_fold's built-in scan in a worker thread: started (false), its
 /// result handed over (true); the test of editor_fold counts them
 pub static FOLD_SCAN: Hook<fn(bool)> = Hook::new();
