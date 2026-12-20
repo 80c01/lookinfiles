@@ -568,7 +568,7 @@ unsafe fn show_summary(app: *mut AppData, summary: *const c_char, lines: Option<
         if canvas {
             // The page as the Canvas tab draws it; else the text summary
             // with its pictures
-            if canvas_preview_show(app, full) != FALSE {
+            if canvas_preview_show(app, crate::glib::cstr(full)) != FALSE {
                 gtk::gtk_text_buffer_set_text((*app).buffer, summary, -1);
             } else {
                 let buffer: gtk4::TextBuffer = from_glib_none((*app).buffer);

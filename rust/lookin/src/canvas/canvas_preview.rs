@@ -3,6 +3,8 @@
 //! from the top-left corner of the page. Ctrl+wheel zooms, a middle-button
 //! drag moves the view. Shown as the "canvas" page of the preview stack.
 
+#![forbid(unsafe_code)]
+
 use crate::canvas::canvas_bind::canvas_bind_follow;
 use crate::canvas::canvas_doc::CanvasDoc;
 use crate::canvas::canvas_item::{canvas_item_bounds_of, canvas_item_new};
@@ -10,12 +12,12 @@ use crate::canvas::canvas_page_private::{FALSE, TRUE};
 use crate::canvas::canvas_view::canvas_view_ensure_css;
 use crate::canvas::canvas_viewport::CanvasViewport;
 use crate::core::app_types::AppData;
+use crate::editor::editor_defs::{app_ref, widget_of};
 use crate::glib::Gboolean;
 use crate::gtk_glue::adopt;
 use gtk4 as gtk;
-use gtk4::glib::translate::from_glib_none;
 use gtk4::prelude::*;
-use std::ffi::{c_char, c_int};
+use std::ffi::c_int;
 
 const STACK_NAME: &str = "canvas";
 const PAGE_MARGIN: c_int = 400; // room around the blocks, as on the Canvas tab
@@ -88,19 +90,15 @@ pub fn canvas_preview_show_dir(stack: &gtk::Stack, dir: &std::path::Path) -> boo
 }
 
 /// Show the note in directory dir; FALSE (nothing changed) when its page
-/// cannot be read or has no block
-///
-/// # Safety
-/// `app` NULL or the application, `dir` NULL or a C string.
-pub unsafe fn canvas_preview_show(app: *mut AppData, dir: *const c_char) -> Gboolean {
-    if app.is_null() || (*app).preview_stack.is_null() || dir.is_null() {
-        return FALSE;
-    }
-    let stack: gtk::Widget = from_glib_none((*app).preview_stack);
+/// cannot be read or has no block (app NULL or the application, raw until
+/// step 6)
+pub fn canvas_preview_show(app: *mut AppData, dir: Option<&[u8]>) -> Gboolean {
+    let (Some(a), Some(dir)) = (app_ref(app), dir) else { return FALSE };
+    let Some(stack) = widget_of::<gtk::Widget>(a.preview_stack) else { return FALSE };
     let Some(stack) = stack.downcast_ref::<gtk::Stack>() else {
         return FALSE;
     };
-    if canvas_preview_show_dir(stack, &crate::glib::path_from_bytes(crate::glib::cstr(dir).unwrap_or_default())) {
+    if canvas_preview_show_dir(stack, &crate::glib::path_from_bytes(dir)) {
         TRUE
     } else {
         FALSE

@@ -5,6 +5,8 @@
 //! its handlers hold it weakly. No RefCell of the page or of a block is
 //! borrowed across a call that can emit a signal (focus, widgets removed).
 
+#![forbid(unsafe_code)]
+
 use crate::canvas::canvas_bind::{canvas_bind_follow, canvas_bind_forget, canvas_bind_release};
 use crate::canvas::canvas_crop::canvas_crop_dialog_show;
 use crate::canvas::canvas_doc::{canvas_doc_new_media_path, CanvasBlock, CanvasDoc};
@@ -19,7 +21,7 @@ use crate::canvas::canvas_text::canvas_text_active_styles;
 use crate::canvas::canvas_toolbar::{canvas_tool_draws, canvas_tool_shape};
 use crate::core::app_events::{app_emit, APP_EVENT_PREVIEW_STALE};
 use crate::core::app_types::AppData;
-use crate::explorer::tree_nav::tree_nav_selected;
+use crate::explorer::tree_nav::tree_nav_selected_row;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use gtk4 as gtk;
 use gtk4::glib;
@@ -496,14 +498,8 @@ pub fn canvas_page_remember(p: &CanvasPage) {
 
 /// The selected row of the explorer is dir
 fn row_is(app: *mut AppData, dir: &Path) -> bool {
-    if app.is_null() {
-        return false;
-    }
-    // SAFETY: the application (AppData stays raw until step 6) and its row
-    unsafe {
-        let row = tree_nav_selected(app);
-        !row.is_null() && crate::glib::cstr((*row).path) == Some(&*crate::glib::path_bytes(dir))
-    }
+    let dir = crate::glib::path_bytes(dir);
+    tree_nav_selected_row(app).is_some_and(|row| !dir.is_empty() && row.path_bytes() == *dir)
 }
 
 /// false when the page cannot be saved

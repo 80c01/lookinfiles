@@ -7,7 +7,7 @@ use crate::support::app::app_new;
 use crate::support::canvas_page_test::page_test_run;
 use crate::support::display::{no_display, window};
 use crate::support::widget_tree::{children, has_class, is_type};
-use crate::support::{cstr, set_contents, setenv, tmp_dir, Suite};
+use crate::support::{set_contents, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use lookin::canvas::canvas_doc::*;
@@ -44,9 +44,7 @@ fn n_children(w: *mut GtkWidget) -> usize {
 }
 
 fn show_note(app: *mut AppData, dir: Option<&Path>) -> bool {
-    let d = dir.map(|d| cstr(d.to_str().unwrap()));
-    // SAFETY: NULL or a live AppData, NULL or a C string
-    unsafe { canvas_preview_show(app, d.as_ref().map_or(std::ptr::null(), |d| d.as_ptr())) != 0 }
+    canvas_preview_show(app, dir.map(|d| d.to_str().unwrap().as_bytes())) != 0
 }
 
 fn size_request(w: *mut GtkWidget) -> (i32, i32) {
