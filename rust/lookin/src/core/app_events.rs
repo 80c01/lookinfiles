@@ -188,6 +188,28 @@ pub fn emit(app: *mut AppData, event: c_int) {
     app_emit(app, event)
 }
 
+/// Ask for path to be previewed at line (-1: none): APP_EVENT_PREVIEW_PATH
+/// with app->preview_request_path, freed after when nothing took it. app
+/// NULL or the application (AppData stays raw until step 6)
+pub fn emit_preview_path(app: *mut AppData, path: &[u8], line: c_int) {
+    if app.is_null() {
+        return;
+    }
+    // SAFETY: app is the application, used on the GTK thread; its request
+    // path is a g_malloc'd string or NULL
+    unsafe {
+        gtk4::glib::ffi::g_free((*app).preview_request_path.cast());
+        (*app).preview_request_path = crate::glib::strdup(path);
+        (*app).preview_request_line = line;
+    }
+    app_emit(app, APP_EVENT_PREVIEW_PATH);
+    // SAFETY: as above (not taken: nothing subscribed)
+    unsafe {
+        gtk4::glib::ffi::g_free((*app).preview_request_path.cast());
+        (*app).preview_request_path = std::ptr::null_mut();
+    }
+}
+
 /// app_layout_begin() for Rust callers
 pub fn layout_begin(app: *mut AppData) {
     app_layout_begin(app)

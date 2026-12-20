@@ -5,18 +5,19 @@
 //! gets there. Space previews the result selected; in the preview notebook,
 //! the Preview tab then comes in front with the focus.
 
-use crate::core::app_events::{app_emit, app_layout_begin, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT,
-                              APP_EVENT_PREVIEW_PATH};
+#![forbid(unsafe_code)]
+
+use crate::core::app_events::{app_emit, app_layout_begin, emit_preview_path, APP_EVENT_CHROME_CHANGED,
+                              APP_EVENT_LAYOUT_REBUILT};
 use crate::core::app_types::AppData;
+use crate::editor::editor_defs::{app_ref, widget_of};
 use crate::search::deep_search_list::DeepSearchList;
 use crate::widgets::after_frame::{after_frame, FrameWait};
 use crate::widgets::focus_route;
-use gtk4::glib::translate::from_glib_none;
 use gtk4::prelude::*;
 use gtk4::glib;
 use std::cell::RefCell;
 use std::ffi::{CStr, CString};
-use std::ptr::null_mut;
 use std::rc::{Rc, Weak};
 
 const PREVIEW_WAIT_MS: u32 = 50; // the result moved to is previewed after the list's next frame
@@ -41,18 +42,14 @@ pub fn deep_search_page_notebook(page: &gtk4::Widget) -> Option<gtk4::Notebook> 
     nb.page_num(page).is_some().then_some(nb)
 }
 
-fn widget_of(ptr: *mut gtk4::ffi::GtkWidget) -> Option<gtk4::Widget> {
-    // SAFETY: NULL or a live widget of the application's data
-    (!ptr.is_null()).then(|| unsafe { from_glib_none(ptr) })
+fn viewer_box_of(app: *mut AppData) -> Option<gtk4::Widget> {
+    widget_of(app_ref(app)?.viewer_box)
 }
 
-/// Show the preview panel when hidden
-///
-/// # Safety
-/// `app` is the application's data.
-pub unsafe fn deep_search_show_preview_panel(app: *mut AppData) {
-    // SAFETY: the caller's application's data
-    let viewer = widget_of(unsafe { (*app).viewer_box });
+/// Show the preview panel when hidden; app is the application's data
+/// (AppData stays raw until step 6)
+pub fn deep_search_show_preview_panel(app: *mut AppData) {
+    let viewer = viewer_box_of(app);
     if let Some(viewer) = viewer.filter(|v| !v.is_visible()) {
         app_layout_begin(app);
         viewer.set_visible(true);
@@ -63,13 +60,11 @@ pub unsafe fn deep_search_show_preview_panel(app: *mut AppData) {
 
 impl Inner {
     fn preview_notebook(&self) -> Option<gtk4::Widget> {
-        // SAFETY: the application's data, alive as long as the page
-        widget_of(unsafe { (*self.app).notebook })
+        widget_of(app_ref(self.app)?.notebook)
     }
 
     fn viewer_box(&self) -> Option<gtk4::Widget> {
-        // SAFETY: as above
-        widget_of(unsafe { (*self.app).viewer_box })
+        viewer_box_of(self.app)
     }
 
     /// Out of the preview notebook: a preview does not hide the results
@@ -83,17 +78,7 @@ impl Inner {
 
     /// Through the event bus: the preview module is not a dependency of search
     fn preview_now(&self, path: &CStr, line: i32) {
-        let app = self.app;
-        // SAFETY: the application's data; its request path is a g_malloc'd string or NULL
-        unsafe {
-            gtk4::glib::ffi::g_free((*app).preview_request_path.cast());
-            (*app).preview_request_path = gtk4::glib::ffi::g_strdup(path.as_ptr());
-            (*app).preview_request_line = line;
-            app_emit(app, APP_EVENT_PREVIEW_PATH);
-            // not taken: nothing subscribed
-            gtk4::glib::ffi::g_free((*app).preview_request_path.cast());
-            (*app).preview_request_path = null_mut();
-        }
+        emit_preview_path(self.app, path.to_bytes(), line);
     }
 
     fn run_pending(&self) {
@@ -151,11 +136,9 @@ fn is_focus_in(view: &gtk4::Widget) -> bool {
 }
 
 impl DeepSearchPreview {
-    /// The preview of the results list of page, the tab
-    ///
-    /// # Safety
-    /// `app` is the application's data, alive as long as the page.
-    pub unsafe fn new(app: *mut AppData, page: &gtk4::Widget, list: &DeepSearchList) -> Self {
+    /// The preview of the results list of page, the tab; app is the
+    /// application's data, alive as long as the page (raw until step 6)
+    pub fn new(app: *mut AppData, page: &gtk4::Widget, list: &DeepSearchList) -> Self {
         let inner = Rc::new(Inner {
             app,
             page: page.downgrade(),
@@ -187,8 +170,7 @@ impl DeepSearchPreview {
         let view = dp.list.view();
         if asked {
             dp.cancel();
-            // SAFETY: the application's data, alive as long as the page
-            unsafe { deep_search_show_preview_panel(dp.app) };
+            deep_search_show_preview_panel(dp.app);
             dp.preview_now(path, line);
             if !dp.beside_preview() {
                 focus_route::preview_from(dp.app, Some(view.upcast_ref()));

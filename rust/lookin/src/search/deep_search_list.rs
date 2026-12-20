@@ -7,9 +7,11 @@
 //! both and copies the path. A range (DeepSearchList::set_range(), the
 //! bars of deep_search_charts) shows only the files in it.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::AppData;
 use crate::core::date_bins::date_bins_day_of;
-use crate::core::path_copy::{path_copy, PATH_COPY_ABSOLUTE};
+use crate::core::path_copy::{copy_path, PATH_COPY_ABSOLUTE};
 use crate::gettext::tr;
 use crate::search::deep_search::DeepHit;
 use crate::search::deep_search_charts::DeepSearchRange;
@@ -254,8 +256,7 @@ impl Inner {
     }
 
     fn copy_path(&self, r: &DsRow) {
-        // SAFETY: the application's data, alive as long as the list; a C string
-        unsafe { path_copy(self.app, r.hit().path.as_ptr(), PATH_COPY_ABSOLUTE) };
+        copy_path(self.app, r.hit().path.to_bytes(), PATH_COPY_ABSOLUTE);
     }
 }
 
@@ -413,11 +414,10 @@ fn add_column(view: &gtk4::ColumnView, title: &str, col: i32, expand: bool, dl: 
     c
 }
 
-/// The list in its scrolled window (DeepSearchList::widget())
-///
-/// # Safety
-/// `app` is the application's data, alive as long as the list.
-pub unsafe fn deep_search_list_new(app: *mut AppData, handlers: Handlers) -> DeepSearchList {
+/// The list in its scrolled window (DeepSearchList::widget()); app is the
+/// application's data, alive as long as the list (AppData stays raw until
+/// step 6)
+pub fn deep_search_list_new(app: *mut AppData, handlers: Handlers) -> DeepSearchList {
     let range: Rc<Cell<Option<DeepSearchRange>>> = Rc::default();
     let inner = Rc::new_cyclic(|weak: &Weak<Inner>| {
         let view = gtk4::ColumnView::new(None::<gtk4::SelectionModel>);

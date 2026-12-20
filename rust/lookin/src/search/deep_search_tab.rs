@@ -669,10 +669,8 @@ fn ensure_page(app: *mut AppData) -> Option<Rc<DeepSearchTab>> {
                 }
             }),
         };
-        // SAFETY: the application's data, alive as long as its pages
-        let list = unsafe { deep_search_list_new(app, handlers) };
-        // SAFETY: as above
-        let preview = unsafe { DeepSearchPreview::new(app, &page_w, &list) };
+        let list = deep_search_list_new(app, handlers);
+        let preview = DeepSearchPreview::new(app, &page_w, &list);
         let charts = deep_search_charts_new(move |range| {
             if let Some(dt) = t2.upgrade() {
                 on_charts_changed(&dt, range);
@@ -789,8 +787,7 @@ fn show_page(app: *mut AppData, dt: &DeepSearchTab) -> bool {
     let Some(nb) = deep_search_page_notebook(&page) else { return false };
     // The preview panel holding the tab shows when hidden
     if is_preview(app, &nb) {
-        // SAFETY: the application's data
-        unsafe { deep_search_show_preview_panel(app) };
+        deep_search_show_preview_panel(app);
     }
     nb.set_current_page(nb.page_num(&page));
     true

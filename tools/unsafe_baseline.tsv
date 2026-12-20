@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	8658	11919	1396	0	0	54
+# total	8644	11919	1396	0	0	54
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -38,7 +38,7 @@ rust/lookin/src/code/code_refs_find.rs	0	12	0	0	0	0
 rust/lookin/src/code/code_rename.rs	1	8	0	0	0	0
 rust/lookin/src/code/code_symbols.rs	0	8	0	0	0	0
 rust/lookin/src/code/code_workspace_symbols.rs	0	6	0	0	0	0
-rust/lookin/src/core/app_events.rs	6	21	3	0	0	0
+rust/lookin/src/core/app_events.rs	8	22	3	0	0	0
 rust/lookin/src/core/app_paths.rs	0	1	1	0	0	0
 rust/lookin/src/core/app_types.rs	0	136	0	0	0	0
 rust/lookin/src/core/diagnostics.rs	1	2	0	0	0	0
@@ -214,11 +214,11 @@ rust/lookin/src/preview/web_keys.rs	0	0	1	0	0	0
 rust/lookin/src/search/deep_query.rs	3	7	0	0	0	0
 rust/lookin/src/search/deep_search.rs	1	2	0	0	0	0
 rust/lookin/src/search/deep_search_bookmark.rs	2	2	2	0	0	0
-rust/lookin/src/search/deep_search_list.rs	2	2	0	0	0	0
-rust/lookin/src/search/deep_search_preview.rs	8	4	0	0	0	0
+rust/lookin/src/search/deep_search_list.rs	0	2	0	0	0	0
+rust/lookin/src/search/deep_search_preview.rs	0	4	0	0	0	0
 rust/lookin/src/search/deep_search_request.rs	1	10	1	0	0	0
-rust/lookin/src/search/deep_search_tab.rs	23	34	4	0	0	0
-rust/lookin/src/search/deep_search_tab_form.rs	3	5	0	0	0	0
+rust/lookin/src/search/deep_search_tab.rs	20	34	4	0	0	0
+rust/lookin/src/search/deep_search_tab_form.rs	0	4	0	0	0	0
 rust/lookin/src/search/project_search.rs	15	23	4	0	0	0
 rust/lookin/src/search/quick_open.rs	9	6	2	0	0	0
 rust/lookin/src/search/search.rs	12	35	0	0	0	0

@@ -4,9 +4,10 @@
 //! each other, the folder buttons and the page's keys. The tab itself is
 //! in deep_search_tab.rs.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::AppData;
 use crate::core::file_types::{file_family_name, FILE_FAMILY_OTHER};
-use crate::core::remote_path::remote_path_parse;
 use crate::explorer::folder_suggest::{folder_suggest_attach, folder_suggest_is_open};
 use crate::gettext::tr;
 use crate::glib::{printf_s, Gboolean, FALSE};
@@ -177,14 +178,10 @@ pub(crate) fn read_form(f: &Form, q: &mut DeepQuery) -> bool {
 pub(crate) fn folder_path(app: *mut AppData, f: &Form) -> Option<Vec<u8>> {
     let typed = field_text(&f.folder);
     let path = crate::glib::strip(&typed);
-    let c = crate::glib::cstring(path);
-    let mut local: *mut std::ffi::c_char = std::ptr::null_mut();
-    // SAFETY: the application's data (alive as long as its pages); a C
-    // string; local, set or not, is a new string taken here
-    if unsafe { remote_path_parse(app, c.as_ptr(), &mut local) } != FALSE {
+    if let Some(local) = crate::core::remote_path::parse(app, path) {
         // "machine:path": where it is seen here (None: outside the
         // machine's folder)
-        return unsafe { crate::glib::take(local) };
+        return local;
     }
     let mut path = path.to_vec();
     if path.first() == Some(&b'~') && (path.len() == 1 || path[1] == b'/') {
@@ -240,8 +237,7 @@ pub(crate) fn apply_form(f: &Form, s: &SavedDeepSearch) {
 
 /// The explorer's folder, when there is one
 pub(crate) fn base_dir(app: *mut AppData) -> Option<Vec<u8>> {
-    // SAFETY: the application's data, alive as long as its pages
-    unsafe { crate::glib::cstr((*app).base_dir).map(<[u8]>::to_vec) }
+    crate::editor::editor_defs::app_base_dir(app)
 }
 
 pub(crate) fn sync_use_current(app: *mut AppData, f: &Form) {
