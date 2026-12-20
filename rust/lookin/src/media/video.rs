@@ -2,7 +2,7 @@
 //! media_player stream, its title, a metadata line and the track menus; in
 //! the raw view, the file's details and a hex dump of its header.
 
-use crate::core::app_types::AppData;
+use crate::core::app_types::{app_static, AppData};
 use crate::core::file_types::file_extension;
 use crate::core::file_types::FILE_KIND_VIDEO;
 use crate::gettext::tr;
@@ -23,7 +23,6 @@ const SEEK_STEP_US: i64 = 5 * USEC_PER_SEC;
 
 /// Video player state, created by video_preview_init()
 struct VideoPreview {
-    app: *mut AppData,    // the application it belongs to
     widget: gtk4::Video,  // holding the session's media stream
     title: gtk4::Label,   // title label
     meta: gtk4::Label,    // format, size, duration and tracks label
@@ -32,17 +31,18 @@ struct VideoPreview {
     current_path: RefCell<Option<Vec<u8>>>, // file loaded in the player
 }
 
-thread_local! {
-    /// The video player of the application (video_preview_init() to
-    /// video_preview_free())
-    static VIDEO: RefCell<Option<Rc<VideoPreview>>> = const { RefCell::new(None) };
-}
 
 fn video_of(app: *mut AppData) -> Option<Rc<VideoPreview>> {
     if app.is_null() {
         return None;
     }
-    VIDEO.with(|v| v.borrow().as_ref().filter(|v| v.app == app).cloned())
+    app_static(app).ext.with(|v: &Option<Rc<VideoPreview>>| v.clone())
+}
+
+/// true if app has its video player (from video_preview_init() to
+/// video_preview_free())
+pub fn video_preview_ready(app: *mut AppData) -> bool {
+    video_of(app).is_some()
 }
 
 impl VideoPreview {
@@ -172,7 +172,7 @@ pub fn video_preview_init(app: *mut AppData) {
     // descriptors until the process ran out of them. Swapping the file shuts
     // the previous pipeline down.
     let stream = media_player_new();
-    // The handlers reach the state through VIDEO (None once freed)
+    // The handlers reach the state through the application's Ext (None once freed)
     stream.connect_duration_notify(move |stream| update_video_metadata_label(app, Some(stream)));
     stream.connect_prepared_notify(move |stream| update_video_metadata_label(app, Some(stream)));
     stream.connect_error_notify(move |stream| {
@@ -190,13 +190,11 @@ pub fn video_preview_init(app: *mut AppData) {
     video_scroll.set_child(Some(&video_box));
     stack.add_named(&video_scroll, Some("video"));
 
-    let v = Rc::new(VideoPreview { app, widget: video_widget, title: video_title, meta: video_meta,
+    let v = Rc::new(VideoPreview { widget: video_widget, title: video_title, meta: video_meta,
                                     status: video_status, details: RefCell::new(None),
                                     current_path: RefCell::new(None) });
-    if let Some(d) = crate::core::app_types::app_data_mut(app) {
-        d.video = Rc::as_ptr(&v) as *mut std::ffi::c_void; // the field marks the player
-    }
-    VIDEO.with(|c| c.replace(Some(v)));
+    let old = app_static(app).ext.with_mut(|p: &mut Option<Rc<VideoPreview>>| p.replace(v));
+    drop(old);
 }
 
 /// Stop playback and clear the active video stream (`app` NULL or an AppData)
@@ -227,10 +225,7 @@ pub fn video_preview_free(app: *mut AppData) {
     video_preview_stop(app);
     // The stream outlives this state (the widget holds it): its handlers
     // see no state from now on
-    VIDEO.with(|c| c.replace(None));
-    if let Some(d) = crate::core::app_types::app_data_mut(app) {
-        d.video = std::ptr::null_mut();
-    }
+    drop(app_static(app).ext.take::<RefCell<Option<Rc<VideoPreview>>>>());
 }
 
 /// Pause video playback if currently playing

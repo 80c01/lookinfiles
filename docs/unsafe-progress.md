@@ -7,8 +7,8 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 8207 | -12134 |
-| raw_ptr | 38798 | 11510 | -27288 |
+| unsafe | 20341 | 8205 | -12136 |
+| raw_ptr | 38798 | 11509 | -27289 |
 | extern_fn | 6957 | 1300 | -5657 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
@@ -269,7 +269,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 143 modules of lay
 
 ## Step 5: widgets and features (layers 2 to 5): 72.0 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 328 modules above layer 1 since the crates of step 5 came in (27689 then, 7749 now). 104 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 328 modules above layer 1 since the crates of step 5 came in (27689 then, 7748 now). 104 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
@@ -288,7 +288,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 328 modules above 
 | git/ | 13 | 8 | 1219 | 34 |
 | jupyter/ | 12 | 5 | 1122 | 96 |
 | latex/ | 2 | 0 | 148 | 56 |
-| media/ | 12 | 6 | 893 | 96 |
+| media/ | 12 | 6 | 893 | 95 |
 | notes/ | 4 | 0 | 359 | 157 |
 | office/ | 2 | 2 | 0 | 0 |
 | org/ | 3 | 1 | 110 | 23 |
@@ -305,7 +305,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 328 modules above 
 
 ## Step 6: AppData and tabs owned by Rust: 2.8 %
 
-Progress = the share gone of the raw application data in rust/lookin/src: pointers to AppData, VirtualLayout and EditorTab, their dereferences and the unchecked accessors (4007 when step 6 started, 3895 now).
+Progress = the share gone of the raw application data in rust/lookin/src: pointers to AppData, VirtualLayout and EditorTab, their dereferences and the unchecked accessors (4007 when step 6 started, 3893 now).
 
 | what | start | now |
 |---|---:|---:|
@@ -313,4 +313,4 @@ Progress = the share gone of the raw application data in rust/lookin/src: pointe
 | `(*app).` dereferences | 1041 | 916 |
 | `*mut EditorTab` | 673 | 675 |
 | `*mut VirtualLayout` | 73 | 73 |
-| unchecked accessors (`app_ref`, `app_mut`, `tab_ref`, `app_data*`) | 252 | 249 |
+| unchecked accessors (`app_ref`, `app_mut`, `tab_ref`, `app_data*`) | 252 | 247 |

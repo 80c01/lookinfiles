@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	8207	11510	1300	0	0	49
+# total	8205	11509	1300	0	0	49
 rust/lookin/src/app/main_app.rs	4	6	1	0	0	0
 rust/lookin/src/app/main_window.rs	12	18	2	0	0	1
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -177,7 +177,7 @@ rust/lookin/src/media/audio.rs	5	18	0	0	0	0
 rust/lookin/src/media/image_decode.rs	1	0	0	0	0	0
 rust/lookin/src/media/image_preview.rs	6	17	0	0	0	0
 rust/lookin/src/media/media_player.rs	1	2	0	0	0	0
-rust/lookin/src/media/video.rs	2	14	0	0	0	0
+rust/lookin/src/media/video.rs	2	13	0	0	0	0
 rust/lookin/src/media/video_tab.rs	7	23	2	0	0	0
 rust/lookin/src/media/webp_decoder.rs	6	16	0	0	0	0
 rust/lookin/src/notes/notes.rs	20	38	10	0	0	0
@@ -451,7 +451,7 @@ rust/lookin/tests/unit/media/inline_animation.rs	4	5	0	0	0	0
 rust/lookin/tests/unit/media/jpeg_decode.rs	13	14	3	0	0	0
 rust/lookin/tests/unit/media/media_player.rs	19	5	0	0	0	0
 rust/lookin/tests/unit/media/track_menu.rs	27	2	0	0	0	0
-rust/lookin/tests/unit/media/video.rs	26	6	0	0	0	0
+rust/lookin/tests/unit/media/video.rs	24	6	0	0	0	0
 rust/lookin/tests/unit/media/video_tab.rs	74	27	1	0	0	0
 rust/lookin/tests/unit/notes/notes.rs	34	21	1	0	0	0
 rust/lookin/tests/unit/notes/notes_store.rs	2	0	0	0	0	0

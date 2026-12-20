@@ -18,7 +18,7 @@ use gtk4::ffi as g;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_types::AppData;
-use lookin::media::video::{render_video_preview, video_preview_free, video_preview_init, video_preview_pause,
+use lookin::media::video::{render_video_preview, video_preview_free, video_preview_init, video_preview_pause, video_preview_ready,
                            video_preview_seek_key, video_preview_stop, video_preview_toggle_play};
 use lookin::preview::preview_state::{preview_state_free, preview_state_set_detected, preview_state_set_raw};
 use std::cell::RefCell;
@@ -221,7 +221,7 @@ fn page() {
     let f = fixture_init();
     // SAFETY: the fixture's widgets
     unsafe {
-        assert!(!(*f.app).video.is_null());
+        assert!(video_preview_ready(f.app));
         assert_eq!(label_of(&f, "video-title"), "Video Preview");
         assert!(!visible(find_named(f.stack, "video-status")));
         let video = find_named(f.stack, "video-player");
@@ -250,10 +250,10 @@ fn page() {
     video_preview_stop(f.app);
     assert!(media_file(&f).is_null());
     assert!(!seek_key(f.app, gdk::GDK_KEY_Right, 0));
-    // SAFETY: the app; NULL and a bare app are allowed
-    unsafe {
+    // (the app; NULL and a bare app are allowed)
+    {
         video_preview_free(f.app);
-        assert!((*f.app).video.is_null());
+        assert!(!video_preview_ready(f.app));
         video_preview_free(f.app);
         video_preview_stop(f.app);
         video_preview_pause(f.app);
@@ -264,13 +264,13 @@ fn page() {
     render(null_mut(), Some("notes.mkv"), Some(&notes));
     render(f.app, None, Some(&notes));
     render(f.app, Some("notes.mkv"), None);
-    // SAFETY: NULL and a bare app are allowed
-    unsafe {
+    // (NULL and a bare app are allowed)
+    {
         video_preview_init(null_mut());
         assert!(!seek_key(null_mut(), gdk::GDK_KEY_Left, 0));
         let bare = app_new();
         video_preview_init(bare);
-        assert!((*bare).video.is_null());
+        assert!(!video_preview_ready(bare));
     }
     fixture_free(&f);
 }
