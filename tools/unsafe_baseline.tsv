@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	8741	12151	1429	0	0	56
+# total	8726	12150	1423	0	0	56
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -217,7 +217,7 @@ rust/lookin/src/search/deep_search_bookmark.rs	2	2	2	0	0	0
 rust/lookin/src/search/deep_search_list.rs	2	2	0	0	0	0
 rust/lookin/src/search/deep_search_preview.rs	8	4	0	0	0	0
 rust/lookin/src/search/deep_search_request.rs	1	10	1	0	0	0
-rust/lookin/src/search/deep_search_tab.rs	30	35	10	0	0	0
+rust/lookin/src/search/deep_search_tab.rs	23	34	4	0	0	0
 rust/lookin/src/search/deep_search_tab_form.rs	3	5	0	0	0	0
 rust/lookin/src/search/project_search.rs	15	32	5	0	0	0
 rust/lookin/src/search/quick_open.rs	9	6	2	0	0	0
@@ -485,13 +485,13 @@ rust/lookin/tests/unit/preview/text_chunks.rs	20	4	0	0	0	0
 rust/lookin/tests/unit/preview/viewer.rs	58	14	5	0	0	1
 rust/lookin/tests/unit/preview/web_engine.rs	25	7	7	0	0	0
 rust/lookin/tests/unit/search/deep_search.rs	1	0	0	0	0	0
-rust/lookin/tests/unit/search/deep_search_bookmark.rs	26	9	1	0	0	0
+rust/lookin/tests/unit/search/deep_search_bookmark.rs	24	9	1	0	0	0
 rust/lookin/tests/unit/search/deep_search_charts.rs	10	1	0	0	0	0
 rust/lookin/tests/unit/search/deep_search_date.rs	18	5	0	0	0	0
 rust/lookin/tests/unit/search/deep_search_list.rs	14	5	0	0	0	0
 rust/lookin/tests/unit/search/deep_search_preview.rs	19	6	2	0	0	0
-rust/lookin/tests/unit/search/deep_search_request.rs	12	8	0	0	0	0
-rust/lookin/tests/unit/search/deep_search_tab.rs	46	10	2	0	0	0
+rust/lookin/tests/unit/search/deep_search_request.rs	11	8	0	0	0	0
+rust/lookin/tests/unit/search/deep_search_tab.rs	41	10	2	0	0	0
 rust/lookin/tests/unit/search/project_search.rs	30	6	0	0	0	0
 rust/lookin/tests/unit/search/quick_open.rs	24	11	4	0	0	1
 rust/lookin/tests/unit/search/search.rs	33	6	2	0	0	0

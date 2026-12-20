@@ -99,8 +99,7 @@ fn world_new() -> World {
 }
 
 fn world_free(w: World) {
-    // SAFETY: the app
-    unsafe { deep_search_tab_close(w.app) };
+    deep_search_tab_close(w.app);
     spin(100);
     // SAFETY: the world's window
     unsafe { g::gtk_window_destroy(w.win.cast()) };
@@ -155,6 +154,12 @@ const F_MIN: i32 = 4;
 const F_MAX: i32 = 5;
 const F_BEFORE: i32 = 7;
 const F_DEPTH: i32 = 9;
+
+/// Whether deep_search_tab_open() gives the page of w
+fn opens_page(w: &World) -> bool {
+    let opened = deep_search_tab_open(w.app);
+    opened.is_some_and(|p| gtk4::glib::object::ObjectType::as_ptr(&p) == page(w))
+}
 
 fn page(w: &World) -> W {
     // SAFETY: the app
@@ -431,8 +436,7 @@ fn show_and_search() {
     assert!(!visible(by_tip(page(&w), EXPLORER_FOLDER)));
     set_base_dir(app, &sub);
     // Opened again: the folder typed kept
-    // SAFETY: the app
-    assert!(unsafe { deep_search_tab_open(app) } == page(&w));
+    assert!(opens_page(&w));
     assert_eq!(field_text(&w, F_FOLDER), w.dir);
     // Reset: the criteria back, the folder kept
     // SAFETY: a live widget
@@ -489,8 +493,7 @@ fn errors() {
     }
     let w = world_new();
     let app = w.app;
-    // SAFETY: the app
-    assert!(!unsafe { deep_search_tab_open(app) }.is_null());
+    assert!(opens_page(&w));
     assert_eq!(field_text(&w, F_FOLDER), w.dir);
     set_field(&w, F_FOLDER, "  ");
     assert_error(&w, F_FOLDER, "Type the folder to search");
@@ -549,8 +552,7 @@ fn saved() {
     s.depth = dup(c"4");
     s.exclude = dup(c"sub");
     s.one_filesystem = false;
-    // SAFETY: the app
-    unsafe { deep_search_tab_run_saved(app, &s) };
+    deep_search_tab_run_saved(app, &s);
     let end = Instant::now() + Duration::from_secs(10);
     while visible(stop_button(&w)) && Instant::now() < end {
         iterate(false);
@@ -586,8 +588,7 @@ fn saved() {
     s = SavedDeepSearch::default();
     s.use_current_folder = true;
     s.folder = Some(sub);
-    // SAFETY: the app
-    unsafe { deep_search_tab_run_saved(app, &s) };
+    deep_search_tab_run_saved(app, &s);
     wait_end(&w);
     assert_eq!(field_text(&w, F_FOLDER), w.dir);
     // The category again empties them
@@ -674,20 +675,20 @@ fn close_and_workspaces() {
         // Ctrl+W: closed when shown
         g::gtk_notebook_set_current_page(nb, 0);
         g::gtk_window_set_focus(w.win.cast(), null_mut());
-        assert_eq!(deep_search_tab_close_shown(app), 0);
+        assert!(!deep_search_tab_close_shown(app));
         assert!(!page(&w).is_null());
         g::gtk_notebook_set_current_page(nb, g::gtk_notebook_page_num(nb, page(&w)));
         g::gtk_widget_set_visible((*app).viewer_box, 0); // current but not shown
         spin(30);
-        assert_eq!(deep_search_tab_close_shown(app), 0);
+        assert!(!deep_search_tab_close_shown(app));
         g::gtk_widget_set_visible((*app).viewer_box, 1);
         spin(30);
         CHROME.set(0);
-        assert!(deep_search_tab_close_shown(app) != 0);
+        assert!(deep_search_tab_close_shown(app));
         assert!(page(&w).is_null());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 3);
         assert_eq!(CHROME.get(), 1);
-        assert_eq!(deep_search_tab_close_shown(app), 0);
+        assert!(!deep_search_tab_close_shown(app));
     }
     // The close button
     show(app, Some(&w.dir));
@@ -736,14 +737,14 @@ fn close_and_workspaces() {
         deep_search_tab_workspace_removed(app, ws(1));
         assert!(page(&w).is_null());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 3);
-        assert!(!deep_search_tab_open(app).is_null());
+        assert!(deep_search_tab_open(app).is_some());
         deep_search_tab_workspace_hidden(app, ws(0));
         deep_search_tab_workspace_removed(app, ws(0));
         assert!((&(*app).workspaces)[0].deep_search_page.is_null());
         deep_search_tab_workspace_hidden(null_mut(), null_mut());
         deep_search_tab_workspace_shown(app, ws(0)); // nothing aside
         assert!(page(&w).is_null());
-        assert!(deep_search_tab_open(null_mut()).is_null());
+        assert!(deep_search_tab_open(null_mut()).is_none());
         app_events_free(app);
     }
     world_free(w);

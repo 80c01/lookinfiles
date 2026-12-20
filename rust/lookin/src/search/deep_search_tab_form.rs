@@ -239,7 +239,7 @@ pub(crate) fn apply_form(f: &Form, s: &SavedDeepSearch) {
 }
 
 /// The explorer's folder, when there is one
-fn base_dir(app: *mut AppData) -> Option<Vec<u8>> {
+pub(crate) fn base_dir(app: *mut AppData) -> Option<Vec<u8>> {
     // SAFETY: the application's data, alive as long as its pages
     unsafe { crate::glib::cstr((*app).base_dir).map(<[u8]>::to_vec) }
 }

@@ -25,7 +25,7 @@ use crate::search::deep_search_charts::{deep_search_charts_new, DeepSearchCharts
 use crate::search::deep_search_list::{deep_search_list_new, DeepSearchList, Handlers};
 use crate::search::deep_search_preview::{deep_search_page_notebook, deep_search_show_preview_panel, DeepSearchPreview};
 use crate::search::deep_search_store::SavedDeepSearch;
-use crate::search::deep_search_tab_form::{apply_form, build_form, clear_errors, dup_nonempty, field_text, folder_path,
+use crate::search::deep_search_tab_form::{apply_form, base_dir, build_form, clear_errors, dup_nonempty, field_text, folder_path,
                                           on_page_key, read_form, set_entry, show_error, sync_use_current, Form,
                                           OPT_CASE, OPT_FUZZY, OPT_REGEX, OPT_WORD};
 use crate::theme::icons::{icon_button, icon_button_content};
@@ -38,7 +38,7 @@ use gtk4::glib::{self, ControlFlow, SourceId};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, c_void, CStr};
-use std::ptr::{addr_of_mut, null_mut};
+use std::ptr::null_mut;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::time::Duration;
@@ -166,13 +166,31 @@ fn ensure_css() {
 
 /// The state of a page
 fn page_state(page: &gtk4::Widget) -> Option<Rc<DeepSearchTab>> {
-    // SAFETY: PAGE_KEY holds an Rc<DeepSearchTab> (ensure_page()), and only that
-    unsafe { page.data::<Rc<DeepSearchTab>>(PAGE_KEY).map(|p| p.as_ref().clone()) }
+    crate::gtk_glue::rust_data::<_, DeepSearchTab>(page, PAGE_KEY)
 }
 
 fn tab_state(app: *mut AppData) -> Option<Rc<DeepSearchTab>> {
     app_page(app).and_then(|p| page_state(&p))
 }
+
+/// app->deep_search_page set to page (None: no page)
+fn set_app_page(app: *mut AppData, page: Option<&gtk4::Widget>) {
+    // SAFETY: the application's data, alive as long as its pages; the page
+    // is held by its notebook while it is the application's
+    unsafe { (*app).deep_search_page = page.map_or(null_mut(), |p| p.as_ptr().cast()) };
+}
+
+/// The page set aside in ws (its reference, taken), or None
+fn ws_take(ws: *mut VirtualLayout) -> Option<gtk4::Widget> {
+    // SAFETY: ws is one of the application's workspaces; its page NULL or
+    // a reference it holds
+    unsafe {
+        let p = std::mem::replace(&mut (*ws).deep_search_page, null_mut());
+        (!p.is_null()).then(|| from_glib_full(p))
+    }
+}
+
+
 
 /// The label's text set to text when it differs
 pub(crate) fn set_label(label: &gtk4::Label, text: &[u8]) {
@@ -473,11 +491,8 @@ fn close_page(app: *mut AppData) {
         dt.preview.cancel();
     }
     let focus_back = focus_route::return_target(app, &closed);
-    // SAFETY: the application's data, alive; closed is kept alive here
-    unsafe {
-        (*app).deep_search_page = null_mut();
-        remove_page(app, &closed);
-    }
+    set_app_page(app, None);
+    remove_page(app, &closed); // closed is kept alive here
     focus_route::return_focus(app, focus_back, &closed);
     drop(closed); // frees the state, once a search still running is done
     app_emit(app, APP_EVENT_CHROME_CHANGED);
@@ -520,12 +535,12 @@ fn on_beside_clicked(dt: &DeepSearchTab) {
 
 /// The tab menu's Close
 unsafe extern "C" fn on_menu_close(_child: *mut Widget, data: *mut c_void) {
-    close_page(data as *mut AppData);
+    close_page(data.cast());
 }
 
 /// The tab menu's Save as Bookmark…
 unsafe extern "C" fn on_menu_bookmark(_child: *mut Widget, data: *mut c_void) {
-    let app = data as *mut AppData;
+    let app = data.cast::<AppData>();
     glib::idle_add_local_once(move || {
         app_emit(app, APP_EVENT_SAVE_SEARCH_BOOKMARK)
     });
@@ -544,11 +559,8 @@ fn insert_page(app: *mut AppData, dt: &DeepSearchTab, page: &gtk4::Widget) {
     nb.insert_page(page, Some(&dt.label), after.map(|a| a + 1));
     nb.set_tab_reorderable(page, true);
     nb.set_tab_detachable(page, true);
-    // SAFETY: the application's data; the page lives in the notebook
-    unsafe {
-        (*app).deep_search_page = page.as_ptr().cast();
-        app_emit(app, APP_EVENT_CHROME_CHANGED);
-    }
+    set_app_page(app, Some(page));
+    app_emit(app, APP_EVENT_CHROME_CHANGED);
 }
 
 /// The page of the workspace left (or None): taken out of the preview
@@ -563,8 +575,7 @@ fn detach_page(app: *mut AppData) -> Option<gtk4::Widget> {
         }
     }
     let nb = deep_search_page_notebook(&page);
-    // SAFETY: the application's data
-    unsafe { (*app).deep_search_page = null_mut() };
+    set_app_page(app, None);
     if let Some(nb) = nb.filter(|nb| is_preview(app, nb)) {
         nb.remove_page(nb.page_num(&page));
     }
@@ -755,8 +766,7 @@ fn ensure_page(app: *mut AppData) -> Option<Rc<DeepSearchTab>> {
         }
     });
     set_status(&dt, Some(ready_text()));
-    // SAFETY: PAGE_KEY holds only an Rc<DeepSearchTab> (page_state())
-    unsafe { page.set_data(PAGE_KEY, dt.clone()) };
+    crate::gtk_glue::set_rust_data(&page, PAGE_KEY, dt.clone());
     // The button only in the preview notebook (beside it, the preview already shows)
     let weak = Rc::downgrade(&dt);
     page.connect_map(move |page| {
@@ -841,11 +851,9 @@ pub fn deep_search_tab_read_saved(app: *mut AppData) -> Option<SavedDeepSearch> 
     Some(out)
 }
 
-/// Show the tab, fill the form from saved and start the search
-///
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe fn deep_search_tab_run_saved(app: *mut AppData, saved: &SavedDeepSearch) {
+/// Show the tab, fill the form from saved and start the search (`app` NULL
+/// or the application)
+pub fn deep_search_tab_run_saved(app: *mut AppData, saved: &SavedDeepSearch) {
     if app.is_null() {
         return;
     }
@@ -855,7 +863,7 @@ pub unsafe fn deep_search_tab_run_saved(app: *mut AppData, saved: &SavedDeepSear
     let folder: Vec<u8> = if let Some(f) = s.folder.as_deref().filter(|f| !s.use_current_folder && !f.is_empty()) {
         f.to_bytes().to_vec()
     } else {
-        crate::glib::cstr((*app).base_dir).unwrap_or(b"").to_vec()
+        base_dir(app).unwrap_or_default()
     };
     set_entry(&dt.form.folder, &folder);
     apply_form(&dt.form, s);
@@ -874,55 +882,50 @@ pub unsafe extern "C" fn deep_search_tab_sync_folder(app: *mut AppData) {
     }
 }
 
-/// Close the tab if it is the current page of the preview notebook
-///
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn deep_search_tab_close_shown(app: *mut AppData) -> crate::glib::Gboolean {
-    let (Some(page), Some(nb)) = (app_page(app), app_notebook(app)) else { return FALSE };
-    let focus = wrap((*app).window.cast()).and_then(|w| w.downcast::<gtk4::Window>().ok()).and_then(|w| GtkWindowExt::focus(&w));
+/// Close the tab if it is the current page of the preview notebook (`app`
+/// NULL or the application)
+pub fn deep_search_tab_close_shown(app: *mut AppData) -> bool {
+    let (Some(page), Some(nb)) = (app_page(app), app_notebook(app)) else { return false };
+    // SAFETY: the application's data (non-NULL: it has a page); its window
+    // NULL or live
+    let window = unsafe { wrap((*app).window.cast()) };
+    let focus = window.and_then(|w| w.downcast::<gtk4::Window>().ok()).and_then(|w| GtkWindowExt::focus(&w));
     let focused = focus.is_some_and(|f| f == page || f.is_ancestor(&page));
     if !focused && nb.current_page() != nb.page_num(&page) {
-        return FALSE;
+        return false;
     }
     if !page.is_mapped() {
-        return FALSE;
+        return false;
     }
     drop(page);
     close_page(app);
-    crate::glib::TRUE
+    true
 }
 
-/// Workspace switch: the tab of the workspace left is put aside
-///
-/// # Safety
-/// `app` NULL or the application, `ws` NULL or a workspace.
-pub unsafe extern "C" fn deep_search_tab_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
+/// Workspace switch: the tab of the workspace left is put aside (`app` NULL
+/// or the application, `ws` NULL or a workspace)
+pub fn deep_search_tab_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() {
         return;
     }
     let Some(page) = detach_page(app) else { return };
-    if !(*ws).deep_search_page.is_null() {
-        drop(from_glib_full::<_, gtk4::Widget>((*ws).deep_search_page)); // the ref the workspace held
-    }
-    (*ws).deep_search_page = page.into_glib_ptr(); // an owned ref
+    drop(ws_take(ws)); // the ref the workspace held
+    // SAFETY: ws is one of the application's workspaces; it keeps the reference
+    unsafe { (*ws).deep_search_page = page.into_glib_ptr() };
 }
 
-/// Workspace switch: the tab of the workspace shown comes back
-///
-/// # Safety
-/// `app` NULL or the application, `ws` NULL or a workspace.
-pub unsafe extern "C" fn deep_search_tab_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() || (*ws).deep_search_page.is_null() {
+/// Workspace switch: the tab of the workspace shown comes back (as
+/// deep_search_tab_workspace_hidden())
+pub fn deep_search_tab_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
+    if app.is_null() || ws.is_null() {
         return;
     }
-    let page: gtk4::Widget = from_glib_full((*ws).deep_search_page); // the ref the workspace held
-    (*ws).deep_search_page = null_mut();
+    let Some(page) = ws_take(ws) else { return }; // the ref the workspace held
     if let Some(dt) = page_state(&page) {
-        if app_notebook(app).is_some() && (*app).deep_search_page.is_null() {
+        if app_notebook(app).is_some() && app_page(app).is_none() {
             if deep_search_page_notebook(&page).is_some() {
                 // Back with the editor panel or the terminal panes
-                (*app).deep_search_page = page.as_ptr().cast();
+                set_app_page(app, Some(&page));
                 app_emit(app, APP_EVENT_CHROME_CHANGED);
             } else {
                 insert_page(app, &dt, &page);
@@ -931,16 +934,18 @@ pub unsafe extern "C" fn deep_search_tab_workspace_shown(app: *mut AppData, ws: 
     }
 }
 
-/// A workspace is removed: its tab goes
-///
-/// # Safety
-/// `app` NULL or the application, `ws` NULL or a workspace.
-pub unsafe extern "C" fn deep_search_tab_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
+/// A workspace is removed: its tab goes (as
+/// deep_search_tab_workspace_hidden())
+pub fn deep_search_tab_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() {
         return;
     }
-    let (cur, n) = ((*app).current_ws, (*app).num_workspaces);
-    if cur >= 0 && cur < n && ws == addr_of_mut!((*app).workspaces).cast::<VirtualLayout>().add(cur as usize) {
+    // SAFETY: app is the application's data
+    let current = unsafe {
+        let a = &*app;
+        a.current_ws >= 0 && a.current_ws < a.num_workspaces && std::ptr::eq(ws, &a.workspaces[a.current_ws as usize])
+    };
+    if current {
         if let Some(page) = detach_page(app) {
             if let Some(dt) = page_state(&page) {
                 stop_search(&dt);
@@ -948,9 +953,7 @@ pub unsafe extern "C" fn deep_search_tab_workspace_removed(app: *mut AppData, ws
             remove_page(app, &page); // still in the editor panel shown
         }
     }
-    if !(*ws).deep_search_page.is_null() {
-        let page: gtk4::Widget = from_glib_full((*ws).deep_search_page); // the ref the workspace held
-        (*ws).deep_search_page = null_mut();
+    if let Some(page) = ws_take(ws) { // the ref the workspace held
         if let Some(dt) = page_state(&page) {
             stop_search(&dt);
         }
@@ -958,26 +961,23 @@ pub unsafe extern "C" fn deep_search_tab_workspace_removed(app: *mut AppData, ws
 }
 
 /// The tab, opened with the current folder when closed, not shown nor
-/// focused; NULL without a preview
-///
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn deep_search_tab_open(app: *mut AppData) -> *mut Widget {
+/// focused (held by its notebook); None without a preview (`app` NULL or
+/// the application)
+pub fn deep_search_tab_open(app: *mut AppData) -> Option<gtk4::Widget> {
     if app.is_null() {
-        return null_mut();
+        return None;
     }
-    let fresh = (*app).deep_search_page.is_null();
-    let Some(dt) = ensure_page(app) else { return null_mut() };
+    let fresh = app_page(app).is_none();
+    let dt = ensure_page(app)?;
     if fresh {
-        if let Some(base) = crate::glib::cstr((*app).base_dir) {
-            set_entry(&dt.form.folder, base);
+        if let Some(base) = base_dir(app) {
+            set_entry(&dt.form.folder, &base);
         }
     }
-    dt.page().map_or(null_mut(), |p| p.as_ptr().cast()) // held by its notebook
+    dt.page()
 }
 
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn deep_search_tab_close(app: *mut AppData) {
+/// `app` NULL or the application
+pub fn deep_search_tab_close(app: *mut AppData) {
     close_page(app);
 }

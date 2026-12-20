@@ -146,8 +146,7 @@ fn world_new(with_tab: bool) -> World {
 }
 
 fn world_free(w: World) {
-    // SAFETY: the app
-    unsafe { deep_search_tab_close(w.app) };
+    deep_search_tab_close(w.app);
     spin(100);
     // SAFETY: the world's window
     unsafe { g::gtk_window_destroy(w.win.cast()) };
@@ -336,8 +335,7 @@ fn current_folder() {
     assert!(s.use_current_folder);
     assert!(s.folder.is_none());
     // Opened: the search runs in the tab, the target taken
-    // SAFETY: the app
-    unsafe { deep_search_tab_close(w.app) };
+    deep_search_tab_close(w.app);
     spin(50);
     let idc = cstr(&id);
     // SAFETY: the app; a C string

@@ -262,7 +262,7 @@ pub unsafe extern "C" fn close_shown_tab(app: *mut AppData) {
            || diagnostics_tab_close_shown(app)
            || welcome_tab_close_shown(app) != FALSE
            || disk_usage_tab_close_shown(app) != FALSE
-           || deep_search_tab_close_shown(app) != FALSE
+           || deep_search_tab_close_shown(app)
            || browser_close_shown(app) != FALSE
            || games_tab_close_shown(app)
         {

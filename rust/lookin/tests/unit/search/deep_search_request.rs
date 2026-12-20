@@ -67,8 +67,7 @@ fn world_new() -> World {
 }
 
 fn world_free(w: &mut World) {
-    // SAFETY: the world of world_new()
-    unsafe { deep_search_tab_close(w.app) };
+    deep_search_tab_close(w.app);
     spin(100);
     // SAFETY: the test's window
     unsafe { g::gtk_window_destroy(w.win.cast()) };
