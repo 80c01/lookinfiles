@@ -20,14 +20,13 @@ use crate::core::path_copy::{path_copy, path_copy_has_relative};
 use crate::core::remote_path::remote_path_refuse;
 use crate::diskuse::disk_usage_tab::disk_usage_tab_show;
 use crate::explorer::bookmarks::bookmarks_add_from_context;
-use crate::explorer::explorer_row::{explorer_row_is, ExplorerRow};
-use crate::explorer::explorer_tree::{explorer_tree_row_at, explorer_tree_unselect_all};
+use crate::explorer::explorer_row::RowObj;
 use crate::explorer::file_list_nav::{
     activate_selected_entry, create_new_file_in_tree, create_new_folder_in_tree, go_back_directory,
     go_forward_directory, rename_selected_in_tree, trash_selected_in_tree, undo_last_file_move,
 };
 use crate::explorer::file_moves::file_moves_can_undo;
-use crate::explorer::tree_nav::select_row;
+use crate::explorer::tree_nav::{tree_nav_select, tree_nav_tree};
 use crate::git::git_state::git_state_covers;
 use crate::git::git_tab::git_tab_show_history;
 use crate::gettext::{tr, tr_static};
@@ -102,32 +101,35 @@ unsafe fn open_default_app(app: *mut AppData, path: *const c_char) {
     gobject::g_object_unref(file.cast());
 }
 
-unsafe fn open_side(app: *mut AppData, path: *const c_char) {
-    let name = gffi::g_path_get_basename(path);
-    editor_open_dedicated(app, name, path, null_mut());
-    gffi::g_free(name.cast());
+/// The name of path, for the side panel's tab
+fn side_name(path: &CStr) -> CString {
+    crate::glib::cstring(&crate::glib::basename(path.to_bytes()))
 }
 
-unsafe fn open_browser(app: *mut AppData, path: *const c_char) {
-    let uri = gffi::g_filename_to_uri(path, null(), null_mut());
-    if !uri.is_null() {
-        browser_open(app, uri);
-    }
-    gffi::g_free(uri.cast());
+/// The file: URI of path
+fn file_uri(path: &CStr) -> Option<CString> {
+    let uri = glib::filename_to_uri(crate::glib::path_from_bytes(path.to_bytes()), None).ok()?;
+    Some(crate::glib::cstring(uri.as_bytes()))
 }
 
 /// Run a menu action on path (after the popover is gone: actions may open
 /// modal dialogs)
-fn run_action(app: *mut AppData, action: Action, path: &CStr) {
-    let path = path.as_ptr();
+fn run_action(app: *mut AppData, action: Action, path_c: &CStr) {
+    let path = path_c.as_ptr();
     // SAFETY: the application's data (step 6), alive while its window is; a
     // C string
     unsafe {
         match action {
             Action::Open => activate_selected_entry(app),
-            Action::OpenSide => open_side(app, path),
+            Action::OpenSide => {
+                editor_open_dedicated(app, side_name(path_c).as_ptr(), path, null_mut());
+            }
             Action::OpenDefaultApp => open_default_app(app, path),
-            Action::OpenBrowser => open_browser(app, path),
+            Action::OpenBrowser => {
+                if let Some(uri) = file_uri(path_c) {
+                    browser_open(app, uri.as_ptr());
+                }
+            }
             Action::Rename => rename_selected_in_tree(app),
             Action::Trash => trash_selected_in_tree(app),
             Action::CopyName => path_copy(app, path, PATH_COPY_NAME),
@@ -227,19 +229,24 @@ unsafe fn in_remote_repository(app: *mut AppData, path: *const c_char) -> bool {
 }
 
 /// The kind of the file of row: the preview's when it shows it
-unsafe fn kind_of(app: *mut AppData, row: *mut ExplorerRow) -> c_int {
-    if gffi::g_strcmp0((*row).path, preview_state_path(app)) == 0 {
+///
+/// # Safety
+/// `app` the application.
+unsafe fn kind_of(app: *mut AppData, row: &RowObj) -> c_int {
+    let path = row.path_bytes();
+    if crate::glib::cstr(preview_state_path(app)) == Some(&path[..]) {
         preview_state_kind(app)
     } else {
-        file_kind_of_path(crate::glib::cstr((*row).path).unwrap_or_default(), crate::glib::cstr((*row).name).unwrap_or_default())
+        file_kind_of_path(&path, &row.name_bytes())
     }
 }
 
 /// # Safety
-/// `row` a row of the files view.
-unsafe fn fill_entry_menu(m: &Menu, row: *mut ExplorerRow) {
+/// `m.app` the application, row a row of its files view.
+unsafe fn fill_entry_menu(m: &Menu, row: &RowObj) {
     let app = m.app;
-    let is_dir = explorer_row_is(row, c"dir".as_ptr()) != FALSE;
+    let path = crate::glib::cstring(&row.path_bytes());
+    let is_dir = row.is("dir");
     let kind = if is_dir { FILE_KIND_BINARY } else { kind_of(app, row) };
     let text = file_kind_is_text(kind);
     // e opens text files in the editor only: not shown for media or binaries
@@ -250,7 +257,7 @@ unsafe fn fill_entry_menu(m: &Menu, row: *mut ExplorerRow) {
         } else {
             menu_item(m, &tr_text("Open With Default App"), None, Action::OpenDefaultApp);
         }
-        if browser_available() != FALSE && is_html_file(crate::glib::cstr((*row).name).unwrap_or_default()) {
+        if browser_available() != FALSE && is_html_file(&row.name_bytes()) {
             menu_item(m, &tr_text("Open in Browser Tab"), None, Action::OpenBrowser);
         }
     } else {
@@ -262,23 +269,23 @@ unsafe fn fill_entry_menu(m: &Menu, row: *mut ExplorerRow) {
     menu_item(m, &tr_text("Rename…"), Some("F2"), Action::Rename);
     menu_item(m, &tr_text("Move to Trash…"), Some("Delete"), Action::Trash);
     menu_separator(m);
-    copy_items(m, CStr::from_ptr((*row).path));
+    copy_items(m, &path);
     let in_repo = |app, path| path_copy_has_relative(path) != FALSE || in_remote_repository(app, path);
     // The kind looked at again, as the C did (the preview may have changed it)
     if !is_dir && file_kind_is_text(kind_of(app, row)) {
         menu_separator(m);
         menu_item(m, &tr_text("Select for Compare"), None, Action::CompareSelect);
         let sel = diff_tab_selected_for_compare(app);
-        if !sel.is_null() && gffi::g_strcmp0(sel, (*row).path) != 0 {
+        if !sel.is_null() && crate::glib::cstr(sel) != Some(path.to_bytes()) {
             let base = crate::glib::basename(crate::glib::cstr(sel).unwrap_or_default());
             let lbl = crate::glib::printf_s(&tr("Compare with “%s”"), &base);
             menu_item(m, &String::from_utf8_lossy(&lbl), None, Action::CompareWith);
         }
-        if in_repo(app, (*row).path) {
+        if in_repo(app, path.as_ptr()) {
             menu_item(m, &tr_text("Compare with HEAD"), None, Action::CompareHead);
         }
     }
-    if in_repo(app, (*row).path) {
+    if in_repo(app, path.as_ptr()) {
         menu_separator(m);
         menu_item(m, &tr_text("Git History"), None, Action::GitHistory);
     }
@@ -307,17 +314,21 @@ fn on_right_click(app: *mut AppData, gesture: &gtk4::GestureClick, x: f64, y: f6
         }
         gesture.set_state(gtk4::EventSequenceState::Claimed);
 
-        let row = explorer_tree_row_at((*app).tree, x, y);
-        let mut entry = (explorer_row_is(row, c"dir".as_ptr()) != FALSE || explorer_row_is(row, c"file".as_ptr()) != FALSE)
-            && *(*row).path != 0;
+        let base_dir = CStr::from_ptr(if (*app).base_dir.is_null() { c"".as_ptr() } else { (*app).base_dir }).to_owned();
+        let tree = tree_nav_tree(app);
+        let row = tree.as_ref().and_then(|t| t.row_at(x, y)).filter(|r| (r.is("dir") || r.is("file")) && !r.path_bytes().is_empty());
         // The "." row is the folder shown: its menu, not an entry's
-        let is_self = entry && gffi::g_strcmp0((*row).path, (*app).base_dir) == 0;
-        if entry {
-            select_row(app, row);
-            entry = !is_self;
-        } else {
-            explorer_tree_unselect_all((*app).tree);
-        }
+        let row = match (row, &tree) {
+            (Some(row), _) => {
+                tree_nav_select(app, &row);
+                Some(row).filter(|r| r.path_bytes() != base_dir.to_bytes())
+            }
+            (None, Some(tree)) => {
+                tree.unselect_all();
+                None
+            }
+            (None, None) => None,
+        };
 
         let popover = gtk4::Popover::new();
         let tree_view: gtk4::Widget = from_glib_none((*app).tree_view);
@@ -326,13 +337,11 @@ fn on_right_click(app: *mut AppData, gesture: &gtk4::GestureClick, x: f64, y: f6
         popover.set_position(gtk4::PositionType::Bottom);
         popover.set_pointing_to(Some(&gtk4::gdk::Rectangle::new(x as c_int, y as c_int, 1, 1)));
         popover.set_halign(gtk4::Align::Start);
-        let base_dir = CStr::from_ptr(if (*app).base_dir.is_null() { c"".as_ptr() } else { (*app).base_dir }).to_owned();
-        let path = if entry { CStr::from_ptr((*row).path).to_owned() } else { base_dir.clone() };
+        let path = row.as_ref().map_or_else(|| base_dir.clone(), |r| crate::glib::cstring(&r.path_bytes()));
         let m = Menu { bx: gtk4::Box::new(gtk4::Orientation::Vertical, 0), popover, app, path: Rc::new(path) };
-        if entry {
-            fill_entry_menu(&m, row);
-        } else {
-            fill_folder_menu(&m, &base_dir);
+        match &row {
+            Some(row) => fill_entry_menu(&m, row),
+            None => fill_folder_menu(&m, &base_dir),
         }
         if file_moves_can_undo(app) {
             menu_separator(&m);
