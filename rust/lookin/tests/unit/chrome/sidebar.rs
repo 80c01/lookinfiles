@@ -584,7 +584,7 @@ fn free() {
     // SAFETY: the suite's AppData
     unsafe {
         sidebar_free(app());
-        assert!((*app()).sidebar_header.is_null());
+        assert!(!sidebar_has_header(app()));
     }
     assert!(!update(app()));
 }

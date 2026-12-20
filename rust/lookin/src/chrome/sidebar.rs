@@ -2,7 +2,8 @@
 //! (files, bookmarks, notes, remote, games) and per-view action toolbars.
 
 use crate::core::app_events::{app_emit, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
-use crate::core::app_types::AppData;
+use crate::core::app_slots::Held;
+use crate::core::app_types::{app_static, AppData};
 use crate::core::remote_path;
 use crate::explorer::bookmarks::{
     bookmarks_add, bookmarks_any_expanded, bookmarks_delete_selected, bookmarks_edit_selected, bookmarks_new_folder,
@@ -44,7 +45,7 @@ use crate::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR
                              SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE};
 
 /// Private to this file: the header's widgets updated by
-/// sidebar_header_update() (app->sidebar_header, a Box of it)
+/// sidebar_header_update() (in the application's Ext, see HeaderSlot)
 struct SidebarHeader {
     title: gtk::Label,   // "EXPLORER" / "BOOKMARKS" / ...
     section: gtk::Label, // current folder (files view)
@@ -60,6 +61,9 @@ struct SidebarHeader {
     games_toolbar: gtk::Box,
     files_hidden_btn: gtk::Button, // hidden files toggle of the files view
 }
+
+/// The header of the application (None: not made yet)
+type HeaderSlot = Held<Rc<SidebarHeader>>;
 
 /// The application's state, read (None for NULL)
 fn app_ref<'a>(app: *mut AppData) -> Option<&'a AppData> {
@@ -407,7 +411,7 @@ pub fn sidebar_header_new(app: *mut AppData) -> gtk::Box {
     header.append(&games_toolbar);
 
     if !app.is_null() {
-        let h = Box::new(SidebarHeader {
+        let h = Rc::new(SidebarHeader {
             title,
             section,
             files_btn,
@@ -422,14 +426,8 @@ pub fn sidebar_header_new(app: *mut AppData) -> gtk::Box {
             games_toolbar,
             files_hidden_btn,
         });
-        // SAFETY: the application; its header (a Box of this file, or NULL)
-        // replaced
-        unsafe {
-            let old = std::mem::replace(&mut (*app).sidebar_header, Box::into_raw(h).cast());
-            if !old.is_null() {
-                drop(Box::from_raw(old as *mut SidebarHeader));
-            }
-        }
+        // The header of an earlier call replaced
+        app_static(app).ext.get_or_init::<HeaderSlot>().set(Some(h));
     }
     set_rust_data(&header, "collapse-buttons", cb.clone());
     if let Some(tree) = tree_view(app) {
@@ -489,7 +487,7 @@ fn section_texts(app: *mut AppData, base_dir: *const c_char) -> (String, String)
 /// `app` is NULL or the application's data.
 pub unsafe extern "C" fn sidebar_header_update(app: *mut AppData) -> Gboolean {
     let Some(a) = app_ref(app) else { return FALSE };
-    let Some(h) = (a.sidebar_header as *const SidebarHeader).as_ref() else { return FALSE };
+    let Some(h) = a.ext.get::<HeaderSlot>().and_then(|slot| slot.get()) else { return FALSE };
     let view = a.sidebar_view;
     let files = view == SIDEBAR_VIEW_FILES;
     let bookmarks = view == SIDEBAR_VIEW_BOOKMARKS;
@@ -536,8 +534,11 @@ pub unsafe extern "C" fn sidebar_header_update(app: *mut AppData) -> Gboolean {
 /// # Safety
 /// `app` is the application's data.
 pub unsafe extern "C" fn sidebar_free(app: *mut AppData) {
-    let h = std::mem::replace(&mut (*app).sidebar_header, null_mut());
-    if !h.is_null() {
-        drop(Box::from_raw(h as *mut SidebarHeader));
-    }
+    drop(app_static(app).ext.take::<HeaderSlot>());
+}
+
+/// The header's state is made (for the tests: made by
+/// create_sidebar_header(), gone after sidebar_free())
+pub fn sidebar_has_header(app: *mut AppData) -> bool {
+    app_static(app).ext.get::<HeaderSlot>().is_some_and(|slot| slot.is_set())
 }
