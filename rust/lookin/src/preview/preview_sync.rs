@@ -6,7 +6,7 @@
 //! Rendered documents map their source lines (MdOut.sources), text
 //! previews are shown line by line, other previews keep their offset.
 
-use crate::core::app_types::{AppData, EditorTab};
+use crate::core::app_types::{app_static, AppData, EditorTab};
 use crate::glib::cstr;
 use crate::markup::md_out::{md_source_line, md_source_offset, MdOut, MdSource};
 use crate::preview::preview_folding::preview_folding_restoring;
@@ -121,26 +121,29 @@ impl PreviewSync {
     }
 }
 
-/// The state of app, made on first use
-///
-/// # Safety
-/// `app` the application's data.
-unsafe fn sync_get<'a>(app: *mut AppData) -> &'a PreviewSync {
-    if (*app).preview_sync.is_null() {
-        (*app).preview_sync = Box::into_raw(Box::new(PreviewSync::new())).cast();
+impl Default for PreviewSync {
+    fn default() -> Self {
+        PreviewSync::new()
     }
-    &*(*app).preview_sync.cast::<PreviewSync>()
 }
 
-/// The state of app, if made
-///
-/// # Safety
-/// `app` NULL or the application's data.
-unsafe fn sync_of<'a>(app: *mut AppData) -> Option<&'a PreviewSync> {
+/// The state of app, made on first use
+fn sync_get(app: *mut AppData) -> Rc<PreviewSync> {
+    app_static(app).ext.get_or_init()
+}
+
+/// The state of app, if made (app NULL: none)
+fn sync_of(app: *mut AppData) -> Option<Rc<PreviewSync>> {
     if app.is_null() {
         return None;
     }
-    (*app).preview_sync.cast::<PreviewSync>().as_ref()
+    app_static(app).ext.get()
+}
+
+/// TRUE if app has the state of the sync (made on first use, until
+/// preview_sync_free())
+pub fn preview_sync_made(app: *mut AppData) -> bool {
+    sync_of(app).is_some()
 }
 
 /// The preview's text view
@@ -273,6 +276,7 @@ unsafe fn scroll_to(app: *mut AppData, offset: c_int, align: f64, delta: c_int) 
 /// `app` the application's data with its text view.
 unsafe fn settle_tick(app: *mut AppData, view: &gtk4::TextView) -> glib::ControlFlow {
     let Some(s) = sync_of(app) else { return glib::ControlFlow::Break };
+    let s = &*s;
     let upper = view.vadjustment().map_or(0.0, |v| v.upper());
     s.settle_stable.set(if upper == s.settle_upper.get() { s.settle_stable.get() + 1 } else { 0 });
     s.settle_upper.set(upper);
@@ -349,6 +353,7 @@ unsafe fn scroll_settled(app: *mut AppData, s: &PreviewSync, offset: c_int, alig
                 // SAFETY: the handler is disconnected before the state goes
                 unsafe {
                     let Some(s) = sync_of(app) else { return None };
+                    let s = &*s;
                     if let Some(mark) = buffer(app).mark(SYNC_MARK) {
                         place_view(&text_view(app), &mark, s.settle_align.get(), s.settle_delta.get());
                     }
@@ -446,6 +451,7 @@ unsafe fn scroll_to_cursor(app: *mut AppData, s: &PreviewSync, tab: &Tab, settle
 /// `app` the application's data with its text view.
 unsafe fn on_editor_cursor_moved(app: *mut AppData, buffer: &gtk4::TextBuffer) {
     let Some(s) = sync_of(app) else { return };
+    let s = &*s;
     let tab = cursor_tab(app, Some(buffer));
     // The user moves in the editor while the preview is on screen
     let Some(tab) = tab else { return };
@@ -505,6 +511,7 @@ unsafe fn track_editor(app: *mut AppData, s: &PreviewSync) {
 /// `app` the application's data with its text view.
 unsafe fn scroll_when_shown(app: *mut AppData) {
     let Some(s) = sync_of(app) else { return };
+    let s = &*s;
     if let Some(id) = s.idle.take() {
         id.remove();
     }
@@ -545,6 +552,7 @@ unsafe fn scroll_when_shown(app: *mut AppData) {
 /// `app` the application's data; path NULL or a string.
 pub unsafe fn preview_sync_goto_line(app: *mut AppData, path: *const c_char, line: c_int) {
     let s = sync_get(app);
+    let s = &*s;
     let goto = cstr(path).filter(|_| line >= 0).map(<[u8]>::to_vec);
     s.goto_line.set(if goto.is_none() { -1 } else { line });
     s.goto_path.replace(goto);
@@ -557,6 +565,7 @@ pub unsafe fn preview_sync_goto_line(app: *mut AppData, path: *const c_char, lin
 /// `app` the application's data with its text view; path NULL or a string.
 pub unsafe fn preview_sync_loading(app: *mut AppData, path: *const c_char) {
     let s = sync_get(app);
+    let s = &*s;
     s.restore.set(false);
     // The line asked for is for the next load of its file only: a reload
     // (saved, m) keeps its place
@@ -598,6 +607,7 @@ pub unsafe fn preview_sync_loading(app: *mut AppData, path: *const c_char) {
 /// string; md NULL or a rendered document.
 pub unsafe fn preview_sync_showing(app: *mut AppData, path: *const c_char, md: Option<&MdOut>, keep: Gboolean) {
     let s = sync_get(app);
+    let s = &*s;
     let keep = keep != 0;
     settle_stop(s);
     let view = text_view_opt(app);
@@ -624,7 +634,7 @@ pub unsafe fn preview_sync_showing(app: *mut AppData, path: *const c_char, md: O
             // SAFETY: the application's data outlives its window
             unsafe {
                 if let Some(s) = sync_of(app) {
-                    track_editor(app, s);
+                    track_editor(app, &s);
                 }
             }
         });
@@ -673,7 +683,11 @@ pub unsafe fn preview_sync_text_lines(app: *mut AppData, first_line: c_int) {
 /// # Safety
 /// `app` NULL or the application's data.
 pub unsafe fn preview_sync_free(app: *mut AppData) {
-    let Some(s) = sync_of(app) else { return };
+    if app.is_null() {
+        return;
+    }
+    let Some(s) = app_static(app).ext.take::<PreviewSync>() else { return };
+    let s = &*s;
     if let Some(id) = s.idle.take() {
         id.remove();
     }
@@ -687,6 +701,4 @@ pub unsafe fn preview_sync_free(app: *mut AppData) {
         }
     }
     untrack(s);
-    drop(Box::from_raw((*app).preview_sync.cast::<PreviewSync>()));
-    (*app).preview_sync = null_mut();
 }

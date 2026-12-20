@@ -7,8 +7,8 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 8224 | -12117 |
-| raw_ptr | 38798 | 11517 | -27281 |
+| unsafe | 20341 | 8222 | -12119 |
+| raw_ptr | 38798 | 11518 | -27280 |
 | extern_fn | 6957 | 1300 | -5657 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
@@ -269,7 +269,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 143 modules of lay
 
 ## Step 5: widgets and features (layers 2 to 5): 71.9 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 328 modules above layer 1 since the crates of step 5 came in (27689 then, 7771 now). 104 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 328 modules above layer 1 since the crates of step 5 came in (27689 then, 7770 now). 104 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
@@ -292,7 +292,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 328 modules above 
 | notes/ | 4 | 0 | 359 | 156 |
 | office/ | 2 | 2 | 0 | 0 |
 | org/ | 3 | 1 | 110 | 27 |
-| preview/ | 28 | 6 | 2357 | 831 |
+| preview/ | 28 | 6 | 2357 | 830 |
 | search/ | 11 | 2 | 1089 | 145 |
 | sysmon/ | 3 | 0 | 310 | 53 |
 | tasks/ | 6 | 1 | 553 | 170 |
@@ -303,14 +303,14 @@ Progress = the share of `unsafe` + raw pointers gone from the 328 modules above 
 | widgets/ | 19 | 10 | 1493 | 239 |
 | workspace/ | 11 | 0 | 636 | 271 |
 
-## Step 6: AppData and tabs owned by Rust: 2.0 %
+## Step 6: AppData and tabs owned by Rust: 2.1 %
 
-Progress = the share gone of the raw application data in rust/lookin/src: pointers to AppData, VirtualLayout and EditorTab, their dereferences and the unchecked accessors (4007 when step 6 started, 3927 now).
+Progress = the share gone of the raw application data in rust/lookin/src: pointers to AppData, VirtualLayout and EditorTab, their dereferences and the unchecked accessors (4007 when step 6 started, 3922 now).
 
 | what | start | now |
 |---|---:|---:|
-| `*mut AppData` | 1968 | 1981 |
-| `(*app).` dereferences | 1041 | 946 |
+| `*mut AppData` | 1968 | 1982 |
+| `(*app).` dereferences | 1041 | 940 |
 | `*mut EditorTab` | 673 | 675 |
 | `*mut VirtualLayout` | 73 | 73 |
 | unchecked accessors (`app_ref`, `app_mut`, `tab_ref`, `app_data*`) | 252 | 252 |

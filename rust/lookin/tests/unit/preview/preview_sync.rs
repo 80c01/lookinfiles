@@ -94,7 +94,7 @@ fn teardown(f: Fixture) {
     // SAFETY: the fixture's app and widgets
     unsafe {
         preview_sync_free(f.app);
-        assert!((*f.app).preview_sync.is_null());
+        assert!(!preview_sync_made(f.app));
         preview_state_free(f.app);
         g::gtk_window_destroy(f.win.cast());
         glib::g_list_free((*f.app).editors);
