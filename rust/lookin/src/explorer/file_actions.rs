@@ -7,7 +7,7 @@
 //! want NULL or the application.
 
 use crate::core::app_types::{AppData, SIDEBAR_VIEW_FILES};
-use crate::core::remote_path::{remote_path_display, remote_path_parse};
+use crate::core::remote_path;
 use crate::core::vfs::{vfs_file_test, vfs_is_remote, vfs_mkdir_with_parents, vfs_write};
 use crate::editor::editor::editor_open_file;
 use crate::explorer::file_moves::{expand_folder, file_moves_delete_remote, file_moves_exists, file_moves_rename,
@@ -202,17 +202,12 @@ fn parse_dir(text: &[u8], base_dir: Option<&[u8]>) -> Option<Vec<u8>> {
 /// remote_path_parse() of text: Some(local) for a connected machine's path
 /// (local None outside its mounted folders), None when it names none
 fn parse_remote(app: *mut AppData, text: &[u8]) -> Option<Option<Vec<u8>>> {
-    let t = g::cstring(text);
-    let mut out = null_mut();
-    // SAFETY: the application (step 6), a C string; out gets NULL or a new string
-    unsafe { (remote_path_parse(app, t.as_ptr(), &mut out) != 0).then(|| g::take(out)) }
+    remote_path::parse(app, text)
 }
 
 /// remote_path_display() of path
 fn remote_display(app: *mut AppData, path: &[u8]) -> Vec<u8> {
-    let p = g::cstring(path);
-    // SAFETY: the application (step 6), a C string; a new string back
-    unsafe { g::take(remote_path_display(app, p.as_ptr())) }.unwrap_or_default()
+    remote_path::display(app, path)
 }
 
 fn field_label(text: &str) -> gtk4::Label {

@@ -3,7 +3,7 @@
 
 use crate::core::app_events::{app_emit, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
 use crate::core::app_types::AppData;
-use crate::core::remote_path::{remote_path_display, remote_path_display_name};
+use crate::core::remote_path;
 use crate::explorer::bookmarks::{
     bookmarks_add, bookmarks_any_expanded, bookmarks_delete_selected, bookmarks_edit_selected, bookmarks_new_folder,
     bookmarks_toggle_collapse_expand,
@@ -473,11 +473,11 @@ fn set_active(button: &gtk::Button, active: bool) {
 
 /// The folder section's text and tooltip: "▾ NAME", the full path
 fn section_texts(app: *mut AppData, base_dir: *const c_char) -> (String, String) {
-    // SAFETY: the application, a path of it; the strings returned are ours
-    let (base, shown) = unsafe {
-        (crate::glib::take(remote_path_display_name(app, base_dir)).unwrap_or_default(),
-         crate::glib::take(remote_path_display(app, base_dir)).unwrap_or_default())
-    };
+    // SAFETY: a path of the application: NULL or a C string
+    let base_dir = unsafe { crate::glib::cstr(base_dir) };
+    let (base, shown) = base_dir.map_or_else(Default::default, |b| {
+        (remote_path::display_name(app, b).unwrap_or_default(), remote_path::display(app, b))
+    });
     let upper = crate::glib::utf8_strup(&base);
     (format!("▾ {}", String::from_utf8_lossy(&upper)), String::from_utf8_lossy(&shown).into_owned())
 }

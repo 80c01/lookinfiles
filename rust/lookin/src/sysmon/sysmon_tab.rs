@@ -13,8 +13,8 @@
 
 use crate::core::app_events::{app_emit, app_layout_begin, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
 use crate::core::app_types::{AppData, VirtualLayout};
-use crate::core::remote_path::remote_path_active;
-use crate::core::ssh_session::{ssh_exec_async, SshTarget};
+use crate::core::remote_path;
+use crate::core::ssh_session::ssh_exec_async;
 use crate::core::sysstat::{sysstat_mem_used, sysstat_page_size, sysstat_sample_rates, SysMount, SysSample, MOUNTS,
                            PROCS};
 use crate::core::sysstat_host::{sysstat_host_available, sysstat_host_has_load, sysstat_host_os, sysstat_host_sample};
@@ -653,17 +653,14 @@ fn on_tick(tab: &Rc<Tab>) {
         return; // switching now would drop the readings of the worker
     }
     let Some(page) = tab.page.upgrade() else { return };
-    let mut target = std::mem::MaybeUninit::<SshTarget>::zeroed();
+    let mut active = None;
     let mut remote = false;
     if page.parent().is_some() {
         // The machine of the workspace shown (the tab is in its notebook)
-        let mut machine: *mut c_char = null_mut();
-        // SAFETY: the application's data; the target filled, machine set to
-        // NULL or a new string, taken here
-        let machine = unsafe {
-            remote = remote_path_active(tab.app, target.as_mut_ptr(), &mut machine) != FALSE;
-            crate::glib::take(machine)
-        };
+        let found = remote_path::active(tab.app);
+        remote = found.is_some();
+        let machine = found.as_ref().and_then(|(_, name)| name.clone());
+        active = found.map(|(m, _)| m);
         if machine != tab.state.borrow().source {
             switch_source(tab, machine);
         }
@@ -692,10 +689,12 @@ fn on_tick(tab: &Rc<Tab>) {
         let r = Box::into_raw(Box::new(RemoteRead { tab: Rc::downgrade(tab), cancel: tab.cancel.clone(), flags,
                                                     generation }));
         let cmd = sysstat_remote_command(flags);
-        // SAFETY: the target filled by remote_path_active(); r handed over
-        // to on_remote_read()
+        let Some(m) = active else { return };
+        let target = m.target(); // points into m, alive for the call (copied)
+        // SAFETY: a target of the machine's strings; r handed over to
+        // on_remote_read()
         unsafe {
-            ssh_exec_async(target.as_ptr(), cmd.as_ptr(), std::ptr::null(), tab.cancel.as_ptr().cast(),
+            ssh_exec_async(&target, cmd.as_ptr(), std::ptr::null(), tab.cancel.as_ptr().cast(),
                            Some(on_remote_read), r.cast())
         };
         return;

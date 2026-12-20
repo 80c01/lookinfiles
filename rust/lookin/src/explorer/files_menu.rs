@@ -17,7 +17,7 @@ use crate::core::app_events::app_notice;
 use crate::core::app_types::AppData;
 use crate::core::file_types::{file_kind_is_text, file_kind_of_path, is_html_file};
 use crate::core::path_copy::{has_relative, path_copy, path_copy_has_relative};
-use crate::core::remote_path::remote_path_refuse;
+use crate::core::remote_path;
 use crate::diskuse::disk_usage_tab::disk_usage_tab_show;
 use crate::explorer::bookmarks::bookmarks_add_from_context;
 use crate::explorer::explorer_row::RowObj;
@@ -89,8 +89,9 @@ unsafe extern "C" fn on_launch_done(source: *mut gobject::GObject, res: *mut gio
 }
 
 unsafe fn open_default_app(app: *mut AppData, path: *const c_char) {
-    if remote_path_refuse(app, path, tr_static("Opening with another application is not available on a remote machine yet"))
-        != FALSE
+    if !path.is_null()
+        && remote_path::refuse(app, crate::glib::cstr(path).unwrap_or_default(),
+                               &tr("Opening with another application is not available on a remote machine yet").into_bytes())
     {
         return;
     }

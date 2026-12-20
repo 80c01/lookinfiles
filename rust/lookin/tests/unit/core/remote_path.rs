@@ -5,10 +5,7 @@ use crate::support::{borrowed, cstr, owned, setenv, tmp_dir, Suite};
 use glib::ffi::{g_free, g_malloc0, g_strdup};
 use lookin::core::app_events::{app_events_free, app_notice_get};
 use lookin::core::app_types::AppData;
-use lookin::core::remote_path::{
-    remote_path_active, remote_path_display, remote_path_display_name, remote_path_display_parent, remote_path_locate,
-    remote_path_map_from_display, remote_path_map_to_display, remote_path_parse, remote_path_refuse,
-};
+use lookin::core::remote_path::{self as rp, remote_path_locate};
 use lookin::core::ssh_session::SshTarget;
 use lookin::core::vfs::{vfs_mount, vfs_unmount};
 use lookin::explorer::remote_store::{add_machine, remote_free, MachineRef, RemoteMachine};
@@ -75,49 +72,38 @@ fn add(app: *mut AppData, id: &str, name: Option<&str>, host: Option<&str>, remo
     add_machine(app, rm)
 }
 
-fn map_to(path: &str, mount: &str, name: &str, root: Option<&str>) -> Option<String> {
-    let (a, b, n, r) = (cstr(path), cstr(mount), cstr(name), c(root));
-    // SAFETY: C strings or NULL; the text handed over
-    unsafe { owned(remote_path_map_to_display(a.as_ptr(), b.as_ptr(), n.as_ptr(), p(&r))) }
+fn text(v: Vec<u8>) -> String {
+    String::from_utf8(v).unwrap()
 }
 
-/// remote_path_map_from_display(); out starts as a non-NULL marker as in the C
-fn map_from(text: &str, mount: &str, name: &str, root: Option<&str>) -> (bool, Option<String>) {
-    let (t, mo, n, r) = (cstr(text), cstr(mount), cstr(name), c(root));
-    let mut out: *mut c_char = c"unset".as_ptr() as *mut c_char;
-    // SAFETY: C strings or NULL; out set by the callee (NULL or handed over)
-    unsafe {
-        let named = remote_path_map_from_display(t.as_ptr(), mo.as_ptr(), n.as_ptr(), p(&r), &mut out) != 0;
-        (named, owned(out))
+fn map_to(path: &str, mount: &str, name: &str, root: Option<&str>) -> Option<String> {
+    rp::map_to_display(path.as_bytes(), mount.as_bytes(), name.as_bytes(), root.map(str::as_bytes)).map(text)
+}
+
+/// map_from_display(): whether the text names the machine, the local path
+fn map_from(text_: &str, mount: &str, name: &str, root: Option<&str>) -> (bool, Option<String>) {
+    match rp::map_from_display(text_.as_bytes(), mount.as_bytes(), name.as_bytes(), root.map(str::as_bytes)) {
+        None => (false, None),
+        Some(local) => (true, local.map(text)),
     }
 }
 
 fn display(app: *mut AppData, path: &str) -> Option<String> {
-    let a = cstr(path);
-    // SAFETY: an app of ours; a C string; the text handed over
-    unsafe { owned(remote_path_display(app, a.as_ptr())) }
+    Some(text(rp::display(app, path.as_bytes())))
 }
 
 fn display_name(app: *mut AppData, path: &str) -> Option<String> {
-    let a = cstr(path);
-    // SAFETY: as display()
-    unsafe { owned(remote_path_display_name(app, a.as_ptr())) }
+    rp::display_name(app, path.as_bytes()).map(text)
 }
 
 fn display_parent(app: *mut AppData, path: &str) -> Option<String> {
-    let a = cstr(path);
-    // SAFETY: as display()
-    unsafe { owned(remote_path_display_parent(app, a.as_ptr())) }
+    rp::display_parent(app, path.as_bytes()).map(text)
 }
 
-fn parse(app: *mut AppData, text: &str, local: &mut Option<String>) -> bool {
-    let t = cstr(text);
-    let mut out: *mut c_char = null_mut();
-    // SAFETY: an app of ours; a C string; out handed over
-    let r = unsafe { remote_path_parse(app, t.as_ptr(), &mut out) } != 0;
-    // SAFETY: NULL or a string handed over
-    *local = unsafe { owned(out) };
-    r
+fn parse(app: *mut AppData, text_: &str, local: &mut Option<String>) -> bool {
+    let r = rp::parse(app, text_.as_bytes());
+    *local = r.clone().flatten().map(text);
+    r.is_some()
 }
 
 fn disk_local(rm: &MachineRef, root: &str) -> Option<String> {
@@ -200,6 +186,11 @@ fn connected_machines() {
         assert!(remote_path_locate(app, c"/mnt/off/a".as_ptr(), &mut t, &mut remote, &mut machine) == 0); // not connected
         assert!(remote.is_null());
     }
+    let loc = rp::locate(app, m("/nb/a.ipynb").as_bytes()).expect("located");
+    assert_eq!(loc.machine.host_bytes().as_deref(), Some(&b"srv.example"[..]));
+    assert_eq!(loc.remote, b"/data/nb/a.ipynb");
+    assert_eq!(loc.name, b"srv.example");
+    assert!(rp::locate(app, b"/mnt/off/a").is_none());
 
     // Names and parents, as the previews and menus show them
     let names: &[(String, &str, Option<&str>)] = &[
@@ -219,16 +210,17 @@ fn connected_machines() {
     on.borrow_mut().set_remote_path(Some(b"~"));
     assert_eq!(display_parent(app, &m("/a")).as_deref(), Some("srv.example:~"));
 
-    // SAFETY: an app of ours; outputs handed over
-    unsafe {
-        assert!(remote_path_active(app, &mut t, &mut machine) == 0); // no workspace machine
-        (*app).current_remote_id = dup(Some("rem_1"));
-        assert!(remote_path_active(app, &mut t, &mut machine) != 0);
-        assert_eq!(owned(machine).as_deref(), Some("srv.example"));
-        set(&mut (*app).current_remote_id, Some("rem_0")); // not connected
-        assert!(remote_path_active(app, &mut t, &mut machine) == 0);
-        set(&mut (*app).current_remote_id, None);
-    }
+    assert!(rp::active(app).is_none()); // no workspace machine
+    // SAFETY: an app of ours
+    unsafe { (*app).current_remote_id = dup(Some("rem_1")) };
+    let (am, name) = rp::active(app).expect("the workspace machine");
+    assert_eq!(name.as_deref(), Some(&b"srv.example"[..]));
+    assert_eq!(am.host_bytes().as_deref(), Some(&b"srv.example"[..]));
+    // SAFETY: an app of ours
+    set(unsafe { &mut (*app).current_remote_id }, Some("rem_0")); // not connected
+    assert!(rp::active(app).is_none());
+    // SAFETY: an app of ours
+    set(unsafe { &mut (*app).current_remote_id }, None);
     on.borrow_mut().is_connected = false; // remote_free() would unmount it
     remote_free(app);
     // SAFETY: the app of ours
@@ -263,13 +255,7 @@ fn disk_mounts() {
     assert_eq!(display(app, &inside).as_deref(), Some("box:/mnt/data/a/b.txt"));
     assert_eq!(display_name(app, &disk).as_deref(), Some("data"));
     assert_eq!(display_parent(app, &inside).as_deref(), Some("box:/mnt/data/a"));
-    let mut remote: *mut c_char = null_mut();
-    let ic = cstr(&inside);
-    // SAFETY: an app of ours; a C string; remote handed over
-    unsafe {
-        assert!(remote_path_locate(app, ic.as_ptr(), null_mut(), &mut remote, null_mut()) != 0);
-        assert_eq!(owned(remote).as_deref(), Some("/mnt/data/a/b.txt"));
-    }
+    assert_eq!(rp::locate(app, inside.as_bytes()).map(|l| l.remote).as_deref(), Some(&b"/mnt/data/a/b.txt"[..]));
     let mut parsed = None;
     assert!(parse(app, "box:/mnt/data/a/b.txt", &mut parsed));
     assert_eq!(parsed.as_deref(), Some(inside.as_str()));
@@ -318,25 +304,15 @@ fn edges() {
     let nohost = add(app, "rem_n", Some("nh"), None, None, Some("/mnt/nh"), true);
     assert_eq!(display(app, &m("/a")).as_deref(), Some("h.example:~/a"));
     assert_eq!(display_name(app, MOUNT).as_deref(), Some("h.example"));
-    let mut remote: *mut c_char = null_mut();
-    let mut machine: *mut c_char = null_mut();
-    // SAFETY: an app of ours; outputs NULL or handed over
-    unsafe {
-        assert!(remote_path_locate(app, c"/mnt/nh/a".as_ptr(), null_mut(), &mut remote, &mut machine) == 0);
-        assert!(remote.is_null());
-        assert!(machine.is_null());
-    }
+    assert!(rp::locate(app, b"/mnt/nh/a").is_none());
     // A disk's own folder: its parent is where the disk is
     let disk = disk_local(&blank, "/mnt/data").unwrap();
     assert_eq!(display_parent(app, &disk).as_deref(), Some("h.example:/mnt"));
     // The workspace machine needs a host
-    // SAFETY: the app and machine of ours; machine NULL or handed over
-    unsafe {
-        (*app).current_remote_id = dup(Some("rem_b"));
-        blank.borrow_mut().set_host(Some(b""));
-        assert!(remote_path_active(app, null_mut(), &mut machine) == 0);
-        assert!(machine.is_null());
-    }
+    // SAFETY: the app of ours
+    unsafe { (*app).current_remote_id = dup(Some("rem_b")) };
+    blank.borrow_mut().set_host(Some(b""));
+    assert!(rp::active(app).is_none());
 
     // Refused on a vfs mount (a remote path), with the message shown
     let fake = SshTarget { host: c"fakehost".as_ptr(), user: c"u".as_ptr(), port: 22, identity_file: c"".as_ptr() };
@@ -344,10 +320,9 @@ fn edges() {
     // kept by app_events
     unsafe {
         vfs_mount(c"/vfs-rp".as_ptr(), &fake, c"/srv".as_ptr());
-        assert!(remote_path_refuse(app, c"/tmp/x".as_ptr(), c"No".as_ptr()) == 0);
-        assert!(remote_path_refuse(app, null(), c"No".as_ptr()) == 0);
+        assert!(!rp::refuse(app, b"/tmp/x", b"No"));
         assert!(app_notice_get(app, null_mut(), null_mut()).is_null());
-        assert!(remote_path_refuse(app, c"/vfs-rp/a".as_ptr(), c"Not on remote machines".as_ptr()) != 0);
+        assert!(rp::refuse(app, b"/vfs-rp/a", b"Not on remote machines"));
         assert_eq!(borrowed(app_notice_get(app, null_mut(), null_mut())), Some("Not on remote machines"));
         vfs_unmount(b"/vfs-rp");
     }

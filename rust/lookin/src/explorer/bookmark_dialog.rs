@@ -2,7 +2,7 @@
 //! target helpers they share with it.
 
 use crate::core::app_types::AppData;
-use crate::core::remote_path::remote_path_display;
+use crate::core::remote_path;
 use crate::explorer::bookmark_icons::bookmark_target_is_uri;
 use crate::explorer::folder_suggest::folder_suggest_attach;
 use crate::gettext::tr;
@@ -154,8 +154,7 @@ fn base_dir(app: *mut AppData) -> Option<Vec<u8>> {
 
 /// remote_path_display() of base_dir
 fn base_dir_shown(app: *mut AppData) -> Option<String> {
-    // SAFETY: the application (step 6) and its base_dir; a new string back
-    unsafe { crate::glib::take(remote_path_display(app, (*app).base_dir)) }.map(|b| text(&b))
+    base_dir(app).map(|b| text(&remote_path::display(app, &b)))
 }
 
 /// Present the dialog, focus `focus` and wait for a response; OK is refused

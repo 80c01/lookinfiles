@@ -7,13 +7,13 @@
 use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
 use crate::core::app_types::AppData;
 use crate::core::disk_volumes::{disk_volume_glyph, disk_volumes_find, disk_volumes_list, DiskVolume};
-use crate::core::remote_path::remote_path_locate;
+use crate::core::remote_path;
 use crate::explorer::explorer_row::RowObj;
 use crate::explorer::file_list_nav::reload_directory;
 use crate::explorer::remote_store::set_current_remote;
 use crate::explorer::tree_nav::{explorer_view, tree_nav_selected_row, tree_nav_set_view, tree_nav_tree};
 use crate::gettext::tr;
-use crate::glib::{self as g, FALSE};
+use crate::glib as g;
 use crate::terminal::terminal::terminal_open;
 use crate::theme::palette::{palette_color, PAL_FG_FAINT, PAL_FG_SUBTLE, PAL_SUCCESS};
 use gtk4::gio;
@@ -219,13 +219,10 @@ pub fn local_machine_make_current(app: *mut AppData) {
 
 /// The folder shown when it is local, else the home folder
 fn local_folder(app: *mut AppData) -> Vec<u8> {
-    // SAFETY: the application (step 6), its base_dir NULL or a C string;
-    // remote_path_locate() takes NULL outputs
-    unsafe {
-        if !(*app).base_dir.is_null()
-            && remote_path_locate(app, (*app).base_dir, null_mut(), null_mut(), null_mut()) == FALSE
-        {
-            return g::cstr((*app).base_dir).unwrap_or_default().to_vec();
+    // SAFETY: the application (step 6), its base_dir NULL or a C string
+    if let Some(base) = unsafe { g::cstr((*app).base_dir) } {
+        if remote_path::locate(app, base).is_none() {
+            return base.to_vec();
         }
     }
     g::path_bytes(&glib::home_dir()).into_owned()

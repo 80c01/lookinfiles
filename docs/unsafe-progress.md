@@ -7,9 +7,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 8893 | -11448 |
-| raw_ptr | 38798 | 12325 | -26473 |
-| extern_fn | 6957 | 1479 | -5478 |
+| unsafe | 20341 | 8871 | -11470 |
+| raw_ptr | 38798 | 12303 | -26495 |
+| extern_fn | 6957 | 1474 | -5483 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
 | transmute | 264 | 56 | -208 |
@@ -267,22 +267,22 @@ Progress = the share of `unsafe` + raw pointers gone from the 143 modules of lay
 | workspace/session_store.rs | 23 | 0 | 88 | 0 | safe |
 | workspace/tab_tree.rs | 13 | 0 | 24 | 0 | safe |
 
-## Step 5: widgets and features (layers 2 to 5): 67.9 %
+## Step 5: widgets and features (layers 2 to 5): 68.0 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 327 modules above layer 1 since the crates of step 5 came in (27689 then, 8896 now). 102 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 327 modules above layer 1 since the crates of step 5 came in (27689 then, 8865 now). 102 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
 | app/ | 2 | 0 | 109 | 110 |
 | canvas/ | 26 | 21 | 1874 | 73 |
-| chrome/ | 13 | 0 | 1817 | 579 |
+| chrome/ | 13 | 0 | 1817 | 575 |
 | clock/ | 1 | 1 | 199 | 0 |
 | code/ | 32 | 16 | 2978 | 427 |
-| core/ | 23 | 1 | 2028 | 2024 |
+| core/ | 23 | 1 | 2028 | 2003 |
 | debug/ | 8 | 4 | 1160 | 94 |
 | diskuse/ | 7 | 0 | 761 | 265 |
 | editor/ | 25 | 1 | 2646 | 1558 |
-| explorer/ | 24 | 0 | 1914 | 699 |
+| explorer/ | 24 | 0 | 1914 | 696 |
 | formats/ | 2 | 0 | 42 | 42 |
 | games/ | 11 | 2 | 468 | 71 |
 | git/ | 13 | 8 | 1219 | 43 |
@@ -294,9 +294,9 @@ Progress = the share of `unsafe` + raw pointers gone from the 327 modules above 
 | org/ | 3 | 1 | 110 | 27 |
 | preview/ | 28 | 6 | 2357 | 841 |
 | search/ | 11 | 2 | 1089 | 231 |
-| sysmon/ | 3 | 0 | 310 | 55 |
+| sysmon/ | 3 | 0 | 310 | 53 |
 | tasks/ | 6 | 1 | 553 | 172 |
-| terminal/ | 6 | 0 | 741 | 473 |
+| terminal/ | 6 | 0 | 741 | 472 |
 | theme/ | 5 | 3 | 244 | 41 |
 | tools/ | 2 | 1 | 14 | 14 |
 | vim/ | 14 | 12 | 405 | 19 |

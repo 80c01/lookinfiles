@@ -9,7 +9,7 @@ use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_QUIT};
 use crate::core::app_types::{AppData, EditorTab};
 use crate::core::app_types::{SIDEBAR_VIEW_FILES, SORT_COUNT};
 use crate::core::file_types::{file_extension, file_kind_from_name, file_kind_label};
-use crate::core::remote_path::remote_path_display;
+use crate::core::remote_path;
 use crate::core::vfs::{vfs_is_remote, vfs_peek, VfsEntry};
 use crate::explorer::file_list_nav::{cycle_sort_mode, reload_directory, undo_last_file_move};
 use crate::explorer::tree_nav::tree_nav_selected_row;
@@ -727,9 +727,8 @@ pub extern "C" fn update_status_bar(app: *mut AppData) {
         has_sel = true;
         selection.set_text(&lossy(&name));
         let c_full = crate::glib::cstring(&full);
-        // SAFETY: the application, a C string; the result is ours
-        let tip = unsafe { crate::glib::take(remote_path_display(app, c_full.as_ptr())) }; // machine:path, not the mount
-        selection.set_tooltip_text(tip.as_deref().map(lossy).as_deref());
+        let tip = remote_path::display(app, &full); // machine:path, not the mount
+        selection.set_tooltip_text(Some(&lossy(&tip)));
 
         // The previewed file's kind comes from its content; others from their name
         let previewed = shown.as_ref() == Some(&full);

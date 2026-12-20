@@ -16,7 +16,7 @@ use crate::core::app_events::{
 use crate::core::app_types::AppData;
 use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM, SIDEBAR_VIEW_BOOKMARKS,
                              SIDEBAR_VIEW_FILES, SORT_COUNT};
-use crate::core::remote_path::{remote_path_display, remote_path_display_name, remote_path_display_parent};
+use crate::core::remote_path;
 use crate::core::settings_store::Settings;
 use crate::core::vfs::vfs_is_remote;
 use crate::core::wsl_distros;
@@ -169,9 +169,7 @@ fn has_dockable_tabs(app: *mut AppData) -> bool {
 
 /// remote_path_display() of path (machine:path, not the mount)
 fn path_display(app: *mut AppData, path: &[u8]) -> Option<String> {
-    let c = crate::glib::cstring(path);
-    // SAFETY: the application, a C string; the result is ours
-    unsafe { crate::glib::take(remote_path_display(app, c.as_ptr())) }.map(|p| lossy(&p))
+    Some(lossy(&remote_path::display(app, path)))
 }
 
 fn set_class(w: &impl IsA<gtk::Widget>, class: &str, on: bool) {
@@ -392,10 +390,8 @@ fn show_drive_switcher(parent: &gtk::Widget, app: *mut AppData) {
 
 /// The folder as shown in the menu: its name, then where it is (~ for home)
 fn history_item_new(app: *mut AppData, path: &[u8]) -> gtk::Button {
-    let c = crate::glib::cstring(path);
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 24);
-    // SAFETY: the application, a C string; the result is ours
-    let name = unsafe { crate::glib::take(remote_path_display_name(app, c.as_ptr())) }.unwrap_or_default();
+    let name = remote_path::display_name(app, path).unwrap_or_default();
     let label = gtk::Label::new(Some(&lossy(&name)));
     label.set_xalign(0.0);
     label.set_hexpand(true);
@@ -403,8 +399,7 @@ fn history_item_new(app: *mut AppData, path: &[u8]) -> gtk::Button {
 
     let parent = crate::glib::dirname(path);
     let home_len = home_prefix(&parent, &home_dir());
-    // SAFETY: as above
-    let remote_where = unsafe { crate::glib::take(remote_path_display_parent(app, c.as_ptr())) }; // machine:folder
+    let remote_where = remote_path::display_parent(app, path); // machine:folder
     let where_ = match remote_where {
         Some(w) => w,
         None if home_len > 0 => [&b"~"[..], &parent[home_len..]].concat(),

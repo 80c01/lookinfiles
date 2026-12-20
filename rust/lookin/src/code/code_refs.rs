@@ -17,7 +17,7 @@ use crate::git::git_tab::git_tab_page;
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::editor::editor::editor_open_at;
 use crate::editor::editor_notebooks::{editor_page_set_layout_key, editor_page_set_movable, editor_remove_page};
-use crate::core::remote_path::remote_path_display_name;
+use crate::core::remote_path;
 use crate::code::code_index::CodeReference;
 use crate::core::app_types::{AppData, EditorTab, VirtualLayout};
 use crate::editor::editor_defs::{tab_alive, tab_buffer, tab_path};
@@ -682,7 +682,7 @@ pub(crate) fn show_references(app: *mut AppData, tab: *mut EditorTab, message: C
 pub unsafe extern "C" fn code_refs_show_searching(app: *mut AppData, query: *const c_char, root: *const c_char) {
     let Some(rp) = ensure_page(app, Slot::Search, &tr("Search")) else { return };
     rp.store.remove_all();
-    let base = g::take(remote_path_display_name(app, root)).unwrap_or_default(); // a machine's name, not its folder's
+    let base = g::cstr(root).and_then(|r| remote_path::display_name(app, r)).unwrap_or_default(); // a machine's name, not its folder's
     let markup = markup_sentence(&tr("Searching for %1$s in %2$s…"),
                                  &[Arg::S(&bold(g::cstr(query).unwrap_or_default())), Arg::S(&g::markup_escape(&base))]);
     set_markup(&rp.header, &markup);

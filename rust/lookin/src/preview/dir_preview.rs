@@ -11,7 +11,7 @@ use crate::core::app_types::{SORT_DATE, SORT_EXT, SORT_SIZE};
 use crate::core::file_types::file_kind_from_name;
 use crate::core::file_types::{FILE_KIND_MARKDOWN, FILE_KIND_ORG, FILE_KIND_TEXT};
 use crate::core::profile;
-use crate::core::remote_path::{remote_path_display, remote_path_display_name, remote_path_display_parent};
+use crate::core::remote_path;
 use crate::core::vfs::{vfs_is_remote, vfs_list, VfsEntry};
 use crate::diskuse::disk_usage_tab::disk_usage_tab_show;
 use crate::gettext::{ctr, ntr, tr};
@@ -701,11 +701,11 @@ unsafe fn render_job(app: *mut AppData, job: &DirPreviewJob) {
     let mut it = buffer.start_iter();
 
     text_insert_glyph_at(&buffer, &mut it, b"folder", Some("dir_title"));
-    let where_ = crate::glib::take(remote_path_display_parent(app, full.as_ptr()));
+    let where_ = remote_path::display_parent(app, full.as_bytes());
     let machine_root = where_.is_some_and(|w| w.is_empty()); // titled with the machine's name
-    let title = if machine_root { crate::glib::take(remote_path_display_name(app, full.as_ptr())).unwrap_or_default() } else { job.name.clone() };
+    let title = if machine_root { remote_path::display_name(app, full.as_bytes()).unwrap_or_default() } else { job.name.clone() };
     insert_tagged(&buffer, &mut it, &[&title[..], b"\n"].concat(), "dir_title", None);
-    let shown = crate::glib::take(remote_path_display(app, full.as_ptr())).unwrap_or_default(); // machine:path, not the mount
+    let shown = remote_path::display(app, full.as_bytes()); // machine:path, not the mount
     let path = glib::filename_display_name(crate::glib::path_from_bytes(&shown));
     insert_tagged(&buffer, &mut it, &[path.as_bytes(), b"\n"].concat(), "dir_dim", None);
     if !job.unreadable {

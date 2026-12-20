@@ -21,7 +21,7 @@ use crate::core::disk_scan::{disk_scan_cancelled, disk_scan_exclude, disk_scan_f
                              disk_scan_root_path, disk_scan_run, disk_scan_snapshot, disk_scan_snapshot_clear,
                              disk_scan_stats, DiskNode, DiskScan, DiskScanSnapshot};
 use crate::core::disk_stats::disk_format_files;
-use crate::core::remote_path::remote_path_display;
+use crate::core::remote_path;
 use crate::explorer::file_list_nav::reveal_path_in_tree;
 use crate::gettext::{ntr, tr};
 use crate::git::git_filter::{git_filter_apply, GitFilter};
@@ -246,8 +246,9 @@ fn set_label(label: &gtk4::Label, text: &str) {
 
 /// path as shown: machine:path for a remote machine
 fn display(app: *mut AppData, path: *const c_char) -> String {
-    // SAFETY: the application's data, NULL or a C string
-    take_text(unsafe { remote_path_display(app, path) })
+    // SAFETY: NULL or a C string
+    let p = unsafe { crate::glib::cstr(path) };
+    p.map_or_else(String::new, |p| String::from_utf8_lossy(&remote_path::display(app, p)).into_owned())
 }
 
 /// The full path of a node of the tree read

@@ -5,7 +5,7 @@
 use crate::core::app_events::{emit, layout_begin, notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_CHANGED,
                               APP_EVENT_LAYOUT_REBUILT};
 use crate::core::app_types::{AppData, VirtualLayout};
-use crate::core::remote_path::remote_path_locate;
+use crate::core::remote_path;
 use crate::core::ssh_session::{ssh_session_argv, SSH_ARGV_NO_MUX, SSH_ARGV_TTY};
 use crate::editor::editor_notebooks::editor_remove_page;
 use crate::explorer::remote_store::{active_machine, machine_copy};
@@ -397,11 +397,7 @@ unsafe fn spawn_shell(app: *mut AppData, term: &Term, cwd: Option<&[u8]>) {
 
         // In the folder asked for when it is on the machine (a disk of it:
         // remote_path_locate()), else in its remote directory
-        let mut remote_dir: *mut c_char = null_mut();
-        if let Some(cwd) = cwd {
-            remote_path_locate(app, cstring(cwd).as_ptr(), null_mut(), &mut remote_dir, null_mut());
-        }
-        let remote_dir = crate::glib::take(remote_dir).or_else(|| rm.remote_path_bytes());
+        let remote_dir = cwd.and_then(|cwd| remote_path::locate(app, cwd)).map(|l| l.remote).or_else(|| rm.remote_path_bytes());
         if let Some(dir) = remote_dir.filter(|d| !d.is_empty() && d != b"~") {
             argv.push([b"cd ".as_slice(), &remote_shell_dir(&dir), b" 2>/dev/null; exec $SHELL -l"].concat());
         }
