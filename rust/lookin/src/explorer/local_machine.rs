@@ -207,7 +207,7 @@ pub fn local_machine_selected_disk(app: *mut AppData) -> Option<DiskVolume> {
 /// The current workspace browses the local machine (no remote machine)
 pub fn local_machine_is_current(app: *mut AppData) -> bool {
     // SAFETY: NULL or the application (step 6)
-    unsafe { app.as_ref().is_none_or(|a| a.current_remote_id.is_null()) }
+    unsafe { app.as_ref().is_none_or(|a| !a.current_remote_id.is_set()) }
 }
 
 /// Make the current workspace local (no remote machine)
@@ -220,7 +220,7 @@ pub fn local_machine_make_current(app: *mut AppData) {
 /// The folder shown when it is local, else the home folder
 fn local_folder(app: *mut AppData) -> Vec<u8> {
     // SAFETY: the application (step 6), its base_dir NULL or a C string
-    if let Some(base) = unsafe { g::cstr((*app).base_dir) } {
+    if let Some(base) = unsafe { (*app).base_dir.get().as_deref() } {
         if remote_path::locate(app, base).is_none() {
             return base.to_vec();
         }
@@ -306,7 +306,8 @@ fn unmount_disk(app: *mut AppData, v: &DiskVolume) {
     };
     // The explorer would keep the disk busy: leave it first
     // SAFETY: the application (step 6), its base_dir NULL or a C string
-    let base = unsafe { g::cstr((*app).base_dir) };
+    let base = unsafe { (*app).base_dir.get() };
+    let base = base.as_deref();
     if path_under(base, v.path.as_deref().map(CStr::to_bytes).unwrap_or_default()) {
         let home = g::cstring(&g::path_bytes(&glib::home_dir()));
         // SAFETY: the application (step 6), a C string

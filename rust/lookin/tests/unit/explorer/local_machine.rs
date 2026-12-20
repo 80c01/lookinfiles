@@ -116,7 +116,7 @@ fn note_reload(app: *mut AppData) {
     // SAFETY: the suite's AppData
     unsafe {
         if preview_state_path(app).is_null() {
-            let base = borrowed((*app).base_dir).map(rel).unwrap_or_else(|| "(null)".into());
+            let base = crate::support::text(&(*app).base_dir).as_deref().map(rel).unwrap_or_else(|| "(null)".into());
             push(&format!("[reload {base}]"));
             preview_state_set_file(app, MARK.as_ptr(), c"mark".as_ptr());
         }
@@ -176,14 +176,6 @@ fn notice_clear() {
     unsafe { app_notice(app(), null(), 0) };
 }
 
-fn set_str(field: &mut *mut c_char, value: Option<&str>) {
-    // SAFETY: the field holds NULL or a g_malloc'd string
-    unsafe {
-        glib::ffi::g_free((*field).cast());
-        *field = value.map_or(null_mut(), |v| glib::ffi::g_strdup(cstr(v).as_ptr()));
-    }
-}
-
 fn setup() {
     // SAFETY: the suite's objects, made once, on the main thread
     unsafe {
@@ -218,12 +210,12 @@ fn setup() {
         let app = app();
         fake::disk_clear();
         explorer_row_remove_children(explorer_tree_get_root(tree()));
-        set_str(&mut (*app).base_dir, None);
-        set_str(&mut (*app).current_remote_id, None);
+        (*app).base_dir.set(None.map(str::as_bytes));
+        (*app).current_remote_id.set(None.map(str::as_bytes));
         (*app).sidebar_view.set(SIDEBAR_VIEW_REMOTE);
         (*app).num_workspaces.set(1);
         (*app).current_ws.set(0);
-        set_str(&mut (*app).workspaces[0].remote_id, None);
+        (*app).workspaces[0].remote_id.set(None.map(str::as_bytes));
         notice_clear();
         local_machine_set_expanded(true);
         clear_calls();
@@ -313,7 +305,7 @@ fn rows() {
     );
     // A remote workspace: the badge without the dot
     // SAFETY: the suite's AppData
-    unsafe { set_str(&mut (*app()).current_remote_id, Some("rem_1")) };
+    unsafe { (*app()).current_remote_id.set(Some("rem_1").map(str::as_bytes)) };
     assert!(!local_machine_is_current(app()));
     assert!(rebuild().starts_with(" local_machine <host> [This computer (<user>)] +{"));
     assert!(local_machine_is_current(null_mut()));
@@ -392,19 +384,19 @@ fn open() {
     // SAFETY: the suite's AppData and tree; NULL is allowed
     unsafe {
         // A remote folder shown: the home folder opened, the workspace made local
-        set_str(&mut (*app).base_dir, Some("/virtual/m1/src"));
-        set_str(&mut (*app).current_remote_id, Some("rem_1"));
-        set_str(&mut (*app).workspaces[0].remote_id, Some("rem_1"));
+        (*app).base_dir.set(Some("/virtual/m1/src").map(str::as_bytes));
+        (*app).current_remote_id.set(Some("rem_1").map(str::as_bytes));
+        (*app).workspaces[0].remote_id.set(Some("rem_1").map(str::as_bytes));
         (*app).sidebar_view.set(SIDEBAR_VIEW_REMOTE);
         local_machine_open(app);
         cancel_listing_scans(app);
         assert_eq!(calls(), "[chrome][reload ][chrome]"); // the reload's, then the view's
-        assert!((*app).current_remote_id.is_null());
-        assert!((*app).workspaces[0].remote_id.is_null());
+        assert!(!(*app).current_remote_id.is_set());
+        assert!(!(*app).workspaces[0].remote_id.is_set());
         assert_eq!((*app).sidebar_view.get(), SIDEBAR_VIEW_FILES);
         // A local folder shown: kept
         clear_calls();
-        set_str(&mut (*app).base_dir, Some(&format!("{}/work", home_dir())));
+        (*app).base_dir.set(Some(&format!("{}/work", home_dir()).as_bytes()));
         local_machine_open_terminal(app);
         took_terminal();
         assert_eq!(calls(), "[chrome][chrome][terminal /work]"); // the module's, the terminal's
@@ -415,9 +407,9 @@ fn open() {
         assert_eq!(calls(), "");
         // A workspace index out of range is left alone
         (*app).current_ws.set(3);
-        set_str(&mut (*app).current_remote_id, Some("rem_1"));
+        (*app).current_remote_id.set(Some("rem_1").map(str::as_bytes));
         local_machine_make_current(app);
-        assert!((*app).current_remote_id.is_null());
+        assert!(!(*app).current_remote_id.is_set());
         // The keys on the machine row: its files, its terminal
         rebuild();
         select_row_of(LOCAL_MACHINE_ROW as &std::ffi::CStr, None);
@@ -460,7 +452,7 @@ fn disks() {
         assert_eq!(calls(), "[chrome][reload /media/data][chrome][chrome][chrome][terminal /media/data]");
         // Unmounted: the explorer leaves it first
         clear_calls();
-        set_str(&mut (*app).base_dir, Some(&format!("{data}/sub")));
+        (*app).base_dir.set(Some(&format!("{data}/sub").as_bytes()));
         (*app).sidebar_view.set(SIDEBAR_VIEW_REMOTE); // the Machines view: redrawn once it is gone
         local_machine_toggle_selected(app);
         cancel_listing_scans(app);
@@ -485,7 +477,7 @@ fn disks() {
         clear_calls();
         fake::log_clear();
         select_row_of(LOCAL_DISK_ROW, Some("CD"));
-        set_str(&mut (*app).base_dir, Some(&format!("{cd}x"))); // a sibling: not left
+        (*app).base_dir.set(Some(&format!("{cd}x").as_bytes())); // a sibling: not left
         local_machine_toggle_selected(app);
         wait_for(|| notice().as_deref() == Some("CD can be removed safely") && fake::log_text() == "[eject CD op 1]");
         assert_eq!(fake::log_text(), "[eject CD op 1]");

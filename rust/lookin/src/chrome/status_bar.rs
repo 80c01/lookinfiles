@@ -113,7 +113,7 @@ fn bytes_of(p: *const c_char) -> Option<Vec<u8>> {
 
 fn base_dir(app: *mut AppData) -> Option<Vec<u8>> {
     // SAFETY: the application
-    bytes_of(unsafe { (*app).base_dir })
+    unsafe { (*app).base_dir.get() }
 }
 
 fn emit(app: *mut AppData, event: c_int) {

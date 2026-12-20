@@ -145,7 +145,7 @@ unsafe extern "C" fn on_files(_app: *mut AppData) {
 /// latex_build (Rust) on a save with compile-on-save: the file it keeps
 unsafe extern "C" fn on_latex_saved(app: *mut AppData) {
     // SAFETY: the app of the test
-    let base = base_of(unsafe { borrowed((*app).latex_saved_path) }.unwrap_or(""));
+    let base = base_of(unsafe { crate::support::text(&(*app).latex_saved_path).as_deref() }.unwrap_or(""));
     push(&format!("[latex saved {base}]"));
 }
 

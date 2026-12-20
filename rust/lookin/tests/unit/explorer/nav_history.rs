@@ -4,7 +4,7 @@
 //! was left, recent folders and files saved in recent.ini. HOME and the XDG
 //! directories point to a temporary directory.
 
-use crate::support::{borrowed, cstr, Suite};
+use crate::support::{cstr, Suite};
 use lookin::core::app_types::{AppData, MAX_VIRTUAL_LAYOUTS};
 use lookin::explorer::nav_history::*;
 use lookin::workspace::session_store::{recent_default_path, recent_list_load};
@@ -70,14 +70,12 @@ fn free_app(mut app: Box<AppData>) {
     for i in 0..MAX_VIRTUAL_LAYOUTS {
         nav_history_workspace_removed(Some(&mut app.workspaces[i]));
     }
-    // SAFETY: g_malloc'd or NULL
-    unsafe { glib::ffi::g_free(app.base_dir.cast()) };
+    app.base_dir.clear();
 }
 
 fn set_base(app: &mut AppData, dir: *mut c_char) {
-    // SAFETY: the old base_dir is g_malloc'd or NULL
-    unsafe { glib::ffi::g_free(app.base_dir.cast()) };
-    app.base_dir = dir;
+    // SAFETY: dir is g_malloc'd or NULL, taken over
+    app.base_dir.set(unsafe { lookin::glib::take(dir) }.as_deref());
 }
 
 fn changed(app: *mut AppData, old: Option<&str>, new: Option<&str>, selected: Option<&str>) {
@@ -85,8 +83,7 @@ fn changed(app: *mut AppData, old: Option<&str>, new: Option<&str>, selected: Op
 }
 
 fn base(app: &AppData) -> Option<String> {
-    // SAFETY: NULL or a C string of the app
-    unsafe { borrowed(app.base_dir) }.map(str::to_owned)
+    crate::support::text(&app.base_dir)
 }
 
 /// The explorer showing dir (as file_list does): base_dir follows

@@ -73,7 +73,7 @@ fn world_new() -> World {
     // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
     let w = unsafe {
         let app: *mut AppData = crate::support::app::app_new();
-        (*app).base_dir = glib::g_strdup(d.as_ptr());
+        (*app).base_dir.set(lookin::glib::take(glib::g_strdup(d.as_ptr())).as_deref());
         (*app).num_workspaces.set(2);
         (*app).current_ws.set(0);
         crate::support::app::with_notebook(app);
@@ -104,7 +104,7 @@ fn world_free(w: World) {
     // SAFETY: the app, no longer used
     unsafe {
         app_events_free(w.app);
-        glib::g_free((*w.app).base_dir.cast());
+        (*w.app).base_dir.clear();
     }
     let _ = std::fs::remove_dir_all(&w.dir);
 }

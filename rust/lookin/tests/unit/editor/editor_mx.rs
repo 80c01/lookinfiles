@@ -81,7 +81,7 @@ impl World {
             let win = window((*app).notebook);
             (*app).window = win.cast();
             let dir = tmp_dir("editor_mx_XXXXXX");
-            (*app).base_dir = gstr(dir.to_str().unwrap());
+            (*app).base_dir.set(lookin::glib::take(gstr(dir.to_str().unwrap())).as_deref());
             World { app, win, dir }
         }
     }

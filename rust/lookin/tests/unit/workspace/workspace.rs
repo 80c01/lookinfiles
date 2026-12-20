@@ -11,7 +11,7 @@
 use crate::support::app::{app_new, gstr};
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, setenv, tmp_dir, CStrv, Suite};
-use glib::ffi::{g_free, g_hash_table_contains, g_hash_table_destroy, g_hash_table_size};
+use glib::ffi::{g_hash_table_contains, g_hash_table_destroy, g_hash_table_size};
 use glib::gobject_ffi as go;
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
@@ -64,8 +64,8 @@ fn new_app() -> *mut AppData {
     let app = app_new();
     // SAFETY: GTK initialized; the AppData given what the module reads
     unsafe {
-        (*app).base_dir = gstr(r());
-        (*app).start_dir = gstr(r());
+        (*app).base_dir.set(lookin::glib::take(gstr(r())).as_deref());
+        (*app).start_dir.set(lookin::glib::take(gstr(r())).as_deref());
         crate::support::app::with_workspaces(app);
     }
     app
@@ -83,14 +83,14 @@ fn free_app(app: *mut AppData, minimap: *mut GtkWidget) {
         workspace_view_free(app);
         assert!(!workspace_view_has_state(app));
         let ws = &mut (*app).workspaces[0];
-        g_free(ws.base_dir.cast());
-        ws.base_dir = null_mut();
+        ws.base_dir.clear();
+        ws.base_dir.clear();
         if !ws.expanded_paths.is_null() {
             g_hash_table_destroy(ws.expanded_paths.cast());
             ws.expanded_paths = null_mut();
         }
-        g_free(ws.selected_path.cast());
-        ws.selected_path = null_mut();
+        ws.selected_path.clear();
+        ws.selected_path.clear();
         if !(*app).expanded_paths.is_null() {
             g_hash_table_destroy((*app).expanded_paths.cast());
             (*app).expanded_paths = null_mut();
@@ -100,9 +100,9 @@ fn free_app(app: *mut AppData, minimap: *mut GtkWidget) {
         go::g_object_unref((*app).viewer_box.cast());
         go::g_object_unref((*app).term_scroll.cast());
         go::g_object_unref((*app).tree.cast());
-        g_free((*app).base_dir.cast());
-        g_free((*app).start_dir.cast());
-        g_free((*app).current_remote_id.cast());
+        (*app).base_dir.clear();
+        (*app).start_dir.clear();
+        (*app).current_remote_id.clear();
         app_events_free(app);
     }
 }
@@ -134,7 +134,7 @@ fn init_case() {
         assert_eq!(ws.right_frac.get(), 0.70);
         assert_eq!(ws.editor_frac.get(), 0.50);
         assert_eq!(ws.main_frac.get(), 0.0);
-        assert_eq!(borrowed(ws.base_dir), Some(r()));
+        assert_eq!(crate::support::text(&ws.base_dir).as_deref(), Some(r()));
         assert!(!ws.expanded_paths.is_null());
         let m = minimap_of(app);
         // 2 + 32 + 5 + 22 (the '+') + 2
@@ -164,7 +164,7 @@ fn add_switch_remove() {
         // A new workspace starts from the default view
         assert!(!(*app).show_hidden.get());
         assert_eq!((*app).sort_mode.get(), 0);
-        assert_eq!(borrowed((*app).workspaces[1].base_dir), Some(r()));
+        assert_eq!(crate::support::text(&(*app).workspaces[1].base_dir).as_deref(), Some(r()));
         // The first one kept its state
         assert!((*app).workspaces[0].show_hidden.get());
         assert_eq!((*app).workspaces[0].sort_mode.get(), 2);
@@ -186,7 +186,7 @@ fn add_switch_remove() {
         let o = cstr(other.to_str().unwrap());
         workspace_restore_state(app, 1, o.as_ptr(), expanded.as_ptr(), std::ptr::null(), 1, 9, 4);
         assert_eq!((*app).current_ws.get(), 1);
-        assert_eq!(borrowed((*app).base_dir), other.to_str());
+        assert_eq!(crate::support::text(&(*app).base_dir).as_deref(), other.to_str());
         assert_eq!((*app).workspaces[1].sort_mode.get(), 0); // out of range: by name
         assert_eq!((*app).workspaces[1].sidebar_view.get(), 0); // the games: the files
         assert_eq!(g_hash_table_size((*app).workspaces[1].expanded_paths.cast()), 1);
@@ -215,7 +215,7 @@ fn add_switch_remove() {
         workspace_switch(app, 6);
         workspace_remove(app, 6);
         assert_eq!((*app).current_ws.get(), 5);
-        assert!((*app).workspaces[6].base_dir.is_null());
+        assert!(!(*app).workspaces[6].base_dir.is_set());
         workspace_remove(app, 9);
         assert_eq!((*app).num_workspaces.get(), 6);
         while (*app).num_workspaces.get() > 1 {

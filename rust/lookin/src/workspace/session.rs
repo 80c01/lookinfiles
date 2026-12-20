@@ -140,7 +140,7 @@ fn capture_workspace(app: *mut AppData, s: &mut Session, i: c_int) -> bool {
     // editor_session_capture(), taken here
     let (ws, base_dir, selected_path, remote_id, tab_list, preview_tabs, editor_tabs, terms) = unsafe {
         let ws: &VirtualLayout = &(*app).workspaces[i as usize];
-        let Some(base_dir) = g::cstr(ws.base_dir) else { return false };
+        let Some(base_dir) = ws.base_dir.get() else { return false };
         let tabs = glib::ffi::g_ptr_array_new_with_free_func(Some(glib::ffi::g_free));
         let mut preview_tabs: *mut c_char = std::ptr::null_mut();
         let mut editor_tabs: *mut c_char = std::ptr::null_mut();
@@ -148,20 +148,20 @@ fn capture_workspace(app: *mut AppData, s: &mut Session, i: c_int) -> bool {
         let list: Vec<Vec<u8>> =
             g::ptr_array_items::<c_char>(tabs.cast()).iter().map(|&t| g::cstr(t).unwrap_or_default().to_vec()).collect();
         glib::ffi::g_ptr_array_unref(tabs);
-        let remote_id = g::cstr(ws.remote_id).filter(|id| find_machine(app, id).is_some());
+        let remote_id = ws.remote_id.get().filter(|id| find_machine(app, id).is_some());
         #[cfg(have_vte)]
         let terms = g::take(term_layout_capture_box(terminal_workspace_box(ws).cast()));
         #[cfg(not(have_vte))]
         let terms = None;
-        (ws, base_dir, g::cstr(ws.selected_path), remote_id, list, g::take(preview_tabs), g::take(editor_tabs), terms)
+        (ws, base_dir, ws.selected_path.get(), remote_id, list, g::take(preview_tabs), g::take(editor_tabs), terms)
     };
     let expanded = set_keys(ws.expanded_paths);
     // The bookmarks, notes and remote views keep no file selection
     let selected = if ws.sidebar_view.get() == SIDEBAR_VIEW_FILES { selected_path } else { None };
     let tab_list: Vec<&[u8]> = tab_list.iter().map(Vec::as_slice).collect();
-    let sw = s.add_workspace(base_dir, &expanded.iter().map(Vec::as_slice).collect::<Vec<_>>(), selected, i32::from(ws.show_hidden.get()),
+    let sw = s.add_workspace(&base_dir, &expanded.iter().map(Vec::as_slice).collect::<Vec<_>>(), selected.as_deref(), i32::from(ws.show_hidden.get()),
                              ws.sort_mode.get(), &tab_list);
-    sw.remote_id = remote_id.map(g::cstring);
+    sw.remote_id = remote_id.map(|id| g::cstring(&id));
     sw.view = ws.sidebar_view.get();
     sw.preview_tabs = preview_tabs.map(|v| g::cstring(&v));
     sw.editor_tabs = editor_tabs.map(|v| g::cstring(&v));
@@ -199,8 +199,7 @@ fn apply_workspace(app: *mut AppData, sw: &SessionWorkspace) -> bool {
                                 sw.sort_mode, sw.view);
         if let Some(id) = &sw.remote_id {
             let cur = &mut (*app).workspaces[(*app).current_ws.get() as usize];
-            glib::ffi::g_free(cur.remote_id.cast());
-            cur.remote_id = g::strdup(id.to_bytes());
+            cur.remote_id.set(Some(id.to_bytes()));
         }
         editor_session_restore(app, tabs.as_ptr(), opt_ptr(&sw.preview_tabs), opt_ptr(&sw.editor_tabs));
     }

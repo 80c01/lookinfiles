@@ -304,7 +304,7 @@ fn world_new() -> World {
         (*app).window = win.cast();
         (*app).tree = tree;
         (*app).sidebar_view.set(SIDEBAR_VIEW_FILES);
-        (*app).base_dir = gstr(&at("w"));
+        (*app).base_dir.set(lookin::glib::take(gstr(&at("w"))).as_deref());
         (*app).expanded_paths = gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free), None).cast();
         settle();
         World { app, tree }
@@ -318,7 +318,7 @@ fn world_free(w: &World) {
         WIN.set(null_mut());
         gobject::g_object_unref(w.tree.cast());
         gffi::g_hash_table_destroy((*w.app).expanded_paths.cast());
-        gffi::g_free((*w.app).base_dir.cast());
+        (*w.app).base_dir.clear();
         app_events_free(w.app);
     }
 }
@@ -326,8 +326,7 @@ fn world_free(w: &World) {
 fn set_base_dir(w: &World, dir: &str) {
     // SAFETY: the world's app
     unsafe {
-        gffi::g_free((*w.app).base_dir.cast());
-        (*w.app).base_dir = gstr(dir);
+        (*w.app).base_dir.set(lookin::glib::take(gstr(dir)).as_deref());
     }
 }
 

@@ -625,7 +625,7 @@ fn recenter_step() -> c_int {
 
 fn base_dir() -> String {
     // SAFETY: the app
-    unsafe { borrowed((*app()).base_dir) }.unwrap_or("(null)").to_string()
+    unsafe { crate::support::text(&(*app()).base_dir).as_deref() }.unwrap_or("(null)").to_string()
 }
 
 fn show_hidden() -> bool {

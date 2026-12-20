@@ -8,7 +8,7 @@
 //! Needs a display: skipped without one.
 
 use crate::support::display::{no_display, window};
-use crate::support::{borrowed, cstr, iterate, setenv, Suite};
+use crate::support::{cstr, iterate, setenv, Suite};
 use gtk4::ffi as g;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CHROME_CHANGED};
@@ -68,7 +68,8 @@ fn spin(ms: u64) {
 }
 
 unsafe extern "C" fn on_preview_path(app: *mut AppData) {
-    let p = borrowed((*app).preview_request_path).unwrap_or("(null)");
+    let p = crate::support::text(&(*app).preview_request_path);
+        let p = p.as_deref().unwrap_or("(null)");
     let line = (*app).preview_request_line.get();
     SEEN.with_borrow_mut(|s| s.push_str(&format!("[{p} {line}]")));
 }
@@ -243,7 +244,7 @@ fn asked() {
     assert_eq!(seen(), "[chrome][/r/a.txt 4]");
     // SAFETY: the app and its widgets
     unsafe {
-        assert!((*app).preview_request_path.is_null());
+        assert!(!(*app).preview_request_path.is_set());
         assert!(g::gtk_widget_get_visible((*app).viewer_box) != 0);
         // In the preview notebook: the Preview page in front
         assert_eq!(g::gtk_notebook_get_current_page((*app).notebook.cast()), 0);

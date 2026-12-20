@@ -132,15 +132,14 @@ fn free_app(app: *mut AppData) {
         if !(*app).expanded_paths.is_null() {
             glib::g_hash_table_destroy((*app).expanded_paths);
         }
-        glib::g_free((*app).base_dir.cast());
+        (*app).base_dir.clear();
     }
 }
 
 fn set_base(app: *mut AppData, rel: Option<&str>) {
     // SAFETY: the app
     unsafe {
-        glib::g_free((*app).base_dir.cast());
-        (*app).base_dir = rel.map_or(null_mut(), at_dup);
+        (*app).base_dir.set(lookin::glib::take(rel.map_or(null_mut(), at_dup)).as_deref());
     }
 }
 

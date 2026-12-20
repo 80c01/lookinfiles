@@ -176,7 +176,7 @@ mod vte {
         APP.set(app);
         // SAFETY: GTK initialized; the AppData given the widgets the modules use
         unsafe {
-            (*app).base_dir = gstr(DIR.get().unwrap().to_str().unwrap());
+            (*app).base_dir.set(lookin::glib::take(gstr(DIR.get().unwrap().to_str().unwrap())).as_deref());
             (*app).num_workspaces.set(2);
             (*app).default_editor_mode.set(EDITOR_MODE_NOTEPAD);
             (*app).text_view = g::gtk_text_view_new();

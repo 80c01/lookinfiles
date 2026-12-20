@@ -120,8 +120,7 @@ fn app_ref<'a>(app: *mut AppData) -> &'a AppData {
 }
 
 fn base_dir(app: *mut AppData) -> Option<Vec<u8>> {
-    // SAFETY: base_dir is NULL or a C string of the application
-    unsafe { crate::glib::cstr(app_ref(app).base_dir) }.map(<[u8]>::to_vec)
+    app_ref(app).base_dir.get()
 }
 
 fn emit(app: *mut AppData, event: c_int) {
@@ -833,7 +832,7 @@ pub extern "C" fn update_path_label(app: *mut AppData) {
     // SAFETY: the application; base_dir NULL or a C string of it
     unsafe {
         if sidebar_header_update(app) != 0 {
-            git_tab_update(app, (*app).base_dir);
+            git_tab_update(app, (*app).base_dir.cstring().as_deref().map_or(std::ptr::null(), CStr::as_ptr));
         }
     }
 

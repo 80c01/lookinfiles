@@ -120,7 +120,7 @@ unsafe extern "C" fn on_chrome(_app: *mut AppData) {
 
 unsafe extern "C" fn on_open_ws(app: *mut AppData) {
     // SAFETY: the app; NULL or a C string
-    let target = unsafe { borrowed((*app).session_open_target) }.unwrap_or("(null)").to_string();
+    let target = unsafe { crate::support::text(&(*app).session_open_target).as_deref() }.unwrap_or("(null)").to_string();
     calls_push(&format!("[open ws {target}]"));
 }
 
@@ -381,8 +381,7 @@ fn setup(xml: Option<&str>) {
     let root = cstr(&ROOT.with_borrow(String::clone));
     // SAFETY: the app
     unsafe {
-        glib::g_free((*app).base_dir.cast());
-        (*app).base_dir = glib::g_strdup(root.as_ptr());
+        (*app).base_dir.set(lookin::glib::take(glib::g_strdup(root.as_ptr())).as_deref());
         (*app).sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
     }
     bookmarks_init(app);
@@ -500,11 +499,11 @@ fn add() {
     set_script("c");
     // SAFETY: the app
     unsafe {
-        (*app).bookmark_add_target = glib::g_strdup(c"https://new.example/".as_ptr());
-        (*app).bookmark_add_name = glib::g_strdup(c"New".as_ptr());
+        (*app).bookmark_add_target.set(lookin::glib::take(glib::g_strdup(c"https://new.example/".as_ptr())).as_deref());
+        (*app).bookmark_add_name.set(lookin::glib::take(glib::g_strdup(c"New".as_ptr())).as_deref());
         bookmarks_add_requested(app);
-        assert!((*app).bookmark_add_target.is_null());
-        assert!((*app).bookmark_add_name.is_null());
+        assert!(!(*app).bookmark_add_target.is_set());
+        assert!(!(*app).bookmark_add_name.is_set());
     }
     assert!(find_label("New").is_null());
     // A saved workspace from the bookmarks view: in the folder of the
@@ -661,7 +660,7 @@ fn keys_and_activate() {
     unsafe {
         bookmarks_activate_selected(app);
         assert_eq!((*app).sidebar_view.get(), SIDEBAR_VIEW_FILES);
-        assert_eq!(borrowed((*app).base_dir), Some(ROOT.with_borrow(String::clone).as_str()));
+        assert_eq!(crate::support::text(&(*app).base_dir).as_deref(), Some(ROOT.with_borrow(String::clone).as_str()));
     }
     spin(300);
     // SAFETY: the app

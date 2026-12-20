@@ -517,10 +517,8 @@ unsafe extern "C" fn on_menu_bookmark(child: *mut GtkWidget, _data: *mut c_void)
         // SAFETY: the application's data (it outlives its tabs); its strings
         // are g_malloc'd
         unsafe {
-            glib::ffi::g_free((*app).bookmark_add_target.cast());
-            glib::ffi::g_free((*app).bookmark_add_name.cast());
-            (*app).bookmark_add_target = crate::glib::strdup(&uri);
-            (*app).bookmark_add_name = title.map_or(null_mut(), |t| crate::glib::strdup(&t));
+            (*app).bookmark_add_target.set(Some(&uri));
+            (*app).bookmark_add_name.set(title.as_deref());
             app_emit(app, APP_EVENT_ADD_BOOKMARK);
         }
     });

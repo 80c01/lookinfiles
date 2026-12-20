@@ -447,10 +447,10 @@ fn requested() {
         g::gtk_notebook_append_page(nb.cast(), g::gtk_label_new(c"other".as_ptr()), null_mut());
         g::gtk_notebook_set_current_page(nb.cast(), 1);
         (*app).notebook = nb;
-        (*app).preview_request_path = glib::g_strdup(p.as_ptr());
+        (*app).preview_request_path.set(lookin::glib::take(glib::g_strdup(p.as_ptr())).as_deref());
         (*app).preview_request_line.set(4);
         preview_show_requested(app);
-        assert!((*app).preview_request_path.is_null());
+        assert!(!(*app).preview_request_path.is_set());
         assert_eq!(g::gtk_notebook_get_current_page(nb.cast()), 0);
         nb
     };

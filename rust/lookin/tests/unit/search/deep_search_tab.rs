@@ -93,7 +93,7 @@ fn world_new() -> World {
         write_file(&dir, "sub/c.txt", "hello world\n");
         write_file(&dir, ".hidden.txt", "hello\n");
         let d = cstr(&dir);
-        (*app).base_dir = glib::g_strdup(d.as_ptr());
+        (*app).base_dir.set(lookin::glib::take(glib::g_strdup(d.as_ptr())).as_deref());
         World { app, win, dir }
     }
 }
@@ -107,7 +107,7 @@ fn world_free(w: World) {
     std::fs::remove_dir_all(&w.dir).unwrap();
     // SAFETY: the app, no longer used
     unsafe {
-        glib::g_free((*w.app).base_dir.cast());
+        (*w.app).base_dir.clear();
     }
 }
 
@@ -350,8 +350,7 @@ fn set_base_dir(app: *mut AppData, dir: &str) {
     let d = cstr(dir);
     // SAFETY: the app
     unsafe {
-        glib::g_free((*app).base_dir.cast());
-        (*app).base_dir = glib::g_strdup(d.as_ptr());
+        (*app).base_dir.set(lookin::glib::take(glib::g_strdup(d.as_ptr())).as_deref());
     }
 }
 

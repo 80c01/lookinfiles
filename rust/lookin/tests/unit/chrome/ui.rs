@@ -85,12 +85,12 @@ fn setup() -> *mut AppData {
         let app = crate::support::app::app_new();
         APP.set(app);
         let a = &mut *app;
-        a.base_dir = gffi::g_strdup(dir.as_ptr());
+        a.base_dir.set(lookin::glib::cstr(dir.as_ptr()));
         a.num_workspaces.set(1);
         let ws = &mut a.workspaces[0];
         ws.files_vis.set(true);
         ws.preview_vis.set(true);
-        ws.base_dir = gffi::g_strdup(dir.as_ptr());
+        ws.base_dir.set(lookin::glib::cstr(dir.as_ptr()));
         ws.expanded_paths = gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free), None).cast();
         a.expanded_paths = gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free), None).cast();
         a.tree_view = g::gtk_entry_new();

@@ -144,6 +144,17 @@ impl Bytes {
         self.0.borrow().is_some()
     }
 
+    /// The bytes as a C string, cut at a NUL byte (None: unset), for the
+    /// modules that still take a `*const c_char` (step 6 transition)
+    pub fn cstring(&self) -> Option<std::ffi::CString> {
+        self.with(|b| {
+            b.map(|b| {
+                let end = b.iter().position(|&c| c == 0).unwrap_or(b.len());
+                std::ffi::CString::new(&b[..end]).unwrap_or_default()
+            })
+        })
+    }
+
     /// f on the bytes (None: unset), without a copy; f must not touch this
     /// slot
     pub fn with<R>(&self, f: impl FnOnce(Option<&[u8]>) -> R) -> R {

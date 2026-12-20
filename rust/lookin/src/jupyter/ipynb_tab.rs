@@ -580,7 +580,7 @@ pub unsafe extern "C" fn ipynb_tab_new_untitled(app: *mut AppData, nb: *mut gtk4
     if app.is_null() || nb.is_null() {
         return;
     }
-    let dir = match crate::glib::cstr((*app).base_dir) {
+    let dir = match (*app).base_dir.get().as_deref() {
         Some(d) => d.to_vec(),
         None => crate::glib::path_bytes(&gtk4::glib::home_dir()).into_owned(),
     };

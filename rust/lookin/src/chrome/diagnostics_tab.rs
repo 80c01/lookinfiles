@@ -826,7 +826,7 @@ fn run_checks(tab: &Rc<DiagTab>) {
     }
     let config_ini = config_ini();
     // SAFETY: the application
-    let base = unsafe { crate::glib::cstr((*tab.app).base_dir) }.map(<[u8]>::to_vec);
+    let base = unsafe { (*tab.app).base_dir.get() };
     let folder = base.filter(|b| crate::glib::path_is_absolute(b) && !vfs_is_remote(b));
     let weak = Rc::downgrade(tab);
     let handle = gio::spawn_blocking(move || check_local(&config_ini, folder.as_deref()));

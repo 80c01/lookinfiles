@@ -60,16 +60,16 @@ fn missing() {
     let dir = tmp_dir("editor_request_XXXXXX");
     // SAFETY: the case's AppData
     unsafe {
-        (*app).edit_request_path = gstr(dir.join("gone.txt").to_str().unwrap());
+        (*app).edit_request_path.set(lookin::glib::take(gstr(dir.join("gone.txt").to_str().unwrap())).as_deref());
         request(app);
-        assert!((*app).edit_request_path.is_null());
+        assert!(!(*app).edit_request_path.is_set());
         assert_eq!(notice(app).as_deref(), Some("Cannot edit “gone.txt”"));
         assert!((*app).editors.is_null());
         // A folder cannot be edited either
         notice_clear(app);
-        (*app).edit_request_path = gstr(dir.to_str().unwrap());
+        (*app).edit_request_path.set(lookin::glib::take(gstr(dir.to_str().unwrap())).as_deref());
         request(app);
-        assert!((*app).edit_request_path.is_null());
+        assert!(!(*app).edit_request_path.is_set());
         let base = dir.file_name().unwrap().to_str().unwrap();
         let want = format!("Cannot edit “{base}”");
         assert_eq!(notice(app).as_deref(), Some(want.as_str()));
@@ -97,16 +97,16 @@ fn open() {
     set_contents(&path, "one\ntwo\n");
     // SAFETY: the case's AppData; its first editor is an EditorTab
     unsafe {
-        (*app).edit_request_path = gstr(p);
+        (*app).edit_request_path.set(lookin::glib::take(gstr(p)).as_deref());
         request(app);
         spin(50);
-        assert!((*app).edit_request_path.is_null());
+        assert!(!(*app).edit_request_path.is_set());
         assert_eq!(notice(app), None);
         assert_eq!(n_editors(app), 1);
         let tab = (*(*app).editors).data as *mut EditorTab;
         assert_eq!(borrowed((*tab).path), Some(p));
         // Asked again: its tab, no second one
-        (*app).edit_request_path = gstr(p);
+        (*app).edit_request_path.set(lookin::glib::take(gstr(p)).as_deref());
         request(app);
         spin(50);
         assert_eq!(n_editors(app), 1);

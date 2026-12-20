@@ -2,7 +2,7 @@
 //! remote machine shown as "<machine>:<remote path>" and read back.
 
 use crate::support::{borrowed, cstr, owned, setenv, tmp_dir, Suite};
-use glib::ffi::{g_free, g_strdup};
+use glib::ffi::g_strdup;
 use lookin::core::app_events::{app_events_free, app_notice_get};
 use lookin::core::app_types::AppData;
 use lookin::core::remote_path::{self as rp, remote_path_locate};
@@ -48,12 +48,6 @@ fn dup(s: Option<&str>) -> *mut c_char {
 }
 
 /// Replace a g_malloc'd string field
-fn set(field: &mut *mut c_char, s: Option<&str>) {
-    // SAFETY: the field holds NULL or a g_malloc'd string
-    unsafe { g_free((*field).cast()) };
-    *field = dup(s);
-}
-
 fn new_app() -> *mut AppData {
     crate::support::app::app_new()
 }
@@ -211,15 +205,15 @@ fn connected_machines() {
 
     assert!(rp::active(app).is_none()); // no workspace machine
     // SAFETY: an app of ours
-    unsafe { (*app).current_remote_id = dup(Some("rem_1")) };
+    unsafe { (*app).current_remote_id.set(lookin::glib::take(dup(Some("rem_1"))).as_deref())};
     let (am, name) = rp::active(app).expect("the workspace machine");
     assert_eq!(name.as_deref(), Some(&b"srv.example"[..]));
     assert_eq!(am.host_bytes().as_deref(), Some(&b"srv.example"[..]));
     // SAFETY: an app of ours
-    set(unsafe { &mut (*app).current_remote_id }, Some("rem_0")); // not connected
+    unsafe { (*app).current_remote_id.set(Some(b"rem_0")) }; // not connected
     assert!(rp::active(app).is_none());
     // SAFETY: an app of ours
-    set(unsafe { &mut (*app).current_remote_id }, None);
+    unsafe { (*app).current_remote_id.set(None) };
     on.borrow_mut().is_connected = false; // remote_free() would unmount it
     remote_free(app);
 }
@@ -305,7 +299,7 @@ fn edges() {
     assert_eq!(display_parent(app, &disk).as_deref(), Some("h.example:/mnt"));
     // The workspace machine needs a host
     // SAFETY: the app of ours
-    unsafe { (*app).current_remote_id = dup(Some("rem_b")) };
+    unsafe { (*app).current_remote_id.set(lookin::glib::take(dup(Some("rem_b"))).as_deref())};
     blank.borrow_mut().set_host(Some(b""));
     assert!(rp::active(app).is_none());
 

@@ -259,7 +259,7 @@ fn setup() {
         app_events_subscribe(app, APP_EVENT_PREVIEW_LOCATION, Some(on_location));
         (*app).sidebar_view.set(SIDEBAR_VIEW_FILES);
         let r = cstr(&root());
-        (*app).base_dir = gffi::g_strdup(r.as_ptr());
+        (*app).base_dir.set(lookin::glib::cstr(r.as_ptr()));
     }
     reload();
 }

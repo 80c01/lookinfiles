@@ -61,7 +61,7 @@ fn world_new() -> World {
         g::gtk_window_set_default_size(win.cast(), 1000, 700);
         (*app).window = win.cast();
         let dir = tmp_dir("dsreq-XXXXXX");
-        (*app).base_dir = glib::ffi::g_strdup(c"/".as_ptr());
+        (*app).base_dir.set(lookin::glib::cstr(c"/".as_ptr()));
         World { app, win, dir }
     }
 }
@@ -74,7 +74,7 @@ fn world_free(w: &mut World) {
     spin(50);
     let _ = std::fs::remove_dir(&w.dir);
     // SAFETY: base_dir from g_strdup()
-    unsafe { glib::ffi::g_free((*w.app).base_dir.cast()) };
+    unsafe { (*w.app).base_dir.clear() };
 }
 
 fn s(p: &Option<std::ffi::CString>) -> Option<&str> {

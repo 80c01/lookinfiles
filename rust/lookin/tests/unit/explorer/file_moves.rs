@@ -223,7 +223,7 @@ fn free_app(app: *mut AppData) {
         if !(*app).expanded_paths.is_null() {
             gffi::g_hash_table_unref((*app).expanded_paths.cast());
         }
-        gffi::g_free((*app).base_dir.cast());
+        (*app).base_dir.clear();
     }
 }
 
@@ -234,7 +234,7 @@ fn rename() {
     let app = app_new();
     // SAFETY: a fresh AppData
     unsafe {
-        (*app).base_dir = gstr(root().to_str().unwrap());
+        (*app).base_dir.set(lookin::glib::take(gstr(root().to_str().unwrap())).as_deref());
         (*app).expanded_paths = gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free), None).cast();
     }
     let dir = at("dir");
@@ -352,7 +352,7 @@ fn watch() {
     }
     let app = app_new();
     // SAFETY: a fresh AppData
-    unsafe { (*app).base_dir = gstr(root().to_str().unwrap()) };
+    unsafe { (*app).base_dir.set(lookin::glib::take(gstr(root().to_str().unwrap())).as_deref())};
     touch("w1.txt");
     let w1 = at("w1.txt");
     let w2 = at("w2.txt");
@@ -392,7 +392,7 @@ fn remote() {
     unsafe { vfs_mount(local.as_ptr(), &target, remote_root.as_ptr()) };
     let app = app_new();
     // SAFETY: a fresh AppData
-    unsafe { (*app).base_dir = gstr(REMOTE) };
+    unsafe { (*app).base_dir.set(lookin::glib::take(gstr(REMOTE)).as_deref())};
     let r = |n: &str| format!("{REMOTE}/{n}");
     assert!(exists(&r("a")));
     assert!(!exists(&r("none")));
@@ -430,7 +430,7 @@ fn trash() {
     }
     let app = app_new();
     // SAFETY: a fresh AppData
-    unsafe { (*app).base_dir = gstr(root().to_str().unwrap()) };
+    unsafe { (*app).base_dir.set(lookin::glib::take(gstr(root().to_str().unwrap())).as_deref())};
     touch("bin.txt");
     let p = at("bin.txt");
     let mut err = Err::new();

@@ -104,7 +104,7 @@ unsafe fn setup() {
         let app = crate::support::app::app_new();
         APP.set(app);
         let dir = cstr(folder().to_str().unwrap());
-        (*app).base_dir = gl::g_strdup(dir.as_ptr());
+        (*app).base_dir.set(lookin::glib::take(gl::g_strdup(dir.as_ptr())).as_deref());
         (*app).editor_tagbar_width.set(180);
         (*app).num_workspaces.set(2);
         let win = g::gtk_window_new();

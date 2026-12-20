@@ -149,7 +149,7 @@ fn app_window(app: *mut AppData) -> Option<gtk4::Window> {
 /// The folder files are listed from
 fn base_dir(app: *mut AppData) -> Option<Vec<u8>> {
     // SAFETY: the application (step 6); its base_dir NULL or a C string
-    unsafe { crate::glib::cstr((*app).base_dir).map(<[u8]>::to_vec) }
+    unsafe { (*app).base_dir.get() }
 }
 
 /// remote_path_display() of base_dir

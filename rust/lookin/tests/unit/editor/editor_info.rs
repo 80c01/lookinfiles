@@ -145,7 +145,7 @@ fn place() {
         let base = tmp.join("base");
         let tool = base.join("lib").join("tool.PY");
         write_file(&tool, "x = 1\n");
-        set_str(&mut (*app).base_dir, Some(&format!("{}//", p(&base))));
+        (*app).base_dir.set(Some(&format!("{}//", p(&base)).as_bytes()));
         set_str(&mut (*t).path, Some(p(&tool)));
         set_str(&mut (*t).name, Some("tool.PY"));
         get(app, t, &mut info); // another path: read again
@@ -154,7 +154,7 @@ fn place() {
         assert_eq!(s(&info.language), Some("PY"));
         assert_eq!(s(&info.language_id), Some("py"));
         clear(&mut info);
-        set_str(&mut (*app).base_dir, Some("/nowhere"));
+        (*app).base_dir.set(Some("/nowhere").map(str::as_bytes));
         let home = sp(gf::g_get_home_dir()).unwrap().to_string();
         let home_file = Path::new(&home).join("editor_info_test_file");
         set_str(&mut (*t).path, Some(p(&home_file)));
@@ -169,7 +169,7 @@ fn place() {
         assert_eq!(s(&info.relpath), Some("/etc/hostname.d/x"));
         clear(&mut info);
         // Not below a folder only sharing its start: from home or in full
-        set_str(&mut (*app).base_dir, Some(&format!("{}/li", p(&base))));
+        (*app).base_dir.set(Some(&format!("{}/li", p(&base)).as_bytes()));
         set_str(&mut (*t).path, Some(p(&tool)));
         get(app, t, &mut info);
         assert_eq!(s(&info.relpath), Some(p(&tool)));
@@ -200,7 +200,7 @@ fn place() {
         (*t).view = view;
         forget(null_mut());
         tab_free(t);
-        gf::g_free((*app).base_dir.cast());
+        (*app).base_dir.clear();
     }
 }
 

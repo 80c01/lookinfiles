@@ -7,7 +7,7 @@
 
 use crate::support::display::{self, no_display};
 use crate::support::git_view as gv;
-use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
+use crate::support::{cstr, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use lookin::core::app_events::{app_events_free, app_events_subscribe};
@@ -48,7 +48,7 @@ fn fini() {
 
 unsafe extern "C" fn on_edit(app: *mut AppData) {
     // SAFETY: the suite's AppData
-    let path = unsafe { borrowed((*app).edit_request_path) }.map(str::to_string);
+    let path = unsafe { crate::support::text(&(*app).edit_request_path).as_deref() }.map(str::to_string);
     ASKED.set(path);
 }
 
@@ -111,7 +111,7 @@ fn view() {
         let asked = ASKED.with_borrow(Clone::clone);
         assert!(asked.is_some());
         assert!(asked.unwrap().ends_with(".git/config"));
-        assert!((*app).edit_request_path.is_null());
+        assert!(!(*app).edit_request_path.is_set());
         let global = gv::nth(w, g::gtk_button_get_type(), 1);
         assert!(g::gtk_widget_get_sensitive(global) == 0); // no global config
 

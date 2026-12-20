@@ -173,7 +173,7 @@ fn setup() {
         notes_init(app);
         remote_init(app);
         (*app).sidebar_view.set(SIDEBAR_VIEW_FILES);
-        (*app).base_dir = gffi::g_strdup(r.as_ptr());
+        (*app).base_dir.set(lookin::glib::cstr(r.as_ptr()));
         reload_directory(app, r.as_ptr());
         let header = create_sidebar_header(app);
         HEADER.set(header);

@@ -112,7 +112,7 @@ fn world_new() -> World {
         let win = window(app_dialog_window_overlay_new((*app).viewer_box));
         g::gtk_window_set_default_size(win.cast(), 1000, 700);
         (*app).window = win.cast();
-        (*app).base_dir = glib::g_strdup(d.as_ptr());
+        (*app).base_dir.set(lookin::glib::take(glib::g_strdup(d.as_ptr())).as_deref());
         World { app, win, dir }
     }
 }
@@ -128,7 +128,7 @@ fn world_free(w: World) {
     // SAFETY: the app
     unsafe {
         app_events_free(w.app);
-        glib::g_free((*w.app).base_dir.cast());
+        (*w.app).base_dir.clear();
     }
 }
 

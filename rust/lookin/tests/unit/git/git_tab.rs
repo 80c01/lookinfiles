@@ -75,7 +75,7 @@ fn tab() {
         git_tab_init(app); // no notebook: nothing
         assert!(git_tab_page(app).is_null());
         (*app).notebook = g::gtk_notebook_new().cast();
-        (*app).base_dir = glib::ffi::g_strdup(root_c.as_ptr());
+        (*app).base_dir.set(lookin::glib::cstr(root_c.as_ptr()));
         let win = display::window((*app).notebook.cast());
         (*app).window = win.cast();
         git_tab_init(app);
@@ -141,7 +141,7 @@ fn tab() {
         g::gtk_window_destroy(win.cast());
         gv::spin(50);
         app_events_free(app);
-        glib::ffi::g_free((*app).base_dir.cast());
+        (*app).base_dir.clear();
     }
     gv::done();
 }

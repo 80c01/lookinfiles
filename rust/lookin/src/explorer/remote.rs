@@ -787,7 +787,7 @@ pub fn remote_disconnect_machine(app: *mut AppData, id: &[u8]) -> bool {
     rm.borrow_mut().is_connected = false;
 
     // SAFETY: the application (step 6), its string
-    let current = unsafe { g::cstr((*app).current_remote_id).map(<[u8]>::to_vec) };
+    let current = unsafe { (*app).current_remote_id.get() };
     if current == id {
         set_current_remote(app, None);
         // Fall back to home directory

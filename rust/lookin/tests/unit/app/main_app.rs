@@ -236,7 +236,7 @@ fn check_folder_run(app: *mut AppData) {
         print(&format!("size {w}x{h}\n"));
         let work = root().join("work");
         let work = work.to_str().unwrap();
-        print(&format!("base {} start {}\n", (s(a.base_dir) == work) as i32, (s(a.start_dir) == work) as i32));
+        print(&format!("base {} start {}\n", (crate::support::text(&a.base_dir).as_deref() == Some(work)) as i32, (crate::support::text(&a.start_dir).as_deref() == Some(work)) as i32));
         print(&format!("panels {} {} {} {}\n", visible(a.left_vbox), visible(a.viewer_box), visible(a.editor_box), visible(a.term_scroll)));
         print(&format!(
             "names {} {} {} {}\n",

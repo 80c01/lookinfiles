@@ -86,7 +86,7 @@ unsafe fn note_load(a: *mut AppData) {
 
 unsafe extern "C" fn on_saved(a: *mut AppData) {
     // SAFETY: the case's AppData
-    push(&format!("[saved {}]", base(unsafe { (*a).latex_saved_path })));
+    push(&format!("[saved {}]", base(unsafe { (*a).latex_saved_path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr) })));
 }
 
 unsafe extern "C" fn on_stale(_a: *mut AppData) {
@@ -170,7 +170,7 @@ fn teardown() {
     unsafe {
         latex_build_free(app);
         assert!(!latex_build_exists(app_static(app)));
-        assert!((*app).latex_saved_path.is_null());
+        assert!(!(*app).latex_saved_path.is_set());
         spin(50);
         monitor_file(app, null());
         preview_state_free(app);
@@ -212,7 +212,7 @@ fn saved() {
         (*app).settings_update(|s| s.latex_on_save = 0);
         latex_build_saved(app, tab_path(0));
         check_calls("");
-        assert!(borrowed((*app).latex_saved_path).unwrap().ends_with("intro.tex"));
+        assert!(crate::support::text(&(*app).latex_saved_path).as_deref().unwrap().ends_with("intro.tex"));
     }
     teardown();
 }

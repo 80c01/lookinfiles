@@ -15,7 +15,6 @@ use gtk4::gio::prelude::*;
 use gtk4::glib::ffi as gffi;
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int, CString};
-use std::ptr::null_mut;
 use crate::core::app_events::{APP_EVENT_LATEX_SAVED, APP_EVENT_PREVIEW_STALE};
 
 /// The state of an application (in its Ext, made on first use)
@@ -44,8 +43,7 @@ pub unsafe extern "C" fn latex_build_saved(app: *mut AppData, path: *const c_cha
     if app.is_null() || !cstr(path).is_some_and(is_tex) || (*app).settings.get().latex_on_save == 0 {
         return;
     }
-    gffi::g_free((*app).latex_saved_path.cast());
-    (*app).latex_saved_path = gffi::g_strdup(path);
+    (*app).latex_saved_path.set(crate::glib::cstr(path));
     app_emit(app, APP_EVENT_LATEX_SAVED);
 }
 
@@ -135,6 +133,6 @@ pub unsafe extern "C" fn latex_build_free(app: *mut AppData) {
             finding.cancel();
         }
     }
-    gffi::g_free((*app).latex_saved_path.cast());
-    (*app).latex_saved_path = null_mut();
+    (*app).latex_saved_path.clear();
+    (*app).latex_saved_path.clear();
 }

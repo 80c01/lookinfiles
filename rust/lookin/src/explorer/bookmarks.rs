@@ -204,7 +204,7 @@ fn view_is(app: *mut AppData, view: c_int) -> bool {
 /// The folder files are listed from, None when unset
 fn base_dir(app: *mut AppData) -> Option<Vec<u8>> {
     // SAFETY: the application (step 6); its base_dir NULL or a C string
-    unsafe { app.as_ref().and_then(|a| crate::glib::cstr(a.base_dir)).map(<[u8]>::to_vec) }
+    unsafe { app.as_ref().and_then(|a| a.base_dir.get()) }
 }
 
 // ---- Persistence (XML) --------------------------------------------------
@@ -906,8 +906,8 @@ pub fn bookmarks_add_from_context(app: *mut AppData) {
 /// # Safety
 /// `app` the application.
 pub unsafe extern "C" fn bookmarks_add_requested(app: *mut AppData) {
-    let target = crate::glib::take(std::mem::replace(&mut (*app).bookmark_add_target, std::ptr::null_mut()));
-    let name = crate::glib::take(std::mem::replace(&mut (*app).bookmark_add_name, std::ptr::null_mut()));
+    let target = (*app).bookmark_add_target.take();
+    let name = (*app).bookmark_add_name.take();
     bm_add_link(app, target.as_deref(), name.as_deref());
 }
 

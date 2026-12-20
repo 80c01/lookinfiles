@@ -78,6 +78,11 @@ pub unsafe fn borrowed<'a>(p: *const c_char) -> Option<&'a str> {
     }
 }
 
+/// The text of a string field of the application (None: unset)
+pub fn text(b: &lookin::core::app_slots::Bytes) -> Option<String> {
+    b.get().map(|v| String::from_utf8(v).expect("UTF-8"))
+}
+
 /// The text of a C string handed over (freed with g_free; NULL: None)
 ///
 /// # Safety

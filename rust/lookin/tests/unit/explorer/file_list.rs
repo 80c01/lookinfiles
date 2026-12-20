@@ -137,7 +137,7 @@ unsafe fn note_reload(app: *mut AppData) {
     // SAFETY: the app
     unsafe {
         if preview_state_path(app).is_null() {
-            calls_push(&format!("[reload {}]", rel((*app).base_dir)));
+            calls_push(&format!("[reload {}]", rel((*app).base_dir.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr))));
             preview_state_set_file(app, MARK.as_ptr(), c"mark".as_ptr());
         }
     }
@@ -446,8 +446,7 @@ fn setup(dir: &str) {
         (*app).sidebar_view.set(SIDEBAR_VIEW_FILES);
         (*app).show_hidden.set(false);
         (*app).sort_mode.set(0);
-        glib::g_free((*app).base_dir.cast());
-        (*app).base_dir = crate::support::app::gstr(&at(dir)); // first: the git scan that follows reads it
+        (*app).base_dir.set(lookin::glib::take(crate::support::app::gstr(&at(dir))).as_deref()); // first: the git scan that follows reads it
         let d = cstr(&at(dir));
         populate_tree(app, d.as_ptr(), 0, 0);
     }
@@ -475,7 +474,7 @@ fn with_path(path: &str, f: unsafe extern "C" fn(*mut AppData, *const c_char)) {
 
 fn base_dir() -> String {
     // SAFETY: the app
-    rel(unsafe { (*app()).base_dir })
+    rel(unsafe { (*app()).base_dir.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr) })
 }
 
 fn call(f: unsafe extern "C" fn(*mut AppData)) {
@@ -684,7 +683,7 @@ fn navigation() {
     // read again
     write_file("d/a/y.txt", "y\n");
     // SAFETY: the app; its own base_dir, as in the C
-    unsafe { reload_directory(app(), (*app()).base_dir) };
+    unsafe { reload_directory(app(), (*app()).base_dir.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)) };
     settle();
     assert_eq!(base_dir(), "/d/a");
     assert_rows(" sub/ x.txt y.txt");

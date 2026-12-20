@@ -527,8 +527,7 @@ fn setup(sample: bool) {
     let _ = std::fs::remove_file(format!("{}/.ssh/config", root()));
     // SAFETY: the suite's app
     unsafe {
-        gffi::g_free((*app).base_dir.cast());
-        (*app).base_dir = crate::support::app::gstr(root());
+        (*app).base_dir.set(lookin::glib::take(crate::support::app::gstr(root())).as_deref());
         (*app).sidebar_view.set(SIDEBAR_VIEW_REMOTE);
         remote_init(app);
         remote_refresh(app);
@@ -745,7 +744,7 @@ fn connect() {
     unsafe {
         assert!(s((*row_of("Alpha")).badge).unwrap_or("").contains("Connected"));
         assert_eq!(glyph(row_of("Alpha")), Some("remote-connected"));
-        assert!((*app).current_remote_id.is_null());
+        assert!(!(*app).current_remote_id.is_set());
     }
     // Enter: its files opened, the workspace on it
     let rm = sel_machine();
@@ -754,15 +753,15 @@ fn connect() {
     // SAFETY: the suite's app, its machines
     unsafe {
         assert_eq!(view(), SIDEBAR_VIEW_FILES);
-        assert_eq!(s((*app).current_remote_id), Some("rem_a"));
-        assert_eq!(s((*app).workspaces[1].remote_id), Some("rem_a"));
-        assert_eq!(s((*app).base_dir).map(str::as_bytes), rm.borrow().mount_point_bytes().as_deref());
+        assert_eq!(crate::support::text(&(*app).current_remote_id).as_deref(), Some("rem_a"));
+        assert_eq!(crate::support::text(&(*app).workspaces[1].remote_id).as_deref(), Some("rem_a"));
+        assert_eq!(crate::support::text(&(*app).base_dir).as_deref().map(str::as_bytes), rm.borrow().mount_point_bytes().as_deref());
         // Disconnected: back home
         assert!(remote_disconnect_machine(app, b"rem_a"));
         assert!(!rm.borrow().is_connected);
-        assert!((*app).current_remote_id.is_null());
-        assert!((*app).workspaces[1].remote_id.is_null());
-        assert_eq!(s((*app).base_dir), s(gffi::g_get_home_dir()));
+        assert!(!(*app).current_remote_id.is_set());
+        assert!(!(*app).workspaces[1].remote_id.is_set());
+        assert_eq!(crate::support::text(&(*app).base_dir).as_deref(), s(gffi::g_get_home_dir()));
         assert!(!remote_disconnect_machine(app, b"rem_none"));
     }
     // Refused: its message
@@ -784,16 +783,15 @@ fn connect() {
     assert_eq!(view(), SIDEBAR_VIEW_FILES);
     // SAFETY: the suite's app, its machines
     unsafe {
-        let id = s((*app).current_remote_id).unwrap().to_owned();
+        let id = crate::support::text(&(*app).current_remote_id).as_deref().unwrap().to_owned();
         let rm = find_machine(app, id.as_bytes()).unwrap();
         assert_eq!(rm.borrow().name_bytes().as_deref(), Some(&b"Delta"[..]));
         assert!(rm.borrow().is_connected);
         // Already connected: opened again
         set_view(SIDEBAR_VIEW_REMOTE);
-        gffi::g_free((*app).base_dir.cast());
-        (*app).base_dir = crate::support::app::gstr(root());
+        (*app).base_dir.set(lookin::glib::take(crate::support::app::gstr(root())).as_deref());
         assert!(remote_connect_machine(app, id.as_bytes()));
-        assert_eq!(s((*app).base_dir).map(str::as_bytes), rm.borrow().mount_point_bytes().as_deref());
+        assert_eq!(crate::support::text(&(*app).base_dir).as_deref().map(str::as_bytes), rm.borrow().mount_point_bytes().as_deref());
         assert!(!remote_connect_machine(app, b"rem_none"));
         // c on a connected machine: disconnected
         set_view(SIDEBAR_VIEW_REMOTE);

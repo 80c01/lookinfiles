@@ -5,7 +5,6 @@
 use crate::code::jump_list::JumpList;
 use crate::core::app_types::{app_static, AppData, VirtualLayout};
 use crate::core::vfs::vfs_file_test;
-use crate::glib::cstr;
 use crate::workspace::session_store::{recent_default_path, recent_list_add, recent_list_load, recent_list_save,
                                       RecentList};
 use std::cell::{Cell, RefCell};
@@ -65,7 +64,7 @@ fn history_of(app: *mut AppData) -> Option<Rc<HistoryCell>> {
 /// The folder the explorer shows (app->base_dir)
 fn base_dir(app: *mut AppData) -> Option<Vec<u8>> {
     // SAFETY: the application's data (step 6): NULL or a C string
-    unsafe { cstr((*app).base_dir).map(<[u8]>::to_vec) }
+    unsafe { (*app).base_dir.get() }
 }
 
 /// The entry of dir holding path (dir/a/b -> "a"), or None

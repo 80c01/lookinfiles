@@ -314,7 +314,7 @@ fn on_right_click(app: *mut AppData, gesture: &gtk4::GestureClick, x: f64, y: f6
         }
         gesture.set_state(gtk4::EventSequenceState::Claimed);
 
-        let base_dir = CStr::from_ptr(if (*app).base_dir.is_null() { c"".as_ptr() } else { (*app).base_dir }).to_owned();
+        let base_dir = (*app).base_dir.cstring().unwrap_or_default();
         let tree = tree_nav_tree(app);
         let row = tree.as_ref().and_then(|t| t.row_at(x, y)).filter(|r| (r.is("dir") || r.is("file")) && !r.path_bytes().is_empty());
         // The "." row is the folder shown: its menu, not an entry's

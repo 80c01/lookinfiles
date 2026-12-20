@@ -75,7 +75,7 @@ fn is_expanded(app: *mut AppData, path: &[u8]) -> bool {
 /// The folder files are listed from
 fn base_dir(app: *mut AppData) -> Option<Vec<u8>> {
     // SAFETY: the application (step 6); base_dir NULL or a C string
-    unsafe { g::cstr((*app).base_dir).map(<[u8]>::to_vec) }
+    unsafe { (*app).base_dir.get() }
 }
 
 /// old_path became new_path: retarget the editor tabs on it (or inside it)

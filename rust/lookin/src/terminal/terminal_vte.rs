@@ -424,7 +424,7 @@ fn spawn_shell(app: *mut AppData, term: &Term, cwd: Option<&[u8]>) {
     let dir = match cwd {
         Some(c) => Some(c.to_vec()),
         // SAFETY: the application's base_dir, NULL or a C string, copied at once
-        None => app_ref(app).and_then(|a| unsafe { cstr(a.base_dir) }).map(<[u8]>::to_vec),
+        None => app_ref(app).and_then(|a| a.base_dir.get()),
     };
     spawn_in(app, term, dir.as_deref(), &[user_shell()]);
 }

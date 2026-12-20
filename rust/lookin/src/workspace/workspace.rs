@@ -173,7 +173,7 @@ unsafe fn ws_paths_equal(a: *mut gffi::GHashTable, b: *mut gffi::GHashTable) -> 
 
 /// Default view of a workspace: files view of `dir` (hidden files off, sorted
 /// by name), explorer and preview shown, no terminal, no editor
-unsafe fn init_workspace_slot(app: *mut AppData, idx: c_int, dir: *const c_char) {
+unsafe fn init_workspace_slot(app: *mut AppData, idx: c_int, dir: Option<Vec<u8>>) {
     let ws = ws_at(app, idx);
     *ws = VirtualLayout::default();
     let w = &mut *ws;
@@ -183,9 +183,9 @@ unsafe fn init_workspace_slot(app: *mut AppData, idx: c_int, dir: *const c_char)
     w.right_orient.set(gtk::GTK_ORIENTATION_HORIZONTAL);
     w.main_frac.set(0.0); // the explorer's default width
     w.right_frac.set(0.70);
-    w.base_dir = gffi::g_strdup(if dir.is_null() { (*app).base_dir } else { dir });
+    w.base_dir.set(dir.or_else(|| (*app).base_dir.get()).as_deref());
     w.expanded_paths = new_path_set();
-    w.selected_path = null_mut();
+    w.selected_path.clear();
     w.show_hidden.set(false);
     w.sidebar_view.set(SIDEBAR_VIEW_FILES);
     w.sort_mode.set(SORT_NAME);
@@ -214,7 +214,7 @@ pub unsafe extern "C" fn workspaces_init(app: *mut AppData) {
     drop(v.tick_id.take());
     v.apply_frames.set(0);
     v.retry_count.set(0);
-    init_workspace_slot(app, 0, (*app).base_dir);
+    init_workspace_slot(app, 0, (*app).base_dir.get());
     #[cfg(have_vte)]
     crate::terminal::terminal::terminal_workspace_shown(app, ws_at(app, 0));
 }
@@ -253,11 +253,9 @@ pub unsafe extern "C" fn workspace_save_current(app: *mut AppData) {
     }
     ws.editors = (*app).editors;
 
-    gffi::g_free(ws.remote_id.cast());
-    ws.remote_id = gffi::g_strdup((*app).current_remote_id);
+    ws.remote_id.set((*app).current_remote_id.get().as_deref());
 
-    gffi::g_free(ws.base_dir.cast());
-    ws.base_dir = gffi::g_strdup((*app).base_dir);
+    ws.base_dir.set((*app).base_dir.get().as_deref());
 
     if !ws.expanded_paths.is_null() {
         gffi::g_hash_table_destroy(ws.expanded_paths);
@@ -266,8 +264,7 @@ pub unsafe extern "C" fn workspace_save_current(app: *mut AppData) {
 
     if !(*app).tree.is_null() && !(*app).dir_scan_pending.get() {
         let row = explorer_tree_get_selected((*app).tree);
-        gffi::g_free(ws.selected_path.cast());
-        ws.selected_path = if row.is_null() { null_mut() } else { gffi::g_strdup((*row).path) };
+        ws.selected_path.set(if row.is_null() { None } else { crate::glib::cstr((*row).path) });
     }
 
     if let Some(right) = paned_of((*app).right_paned) {
@@ -611,7 +608,8 @@ pub unsafe extern "C" fn workspace_switch(app: *mut AppData, idx: c_int) {
     (*app).current_ws.set(idx);
 
     let ws = ws_at(app, idx);
-    let target_path = gffi::g_strdup((*ws).selected_path);
+    let target_c = (*ws).selected_path.cstring();
+    let target_path = target_c.as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr);
     (*app).editor_dedicated.set((*ws).editor_dedicated.get());
 
     if ws_changed {
@@ -625,7 +623,7 @@ pub unsafe extern "C" fn workspace_switch(app: *mut AppData, idx: c_int) {
     show_ws_panels(app, ws);
 
     let need_rescan = (*app).dir_scan_pending.get()
-                      || gffi::g_strcmp0((*app).base_dir, (*ws).base_dir) != 0
+                      || (*app).base_dir.get() != (*ws).base_dir.get()
                       || (*app).show_hidden.get() != ((*ws).show_hidden.get())
                       || (*app).sidebar_view.get() != (*ws).sidebar_view.get()
                       || (*app).sort_mode.get() != (*ws).sort_mode.get()
@@ -636,11 +634,9 @@ pub unsafe extern "C" fn workspace_switch(app: *mut AppData, idx: c_int) {
     (*app).game_mode_unlocked.set((*ws).games_unlocked.get());
     (*app).game_mode_just_unlocked.set(false);
     (*app).sort_mode.set((*ws).sort_mode.get());
-    gffi::g_free((*app).current_remote_id.cast());
-    (*app).current_remote_id = gffi::g_strdup((*ws).remote_id);
-    if !(*ws).base_dir.is_null() && gffi::g_strcmp0((*app).base_dir, (*ws).base_dir) != 0 {
-        gffi::g_free((*app).base_dir.cast());
-        (*app).base_dir = gffi::g_strdup((*ws).base_dir);
+    (*app).current_remote_id.set((*ws).remote_id.get().as_deref());
+    if (*ws).base_dir.is_set() && (*app).base_dir.get() != (*ws).base_dir.get() {
+        (*app).base_dir.set((*ws).base_dir.get().as_deref());
     }
     if !(*app).expanded_paths.is_null() {
         gffi::g_hash_table_destroy((*app).expanded_paths);
@@ -712,7 +708,6 @@ pub unsafe extern "C" fn workspace_switch(app: *mut AppData, idx: c_int) {
     if ws_changed {
         layout_history_workspace_changed(app);
     }
-    gffi::g_free(target_path.cast());
 
     let text_view = widget_of((*app).text_view).filter(|_| (*ws).preview_vis.get());
     let focus = if (*ws).files_vis.get() && !(*app).tree_view.is_null() {
@@ -797,7 +792,7 @@ pub unsafe extern "C" fn workspace_add(app: *mut AppData) {
     // view) with the panels of the default layout, never from a copy of the
     // current workspace
     let new_idx = (*app).num_workspaces.get();
-    init_workspace_slot(app, new_idx, (*app).start_dir);
+    init_workspace_slot(app, new_idx, (*app).start_dir.get());
     let def = load_default_layout();
     set_default_panels(ws_at(app, new_idx), &def);
     (*app).num_workspaces.set((*app).num_workspaces.get() + 1);
@@ -822,8 +817,7 @@ pub unsafe extern "C" fn workspace_restore_state(app: *mut AppData, idx: c_int, 
         workspace_save_current(app); // keep its panels
     }
     let ws = &mut *ws_at(app, idx);
-    gffi::g_free(ws.base_dir.cast());
-    ws.base_dir = gffi::g_strdup(dir);
+    ws.base_dir.set(crate::glib::cstr(dir));
     gffi::g_hash_table_remove_all(ws.expanded_paths);
     let mut p = expanded;
     while !p.is_null() && !(*p).is_null() {
@@ -832,8 +826,7 @@ pub unsafe extern "C" fn workspace_restore_state(app: *mut AppData, idx: c_int, 
         }
         p = p.add(1);
     }
-    gffi::g_free(ws.selected_path.cast());
-    ws.selected_path = gffi::g_strdup(selected);
+    ws.selected_path.set(crate::glib::cstr(selected));
     ws.show_hidden.set(show_hidden != 0);
     ws.sort_mode.set(if (0..SORT_COUNT).contains(&sort_mode) { sort_mode } else { SORT_NAME });
     // The games view needs its unlock, never restored
@@ -888,18 +881,18 @@ pub unsafe extern "C" fn workspace_remove(app: *mut AppData, idx: c_int) {
     // workspace (maybe this one, half freed): no saving until the switch
     (*app).switching_ws.set(true);
     let r = &mut *rm;
-    gffi::g_free(r.base_dir.cast());
-    r.base_dir = null_mut();
+    r.base_dir.clear();
+    r.base_dir.clear();
     if !r.expanded_paths.is_null() {
         gffi::g_hash_table_destroy(r.expanded_paths);
         r.expanded_paths = null_mut();
     }
-    gffi::g_free(r.selected_path.cast());
-    r.selected_path = null_mut();
+    r.selected_path.clear();
+    r.selected_path.clear();
     drop(r.ext.take::<ParkedRows>());
     drop(git_state_take(&r.ext));
-    gffi::g_free(r.remote_id.cast());
-    r.remote_id = null_mut();
+    r.remote_id.clear();
+    r.remote_id.clear();
     nav_history_workspace_removed(rm.as_mut());
     layout_history_workspace_removed(rm);
     project_search_workspace_removed(app, rm);

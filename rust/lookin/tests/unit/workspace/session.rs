@@ -116,9 +116,9 @@ fn ws_state(i: usize) -> String {
         let ws = &(*app()).workspaces[i];
         format!(
             "{} {} {} {} {} {}",
-            base_name(ws.base_dir),
+            base_name(ws.base_dir.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)),
             g_hash_table_size(ws.expanded_paths.cast()),
-            base_name(ws.selected_path),
+            base_name(ws.selected_path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)),
             i32::from(ws.show_hidden.get()),
             ws.sort_mode.get(),
             ws.sidebar_view.get()
@@ -156,8 +156,8 @@ fn setup(n: c_int) {
         (*app).buffer = glib::gobject_ffi::g_object_ref(g::gtk_text_view_get_buffer((*app).text_view.cast()).cast()).cast();
         crate::support::app::with_notebook(app);
         (*app).left_vbox = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        (*app).base_dir = gstr(&d());
-        (*app).start_dir = gstr(&d());
+        (*app).base_dir.set(lookin::glib::take(gstr(&d())).as_deref());
+        (*app).start_dir.set(lookin::glib::take(gstr(&d())).as_deref());
         (*app).expanded_paths = str_set().cast();
         crate::support::app::with_tree(app);
         g::gtk_box_append((*app).left_vbox.cast(), (*app).tree_view);
@@ -219,19 +219,19 @@ fn save_now() {
     // SAFETY: workspaces of the live AppData
     unsafe {
         let a = &mut (*app).workspaces[0];
-        a.base_dir = gpath("a");
+        a.base_dir.set(lookin::glib::take(gpath("a")).as_deref());
         g_hash_table_add(a.expanded_paths.cast(), gpath("a/z").cast());
         g_hash_table_add(a.expanded_paths.cast(), gpath("a/b").cast());
-        a.selected_path = gpath("a/one.txt");
+        a.selected_path.set(lookin::glib::take(gpath("a/one.txt")).as_deref());
         a.show_hidden.set(true);
         a.sort_mode.set(2);
-        a.remote_id = gstr("nowhere"); // no such machine: dropped
+        a.remote_id.set(lookin::glib::take(gstr("nowhere")).as_deref()); // no such machine: dropped
         a.files_vis.set(false);
         a.right_orient.set(g::GTK_ORIENTATION_VERTICAL);
         a.main_frac.set(0.25);
         let b = &mut (*app).workspaces[2];
-        b.base_dir = gpath("b");
-        b.selected_path = gpath("b/two.c");
+        b.base_dir.set(lookin::glib::take(gpath("b")).as_deref());
+        b.selected_path.set(lookin::glib::take(gpath("b/two.c")).as_deref());
         b.sidebar_view.set(1); // bookmarks: no selection kept
         (*app).current_ws.set(2);
     }
@@ -328,7 +328,7 @@ fn save_workspace() {
     err = None;
     assert!(session_save_workspace(app, 1, &out).is_err());
     // SAFETY: the live AppData
-    unsafe { (*app).workspaces[1].base_dir = gpath("b") };
+    unsafe { (*app).workspaces[1].base_dir.set(lookin::glib::take(gpath("b")).as_deref())};
     assert!(keep(&mut err, session_save_workspace(app, 1, &out)));
     assert!(err.is_none());
     assert_eq!(CHANGED.get(), 3);
@@ -362,7 +362,7 @@ fn open_workspace() {
     setup(1);
     let app = app();
     // SAFETY: the live AppData
-    unsafe { (*app).workspaces[0].base_dir = gpath("a") };
+    unsafe { (*app).workspaces[0].base_dir.set(lookin::glib::take(gpath("a")).as_deref())};
     let missing = path_in("missing.ini");
     let mut err: Option<glib::Error> = None;
     assert!(!open(null_mut(), Some(&missing), &mut err));
@@ -416,7 +416,7 @@ fn open_workspace() {
     assert!(err.is_none());
     assert_eq!(num(), 4); // added in the start folder
     // SAFETY: the live AppData
-    assert_eq!(unsafe { borrowed((*app).workspaces[3].base_dir) }, Some(d().as_str()));
+    assert_eq!(unsafe { crate::support::text(&(*app).workspaces[3].base_dir).as_deref() }, Some(d().as_str()));
     // All in use
     while num() < MAX_VIRTUAL_LAYOUTS as c_int {
         // SAFETY: the live AppData

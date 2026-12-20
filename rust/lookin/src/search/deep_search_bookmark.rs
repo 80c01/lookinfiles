@@ -9,14 +9,13 @@ use crate::core::app_events::app_notice;
 use crate::core::app_types::AppData;
 use crate::explorer::bookmark_dialog::{bookmark_display_location, bookmark_message};
 use crate::gettext::tr;
-use crate::glib::{cstr, cstring, printf_s};
+use crate::glib::{cstring, printf_s};
 use crate::search::deep_search_store::{deep_search_store_load, deep_search_store_new_id, deep_search_store_path,
                                        deep_search_store_save, deep_search_target_id, deep_search_target_make,
                                        saved_deep_search_default_name};
 use crate::widgets::dialog::{window_of, AppDialog};
 use gtk4::prelude::*;
 use std::ffi::CStr;
-use std::ptr::null_mut;
 
 // AppResponse of dialog.h
 use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
@@ -159,8 +158,8 @@ pub unsafe extern "C" fn deep_search_bookmark_open(app: *mut AppData) {
     if app.is_null() {
         return;
     }
-    let target = std::mem::replace(&mut (*app).deep_search_open_target, null_mut());
-    let saved = cstr(target)
+    let target = (*app).deep_search_open_target.take();
+    let saved = target.as_deref()
         .and_then(deep_search_target_id)
         .and_then(deep_search_store_path)
         .and_then(|path| deep_search_store_load(&path));
@@ -171,5 +170,5 @@ pub unsafe extern "C" fn deep_search_bookmark_open(app: *mut AppData) {
         }
         Some(saved) => deep_search_tab_run_saved(app, &saved),
     }
-    drop(crate::glib::take(target));
+    drop(target);
 }

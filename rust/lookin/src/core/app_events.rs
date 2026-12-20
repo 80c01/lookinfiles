@@ -207,15 +207,14 @@ pub fn emit_preview_path(app: *mut AppData, path: &[u8], line: c_int) {
     // SAFETY: app is the application, used on the GTK thread; its request
     // path is a g_malloc'd string or NULL
     unsafe {
-        gtk4::glib::ffi::g_free((*app).preview_request_path.cast());
-        (*app).preview_request_path = crate::glib::strdup(path);
+        (*app).preview_request_path.set(Some(path));
         (*app).preview_request_line.set(line);
     }
     app_emit(app, APP_EVENT_PREVIEW_PATH);
     // SAFETY: as above (not taken: nothing subscribed)
     unsafe {
-        gtk4::glib::ffi::g_free((*app).preview_request_path.cast());
-        (*app).preview_request_path = std::ptr::null_mut();
+        (*app).preview_request_path.clear();
+        (*app).preview_request_path.clear();
     }
 }
 
@@ -229,14 +228,13 @@ pub fn emit_edit_path(app: *mut AppData, path: &[u8]) {
     // SAFETY: app is the application, used on the GTK thread; its request
     // path is a g_malloc'd string or NULL
     unsafe {
-        gtk4::glib::ffi::g_free((*app).edit_request_path.cast());
-        (*app).edit_request_path = crate::glib::strdup(path);
+        (*app).edit_request_path.set(Some(path));
     }
     app_emit(app, APP_EVENT_EDIT_PATH);
     // SAFETY: as above (not taken: nothing subscribed)
     unsafe {
-        gtk4::glib::ffi::g_free((*app).edit_request_path.cast());
-        (*app).edit_request_path = std::ptr::null_mut();
+        (*app).edit_request_path.clear();
+        (*app).edit_request_path.clear();
     }
 }
 

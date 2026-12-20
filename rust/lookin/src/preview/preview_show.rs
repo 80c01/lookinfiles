@@ -17,7 +17,7 @@ use crate::explorer::fs_watch::monitor_file;
 use crate::preview::preview_media::preview_media_leave_players;
 use crate::glib::FALSE;
 use std::ffi::{c_char, c_int};
-use std::ptr::{null, null_mut};
+use std::ptr::null;
 
 /// Preview path; a text file opens on its line line (0-based, -1: at the
 /// top)
@@ -62,7 +62,7 @@ pub unsafe extern "C" fn preview_show_requested(app: *mut AppData) {
     if app.is_null() {
         return;
     }
-    let Some(path) = crate::glib::take(std::mem::replace(&mut (*app).preview_request_path, null_mut())) else { return };
+    let Some(path) = (*app).preview_request_path.take() else { return };
     let path = crate::glib::cstring(&path);
     preview_show_path(app, path.as_ptr(), (*app).preview_request_line.get());
     viewer_show_preview_page(app);

@@ -10,7 +10,7 @@ use crate::support::app::{app_new, gstr};
 use crate::support::display::{no_display, window};
 use crate::support::widget_tree::{children, find, is_type};
 use crate::support::{borrowed, cstr, iterate, setenv, tmp_dir, Suite};
-use glib::ffi::{g_free, gboolean, gpointer};
+use glib::ffi::{gboolean, gpointer};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use lookin::core::app_events::app_events_free;
@@ -129,8 +129,8 @@ fn new_app(dir: &Path, load: bool) -> *mut AppData {
         WIN.set(win);
         (*app).window = win.cast();
         (*app).num_workspaces.set(1);
-        (*app).workspaces[0].base_dir = gstr(dir.to_str().unwrap());
-        (*app).base_dir = gstr(dir.to_str().unwrap());
+        (*app).workspaces[0].base_dir.set(lookin::glib::take(gstr(dir.to_str().unwrap())).as_deref());
+        (*app).base_dir.set(lookin::glib::take(gstr(dir.to_str().unwrap())).as_deref());
         if load {
             bookmarks_init(app);
         }
@@ -148,10 +148,10 @@ fn free_app(app: *mut AppData) {
         spin(20);
         bookmarks_free(app);
         for i in 0..MAX_VIRTUAL_LAYOUTS {
-            g_free((*app).workspaces[i].base_dir.cast());
+            (*app).workspaces[i].base_dir.clear();
         }
-        g_free((*app).base_dir.cast());
-        g_free((*app).session_open_target.cast());
+        (*app).base_dir.clear();
+        (*app).session_open_target.clear();
         app_events_free(app);
     }
 }
@@ -168,7 +168,7 @@ fn run_save(app: *mut AppData) {
 fn run_open(app: *mut AppData, target: &str) {
     // SAFETY: as run_save()
     unsafe {
-        (*app).session_open_target = gstr(target);
+        (*app).session_open_target.set(lookin::glib::take(gstr(target)).as_deref());
         let id = glib::ffi::g_timeout_add(10, Some(drive), null_mut());
         session_bookmark_open(app);
         glib::ffi::g_source_remove(id);
@@ -244,7 +244,7 @@ fn save_cancel_and_no_folder() {
     // SAFETY: a live AppData
     unsafe {
         (*app).num_workspaces.set(2);
-        (*app).workspaces[1].base_dir = gstr(second.to_str().unwrap());
+        (*app).workspaces[1].base_dir.set(lookin::glib::take(gstr(second.to_str().unwrap())).as_deref());
         (*app).session_save_ws.set(5);
     }
     TYPED.set(None);
@@ -257,8 +257,8 @@ fn save_cancel_and_no_folder() {
     // A workspace without a folder
     // SAFETY: a live AppData; the folder g_malloc'd
     unsafe {
-        g_free((*app).workspaces[1].base_dir.cast());
-        (*app).workspaces[1].base_dir = null_mut();
+        (*app).workspaces[1].base_dir.clear();
+        (*app).workspaces[1].base_dir.clear();
         (*app).session_save_ws.set(1);
     }
     run_save(app);
@@ -281,14 +281,14 @@ fn open_failures() {
     ANSWER.set(APP_RESPONSE_OK);
     run_open(app, "/not/a/target");
     // SAFETY: a live AppData
-    assert!(unsafe { (*app).session_open_target }.is_null());
+    assert!(!unsafe { (*app).session_open_target.is_set() });
     assert_eq!(DIALOGS.get(), 1);
     assert!(seen().contains("[Open Workspace]"));
     assert!(seen().contains("[Could not open this workspace:\nunknown error]"));
 
     run_open(app, &format!("{SESSION_TARGET_PREFIX}0123456789abcdef"));
     // SAFETY: a live AppData
-    assert!(unsafe { (*app).session_open_target }.is_null());
+    assert!(!unsafe { (*app).session_open_target.is_set() });
     assert!(seen().contains("The saved workspace is missing or unreadable"));
 
     // A saved workspace whose folder exists, all workspaces in use

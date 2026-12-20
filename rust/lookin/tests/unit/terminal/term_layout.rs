@@ -93,7 +93,7 @@ mod vte {
         // widgets parented in the window of the test
         unsafe {
             let app = crate::support::app::app_new();
-            (*app).base_dir = glib::ffi::g_strdup(cstr(dir.to_str().unwrap()).as_ptr());
+            (*app).base_dir.set(lookin::glib::cstr(cstr(dir.to_str().unwrap()).as_ptr()));
             let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
             (*app).term_scroll = g::gtk_scrolled_window_new();
             g::gtk_widget_set_hexpand((*app).term_scroll, 1);
@@ -130,7 +130,7 @@ mod vte {
             (*app).term_scroll = null_mut(); // the panel's "close when empty" idle comes after
             spin(20);
             terminal_free(app);
-            g_free((*app).base_dir.cast());
+            (*app).base_dir.clear();
         }
         APP.set(null_mut());
         if let Some(dir) = DIR.take() {

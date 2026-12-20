@@ -15,7 +15,7 @@ use crate::glib as g;
 use crate::notes::notebook_icons::bookmark_folder_icon_normalize;
 use std::cell::RefCell;
 use std::ffi::{c_int, CStr, CString};
-use std::ptr::{null, null_mut};
+use std::ptr::null;
 use std::rc::Rc;
 
 /// A machine of the store, shared
@@ -183,21 +183,18 @@ pub fn active_machine(app: *mut AppData) -> Option<MachineRef> {
         return None;
     }
     // SAFETY: the application (step 6); NULL or its string
-    let id = unsafe { g::cstr((*app).current_remote_id) }?.to_vec();
+    let id = unsafe { (*app).current_remote_id.get() }?;
     find_machine(app, &id)
 }
 
 /// The workspace shown and the application on machine id (None: local)
 pub fn set_current_remote(app: *mut AppData, id: Option<&[u8]>) {
-    let dup = || id.map_or(null_mut(), g::strdup);
     // SAFETY: the application (step 6), its strings of g_malloc()
     unsafe {
-        glib::ffi::g_free((*app).current_remote_id.cast());
-        (*app).current_remote_id = dup();
+        (*app).current_remote_id.set(id);
         if (*app).current_ws.get() >= 0 && (*app).current_ws.get() < (*app).num_workspaces.get() {
             let cur = &mut (&mut (*app).workspaces)[(*app).current_ws.get() as usize];
-            glib::ffi::g_free(cur.remote_id.cast());
-            cur.remote_id = dup();
+            cur.remote_id.set(id);
         }
     }
 }
@@ -521,7 +518,7 @@ pub fn remote_init(app: *mut AppData) {
         return;
     }
     // SAFETY: the application (step 6)
-    unsafe { (*app).current_remote_id = null_mut() };
+    unsafe { (*app).current_remote_id.clear() };
     parse_remotes_xml(app, &remote_config_path());
     parse_ssh_config(app);
 }
@@ -542,8 +539,8 @@ pub fn remote_free(app: *mut AppData) {
     drop(app_static(app).ext.take::<RemoteStore>());
     // SAFETY: the application (step 6)
     unsafe {
-        glib::ffi::g_free((*app).current_remote_id.cast());
-        (*app).current_remote_id = null_mut();
+        (*app).current_remote_id.clear();
+        (*app).current_remote_id.clear();
     }
 }
 

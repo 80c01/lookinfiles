@@ -2,7 +2,7 @@
 //! layouts). No C code reads these structures (Rust layout). The structures
 //! of other modules that AppData points to are opaque here (`c_void`).
 
-use crate::core::app_slots::{Ext, Held, Slot};
+use crate::core::app_slots::{Bytes, Ext, Held, Slot};
 use crate::core::settings_store::Settings;
 use gtk4::ffi::{GtkTextBuffer, GtkTextMark, GtkWidget, GtkWindow};
 use gtk4::gio::ffi::GCancellable;
@@ -85,9 +85,9 @@ pub struct VirtualLayout {
     pub main_frac: Cell<f64>,
     pub right_frac: Cell<f64>,
     pub editor_frac: Cell<f64>,
-    pub base_dir: *mut c_char,
+    pub base_dir: Bytes,
     pub expanded_paths: *mut GHashTable,
-    pub selected_path: *mut c_char,
+    pub selected_path: Bytes,
     pub show_hidden: Cell<bool>,
     pub sidebar_view: Cell<c_int>,
     pub sort_mode: Cell<c_int>,
@@ -97,7 +97,7 @@ pub struct VirtualLayout {
     pub render_raw: Cell<bool>,
     pub preview_tagbar: Cell<bool>,
     pub preview_minimap: Cell<bool>,
-    pub remote_id: *mut c_char,
+    pub remote_id: Bytes,
     pub help_page: *mut GtkWidget,
     pub sysmon_page: *mut GtkWidget,
     pub diagnostics_page: *mut GtkWidget,
@@ -123,8 +123,8 @@ pub struct VirtualLayout {
 /// AppData: the shared application state
 pub struct AppData {
     pub buffer: *mut GtkTextBuffer,
-    pub base_dir: *mut c_char,
-    pub start_dir: *mut c_char,
+    pub base_dir: Bytes,
+    pub start_dir: Bytes,
     pub tree: *mut c_void, // ExplorerTree
     pub tree_view: *mut GtkWidget,
     pub text_view: *mut GtkWidget,
@@ -133,14 +133,14 @@ pub struct AppData {
     pub show_hidden: Cell<bool>,
     pub sidebar_view: Cell<c_int>,
     pub session_save_ws: Cell<c_int>,
-    pub session_open_target: *mut c_char,
-    pub deep_search_open_target: *mut c_char,
+    pub session_open_target: Bytes,
+    pub deep_search_open_target: Bytes,
     pub deep_search_request: *const c_void, // DeepSearchRequest
-    pub bookmark_add_target: *mut c_char,
-    pub bookmark_add_name: *mut c_char,
-    pub preview_request_path: *mut c_char,
+    pub bookmark_add_target: Bytes,
+    pub bookmark_add_name: Bytes,
+    pub preview_request_path: Bytes,
     pub preview_request_line: Cell<c_int>,
-    pub edit_request_path: *mut c_char,
+    pub edit_request_path: Bytes,
     pub sort_mode: Cell<c_int>,
     pub nav_prefix: Cell<c_int>,
     pub nav_recenter_step: Cell<c_int>,
@@ -165,7 +165,7 @@ pub struct AppData {
     pub refs_page: *mut GtkWidget,
     pub search_page: *mut GtkWidget,
     pub problems_page: *mut GtkWidget,
-    pub latex_saved_path: *mut c_char,
+    pub latex_saved_path: Bytes,
     pub build_page: *mut GtkWidget,
     pub canvas_pages: *mut GPtrArray,
     pub video_pages: *mut GPtrArray,
@@ -202,7 +202,7 @@ pub struct AppData {
 
     pub game_mode_unlocked: Cell<bool>,
     pub game_mode_just_unlocked: Cell<bool>,
-    pub current_remote_id: *mut c_char,
+    pub current_remote_id: Bytes,
     pub default_editor_mode: Cell<EditorMode>,
     pub settings: Cell<Settings>,
     pub editor_tagbar_width: Cell<c_int>,
@@ -251,9 +251,9 @@ impl Default for VirtualLayout {
             main_frac: Cell::new(0.0),
             right_frac: Cell::new(0.0),
             editor_frac: Cell::new(0.0),
-            base_dir: null_mut(),
+            base_dir: Bytes::default(),
             expanded_paths: null_mut(),
-            selected_path: null_mut(),
+            selected_path: Bytes::default(),
             show_hidden: Cell::new(false),
             sidebar_view: Cell::new(0),
             sort_mode: Cell::new(0),
@@ -263,7 +263,7 @@ impl Default for VirtualLayout {
             render_raw: Cell::new(false),
             preview_tagbar: Cell::new(false),
             preview_minimap: Cell::new(false),
-            remote_id: null_mut(),
+            remote_id: Bytes::default(),
             help_page: null_mut(),
             sysmon_page: null_mut(),
             diagnostics_page: null_mut(),
@@ -291,8 +291,8 @@ impl Default for AppData {
     fn default() -> Self {
         AppData {
             buffer: null_mut(),
-            base_dir: null_mut(),
-            start_dir: null_mut(),
+            base_dir: Bytes::default(),
+            start_dir: Bytes::default(),
             tree: null_mut(),
             tree_view: null_mut(),
             text_view: null_mut(),
@@ -301,14 +301,14 @@ impl Default for AppData {
             show_hidden: Cell::new(false),
             sidebar_view: Cell::new(0),
             session_save_ws: Cell::new(0),
-            session_open_target: null_mut(),
-            deep_search_open_target: null_mut(),
+            session_open_target: Bytes::default(),
+            deep_search_open_target: Bytes::default(),
             deep_search_request: null(),
-            bookmark_add_target: null_mut(),
-            bookmark_add_name: null_mut(),
-            preview_request_path: null_mut(),
+            bookmark_add_target: Bytes::default(),
+            bookmark_add_name: Bytes::default(),
+            preview_request_path: Bytes::default(),
             preview_request_line: Cell::new(0),
-            edit_request_path: null_mut(),
+            edit_request_path: Bytes::default(),
             sort_mode: Cell::new(0),
             nav_prefix: Cell::new(0),
             nav_recenter_step: Cell::new(0),
@@ -330,7 +330,7 @@ impl Default for AppData {
             refs_page: null_mut(),
             search_page: null_mut(),
             problems_page: null_mut(),
-            latex_saved_path: null_mut(),
+            latex_saved_path: Bytes::default(),
             build_page: null_mut(),
             canvas_pages: null_mut(),
             video_pages: null_mut(),
@@ -359,7 +359,7 @@ impl Default for AppData {
             layouts_btn: null_mut(),
             game_mode_unlocked: Cell::new(false),
             game_mode_just_unlocked: Cell::new(false),
-            current_remote_id: null_mut(),
+            current_remote_id: Bytes::default(),
             default_editor_mode: Cell::new(0),
             settings: Cell::new(Settings::ZERO),
             editor_tagbar_width: Cell::new(0),
@@ -496,7 +496,6 @@ impl AppData {
 
     /// The current folder (base_dir; None: none)
     pub fn base_dir_bytes(&self) -> Option<Vec<u8>> {
-        // SAFETY: base_dir is NULL or a C string of the application
-        unsafe { crate::glib::cstr(self.base_dir) }.map(<[u8]>::to_vec)
+        self.base_dir.get()
     }
 }

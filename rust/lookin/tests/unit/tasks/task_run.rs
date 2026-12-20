@@ -191,7 +191,7 @@ struct World {
 
 fn base_dir(app: *mut AppData) -> PathBuf {
     // SAFETY: the world's AppData
-    PathBuf::from(unsafe { borrowed((*app).base_dir) }.unwrap())
+    PathBuf::from(unsafe { crate::support::text(&(*app).base_dir).as_deref() }.unwrap())
 }
 
 fn dup(p: &Path) -> *mut c_char {
@@ -213,7 +213,7 @@ fn world_new(base: &str) -> World {
         g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new((*app).notebook));
         g::gtk_window_present(win.cast());
         let dir = TMP.with(|t| t.borrow().clone()).unwrap().join(base);
-        (*app).base_dir = dup(&dir);
+        (*app).base_dir.set(lookin::glib::take(dup(&dir)).as_deref());
         let _ = std::fs::create_dir_all(&dir);
         World { app, win }
     };
@@ -229,7 +229,7 @@ fn world_free(w: &World) {
     }
     spin(30);
     // SAFETY: as above
-    unsafe { gffi::g_free((*w.app).base_dir.cast()) };
+    unsafe { (*w.app).base_dir.clear() };
     TOLD.with(|t| t.borrow_mut().clear());
 }
 
@@ -273,10 +273,10 @@ fn no_task() {
         assert!(!dialog_open(&w));
         // A document saved without a main one
         write_text(&base, "loose.tex", "just text\n");
-        (*app).latex_saved_path = dup(&base.join("loose.tex"));
+        (*app).latex_saved_path.set(lookin::glib::take(dup(&base.join("loose.tex"))).as_deref());
         let before = serial_of(app);
         task_run_latex_saved(app);
-        assert!((*app).latex_saved_path.is_null());
+        assert!(!(*app).latex_saved_path.is_set());
         wait_notice(app, before);
         assert_eq!(notice_of(app), Some("loose.tex: no main document found (add a “% !TEX root = main.tex” line)"));
         task_run_latex_saved(app); // nothing saved: nothing
@@ -328,8 +328,7 @@ fn run() {
     // F7 from a folder below: the default task, its output and messages
     // SAFETY (the calls of the case): the world's AppData and widgets
     unsafe {
-        gffi::g_free((*app).base_dir.cast());
-        (*app).base_dir = dup(&sub);
+        (*app).base_dir.set(lookin::glib::take(dup(&sub)).as_deref());
         let proj = sub.parent().unwrap().to_path_buf();
         // An unsaved file of the project, one of a folder of a longer name, a buffer
         let paths = [Some("src/a.c"), None, Some("src/c.c")];

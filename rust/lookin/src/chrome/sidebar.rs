@@ -33,7 +33,7 @@ use gtk4::gio;
 use gtk4::glib::{self, translate::from_glib_borrow, SignalHandlerId, SourceId};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, CStr};
+use std::ffi::{c_int, CStr};
 use std::ptr::null_mut;
 use std::rc::Rc;
 
@@ -470,9 +470,7 @@ fn set_active(button: &gtk::Button, active: bool) {
 }
 
 /// The folder section's text and tooltip: "▾ NAME", the full path
-fn section_texts(app: *mut AppData, base_dir: *const c_char) -> (String, String) {
-    // SAFETY: a path of the application: NULL or a C string
-    let base_dir = unsafe { crate::glib::cstr(base_dir) };
+fn section_texts(app: *mut AppData, base_dir: Option<&[u8]>) -> (String, String) {
     let (base, shown) = base_dir.map_or_else(Default::default, |b| {
         (remote_path::display_name(app, b).unwrap_or_default(), remote_path::display(app, b))
     });
@@ -521,8 +519,9 @@ pub unsafe extern "C" fn sidebar_header_update(app: *mut AppData) -> Gboolean {
     h.games_toolbar.set_visible(games);
     set_active(&h.files_hidden_btn, a.show_hidden.get());
 
-    if !a.base_dir.is_null() {
-        let (section, shown) = section_texts(app, a.base_dir);
+    if a.base_dir.is_set() {
+        let base_dir = a.base_dir.get();
+        let (section, shown) = section_texts(app, base_dir.as_deref());
         h.section.set_text(&section);
         h.section.set_tooltip_text(Some(&shown));
     }

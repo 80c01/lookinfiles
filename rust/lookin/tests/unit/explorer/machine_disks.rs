@@ -184,7 +184,7 @@ fn note_reload(app: *mut AppData) {
     // SAFETY: the suite's app
     unsafe {
         if preview_state_path(app).is_null() {
-            calls_push(&format!("[reload {}]", s((*app).base_dir).unwrap_or("(null)")));
+            calls_push(&format!("[reload {}]", crate::support::text(&(*app).base_dir).as_deref().unwrap_or("(null)")));
             preview_state_set_file(app, MARK.as_ptr(), c"mark".as_ptr());
         }
     }
@@ -364,10 +364,10 @@ fn setup() {
         (*app).sidebar_view.set(SIDEBAR_VIEW_REMOTE);
         (*app).num_workspaces.set(1);
         (*app).current_ws.set(0);
-        gffi::g_free((*app).current_remote_id.cast());
-        (*app).current_remote_id = null_mut();
-        gffi::g_free((*app).workspaces[0].remote_id.cast());
-        (*app).workspaces[0].remote_id = null_mut();
+        (*app).current_remote_id.clear();
+        (*app).current_remote_id.clear();
+        (*app).workspaces[0].remote_id.clear();
+        (*app).workspaces[0].remote_id.clear();
         app_notice(app, std::ptr::null(), 0);
         preview_state_set_file(app, MARK.as_ptr(), c"mark".as_ptr());
     }
@@ -726,9 +726,9 @@ fn selection_and_keys() {
     assert_eq!(calls(), "[chrome][reload /virtual/a/data][chrome]");
     // SAFETY: the suite's app
     unsafe {
-        assert_eq!(s((*app).base_dir), Some("/virtual/a/data"));
-        assert_eq!(s((*app).current_remote_id), Some("rem_a"));
-        assert_eq!(s((*app).workspaces[0].remote_id), Some("rem_a"));
+        assert_eq!(crate::support::text(&(*app).base_dir).as_deref(), Some("/virtual/a/data"));
+        assert_eq!(crate::support::text(&(*app).current_remote_id).as_deref(), Some("rem_a"));
+        assert_eq!(crate::support::text(&(*app).workspaces[0].remote_id).as_deref(), Some("rem_a"));
         assert_eq!((*app).sidebar_view.get(), SIDEBAR_VIEW_FILES);
     }
     // Its terminal: through the machine's ssh, in the disk's folder
@@ -746,17 +746,17 @@ fn selection_and_keys() {
     // SAFETY: the suite's app
     unsafe {
         (*app).current_ws.set(5); // out of range: no workspace changed
-        gffi::g_free((*app).workspaces[0].remote_id.cast());
-        (*app).workspaces[0].remote_id = null_mut();
+        (*app).workspaces[0].remote_id.clear();
+        (*app).workspaces[0].remote_id.clear();
     }
     assert!(activate());
     // SAFETY: the suite's app
     unsafe {
         cancel_listing_scans(app);
         // its private folder mounted (remote_session_files_open())
-        assert!(vfs_is_remote(lookin::glib::cstr((*app).base_dir).unwrap_or_default()));
-        assert!(!s((*app).base_dir).unwrap_or("").starts_with("/virtual/a"));
-        assert!((*app).workspaces[0].remote_id.is_null());
+        assert!(vfs_is_remote((*app).base_dir.get().as_deref().unwrap_or_default()));
+        assert!(!crate::support::text(&(*app).base_dir).as_deref().unwrap_or("").starts_with("/virtual/a"));
+        assert!(!(*app).workspaces[0].remote_id.is_set());
         (*app).current_ws.set(0);
     }
     #[cfg(have_vte)]

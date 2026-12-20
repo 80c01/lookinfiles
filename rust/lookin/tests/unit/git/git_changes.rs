@@ -8,7 +8,7 @@
 
 use crate::support::display::{self, no_display};
 use crate::support::git_view as gv;
-use crate::support::{borrowed, Suite};
+use crate::support::Suite;
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
@@ -46,7 +46,7 @@ unsafe extern "C" fn on_status(_app: *mut AppData) {
 
 unsafe extern "C" fn on_preview(app: *mut AppData) {
     // SAFETY: the suite's AppData
-    let p = unsafe { borrowed((*app).preview_request_path) }.map(str::to_string);
+    let p = unsafe { crate::support::text(&(*app).preview_request_path).as_deref() }.map(str::to_string);
     PREVIEW.set(p);
 }
 
@@ -150,7 +150,7 @@ fn view() {
         let preview = PREVIEW.with_borrow(Clone::clone);
         assert!(preview.is_some());
         assert!(preview.unwrap().ends_with("new.txt"));
-        assert!((*app).preview_request_path.is_null());
+        assert!(!(*app).preview_request_path.is_set());
         // Left on a file: its group selected
         g::gtk_single_selection_set_selected(sel, 3);
         assert!(key(list, gdk::GDK_KEY_Left as u32, 0));

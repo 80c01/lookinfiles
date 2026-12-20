@@ -117,7 +117,7 @@ fn world_new(with_tab: bool) -> World {
         g::gtk_window_set_default_size(win.cast(), 1000, 700);
         (*app).window = win.cast();
         let dir = tmp_dir("dsbm-XXXXXX").to_str().unwrap().to_owned();
-        (*app).base_dir = glib::g_strdup(c"/".as_ptr());
+        (*app).base_dir.set(lookin::glib::take(glib::g_strdup(c"/".as_ptr())).as_deref());
         bookmarks_init(app);
         World { app, win, dir }
     };
@@ -154,7 +154,7 @@ fn world_free(w: World) {
     // SAFETY: the app
     unsafe {
         bookmarks_free(w.app);
-        glib::g_free((*w.app).base_dir.cast());
+        (*w.app).base_dir.clear();
     }
     let _ = std::fs::remove_dir(&w.dir);
 }
@@ -340,13 +340,13 @@ fn current_folder() {
     let idc = cstr(&id);
     // SAFETY: the app; a C string
     unsafe {
-        (*w.app).deep_search_open_target = glib::g_strdup(cstr(&String::from_utf8(deep_search_target_make(idc.as_bytes()).unwrap()).unwrap()).as_ptr());
+        (*w.app).deep_search_open_target.set(lookin::glib::take(glib::g_strdup(cstr(&String::from_utf8(deep_search_target_make(idc.as_bytes()).unwrap()).unwrap()).as_ptr())).as_deref());
         deep_search_bookmark_open(w.app);
     }
     spin(100);
     // SAFETY: the app; a zeroed SavedDeepSearch filled and cleared here
     unsafe {
-        assert!((*w.app).deep_search_open_target.is_null());
+        assert!(!(*w.app).deep_search_open_target.is_set());
         assert!(!(*w.app).deep_search_page.is_null());
         let back = deep_search_tab_read_saved(w.app).expect("criteria");
         assert_eq!(st(&back.extensions), Some("c, h"));
@@ -412,14 +412,14 @@ fn open_missing() {
     answer_next(&mut a);
     // SAFETY: the app
     unsafe {
-        (*w.app).deep_search_open_target = glib::g_strdup(c"lookinfiles-search://0123456789abcdef".as_ptr());
+        (*w.app).deep_search_open_target.set(lookin::glib::take(glib::g_strdup(c"lookinfiles-search://0123456789abcdef".as_ptr())).as_deref());
         deep_search_bookmark_open(w.app);
     }
     assert_eq!(a.seen, 1);
     assert_eq!(a.message.as_deref(), Some("Could not open this saved search."));
     // SAFETY: the app
     unsafe {
-        assert!((*w.app).deep_search_open_target.is_null());
+        assert!(!(*w.app).deep_search_open_target.is_set());
         assert!((*w.app).deep_search_page.is_null());
     }
     world_free(w);

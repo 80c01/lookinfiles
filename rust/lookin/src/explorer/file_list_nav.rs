@@ -72,19 +72,18 @@ unsafe fn reload_directory_with_selection(app: *mut AppData, new_dir: &[u8], sel
     // A copy: new_dir may be app->base_dir (or a string the reload frees,
     // such as a row's path), which is freed below before the scan reads it
     let new_dir = new_dir.to_vec();
-    let old_dir = (*app).base_dir;
-    (*app).base_dir = g::strdup(&g::canonicalize_filename(&new_dir, None));
+    let old_dir = (*app).base_dir.get();
+    (*app).base_dir.set(Some(&g::canonicalize_filename(&new_dir, None)));
     if !(*app).switching_ws.get() {
         let sel = tree_nav_selected(app);
-        nav_history_folder_changed(app, crate::glib::cstr(old_dir), crate::glib::cstr((*app).base_dir),
+        nav_history_folder_changed(app, old_dir.as_deref(), (*app).base_dir.get().as_deref(),
                                    if sel.is_null() { None } else { crate::glib::cstr((*sel).path) });
     }
-    gffi::g_free(old_dir.cast());
     (*app).dir_scan_pending.set(true);
     if !(*app).switching_ws.get() && (*app).current_ws.get() >= 0 && (*app).current_ws.get() < (*app).num_workspaces.get() {
         if let Some(ws) = (&mut (*app).workspaces).get_mut((*app).current_ws.get() as usize) {
-            gffi::g_free(ws.selected_path.cast());
-            ws.selected_path = null_mut();
+            ws.selected_path.clear();
+            ws.selected_path.clear();
         }
     }
 
@@ -160,7 +159,7 @@ pub unsafe extern "C" fn refresh_listing_with_path(app: *mut AppData, select_pat
         SIDEBAR_VIEW_REMOTE => remote_refresh(app),
         SIDEBAR_VIEW_GAMES => games_refresh(app),
         _ => {
-            start_async_dir_scan(app, crate::glib::cstr((*app).base_dir).unwrap_or_default(), crate::glib::cstr(select_path), None, false, false, false);
+            start_async_dir_scan(app, (*app).base_dir.get().as_deref().unwrap_or_default(), crate::glib::cstr(select_path), None, false, false, false);
             app_emit(app, APP_EVENT_CHROME_CHANGED);
         }
     }
@@ -172,7 +171,7 @@ pub unsafe extern "C" fn refresh_listing_with_path(app: *mut AppData, select_pat
 /// # Safety
 /// `app` NULL or the application, `path` NULL or a C string.
 pub unsafe extern "C" fn reveal_path_in_tree(app: *mut AppData, path: *const c_char) {
-    if app.is_null() || path.is_null() || (*app).base_dir.is_null() {
+    if app.is_null() || path.is_null() || !(*app).base_dir.is_set() {
         return;
     }
     if !(*app).left_vbox.is_null() && gtk::gtk_widget_get_visible((*app).left_vbox) == FALSE {
@@ -180,7 +179,8 @@ pub unsafe extern "C" fn reveal_path_in_tree(app: *mut AppData, path: *const c_c
         app_emit(app, APP_EVENT_LAYOUT_REBUILT);
     }
     explorer_set_view(app, SIDEBAR_VIEW_FILES);
-    let base = CStr::from_ptr((*app).base_dir).to_bytes();
+    let base = (*app).base_dir.get().unwrap_or_default();
+    let base = base.as_slice();
     let p = CStr::from_ptr(path).to_bytes();
     let n = base.len();
     let sep = |c: u8| c == b'/' || c == b'\\';
@@ -218,10 +218,10 @@ pub unsafe extern "C" fn cancel_listing_scans(app: *mut AppData) {
 /// # Safety
 /// `app` NULL or the application.
 pub unsafe extern "C" fn check_listing(app: *mut AppData) {
-    if app.is_null() || (*app).sidebar_view.get() != SIDEBAR_VIEW_FILES || (*app).base_dir.is_null() {
+    if app.is_null() || (*app).sidebar_view.get() != SIDEBAR_VIEW_FILES || !(*app).base_dir.is_set() {
         return;
     }
-    start_async_dir_scan(app, CStr::from_ptr((*app).base_dir).to_bytes(), None, None, true, false, false);
+    start_async_dir_scan(app, &(*app).base_dir.get().unwrap_or_default(), None, None, true, false, false);
 }
 
 /// # Safety
@@ -413,7 +413,7 @@ unsafe fn walk_history(app: *mut AppData, back: bool, steps: c_uint) {
     explorer_set_view(app, SIDEBAR_VIEW_FILES);
     // The entry selected when the folder was left; else, coming back to a
     // folder from one of its subfolders, that subfolder
-    let base = g::cstr((*app).base_dir).unwrap_or_default().to_vec();
+    let base = (*app).base_dir.get().unwrap_or_default();
     let select = nav_history_selection(app, Some(dir.as_slice()))
         .or_else(|| (g::dirname(&base) == dir).then(|| g::basename(&base).to_vec()));
     reload_directory_with_selection(app, &dir, select.as_deref());
@@ -463,7 +463,7 @@ pub unsafe extern "C" fn go_to_parent_directory(app: *mut AppData) {
         refresh_listing(app);
         return;
     }
-    let Some(base) = g::cstr((*app).base_dir).map(<[u8]>::to_vec) else { return };
+    let Some(base) = (*app).base_dir.get() else { return };
     let parent = g::dirname(&base);
     if parent != base {
         // Remember directory left to highlight it again in parent

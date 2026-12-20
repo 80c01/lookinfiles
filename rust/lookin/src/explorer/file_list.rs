@@ -75,8 +75,7 @@ fn view(app: *mut AppData) -> c_int {
 
 /// app->base_dir, None if unset
 fn base_dir(app: *mut AppData) -> Option<Vec<u8>> {
-    // SAFETY: NULL or the application's C string
-    unsafe { g::cstr(app_ref(app).base_dir) }.map(<[u8]>::to_vec)
+    app_ref(app).base_dir.get()
 }
 
 fn set_dir_scan_pending(app: *mut AppData, pending: bool) {
@@ -288,7 +287,7 @@ pub unsafe extern "C" fn cancel_git_status_scan(_app: *mut AppData) {
 /// Read the git status badges of app->base_dir off the UI thread
 pub(crate) fn start_async_git_scan(app: *mut AppData) {
     let a = app_ref(app);
-    if a.tree.is_null() || a.base_dir.is_null() || a.sidebar_view.get() != SIDEBAR_VIEW_FILES {
+    if a.tree.is_null() || !a.base_dir.is_set() || a.sidebar_view.get() != SIDEBAR_VIEW_FILES {
         cancel_git_scan();
         return;
     }
@@ -915,7 +914,7 @@ fn on_dir_scan_ready(mut scan: DirScan, cancellable: &gio::Cancellable, result: 
 
     emit(app, APP_EVENT_CHROME_CHANGED);
     // SAFETY: the application and its C string
-    unsafe { git_tab_update(app, app_ref(app).base_dir) };
+    unsafe { git_tab_update(app, app_ref(app).base_dir.cstring().as_deref().map_or(std::ptr::null(), CStr::as_ptr)) };
     // Rows got the badges known so far (kept from the previous scan: they
     // are keyed by full path, so another repository's never match); git
     // runs now

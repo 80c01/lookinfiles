@@ -142,6 +142,11 @@ fn bytes() {
     assert_eq!(b.take().as_deref(), Some(&b"caf\xe9"[..]));
     assert!(!b.is_set());
     assert!(b.with(|v| v.is_none()));
+    assert!(b.cstring().is_none());
+    b.set(Some(b"a\0b"));
+    assert_eq!(b.cstring().as_deref(), Some(c"a")); // cut at the NUL
+    b.set(Some(b""));
+    assert_eq!(b.cstring().as_deref(), Some(c""));
     b.set(Some(b"x"));
     b.clear();
     assert_eq!(b.get(), None);
@@ -229,7 +234,7 @@ fn ext_reentrant_default() {
 /// AppData::new(): every field NULL, 0 or FALSE (as g_malloc0 gave)
 fn app_data() {
     let app = AppData::new();
-    assert!(app.buffer.is_null() && app.base_dir.is_null() && app.window.is_null());
+    assert!(app.buffer.is_null() && !app.base_dir.is_set() && app.window.is_null());
     assert!(app.editors.is_null() && app.last_focused_editor.is_null());
     assert!(!app.show_hidden.get());
     assert_eq!(app.num_workspaces.get(), 0);
@@ -238,7 +243,7 @@ fn app_data() {
     assert_eq!(app.settings.get().minimap, 0);
     assert_eq!(app.settings.get().width, 0);
     for ws in &app.workspaces[..MAX_VIRTUAL_LAYOUTS] {
-        assert!(ws.base_dir.is_null() && ws.editors.is_null());
+        assert!(!ws.base_dir.is_set() && ws.editors.is_null());
         assert!(!ws.files_vis.get());
         assert_eq!(ws.main_frac.get(), 0.0);
     }

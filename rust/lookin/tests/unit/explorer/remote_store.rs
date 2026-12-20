@@ -83,7 +83,7 @@ fn free_app(app: App) {
     remote_free(app);
     // SAFETY: an app of new_app()
     unsafe {
-        glib::ffi::g_free((*app).current_remote_id.cast());
+        (*app).current_remote_id.clear();
     }
 }
 

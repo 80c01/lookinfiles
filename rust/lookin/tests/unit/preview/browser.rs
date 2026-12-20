@@ -105,8 +105,8 @@ unsafe extern "C" fn on_status(a: *mut AppData) {
 }
 unsafe extern "C" fn on_bookmark(a: *mut AppData) {
     // SAFETY: the app's strings
-    let (t, n) = unsafe { (borrowed((*a).bookmark_add_target), borrowed((*a).bookmark_add_name)) };
-    push(&format!("[bookmark {} {}]", t.unwrap_or("(null)"), n.unwrap_or("(null)")));
+    let (t, n) = unsafe { (crate::support::text(&(*a).bookmark_add_target), crate::support::text(&(*a).bookmark_add_name)) };
+    push(&format!("[bookmark {} {}]", t.as_deref().unwrap_or("(null)"), n.as_deref().unwrap_or("(null)")));
 }
 
 type W = *mut g::GtkWidget;
@@ -174,8 +174,8 @@ fn teardown(f: Fixture) {
         g::gtk_window_destroy(f.win.cast());
         spin();
         app_events_free(f.app);
-        glib::g_free((*f.app).bookmark_add_target.cast());
-        glib::g_free((*f.app).bookmark_add_name.cast());
+        (*f.app).bookmark_add_target.clear();
+        (*f.app).bookmark_add_name.clear();
     }
 }
 

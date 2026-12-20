@@ -6,7 +6,7 @@ use crate::core::app_events::notice;
 use crate::core::app_types::AppData;
 use crate::editor::editor::editor_goto;
 use crate::gettext::tr;
-use crate::glib::{basename, printf_strs, take};
+use crate::glib::{basename, printf_strs};
 
 /// APP_EVENT_EDIT_PATH: open app->edit_request_path (taken) in an editor
 /// tab, or switch to its tab; a notice when it cannot be edited (app NULL
@@ -16,7 +16,7 @@ pub extern "C" fn editor_edit_requested(app: *mut AppData) {
     // string of g_malloc() taken over
     let path = unsafe {
         let Some(a) = app.as_mut() else { return };
-        take(std::mem::replace(&mut a.edit_request_path, std::ptr::null_mut()))
+        a.edit_request_path.take()
     };
     let Some(path) = path else { return };
     if editor_goto(app, &path, 0, 0).is_null() {

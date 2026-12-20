@@ -171,7 +171,7 @@ fn start_dir(app: *mut AppData) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
                 return (Some(dirname(path)), tex);
             }
         }
-        (cstr((*app).base_dir).map(<[u8]>::to_vec), None)
+        ((*app).base_dir.get(), None)
     }
 }
 
@@ -292,11 +292,11 @@ pub unsafe extern "C" fn task_run_build_then(app: *mut AppData, done: TaskRunDon
 /// # Safety
 /// `app` is NULL or the application's data.
 pub unsafe extern "C" fn task_run_latex_saved(app: *mut AppData) {
-    if app.is_null() || (*app).latex_saved_path.is_null() {
+    if app.is_null() || !(*app).latex_saved_path.is_set() {
         return;
     }
     ensure_actions();
-    let Some(path) = crate::glib::take(std::mem::replace(&mut (*app).latex_saved_path, null_mut())) else { return };
+    let Some(path) = (*app).latex_saved_path.take() else { return };
     find_tasks_from(app, Some(dirname(&path)), Some(path), false, true);
 }
 

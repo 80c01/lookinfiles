@@ -193,7 +193,7 @@ fn world_new(file: &str) -> World {
     let project = PROJECT.with_borrow(PathBuf::clone);
     // SAFETY: a zeroed EditorTab, GTK started
     unsafe {
-        (*app).base_dir = gstr(project.to_str().unwrap());
+        (*app).base_dir.set(lookin::glib::take(gstr(project.to_str().unwrap())).as_deref());
         let tab = crate::support::editor::tab_new(std::ptr::null_mut(), Some(project.join(file).to_str().unwrap()));
         (*tab).name = gstr(file);
         (*tab).buffer = g::gtk_text_buffer_new(null_mut());
@@ -227,7 +227,7 @@ fn world_free(w: World) {
         glib::ffi::g_free((*w.tab).path.cast());
         glib::ffi::g_free((*w.tab).name.cast());
         glib::ffi::g_free(w.tab.cast());
-        glib::ffi::g_free((*w.app).base_dir.cast());
+        (*w.app).base_dir.clear();
     }
 }
 

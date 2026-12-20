@@ -320,7 +320,7 @@ fn clicked(w: *mut GtkWidget) {
 
 fn base_dir() -> Option<String> {
     // SAFETY: the suite's AppData
-    unsafe { borrowed((*app()).base_dir) }.map(str::to_owned)
+    unsafe { crate::support::text(&(*app()).base_dir).as_deref() }.map(str::to_owned)
 }
 
 fn label() {

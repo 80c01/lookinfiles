@@ -11,7 +11,7 @@ use crate::core::file_types::file_extension;
 use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use crate::gettext::tr;
 use crate::git::git_utils::{find_git_root, git_read_branch};
-use crate::glib::{cstr, Gboolean, FALSE, TRUE};
+use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::editor::editor_defs::{app_ref, tab_buffer, tab_name, tab_path, tab_ref, tab_view};
 use crate::gtk_glue::{rust_data, set_rust_data};
 use gtk4::prelude::*;
@@ -70,7 +70,7 @@ fn file_place_new(app: *mut AppData, tab: *mut EditorTab) -> FilePlace {
     let mut relpath = path_below(&p, root.as_deref());
     if relpath.is_none() {
         // SAFETY: the application's base folder, NULL or a C string
-        relpath = path_below(&p, app_ref(app).and_then(|a| unsafe { cstr(a.base_dir) }));
+        relpath = path_below(&p, app_ref(app).and_then(|a| a.base_dir.get()).as_deref());
     }
     if relpath.is_none() {
         let home = crate::glib::path_bytes(&gtk4::glib::home_dir()).into_owned();

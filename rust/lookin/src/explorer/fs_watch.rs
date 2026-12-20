@@ -117,7 +117,7 @@ fn deferred_refresh(app: *mut AppData) {
         if git_changed {
             git_tab_reload(app); // .git changed: commits may have been added
         } else if dir_changed {
-            git_tab_update(app, (*app).base_dir);
+            git_tab_update(app, (*app).base_dir.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr));
         }
     }
     // SAFETY: the application's data (step 6)
@@ -284,7 +284,7 @@ fn stop_git_monitor(w: &mut FsWatch) {
 
 fn sync_git_monitor(app: *mut AppData) {
     // SAFETY: the application's data (step 6): base_dir NULL or a C string
-    let base = unsafe { crate::glib::cstr((*app).base_dir).map(<[u8]>::to_vec) };
+    let base = unsafe { (*app).base_dir.get() };
     let git_dir = base.and_then(|b| find_git_root(&b)).and_then(|root| git_resolve_dir(&root));
     let cell = watch_get(app);
     let Some(git_dir) = git_dir else {
@@ -424,7 +424,7 @@ pub unsafe extern "C" fn sync_directory_monitors(app: *mut AppData) {
     // base_dir and all existing expanded subdirectories
     let mut needed: Vec<Vec<u8>> = Vec::new();
     // A remote folder is taken as there: no wait per folder (its watch tells)
-    if let Some(base) = crate::glib::cstr((*app).base_dir).filter(|b| is_dir_or_remote(b)) {
+    if let Some(base) = (*app).base_dir.get().as_deref().filter(|b| is_dir_or_remote(b)) {
         needed.push(base.to_vec());
     }
     for p in expanded_dirs(app) {

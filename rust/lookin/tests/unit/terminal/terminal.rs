@@ -166,7 +166,7 @@ mod t {
             let app = crate::support::app::app_new();
             APP.set(app);
             let dc = cstr(d.to_str().unwrap());
-            (*app).base_dir = gl::g_strdup(dc.as_ptr());
+            (*app).base_dir.set(lookin::glib::take(gl::g_strdup(dc.as_ptr())).as_deref());
             app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
             app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
             LAYOUT_CHANGES.set(0);
@@ -210,7 +210,7 @@ mod t {
             terminal_free(app);
             remote_free(app);
             app_events_free(app);
-            gl::g_free((*app).base_dir.cast());
+            (*app).base_dir.clear();
             APP.set(null_mut());
             let cmd = format!("rm -rf '{}'", dir().display());
             assert_eq!(std::process::Command::new("sh").arg("-c").arg(cmd).status().unwrap().code(), Some(0));
@@ -519,10 +519,10 @@ mod t {
             // The active machine for terminal_open(), its folder "~": no cd
             rm.borrow_mut().set_remote_path(Some(b"~"));
             let _ = std::fs::remove_file(ssh_log());
-            (*app).current_remote_id = gl::g_strdup(c"m1".as_ptr());
+            (*app).current_remote_id.set(lookin::glib::take(gl::g_strdup(c"m1".as_ptr())).as_deref());
             terminal_open(app, false, None);
-            gl::g_free((*app).current_remote_id.cast());
-            (*app).current_remote_id = null_mut();
+            (*app).current_remote_id.clear();
+            (*app).current_remote_id.clear();
             assert!(wait_for(|| ssh_log().exists()));
             let last = last_pane();
             assert!(wait_for(|| exited(last)));

@@ -113,7 +113,7 @@ fn world_new(name: &str, mode: c_int, text: &str) -> World {
     // SAFETY: GTK started; zeroed AppData and EditorTab (valid zeroed)
     unsafe {
         let app = crate::support::app::app_new();
-        (*app).base_dir = gstr(&dir.to_string_lossy());
+        (*app).base_dir.set(lookin::glib::take(gstr(&dir.to_string_lossy())).as_deref());
         app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
         app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
         let win = g::gtk_window_new();
@@ -185,7 +185,7 @@ fn world_free(w: World) {
         glib::ffi::g_free((*t).name.cast());
         crate::support::editor::tab_free(t);
         glib::ffi::g_list_free((*w.app).editors.cast());
-        glib::ffi::g_free((*w.app).base_dir.cast());
+        (*w.app).base_dir.clear();
     }
     let _ = std::fs::remove_dir_all(&w.dir);
 }
@@ -733,8 +733,7 @@ fn save_as_case() {
         g::gtk_text_buffer_set_modified((*t).buffer, 1);
         // Relative without a path: as the C did, by the base folder taken as a
         // file (in its parent folder)
-        glib::ffi::g_free((*w.app).base_dir.cast());
-        (*w.app).base_dir = gstr(&d(&["base"]));
+        (*w.app).base_dir.set(lookin::glib::take(gstr(&d(&["base"]))).as_deref());
         assert!(save_as(w.app, t, Some("a.txt")));
         let a = d(&["a.txt"]);
         assert_eq!(file_text(&a).as_deref(), Some("body"));

@@ -132,7 +132,7 @@ fn selected_folder(app: *mut AppData) -> Option<std::ffi::CString> {
         crate::glib::dirname(&path)
     } else {
         // SAFETY: the application (step 6); its folder NULL or a C string
-        unsafe { crate::glib::cstr((*app).base_dir) }?.to_vec()
+        unsafe { (*app).base_dir.get() }?
     };
     vfs_file_test(&path, FILE_TEST_IS_DIR).then(|| crate::glib::cstring(&path))
 }

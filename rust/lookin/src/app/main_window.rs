@@ -341,8 +341,8 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     crate::theme::text_style::vscode_scheme(&text_view.buffer(), &text_view);
     (*app).default_editor_mode.set(default_editor_mode);
     crate::chrome::preferences::preferences_apply_startup(app, prefs);
-    (*app).base_dir = crate::glib::strdup(start_dir);
-    (*app).start_dir = crate::glib::strdup(&crate::glib::canonicalize_filename(start_dir, None));
+    (*app).base_dir.set(Some(start_dir));
+    (*app).start_dir.set(Some(&crate::glib::canonicalize_filename(start_dir, None)));
     (*app).term_scroll = raw(&term_scroll);
     #[cfg(have_vte)]
     {

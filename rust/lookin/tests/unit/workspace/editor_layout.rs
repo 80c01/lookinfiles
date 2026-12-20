@@ -91,7 +91,7 @@ mod vte_cases {
         unsafe {
             let app = crate::support::app::app_new();
             APP.set(app);
-            (*app).base_dir = gffi::g_strdup(d.as_ptr());
+            (*app).base_dir.set(lookin::glib::cstr(d.as_ptr()));
             (*app).num_workspaces.set(1);
             (*app).default_editor_mode.set(EDITOR_MODE_NOTEPAD);
             (*app).text_view = g::gtk_text_view_new();
@@ -133,7 +133,7 @@ mod vte_cases {
             spin(30);
             terminal_free(app);
             gobject::g_object_unref((*app).buffer.cast());
-            gffi::g_free((*app).base_dir.cast());
+            (*app).base_dir.clear();
         }
         APP.set(null_mut());
         let dir = DIR.with(|x| x.borrow_mut().take()).unwrap();

@@ -233,7 +233,7 @@ fn world_new() -> World {
     // SAFETY: a zeroed AppData (as g_new0), set up as the C test does
     unsafe {
         let app = crate::support::app::app_new();
-        (*app).base_dir = gffi::g_strdup(proj.as_ptr());
+        (*app).base_dir.set(lookin::glib::cstr(proj.as_ptr()));
         app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
         crate::support::app::with_notebook(app);
         let nb: *mut GtkNotebook = (*app).notebook.cast();
@@ -277,8 +277,8 @@ fn world_free(w: World) {
     // SAFETY: as above
     unsafe {
         app_events_free(app);
-        gffi::g_free((*app).current_remote_id.cast());
-        gffi::g_free((*app).base_dir.cast());
+        (*app).current_remote_id.clear();
+        (*app).base_dir.clear();
     }
 }
 
@@ -416,8 +416,7 @@ fn machine(app: *mut AppData, id: &str, host: &str, connected: bool) {
 fn set_remote(app: *mut AppData, id: &str) {
     // SAFETY: the world's AppData
     unsafe {
-        gffi::g_free((*app).current_remote_id.cast());
-        (*app).current_remote_id = dup(id);
+        (*app).current_remote_id.set(lookin::glib::take(dup(id)).as_deref());
     }
 }
 

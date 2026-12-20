@@ -508,8 +508,8 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
             (*ws).editor_panel = null_mut();
             gobject::g_object_unref(panel.cast());
         }
-        gffi::g_free((*ws).remote_id.cast());
-        (*ws).remote_id = null_mut();
+        (*ws).remote_id.clear();
+        (*ws).remote_id.clear();
     }
     #[cfg(have_vte)]
     terminal_free(app);

@@ -217,7 +217,7 @@ fn world_new(path: Option<&'static str>, text: &str) -> *mut World {
         }));
         THE_WORLD.with(|c| c.set(w));
         (*w).app = crate::support::app::app_new();
-        (*(*w).app).base_dir = gstr("/base");
+        (*(*w).app).base_dir.set(lookin::glib::take(gstr("/base")).as_deref());
         app_events_subscribe((*w).app, APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next_panel));
         app_events_subscribe((*w).app, APP_EVENT_FOCUS_PREV_PANEL, Some(on_prev_panel));
         (*w).win = g::gtk_window_new();
@@ -311,7 +311,7 @@ fn world_free(w: *mut World) {
         }
         go::g_object_unref((*w).buffer.cast());
         glib::ffi::g_list_free((*(*w).app).editors);
-        glib::ffi::g_free((*(*w).app).base_dir.cast());
+        (*(*w).app).base_dir.clear();
         drop(Box::from_raw(w));
     }
 }

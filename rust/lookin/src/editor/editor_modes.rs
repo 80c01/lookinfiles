@@ -308,10 +308,11 @@ pub unsafe extern "C" fn editor_save_tab_as(app: *mut AppData, tab: *mut EditorT
     } else if glib::g_path_is_absolute(new_path) != FALSE {
         full_path = glib::g_strdup(new_path);
     } else {
+        let app_base = if app.is_null() { None } else { (*app).base_dir.cstring() };
         let base_dir: *const c_char = if !(*tab).path.is_null() && *(*tab).path != 0 {
             (*tab).path
         } else if !app.is_null() {
-            (*app).base_dir
+            app_base.as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)
         } else {
             c".".as_ptr()
         };

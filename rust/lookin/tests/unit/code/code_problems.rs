@@ -131,7 +131,7 @@ fn page() {
     let app = app_new();
     // SAFETY: the test's AppData and tab (not freed, as in C), GTK started
     unsafe {
-        (*app).base_dir = gstr("/p");
+        (*app).base_dir.set(lookin::glib::take(gstr("/p")).as_deref());
         let tab = crate::support::editor::tab_new(std::ptr::null_mut(), Some("/q/open.c"));
         (*tab).buffer = g::gtk_text_buffer_new(null_mut());
         set_text((*tab).buffer, "int x;\nint y\nint z\n");
@@ -208,8 +208,7 @@ fn page() {
         g::gtk_toggle_button_set_active(warn.cast(), 1);
 
         // Another folder: what is under it
-        glib::ffi::g_free((*app).base_dir.cast());
-        (*app).base_dir = gstr("/z");
+        (*app).base_dir.set(lookin::glib::take(gstr("/z")).as_deref());
         code_problems_folder_changed(app);
         assert_page(app, concat!(
             "2 errors · 1 warning|Errors|Warnings|Info|Filter…|",

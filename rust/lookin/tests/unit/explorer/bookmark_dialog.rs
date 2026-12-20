@@ -227,7 +227,7 @@ fn setup(list: &[Answer], base_dir: Option<&str>) -> *mut AppData {
         g::gtk_window_present(win.cast());
         WIN.set(win);
         (*app).window = win.cast();
-        (*app).base_dir = base_dir.map_or(null_mut(), gstr);
+        (*app).base_dir.set(lookin::glib::take(base_dir.map_or(null_mut(), gstr)).as_deref());
     }
     app
 }
@@ -238,7 +238,7 @@ fn teardown(app: *mut AppData) {
     unsafe {
         g::gtk_window_destroy(WIN.get().cast());
         WIN.set(null_mut());
-        glib::g_free((*app).base_dir.cast());
+        (*app).base_dir.clear();
         app_events_free(app);
     }
     while iterate(false) {}

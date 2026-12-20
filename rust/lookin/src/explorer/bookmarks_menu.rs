@@ -20,7 +20,7 @@ use crate::workspace::session_store::session_target_id;
 use gtk4::glib;
 use gtk4::glib::ffi as gffi;
 use gtk4::prelude::*;
-use std::ffi::{c_char, c_int, c_uint};
+use std::ffi::{c_int, c_uint};
 use std::ptr::null_mut;
 
 /// GDK keys and modifiers
@@ -47,12 +47,6 @@ const BM_ACTION_MOVE_DOWN: c_int = 7;
 const BM_ACTION_SORT: c_int = 8;
 const BM_ACTION_COLLAPSE: c_int = 9;
 const BM_ACTION_SAVE_WORKSPACE: c_int = 10;
-/// The value of a C string field of the application, replaced by value
-fn set_app_string(field: &mut *mut c_char, value: &[u8]) {
-    // SAFETY: a string field of the application (step 6): NULL or a GLib
-    // string it owns
-    drop(unsafe { crate::glib::take(std::mem::replace(field, crate::glib::strdup(value))) });
-}
 
 /// Open the selected bookmark: a folder toggled, a saved workspace or
 /// search opened, a web page in a browser tab, a URI with the default
@@ -77,7 +71,7 @@ pub fn bookmarks_activate_selected(app: *mut AppData) {
     // A saved workspace opens in a new workspace (session_bookmark.rs)
     if session_target_id(&target).is_some() {
         // SAFETY: the application (step 6)
-        set_app_string(unsafe { &mut (*app).session_open_target }, &target);
+        unsafe { (*app).session_open_target.set(Some(&target)) };
         emit(app, APP_EVENT_OPEN_WORKSPACE_BOOKMARK);
         return;
     }
@@ -86,7 +80,7 @@ pub fn bookmarks_activate_selected(app: *mut AppData) {
     // (deep_search_bookmark.rs)
     if deep_search_target_id(&target).is_some() {
         // SAFETY: the application (step 6)
-        set_app_string(unsafe { &mut (*app).deep_search_open_target }, &target);
+        unsafe { (*app).deep_search_open_target.set(Some(&target)) };
         emit(app, APP_EVENT_OPEN_SEARCH_BOOKMARK);
         return;
     }
