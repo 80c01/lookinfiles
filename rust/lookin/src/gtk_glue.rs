@@ -227,10 +227,16 @@ pub fn widget_array_free(field: &mut *mut gtk4::glib::ffi::GPtrArray) {
     }
 }
 
+/// An object of AppData (NULL: None), referenced without sinking it
+pub fn app_object<T: gtk4::glib::object::ObjectType>(p: *mut T::GlibType) -> Option<T>
+where T: gtk4::glib::translate::FromGlibPtrBorrow<*mut T::GlibType> {
+    // SAFETY: NULL or a live object of type T (AppData's fields are; they
+    // stay raw until step 6)
+    unsafe { (!p.is_null()).then(|| from_glib_borrow::<_, T>(p).clone()) }
+}
+
 /// A widget of AppData (NULL: None), referenced without sinking it
 pub fn app_widget<T: gtk4::glib::object::ObjectType>(w: *mut GtkWidget) -> Option<T>
 where T: gtk4::glib::translate::FromGlibPtrBorrow<*mut T::GlibType> {
-    // SAFETY: NULL or a live widget of type T (AppData's fields are; they
-    // stay raw until step 6)
-    unsafe { (!w.is_null()).then(|| from_glib_borrow::<_, T>(w.cast::<T::GlibType>()).clone()) }
+    app_object::<T>(w.cast())
 }
