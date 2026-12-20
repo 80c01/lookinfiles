@@ -21,7 +21,6 @@ use lookin::media::media_player::{media_player_connect_tracks_changed, media_pla
                                   MEDIA_TRACK_SUBTITLE};
 use std::cell::{Cell, RefCell};
 use std::ffi::c_int;
-use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "media_player",
@@ -597,7 +596,7 @@ fn files() {
         use gtk4::gdk::ffi as gdk;
         use played::*;
         // Pixel aspect ratio 2:1: shown twice as wide
-        let mut s = open_new("clip.mkv", null_mut());
+        let mut s = open_new("clip.mkv", std::ptr::null_mut());
         assert!(poll_for(s, is_prepared));
         assert!(g::gtk_media_stream_has_audio(s) == 0);
         assert!(g::gtk_media_stream_has_video(s) != 0);
@@ -625,13 +624,13 @@ fn files() {
         gobject::g_object_unref(s.cast());
 
         // No tags: the track by its number
-        s = open_new("beep.wav", null_mut());
+        s = open_new("beep.wav", std::ptr::null_mut());
         assert!(poll_for(s, is_prepared));
         assert_labels(s, MEDIA_TRACK_AUDIO, "Track 1");
         gobject::g_object_unref(s.cast());
 
         // Not a video
-        s = open_new("notes.mkv", null_mut());
+        s = open_new("notes.mkv", std::ptr::null_mut());
         assert!(poll_for(s, has_error));
         gobject::g_object_unref(s.cast());
 

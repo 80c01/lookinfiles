@@ -459,7 +459,7 @@ fn trash() {
         assert!(!exists("General/Gone.md"));
         let mgr = mgr(&w);
         assert_eq!(trash_len(mgr), 1);
-        let t: &TrashNoteItem = &(*mgr).trash[0];
+        let t: &TrashNoteItem = &(&(*mgr).trash)[0];
         assert_eq!(t.title.to_str().ok(), Some("Gone"));
         assert_eq!(t.original_nb.to_str().ok(), Some("General"));
         // named with the time (read again for trashed_at: a second may pass)

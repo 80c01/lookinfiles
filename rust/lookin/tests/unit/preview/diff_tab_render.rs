@@ -56,7 +56,7 @@ fn rows_len(doc: *mut SideDiffDoc) -> usize {
 
 fn row(doc: *mut SideDiffDoc, i: usize) -> *mut SideDiffRow {
     // SAFETY: a live doc owning its rows
-    unsafe { &mut (*doc).rows[i] }
+    unsafe { &mut (&mut (*doc).rows)[i] }
 }
 
 /// The buffer as a gtk4-rs object
@@ -164,8 +164,8 @@ fn split() {
         let line = i as c_int;
         // SAFETY: a live row
         unsafe {
-            assert_eq!(line_text(l, line).as_bytes(), &(*rw).left_text[..]);
-            assert_eq!(line_text(r, line).as_bytes(), &(*rw).right_text[..]);
+            assert_eq!(line_text(l, line).as_bytes(), &(*rw).left_text);
+            assert_eq!(line_text(r, line).as_bytes(), &(*rw).right_text);
         }
         // SAFETY: a live row
         match unsafe { (*rw).kind } {
