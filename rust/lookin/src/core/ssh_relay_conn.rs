@@ -5,7 +5,7 @@
 //! status) with flow control.
 
 use super::super::ssh_channel::{ssh_channel_force_close, ssh_channel_get_stderr, ssh_channel_resize_pty, ssh_channel_wait_exit_async, ssh_channel_wait_exit_finish, SshChannel};
-use super::super::ssh_link::{ssh_link_open_channel_async, ssh_link_open_channel_finish, ssh_link_unref, trace, SshLink};
+use super::super::ssh_link::{ssh_link_open_channel_async, ssh_link_open_channel_finish, ssh_link_unref, trace, OwnedSource, SshLink};
 use super::*;
 use std::collections::VecDeque;
 
@@ -59,7 +59,7 @@ pub(crate) struct RelayConn {
     sock_in: *mut c_void, // GDataInputStream
     sock_out: *mut c_void,
     cancel: *mut c_void,
-    hs_timeout: *mut c_void,
+    hs_timeout: Option<OwnedSource>,
 
     // Handshake state
     hs_line: u32,
@@ -151,7 +151,7 @@ unsafe fn conn_unref(c: Conn) {
     if (*c).refs > 0 {
         return;
     }
-    clear_source(&mut (*c).hs_timeout);
+    (*c).hs_timeout = None;
     for b in (*c).outq.drain(..) {
         g_bytes_unref(b);
     }
@@ -189,7 +189,7 @@ pub(crate) unsafe fn conn_abort(c: Conn, graceful_write_fin: bool) {
         return;
     }
     (*c).closing = true;
-    clear_source(&mut (*c).hs_timeout);
+    (*c).hs_timeout = None;
     if !(*c).srv.is_null() {
         (*(*c).srv).active_conns.retain(|&x| x != c);
     }
@@ -280,7 +280,7 @@ unsafe fn send_err_and_close(c: Conn, msg: &[u8]) {
     if (*c).closing || (*c).close_after_drain {
         return;
     }
-    clear_source(&mut (*c).hs_timeout);
+    (*c).hs_timeout = None;
     let mut line = b"ERR ".to_vec();
     line.extend(msg.iter().map(|&b| if b == b'\r' || b == b'\n' { b' ' } else { b }));
     line.push(b'\n');
@@ -563,7 +563,7 @@ unsafe extern "C" fn on_channel_opened(_src: *mut c_void, res: *mut c_void, data
         conn_unref(c);
         return;
     }
-    clear_source(&mut (*c).hs_timeout);
+    (*c).hs_timeout = None;
     (*c).ch = ch;
     (*c).ch_out = g_io_stream_get_input_stream(ch.cast());
     (*c).ch_err = ssh_channel_get_stderr(ch);
@@ -704,9 +704,9 @@ unsafe extern "C" fn on_hs_timeout(data: *mut c_void) -> Gboolean {
     let c = data.cast::<RelayConn>();
     // the source is being dispatched: destroying it is fine, it ends with
     // this call (G_SOURCE_REMOVE)
-    if !(*c).hs_timeout.is_null() {
-        g_source_unref_only((*c).hs_timeout);
-        (*c).hs_timeout = null_mut();
+    if let Some(src) = (*c).hs_timeout.take() {
+        g_source_unref_only(src.as_ptr());
+        std::mem::forget(src); // unreferenced only, not destroyed
     }
     trace(&format!("relay: handshake timeout id={}", id_text(c)));
     conn_abort(c, false);
@@ -739,7 +739,7 @@ pub(crate) unsafe extern "C" fn on_incoming(_svc: *mut c_void, sock: *mut c_void
         sock_in,
         sock_out: g_io_stream_get_output_stream(sock),
         cancel: g_cancellable_new(),
-        hs_timeout: null_mut(),
+        hs_timeout: None,
         hs_line: 0,
         hs_err: None,
         link: null_mut(),
@@ -786,7 +786,7 @@ pub(crate) unsafe extern "C" fn on_incoming(_svc: *mut c_void, sock: *mut c_void
     let t = g_timeout_source_new_seconds(RELAY_HANDSHAKE_SEC);
     g_source_set_callback(t, on_hs_timeout, c.cast(), None);
     g_source_attach(t, SERVER_CTX.load(Ordering::SeqCst));
-    (*c).hs_timeout = t;
+    (*c).hs_timeout = OwnedSource::from_raw(t);
 
     read_hs_line(c);
     1

@@ -6,7 +6,8 @@
 //! one connection (handshake, frames, flow control). The helper side is
 //! ssh_relay_helper.rs.
 
-use super::ssh_link::{ssh_link_is_up, ssh_link_ref, ssh_link_unref, trace, SshLink};
+use super::ssh_link::{ssh_link_is_up, ssh_link_ref, ssh_link_unref, trace, OwnedSource, SshLink};
+use gtk4::glib::translate::from_glib_none;
 use crate::glib::{self, Gboolean};
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
@@ -41,22 +42,17 @@ type Notify = Option<unsafe extern "C" fn(*mut c_void)>;
 extern "C" {
     pub(crate) fn g_object_ref(object: *mut c_void) -> *mut c_void;
     pub(crate) fn g_main_context_new() -> *mut c_void;
-    pub(crate) fn g_main_context_ref(context: *mut c_void) -> *mut c_void;
     pub(crate) fn g_main_context_unref(context: *mut c_void);
     fn g_main_context_push_thread_default(context: *mut c_void);
     fn g_main_context_pop_thread_default(context: *mut c_void);
     fn g_main_context_invoke(context: *mut c_void, function: SourceFunc, data: *mut c_void);
     fn g_main_loop_new(context: *mut c_void, is_running: Gboolean) -> *mut c_void;
-    fn g_main_loop_ref(main_loop: *mut c_void) -> *mut c_void;
-    fn g_main_loop_run(main_loop: *mut c_void);
     pub(crate) fn g_main_loop_quit(main_loop: *mut c_void);
     fn g_main_loop_unref(main_loop: *mut c_void);
     pub(crate) fn g_timeout_source_new(interval: c_uint) -> *mut c_void;
     pub(crate) fn g_timeout_source_new_seconds(interval: c_uint) -> *mut c_void;
     pub(crate) fn g_source_set_callback(source: *mut c_void, func: SourceFunc, data: *mut c_void, notify: Notify);
     pub(crate) fn g_source_attach(source: *mut c_void, context: *mut c_void) -> c_uint;
-    fn g_source_destroy(source: *mut c_void);
-    fn g_source_unref(source: *mut c_void);
     fn g_propagate_error(dest: *mut *mut GError, src: *mut GError);
     fn g_socket_service_new() -> *mut c_void;
     fn g_socket_service_start(service: *mut c_void);
@@ -112,14 +108,6 @@ fn same_secret(a: &[u8], b: &[u8]) -> bool {
 
 pub(crate) fn put_be32(v: u32) -> [u8; 4] {
     v.to_be_bytes()
-}
-
-pub(crate) unsafe fn clear_source(src: *mut *mut c_void) {
-    if !(*src).is_null() {
-        g_source_destroy(*src);
-        g_source_unref(*src);
-        *src = null_mut();
-    }
 }
 
 pub(crate) unsafe fn enable_nodelay(conn: *mut c_void) {
@@ -408,8 +396,8 @@ pub(crate) struct RelayServer {
     pub(crate) active_conns: Vec<*mut conn::RelayConn>, // unowned
     pub(crate) live_conns: u32,
     pub(crate) stopping: bool,
-    sweep_src: *mut c_void,
-    stop_timer: *mut c_void,
+    sweep_src: Option<OwnedSource>,
+    stop_timer: Option<OwnedSource>,
 }
 
 pub(crate) static G_SERVER: AtomicPtr<RelayServer> = AtomicPtr::new(null_mut());
@@ -421,7 +409,8 @@ unsafe extern "C" fn on_sweep_tickets(_data: *mut c_void) -> Gboolean {
 
 unsafe extern "C" fn on_stop_safety(data: *mut c_void) -> Gboolean {
     let srv = data.cast::<RelayServer>();
-    (*srv).stop_timer = null_mut();
+    // forgotten, not freed: the C dropped the pointer only (its ref leaks)
+    std::mem::forget((*srv).stop_timer.take());
     quit_server_loop();
     0
 }
@@ -440,7 +429,7 @@ unsafe extern "C" fn on_server_stop(_data: *mut c_void) -> Gboolean {
         return 0;
     }
     (*srv).stopping = true;
-    clear_source(&mut (*srv).sweep_src);
+    (*srv).sweep_src = None;
     if !(*srv).service.is_null() {
         g_socket_service_stop((*srv).service);
         g_socket_listener_close((*srv).service);
@@ -453,11 +442,11 @@ unsafe extern "C" fn on_server_stop(_data: *mut c_void) -> Gboolean {
     }
     if (*srv).live_conns == 0 {
         quit_server_loop();
-    } else if (*srv).stop_timer.is_null() {
+    } else if (*srv).stop_timer.is_none() {
         let t = g_timeout_source_new(STOP_SAFETY_MS);
         g_source_set_callback(t, on_stop_safety, srv.cast(), None);
         g_source_attach(t, SERVER_CTX.load(Ordering::SeqCst));
-        (*srv).stop_timer = t;
+        (*srv).stop_timer = OwnedSource::from_raw(t);
     }
     0
 }
@@ -469,8 +458,9 @@ unsafe impl Send for Ptr {}
 
 /// The relay thread: listen, tell the port (or the error), serve until stopped
 unsafe fn relay_thread_main(ctx: *mut c_void, main_loop: *mut c_void, started: std::sync::mpsc::Sender<Result<u16, Ptr>>) {
-    let ctx = g_main_context_ref(ctx);
-    let main_loop = g_main_loop_ref(main_loop);
+    // this thread's own refs, dropped (the loop, then the context) when it ends
+    let ctx_ref: gtk4::glib::MainContext = from_glib_none(ctx.cast::<gtk4::glib::ffi::GMainContext>());
+    let loop_ref: gtk4::glib::MainLoop = from_glib_none(main_loop.cast::<gtk4::glib::ffi::GMainLoop>());
     g_main_context_push_thread_default(ctx);
 
     let svc = g_socket_service_new();
@@ -485,14 +475,14 @@ unsafe fn relay_thread_main(ctx: *mut c_void, main_loop: *mut c_void, started: s
         glib::g_object_unref(svc);
         let _ = started.send(Err(Ptr(err.cast())));
         g_main_context_pop_thread_default(ctx);
-        g_main_loop_unref(main_loop);
-        g_main_context_unref(ctx);
+        drop(loop_ref);
+        drop(ctx_ref);
         return;
     }
     let port = g_inet_socket_address_get_port(bound);
     glib::g_object_unref(bound);
 
-    let mut srv = RelayServer { service: svc, active_conns: Vec::new(), live_conns: 0, stopping: false, sweep_src: null_mut(), stop_timer: null_mut() };
+    let mut srv = RelayServer { service: svc, active_conns: Vec::new(), live_conns: 0, stopping: false, sweep_src: None, stop_timer: None };
     let srv_p: *mut RelayServer = &mut srv;
     G_SERVER.store(srv_p, Ordering::SeqCst);
 
@@ -502,15 +492,15 @@ unsafe fn relay_thread_main(ctx: *mut c_void, main_loop: *mut c_void, started: s
     let sweep = g_timeout_source_new_seconds(TICKET_SWEEP_SEC);
     g_source_set_callback(sweep, on_sweep_tickets, null_mut(), None);
     g_source_attach(sweep, ctx);
-    (*srv_p).sweep_src = sweep;
+    (*srv_p).sweep_src = OwnedSource::from_raw(sweep);
 
     trace(&format!("relay: listening on 127.0.0.1:{port}"));
     let _ = started.send(Ok(port));
 
-    g_main_loop_run(main_loop);
+    loop_ref.run();
 
-    clear_source(&mut (*srv_p).stop_timer);
-    clear_source(&mut (*srv_p).sweep_src);
+    (*srv_p).stop_timer = None;
+    (*srv_p).sweep_src = None;
     if !(*srv_p).service.is_null() {
         glib::g_object_unref(std::mem::replace(&mut (*srv_p).service, null_mut()));
     }
@@ -520,8 +510,8 @@ unsafe fn relay_thread_main(ctx: *mut c_void, main_loop: *mut c_void, started: s
     trace("relay: stopped");
 
     g_main_context_pop_thread_default(ctx);
-    g_main_loop_unref(main_loop);
-    g_main_context_unref(ctx);
+    drop(loop_ref);
+    drop(ctx_ref);
 }
 
 /// # Safety
