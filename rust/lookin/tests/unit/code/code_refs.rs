@@ -306,7 +306,7 @@ fn activate(list: *mut GtkWidget, position: u32) {
 
 fn find(w: &World) -> bool {
     // SAFETY: the world's app and tab
-    unsafe { code_refs_find(w.app, w.tab, Some(on_message)) != 0 }
+    code_refs_find(w.app, w.tab, Some(on_message))
 }
 
 fn server() {

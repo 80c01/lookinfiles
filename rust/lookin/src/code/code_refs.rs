@@ -20,6 +20,7 @@ use crate::editor::editor_notebooks::{editor_page_set_layout_key, editor_page_se
 use crate::core::remote_path::remote_path_display_name;
 use crate::code::code_index::CodeReference;
 use crate::core::app_types::{AppData, EditorTab, VirtualLayout};
+use crate::editor::editor_defs::{tab_alive, tab_buffer, tab_path};
 use crate::gettext::{ntr, tr};
 use crate::glib as g;
 use crate::glib::Arg;
@@ -619,35 +620,26 @@ unsafe fn present_page(app: *mut AppData, rp: &RefsPage, any: bool) {
     rp.list.grab_focus();
 }
 
-/// Whether tab is still open
-///
-/// # Safety
-/// `app` is the application's data.
-unsafe fn tab_listed(app: *mut AppData, tab: *mut EditorTab) -> bool {
-    !glib::ffi::g_list_find((*app).editors, tab.cast()).is_null()
-}
-
-/// Show the references of name
-///
-/// # Safety
-/// `app` is the application's data; `tab` NULL or a tab; the strings C
-/// strings (`root` may be NULL).
+/// Show the references of name (app: the application's data)
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn show_references(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc, name: *const c_char,
-                          refs: &[CodeReference], root: *const c_char, source: *const c_char, truncated: bool,
-                          implementations: bool) {
-    let Some(rp) = ensure_page(app, Slot::Refs, &tr("References")) else { return };
-    let name = g::cstr(name).unwrap_or_default();
-    let source = g::cstr(source).unwrap_or_default();
+pub(crate) fn show_references(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc, name: &CStr,
+                              refs: &[CodeReference], root: Option<&CStr>, source: &CStr, truncated: bool,
+                              implementations: bool) {
+    if app.is_null() {
+        return;
+    }
+    // SAFETY: the application's data
+    let Some(rp) = (unsafe { ensure_page(app, Slot::Refs, &tr("References")) }) else { return };
+    let (name, source) = (name.to_bytes(), source.to_bytes());
     rp.origin.replace(None);
-    if !tab.is_null() && tab_listed(app, tab) && !(*tab).path.is_null() && !(*tab).buffer.is_null() {
-        let buffer: gtk4::TextBuffer = from_glib_none((*tab).buffer);
+    let listed = tab_alive(app, tab);
+    if let (true, Some(path), Some(buffer)) = (listed, tab_path(tab), tab_buffer(tab)) {
         let it = buffer.iter_at_mark(&buffer.get_insert());
-        rp.origin.replace(g::cstr((*tab).path).map(g::cstring));
+        rp.origin.replace(Some(g::cstring(&path)));
         rp.origin_line.set(it.line());
         rp.origin_column.set(it.line_index());
     }
-    let files = fill_page(&rp, refs, g::cstr(root), name.len(), std::ptr::null());
+    let files = fill_page(&rp, refs, root.map(CStr::to_bytes), name.len(), std::ptr::null());
     let n = refs.len() as c_uint;
     let b = bold(name);
     let (mut sentence, hint);
@@ -667,9 +659,10 @@ pub(crate) unsafe fn show_references(app: *mut AppData, tab: *mut EditorTab, mes
     sentence.push(b' ');
     sentence.extend_from_slice(&colored(PAL_FG_SUBTLE, &[&b"("[..], &hint, b")"].concat()));
     set_markup(&rp.header, &sentence);
-    present_page(app, &rp, n > 0);
+    // SAFETY: the application's data
+    unsafe { present_page(app, &rp, n > 0) };
     if let Some(message) = message {
-        if !tab.is_null() && tab_listed(app, tab) {
+        if tab_alive(app, tab) {
             let format = if implementations {
                 ntr("%1$u implementation of %2$s (References tab)", "%1$u implementations of %2$s (References tab)",
                     n as u64)

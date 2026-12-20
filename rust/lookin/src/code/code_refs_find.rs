@@ -3,6 +3,8 @@
 //! implementations, else every whole-word occurrence in the project
 //! (code_index_references(), in a worker); code_refs.rs lists them.
 
+#![forbid(unsafe_code)]
+
 use super::code_refs::{next_refs_serial, refs_serial, show_references};
 use crate::code::code_index::{code_index_project_files, code_index_project_root, code_index_references, CodeReference,
                               CodeTexts};
@@ -12,27 +14,14 @@ use crate::code::code_symbol::{code_lang_family, code_lang_from_name, code_word_
 use crate::code::lsp_protocol::LspLocation;
 use crate::core::app_types::{AppData, EditorTab};
 use crate::core::vfs::vfs_file_contents;
-use crate::editor::editor::editor_find_tab;
-use crate::gettext::{tr, tr_static};
-use crate::glib::{canonicalize_filename, cstr, cstring, make_valid, printf, utf8_valid, Arg};
-use gtk4::glib::translate::from_glib_none;
+use crate::editor::editor::editor_tab_of_path;
+use crate::editor::editor_defs::{app_tabs, tab_buffer, tab_path};
+use crate::gettext::tr;
+use crate::glib::{canonicalize_filename, cstring, make_valid, printf, utf8_valid, Arg};
 use gtk4::prelude::*;
 use gtk4::TextBuffer;
 use std::collections::HashMap;
 use std::ffi::{c_int, CStr, CString};
-use std::ptr::null;
-
-type Gboolean = gtk4::glib::ffi::gboolean;
-const TRUE: Gboolean = 1;
-const FALSE: Gboolean = 0;
-
-/// The buffer of a tab
-///
-/// # Safety
-/// `tab` is a tab with a buffer.
-unsafe fn tab_buffer(tab: *mut EditorTab) -> TextBuffer {
-    from_glib_none((*tab).buffer)
-}
 
 fn buffer_text(b: &TextBuffer) -> Vec<u8> {
     let (s, e) = b.bounds();
@@ -40,12 +29,9 @@ fn buffer_text(b: &TextBuffer) -> Vec<u8> {
 }
 
 /// Say text through message to tab
-///
-/// # Safety
-/// As message: `tab` a tab.
-unsafe fn say(message: CodeNavMessageFunc, tab: *mut EditorTab, text: &CStr) {
+fn say(message: CodeNavMessageFunc, tab: *mut EditorTab, text: &CStr) {
     if let Some(m) = message {
-        m(tab, &text);
+        m(tab, text);
     }
 }
 
@@ -70,26 +56,18 @@ fn find_in_project(name: &[u8], origin: &[u8], lang: c_int, texts: &CodeTexts) -
 
 /// Look name up in the project files in a worker (the unsaved buffers as
 /// edited); the answer is dropped when another lookup started meanwhile
-///
-/// # Safety
-/// `app` is the application's data; `tab` an open tab of it, with a path.
-unsafe fn start_index_lookup(app: *mut AppData, tab: *mut EditorTab, name: &CStr, message: CodeNavMessageFunc) {
+fn start_index_lookup(app: *mut AppData, tab: *mut EditorTab, name: &CStr, message: CodeNavMessageFunc) {
     let serial = next_refs_serial();
-    let origin = canonicalize_filename(cstr((*tab).path).unwrap_or_default(), None);
-    let lang = code_lang_from_name(cstr((*tab).path).unwrap_or_default());
+    let tab_file = tab_path(tab).unwrap_or_default();
+    let origin = canonicalize_filename(&tab_file, None);
+    let lang = code_lang_from_name(&tab_file);
     let mut texts = CodeTexts::new();
-    let mut l = (*app).editors;
-    while !l.is_null() {
-        let t = (*l).data as *mut EditorTab;
-        l = (*l).next;
-        if (*t).path.is_null() || (*t).buffer.is_null() {
-            continue;
-        }
-        let buffer = tab_buffer(t);
+    for t in app_tabs(app) {
+        let (Some(path), Some(buffer)) = (tab_path(t), tab_buffer(t)) else { continue };
         if t != tab && !buffer.is_modified() {
             continue;
         }
-        texts.insert(canonicalize_filename(cstr((*t).path).unwrap_or_default(), None), buffer_text(&buffer));
+        texts.insert(canonicalize_filename(&path, None), buffer_text(&buffer));
     }
     let name = name.to_owned();
     let worker_name = name.clone();
@@ -99,25 +77,15 @@ unsafe fn start_index_lookup(app: *mut AppData, tab: *mut EditorTab, name: &CStr
         if serial != refs_serial() {
             return;
         }
-        // SAFETY: the application outlives its main loop; show_references()
-        // checks the tab is still open
-        unsafe {
-            show_references(app, tab, message, name.as_ptr(), &found.refs, found.root.as_ref().map_or(null(), |r| r.as_ptr()),
-                            tr_static("whole words in the project"), found.truncated, false);
-        }
+        // show_references() checks the tab is still open
+        show_references(app, tab, message, &name, &found.refs, found.root.as_deref(), &tr("whole words in the project"),
+                        found.truncated, false);
     });
 }
 
 /// Line of path, from its open tab (None: no tab, or past its end)
-///
-/// # Safety
-/// `app` is the application's data.
-unsafe fn read_line(app: *mut AppData, path: &CStr, line: c_int) -> Option<Vec<u8>> {
-    let t = editor_find_tab(app, path.as_ptr());
-    if t.is_null() || (*t).buffer.is_null() {
-        return None;
-    }
-    let buffer = tab_buffer(t);
+fn read_line(app: *mut AppData, path: &CStr, line: c_int) -> Option<Vec<u8>> {
+    let buffer = tab_buffer(editor_tab_of_path(app, path.to_bytes()))?;
     if line >= buffer.line_count() {
         return None;
     }
@@ -147,10 +115,7 @@ fn compare_refs(x: &CodeReference, y: &CodeReference, origin: &[u8]) -> std::cmp
 
 /// Show server locations as references (implementations: false), this
 /// file first, then by path and line
-///
-/// # Safety
-/// `app` is the application's data; `tab` an open tab with a path.
-unsafe fn show_locations(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc, name: &CStr,
+fn show_locations(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc, name: &CStr,
                          locations: &[LspLocation], implementations: bool) {
     let mut refs = Vec::new();
     let mut files: HashMap<Vec<u8>, Vec<Vec<u8>>> = HashMap::new();
@@ -170,14 +135,12 @@ unsafe fn show_locations(app: *mut AppData, tab: *mut EditorTab, message: CodeNa
         }
         refs.push(CodeReference { path, line: loc.line, column: loc.column, length: 0, text: cstring(&text) });
     }
-    let origin = canonicalize_filename(cstr((*tab).path).unwrap_or_default(), None);
+    let origin = canonicalize_filename(&tab_path(tab).unwrap_or_default(), None);
     // Same order as the index: this file first, then by path and line
     refs.sort_by(|a, b| compare_refs(a, b, &origin));
     let root = code_index_project_root(&origin).map(|r| cstring(&r));
-    let server = code_intel_server_label(app, tab).map(|s| cstring(s.as_bytes()));
-    let source = server.as_ref().map_or(tr_static("language server"), |s| s.as_ptr());
-    show_references(app, tab, message, name.as_ptr(), &refs, root.as_ref().map_or(null(), |r| r.as_ptr()), source, false,
-                    implementations);
+    let source = code_intel_server_label(app, tab).map_or_else(|| tr("language server"), |s| cstring(s.as_bytes()));
+    show_references(app, tab, message, name, &refs, root.as_deref(), &source, false, implementations);
 }
 
 /// List the implementations of name (byte columns, from a language
@@ -188,25 +151,18 @@ pub fn code_refs_show_implementations(app: *mut AppData, tab: *mut EditorTab, me
         return;
     }
     next_refs_serial(); // a references lookup still running is dropped
-    // SAFETY: the application's data and one of its tabs, with a path
-    unsafe { show_locations(app, tab, message, name, locations, true) };
+    show_locations(app, tab, message, name, locations, true);
 }
 
 /// References of the identifier at the cursor of tab. FALSE (and a
 /// message) when the tab is not code or the cursor is not on an
 /// identifier.
-///
-/// # Safety
-/// `app` and `tab` are NULL or the application's data and a tab.
-pub unsafe fn code_refs_find(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) -> Gboolean {
-    if app.is_null() || tab.is_null() || (*tab).buffer.is_null() {
-        return FALSE;
-    }
+pub fn code_refs_find(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) -> bool {
+    let Some(buffer) = tab_buffer(tab).filter(|_| !app.is_null()) else { return false };
     if !code_nav_is_code(tab) {
         say(message, tab, &tr("No code navigation for this file type"));
-        return FALSE;
+        return false;
     }
-    let buffer = tab_buffer(tab);
     let it = buffer.iter_at_mark(&buffer.get_insert());
     let mut s = it;
     s.set_line_offset(0);
@@ -215,10 +171,10 @@ pub unsafe fn code_refs_find(app: *mut AppData, tab: *mut EditorTab, message: Co
         e.forward_to_line_end();
     }
     let line = s.slice(&e);
-    let lang = code_lang_from_name(cstr((*tab).path).unwrap_or_default());
+    let lang = code_lang_from_name(&tab_path(tab).unwrap_or_default());
     let Some((ws, we)) = code_word_at(line.as_bytes(), it.line_index(), lang) else {
         say(message, tab, &tr("No identifier under the cursor"));
-        return FALSE;
+        return false;
     };
     let name = cstring(&line.as_bytes()[ws as usize..we as usize]);
     say(message, tab, &cstring(&printf(&tr("Searching the references of %s..."), &[Arg::S(name.as_bytes())])));
@@ -228,17 +184,15 @@ pub unsafe fn code_refs_find(app: *mut AppData, tab: *mut EditorTab, message: Co
         if serial != refs_serial() {
             return;
         }
-        // SAFETY: code_intel answers for an open tab of the application
-        unsafe {
-            match locations {
-                // The server could not answer: the index searches
-                None => start_index_lookup(app, tab, &server_name, message),
-                Some(locations) => show_locations(app, tab, message, &server_name, locations, false),
-            }
+        // code_intel answers for an open tab of the application
+        match locations {
+            // The server could not answer: the index searches
+            None => start_index_lookup(app, tab, &server_name, message),
+            Some(locations) => show_locations(app, tab, message, &server_name, locations, false),
         }
     });
     if !code_intel_references(app, tab, it.line(), ws, answer) {
         start_index_lookup(app, tab, &name, message);
     }
-    TRUE
+    true
 }

@@ -718,7 +718,7 @@ fn on_references(data: *mut c_void) -> Gboolean {
     // SAFETY: data is the hosting tab (TabHost), open while it hosts
     unsafe {
         let tab: *mut EditorTab = data.cast();
-        code_refs_find((*tab).app, tab, message_fn())
+        code_refs_find((*tab).app, tab, message_fn()) as Gboolean
     }
 }
 
