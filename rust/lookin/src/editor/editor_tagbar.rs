@@ -63,11 +63,21 @@ impl Tagbar {
     }
 }
 
+/// The tagbar of a tab, in its Ext (editor_tagbar_wrap() to
+/// editor_tagbar_release()); the paned owns the tagbar, not the tab
+struct TagbarSlot(std::cell::Cell<T>);
+
+impl Default for TagbarSlot {
+    fn default() -> Self {
+        TagbarSlot(std::cell::Cell::new(null_mut()))
+    }
+}
+
+/// The tagbar of tab, NULL for none (tab NULL or an editor tab)
 unsafe fn tagbar_of(tab: *mut EditorTab) -> T {
-    if tab.is_null() {
-        null_mut()
-    } else {
-        (*tab).tagbar.cast()
+    match tab.as_ref() {
+        Some(t) => t.ext.get::<TagbarSlot>().map_or(null_mut(), |s| s.0.get()),
+        None => null_mut(),
     }
 }
 
@@ -343,7 +353,7 @@ pub unsafe fn editor_tagbar_wrap(app: *mut AppData, tab: *mut EditorTab, content
         focus: Vec::new(),
         handlers: Vec::new(),
     }));
-    (*tab).tagbar = tb.cast();
+    (*tab).ext.get_or_init::<TagbarSlot>().0.set(tb);
     // SAFETY (the width closures): the application outlives its tabs
     let (pane, paned) = OutlinePane::new(&*borrow_c(content), move || unsafe { (*app).editor_tagbar_width },
                                          move |w| unsafe { (*app).editor_tagbar_width = w },
@@ -390,7 +400,7 @@ pub unsafe fn editor_tagbar_release(tab: *mut EditorTab) {
     editor_tagbar_set_vim(tab, null_mut(), null_mut());
     (*tb).pane().detach();
     (*tb).tab = null_mut();
-    (*tab).tagbar = null_mut();
+    drop((*tab).ext.take::<TagbarSlot>());
 }
 
 /// The editor tabs of the other workspaces than the current one
@@ -405,7 +415,7 @@ unsafe fn update_tabs(tabs: *mut glib::GList, shown: bool) {
     while !l.is_null() {
         let t = (*l).data as *mut EditorTab;
         l = (*l).next;
-        if t.is_null() || (*t).tagbar.is_null() {
+        if t.is_null() || tagbar_of(t).is_null() {
             continue;
         }
         let tb = tagbar_of(t);
@@ -434,7 +444,7 @@ unsafe fn place_tabs(tabs: *mut glib::GList) {
     let mut l = tabs;
     while !l.is_null() {
         let t = (*l).data as *mut EditorTab;
-        if !t.is_null() && !(*t).tagbar.is_null() {
+        if !t.is_null() && !tagbar_of(t).is_null() {
             (*tagbar_of(t)).pane().place();
         }
         l = (*l).next;
@@ -515,12 +525,23 @@ pub unsafe fn editor_tagbar_set_vim(tab: *mut EditorTab, statusline: *mut gtk::G
     update_active(&*tb);
 }
 
+/// The tagbar of tab, an opaque pointer (NULL: none), for the tests
+pub fn editor_tagbar_ptr(tab: &EditorTab) -> *mut c_void {
+    tab.ext.get::<TagbarSlot>().map_or(null_mut(), |s| s.0.get().cast())
+}
+
+/// tab forgets its tagbar without releasing it (the tab closed), for the
+/// tests
+pub fn editor_tagbar_forget(tab: &EditorTab) {
+    drop(tab.ext.take::<TagbarSlot>());
+}
+
 /// Whether tab has a tagbar to show (a code or Markdown file)
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
 pub unsafe fn editor_tagbar_available(tab: *mut EditorTab) -> Gboolean {
-    (!tab.is_null() && !(*tab).tagbar.is_null() && code_outline_supported(tab)) as Gboolean
+    (!tab.is_null() && !tagbar_of(tab).is_null() && code_outline_supported(tab)) as Gboolean
 }
 
 /// Whether the tagbar of tab is shown
@@ -528,7 +549,7 @@ pub unsafe fn editor_tagbar_available(tab: *mut EditorTab) -> Gboolean {
 /// # Safety
 /// `tab` is NULL or an editor tab.
 pub unsafe fn editor_tagbar_shown(tab: *mut EditorTab) -> Gboolean {
-    (!tab.is_null() && !(*tab).tagbar.is_null() && (*tagbar_of(tab)).pane().shown()) as Gboolean
+    (!tab.is_null() && !tagbar_of(tab).is_null() && (*tagbar_of(tab)).pane().shown()) as Gboolean
 }
 
 /// The list of the tagbar of tab, to focus (Alt+Left / Alt+Right), or NULL
@@ -558,7 +579,7 @@ unsafe fn take_tabs(st: &mut EditorTagbarStates, tabs: *mut glib::GList) {
     while !l.is_null() {
         let t = (*l).data as *mut EditorTab;
         l = (*l).next;
-        if t.is_null() || (*t).tagbar.is_null() {
+        if t.is_null() || tagbar_of(t).is_null() {
             continue;
         }
         let tb = tagbar_of(t);

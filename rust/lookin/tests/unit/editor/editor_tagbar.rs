@@ -25,7 +25,7 @@ use lookin::code::code_intel::code_intel_shutdown;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_LAYOUT_CHANGED};
 use lookin::core::app_types::{AppData, EditorTab};
 use lookin::editor::editor_tagbar::{
-    editor_tagbar_available, editor_tagbar_list, editor_tagbar_release, editor_tagbar_set_shown,
+    editor_tagbar_available, editor_tagbar_forget, editor_tagbar_list, editor_tagbar_ptr, editor_tagbar_release, editor_tagbar_set_shown,
     editor_tagbar_set_vim, editor_tagbar_set_width, editor_tagbar_shown, editor_tagbar_states_free,
     editor_tagbar_states_restore, editor_tagbar_states_same, editor_tagbar_states_take, editor_tagbar_toggle,
     editor_tagbar_wrap,
@@ -606,9 +606,10 @@ fn follow() {
         spin(700);
         check_calls("[symbols plain.c][symbols plain.c]"); // set_text: a deletion (shown), an insertion (later)
         // Release: nothing followed any more
-        let tb = txt.tab.tagbar;
+        let tb = editor_tagbar_ptr(&txt.tab);
+        assert!(!tb.is_null());
         editor_tagbar_release(tp(&mut txt));
-        assert!(txt.tab.tagbar.is_null());
+        assert!(editor_tagbar_ptr(&txt.tab).is_null());
         assert_eq!(
             glib::gobject_ffi::g_signal_handler_find(txt.tab.buffer.cast(), glib::gobject_ffi::G_SIGNAL_MATCH_DATA, 0,
                                                      0, null_mut(), null_mut(), tb),
@@ -854,12 +855,12 @@ fn states() {
         editor_tagbar_release(tp(&mut a));
         editor_tagbar_states_restore(w.app, s2);
         assert!(!shown(&mut a));
-        let gone = b.tab.tagbar;
+        let gone = editor_tagbar_ptr(&b.tab);
         g::gtk_box_remove(w.bx.cast(), b.paned);
         glib::gobject_ffi::g_signal_handlers_disconnect_matched(b.tab.buffer.cast(),
                                                                 glib::gobject_ffi::G_SIGNAL_MATCH_DATA, 0, 0,
                                                                 null_mut(), null_mut(), gone);
-        b.tab.tagbar = null_mut(); // the tab closed
+        editor_tagbar_forget(&b.tab); // the tab closed
         (*w.app).editors = glib::ffi::g_list_remove((*w.app).editors.cast(), tp(&mut b).cast()).cast();
         editor_tagbar_states_restore(w.app, s0);
         assert!(editor_tagbar_states_same(s1, s0) == 0);
