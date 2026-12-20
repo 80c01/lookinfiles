@@ -4,7 +4,7 @@
 
 use crate::core::app_events::{emit, layout_begin, notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_CHANGED,
                               APP_EVENT_LAYOUT_REBUILT};
-use crate::core::app_types::{AppData, VirtualLayout};
+use crate::core::app_types::{app_static, AppData, VirtualLayout};
 use crate::core::remote_path;
 use crate::core::ssh_session::{ssh_session_argv, SSH_ARGV_NO_MUX, SSH_ARGV_TTY};
 use crate::editor::editor_notebooks::editor_remove_page;
@@ -125,12 +125,16 @@ fn raw<W: IsA<Widget>>(w: &W) -> *mut CWidget {
     w.upcast_ref::<Widget>().as_ptr()
 }
 
-/// The terminal panel: a stack with one box of panes per workspace
+/// The terminal panel: a stack with one box of panes per workspace (in
+/// the AppData Ext, terminal_init_in() to terminal_free())
+#[derive(Default)]
 struct Terminal {
-    stack: gtk4::Stack,
+    stack: Option<gtk4::Stack>,
 }
 
-/// Terminals of one workspace (VirtualLayout.term), private to this file
+/// Terminals of one workspace (in its Ext, terminal_workspace_init() to its
+/// removal), private to this file
+#[derive(Default)]
 struct TermWorkspace {
     /// root of its panes, a child of the stack
     box_: Option<gtk4::Box>,
@@ -140,11 +144,13 @@ struct TermWorkspace {
     preview_tabs: Option<Vec<(Widget, Widget)>>,
 }
 
-/// The terminals of a workspace (NULL or a workspace of the application)
-fn ws_term<'a>(ws: *const VirtualLayout) -> Option<&'a mut TermWorkspace> {
-    // SAFETY: NULL or a workspace, its term NULL or its TermWorkspace
-    // (terminal_workspace_init())
-    unsafe { ws.as_ref().and_then(|w| (w.term as *mut TermWorkspace).as_mut()) }
+type TermWs = Rc<RefCell<TermWorkspace>>;
+
+/// The terminals of a workspace (NULL or a workspace of the application),
+/// never borrowed across a GTK call
+fn ws_term(ws: *const VirtualLayout) -> Option<TermWs> {
+    // SAFETY: NULL or a workspace of the application (raw until step 6)
+    unsafe { ws.as_ref() }.and_then(|w| w.ext.get::<RefCell<TermWorkspace>>())
 }
 
 /// The workspaces of the application in use
@@ -158,13 +164,13 @@ fn cur_ws<'a>(app: *mut AppData) -> Option<&'a VirtualLayout> {
     usize::try_from(a.current_ws).ok().and_then(|i| workspaces(app).get(i))
 }
 
-fn cur_term<'a>(app: *mut AppData) -> Option<&'a mut TermWorkspace> {
+fn cur_term(app: *mut AppData) -> Option<TermWs> {
     ws_term(cur_ws(app)?)
 }
 
 /// Box of the shown workspace's panes, None before its first workspace
 pub(crate) fn cur_box(app: *mut AppData) -> Option<gtk4::Box> {
-    cur_term(app).and_then(|t| t.box_.clone())
+    cur_term(app).and_then(|t| t.borrow().box_.clone())
 }
 
 /// Box of the shown workspace's panes, NULL before its first workspace (app
@@ -174,18 +180,20 @@ pub fn term_current_box(app: *mut AppData) -> *mut CWidget {
 }
 
 fn cur_focus(app: *mut AppData) -> Option<Widget> {
-    cur_term(app).and_then(|t| t.last_focused.upgrade())
+    cur_term(app).and_then(|t| t.borrow().last_focused.upgrade())
 }
 
 fn set_focus(app: *mut AppData, vte: &Widget) {
     if let Some(t) = cur_term(app) {
-        t.last_focused.set(Some(vte));
+        t.borrow().last_focused.set(Some(vte));
     }
 }
 
 fn term_stack(app: *mut AppData) -> Option<gtk4::Stack> {
-    // SAFETY: the application's terminal NULL or its Terminal (terminal_init())
-    app_ref(app).and_then(|a| unsafe { (a.terminal as *const Terminal).as_ref() }).map(|t| t.stack.clone())
+    if app.is_null() {
+        return None;
+    }
+    app_static(app).ext.get::<RefCell<Terminal>>().and_then(|t| t.borrow().stack.clone())
 }
 
 /// Terminal colours from the palette (text, background, cursor, selection

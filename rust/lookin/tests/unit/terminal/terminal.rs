@@ -630,7 +630,7 @@ mod t {
             assert!(terminal_last_focused(app).is_null());
             // The shown workspace removed: its preview terminals and panes go
             terminal_workspace_removed(app, ws(0));
-            assert!((*ws(0)).term.is_null());
+            assert!(!terminal_workspace_has_state(&*ws(0)));
             assert_eq!(g::gtk_notebook_get_n_pages(pnb), 1);
             assert!(terminal_workspace_box(ws(0)).is_null());
             assert_eq!(terminal_workspace_preview_tab_count(ws(0)), 0);

@@ -659,7 +659,7 @@ pub fn terminal_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
     while p >= 0 {
         if let Some(page) = nb.nth_page(Some(p as u32)).filter(is_term) {
             if let Some(label) = nb.tab_label(&page) {
-                t.preview_tabs.get_or_insert_with(Vec::new).insert(0, (page, label));
+                t.borrow_mut().preview_tabs.get_or_insert_with(Vec::new).insert(0, (page, label));
             }
             nb.remove_page(Some(p as u32));
         }
@@ -671,11 +671,12 @@ pub fn terminal_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
 /// (app the application's data, ws NULL or a workspace)
 pub fn terminal_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
     let Some(t) = ws_term(ws) else { return };
-    if let (Some(stack), Some(b)) = (term_stack(app), &t.box_) {
+    let box_ = t.borrow().box_.clone();
+    if let (Some(stack), Some(b)) = (term_stack(app), &box_) {
         stack.set_visible_child(b);
     }
     let Some(nb) = preview_notebook(app) else { return };
-    let Some(tabs) = t.preview_tabs.take() else { return };
+    let Some(tabs) = t.borrow_mut().preview_tabs.take() else { return };
     for (vte, label) in &tabs {
         nb.append_page(vte, Some(label));
         nb.set_tab_reorderable(vte, true);
@@ -684,15 +685,11 @@ pub fn terminal_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
 }
 
 /// The terminals of a workspace go (ws a workspace)
-fn term_workspace_free(ws: &mut VirtualLayout) {
-    if !ws.term.is_null() {
-        // Detached first: the terminals dropped with it may report their
-        // end (child-exited), which looks through the workspaces
-        // SAFETY: its TermWorkspace (terminal_workspace_init()), taken back
-        let t = unsafe { Box::from_raw(ws.term as *mut TermWorkspace) };
-        ws.term = null_mut();
-        drop(t); // their shells end with the widgets
-    }
+fn term_workspace_free(ws: &VirtualLayout) {
+    // Detached first: the terminals dropped with it may report their end
+    // (child-exited), which looks through the workspaces
+    let t = ws.ext.take::<RefCell<TermWorkspace>>();
+    drop(t); // their shells end with the widgets
 }
 
 /// The workspace is closed: its panes and its state go (app the
@@ -704,11 +701,12 @@ pub fn terminal_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
     if cur_ws(app).is_some_and(|c| std::ptr::eq(ws, c)) {
         terminal_workspace_hidden(app, ws);
     }
-    if let (Some(stack), Some(b)) = (term_stack(app), ws_term(ws).and_then(|t| t.box_.clone())) {
+    let box_ = ws_term(ws).and_then(|t| t.borrow().box_.clone());
+    if let (Some(stack), Some(b)) = (term_stack(app), box_) {
         stack.remove(&b);
     }
     // SAFETY: a workspace (ws_term() found its state), not borrowed here
-    term_workspace_free(unsafe { &mut *ws });
+    term_workspace_free(unsafe { &*ws });
 }
 
 /// Build the terminal panel's stack into panel (a GtkScrolledWindow, app->term_scroll)
@@ -731,31 +729,25 @@ pub fn terminal_init_in(app: *mut AppData, panel: Option<&gtk4::ScrolledWindow>)
     if let Some(sw) = panel {
         sw.set_child(Some(&stack));
     }
-    let Some(a) = app_mut(app) else { return };
-    a.terminal = Box::into_raw(Box::new(Terminal { stack })).cast();
-}
-
-/// The application's data, to change (None for NULL)
-fn app_mut<'a>(app: *mut AppData) -> Option<&'a mut AppData> {
-    // SAFETY: NULL or the application's data; no other reference to it is
-    // held while the caller uses this one
-    unsafe { app.as_mut() }
+    if app.is_null() {
+        return;
+    }
+    let old = app_static(app).ext.get_or_init::<RefCell<Terminal>>().replace(Terminal { stack: Some(stack) });
+    drop(old);
 }
 
 /// Free the terminal state of every workspace (at exit; app NULL or the
 /// application's data)
 pub fn terminal_free(app: *mut AppData) {
-    let Some(a) = app_mut(app) else { return };
+    if app.is_null() {
+        return;
+    }
+    let a = app_static(app);
     let n = (a.num_workspaces.max(0) as usize).min(a.workspaces.len());
-    for ws in &mut a.workspaces[..n] {
+    for ws in &a.workspaces[..n] {
         term_workspace_free(ws);
     }
-    if !a.terminal.is_null() {
-        // SAFETY: its Terminal (terminal_init_in()), taken back
-        let t = unsafe { Box::from_raw(a.terminal as *mut Terminal) };
-        a.terminal = null_mut();
-        drop(t);
-    }
+    drop(a.ext.take::<RefCell<Terminal>>());
     // The notebooks dropped above may have queued it: it would read the app
     // after its end (a test frees it)
     if let Some(id) = CLOSE_IF_EMPTY_PENDING.take() {
@@ -775,9 +767,16 @@ pub fn terminal_workspace_init(app: *mut AppData, ws: *mut VirtualLayout) {
     });
     let t = TermWorkspace { box_, last_focused: WeakRef::new(), preview_tabs: None };
     // SAFETY: NULL or a workspace (raw until step 6), not borrowed here
-    if let Some(ws) = unsafe { ws.as_mut() } {
-        ws.term = Box::into_raw(Box::new(t)).cast();
+    if let Some(ws) = unsafe { ws.as_ref() } {
+        let old = ws.ext.get_or_init::<RefCell<TermWorkspace>>().replace(t);
+        drop(old);
     }
+}
+
+/// The terminal state of ws is there (terminal_workspace_init() to its
+/// removal)
+pub fn terminal_workspace_has_state(ws: &VirtualLayout) -> bool {
+    ws.ext.has::<RefCell<TermWorkspace>>()
 }
 
 /// Root box of a workspace's panes, or NULL (ws NULL or a workspace)
@@ -787,13 +786,13 @@ pub fn terminal_workspace_box(ws: *const VirtualLayout) -> *mut CWidget {
 
 /// Root box of a workspace's panes (ws NULL or a workspace)
 pub fn workspace_box(ws: *const VirtualLayout) -> Option<gtk4::Box> {
-    ws_term(ws).and_then(|t| t.box_.clone())
+    ws_term(ws).and_then(|t| t.borrow().box_.clone())
 }
 
 /// Terminal tabs of the preview notebook set aside with a hidden workspace
 /// (ws NULL or a workspace)
 pub fn terminal_workspace_preview_tab_count(ws: *const VirtualLayout) -> c_uint {
-    ws_term(ws).and_then(|t| t.preview_tabs.as_ref()).map_or(0, |v| v.len() as c_uint)
+    ws_term(ws).and_then(|t| t.borrow().preview_tabs.as_ref().map(|v| v.len() as c_uint)).unwrap_or(0)
 }
 
 /// Last focused terminal pane of the shown workspace, or NULL (app the
@@ -811,6 +810,7 @@ pub fn last_focused(app: *mut AppData) -> Option<Widget> {
 pub(crate) fn forget(app: *mut AppData, vte: &Widget) {
     for ws in workspaces(app) {
         if let Some(t) = ws_term(ws) {
+            let t = t.borrow();
             if t.last_focused.upgrade().as_ref() == Some(vte) {
                 t.last_focused.set(None);
             }
