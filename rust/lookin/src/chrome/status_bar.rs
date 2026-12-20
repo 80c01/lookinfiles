@@ -6,7 +6,7 @@
 
 use crate::core::app_events::{app_emit, notice, notice_get, APP_EVENT_STATUS_CHANGED};
 use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_QUIT};
-use crate::core::app_types::{AppData, EditorTab};
+use crate::core::app_types::{app_static, AppData, EditorTab};
 use crate::core::app_types::{SIDEBAR_VIEW_FILES, SORT_COUNT};
 use crate::core::file_types::{file_extension, file_kind_from_name, file_kind_label};
 use crate::core::remote_path;
@@ -31,8 +31,9 @@ use gtk4::gio;
 use gtk4::glib::{self, translate::from_glib_borrow};
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+use std::ffi::{c_char, c_int, c_uint, CStr};
 use std::ptr::null_mut;
+use std::rc::Rc;
 
 /// The widgets of the explorer bar, the top-bar notice and the preview
 /// bar (None until their create_*() call)
@@ -56,11 +57,13 @@ struct Bars {
 
 type BarsCell = RefCell<Bars>;
 
-/// The bars of the application, None before the first create_*()
-fn bars_cell(app: *mut AppData) -> Option<&'static BarsCell> {
-    // SAFETY: app is NULL or the application; status_bars is NULL or the
-    // box made by bars_edit(), freed only by status_bar_free()
-    unsafe { app.as_ref().and_then(|a| (a.status_bars as *const BarsCell).as_ref()) }
+/// The bars of the application, None before the first create_*() (or for
+/// a NULL app)
+fn bars_cell(app: *mut AppData) -> Option<Rc<BarsCell>> {
+    if app.is_null() {
+        return None;
+    }
+    app_static(app).ext.get::<BarsCell>()
 }
 
 /// A copy of the bars' widgets (no borrow held while they are changed)
@@ -70,26 +73,19 @@ fn bars_of(app: *mut AppData) -> Option<Bars> {
 
 /// Change the bars, made on first use
 fn bars_edit(app: *mut AppData, f: impl FnOnce(&mut Bars)) {
-    if bars_cell(app).is_none() {
-        let cell: Box<BarsCell> = Box::default();
-        // SAFETY: the application; the box is kept there until status_bar_free()
-        unsafe { (*app).status_bars = Box::into_raw(cell).cast::<c_void>() };
-    }
-    if let Some(c) = bars_cell(app) {
-        f(&mut c.borrow_mut());
-    }
+    let cell = app_static(app).ext.get_or_init::<BarsCell>();
+    f(&mut cell.borrow_mut());
 }
 
 /// Forget the bars' widgets (at exit); `app` is the application
 pub fn status_bar_free(app: *mut AppData) {
-    // SAFETY: the application; status_bars is NULL or the box of bars_edit()
-    unsafe {
-        let p = (*app).status_bars as *mut BarsCell;
-        (*app).status_bars = null_mut();
-        if !p.is_null() {
-            drop(Box::from_raw(p));
-        }
-    }
+    drop(app_static(app).ext.take::<BarsCell>());
+}
+
+/// The bars' state is made (for the tests: made by the first create_*(),
+/// gone after status_bar_free())
+pub fn status_bar_has_state(app: *mut AppData) -> bool {
+    app_static(app).ext.has::<BarsCell>()
 }
 
 /// How long an app_notice() message stays

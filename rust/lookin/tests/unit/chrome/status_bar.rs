@@ -673,8 +673,7 @@ fn free_case() {
     }
     setup();
     status_bar_free(app());
-    // SAFETY: the AppData
-    assert!(unsafe { (*app()).status_bars.is_null() });
+    assert!(!status_bar_has_state(app()));
     update_status_bar(app());
     status_bar_show_location(app());
     update_status_bar(null_mut());
