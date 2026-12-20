@@ -22,7 +22,7 @@ use crate::editor::editor_fold::{editor_fold_claims_key, editor_fold_handle_key}
 use crate::editor::editor_info::{editor_info_clear_diag_classes, editor_info_forget, editor_info_get, editor_info_update_line_diag,
                                  EditorInfo};
 use crate::editor::editor_latex::{editor_latex_attach, editor_latex_detach, editor_latex_handle_key};
-use crate::editor::editor_modes_private::{mode_state_free, mode_state_new, obj_ref, tab_keep_handler, WidgetPtr, EditorModeState, EMACS_MINI_NONE, EMACS_PREFIX_NONE,
+use crate::editor::editor_modes_private::{with_state, mode_state_free, mode_state_new, obj_ref, tab_keep_handler, WidgetPtr, EditorModeState, EMACS_MINI_NONE, EMACS_PREFIX_NONE,
                                           ORG_PREFIX_NONE};
 use crate::editor::editor_notepad::{notepad_build_ui, notepad_handle_key, notepad_reset};
 use crate::editor::editor_org::{orgmode_editor_claims_key, orgmode_editor_handle_key, orgmode_editor_init,
@@ -1385,30 +1385,36 @@ pub unsafe extern "C" fn editor_modes_cancel_pending(tab: *mut EditorTab) {
     }
 }
 
+/// Show msg in the bar of the tab's mode
+///
 /// # Safety
 /// `tab` NULL or a tab, `msg` NULL or a string.
 pub unsafe extern "C" fn editor_mode_message(tab: *mut EditorTab, msg: *const c_char) {
-    if tab.is_null() || (*tab).mode_state.is_null() {
-        return;
-    }
-    let st = state_of(tab);
-    (*st).diag_shown = FALSE;
-    if is_emacs_like((*tab).mode) {
-        emacs_echo(tab, &String::from_utf8_lossy(crate::glib::cstr(msg).unwrap_or_default()));
-    } else if (*tab).mode == EDITOR_MODE_VIM {
-        vim_echo(tab, &String::from_utf8_lossy(crate::glib::cstr(msg).unwrap_or_default()));
-    } else if !(*st).np_status_label.is_none() {
-        if !(*st).np_status_label.is_none() {
-            editor_info_clear_diag_classes(&crate::gtk_glue::borrow_c((*st).np_status_label.p()));
-        }
-        crate::test_hooks::gtk_label_set_text((*st).np_status_label.p().cast(), if msg.is_null() { c"".as_ptr() } else { msg });
-    }
+    message_str(tab, &String::from_utf8_lossy(crate::glib::cstr(msg).unwrap_or_default()));
 }
 
 /// editor_mode_message() of a Rust string (tab NULL or an editor tab)
+pub fn message_str(tab: *mut EditorTab, msg: &str) {
+    let Some(label) = with_state(tab, |s| {
+        s.diag_shown = FALSE;
+        s.np_status_label.clone()
+    }) else {
+        return;
+    };
+    let mode = tab_ref(tab).map_or(-1, |t| t.mode);
+    if is_emacs_like(mode) {
+        emacs_echo(tab, msg);
+    } else if mode == EDITOR_MODE_VIM {
+        vim_echo(tab, msg);
+    } else if let Some(label) = label {
+        editor_info_clear_diag_classes(label.upcast_ref());
+        crate::test_hooks::label_set_text(&label, msg);
+    }
+}
+
+/// editor_mode_message() of a C string literal (tab NULL or an editor tab)
 pub fn mode_message(tab: *mut EditorTab, msg: &CStr) {
-    // SAFETY: NULL or a tab; a C string
-    unsafe { editor_mode_message(tab, msg.as_ptr()) }
+    message_str(tab, &msg.to_string_lossy());
 }
 
 /// The tab title is file_type_label_new(): the file-type icon, then the name
